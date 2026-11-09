@@ -298,7 +298,8 @@ class RunReport:
                 self.set_metric(f"handshake.{proto}.p99", cms.get("p99"), f"handshake.{proto}.p99", cms.get("n"))
 
     def _tput(self) -> None:
-        for proto in self.protocols():
+        # vless_vision_tls13 是 orchestrate 对 vless_vision 加 --inner-tls 的变体（内层 TLS 1.3，直通 + splice），窗口名独立
+        for proto in self.protocols() + ["vless_vision_tls13"]:
             rows = self.lg(f"tput-{proto}")
             if rows:
                 mbps = sum(r.get("mbps", 0) for r in rows)

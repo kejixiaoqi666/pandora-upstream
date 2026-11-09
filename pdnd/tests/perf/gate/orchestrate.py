@@ -260,12 +260,14 @@ class Run:
             self.echo = "127.0.0.1:19000"
             self.udp_echo = "127.0.0.1:19001"
             self.sink = "127.0.0.1:19002"
+            self.tls_sink = "127.0.0.1:19003"
         else:
             self.node_addr = node_ip
             self.panel_addr = f"{load1_ip}:9443"
             self.echo = f"{load1_ip}:19000"
             self.udp_echo = f"{load1_ip}:19001"
             self.sink = f"{load1_ip}:19002"
+            self.tls_sink = f"{load1_ip}:19003"
         self.reality_dest = f"{REALITY_DEST_ADDR}:19443"
         self.started_unix: float = 0.0
         self._cidr: str = ""
@@ -626,6 +628,8 @@ class Run:
             f"{listen_host}:19001",
             "--sink",
             f"{listen_host}:19002",
+            "--tls-sink",
+            f"{listen_host}:19003",
         )
         self.bg_start(
             self.load1,
@@ -854,9 +858,15 @@ class Run:
         streams = str(self.params["tput_streams"])
         dur = f"{int(self.params['tput_secs'])}s"
         dur1 = f"{int(self.params['tput1_secs'])}s"
-        for proto in self.tput_protocols:
-            log(f"  协议 {proto}")
-            win = f"tput-{proto}"
+        # (窗口名里的协议, 真实协议, 额外参数)。vless_vision_tls13 是 Vision 的真实形态：
+        # 内层是 TLS 1.3，服务端切直通、两端裸 TCP 走 splice；缺省的 vless_vision 内层是
+        # 明文 sink 协议，Vision 只剥填充、不直通。
+        cases: List[Tuple[str, str, Tuple[str, ...]]] = [(p, p, ()) for p in self.tput_protocols]
+        if "vless_vision" in self.tput_protocols:
+            cases.append(("vless_vision_tls13", "vless_vision", ("--inner-tls", "--sink", self.tls_sink)))
+        for name, proto, extra in cases:
+            log(f"  协议 {name}")
+            win = f"tput-{name}"
 
             def run_tput() -> None:
                 def one(host: Host) -> Dict[str, Any]:
@@ -874,7 +884,8 @@ class Run:
                         "--duration",
                         dur,
                         "--name",
-                        f"tput-{proto}-{host.role}",
+                        f"tput-{name}-{host.role}",
+                        *extra,
                     )
 
                 results = self.parallel([lambda h=host: one(h) for host in self.loaders])
@@ -883,7 +894,7 @@ class Run:
 
             self.window(win, run_tput)
             time.sleep(3)
-            win1 = f"tput1-{proto}"
+            win1 = f"tput1-{name}"
 
             def run_tput1() -> None:
                 obj = self.loadgen(
@@ -900,7 +911,8 @@ class Run:
                     "--duration",
                     dur1,
                     "--name",
-                    f"tput1-{proto}-load1",
+                    f"tput1-{name}-load1",
+                    *extra,
                 )
                 self.save_lg(win1, "load1", obj)
 
