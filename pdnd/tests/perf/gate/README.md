@@ -127,7 +127,7 @@ pdnd/tests/perf/gate/gate.sh compare b0-a o1 --aa b0-b --target handshake.
 | 2 | 名单增量 `delta` | swap 一代、长连接保持 | `roster.delta_*` |
 | 3 | 空闲 `idle` | 万级长连接占用 | `idle.*` |
 | 4 | 握手 `hs-<P>` | 每协议 connrate | `handshake.<P>.*` |
-| 5 | 吞吐 `tput-<P>` / `tput1-<P>` | 多流定速 + 单流满速 | `tput.<P>.*` |
+| 5 | 吞吐 `tput-<P>` / `tput1-<P>` | 多流定速 + 单流满速；含 `vless_vision_tls13`（vless_vision 加 `--inner-tls`：内层 TLS 1.3 到 target 的 `--tls-sink`，Vision 切直通、两端裸 TCP 走 splice，是线上 HTTPS 流量的真实形态；缺省的 `vless_vision` 内层是明文 sink 协议、不直通） | `tput.<P>.*` |
 | 6 | 延迟 `lat` | direct 基线 + 每协议附加 | `lat.*` |
 | 7 | UDP `udp-<P>-<R>` | hy2、tuic 多档速率 | `udp.<P>.<R>.*` |
 | 8 | 故障 `failover` | 面板 down、节点重启、up 后恢复 | `failover.*` |
