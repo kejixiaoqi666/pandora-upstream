@@ -362,6 +362,10 @@ cmd_pdnd_start() {
   if [[ "$MODE" == single ]]; then
     run_args+=(-p AllowedCPUs=0-1 -p MemoryMax=2G -p "NetworkNamespacePath=/run/netns/$NS")
   fi
+  # 诊断：--gctrace 1 时 GC 每轮一行写进 pdnd.log（场景参数 pdnd_gctrace）
+  if [[ "$(rest_get --gctrace || true)" == 1 ]]; then
+    run_args+=(-p "Environment=GODEBUG=gctrace=1")
+  fi
   run_args+=("$bin" -c "$RUN/pdnd/config.json")
   "${run_args[@]}"
   local i=0

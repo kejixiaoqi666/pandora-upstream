@@ -159,6 +159,7 @@ pdnd/tests/perf/gate/gate.sh compare b0-a o1 --aa b0-b --target handshake.
 | `fo_down_secs` | 60 | 60 | 面板 down 时长 |
 | `udp_rmem_8m` | 0 | 0 | 见下文 |
 | `settle_secs` | 10 | 10 | 场景间静置 |
+| `pdnd_gctrace` | 0 | 0 | 1 = 节点进程设 `GODEBUG=gctrace=1`，每轮 GC 一行进 `logs/pdnd.log`（诊断 CPU / 内存来源用；基线与候选都开才可比） |
 
 ## 判定
 
