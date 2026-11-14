@@ -133,6 +133,8 @@ pdnd/tests/perf/gate/gate.sh compare b0-a o1 --aa b0-b --target handshake.
 | 8 | 故障 `failover` | 面板 down、节点重启、up 后恢复 | `failover.*` |
 | 9 | 收尾 | cleanup、`result.json` | — |
 
+空闲场景的 CPU 指标是 `idle.cpu_us_per_pkt`（窗口 CPU ÷ 窗口内 UDP 收包与 TCP 发段之和）。窗口前段几乎没流量、之后保活包集中到来，整窗 CPU 占比会随落进窗口的包数起伏，所以 11-14 起不再用整窗占比 `idle.cpu_pct`。旧运行目录要和新结果比，先用 `report.py --run <目录>` 重算 result.json。同一天里数字会随时段漂移，A/B 尽量交替跑。
+
 协议全集（固定端口序号，port_base 缺省 20000）：`vless_vision`、`vless_grpc`、`trojan_tcp`、`trojan_ws`、`ss`、`vmess_ws`、`hy2`、`tuic`、`anytls`。
 
 ### 场景参数（`--param` / `NODEGATE_PARAMS`）

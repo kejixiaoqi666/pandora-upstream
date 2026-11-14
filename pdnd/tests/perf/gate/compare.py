@@ -77,7 +77,7 @@ IDLE_RULES: List[Tuple[str, str, str, bool, float, int, float]] = [
     ("idle.rss_kb_per_conn", "每条空闲连接 RSS", "KB", False, 0.10, 0, 1.0),
     ("idle.threads_per_kconn", "每千条空闲连接线程数", "", False, 0.10, 0, 1.0),
     ("idle.fds_per_conn", "每条空闲连接 fd", "", False, 0.05, 0, 0.05),
-    ("idle.cpu_pct", "空闲长连接心跳期 CPU（单核 %）", "%", False, 0.10, 0, 0.5),
+    ("idle.cpu_us_per_pkt", "空闲长连接心跳期每包 CPU", "µs", False, 0.10, 1000, 1.0),
     ("idle.connect_p50", "长连接建连 p50", "ms", False, 0.05, 100, 0.1),
     ("idle.connect_p99", "长连接建连 p99", "ms", False, 0.10, 1000, 0.5),
     ("idle.rtt_p50", "长连接心跳往返 p50", "ms", False, 0.05, 100, 0.05),
