@@ -133,6 +133,8 @@ class TestReportIntegration(unittest.TestCase):
                     "fds": 200,
                     "tcp_retrans": 3 if name.startswith("tput-") and not name.startswith("tput1") else 0,
                     "udp_rcvbuf_errors": 7 if name.startswith("udp") else 0,
+                    "udp_in": 1500 if name == "idle" else 0,
+                    "tcp_out_segs": 500 if name == "idle" else 0,
                 },
             )
         self._write("snap/idle.base.json", {"t": 2990.0, "rss_kb": 1000, "threads": 10, "fds": 100})
@@ -224,11 +226,11 @@ class TestReportIntegration(unittest.TestCase):
         self.assertAlmostEqual(m["roster.full_ack_s"], (207000 - 204000) / 1000.0)
         self.assertAlmostEqual(m["roster.delta_ack_s"], (5200 - 5000) / 1000.0)
         self.assertAlmostEqual(m["roster.delta_full_resent"], 3.0)
-        # idle: rss (2100-1000)/100, cpu 60s window cores*100
+        # idle: rss (2100-1000)/100；每包 CPU = 5000ms / (1500 UDP 收包 + 500 TCP 发段) = 2500µs
         self.assertAlmostEqual(m["idle.rss_kb_per_conn"], 11.0)
-        w_idle = rep.window("idle")
-        self.assertIsNotNone(w_idle)
-        self.assertAlmostEqual(m["idle.cpu_pct"], w_idle["cores"] * 100.0)
+        self.assertAlmostEqual(m["idle.cpu_us_per_pkt"], 2500.0)
+        self.assertEqual(out["n"]["idle.cpu_us_per_pkt"], 2000)
+        self.assertNotIn("idle.cpu_pct", m)
         # hs cpu_ms = 10000ms / 100 ok = 100ms
         self.assertAlmostEqual(m["handshake.vless_vision.cpu_ms"], 100.0)
         self.assertEqual(out["n"]["handshake.vless_vision.p50"], 100)
