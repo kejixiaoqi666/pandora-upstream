@@ -52,6 +52,7 @@ DEFAULT_PARAMS: Dict[str, Dict[str, Any]] = {
         "udp_rmem_8m": 0,
         "settle_secs": 10,
         "port_base": 20000,
+        "pdnd_gctrace": 0,
     },
     "multi": {
         "users": 5000,
@@ -76,6 +77,7 @@ DEFAULT_PARAMS: Dict[str, Dict[str, Any]] = {
         "udp_rmem_8m": 0,
         "settle_secs": 10,
         "port_base": 20000,
+        "pdnd_gctrace": 0,
     },
 }
 
@@ -100,6 +102,7 @@ INT_PARAM_KEYS = frozenset(
         "udp_rmem_8m",
         "settle_secs",
         "port_base",
+        "pdnd_gctrace",
     }
 )
 
@@ -461,6 +464,13 @@ class Run:
         n = len(self.loaders)
         return total // n
 
+    def pdnd_start_args(self) -> List[str]:
+        args = ["--label", self.label, "--bin", self.pdnd]
+        # 诊断用：GC 每轮一行写进 logs/pdnd.log，基线与候选都开才可比。
+        if int(self.params["pdnd_gctrace"]):
+            args += ["--gctrace", "1"]
+        return args
+
     def tput_mbps_per_loader(self) -> int:
         total = int(self.params["tput_mbps"])
         n = len(self.loaders)
@@ -715,7 +725,7 @@ class Run:
             )
             self.set_event("enroll_t1", time.time())
             log("  pdnd-start")
-            t_raw = self.node.remote("pdnd-start", "--label", self.label, "--bin", self.pdnd)
+            t_raw = self.node.remote("pdnd-start", *self.pdnd_start_args())
             pdnd_start = float(t_raw.decode("utf-8").strip())
             self.set_event("pdnd_start", pdnd_start)
             since_ms = str(int(pdnd_start * 1000))
@@ -1023,7 +1033,7 @@ class Run:
             self.save_lg("fo-newconn", "load1", nc)
             time.sleep(down_secs / 2)
             self.node.remote("pdnd-stop", "--label", self.label)
-            t_raw = self.node.remote("pdnd-start", "--label", self.label, "--bin", self.pdnd)
+            t_raw = self.node.remote("pdnd-start", *self.pdnd_start_args())
             restart = float(t_raw.decode("utf-8").strip())
             self.set_event("pdnd_restart", restart)
             since_ms = str(int(restart * 1000))
