@@ -144,6 +144,23 @@ func TestAddPanelRefusesBeforeEnrollingWhenInvalid(t *testing.T) {
 	}
 }
 
+// --help 说清面板之间互信：加进来的面板能动整机的防御与证书，只加信任的面板。只打印说明，不去 enroll。
+func TestAddPanelHelpStatesPanelsTrustEachOther(t *testing.T) {
+	configPath, deps, _, enrolled := addPanelFixture(t, "")
+	var out bytes.Buffer
+	if err := runAddPanel(append(addPanelArgs(configPath), "--help"), strings.NewReader("tok\n"), &out, deps); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"互信", "整机的防御规则与开关", "申请入站证书", "只加你信任的面板", "-token-file"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("--help 缺 %q：\n%s", want, out.String())
+		}
+	}
+	if len(*enrolled) != 0 {
+		t.Fatal("--help 不该去 enroll")
+	}
+}
+
 func TestAddPanelRefusesExistingDropin(t *testing.T) {
 	configPath, deps, _, enrolled := addPanelFixture(t, "")
 	writePanelTestFile(t, filepath.Join(filepath.Dir(configPath), panelDropinDir, "second.json"), `{"address":"old.example.test"}`)

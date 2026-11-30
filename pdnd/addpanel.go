@@ -59,6 +59,17 @@ func addPanelCommand(args []string, stdin io.Reader, stdout io.Writer) error {
 	return runAddPanel(args, stdin, stdout, realAddPanelDeps())
 }
 
+// addPanelUsage 是 add-panel --help 的说明。面板之间互信（用户 2026-11-30 定），这一段与 release/README.md「多面板」一节同口径。
+const addPanelUsage = `用法：pandora-native add-panel --name <名> --panel <host:port> --ca-sha256 sha256:<hex> (--token-file <文件> | --token-stdin)
+
+把本机再接入一个面板（以 root 运行；重启 pandora-native 后生效）。
+
+注意：同一台机器上的面板彼此互信，不做隔离。加进来的面板与主面板一样，能改这台机器整机的防御规则与开关
+（作用于所有面板的用户与连接），也能让本机按它下发的配置申请入站证书。只加你信任的面板。
+
+参数：
+`
+
 func runAddPanel(args []string, stdin io.Reader, stdout io.Writer, deps addPanelDeps) error {
 	flags := flag.NewFlagSet("add-panel", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -71,6 +82,12 @@ func runAddPanel(args []string, stdin io.Reader, stdout io.Writer, deps addPanel
 	configPath := flags.String("config", defaultConfigPath, "配置文件路径（panels.d/ 在它同目录）")
 	identityDir := flags.String("identity-dir", "", "身份目录（缺省 <cache_dir>/panels/<名字>/identity）")
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprint(stdout, addPanelUsage)
+			flags.SetOutput(stdout)
+			flags.PrintDefaults()
+			return nil
+		}
 		return err
 	}
 	if flags.NArg() > 0 {
