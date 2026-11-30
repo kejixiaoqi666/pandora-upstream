@@ -99,8 +99,7 @@ GOTOOLCHAIN=go<go.mod 版本> go test -count=1 -tags interop -run 'TestExternalX
 ```
 
 **只在 CI 跑的**：
-- 推送后照 verify skill 等 `wait-github.sh`。
-- runtime-acceptance（发布二进制在 Linux 上冷启动、SIGTERM 收尾）、ARM64 race、面板在 PG18 + Redis 上的测试与 e2e 只有 GitHub 跑，升 Go 或升 pdnd、panel 依赖都要等到 `wait-github.sh` 退出 0。
+- runtime-acceptance（发布二进制在 Linux 上冷启动、SIGTERM 收尾）、ARM64 race、面板在 PG18 + Redis 上的测试与 e2e 只有 GitHub 跑，升 Go 或升 pdnd、panel 依赖都要等到 GitHub Actions 全绿。
 
 **红了怎么判**：
 - 用 ci-triage 分流。
@@ -136,7 +135,7 @@ GOTOOLCHAIN=go<go.mod 版本> go test -count=1 -tags interop -run 'TestExternalX
 - 扫描在 `panel/frontend/` 下：
   - 先跑 `npm audit --omit=dev`，它只看进页面的运行时依赖，这一项必须为 0；
   - 再跑 `npm audit`：开发依赖只在构建机、CI 上运行，按严重度排期。10-09 的结果：运行时 0；开发依赖 1 个 high（source-map-js，经构建链进来）。
-- 升级：`npm install <包>@<版本> --save-exact` 改 package.json 与 lock，再 `npm ci` 确认 lock 能复现，lint、typecheck、test 照 verify，推送后等 `wait-github.sh`（双入口构建、冒烟、Playwright）。
+- 升级：`npm install <包>@<版本> --save-exact` 改 package.json 与 lock，再 `npm ci` 确认 lock 能复现，lint、typecheck、test 照 verify，推送后等 CI（双入口构建、冒烟、Playwright）。
 - 升 `@playwright/test` 时，CI 浏览器缓存的键会跟着变，第一次会慢。
 - `npm ci` 不要和 `go build`、`go test` 并发（见根 CLAUDE.md「环境与工具坑」）。
 

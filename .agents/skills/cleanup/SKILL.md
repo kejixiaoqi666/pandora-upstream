@@ -85,7 +85,7 @@ bash .agents/skills/cleanup/scripts/list.sh --size   # 另统计每个候选 wor
 
 - **永远留**：成绩单与汇总（`summary.md`、`stats.txt`、`auto-targets*`、`*/results/`）、归档的报告（`reports/`）、评测集（`bench/` 的用例与数据集定义）。
 - **可压缩**：各轮的 `raw/`（压测原始日志、pprof、采样）。在原目录旁打成 `raw.tar.gz`，用 `tar -tzf` 核对文件数一致后，删原目录要先问用户。
-- **不碰**：`**/secrets/`（不压、不删，也不读）、`gitleaks*`、`memoh-ci/`。
+- **不碰**：`**/secrets/`（不压、不删，也不读）、`gitleaks*`。
 - **有的 raw 里套着 secrets**（例 `vultr-test/raw/secrets/`）：`list.sh` 会在这类 raw 后面标「含 secrets/」。整个 raw 都不压、不删，交用户定。
 - ops-local 被 git 忽略、只在维护者本机，没有别的备份，删前多想一步。
 

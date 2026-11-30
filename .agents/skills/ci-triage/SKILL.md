@@ -1,6 +1,6 @@
 ---
 name: ci-triage
-description: pandora 的 CI 变红后怎么查：一条命令把某个提交在 GitHub Actions 上各失败 run 的失败测试、首条报错、SQL 报错、前端、e2e 与浏览器购买路径（Playwright）的失败压成一页，并按已知偶发项、整合问题、前提没满足、已登记的产品问题、真缺陷分流。wait-github.sh 退出非 0、子 agent 报告 CI 红、合并后主线变红时使用。
+description: pandora 的 CI 变红后怎么查：一条命令把某个提交在 GitHub Actions 上各失败 run 的失败测试、首条报错、SQL 报错、前端、e2e 与浏览器购买路径（Playwright）的失败压成一页，并按已知偶发项、整合问题、前提没满足、已登记的产品问题、真缺陷分流。CI 变红、子 agent 报告 CI 红、合并后主线变红时使用。
 ---
 
 # CI 变红怎么查
@@ -19,7 +19,7 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
 
 ## 分流
 
-0. **先核分支**：`wait-github.sh` 退出 1 时，同一个 sha 推到两个分支可能把别的分支的 run 算进来（w9quic 的误判）。先 `gh run view <id> --json headBranch -q .headBranch` 核一下红的 run 是不是当前分支的；`triage.sh` 传分支名（或 sha 加第三个参数）时只取该分支的 run，只给 sha 时每行带 `[headBranch]`，跨了多个分支会提示。
+0. **先核分支**：同一个 sha 推到两个分支可能把别的分支的 run 算进来（w9quic 的误判）。先 `gh run view <id> --json headBranch -q .headBranch` 核一下红的 run 是不是当前分支的；`triage.sh` 传分支名（或 sha 加第三个参数）时只取该分支的 run，只给 sha 时每行带 `[headBranch]`，跨了多个分支会提示。
 1. **已知偶发**，不改代码，重跑：
    - Actions 因付款失败没启动 → `gh run rerun <id>`；
    - 同一提交有时先绿、再出一组新运行 → 以最新一组为准；
@@ -33,7 +33,7 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
    - 夹具撞值：CI 的 test job 按包串行、所有包共用一个库，两路的夹具用了同一个邮箱或代码；e2e job 里几个脚本也共用一个库。
 4. **审计、限频类 e2e**：e2e job 里各脚本从同一来源 IP 打同一个栈（限流已在 job 的 env 里放宽），按 IP 窗口去重的逻辑会被前一个脚本的记录吞掉。先确认是产品语义（要不要豁免）还是脚本假设，再改。
 5. **浏览器购买路径**：见下一节。
-6. **真缺陷**：在本机复现（PG 用例本机没有库会跳过，跳过不等于通过）。修完按 verify skill 重跑改到的包（本机 go 命令的 `GOTOOLCHAIN` 也见 verify），推送后再等 `wait-github.sh`。
+6. **真缺陷**：在本机复现（PG 用例本机没有库会跳过，跳过不等于通过）。修完按 verify skill 重跑改到的包（本机 go 命令的 `GOTOOLCHAIN` 也见 verify），推送后再等 CI 结论。
 
 ## 浏览器购买路径（panel-smoke 的 Playwright 步骤）红了
 

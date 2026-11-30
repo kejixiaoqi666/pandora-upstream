@@ -9,7 +9,7 @@ description: pandora 改完代码后本地跑什么、推送后必须等哪个 C
 
 - 本地只跑秒级到几分钟、不起 Docker 的检查；改了 repo、service、迁移、SQL 的，推送前在本机 PG 上跑改到的包（见下「本机 PG」）。
 - 冒烟栈、Playwright、race 全量、Docker 类部署测试交给 GitHub。
-- **推送后 `wait-github.sh` 退出 0，才算完成。**
+- **推送后 GitHub Actions 全绿，才算完成。**
 
 ## 本地层：改了什么 → 本地跑什么
 
@@ -51,9 +51,8 @@ GOTOOLCHAIN=go1.26.10 go test -p 4 -count=1 ./internal/module/order/... ./db/mig
 
 ## 远端层：推送后等什么
 
-CI 只以 GitHub Actions 为准。等待脚本 `wait-github.sh` 在维护者本机主目录的 `ops-local/memoh-ci/`（不入库，worktree 里没有）。推送后用它等，不要手写轮询循环。
+CI 只以 GitHub Actions 为准。
 
-- `wait-github.sh <提交>`：等 GitHub Actions 全部结束。退出 0 才算完成；1 是有失败（先核 run 的分支再查原因：同一个 sha 推到两个分支时可能算进别的分支的 run，见 ci-triage）；2 是没触发或超时。
 - job 清单以 `.github/workflows/` 为准，下表只写看 yaml 看不出的：每个 job 管什么、什么改动之后要特别看它。
 
 | workflow / job | 管什么 | 什么时候要特别看它 |
@@ -72,11 +71,10 @@ CI 只以 GitHub Actions 为准。等待脚本 `wait-github.sh` 在维护者本�
 
 路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）不触发 workflow；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。仓库没有必需检查（main 未开分支保护）；以后要设必需检查，被路径过滤跳过的 workflow 会让 PR 一直等，得另加一个总是运行的汇总 job 当必需检查。
 
-取消旧 run：各 workflow 的 `concurrency` 让同一分支或 PR 的新推送取消还在跑的旧 run（`wait-github.sh` 等的旧 sha 会显示 cancelled，等最新 sha）；main 按提交分组，不取消。dependabot 分支只跑 PR 那份 run，不跑 push。
+取消旧 run：各 workflow 的 `concurrency` 让同一分支或 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；main 按提交分组，不取消。dependabot 分支只跑 PR 那份 run，不跑 push。
 
 ## 坑
 
 - `go build` / `go test` 不要和 `npm ci` 同时跑（见根 CLAUDE.md「环境与工具坑」）。
 - 同一个包的 PG 用例共用一个库（包与包之间各用各的，CI `-p 4`）：夹具里的唯一值（邮箱、名字、代码）要带随机后缀，否则单个用例能过、一起跑撞。
 - 一次推多个提交只有最新那个有 run，等的时候传最新的 sha。
-- `wait-github.sh` 不要接管道（`| tail` 之类）：管道的退出码是最后一个命令的，CI 红了也拿到 0。要截输出就加 `set -o pipefail`，或者先跑完再读输出里的「未通过」。

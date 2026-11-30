@@ -11,7 +11,7 @@ description: pandora 发版：把主线合进 main、在 main 上打 v* 标签�
 
 ## 1. 发版前
 
-- 主线 CI 全绿：最新主线提交跑过 `wait-github.sh` 退出 0（verify skill）。
+- 主线 CI 全绿：最新主线提交的 GitHub Actions 全绿（verify skill）。
 - 改了热路径的话，性能闸门已过（perf-gate skill）；认证、钱、迁移、节点通道的改动审查过（pre-merge-review skill）。
 - **CoinPayments 发票号临时放行收回**（2026-10-14 起的临时口径，收回前不发版）：文档没写明建单响应的 `invoices[].id` 与回调、回查的 `invoice.id` 是同一个号，`panel/internal/module/payment/service/record.go` 里 CoinPayments 单号不一致时只记日志照常入账。发版前在 CoinPayments 沙箱建几张发票并付掉（至少一笔付成，否则没有样本），在那台面板的库里跑：
 
@@ -40,7 +40,7 @@ git push origin main
 git checkout feat/panel-redesign
 ```
 
-推完等 `main` 上的 CI 结论（`wait-github.sh <sha>`）。
+推完等 `main` 上的 CI 结论。
 
 ## 3. 打标签（先问用户）
 
