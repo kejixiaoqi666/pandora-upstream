@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
-import { HOLD_CONFIRM_MS } from '../styles/motion'
+import { HOLD_CONFIRM_MS } from '../styles/design-tokens'
 import { Button, type ButtonSize, type ButtonVariant } from './Button'
 import { cx } from './cx'
 import css from './HoldButton.module.css'

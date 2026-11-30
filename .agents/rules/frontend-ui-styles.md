@@ -8,16 +8,16 @@ globs:
 # 面板前端：组件库与设计令牌
 
 - 设计规范的唯一依据是 `src/styles/design-tokens.ts`（用户端样稿 `dev/prototype/customer-v5.html`、后台样稿 `dev/prototype/admin-v4.html` 落成的令牌）：颜色、字号、间距、圆角、控件高度都先落成令牌，组件（CSS Modules）只引用令牌，不写色值
-- 两个入口的差异（用户端用森林绿、后台保持墨色中性，控件高度、圆角、字号、输入框边框 `--control-border-width` / `--control-bg`、浮层 `--popover-border` / `--popover-shadow`、字段标签 `--label-*` 等）全部来自 `styles/roles.css` 的同名角色令牌，按 `<html data-app>` 切换；角色令牌与 `design-tokens.ts` 的 `ROLE_TOKENS` 同源，两个入口的键必须相同
-  - 组件里不写 admin / customer 分支
-  - 确实需要入口选择器时用 `:root[data-app='…']`。现有一处：`Toast.module.css` 的用户端窄屏上移（Button 的后台选择器已在 av4 换成角色令牌）
-  - 用户端也在用的组件（Skeleton、Toast、Empty、QueryView、Input、Tag、Segmented、ConfirmModal、Switch、Select、Modal、Button、CountBadge）只能经角色令牌改后台外观，改完用户端的值不能变；只有后台用的（Table、Tabs、Toolbar、StatStrip、Checkbox、Card、FilterTabs、Menu、IconButton）可以直接按后台样稿改
-- 后台（样稿 `dev/prototype/admin-v4.html`，黑白灰）在全局令牌上另有覆盖：`roles.css` 的 `html[data-app='admin']` 与 `html[data-app='admin'][data-theme='dark']` 两块，值与 `design-tokens.ts` 的 `ADMIN_OVERRIDES`（37 键，每键浅深两值）/ `ADMIN_RADIUS` 同源（`tests/tokens.test.ts` 的 "admin overrides" 与 "uses the admin radius scale"，showcase 在后台模式下照覆盖值核对）。这些不进 `COLOR_TOKENS`，与 Go 端、用户端主题无关
-  - 选择器用 `html[...]`：要压过 `:root`，又要输给 `:root[data-theme='dark']`
-  - 后台没有品牌色：`--brand` 一族换成墨色（浅色 #171717 / 深色 #ededed，主按钮与选中），蓝色只在 `--info`（#0070f3 / #3291ff：链接、聚焦环、进行中）；`--text-3` 浅 #737373 / 深 #8f8f8f（对比度够正文小字）
-  - 圆角：`--radius-tag` 4、`-sm` 7、`-md` 10、`-lg` 12（`-xl` 同 12）、`-pill` 999
-  - 后台角色值：正文 14px、按钮 500 字重 13.5 / 小号 13、输入框四边 1px 框（聚焦描 `--control-focus-border`）、浮层用阴影不用边框（`--popover-border` 透明、`--popover-shadow` = `--shadow`）、聚焦环与链接是蓝（`--focus-ring` / `--link` = `--info`）
-  - av4 新增的角色键（两个入口都有，用户端取原来的效果）：`--control-focus-border`、`--switch-on`、`--switch-w`、`--segment-on-bg`、`--tag-h`、`--tag-pad`、`--tag-font-size`、`--tag-weight`、`--button-danger-bg`、`--button-danger-color`、`--button-danger-border`、`--button-danger-hover-bg`、`--link-hover-decoration`（`base.css` 的 `a:hover` 读它，后台悬停不加下划线）
+- 一套设计规范、两种密度（D1，11-30）：`<html data-density>` 由 `core/theme-boot.js` 首帧前按入口写，用户端 `comfortable`、管理后台 `compact`。密度只管尺寸和疏密，颜色、字体、圆角、图标两端相同
+  - `styles/tokens.css`：字号（`--fs-*`，一条刻度 11 12 13 14 15 16 18 20 24 36；舒适 正文 16 / 次要 14 / 中文最小 13 / 纯数字英文最小 12，紧凑 14 / 13 / 12 / 11）、正文行高 `--lh-body`（1.6 / 1.5）、动效时长与幅度在两个 `[data-density='…']` 块里；`--fs-display`、`--fs-h1`、间距、圆角、缓动、`--motion-dur-hold` 在 `:root`。值与 `design-tokens.ts` 的 `TYPE_SCALE`、`BODY_LEADING`、`MOTION_TOKENS`、`MOTION_EASE`、`RADIUS_SCALE` 同源
+  - `styles/roles.css`：角色令牌分共用块 `:root`（`ROLE_TOKENS`：颜色怎么用、字体、圆角、边框）和两个密度块（`DENSITY_ROLE_TOKENS`：控件高度、内边距、表格行高 `--row-h` / `--row-h-2`、字号映射、装饰开关）。两个密度块的键必须相同；守卫 `tests/tokens.test.ts`（还核对 roles.css 里没有 `data-app`、密度块不覆盖颜色与圆角）与 Storybook「设计规范/令牌核对」（浏览器算出的值）
+  - 密度选择器不带 `:root`（`[data-density='compact']`），页面里一块区域也能单独换密度；引用字号的角色令牌（`--body-size`、`--button-font-size` 等）因此写在密度块里，var() 在声明处求值
+  - 字号只用 `--fs-*`，不写刻度外的值（13.5、12.5 这类）。页面里写死的 px 字号由 D3 的 lint 收
+  - 圆角一条刻度：tag 6、sm 8、md 10、lg 12、xl 16、pill 999；组件只用 `--radius-control`（md）、`--radius-card`（lg）、`--dialog-radius`（xl）
+  - 动效：时长与缓动只用 `--motion-*`（press 80、fast 140、base 220 / 140、slow 300 / 140、spring 550 / 140；紧凑全部 ≤ 150ms、没有回弹）；弹簧 `--motion-ease-spring` 是 Motion Plus `generate_css_easing` 生成的 `linear()`（perceptual 0.3s、bounce 0.25）。`prefers-reduced-motion: reduce` 在 tokens.css 里把位移、缩放、回弹归零、时长降到 120ms（`REDUCED_MOTION`），组件不各自判断。长按确认时长 `HOLD_CONFIRM_MS`（1200）在 `design-tokens.ts`，CSS 是 `--motion-dur-hold`
+  - 组件里不写入口或密度分支。确实要入口选择器时用 `:root[data-app='…']`，现有一处：`Toast.module.css` 的用户端窄屏上移
+  - 用户端也在用的组件（Skeleton、Toast、Empty、QueryView、Input、Tag、Segmented、ConfirmModal、Switch、Select、Modal、Button、CountBadge）只经角色令牌改外观
+- 颜色两端同一套：后台不再另有颜色覆盖（D1 删了 `html[data-app='admin']` 的 37 键与 `ADMIN_OVERRIDES` / `ADMIN_RADIUS`）。品牌色两端都是森林绿 `--brand`，后台只在主按钮、选中态、链接与焦点用它；文字色在所有浅底（含 `--surface-3`、各 `-soft`）上 ≥ 4.5:1，Storybook 的无障碍检查不给任何 story 关对比度一条
 - `ui/*.module.css` 只能引用全局令牌或本文件声明的局部变量。守卫：`tests/tokens.test.ts` 的 "ui/%s only references declared custom properties"
 - 样式一律用 CSS Modules；React 的 `style` 属性只用于真正动态的尺寸（列宽、抽屉宽度、骨架尺寸）
 - 弹层用浏览器原生能力，不自己造
@@ -32,14 +32,14 @@ globs:
 - 页面只从 `ui/index.ts` import。`cx`、`useModalDialog`、`Field` 是内部实现，不导出
 - 颜色令牌（48 个，10-16 起默认是用户端森林绿）有四处同源，增、删、改任何一个都要几处一起改：
   - `styles/tokens.css`：浅色与 `[data-theme='dark']` 两组的键必须完全相同
-  - `styles/design-tokens.ts` 的 `COLOR_TOKENS`：`tests/tokens.test.ts` 逐值核对 CSS 文本，showcase 核对浏览器算出的值
+  - `styles/design-tokens.ts` 的 `COLOR_TOKENS`：`tests/tokens.test.ts` 逐值核对 CSS 文本，Storybook「设计规范/令牌核对」核对浏览器算出的值
   - Go 端 `panel/internal/module/appearance/service/tokens.go` 的 `DesignTokenKeys`，守卫是同目录 `tokens_test.go` 的 `TestDesignTokenKeysMatchFrontend`
-  - 内置「默认 · 森林绿」主题（code `paper`）的种子在 `panel/db/migrations/00029_appearance.sql`，守卫是 `tokens_test.go` 的 `TestPaperThemeSeedMatchesFrontend`
+  - 内置「默认 · 森林绿」主题（code `paper`）的种子在 `panel/db/migrations/00029_appearance.sql`，之后的改值迁移（00110、00186 加深文字色）只改「值还是旧默认」的内置主题；守卫是 `tokens_test.go` 的 `TestPaperThemeSeedMatchesFrontend`，它把这些迁移叠到 00029 上再与前端对照，再改值要同样叠上
 - 上面两个 Go 测试用正则逐行解析 `design-tokens.ts` 里 `c('组', '--名', '浅', '深', '用途'),` 这种写法，并期望正好 48 个。改写法或改个数要同步改 Go 那边的解析
 - `COLOR_TOKENS` 同时是用户端主题覆盖的白名单（`customer/appearance.ts` 的 `THEMEABLE_TOKENS`）和后台主题编辑器的键集。主题只覆盖颜色：字号、间距、圆角不进白名单，以免换主题让排版走样
 - `styles/index.css` 的 @import 顺序是 字体 → 令牌 → 角色 → 基础，角色令牌引用前面的令牌
 - 字体只用 `styles/fonts/` 里随包自带的 woff2（Geist 与 Geist Mono 的 latin、latin-ext 两个子集，`fonts.css`，OFL 许可证随文件放），不走 Google Fonts。守卫：`tests/tokens.test.ts` 的 "every @font-face source is a bundled file"
   - 用户端的展示字体（Courier Prime、Noto Serif SC）已删，不加回来；数字、金额、档位名都用正文字体
-  - 正文字体走角色令牌 `--font-ui`（`roles.css`）：用户端现在是系统字体栈 `--font-system`，后台是 Geist 加系统中文字体 `--font-sans`；两端统一成 `--font-sans` 归 D1
+  - 正文字体走角色令牌 `--font-ui`（`roles.css`），两端都是 Geist 加系统中文字体 `--font-sans`（D1 删了用户端的 `--font-system`）
 - 外框与组件只用 960 与 640 两个断点，写作 `max-width: 959px` / `639px`
-- 令牌与组件的验收在 showcase 里做（`npm run dev:showcase`，只存在于 dev）
+- 令牌与组件的验收在 Storybook 里做（`npm run storybook`、`npm run test-storybook`）；showcase（`npm run dev:showcase`）等 D2 删

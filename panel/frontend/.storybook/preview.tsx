@@ -5,10 +5,9 @@ import '../src/styles/index.css'
 import { ToastProvider } from '../src/ui'
 
 // ---------------------------------------------------------------------------
-// 工具栏四个开关，都只写 <html> 上的属性或变量，和两个入口在运行时一样：
-// - 密度（舒适 / 紧凑）：只切 <html data-density>。两种密度的令牌值由 D1 定，现在没有样式读它。
-// - 入口（用户端 / 管理后台，过渡用）：现有的角色令牌按 <html data-app> 取值，没有它组件没有尺寸与配色。
-//   D1 把角色令牌改成按密度取值后，这个开关并进密度、删掉。
+// 工具栏三个开关，都只写 <html> 上的属性或变量，和两个入口在运行时一样：
+// - 密度（舒适 / 紧凑）：<html data-density>，字号、尺寸、动效都按它取值（D1）。入口 <html data-app>
+//   跟着密度写（舒适 = 用户端、紧凑 = 管理后台），只剩少数入口专属的样式（如 Toast 的用户端窄屏上移）读它。
 // - 主题（浅 / 深）：<html data-theme>。
 // - 品牌色（默认 / 自定义样例）：像用户端换主题那样在 <html> 上覆盖品牌色令牌；深色组由 brand-palette 推。
 // ---------------------------------------------------------------------------
@@ -37,15 +36,15 @@ function applyBrand(root: HTMLElement, brand: string, theme: string) {
 }
 
 const WithRoot: Decorator = (Story, context) => {
-  const { density, app, theme, brand } = context.globals as Record<string, string>
+  const { density, theme, brand } = context.globals as Record<string, string>
   useLayoutEffect(() => {
     const root = document.documentElement
     root.setAttribute('data-density', density ?? 'compact')
-    root.setAttribute('data-app', app ?? 'admin')
+    root.setAttribute('data-app', density === 'comfortable' ? 'customer' : 'admin')
     root.setAttribute('data-theme', theme ?? 'light')
     root.setAttribute('lang', 'zh-CN')
     applyBrand(root, brand ?? 'default', theme ?? 'light')
-  }, [density, app, theme, brand])
+  }, [density, theme, brand])
   return (
     <ToastProvider>
       <Story />
@@ -64,18 +63,6 @@ const preview: Preview = {
         items: [
           { value: 'comfortable', title: '舒适（用户端）' },
           { value: 'compact', title: '紧凑（管理后台）' },
-        ],
-        dynamicTitle: true,
-      },
-    },
-    app: {
-      description: '入口（过渡：D1 后并进密度）',
-      toolbar: {
-        title: '入口',
-        icon: 'browser',
-        items: [
-          { value: 'customer', title: '用户端' },
-          { value: 'admin', title: '管理后台' },
         ],
         dynamicTitle: true,
       },
@@ -105,7 +92,7 @@ const preview: Preview = {
       },
     },
   },
-  initialGlobals: { density: 'compact', app: 'admin', theme: 'light', brand: 'default' },
+  initialGlobals: { density: 'compact', theme: 'light', brand: 'default' },
   parameters: {
     layout: 'padded',
     controls: { expanded: true },

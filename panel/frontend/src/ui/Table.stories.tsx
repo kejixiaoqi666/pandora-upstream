@@ -47,9 +47,7 @@ export const 默认: Story = {}
 export const 加载中: Story = { args: { loading: true } }
 export const 空: Story = { args: { rows: [], empty: <Empty bare title="还没有节点" description="新建节点后，用一键安装命令把它接入面板。" /> } }
 
-// 现有令牌对比度不到 4.5:1（D1 改令牌时修，修完删掉这一行的豁免）；其余无障碍规则照常判红
 export const 勾选与排序: Story = {
-  parameters: { a11y: { config: { rules: [{ id: 'color-contrast', enabled: false }] } } },
   render: function Render(args) {
     const [selected, setSelected] = useState<Set<Key>>(() => new Set(['n2']))
     const [sort, setSort] = useState<TableSort>({ key: 'used', dir: 'desc' })

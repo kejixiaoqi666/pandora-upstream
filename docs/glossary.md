@@ -44,7 +44,7 @@
 | --- | --- | --- |
 | 外框 | `admin/Shell.tsx`、`customer/Shell.tsx`，底座在 `src/shell/` | 侧栏、页头、手机顶栏或底部标签栏这一圈。页面只画内容区，不画标题和 Logo |
 | 颜色令牌 | `styles/tokens.css`、`design-tokens.ts` 的 `COLOR_TOKENS`（48 个） | 用户端主题只能覆盖这一组；字号、间距、圆角不进主题 |
-| 角色令牌 | `styles/roles.css`、`design-tokens.ts` 的 `ROLE_TOKENS` | 同一个键两个入口取值不同（控件高度、圆角、按钮外观），现在按 `<html data-app>`（`customer` / `admin`）切换，D1 改成按密度切换。和颜色令牌不是一回事 |
+| 角色令牌 | `styles/roles.css`、`design-tokens.ts` 的 `ROLE_TOKENS` | 共用的键两端相同；随密度变的键（控件高度、内边距、表格行高、按钮外观）按 `<html data-density>`（用户端 `comfortable` / 后台 `compact`）取值（D1）。和颜色令牌不是一回事 |
 | 密度：舒适、紧凑 | 待落地（D1）：`<html data-density="comfortable">` / `"compact"` | 用户端舒适、后台紧凑。密度只管尺寸和疏密，不管颜色、字体、圆角、图标 |
 | 样稿 | `panel/frontend/dev/prototype/`（后台 `admin-v4.html`、用户端 `customer-v5.html`） | 页面外观的依据，只在开发期存在，不进产物 |
 | 假后端 | `panel/frontend/dev/mock/`，`vite serve` 时挂上 | 照 Go 的 handler 写的内存版接口，不要数据库；不是测试替身，页面在它上面走通即按契约走通 |

@@ -12,7 +12,7 @@ import (
 //
 // 唯一来源是前端 panel/frontend/src/styles/design-tokens.ts 的 COLOR_TOKENS（48 个，
 // 10-16 起默认是用户端样稿 v5 的森林绿，比原来多了主按钮深端、选中描边、Logo 圆点、
-// 阴影基色、卡片浮起阴影 5 个）。tokens_test.go 逐条对照那个文件，
+// 阴影基色、卡片浮起阴影 5 个；11-30 D1 起用户端与管理后台共用这一套，后台不再另有覆盖）。tokens_test.go 逐条对照那个文件，
 // 两边改一边测试就会红。主题只管颜色：字号、间距、圆角是设计规范的骨架，
 // 换主题不该让排版走样，所以不在白名单里。用户端照这张表 setProperty(键, 值)。
 var DesignTokenKeys = []string{

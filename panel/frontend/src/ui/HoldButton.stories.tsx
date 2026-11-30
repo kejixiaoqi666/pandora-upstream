@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, userEvent, waitFor } from 'storybook/test'
-import { HOLD_CONFIRM_MS } from '../styles/motion'
+import { HOLD_CONFIRM_MS } from '../styles/design-tokens'
 import { HoldButton } from './HoldButton'
 
 const meta = {

@@ -1,5 +1,5 @@
 import { Meta, ColorPalette, ColorItem } from '@storybook/addon-docs/blocks'
-import { COLOR_TOKENS, ADMIN_OVERRIDES } from './design-tokens'
+import { COLOR_TOKENS } from './design-tokens'
 
 <Meta title="设计规范/颜色" />
 
@@ -31,8 +31,8 @@ export const GROUPS = { neutral: '中性', brand: '品牌', status: '状态', ov
 
 状态不能只靠颜色：一律「圆点 + 文字」，用 `Status` 组件。
 
-## 管理后台的覆盖（过渡）
+## 两端同一套颜色
 
-管理后台现在另有 {ADMIN_OVERRIDES.length} 个键的黑白灰覆盖（`roles.css` 的 `html[data-app='admin']`）。已定的方向是删掉这组颜色覆盖、后台跟品牌色，只用在主按钮和选中态，由 D1 做。
+用户端和管理后台用同一组颜色令牌（D1 删掉了后台原来的 37 个键的覆盖）。品牌色两端共用森林绿 `--brand`，后台只在主按钮、选中态、链接和焦点上用它，其余保持中性色。站点在后台「外观」里换的主题只覆盖用户端。
 
-已知问题（D1 修）：后台覆盖里 `--ok` 配 `--ok-soft`、`--info` 配浅灰底、`--text-3` 配 `--surface-3` 的对比度不到 4.5:1。Storybook 的无障碍检查在 Tag、Card、Drawer、FilterTabs、Table、Button「链接」这几条 story 上暂时关了对比度一条规则，D1 改完令牌后删掉豁免。
+文字色在所有浅底上的对比度不低于 4.5:1：`--text-3` 配 `--surface-3` 和各个 `-soft` 底也够，Storybook 的无障碍检查不再给任何组件关掉对比度一条。

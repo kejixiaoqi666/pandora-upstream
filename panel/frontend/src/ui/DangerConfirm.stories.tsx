@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState, type ComponentProps } from 'react'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
-import { HOLD_CONFIRM_MS } from '../styles/motion'
+import { HOLD_CONFIRM_MS } from '../styles/design-tokens'
 import { Button } from './Button'
 import { DangerConfirm } from './DangerConfirm'
 import { useToast } from './Toast'

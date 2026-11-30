@@ -35,6 +35,22 @@ function run(
   return { theme: attrs['data-theme'], props, home: attrs['data-home'] }
 }
 
+/** 只看写了哪个密度：存储可读或抛错两种情况 */
+function densityFor(app: string, getItem: (key: string) => string | null): string | undefined {
+  const attrs: Record<string, string> = { 'data-app': app }
+  runInNewContext(source, {
+    window: { localStorage: { getItem }, location: { hash: '', search: '' } },
+    document: {
+      documentElement: {
+        setAttribute: (k: string, v: string) => (attrs[k] = v),
+        getAttribute: (k: string) => attrs[k] ?? null,
+        style: { setProperty: () => undefined },
+      },
+    },
+  })
+  return attrs['data-density']
+}
+
 function boot(getItem: (key: string) => string | null): string | undefined {
   return run(getItem).theme
 }
@@ -42,6 +58,19 @@ function boot(getItem: (key: string) => string | null): string | undefined {
 describe('theme-boot.js', () => {
   it('reads the same storage key as theme.ts', () => {
     expect(source).toContain(`'${THEME_STORAGE_KEY}'`)
+  })
+
+  it.each([
+    ['customer', 'comfortable'],
+    ['admin', 'compact'],
+  ])('writes the density for the %s entry before first paint', (app, density) => {
+    expect(densityFor(app, () => null)).toBe(density)
+    // 存储读不了也照样写：没有密度就没有字号与尺寸令牌
+    expect(
+      densityFor(app, () => {
+        throw new Error('SecurityError')
+      }),
+    ).toBe(density)
   })
 
   it('applies the stored dark theme', () => {

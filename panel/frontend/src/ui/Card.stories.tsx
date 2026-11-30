@@ -15,8 +15,7 @@ type Story = StoryObj<typeof meta>
 
 export const 默认: Story = {}
 export const 带操作: Story = { args: { extra: <Button size="xs">编辑</Button>, subtitle: '上次修改 3 分钟前' } }
-// 现有令牌对比度不到 4.5:1（D1 改令牌时修，修完删掉这一行的豁免）；其余无障碍规则照常判红
-export const 浅底: Story = { args: { tint: true, title: '标准版', extra: <Tag tone="ok">38 天后到期</Tag> }, parameters: { a11y: { config: { rules: [{ id: 'color-contrast', enabled: false }] } } } }
+export const 浅底: Story = { args: { tint: true, title: '标准版', extra: <Tag tone="ok">38 天后到期</Tag> } }
 export const 底栏: Story = {
   args: {
     footer: (

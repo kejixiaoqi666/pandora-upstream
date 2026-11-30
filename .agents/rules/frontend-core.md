@@ -18,6 +18,7 @@ globs:
   - 守卫：`token.test.ts` 的 "never writes the token to storage"
   - refresh 值在 HttpOnly cookie（用户端 `pandora_rt`、后台 `pandora_admin_rt`，Path=/v1/auth，SameSite=Strict），前端碰不到
   - localStorage 只存不含秘密的登录标志 `pandora-<app>-session` = `"1"`（`sessionHintKey`，按入口区分，守卫 "keeps admin and customer hints apart on the shared origin"）：`set` 时写、`clear` 时删；存储不可用时只记在内存。`core/theme-boot.js` 首帧前读它决定藏不藏用户端首页，两边 `main.tsx` 读它决定要不要预取外框
+- `core/theme-boot.js` 首帧前在 `<html>` 上写 `data-theme`（读 `pandora-theme`）与 `data-density`（按 `data-app`：用户端 `comfortable`、后台 `compact`；存储读不了也照写）。字号、尺寸、动效令牌都挂在 `data-density` 上（`styles/tokens.css`、`roles.css`），没有它页面没有这些令牌；守卫 `tests/theme-boot.test.ts`
 - 跨标签页：`BroadcastChannel('pandora-<app>-auth')`，消息只有 `{type:'signed-in'}` / `{type:'signed-out'}`，绝不广播令牌；没有 BroadcastChannel 时退回监听登录标志键的 storage 事件
   - 广播集中在 TokenStore：`set` 从无到有广播 signed-in、`clear` 从有到无广播 signed-out；登录各页、改密、退出、401 掉线都不另写广播
   - 收到 signed-out：本页清令牌（走 runtime 清查询缓存的路径），不回广播；收到 signed-in 且本页没有令牌：本页自己调一次 refresh 换自己的 access

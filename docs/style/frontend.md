@@ -84,19 +84,18 @@
 
 **为什么断点只有两个。** 外框在 960 以下换成手机布局（后台侧栏变抽屉、用户端换底部标签栏），640 以下再收列（`Table` 的 `hideOnMobile`）。页面再加自己的断点，就会出现外框已经是手机布局、页面还是桌面布局的中间态。现有 3 处不合规的写法（`admin/screens/marketing/Gifts.module.css` 与 `marketing.module.css` 的 `max-width: 640px`、`admin/screens/security/security.module.css` 的 `min-width: 640px`），由 D3 改掉。
 
-**两种密度（待落地，D1）。** 规划定的方向：一套设计规范、一套组件，用户端宽松、后台紧凑，用两种密度的令牌实现。
+**两种密度（D1 已落地）。** 一套设计规范、一套组件，用户端宽松、后台紧凑，用两种密度的令牌实现。
 
-- 现在两个入口的差别按 `<html data-app>` 切换（`styles/roles.css` 的角色令牌）。D1 把这根轴换成密度：`<html data-density="comfortable">`（用户端）和 `"compact"`（后台），由 `core/theme-boot.js` 按入口写上。
+- `<html data-density="comfortable">`（用户端）和 `"compact"`（后台）由 `core/theme-boot.js` 按入口写上；字号、尺寸、动效令牌都按它取值（`styles/tokens.css`、`roles.css`）。
 - 密度只管尺寸和疏密：控件高度、正文字号、间距刻度、表格行高、卡片内边距、插图和动效的开关。颜色、字体、圆角、图标不随密度变。
-- 规划给的初值（正文 16 / 14、控件 44 / 32、表格行 56 / 40、卡片内边距 24 / 16）在 D1 里对着样稿定稿，定稿前不要照着写死。
-- 字号收成一条刻度、圆角收成一条刻度。现在全站样式里写死 px 的字号有 717 处（11-30 在 dev 上数的）。
+- 定稿值：正文 16 / 14、次要 14 / 13、中文最小 13 / 12、纯数字英文最小 12 / 11；控件 50 / 32、小号 44 / 28；表格行 56 / 40（双行 72 / 56，`--row-h` / `--row-h-2`）；卡片内边距 24 / 16。页面只引用令牌，不写这些数字。
+- 字号一条刻度（11 12 13 14 15 16 18 20 24 36），圆角一条刻度（tag 6、sm 8、md 10、lg 12、xl 16）。页面里写死 px 的字号（11-30 在 dev 上数是 717 处）由 D3 的 lint 收。
 
 **颜色。**
 
-- 现状：后台没有品牌色，`--brand` 在后台是墨色（`.agents/rules/screens-admin.md`「颜色」，`frontend-ui-styles.md` 的后台覆盖）。
-- 已定（规划第 1 节，11-30）：后台主色跟站点的品牌色，只用在主按钮和选中态，其余保持中性色。**待落地（D1）**：删掉 `roles.css` 里后台那 37 个键的颜色覆盖。落地之前新代码照现有规则写（要墨色写 `--text` 或 `--accent`，要蓝写 `--info`）。
+- 两端同一套颜色令牌（D1 删了后台那 37 个键的覆盖）。后台主色跟品牌色，只用在主按钮、选中态、链接与焦点，其余保持中性色；页面里要强调色写 `--accent`。
 
-**字体。** 已定（规划第 1 节）：两个入口统一成 Geist 加系统中文字体。用户端的展示字体已随面板核心删掉（`styles/` 里只剩 Geist 与 Geist Mono）；现状是后台正文用 Geist（`--font-sans`），用户端正文还是系统字体栈（`--font-system`）。**待落地（D1）**：用户端的 `--font-ui` 也改成 `--font-sans`。
+**字体。** 已定（规划第 1 节）：两个入口统一成 Geist 加系统中文字体。用户端的展示字体已随面板核心删掉（`styles/` 里只剩 Geist 与 Geist Mono）；两端正文的 `--font-ui` 都是 `--font-sans`（D1）。
 
 **图标。** 用 Hugeicons Pro（已定，规划第 1 节第 8 条），只经 npm 包在构建时引入，不把 SVG 路径抄进仓库（`.agents/rules/customer-kit.md`「图标语义名」）。用户端在 `customer/kit/icons.ts` 先登记语义名再用，后台模块图标在 `admin/nav-icons.ts`，ui 自己的几枚在 `ui/icons.tsx`。
 

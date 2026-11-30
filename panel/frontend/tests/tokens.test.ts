@@ -1,10 +1,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  ADMIN_OVERRIDES,
-  ADMIN_RADIUS,
+  BODY_LEADING,
   COLOR_TOKENS,
+  DENSITIES,
+  DENSITY_ROLE_TOKENS,
+  HOLD_CONFIRM_MS,
+  MOTION_EASE,
+  MOTION_TOKENS,
   RADIUS_SCALE,
+  REDUCED_MOTION,
   ROLE_TOKENS,
   SPACE_SCALE,
   TYPE_SCALE,
@@ -35,9 +40,23 @@ const merged = (list: Declarations[] | undefined): Declarations => new Map(list?
 const tokens = parseBlocks(read('tokens.css'))
 const light = merged(tokens.get(':root'))
 const dark = merged(tokens.get(":root[data-theme='dark']"))
+const density = (css: ReturnType<typeof parseBlocks>) =>
+  Object.fromEntries(DENSITIES.map((d) => [d, merged(css.get(`[data-density='${d}']`))])) as Record<(typeof DENSITIES)[number], Declarations>
+const tokenDensity = density(tokens)
 const roles = parseBlocks(read('roles.css'))
-const customer = merged(roles.get(":root[data-app='customer']"))
-const admin = merged(roles.get(":root[data-app='admin']"))
+const shared = merged(roles.get(':root'))
+const roleDensity = density(roles)
+
+/** 取某条 @media 里第一条规则的声明（parseBlocks 把 @media 剥掉了） */
+function mediaBlock(css: string, query: string, selector: string): Declarations {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const at = stripped.indexOf(`@media ${query}`)
+  const body = at < 0 ? '' : (new RegExp(`${selector.replace(/[[\]()']/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(stripped.slice(at))?.[1] ?? '')
+  return new Map([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]))
+}
+
+// 一条字号刻度（规划第 9 节，D1 定稿）：两种密度都从这里取，不出现 13.5、12.5 这类刻度外的值
+const TYPE_LADDER = ['11px', '12px', '13px', '14px', '15px', '16px', '18px', '20px', '24px', '36px']
 
 describe('colour tokens match the design spec', () => {
   it.each(COLOR_TOKENS.map((t) => [t.name, t] as const))('%s', (name, token) => {
@@ -58,50 +77,84 @@ describe('scale tokens match the design spec', () => {
     for (const t of [...SPACE_SCALE, ...RADIUS_SCALE]) expect(light.get(t.name), t.name).toBe(t.value)
   })
 
-  it('type scale sizes and tracking', () => {
+  it('easing curves and the hold-to-confirm duration', () => {
+    for (const t of MOTION_EASE) expect(light.get(t.name), t.name).toBe(t.value)
+    expect(light.get('--motion-dur-hold')).toBe(`${HOLD_CONFIRM_MS}ms`)
+  })
+
+  it('type scale sizes and tracking, per density', () => {
     for (const t of TYPE_SCALE) {
-      expect(light.get(`--fs-${t.name}`), t.name).toBe(t.size)
+      if (t.comfortable === t.compact) {
+        // 两种密度相同的只写在 :root，密度块里不重复
+        expect(light.get(`--fs-${t.name}`), t.name).toBe(t.compact)
+        for (const d of DENSITIES) expect(tokenDensity[d].has(`--fs-${t.name}`), `${d} ${t.name}`).toBe(false)
+      } else {
+        expect(light.has(`--fs-${t.name}`), t.name).toBe(false)
+        for (const d of DENSITIES) expect(tokenDensity[d].get(`--fs-${t.name}`), `${d} ${t.name}`).toBe(t[d])
+      }
       if (t.tracking !== '0') expect(light.get(`--ls-${t.name}`), t.name).toBe(t.tracking)
     }
+    for (const d of DENSITIES) expect(tokenDensity[d].get('--lh-body'), d).toBe(BODY_LEADING[d])
+  })
+
+  it('keeps every font size on the one ladder and the floors from the plan', () => {
+    for (const t of TYPE_SCALE) for (const d of DENSITIES) expect(TYPE_LADDER, `${d} ${t.name}`).toContain(t[d])
+    for (const r of DENSITY_ROLE_TOKENS.filter((x) => /size/.test(x.name))) {
+      for (const d of DENSITIES) if (/^\d/.test(r[d])) expect(TYPE_LADDER, `${d} ${r.name}`).toContain(r[d])
+    }
+    const size = (name: string, d: (typeof DENSITIES)[number]) => TYPE_SCALE.find((t) => t.name === name)![d]
+    // 正文：后台 14、用户端 16；中文最小 12 / 13；纯数字英文最小 11 / 12
+    expect([size('body', 'compact'), size('caption', 'compact'), size('micro', 'compact')]).toEqual(['14px', '12px', '11px'])
+    expect([size('body', 'comfortable'), size('caption', 'comfortable'), size('micro', 'comfortable')]).toEqual(['16px', '13px', '12px'])
+  })
+
+  it('motion durations and amounts, per density', () => {
+    for (const t of MOTION_TOKENS) for (const d of DENSITIES) expect(tokenDensity[d].get(t.name), `${d} ${t.name}`).toBe(t[d])
+    // 后台克制：所有时长不超过 150ms（规划：弹窗、抽屉、下拉只用 fast 一档）
+    for (const t of MOTION_TOKENS.filter((x) => x.name.startsWith('--motion-dur-'))) expect(Number.parseInt(t.compact), t.name).toBeLessThanOrEqual(150)
+  })
+
+  it('both densities declare the same keys', () => {
+    expect([...tokenDensity.compact.keys()].sort()).toEqual([...tokenDensity.comfortable.keys()].sort())
+  })
+
+  it('reduced motion degrades every motion token at the token layer', () => {
+    const reduced = mediaBlock(read('tokens.css'), '(prefers-reduced-motion: reduce)', '[data-density]')
+    expect(Object.fromEntries(reduced)).toEqual(REDUCED_MOTION)
+    expect([...reduced.keys()].sort()).toEqual(MOTION_TOKENS.map((t) => t.name).sort())
   })
 })
 
 describe('role tokens', () => {
-  it('pads admin button hit areas to 44px on touch devices without changing how buttons look', () => {
-    const coarse = /@media \(pointer: coarse\)\s*\{\s*:root\[data-app='admin'\]\s*\{([^}]+)\}/.exec(read('roles.css'))?.[1]
-    expect(coarse).toContain('--hit-min: 44px')
+  it('pads compact button hit areas to 44px on touch devices without changing how buttons look', () => {
+    expect(mediaBlock(read('roles.css'), '(pointer: coarse)', "[data-density='compact']").get('--hit-min')).toBe('44px')
     const button = readFileSync(new URL('../src/ui/Button.module.css', import.meta.url), 'utf8')
     expect(button).toMatch(/\.button::before\s*\{[^}]*height: max\(100%, var\(--hit-min\)\)/)
   })
 
-  it.each(ROLE_TOKENS.map((t) => [t.name, t] as const))('%s', (name, token) => {
-    expect(customer.get(name)).toBe(token.customer)
-    expect(admin.get(name)).toBe(token.admin)
+  it.each(ROLE_TOKENS.map((t) => [t.name, t] as const))('shared %s', (name, token) => {
+    expect(shared.get(name)).toBe(token.value)
   })
 
-  it('customer and admin declare the same role keys', () => {
-    expect([...admin.keys()].sort()).toEqual([...customer.keys()].sort())
-    expect([...customer.keys()].sort()).toEqual(ROLE_TOKENS.map((t) => t.name).sort())
-  })
-})
-
-describe('admin overrides', () => {
-  const lightBlock = merged(roles.get("html[data-app='admin']"))
-  const darkBlock = merged(roles.get("html[data-app='admin'][data-theme='dark']"))
-
-  it.each(ADMIN_OVERRIDES.map((t) => [t.name, t] as const))('%s', (name, token) => {
-    expect(normalizeCssValue(lightBlock.get(name) ?? 'missing')).toBe(normalizeCssValue(token.light))
-    expect(normalizeCssValue(darkBlock.get(name) ?? 'missing')).toBe(normalizeCssValue(token.dark))
+  it.each(DENSITY_ROLE_TOKENS.map((t) => [t.name, t] as const))('density %s', (name, token) => {
+    for (const d of DENSITIES) expect(roleDensity[d].get(name), d).toBe(token[d])
   })
 
-  it('uses the admin radius scale', () => {
-    for (const t of ADMIN_RADIUS) expect(lightBlock.get(t.name), t.name).toBe(t.value)
+  it('declares each role once: shared or per density, and both densities have the same keys', () => {
+    expect([...shared.keys()].sort()).toEqual(ROLE_TOKENS.map((t) => t.name).sort())
+    for (const d of DENSITIES) expect([...roleDensity[d].keys()].sort(), d).toEqual(DENSITY_ROLE_TOKENS.map((t) => t.name).sort())
   })
 
-  it('declares nothing beyond ADMIN_OVERRIDES and ADMIN_RADIUS', () => {
-    const lightNames = [...ADMIN_OVERRIDES.map((t) => t.name), ...ADMIN_RADIUS.map((t) => t.name)].sort()
-    expect([...lightBlock.keys()].sort()).toEqual(lightNames)
-    expect([...darkBlock.keys()].sort()).toEqual(ADMIN_OVERRIDES.map((t) => t.name).sort())
+  it('colours, fonts and radii do not change with density or entry', () => {
+    // 两端同一套颜色：角色与密度块里不覆盖颜色令牌、不出现入口分支；圆角与字体只在共用块里
+    const css = read('roles.css').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).not.toMatch(/data-app/)
+    for (const d of DENSITIES) {
+      for (const name of roleDensity[d].keys()) {
+        expect(COLOR_TOKENS.some((t) => t.name === name), `${d} ${name}`).toBe(false)
+        expect(name, d).not.toMatch(/radius|font-ui/)
+      }
+    }
   })
 })
 

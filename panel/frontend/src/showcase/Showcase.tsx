@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { setTheme, useTheme, type Theme } from '../core/theme'
 import {
-  ADMIN_OVERRIDES,
-  ADMIN_RADIUS,
   COLOR_TOKENS,
+  DENSITY_ROLE_TOKENS,
   RADIUS_SCALE,
   ROLE_TOKENS,
   SPACE_SCALE,
@@ -17,6 +16,8 @@ import { ComponentsDemo } from './ComponentsDemo'
 import css from './Showcase.module.css'
 
 type App = 'customer' | 'admin'
+// 入口对应的密度（D1：令牌按密度取值，入口只决定写哪个密度）
+const DENSITY = { customer: 'comfortable', admin: 'compact' } as const
 
 interface Mismatch {
   name: string
@@ -32,24 +33,18 @@ interface Mismatch {
 function verify(theme: Theme, app: App): { checked: number; mismatches: Mismatch[] } {
   const computed = getComputedStyle(document.documentElement)
   const value = (name: string) => normalizeCssValue(computed.getPropertyValue(name))
+  const density = DENSITY[app]
+  const role = (raw: string) => {
+    const ref = /^var\((--[\w-]+)\)$/.exec(raw)
+    return ref ? value(ref[1]!) : normalizeCssValue(raw)
+  }
   const expectations = [
     ...COLOR_TOKENS.map((t) => ({ name: t.name, expected: normalizeCssValue(t[theme]) })),
     ...[...SPACE_SCALE, ...RADIUS_SCALE].map((t) => ({ name: t.name, expected: t.value })),
-  ].map((e) => {
-    // 后台在全局令牌上有覆盖（roles.css 的 html[data-app='admin']），照覆盖值核对
-    const r = ADMIN_RADIUS.find((x) => x.name === e.name)
-    if (app === 'admin' && r) return { name: e.name, expected: r.value }
-    const o = app === 'admin' ? ADMIN_OVERRIDES.find((x) => x.name === e.name) : undefined
-    const v = o ? (theme === 'dark' ? o.dark : o.light) : null
-    return v == null ? e : { name: e.name, expected: normalizeCssValue(v) }
-  })
-  expectations.push(
-    ...TYPE_SCALE.map((t) => ({ name: `--fs-${t.name}`, expected: t.size })),
-    ...ROLE_TOKENS.map((t) => {
-      const ref = /^var\((--[\w-]+)\)$/.exec(t[app])
-      return { name: t.name, expected: ref ? value(ref[1]!) : normalizeCssValue(t[app]) }
-    }),
-  )
+    ...TYPE_SCALE.map((t) => ({ name: `--fs-${t.name}`, expected: t[density] })),
+    ...ROLE_TOKENS.map((t) => ({ name: t.name, expected: role(t.value) })),
+    ...DENSITY_ROLE_TOKENS.map((t) => ({ name: t.name, expected: role(t[density]) })),
+  ]
   const mismatches = expectations
     .map(({ name, expected }) => ({ name, expected, actual: value(name) }))
     .filter((m) => m.actual !== m.expected)
@@ -109,6 +104,7 @@ export function Showcase() {
   )
   const setApp = (next: App) => {
     document.documentElement.setAttribute('data-app', next)
+    document.documentElement.setAttribute('data-density', DENSITY[next])
     setAppState(next)
   }
   const report = verify(theme, app)
@@ -219,7 +215,9 @@ export function Showcase() {
               <span style={{ fontSize: `var(--fs-${t.name})`, fontWeight: t.weight, letterSpacing: t.tracking, lineHeight: 'var(--lh-heading)' }}>
                 {t.sample}
               </span>
-              <span className={css.muted}>{t.spec}</span>
+              <span className={css.muted}>
+                {t.comfortable} / {t.compact} · {t.use}
+              </span>
             </div>
           ))}
         </div>
@@ -286,15 +284,23 @@ export function Showcase() {
         <div className={css.table}>
           <div className={css.roleHead}>
             <span>令牌</span>
-            <span>用户端</span>
-            <span>后台</span>
+            <span>用户端（舒适）</span>
+            <span>后台（紧凑）</span>
             <span>用途</span>
           </div>
+          {DENSITY_ROLE_TOKENS.map((t) => (
+            <div key={t.name} className={css.roleRow}>
+              <span className="mono">{t.name}</span>
+              <span className={`mono ${app === 'customer' ? '' : css.muted}`}>{t.comfortable}</span>
+              <span className={`mono ${app === 'admin' ? '' : css.muted}`}>{t.compact}</span>
+              <span className={css.muted}>{t.use}</span>
+            </div>
+          ))}
           {ROLE_TOKENS.map((t) => (
             <div key={t.name} className={css.roleRow}>
               <span className="mono">{t.name}</span>
-              <span className={`mono ${app === 'customer' ? '' : css.muted}`}>{t.customer}</span>
-              <span className={`mono ${app === 'admin' ? '' : css.muted}`}>{t.admin}</span>
+              <span className="mono">{t.value}</span>
+              <span className="mono">{t.value}</span>
               <span className={css.muted}>{t.use}</span>
             </div>
           ))}

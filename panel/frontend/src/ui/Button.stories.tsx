@@ -21,8 +21,7 @@ export const 主按钮: Story = { args: { variant: 'primary', children: '立即�
 export const 描边: Story = { args: { variant: 'outline', children: '立即续费' } }
 export const 弱操作: Story = { args: { variant: 'ghost', children: '稍后支付' } }
 export const 危险: Story = { args: { variant: 'danger', children: '吊销身份' } }
-// 现有令牌对比度不到 4.5:1（D1 改令牌时修，修完删掉这一行的豁免）；其余无障碍规则照常判红
-export const 链接: Story = { args: { variant: 'link', children: '查看详情' }, parameters: { a11y: { config: { rules: [{ id: 'color-contrast', enabled: false }] } } } }
+export const 链接: Story = { args: { variant: 'link', children: '查看详情' } }
 export const 带图标: Story = { args: { variant: 'primary', icon: Add01Icon, children: '新建节点' } }
 export const 禁用: Story = { args: { variant: 'primary', disabled: true, children: '不可用' } }
 export const 加载中: Story = { args: { variant: 'primary', busy: true, children: '发布中' } }
@@ -54,7 +53,7 @@ export const 只有图标: Story = {
   ),
 }
 
-/** 同一组按钮在两种密度下并排（密度令牌由 D1 定，现在按入口取值） */
+/** 同一组按钮在两种密度下并排（每一列自己写 data-density） */
 export const 两种密度并排: Story = {
   render: () => (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>

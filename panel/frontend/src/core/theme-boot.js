@@ -12,6 +12,9 @@
     // 隐私模式等禁用存储的环境：按默认浅色
   }
   root.setAttribute('data-theme', theme)
+  // 密度（D1）：用户端舒适、管理后台紧凑。字号、控件高度、间距、动效都按它取值（styles/tokens.css、roles.css），
+  // 不写就没有这些令牌，所以和主题一样在首帧前写。入口由 index.html 的 <html data-app> 给出
+  root.setAttribute('data-density', root.getAttribute('data-app') === 'customer' ? 'comfortable' : 'compact')
 
   // 一次性搬迁（改名批次 N1，2026-11-30）：用户端在浏览器里的登录标志与外观缓存从 pandora-portal-* 改名为
   // pandora-customer-*。升级前就登录着的浏览器，第一次打开新版页面时在这里搬一次：旧键在、新键不在就搬过去，

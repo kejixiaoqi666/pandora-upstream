@@ -67,6 +67,15 @@ func TestPaperThemeSeedMatchesFrontend(t *testing.T) {
 		}
 	}
 	seeded["light"]["--text-2"], seeded["light"]["--text-3"], seeded["dark"]["--text-3"] = "#596059", "#6a706b", "#8a948d"
+	// 00186（D1）把 --text-3 再加深一档，让它在 --surface-3 与各 -soft 底上也够 4.5:1；同样叠上去
+	fix186 := readFile(t, filepath.Join("..", "..", "..", "..", "db", "migrations", "00186_theme_text3_contrast.sql"))
+	up186 := fix186[:strings.Index(fix186, "+goose Down")]
+	for _, v := range []string{`'{light,--text-3}', '"#636864"'`, `'{dark,--text-3}', '"#8d9790"'`, `= '#6a706b'`, `= '#8a948d'`} {
+		if !strings.Contains(up186, v) {
+			t.Fatalf("00186 的 Up 缺少 %s", v)
+		}
+	}
+	seeded["light"]["--text-3"], seeded["dark"]["--text-3"] = "#636864", "#8d9790"
 	want := map[string]map[string]string{"light": {}, "dark": {}}
 	for _, tok := range frontendColorTokens(t) {
 		want["light"][tok.name] = tok.light

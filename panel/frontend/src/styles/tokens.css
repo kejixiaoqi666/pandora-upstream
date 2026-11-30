@@ -2,8 +2,8 @@
  * 语义色 · 浅色
  *
  * 10-16 起是用户端样稿 v5 的「森林绿」，与 design-tokens.ts 的 COLOR_TOKENS 逐值一致
- *（tests/tokens.test.ts 守住）。后台的黑白灰（样稿 v4）写在 roles.css 的
- * html[data-app='admin'] 两块里，不改这里。
+ *（tests/tokens.test.ts 守住）。两端同一套颜色（D1，11-30）：管理后台不再另有覆盖，
+ * 品牌色只用在主按钮和选中态。
  * 主题只有 light / dark 两档，由 <html data-theme> 决定，默认 light（theme-boot.js）。
  * ========================================================================= */
 :root {
@@ -18,7 +18,7 @@
   --border-hover: #b9c3bc;
   --text: #141715;
   --text-2: #596059;
-  --text-3: #6a706b;
+  --text-3: #636864;
 
   --brand: #2c5a3f;
   --brand-hover: #244c35;
@@ -80,7 +80,7 @@
   --border-hover: #46524a;
   --text: #e7ebe7;
   --text-2: #9ba59e;
-  --text-3: #8a948d;
+  --text-3: #8d9790;
 
   --brand: #5cbf83;
   --brand-hover: #72cc95;
@@ -126,7 +126,7 @@
 }
 
 /* ===========================================================================
- * 不随主题变化的尺度
+ * 不随主题、不随密度变化的尺度：字体、字重、间距、圆角、布局
  * ========================================================================= */
 :root {
   /* 后台整体放大的系数（admin/scale.ts 在 <html> 上写它）：zoom 会把 vh 一并放大，所以 vh 一律写成 calc(100vh / var(--ui-zoom, 1)) */
@@ -134,22 +134,14 @@
   /* 后台侧栏在大屏上比主内容再多放大的倍数（同上，admin/scale.ts 写它；侧栏自己 zoom 一次） */
   --side-zoom: 1;
 
-  /* --- 字体：中文回落 PingFang SC → 冬青黑 → Noto Sans SC → 微软雅黑 ---- */
+  /* --- 字体：两端同一套，Geist 加系统中文字体（PingFang SC → 冬青黑 → Noto Sans SC → 微软雅黑） --- */
   --font-sans: 'Geist', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   /* Mono 只给要逐字核对的内容：订单号、邀请码、订阅地址、IP、节点名、命令行 */
   --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  /* 用户端正文（样稿 v5）：系统字体，中文 PingFang SC 优先 */
-  --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
 
-  /* --- 字号 · 字重 · 字距：规范 03 的八档 --------------------------------- */
+  /* --- 字号：一条刻度 11 12 13 14 15 16 18 20 24 36，两种密度各取其中几级（见下面的密度块）--- */
   --fs-display: 36px; /* 仅营销与空状态 */
-  --fs-h1: 24px; /* 页面标题 */
-  --fs-h2: 18px; /* 区块标题 */
-  --fs-h3: 15px; /* 卡片标题 */
-  --fs-body: 14px; /* 用户端正文 */
-  --fs-body-sm: 13px; /* 后台正文 */
-  --fs-caption: 12px; /* 中文最小字号 */
-  --fs-micro: 11px; /* 只给数字和英文 */
+  --fs-h1: 24px; /* 用户端页面标题、后台待办大数字 */
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
@@ -157,27 +149,32 @@
   --ls-h1: -0.015em;
   --ls-h2: -0.01em;
   --ls-wordmark: -0.035em;
-  --lh-body: 1.55;
   --lh-body-sm: 1.5;
   --lh-heading: 1.3;
 
-  /* --- 间距：规范 04 的八档 ----------------------------------------------- */
+  /* --- 间距：八档，两种密度从里面取不同的档 ------------------------------- */
   --space-4: 4px; /* 图标与文字 */
   --space-8: 8px; /* 按钮组、标签组 */
   --space-12: 12px; /* 表单字段之间 */
-  --space-16: 16px; /* 卡片之间、列表行左右、后台卡片内边距 */
-  --space-20: 20px; /* 用户端卡片内边距、标题与内容 */
-  --space-24: 24px; /* 卡片内分组之间 */
+  --space-16: 16px; /* 卡片之间、列表行左右、紧凑密度的卡片内边距 */
+  --space-20: 20px; /* 标题与内容 */
+  --space-24: 24px; /* 卡片内分组之间、舒适密度的卡片内边距 */
   --space-32: 32px; /* 页面顶部 */
   --space-64: 64px; /* 页面底部 */
 
-  /* --- 圆角：规范 04 的六档 ----------------------------------------------- */
-  --radius-tag: 5px; /* 所有标签，统一方角不用胶囊 */
-  --radius-sm: 7px; /* 后台控件、菜单项 */
-  --radius-md: 9px; /* 用户端按钮、输入框 */
-  --radius-lg: 12px; /* 菜单、Toast、后台卡片 */
-  --radius-xl: 14px; /* 用户端卡片、弹窗 */
+  /* --- 圆角：一条刻度六档，两端相同（D1 定：控件 10、卡片 12、弹窗 16）------ */
+  --radius-tag: 6px; /* 所有标签，统一方角不用胶囊 */
+  --radius-sm: 8px; /* 菜单项、分段控件的选项 */
+  --radius-md: 10px; /* 按钮、输入框、分段控件外框 */
+  --radius-lg: 12px; /* 卡片、菜单、Toast */
+  --radius-xl: 16px; /* 弹窗、抽屉 */
   --radius-pill: 999px; /* 余额、角标、头像、开关 */
+
+  /* --- 动效：缓动两种密度相同；长按确认的时长（1.2 秒，用户 11-30 定）不随密度、不随减少动效变 --- */
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* 出现：减速 */
+  --motion-ease-in: cubic-bezier(0.4, 0, 1, 1); /* 消失：加速 */
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1); /* 状态之间的变化 */
+  --motion-dur-hold: 1200ms; /* 长按确认（HoldButton），与 design-tokens.ts 的 HOLD_CONFIRM_MS 同源 */
 
   /* --- 布局 --------------------------------------------------------------
    * 断点不能写成变量（媒体查询不认 var()），全局只有两个：
@@ -196,5 +193,70 @@
 @media (max-width: 639px) {
   :root {
     --gutter: 16px;
+  }
+}
+
+/* ===========================================================================
+ * 密度：<html data-density> 由 core/theme-boot.js 按入口写上，用户端舒适、管理后台紧凑。
+ * 密度只管尺寸和疏密：字号、行高、动效的时长与幅度（这里），控件高度、间距、
+ * 表格行高、卡片内边距（roles.css）。颜色、字体、圆角、图标不随密度变。
+ * 选择器不带 :root：页面里某一块（如 Storybook 的并排对比）也能单独换密度。
+ * 两块的键必须完全相同（tests/tokens.test.ts），值与 design-tokens.ts 的
+ * TYPE_SCALE / MOTION_TOKENS 同源。
+ * ========================================================================= */
+[data-density='comfortable'] {
+  --fs-h2: 20px; /* 区块标题 */
+  --fs-h3: 18px; /* 卡片标题、弹窗标题 */
+  --fs-body: 16px; /* 正文：按钮、输入框、列表 */
+  --fs-body-sm: 14px; /* 次要文字：说明、表头、时间 */
+  --fs-caption: 13px; /* 中文最小字号：标签、角标 */
+  --fs-micro: 12px; /* 只有数字和英文时的最小字号 */
+  --lh-body: 1.6;
+
+  /* 动效全开：页面切换、弹窗、列表增删都有过渡；弹簧曲线由 Motion 的 generate_css_easing 生成
+   *（perceptual 0.3s、bounce 0.25，总时长含回弹 550ms），只动 transform 与 opacity */
+  --motion-dur-press: 80ms; /* 按下、松开 */
+  --motion-dur-fast: 140ms; /* 悬停、聚焦、开关、页签、下拉 */
+  --motion-dur-base: 220ms; /* 提示条、列表增删、成功失败 */
+  --motion-dur-slow: 300ms; /* 弹窗、抽屉、页面切换 */
+  --motion-dur-spring: 550ms;
+  --motion-ease-spring: linear(0, 0.1195, 0.3552, 0.5913, 0.7781, 0.9047, 0.9789, 1.0152, 1.0275, 1.0271, 1.0212, 1.0142, 1.0083, 1.004, 1.0013, 0.9999, 1, 1);
+  --motion-shift: 8px; /* 进场位移 */
+  --motion-scale-press: 0.97; /* 按下缩放 */
+}
+
+[data-density='compact'] {
+  --fs-h2: 18px; /* 页标题 */
+  --fs-h3: 15px; /* 区块标题、卡片标题 */
+  --fs-body: 14px; /* 正文：表格单元格、表单、按钮、侧栏导航 */
+  --fs-body-sm: 13px; /* 次要文字：说明、表头、时间 */
+  --fs-caption: 12px; /* 中文最小字号：标签、角标 */
+  --fs-micro: 11px; /* 只有数字和英文时的最小字号 */
+  --lh-body: 1.5;
+
+  /* 后台克制：只留状态反馈，弹窗、抽屉、下拉也只用 fast 一档（≤ 150ms）；没有回弹、位移小、按下不缩放 */
+  --motion-dur-press: 80ms;
+  --motion-dur-fast: 140ms;
+  --motion-dur-base: 140ms;
+  --motion-dur-slow: 140ms;
+  --motion-dur-spring: 140ms;
+  --motion-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-shift: 4px;
+  --motion-scale-press: 1;
+}
+
+/* 系统开了「减少动态效果」：在令牌层降级，组件不各自判断。位移、缩放、回弹归零，
+ * 只剩短淡入淡出（长按进度另由 HoldButton 改成分段，见 ui/HoldButton.tsx）。
+ * 选择器与上面的密度块同优先级、写在后面，所以压过两种密度 */
+@media (prefers-reduced-motion: reduce) {
+  [data-density] {
+    --motion-dur-press: 0ms;
+    --motion-dur-fast: 120ms;
+    --motion-dur-base: 120ms;
+    --motion-dur-slow: 120ms;
+    --motion-dur-spring: 120ms;
+    --motion-ease-spring: cubic-bezier(0.2, 0, 0, 1);
+    --motion-shift: 0px;
+    --motion-scale-press: 1;
   }
 }
