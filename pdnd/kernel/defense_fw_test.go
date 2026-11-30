@@ -40,7 +40,8 @@ func fwBuildWithTruncation(cfg *DefenseConfig, mut func(*fwInputs)) (fwhelper.Ru
 	if mut != nil {
 		mut(&in)
 	}
-	return buildFirewallRules(in)
+	r, truncated, _ := buildFirewallRules(in)
+	return r, truncated
 }
 
 func TestFirewallRulesInactiveWhenSwitchedOff(t *testing.T) {
@@ -70,24 +71,24 @@ func TestFirewallRulesModeMapping(t *testing.T) {
 	}
 	with := func(in *fwInputs) { in.Entries = ents }
 
-	// L4 monitor：扫描只标记不丢，L4 规则不进内核
+	// L4 monitor：扫描只标记（扫描判定在哪一级都不丢），L4 规则不进内核
 	r := fwBuild(fwCfg(DefenseMonitor, DefenseMonitor), with)
-	if !r.Enabled || !r.Scan.Enabled || r.Scan.Drop || len(r.Deny) != 0 {
+	if !r.Enabled || !r.Scan.Enabled || len(r.Deny) != 0 {
 		t.Errorf("monitor：应只标记，得到 %+v", r)
 	}
 	// L4 enforce、L5 off：L4 单独就够启用
 	r = fwBuild(fwCfg(DefenseEnforce, DefenseOff), with)
-	if !r.Enabled || !r.Scan.Drop || len(r.Deny) != 1 || r.Deny[0].Prefix != "203.0.113.0/24" {
+	if !r.Enabled || len(r.Deny) != 1 || r.Deny[0].Prefix != "203.0.113.0/24" {
 		t.Errorf("L5 off 不该影响 L4：%+v", r)
 	}
-	// L4 enforce、L5 monitor：只有 L4 规则进内核，扫描会丢
+	// L4 enforce、L5 monitor：只有 L4 规则进内核
 	r = fwBuild(fwCfg(DefenseEnforce, DefenseMonitor), with)
-	if !r.Scan.Drop || len(r.Deny) != 1 || r.Deny[0].Prefix != "203.0.113.0/24" {
+	if len(r.Deny) != 1 || r.Deny[0].Prefix != "203.0.113.0/24" {
 		t.Errorf("L4 enforce：%+v", r)
 	}
-	// L4 monitor、L5 enforce：L5 规则进内核，扫描不丢
+	// L4 monitor、L5 enforce：L5 规则进内核
 	r = fwBuild(fwCfg(DefenseMonitor, DefenseEnforce), with)
-	if r.Scan.Drop || len(r.Deny) != 1 || r.Deny[0].Prefix != "198.51.100.0/24" {
+	if len(r.Deny) != 1 || r.Deny[0].Prefix != "198.51.100.0/24" {
 		t.Errorf("L5 enforce：%+v", r)
 	}
 	// L4 off、L5 enforce：扫描判定关掉，L5 照常
@@ -99,7 +100,7 @@ func TestFirewallRulesModeMapping(t *testing.T) {
 	cfg := fwCfg(DefenseEnforce, DefenseEnforce)
 	cfg.Master = DefenseMonitor
 	r = fwBuild(cfg, with)
-	if r.Scan.Drop || len(r.Deny) != 0 {
+	if len(r.Deny) != 0 {
 		t.Errorf("总开关 monitor 应压住 enforce：%+v", r)
 	}
 }
@@ -142,6 +143,30 @@ func TestFirewallDenyOverCapKeepsLatestExpiry(t *testing.T) {
 		if d.ExpiresUnix < oldest+25 {
 			t.Fatalf("到期最早的 25 条应被舍弃，却还有 %v", d)
 		}
+	}
+}
+
+// 合计覆盖面超过助手上限（IPv4 16 个 /8）时，到期最早的那些不进内核，个数报给调用方记日志；结果助手必须认。
+func TestFirewallDenyCoverCapKeepsLatestExpiry(t *testing.T) {
+	var ents []defrules.Entry
+	for i := 0; i < 20; i++ { // 20 个 /8，第 i 个晚 i 秒到期
+		ents = append(ents, defrules.Entry{ID: uint64(i + 1), Level: 4, Prefix: netip.PrefixFrom(netip.AddrFrom4([4]byte{11 + byte(i), 0, 0, 0}), 8),
+			Deadline: fwNow.Add(time.Hour + time.Duration(i)*time.Second)})
+	}
+	ents = append(ents, fwEntry(99, 4, "203.0.113.0/24", 2*time.Hour, 0)) // 最晚到期的小网段
+	r, _, over := buildFirewallRules(fwInputs{Cfg: fwCfg(DefenseEnforce, DefenseEnforce), Now: fwNow, Served: []int{443}, Entries: ents})
+	if over != 5 {
+		t.Fatalf("应有 5 条不进内核（/24 占了一点，只放得下 15 个 /8），得到 %d", over)
+	}
+	kept := map[string]bool{}
+	for _, d := range r.Deny {
+		kept[d.Prefix] = true
+	}
+	if len(r.Deny) != 16 || !kept["203.0.113.0/24"] || !kept["30.0.0.0/8"] || kept["15.0.0.0/8"] || !kept["16.0.0.0/8"] {
+		t.Fatalf("应留到期最晚的：%v", r.Deny)
+	}
+	if _, err := r.Compile(fwNow); err != nil {
+		t.Fatalf("截过之后助手必须认：%v", err)
 	}
 }
 
@@ -214,7 +239,7 @@ func TestFirewallNeverBlockCapAndOrder(t *testing.T) {
 }
 
 // 放行名单装不下全部认证来源时，内核层必须整层退化成「只标记、不丢包」：
-// 被挤掉的那些来源在内核里没有豁免，而 deny / 扫描判定照样会丢它们的新连接，那就违反 I1
+// 被挤掉的那些来源在内核里没有豁免，而 deny 照样会丢它们的新连接，那就违反 I1
 // （认证成功过的来源不该被打断）。宁可这一刻不拦，也不能赌溢出的是哪些来源。
 func TestFirewallNeverBlockOverflowFailsSafe(t *testing.T) {
 	var good []netip.Addr
@@ -229,9 +254,6 @@ func TestFirewallNeverBlockOverflowFailsSafe(t *testing.T) {
 	})
 	if !truncated {
 		t.Fatal("超出上限应报告截断")
-	}
-	if r.Scan.Drop {
-		t.Error("截断时内核不该继续丢包")
 	}
 	if len(r.Deny) != 0 {
 		t.Errorf("截断时不该下发任何 deny 规则，得到 %v", r.Deny)
@@ -254,8 +276,8 @@ func TestFirewallNeverBlockOverflowFailsSafe(t *testing.T) {
 	if truncated {
 		t.Fatal("刚好放得下不该报告截断")
 	}
-	if !r.Scan.Drop || len(r.Deny) != 1 {
-		t.Errorf("没溢出时应照常丢包：drop=%v deny=%v", r.Scan.Drop, r.Deny)
+	if len(r.Deny) != 1 {
+		t.Errorf("没溢出时应照常丢包：deny=%v", r.Deny)
 	}
 }
 
@@ -386,7 +408,7 @@ func TestFirewallBridgeWritesAtomicallyAndOnlyOnChange(t *testing.T) {
 		t.Fatalf("规则文件权限应是 0600，得到 %v", st.Mode().Perm())
 	}
 	r := h.rules()
-	if !r.Enabled || r.Seq == 0 || len(r.Deny) != 1 || r.Scan.Drop != true {
+	if !r.Enabled || r.Seq == 0 || len(r.Deny) != 1 {
 		t.Fatalf("内容不对：%+v", r)
 	}
 	first := r.Seq

@@ -173,6 +173,48 @@ func TestCompileListLimits(t *testing.T) {
 	}
 }
 
+// deny 合计覆盖面上限：几百条 /8 就能封掉全网，单条宽度下限挡不住。重叠部分只算一次（按规整后的不相交元素算）。
+func TestCompileDenyCoverCap(t *testing.T) {
+	slash8s := func(n int) []Deny {
+		var out []Deny
+		for i := 0; i < n; i++ {
+			out = append(out, Deny{Prefix: fmt.Sprintf("%d.0.0.0/8", 11+i), ExpiresUnix: exp(60)})
+		}
+		return out
+	}
+	slash16s6 := func(n int) []Deny {
+		var out []Deny
+		for i := 0; i < n; i++ {
+			out = append(out, Deny{Prefix: fmt.Sprintf("2%03x::/16", i), ExpiresUnix: exp(60)})
+		}
+		return out
+	}
+	cases := []struct {
+		name string
+		deny []Deny
+		ok   bool
+	}{
+		{"IPv4 正好 16 个 /8", slash8s(16), true},
+		{"IPv4 16 个 /8 再加一个 /32", append(slash8s(16), Deny{Prefix: "203.0.113.7/32", ExpiresUnix: exp(60)}), false},
+		{"IPv4 重叠只算一次", append(slash8s(16), Deny{Prefix: "11.1.0.0/16", ExpiresUnix: exp(600)}, Deny{Prefix: "12.0.0.0/8", ExpiresUnix: exp(60)}), true},
+		{"IPv4 224 个 /8（全网）", slash8s(212), false},
+		{"IPv6 正好 512 个 /16", slash16s6(512), true},
+		{"IPv6 513 个 /16", slash16s6(513), false},
+		{"两族各到上限互不影响", append(slash8s(16), slash16s6(512)...), true},
+	}
+	for _, tc := range cases {
+		r := baseRules()
+		r.Deny = tc.deny
+		_, err := r.Compile(testNow)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s：err=%v，应通过=%v", tc.name, err, tc.ok)
+		}
+		if err != nil && !errors.Is(err, ErrBadRules) {
+			t.Errorf("%s：应是 ErrBadRules：%v", tc.name, err)
+		}
+	}
+}
+
 func TestCompileNormalizesAndSplitsFamilies(t *testing.T) {
 	r := baseRules()
 	r.ServedPorts = []int{8443, 443, 443}

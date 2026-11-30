@@ -295,6 +295,7 @@ chown -R pandora:pandora /var/lib/pandora-native  && chmod 0700 /var/lib/pandora
 curl --proto '=https' -fsSL '<面板>/pdnd/install.sh' | sudo bash -s -- --panel '<host:port>' --ca-sha256 '<sha256:…>' --token '<令牌>' --kernel-defense
 ```
 
+- 管什么：L4/L5 丢弃规则只丢打到节点自己服务端口的新连接（本机的 ssh 等别的服务、经本机转发的流量不受影响），合计覆盖面有上限（IPv4 16 个 /8、IPv6 512 个 /16，超出的部分只在进程内生效、节点记一条日志）。端口扫描判定只标记、不丢：判定只看 SYN 的源地址，能伪造源地址的人可以把任意来源标成扫描器；标记交给进程内的来源守卫，只限未认证的连接。
 - 装什么：三个 systemd 单元（`pandora-native-defense.{path,timer,service}`，与本目录同名文件逐行一致，面板测试钉住）、规则目录 `/var/lib/pandora-native/defense`（pandora:pandora 0750）、`/etc/pandora-native/defense.json` 里的 `"kernel_fw":{"enabled":true}`。助手是 `pandora-native` 自己的 `defense-apply` 子命令，不另装二进制。没有 `nft` 时在接入面板（消耗令牌）之前就拒绝。
 - 重装：已经装过的机器重跑安装命令（不带参数也行）会刷新助手单元并保持原状；不碰 `defense.json`。管理员手写过 `kernel_fw` 的，安装器只提示不改。
 - 卸载：`--uninstall-kernel-defense`（不需要面板参数）：把 `kernel_fw` 关掉，等节点（最多 30 秒）把规则文件改成 `enabled:false` 让助手拆表，再停并删单元、兜底删表、清状态目录；节点服务不动。可重复执行。

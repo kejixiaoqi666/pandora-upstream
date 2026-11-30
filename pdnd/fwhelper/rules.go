@@ -34,7 +34,26 @@ const (
 	minBits6 = 16 // IPv6 前缀不宽于 /16
 
 	maxDenyTTL = 30 * 24 * time.Hour
+
+	// MaxDenyCover4 / MaxDenyCover6 是 deny 合计能覆盖多大的地址空间：各取全部可路由空间的 1/16。
+	// IPv4 是 2^28 个地址（16 个 /8）；IPv6 按 /64 计（来源键的粒度），2^57 个 /64（512 个 /16，2000::/3 的 1/16）。
+	// 单条前缀已有宽度下限，但几百条 /8 就能把全网封掉；这是给面板出错或被控时兜底的硬上限，
+	// 正常的规则（显式规则不宽于 /16、「国内机房」策略只含云厂商网段）远到不了。
+	MaxDenyCover4 uint64 = 1 << 28
+	MaxDenyCover6 uint64 = 1 << 57
 )
+
+// DenyCover 返回一条 deny 前缀覆盖的地址量：IPv4 按地址数，IPv6 按 /64 个数（比 /64 窄的算 1 个）。
+// 前缀不宽于 /8、/16（见 parsePrefix），所以结果不会溢出 uint64。
+func DenyCover(p netip.Prefix) (v4, v6 uint64) {
+	if p.Addr().Is4() {
+		return 1 << uint(32-p.Bits()), 0 //nolint:gosec // Bits 在 [0, 32]
+	}
+	if p.Bits() >= 64 {
+		return 0, 1
+	}
+	return 0, 1 << uint(64-p.Bits()) //nolint:gosec // Bits 在 [0, 64)
+}
 
 // Rules 是规则文件的内容。
 type Rules struct {
@@ -43,7 +62,8 @@ type Rules struct {
 	Seq uint64 `json:"seq"`
 	// Enabled 为 false 时助手把整张表删掉（节点关掉内核层）。
 	Enabled bool `json:"enabled"`
-	// ServedPorts 是节点自己监听的 TCP 端口；助手还会并上本机所有处于监听状态的 TCP 端口（见 ListeningTCPPorts）。
+	// ServedPorts 是节点自己监听的 TCP 端口。deny 只丢打到这些端口的新连接（本机的 ssh 等别的服务不受影响）；
+	// 端口扫描判定另用「这些端口并上本机所有处于监听状态的 TCP 端口」（见 ListeningTCPPorts）作为「有人在服务」的集合。
 	ServedPorts []int `json:"served_ports"`
 	Scan        Scan  `json:"scan"`
 	// NeverBlock 是内核里先放行的前缀（面板、探针、管理员出口、已认证来源的豁免等）。
@@ -52,7 +72,9 @@ type Rules struct {
 	Deny []Deny `json:"deny"`
 }
 
-// Scan 是端口扫描判定参数：对没有监听的端口的 SYN，按来源地址限速，超过就标记；Drop 为假时只标记不丢弃（monitor）。
+// Scan 是端口扫描判定参数：对没有监听的端口的 SYN，按来源地址限速，超过就标记。只标记、不丢：
+// 判定只看 SYN 的源地址、没有握手校验，能伪造源地址的人可以把任意来源标成扫描器；标记只作为 syn_scan 信号交给
+// 节点进程内的来源守卫（只限未认证的连接，认证过的来源不受影响）。
 type Scan struct {
 	Enabled    bool `json:"enabled"`
 	FastRate   int  `json:"fast_rate"`    // 每秒
@@ -60,7 +82,6 @@ type Scan struct {
 	SlowPerMin int  `json:"slow_per_min"` // 每分钟
 	SlowBurst  int  `json:"slow_burst"`   // 个
 	TTLSec     int  `json:"ttl_sec"`      // 标记保留多久
-	Drop       bool `json:"drop"`
 }
 
 // Deny 是一条丢弃前缀。到期时刻写绝对的 Unix 秒而不是剩余秒数：助手每次重新应用（本机监听端口变了、表被删了）都按「到期时刻减现在」
@@ -72,7 +93,7 @@ type Deny struct {
 
 // DefaultScan 是 ADR-001 的第一版参数。
 func DefaultScan() Scan {
-	return Scan{Enabled: true, FastRate: 10, FastBurst: 20, SlowPerMin: 20, SlowBurst: 20, TTLSec: 600, Drop: false}
+	return Scan{Enabled: true, FastRate: 10, FastBurst: 20, SlowPerMin: 20, SlowBurst: 20, TTLSec: 600}
 }
 
 // DenyElem 是规整后的一条丢弃元素。
@@ -86,11 +107,13 @@ type Compiled struct {
 	Seq     uint64
 	Enabled bool
 	Scan    Scan
-	Served  []uint16
-	Never4  []netip.Prefix
-	Never6  []netip.Prefix
-	Deny4   []DenyElem
-	Deny6   []DenyElem
+	// Node 是规则文件里节点自己的服务端口，deny 只作用于它们；Served 由助手在应用时再并上本机监听端口，只给扫描判定用。
+	Node   []uint16
+	Served []uint16
+	Never4 []netip.Prefix
+	Never6 []netip.Prefix
+	Deny4  []DenyElem
+	Deny6  []DenyElem
 }
 
 // ErrBadRules 表示规则文件不合规；助手保留上一份内核规则不动。
@@ -137,9 +160,10 @@ func (r *Rules) Compile(now time.Time) (*Compiled, error) {
 		ports[uint16(p)] = true
 	}
 	for p := range ports {
-		c.Served = append(c.Served, p)
+		c.Node = append(c.Node, p)
 	}
-	sort.Slice(c.Served, func(i, j int) bool { return c.Served[i] < c.Served[j] })
+	sort.Slice(c.Node, func(i, j int) bool { return c.Node[i] < c.Node[j] })
+	c.Served = append([]uint16(nil), c.Node...)
 	if err := r.Scan.check(); err != nil {
 		return nil, err
 	}
@@ -174,6 +198,14 @@ func (r *Rules) Compile(now time.Time) (*Compiled, error) {
 	disjoint, err := disjointDeny(deny)
 	if err != nil {
 		return nil, err
+	}
+	var cover4, cover6 uint64
+	for _, e := range disjoint {
+		v4, v6 := DenyCover(e.Prefix)
+		cover4, cover6 = cover4+v4, cover6+v6
+	}
+	if cover4 > MaxDenyCover4 || cover6 > MaxDenyCover6 {
+		return nil, bad("deny 合计覆盖面超过上限（IPv4 %d 个地址，上限 %d；IPv6 %d 个 /64，上限 %d）", cover4, MaxDenyCover4, cover6, MaxDenyCover6)
 	}
 	for _, e := range disjoint {
 		if e.Prefix.Addr().Is4() {

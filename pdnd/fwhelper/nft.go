@@ -83,7 +83,7 @@ func (r ExecRunner) Snapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snap.DenyDropped, snap.ScanFlagged, snap.ScanDropped, err = ParseSnapshotCounters(out)
+	snap.DenyDropped, snap.ScanFlagged, err = ParseSnapshotCounters(out)
 	if err != nil {
 		return Snapshot{}, err
 	}

@@ -207,7 +207,7 @@ func TestChaosMemoryPressureKeepsClientAlive(t *testing.T) {
 }
 
 // 放行名单装不下：认证来源多到超过助手上限时，内核层必须整层退化成「只标记、不丢包」，
-// 而不是让挤出去的那些认证用户的新连接被 deny / 扫描判定打掉（I1）。同时要记一条日志，
+// 而不是让挤出去的那些认证用户的新连接被 deny 打掉（I1）。同时要记一条日志，
 // 让运维知道内核层此刻没有在拦。数据面不受影响。
 func TestChaosNeverBlockOverflowFailsSafe(t *testing.T) {
 	resetGrey(t)
@@ -223,8 +223,8 @@ func TestChaosNeverBlockOverflowFailsSafe(t *testing.T) {
 	h.good = []netip.Addr{netip.MustParseAddr("198.51.100.9")}
 	h.b.tick()
 	normal := h.rules()
-	if !normal.Scan.Drop || len(normal.Deny) == 0 {
-		t.Fatalf("前置条件：正常规模应照常丢包，得到 scan.drop=%v deny=%d", normal.Scan.Drop, len(normal.Deny))
+	if len(normal.Deny) == 0 {
+		t.Fatalf("前置条件：正常规模应照常丢包，得到 deny=%d", len(normal.Deny))
 	}
 
 	// 认证来源灌到超过上限：被挤掉的那些在内核里没有豁免。
@@ -234,9 +234,6 @@ func TestChaosNeverBlockOverflowFailsSafe(t *testing.T) {
 	h.now = h.now.Add(2 * time.Minute) // 越过最短写入间隔
 	h.b.tick()
 	after := h.rules()
-	if after.Scan.Drop {
-		t.Error("放行名单溢出时内核不该继续丢包")
-	}
 	if len(after.Deny) != 0 {
 		t.Errorf("放行名单溢出时不该下发任何 deny，得到 %d 条", len(after.Deny))
 	}

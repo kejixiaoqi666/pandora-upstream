@@ -7,6 +7,7 @@ package kernel
 //
 // 原则：
 //   - 内核里能做的处置不比进程内多：只有该级开关是 enforce、且规则不是「只观察」的丢弃规则才进 deny 集合；monitor 只记不丢；
+//   - deny 只丢打到节点服务端口的新连接，合计覆盖面有上限（fwhelper.MaxDenyCover4/6）；端口扫描判定在内核里只标记、不丢；
 //   - never-block 在内核里同样生效：本机、内网、链路本地、本机配置 never_block、认证成功过的来源；内核先放行它们，再看 deny 与扫描判定；
 //   - 一切上限收紧到助手的上限之内，超出就截断而不是让整份文件被拒绝（被拒绝等于内核层整个不更新）。
 
@@ -53,16 +54,17 @@ func fwActive(cfg *DefenseConfig) bool {
 
 // buildFirewallRules 合成规则文件内容。Seq 不在这里设：调用方比较内容有没有变化之后才递增。
 // 不活跃时返回 Enabled=false 的规则（助手据此把表整个删掉）。
-// 第二个返回值是「放行名单被截断」：调用方据此记日志（运维必须知道内核层此刻不再丢包）。
-func buildFirewallRules(in fwInputs) (fwhelper.Rules, bool) {
-	r := fwhelper.Rules{
+// truncated 是「放行名单被截断」：调用方据此记日志（运维必须知道内核层此刻不再丢包）；
+// overCover 是因合计覆盖面超过上限而没进内核的 deny 条数，调用方同样要记日志。
+func buildFirewallRules(in fwInputs) (r fwhelper.Rules, truncated bool, overCover int) {
+	r = fwhelper.Rules{
 		Version:     fwhelper.Version,
 		ServedPorts: []int{},
 		NeverBlock:  []string{},
 		Deny:        []fwhelper.Deny{},
 	}
 	if !fwActive(in.Cfg) {
-		return r, false
+		return r, false, 0
 	}
 	r.Enabled = true
 	r.ServedPorts = capInts(in.Served, fwhelper.MaxServedPorts)
@@ -70,19 +72,16 @@ func buildFirewallRules(in fwInputs) (fwhelper.Rules, bool) {
 	l4 := in.Cfg.effective(LevelL4)
 	r.Scan = fwhelper.DefaultScan()
 	r.Scan.Enabled = l4 != DefenseOff && len(r.ServedPorts) > 0
-	r.Scan.Drop = l4 == DefenseEnforce
-	var truncated bool
 	r.NeverBlock, truncated = fwNeverBlock(in.Cfg, in.Good)
-	r.Deny = fwDeny(in)
+	r.Deny, overCover = fwDeny(in)
 	if truncated {
 		// fail-safe：认证来源多到放不进助手的上限时，被挤掉的那些在内核里没有豁免，
-		// 而 deny / 扫描判定照样会丢它们的新连接——这违反 I1（已认证来源不中断）。
+		// 而 deny 照样会丢它们的新连接——这违反 I1（已认证来源不中断）。
 		// 与其赌「溢出的恰好不在 deny 里」，不如这一轮整层不丢：只标记、不丢包。
 		// 进程内的防御不受影响（它自己按来源判，没有这个上限）。
-		r.Scan.Drop = false
 		r.Deny = []fwhelper.Deny{}
 	}
-	return r, truncated
+	return r, truncated, overCover
 }
 
 func capInts(in []int, n int) []int {
@@ -145,7 +144,8 @@ func fwNeverBlock(cfg *DefenseConfig, good []netip.Addr) (out []string, truncate
 
 // fwDeny 把规则表里该进内核的条目转成助手的 deny 项：级别 L4/L5，且该级的生效状态是 enforce，且不是只观察的规则。
 // 到期时刻取规则自己的墙钟到期点，所以同一份规则每次合成的结果相同，不会因为取整抖动而被当成「变了」。
-func fwDeny(in fwInputs) []fwhelper.Deny {
+// 合计覆盖面按条目相加（重叠的会重复计，只会比助手按去重后算的多），超过助手的上限的条目不进内核，个数作为第二个返回值。
+func fwDeny(in fwInputs) ([]fwhelper.Deny, int) {
 	var picked []defrules.Entry
 	for _, e := range in.Entries {
 		if e.Level != defrules.LevelTemp && e.Level != defrules.LevelLong {
@@ -170,8 +170,17 @@ func fwDeny(in fwInputs) []fwhelper.Deny {
 		picked = picked[:fwhelper.MaxDeny]
 	}
 	out := make([]fwhelper.Deny, 0, len(picked))
+	var cover4, cover6 uint64
+	overCover := 0
 	for _, e := range picked {
-		out = append(out, fwhelper.Deny{Prefix: e.Prefix.Masked().String(), ExpiresUnix: e.Deadline.Unix()})
+		p := e.Prefix.Masked()
+		v4, v6 := fwhelper.DenyCover(p)
+		if cover4+v4 > fwhelper.MaxDenyCover4 || cover6+v6 > fwhelper.MaxDenyCover6 {
+			overCover++
+			continue
+		}
+		cover4, cover6 = cover4+v4, cover6+v6
+		out = append(out, fwhelper.Deny{Prefix: p.String(), ExpiresUnix: e.Deadline.Unix()})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Prefix != out[j].Prefix {
@@ -179,5 +188,5 @@ func fwDeny(in fwInputs) []fwhelper.Deny {
 		}
 		return out[i].ExpiresUnix < out[j].ExpiresUnix
 	})
-	return out
+	return out, overCover
 }

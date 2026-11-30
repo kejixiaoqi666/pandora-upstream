@@ -29,7 +29,6 @@ type Snapshot struct {
 	Flagged     []FlaggedSource `json:"flagged"`
 	DenyDropped uint64          `json:"deny_dropped"`
 	ScanFlagged uint64          `json:"scan_flagged"`
-	ScanDropped uint64          `json:"scan_dropped"`
 }
 
 // exportSnapshot 把快照写到 ScannersFile。表不在就删掉旧文件（节点据此知道内核层没在跑）；读快照失败只保留旧文件，
@@ -119,8 +118,9 @@ func ParseSnapshotSet(data []byte) ([]FlaggedSource, error) {
 	return out, nil
 }
 
-// ParseSnapshotCounters 解析 `nft -j list counters` 的输出，返回三个计数器的包数。
-func ParseSnapshotCounters(data []byte) (denyDropped, scanFlagged, scanDropped uint64, err error) {
+// ParseSnapshotCounters 解析 `nft -j list counters` 的输出，返回两个计数器的包数。
+// 旧版助手建的表里可能还留着 scan_dropped 计数器（扫描判定原来会丢包），不认识的计数器一律忽略。
+func ParseSnapshotCounters(data []byte) (denyDropped, scanFlagged uint64, err error) {
 	var doc struct {
 		Nftables []struct {
 			Counter *struct {
@@ -130,7 +130,7 @@ func ParseSnapshotCounters(data []byte) (denyDropped, scanFlagged, scanDropped u
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return 0, 0, 0, fmt.Errorf("解析 nft JSON：%w", err)
+		return 0, 0, fmt.Errorf("解析 nft JSON：%w", err)
 	}
 	for _, item := range doc.Nftables {
 		if item.Counter == nil {
@@ -141,9 +141,7 @@ func ParseSnapshotCounters(data []byte) (denyDropped, scanFlagged, scanDropped u
 			denyDropped = item.Counter.Packets
 		case "scan_flagged":
 			scanFlagged = item.Counter.Packets
-		case "scan_dropped":
-			scanDropped = item.Counter.Packets
 		}
 	}
-	return denyDropped, scanFlagged, scanDropped, nil
+	return denyDropped, scanFlagged, nil
 }

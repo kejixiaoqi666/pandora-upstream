@@ -71,11 +71,12 @@ func TestParseSnapshotSetCapsFlagged(t *testing.T) {
 
 func TestParseSnapshotCounters(t *testing.T) {
 	doc := `{"nftables":[{"counter":{"name":"deny_dropped","packets":11,"bytes":1}},{"counter":{"name":"scan_flagged","packets":22,"bytes":1}},{"counter":{"name":"scan_dropped","packets":33,"bytes":1}},{"counter":{"name":"other","packets":99}}]}`
-	d, f, s, err := ParseSnapshotCounters([]byte(doc))
-	if err != nil || d != 11 || f != 22 || s != 33 {
-		t.Fatalf("计数器各归各的：%d %d %d %v", d, f, s, err)
+	d, f, err := ParseSnapshotCounters([]byte(doc))
+	// 旧版助手建的表里还留着 scan_dropped：忽略
+	if err != nil || d != 11 || f != 22 {
+		t.Fatalf("计数器各归各的：%d %d %v", d, f, err)
 	}
-	if _, _, _, err := ParseSnapshotCounters([]byte("nope")); err == nil {
+	if _, _, err := ParseSnapshotCounters([]byte("nope")); err == nil {
 		t.Fatal("坏 JSON 应报错")
 	}
 }
@@ -97,14 +98,14 @@ func TestRunExportsSnapshot(t *testing.T) {
 	e := newEnv(t)
 	e.r.snap = Snapshot{
 		Flagged:     []FlaggedSource{{Addr: "192.0.2.9", ExpiresSec: 500, TimeoutSec: 600}},
-		DenyDropped: 4, ScanFlagged: 5, ScanDropped: 6,
+		DenyDropped: 4, ScanFlagged: 5,
 	}
 	e.writeRules(t, mustJSON(t, baseRules()))
 	if err := e.h.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	s := e.scanners(t)
-	if len(s.Flagged) != 1 || s.Flagged[0].Addr != "192.0.2.9" || s.DenyDropped != 4 || s.ScanFlagged != 5 || s.ScanDropped != 6 || !s.At.Equal(testNow) {
+	if len(s.Flagged) != 1 || s.Flagged[0].Addr != "192.0.2.9" || s.DenyDropped != 4 || s.ScanFlagged != 5 || !s.At.Equal(testNow) {
 		t.Fatalf("快照不对：%+v", s)
 	}
 	if fi, err := os.Stat(e.h.ScannersFile); err != nil || fi.Mode().Perm() != 0o644 {
@@ -287,7 +288,7 @@ func TestRealNftSnapshotExportsFlaggedSourcesAndCounters(t *testing.T) {
 		if s.ScanFlagged == 0 {
 			t.Errorf("标记计数器应大于 0：%+v", s)
 		}
-		if s.ScanDropped != 0 || s.DenyDropped != 0 {
+		if s.DenyDropped != 0 {
 			t.Errorf("监视模式没有丢包：%+v", s)
 		}
 	})

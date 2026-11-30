@@ -209,7 +209,7 @@ func canonicalRules(r fwhelper.Rules) []byte {
 func (b *fwBridge) syncRules(cfg *DefenseConfig) {
 	now := b.now()
 	good := b.good()
-	rules, truncated := buildFirewallRules(fwInputs{
+	rules, truncated, overCover := buildFirewallRules(fwInputs{
 		Cfg: cfg, Now: now, Served: b.served(), Good: good, Entries: b.entries(now),
 	})
 	// 认证来源多到装不进助手的放行名单时，buildFirewallRules 会把这一轮退化成只标记不丢。
@@ -220,6 +220,13 @@ func (b *fwBridge) syncRules(cfg *DefenseConfig) {
 			"上限", fwhelper.MaxNeverBlock, "认证来源", len(good))
 	} else {
 		b.warnOnce("neverblock-truncated", "")
+	}
+	if overCover > 0 {
+		b.warnOnce("deny-cover",
+			"面板规则合计覆盖的地址太多，超出上限的部分不进内核层（进程内防御照常按全部规则处理）",
+			"未进内核的条数", overCover, "IPv4 上限地址数", fwhelper.MaxDenyCover4, "IPv6 上限 /64 数", fwhelper.MaxDenyCover6)
+	} else {
+		b.warnOnce("deny-cover", "")
 	}
 	canon := canonicalRules(rules)
 	if bytes.Equal(canon, b.last) {
@@ -255,7 +262,7 @@ func (b *fwBridge) syncRules(cfg *DefenseConfig) {
 	b.last, b.lastWrite = canon, now
 	if rules.Enabled {
 		b.log.Info("内核层规则已更新", "seq", rules.Seq, "never_block", len(rules.NeverBlock), "deny", len(rules.Deny),
-			"served_ports", len(rules.ServedPorts), "scan", rules.Scan.Enabled, "drop", rules.Scan.Drop)
+			"served_ports", len(rules.ServedPorts), "scan", rules.Scan.Enabled)
 	} else {
 		b.log.Info("内核层已关闭，通知助手拆表", "seq", rules.Seq)
 	}

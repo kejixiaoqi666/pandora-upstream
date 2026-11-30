@@ -13,12 +13,12 @@ const tbl = "inet pandora_defense"
 var lineGrammar = []*regexp.Regexp{
 	regexp.MustCompile(`^add table inet pandora_defense$`),
 	regexp.MustCompile(`^delete table inet pandora_defense$`),
-	regexp.MustCompile(`^add set inet pandora_defense served \{ type inet_service; \}$`),
+	regexp.MustCompile(`^add set inet pandora_defense (served|nodeports) \{ type inet_service; \}$`),
 	regexp.MustCompile(`^add set inet pandora_defense [a-z0-9_]+ \{ type (ipv4_addr|ipv6_addr); flags [a-z,]+; (timeout [0-9]+m; )?(size [0-9]+; )?\}$`),
 	regexp.MustCompile(`^add counter inet pandora_defense [a-z_]+$`),
 	regexp.MustCompile(`^add chain inet pandora_defense in \{ type filter hook prerouting priority -300; policy accept; \}$`),
 	regexp.MustCompile(`^flush (chain|set) inet pandora_defense [a-z0-9_]+$`),
-	regexp.MustCompile(`^add element inet pandora_defense (served|never4|never6|deny4|deny6) \{ [0-9a-f:./]+( timeout [0-9]+s)?(, [0-9a-f:./]+( timeout [0-9]+s)?)* \}$`),
+	regexp.MustCompile(`^add element inet pandora_defense (served|nodeports|never4|never6|deny4|deny6) \{ [0-9a-f:./]+( timeout [0-9]+s)?(, [0-9a-f:./]+( timeout [0-9]+s)?)* \}$`),
 	// 规则里只能出现这些字符：没有分号、引号、反引号、换行
 	regexp.MustCompile(`^add rule inet pandora_defense in [A-Za-z0-9_@{}()|&=!<> :/.,-]+$`),
 }
@@ -69,24 +69,23 @@ func TestRenderResetDeletesFirst(t *testing.T) {
 	assertGrammar(t, s)
 }
 
-func TestRenderEnforceScript(t *testing.T) {
+func TestRenderScript(t *testing.T) {
 	// 慢速的速率与突发取不同的值，才分得出写反了
-	c := compileBase(t, func(r *Rules) { r.Scan.Drop, r.Scan.SlowPerMin, r.Scan.SlowBurst = true, 30, 25 })
+	c := compileBase(t, func(r *Rules) { r.Scan.SlowPerMin, r.Scan.SlowBurst = 30, 25 })
 	s := Render(c)
 	assertGrammar(t, s)
 	const v6 = "ip6 saddr & ffff:ffff:ffff:ffff::"
 	for _, want := range []string{
-		"add rule " + tbl + " in tcp flags & (syn|ack) == syn " + v6 + " @scanners6 counter name scan_dropped drop\n",
 		"add element " + tbl + " served { 443, 8443 }\n",
+		"add element " + tbl + " nodeports { 443, 8443 }\n",
 		"add element " + tbl + " never4 { 203.0.113.0/24 }\n",
 		"add element " + tbl + " deny4 { 198.51.100.0/24 timeout 600s }\n",
 		"add rule " + tbl + " in ip saddr @never4 accept\n",
 		"add rule " + tbl + " in ip6 saddr @never6 accept\n",
-		"add rule " + tbl + " in tcp flags & (syn|ack) == syn ip saddr @deny4 counter name deny_dropped drop\n",
-		"add rule " + tbl + " in tcp flags & (syn|ack) == syn ip6 saddr @deny6 counter name deny_dropped drop\n",
-		"add rule " + tbl + " in tcp flags & (syn|ack) == syn ip saddr @scanners4 counter name scan_dropped drop\n",
-		"add rule " + tbl + " in tcp flags & (syn|ack) == syn tcp dport != @served add @fast4 { ip saddr limit rate over 10/second burst 20 packets } add @scanners4 { ip saddr timeout 600s } counter name scan_flagged drop\n",
-		"add rule " + tbl + " in tcp flags & (syn|ack) == syn tcp dport != @served add @slow6 { " + v6 + " limit rate over 30/minute burst 25 packets } add @scanners6 { " + v6 + " timeout 600s } counter name scan_flagged drop\n",
+		"add rule " + tbl + " in tcp flags & (syn|ack) == syn tcp dport @nodeports ip saddr @deny4 counter name deny_dropped drop\n",
+		"add rule " + tbl + " in tcp flags & (syn|ack) == syn tcp dport @nodeports ip6 saddr @deny6 counter name deny_dropped drop\n",
+		"add rule " + tbl + " in tcp flags & (syn|ack) == syn tcp dport != @served add @fast4 { ip saddr limit rate over 10/second burst 20 packets } add @scanners4 { ip saddr timeout 600s } counter name scan_flagged\n",
+		"add rule " + tbl + " in tcp flags & (syn|ack) == syn tcp dport != @served add @slow6 { " + v6 + " limit rate over 30/minute burst 25 packets } add @scanners6 { " + v6 + " timeout 600s } counter name scan_flagged\n",
 		"add set " + tbl + " scanners4 { type ipv4_addr; flags dynamic,timeout; timeout 10m; size 65536; }\n",
 	} {
 		if !strings.Contains(s, want) {
@@ -94,7 +93,7 @@ func TestRenderEnforceScript(t *testing.T) {
 		}
 	}
 	// 顺序：放行在丢弃之前，丢弃在检测之前；清空与重填在同一份脚本里
-	order := []string{"flush chain", "@never4 accept", "@deny4 counter", "@scanners4 counter name scan_dropped", "add @fast4"}
+	order := []string{"flush chain", "@never4 accept", "@deny4 counter", "add @fast4"}
 	last := -1
 	for _, frag := range order {
 		i := strings.Index(s, frag)
@@ -105,20 +104,27 @@ func TestRenderEnforceScript(t *testing.T) {
 	}
 }
 
-func TestRenderMonitorMarksButDoesNotDrop(t *testing.T) {
-	c := compileBase(t, nil) // DefaultScan 的 Drop 是 false
+// 扫描判定只标记不丢：判定只看 SYN 的源地址，能伪造源地址的人可以把任意来源标成扫描器。
+// 唯一带 drop 的规则是 deny，且只对节点的服务端口。
+func TestRenderOnlyDenyDropsAndOnlyOnNodePorts(t *testing.T) {
+	c := compileBase(t, nil)
 	s := Render(c)
 	assertGrammar(t, s)
-	if strings.Contains(s, "scan_dropped drop") {
-		t.Error("monitor 不该有丢弃已标记来源的规则")
-	}
 	if !strings.Contains(s, "counter name scan_flagged\n") {
-		t.Error("monitor 要标记")
+		t.Error("要标记扫描来源")
 	}
+	drops := 0
 	for _, line := range strings.Split(s, "\n") {
-		if strings.Contains(line, "scan_flagged") && strings.HasSuffix(line, "drop") {
-			t.Errorf("monitor 标记规则不该带 drop：%s", line)
+		if !strings.HasSuffix(line, " drop") {
+			continue
 		}
+		drops++
+		if !strings.Contains(line, "tcp dport @nodeports") || !strings.Contains(line, "deny_dropped") {
+			t.Errorf("只有 deny 能丢包，且只丢打到节点服务端口的：%s", line)
+		}
+	}
+	if drops != 2 {
+		t.Errorf("应恰好两条丢弃规则（IPv4、IPv6 的 deny），得到 %d", drops)
 	}
 }
 
@@ -126,7 +132,7 @@ func TestRenderScanDisabledOmitsDetection(t *testing.T) {
 	c := compileBase(t, func(r *Rules) { r.Scan.Enabled = false })
 	s := Render(c)
 	assertGrammar(t, s)
-	if strings.Contains(s, "add @fast") || strings.Contains(s, "add @slow") || strings.Contains(s, "scan_dropped drop") {
+	if strings.Contains(s, "add @fast") || strings.Contains(s, "add @slow") {
 		t.Error("没开扫描判定就不该有检测规则")
 	}
 	if !strings.Contains(s, "@deny4 counter name deny_dropped drop") {

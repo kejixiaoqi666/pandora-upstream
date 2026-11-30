@@ -279,20 +279,23 @@ func TestRealNftIncompatibleTableIsRebuilt(t *testing.T) {
 // 真流量：回环上的连接经 prerouting 钩子，deny / never-block / 端口扫描标记都要按预期起作用。
 func TestRealNftTrafficBehaviour(t *testing.T) {
 	inNetns(t, func(t *testing.T) {
-		ln, err := net.Listen("tcp", "127.0.0.1:443")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer ln.Close()
-		go func() {
-			for {
-				c, err := ln.Accept()
-				if err != nil {
-					return
-				}
-				c.Close()
+		// 443 是节点的服务端口；2222 是本机别的服务（比如 ssh），只在「本机监听端口」里、不在规则文件里
+		for _, addr := range []string{"127.0.0.1:443", "127.0.0.1:2222"} {
+			ln, err := net.Listen("tcp", addr)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}()
+			defer ln.Close()
+			go func() {
+				for {
+					c, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					c.Close()
+				}
+			}()
+		}
 		dial := func(port string) error {
 			c, err := net.DialTimeout("tcp", "127.0.0.1:"+port, 300*time.Millisecond)
 			if err == nil {
@@ -309,23 +312,21 @@ func TestRealNftTrafficBehaviour(t *testing.T) {
 				_ = dial(strconv.Itoa(p))
 			}
 		}
-		_, write := realHelper(t, 443)
+		_, write := realHelper(t, 443, 2222)
 
-		// 1. 监视模式：打没监听的端口会被标记，但不丢包，服务端口照常通
+		// 1. 打没监听的端口会被标记，但不丢包（判定只看源地址，可被伪造），服务端口照常通
 		r := Rules{Version: Version, Enabled: true, ServedPorts: []int{443}, Scan: DefaultScan()}
 		write(r)
 		hammer()
 		if !scanFlagged() {
 			t.Fatal("对 60 个没监听的端口发 SYN 应被标记")
 		}
-		if err := dial("443"); err != nil {
-			t.Fatalf("监视模式不丢包，服务端口应通：%v", err)
-		}
-		// 2. 强制模式：已标记的来源连服务端口也被丢
-		r.Scan.Drop = true
+		// 2. 已标记的来源再写一遍规则（重新应用）也照样能连
 		write(r)
-		if err := dial("443"); err == nil {
-			t.Fatal("强制模式下已标记的来源应被丢弃")
+		for _, p := range []string{"443", "2222"} {
+			if err := dial(p); err != nil {
+				t.Fatalf("扫描标记只标不丢，%s 应通：%v", p, err)
+			}
 		}
 		// 3. never-block 先放行：重新开始，打再多没监听的端口也不标记、不丢
 		nftOut(t, "flush", "set", "inet", TableName, "scanners4")
@@ -346,7 +347,10 @@ func TestRealNftTrafficBehaviour(t *testing.T) {
 		r.Deny = []Deny{{Prefix: "127.0.0.0/8", ExpiresUnix: exp(600)}}
 		write(r)
 		if err := dial("443"); err == nil {
-			t.Fatal("deny 的来源新连接应被丢")
+			t.Fatal("deny 的来源连节点服务端口应被丢")
+		}
+		if err := dial("2222"); err != nil {
+			t.Fatalf("deny 只管节点的服务端口，本机别的服务应通：%v", err)
 		}
 		// 5. 撤掉 deny 立刻恢复
 		r.Deny = nil

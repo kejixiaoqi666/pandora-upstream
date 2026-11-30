@@ -198,7 +198,8 @@ func TestKernelFirewallEndToEnd(t *testing.T) {
 		}
 		mustConnect(other, 443, 2222, 8080)
 
-		// 1. 来自第二台机器的扫描：打一批没监听的端口，被内核标记；之后它连什么都被丢（服务端口、宿主上的 ssh 都一样）
+		// 1. 来自第二台机器的扫描：打一批没监听的端口，被内核标记、发出 syn_scan 信号；内核里只标记不丢
+		// （判定只看 SYN 的源地址，能伪造源地址的人可以把任意来源标成扫描器），服务端口和宿主上的 ssh 照常能连
 		hammer(scanner)
 		now = now.Add(time.Minute)
 		apply()
@@ -206,7 +207,7 @@ func TestKernelFirewallEndToEnd(t *testing.T) {
 		if len(flaggedEmitted) != 1 || flaggedEmitted[0] != netip.MustParseAddr(scanner) {
 			t.Fatalf("应只为扫描者发一条 syn_scan：%v", flaggedEmitted)
 		}
-		mustDrop(scanner, 443, 2222, 8080)
+		mustConnect(scanner, 443, 2222, 8080)
 
 		// 2. 同一台机器上别的用户不受影响：新用户、宿主别的服务；连服务端口再多次也不会被当成扫描
 		mustConnect(other, 443, 2222, 8080)
@@ -250,7 +251,8 @@ func TestKernelFirewallEndToEnd(t *testing.T) {
 		entries = []defrules.Entry{{ID: 1, Level: 4, Prefix: netip.MustParsePrefix(denied + "/32"), Deadline: now.Add(time.Hour)}}
 		now = now.Add(fwMinWrite)
 		apply()
-		mustDrop(denied, 443, 2222)
+		mustDrop(denied, 443)
+		mustConnect(denied, 2222, 8080) // deny 只管节点的服务端口，宿主上别的服务不受影响
 		mustConnect(other, 443)
 		entries = nil
 		now = now.Add(fwMinWrite)
@@ -279,7 +281,7 @@ func TestKernelFirewallEndToEnd(t *testing.T) {
 		mustConnect(other, 443)
 		mustConnect(denied, 443)
 
-		// 7. 总开关降到 monitor：内核里的扫描标记不再丢包（已标记的来源也放行），规则也不丢
+		// 7. 总开关降到 monitor：规则也不丢
 		SetDefenseConfig(func() DefenseConfig {
 			c := *CurrentDefenseConfig()
 			c.Master = DefenseMonitor

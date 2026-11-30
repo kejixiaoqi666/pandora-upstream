@@ -51,6 +51,7 @@ func RenderReset(c *Compiled) string {
 
 func renderDefinitions(b *strings.Builder, t string) {
 	fmt.Fprintf(b, "add set %s served { type inet_service; }\n", t)
+	fmt.Fprintf(b, "add set %s nodeports { type inet_service; }\n", t)
 	for _, f := range families {
 		fmt.Fprintf(b, "add set %s never%s { type %s; flags interval; }\n", t, f.suffix, f.addrTyp)
 		fmt.Fprintf(b, "add set %s deny%s { type %s; flags interval,timeout; }\n", t, f.suffix, f.addrTyp)
@@ -58,7 +59,7 @@ func renderDefinitions(b *strings.Builder, t string) {
 		fmt.Fprintf(b, "add set %s slow%s { type %s; flags dynamic,timeout; timeout 10m; size 65536; }\n", t, f.suffix, f.addrTyp)
 		fmt.Fprintf(b, "add set %s scanners%s { type %s; flags dynamic,timeout; timeout 10m; size 65536; }\n", t, f.suffix, f.addrTyp)
 	}
-	for _, name := range []string{"deny_dropped", "scan_flagged", "scan_dropped"} {
+	for _, name := range []string{"deny_dropped", "scan_flagged"} {
 		fmt.Fprintf(b, "add counter %s %s\n", t, name)
 	}
 	fmt.Fprintf(b, "add chain %s in { type filter hook prerouting priority -300; policy accept; }\n", t)
@@ -67,6 +68,7 @@ func renderDefinitions(b *strings.Builder, t string) {
 func renderFlush(b *strings.Builder, t string) {
 	fmt.Fprintf(b, "flush chain %s in\n", t)
 	fmt.Fprintf(b, "flush set %s served\n", t)
+	fmt.Fprintf(b, "flush set %s nodeports\n", t)
 	for _, f := range families {
 		fmt.Fprintf(b, "flush set %s never%s\n", t, f.suffix)
 		fmt.Fprintf(b, "flush set %s deny%s\n", t, f.suffix)
@@ -74,13 +76,8 @@ func renderFlush(b *strings.Builder, t string) {
 }
 
 func renderElements(b *strings.Builder, t string, c *Compiled) {
-	if len(c.Served) > 0 {
-		items := make([]string, len(c.Served))
-		for i, p := range c.Served {
-			items[i] = fmt.Sprintf("%d", p)
-		}
-		addElements(b, t, "served", items)
-	}
+	addElements(b, t, "served", portStrings(c.Served))
+	addElements(b, t, "nodeports", portStrings(c.Node))
 	for i, ps := range [][]string{prefixStrings(c.Never4), prefixStrings(c.Never6)} {
 		addElements(b, t, "never"+families[i].suffix, ps)
 	}
@@ -91,6 +88,14 @@ func renderElements(b *strings.Builder, t string, c *Compiled) {
 		}
 		addElements(b, t, "deny"+families[i].suffix, items)
 	}
+}
+
+func portStrings(ports []uint16) []string {
+	out := make([]string, len(ports))
+	for i, p := range ports {
+		out[i] = fmt.Sprintf("%d", p)
+	}
+	return out
 }
 
 func prefixStrings[P fmt.Stringer](ps []P) []string {
@@ -113,22 +118,17 @@ func renderRules(b *strings.Builder, t string, c *Compiled) {
 	for _, f := range families {
 		fmt.Fprintf(b, "add rule %s in %s saddr @never%s accept\n", t, f.ip, f.suffix)
 	}
+	// deny 只丢打到节点服务端口的新连接：本机的 ssh、别的服务、经本机转发的流量都不受影响。
 	for _, f := range families {
-		fmt.Fprintf(b, "add rule %s in %s %s saddr @deny%s counter name deny_dropped drop\n", t, synOnly, f.ip, f.suffix)
+		fmt.Fprintf(b, "add rule %s in %s tcp dport @nodeports %s saddr @deny%s counter name deny_dropped drop\n", t, synOnly, f.ip, f.suffix)
 	}
 	if !c.Scan.Enabled {
 		return
 	}
-	drop := ""
-	if c.Scan.Drop {
-		drop = " drop"
-		for _, f := range families {
-			fmt.Fprintf(b, "add rule %s in %s %s @scanners%s counter name scan_dropped drop\n", t, synOnly, f.scanKey, f.suffix)
-		}
-	}
+	// 扫描判定只标记不丢（见 Scan 的说明）。
 	unserved := synOnly + " tcp dport != @served"
 	for _, f := range families {
-		flag := fmt.Sprintf("add @scanners%s { %s timeout %ds } counter name scan_flagged%s", f.suffix, f.scanKey, c.Scan.TTLSec, drop)
+		flag := fmt.Sprintf("add @scanners%s { %s timeout %ds } counter name scan_flagged", f.suffix, f.scanKey, c.Scan.TTLSec)
 		fmt.Fprintf(b, "add rule %s in %s add @fast%s { %s limit rate over %d/second burst %d packets } %s\n",
 			t, unserved, f.suffix, f.scanKey, c.Scan.FastRate, c.Scan.FastBurst, flag)
 		fmt.Fprintf(b, "add rule %s in %s add @slow%s { %s limit rate over %d/minute burst %d packets } %s\n",
