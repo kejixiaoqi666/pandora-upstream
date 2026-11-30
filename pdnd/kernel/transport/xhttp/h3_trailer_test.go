@@ -99,7 +99,7 @@ func TestXHTTPH3RequestTrailerEndsRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.CloseWithError(0, "")
+	defer func() { _ = conn.CloseWithError(0, "") }()
 	str, err := conn.OpenStreamSync(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +175,7 @@ func TestRealityQUICH3TrailerDecodedSizeLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.CloseWithError(0, "")
+	defer func() { _ = conn.CloseWithError(0, "") }()
 	send := func(trailer []byte) h3BodyResult {
 		t.Helper()
 		str, err := conn.OpenStreamSync(ctx)
