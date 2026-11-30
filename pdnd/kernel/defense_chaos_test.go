@@ -214,7 +214,7 @@ func TestChaosNeverBlockOverflowFailsSafe(t *testing.T) {
 	k := newRulesKit(t)
 	_ = k
 	h := newFWHarness(t)
-	h.setCfg(func() *DefenseConfig { c := DefaultDefenseConfig(); chaosEnforce(&c); return &c }())
+	h.setCfg(func() *DefenseConfig { c := localEnforceConfig(); chaosEnforce(&c); return &c }())
 	// 规则条目按 harness 自己的时钟算 TTL：面板包的 Issued 是 2026-10-30，
 	// 而 fwNow 是另一个时刻，用包里的 TTL 会立刻过期，测不出 deny。
 	h.entries = []defrules.Entry{fwEntry(1, 4, "203.0.113.0/24", time.Hour, 0)}
@@ -271,7 +271,7 @@ func TestChaosHelperCrashKeepsServing(t *testing.T) {
 	resetGrey(t)
 	k := newRulesKit(t)
 	h := newFWHarness(t)
-	h.setCfg(func() *DefenseConfig { c := DefaultDefenseConfig(); chaosEnforce(&c); return &c }())
+	h.setCfg(func() *DefenseConfig { c := localEnforceConfig(); chaosEnforce(&c); return &c }())
 	applyRules(t, "p", k, snap(1, denyRule(1, "203.0.113.0/24", defrules.LevelTemp)))
 	h.entries = allRuleEntries(h.now)
 	h.b.tick()
@@ -321,7 +321,7 @@ func TestChaosHelperCrashKeepsServing(t *testing.T) {
 
 // 本机配置被写坏：解析失败保留上一份有效配置，连接照常（配置文件是运维最常手工改的东西）。
 func TestChaosBrokenConfigKeepsLastGood(t *testing.T) {
-	c := DefaultDefenseConfig()
+	c := localEnforceConfig()
 	c.Master = DefenseEnforce
 	if _, err := ParseDefenseConfig([]byte(`{"mode":"enforce","levels":{"L2":`)); err == nil {
 		t.Fatal("半截 JSON 应解析失败")
@@ -354,7 +354,7 @@ func TestChaosBrokenConfigKeepsLastGood(t *testing.T) {
 func TestChaosAllOffEqualsNoDefense(t *testing.T) {
 	resetGrey(t)
 	g, _ := newTestGuard(t)
-	cfg := DefaultDefenseConfig()
+	cfg := localEnforceConfig()
 	cfg.Master = DefenseOff
 	SetDefenseConfig(cfg)
 	addr := startChaosTrojan(t)

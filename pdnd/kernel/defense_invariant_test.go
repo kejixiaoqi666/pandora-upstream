@@ -185,7 +185,7 @@ func TestAuthenticatedSessionSurvivesEnforceThroughRealInbound(t *testing.T) {
 
 // allEnforceConfig 返回把每一级都开到 enforce 的配置。
 func allEnforceConfig() DefenseConfig {
-	c := DefaultDefenseConfig()
+	c := localEnforceConfig()
 	allEnforce(&c)
 	return c
 }

@@ -67,7 +67,7 @@ func TestConnErrorFunnelEmitsSignals(t *testing.T) {
 
 func TestParseDefenseConfig(t *testing.T) {
 	d := DefaultDefenseConfig()
-	if c, err := ParseDefenseConfig(nil); err != nil || c.Master != d.Master || c.Levels != d.Levels {
+	if c, err := ParseDefenseConfig(nil); err != nil || c.Master != d.Master || c.MasterUnset != d.MasterUnset || c.Levels != d.Levels {
 		t.Fatalf("空配置应为缺省: %+v %v", c, err)
 	}
 	c, err := ParseDefenseConfig([]byte(`{"mode":"monitor","levels":{"L2":"off","L3":"enforce"},"limits":{"max_sources":4096,"max_tarpit_total":10,"max_tarpit_per_source":2,"tarpit_delay_ms":500}}`))
@@ -99,10 +99,11 @@ func TestParseDefenseConfig(t *testing.T) {
 	}
 }
 
-// 配置文件热加载：改了生效；坏文件保留上一份；删了回缺省；总开关 off 可从文件强制。
+// 配置文件热加载：改了生效；坏文件保留上一份；删了回缺省（没有面板设置时整层 off）；总开关 off 可从文件强制。
 func TestWatchDefenseConfig(t *testing.T) {
 	prev := CurrentDefenseConfig()
 	t.Cleanup(func() { SetDefenseConfig(*prev) })
+	SetDefenseConfig(localEnforceConfig()) // 起点是开着的，下面才看得出「文件不存在」把它换成了缺省
 	path := filepath.Join(t.TempDir(), "defense.json")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -118,7 +119,11 @@ func TestWatchDefenseConfig(t *testing.T) {
 		}
 		t.Fatalf("等待超时：%s（当前 %+v）", what, CurrentDefenseConfig())
 	}
-	waitFor("文件不存在用缺省", func(c *DefenseConfig) bool { return c.Master == DefenseEnforce })
+	waitFor("文件不存在用缺省", func(c *DefenseConfig) bool { return c.Master == DefenseOff && c.MasterUnset })
+	if err := os.WriteFile(path, []byte(`{"mode":"enforce"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("mode=enforce 生效", func(c *DefenseConfig) bool { return c.Master == DefenseEnforce })
 	if err := os.WriteFile(path, []byte(`{"mode":"off"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +142,7 @@ func TestWatchDefenseConfig(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	waitFor("删除后回缺省", func(c *DefenseConfig) bool { return c.Master == DefenseEnforce })
+	waitFor("删除后回缺省", func(c *DefenseConfig) bool { return c.Master == DefenseOff && c.MasterUnset })
 	cancel()
 	select {
 	case <-done:

@@ -22,7 +22,7 @@ func perfGuard(tb testing.TB) *sourceGuard {
 	tb.Helper()
 	g := newSourceGuard(time.Now)
 	prevGuard, prevCfg := defaultSourceGuard, CurrentDefenseConfig()
-	SetDefenseConfig(DefaultDefenseConfig())
+	SetDefenseConfig(localEnforceConfig())
 	defaultSourceGuard = g
 	tb.Cleanup(func() { defaultSourceGuard = prevGuard; SetDefenseConfig(*prevCfg) })
 	return g

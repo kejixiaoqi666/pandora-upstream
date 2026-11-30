@@ -290,5 +290,6 @@ curl --proto '=https' -fsSL '<面板>/pdnd/install.sh' | sudo bash -s -- --panel
 - 重装：已经装过的机器重跑安装命令（不带参数也行）会刷新助手单元并保持原状；不碰 `defense.json`。管理员手写过 `kernel_fw` 的，安装器只提示不改。
 - 卸载：`--uninstall-kernel-defense`（不需要面板参数）：把 `kernel_fw` 关掉，等节点（最多 30 秒）把规则文件改成 `enabled:false` 让助手拆表，再停并删单元、兜底删表、清状态目录；节点服务不动。可重复执行。
 - 面板里的防御总开关与各级状态仍然优先：L4 / L5 是 off 时内核层不工作；monitor 时只标记不丢。
+- 防御层缺省是关：`defense.json` 没写 `mode`、面板也没下发过设置时，节点不拦、不降级、不拖延任何连接，内核层也不工作。只写 `kernel_fw` 不会把它打开；在 `defense.json` 里写 `"mode":"enforce"` 是在这台机器上自己打开，不等面板。
 - 发布物：`build.sh` 把三个模板复制进发布目录，manifest 的 `templates` 记哈希（不放进 `artifacts`），`verify.sh` 校验：三个都列才校验，一个都没列（旧版本）只提示，只列一部分算残缺。
 - 真 systemd 演练：`docs/node-defense/lab/installer-defense-e2e.sh`（一次性 Linux 机，root）。

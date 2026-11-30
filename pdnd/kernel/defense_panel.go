@@ -4,9 +4,10 @@ package kernel
 //
 // 生效配置 = 本机配置（defense.json）与各面板设置合并：
 //   - 总开关取本机总开关与所有面板总开关里最小的：本机写 off 就是 off，写 monitor 就最多是 monitor，面板只能往下收；
+//     本机没写 mode 时不设上限，但没有任何面板给过设置之前总开关是 off（缺省关，由面板打开）；
 //   - 各级状态：没有任何面板给过设置时用本机文件里的基线；有了就以面板为准，多个面板（一个进程接多个面板）取最小。
 //     同样受上面总开关的限制（effective 取总开关与该级较小者）。
-// 面板的设置只在内存里：节点重启后到下一次建流收到 Welcome 之后的设置前，用本机基线（缺省即已上线的行为）。
+// 面板的设置只在内存里：节点重启后到下一次建流收到 Welcome 之后的设置前，用本机基线（本机没写 mode 就是 off）。
 // 表与队列的上限（max_sources 等）只看本机文件，面板不能改。
 
 import (
@@ -66,7 +67,11 @@ func panelDefenseRevision(consumer string) uint64 {
 // recomputeDefenseLocked 合并本机配置与各面板设置并原子发布。调用方持有 defenseMu。
 func recomputeDefenseLocked() {
 	merged := localDefense
-	if len(panelDefenses) > 0 {
+	if len(panelDefenses) == 0 {
+		if merged.MasterUnset {
+			merged.Master = DefenseOff
+		}
+	} else {
 		first := true
 		var levels [6]DefenseMode
 		for _, p := range panelDefenses {

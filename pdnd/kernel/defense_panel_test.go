@@ -37,7 +37,7 @@ func mustPanel(t *testing.T, rev uint64, mode, l2, l3, l4, l5 string) PanelDefen
 // 没有面板设置时就是本机配置；面板设置过之后各级以面板为准；撤掉后回到本机基线。
 func TestPanelDefenseOverridesLevelsButNotLocalCap(t *testing.T) {
 	resetPanelDefense(t, "p1")
-	local := DefaultDefenseConfig() // 总开关 enforce，L2 enforce，L3/L4/L5 monitor
+	local := localEnforceConfig() // 本机写了 mode: enforce；各级基线 L2 enforce，L3/L4/L5 monitor
 	SetDefenseConfig(local)
 	if CurrentDefenseConfig().effective(LevelL3) != DefenseMonitor {
 		t.Fatal("前置条件：本机基线 L3 是 monitor")
@@ -82,7 +82,7 @@ func TestPanelDefenseOverridesLevelsButNotLocalCap(t *testing.T) {
 // 一个进程接多个面板：取最小，任何一个面板关了就是关了。
 func TestPanelDefenseTakesMinimumAcrossPanels(t *testing.T) {
 	resetPanelDefense(t, "a", "b")
-	SetDefenseConfig(DefaultDefenseConfig())
+	SetDefenseConfig(localEnforceConfig())
 	SetPanelDefense("a", mustPanel(t, 1, "enforce", "enforce", "enforce", "enforce", "enforce"))
 	SetPanelDefense("b", mustPanel(t, 1, "enforce", "monitor", "off", "enforce", "enforce"))
 	cur := CurrentDefenseConfig()
@@ -98,7 +98,7 @@ func TestPanelDefenseTakesMinimumAcrossPanels(t *testing.T) {
 // 乱序到达的旧修订号不能覆盖新设置；修订号随统计带回。
 func TestPanelDefenseIgnoresStaleRevisionAndReportsApplied(t *testing.T) {
 	resetPanelDefense(t, "p1")
-	SetDefenseConfig(DefaultDefenseConfig())
+	SetDefenseConfig(localEnforceConfig())
 	SetPanelDefense("p1", mustPanel(t, 5, "enforce", "enforce", "monitor", "monitor", "monitor"))
 	SetPanelDefense("p1", mustPanel(t, 4, "off", "off", "off", "off", "off"))
 	if CurrentDefenseConfig().Master != DefenseEnforce {
@@ -120,7 +120,7 @@ func TestPanelDefenseIgnoresStaleRevisionAndReportsApplied(t *testing.T) {
 // 任何一项不合法就整份拒绝，原设置不变。
 func TestPanelDefenseRejectsInvalid(t *testing.T) {
 	resetPanelDefense(t, "p1")
-	SetDefenseConfig(DefaultDefenseConfig())
+	SetDefenseConfig(localEnforceConfig())
 	nc := &NativeCore{}
 	good := core.PanelDefenseSettings{Revision: 1, Mode: "enforce", Level2: "enforce", Level3: "off", Level4: "monitor", Level5: "monitor"}
 	if err := nc.ApplyPanelDefense("p1", good); err != nil {

@@ -651,7 +651,7 @@ func BenchmarkSourceGuardGoodHandshake(b *testing.B) {
 	c := &guardClock{t: time.Unix(1_800_000_000, 0)}
 	g := newSourceGuard(c.now)
 	prevGuard, prevCfg := defaultSourceGuard, CurrentDefenseConfig()
-	SetDefenseConfig(DefaultDefenseConfig())
+	SetDefenseConfig(localEnforceConfig())
 	defaultSourceGuard = g
 	defer func() { defaultSourceGuard = prevGuard; SetDefenseConfig(*prevCfg) }()
 	addr := tcpAddr("192.0.2.10")

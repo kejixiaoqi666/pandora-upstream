@@ -20,7 +20,7 @@ import (
 var fwNow = time.Unix(1_800_000_000, 0)
 
 func fwCfg(l4, l5 DefenseMode) *DefenseConfig {
-	c := DefaultDefenseConfig()
+	c := localEnforceConfig()
 	c.KernelFW = true
 	c.Levels[LevelL4], c.Levels[LevelL5] = l4, l5
 	return &c

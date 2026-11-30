@@ -15,14 +15,23 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// withDefense 用给定配置与一个全新的引擎跑测试，结束后还原。
+// localEnforceConfig 是本机 defense.json 写了 mode: enforce 时的配置：防御层不等面板，按各级基线工作。
+// 防御层自己的测试用它显式打开。DefaultDefenseConfig 是没写 mode 的缺省，面板没给设置之前整层 off
+// （defense_default_test.go 钉住）。
+func localEnforceConfig() DefenseConfig {
+	c := DefaultDefenseConfig()
+	c.MasterUnset = false
+	return c
+}
+
+// withDefense 用本机写了 mode: enforce 的配置（可再改）与一个全新的引擎跑测试，结束后还原。
 func withDefense(t *testing.T, g *sourceGuard, mutate func(*DefenseConfig)) *sourceGuard {
 	t.Helper()
 	if g == nil {
 		g = newSourceGuard(defaultSourceGuard.now)
 	}
 	prevGuard, prevCfg := defaultSourceGuard, CurrentDefenseConfig()
-	cfg := DefaultDefenseConfig()
+	cfg := localEnforceConfig()
 	if mutate != nil {
 		mutate(&cfg)
 	}

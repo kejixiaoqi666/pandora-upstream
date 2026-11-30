@@ -10,7 +10,10 @@ package kernel
 //
 // 各级 levels 的状态同样是 off / monitor / enforce，实际生效的状态取总开关与该级状态里较小的一个。
 // 文件里的 levels 是面板还没给过设置时的基线；面板设过之后各级以面板为准（总开关仍受上面的上限）。
-// 缺省值保持已上线行为：L2 enforce（来源守卫从 b4c5f463 起就在执行），L3 monitor。
+//
+// 缺省是关：本机没写 mode（没有配置文件，或文件里没有这一项）、面板也没给过设置时，整层 off，
+// 节点不拦、不降级、不拖延任何连接。这时本机不设上限，面板给了设置就按面板的来。
+// 本机写了 mode 而面板没给设置时，各级用文件里的基线（没写的级别：L2 enforce，L3～L5 monitor）。
 //
 // 配置文件坏了不能让节点掉线（I2）：解析或校验失败就保留上一份有效配置，同一种错误只记一次日志。
 
@@ -69,7 +72,11 @@ const (
 
 // DefenseConfig 是生效中的防御配置，只读快照，整体原子替换。
 type DefenseConfig struct {
+	// Master 是总开关。本机配置里它是给面板的上限；生效配置里它是合并后的结果（defense_panel.go）。
 	Master DefenseMode
+	// MasterUnset 为真表示本机没写 mode：面板给过设置之前整层 off，给了之后总开关以面板为准。
+	// 为假时 Master 是本机写下的上限，面板只能往下收。只在本机配置里有意义。
+	MasterUnset bool
 	// Levels 下标是级别（0..5），L0/L1 恒为 monitor 语义（只计数），不看这里。
 	Levels [6]DefenseMode
 
@@ -98,10 +105,12 @@ type DefenseConfig struct {
 	KernelFW bool
 }
 
-// DefaultDefenseConfig 是没有配置文件时的缺省，等同于已上线行为再加上 L3 monitor。
+// DefaultDefenseConfig 是没有配置文件时的缺省：本机不设上限（Master enforce），但没写 mode（MasterUnset），
+// 所以面板给过设置之前整层 off。各级的值是基线，本机写了 mode 而面板没给设置时才用到。
 func DefaultDefenseConfig() DefenseConfig {
 	var c DefenseConfig
 	c.Master = DefenseEnforce
+	c.MasterUnset = true
 	c.Levels[LevelL2] = DefenseEnforce
 	c.Levels[LevelL3] = DefenseMonitor
 	c.Levels[LevelL4] = DefenseMonitor
@@ -208,7 +217,7 @@ func ParseDefenseConfig(data []byte) (DefenseConfig, error) {
 		if err != nil {
 			return DefenseConfig{}, fmt.Errorf("defense config: %w", err)
 		}
-		c.Master = m
+		c.Master, c.MasterUnset = m, false
 	}
 	for k, v := range f.Levels {
 		lvl, ok := levelKeys[k]
@@ -262,9 +271,8 @@ func ParseDefenseConfig(data []byte) (DefenseConfig, error) {
 var activeDefenseConfig atomic.Pointer[DefenseConfig]
 
 func init() {
-	c := DefaultDefenseConfig()
-	activeDefenseConfig.Store(&c)
-	localDefense = c
+	localDefense = DefaultDefenseConfig()
+	recomputeDefenseLocked() // 包初始化时没有并发，不用拿 defenseMu
 }
 
 // CurrentDefenseConfig 返回当前生效配置的只读快照（本机配置与各面板设置合并后的结果，见 defense_panel.go）。
@@ -280,6 +288,7 @@ func SetDefenseConfig(c DefenseConfig) {
 
 // WatchDefenseConfig 读取并监视配置文件：启动时读一次，之后每 interval 比较修改时间与大小，变了才重读。
 // 文件不存在等于没有配置（用缺省）。解析失败保留上一份有效配置，同一种错误只记一次。
+// 日志里的总开关与级别是合并面板设置之后实际生效的值。
 // 在 ctx 结束时返回；调用方应放在自己的 goroutine 里。
 func WatchDefenseConfig(ctx context.Context, path string, interval time.Duration, log *slog.Logger) {
 	if log == nil {
@@ -295,7 +304,7 @@ func WatchDefenseConfig(ctx context.Context, path string, interval time.Duration
 				if lastSize != -2 {
 					lastSize, lastMod = -2, time.Time{}
 					SetDefenseConfig(DefaultDefenseConfig())
-					log.Info("防御配置文件不存在，使用缺省", "path", path)
+					log.Info("防御配置文件不存在，使用缺省（面板下发设置之前防御层关闭）", "path", path)
 				}
 				return
 			}
@@ -314,7 +323,8 @@ func WatchDefenseConfig(ctx context.Context, path string, interval time.Duration
 			if c, err = ParseDefenseConfig(data); err == nil {
 				lastMod, lastSize, lastErr = st.ModTime(), st.Size(), ""
 				SetDefenseConfig(c)
-				log.Info("防御配置已加载", "总开关", c.Master.String(), "L2", c.effective(LevelL2).String(), "L3", c.effective(LevelL3).String())
+				cur := CurrentDefenseConfig()
+				log.Info("防御配置已加载", "总开关", cur.Master.String(), "L2", cur.effective(LevelL2).String(), "L3", cur.effective(LevelL3).String())
 				return
 			}
 		}
