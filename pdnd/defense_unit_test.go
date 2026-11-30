@@ -47,7 +47,8 @@ func TestDefenseHelperUnitIsHardened(t *testing.T) {
 		"RestrictNamespaces":      "true",
 		"LockPersonality":         "true",
 		"UMask":                   "0077",
-		"StartLimitIntervalSec":   "0",
+		"StartLimitIntervalSec":   "30",
+		"StartLimitBurst":         "20",
 		"StateDirectory":          "pandora-native-defense",
 		"StateDirectoryMode":      "0700",
 	}

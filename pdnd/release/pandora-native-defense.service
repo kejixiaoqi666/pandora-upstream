@@ -7,8 +7,12 @@
 # 必须留在宿主网络命名空间里，所以不能 PrivateNetwork。改这里要同步面板安装器的 HELPERUNIT。
 [Unit]
 Description=Pandora NativeCore kernel defense helper
-# 规则文件被连续改写时 path 单元会连续触发；不设启动频率限制，否则几次改写后单元被 systemd 停掉、新规则不再生效。
-StartLimitIntervalSec=0
+# 启动频率上限给得宽：节点两次写规则文件至少隔 15 秒（kernel 的 fwMinWrite），加上 timer 每分钟一次，正常 30 秒里
+# 不过三次。超过 30 秒 20 次说明规则文件被异常地连续改写，到此为止，不让 root 助手跟着无限空转。代价：systemd 会把
+# pandora-native-defense.path 一并标成失败、不再监视规则文件（重跑安装器或 systemctl restart 恢复）；timer 不受影响，
+# 30 秒窗口过后照常每分钟应用一次，新规则最多晚一分钟生效。
+StartLimitIntervalSec=30
+StartLimitBurst=20
 
 [Service]
 Type=oneshot
