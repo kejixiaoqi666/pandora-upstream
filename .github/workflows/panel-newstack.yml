@@ -229,6 +229,10 @@ jobs:
       ADMIN_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       SUPPORT_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       RISK_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      RESELLER_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      NODE_PURCHASE_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      GUARD_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      TWO_FACTOR_E2E_DISPOSABLE: YES_DELETE_FIXTURES
     steps:
       - uses: actions/checkout@v7
       # panel 与 pdnd 的 go.mod 是同一个 Go 版本，一次 setup-go 两个模块都用
@@ -288,7 +292,8 @@ jobs:
 
           failed=0
           for s in auth_e2e.sh password_reset_e2e.sh customer_staff_e2e.sh \
-                   e2e.sh epay_e2e.sh admin_e2e.sh support_e2e.sh risk_e2e.sh; do
+                   e2e.sh epay_e2e.sh admin_e2e.sh support_e2e.sh risk_e2e.sh \
+                   reseller_e2e.sh node_purchase_e2e.sh guard_e2e.sh two_factor_e2e.sh; do
             echo "::group::$s"
             if bash "tests/$s"; then echo "$s 通过"; else echo "::error::$s 失败"; failed=$((failed+1)); fi
             echo "::endgroup::"
