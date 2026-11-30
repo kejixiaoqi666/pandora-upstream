@@ -51,10 +51,9 @@ GOTOOLCHAIN=go1.26.10 go test -p 4 -count=1 ./internal/module/order/... ./db/mig
 
 ## 远端层：推送后等什么
 
-等待脚本在维护者本机主目录的 `ops-local/memoh-ci/`（不入库，worktree 里没有）。推送后用它们等，不要手写轮询循环。
+CI 只以 GitHub Actions 为准。等待脚本 `wait-github.sh` 在维护者本机主目录的 `ops-local/memoh-ci/`（不入库，worktree 里没有）。推送后用它等，不要手写轮询循环。
 
 - `wait-github.sh <提交>`：等 GitHub Actions 全部结束。退出 0 才算完成；1 是有失败（先核 run 的分支再查原因：同一个 sha 推到两个分支时可能算进别的分支的 run，见 ci-triage）；2 是没触发或超时。
-- `wait-status.sh <提交>`：等检查机（云电脑回放 CI）的结论，只当早期信号，比 GitHub 早几分钟报红。退出 2 是检查机没接单或超时，以 GitHub 为准。检查机没有 Docker：要 PG / Redis 服务容器或 Docker 的 job 它跑不了，这些 job 在检查机上的红以 GitHub 为准（跳过名单是 `ops-local/memoh-ci/ci-replay.py` 的 `SKIP`）。
 - job 清单以 `.github/workflows/` 为准，下表只写看 yaml 看不出的：每个 job 管什么、什么改动之后要特别看它。
 
 | workflow / job | 管什么 | 什么时候要特别看它 |
@@ -80,4 +79,4 @@ GOTOOLCHAIN=go1.26.10 go test -p 4 -count=1 ./internal/module/order/... ./db/mig
 - `go build` / `go test` 不要和 `npm ci` 同时跑（见根 CLAUDE.md「环境与工具坑」）。
 - 同一个包的 PG 用例共用一个库（包与包之间各用各的，CI `-p 4`）：夹具里的唯一值（邮箱、名字、代码）要带随机后缀，否则单个用例能过、一起跑撞。
 - 一次推多个提交只有最新那个有 run，等的时候传最新的 sha。
-- `wait-github.sh` / `wait-status.sh` 不要接管道（`| tail` 之类）：管道的退出码是最后一个命令的，CI 红了也拿到 0。要截输出就加 `set -o pipefail`，或者先跑完再读输出里的「未通过」。
+- `wait-github.sh` 不要接管道（`| tail` 之类）：管道的退出码是最后一个命令的，CI 红了也拿到 0。要截输出就加 `set -o pipefail`，或者先跑完再读输出里的「未通过」。

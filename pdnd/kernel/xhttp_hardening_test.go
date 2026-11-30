@@ -59,7 +59,7 @@ func TestXHTTPUnauthSessionsCannotPinMemory(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	delta := (int64(after.HeapAlloc) - int64(before.HeapAlloc)) >> 20
 	// 断言看会话中转自己记的账，不看 heap：heap 是整个测试进程的，前面用例收尾的
-	// 连接、race 检测器都会抖它（检查机上就抖红过一次）。heap 只记日志备查。
+	// 连接、race 检测器都会抖它（满载时就抖红过一次）。heap 只记日志备查。
 	broker := adapter.xhttpBroker
 	broker.mu.Lock()
 	var pinned int64

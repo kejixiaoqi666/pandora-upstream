@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把一个提交的 CI 失败压成一页：检查机结论、每个失败 run 的失败测试与首条报错、已知偶发项。
+# 把一个提交的 CI 失败压成一页：GitHub Actions 上每个失败 run 的失败测试与首条报错、已知偶发项。
 # 用法：triage.sh <sha 或分支> [输出目录] [分支]   只读；完整失败日志存进输出目录（默认 $TMPDIR/ci-triage-<sha>）。
 #   同一个 sha 推到两个分支时 gh run list --commit 会把别的分支的 run 也列出来：
 #   第一个参数是分支名时只取这个分支的 run；是 sha 时用第三个参数（或环境变量 CI_BRANCH）指定分支，
@@ -15,12 +15,6 @@ out="${2:-${TMPDIR:-/tmp}/ci-triage-${sha:0:12}}"
 mkdir -p "$out"
 echo "提交 $(git log -1 --format='%h %s' "$sha")"
 echo "日志目录 $out"
-
-echo
-echo "== 检查机（memoh/ci-replay）"
-gh api "repos/$repo/commits/$sha/statuses" \
-  --jq '[.[] | select(.context=="memoh/ci-replay")][0] | "  \(.state)  \(.description // "")"' || true
-echo "  检查机的完整日志在云电脑 /data/memoh-ci/logs/<sha>/<job>.log，本机读不到；它红而 GitHub 同一 job 绿，先按偶发处理（见 SKILL.md）"
 
 echo
 echo "== GitHub Actions"

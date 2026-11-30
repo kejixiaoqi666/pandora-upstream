@@ -7,7 +7,7 @@ description: pandora 的依赖与工具链升级和漏洞扫描：govulncheck �
 
 本 skill 管「改哪些地方、额外跑哪些测试」；常规本地检查和推送后等哪个结论照 verify skill，CI 红了用 ci-triage 分流。
 
-背景：CI 有只报告、不挡合并的 govulncheck 扫描（`.github/workflows/go-vulncheck.yml`），改 Go 文件或 go.mod、go.sum 的推送会在开发分支上触发，结论在 job summary 与 warning 注解里，检查机也回放。dependabot 已启用（`.github/dependabot.yml` 在 main 上，用户 10-21 定保留，推翻 10-09 的「暂不启用」）：每周一开 Go 模块与 Actions 的升级 PR，只当提醒，处理见第 8 节；它不报被调用的漏洞，升依赖时照样靠本 skill 手动扫（第 1 节）。CI 只告诉你有没有，不告诉你比升级前多了还是少了，升级前后都要本地跑。d157159 把 go 指令从 1.26.5 升到 1.26.9 后，pdnd 的 `TestNaiveProbesServeFallback` 因标准库行为变化变红。所以每次升级都要按第 3 节先跑基线、再比对。
+背景：CI 有只报告、不挡合并的 govulncheck 扫描（`.github/workflows/go-vulncheck.yml`），改 Go 文件或 go.mod、go.sum 的推送会在开发分支上触发，结论在 job summary 与 warning 注解里。dependabot 已启用（`.github/dependabot.yml` 在 main 上，用户 10-21 定保留，推翻 10-09 的「暂不启用」）：每周一开 Go 模块与 Actions 的升级 PR，只当提醒，处理见第 8 节；它不报被调用的漏洞，升依赖时照样靠本 skill 手动扫（第 1 节）。CI 只告诉你有没有，不告诉你比升级前多了还是少了，升级前后都要本地跑。d157159 把 go 指令从 1.26.5 升到 1.26.9 后，pdnd 的 `TestNaiveProbesServeFallback` 因标准库行为变化变红。所以每次升级都要按第 3 节先跑基线、再比对。
 
 ## 1. 扫漏洞
 
@@ -59,7 +59,6 @@ git grep -nE 'go1\.2[0-9]|golang:1\.|GO_SERIES|Go 1\.2[0-9]|go 1\.2[0-9]' -- ':!
 | `.agents/skills/subscription-e2e/tools/go.mod` 的 `go` 指令：不能低于 pdnd，在该目录 `go mod tidy` 会自动抬 | 改 | 改 |
 | ops-local 下各轮压测 harness 的 go.mod（如 `nodescale/harness-src`、`vpcnode/harness`）：不入库，replace 到 pdnd，用前在各自目录 `go mod tidy` | 用前 tidy | 用前 tidy |
 | `.agents/skills/test-machine/scripts/install-toolchain.sh` 的 `GO_SERIES` 默认值与第 3 行用法注释；test-machine SKILL.md「装与 CI 同小版本的 Go（go.mod 的 1.26 系列）」 | 不用改：按系列取最新 | 改 |
-| ops-local `memoh-ci/bootstrap.sh` 的 `GO_SERIES` 与第 9 行注释（检查机，不入库） | 不用改 | 改，并在检查机重跑 bootstrap |
 | `panel/deploy/platform.sh` 的 `pandora_go_version_ok`（`-ge 26`） | 不用改 | 改，跟 go 指令的最低小版本一致 |
 | `README.md`、`docs/architecture.md` 里写的「Go 1.26」「Go 1.26.9」（用上面的 grep 找行） | 不用改 | 改 |
 | 根 `CLAUDE.md`「环境与工具坑」里写死的本机 `GOTOOLCHAIN=go1.26.9`（verify 已写成 `go<go.mod 版本>`，不用改） | 改（并确认本机模块缓存里有新版本的工具链） | 改 |

@@ -173,14 +173,14 @@ func (h *slowSummaryHandler) Handle(ctx context.Context, r slog.Record) error {
 	return h.captureHandler.Handle(ctx, r)
 }
 
-// TestConnErrorLogSinkCloseWaitsForFlush：TestConnErrorLogSinkConcurrentReports 在检查机
-// 的 race 下偶发「逐条 + 抑制 != 上报总数」。根因不在计时本身：窗口到点的 flush 先在
+// TestConnErrorLogSinkCloseWaitsForFlush：TestConnErrorLogSinkConcurrentReports 在满载
+// 机器的 race 下偶发「逐条 + 抑制 != 上报总数」。根因不在计时本身：窗口到点的 flush 先在
 // 锁内取走计数、再在锁外写摘要；Close 若恰好落在这两步之间，看到的是空计数，直接
 // 返回，那一轮摘要还没写完。现在 Close 等在途的 flush 写完再返回。这里把 flush 钉在
 // 「正在写摘要」的那一刻再 Close，不靠调度运气。
 //
 // 窗口到点也不交给定时器：原先窗口是 1ms，race 下 6 次 Report 还没报完定时器就可能
-// 先到点，计数被劈成两轮（摘要抑制数不是 5，或不止一条），检查机偶发红。现在窗口
+// 先到点，计数被劈成两轮（摘要抑制数不是 5，或不止一条），偶发红。现在窗口
 // 给足一小时，报完之后由测试在另一个 goroutine 里调 flush，等价于定时器回调。
 func TestConnErrorLogSinkCloseWaitsForFlush(t *testing.T) {
 	h := &slowSummaryHandler{entered: make(chan struct{})}

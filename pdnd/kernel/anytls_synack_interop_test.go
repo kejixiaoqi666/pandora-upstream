@@ -95,7 +95,7 @@ func (f *anyTLSReuseFixture) openReused(t *testing.T, target M.Socksaddr) net.Co
 	return stream
 }
 
-// anyTLSOpTimeout 是单次往返、读写的截止。检查机满载时（与别的 job 并跑）单次
+// anyTLSOpTimeout 是单次往返、读写的截止。机器满载时（与别的 job 并跑）单次
 // 操作可能拖过 1–2 秒；修前的失败是第 3 秒整条会话被关、报 closed，与截止长短
 // 无关，放宽不会漏掉回归。
 const anyTLSOpTimeout = 5 * time.Second
@@ -271,7 +271,7 @@ func runAnyTLSDialFailureReported(t *testing.T) {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		t.Fatalf("拨号失败 5 秒内没有收到任何结果：%v", err)
 	}
-	// 本机与 GitHub 上是毫秒级；门槛只要求早于客户端的 3 秒定时器，给满载的检查机留余量。
+	// 本机与 GitHub 上是毫秒级；门槛只要求早于客户端的 3 秒定时器，给满载的机器留余量。
 	if elapsed > 2500*time.Millisecond {
 		t.Fatalf("拨号失败用了 %s 才报给客户端，应当在 3 秒定时器之前立刻报", elapsed)
 	}

@@ -6,8 +6,7 @@ name: Go vulnerability report
 # 只在测试里用的 xray-core 等互通参照客户端）。本地同口径见 .agents/skills/deps-upgrade/scripts/vulncheck.sh。
 #
 # 现阶段只报告、不挡合并：步骤永远退出 0，结论写进 job summary 与告警注解
-# （有被调用漏洞记 warning，扫描出错记 error）。检查机的 ci-replay.py 也会回放本 job，
-# 它不认 continue-on-error 与 matrix，所以这里不用 matrix、不靠退出码表达结论。
+# （有被调用漏洞记 warning，扫描出错记 error），不靠退出码表达结论。
 # 漏洞库每天更新，代码不动也会冒出新条目，所以另按周定时跑（定时只跑默认分支）。
 
 on:
