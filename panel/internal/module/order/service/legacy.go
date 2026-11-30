@@ -146,7 +146,12 @@ func (s *Service) legacyPage(ctx context.Context, p repo.LegacyListParams, withU
 
 // LegacyLastPaidByUser 取每个用户最近一笔历史新购或续费的总额，给仪表盘到期前瞻在没有面板订单时估续费额。
 func (s *Service) LegacyLastPaidByUser(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
-	rows, err := s.repo.LegacyLastPaidByUser(ctx, userIDs)
+	return s.legacyLastPaid(ctx, userIDs, []string{"new", "renewal"})
+}
+
+// legacyLastPaid 取每个用户最近一笔种类在 kinds 里、已完成且总额大于 0 的历史订单的总额（用户 id → 元）。
+func (s *Service) legacyLastPaid(ctx context.Context, userIDs []uuid.UUID, kinds []string) (map[uuid.UUID]decimal.Decimal, error) {
+	rows, err := s.repo.LegacyLastPaidByUser(ctx, userIDs, kinds)
 	if err != nil {
 		return nil, err
 	}

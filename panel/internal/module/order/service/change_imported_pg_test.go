@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	mrand "math/rand/v2"
 	"os"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	"github.com/aegispanel/aegis/internal/pkg/money"
 )
 
 // mkImportedSub 照迁入订阅的样子造一份：0 元价格快照，最近一条开通事件带 import（迁入工具已删，线上还有这样的订阅；事件表只追加，补一条）。
@@ -286,5 +288,72 @@ func TestCreditEstimatedBackfillByEvents(t *testing.T) {
 		if got := e.order(t, ctx, w.id).CreditEstimated; got != w.estimated {
 			t.Errorf("回填后 %s：credit_estimated=%v，期望 %v", w.name, got, w.estimated)
 		}
+	}
+}
+
+// mkLegacyOrder 插一条迁入的旧系统订单（legacy_orders）：kind、status 取旧系统归一后的值，cents 是总额（分）。
+func mkLegacyOrder(t *testing.T, e *env, ctx context.Context, user uuid.UUID, kind, status string, cents int64, paidAt time.Time) {
+	t.Helper()
+	var paid *time.Time
+	if status != "cancelled" {
+		paid = &paidAt
+	}
+	e.mustExec(t, ctx, `INSERT INTO legacy_orders (source, source_order_id, trade_no, user_id, kind, status, period, total_amount, created_at, paid_at)
+		VALUES ('xboard', ?, ?, ?, ?, ?, 'monthly', ?, ?, ?)`,
+		mrand.Int64N(1<<40)+1, "T"+randHex(16), user, kind, status, money.FromCents(cents), paidAt, paid)
+}
+
+// 迁入的超长订阅换套餐按旧系统实付折算（用户 11-30 定，待拍板第 64 项）：到期日在 100 年后，按在售价估会估出几十年的钱
+// （生产上一例 470.84）；按实付折，抵扣最多折到当初实付。留档里只认这位用户最近一笔已完成的新购、续费或升级：
+// 更早的大额单、之后取消的单、流量重置单都不算。换到的新套餐比实付贵得多，抵扣不会被新价封顶，所以封顶挡不住错算。
+func TestPlanChangeImportedCreditNeverExceedsLegacyPaid(t *testing.T) {
+	e, ctx := newEnv(t)
+	user := e.mkUser(t, ctx)
+	planA, versionA, _ := e.mkPlan(t, ctx, 2000, "month")
+	wall := time.Now().UTC().Truncate(time.Microsecond)
+	sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+	e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`,
+		wall.Add(-10*day), wall.AddDate(100, 0, 0), sub.ID)
+	mkLegacyOrder(t, e, ctx, user, "new", "completed", 50000, wall.AddDate(-2, 0, 0))           // 更早的大额单：不是最近一笔
+	mkLegacyOrder(t, e, ctx, user, "upgrade", "completed", 10000, wall.AddDate(-1, 0, 0))       // 最近一笔实付：100.00
+	mkLegacyOrder(t, e, ctx, user, "renewal", "cancelled", 90000, wall.AddDate(0, -6, 0))       // 取消的：没付钱
+	mkLegacyOrder(t, e, ctx, user, "reset_traffic", "completed", 80000, wall.AddDate(0, -1, 0)) // 流量重置：不是这一份的时长
+	e.svc.now = func() time.Time { return wall }
+	planB, _, priceB := e.mkPlan(t, ctx, 100000, "month") // 1000 元，远高于实付
+
+	q, exp := e.changeQuote(t, ctx, user, sub.ID, planB)
+	paid := dec("100.00")
+	if q.Credit.GreaterThan(paid) || q.Credit.LessThan(dec("99.00")) {
+		t.Fatalf("报价抵扣 %s，期望不超过实付 %s、约等于实付（剩余比例约 99.97%%）", q.Credit, paid)
+	}
+	if d := q.CreditDetail; d == nil || !d.Estimated || !d.LegacyPaid || !d.Paid.Equal(paid) || !d.Worth.Equal(q.Credit) {
+		t.Fatalf("明细该标成按旧系统实付：%+v", q.CreditDetail)
+	}
+	if q.ExtendDays != 0 {
+		t.Fatalf("没被新价封顶，不该折天数：extend_days=%d", q.ExtendDays)
+	}
+	mustEq(t, "报价 total", q.Total, dec("1000.00").Sub(q.Credit))
+
+	c, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
+		SubscriptionID: sub.ID, PlanID: planB, PriceID: priceB, Checkout: Checkout{Expect: exp},
+	})
+	if err != nil {
+		t.Fatalf("换套餐下单: %v", err)
+	}
+	o := e.order(t, ctx, c.OrderID)
+	mustEq(t, "订单抵扣同报价", o.ProrationCreditAmount, q.Credit)
+	if !o.CreditEstimated {
+		t.Fatal("按旧系统实付的抵扣不是本站实付，订单仍要标 credit_estimated，免得下一次换套餐把它退进余额")
+	}
+
+	// 留档里只有取消的单与流量重置单：算没有实付记录，回到按在售价估（没定，见 change_estimate.go），明细不标实付
+	other := e.mkUser(t, ctx)
+	sub2 := mkImportedSub(t, e, ctx, other, planA, versionA)
+	e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`, wall.Add(-10*day), wall.Add(50*day), sub2.ID)
+	mkLegacyOrder(t, e, ctx, other, "new", "cancelled", 3000, wall.AddDate(0, -1, 0))
+	mkLegacyOrder(t, e, ctx, other, "reset_traffic", "completed", 3000, wall.AddDate(0, 0, -5))
+	q2, _ := e.changeQuote(t, ctx, other, sub2.ID, planB)
+	if d := q2.CreditDetail; d == nil || !d.Estimated || d.LegacyPaid {
+		t.Fatalf("没有实付记录该按在售价估：%+v", q2.CreditDetail)
 	}
 }

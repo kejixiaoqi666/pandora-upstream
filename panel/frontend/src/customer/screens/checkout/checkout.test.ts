@@ -159,7 +159,7 @@ describe('确认页的文字', () => {
   const s4 = sub({ usedGiB: 20, current_period_end: '2026-11-01T12:00:00Z' })
   const naming = makeNaming([s4], undefined)
   // 不限流量的订阅套餐只看剩余付费时间（Go proration.go）：流量两项为 0
-  const credit = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 0, traffic_total: 0, ratio_ppm: 800000, estimated: false, worth: 0 }
+  const credit = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 0, traffic_total: 0, ratio_ppm: 800000, estimated: false, legacy_paid: false, worth: 0 }
 
   it('换便宜：算式与明细', () => {
     const r = row({
@@ -187,7 +187,7 @@ describe('确认页的文字', () => {
   })
 
   it('换套餐：订阅原份也看流量，本期按少的；按月重置的说本月这段取少、后面按天数', () => {
-    const detail = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 10 * 2 ** 30, traffic_total: 100 * 2 ** 30, ratio_ppm: 100000, estimated: false, worth: 0 }
+    const detail = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 10 * 2 ** 30, traffic_total: 100 * 2 ** 30, ratio_ppm: 100000, estimated: false, legacy_paid: false, worth: 0 }
     const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 1500, credit: 300, credit_detail: detail, total: 1200, refund: 0, period_end: '2026-11-07T12:00:00Z', previous_end: '2026-11-01T12:00:00Z' })
     const copyFor = (oldPlan: typeof STD) => confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan, row: r, naming, held: [s4], now: NOW })
     const cycle = copyFor(STD)
@@ -208,6 +208,16 @@ describe('确认页的文字', () => {
     expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toMatch(/^标准版是转过来的、没有付款记录，这期按现在的价钱估为 ¥82\.08。/)
     expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toMatch(/= ¥82\.08，只抵到基础版的价钱 ¥15\.00。/)
     expect(c.notes).toContainEqual({ b: '没用完的部分比基础版的价钱还多，多出的折成 91 天', rest: '，加在新到期日的后面，不退钱。' })
+  })
+
+  it('换套餐：转过来的套餐有原来的付款记录时，按最近一次付的算、不说是估的', () => {
+    const detail = { ...credit, paid: 10000, estimated: true, legacy_paid: true, worth: 9999 }
+    const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 50000, credit: 9999, credit_detail: detail, total: 40001, refund: 0, period_end: '2026-12-01T12:00:00Z', previous_end: '2126-11-01T12:00:00Z' })
+    const c = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan: STD, row: r, naming, held: [s4], now: NOW })
+    const calc = c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc
+    expect(calc).toMatch(/^标准版是转过来的，按原来最近一次付的 ¥100\.00 算。/)
+    expect(calc).not.toContain('估')
+    expect(calc).toContain('= ¥99.99。')
   })
 
   it('换套餐：转过来的套餐抵扣封顶又折不成天数（换去一次性）时，写明多出的不退', () => {
@@ -232,14 +242,14 @@ describe('确认页的文字', () => {
     const r = (detail: typeof credit, c: number) => row({ plan_id: 'std', price_id: 'std1', subtotal: 3000, credit: c, credit_detail: detail, total: 3000 - c })
     const args = (s: typeof once, rr: ReturnType<typeof row>) =>
       ({ target: { kind: 'change', subId: s.id, planId: 'std' }, sub: s, plan: STD, oldPlan: ONCE, row: rr, naming: makeNaming([s], undefined), held: [s], now: NOW }) as const
-    const half = { paid: 2000, days_left: 15, days_total: 30, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, worth: 0 }
+    const half = { paid: 2000, days_left: 15, days_total: 30, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, legacy_paid: false, worth: 0 }
     const c = confirmCopy(args(once, r(half, 800)))
     expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toBe(
       '流量版付了 ¥20.00。还剩 15/30 天（50%），流量还剩 40G/100G（40%），按少的那项算：¥20.00 × 40% = ¥8.00。按下单那一刻算；送的天数和流量不算钱。',
     )
     expect(c.notes.some((n) => typeof n === 'string' && n.startsWith('你的流量用得比天数快'))).toBe(true)
     const forever = { ...once, permanent: true, current_period_end: null }
-    const perm = { paid: 2000, days_left: 0, days_total: 0, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, worth: 0 }
+    const perm = { paid: 2000, days_left: 0, days_total: 0, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, legacy_paid: false, worth: 0 }
     const p = confirmCopy(args(forever, r(perm, 800)))
     expect(p.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toBe(
       '流量版付了 ¥20.00。流量还剩 40G/100G（40%），¥20.00 × 40% = ¥8.00。按下单那一刻算；送的流量不算钱。',

@@ -213,8 +213,12 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
     const ratio = d ? pct(d.ratio_ppm / 1_000_000) : ''
     const daysPart = d ? `还剩 ${d.days_left}/${d.days_total} 天（${pct(d.days_total ? d.days_left / d.days_total : 0)}）` : ''
     const trafficPart = d ? `${subTraffic ? (monthly ? '本月' : '本期') : ''}流量还剩 ${gb(d.traffic_left)}/${gb(d.traffic_total)}（${pct(d.traffic_total ? d.traffic_left / d.traffic_total : 0)}）` : ''
-    // 转过来的套餐没有付款记录：这期价钱按它现在在售的最低日价估，话要说明白
-    const paidIs = d?.estimated ? `${op}是转过来的、没有付款记录，这期按现在的价钱估为 ${money(d.paid)}` : `${op}${oldOnce ? '' : '这期'}付了 ${money(d?.paid ?? 0)}`
+    // 转过来的套餐：有原来系统的付款记录就按最近一次付的算，没有就按它现在在售的最低日价估，话要说明白
+    const paidIs = d?.legacy_paid
+      ? `${op}是转过来的，按原来最近一次付的 ${money(d.paid)} 算`
+      : d?.estimated
+        ? `${op}是转过来的、没有付款记录，这期按现在的价钱估为 ${money(d.paid)}`
+        : `${op}${oldOnce ? '' : '这期'}付了 ${money(d?.paid ?? 0)}`
     // 转过来的套餐估出的抵扣超过新价时，算式写算出的数，再说明只抵到新价
     const capped = !!d?.estimated && d.worth > row.credit
     const got = capped && d ? `${money(d.worth)}，只抵到${np}的价钱 ${money(row.credit)}` : money(row.credit)

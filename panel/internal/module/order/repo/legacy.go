@@ -97,17 +97,18 @@ type LegacyLastPaidRow struct {
 	Amount decimal.Decimal `gorm:"column:amount"`
 }
 
-// LegacyLastPaidByUser 一条 SQL 取每个用户最近一笔历史新购或续费订单的总额（已完成、总额大于 0）；ids 为空不查库。
-func (r *Repo) LegacyLastPaidByUser(ctx context.Context, ids []uuid.UUID) ([]LegacyLastPaidRow, error) {
-	if len(ids) == 0 {
+// LegacyLastPaidByUser 一条 SQL 取每个用户最近一笔种类在 kinds 里的历史订单的总额（已完成、总额大于 0，走 legacy_orders_user_idx）；
+// ids 或 kinds 为空不查库。
+func (r *Repo) LegacyLastPaidByUser(ctx context.Context, ids []uuid.UUID, kinds []string) ([]LegacyLastPaidRow, error) {
+	if len(ids) == 0 || len(kinds) == 0 {
 		return nil, nil
 	}
 	var out []LegacyLastPaidRow
 	err := r.d.Conn(ctx).Raw(`
 		SELECT DISTINCT ON (user_id) user_id, total_amount AS amount
 		  FROM legacy_orders
-		 WHERE user_id IN ? AND kind IN ('new', 'renewal') AND status = 'completed' AND total_amount > 0
-		 ORDER BY user_id, paid_at DESC, source_order_id DESC`, ids).Scan(&out).Error
+		 WHERE user_id IN ? AND kind IN ? AND status = 'completed' AND total_amount > 0
+		 ORDER BY user_id, paid_at DESC, source_order_id DESC`, ids, kinds).Scan(&out).Error
 	if err != nil {
 		return nil, mapErr(err)
 	}

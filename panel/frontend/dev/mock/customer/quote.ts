@@ -22,6 +22,8 @@ export interface CreditDetail {
   ratio_ppm: number
   /** 本期付费合计是估的（转过来的套餐）；mock 的种子都有付款，恒 false */
   estimated: boolean
+  /** paid 取自原来系统的实付；mock 的种子都有付款，恒 false */
+  legacy_paid: boolean
   worth: number
 }
 
@@ -72,6 +74,7 @@ export function creditOf(sub: SubFixture, at: number): { credit: number; detail:
     traffic_total: trafficTotal,
     ratio_ppm: 0,
     estimated: false,
+    legacy_paid: false,
     worth: 0,
   }
   if (!live || sub.amount <= 0) return { credit: 0, detail }

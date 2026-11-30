@@ -281,8 +281,10 @@ type creditDetailResponse struct {
 	TrafficLeft  int64 `json:"traffic_left"`
 	TrafficTotal int64 `json:"traffic_total"`
 	RatioPPM     int64 `json:"ratio_ppm"`
-	// Estimated 为真：本期付费合计是按在售价估的（迁入的套餐），不是实付
+	// Estimated 为真：本期付费合计不是本站实付（迁入的套餐）：按在售价估的，或 legacy_paid 时取自旧系统的实付
 	Estimated bool `json:"estimated"`
+	// LegacyPaid 为真：paid 是旧系统留档里最近一笔实付（只在 estimated 时可能为真）
+	LegacyPaid bool `json:"legacy_paid"`
 	// Worth 是估算时按比例算出的抵扣（封顶前），非估算为 0；实际抵的是报价的 credit
 	Worth int64 `json:"worth"`
 }
@@ -377,6 +379,7 @@ func quoteFrom(q service.QuoteResult) (quoteResponse, error) {
 				TrafficTotal: d.TrafficTotal,
 				RatioPPM:     d.RatioPPM,
 				Estimated:    d.Estimated,
+				LegacyPaid:   d.LegacyPaid,
 				Worth:        cc.of(d.Worth),
 			}
 		}

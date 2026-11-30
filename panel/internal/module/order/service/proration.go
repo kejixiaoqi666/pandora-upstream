@@ -60,6 +60,8 @@ type prorationBasis struct {
 	Window *trafficWindow
 	// Estimated 为 true 表示迁入订阅、Value 是估的不是本站实付：只给换套餐，抵扣最多抵到新价、不退余额（change_estimate.go）
 	Estimated bool
+	// LegacyPaid 为 true 表示 Estimated 的 Value 取自旧系统留档里最近一笔实付（legacy_orders），不是按在售价估的
+	LegacyPaid bool
 }
 
 // trafficWindow 是订阅套餐的流量主行：上限不含送的与加油包（那些在 bonus 里），已用量全记在上限上（偏向少折，同一次性）。
@@ -77,8 +79,10 @@ type CreditDetail struct {
 	TrafficLeft  int64
 	TrafficTotal int64
 	RatioPPM     int64
-	// Estimated 为真表示本期付费合计是按在售价估的（迁入订阅），不是实付
+	// Estimated 为真表示本期付费合计不是本站实付（迁入订阅）：按在售价估的，或 LegacyPaid 时取自旧系统的实付
 	Estimated bool
+	// LegacyPaid 为真表示 Paid 是旧系统留档里这位用户最近一笔实付（只在 Estimated 时可能为真）
+	LegacyPaid bool
 	// Worth 是估算时按比例算出的抵扣（封顶前）；封顶后实际抵的在报价的 credit。只有 Estimated 时填
 	Worth decimal.Decimal
 }

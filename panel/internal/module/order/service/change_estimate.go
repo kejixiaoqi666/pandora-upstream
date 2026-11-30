@@ -1,13 +1,18 @@
 package service
 
-// 迁入订阅（旧系统带过来、没有本站付费订单）换套餐的估算折算（用户 2026-11-23 定，取代 11-16「迁入不抵扣」）：
+// 迁入订阅（旧系统带过来、没有本站付费订单）换套餐的估算折算：
 //
-//	估算   旧系统实付不在本账本里，按原套餐「现在在售」各档里每天最便宜的那一档，估出本期整段的价钱
-//	       （本期总时长 × 最低日价），再走与付费订阅同一套「剩余时间与剩余流量取少」的比例
-//	上限   估出的抵扣最多抵到新价（优惠后）：只抵不退，不会像 11-11 那样退进现金余额（11-16 一笔 398.84）
+//	实付   旧系统留档（legacy_orders，迁入工具导入的 Xboard 订单）里这位用户最近一笔已完成的新购、续费或升级单的总额，
+//	       当作本期付的钱，本期整段当付费时长，再走与付费订阅同一套「剩余时间与剩余流量取少」的比例；
+//	       比例不超过 1，所以抵扣最多折到当初实付（用户 2026-11-30 定，待拍板第 64 项：生产上一份到期日在 100 年后的
+//	       迁入订阅按下面的估法估出 470.84）。总额是渠道实收，不含旧系统的余额抵扣与手续费（与仪表盘「实付」同口径，偏少）。
+//	估算   留档里找不到实付的：按原套餐「现在在售」各档里每天最便宜的那一档，估出本期整段的价钱
+//	       （本期总时长 × 最低日价），比例同上（用户 2026-11-23 定）。没有实付记录的怎么估还没定（C1a 回报里问），先保持原样。
+//	上限   两种的抵扣都最多抵到新价（优惠后）：只抵不退，不会像 11-11 那样退进现金余额（11-16 一笔 398.84）
 //
 // 只用在换套餐（报价、建单、后台开单预览）。分销销毁退款、礼品卡换掉走 valuer / reseller，不估算：那两处是退钱，
 // 迁入订阅仍按 0。迁入后换过套餐、过期续回的订阅本周期已有本站订单，按真实付费算，不走这里。
+// Xboard 每个账号只有一份订阅，迁入工具每个用户至多开一份迁入订阅，所以按用户取实付不会被两份同时用。
 
 import (
 	"context"
@@ -61,7 +66,23 @@ func estimateImportedBasis(b prorationBasis, prices []catalogsvc.Price) proratio
 	return b
 }
 
-// estimateImported 把 bases 里「订阅套餐、本周期没有付费订单、迁入」的几份换成估算基数。
+// legacyPaidBasis 给迁入订阅按旧系统实付定本期价钱：Value = paid，PaidSpan = 本期总时长。本期没有时长时原样返回。
+func legacyPaidBasis(b prorationBasis, paid decimal.Decimal) prorationBasis {
+	span := b.PeriodEnd.Sub(b.PeriodStart)
+	if span <= 0 || !paid.IsPositive() {
+		return b
+	}
+	b.Value = paid
+	b.PaidSpan = span
+	b.Estimated = true
+	b.LegacyPaid = true
+	return b
+}
+
+// legacyPaidKinds 是算迁入订阅实付的旧订单种类：升级单也是这一份当前套餐付的钱（旧系统升级后把之前的单记成「已折抵」）。
+var legacyPaidKinds = []string{"new", "renewal", "upgrade"}
+
+// estimateImported 把 bases 里「订阅套餐、本周期没有付费订单、迁入」的几份换成估算基数：留档里有实付的按实付，没有的按在售价估。
 func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, bases map[uuid.UUID]prorationBasis) error {
 	var ids []uuid.UUID
 	for _, src := range srcs {
@@ -77,9 +98,23 @@ func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, base
 	if err != nil {
 		return err
 	}
+	var users []uuid.UUID
+	for _, src := range srcs {
+		if imported[src.Sub.ID] {
+			users = append(users, src.Sub.UserID)
+		}
+	}
+	paid, err := s.legacyLastPaid(ctx, users, legacyPaidKinds)
+	if err != nil {
+		return err
+	}
 	prices := map[uuid.UUID][]catalogsvc.Price{}
 	for _, src := range srcs {
 		if !imported[src.Sub.ID] {
+			continue
+		}
+		if amount, ok := paid[src.Sub.UserID]; ok {
+			bases[src.Sub.ID] = legacyPaidBasis(bases[src.Sub.ID], amount)
 			continue
 		}
 		ps, ok := prices[src.Sub.PlanID]

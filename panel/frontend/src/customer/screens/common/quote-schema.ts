@@ -26,8 +26,10 @@ const creditDetailSchema = z.object({
   traffic_left: z.number().int(),
   traffic_total: z.number().int(),
   ratio_ppm: z.number().int(),
-  /** 本期付费合计是按现价估的（转过来的套餐没有付款记录），不是实付 */
+  /** 本期付费合计不是本站实付（转过来的套餐）：按现价估的，或 legacy_paid 时取自原来系统的实付 */
   estimated: z.boolean(),
+  /** paid 是原来系统里最近一次实付（只在 estimated 时可能为 true） */
+  legacy_paid: z.boolean(),
   /** 估算时按比例算出的抵扣（封顶前）；非估算为 0，实际抵的是行上的 credit */
   worth: z.number().int(),
 })

@@ -50,7 +50,7 @@ describe('mock api · customer checkout (purchase model)', () => {
     expect([basic.total, basic.refund]).toEqual([0, 900])
     // 原来是订阅套餐：取剩余付费时间与本期剩余流量里少的（Go proration.go）；时间比例略高于 80%（到期多推了 30 分钟），
     // 流量正好剩 80 GiB / 100 GiB，所以按流量的 80% 算
-    expect(pro.credit_detail).toMatchObject({ paid: 3000, days_left: 24, days_total: 30, traffic_left: 80 * 2 ** 30, traffic_total: 100 * 2 ** 30, estimated: false, worth: 0 })
+    expect(pro.credit_detail).toMatchObject({ paid: 3000, days_left: 24, days_total: 30, traffic_left: 80 * 2 ** 30, traffic_total: 100 * 2 ** 30, estimated: false, legacy_paid: false, worth: 0 })
     expect(pro.credit_detail!.ratio_ppm).toBeGreaterThanOrEqual(800000)
     expect(pro.credit_detail!.ratio_ppm).toBeLessThan(801000)
     // 与 A 路一致：只给订阅时每个套餐的全部价格档都返回

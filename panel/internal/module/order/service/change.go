@@ -189,6 +189,7 @@ func quoteChangeLines(ctx context.Context, s *Service, userID uuid.UUID, in Quot
 				q.Discount, q.CouponCode, q.CouponError = disc, cc, ce
 				if src.basis.Estimated {
 					detail.Estimated = true
+					detail.LegacyPaid = src.basis.LegacyPaid
 					detail.Worth = q.Credit
 					// 超出新价的部分折成天数加到新周期末（建单与履约同口径，见 checkout.go）
 					if limit := decimal.Max(q.Subtotal.Sub(q.Discount), decimal.Zero); q.Credit.GreaterThan(limit) {
