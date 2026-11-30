@@ -199,13 +199,23 @@ func (r *Rules) Compile(now time.Time) (*Compiled, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 合计覆盖面：先比较再相加（全部 /16 合计正好 2^64，先加会回绕成 0）。比 /64 窄的碎片按所属 /64 去重，
+	// 与节点（kernel/defense_fw.go 按原前缀累加，比 /64 窄的算 1）同口径：节点没超的，这里也不会超。
 	var cover4, cover6 uint64
+	narrow := map[netip.Prefix]struct{}{}
 	for _, e := range disjoint {
 		v4, v6 := DenyCover(e.Prefix)
+		if e.Prefix.Addr().Is6() && e.Prefix.Bits() > 64 {
+			slash64, _ := e.Prefix.Addr().Prefix(64)
+			if _, seen := narrow[slash64]; seen {
+				continue
+			}
+			narrow[slash64] = struct{}{}
+		}
+		if v4 > MaxDenyCover4-cover4 || v6 > MaxDenyCover6-cover6 {
+			return nil, bad("deny 合计覆盖面超过上限（IPv4 上限 %d 个地址，IPv6 上限 %d 个 /64）", MaxDenyCover4, MaxDenyCover6)
+		}
 		cover4, cover6 = cover4+v4, cover6+v6
-	}
-	if cover4 > MaxDenyCover4 || cover6 > MaxDenyCover6 {
-		return nil, bad("deny 合计覆盖面超过上限（IPv4 %d 个地址，上限 %d；IPv6 %d 个 /64，上限 %d）", cover4, MaxDenyCover4, cover6, MaxDenyCover6)
 	}
 	for _, e := range disjoint {
 		if e.Prefix.Addr().Is4() {

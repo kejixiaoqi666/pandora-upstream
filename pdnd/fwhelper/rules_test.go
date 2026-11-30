@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -236,5 +237,49 @@ func TestCompileNormalizesAndSplitsFamilies(t *testing.T) {
 	}
 	if len(c.Deny4) != 1 || len(c.Deny6) != 1 {
 		t.Errorf("deny 应去掉被包含且不更久的并分族：%v %v", c.Deny4, c.Deny6)
+	}
+}
+
+// 全部 65536 个 IPv6 /16 合计正好 2^64 个 /64：先加后比会回绕成 0 而整份放行。
+func TestCompileDenyCoverDoesNotWrap(t *testing.T) {
+	r := baseRules()
+	r.Deny = nil
+	for i := 0; i < 1<<16; i++ {
+		r.Deny = append(r.Deny, Deny{Prefix: fmt.Sprintf("%x::/16", i), ExpiresUnix: exp(60)})
+	}
+	if _, err := r.Compile(testNow); err == nil || !strings.Contains(err.Error(), "覆盖面") {
+		t.Fatalf("全部 IPv6 /16 应因覆盖面被拒：%v", err)
+	}
+}
+
+// 外层 /16 里套着有效期更长的 /128 时，助手把外层拆成不相交的段；比 /64 窄的碎片按所属 /64 去重后
+// 与节点同口径（节点按原前缀累加：/16 记 2^48，/128 记 1）。这里节点合计正好等于上限，助手不能多算而整份拒收。
+func TestCompileDenyCoverMatchesNodeForNestedNarrow(t *testing.T) {
+	r := baseRules()
+	r.Deny = nil
+	for i := 0; i < 510; i++ {
+		r.Deny = append(r.Deny, Deny{Prefix: fmt.Sprintf("2%03x::/16", i), ExpiresUnix: exp(60)})
+	}
+	// 再一个 /16 去掉其中一个 /64：拆成 /17 … /64 共 48 段，合计 2^48-1 个 /64。
+	hole := netip.MustParseAddr("2400:0:0:5::")
+	for bits := 17; bits <= 64; bits++ {
+		b := hole.As16()
+		b[(bits-1)/8] ^= 0x80 >> ((bits - 1) % 8)
+		piece, _ := netip.AddrFrom16(b).Prefix(bits)
+		r.Deny = append(r.Deny, Deny{Prefix: piece.String(), ExpiresUnix: exp(60)})
+	}
+	r.Deny = append(r.Deny,
+		Deny{Prefix: "2500::/16", ExpiresUnix: exp(60)},
+		Deny{Prefix: "2500::7/128", ExpiresUnix: exp(600)})
+	var node uint64
+	for _, d := range r.Deny {
+		_, v6 := DenyCover(netip.MustParsePrefix(d.Prefix))
+		node += v6
+	}
+	if node != MaxDenyCover6 {
+		t.Fatalf("构造错了：节点口径合计 %d，应正好是上限 %d", node, MaxDenyCover6)
+	}
+	if _, err := r.Compile(testNow); err != nil {
+		t.Fatalf("节点口径没超上限，助手不应拒收：%v", err)
 	}
 }
