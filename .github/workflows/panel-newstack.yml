@@ -66,10 +66,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）：e2e 要编 pdnd 里的 nodesim
+          # lint 只做类型检查（golangci-lint 另有自己的缓存），产物对构建没用：多算一份 .golangci.yml 单独一个键，
+          # 免得它先跑完占了构建共用的键
           cache-dependency-path: |
             panel/go.sum
-            pdnd/go.sum
+            panel/.golangci.yml
       - name: depguard rules match module directories
         run: go run ./tools/depguardgen -check
       - uses: golangci/golangci-lint-action@v9
@@ -226,15 +227,21 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）：e2e 要编 pdnd 里的 nodesim
+          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）。缓存键谁先跑完谁写、之后不再覆盖，
+          # 所以共用这个键的 job 一律用同一组参数编 pandora（CGO_ENABLED=0、不加 -trimpath，与 run-smoke-stack.sh 相同），
+          # 否则先写缓存的那份编译产物对别的 job 没用
           cache-dependency-path: |
             panel/go.sum
             pdnd/go.sum
       - name: Build pandora
+        env:
+          CGO_ENABLED: "0"
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
       # risk_e2e 的节点用模拟器接入（与 node-e2e 同法）：在 pdnd 模块里构建
       - name: Build nodesim
         working-directory: pdnd
+        env:
+          CGO_ENABLED: "0"
         run: go build -mod=readonly -o "$RUNNER_TEMP/nodesim" ./release/nodesim
       - name: Run e2e scripts
         run: |
@@ -337,19 +344,27 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）：e2e 要编 pdnd 里的 nodesim
+          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）。缓存键谁先跑完谁写、之后不再覆盖，
+          # 所以共用这个键的 job 一律用同一组参数编 pandora（CGO_ENABLED=0、不加 -trimpath，与 run-smoke-stack.sh 相同），
+          # 否则先写缓存的那份编译产物对别的 job 没用
           cache-dependency-path: |
             panel/go.sum
             pdnd/go.sum
       - name: Build pandora
+        env:
+          CGO_ENABLED: "0"
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
       # 模拟器在 pdnd 模块里（用真实的节点客户端 pdnd/panel）
       - name: Build nodesim
         working-directory: pdnd
+        env:
+          CGO_ENABLED: "0"
         run: go build -mod=readonly -o "$RUNNER_TEMP/nodesim" ./release/nodesim
       # 删人断线用真节点端（node_kick_e2e.sh）：与 nodesim 同一个 pdnd 模块与 Go 版本
       - name: Build pandora-native
         working-directory: pdnd
+        env:
+          CGO_ENABLED: "0"
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora-native" .
       - name: Run node e2e scripts
         run: |

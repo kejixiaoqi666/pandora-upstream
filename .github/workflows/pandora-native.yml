@@ -15,6 +15,7 @@ on:
       - "panel/Makefile"
       - ".github/workflows/pandora-native.yml"
       - ".github/scripts/deadcode.sh"
+      - ".github/scripts/pdnd-race-shard.sh"
       - "!**/*.md"
   pull_request:
     paths:
@@ -27,6 +28,7 @@ on:
       - "panel/Makefile"
       - ".github/workflows/pandora-native.yml"
       - ".github/scripts/deadcode.sh"
+      - ".github/scripts/pdnd-race-shard.sh"
       - "!**/*.md"
 
 # 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
@@ -64,10 +66,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）
-          cache-dependency-path: |
-            panel/go.sum
-            pdnd/go.sum
+          # 只编 web 与 webapp 两个小包的测试，不开缓存：写进面板构建共用的键反而让别的 job 缺编译产物
+          cache: false
       # 仓库里提交的是占位页：先按占位入口跑一遍内嵌契约，下面同步真产物后再跑一遍
       - name: Embedded frontend contracts (placeholder entry)
         working-directory: panel
@@ -110,7 +110,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          cache-dependency-path: pdnd/go.sum
+          # lint 只做类型检查，产物对构建与测试没用：多算一份 .golangci.yml 单独一个键，不占 native gates / interop 共用的键
+          cache-dependency-path: |
+            pdnd/go.sum
+            pdnd/.golangci.yml
       # 原先单独一个 job，只要 checkout 与 python3，几秒钟，挂在这里省一台 runner
       - name: NativeCore and panel protocol parity (capability/schema/serving)
         working-directory: .
@@ -130,14 +133,15 @@ jobs:
         run: bash .github/scripts/deadcode.sh pdnd . ./cmd/... ./release/...
 
   # 节点端的 race、vet 与构建、互通测试拆成并行的几个 job（10-21 提速）：原来串在一个 job 里约 12 分钟。
-  # race 按包分两片：kernel 一个包就要约 3 分钟，单独一片；每片里仍 -p 1，不因并行加重机器负载、多出偶发失败。
+  # race 分三片：kernel 一个包就要 3.5～5 分钟，按测试名交替分成 kernel-1、kernel-2，其余包一片；每片里仍 -p 1，不因并行加重机器负载、多出偶发失败。
   linux-race:
     name: Linux race (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [kernel, rest]
+        # kernel 一个包 race 要 3.5～5 分钟，按测试名再分两半（.github/scripts/pdnd-race-shard.sh）
+        shard: [kernel-1, kernel-2, rest]
     defaults:
       run:
         working-directory: pdnd
@@ -153,15 +157,7 @@ jobs:
       - name: Race tests
         env:
           SHARD: ${{ matrix.shard }}
-        run: |
-          if [ "${SHARD}" = kernel ]; then
-            pkgs=./kernel
-          else
-            # 除 kernel 以外的全部包；go list 失败时由 -e 直接终止，不会变成空列表静默跑零个包
-            all="$(go list -mod=readonly ./...)"
-            pkgs="$(grep -vx 'github.com/aegispanel/nodeagent/kernel' <<<"${all}")"
-          fi
-          go test -mod=readonly -p 1 -race -count=1 ${pkgs} | tee "amd64-race-${SHARD}.log"
+        run: bash ../.github/scripts/pdnd-race-shard.sh "${SHARD}" "amd64-race-${SHARD}.log"
       - name: Upload race log
         if: always()
         uses: actions/upload-artifact@v7
@@ -323,7 +319,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [kernel, rest]
+        # kernel 一个包 race 要 3.5～5 分钟，按测试名再分两半（.github/scripts/pdnd-race-shard.sh）
+        shard: [kernel-1, kernel-2, rest]
     defaults:
       run:
         working-directory: pdnd
@@ -340,14 +337,7 @@ jobs:
       - name: Native ARM64 race tests
         env:
           SHARD: ${{ matrix.shard }}
-        run: |
-          if [ "${SHARD}" = kernel ]; then
-            pkgs=./kernel
-          else
-            all="$(go list -mod=readonly ./...)"
-            pkgs="$(grep -vx 'github.com/aegispanel/nodeagent/kernel' <<<"${all}")"
-          fi
-          go test -mod=readonly -p 1 -race -count=1 ${pkgs} | tee "arm64-race-${SHARD}.log"
+        run: bash ../.github/scripts/pdnd-race-shard.sh "${SHARD}" "arm64-race-${SHARD}.log"
       # vet 与真机构建只在 rest 片做一次
       - name: Native ARM64 vet
         if: matrix.shard == 'rest'

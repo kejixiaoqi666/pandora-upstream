@@ -144,12 +144,14 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）
+          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）；编 pandora 的参数必须与那边一致（CGO_ENABLED=0、不加 -trimpath）
           cache-dependency-path: |
             panel/go.sum
             pdnd/go.sum
       - name: Build pandora
         working-directory: panel
+        env:
+          CGO_ENABLED: "0"
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
       - name: Install PostgreSQL 18 from apt.postgresql.org
         run: |
@@ -222,7 +224,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）
+          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）；编 pandora 的参数必须与那边一致（CGO_ENABLED=0、不加 -trimpath）
           cache-dependency-path: |
             panel/go.sum
             pdnd/go.sum
@@ -236,7 +238,7 @@ jobs:
             exit 0
           fi
           tool="$RUNNER_TEMP/pandora"
-          (cd .. && CGO_ENABLED=0 go build -trimpath -o "$tool" ./cmd/pandora)
+          (cd .. && CGO_ENABLED=0 go build -mod=readonly -o "$tool" ./cmd/pandora)
           if [ "$(id -u)" -eq 0 ]; then
             out="$(PANDORA_TEST_BACKUP_TOOL="$tool" bash "$t")"
           elif sudo -n true 2>/dev/null; then
