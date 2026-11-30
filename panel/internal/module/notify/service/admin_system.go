@@ -59,6 +59,22 @@ func (s *Service) ResolveSystemAlerts(ctx context.Context, components []string) 
 	return n, err
 }
 
+// RaiseRetentionBacklog 记一条「保留期清理跟不上」进告警中心（级别警告，只进告警中心）：jobs 的 BacklogMiddleware
+// 在某个清理任务连续 days 天都删到批数上限时调。去重键 "retention_backlog:<任务>:<日>"：每天一条，持续跟不上只加次数。
+func (s *Service) RaiseRetentionBacklog(ctx context.Context, task string, days int, day string) error {
+	if task == "" || len(day) != 8 {
+		return errs.Wrap(errs.Internal, fmt.Errorf("notify: 清理积压告警参数无效 %q %q", task, day))
+	}
+	alert := model.AdminAlert{
+		Source: AlertSourceSystem, Severity: AlertWarn,
+		DedupKey: "retention_backlog:" + task + ":" + day,
+		Title:    "保留期清理跟不上：" + task,
+		Detail:   fmt.Sprintf("这个清理任务连续 %d 天都删到了单次的批数上限，过期数据每天删不完，在库里堆积", days),
+		Advice:   "看 worker 日志里这个任务每张表删了多少行，找出写入量涨上来的那张表；可以到「数据保留」调短它的保留期，删完一大批后按运维手册「数据整理」回收磁盘。",
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error { return s.raiseAlert(ctx, alert) })
+}
+
 // RaiseStorageAlert 记一条「工单图片占用过大」进告警中心（级别警告，只进告警中心）。
 // 去重键 "storage:ticket_attachments:<日>"：每天一条，持续超标只加次数。day 是 UTC 日期 yyyymmdd。
 func (s *Service) RaiseStorageAlert(ctx context.Context, bytes int64, day string) error {

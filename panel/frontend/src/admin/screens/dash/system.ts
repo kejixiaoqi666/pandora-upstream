@@ -24,7 +24,7 @@ export function backupSummary(b: BackupStatus): BackupSummary {
   const problems = [
     b.stale ? '过期' : '',
     b.identity_configured === false ? '未配解密私钥' : '',
-    b.offsite_configured === false ? '未配异地' : '',
+    b.offsite_problem ? '异地备份出了问题' : '',
     (b.missing_checksum ?? 0) > 0 ? `${b.missing_checksum} 份缺校验` : '',
     (b.missing_seal ?? 0) > 0 ? `${b.missing_seal} 份缺封条` : '',
   ].filter(Boolean)

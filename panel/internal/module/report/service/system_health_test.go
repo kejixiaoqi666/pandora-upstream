@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -187,6 +189,42 @@ func TestEvaluateSystemAlerts(t *testing.T) {
 	got := e.ports.resolved[0]
 	if !slices.Contains(got, "task_queues") || !slices.Contains(got, "mail") || slices.Contains(got, "disk") {
 		t.Fatalf("恢复列表应含 ok / warn、不含 unknown：%v", got)
+	}
+}
+
+// 异地备份告警：没配异地不报、照常收口；配了且连续几天没传成报一条 backup_offsite（不是系统状态里单独的一行）。
+func TestEvaluateSystemAlertsOffsite(t *testing.T) {
+	e, dir := setupSystemStatusOK(t)
+	_ = os.Remove(filepath.Join(dir, "backup-webdav.json"))
+	e.svc.EvaluateSystemAlerts(context.Background())
+	if len(e.ports.sysAlerts) != 0 {
+		t.Fatalf("没配异地不该告警：%+v", e.ports.sysAlerts)
+	}
+	if n := len(e.ports.resolved); n != 1 || !slices.Contains(e.ports.resolved[0], offsiteAlertKey) {
+		t.Fatalf("没问题时异地告警应收口：%v", e.ports.resolved)
+	}
+
+	cfg := filepath.Join(dir, "backup-webdav.json")
+	if err := os.WriteFile(cfg, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := testNow.AddDate(0, 0, -10)
+	_ = os.Chtimes(cfg, old, old)
+	ok, failed := testNow.AddDate(0, 0, -4), testNow.Add(-time.Hour)
+	for name, at := range map[string]time.Time{offsiteOKMarker: ok, offsiteFailedMarker: failed} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(p, at, at)
+	}
+	e.ports.resolved = nil
+	e.svc.EvaluateSystemAlerts(context.Background())
+	if len(e.ports.sysAlerts) != 1 || e.ports.sysAlerts[0].Component != offsiteAlertKey || !strings.Contains(e.ports.sysAlerts[0].Message, "连续 4 天没传成") {
+		t.Fatalf("配了异地、连续几天没传成应告警：%+v", e.ports.sysAlerts)
+	}
+	if slices.Contains(e.ports.resolved[0], offsiteAlertKey) {
+		t.Fatal("出问题时不该收口")
 	}
 }
 

@@ -38,6 +38,9 @@ var componentNames = map[string]string{
 	"geo_db":            "IP 归属地库",
 }
 
+// offsiteAlertKey 是异地备份告警的组件代号：它不是系统状态里单独的一行（归在「数据库备份」里），只借系统告警的去重与收口。
+const offsiteAlertKey = "backup_offsite"
+
 // RunSystemAlerts 周期评估系统状态，直到 ctx 结束；只在 serve 里跑。
 func (s *Service) RunSystemAlerts(ctx context.Context) {
 	timer := time.NewTimer(systemAlertDelay)
@@ -76,6 +79,17 @@ func (s *Service) EvaluateSystemAlerts(ctx context.Context) {
 		in := notifysvc.SystemAlert{Component: c.Key, Name: name, Message: c.Message, Day: day}
 		if err := s.deps.Notices.RaiseSystemAlert(ctx, in); err != nil {
 			plog.From(ctx).Warn("系统告警写入失败", zap.String("component", c.Key), zap.Error(err))
+		}
+	}
+	// 异地备份是可选的：只在配了、且停了或连续几天没传成时报（backupOffsiteAlert）；读不到备份目录时不报也不收口
+	if st.Backup.Readable {
+		if st.Backup.OffsiteProblem == "" {
+			recovered = append(recovered, offsiteAlertKey)
+		} else {
+			in := notifysvc.SystemAlert{Component: offsiteAlertKey, Name: "异地备份", Message: st.Backup.OffsiteProblem, Day: day}
+			if err := s.deps.Notices.RaiseSystemAlert(ctx, in); err != nil {
+				plog.From(ctx).Warn("系统告警写入失败", zap.String("component", offsiteAlertKey), zap.Error(err))
+			}
 		}
 	}
 	// 恢复（ok / warn）的组件把它的告警自动收口；unknown 是读不到，不当成恢复

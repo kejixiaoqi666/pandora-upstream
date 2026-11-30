@@ -48,9 +48,11 @@ describe('系统状态', () => {
     expect(backupSummary({ dir: '/x', readable: false, message: '读不到' })).toEqual({ state: 'unknown', meta: '读不到备份目录' })
     expect(backupSummary({ dir: '/x', readable: true, count: 0, stale: true, recent: [] })).toEqual({ state: 'warn', meta: '还没有备份' })
     expect(backupSummary(STATUS_BASE.backup)).toEqual({ state: 'ok', meta: '最近一份 5 小时前' })
-    expect(backupSummary({ ...STATUS_BASE.backup, stale: true, identity_configured: false, offsite_configured: false, missing_checksum: 2 }).meta).toBe(
-      '过期 · 未配解密私钥 · 未配异地 · 2 份缺校验',
+    expect(backupSummary({ ...STATUS_BASE.backup, stale: true, identity_configured: false, offsite_configured: true, offsite_problem: '异地备份连续 4 天没传成', missing_checksum: 2 }).meta).toBe(
+      '过期 · 未配解密私钥 · 异地备份出了问题 · 2 份缺校验',
     )
+    // 异地是可选的：没配不算问题
+    expect(backupSummary({ ...STATUS_BASE.backup, offsite_configured: false })).toEqual({ state: 'ok', meta: '最近一份 5 小时前' })
     expect(backupSummary({ ...STATUS_BASE.backup, latest_age_hours: 72 }).meta).toBe('最近一份 3 天前')
   })
 
@@ -76,7 +78,7 @@ describe('系统状态', () => {
       backup: { ...STATUS_BASE.backup, offsite_configured: false, missing_checksum: 1 },
       state: 'degraded',
       components: [
-        { key: 'backup', state: 'warn', metrics: { latest_age_hours: 5, stale: false, identity_configured: true, offsite_configured: false }, message: '未配异地' },
+        { key: 'backup', state: 'warn', metrics: { latest_age_hours: 5, stale: false, identity_configured: true, offsite_configured: false }, message: '1 份缺校验' },
         { key: 'postgres', state: 'ok', latency_ms: 3.2, metrics: { size_bytes: 1024 ** 3, connections: 23, max_connections: 200 } },
         { key: 'redis', state: 'ok', latency_ms: 0.4, metrics: {} },
         { key: 'node_fabric', state: 'warn', metrics: { total: 44, online: 41, config_lagging: 2 } },
@@ -110,7 +112,7 @@ describe('系统状态', () => {
     })
     expect(view.rows.find((r) => r.key === 'backup')).toMatchObject({
       tone: 'warn',
-      why: '未配异地 · 1 份缺校验',
+      why: '1 份缺校验',
       metric: '5 小时前',
       action: { kind: 'backup' },
     })

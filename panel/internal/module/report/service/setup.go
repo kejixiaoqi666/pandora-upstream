@@ -170,8 +170,9 @@ func (s *Service) SetupChecklist(ctx context.Context) (SetupChecklist, error) {
 		backup.State, backup.Hint = SetupTodo, "还没有备份"
 	case b.Stale:
 		backup.State, backup.Hint = SetupWarn, "最近一份备份已经过期"
-	case !b.OffsiteConfigured:
-		backup.State, backup.Hint = SetupWarn, "只有本机备份，没配异地：机器坏了备份跟着丢"
+	case b.OffsiteProblem != "":
+		// 异地是可选的：没配不提示；配了却出了问题才提示
+		backup.State, backup.Hint = SetupWarn, b.OffsiteProblem
 	default:
 		backup.State = SetupDone
 	}

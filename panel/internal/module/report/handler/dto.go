@@ -566,6 +566,12 @@ func marshalBackup(b service.BackupStatus) json.RawMessage {
 		"count": b.Count, "total_bytes": b.TotalBytes, "stale": b.Stale,
 		"offsite_configured": b.OffsiteConfigured,
 	}
+	if b.OffsiteLastOK != nil {
+		m["offsite_last_ok_at"] = *b.OffsiteLastOK
+	}
+	if b.OffsiteProblem != "" {
+		m["offsite_problem"] = b.OffsiteProblem
+	}
 	if b.Latest != nil {
 		m["latest"] = map[string]any{
 			"name": b.Latest.Name, "size": b.Latest.Size, "created_at": b.Latest.ModTime,

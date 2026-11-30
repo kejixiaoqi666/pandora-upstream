@@ -344,9 +344,18 @@ func TestSystemStatusDegrades(t *testing.T) {
 			},
 		},
 		{
-			name: "backup warn no offsite",
+			// 异地是可选的：没配不算问题
+			name: "backup ok without offsite",
 			mutate: func(e *testEnv, dir string) {
 				_ = os.Remove(filepath.Join(dir, "backup-webdav.json"))
+			},
+			checkKey: "backup", checkState: StateOK, wantState: "ok",
+		},
+		{
+			name: "backup warn offsite failing",
+			mutate: func(e *testEnv, dir string) {
+				old := testNow.AddDate(0, 0, -10)
+				_ = os.Chtimes(filepath.Join(dir, "backup-webdav.json"), old, old)
 			},
 			checkKey: "backup", checkState: StateWarn, wantState: "degraded",
 		},
@@ -483,3 +492,55 @@ func TestSystemStatusMarksRecentFallbacks(t *testing.T) {
 		t.Fatalf("sse %q %q", sse.State, sse.Message)
 	}
 }
+
+// 异地备份：没配是正常状态，有没有旧的上传记录都不报；配了以后从「配上」与「上次传成」里较晚的那个算起，
+// 超过 3 天没有新的一次传成才报，有失败记录说「没传成」，没有说「停了」。
+func TestProbeOffsite(t *testing.T) {
+	orig := saveOffsitePaths()
+	t.Cleanup(func() { offsiteConfigPaths = orig })
+	days := func(n int) time.Time { return testNow.AddDate(0, 0, -n) }
+	cases := []struct {
+		name               string
+		configured, ok, ko *time.Time
+		want               string // 空 = 没问题
+	}{
+		{name: "没配", want: ""},
+		{name: "没配、以前传成过", ok: ptr(days(30)), want: ""},
+		{name: "没配、以前失败过", ko: ptr(days(1)), want: ""},
+		{name: "配了、昨天传成", configured: ptr(days(10)), ok: ptr(days(1)), want: ""},
+		{name: "刚配上、还没传过", configured: ptr(days(1)), want: ""},
+		{name: "配了、5 天没传成、一直失败", configured: ptr(days(10)), ok: ptr(days(5)), ko: ptr(days(1)), want: "连续 5 天没传成"},
+		{name: "配了、5 天没上传、也没失败记录", configured: ptr(days(10)), ok: ptr(days(5)), want: "异地备份停了"},
+		{name: "配了 4 天、从没成功", configured: ptr(days(4)), ko: ptr(days(1)), want: "还没有成功过"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			offsiteConfigPaths = []string{filepath.Join(dir, "etc-backup-webdav.json")}
+			touch := func(path string, at *time.Time) {
+				if at == nil {
+					return
+				}
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(path, *at, *at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			touch(offsiteConfigPaths[0], c.configured)
+			touch(filepath.Join(dir, offsiteOKMarker), c.ok)
+			touch(filepath.Join(dir, offsiteFailedMarker), c.ko)
+			var st BackupStatus
+			probeOffsite(&st, dir, testNow)
+			if st.OffsiteConfigured != (c.configured != nil) {
+				t.Fatalf("OffsiteConfigured=%v", st.OffsiteConfigured)
+			}
+			if (c.want == "") != (st.OffsiteProblem == "") || !strings.Contains(st.OffsiteProblem, c.want) {
+				t.Fatalf("OffsiteProblem=%q，想要含 %q", st.OffsiteProblem, c.want)
+			}
+		})
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

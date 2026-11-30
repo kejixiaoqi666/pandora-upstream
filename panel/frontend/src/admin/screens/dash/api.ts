@@ -143,7 +143,10 @@ const backupSchema = z.object({
   recent: z.array(backupFileSchema).optional(),
   identity_configured: z.boolean().optional(),
   identity_hint: z.string().optional(),
+  // 异地备份是可选的：没配是正常状态；offsite_problem 只在配了却停了或连续几天没传成时出现
   offsite_configured: z.boolean().optional(),
+  offsite_last_ok_at: z.string().optional(),
+  offsite_problem: z.string().optional(),
 })
 const componentState = z.enum(['ok', 'warn', 'down', 'unknown'])
 // 修订 R52：metrics 对象总在（可为 {}），字段只在 ok / warn 时保证齐全，down / unknown 时任何字段都可能缺，一律按可选解析

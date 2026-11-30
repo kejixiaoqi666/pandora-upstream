@@ -334,8 +334,12 @@ type BackupStatus struct {
 	MissingChecksum *int
 	MissingSeal     *int
 	Recent          []BackupFile // 最新的至多 5 份
-	// OffsiteConfigured 表示配了异地备份（WebDAV 配置文件在不在）；只在 Readable 时有意义
+	// OffsiteConfigured 表示配了异地备份（WebDAV 配置文件在不在）；只在 Readable 时有意义。异地是可选的：没配是正常状态
 	OffsiteConfigured bool
+	// OffsiteLastOK 是最近一次异地上传成功的时间（备份脚本在备份目录里留的 .offsite-ok 的修改时间）；没有为 nil
+	OffsiteLastOK *time.Time
+	// OffsiteProblem 只在配了异地时有值：异地停了（几天没有上传）或连续几天没传成；空 = 没问题或没配
+	OffsiteProblem string
 }
 
 // ---------------------------------------------------------------------------

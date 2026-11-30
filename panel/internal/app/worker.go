@@ -77,6 +77,8 @@ func runWorker(ctx context.Context, configPath string) error {
 	mux.Use(jobs.Middleware(r.log))
 	observer := jobs.NewObserver()
 	mux.Use(observer.Middleware)
+	// 保留期清理连续几天删到批数上限就进告警中心（jobs/backlog.go）
+	mux.Use(jobs.BacklogMiddleware(r.redis, svc.notify, nil))
 	if err := jobs.Register(mux, sched, modules(svc)...); err != nil {
 		return fmt.Errorf("注册任务模块: %w", err)
 	}

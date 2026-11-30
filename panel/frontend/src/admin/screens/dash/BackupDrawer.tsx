@@ -6,6 +6,14 @@ import { backupSummary } from './system'
 
 const yesNo = (v: boolean | undefined, yes: string, no: string) => (v === undefined ? '—' : v ? yes : no)
 
+// 异地备份是可选的：没配写「未启用」，不当问题；配了写最近一次传成的时间，出了问题写原因
+function offsiteText(b: BackupStatus): string {
+  if (b.offsite_configured === undefined) return '—'
+  if (!b.offsite_configured) return '未启用（只在本机）'
+  if (b.offsite_problem) return b.offsite_problem
+  return b.offsite_last_ok_at ? `已配置 WebDAV，上次传成 ${formatDateTime(b.offsite_last_ok_at)}` : '已配置 WebDAV，还没传过'
+}
+
 // 手机上只留文件与时间两列；缺校验、缺封条的份数在上方摘要里已经写明
 const COLUMNS: TableColumn<BackupFile>[] = [
   { key: 'name', header: '文件', mono: true, render: (f) => f.name },
@@ -56,7 +64,7 @@ export function BackupDrawer({ open, onClose, backup }: { open: boolean; onClose
               <dt>解密私钥</dt>
               <dd>{yesNo(backup.identity_configured, '已配置', '未配置')}</dd>
               <dt>异地备份</dt>
-              <dd>{yesNo(backup.offsite_configured, '已配置 WebDAV', '未配置，只在本机')}</dd>
+              <dd>{offsiteText(backup)}</dd>
             </>
           )}
         </dl>

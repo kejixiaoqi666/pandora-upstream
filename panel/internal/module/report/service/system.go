@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,15 @@ const (
 // offsiteConfigPaths 是异地备份（WebDAV）配置的位置，任一在就算配了：pandora backup webdav-upload 读 backup-webdav.json，备份脚本见它在才上传；
 // backup-offsite.env 是备份脚本的远端钩子（PANDORA_BACKUP_REMOTE_HOOK，/opt/pandora/offsite/upload-webdav.sh，传到 123 网盘 WebDAV）读的凭据文件。单测可替换。
 var offsiteConfigPaths = []string{dbbackup.DefaultWebDAVConfigPath, "/etc/pandora/backup-offsite.env"}
+
+// 异地上传的结果由 backup-postgres.sh 记成备份目录里两个空文件的修改时间（面板只能列目录、读不了 0600 的文件内容）：
+// 传成功 touch .offsite-ok，传失败 touch .offsite-failed。
+const (
+	offsiteOKMarker     = ".offsite-ok"
+	offsiteFailedMarker = ".offsite-failed"
+	// offsiteStaleAfter 是配了异地以后多久没有一次传成就算出了问题（每天备份一次，即连续三天）
+	offsiteStaleAfter = 72 * time.Hour
+)
 
 // SystemStatus 逐项探测数据库、Redis、节点、支付回调、邮件与 Telegram 投递、实时推送、备份。
 // 任何一项失败只把那一项标成 down / unknown，不让整个接口报错：系统状态页恰恰要在部分组件坏掉时还能打开。
@@ -354,9 +364,10 @@ func (s *Service) probeBackup(now time.Time) BackupStatus {
 		st.MissingSeal = &missingSeal
 	}
 
+	// 「最近一份」只看每天的备份（核心、全量与改名前的整库）；升级前备份另有用途，不算
 	var latest *BackupFile
 	for i := range files {
-		if files[i].HasChecksum && files[i].HasSeal {
+		if files[i].HasChecksum && files[i].HasSeal && !strings.HasPrefix(files[i].Name, "pre-upgrade-") {
 			latest = &files[i]
 			break
 		}
@@ -372,16 +383,52 @@ func (s *Service) probeBackup(now time.Time) BackupStatus {
 
 	st.Recent = files[:min(backupRecent, len(files))]
 
-	offsite := false
+	probeOffsite(&st, dir, now)
+	return st
+}
+
+// probeOffsite 看异地备份：没配是正常状态，不算问题。配了时，从「配上的时刻」（配置文件的修改时间）与最近一次传成里
+// 取较晚的一个，超过 offsiteStaleAfter 还没有新的一次传成就算出了问题，按有没有失败记录分成两种说法。
+func probeOffsite(st *BackupStatus, dir string, now time.Time) {
+	var since time.Time
 	for _, p := range offsiteConfigPaths {
-		if _, err := os.Stat(p); err == nil {
-			offsite = true
-			break
+		if fi, err := os.Stat(p); err == nil {
+			st.OffsiteConfigured = true
+			if since.IsZero() || fi.ModTime().Before(since) {
+				since = fi.ModTime()
+			}
 		}
 	}
-	st.OffsiteConfigured = offsite
-
-	return st
+	markerTime := func(name string) time.Time {
+		if fi, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return fi.ModTime()
+		}
+		return time.Time{}
+	}
+	lastOK, lastFailed := markerTime(offsiteOKMarker), markerTime(offsiteFailedMarker)
+	if !lastOK.IsZero() {
+		st.OffsiteLastOK = &lastOK
+	}
+	if !st.OffsiteConfigured {
+		return
+	}
+	from := since
+	if lastOK.After(from) {
+		from = lastOK
+	}
+	if now.Sub(from) <= offsiteStaleAfter {
+		return
+	}
+	days := int(now.Sub(from).Hours() / 24)
+	okText := "还没有成功过"
+	if !lastOK.IsZero() {
+		okText = "上次传成在 " + lastOK.UTC().Format("2006-01-02 15:04") + "（UTC）"
+	}
+	if lastFailed.After(from) {
+		st.OffsiteProblem = fmt.Sprintf("异地备份连续 %d 天没传成：%s，之后每次都失败。看 journalctl -u pandora-backup.service", days, okText)
+		return
+	}
+	st.OffsiteProblem = fmt.Sprintf("异地备份停了：配了异地，但 %d 天没有上传（%s）。看备份定时器与 deploy.env 里的远端设置", days, okText)
 }
 
 // backupComponent 由备份目录探测结果派生 backup 组件。
@@ -412,8 +459,10 @@ func backupComponent(backup BackupStatus) Component {
 		"offsite_configured": backup.OffsiteConfigured,
 	}
 	bk.State = StateOK
-	if backup.Stale || !backup.OffsiteConfigured || missing > 0 || unsealed > 0 {
+	// 没配异地不算问题（异地是可选的）；配了却停了或连续几天没传成才算，另外单独进告警中心（system_alerts.go）
+	if backup.Stale || backup.OffsiteProblem != "" || missing > 0 || unsealed > 0 {
 		bk.State = StateWarn
+		bk.Message = backup.OffsiteProblem
 	}
 	return bk
 }
