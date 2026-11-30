@@ -72,7 +72,7 @@ describe('mock api · two-factor (customer)', () => {
   })
 
   it('邮件链接：token 换到的是凭证（不发令牌），用掉就作废；页面上输对动态码才登录', async () => {
-    // 门户真实在用的 consumeMailLogin，经前端的 api 客户端打假后端
+    // 用户端真实在用的 consumeMailLogin，经前端的 api 客户端打假后端
     const store = createTokenStore('customer', { storage: null, events: null })
     const api = createApiClient({ tokens: store, baseUrl: () => `${base}/` })
     expect((await post(base, '/v1/auth/mail-link/start', { email: MOCK_TWO_FACTOR_ACCOUNT.email })).status).toBe(200)
@@ -92,7 +92,7 @@ describe('mock api · two-factor (customer)', () => {
     tokens.parse(await ok.json())
   })
 
-  it('凭证不跨入口：门户的凭证拿到后台交回 401', async () => {
+  it('凭证不跨入口：用户端的凭证拿到后台交回 401', async () => {
     const challenge = await firstStep(base, MOCK_TWO_FACTOR_ACCOUNT)
     expect((await secondStep(adminBase, challenge, totpAt(MOCK_TWO_FACTOR_ACCOUNT.secret, currentStep()))).status).toBe(401)
   })

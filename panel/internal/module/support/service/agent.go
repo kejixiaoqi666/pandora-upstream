@@ -143,7 +143,7 @@ func (s *Service) AgentReply(ctx context.Context, in AgentReplyInput) error {
 			return err
 		}
 		s.messagesAdded(ctx, t.UserID, []*model.Message{msg})
-		// 已解决的单被客服回复就重新打开；关闭原因与说明随重新打开一起作废，免得门户展示与解决率统计认错
+		// 已解决的单被客服回复就重新打开；关闭原因与说明随重新打开一起作废，免得用户端展示与解决率统计认错
 		cols := map[string]any{
 			"status":        StatusOpen,
 			"resolved_at":   nil,

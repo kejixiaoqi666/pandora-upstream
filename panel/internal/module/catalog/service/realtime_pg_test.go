@@ -17,7 +17,7 @@ func (rtFakePoolGuard) MarkUsersChanged(context.Context)                       {
 
 // expectCreatedAndPublished 认领新建并发布一个套餐的推送。CreatePlan 带发布是一个事务，
 // 同一事务里同一行只发第一次登记的那条（去重键 topic + id），所以发布时对版本与套餐行的 UPDATE
-// 被同事务里先登记的 INSERT 吸收：公共频道只有 plans、plan_versions、prices 三条 INSERT，门户据此重拉。
+// 被同事务里先登记的 INSERT 吸收：公共频道只有 plans、plan_versions、prices 三条 INSERT，用户端据此重拉。
 func expectCreatedAndPublished(t *testing.T, spy *rtSpy, planID uuid.UUID) {
 	t.Helper()
 	spy.expect(t, realtime.ChannelPublic(), realtime.TopicPlans, map[string]any{

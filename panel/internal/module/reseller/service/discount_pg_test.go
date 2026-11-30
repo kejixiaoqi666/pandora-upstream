@@ -131,8 +131,8 @@ func TestResellerOwnDiscount(t *testing.T) {
 	if discountAudits != 2 {
 		t.Fatalf("设一次、清一次应各一条审计，got %d", discountAudits)
 	}
-	// 门户会话改不了
+	// 用户端会话改不了
 	if err := e.svc.AdminUpdateReseller(uctx, user, ResellerUpdate{Discount: bp(9000)}); codeOf(err) != errs.Forbidden {
-		t.Fatalf("门户会话改折扣应 403，got %v", err)
+		t.Fatalf("用户端会话改折扣应 403，got %v", err)
 	}
 }

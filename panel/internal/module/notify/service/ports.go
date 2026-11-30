@@ -169,7 +169,7 @@ type p6Store interface {
 	WithdrawAnnouncement(ctx context.Context, id, by uuid.UUID, expectedVersion int) (newVersion int, ok bool, err error)
 	// PublishDueAnnouncements 把 publish_at <= now 的 scheduled 公告转为 published（published_at = now，version 加 1）。
 	PublishDueAnnouncements(ctx context.Context, now time.Time) ([]repo.PublishedAnnouncement, error)
-	// VisibleAnnouncements 门户可见公告：已发布、在时间窗内、定向命中（groupID 为 nil 表示没有分组），
+	// VisibleAnnouncements 用户端可见公告：已发布、在时间窗内、定向命中（groupID 为 nil 表示没有分组），
 	// 按 pinned 降序、COALESCE(published_at, created_at) 降序取前 limit 条。
 	VisibleAnnouncements(ctx context.Context, now time.Time, groupID *uuid.UUID, planIDs []uuid.UUID, limit int) ([]model.Announcement, error)
 
@@ -281,7 +281,7 @@ type AnnouncementSaved struct {
 	Version int
 }
 
-// CustomerAnnouncement 是门户看到的一条公告；PublishedAt 为 COALESCE(published_at, created_at)。
+// CustomerAnnouncement 是用户端看到的一条公告；PublishedAt 为 COALESCE(published_at, created_at)。
 type CustomerAnnouncement struct {
 	ID          uuid.UUID
 	Title       string
@@ -311,7 +311,7 @@ type TelegramSettingsInput struct {
 	AdminChatID  *int64
 }
 
-// TelegramBindingInfo 是门户看到的绑定状态；Enabled 表示站点的 Telegram 通知可用（已启用、有 Bot 用户名与 Token）。
+// TelegramBindingInfo 是用户端看到的绑定状态；Enabled 表示站点的 Telegram 通知可用（已启用、有 Bot 用户名与 Token）。
 type TelegramBindingInfo struct {
 	Bound       bool
 	Username    string

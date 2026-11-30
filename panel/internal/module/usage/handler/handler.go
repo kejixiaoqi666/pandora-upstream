@@ -24,7 +24,7 @@ type Handler struct {
 // New 构造 Handler。
 func New(svc Service) *Handler { return &Handler{svc: svc} }
 
-// RegisterPublic 门户没有 usage 的路由。
+// RegisterPublic 用户端没有 usage 的路由。
 func (h *Handler) RegisterPublic(*gin.RouterGroup, route.Kit) {}
 
 // RegisterAdmin 注册后台路由。

@@ -16,7 +16,7 @@ env: production
 public_base_url: https://panel.example.test
 
 http:
-  # 门户与后台各一个监听，前面是 nginx；生产必须绑回环（引擎只信 nginx 覆写的 X-Real-IP）
+  # 用户端与后台各一个监听，前面是 nginx；生产必须绑回环（引擎只信 nginx 覆写的 X-Real-IP）
   public:
     addr: 127.0.0.1:9000
   admin:

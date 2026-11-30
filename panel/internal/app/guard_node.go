@@ -183,10 +183,10 @@ func (a guardNode) RuleFacts(ctx context.Context) (map[uuid.UUID]securitysvc.Nod
 
 const ownersBatch = 5000
 
-// guardSources 把门户登录、注册成功告诉防御中心，记来源的归类结果（只存运营商号、国家等，不存 IP）。
+// guardSources 把用户端登录、注册成功告诉防御中心，记来源的归类结果（只存运营商号、国家等，不存 IP）。
 type guardSources struct{ g *securitysvc.Service }
 
-// NoteLogin 记一次门户登录。
+// NoteLogin 记一次用户端登录。
 func (a guardSources) NoteLogin(ctx context.Context, userID uuid.UUID) {
 	a.g.NoteAccountSource(ctx, userID, false)
 }

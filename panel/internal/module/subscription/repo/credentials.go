@@ -95,7 +95,7 @@ func (r *Repo) TouchCredential(ctx context.Context, credID uuid.UUID, at time.Ti
 	return mapErr(err)
 }
 
-// LinkRow 是门户链接列表的一行：一份没停用的订阅上的有效凭据，带订阅状态与近期来源数。
+// LinkRow 是用户端链接列表的一行：一份没停用的订阅上的有效凭据，带订阅状态与近期来源数。
 type LinkRow struct {
 	CredentialID    uuid.UUID  `gorm:"column:credential_id"`
 	SubscriptionID  uuid.UUID  `gorm:"column:subscription_id"`

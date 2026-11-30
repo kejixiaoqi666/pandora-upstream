@@ -1,7 +1,7 @@
 package service
 
 // 下单快照的守卫：建单加锁与改价互斥、续费价格必须属于订阅的套餐、
-// 当前版本不是 published 时按没有版本处理、已删用户浏览门户按匿名。
+// 当前版本不是 published 时按没有版本处理、已删用户浏览用户端按匿名。
 
 import (
 	"context"
@@ -186,7 +186,7 @@ func TestOfferTreatsDraftCurrentVersionAsNone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if customerHasPlan(customer, plan.ID) {
-		t.Fatal("门户不应列出当前版本是草稿的套餐")
+		t.Fatal("用户端不应列出当前版本是草稿的套餐")
 	}
 }
 
@@ -206,7 +206,7 @@ func TestCustomerCatalogDeletedUserAsAnonymous(t *testing.T) {
 
 	list, err := e.svc.CustomerCatalog(ctx, &ghost)
 	if err != nil {
-		t.Fatalf("已删用户浏览门户应按匿名，得到 %v", err)
+		t.Fatalf("已删用户浏览用户端应按匿名，得到 %v", err)
 	}
 	if !customerHasPlan(list, public.ID) {
 		t.Fatal("匿名应看到公开套餐")

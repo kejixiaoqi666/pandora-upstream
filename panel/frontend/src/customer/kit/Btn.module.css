@@ -1,4 +1,4 @@
-/* 门户按钮：外观经角色令牌 --button-*（与 ui/Button 在门户里一致），hot 的品牌三色渐变只写在这里 */
+/* 用户端按钮：外观经角色令牌 --button-*（与 ui/Button 在用户端里一致），hot 的品牌三色渐变只写在这里 */
 .btn {
   display: inline-flex;
   align-items: center;

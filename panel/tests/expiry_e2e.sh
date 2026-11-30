@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 到期与续费的端到端（nodesim 节点夹具）：
 #
-#   开通 → 到期（worker 的 subscription:expire 每分钟扫描）→ 订阅链接只剩提示节点、门户仍列出且不许换链 →
-#   续费（同套餐人工单落在原订阅）→ 真实节点回来、链接不变；门户同套餐新购 409。
+#   开通 → 到期（worker 的 subscription:expire 每分钟扫描）→ 订阅链接只剩提示节点、用户端仍列出且不许换链 →
+#   续费（同套餐人工单落在原订阅）→ 真实节点回来、链接不变；用户端同套餐新购 409。
 #   后台开别的套餐 → 原订阅换套餐（链接不变）；重置链接换 proxy_uuid（旧链接 404），10 分钟内再重置 429。
 #   每一步都核对 nodesim 收到的名单（proxy_uuid 在或不在）；收尾断言模拟器 errors=0，优雅停 nodesim。
 #   夹具（池、服务器、节点、套餐）都经后台 API 建，节点由 nodesim 接入后 activate。
@@ -11,7 +11,7 @@
 #   - 第 3 节把订阅/配额周期挪到过去：真等一个月不现实；且 SQL 改周期本身不会触发名单下发，
 #     配合 wait_roster absent 才能证明是到期扫描触发的下线。
 #   - 读 subscriptions.proxy_uuid、subscription_id、plan_id、订单 kind、事件与 quota、fetch_log：
-#     断言库内事实，无对应只读门户接口或比 SQL 更稳。
+#     断言库内事实，无对应只读用户端接口或比 SQL 更稳。
 #
 # 环境变量：
 #   ADM、PUB、PSQL、ADMIN_EMAIL、ADMIN_PASS（必填）
@@ -493,7 +493,7 @@ roster_has "$PROXY_UUID" || die "user not on roster after plan change"
 ok "user still on node roster after plan change (same pool)"
 
 #-------------------------------------------------------------------------------
-sec "6. 重置订阅链接：节点密码一起换，门户按份限频"
+sec "6. 重置订阅链接：节点密码一起换，用户端按份限频"
 register_user "exp2_${STAMP}@example.com"
 USER2="$REG_USER_ID"
 UH2="$REG_UH"

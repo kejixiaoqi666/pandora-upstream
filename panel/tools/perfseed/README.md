@@ -229,7 +229,7 @@ sudo /opt/pandora/deploy/psql.sh -tAc \
   "SELECT value #>> '{}' FROM settings WHERE key = 'subscription.path_prefix'"
 ```
 
-若查不到，可在门户打开一次「添加到 App」相关页面，让面板生成该设置后再查。
+若查不到，可在用户端打开一次「添加到 App」相关页面，让面板生成该设置后再查。
 
 ---
 

@@ -34,7 +34,7 @@ func TestGrantAdminRevokesCustomer(t *testing.T) {
 		t.Fatalf("GrantAdmin: %v", err)
 	}
 	if _, err := h.S.Authenticate(ctx, authn.AudiencePublic, tok.AccessToken); !errors.Is(err, errSessionInvalid) {
-		t.Fatalf("授予后门户会话应失效: %v", err)
+		t.Fatalf("授予后用户端会话应失效: %v", err)
 	}
 	if len(h.Store.inserts) != 1 || h.Store.inserts[0] != target || h.Store.grantBy[0] != nil {
 		t.Fatalf("inserts=%v grantBy=%v", h.Store.inserts, h.Store.grantBy)
@@ -54,9 +54,9 @@ func TestGrantAdminRevokesCustomer(t *testing.T) {
 		t.Fatalf("重复授予不应写审计，得 %d", n)
 	}
 
-	// 授予后登门户被拦，登后台成功
+	// 授予后登用户端被拦，登后台成功
 	if _, err := h.S.Login(ctx, authn.AudiencePublic, "grant@example.com", "pass"); !errors.Is(err, errInvalidCredentials) {
-		t.Fatalf("管理员登门户应与口令错同样回: %v", err)
+		t.Fatalf("管理员登用户端应与口令错同样回: %v", err)
 	}
 	if _, err := h.S.Login(ctx, authn.AudienceAdmin, "grant@example.com", "pass"); err != nil {
 		t.Fatalf("管理员登后台: %v", err)

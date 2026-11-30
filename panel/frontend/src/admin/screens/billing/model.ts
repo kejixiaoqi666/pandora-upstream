@@ -658,7 +658,7 @@ export function setMethodsText(f: ProviderForm, text: string): ProviderForm {
   return { ...f, methods_text: text, methods, default_method }
 }
 
-/** 门户实际会列出的方式：config.methods 非空用它，否则 default_method（与 PaymentMethods 的 SQL 同口径） */
+/** 用户端实际会列出的方式：config.methods 非空用它，否则 default_method（与 PaymentMethods 的 SQL 同口径） */
 export function effectiveMethods(p: Pick<Provider, 'methods' | 'default_method'>): string[] {
   if (p.methods.length > 0) return p.methods
   return p.default_method ? [p.default_method] : []

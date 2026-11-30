@@ -7,7 +7,7 @@ import type { InterceptionController } from './interception'
 
 // 面板前面的边缘防护（Cloudflare 托管质询、WAF、nginx 限速）在浏览器里只能用「整页刷新」重新走一遍：
 // 质询页由 Cloudflare 注入，我们既看不到也点不了它的复选框。所以这个弹窗给三条路——
-// 刷新页面重来、退出登录（换一个出口再登）、或者先关掉。两个入口（后台 / 门户）共用它。
+// 刷新页面重来、退出登录（换一个出口再登）、或者先关掉。两个入口（后台 / 用户端）共用它。
 export function InterceptedDialog({ controller }: { controller: InterceptionController }) {
   const blocked = useSyncExternalStore(controller.subscribe, controller.isBlocked, () => false)
   return blocked ? <Intercepted ray={controller.ray()} onDone={() => controller.clear()} /> : null

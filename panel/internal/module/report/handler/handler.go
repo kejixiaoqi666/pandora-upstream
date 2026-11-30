@@ -1,4 +1,4 @@
-// Package handler 是 report 模块的 HTTP 层：后台看板与营收报表调整。全部是后台路由，门户不挂。
+// Package handler 是 report 模块的 HTTP 层：后台看板与营收报表调整。全部是后台路由，用户端不挂。
 package handler
 
 import (
@@ -48,7 +48,7 @@ type Handler struct{ svc Service }
 // New 构造 Handler。
 func New(svc Service) *Handler { return &Handler{svc: svc} }
 
-// RegisterPublic 门户不挂看板与报表接口。
+// RegisterPublic 用户端不挂看板与报表接口。
 func (h *Handler) RegisterPublic(_ *gin.RouterGroup, _ route.Kit) {}
 
 // RegisterAdmin 注册后台看板与营收报表路由。

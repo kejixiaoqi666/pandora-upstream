@@ -143,8 +143,8 @@ func (f *p6Fake) HandleTelegramUpdate(_ context.Context, secret string, body []b
 	return f.err
 }
 
-// p6Engine 搭门户与后台两个引擎（生产里也是两个：同一路径如 /v1/me/telegram 两边各注册一次）；
-// 请求先给门户，门户没有这条路由再给后台。门户 RequireAuth 把 uid 作为登录主体放进请求（uid 为 uuid.Nil 时不放）。
+// p6Engine 搭用户端与后台两个引擎（生产里也是两个：同一路径如 /v1/me/telegram 两边各注册一次）；
+// 请求先给用户端，用户端没有这条路由再给后台。用户端 RequireAuth 把 uid 作为登录主体放进请求（uid 为 uuid.Nil 时不放）。
 func p6Engine(fake Notify, uid uuid.UUID) (http.Handler, *notifyTestKit) {
 	gin.SetMode(gin.TestMode)
 	k := &notifyTestKit{}
@@ -165,7 +165,7 @@ func p6Engine(fake Notify, uid uuid.UUID) (http.Handler, *notifyTestKit) {
 	return p6Mux{customer: customer, admin: admin}, k
 }
 
-// p6Mux 按「门户有没有这条路由」分给两个引擎。没有路由时 gin 不读请求体，交给后台时请求体还在。
+// p6Mux 按「用户端有没有这条路由」分给两个引擎。没有路由时 gin 不读请求体，交给后台时请求体还在。
 type p6Mux struct{ customer, admin *gin.Engine }
 
 func (m p6Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {

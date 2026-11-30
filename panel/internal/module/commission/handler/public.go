@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// userID 取门户登录主体；没有主体回 401。
+// userID 取用户端登录主体；没有主体回 401。
 func userID(c *gin.Context) (uuid.UUID, bool) {
 	p, ok := authn.FromGin(c)
 	if !ok || p.UserID == uuid.Nil {
@@ -21,7 +21,7 @@ func userID(c *gin.Context) (uuid.UUID, bool) {
 	return p.UserID, true
 }
 
-// myCommission 是门户「我的佣金」：汇总、佣金明细、提现记录、转余额记录。
+// myCommission 是用户端「我的佣金」：汇总、佣金明细、提现记录、转余额记录。
 func (h *Handler) myCommission(c *gin.Context) {
 	uid, ok := userID(c)
 	if !ok {

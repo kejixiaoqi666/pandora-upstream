@@ -1,4 +1,4 @@
-// Package handler 是 content 模块的 HTTP 层：后台知识库/自定义页面版本管理，门户帮助中心读取。
+// Package handler 是 content 模块的 HTTP 层：后台知识库/自定义页面版本管理，用户端帮助中心读取。
 package handler
 
 import (
@@ -50,7 +50,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/content-pages/:id/archive", k.RequireAuth, k.Idempotency(ScopeArchive), h.archivePage)
 }
 
-// RegisterPublic 注册门户内容路由（均需登录）。
+// RegisterPublic 注册用户端内容路由（均需登录）。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/content/pages", k.RequireAuth, h.listCustomerPages)
 	v1.GET("/content/pages/:slug", k.RequireAuth, h.getCustomerPage)

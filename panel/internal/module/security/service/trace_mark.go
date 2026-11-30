@@ -40,7 +40,7 @@ func (s *Service) UseMarkTracer(t MarkTracer) { s.marks = t }
 // WatermarkOn 报告订阅水印开关（订阅模块拉取时读，读进程内快照，不查库）。
 func (s *Service) WatermarkOn() bool { return s.snap.Load().watermark }
 
-// RequireIPv4 报告是否要求用户门户只接受 IPv4 来源（设置 site_require_ipv4，热路径只读快照）。
+// RequireIPv4 报告是否要求用户端只接受 IPv4 来源（设置 site_require_ipv4，热路径只读快照）。
 func (s *Service) RequireIPv4() bool { return s.snap.Load().requireIPv4 }
 
 // RejectIPv6 记一次 IPv6 来源被拒（网站范围、已拦、原因 ipv6_rejected），防御总览的原因分布和命中趋势里能看到被拒次数，

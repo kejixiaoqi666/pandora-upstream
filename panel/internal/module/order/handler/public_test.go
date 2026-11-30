@@ -372,7 +372,7 @@ func TestPay(t *testing.T) {
 	mustErr(t, do(e, http.MethodPost, "/v1/orders/"+orderID.String()+"/pay", `{"provider":"epay"}`), http.StatusConflict, string(errs.OrderLapsed))
 }
 
-// 门户取消：already_terminal 在顶层；cancelled_at、cancel_reason 为空时省略，有值时输出；别人的单 404。
+// 用户端取消：already_terminal 在顶层；cancelled_at、cancel_reason 为空时省略，有值时输出；别人的单 404。
 func TestCustomerCancel(t *testing.T) {
 	orderID := uuid.New()
 	at := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
@@ -406,7 +406,7 @@ func TestCustomerCancel(t *testing.T) {
 	mustErr(t, do(e, http.MethodPost, "/v1/orders/"+orderID.String()+"/cancel", ""), http.StatusNotFound, string(errs.NotFound))
 }
 
-// 门户查单：quarantine_kind 为空时省略、有值时输出。
+// 用户端查单：quarantine_kind 为空时省略、有值时输出。
 func TestCustomerQuery(t *testing.T) {
 	orderID := uuid.New()
 	res := service.QueryResult{OrderID: orderID, OrderNo: "AO1", ProviderCode: "epay", ChannelStatus: "paid", Reconciled: true, OrderStatus: "fulfilled"}

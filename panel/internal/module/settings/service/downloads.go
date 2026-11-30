@@ -1,4 +1,4 @@
-// 客户端下载（downloads 组）设置：按系统列出 App 的官方下载地址，门户「添加到 App」里给下载入口。
+// 客户端下载（downloads 组）设置：按系统列出 App 的官方下载地址，用户端「添加到 App」里给下载入口。
 package service
 
 import (
@@ -18,7 +18,7 @@ import (
 
 // 客户端下载这一组的键与审计动作。
 const (
-	keyDownloadsApps     = "downloads.apps" // []DownloadApp，最多 DownloadsMax 条，缺省空（门户不给下载入口）
+	keyDownloadsApps     = "downloads.apps" // []DownloadApp，最多 DownloadsMax 条，缺省空（用户端不给下载入口）
 	auditDownloadsChange = "downloads.settings_changed"
 )
 
@@ -30,7 +30,7 @@ const (
 	downloadPlatformMsg = "系统要选 iPhone / iPad、安卓、Mac、Windows 之一"
 )
 
-// 下载地址对应的系统；与门户 `Device`（customer/screens/common/clients.ts）同值。
+// 下载地址对应的系统；与用户端 `Device`（customer/screens/common/clients.ts）同值。
 const (
 	DownloadPlatformIOS     = "ios"
 	DownloadPlatformAndroid = "android"
@@ -73,8 +73,8 @@ func (s *Service) Downloads(ctx context.Context) (Downloads, error) {
 	return decodeDownloads(vals)
 }
 
-// PublicDownloads 是给门户的读法：每条再按写入时的规则过一遍，不合规的（库里被手工改过、或规则收紧前存的）丢掉，
-// 不让一条坏地址变成门户上的链接。
+// PublicDownloads 是给用户端的读法：每条再按写入时的规则过一遍，不合规的（库里被手工改过、或规则收紧前存的）丢掉，
+// 不让一条坏地址变成用户端上的链接。
 func (s *Service) PublicDownloads(ctx context.Context) (Downloads, error) {
 	d, err := s.Downloads(ctx)
 	if err != nil {
@@ -130,7 +130,7 @@ func (s *Service) SetDownloads(ctx context.Context, apps []DownloadApp) error {
 		}); err != nil {
 			return err
 		}
-		// 门户首页的「下载 App」一节随首页快照缓存（app/customer_home_extras.go），提交后同首页设置一样失效
+		// 用户端首页的「下载 App」一节随首页快照缓存（app/customer_home_extras.go），提交后同首页设置一样失效
 		s.homeChanged(ctx)
 		return nil
 	})
@@ -181,7 +181,7 @@ func validateDownloadApp(a DownloadApp) map[string]string {
 }
 
 // downloadURLProblem 只放行 https 的网页地址：不带用户名密码，不含空白与控制字符。
-// 门户把它渲染成链接，所以 javascript:、data:、http: 一律不要。
+// 用户端把它渲染成链接，所以 javascript:、data:、http: 一律不要。
 func downloadURLProblem(raw string) string {
 	if raw == "" {
 		return "下载地址必填"

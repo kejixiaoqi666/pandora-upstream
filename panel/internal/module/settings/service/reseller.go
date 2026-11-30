@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	keyResellerEnabled    = "reseller.enabled"     // bool，缺省 false：关着时门户不显示分销中心入口、不收申请，已通过的分销商也不能开、续
+	keyResellerEnabled    = "reseller.enabled"     // bool，缺省 false：关着时用户端不显示分销中心入口、不收申请，已通过的分销商也不能开、续
 	keyResellerDiscountBP = "reseller.discount_bp" // int，缺省 0（不打折），0–ResellerDiscountBPMax，万分比：2000 = 打八折
 	keyResellerDailyLimit = "reseller.daily_limit" // int，缺省 200，1–ResellerDailyLimitMax：每个分销商每天（站点时区）最多新开几份
 

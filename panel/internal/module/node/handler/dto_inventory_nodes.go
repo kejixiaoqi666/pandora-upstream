@@ -228,7 +228,7 @@ type nodeCertResponse struct {
 	ReportedAt     time.Time  `json:"reported_at"`
 }
 
-// nodeRealityResponse 是节点端对 REALITY 目标站的握手自测（nodeRealitySchema）；只在后台出，门户与订阅不出。
+// nodeRealityResponse 是节点端对 REALITY 目标站的握手自测（nodeRealitySchema）；只在后台出，用户端与订阅不出。
 type nodeRealityResponse struct {
 	CheckedAt   time.Time `json:"checked_at"`
 	ErrorCode   *string   `json:"error_code"`

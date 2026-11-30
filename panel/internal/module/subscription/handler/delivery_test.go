@@ -458,7 +458,7 @@ func TestAdminReveal(t *testing.T) {
 	}
 }
 
-// 门户换链接限频：同一份第二次被 10 分钟间隔拦下，文案写明分钟数；另一份不受影响。
+// 用户端换链接限频：同一份第二次被 10 分钟间隔拦下，文案写明分钟数；另一份不受影响。
 func TestRotateLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	mr := miniredis.RunT(t)

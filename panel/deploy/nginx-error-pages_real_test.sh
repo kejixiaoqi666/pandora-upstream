@@ -2,10 +2,10 @@
 # 真 nginx 上验 JSON 错误页（http 级 map $uri $pandora_api + error_page 502 + 命名 location @pandora_502）：
 # 用 render-nginx.sh 渲染正式模板、装进系统 nginx（Debian / Ubuntu 的 nginx 包），面板不起，
 # 9000 / 9001 上没人听，nginx 连上游被拒 → 502：
-#   - 门户 API（/v1/…）与后台 API（/<后台前缀>/v1/…，rewrite 去前缀之后）回与面板同形的 JSON 信封，
+#   - 用户端 API（/v1/…）与后台 API（/<后台前缀>/v1/…，rewrite 去前缀之后）回与面板同形的 JSON 信封，
 #     带 Cache-Control: no-store 与 nosniff，request_id 是 nginx 的 $request_id；
 #   - 回环运维入口 127.0.0.1:9080 与主 443 server 同一个 server 块，两边都验；
-#   - 非 API 路径（门户首页、后台首页）仍回 nginx 默认的 502 HTML 页；
+#   - 非 API 路径（用户端首页、后台首页）仍回 nginx 默认的 502 HTML 页；
 #   - 带扩展名的 API 路径（/v1/probe.html）也是 application/json（命名 location 里 types { } 清空了扩展名映射）；
 #   - 请求体超过 client_max_body_size 回 413 信封，认证路径连打超过 burst 回 429 信封；
 #   - 边缘的 /readyz、/healthz 回 403；80 上面板域名 308 跳 https，未知 Host 断开（444）；
@@ -103,19 +103,19 @@ loop='http://127.0.0.1:9080'
 tls=(-k --resolve "$domain:443:127.0.0.1")
 
 fetch 502 application/json "$loop/v1/site-config"
-assert_envelope '回环入口 门户 API /v1/site-config → 502 信封'
+assert_envelope '回环入口 用户端 API /v1/site-config → 502 信封'
 
 fetch 502 application/json "$loop/$admin_path/v1/dashboard"
 assert_envelope '回环入口 后台 API /<前缀>/v1/dashboard → 502 信封'
 
 fetch 502 application/json "${tls[@]}" "https://$domain/v1/site-config"
-assert_envelope '443 门户 API /v1/site-config → 502 信封'
+assert_envelope '443 用户端 API /v1/site-config → 502 信封'
 
 fetch 502 application/json "${tls[@]}" "https://$domain/$admin_path/v1/dashboard"
 assert_envelope '443 后台 API /<前缀>/v1/dashboard → 502 信封'
 
 fetch 502 text/html "$loop/"
-printf 'ok  %s\n' '回环入口 门户首页 / → nginx 默认 502 页'
+printf 'ok  %s\n' '回环入口 用户端首页 / → nginx 默认 502 页'
 
 fetch 502 text/html "$loop/$admin_path/"
 printf 'ok  %s\n' '回环入口 后台首页 /<前缀>/ → nginx 默认 502 页'

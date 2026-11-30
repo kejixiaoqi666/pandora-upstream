@@ -117,7 +117,7 @@ func (s *Service) ChangePlan(ctx context.Context, in PlanChange) (PlanChangeResu
 }
 
 // rebuildQuotas 按版本 v 重建一份订阅的全部配额：已有行的上限改成 v 的定义、已用量与送的量清零、周期对齐到 [start, cycleEnd)；
-// v 没有定义的行直接删掉（不置 NULL：置空等于不限，门户、后台、机器人按第一条流量行取值时会显示成不限，审查 1016-A2 阻塞 1）；
+// v 没有定义的行直接删掉（不置 NULL：置空等于不限，用户端、后台、机器人按第一条流量行取值时会显示成不限，审查 1016-A2 阻塞 1）；
 // v 多出来的 (metric, period) 补插新行。返回清零前的旧行（写重置日志用）。
 func (s *Service) rebuildQuotas(ctx context.Context, m model.Subscription, v catalogsvc.Version, start, cycleEnd time.Time) ([]model.QuotaBalance, error) {
 	rows, err := s.repo.QuotasBySubscriptions(ctx, []uuid.UUID{m.ID}, true)

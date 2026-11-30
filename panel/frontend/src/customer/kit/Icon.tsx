@@ -1,4 +1,4 @@
-// 门户图标：按语义名取 Hugeicons，描边 1.7（样稿 svg.i）；没有 label 时只是装饰（aria-hidden）
+// 用户端图标：按语义名取 Hugeicons，描边 1.7（样稿 svg.i）；没有 label 时只是装饰（aria-hidden）
 import { HugeiconsIcon } from '@hugeicons/react'
 import { cx } from './cx'
 import { ICONS, type IconName } from './icons'

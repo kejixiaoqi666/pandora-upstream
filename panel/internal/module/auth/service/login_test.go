@@ -115,7 +115,7 @@ func TestLoginIAM006(t *testing.T) {
 	}
 }
 
-// IAM-006（用户 11-30 定恢复）：门户与后台，没注册、口令错、管理账号登门户对外完全一样：同码同文案。
+// IAM-006（用户 11-30 定恢复）：用户端与后台，没注册、口令错、管理账号登用户端对外完全一样：同码同文案。
 func TestLoginUniformCredentialErrors(t *testing.T) {
 	h := newTestService(t)
 	h.Users.addUser("user@example.com", "right-pass", UserStatusActive)
@@ -222,7 +222,7 @@ func TestLoginStaffCustomerBlocked(t *testing.T) {
 	uid := h.Users.addUser("staff@example.com", "pass", UserStatusActive)
 	h.Store.addAdmin(uid)
 
-	// 管理账号登门户：口令对、错都与口令错一样回（不透露是管理账号），也占失败名额，超过阈值后同样被暂停
+	// 管理账号登用户端：口令对、错都与口令错一样回（不透露是管理账号），也占失败名额，超过阈值后同样被暂停
 	for i := 0; i < failureThreshold; i++ {
 		ctx := testCtx(fmt.Sprintf("203.0.113.%d", i+10))
 		pass := "pass"
@@ -358,7 +358,7 @@ func TestQuickLogin(t *testing.T) {
 		t.Fatalf("二次消费: %v", err)
 	}
 
-	// 另一门户会话：先签发快捷链接，再登出源会话，消费应失败。
+	// 另一用户端会话：先签发快捷链接，再登出源会话，消费应失败。
 	h2 := newTestService(t)
 	ctxB := testCtx("203.0.113.20")
 	h2.Users.addUser("q2@example.com", "pass", UserStatusActive)
@@ -441,7 +441,7 @@ func TestLoginDisabledPublic(t *testing.T) {
 	h := newTestService(t)
 	_ = h.Users.addUser("off@example.com", "right-pass", "suspended")
 
-	// 门户登录口令对 → errors.Is(err, errAccountDisabled)，errs.As(err).Code == errs.Forbidden，message 「账号已停用」
+	// 用户端登录口令对 → errors.Is(err, errAccountDisabled)，errs.As(err).Code == errs.Forbidden，message 「账号已停用」
 	tok1, err1 := h.S.Login(testCtx("203.0.113.1"), authn.AudiencePublic, "off@example.com", "right-pass")
 	if !errors.Is(err1, errAccountDisabled) {
 		t.Fatalf("口令对应 Is errAccountDisabled, 得 %v", err1)

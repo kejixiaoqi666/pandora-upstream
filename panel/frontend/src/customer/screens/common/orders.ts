@@ -28,7 +28,7 @@ export function intervalLabel(interval: string | undefined, count = 1): string {
   return unit ? `${count} ${unit}` : ''
 }
 
-/** 契约门户-04 的标题映射；plan_name 缺席时为空串，商品名 Go 无 omitempty 恒在。 */
+/** 契约用户端-04 的标题映射；plan_name 缺席时为空串，商品名 Go 无 omitempty 恒在。 */
 export function orderTitle(o: Pick<OrderRow, 'kind' | 'plan_name' | 'item_name' | 'interval' | 'interval_count'>): string {
   const plan = o.plan_name ?? ''
   const period = intervalLabel(o.interval, o.interval_count)
@@ -133,7 +133,7 @@ export const orderCreatedSchema = z.object({
 
 export const PAID_STATUSES: ReadonlySet<string> = new Set(['paid', 'fulfilled'])
 
-/** 发起支付只收 pending_payment（契约门户-03 支付条目） */
+/** 发起支付只收 pending_payment（契约用户端-03 支付条目） */
 const PAYABLE_STATUSES: ReadonlySet<string> = new Set(['pending_payment'])
 
 /** 还能去付：状态可支付、且没到 expires_at（服务端过期扫描可能还没跑到） */
@@ -163,7 +163,7 @@ export function useOrderPayable(): (orderId: string) => Promise<boolean> {
 }
 
 // ---------------------------------------------------------------------------
-// 订单页（契约门户-04 与修订 R69：status 可逗号多值、counts 三类计数）
+// 订单页（契约用户端-04 与修订 R69：status 可逗号多值、counts 三类计数）
 // 设计的「全部」= 除待支付外的所有状态；待支付在顶部单独成卡
 // ---------------------------------------------------------------------------
 export const ORDER_FILTERS = {

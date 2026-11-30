@@ -20,7 +20,7 @@ import (
 // redeemSourceGiftCard 是套餐卡续期写进 renewed 事件的来源。
 const redeemSourceGiftCard = "gift_card"
 
-// Redeem 兑换一张卡（门户）。顺序不能调：锁码 → 校验状态与有效期 → 校验模板、领取条件与每人限次 →
+// Redeem 兑换一张卡（用户端）。顺序不能调：锁码 → 校验状态与有效期 → 校验模板、领取条件与每人限次 →
 // 按当前订阅重新算落点并校验用户的选择（在发放与抽奖之前，失败回 422、卡不会被用掉）→
 // 码 unused → used（防重，WHERE status = 'unused'）→ 发放 → 写兑换流水 → 审计 → 幂等完成，全在一个事务里。
 // 过期的码顺手改成 expired 并提交，再回 ErrCodeUnusable。
@@ -308,7 +308,7 @@ func auditGranted(t Template, g granted) map[string]any {
 	return d
 }
 
-// MyRedemptions 门户「我的兑换记录」（最近 100 条）；卡密只给掩码。
+// MyRedemptions 用户端「我的兑换记录」（最近 100 条）；卡密只给掩码。
 func (s *Service) MyRedemptions(ctx context.Context) ([]MyRedemption, error) {
 	user, err := customerUser(ctx)
 	if err != nil {

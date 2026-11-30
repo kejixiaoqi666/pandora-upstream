@@ -70,7 +70,7 @@ func (f *fakeUsers) set(id uuid.UUID, email string, displayName *string) {
 	f.mu.Unlock()
 }
 
-// fakeOrders 校验门户用户名下订单。
+// fakeOrders 校验用户端用户名下订单。
 type fakeOrders struct {
 	orders map[uuid.UUID]struct {
 		owner uuid.UUID

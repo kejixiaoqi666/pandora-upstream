@@ -7,7 +7,7 @@ import { rgbPng } from './ticket-images.ts'
 // 两步验证（TOTP）的假后端，口径照 Go identity/service/two_factor.go 与 auth/service/two_factor.go：
 // RFC 6238、SHA1、30 秒、6 位、容前后各一个时间片；同一时间片的码只能用一次（last_step）；
 // 10 个恢复码、每个只能用一次；登录第一步给一张 5 分钟、最多试 5 次的凭证，不跨入口。
-// 门户与后台是两个 vite 进程，各一份内存；状态按用户 id 记。
+// 用户端与后台是两个 vite 进程，各一份内存；状态按用户 id 记。
 // ---------------------------------------------------------------------------
 
 const PERIOD = 30

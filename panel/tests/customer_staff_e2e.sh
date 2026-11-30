@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 管理员不能登录门户（w5account，用户 2026-10-07 定；2026-11-30 起与口令错一样回，IAM-006）：
-#   - 管理员账号用正确口令登门户：401「邮箱或密码不正确」，不透露这是管理账号，也不带任何后台路径；
+# 管理员不能登录用户端（w5account，用户 2026-10-07 定；2026-11-30 起与口令错一样回，IAM-006）：
+#   - 管理员账号用正确口令登用户端：401「邮箱或密码不正确」，不透露这是管理账号，也不带任何后台路径；
 #   - 口令不对时回应与口令正确时一样（禁登不能拿来枚举管理员），也与真不存在的邮箱一样；
-#   - 同一账号照常能登后台；普通用户照常能登门户；
+#   - 同一账号照常能登后台；普通用户照常能登用户端；
 #   - 登录失败记审计（user.login_failed），同一来源 IP 在窗口内只记一条。
 #
 # 会留下审计，只许在一次性库上跑：CUSTOMER_STAFF_E2E_DISPOSABLE=YES_DELETE_FIXTURES，
@@ -40,12 +40,12 @@ IP_STAFF="$NET.$((RANDOM % 50 + 10))"
 IP_THROTTLE="$NET.$((RANDOM % 50 + 100))"
 
 #-------------------------------------------------------------------------------
-sec "1. 管理员用正确口令登门户：与口令错一样回"
+sec "1. 管理员用正确口令登用户端：与口令错一样回"
 
 R=$(json -X POST "$PUB/v1/auth/login" -H "X-Real-IP: $IP_STAFF" \
   -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASS\"}" -w '\n%{http_code}')
 BODY=$(echo "$R" | sed '$d'); C=$(echo "$R" | tail -1)
-[ "$C" = 401 ] && ok "门户登录回 401" || bad "管理员登门户的状态码不对" "HTTP $C"
+[ "$C" = 401 ] && ok "用户端登录回 401" || bad "管理员登用户端的状态码不对" "HTTP $C"
 echo "$BODY" | grep -q '邮箱或密码不正确' && ok "提示「邮箱或密码不正确」，不透露是管理账号" || bad "提示文案不对" "$BODY"
 echo "$BODY" | grep -q '管理' && bad "提示里出现了「管理」字样" "$BODY" || ok "提示里没有管理账号的线索"
 echo "$BODY" | grep -q 'access_token' && bad "响应里带了令牌" "" || ok "响应不含令牌"
@@ -72,7 +72,7 @@ S_NONE=$(echo "$R" | sed '$d' | errsig); C_NONE=$(echo "$R" | tail -1)
   && ok "口令对、口令错、邮箱不存在：回应一样（$S_OK）" || bad "回应可被用来枚举管理员" "$C $S_OK / $S_WRONG / $C_NONE $S_NONE"
 
 #-------------------------------------------------------------------------------
-sec "3. 后台照常；普通用户照常登门户"
+sec "3. 后台照常；普通用户照常登用户端"
 
 ATOK=$(json -X POST "$ADM/v1/auth/login" -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASS\"}" | jqr "['access_token']")
 [ -n "$ATOK" ] && ok "同一账号登后台成功" || bad "管理员登不进后台" ""
@@ -83,7 +83,7 @@ json -X POST "$PUB/v1/auth/register/complete" \
   -d "{\"registration_token\":\"$RT\",\"code\":\"$CD\",\"password\":\"Staff!User2026\"}" >/dev/null
 C=$(status_of -X POST "$PUB/v1/auth/login" -H 'Content-Type: application/json' \
   -d "{\"email\":\"$UE\",\"password\":\"Staff!User2026\"}")
-[ "$C" = 200 ] && ok "普通用户照常登门户" || bad "普通用户登门户失败" "HTTP $C"
+[ "$C" = 200 ] && ok "普通用户照常登用户端" || bad "普通用户登用户端失败" "HTTP $C"
 
 #-------------------------------------------------------------------------------
 sec "4. 登录失败审计：被拦与口令错都记，同一 IP 窗口内只记一条"
@@ -92,7 +92,7 @@ N=$("$PSQL" -X -qAtc "SELECT count(*) FROM audit_events a JOIN users u ON u.id =
   WHERE u.email = '$ADMIN_EMAIL' AND a.action = 'user.login_failed'
     AND COALESCE(to_jsonb(a)->>'error_code', to_jsonb(a)->'data'->>'reason') = 'staff_portal_blocked'
     AND a.occurred_at > now() - interval '10 minutes'" | tr -d '[:space:]')
-[ "${N:-0}" -ge 1 ] && ok "门户禁登记了审计（staff_portal_blocked）" || bad "门户禁登没有审计" "count=$N"
+[ "${N:-0}" -ge 1 ] && ok "用户端禁登记了审计（staff_portal_blocked）" || bad "用户端禁登没有审计" "count=$N"
 
 before=$("$PSQL" -X -qAtc "SELECT count(*) FROM audit_events WHERE action = 'user.login_failed'" | tr -d '[:space:]')
 for i in 1 2 3 4 5; do

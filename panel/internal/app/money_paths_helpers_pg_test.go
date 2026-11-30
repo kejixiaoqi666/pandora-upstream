@@ -102,7 +102,7 @@ func (s *stack) count(q string, args ...any) int64 {
 	return n
 }
 
-// user 经 identity 建一个有口令的账号，经门户真登录接口拿令牌。
+// user 经 identity 建一个有口令的账号，经用户端真登录接口拿令牌。
 func (s *stack) user() (uuid.UUID, string) {
 	s.t.Helper()
 	u, err := s.svc.identity.CreateUser(context.Background(), "mp-"+randHex(12)+"@example.test", testPass)
@@ -212,7 +212,7 @@ VALUES (?, ?, 'epay', '易支付测试', ?, ?, '["alipay"]'::jsonb, 'alipay', tr
 	return code
 }
 
-// buyAndPay 门户下单（真接口）并发起易支付（真接口），回订单 id 与商户单号。
+// buyAndPay 用户端下单（真接口）并发起易支付（真接口），回订单 id 与商户单号。
 func (s *stack) buyAndPay(token string, planID, priceID uuid.UUID, code string) (orderID uuid.UUID, outTradeNo string) {
 	s.t.Helper()
 	st, body := s.api(s.pub, token, http.MethodPost, "/v1/orders",

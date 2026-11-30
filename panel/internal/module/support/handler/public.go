@@ -7,12 +7,12 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 )
 
-// categories 门户工单分类。
+// categories 用户端工单分类。
 func (h *Handler) categories(c *gin.Context) {
 	httpx.OK(c, categoriesFrom(h.svc.Categories()))
 }
 
-// myTickets 门户「我的工单」。
+// myTickets 用户端「我的工单」。
 func (h *Handler) myTickets(c *gin.Context) {
 	rows, err := h.svc.MyTickets(c.Request.Context())
 	if err != nil {
@@ -26,7 +26,7 @@ func (h *Handler) myTickets(c *gin.Context) {
 	httpx.OK(c, out)
 }
 
-// myTicket 门户工单详情。
+// myTicket 用户端工单详情。
 func (h *Handler) myTicket(c *gin.Context) {
 	id, ok := pathID(c, "工单不存在")
 	if !ok {
@@ -40,7 +40,7 @@ func (h *Handler) myTicket(c *gin.Context) {
 	httpx.OK(c, customerDetailFrom(d))
 }
 
-// create 门户建单。
+// create 用户端建单。
 func (h *Handler) create(c *gin.Context) {
 	var req createRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -76,7 +76,7 @@ func (h *Handler) create(c *gin.Context) {
 	httpx.Created(c, ticketRowFrom(t))
 }
 
-// userReply 门户回复。
+// userReply 用户端回复。
 func (h *Handler) userReply(c *gin.Context) {
 	id, ok := pathID(c, "工单不存在")
 	if !ok {
@@ -99,7 +99,7 @@ func (h *Handler) userReply(c *gin.Context) {
 	httpx.OK(c, okResponse{OK: true})
 }
 
-// userClose 门户关闭工单（不读请求体）。
+// userClose 用户端关闭工单（不读请求体）。
 func (h *Handler) userClose(c *gin.Context) {
 	id, ok := pathID(c, "工单不存在")
 	if !ok {
@@ -112,7 +112,7 @@ func (h *Handler) userClose(c *gin.Context) {
 	httpx.OK(c, okResponse{OK: true})
 }
 
-// withdraw 门户撤回工单。
+// withdraw 用户端撤回工单。
 func (h *Handler) withdraw(c *gin.Context) {
 	id, ok := pathID(c, "工单不存在")
 	if !ok {

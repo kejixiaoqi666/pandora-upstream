@@ -52,7 +52,7 @@ function normalizeIds(raw: string[]): string[] | null {
 }
 
 // ---------------------------------------------------------------------------
-// 目录：套餐与用户组的 id 与 users.ts 的种子一致（公告定向到它们，门户按它们过滤）
+// 目录：套餐与用户组的 id 与 users.ts 的种子一致（公告定向到它们，用户端按它们过滤）
 // ---------------------------------------------------------------------------
 const PLANS = [
   { id: '9c0e1a2b-3333-4b00-8000-000000000001', name: '标准版', status: 'active' },
@@ -464,7 +464,7 @@ function checkTheme(body: Json, fields: Record<string, string>): { tokens: MockT
   return { tokens, branding }
 }
 
-/** 门户读路径（Service.Public）：令牌与品牌已经过保存校验；站点名取系统设置，一并写给门户 */
+/** 用户端读路径（Service.Public）：令牌与品牌已经过保存校验；站点名取系统设置，一并写给用户端 */
 export function shareAppearance(): void {
   const active = themes.find((t) => t.is_active)
   shareActiveTheme(active ?? null)
@@ -519,7 +519,7 @@ function sanitize(input: string): { clean: string; dropped: string[] | null } {
 }
 
 let siteTimezone = 'Asia/Shanghai'
-// 系统设置的站点名（真后端 site.name）：后台假后端启动时经 shareAppearance 写给门户，改了立刻再写
+// 系统设置的站点名（真后端 site.name）：后台假后端启动时经 shareAppearance 写给用户端，改了立刻再写
 let siteName = 'Pandora'
 let siteSeoKeywords = ''
 let siteSeoDescription = ''

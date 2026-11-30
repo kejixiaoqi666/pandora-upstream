@@ -1,11 +1,11 @@
 // ---------------------------------------------------------------------------
 // 访问令牌只保存在内存中（闭包变量）：
-// 后台与门户同源（后台只是反代前缀），若存在 localStorage 中，门户任何一处 XSS 都能读走后台令牌。
+// 后台与用户端同源（后台只是反代前缀），若存在 localStorage 中，用户端任何一处 XSS 都能读走后台令牌。
 // 刷新令牌保存在 HttpOnly cookie 中（Path=/v1/auth），前端 JavaScript 无法触碰。
 // 登录标志（pandora-<app>-session = "1"）不含任何秘密，仅用于应用启动时判断是否需要尝试调用 refresh 恢复会话，避免匿名访客耗费刷新限速。
 // 跨标签页同步使用 BroadcastChannel（或退回 storage 事件），只广播 signed-in 与 signed-out 事件，绝不跨页传输令牌；
 // 收到 signed-in 的标签页由自身调用 refreshSession 换取本页独立的 access 令牌。
-// 两个入口的标志键与频道名均按入口（admin / portal）严格区分。
+// 两个入口的标志键与频道名均按入口（admin / customer）严格区分。
 // ---------------------------------------------------------------------------
 
 export type AppName = 'admin' | 'customer'

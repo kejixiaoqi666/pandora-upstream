@@ -5,7 +5,7 @@ globs:
 
 # 端到端脚本（panel/tests）
 
-- `panel/tests/*.sh` 打真实的 `pandora serve` + `pandora worker`（门户 `127.0.0.1:9000`、后台 `127.0.0.1:9001`，脚本里的 `PUB` / `ADM`）和真库，以 CI 为准；要在 orb 里跑，先 `make up`、`make migrate`，再起 serve 与 worker。
+- `panel/tests/*.sh` 打真实的 `pandora serve` + `pandora worker`（用户端 `127.0.0.1:9000`、后台 `127.0.0.1:9001`，脚本里的 `PUB` / `ADM`）和真库，以 CI 为准；要在 orb 里跑，先 `make up`、`make migrate`，再起 serve 与 worker。
 - CI 在 `.github/workflows/panel-newstack.yml` 里分两个 job，各起一次性 PG18 + Redis 服务容器，等两个 `/readyz` 都通再逐个跑脚本，跑完收 serve / worker 日志：
   - e2e job 依次跑 `auth_e2e.sh`、`password_reset_e2e.sh`、`customer_staff_e2e.sh`、`e2e.sh`、`epay_e2e.sh`、`admin_e2e.sh`、`support_e2e.sh`、`risk_e2e.sh`，最后跑 `invariants.sql`（单事务、末尾 ROLLBACK，库里已有前面脚本留下的数据）；一个失败不停，汇总后非零退出；
   - node-e2e 跑 `node_smoke_e2e.sh`（`pdnd/release/nodesim` 模拟节点）、`expiry_e2e.sh`、`node_kick_e2e.sh`（真 pandora-native 二进制）。

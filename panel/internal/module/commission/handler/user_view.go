@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// userCommission 是后台用户详情的「邀请与佣金」：与门户「我的佣金」同一份数据（汇总、佣金明细、提现、转余额），
+// userCommission 是后台用户详情的「邀请与佣金」：与用户端「我的佣金」同一份数据（汇总、佣金明细、提现、转余额），
 // 只是按路径里的用户读。明细里第 1 级的下线邮箱照旧打码，第 2、3 级不给来源。只读，登录即可。
 func (h *Handler) userCommission(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))

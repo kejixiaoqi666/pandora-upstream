@@ -28,10 +28,10 @@ type paymentMethodsResponse struct {
 	Methods []paymentMethodResponse `json:"methods"`
 }
 
-// paymentMethodResponse 是门户可选的一种支付方式。
+// paymentMethodResponse 是用户端可选的一种支付方式。
 type paymentMethodResponse struct {
 	Provider string `json:"provider"`
-	// ProviderName 是渠道的显示名（后台「显示名」），门户收银台按它分组：先选渠道，再选渠道下的支付类型
+	// ProviderName 是渠道的显示名（后台「显示名」），用户端收银台按它分组：先选渠道，再选渠道下的支付类型
 	ProviderName string `json:"provider_name"`
 	Method       string `json:"method"`
 	Label        string `json:"label"`

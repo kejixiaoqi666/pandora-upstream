@@ -42,7 +42,7 @@ func TestPGMessageRevisions(t *testing.T) {
 	}
 	edit := MessageMutationInput{TicketID: tk.ID, MessageID: agentID, Body: "修正后的回复", Version: 1}
 	if err := e.svc.EditMessage(uctx, edit); errs.As(err).Code != errs.Forbidden {
-		t.Fatalf("门户编辑应拒绝: %v", err)
+		t.Fatalf("用户端编辑应拒绝: %v", err)
 	}
 	bad := edit
 	bad.MessageID = userID

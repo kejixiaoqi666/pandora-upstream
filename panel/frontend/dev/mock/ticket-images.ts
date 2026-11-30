@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { deflateSync } from 'node:zlib'
 
-// 工单图片的假后端公共部分（门户、后台两个进程各有一份内存，互不相通）：
+// 工单图片的假后端公共部分（用户端、后台两个进程各有一份内存，互不相通）：
 // multipart 取 file 部分、读 PNG / JPEG 尺寸、现画演示用的 PNG、附件表与对外形状。
 // 照 Go support 的 attachmentDTO 与 imagesafe 的口径；不真解码、不重新编码，原字节存、原字节回。
 

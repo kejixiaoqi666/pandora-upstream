@@ -1,6 +1,6 @@
 package service
 
-// 独立节点购买（V-84 二期）：用户在门户买一个节点商品，付款后节点授权给他自己、加进他的订阅线路。
+// 独立节点购买（V-84 二期）：用户在用户端买一个节点商品，付款后节点授权给他自己、加进他的订阅线路。
 // 买家须同时有生效的套餐订阅（独立节点是套餐之外的补充）；不能赠送、不用优惠券、不自动退款（用户 2026-11-05 定）。
 // 续费（买家已有这个节点的有效授权）在原到期日上顺延一个周期。商品下架后到账的待付单不开通，钱转余额（与套餐归档同一条路）。
 // 商品与价格属 catalog，授权属 subscription（履约 ApplyNodePurchase）；取价与资格见 node_shop.go。
@@ -146,7 +146,7 @@ func quoteNodeLines(ctx context.Context, s *Service, userID uuid.UUID, in QuoteI
 	return out, nil
 }
 
-// CreateNodeOrder 门户买（或续）一个独立节点。
+// CreateNodeOrder 用户端买（或续）一个独立节点。
 func (s *Service) CreateNodeOrder(ctx context.Context, in NodeOrderInput) (Created, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {

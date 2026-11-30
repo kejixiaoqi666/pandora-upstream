@@ -267,7 +267,7 @@ func (s *Service) CreateUser(ctx context.Context, email, password string) (User,
 }
 
 // ChangePassword 改当前登录用户的口令：校验当前口令（15 分钟错 5 次后一律 429），成功后吊销其它会话；
-// 门户保留当前会话，后台连当前会话一起吊销（前端随后要求重新登录）。
+// 用户端保留当前会话，后台连当前会话一起吊销（前端随后要求重新登录）。
 func (s *Service) ChangePassword(ctx context.Context, oldPassword, newPassword string) error {
 	p, err := principal(ctx)
 	if err != nil {

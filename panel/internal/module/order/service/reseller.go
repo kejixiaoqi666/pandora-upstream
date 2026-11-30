@@ -1,7 +1,7 @@
 package service
 
 // 分销中心的订单（批 9，2026-11-13 用户定）：分销商用自己的余额按后台定的统一折扣批量开套餐、续费，销毁时按剩余价值退回余额。
-// 分销单 channel = reseller：只有新购与续费、不收券（库里 CHECK orders_reseller_shape）、不过门户的购买限制、
+// 分销单 channel = reseller：只有新购与续费、不收券（库里 CHECK orders_reseller_shape）、不过用户端的购买限制、
 // 必须余额全额付清（当场履约，走 settleZeroPay，不计佣）、不发付款通知（PaidForNotify 只取 retail）。
 // 一批的每一份都是一张单（订单与订阅一一对应，source_order_id 唯一），整批在一个事务里：余额不够或超了每日上限整批回滚。
 

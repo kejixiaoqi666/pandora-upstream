@@ -556,7 +556,7 @@ def run_round(rnd, ctx):
     ok("设备上限不是 3 的用例已在订阅上覆盖")
 
     # ------------------------------------------------------------------ 拉取
-    sec(f"第 {rnd + 1} 轮（{tag}）· 订阅拉取（门户 24 小时 / 后台 7 天来源）")
+    sec(f"第 {rnd + 1} 轮（{tag}）· 订阅拉取（用户端 24 小时 / 后台 7 天来源）")
     for c in FETCH_CASES:
         email, password, uid = acct[c["id"]]
         sid = c["sub"][rnd][0]
@@ -567,7 +567,7 @@ def run_round(rnd, ctx):
                            {"X-Real-IP": home, "User-Agent": UA_BROWSER}, tok)
         links = (js or {}).get("links") or []
         if code != 200 or len(links) != 1:
-            raise Fatal(f"{c['id']} 门户订阅链接不是一条（HTTP {code}）")
+            raise Fatal(f"{c['id']} 用户端订阅链接不是一条（HTTP {code}）")
         url = links[0]["url"]
         failed = []
         for day in sorted({d for d, _, _ in ips}, reverse=True):
@@ -607,9 +607,9 @@ def run_round(rnd, ctx):
         in7 = [f for f in okf if parse_ts(f["at"]) > now - timedelta(days=7)]
         exp24 = len({ip_of(k, rnd, c["idx"]) for d, k, _ in c["fetch"] if d == 0})
         exp7 = len({ip_of(k, rnd, c["idx"]) for d, k, _ in c["fetch"]})
-        check(d24 == exp24, f"{c['id']} 门户 distinct_sources_24h = {exp24}", f"实际 {d24}")
+        check(d24 == exp24, f"{c['id']} 用户端 distinct_sources_24h = {exp24}", f"实际 {d24}")
         check(s7 == exp7, f"{c['id']} 后台 fetch_sources_7d = {exp7}", f"实际 {s7}")
-        check(limit == c["limit"], f"{c['id']} 门户生效设备上限 = {c['limit']}", f"实际 {limit}")
+        check(limit == c["limit"], f"{c['id']} 用户端生效设备上限 = {c['limit']}", f"实际 {limit}")
         check(len({f["ip"] for f in in7}) == s7,
               f"{c['id']} 后台拉取明细解密出的 7 天来源与计数一致")
         sig[c["id"]] = dict(d24=d24, s7=s7, limit=limit,
@@ -751,13 +751,13 @@ def d3_level(s):  # api/admin risk.go clusterRisk：≥5 或机房 high，≥3 m
     return s["risk"] or "未入列"
 
 DETECTORS = {
-    "D1": dict(name="门户分享提示（24h 来源 > 设备上限）", cases=FETCH_CASES,
+    "D1": dict(name="用户端分享提示（24h 来源 > 设备上限）", cases=FETCH_CASES,
                fire=d1_now, show=lambda s: "提示泄露" if d1_now(s) else "—",
                signal=lambda s: f"24h={s['d24']} 上限={s['limit']}"),
     "D2": dict(name="后台画像（7 天来源 ≥ 6 疑似分享）", cases=FETCH_CASES,
                fire=lambda s: s["s7"] >= 6, show=d2_level,
                signal=lambda s: f"7d={s['s7']} 上限={s['limit']}"),
-    "D1|D2": dict(name="分享检测合并（门户或后台任一报）", cases=FETCH_CASES,
+    "D1|D2": dict(name="分享检测合并（用户端或后台任一报）", cases=FETCH_CASES,
                   fire=lambda s: d1_now(s) or s["s7"] >= 6,
                   show=lambda s: "报" if (d1_now(s) or s["s7"] >= 6) else "—",
                   signal=lambda s: f"24h={s['d24']} 7d={s['s7']} 上限={s['limit']}"),

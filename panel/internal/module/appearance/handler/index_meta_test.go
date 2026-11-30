@@ -53,9 +53,9 @@ func TestIndexMeta(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got2, want2)
 	}
 
-	// 门户、后台两种 Page 的 Icon 都等于 DefaultIcon
+	// 用户端、后台两种 Page 的 Icon 都等于 DefaultIcon
 	if got1.Icon != DefaultIcon || got2.Icon != DefaultIcon {
-		t.Fatalf("门户、后台两种 Page 的 Icon 都应等于 DefaultIcon: got customer=%s admin=%s", got1.Icon, got2.Icon)
+		t.Fatalf("用户端、后台两种 Page 的 Icon 都应等于 DefaultIcon: got customer=%s admin=%s", got1.Icon, got2.Icon)
 	}
 
 	// 3. PageMeta{SiteName: "  "} + PageCustomer → Title == "Pandora"、Description == "Pandora"、Icon == DefaultIcon
@@ -95,7 +95,7 @@ func TestIndexMeta(t *testing.T) {
 		t.Fatalf("DefaultIcon 解码后不含 <svg: %s", string(raw))
 	}
 
-	// 门户 AllowIndexing: true → Robots 为空
+	// 用户端 AllowIndexing: true → Robots 为空
 	srcIdx := fakeMeta{SiteName: "站", Tagline: "标", AllowIndexing: true}
 	if got := IndexMeta(srcIdx, PageCustomer)(ctx); got.Robots != "" {
 		t.Fatalf("allow indexing: robots %q", got.Robots)
@@ -111,7 +111,7 @@ func TestIndexMeta(t *testing.T) {
 		t.Fatalf("description: got %q", got.Description)
 	}
 
-	// 门户带 SEOKeywords、SiteURL；后台不带
+	// 用户端带 SEOKeywords、SiteURL；后台不带
 	srcKW := fakeMeta{
 		SiteName:    "站",
 		SEOKeywords: "a, b",

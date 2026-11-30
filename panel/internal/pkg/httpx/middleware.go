@@ -144,7 +144,7 @@ func brokenPipe(err error) bool {
 // hstsValue 是生产下的 HSTS：一年；不带 includeSubDomains（站长的其他子域是否全走 https 不归面板管），不带 preload。
 const hstsValue = "max-age=31536000"
 
-// permissionsPolicy 关掉面板用不到的浏览器能力（剪贴板不在内：门户要复制订阅链接）。
+// permissionsPolicy 关掉面板用不到的浏览器能力（剪贴板不在内：用户端要复制订阅链接）。
 const permissionsPolicy = "camera=(), microphone=(), geolocation=(), usb=(), payment=()"
 
 // robotsNoIndex 用于 /v1 API：接口响应不该被搜索引擎收录；入口页与静态资源不加，由入口页的 meta robots 与 robots.txt 管。

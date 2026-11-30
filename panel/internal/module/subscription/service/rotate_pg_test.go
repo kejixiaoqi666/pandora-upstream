@@ -1,6 +1,6 @@
 package service
 
-// 换链接（门户、后台）的 PG 集成测试。
+// 换链接（用户端、后台）的 PG 集成测试。
 
 import (
 	"bytes"
@@ -184,7 +184,7 @@ func TestAdminRotateValidation(t *testing.T) {
 	}
 	_, err = de.svc.AdminRotate(userCtx(ctx, user), sub.ID, "用户说链接泄露了")
 	if !errors.As(err, &e) || e.Code != errs.Forbidden {
-		t.Fatalf("门户主体: %v", err)
+		t.Fatalf("用户端主体: %v", err)
 	}
 	if _, err := de.svc.AdminRotate(adminCtx(ctx, admin), uuid.New(), "用户说链接泄露了"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("不存在的订阅: %v", err)
@@ -213,10 +213,10 @@ func TestMyRotateDoesNotNotify(t *testing.T) {
 	spy := &spyLinkNotifier{}
 	de.svc.UseLinkNotifier(spy)
 	if _, err := de.svc.MyRotate(userCtx(ctx, user), sub.ID); err != nil {
-		t.Fatalf("门户换链接: %v", err)
+		t.Fatalf("用户端换链接: %v", err)
 	}
 	if len(spy.calls) != 0 {
-		t.Fatalf("门户换链接不该通知，有 %d 次", len(spy.calls))
+		t.Fatalf("用户端换链接不该通知，有 %d 次", len(spy.calls))
 	}
 }
 

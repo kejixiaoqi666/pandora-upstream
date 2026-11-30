@@ -437,7 +437,7 @@ func TestAuthenticateUsesSessionAudience(t *testing.T) {
 	uid := h.Users.addUser("aud@example.com", "pass", UserStatusActive)
 	now := h.Clock.Now()
 
-	// 门户会话，却拿后台签发器签了一枚 access（模拟密钥配错之类的纵深场景）
+	// 用户端会话，却拿后台签发器签了一枚 access（模拟密钥配错之类的纵深场景）
 	rec, _, err := h.S.newSession(ctx, uid, authn.AudiencePublic, []string{amrPassword}, "0", now)
 	if err != nil {
 		t.Fatal(err)

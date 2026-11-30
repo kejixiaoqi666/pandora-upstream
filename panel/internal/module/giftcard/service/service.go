@@ -1,5 +1,5 @@
 // Package service 是 giftcard 模块的业务层：礼品卡模板（含奖池与领取条件）、生码批次与一次性导出、卡密列表与启停、
-// 掩码报表、统计与使用明细，以及门户的兑换预览、兑换与我的兑换记录。
+// 掩码报表、统计与使用明细，以及用户端的兑换预览、兑换与我的兑换记录。
 //
 // 卡密是等价现金，库里不存明文：只存 HMAC（hashCode）与掩码；整批明文封存在批次上，一次性导出时清空。
 // 完整卡密只在两处出站：生码响应里的 4 张样例（不进幂等重放）、批次的一次性导出（不进幂等表）。
@@ -231,7 +231,7 @@ func adminPrincipal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// customerUser 取门户登录用户；不是门户会话回 403。
+// customerUser 取用户端登录用户；不是用户端会话回 403。
 func customerUser(ctx context.Context) (uuid.UUID, error) {
 	p, err := principal(ctx)
 	if err != nil {

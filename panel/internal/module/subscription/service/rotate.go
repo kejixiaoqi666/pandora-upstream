@@ -15,7 +15,7 @@ import (
 // rotateReason 是换链接时写在旧凭据上的吊销原因。
 const rotateReason = "rotated"
 
-// MyRotate 是门户换链接：只给生效中的本人订阅做（不生效回 ErrRotateWhileExpired），旧链接立即失效、节点身份一起换，返回新链接。
+// MyRotate 是用户端换链接：只给生效中的本人订阅做（不生效回 ErrRotateWhileExpired），旧链接立即失效、节点身份一起换，返回新链接。
 func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error) {
 	p, err := principal(ctx)
 	if err != nil {
@@ -104,7 +104,7 @@ func (s *Service) AdminRotate(ctx context.Context, subID uuid.UUID, reason strin
 		}); err != nil {
 			return err
 		}
-		// 后台换的要告诉用户：旧链接已失效，App 里要重新添加（门户自己换的不通知）。
+		// 后台换的要告诉用户：旧链接已失效，App 里要重新添加（用户端自己换的不通知）。
 		// 分销订阅不通知：通知带站点名、发到分销商邮箱，链接是他转卖出去的，他在分销中心看得到
 		if s.linkNotifier == nil || sub.Reseller {
 			return nil

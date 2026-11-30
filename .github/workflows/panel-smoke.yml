@@ -106,7 +106,7 @@ jobs:
           # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
           registry-url: https://npm.collectui.pro/
           scope: '@hugeicons-pro'
-      # pandora serve 嵌入真前端产物（同 make frontend-embed，发布包也这么做）：门户在 public、后台在 admin 根上，
+      # pandora serve 嵌入真前端产物（同 make frontend-embed，发布包也这么做）：用户端在 public、后台在 admin 根上，
       # frontend-embed 里 npm ci 装好的 node_modules 下面的种子、vitest、Playwright 接着用。
       # 浏览器测试点的就是它。仓库里只有占位页，所以必须在起栈编译 pandora 之前构建
       - name: Embed the real frontend
@@ -127,7 +127,7 @@ jobs:
       - name: Start the stack
         id: stack
         run: bash panel/deploy/run-smoke-stack.sh up panel "$RUNNER_TEMP/smoke"
-      # 种子经后台与门户接口造数；节点由种子拉起的 nodesim 走 gRPC 接入并上报
+      # 种子经后台与用户端接口造数；节点由种子拉起的 nodesim 走 gRPC 接入并上报
       - name: Seed through pandora
         run: node panel/frontend/tests/smoke/seed.ts "$RUNNER_TEMP/smoke"
       # 冒烟自己的 tsconfig：页面模块会连带 .tsx，node 侧那份没开 jsx

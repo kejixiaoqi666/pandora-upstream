@@ -67,7 +67,7 @@ func (h *Handler) limit(dims ...ratelimit.Dimension) gin.HandlerFunc {
 	return h.lim.Middleware(dims...)
 }
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	n := h.opt.AuthPerMin
 	authLimit := h.limit(
@@ -94,7 +94,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	n := h.opt.AuthPerMin
 	v1.POST("/auth/login", k.Site(), h.sameOrigin,
-		// 与门户一致：单 IP 每分钟 n 次，再加同网段 10 分钟总量，同网段内轮换 IP 也会撞到上限
+		// 与用户端一致：单 IP 每分钟 n 次，再加同网段 10 分钟总量，同网段内轮换 IP 也会撞到上限
 		h.limit(
 			ratelimit.Dimension{Rule: ratelimit.PerMinute("adm_auth", n).StrictMode(), Key: ratelimit.ByRoute},
 			ratelimit.Dimension{Rule: ratelimit.PerWindow("adm_auth_net", n*6, 10*time.Minute).StrictMode(), Key: ratelimit.ByIPPrefix},

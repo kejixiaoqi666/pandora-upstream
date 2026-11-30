@@ -198,7 +198,7 @@ func TestDownloadsCorruptValueIsInternalError(t *testing.T) {
 	}
 }
 
-// 门户首页的「下载 App」一节随首页快照缓存：有改动提交后要通知首页监听方，没变不通知。
+// 用户端首页的「下载 App」一节随首页快照缓存：有改动提交后要通知首页监听方，没变不通知。
 func TestSetDownloadsNotifiesHomeListener(t *testing.T) {
 	s, _, _ := downloadsService()
 	ln := &homeCounter{}

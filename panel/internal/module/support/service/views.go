@@ -14,7 +14,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// customerUser 取门户登录用户的 ID；没有登录主体回 401。
+// customerUser 取用户端登录用户的 ID；没有登录主体回 401。
 func customerUser(ctx context.Context) (uuid.UUID, error) {
 	p, ok := authn.From(ctx)
 	if !ok || p.UserID == uuid.Nil {
@@ -35,7 +35,7 @@ func adminUser(ctx context.Context) (uuid.UUID, error) {
 	return p.UserID, nil
 }
 
-// ticketFrom 把一行工单转成对外类型（含后台字段；门户的 handler 只取公共字段）。统计字段由调用方填。
+// ticketFrom 把一行工单转成对外类型（含后台字段；用户端的 handler 只取公共字段）。统计字段由调用方填。
 func ticketFrom(t model.Ticket, now time.Time) Ticket {
 	out := Ticket{
 		ID:                  t.ID,
@@ -94,7 +94,7 @@ func withMessages(t Ticket, ms []Message) TicketDetail {
 	return TicketDetail{Ticket: t, Messages: ms}
 }
 
-// messagesFrom 转换消息。portal 为真时作者名只给用户消息（用户自己的显示名），客服与系统一律 nil；
+// messagesFrom 转换消息。customer 为真时作者名只给用户消息（用户自己的显示名），客服与系统一律 nil；
 // 后台给作者的显示名。contacts 来自 Users.Contacts。
 func messagesFrom(ms []model.Message, contacts map[uuid.UUID]identitysvc.Contact, customer bool) []Message {
 	out := make([]Message, 0, len(ms))

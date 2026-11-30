@@ -1,4 +1,4 @@
-/** 帮助中心只收这两类；legal 与 page 不进来（契约门户-09 列表映射） */
+/** 帮助中心只收这两类；legal 与 page 不进来（契约用户端-09 列表映射） */
 const HELP_KINDS: ReadonlySet<string> = new Set(['kb_article', 'tutorial'])
 
 /** 后端 q 上限 100 字，超了回 422 fields.q */
@@ -28,7 +28,7 @@ export function helpGroups<T extends { kind: string; category?: string }>(pages:
 type ArticleBlock = { kind: 'heading' | 'paragraph'; text: string }
 
 /**
- * 正文是纯文本 / Markdown 源码，后端不渲染（契约门户-09）。这里只认「## 」开头的行作小标题，
+ * 正文是纯文本 / Markdown 源码，后端不渲染（契约用户端-09）。这里只认「## 」开头的行作小标题，
  * 空行分段，段内换行保留；其余 Markdown 记号原样显示。
  */
 export function articleBlocks(body: string): ArticleBlock[] {

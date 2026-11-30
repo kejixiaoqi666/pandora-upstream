@@ -2,7 +2,7 @@
  * 订阅拉取压测：恒定到达率 GET /:prefix/:token（公开，不经 /v1）。
  *
  * 环境变量：
- *   BASE_URL      门户源，必填，无尾斜杠，如 https://panel.example.com
+ *   BASE_URL      用户端源，必填，无尾斜杠，如 https://panel.example.com
  *   SUB_PREFIX    12 位十六进制订阅路径前缀，必填
  *   USERS_CSV     perfseed 产出的 users.csv，缺省 ./users.csv
  *   RATE          每秒到达请求数，缺省 20

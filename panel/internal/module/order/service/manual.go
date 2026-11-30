@@ -3,14 +3,14 @@ package service
 // 后台人工开单：
 //
 //	落点   由管理员选（预览给出的选项之一）：renew 在那一份上开续费单，stack 在那一份上开叠加单，
-//	       change 在那一份上开换套餐单（剩余价值与门户同口径，赠送单新价算 0 元、剩余价值全额退进余额），new 另开一份
+//	       change 在那一份上开换套餐单（剩余价值与用户端同口径，赠送单新价算 0 元、剩余价值全额退进余额），new 另开一份
 //	结算   grant 赠送（缺省，全额减免当场履约）、pending 待用户支付（低于最低额回 422）、
 //	       offline 线下已收款（建单后在同一事务里经 payment.RecordOffline 结清）
 //	通知   pending 开单后在同一事务里经 PendingNotifier 通知用户去付（manual_notify.go）；grant、offline 不通知
 //	审计   order.manual_created，与订单同一事务：没有审计的人工单等于没人负责
 //
-// 人工单不用券、不用余额；不受门户「同套餐只续不新开」与「同套餐只能有一张待付新购单」限制。
-// 另开一份照门户的可见性校验（隐藏回 404）；
+// 人工单不用券、不用余额；不受用户端「同套餐只续不新开」与「同套餐只能有一张待付新购单」限制。
+// 另开一份照用户端的可见性校验（隐藏回 404）；
 // 续一期、叠加与换套餐不看可见性（续/叠加的是自己的套餐；换套餐只看目标套餐允许变更）。
 
 import (
@@ -231,7 +231,7 @@ func (s *Service) placeManual(ctx context.Context, in ManualOrderInput, op Place
 	})
 }
 
-// placeManualNew 另开一份：锁套餐行（与门户新购同序）；管理员不受限：不看可见性、用户组与「允许新购」（Manual: true）。
+// placeManualNew 另开一份：锁套餐行（与用户端新购同序）；管理员不受限：不看可见性、用户组与「允许新购」（Manual: true）。
 func (s *Service) placeManualNew(ctx context.Context, in ManualOrderInput, md *manualDraft, actor Actor) (Created, model.Order, error) {
 	uid := in.UserID
 	planID := in.PlanID

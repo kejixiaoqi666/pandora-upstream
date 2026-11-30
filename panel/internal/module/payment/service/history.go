@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// OrderHistory 一张订单的支付尝试与收款（给 order 拼 /orders/{id}/payments 与门户订单详情）；订单是否存在由 order 判断。
+// OrderHistory 一张订单的支付尝试与收款（给 order 拼 /orders/{id}/payments 与用户端订单详情）；订单是否存在由 order 判断。
 func (s *Service) OrderHistory(ctx context.Context, orderID uuid.UUID) (OrderHistory, error) {
 	intents, err := s.repo.IntentsByOrder(ctx, orderID)
 	if err != nil {

@@ -43,7 +43,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/plugin-hooks/:code/test", k.RequireAuth, h.test)
 }
 
-// RegisterPublic 门户没有插件接口。
+// RegisterPublic 用户端没有插件接口。
 func (h *Handler) RegisterPublic(*gin.RouterGroup, route.Kit) {}
 
 func (h *Handler) list(c *gin.Context) {

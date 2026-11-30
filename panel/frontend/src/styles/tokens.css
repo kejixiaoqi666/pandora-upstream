@@ -1,7 +1,7 @@
 /* ===========================================================================
  * 语义色 · 浅色
  *
- * 10-16 起是门户样稿 v5 的「森林绿」，与 design-tokens.ts 的 COLOR_TOKENS 逐值一致
+ * 10-16 起是用户端样稿 v5 的「森林绿」，与 design-tokens.ts 的 COLOR_TOKENS 逐值一致
  *（tests/tokens.test.ts 守住）。后台的黑白灰（样稿 v4）写在 roles.css 的
  * html[data-app='admin'] 两块里，不改这里。
  * 主题只有 light / dark 两档，由 <html data-theme> 决定，默认 light（theme-boot.js）。
@@ -138,7 +138,7 @@
   --font-sans: 'Geist', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   /* Mono 只给要逐字核对的内容：订单号、邀请码、订阅地址、IP、节点名、命令行 */
   --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  /* 门户正文（样稿 v5）：系统字体，中文 PingFang SC 优先 */
+  /* 用户端正文（样稿 v5）：系统字体，中文 PingFang SC 优先 */
   --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
 
   /* --- 字号 · 字重 · 字距：规范 03 的八档 --------------------------------- */
@@ -146,7 +146,7 @@
   --fs-h1: 24px; /* 页面标题 */
   --fs-h2: 18px; /* 区块标题 */
   --fs-h3: 15px; /* 卡片标题 */
-  --fs-body: 14px; /* 门户正文 */
+  --fs-body: 14px; /* 用户端正文 */
   --fs-body-sm: 13px; /* 后台正文 */
   --fs-caption: 12px; /* 中文最小字号 */
   --fs-micro: 11px; /* 只给数字和英文 */
@@ -166,7 +166,7 @@
   --space-8: 8px; /* 按钮组、标签组 */
   --space-12: 12px; /* 表单字段之间 */
   --space-16: 16px; /* 卡片之间、列表行左右、后台卡片内边距 */
-  --space-20: 20px; /* 门户卡片内边距、标题与内容 */
+  --space-20: 20px; /* 用户端卡片内边距、标题与内容 */
   --space-24: 24px; /* 卡片内分组之间 */
   --space-32: 32px; /* 页面顶部 */
   --space-64: 64px; /* 页面底部 */
@@ -174,9 +174,9 @@
   /* --- 圆角：规范 04 的六档 ----------------------------------------------- */
   --radius-tag: 5px; /* 所有标签，统一方角不用胶囊 */
   --radius-sm: 7px; /* 后台控件、菜单项 */
-  --radius-md: 9px; /* 门户按钮、输入框 */
+  --radius-md: 9px; /* 用户端按钮、输入框 */
   --radius-lg: 12px; /* 菜单、Toast、后台卡片 */
-  --radius-xl: 14px; /* 门户卡片、弹窗 */
+  --radius-xl: 14px; /* 用户端卡片、弹窗 */
   --radius-pill: 999px; /* 余额、角标、头像、开关 */
 
   /* --- 布局 --------------------------------------------------------------
@@ -186,9 +186,9 @@
    * ---------------------------------------------------------------------- */
   --content-max: 1160px;
   --gutter: 20px;
-  --topbar-h: 58px; /* 门户顶栏 */
+  --topbar-h: 58px; /* 用户端顶栏 */
   --tabbar-h: 56px; /* < 640 的底部标签栏 */
-  --dialog-w: 400px; /* 门户弹窗 */
+  --dialog-w: 400px; /* 用户端弹窗 */
   --menu-w: 248px; /* 头像菜单 */
   --touch-min: 44px; /* 移动端可点区域下限 */
 }

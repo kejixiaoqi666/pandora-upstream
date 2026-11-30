@@ -16,7 +16,7 @@ import (
 
 // ---- 订阅 ----
 
-// AdminQuota 是一行配额（与门户「我的套餐」同口径）；Limit 为 nil 表示不限，Remaining 同理。
+// AdminQuota 是一行配额（与用户端「我的套餐」同口径）；Limit 为 nil 表示不限，Remaining 同理。
 type AdminQuota struct {
 	Metric string
 	// Period 配额周期 total / cycle / day / month；后台改上限要按指标 + 周期定位一行

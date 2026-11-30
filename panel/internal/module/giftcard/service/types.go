@@ -247,7 +247,7 @@ type RedeemResult struct {
 	Summary []string
 }
 
-// CardPreview 是门户兑换前看到的卡面：模板里用户该看的部分（不含发行量）。盲盒只回奖品名，不回权重与奖励。
+// CardPreview 是用户端兑换前看到的卡面：模板里用户该看的部分（不含发行量）。盲盒只回奖品名，不回权重与奖励。
 type CardPreview struct {
 	ID         uuid.UUID
 	Name       string
@@ -275,7 +275,7 @@ type CardPlacement struct {
 	DefaultKey string
 }
 
-// MyRedemption 是门户「我的兑换记录」的一行。CodeHint 是卡密掩码。
+// MyRedemption 是用户端「我的兑换记录」的一行。CodeHint 是卡密掩码。
 type MyRedemption struct {
 	TemplateName string
 	Type         string

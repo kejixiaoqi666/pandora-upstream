@@ -21,7 +21,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// 我的独立节点的状态（门户显示）。
+// 我的独立节点的状态（用户端显示）。
 const (
 	// MyNodeGrantActive 节点在用：授权有效、绑的那份可用
 	MyNodeGrantActive = "active"
@@ -31,7 +31,7 @@ const (
 	MyNodeGrantEnded = "ended"
 )
 
-// MyNodeGrant 是门户「我的独立节点」的一项。
+// MyNodeGrant 是用户端「我的独立节点」的一项。
 type MyNodeGrant struct {
 	ID             uuid.UUID
 	NodeName       string
@@ -45,10 +45,10 @@ type MyNodeGrant struct {
 	BindTargets []uuid.UUID
 }
 
-// ErrNodeNeedsTimedPlan 是买家手里没有生效的订阅套餐（门户原话，不写「订阅」）；order 的独立节点下单取价也用它。
+// ErrNodeNeedsTimedPlan 是买家手里没有生效的订阅套餐（用户端原话，不写「订阅」）；order 的独立节点下单取价也用它。
 var ErrNodeNeedsTimedPlan = errs.Newf(errs.Conflict, "独立节点要在按时长计费的套餐生效期间购买，一次性流量套餐不能买")
 
-// errBindNotEligible 是要绑的那份不合格：门户原话（不写「订阅」）。
+// errBindNotEligible 是要绑的那份不合格：用户端原话（不写「订阅」）。
 func errBindNotEligible(msg string) *errs.Error {
 	e := errs.Newf(errs.ValidationFailed, msg)
 	e.Fields = map[string]string{"subscription_id": msg}
@@ -195,7 +195,7 @@ func (s *Service) MyNodeGrants(ctx context.Context, userID uuid.UUID) ([]MyNodeG
 	return out, nil
 }
 
-// BindMyNodeGrant 门户改绑：把自己的一条有效授权绑到名下另一份合格的订阅。已经绑在这一份上直接返回（不写审计）。
+// BindMyNodeGrant 用户端改绑：把自己的一条有效授权绑到名下另一份合格的订阅。已经绑在这一份上直接返回（不写审计）。
 func (s *Service) BindMyNodeGrant(ctx context.Context, userID, grantID, subscriptionID uuid.UUID) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		// 锁序先订阅、后授权行（lockGrantTarget）：先不加锁读出授权做校验，锁住目标订阅，再锁授权行复核
@@ -231,7 +231,7 @@ func (s *Service) BindMyNodeGrant(ctx context.Context, userID, grantID, subscrip
 	})
 }
 
-// checkMyRebind 是门户改绑对授权的校验，锁前锁后各做一次：不是这个用户的回 NotFound，已到期或收回回 Conflict，
+// checkMyRebind 是用户端改绑对授权的校验，锁前锁后各做一次：不是这个用户的回 NotFound，已到期或收回回 Conflict，
 // 已经绑在目标上 done=true（不写不审计）。
 func (s *Service) checkMyRebind(g model.NodeGrant, ok bool, userID, subscriptionID uuid.UUID) (bool, error) {
 	if !ok || g.UserID != userID {
@@ -270,10 +270,10 @@ func grantIDOrNil(id *uuid.UUID) any {
 }
 
 // lockGrantTarget 锁住要绑独立节点授权的那份订阅（FOR NO KEY UPDATE，与后台终止、分销销毁锁同一行），返回锁后的状态口径；
-// 不是这个用户的（含分销订阅）回 ok=false。绑授权的各条路径（门户改绑、后台建授权与改绑、节点购买履约）都在写之前调它：
+// 不是这个用户的（含分销订阅）回 ok=false。绑授权的各条路径（用户端改绑、后台建授权与改绑、节点购买履约）都在写之前调它：
 // 终止在这把锁下关续费窗口并解绑授权，只有锁后再判断，才不会把授权绑回刚终止的订阅（绑回去它会以 grant_only 回到名单）。
 // 锁序：所有路径一律先锁订阅、后锁授权行（终止、分销销毁先锁订阅再解绑授权；履约先锁订阅再 ActiveNodeGrantFor；
-// 门户与后台改绑先不加锁读出授权、调它、再 LockNodeGrant 复核；建节点购买单先不加锁取价、经 LockNodePurchase 调它再锁授权，
+// 用户端与后台改绑先不加锁读出授权、调它、再 LockNodeGrant 复核；建节点购买单先不加锁取价、经 LockNodePurchase 调它再锁授权，
 // 零应付单随后在同一事务里履约）。不许在已锁授权行之后再调它：与履约、终止交叉时会死锁。
 func (s *Service) lockGrantTarget(ctx context.Context, userID, subID uuid.UUID) (State, bool, error) {
 	m, err := s.loadSub(ctx, subID, &userID, repo.ForNoKeyUpdate)

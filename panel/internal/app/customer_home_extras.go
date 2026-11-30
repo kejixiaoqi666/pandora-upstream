@@ -1,6 +1,6 @@
 package app
 
-// 门户首页的两节附加内容：覆盖地区（node 的在用节点按国家计数）与下载 App（settings 的客户端下载，公开口径）。
+// 用户端首页的两节附加内容：覆盖地区（node 的在用节点按国家计数）与下载 App（settings 的客户端下载，公开口径）。
 // 两者都是锦上添花：读失败只记 Warn、这一节不出，不让整个首页消失。随首页其余部分一起缓存（customer_home.go）。
 
 import (
@@ -58,7 +58,7 @@ func (p *customerHome) loadApps(ctx context.Context) []webapp.HomeApp {
 		return nil
 	}
 	var out []webapp.HomeApp
-	// 按系统固定顺序分组（与门户 Device 同序），同系统内保持后台填写的顺序
+	// 按系统固定顺序分组（与用户端 Device 同序），同系统内保持后台填写的顺序
 	for _, plat := range []string{settingssvc.DownloadPlatformIOS, settingssvc.DownloadPlatformAndroid, settingssvc.DownloadPlatformMac, settingssvc.DownloadPlatformWindows} {
 		for _, a := range d.Apps {
 			if a.Platform == plat {

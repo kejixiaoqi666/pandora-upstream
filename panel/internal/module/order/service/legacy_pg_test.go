@@ -8,7 +8,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// 迁入的旧系统历史订单（迁入工具已删，表里的数据照旧读）：门户只看自己的；后台可按邮箱搜；销售拆分与续费估算读得到。
+// 迁入的旧系统历史订单（迁入工具已删，表里的数据照旧读）：用户端只看自己的；后台可按邮箱搜；销售拆分与续费估算读得到。
 func TestLegacyOrders(t *testing.T) {
 	e, ctx := newEnv(t)
 	a, b := e.mkUser(t, ctx), e.mkUser(t, ctx)
@@ -29,7 +29,7 @@ func TestLegacyOrders(t *testing.T) {
 
 	mine, err := e.svc.MyLegacyOrders(asUser(ctx, a), LegacyFilter{Limit: 10})
 	if err != nil || mine.Total != 3 || len(mine.Orders) != 3 || mine.Orders[0].UserID != uuid.Nil {
-		t.Fatalf("门户 %+v err=%v", mine, err)
+		t.Fatalf("用户端 %+v err=%v", mine, err)
 	}
 	done, err := e.svc.MyLegacyOrders(asUser(ctx, a), LegacyFilter{Statuses: []string{"completed"}, Limit: 10})
 	if err != nil || done.Total != 2 {

@@ -95,7 +95,7 @@ func newAdminProbeEngine(fake Auth) (*gin.Engine, route.Kit, *Handler) {
 	return e, k, h
 }
 
-// 后台不分权限：后台引擎上有效的后台会话就能过 RequireAuth；未登录与门户主体一律 401。
+// 后台不分权限：后台引擎上有效的后台会话就能过 RequireAuth；未登录与用户端主体一律 401。
 func TestRequireAuthAdmin(t *testing.T) {
 	uid := uuid.New()
 	fake := &fakeAuth{

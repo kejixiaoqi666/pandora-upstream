@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// customerUserID 取门户登录主体；没有主体回 401。
+// customerUserID 取用户端登录主体；没有主体回 401。
 func customerUserID(c *gin.Context) (uuid.UUID, bool) {
 	p, ok := authn.FromGin(c)
 	if !ok || p.UserID == uuid.Nil {

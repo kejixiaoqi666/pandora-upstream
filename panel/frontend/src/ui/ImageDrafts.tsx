@@ -4,7 +4,7 @@ import { blobToDataUrl } from '../core/authImage'
 import { clipboardImages, imageFileProblem, imageFiles, imageSlots } from './image-drafts'
 import css from './ImageDrafts.module.css'
 
-// 工单回复框里待发的图（门户与后台共用）：选图 / 粘贴 / 拖入，选中即上传（回包给 id，发送时随 attachment_ids 带上）
+// 工单回复框里待发的图（用户端与后台共用）：选图 / 粘贴 / 拖入，选中即上传（回包给 id，发送时随 attachment_ids 带上）
 
 interface Draft {
   key: number

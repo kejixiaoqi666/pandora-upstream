@@ -260,7 +260,7 @@ func (s *Service) ListOffers(ctx context.Context, req OfferRequest) ([]OfferPlan
 	return out, nil
 }
 
-// CustomerCatalog 门户目录（匿名也能看）；用 UseNew 筛价格，没有可用价格的套餐不出现。
+// CustomerCatalog 用户端目录（匿名也能看）；用 UseNew 筛价格，没有可用价格的套餐不出现。
 func (s *Service) CustomerCatalog(ctx context.Context, userID *uuid.UUID) ([]OfferPlan, error) {
 	req := OfferRequest{UserID: userID}
 	v, err := s.offerViewer(ctx, req)

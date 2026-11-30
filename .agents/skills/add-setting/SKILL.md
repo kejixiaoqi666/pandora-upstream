@@ -61,7 +61,7 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 
 10. **DTO**：`dto_<组>.go` 单独定义请求与响应结构，不把 service 类型直接序列化。部分更新的请求字段用指针；数组在响应里永远是 `[]` 不是 `null`。`httpx.BindJSON` 已拒未知字段（多带字段回 400），不用另写。
 11. **路由**：`handler.go` 的 `RegisterAdmin`：`GET /settings/<组>` 挂 `k.RequireAuth`；`POST` 挂 `k.RequireAuth, k.RecentReauth`（要幂等时 `RecentReauth` 排在 `Idempotency` 前，见 `panel-http.md`）。POST 成功后回读并返回最新值。`Settings` 接口加新方法。
-12. **门户要看的**值走 `RegisterPublic` 的 `/site-config` 等公开接口，只放可以公开的字段，密钥永不出现。
+12. **用户端要看的**值走 `RegisterPublic` 的 `/site-config` 等公开接口，只放可以公开的字段，密钥永不出现。
 13. **只读模式**：`admin.writes` 关时新 POST 自动 503，这是对的。只有确实要在只读时可写才进 `adminWriteAllowlist`，并同步假后端 `ADMIN_WRITE_ALLOWLIST`（`TestAdminWriteAllowlistMatchesMock` 逐条对照）。
 
 ### 测试
@@ -77,7 +77,7 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 19. **表单逻辑**放纯函数文件（`content/homeForm.ts`、`billing/model.ts` 先例）并写 vitest：上限常量注明「与后端 `<文件>` 一致」；前端校验文案、`fields` 键与后端同字同键；部分更新的组只提交改了的键，没改不发请求；数字输入存原文，清空不悄悄变成 0。
 20. **页面**：放在这项设置所属业务的页面里（购买限制在订单页头的弹窗、首页卡在「主题与插槽」），不新开「设置」大页。`useMutation` 成功后 toast + `invalidateQueries`，失败交 `useFailure` 把 `fields` 落到字段上。重新认证不用自己写：接口回 403 `reauth_required` 时 api 客户端会弹框并重放。密钥输入框留空 = 不改，另给一个明确的「清除」动作发 `""`，已设置时显示「已设置」不显示值。
 21. **page-help**：`src/admin/page-help.ts` 对应 `模块:页签` 加一条 `{ term, text }`，写清这项管什么、缺省是什么、**多久生效**（「保存后立即生效」只在确实提交后同步失效时写；只靠 TTL 的写「约 30 秒内生效」）。`admin.test.ts` 核对键落在真实页面上。
-22. **假后端**：`panel/frontend/dev/mock/admin/<模块>.ts` 加同形状的 GET / POST，校验文案与 `fields` 键照 Go，POST 先 `if (!ctx.requireReauth()) return`；门户能看到的值，门户假后端（`dev/mock/customer/`）同步。`tests/mock-admin-<模块>.test.ts` 加「与后端同规则」的用例（`mock-admin-content.test.ts` 的首页一段先例）。
+22. **假后端**：`panel/frontend/dev/mock/admin/<模块>.ts` 加同形状的 GET / POST，校验文案与 `fields` 键照 Go，POST 先 `if (!ctx.requireReauth()) return`；用户端能看到的值，用户端假后端（`dev/mock/customer/`）同步。`tests/mock-admin-<模块>.test.ts` 加「与后端同规则」的用例（`mock-admin-content.test.ts` 的首页一段先例）。
 23. **冒烟读表**：新 GET 加进 `tests/smoke/admin.smoke.ts`（schema 从页面模块导入，见 `frontend-smoke.md`）；写接口要在真栈上验的加进 `writes.smoke.ts`。
 
 ## 四、文档与规则

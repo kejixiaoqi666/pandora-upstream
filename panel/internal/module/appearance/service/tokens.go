@@ -11,10 +11,10 @@ import (
 // DesignTokenKeys 是主题能覆盖的全部 CSS 变量，键即变量名（带 --）。
 //
 // 唯一来源是前端 panel/frontend/src/styles/design-tokens.ts 的 COLOR_TOKENS（48 个，
-// 10-16 起默认是门户样稿 v5 的森林绿，比原来多了主按钮深端、选中描边、Logo 圆点、
+// 10-16 起默认是用户端样稿 v5 的森林绿，比原来多了主按钮深端、选中描边、Logo 圆点、
 // 阴影基色、卡片浮起阴影 5 个）。tokens_test.go 逐条对照那个文件，
 // 两边改一边测试就会红。主题只管颜色：字号、间距、圆角是设计规范的骨架，
-// 换主题不该让排版走样，所以不在白名单里。门户照这张表 setProperty(键, 值)。
+// 换主题不该让排版走样，所以不在白名单里。用户端照这张表 setProperty(键, 值)。
 var DesignTokenKeys = []string{
 	"--bg", "--surface", "--surface-2", "--surface-3", "--border", "--border-strong",
 	"--border-hover", "--text", "--text-2", "--text-3",
@@ -97,7 +97,7 @@ func normalizeTokens(raw json.RawMessage) (json.RawMessage, error) {
 	return b, err
 }
 
-// filterTokens 是门户读取时的防线：不论库里存了什么（旧主题的扁平键、
+// filterTokens 是用户端读取时的防线：不论库里存了什么（旧主题的扁平键、
 // 迁移前留下的自定义主题），只放行 light/dark 两组里白名单内的字符串值。
 func filterTokens(raw json.RawMessage) json.RawMessage {
 	var groups map[string]map[string]any

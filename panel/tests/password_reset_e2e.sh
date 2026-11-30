@@ -94,7 +94,7 @@ done
 [ -n "$open" ] && ok "site-config.password_reset=true" || { bad "配好 SMTP 后入口仍未打开" ""; exit 1; }
 
 #-------------------------------------------------------------------------------
-sec "3. 准备一个门户用户并登录"
+sec "3. 准备一个用户端用户并登录"
 
 UE="pwreset_$(date +%s)_$RANDOM@example.com"
 R=$(json -X POST "$PUB/v1/auth/register/start" -d "{\"email\":\"$UE\"}")

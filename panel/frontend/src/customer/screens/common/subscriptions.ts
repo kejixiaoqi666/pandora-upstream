@@ -68,7 +68,7 @@ const nodePreviewSchema = z.object({ name: z.string(), protocol: z.string(), tra
 export const nodesSchema = z.object({ count: z.number().int(), nodes: z.array(nodePreviewSchema) })
 
 /**
- * 节点变更不再推到门户（realtime.channelsFor 只推管理端）：原先每个节点每次心跳都给全站每条门户连接
+ * 节点变更不再推到用户端（realtime.channelsFor 只推管理端）：原先每个节点每次心跳都给全站每条用户端连接
  * 推一条，订阅页因此每 2 秒重拉。节点的名称、协议、倍率很少变，改成 60 秒定时重拉（页面不可见时暂停）；
  * 订阅本身变了（续费、换套餐）仍随 subscriptions.changed 立刻刷新
  */

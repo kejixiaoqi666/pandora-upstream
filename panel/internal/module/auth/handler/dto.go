@@ -21,7 +21,7 @@ type tokenResponse struct {
 	ExpiresIn   int    `json:"expires_in"`
 }
 
-// loginResponse 门户与后台登录共用。
+// loginResponse 用户端与后台登录共用。
 type loginResponse struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`

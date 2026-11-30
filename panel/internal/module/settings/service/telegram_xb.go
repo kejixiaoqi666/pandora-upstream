@@ -17,7 +17,7 @@ const (
 	keyTelegramAdminTicketNotify = "telegram.admin_ticket_notify" // bool，缺省 false：工单推到管理员群组
 	keyTelegramJoinReview        = "telegram.join_review_enabled" // bool，缺省 false：用户群入群审核
 	keyTelegramUserGroupChatID   = "telegram.user_group_chat_id"  // int64，没设就没有这一行
-	keyTelegramDiscussLink       = "telegram.discuss_link"        // string，缺省空串 = 门户不显示
+	keyTelegramDiscussLink       = "telegram.discuss_link"        // string，缺省空串 = 用户端不显示
 	keyTelegramAdminDailyReport  = "telegram.admin_daily_report"  // bool，缺省 false：每天把昨日日报发到管理员群组
 	// 管理员群组的话题（论坛群的 message_thread_id），int64，缺省 0 = 发到群主线
 	keyTelegramAdminTopicPaid   = "telegram.admin_topic_paid"   // 收款、充值、迟到付款

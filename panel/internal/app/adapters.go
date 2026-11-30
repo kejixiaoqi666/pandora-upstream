@@ -175,11 +175,11 @@ func (a groupUsageAdapter) GroupUsage(ctx context.Context) (map[uuid.UUID]identi
 	return out, nil
 }
 
-// supportOrders 让 support 经 order 校验门户用户关联的订单：MyOrder 按 ctx 里的门户主体限定本人，
+// supportOrders 让 support 经 order 校验用户端用户关联的订单：MyOrder 按 ctx 里的用户端主体限定本人，
 // 不存在或不是本人的回 errs.NotFound。
 type supportOrders struct{ o *ordersvc.Service }
 
-// OwnedOrderNo 返回门户主体名下这张订单的订单号。
+// OwnedOrderNo 返回用户端主体名下这张订单的订单号。
 func (a supportOrders) OwnedOrderNo(ctx context.Context, orderID uuid.UUID) (string, error) {
 	d, err := a.o.MyOrder(ctx, orderID)
 	if err != nil {
@@ -302,8 +302,8 @@ func (a commissionVoidAdapter) VoidForDeletedUser(ctx context.Context, userID uu
 
 // ---- xb-tg：Telegram 用户命令、管理员群组提醒与在 TG 里回复工单、知识库占位变量 ----
 
-// notifySubscribeLinks 让 notify 的 /sub 经 subscription 取用户的订阅链接：与门户「订阅链接」同一口径（MyLinks），
-// 只要生效中的。MyLinks 按 ctx 里的门户主体取，这里以该用户的门户主体调用（webhook 没有登录会话）。
+// notifySubscribeLinks 让 notify 的 /sub 经 subscription 取用户的订阅链接：与用户端「订阅链接」同一口径（MyLinks），
+// 只要生效中的。MyLinks 按 ctx 里的用户端主体取，这里以该用户的用户端主体调用（webhook 没有登录会话）。
 type notifySubscribeLinks struct{ s *subsvc.Service }
 
 // ActiveLinks 返回该用户每份生效订阅当前的订阅链接（按凭据创建时间倒序），没有返回空切片。
@@ -388,11 +388,11 @@ func (a defenseAlerts) NotifyAdminsDefense(ctx context.Context, d securitysvc.De
 
 var _ securitysvc.DefenseAlertSender = defenseAlerts{}
 
-// contentSubscribeLinks 让 content 的知识库占位变量 {{subscribeUrl}} 经 subscription 取门户主体的订阅链接：
+// contentSubscribeLinks 让 content 的知识库占位变量 {{subscribeUrl}} 经 subscription 取用户端主体的订阅链接：
 // 多份生效订阅时取凭据最新的那份（MyLinks 已按凭据创建时间倒序）。
 type contentSubscribeLinks struct{ s *subsvc.Service }
 
-// CurrentLink 返回 ctx 里门户主体最新一份生效订阅的订阅链接；没有生效订阅返回空串。
+// CurrentLink 返回 ctx 里用户端主体最新一份生效订阅的订阅链接；没有生效订阅返回空串。
 func (a contentSubscribeLinks) CurrentLink(ctx context.Context) (string, error) {
 	links, err := a.s.MyLinks(ctx)
 	if err != nil {

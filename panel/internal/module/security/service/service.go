@@ -358,7 +358,7 @@ type Settings struct {
 	SiteBlockScanner    bool
 	// SiteChallenge：网站入口命中后不直接拦，先要求人机验证（需要人机验证已配好；没配好退回直接拦）
 	SiteChallenge bool
-	// SiteRequireIPv4：用户登录与登录后使用面板必须走 IPv4，IPv6 来源被拒（只管用户门户，不管后台、订阅拉取和节点通道）
+	// SiteRequireIPv4：用户登录与登录后使用面板必须走 IPv4，IPv6 来源被拒（只管用户端，不管后台、订阅拉取和节点通道）
 	SiteRequireIPv4 bool
 	// SubEnumLimit：同一来源 10 分钟内试了多少个不存在的订阅令牌就判命中（猜链接）；0 = 不启用
 	SubEnumLimit int

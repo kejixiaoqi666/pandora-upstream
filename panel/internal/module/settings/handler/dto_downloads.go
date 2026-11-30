@@ -13,7 +13,7 @@ type downloadAppItem struct {
 	URL      string `json:"url"`
 }
 
-// downloadsResponse 是客户端下载设置（后台）与门户的公开列表共用的形状；apps 永远是数组（没有时是 []）。
+// downloadsResponse 是客户端下载设置（后台）与用户端的公开列表共用的形状；apps 永远是数组（没有时是 []）。
 type downloadsResponse struct {
 	Apps []downloadAppItem `json:"apps"`
 }
@@ -68,7 +68,7 @@ func (h *Handler) setDownloads(c *gin.Context) {
 	httpx.OK(c, downloadsToResponse(v))
 }
 
-// clientDownloads 是门户公开的下载地址列表：登录前后都能看，只含可以公开的三个字段，库里不合规的行已被丢掉。
+// clientDownloads 是用户端公开的下载地址列表：登录前后都能看，只含可以公开的三个字段，库里不合规的行已被丢掉。
 func (h *Handler) clientDownloads(c *gin.Context) {
 	v, err := h.svc.PublicDownloads(c.Request.Context())
 	if err != nil {

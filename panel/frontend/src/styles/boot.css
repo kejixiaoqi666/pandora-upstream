@@ -2,7 +2,7 @@
    入口页 #root 里静态放一份（admin/index.html），样式随入口 CSS 一起到，先于脚本绘制；
    theme-boot.js 在有后台登录标志时给 <html> 写 data-boot，没有标志（要去登录页）就不画，免得先闪外框再换登录页。
    React 侧的加载占位（shell/BootSkeleton.tsx）带 data-on，画同一份，接着不跳。
-   门户不画（html[data-app='admin'] 才生效）。样式只用 CSS 文件，不用内联（CSP style-src 'self'）。 */
+   用户端不画（html[data-app='admin'] 才生效）。样式只用 CSS 文件，不用内联（CSP style-src 'self'）。 */
 .boot-skel {
   display: none;
 }

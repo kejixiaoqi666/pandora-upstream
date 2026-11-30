@@ -39,7 +39,7 @@ func (s *Service) UseNodeSource(n NodeSource) { s.nodes = n }
 // DeliverySettings 是订阅分发要的设置读取面；*settingssvc.Service 直接满足。
 type DeliverySettings interface {
 	SubscriptionDelivery(ctx context.Context) (settingssvc.SubscriptionDelivery, error)
-	// SiteURL 是当前生效的主域名（以 / 结尾，后台可改）：续费页、订阅链接兜底、探测的门户源用它
+	// SiteURL 是当前生效的主域名（以 / 结尾，后台可改）：续费页、订阅链接兜底、探测的用户端源用它
 	SiteURL(ctx context.Context) string
 }
 
@@ -84,7 +84,7 @@ func (s *Service) UseDelivery(d Delivery) {
 	s.delivery = &dd
 }
 
-// siteBase 是当前生效的主域名（不带末尾 /）：门户与订阅链接兜底的公开地址。
+// siteBase 是当前生效的主域名（不带末尾 /）：用户端与订阅链接兜底的公开地址。
 func (d *Delivery) siteBase(ctx context.Context) string {
 	return strings.TrimRight(d.Settings.SiteURL(ctx), "/")
 }

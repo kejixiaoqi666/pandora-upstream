@@ -250,7 +250,7 @@ export const inviteesSchema = z.object({
 })
 
 // ---------------------------------------------------------------------------
-// GET v1/users/{id}/commission：与门户 GET v1/me/commission 同一份（commission handler 的 myCommissionResponse）
+// GET v1/users/{id}/commission：与用户端 GET v1/me/commission 同一份（commission handler 的 myCommissionResponse）
 // 金额整数分；第 1 级条目的 from 是打码邮箱，第 2、3 级为空串
 // ---------------------------------------------------------------------------
 export const userCommissionSchema = z.object({

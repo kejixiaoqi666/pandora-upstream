@@ -15,7 +15,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 )
 
-// Create 门户建单。
+// Create 用户端建单。
 func (s *Service) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 	uid, err := customerUser(ctx)
 	if err != nil {
@@ -151,7 +151,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 	return view, nil
 }
 
-// MyTickets 门户「我的工单」列表。
+// MyTickets 用户端「我的工单」列表。
 func (s *Service) MyTickets(ctx context.Context) ([]Ticket, error) {
 	uid, err := customerUser(ctx)
 	if err != nil {
@@ -169,7 +169,7 @@ func (s *Service) MyTickets(ctx context.Context) ([]Ticket, error) {
 	return out, nil
 }
 
-// MyTicket 门户工单详情。
+// MyTicket 用户端工单详情。
 func (s *Service) MyTicket(ctx context.Context, id uuid.UUID) (TicketDetail, error) {
 	uid, err := customerUser(ctx)
 	if err != nil {
@@ -217,7 +217,7 @@ func (s *Service) MyTicket(ctx context.Context, id uuid.UUID) (TicketDetail, err
 	return detail, nil
 }
 
-// UserReply 门户追加回复。attachmentIDs 是传在这张工单上、还没发出的图片；带图时正文可以为空。
+// UserReply 用户端追加回复。attachmentIDs 是传在这张工单上、还没发出的图片；带图时正文可以为空。
 func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, attachmentIDs []uuid.UUID, reply ReplyFunc) error {
 	attIDs, err := normalizeAttachmentIDs(attachmentIDs)
 	if err != nil {
@@ -312,7 +312,7 @@ func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, atta
 	})
 }
 
-// UserClose 门户关闭工单。
+// UserClose 用户端关闭工单。
 func (s *Service) UserClose(ctx context.Context, id uuid.UUID, reply ReplyFunc) error {
 	uid, err := customerUser(ctx)
 	if err != nil {
@@ -365,7 +365,7 @@ func (s *Service) UserClose(ctx context.Context, id uuid.UUID, reply ReplyFunc) 
 	})
 }
 
-// Withdraw 门户撤回工单（无幂等）。
+// Withdraw 用户端撤回工单（无幂等）。
 func (s *Service) Withdraw(ctx context.Context, id uuid.UUID, reason string) error {
 	reason, err := normalizeReason("reason", reason)
 	if err != nil {

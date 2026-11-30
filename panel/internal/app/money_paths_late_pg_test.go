@@ -48,7 +48,7 @@ func newLateEnv(t *testing.T) *lateEnv {
 	return e
 }
 
-// buyThenCancel 门户下单、发起易支付、再取消（取消前向假网关查单，未付）；回订单 id 与商户单号。
+// buyThenCancel 用户端下单、发起易支付、再取消（取消前向假网关查单，未付）；回订单 id 与商户单号。
 func (e *lateEnv) buyThenCancel(tok string) (uuid.UUID, string) {
 	e.t.Helper()
 	orderID, outTradeNo := e.buyAndPay(tok, e.planID, e.priceID, e.code)
@@ -63,7 +63,7 @@ func (e *lateEnv) buyThenCancel(tok string) (uuid.UUID, string) {
 	return orderID, outTradeNo
 }
 
-// balance 经门户钱包接口读余额（分）。
+// balance 经用户端钱包接口读余额（分）。
 func (e *lateEnv) balance(tok string) int64 {
 	e.t.Helper()
 	st, body := e.api(e.pub, tok, http.MethodGet, "/v1/me/balance", "")
@@ -131,7 +131,7 @@ func (e *lateEnv) assertLateApplied(userID, orderID uuid.UUID, tok string, cents
 	return caseID
 }
 
-// 迟到付款超出自动重买窗口（真实路径 B1）：门户真接口下单、发起易支付、取消，关单超过 1 分钟后
+// 迟到付款超出自动重买窗口（真实路径 B1）：用户端真接口下单、发起易支付、取消，关单超过 1 分钟后
 // 渠道的成功回调带真签名经真路由推进来 → 进挂账并当场转入余额、不重买；notify 扫描后用户与管理员群组各一条通知；
 // 账本每科目、每笔交易都平；同一回调重推不重复入账。关单 1 分钟内到的见 money_paths_repurchase_pg_test.go。
 // 跑法：PANDORA_TEST_DATABASE_URL=… go test ./internal/app -run TestLatePaymentRealPath

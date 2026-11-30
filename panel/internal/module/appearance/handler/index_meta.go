@@ -15,7 +15,7 @@ const robotsNoIndex = "noindex, nofollow"
 type Page int
 
 const (
-	PageCustomer Page = iota // 门户：<title> 就是站点名（与门户前端 document.title 一致）
+	PageCustomer Page = iota // 用户端：<title> 就是站点名（与用户端前端 document.title 一致）
 	PageAdmin                // 后台：<title> 是「站点名 控制台」（与后台前端的「… · 站点名 控制台」一致）
 )
 
@@ -34,7 +34,7 @@ var DefaultIcon = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToStri
 
 // IndexMeta 把外观快照转成入口页 <head> 的改写内容，供装配处传给 webapp.WithIndexMeta。
 // 图标恒用内置 DefaultIcon（主题 Logo 10-21 删了）。
-// 门户：描述 = SEO 描述（空则标语，再空站点名）；keywords 取 SEO 关键词；收录关时 robots noindex,nofollow；canonical 与 Open Graph 用 SiteURL。
+// 用户端：描述 = SEO 描述（空则标语，再空站点名）；keywords 取 SEO 关键词；收录关时 robots noindex,nofollow；canonical 与 Open Graph 用 SiteURL。
 // 后台：描述照旧（标语或站点名）；恒 noindex,nofollow；不写 keywords、canonical，不开 Open Graph。
 func IndexMeta(src PageMetaSource, page Page) func(ctx context.Context) webapp.IndexMeta {
 	return func(ctx context.Context) webapp.IndexMeta {

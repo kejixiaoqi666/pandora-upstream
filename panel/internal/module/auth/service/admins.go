@@ -46,7 +46,7 @@ func (s *Service) revokeSessions(ctx context.Context, uid uuid.UUID, except, aud
 	return nil
 }
 
-// IsStaff 报告用户是否在管理员名单里（不看账号状态）；identity 用它定 12 位口令规则、拦门户找回密码。实现 identity.StaffGuard。
+// IsStaff 报告用户是否在管理员名单里（不看账号状态）；identity 用它定 12 位口令规则、拦用户端找回密码。实现 identity.StaffGuard。
 func (s *Service) IsStaff(ctx context.Context, userID uuid.UUID) (bool, error) {
 	ok, err := s.store.IsAdmin(ctx, userID)
 	if err != nil {
@@ -120,7 +120,7 @@ func (s *Service) EnsureNotLastAdmin(ctx context.Context, userID uuid.UUID) erro
 }
 
 // GrantAdmin 把用户设为管理员（pandora admin grant / create）。已是管理员时什么都不做、不写审计；
-// 新授予时同事务吊销其门户会话并推进凭据纪元（管理员不能登门户）。
+// 新授予时同事务吊销其用户端会话并推进凭据纪元（管理员不能登用户端）。
 func (s *Service) GrantAdmin(ctx context.Context, userID uuid.UUID) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		if _, err := s.users.Get(ctx, userID); err != nil {

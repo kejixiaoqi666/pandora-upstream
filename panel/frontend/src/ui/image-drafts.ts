@@ -1,4 +1,4 @@
-// 工单图片的纯逻辑（门户与后台回复框共用）：与 support 的 imagesafe / attachments.go 同口径
+// 工单图片的纯逻辑（用户端与后台回复框共用）：与 support 的 imagesafe / attachments.go 同口径
 //（10 MB、JPG / PNG / WebP、每条消息最多 10 张），前端先拦一道免得白传；张数的真正上限以上传回包的 remaining 与 409 为准
 
 export const IMAGE_MAX_BYTES = 10 << 20

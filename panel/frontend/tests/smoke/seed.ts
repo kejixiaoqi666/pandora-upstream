@@ -459,7 +459,7 @@ await call(ADM, '/v1/plugin-hooks', {
 })
 
 // ============================================================================
-//  门户用户：注册、登录；第二个用户走邀请码，让推荐列表不空
+//  用户端用户：注册、登录；第二个用户走邀请码，让推荐列表不空
 // ============================================================================
 
 async function register(email: string, password: string, inviteCode?: string): Promise<string> {
@@ -477,7 +477,7 @@ async function customerLogin(email: string, password: string): Promise<string> {
   return str(await call(PUB, '/v1/auth/login', { body: { email, password } }), 'access_token')
 }
 
-step('门户用户注册与登录')
+step('用户端用户注册与登录')
 const userEmail = 'smoke-user@example.test'
 const userPassword = `Smoke-User-${randomUUID()}`
 const userId = await register(userEmail, userPassword)
@@ -495,13 +495,13 @@ const inviteeId = await register(inviteeEmail, inviteePassword, inviteCode)
 //  订单：一张经易支付付清（开出订阅），一张留在待支付
 // ============================================================================
 
-step('门户下单')
+step('用户端下单')
 const catalog = await call(PUB, '/v1/plans', { token: user })
 const onSale = (catalog.plans as Json[] | undefined)?.find((p) => p.id === planId)
-if (!onSale) throw new Error(`门户套餐目录里没有刚发布的套餐：${JSON.stringify(catalog).slice(0, 300)}`)
+if (!onSale) throw new Error(`用户端套餐目录里没有刚发布的套餐：${JSON.stringify(catalog).slice(0, 300)}`)
 // 目录里的价格按四档顺序列（月 / 季 / 半年 / 年），第一档是月付
 const priceId = str((onSale.prices as Json[])[0] ?? {}, 'id')
-if (!(catalog.plans as Json[]).some((p) => p.id === oneTimePlanId)) throw new Error(`门户套餐目录里没有一次性套餐：${JSON.stringify(catalog).slice(0, 300)}`)
+if (!(catalog.plans as Json[]).some((p) => p.id === oneTimePlanId)) throw new Error(`用户端套餐目录里没有一次性套餐：${JSON.stringify(catalog).slice(0, 300)}`)
 const order = await call(PUB, '/v1/orders', { token: user, idem: true, body: { plan_id: planId, price_id: priceId, use_balance: 0 }, expect: [200, 201] })
 const orderId = str(order, 'order_id')
 
@@ -575,7 +575,7 @@ await call(ADM, `/v1/nodes/${nodeId}/routing`, {
 //  支持、内容与营销
 // ============================================================================
 
-step('门户工单（触发插件钩子 ticket.created）与后台回复')
+step('用户端工单（触发插件钩子 ticket.created）与后台回复')
 const ticket = await call(PUB, '/v1/support/tickets', {
   token: user,
   idem: true,
@@ -604,7 +604,7 @@ const page = await call(ADM, '/v1/content-pages', {
 })
 const pageSlug = str(page, 'page.slug')
 
-step('礼品卡：模板、一批码，门户兑一张（余额入账，钱包不空）')
+step('礼品卡：模板、一批码，用户端兑一张（余额入账，钱包不空）')
 const giftCardId = str(
   await call(ADM, '/v1/gift-cards', { token: admin, body: { name: 'Smoke 10 元卡', type: 'general', rewards: { balance: 1000 } }, expect: [200, 201] }),
   'template.id',
@@ -624,7 +624,7 @@ const couponOrderId = str(
   'order_id',
 )
 
-step('一次性套餐：门户用礼品卡的余额新购一份，再叠加一次（应付都为 0，当场履约）')
+step('一次性套餐：用户端用礼品卡的余额新购一份，再叠加一次（应付都为 0，当场履约）')
 const oneTimePriceId = str(((catalog.plans as Json[]).find((p) => p.id === oneTimePlanId)?.prices as Json[] | undefined)?.[0] ?? {}, 'id')
 const oneTimeOrder = await call(PUB, '/v1/orders', { token: user, idem: true, body: { plan_id: oneTimePlanId, price_id: oneTimePriceId, use_balance: 500 }, expect: [200, 201] })
 if (oneTimeOrder.status !== 'fulfilled') throw new Error(`余额付清的一次性新购单没有当场履约：${JSON.stringify(oneTimeOrder).slice(0, 400)}`)
@@ -656,7 +656,7 @@ sqlFixture(
 )
 
 // ============================================================================
-//  收尾：确认各列表真的不空，再把 id 与门户账号交给 *.smoke.ts
+//  收尾：确认各列表真的不空，再把 id 与用户端账号交给 *.smoke.ts
 // ============================================================================
 
 /** 响应本身是数组，或指定字段 / 顶层第一个数组字段的长度 */

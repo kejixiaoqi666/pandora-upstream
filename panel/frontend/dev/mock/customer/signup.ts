@@ -2,13 +2,13 @@ import type { Json } from '../types.ts'
 import { onScenarioChange } from './scenario.ts'
 
 // ---------------------------------------------------------------------------
-// 门户假后端的注册与发信配置：GET v1/site-config、v1/signup-config、注册 / 找回 / 邮件登录第 1 步、
+// 用户端假后端的注册与发信配置：GET v1/site-config、v1/signup-config、注册 / 找回 / 邮件登录第 1 步、
 // GET v1/me/invite 的 single_use 都按它回。
 // 缺省与 Go 一致：开放注册、不验证邮箱、邀请码永不失效、两个降级开关都没停用。
 // 两处是演示环境的取舍（Go 缺省不同，真实环境由后台决定）：当作已配好发信（password_reset 为真）、
 // 开了邮件链接登录（Go 的 signup.mail_link_login 缺省关），好让找回密码与邮件登录在演示里能走。
 // 后台假后端是另一个 vite 进程，后台里改注册方式、降级开关传不到这里；测试与演示用
-// POST /__mock/customer-signup 改（只在假后端里，不进 Go），切门户场景时恢复缺省。
+// POST /__mock/customer-signup 改（只在假后端里，不进 Go），切用户端场景时恢复缺省。
 // ---------------------------------------------------------------------------
 
 export type RegistrationMode = 'open' | 'invite_only' | 'closed'

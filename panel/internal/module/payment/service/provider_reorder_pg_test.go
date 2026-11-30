@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// 排序：按给定顺序重排，列表与门户方式都跟着变；缺少或多出渠道回 422。
+// 排序：按给定顺序重排，列表与用户端方式都跟着变；缺少或多出渠道回 422。
 func TestReorderProviders(t *testing.T) {
 	e, ctx := newEnv(t)
 	for _, code := range []string{"zz-a", "zz-b"} {

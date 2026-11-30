@@ -26,7 +26,7 @@ type draft struct {
 	ProrationCredit decimal.Decimal
 	// CapCredit 为真时剩余价值是估的（迁入订阅）：最多抵到新价（优惠后），多出的不退余额
 	CapCredit bool
-	// AllowWaive 为真时付不了的零头可以免（只有门户换套餐）
+	// AllowWaive 为真时付不了的零头可以免（只有用户端换套餐）
 	AllowWaive bool
 	// Manual 非 nil 是后台人工单：不用券、不用余额
 	Manual *manualDraft
@@ -51,7 +51,7 @@ type manualDraft struct {
 //
 //	充值、应付为 0      不用余额
 //	人工单              不用余额；待用户支付的应付低于最低额回 422（用户付不了），赠送与线下已收款不受限
-//	门户                PlanBalance；换套餐的零头可以免（最多 0.99）；免不了又付不了回 422
+//	用户端                PlanBalance；换套餐的零头可以免（最多 0.99）；免不了又付不了回 422
 func (s *Service) balanceFor(ctx context.Context, d draft, total decimal.Decimal) (BalancePlan, error) {
 	if d.Kind == KindTopup || !total.IsPositive() {
 		return BalancePlan{Applied: decimal.Zero, Payable: total}, nil

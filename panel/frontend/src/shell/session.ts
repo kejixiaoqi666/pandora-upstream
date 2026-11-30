@@ -24,7 +24,7 @@ export function createSessionTracker(deps: {
   tokens: TokenStore
   /** 即 api.refreshSession */
   refresh: () => Promise<boolean>
-  /** false：开机不恢复（门户带快捷/邮件登录令牌时避免与旧会话 refresh 赛跑），直接 signed-out。缺省 true */
+  /** false：开机不恢复（用户端带快捷/邮件登录令牌时避免与旧会话 refresh 赛跑），直接 signed-out。缺省 true */
   restore?: boolean
 }): SessionTracker {
   type Phase = 'restoring' | 'unavailable' | 'idle'

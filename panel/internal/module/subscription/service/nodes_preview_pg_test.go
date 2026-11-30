@@ -1,6 +1,6 @@
 package service
 
-// 门户线路预览的 PG 集成测试。
+// 用户端线路预览的 PG 集成测试。
 
 import (
 	"errors"

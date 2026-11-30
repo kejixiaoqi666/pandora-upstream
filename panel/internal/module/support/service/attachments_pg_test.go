@@ -190,7 +190,7 @@ func TestPGAttachmentAttachRejects(t *testing.T) {
 	mustCode(t, e.svc.UserReply(uctx, tk.ID, "x", many, nil), errs.ValidationFailed)
 }
 
-// 下载鉴权：本人能看；别人、未登录、未发出、错工单、门户主体调后台接口都拿不到。
+// 下载鉴权：本人能看；别人、未登录、未发出、错工单、用户端主体调后台接口都拿不到。
 func TestPGAttachmentDownloadAuth(t *testing.T) {
 	e, ctx := newEnv(t)
 	user, other := e.mkUser(t, ctx, nil), e.mkUser(t, ctx, nil)
@@ -277,7 +277,7 @@ func TestPGAttachmentAgentImages(t *testing.T) {
 		}
 	}
 	if len(seen) != 1 || seen[0] != pub.ID {
-		t.Fatalf("门户只该看到公开回复的那张：%v", seen)
+		t.Fatalf("用户端只该看到公开回复的那张：%v", seen)
 	}
 	if _, err := e.svc.MyAttachment(uctx, tk.ID, pub.ID, false); err != nil {
 		t.Fatalf("用户应能下载客服公开发的图：%v", err)

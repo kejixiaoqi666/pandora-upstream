@@ -2,14 +2,14 @@
 
 这篇讲面板前端（`panel/frontend`，React + TypeScript + Vite）为什么这么写、怎么写、常见写错的样子。读者是人；AI 读的硬约束在 `panel/frontend/AGENTS.md` 和 `.agents/rules/` 下的前端规则文件，那里只写「不许什么、守卫叫什么」。同一条约定只有一个家：规则文件里已有的硬约束，这里只给链接，不复述。两边说法对不上时以代码为准，并把文档改对。
 
-- 两个入口叫「用户端」和「管理后台」（简称后台），界面和文档里不写「门户」。代码目录现在还是 `src/customer/`，改名批次 N1 会统一改成 `src/customer/`；本文写目录时用现名。叫法和代码名字的对应见 [术语表](../glossary.md)。
+- 两个入口叫「用户端」和「管理后台」（简称后台），界面和文档里不写「用户端」。代码目录现在还是 `src/customer/`，改名批次 N1 会统一改成 `src/customer/`；本文写目录时用现名。叫法和代码名字的对应见 [术语表](../glossary.md)。
 - 每条约定后面的「出处」是它的家：规则文件、AGENTS.md 的小节、体现它的代码，或「朋友版合并规划」里用户定下的决定（规划第 9、10 节，下文简称「规划」）。
 - 标了 **待落地（批次）** 的是已经定了、代码里还没有的东西，由括号里的批次做出来。在它落地之前，新代码照现有写法，不要自己先造一份。批次名的含义：D1 设计令牌与两种密度，D2 Storybook 与基础组件（`HoldButton`、`DangerConfirm`、显示规范的组件和格式化函数），D3 组件合并、交互规则统一和格式化的 lint，IA1 后台信息架构，C2 删除能力，N1 改名，P3 面板核心合入。
 - 显示规范（地区、数字、时间、金额、空值、状态、列表行）单独写在 [display.md](display.md)。
 
 ## 1. 目录结构
 
-**约定。** `panel/frontend/src/` 下按职责分目录，依赖方向是 core → ui → shell → admin / portal，不许反向（`.agents/rules/frontend-core.md` 第一条）。
+**约定。** `panel/frontend/src/` 下按职责分目录，依赖方向是 core → ui → shell → admin / customer，不许反向（`.agents/rules/frontend-core.md` 第一条）。
 
 | 目录 | 放什么 | 规则文件 |
 | --- | --- | --- |
@@ -71,7 +71,7 @@
 | 单测 | 小写短横线，`<名字>.test.ts(x)`，和被测文件放一起；跨模块、核对假后端的放 `tests/` | `ui/select-logic.test.ts`、`tests/mock-admin-nodes.test.ts`。现有的 `ui/Modal.test.tsx` 是例外，不必改 |
 | 浏览器用例 | `tests/browser/<场景>.spec.ts` | `tests/browser/customer-buy.spec.ts` |
 | story | `<组件>.stories.tsx`，和组件放一起 | **待落地（D2）** |
-| 查询键 | 数组，第一段是入口（`'admin'` / `'portal'`），第二段是模块 | `['admin', 'palette', 'users', term]`（`admin/entity-search.ts`） |
+| 查询键 | 数组，第一段是入口（`'admin'` / `'customer'`），第二段是模块 | `['admin', 'palette', 'users', term]`（`admin/entity-search.ts`） |
 | zod schema | `<对象>Schema` | `core/api.ts` 的错误信封、`customer/queries.ts` 的 `commissionSchema` |
 
 **常见写错。** 给同一个接口另起一个查询键。用户端同一接口同一查询键，外框和页面经 `select` 取自己的部分（`.agents/rules/screens-customer.md`、`frontend-shells.md`「外框与页面共用同一个查询键」）。
@@ -196,7 +196,7 @@
 
 **约定。**
 
-- 两个入口叫「用户端」「管理后台」；对象的叫法和代码名字的对应见 [术语表](../glossary.md)。用户端有一份禁用词（不出现「订阅」「客户端」「门户」等），清单和例外在 `.agents/rules/screens-customer.md`「叫法」，守卫是 `tests/mock-customer-wording.test.ts`。后台页面帮助里不出现「门户」，守卫是 `admin/admin.test.ts`。
+- 两个入口叫「用户端」「管理后台」；对象的叫法和代码名字的对应见 [术语表](../glossary.md)。用户端有一份禁用词（不出现「订阅」「客户端」「用户端」等），清单和例外在 `.agents/rules/screens-customer.md`「叫法」，守卫是 `tests/mock-customer-wording.test.ts`。后台页面帮助里不出现「用户端」，守卫是 `admin/admin.test.ts`。
 - 后台的页面级说明只放页头的「?」帮助（`admin/page-help.ts` 的 `PAGE_HELP`），不写在页面里；字段旁的就地提示不受此限（`frontend-shells.md`）。
 - 确认按钮的文字写动作的结果，如「按住删除」（规划「长按确认」），不写笼统的「确定」。
 - 中文和数字、单位之间空一格：「3 分钟」「38 天后到期」「1.80 TB」（`core/format.ts` 的现有输出就是这样）。

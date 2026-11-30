@@ -2,8 +2,8 @@ package service
 
 import "sync"
 
-// slotMemo 是门户读插槽时「再净化」的进程内备忘：键是插槽 key，记着上次见到的原文与净化结果。
-// 原文没变就直接用上次的结果，门户每次加载都调的 GET v1/appearance 不必每次重跑净化器；
+// slotMemo 是用户端读插槽时「再净化」的进程内备忘：键是插槽 key，记着上次见到的原文与净化结果。
+// 原文没变就直接用上次的结果，用户端每次加载都调的 GET v1/appearance 不必每次重跑净化器；
 // 保存插槽提交后整份清空（SaveSlot 里 tx.AfterCommit），原文比较只是兜底（库里被手工改过的行也会重算）。
 // 零值可用；并发安全。
 type slotMemo struct {

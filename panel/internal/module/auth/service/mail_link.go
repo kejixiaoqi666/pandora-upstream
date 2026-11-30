@@ -43,7 +43,7 @@ type MailLinkMailer interface {
 const TemplateLoginLink = "auth.login_link"
 
 var (
-	// ErrMailLinkUnavailable 是没开邮件链接登录或没配发信（门户本该隐藏入口）。
+	// ErrMailLinkUnavailable 是没开邮件链接登录或没配发信（用户端本该隐藏入口）。
 	ErrMailLinkUnavailable = errs.Newf(errs.Forbidden, "邮件链接登录未开启")
 	// errMailLinkMailPaused 是 notify.email 停用（后台「暂停邮件投递」打开）时的第 1 步：只看设置，不看邮箱存不存在。
 	errMailLinkMailPaused = errs.Newf(errs.Unavailable, "邮件发送暂停，暂时无法用邮件登录，请稍后再试")
@@ -115,7 +115,7 @@ func (s *Service) StartMailLogin(ctx context.Context, email, captchaToken string
 		return err
 	}
 
-	// 停用账号、管理员（不能用邮件链接登门户）与没注册的邮箱一样回（IAM-006）：不发信，对外看不出区别
+	// 停用账号、管理员（不能用邮件链接登用户端）与没注册的邮箱一样回（IAM-006）：不发信，对外看不出区别
 	if u.Status != UserStatusActive {
 		padMailLink(ctx, start, 300*time.Millisecond)
 		return nil

@@ -16,7 +16,7 @@ const path = `v1/subscriptions/${s.subscription_id}/extend`
 const DAY = 86_400_000
 
 describe('后台加时长', () => {
-  it(`加 7 天：订阅与门户链接的到期一起往后推，同键重放回同一份 ← ${at}`, async () => {
+  it(`加 7 天：订阅与用户端链接的到期一起往后推，同键重放回同一份 ← ${at}`, async () => {
     try {
       const admin: ApiClient = pageClient('admin')
       const before = await admin.get(`v1/users/${s.customer.user_id}`, userDetailSchema)
@@ -44,10 +44,10 @@ describe('后台加时长', () => {
       // 链接不单独过期，能不能用只看订阅本身：延期后照常可用
       const links = await pageClient('customer').get('v1/me/subscription-links', linksSchema)
       const link = links.links.find((l) => l.subscription_id === s.subscription_id)
-      expect(link, '门户链接列表里没有这份订阅').toBeTruthy()
-      expect(link?.expired, '延期后门户链接却显示已过期').toBe(false)
+      expect(link, '用户端链接列表里没有这份订阅').toBeTruthy()
+      expect(link?.expired, '延期后用户端链接却显示已过期').toBe(false)
 
-      record('write', { at, path }, '已验', `到期 ${first.previous_end} → ${first.period_end}，同键重放回同一份，门户链接照常可用`)
+      record('write', { at, path }, '已验', `到期 ${first.previous_end} → ${first.period_end}，同键重放回同一份，用户端链接照常可用`)
     } catch (error) {
       record('write', { at, path }, '不一致', `后台加时长：${error instanceof Error ? error.message : String(error)}`)
       throw error

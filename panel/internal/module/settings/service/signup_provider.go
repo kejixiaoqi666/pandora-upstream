@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// SignupCaptchaProvider 只读当前的人机验证服务商（没开为空串）：不读 secret、不解封，给门户入口页 CSP 这种热路径用。
+// SignupCaptchaProvider 只读当前的人机验证服务商（没开为空串）：不读 secret、不解封，给用户端入口页 CSP 这种热路径用。
 func (s *Service) SignupCaptchaProvider(ctx context.Context) (string, error) {
 	vals, err := s.store.Values(ctx, []string{keySignupCaptchaProvider})
 	if err != nil {
@@ -22,7 +22,7 @@ func (s *Service) SignupCaptchaProvider(ctx context.Context) (string, error) {
 }
 
 // SignupGeneration 是本进程保存注册设置的次数：SetSignup 提交后加一（没有改动不加）。
-// 门户入口页 CSP 的缓存按它失效，后台改了人机验证，新开的门户页立刻拿到新来源。
+// 用户端入口页 CSP 的缓存按它失效，后台改了人机验证，新开的用户端页立刻拿到新来源。
 func (s *Service) SignupGeneration() uint64 { return s.signupGen.Load() }
 
 // SignupWithoutSecret 读注册与登录设置，但不解封人机验证 secret（CaptchaSecret 为空，HasCaptchaSecret 照常）：

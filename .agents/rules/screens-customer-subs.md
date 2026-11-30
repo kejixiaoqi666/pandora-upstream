@@ -4,7 +4,7 @@ globs:
   - "panel/frontend/src/customer/screens/plans/**"
 ---
 
-# 门户 · 我的套餐与选购（概览已并入我的套餐）
+# 用户端 · 我的套餐与选购（概览已并入我的套餐）
 
 - 我的套餐（`subs/index.tsx` 的 `MySubs`，样稿 v5 `#p-subs`）自上而下：`customer.home.banner` 插件位 → 顶部横条（`subs/TopNotes.tsx`：critical 公告点开看全文、待支付单带 30 秒刷新的倒计时，没有套餐也显示）→ `customer.subscribe.notice` → 空状态（三步说明 + 去选购）或各份 → 「更多」（再买一份，分开用 / 有卡？去兑换）→ `customer.home.aside`。旧概览的佣金、在线设备合计、普通公告已删（用户 10-16 定）。
 - 一份 = `subs/Copy.tsx` 的一个 `<article>`：主卡（Hero：眉标、贴纸名 h2、剩余流量大数字、进度条、到期与在线设备、底部「添加到 App」+ 续费 / 叠加）+「这一份」操作行（链接尾号与复制、节点和每天用量、重置本期流量、换个套餐、起名、换新链接）。文字全在 `common/card-text.ts`。多份时顶部切换条（`subs/Copies.tsx`，tablist「你的几份」，方向键可切），所有份都渲染、没选中的 `hidden`，选中记在 `?c=<一份>`；浏览器测试用 fixtures 的 `openCard` 先点 tab。卡上的按钮自带对象，后面不再问「给哪一份」；只有一份时看不到任何「哪一份」。叫法 sn / dn / who 在 `common/purchase.ts` 的 `makeNaming`（多份用备注名，没备注用「套餐名 ····链接尾号」）
@@ -16,7 +16,7 @@ globs:
 - `pickPrimary` 只留给外框头像菜单的套餐徽标
 - 金额与默认值一律来自报价接口 `POST v1/me/checkout/quote`（`common/quote.ts`），前端不算钱；只做展示用的日期加减（`addPeriod`）
 - 到期展示精确到分钟（`common/card-text.ts` 的 `expiryText`）：7 天以上「还剩 N 天」，7 天内「N 天后到期」，最后 24 小时「还剩 X 小时」，过了「已过期 N 天」
-- 保留规则 3：可用节点只有名称 / 协议 / 倍率，删去设计稿的国家徽标与负载列。节点标签只在后台用（筛选、批量修改），门户不显示（用户 2026-10-14 定）。节点接口对不在生效中的订阅回 404，显示「当前没有可用节点」而不是报错。
+- 保留规则 3：可用节点只有名称 / 协议 / 倍率，删去设计稿的国家徽标与负载列。节点标签只在后台用（筛选、批量修改），用户端不显示（用户 2026-10-14 定）。节点接口对不在生效中的订阅回 404，显示「当前没有可用节点」而不是报错。
 - 换新链接（`subs/RotateSheet.tsx`）接口不幂等：弹层先说「只换这一份」与后果，请求期间禁用按钮；按份限频（每份 10 分钟 1 次、每天 5 次），429 把服务端的剩余分钟写进按钮「刚换过，N 分钟后才能再换」。换好去 `#/subs/<id>/rotated`，新链接与「添加到 App」放最上面
 - 改名（`subs/RenameSheet.tsx`，`PATCH v1/me/subscriptions/{id}`）：候选名排除别的份已用的、不排除自己；撞名 409、不合规 422 落到输入框
 - 添加到 App（`common/ImportSheet.tsx`）：先问「就是现在这台 / 别的设备」；深链只带链接与服务端的 `client_name`，没有可靠 scheme 的 App 复制链接手动粘贴；二维码是自写编码器（`common/qr.ts`，字节模式 M 级、1–40 版、SVG 无内联样式）
@@ -29,4 +29,4 @@ globs:
 - 选购页（`plans/index.tsx`）分「按时间」「一次性」两类，切换是页头的 `Segmented`（radiogroup「套餐类型」，`#/plans?kind=one_time`；目录里只有一类时不显示、忽略 `kind`）。套餐卡按钮（`plans/labels.ts` 的 `planCardView`）：按时间卡片的按钮字带套餐名（`cta`：「买标准版」「续费专业版」，一次性列表照样稿仍是「买这个」「再买一份」，浏览器 spec 按 `买${名}` 找）；卡片次序照接口（推荐在前，再按创建先后）。没有份时去 `?new=<套餐>`；有份时一律去 `#/checkout?plan=<套餐>`，由落点接口 `GET v1/me/checkout/landings?plan_id=` 列出能放到哪里（另开一份 / 续在同款那份 / 叠加到同款那份 / 把某一份换成它），用户自己选、不预选，只有一个可选项且没有置灰项时直接跳过去（`checkout/Landing.tsx`；到了每人份数上限时另开一份置灰写原因，见 screens-customer-payment）。去掉了旧的「给现在的续费或换 / 另买一份」模式切换。
 - 关了新购的套餐：目录 DTO 回 `allow_new_purchase` / `allow_renewal`；选购页按 `common/catalog.ts` 的 `listable` 过滤（接新购的都列，关了新购的只在名下有这款且能续时列），「再买一份」只列接新购的。换套餐的候选来自报价接口，后端已按换入开关过滤。
 - 「流量不够」页（`#/subs/<id>/traffic`，`subs/Traffic.tsx`；主卡的「重置」与「这一份」的重置行直接去确认页，这一页留给用量图里的「流量不够？」）：上面写剩多少（含送的），下面 `ResetOffer` 与「换成更大的同类套餐」。`ResetOffer`：`reset_price` 为 null 不显示；次数用完（`resetsLeft`，`reset_limit − resets_used`，null 为不限）写「本期（一次性：有效期内）的 N 次已用完」、不给按钮；否则报价 `action: 'reset'` 回一条才显示「重置 · 金额」并跳 `#/checkout?reset=<一份>`（重置单永远按原价、不收券，用户 10-14 定）；409 `order_pending` 显示「有一张待付款的重置订单」引去订单页；409 `conflict` 照后端原话显示、不给按钮。
-- 订阅域名探测（`subs/probe.ts`，`MySubs` 里 `useSubDomainProbe()`，用户 10-14 定）：不显示任何东西；每 30 分钟最多一次（`localStorage` 的 `pandora.subProbeAt`，读写包 try/catch，只是省请求，防刷靠服务端）；`api.post('v1/sub-probe/ticket')` 领票据，空串就不探测；否则开隐藏 iframe（`hidden`、`aria-hidden`、`tabIndex=-1`、`referrerPolicy=no-referrer`）指向 `probeFrameURL`（`resolveApiUrl('v1/sub-probe/frame', document.baseURI, {t})`），收到同源、来自这个 iframe 的 `pandora-sub-probe-done` 消息或 30 秒后移除。门户自己不 fetch 任何订阅域名；探测与上报在面板下发的探测页里
+- 订阅域名探测（`subs/probe.ts`，`MySubs` 里 `useSubDomainProbe()`，用户 10-14 定）：不显示任何东西；每 30 分钟最多一次（`localStorage` 的 `pandora.subProbeAt`，读写包 try/catch，只是省请求，防刷靠服务端）；`api.post('v1/sub-probe/ticket')` 领票据，空串就不探测；否则开隐藏 iframe（`hidden`、`aria-hidden`、`tabIndex=-1`、`referrerPolicy=no-referrer`）指向 `probeFrameURL`（`resolveApiUrl('v1/sub-probe/frame', document.baseURI, {t})`），收到同源、来自这个 iframe 的 `pandora-sub-probe-done` 消息或 30 秒后移除。用户端自己不 fetch 任何订阅域名；探测与上报在面板下发的探测页里

@@ -22,7 +22,7 @@ type Handler struct {
 // New 构造 Handler。
 func New(svc *service.Service) *Handler { return &Handler{svc: svc} }
 
-// RegisterPublic 门户 /v1 下没有 fleet 的路由。
+// RegisterPublic 用户端 /v1 下没有 fleet 的路由。
 func (h *Handler) RegisterPublic(*gin.RouterGroup, route.Kit) {}
 
 // RegisterRoot 注册 public 根路径下的节点端一键安装（/pdnd/...）。

@@ -270,7 +270,7 @@ func adminPrincipal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// actorFrom 把登录主体转成事件与流水上的操作者（后台 admin、门户 user）。
+// actorFrom 把登录主体转成事件与流水上的操作者（后台 admin、用户端 user）。
 func actorFrom(p authn.Principal) Actor {
 	id := p.UserID
 	if p.Audience == authn.AudienceAdmin {

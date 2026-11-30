@@ -1,11 +1,11 @@
 /**
- * 门户读写压测：登录会话 + 恒定到达率的读场景与可选写场景（续费→支付回调或取消）。
+ * 用户端读写压测：登录会话 + 恒定到达率的读场景与可选写场景（续费→支付回调或取消）。
  *
  * 登录限流：ratelimit.auth_per_min 缺省每 IP 每路由每分钟 10 次；nginx /v1/auth/ 约 12 次/分。
  * 压测前按手册放宽，或用 LOGIN_PACE_MS 放慢 setup 登录。access token 缺省约 15 分钟过期，遇 401 会重登一次。
  *
  * 环境变量：
- *   BASE_URL          门户源，必填
+ *   BASE_URL          用户端源，必填
  *   USERS_CSV         users.csv，缺省 ./users.csv
  *   LOGIN_USERS       setup 登录人数，缺省 200，不超过 csv 行数
  *   WRITE_USERS       前 N 人专用于写场景，缺省 50

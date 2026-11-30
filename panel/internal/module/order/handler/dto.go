@@ -97,7 +97,7 @@ func intOrZero(n *int) int {
 }
 
 // ---------------------------------------------------------------------------
-// 门户：建单
+// 用户端：建单
 // ---------------------------------------------------------------------------
 
 // expectReq 是确认下单时带回的报价金额（分）。
@@ -243,7 +243,7 @@ func topupReply(t service.TopupCreated) (idemsvc.Response, error) {
 }
 
 // ---------------------------------------------------------------------------
-// 门户：报价
+// 用户端：报价
 // ---------------------------------------------------------------------------
 
 // quoteRequest 是 POST /me/checkout/quote。
@@ -415,7 +415,7 @@ func landingsFrom(l service.Landings) landingsResponse {
 }
 
 // ---------------------------------------------------------------------------
-// 门户：支付、取消、查单
+// 用户端：支付、取消、查单
 // ---------------------------------------------------------------------------
 
 // payRequest 是 POST /orders/:id/pay。
@@ -521,7 +521,7 @@ func queryFrom(q service.QueryResult) queryResponse {
 }
 
 // ---------------------------------------------------------------------------
-// 门户：我的订单
+// 用户端：我的订单
 // ---------------------------------------------------------------------------
 
 // myOrderRowResponse 是「我的订单」的一行：前端 zod 里 optional 的字段一律 omitempty。
@@ -562,7 +562,7 @@ type myOrdersResponse struct {
 	Counts myOrderCountsResponse `json:"counts"`
 }
 
-// myOrderItemResponse 是详情里的一条订单行。PlanID、PriceID 让门户「改用余额付」时按同样的套餐与价格档重新下单；充值单为 null。
+// myOrderItemResponse 是详情里的一条订单行。PlanID、PriceID 让用户端「改用余额付」时按同样的套餐与价格档重新下单；充值单为 null。
 type myOrderItemResponse struct {
 	Name       string  `json:"name"`
 	Quantity   int     `json:"quantity"`

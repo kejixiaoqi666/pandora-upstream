@@ -61,7 +61,7 @@ func (r *Repo) ListPlans(ctx context.Context, f PlanFilter) ([]model.Plan, error
 	return plans, nil
 }
 
-// SellablePlans 列出 status='active' 且 current_version_id 非空的套餐，推荐的在前，再按 sort_order, created_at, id 升序（门户目录与下单目标用）。
+// SellablePlans 列出 status='active' 且 current_version_id 非空的套餐，推荐的在前，再按 sort_order, created_at, id 升序（用户端目录与下单目标用）。
 func (r *Repo) SellablePlans(ctx context.Context) ([]model.Plan, error) {
 	var plans []model.Plan
 	err := r.d.Conn(ctx).

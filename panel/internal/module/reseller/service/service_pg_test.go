@@ -193,9 +193,9 @@ func TestApplyApproveFlow(t *testing.T) {
 		t.Fatalf("重复申请应拒绝，got %v", err)
 	}
 
-	// 门户不能审核
+	// 用户端不能审核
 	if err := e.svc.Approve(uctx, app.ID); codeOf(err) != errs.Forbidden {
-		t.Fatalf("门户会话审核应 403，got %v", err)
+		t.Fatalf("用户端会话审核应 403，got %v", err)
 	}
 	actx := asAdmin(e.ctx, admin)
 	page, err := e.svc.AdminApplications(actx, AppPending, 20, 0)

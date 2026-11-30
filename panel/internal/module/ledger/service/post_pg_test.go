@@ -73,7 +73,7 @@ func TestPostActorFromContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	if kind != "user" || !actorID.Valid || actorID.String != uid.String() {
-		t.Fatalf("门户用户 actor 不对: %s %v", kind, actorID)
+		t.Fatalf("用户端用户 actor 不对: %s %v", kind, actorID)
 	}
 
 	admin := uuid.New()

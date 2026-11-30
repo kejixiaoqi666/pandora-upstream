@@ -71,7 +71,7 @@ func (s *Service) Mail(ctx context.Context) (Mail, error) {
 	return m, nil
 }
 
-// MailConfigured 判断发信配置是否齐全（不解封口令，供门户高频调用）。
+// MailConfigured 判断发信配置是否齐全（不解封口令，供用户端高频调用）。
 func (s *Service) MailConfigured(ctx context.Context) (bool, error) {
 	keys := []string{keyMailHost, keyMailPort, keyMailFromAddress}
 	vals, err := s.store.Values(ctx, keys)

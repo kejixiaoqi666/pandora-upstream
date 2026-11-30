@@ -106,18 +106,18 @@ describe('quick-login tokens', () => {
   })
 
   it('accepts a pasted link or a bare token, rejects junk', () => {
-    expect(quickLoginTokenFromInput(`https://portal.example/#/quick-login/${token}`)).toBe(token)
+    expect(quickLoginTokenFromInput(`https://customer.example/#/quick-login/${token}`)).toBe(token)
     expect(quickLoginTokenFromInput(`  ${token} `)).toBe(token)
-    expect(quickLoginTokenFromInput('https://portal.example/q/abc')).toBeNull()
+    expect(quickLoginTokenFromInput('https://customer.example/q/abc')).toBeNull()
     expect(quickLoginTokenFromInput('not a token!')).toBeNull()
     expect(quickLoginTokenFromInput('')).toBeNull()
   })
 
   it('the link the account page builds is the one the login page reads back (hash form, relative to the entry page)', () => {
-    const link = quickLoginLink(token, 'https://portal.example/#/account?x=1')
-    expect(link).toBe(`https://portal.example/#/quick-login/${token}`)
+    const link = quickLoginLink(token, 'https://customer.example/#/account?x=1')
+    expect(link).toBe(`https://customer.example/#/quick-login/${token}`)
     expect(quickLoginTokenFromInput(link)).toBe(token)
-    expect(quickLoginLink(token, 'https://example.com/portal/index.html#/account')).toBe(`https://example.com/portal/#/quick-login/${token}`)
+    expect(quickLoginLink(token, 'https://example.com/customer/index.html#/account')).toBe(`https://example.com/customer/#/quick-login/${token}`)
   })
 })
 

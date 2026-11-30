@@ -3,20 +3,20 @@ globs:
   - "panel/frontend/src/customer/**"
 ---
 
-# 门户视觉套件（src/customer/kit）
+# 用户端视觉套件（src/customer/kit）
 
-门户 10-16 起按样稿 `panel/frontend/dev/prototype/customer-v5.html`（森林绿，逐页过审）换外观。样稿是目标：写页面时对着样稿的 markup 与 CSS，
+用户端 10-16 起按样稿 `panel/frontend/dev/prototype/customer-v5.html`（森林绿，逐页过审）换外观。样稿是目标：写页面时对着样稿的 markup 与 CSS，
 能用套件的一律用套件，页面自己的 `*.module.css` 只写本页独有的布局与间距。页面只从 `src/customer/kit/index.ts` import（`'../../kit'`）。
 
 ## 什么时候用 kit、什么时候用 ui/
 
 - 外框（`Shell.tsx`）已经画好：左侧窄导航 / 手机底部标签栏、顶部 Logo、内容列（720，`pages.ts` 的 `WIDE_PAGES` 是 1040）、页标题 h1、「‹ 返回」、进场动效、点阵底纹。页面**不要**再包 `.col`、不画 h1、不画 Logo。
   - 标题与返回：`usePageHead(标题, 返回落点)`（`customer/head.tsx`）。
-  - 标题行右侧的控件（样稿 `.h-row`，如选购页的「按时间 / 一次性」）：`<PageHeadAside>…</PageHeadAside>`（`customer/head.tsx`，portal 进外框的插槽）；不要经 usePageHead 传 ReactNode。
-- 按钮：页面一律用 kit 的 `Btn`（能渲染成链接，有 hot 色）。`ui/Button` 经角色令牌在门户里与 `Btn` 同样外观，只在 ui 组件内部出现（`ConfirmModal`、`QueryView` 的重试、`Pager`）或必须用 ui 组件的地方。
+  - 标题行右侧的控件（样稿 `.h-row`，如选购页的「按时间 / 一次性」）：`<PageHeadAside>…</PageHeadAside>`（`customer/head.tsx`，经 createPortal 放进外框的插槽）；不要经 usePageHead 传 ReactNode。
+- 按钮：页面一律用 kit 的 `Btn`（能渲染成链接，有 hot 色）。`ui/Button` 经角色令牌在用户端里与 `Btn` 同样外观，只在 ui 组件内部出现（`ConfirmModal`、`QueryView` 的重试、`Pager`）或必须用 ui 组件的地方。
 - 弹层：kit 的 `Sheet`（= `ui/Modal` + 右上角圆形 ×）。只要「确认 / 取消」两个按钮的简单确认用 `ui/ConfirmModal`。不自己造弹层，不用 `position: fixed` 的 div 冒充。
 - 分段控件（样稿 `.seg`）：`ui/Segmented`（radiogroup，方向键可用）。`size="md"` = `.seg`，`size="sm"` = `.me-theme`；角色令牌已把它变成样稿的样子。选项里要带计数（样稿订单页 `.seg em`）就把 label 写成 ReactNode。
-- 输入框、下拉、开关、复选：`ui/Input` / `TextArea` / `Select` / `Switch` / `Checkbox`，表单字段 `ui` 的 `Field` 写法照旧。门户里输入框 50 高、圆角 14、页面底色（角色令牌）。
+- 输入框、下拉、开关、复选：`ui/Input` / `TextArea` / `Select` / `Switch` / `Checkbox`，表单字段 `ui` 的 `Field` 写法照旧。用户端里输入框 50 高、圆角 14、页面底色（角色令牌）。
 - 底部提示：`ui/useToast`（959 以下自动抬到标签栏上方）。加载、出错、空：`ui/QueryView`、`ui/Skeleton`、`ui/Empty`。
 - 状态小标签（样稿 `.st`）：`ui/Tag`（ok / warn / danger / info / neutral / brand / brandSolid）。档位名胶囊（样稿 `.chip`）：kit 的 `Chip`。
 
@@ -42,7 +42,7 @@ globs:
 | `Chip({ tone='soft' })` | `.chip` `.chip.rec` | 档位名小胶囊（菜单头、「我的」资料卡）；solid = 推荐 |
 | `Avatar({ name, size='sm', solid })` | `.avatar` `.acct .avatar` `.me-card .avatar` | 首字头像 34 / 48 / 52 |
 | `Num({ as })` | `.num` | 展示字体（Courier Prime）数字：金额、流量、尾号 |
-| `Sheet({ open, onClose, title, actions, size=440, dismissible })` | `.sheet` `.sh-card` `.sh-top` `.x` | 弹层，原生 `<dialog>`；遮罩模糊、圆角 26、手机（< 640）贴底；`actions` 放 `Btn`，门户里平分整行 |
+| `Sheet({ open, onClose, title, actions, size=440, dismissible })` | `.sheet` `.sh-card` `.sh-top` `.x` | 弹层，原生 `<dialog>`；遮罩模糊、圆角 26、手机（< 640）贴底；`actions` 放 `Btn`，用户端里平分整行 |
 | `cx(...)` | | 拼 className |
 
 套件之外、样稿里只有一个页面用的类（`.copies`、`.low-tip`、`.plans`、`.pend`、`.tk`、`.au-*` …）写在各页面自己的 module.css 里；第二个页面也要用时再提进 kit，并改本文件。
@@ -81,8 +81,8 @@ key Key01 · desk Computer · phone SmartPhone01 · send Telegram · mail Mail01
 - 断点只有 `max-width: 959px`（手机细节都写在这里）与 `639px`。
 - 动效（rise 进场、进度条）都要在 `prefers-reduced-motion: reduce` 下关掉。
 
-## 角色令牌（ui/ 组件在门户里的样子）
+## 角色令牌（ui/ 组件在用户端里的样子）
 
-`styles/roles.css` 的 `:root[data-app='portal']` 与 `design-tokens.ts` 的 `ROLE_TOKENS` 同源：控件 50 / 38 高、圆角 14、按钮 `--button-*`（渐变、描边、投影、悬停提亮、按下位移）、
+`styles/roles.css` 的 `:root[data-app='customer']` 与 `design-tokens.ts` 的 `ROLE_TOKENS` 同源：控件 50 / 38 高、圆角 14、按钮 `--button-*`（渐变、描边、投影、悬停提亮、按下位移）、
 输入框 `--control-border-color` 与 `--control-bg`、弹窗 `--dialog-*`（圆角 26、标题 18、遮罩模糊、按钮平分）、分段 `--segment-*`、页面底 `--page-bg`。
 后台块的同名键取值让后台外观不变；改这些键要两块、`ROLE_TOKENS` 一起改（`tests/tokens.test.ts`）。

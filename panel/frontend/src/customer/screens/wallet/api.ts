@@ -37,7 +37,7 @@ export const redeemResultSchema = z.object({
   quota_reset: z.boolean().optional(),
   plan_granted: z.string().optional(),
   // Redeem 在 summary 为空时直接报错，成功响应一定是非空数组。服务端的话术里有「订阅」等词，
-  // 门户不直接显示，完成页按选定的用法自己写
+  // 用户端不直接显示，完成页按选定的用法自己写
   summary: z.array(z.string()),
 })
 
@@ -53,7 +53,7 @@ export function useRedeemGift() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: ({ body, key }: { body: RedeemBody; key: string }) => api.post('v1/gift-cards/redeem', redeemResultSchema, { body, idempotencyKey: key }),
-    // 礼品卡改余额、套餐与流量，都没有推送：主动失效整个门户前缀
+    // 礼品卡改余额、套餐与流量，都没有推送：主动失效整个用户端前缀
     onSuccess: () => void client.invalidateQueries({ queryKey: ['customer'] }),
   })
 }

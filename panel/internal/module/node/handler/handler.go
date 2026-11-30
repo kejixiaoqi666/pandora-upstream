@@ -22,7 +22,7 @@ type Handler struct {
 // New 构造 Handler。
 func New(svc *service.Service) *Handler { return &Handler{svc: svc} }
 
-// RegisterPublic 门户 /v1 下没有 node 的路由：独立节点商品列表与购买在 order，我的独立节点与改放在 subscription。
+// RegisterPublic 用户端 /v1 下没有 node 的路由：独立节点商品列表与购买在 order，我的独立节点与改放在 subscription。
 func (h *Handler) RegisterPublic(*gin.RouterGroup, route.Kit) {}
 
 // RegisterAdmin 注册后台路由，各主题在自己的文件里注册。

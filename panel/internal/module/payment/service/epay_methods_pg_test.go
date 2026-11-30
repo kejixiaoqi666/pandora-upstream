@@ -193,7 +193,7 @@ func TestEpayMethodSelection(t *testing.T) {
 		}
 	}
 	if !seen["alipay"] || !seen["wxpay"] || len(seen) != 2 {
-		t.Fatalf("门户可选方式应正好是支付宝与微信: %v", seen)
+		t.Fatalf("用户端可选方式应正好是支付宝与微信: %v", seen)
 	}
 }
 

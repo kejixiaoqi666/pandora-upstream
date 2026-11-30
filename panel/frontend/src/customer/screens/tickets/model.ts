@@ -14,7 +14,7 @@ export function ticketRoute(rest: readonly string[], query: URLSearchParams): Ti
 }
 
 // ---------------------------------------------------------------------------
-// 状态（契约门户-07 列表映射）
+// 状态（契约用户端-07 列表映射）
 // ---------------------------------------------------------------------------
 export function ticketStatus(t: Pick<TicketRow, 'status' | 'closed_reason'>): { label: string; tone: TagTone } {
   if (t.status === 'open') return { label: '处理中', tone: 'warn' }

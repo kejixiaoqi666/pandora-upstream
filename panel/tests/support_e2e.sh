@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 工单端到端（support 模块）：
-#   1. 门户建单、分类推导优先级、校验；后台队列与回复；状态流转（两种状态：open → resolved → 用户追问重开 open → 用户关闭 resolved）。
+#   1. 用户端建单、分类推导优先级、校验；后台队列与回复；状态流转（两种状态：open → resolved → 用户追问重开 open → 用户关闭 resolved）。
 #   2. 内部备注与指派已删除：回复带 internal_note 回 400，assign 路由 404。
 #   3. 越权隔离（他人工单 404）；SLA 首次响应超时升级（含 worker 可能抢先扫描的幂等）；未结工单上限 5；审计。
 #

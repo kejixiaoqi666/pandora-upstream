@@ -266,7 +266,7 @@ type ProviderWriteResult struct {
 	CredentialsChanged bool
 }
 
-// PaymentMethod 是门户可选的一种支付方式；Method 为空串表示交给渠道决定。
+// PaymentMethod 是用户端可选的一种支付方式；Method 为空串表示交给渠道决定。
 type PaymentMethod struct {
 	Provider    string
 	DisplayName string
@@ -455,7 +455,7 @@ var (
 	ErrPaymentReused = errs.Newf(errs.Conflict, "凭证号已用于其他订单")
 )
 
-// errBelowMethodMinimum 是应付低于所选渠道的最低额：换一种付款方式还能付，所以用独立码（门户对普通 409 会当成「被新的发起取代」去重试）。
+// errBelowMethodMinimum 是应付低于所选渠道的最低额：换一种付款方式还能付，所以用独立码（用户端对普通 409 会当成「被新的发起取代」去重试）。
 func errBelowMethodMinimum(min decimal.Decimal) error {
 	return errs.Newf(errs.BelowMethodMinimum, fmt.Sprintf("这个付款方式最低付 ¥%s，请换一种付款方式", min.StringFixed(2)))
 }

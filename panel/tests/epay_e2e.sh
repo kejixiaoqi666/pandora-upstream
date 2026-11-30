@@ -95,7 +95,7 @@ trap cleanup EXIT
 sec "0. 前置：环境、渠道与可服务套餐"
 #-------------------------------------------------------------------------------
 ready=$(code --max-time 5 "$PUB/readyz")
-[ "$ready" = "200" ] && ok "门户 readyz 200" || bad "门户 readyz" "HTTP ${ready}"
+[ "$ready" = "200" ] && ok "用户端 readyz 200" || bad "用户端 readyz" "HTTP ${ready}"
 
 admin_login && ok "后台管理员已登录" || { bad "后台登录失败" ""; exit 1; }
 

@@ -341,7 +341,7 @@ func TestAdminLoginShape(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
 	}
-	// 后台不分权限：登录响应与门户同形，不带 permissions
+	// 后台不分权限：登录响应与用户端同形，不带 permissions
 	m := assertKeys(t, rec.Body.Bytes(), "access_token", "token_type", "expires_in", "user_id")
 	if string(m["token_type"]) != `"Bearer"` || string(m["user_id"]) != `"`+uid.String()+`"` {
 		t.Fatalf("body %s", rec.Body.String())

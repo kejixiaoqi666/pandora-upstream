@@ -6,7 +6,7 @@ import { captchaConfigSchema } from '../ui/Captcha'
 export const siteConfigSchema = z.object({
   registration_mode: z.enum(['closed', 'invite_only', 'open']),
   email_verification: z.boolean(),
-  /** 找回密码开没开：没配邮件服务时为 false，门户隐藏「忘记密码」 */
+  /** 找回密码开没开：没配邮件服务时为 false，用户端隐藏「忘记密码」 */
   password_reset: z.boolean(),
 })
 
@@ -39,7 +39,7 @@ export const meSchema = z.object({
   status: z.string(),
   created_at: z.string(),
 })
-// 余额与流水（契约门户-05）：外框只读 balance，钱包页读 history，同键一份全字段
+// 余额与流水（契约用户端-05）：外框只读 balance，钱包页读 history，同键一份全字段
 export const balanceSchema = z.object({
   balance: z.number().int(),
   history: z.array(z.object({ kind: z.string(), delta: z.number().int(), memo: z.string(), at: z.string() })),
@@ -96,8 +96,8 @@ export function useBalance() {
 
 // ---------------------------------------------------------------------------
 // GET v1/me/subscriptions：外框的套餐徽标与概览、我的套餐、选购、确认页共用一个查询键和一份
-// 完整 schema（契约门户-02，含修订 R53–R62 的扩展字段与购买模型设计稿 2.9），各处经 select 取自己
-// 要的部分，所以缓存里始终是全字段、整个门户只发一次请求。字段与 Go 的 mySubscriptionView / myQuotaView
+// 完整 schema（契约用户端-02，含修订 R53–R62 的扩展字段与购买模型设计稿 2.9），各处经 select 取自己
+// 要的部分，所以缓存里始终是全字段、整个用户端只发一次请求。字段与 Go 的 mySubscriptionView / myQuotaView
 // 一一对应：都没有 omitempty，指针字段（设备上限、周期末、下次重置、续费价、备注名、续到哪天）为 null 而不缺席。
 // ---------------------------------------------------------------------------
 export { subscriptionSchema, subscriptionsSchema, type Subscription } from './subscription-schema'
@@ -121,7 +121,7 @@ function renewableExpired(subs: readonly Subscription[]): Subscription[] {
 }
 
 /**
- * 契约门户-01：多条订阅时展示生效订阅中 current_period_end 最晚的一条；外框徽标、概览、选购页都按它。
+ * 契约用户端-01：多条订阅时展示生效订阅中 current_period_end 最晚的一条；外框徽标、概览、选购页都按它。
  * 没有生效订阅时回落到最近一条能原地续费的已过期订阅：显示「已过期」与续费，买同套餐走续费、
  * 别的套餐走改套餐，链接不变。
  */
@@ -147,13 +147,13 @@ export function useActivePlanName(): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// GET v1/me/commission（契约门户-06，含修订 R69）：外框头像菜单读可用佣金，邀请返利页读全部，
+// GET v1/me/commission（契约用户端-06，含修订 R69）：外框头像菜单读可用佣金，邀请返利页读全部，
 // 同键一份全字段。可用额按 5.A D-F-1 已统一为「账本余额 − 在途提现」，转余额与提现同一口径。
 // R69 的 paid_invitees / total_earned / transfers 已上线且必回（Go 无 omitempty）。
 // 三个列表 Go 端都以空切片初始化，没有记录时是 []，不是 null。
 // ---------------------------------------------------------------------------
 // 状态集合与 Go 一致（commission/service/types.go）：条目 pending / available / voided，提现 requested / approved / rejected / paid。
-// under_review：待复核的冻结中条目，门户显示「审核中」；tx_hash：只有 USDT 提现已打款时非空（链上交易哈希），其余为空串。
+// under_review：待复核的冻结中条目，用户端显示「审核中」；tx_hash：只有 USDT 提现已打款时非空（链上交易哈希），其余为空串。
 const COMMISSION_SCOPES = ['every_order', 'first_order'] as const
 const COMMISSION_ENTRY_STATUSES = ['pending', 'available', 'voided'] as const
 const WITHDRAWAL_STATUSES = ['requested', 'approved', 'rejected', 'paid'] as const

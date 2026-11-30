@@ -2,7 +2,7 @@ import { expireOrderSql, newUser, setBalance, sql } from './api.ts'
 import { appArticles, backToSubs, card, expect, go, openCard, happened, monthsLater, nav, narrowShot, openCustomer, payByCashier, planCard, step, tailOf, test, text, submit } from './fixtures.ts'
 
 // ============================================================================
-//  门户 A 组（A0–A4）：新购走渠道付、另买一份（不起名被拦、同款提示续费、起名）、
+//  用户端 A 组（A0–A4）：新购走渠道付、另买一份（不起名被拦、同款提示续费、起名）、
 //  续费余额够。一个用户从头走到尾，和真人一样一步接一步（10-16 起没有流量包，一次性套餐见 customer-once.spec.ts）
 // ============================================================================
 

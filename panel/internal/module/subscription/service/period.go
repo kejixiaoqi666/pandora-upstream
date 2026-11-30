@@ -140,7 +140,7 @@ func NextCycleEnd(start, subEnd time.Time, interval string, count int) time.Time
 	return next
 }
 
-// RenewUntil 算门户「续一期到哪天」：没到期从到期接，否则从 now 起。
+// RenewUntil 算用户端「续一期到哪天」：没到期从到期接，否则从 now 起。
 func RenewUntil(periodEnd, now time.Time, interval string, count int) time.Time {
 	base := now
 	if periodEnd.After(now) {

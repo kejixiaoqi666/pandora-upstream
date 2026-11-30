@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// LockUserPurchases 拿本人的建单咨询锁（事务级，提交或回滚时释放）：开了购买限制时门户建单先拿它，
+// LockUserPurchases 拿本人的建单咨询锁（事务级，提交或回滚时释放）：开了购买限制时用户端建单先拿它，
 // 同一用户并发建单时排队，计数与插单之间不会被另一张插进来。
 func (r *Repo) LockUserPurchases(ctx context.Context, userID uuid.UUID) error {
 	return mapErr(r.d.Conn(ctx).Exec(

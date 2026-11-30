@@ -101,11 +101,11 @@ test('C2：待支付低于最低额，改用赠送', async ({ browser, world }) 
     const toast = await seen(page, /已赠送开通，已新开一份订阅/)
     const customer = await openCustomer(browser, u)
     await expect(card(customer, mini.name)).toBeVisible()
-    return `点「改用赠送」后结算方式变成赠送，「赠送开通」；提示「${toast}」；门户我的套餐有${mini.name}`
+    return `点「改用赠送」后结算方式变成赠送，「赠送开通」；提示「${toast}」；用户端我的套餐有${mini.name}`
   })
 })
 
-test('C3：后台待支付，用户在门户付', async ({ browser, world }) => {
+test('C3：后台待支付，用户在用户端付', async ({ browser, world }) => {
   const { std } = world.plans
   const u = await newUser('c3')
   const page = await openAdmin(browser)
@@ -133,7 +133,7 @@ test('C3：后台待支付，用户在门户付', async ({ browser, world }) => 
     const ok = await text(modal.getByText(/已开通，有效期至/))
     await modal.getByRole('button', { name: '完成' }).click()
     await expect(card(customer, std.name)).toBeVisible()
-    return `后台「${toast}」；门户订单页「${row}」→ 去支付 → 支付宝；${paid}；弹窗「${ok}」；我的套餐有${std.name}`
+    return `后台「${toast}」；用户端订单页「${row}」→ 去支付 → 支付宝；${paid}；弹窗「${ok}」；我的套餐有${std.name}`
   })
 })
 
@@ -152,6 +152,6 @@ test('C4：后台线下已收款', async ({ browser, world }) => {
     const toast = await seen(page, /已按线下收款入账，已新开一份订阅/)
     const customer = await openCustomer(browser, u)
     await expect(card(customer, basic.name)).toBeVisible()
-    return `填凭证号后「入账并开通」；提示「${toast}」；门户我的套餐有${basic.name}`
+    return `填凭证号后「入账并开通」；提示「${toast}」；用户端我的套餐有${basic.name}`
   })
 })

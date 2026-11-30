@@ -23,7 +23,7 @@ var (
 )
 
 // 首屏预算（未压缩字节）：登录页会下载的 JS / CSS；外框与各页面走懒加载分包，不算在内。
-// 2026-10-20 实测后台 JS 383974 / CSS 27853，门户 JS 423494 / CSS 124375（其中约 95KB 是展示字体的 @font-face）；
+// 2026-10-20 实测后台 JS 383974 / CSS 27853，用户端 JS 423494 / CSS 124375（其中约 95KB 是展示字体的 @font-face）；
 // 两边 JS 的大头都是 react-dom、zod、query-core 这层底座。超了先看是不是有模块被静态 import 进了登录路径。
 var firstScreenBudget = map[string]struct{ js, css int64 }{
 	"admin":    {js: 400_000, css: 40_000},

@@ -5,7 +5,7 @@ export const DOWNLOADS_MAX = 24
 export const DOWNLOAD_NAME_MAX = 40
 export const DOWNLOAD_URL_MAX = 500
 
-/** 系统：值与门户 `Device`（customer/screens/common/clients.ts）同值，也是后端 downloadPlatforms */
+/** 系统：值与用户端 `Device`（customer/screens/common/clients.ts）同值，也是后端 downloadPlatforms */
 export const DOWNLOAD_PLATFORMS = [
   { value: 'ios', label: 'iPhone / iPad' },
   { value: 'android', label: '安卓' },
@@ -84,5 +84,5 @@ export function validateDownloads(apps: readonly DownloadApp[]): Record<string, 
   return errs
 }
 
-/** 名字常填 App 的叫法，给门户按名字对上推荐的 App 用（clients.ts 的 CLIENTS）；这里只给输入框的提示 */
+/** 名字常填 App 的叫法，给用户端按名字对上推荐的 App 用（clients.ts 的 CLIENTS）；这里只给输入框的提示 */
 export const DOWNLOAD_NAME_HINT = '填 App 的名字，如 Shadowrocket、Clash Verge；和用户端推荐列表里的名字一致时，下载按钮会出现在那一行'

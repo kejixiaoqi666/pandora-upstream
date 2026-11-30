@@ -7,7 +7,7 @@ package service
 //   - tickets 的新建与每次更新 → tickets.changed，推给工单主人（tickets.user_id）与管理端；
 //   - ticket_messages 的新消息 → tickets.changed：公开消息同上，推给工单主人而不是消息作者
 //     （客服回复时作者是客服，迁移 00022 就是为这个把消息表从触发器里摘掉的）；
-//   - 用户或客服的每条新回复另发 ticket.updated（只推工单主人的频道），门户工单详情据此刷新。
+//   - 用户或客服的每条新回复另发 ticket.updated（只推工单主人的频道），用户端工单详情据此刷新。
 
 import (
 	"context"

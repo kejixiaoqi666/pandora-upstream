@@ -124,7 +124,7 @@ func (s *Service) MyInviteCodes(ctx context.Context, userID uuid.UUID) (MyInvite
 	}, nil
 }
 
-// CreateInviteCode 门户用户再生成一个邀请码；active 的已到上限回 409。
+// CreateInviteCode 用户端用户再生成一个邀请码；active 的已到上限回 409。
 func (s *Service) CreateInviteCode(ctx context.Context, userID uuid.UUID) (InviteCodeView, error) {
 	cfg, err := s.settings.Signup(ctx)
 	if err != nil {

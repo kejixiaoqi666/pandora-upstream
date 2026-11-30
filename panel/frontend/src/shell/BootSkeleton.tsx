@@ -1,4 +1,4 @@
-/** 后台外框剪影（侧栏品牌与搜索 + 导航行，主区标题 + 五格指标 + 趋势与列表卡），与 admin/index.html 里静态放的那份同形（样式在 styles/boot.css）；门户里这个节点不显示。 */
+/** 后台外框剪影（侧栏品牌与搜索 + 导航行，主区标题 + 五格指标 + 趋势与列表卡），与 admin/index.html 里静态放的那份同形（样式在 styles/boot.css）；用户端里这个节点不显示。 */
 export function BootSkeleton({ label }: { label: string }) {
   return (
     <div className="boot-skel" data-on="" role="status" aria-label={label}>

@@ -1,4 +1,4 @@
-// Package handler 是 order 模块的 HTTP 层：门户报价、下单（含换套餐、叠加）、支付、取消、查单与我的订单；
+// Package handler 是 order 模块的 HTTP 层：用户端报价、下单（含换套餐、叠加）、支付、取消、查单与我的订单；
 // 后台订单列表、详情、取消、标记已支付、查单与人工开单。
 package handler
 
@@ -64,10 +64,10 @@ const (
 // SwitchCheckout 是下单与支付的功能开关；取消、查单、我的订单不受它管。
 const SwitchCheckout = "billing.checkout"
 
-// PayPerMinute 是门户发起支付每个账号每分钟的上限（加密货币渠道每次都要去渠道建发票）。
+// PayPerMinute 是用户端发起支付每个账号每分钟的上限（加密货币渠道每次都要去渠道建发票）。
 const PayPerMinute = 10
 
-// QueryPerMinute 是门户查单每个账号每分钟的上限（每查一次都要打渠道接口）。
+// QueryPerMinute 是用户端查单每个账号每分钟的上限（每查一次都要打渠道接口）。
 const QueryPerMinute = 6
 
 // 列表分页口径。
@@ -86,7 +86,7 @@ type Handler struct {
 // New 构造 Handler；lim 为 nil 时查单不限流（只用于测试）。
 func New(svc Service, lim *ratelimit.Limiter) *Handler { return &Handler{svc: svc, lim: lim} }
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	checkout := k.Switch(SwitchCheckout)
 	v1.POST("/orders", k.RequireAuth, checkout, k.Idempotency(ScopeOrderCreate), h.createOrder)

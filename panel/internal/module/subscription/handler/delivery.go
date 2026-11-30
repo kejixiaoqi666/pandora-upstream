@@ -19,7 +19,7 @@ import (
 // maxRevealReason 是后台复制订阅链接时选填原因的最多字数（与审计原因同上限）。
 const maxRevealReason = 200
 
-// mySubscriptionLinks 是门户订阅链接列表。
+// mySubscriptionLinks 是用户端订阅链接列表。
 func (h *Handler) mySubscriptionLinks(c *gin.Context) {
 	links, err := h.svc.MyLinks(c.Request.Context())
 	if err != nil {
@@ -29,7 +29,7 @@ func (h *Handler) mySubscriptionLinks(c *gin.Context) {
 	httpx.OK(c, toLinksResponse(links))
 }
 
-// rotateSubscriptionLink 是门户换链接：旧链接立即失效，回新链接。
+// rotateSubscriptionLink 是用户端换链接：旧链接立即失效，回新链接。
 func (h *Handler) rotateSubscriptionLink(c *gin.Context) {
 	id, ok := subID(c)
 	if !ok {
@@ -43,7 +43,7 @@ func (h *Handler) rotateSubscriptionLink(c *gin.Context) {
 	httpx.OK(c, rotateLinkResponse{URL: url})
 }
 
-// mySubscriptionNodes 是门户线路预览（只有名称、协议与倍率）。
+// mySubscriptionNodes 是用户端线路预览（只有名称、协议与倍率）。
 func (h *Handler) mySubscriptionNodes(c *gin.Context) {
 	id, ok := subID(c)
 	if !ok {
@@ -58,7 +58,7 @@ func (h *Handler) mySubscriptionNodes(c *gin.Context) {
 	httpx.OK(c, toNodesResponse(nodes))
 }
 
-// mySubscriptionUsage 是门户按日用量；days 不传时由 service 取缺省窗口。
+// mySubscriptionUsage 是用户端按日用量；days 不传时由 service 取缺省窗口。
 func (h *Handler) mySubscriptionUsage(c *gin.Context) {
 	id, ok := subID(c)
 	if !ok {
@@ -127,7 +127,7 @@ func (h *Handler) adminRevealLink(c *gin.Context) {
 	httpx.OK(c, adminRevealResponse{UserEmail: res.UserEmail, URL: res.URL})
 }
 
-// 门户换链接的限频（用户 2026-10-07 定，按份）：每份两次之间至少 10 分钟、每份每天 5 次；另按账号每天 20 次兜底
+// 用户端换链接的限频（用户 2026-10-07 定，按份）：每份两次之间至少 10 分钟、每份每天 5 次；另按账号每天 20 次兜底
 // （每次换链接都触发节点名单重算）。5 与 20 是产品规则里的严格上限，用固定窗口计数（GCRA 一天里最多约 2n−1 次）。
 // 被前面的维度拦下就不再检查后面的维度。后台替用户换不限频（有审计）。
 var rotateRules = []struct {

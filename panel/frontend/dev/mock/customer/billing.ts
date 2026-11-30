@@ -247,7 +247,7 @@ export function swapPlan(sub: SubFixture, plan: CatalogPlan, price: CatalogPrice
   delete sub.oldUsage
 }
 
-/** 余额变动一律记流水（契约门户-05 history 的 kind 取值） */
+/** 余额变动一律记流水（契约用户端-05 history 的 kind 取值） */
 export function moveBalance(state: CustomerState, kind: string, delta: number, memo: string) {
   state.balance += delta
   state.ledger.unshift({ kind, delta, memo, at: new Date().toISOString() })
@@ -296,7 +296,7 @@ export function assertNoPendingReset(state: CustomerState, subId: string) {
 }
 
 // ---------------------------------------------------------------------------
-// 订单读形状（契约门户-04，含修订 R32、R69）；legacy 场景去掉 Go 带 omitempty 的可缺席字段
+// 订单读形状（契约用户端-04，含修订 R32、R69）；legacy 场景去掉 Go 带 omitempty 的可缺席字段
 // （周期、支付方式、优惠码、有效期至），无 omitempty 的 item_name / provider_name 恒在
 // ---------------------------------------------------------------------------
 const OPEN = new Set(['pending_payment'])

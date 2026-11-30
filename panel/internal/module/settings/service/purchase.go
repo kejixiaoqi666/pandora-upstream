@@ -1,4 +1,4 @@
-// 购买限制设置：仅约束门户用户自助下单（未支付订单数、订阅数上限）。
+// 购买限制设置：仅约束用户端用户自助下单（未支付订单数、订阅数上限）。
 // 后台人工开单与礼品卡兑换不受限；每次现查库，改了下一单即生效。
 package service
 
@@ -22,7 +22,7 @@ const (
 
 var purchaseKeys = []string{keyPurchaseMaxUnpaidOrders, keyPurchaseMaxSubscriptions}
 
-// PurchaseLimits 是门户购买限制。
+// PurchaseLimits 是用户端购买限制。
 type PurchaseLimits struct {
 	MaxUnpaidOrders  int // 每人同时未支付订单上限，0 = 不限
 	MaxSubscriptions int // 每人订阅数上限，0 = 不限

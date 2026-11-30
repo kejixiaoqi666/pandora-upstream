@@ -162,7 +162,7 @@ func TestManualOrderChange(t *testing.T) {
 }
 
 // 人工单原因与结算方式校验：去掉首尾空白后不足 5 个字、超过 500 字回 422；balance 与未知结算方式 422；
-// offline 不带凭证号 422；门户主体 403；用户不存在 404。库里的 CHECK 兜住绕过 service 的写入。
+// offline 不带凭证号 422；用户端主体 403；用户不存在 404。库里的 CHECK 兜住绕过 service 的写入。
 func TestManualOrderValidation(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx)
@@ -192,7 +192,7 @@ func TestManualOrderValidation(t *testing.T) {
 		}
 	}
 	if _, err := e.svc.CreateManualOrder(asUser(ctx, admin), in(manualReason, "", "")); codeOf(err) != errs.Forbidden {
-		t.Fatalf("门户主体应 403，得到 %v", err)
+		t.Fatalf("用户端主体应 403，得到 %v", err)
 	}
 	ghost := in(manualReason, "", "")
 	ghost.UserID = uuid.New()

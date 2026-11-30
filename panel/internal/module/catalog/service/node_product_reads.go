@@ -1,6 +1,6 @@
 package service
 
-// 独立节点商品的读：后台与门户列表共用的商品视图，以及给 order（下单取价、付款时查下架）与 subscription（改绑看套餐）的口。
+// 独立节点商品的读：后台与用户端列表共用的商品视图，以及给 order（下单取价、付款时查下架）与 subscription（改绑看套餐）的口。
 // 节点事实（名字、退役、售卖开关）属 node，经 SaleNodes 端口批量取，不连 nodes 表。
 
 import (
@@ -51,7 +51,7 @@ type NodeProductPrice struct {
 	Status        string
 }
 
-// NodeProduct 是一个独立节点商品（后台与门户列表共用）。
+// NodeProduct 是一个独立节点商品（后台与用户端列表共用）。
 type NodeProduct struct {
 	ID       uuid.UUID
 	PlanID   *uuid.UUID
@@ -177,7 +177,7 @@ func (s *Service) NodeProduct(ctx context.Context, id uuid.UUID) (NodeProduct, e
 }
 
 // NodeProductOffer 按价格档取商品与这一档，并核对能卖：价格档不存在回 NotFound；商品下架、这一档归档或节点不能卖了回
-// 带 fields.reason = price_gone 的 409（门户据此重新报价）。lock 为真时锁商品行（建单事务里用）。
+// 带 fields.reason = price_gone 的 409（用户端据此重新报价）。lock 为真时锁商品行（建单事务里用）。
 // 买家能不能买（套餐资格、持有情况、新购 / 续费开关）由 order 判。
 func (s *Service) NodeProductOffer(ctx context.Context, priceID uuid.UUID, lock bool) (NodeOffer, error) {
 	l := repo.NoLock

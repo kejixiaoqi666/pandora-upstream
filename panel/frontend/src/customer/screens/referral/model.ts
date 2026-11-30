@@ -10,7 +10,7 @@ import type { Commission } from '../../queries'
 import { shortDate } from '../common/traffic'
 import type { Invite, InviteCode } from './api'
 
-/** 契约门户-06：/r/CODE 会撞 public 网关根下的订阅通配，邀请链接用查询串 */
+/** 契约用户端-06：/r/CODE 会撞 public 网关根下的订阅通配，邀请链接用查询串 */
 export const inviteLink = (code: string, origin: string) => `${origin}/?invite=${encodeURIComponent(code)}`
 
 /** 万分比转百分比文字，去掉多余的 0（如 1000 → '10'，500 → '5'，495 → '4.95'，1250 → '12.5'） */

@@ -101,10 +101,10 @@ type Service struct {
 
 	loginCaptcha MailLinkCaptcha
 
-	observer LoginObserver // 可选：门户登录成功后通知防御中心记来源，nil 时不记
+	observer LoginObserver // 可选：用户端登录成功后通知防御中心记来源，nil 时不记
 }
 
-// LoginObserver 在门户登录成功后收到通知（防御中心记登录来源）；来源 IP 在 ctx 的请求信息里。
+// LoginObserver 在用户端登录成功后收到通知（防御中心记登录来源）；来源 IP 在 ctx 的请求信息里。
 type LoginObserver interface {
 	NoteLogin(ctx context.Context, userID uuid.UUID)
 }
@@ -147,7 +147,7 @@ type Tokens struct {
 	SecondFactorExpiresIn int // 秒
 }
 
-// SessionInfo 是门户「我的登录设备」的一行。
+// SessionInfo 是用户端「我的登录设备」的一行。
 type SessionInfo struct {
 	ID         string
 	Current    bool
@@ -179,8 +179,8 @@ type AdminSummary struct {
 	CreatedAt time.Time
 }
 
-// 对外的固定错误。口令错、用户不存在、登后台的不是管理员、管理账号登门户一律 errInvalidCredentials（IAM-006，
-// 用户 11-30 定门户也恢复统一提示）；停用账号口令对了回 errAccountDisabled。
+// 对外的固定错误。口令错、用户不存在、登后台的不是管理员、管理账号登用户端一律 errInvalidCredentials（IAM-006，
+// 用户 11-30 定用户端也恢复统一提示）；停用账号口令对了回 errAccountDisabled。
 var (
 	errInvalidCredentials = errs.Newf(errs.Unauthorized, "邮箱或密码不正确")
 	errSessionInvalid     = errs.New(errs.Unauthorized)
@@ -207,7 +207,7 @@ func (s *Service) sessionTTL(audience string) time.Duration {
 	return s.cfg.PublicSessionTTL
 }
 
-// idleTimeout 返回某个域的空闲超时；门户没有（0）。
+// idleTimeout 返回某个域的空闲超时；用户端没有（0）。
 func (s *Service) idleTimeout(audience string) time.Duration {
 	if audience == authn.AudienceAdmin {
 		return s.cfg.AdminIdleTimeout

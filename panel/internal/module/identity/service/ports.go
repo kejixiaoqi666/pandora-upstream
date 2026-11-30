@@ -37,7 +37,7 @@ type VerificationMailer interface {
 }
 
 // StaffGuard 由 auth 实现（管理员名单归 auth）。后台不分角色，管理员之间对等；identity 用它做两件事：
-// 管理员的口令至少 12 位；管理员不能走门户的自助找回密码。
+// 管理员的口令至少 12 位；管理员不能走用户端的自助找回密码。
 type StaffGuard interface {
 	// IsStaff 报告用户是否在管理员名单里（不看账号状态，口令策略宁可多要求几位）。
 	IsStaff(ctx context.Context, userID uuid.UUID) (bool, error)

@@ -40,7 +40,7 @@ func failureKey(uid uuid.UUID, emailHash string) string {
 	return "lf:" + emailHash
 }
 
-// Login 校验邮箱与口令并建立会话（门户或后台）。失败计数先占名额再验：
+// Login 校验邮箱与口令并建立会话（用户端或后台）。失败计数先占名额再验：
 // 窗口内第 11 次起直接 429（口令对也拒）；成功清零；没有结论的结果退回名额。
 func (s *Service) Login(ctx context.Context, audience, email, password string) (Tokens, error) {
 	if s.issuer(audience) == nil {
@@ -91,7 +91,7 @@ func (s *Service) Login(ctx context.Context, audience, email, password string) (
 }
 
 // login 是名额占好之后的登录本体。counted 为 true 表示这是一次算数的凭据失败（口令错、账号不存在、
-// 停用、登后台的不是管理员、后台人员登门户；停用账号口令对时对外回 errAccountDisabled（后台只对管理员））；
+// 停用、登后台的不是管理员、后台人员登用户端；停用账号口令对时对外回 errAccountDisabled（后台只对管理员））；
 // 其余错误（故障等）由调用方退回名额。
 func (s *Service) login(ctx context.Context, audience, email, password, eh string, uid0 uuid.UUID) (Tokens, bool, error) {
 	now := s.now()
@@ -125,7 +125,7 @@ func (s *Service) login(ctx context.Context, audience, email, password, eh strin
 			s.loginFailed(ctx, audience, eh, knownUID, reasonAccountInactive)
 			return Tokens{}, true, disabled
 		case errors.Is(err, identitysvc.ErrInvalidCredentials):
-			// IAM-006：邮箱不存在与口令错对外完全一样（门户、后台都是），不透露邮箱注册了没有
+			// IAM-006：邮箱不存在与口令错对外完全一样（用户端、后台都是），不透露邮箱注册了没有
 			s.loginFailed(ctx, audience, eh, knownUID, reasonInvalidCredentials)
 			return Tokens{}, true, errInvalidCredentials
 		default:
@@ -162,7 +162,7 @@ func (s *Service) login(ctx context.Context, audience, email, password, eh strin
 		}
 	} else if admin {
 		s.loginFailed(ctx, audience, eh, knownUID, reasonStaffCustomer)
-		// 门户上管理账号与口令错一样回（也占失败名额），不透露这是管理账号；审计里仍记 staff_portal_blocked 供排查
+		// 用户端上管理账号与口令错一样回（也占失败名额），不透露这是管理账号；审计里仍记 staff_portal_blocked 供排查
 		return Tokens{}, true, errInvalidCredentials
 	}
 
@@ -229,7 +229,7 @@ func (s *Service) login(ctx context.Context, audience, email, password, eh strin
 	}, false, nil
 }
 
-// disabledLoginError 是停用账号口令正确时回给登录方的错误：门户一律 errAccountDisabled；
+// disabledLoginError 是停用账号口令正确时回给登录方的错误：用户端一律 errAccountDisabled；
 // 后台入口只有管理员名单里的人才回 errAccountDisabled，其余回 errInvalidCredentials（与口令错、不是管理员相同）。
 func (s *Service) disabledLoginError(ctx context.Context, audience string, uid *uuid.UUID) (reply, err error) {
 	if audience != authn.AudienceAdmin {
@@ -257,7 +257,7 @@ func (s *Service) ClearLoginFailures(ctx context.Context, userID uuid.UUID) erro
 }
 
 // loginFailed 写登录失败审计（anonymous：不传 ActorID 与 Audience，被撞账号放 ResourceID，audience 放 Data）。
-// 同一邮箱或同一 IP 在窗口内只记一条；后台人员登门户每次都记。
+// 同一邮箱或同一 IP 在窗口内只记一条；后台人员登用户端每次都记。
 func (s *Service) loginFailed(ctx context.Context, aud, emailHash string, uid *uuid.UUID, reason string) {
 	if reason != reasonStaffCustomer {
 		keys := []string{"lfa:em:" + aud + ":" + emailHash}
@@ -290,7 +290,7 @@ func (s *Service) loginFailed(ctx context.Context, aud, emailHash string, uid *u
 	}
 }
 
-// ConsumeQuickLogin 消费门户快捷登录令牌并签发新会话。
+// ConsumeQuickLogin 消费用户端快捷登录令牌并签发新会话。
 func (s *Service) ConsumeQuickLogin(ctx context.Context, token string) (Tokens, error) {
 	if token == "" || len(token) > 128 {
 		return Tokens{}, errQuickLoginInvalid

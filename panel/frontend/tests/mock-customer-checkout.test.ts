@@ -142,7 +142,7 @@ describe('mock api · customer checkout (purchase model)', () => {
   })
 
   it('订单详情的 subscription_id：新买的履约后是新开的那份；续费建单时就指向原来那份（与 Go 同口径）', async () => {
-    // Go 无 omitempty：恒在，没有时为 null（门户 orderDetailSchema 的 nullable）
+    // Go 无 omitempty：恒在，没有时为 null（用户端 orderDetailSchema 的 nullable）
     const detail = async (id: string) => ((await (await call('GET', `/v1/orders/${id}`)).json()) as { order: { subscription_id: string | null } }).order
     await scenario('proto-s7b')
     const [mine] = (await subs()).subscriptions
@@ -180,7 +180,7 @@ describe('mock api · customer checkout (purchase model)', () => {
     const pending = (await again.json()) as { error: { code: string; fields: Record<string, string> } }
     expect(pending.error.code).toBe('order_pending')
     expect(pending.error.fields.order_id).toMatch(/^[0-9a-f-]{36}$/)
-    // 与 Go quoteNewTx 一致：报价阶段就拦，带同一张单（门户确认页按码给「取消它 / 去付款」）
+    // 与 Go quoteNewTx 一致：报价阶段就拦，带同一张单（用户端确认页按码给「取消它 / 去付款」）
     const quoted = await call('POST', '/v1/me/checkout/quote', { action: 'new', plan_id: STD, new_copy: true })
     const qb = (await quoted.json()) as { error: { code: string; fields: Record<string, string> } }
     expect([quoted.status, qb.error.code, qb.error.fields.order_id]).toEqual([409, 'order_pending', pending.error.fields.order_id])

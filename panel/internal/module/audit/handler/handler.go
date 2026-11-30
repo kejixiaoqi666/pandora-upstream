@@ -27,7 +27,7 @@ type Handler struct{ svc Service }
 // New 构造审计 handler。
 func New(svc Service) *Handler { return &Handler{svc: svc} }
 
-// RegisterPublic 门户无审计接口。
+// RegisterPublic 用户端无审计接口。
 func (h *Handler) RegisterPublic(_ *gin.RouterGroup, _ route.Kit) {}
 
 // RegisterAdmin 挂后台 /v1/audit 路由。

@@ -38,7 +38,7 @@ func TestLoginTwoFactorChallenge(t *testing.T) {
 		t.Fatalf("错码应拒：%v", err)
 	}
 	if _, err := h.S.CompleteSecondFactor(ctx, authn.AudienceAdmin, tok.SecondFactor, "246810"); !errors.Is(err, errSecondFactorExpired) {
-		t.Fatalf("门户的凭证拿到后台用应拒：%v", err)
+		t.Fatalf("用户端的凭证拿到后台用应拒：%v", err)
 	}
 	done, err := h.S.CompleteSecondFactor(ctx, authn.AudiencePublic, tok.SecondFactor, "246810")
 	if err != nil {

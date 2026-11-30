@@ -4,7 +4,7 @@ package service
 //
 //	金额   新价（优惠后）减原订阅的剩余价值：为正就补差价；为负就 total = 0，差额在履约时退进余额
 //	周期   从履约那一刻按新价格档重开一整期（subscription.ChangePlan）
-//	零头   门户换套餐抵扣后付不了的零头（≤ 0.99）可以免，单独记 waived_amount，不并进券折扣
+//	零头   用户端换套餐抵扣后付不了的零头（≤ 0.99）可以免，单独记 waived_amount，不并进券折扣
 //
 // 剩余价值口径：原订阅是订阅套餐按剩余付费时间比例，是一次性套餐按剩余流量比例、有天数时再按剩余天数、取较小（细节在 proration.go）。
 // 升级与降级都是 kind='upgrade'；方向由金额决定。剩余价值在下单那一刻按报价时刻（as_of）算定、写进订单
@@ -40,7 +40,7 @@ func (s *Service) checkChangeSource(ctx context.Context, sub subsvc.Subscription
 var changeKindWords = map[string]string{KindRenewal: "续费", KindUpgrade: "换套餐", KindStack: "叠加"}
 
 // openChangeConflict 这份订阅挂着未完结的续费、叠加或换套餐单时拒绝再建：
-// 待付的回 order_pending 带 fields.order_id（过了付款期限再带 lapsed），门户据此给「去付款 / 取消它」；
+// 待付的回 order_pending 带 fields.order_id（过了付款期限再带 lapsed），用户端据此给「去付款 / 取消它」；
 // paid 只在结算事务里短暂出现、别的事务读不到，那一支只是防御，回普通冲突。没有就回 nil。
 func (s *Service) openChangeConflict(ctx context.Context, subID uuid.UUID, now time.Time) error {
 	o, ok, err := s.repo.OpenChangeOrder(ctx, subID)
@@ -206,14 +206,14 @@ func quoteChangeLines(ctx context.Context, s *Service, userID uuid.UUID, in Quot
 	return out, nil
 }
 
-// changeDraft 是一张换套餐单的输入（门户与后台人工单共用）。调用方已锁住 sub。
+// changeDraft 是一张换套餐单的输入（用户端与后台人工单共用）。调用方已锁住 sub。
 type changeDraft struct {
 	Sub      subsvc.Subscription
 	PlanID   uuid.UUID
 	PriceID  uuid.UUID
 	UserID   uuid.UUID
 	Checkout Checkout
-	// AsOf 是剩余价值的计算时刻（门户取报价时刻，后台取现在）
+	// AsOf 是剩余价值的计算时刻（用户端取报价时刻，后台取现在）
 	AsOf        time.Time
 	Manual      *manualDraft
 	Actor       Actor
@@ -280,7 +280,7 @@ func (s *Service) placeChange(ctx context.Context, d changeDraft) (Created, mode
 	})
 }
 
-// CreatePlanChangeOrder 门户换套餐：应付为 0（剩余价值抵完、余额全额付或零头免掉）时当场生效。
+// CreatePlanChangeOrder 用户端换套餐：应付为 0（剩余价值抵完、余额全额付或零头免掉）时当场生效。
 func (s *Service) CreatePlanChangeOrder(ctx context.Context, in PlanChangeOrderInput) (Created, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {

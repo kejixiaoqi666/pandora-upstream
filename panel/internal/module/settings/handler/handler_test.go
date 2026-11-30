@@ -288,7 +288,7 @@ func TestSignupConfigMailPaused(t *testing.T) {
 	}
 }
 
-// 后台登录页登录前取人机验证设置：不要登录；只给服务商与 site key，不带 secret、不带门户注册的其他设置。
+// 后台登录页登录前取人机验证设置：不要登录；只给服务商与 site key，不带 secret、不带用户端注册的其他设置。
 func TestAdminLoginConfig(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fake := &fakeSettings{signup: service.Signup{

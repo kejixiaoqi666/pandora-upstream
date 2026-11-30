@@ -37,7 +37,7 @@ func (s *Service) available(ctx context.Context, userID uuid.UUID) (decimal.Deci
 	return s.availableFrom(ctx, userID, et, wt)
 }
 
-// availableFrom 同 available，条目与提现汇总由调用方先查好（门户汇总要展示它们）。
+// availableFrom 同 available，条目与提现汇总由调用方先查好（用户端汇总要展示它们）。
 func (s *Service) availableFrom(ctx context.Context, userID uuid.UUID, et repo.EntryTotals, wt repo.WithdrawalTotals) (decimal.Decimal, error) {
 	tr, err := s.repo.TransferTotalOf(ctx, userID)
 	if err != nil {

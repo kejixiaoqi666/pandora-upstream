@@ -121,7 +121,7 @@ func TestGenerateValidation(t *testing.T) {
 	_, err = e.svc.GenerateCodes(admin, GenerateInput{TemplateID: tpl.ID, Count: 1})
 	mustCode(t, err, errs.Conflict)
 
-	// 门户主体不能生码
+	// 用户端主体不能生码
 	user := e.mkUser(t, ctx)
 	_, err = e.svc.GenerateCodes(asUser(ctx, user), GenerateInput{TemplateID: tpl.ID, Count: 1})
 	mustCode(t, err, errs.Forbidden)

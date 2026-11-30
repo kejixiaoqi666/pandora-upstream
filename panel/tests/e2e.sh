@@ -133,7 +133,7 @@ admin_login() {
 sec "0. 服务可达性与后台登录"
 #-------------------------------------------------------------------------------
 ready=$(code --max-time 5 "$PUB/readyz")
-[ "$ready" = "200" ] && ok "门户 readyz 200" || bad "门户 readyz 返回 ${ready}"
+[ "$ready" = "200" ] && ok "用户端 readyz 200" || bad "用户端 readyz 返回 ${ready}"
 ready=$(code --max-time 5 "$ADM/readyz")
 [ "$ready" = "200" ] && ok "后台 readyz 200" || bad "后台 readyz 返回 ${ready}"
 
@@ -241,7 +241,7 @@ if isinstance(aud, list):
 print(aud)
 PY
 )
-[ "$jwt_aud" = "public" ] && ok "JWT aud 为门户受众 public" || bad "JWT aud=${jwt_aud}，期望 public"
+[ "$jwt_aud" = "public" ] && ok "JWT aud 为用户端受众 public" || bad "JWT aud=${jwt_aud}，期望 public"
 
 p2=$(echo "$TOKEN" | cut -d. -f2)
 tampered=$(echo "$TOKEN" | cut -d. -f1)."X${p2:1}."$(echo "$TOKEN" | cut -d. -f3)
@@ -259,10 +259,10 @@ print(f"{parts[0]}.{enc}.{parts[2]}")
 PY
 )
 cd_code=$(code "$PUB/v1/me" -H "Authorization: Bearer ${crossdomain}")
-[ "$cd_code" = "401" ] && ok "aud 改为 admin 后门户 401" || bad "跨域 aud 返回 ${cd_code}"
+[ "$cd_code" = "401" ] && ok "aud 改为 admin 后用户端 401" || bad "跨域 aud 返回 ${cd_code}"
 
 adm_me=$(code "$ADM/v1/me" -H "Authorization: Bearer ${TOKEN}")
-[ "$adm_me" = "401" ] && ok "门户令牌敲后台 401" || bad "门户令牌进后台 HTTP ${adm_me}"
+[ "$adm_me" = "401" ] && ok "用户端令牌敲后台 401" || bad "用户端令牌进后台 HTTP ${adm_me}"
 
 me=$(curl -sS "$PUB/v1/me" -H "Authorization: Bearer ${TOKEN}")
 meid=$(echo "$me" | jqr "['user_id']")
@@ -333,7 +333,7 @@ for p in json.load(sys.stdin).get('plans',[]):
     if p['id']=='${PLAN_ID}':
         for pr in p.get('prices',[]): print(pr['unit_amount']); raise SystemExit
 " 2>/dev/null)
-[ -n "$PRICE_ID" ] && [ "$PRICE_AMT" = "990" ] && ok "门户目录可见本套餐，价格 ${PRICE_AMT} 分" || bad "门户目录里没有本套餐或价格不对"
+[ -n "$PRICE_ID" ] && [ "$PRICE_AMT" = "990" ] && ok "用户端目录可见本套餐，价格 ${PRICE_AMT} 分" || bad "用户端目录里没有本套餐或价格不对"
 
 #-------------------------------------------------------------------------------
 sec "4. 下单（价格快照与幂等）"

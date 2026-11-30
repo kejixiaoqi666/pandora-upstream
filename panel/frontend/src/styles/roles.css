@@ -1,5 +1,5 @@
 /* ===========================================================================
- * 门户：朱砂标出主要操作（主按钮、开关、进度条、当前导航、聚焦边框）
+ * 用户端：朱砂标出主要操作（主按钮、开关、进度条、当前导航、聚焦边框）
  * ========================================================================= */
 :root[data-app='customer'] {
   --accent: var(--brand);
@@ -21,14 +21,14 @@
   --h-control: 50px;
   --h-control-sm: 38px;
   --h-control-xs: 32px;
-  /* 按钮看不见的最小点击高度：门户不另垫 */
+  /* 按钮看不见的最小点击高度：用户端不另垫 */
   --hit-min: 0px;
   /* 按钮 22 / 输入框 12 的水平内边距；实心按钮再加 2（样稿 v5：主按钮 0 24） */
   --pad-button: 22px;
   --pad-input: 12px;
-  /* 弹窗按钮：门户 50 / 9 */
+  /* 弹窗按钮：用户端 50 / 9 */
   --h-dialog-action: 50px;
-  /* 开关选中时的圆钮：门户朱砂底上始终是白 */
+  /* 开关选中时的圆钮：用户端朱砂底上始终是白 */
   --switch-knob-on: #fff;
   --radius-control: 14px;
   --radius-card: var(--radius-xl);
@@ -43,7 +43,7 @@
   --label-size: var(--fs-caption);
   --label-color: var(--text-2);
   --label-weight: var(--fw-regular);
-  /* 门户正文用系统字体（样稿 v5）；大号数字、金额、档位名也用它（展示字体 11-09 已删） */
+  /* 用户端正文用系统字体（样稿 v5）；大号数字、金额、档位名也用它（展示字体 11-09 已删） */
   --font-ui: var(--font-system);
   /* --- 按钮、弹窗、分段控件与页面底（样稿 v5） ----------------------------- */
   --button-weight: var(--fw-semibold);
@@ -81,7 +81,7 @@
   --segment-font-size-sm: 13px;
   --page-bg: radial-gradient(var(--border) 1px, transparent 1.3px) 0 0 / 16px 16px, var(--bg);
 
-  /* --- 12 个新角色键（组件改用它们由另一个任务做，这里先声明；门户值 = 组件里现在写死的效果） --- */
+  /* --- 12 个新角色键（组件改用它们由另一个任务做，这里先声明；用户端值 = 组件里现在写死的效果） --- */
   --control-focus-border: var(--accent);
   --switch-on: var(--accent);
   --switch-w: 32px;

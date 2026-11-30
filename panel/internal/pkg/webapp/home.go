@@ -1,6 +1,6 @@
-// 门户首页片段：入口页 <body> 里 #root 之前由服务端输出的首页内容；
+// 用户端首页片段：入口页 <body> 里 #root 之前由服务端输出的首页内容；
 // 只用 html/template 自动转义，不出 <script>、<style>、style= 与事件属性（入口页 CSP 是 script-src 'self'、style-src 'self'，没有 nonce / hash），
-// 样式全在门户前端的全局样式 customer/home.css 里，类名统一 ph- 前缀。
+// 样式全在用户端前端的全局样式 customer/home.css 里，类名统一 ph- 前缀。
 package webapp
 
 import (
@@ -22,7 +22,7 @@ const (
 	SignupInvite
 )
 
-// Home 是门户首页片段的内容，由装配处组好（本包不读设置、不懂套餐）；SiteName 为空时不出片段。
+// Home 是用户端首页片段的内容，由装配处组好（本包不读设置、不懂套餐）；SiteName 为空时不出片段。
 type Home struct {
 	SiteName string       // h1 与页头品牌
 	Tagline  string       // 站点名下的一句话；可空
@@ -65,7 +65,7 @@ type HomeFAQ struct {
 	A string
 }
 
-// WithHome 让门户入口页每次请求时调 f 取首页内容，插在 <div id="root"> 之前。f 要便宜（入口页每次回源校验），缓存由 f 自己做；
+// WithHome 让用户端入口页每次请求时调 f 取首页内容，插在 <div id="root"> 之前。f 要便宜（入口页每次回源校验），缓存由 f 自己做；
 // f 返回 false（或 SiteName 清洗后为空）时入口与不带本选项时逐字一致（ETag 也一致）。
 func WithHome(f func(ctx context.Context) (Home, bool)) Option {
 	return func(h *handler) { h.home = f }

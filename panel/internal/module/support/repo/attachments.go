@@ -91,7 +91,7 @@ type Blob struct {
 }
 
 // AttachmentBlob 按工单与附件 id 取图片字节（thumb 为真取缩略图，缩略图恒为 JPEG）。
-// owner 非 nil（门户）时只取这个用户自己工单里的；只取已随消息发出的。不存在回 false。
+// owner 非 nil（用户端）时只取这个用户自己工单里的；只取已随消息发出的。不存在回 false。
 func (r *Repo) AttachmentBlob(ctx context.Context, ticketID, attID uuid.UUID, owner *uuid.UUID, thumb bool) (Blob, bool, error) {
 	col, mime := "b.data", "a.mime"
 	if thumb {

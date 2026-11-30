@@ -1,4 +1,4 @@
-// 密码输入：右侧眼睛按钮切换显示明文（缺省隐藏）；其余同 Input。门户与后台共用。
+// 密码输入：右侧眼睛按钮切换显示明文（缺省隐藏）；其余同 Input。用户端与后台共用。
 import { forwardRef, useCallback, useRef } from 'react'
 import control from './control.module.css'
 import { cx } from './cx'

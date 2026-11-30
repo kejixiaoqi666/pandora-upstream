@@ -14,7 +14,7 @@
 2. **续费下单遇 409「所选价格已下架」不切换到改价视图**
    - 要做：续费提交回 409 价格已下架时，重新拉取订阅，进入改价视图：只列当前有效价格，默认选同周期，订单预览显示「原价格已调整」。
    - 现状：下单页在 `panel/frontend/src/customer/screens/checkout/Confirm.tsx` 的提交逻辑里只对 `quote_changed` 重新拉报价，其他 409（包括 catalog 的 `ErrPriceArchived`「该价格已下架」，见 `panel/internal/module/catalog/service/service.go`）经 `refusalOf` 显示后端原话。
-   - 出处：§4 门户-03「POST v1/me/subscriptions/{id}/renew」待补·前端。
+   - 出处：§4 用户端-03「POST v1/me/subscriptions/{id}/renew」待补·前端。
 
 3. **到期删掉用户端浏览器存储的改名搬迁（2027-01-29 起）**
    - 要做：2027-01-29（N1 合入日 2026-11-30 加 60 天；实际合入晚了就顺延同样天数）之后，删掉 `panel/frontend/src/core/theme-boot.js` 里「一次性搬迁」那一段，和 `panel/frontend/tests/theme-boot.test.ts` 的 `moves the pre-rename customer keys` 与 `panel/frontend/tests/browser/customer-session.spec.ts` 的 S2 一起删。

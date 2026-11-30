@@ -69,7 +69,7 @@ func TestSetSignupPartialUpdate(t *testing.T) {
 	if !got.IPLimitEnabled || got.InviteMaxCodes != 5 {
 		t.Fatalf("unchanged: ip_en=%v invite_max=%d", got.IPLimitEnabled, got.InviteMaxCodes)
 	}
-	// 保存成功后 SignupGeneration 加一（门户入口页 CSP 缓存按它失效）；没有改动、校验失败都不加
+	// 保存成功后 SignupGeneration 加一（用户端入口页 CSP 缓存按它失效）；没有改动、校验失败都不加
 	if g := s.SignupGeneration(); g != 1 {
 		t.Fatalf("generation after save = %d, want 1", g)
 	}

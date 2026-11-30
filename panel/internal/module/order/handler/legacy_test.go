@@ -20,7 +20,7 @@ func legacyView() service.LegacyOrderView {
 	}
 }
 
-// 门户历史订单：金额是分，不带用户信息；筛选与分页原样交给 service，门户不收 q。
+// 用户端历史订单：金额是分，不带用户信息；筛选与分页原样交给 service，用户端不收 q。
 func TestMyLegacyOrdersShape(t *testing.T) {
 	var got service.LegacyFilter
 	f := &fakeSvc{myLegacy: func(lf service.LegacyFilter) (service.LegacyOrderList, error) {
@@ -61,7 +61,7 @@ func TestAdminLegacyOrdersShape(t *testing.T) {
 	}
 }
 
-// 后台按用户筛（用户详情「历史订单」页签）：合法 uuid 原样交给 service，乱填 422 fields.user_id 且不调 service；门户不认这个参数。
+// 后台按用户筛（用户详情「历史订单」页签）：合法 uuid 原样交给 service，乱填 422 fields.user_id 且不调 service；用户端不认这个参数。
 func TestAdminLegacyOrdersByUser(t *testing.T) {
 	var got service.LegacyFilter
 	calls := 0
@@ -93,6 +93,6 @@ func TestAdminLegacyOrdersByUser(t *testing.T) {
 	}}
 	mustStatus(t, do(newEngine(pf, false, nil), http.MethodGet, "/v1/legacy-orders?user_id="+id.String(), ""), http.StatusOK)
 	if mine.UserID != nil {
-		t.Fatalf("门户不该收 user_id %v", mine.UserID)
+		t.Fatalf("用户端不该收 user_id %v", mine.UserID)
 	}
 }

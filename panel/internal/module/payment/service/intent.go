@@ -391,7 +391,7 @@ func (s *Service) CloseOrderIntents(ctx context.Context, orderID uuid.UUID, to I
 	return n, err
 }
 
-// returnURL 是付完回跳的地址：门户传来的地址在本站认的某个根地址下（改主域名后旧域名上打开的门户也算）就用它，
+// returnURL 是付完回跳的地址：用户端传来的地址在本站认的某个根地址下（改主域名后旧域名上打开的用户端也算）就用它，
 // 否则回当前站点的订单页。site 是当前生效的站点地址（不带末尾 /，非空）。
 func (s *Service) returnURL(ctx context.Context, site, supplied string) string {
 	if supplied != "" {

@@ -1,6 +1,6 @@
 package service
 
-// 工单图片附件：用户在门户上传，客服在后台看；已解决满 ResolvedAttachmentTTL 的工单由定时对账 SweepAttachments 删掉
+// 工单图片附件：用户在用户端上传，客服在后台看；已解决满 ResolvedAttachmentTTL 的工单由定时对账 SweepAttachments 删掉
 // （关单时不删，重开即取消）。图片一律经 imagesafe 解码后重新编码，只存新字节。
 //
 // 上限：
@@ -124,7 +124,7 @@ func (s *Service) processImage(ctx context.Context, raw []byte) (imagesafe.Resul
 	return res, nil
 }
 
-// UploadAttachment 门户上传一张图片。ticketID 为 nil 是建单前暂存（建单时随 attachment_ids 挂上）。
+// UploadAttachment 用户端上传一张图片。ticketID 为 nil 是建单前暂存（建单时随 attachment_ids 挂上）。
 // 图片在事务外处理（处理要几十到几百毫秒，不持锁）；事务里锁工单行再数，超限的不落库。
 func (s *Service) UploadAttachment(ctx context.Context, ticketID *uuid.UUID, raw []byte) (Upload, error) {
 	uid, err := customerUser(ctx)
@@ -319,7 +319,7 @@ func withAttachments(ms []Message, by map[uuid.UUID][]Attachment) []Message {
 	return ms
 }
 
-// MyAttachment 门户取自己工单里的一张图（thumb 为真取缩略图）。别人的、不存在的、已删的一律 404。
+// MyAttachment 用户端取自己工单里的一张图（thumb 为真取缩略图）。别人的、不存在的、已删的一律 404。
 func (s *Service) MyAttachment(ctx context.Context, ticketID, attID uuid.UUID, thumb bool) (AttachmentBlob, error) {
 	uid, err := customerUser(ctx)
 	if err != nil {

@@ -11,7 +11,7 @@ import (
 
 // 订阅导入页：浏览器打开订阅链接时的页面。单文件、无外部资源（样式与脚本内联，脚本按 nonce 放行），
 // 链接与名字放在 data 属性里由脚本读，脚本用 textContent 建节点，不拼 HTML。
-// 一键导入的深链写法与门户「添加到 App」（customer/screens/common/clients.ts）一致，改一边同步另一边。
+// 一键导入的深链写法与用户端「添加到 App」（customer/screens/common/clients.ts）一致，改一边同步另一边。
 
 type importData struct {
 	service.ImportView
@@ -46,7 +46,7 @@ func wantsImportPage(accept, ua, fetchDest, fetchMode string) bool {
 	return strings.Contains(accept, "text/html") && strings.HasPrefix(ua, "Mozilla/") && render.UAFamily(ua) == "other"
 }
 
-// importDevice 按 UA 猜设备，和门户的 detectDevice 同口径。
+// importDevice 按 UA 猜设备，和用户端的 detectDevice 同口径。
 func importDevice(ua string) string {
 	switch {
 	case strings.Contains(ua, "iPhone"), strings.Contains(ua, "iPad"), strings.Contains(ua, "iPod"):

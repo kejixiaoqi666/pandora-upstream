@@ -219,7 +219,7 @@ func (r *Repo) TicketNos(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]st
 	return out, nil
 }
 
-// UserTickets 门户「我的工单」：按 updated_at、id 倒序，最多 limit 张。
+// UserTickets 用户端「我的工单」：按 updated_at、id 倒序，最多 limit 张。
 func (r *Repo) UserTickets(ctx context.Context, userID uuid.UUID, limit int) ([]TicketRow, error) {
 	var rows []TicketRow
 	err := r.d.Conn(ctx).Raw(`

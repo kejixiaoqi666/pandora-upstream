@@ -60,7 +60,7 @@ func TestAdminRevealValidation(t *testing.T) {
 	}
 	_, err = de.svc.AdminReveal(userCtx(ctx, user), sub.ID, "排查用户连不上")
 	if !errors.As(err, &e) || e.Code != errs.Forbidden {
-		t.Fatalf("门户主体不能看别人的链接: %v", err)
+		t.Fatalf("用户端主体不能看别人的链接: %v", err)
 	}
 	if _, err := de.svc.AdminReveal(adminCtx(ctx, admin), uuid.New(), "排查用户连不上"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("不存在的订阅: %v", err)

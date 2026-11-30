@@ -1,4 +1,4 @@
-// Package handler 是 notify 模块的 HTTP 层：后台邮件 / Telegram 设置、后台 Telegram 扩展设置、邮件模板、公告、群发邮件、管理员自己的 Telegram 绑定；门户站内信、通知偏好、公告、Telegram 绑定；bot webhook。
+// Package handler 是 notify 模块的 HTTP 层：后台邮件 / Telegram 设置、后台 Telegram 扩展设置、邮件模板、公告、群发邮件、管理员自己的 Telegram 绑定；用户端站内信、通知偏好、公告、Telegram 绑定；bot webhook。
 package handler
 
 import (
@@ -80,7 +80,7 @@ func (h *Handler) limit(dims ...ratelimit.Dimension) gin.HandlerFunc {
 	return h.lim.Middleware(dims...)
 }
 
-// RegisterPublic 注册门户路由与 Telegram bot webhook（webhook 靠请求头里的 secret 认证，不挂登录）。
+// RegisterPublic 注册用户端路由与 Telegram bot webhook（webhook 靠请求头里的 secret 认证，不挂登录）。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	// 按来源 IP 每分钟 300 次，挡伪造请求刷 secret 校验；Telegram 正常推送远低于此；非严格模式，Redis 不可用时放行。
 	v1.POST("/webhooks/telegram", h.limit(ratelimit.Dimension{Rule: ratelimit.PerMinute("tg_webhook", 300), Key: ratelimit.ByIP}), h.telegramWebhook)
@@ -113,7 +113,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/settings/telegram/test", k.RequireAuth, h.testTelegram)
 	v1.GET("/settings/telegram/extras", k.RequireAuth, h.getTelegramExtras)
 	v1.POST("/settings/telegram/extras", k.RequireAuth, h.setTelegramExtras)
-	// 管理员自己的 Telegram 绑定（在管理员群组里回复工单提醒要用）：与门户同一组处理函数，从登录主体取 user id
+	// 管理员自己的 Telegram 绑定（在管理员群组里回复工单提醒要用）：与用户端同一组处理函数，从登录主体取 user id
 	v1.GET("/me/telegram", k.RequireAuth, h.myTelegram)
 	v1.POST("/me/telegram/bind-code", k.RequireAuth, h.telegramBindCode)
 	v1.DELETE("/me/telegram", k.RequireAuth, h.telegramUnbind)

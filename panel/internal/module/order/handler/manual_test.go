@@ -119,7 +119,7 @@ func TestQuoteCreditDetail(t *testing.T) {
 	}
 }
 
-// 人工开单：挂 order_create 幂等；target 转成 Choice；201 与门户建单同形状。
+// 人工开单：挂 order_create 幂等；target 转成 Choice；201 与用户端建单同形状。
 func TestCreateManualOrderShape(t *testing.T) {
 	userID, planID, priceID, subID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	var got service.ManualOrderInput

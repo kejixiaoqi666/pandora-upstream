@@ -66,7 +66,7 @@ const (
 
 // 业务上限。
 const (
-	// UserListLimit 是门户「我的工单」最多返回的条数
+	// UserListLimit 是用户端「我的工单」最多返回的条数
 	UserListLimit = 100
 	// EscalateBatch 是一轮 SLA 升级最多处理的工单数
 	EscalateBatch = 500
@@ -105,7 +105,7 @@ type OrderRef struct {
 	OrderNo string
 }
 
-// Ticket 是工单的列表行（门户与后台共用；标「后台」的字段只在后台填）。
+// Ticket 是工单的列表行（用户端与后台共用；标「后台」的字段只在后台填）。
 type Ticket struct {
 	ID           uuid.UUID
 	TicketNo     string
@@ -143,7 +143,7 @@ type Ticket struct {
 type Message struct {
 	ID         uuid.UUID
 	AuthorKind string
-	// AuthorName 门户：用户消息是用户自己的显示名，客服与系统为 nil；后台：作者的显示名
+	// AuthorName 用户端：用户消息是用户自己的显示名，客服与系统为 nil；后台：作者的显示名
 	AuthorName *string
 	Edited     bool
 	Withdrawn  bool
@@ -158,7 +158,7 @@ type Message struct {
 type TicketDetail struct {
 	Ticket
 	Messages []Message
-	// ReplyBlocked 门户：开了「须等客服回复」且最后一条公开消息是用户自己的，回复框要禁用（只门户详情填）
+	// ReplyBlocked 用户端：开了「须等客服回复」且最后一条公开消息是用户自己的，回复框要禁用（只用户端详情填）
 	ReplyBlocked bool
 }
 
@@ -181,7 +181,7 @@ type MacroInput struct {
 // ReplyFunc 由 handler 提供：把成功响应编码好，service 在业务事务里用它完成幂等认领；nil 时不完成。
 type ReplyFunc func() (idemsvc.Response, error)
 
-// CreateInput 是门户建单的输入。Subject 为空时取正文首行；Category 必填（五类之一，空回 422）。
+// CreateInput 是用户端建单的输入。Subject 为空时取正文首行；Category 必填（五类之一，空回 422）。
 type CreateInput struct {
 	Subject  string
 	Category string

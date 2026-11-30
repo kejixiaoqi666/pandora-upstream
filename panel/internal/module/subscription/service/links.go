@@ -9,10 +9,10 @@ import (
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
-// linkSourceWindow 是链接列表里「近期不同来源数」的统计窗口（门户显示为近 24 小时）。
+// linkSourceWindow 是链接列表里「近期不同来源数」的统计窗口（用户端显示为近 24 小时）。
 const linkSourceWindow = 24 * time.Hour
 
-// MyLinks 是门户「订阅链接」：本人每份续费窗口没关的订阅当前的有效链接（过期 30 天内的也列，Expired 为真、只读），按凭据创建时间倒序；永不为 nil。
+// MyLinks 是用户端「订阅链接」：本人每份续费窗口没关的订阅当前的有效链接（过期 30 天内的也列，Expired 为真、只读），按凭据创建时间倒序；永不为 nil。
 func (s *Service) MyLinks(ctx context.Context) ([]Link, error) {
 	p, err := principal(ctx)
 	if err != nil {

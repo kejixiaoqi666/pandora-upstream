@@ -11,7 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// 后台按路径里的用户读「我的佣金」：读的是路径里的人，形状与门户一致，第 2、3 级不带来源。
+// 后台按路径里的用户读「我的佣金」：读的是路径里的人，形状与用户端一致，第 2、3 级不带来源。
 func TestAdminUserCommission(t *testing.T) {
 	now := time.Date(2026, 10, 12, 8, 0, 0, 0, time.UTC)
 	f := &fakeSvc{my: service.MyCommission{

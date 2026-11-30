@@ -1,7 +1,7 @@
 package handler
 
 // 独立节点商品的后台接口：上架、改价、下架（V-84 二期；2026-11-12 从 node 迁来，路径、JSON 与幂等作用域不变）。金额一律是分。
-// 门户的商品列表要看买家的套餐与持有情况，在 order 模块（GET /me/node-shop）。
+// 用户端的商品列表要看买家的套餐与持有情况，在 order 模块（GET /me/node-shop）。
 
 import (
 	"strings"

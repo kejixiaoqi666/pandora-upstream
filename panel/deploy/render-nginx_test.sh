@@ -94,7 +94,7 @@ grep -Fq 'proxy_read_timeout 1h;' <<<"$adm_events"
 
 assert_proxy_headers_per_location "$OUT"
 
-# 工单图片上传：门户这一条与后台那一条放宽到 12m、只放 POST，server 级仍是 2m，别处没有 12m
+# 工单图片上传：用户端这一条与后台那一条放宽到 12m、只放 POST，server 级仍是 2m，别处没有 12m
 # 正则必须加引号：不加时 nginx 把 {36} 的花括号当块边界，nginx -t 报 pcre2 错误（11-11 上线时撞上）
 upload_loc='location ~ "^/v1/support/(attachments|tickets/[0-9a-f-]{36}/attachments)$" {'
 upload_block="$(awk -v loc="$upload_loc" 'index($0, loc) { on = 1 } on { print } on && /^    }$/ { exit }' "$OUT")"
@@ -245,7 +245,7 @@ grep -Fq "ssl_certificate $TEST_DIR/subtls/sub-a.example.test/fullchain.pem;" "$
 refute -Fq 'sub-b.example.test/fullchain.pem' "$TEST_DIR/sub.conf"
 refute -Fq 'sub-b.example.test/privkey.pem' "$TEST_DIR/sub.conf"
 [[ "$(grep -c 'location = /v1/sub-probe' "$TEST_DIR/sub.conf")" -eq 1 ]]
-# 探测页、票据、上报只走门户主域名，订阅域名上不放行
+# 探测页、票据、上报只走用户端主域名，订阅域名上不放行
 refute -Fq 'sub-probe/' "$TEST_DIR/sub.conf"
 # 订阅拉取、私有 DoH、导入页点击上报三条正则 location；DoH 那条只放行 GET、POST，上报那条只放行 POST
 [[ "$(grep -cE 'location ~ \^/\[0-9a-f\]\{12\}/' "$TEST_DIR/sub.conf")" -eq 3 ]]

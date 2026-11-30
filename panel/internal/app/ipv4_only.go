@@ -14,7 +14,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 )
 
-// requireIPv4 是用户门户的「只接受 IPv4」规则（防御设置 site_require_ipv4）：开着时，IPv6 来源不能登录、注册、找回密码，
+// requireIPv4 是用户端的「只接受 IPv4」规则（防御设置 site_require_ipv4）：开着时，IPv6 来源不能登录、注册、找回密码，
 // 也不能带登录态使用面板。只挂在公开引擎上，且排在 Authenticate 之后；匿名的公开读取（页面、静态资源、订阅拉取、
 // 支付回调、节点通道）不受影响，所以订阅客户端走 IPv6 照常拉取。
 // ipv4Policy 是 guard 服务给这条规则的两个口：开关、被拒记账。

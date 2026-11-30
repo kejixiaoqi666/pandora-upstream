@@ -139,7 +139,7 @@ func newEnvCommitted(t *testing.T) (*env, context.Context) {
 }
 
 // deleteCommittedPlans 删掉提交态用例自己建的套餐及其版本、权益、配额、价格、线路绑定、可见组，
-// 免得读全表的用例（门户、换套餐列表）看到别人的套餐。已发布快照与价格有冻结触发器，
+// 免得读全表的用例（用户端、换套餐列表）看到别人的套餐。已发布快照与价格有冻结触发器，
 // 这里在事务里临时 session_replication_role = replica 跳过（触发器与外键都不触发，删除顺序无所谓）。
 // 用户行与审计行留着：审计只追加，且引用用户。
 func deleteCommittedPlans(t *testing.T, e *env) {

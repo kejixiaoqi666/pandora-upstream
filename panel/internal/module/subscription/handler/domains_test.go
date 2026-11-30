@@ -255,7 +255,7 @@ func TestAdminSaveDomainsServiceError(t *testing.T) {
 	}
 }
 
-// probeEngine 建门户探测路由引擎；auth 为 nil 时不带认证（未登录）。
+// probeEngine 建用户端探测路由引擎；auth 为 nil 时不带认证（未登录）。
 func probeEngine(svc Service, lim *ratelimit.Limiter, auth gin.HandlerFunc) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
@@ -343,10 +343,10 @@ func TestProbeFrameCSP(t *testing.T) {
 		t.Fatalf("body domains: %s", body)
 	}
 	if !strings.Contains(body, `"customer_origin":"https://customer.example.test"`) {
-		t.Fatalf("body 应带门户源: %s", body)
+		t.Fatalf("body 应带用户端源: %s", body)
 	}
 	if !strings.Contains(probeFrameScript, "location.origin !== data.customer_origin") {
-		t.Fatalf("脚本应自检门户源")
+		t.Fatalf("脚本应自检用户端源")
 	}
 	if !strings.Contains(body, probeFrameScript) {
 		t.Fatalf("body 应含脚本原文")
@@ -386,7 +386,7 @@ func TestProbeFrameRejects(t *testing.T) {
 	}
 }
 
-// 门户源为空（public_base_url 没配或解析不了）时探测页不列任何域名，CSP 也不放行订阅域名。
+// 用户端源为空（public_base_url 没配或解析不了）时探测页不列任何域名，CSP 也不放行订阅域名。
 func TestProbeFrameNoCustomerOrigin(t *testing.T) {
 	f := &fakeDomainSvc{frameDomains: []string{"https://a.example.test"}}
 	e := probeEngine(f, nil, passAuth)
@@ -395,7 +395,7 @@ func TestProbeFrameNoCustomerOrigin(t *testing.T) {
 		t.Fatalf("status %d body=%s", w.Code, w.Body.String())
 	}
 	if csp := w.Header().Get("Content-Security-Policy"); strings.Contains(csp, "a.example.test") {
-		t.Fatalf("门户源为空时 CSP 不应放行订阅域名: %q", csp)
+		t.Fatalf("用户端源为空时 CSP 不应放行订阅域名: %q", csp)
 	}
 	body := w.Body.String()
 	if !strings.Contains(body, `"domains":[]`) || !strings.Contains(body, `"customer_origin":""`) {

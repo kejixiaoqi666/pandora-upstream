@@ -16,7 +16,7 @@ import (
 )
 
 // stack 是本机全栈：真 PG（testkit 的一次性库）、miniredis（业务与 asynq 都连它）、buildServices 装出的全部服务、
-// 两个真引擎（门户与后台，真路由与真中间件）。没有 worker 进程：队列里的任务不会被执行，要它的效果就直接调对应 service。
+// 两个真引擎（用户端与后台，真路由与真中间件）。没有 worker 进程：队列里的任务不会被执行，要它的效果就直接调对应 service。
 // 「真实路径」用例（money_paths_*、system_alert_*）用它，只看 HTTP 响应与库里的事实，不碰各模块内部实现。
 type stack struct {
 	t   *testing.T

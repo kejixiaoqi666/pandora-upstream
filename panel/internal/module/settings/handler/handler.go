@@ -1,4 +1,4 @@
-// Package handler 是 settings 模块的 HTTP 层：站点设置、降级开关与门户 site-config，以及开关中间件。
+// Package handler 是 settings 模块的 HTTP 层：站点设置、降级开关与用户端 site-config，以及开关中间件。
 package handler
 
 import (
@@ -40,7 +40,7 @@ type Settings interface {
 	Home(ctx context.Context) (service.Home, error)
 	SetHome(ctx context.Context, u service.HomeUpdate) error
 	Downloads(ctx context.Context) (service.Downloads, error)
-	// PublicDownloads 是给门户的读法：库里不合规的行已丢掉
+	// PublicDownloads 是给用户端的读法：库里不合规的行已丢掉
 	PublicDownloads(ctx context.Context) (service.Downloads, error)
 	SetDownloads(ctx context.Context, apps []service.DownloadApp) error
 }
@@ -56,7 +56,7 @@ func New(svc Settings) *Handler {
 	return &Handler{svc: svc}
 }
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/site-config", h.siteConfig)
 	v1.GET("/signup-config", h.signupConfig)

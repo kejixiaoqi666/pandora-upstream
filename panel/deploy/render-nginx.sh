@@ -148,7 +148,7 @@ sub_tls_dir="${PANDORA_SUB_TLS_DIR:-/etc/pandora/tls/sub}"
 [[ "$sub_tls_dir" = /* ]] || die "PANDORA_SUB_TLS_DIR must be an absolute path"
 
 # 解析与校验通信域名 PANDORA_NODE_DOMAINS（可选；只列「另外单独」的通信域名，通信域名就是面板域名时不用写）。
-# 通信域名只放行节点端一键安装的 /pdnd/ 三个路径，门户、后台、订阅一律 404；节点 gRPC 不经 nginx。
+# 通信域名只放行节点端一键安装的 /pdnd/ 三个路径，用户端、后台、订阅一律 404；节点 gRPC 不经 nginx。
 raw_node_domains="$(deploy_optional_value PANDORA_NODE_DOMAINS)"
 node_domains=()
 declare -A seen_node_domains=()
@@ -282,8 +282,8 @@ EOF
   if [[ "$has_cert" -eq 1 ]]; then
     cat <<EOF
 
-# 订阅域名 $d 的 443：只放行订阅拉取（GET /<12 位十六进制前缀>/<令牌>）、私有 DoH（<订阅链接>/dns-query）、导入页点击上报（POST <订阅链接>/e）与门户探测接口 /v1/sub-probe（GET/HEAD 回 204），
-# 门户、后台、其余 API 一律 404（订阅域名不暴露后台前缀与登录入口）
+# 订阅域名 $d 的 443：只放行订阅拉取（GET /<12 位十六进制前缀>/<令牌>）、私有 DoH（<订阅链接>/dns-query）、导入页点击上报（POST <订阅链接>/e）与用户端探测接口 /v1/sub-probe（GET/HEAD 回 204），
+# 用户端、后台、其余 API 一律 404（订阅域名不暴露后台前缀与登录入口）
 server {
     listen 0.0.0.0:443 ssl;
     listen [::]:443 ssl;
@@ -318,7 +318,7 @@ server {
     gzip_vary on;
 
     location = /v1/sub-probe {
-        # limit_except GET 会同时放行 HEAD 请求（nginx 缺省语义）；探测页、票据与上报接口只走门户主域名
+        # limit_except GET 会同时放行 HEAD 请求（nginx 缺省语义）；探测页、票据与上报接口只走用户端主域名
         limit_except GET { deny all; }
         limit_req zone=pandora_api burst=60 nodelay;
         proxy_pass http://pandora_public;

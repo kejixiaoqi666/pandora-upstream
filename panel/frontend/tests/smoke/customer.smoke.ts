@@ -44,14 +44,14 @@ const rows: Row[] = [
   { at: 'common/catalog.ts', seed: '后台 POST plans（订阅套餐两档价 + 一次性套餐）', path: 'v1/plans', schema: plansSchema },
   // 落点：订阅套餐那份挂着待付的续费单（不列），一次性套餐那份可叠加
   { at: 'common/landings.ts', seed: '订阅套餐一份（挂着待付续费单）', path: 'v1/me/checkout/landings', query: { plan_id: s.plan_id }, schema: landingsSchema },
-  { at: 'common/landings.ts', seed: '门户用余额新购并叠加一次性套餐', path: 'v1/me/checkout/landings', query: { plan_id: s.one_time_plan_id }, schema: landingsSchema },
+  { at: 'common/landings.ts', seed: '用户端用余额新购并叠加一次性套餐', path: 'v1/me/checkout/landings', query: { plan_id: s.one_time_plan_id }, schema: landingsSchema },
   { at: 'common/catalog.ts', seed: '后台建的 smokepay 易支付渠道', path: 'v1/payment-methods', schema: z.object({ methods: z.array(paymentMethodSchema) }) },
 
   // ---- 订阅 ----
   { at: 'common/subscriptions.ts', path: 'v1/me/subscription-links', schema: linksSchema },
   { at: 'common/subscriptions.ts', seed: 'nodesim 接入 + POST activate，池绑在套餐版本上', path: `v1/me/subscriptions/${s.subscription_id}/nodes`, schema: nodesSchema },
   { at: 'common/subscriptions.ts', seed: 'nodesim 上报流量，入账同事务写按日用量', path: `v1/me/subscriptions/${s.subscription_id}/usage`, schema: usageReportSchema },
-  { at: 'common/subscriptions.ts', seed: '门户用余额新购一次性套餐', path: `v1/me/subscriptions/${s.one_time_subscription_id}/nodes`, schema: nodesSchema },
+  { at: 'common/subscriptions.ts', seed: '用户端用余额新购一次性套餐', path: `v1/me/subscriptions/${s.one_time_subscription_id}/nodes`, schema: nodesSchema },
 
   // ---- 订单 ----
   { at: 'common/orders.ts', path: 'v1/orders', query: { status: 'pending_payment' }, schema: ordersPageSchema },
@@ -75,8 +75,8 @@ const rows: Row[] = [
   },
   { at: 'common/announcements.ts', path: 'v1/me/announcements', schema: announcementListSchema },
   { at: 'referral/api.ts', seed: '邀请码注册第二个用户', path: 'v1/me/invite', schema: inviteSchema },
-  { at: 'wallet/api.ts', seed: '门户 POST gift-cards/redeem', path: 'v1/me/gift-cards', schema: z.object({ redemptions: z.array(redemptionSchema) }) },
-  { at: 'account/api.ts', seed: '门户登录', path: 'v1/me/sessions', schema: z.object({ sessions: z.array(sessionSchema) }) },
+  { at: 'wallet/api.ts', seed: '用户端 POST gift-cards/redeem', path: 'v1/me/gift-cards', schema: z.object({ redemptions: z.array(redemptionSchema) }) },
+  { at: 'account/api.ts', seed: '用户端登录', path: 'v1/me/sessions', schema: z.object({ sessions: z.array(sessionSchema) }) },
   { at: 'account/api.ts', path: 'v1/me/telegram', schema: telegramSchema },
   { at: 'account/api.ts', path: 'v1/me/notification-preferences', schema: preferencesSchema },
   { at: 'help/api.ts', path: 'v1/content/pages', schema: z.object({ pages: z.array(contentPageSchema) }) },

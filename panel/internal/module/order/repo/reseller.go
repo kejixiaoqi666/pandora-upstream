@@ -8,7 +8,7 @@ import (
 )
 
 // LockResellerOpens 在当前事务里拿本人的分销开通咨询锁：同一个分销商的批量开通排队，每日上限才数得准。
-// 只有分销开通拿它，与门户建单的 order:purchases 锁不交叉。
+// 只有分销开通拿它，与用户端建单的 order:purchases 锁不交叉。
 func (r *Repo) LockResellerOpens(ctx context.Context, userID uuid.UUID) error {
 	return mapErr(r.d.Conn(ctx).Exec(
 		"SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",

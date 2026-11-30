@@ -180,7 +180,7 @@ func (s *Service) enrich(ctx context.Context, orders []model.Order, withEmails b
 	return out, nil
 }
 
-// myView 组门户订单视图：首条订单行给商品名、周期与 plan_name；充值单商品名固定。
+// myView 组用户端订单视图：首条订单行给商品名、周期与 plan_name；充值单商品名固定。
 func (e enriched) myView(o model.Order) MyOrderView {
 	v := MyOrderView{
 		OrderRow:         toRow(o),
@@ -227,7 +227,7 @@ func (e enriched) adminView(o model.Order) AdminOrderView {
 	return v
 }
 
-// MyOrders 门户「我的订单」：本人订单分页，带分组计数（不受筛选影响）。
+// MyOrders 用户端「我的订单」：本人订单分页，带分组计数（不受筛选影响）。
 func (s *Service) MyOrders(ctx context.Context, f ListFilter) (MyOrderList, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {
@@ -270,7 +270,7 @@ func (s *Service) MyOrders(ctx context.Context, f ListFilter) (MyOrderList, erro
 	return out, nil
 }
 
-// MyOrder 门户订单详情：订单行、收款、优惠码与订阅到期时间。
+// MyOrder 用户端订单详情：订单行、收款、优惠码与订阅到期时间。
 func (s *Service) MyOrder(ctx context.Context, id uuid.UUID) (MyOrderDetail, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {

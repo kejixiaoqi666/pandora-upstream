@@ -183,7 +183,7 @@ func TestEscalateOverdue(t *testing.T) {
 	}
 
 	if _, err := e.svc.EscalateOverdue(uctx, nil); err == nil {
-		t.Fatal("门户会话不应能手动触发升级")
+		t.Fatal("用户端会话不应能手动触发升级")
 	}
 	n, err = e.svc.EscalateOverdue(e.asAdmin(ctx, admin), func(int) (idemsvc.Response, error) { return idemsvc.Response{}, nil })
 	if err != nil || n != 0 {

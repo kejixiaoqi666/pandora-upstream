@@ -47,7 +47,7 @@ export function readStoredInvite(env: Env = browserEnv()): string | null {
 }
 
 /**
- * 账号安全页生成的快捷登录链接（契约门户-10）：相对入口页解析，门户在子路径下也成立；
+ * 账号安全页生成的快捷登录链接（契约用户端-10）：相对入口页解析，用户端在子路径下也成立；
  * 不用 /q/<token>，两段式路径会撞订阅通配，令牌放 fragment 也不进访问日志与 Referer。
  */
 export function quickLoginLink(token: string, base: string = window.location.href): string {
@@ -59,7 +59,7 @@ export function quickLoginTokenFromHash(hash: string): string | null {
   return matchPath('/quick-login/:token', parseHash(hash).path)?.token ?? null
 }
 
-/** 邮件登录链接 <门户根>/#/mail-login/<token>：令牌放 fragment，不进访问日志与 Referer。#/mail-login/<token> → token；其它返回 null。 */
+/** 邮件登录链接 <用户端根>/#/mail-login/<token>：令牌放 fragment，不进访问日志与 Referer。#/mail-login/<token> → token；其它返回 null。 */
 export function mailLoginTokenFromHash(hash: string): string | null {
   return matchPath('/mail-login/:token', parseHash(hash).path)?.token ?? null
 }

@@ -22,7 +22,7 @@ type HeldNodeGrant struct {
 	SubscriptionID *uuid.UUID
 }
 
-// HeldNodeGrants 是买家此刻持有的有效授权：节点 id → 持有情况（门户商品列表用）。
+// HeldNodeGrants 是买家此刻持有的有效授权：节点 id → 持有情况（用户端商品列表用）。
 func (s *Service) HeldNodeGrants(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]HeldNodeGrant, error) {
 	rows, err := s.repo.NodeGrantsByUser(ctx, userID)
 	if err != nil {

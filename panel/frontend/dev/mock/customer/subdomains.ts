@@ -9,7 +9,7 @@ export function probeTicketCalls(): number {
 
 export const subdomains: MockModule = {
   routes: {
-    // 假后端没有订阅域名，也不下发探测页：总是回空票据，门户就不开 iframe
+    // 假后端没有订阅域名，也不下发探测页：总是回空票据，用户端就不开 iframe
     'POST /v1/sub-probe/ticket': async (ctx) => {
       if (!(await gate(ctx))) return
       ticketCalls++

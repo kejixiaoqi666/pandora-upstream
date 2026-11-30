@@ -5,7 +5,7 @@ package render
 // Clash Verge、Mihomo Party、FlClash、sing-box 系客户端都拿 Content-Disposition 的文件名当配置名；
 // 没有这个头时配置名显示成订阅 URL（一长串随机令牌），用户分不清哪条是哪家。
 // 文件名是完整的配置名 ProfileName：有备注名就只显示备注名；没起备注名是「站点名 · 套餐名」（用户 2026-11-11 定，取代 11-09 的「不带套餐名」）；
-// 站点名来自站点设置、不写死。门户订阅列表的 client_name 也只经 ProfileName 拼，页面上写的「App 里显示为：…」
+// 站点名来自站点设置、不写死。用户端订阅列表的 client_name 也只经 ProfileName 拼，页面上写的「App 里显示为：…」
 // 与客户端真正显示的一致。
 
 import "strings"
@@ -13,7 +13,7 @@ import "strings"
 // defaultSiteName 是站点名没配时的回落（与 settings 的缺省站点名一致）。
 const defaultSiteName = "Pandora"
 
-// ProfileNameSeparator 是站点名与套餐名之间的分隔；门户提示「名字已用在『备注名 · 套餐名』上」也用它（那句只是说明另一份订阅是哪个，不是配置名）。
+// ProfileNameSeparator 是站点名与套餐名之间的分隔；用户端提示「名字已用在『备注名 · 套餐名』上」也用它（那句只是说明另一份订阅是哪个，不是配置名）。
 const ProfileNameSeparator = " · "
 
 // ProfileName 是订阅在 App 里显示的配置名，全站唯一来源：有备注名只显示备注名；

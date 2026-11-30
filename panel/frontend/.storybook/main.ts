@@ -7,7 +7,7 @@ const config: StorybookConfig = {
   framework: {
     name: '@storybook/react-vite',
     options: {
-      // 工程根的 vite.config.ts 按 mode 返回 admin / portal 入口、其余 mode 直接抛错，Storybook 用自己的
+      // 工程根的 vite.config.ts 按 mode 返回 admin / customer 入口、其余 mode 直接抛错，Storybook 用自己的
       builder: { viteConfigPath: fileURLToPath(new URL('./vite.config.ts', import.meta.url)) },
     },
   },

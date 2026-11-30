@@ -16,7 +16,7 @@ type HistoryItem struct {
 	At    time.Time
 }
 
-// Wallet 是门户「我的余额」：余额与最近 100 条明细。
+// Wallet 是用户端「我的余额」：余额与最近 100 条明细。
 type Wallet struct {
 	Balance decimal.Decimal
 	History []HistoryItem
@@ -65,7 +65,7 @@ func (s *Service) UserIDsByBalance(ctx context.Context, lo, hi *decimal.Decimal)
 	return ids, zeroIn, err
 }
 
-// MyWallet 返回 ctx 登录主体（门户用户）的余额与明细；没有主体回 errs.Unauthorized。
+// MyWallet 返回 ctx 登录主体（用户端用户）的余额与明细；没有主体回 errs.Unauthorized。
 func (s *Service) MyWallet(ctx context.Context) (Wallet, error) {
 	p, err := principal(ctx)
 	if err != nil {

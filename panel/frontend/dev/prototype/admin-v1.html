@@ -574,7 +574,7 @@
   if (['a', 'b', 'c'].includes(q.get('pal'))) root.dataset.pal = q.get('pal')
   if (q.get('theme') === 'dark') root.dataset.theme = 'dark'
 
-  // 本机预览 Hugeicons（同门户样稿）：.tmp-icons/hugeicons.svg 不入库，?ic=0 看内联的
+  // 本机预览 Hugeicons（同用户端样稿）：.tmp-icons/hugeicons.svg 不入库，?ic=0 看内联的
   if (q.get('ic') !== '0') fetch('.tmp-icons/hugeicons.svg').then((r) => (r.ok ? r.text() : null)).then((txt) => {
     if (!txt) return
     const doc = new DOMParser().parseFromString(txt, 'image/svg+xml')

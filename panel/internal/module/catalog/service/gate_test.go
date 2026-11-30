@@ -1,6 +1,6 @@
 package service
 
-// gate_test.go 覆盖下单快照与门户目录的门禁纯规则：可见性、购买用途判定、价格有效性。
+// gate_test.go 覆盖下单快照与用户端目录的门禁纯规则：可见性、购买用途判定、价格有效性。
 
 import (
 	"errors"
@@ -216,7 +216,7 @@ func TestPriceRefusal(t *testing.T) {
 			t.Fatalf("got %v, want ErrRenewPriceGone", err)
 		}
 	})
-	t.Run("价格下架的 409 带 fields.reason=price_gone，门户据此重新报价", func(t *testing.T) {
+	t.Run("价格下架的 409 带 fields.reason=price_gone，用户端据此重新报价", func(t *testing.T) {
 		for _, e := range []*errs.Error{ErrRenewPriceGone, ErrPriceArchived} {
 			if e.Code != errs.Conflict || e.Fields["reason"] != ReasonPriceGone || ReasonPriceGone != "price_gone" {
 				t.Fatalf("%v: code=%s fields=%v", e, e.Code, e.Fields)

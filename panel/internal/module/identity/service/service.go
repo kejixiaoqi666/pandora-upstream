@@ -190,7 +190,7 @@ func (s *Service) writeAudit(ctx context.Context, e auditsvc.Event) error {
 }
 
 // writeSelfAudit 写匿名流程（注册、找回密码）里「本人对自己账号」的审计：被操作的用户记为资源 user；
-// ctx 里没有登录主体时操作者也记成这个用户（门户域），有主体时不传 ActorID，由审计记那个主体。
+// ctx 里没有登录主体时操作者也记成这个用户（用户端域），有主体时不传 ActorID，由审计记那个主体。
 func (s *Service) writeSelfAudit(ctx context.Context, userID uuid.UUID, e auditsvc.Event) error {
 	e.ResourceType = ResourceUser
 	e.ResourceID = &userID

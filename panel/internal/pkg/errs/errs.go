@@ -30,7 +30,7 @@ const (
 	PaymentInProgress Code = "payment_in_progress"
 	// BelowMethodMinimum 是发起支付时应付低于所选付款方式的最低额（换一种付款方式还能付，不是「被新的发起取代」）。
 	BelowMethodMinimum Code = "below_method_minimum"
-	// SubscriptionLimitReached 是门户新开一份时已到每人份数上限（settings 的 purchase.max_subscriptions）。
+	// SubscriptionLimitReached 是用户端新开一份时已到每人份数上限（settings 的 purchase.max_subscriptions）。
 	SubscriptionLimitReached Code = "subscription_limit_reached"
 	ValidationFailed         Code = "validation_failed"
 	RateLimited              Code = "rate_limited"

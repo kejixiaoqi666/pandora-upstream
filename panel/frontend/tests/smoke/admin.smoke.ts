@@ -61,12 +61,12 @@ const rows: Row[] = [
   { at: 'dash/api.ts', path: 'v1/stats/timeseries', query: { days: 14 }, schema: activitySchema },
 
   // ---- 工单 ----
-  { at: 'tickets/api.ts', seed: '门户 POST support/tickets', path: 'v1/tickets', query: { status: 'open', limit: 25, offset: 0 }, schema: queueSchema },
+  { at: 'tickets/api.ts', seed: '用户端 POST support/tickets', path: 'v1/tickets', query: { status: 'open', limit: 25, offset: 0 }, schema: queueSchema },
   { at: 'tickets/api.ts', path: `v1/tickets/${s.ticket_id}`, schema: ticketDetailSchema },
   { at: 'tickets/api.ts', seed: '后台 POST ticket-macros', path: 'v1/ticket-macros', schema: macrosSchema },
 
   // ---- 用户 ----
-  { at: 'users/api.ts', seed: '门户注册两人 + 管理员', path: 'v1/users', query: { limit: 25, offset: 0 }, schema: usersSchema },
+  { at: 'users/api.ts', seed: '用户端注册两人 + 管理员', path: 'v1/users', query: { limit: 25, offset: 0 }, schema: usersSchema },
   { at: 'users/api.ts', path: `v1/users/${s.customer.user_id}`, schema: userDetailSchema },
   { at: 'users/api.ts', seed: '后台 POST user-groups', path: 'v1/user-groups', schema: userGroupsSchema },
   { at: 'users/api.ts', path: `v1/users/${s.customer.user_id}/profile`, schema: profileSchema },
@@ -78,12 +78,12 @@ const rows: Row[] = [
   // ---- 营销 ----
   { at: 'marketing/queries.ts', path: 'v1/plans', schema: marketingPlansResponse },
   { at: 'marketing/queries.ts', seed: '后台 POST coupons', path: 'v1/coupons', query: { limit: 50, offset: 0 }, schema: couponsResponse },
-  { at: 'marketing/queries.ts', seed: '门户带 coupon_code 下单（兑换记录下单即落）', path: `v1/coupons/${s.coupon_id}/redemptions`, schema: redemptionsResponse },
+  { at: 'marketing/queries.ts', seed: '用户端带 coupon_code 下单（兑换记录下单即落）', path: `v1/coupons/${s.coupon_id}/redemptions`, schema: redemptionsResponse },
   { at: 'marketing/queries.ts', seed: '后台 POST gift-cards', path: 'v1/gift-cards', schema: giftTemplatesResponse },
   { at: 'marketing/queries.ts', path: 'v1/gift-cards/stats', schema: giftStatsSchema },
   { at: 'marketing/queries.ts', seed: '后台 POST gift-cards/{id}/codes', path: 'v1/gift-cards/batches', query: { limit: 50, offset: 0 }, schema: batchesResponse },
   { at: 'marketing/queries.ts', seed: '后台 POST gift-cards/{id}/codes', path: 'v1/gift-cards/codes', query: { batch_id: batchId, limit: 50, offset: 0 }, schema: codesResponse },
-  { at: 'marketing/queries.ts', seed: '门户 POST gift-cards/redeem', path: 'v1/gift-cards/usages', query: { template_id: s.gift_card_id }, schema: usagesResponse },
+  { at: 'marketing/queries.ts', seed: '用户端 POST gift-cards/redeem', path: 'v1/gift-cards/usages', query: { template_id: s.gift_card_id }, schema: usagesResponse },
   { at: 'marketing/queries.ts', path: 'v1/commission/overview', schema: commissionOverviewSchema },
   { at: 'marketing/queries.ts', seed: 'SQL 夹具：佣金只由 worker 每小时的 commission:settle 在冻结期满后解冻，冒烟等不了', path: 'v1/withdrawals', schema: withdrawalsResponse },
 
@@ -125,7 +125,7 @@ const rows: Row[] = [
   { at: 'system/queries.ts', path: 'v1/mail/templates', schema: mailTemplatesResponse },
   { at: 'system/queries.ts', seed: '后台 POST plugin-hooks', path: 'v1/plugin-hooks', schema: hooksResponse },
   {
-    at: 'system/queries.ts', seed: '门户建工单触发 ticket.created，扫描器投到本机接收端',
+    at: 'system/queries.ts', seed: '用户端建工单触发 ticket.created，扫描器投到本机接收端',
     path: `v1/plugin-hooks/${s.hook_code}/deliveries`,
     schema: deliveriesResponse,
     // 投递行随工单同事务入队（queued），worker 的 plugin:dispatch 提交后入队、另每分钟巡检；等到有一条 sent
@@ -146,7 +146,7 @@ const rows: Row[] = [
   { at: 'security/queries.ts', seed: '登录审计与订阅拉取日志', path: 'v1/trace/accounts', query: { window: '7d' }, schema: traceAccountsResponse },
 
   // ---- 财务 ----
-  { at: 'billing/api.ts', seed: '门户下单三张', path: 'v1/orders', query: { limit: 25, offset: 0 }, schema: ordersSchema },
+  { at: 'billing/api.ts', seed: '用户端下单三张', path: 'v1/orders', query: { limit: 25, offset: 0 }, schema: ordersSchema },
   { at: 'billing/api.ts', path: `v1/orders/${s.order_id}`, schema: orderResponseSchema },
   { at: 'billing/api.ts', seed: '易支付回调两笔', path: `v1/orders/${s.order_id}/payments`, schema: paymentHistorySchema },
   { at: 'billing/api.ts', path: 'v1/users', query: { filter: JSON.stringify({ q: 'smoke' }), limit: 8, offset: 0 }, schema: usersSchema },

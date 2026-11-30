@@ -35,25 +35,25 @@ function writeCase(at: string, path: string, title: string, fn: () => Promise<st
 }
 
 // ============================================================================
-//  上线后下发：nodesim 状态文件里的用户名单，门户用户的订阅凭据要在里面
+//  上线后下发：nodesim 状态文件里的用户名单，用户端用户的订阅凭据要在里面
 // ============================================================================
 
 describe('新服务器 + 新节点一步上线后能下发用户', () => {
-  writeCase('seed.ts（nodesim 接入 + POST activate）', 'nodesim/status.json', '节点会话收到的名单含门户用户的订阅凭据', async () => {
+  writeCase('seed.ts（nodesim 接入 + POST activate）', 'nodesim/status.json', '节点会话收到的名单含用户端用户的订阅凭据', async () => {
     const status = JSON.parse(readFileSync(state.nodesimStatus, 'utf8')) as {
       servers?: { s1?: { nodes?: Record<string, { users?: string[] }> } }
     }
     const users = status.servers?.s1?.nodes?.[s.node_id]?.users ?? []
     const n = users.length
     expect(n).toBeGreaterThan(0)
-    // 门户用户拿不到裸的 proxy_uuid；它随订阅链接下发的配置里就是 shadowsocks 的 password
+    // 用户端用户拿不到裸的 proxy_uuid；它随订阅链接下发的配置里就是 shadowsocks 的 password
     const links = await pageClient('customer').get('v1/me/subscription-links', linksSchema)
     const link = links.links.find((l) => l.subscription_id === s.subscription_id)
-    expect(link, '门户订阅链接里没有种子订阅').toBeDefined()
+    expect(link, '用户端订阅链接里没有种子订阅').toBeDefined()
     const config = await (await fetch(`${new URL(link!.url, state.customer)}${link!.url.includes('?') ? '&' : '?'}flag=sing-box`)).text()
     const hit = users.filter((u) => config.includes(u))
     expect(hit.length, '订阅配置里找不到节点用户列表里的任何凭据').toBeGreaterThan(0)
-    return `节点名单 ${n} 个用户，门户用户的凭据在其中`
+    return `节点名单 ${n} 个用户，用户端用户的凭据在其中`
   })
 })
 
@@ -150,9 +150,9 @@ describe('各模块写操作的响应能被页面 schema 解析', () => {
     await pageClient('admin').post(`v1/payment-providers/${encodeURIComponent(s.provider_code)}/toggle`, toggledSchema, { body: toggleBody('on') })
   })
 
-  writeCase('customer tickets/api.ts useReplyTicket', 'v1/support/tickets/{id}/reply', '门户：回复自己的工单', async () => {
+  writeCase('customer tickets/api.ts useReplyTicket', 'v1/support/tickets/{id}/reply', '用户端：回复自己的工单', async () => {
     await pageClient('customer').post(`v1/support/tickets/${s.ticket_id}/reply`, z.object({ ok: z.literal(true) }), {
-      body: { body: '冒烟：门户补充一句' },
+      body: { body: '冒烟：用户端补充一句' },
       idempotencyKey: randomUUID(),
     })
   })
@@ -187,7 +187,7 @@ const REPLY_NOTICE_WAIT_MS = 6 * 60_000
 const REPLY_NOTICE_POLL_MS = 15_000
 
 describe('工单回复与站内通知', () => {
-  writeCase('messages/api.ts useNotifications', 'v1/me/notifications', '后台回复工单后门户通知里出现 ticket.replied，正文带工单标题', async () => {
+  writeCase('messages/api.ts useNotifications', 'v1/me/notifications', '后台回复工单后用户端通知里出现 ticket.replied，正文带工单标题', async () => {
     const title = (await pageClient('admin').get(`v1/tickets/${s.ticket_id}`, ticketDetailSchema)).subject
     const customer = pageClient('customer')
     const listSchema = z.object({ notifications: z.array(notificationSchema), unread: z.number().int() })
@@ -201,7 +201,7 @@ describe('工单回复与站内通知', () => {
       }
       if (Date.now() - started > REPLY_NOTICE_WAIT_MS) {
         const seen = replied.map((n) => n.body).join(' / ') || '无'
-        throw new Error(`等了 ${REPLY_NOTICE_WAIT_MS / 60_000} 分钟，门户通知里没有正文带「${title}」的 ticket.replied（已有 ticket.replied：${seen}；全部 code：${[...new Set(list.notifications.map((n) => n.code))].join(', ') || '无'}）`)
+        throw new Error(`等了 ${REPLY_NOTICE_WAIT_MS / 60_000} 分钟，用户端通知里没有正文带「${title}」的 ticket.replied（已有 ticket.replied：${seen}；全部 code：${[...new Set(list.notifications.map((n) => n.code))].join(', ') || '无'}）`)
       }
       await new Promise((r) => setTimeout(r, REPLY_NOTICE_POLL_MS))
     }

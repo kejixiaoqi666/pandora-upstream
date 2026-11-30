@@ -6,7 +6,7 @@ globs:
   - "panel/frontend/src/customer/screens/common/**"
 ---
 
-# 门户 · 下单、支付与订单
+# 用户端 · 下单、支付与订单
 
 - 确认页的意图由地址决定（`checkout/model.ts` 的 `parseTarget`，地址见 screens-customer.md）；入口页只拼地址不判模式。
 - 确认页按样稿 v5 `#p-checkout` 是两栏（959 以下一栏）：左栏「这一份」小卡（续费 / 新买 / 叠加 / 重置，`copy.item`）或「现在 → 换成」（换套餐，`copy.swap`）、会发生什么、买多久、算式、起名、提示、退路；右栏账单卡（`checkout/Bill.tsx`）依次是明细（「原套餐没用完的部分」可展开「怎么算的」）、优惠码、余额开关、要付多少、付款方式（复用 `common/PayFlow.tsx` 的 `PayMethodPicker` / `pickMethod`，不另写）、主按钮。测试按整段文字匹配的几句（`#pay-summary`、算式、会发生什么的每一行、每条提示）各自单独成一个元素。
@@ -22,7 +22,7 @@ globs:
   - 409 `conflict`（这次发起被新的发起取代，或订单状态变了）：先 `order.refetch()`；仍是 pending_payment 就写「这次付款已被新的发起取代，请重试。」并给「重试」，不是待付才调 `onUnpayable`（`forget`）；刷新失败只显示错误加「重试」。
   - 409 `order_lapsed`：调 `onUnpayable`。
   - 409 `below_method_minimum`（应付低于所选方式的最低额）：只显示后端原话，不刷新订单、不给「重试」，靠「换个付款方式」；必须排在 `conflict` 前面判（守卫 `payRetry.test.ts`）。
-- 去收银台只做顶层 GET 导航：POST 跳转要自动提交表单，会被入口页 CSP 的 `form-action 'self'` 拦下。支付成功后失效 `['portal']` 前缀下全部查询。
+- 去收银台只做顶层 GET 导航：POST 跳转要自动提交表单，会被入口页 CSP 的 `form-action 'self'` 拦下。支付成功后失效 `['customer']` 前缀下全部查询。
 - 「我已支付，刷新状态」（`POST v1/orders/{id}/query`）只对发起过支付（行上 `has_payment_intent`）的单显示，不带幂等键；结果归成已到账 / 渠道尚未确认 / 查询失败三种（`common/order-query.ts` 的 `queryOutcome`）。订单已关闭才到账的钱也算已到账，按 `quarantine_kind` 分：`released_order` 后端同一事务自动转入余额（手续费不退，关单 1 分钟内到的还按原单自动重买，查单结果分不出是哪种，两种都说）、给「去钱包看看」，付款面板的「已取消」不再说「没有扣钱」；`archived_plan` 同样转余额；`excess_capture`、`ineligible_subscription` 仍挂账等后台处理，引导提工单，显示在待支付卡下面的结果条里，到账另弹 toast。
 - 订单状态只用库里的 5 态（`00013_order.sql`：pending_payment / paid / fulfilled / cancelled / expired）；不做退款，没有 refunded / partially_refunded，也没有 draft / processing（传了后端回 400）。发起过支付等回调的单仍是 pending_payment（看 `has_payment_intent`），待支付卡片只取 pending_payment。
 - 订单页（10-16 样稿）：
@@ -32,7 +32,7 @@ globs:
   - 收据（`orders/Receipt.tsx`，数据由 `common/orders.ts` 的 `orderReceipt` 给）：第一行结果（「已续上 / 已开通，有效期至 …」等；后端取消原因只认 user_cancelled / expired / plan_archived，认不出的英文码写「已取消」，后台写的中文原因照写）；金额行「原价 / 优惠（券码）/ 用了余额 / 实付」。「实付」是渠道实收（`payments` 合计，与完成页 `paidText` 同口径），不用 `paid_amount`（库里恒等于订单总额、含余额那部分），全部用余额付写「全部用余额」；换套餐单（upgrade）的总额里扣了原套餐没用完的部分、详情里没有这一项，前端不用差值去算：写「订单金额 = total_amount」，优惠只作「其中优惠」说明，再列余额与实付；取消 / 超时的单写「用了余额（已退回）」，待支付写「还要付」。下面是支付记录（付款方式的叫法、时间、成功、金额）、订单号与「复制」、「对这笔订单有疑问？提交工单 →」。
 - 钱包（10-16 样稿）：余额主卡（kit `Hero`：大号金额、「充值」「兑换卡」）；余额记录按月分组、不算月度合计（只拿得到最近 100 条），先显示 8 条、「显示全部 N 条」。每行标题按 kind（`wallet/model.ts` 的 `ledgerView`），副行只写时间加按 kind 的固定短语（下单用余额「结账时先用余额」、取消退回「订单没付成，余额退回」、换套餐退回「差额退回」、礼品卡「兑换余额卡」），**不显示后端 memo**（那是对账用的原话，带「剩余价值」、原因码 user_cancelled 等），只有人工调整（`balance_adjusted`）显示 memo（管理员填的原因）；挂账类流水按保留规则 6 称「待处理到账转入」（界面不写「挂账」）。最下面「兑换过的卡」（`GET v1/me/gift-cards`）。
 - 充值是钱包页上的弹层（`wallet/Topup.tsx`，样稿 `#sh-topup`）：大号金额、¥50 / 100 / 200 / 500 / 其他、「最少 ¥X，单次最多 ¥50,000」（X 取 ¥1 与各方式最低额里最小的两者较大的；一个方式都付不了当前金额时主按钮灰着写「至少充 ¥X」）、付款方式（`PayMethodPicker`，手续费按停手 300 毫秒后的金额报价）、按钮「充值 ¥金额」；建单 `POST v1/me/topups`（响应 200 不是 201）成功后充值弹层收起、付款弹层接上。
-- 礼品卡兑换是钱包页上的两步弹层（`wallet/Redeem.tsx` 的 `RedeemSheet`）：地址 `#/wallet/redeem` 直接打开它（我的套餐「有卡？去兑换」与外部链接在用），关掉回 `#/wallet`（replace）；第一步输卡号「兑换」（先 preview），第二步标题是 preview 的 `placement.question`（多于一个选项时）或「兑换这张卡」，卡面写卡种（`giftKind`）、`giftFace`、卡号；选项与默认值来自 preview 的 `placement`，没有默认值时按钮置灰「先选一种用法」，兑换带 `choice`（幂等 `gift_card_redeem`），可「换一张卡」回第一步。成功后失效整个 `['portal']` 前缀，地址换成 `#/wallet/redeem/done`（replace）整页显示结果（`RedeemResult`）；完成页按选定的用法自己写，不显示服务端 summary（话术里有「订阅」等词）。直接打开 `#/wallet/redeem/done`（没有结果）时当作 `#/wallet/redeem`。
+- 礼品卡兑换是钱包页上的两步弹层（`wallet/Redeem.tsx` 的 `RedeemSheet`）：地址 `#/wallet/redeem` 直接打开它（我的套餐「有卡？去兑换」与外部链接在用），关掉回 `#/wallet`（replace）；第一步输卡号「兑换」（先 preview），第二步标题是 preview 的 `placement.question`（多于一个选项时）或「兑换这张卡」，卡面写卡种（`giftKind`）、`giftFace`、卡号；选项与默认值来自 preview 的 `placement`，没有默认值时按钮置灰「先选一种用法」，兑换带 `choice`（幂等 `gift_card_redeem`），可「换一张卡」回第一步。成功后失效整个 `['customer']` 前缀，地址换成 `#/wallet/redeem/done`（replace）整页显示结果（`RedeemResult`）；完成页按选定的用法自己写，不显示服务端 summary（话术里有「订阅」等词）。直接打开 `#/wallet/redeem/done`（没有结果）时当作 `#/wallet/redeem`。
 - 支付手续费（00042）：渠道可向用户加收「固定 + 比例」手续费，用余额付不收。三处选付款方式（确认页、订单页弹窗 `Choose`、钱包充值）都用 `usePaymentMethods(应付分)` 取带 `fee` / `total` 的方式列表，文字统一走 `common/fee.ts`（`feeLine`、`feeRule`、`minLine`）；付款面板显示发起支付回来的 `amount`（含手续费）并在下面写「含手续费 ¥x，订单 ¥y」（`surchargeNote`）。订单的应付、总额与完成页的「付了多少」不含手续费。
 - 确认页 `?reset=<一份>`（`model.ts` 的 `reset` 目标）：报价 `action: 'reset'`，建单 `POST v1/me/subscriptions/{id}/traffic-reset`（幂等 `order_create`，体只有余额 / 优惠码 / as_of / expect），没有「买多久」；完成页 `k=reset`。
 - 没有会员折扣、没有币种（10-16 删）：报价行 `total = subtotal − discount − credit`，`discount` 只含券；订单行 / 详情 / 建单 / 充值响应都没有 `currency`、`member_discount_amount`，金额一律 `formatMoney(分)`。流量重置（`target.kind === 'reset'`）永远按原价：确认页不显示优惠码输入，报价与建单都不带券码（用户 10-14 定）。

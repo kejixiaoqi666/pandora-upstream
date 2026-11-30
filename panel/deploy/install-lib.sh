@@ -833,7 +833,7 @@ pandora_start_services() {
   fi
 }
 
-# 两个 readyz（门户 9000、后台 9001）都 200 且 worker 在跑才算健康；最多约一分钟。
+# 两个 readyz（用户端 9000、后台 9001）都 200 且 worker 在跑才算健康；最多约一分钟。
 pandora_services_healthy() {
   local _ code
   for _ in $(seq 1 30); do

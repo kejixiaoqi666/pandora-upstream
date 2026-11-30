@@ -128,7 +128,7 @@ func dummyVerify(password string) {
 }
 
 // 口令策略：只有长度下限、上限与「同时含字母和数字」。不做大写加符号这类组合规则（NIST SP 800-63B）。
-// 后台人员（StaffGuard.IsStaff）至少 12 位：看账号不看入口，管理员从门户改密也一样。
+// 后台人员（StaffGuard.IsStaff）至少 12 位：看账号不看入口，管理员从用户端改密也一样。
 const (
 	passwordMinRunes      = 8
 	staffPasswordMinRunes = 12

@@ -6,7 +6,7 @@ globs:
   - "panel/frontend/src/customer/screens/referral/**"
 ---
 
-# 门户 · 工单、帮助、消息与邀请返利
+# 用户端 · 工单、帮助、消息与邀请返利
 
 外观（10-16 起）按样稿 `dev/prototype/customer-v5.html` 的 `#p-ref` `#p-tickets` `#p-msgs` `#p-help` 用 `customer/kit` 拼；功能与口径照下面各条。
 
@@ -28,7 +28,7 @@ globs:
 消息：
 - 通知按浏览器本地日期分「今天 / 更早」（`groupByDay`，`sent_at` 为 null 归更早），时间写「N 分钟前 / N 小时前 / N 天前」，一周以外月-日（`noticeTime`）；图标按 code（`notificationIcon`，不认识的用铃铛）。未读：底色、粗标题、圆点。已读且没有去处的一条不可点。「全部标为已读」是文字按钮。
 - 公告：置顶 brandSolid 标签在前，等级 critical 重要 / warning 注意 / notice 提示 / info 无标签（后台叫「普通」，两边叫法一致），左侧色条同色；正文完整显示（pre-line，不截断）。
-- 新站内信没有 SSE：外框铃铛 60 秒轮询 `['portal','notifications','unread']`（limit=1），消息页用 `['portal','notifications','list']`，写操作失效整个 `['portal','notifications']` 前缀让角标同步。
+- 新站内信没有 SSE：外框铃铛 60 秒轮询 `['customer','notifications','unread']`（limit=1），消息页用 `['customer','notifications','list']`，写操作失效整个 `['customer','notifications']` 前缀让角标同步。
 
 邀请返利：
 - 页面自上而下：邀请卡（站点名 · 邀请、大号比例 + 一句话、三步、链接与两个复制按钮、用量说明、三格统计）、佣金卡（可用佣金大号数字、冻结说明、「转入余额」「申请提现」）、我的邀请码、佣金记录 / 邀请记录切换（Segmented，邀请记录带 `summary.invitees` 计数）。

@@ -20,7 +20,7 @@ export function parseTopupAmount(input: string): { cents: number } | { error: st
   return { cents }
 }
 
-/** 契约门户-05 余额明细的 kind 映射；未知类型返回 null */
+/** 契约用户端-05 余额明细的 kind 映射；未知类型返回 null */
 const LEDGER: Readonly<Record<string, string>> = {
   balance_topup: '充值',
   balance_hold: '下单用余额',

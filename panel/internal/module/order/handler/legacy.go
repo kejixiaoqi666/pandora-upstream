@@ -13,7 +13,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/pagination"
 )
 
-// 迁入的旧系统历史订单（V-79，只读留档）：门户 GET /legacy-orders（本人）、后台 GET /legacy-orders（可按订单号或邮箱搜）。
+// 迁入的旧系统历史订单（V-79，只读留档）：用户端 GET /legacy-orders（本人）、后台 GET /legacy-orders（可按订单号或邮箱搜）。
 
 type legacyOrderResponse struct {
 	ID               string     `json:"id"`
@@ -72,14 +72,14 @@ func legacyFilter(c *gin.Context, defaultLimit int) (service.LegacyFilter, error
 	return f, rejectNUL(map[string]string{"q": f.Q, "status": c.Query("status"), "kind": c.Query("kind")})
 }
 
-// myLegacyOrders 门户「迁移前的订单」。
+// myLegacyOrders 用户端「迁移前的订单」。
 func (h *Handler) myLegacyOrders(c *gin.Context) {
 	f, err := legacyFilter(c, customerListDefault)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	f.Q = "" // 门户只看自己的订单，不收搜索词
+	f.Q = "" // 用户端只看自己的订单，不收搜索词
 	res, err := h.svc.MyLegacyOrders(c.Request.Context(), f)
 	if err != nil {
 		httpx.Fail(c, err)

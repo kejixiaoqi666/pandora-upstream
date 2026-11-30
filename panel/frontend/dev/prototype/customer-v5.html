@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>门户样稿 v5 · 森林绿</title>
+<title>用户端样稿 v5 · 森林绿</title>
 <!-- 样稿专用：正式实现时字体自托管（CSP font-src 'self'） -->
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Noto+Serif+SC:wght@900&display=swap" rel="stylesheet" />
@@ -1386,7 +1386,7 @@
     </div>
   </div>
 
-  <!-- 兑换卡 · 第二步：认出是套餐卡，让用户选落点（真实门户的「这张卡怎么用？」） -->
+  <!-- 兑换卡 · 第二步：认出是套餐卡，让用户选落点（真实用户端的「这张卡怎么用？」） -->
   <div class="sheet" id="sh-redeem2" hidden>
     <div class="sh-card" role="dialog" aria-label="这张卡怎么用">
       <div class="sh-top"><b>这张卡怎么用？</b><button class="x" data-close aria-label="关闭">×</button></div>
@@ -2490,7 +2490,7 @@
     })
     document.querySelector('.h-empty').hidden = any
     document.querySelector('.hp-side .tk-help').hidden = !any
-    // 宽屏右列跟着搜索走：当前文章被筛掉就换成第一条命中，一条都没有就空着（与正式门户相同）
+    // 宽屏右列跟着搜索走：当前文章被筛掉就换成第一条命中，一条都没有就空着（与正式用户端相同）
     const cur = document.querySelector('.ta.on:not([hidden])')
     if (!cur && !document.querySelector('.hg.on')) {
       const first = document.querySelector('.ta:not([hidden])')
@@ -2509,7 +2509,7 @@
   if (q.get('h')) hp(q.get('h'), q.get('v') === 'detail')
   if (q.get('hq')) { hsIn.value = q.get('hq'); hsearch() }
   // 账号安全：快捷登录倒数、下线、Telegram 三态（?tg=code|bound 预选）、通知开关、改密码出错演示（?pe=1）
-  // 二维码只是样子：按种子画三个定位角加随机点（正式门户用 common/qr.ts 真编码）
+  // 二维码只是样子：按种子画三个定位角加随机点（正式用户端用 common/qr.ts 真编码）
   function drawQr(seed, svg = document.querySelector('.qr')) {
     let r = seed
     const rnd = () => ((r = (r * 1103515245 + 12345) % 2147483648) / 2147483648)

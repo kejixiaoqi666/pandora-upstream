@@ -53,7 +53,7 @@ const (
 	// 来源网络的性质（分类来自 node 模块的 IP 情报）：机房 / 云厂商、公开的扫描器
 	ReasonDatacenterIP = "datacenter_ip"
 	ReasonScannerIP    = "scanner_ip"
-	// 用户门户只接受 IPv4（site_require_ipv4）：IPv6 来源被拒
+	// 用户端只接受 IPv4（site_require_ipv4）：IPv6 来源被拒
 	ReasonIPv6Rejected = "ipv6_rejected"
 	// 风险评分：到了观察线 / 蜜罐线 / 拦截线
 	ReasonScoreObserve  = "score_observe"

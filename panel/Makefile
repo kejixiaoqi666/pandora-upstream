@@ -61,7 +61,7 @@ migrate-status: ## 查看迁移状态
 	$(PANDORA) migrate status
 
 .PHONY: serve
-serve: ## 本机起面板（门户 :9000、后台 :9001、节点 gRPC :9443）
+serve: ## 本机起面板（用户端 :9000、后台 :9001、节点 gRPC :9443）
 	$(PANDORA) serve
 
 .PHONY: worker

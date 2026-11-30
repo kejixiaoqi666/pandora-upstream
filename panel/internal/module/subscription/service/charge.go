@@ -18,7 +18,7 @@ type TrafficCharge struct {
 // 包括 Bytes 为 0 的）。
 //
 // 口径：先扣本期限量配额（剩余含本期送的量，含滚动空窗那一行），不够仍记在配额上；饱和加法；当日用量与配额同一事务。
-// 切日与门户 MyUsage 同为 dayOf + siteLocation。
+// 切日与用户端 MyUsage 同为 dayOf + siteLocation。
 //
 // 锁序：本方法不锁订阅行；配额行按 id → 按日用量按订阅 id。
 // 同一批按 uid 升序决定怎么分，并发两批（同一组订阅、反序到达）加锁顺序相同，不会交叉死锁；

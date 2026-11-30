@@ -27,7 +27,7 @@ func newSitePanel(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// 后台改了主域名：新单的回调与回跳地址立即用新域名；旧域名上打开的门户传来的回跳地址照常放行；
+// 后台改了主域名：新单的回调与回跳地址立即用新域名；旧域名上打开的用户端传来的回跳地址照常放行；
 // CoinPayments 的验签候选同时有新旧两个域名（改之前建的发票按旧地址签名）。
 func TestNewIntentUsesChangedSiteURL(t *testing.T) {
 	e, ctx := newEnv(t)
@@ -61,8 +61,8 @@ func TestNewIntentUsesChangedSiteURL(t *testing.T) {
 	for _, tc := range []struct {
 		supplied, want string
 	}{
-		{oldSite + "/#/orders/1", oldSite + "/#/orders/1"},           // 旧域名上的门户：仍是本站
-		{newSite + "/#/orders/2", newSite + "/#/orders/2"},           // 新域名上的门户
+		{oldSite + "/#/orders/1", oldSite + "/#/orders/1"},           // 旧域名上的用户端：仍是本站
+		{newSite + "/#/orders/2", newSite + "/#/orders/2"},           // 新域名上的用户端
 		{"https://evil.example.test/#/orders", newSite + "/#orders"}, // 别的站：回当前站点的订单页
 		{newSite + ".evil.test/#/x", newSite + "/#orders"},           // 前缀相同的别的主机
 		{newSite + "@evil.test/#/x", newSite + "/#orders"},           // 带账号段的别的主机

@@ -178,7 +178,7 @@ func renewalOrderItem(sub subsvc.Subscription, ver catalogsvc.Version, price cat
 	}, nil
 }
 
-// CreateNewOrder 门户新购。
+// CreateNewOrder 用户端新购。
 func (s *Service) CreateNewOrder(ctx context.Context, in NewOrderInput) (Created, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {
@@ -276,7 +276,7 @@ func (s *Service) CreateNewOrder(ctx context.Context, in NewOrderInput) (Created
 	return created, nil
 }
 
-// CreateRenewalOrder 门户续费。
+// CreateRenewalOrder 用户端续费。
 func (s *Service) CreateRenewalOrder(ctx context.Context, in RenewalOrderInput) (Created, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {
@@ -324,7 +324,7 @@ func (s *Service) CreateRenewalOrder(ctx context.Context, in RenewalOrderInput) 
 	return created, nil
 }
 
-// renewalDraft 是一张续费单的输入（门户与后台人工单共用）。调用方已锁住 Sub。
+// renewalDraft 是一张续费单的输入（用户端与后台人工单共用）。调用方已锁住 Sub。
 type renewalDraft struct {
 	Sub subsvc.Subscription
 	// PriceID 为 nil 时续订阅当前的价格档
@@ -401,7 +401,7 @@ func (s *Service) placeRenewal(ctx context.Context, d renewalDraft) (Created, mo
 	})
 }
 
-// CreateTopup 门户充值。
+// CreateTopup 用户端充值。
 func (s *Service) CreateTopup(ctx context.Context, in TopupInput) (TopupCreated, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {

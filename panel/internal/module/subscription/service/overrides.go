@@ -6,7 +6,7 @@ package service
 //	限速  节点名单下发的限速（kbps，0 = 不限），一次性与订阅套餐都可设
 //
 // 都空 = 跟随套餐版本。生效的地方只有一处口径 Overrides.apply：配额滚进新周期（quota_roll.go，候选行自带覆盖列）、
-// 过期救回与同形状换套餐重建配额、门户与后台的用量展示、节点名单（ServingSubscription.ThrottleOverride）。
+// 过期救回与同形状换套餐重建配额、用户端与后台的用量展示、节点名单（ServingSubscription.ThrottleOverride）。
 // 续费不清除（用户默认决定），管理员手动清除；用户换成不同类型 / 流量重置方式的套餐时流量覆盖随形状失效（plan_change.go）。
 // 用户端只看到生效值，不显示任何「调整过」的字样。
 

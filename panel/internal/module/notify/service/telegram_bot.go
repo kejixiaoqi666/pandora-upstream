@@ -152,7 +152,7 @@ func (s *Service) handlePrivateMessage(ctx context.Context, ex settingssvc.Teleg
 	}
 }
 
-// accountActive 报告绑定的账号此刻是否 active：停用、封禁的不给用量与订阅链接，也不批准入群（与门户一致）。
+// accountActive 报告绑定的账号此刻是否 active：停用、封禁的不给用量与订阅链接，也不批准入群（与用户端一致）。
 func (s *Service) accountActive(ctx context.Context, userID uuid.UUID) (bool, error) {
 	if s.dir == nil {
 		return false, errs.Wrap(errs.Internal, fmt.Errorf("notify: Directory 未装配"))

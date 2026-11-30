@@ -1,14 +1,14 @@
 /**
- * 人机验证：按需加载 Google reCAPTCHA 或 Cloudflare Turnstile 外链脚本。门户（注册、找回、邮件登录、口令登录）与后台登录页共用。
+ * 人机验证：按需加载 Google reCAPTCHA 或 Cloudflare Turnstile 外链脚本。用户端（注册、找回、邮件登录、口令登录）与后台登录页共用。
  * 入口页 CSP 的 script-src、frame-src 须放行对应来源（google.com / gstatic.com 或 challenges.cloudflare.com），
- * 由后端按设置下发（来源表在 panel/internal/app/customer_csp.go，门户与后台入口页都经 webapp.WithExtraSources 注入），前端不改 CSP。
+ * 由后端按设置下发（来源表在 panel/internal/app/customer_csp.go，用户端与后台入口页都经 webapp.WithExtraSources 注入），前端不改 CSP。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import { currentTheme } from '../core/theme'
 import css from './Captcha.module.css'
 
-/** 门户 signup-config 与后台 login-config 里的 captcha 字段（没开为 null） */
+/** 用户端 signup-config 与后台 login-config 里的 captcha 字段（没开为 null） */
 export const captchaConfigSchema = z
   .object({
     provider: z.enum(['recaptcha_v2', 'recaptcha_v3', 'turnstile']),

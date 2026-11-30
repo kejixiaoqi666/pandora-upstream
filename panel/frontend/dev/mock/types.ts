@@ -56,7 +56,7 @@ export interface AnonContext {
  */
 export interface MockContext extends AnonContext {
   user: MockUser
-  /** 外壳会话表里本账号的其它会话（不含当前令牌）：门户账号安全把它们与种子会话一起列出 */
+  /** 外壳会话表里本账号的其它会话（不含当前令牌）：用户端账号安全把它们与种子会话一起列出 */
   otherSessions(): ReadonlyArray<{ token: string; created: number; userAgent: string }>
   /** 吊销本账号的一个外壳会话，令牌立即失效（之后请求 401）；不是本账号的令牌返回 false */
   revokeSession(token: string): boolean

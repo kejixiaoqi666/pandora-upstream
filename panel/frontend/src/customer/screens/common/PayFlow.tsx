@@ -28,12 +28,12 @@ export type PayState =
   /** 已有的待支付订单（订单页「去支付」）：先选支付方式，选完进入 redirect */
   | { phase: 'choose'; orderId: string; orderNo: string; amount: number }
 
-/** 回跳地址：相对入口页解析，令门户在后台前缀或子路径下也成立；后端要求以 PublicBaseURL + "/" 开头 */
+/** 回跳地址：相对入口页解析，令用户端在后台前缀或子路径下也成立；后端要求以 PublicBaseURL + "/" 开头 */
 export function payReturnUrl(orderId: string, base = window.location.href): string {
   return new URL(`./#/orders/${encodeURIComponent(orderId)}?paid=1`, base).href
 }
 
-/** 支付成功文案，按订单种类（契约门户-03 支付条目） */
+/** 支付成功文案，按订单种类（契约用户端-03 支付条目） */
 export function paySuccessText(o: Pick<OrderDetail, 'kind' | 'paid_amount' | 'total_amount' | 'subscription_period_end'>): string {
   switch (o.kind) {
     case 'topup':
@@ -63,7 +63,7 @@ const intentSchema = z.object({
   reused: z.boolean(),
 })
 
-/** 回跳后要刷新的读数：余额、套餐、订单全在 portal 前缀下 */
+/** 回跳后要刷新的读数：余额、套餐、订单全在 customer 前缀下 */
 function useRefreshAccount() {
   const client = useQueryClient()
   return () => void client.invalidateQueries({ queryKey: ['customer'] })

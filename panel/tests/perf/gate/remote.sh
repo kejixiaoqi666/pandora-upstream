@@ -183,7 +183,7 @@ cmd_check() {
   for u in pandora-serve pandora-worker postgresql@18-main redis-server; do
     systemctl cat "$u" >/dev/null 2>&1 || die "没有 $u 单元"
   done
-  # 测试端口只许听回环（PG、Redis、门户、后台、节点通道、两个 metrics）
+  # 测试端口只许听回环（PG、Redis、用户端、后台、节点通道、两个 metrics）
   local bad
   bad=$(ss -ltnH | awk '{print $4}' | grep -E ':(5432|6379|9000|9001|9443|9464|9465)$' | grep -vE '^(127\.0\.0\.1|\[::1\]):' || true)
   [ -z "$bad" ] || die "有测试端口不是只听回环：$bad"

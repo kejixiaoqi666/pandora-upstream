@@ -12,7 +12,7 @@
   white-space: nowrap;
 }
 
-/* 状态标签前的小圆点（样稿 v5 .pill）：直径 --tag-dot，门户为 0 不画；
+/* 状态标签前的小圆点（样稿 v5 .pill）：直径 --tag-dot，用户端为 0 不画；
    右边距减掉 gap，0 时正好抵消、不留空 */
 .ok::before,
 .warn::before,

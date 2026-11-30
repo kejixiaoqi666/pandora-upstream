@@ -207,7 +207,7 @@ function priceSortKey(p: CatalogPrice): number {
   return p.interval_count
 }
 
-/** 契约门户-03 GET v1/plans 的一行（与 Go catalog handler DTO 一致，无 omitempty） */
+/** 契约用户端-03 GET v1/plans 的一行（与 Go catalog handler DTO 一致，无 omitempty） */
 export function planView(p: CatalogPlan) {
   return {
     id: p.id,
@@ -277,7 +277,7 @@ export const PAY_METHODS: readonly PayMethod[] = [
 export const MIN_PAYMENT = Math.min(...PAY_METHODS.map((m) => m.min_amount))
 
 // ---------------------------------------------------------------------------
-// 礼品卡（契约门户-05，修订 R31、R68）：卡码 → 模板；error 模拟兑换条件不满足
+// 礼品卡（契约用户端-05，修订 R31、R68）：卡码 → 模板；error 模拟兑换条件不满足
 // ---------------------------------------------------------------------------
 export interface GiftTemplate {
   name: string

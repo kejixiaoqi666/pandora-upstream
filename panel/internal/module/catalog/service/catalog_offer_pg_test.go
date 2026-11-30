@@ -1,6 +1,6 @@
 package service
 
-// 门户目录、下单快照与用户组外键的 PG 测试。
+// 用户端目录、下单快照与用户组外键的 PG 测试。
 
 import (
 	"context"
@@ -27,7 +27,7 @@ func TestCustomerCatalogVisibility(t *testing.T) {
 
 	oneTime := publishedPlan(t, ctx, e, publishedPlanOpts{
 		Kind:    KindOneTime,
-		Name:    "一次性门户",
+		Name:    "一次性用户端",
 		OneTime: &OneTimeInput{UnitAmount: decimal.RequireFromString("19.90"), ValidityDays: nil},
 	})
 
@@ -95,7 +95,7 @@ func TestCustomerCatalogVisibility(t *testing.T) {
 	draft := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "草稿不出", Draft: true})
 	list, _ := e.svc.CustomerCatalog(ctx, nil)
 	if customerHasPlan(list, draft.ID) {
-		t.Fatal("草稿套餐不应出现在门户")
+		t.Fatal("草稿套餐不应出现在用户端")
 	}
 }
 
@@ -111,7 +111,7 @@ func assertCustomerOrder(t *testing.T, list []OfferPlan, recommendedID, olderID 
 		}
 	}
 	if ri < 0 || oi < 0 {
-		t.Fatalf("门户列表缺推荐或对照套餐: rec=%d older=%d", ri, oi)
+		t.Fatalf("用户端列表缺推荐或对照套餐: rec=%d older=%d", ri, oi)
 	}
 	if ri >= oi {
 		t.Fatalf("推荐套餐应排在普通套餐前: rec=%d older=%d", ri, oi)

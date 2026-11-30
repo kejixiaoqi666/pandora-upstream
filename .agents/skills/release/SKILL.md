@@ -64,7 +64,7 @@ gh release view <版本>
 有机器时按 README 第 1 节跑一条命令安装：
 
 - 首装：`curl -fsSL https://github.com/shiheishan/pandora/releases/download/<版本>/get.sh | sudo bash`（`latest` 只指向非预发布版本），用虚构域名或 IP 证书走完安装器。
-- 看 `systemctl status pandora-serve pandora-worker`、`pandora migrate status`、门户与后台能打开、节点一键安装能接入。
+- 看 `systemctl status pandora-serve pandora-worker`、`pandora migrate status`、用户端与后台能打开、节点一键安装能接入。
 - 有上一个版本时再验升级：先装旧版本，再跑新版本的 `get.sh`，确认迁移跑完、数据还在。
 
 机器上只用虚构数据；IP、后台前缀、口令不写进仓库、提交说明与 artifact。

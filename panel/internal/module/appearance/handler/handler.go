@@ -1,4 +1,4 @@
-// Package handler 是 appearance 模块的 HTTP 层：后台主题与插槽、门户外观。
+// Package handler 是 appearance 模块的 HTTP 层：后台主题与插槽、用户端外观。
 package handler
 
 import (
@@ -47,7 +47,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/slots/:key", k.RequireAuth, k.Idempotency(ScopeSlotSave), h.saveSlot)
 }
 
-// RegisterPublic 注册门户外观（登录页也要按主题渲染，免登录）。
+// RegisterPublic 注册用户端外观（登录页也要按主题渲染，免登录）。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, _ route.Kit) {
 	v1.GET("/appearance", h.publicAppearance)
 }

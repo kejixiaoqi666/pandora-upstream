@@ -1,4 +1,4 @@
-// Package handler 是 giftcard 模块的 HTTP 层：门户的兑换预览、兑换与我的兑换记录；
+// Package handler 是 giftcard 模块的 HTTP 层：用户端的兑换预览、兑换与我的兑换记录；
 // 后台的模板、生码、批次与一次性导出、卡密列表与启停、掩码报表、统计与使用明细。
 package handler
 
@@ -46,7 +46,7 @@ const (
 // SwitchRedeem 是兑换的功能开关（与 settings 的 SwitchGiftCardRedeem 同值；预览与兑换记录不受它管）。
 const SwitchRedeem = "marketing.giftcard.redeem"
 
-// 门户按账号每分钟的上限：预览与兑换都会拿码去撞库，限住爆破速度。
+// 用户端按账号每分钟的上限：预览与兑换都会拿码去撞库，限住爆破速度。
 const (
 	PreviewPerMinute = 20
 	RedeemPerMinute  = 10
@@ -61,7 +61,7 @@ type Handler struct {
 // New 构造 Handler；lim 为 nil 时不限流（只用于测试）。
 func New(svc Service, lim *ratelimit.Limiter) *Handler { return &Handler{svc: svc, lim: lim} }
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/gift-cards/preview", k.RequireAuth, h.limit("gift_card_preview", PreviewPerMinute), h.preview)
 	// 兑换加幂等键：网络抖动重发拿回同一个结果，而不是一句让人困惑的「卡密无效」

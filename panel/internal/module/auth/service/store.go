@@ -85,7 +85,7 @@ const (
 	refreshModeGrace  = "grace"
 )
 
-// revokeUser 的 aud 参数：全部、只门户、只后台、一个都不删（只推进纪元）。
+// revokeUser 的 aud 参数：全部、只用户端、只后台、一个都不删（只推进纪元）。
 const (
 	revokeAll    = "*"
 	revokeNone   = "-"
@@ -405,7 +405,7 @@ func (st *sessionStore) issueQuickLogin(ctx context.Context, sid string, uid uui
 	return n == 1, nil
 }
 
-// 消费快捷登录：取出即删；源会话必须仍有效（属于该用户、门户域、未过期、纪元一致）。
+// 消费快捷登录：取出即删；源会话必须仍有效（属于该用户、用户端域、未过期、纪元一致）。
 var quickLoginConsumeScript = redis.NewScript(`
 local v = redis.call('GET', KEYS[1])
 if not v then return {0} end

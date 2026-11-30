@@ -42,7 +42,7 @@ const (
 	OpDelete = "DELETE"
 )
 
-// ChannelPublic 是门户公共频道。
+// ChannelPublic 是用户端公共频道。
 func ChannelPublic() string { return "rt:public" }
 
 // ChannelAdmin 是管理端频道：每一条变更都会额外抄送一份。

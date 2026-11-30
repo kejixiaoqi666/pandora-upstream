@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { PageActions, PageActionsProvider, PageCount } from './PageActions'
 
-// 服务端渲染不支持 portal，这里只核对「没有插槽时什么都不画」；有插槽时的落位由浏览器用例覆盖
+// 服务端渲染不支持 createPortal，这里只核对「没有插槽时什么都不画」；有插槽时的落位由浏览器用例覆盖
 describe('PageActions / PageCount', () => {
   it('renders nothing outside a provider', () => {
     expect(renderToStaticMarkup(<PageActions><button type="button">新建</button></PageActions>)).toBe('')

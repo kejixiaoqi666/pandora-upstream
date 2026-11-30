@@ -184,7 +184,7 @@ type probeReportRequest struct {
 	Results []probeResultItem `json:"results"`
 }
 
-// probeTicket 是门户领取探测票据 POST /v1/sub-probe/ticket。
+// probeTicket 是用户端领取探测票据 POST /v1/sub-probe/ticket。
 func (h *Handler) probeTicket(c *gin.Context) {
 	t, err := h.svc.IssueProbeTicket(c.Request.Context())
 	if err != nil {
@@ -235,7 +235,7 @@ func (h *Handler) probeReport(c *gin.Context) {
 	httpx.NoContent(c)
 }
 
-// probeCORS 给公开探测接口写 CORS 头：只在请求的 Origin 恰好是门户源时回 ACAO（别的来源拿不到「这个订阅域名属于哪个门户」）；
+// probeCORS 给公开探测接口写 CORS 头：只在请求的 Origin 恰好是用户端源时回 ACAO（别的来源拿不到「这个订阅域名属于哪个用户端」）；
 // 挂在限流之前，429 也带上，探测页才能把「被限流」和「连不上」分开。
 func (h *Handler) probeCORS(c *gin.Context) {
 	c.Header("Vary", "Origin")

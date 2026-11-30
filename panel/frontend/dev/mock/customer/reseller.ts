@@ -1,7 +1,7 @@
 import type { MockModule } from '../types.ts'
 import { gate } from './fixtures.ts'
 
-// 分销中心（Go reseller handler）。门户的分销页面在后面的批次做，假后端先只有销毁前的预估一条，
+// 分销中心（Go reseller handler）。用户端的分销页面在后面的批次做，假后端先只有销毁前的预估一条，
 // 登录的演示账号当作 active 的分销商，名下三份固定的分销订阅，各演示一种退款情形。
 // 形状照 Go destroyPreviewResponse：rule 是 flat_window（永久且不限流量的一次性套餐：激活后 7 天内全退、之后不退）
 // 或 prorated（按用量折算）；refund 是整数分；window_remaining_seconds 只有 flat_window 有，prorated 为 null。

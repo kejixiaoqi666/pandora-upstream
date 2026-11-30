@@ -81,7 +81,7 @@ const (
 	directoryMaxLimit        = 1000
 )
 
-// Profile 是门户与后台 /me 要的账户资料。
+// Profile 是用户端与后台 /me 要的账户资料。
 type Profile struct {
 	ID          uuid.UUID
 	Email       string

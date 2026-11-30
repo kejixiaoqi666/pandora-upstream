@@ -34,7 +34,7 @@ export const ANN_STATUS: Record<AnnStatus, { label: string; tone: 'ok' | 'warn' 
   withdrawn: { label: '已撤回', tone: 'neutral' },
 }
 
-// 叫法与用户端一致（portal common/announcements.ts 的 SEVERITY_LABEL）；普通在用户端不显示标签
+// 叫法与用户端一致（customer common/announcements.ts 的 SEVERITY_LABEL）；普通在用户端不显示标签
 export const SEVERITY: Record<Severity, { label: string; tone: 'neutral' | 'info' | 'warn' | 'danger' }> = {
   info: { label: '普通', tone: 'neutral' },
   notice: { label: '提示', tone: 'info' },

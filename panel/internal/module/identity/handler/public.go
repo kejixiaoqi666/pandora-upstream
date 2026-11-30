@@ -92,7 +92,7 @@ func (h *Handler) me(c *gin.Context) {
 	})
 }
 
-// changePassword 门户与后台共用；后台改完连当前会话一起吊销，前端直接回登录页。
+// changePassword 用户端与后台共用；后台改完连当前会话一起吊销，前端直接回登录页。
 func (h *Handler) changePassword(c *gin.Context) {
 	if _, ok := authn.FromGin(c); !ok {
 		httpx.Fail(c, errs.New(errs.Unauthorized))

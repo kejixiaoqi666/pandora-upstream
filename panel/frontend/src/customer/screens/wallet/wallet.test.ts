@@ -145,7 +145,7 @@ describe('订单页', () => {
     ])
   })
 
-  it('结果：按状态与种类（契约门户-04 映射）', () => {
+  it('结果：按状态与种类（契约用户端-04 映射）', () => {
     expect(orderResult(detail())).toBe('已开通，有效期至 2026-11-05')
     expect(orderResult(detail({ kind: 'renewal' }))).toBe('已续上，有效期至 2026-11-05')
     expect(orderResult(detail({ kind: 'topup' }))).toBe('余额已到账')

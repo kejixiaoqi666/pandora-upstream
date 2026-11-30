@@ -30,7 +30,7 @@ type adminPageView struct {
 	CreatedByName    *string    `json:"created_by_name,omitempty"`
 }
 
-// customerPageView 是门户可见文章 JSON 形状（不暴露内部字段）。
+// customerPageView 是用户端可见文章 JSON 形状（不暴露内部字段）。
 type customerPageView struct {
 	Slug        string     `json:"slug"`
 	Kind        string     `json:"kind"`

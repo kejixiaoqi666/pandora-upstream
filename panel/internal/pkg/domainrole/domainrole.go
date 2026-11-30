@@ -17,7 +17,7 @@ import (
 type Role int
 
 const (
-	// Site 是官网：门户页面、门户与后台接口。
+	// Site 是官网：用户端页面、用户端与后台接口。
 	Site Role = iota
 	// Subscription 是订阅：订阅拉取、私有 DoH、导入页点击上报、订阅域名探测。
 	Subscription

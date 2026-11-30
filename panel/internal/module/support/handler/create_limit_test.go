@@ -19,7 +19,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/testkit"
 )
 
-// limitedEngine 是带真实建单限流（miniredis）的门户引擎，固定一个登录账号。
+// limitedEngine 是带真实建单限流（miniredis）的用户端引擎，固定一个登录账号。
 func limitedEngine(t *testing.T, svc Service) *gin.Engine {
 	t.Helper()
 	_, rdb := testkit.Redis(t)

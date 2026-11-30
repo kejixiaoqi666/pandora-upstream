@@ -19,18 +19,18 @@ import { findRoute, matchPattern, type AnonContext, type Json, type MockApp, typ
 // 形状以 panel/internal/module/*/handler 的 Go 处理器为准。这里只放外壳接口与共用设施：
 // 会话、幂等表、错误信封；模块接口写在 mock/<入口>/<模块>.ts，
 // 一个模块一个文件、各自维护。先外壳、后模块，未匹配的 v1/ 一律 404 信封。
-// POST /__mock/customer-signup 改门户的注册方式、邮箱验证、降级开关等（dev/mock/customer/signup.ts），缺省与 Go 一致。
+// POST /__mock/customer-signup 改用户端的注册方式、邮箱验证、降级开关等（dev/mock/customer/signup.ts），缺省与 Go 一致。
 // ---------------------------------------------------------------------------
 export const MOCK_ACCOUNTS = {
   admin: { email: 'admin@example.test', password: 'pandora-dev-pass' },
   customer: { email: 'user@example.test', password: 'pandora-dev-pass' },
 } as const
 
-/** 门户演示用的停用账号：口令对时登录回 403「账号已停用」，口令错照旧 401（与 Go 一致）；不在用户表里，拿不到会话 */
+/** 用户端演示用的停用账号：口令对时登录回 403「账号已停用」，口令错照旧 401（与 Go 一致）；不在用户表里，拿不到会话 */
 export const MOCK_DISABLED_ACCOUNT = { email: 'disabled@example.test', password: 'pandora-dev-pass' } as const
 
 /**
- * 已开好两步验证的演示账号（门户与后台各一个，同邮箱同口令）：口令对后要动态码。
+ * 已开好两步验证的演示账号（用户端与后台各一个，同邮箱同口令）：口令对后要动态码。
  * 密钥是 RFC 6238 文档里常见的示例值（低熵、公开），用 dev/mock/two-factor.ts 的 totpAt 或任何验证器算码
  */
 export const MOCK_TWO_FACTOR_ACCOUNT = { email: 'totp@example.test', password: 'pandora-dev-pass', secret: 'JBSWY3DPEHPK3PXP' } as const
@@ -78,14 +78,14 @@ function clearRefreshCookie(res: ServerResponse, app: MockApp) {
   setRefreshCookie(res, app, '', 0)
 }
 
-// 后台与门户的登录响应同形：后台不分权限，不带权限码
+// 后台与用户端的登录响应同形：后台不分权限，不带权限码
 function tokenPayload(token: string, user: MockUser) {
   return { access_token: token, token_type: 'Bearer' as const, expires_in: ACCESS_EXPIRES_IN, user_id: user.userId }
 }
 
 interface Session {
   userId: string
-  /** 建会话的时刻与 User-Agent：门户「账号安全」列其它会话时用 */
+  /** 建会话的时刻与 User-Agent：用户端「账号安全」列其它会话时用 */
   created: number
   userAgent: string
   /** 这条 access 所属的 refresh 链（登录或刷新时定）：开启两步验证时据此保留当前会话、吊销其余 */
@@ -225,7 +225,7 @@ export function mockApi(app: MockApp): Plugin {
     setRefreshCookie(res, app, value)
     return family
   }
-  // 后台假后端启动即按内存初值重写共享的生效主题与站点名：上次会话激活过的主题、改过的站点名不会残留到门户
+  // 后台假后端启动即按内存初值重写共享的生效主题与站点名：上次会话激活过的主题、改过的站点名不会残留到用户端
   if (app === 'admin') shareAppearance()
 
   const issue = (userId: string, req: IncomingMessage, family?: RefreshFamily) => {
@@ -391,7 +391,7 @@ export function mockApi(app: MockApp): Plugin {
       return send(res, 200, { captcha: mockCaptcha })
     }
     if (app === 'customer' && route === 'GET /v1/appearance') {
-      // 生效主题取后台假后端经 appearance-share 写下的那份（后台激活、门户刷新即生效）；没开过后台时用内置默认
+      // 生效主题取后台假后端经 appearance-share 写下的那份（后台激活、用户端刷新即生效）；没开过后台时用内置默认
       const shared = readSharedTheme()
       return send(res, 200, {
         site_name: readSharedSiteName() ?? MOCK_SITE,
@@ -539,7 +539,7 @@ export function mockApi(app: MockApp): Plugin {
     if (app === 'customer' && route === 'GET /__mock/mail-link') {
       return send(res, 200, { token: lastMailLink() })
     }
-    // 只有假后端有：改门户的注册与发信配置（后台假后端是另一个进程，改不到这里）。只改给出的键，reset: true 先恢复缺省
+    // 只有假后端有：改用户端的注册与发信配置（后台假后端是另一个进程，改不到这里）。只改给出的键，reset: true 先恢复缺省
     if (app === 'customer' && route === 'POST /__mock/customer-signup') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')

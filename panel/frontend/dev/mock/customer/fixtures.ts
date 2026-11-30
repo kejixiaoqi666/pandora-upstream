@@ -10,7 +10,7 @@ export { GIB, scenario, SCENARIOS }
 const DAY_MS = 86_400_000
 /** 假后端的「站点时区」（修订 R50 默认值），按日用量按它切日 */
 export const MOCK_TIMEZONE = 'Asia/Shanghai'
-/** 配置名里的站点名（假后端系统设置的缺省站点名，门户外观的 site_name 缺省也是它） */
+/** 配置名里的站点名（假后端系统设置的缺省站点名，用户端外观的 site_name 缺省也是它） */
 export const MOCK_SITE = 'Pandora'
 
 // ---------------------------------------------------------------------------
@@ -61,7 +61,7 @@ export interface SubFixture {
   bonusBytes: number
   /** 本周期（一次性为有效期内）已付费流量重置次数 */
   resetsUsed: number
-  /** 门户换新链接的时刻（毫秒），按份限频用 */
+  /** 用户端换新链接的时刻（毫秒），按份限频用 */
   rotations: number[]
   current_period_start: string
   current_period_end: string
@@ -140,7 +140,7 @@ export interface CustomerState {
   subs: SubFixture[]
   /** 余额（分）；下单抵扣当场扣，订单过期或取消时退回 */
   balance: number
-  /** 余额流水（契约门户-05 history），新的在前 */
+  /** 余额流水（契约用户端-05 history），新的在前 */
   ledger: LedgerEntry[]
   orders: OrderFixture[]
   announcements: AnnouncementFixture[]

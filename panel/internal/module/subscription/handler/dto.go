@@ -9,7 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// ---- 门户 ----
+// ---- 用户端 ----
 
 // quotaResponse 是一行配额。
 type quotaResponse struct {
@@ -39,7 +39,7 @@ type renewalPriceResponse struct {
 	Available       bool   `json:"available"`
 }
 
-// mySubscriptionResponse 是门户「我的套餐」里的一份。
+// mySubscriptionResponse 是用户端「我的套餐」里的一份。
 // boostTierResponse 是一档流量加油包：traffic_bytes 字节，price 整数分。
 type boostTierResponse struct {
 	TrafficBytes int64 `json:"traffic_bytes"`

@@ -142,7 +142,7 @@ func parseErr(body []byte) errEnvelope {
 func TestRoutes(t *testing.T) {
 	pub := routesOf(newPublicEngine(&fakeSvc{}, &authn.Principal{UserID: uuid.New(), SessionID: "s", Audience: authn.AudiencePublic}))
 	if strings.Join(pub, "\n") != "GET /v1/me/balance" {
-		t.Fatalf("门户路由:\n%s", strings.Join(pub, "\n"))
+		t.Fatalf("用户端路由:\n%s", strings.Join(pub, "\n"))
 	}
 	adm := routesOf(newAdminEngine(&fakeSvc{}, nil, nil))
 	if strings.Join(adm, "\n") != "GET /v1/users/:id/balance-entries\nPOST /v1/users/:id/balance" {

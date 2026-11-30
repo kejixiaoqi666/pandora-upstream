@@ -163,7 +163,7 @@ function grant(state: CustomerState, code: string, card: GiftTemplate, choice: C
   // 加时长、重置、送流量都要落在某一份上（Go grant 的 needsSub）：一份可落的都没有就拒绝，卡不被用掉
   if ((r.expire_days || r.reset_quota || r.traffic_bytes) && !sub) throw new BillingError(422, 'validation_failed', NO_PLACEMENT)
   if (r.balance) {
-    // memo 照 Go giftcard grant：「礼品卡兑换：模板名」（门户余额记录不显示 memo）
+    // memo 照 Go giftcard grant：「礼品卡兑换：模板名」（用户端余额记录不显示 memo）
     moveBalance(state, 'gift_card_balance', r.balance, `礼品卡兑换：${card.name}`)
     summary.push(`余额 +¥${(r.balance / 100).toFixed(2)}`)
   }
@@ -203,7 +203,7 @@ function grant(state: CustomerState, code: string, card: GiftTemplate, choice: C
     } else if (target.kind === 'change' && sub) {
       const credit = isLiveSub(sub) ? creditOf(sub, now).credit : 0
       swapPlan(sub, plan, price)
-      // memo 照 Go giftcard grant 原话（带「剩余价值」，门户不显示 memo，余额记录副行只写「差额退回」）
+      // memo 照 Go giftcard grant 原话（带「剩余价值」，用户端不显示 memo，余额记录副行只写「差额退回」）
       if (credit > 0) moveBalance(state, 'plan_change_refund', credit, '套餐卡换套餐，原套餐剩余价值退回')
       summary.push(`已换成${plan.name}`)
     } else {

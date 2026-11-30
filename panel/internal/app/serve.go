@@ -229,7 +229,7 @@ func newHTTPServer(sc config.HTTPServer, h http.Handler) *http.Server {
 // 正常请求（含 refresh cookie 与 Authorization）远小于它；这里收紧是防绕过 nginx 直连回环端口时的大头。
 const maxHeaderBytes = 64 << 10
 
-// newEngines 建门户与后台两个引擎并挂上各模块路由。
+// newEngines 建用户端与后台两个引擎并挂上各模块路由。
 // 引擎级顺序：基础中间件（请求号、日志、指标、恢复、错误、安全头、并发、超时）→（后台）只读门 → 鉴权 → 域守卫；
 // 限流、登录要求、幂等、开关是路由级，由各模块从 Kit 取；后台不分权限，登录了就是管理员。
 func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTTP) (*gin.Engine, *gin.Engine) {
@@ -290,16 +290,16 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 		authH.DomainGuard(authn.AudienceAdmin),
 		roles,
 	)
-	// 前端页面：门户与后台各自的构建产物挂在各自引擎的 / 与 /assets/*；
-	// 开了人机验证时两个入口页的 CSP 都按设置追加那一家的来源（门户的注册、找回、登录，后台的登录都要用）；
+	// 前端页面：用户端与后台各自的构建产物挂在各自引擎的 / 与 /assets/*；
+	// 开了人机验证时两个入口页的 CSP 都按设置追加那一家的来源（用户端的注册、找回、登录，后台的登录都要用）；
 	// 两个入口页的 <title>、描述与图标按站点名（系统设置）和生效主题的标语改写、图标用内置缺省（appearance 的进程内快照，不每次查库）；
-	// 门户入口页还在 #root 前插入首页片段（customer_home.go，进程内快照）
+	// 用户端入口页还在 #root 前插入首页片段（customer_home.go，进程内快照）
 	webapp.Mount(publicEng, web.CustomerApp, webapp.WithExtraSources(customerCaptchaCSP(svc.settings)),
 		webapp.WithIndexMeta(appearanceh.IndexMeta(svc.appearance, appearanceh.PageCustomer)),
 		webapp.WithHome(svc.home.Home))
 	webapp.Mount(adminEng, web.AdminApp, webapp.WithExtraSources(adminCaptchaCSP(svc.settings)),
 		webapp.WithIndexMeta(appearanceh.IndexMeta(svc.appearance, appearanceh.PageAdmin)))
-	// robots.txt：门户只看收录开关，后台恒为整站 Disallow；正文都固定、不含任何路径前缀
+	// robots.txt：用户端只看收录开关，后台恒为整站 Disallow；正文都固定、不含任何路径前缀
 	robots := appearanceh.Robots(svc.appearance)
 	publicEng.GET("/robots.txt", robots)
 	publicEng.HEAD("/robots.txt", robots)
@@ -348,7 +348,7 @@ func newEngine(r *runtime, sc config.HTTPServer, metricsMW gin.HandlerFunc, extr
 	e := gin.New()
 	// 错方法回 405 信封（gin 先写 Allow 头），不再落到 NoRoute 的 404；只开开关不挂 NoMethod 时 gin 回纯文本。
 	e.HandleMethodNotAllowed = true
-	// 不做尾斜杠跳转：后台挂在 nginx 的前缀下，gin 跳转的 Location 不带前缀，会把浏览器带到门户。多一个斜杠就是 404。
+	// 不做尾斜杠跳转：后台挂在 nginx 的前缀下，gin 跳转的 Location 不带前缀，会把浏览器带到用户端。多一个斜杠就是 404。
 	e.RedirectTrailingSlash = false
 
 	// 两个监听只绑回环，前面是 nginx：只信 nginx 覆写的 X-Real-IP，不解析 X-Forwarded-For 链。

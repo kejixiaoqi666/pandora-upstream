@@ -214,7 +214,7 @@ func resolveMethod(p providerRecord, requested string, onChain bool) (string, er
 	return requested, nil
 }
 
-// PaymentMethods 列出门户可选的支付方式。
+// PaymentMethods 列出用户端可选的支付方式。
 // amount 是这张单的应付（可为 nil）；给了且为正时每种方式带上这次的手续费与合计。
 func (s *Service) PaymentMethods(ctx context.Context, amount *decimal.Decimal) ([]PaymentMethod, error) {
 	rows, err := s.repo.ListAcceptingProviders(ctx)

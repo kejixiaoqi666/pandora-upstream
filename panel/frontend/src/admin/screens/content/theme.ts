@@ -111,9 +111,9 @@ function fullTokens(source: Theme | null): ThemeRequest['tokens'] {
 }
 
 // ---------------------------------------------------------------------------
-// 品牌色的派生色：门户主按钮是 --brand → --brand-deep 渐变、hot 按钮再加 --brand-mark，
+// 品牌色的派生色：用户端主按钮是 --brand → --brand-deep 渐变、hot 按钮再加 --brand-mark，
 // 主卡描边用 --brand-line。改了品牌色就按它推出浅色组这三个，没改时保留来源主题手调的值；
-// 深色组跟品牌色走的 9 个令牌每次保存都按浅色品牌色重推（门户读取时也按同一函数再算一次，两边一致）。
+// 深色组跟品牌色走的 9 个令牌每次保存都按浅色品牌色重推（用户端读取时也按同一函数再算一次，两边一致）。
 // ---------------------------------------------------------------------------
 
 export function buildThemeRequest(form: ThemeForm, target: ThemeTarget): { ok: true; body: ThemeRequest } | { ok: false; errors: ThemeErrors } {

@@ -15,7 +15,7 @@ func yearly() PriceSnapshot {
 }
 
 // TestMonthResetProvisionPG 年付 + 每月重置：只有一条 month 流量行，周期末是一个月后、订阅到期是一年后；
-// 门户摘要、用量与「下次重置」都认这条 month 行为主行。
+// 用户端摘要、用量与「下次重置」都认这条 month 行为主行。
 func TestMonthResetProvisionPG(t *testing.T) {
 	e := newEnv(t)
 	ctx := e.txCtx()

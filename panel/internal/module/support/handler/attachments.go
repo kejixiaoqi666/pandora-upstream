@@ -1,6 +1,6 @@
 package handler
 
-// 工单图片附件的 HTTP 入口：门户上传（带工单 / 建单前暂存）、后台客服上传、门户与后台下载。
+// 工单图片附件的 HTTP 入口：用户端上传（带工单 / 建单前暂存）、后台客服上传、用户端与后台下载。
 // 上传是 multipart，只认名为 file 的第一个部分，原文不落临时文件；下载的写响应在 image.go。
 
 import (
@@ -24,7 +24,7 @@ import (
 // maxUploadBody 是上传请求体的上限：图片原文上限加 multipart 头的余量（nginx 的这两个路径开 12m）。
 const maxUploadBody = imagesafe.MaxInputBytes + 64<<10
 
-// uploadAttachment 门户在已有工单上传一张图。
+// uploadAttachment 用户端在已有工单上传一张图。
 func (h *Handler) uploadAttachment(c *gin.Context) {
 	id, ok := pathID(c, "工单不存在")
 	if !ok {
@@ -33,7 +33,7 @@ func (h *Handler) uploadAttachment(c *gin.Context) {
 	h.upload(c, &id)
 }
 
-// stageAttachment 门户建单前上传一张图（建单时随 attachment_ids 挂上）。
+// stageAttachment 用户端建单前上传一张图（建单时随 attachment_ids 挂上）。
 func (h *Handler) stageAttachment(c *gin.Context) { h.upload(c, nil) }
 
 func (h *Handler) upload(c *gin.Context, ticketID *uuid.UUID) {
@@ -105,7 +105,7 @@ func uploadErr(err error) error {
 	return errs.Newf(errs.BadRequest, "图片上传不完整，请重试")
 }
 
-// myAttachment 门户看自己工单里的一张图（?thumb=1 取缩略图）。
+// myAttachment 用户端看自己工单里的一张图（?thumb=1 取缩略图）。
 func (h *Handler) myAttachment(c *gin.Context) {
 	h.attachment(c, h.svc.MyAttachment)
 }

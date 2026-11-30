@@ -1,4 +1,4 @@
-// Package handler 是 reseller 模块的 HTTP 层：门户「分销中心」（申请、总览、品牌名、列表、批量开、批量续、销毁、换链接）
+// Package handler 是 reseller 模块的 HTTP 层：用户端「分销中心」（申请、总览、品牌名、列表、批量开、批量续、销毁、换链接）
 // 与后台「分销」（申请审核、分销商）。金额一律整数分。分销设置在 settings 模块（v1/settings/reseller）。
 package handler
 
@@ -87,7 +87,7 @@ func byAccount(c *gin.Context) (string, bool) {
 	return p.UserID.String(), true
 }
 
-// RegisterPublic 注册门户「分销中心」路由（均需登录）。
+// RegisterPublic 注册用户端「分销中心」路由（均需登录）。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/me/reseller", k.RequireAuth, h.me)
 	v1.POST("/me/reseller/apply", k.RequireAuth,
@@ -133,7 +133,7 @@ func (cc *cents) of(d decimal.Decimal) int64 {
 	return n
 }
 
-// ---- 门户 ----
+// ---- 用户端 ----
 
 type applicationDTO struct {
 	ID             string  `json:"id"`

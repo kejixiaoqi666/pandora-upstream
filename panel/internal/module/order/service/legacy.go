@@ -45,7 +45,7 @@ type LegacyOrderList struct {
 	Total  int64
 }
 
-// LegacyFilter 是历史订单列表的筛选；Q 在后台按订单号或邮箱匹配，UserID 只有后台用（用户详情「历史订单」页签），门户恒为本人。
+// LegacyFilter 是历史订单列表的筛选；Q 在后台按订单号或邮箱匹配，UserID 只有后台用（用户详情「历史订单」页签），用户端恒为本人。
 type LegacyFilter struct {
 	Statuses []string
 	Kinds    []string
@@ -77,7 +77,7 @@ func legacyParams(f LegacyFilter) (repo.LegacyListParams, error) {
 	return repo.LegacyListParams{Statuses: statuses, Kinds: kinds, Limit: limit, Offset: offset}, nil
 }
 
-// MyLegacyOrders 门户「迁移前的订单」：本人的历史订单分页，新的在前。
+// MyLegacyOrders 用户端「迁移前的订单」：本人的历史订单分页，新的在前。
 func (s *Service) MyLegacyOrders(ctx context.Context, f LegacyFilter) (LegacyOrderList, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {

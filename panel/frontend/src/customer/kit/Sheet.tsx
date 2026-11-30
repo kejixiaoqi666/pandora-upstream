@@ -7,7 +7,7 @@ export interface SheetProps {
   onClose: () => void
   title: ReactNode
   children?: ReactNode
-  /** 底部按钮（放 kit 的 Btn，门户里会平分整行） */
+  /** 底部按钮（放 kit 的 Btn，用户端里会平分整行） */
   actions?: ReactNode
   footerStart?: ReactNode
   /** 默认 440（样稿 .sh-card） */

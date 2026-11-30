@@ -194,7 +194,7 @@ func (q *fakeJobQueue) EnqueueContext(_ context.Context, task *asynq.Task, opts 
 	return &asynq.TaskInfo{}, nil
 }
 
-// writeEvent 以门户用户身份写一条带来源 IP 的审计。
+// writeEvent 以用户端用户身份写一条带来源 IP 的审计。
 func writeEvent(t *testing.T, e *env, ctx context.Context, user uuid.UUID, ip, action string) {
 	t.Helper()
 	op := e.svc.ops.(*auditsvc.Service)

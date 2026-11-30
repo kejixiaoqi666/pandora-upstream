@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// viewer 是看目录或下单的人：LoggedIn 为假表示匿名；GroupID 是所在用户组（可为 nil）。门户目录与下单共用这一套判断。
+// viewer 是看目录或下单的人：LoggedIn 为假表示匿名；GroupID 是所在用户组（可为 nil）。用户端目录与下单共用这一套判断。
 type viewer struct {
 	LoggedIn bool
 	GroupID  *uuid.UUID
@@ -84,7 +84,7 @@ func planRefusal(p Plan, use Use, v viewer, manual bool) error {
 	return nil
 }
 
-// ReasonPriceGone 是「所选价格已下架」这类 409 在 fields.reason 里的值：门户据此重新报价并在预览里标「原价格已调整」，
+// ReasonPriceGone 是「所选价格已下架」这类 409 在 fields.reason 里的值：用户端据此重新报价并在预览里标「原价格已调整」，
 // 不按文案认（文案可以改）。前端 customer/screens/common/quote.ts 的 purchaseRefusal 认同一个值。
 const ReasonPriceGone = "price_gone"
 

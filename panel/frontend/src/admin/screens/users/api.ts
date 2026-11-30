@@ -279,7 +279,7 @@ export function useUserInvitees(id: string, offset: number) {
   })
 }
 
-/** 某用户的佣金汇总、明细、提现与转余额（与门户「我的佣金」同一份）；订单结算会计提，跟着 orders.changed 刷新 */
+/** 某用户的佣金汇总、明细、提现与转余额（与用户端「我的佣金」同一份）；订单结算会计提，跟着 orders.changed 刷新 */
 export function useUserCommission(id: string) {
   const api = useApi()
   return useQuery({

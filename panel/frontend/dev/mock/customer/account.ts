@@ -13,7 +13,7 @@ interface SessionFixture {
 }
 
 interface AccountState {
-  /** 当前会话以外的门户会话 */
+  /** 当前会话以外的用户端会话 */
   others: SessionFixture[]
   /** 令牌第一次出现的时刻，当作当前会话的登录时间 */
   firstSeen: Map<string, string>
@@ -155,7 +155,7 @@ export const account: MockModule = {
       ctx.send(200, { token, expires_at: new Date(expires).toISOString(), expires_in: 60 })
     },
 
-    // --- 会话（修订 R15：只有门户会话） ------------------------------------
+    // --- 会话（修订 R15：只有用户端会话） ------------------------------------
     'GET /v1/me/sessions': async (ctx) => {
       if (!(await gate(ctx))) return
       const state = stateOf(ctx.user.userId)

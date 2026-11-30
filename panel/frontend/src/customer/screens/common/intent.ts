@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-// 幂等键本身收在 core/intent（两个入口共用一份），门户各页照旧从这里取
+// 幂等键本身收在 core/intent（两个入口共用一份），用户端各页照旧从这里取
 export { endsIntent, useIntentKey } from '../../../core/intent'
 
 const fingerprintOf = (request: unknown) => JSON.stringify(request)
@@ -15,7 +15,7 @@ interface PlacedOrder<T> {
   forget(): void
 }
 
-/** 订单 30 分钟未支付即过期（契约门户-03） */
+/** 订单 30 分钟未支付即过期（契约用户端-03） */
 const ORDER_TTL_MS = 30 * 60_000
 
 export function createPlacedOrder<T>(now: () => number = Date.now, ttlMs = ORDER_TTL_MS): PlacedOrder<T> {

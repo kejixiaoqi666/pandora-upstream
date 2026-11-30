@@ -37,9 +37,9 @@
     // 存储读不了就不画剪影
   }
 
-  // 门户首页片段（服务端插在 #root 之前，见 customer/home.ts）：有门户登录标志（pandora-portal-session，不含秘密；令牌只在内存）、地址带 hash 页面或邀请码时，
+  // 用户端首页片段（服务端插在 #root 之前，见 customer/home.ts）：有用户端登录标志（pandora-customer-session，不含秘密；令牌只在内存）、地址带 hash 页面或邀请码时，
   // 首帧前先藏起来（<html data-home="off">，样式在 customer/home.css），免得已登录用户和直接进登录页的访客闪一下首页；
-  // 真值由 App.tsx 挂载后按登录状态与地址再定。只在门户入口；后台与门户同源，不碰后台。
+  // 真值由 App.tsx 挂载后按登录状态与地址再定。只在用户端入口；后台与用户端同源，不碰后台。
   // 地址与登录标志分两步读：存储读不了（隐私模式）时地址照样算数
   if (root.getAttribute('data-app') === 'customer') {
     var homeOff = false
@@ -92,10 +92,10 @@
     // 发不出去：入口照旧自己 refresh
   }
 
-  // 门户的生效主题（后台「外观」里切的那套颜色）：上次从 v1/appearance 拿到的值由
-  // customer/appearance.ts 缓存在 pandora-portal-appearance，这里在首帧前写到 <html> 上，
-  // 自定义主题的站点不再先画默认色、等接口回来再换色。只在门户入口（<html data-app="portal">）；
-  // 后台与门户同源、共用 localStorage，不能把门户的颜色套到后台上。
+  // 用户端的生效主题（后台「外观」里切的那套颜色）：上次从 v1/appearance 拿到的值由
+  // customer/appearance.ts 缓存在 pandora-customer-appearance，这里在首帧前写到 <html> 上，
+  // 自定义主题的站点不再先画默认色、等接口回来再换色。只在用户端入口（<html data-app="customer">）；
+  // 后台与用户端同源、共用 localStorage，不能把用户端的颜色套到后台上。
   // 走 CSSOM（style.setProperty），不受 style-src 约束；只认 -- 开头的属性名。
   // 真值仍以接口为准：appearance.ts 拿到后覆盖页面上的值并刷新缓存
   try {

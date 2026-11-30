@@ -52,6 +52,6 @@ func TestMessageRoutes(t *testing.T) {
 	if called != 2 {
 		t.Fatalf("调用次数 %d", called)
 	}
-	// 门户根本不注册这两条路由。
+	// 用户端根本不注册这两条路由。
 	mustStatus(t, do(newEngine(svc, false, nil), http.MethodPatch, path, `{}`), http.StatusNotFound)
 }

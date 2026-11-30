@@ -1,4 +1,4 @@
-// Package handler 是 payment 模块的 HTTP 层：门户支付方式与渠道回调、后台渠道与挂账。
+// Package handler 是 payment 模块的 HTTP 层：用户端支付方式与渠道回调、后台渠道与挂账。
 package handler
 
 import (
@@ -57,7 +57,7 @@ const ApplyLateScope = "late_payment_apply"
 // RefundLateScope 是挂账标记渠道已原路退款的幂等作用域。
 const RefundLateScope = "late_payment_refund"
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/payment-methods", k.RequireAuth, h.paymentMethods)
 	v1.GET("/webhooks/payments/:provider", h.paymentWebhook)

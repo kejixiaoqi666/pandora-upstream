@@ -99,7 +99,7 @@ type services struct {
 	support    *supportsvc.Service
 	webhook    *webhooksvc.Service
 	report     *reportsvc.Service
-	// 门户首页片段的内容（入口页用；首页设置提交后经 settings 的监听清缓存）
+	// 用户端首页片段的内容（入口页用；首页设置提交后经 settings 的监听清缓存）
 	home *customerHome
 	// idemFPKey 是幂等请求指纹的 HMAC 密钥（从主密钥派生）
 	idemFPKey []byte
@@ -300,7 +300,7 @@ func buildServices(r *runtime) (*services, error) {
 		return nil, fmt.Errorf("defense.greylist 配置不合法: %w", err)
 	}
 	nodeSvc.UseGreyLists(greyCfg.Lists)
-	// 内容页：发版经 catalog 校验限定套餐、门户经 subscription 取生效套餐、后台经 identity 显示作者
+	// 内容页：发版经 catalog 校验限定套餐、用户端经 subscription 取生效套餐、后台经 identity 显示作者
 	contentSvc := contentsvc.New(contentrepo.New(r.db), txm, auditSvc, catalogSvc, subSvc, identitySvc)
 	// 外观：插槽更新时间按 settings 的站点时区显示
 	appearanceSvc := appearancesvc.New(appearancerepo.New(r.db), txm, auditSvc, settingsSvc)
@@ -376,7 +376,7 @@ func buildServices(r *runtime) (*services, error) {
 	catalogSvc.UsePublishGate(nodeSvc)
 	catalogSvc.UsePoolGuard(nodeSvc)
 	// 设备数限制：策略存在 settings；后台总览经 subscription、identity、catalog 批量取订阅、邮箱、套餐名；
-	// 门户「我的套餐」的在线设备数经 node 取
+	// 用户端「我的套餐」的在线设备数经 node 取
 	nodeSvc.UseDevices(settingsSvc, subSvc, identitySvc, catalogSvc)
 	subSvc.UseOnlineDeviceCounter(nodeSvc)
 	// 节点流量周期与时段倍率按站点时区算；ECH 私钥经封存密钥封存
@@ -414,7 +414,7 @@ func buildServices(r *runtime) (*services, error) {
 	supportSvc.UseSourceIPs(auditSvc)
 	// 客服公开回复后，在回复的同一事务里经 notify 给提单人写「工单有新回复」
 	supportSvc.UseReplyNotifier(supportReplyNotifier{n: notifySvc})
-	// 后台换链接、后台开待付单：在同一事务里经 notify 通知用户（用户 10-21 定；门户自己换、赠送与线下开单不通知）
+	// 后台换链接、后台开待付单：在同一事务里经 notify 通知用户（用户 10-21 定；用户端自己换、赠送与线下开单不通知）
 	subSvc.UseLinkNotifier(subLinkNotifier{n: notifySvc})
 	// 后台「调整」表单里的备注是属主账号的后台备注（表归 identity）
 	subSvc.UseAdminNotes(identitySvc)
@@ -485,7 +485,7 @@ func buildServices(r *runtime) (*services, error) {
 	identitySvc.UseTelegramUnbinder(notifySvc)
 	// 邮件链接登录第 1 步的人机验证由 identity 校验（与注册、找回同一套）
 	authSvc.UseMailLink(settingsSvc, notifySvc, identitySvc, limiter)
-	// 口令登录（门户与后台）也走同一套人机验证
+	// 口令登录（用户端与后台）也走同一套人机验证
 	authSvc.UseLoginCaptcha(identitySvc)
 
 	// 后台改了站点设置（站点名等）、订阅附加设置，提交后同步清本进程的入口页快照与订阅拉取快照（serve 单实例，后台的写都在 serve 里）
@@ -493,13 +493,13 @@ func buildServices(r *runtime) (*services, error) {
 	settingsSvc.UseSubscriptionExtrasListener(subSvc)
 	// 后台改了主域名，提交后 notify 用新地址重新注册 Telegram webhook（失败只记日志）
 	settingsSvc.UseSiteURLChangeListener(notifySvc)
-	// 门户首页片段：站点名等取 appearance 快照，首页设置取 settings、套餐取 catalog；后台保存首页设置后同步清它的缓存
+	// 用户端首页片段：站点名等取 appearance 快照，首页设置取 settings、套餐取 catalog；后台保存首页设置后同步清它的缓存
 	homeSnap := newCustomerHome(settingsSvc, catalogSvc, appearanceSvc)
 	homeSnap.useExtras(nodeSvc, settingsSvc)
 	settingsSvc.UseHomeChangeListener(homeSnap)
 	// 后台切换访问留证开关，提交后让节点会话重连、按新值重新协商 access_v1（只断控制流，不影响用户连接）
 	settingsSvc.UseSwitchChangeListener(accessSwitchListener{node: nodeSvc})
-	// 门户建单查购买限制（每人未支付订单数、每人订阅数），每次现查 settings
+	// 用户端建单查购买限制（每人未支付订单数、每人订阅数），每次现查 settings
 	orderSvc.UsePurchaseLimits(settingsSvc)
 	// 独立节点、流量加油包的用户端售卖入口看发布开关（release.billing.*，迁移种为关闭）
 	orderSvc.UseSwitches(settingsSvc)

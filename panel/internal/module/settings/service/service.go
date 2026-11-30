@@ -77,14 +77,14 @@ type Service struct {
 	rt *realtime.Publisher
 
 	// siteListener 站点设置提交后清 appearance 的 PageMeta 快照；extrasListener 订阅附加设置提交后清 subscription 拉取快照；
-	// homeListener 首页设置提交后清 app 层门户首页快照。
+	// homeListener 首页设置提交后清 app 层用户端首页快照。
 	siteListener   SiteChangeListener
 	extrasListener SubscriptionExtrasListener
 	homeListener   HomeChangeListener
 	// switchListener 降级开关的值变了、提交后通知（节点会话按访问留证开关重新协商）
 	switchListener SwitchChangeListener
 
-	// signupGen 是本进程保存注册设置的次数（提交后加一），门户入口页 CSP 的缓存按它失效，见 signup_provider.go。
+	// signupGen 是本进程保存注册设置的次数（提交后加一），用户端入口页 CSP 的缓存按它失效，见 signup_provider.go。
 	signupGen atomic.Uint64
 
 	// su 是主域名的配置值、变更监听与进程内快照，见 site_url.go。

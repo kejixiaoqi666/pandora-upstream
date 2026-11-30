@@ -151,7 +151,7 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 		res.UpdateIntervalHours = expiredUpdateIntervalHours
 		res.Expired = true
 		if !row.Reseller {
-			// 分销订阅不给续费页：那是我们的门户，客户找分销商续
+			// 分销订阅不给续费页：那是我们的用户端，客户找分销商续
 			res.WebPageURL = renewalPageURL(d.siteBase(ctx), subID)
 		}
 		if err := s.allowFetch(ctx, d, cfg.FetchLimitPerHour, entry, FetchExpired); err != nil {
@@ -457,7 +457,7 @@ func linkURL(base, prefix, token string) string {
 	return strings.TrimRight(base, "/") + "/" + prefix + "/" + token
 }
 
-// renewalPageURL 是门户里这一份的续费页（门户在根 / 下发，hash 路由）。
+// renewalPageURL 是用户端里这一份的续费页（用户端在根 / 下发，hash 路由）。
 func renewalPageURL(base string, subID uuid.UUID) string {
 	return strings.TrimRight(base, "/") + "/#/checkout?renew=" + subID.String()
 }

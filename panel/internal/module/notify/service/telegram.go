@@ -27,7 +27,7 @@ const bindCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 var errBindRollback = errors.New("notify: bind rollback")
 
-// TelegramBinding 读门户绑定状态。
+// TelegramBinding 读用户端绑定状态。
 func (s *Service) TelegramBinding(ctx context.Context, userID uuid.UUID) (TelegramBindingInfo, error) {
 	cfg, ready, err := s.telegramReady(ctx)
 	if err != nil {
@@ -105,12 +105,12 @@ func (s *Service) IssueBindCode(ctx context.Context, userID uuid.UUID) (BindCode
 	return BindCode{Code: code, BotUsername: cfg.BotUsername, ExpiresAt: expiresAt}, nil
 }
 
-// UnbindTelegram 解除本人的 Telegram 绑定（门户与后台「个人设置」用）。
+// UnbindTelegram 解除本人的 Telegram 绑定（用户端与后台「个人设置」用）。
 func (s *Service) UnbindTelegram(ctx context.Context, userID uuid.UUID) error {
 	return s.unbindTelegram(ctx, userID, nil, "")
 }
 
-// unbindTelegram 是门户、后台与 bot /unbind 共用的解绑：删绑定、压掉还在排队的 Telegram 投递、写审计 telegram.unbound。
+// unbindTelegram 是用户端、后台与 bot /unbind 共用的解绑：删绑定、压掉还在排队的 Telegram 投递、写审计 telegram.unbound。
 // actor 非 nil 时（bot 里没有登录主体）审计记 ActorID=actor、Audience="public"；via 非空时 data 加 "via"。
 func (s *Service) unbindTelegram(ctx context.Context, userID uuid.UUID, actor *uuid.UUID, via string) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {

@@ -1,4 +1,4 @@
-// Package handler 是 catalog 模块的 HTTP 层：后台的套餐（详情一张表单一次保存）与独立节点商品、门户的公开目录。
+// Package handler 是 catalog 模块的 HTTP 层：后台的套餐（详情一张表单一次保存）与独立节点商品、用户端的公开目录。
 //
 // 金额在 JSON 里一律是整数分（money.FromCents / money.MustCents 换算），流量一律字节。
 // 后台列表与详情里的「在用订阅数」「可服务节点数」属于别的模块，经可选端口取；没装配时计数为 0。
@@ -58,7 +58,7 @@ func (h *Handler) UseSubscriptionCounter(c SubscriptionCounter) { h.subs = c }
 // UseNodeCounter 只在启动装配时调用。
 func (h *Handler) UseNodeCounter(c NodeCounter) { h.nodes = c }
 
-// RegisterPublic 注册门户路由：公开目录不要求登录（带了登录态就按用户组过滤可见性）。
+// RegisterPublic 注册用户端路由：公开目录不要求登录（带了登录态就按用户组过滤可见性）。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, _ route.Kit) {
 	v1.GET("/plans", h.customerPlans)
 }

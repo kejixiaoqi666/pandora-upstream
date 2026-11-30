@@ -8,7 +8,7 @@ import (
 )
 
 // LinkNotifier 由 notify 实现（app 装配适配器）：管理员在后台替用户换链接（AdminRotate）后，在换链接的同一事务里
-// 给这份订阅的属主排一条「链接已更换」通知；返回错误时换链接一起回滚。用户自己在门户换（MyRotate）不调：他刚自己做的。
+// 给这份订阅的属主排一条「链接已更换」通知；返回错误时换链接一起回滚。用户自己在用户端换（MyRotate）不调：他刚自己做的。
 type LinkNotifier interface {
 	LinkRotatedByAdmin(ctx context.Context, n LinkRotatedNotice) error
 }

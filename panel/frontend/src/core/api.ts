@@ -33,7 +33,7 @@ export const SERVER_ERROR_CODES = [
   'order_pending',
   'order_lapsed',
   'payment_in_progress',
-  // 409：发起支付时应付低于所选付款方式的最低额（换一种付款方式）/ 门户新开一份时已到每人份数上限
+  // 409：发起支付时应付低于所选付款方式的最低额（换一种付款方式）/ 用户端新开一份时已到每人份数上限
   'below_method_minimum',
   'subscription_limit_reached',
   // 405 路由存在但方法不对 / 413 请求体超过上限（面板或 nginx 的 client_max_body_size）/
@@ -212,7 +212,7 @@ async function readError(res: Response): Promise<ApiError> {
 
 // ---------------------------------------------------------------------------
 // 路径：一律相对 v1/…，相对入口页解析。后台在 nginx 高熵前缀后面、前缀被剥掉
-// 再转发，写死 /v1 会打到门户网关；所以这里拒绝任何不以 v1/ 开头的路径。
+// 再转发，写死 /v1 会打到用户端网关；所以这里拒绝任何不以 v1/ 开头的路径。
 // hash 不参与相对解析，#/users/… 下发请求照样落在前缀之下。
 // ---------------------------------------------------------------------------
 export type QueryParams = Record<string, string | number | boolean | null | undefined>
@@ -222,7 +222,7 @@ export function resolveApiUrl(path: string, base: string, query?: QueryParams): 
     throw new Error(`API path must be relative and start with "v1/": ${path}`)
   }
   const url = new URL(path, base)
-  // 插值进路径的片段带了 ../ 也不许逃出入口目录（例如从后台前缀跳到门户网关）
+  // 插值进路径的片段带了 ../ 也不许逃出入口目录（例如从后台前缀跳到用户端网关）
   const root = new URL('.', base)
   if (url.origin !== root.origin || !url.pathname.startsWith(`${root.pathname}v1/`)) {
     throw new Error(`API path must be relative and stay under the entry directory: ${path}`)
@@ -269,7 +269,7 @@ interface RequestOptions {
   /** 默认 true。登录等匿名接口传 false：不带 Bearer，401 也不清令牌。 */
   auth?: boolean
   /**
-   * 口令校验接口（admin 改密码，门户改密码）：口令错也回 401，
+   * 口令校验接口（admin 改密码，用户端改密码）：口令错也回 401，
    * 这里的 401 交给表单内联显示，不触发全局登出。
    */
   passwordCheck?: boolean
@@ -296,7 +296,7 @@ export interface ApiClientOptions {
   fetch?: typeof fetch
   /** 网络失败的重试间隔（毫秒），条数即最大重试次数；只对 GET 与带幂等键的请求生效。 */
   retryDelays?: readonly number[]
-  /** 跨标签页 refresh 互斥锁名；门户/后台各传一个。 */
+  /** 跨标签页 refresh 互斥锁名；用户端/后台各传一个。 */
   refreshLockName?: string
   /** 一次 refresh（含排队等锁）的时限（毫秒），超时按 network_error 抛出；默认 15 秒。 */
   refreshTimeoutMs?: number

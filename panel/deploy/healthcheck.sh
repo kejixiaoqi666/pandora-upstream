@@ -4,7 +4,7 @@
 # 设计成「无声则无事」：一切正常时只往 /var/log/pandora/health.log 追一行 OK，不打扰任何人。
 # 有问题才退非零 —— systemd 会把这个单元记成 failed，systemctl list-units --failed 一眼能看见。
 #
-# 查的：pandora-serve / pandora-worker 两个服务、门户与后台的 /readyz、worker 与定时任务调度器的 asynq 心跳、
+# 查的：pandora-serve / pandora-worker 两个服务、用户端与后台的 /readyz、worker 与定时任务调度器的 asynq 心跳、
 # Redis、PostgreSQL、磁盘、备份新鲜度、面板 HTTPS 证书剩余天数与续期结论、通知积压、节点集体失联。
 #
 # 配了告警渠道的话还会推一条消息：在 /etc/pandora/deploy.env 里设 PANDORA_ALERT_TG_TOKEN 和 PANDORA_ALERT_TG_CHAT 即可。

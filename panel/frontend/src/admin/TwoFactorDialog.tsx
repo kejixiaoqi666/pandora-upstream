@@ -24,7 +24,7 @@ import css from './TwoFactorDialog.module.css'
 
 const TWO_FACTOR_KEY = ['admin', 'me', 'two-factor'] as const
 
-/** 账户菜单「两步验证」：开启（扫码 → 输码 → 存恢复码）或关闭（密码 + 动态码）。接口同门户：GET / POST v1/me/two-factor… */
+/** 账户菜单「两步验证」：开启（扫码 → 输码 → 存恢复码）或关闭（密码 + 动态码）。接口同用户端：GET / POST v1/me/two-factor… */
 export function TwoFactorDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return open ? <TwoFactorForm onClose={onClose} /> : null
 }

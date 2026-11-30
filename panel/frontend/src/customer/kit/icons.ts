@@ -1,4 +1,4 @@
-// 门户图标表：样稿 i-* 语义名 → Hugeicons Pro 描边圆角。Pro 图标只经 npm 包在构建时引入，不把 SVG 路径抄进仓库
+// 用户端图标表：样稿 i-* 语义名 → Hugeicons Pro 描边圆角。Pro 图标只经 npm 包在构建时引入，不把 SVG 路径抄进仓库
 import type { IconSvgElement } from '@hugeicons/react'
 import {
   ArrowDataTransferHorizontalIcon,

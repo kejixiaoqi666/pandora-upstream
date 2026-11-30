@@ -1,11 +1,11 @@
 ---
 name: run-pandora
-description: 在 Amp orb 里把 pandora 跑起来看：起面板前端的假后端（门户、后台两个 vite 进程，不要数据库）并给出可分享的地址，用 agent-browser 截图、读页面文字；构建 pandora 与 pdnd 两个 Go 二进制；用 docker 数据基座起真面板（make up / migrate / serve / worker）并建管理员；出一份发布包。用户说「跑起来」「起一下面板」「截个图」「看看页面」「build 一下」「起真面板」「出个包」时使用。
+description: 在 Amp orb 里把 pandora 跑起来看：起面板前端的假后端（用户端、后台两个 vite 进程，不要数据库）并给出可分享的地址，用 agent-browser 截图、读页面文字；构建 pandora 与 pdnd 两个 Go 二进制；用 docker 数据基座起真面板（make up / migrate / serve / worker）并建管理员；出一份发布包。用户说「跑起来」「起一下面板」「截个图」「看看页面」「build 一下」「起真面板」「出个包」时使用。
 ---
 
 # 运行与驱动 pandora
 
-路径都相对仓库根。面板是一个二进制 `pandora`（`panel/cmd/pandora`），子命令 `serve`（门户 :9000、后台 :9001、节点 gRPC :9443）、`worker`（队列与定时任务）、`migrate up|down|status`、`admin …`。它要 PostgreSQL 18 与 Redis。
+路径都相对仓库根。面板是一个二进制 `pandora`（`panel/cmd/pandora`），子命令 `serve`（用户端 :9000、后台 :9001、节点 gRPC :9443）、`worker`（队列与定时任务）、`migrate up|down|status`、`admin …`。它要 PostgreSQL 18 与 Redis。
 
 | 要看什么 | 起什么 |
 |---|---|
@@ -18,13 +18,13 @@ description: 在 Amp orb 里把 pandora 跑起来看：起面板前端的假后�
 ## 假后端（首选）
 
 ```bash
-amp orb services ensure      # 起 .amp/services.yaml 声明的 customer-mock（5181）与 admin-mock（5182），打印两个 portal 地址
+amp orb services ensure      # 起 .amp/services.yaml 声明的 customer-mock（5181）与 admin-mock（5182），打印两个 Amp portal 地址
 ```
 
 - 要前端依赖：`.agents/setup` 在有项目 secret `HUGEICONS_NPM_TOKEN` 时已经 `npm ci` 过。环境里没有这个变量时假后端起不来，告诉用户，不绕过私有源。
-- 自己看用 `http://localhost:5181`（门户）、`http://localhost:5182`（后台）；给用户看发 `ensure` 打印的 portal 地址，不发 localhost。
-- 假账号：后台 `admin@example.test`，门户 `user@example.test`，口令在 `panel/frontend/dev/mock-api.ts` 的 `MOCK_ACCOUNTS`。
-- 门户另有 empty / multi / error / slow 等假场景，用法见 `.agents/rules/frontend-mock.md`。
+- 自己看用 `http://localhost:5181`（用户端）、`http://localhost:5182`（后台）；给用户看发 `ensure` 打印的 Amp portal 地址，不发 localhost。
+- 假账号：后台 `admin@example.test`，用户端 `user@example.test`，口令在 `panel/frontend/dev/mock-api.ts` 的 `MOCK_ACCOUNTS`。
+- 用户端另有 empty / multi / error / slow 等假场景，用法见 `.agents/rules/frontend-mock.md`。
 - 截图与读文字用 `agent-browser`（using-agent-browser skill）：
 
   ```bash
@@ -62,7 +62,7 @@ make frontend-embed     # 可选：把真前端嵌进二进制，否则 :9000 / 
 serve 与 worker 是长驻进程，用受管服务起，不用 `&` 或 tmux：
 
 ```bash
-amp orb service start pandora-serve --cwd panel --port 9000 --portal --title '门户（真面板）' --command 'make serve'
+amp orb service start pandora-serve --cwd panel --port 9000 --portal --title '用户端（真面板）' --command 'make serve'
 amp orb service start pandora-worker --cwd panel --command 'make worker'
 amp orb portal 9001 --title '后台（真面板）'
 ```

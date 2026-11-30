@@ -86,7 +86,7 @@ describe('relative paths under the admin prefix', () => {
     expect(resolveApiUrl('v1/users/abc', 'https://panel.example/__x7Kq9mZ2__/#/users/abc?tab=orders').href).toBe(
       'https://panel.example/__x7Kq9mZ2__/v1/users/abc',
     )
-    expect(resolveApiUrl('v1/plans', 'https://portal.example/').href).toBe('https://portal.example/v1/plans')
+    expect(resolveApiUrl('v1/plans', 'https://customer.example/').href).toBe('https://customer.example/v1/plans')
   })
 
   it('appends query params and skips null / undefined', () => {

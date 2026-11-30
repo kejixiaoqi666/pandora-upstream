@@ -38,7 +38,7 @@ const (
 	defaultMailEncryption = MailEncryptionSSL
 )
 
-// DefaultSiteAllowIndexing 是「允许搜索引擎收录门户首页」的缺省值：关。全仓只在这里定义，入口页与 robots.txt 读不到设置时也用它。
+// DefaultSiteAllowIndexing 是「允许搜索引擎收录用户端首页」的缺省值：关。全仓只在这里定义，入口页与 robots.txt 读不到设置时也用它。
 const DefaultSiteAllowIndexing = false
 
 // 站点 SEO 文字的长度上限（按字符数）。
@@ -65,9 +65,9 @@ const (
 type Site struct {
 	Name           string
 	Timezone       string
-	SEOKeywords    string // 门户入口页 meta keywords
-	SEODescription string // 门户入口页 meta description；空时入口页用主题标语
-	AllowIndexing  bool   // 是否允许搜索引擎收录门户首页
+	SEOKeywords    string // 用户端入口页 meta keywords
+	SEODescription string // 用户端入口页 meta description；空时入口页用主题标语
+	AllowIndexing  bool   // 是否允许搜索引擎收录用户端首页
 	URL            string // 后台存的主域名（scheme://host[:port]，不带末尾 /）；空 = 用配置的 public_base_url。生效值读 SiteURL
 }
 

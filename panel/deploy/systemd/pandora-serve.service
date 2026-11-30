@@ -22,7 +22,7 @@ TimeoutStopSec=45
 Restart=on-failure
 RestartSec=5
 
-# 沙箱：只需要监听端口（门户、后台在回环，节点 gRPC 9443 对外）、连库与 Redis、写自己的日志
+# 沙箱：只需要监听端口（用户端、后台在回环，节点 gRPC 9443 对外）、连库与 Redis、写自己的日志
 NoNewPrivileges=true
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -53,7 +53,7 @@ SystemCallFilter=~@privileged @resources @mount @reboot @swap @obsolete
 SystemCallFilter=@chown
 UMask=0027
 
-# 内存硬上限（原来门户、后台、节点三个网关各 256M）；Go 运行时软上限取 80%，逼近时 GC 加紧回收，
+# 内存硬上限（原来用户端、后台、节点三个网关各 256M）；Go 运行时软上限取 80%，逼近时 GC 加紧回收，
 # 而不是一路长到 cgroup 上限被 OOM 杀掉。口令哈希另有并发闸门（auth.password_hash.*）
 MemoryMax=512M
 Environment=GOMEMLIMIT=410MiB

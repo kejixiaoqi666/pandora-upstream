@@ -169,7 +169,7 @@ func TestManualPreviewMatchesCreate(t *testing.T) {
 	}
 }
 
-// 幂等重放：门户换套餐（subscription_change_plan_create）与后台人工单（order_create，认领属于管理员）建单与幂等完成同一事务，
+// 幂等重放：用户端换套餐（subscription_change_plan_create）与后台人工单（order_create，认领属于管理员）建单与幂等完成同一事务，
 // 同一个键再来拿到首发的响应，不再建单。
 func TestPlanChangeAndManualIdempotentReplay(t *testing.T) {
 	e, ctx := newEnv(t)

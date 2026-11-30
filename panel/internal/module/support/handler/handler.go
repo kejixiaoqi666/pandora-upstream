@@ -1,4 +1,4 @@
-// Package handler 是 support 模块的 HTTP 层：门户的工单（分类、列表、详情、建单、回复、关闭、撤回）与后台的工单队列、详情、回复、改状态、SLA 升级、快捷回复。
+// Package handler 是 support 模块的 HTTP 层：用户端的工单（分类、列表、详情、建单、回复、关闭、撤回）与后台的工单队列、详情、回复、改状态、SLA 升级、快捷回复。
 package handler
 
 import (
@@ -57,7 +57,7 @@ const (
 	ScopeEscalate        = "admin_ticket_escalate"
 )
 
-// CreatePerHour 是门户建单按账号每小时上限。
+// CreatePerHour 是用户端建单按账号每小时上限。
 const CreatePerHour = 10
 
 // Handler 是 support 模块的 HTTP 入口。
@@ -69,7 +69,7 @@ type Handler struct {
 // New 构造 Handler；lim 为 nil 时不限流（只用于测试）。
 func New(svc Service, lim *ratelimit.Limiter) *Handler { return &Handler{svc: svc, lim: lim} }
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/support/categories", k.RequireAuth, h.categories)
 	v1.GET("/support/tickets", k.RequireAuth, h.myTickets)

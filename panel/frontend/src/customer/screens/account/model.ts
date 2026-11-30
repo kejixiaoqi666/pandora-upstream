@@ -2,7 +2,7 @@ import { ApiError } from '../../../core/api'
 import { relativeTime } from '../../../core/format'
 
 // ---------------------------------------------------------------------------
-// 设备名：门户会话都是网页登录，UA 多为浏览器；认不出的给「未知设备」
+// 设备名：用户端会话都是网页登录，UA 多为浏览器；认不出的给「未知设备」
 // ---------------------------------------------------------------------------
 const CLIENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/Shadowrocket/i, 'Shadowrocket'],
@@ -62,7 +62,7 @@ export function sortSessions<T extends { current: boolean; last_seen_at: string 
 }
 
 // ---------------------------------------------------------------------------
-// 改密码（契约门户-10 POST v1/me/password）
+// 改密码（契约用户端-10 POST v1/me/password）
 // ---------------------------------------------------------------------------
 /** 与后端 crypto.ValidatePassword 同一套规则与先后：≥ 8 字符、≤ 256 字节、同时含字母和数字（unicode.IsLetter / IsDigit）；通过返回 null */
 export function validateNewPassword(pw: string): string | null {
@@ -136,5 +136,5 @@ export const formatCountdown = (seconds: number) => `${Math.floor(seconds / 60)}
 /** 设计稿的数字编号后端没有；与后台一致显示 uuid 前 8 位（契约后台-03 通用事实） */
 export const shortUserId = (id: string) => id.slice(0, 8)
 
-/** 点开后 Telegram 自动发送 /start CODE（契约门户-10 绑定码映射） */
+/** 点开后 Telegram 自动发送 /start CODE（契约用户端-10 绑定码映射） */
 export const telegramDeepLink = (bot: string, code: string) => `https://t.me/${encodeURIComponent(bot)}?start=${encodeURIComponent(code)}`

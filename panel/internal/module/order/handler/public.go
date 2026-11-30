@@ -25,7 +25,7 @@ func writeCreated(c *gin.Context, created service.Created) {
 	httpx.Created(c, out)
 }
 
-// createOrder 门户新购。
+// createOrder 用户端新购。
 func (h *Handler) createOrder(c *gin.Context) {
 	var req createOrderRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -68,7 +68,7 @@ func (h *Handler) createOrder(c *gin.Context) {
 	writeCreated(c, created)
 }
 
-// createRenewal 门户续费：续哪一份由路径给出，price_id 为空续当前价格档。
+// createRenewal 用户端续费：续哪一份由路径给出，price_id 为空续当前价格档。
 func (h *Handler) createRenewal(c *gin.Context) {
 	subID, ok := pathID(c)
 	if !ok {
@@ -97,7 +97,7 @@ func (h *Handler) createRenewal(c *gin.Context) {
 	writeCreated(c, created)
 }
 
-// createPlanChange 门户换套餐：换哪一份由路径给出，plan_id 与 price_id 必填；金额与 as_of、expect 来自 action=change 的报价。
+// createPlanChange 用户端换套餐：换哪一份由路径给出，plan_id 与 price_id 必填；金额与 as_of、expect 来自 action=change 的报价。
 func (h *Handler) createPlanChange(c *gin.Context) {
 	subID, ok := pathID(c)
 	if !ok {
@@ -143,7 +143,7 @@ func (h *Handler) createPlanChange(c *gin.Context) {
 	writeCreated(c, created)
 }
 
-// createStack 门户叠加：叠加到哪一份由路径给出，price_id 为空取套餐当前在售价。
+// createStack 用户端叠加：叠加到哪一份由路径给出，price_id 为空取套餐当前在售价。
 func (h *Handler) createStack(c *gin.Context) {
 	subID, ok := pathID(c)
 	if !ok {
@@ -172,7 +172,7 @@ func (h *Handler) createStack(c *gin.Context) {
 	writeCreated(c, created)
 }
 
-// createNodeOrder 门户买（或续）一个独立节点：price_id 是节点商品的价格档，必填。
+// createNodeOrder 用户端买（或续）一个独立节点：price_id 是节点商品的价格档，必填。
 func (h *Handler) createNodeOrder(c *gin.Context) {
 	var req createNodeOrderRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -225,7 +225,7 @@ func (h *Handler) landings(c *gin.Context) {
 	httpx.OK(c, landingsFrom(res))
 }
 
-// createTopup 门户充值（200）。
+// createTopup 用户端充值（200）。
 func (h *Handler) createTopup(c *gin.Context) {
 	var req createTopupRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -248,7 +248,7 @@ func (h *Handler) createTopup(c *gin.Context) {
 	httpx.OK(c, out)
 }
 
-// quote 门户统一报价：不落库、不要幂等键。
+// quote 用户端统一报价：不落库、不要幂等键。
 func (h *Handler) quote(c *gin.Context) {
 	var req quoteRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -287,7 +287,7 @@ func (h *Handler) quote(c *gin.Context) {
 	httpx.OK(c, out)
 }
 
-// pay 门户发起支付，返回收银台跳转信息（201）。
+// pay 用户端发起支付，返回收银台跳转信息（201）。
 func (h *Handler) pay(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
@@ -332,7 +332,7 @@ func (h *Handler) pay(c *gin.Context) {
 	httpx.Created(c, out)
 }
 
-// cancel 门户取消自己的待付订单（无请求体；重复取消回成功）。
+// cancel 用户端取消自己的待付订单（无请求体；重复取消回成功）。
 func (h *Handler) cancel(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
@@ -346,7 +346,7 @@ func (h *Handler) cancel(c *gin.Context) {
 	httpx.OK(c, releasedFrom(res))
 }
 
-// query 门户「我已支付，刷新状态」：向渠道查单，查到已付就补记。
+// query 用户端「我已支付，刷新状态」：向渠道查单，查到已付就补记。
 func (h *Handler) query(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
@@ -372,7 +372,7 @@ func (h *Handler) query(c *gin.Context) {
 	httpx.OK(c, queryFrom(res))
 }
 
-// myOrders 门户「我的订单」：status 逗号分隔多值。
+// myOrders 用户端「我的订单」：status 逗号分隔多值。
 func (h *Handler) myOrders(c *gin.Context) {
 	limit, offset, err := pagination.Parse(c, customerListDefault, listMax)
 	if err != nil {
@@ -396,7 +396,7 @@ func (h *Handler) myOrders(c *gin.Context) {
 	httpx.OK(c, out)
 }
 
-// myOrder 门户订单详情。
+// myOrder 用户端订单详情。
 func (h *Handler) myOrder(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {

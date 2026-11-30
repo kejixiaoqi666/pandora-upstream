@@ -55,7 +55,7 @@ func (s *Service) ByUser(ctx context.Context, userID uuid.UUID) (UserSubscriptio
 
 // RenewableForPlan 取用户在这个套餐上可以原地续费的订阅（没停用的里面生效中优先、到期晚优先、创建晚优先）；
 // 没有返回 false。lock 为真时锁住选中的那一行并复核（调用方随后要在它上面续费），必须在事务里调用。
-// 门户新购同套餐时 order 用它拦截改走续费；套餐卡、后台人工单用它定默认续哪一份。
+// 用户端新购同套餐时 order 用它拦截改走续费；套餐卡、后台人工单用它定默认续哪一份。
 // 一次性套餐时它就是用户手里「可叠加的那一份」（同套餐、未停用、到期最晚优先）。
 func (s *Service) RenewableForPlan(ctx context.Context, userID, planID uuid.UUID, lock bool) (Subscription, bool, error) {
 	rows, err := s.repo.SubscriptionsByUserPlan(ctx, userID, planID)
@@ -96,7 +96,7 @@ func (s *Service) SummariesByUsers(ctx context.Context, userIDs []uuid.UUID) (ma
 	return out, err
 }
 
-// summarize 是 SummariesByUsers 的实现，顺带返回读到的套餐（门户要套餐的 AllowRenewal）。
+// summarize 是 SummariesByUsers 的实现，顺带返回读到的套餐（用户端要套餐的 AllowRenewal）。
 func (s *Service) summarize(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]UserSubscriptions, map[uuid.UUID]catalogsvc.Plan, error) {
 	out := make(map[uuid.UUID]UserSubscriptions, len(userIDs))
 	for _, id := range userIDs {

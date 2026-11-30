@@ -27,7 +27,7 @@ func visibleFilter(c *gin.Context, withQuery bool) service.VisibleFilter {
 	return f
 }
 
-// listCustomerPages 门户可见文章列表。
+// listCustomerPages 用户端可见文章列表。
 func (h *Handler) listCustomerPages(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	p, ok := authn.FromGin(c)
@@ -47,7 +47,7 @@ func (h *Handler) listCustomerPages(c *gin.Context) {
 	httpx.OK(c, listCustomerPagesResponse{Pages: out})
 }
 
-// getCustomerPage 门户单篇文章（含正文）。
+// getCustomerPage 用户端单篇文章（含正文）。
 func (h *Handler) getCustomerPage(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	p, ok := authn.FromGin(c)

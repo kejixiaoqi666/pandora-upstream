@@ -1,6 +1,6 @@
 package service
 
-// 门户订阅链接列表的 PG 集成测试。
+// 用户端订阅链接列表的 PG 集成测试。
 
 import (
 	"bytes"

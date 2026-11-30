@@ -129,7 +129,7 @@ func (s *Service) SetSwitch(ctx context.Context, code string, enabled bool, reas
 			})
 		}
 		s.switchChanged(ctx, code, enabled)
-		// 注册总闸算进门户首页的注册方式
+		// 注册总闸算进用户端首页的注册方式
 		if code == SwitchAuthRegistration && sw.Enabled != enabled {
 			s.homeChanged(ctx)
 		}

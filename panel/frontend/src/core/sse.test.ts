@@ -165,7 +165,7 @@ describe('openEventStream', () => {
       tokens,
       onUnauthorized,
       fetch: (async () => new Response('', { status: 401 })) as typeof fetch,
-      baseUrl: () => 'https://portal.example/',
+      baseUrl: () => 'https://customer.example/',
     })
     const onStop = vi.fn()
     openEventStream({ connect: (signal) => api.openStream('v1/events', signal), onEvent: () => {}, onStop, wait: async () => {} })

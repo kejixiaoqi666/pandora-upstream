@@ -1,6 +1,6 @@
 package service
 
-// 主题 branding 只管门户的标语；站点名只认系统设置 site.name；Logo 10-21 删了（后台没有上传入口）。
+// 主题 branding 只管用户端的标语；站点名只认系统设置 site.name；Logo 10-21 删了（后台没有上传入口）。
 
 import (
 	"encoding/json"
@@ -60,7 +60,7 @@ func normalizeBranding(raw json.RawMessage) (json.RawMessage, error) {
 	return b, err
 }
 
-// filterBranding 是门户读取时的防线：只放行标语这一个已知键的非空字符串，
+// filterBranding 是用户端读取时的防线：只放行标语这一个已知键的非空字符串，
 // 库里旧行带的 site_name、logo 都在这里丢掉（Logo 10-21 删了）。
 func filterBranding(raw json.RawMessage) json.RawMessage {
 	var in map[string]any

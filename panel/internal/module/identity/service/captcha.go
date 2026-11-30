@@ -173,7 +173,7 @@ func (v *captchaVerifier) verifyToken(ctx context.Context, cfg settingssvc.Signu
 }
 
 // VerifyCaptcha 按注册与登录设置校验人机验证令牌（没开直接通过）。给 auth 的邮件链接登录第 1 步（action 为 mail_login）
-// 与口令登录（门户与后台，action 为 login）用，与注册、找回同一套校验与文案。
+// 与口令登录（用户端与后台，action 为 login）用，与注册、找回同一套校验与文案。
 func (s *Service) VerifyCaptcha(ctx context.Context, token, action string) error {
 	cfg, err := s.settings.Signup(ctx)
 	if err != nil {

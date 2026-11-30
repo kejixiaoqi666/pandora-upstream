@@ -12,7 +12,7 @@ type SiteChangeListener interface{ SiteSettingsChanged() }
 // SubscriptionExtrasListener 在订阅附加设置提交后被同步调用：subscription 据此清拉取快照。
 type SubscriptionExtrasListener interface{ SubscriptionExtrasChanged() }
 
-// HomeChangeListener 在首页设置（home 组）提交后被同步调用：app 层据此清门户首页快照。
+// HomeChangeListener 在首页设置（home 组）提交后被同步调用：app 层据此清用户端首页快照。
 type HomeChangeListener interface{ HomeSettingsChanged() }
 
 // SwitchChangeListener 在降级开关的值真的变了、事务提交后被同步调用（本进程的开关缓存已先清掉）：

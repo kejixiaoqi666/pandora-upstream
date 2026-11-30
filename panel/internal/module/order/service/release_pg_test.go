@@ -92,7 +92,7 @@ func TestCancelRepeatAndForeign(t *testing.T) {
 	}
 }
 
-// 后台取消：缺版本或原因不合格 422，版本不符 409，相符成功；门户主体调后台取消 403。
+// 后台取消：缺版本或原因不合格 422，版本不符 409，相符成功；用户端主体调后台取消 403。
 func TestCancelByAdmin(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx)
@@ -111,7 +111,7 @@ func TestCancelByAdmin(t *testing.T) {
 		t.Fatalf("原因超过 500 字应 422，得到 %v", err)
 	}
 	if _, err := e.svc.Cancel(asUser(ctx, admin), CancelInput{OrderID: c.OrderID, Admin: true, ExpectedStateVersion: &v1, Reason: reason}); codeOf(err) != errs.Forbidden {
-		t.Fatalf("门户主体调后台取消应 403，得到 %v", err)
+		t.Fatalf("用户端主体调后台取消应 403，得到 %v", err)
 	}
 	stale := int64(7)
 	if _, err := e.svc.Cancel(actx, CancelInput{OrderID: c.OrderID, Admin: true, ExpectedStateVersion: &stale, Reason: reason}); !errors.Is(err, ErrStateChanged) {

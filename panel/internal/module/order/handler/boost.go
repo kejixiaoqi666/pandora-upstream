@@ -14,7 +14,7 @@ type createBoostOrderRequest struct {
 	checkoutReq
 }
 
-// createBoostOrder 门户买流量加油包：哪一份由路径给出；金额与 as_of、expect 来自 action=boost 的报价。
+// createBoostOrder 用户端买流量加油包：哪一份由路径给出；金额与 as_of、expect 来自 action=boost 的报价。
 func (h *Handler) createBoostOrder(c *gin.Context) {
 	subID, ok := pathID(c)
 	if !ok {

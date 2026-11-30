@@ -45,7 +45,7 @@ func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 // TicketRow 是列表读出的一行：工单本身加消息统计。
 type TicketRow struct {
 	model.Ticket
-	// MessageCount 是消息条数（门户与后台都数全部，含系统消息）
+	// MessageCount 是消息条数（用户端与后台都数全部，含系统消息）
 	MessageCount int `gorm:"column:message_count"`
 	// LastReplyAt 是最后一条消息的时间，没有消息时为建单时间
 	LastReplyAt time.Time `gorm:"column:last_reply_at"`

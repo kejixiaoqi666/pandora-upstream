@@ -12,13 +12,13 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// ListVisible 门户列出当前用户可见的文章。
+// ListVisible 用户端列出当前用户可见的文章。
 func (s *Service) ListVisible(ctx context.Context, userID uuid.UUID, f VisibleFilter) ([]Page, error) {
 	pages, _, err := s.visible(ctx, userID, "", f, false)
 	return pages, err
 }
 
-// GetVisible 门户读单篇可见文章。
+// GetVisible 用户端读单篇可见文章。
 func (s *Service) GetVisible(ctx context.Context, userID uuid.UUID, slug string, f VisibleFilter) (Page, error) {
 	slug = strings.ToLower(strings.TrimSpace(slug))
 	if !slugPattern.MatchString(slug) {

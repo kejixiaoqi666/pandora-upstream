@@ -219,7 +219,7 @@ func (r *Repo) PublishDueAnnouncements(ctx context.Context, now time.Time) ([]Pu
 	return out, nil
 }
 
-// VisibleAnnouncements 门户可见公告：已发布、在时间窗内、定向命中（groupID 为 nil 表示没有分组），
+// VisibleAnnouncements 用户端可见公告：已发布、在时间窗内、定向命中（groupID 为 nil 表示没有分组），
 // 按 pinned 降序、COALESCE(published_at, created_at) 降序取前 limit 条。
 func (r *Repo) VisibleAnnouncements(ctx context.Context, now time.Time, groupID *uuid.UUID, planIDs []uuid.UUID, limit int) ([]model.Announcement, error) {
 	out := []model.Announcement{}

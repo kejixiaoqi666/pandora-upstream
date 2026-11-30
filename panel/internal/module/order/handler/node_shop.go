@@ -1,6 +1,6 @@
 package handler
 
-// 门户的独立节点商品列表（2026-11-12 从 node 迁来，路径与 JSON 不变）：只给用户该看的——名称、说明、在售价格、
+// 用户端的独立节点商品列表（2026-11-12 从 node 迁来，路径与 JSON 不变）：只给用户该看的——名称、说明、在售价格、
 // 自己当前的持有情况；不回节点名与地址。买是 POST /me/node-orders，我的独立节点与改放在 subscription 模块。
 
 import (
@@ -56,7 +56,7 @@ func idStrings(ids []uuid.UUID) []string {
 	return out
 }
 
-// nodeShop 门户商品列表：在售、买家有资格的商品与他的持有情况。
+// nodeShop 用户端商品列表：在售、买家有资格的商品与他的持有情况。
 func (h *Handler) nodeShop(c *gin.Context) {
 	list, err := h.svc.NodeShop(c.Request.Context())
 	if err != nil {

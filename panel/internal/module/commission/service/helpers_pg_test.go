@@ -209,7 +209,7 @@ func withMeta(ctx context.Context) context.Context {
 	return reqmeta.With(ctx, reqmeta.Meta{IP: "203.0.113.9", UserAgent: "commission-test/1.0"})
 }
 
-// userCtx 把门户用户放进 ctx 作为登录主体。
+// userCtx 把用户端用户放进 ctx 作为登录主体。
 func userCtx(ctx context.Context, userID uuid.UUID) context.Context {
 	return authn.With(ctx, authn.Principal{UserID: userID, SessionID: "s-user", Audience: authn.AudiencePublic})
 }

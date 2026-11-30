@@ -105,7 +105,7 @@
   flex: var(--dialog-grow);
 }
 
-/* 门户：底部按钮平分整行；后台 0 1 auto 不变 */
+/* 用户端：底部按钮平分整行；后台 0 1 auto 不变 */
 .foot > button {
   flex: var(--dialog-action-flex);
 }

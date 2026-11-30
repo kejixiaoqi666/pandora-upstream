@@ -151,7 +151,7 @@ func quoteBoostLines(ctx context.Context, s *Service, userID uuid.UUID, in Quote
 		return nil, err
 	}
 	if errors.Is(refusal, ErrResetPeriodSwitching) {
-		// 这份卖加油包，只是此刻在两期之间：回原因让门户据此提示，而不是当作不卖
+		// 这份卖加油包，只是此刻在两期之间：回原因让用户端据此提示，而不是当作不卖
 		return nil, refusal
 	}
 	if refusal != nil {
@@ -191,7 +191,7 @@ func quoteBoostLines(ctx context.Context, s *Service, userID uuid.UUID, in Quote
 	return out, nil
 }
 
-// CreateBoostOrder 门户买流量加油包：锁订阅、复核能买、没有待付的加油包单，走 place（可用余额，不用券；应付为 0 时当场履约）。
+// CreateBoostOrder 用户端买流量加油包：锁订阅、复核能买、没有待付的加油包单，走 place（可用余额，不用券；应付为 0 时当场履约）。
 func (s *Service) CreateBoostOrder(ctx context.Context, in BoostOrderInput) (Created, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {

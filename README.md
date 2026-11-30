@@ -13,13 +13,13 @@ Xboard 类代理订阅面板 + 自研节点端（Pandora NativeCore）。目标�
 | 方面 | 用什么 |
 |---|---|
 | 语言 | Go 1.26（`go.mod` 的 go 指令），静态编译，无运行时依赖 |
-| Web 框架 | gin；public（门户）与 admin（后台）各一个引擎、各一个监听 |
+| Web 框架 | gin；public（用户端）与 admin（后台）各一个引擎、各一个监听 |
 | 命令行与配置 | cobra 子命令；viper 读 `/etc/pandora/config.yaml`，再用 `PANDORA_` 前缀的环境变量覆盖；秘密只能来自环境变量（`secrets.env`） |
 | 数据库 | PostgreSQL 18，经 GORM 访问；迁移是 goose 版本化 SQL（`panel/db/migrations/`，嵌入二进制，每个都有 Down），不用 AutoMigrate |
 | 缓存、限流、会话 | Redis（go-redis）：会话、refresh、登录失败计数、限流（GCRA）、实时推送、节点下发纪元 |
 | 队列与定时任务 | asynq，队列在 Redis 里；Scheduler 只在 worker 里跑一份 |
 | 日志 | zap（生产 JSON）+ lumberjack 滚动；每条带 req_id |
-| 鉴权 | 15 分钟 JWT（HS256，门户与后台各一组密钥）+ Redis 里的可吊销会话；refresh 放 HttpOnly cookie，轮换带重放检测 |
+| 鉴权 | 15 分钟 JWT（HS256，用户端与后台各一组密钥）+ Redis 里的可吊销会话；refresh 放 HttpOnly cookie，轮换带重放检测 |
 | 节点 ↔ 面板 | gRPC 双向流 + protobuf（`proto/`，生成代码在 `nodeapi/`），面板自带 CA，mTLS 由面板进程自己终结 |
 | 钱 | 库里 `NUMERIC(20,2)`（元），Go 里 shopspring/decimal；`/v1` 的 JSON 仍是整数分；账本只追加、提交时库内配平 |
 
@@ -43,7 +43,7 @@ public HTTP     admin HTTP                          |
 
 | 子命令 | 做什么 |
 |---|---|
-| `pandora serve` | 门户 HTTP、后台 HTTP、节点 gRPC 三个监听；SSE（`GET /v1/events`）；节点会话与名单下发 |
+| `pandora serve` | 用户端 HTTP、后台 HTTP、节点 gRPC 三个监听；SSE（`GET /v1/events`）；节点会话与名单下发 |
 | `pandora worker` | asynq Server 与 Scheduler：到期、配额滚动、查单、佣金结算、通知派发、保留期清理等 |
 | `pandora migrate up / down / status` | goose 迁移，用属主角色的连接串（`database.migration_url`） |
 | `pandora admin …` | create、reset-password、grant、revoke、list、has-admin；口令只从标准输入读 |
@@ -83,13 +83,13 @@ panel/internal/
 
 | 路径 | 内容 |
 |---|---|
-| `panel/` | 面板：用户门户、管理后台、订阅分发、计费、节点编排、审计 |
+| `panel/` | 面板：用户端、管理后台、订阅分发、计费、节点编排、审计 |
 | `panel/cmd/pandora/` | 唯一的可执行入口 |
 | `panel/internal/pkg/`、`app/`、`module/` | 基础设施、子命令与装配、业务模块（见上文「模块与分层」） |
 | `panel/db/migrations/` | goose 迁移：前面是各模块的基线，之后是增量，嵌入 `pandora migrate`；数量与最大号以目录为准 |
 | `panel/tools/` | `depguardgen`（生成 depguard 规则）、`refactorcheck`（800 行守卫与纯挪动比对）、`perfseed`（性能测试造数） |
 | `panel/tests/` | 端到端脚本（`*_e2e.sh`，对着新二进制跑）与数据层不变量 `invariants.sql` |
-| `panel/frontend/` | 面板前端（React + TypeScript + Vite，管理后台与用户门户双入口），构建后经 `make frontend-embed` 嵌入 `panel/web/` |
+| `panel/frontend/` | 面板前端（React + TypeScript + Vite，管理后台与用户端双入口），构建后经 `make frontend-embed` 嵌入 `panel/web/` |
 | `panel/web/` | 前端的 `go:embed` 嵌入点：public 与 admin 在根 `/` 下发各自的入口；仓库只存占位入口，由 `make frontend-embed` 覆盖 |
 | `panel/dev/` | 开发数据基座（`docker-compose.yml`：PostgreSQL 18 + Redis 8）与环境变量样例 `.env.example` |
 | `panel/deploy/` | 发布包构建、安装与升级、nginx 与 HTTPS 边缘、systemd 单元、备份与恢复、巡检脚本，以及它们的桩测试；运维手册 `RUNBOOK.md` |
@@ -122,10 +122,10 @@ panel/internal/
 
 ### 已实现功能
 
-用户门户（Portal）：
+用户端（Customer）：
 
 - 注册、登录、找回密码、密码策略；登录和改密页有密码显示按钮。
-- 15 分钟访问令牌 + refresh cookie，门户会话 30 天；改密时保留当前会话、吊销其余会话。
+- 15 分钟访问令牌 + refresh cookie，用户端会话 30 天；改密时保留当前会话、吊销其余会话。
 - 套餐浏览、订阅购买、续费、换套餐（看报价）、流量包、余额抵扣；订单与支付结果；订阅链接、线路预览与换新链接。
 - 工单创建、查看、回复与撤回。
 - 邀请返利；佣金转余额、提现申请。
@@ -140,7 +140,7 @@ panel/internal/
 - 公告、知识库、主题、插件、工单、审计日志、降级开关。
 - 后台权限只分有和没有：是管理员就能做全部后台操作；会话绝对寿命 7 天、空闲 2 小时退出；管理后台路径是安装时生成的高熵串。
 
-前端在 `panel/frontend`，2026-09-23 起按设计稿从零重写、2026-09-26 完成；换栈时不换前端，接口的 JSON 形状保持不变。发布包构建时把前端嵌入二进制，public 与 admin 的 `/` 分别下发用户门户与管理后台；仓库里 `panel/web/` 只存占位入口。
+前端在 `panel/frontend`，2026-09-23 起按设计稿从零重写、2026-09-26 完成；换栈时不换前端，接口的 JSON 形状保持不变。发布包构建时把前端嵌入二进制，public 与 admin 的 `/` 分别下发用户端与管理后台；仓库里 `panel/web/` 只存占位入口。
 
 运维：加密备份（age）、本地封条与 WebDAV 异地签名清单、保留策略、恢复脚本、巡检告警，都在 `panel/deploy/`（`backup-postgres.sh`、`verify-backup.sh`、`restore-postgres.sh`、`healthcheck.sh`），排障见 [panel/deploy/RUNBOOK.md](panel/deploy/RUNBOOK.md)。
 
@@ -162,7 +162,7 @@ make migrate                   # pandora migrate up
 日常：
 
 ```bash
-make serve             # 门户 :9000、后台 :9001、节点 gRPC :9443
+make serve             # 用户端 :9000、后台 :9001、节点 gRPC :9443
 make worker            # 队列与定时任务
 make migrate-status    # 迁移状态
 make down              # 停数据基座（保留数据卷）；make logs 看日志
@@ -193,10 +193,10 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0 run ./...
 
 | 端口 | 用途 |
 |---|---|
-| 127.0.0.1:9000 | 门户 HTTP（`http.public.addr`）；生产必须绑回环，前面是 nginx |
+| 127.0.0.1:9000 | 用户端 HTTP（`http.public.addr`）；生产必须绑回环，前面是 nginx |
 | 127.0.0.1:9001 | 后台 HTTP（`http.admin.addr`）；同上 |
 | :9443 | 节点 gRPC（`grpc.node.addr`），对公网开放，面板自己终结 mTLS，不经 nginx |
-| 80 / 443 | nginx：80 跳 443（ACME 验证除外），443 反代门户与后台 |
+| 80 / 443 | nginx：80 跳 443（ACME 验证除外），443 反代用户端与后台 |
 | 127.0.0.1:9080 | nginx 的本机回环运维入口（安装与巡检的收尾验证走它） |
 | 5433 / 6380 | 开发数据基座的 PostgreSQL / Redis（`panel/dev/docker-compose.yml`）；生产机上它们是系统服务 |
 
@@ -401,7 +401,7 @@ sudo systemd-run --pipe --quiet --uid=pandora -p EnvironmentFile=/etc/pandora/se
 - 忘了口令：管理员不能走用户端的找回密码，在服务器上 `admin reset-password`（见 RUNBOOK 第 2 章），会吊销全部会话并清掉登录失败暂停。
 - 换邮箱：后台不能改自己的邮箱。用新邮箱 `admin create` 一个管理员，登录确认后再 `admin revoke` 旧账号。
 
-nginx 只反代门户与后台的 HTTP；节点 gRPC（9443）由面板直接对外。模板 include 的真实来源 IP 信任表 `/etc/pandora/cloudflare-realip.conf` 不存在时，渲染器写一份**不信任任何代理**的默认文件：nginx 只认 TCP 对端，客户端自己填的 `CF-Connecting-IP` / `X-Real-IP` 一律不采信。站点在 Cloudflare 后面（橙色云）时，渲染后再写入 Cloudflare 的官方网段并重载；升级重新渲染不会覆盖这个文件，Cloudflare 调整网段时重跑同一条命令即可：
+nginx 只反代用户端与后台的 HTTP；节点 gRPC（9443）由面板直接对外。模板 include 的真实来源 IP 信任表 `/etc/pandora/cloudflare-realip.conf` 不存在时，渲染器写一份**不信任任何代理**的默认文件：nginx 只认 TCP 对端，客户端自己填的 `CF-Connecting-IP` / `X-Real-IP` 一律不采信。站点在 Cloudflare 后面（橙色云）时，渲染后再写入 Cloudflare 的官方网段并重载；升级重新渲染不会覆盖这个文件，Cloudflare 调整网段时重跑同一条命令即可：
 
 ```bash
 /opt/pandora/deploy/update-cloudflare-realip.sh && nginx -t && systemctl reload nginx
@@ -460,7 +460,7 @@ nginx 只反代门户与后台的 HTTP；节点 gRPC（9443）由面板直接对
 ### 未关闭的门禁（UNKNOWN）
 
 - **新安装脚本的真机端到端**：`install.sh` 首装与原地升级、nginx、LE IP 证书、systemd、加密备份、节点一键安装与 gRPC 接入已在全新测试机上跑通（P8，10-14），`build-release.sh` 含打包归档的整条构建也已在 Linux 上跑过。没覆盖到的：没有用真客户端连节点测数据面。
-- 门户各视口没有浏览器矩阵；后台只支持 ≥960 宽度。
+- 用户端各视口没有浏览器矩阵；后台只支持 ≥960 宽度。
 - REALITY+XHTTP/H3 的独立公网第三方客户端端点验证；amd64 外部 Xray 测试不能替代。
 - 13 个协议的全部传输组合与独立客户端协议矩阵。
 - ARM64：CI 原生门已通过，安装式 ARM64 运行仍 UNKNOWN；交叉编译或静态 ELF 检查不能替代。

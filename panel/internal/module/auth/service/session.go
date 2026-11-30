@@ -238,7 +238,7 @@ func (s *Service) Logout(ctx context.Context, audience, rawRefresh string) error
 	})
 }
 
-// ListSessions 返回门户当前用户的有效会话列表（最多 50 条）。
+// ListSessions 返回用户端当前用户的有效会话列表（最多 50 条）。
 func (s *Service) ListSessions(ctx context.Context) ([]SessionInfo, error) {
 	p, err := principal(ctx, authn.AudiencePublic)
 	if err != nil {
@@ -265,7 +265,7 @@ func (s *Service) ListSessions(ctx context.Context) ([]SessionInfo, error) {
 	return out, nil
 }
 
-// RevokeSession 门户用户踢掉自己的一条会话（不能踢当前会话）。
+// RevokeSession 用户端用户踢掉自己的一条会话（不能踢当前会话）。
 func (s *Service) RevokeSession(ctx context.Context, sid string) error {
 	p, err := principal(ctx, authn.AudiencePublic)
 	if err != nil {
@@ -295,7 +295,7 @@ func (s *Service) RevokeSession(ctx context.Context, sid string) error {
 	})
 }
 
-// IssueQuickLogin 为当前门户会话签发一次性快捷登录链接。
+// IssueQuickLogin 为当前用户端会话签发一次性快捷登录链接。
 func (s *Service) IssueQuickLogin(ctx context.Context) (QuickLoginLink, error) {
 	p, err := principal(ctx, authn.AudiencePublic)
 	if err != nil {

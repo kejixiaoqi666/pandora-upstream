@@ -425,10 +425,10 @@ func TestCheckReturnsSessionAudience(t *testing.T) {
 	if err != nil || !ok || state.Audience != "admin" {
 		t.Fatalf("不比较域时应带回 admin：ok=%v aud=%q err=%v", ok, state.Audience, err)
 	}
-	// 空闲只作用于后台会话：门户会话两小时不动仍有效
+	// 空闲只作用于后台会话：用户端会话两小时不动仍有效
 	state, ok, err = st.check(ctx, pub.ID, uid, "", now.Add(2*time.Hour), time.Hour)
 	if err != nil || !ok || state.Audience != "public" {
-		t.Fatalf("门户会话不受后台空闲限制：ok=%v aud=%q err=%v", ok, state.Audience, err)
+		t.Fatalf("用户端会话不受后台空闲限制：ok=%v aud=%q err=%v", ok, state.Audience, err)
 	}
 }
 

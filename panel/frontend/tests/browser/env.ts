@@ -29,7 +29,7 @@ export const STATE = (() => {
 
 const smoke = readEnvFile(join(STATE, 'smoke.env'))
 
-/** pandora serve 的门户与后台两个监听；后台在冒烟栈上直接挂在根上，生产的 nginx 前缀不在这里出现 */
+/** pandora serve 的用户端与后台两个监听；后台在冒烟栈上直接挂在根上，生产的 nginx 前缀不在这里出现 */
 export const PUB = need(smoke, 'SMOKE_PUBLIC_BASE')
 export const ADM = need(smoke, 'SMOKE_ADMIN_BASE')
 export const ADMIN_EMAIL = need(smoke, 'SMOKE_ADMIN_EMAIL')

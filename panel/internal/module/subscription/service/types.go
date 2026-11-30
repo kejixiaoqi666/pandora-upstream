@@ -87,7 +87,7 @@ const (
 	ActionLabelChanged       = "subscription.label_changed"
 	ActionLinkRotated        = "subscription.link_rotated"
 	ActionLinkRotatedByAdmin = "subscription.link_rotated_by_admin"
-	// ActionLinkCopied 是用户在门户点了复制订阅链接（只记谁、哪一份，不记链接）；由门户上报，面板记审计，主题不做。
+	// ActionLinkCopied 是用户在用户端点了复制订阅链接（只记谁、哪一份，不记链接）；由用户端上报，面板记审计，主题不做。
 	ActionLinkCopied = "subscription.link_copied"
 	// ActionLinkRevealedByAdmin 是后台查看用户订阅地址（二次开发：官方规则 2 的受控例外，写审计，原因选填）。
 	ActionLinkRevealedByAdmin = "subscription.link_revealed_by_admin"
@@ -120,7 +120,7 @@ var (
 	ErrVersionUnavailable = errs.Newf(errs.Conflict, "该套餐尚未发布可用版本")
 	// ErrStateChanged 是带旧状态的条件更新影响 0 行（并发改了状态）。
 	ErrStateChanged = errs.Newf(errs.Conflict, "这一份的状态刚变了，请刷新后重试")
-	// ErrRotateWhileExpired 是门户在订阅不生效时换链接：续费后原链接自动恢复，过期期间换掉会让所有设备上的旧链接在续费后失效。
+	// ErrRotateWhileExpired 是用户端在订阅不生效时换链接：续费后原链接自动恢复，过期期间换掉会让所有设备上的旧链接在续费后失效。
 	ErrRotateWhileExpired = errs.Newf(errs.Conflict, "这一份已过期，续费后原链接会自动恢复；过期期间不能换新链接")
 	// ErrPullDenied 是订阅拉取认证不通过（前缀或令牌不对、凭据失效、订阅已停用、主人账号停用）：
 	// handler 一律回伪装 404，不区分原因。
@@ -157,7 +157,7 @@ type Subscription struct {
 	Status        string
 	PeriodStart   time.Time
 	PeriodEnd     time.Time
-	// Permanent 为真是永久：期末是远期哨兵，对客户端与门户不显示到期；订阅套餐、一次性套餐都可以永久
+	// Permanent 为真是永久：期末是远期哨兵，对客户端与用户端不显示到期；订阅套餐、一次性套餐都可以永久
 	Permanent       bool
 	RenewalClosedAt *time.Time
 	Price           PriceSnapshot
@@ -188,7 +188,7 @@ type Quota struct {
 	Remaining   *int64
 }
 
-// Usage 是一份订阅按套餐版本给的用量（门户「你在用」卡显示）。
+// Usage 是一份订阅按套餐版本给的用量（用户端「你在用」卡显示）。
 type Usage struct {
 	// TrafficBytes 是版本里跟着套餐类型走的那条流量定义（订阅套餐每期、一次性套餐每次购买的总量）；nil = 不限或没有流量定义
 	TrafficBytes *int64
@@ -204,7 +204,7 @@ type BoostTier struct {
 	Price        decimal.Decimal
 }
 
-// Summary 是一份订阅的摘要：行本身、状态口径、目录展示信息、配额、流量与重置次数（门户与后台共用）。
+// Summary 是一份订阅的摘要：行本身、状态口径、目录展示信息、配额、流量与重置次数（用户端与后台共用）。
 type Summary struct {
 	Subscription
 	State State
@@ -257,7 +257,7 @@ type Provision struct {
 	Label string
 	// Actor 写进 activated 事件（订单结算 payment，礼品卡 user，后台 admin）
 	Actor Actor
-	// Reseller 为真开成分销订阅：待激活（客户第一次拉取才开始算周期）、不进门户与零售路径。只有分销订单结算传
+	// Reseller 为真开成分销订阅：待激活（客户第一次拉取才开始算周期）、不进用户端与零售路径。只有分销订单结算传
 	Reseller bool
 }
 
@@ -393,7 +393,7 @@ type TrafficReset struct {
 	At time.Time
 }
 
-// RenewalPrice 是门户续费界面要的当前价格档。
+// RenewalPrice 是用户端续费界面要的当前价格档。
 type RenewalPrice struct {
 	ID              uuid.UUID
 	UnitAmount      decimal.Decimal
@@ -403,7 +403,7 @@ type RenewalPrice struct {
 	Available bool
 }
 
-// MySubscription 是门户「我的订阅」里的一份。
+// MySubscription 是用户端「我的订阅」里的一份。
 type MySubscription struct {
 	Summary
 	// EffectiveDeviceLimit = 订阅覆盖 → 套餐版本上限；nil 表示不限（覆盖为 0 时是 0）
@@ -425,7 +425,7 @@ type MySubscription struct {
 	IsTrial bool
 }
 
-// MySubscriptions 是门户「我的套餐」。
+// MySubscriptions 是用户端「我的套餐」。
 type MySubscriptions struct {
 	Subscriptions []MySubscription
 }
@@ -496,14 +496,14 @@ type PullResult struct {
 	NotModified bool
 	// UpdateIntervalHours 是 Profile-Update-Interval：正常 12，过期 1（续费后客户端很快拉回真实线路）
 	UpdateIntervalHours int
-	// ContentDisposition 带客户端里的配置名（与门户 client_name 同一个 render.ProfileName）
+	// ContentDisposition 带客户端里的配置名（与用户端 client_name 同一个 render.ProfileName）
 	ContentDisposition string
-	// Expired 为真是过期订阅的提示配置；WebPageURL 是门户续费页（Profile-Web-Page-Url），只在过期时非空
+	// Expired 为真是过期订阅的提示配置；WebPageURL 是用户端续费页（Profile-Web-Page-Url），只在过期时非空
 	Expired    bool
 	WebPageURL string
 }
 
-// Link 是门户「订阅链接」里的一条：一份订阅当前的有效凭据。
+// Link 是用户端「订阅链接」里的一条：一份订阅当前的有效凭据。
 type Link struct {
 	SubscriptionID uuid.UUID
 	URL            string
@@ -515,7 +515,7 @@ type Link struct {
 	Expired bool
 }
 
-// NodePreview 是门户看到的一条线路：只有名称、协议与倍率，地址、端口与协议配置只经订阅链接下发。
+// NodePreview 是用户端看到的一条线路：只有名称、协议与倍率，地址、端口与协议配置只经订阅链接下发。
 type NodePreview struct {
 	Name        string
 	Protocol    string

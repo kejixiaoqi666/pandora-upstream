@@ -1,6 +1,6 @@
-// Package handler 是 realtime 模块的 HTTP 层：门户与管理端的 SSE 事件流。
+// Package handler 是 realtime 模块的 HTTP 层：用户端与管理端的 SSE 事件流。
 //
-// 订阅范围就是鉴权边界：门户只订公共频道、本人频道与会话频道；
+// 订阅范围就是鉴权边界：用户端只订公共频道、本人频道与会话频道；
 // 后台引擎已限定后台令牌，管理端订管理端频道与会话频道。
 package handler
 
@@ -29,7 +29,7 @@ func New(hub *realtime.Hub, maxLife time.Duration) *Handler {
 	return &Handler{hub: hub, maxLife: maxLife}
 }
 
-// RegisterPublic 注册门户事件流。
+// RegisterPublic 注册用户端事件流。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/events", k.RequireAuth, h.publicEvents)
 }

@@ -95,7 +95,7 @@ func New(svc Service, limiter *ratelimit.Limiter, authPerMin int) *Handler {
 	return &Handler{svc: svc, limiter: limiter, authPerMin: authPerMin}
 }
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/auth/register/start", k.Site(), h.strict("reg_start", true, false), h.registerStart)
 	v1.POST("/auth/register/complete", k.Site(), h.strict("reg_complete", true, true), h.registerComplete)

@@ -10,7 +10,7 @@ import { PayPanel, pickMethod, SwitchToBalance } from '../common/PayFlow'
 import { placedOrders } from './model'
 import css from './Pay.module.css'
 
-/** 收银台付完回跳到完成页（相对入口页解析，门户在子路径下也成立） */
+/** 收银台付完回跳到完成页（相对入口页解析，用户端在子路径下也成立） */
 function doneReturnUrl(orderId: string, query: URLSearchParams, base = window.location.href): string {
   const q = new URLSearchParams(query)
   q.delete('m')

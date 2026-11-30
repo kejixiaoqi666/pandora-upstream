@@ -224,7 +224,7 @@ export function normalizeEntityQuery(q: string): string {
 // ---------------------------------------------------------------------------
 // hook：防抖 + 三个并行查询。
 // useDebounced 照 customer/screens/common/useDebounced.ts 抄一份私有的——
-// 门户与后台不互相 import。
+// 用户端与后台不互相 import。
 // ---------------------------------------------------------------------------
 function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value)

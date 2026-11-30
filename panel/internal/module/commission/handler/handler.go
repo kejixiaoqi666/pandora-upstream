@@ -1,4 +1,4 @@
-// Package handler 是 commission 模块的 HTTP 层：门户我的佣金、提现申请、佣金转余额；后台分销概览、提现审核与打款、分销参数、待复核佣金、按用户单独的佣金设置。
+// Package handler 是 commission 模块的 HTTP 层：用户端我的佣金、提现申请、佣金转余额；后台分销概览、提现审核与打款、分销参数、待复核佣金、按用户单独的佣金设置。
 package handler
 
 import (
@@ -44,7 +44,7 @@ type Handler struct{ svc Service }
 // New 构造 Handler。
 func New(svc Service) *Handler { return &Handler{svc: svc} }
 
-// RegisterPublic 注册门户佣金路由；提现与转余额动钱，网络重试必须拿回同一个结果，挂幂等。
+// RegisterPublic 注册用户端佣金路由；提现与转余额动钱，网络重试必须拿回同一个结果，挂幂等。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/me/commission", k.RequireAuth, h.myCommission)
 	v1.POST("/me/withdrawals", k.RequireAuth, k.Idempotency(WithdrawalRequestScope), h.requestWithdrawal)

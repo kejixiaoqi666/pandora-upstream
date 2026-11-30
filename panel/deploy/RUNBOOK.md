@@ -2,7 +2,7 @@
 
 面向自己部署 Pandora Panel 的运维。按症状分章，每章四段：怎么确认 → 常见原因 → 处理 → 什么时候升级处理。
 
-- 面板是一个二进制 `/opt/pandora/bin/pandora`，跑成两个服务：`pandora-serve`（门户 127.0.0.1:9000、后台 127.0.0.1:9001、节点 gRPC :9443）与 `pandora-worker`（后台任务与定时任务，asynq 队列在 Redis 里）。
+- 面板是一个二进制 `/opt/pandora/bin/pandora`，跑成两个服务：`pandora-serve`（用户端 127.0.0.1:9000、后台 127.0.0.1:9001、节点 gRPC :9443）与 `pandora-worker`（后台任务与定时任务，asynq 队列在 Redis 里）。
 - 节点入站证书怎么放、怎么续期，见 [docs/node-certificates.md](../../docs/node-certificates.md)；节点端的部署，见 [pdnd/release/README.md](../../pdnd/release/README.md)；节点机自身的症状（端口被占、入站起不来、UDP 缓冲告警、接入装到一半）见第 11 章。
 - 文中的 `<面板地址>`、`<后台前缀>`、`<订单号>`、`example.test` 都是占位符，换成你自己的。
 - 章号固定，删章不顺延（脚本提示、开发规则与别的文档按章号引用），所以没有第 13 章。
@@ -48,7 +48,7 @@ PostgreSQL 与 Redis 是发行版的系统服务：`postgresql@18-main` 和 `red
 ```bash
 systemctl --failed
 systemctl status pandora-serve pandora-worker nginx --no-pager
-# 就绪探针：门户与后台都会再 ping 一次 PostgreSQL 与 Redis；200 是 ok，503 是依赖不通
+# 就绪探针：用户端与后台都会再 ping 一次 PostgreSQL 与 Redis；200 是 ok，503 是依赖不通
 curl -s -m 5 http://127.0.0.1:9000/readyz; echo; curl -s -m 5 http://127.0.0.1:9001/readyz; echo
 # 数据库与缓存：都应是 active (running)
 systemctl status postgresql@18-main redis-server --no-pager
@@ -166,13 +166,13 @@ sudo grep -h '<req_id>' /var/log/pandora/serve.log /var/log/pandora/worker.log
 
 | 现象 | 去看 |
 |---|---|
-| 后台地址打不开、404，或者落到了门户首页 | 前缀不对。`sudo /opt/pandora/deploy/admin-url.sh` 重新打印完整地址；地址要以 `/` 结尾 |
+| 后台地址打不开、404，或者落到了用户端首页 | 前缀不对。`sudo /opt/pandora/deploy/admin-url.sh` 重新打印完整地址；地址要以 `/` 结尾 |
 | 浏览器提示证书不安全 | 面板在用自签证书，转第 4 章 |
 | 提示「邮箱或密码不正确」 | 下面的审计查询 |
 | 429，或「请求太频繁」 | 登录限速：面板按 IP 每分钟 `ratelimit.auth_per_min` 次（缺省 10），nginx 另有边缘限速 |
 | 口令对了也进不去，提示稍后再试 | 同一账号 15 分钟内失败 10 次，暂停 15 分钟（期间口令正确也拒） |
 | 能登录，保存时全部失败、提示只读 | 降级开关 `admin.writes` 被关了，到「安全与运维 › 降级开关」打开 |
-| 在门户用管理员账号登录被拒 | 设计如此：管理员账号不能登录门户，请走后台地址 |
+| 在用户端用管理员账号登录被拒 | 设计如此：管理员账号不能登录用户端，请走后台地址 |
 | 登录后隔一阵被踢回登录页 | 后台会话 7 天、空闲 2 小时过期 |
 | 用着用着突然掉线，审计里有 `session.refresh_reuse` | 下面「refresh 重放」 |
 
@@ -203,11 +203,11 @@ pg -c "SELECT occurred_at, data->>'reason' AS reason FROM audit_events WHERE act
   ```
 
 - **【写】** 一个管理员都没有了（`pandora admin has-admin` 退出 3；退出 1 是连不上库或配置错，不等于没有）：同样的写法，子命令换成 `create --email <邮箱> --password-stdin`。
-- **【写】** 账号在、只是不是管理员了：`pandora-as-service admin grant --email <邮箱>`（会吊销它的门户会话）。
+- **【写】** 账号在、只是不是管理员了：`pandora-as-service admin grant --email <邮箱>`（会吊销它的用户端会话）。
 
 ### refresh 重放（session.refresh_reuse）
 
-面板见到一枚已经被换下的 refresh cookie 再出现（超过 30 秒宽限的上一代，或更早的任一代），就认为 cookie 落在了两个人手里，吊销整条会话并写这条审计（门户、后台同一套）。只读查最近的记录：
+面板见到一枚已经被换下的 refresh cookie 再出现（超过 30 秒宽限的上一代，或更早的任一代），就认为 cookie 落在了两个人手里，吊销整条会话并写这条审计（用户端、后台同一套）。只读查最近的记录：
 
 ```bash
 pg -c "SELECT occurred_at, resource_id AS user_id, data->>'audience' AS audience, data->>'session_id' AS session_id FROM audit_events WHERE action = 'session.refresh_reuse' ORDER BY occurred_at DESC LIMIT 20;"
@@ -800,7 +800,7 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 
 ## 14. 订阅域名打不开
 
-后台「节点与服务器 › 订阅下发」页的「订阅域名」管哪些用户拿到哪个域名的链接；nginx 只认 `/etc/pandora/deploy.env` 里 `PANDORA_SUB_DOMAINS` 登记过的订阅域名，且这些域名上只放行订阅拉取（`GET /<12位前缀>/<令牌>`）与门户探测接口 `/v1/sub-probe`（回 204），其余路径一律 404。两边要一致：后台填了、部署没登记 → 链接打不开。
+后台「节点与服务器 › 订阅下发」页的「订阅域名」管哪些用户拿到哪个域名的链接；nginx 只认 `/etc/pandora/deploy.env` 里 `PANDORA_SUB_DOMAINS` 登记过的订阅域名，且这些域名上只放行订阅拉取（`GET /<12位前缀>/<令牌>`）与用户端探测接口 `/v1/sub-probe`（回 204），其余路径一律 404。两边要一致：后台填了、部署没登记 → 链接打不开。
 
 ### 怎么确认
 
@@ -809,7 +809,7 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 curl -s -o /dev/null -w '%{http_code}\n' https://<订阅域名>/
 # 用自己的一条订阅链接（换成订阅域名）应回 200
 curl -s -o /dev/null -w '%{http_code}\n' 'https://<订阅域名>/<前缀>/<令牌>'
-# 门户探测接口应回 204（门户「我的套餐」页靠它判断这个域名连不连得上）
+# 用户端探测接口应回 204（用户端「我的套餐」页靠它判断这个域名连不连得上）
 curl -s -o /dev/null -w '%{http_code}\n' https://<订阅域名>/v1/sub-probe
 # 检查 nginx 生成的站点配置中该域名的 server 块个数：2 = 80 与 443 都有（证书已就绪），1 = 只有 80（缺证书）
 grep -c 'server_name <订阅域名>;' /etc/nginx/conf.d/pandora.conf
@@ -826,7 +826,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 - **证书续期后没 reload**：certbot 或其它工具续期后未重载 nginx（certbot 申请时须带 `--deploy-hook 'systemctl reload nginx'`）。
 - **DNS 没解析过来**：订阅域名的 A / AAAA 记录未解析到面板所在服务器的公网 IP。
 - **注意**：订阅域名的证书目前不自动申请与续期（`edge-tls.sh` 只管面板主域名），需要运维自己管理。
-- **后台显示的「有效权重」= 基础权重 × 分数**：分数在 0.1–3 之间，随时间（6 小时半衰期）回落到 1。经该域名的成功拉取和门户探测成功会升高它；门户探测失败会降低它；探测的成功和失败都要同一小时里至少 3 个不同账号报同一域名才算，且每个域名每小时探测带来的升降各不超过 0.5。某个域名分数明显低于 1，说明有不少用户的浏览器连不上它：多半是 DNS、证书或被墙；一直是 1 说明最近没人经它拉取，也没人探测（门户用户只探测自己所在组的域名，要有生效中的订阅）。
+- **后台显示的「有效权重」= 基础权重 × 分数**：分数在 0.1–3 之间，随时间（6 小时半衰期）回落到 1。经该域名的成功拉取和用户端探测成功会升高它；用户端探测失败会降低它；探测的成功和失败都要同一小时里至少 3 个不同账号报同一域名才算，且每个域名每小时探测带来的升降各不超过 0.5。某个域名分数明显低于 1，说明有不少用户的浏览器连不上它：多半是 DNS、证书或被墙；一直是 1 说明最近没人经它拉取，也没人探测（用户端用户只探测自己所在组的域名，要有生效中的订阅）。
 
 ### 处理
 
@@ -871,7 +871,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 
 ## 15. 换主域名
 
-后台「内容与外观 › 主题与插槽 › 站点设置」的「主域名」（`site.url`）只管面板拼出去的链接：邮件里的链接、支付回调与付完回跳、订阅链接（用户没分到订阅域名组时）、门户首页的 canonical、Telegram webhook、内容页里的 `{{siteUrl}}`。留空就用安装时的地址（`config.yaml` 的 `public_base_url`）。
+后台「内容与外观 › 主题与插槽 › 站点设置」的「主域名」（`site.url`）只管面板拼出去的链接：邮件里的链接、支付回调与付完回跳、订阅链接（用户没分到订阅域名组时）、用户端首页的 canonical、Telegram webhook、内容页里的 `{{siteUrl}}`。留空就用安装时的地址（`config.yaml` 的 `public_base_url`）。
 
 它**不改** nginx、面板证书，也**不改**节点连面板的地址：这三样只看 `public_base_url`，`edge-tls.sh` 与 `render-nginx.sh` 也只给它生成 server 块。所以换域名的顺序是先让新域名能打开面板，再在后台改；不要为了换域名去改 `config.yaml` 的 `public_base_url`（已装的节点、节点接入命令和面板证书都跟着它）。
 
@@ -904,8 +904,8 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
    ```
 
    这个文件是手工维护的：升级后 `pandora.conf` 由脚本重新渲染，这一份不会跟着变。升级后对照新的 `pandora.conf` 把两个块再复制一遍。
-5. **【写】人机验证的域名**（后台开了 Turnstile 或 reCAPTCHA 才做）：先到 Cloudflare Turnstile 或 Google reCAPTCHA 的控制台，把新域名加进当前 site key 的域名列表，旧域名先不删。没加的话新域名上的门户拿不到验证令牌，注册、找回密码、邮件链接登录都过不去。
-6. **【写】在后台改主域名**：填 `https://<新域名>`，保存时要重新输入密码。保存成功后新发的邮件、新建的支付单、门户里复制的链接都用新域名，立即生效（worker 里最多晚 30 秒）。
+5. **【写】人机验证的域名**（后台开了 Turnstile 或 reCAPTCHA 才做）：先到 Cloudflare Turnstile 或 Google reCAPTCHA 的控制台，把新域名加进当前 site key 的域名列表，旧域名先不删。没加的话新域名上的用户端拿不到验证令牌，注册、找回密码、邮件链接登录都过不去。
+6. **【写】在后台改主域名**：填 `https://<新域名>`，保存时要重新输入密码。保存成功后新发的邮件、新建的支付单、用户端里复制的链接都用新域名，立即生效（worker 里最多晚 30 秒）。
 7. **旧域名至少再留 7 天**，DNS、nginx 与证书都不要动：
    - 改之前建的支付单，渠道仍按建单时的回调地址推回调（易支付、CoinPayments 的回调地址随单下发）。CoinPayments 的验签、付完回跳、人机验证的来源核对在改后 30 天内同时认新旧两个域名（只认上一个，30 天后旧的也不再认）。支付单 30 分钟就过期，连着换两次最多让 CoinPayments 的单晚一点入账（回调验签不过，由 worker 主动查单补记），两次隔开 1 小时以上就不受影响。
    - 旧域名下线以后，记得到人机验证控制台把它从 site key 的域名列表里删掉。
@@ -1486,7 +1486,7 @@ sudo journalctl -u pandora-native | grep -i '规则包\|rules' | tail -n 30
 
 两层互相独立的人机验证，别混：
 
-- **面板自带的人机验证**（后台「安全与运维 › 注册防护」里选服务商：reCAPTCHA v2 / v3 或 Cloudflare Turnstile）：注册、找回密码、邮件链接登录、**口令登录（门户与后台）** 在提交时校验令牌。没开（服务商留空）时全部直接通过。
+- **面板自带的人机验证**（后台「安全与运维 › 注册防护」里选服务商：reCAPTCHA v2 / v3 或 Cloudflare Turnstile）：注册、找回密码、邮件链接登录、**口令登录（用户端与后台）** 在提交时校验令牌。没开（服务商留空）时全部直接通过。
 - **Cloudflare 边缘的托管质询**（Managed Challenge，浏览器先看到一张「安全验证」页）：在请求到达面板之前拦自动化流量，面板里没有对应配置，只能在 Cloudflare 上开。
 
 ### 19.1 管理员被自带的人机验证挡在后台登录页外
@@ -1533,7 +1533,7 @@ sudo nginx -t && sudo systemctl reload nginx
 | 路径 | 动作 | 原因 |
 |---|---|---|
 | 后台前缀下的页面（`/<后台前缀>/`，不含它下面的 `/v1/…` 接口） | Managed Challenge | 只有人在浏览器里打开登录页，质询通过后接口请求带着 `cf_clearance` 继续 |
-| 门户登录与注册页（`/`） | Managed Challenge 或不开 | 页面本身是静态入口；开了会多一次质询，和自带的人机验证叠加时体验较重，二选一即可 |
+| 用户端登录与注册页（`/`） | Managed Challenge 或不开 | 页面本身是静态入口；开了会多一次质询，和自带的人机验证叠加时体验较重，二选一即可 |
 | **订阅拉取路径** `/<前缀>/<令牌>` | **不质询**（Skip 或不匹配） | 见下面的注意 |
 | 节点接入 gRPC 端口 | 不经 Cloudflare | 节点直连面板，不受影响，别把它放到橙云后面 |
 
@@ -1543,7 +1543,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 1. 用浏览器无痕窗口打开登录页：先出现 Cloudflare 的「安全验证」，通过后正常进登录页。
 2. 用命令行请求一条真实订阅链接，必须直接拿到订阅内容（不是 HTML 质询页）：`curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' '<订阅链接>'`。
-3. 面板和门户收到「无错误信封的 403 / 429」（Cloudflare 或 nginx 的 HTML 页）会弹「请求被安全验证拦截」，给出刷新页面、退出登录、稍后再说三条路；演练时能看到这个弹窗，说明拦截被正确识别。
+3. 面板和用户端收到「无错误信封的 403 / 429」（Cloudflare 或 nginx 的 HTML 页）会弹「请求被安全验证拦截」，给出刷新页面、退出登录、稍后再说三条路；演练时能看到这个弹窗，说明拦截被正确识别。
 
 **回滚。** 在 Cloudflare 上停用或删除那条自定义规则即可，面板无需改动；第 1 步的真实来源地址配置留着没有副作用（仍在 Cloudflare 后面时）。若域名从此不再走 Cloudflare，把 `/etc/pandora/cloudflare-realip.conf` 清成只含注释再 reload nginx，否则会信任客户端自带的 `CF-Connecting-IP`。
 

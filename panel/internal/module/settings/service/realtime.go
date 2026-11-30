@@ -1,6 +1,6 @@
 package service
 
-// 降级开关的实时推送：切换后推 switches.changed，只推管理端（开关是运维信息，不广播到门户公共频道）。
+// 降级开关的实时推送：切换后推 switches.changed，只推管理端（开关是运维信息，不广播到用户端公共频道）。
 // 与 switches.go 的进程缓存失效（SwitchChannel）是两回事：那条给各进程清缓存，这条给后台页面刷新。
 
 import (

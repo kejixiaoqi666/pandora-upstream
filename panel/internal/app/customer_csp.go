@@ -13,14 +13,14 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// captchaProviderReader 是门户入口页 CSP 要的设置读取面；*settingssvc.Service 直接满足（只读服务商，不读 secret、不解封）。
-// SignupGeneration 是本进程保存注册设置的次数，保存成功提交后加一：缓存按它失效，后台改完新开的门户页立刻生效。
+// captchaProviderReader 是用户端入口页 CSP 要的设置读取面；*settingssvc.Service 直接满足（只读服务商，不读 secret、不解封）。
+// SignupGeneration 是本进程保存注册设置的次数，保存成功提交后加一：缓存按它失效，后台改完新开的用户端页立刻生效。
 type captchaProviderReader interface {
 	SignupCaptchaProvider(ctx context.Context) (string, error)
 	SignupGeneration() uint64
 }
 
-// 入口页 CSP 读设置的进程内缓存：入口页是门户最热的地址，不能每次打开都多一次查库。
+// 入口页 CSP 读设置的进程内缓存：入口页是用户端最热的地址，不能每次打开都多一次查库。
 //   - 成功缓存 30 秒；本进程保存了注册设置就立刻失效（serve 是单进程，后台保存也走它），30 秒只是兜底；
 //   - 读失败也缓存 5 秒（库慢或挂了时不让每个入口页请求都去等一次超时）；
 //   - 同一时刻只有一趟读库（singleflight），读库不持锁、不跟随第一个调用者的取消，上限 2 秒。
@@ -81,7 +81,7 @@ func (c *providerCache) get(ctx context.Context) (string, error) {
 	return res.value, res.err
 }
 
-// customerCaptchaCSP 按注册设置给门户入口页追加 iframe 与人机验证的来源：
+// customerCaptchaCSP 按注册设置给用户端入口页追加 iframe 与人机验证的来源：
 //   - frame-src 总有 'self'：「我的套餐」页用隐藏的同源 iframe 打开订阅域名探测页（/v1/sub-probe/frame）；
 //     订阅域名本身不进入口页 CSP（入口页对匿名访客一样，列出来就公开了只给某些组的域名），只进探测页按请求生成的 CSP；
 //   - 没开人机验证时只多这一项；开了再放行所选那一家的固定来源；
@@ -106,7 +106,7 @@ func customerCaptchaCSPWith(c *providerCache) func(ctx context.Context) webapp.E
 	}
 }
 
-// adminCaptchaCSP 按注册与登录设置给后台入口页追加人机验证的来源（后台登录页用）。与门户不同，后台没有同源 iframe，
+// adminCaptchaCSP 按注册与登录设置给后台入口页追加人机验证的来源（后台登录页用）。与用户端不同，后台没有同源 iframe，
 // 不加 'self'；读设置失败时不放行任何第三方来源（人机验证加载不了，登录停在验证这一步；运维可用
 // pandora admin disable-captcha 在服务器上关掉人机验证恢复登录）。
 func adminCaptchaCSP(settings captchaProviderReader) func(ctx context.Context) webapp.ExtraSources {
@@ -127,7 +127,7 @@ func adminCaptchaCSPWith(c *providerCache) func(ctx context.Context) webapp.Extr
 	}
 }
 
-// customerFrameSelf 是门户入口页 frame-src 固定带的同源来源（订阅域名探测页）。
+// customerFrameSelf 是用户端入口页 frame-src 固定带的同源来源（订阅域名探测页）。
 const customerFrameSelf = "'self'"
 
 // captchaSources 是各家人机验证要的固定来源，取值照官方文档（2026-10-14 查）：

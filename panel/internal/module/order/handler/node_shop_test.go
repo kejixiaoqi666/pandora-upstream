@@ -20,7 +20,7 @@ type fakeNodeShop struct {
 
 func (f *fakeNodeShop) NodeShop(context.Context) ([]service.NodeShopItem, error) { return f.items, nil }
 
-// TestNodeShopShape：门户商品列表沿用迁移前的 JSON（金额是分、不回节点名），能买 / 能续按持有情况与开关算，不挂下单开关。
+// TestNodeShopShape：用户端商品列表沿用迁移前的 JSON（金额是分、不回节点名），能买 / 能续按持有情况与开关算，不挂下单开关。
 func TestNodeShopShape(t *testing.T) {
 	until := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	bound, target := uuid.New(), uuid.New()

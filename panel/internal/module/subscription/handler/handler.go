@@ -1,6 +1,6 @@
 // Package handler 是 subscription 模块的 HTTP 层：订阅链接拉取、链接列表与换链接、线路预览、按日用量，
-// 门户「我的套餐」与改名，后台加时长、加本期流量、手动重置流量、改设备数，
-// 以及订阅域名分组与探测（门户票据、探测页、上报、公开探测接口）。只做参数绑定与校验、调 service、写响应。
+// 用户端「我的套餐」与改名，后台加时长、加本期流量、手动重置流量、改设备数，
+// 以及订阅域名分组与探测（用户端票据、探测页、上报、公开探测接口）。只做参数绑定与校验、调 service、写响应。
 package handler
 
 import (
@@ -25,10 +25,10 @@ const (
 	TrafficResetIdempotencyScope = "traffic_manual_reset"
 )
 
-// renamePerMinute 是门户改名按账号每分钟的次数上限。
+// renamePerMinute 是用户端改名按账号每分钟的次数上限。
 const renamePerMinute = 10
 
-// linkCopiedPerMinute 是门户上报「复制了订阅链接」按账号每分钟的次数上限（审计表只追加，挡住刷写）。
+// linkCopiedPerMinute 是用户端上报「复制了订阅链接」按账号每分钟的次数上限（审计表只追加，挡住刷写）。
 const linkCopiedPerMinute = 20
 
 // Service 是 handler 用到的 subscription service 方法；*service.Service 实现它。
@@ -154,14 +154,14 @@ func byAccount(c *gin.Context) (string, bool) {
 	return p.UserID.String(), true
 }
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/me/subscriptions", k.RequireAuth, h.mySubscriptions)
 	// 改名不影响节点下发，按账号每分钟 10 次
 	v1.PATCH("/me/subscriptions/:id", k.RequireAuth,
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerMinute("sub_rename", renamePerMinute), Key: byAccount}),
 		h.renameSubscription)
-	// 复制订阅链接的审计：门户复制成功后上报，只记谁复制了哪一份，回 204
+	// 复制订阅链接的审计：用户端复制成功后上报，只记谁复制了哪一份，回 204
 	v1.POST("/me/subscriptions/:id/link-copied", k.RequireAuth,
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerMinute("sub_link_copied", linkCopiedPerMinute), Key: byAccount}),
 		h.linkCopied)
@@ -171,7 +171,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/me/subscriptions/:id/nodes", k.RequireAuth, h.mySubscriptionNodes)
 	v1.GET("/me/subscriptions/:id/usage", k.RequireAuth, h.mySubscriptionUsage)
 	h.registerPublicGrants(v1, k)
-	// 订阅域名探测：门户登录后领票据（按账号每小时 6 次），隐藏 iframe 打开探测页，探测页凭票据上报（票据鉴权，按 IP 限流）
+	// 订阅域名探测：用户端登录后领票据（按账号每小时 6 次），隐藏 iframe 打开探测页，探测页凭票据上报（票据鉴权，按 IP 限流）
 	v1.POST("/sub-probe/ticket", k.RequireAuth,
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerWindow("sub_probe_ticket", probeTicketsPerHour, time.Hour), Key: byAccount}),
 		h.probeTicket)
@@ -186,7 +186,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 // RegisterAdmin 注册后台路由。加时长、加流量每执行一次多一份，要独立的幂等作用域。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/reseller/subscription-lookup", k.RequireAuth, h.lookupResellerID)
-	// 管理员自己的订阅链接（后台账号菜单「我的订阅」）：与门户同一个 handler，按登录主体取本人名下的订阅，不是「复制别人的」，不写查看审计
+	// 管理员自己的订阅链接（后台账号菜单「我的订阅」）：与用户端同一个 handler，按登录主体取本人名下的订阅，不是「复制别人的」，不写查看审计
 	v1.GET("/me/subscription-links", k.RequireAuth, h.mySubscriptionLinks)
 	v1.POST("/subscriptions/:id/extend", k.RequireAuth, k.Idempotency(ExtendIdempotencyScope), h.adminExtend)
 	// 加本期流量：路径沿用前端在用的 /traffic-pack

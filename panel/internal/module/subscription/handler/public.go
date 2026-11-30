@@ -18,7 +18,7 @@ func subID(c *gin.Context) (uuid.UUID, bool) {
 	return id, true
 }
 
-// mySubscriptions 是门户「我的套餐」。
+// mySubscriptions 是用户端「我的套餐」。
 func (h *Handler) mySubscriptions(c *gin.Context) {
 	res, err := h.svc.MySubscriptions(c.Request.Context())
 	if err != nil {

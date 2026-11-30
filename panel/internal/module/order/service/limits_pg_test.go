@@ -122,7 +122,7 @@ func TestPurchaseLimitManualOrderNotLimited(t *testing.T) {
 		Target: &Choice{Kind: PlacementNew},
 	})
 	if err != nil {
-		t.Fatalf("人工开单不受门户购买限制: %v", err)
+		t.Fatalf("人工开单不受用户端购买限制: %v", err)
 	}
 	if c.Status != StatusPending {
 		t.Fatalf("待付人工单状态 %s", c.Status)

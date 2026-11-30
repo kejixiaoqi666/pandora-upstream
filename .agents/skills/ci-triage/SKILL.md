@@ -24,7 +24,7 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
    - Actions 因付款失败没启动 → `gh run rerun <id>`；
    - 同一提交有时先绿、再出一组新运行 → 以最新一组为准；
    - 别的红都不算已知偶发：重跑一次还红就当真缺陷查；重跑变绿的，在结论里写明测试名与两次的 run id，交用户决定要不要立项查。
-2. **一处报错连带一片**：先看「SQL 报错」和 e2e 首个失败。同一条 SQLSTATE 出现在几个测试里，通常是一条共享查询坏了，修一处全好（旧栈 10-07 的例子：一条查询漏逗号 → 门户链接 500、几个 PG 用例、expiry/risk e2e、两个前端冒烟一起红）。
+2. **一处报错连带一片**：先看「SQL 报错」和 e2e 首个失败。同一条 SQLSTATE 出现在几个测试里，通常是一条共享查询坏了，修一处全好（旧栈 10-07 的例子：一条查询漏逗号 → 用户端链接 500、几个 PG 用例、expiry/risk e2e、两个前端冒烟一起红）。
 3. **整合问题**（几路并行合并后才出现）：
    - 迁移撞号：两路各加了同号的 `panel/db/migrations/NNNNN_*.sql`，goose 报重复版本；后合的那路改号（new-migration skill）；
    - 种子与代码对照：通知模板（`TestSeedTemplatesMatchRegistry`，notify/service）、降级开关（`TestSeedSwitchesMatchMigration`，settings/service），一路加了种子、另一路加了代码常量；
@@ -45,7 +45,7 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
    - 「未执行」：同一个 test 里前一步先失败，或在步骤之外就报错了（登录、种子），看失败那步和报错。
 2. **再看报错**：Playwright 的失败标题（`N) tests/browser/<文件>:<行> › <test> › <步骤>`）和 `Error:` 行。
 3. **认出前提没满足**（不是页面回归，先查栈与种子）：
-   - 「门户报价的最低付款额 90 秒内没变成 100」：种子没能把站点最低付款额压到 ¥1.00（其他 CNY 渠道没暂停、或网关渠道缓存没过期）；凑最低额、免零头、低于最低额这几步都会跟着错；
+   - 「用户端报价的最低付款额 90 秒内没变成 100」：种子没能把站点最低付款额压到 ¥1.00（其他 CNY 渠道没暂停、或网关渠道缓存没过期）；凑最低额、免零头、低于最低额这几步都会跟着错；
    - 「返回 429」「rate_limited」：来源 IP 没换开、限流打满（每步要用 `freshIp`）；
    - 「套餐 … 没发布出去」「SQL 夹具「…」失败」：种子或夹具本身坏了；
    - `POST /v1/auth/login 返回 500` 一类接口 5xx：后端问题，按 requestId（`X-Request-ID`）去同一 run 的「Stack logs」步骤里找 pandora 的日志行。

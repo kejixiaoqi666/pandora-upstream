@@ -30,7 +30,7 @@ type ImportView struct {
 	ProfileName string
 	PlanName    string
 	Label       string // 订阅备注；有就当页面标题，没有才显示站点名
-	Link        string // 订阅链接（按用户组的订阅域名生成，与门户里复制到的一致）
+	Link        string // 订阅链接（按用户组的订阅域名生成，与用户端里复制到的一致）
 	SiteURL     string
 	RenewURL    string // 过期且还能续费时才有
 	Used, Total int64  // Total = 0 表示不限量

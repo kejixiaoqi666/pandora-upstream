@@ -36,7 +36,7 @@ func checkReason(reason string) (string, error) {
 }
 
 // Cancel 取消待付订单并释放它占的优惠券、余额冻结与支付意图。
-// 门户只能取消自己的单，原因固定 user_cancelled；后台要带 expected_state_version，原因选填（最多 500 字，用户能看到）。
+// 用户端只能取消自己的单，原因固定 user_cancelled；后台要带 expected_state_version，原因选填（最多 500 字，用户能看到）。
 // 已取消的单重复取消回 AlreadyTerminal（先看终态、再比版本）。
 func (s *Service) Cancel(ctx context.Context, in CancelInput) (CancelResult, error) {
 	var reason string

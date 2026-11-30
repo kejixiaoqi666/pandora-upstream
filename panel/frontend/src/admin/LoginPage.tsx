@@ -49,7 +49,7 @@ export function LoginPage() {
 
   const emailInputRef = useRef<HTMLInputElement>(null)
   const passwordInputRef = useRef<HTMLInputElement>(null)
-  // 显示 / 隐藏密码：与门户共用同一个开关（点按钮不抢焦点、换类型后光标留在原处）
+  // 显示 / 隐藏密码：与用户端共用同一个开关（点按钮不抢焦点、换类型后光标留在原处）
   const reveal = usePasswordReveal(passwordInputRef)
 
   useEffect(() => {

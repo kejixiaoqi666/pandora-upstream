@@ -36,7 +36,7 @@ type Subscription struct {
 	ProxyUUID                uuid.UUID  `gorm:"column:proxy_uuid;type:uuid;<-:false"`
 	NodeUID                  int64      `gorm:"column:node_uid;<-:false"`
 	SourceOrderID            *uuid.UUID `gorm:"column:source_order_id;type:uuid"`
-	// Reseller 为真是分销订阅（00148）：开在分销商名下转卖给他的客户，门户「我的套餐」、零售下单、通知都不碰它
+	// Reseller 为真是分销订阅（00148）：开在分销商名下转卖给他的客户，用户端「我的套餐」、零售下单、通知都不碰它
 	Reseller bool `gorm:"column:reseller"`
 	// ActivationPending 为真是待激活：客户第一次拉取才开始算周期，在此之前期末只是占位（CHECK 只许分销且 active）
 	ActivationPending bool      `gorm:"column:activation_pending"`

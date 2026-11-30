@@ -27,7 +27,7 @@ const (
 	rejectMaxLen = 200
 )
 
-// ApplicationView 是一条申请（门户看自己最近一条，后台看列表）。
+// ApplicationView 是一条申请（用户端看自己最近一条，后台看列表）。
 type ApplicationView struct {
 	ID             uuid.UUID
 	UserID         uuid.UUID
@@ -41,7 +41,7 @@ type ApplicationView struct {
 	ReviewedAt     *time.Time
 }
 
-// Me 是门户「分销中心」的总览：开没开放、申请到哪一步、是不是分销商、折扣（分销商的是生效值：专属折扣优先）与每日上限、
+// Me 是用户端「分销中心」的总览：开没开放、申请到哪一步、是不是分销商、折扣（分销商的是生效值：专属折扣优先）与每日上限、
 // 今天还能开几份、余额、各状态份数。
 type Me struct {
 	Enabled     bool
@@ -66,7 +66,7 @@ func toApplicationView(a model.Application) ApplicationView {
 	return v
 }
 
-// MyReseller 是门户分销中心的总览。
+// MyReseller 是用户端分销中心的总览。
 func (s *Service) MyReseller(ctx context.Context) (Me, error) {
 	p, err := principal(ctx)
 	if err != nil {

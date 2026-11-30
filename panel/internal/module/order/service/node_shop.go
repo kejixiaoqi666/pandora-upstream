@@ -1,6 +1,6 @@
 package service
 
-// 独立节点的门户商品列表与按价格档取价（2026-11-12 从 node 迁来）：商品与价格属 catalog，买家的套餐与持有情况属 subscription，
+// 独立节点的用户端商品列表与按价格档取价（2026-11-12 从 node 迁来）：商品与价格属 catalog，买家的套餐与持有情况属 subscription，
 // 两边在这里拼：能不能买要有生效的订阅套餐（挂了套餐的商品还得正好是那个套餐），持有授权时是续费。
 
 import (
@@ -17,7 +17,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// NodeShopItem 是门户商品列表的一项：在售商品（只带在售价格档）加这个买家当前的持有情况。
+// NodeShopItem 是用户端商品列表的一项：在售商品（只带在售价格档）加这个买家当前的持有情况。
 type NodeShopItem struct {
 	catalogsvc.NodeProduct
 	// Held 为真表示买家此刻持有这个节点的有效授权；HeldUntil 为空表示长期有效（后台赠的），不能再买
@@ -31,7 +31,7 @@ type NodeShopItem struct {
 	BindTargets []uuid.UUID
 }
 
-// NodeShop 列出门户可见的在售商品：商品在售、节点能卖、买家有资格、至少有一档在售价格；带买家的持有情况。
+// NodeShop 列出用户端可见的在售商品：商品在售、节点能卖、买家有资格、至少有一档在售价格；带买家的持有情况。
 func (s *Service) NodeShop(ctx context.Context) ([]NodeShopItem, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {

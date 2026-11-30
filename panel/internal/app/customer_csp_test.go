@@ -37,7 +37,7 @@ func customerCSP(t *testing.T, r captchaProviderReader) string {
 	return rec.Header().Get("Content-Security-Policy")
 }
 
-// 关人机验证（或读设置失败）时门户入口页 CSP 只比不挂选项时多一个 frame-src 'self'（订阅域名探测页）；
+// 关人机验证（或读设置失败）时用户端入口页 CSP 只比不挂选项时多一个 frame-src 'self'（订阅域名探测页）；
 // 开了只再多出所选那家的来源。入口页 CSP 不含任何订阅域名：connect-src 只有 'self'。
 func TestCustomerCaptchaCSP(t *testing.T) {
 	base := customerCSP(t, fakeSignup{})

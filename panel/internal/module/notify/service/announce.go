@@ -535,7 +535,7 @@ func (s *Service) PublishDueAnnouncements(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// MyAnnouncements 返回门户用户当前可见的公告。
+// MyAnnouncements 返回用户端用户当前可见的公告。
 func (s *Service) MyAnnouncements(ctx context.Context, userID uuid.UUID) ([]CustomerAnnouncement, error) {
 	if err := annPortsCustomer(s); err != nil {
 		return nil, err

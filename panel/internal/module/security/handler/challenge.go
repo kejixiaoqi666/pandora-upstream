@@ -10,7 +10,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 )
 
-// 异常来源先过人机验证（门户与后台登录页共用，两个引擎都挂，本身不经防御判定）：
+// 异常来源先过人机验证（用户端与后台登录页共用，两个引擎都挂，本身不经防御判定）：
 // GET /v1/guard/challenge 给前端要渲染的人机验证，POST /v1/guard/challenge 交令牌，通过后这个来源 IP 一段时间内不再被验证挡。
 
 // 两个接口都不要登录，所以都按来源限流；键只用引擎认的来源地址（nginx 覆写的 X-Real-IP），请求里别的东西不进键。

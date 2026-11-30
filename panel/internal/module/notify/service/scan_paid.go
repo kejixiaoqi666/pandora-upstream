@@ -18,7 +18,7 @@ const paidCursor = "order_paid"
 //
 // 套餐与到期时间取订单挂的订阅在扫描时的值：几分钟内连续续费或换套餐时显示的是最新一期，可以接受。
 //
-// 流量重置单不给用户写通知（没有专门模板，门户下单页当场显示结果）；收款提醒开着时给管理员写一条，
+// 流量重置单不给用户写通知（没有专门模板，用户端下单页当场显示结果）；收款提醒开着时给管理员写一条，
 // 套餐一栏前缀「流量重置 · 」（用户 10-14 定），关着时整单跳过、游标照样推进。
 func (s *Service) scanPaid(ctx context.Context, now time.Time, loc *time.Location) (int, error) {
 	cur, ok, err := s.store.ScanCursor(ctx, paidCursor)
@@ -77,7 +77,7 @@ func (s *Service) scanPaid(ctx context.Context, now time.Time, loc *time.Locatio
 	// prefix[i] 是 items[i] 的管理员提醒套餐一栏前缀：流量重置单、流量加油包单只写管理员收款提醒，不给用户写通知（重置：用户 10-14 定；加油包同口径），其余为空
 	prefix := make([]string, 0, len(paid))
 	for i, p := range paid {
-		// 流量重置单不是「套餐已开通」，没有给用户的专门模板（门户下单页当场显示结果）；
+		// 流量重置单不是「套餐已开通」，没有给用户的专门模板（用户端下单页当场显示结果）；
 		// 管理员收款提醒照发，套餐一栏前缀「流量重置 · 」。收款提醒关着（或没配群组）时不写，算处理完。
 		if adminOnlyKind(p.Kind) && adminChatID == 0 {
 			continue

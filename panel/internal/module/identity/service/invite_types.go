@@ -5,7 +5,7 @@ import "time"
 // ActionReferrerChanged 是后台改邀请人的审计动作。
 const ActionReferrerChanged = "user.referrer_changed"
 
-// inviteCodesListMax 是门户邀请页最多列出的个人邀请码个数。
+// inviteCodesListMax 是用户端邀请页最多列出的个人邀请码个数。
 const inviteCodesListMax = 50
 
 // inviteVisitWindow 是同一 IP 对同一邀请码的访问去重窗口。
@@ -16,7 +16,7 @@ const inviteVisitWindow = 24 * time.Hour
 // 这里的层数只是给递归查询兜底。链真超过 100 层时，更远处的环会漏查。
 const referrerChainMaxDepth = 100
 
-// InviteCodeView 是门户邀请页里的一个个人邀请码。
+// InviteCodeView 是用户端邀请页里的一个个人邀请码。
 type InviteCodeView struct {
 	Code      string
 	Status    string // active / exhausted / disabled
@@ -26,7 +26,7 @@ type InviteCodeView struct {
 	CreatedAt time.Time
 }
 
-// MyInviteCodes 是门户邀请页的码列表与上限。
+// MyInviteCodes 是用户端邀请页的码列表与上限。
 type MyInviteCodes struct {
 	Codes     []InviteCodeView // 永不为 nil
 	MaxCodes  int              // 一人最多同时持有的 active 码

@@ -1,9 +1,9 @@
-// Package service 是 support 模块的业务层：门户的提单、我的工单、回复、关闭、撤回；
+// Package service 是 support 模块的业务层：用户端的提单、我的工单、回复、关闭、撤回；
 // 后台的队列、详情、客服回复、改状态、SLA 升级、快捷回复（指派与内部备注 2026-11-20 起已删）。
 //
 // 两条必须守住的性质：
 //
-//  1. 门户的消息作者名只给用户自己的显示名，客服一律为 null。
+//  1. 用户端的消息作者名只给用户自己的显示名，客服一律为 null。
 //  2. SLA 超时自动升级。截止时间建单时按优先级算好，扫描只做「过期且未响应 → 升级」这一件幂等的事。
 //
 // 工单正文可能含用户隐私：审计只记 id、状态、计数，不记正文、标题、撤回说明、改状态原因。
@@ -59,7 +59,7 @@ type store interface {
 	LockUserTickets(ctx context.Context, userID uuid.UUID) error
 	// CountOpenTickets 数该用户未解决（status = open）的工单。
 	CountOpenTickets(ctx context.Context, userID uuid.UUID) (int64, error)
-	// UserTickets 门户「我的工单」：按 updated_at、id 倒序，最多 limit 张；统计数全部消息。
+	// UserTickets 用户端「我的工单」：按 updated_at、id 倒序，最多 limit 张；统计数全部消息。
 	UserTickets(ctx context.Context, userID uuid.UUID, limit int) ([]repo.TicketRow, error)
 	// Queue 后台队列：升级的最前，再按优先级（urgent→low）、建单时间、id；统计数全部消息。返回本页与总数。
 	Queue(ctx context.Context, f repo.QueueFilter) ([]repo.TicketRow, int64, error)
@@ -111,9 +111,9 @@ type Users interface {
 	DeletedUserIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
 }
 
-// Orders 校验门户用户关联的订单（属 order），由 app 装配适配器实现。
+// Orders 校验用户端用户关联的订单（属 order），由 app 装配适配器实现。
 type Orders interface {
-	// OwnedOrderNo 返回 ctx 里门户主体名下这张订单的订单号；不存在或不是本人的回 errs.NotFound。
+	// OwnedOrderNo 返回 ctx 里用户端主体名下这张订单的订单号；不存在或不是本人的回 errs.NotFound。
 	OwnedOrderNo(ctx context.Context, orderID uuid.UUID) (string, error)
 }
 

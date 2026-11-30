@@ -15,7 +15,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 )
 
-// MySubscriptions 是门户「我的套餐」：本人的全部订阅（新建在前）。
+// MySubscriptions 是用户端「我的套餐」：本人的全部订阅（新建在前）。
 func (s *Service) MySubscriptions(ctx context.Context) (MySubscriptions, error) {
 	p, err := principal(ctx)
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *Service) fillOnlineDevices(ctx context.Context, subs []MySubscription) 
 	}
 }
 
-// mySubscription 拼门户的一份订阅。Renewable = 没停用、订阅套餐、套餐没归档且允许续费；
+// mySubscription 拼用户端的一份订阅。Renewable = 没停用、订阅套餐、套餐没归档且允许续费；
 // Stackable = 没停用、一次性套餐、套餐没归档且接受新购（一次性不能续费，只能叠加或另开一份）。
 func mySubscription(sm Summary, plan catalogsvc.Plan, prices map[uuid.UUID]catalogsvc.Price, site string, now time.Time) MySubscription {
 	v := MySubscription{Summary: sm, EffectiveDeviceLimit: sm.PlanMaxDevices}
@@ -114,7 +114,7 @@ func mySubscription(sm Summary, plan catalogsvc.Plan, prices map[uuid.UUID]catal
 	return v
 }
 
-// renewalPriceUsable 是门户展示用的「这个价格档还在售、属于本套餐」。真正下单时 order 经 catalog.Offer
+// renewalPriceUsable 是用户端展示用的「这个价格档还在售、属于本套餐」。真正下单时 order 经 catalog.Offer
 // 再判一次，以那边为准。
 func renewalPriceUsable(pr catalogsvc.Price, planID uuid.UUID) bool {
 	return pr.Status == catalogsvc.PriceActive && pr.PlanID == planID
@@ -186,7 +186,7 @@ func (s *Service) labelTaken(ctx context.Context, userID, subID uuid.UUID, label
 	return e
 }
 
-// NoteLinkCopied 记本人复制了某一份的订阅链接（门户复制按钮成功后上报）。只写审计、不碰订阅；不是本人的份回 404。
+// NoteLinkCopied 记本人复制了某一份的订阅链接（用户端复制按钮成功后上报）。只写审计、不碰订阅；不是本人的份回 404。
 func (s *Service) NoteLinkCopied(ctx context.Context, subID uuid.UUID) error {
 	p, err := principal(ctx)
 	if err != nil {

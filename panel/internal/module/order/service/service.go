@@ -2,7 +2,7 @@
 // 取消与超时释放、我的订单与后台订单。别的模块只调本包。
 //
 // 锁序（全模块同向，避免 40P01）：订单 → 订阅 → 套餐行 → 券 → 账务科目（用户余额、冻结、平台收入、渠道）。
-// 开了购买限制时，门户建单在 place 开头（锁订阅或套餐行之后、锁券之前）拿本人的建单咨询锁 order:purchases:<用户 id>，只有 place 拿它、且总在锁券之前，与结算、取消不交叉。
+// 开了购买限制时，用户端建单在 place 开头（锁订阅或套餐行之后、锁券之前）拿本人的建单咨询锁 order:purchases:<用户 id>，只有 place 拿它、且总在锁券之前，与结算、取消不交叉。
 // 建单没有订单锁：续费、叠加、换套餐、流量重置先锁订阅，新购先锁套餐行（catalog.Offer Lock）；结算、取消、超时先锁订单。
 // 结算先确认预留（券）再记账，见 SettlePayment。
 // 下单事务里一律先插订单行，再调 promo.Reserve、ledger.HoldForOrder 等（它们的 order_id 有外键）。
@@ -50,7 +50,7 @@ type Catalog interface {
 	VersionsByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Version, error)
 	// PricesByIDs 读价格档（含已归档；价格行不可改，履约时据订单行的 price_id 取一次性价的有效天数）
 	PricesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Price, error)
-	// 独立节点商品（表属 catalog）：门户列表、报价取商品与价格档、建单按价格档取价（核过能卖）、付款时查是否下架
+	// 独立节点商品（表属 catalog）：用户端列表、报价取商品与价格档、建单按价格档取价（核过能卖）、付款时查是否下架
 	ListNodeProducts(ctx context.Context) ([]catalogsvc.NodeProduct, error)
 	NodeProduct(ctx context.Context, id uuid.UUID) (catalogsvc.NodeProduct, error)
 	NodeProductOffer(ctx context.Context, priceID uuid.UUID, lock bool) (catalogsvc.NodeOffer, error)
@@ -104,7 +104,7 @@ type Subscriptions interface {
 	HeldCountsByUser(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]int, error)
 	// NodeBindTarget 定一次独立节点新买落到买家的哪一份（requested 为空取到期最晚的合格那份），不合格回 422、一份都没有回 409
 	NodeBindTarget(ctx context.Context, userID, nodeID uuid.UUID, productPlan, requested *uuid.UUID) (uuid.UUID, error)
-	// HeldNodeGrants 是买家此刻持有的有效独立节点授权：节点 id → 持有情况（门户商品列表）
+	// HeldNodeGrants 是买家此刻持有的有效独立节点授权：节点 id → 持有情况（用户端商品列表）
 	HeldNodeGrants(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]subsvc.HeldNodeGrant, error)
 	// NodeGrantHolding 是买家在这个节点上的有效授权（不加锁；到期未翻状态的当没有）：取价与报价用
 	NodeGrantHolding(ctx context.Context, nodeID, userID uuid.UUID) (subsvc.HeldNodeGrant, bool, error)
@@ -219,7 +219,7 @@ func principal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// customerUser 取门户登录用户的 ID（门户接口用；后台会话也有 UserID，但门户路由只挂门户鉴权）。
+// customerUser 取用户端登录用户的 ID（用户端接口用；后台会话也有 UserID，但用户端路由只挂用户端鉴权）。
 func customerUser(ctx context.Context) (uuid.UUID, error) {
 	p, err := principal(ctx)
 	if err != nil {
@@ -240,7 +240,7 @@ func adminPrincipal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// actorFrom 把登录主体转成预留流水上的操作者（后台 admin、门户 user）。
+// actorFrom 把登录主体转成预留流水上的操作者（后台 admin、用户端 user）。
 func actorFrom(p authn.Principal) Actor {
 	id := p.UserID
 	if p.Audience == authn.AudienceAdmin {

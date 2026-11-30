@@ -137,7 +137,7 @@ var (
 	ErrWithdrawDisabled = errs.Newf(errs.Conflict, "提现已关闭：佣金解冻后将自动转入余额，不能申请提现")
 )
 
-// Summary 是门户「我的佣金」的汇总。
+// Summary 是用户端「我的佣金」的汇总。
 type Summary struct {
 	Pending         decimal.Decimal // 冻结中
 	Available       decimal.Decimal // 可提现（已解冻 − 未驳回的提现 − 已转余额 − 注销作废，不小于 0）
@@ -155,13 +155,13 @@ type Summary struct {
 	WithdrawMethods []string // 可选的提现方式，按目录顺序
 }
 
-// EntryView 是门户佣金明细的一行；From 是打码后的被邀请人邮箱，只有第 1 级（直接邀请）有，第 2、3 级为空。
+// EntryView 是用户端佣金明细的一行；From 是打码后的被邀请人邮箱，只有第 1 级（直接邀请）有，第 2、3 级为空。
 type EntryView struct {
 	Amount       decimal.Decimal
 	Base         decimal.Decimal
 	RateBP       int64
 	Status       string
-	UnderReview  bool // 待复核（冻结中且 review_required），门户显示「审核中」
+	UnderReview  bool // 待复核（冻结中且 review_required），用户端显示「审核中」
 	FrozenUntil  time.Time
 	CreatedAt    time.Time
 	OrderNo      string
@@ -170,7 +170,7 @@ type EntryView struct {
 	SharePercent int
 }
 
-// WithdrawalView 是门户提现记录的一行。
+// WithdrawalView 是用户端提现记录的一行。
 type WithdrawalView struct {
 	ID           uuid.UUID
 	Amount       decimal.Decimal
@@ -182,14 +182,14 @@ type WithdrawalView struct {
 	TxHash       string // USDT 提现已打款时的链上交易哈希（即 payout_reference）；非 USDT 或未打款为空串，非 USDT 的流水号不给用户看
 }
 
-// TransferView 是门户「佣金转入余额」的一行。
+// TransferView 是用户端「佣金转入余额」的一行。
 type TransferView struct {
 	LedgerTxnID uuid.UUID
 	Amount      decimal.Decimal
 	CreatedAt   time.Time
 }
 
-// MyCommission 是门户 GET /me/commission 的全部内容。
+// MyCommission 是用户端 GET /me/commission 的全部内容。
 type MyCommission struct {
 	Summary     Summary
 	Entries     []EntryView

@@ -934,7 +934,7 @@ function overseasReport(ctx: MockContext): MockResult {
   }
 }
 
-/** 设备特征种子（Go 的 user_device_probes；门户假后端不存上报，这里只造演示数据）：
+/** 设备特征种子（Go 的 user_device_probes；用户端假后端不存上报，这里只造演示数据）：
  * 第 7、19 位同一台 iPhone 同一个手机出口，第 19、33 位同一台 Windows 同一个宽带——三人连成一伙；
  * 第 40 位与第 7 位同款 iPhone 但不同 IP，不连。 */
 const DEVICE_PROBES: ReadonlyArray<{ i: number; device: string; ip: string; ago: number }> = [

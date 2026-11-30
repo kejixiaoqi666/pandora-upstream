@@ -177,7 +177,7 @@ func TestRoutes(t *testing.T) {
 		"POST /v1/me/two-factor/disable", "POST /v1/me/two-factor/enable", "POST /v1/me/two-factor/setup",
 	}
 	if strings.Join(pub, "\n") != strings.Join(wantPub, "\n") {
-		t.Fatalf("门户路由:\n%s", strings.Join(pub, "\n"))
+		t.Fatalf("用户端路由:\n%s", strings.Join(pub, "\n"))
 	}
 	adm := routesOf(newEngine(&fakeSvc{}, true, nil))
 	wantAdm := []string{
@@ -203,7 +203,7 @@ func TestRoutes(t *testing.T) {
 	}
 }
 
-// 后台不分权限，但每条后台路由都必须挂 RequireAuth：未登录（或门户主体，由引擎级 DomainGuard 拦成未登录）一律 401。
+// 后台不分权限，但每条后台路由都必须挂 RequireAuth：未登录（或用户端主体，由引擎级 DomainGuard 拦成未登录）一律 401。
 func TestAdminRoutesRequireAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
@@ -314,7 +314,7 @@ func TestListUsersQuery(t *testing.T) {
 	}
 }
 
-// 改密接口按账号、按 IP 限流：每分钟 authPerMin 次，超出 429，门户与后台都挂。
+// 改密接口按账号、按 IP 限流：每分钟 authPerMin 次，超出 429，用户端与后台都挂。
 func TestMePasswordRateLimited(t *testing.T) {
 	for _, admin := range []bool{false, true} {
 		_, rdb := testkit.Redis(t)

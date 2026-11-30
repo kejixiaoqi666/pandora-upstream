@@ -375,7 +375,7 @@ func TestSettleTopupWithFee(t *testing.T) {
 	e.assertNoDrift(t, ctx)
 }
 
-// 后台标记已支付：待付单履约、offline 渠道一行收款；已取消的单 409 且不开挂账；门户主体 403。
+// 后台标记已支付：待付单履约、offline 渠道一行收款；已取消的单 409 且不开挂账；用户端主体 403。
 func TestMarkPaid(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx)
@@ -386,7 +386,7 @@ func TestMarkPaid(t *testing.T) {
 	reason := "用户线下转账已核对"
 
 	if _, err := e.svc.MarkPaid(asUser(ctx, admin), MarkPaidInput{OrderID: c.OrderID, Reason: reason}); codeOf(err) != errs.Forbidden {
-		t.Fatalf("门户主体应 403，得到 %v", err)
+		t.Fatalf("用户端主体应 403，得到 %v", err)
 	}
 	if _, err := e.svc.MarkPaid(actx, MarkPaidInput{OrderID: c.OrderID, Reason: "短"}); codeOf(err) != errs.ValidationFailed {
 		t.Fatalf("原因太短应 422，得到 %v", err)
@@ -425,7 +425,7 @@ WHERE p.order_id = ? AND pp.code = 'offline'`, c.OrderID); n != 1 {
 	e.assertNoDrift(t, ctx)
 }
 
-// 查单：查别人的订单 404；门户主体调后台查单 403（补记见 TestQueryReconcilesPaidOrder）。
+// 查单：查别人的订单 404；用户端主体调后台查单 403（补记见 TestQueryReconcilesPaidOrder）。
 func TestQueryOwnership(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx)
@@ -436,7 +436,7 @@ func TestQueryOwnership(t *testing.T) {
 		t.Fatalf("查别人的订单应 404，得到 %v", err)
 	}
 	if _, err := e.svc.AdminQuery(asUser(ctx, user), c.OrderID); codeOf(err) != errs.Forbidden {
-		t.Fatalf("门户主体调后台查单应 403，得到 %v", err)
+		t.Fatalf("用户端主体调后台查单应 403，得到 %v", err)
 	}
 	if _, err := e.svc.AdminQuery(asAdmin(ctx, e.mkUser(t, ctx)), uuid.Must(uuid.NewV7())); codeOf(err) != errs.NotFound {
 		t.Fatalf("后台查不存在的订单应 404，得到 %v", err)
@@ -519,7 +519,7 @@ func TestPaidHookErrorRollsBack(t *testing.T) {
 	e.assertNoDrift(t, ctx)
 }
 
-// 门户「我已支付，刷新状态」：渠道（假易支付）查到已付时补记入账，订单履约，Reconciled = true；再查一次是 AlreadyRecorded。
+// 用户端「我已支付，刷新状态」：渠道（假易支付）查到已付时补记入账，订单履约，Reconciled = true；再查一次是 AlreadyRecorded。
 func TestQueryReconcilesPaidOrder(t *testing.T) {
 	e, ctx := newEnv(t)
 	var paid atomic.Bool

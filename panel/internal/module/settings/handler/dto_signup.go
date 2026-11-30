@@ -50,7 +50,7 @@ type signupConfigCaptcha struct {
 	SiteKey  string `json:"site_key"`
 }
 
-// loginConfigResponse 是后台登录页登录前要的设置：只有人机验证，不带门户注册的后缀白名单与邮件登录开关。
+// loginConfigResponse 是后台登录页登录前要的设置：只有人机验证，不带用户端注册的后缀白名单与邮件登录开关。
 type loginConfigResponse struct {
 	Captcha *signupConfigCaptcha `json:"captcha"`
 }

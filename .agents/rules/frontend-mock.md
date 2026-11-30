@@ -60,33 +60,33 @@ globs:
   - 页面单测 `src/admin/screens/nodes/nodes.test.ts` 也在用它
 - `dev:admin` 与 `dev:customer` 是两个 vite 进程，生效主题经 `appearance-share.ts` 写到 `node_modules/.cache/pandora-mock/appearance.json` 互通
 - 内容与外观（`admin/content.ts`、`customer/help.ts`）照 Go：插槽目录 `SLOT_CATALOG` 与 `SlotCatalog` 逐字一致（5 个）；branding 只收标语；知识库没有语言、平台、客户端版本与反馈（10-21 删）。种子主题的深色品牌色系用 `src/styles/brand-palette.ts` 的 `darkBrandTokens` 推，不手写
-- 门户场景（`customer/scenario.ts` 的 `SCENARIOS`，`POST /v1/__mock/customer-scenario` 一切换就重建全部状态）：
+- 用户端场景（`customer/scenario.ts` 的 `SCENARIOS`，`POST /v1/__mock/customer-scenario` 一切换就重建全部状态）：
   - 基础六个：`default` / `empty` / `multi` / `legacy` / `error` / `slow`（说明在 `fixtures.ts` 文件头）
   - `proto-*`（`customer/proto.ts`、名单在 `customer/scenario.ts` 的 `PROTO_SCENARIOS`）：购买流程原型的场景，给首次点击测试用，数据照原型 SCENARIOS、套餐换成原型的三档目录，「今天」换成相对天数
     - `proto-s1`…`proto-s8`（含 `s5a` / `s5b`、`s7b` / `s7c`）照原型；`proto-s7d` 是余额 ¥0.20 加优惠码 `LUCKY99`，续费应付低于最低额下不了单
     - `proto-s9`（10-21）：标准版那份锁定旧用量（`SubFixture.oldUsage` 50G / 2 台，目录 100G / 3 台），卡上写「下期起每期 100G，3 台设备同时用」；另一份是注册试用（`trial`）的基础版。`next_usage` 照 Go `nextUsageOf` 由 `oldUsage` 与目录现算；续费恢复、叠加、换套餐清掉 `oldUsage`（`billing.ts`）
     - 每个场景的起始页在 `proto.ts` 的 `PROTO_START`，加场景要同时登记 `PROTO_SCENARIOS` 与 `PROTO_START`
   - 测试用的两个接口（都只在假后端里，不进 Go）：
-    - `GET /v1/__mock/proto?s=<proto-场景>&to=<门户地址>`：匿名可调，切到该场景（重建状态）后 302 跳到 `/#<to>`，不带 `to` 跳场景的起始页；`to` 只收 `/` 开头的门户地址。登录态在浏览器里，切场景不登出，测试员每个任务开一次这个地址就从头来
+    - `GET /v1/__mock/proto?s=<proto-场景>&to=<用户端地址>`：匿名可调，切到该场景（重建状态）后 302 跳到 `/#<to>`，不带 `to` 跳场景的起始页；`to` 只收 `/` 开头的用户端地址。登录态在浏览器里，切场景不登出，测试员每个任务开一次这个地址就从头来
     - `POST /v1/__mock/expire-orders`：要登录，把本人所有待支付单的付款期限拨到一分钟前（不关单），走「超过付款期限」的两条 409：发起支付回 `order_lapsed`，同款再买回 `order_pending` 带 `fields.lapsed`
     - `POST /v1/__mock/purchase-limits` `{max_subscriptions}`：要登录，设本人的每人份数上限（`CustomerState.maxSubscriptions`，缺席或 0 = 不限，缺省不限；切场景复原）；测试里也可直接改 `customerState(userId).maxSubscriptions`
   - 付款方式各带 `min_amount`（`catalog.ts` 的 `PAY_METHODS`：易支付三种（支付宝、微信支付、链上 USDT `usdt.tron`）与 QQ 钱包 ¥1、BTCPay ¥20）；`usdt.*` 发起支付照 Go 多回 `display`（`checkout.ts` 的 `onChainDisplay`，地址是占位串），跳转仍是假收银台；`MIN_PAYMENT` 是其中最小的（Go `MinAcceptingAmount` 取最小，不是最大），报价的 `min_payment` 与建单按它判；发起支付按所选方式自己的 `min_amount` 判，低于回 409 `below_method_minimum`（原话同 Go）。`proto-s3` 里 ¥15 的基础版选 BTCPay 就能走到这条
   - 每人份数上限照 Go `subscriptionCap` 计数（手里的份：生效的加过期但还能续费的，再加全部待付新购单），`quote.ts` 的 `subscriptionCapRefusal` 一份给三处用：落点新开那项带 `disabled_reason`，报价 `action: 'new'` 与新购建单回 409 `subscription_limit_reached`
   - 查单（`orders.ts` 的 `POST /v1/orders/:id/query`）：在假收银台点「模拟支付成功但回调丢失」后订单被取消或超时（`expire-orders` 后查单会先扫超时），第一次查照 Go 回 `quarantine_kind: released_order` 并把应付转进余额（`late_payment_applied`），再查是 `already_recorded`、不带 kind；关单 1 分钟内的自动重买不模拟
-  - 后端会原样显示给门户用户的错误原话（同款再买、续费窗口关了、过期换链接等），假后端里的副本跟 Go 逐字同步
+  - 后端会原样显示给用户端用户的错误原话（同款再买、续费窗口关了、过期换链接等），假后端里的副本跟 Go 逐字同步
   - 发起支付：渠道是 `btcpay` 且这张单还没有它的意图时，第一次 `POST /v1/orders/{id}/pay` 回 409 `payment_in_progress`（模拟真后端 30 秒建单窗口），紧接着再发就建好（`checkout.ts` 的 `creatingByState`，按 CustomerState 挂在 WeakMap 上）
   - 新增响应字段时照 Go 有没有 omitempty，决定 `legacy` 场景里它是否缺席
   - 页面读接口要先过 `gate`，`error` / `slow` 场景才对它生效；外框读的余额、佣金也算在内
   - 按用户挂的模块状态放在 `WeakMap<CustomerState, …>` 里，才能随切换场景一起重建
-- 门户的分销中心（`customer/reseller.ts`）：分销页面在 U 批次做，假后端目前只有销毁前的预估 `GET /v1/me/reseller/subscriptions/:id/destroy-preview`（形状照 Go `destroyPreviewResponse`），演示账号当作 active 的分销商，名下三份固定 id 的分销订阅各演示一种：7 天内全退、过了 7 天不退、按用量折算；别的 id 回 404。守卫 `tests/mock-customer-reseller.test.ts`。U 批次补列表、开、续、销毁时把这三份并进去
+- 用户端的分销中心（`customer/reseller.ts`）：分销页面在 U 批次做，假后端目前只有销毁前的预估 `GET /v1/me/reseller/subscriptions/:id/destroy-preview`（形状照 Go `destroyPreviewResponse`），演示账号当作 active 的分销商，名下三份固定 id 的分销订阅各演示一种：7 天内全退、过了 7 天不退、按用量折算；别的 id 回 404。守卫 `tests/mock-customer-reseller.test.ts`。U 批次补列表、开、续、销毁时把这三份并进去
 - 外框顶栏读的余额、订阅、佣金、未读数按契约归各页面，所以住在对应页面的模块文件里（`wallet` / `subs` / `referral` / `messages`）；页面扩充这些接口时外框直接沿用
 - SSE（`dev/mock-api.ts` 的 `stream`）：后台每 15 秒推一条表变更，载荷照 Go 的 `{ table, op, id }`，由 `admin/events.ts` 的 `pickAdminEvent` 从订单、工单、节点、订阅、套餐的种子里挑真有的行（只发 INSERT / UPDATE）。UPDATE 任挑；INSERT 只挑看起来刚建的行：最新的待支付单、最新生效的订阅、草稿套餐、没人接手（open）的工单（`tickets.ts` 的 `freshTicketIds`），各按时间取前 3。节点模块只导出 id、看不出新旧，只发 UPDATE。后台点事件能打开那一条；弹层按表 + id 调订单、工单、节点（`GET /v1/nodes?id=`）、服务器、套餐的单条读接口显示可读内容，这几个接口的形状照 Go 写。守卫 `tests/mock-admin-events.test.ts`
 - 状态都在内存里，vite 重启即复原
   - `POST /__mock/expire-reauth` 让所有会话的 rat 立即过期，用来走 reauth 流程
-  - 每条 access 记着它所属的 refresh 链（`Session.family`，登录与刷新时定）。开启两步验证成功时照 Go `EnableTwoFactor`（P3.2）调 `revokeOtherSessions`：吊销本人其余的 access 与 refresh 链、保留发请求的这条，门户另外清掉 `customer/account.ts` 种子里的「其他设备」（`dropSeededDevices`）；错码不吊销。守卫 `tests/mock-two-factor.test.ts` 的 enable revokes 那组
+  - 每条 access 记着它所属的 refresh 链（`Session.family`，登录与刷新时定）。开启两步验证成功时照 Go `EnableTwoFactor`（P3.2）调 `revokeOtherSessions`：吊销本人其余的 access 与 refresh 链、保留发请求的这条，用户端另外清掉 `customer/account.ts` 种子里的「其他设备」（`dropSeededDevices`）；错码不吊销。守卫 `tests/mock-two-factor.test.ts` 的 enable revokes 那组
   - refresh 照 Go 记每条会话的当前、上一枚 cookie、更早各代（`retired`）与轮换时间（`RefreshFamily`）：上一枚 30 秒宽限内还能换 access，并把当前那一枚原样再发一遍（不改状态）；超过宽限再用上一枚、或用更早的一代判为重放、删整条；对不上或被拒的 401 清 cookie（没带 cookie 的 401 不清）。`POST /__mock/expire-refresh-grace` 把所有会话的轮换时间拨到宽限之外，用来测重放（守卫 `tests/mock-api.test.ts` 的 refresh cookie 那组）
-  - 演示账号见 `dev/mock-api.ts` 的 `MOCK_ACCOUNTS`；另有门户停用账号 `MOCK_DISABLED_ACCOUNT`（`disabled@example.test`，不在用户表里）：口令对登录回 403「账号已停用」、口令错 401，与 Go 一致
-- 门户的注册与发信配置在 `customer/signup.ts`（`site-config`、`signup-config`、注册 / 找回 / 邮件登录第 1 步、`GET v1/me/invite` 的 `single_use` 都按它回）：
+  - 演示账号见 `dev/mock-api.ts` 的 `MOCK_ACCOUNTS`；另有用户端停用账号 `MOCK_DISABLED_ACCOUNT`（`disabled@example.test`，不在用户表里）：口令对登录回 403「账号已停用」、口令错 401，与 Go 一致
+- 用户端的注册与发信配置在 `customer/signup.ts`（`site-config`、`signup-config`、注册 / 找回 / 邮件登录第 1 步、`GET v1/me/invite` 的 `single_use` 都按它回）：
   - 缺省同 Go：开放注册、不验证邮箱、邀请码永不失效、两个降级开关都没停用；演示环境另外当作已配好发信、开着邮件链接登录（Go 缺省关），好走找回与邮件登录
-  - 后台假后端是另一个进程，后台里改注册方式、降级开关、注册设置传不到门户（三项分在 `admin/system.ts`、`admin/security.ts`、`admin/signup-settings.ts`，不做文件共享）；测试与演示用只在假后端里的 `POST /__mock/customer-signup`（匿名，只改给出的键，`reset: true` 先复原，多余键或类型错 422 什么都不改），切门户场景时复原
+  - 后台假后端是另一个进程，后台里改注册方式、降级开关、注册设置传不到用户端（三项分在 `admin/system.ts`、`admin/security.ts`、`admin/signup-settings.ts`，不做文件共享）；测试与演示用只在假后端里的 `POST /__mock/customer-signup`（匿名，只改给出的键，`reset: true` 先复原，多余键或类型错 422 什么都不改），切用户端场景时复原
   - 演示里唯一有效的邀请码是 `PANDORA`（开放注册时选填、填了要有效，同 Go `resolveInviteAtStart`）；要验证邮箱时 `dev_code` 固定 123456

@@ -102,7 +102,7 @@ const (
 	PaymentWindow = 30 * time.Minute
 	// QuoteAsOfWindow 是确认下单时带回的报价时刻最多早于现在多久。
 	QuoteAsOfWindow = 10 * time.Minute
-	// MaxSmallDueCents 是换套餐零头一次最多免掉的钱（分）；只有门户换套餐能免。
+	// MaxSmallDueCents 是换套餐零头一次最多免掉的钱（分）；只有用户端换套餐能免。
 	MaxSmallDueCents = 99
 	// TopupMinCents、TopupMaxCents 是单笔充值的上下限（分）。
 	TopupMinCents = 100
@@ -130,8 +130,8 @@ var (
 	ErrNotPayable       = errs.Newf(errs.Conflict, "该订单当前状态不可支付")
 	// ErrPlanRetired 是订单行套餐已归档（归档前下的待付单）：不再发起付款。
 	// 用 order_lapsed（409，「这张单不能再付、只能取消」）而不是普通 conflict：
-	// 门户对普通 409 会刷新订单、仍待付就报「被新的发起取代」，盖掉这句话；
-	// fields.reason 让门户把按钮写成「取消这张订单」而不是「重新下单」。Fields 只读共享。
+	// 用户端对普通 409 会刷新订单、仍待付就报「被新的发起取代」，盖掉这句话；
+	// fields.reason 让用户端把按钮写成「取消这张订单」而不是「重新下单」。Fields 只读共享。
 	ErrPlanRetired        = &errs.Error{Code: errs.OrderLapsed, Message: "套餐已停售，不能再付款，可以取消这张订单", Fields: map[string]string{"reason": "plan_archived"}}
 	ErrNoExternalPayment  = errs.Newf(errs.Conflict, "该订单无需外部支付")
 	ErrPaymentLapsed      = errs.Newf(errs.OrderLapsed, "这张订单已超过付款期限，请取消后重新下单")
@@ -149,7 +149,7 @@ var (
 	ErrResetLimitReachedOneTime = &errs.Error{Code: errs.Conflict, Message: "有效期内的流量重置次数已用完",
 		Fields: map[string]string{"reason": "reset_limit_reached"}}
 	// ErrResetPeriodSwitching 是作依据的限额流量配额这一期已结束、滚动任务还没把它推到下一期（至多约 10 分钟）：
-	// 这时清的是已结束那一期的用量，不卖。报价也回它（不是空数组），门户据此提示稍后再来。文案避开门户禁用词「周期」
+	// 这时清的是已结束那一期的用量，不卖。报价也回它（不是空数组），用户端据此提示稍后再来。文案避开用户端禁用词「周期」
 	ErrResetPeriodSwitching = errs.Newf(errs.Conflict, "本期流量刚结束，正在换到下一期，请几分钟后再来重置")
 	// errManualBelowMinimum 是后台待支付单应付低于最低额：用户付不了。带 fields.settlement，后台据它落到「结算方式」上
 	errManualBelowMinimum = &errs.Error{Code: errs.ValidationFailed, Message: manualBelowMinimumMessage,
@@ -176,7 +176,7 @@ type Expect struct {
 	Payable        decimal.Decimal
 }
 
-// Checkout 是门户三种建单入口共有的部分。
+// Checkout 是用户端三种建单入口共有的部分。
 type Checkout struct {
 	// UseBalance 是想用的余额（开关打开时前端传可用余额，关掉传 0）
 	UseBalance decimal.Decimal
@@ -184,7 +184,7 @@ type Checkout struct {
 	Expect     *Expect
 }
 
-// Created 是建单的结果（门户 201 响应的内容）。Status 为 pending_payment，或零元单、线下已收款当场履约后的 fulfilled。
+// Created 是建单的结果（用户端 201 响应的内容）。Status 为 pending_payment，或零元单、线下已收款当场履约后的 fulfilled。
 // Total 是免掉零头之后的订单总额（与库里 total_amount 一致）。Change 只在换套餐单上非 nil。
 type Created struct {
 	OrderID uuid.UUID
@@ -194,7 +194,7 @@ type Created struct {
 	Discount       decimal.Decimal
 	BalanceApplied decimal.Decimal
 	Payable        decimal.Decimal
-	// Waived 是免掉的零头（只有门户换套餐会有）；对外的 discount_amount 也含它
+	// Waived 是免掉的零头（只有用户端换套餐会有）；对外的 discount_amount 也含它
 	Waived decimal.Decimal
 	Status string
 	Change *ChangeAmounts
@@ -210,7 +210,7 @@ type ChangeAmounts struct {
 // ctx 里有幂等认领时随即 CompleteBound（资源 order），保证「订单落库」与「幂等完成」同一事务提交。
 type CreatedReply func(Created) (idemsvc.Response, error)
 
-// NewOrderInput 是门户新购（POST /v1/orders）。
+// NewOrderInput 是用户端新购（POST /v1/orders）。
 type NewOrderInput struct {
 	PlanID  uuid.UUID
 	PriceID uuid.UUID
@@ -222,7 +222,7 @@ type NewOrderInput struct {
 	Reply CreatedReply
 }
 
-// NodeOrderInput 是门户买独立节点（POST /v1/orders/node）。PriceID 是节点商品的价格档；不支持优惠码。
+// NodeOrderInput 是用户端买独立节点（POST /v1/orders/node）。PriceID 是节点商品的价格档；不支持优惠码。
 // SubscriptionID 是节点放进哪一份（新买时用；为空取到期最晚的那份合格的）；续费沿用原来绑的那份，只有原来没绑时才用它。
 type NodeOrderInput struct {
 	PriceID        uuid.UUID
@@ -231,7 +231,7 @@ type NodeOrderInput struct {
 	Reply CreatedReply
 }
 
-// RenewalOrderInput 是门户续费（POST /v1/me/subscriptions/{id}/renew）。只许订阅套餐。
+// RenewalOrderInput 是用户端续费（POST /v1/me/subscriptions/{id}/renew）。只许订阅套餐。
 type RenewalOrderInput struct {
 	SubscriptionID uuid.UUID
 	// PriceID 为 nil 时续订阅当前的价格档
@@ -240,7 +240,7 @@ type RenewalOrderInput struct {
 	Reply CreatedReply
 }
 
-// StackOrderInput 是门户叠加（POST /v1/me/subscriptions/{id}/stack）：一次性套餐再买同一个，加到这一份上。
+// StackOrderInput 是用户端叠加（POST /v1/me/subscriptions/{id}/stack）：一次性套餐再买同一个，加到这一份上。
 type StackOrderInput struct {
 	SubscriptionID uuid.UUID
 	// PriceID 为 nil 时取这个套餐当前唯一的在售价
@@ -249,14 +249,14 @@ type StackOrderInput struct {
 	Reply CreatedReply
 }
 
-// ResetOrderInput 是门户买流量重置（POST /v1/me/subscriptions/{id}/traffic-reset）。
+// ResetOrderInput 是用户端买流量重置（POST /v1/me/subscriptions/{id}/traffic-reset）。
 type ResetOrderInput struct {
 	SubscriptionID uuid.UUID
 	Checkout
 	Reply CreatedReply
 }
 
-// BoostOrderInput 是门户买流量加油包（POST /v1/me/subscriptions/{id}/boost）：BoostBytes 选哪一档（字节数）。
+// BoostOrderInput 是用户端买流量加油包（POST /v1/me/subscriptions/{id}/boost）：BoostBytes 选哪一档（字节数）。
 type BoostOrderInput struct {
 	SubscriptionID uuid.UUID
 	BoostBytes     int64
@@ -264,7 +264,7 @@ type BoostOrderInput struct {
 	Reply CreatedReply
 }
 
-// TopupInput 是门户充值（POST /v1/me/topups）。
+// TopupInput 是用户端充值（POST /v1/me/topups）。
 type TopupInput struct {
 	Amount decimal.Decimal
 	Reply  TopupReply
@@ -298,7 +298,7 @@ type BalancePlan struct {
 	Waived decimal.Decimal
 }
 
-// QuoteInput 是门户统一报价（POST /v1/me/checkout/quote）。Action 取 new、renew、stack、change、reset
+// QuoteInput 是用户端统一报价（POST /v1/me/checkout/quote）。Action 取 new、renew、stack、change、reset
 // （renew、stack、reset 要 SubscriptionID）。
 type QuoteInput struct {
 	Action         string
@@ -368,7 +368,7 @@ type Quote struct {
 	PreviousEnd    *time.Time
 }
 
-// PayInput 是门户发起支付（POST /v1/orders/{id}/pay）。
+// PayInput 是用户端发起支付（POST /v1/orders/{id}/pay）。
 type PayInput struct {
 	OrderID   uuid.UUID
 	Provider  string
@@ -376,7 +376,7 @@ type PayInput struct {
 	ReturnURL string
 }
 
-// CancelInput 是取消订单。门户：Admin=false，取消自己的单，原因固定 user_cancelled；
+// CancelInput 是取消订单。用户端：Admin=false，取消自己的单，原因固定 user_cancelled；
 // 后台：Admin=true，ExpectedStateVersion 必填，Reason 5–500 字。
 type CancelInput struct {
 	OrderID              uuid.UUID
@@ -477,7 +477,7 @@ type ItemRow struct {
 	CreatedAt     time.Time
 }
 
-// ListFilter 是订单列表的筛选。门户只用 Statuses、Limit、Offset（用户取自登录态）。
+// ListFilter 是订单列表的筛选。用户端只用 Statuses、Limit、Offset（用户取自登录态）。
 // Q 匹配订单号（包含，不分大小写）或用户邮箱（包含）；From、To 按 created_at 左闭右开。
 type ListFilter struct {
 	Statuses []string
@@ -516,7 +516,7 @@ type MyOrderList struct {
 	Counts MyOrderCounts
 }
 
-// PaymentLine 是门户订单详情里的一笔收款。
+// PaymentLine 是用户端订单详情里的一笔收款。
 type PaymentLine struct {
 	Status       string
 	Amount       decimal.Decimal
@@ -525,7 +525,7 @@ type PaymentLine struct {
 	ProviderName string
 }
 
-// MyOrderDetail 是门户订单详情。
+// MyOrderDetail 是用户端订单详情。
 type MyOrderDetail struct {
 	Order                 MyOrderView
 	Items                 []ItemRow
@@ -533,7 +533,7 @@ type MyOrderDetail struct {
 	CouponCode            *string
 	SubscriptionPeriodEnd *time.Time
 	// SurchargeKept 是套餐归档转余额（cancel_reason=plan_archived）时扣下不退的支付手续费合计；
-	// 其余订单为 0。门户据此决定写「付的钱已转入」还是「应付金额已转入（手续费不退）」。
+	// 其余订单为 0。用户端据此决定写「付的钱已转入」还是「应付金额已转入（手续费不退）」。
 	SurchargeKept decimal.Decimal
 }
 
@@ -606,7 +606,7 @@ const (
 type Landing struct {
 	Mode           string
 	SubscriptionID *uuid.UUID
-	// DisabledReason 不可选的原因（中文原话，门户原样显示）；为空表示可选。目前只有新开一份在到了每人份数上限时不可选
+	// DisabledReason 不可选的原因（中文原话，用户端原样显示）；为空表示可选。目前只有新开一份在到了每人份数上限时不可选
 	DisabledReason string
 }
 

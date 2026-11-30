@@ -6,7 +6,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// customerPrice 是门户展示的一档在售价；unit_amount 是整数分。
+// customerPrice 是用户端展示的一档在售价；unit_amount 是整数分。
 type customerPrice struct {
 	ID              string `json:"id"`
 	BillingInterval string `json:"billing_interval"`
@@ -15,7 +15,7 @@ type customerPrice struct {
 	ValidityDays    *int   `json:"validity_days"`
 }
 
-// customerReset 是门户展示的流量重置价；整个 reset 在套餐没开重置时为 null。
+// customerReset 是用户端展示的流量重置价；整个 reset 在套餐没开重置时为 null。
 type customerReset struct {
 	Price int64 `json:"price"`
 	Limit *int  `json:"limit"`
@@ -27,10 +27,10 @@ type customerPlan struct {
 	Name        string  `json:"name"`
 	Description *string `json:"description"`
 	Kind        string  `json:"kind"`
-	// TrafficReset 是 cycle 或 month：流量按计费周期还是每月重置，门户据此写「每周期」还是「每月」。
+	// TrafficReset 是 cycle 或 month：流量按计费周期还是每月重置，用户端据此写「每周期」还是「每月」。
 	TrafficReset string `json:"traffic_reset"`
 	Recommended  bool   `json:"recommended"`
-	// AllowNewPurchase 为假：不接新购（另买一份、一次性叠加），已持有的照 AllowRenewal 续；门户选购页据此不列
+	// AllowNewPurchase 为假：不接新购（另买一份、一次性叠加），已持有的照 AllowRenewal 续；用户端选购页据此不列
 	AllowNewPurchase bool            `json:"allow_new_purchase"`
 	AllowRenewal     bool            `json:"allow_renewal"`
 	TrafficBytes     *int64          `json:"traffic_bytes"`

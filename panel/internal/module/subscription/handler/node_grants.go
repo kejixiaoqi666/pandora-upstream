@@ -2,7 +2,7 @@ package handler
 
 // 独立节点授权的接口（2026-11-12 由 node 迁来，路径不变）：
 // 后台把某个节点单独授权给某个用户（用户详情的「独立节点」页签、节点页的「谁拥有」）；
-// 门户「我的独立节点」：列出自己的独立节点（放在哪一份、到期日、状态），以及改放到另一份。
+// 用户端「我的独立节点」：列出自己的独立节点（放在哪一份、到期日、状态），以及改放到另一份。
 
 import (
 	"context"
@@ -140,7 +140,7 @@ func grantBindFrom(raw *string) (*uuid.UUID, error) {
 	return &id, nil
 }
 
-// customerUserID 取门户登录主体的用户 id；没有主体回 401。
+// customerUserID 取用户端登录主体的用户 id；没有主体回 401。
 func customerUserID(c *gin.Context) (uuid.UUID, bool) {
 	p, ok := authn.From(c.Request.Context())
 	if !ok || p.UserID == uuid.Nil {
@@ -299,7 +299,7 @@ func (h *Handler) bindMyGrant(c *gin.Context) {
 	h.myGrants(c)
 }
 
-// registerPublicGrants 注册门户「我的独立节点」：改放天然幂等（放到已在的那份不改），不挂幂等键。
+// registerPublicGrants 注册用户端「我的独立节点」：改放天然幂等（放到已在的那份不改），不挂幂等键。
 func (h *Handler) registerPublicGrants(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/me/node-grants", k.RequireAuth, h.myGrants)
 	v1.POST("/me/node-grants/:id/bind", k.RequireAuth, h.bindMyGrant)

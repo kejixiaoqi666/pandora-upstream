@@ -37,5 +37,5 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/coupons/:id/status", k.RequireAuth, h.setCouponStatus)
 }
 
-// RegisterPublic 门户不挂优惠券接口（报价走 order 的 v1/me/checkout/quote）。
+// RegisterPublic 用户端不挂优惠券接口（报价走 order 的 v1/me/checkout/quote）。
 func (h *Handler) RegisterPublic(_ *gin.RouterGroup, _ route.Kit) {}

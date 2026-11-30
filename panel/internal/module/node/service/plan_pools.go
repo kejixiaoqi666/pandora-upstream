@@ -131,7 +131,7 @@ func (s *Service) CheckPublishable(ctx context.Context, planID uuid.UUID) error 
 			return err
 		}
 		ids := pp[planID]
-		// 「没绑池」与「绑的池都停用了」分开提示，方便管理员排查（用户 2026-10-14 定；门户侧不受影响）
+		// 「没绑池」与「绑的池都停用了」分开提示，方便管理员排查（用户 2026-10-14 定；用户端侧不受影响）
 		if len(ids) == 0 {
 			return errs.Invalid(map[string]string{"pool_ids": poolNoteUnbound})
 		}

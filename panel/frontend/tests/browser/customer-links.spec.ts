@@ -2,7 +2,7 @@ import { expireOrderSql, grant, newUser, sql } from './api.ts'
 import { backToSubs, card, expect, happened, openCard, nav, narrowShot, openCustomer, payByCashier, planCard, seen, step, tailOf, test, text, submit } from './fixtures.ts'
 
 // ============================================================================
-//  门户 C5（超时单）与 C8（改名、按份换新链接、完成页的 App 更新说明）
+//  用户端 C5（超时单）与 C8（改名、按份换新链接、完成页的 App 更新说明）
 // ============================================================================
 
 test('C5：超时单', async ({ browser, world }) => {

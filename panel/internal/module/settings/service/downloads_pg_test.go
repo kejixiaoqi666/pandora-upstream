@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 真库往返：库里存的是 JSON 数组，校验失败不留半份，门户读取与后台读取各取各的口径。
+// 真库往返：库里存的是 JSON 数组，校验失败不留半份，用户端读取与后台读取各取各的口径。
 func TestDownloadsPGRoundTrip(t *testing.T) {
 	svc, r, ctx, al := newPG(t)
 
@@ -50,7 +50,7 @@ func TestDownloadsPGRoundTrip(t *testing.T) {
 		t.Fatalf("rejected write audited: %d", len(al.entries))
 	}
 
-	// 清空后门户列表为空数组
+	// 清空后用户端列表为空数组
 	if err := svc.SetDownloads(ctx, nil); err != nil {
 		t.Fatalf("clear: %v", err)
 	}

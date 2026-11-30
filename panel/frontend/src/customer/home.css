@@ -1,5 +1,5 @@
 /* 服务端首页片段（panel/internal/pkg/webapp/home.go）的全局样式；
- * 片段由服务端输出，拿不到 CSS Modules 的哈希类名，故使用全局类、统一 ph- 前缀，仅在门户入口加载；
+ * 片段由服务端输出，拿不到 CSS Modules 的哈希类名，故使用全局类、统一 ph- 前缀，仅在用户端入口加载；
  * 颜色只用主题变量，深色模式与后台切换的主题自动生效。 */
 
 html[data-home='off'] #ph-home {

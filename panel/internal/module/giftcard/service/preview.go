@@ -12,7 +12,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// Preview 是门户兑换前的卡面预览：码不能用（不存在、已用、停用、过期、活动不在进行中）一律回 ErrCodeUnusable。
+// Preview 是用户端兑换前的卡面预览：码不能用（不存在、已用、停用、过期、活动不在进行中）一律回 ErrCodeUnusable。
 // 落点按完整奖池算（盲盒要知道可能抽到加时长还是流量），但盲盒只回奖品名：
 // 权重等于公示中奖概率，各项金额会让人算出期望值再决定兑不兑。只读，不加锁。
 func (s *Service) Preview(ctx context.Context, rawCode string) (CardPreview, error) {

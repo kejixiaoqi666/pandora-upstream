@@ -36,7 +36,7 @@ func TestPluginTicketCreated(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
 	e.svc.UseWebhookEvents(rec)
-	name := "门户用户"
+	name := "用户端用户"
 	user := e.mkUser(t, ctx, &name)
 	uctx := asUser(ctx, user)
 

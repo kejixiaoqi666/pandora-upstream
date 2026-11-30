@@ -21,7 +21,7 @@ type SubscriptionSummaries interface {
 
 // SubscribeLinks 是 /sub 要的订阅链接（属 subscription），由 app 适配器实现。
 type SubscribeLinks interface {
-	// ActiveLinks 返回该用户每份生效订阅当前的订阅链接（与门户「订阅链接」同一口径，不含已过期的），没有返回空切片。
+	// ActiveLinks 返回该用户每份生效订阅当前的订阅链接（与用户端「订阅链接」同一口径，不含已过期的），没有返回空切片。
 	ActiveLinks(ctx context.Context, userID uuid.UUID) ([]string, error)
 }
 

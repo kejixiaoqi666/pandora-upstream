@@ -68,7 +68,7 @@ func toQuota(m model.QuotaBalance) Quota {
 }
 
 // sortQuotas 按 metric 升序、同一指标内 period_start 倒序排（原地）：
-// 前端取第一条 traffic.bytes 显示，门户的 next_reset_at 也取同一条（nextResetAt）。起点相同时按 period 升序，保证稳定。
+// 前端取第一条 traffic.bytes 显示，用户端的 next_reset_at 也取同一条（nextResetAt）。起点相同时按 period 升序，保证稳定。
 func sortQuotas(qs []Quota) {
 	sort.SliceStable(qs, func(i, j int) bool {
 		if qs[i].Metric != qs[j].Metric {
@@ -133,7 +133,7 @@ func (s *Service) loadSub(ctx context.Context, id uuid.UUID, owner *uuid.UUID, l
 	if !ok || (owner != nil && m.UserID != *owner) {
 		return model.Subscription{}, ErrNotFound
 	}
-	// 分销订阅对按属主取的路径（门户、零售订单、礼品卡）当作不存在：只经分销入口（reseller.go）与后台改
+	// 分销订阅对按属主取的路径（用户端、零售订单、礼品卡）当作不存在：只经分销入口（reseller.go）与后台改
 	if owner != nil && m.Reseller {
 		return model.Subscription{}, ErrNotFound
 	}

@@ -84,7 +84,7 @@ function Root({ invite }: { invite: string | null }) {
   return <AuthPage key={hashTab ?? 'login'} initialTab={invite ? 'reg' : (hashTab ?? 'login')} invite={invite} />
 }
 
-// 快捷登录链接 <门户根>/#/quick-login/<token>：加载即消费，成功失败都先把令牌从地址栏抹掉
+// 快捷登录链接 <用户端根>/#/quick-login/<token>：加载即消费，成功失败都先把令牌从地址栏抹掉
 function useQuickLoginFromUrl(): UrlLoginState {
   const { api, tokens } = useRuntime()
   const [token] = useState(() => quickLoginTokenFromHash(window.location.hash))
@@ -104,7 +104,7 @@ function useQuickLoginFromUrl(): UrlLoginState {
   return state
 }
 
-// 邮件登录链接 <门户根>/#/mail-login/<token>：加载即消费，成功失败都先把令牌从地址栏抹掉
+// 邮件登录链接 <用户端根>/#/mail-login/<token>：加载即消费，成功失败都先把令牌从地址栏抹掉
 function useMailLoginFromUrl(): UrlLoginState {
   const { api, tokens } = useRuntime()
   const [token] = useState(() => mailLoginTokenFromHash(window.location.hash))

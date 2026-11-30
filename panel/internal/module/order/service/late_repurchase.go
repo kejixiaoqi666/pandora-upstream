@@ -30,7 +30,7 @@ const ActionLateRepurchased = "order.late_repurchased"
 //   - 同一价格档、价格没变；原单没用券就不用券，用了券就重新套同一张券，折扣分毫不差；总额 = 原单总额，余额全额付清（应付 0）。
 //   - 套餐仍可新购或续费，份数上限、续费窗口、在途变更照常检查；新购照抄原单的副本名（名字已被占用就不买），不再拦「同款应续费」（原单已过这关）。
 //
-// 新单走门户同一条建单路径（place → settleZeroPay），操作者记系统；佣金、通知与用户自己用余额买一样。
+// 新单走用户端同一条建单路径（place → settleZeroPay），操作者记系统；佣金、通知与用户自己用余额买一样。
 // 调用方（payment）在保存点里调它：回 Skipped 或错误都由 payment 回滚保存点，这里写了一半也没关系。
 func (s *Service) RepurchaseLate(ctx context.Context, in paymentsvc.LateRepurchase) (paymentsvc.LateRepurchased, error) {
 	o, ok, err := s.repo.OrderByID(ctx, in.OrderID, repo.NoLock)
@@ -158,7 +158,7 @@ func closedTime(o model.Order) time.Time {
 	return *t
 }
 
-// placeRepurchase 按原单的种类走门户同一条建单路径，返回落库后的新单。
+// placeRepurchase 按原单的种类走用户端同一条建单路径，返回落库后的新单。
 func (s *Service) placeRepurchase(ctx context.Context, o model.Order, it model.Item, checkout Checkout) (model.Order, error) {
 	if err := s.rejectDeleted(ctx, o.UserID); err != nil {
 		return model.Order{}, err

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 节点冒烟端到端：200 用户、5 台服务器各 1 节点、约 60 秒订阅/门户负载，客户端与服务端零 5xx。
+# 节点冒烟端到端：200 用户、5 台服务器各 1 节点、约 60 秒订阅/用户端负载，客户端与服务端零 5xx。
 #
 # 步骤概要：
 #   0  一次性库与环境变量守卫
@@ -10,13 +10,13 @@
 #   5  启动 nodesim，等全部 enrolled + connected
 #   6  逐个节点 activate（须服务器已接入）；SQL 核对服务器 ready
 #   7  建套餐并发布（发布要求绑定的池里至少有一个可服务节点，所以在上线之后）
-#   8  并发注册并登录门户用户（并发 4，避免口令哈希排队 503）
+#   8  并发注册并登录用户端用户（并发 4，避免口令哈希排队 503）
 #   9  后台人工开单 grant（并发 4）+ SQL 核对 active 订阅数
 #  10  等名单：每服 1 节点、config_sha256 非空、user_count = 用户数
 #  11  用户 1 验证订阅含 5 条线路 + proxy_uuid；并发取全用户订阅链接
-#  12  多轮负载（默认 6 轮 × 10s）：拉订阅 + 门户读；模拟器持续上报流量
+#  12  多轮负载（默认 6 轮 × 10s）：拉订阅 + 用户端读；模拟器持续上报流量
 #  13  等待最后一轮流量上报被确认
-#  14  判定：客户端状态码、serve 日志 5xx/ERROR、模拟器、流量入账 SQL、门户用量
+#  14  判定：客户端状态码、serve 日志 5xx/ERROR、模拟器、流量入账 SQL、用户端用量
 #  15  停模拟器
 #  16  汇总通过/失败项
 #
@@ -28,7 +28,7 @@
 #   - activate 后服务器 status = ready
 #   - 用户 1 的 proxy_uuid（校验订阅正文）
 #   - node_traffic_reports 行数、字节合计、invalid/unlisted 为 0
-#   - quota_balances 已有 consumed > 0；配合门户 usage 接口
+#   - quota_balances 已有 consumed > 0；配合用户端 usage 接口
 #
 # 服务端 5xx 口径：负载开始后对 SERVE_LOG 增量，去掉 ANSI 后，access 日志行
 # （msg 为 access，字段 "status":5xx）计数须为 0。来源：panel/internal/pkg/httpx/middleware.go AccessLog。
@@ -354,7 +354,7 @@ PRICE=$(jget_body plan.prices.0.id) || fatal "price id"
 ok "套餐 smoke-$RUN"
 
 #-------------------------------------------------------------------------------
-sec "8. 门户用户（并发 4）"
+sec "8. 用户端用户（并发 4）"
 
 register_one() {
   local k=$1
@@ -386,7 +386,7 @@ if [ "$reg_fail" -ne 0 ]; then
   n_ok=$(find "$TMP/users" -type f 2>/dev/null | wc -l | tr -d ' ')
   fatal "用户注册/登录失败" "成功 $n_ok / $SMOKE_USERS"
 fi
-ok "$SMOKE_USERS 个门户用户"
+ok "$SMOKE_USERS 个用户端用户"
 
 #-------------------------------------------------------------------------------
 sec "9. 后台开通（grant，并发 4）"
@@ -695,9 +695,9 @@ today=int(d.get("today_bytes") or 0)
 days=sum(int(x.get("bytes") or 0) for x in (d.get("days") or []))
 print(1 if today+days>0 else 0)
 ')
-  [ "$usage_ok" = 1 ] && ok "门户 usage 有流量" || bad "门户 usage 无字节" "body truncated"
+  [ "$usage_ok" = 1 ] && ok "用户端 usage 有流量" || bad "用户端 usage 无字节" "body truncated"
 else
-  bad "门户 usage HTTP" "$HTTP_CODE"
+  bad "用户端 usage HTTP" "$HTTP_CODE"
 fi
 
 #-------------------------------------------------------------------------------

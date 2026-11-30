@@ -1,6 +1,6 @@
 package service
 
-// 门户复制订阅链接后的审计（NoteLinkCopied）的 PG 集成测试。
+// 用户端复制订阅链接后的审计（NoteLinkCopied）的 PG 集成测试。
 
 import (
 	"errors"

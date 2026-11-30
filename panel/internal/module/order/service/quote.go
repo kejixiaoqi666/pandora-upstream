@@ -255,7 +255,7 @@ func quoteStackLines(ctx context.Context, s *Service, userID uuid.UUID, in Quote
 	return out, nil
 }
 
-// Quote 门户统一报价（不加锁、不写库）。
+// Quote 用户端统一报价（不加锁、不写库）。
 func (s *Service) Quote(ctx context.Context, in QuoteInput) (QuoteResult, error) {
 	userID, err := customerUser(ctx)
 	if err != nil {

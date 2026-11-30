@@ -336,7 +336,7 @@ export function settle(state: CustomerState, rows: QuoteRow[], priceId: string |
   return { row: hit, balance }
 }
 
-/** 同一套餐同时只能有一张未付款的新购单（防两个标签页各付一次）；报价与建单都拦（Go ensureNoPendingNewOrder）。过了付款期限还没关掉的那张也拦，另带 lapsed=true，门户只给「取消它」 */
+/** 同一套餐同时只能有一张未付款的新购单（防两个标签页各付一次）；报价与建单都拦（Go ensureNoPendingNewOrder）。过了付款期限还没关掉的那张也拦，另带 lapsed=true，用户端只给「取消它」 */
 export function assertNoPendingNew(state: CustomerState, planId: string, planName: string) {
   const open = state.orders.find((o) => o.kind === 'new' && o.status === 'pending_payment' && o.effect.type === 'new' && o.effect.planId === planId)
   if (!open) return

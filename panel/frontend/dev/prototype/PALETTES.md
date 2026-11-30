@@ -1,4 +1,4 @@
-# 门户配色候选（2026-10-16）
+# 用户端配色候选（2026-10-16）
 
 四套配色都套在同一个 v4 布局上，在 `customer-v5.html` 里可以切换：`?pal=a|b|c|d`，加 `&shot=1` 隐藏切换条。用户看过后觉得四套都可以；10-16 先默认用 D 森林绿（样稿不带 `?pal` 时就是它），其余三套保留。
 
@@ -87,6 +87,6 @@ v4 原样的绿，取自用户给的 Laper 定价页参考图。用户觉得它�
 
 ## 落到正式代码时
 
-- 门户的外观主题会在 `<html>` 上按 COLOR_TOKENS 白名单写颜色，所以换色要走这条路，不能只改样式表：COLOR_TOKENS 在 `tokens.css`、`design-tokens.ts`、Go `DesignTokenKeys`、迁移 `00029_appearance.sql` 的种子四处同步。
+- 用户端的外观主题会在 `<html>` 上按 COLOR_TOKENS 白名单写颜色，所以换色要走这条路，不能只改样式表：COLOR_TOKENS 在 `tokens.css`、`design-tokens.ts`、Go `DesignTokenKeys`、迁移 `00029_appearance.sql` 的种子四处同步。
 - 每套还要补暗色。
 - 样稿里的 Courier Prime 与 Noto Serif SC 走的是 Google Fonts，正式实现要自托管（CSP `font-src 'self'`）。

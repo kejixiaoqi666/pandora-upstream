@@ -48,7 +48,7 @@ export function createAppRuntime(
     onIntercepted: (error) => interception.report(error),
   })
   // 先挂清缓存，再建会话状态：令牌被清时缓存先清掉，界面再跟着换页
-  // 后台才有首屏快照（门户页面带个人数据，不存；存取在 core/snapshot.ts，随后台外框分包走）；令牌清空时快照一并删除
+  // 后台才有首屏快照（用户端页面带个人数据，不存；存取在 core/snapshot.ts，随后台外框分包走）；令牌清空时快照一并删除
   tokens.subscribe(() => {
     if (tokens.get() === null) {
       queryClient.clear()

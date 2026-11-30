@@ -85,7 +85,7 @@ func (h *Handler) registerChallenge(v1 *gin.RouterGroup) {
 	v1.POST("/guard/challenge", h.challengeSolveLimit(), h.solveChallenge)
 }
 
-// RegisterPublic 门户的挑战接口。
+// RegisterPublic 用户端的挑战接口。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, _ route.Kit) { h.registerChallenge(v1) }
 
 type settingsDTO struct {

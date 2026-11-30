@@ -91,7 +91,7 @@ func checkRequestLookup(t *testing.T, s *stack, admin, id, other, archiveID stri
 		}
 	}
 	if code, _ := s.api(s.pub, customer, http.MethodGet, requestLookupPath+id, ""); code != http.StatusNotFound {
-		t.Fatalf("门户不应注册查询：%d", code)
+		t.Fatalf("用户端不应注册查询：%d", code)
 	}
 	// 重用完整编号但换归档账号；无凭据失败必须留空，不能从归档搬属主。一次运维拉取照列、带标记。
 	dup := source

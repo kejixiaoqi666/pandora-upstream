@@ -90,7 +90,7 @@ func TestResellerOpenBatch(t *testing.T) {
 			t.Fatalf("分销单不该进付款通知: %+v", p)
 		}
 	}
-	// 分销订阅不进他自己的「我的套餐」，也不占门户的每人份数
+	// 分销订阅不进他自己的「我的套餐」，也不占用户端的每人份数
 	us, err := e.subs.ByUser(ctx, user)
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestResellerRenewAndRetailCannotTouch(t *testing.T) {
 
 	// 零售续费、别人的分销续费都当作不存在
 	if _, err := e.svc.CreateRenewalOrder(asUser(ctx, user), RenewalOrderInput{SubscriptionID: before.ID}); !errors.Is(err, subsvc.ErrNotFound) {
-		t.Fatalf("门户续费不该碰到分销订阅，got %v", err)
+		t.Fatalf("用户端续费不该碰到分销订阅，got %v", err)
 	}
 	e.giveBalance(t, ctx, other, 10000)
 	if _, err := e.svc.RenewResellerBatch(ctx, ResellerRenewals{

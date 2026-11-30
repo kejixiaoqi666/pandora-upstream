@@ -20,7 +20,7 @@ func TestLoginWithCaptchaNotWiredFailsClosed(t *testing.T) {
 	}
 }
 
-// 通过时与 Login 相同；令牌与 action（login）原样交给校验方；门户与后台都走。
+// 通过时与 Login 相同；令牌与 action（login）原样交给校验方；用户端与后台都走。
 func TestLoginWithCaptchaPassesThrough(t *testing.T) {
 	h := newTestService(t)
 	c := &fakeMailCaptcha{}
@@ -31,7 +31,7 @@ func TestLoginWithCaptchaPassesThrough(t *testing.T) {
 
 	tok, err := h.S.LoginWithCaptcha(testCtx("203.0.113.7"), authn.AudiencePublic, "ok@example.com", "pass", "tok-p")
 	if err != nil || tok.AccessToken == "" {
-		t.Fatalf("门户登录: %v", err)
+		t.Fatalf("用户端登录: %v", err)
 	}
 	tok, err = h.S.LoginWithCaptcha(testCtx("203.0.113.7"), authn.AudienceAdmin, "adm@example.com", "pass", "tok-a")
 	if err != nil || tok.AccessToken == "" {
