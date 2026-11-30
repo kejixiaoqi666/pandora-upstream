@@ -13,6 +13,7 @@ on:
       - "proto/**"
       - "panel/internal/module/node/protocol/**"
       - ".github/workflows/pandora-native.yml"
+      - ".github/actions/go-cache/**"
       - ".github/scripts/deadcode.sh"
       - ".github/scripts/pdnd-race-shard.sh"
       - "!**/*.md"
@@ -25,6 +26,7 @@ on:
       - "proto/**"
       - "panel/internal/module/node/protocol/**"
       - ".github/workflows/pandora-native.yml"
+      - ".github/actions/go-cache/**"
       - ".github/scripts/deadcode.sh"
       - ".github/scripts/pdnd-race-shard.sh"
       - "!**/*.md"
@@ -56,10 +58,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          # lint 只做类型检查，产物对构建与测试没用：多算一份 .golangci.yml 单独一个键，不占 native gates / interop 共用的键
-          cache-dependency-path: |
+          cache: false
+      # lint 只做类型检查，产物对构建与测试没用，单独一个名字
+      - uses: ./.github/actions/go-cache
+        with:
+          name: pdnd-lint
+          files: |
             pdnd/go.sum
-            pdnd/.golangci.yml
       # 原先单独一个 job，只要 checkout 与 python3，几秒钟，挂在这里省一台 runner
       - name: NativeCore and panel protocol parity (capability/schema/serving)
         working-directory: .
@@ -96,10 +101,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          # -race 的编译产物与普通构建不通用：多算一份 go.mod 换一个单独的缓存键（两片共用）
-          cache-dependency-path: |
+          cache: false
+      # -race 的编译产物与普通构建不通用，单独一个名字（各分片共用；ARM64 按架构另成一份）
+      - uses: ./.github/actions/go-cache
+        with:
+          name: pdnd-race
+          files: |
             pdnd/go.sum
-            pdnd/go.mod
       - name: Race tests
         env:
           SHARD: ${{ matrix.shard }}
@@ -155,7 +163,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          cache-dependency-path: pdnd/go.sum
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          name: pdnd
+          files: |
+            pdnd/go.sum
       - name: Native REALITY stdout gate
         run: bash release/check_native_stdout.sh | tee native-stdout-gate.log
       - name: Native capability smoke
@@ -222,7 +235,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          cache-dependency-path: pdnd/go.sum
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          name: pdnd
+          files: |
+            pdnd/go.sum
       - name: Process REALITY H3 probe
         run: go test -mod=readonly -p 1 -run TestProcessProbeRoundTrip -count=3 ./cmd/pandora-h3-probe
       - name: External Xray TLS XHTTP H3 interoperability
@@ -279,9 +297,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          cache-dependency-path: |
+          cache: false
+      # -race 的编译产物与普通构建不通用，单独一个名字（各分片共用；ARM64 按架构另成一份）
+      - uses: ./.github/actions/go-cache
+        with:
+          name: pdnd-race
+          files: |
             pdnd/go.sum
-            pdnd/go.mod
       - name: Confirm runner architecture
         run: test "$(uname -m)" = aarch64
       - name: Native ARM64 race tests
@@ -325,7 +347,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          cache-dependency-path: pdnd/go.sum
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          name: pdnd
+          files: |
+            pdnd/go.sum
       - name: Release script toolchain pinning (stub go)
         # build.sh / verify.sh 固定 GOTOOLCHAIN 为 go.mod 的版本、版本不符即失败：桩 go 实跑
         run: bash pdnd/release/build_toolchain_mock_test.sh

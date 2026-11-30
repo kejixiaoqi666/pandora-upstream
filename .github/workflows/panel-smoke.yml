@@ -38,6 +38,7 @@ on:
       - "panel/frontend/tsconfig*.json"
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
+      - ".github/actions/go-cache/**"
       - "!**/*.md"
   pull_request:
     paths:
@@ -63,6 +64,7 @@ on:
       - "panel/frontend/tsconfig*.json"
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
+      - ".github/actions/go-cache/**"
       - "!**/*.md"
 
 # 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
@@ -87,8 +89,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）
-          cache-dependency-path: |
+          cache: false
+      # 与面板其他非 race 构建共用（panel-newstack、panel-deploy、panel-smoke 同名）：同名缓存谁先跑完谁写，
+      # 所以这几个 job 一律用同一组参数编 pandora（CGO_ENABLED=0、不加 -trimpath，与 run-smoke-stack.sh 相同）
+      - uses: ./.github/actions/go-cache
+        with:
+          name: panel-build
+          files: |
             panel/go.sum
             pdnd/go.sum
       - uses: actions/setup-node@v7

@@ -12,12 +12,14 @@ on:
       - "proto/**"
       - "nodeapi/**"
       - ".github/workflows/nodeapi.yml"
+      - ".github/actions/go-cache/**"
       - "!**/*.md"
   pull_request:
     paths:
       - "proto/**"
       - "nodeapi/**"
       - ".github/workflows/nodeapi.yml"
+      - ".github/actions/go-cache/**"
       - "!**/*.md"
 
 # 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
@@ -48,7 +50,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: nodeapi/go.mod
-          cache-dependency-path: nodeapi/go.sum
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          name: nodeapi
+          files: |
+            nodeapi/go.sum
       - name: Install buf
         run: |
           bin="${RUNNER_TEMP}/buf-bin"

@@ -18,6 +18,7 @@ on:
       - "pdnd/go.mod"
       - ".agents/skills/subscription-e2e/**"
       - ".github/workflows/subscription-e2e.yml"
+      - ".github/actions/go-cache/**"
       - "!**/*.md"
   pull_request:
     paths:
@@ -29,6 +30,7 @@ on:
       - "pdnd/go.mod"
       - ".agents/skills/subscription-e2e/**"
       - ".github/workflows/subscription-e2e.yml"
+      - ".github/actions/go-cache/**"
       - "!**/*.md"
 
 permissions:
@@ -54,7 +56,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          cache-dependency-path: |
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          name: subscription-e2e
+          files: |
             panel/go.sum
             pdnd/go.sum
             .agents/skills/subscription-e2e/tools/go.sum

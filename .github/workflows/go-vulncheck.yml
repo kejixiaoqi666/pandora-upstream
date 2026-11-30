@@ -21,12 +21,14 @@ on:
       - "**/go.mod"
       - "**/go.sum"
       - ".github/workflows/go-vulncheck.yml"
+      - ".github/actions/go-cache/**"
   pull_request:
     paths:
       - "**.go"
       - "**/go.mod"
       - "**/go.sum"
       - ".github/workflows/go-vulncheck.yml"
+      - ".github/actions/go-cache/**"
 
 # 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
 concurrency:
@@ -51,7 +53,11 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          cache-dependency-path: |
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          name: vulncheck
+          files: |
             panel/go.sum
             pdnd/go.sum
             .agents/skills/subscription-e2e/tools/go.sum

@@ -20,6 +20,7 @@ on:
       - "panel/internal/pkg/dbbackup/**"
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
+      - ".github/actions/go-cache/**"
       - "!**/*.md"
       # RUNBOOK.md 在旧名检查的清单里，改它要跑
       - "panel/deploy/RUNBOOK.md"
@@ -31,6 +32,7 @@ on:
       - "panel/internal/pkg/dbbackup/**"
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
+      - ".github/actions/go-cache/**"
       - "!**/*.md"
       # RUNBOOK.md 在旧名检查的清单里，改它要跑
       - "panel/deploy/RUNBOOK.md"
@@ -137,8 +139,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）；编 pandora 的参数必须与那边一致（CGO_ENABLED=0、不加 -trimpath）
-          cache-dependency-path: |
+          cache: false
+      # 与面板其他非 race 构建共用（panel-newstack、panel-deploy、panel-smoke 同名）：同名缓存谁先跑完谁写，
+      # 所以这几个 job 一律用同一组参数编 pandora（CGO_ENABLED=0、不加 -trimpath，与 run-smoke-stack.sh 相同）
+      - uses: ./.github/actions/go-cache
+        with:
+          name: panel-build
+          files: |
             panel/go.sum
             pdnd/go.sum
       - name: Build pandora
@@ -206,8 +213,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）；编 pandora 的参数必须与那边一致（CGO_ENABLED=0、不加 -trimpath）
-          cache-dependency-path: |
+          cache: false
+      # 与面板其他非 race 构建共用（panel-newstack、panel-deploy、panel-smoke 同名）：同名缓存谁先跑完谁写，
+      # 所以这几个 job 一律用同一组参数编 pandora（CGO_ENABLED=0、不加 -trimpath，与 run-smoke-stack.sh 相同）
+      - uses: ./.github/actions/go-cache
+        with:
+          name: panel-build
+          files: |
             panel/go.sum
             pdnd/go.sum
       - name: Run the backup round trip and provenance checks (local seal, WebDAV upload, signed manifest) as root

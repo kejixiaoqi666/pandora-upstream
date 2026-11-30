@@ -17,6 +17,7 @@ on:
       - "!panel/**/*.md"
       - "nodeapi/**"
       - ".github/workflows/panel-newstack.yml"
+      - ".github/actions/go-cache/**"
       - ".github/scripts/deadcode.sh"
       - "pdnd/panel/**"
       - "pdnd/release/nodesim/**"
@@ -35,6 +36,7 @@ on:
       - "!panel/**/*.md"
       - "nodeapi/**"
       - ".github/workflows/panel-newstack.yml"
+      - ".github/actions/go-cache/**"
       - ".github/scripts/deadcode.sh"
       - "pdnd/panel/**"
       - "pdnd/release/nodesim/**"
@@ -66,11 +68,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # lint 只做类型检查（golangci-lint 另有自己的缓存），产物对构建没用：多算一份 .golangci.yml 单独一个键，
-          # 免得它先跑完占了构建共用的键
-          cache-dependency-path: |
+          cache: false
+      # lint 只做类型检查，产物对构建没用，单独一个名字
+      - uses: ./.github/actions/go-cache
+        with:
+          name: panel-lint
+          files: |
             panel/go.sum
-            panel/.golangci.yml
       - name: depguard rules match module directories
         run: go run ./tools/depguardgen -check
       - uses: golangci/golangci-lint-action@v9
@@ -122,10 +126,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # -race 的编译产物与普通构建不通用：多算一份 go.mod 换一个单独的缓存键，免得被先跑完的 job 占了键
-          cache-dependency-path: |
+          cache: false
+      # -race 的编译产物与普通构建不通用，单独一个名字
+      - uses: ./.github/actions/go-cache
+        with:
+          name: panel-race
+          files: |
             panel/go.sum
-            panel/go.mod
       - name: Build pandora
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
       # 各包并行（-p 4，公开仓库的 runner 是 4 核）：testkit 给每个测试进程从模板库复制一个自己的库；
@@ -227,10 +234,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）。缓存键谁先跑完谁写、之后不再覆盖，
-          # 所以共用这个键的 job 一律用同一组参数编 pandora（CGO_ENABLED=0、不加 -trimpath，与 run-smoke-stack.sh 相同），
-          # 否则先写缓存的那份编译产物对别的 job 没用
-          cache-dependency-path: |
+          cache: false
+      # 与面板其他非 race 构建共用（panel-newstack、panel-deploy、panel-smoke 同名）：同名缓存谁先跑完谁写，
+      # 所以这几个 job 一律用同一组参数编 pandora（CGO_ENABLED=0、不加 -trimpath，与 run-smoke-stack.sh 相同）
+      - uses: ./.github/actions/go-cache
+        with:
+          name: panel-build
+          files: |
             panel/go.sum
             pdnd/go.sum
       - name: Build pandora
@@ -344,10 +354,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）。缓存键谁先跑完谁写、之后不再覆盖，
-          # 所以共用这个键的 job 一律用同一组参数编 pandora（CGO_ENABLED=0、不加 -trimpath，与 run-smoke-stack.sh 相同），
-          # 否则先写缓存的那份编译产物对别的 job 没用
-          cache-dependency-path: |
+          cache: false
+      # 与面板其他非 race 构建共用（panel-newstack、panel-deploy、panel-smoke 同名）：同名缓存谁先跑完谁写，
+      # 所以这几个 job 一律用同一组参数编 pandora（CGO_ENABLED=0、不加 -trimpath，与 run-smoke-stack.sh 相同）
+      - uses: ./.github/actions/go-cache
+        with:
+          name: panel-build
+          files: |
             panel/go.sum
             pdnd/go.sum
       - name: Build pandora

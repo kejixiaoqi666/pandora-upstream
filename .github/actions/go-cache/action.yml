@@ -1,0 +1,51 @@
+name: Go build and module cache
+description: >-
+  缓存 GOCACHE 与 GOMODCACHE。替代 setup-go 自带的缓存（它只认完整键，go.sum 或 Go 版本一变就整份冷编）：
+  键是 名字 + Go 版本 + 依赖文件的哈希，没有完全命中时按名字前缀退回最近一份（Go 的构建缓存按内容寻址，
+  旧缓存里没变的依赖照样能用）。只有 push 写缓存，PR 只读：PR 的缓存只给它自己的 merge 引用用，
+  写进去只会把 10 GB 配额挤满、把 main 的缓存挤掉。调用前先 setup-go 并设 cache: false。
+
+inputs:
+  name:
+    description: 缓存名。产物不通用的构建（-race、lint、不同 GOOS）各用一个名字；同名的 job 编译参数要一致
+    required: true
+  files:
+    description: 参与算键的依赖文件，一行一个，相对仓库根
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        FILES: ${{ inputs.files }}
+      run: |
+        # 依赖文件按行读入，排序后整体算哈希，与传入顺序无关
+        mapfile -t files < <(printf '%s\n' "$FILES" | sed '/^[[:space:]]*$/d; s/^[[:space:]]*//; s/[[:space:]]*$//' | sort)
+        hash=$(cat "${files[@]}" | sha256sum | cut -c1-16)
+        # 前缀以 -go 收尾：名字互为前缀时（pdnd 与 pdnd-race）不会退回到别人的缓存
+        prefix="go-${RUNNER_OS}-${RUNNER_ARCH}-${NAME}-go"
+        {
+          echo "prefix=$prefix"
+          echo "key=${prefix}$(go env GOVERSION | sed 's/^go//')-${hash}"
+          echo "gocache=$(go env GOCACHE)"
+          echo "gomodcache=$(go env GOMODCACHE)"
+        } >> "$GITHUB_OUTPUT"
+    - if: github.event_name == 'pull_request'
+      uses: actions/cache/restore@v6
+      with:
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+        path: |
+          ${{ steps.key.outputs.gocache }}
+          ${{ steps.key.outputs.gomodcache }}
+    - if: github.event_name != 'pull_request'
+      uses: actions/cache@v6
+      with:
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+        path: |
+          ${{ steps.key.outputs.gocache }}
+          ${{ steps.key.outputs.gomodcache }}
