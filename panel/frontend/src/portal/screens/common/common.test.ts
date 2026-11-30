@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { changeHint, copyTabText, eyebrowText, expiryText, goneText, heroTraffic, isExpiredNow, leakSources, lowTip, metaLine, nextUsageText, pillText, renewText, resetRow } from './card-text'
 import { APP_UPDATE, guideApps, parseGuideDevice } from './app-update'
 import { appLink, CLIENTS, DEVICES, detectDevice, guessDeviceFromName, protocolLabel, rateLabel, shareMessage } from './clients'
@@ -290,11 +290,20 @@ describe('subscriptions', () => {
   })
 
   it('疑似泄露：近 24 小时来源超过设备上限，过期的不提示', () => {
-    const l = { subscription_id: 's1', url: 'u', fetch_count: 12, last_fetched_at: null, distinct_sources_24h: 7, expired: false }
-    expect(leakSources(sub({ device_limit: 2 }), l)).toBe(7)
-    expect(leakSources(sub({ device_limit: 8 }), l)).toBeNull()
-    expect(leakSources(sub({ device_limit: null }), l)).toBeNull()
-    expect(leakSources(sub({ device_limit: 2, status: 'expired' }), l)).toBeNull()
+    // leakSources 按当前时间判过期，夹具的 current_period_end 是固定日期：把时钟钉在 NOW，用例不随日子推移变红
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    try {
+      const l = { subscription_id: 's1', url: 'u', fetch_count: 12, last_fetched_at: null, distinct_sources_24h: 7, expired: false }
+      expect(leakSources(sub({ device_limit: 2 }), l)).toBe(7)
+      expect(leakSources(sub({ device_limit: 8 }), l)).toBeNull()
+      expect(leakSources(sub({ device_limit: null }), l)).toBeNull()
+      expect(leakSources(sub({ device_limit: 2, status: 'expired' }), l)).toBeNull()
+      // 状态仍是 active、但本期已结束的也算过期
+      expect(leakSources(sub({ device_limit: 2, current_period_end: '2026-09-24T11:59:00Z' }), l)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

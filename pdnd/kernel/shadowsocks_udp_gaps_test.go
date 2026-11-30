@@ -249,6 +249,14 @@ func TestShadowsocksUDPPrivateTargetDroppedAfterPublicFirst(t *testing.T) {
 	outbound.SetBlockPrivateDestinations(true)
 	t.Cleanup(func() { outbound.SetBlockPrivateDestinations(prev) })
 
+	// 包级解析钩子必须在起适配器之前换、在适配器 Close（等完解析 goroutine）之后才换回：
+	// 起之后再换，读它的 goroutine 与这里的写没有先后关系（-race 报 DATA RACE）。Cleanup 后进先出，先登记的后执行
+	origResolve := ssUDPResolve
+	ssUDPResolve = func(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr, error) {
+		return nil, net.UnknownNetworkError("test public lookup drop")
+	}
+	t.Cleanup(func() { ssUDPResolve = origResolve })
+
 	rt, err := Build(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -274,12 +282,6 @@ func TestShadowsocksUDPPrivateTargetDroppedAfterPublicFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-
-	origResolve := ssUDPResolve
-	ssUDPResolve = func(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr, error) {
-		return nil, net.UnknownNetworkError("test public lookup drop")
-	}
-	t.Cleanup(func() { ssUDPResolve = origResolve })
 
 	pc := lifecycleSSUDPClient(t, a, user.UUID)
 	publicDst := M.ParseSocksaddrHostPort("public.example.test", 9)
@@ -311,7 +313,6 @@ func TestShadowsocksUDPPrivateTargetDroppedAfterPublicFirst(t *testing.T) {
 
 func TestShadowsocksUDPDomainResolve(t *testing.T) {
 	user := core.User{ID: 8875, UUID: "ss-udp-domain"}
-	a := startSSUDPAdapter(t, &udpRelayTestPlane{}, user)
 	echo := hy2EchoUDP(t).(*net.UDPAddr)
 
 	var calls atomic.Int32
@@ -341,6 +342,11 @@ func TestShadowsocksUDPDomainResolve(t *testing.T) {
 		ssUDPResolve = origResolve
 		ssUDPResolveTTL = origTTL
 	})
+
+	// 包级解析钩子与 TTL 在起适配器之前换（同上一个测试）：上面登记的 Cleanup 在适配器 Close 之后才换回
+	a := startSSUDPAdapter(t, &udpRelayTestPlane{}, user)
+	// 闸门先于 Close 打开，免得 Close 等卡在闸门上的首次解析
+	t.Cleanup(closeGate)
 
 	dst := M.ParseSocksaddrHostPort("echo.example.test", uint16(echo.Port))
 	pc := lifecycleSSUDPClient(t, a, "ss-udp-domain")

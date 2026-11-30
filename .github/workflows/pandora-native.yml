@@ -338,12 +338,12 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: bash ../.github/scripts/pdnd-race-shard.sh "${SHARD}" "arm64-race-${SHARD}.log"
-      # vet 与真机构建只在 rest 片做一次
+      # vet 与真机构建只做一次，挂在最短的 kernel-1 片上（rest 片的 race 本身就要 3 分多钟）
       - name: Native ARM64 vet
-        if: matrix.shard == 'rest'
+        if: matrix.shard == 'kernel-1'
         run: go vet -mod=readonly -p 1 ./... | tee arm64-vet.log
       - name: Build and execute NativeCore binary
-        if: matrix.shard == 'rest'
+        if: matrix.shard == 'kernel-1'
         env:
           CGO_ENABLED: "0"
           GOOS: linux
