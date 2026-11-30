@@ -286,7 +286,7 @@ jobs:
           test -n "$ok" || { cat "$RUNNER_TEMP/serve.log"; exit 1; }
 
           failed=0
-          for s in auth_e2e.sh password_reset_e2e.sh portal_staff_e2e.sh \
+          for s in auth_e2e.sh password_reset_e2e.sh customer_staff_e2e.sh \
                    e2e.sh epay_e2e.sh admin_e2e.sh support_e2e.sh risk_e2e.sh; do
             echo "::group::$s"
             if bash "tests/$s"; then echo "$s 通过"; else echo "::error::$s 失败"; failed=$((failed+1)); fi

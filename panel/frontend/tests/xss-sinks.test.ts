@@ -35,8 +35,8 @@ const read = (p: string) => readFileSync(p, 'utf8')
 
 /** 允许出现 dangerouslySetInnerHTML 的文件，与它的内容为什么安全 */
 const HTML_SINKS: Record<string, string> = {
-  'portal/AuthPage.tsx': '登录页插槽 portal.login.notice，服务端 appearance 读写各净化一次',
-  'portal/screens/common/Blocks.tsx': '通用插槽，同上',
+  'customer/AuthPage.tsx': '登录页插槽 portal.login.notice，服务端 appearance 读写各净化一次',
+  'customer/screens/common/Blocks.tsx': '通用插槽，同上',
 }
 
 /** 允许在 href / src 里用模板拼接的文件，与拼进去的值为什么安全 */
@@ -84,7 +84,7 @@ describe('XSS · 令牌不能从页面里被读走', () => {
   const all = files(SRC)
 
   it('localStorage 只用于登录标志、主题与最近操作时间', () => {
-    const allowed = new Set(['core/snapshot-clear.ts', 'core/snapshot.ts', 'core/token.ts', 'core/theme.ts', 'admin/idle.ts', 'admin/scale.ts', 'admin/screens/security/access-presets.ts','portal/appearance.ts', 'portal/screens/subs/probe.ts', 'ui/usePasswordReveal.ts'])
+    const allowed = new Set(['core/snapshot-clear.ts', 'core/snapshot.ts', 'core/token.ts', 'core/theme.ts', 'admin/idle.ts', 'admin/scale.ts', 'admin/screens/security/access-presets.ts','customer/appearance.ts', 'customer/screens/subs/probe.ts', 'ui/usePasswordReveal.ts'])
     const hits = all.filter((p) => /\blocalStorage\b/.test(read(p))).map(rel)
     expect(hits.sort()).toEqual([...allowed].sort())
   })

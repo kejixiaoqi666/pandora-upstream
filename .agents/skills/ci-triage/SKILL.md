@@ -50,7 +50,7 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
    - 「套餐 … 没发布出去」「SQL 夹具「…」失败」：种子或夹具本身坏了；
    - `POST /v1/auth/login 返回 500` 一类接口 5xx：后端问题，按 requestId（`X-Request-ID`）去同一 run 的「Stack logs」步骤里找 pandora 的日志行。
 4. **要看截图和 trace 时**才下产物（十几到几十 MB）：`gh run download <id> -n browser-paths -D <目录>`，看 `shots/<步骤>-fail.png` 和 `test-results/*/trace.zip`（`npx playwright show-trace`）。Playwright 的 `error-context.md` 取的不一定是出错的那个页面。
-5. **分流**：页面文字或结构改了、测试没跟，就同改 `tests/browser`（规则 screens-portal.md、screens-admin-billing.md 有这条）；产品问题一时修不了的 `test.fixme` 与 `PRODUCT_ISSUES` 做法见 `.agents/rules/frontend-browser-e2e.md`；修好了已登记的问题要去掉那一行，否则表里一直显示「失败（产品问题）」。
+5. **分流**：页面文字或结构改了、测试没跟，就同改 `tests/browser`（规则 screens-customer.md、screens-admin-billing.md 有这条）；产品问题一时修不了的 `test.fixme` 与 `PRODUCT_ISSUES` 做法见 `.agents/rules/frontend-browser-e2e.md`；修好了已登记的问题要去掉那一行，否则表里一直显示「失败（产品问题）」。
 
 ## 坑
 

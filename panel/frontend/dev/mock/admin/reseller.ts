@@ -6,7 +6,7 @@ import { userStore } from './users.ts'
 // 后台「分销」（镜像 reseller/handler 的 RegisterAdmin 与 settings 的 v1/settings/reseller）：
 // GET /v1/reseller/applications、POST …/:id/approve|reject（204）、GET /v1/resellers、PATCH /v1/resellers/:id（204）、
 // GET|POST /v1/settings/reseller（整份写，缺字段 422「必填」）。都只要登录，没有幂等。校验文案照 Go。
-// 门户「分销中心」在另一个进程（dev/mock/portal/reseller.ts），两边状态不互通。
+// 门户「分销中心」在另一个进程（dev/mock/customer/reseller.ts），两边状态不互通。
 // ---------------------------------------------------------------------------
 
 interface App {

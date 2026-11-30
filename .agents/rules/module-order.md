@@ -33,7 +33,7 @@ globs:
     - 下架后不让再发起付款：`Pay` 锁单后对上述几种单查订单行节点商品，已下架回 `ErrPlanRetired`（409 `order_lapsed`，「套餐已停售，不能再付款，可以取消这张订单」，`fields.reason = plan_archived`；用 `order_lapsed` 而不是普通 `conflict`，门户对普通 409 会刷新订单、仍待付就报「被新的发起取代」盖掉原文）。已建好的在途意图照旧能付，付了走上面的结算路径。门户订单详情带 `surcharge_kept`（归档转余额时扣下不退的手续费，经 payment `OrderHistory` 成功意图合计），据此写「付的钱已转入钱包余额」或「应付金额已转入钱包余额（支付手续费不退）」。用例在 `archived_pay_pg_test.go`、`archived_more_pg_test.go`。
   - 充值单结算记 `KindBalanceTopup`；其他订单走 `PostOrderPaid` 扣减余额冻结。
   - 用户手续费（surcharge，00042）：payment 交来的 `SettleInput.Amount` 已扣掉 surcharge、等于订单应付，订单核对与佣金基数都不含它；`SettleInput.Surcharge` 由 `postSettlement` 原样传给账本（`OrderPaid.Surcharge`、充值同理），在同一笔交易里单独贷记 `platform_revenue / payment_surcharge`（`ledgersvc.RefSurcharge`），不新增交易类型。订单总额与应付不变。用例在 `settle_surcharge_pg_test.go`（充值单余额只加应付、新购单佣金钩子拿到的金额不含手续费、只付应付被拒）。
-- 给门户看的原话（409 / 422 原样显示）用门户叫法「套餐 / 一份 / 本期 / 链接」，不写「订阅、周期、续回、剩余价值、抵扣、降级」（禁用词表以 `panel/frontend/tests/mock-portal-wording.test.ts` 为准，后端原话没有自动守卫，改文案时自己对照；只给后台看的原话不受限）。门户假后端抄了其中几句（`dev/mock/portal/`），改一处同步另一处。
+- 给门户看的原话（409 / 422 原样显示）用门户叫法「套餐 / 一份 / 本期 / 链接」，不写「订阅、周期、续回、剩余价值、抵扣、降级」（禁用词表以 `panel/frontend/tests/mock-customer-wording.test.ts` 为准，后端原话没有自动守卫，改文案时自己对照；只给后台看的原话不受限）。门户假后端抄了其中几句（`dev/mock/customer/`），改一处同步另一处。
 - 订单模型与金额约束（钱 R1–R6）：
   - 种类六种（`KindNew`、`KindRenewal`、`KindUpgrade`、`KindStack`、`KindTopup`、`KindTrafficReset`）；`KindStack` 是一次性套餐再买同一个叠加到原订阅（履约调 `subs.Stack`：总流量加上、天数顺延、版本切到下单时的当前版本）；状态五种（`StatusPending`、`StatusPaid`、`StatusFulfilled`、`StatusCancelled`、`StatusExpired`）。`KindUpgrade` 覆盖升级与降级。
   - 库里恒等式 `total = greatest(subtotal − discount − proration_credit, 0) − waived`；`OrderTotal` 只算前半段，`waived` 由调用方另减。`proration_credit` 仅 upgrade 单非零。

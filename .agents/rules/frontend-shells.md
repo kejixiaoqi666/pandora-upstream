@@ -1,7 +1,7 @@
 ---
 globs:
   - "panel/frontend/src/admin/*"
-  - "panel/frontend/src/portal/*"
+  - "panel/frontend/src/customer/*"
 ---
 
 # 面板前端：后台与门户的外框
@@ -53,10 +53,10 @@ globs:
 - 2 小时无操作自动退出（`idle.ts` 的 `startIdleWatch`，在 `Shell.tsx` 挂上）：后台有定时轮询，服务端按 last_seen 判的空闲在开着的标签页上永远不会触发，所以前端只把点击、按键、滚轮、触摸算作操作，多个标签页经 localStorage 共享最近操作时间
 - 侧栏徽标与仪表盘「待办」共用 `tasks.ts` 的同一条查询和同一种缓存形状
 
-## 门户（src/portal）
+## 门户（src/customer）
 
 - 门户没有 reauth，`createAppRuntime('portal')` 不传 `requestReauth`
-- 外框布局（样稿 v5，`Shell.tsx`；组件套件见 `portal-kit.md`）：
+- 外框布局（样稿 v5，`Shell.tsx`；组件套件见 `customer-kit.md`）：
   - 桌面（≥ 960）：左侧固定窄导航 232 宽（Logo = 站点名展示字体 + 绿点；三组 `pages.ts` 的 `SIDE_GROUPS`：我的套餐 / 选购 / 钱包 ‖ 订单 / 邀请返利 ‖ 消息 / 工单支持 / 帮助中心 / 账号安全；当前项白底浮起；「订单」计数 = 待支付笔数 `usePendingOrderCount`，「消息」计数 = 未读数）。`<nav aria-label="主导航">` 与前三项的名字是浏览器测试的入口，不要改
   - 侧栏底部账户按钮（头像首字、名字、余额），点开在上方弹出账户菜单（`role="menu"`）：名字 + 当前套餐 chip + 邮箱、钱包（余额）、账号安全、外观「浅色 / 深色」（`menuitemradio`）、退出登录；点外面、Esc、Tab、换页收起，方向键在项之间移动
   - 手机（≤ 959）：没有侧栏，内容列顶上只有 Logo；底部悬浮标签栏四项 `TAB_PAGES`（套餐 / 选购 / 钱包 / 我的），订单、邀请、消息、工单、帮助、账号安全都从「我的」页进，这些页上「我的」高亮（`tabOwner`）；「我的」上的小红点 = 有未读消息或待支付订单

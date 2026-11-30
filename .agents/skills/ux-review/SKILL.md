@@ -87,7 +87,7 @@ description: pandora 门户与后台的体验审查：派零上下文的模拟�
    - 每种跑一次 `scripts/page-check.js`：`agent-browser --session <名> eval "$(cat .agents/skills/ux-review/scripts/page-check.js)"`。它返回横向溢出的元素、禁用词命中（含 `aria-label`、`title`、`placeholder`、打开着的 `<dialog>`）和没有可读名字的按钮。
    - JS 错误：`agent-browser --session <名> errors`。
    - 四种各截一张图，自己看过；有问题的那张嵌进记录。
-2. **禁用词 0 次**（门户）。词表以单测 `panel/frontend/tests/mock-portal-wording.test.ts` 的 `BANNED` 与 `BANNED_1016` 为准，`page-check.js` 顶部的 `WORDS` 与它保持一致。「升级」只许出现在兑换不同款套餐卡的选项里；「流量重置卡」是卡名，不算「重置」。
+2. **禁用词 0 次**（门户）。词表以单测 `panel/frontend/tests/mock-customer-wording.test.ts` 的 `BANNED` 与 `BANNED_1016` 为准，`page-check.js` 顶部的 `WORDS` 与它保持一致。「升级」只许出现在兑换不同款套餐卡的选项里；「流量重置卡」是卡名，不算「重置」。
 3. 规则清单：
 
 | 查什么 | 怎么算过 |
@@ -115,7 +115,7 @@ description: pandora 门户与后台的体验审查：派零上下文的模拟�
 - 「一次点对」：点击路径就是最短路径，没有返回、没有点错；而且每次点击前写下的预期都和实际一样。
 - 「犯错」比「卡住」更要紧：卡住的人会去问客服，犯错的人会觉得被坑。测试员交回里「担心扣错钱、担心现在的用不了」的时刻，至少记成「别扭」。
 - 修完用**新的**测试员复测同一场景同一任务。原来那个已经学会了，不能当复测。
-- 规则改动要回写权威：原型阶段改原型自己的流程说明，实现阶段改 `.agents/rules/screens-portal*.md`，禁用词改动同步门户叫法单测 `tests/mock-portal-wording.test.ts` 与 `page-check.js`。
+- 规则改动要回写权威：原型阶段改原型自己的流程说明，实现阶段改 `.agents/rules/screens-customer*.md`，禁用词改动同步门户叫法单测 `tests/mock-customer-wording.test.ts` 与 `page-check.js`。
 - 新手反馈和已定的产品规则冲突时（例：用户已定「不同款套餐卡一律不预选」），不要自己改规则：写进报告，问用户。
 
 ## 五、记录
@@ -137,7 +137,7 @@ description: pandora 门户与后台的体验审查：派零上下文的模拟�
 
 - **任务文字泄题**：任务里出现按钮上的字（续费、换新链接），一次点对率会虚高。写完任务对照页面文字查一遍。
 - **测试员越界**：子代理有时会用 `snapshot` 全树找截图里看不到的按钮，或用 `eval` 跑 JS、切场景，或去读仓库文件。交回里出现页面上看不见的文字、或提到场景名与源码时，这一条作废重派。
-- **假后端不限频的地方**测不出冷却文案。哪些动作有限频，以 `dev/mock/portal/` 的实现为准，没模拟的在记录里写「未测（假后端未模拟）」。
+- **假后端不限频的地方**测不出冷却文案。哪些动作有限频，以 `dev/mock/customer/` 的实现为准，没模拟的在记录里写「未测（假后端未模拟）」。
 - **两个测试员共用一个实例或一个会话**：一个人的操作改了另一个人的页面，或互相顶掉登录。一人一个实例、一个会话，见第一节。
 - **375 宽不是真手机**：headless Chromium 没有触摸，hover 类样式的表现也和真机不同（using-agent-browser skill「Touch and mobile」）。记录里写「窄屏布局」，不写「手机上」。
 - agent-browser 的通用用法见 using-agent-browser skill；本项目的坑（toast 在 `[role=status]`、SSE 让网络永不空闲、假收银台整页跳转、登录态口径）在 flow-walk「坑」。

@@ -5,7 +5,7 @@
   "entry": [
     // vite --mode admin / portal / showcase：root 是 src/<mode>，index.html 只引同目录的 main.tsx
     "src/admin/main.tsx",
-    "src/portal/main.tsx",
+    "src/customer/main.tsx",
     "src/showcase/main.tsx",
     // vite.config.ts 用 readFileSync 读它、原样输出成经典脚本，不经 import
     "src/core/theme-boot.js",

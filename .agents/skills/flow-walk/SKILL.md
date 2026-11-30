@@ -42,7 +42,7 @@ description: pandora 的产品验证：像用户一样用浏览器（orb 里的 
 
 - 两个 vite 进程由 `amp orb services ensure` 起、`amp orb service restart portal-mock`（或 `admin-mock`）重启；它同时给出两个 portal 地址，交给用户看页面时发那两个地址，自己点用 `localhost`。
 - 登录：假账号是项目夹具里的测试值，自己在登录页填。
-- 门户场景：`POST /v1/__mock/portal-scenario {"name": "..."}`，不需要令牌，切换即重建全部状态；场景名与含义见 `panel/frontend/dev/mock/portal/scenario.ts` 与 `.agents/rules/frontend-mock.md`。
+- 门户场景：`POST /v1/__mock/portal-scenario {"name": "..."}`，不需要令牌，切换即重建全部状态；场景名与含义见 `panel/frontend/dev/mock/customer/scenario.ts` 与 `.agents/rules/frontend-mock.md`。
   - 在页面里切：`agent-browser eval "fetch('/v1/__mock/portal-scenario', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'empty' }) }).then(r => r.status)"`，然后重新 `open` 当前地址。
   - 流程默认在 `default` 场景走，空态与错误态各挑一个场景补一遍。
 - 走「验证身份后继续」流程：先在页面里 `fetch('/__mock/expire-reauth', { method: 'POST' })`（路径没有 `/v1`），再做写操作。
@@ -120,7 +120,7 @@ description: pandora 的产品验证：像用户一样用浏览器（orb 里的 
 | 订单 | `/#/orders` | 看待支付单；取消订单并确认 | 取消见 `paths.ts` 的 A0、C5b；已取消的单不能再支付 |
 | 退出 | `/#/account` | 点退出登录 | 回登录页；`localStorage` 里门户登录标志 `pandora-portal-session` 被删掉；刷新 cookie `pandora_rt` 被清（按下面「坑·登录态」的办法看 cookie，输出里没有它；只看名字不抄值）；`reload` 后仍是未登录 |
 
-上表没有逐行对照当前页面复核过；对不上的先改上表，再走流程。叫法以 `tests/mock-portal-wording.test.ts` 的禁用词为准。还没有现成页面的流程不写进来。
+上表没有逐行对照当前页面复核过；对不上的先改上表，再走流程。叫法以 `tests/mock-customer-wording.test.ts` 的禁用词为准。还没有现成页面的流程不写进来。
 
 ## 后台流程
 

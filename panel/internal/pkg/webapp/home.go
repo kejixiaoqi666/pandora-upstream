@@ -1,6 +1,6 @@
 // 门户首页片段：入口页 <body> 里 #root 之前由服务端输出的首页内容；
 // 只用 html/template 自动转义，不出 <script>、<style>、style= 与事件属性（入口页 CSP 是 script-src 'self'、style-src 'self'，没有 nonce / hash），
-// 样式全在门户前端的全局样式 portal/home.css 里，类名统一 ph- 前缀。
+// 样式全在门户前端的全局样式 customer/home.css 里，类名统一 ph- 前缀。
 package webapp
 
 import (

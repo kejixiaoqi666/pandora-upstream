@@ -30,7 +30,7 @@ const (
 	downloadPlatformMsg = "系统要选 iPhone / iPad、安卓、Mac、Windows 之一"
 )
 
-// 下载地址对应的系统；与门户 `Device`（portal/screens/common/clients.ts）同值。
+// 下载地址对应的系统；与门户 `Device`（customer/screens/common/clients.ts）同值。
 const (
 	DownloadPlatformIOS     = "ios"
 	DownloadPlatformAndroid = "android"
@@ -130,7 +130,7 @@ func (s *Service) SetDownloads(ctx context.Context, apps []DownloadApp) error {
 		}); err != nil {
 			return err
 		}
-		// 门户首页的「下载 App」一节随首页快照缓存（app/portal_home_extras.go），提交后同首页设置一样失效
+		// 门户首页的「下载 App」一节随首页快照缓存（app/customer_home_extras.go），提交后同首页设置一样失效
 		s.homeChanged(ctx)
 		return nil
 	})

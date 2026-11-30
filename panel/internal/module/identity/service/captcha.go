@@ -25,7 +25,7 @@ const (
 	captchaMaxBody     = 64 << 10
 )
 
-// 人机验证的 action：前端 getToken(action) 传同一个值（src/portal/AuthPage.tsx、PasswordReset.tsx、MailLinkLogin.tsx、
+// 人机验证的 action：前端 getToken(action) 传同一个值（src/customer/AuthPage.tsx、PasswordReset.tsx、MailLinkLogin.tsx、
 // src/admin/LoginPage.tsx）；reCAPTCHA v3 的令牌带回 action，服务端要求与调用点一致，别的页面、别的动作拿到的令牌不能挪来用。
 const (
 	captchaActionRegister      = "register"

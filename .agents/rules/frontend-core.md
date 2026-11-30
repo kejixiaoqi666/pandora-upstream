@@ -3,7 +3,7 @@ globs:
   - "panel/frontend/src/core/**"
   - "panel/frontend/src/shell/**"
   - "panel/frontend/src/admin/**"
-  - "panel/frontend/src/portal/**"
+  - "panel/frontend/src/customer/**"
 ---
 
 # 面板前端：core 与 shell 底座
@@ -25,13 +25,13 @@ globs:
   - 开机：有登录标志才调一次 `api.refreshSession()`（单飞、`navigator.locks`）；没有标志直接 signed-out，不调 refresh（匿名访客不耗限速）。refresh 被拒（4xx）删标志、signed-out；429、5xx、断网是 `unavailable`：一句话 + 重试（`shell/SessionGate.tsx` 的 `SessionPending`），不当成未登录、不删标志
   - `unknown` 时两边入口画加载占位（与外框加载同一个空白占位），不闪登录页、不闪首页；门户「退出后停在空地址就跳登录页」只在 signed-in → signed-out 时触发，unknown → signed-out 不算
   - 门户地址带快捷 / 邮件登录令牌时 `createAppRuntime('portal', { restoreSession: false })`：不开机恢复旧会话，免得旧会话的 refresh 与这次登录赛跑、最后令牌与 cookie 不是同一个人
-  - 守卫：`shell/session.test.ts`；浏览器用例 `tests/browser/portal-session.spec.ts`（S1：登录后刷新仍是登录态）
+  - 守卫：`shell/session.test.ts`；浏览器用例 `tests/browser/customer-session.spec.ts`（S1：登录后刷新仍是登录态）
 - 401 的处理只在 `api.ts` 一处：先单飞调 `v1/auth/refresh`（`navigator.locks` 跨标签页互斥；拿到锁先看本页令牌是否已被本页别的请求换掉——令牌只在内存，看不到别的标签页的），成功就重放原请求一次；refresh 被拒（429 以外的 4xx）才掉线，refresh 的 429/5xx/断网（`network_error`）原样抛出、不清令牌
   - 两个标签页先后拿同一枚 cookie 去 refresh、或轮换的响应没送到，由服务端 30 秒宽限兜住（上一代 cookie 30 秒内还能换 access，并拿回当前那一枚 cookie；超过 30 秒再用判为重放、吊销整条会话），假后端同口径
   - 一次 refresh（含排队等 `navigator.locks`）限时 15 秒（`refreshTimeoutMs`），超时按 `network_error` 抛：开机进「暂时连不上 + 重试」，不会因别的标签页卡住而一直空白
   - 跨标签页广播（BroadcastChannel）与登录标志只是提示：同源脚本能伪造广播、占锁，所以收到 signed-in 也要自己 refresh 拿令牌，不能据此认定已登录
   - 口令校验接口（`passwordCheck`）也先刷新再重放：重放仍 401 才是口令错，交给表单，不登出
-  - 会 Set-Cookie 或凭 cookie 的接口带 `withCookies`（same-origin）：登录（后台、门户）、快捷登录、邮件链接登录、refresh、logout；其余请求 `credentials: 'omit'`。omit 模式下浏览器连响应里的 Set-Cookie 也丢掉，登录不带 cookie 等于 15 分钟后必掉线（10-20 修，守卫 `portal/login-cookies.test.ts`）；logout 同时 `auth: false`，只凭 cookie 吊销，access 过期也能登出
+  - 会 Set-Cookie 或凭 cookie 的接口带 `withCookies`（same-origin）：登录（后台、门户）、快捷登录、邮件链接登录、refresh、logout；其余请求 `credentials: 'omit'`。omit 模式下浏览器连响应里的 Set-Cookie 也丢掉，登录不带 cookie 等于 15 分钟后必掉线（10-20 修，守卫 `customer/login-cookies.test.ts`）；logout 同时 `auth: false`，只凭 cookie 吊销，access 过期也能登出
   - 守卫：`api.test.ts` 的 "access token refresh on 401"
 - 幂等键约定（契约 1.5）只有 `core/intent.ts` 这一份，后台的 `admin/actions.ts` 与门户的 `screens/common/intent.ts` 都是原样转出
   - 一次用户意图一把键，按意图的 JSON 指纹决定：双击、断网或 5xx 后重试、reauth 重放都复用同一把键
@@ -49,7 +49,7 @@ globs:
 - 非 JSON 响应（CSV 导出等）走 `api.requestRaw`，不要裸 `fetch`，否则会丢掉 Bearer、幂等键和 reauth 重放
   - 幂等重放的响应不带 `Content-Disposition`，文件名用 `core/download.ts` 的 `filenameFromDisposition` 回退
 - SSE 只能经 `api.openStream` 用 fetch 流读，不能用 `EventSource`：认证只有 Bearer 头，`EventSource` 带不上
-- 每个入口只开一条 SSE（后台在 `admin/EventsCapsule.tsx`，门户在 `portal/Shell.tsx`，都用 `useRealtime`）
+- 每个入口只开一条 SSE（后台在 `admin/EventsCapsule.tsx`，门户在 `customer/Shell.tsx`，都用 `useRealtime`）
   - 页面要随事件刷新，就在查询的 `meta.topics` 里声明，由 `createRealtimeInvalidator` 失效，不另开连接
 - `core/query.ts` 的 `REALTIME_TOPICS` 要与 Go 对齐：`panel/internal/pkg/realtime/realtime.go` 的 `Topic*` 常量（含 `ticket.updated`、`switches.changed`）。Go 新增 topic 时这里同步加，守卫是 `realtime` 包的 `TestRealtimeTopicsMatchFrontend`
 - 令牌清空（退出、任一请求 401、其它标签页广播退出）时，`createAppRuntime` 会清空查询缓存，下一个登录的人看不到上一个人的数据。不要绕开 runtime 自建 `QueryClient`

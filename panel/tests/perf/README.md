@@ -30,7 +30,7 @@
 | `sql/perf_settings.sql` | 订阅前缀查询、临时放宽订阅每小时拉取上限及恢复 SQL |
 | `k6/lib.js` | k6 脚本公共函数库 |
 | `k6/sub_pull.js` | 订阅拉取压测场景（固定速率） |
-| `k6/portal.js` | 门户读写混合场景（登录、查节点/订阅、下单续费） |
+| `k6/customer.js` | 门户读写混合场景（登录、查节点/订阅、下单续费） |
 | `k6/admin.js` | 管理后台列表与看板接口压测场景 |
 | `k6/bulk_mail.js` | 群发邮件触发与通知队列积压观测场景 |
 
@@ -367,7 +367,7 @@ done
 
 # 2. 门户读写（setup 先登录 200 人；登录限流已按 3.1 放宽）
 LOGIN_USERS=200 WRITE_USERS=50 READ_RATE=20 WRITE_RATE=1 DURATION=7m \
-  k6 run --summary-export=summary-portal.json panel/tests/perf/k6/portal.js
+  k6 run --summary-export=summary-portal.json panel/tests/perf/k6/customer.js
 
 # 3. 后台列表与看板
 RATE=5 DURATION=7m k6 run --summary-export=summary-admin.json panel/tests/perf/k6/admin.js
@@ -381,7 +381,7 @@ RATE=5 DURATION=7m k6 run --summary-export=summary-admin.json panel/tests/perf/k
 3. 把 `/root/.epay_key` 拷到压测机（0600），然后：
 ```bash
 EPAY_CODE=epay-perf EPAY_KEY_FILE=/root/.epay_key LOGIN_USERS=200 WRITE_RATE=1 DURATION=7m \
-  k6 run --summary-export=summary-portal-epay.json panel/tests/perf/k6/portal.js
+  k6 run --summary-export=summary-portal-epay.json panel/tests/perf/k6/customer.js
 ```
 回调接口每 IP 每分钟限 120 次（不受配置控制），`WRITE_RATE` 不要超过 2。
 

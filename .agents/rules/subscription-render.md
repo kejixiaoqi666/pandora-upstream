@@ -55,5 +55,5 @@ globs:
 - 中转线路在 node 侧由父节点派生（`relayRenderNode`），渲染层看到的就是普通 `Node`。节点标签只在后台用，`render.Node` 不带标签，订阅文件与门户预览都不出。
 
 ## 与 subscription 模块的边界
-- 配置名：`render.ProfileName` + `render.ContentDisposition`（`render/profile.go`，调用处 `service/pull.go`、`service/portal.go`）；门户 `client_name` 同口径。改名不 `notifyRoster`
+- 配置名：`render.ProfileName` + `render.ContentDisposition`（`render/profile.go`，调用处 `service/pull.go`、`service/customer.go`）；门户 `client_name` 同口径。改名不 `notifyRoster`
 - 主人账号非 active：拉取 `ErrPullDenied`（伪装 404），不给过期提示（`service/pull.go`）

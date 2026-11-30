@@ -5,7 +5,7 @@ export const DOWNLOADS_MAX = 24
 export const DOWNLOAD_NAME_MAX = 40
 export const DOWNLOAD_URL_MAX = 500
 
-/** 系统：值与门户 `Device`（portal/screens/common/clients.ts）同值，也是后端 downloadPlatforms */
+/** 系统：值与门户 `Device`（customer/screens/common/clients.ts）同值，也是后端 downloadPlatforms */
 export const DOWNLOAD_PLATFORMS = [
   { value: 'ios', label: 'iPhone / iPad' },
   { value: 'android', label: '安卓' },

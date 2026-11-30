@@ -36,11 +36,11 @@ globs:
   - Go 端 `panel/internal/module/appearance/service/tokens.go` 的 `DesignTokenKeys`，守卫是同目录 `tokens_test.go` 的 `TestDesignTokenKeysMatchFrontend`
   - 内置「默认 · 森林绿」主题（code `paper`）的种子在 `panel/db/migrations/00029_appearance.sql`，守卫是 `tokens_test.go` 的 `TestPaperThemeSeedMatchesFrontend`
 - 上面两个 Go 测试用正则逐行解析 `design-tokens.ts` 里 `c('组', '--名', '浅', '深', '用途'),` 这种写法，并期望正好 48 个。改写法或改个数要同步改 Go 那边的解析
-- `COLOR_TOKENS` 同时是门户主题覆盖的白名单（`portal/appearance.ts` 的 `THEMEABLE_TOKENS`）和后台主题编辑器的键集。主题只覆盖颜色：字号、间距、圆角不进白名单，以免换主题让排版走样
+- `COLOR_TOKENS` 同时是门户主题覆盖的白名单（`customer/appearance.ts` 的 `THEMEABLE_TOKENS`）和后台主题编辑器的键集。主题只覆盖颜色：字号、间距、圆角不进白名单，以免换主题让排版走样
 - `styles/index.css` 的 @import 顺序是 字体 → 令牌 → 角色 → 基础，角色令牌引用前面的令牌
 - 字体只用 `styles/fonts/` 里随包自带的 woff2，不走 Google Fonts。守卫：`tests/tokens.test.ts` 的 "every @font-face source is a bundled file" 与 "every display @font-face source…"
   - Geist（`fonts.css`，两个入口）：后台正文与等宽
-  - 门户展示字体（`display-fonts.css`，只由 `portal/main.tsx` 引入）：Courier Prime 400/700（`--font-display`：大号数字、金额、Logo）与 Noto Serif SC 900（`--font-serif`：档位名）。档位名是任意中文，Noto Serif SC 照 fontsource 分成 101 片 unicode-range，浏览器只下载用到的片；都是 OFL，许可证随文件放
+  - 门户展示字体（`display-fonts.css`，只由 `customer/main.tsx` 引入）：Courier Prime 400/700（`--font-display`：大号数字、金额、Logo）与 Noto Serif SC 900（`--font-serif`：档位名）。档位名是任意中文，Noto Serif SC 照 fontsource 分成 101 片 unicode-range，浏览器只下载用到的片；都是 OFL，许可证随文件放
   - 正文字体走角色令牌 `--font-ui`：门户是系统字体栈 `--font-system`（样稿 v5），后台是 Geist `--font-sans`
 - 外框与组件只用 960 与 640 两个断点，写作 `max-width: 959px` / `639px`
 - 令牌与组件的验收在 showcase 里做（`npm run dev:showcase`，只存在于 dev）

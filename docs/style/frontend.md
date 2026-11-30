@@ -2,7 +2,7 @@
 
 这篇讲面板前端（`panel/frontend`，React + TypeScript + Vite）为什么这么写、怎么写、常见写错的样子。读者是人；AI 读的硬约束在 `panel/frontend/AGENTS.md` 和 `.agents/rules/` 下的前端规则文件，那里只写「不许什么、守卫叫什么」。同一条约定只有一个家：规则文件里已有的硬约束，这里只给链接，不复述。两边说法对不上时以代码为准，并把文档改对。
 
-- 两个入口叫「用户端」和「管理后台」（简称后台），界面和文档里不写「门户」。代码目录现在还是 `src/portal/`，改名批次 N1 会统一改成 `src/customer/`；本文写目录时用现名。叫法和代码名字的对应见 [术语表](../glossary.md)。
+- 两个入口叫「用户端」和「管理后台」（简称后台），界面和文档里不写「门户」。代码目录现在还是 `src/customer/`，改名批次 N1 会统一改成 `src/customer/`；本文写目录时用现名。叫法和代码名字的对应见 [术语表](../glossary.md)。
 - 每条约定后面的「出处」是它的家：规则文件、AGENTS.md 的小节、体现它的代码，或「朋友版合并规划」里用户定下的决定（规划第 9、10 节，下文简称「规划」）。
 - 标了 **待落地（批次）** 的是已经定了、代码里还没有的东西，由括号里的批次做出来。在它落地之前，新代码照现有写法，不要自己先造一份。批次名的含义：D1 设计令牌与两种密度，D2 Storybook 与基础组件（`HoldButton`、`DangerConfirm`、显示规范的组件和格式化函数），D3 组件合并、交互规则统一和格式化的 lint，IA1 后台信息架构，C2 删除能力，N1 改名，P3 面板核心合入。
 - 显示规范（地区、数字、时间、金额、空值、状态、列表行）单独写在 [display.md](display.md)。
@@ -17,15 +17,15 @@
 | `ui/` | 两个入口共用的基础组件，页面只从 `ui/index.ts` 引 | `frontend-ui-styles.md` |
 | `shell/` | 两个入口共用的外框底座：`runtime.tsx`（`createAppRuntime`）、登录状态、分包加载 | `frontend-core.md` |
 | `admin/` | 后台入口：外框文件在顶层，页面在 `screens/<模块>/`，后台专用组件在 `kit/` | `frontend-shells.md`、`screens-admin.md`、`screens-admin-<区>.md` |
-| `portal/` | 用户端入口：外框文件在顶层，页面在 `screens/<页面>/`，多个页面共用的在 `screens/common/`，视觉套件在 `kit/`。N1 后改名 `src/customer/` | `frontend-shells.md`、`portal-kit.md`、`screens-portal*.md` |
+| `customer/` | 用户端入口：外框文件在顶层，页面在 `screens/<页面>/`，多个页面共用的在 `screens/common/`，视觉套件在 `kit/`。N1 后改名 `src/customer/` | `frontend-shells.md`、`customer-kit.md`、`screens-customer*.md` |
 | `styles/` | 令牌（`tokens.css`、`roles.css`、`design-tokens.ts`）、字体、全局基础样式 | `frontend-ui-styles.md` |
 | `showcase/` | 令牌与组件的验收页（`npm run dev:showcase`），只在开发期存在。**待落地（D2）**：由 Storybook 取代并删除 | `frontend-ui-styles.md` |
 
-目录外还有：开发期假后端 `dev/mock/`（`frontend-mock.md`）、样稿 `dev/prototype/`（后台 `admin-v4.html`、用户端 `portal-v5.html`）、vitest 用例 `tests/`、浏览器用例 `tests/browser/`（`frontend-browser-e2e.md`）、对真实网关的冒烟 `tests/smoke/`（`frontend-smoke.md`）。
+目录外还有：开发期假后端 `dev/mock/`（`frontend-mock.md`）、样稿 `dev/prototype/`（后台 `admin-v4.html`、用户端 `customer-v5.html`）、vitest 用例 `tests/`、浏览器用例 `tests/browser/`（`frontend-browser-e2e.md`）、对真实网关的冒烟 `tests/smoke/`（`frontend-smoke.md`）。
 
 **为什么。** core 不碰组件、不持有单例，两个入口才能各建一份互不相通的令牌和查询缓存（`shell/runtime.tsx` 的 `createAppRuntime`），后台的令牌不会被用户端页面拿到。ui 不知道自己在哪个入口，两个入口的差别全部走令牌（第 4 节），组件只写一份。
 
-**页面模块内部怎么分。** schemas（zod）→ queries / api（查询键前缀）→ logic / model（纯函数，配单测）→ 组件；新逻辑放进纯函数层并补测试，组件只负责摆放。出处：`.agents/rules/screens-admin.md`「模块内分层」；例：`admin/screens/nodes/logic.ts`、`portal/screens/subs/model.ts`。
+**页面模块内部怎么分。** schemas（zod）→ queries / api（查询键前缀）→ logic / model（纯函数，配单测）→ 组件；新逻辑放进纯函数层并补测试，组件只负责摆放。出处：`.agents/rules/screens-admin.md`「模块内分层」；例：`admin/screens/nodes/logic.ts`、`customer/screens/subs/model.ts`。
 
 **待落地。**
 
@@ -34,7 +34,7 @@
 
 **常见写错。**
 
-- 用户端页面去 import `admin/` 的东西，或反过来。两边都要用的提到 `core/` 或 `ui/`（`.agents/rules/screens-portal.md`「`common/` 只放…」一条）。
+- 用户端页面去 import `admin/` 的东西，或反过来。两边都要用的提到 `core/` 或 `ui/`（`.agents/rules/screens-customer.md`「`common/` 只放…」一条）。
 - 在登录前就会加载的文件里经 `ui/index.ts`、`kit/index.ts` 汇总出口 import，把整套组件拉进首屏（`.agents/rules/frontend-shells.md`「首屏分包」）。
 
 ## 2. 组件写法
@@ -42,7 +42,7 @@
 **约定。**
 
 - 只写函数组件。props 类型和组件写在同一个文件里，名字是 `<组件>Props`，需要时和组件一起从 `index.ts` 导出（例：`ui/Button.tsx` 的 `ButtonProps`，`ui/index.ts`）。
-- 页面只从 `ui/index.ts` 引基础组件，后台页面另从 `admin/kit/index.ts`、用户端页面另从 `portal/kit/index.ts` 引套件。硬约束和「哪些不导出」见 `.agents/rules/frontend-ui-styles.md`、`screens-admin.md`「kit 组件」、`portal-kit.md`。
+- 页面只从 `ui/index.ts` 引基础组件，后台页面另从 `admin/kit/index.ts`、用户端页面另从 `customer/kit/index.ts` 引套件。硬约束和「哪些不导出」见 `.agents/rules/frontend-ui-styles.md`、`screens-admin.md`「kit 组件」、`customer-kit.md`。
 - 组件里的纯逻辑（键盘导航、定位、拆分规整）拆到同目录的 `<名字>-logic.ts` 或同名小写文件里，配单测，组件只管摆放和事件。例：`ui/select-logic.ts`（`Select` 的方向键、首字母、定位）、`admin/kit/tag-input.ts`。
 - 能用浏览器原生元素就用：弹窗、抽屉基于 `<dialog>.showModal()`，按钮是 `<button>`，提示条容器是 popover。出处：`.agents/rules/frontend-ui-styles.md`「弹层用浏览器原生能力」。
 - 渲染里不读时钟。相对时间、到期天数用 `admin/kit/useNow.ts` 的 `useNow`（eslint 的 react-hooks/purity 会拦 `Date.now()`）。
@@ -50,7 +50,7 @@
 
 **为什么。** 原生 `<dialog>` 自带焦点圈定、Esc 关闭、顶层渲染，自己用 `position: fixed` 的 div 模拟，这些都要重写一遍，而且总会漏掉一样。纯逻辑拆出来以后，键盘行为能用 vitest 测，不用起浏览器。
 
-**现状和目标的距离。** 用户端页面几乎都用 `portal/kit` 的 `Btn`，`ui/Button` 只在 ui 组件内部出现（`portal-kit.md`「按钮」一条）；页面里直接写 `<button>` 的，后台 20 个文件、用户端 27 个文件（11-30 在 dev 上数的）。规划定的方向是一套组件、两种密度：**待落地（D3）** 合并成一套基础组件，`Btn` 这类重复组件并进 `ui/`，页面不再直接写 `<button>` 拼按钮样式。
+**现状和目标的距离。** 用户端页面几乎都用 `customer/kit` 的 `Btn`，`ui/Button` 只在 ui 组件内部出现（`customer-kit.md`「按钮」一条）；页面里直接写 `<button>` 的，后台 20 个文件、用户端 27 个文件（11-30 在 dev 上数的）。规划定的方向是一套组件、两种密度：**待落地（D3）** 合并成一套基础组件，`Btn` 这类重复组件并进 `ui/`，页面不再直接写 `<button>` 拼按钮样式。
 
 **常见写错。**
 
@@ -69,16 +69,16 @@
 | hook | `use` 开头，文件名同 hook 名 | `ui/usePasswordReveal.ts`、`admin/kit/useNow.ts` |
 | 页面模块的纯函数层 | `logic.ts` 或 `model.ts` | `admin/screens/nodes/logic.ts`、`admin/screens/users/model.ts` |
 | 单测 | 小写短横线，`<名字>.test.ts(x)`，和被测文件放一起；跨模块、核对假后端的放 `tests/` | `ui/select-logic.test.ts`、`tests/mock-admin-nodes.test.ts`。现有的 `ui/Modal.test.tsx` 是例外，不必改 |
-| 浏览器用例 | `tests/browser/<场景>.spec.ts` | `tests/browser/portal-buy.spec.ts` |
+| 浏览器用例 | `tests/browser/<场景>.spec.ts` | `tests/browser/customer-buy.spec.ts` |
 | story | `<组件>.stories.tsx`，和组件放一起 | **待落地（D2）** |
 | 查询键 | 数组，第一段是入口（`'admin'` / `'portal'`），第二段是模块 | `['admin', 'palette', 'users', term]`（`admin/entity-search.ts`） |
-| zod schema | `<对象>Schema` | `core/api.ts` 的错误信封、`portal/queries.ts` 的 `commissionSchema` |
+| zod schema | `<对象>Schema` | `core/api.ts` 的错误信封、`customer/queries.ts` 的 `commissionSchema` |
 
-**常见写错。** 给同一个接口另起一个查询键。用户端同一接口同一查询键，外框和页面经 `select` 取自己的部分（`.agents/rules/screens-portal.md`、`frontend-shells.md`「外框与页面共用同一个查询键」）。
+**常见写错。** 给同一个接口另起一个查询键。用户端同一接口同一查询键，外框和页面经 `select` 取自己的部分（`.agents/rules/screens-customer.md`、`frontend-shells.md`「外框与页面共用同一个查询键」）。
 
 ## 4. 样式
 
-**硬约束在规则文件里，这里不复述：** 只用 CSS Modules 和令牌、不写色值、`style` 属性只给真正动态的尺寸、断点只有 960 和 640（写作 `max-width: 959px` / `639px`）、颜色令牌四处同源、字体只用随包自带的文件，见 `.agents/rules/frontend-ui-styles.md`；用户端样稿令牌对照、减少动效见 `portal-kit.md`；不许内联样式和运行时注入 `<style>`（CSP）见 `panel/frontend/AGENTS.md`。
+**硬约束在规则文件里，这里不复述：** 只用 CSS Modules 和令牌、不写色值、`style` 属性只给真正动态的尺寸、断点只有 960 和 640（写作 `max-width: 959px` / `639px`）、颜色令牌四处同源、字体只用随包自带的文件，见 `.agents/rules/frontend-ui-styles.md`；用户端样稿令牌对照、减少动效见 `customer-kit.md`；不许内联样式和运行时注入 `<style>`（CSP）见 `panel/frontend/AGENTS.md`。
 
 **为什么只用令牌。** 用户端主题只覆盖颜色令牌（`COLOR_TOKENS` 同时是主题的白名单），深色模式也是换一组令牌。页面里写死一个 `#fff`，深色模式和换主题就在那一处失效。字号、间距、圆角不进主题，免得换主题让排版走样。
 
@@ -98,19 +98,19 @@
 
 **字体。** 已定（规划第 1 节）：两个入口统一成 Geist 加系统中文字体，删掉用户端的展示字体。现状是后台正文用 Geist，用户端正文用系统字体栈、数字和档位名另有展示字体（`styles/display-fonts.css`）。**待落地（P3 第 8 步或 D1）**。
 
-**图标。** 用 Hugeicons Pro（已定，规划第 1 节第 8 条），只经 npm 包在构建时引入，不把 SVG 路径抄进仓库（`.agents/rules/portal-kit.md`「图标语义名」）。用户端在 `portal/kit/icons.ts` 先登记语义名再用，后台模块图标在 `admin/nav-icons.ts`，ui 自己的几枚在 `ui/icons.tsx`。
+**图标。** 用 Hugeicons Pro（已定，规划第 1 节第 8 条），只经 npm 包在构建时引入，不把 SVG 路径抄进仓库（`.agents/rules/customer-kit.md`「图标语义名」）。用户端在 `customer/kit/icons.ts` 先登记语义名再用，后台模块图标在 `admin/nav-icons.ts`，ui 自己的几枚在 `ui/icons.tsx`。
 
 **机器怎么守。** 现在只有 `tests/tokens.test.ts` 的 "ui/%s only references declared custom properties"，只管 `ui/*.module.css`。**待落地（D3）**：加 stylelint，禁止 `src/` 里（`styles/` 除外）写色值和 px 字号。
 
 **常见写错。**
 
-- 把样稿里的 `#fff` 照抄进来。用 `--surface`，白字用 `--on-brand`（`portal-kit.md`「令牌对照」）。
+- 把样稿里的 `#fff` 照抄进来。用 `--surface`，白字用 `--on-brand`（`customer-kit.md`「令牌对照」）。
 - 为了让一个页面好看去覆盖 `Tag`、`Switch` 这类共用组件的颜色和尺寸（`screens-admin.md`「共用组件」）。
 - 动效不处理 `prefers-reduced-motion: reduce`。
 
 ## 5. 数据
 
-**硬约束在规则文件里：** 只经 `core/api.ts` 发请求、路径只写相对的 `v1/...`（`panel/frontend/AGENTS.md`）；401、刷新、重试、幂等键、SSE、令牌只在内存（`frontend-core.md`）；zod schema 按 Go 的实际编码写严（`screens-admin.md`、`screens-portal.md`）；假后端照 Go 写（`frontend-mock.md`）。
+**硬约束在规则文件里：** 只经 `core/api.ts` 发请求、路径只写相对的 `v1/...`（`panel/frontend/AGENTS.md`）；401、刷新、重试、幂等键、SSE、令牌只在内存（`frontend-core.md`）；zod schema 按 Go 的实际编码写严（`screens-admin.md`、`screens-customer.md`）；假后端照 Go 写（`frontend-mock.md`）。
 
 **怎么写。**
 
@@ -176,11 +176,11 @@
 **约定。**
 
 - 能用原生元素就用（第 2 节）。原生 `<button>`、`<dialog>`、`<time>` 自带的键盘和读屏行为，自己用 div 拼不出来。
-- 每个能操作的东西都有名字：`IconButton` 的 `label` 必填；`SearchField` 必须给 `aria-label`（`screens-admin.md`「共用组件」）；用户端 `kit` 的 `Icon` 没有 `label` 时 `aria-hidden`，有就是 `role="img"`（`portal-kit.md` 组件表）。
+- 每个能操作的东西都有名字：`IconButton` 的 `label` 必填；`SearchField` 必须给 `aria-label`（`screens-admin.md`「共用组件」）；用户端 `kit` 的 `Icon` 没有 `label` 时 `aria-hidden`，有就是 `role="img"`（`customer-kit.md` 组件表）。
 - 键盘能走完主流程。现成的做法：`FilterTabs` 是 radiogroup 加可移动的 tabindex，`Segmented` 方向键可用，`Select` 是自绘 listbox（方向键、首字母），`admin/kit` 的 `RowList` 整行可点时 Enter / 空格也能触发，`RadioCards` 方向键跳过禁用项。
 - 状态不能只靠颜色：一律「圆点或色块 + 文字」（`admin/kit` 的 `StatusDot`、`ui/Tag` 都带文字；display.md「状态」）。
 - 加载、提示要让读屏知道：`QueryView` 的加载区是 `role="status"`，`Button` 转圈时带 `aria-busy`。
-- 动效在 `prefers-reduced-motion: reduce` 下关掉（`portal-kit.md`「令牌对照」末尾）。
+- 动效在 `prefers-reduced-motion: reduce` 下关掉（`customer-kit.md`「令牌对照」末尾）。
 - 文字对比度达标：后台 `--text-3` 的取值就是按「对比度够正文小字」选的（`frontend-ui-styles.md`）。
 
 **为什么。** 浏览器用例按角色和可见文字选元素（`.agents/rules/frontend-browser-e2e.md`），所以无障碍名称同时也是测试的入口：`<nav aria-label="主导航">` 改了，浏览器用例就找不到导航（`frontend-shells.md`）。名字写对了，读屏能用，测试也稳。
@@ -196,7 +196,7 @@
 
 **约定。**
 
-- 两个入口叫「用户端」「管理后台」；对象的叫法和代码名字的对应见 [术语表](../glossary.md)。用户端有一份禁用词（不出现「订阅」「客户端」「门户」等），清单和例外在 `.agents/rules/screens-portal.md`「叫法」，守卫是 `tests/mock-portal-wording.test.ts`。后台页面帮助里不出现「门户」，守卫是 `admin/admin.test.ts`。
+- 两个入口叫「用户端」「管理后台」；对象的叫法和代码名字的对应见 [术语表](../glossary.md)。用户端有一份禁用词（不出现「订阅」「客户端」「门户」等），清单和例外在 `.agents/rules/screens-customer.md`「叫法」，守卫是 `tests/mock-customer-wording.test.ts`。后台页面帮助里不出现「门户」，守卫是 `admin/admin.test.ts`。
 - 后台的页面级说明只放页头的「?」帮助（`admin/page-help.ts` 的 `PAGE_HELP`），不写在页面里；字段旁的就地提示不受此限（`frontend-shells.md`）。
 - 确认按钮的文字写动作的结果，如「按住删除」（规划「长按确认」），不写笼统的「确定」。
 - 中文和数字、单位之间空一格：「3 分钟」「38 天后到期」「1.80 TB」（`core/format.ts` 的现有输出就是这样）。
@@ -209,7 +209,7 @@
 
 - 本地检查和要等的 CI 见 verify skill（`.agents/skills/verify/SKILL.md`）；`make frontend-check` 跑 lint、typecheck、vitest 和两次构建。前端依赖里的 Hugeicons Pro 走私有源，orb 里没有令牌时 `npm ci` 会失败，那时以 CI（`panel-frontend.yml`）为准（根 `AGENTS.md`「开发环境」）。
 - 页面要看渲染结果：在 Amp 的 orb 里 `amp orb services ensure` 起两个入口的假后端（`.amp/services.yaml`），用 agent-browser 截图。功能通不通用 flow-walk skill，新手看不看得懂用 ux-review skill。截图至少覆盖 375 和 1280 两个宽度、浅色和深色（规划「要重做或补全的页面」末尾）。
-- 购买路径的页面文字或结构改了，同改 `tests/browser`（`screens-portal.md`）。
+- 购买路径的页面文字或结构改了，同改 `tests/browser`（`screens-customer.md`）。
 
 ## 本文没写的
 

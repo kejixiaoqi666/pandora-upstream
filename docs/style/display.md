@@ -102,7 +102,7 @@
 **怎么写。**
 
 - **待落地（D2）**：`formatPercent`、`Percent` 组件。现在 `core/format.ts` 里没有通用的百分比函数。
-- 管理员配置的费率不是占比，按配置的精度原样显示：`trimPercent` 把后端两位小数的串去掉多余的 0（「2.50」→「2.5」），用在支付手续费上（`admin/screens/billing/model.ts`、`portal/screens/common/fee.ts`）。取整规则不套到费率上，否则 2.5% 的手续费会显示成 3%。
+- 管理员配置的费率不是占比，按配置的精度原样显示：`trimPercent` 把后端两位小数的串去掉多余的 0（「2.50」→「2.5」），用在支付手续费上（`admin/screens/billing/model.ts`、`customer/screens/common/fee.ts`）。取整规则不套到费率上，否则 2.5% 的手续费会显示成 3%。
 
 ## 容量、流量
 
@@ -122,7 +122,7 @@
 
 - 现有函数：`formatDateTime`（`core/format.ts`，浏览器本地时区，「2026-09-24 08:30」）和 `relativeTime`。`relativeTime` 现在的口径来自 10-16 设计稿：写「N 分钟」「N 小时」，不带「前」，超过一天就给「MM-DD」，和上面的规则不同。**待落地（D2）**：按规则改它，并做 `Time` 组件，输出 `<time datetime="…">`，悬停显示带时区的完整时间。改之前先查调用方，实时动态等地方是照设计稿写的。
 - 相对时间要随时间走：后台用 `admin/kit/useNow.ts` 的 `useNow`，不在渲染里调 `Date.now()`。
-- 用户端的日期按用量接口回的切日时区显示（`portal/screens/common/traffic.ts` 的 `formatDate`），和用量柱同一口径（`.agents/rules/screens-portal.md`「日期显示」）。
+- 用户端的日期按用量接口回的切日时区显示（`customer/screens/common/traffic.ts` 的 `formatDate`），和用量柱同一口径（`.agents/rules/screens-customer.md`「日期显示」）。
 
 ## 金额
 

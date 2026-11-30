@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { encodeQr } from '../../src/portal/screens/common/qr.ts'
+import { encodeQr } from '../../src/customer/screens/common/qr.ts'
 import type { AnonContext, MockApp, MockUser } from './types.ts'
 import { rgbPng } from './ticket-images.ts'
 

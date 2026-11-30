@@ -15,7 +15,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/money"
 )
 
-// 金额一律整数分；JSON 形状对照前端 zod（portal/screens/common/orders.ts、quote-schema.ts）。
+// 金额一律整数分；JSON 形状对照前端 zod（customer/screens/common/orders.ts、quote-schema.ts）。
 
 // cents 把元换成分，记下第一处换算错误（金额超出 2 位小数是程序错误，对外 500）。
 type cents struct{ err error }

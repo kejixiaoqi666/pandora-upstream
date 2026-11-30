@@ -121,7 +121,7 @@ export const SUB_STATUS_VIEW: Record<SubStatus, { label: string; tone: Tone }> =
 
 /**
  * 库里 5 个状态 → 与用户端同一套叫法（用户端把超时未付归进「已取消」、结果写「超时未支付，已自动取消」，
- * `portal/screens/common/orders.ts` 的 `orderResult`）；后台要分得清，超时那种写「超时取消」
+ * `customer/screens/common/orders.ts` 的 `orderResult`）；后台要分得清，超时那种写「超时取消」
  * （订单页「已取消」筛选同样含 cancelled 与 expired；表格状态列只有 80px、标签不换行，所以不写长的「已取消（超时未支付）」）
  */
 export const ORDER_STATUS_VIEW: Record<OrderStatus, { label: string; tone: Tone }> = {
@@ -133,7 +133,7 @@ export const ORDER_STATUS_VIEW: Record<OrderStatus, { label: string; tone: Tone 
 }
 
 /**
- * 余额流水的类型中文名：与用户端钱包 `portal/screens/wallet/model.ts` 的 LEDGER 逐条一致（守卫在 model.test.ts），
+ * 余额流水的类型中文名：与用户端钱包 `customer/screens/wallet/model.ts` 的 LEDGER 逐条一致（守卫在 model.test.ts），
  * 客服对着用户的截图能认出是哪一笔；认不出的按正负写「余额入账 / 余额支出」，同用户端
  */
 const BALANCE_KIND_LABELS: Readonly<Record<string, string>> = {

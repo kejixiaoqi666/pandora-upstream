@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { ApiClient } from '../../src/core/api'
 import { extendedSchema, userDetailSchema } from '../../src/admin/screens/users/api'
-import { linksSchema } from '../../src/portal/screens/common/subscriptions'
+import { linksSchema } from '../../src/customer/screens/common/subscriptions'
 import { lastHeaders, pageClient, record, state } from './harness'
 
 // ============================================================================

@@ -689,6 +689,6 @@ systemctl enable --now pandora-backup.timer
 4. CDN 代理与 9443：正文写「只解析、不开 CDN 代理，节点连面板的 9443 不能走 CDN」，是按「节点 gRPC 直连面板、不经 nginx」（README「端口」）推断的，仓库没写。
 5. 服务器卡片接入后的文字「已接入：新建节点或把节点绑到这台，节点上线时这台自动投入服务」（`panel/frontend/src/admin/screens/nodes/infra.ts:103`）；安装弹窗里写的是「服务器卡片显示「已接入」后」（`InstallModal.tsx:61`）。
 6. 测试账号「钱包 › 充值 › 其他 1 元」能走通：充值最少 1 元，渠道最低付款额缺省 1.00。没有实测；易支付等渠道自己可能还有最低金额。
-7. 付款页手机主按钮「打开支付宝付款」（`panel/frontend/src/portal/screens/common/PayFlow.tsx:311` 注释）：其他渠道的文字没逐一核对。
+7. 付款页手机主按钮「打开支付宝付款」（`panel/frontend/src/customer/screens/common/PayFlow.tsx:311` 注释）：其他渠道的文字没逐一核对。
 8. 时区下拉的选项文字「中国 · 上海（Asia/Shanghai） UTC+8」（`panel/frontend/src/admin/screens/content/logic.ts:373`、`:407`），正文只写了「中国 · 上海」。
 9. 上线节点时池没绑套餐会多出一条提醒：文字由后端 `activationWarnings` 给、前端 `activationHint` 改写（`NodeOps.tsx:43`），正文没有逐字写。

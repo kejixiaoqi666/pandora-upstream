@@ -45,8 +45,8 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
    | 读的频率 | 做法 | 先例 |
    |---|---|---|
    | 低频（下单前、后台页面、任务里偶尔读） | 每次现查库，不加缓存 | `PurchaseLimits`（「改了下一单即生效」） |
-   | 高频（每个请求、订阅拉取、入口页） | 进程内快照 + **提交后同步失效** + 30 秒 TTL 兜底别的进程 | 站点 → appearance 的 PageMeta；订阅附加设置 → subscription 拉取快照；首页 → `app/portal_home.go` |
-   | 只需要知道「变过没有」 | 代号计数，提交后加一 | `signupGen` → `app/portal_csp.go` |
+   | 高频（每个请求、订阅拉取、入口页） | 进程内快照 + **提交后同步失效** + 30 秒 TTL 兜底别的进程 | 站点 → appearance 的 PageMeta；订阅附加设置 → subscription 拉取快照；首页 → `app/customer_home.go` |
+   | 只需要知道「变过没有」 | 代号计数，提交后加一 | `signupGen` → `app/customer_csp.go` |
 
    高频这一档的接法（`148a3481` 是完整先例）：
    - settings 的 `listeners.go` 加 `XChangeListener interface{ XChanged() }`、`UseXChangeListener`，`Service` 加字段，`MissingPorts` 加一项（漏装配启动就报）；
@@ -77,7 +77,7 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 19. **表单逻辑**放纯函数文件（`content/homeForm.ts`、`billing/model.ts` 先例）并写 vitest：上限常量注明「与后端 `<文件>` 一致」；前端校验文案、`fields` 键与后端同字同键；部分更新的组只提交改了的键，没改不发请求；数字输入存原文，清空不悄悄变成 0。
 20. **页面**：放在这项设置所属业务的页面里（购买限制在订单页头的弹窗、首页卡在「主题与插槽」），不新开「设置」大页。`useMutation` 成功后 toast + `invalidateQueries`，失败交 `useFailure` 把 `fields` 落到字段上。重新认证不用自己写：接口回 403 `reauth_required` 时 api 客户端会弹框并重放。密钥输入框留空 = 不改，另给一个明确的「清除」动作发 `""`，已设置时显示「已设置」不显示值。
 21. **page-help**：`src/admin/page-help.ts` 对应 `模块:页签` 加一条 `{ term, text }`，写清这项管什么、缺省是什么、**多久生效**（「保存后立即生效」只在确实提交后同步失效时写；只靠 TTL 的写「约 30 秒内生效」）。`admin.test.ts` 核对键落在真实页面上。
-22. **假后端**：`panel/frontend/dev/mock/admin/<模块>.ts` 加同形状的 GET / POST，校验文案与 `fields` 键照 Go，POST 先 `if (!ctx.requireReauth()) return`；门户能看到的值，门户假后端（`dev/mock/portal/`）同步。`tests/mock-admin-<模块>.test.ts` 加「与后端同规则」的用例（`mock-admin-content.test.ts` 的首页一段先例）。
+22. **假后端**：`panel/frontend/dev/mock/admin/<模块>.ts` 加同形状的 GET / POST，校验文案与 `fields` 键照 Go，POST 先 `if (!ctx.requireReauth()) return`；门户能看到的值，门户假后端（`dev/mock/customer/`）同步。`tests/mock-admin-<模块>.test.ts` 加「与后端同规则」的用例（`mock-admin-content.test.ts` 的首页一段先例）。
 23. **冒烟读表**：新 GET 加进 `tests/smoke/admin.smoke.ts`（schema 从页面模块导入，见 `frontend-smoke.md`）；写接口要在真栈上验的加进 `writes.smoke.ts`。
 
 ## 四、文档与规则

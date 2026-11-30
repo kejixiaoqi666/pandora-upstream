@@ -84,7 +84,8 @@ export default defineConfig(({ mode, command }) => {
   const entry: Entry = mode
   const apiTarget = process.env.PANDORA_API
   return {
-    root: here(`./src/${entry}`),
+    // 源码目录已挪到 src/customer；mode 名随下一个提交改成 customer
+    root: here(`./src/${entry === 'portal' ? 'customer' : entry}`),
     // 后台挂在 nginx 高熵前缀后面，入口与资源一律相对引用
     base: './',
     publicDir: false,

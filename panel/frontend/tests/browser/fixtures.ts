@@ -55,7 +55,7 @@ export async function openAdmin(browser: Browser): Promise<Page> {
   return page
 }
 
-/** 门户按导航与地址前往：页面之间的约定地址见 .agents/rules/screens-portal.md */
+/** 门户按导航与地址前往：页面之间的约定地址见 .agents/rules/screens-customer.md */
 export async function go(page: Page, hash: string): Promise<void> {
   await page.goto(`/#${hash}`)
 }

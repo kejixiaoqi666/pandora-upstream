@@ -9,7 +9,7 @@ import viteConfig, { themeBootFileName } from '../vite.config'
 
 const source = readFileSync(new URL('../src/core/theme-boot.js', import.meta.url), 'utf8')
 // appearance.ts 依赖 React 与运行时，这个（node 侧的）测试不 import 它，按源码文本核对键名
-const appearanceSource = readFileSync(new URL('../src/portal/appearance.ts', import.meta.url), 'utf8')
+const appearanceSource = readFileSync(new URL('../src/customer/appearance.ts', import.meta.url), 'utf8')
 const APPEARANCE_CACHE_KEY = 'pandora-portal-appearance'
 
 function run(

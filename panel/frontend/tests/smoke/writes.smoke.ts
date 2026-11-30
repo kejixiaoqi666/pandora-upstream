@@ -15,8 +15,8 @@ import { switchesResponse, switchSaved } from '../../src/admin/screens/security/
 import { templatesResponse, templateSaved } from '../../src/admin/screens/system/schemas'
 import { okSchema as ticketOk, ticketDetailSchema } from '../../src/admin/screens/tickets/api'
 import { adjustedSchema } from '../../src/admin/screens/users/api'
-import { linksSchema } from '../../src/portal/screens/common/subscriptions'
-import { NOTIFICATION_LIMIT, notificationSchema } from '../../src/portal/screens/messages/api'
+import { linksSchema } from '../../src/customer/screens/common/subscriptions'
+import { NOTIFICATION_LIMIT, notificationSchema } from '../../src/customer/screens/messages/api'
 import { lastHeaders, pageClient, record, state } from './harness'
 
 const s = state.seed

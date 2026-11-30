@@ -6,10 +6,10 @@ import { ADMIN_MODULES } from './mock/admin/index.ts'
 import { readSharedSiteName, readSharedTheme } from './mock/appearance-share.ts'
 import { pickAdminEvent } from './mock/admin/events.ts'
 import { adminWritesEnabled, onSwitchChanged } from './mock/admin/security.ts'
-import { MOCK_SITE } from './mock/portal/fixtures.ts'
-import { dropSeededDevices } from './mock/portal/account.ts'
-import { PORTAL_MODULES } from './mock/portal/index.ts'
-import { effectiveRegistrationMode, patchPortalSignup, portalSignup } from './mock/portal/signup.ts'
+import { MOCK_SITE } from './mock/customer/fixtures.ts'
+import { dropSeededDevices } from './mock/customer/account.ts'
+import { PORTAL_MODULES } from './mock/customer/index.ts'
+import { effectiveRegistrationMode, patchPortalSignup, portalSignup } from './mock/customer/signup.ts'
 import { consumeQuickLogin } from './mock/quick-login.ts'
 import { allowMailLinkSend, consumeMailLink, issueMailLink, lastMailLink } from './mock/mail-link.ts'
 import { consumeChallenge, issueChallenge, meTwoFactor, seedTwoFactor, tryChallenge, twoFactorEnabled, verifySecondFactor } from './mock/two-factor.ts'
@@ -19,7 +19,7 @@ import { findRoute, matchPattern, type AnonContext, type Json, type MockApp, typ
 // 形状以 panel/internal/module/*/handler 的 Go 处理器为准。这里只放外壳接口与共用设施：
 // 会话、幂等表、错误信封；模块接口写在 mock/<入口>/<模块>.ts，
 // 一个模块一个文件、各自维护。先外壳、后模块，未匹配的 v1/ 一律 404 信封。
-// POST /__mock/portal-signup 改门户的注册方式、邮箱验证、降级开关等（dev/mock/portal/signup.ts），缺省与 Go 一致。
+// POST /__mock/portal-signup 改门户的注册方式、邮箱验证、降级开关等（dev/mock/customer/signup.ts），缺省与 Go 一致。
 // ---------------------------------------------------------------------------
 export const MOCK_ACCOUNTS = {
   admin: { email: 'admin@example.test', password: 'pandora-dev-pass' },

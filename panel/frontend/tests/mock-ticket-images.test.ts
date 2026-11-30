@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { demoPng } from '../dev/mock/ticket-images'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { ticketDetailSchema as adminDetailSchema } from '../src/admin/screens/tickets/api'
-import { ticketDetailSchema } from '../src/portal/screens/tickets/api'
+import { ticketDetailSchema } from '../src/customer/screens/tickets/api'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 // 工单图片的假后端：形状过前端 zod，上传 → 建单 / 回复挂上 → 下载原字节 → 关单后 404，与 Go 同口径

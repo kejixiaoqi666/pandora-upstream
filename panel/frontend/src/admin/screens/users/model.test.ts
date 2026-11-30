@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ledgerLabel } from '../../../portal/screens/wallet/model'
+import { ledgerLabel } from '../../../customer/screens/wallet/model'
 import { extendedSchema, revealedSchema, rotatedSchema, userDetailSchema, usersSchema } from './api'
 import { balanceEntryNote } from './ledger'
 import {

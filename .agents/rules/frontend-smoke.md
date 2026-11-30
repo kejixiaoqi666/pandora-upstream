@@ -10,7 +10,7 @@ globs:
   - `vitest.config.ts` 只收 `*.smoke.ts`，默认的 `*.test.ts` 收不到这里
   - 要在 orb 里跑，先 `panel/deploy/run-smoke-stack.sh up panel <状态目录>`（要 Docker），再 `node tests/smoke/seed.ts <状态目录>`，然后带上 `SMOKE_STATE` 跑 `npx vitest run -c tests/smoke/vitest.config.ts`
 - 读表里的 schema 是从页面模块导入的
-  - 页面改了 GET 调用，或者改名、移动了导出的 schema，都要同步 `admin.smoke.ts` / `portal.smoke.ts`
+  - 页面改了 GET 调用，或者改名、移动了导出的 schema，都要同步 `admin.smoke.ts` / `customer.smoke.ts`
   - 冒烟的类型检查（`npx tsc -p tests/smoke/tsconfig.json`）只在 `panel-smoke.yml` 里跑，`npm run typecheck` 不覆盖它（`tsconfig.node.json` 排除了 tests/smoke）
 - 发现响应形状与页面 schema 不一致时只报告，不在冒烟里放宽断言，也不为了冒烟放宽 Go 的校验
 - 输入只从状态目录读（`smoke.env`、`seed.json`），不写任何真实部署的值
