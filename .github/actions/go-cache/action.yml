@@ -2,8 +2,9 @@ name: Go build and module cache
 description: >-
   缓存 GOCACHE 与 GOMODCACHE。替代 setup-go 自带的缓存（它只认完整键，go.sum 或 Go 版本一变就整份冷编）：
   键是 名字 + Go 版本 + 依赖文件的哈希，没有完全命中时按名字前缀退回最近一份（Go 的构建缓存按内容寻址，
-  旧缓存里没变的依赖照样能用）。只有 push 写缓存，PR 只读：PR 的缓存只给它自己的 merge 引用用，
-  写进去只会把 10 GB 配额挤满、把 main 的缓存挤掉。调用前先 setup-go 并设 cache: false。
+  旧缓存里没变的依赖照样能用）。只有 main 写缓存，dev、功能分支与 PR 只读：别的引用写的缓存只有它自己读得到，
+  main 的缓存所有分支都读得到；各分支各写一份会把仓库 10 GB 的配额挤满、把 main 的缓存挤掉。
+  调用前先 setup-go 并设 cache: false。
 
 inputs:
   name:
@@ -33,7 +34,7 @@ runs:
           echo "gocache=$(go env GOCACHE)"
           echo "gomodcache=$(go env GOMODCACHE)"
         } >> "$GITHUB_OUTPUT"
-    - if: github.event_name == 'pull_request'
+    - if: github.ref != 'refs/heads/main'
       uses: actions/cache/restore@v6
       with:
         key: ${{ steps.key.outputs.key }}
@@ -41,7 +42,7 @@ runs:
         path: |
           ${{ steps.key.outputs.gocache }}
           ${{ steps.key.outputs.gomodcache }}
-    - if: github.event_name != 'pull_request'
+    - if: github.ref == 'refs/heads/main'
       uses: actions/cache@v6
       with:
         key: ${{ steps.key.outputs.key }}

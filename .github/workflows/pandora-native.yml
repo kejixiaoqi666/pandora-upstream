@@ -138,6 +138,12 @@ jobs:
         with:
           go-version-file: pdnd/go.mod
           cache: false
+      # 每组目标平台的编译与 vet 产物各一份
+      - uses: ./.github/actions/go-cache
+        with:
+          name: pdnd-cross-${{ strategy.job-index }}
+          files: |
+            pdnd/go.sum
       - name: Cross-platform build and vet
         # 发布只出 linux/amd64、linux/arm64；这里钉住别的平台至少编得过、vet 过，防平台专属
         # 代码回退（w12quic review-r6 J2：udprecv 用了 linux/386 没有的 SYS_RECVFROM）。
