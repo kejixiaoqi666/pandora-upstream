@@ -88,7 +88,7 @@ CI 只以 GitHub Actions 为准。
 
 新加不需要数据库和 root 的部署桩测试，补进 panel-deploy.yml 里两处 `tests=(...)` 清单；新加 e2e 脚本，补进 panel-newstack.yml 对应步骤的 `for s in …`。
 
-路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。仓库不设必需检查：只有 gitleaks.yml 每次都跑，其余都按路径过滤，被跳过的必需检查会一直挂着，既卡 PR，也卡往 `main` 的快进推送（现在不走 PR）。以后要设，得先加一个总是运行的汇总 job 当必需检查。
+路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。分支规则集 `protect-main-dev` 只管 `dev`、`main` 禁止强制推送和删除，不设必需检查：只有 gitleaks.yml 每次都跑，其余都按路径过滤，被跳过的必需检查会一直挂着，既卡 PR，也卡往 `main` 的快进推送（现在不走 PR）。以后要设，得先加一个总是运行的汇总 job 当必需检查。
 
 取消旧 run：各 workflow 的 `concurrency` 让同一分支或 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；main 按提交分组，不取消。dependabot 分支只跑 PR 那份 run，不跑 push。
 

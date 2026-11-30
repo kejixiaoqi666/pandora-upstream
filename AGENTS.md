@@ -66,6 +66,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
   - **工作分支**（`<类型>/<短名>`，类型用 feat、fix、docs、ci、chore；一个任务一条，从最新的 `origin/dev` 切）：开发都在这里做。自己的工作分支完全放开，提交、推送、改写历史、强制推送、删分支都不用问用户。别的线程的工作分支和 `dependabot/**` 不动。
   - **`dev`**（开发主线）：工作分支通过本地检查、推上去 CI 全绿后，自己合进 `dev`，不用问，做完在回复里说明；合进去以后等到 `dev` 上这次推送的 CI 结论才算完成。`dev` 只往前加：禁止强制推送、改写历史、删除，没有例外，也不是问了就能做（几个线程同时往 `dev` 推，强推会冲掉别人的提交）。
   - **`main`**（最终版本，发版只在 `main` 上打标签）：把 `dev` 合进或推到 `main`、打标签、发 Release 都先问用户（release skill）。`dev` 上 CI 全绿也不自动合进 `main`；一次同意只管说到的那些提交，不延伸到之后的。`main` 同样禁止强制推送和删除。
+  - `dev`、`main` 的禁止强制推送和删除由 GitHub 规则兜底：规则集 `protect-main-dev`，没有例外名单，对管理员和 Amp 同样生效，工作分支不在规则里。往这两个分支的推送被远端拒绝时不想办法绕，fetch、rebase 后再用普通推送。
 - panel 与 pdnd 是两个独立的 Go module：面板是 `github.com/aegispanel/aegis`，pdnd 沿用旧名 `github.com/aegispanel/nodeagent`。
 - 全仓库用 LF，只有 `*.ps1` 用 CRLF（`.gitattributes`）。
 - 只删注释、不改行为的全仓批量提交，登记在 `.git-blame-ignore-revs`。
