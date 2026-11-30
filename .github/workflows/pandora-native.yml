@@ -6,26 +6,24 @@ on:
     # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
     branches-ignore: ["dependabot/**"]
     paths:
+      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi 与生成它的 proto；面板这边只有协议对照
+      # （check_native_panel_parity.py）读的 protocol 目录。面板前端与内嵌契约归 panel-smoke.yml
       - "pdnd/**"
       - "nodeapi/**"
+      - "proto/**"
       - "panel/internal/module/node/protocol/**"
-      - "panel/web/**"
-      - "panel/frontend/**"
-      - "panel/internal/pkg/webapp/**"
-      - "panel/Makefile"
       - ".github/workflows/pandora-native.yml"
       - ".github/scripts/deadcode.sh"
       - ".github/scripts/pdnd-race-shard.sh"
       - "!**/*.md"
   pull_request:
     paths:
+      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi 与生成它的 proto；面板这边只有协议对照
+      # （check_native_panel_parity.py）读的 protocol 目录。面板前端与内嵌契约归 panel-smoke.yml
       - "pdnd/**"
       - "nodeapi/**"
+      - "proto/**"
       - "panel/internal/module/node/protocol/**"
-      - "panel/web/**"
-      - "panel/frontend/**"
-      - "panel/internal/pkg/webapp/**"
-      - "panel/Makefile"
       - ".github/workflows/pandora-native.yml"
       - ".github/scripts/deadcode.sh"
       - ".github/scripts/pdnd-race-shard.sh"
@@ -47,58 +45,6 @@ defaults:
     shell: bash
 
 jobs:
-  panel-frontend:
-    name: Panel frontend lint, typecheck, tests, build and embed
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: panel/frontend
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: panel/frontend/package-lock.json
-          # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
-          registry-url: https://npm.collectui.pro/
-          scope: '@hugeicons-pro'
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: panel/go.mod
-          # 只编 web 与 webapp 两个小包的测试，不开缓存：写进面板构建共用的键反而让别的 job 缺编译产物
-          cache: false
-      # 仓库里提交的是占位页：先按占位入口跑一遍内嵌契约，下面同步真产物后再跑一遍
-      - name: Embedded frontend contracts (placeholder entry)
-        working-directory: panel
-        run: go test -mod=readonly ./web/ ./internal/pkg/webapp/
-      - name: Install locked dependencies
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
-        run: npm ci
-      - name: Lint
-        run: npm run lint
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Unit tests
-        run: npm test
-      - name: Build both entries
-        run: npm run build
-      # 只同步上一步的产物（frontend-embed 会再 npm ci + build 一遍）
-      - name: Sync the real build into web/{admin,portal} for go:embed
-        working-directory: panel
-        run: make frontend-sync
-      - name: Real build is embeddable and served at the gateway root
-        working-directory: panel
-        run: |
-          # 占位页还在就说明同步没生效，app_test 会退回只查入口的宽松分支。
-          # 不写成 `! grep`：bash -e 对取反命令不生效，非末行的 `! grep` 命中也不会让步骤失败
-          if grep -l pandora-placeholder web/admin/index.html web/portal/index.html; then
-            echo "placeholder entry still embedded after frontend-embed" >&2
-            exit 1
-          fi
-          go test -mod=readonly ./web/ ./internal/pkg/webapp/
-
   pdnd-lint:
     name: pdnd lint (golangci-lint + deadcode) and protocol parity
     runs-on: ubuntu-latest
@@ -313,6 +259,10 @@ jobs:
 
   linux-arm64-runtime:
     name: Native ARM64 race (${{ matrix.shard }})
+    # ARM64 只在要进 main 时跑全：推 main、指向 main 的 PR 与手动触发（发版打标签的提交已在 main 上跑全）。dev 的日常推送与指向 dev 的 PR
+    # 只跑 x64（ARM64 runner 少、排队长）；main 按提交分组不取消，所以合进 main 的每个提交都完整跑过 ARM64
+    if: >-
+      github.ref == 'refs/heads/main' || github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
     # GitHub documents ubuntu-24.04-arm as a public-preview ARM64 hosted VM.
     # This job is intentionally native execution, not a cross-compile check.
     runs-on: ubuntu-24.04-arm

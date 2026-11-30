@@ -28,11 +28,8 @@ on:
       - "pdnd/go.mod"
       - "pdnd/go.sum"
       - "panel/Makefile"
-      - "panel/frontend/src/**"
-      - "panel/frontend/tests/smoke/**"
-      - "panel/frontend/tests/browser/**"
-      - "panel/frontend/package.json"
-      - "panel/frontend/package-lock.json"
+      # 前端整个目录：frontend-checks 的 lint（含 knip）与单测看全部源码、配置与假后端
+      - "panel/frontend/**"
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
       - "!**/*.md"
@@ -50,11 +47,8 @@ on:
       - "pdnd/go.mod"
       - "pdnd/go.sum"
       - "panel/Makefile"
-      - "panel/frontend/src/**"
-      - "panel/frontend/tests/smoke/**"
-      - "panel/frontend/tests/browser/**"
-      - "panel/frontend/package.json"
-      - "panel/frontend/package-lock.json"
+      # 前端整个目录：frontend-checks 的 lint（含 knip）与单测看全部源码、配置与假后端
+      - "panel/frontend/**"
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
       - "!**/*.md"
@@ -72,6 +66,35 @@ defaults:
     shell: bash
 
 jobs:
+  # 前端的 lint（eslint + knip）、类型检查与单测（原在 pandora-native.yml）。只要 Node，不装 Go、不拉 Go 缓存；
+  # 构建与嵌入由下面的 smoke job 做（它本来就要构建真产物），不在这里再构建一遍
+  frontend-checks:
+    name: Panel frontend lint, typecheck and unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: panel/frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: panel/frontend/package-lock.json
+          # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
+          registry-url: https://npm.collectui.pro/
+          scope: '@hugeicons-pro'
+      - name: Install locked dependencies
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+
   smoke:
     name: pandora under the frontend schemas
     runs-on: ubuntu-latest
@@ -93,12 +116,24 @@ jobs:
           # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
           registry-url: https://npm.collectui.pro/
           scope: '@hugeicons-pro'
-      # pandora serve 嵌入真前端产物（frontend-embed 里的 npm ci 装好的 node_modules 下面的种子、vitest、Playwright 接着用）（同 make frontend-embed，发布包也这么做）：门户在 public、后台在 admin 根上，
+      # pandora serve 嵌入真前端产物（同 make frontend-embed，发布包也这么做）：门户在 public、后台在 admin 根上，
+      # frontend-embed 里 npm ci 装好的 node_modules 下面的种子、vitest、Playwright 接着用。
       # 浏览器测试点的就是它。仓库里只有占位页，所以必须在起栈编译 pandora 之前构建
       - name: Embed the real frontend
         env:
           NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
         run: make -C panel frontend-embed
+      # 真产物嵌进 web/ 之后的内嵌契约（占位入口那一遍随 panel-newstack.yml 的 go test ./... 跑）
+      - name: Real build is embeddable and served at the gateway root
+        working-directory: panel
+        run: |
+          # 占位页还在就说明同步没生效，app_test 会退回只查入口的宽松分支。
+          # 不写成 `! grep`：bash -e 对取反命令不生效，非末行的 `! grep` 命中也不会让步骤失败
+          if grep -l pandora-placeholder web/admin/index.html web/portal/index.html; then
+            echo "placeholder entry still embedded after frontend-embed" >&2
+            exit 1
+          fi
+          go test -mod=readonly ./web/ ./internal/pkg/webapp/
       - name: Start the stack
         id: stack
         run: bash panel/deploy/run-smoke-stack.sh up panel "$RUNNER_TEMP/smoke"
