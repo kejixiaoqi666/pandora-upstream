@@ -170,3 +170,47 @@ func (r *Repo) ExpireNodeGrantByID(ctx context.Context, id uuid.UUID, now time.T
 	res := r.d.Conn(ctx).Exec("UPDATE node_grants SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'active'", now, id)
 	return res.RowsAffected == 1, res.Error
 }
+
+// NodeGrantsActiveOnNode 是这个节点上还没收回的授权（status = active，含到期未翻状态的），按 id 升序，不加锁。
+// 删节点时用：先按它算退款，记完账再一并收回、核对收回的就是算过的这些。永不为 nil。
+func (r *Repo) NodeGrantsActiveOnNode(ctx context.Context, nodeID uuid.UUID) ([]model.NodeGrant, error) {
+	var out []model.NodeGrant
+	if err := r.d.Conn(ctx).Raw(`SELECT * FROM node_grants WHERE node_id = ? AND status = 'active' ORDER BY id`, nodeID).Scan(&out).Error; err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []model.NodeGrant{}
+	}
+	return out, nil
+}
+
+// RevokeNodeGrantsOnNode 把这个节点上还没收回的授权全部收回，返回收回了的行。
+func (r *Repo) RevokeNodeGrantsOnNode(ctx context.Context, nodeID uuid.UUID, now time.Time) ([]model.NodeGrant, error) {
+	var out []model.NodeGrant
+	err := r.d.Conn(ctx).Raw(`
+		UPDATE node_grants SET status = 'revoked', revoked_at = ?, updated_at = ?
+		 WHERE node_id = ? AND status = 'active'
+		RETURNING *`, now, now, nodeID).Scan(&out).Error
+	return out, err
+}
+
+// NodeGrantPriorEnds 是每个用户在这个节点上已结束的授权最晚的结束时刻（收回的取收回时刻，到期的取到期时刻）：
+// 之后的购买单才属于他现在这条有效授权（ApplyNodePurchase 只在没有未到期的有效授权时新开一条）。走 node_grants_node_idx。
+func (r *Repo) NodeGrantPriorEnds(ctx context.Context, nodeID uuid.UUID) (map[uuid.UUID]time.Time, error) {
+	var rows []struct {
+		UserID uuid.UUID
+		Ended  time.Time
+	}
+	err := r.d.Conn(ctx).Raw(`
+		SELECT user_id, max(coalesce(revoked_at, expires_at, updated_at)) AS ended
+		  FROM node_grants WHERE node_id = ? AND status <> 'active'
+		 GROUP BY user_id`, nodeID).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]time.Time, len(rows))
+	for _, row := range rows {
+		out[row.UserID] = row.Ended
+	}
+	return out, nil
+}

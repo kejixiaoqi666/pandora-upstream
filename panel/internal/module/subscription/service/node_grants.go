@@ -72,6 +72,8 @@ type NodeGrant struct {
 	CreatedBy *uuid.UUID
 	CreatedAt time.Time
 	RevokedAt *time.Time
+	// OrderID 是来源为 order 的授权最近一次购买或续费的订单
+	OrderID *uuid.UUID
 }
 
 // NodeGrantInput 是新增授权的入参。ExpiresAt 为 nil 表示长期有效；备注最多 200 字。
@@ -117,7 +119,7 @@ func nodeGrantView(g model.NodeGrant, nodeName string, emails map[uuid.UUID]stri
 	return NodeGrant{
 		ID: g.ID, NodeID: g.NodeID, NodeName: nodeName, UserID: g.UserID, UserEmail: emails[g.UserID],
 		SubscriptionID: g.SubscriptionID, Source: g.Source, Status: g.Status, Effective: eff, ExpiresAt: g.ExpiresAt, Note: g.Note,
-		CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt, RevokedAt: g.RevokedAt,
+		CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt, RevokedAt: g.RevokedAt, OrderID: g.OrderID,
 	}
 }
 

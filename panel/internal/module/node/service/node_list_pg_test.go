@@ -77,7 +77,7 @@ func TestQueryNodesFilters(t *testing.T) {
 	srv := e.server(t, ctx, "list-b")
 	draft := e.ssNode(t, ctx, srv.ID, "draft", 22011)
 	gone := e.ssNode(t, ctx, srv.ID, "gone", 22012)
-	if _, err := e.svc.RetireNode(ctx, gone.ID, gone.RowVersion, ""); err != nil {
+	if _, err := e.svc.retireNodeForTest(ctx, gone.ID, gone.RowVersion, ""); err != nil {
 		t.Fatal(err)
 	}
 

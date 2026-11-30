@@ -20,7 +20,7 @@ globs:
 ## 下发纪元（Redis）
 - 会影响名单的写：事务里 `MarkUsersChanged`；会影响节点配置文档的写：`MarkConfigChanged`（`service/epoch.go`）。提交后 `INCR node:users_epoch` / `node:config_epoch` 并 `PUBLISH node:changed`；丢通知时 `EpochPoll`（缺省 5s）与 `FullResync`（缺省 15s）兜底（`service/session.go`）。
 - 订阅侧影响名单的事实经 `SubscriptionsChanged` 直接 bump，不经过 `MarkUsersChanged` 登记（`epoch.go`）。
-- 改协议/端口/路由/退役等具体入口以代码里是否调 `MarkConfigChanged` / `MarkUsersChanged` 为准；`PatchNode`（事务内主体是 `patchNodeTx`，批量修改复用它）只在 `protocolChanged` 时推配置纪元、换池推名单纪元、超限标记变了两个都推，每次都 `MarkLinesChanged`（`service/nodes.go`）。
+- 改协议/端口/路由/删除等具体入口以代码里是否调 `MarkConfigChanged` / `MarkUsersChanged` 为准；`PatchNode`（事务内主体是 `patchNodeTx`，批量修改复用它）只在 `protocolChanged` 时推配置纪元、换池推名单纪元、超限标记变了两个都推，每次都 `MarkLinesChanged`（`service/nodes.go`）。
 - 只影响订阅线路、不影响节点端配置与名单的写（中转、标签、倍率）用 `MarkLinesChanged`：提交后只清本进程的线路缓存，不推纪元（`epoch.go`）。
 
 ## 名单与线路资格
@@ -107,6 +107,14 @@ globs:
 - 库里 `bootstrap_tokens_guard`（迁移 00037）对 DELETE 只放行同一类行，30 天写死在函数体里：改保留期要同时改 `BootstrapTokenRetentionDays` 并另写迁移改函数。
 - 截止时刻在库里按 `now()` 算（`make_interval`），不用进程时钟，免得面板时钟快于库时被 guard 拒掉整批。
 - 删掉之后再拿这枚令牌来登记，拒绝原因从 `token_expired` 变成 `token_unknown`（行已不在）；面板与节点端都不该依赖这两个原因的区别。
+
+## 删节点、删服务器（C2，规划第 5 节）
+- 后台只有「删除」，没有单独的退役动作（`POST /nodes/:id/retire` 与 `RetireNode` 已删，审计动作 `node.retire` 不再写）。`DeleteNode`（`service/nodes_lifecycle.go`）任何状态都能删：没退役的在同一事务里先转 retired（撤链路、推名单与配置纪元），再软删（库里 `nodes_deleted_shape` 要求删的是 retired）。
+- 预检（`service/delete_preview.go`，只读）：
+  - `GET /nodes/:id/delete-preview`：在线人数（只提示，不挡删，第 37 项）；删后会没有在役节点、且绑着在用套餐的权限组与套餐名；会断的链式组（`entry` 整组断、`landing` 某个成员断）；会下架的在售节点商品、会退款的人数与合计（整数分）、只作废不退的人数。
+  - `GET /servers/:id/delete-preview`：名下每个节点的名称、协议、去向（`retire` 在役的下线、`unbind` 草稿与已停用的解绑留作配置），以及这些节点在线人数之和。
+- 单独卖的这个节点经 `NodeSales` 端口（app 适配到 order 的 `PreviewNodeSales` / `WindDownNodeSales`，`internal/app/node_sales_adapters.go`）：删节点请求带 `expected_refund`（分，预检的 `refund_total` 原样放回），order 在删除事务里重算，对不上回 409 带新数；一致就下架商品、退款、收回授权。退款口径见 `module-order.md`「删节点时的节点授权退款」。审计 `node.delete` 带 `archived_products`、`refund_users`、`refund_total`、`void_only_users`。
+- 用例 `TestNodeDeletePreviewPG`；测试要退役节点用 `retireNodeForTest`（`service/retire_helpers_pg_test.go`）。
 
 ## 删权限组
 - `DeletePool`（`service/pools.go`）：锁池行 → 没有未删节点 → catalog `PoolUsage` 的 `Plans`（只算草稿与在售套餐）为 0 → 调 catalog `ReleaseArchivedPoolBindings` 删掉归档套餐对这个池的绑定 → 删池；审计 `node_pool.deleted` 带 `released_archived_plans`。归档套餐的绑定不挡删池（用户 2026-10-16 定）；不推纪元（能删的池已没有在役节点）。node 只经 `Catalog` 端口调，不碰 `plan_node_pools`。

@@ -143,7 +143,7 @@ func TestNodePatchSecretsAndPool(t *testing.T) {
 	active, _ = e.svc.GetAdminNode(ctx, active.ID)
 	_, err = e.svc.PatchNode(ctx, active.ID, NodePatch{RowVersion: active.RowVersion, PoolIDs: &[]uuid.UUID{}})
 	_ = invWantCode(t, err, errs.ValidationFailed)
-	retired, err := e.svc.RetireNode(ctx, active.ID, active.RowVersion, "")
+	retired, err := e.svc.retireNodeForTest(ctx, active.ID, active.RowVersion, "")
 	if err != nil {
 		t.Fatal(err)
 	}

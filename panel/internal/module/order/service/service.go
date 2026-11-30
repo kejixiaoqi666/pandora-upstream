@@ -55,6 +55,9 @@ type Catalog interface {
 	NodeProduct(ctx context.Context, id uuid.UUID) (catalogsvc.NodeProduct, error)
 	NodeProductOffer(ctx context.Context, priceID uuid.UUID, lock bool) (catalogsvc.NodeOffer, error)
 	NodeProductArchived(ctx context.Context, productID uuid.UUID) (bool, error)
+	// 删节点（node_sales.go）：这个节点的商品，删除事务里把在售的一次下架
+	NodeProductsOfNode(ctx context.Context, nodeID uuid.UUID) ([]catalogsvc.NodeProductRef, error)
+	ArchiveNodeProductsOfNode(ctx context.Context, nodeID uuid.UUID) (int, error)
 }
 
 // Ledger 是 ledger service 用到的面。
@@ -116,6 +119,10 @@ type Subscriptions interface {
 	LockReseller(ctx context.Context, id, owner uuid.UUID) (subsvc.Subscription, error)
 	// ResellerDestroy 停掉 owner 名下的一份分销订阅（退款由 order 在同一事务里记）
 	ResellerDestroy(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) error
+	// 删节点（node_sales.go）：节点上没收回的授权、每人上一条授权结束的时刻、一并收回
+	NodeGrantsOnNode(ctx context.Context, nodeID uuid.UUID) ([]subsvc.NodeGrant, error)
+	NodeGrantPriorEnds(ctx context.Context, nodeID uuid.UUID) (map[uuid.UUID]time.Time, error)
+	RevokeNodeGrantsOnNode(ctx context.Context, nodeID uuid.UUID, nodeName string) ([]subsvc.NodeGrant, error)
 }
 
 // Payments 是 payment service 用到的面。
@@ -151,25 +158,26 @@ type auditWriter interface {
 
 // Service 是 order 模块对外的业务入口；同时实现 paymentsvc.Settler。
 type Service struct {
-	repo     *repo.Repo
-	tx       txRunner
-	events   webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
-	catalog  Catalog
-	ledger   Ledger
-	promo    Promo
-	subs     Subscriptions
-	payments Payments
-	users    Users
-	idem     idempotency
-	audit    auditWriter
-	hook     PaidHook           // UsePaidHook 注入，可为 nil
-	limits   PurchaseLimits     // UsePurchaseLimits 注入；nil 时不限（测试）
-	switches FeatureSwitches    // UseSwitches 注入（feature_release.go）；nil 时发布开关按打开（测试）
-	pending  PendingNotifier    // UsePendingNotifier 注入（manual_notify.go）
-	alerts   paymentsvc.Alerter // UseAlerts 注入（node_refund.go）：单买节点履约为空退款后记告警中心
-	refunds  CommissionRefunds  // UseCommissionRefunds 注入（node_refund.go）：退款后把这单的佣金转复核
-	now      func() time.Time
-	rt       *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
+	repo       *repo.Repo
+	tx         txRunner
+	events     webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
+	catalog    Catalog
+	ledger     Ledger
+	promo      Promo
+	subs       Subscriptions
+	payments   Payments
+	users      Users
+	idem       idempotency
+	audit      auditWriter
+	hook       PaidHook           // UsePaidHook 注入，可为 nil
+	limits     PurchaseLimits     // UsePurchaseLimits 注入；nil 时不限（测试）
+	switches   FeatureSwitches    // UseSwitches 注入（feature_release.go）；nil 时发布开关按打开（测试）
+	pending    PendingNotifier    // UsePendingNotifier 注入（manual_notify.go）
+	alerts     paymentsvc.Alerter // UseAlerts 注入（node_refund.go）：单买节点履约为空退款后记告警中心
+	refunds    CommissionRefunds  // UseCommissionRefunds 注入（node_refund.go）：退款后把这单的佣金转复核
+	nodeRefund NodeRefundNotifier // UseNodeRefundNotifier 注入（node_sales.go）；nil 时不通知（测试）
+	now        func() time.Time
+	rt         *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
 }
 
 var _ paymentsvc.Settler = (*Service)(nil)
@@ -264,6 +272,7 @@ func (s *Service) MissingPorts() []string {
 		{"PendingNotifier", s.pending != nil},
 		{"Alerter", s.alerts != nil},
 		{"CommissionRefunds", s.refunds != nil},
+		{"NodeRefundNotifier", s.nodeRefund != nil},
 		{"WebhookEvents", s.events != nil},
 		{"Realtime", s.rt != nil},
 	} {

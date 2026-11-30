@@ -216,7 +216,7 @@ func TestRebindActivePG(t *testing.T) {
 	e.ssNode(t, ctx, srv.ID, "reuse", 23009)
 
 	// 退役后不能再绑
-	retired, err := e.svc.RetireNode(ctx, active.ID, got.RowVersion, "")
+	retired, err := e.svc.retireNodeForTest(ctx, active.ID, got.RowVersion, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -88,9 +88,18 @@ globs:
   - 其余（含永久但限流量、不限流量但有天数）：与换套餐同一份折算（`prorationCredit`，剩余时间与剩余流量取少）。永久限流量的按剩余流量比折，用光就退 0，不能靠 7 天全额退反复刷。
   用例 `TestResellerDestroyRefund`、`TestResellerDestroyOneTimeFlatWindow`（注入时钟：永久不限流量的第 3 天、7 天内、正好 7 天、刚过 7 天、待激活；永久限流量用光、没用；不限流量有天数；限流量有天数）。销毁不看分销总开关 `reseller.enabled`。
 - 销毁前的预估（`PreviewResellerDestroy`，用户端 `GET /v1/me/reseller/subscriptions/:id/destroy-preview`）：分销中心的销毁按钮与确认弹窗要写明按哪种规则退、预计退多少（用户 11-30 定）。只读、不加锁；归属与拦截同销毁（只给 active 的分销商、只看自己名下的分销订阅，别人的回 NotFound，已销毁过的回「已经终止过了」，挂着未完成的续费或变更单回 `ErrOpenChange`，预估不给一个退不了的金额）。返回 `rule`（`flat_window` = 激活后 7 天内全退、之后不退；`prorated` = 按用量折算）、`refund`（整数分，与销毁同一个 `resellerDestroyRefund`，不另算）、`activation_pending`（客户还没用过，原数退回）、`window_remaining_seconds`（只有 `flat_window` 有，handler 向上取整到秒：大于 0 就还能全额退，不会出现「剩 0 秒却全额退」；过了 7 天是 0，待激活是整 7 天；`prorated` 为 null）。页面文案：`flat_window` 写「激活后 7 天内全退，之后不退」并显示剩余天数，`prorated` 写「按用量折算」（页面在 U 批次做）。用例在 `TestResellerDestroyOneTimeFlatWindow` 里每种先预估再销毁，核对预估等于实退；`TestResellerDestroyPreviewOpenChange`（未完成的单）、reseller handler 的 `TestDestroyPreviewWindowSecondsRoundUp`（取整）。
+- 删节点时的节点授权退款（C2，规划第 5 节；用户 11-30 定，待拍板清单第 32–34 项；`service/node_sales.go`、`repo/node_refund.go`）：node 删节点经 `NodeSales` 端口调 `PreviewNodeSales`（预检，只读不加锁）与 `WindDownNodeSales`（加入删节点的事务），两者同一份 `nodeSales` 算法。
+  - 只退订单买的、还有效、有到期时间的授权；后台送的（`source = admin`）与永久授权只作废不退（`VoidOnly` 计数）。
+  - 退多少（`grantRefund`）：只看这个用户在这个节点上上一条授权结束（`NodeGrantPriorEnds`）之后履约的节点购买单，按履约先后首尾相接排时段（续费接在上一段后面），每张单 `实付 × 剩余天数 ÷ 总天数`（实付 = `max(subtotal − discount − waived, 0)`，`money.MulRatio` 截到分），逐单相加；剩余天数向上取整（当天删全额退），不超过授权到期。
+  - 删除带上预检看到的合计（`expected_refund`，分），服务端重算不等回 409，`fields` 带 `reason = refund_changed`（`ReasonRefundChanged`）与新的 `refund_total`（分）、`refund_users`，什么都不改。
+  - 一致时同一事务里：catalog 下架这个节点的商品 → 每条授权记 `node_grant_refund`（借 平台收入 main / 贷 用户余额，来源 `node_grant` + 授权 id，迁移 00190 进 kind 与来源的 CHECK）→ 经 `NodeRefundNotifier`（app 装配给 notify，模板 `node.grant_refunded`，00191）写站内信 → subscription `RevokeNodeGrantsOnNode` 收回，并核对收回的正是算钱时读到的那些（期间有人续费或新买就整笔回滚 409，让管理员重看预检）。
+  - 锁序：节点行 → 商品行（下架的 UPDATE）→ 科目（记账）→ 授权（收回）；先不加锁读授权算钱，不先锁授权：节点购买结算是「订单 → 商品（共享锁）→ 平台科目 → 订阅 → 授权」，先锁授权会反序互等。结算读商品是否下架（catalog `NodeProductArchived`）用 FOR SHARE 持到提交，与删节点的下架互斥：结算先到，删节点等它提交后核对授权变了回 409；删节点先到，结算读到已下架、钱转余额。不加这把锁时，结算可能在删除提交后给已删的节点开出授权。
+  - 佣金不追回：与 `plan_change_refund`、`reseller_refund` 一样，节点单计提过的佣金照旧（第 33 项「照现有套餐退款的做法办」）。
+  - 用例 `TestNodeSalesRefundPG`（当天、第 10 天、最后一天、两次续费、后台送的、预检合计等于实记、合计不对 409 不改数据、重复收尾只退一次）、`TestNodeSalesRefundOnlyCurrentGrantPG`。
 - 优惠券（promo）：
   - 流量重置单不收券（用户 10-14 定）：rejection `ErrCouponNotForReset`「流量重置不能使用优惠码」由 order 对重置单直接回，promo 的 `apply` 不认订单种类。
   - 用户端的券试算接口 `POST /coupons/preview` 10-21 删掉（用户端金额全走 `v1/me/checkout/quote`）；promo 的 `CatalogReader` 只剩 `MissingPlans`。
+  - 删券（`service/delete.go`，`DELETE /coupons/:id`、预检 `GET /coupons/:id/delete-preview`；C2，待拍板清单第 39 项）：在保存点里试删，没被订单或核销记录引用的物理删除（`coupon_plans` 级联）；外键拦下的软删：`deleted_at` / `deleted_by`（迁移 00187）并停用，订单与核销明细照常显示原代码，软删的券仍占着券码。预检用同一条 DELETE 试删再撤回，返回删除方式、核销记录数与其中仍有效的数。列表 `deleted=1` 只列已删除的，带删除时间与删除人邮箱。已删除的券不能再改、不能再删（`ErrCouponDeleted`）。
 - 数据巡检的只读检查（report:integrity 每 30 分钟调，规则见 `module-report-audit.md`「数据巡检」）：SQL 在各自的 `repo/integrity.go`，service 包一层 `integrity.FromRows`，返回违例数 + 至多 5 个样例 id（新的在前）。
   - ledger（`service/integrity.go`）：`CheckDrift`（科目余额缓存 ≠ 全部分录合计，全表按科目聚合一遍；后台概览的 `ledger_drift_accounts` 也取它）、`CheckHolds`（`user_balance_hold` 科目余额 ≠ 该用户 `held` 冻结行合计，样例是用户 id）。
   - order：`CheckPaidUnfulfilled`（提交后还停在 `paid`）、`CheckReservations`（held 预留挂在非待付单上，或待付单的预留不是 held）、`UnsettledAmong`（给 payment / commission 那两项核订单状态，数组以文本字面量传）。

@@ -1022,19 +1022,6 @@ export const nodes: MockModule = {
       })
     },
 
-    'POST /v1/nodes/:id/retire': async (ctx) => {
-      const body = await ctx.body()
-      if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-      await ctx.idempotent('node_retire', () => {
-        const n = findNode(ctx.params.id)
-        if (!n) return notFound('节点不存在')
-        if (body.row_version !== n.row_version) return conflict(n)
-        if (n.serving_status === 'retired') return err(409, 'conflict', '节点已经退役')
-        n.serving_status = 'retired'
-        touch(n)
-        return { status: 200, body: adminNode(n) }
-      })
-    },
     'POST /v1/nodes/:id/revoke-identity': (ctx) => {
       const n = findNode(ctx.params.id)
       if (!n) return reply(ctx, notFound())

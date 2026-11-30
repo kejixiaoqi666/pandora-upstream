@@ -419,6 +419,9 @@ func buildServices(r *runtime) (*services, error) {
 	// 后台「调整」表单里的备注是属主账号的后台备注（表归 identity）
 	subSvc.UseAdminNotes(identitySvc)
 	orderSvc.UsePendingNotifier(orderPendingNotifier{n: notifySvc})
+	// 删节点：节点商品下架、授权作废并按剩余天数退到余额，退了款通知用户（C2）
+	nodeSvc.UseNodeSales(nodeSales{o: orderSvc})
+	orderSvc.UseNodeRefundNotifier(orderNodeRefundNotifier{n: notifySvc})
 	auditSvc.UseResourceLabeler(supportsvc.ResourceTicket, supportSvc.TicketLabels)
 
 	// 通知：扫描与公告定向要读用户、套餐、订阅，支付成功通知读最近履约的订单；Telegram webhook 地址由主域名拼出

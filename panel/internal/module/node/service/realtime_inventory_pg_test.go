@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 )
 
@@ -45,7 +47,7 @@ func TestRealtimeNodeCreateAndRetire(t *testing.T) {
 		"table": "nodes", "op": "INSERT", "id": n.ID.String(),
 	})
 
-	_, err := e.svc.RetireNode(ctx, n.ID, n.RowVersion, "")
+	_, err := e.svc.retireNodeForTest(ctx, n.ID, n.RowVersion, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +71,7 @@ func TestRealtimeNodeDelete(t *testing.T) {
 		"table": "nodes", "op": "INSERT", "id": draft.ID.String(),
 	})
 
-	if err := e.svc.DeleteNode(ctx, draft.ID, draft.RowVersion, "建错了"); err != nil {
+	if err := e.svc.DeleteNode(ctx, draft.ID, draft.RowVersion, "建错了", decimal.Zero); err != nil {
 		t.Fatal(err)
 	}
 	spy.expect(t, realtime.ChannelAdmin(), realtime.TopicNodes, map[string]any{

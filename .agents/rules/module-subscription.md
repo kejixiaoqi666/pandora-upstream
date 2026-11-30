@@ -101,3 +101,4 @@ globs:
 
 ## 数据巡检（2026-10-20）
 - `service/integrity.go` / `repo/integrity.go`：`CheckExpireOverdue`（到期早于 now − `IntegrityGrace`（10 分钟）仍 active，走 `subscriptions_active_end_idx`）与 `CheckCloseOverdue`（expired、`renewal_closed_at` 为空、到期早于 now − `RenewalWindow` − 宽限，走 `subscriptions_expired_open_idx`），由 report:integrity 每 30 分钟调（规则见 `module-report-audit.md`「数据巡检」）。改到期扫描 `subscription:expire` 的节奏或单轮上限时，同步宽限与运维手册第 16 章。
+- 删节点时的授权（C2，`service/node_grant_delete.go`，只由 order 的 `WindDownNodeSales` 在删节点事务里调）：`NodeGrantsOnNode`（没收回的，含到期未翻状态的，不加锁）给算退款用；`NodeGrantPriorEnds` 给每个用户上一条已结束授权的结束时刻（之后履约的购买单才属于现在这条）；`RevokeNodeGrantsOnNode` 一条 UPDATE 收回这个节点上全部没收回的授权，每条审计 `node.grant_revoke`（`reason = node_deleted`），提交后推名单纪元，返回收回的行供 order 核对与算钱时读到的一致。`NodeGrant` 视图带 `OrderID`。

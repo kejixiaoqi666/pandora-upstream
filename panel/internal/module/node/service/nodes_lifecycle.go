@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"go.uber.org/zap"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
@@ -284,55 +285,11 @@ func (s *Service) activationWarnings(ctx context.Context, poolIDs []uuid.UUID) [
 	return []string{nodePoolUnboundWarning}
 }
 
-// RetireNode 退役一个节点（不可逆）：同机端口随之释放。
-func (s *Service) RetireNode(ctx context.Context, id uuid.UUID, rowVersion int64, reason string) (AdminNode, error) {
-	reason, err := nodeValidateReason(reason)
-	if err != nil {
-		return AdminNode{}, err
-	}
-	if rowVersion <= 0 {
-		return AdminNode{}, inventoryInvalid("row_version", nodeRowVersionHint)
-	}
-	err = s.tx.Do(ctx, func(ctx context.Context) error {
-		n, err := s.nodeLockForWrite(ctx, id, rowVersion)
-		if err != nil {
-			return err
-		}
-		if n.ServingStatus == NodeRetired {
-			return inventoryConflict("节点已经退役")
-		}
-		if !CanNodeTransition(n.ServingStatus, NodeRetired) {
-			return inventoryConflict("节点处于「" + statusLabel(nodeStatusLabels, n.ServingStatus) + "」，不能退役")
-		}
-		ok, err := s.repo.SetNodeServing(ctx, id, n.ServingStatus, rowVersion, NodeRetired)
-		if err != nil {
-			return nodeWriteErr(err, nodeInt(n.ServerPort), nodeStr(n.ListenL4))
-		}
-		if !ok {
-			return nodeVersionConflict(n.RowVersion)
-		}
-		s.nodeChanged(ctx, realtime.OpUpdate, id)
-		if err := s.nodeAudit(ctx, "node.retire", id, map[string]any{
-			"serving_status_before": n.ServingStatus, "reason": reason,
-		}); err != nil {
-			return err
-		}
-		if err := s.releaseChainLinksOfLanding(ctx, id); err != nil {
-			return err
-		}
-		s.MarkUsersChanged(ctx)
-		s.MarkConfigChanged(ctx)
-		return nil
-	})
-	if err != nil {
-		return AdminNode{}, err
-	}
-	return s.GetAdminNode(ctx, id)
-}
-
-// DeleteNode 删除节点（用户 2026-11-28 定，照 Xboard：在役、停用的也能直接删，不用先退役）。是软删：流量与指标按节点留档；
-// 库里 nodes_deleted_shape 要求删掉的必须是 retired，所以没退役的先在同一事务里转 retired（同 RetireNode：撤链路、推名单与配置纪元）。
-func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64, reason string) error {
+// DeleteNode 删除节点（用户 2026-11-28 定，照 Xboard：在役、停用的也能直接删，不用先退役；界面不再有单独的退役）。是软删：流量与指标按节点留档；
+// 库里 nodes_deleted_shape 要求删掉的必须是 retired，所以没退役的先在同一事务里转 retired（撤链路、推名单与配置纪元）。
+// 单独卖的这个节点在同一事务里收尾（NodeSales）：商品下架、授权作废，用订单买的按剩余天数退到余额；
+// expectedRefund 是管理员在预检里看到的退款合计，重算对不上回 409 带新数（有人在线只在预检里提示，不挡删除）。
+func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64, reason string, expectedRefund decimal.Decimal) error {
 	if rowVersion <= 0 {
 		return inventoryInvalid("row_version", nodeRowVersionHint)
 	}
@@ -344,6 +301,12 @@ func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64
 		n, err := s.nodeLockForWrite(ctx, id, rowVersion)
 		if err != nil {
 			return err
+		}
+		var refund NodeSalesImpact
+		if s.sales != nil {
+			if refund, err = s.sales.WindDownNodeSales(ctx, id, displayOrName(n), expectedRefund); err != nil {
+				return err
+			}
 		}
 		version := rowVersion
 		switch n.ServingStatus {
@@ -378,6 +341,8 @@ func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64
 		s.nodeChanged(ctx, realtime.OpDelete, id)
 		return s.nodeAudit(ctx, "node.delete", id, map[string]any{
 			"name": n.Name, "serving_status_before": n.ServingStatus, "reason": reason,
+			"archived_products": refund.ActiveProducts, "refund_users": refund.RefundUsers,
+			"refund_total": refund.RefundTotal.StringFixed(2), "void_only_users": refund.VoidOnlyUsers,
 		})
 	})
 }

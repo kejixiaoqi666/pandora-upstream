@@ -212,7 +212,7 @@ func TestChainLinkReleasedWithLandingPG(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := e.svc.RetireNode(ctx, l1.ID, l1.RowVersion, "测试退役"); err != nil {
+	if _, err := e.svc.retireNodeForTest(ctx, l1.ID, l1.RowVersion, "测试退役"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.svc.GetAdminNode(ctx, *m1.LinkNodeID); err == nil {

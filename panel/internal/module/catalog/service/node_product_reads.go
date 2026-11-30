@@ -205,8 +205,10 @@ func (s *Service) NodeProductOffer(ctx context.Context, priceID uuid.UUID, lock 
 
 // NodeProductArchived 报告商品此刻是否已下架（付款时判断：下架前下的待付单到账后不开通，钱转余额）。
 // 商品不存在、节点不能卖了都当作已下架。
+// 共享锁持到结算事务结束：删节点在同一事务里下架商品（UPDATE）会等它，结算要么先完成（删节点核对授权时发现变了回 409），
+// 要么等删节点提交后读到已下架、钱转余额；不加锁时结算读完「在售」后仍可能在删除提交后给已删的节点开出授权。
 func (s *Service) NodeProductArchived(ctx context.Context, productID uuid.UUID) (bool, error) {
-	p, ok, err := s.repo.NodeProductByID(ctx, productID, repo.NoLock)
+	p, ok, err := s.repo.NodeProductByID(ctx, productID, repo.ForShare)
 	if err != nil {
 		return false, err
 	}

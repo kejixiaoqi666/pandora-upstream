@@ -126,14 +126,11 @@ type nodeCopyRequest struct {
 	Name string `json:"name"`
 }
 
-type nodeRetireRequest struct {
-	RowVersion int64  `json:"row_version"`
-	Reason     string `json:"reason"`
-}
-
+// nodeDeleteRequest：expected_refund 是预检里看到的退款合计（分），服务端重算对不上回 409；没有退款时可省略。
 type nodeDeleteRequest struct {
-	RowVersion int64  `json:"row_version"`
-	Reason     string `json:"reason"`
+	RowVersion     int64  `json:"row_version"`
+	Reason         string `json:"reason"`
+	ExpectedRefund int64  `json:"expected_refund"`
 }
 
 // nodeParseOptionalID 解析请求体里可空的 uuid 字段：空串返回 nil，格式不对回 422。

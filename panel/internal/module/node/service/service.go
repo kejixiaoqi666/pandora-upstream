@@ -46,7 +46,9 @@ type Service struct {
 
 	// 目录与用户组的读写面（pools_ports.go 的 UseCatalog、UseUserGroups、UseVersionsInUse）
 	// grants 是名单与订阅线路读的有效独立节点授权（grant_nodes.go 的 UseNodeGrants）
-	grants  NodeGrants
+	grants NodeGrants
+	// sales 是删节点时下架节点商品、作废并退款授权（delete_preview.go 的 UseNodeSales，实现在 order）
+	sales   NodeSales
 	catalog Catalog
 	groups  UserGroups
 	inUse   VersionsInUse
@@ -121,6 +123,7 @@ func (s *Service) MissingPorts() []string {
 	}{
 		{"Catalog", s.catalog != nil},
 		{"NodeGrants", s.grants != nil},
+		{"NodeSales", s.sales != nil},
 		{"UserGroups", s.groups != nil},
 		{"VersionsInUse", s.inUse != nil},
 		{"IdemCompleter", s.idem != nil},

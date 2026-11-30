@@ -1,0 +1,119 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	"github.com/aegispanel/aegis/internal/pkg/errs"
+)
+
+// fakeSales 记下删除时收到的退款合计；合计不是 want 就回 409（真实现由 order 重算，见 order 的 TestNodeSalesRefundPG）。
+type fakeSales struct {
+	impact   NodeSalesImpact
+	gotNames []string
+}
+
+func (f *fakeSales) PreviewNodeSales(context.Context, uuid.UUID) (NodeSalesImpact, error) {
+	return f.impact, nil
+}
+
+func (f *fakeSales) WindDownNodeSales(_ context.Context, _ uuid.UUID, name string, expected decimal.Decimal) (NodeSalesImpact, error) {
+	if !expected.Equal(f.impact.RefundTotal) {
+		return NodeSalesImpact{}, errs.Newf(errs.Conflict, "退款金额变了")
+	}
+	f.gotNames = append(f.gotNames, name)
+	return f.impact, nil
+}
+
+// TestNodeDeletePreviewPG：预检列出的风险与删掉之后的实际一致——只空掉绑着套餐的组、断掉做入口与落地的链；
+// 退款合计带错时删不掉，带对了删掉；服务器预检分清会下线与会解绑的节点。
+func TestNodeDeletePreviewPG(t *testing.T) {
+	e, cat, ctx := newInvListEnv(t)
+	sales := &fakeSales{impact: NodeSalesImpact{ActiveProducts: []string{"专线商品"}, RefundUsers: 2, RefundTotal: decimal.RequireFromString("12.34"), VoidOnlyUsers: 1}}
+	e.svc.UseNodeSales(sales)
+
+	_, a := invActiveNode(t, e, ctx, "dp-a", "a", 24001)
+	srvB, b := invActiveNode(t, e, ctx, "dp-b", "b", 24002)
+	draft := e.ssNode(t, ctx, srvB.ID, "draft", 24003)
+
+	solo, shared, noPlan := e.pool(t, ctx, "active"), e.pool(t, ctx, "active"), e.pool(t, ctx, "active")
+	cat.plans[solo] = []string{"月付套餐"}
+	cat.unbound[noPlan] = true
+	for _, m := range [][2]uuid.UUID{{a.ID, solo}, {a.ID, shared}, {a.ID, noPlan}, {b.ID, shared}} {
+		if err := e.exec(ctx, `INSERT INTO node_pool_members (node_id, pool_id) VALUES (?, ?)`, m[0], m[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var entryGroup, landingGroup uuid.UUID
+	if err := e.row(ctx, `INSERT INTO chain_groups (name, entry_node_id) VALUES (?, ?) RETURNING id`, e.name("cg-entry"), a.ID).Scan(&entryGroup); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.row(ctx, `INSERT INTO chain_groups (name, entry_node_id) VALUES (?, ?) RETURNING id`, e.name("cg-land"), b.ID).Scan(&landingGroup); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.exec(ctx, `INSERT INTO chain_members (group_id, code, landing_node_id) VALUES (?, 1, ?)`, landingGroup, a.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := e.svc.PreviewNodeDelete(ctx, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.EmptiedPools) != 1 || p.EmptiedPools[0].ID != solo || len(p.EmptiedPools[0].Plans) != 1 || p.EmptiedPools[0].Plans[0] != "月付套餐" {
+		t.Fatalf("会空的组只该是绑了套餐、没有别的在役节点的那个：%+v", p.EmptiedPools)
+	}
+	roles := map[uuid.UUID]string{}
+	for _, c := range p.BrokenChains {
+		roles[c.GroupID] = c.Role
+	}
+	if len(roles) != 2 || roles[entryGroup] != "entry" || roles[landingGroup] != "landing" {
+		t.Fatalf("会断的链 %+v", p.BrokenChains)
+	}
+	if p.RefundUsers != 2 || !p.RefundTotal.Equal(decimal.RequireFromString("12.34")) || p.VoidOnlyUsers != 1 || p.RowVersion != a.RowVersion || p.OnlineUsers != 0 {
+		t.Fatalf("预检 %+v", p)
+	}
+
+	// 退款合计对不上：删不掉，节点照旧在役
+	err = e.svc.DeleteNode(ctx, a.ID, a.RowVersion, "", decimal.RequireFromString("12.33"))
+	_ = invWantCode(t, err, errs.Conflict)
+	if st, _ := invServingOf(t, e, ctx, a.ID); st != NodeActive {
+		t.Fatalf("对不上时节点不该动：%s", st)
+	}
+	if err := e.svc.DeleteNode(ctx, a.ID, a.RowVersion, "机房到期", p.RefundTotal); err != nil {
+		t.Fatal(err)
+	}
+	if len(sales.gotNames) != 1 || sales.gotNames[0] != a.Name {
+		t.Fatalf("收尾收到的节点名 %v", sales.gotNames)
+	}
+	// 实际：落地是它的链式成员留在组里、没有链路（断了）；shared 组现在只剩 b，b 的预检里它会空
+	if n := invScalar[int64](t, e, ctx, `SELECT count(*) FROM chain_members WHERE landing_node_id = ? AND link_node_id IS NOT NULL`, a.ID); n != 0 {
+		t.Fatalf("落地是删掉节点的链式成员不该还有链路，还剩 %d", n)
+	}
+	pb, err := e.svc.PreviewNodeDelete(ctx, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pb.EmptiedPools) != 1 || pb.EmptiedPools[0].ID != shared {
+		t.Fatalf("删掉 a 之后 b 是 shared 组最后一个在役节点：%+v", pb.EmptiedPools)
+	}
+	_, err = e.svc.PreviewNodeDelete(ctx, a.ID)
+	_ = invWantCode(t, err, errs.NotFound)
+
+	sp, err := e.svc.PreviewServerDelete(ctx, srvB.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[uuid.UUID]string{}
+	for _, n := range sp.Nodes {
+		got[n.ID] = n.Action
+		if n.Protocol != "shadowsocks" {
+			t.Fatalf("协议 %q", n.Protocol)
+		}
+	}
+	if len(got) != 2 || got[b.ID] != ServerDeleteRetire || got[draft.ID] != ServerDeleteUnbind {
+		t.Fatalf("服务器预检 %+v", sp.Nodes)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/aegispanel/aegis/internal/module/node/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
+	"github.com/aegispanel/aegis/internal/pkg/money"
 	"github.com/aegispanel/aegis/internal/pkg/pagination"
 )
 
@@ -312,25 +313,6 @@ func (h *Handler) activateNode(c *gin.Context) {
 	httpx.OK(c, adminNodeFrom(n))
 }
 
-func (h *Handler) retireNode(c *gin.Context) {
-	id, err := inventoryPathID(c)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	var req nodeRetireRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	n, err := h.svc.RetireNode(c.Request.Context(), id, req.RowVersion, req.Reason)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, adminNodeFrom(n))
-}
-
 func (h *Handler) deleteNode(c *gin.Context) {
 	id, err := inventoryPathID(c)
 	if err != nil {
@@ -342,7 +324,7 @@ func (h *Handler) deleteNode(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	if err := h.svc.DeleteNode(c.Request.Context(), id, req.RowVersion, req.Reason); err != nil {
+	if err := h.svc.DeleteNode(c.Request.Context(), id, req.RowVersion, req.Reason, money.FromCents(req.ExpectedRefund)); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

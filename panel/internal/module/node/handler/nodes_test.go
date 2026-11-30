@@ -144,9 +144,9 @@ func TestInventoryRoutesRegistered(t *testing.T) {
 		"POST /v1/nodes/reality-keypair", "PATCH /v1/nodes/:id", "DELETE /v1/nodes/:id",
 		"POST /v1/nodes/:id/copy", "POST /v1/nodes/:id/bind", "POST /v1/nodes/:id/unbind",
 		"POST /v1/nodes/:id/activate",
-		"POST /v1/nodes/:id/retire", "GET /v1/node-protocol-schemas",
+		"GET /v1/nodes/:id/delete-preview", "GET /v1/node-protocol-schemas",
 		"GET /v1/servers", "POST /v1/servers", "GET /v1/servers/:id", "PATCH /v1/servers/:id",
-		"POST /v1/servers/:id/status", "DELETE /v1/servers/:id",
+		"POST /v1/servers/:id/status", "DELETE /v1/servers/:id", "GET /v1/servers/:id/delete-preview",
 	} {
 		if !have[want] {
 			t.Fatalf("缺路由 %s（已注册 %v）", want, have)
@@ -236,11 +236,10 @@ func TestInventoryFrontendBodiesBind(t *testing.T) {
 	// 改服务器状态：版本号为 0、状态不认识
 	w = doInventory(e, http.MethodPost, "/v1/servers/"+id+"/status", `{"status":"bogus","row_version":0,"reason":"r"}`)
 	inventoryExpectErr(t, w, errs.ValidationFailed, "status")
-	// 删服务器、删节点、退役、上线：版本号为 0
+	// 删服务器、删节点、上线：版本号为 0
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodDelete, "/v1/servers/" + id, `{"row_version":0}`},
 		{http.MethodDelete, "/v1/nodes/" + id, `{"row_version":0}`},
-		{http.MethodPost, "/v1/nodes/" + id + "/retire", `{"row_version":0}`},
 		{http.MethodPost, "/v1/nodes/" + id + "/activate", `{"row_version":0}`},
 		{http.MethodPost, "/v1/nodes/" + id + "/bind", `{"server_id":"` + id + `","server_port":8443,"row_version":0}`},
 		{http.MethodPost, "/v1/nodes/" + id + "/unbind", `{"row_version":0}`},

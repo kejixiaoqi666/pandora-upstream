@@ -22,7 +22,6 @@ func (h *Handler) registerInventory(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/nodes/:id/bind", k.RequireAuth, k.Idempotency("node_bind"), h.bindNode)
 	v1.POST("/nodes/:id/unbind", k.RequireAuth, k.Idempotency("node_unbind"), h.unbindNode)
 	v1.POST("/nodes/:id/activate", k.RequireAuth, k.Idempotency("node_activate"), h.activateNode)
-	v1.POST("/nodes/:id/retire", k.RequireAuth, k.Idempotency("node_retire"), h.retireNode)
 	v1.GET("/node-protocol-schemas", k.RequireAuth, h.protocolSchemas)
 
 	v1.GET("/servers", k.RequireAuth, h.listServers)
@@ -32,4 +31,6 @@ func (h *Handler) registerInventory(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/servers/:id/status", k.RequireAuth, h.setServerStatus)
 	v1.POST("/servers/:id/cutover", k.RequireAuth, k.Idempotency("server_cutover"), h.cutoverServer)
 	v1.DELETE("/servers/:id", k.RequireAuth, h.deleteServer)
+	v1.GET("/nodes/:id/delete-preview", k.RequireAuth, h.nodeDeletePreview)
+	v1.GET("/servers/:id/delete-preview", k.RequireAuth, h.serverDeletePreview)
 }

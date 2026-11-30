@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
@@ -63,7 +64,7 @@ func TestBatchNodeStatusAllOrNothing(t *testing.T) {
 	e.enroll(t, ctx, srv.ID)
 	a := e.ssNode(t, ctx, srv.ID, "a", 21002)
 	b := e.ssNode(t, ctx, srv.ID, "b", 21003)
-	b, err := e.svc.RetireNode(ctx, b.ID, b.RowVersion, "")
+	b, err := e.svc.retireNodeForTest(ctx, b.ID, b.RowVersion, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +197,7 @@ func TestActivateRetiredNodeRejected(t *testing.T) {
 	e, ctx := newInvEnv(t)
 	srv := e.server(t, ctx, "act-d")
 	n := e.ssNode(t, ctx, srv.ID, "n", 21008)
-	n, err := e.svc.RetireNode(ctx, n.ID, n.RowVersion, "下线")
+	n, err := e.svc.retireNodeForTest(ctx, n.ID, n.RowVersion, "下线")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,37 +205,13 @@ func TestActivateRetiredNodeRejected(t *testing.T) {
 	_ = invWantCode(t, err, errs.Conflict)
 }
 
-func TestRetireNode(t *testing.T) {
-	e, ctx := newInvEnv(t)
-	_, n := invActiveNode(t, e, ctx, "ret-a", "n", 21009)
-
-	got, err := e.svc.RetireNode(ctx, n.ID, n.RowVersion, "机房搬迁")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.ServingStatus != NodeRetired {
-		t.Fatalf("状态 %s", got.ServingStatus)
-	}
-	var retiredAtSet bool
-	if err := e.row(ctx, `SELECT retired_at IS NOT NULL FROM nodes WHERE id = ?`, n.ID).Scan(&retiredAtSet); err != nil {
-		t.Fatal(err)
-	}
-	if !retiredAtSet {
-		t.Fatal("retired_at 应非空")
-	}
-	_, err = e.svc.RetireNode(ctx, n.ID, got.RowVersion, "")
-	_ = invWantCode(t, err, errs.Conflict)
-	err = e.svc.BatchNodeStatus(ctx, NodeStatusBatch{ServingStatus: NodeActive, Items: []NodeVersionRef{{ID: n.ID, RowVersion: got.RowVersion}}})
-	_ = invWantCode(t, err, errs.Conflict)
-}
-
 func TestDeleteNode(t *testing.T) {
 	e, _, ctx := newInvListEnv(t)
 	srv, active := invActiveNode(t, e, ctx, "del-a", "active", 21010)
 	// 在役节点确认后直接删（用户 2026-11-28 定）：同一事务先退役再软删
-	err := e.svc.DeleteNode(ctx, active.ID, active.RowVersion+1, "")
+	err := e.svc.DeleteNode(ctx, active.ID, active.RowVersion+1, "", decimal.Zero)
 	_ = invWantCode(t, err, errs.Conflict)
-	if err := e.svc.DeleteNode(ctx, active.ID, active.RowVersion, ""); err != nil {
+	if err := e.svc.DeleteNode(ctx, active.ID, active.RowVersion, "", decimal.Zero); err != nil {
 		t.Fatalf("在役节点应能直接删：%v", err)
 	}
 	var activeGone bool
@@ -247,9 +224,9 @@ func TestDeleteNode(t *testing.T) {
 	}
 
 	draft := e.ssNode(t, ctx, srv.ID, "draft", 21011)
-	err = e.svc.DeleteNode(ctx, draft.ID, draft.RowVersion+1, "")
+	err = e.svc.DeleteNode(ctx, draft.ID, draft.RowVersion+1, "", decimal.Zero)
 	_ = invWantCode(t, err, errs.Conflict)
-	if err := e.svc.DeleteNode(ctx, draft.ID, draft.RowVersion, "建错了"); err != nil {
+	if err := e.svc.DeleteNode(ctx, draft.ID, draft.RowVersion, "建错了", decimal.Zero); err != nil {
 		t.Fatal(err)
 	}
 	var deleted bool
@@ -278,11 +255,11 @@ func TestDeleteNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retired, err := e.svc.RetireNode(ctx, live2.ID, live2.RowVersion, "")
+	retired, err := e.svc.retireNodeForTest(ctx, live2.ID, live2.RowVersion, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.DeleteNode(ctx, retired.ID, retired.RowVersion, ""); err != nil {
+	if err := e.svc.DeleteNode(ctx, retired.ID, retired.RowVersion, "", decimal.Zero); err != nil {
 		t.Fatal(err)
 	}
 }

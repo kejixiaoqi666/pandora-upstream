@@ -15,7 +15,7 @@
 # 环境变量：ADM、PUB、PSQL、ADMIN_EMAIL、ADMIN_PASS（必填）；
 #   RISK_E2E_DISPOSABLE=YES_DELETE_FIXTURES（必填）；NODESIM（必填，可执行 nodesim）；
 #   RISK_ADMIN_BUDGET（可选，后台每分钟调用预算，缺省 100）。
-# 注册、登录、停用留审计，只许一次性库；收尾恢复设备策略、下架套餐、停 nodesim、节点 retire。
+# 注册、登录、停用留审计，只许一次性库；收尾恢复设备策略、下架套餐、停 nodesim、删掉夹具节点。
 set -euo pipefail
 
 export ADM=${ADM:-http://127.0.0.1:9001}
@@ -1042,12 +1042,12 @@ def main():
                 try:
                     # 行版本直接从库里取：节点列表接口没有按 id 过滤，取错行会 409
                     rv = int(sql(f"SELECT row_version FROM nodes WHERE id = '{ctx['node_id']}'")[0])
-                    ADMIN.call("POST", f"/v1/nodes/{ctx['node_id']}/retire",
-                               {"row_version": rv, "reason": "risk e2e cleanup"},
-                               idem=f"risk-retire-{STAMP}")
-                    ok("夹具节点已 retire")
+                    # 夹具节点没卖过，删除不涉及退款（expected_refund 缺省 0）
+                    ADMIN.call("DELETE", f"/v1/nodes/{ctx['node_id']}",
+                               {"row_version": rv, "reason": "risk e2e cleanup"})
+                    ok("夹具节点已删除")
                 except Fatal as e:
-                    bad(f"节点 retire 失败：{e.msg}", e.detail)
+                    bad(f"节点删除失败：{e.msg}", e.detail)
         except Fatal as e:
             bad(f"收尾失败：{e.msg}", e.detail)
     print(f"\n风控评估：OK {PASS}，FAIL {FAIL}", flush=True)
