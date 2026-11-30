@@ -289,7 +289,7 @@ chown -R pandora:pandora /var/lib/pandora-native  && chmod 0700 /var/lib/pandora
 
 ## 升级影响：fless 内部链只连公网地址
 
-fless 内部链的入口节点拨 owner 时只连公网地址（DNS 解析后检查，回环、私网、IPv6 的 ULA `fc00::/7`、链路本地、CGNAT 共享地址、NAT64 与 6to4 等嵌着 IPv4 的段都拒，入口本机的地址也拒，含网卡上的地址与本地路由表里 local 路由接下的地址段），防止面板配置把节点当成探测本机与内网端口的跳板。
+fless 内部链的入口节点拨 owner 时只连公网地址（DNS 解析后检查，回环、私网、IPv6 的 ULA `fc00::/7`、链路本地、CGNAT 共享地址、NAT64 与 6to4 等嵌着 IPv4 的段都拒，入口本机的地址也拒，含网卡上的地址与本地路由表里 local 路由接下的地址段），防止面板配置把节点当成探测本机与内网端口的跳板。入口和 owner 不支持部署在同一台机器上；同一台机器要多开入口，用 owner 的 `additional_listeners`。
 
 入口和 owner 之间走内网（例如同一 VPC）是有意不再支持的（2026-11-30 定，等 fless 正式放开时再看），也不提供内网白名单。原来走内网的部署，升级后入口拨不通 owner，要做两件事：
 
