@@ -194,7 +194,7 @@ cmd_check() {
 
 #---- local 布局：准备与检查
 
-# pg_ct_cpus / pg_ct_cgroup：容器绑的核、所在 cgroup 单元（docker 用 systemd 驱动时是 docker-<id>.scope）
+# ct_cpus / ct_unit：容器绑的核、所在 cgroup 单元（docker 用 systemd 驱动时是 docker-<id>.scope）
 ct_cpus() { docker inspect -f '{{.HostConfig.CpusetCpus}}' "$1"; }
 ct_unit() { echo "docker-$(docker inspect -f '{{.Id}}' "$1").scope"; }
 

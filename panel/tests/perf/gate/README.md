@@ -47,7 +47,9 @@ panel/tests/perf/gate/gate.sh seed       # 同下文，约 40 分钟
 panel/tests/perf/gate/gate.sh snapshot
 ```
 
-之后的 `run`、`compare` 与下文相同。闸门的环境文件（库口令、主密钥、JWT 密钥）在 `/root/gate/etc/gate.env`（0600，`setup` 现生成），管理员口令在 `/root/gate/secrets/`。不要和节点端闸门的本机方式同时跑：两边的被测进程都绑 0-1 号核。
+之后的 `run`、`compare` 与下文相同。
+
+**现状（11-30）：造数卡在 `perfseed activate`。** 本机方式的 `setup` 和造数的前两步（建 200 台服务器、nodesim 全部接入）在 orb 与 runner 上都跑通了；第三步 `perfseed activate` 调的 `POST /v1/plans/complete` 在 10-16 套餐改造时删了（回 405），模板库做不出来，四个场景都跑不到。这与用不用测试机无关，原来的测试机上一样卡住。要先把 `panel/tools/perfseed` 的建套餐改成现在的套餐接口（`POST /v1/plans` 再发布版本），并核对 `perfseed users` 直写的订阅、配额行与现在的表结构是否还对得上。修好之前 `perf-compare.yml` 的 `panel_e2e` 不要开。闸门的环境文件（库口令、主密钥、JWT 密钥）在 `/root/gate/etc/gate.env`（0600，`setup` 现生成），管理员口令在 `/root/gate/secrets/`。不要和节点端闸门的本机方式同时跑：两边的被测进程都绑 0-1 号核。
 
 共享虚拟机的噪声比独占的测试机大：先用同一提交跑两遍（A/A）看噪声，再交替跑改前改后；报告写每侧次数、中位数与范围，差距小于 A/A 的波动就写「无可测差异」。
 
