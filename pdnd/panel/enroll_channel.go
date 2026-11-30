@@ -77,7 +77,7 @@ func enrollHTTPClient(dial Dialer, hostport string, cfg *tls.Config) *http.Clien
 	return &http.Client{Transport: &http.Transport{
 		TLSClientConfig: cfg, ForceAttemptHTTP2: false, DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, hostport) },
-	}}
+	}, CheckRedirect: noRedirect}
 }
 
 // enrollHTTPS：POST 一帧 EnrollRequest，回一帧 EnrollResponse 或状态帧。

@@ -71,8 +71,12 @@ func (s *Session) httpClient(addr string, cfg *tls.Config) *http.Client {
 		},
 		// 每条流一个客户端，不留闲置连接
 		DisableKeepAlives: true,
-	}}
+	}, CheckRedirect: noRedirect}
 }
+
+// noRedirect 让面板通道的 HTTP 客户端不跟随跳转：3xx 原样当响应交回，调用方按非 2xx 当失败处理。
+// 跟随的话，CDN 或中间设备回的 307 / 308 会让请求体（接入令牌、会话帧）原样重发到它指定的路径。
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // wsTransport 是 WebSocket 通道：外层 wss，帧内再跑一层面板 CA 的 mTLS。
 type wsTransport struct {

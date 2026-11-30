@@ -5,11 +5,15 @@ package panel
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -426,5 +430,47 @@ func TestEnrollChannelRejectsWrongFingerprint(t *testing.T) {
 	}
 	if called {
 		t.Fatal("指纹不符不该把令牌发出去")
+	}
+}
+
+// 面板通道的 HTTP 客户端不跟随跳转：CDN 或中间设备回 307 时，接入令牌与会话请求不会被原样重发到它指定的路径，
+// 3xx 当失败处理。
+func TestPanelHTTPClientsDoNotFollowRedirects(t *testing.T) {
+	pki := newTestPKI(t)
+	var followed atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/elsewhere", func(http.ResponseWriter, *http.Request) { followed.Add(1) })
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	})
+	lis, err := tls.Listen("tcp", "127.0.0.1:0", pki.serverTLS(t, "127.0.0.1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	rd := &routeDialer{channel: lis.Addr(), grpcDown: true}
+
+	for _, kind := range []Transport{TransportHTTPS, TransportWebSocket} {
+		opts := enrollOpts(t, pki, rd.dial, t.TempDir(), "tok-redirect")
+		opts.Channels = []Channel{{Kind: kind, Address: testChannelAddr}}
+		if _, err := Enroll(context.Background(), opts); err == nil {
+			t.Fatalf("%s 接入遇到跳转应失败", kind)
+		}
+	}
+	// 会话的 WebSocket 升级与 HTTPS 长轮询共用这个客户端
+	s := &Session{o: SessionOptions{Dialer: rd.dial}}
+	resp, err := s.httpClient(testChannelAddr, pinnedTLSConfig("127.0.0.1", pki.fingerprint)).
+		Post("https://"+testChannelAddr+pathPollOpen, contentFrames, strings.NewReader("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusTemporaryRedirect {
+		t.Fatalf("会话客户端应原样交回 307，实际 %d", resp.StatusCode)
+	}
+	if n := followed.Load(); n != 0 {
+		t.Fatalf("跳转被跟随了 %d 次", n)
 	}
 }
