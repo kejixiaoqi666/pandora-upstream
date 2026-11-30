@@ -17,7 +17,7 @@ import (
 const vectorsDir = "../../../../../nodeapi/vectors/subscription"
 
 // settings 的分流组缺省内容（两组预置）打开以后，经拉取侧的换算渲染出来，必须与 golden 逐字节相同：golden 是 11-30 之前
-// 写死两组时的输出，升级上来、迁移 00187 种成开着的站点，订阅内容不能变。上游规则重新生成后这里红，照着改 settings 的缺省。
+// 写死两组时的输出，升级上来、迁移 00188 种成开着的站点，订阅内容不能变。上游规则重新生成后这里红，照着改 settings 的缺省。
 func TestRuleGroupDefaultsMatchGolden(t *testing.T) {
 	var manifest struct {
 		ProxyUUID string `json:"proxy_uuid"`

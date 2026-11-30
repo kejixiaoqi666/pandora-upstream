@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 00186 把 servers.region 的自由文本回填成 region_code + city：先退回 00186 造几种写法的存量，Up 后核对代码与城市
+// 00187 把 servers.region 的自由文本回填成 region_code + city：先退回 00187 造几种写法的存量，Up 后核对代码与城市
 // （与 node/service 的 TestParseServerRegion 是同一批输入），再 Down 核对原文原样回来、升级后新写的行由「代码 城市」拼回。
 func TestServerRegionBackfill(t *testing.T) {
 	ctx := context.Background()
@@ -20,7 +20,7 @@ func TestServerRegionBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = transaction.Rollback() }()
-	source, err := files.ReadFile("00186_server_region_code_city.sql")
+	source, err := files.ReadFile("00187_server_region_code_city.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

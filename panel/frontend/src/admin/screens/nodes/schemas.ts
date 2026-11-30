@@ -213,7 +213,7 @@ export const serverSchema = z.object({
   status: z.enum(SERVER_STATUSES),
   status_reason: z.string().nullable(),
   row_version: z.number(),
-  /** 地区的两位代码（迁移 00186），认不出为 null；显示用 ui 的 Region */
+  /** 地区的两位代码（迁移 00187），认不出为 null；显示用 ui 的 Region */
   region_code: z.string().nullable(),
   /** 城市，没有为空串 */
   city: z.string(),

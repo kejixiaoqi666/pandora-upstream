@@ -75,7 +75,7 @@ export interface MockServer {
   status: string
   status_reason: string | null
   row_version: number
-  /** 地区两位代码与城市（迁移 00186）；认不出代码为 null、城市为空串 */
+  /** 地区两位代码与城市（迁移 00187）；认不出代码为 null、城市为空串 */
   region_code: string | null
   city: string
   hostname: string | null

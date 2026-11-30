@@ -10,7 +10,7 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 )
 
-// 00187：从 Xboard 迁入的库种「两组预置开着」，内容与 settings 的缺省（除开关外）逐项相同；新装库不写行（代码缺省两组关着）。
+// 00188：从 Xboard 迁入的库种「两组预置开着」，内容与 settings 的缺省（除开关外）逐项相同；新装库不写行（代码缺省两组关着）。
 // 判定口径同 00184（TestLegacyLinkSwitchSeededByXboardData）。每个子用例在回滚事务里先 Down 再摆数据再 Up。
 func TestRuleGroupsSeededByXboardData(t *testing.T) {
 	ctx := context.Background()
@@ -18,7 +18,7 @@ func TestRuleGroupsSeededByXboardData(t *testing.T) {
 	if err := Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	source, err := files.ReadFile("00187_subscription_rule_groups.sql")
+	source, err := files.ReadFile("00188_subscription_rule_groups.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

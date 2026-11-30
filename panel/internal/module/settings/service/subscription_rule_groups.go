@@ -3,12 +3,12 @@ package service
 // 订阅分流组（settings 键 subscription.rule_groups，用户 11-30 定，待拍板清单第 57 项）：每组是订阅里的一个手选策略组加一串规则，
 // 命中规则的连接走这组里的节点。管理员可以开关、改组名、增删规则、改可用节点（排除哪些落地国家）、删组、加组。
 //
-// 缺行时是两组预置（Claude、Antigravity，内容与 11-30 之前写死在渲染器里的相同），都关着；从 Xboard 迁入的库由迁移 00187
+// 缺行时是两组预置（Claude、Antigravity，内容与 11-30 之前写死在渲染器里的相同），都关着；从 Xboard 迁入的库由迁移 00188
 // 种成两组开着（在用的功能升级后不关）。预置组另有改不了的特殊规则（浏览器例外、通配等），由 subscription/render 按 preset 带出。
 // 拉取侧经 subscription 的拉取快照读（30 秒兜底），保存提交后经 SubscriptionExtrasListener 立即失效。
 //
 // 预置内容与渲染器的 golden 一致：subscription/service 的 TestRuleGroupDefaultsMatchGolden 把这里的缺省开着渲染，与
-// nodeapi/vectors/subscription/golden 的空节点样本逐字节比；迁移 00187 种的值由 TestRuleGroupsMigrationSeedMatchesDefaults 对照。
+// nodeapi/vectors/subscription/golden 的空节点样本逐字节比；迁移 00188 种的值由 TestRuleGroupsMigrationSeedMatchesDefaults 对照。
 
 import (
 	"context"
