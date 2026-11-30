@@ -1,13 +1,16 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -328,4 +331,94 @@ func TestDialPublicRejectsLocalRoutes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 换掉本机地址的两个来源并清空缓存，测试结束换回。
+func stubLocalAddrs(t *testing.T, addrs func() ([]net.Addr, error), routes func() ([]netip.Prefix, error)) {
+	t.Helper()
+	restoreAddrs, restoreRoutes := interfaceAddrs, localRoutes
+	reset := func() {
+		localAddrs.mu.Lock()
+		localAddrs.snap, localAddrs.at, localAddrs.warnedAt = nil, time.Time{}, time.Time{}
+		localAddrs.mu.Unlock()
+	}
+	t.Cleanup(func() { interfaceAddrs, localRoutes = restoreAddrs, restoreRoutes; reset() })
+	interfaceAddrs, localRoutes = addrs, routes
+	reset()
+}
+
+// 第一次加载时路由表就读不到：先存网卡地址那份（节点自己的公网 IP 照样拒），限频记一条 warn；
+// 失败不算刷新过，下一次拨号再查，路由表恢复后 AnyIP 整段也拒。
+func TestLocalAddrsFirstLoadKeepsInterfaceAddrsAndWarns(t *testing.T) {
+	routeFail := true
+	stubLocalAddrs(t, func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("203.0.113.7"), Mask: net.CIDRMask(24, 32)}}, nil
+	}, func() ([]netip.Prefix, error) {
+		if routeFail {
+			return nil, errors.New("路由表读不到")
+		}
+		return []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}, nil
+	})
+	var logs bytes.Buffer
+	restoreLog := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(restoreLog) })
+	check := func(target string, want error) {
+		t.Helper()
+		if err := PublicDialControl(context.Background(), "tcp", target, nil); !errors.Is(err, want) {
+			t.Fatalf("%s：%v，应为 %v", target, err, want)
+		}
+	}
+	check("203.0.113.7:443", ErrLocalTarget)
+	check("198.51.100.55:443", nil) // 路由表读不到，AnyIP 整段认不出
+	if n := strings.Count(logs.String(), "level=WARN"); n != 1 {
+		t.Fatalf("两次失败应限频成 1 条 warn，实际 %d 条：%s", n, logs.String())
+	}
+	if !strings.Contains(logs.String(), "只有网卡地址") {
+		t.Fatalf("warn 应写明暂用网卡地址：%s", logs.String())
+	}
+	routeFail = false
+	check("198.51.100.55:443", ErrLocalTarget)
+	check("203.0.113.7:443", ErrLocalTarget)
+}
+
+// 刷新在锁外：已有一份本机地址时，过期后正在加载的那次卡住，别的拨号照样用旧的一份立刻判完，不在锁上等。
+func TestLocalAddrsRefreshDoesNotBlockDialers(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	block := false
+	stubLocalAddrs(t, func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("203.0.113.7"), Mask: net.CIDRMask(24, 32)}}, nil
+	}, func() ([]netip.Prefix, error) {
+		if block {
+			close(entered)
+			<-release
+		}
+		return nil, nil
+	})
+	if err := PublicDialControl(context.Background(), "tcp", "203.0.113.7:443", nil); !errors.Is(err, ErrLocalTarget) {
+		t.Fatalf("第一份没加载上：%v", err)
+	}
+	block = true
+	localAddrs.mu.Lock()
+	localAddrs.at = time.Time{}
+	localAddrs.mu.Unlock()
+	refreshed := make(chan struct{})
+	go func() {
+		_ = PublicDialControl(context.Background(), "tcp", "192.0.2.1:443", nil)
+		close(refreshed)
+	}()
+	<-entered
+	got := make(chan error, 1)
+	go func() { got <- PublicDialControl(context.Background(), "tcp", "203.0.113.7:443", nil) }()
+	select {
+	case err := <-got:
+		if !errors.Is(err, ErrLocalTarget) {
+			t.Fatalf("刷新期间应按旧的一份判：%v", err)
+		}
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("刷新期间别的拨号卡在锁上")
+	}
+	close(release)
+	<-refreshed
 }

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"sync"
@@ -113,14 +114,44 @@ func addrIP(a net.Addr) netip.Addr {
 }
 
 // 本机地址每次拨号都现查要走两趟 netlink（REALITY 每次握手都拨 dest），所以缓存，过期后在下一次拨号时刷新。
-// 网卡地址或路由表有一样查失败就整份沿用上一份、下一次拨号再查：拿不到不能让所有 REALITY 握手都失败。
-const localAddrsTTL = 5 * time.Second
+// 刷新在锁外做：路由表要整份 dump（NetlinkRIB 不能按表过滤），带全表 BGP 的机器上一次上百毫秒，
+// 已经有一份的拨号先用旧的、不等；一份都还没有的才等这次加载完。同一时刻只有一个在加载。
+//
+// 加载失败不改成拒绝（netlink 一出问题所有 REALITY 握手都会失败），而是沿用上一份；还没有上一份、只是路由表
+// 读不到时，先存网卡地址那份。失败不算刷新过，下一次拨号再查；按 localAddrsWarnEvery 限频记一条 warn，
+// 免得预检悄悄降级（只剩连后核对兜底）。
+const (
+	localAddrsTTL       = 5 * time.Second
+	localAddrsWarnEvery = time.Minute
+)
+
+// localSnapshot 是一份本机地址：网卡地址与本地路由里的主机路由放 set，比主机路由宽的前缀（AnyIP 整段）放 prefixes。
+type localSnapshot struct {
+	set      map[netip.Addr]struct{}
+	prefixes []netip.Prefix
+}
+
+func (s *localSnapshot) contains(a netip.Addr) bool {
+	if s == nil {
+		return false
+	}
+	if _, ok := s.set[a]; ok {
+		return true
+	}
+	for _, p := range s.prefixes {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
 
 var localAddrs struct {
 	mu       sync.Mutex
-	at       time.Time
-	set      map[netip.Addr]struct{} // 网卡地址与本地路由里的主机路由
-	prefixes []netip.Prefix          // 本地路由里比主机路由宽的前缀（AnyIP 整段）
+	snap     *localSnapshot
+	at       time.Time     // 上次完整加载成功的时刻
+	loading  chan struct{} // 有人在锁外加载时非 nil，加载完关闭
+	warnedAt time.Time
 }
 
 // interfaceAddrs、localRoutes 只为测试换掉（CI 不以 root 跑，没法往网卡上加地址、加路由）。
@@ -130,49 +161,86 @@ var (
 )
 
 func isLocalAddr(a netip.Addr) bool {
-	a = a.Unmap().WithZone("")
-	localAddrs.mu.Lock()
-	defer localAddrs.mu.Unlock()
-	if now := time.Now(); now.Sub(localAddrs.at) >= localAddrsTTL {
-		if set, prefixes, err := loadLocalAddrs(); err == nil {
-			localAddrs.set, localAddrs.prefixes, localAddrs.at = set, prefixes, now
-		}
-	}
-	if _, local := localAddrs.set[a]; local {
-		return true
-	}
-	for _, p := range localAddrs.prefixes {
-		if p.Contains(a) {
-			return true
-		}
-	}
-	return false
+	return currentLocalAddrs().contains(a.Unmap().WithZone(""))
 }
 
-func loadLocalAddrs() (map[netip.Addr]struct{}, []netip.Prefix, error) {
+func currentLocalAddrs() *localSnapshot {
+	l := &localAddrs
+	l.mu.Lock()
+	if time.Since(l.at) < localAddrsTTL {
+		snap := l.snap
+		l.mu.Unlock()
+		return snap
+	}
+	if wait := l.loading; wait != nil {
+		snap := l.snap
+		l.mu.Unlock()
+		if snap != nil {
+			return snap
+		}
+		<-wait
+		l.mu.Lock()
+		snap = l.snap
+		l.mu.Unlock()
+		return snap
+	}
+	done := make(chan struct{})
+	l.loading = done
+	l.mu.Unlock()
+
+	loaded, err := loadLocalAddrs()
+
+	l.mu.Lock()
+	switch {
+	case err == nil:
+		l.snap, l.at = loaded, time.Now()
+	case loaded != nil && l.snap == nil:
+		l.snap = loaded
+	}
+	snap, warn := l.snap, err != nil && time.Since(l.warnedAt) >= localAddrsWarnEvery
+	if warn {
+		l.warnedAt = time.Now()
+	}
+	l.loading = nil
+	close(done)
+	l.mu.Unlock()
+	if warn {
+		using := "上一份"
+		switch snap {
+		case nil:
+			using = "空集合（只剩连后核对）"
+		case loaded:
+			using = "只有网卡地址"
+		}
+		slog.Warn("读本机地址失败，只连公网的预检暂用"+using+"，下次拨号再查", "err", err)
+	}
+	return snap
+}
+
+// loadLocalAddrs 读网卡地址与本地路由。网卡地址读到、路由表读不到时，返回只有网卡地址的一份和错误。
+func loadLocalAddrs() (*localSnapshot, error) {
 	addrs, err := interfaceAddrs()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
+	}
+	snap := &localSnapshot{set: make(map[netip.Addr]struct{}, len(addrs))}
+	for _, addr := range addrs {
+		if prefix, err := netip.ParsePrefix(addr.String()); err == nil {
+			snap.set[prefix.Addr().Unmap().WithZone("")] = struct{}{}
+		}
 	}
 	routes, err := localRoutes()
 	if err != nil {
-		return nil, nil, err
+		return snap, err
 	}
-	set := make(map[netip.Addr]struct{}, len(addrs)+len(routes))
-	for _, addr := range addrs {
-		if prefix, err := netip.ParsePrefix(addr.String()); err == nil {
-			set[prefix.Addr().Unmap().WithZone("")] = struct{}{}
-		}
-	}
-	var prefixes []netip.Prefix
 	for _, p := range routes {
 		if p.IsSingleIP() {
-			set[p.Addr()] = struct{}{}
+			snap.set[p.Addr()] = struct{}{}
 		} else {
-			prefixes = append(prefixes, p.Masked())
+			snap.prefixes = append(snap.prefixes, p.Masked())
 		}
 	}
-	return set, prefixes, nil
+	return snap, nil
 }
 
 // PublicOrLoopbackDialControl 同 PublicDialControl，另放行回环地址：给回落站点、ShadowTLS 握手站点这类
