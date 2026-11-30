@@ -260,7 +260,7 @@ cmd_cleanup() {
     local -a pids=()
     for pf in "$RUN/bg"/*.pid; do
       [[ -f "$pf" ]] || continue
-      pid=$(<"$pf" 2>/dev/null || true)
+      pid=$(cat "$pf" 2>/dev/null || true)
       [[ "$pid" =~ ^[0-9]+$ ]] || continue
       pids+=("$pid")
       kill -TERM "$pid" 2>/dev/null || true
@@ -401,7 +401,7 @@ cmd_bg_stop() {
   local pidfile="$RUN/bg/$name.pid"
   [[ -f "$pidfile" ]] || return 0
   local pid
-  pid=$(<"$pidfile" 2>/dev/null || true)
+  pid=$(cat "$pidfile" 2>/dev/null || true)
   [[ "$pid" =~ ^[0-9]+$ ]] || return 0
   kill -TERM "$pid" 2>/dev/null || true
   local elapsed=0

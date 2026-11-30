@@ -211,7 +211,9 @@ check_local() {
     || die "$DB 没有 pg_stat_statements：先 gate.sh setup"
   [ -s "$DSN_FILE" ] && [ "$(stat -c %a "$DSN_FILE")" = 600 ] || die "缺 $DSN_FILE（0600）：先 gate.sh setup"
   command -v redis-cli >/dev/null || die "缺 redis-cli（apt-get install redis-tools）"
-  bad=$(ss -ltnH | awk '{print $4}' | grep -E ':(5433|6380|9000|9001|9443|9464|9465)$' | grep -vE '^(127\.0\.0\.1|\[::1\]):' || true)
+  # 链路本地地址（169.254.0.0/16）不算：Amp orb 的沙箱代理把回环上的监听映射到它上面，出不了这条链路
+  bad=$(ss -ltnH | awk '{print $4}' | grep -E ':(5433|6380|9000|9001|9443|9464|9465)$' \
+    | grep -vE '^(127\.0\.0\.1|\[::1\]|169\.254\.[0-9]+\.[0-9]+):' || true)
   [ -z "$bad" ] || die "有测试端口不是只听回环：$bad"
   for b in k6 perfseed nodesim; do [ -x "$G/bin/$b" ] || die "缺 $G/bin/$b：先 gate.sh setup"; done
   echo "check: 通过（local：serve、worker、PG、Redis 绑 $WANT_SYSTEM_CPUS，测试端口只听回环）"
