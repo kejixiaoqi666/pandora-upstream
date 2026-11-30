@@ -194,7 +194,7 @@ func TestApplyApproveFlow(t *testing.T) {
 	}
 
 	// 用户端不能审核
-	if err := e.svc.Approve(uctx, app.ID); codeOf(err) != errs.Forbidden {
+	if err := e.svc.Approve(uctx, app.ID, ApproveInput{}); codeOf(err) != errs.Forbidden {
 		t.Fatalf("用户端会话审核应 403，got %v", err)
 	}
 	actx := asAdmin(e.ctx, admin)
@@ -205,10 +205,10 @@ func TestApplyApproveFlow(t *testing.T) {
 	if page.Pending < 1 || len(page.Items) < 1 || page.Items[0].Email == "" {
 		t.Fatalf("后台应看到待审申请: %+v", page)
 	}
-	if err := e.svc.Approve(actx, app.ID); err != nil {
+	if err := e.svc.Approve(actx, app.ID, ApproveInput{}); err != nil {
 		t.Fatalf("通过: %v", err)
 	}
-	if err := e.svc.Approve(actx, app.ID); !errors.Is(err, errNotPending) {
+	if err := e.svc.Approve(actx, app.ID, ApproveInput{}); !errors.Is(err, errNotPending) {
 		t.Fatalf("重复审核应拒绝，got %v", err)
 	}
 
@@ -309,7 +309,7 @@ func TestRenewRejectsUnknownLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.Approve(actx, app.ID); err != nil {
+	if err := e.svc.Approve(actx, app.ID, ApproveInput{}); err != nil {
 		t.Fatal(err)
 	}
 	known := "https://sub.example.test/abc/KNOWNTOKEN0123456789"

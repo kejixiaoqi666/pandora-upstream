@@ -46,6 +46,14 @@ func discountOf(m model.Reseller, cfg settingssvc.ResellerSettings) int {
 	return cfg.DiscountBP
 }
 
+// dailyLimitOf 是这位分销商生效的每天上限（份）：设了专属上限用它，否则用后台统一上限。
+func dailyLimitOf(m model.Reseller, cfg settingssvc.ResellerSettings) int {
+	if m.DailyLimit != nil {
+		return *m.DailyLimit
+	}
+	return cfg.DailyLimit
+}
+
 // requireReseller 取登录的分销商（active 或 suspended，只读入口用）。
 func (s *Service) requireReseller(ctx context.Context) (authn.Principal, error) {
 	p, err := principal(ctx)
@@ -134,7 +142,7 @@ func (s *Service) Open(ctx context.Context, in OpenInput, reply func(Opened) (id
 	err = s.withReply(ctx, func(ctx context.Context) error {
 		got, err := s.orders.OpenResellerBatch(ctx, ordersvc.ResellerBatch{
 			UserID: p.UserID, PlanID: in.PlanID, PriceID: in.PriceID, Labels: labels,
-			DiscountBP: discountOf(m, cfg), DailyLimit: cfg.DailyLimit, DayStart: start, Actor: orderActor(p),
+			DiscountBP: discountOf(m, cfg), DailyLimit: dailyLimitOf(m, cfg), DayStart: start, Actor: orderActor(p),
 		})
 		out = Opened{SubscriptionIDs: got.SubscriptionIDs, UnitPrice: got.UnitPrice, Total: got.Total}
 		return err

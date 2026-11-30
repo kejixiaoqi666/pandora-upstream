@@ -38,6 +38,8 @@ export const resellerSchema = z.object({
   note: z.string(),
   /** 专属折扣（万分比）；null = 跟统一折扣 */
   discount_bp: z.number().int().nullable(),
+  /** 专属每天上限（份）；null = 跟统一上限 */
+  daily_limit: z.number().int().nullable(),
   approved_at: z.string(),
 })
 export type Reseller = z.output<typeof resellerSchema>

@@ -24,9 +24,9 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/route"
 )
 
-// 改分销商的 discount_bp 有三种：不传不改、null 改回统一折扣、整数是专属折扣。解码口径同 httpx.BindJSON（encoding/json）。
-func TestUpdateResellerDiscountShapes(t *testing.T) {
-	decode := func(body string) updateResellerRequest {
+// 改分销商的 discount_bp、daily_limit 各有三种：不传不改、null 改回统一值、整数是专属值。解码口径同 httpx.BindJSON（encoding/json）。
+func TestUpdateResellerOptionalShapes(t *testing.T) {
+	decode := func(body string) service.ResellerUpdate {
 		t.Helper()
 		var r updateResellerRequest
 		dec := json.NewDecoder(strings.NewReader(body))
@@ -34,19 +34,30 @@ func TestUpdateResellerDiscountShapes(t *testing.T) {
 		if err := dec.Decode(&r); err != nil {
 			t.Fatalf("%s: %v", body, err)
 		}
-		return r
+		u, err := r.update()
+		if err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		return u
 	}
-	if d, err := decode(`{"note":"x"}`).discountUpdate(); err != nil || d != nil {
-		t.Fatalf("不传应为不改，got %+v %v", d, err)
+	if u := decode(`{"note":"x"}`); u.Discount != nil || u.DailyLimit != nil {
+		t.Fatalf("不传应为不改，got %+v", u)
 	}
-	if d, err := decode(`{"discount_bp":null}`).discountUpdate(); err != nil || d == nil || d.BP != nil {
-		t.Fatalf("null 应为改回统一，got %+v %v", d, err)
+	if u := decode(`{"discount_bp":null,"daily_limit":null}`); u.Discount == nil || u.Discount.BP != nil || u.DailyLimit == nil || u.DailyLimit.N != nil {
+		t.Fatalf("null 应为改回统一，got %+v", u)
 	}
-	if d, err := decode(`{"discount_bp":3000}`).discountUpdate(); err != nil || d == nil || d.BP == nil || *d.BP != 3000 {
-		t.Fatalf("整数应为专属折扣，got %+v %v", d, err)
+	if u := decode(`{"discount_bp":3000}`); u.Discount == nil || u.Discount.BP == nil || *u.Discount.BP != 3000 || u.DailyLimit != nil {
+		t.Fatalf("整数应为专属折扣、上限不动，got %+v", u)
 	}
-	for _, bad := range []string{`{"discount_bp":"30"}`, `{"discount_bp":30.5}`} {
-		if _, err := decode(bad).discountUpdate(); err == nil {
+	if u := decode(`{"daily_limit":50}`); u.DailyLimit == nil || u.DailyLimit.N == nil || *u.DailyLimit.N != 50 || u.Discount != nil {
+		t.Fatalf("整数应为专属上限、折扣不动，got %+v", u)
+	}
+	for _, bad := range []string{`{"discount_bp":"30"}`, `{"discount_bp":30.5}`, `{"daily_limit":"5"}`, `{"daily_limit":1.5}`} {
+		var r updateResellerRequest
+		if err := json.Unmarshal([]byte(bad), &r); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.update(); err == nil {
 			t.Fatalf("%s 应拒绝", bad)
 		}
 	}
@@ -157,5 +168,48 @@ func TestDestroyPreviewWindowSecondsRoundUp(t *testing.T) {
 				t.Fatalf("refund=%s", body["refund"])
 			}
 		})
+	}
+}
+
+// approveOnly 只实现通过申请，记下收到的条件。
+type approveOnly struct {
+	Service
+	got *service.ApproveInput
+}
+
+func (a approveOnly) Approve(_ context.Context, _ uuid.UUID, in service.ApproveInput) error {
+	*a.got = in
+	return nil
+}
+
+// 通过申请的请求体可省（旧调用方不带体）：省掉是跟统一值；带了就按带的传给 service。
+func TestApproveBodyOptional(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	pass := func(c *gin.Context) { c.Next() }
+	kit := route.Kit{
+		RequireAuth: func(c *gin.Context) { authn.Set(c, authn.Principal{UserID: uuid.New()}); c.Next() },
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
+	}
+	var got service.ApproveInput
+	e := gin.New()
+	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
+	New(approveOnly{got: &got}, nil).RegisterAdmin(e.Group("/v1"), kit)
+	post := func(body string) int {
+		got = service.ApproveInput{DiscountBP: new(int)} // 先放个非空值，确认每次都被覆盖
+		req := httptest.NewRequest(http.MethodPost, "/v1/reseller/applications/"+uuid.NewString()+"/approve", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, req)
+		return w.Code
+	}
+	if code := post(""); code != http.StatusNoContent || got.DiscountBP != nil || got.DailyLimit != nil {
+		t.Fatalf("不带体应跟统一值，got %d %+v", code, got)
+	}
+	if code := post(`{"discount_bp":1500,"daily_limit":50}`); code != http.StatusNoContent || got.DiscountBP == nil || *got.DiscountBP != 1500 || got.DailyLimit == nil || *got.DailyLimit != 50 {
+		t.Fatalf("带体应按带的传，got %d %+v", code, got)
+	}
+	if code := post(`{"discount_bp":"15"}`); code != http.StatusBadRequest {
+		t.Fatalf("类型不对应 400，got %d", code)
 	}
 }

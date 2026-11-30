@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/reseller/model"
 	"github.com/aegispanel/aegis/internal/module/reseller/repo"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
@@ -63,11 +65,34 @@ func (s *Service) AdminApplications(ctx context.Context, status string, limit, o
 	return out, nil
 }
 
-// Approve 通过一条待审申请：申请改 approved，建（或恢复）分销商。
-func (s *Service) Approve(ctx context.Context, id uuid.UUID) error {
+// ApproveInput 是通过申请时一并定的条件：nil 的项跟后台统一值（统一值以后改了跟着变）。
+type ApproveInput struct {
+	// DiscountBP 是专属折扣（万分比）：0（不打折，按零售价）到当时的统一折扣，不能比统一折扣更优惠（用户 11-30 定）
+	DiscountBP *int
+	// DailyLimit 是专属每天上限（份）：1 到 settings 的 ResellerDailyLimitMax，与统一上限同口径
+	DailyLimit *int
+}
+
+// Approve 通过一条待审申请：申请改 approved，建（或恢复）分销商，专属折扣与每天上限按 in 写。
+// 折扣下限取 0：00150 的 CHECK 与统一折扣的下限都是 0，负数等于让分销商比零售价多付，没有意义。
+func (s *Service) Approve(ctx context.Context, id uuid.UUID, in ApproveInput) error {
 	p, err := adminPrincipal(ctx)
 	if err != nil {
 		return err
+	}
+	cfg, err := s.settings.ResellerSettings(ctx)
+	if err != nil {
+		return err
+	}
+	fields := map[string]string{}
+	if in.DiscountBP != nil && (*in.DiscountBP < 0 || *in.DiscountBP > cfg.DiscountBP) {
+		fields["discount_bp"] = "折扣要在 0 到统一折扣 " + bpPercent(cfg.DiscountBP) + "% 之间，不能比统一折扣更优惠"
+	}
+	if in.DailyLimit != nil && (*in.DailyLimit < 1 || *in.DailyLimit > settingssvc.ResellerDailyLimitMax) {
+		fields["daily_limit"] = dailyLimitProblem
+	}
+	if len(fields) > 0 {
+		return errs.Invalid(fields)
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		a, err := s.lockPending(ctx, id)
@@ -85,10 +110,12 @@ func (s *Service) Approve(ctx context.Context, id uuid.UUID) error {
 		} else if !ok {
 			return errNotPending
 		}
-		if err := s.repo.UpsertReseller(ctx, a.UserID, p.UserID, now); err != nil {
+		if err := s.repo.UpsertReseller(ctx, a.UserID, p.UserID, now, in.DiscountBP, in.DailyLimit); err != nil {
 			return err
 		}
-		return s.writeAudit(ctx, ActionApproved, resourceApplication, a.ID, map[string]any{"user_id": a.UserID.String()})
+		return s.writeAudit(ctx, ActionApproved, resourceApplication, a.ID, map[string]any{
+			"user_id": a.UserID.String(), "discount_bp": in.DiscountBP, "daily_limit": in.DailyLimit,
+		})
 	})
 }
 
@@ -144,6 +171,8 @@ type ResellerView struct {
 	Note      string
 	// DiscountBP 是专属折扣；nil = 跟统一折扣（后台页面另读分销设置显示统一值）
 	DiscountBP *int
+	// DailyLimit 是专属每天上限；nil = 跟统一上限
+	DailyLimit *int
 	ApprovedAt time.Time
 }
 
@@ -179,28 +208,39 @@ func (s *Service) AdminResellers(ctx context.Context, status string, limit, offs
 	for _, m := range rows {
 		out.Items = append(out.Items, ResellerView{
 			UserID: m.UserID, Email: emails[m.UserID], Status: m.Status, BrandName: m.BrandName, Note: m.Note, DiscountBP: m.DiscountBP,
-			ApprovedAt: m.ApprovedAt,
+			DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt,
 		})
 	}
 	return out, nil
 }
-
-// DiscountBPMax 是专属折扣的上限（万分比），与统一折扣、00150 的 CHECK 同值：9000 = 最低一折。
-const DiscountBPMax = 9000
 
 // DiscountUpdate 是改专属折扣：BP 为 nil 是改回跟统一折扣。
 type DiscountUpdate struct {
 	BP *int
 }
 
-// ResellerUpdate 是后台改一位分销商：nil 的项不改。
-type ResellerUpdate struct {
-	Status   *string
-	Note     *string
-	Discount *DiscountUpdate
+// DailyLimitUpdate 是改专属每天上限：N 为 nil 是改回跟统一上限。
+type DailyLimitUpdate struct {
+	N *int
 }
 
-// AdminUpdateReseller 暂停 / 恢复分销商、改后台备注、设专属折扣；同值不写不审计。暂停后不能再开、续、换链接、销毁，已卖出的订阅照常能用。
+// dailyLimitProblem 是专属每天上限超范围时的字段错误，与统一上限同口径。
+var dailyLimitProblem = "每天上限要在 1 到 " + strconv.Itoa(settingssvc.ResellerDailyLimitMax) + " 份之间，留空跟统一上限"
+
+// bpPercent 把万分比写成百分数（2000 → "20"，1250 → "12.5"），给错误提示用。
+func bpPercent(bp int) string {
+	return strconv.FormatFloat(float64(bp)/100, 'f', -1, 64)
+}
+
+// ResellerUpdate 是后台改一位分销商：nil 的项不改。
+type ResellerUpdate struct {
+	Status     *string
+	Note       *string
+	Discount   *DiscountUpdate
+	DailyLimit *DailyLimitUpdate
+}
+
+// AdminUpdateReseller 暂停 / 恢复分销商、改后台备注、设专属折扣与每天上限；同值不写不审计。暂停后不能再开、续、换链接、销毁，已卖出的订阅照常能用。
 // 专属折扣只影响之后的开通与续费，已付的单不动（销毁退款按当时实付算）。
 func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in ResellerUpdate) error {
 	if _, err := adminPrincipal(ctx); err != nil {
@@ -209,8 +249,11 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 	if in.Status != nil && *in.Status != StatusActive && *in.Status != StatusSuspended {
 		return errs.Invalid(map[string]string{"status": "状态只能是 active、suspended"})
 	}
-	if in.Discount != nil && in.Discount.BP != nil && (*in.Discount.BP < 0 || *in.Discount.BP > DiscountBPMax) {
-		return errs.Invalid(map[string]string{"discount_bp": "折扣要在 0 到 90% 之间"})
+	if in.Discount != nil && in.Discount.BP != nil && (*in.Discount.BP < 0 || *in.Discount.BP > settingssvc.ResellerDiscountBPMax) {
+		return errs.Invalid(map[string]string{"discount_bp": "折扣要在 0 到 " + bpPercent(settingssvc.ResellerDiscountBPMax) + "% 之间"})
+	}
+	if in.DailyLimit != nil && in.DailyLimit.N != nil && (*in.DailyLimit.N < 1 || *in.DailyLimit.N > settingssvc.ResellerDailyLimitMax) {
+		return errs.Invalid(map[string]string{"daily_limit": dailyLimitProblem})
 	}
 	if in.Note != nil {
 		n := strings.TrimSpace(*in.Note)
@@ -240,9 +283,15 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 				return err
 			}
 		}
-		if in.Discount != nil && !sameDiscount(m.DiscountBP, in.Discount.BP) {
+		if in.Discount != nil && !sameOptional(m.DiscountBP, in.Discount.BP) {
 			cols["discount_bp"] = in.Discount.BP
 			if err := s.writeAudit(ctx, ActionDiscountChanged, resourceUser, userID, map[string]any{"before": m.DiscountBP, "after": in.Discount.BP}); err != nil {
+				return err
+			}
+		}
+		if in.DailyLimit != nil && !sameOptional(m.DailyLimit, in.DailyLimit.N) {
+			cols["daily_limit"] = in.DailyLimit.N
+			if err := s.writeAudit(ctx, ActionDailyLimitChanged, resourceUser, userID, map[string]any{"before": m.DailyLimit, "after": in.DailyLimit.N}); err != nil {
 				return err
 			}
 		}
@@ -253,8 +302,8 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 	})
 }
 
-// sameDiscount 比两个专属折扣（nil = 跟统一折扣，与任何数都不同）。
-func sameDiscount(a, b *int) bool {
+// sameOptional 比两个专属值（折扣或上限；nil = 跟统一值，与任何数都不同）。
+func sameOptional(a, b *int) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}

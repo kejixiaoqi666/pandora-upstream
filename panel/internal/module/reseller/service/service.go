@@ -34,15 +34,16 @@ const (
 
 // 审计动作。
 const (
-	ActionApplied         = "reseller.applied"
-	ActionApproved        = "reseller.approved"
-	ActionRejected        = "reseller.rejected"
-	ActionStatusChanged   = "reseller.status_changed"
-	ActionNoteChanged     = "reseller.note_changed"
-	ActionBrandChanged    = "reseller.brand_changed"
-	ActionDiscountChanged = "reseller.discount_changed"
-	resourceUser          = "user"
-	resourceApplication   = "reseller_application"
+	ActionApplied           = "reseller.applied"
+	ActionApproved          = "reseller.approved"
+	ActionRejected          = "reseller.rejected"
+	ActionStatusChanged     = "reseller.status_changed"
+	ActionNoteChanged       = "reseller.note_changed"
+	ActionBrandChanged      = "reseller.brand_changed"
+	ActionDiscountChanged   = "reseller.discount_changed"
+	ActionDailyLimitChanged = "reseller.daily_limit_changed"
+	resourceUser            = "user"
+	resourceApplication     = "reseller_application"
 )
 
 var (

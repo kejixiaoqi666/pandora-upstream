@@ -90,8 +90,8 @@ func (s *Service) MyReseller(ctx context.Context) (Me, error) {
 	if !ok {
 		return out, nil
 	}
-	// 分销商看到的是自己生效的折扣（专属折扣优先），与开、续时扣钱同一个口径
-	out.Status, out.BrandName, out.DiscountBP = m.Status, m.BrandName, discountOf(m, cfg)
+	// 分销商看到的是自己生效的折扣与每天上限（专属的优先），与开、续时扣钱、限量同一个口径
+	out.Status, out.BrandName, out.DiscountBP, out.DailyLimit = m.Status, m.BrandName, discountOf(m, cfg), dailyLimitOf(m, cfg)
 	if out.Balance, err = s.balances.Balance(ctx, p.UserID); err != nil {
 		return Me{}, err
 	}

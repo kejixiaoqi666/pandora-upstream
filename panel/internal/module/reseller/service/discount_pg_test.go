@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -20,7 +21,7 @@ func TestResellerOwnDiscount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := e.svc.Approve(actx, app.ID); err != nil {
+		if err := e.svc.Approve(actx, app.ID, ApproveInput{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -134,5 +135,113 @@ func TestResellerOwnDiscount(t *testing.T) {
 	// 用户端会话改不了
 	if err := e.svc.AdminUpdateReseller(uctx, user, ResellerUpdate{Discount: bp(9000)}); codeOf(err) != errs.Forbidden {
 		t.Fatalf("用户端会话改折扣应 403，got %v", err)
+	}
+}
+
+// 通过申请时同时定专属折扣与每天上限（用户 11-30 定）：折扣 0 到统一折扣，不能比统一折扣更优惠；上限 1–2000。
+// 超范围 422，申请仍待审、不建分销商；合法的写进分销商，开通、总览、后台列表都按它；之后能单独改上限、改回跟统一。
+func TestApproveWithOwnTerms(t *testing.T) {
+	e := newEnv(t) // 统一折扣 2000（8 折），统一上限 200
+	user, admin := e.newUser(), e.newUser()
+	uctx, actx := asUser(e.ctx, user), asAdmin(e.ctx, admin)
+	app, err := e.svc.Apply(uctx, ApplyInput{Contact: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := func(v int) *int { return &v }
+
+	// 2001、3000 都在 00150 的 0–9000 之内，但比统一折扣 2000 更优惠，必须拒；-1 低于下限
+	for _, bad := range []ApproveInput{{DiscountBP: n(2001)}, {DiscountBP: n(3000)}, {DiscountBP: n(-1)}, {DailyLimit: n(0)}, {DailyLimit: n(2001)}} {
+		if err := e.svc.Approve(actx, app.ID, bad); codeOf(err) != errs.ValidationFailed {
+			t.Fatalf("%+v 应 422，got %v", bad, err)
+		}
+	}
+	if _, err := e.svc.MyReseller(uctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Open(uctx, OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 1}, nil); !errors.Is(err, errNotReseller) {
+		t.Fatalf("422 后不该建分销商，got %v", err)
+	}
+
+	// 折扣 1500（比统一少优惠）、上限 30
+	if err := e.svc.Approve(actx, app.ID, ApproveInput{DiscountBP: n(1500), DailyLimit: n(30)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Open(uctx, OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := e.orders.opened[len(e.orders.opened)-1]
+	if got.DiscountBP != 1500 || got.DailyLimit != 30 {
+		t.Fatalf("开通应按专属 1500 / 30，got %d / %d", got.DiscountBP, got.DailyLimit)
+	}
+	me, err := e.svc.MyReseller(uctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if me.DiscountBP != 1500 || me.DailyLimit != 30 {
+		t.Fatalf("总览应显示专属 1500 / 30，got %d / %d", me.DiscountBP, me.DailyLimit)
+	}
+	page, err := e.svc.AdminResellers(actx, "", 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range page.Items {
+		if m.UserID == user && (m.DiscountBP == nil || *m.DiscountBP != 1500 || m.DailyLimit == nil || *m.DailyLimit != 30) {
+			t.Fatalf("后台列表应带专属 1500 / 30，got %v / %v", m.DiscountBP, m.DailyLimit)
+		}
+	}
+
+	// 改上限：超范围 422；改成 80 写一条审计；改回跟统一后按统一 200
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{DailyLimit: &DailyLimitUpdate{N: n(2001)}}); codeOf(err) != errs.ValidationFailed {
+		t.Fatalf("上限 2001 应 422，got %v", err)
+	}
+	before := len(e.audit.actions)
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{DailyLimit: &DailyLimitUpdate{N: n(80)}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.audit.actions) != before+1 || e.audit.actions[before] != ActionDailyLimitChanged {
+		t.Fatalf("改上限应写一条审计，got %v", e.audit.actions[before:])
+	}
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{DailyLimit: &DailyLimitUpdate{}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Open(uctx, OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.orders.opened[len(e.orders.opened)-1]; got.DailyLimit != 200 || got.DiscountBP != 1500 {
+		t.Fatalf("上限改回统一后应 200、折扣不动 1500，got %d / %d", got.DailyLimit, got.DiscountBP)
+	}
+}
+
+// 通过时不带条件：折扣、上限都跟统一值，统一值以后改了跟着变；正好等于统一折扣也允许。
+func TestApproveDefaultsFollowUnified(t *testing.T) {
+	e := newEnv(t)
+	a, b, admin := e.newUser(), e.newUser(), e.newUser()
+	actx := asAdmin(e.ctx, admin)
+	for i, id := range []uuid.UUID{a, b} {
+		app, err := e.svc.Apply(asUser(e.ctx, id), ApplyInput{Contact: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := ApproveInput{}
+		if i == 1 {
+			in.DiscountBP = &e.settings.cfg.DiscountBP // 等于统一折扣：不比它更优惠，允许
+		}
+		if err := e.svc.Approve(actx, app.ID, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.settings.cfg.DiscountBP, e.settings.cfg.DailyLimit = 1000, 50
+	if _, err := e.svc.Open(asUser(e.ctx, a), OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.orders.opened[len(e.orders.opened)-1]; got.DiscountBP != 1000 || got.DailyLimit != 50 {
+		t.Fatalf("没带条件的应跟统一的新值 1000 / 50，got %d / %d", got.DiscountBP, got.DailyLimit)
+	}
+	if _, err := e.svc.Open(asUser(e.ctx, b), OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.orders.opened[len(e.orders.opened)-1]; got.DiscountBP != 2000 || got.DailyLimit != 50 {
+		t.Fatalf("带了折扣的按专属 2000、上限跟统一 50，got %d / %d", got.DiscountBP, got.DailyLimit)
 	}
 }

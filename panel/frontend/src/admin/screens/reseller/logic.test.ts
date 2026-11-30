@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { discountText, memberDiscountText, noteProblem, ownDiscountBody, parseFilter, rejectReasonProblem, settingsBody, settingsToForm } from './logic'
+import { approveBody, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, settingsBody, settingsToForm } from './logic'
 
 describe('分销设置表单', () => {
   it('万分比与百分数互转；折扣说法', () => {
@@ -50,5 +50,34 @@ describe('专属折扣', () => {
     expect(memberDiscountText(3000, 2000)).toBe('打 7 折（专属）')
     expect(memberDiscountText(null, 2000)).toBe('打 8 折（统一）')
     expect(memberDiscountText(null, undefined)).toBe('跟统一折扣')
+  })
+})
+
+describe('通过申请时的条件', () => {
+  it('留空跟统一；折扣不能比统一折扣更优惠，正好等于可以', () => {
+    expect(approveBody('', ' ', 2000)).toEqual({ body: { discount_bp: null, daily_limit: null } })
+    expect(approveBody('15', '30', 2000)).toEqual({ body: { discount_bp: 1500, daily_limit: 30 } })
+    expect(approveBody('20', '', 2000)).toEqual({ body: { discount_bp: 2000, daily_limit: null } })
+    expect(approveBody('0', '', 2000)).toEqual({ body: { discount_bp: 0, daily_limit: null } })
+    // 20.01% 在 0–90% 之内，但比统一 20% 更优惠
+    expect(approveBody('20.01', '', 2000)).toMatchObject({ errors: { discount_bp: expect.stringContaining('不能比统一折扣更优惠') } })
+    expect(approveBody('5', '', 0)).toMatchObject({ errors: { discount_bp: expect.any(String) } })
+  })
+
+  it('每天上限 1–2000 的整数；统一折扣没读到时只拦 90%', () => {
+    expect(approveBody('', '0', 2000)).toMatchObject({ errors: { daily_limit: expect.stringContaining('1 到 2000') } })
+    expect(approveBody('', '2001', 2000)).toMatchObject({ errors: { daily_limit: expect.any(String) } })
+    expect(approveBody('', '1.5', 2000)).toMatchObject({ errors: { daily_limit: expect.any(String) } })
+    expect(approveBody('50', '', undefined)).toEqual({ body: { discount_bp: 5000, daily_limit: null } })
+    expect(approveBody('91', '', undefined)).toMatchObject({ errors: { discount_bp: expect.stringContaining('90%') } })
+  })
+
+  it('专属上限编辑框与列表说法', () => {
+    expect(ownDailyLimitBody('')).toEqual({ body: { daily_limit: null } })
+    expect(ownDailyLimitBody(' 80 ')).toEqual({ body: { daily_limit: 80 } })
+    expect(ownDailyLimitBody('2001')).toMatchObject({ error: expect.any(String) })
+    expect(memberDailyLimitText(50, 200)).toBe('每天 50 份（专属）')
+    expect(memberDailyLimitText(null, 200)).toBe('每天 200 份（统一）')
+    expect(memberDailyLimitText(null, undefined)).toBe('跟统一上限')
   })
 })

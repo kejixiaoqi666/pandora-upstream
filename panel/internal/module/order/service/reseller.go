@@ -18,6 +18,7 @@ import (
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
@@ -31,8 +32,8 @@ const (
 const (
 	// ResellerBatchMax 是一批最多开几份（也是续费一批最多几份）。
 	ResellerBatchMax = 200
-	// ResellerDiscountBPMax 是分销折扣的上限（万分比）：10000 = 全免。
-	ResellerDiscountBPMax = 10000
+	// bpScale 是万分比的分母（10000 = 100%），不是折扣上限；上限只有 settings 的 ResellerDiscountBPMax 一处（与 00150 的 CHECK 同值）。
+	bpScale = 10000
 
 	// ActionResellerOpened 是分销中心批量开通的审计动作（一批一条，带份数与金额）。
 	ActionResellerOpened = "order.reseller_opened"
@@ -55,11 +56,11 @@ func errResellerDailyLimit(limit, used int) error {
 	return errs.Newf(errs.Conflict, "每天最多开 "+strconv.Itoa(limit)+" 份，今天还能开 "+strconv.Itoa(left)+" 份")
 }
 
-// resellerPrice 是分销单价：零售价 × (1 − 折扣万分比)，向零截断到分（只截一次）。
+// resellerPrice 是分销单价：零售价 × (1 − 折扣万分比)，向零截断到分（只截一次）。折扣收在 0–ResellerDiscountBPMax（最低一折）。
 func resellerPrice(retail decimal.Decimal, discountBP int) decimal.Decimal {
-	bp := min(max(discountBP, 0), ResellerDiscountBPMax)
-	return retail.Mul(decimal.NewFromInt(int64(ResellerDiscountBPMax - bp))).
-		Div(decimal.NewFromInt(ResellerDiscountBPMax)).Truncate(2)
+	bp := min(max(discountBP, 0), settingssvc.ResellerDiscountBPMax)
+	return retail.Mul(decimal.NewFromInt(int64(bpScale - bp))).
+		Div(decimal.NewFromInt(bpScale)).Truncate(2)
 }
 
 // ResellerBatch 是分销中心一次批量开通：同一个套餐、同一档价格开 len(Labels) 份。
@@ -69,7 +70,7 @@ type ResellerBatch struct {
 	PriceID uuid.UUID
 	// Labels 是每一份的备注（分销商自己看，常是客户的订单号）；空串不起名。长度就是份数，1–ResellerBatchMax
 	Labels []string
-	// DiscountBP、DailyLimit 由 reseller 模块读后台设置传入：折扣万分比（0–10000）、每个分销商每天最多开几份（0 = 不限）
+	// DiscountBP、DailyLimit 由 reseller 模块读后台设置传入：折扣万分比（0–settings 的 ResellerDiscountBPMax）、每个分销商每天最多开几份（0 = 不限）
 	DiscountBP int
 	DailyLimit int
 	// DayStart 是站点时区的今天零点：每日上限从这里数

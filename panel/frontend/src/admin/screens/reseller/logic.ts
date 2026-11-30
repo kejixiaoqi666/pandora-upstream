@@ -71,6 +71,46 @@ export function ownDiscountBody(text: string): { body: { discount_bp: number | n
   return { body: { discount_bp: bp } }
 }
 
+/** 专属每天上限编辑框 → 请求体：留空是改回跟统一上限（null），否则 1–2000 的整数 */
+export function ownDailyLimitBody(text: string): { body: { daily_limit: number | null } } | { error: string } {
+  const t = text.trim()
+  if (t === '') return { body: { daily_limit: null } }
+  const n = /^\d+$/.test(t) ? Number(t) : NaN
+  if (!Number.isInteger(n) || n < 1 || n > DAILY_LIMIT_MAX) return { error: `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间，留空跟统一上限` }
+  return { body: { daily_limit: n } }
+}
+
+/** 列表里一位分销商的每天上限：设了写「专属」，没设写跟的统一值 */
+export function memberDailyLimitText(own: number | null, unified: number | undefined): string {
+  if (own !== null) return `每天 ${own} 份（专属）`
+  return unified === undefined ? '跟统一上限' : `每天 ${unified} 份（统一）`
+}
+
+export interface ApproveBody {
+  discount_bp: number | null
+  daily_limit: number | null
+}
+
+/**
+ * 通过申请时的条件 → 请求体（同 Go 的 Approve）：留空跟统一值；折扣 0 到统一折扣，不能比统一折扣更优惠；上限 1–2000。
+ * unified 是当前统一折扣（万分比），还没读到时不在前端拦上界，交给后端。
+ */
+export function approveBody(discount: string, dailyLimit: string, unified: number | undefined): { body: ApproveBody } | { errors: Record<string, string> } {
+  const errors: Record<string, string> = {}
+  let bp: number | null = null
+  if (discount.trim() !== '') {
+    bp = percentToBp(discount)
+    const max = unified ?? DISCOUNT_BP_MAX
+    if (!Number.isFinite(bp) || bp < 0 || bp > max) {
+      errors.discount_bp = unified === undefined ? `折扣要在 0 到 ${max / 100}% 之间` : `折扣要在 0 到统一折扣 ${max / 100}% 之间，不能比统一折扣更优惠`
+    }
+  }
+  const limit = ownDailyLimitBody(dailyLimit)
+  if ('error' in limit) errors.daily_limit = limit.error
+  if (Object.keys(errors).length > 0 || 'error' in limit) return { errors }
+  return { body: { discount_bp: bp, daily_limit: limit.body.daily_limit } }
+}
+
 /** 驳回原因：选填，最多 200 字（同 Go） */
 export function rejectReasonProblem(reason: string): string | undefined {
   return [...reason.trim()].length > REJECT_MAX ? `原因最多 ${REJECT_MAX} 个字` : undefined

@@ -40,7 +40,7 @@ type Service interface {
 	DestroyPreview(ctx context.Context, id uuid.UUID) (ordersvc.ResellerDestroyPreview, error)
 	Rotate(ctx context.Context, id uuid.UUID) (string, error)
 	AdminApplications(ctx context.Context, status string, limit, offset int) (service.ApplicationPage, error)
-	Approve(ctx context.Context, id uuid.UUID) error
+	Approve(ctx context.Context, id uuid.UUID, in service.ApproveInput) error
 	Reject(ctx context.Context, id uuid.UUID, reason string) error
 	AdminResellers(ctx context.Context, status string, limit, offset int) (service.ResellerPage, error)
 	AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in service.ResellerUpdate) error
@@ -499,12 +499,27 @@ func (h *Handler) adminApplications(c *gin.Context) {
 	httpx.OK(c, out)
 }
 
+// approveRequest 是通过申请时一并定的条件，请求体可省：省掉或某项为 null 都是跟统一值。
+type approveRequest struct {
+	// DiscountBP 是专属折扣（万分比），0 到统一折扣
+	DiscountBP *int `json:"discount_bp"`
+	// DailyLimit 是专属每天上限（份）
+	DailyLimit *int `json:"daily_limit"`
+}
+
 func (h *Handler) approve(c *gin.Context) {
 	id, ok := pathID(c)
 	if !ok {
 		return
 	}
-	if err := h.svc.Approve(c.Request.Context(), id); err != nil {
+	var req approveRequest
+	if c.Request.ContentLength != 0 {
+		if err := httpx.BindJSON(c, &req); err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+	}
+	if err := h.svc.Approve(c.Request.Context(), id, service.ApproveInput{DiscountBP: req.DiscountBP, DailyLimit: req.DailyLimit}); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
@@ -539,7 +554,9 @@ type resellerDTO struct {
 	BrandName string `json:"brand_name"`
 	Note      string `json:"note"`
 	// DiscountBP 是专属折扣（万分比）；null = 跟统一折扣
-	DiscountBP *int   `json:"discount_bp"`
+	DiscountBP *int `json:"discount_bp"`
+	// DailyLimit 是专属每天上限（份）；null = 跟统一上限
+	DailyLimit *int   `json:"daily_limit"`
 	ApprovedAt string `json:"approved_at"`
 }
 
@@ -563,32 +580,53 @@ func (h *Handler) adminResellers(c *gin.Context) {
 	for _, m := range page.Items {
 		out.Items = append(out.Items, resellerDTO{
 			UserID: m.UserID.String(), Email: m.Email, Status: m.Status, BrandName: m.BrandName, Note: m.Note, DiscountBP: m.DiscountBP,
-			ApprovedAt: m.ApprovedAt.UTC().Format(time.RFC3339),
+			DailyLimit: m.DailyLimit, ApprovedAt: m.ApprovedAt.UTC().Format(time.RFC3339),
 		})
 	}
 	httpx.OK(c, out)
 }
 
-// updateResellerRequest 的 discount_bp 有三种：不传 = 不改，null = 改回跟统一折扣，整数 = 专属折扣（万分比）。
+// updateResellerRequest 的 discount_bp、daily_limit 各有三种：不传 = 不改，null = 改回跟统一值，整数 = 专属值。
 type updateResellerRequest struct {
 	Status     *string         `json:"status"`
 	Note       *string         `json:"note"`
 	DiscountBP json.RawMessage `json:"discount_bp"`
+	DailyLimit json.RawMessage `json:"daily_limit"`
 }
 
-// discountUpdate 把 discount_bp 的原文解成 service 的改动；不传回 nil。
-func (r updateResellerRequest) discountUpdate() (*service.DiscountUpdate, error) {
-	if len(r.DiscountBP) == 0 {
-		return nil, nil
+// optionalInt 把三态字段的原文解开：set 为 false 是没传；set 为 true 时 v 为 nil 是 null。
+func optionalInt(raw json.RawMessage, field, problem string) (v *int, set bool, err error) {
+	if len(raw) == 0 {
+		return nil, false, nil
 	}
-	if bytes.Equal(bytes.TrimSpace(r.DiscountBP), []byte("null")) {
-		return &service.DiscountUpdate{}, nil
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, true, nil
 	}
-	var bp int
-	if err := json.Unmarshal(r.DiscountBP, &bp); err != nil {
-		return nil, errs.Invalid(map[string]string{"discount_bp": "折扣要填整数（万分比）或留空跟统一折扣"})
+	var n int
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return nil, false, errs.Invalid(map[string]string{field: problem})
 	}
-	return &service.DiscountUpdate{BP: &bp}, nil
+	return &n, true, nil
+}
+
+// update 把请求解成 service 的改动；没传的项为 nil。
+func (r updateResellerRequest) update() (service.ResellerUpdate, error) {
+	out := service.ResellerUpdate{Status: r.Status, Note: r.Note}
+	bp, set, err := optionalInt(r.DiscountBP, "discount_bp", "折扣要填整数（万分比）或留空跟统一折扣")
+	if err != nil {
+		return out, err
+	}
+	if set {
+		out.Discount = &service.DiscountUpdate{BP: bp}
+	}
+	n, set, err := optionalInt(r.DailyLimit, "daily_limit", "每天上限要填整数或留空跟统一上限")
+	if err != nil {
+		return out, err
+	}
+	if set {
+		out.DailyLimit = &service.DailyLimitUpdate{N: n}
+	}
+	return out, nil
 }
 
 func (h *Handler) updateReseller(c *gin.Context) {
@@ -601,12 +639,12 @@ func (h *Handler) updateReseller(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	discount, err := req.discountUpdate()
+	in, err := req.update()
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	if err := h.svc.AdminUpdateReseller(c.Request.Context(), id, service.ResellerUpdate{Status: req.Status, Note: req.Note, Discount: discount}); err != nil {
+	if err := h.svc.AdminUpdateReseller(c.Request.Context(), id, in); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

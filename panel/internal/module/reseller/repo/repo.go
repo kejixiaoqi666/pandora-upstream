@@ -125,13 +125,16 @@ func (r *Repo) Reseller(ctx context.Context, userID uuid.UUID, lock bool) (model
 	return m, true, nil
 }
 
-// UpsertReseller 审核通过时建分销商行；已有（以前通过过、后来暂停的）就改回 active 并更新审核人与时刻，品牌名与备注保留。
-func (r *Repo) UpsertReseller(ctx context.Context, userID, by uuid.UUID, at time.Time) error {
+// UpsertReseller 审核通过时建分销商行，专属折扣与每天上限按这次审核填的写（nil = 跟统一）；已有（以前通过过、后来暂停的）
+// 就改回 active 并更新审核人、时刻、折扣与上限，品牌名与备注保留。
+func (r *Repo) UpsertReseller(ctx context.Context, userID, by uuid.UUID, at time.Time, discountBP, dailyLimit *int) error {
 	err := r.d.Conn(ctx).Exec(`
-		INSERT INTO resellers (user_id, status, approved_by, approved_at, updated_at) VALUES (?, 'active', ?, ?, ?)
+		INSERT INTO resellers (user_id, status, approved_by, approved_at, updated_at, discount_bp, daily_limit)
+		VALUES (?, 'active', ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id) DO UPDATE SET status = 'active', approved_by = EXCLUDED.approved_by,
-		       approved_at = EXCLUDED.approved_at, updated_at = EXCLUDED.updated_at`,
-		userID, by, at, at).Error
+		       approved_at = EXCLUDED.approved_at, updated_at = EXCLUDED.updated_at,
+		       discount_bp = EXCLUDED.discount_bp, daily_limit = EXCLUDED.daily_limit`,
+		userID, by, at, at, discountBP, dailyLimit).Error
 	return mapErr(err)
 }
 

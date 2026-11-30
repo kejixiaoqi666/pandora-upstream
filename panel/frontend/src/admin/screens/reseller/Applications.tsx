@@ -3,11 +3,11 @@ import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, FilterTabs, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
+import { Button, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
 import { PageCount } from '../../kit'
 import { formatDateTime } from '../marketing/logic'
-import { PAGE, useApplications, useFailure, useInvalidateReseller, type Application } from './api'
-import { APPLICATION_STATUS, parseFilter, rejectReasonProblem } from './logic'
+import { PAGE, useApplications, useFailure, useInvalidateReseller, useResellerSettings, type Application } from './api'
+import { APPLICATION_STATUS, DAILY_LIMIT_MAX, approveBody, bpToPercent, discountText, parseFilter, rejectReasonProblem, type ApproveBody } from './logic'
 import css from './reseller.module.css'
 
 const STATUSES = ['pending', 'approved', 'rejected'] as const
@@ -108,42 +108,97 @@ export function Applications() {
           />
         )}
       </QueryView>
-      <ApproveDialog application={approving} onClose={() => setApproving(null)} />
+      <ApproveDialog key={approving?.id ?? ''} application={approving} onClose={() => setApproving(null)} />
       <RejectDialog application={rejecting} onClose={() => setRejecting(null)} />
     </div>
   )
 }
 
+// 通过时可以一并定专属折扣与每天上限（留空跟统一值）；折扣不能比统一折扣更优惠，后端同样校验
 function ApproveDialog({ application, onClose }: { application: Application | null; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
   const invalidate = useInvalidateReseller()
-  const onConfirm = async () => {
-    if (!application) return
-    try {
-      await api.post(`v1/reseller/applications/${application.id}/approve`, z.undefined())
-      toast(`已通过 ${application.email}，对方刷新分销中心就能开订阅`)
-    } catch (e) {
-      fail(e)
-    } finally {
-      void invalidate()
-      onClose()
-    }
+  const unified = useResellerSettings().data
+  const [discount, setDiscount] = useState('')
+  const [dailyLimit, setDailyLimit] = useState('')
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({})
+  const close = () => {
+    setDiscount('')
+    setDailyLimit('')
+    setErrors({})
+    onClose()
   }
+  const approve = useMutation({
+    mutationFn: (body: ApproveBody) => api.post(`v1/reseller/applications/${application!.id}/approve`, z.undefined(), { body }),
+    onSuccess: () => {
+      toast(`已通过 ${application!.email}，对方刷新分销中心就能开订阅`)
+      void invalidate()
+      close()
+    },
+    onError: (e) => {
+      if (!fail(e, (f) => setErrors({ discount_bp: f.discount_bp, daily_limit: f.daily_limit }))) close()
+      void invalidate()
+    },
+  })
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const built = approveBody(discount, dailyLimit, unified?.discount_bp)
+    if ('errors' in built) return setErrors(built.errors)
+    approve.mutate(built.body)
+  }
+  const unifiedDiscount = unified ? `统一折扣（${discountText(unified.discount_bp)}）` : '统一折扣'
+  const unifiedLimit = unified ? `统一上限（每天 ${unified.daily_limit} 份）` : '统一上限'
   return (
-    <ConfirmModal
+    <Modal
       open={application !== null}
+      onClose={close}
+      dismissible={!approve.isPending}
       title="通过这条分销申请？"
-      body={
-        application
-          ? `${application.email} 将成为分销商：可以用余额按统一折扣批量开订阅、续费、销毁退款。以后可以在「分销商」里单独设折扣或暂停。`
-          : null
+      subtitle={application?.email}
+      actions={
+        <>
+          <Button size="dialog" onClick={close} disabled={approve.isPending}>
+            取消
+          </Button>
+          <Button size="dialog" variant="primary" type="submit" form="reseller-approve" busy={approve.isPending}>
+            通过
+          </Button>
+        </>
       }
-      confirmLabel="通过"
-      onConfirm={onConfirm}
-      onCancel={onClose}
-    />
+    >
+      {application && (
+        <form id="reseller-approve" className={css.stack} onSubmit={submit} noValidate>
+          <div className={css.muted}>通过后对方可以用余额批量开订阅、续费、销毁退款。下面两项留空跟统一设置，以后也能在「分销商」里改。</div>
+          <Input
+            label="专属折扣（%，选填）"
+            inputMode="decimal"
+            value={discount}
+            onChange={(e) => {
+              setDiscount(e.target.value)
+              setErrors((x) => ({ ...x, discount_bp: undefined }))
+            }}
+            placeholder={`留空跟${unifiedDiscount}`}
+            error={errors.discount_bp}
+            data-autofocus=""
+            hint={unified ? `0 到 ${bpToPercent(unified.discount_bp)}，不能比统一折扣更优惠；0 = 按零售价` : '不能比统一折扣更优惠'}
+          />
+          <Input
+            label="每天最多新开（份，选填）"
+            inputMode="numeric"
+            value={dailyLimit}
+            onChange={(e) => {
+              setDailyLimit(e.target.value)
+              setErrors((x) => ({ ...x, daily_limit: undefined }))
+            }}
+            placeholder={`留空跟${unifiedLimit}`}
+            error={errors.daily_limit}
+            hint={`1 到 ${DAILY_LIMIT_MAX} 份`}
+          />
+        </form>
+      )}
+    </Modal>
   )
 }
 

@@ -27,6 +27,8 @@ interface Member {
   note: string
   /** 专属折扣（万分比）；null = 跟统一折扣（同 Go 00150） */
   discount_bp: number | null
+  /** 专属每天上限（份）；null = 跟统一上限（同 Go 00188） */
+  daily_limit: number | null
   approved_at: string
 }
 
@@ -50,8 +52,8 @@ const apps: App[] = [
   { id: 'ae5e0000-0000-4000-8000-000000000005', user_id: u(9).id, contact: 'Telegram @old_shop', channel: '异次元发卡', expected_volume: '每天 20 份', status: 'approved', reject_reason: '', created_at: dayAgo(40), reviewed_at: dayAgo(39) },
 ]
 let members: Member[] = [
-  { user_id: u(5).id, status: 'active', brand_name: '星河加速', note: '月结，渠道稳定', discount_bp: 3000, approved_at: dayAgo(19) },
-  { user_id: u(9).id, status: 'suspended', brand_name: '', note: '客户投诉多，先暂停', discount_bp: null, approved_at: dayAgo(39) },
+  { user_id: u(5).id, status: 'active', brand_name: '星河加速', note: '月结，渠道稳定', discount_bp: 3000, daily_limit: 50, approved_at: dayAgo(19) },
+  { user_id: u(9).id, status: 'suspended', brand_name: '', note: '客户投诉多，先暂停', discount_bp: null, daily_limit: null, approved_at: dayAgo(39) },
 ]
 const settings = { enabled: true, discount_bp: 2000, daily_limit: 200 }
 
@@ -109,16 +111,31 @@ export const reseller: MockModule = {
         pending: apps.filter((a) => a.status === 'pending').length,
       })
     },
-    'POST /v1/reseller/applications/:id/approve': (ctx) => {
+    'POST /v1/reseller/applications/:id/approve': async (ctx) => {
+      // 请求体可省；discount_bp、daily_limit 省掉或 null 跟统一值（同 Go 的 approveRequest）
+      const body = (await ctx.body()) ?? {}
+      if (!strictBody(ctx, body, ['discount_bp', 'daily_limit'])) return
+      for (const k of ['discount_bp', 'daily_limit'] as const) {
+        const v = body[k]
+        if (v !== undefined && v !== null && (typeof v !== 'number' || !Number.isInteger(v))) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
+      }
+      const discount = typeof body.discount_bp === 'number' ? body.discount_bp : null
+      const limit = typeof body.daily_limit === 'number' ? body.daily_limit : null
+      const fields: Record<string, string> = {}
+      if (discount !== null && (discount < 0 || discount > settings.discount_bp)) {
+        fields.discount_bp = `折扣要在 0 到统一折扣 ${settings.discount_bp / 100}% 之间，不能比统一折扣更优惠`
+      }
+      if (limit !== null && (limit < 1 || limit > DAILY_LIMIT_MAX)) fields.daily_limit = `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间，留空跟统一上限`
+      if (Object.keys(fields).length > 0) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
       const a = lockPending(ctx)
       if (!a) return
       const now = new Date().toISOString()
       a.status = 'approved'
       a.reviewed_at = now
       const m = members.find((x) => x.user_id === a.user_id)
-      // 同 Go 的 UpsertReseller：以前做过分销商的恢复成 active
-      if (m) Object.assign(m, { status: 'active', approved_at: now })
-      else members = [{ user_id: a.user_id, status: 'active', brand_name: '', note: '', discount_bp: null, approved_at: now }, ...members]
+      // 同 Go 的 UpsertReseller：以前做过分销商的恢复成 active，折扣与上限按这次填的
+      if (m) Object.assign(m, { status: 'active', approved_at: now, discount_bp: discount, daily_limit: limit })
+      else members = [{ user_id: a.user_id, status: 'active', brand_name: '', note: '', discount_bp: discount, daily_limit: limit, approved_at: now }, ...members]
       recordAdminAudit(ctx, { action: 'reseller.approved', resource_type: 'reseller_application', resource_id: a.id })
       ctx.send(204)
     },
@@ -153,12 +170,21 @@ export const reseller: MockModule = {
     },
     'PATCH /v1/resellers/:id': async (ctx) => {
       const body = await ctx.body()
-      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp'])) return
+      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp', 'daily_limit'])) return
       // discount_bp：不传不改、null 改回统一折扣、整数是专属折扣（同 Go 的 updateResellerRequest）
       const hasDiscount = Object.prototype.hasOwnProperty.call(body, 'discount_bp')
       const discount = body.discount_bp
       if (hasDiscount && discount !== null && (typeof discount !== 'number' || !Number.isInteger(discount))) {
         return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { discount_bp: '折扣要填整数（万分比）或留空跟统一折扣' })
+      }
+      // daily_limit 同理：不传不改、null 改回统一上限、整数是专属上限
+      const hasLimit = Object.prototype.hasOwnProperty.call(body, 'daily_limit')
+      const limit = body.daily_limit
+      if (hasLimit && limit !== null && (typeof limit !== 'number' || !Number.isInteger(limit))) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { daily_limit: '每天上限要填整数或留空跟统一上限' })
+      }
+      if (hasLimit && typeof limit === 'number' && (limit < 1 || limit > DAILY_LIMIT_MAX)) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { daily_limit: `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间，留空跟统一上限` })
       }
       for (const k of ['status', 'note'] as const) {
         if (body[k] !== undefined && body[k] !== null && typeof body[k] !== 'string') return ctx.fail(400, 'bad_request', `字段 "${k}" 类型不正确`)
@@ -180,6 +206,10 @@ export const reseller: MockModule = {
       if (hasDiscount && (discount ?? null) !== m.discount_bp) {
         m.discount_bp = (discount as number | null) ?? null
         recordAdminAudit(ctx, { action: 'reseller.discount_changed', resource_type: 'user', resource_id: m.user_id })
+      }
+      if (hasLimit && (limit ?? null) !== m.daily_limit) {
+        m.daily_limit = (limit as number | null) ?? null
+        recordAdminAudit(ctx, { action: 'reseller.daily_limit_changed', resource_type: 'user', resource_id: m.user_id })
       }
       if (status !== undefined && status !== m.status) {
         m.status = status

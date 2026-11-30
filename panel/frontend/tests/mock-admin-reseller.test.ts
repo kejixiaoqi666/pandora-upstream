@@ -27,13 +27,22 @@ describe('mock api · admin reseller', () => {
     expect((await call('GET', '/v1/reseller/applications?status=bogus')).status).toBe(422)
   })
 
-  it('approves a pending application once and creates a reseller', async () => {
+  it('approves with own discount and daily limit; a discount better than the unified one is 422', async () => {
     const pending = (await apps('?status=pending')).items[0]!
-    expect((await call('POST', `/v1/reseller/applications/${pending.id}/approve`)).status).toBe(204)
+    const better = await call('POST', `/v1/reseller/applications/${pending.id}/approve`, { discount_bp: 2500 })
+    expect(better.status).toBe(422)
+    expect(await better.json()).toMatchObject({ error: { fields: { discount_bp: expect.stringContaining('不能比统一折扣更优惠') } } })
+    expect((await call('POST', `/v1/reseller/applications/${pending.id}/approve`, { daily_limit: 0 })).status).toBe(422)
+    expect((await apps('?status=pending')).items.some((a) => a.id === pending.id)).toBe(true)
+    expect((await call('POST', `/v1/reseller/applications/${pending.id}/approve`, { discount_bp: 1500, daily_limit: 30 })).status).toBe(204)
     const again = await call('POST', `/v1/reseller/applications/${pending.id}/approve`)
     expect(again.status).toBe(409)
     expect(await again.json()).toMatchObject({ error: { message: '这条申请已经审核过了' } })
-    expect((await members('?status=active')).items.some((m) => m.user_id === pending.user_id)).toBe(true)
+    const m = (await members()).items.find((x) => x.user_id === pending.user_id)!
+    expect(m).toMatchObject({ status: 'active', discount_bp: 1500, daily_limit: 30 })
+    expect((await call('PATCH', `/v1/resellers/${m.user_id}`, { daily_limit: 2001 })).status).toBe(422)
+    expect((await call('PATCH', `/v1/resellers/${m.user_id}`, { daily_limit: null })).status).toBe(204)
+    expect((await members()).items.find((x) => x.user_id === m.user_id)!.daily_limit).toBeNull()
   })
 
   it('rejects with an optional reason, capped at 200 chars', async () => {
