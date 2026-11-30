@@ -148,10 +148,10 @@ func runWorker(ctx context.Context, configPath string) error {
 // modules 返回已迁移的业务任务模块；迁移时在此登记。
 func modules(svc *services) []jobs.Module {
 	return []jobs.Module{
-		audittask.New(svc.audit),
+		audittask.New(svc.audit, svc.settings),
 		idemtask.New(svc.idem),
 		identitytask.New(svc.identity),
-		notifytask.New(svc.notify),
+		notifytask.New(svc.notify, svc.settings),
 		paymenttask.New(svc.payment),
 		ordertask.New(svc.order),
 		commissiontask.New(svc.commission),
@@ -160,7 +160,7 @@ func modules(svc *services) []jobs.Module {
 		securitytask.New(svc.security),
 		accesstask.New(svc.access),
 		supporttask.New(svc.support),
-		webhooktask.New(svc.webhook),
+		webhooktask.New(svc.webhook, svc.settings),
 		reporttask.New(svc.report),
 	}
 }

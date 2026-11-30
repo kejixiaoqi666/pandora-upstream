@@ -163,6 +163,15 @@ func TestRunBehaviorStoresVerdictAndKeepsReviewAcrossRuns(t *testing.T) {
 		t.Fatalf("应命中共享订阅、多网络、客户端异常：%v", codes)
 	}
 	firstSeen := got.Hits[0].Since
+	// 行的物理位置：更新或删了重插都会换位置，没写过的行不变
+	ctids := func() string {
+		var out string
+		if err := testkit.DB(t).Conn(e.ctx).Raw(`SELECT string_agg(rule_code || '@' || ctid::text, ',' ORDER BY rule_code) FROM guard_rule_hits WHERE user_id = ?`, u).Scan(&out).Error; err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := ctids()
 
 	// 标误报：再跑一轮后标记还在，规则命中的首次出现时间不变，待处理里不再出现
 	if err := e.svc.ReviewVerdict(e.ctx, u, CaseFalsePositive); err != nil {
@@ -171,6 +180,10 @@ func TestRunBehaviorStoresVerdictAndKeepsReviewAcrossRuns(t *testing.T) {
 	e.svc.now = func() time.Time { return time.Date(2026, 11, 3, 12, 10, 0, 0, time.UTC) }
 	if err := e.svc.RunBehavior(e.ctx); err != nil {
 		t.Fatal(err)
+	}
+	// 命中没变的这一轮不写：原来每轮整批删了重插
+	if after := ctids(); after != before {
+		t.Fatalf("命中没变不该重写：%s → %s", before, after)
 	}
 	pending, _, _ := e.svc.ListVerdicts(e.ctx, "", true, 50, 0)
 	for _, v := range pending {

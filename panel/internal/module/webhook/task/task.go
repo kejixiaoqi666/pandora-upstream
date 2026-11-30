@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/module/webhook/service"
 	"github.com/aegispanel/aegis/internal/pkg/jobs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
@@ -29,13 +30,14 @@ type Service interface {
 
 // Module 注册 plugin 相关的 asynq 任务与定时调度。
 type Module struct {
-	svc Service
-	now func() time.Time
+	svc      Service
+	settings settingssvc.RetentionSource // 后台「数据保留」设置；nil（单测）按缺省值
+	now      func() time.Time
 }
 
-// New 构造 plugin 任务模块；时钟默认为 time.Now。
-func New(svc Service) *Module {
-	return &Module{svc: svc, now: time.Now}
+// New 构造 plugin 任务模块；时钟默认为 time.Now。投递记录的保留期每次运行现读 retention（delivery_days）。
+func New(svc Service, retention settingssvc.RetentionSource) *Module {
+	return &Module{svc: svc, settings: retention, now: time.Now}
 }
 
 // Register 把任务处理函数挂到 mux。
@@ -86,7 +88,11 @@ func (m *Module) dispatch(ctx context.Context, _ *asynq.Task) error {
 }
 
 func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
-	before := m.now().AddDate(0, 0, -service.RetentionDays)
+	r, err := settingssvc.ReadRetention(ctx, m.settings)
+	if err != nil {
+		return fmt.Errorf("插件投递保留期清理：读数据保留设置: %w", err)
+	}
+	before := m.now().AddDate(0, 0, -r.Get(settingssvc.RetentionDelivery))
 	total, err := jobs.PurgeInBatches(ctx, purgeBatch, maxBatches, func(ctx context.Context, limit int) (int64, error) {
 		n, err := m.svc.PurgeDeliveries(ctx, before, limit)
 		return int64(n), err

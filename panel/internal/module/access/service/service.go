@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/aegispanel/aegis/internal/module/access/repo"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
@@ -26,8 +27,8 @@ const (
 	MaxWindows = 64
 	// maxWindowLen 是一个窗口的最长时长（节点端窗口最长 1 小时）。
 	maxWindowLen = 2 * time.Hour
-	// maxAge 是接受窗口的最大年龄（按结束时间）：窗口登记只保留这么久，更旧的重发无法再去重，所以拒收。节点本地只留 30 天。
-	maxAge = 35 * 24 * time.Hour
+	// maxAge 是接受窗口的最大年龄（按结束时间）：窗口登记只保留这么久，更旧的重发无法再去重，所以只丢这些窗口、其余照收。
+	maxAge = WindowRetentionDays * 24 * time.Hour
 	// maxSkew 是允许窗口结束时间比面板时钟快多少。
 	maxSkew = 10 * time.Minute
 	// 文本字段上限（与库里 CHECK 一致）。
@@ -99,6 +100,8 @@ type Service struct {
 	ownCache ownCache
 	// 总开关（switch.go）：没接上按关处理
 	switches SwitchReader
+	// 后台「数据保留」设置（retention.go 的 UseRetention）；没接上（单测）按缺省值
+	retention settingssvc.RetentionSource
 }
 
 // New 构造 Service。
@@ -116,6 +119,7 @@ type dailyKey struct {
 
 // IngestAccess 校验、合并并幂等入账一份上报：已登记过的窗口整个跳过，新窗口的桶累加进日汇总。
 // 返回被跳过的无效桶数（桶本身不合规：用户号、来源、连接数、网络取值不对）；整份结构不合规返回 ErrReportInvalid。
+// 结束时间早于 maxAge 的窗口单独丢掉（记 Warn）、其余照收：节点积压了旧窗口时，新窗口不被一起拒掉。
 // 访问留证关着（switch.go）时整份丢弃、什么都不写，返回 nil 让会话回 ack：节点推进游标，不会一直重发这一份。
 // 读开关出错返回错误：会话不回 ack，节点稍后按同一游标重发，不在没读到开关时丢掉留证。
 func (s *Service) IngestAccess(ctx context.Context, serverID uuid.UUID, r Report) (skipped int, err error) {
@@ -133,16 +137,25 @@ func (s *Service) IngestAccess(ctx context.Context, serverID uuid.UUID, r Report
 		return 0, ErrReportInvalid
 	}
 	total := 0
+	windows := r.Windows[:0:0]
 	for _, w := range r.Windows {
 		total += len(w.Buckets)
-		if w.Start.IsZero() || !w.End.After(w.Start) || w.End.Sub(w.Start) > maxWindowLen ||
-			w.End.Before(now.Add(-maxAge)) || w.End.After(now.Add(maxSkew)) {
+		if w.Start.IsZero() || !w.End.After(w.Start) || w.End.Sub(w.Start) > maxWindowLen || w.End.After(now.Add(maxSkew)) {
 			return 0, ErrReportInvalid
 		}
+		if w.End.Before(now.Add(-maxAge)) {
+			continue
+		}
+		windows = append(windows, w)
 	}
 	if total > MaxBuckets {
 		return 0, ErrReportInvalid
 	}
+	if stale := len(r.Windows) - len(windows); stale > 0 {
+		plog.From(ctx).Warn("访问留证：丢弃超过窗口登记保留期的旧窗口", zap.String("server_id", serverID.String()),
+			zap.Int("stale_windows", stale), zap.Int("kept_windows", len(windows)))
+	}
+	r.Windows = windows
 	received := now.Truncate(time.Microsecond)
 	relays := s.relaySet(ctx, r) // 事务外先算好：登记查询要读库，不占着事务
 	err = s.tx.Do(ctx, func(ctx context.Context) error {

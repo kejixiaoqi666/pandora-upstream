@@ -50,6 +50,51 @@ func TestAuditAppendOnlyTrigger(t *testing.T) {
 	}
 }
 
+// 登录、登出按自己的保留期清：同样 100 天前，登录登出删掉、别的动作留下；50 天前的登录留下；库函数的闸是 30 天。
+func TestPurgeSessionsOnlyLoginLogout(t *testing.T) {
+	d := testkit.DB(t)
+	ctx := testkit.TxCtx(t, d)
+	svc := mustService(t, repo.New(d))
+	marker := uuid.New() // 只数本用例写的行
+	other := uniqueAction(t)
+	for _, r := range []struct{ action, ago string }{
+		{"user.login", "100 days"}, {"user.logout", "100 days"}, {other, "100 days"},
+		{"user.login", "50 days"}, {"user.login", "20 days"},
+	} {
+		if err := d.Conn(ctx).Exec(`INSERT INTO audit_events (actor_kind, action, resource_id, occurred_at)
+			VALUES ('system', ?, ?, now() - interval '`+r.ago+`')`, r.action, marker).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func() map[string]int64 {
+		var rows []struct {
+			Action string
+			N      int64
+		}
+		if err := d.Conn(ctx).Raw(`SELECT action, count(*) AS n FROM audit_events WHERE resource_id = ? GROUP BY action`, marker).Scan(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]int64{}
+		for _, r := range rows {
+			m[r.Action] = r.N
+		}
+		return m
+	}
+	if _, err := svc.PurgeSessions(ctx, time.Now().AddDate(0, 0, -90), 1000); err != nil {
+		t.Fatal(err)
+	}
+	if got := left(); got["user.login"] != 2 || got["user.logout"] != 0 || got[other] != 1 {
+		t.Fatalf("按 90 天清登录登出后剩 %v，想要登录 2（50、20 天前）、登出 0、其它动作 1", got)
+	}
+	// 截止传「现在」：闸是 30 天，20 天前的登录仍在
+	if _, err := svc.PurgeSessions(ctx, time.Now(), 1000); err != nil {
+		t.Fatal(err)
+	}
+	if got := left(); got["user.login"] != 1 || got[other] != 1 {
+		t.Fatalf("截止传现在后剩 %v，想要登录 1、其它动作 1", got)
+	}
+}
+
 func TestPurgeRetention(t *testing.T) {
 	d := testkit.DB(t)
 	ctx := testkit.TxCtx(t, d)
@@ -86,7 +131,7 @@ func TestPurgeRetention(t *testing.T) {
 	ctxClamp := testkit.TxCtx(t, d)
 	aYoung := uniqueAction(t)
 	if err := d.Conn(ctxClamp).Exec(
-		`INSERT INTO audit_events (actor_kind, action, occurred_at) VALUES ('system', ?, now() - interval '300 days')`,
+		`INSERT INTO audit_events (actor_kind, action, occurred_at) VALUES ('system', ?, now() - interval '100 days')`,
 		aYoung,
 	).Error; err != nil {
 		t.Fatal(err)
@@ -95,7 +140,7 @@ func TestPurgeRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	if scanCount(t, d.Conn(ctxClamp).Raw(countSQL, aYoung).Row()) != 1 {
-		t.Fatal("300-day row should survive 400-day clamp")
+		t.Fatal("100 天前的行应在库函数 180 天的闸内留下")
 	}
 }
 

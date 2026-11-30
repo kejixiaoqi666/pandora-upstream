@@ -230,7 +230,7 @@ func TestIngestAccessEscapesNULBytesPG(t *testing.T) {
 	}
 }
 
-// 整份不合规：窗口时间不对、太旧、太多桶或太多窗口，一律拒收且什么都不写。
+// 整份不合规：窗口时间不对、太多桶或太多窗口，一律拒收且什么都不写（太旧的窗口只丢它自己，见下一个用例）。
 func TestIngestAccessRejectsInvalidReportsPG(t *testing.T) {
 	e, ctx, server := newEnv(t)
 	end := e.now.Add(-10 * time.Minute)
@@ -246,7 +246,6 @@ func TestIngestAccessRejectsInvalidReportsPG(t *testing.T) {
 	cases := map[string]Report{
 		"结束不晚于开始": {Windows: []Window{{Start: end, End: end, Buckets: []Bucket{ok}}}},
 		"窗口过长":    {Windows: []Window{{Start: end.Add(-3 * time.Hour), End: end, Buckets: []Bucket{ok}}}},
-		"太旧":      {Windows: []Window{window(e.now.Add(-36*24*time.Hour), ok)}},
 		"来自未来":    {Windows: []Window{window(e.now.Add(time.Hour), ok)}},
 		"桶太多":     {Windows: []Window{window(end, tooMany...)}},
 		"窗口太多":    {Windows: windows},
@@ -258,6 +257,29 @@ func TestIngestAccessRejectsInvalidReportsPG(t *testing.T) {
 	}
 	if n := e.count(t, ctx, `SELECT count(*) FROM access_windows WHERE server_id = ?`, server); n != 0 {
 		t.Fatalf("拒收的报告不该写任何窗口，得 %d", n)
+	}
+}
+
+// 节点积压了旧窗口：超过窗口登记保留期的那个丢掉，同一份里新的照收（原来整份拒收，新窗口被一起拒掉）。
+func TestIngestAccessDropsOnlyStaleWindowsPG(t *testing.T) {
+	e, ctx, server := newEnv(t)
+	staleEnd := e.now.Add(-(WindowRetentionDays*24 + 1) * time.Hour)
+	freshEnd := e.now.Add(-10 * time.Minute)
+	r := Report{Windows: []Window{
+		window(staleEnd, bucket(7, "203.0.113.9", "stale.test", 1, 0, staleEnd)),
+		window(freshEnd, bucket(7, "203.0.113.9", "fresh.test", 2, 0, freshEnd)),
+	}}
+	if _, err := e.svc.IngestAccess(ctx, server, r); err != nil {
+		t.Fatalf("带旧窗口的报告应照收新窗口：%v", err)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM access_windows WHERE server_id = ?`, server); n != 1 {
+		t.Fatalf("只该登记新窗口，得 %d 个", n)
+	}
+	for dst, want := range map[string]int64{"stale.test": 0, "fresh.test": 2} {
+		got := e.count(t, ctx, `SELECT coalesce(sum(conns), 0) FROM access_daily WHERE origin_id IN (SELECT id FROM access_origins WHERE server_id = ?) AND dst = '`+dst+`'`, server)
+		if got != want {
+			t.Fatalf("%s 的连接数得 %d，期望 %d", dst, got, want)
+		}
 	}
 }
 

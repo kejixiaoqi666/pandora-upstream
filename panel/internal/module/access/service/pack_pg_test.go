@@ -25,7 +25,7 @@ func normDaily(p DailyPage) []string {
 // 原行被取走，来源与目标筛选在打包的日子上照常生效，缺口查询仍认得出账号用过的服务器；迟到的窗口再入账后重打包并进同一行。
 func TestPackOldIsLosslessPG(t *testing.T) {
 	e, ctx, server := newEnv(t)
-	end := e.now.Add(-10 * 24 * time.Hour)
+	end := e.now.Add(-5 * 24 * time.Hour) // 过了 PackHotDays、还在窗口登记保留期（7 天）里
 	day := packedDay(end)
 	udp := bucket(7, "2001:db8:1:2::5", "dns.example", 4, 0, end)
 	udp.Network, udp.Port = "udp", 53

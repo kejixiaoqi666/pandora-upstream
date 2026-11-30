@@ -159,6 +159,11 @@ func (s *Service) Purge(ctx context.Context, before time.Time, batch int) (int, 
 	return s.repo.Purge(ctx, before, batch)
 }
 
+// PurgeSessions 批量删除过期的登录、登出审计（保留期比其余审计短，待拍板第 8 项）。
+func (s *Service) PurgeSessions(ctx context.Context, before time.Time, batch int) (int, error) {
+	return s.repo.PurgeSessions(ctx, before, batch)
+}
+
 func (s *Service) query(ctx context.Context, f Filter) (repo.Query, error) {
 	q := repo.Query{
 		ActionPrefix: strings.TrimSpace(f.ActionPrefix),

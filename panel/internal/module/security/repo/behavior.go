@@ -43,7 +43,10 @@ func (r *Repo) LatestPullDay(ctx context.Context) (time.Time, error) {
 	return *row.Latest, nil
 }
 
-// ReplaceRuleHits 用这一轮的结果整体替换一批用户的规则命中与判定：先删这些用户旧的，再写新的。
+// ReplaceRuleHits 用这一轮的结果替换一批用户的规则命中与判定。
+// 规则命中只写有变化的行（实测整批删了重插让这张两千多行的表涨到几十 MB）：这一轮不再命中的删掉；
+// 新命中的插入；还在命中的只在分数或证据变了、或 last_seen 已经旧过 ruleHitRefresh 时才更新（first_seen 不动）。
+// last_seen 只给过期清理（PurgeStaleBehavior，按 behaviorWindow）用，精确到 ruleHitRefresh 足够。
 // 人工复核标记（review 三列）跟着旧判定行走，新判定行沿用；没被判定的用户其判定行删掉。
 // 要在事务里调：旧判定行读时加行锁（按 user_id 排序取锁），读完到删之间管理员的复核写不进来，不会被这一轮覆盖丢掉。
 func (r *Repo) ReplaceRuleHits(ctx context.Context, evaluated []uuid.UUID, hits []model.RuleHit, verdicts []model.Verdict) error {
@@ -62,28 +65,39 @@ func (r *Repo) ReplaceRuleHits(ctx context.Context, evaluated []uuid.UUID, hits 
 		}
 	}
 	var oldHits []model.RuleHit
-	if err := c.Where("user_id IN ?", evaluated).Find(&oldHits).Error; err != nil {
+	if err := c.Select("user_id", "rule_code").Where("user_id IN ?", evaluated).Find(&oldHits).Error; err != nil {
 		return err
 	}
-	first := make(map[[2]string]time.Time, len(oldHits))
-	for _, h := range oldHits {
-		first[[2]string{h.UserID.String(), h.RuleCode}] = h.FirstSeen
+	keep := make(map[[2]string]struct{}, len(hits))
+	for _, h := range hits {
+		keep[[2]string{h.UserID.String(), h.RuleCode}] = struct{}{}
 	}
-	for i := range hits {
-		if t, ok := first[[2]string{hits[i].UserID.String(), hits[i].RuleCode}]; ok {
-			hits[i].FirstSeen = t
+	var gone [][]any
+	for _, h := range oldHits {
+		if _, ok := keep[[2]string{h.UserID.String(), h.RuleCode}]; !ok {
+			gone = append(gone, []any{h.UserID, h.RuleCode})
 		}
 	}
-	if err := c.Where("user_id IN ?", evaluated).Delete(&model.RuleHit{}).Error; err != nil {
-		return err
+	for start := 0; start < len(gone); start += 500 {
+		if err := c.Where("(user_id, rule_code) IN ?", gone[start:min(start+500, len(gone))]).Delete(&model.RuleHit{}).Error; err != nil {
+			return err
+		}
+	}
+	if len(hits) > 0 {
+		if err := c.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}, {Name: "rule_code"}},
+			DoUpdates: clause.AssignmentColumns([]string{"score", "evidence", "last_seen"}),
+			Where: clause.Where{Exprs: []clause.Expression{clause.Expr{
+				SQL: "guard_rule_hits.score IS DISTINCT FROM excluded.score OR guard_rule_hits.evidence IS DISTINCT FROM excluded.evidence" +
+					" OR guard_rule_hits.last_seen < excluded.last_seen - make_interval(secs => ?)",
+				Vars: []any{ruleHitRefresh.Seconds()},
+			}}},
+		}).CreateInBatches(hits, 500).Error; err != nil {
+			return err
+		}
 	}
 	if err := c.Where("user_id IN ?", evaluated).Delete(&model.Verdict{}).Error; err != nil {
 		return err
-	}
-	if len(hits) > 0 {
-		if err := c.CreateInBatches(hits, 500).Error; err != nil {
-			return err
-		}
 	}
 	for i := range verdicts {
 		if o, ok := review[verdicts[i].UserID]; ok {
@@ -95,6 +109,9 @@ func (r *Repo) ReplaceRuleHits(ctx context.Context, evaluated []uuid.UUID, hits 
 	}
 	return nil
 }
+
+// ruleHitRefresh 是还在命中、分数与证据都没变的规则命中隔多久才刷新一次 last_seen。
+const ruleHitRefresh = 24 * time.Hour
 
 // VerdictFilter 是账号判定列表的筛选。
 type VerdictFilter struct {

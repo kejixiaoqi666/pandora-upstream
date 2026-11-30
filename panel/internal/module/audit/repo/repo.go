@@ -119,6 +119,13 @@ func (r *Repo) Purge(ctx context.Context, before time.Time, batch int) (int, err
 	return n, err
 }
 
+// PurgeSessions 调库函数 purge_audit_session_events(before, batch)：只删登录、登出两种动作，返回删除行数。
+func (r *Repo) PurgeSessions(ctx context.Context, before time.Time, batch int) (int, error) {
+	var n int
+	err := r.d.Conn(ctx).Raw("SELECT purge_audit_session_events(?, ?)", before, batch).Scan(&n).Error
+	return n, err
+}
+
 // selectRecords 取 Record 的列；extra 追加列（列表多取整份 data）。
 func selectRecords(tx *gorm.DB, extra ...string) *gorm.DB {
 	cols := []string{

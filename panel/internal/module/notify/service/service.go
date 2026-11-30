@@ -42,8 +42,7 @@ const (
 	dispatchSendReserve = 30 * time.Second
 	// dispatchWriteTimeout 是回写一条投递状态的期限，从回写那一刻起算。
 	dispatchWriteTimeout = 5 * time.Second
-	maxAttempts          = 5  // 每条投递最多尝试次数
-	RetentionDays        = 90 // 投递记录保留期（产品定）
+	maxAttempts          = 5 // 每条投递最多尝试次数
 )
 
 // Settings 是 notify 用到的 settings service 方法；*settingssvc.Service 实现它。

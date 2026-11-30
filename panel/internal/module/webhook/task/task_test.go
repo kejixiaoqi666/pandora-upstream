@@ -42,7 +42,7 @@ func (f *fakeService) PurgeDeliveries(_ context.Context, before time.Time, batch
 }
 
 func TestPeriodic(t *testing.T) {
-	ps := New(&fakeService{}).Periodic()
+	ps := New(&fakeService{}, nil).Periodic()
 	want := []struct{ typ, cron string }{
 		{service.TaskDispatch, "@every 1m"},
 		{TypeRetention, "56 3 * * *"},
@@ -62,9 +62,9 @@ func TestPeriodic(t *testing.T) {
 
 func TestRetentionPurgeSequence(t *testing.T) {
 	fixed := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	want := fixed.AddDate(0, 0, -service.RetentionDays)
+	want := fixed.AddDate(0, 0, -90) // 缺省：投递记录 90 天
 	fs := &fakeService{counts: []int{purgeBatch, purgeBatch, 12}}
-	m := New(fs)
+	m := New(fs, nil)
 	m.now = func() time.Time { return fixed }
 
 	if err := m.retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err != nil {
@@ -86,7 +86,7 @@ func TestRetentionStopsAtMaxBatches(t *testing.T) {
 		counts[i] = purgeBatch
 	}
 	fs := &fakeService{counts: counts}
-	if err := New(fs).retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err != nil {
+	if err := New(fs, nil).retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if len(fs.calls) != maxBatches {
@@ -96,7 +96,7 @@ func TestRetentionStopsAtMaxBatches(t *testing.T) {
 
 func TestRetentionError(t *testing.T) {
 	fs := &fakeService{counts: []int{purgeBatch, -1}}
-	if err := New(fs).retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err == nil {
+	if err := New(fs, nil).retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err == nil {
 		t.Fatal("want error")
 	}
 }
@@ -104,7 +104,7 @@ func TestRetentionError(t *testing.T) {
 // 派发出错时 handler 只记日志、返回 nil（不让任务进归档占住入队用的固定 TaskID）。
 func TestDispatchErrorSwallowed(t *testing.T) {
 	fs := &fakeService{dispatchN: 2}
-	m := New(fs)
+	m := New(fs, nil)
 	if err := m.dispatch(context.Background(), asynq.NewTask(service.TaskDispatch, nil)); err != nil {
 		t.Fatal(err)
 	}

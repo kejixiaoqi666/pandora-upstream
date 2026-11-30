@@ -270,6 +270,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['settings.payment_updated', '改支付回调设置'],
   ['settings.purchase_updated', '改购买限制'],
   ['settings.reseller_updated', '改分销设置'],
+  ['settings.retention_updated', '改数据保留'],
   ['settings.support_updated', '改工单规则'],
   ['settings.telegram_extras_updated', '改 Telegram 扩展'],
   ['settings.telegram_updated', '改 Telegram 机器人'],

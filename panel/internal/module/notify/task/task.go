@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/notify/service"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/jobs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/hibiken/asynq"
@@ -44,13 +45,14 @@ type Service interface {
 
 // Module 注册 notify 相关的 asynq 任务与定时调度。
 type Module struct {
-	svc Service
-	now func() time.Time
+	svc      Service
+	settings settingssvc.RetentionSource // 后台「数据保留」设置；nil（单测）按缺省值
+	now      func() time.Time
 }
 
-// New 构造 notify 任务模块；时钟默认为 time.Now。
-func New(svc Service) *Module {
-	return &Module{svc: svc, now: time.Now}
+// New 构造 notify 任务模块；时钟默认为 time.Now。投递记录、站内信与工单提醒映射的保留期每次运行现读 retention。
+func New(svc Service, retention settingssvc.RetentionSource) *Module {
+	return &Module{svc: svc, settings: retention, now: time.Now}
 }
 
 // Register 把任务处理函数挂到 mux。
@@ -142,17 +144,23 @@ func (m *Module) publish(ctx context.Context, _ *asynq.Task) error {
 
 // retention 依次清理四类过期数据；一类出错不挡其余几类，最后合并返回错误。
 func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
+	r, err := settingssvc.ReadRetention(ctx, m.settings)
+	if err != nil {
+		return fmt.Errorf("通知保留期清理：读数据保留设置: %w", err)
+	}
 	now := m.now()
+	delivery := now.AddDate(0, 0, -r.Get(settingssvc.RetentionDelivery))
 	jobsList := []struct {
 		name   string
 		before time.Time
 		purge  func(ctx context.Context, before time.Time, batch int) (int, error)
 	}{
-		{"deliveries", now.AddDate(0, 0, -service.RetentionDays), m.svc.PurgeDeliveries},
-		{"inbox", now.AddDate(0, 0, -service.InboxRetentionDays), m.svc.PurgeInbox},
+		{"deliveries", delivery, m.svc.PurgeDeliveries},
+		{"inbox", delivery, m.svc.PurgeInbox},
 		{"events", now.AddDate(0, 0, -service.EventRetentionDays), m.svc.PurgeEvents},
 		{"bind_codes", now.Add(-bindCodeGrace), m.svc.PurgeBindCodes},
-		{"ticket_messages", now.AddDate(0, 0, -service.TicketMessageRetentionDays), m.svc.PurgeTicketMessages},
+		// 工单提醒映射与投递记录同一个保留期：更早的提醒消息再被回复就不处理了
+		{"ticket_messages", delivery, m.svc.PurgeTicketMessages},
 		{"alerts", now.AddDate(0, 0, -service.AlertRetentionDays), m.svc.PurgeAlerts},
 	}
 	var errList []error

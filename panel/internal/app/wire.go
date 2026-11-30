@@ -518,6 +518,7 @@ func buildServices(r *runtime) (*services, error) {
 	nodeSvc.UseRetention(settingsSvc)
 	securitySvc.UseRetention(settingsSvc)
 	subSvc.UseRetention(settingsSvc)
+	accessSvc.UseRetention(settingsSvc)
 
 	// 装配自检：所有带 Use* 注入的 service 在这里统一检查必需端口（各自的 MissingPorts），缺了就拒绝启动
 	if err := checkPorts([]portCheck{

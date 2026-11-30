@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// 入账校验不收比 35 天更旧的窗口，所以老数据直接用 SQL 造。
+// 入账时比窗口登记保留期（7 天）更旧的窗口直接丢掉，所以老数据用 SQL 造。
 func seedRetention(t *testing.T, e *env, ctx context.Context, server uuid.UUID, end time.Time, dst string) {
 	t.Helper()
 	start := end.Add(-5 * time.Minute)
@@ -31,7 +31,7 @@ func seedRetention(t *testing.T, e *env, ctx context.Context, server uuid.UUID, 
 	}
 }
 
-// 窗口登记 35 天、日汇总与缺口 90 天：40 天前的窗口被清而它的日汇总与缺口还在；100 天前的三样都清；近期的都留。
+// 窗口登记 7 天、日汇总与缺口按数据保留设置（缺省 90 天）：40 天前的窗口被清而它的日汇总与缺口还在；100 天前的三样都清；近期的都留。
 func TestPurgeRetentionPG(t *testing.T) {
 	e, ctx, server := newEnv(t)
 	seedRetention(t, e, ctx, server, e.now.AddDate(0, 0, -40), "mid.test")

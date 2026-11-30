@@ -54,9 +54,6 @@ type xbStore interface {
 	PurgeTicketMessages(ctx context.Context, before time.Time, batch int) (int, error)
 }
 
-// TicketMessageRetentionDays 是工单提醒映射的保留期（与投递记录相同）：更早的提醒消息再被回复就不处理了。
-const TicketMessageRetentionDays = RetentionDays
-
 // RegisteredAts 是工单提醒要的注册时间（属 identity）；*identitysvc.Service 直接满足。
 // 可选端口：没装配时提醒里的注册时间写「—」，不算缺端口。
 type RegisteredAts interface {

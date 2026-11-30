@@ -30,7 +30,6 @@ const (
 	dispatchLease      = 10 * time.Minute   // 认领租约，必须长于任务超时
 	dispatchBatch      = 10                 // 每批认领条数
 	dispatchMaxBatches = 50                 // 一次 Dispatch 最多批数
-	RetentionDays      = 90                 // 投递记录保留期（产品定）
 	statsWindow        = 7 * 24 * time.Hour // 列表里失败数、送达数的统计窗口
 	defaultTimeoutMS   = 5000
 	defaultMaxAttempts = 5

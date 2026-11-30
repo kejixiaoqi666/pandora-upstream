@@ -9,11 +9,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// 站内信与去重键保留期（任务模块引用）。
-const (
-	InboxRetentionDays = 90
-	EventRetentionDays = 400
-)
+// EventRetentionDays 是去重键的保留期（任务模块引用）。站内信与投递记录按后台「数据保留」的 delivery_days。
+const EventRetentionDays = 400
 
 // preferenceCatalog 是固定 5 项通知偏好目录（顺序固定）。营销类只有后台群发邮件（registry 的 admin.broadcast），没有 Telegram 一格；库里有 CHECK notification_preferences_marketing_email_only 兜底（迁移 00065）。
 var preferenceCatalog = []Preference{

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/notify/service"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/hibiken/asynq"
 )
 
@@ -81,9 +82,9 @@ func (f *fakeService) PurgeDeliveries(_ context.Context, before time.Time, batch
 
 func TestRetentionPurgeSequence(t *testing.T) {
 	fixed := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	want := fixed.AddDate(0, 0, -service.RetentionDays)
+	want := fixed.AddDate(0, 0, -90) // 缺省：投递记录 90 天
 	fs := &fakeService{counts: []int{purgeBatch, purgeBatch, 3}}
-	m := New(fs)
+	m := New(fs, nil)
 	m.now = func() time.Time { return fixed }
 
 	if err := m.retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err != nil {
@@ -105,7 +106,7 @@ func TestRetentionStopsAtMaxBatches(t *testing.T) {
 		counts[i] = purgeBatch
 	}
 	fs := &fakeService{counts: counts}
-	if err := New(fs).retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err != nil {
+	if err := New(fs, nil).retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if len(fs.calls) != maxBatches {
@@ -115,14 +116,14 @@ func TestRetentionStopsAtMaxBatches(t *testing.T) {
 
 func TestRetentionError(t *testing.T) {
 	fs := &fakeService{counts: []int{purgeBatch, -1}}
-	if err := New(fs).retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err == nil {
+	if err := New(fs, nil).retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err == nil {
 		t.Fatal("want error")
 	}
 }
 
 func TestDispatch(t *testing.T) {
 	fs := &fakeService{dispatchN: 2}
-	m := New(fs)
+	m := New(fs, nil)
 	if err := m.dispatch(context.Background(), asynq.NewTask(service.TaskDispatch, nil)); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestDispatch(t *testing.T) {
 }
 
 func TestPeriodic(t *testing.T) {
-	ps := New(&fakeService{}).Periodic()
+	ps := New(&fakeService{}, nil).Periodic()
 	want := []struct{ typ, cron string }{
 		{service.TaskDispatch, "@every 30s"},
 		{service.TaskScan, "@every 5m"},
@@ -157,12 +158,12 @@ func TestPeriodic(t *testing.T) {
 func TestRetentionAllKinds(t *testing.T) {
 	fixed := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	fs := &fakeService{counts: []int{-1}} // 投递清理出错，其余照常
-	m := New(fs)
+	m := New(fs, nil)
 	m.now = func() time.Time { return fixed }
 	if err := m.retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err == nil {
 		t.Fatal("want error")
 	}
-	if len(fs.inboxCalls) != 1 || !fs.inboxCalls[0].before.Equal(fixed.AddDate(0, 0, -service.InboxRetentionDays)) {
+	if len(fs.inboxCalls) != 1 || !fs.inboxCalls[0].before.Equal(fixed.AddDate(0, 0, -90)) {
 		t.Fatalf("inbox %+v", fs.inboxCalls)
 	}
 	if len(fs.eventCalls) != 1 || !fs.eventCalls[0].before.Equal(fixed.AddDate(0, 0, -service.EventRetentionDays)) {
@@ -171,7 +172,7 @@ func TestRetentionAllKinds(t *testing.T) {
 	if len(fs.codeCalls) != 1 || !fs.codeCalls[0].before.Equal(fixed.Add(-bindCodeGrace)) {
 		t.Fatalf("codes %+v", fs.codeCalls)
 	}
-	if len(fs.ticketMsgCalls) != 1 || !fs.ticketMsgCalls[0].before.Equal(fixed.AddDate(0, 0, -service.TicketMessageRetentionDays)) {
+	if len(fs.ticketMsgCalls) != 1 || !fs.ticketMsgCalls[0].before.Equal(fixed.AddDate(0, 0, -90)) {
 		t.Fatalf("ticket messages %+v", fs.ticketMsgCalls)
 	}
 	if len(fs.alertCalls) != 1 || !fs.alertCalls[0].before.Equal(fixed.AddDate(0, 0, -service.AlertRetentionDays)) {
@@ -179,10 +180,34 @@ func TestRetentionAllKinds(t *testing.T) {
 	}
 }
 
+type fixedRetention struct{ r settingssvc.Retention }
+
+func (f fixedRetention) Retention(context.Context) (settingssvc.Retention, error) { return f.r, nil }
+
+// 投递记录、站内信、工单提醒映射跟后台「数据保留」的 delivery_days 走；去重键、告警不在这组里。
+func TestRetentionReadsDeliveryDays(t *testing.T) {
+	fixed := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	r := settingssvc.DefaultRetention()
+	r.Days[settingssvc.RetentionDelivery] = 45
+	fs := &fakeService{}
+	m := New(fs, fixedRetention{r})
+	m.now = func() time.Time { return fixed }
+	if err := m.retention(context.Background(), asynq.NewTask(TypeRetention, nil)); err != nil {
+		t.Fatal(err)
+	}
+	want := fixed.AddDate(0, 0, -45)
+	if len(fs.inboxCalls) != 1 || !fs.inboxCalls[0].before.Equal(want) || len(fs.ticketMsgCalls) != 1 || !fs.ticketMsgCalls[0].before.Equal(want) {
+		t.Fatalf("站内信 %+v、工单提醒映射 %+v 应按 45 天", fs.inboxCalls, fs.ticketMsgCalls)
+	}
+	if !fs.eventCalls[0].before.Equal(fixed.AddDate(0, 0, -service.EventRetentionDays)) {
+		t.Fatalf("去重键不该跟设置走：%+v", fs.eventCalls)
+	}
+}
+
 func TestScanAndPublish(t *testing.T) {
 	boom := errors.New("boom")
 	fs := &fakeService{scanN: 3, publishN: 1}
-	m := New(fs)
+	m := New(fs, nil)
 	if err := m.scan(context.Background(), asynq.NewTask(service.TaskScan, nil)); err != nil {
 		t.Fatal(err)
 	}
