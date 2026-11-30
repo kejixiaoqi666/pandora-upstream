@@ -194,10 +194,10 @@ curl -sS -X POST "http://127.0.0.1:9001/v1/settings/mail" \
 所有造数和节点连入必须严格按以下顺序进行，每步均有检查点：
 
 ### 步骤 1：编译工具
-测试机上不装 Go：在开发机交叉编译，再 `scp` 过去（本机 Go 加 `GOTOOLCHAIN=go1.26.10`）。
+测试机上不装 Go：在开发机交叉编译，再 `scp` 过去（本机 Go 加 `GOTOOLCHAIN=go1.26.11`）。
 ```bash
-( cd panel && GOTOOLCHAIN=go1.26.10 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/perfseed ./tools/perfseed )
-( cd pdnd && GOTOOLCHAIN=go1.26.10 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/nodesim ./release/nodesim )
+( cd panel && GOTOOLCHAIN=go1.26.11 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/perfseed ./tools/perfseed )
+( cd pdnd && GOTOOLCHAIN=go1.26.11 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/nodesim ./release/nodesim )
 scp /tmp/perfseed root@10.0.0.10:/root/perf-data/
 scp /tmp/nodesim root@10.0.0.20:/root/perf-sim/
 ```
