@@ -147,6 +147,7 @@ const BALANCE_KIND_LABELS: Readonly<Record<string, string>> = {
   late_payment_applied: '待处理到账转入',
   late_payment_suspense: '待处理到账转入',
   reseller_refund: '分销销毁退回',
+  node_purchase_refund: '单买节点退回',
 }
 export const BALANCE_KINDS = Object.keys(BALANCE_KIND_LABELS)
 

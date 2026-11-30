@@ -229,7 +229,8 @@ func (s *Service) CreateNodeOrder(ctx context.Context, in NodeOrderInput) (Creat
 	return created, nil
 }
 
-// fulfilNode 节点购买单的履约：按商品找到节点，交给 subscription 落授权（新建授权或在原到期日上顺延一个周期，见 subsvc.ApplyNodePurchase）。
+// fulfilNode 节点购买单的履约：按商品找到节点，交给 subscription 落授权（新建授权或在原到期日上顺延一个周期，见 subsvc.ApplyNodePurchase）；
+// 什么也没开通时退回余额（refundEmptyNodePurchase）。
 func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) error {
 	it, err := s.onlyItem(ctx, o)
 	if err != nil {
@@ -242,7 +243,7 @@ func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) e
 	if err != nil {
 		return err
 	}
-	return s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
+	if err := s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
 		UserID:        o.UserID,
 		NodeID:        prod.NodeID,
 		OrderID:       o.ID,
@@ -252,5 +253,10 @@ func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) e
 		PaidAt:        at,
 		// 订单上记的是下单时选的那份；迁移 00143 之前下的单为空，履约时续费不动绑定、新建授权先不绑
 		SubscriptionID: o.SubscriptionID,
-	})
+	}); err != nil {
+		return err
+	}
+	// 买家已持有长期有效的授权时 ApplyNodePurchase 什么也不做：这单退回余额并告警（node_refund.go）
+	_, err = s.refundEmptyNodePurchase(ctx, o, prod.NodeID, prod.NodeName)
+	return err
 }

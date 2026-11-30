@@ -162,10 +162,11 @@ type Service struct {
 	users    Users
 	idem     idempotency
 	audit    auditWriter
-	hook     PaidHook        // UsePaidHook 注入，可为 nil
-	limits   PurchaseLimits  // UsePurchaseLimits 注入；nil 时不限（测试）
-	switches FeatureSwitches // UseSwitches 注入（feature_release.go）；nil 时发布开关按打开（测试）
-	pending  PendingNotifier // UsePendingNotifier 注入（manual_notify.go）
+	hook     PaidHook           // UsePaidHook 注入，可为 nil
+	limits   PurchaseLimits     // UsePurchaseLimits 注入；nil 时不限（测试）
+	switches FeatureSwitches    // UseSwitches 注入（feature_release.go）；nil 时发布开关按打开（测试）
+	pending  PendingNotifier    // UsePendingNotifier 注入（manual_notify.go）
+	alerts   paymentsvc.Alerter // UseAlerts 注入（node_refund.go）：单买节点履约为空退款后记告警中心
 	now      func() time.Time
 	rt       *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
 }
@@ -260,6 +261,7 @@ func (s *Service) MissingPorts() []string {
 		{"PurchaseLimits", s.limits != nil},
 		{"FeatureSwitches", s.switches != nil},
 		{"PendingNotifier", s.pending != nil},
+		{"Alerter", s.alerts != nil},
 		{"WebhookEvents", s.events != nil},
 		{"Realtime", s.rt != nil},
 	} {
