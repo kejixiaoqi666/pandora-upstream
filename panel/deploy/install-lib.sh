@@ -1018,3 +1018,9 @@ pandora_record_install() {
     || { rm -f -- "$tmp"; die "写不了安装记录 $INSTALL_DIR/install.sha256"; }
   pandora_own root:root "$INSTALL_DIR/install.sha256"
 }
+
+# 升级时停服之后、动任何主机文件之前先删掉旧记录：这次中途失败，单元、nginx 可能已换了一半，
+# 留着旧记录 upgrade.sh 会当成「没变」照常升级或回滚。成功后由 pandora_record_install 重写
+pandora_forget_install() {
+  rm -f -- "$INSTALL_DIR/install.sha256" || die "删不掉旧的安装记录 $INSTALL_DIR/install.sha256"
+}

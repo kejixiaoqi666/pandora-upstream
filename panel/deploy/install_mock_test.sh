@@ -600,6 +600,8 @@ stop5="$(lineno 'systemctl stop pandora-serve pandora-worker')"
 if tail -n +"$((stop5 + 1))" "$EV" | grep -qE 'systemctl (enable|start|restart) pandora-(serve|worker)'; then
   fail 'case5 started services after stop'
 fi
+# 停服之后就删了旧记录：单元、nginx 可能已换了一半，upgrade.sh 不能再按旧记录判「没变」
+[ ! -e "$SB/opt/pandora/install.sha256" ] || fail 'case5 kept the old install record after a failed upgrade'
 
 # --- 用例 6：无管理员信息的首装 ------------------------------------------------
 prepare_sandbox
@@ -629,4 +631,17 @@ rc=0; run_install "$REL_C8" '' || rc=$?
 grep -q 'apt-get' "$EV" && fail 'case8 ran apt-get'
 grep -q '^systemctl ' "$EV" && fail 'case8 ran systemctl'
 
-printf 'install mock: 8 cases passed\n'
+# --- 用例 9：HTTPS 边缘没配好：照常装完、退 0，但不写安装记录并提示重跑 ---------------
+prepare_sandbox
+reset_flags
+REL_C9="$(make_release t1-c9 '# build=t1-c9')"
+echo 1 >"$T/flags/edge_rc"
+run_install "$REL_C9" '' || fail "case9 exit $?: $(tail -5 "$OUT")"
+grep -q 'edge-tls setup' "$EV" || fail 'case9 edge-tls not run'
+[ ! -e "$SB/opt/pandora/install.sha256" ] || fail 'case9 wrote an install record although the edge failed'
+grep -q '没写安装记录' "$OUT" || fail 'case9 no rerun hint'
+rm -f "$T/flags/edge_rc"
+PANDORA_SKIP_NGINX=1 run_install "$REL_C9" '' || fail "case9 skip-nginx exit $?: $(tail -5 "$OUT")"
+cmp -s "$REL_C9/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case9 PANDORA_SKIP_NGINX=1 should still write the record'
+
+printf 'install mock: 9 cases passed\n'

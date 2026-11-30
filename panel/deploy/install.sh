@@ -139,6 +139,7 @@ fi
 say "[4/8] 停服与升级前备份"
 if [ "$MODE" = upgrade ]; then
   pandora_stop_services
+  pandora_forget_install
   pandora_pre_upgrade_dump "$PG_PORT"
 else
   say "  首装，跳过"
@@ -203,7 +204,12 @@ pandora_setup_edge
 if [ "$HEALTH_OK" != 1 ]; then
   die "服务起来了但健康检查没通过（公开/管理 readyz 或 worker 未就绪）。看 journalctl -u pandora-serve -n 50 --no-pager 与 /var/log/pandora/serve.log；修好后重跑本脚本（按升级处理，幂等）"
 fi
-pandora_record_install "$RELEASE_ROOT"
+# HTTPS 边缘没配好（nginx 渲染或证书失败）时不写安装记录：upgrade.sh 会要求再跑一次 install.sh，修好边缘再说
+if [ "${EDGE_STATE:-}" = failed ]; then
+  say "  ! HTTPS 边缘没配好，没写安装记录：修好后重跑本脚本（按升级处理），之后才能用 upgrade.sh 升级"
+else
+  pandora_record_install "$RELEASE_ROOT"
+fi
 
 BACKUP_TIMER=disabled
 systemctl is-enabled --quiet pandora-backup.timer 2>/dev/null && BACKUP_TIMER=enabled
