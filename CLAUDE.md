@@ -102,6 +102,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 ## 仓库约定
 
+- 分支：日常开发在 `dev`，验证通过再合进 `main`；`main` 是最终版本，发版只在 `main` 上打标签。
 - panel 与 pdnd 是两个独立的 Go module：面板是 `github.com/aegispanel/aegis`，pdnd 沿用旧名 `github.com/aegispanel/nodeagent`。
 - 本地数据基座是 `panel/dev/docker-compose.yml`（PostgreSQL 18 与 Redis 8 只绑 `127.0.0.1:5433` / `6380`），变量在 `panel/dev/.env`（从 `dev/.env.example` 复制，被 git 忽略）。
 - 全仓库用 LF，只有 `*.ps1` 用 CRLF（`.gitattributes`）。

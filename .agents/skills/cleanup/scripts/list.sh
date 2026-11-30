@@ -5,9 +5,9 @@
 #   ops-local 原始数据（raw 目录）与 scratchpad 遗留的 worktree
 # 最后打印建议命令，**不执行**。
 # 用法：list.sh [--size]       --size 额外统计每个候选 worktree 的磁盘占用（慢一些）
-# 环境变量：BASE（默认 feat/panel-redesign）、ACTIVE_MIN（默认 120，.claude 下文件这么多分钟内改过就算「近期有改动」）、
+# 环境变量：BASE（默认 dev）、ACTIVE_MIN（默认 120，.claude 下文件这么多分钟内改过就算「近期有改动」）、
 #           KEEP（空格分隔的额外保留短名，如 "p7-users p7-rules"）、
-#           INTEGRATION（空格分隔的集成分支短名，默认空：分支 feat/panel-redesign-<短名> 与 worktree pandora-<短名> 永不进清单）
+#           INTEGRATION（空格分隔的集成分支短名，默认空：分支 feat/<短名> 与 worktree pandora-<短名> 永不进清单）
 # 可在主目录或任一 worktree 里跑，结果相同。
 set -euo pipefail
 
@@ -15,10 +15,10 @@ SIZE=0
 [[ "${1:-}" == "--size" ]] && SIZE=1
 
 MAIN="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
-BASE="${BASE:-feat/panel-redesign}"
+BASE="${BASE:-dev}"
 RBASE="origin/$BASE"
 ACTIVE_MIN="${ACTIVE_MIN:-120}"
-PREFIX="feat/panel-redesign-"
+PREFIX="feat/"
 PARENT="$(dirname "$MAIN")"
 TASKS="$MAIN/.claude/TASKS.md"
 G() { git -C "$MAIN" "$@"; }

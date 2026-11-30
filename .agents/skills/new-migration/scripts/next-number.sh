@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 只读：打印下一个可用的迁移号（panel/db/migrations，goose 版本号即文件名前 5 位）。
-#   - 主线（默认 feat/panel-redesign）最近 5 个迁移与最大号；
+#   - 主线（默认 dev）最近 5 个迁移与最大号；
 #   - 当前工作区的最大号（在任务 worktree 里跑时可能比主线大）；
 #   - 各任务分支（<主线>-*）上有、主线还没有的迁移：在途号段，取号要跳过；
 #   - 主线最大号以下的空号：不回填。
 # 用法：next-number.sh [主线分支]
 set -euo pipefail
 
-MAIN="${1:-feat/panel-redesign}"
+MAIN="${1:-dev}"
 ROOT="$(git rev-parse --show-toplevel)"
 DIR=panel/db/migrations
 

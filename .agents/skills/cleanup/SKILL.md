@@ -11,7 +11,7 @@ description: pandora 开发侧资源清理：列出已合并且干净的 worktre
 
 ## 永远不在清单里
 
-- `main`、`feat/panel-redesign`、集成分支（短名用环境变量 `INTEGRATION` 传给 `list.sh`，几个并存时空格分隔；现在没有集成分支就不传），以及主目录本身和集成分支的 worktree（`../pandora-<短名>`）。`list.sh` 的 `is_protected_branch` 跳过 main、基线和集成分支，集成分支的 worktree 按路径同样跳过。集成分支刚合完主线时看起来「已合并且干净」，不能靠运行中表挡，开集成分支时记得传 `INTEGRATION`。
+- `main`、`dev`、集成分支（短名用环境变量 `INTEGRATION` 传给 `list.sh`，几个并存时空格分隔；现在没有集成分支就不传），以及主目录本身和集成分支的 worktree（`../pandora-<短名>`）。`list.sh` 的 `is_protected_branch` 跳过 main、基线和集成分支，集成分支的 worktree 按路径同样跳过。集成分支刚合完主线时看起来「已合并且干净」，不能靠运行中表挡，开集成分支时记得传 `INTEGRATION`。
 - 正在跑的任务：以主目录 `.claude/TASKS.md` 里「正在跑」标题（`##`/`###` 或加粗）下的表为准。状态（最后一列）不以 ✅ 开头的行一律保留，包括「运行中」「退回修复中」「已交回待合」；短名取第一格（如 `p7-users`）和行里出现的 `pandora-<短名>`，旧的 `w<波次><名字>` 也认。文件里有几处「正在跑」（如一处只写「见下方」）时，每处的表都读。
 - 刚派出、还没有提交的 worktree：它的头就是基线，看起来「已合并且干净」，**只有 TASKS 表能保护它**。所以派工时先在 TASKS.md「正在跑」表登记再开工（dispatch-task 第 1 节）。表里漏了的，用 `KEEP="p7-xxx …"` 补。
 
@@ -31,7 +31,7 @@ bash .agents/skills/cleanup/scripts/list.sh --size   # 另统计每个候选 wor
 
 候选每行带三样东西：要归档的 `.claude` 忽略文件个数、TASKS.md 里还有几处引用 `pandora-<名字>/`、是否已有归档。
 
-本地分支分三组：没有 worktree 的已合并分支、跟着候选 worktree 一起删的、保留的。远端分支只列已合并进 `origin/feat/panel-redesign` 的，本地 worktree 在保留名单里的也跳过。
+本地分支分三组：没有 worktree 的已合并分支、跟着候选 worktree 一起删的、保留的。远端分支只列已合并进 `origin/dev` 的，本地 worktree 在保留名单里的也跳过。
 
 另外两节：
 - **scratchpad 与项目外的 worktree**（例 `scratchpad/trial`）：会话结束后目录可能还在，登记也还在。目录已经没了的显示 prunable。
@@ -92,5 +92,5 @@ bash .agents/skills/cleanup/scripts/list.sh --size   # 另统计每个候选 wor
 ## 坑
 
 - **`git worktree remove` 会连同被忽略的文件一起删**：`.claude/` 下的 brief、TASKS、report、ownership 都被 git 忽略，删完就没了，只能靠第 4 步第 1 条的归档。
-- **合并判定看的是本地 `feat/panel-redesign`**：主目录没 pull 到最新时，刚在别处合进去的分支会显示「未合并」，这只会让清单更保守。远端那组看 `origin/feat/panel-redesign`，要新就先 fetch。
+- **合并判定看的是本地 `dev`**：主目录没 pull 到最新时，刚在别处合进去的分支会显示「未合并」，这只会让清单更保守。远端那组看 `origin/dev`，要新就先 fetch。
 - 远端分支删了，正在跑的任务下次 push 会重建它。运行中的不会进清单，但如果主 Agent 手里有 TASKS 表没登记的任务，先补 `KEEP`。

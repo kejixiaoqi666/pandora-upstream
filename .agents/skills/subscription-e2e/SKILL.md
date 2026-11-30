@@ -40,7 +40,7 @@ description: pandora 订阅渲染的本地端到端矩阵：把后台表单形�
 
 ### CI
 
-- `.github/workflows/subscription-e2e.yml` 在推 `main`、`feat/panel-redesign**` 与 PR 时、改到订阅渲染 / 协议 schema / 节点配置文档 / pdnd kernel 与 internal / pdnd go.mod / 本 skill / 该 workflow 时跑；
+- `.github/workflows/subscription-e2e.yml` 在推 `main`、`dev` 与 PR 时、改到订阅渲染 / 协议 schema / 节点配置文档 / pdnd kernel 与 internal / pdnd go.mod / 本 skill / 该 workflow 时跑；
 - 它下载钉版本、核对 digest 的官方 mihomo，跑 `run.sh --online --work "$RUNNER_TEMP/sube2e"`，矩阵贴进 job summary，`results/`、渲染输出与每个用例的客户端配置和 mihomo 日志作为 artifact 上传；
 - `--online`：不设 `GOPROXY=off`（联网取模块），`GOTOOLCHAIN=local`（用 setup-go 装好的 go.mod 版本），只给 CI 用，本机不要加；
 - mihomo 版本升级：与 `pandora-native.yml` 的 External Mihomo 一步成对改版本和下载包 SHA-256。

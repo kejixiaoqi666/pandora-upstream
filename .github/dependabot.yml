@@ -4,11 +4,14 @@
 # - pdnd 内 fork 的目录（internal/reality、realityquic、nativewire 的 anytls、hysteria2、
 #   shadowtls、tuic）不是模块依赖，dependabot 看不到，上游出公告要人工合（rules/pdnd-forks.md）。
 # - golang.org/x 一族互相要求最低版本，单独升一个常常装不上，所以并成一组。
+# - 升级 PR 指向长期开发分支 dev（target-branch），在 dev 上验证通过再随 dev 合进 main。
+# - sagernet/quic-go 停在 0.59.0-sing-box-mod.4，不升（#26、#42 已关）。
 # - 升级 PR 要按 deps-upgrade skill 第 3 节先基线后对比，节点内核依赖等 CI 全绿。
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /panel
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday
@@ -22,6 +25,7 @@ updates:
 
   - package-ecosystem: gomod
     directory: /pdnd
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday
@@ -32,9 +36,12 @@ updates:
           - "golang.org/x/*"
     commit-message:
       prefix: "chore(pdnd-deps)"
+    ignore:
+      - dependency-name: github.com/sagernet/quic-go
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday

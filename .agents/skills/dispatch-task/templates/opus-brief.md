@@ -1,4 +1,4 @@
-你是 pandora「<短名>」这一块的负责人（opus 子 Agent）。工作目录：<worktree 绝对路径>，分支 feat/panel-redesign-<短名>。
+你是 pandora「<短名>」这一块的负责人（opus 子 Agent）。工作目录：<worktree 绝对路径>，分支 feat/<短名>。
 
 先读：仓库根 CLAUDE.md（尤其「当前阶段」「架构规矩」「协作方式」），以及本块相关的 `.claude/rules/`。
 

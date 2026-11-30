@@ -34,10 +34,10 @@ description: pandora 发版：把主线合进 main、在 main 上打 v* 标签�
 ## 2. 合进 main（先问用户）
 
 ```bash
-git checkout main && git merge --ff-only origin/main && git merge --no-ff feat/panel-redesign
-git diff --stat feat/panel-redesign main   # 应为空：两边树一致
+git checkout main && git merge --ff-only origin/main && git merge --no-ff dev
+git diff --stat dev main   # 应为空：两边树一致
 git push origin main
-git checkout feat/panel-redesign
+git checkout dev
 ```
 
 推完等 `main` 上的 CI 结论。
