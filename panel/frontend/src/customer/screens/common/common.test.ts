@@ -5,7 +5,7 @@ import { appLink, CLIENTS, DEVICES, detectDevice, guessDeviceFromName, protocolL
 import { throttleNote } from './catalog'
 import { createPlacedOrder, recallPayable } from './intent'
 import { archivedPaidText, isOnChainMethod, isPaymentLapsed, lapsedCancelLabel, payHereNote } from './PayFlow'
-import { refusalOf } from './quote'
+import { purchaseRefusal, refusalOf } from './quote'
 import { ApiError } from '../../../core/api'
 import { orderQuerySchema, queryFailure, queryOutcome } from './order-query'
 import { archivedRefundText, expiryNote, intervalLabel, isPayable, isPlanArchivedRefund, orderRowSchema, orderTitle } from './orders'
@@ -532,5 +532,13 @@ describe('付款与建单被拒', () => {
     const lapsed = new ApiError({ status: 409, code: 'order_pending', message: '随便什么话', fields: { order_id: 'o2', lapsed: 'true' } })
     expect(refusalOf(lapsed, 'order_pending')).toMatchObject({ orderId: 'o2', lapsed: true })
     expect(refusalOf(new Error(''), null)).toEqual({ kind: 'other', text: '没下成单，请稍后再试', lapsed: false })
+  })
+
+  it('价格下架按 fields.reason = price_gone 认，同样的话不带 reason 不算（backlog 前端第 2 条）', () => {
+    const gone = new ApiError({ status: 409, code: 'conflict', message: '所选价格已下架，请重新选择', fields: { reason: 'price_gone' } })
+    expect(purchaseRefusal(gone)).toBe('price_gone')
+    expect(purchaseRefusal(new ApiError({ status: 409, code: 'conflict', message: '所选价格已下架，请重新选择' }))).toBeNull()
+    expect(purchaseRefusal(new ApiError({ status: 422, code: 'validation_failed', message: 'x', fields: { reason: 'price_gone' } }))).toBeNull()
+    expect(purchaseRefusal(new ApiError({ status: 409, code: 'quote_changed', message: 'x' }))).toBe('quote_changed')
   })
 })

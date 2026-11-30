@@ -32,11 +32,14 @@ export interface BillProps {
   onMethodChoice: (key: string) => void
   refusal: RefusalInfo | null
   onRefusalCleared: () => void
-  updated: boolean
+  updated: Updated
   busy: boolean
   blocked: string | null
   onSubmit: () => void
 }
+
+/** 建单被拒后自动重新报价的原因：金额变了（quote_changed）、所选价格下架换了档（price_gone） */
+export type Updated = 'amount' | 'price' | null
 
 export function Bill({
   copy,
@@ -98,9 +101,10 @@ export function Bill({
         {pay.sum.text}
         {pay.sum.strong && <b>{pay.sum.strong}</b>}
         {pay.sum.after}
-        {updated && <span className={css.updated}>已更新</span>}
+        {updated && <span className={css.updated}>{updated === 'price' ? '原价格已调整' : '已更新'}</span>}
       </p>
-      {updated && <p className={css.dueN}>金额刚变了，已按最新的算好，再点一次就行。</p>}
+      {updated === 'amount' && <p className={css.dueN}>金额刚变了，已按最新的算好，再点一次就行。</p>}
+      {updated === 'price' && <p className={css.dueN}>你选的那档价格已经调整，已换成现在的价格，看一眼再点一次就行。</p>}
       {pay.keptNote && (
         <p className={css.dueN} id="min-pay-note">
           {pay.keptNote}

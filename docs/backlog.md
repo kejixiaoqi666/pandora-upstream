@@ -1,15 +1,10 @@
 # 面板待办清单
 
-面板重构时的前后端接口契约（原在 `panel/docs/redesign/`）已删除，以后以代码为准。删除前（2026-10-06）逐条核对过契约里的全部「待补」标记、第 5 节待决与定案（D-x-n）、第 7 节既有缺陷；下面只列核对时仍未实现或只实现了一部分的条目。2026-10-13 换栈（P7）后按新代码复核：原第 1、2 条已修，原第 3、4 条随旧代码删除不再适用（新栈 node 模块没有「换池冻结」这一概念，`PATCH` 改池不另做冻结检查）。11-30 复核：「前端」原第 1 条（设备策略「接近上限」按邮箱找用户）已修（`DevicePolicy.tsx` 按行里的 `user_id` 直接打开用户详情），删去；其余条目保留原编号。
+面板重构时的前后端接口契约（原在 `panel/docs/redesign/`）已删除，以后以代码为准。删除前（2026-10-06）逐条核对过契约里的全部「待补」标记、第 5 节待决与定案（D-x-n）、第 7 节既有缺陷；下面只列核对时仍未实现或只实现了一部分的条目。2026-10-13 换栈（P7）后按新代码复核：原第 1、2 条已修，原第 3、4 条随旧代码删除不再适用（新栈 node 模块没有「换池冻结」这一概念，`PATCH` 改池不另做冻结检查）。11-30 复核：「前端」原第 1 条（设备策略「接近上限」按邮箱找用户）已修（`DevicePolicy.tsx` 按行里的 `user_id` 直接打开用户详情），删去；原第 2 条（续费遇价格下架不进改价视图）已由 C1a 做完（确认页按 `fields.reason = price_gone` 重新报价、改选同样时长、标「原价格已调整」），删去；其余条目保留原编号。
 
 「出处」指原契约的节号或条目，原文可在 git 历史里按契约路径查。
 
 ## 前端
-
-2. **续费下单遇 409「所选价格已下架」不切换到改价视图**
-   - 要做：续费提交回 409 价格已下架时，重新拉取订阅，进入改价视图：只列当前有效价格，默认选同周期，订单预览显示「原价格已调整」。
-   - 现状：下单页在 `panel/frontend/src/customer/screens/checkout/Confirm.tsx` 的提交逻辑里只对 `quote_changed` 重新拉报价，其他 409（包括 catalog 的 `ErrPriceArchived`「该价格已下架」，见 `panel/internal/module/catalog/service/service.go`）经 `refusalOf` 显示后端原话。
-   - 出处：§4 用户端-03「POST v1/me/subscriptions/{id}/renew」待补·前端。
 
 3. **到期删掉用户端浏览器存储的改名搬迁（2027-01-29 起）**
    - 要做：2027-01-29（N1 合入日 2026-11-30 加 60 天；实际合入晚了就顺延同样天数）之后，删掉 `panel/frontend/src/core/theme-boot.js` 里「一次性搬迁」那一段，和 `panel/frontend/tests/theme-boot.test.ts` 的 `moves the pre-rename customer keys` 与 `panel/frontend/tests/browser/customer-session.spec.ts` 的 S2 一起删。

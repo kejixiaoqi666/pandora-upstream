@@ -74,6 +74,14 @@ describe('mock api · customer checkout (purchase model)', () => {
     expect(await ok.json()).toMatchObject({ status: 'pending_payment', payable_amount: 2100 })
   })
 
+  it('续费选的价格下架了：409 conflict 带 fields.reason = price_gone（同 Go catalog 的 priceGoneError）', async () => {
+    const [sub] = (await subs()).subscriptions
+    const q = await quote({ action: 'renew', subscription_id: sub!.id })
+    const gone = await call('POST', `/v1/me/subscriptions/${sub!.id}/renew`, { price_id: '6f1c2a10-0000-4000-8000-0000000000aa', as_of: q.as_of }, true)
+    expect(gone.status).toBe(409)
+    expect(await gone.json()).toMatchObject({ error: { code: 'conflict', message: '所选价格已下架，请重新选择', fields: { reason: 'price_gone' } } })
+  })
+
   it('余额经 ApplyBalance：S7c 余额只用 ¥29、付 ¥1，¥0.50 留着；S7b 全用余额当场完成', async () => {
     await scenario('proto-s7c')
     const [sub] = (await subs()).subscriptions

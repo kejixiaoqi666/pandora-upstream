@@ -13,9 +13,9 @@ import { endsIntent, recallPayable, useIntentKey } from '../common/intent'
 import { orderCreatedSchema, useOrderPayable } from '../common/orders'
 import { daysLeft, money, nameIdeas, nameRequired, NEW_COPY_IDEAS, periodLabel, profileName } from '../common/purchase'
 import { pickMethod } from '../common/PayFlow'
-import { balanceSplit, isSubscriptionLimit, purchaseRefusal, refusalOf, useQuote, type Quote, type RefusalInfo } from '../common/quote'
+import { balanceSplit, isSubscriptionLimit, purchaseRefusal, refusalOf, sameLengthTier, useQuote, type Quote, type QuoteRow, type RefusalInfo } from '../common/quote'
 import { isLive, type Subscription } from '../common/subscriptions'
-import { Bill, CouponBox, NoteLine, Refusal } from './Bill'
+import { Bill, CouponBox, NoteLine, Refusal, type Updated } from './Bill'
 import css from './Checkout.module.css'
 import { confirmCopy, payCopy, tierNote, type ConfirmItem, type Note } from './copy'
 import { doneQuery } from './result-copy'
@@ -42,7 +42,8 @@ function titleOf(t: Target, h: Holdings, plans: readonly Plan[]): string {
 /**
  * 确认页（原型 scrConfirm）：会发生什么 → 买多久（换套餐每档写算式）→ 明细 → 提示 → 余额（默认打开）
  * → 付款方式 → 主按钮 → 退路。金额全取报价接口；建单带 as_of + expect，金额变了（409 quote_changed）
- * 就重新报价、在金额旁标「已更新」，让用户再点一次。
+ * 就重新报价、在金额旁标「已更新」，让用户再点一次；所选价格下架了（409 price_gone）就重新取这一份与报价、
+ * 改选在售的同样时长那档、标「原价格已调整」（backlog 前端第 2 条）。
  */
 export function ConfirmForm({ target, h, plans, requested }: { target: Target; h: Holdings; plans: readonly Plan[]; requested: string | null }) {
   const { query } = useHashLocation()
@@ -205,12 +206,14 @@ function Priced({
   const [methodChoice, setMethodChoice] = useState<string | null>(null)
   const required = target.kind === 'new' && nameRequired(h.held, target.planId)
   const [name, setName] = useState(() => (target.kind === 'new' && h.held.some((s) => s.plan_id === target.planId) ? (nameIdeas(h.held, null, NEW_COPY_IDEAS)[0] ?? '') : ''))
-  const [updated, setUpdated] = useState(false)
+  const [updated, setUpdated] = useState<Updated>(null)
+  // 下架了的那档的时长：重新报价后按它改选同样长的在售档
+  const [goneLength, setGoneLength] = useState<Pick<QuoteRow, 'interval' | 'interval_count'> | null>(null)
   const [refusal, setRefusal] = useState<RefusalInfo | null>(null)
   const [busy, setBusy] = useState(false)
 
   const tiers = sortTiers(quote.quotes)
-  const row = tiers.find((r) => r.price_id === priceId) ?? defaultTier(tiers, sub, requested) ?? tiers[0]!
+  const row = tiers.find((r) => r.price_id === priceId) ?? (goneLength && sameLengthTier(tiers, goneLength)) ?? defaultTier(tiers, sub, requested) ?? tiers[0]!
   const split = balanceSplit(row, useBalance)
   const methods = usePaymentMethods(split.payable > 0 ? split.payable : undefined)
   const copy = confirmCopy({ target, sub, plan, oldPlan, row, naming: h.naming, held: h.held, now: new Date() })
@@ -255,7 +258,14 @@ function Priced({
       if (endsIntent(e)) intentKey.reset()
       const kind = purchaseRefusal(e)
       if (kind === 'quote_changed') {
-        setUpdated(true)
+        setUpdated('amount')
+        await refetch()
+      } else if (kind === 'price_gone') {
+        // 原来那档没了：清掉所选，重新报价后改选同样时长的在售档（没有同样长的再按 defaultTier）
+        setPriceId(null)
+        setGoneLength({ interval: row.interval, interval_count: row.interval_count })
+        setUpdated('price')
+        void client.invalidateQueries({ queryKey: ['customer'] })
         await refetch()
       } else {
         setRefusal(refusalOf(e, kind))

@@ -326,7 +326,8 @@ export interface Settled {
 /** 选出与价格档对应的那一行、套上余额，并与 expect 比对 */
 export function settle(state: CustomerState, rows: QuoteRow[], priceId: string | null, body: Json): Settled {
   const hit = priceId === null ? rows[0] : rows.find((r) => r.price_id === priceId)
-  if (!hit) throw new BillingError(409, 'conflict', '所选价格已下架，请重新选择')
+  // 同 Go catalog 的 priceGoneError：fields.reason = price_gone，用户端据此进改价视图
+  if (!hit) throw new BillingError(409, 'conflict', '所选价格已下架，请重新选择', { reason: 'price_gone' })
   const want = body.use_balance
   if (want !== undefined && (typeof want !== 'number' || !Number.isInteger(want))) throw new BillingError(422, 'validation_failed', '参数不合法', { use_balance: '须为整数（分）' })
   const balance = waiveSmallDue(applyBalance(hit.total, state.balance, (want as number | undefined) ?? 0, MIN_PAYMENT), hit.credit_detail !== null)

@@ -47,10 +47,14 @@ export function expectation(quote: Quote, row: QuoteRow, split: BalanceSplit) {
 /** 用户端新开一份到了每人份数上限（409）：报价、建单都回，原话显示，不当加载失败 */
 export const isSubscriptionLimit = (e: unknown) => isApiError(e, 'subscription_limit_reached')
 
-/** 建单被拒的两种购买特有情形（设计稿 2.2 / 2.4，httpx.CodeQuoteChanged / CodeOrderPending，都是 409），按码认 */
-export function purchaseRefusal(error: unknown): 'quote_changed' | 'order_pending' | null {
+/**
+ * 建单被拒的几种购买特有情形，都是 409，按码与 fields 认、不按文案：金额变了（httpx.CodeQuoteChanged）、同款有没付的单（CodeOrderPending）、
+ * 所选价格下架了（conflict 且 fields.reason = price_gone，Go catalog 的 ReasonPriceGone）。
+ */
+export function purchaseRefusal(error: unknown): 'quote_changed' | 'order_pending' | 'price_gone' | null {
   if (isApiError(error, 'quote_changed')) return 'quote_changed'
   if (isApiError(error, 'order_pending')) return 'order_pending'
+  if (isApiError(error, 'conflict') && error.fields.reason === 'price_gone') return 'price_gone'
   return null
 }
 
@@ -90,6 +94,11 @@ export function defaultTier(rows: readonly QuoteRow[], sub: Subscription | undef
     sorted[0] ??
     null
   )
+}
+
+/** 与给定那档同样长的在售档：所选价格下架（price_gone）重新报价后，按用户原来选的时长改选，没有再按 defaultTier */
+export function sameLengthTier(rows: readonly QuoteRow[], like: Pick<QuoteRow, 'interval' | 'interval_count'>): QuoteRow | null {
+  return sortTiers(rows).find((r) => r.interval === like.interval && r.interval_count === like.interval_count) ?? null
 }
 
 
