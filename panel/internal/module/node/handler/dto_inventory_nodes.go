@@ -278,6 +278,8 @@ type nodeRowResponse struct {
 	ServerPort          *int                      `json:"server_port"`
 	DisplayName         *string                   `json:"display_name"`
 	CountryCode         *string                   `json:"country_code"`
+	RegionCode          *string                   `json:"region_code"` // 显示用的地区，= country_code
+	City                string                    `json:"city"`        // 所在服务器的城市，只在服务器地区与 country_code 相同时给，否则空串
 	AllowStandaloneSale bool                      `json:"allow_standalone_sale"`
 	RelayOnly           bool                      `json:"relay_only"`
 	SortOrder           int                       `json:"sort_order"`
@@ -463,6 +465,8 @@ func nodeRowFrom(r service.NodeRow) nodeRowResponse {
 		ServerPort:          r.ServerPort,
 		DisplayName:         r.DisplayName,
 		CountryCode:         r.CountryCode,
+		RegionCode:          r.CountryCode,
+		City:                r.City,
 		AllowStandaloneSale: r.AllowStandaloneSale,
 		RelayOnly:           r.RelayOnly,
 		SortOrder:           r.SortOrder,

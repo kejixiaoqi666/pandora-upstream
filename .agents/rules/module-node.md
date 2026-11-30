@@ -76,7 +76,11 @@ globs:
 - 服务器 DTO 的 `enrolled`：有没有有效接入身份（`HasActiveIdentity` 口径；列表一次 `ActiveIdentitySeqs` 批量读，详情 `HasActiveIdentity`）。后台据此区分「还没接入」与「已接入」，不要按心跳猜。`heartbeat_online` 只对 ready 为真，草稿的心跳新鲜与否前端按 `last_heartbeat_at` 自己判。
 - 上线时服务器没接入回 409 `serverNotEnrolledMsg`（「先到「服务器」页签发安装令牌，在机器上用 root 执行安装命令」；叫法与后台一致，假后端 `nodes.ts` 有逐字副本）。
 - 接入时按对端地址（gRPC 与 HTTPS 接入；WebSocket 接入不回填，见「通道与装配」）回填空的 `servers.public_ipv4` / `public_ipv6`（`enrollPublicIP`：只认公网地址，内网、回环、链路本地、CGNAT 不填；按族各填各的列；管理员填过的不覆盖，`repo.FillServerPublicIPIfEmpty`，推进 row_version）。只在接入时填，之后换 IP 不跟（Hello 不改），重新接入也不覆盖已填的值。对端地址是节点连面板的出口地址，可能与用户该连的入口不同（WARP、NAT64、负载均衡、IPv6 临时地址），回填的值只当预填，管理员上线前核对节点地址。双栈机器多半只填到 IPv6，前端预填用 `infra.serverPublicIp`（v4 优先，没有用 v6）。后台「添加服务器」不让填 IP、新建节点地址框按服务器 IP 预填都依赖它（10-22 实装验收发现原先只填地区）。
-- 接入时按公网 IP 回填空的 `servers.region`：`regionText`（`service/geo.go`）拼国家、省 / 州、城市，去首尾空白，相邻两段相同（忽略大小写）只留一段（「Austria Vienna Vienna」→「Austria Vienna」）；存量数据不回头修。
+- 服务器地区分开存（迁移 00186，显示规范「旗 + MY 马来西亚」）：`servers.region_code`（ISO 两位，认不出为 NULL）与 `servers.city`（空串为没有，≤64 字）；库里 `servers_region_shape` 钉住没代码就没城市。旧的自由文本 `servers.region` 留在库里只给 00186 的 Down 还原用，代码不读不写，下一个版本另写迁移删掉。
+  - 规整只有 `parseServerRegion`（`service/server_region.go`）：首词是正式两位代码（UK 记 GB）→ 代码，否则按中英文国家名取最长前缀（英文要落在词边界，India 不吃 Indiana）；剩下的去首尾分隔符，全是汉字的多段只留最后一段，否则去掉打头的州 / 省英文名（「United States California Los Angeles」→ US / Los Angeles）；城市就是国家本身（「Hong Kong」）不存。三张表（代码、国家名、州名）与 00186 的回填逐条一致，`TestServerRegionTablesMatchMigration` 钉住，改一边改另一边；同一批输入在 `TestParseServerRegion` 与 `db/migrations` 的 `TestServerRegionBackfill` 各钉一份。
+  - 后台写（`CreateServer` / `PatchServer`）经 `serverRegionResolve`：请求体照旧收 `region` 文本（前端表单是一个文本框），另收 `region_code` + `city`，给了就以它们为准（PATCH 只给城市沿用原代码，清代码连城市一起清）；认不出的文本 422 标 `region`（不静默丢掉），非正式代码标 `region_code`，有城市没代码、控制字符、超长标 `city`。PATCH 的地区要按锁住的行合并，在事务里算。
+  - 接口：服务器 DTO 返回 `region_code`（null）与 `city`（""），不再有 `region`；节点列表与详情另返回 `region_code`（= `country_code`）与 `city`（所在服务器的城市，只在服务器 `region_code` 与节点 `country_code` 相同时给，`service/node_list.go` 的 `nodeCity`），`country_code` 照旧（订阅、表单在用）。
+- 接入时按公网 IP 回填还没有地区（`region_code` 为空）的服务器：`regionText`（`service/geo.go`）拼国家、省 / 州、城市（相邻两段相同只留一段），再经 `parseServerRegion` 规整成代码与城市（`repo.FillServerRegionIfEmpty`，推进 row_version）；认不出国家就不填；存量数据由 00186 一次回填。
 - 服务器心跳在 `servers.last_heartbeat_at`；后台失联 `NodeStaleAfter`（90s，`service/node_types.go`）。`RecordHeartbeat` 每拍写服务器心跳，节点 `runtime_status` 只在变化时写（`service/session_store.go`）。
 - 配置回执 `RecordConfigAck`：`switched`/`health_passed` 写 `applied_config_*` 并清 `apply_failed_*`；`failed` 只写失败台账，已应用版本不动。
 

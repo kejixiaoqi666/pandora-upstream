@@ -122,7 +122,8 @@ const server = (over: Partial<Record<string, unknown>> = {}): Server =>
     status: 'ready',
     status_reason: null,
     row_version: 4,
-    region: '香港',
+    region_code: 'HK',
+    city: '',
     hostname: null,
     ddns_host: null,
     public_ipv4: '192.0.2.8',
@@ -190,6 +191,8 @@ const node = (over: Partial<Record<string, unknown>>): NodeRow =>
     traffic_rate: 1,
     display_name: null,
     country_code: null,
+    region_code: null,
+    city: '',
     protocol_config: null,
     protocol_schema_version: 1,
     config_validated_at: null,
@@ -252,10 +255,10 @@ describe('server status', () => {
   })
 
   it('serverSubtitle, serverNotes and serverNodeLines', () => {
-    expect(serverSubtitle({ region: '香港', public_ipv4: '192.0.2.8', public_ipv6: '2001:db8::8', agent_version: '1.8.2', transport: 'grpc' })).toBe('香港 · 192.0.2.8 · agent 1.8.2 · 经 gRPC')
-    expect(serverSubtitle({ region: '香港', public_ipv4: '192.0.2.8', public_ipv6: null, agent_version: '1.8.2', transport: 'websocket' })).toBe('香港 · 192.0.2.8 · agent 1.8.2 · 经 WebSocket')
-    expect(serverSubtitle({ region: '东京', public_ipv4: null, public_ipv6: '2001:db8::8', agent_version: null, transport: '' })).toBe('东京 · 2001:db8::8 · 未连接')
-    expect(serverSubtitle({ region: null, public_ipv4: null, public_ipv6: null, agent_version: null, transport: '' })).toBe('地区待识别 · 未连接')
+    expect(serverSubtitle({ public_ipv4: '192.0.2.8', public_ipv6: '2001:db8::8', agent_version: '1.8.2', transport: 'grpc' })).toBe('192.0.2.8 · agent 1.8.2 · 经 gRPC')
+    expect(serverSubtitle({ public_ipv4: '192.0.2.8', public_ipv6: null, agent_version: '1.8.2', transport: 'websocket' })).toBe('192.0.2.8 · agent 1.8.2 · 经 WebSocket')
+    expect(serverSubtitle({ public_ipv4: null, public_ipv6: '2001:db8::8', agent_version: null, transport: '' })).toBe('2001:db8::8 · 未连接')
+    expect(serverSubtitle({ public_ipv4: null, public_ipv6: null, agent_version: null, transport: '' })).toBe('未连接')
     // 只有 IPv6 的机器（双栈接入时面板看到的是 v6）也要能预填节点地址
     expect(serverPublicIp({ public_ipv4: ' 192.0.2.8 ', public_ipv6: '2001:db8::8' })).toBe('192.0.2.8')
     expect(serverPublicIp({ public_ipv4: null, public_ipv6: '2001:db8::8' })).toBe('2001:db8::8')
@@ -377,7 +380,11 @@ describe('server form', () => {
   it('patches only changed fields, clears with empty strings, never clears the name', () => {
     const s = server({ notes: '旧备注' })
     expect(patchServerBody(s, serverFormFrom(s))).toBeNull()
-    expect(patchServerBody(s, { ...serverFormFrom(s), notes: '', region: '东京', capacity: '10' })).toEqual({ row_version: 4, notes: '', region: '东京', capacity_nodes: 10 })
+    expect(patchServerBody(s, { ...serverFormFrom(s), notes: '', region: 'JP 东京', capacity: '10' })).toEqual({ row_version: 4, notes: '', region: 'JP 东京', capacity_nodes: 10 })
+    // 编辑时地区框预填「代码 城市」，没改就不发
+    const my = server({ region_code: 'MY', city: '吉隆坡' })
+    expect(serverFormFrom(my).region).toBe('MY 吉隆坡')
+    expect(patchServerBody(my, serverFormFrom(my))).toBeNull()
     expect(patchServerBody(s, { ...serverFormFrom(s), name: 'renamed' })).toEqual({ row_version: 4, name: 'renamed' })
   })
 
@@ -632,11 +639,11 @@ describe('服务器统计卡', () => {
 
 describe('服务器列表筛选与搜索', () => {
   const list = [
-    server({ id: 'a', name: 'hk-edge-1', region: '香港', public_ipv4: '192.0.2.8' }),
-    server({ id: 'b', name: 'jp-edge-2', region: '日本', public_ipv4: '192.0.2.9', heartbeat_online: false }),
-    server({ id: 'c', name: 'sg-new', region: null, public_ipv4: null, status: 'draft', heartbeat_online: false, enrolled: false, notes: '新加坡备用' }),
-    server({ id: 'd', name: 'us-old', region: '美国', public_ipv4: '198.51.100.4', status: 'retired', heartbeat_online: false }),
-    server({ id: 'e', name: 'tw-1', region: '台湾', public_ipv4: '203.0.113.5', status: 'draining' }),
+    server({ id: 'a', name: 'hk-edge-1', region_code: 'HK', public_ipv4: '192.0.2.8' }),
+    server({ id: 'b', name: 'jp-edge-2', region_code: 'JP', city: '东京', public_ipv4: '192.0.2.9', heartbeat_online: false }),
+    server({ id: 'c', name: 'sg-new', region_code: null, public_ipv4: null, status: 'draft', heartbeat_online: false, enrolled: false, notes: '新加坡备用' }),
+    server({ id: 'd', name: 'us-old', region_code: 'US', public_ipv4: '198.51.100.4', status: 'retired', heartbeat_online: false }),
+    server({ id: 'e', name: 'tw-1', region_code: 'TW', public_ipv4: '203.0.113.5', status: 'draining' }),
   ]
   const ids = (f: Parameters<typeof filterServers>[1], q = '') => filterServers(list, f, q).map((s) => s.id)
 
@@ -663,6 +670,7 @@ describe('服务器列表筛选与搜索', () => {
   it('搜名称、地区、IP、备注，多个词都要命中，不分大小写', () => {
     expect(ids('all', 'HK')).toEqual(['a'])
     expect(ids('all', '日本')).toEqual(['b'])
+    expect(ids('all', '东京')).toEqual(['b'])
     expect(ids('all', '192.0.2')).toEqual(['a', 'b'])
     expect(ids('all', '新加坡')).toEqual(['c'])
     expect(ids('all', '192.0.2 日本')).toEqual(['b'])

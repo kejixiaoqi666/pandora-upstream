@@ -107,7 +107,7 @@ var (
 		"id", "node_no", "row_version", "name", "serving_status", "server_id", "server_name",
 		"pools", "agent_version", "hostname", "public_ipv4", "cpu_cores", "memory_mb", "disk_gb",
 		"last_heartbeat_at", "stale", "delivered_to_users", "delivery_note", "identity_serial", "movable", "created_at", "node_type", "server_host",
-		"server_port", "display_name", "country_code", "sort_order", "online_users", "online_ips",
+		"server_port", "display_name", "country_code", "region_code", "city", "sort_order", "online_users", "online_ips",
 		"traffic_bytes_24h", "cpu_percent", "mem_percent", "metrics_at", "granted_plans",
 		"effective_state", "last_apply_failure",
 		"runtime_status", "runtime_reason", "runtime_state_at", "runtime_reason_node", "cert", "reality_target", "delivery_degraded",
@@ -124,7 +124,7 @@ var (
 		"tags", "traffic", "speed_limit_kbps", "traffic_rate_schedule",
 	}
 	inventoryServerKeys = []string{
-		"id", "name", "status", "status_reason", "row_version", "region", "hostname", "ddns_host", "public_ipv4", "public_ipv6",
+		"id", "name", "status", "status_reason", "row_version", "region_code", "city", "hostname", "ddns_host", "public_ipv4", "public_ipv6",
 		"private_ipv4", "architecture", "os_name", "agent_version", "last_heartbeat_at", "heartbeat_online", "transport", "configured_transports", "enrolled",
 		"cpu_cores", "memory_mb", "disk_gb", "capacity_nodes", "notes", "node_count",
 		"active_node_count", "serving_node_count", "never_seen_node_count", "created_at", "updated_at",

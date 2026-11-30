@@ -87,7 +87,6 @@ func serverCheckIP(fields map[string]string, key, v string, kind serverIPKind) {
 // serverValidateInput 规整并校验新建服务器的输入；CapacityNodes 为 0 取缺省 32。错误一次全收。
 func serverValidateInput(in *ServerInput) error {
 	in.Name = strings.TrimSpace(in.Name)
-	in.Region = strings.TrimSpace(in.Region)
 	in.Hostname = strings.TrimSpace(in.Hostname)
 	in.DDNSHost = strings.ToLower(strings.TrimSpace(in.DDNSHost))
 	in.PublicIPv4 = strings.TrimSpace(in.PublicIPv4)
@@ -99,7 +98,6 @@ func serverValidateInput(in *ServerInput) error {
 
 	fields := map[string]string{}
 	serverCheckName(fields, in.Name)
-	serverCheckText(fields, "region", in.Region, serverRegionMax)
 	serverCheckText(fields, "hostname", in.Hostname, serverHostnameMax)
 	serverCheckDDNS(fields, in.DDNSHost)
 	serverCheckText(fields, "architecture", in.Architecture, serverArchitectureMax)
@@ -128,7 +126,7 @@ func serverTrimPtr(p *string) {
 
 // serverValidatePatch 规整并校验改服务器的输入：只校验给了的字段。
 func serverValidatePatch(in *ServerPatch) error {
-	for _, p := range []*string{in.Name, in.Region, in.Hostname, in.DDNSHost, in.PublicIPv4, in.PublicIPv6,
+	for _, p := range []*string{in.Name, in.Hostname, in.DDNSHost, in.PublicIPv4, in.PublicIPv6,
 		in.PrivateIPv4, in.Architecture, in.OSName, in.Notes} {
 		serverTrimPtr(p)
 	}
@@ -144,7 +142,6 @@ func serverValidatePatch(in *ServerPatch) error {
 		v   *string
 		max int
 	}{
-		{"region", in.Region, serverRegionMax},
 		{"hostname", in.Hostname, serverHostnameMax},
 		{"architecture", in.Architecture, serverArchitectureMax},
 		{"os_name", in.OSName, serverOSNameMax},
@@ -204,7 +201,8 @@ func serverFromModel(m model.Server, c repo.ServerNodeCount, now time.Time) Serv
 		Status:          m.Status,
 		StatusReason:    m.StatusReason,
 		RowVersion:      m.RowVersion,
-		Region:          m.Region,
+		RegionCode:      m.RegionCode,
+		City:            m.City,
 		Hostname:        m.Hostname,
 		DDNSHost:        m.DDNSHost,
 		PublicIPv4:      m.PublicIPv4,

@@ -119,6 +119,8 @@ const row = (over: Partial<Record<string, unknown>> = {}): NodeDetail =>
     traffic_rate: 1,
     display_name: null,
     country_code: 'HK',
+    region_code: 'HK',
+    city: '',
     protocol_config: { network: 'tcp', tls: 2, reality_settings: { dest: 'www.microsoft.com:443', public_key: 'PUB' } },
     protocol_schema_version: 1,
     config_validated_at: null,
@@ -621,19 +623,21 @@ describe('basic info and PATCH', () => {
   })
 
   it('serverPickOptions sorts by region and puts the region first', () => {
-    const s = (id: string, name: string, region: string | null, extra: Partial<{ enrolled: boolean; status: 'ready' | 'draft' | 'retired' }> = {}) => ({
+    const s = (id: string, name: string, region_code: string | null, city: string, extra: Partial<{ enrolled: boolean; status: 'ready' | 'draft' | 'retired' }> = {}) => ({
       id,
       name,
-      region,
+      region_code,
+      city,
       node_count: 2,
       capacity_nodes: 16,
       status: extra.status ?? ('ready' as const),
       enrolled: extra.enrolled ?? true,
     })
-    const opts = serverPickOptions([s('1', 'jp-tyo-edge-2', '东京'), s('2', 'jp-osa-edge-1', '大阪'), s('3', 'zz-new', null, { enrolled: false, status: 'draft' }), s('4', 'old', '香港', { status: 'retired' })])
-    expect(opts.map((o) => o.value)).toEqual(['2', '1', '4', '3'])
-    expect(opts[0]).toEqual({ value: '2', label: '大阪 · jp-osa-edge-1（2/16 个节点）', disabled: false })
-    expect(opts[2]!.disabled).toBe(true)
+    const opts = serverPickOptions([s('1', 'jp-tyo-edge-2', 'JP', '东京'), s('2', 'kr-sel-edge-1', 'KR', ''), s('3', 'zz-new', null, '', { enrolled: false, status: 'draft' }), s('4', 'old', 'HK', '', { status: 'retired' })])
+    expect(opts.map((o) => o.value)).toEqual(['4', '1', '2', '3'])
+    expect(opts[1]).toEqual({ value: '1', label: 'JP 日本 东京 · jp-tyo-edge-2（2/16 个节点）', disabled: false })
+    expect(opts[2]!.label).toBe('KR 韩国 · kr-sel-edge-1（2/16 个节点）')
+    expect(opts[0]!.disabled).toBe(true)
     expect(opts[3]!.label).toBe('zz-new（2/16 个节点）（未接入）')
   })
 

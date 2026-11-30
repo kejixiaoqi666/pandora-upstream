@@ -151,22 +151,11 @@
   white-space: nowrap;
 }
 
-.cc {
+/* 行首的地区（ui 的 Region：旗 + HK 香港）不跟名称抢宽度 */
+.region {
   flex: none;
-  box-sizing: border-box;
-  width: 26px;
-  padding: 1px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-tag);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-3);
-  text-align: center;
-}
-
-/* 名字已带国旗时地区码是空的，不画空框 */
-.cc:empty {
-  border-color: transparent;
+  font-size: 12px;
+  color: var(--text-2);
 }
 
 .addrRow {

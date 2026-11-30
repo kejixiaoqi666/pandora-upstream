@@ -26,7 +26,9 @@ type Server struct {
 	Status       string
 	StatusReason *string
 	RowVersion   int64
-	Region       *string
+	// RegionCode 是地区的两位代码（认不出为 nil），City 是城市（没有为空串）；规整口径见 server_region.go
+	RegionCode   *string
+	City         string
 	Hostname     *string
 	DDNSHost     *string
 	PublicIPv4   *string
@@ -79,9 +81,12 @@ type ServerFilter struct {
 }
 
 // ServerInput 是新建服务器的输入；空串表示不填。CapacityNodes 为 0 取缺省 32。
+// 地区：给了 RegionCode 或 City（非 nil）以它们为准，否则从 Region 文本识别（serverRegionResolve）。
 type ServerInput struct {
 	Name          string
 	Region        string
+	RegionCode    *string
+	City          *string
 	Hostname      string
 	DDNSHost      string
 	PublicIPv4    string
@@ -94,10 +99,13 @@ type ServerInput struct {
 }
 
 // ServerPatch 是改服务器的输入：nil = 不改，空串 = 清空（Name 不能清空）。
+// 地区同 ServerInput：RegionCode / City 给了以它们为准（没给的那个沿用原值），否则看 Region 文本。
 type ServerPatch struct {
 	RowVersion    int64
 	Name          *string
 	Region        *string
+	RegionCode    *string
+	City          *string
 	Hostname      *string
 	DDNSHost      *string
 	PublicIPv4    *string
@@ -353,7 +361,9 @@ type NodeRow struct {
 	ServerPort   *int
 	DisplayName  *string
 	CountryCode  *string
-	SortOrder    int
+	// City 是所在服务器的城市：只在服务器的地区代码与节点的 CountryCode 相同时给（落地国家与机房一致才说得上城市），否则空串
+	City      string
+	SortOrder int
 	// EffectiveState：'' / applied / pending / failed。pending = 节点已应用的配置摘要与面板现在为它算出的文档摘要不同；
 	// 新设计没有代数（generation），只比 SHA-256
 	EffectiveState    string

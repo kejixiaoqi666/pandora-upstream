@@ -15,23 +15,29 @@ import (
 // ---------------------------------------------------------------------------
 
 type serverCreateRequest struct {
-	Name          string `json:"name"`
-	Region        string `json:"region"`
-	Hostname      string `json:"hostname"`
-	DDNSHost      string `json:"ddns_host"`
-	PublicIPv4    string `json:"public_ipv4"`
-	PublicIPv6    string `json:"public_ipv6"`
-	PrivateIPv4   string `json:"private_ipv4"`
-	Architecture  string `json:"architecture"`
-	OSName        string `json:"os_name"`
-	CapacityNodes int    `json:"capacity_nodes"`
-	Notes         string `json:"notes"`
+	Name string `json:"name"`
+	// 地区：region 是一段文本（「MY 吉隆坡」「马来西亚 吉隆坡」「Malaysia Kuala Lumpur」），后端识别成代码与城市；
+	// 给了 region_code 或 city 就以它们为准
+	Region        string  `json:"region"`
+	RegionCode    *string `json:"region_code"`
+	City          *string `json:"city"`
+	Hostname      string  `json:"hostname"`
+	DDNSHost      string  `json:"ddns_host"`
+	PublicIPv4    string  `json:"public_ipv4"`
+	PublicIPv6    string  `json:"public_ipv6"`
+	PrivateIPv4   string  `json:"private_ipv4"`
+	Architecture  string  `json:"architecture"`
+	OSName        string  `json:"os_name"`
+	CapacityNodes int     `json:"capacity_nodes"`
+	Notes         string  `json:"notes"`
 }
 
 type serverPatchRequest struct {
 	RowVersion    int64   `json:"row_version"`
 	Name          *string `json:"name"`
 	Region        *string `json:"region"`
+	RegionCode    *string `json:"region_code"`
+	City          *string `json:"city"`
 	Hostname      *string `json:"hostname"`
 	DDNSHost      *string `json:"ddns_host"`
 	PublicIPv4    *string `json:"public_ipv4"`
@@ -94,7 +100,8 @@ type serverResponse struct {
 	Status               string                      `json:"status"`
 	StatusReason         *string                     `json:"status_reason"`
 	RowVersion           int64                       `json:"row_version"`
-	Region               *string                     `json:"region"`
+	RegionCode           *string                     `json:"region_code"` // 地区的两位代码，认不出为 null
+	City                 string                      `json:"city"`        // 城市，没有为空串
 	Hostname             *string                     `json:"hostname"`
 	DDNSHost             *string                     `json:"ddns_host"`
 	PublicIPv4           *string                     `json:"public_ipv4"`
@@ -164,7 +171,8 @@ func serverFrom(s service.Server) serverResponse {
 		Status:               s.Status,
 		StatusReason:         s.StatusReason,
 		RowVersion:           s.RowVersion,
-		Region:               s.Region,
+		RegionCode:           s.RegionCode,
+		City:                 s.City,
 		Hostname:             s.Hostname,
 		DDNSHost:             s.DDNSHost,
 		PublicIPv4:           s.PublicIPv4,

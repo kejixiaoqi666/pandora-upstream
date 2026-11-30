@@ -242,9 +242,10 @@ describe('mock api · admin nodes infra', () => {
     const ready = await call('POST', `/v1/servers/${s.id}/status`, { status: 'ready', row_version: s.row_version })
     expect(await ready.json()).toMatchObject({ error: { fields: { nodes: 'requires_valid_active_node' } } })
     expect(await (await call('POST', `/v1/servers/${s.id}/status`, { status: 'draining', row_version: s.row_version })).json()).toMatchObject({ error: { fields: { status: 'draft -> draining' } } })
-    const patched = serverSchema.parse(await (await call('PATCH', `/v1/servers/${s.id}`, { row_version: s.row_version, notes: '', region: '东京' })).json())
-    expect(patched).toMatchObject({ notes: null, region: '东京', row_version: s.row_version + 1 })
-    expect((await call('PATCH', `/v1/servers/${s.id}`, { row_version: s.row_version, region: 'x' })).status).toBe(409)
+    const patched = serverSchema.parse(await (await call('PATCH', `/v1/servers/${s.id}`, { row_version: s.row_version, notes: '', region: 'jp 东京' })).json())
+    expect(patched).toMatchObject({ notes: null, region_code: 'JP', city: '东京', row_version: s.row_version + 1 })
+    expect((await call('PATCH', `/v1/servers/${s.id}`, { row_version: patched.row_version, region: '火星' })).status).toBe(422)
+    expect((await call('PATCH', `/v1/servers/${s.id}`, { row_version: s.row_version, region: 'JP' })).status).toBe(409)
     expect((await call('PATCH', `/v1/servers/${s.id}`, { row_version: patched.row_version, name: '' })).status).toBe(422)
     // 删除：空体 400，版本过期 409，草稿可删
     expect((await call('DELETE', `/v1/servers/${s.id}`)).status).toBe(400)

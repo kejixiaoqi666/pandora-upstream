@@ -5,7 +5,7 @@ import { isApiError } from '../../../core/api'
 import { formatDateTime } from '../../../core/format'
 import { href, navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Empty, Input, Modal, QueryView, Tag, TextArea, useToast } from '../../../ui'
+import { Button, ConfirmModal, Empty, Input, Modal, QueryView, Region, Tag, TextArea, useToast } from '../../../ui'
 import {
   Callout,
   DangerRow,
@@ -85,7 +85,7 @@ export function Meters({ meters, compact = false }: { meters: readonly Meter[]; 
 type FieldKey = keyof ServerForm
 const FIELD_META: Readonly<Record<FieldKey, { label: string; err: string; mono?: boolean; placeholder?: string; hint?: string }>> = {
   name: { label: '名称', err: 'name', mono: true, placeholder: 'hk-edge-02' },
-  region: { label: '地区', err: 'region', placeholder: '留空则首次接入时按 IP 自动识别' },
+  region: { label: '地区', err: 'region', placeholder: '如「MY 吉隆坡」或「马来西亚 吉隆坡」；留空则首次接入时按 IP 自动识别' },
   hostname: { label: '主机名', err: 'hostname', mono: true },
   ddnsHost: { label: '动态域名（DDNS）', err: 'ddns_host', mono: true, placeholder: 'home.example.com', hint: '家宽这类 IP 会变的机器填它的 DDNS 域名；防御的自家豁免按域名现解析，不再信接入时记下的旧 IP' },
   publicIpv4: { label: '公网 IPv4', err: 'public_ipv4', mono: true },
@@ -287,6 +287,7 @@ function ServerDetailBody({
         meta={
           <>
             <StatusDot tone={serverStatusTone(s)}>{serverStateView(s).label}</StatusDot>
+            <Region code={s.region_code} city={s.city} />
             <span>{serverSubtitle(s)}</span>
           </>
         }
@@ -328,7 +329,9 @@ function ServerDetailBody({
               <div>{serverStateView(s).label}</div>
               {s.status_reason ? <div className={css.faint}>原因：{s.status_reason}</div> : null}
             </SideFact>
-            <SideFact label="地区">{s.region || '地区待识别'}</SideFact>
+            <SideFact label="地区">
+              <Region code={s.region_code} city={s.city} />
+            </SideFact>
             <SideFact label="公网 IPv4">
               <span className={css.mono}>{s.public_ipv4 || '—'}</span>
             </SideFact>

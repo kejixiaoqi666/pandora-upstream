@@ -79,10 +79,14 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 	var res EnrollResult
 	var deny string // 只进日志的内部原因
 	// 归属地查询要读磁盘、拿解析器的全局锁，放在事务外算好，别在持有令牌行、服务器行锁时做
-	var region, ipv4, ipv6 string
+	var regionCode, city, ipv4, ipv6 string
 	if !in.ViaProxy {
 		if in.RemoteIP != "" && s.geo != nil {
-			region = regionText(s.geo.Lookup(in.RemoteIP))
+			// 先拼成「国家 省 / 州 城市」再按后台录入同一口径规整；认不出国家就不填
+			regionCode, city = parseServerRegion(regionText(s.geo.Lookup(in.RemoteIP)))
+			if serverHasControl(city) {
+				city = ""
+			}
 		}
 		ipv4, ipv6 = enrollPublicIP(in.RemoteIP)
 	}
@@ -178,8 +182,8 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 			return err
 		}
 		s.serverChanged(ctx, realtime.OpUpdate, serverID)
-		if region != "" {
-			if err := s.repo.FillServerRegionIfEmpty(ctx, serverID, region); err != nil {
+		if regionCode != "" {
+			if err := s.repo.FillServerRegionIfEmpty(ctx, serverID, regionCode, city); err != nil {
 				return err
 			}
 		}

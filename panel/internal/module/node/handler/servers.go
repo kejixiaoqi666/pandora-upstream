@@ -52,6 +52,8 @@ func (h *Handler) createServer(c *gin.Context) {
 	s, err := h.svc.CreateServer(c.Request.Context(), service.ServerInput{
 		Name:          req.Name,
 		Region:        req.Region,
+		RegionCode:    req.RegionCode,
+		City:          req.City,
 		Hostname:      req.Hostname,
 		DDNSHost:      req.DDNSHost,
 		PublicIPv4:    req.PublicIPv4,
@@ -84,6 +86,8 @@ func (h *Handler) patchServer(c *gin.Context) {
 		RowVersion:    req.RowVersion,
 		Name:          req.Name,
 		Region:        req.Region,
+		RegionCode:    req.RegionCode,
+		City:          req.City,
 		Hostname:      req.Hostname,
 		DDNSHost:      req.DDNSHost,
 		PublicIPv4:    req.PublicIPv4,

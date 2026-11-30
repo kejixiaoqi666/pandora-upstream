@@ -14,10 +14,13 @@ type Server struct {
 	Name   string    `gorm:"column:name"`
 	Status string    `gorm:"column:status"`
 	// Role 是链式角色（迁移 00158）：landing / entry / exit，缺省 landing
-	Role          string  `gorm:"column:role"`
-	StatusReason  *string `gorm:"column:status_reason"`
-	RowVersion    int64   `gorm:"column:row_version;default:1"`
-	Region        *string `gorm:"column:region"`
+	Role         string  `gorm:"column:role"`
+	StatusReason *string `gorm:"column:status_reason"`
+	RowVersion   int64   `gorm:"column:row_version;default:1"`
+	// RegionCode 是地区的 ISO 3166-1 两位代码，认不出为 nil；City 是城市，没有为空串（迁移 00186）。
+	// 旧的自由文本列 region 还在库里（00186 的 Down 靠它还原），代码不再读写它
+	RegionCode    *string `gorm:"column:region_code"`
+	City          string  `gorm:"column:city"`
 	PublicIPv4    *string `gorm:"column:public_ipv4;type:inet"`
 	PublicIPv6    *string `gorm:"column:public_ipv6;type:inet"`
 	PrivateIPv4   *string `gorm:"column:private_ipv4;type:inet"`

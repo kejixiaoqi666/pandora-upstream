@@ -75,7 +75,9 @@ export interface MockServer {
   status: string
   status_reason: string | null
   row_version: number
-  region: string | null
+  /** 地区两位代码与城市（迁移 00186）；认不出代码为 null、城市为空串 */
+  region_code: string | null
+  city: string
   hostname: string | null
   ddns_host: string | null
   public_ipv4: string | null
@@ -110,7 +112,7 @@ export interface MockServer {
   instances?: MockInstance[]
 }
 
-function server(name: string, region: string, ip: string, opts: Partial<MockServer> & { cpu?: number; mem?: number; disk?: number } = {}): MockServer {
+function server(name: string, [region_code, city]: readonly [string, string], ip: string, opts: Partial<MockServer> & { cpu?: number; mem?: number; disk?: number } = {}): MockServer {
   const { cpu, mem, disk, ...rest } = opts
   const created = ago(86400 * 30)
   const defaultIdentity: MockIdentity = {
@@ -128,7 +130,8 @@ function server(name: string, region: string, ip: string, opts: Partial<MockServ
     status: 'ready',
     status_reason: null,
     row_version: 3,
-    region,
+    region_code,
+    city,
     hostname: `${name}.pandora.internal`,
     ddns_host: null,
     public_ipv4: ip,
@@ -158,7 +161,7 @@ function server(name: string, region: string, ip: string, opts: Partial<MockServ
 
 export const servers: MockServer[] = []
 servers.push(
-  server('hk-hkg-edge-1', '香港', '192.0.2.8', {
+  server('hk-hkg-edge-1', ['HK', ''], '192.0.2.8', {
     cpu: 58,
     mem: 64,
     disk: 31,
@@ -167,10 +170,10 @@ servers.push(
     buildSerial: UPGRADE_TARGET.serial,
     configuredTransports: ['grpc', 'websocket', 'https'],
   }),
-  server('jp-tyo-edge-2', '东京', '192.0.2.33', { cpu: 88, mem: 52, disk: 44, upgradeV1: false, configuredTransports: ['grpc'] }),
+  server('jp-tyo-edge-2', ['JP', '东京'], '192.0.2.33', { cpu: 88, mem: 52, disk: 44, upgradeV1: false, configuredTransports: ['grpc'] }),
   // 「心跳超时仍下发」演示：这台服务器失联，其上的在役节点一起离线
-  server('sg-sin-edge-1', '新加坡', '192.0.2.7', { cpu: 47, mem: 55, disk: 38, last_heartbeat_at: ago(900) }),
-  server('us-lax-edge-1', '洛杉矶', '192.0.2.190', {
+  server('sg-sin-edge-1', ['SG', ''], '192.0.2.7', { cpu: 47, mem: 55, disk: 38, last_heartbeat_at: ago(900) }),
+  server('us-lax-edge-1', ['US', 'Los Angeles'], '192.0.2.190', {
     cpu: 34,
     mem: 40,
     disk: 22,
@@ -179,9 +182,9 @@ servers.push(
     configuredTransports: ['grpc', 'websocket'],
     activeTransport: 'websocket',
   }),
-  server('de-fra-edge-1', '法兰克福', '192.0.2.2', { status: 'maintenance', status_reason: '更换网卡', cpu: 22, mem: 30, disk: 18, notes: 'Hetzner FSN1，工单 #88213' }),
-  server('tw-tpe-edge-1', '台北', '192.0.2.19', { last_heartbeat_at: ago(3600 * 5), cpu: 0, mem: 12, disk: 40 }),
-  server('kr-sel-edge-1', '首尔', '', {
+  server('de-fra-edge-1', ['DE', 'Frankfurt am Main'], '192.0.2.2', { status: 'maintenance', status_reason: '更换网卡', cpu: 22, mem: 30, disk: 18, notes: 'Hetzner FSN1，工单 #88213' }),
+  server('tw-tpe-edge-1', ['TW', '台北'], '192.0.2.19', { last_heartbeat_at: ago(3600 * 5), cpu: 0, mem: 12, disk: 40 }),
+  server('kr-sel-edge-1', ['KR', '首尔'], '', {
     status: 'draft',
     public_ipv4: null,
     hostname: null,
@@ -201,7 +204,7 @@ servers.push(
     tokens: [{ expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(), used: false, voided: false }],
   }),
   // R108：刚装好、还在草稿的新服务器，上面有一个接入完成待上线的节点（nodes.ts 的「大阪 01（待上线）」）
-  server('jp-osa-edge-1', '大阪', '203.0.113.30', {
+  server('jp-osa-edge-1', ['JP', '大阪'], '203.0.113.30', {
     status: 'draft',
     agent_version: 'core r53',
     capacity_nodes: 16,
@@ -401,7 +404,42 @@ function serverFieldErrors(body: Json, creating: boolean): Record<string, string
   if (body.capacity_nodes !== undefined && !(Number.isInteger(body.capacity_nodes) && (body.capacity_nodes as number) > 0)) f.capacity_nodes = '必须大于 0'
   return f
 }
-const SERVER_FIELDS = ['name', 'region', 'hostname', 'ddns_host', 'public_ipv4', 'public_ipv6', 'private_ipv4', 'architecture', 'os_name', 'capacity_nodes', 'notes']
+/**
+ * 地区文本 → [代码, 城市]：假后端只认「两位代码 城市」和一小批国家名开头的写法，完整口径以 Go 的
+ * node/service/server_region.go（parseServerRegion）为准；认不出返回 null
+ */
+const MOCK_REGION_NAMES: Readonly<Record<string, string>> = {
+  香港: 'HK', 澳门: 'MO', 台湾: 'TW', 中国: 'CN', 日本: 'JP', 新加坡: 'SG', 韩国: 'KR', 美国: 'US', 英国: 'GB', 德国: 'DE', 马来西亚: 'MY',
+  'hong kong': 'HK', japan: 'JP', singapore: 'SG', 'united states': 'US', usa: 'US', 'united kingdom': 'GB', germany: 'DE', malaysia: 'MY',
+}
+const validRegionCode = (c: string) => /^[A-Z]{2}$/.test(c) && c !== 'ZZ' && new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' }).of(c) !== undefined
+function parseMockRegion(raw: string): [string, string] | null {
+  const s = raw.trim().split(/\s+/).join(' ')
+  const first = s.split(' ')[0]!.toUpperCase()
+  if (validRegionCode(first)) return [first, s.slice(3).trim()]
+  const name = Object.keys(MOCK_REGION_NAMES)
+    .filter((n) => s.toLowerCase().startsWith(n))
+    .sort((a, b) => b.length - a.length)[0]
+  return name ? [MOCK_REGION_NAMES[name]!, s.slice(name.length).trim()] : null
+}
+/** 与 Go 的 serverRegionResolve 同口径：给了 region_code / city 以它们为准，否则识别 region 文本；错误标在请求字段上 */
+function mockRegionFrom(body: Json, cur: { region_code: string | null; city: string }): { region_code: string | null; city: string } | Record<string, string> {
+  if (body.region_code !== undefined || body.city !== undefined) {
+    const code = body.region_code === undefined ? cur.region_code : text(body.region_code).trim().toUpperCase() || null
+    const city = body.city === undefined ? (body.region_code !== undefined && !code ? '' : cur.city) : text(body.city).trim()
+    if (code && !validRegionCode(code)) return { region_code: '填两位国家或地区代码，例如 MY' }
+    if (tooLong(city, 64)) return { city: '内容过长，最多允许 64 个字符' }
+    if (!code && city) return { city: '先填国家或地区代码再填城市' }
+    return { region_code: code, city }
+  }
+  if (typeof body.region !== 'string') return cur
+  if (!body.region.trim()) return { region_code: null, city: '' }
+  const got = parseMockRegion(body.region)
+  return got ? { region_code: got[0], city: got[1] } : { region: '认不出国家或地区：填两位代码或国家名，后面可以跟城市，例如「MY 吉隆坡」' }
+}
+const isRegion = (v: object): v is { region_code: string | null; city: string } => 'city' in v
+
+const SERVER_FIELDS = ['name', 'region', 'region_code', 'city', 'hostname', 'ddns_host', 'public_ipv4', 'public_ipv6', 'private_ipv4', 'architecture', 'os_name', 'capacity_nodes', 'notes']
 const serverConflict = (s: MockServer) => err(409, 'conflict', '服务器已被其他管理员修改，请刷新后重试', { row_version: `current=${s.row_version}` })
 const findServer = (id: string | undefined) => (id && UUID.test(id) ? servers.find((s) => s.id === id) : undefined)
 const touchServer = (s: MockServer) => {
@@ -600,10 +638,12 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
       if (Object.keys(fields).length) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
       const name = text(body.name).trim()
       if (servers.some((s) => s.name === name)) return ctx.fail(409, 'conflict', '服务器名称已存在')
+      const region = mockRegionFrom(body, { region_code: null, city: '' })
+      if (!isRegion(region)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', region)
       const opt = (k: string) => text(body[k]).trim() || null
-      const s = server(name, '', '', {
+      const s = server(name, ['', ''], '', {
         status: 'draft',
-        region: opt('region'),
+        ...region,
         hostname: opt('hostname'),
         ddns_host: opt('ddns_host')?.toLowerCase() ?? null,
         public_ipv4: opt('public_ipv4'),
@@ -703,8 +743,11 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
       if (body.capacity_nodes !== undefined && (body.capacity_nodes as number) < used) return ctx.fail(409, 'conflict', '服务器容量不能低于当前节点占用', { capacity_nodes: `minimum=${used}` })
       const name = text(body.name).trim()
       if (name && servers.some((x) => x !== s && x.name === name)) return ctx.fail(409, 'conflict', '服务器名称已存在')
+      const region = mockRegionFrom(body, s)
+      if (!isRegion(region)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', region)
       if (name) s.name = name
-      for (const k of ['region', 'hostname', 'ddns_host', 'public_ipv4', 'public_ipv6', 'private_ipv4', 'architecture', 'os_name', 'notes'] as const) if (typeof body[k] === 'string') s[k] = text(body[k]).trim() || null
+      Object.assign(s, region)
+      for (const k of ['hostname', 'ddns_host', 'public_ipv4', 'public_ipv6', 'private_ipv4', 'architecture', 'os_name', 'notes'] as const) if (typeof body[k] === 'string') s[k] = text(body[k]).trim() || null
       if (body.capacity_nodes !== undefined) s.capacity_nodes = body.capacity_nodes as number
       touchServer(s)
       ctx.send(200, serverOut(s, nodes))
@@ -920,8 +963,8 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
           s.memory_mb ??= 8192
           s.disk_gb ??= 80
           s.probe ??= { cpu_bp: 1200, mem_used_mb: 900, mem_total_mb: 8192, disk_used_gb: 6, disk_total_gb: 80 }
-          // 真后端按 gRPC 对端地址回填地区与公网 IP（只填空的）
-          s.region ??= '新加坡'
+          // 真后端按 gRPC 对端地址回填地区与公网 IP（只填空的；地区规整成代码与城市）
+          if (!s.region_code) Object.assign(s, { region_code: 'SG', city: '' })
           if (!s.public_ipv4 && !s.public_ipv6) s.public_ipv4 = `203.0.113.${(seq % 200) + 10}`
           s.last_heartbeat_at = now
           touchServer(s)

@@ -54,6 +54,10 @@ export const nodeRowSchema = z.object({
   server_port: z.number().nullable(),
   display_name: z.string().nullable(),
   country_code: z.string().nullable(),
+  /** 显示用的地区（= country_code），配 city 交给 ui 的 Region */
+  region_code: z.string().nullable(),
+  /** 所在服务器的城市：只在服务器地区与 country_code 相同时有，否则空串 */
+  city: z.string(),
   sort_order: z.number(),
   online_users: z.number(),
   online_ips: z.number(),
@@ -209,7 +213,10 @@ export const serverSchema = z.object({
   status: z.enum(SERVER_STATUSES),
   status_reason: z.string().nullable(),
   row_version: z.number(),
-  region: z.string().nullable(),
+  /** 地区的两位代码（迁移 00186），认不出为 null；显示用 ui 的 Region */
+  region_code: z.string().nullable(),
+  /** 城市，没有为空串 */
+  city: z.string(),
   hostname: z.string().nullable(),
   /** 动态地址（家宽）机器的 DDNS 域名，后台录入；自家基础设施的 IP 按它现解析 */
   ddns_host: z.string().nullable(),

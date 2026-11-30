@@ -1,4 +1,4 @@
-import { formatCount, relativeTime } from '../../../core/format'
+import { formatCount, formatRegion, relativeTime } from '../../../core/format'
 import { proxySettingsError } from './outboundProxy'
 import type { MetricPoint, NodeDetail, NodeRow, ProtocolSchema, Route, RoutingSource, ServerStatus, ServingStatus } from './schemas'
 
@@ -123,7 +123,8 @@ export const NODE_LINE_FIELDS = [
   'row_version',
   'allow_standalone_sale',
   'name',
-  'country_code',
+  'region_code',
+  'city',
   'server_host',
   'server_port',
   'node_type',
@@ -203,13 +204,6 @@ export const REGIONS: ReadonlyArray<readonly [string, string]> = [
   ['RU', 'RU · 俄罗斯'],
 ]
 
-/** REGIONS 里按两位代码找中文地区名（REGIONS 的名称形如「HK · 香港」，取「·」后半），认不出显示原代码 */
-export function regionLabel(code: string | null): string {
-  if (!code) return '—'
-  const label = REGIONS.find(([c]) => c === code)?.[1]
-  return label ? (label.split(' · ')[1] ?? label) : code
-}
-
 /** 协议卡片右侧小字：单 UDP 传输标 UDP，否则 TCP */
 export const protocolKind = (s: ProtocolSchema) => (s.enums?.network?.length === 1 && s.enums.network[0] === 'udp' ? 'UDP' : 'TCP')
 
@@ -257,18 +251,20 @@ export function bindBlock(n: Pick<NodeRow, 'serving_status' | 'movable'>): strin
 /** 服务器下拉里能不能选：与后端 lockServerForNodes 一致，新建、绑定、复制都只拒已退役（容量满由后端 409 标到表单） */
 export const serverAcceptsNodes = (s: { status: ServerStatus }) => s.status !== 'retired'
 
-type PickServer = { id: string; name: string; region: string | null; node_count: number; capacity_nodes: number; status: ServerStatus; enrolled: boolean }
+type PickServer = { id: string; name: string; region_code: string | null; city: string; node_count: number; capacity_nodes: number; status: ServerStatus; enrolled: boolean }
 
 /**
  * 绑定弹窗与新建向导的服务器下拉：按地区排、地区写在前面（客服找「大阪」，不认 jp-osa-edge-1，10-21 测试员要滚到底才找到），
  * 括号里写「已有几个节点 / 最多几个」；没接入的标「（未接入）」，已退役的置灰
  */
 export function serverPickOptions(servers: readonly PickServer[]): { value: string; label: string; disabled: boolean }[] {
-  const key = (s: PickServer) => s.region?.trim() || s.name
+  // 下拉只能放文字：「JP 日本 大阪」（formatRegion 加城市），没有地区时只写名称
+  const regionText = (s: PickServer) => (s.region_code ? [formatRegion(s.region_code), s.city].filter(Boolean).join(' ') : '')
+  const key = (s: PickServer) => regionText(s) || s.name
   return [...servers]
     .sort((a, b) => key(a).localeCompare(key(b), 'zh-CN') || a.name.localeCompare(b.name))
     .map((s) => {
-      const region = s.region?.trim()
+      const region = regionText(s)
       const base = `${region ? `${region} · ` : ''}${s.name}（${s.node_count}/${s.capacity_nodes} 个节点）`
       const unenrolled = !s.enrolled && s.status !== 'retired'
       return { value: s.id, label: unenrolled ? `${base}（未接入）` : base, disabled: !serverAcceptsNodes(s) }

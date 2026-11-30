@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Input, Modal, Select, useToast } from '../../../ui'
+import { Button, ConfirmModal, Input, Modal, Region, Select, useToast } from '../../../ui'
 import { Callout, DangerRow } from '../../kit'
 import css from './detail.module.css'
 import x from './infra.module.css'
@@ -15,7 +15,6 @@ import {
   bindBody,
   canActivate,
   freePort,
-  regionLabel,
   serverPickOptions,
   portHint,
   usedPorts,
@@ -260,8 +259,8 @@ function NodeServerBinding({
           />
           {serverId ? (
             <p className={css.faint}>
-              这台服务器：{selectedServer?.region?.trim() ? selectedServer.region : '没填地区'} · 这个节点：
-              {regionLabel(node.country_code)}
+              这台服务器：<Region code={selectedServer?.region_code} city={selectedServer?.city} /> · 这个节点：
+              <Region code={node.region_code} city={node.city} />
             </p>
           ) : null}
           <Input

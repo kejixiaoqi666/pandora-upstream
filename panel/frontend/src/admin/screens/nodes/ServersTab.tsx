@@ -4,7 +4,7 @@ import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { formatCount } from '../../../core/format'
-import { Button, Checkbox, ConfirmModal, Empty, Menu, Modal, QueryView, SearchField, Segmented, StatStrip, Tag, useToast, type StatItem } from '../../../ui'
+import { Button, Checkbox, ConfirmModal, Empty, Menu, Modal, QueryView, Region, SearchField, Segmented, StatStrip, Tag, useToast, type StatItem } from '../../../ui'
 import { BulkAction, BulkBar, EmptyArt, PageActions, StatusDot, useNow } from '../../kit'
 import {
   meterEmptyText,
@@ -313,7 +313,9 @@ function ServerRow({
         {status.label !== '在线' && <Tag tone={status.tone}>{status.label}</Tag>}
         {offer && !upgradeLine ? <Tag tone="info" title={offer}>可升级</Tag> : null}
         {coverage && coverage.label !== '备用通道已配置' ? <Tag tone={coverage.label === '仅 gRPC' ? 'warn' : coverage.label === '备用通道接管中' ? 'info' : 'neutral'} title={coverage.hint}>{coverage.label}</Tag> : null}
-        <div className={x.ssub} title={serverSubtitle(s)}>{serverSubtitle(s)}</div>
+        <div className={x.ssub} title={serverSubtitle(s)}>
+          <Region code={s.region_code} city={s.city} /> · {serverSubtitle(s)}
+        </div>
         {nextStep ? <div className={x.snote} title={nextStep}>{nextStep}</div> : null}
         {coverage && coverage.label !== '备用通道已配置' ? <div className={x.snote} title={coverage.hint}>{coverage.hint}</div> : null}
         {noteLines.map((n) => (

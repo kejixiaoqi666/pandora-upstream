@@ -1,3 +1,4 @@
+import { formatRegion } from '../../../core/format'
 import { heartbeatLabel, protocolLabel, type Tone } from './logic'
 import type { NodeRow, Pool, PoolStatus, Server, ServerInstance, ServerStatus, ServerUpgradeResponse, UpgradeStatus } from './schemas'
 
@@ -125,7 +126,7 @@ export function serverMatchesFilter(s: Pick<Server, 'status' | 'enrolled' | 'hea
 }
 
 /** 搜索词（不分大小写、空白分词都要命中）搜名称、地区、IP、主机名、备注；「全部」不带搜索词时藏掉已退役的（与节点列表同口径，要看去「已退役」） */
-export function filterServers<T extends Pick<Server, 'name' | 'region' | 'hostname' | 'public_ipv4' | 'public_ipv6' | 'notes' | 'status' | 'enrolled' | 'heartbeat_online' | 'last_heartbeat_at'>>(
+export function filterServers<T extends Pick<Server, 'name' | 'region_code' | 'city' | 'hostname' | 'public_ipv4' | 'public_ipv6' | 'notes' | 'status' | 'enrolled' | 'heartbeat_online' | 'last_heartbeat_at'>>(
   list: readonly T[],
   f: ServerFilter,
   query: string,
@@ -134,7 +135,7 @@ export function filterServers<T extends Pick<Server, 'name' | 'region' | 'hostna
   return list.filter((s) => {
     if (!serverMatchesFilter(s, f)) return false
     if (f === 'all' && s.status === 'retired' && words.length === 0) return false
-    const hay = [s.name, s.region, s.hostname, s.public_ipv4, s.public_ipv6, s.notes].join('\n').toLowerCase()
+    const hay = [s.name, s.region_code ? formatRegion(s.region_code) : '', s.city, s.hostname, s.public_ipv4, s.public_ipv6, s.notes].join('\n').toLowerCase()
     return words.every((w) => hay.includes(w))
   })
 }
@@ -144,7 +145,6 @@ export function serverPublicIp(s: Pick<Server, 'public_ipv4' | 'public_ipv6'>): 
   return s.public_ipv4?.trim() || s.public_ipv6?.trim() || ''
 }
 
-/** 卡片与详情副行：「地区 · IP · agent 版本」；没有 IP 省掉那一段；没有 agent 写「未连接」，有则「agent 1.8.2」 */
 /** 节点通道的显示名（后端 Server.transport / instance.transport 的三个值）；空或不认识返回空串 */
 export function transportLabel(t: string): string {
   switch (t) {
@@ -182,9 +182,12 @@ export function missingCapabilities(i: Pick<ServerInstance, 'online' | 'capabili
   return i.capabilities.filter((c) => !c.supported)
 }
 
-export function serverSubtitle(s: Pick<Server, 'region' | 'public_ipv4' | 'public_ipv6' | 'agent_version' | 'transport'>): string {
-  const region = s.region?.trim() || '地区待识别'
-  const parts = [region]
+/**
+ * 卡片与详情副行（地区在它前面另用 ui 的 Region 画）：「IP · agent 版本 · 经通道」；没有 IP 省掉那一段；
+ * 没有 agent 写「未连接」，有则「agent 1.8.2」
+ */
+export function serverSubtitle(s: Pick<Server, 'public_ipv4' | 'public_ipv6' | 'agent_version' | 'transport'>): string {
+  const parts: string[] = []
   const ip = serverPublicIp(s)
   if (ip) parts.push(ip)
   parts.push(s.agent_version?.trim() ? `agent ${s.agent_version.trim()}` : '未连接')
@@ -385,7 +388,8 @@ export const emptyServerForm = (): ServerForm => ({ name: '', region: '', hostna
 export function serverFormFrom(s: Server): ServerForm {
   return {
     name: s.name,
-    region: s.region ?? '',
+    // 地区照旧是一个文本框：编辑时预填「代码 城市」，保存时后端重新识别
+    region: [s.region_code, s.city].filter(Boolean).join(' '),
     hostname: s.hostname ?? '',
     ddnsHost: s.ddns_host ?? '',
     publicIpv4: s.public_ipv4 ?? '',

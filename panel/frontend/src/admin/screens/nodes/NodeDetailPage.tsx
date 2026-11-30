@@ -1,10 +1,10 @@
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { formatBytes } from '../../../core/format'
-import { Empty, QueryView, Tag } from '../../../ui'
+import { Empty, QueryView, Region, Tag } from '../../../ui'
 import { bannerOf } from './diagnose'
 import { DetailPage, SideFact, SideFacts, StatusDot, useNow, type StatusTone, StatusBanner } from '../../kit'
 import css from './detail.module.css'
-import { addressLabel, nodeState, poolNamesText, protocolLabel, regionLabel } from './logic'
+import { addressLabel, nodeState, poolNamesText, protocolLabel } from './logic'
 import { NodeCopyAction } from './NodeCopy'
 import { NodeIdentity } from './NodeIdentity'
 import { NodeMonitor } from './NodeMonitor'
@@ -102,7 +102,9 @@ export function NodeDetailPage({ id, tab }: { id: string; tab: DetailTab }) {
               <a href={href(`/nodes/nodes/${id}/ops`, { ...listQuery, bind: '1' })}>未绑定 · 去绑定</a>
             )}
           </SideFact>
-          <SideFact label="地区">{regionLabel(row.country_code)}</SideFact>
+          <SideFact label="地区">
+            <Region code={row.region_code} city={row.city} />
+          </SideFact>
           <SideFact label="权限组">{poolNamesText(row.pools) ?? '未划入权限组'}</SideFact>
           <SideFact label="是否下发">
             {row.delivered_to_users ? (

@@ -67,10 +67,13 @@ func invServerListed(list []Server, id uuid.UUID) bool {
 func TestServerPatchVersionCapacityNameRegion(t *testing.T) {
 	e, ctx := newInvEnv(t)
 	s := e.server(t, ctx, "patch-a")
-	region := "ap-east"
-	_, err := e.svc.PatchServer(ctx, s.ID, ServerPatch{RowVersion: s.RowVersion, Region: &region})
+	region := "Malaysia Kuala Lumpur"
+	got, err := e.svc.PatchServer(ctx, s.ID, ServerPatch{RowVersion: s.RowVersion, Region: &region})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got.RegionCode == nil || *got.RegionCode != "MY" || got.City != "Kuala Lumpur" {
+		t.Fatalf("地区应规整成 MY / Kuala Lumpur：%v %q", got.RegionCode, got.City)
 	}
 	_, err = e.svc.PatchServer(ctx, s.ID, ServerPatch{RowVersion: s.RowVersion, Name: &region})
 	ee := invWantCode(t, err, errs.Conflict)
@@ -96,12 +99,52 @@ func TestServerPatchVersionCapacityNameRegion(t *testing.T) {
 		t.Fatalf("重名应标 name：%v", ee.Fields)
 	}
 	empty := ""
-	got, err := e.svc.PatchServer(ctx, s.ID, ServerPatch{RowVersion: s.RowVersion + 1, Region: &empty})
+	got, err = e.svc.PatchServer(ctx, s.ID, ServerPatch{RowVersion: s.RowVersion + 1, Region: &empty})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Region != nil {
-		t.Fatalf("空串应清空 region：%+v", got.Region)
+	if got.RegionCode != nil || got.City != "" {
+		t.Fatalf("空串应清空地区：%v %q", got.RegionCode, got.City)
+	}
+}
+
+// 地区的写入口径：认不出的文本标在 region 上；给了 region_code / city 以它们为准；只给城市时沿用原来的代码；
+// 清掉代码时城市一起清；有城市没代码标在 city 上。
+func TestServerRegionWrites(t *testing.T) {
+	e, ctx := newInvEnv(t)
+	str := func(v string) *string { return &v }
+	_, err := e.svc.CreateServer(ctx, ServerInput{Name: e.name("rg-bad"), Region: "火星 基地"})
+	if ee := invWantCode(t, err, errs.ValidationFailed); ee.Fields["region"] == "" {
+		t.Fatalf("认不出应标 region：%v", ee.Fields)
+	}
+	s, err := e.svc.CreateServer(ctx, ServerInput{Name: e.name("rg-a"), Region: "忽略我", RegionCode: str("jp"), City: str(" 大阪 ")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.RegionCode == nil || *s.RegionCode != "JP" || s.City != "大阪" {
+		t.Fatalf("显式代码与城市优先：%v %q", s.RegionCode, s.City)
+	}
+	s, err = e.svc.PatchServer(ctx, s.ID, ServerPatch{RowVersion: s.RowVersion, City: str("东京")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.RegionCode == nil || *s.RegionCode != "JP" || s.City != "东京" {
+		t.Fatalf("只给城市应沿用代码：%v %q", s.RegionCode, s.City)
+	}
+	_, err = e.svc.PatchServer(ctx, s.ID, ServerPatch{RowVersion: s.RowVersion, RegionCode: str("XX")})
+	if ee := invWantCode(t, err, errs.ValidationFailed); ee.Fields["region_code"] == "" {
+		t.Fatalf("非正式代码应标 region_code：%v", ee.Fields)
+	}
+	_, err = e.svc.PatchServer(ctx, s.ID, ServerPatch{RowVersion: s.RowVersion, RegionCode: str(""), City: str("东京")})
+	if ee := invWantCode(t, err, errs.ValidationFailed); ee.Fields["city"] == "" {
+		t.Fatalf("有城市没代码应标 city：%v", ee.Fields)
+	}
+	s, err = e.svc.PatchServer(ctx, s.ID, ServerPatch{RowVersion: s.RowVersion, RegionCode: str("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.RegionCode != nil || s.City != "" {
+		t.Fatalf("清代码应连城市一起清：%v %q", s.RegionCode, s.City)
 	}
 }
 

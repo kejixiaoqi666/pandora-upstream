@@ -169,9 +169,15 @@ func (s *Service) CreateServer(ctx context.Context, in ServerInput) (Server, err
 	if err := serverValidateInput(&in); err != nil {
 		return Server{}, err
 	}
+	fields := map[string]string{}
+	region, _ := serverRegionResolve(fields, &in.Region, in.RegionCode, in.City, serverRegion{})
+	if len(fields) > 0 {
+		return Server{}, errs.Invalid(fields)
+	}
 	m := model.Server{
 		Name:          in.Name,
-		Region:        serverOptText(in.Region),
+		RegionCode:    region.Code,
+		City:          region.City,
 		Hostname:      serverOptText(in.Hostname),
 		DDNSHost:      serverOptText(in.DDNSHost),
 		PublicIPv4:    serverOptText(in.PublicIPv4),
@@ -234,11 +240,17 @@ func (s *Service) PatchServer(ctx context.Context, id uuid.UUID, in ServerPatch)
 		if in.Name != nil {
 			m.Name = *in.Name
 		}
+		// 地区要按原值合并（只给了城市时沿用原来的代码），所以在锁住行之后算
+		fields := map[string]string{}
+		region, _ := serverRegionResolve(fields, in.Region, in.RegionCode, in.City, serverRegion{Code: m.RegionCode, City: m.City})
+		if len(fields) > 0 {
+			return errs.Invalid(fields)
+		}
+		m.RegionCode, m.City = region.Code, region.City
 		for _, f := range []struct {
 			in  *string
 			dst **string
 		}{
-			{in.Region, &m.Region},
 			{in.Hostname, &m.Hostname},
 			{in.DDNSHost, &m.DDNSHost},
 			{in.PublicIPv4, &m.PublicIPv4},

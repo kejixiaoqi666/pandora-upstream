@@ -11,7 +11,7 @@ import (
 )
 
 // serverColumns 是读 servers 一行的列清单（别名 s）；inet 列用 host() 取纯地址。
-const serverColumns = `s.id, s.name, s.status, s.role, s.status_reason, s.row_version, s.region,
+const serverColumns = `s.id, s.name, s.status, s.role, s.status_reason, s.row_version, s.region_code, s.city,
  host(s.public_ipv4) AS public_ipv4, host(s.public_ipv6) AS public_ipv6, host(s.private_ipv4) AS private_ipv4,
  s.capacity_nodes, s.notes, s.hostname, s.ddns_host, s.os_name, s.architecture, s.agent_version, s.binary_sha256,
  s.cpu_cores, s.memory_mb, s.disk_gb, s.last_heartbeat_at, s.retired_at, s.deleted_at, s.created_at, s.updated_at`
@@ -105,10 +105,10 @@ type serverInserted struct {
 func (r *Repo) InsertServer(ctx context.Context, s *model.Server) error {
 	var got serverInserted
 	err := r.d.Conn(ctx).Raw(`INSERT INTO servers
-		(name, status, region, hostname, ddns_host, public_ipv4, public_ipv6, private_ipv4, architecture, os_name, capacity_nodes, notes)
-		VALUES (?, 'draft', ?, ?, ?, CAST(? AS inet), CAST(? AS inet), CAST(? AS inet), ?, ?, ?, ?)
+		(name, status, region_code, city, hostname, ddns_host, public_ipv4, public_ipv6, private_ipv4, architecture, os_name, capacity_nodes, notes)
+		VALUES (?, 'draft', ?, ?, ?, ?, CAST(? AS inet), CAST(? AS inet), CAST(? AS inet), ?, ?, ?, ?)
 		RETURNING id, status, row_version`,
-		s.Name, s.Region, s.Hostname, s.DDNSHost, s.PublicIPv4, s.PublicIPv6, s.PrivateIPv4,
+		s.Name, s.RegionCode, s.City, s.Hostname, s.DDNSHost, s.PublicIPv4, s.PublicIPv6, s.PrivateIPv4,
 		s.Architecture, s.OSName, s.CapacityNodes, s.Notes,
 	).Scan(&got).Error
 	if err != nil {
@@ -121,12 +121,12 @@ func (r *Repo) InsertServer(ctx context.Context, s *model.Server) error {
 // UpdateServerProfile 整体改写服务器的可编辑列并把 row_version 加一；只改 row_version = expected 的未删除行。
 func (r *Repo) UpdateServerProfile(ctx context.Context, id uuid.UUID, expected int64, s *model.Server) (bool, error) {
 	res := r.d.Conn(ctx).Exec(`UPDATE servers SET
-		name = ?, region = ?, hostname = ?, ddns_host = ?,
+		name = ?, region_code = ?, city = ?, hostname = ?, ddns_host = ?,
 		public_ipv4 = CAST(? AS inet), public_ipv6 = CAST(? AS inet), private_ipv4 = CAST(? AS inet),
 		architecture = ?, os_name = ?, capacity_nodes = ?, notes = ?,
 		row_version = row_version + 1, updated_at = now()
 		WHERE id = ? AND row_version = ? AND deleted_at IS NULL`,
-		s.Name, s.Region, s.Hostname, s.DDNSHost, s.PublicIPv4, s.PublicIPv6, s.PrivateIPv4,
+		s.Name, s.RegionCode, s.City, s.Hostname, s.DDNSHost, s.PublicIPv4, s.PublicIPv6, s.PrivateIPv4,
 		s.Architecture, s.OSName, s.CapacityNodes, s.Notes,
 		id, expected,
 	)

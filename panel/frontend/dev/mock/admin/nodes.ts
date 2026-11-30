@@ -454,6 +454,9 @@ function listRow(n: Node) {
     server_port: n.server_port,
     display_name: n.display_name,
     country_code: n.country_code,
+    // 与 Go 的 nodeCity 同口径：服务器地区与节点国家相同时才给城市
+    region_code: n.country_code,
+    city: srv && n.country_code && srv.region_code === n.country_code ? srv.city : '',
     sort_order: n.sort_order,
     online_users: n.online_users,
     online_ips: n.online_ips,

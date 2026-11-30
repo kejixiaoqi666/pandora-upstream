@@ -38,6 +38,8 @@ type NodeListRow struct {
 	ServerName            *string    `gorm:"column:server_name"`
 	ServerStatus          *string    `gorm:"column:server_status"`
 	ServerLastHeartbeatAt *time.Time `gorm:"column:server_last_heartbeat_at"`
+	ServerRegionCode      *string    `gorm:"column:server_region_code"`
+	ServerCity            *string    `gorm:"column:server_city"`
 	// Pools 是节点所属权限组的 JSON 数组文本（[{"id","name","status"}]，按名称排序），空数组是没划进任何组
 	Pools                 string          `gorm:"column:pools"`
 	AgentVersion          *string         `gorm:"column:agent_version"`
@@ -152,6 +154,7 @@ func (r *Repo) ListNodePage(ctx context.Context, f NodeListFilter) ([]NodeListRo
    LIMIT ? OFFSET ?)
 SELECT n.id, n.node_no, n.row_version, n.name, n.serving_status, n.server_id, n.allow_standalone_sale, n.relay_only,
        s.name AS server_name, s.status AS server_status, s.last_heartbeat_at AS server_last_heartbeat_at,
+       s.region_code AS server_region_code, s.city AS server_city,
        (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'status', p.status) ORDER BY p.name, p.id), '[]'::jsonb)
           FROM node_pool_members m JOIN node_pools p ON p.id = m.pool_id WHERE m.node_id = n.id)::text AS pools,
        s.agent_version, s.hostname, host(s.public_ipv4) AS public_ipv4, s.cpu_cores, s.memory_mb, s.disk_gb,

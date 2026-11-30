@@ -278,6 +278,7 @@ func nodeRowFromList(row repo.NodeListRow, now time.Time, detail bool, x nodeLis
 		ServerPort:          row.ServerPort,
 		DisplayName:         row.DisplayName,
 		CountryCode:         row.CountryCode,
+		City:                nodeCity(row),
 		SortOrder:           row.SortOrder,
 		EffectiveState:      eff,
 		LastApplyFailure:    fail,
@@ -394,4 +395,12 @@ func valueOf[T any](p *T) T {
 		return *p
 	}
 	return zero
+}
+
+// nodeCity 是节点显示用的城市：所在服务器的地区代码与节点的国家代码相同时取服务器的城市，否则空串。
+func nodeCity(row repo.NodeListRow) string {
+	if row.CountryCode == nil || row.ServerRegionCode == nil || row.ServerCity == nil || *row.CountryCode != *row.ServerRegionCode {
+		return ""
+	}
+	return *row.ServerCity
 }

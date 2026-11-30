@@ -5,7 +5,7 @@ import { formatBytes } from '../../../core/format'
 import { href, navigate, parseHash, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { BulkAction, BulkBar, EmptyArt, PageActions, useNow } from '../../kit'
-import { Button, Checkbox, Empty, Menu, Pager, QueryView, SearchField, Segmented, Switch, Tag, useToast } from '../../../ui'
+import { Button, Checkbox, Empty, Menu, Pager, QueryView, Region, SearchField, Segmented, Switch, Tag, useToast } from '../../../ui'
 import {
   activationHint,
   addressLabel,
@@ -550,11 +550,12 @@ const NodeLine = memo(function NodeLine({ node: n, run, now, index, picked, sort
     <div className={`${s.grid} ${s.line} ${picked ? s.picked : ''} ${n.serving_status === 'retired' ? s.retired : ''}`}>
       <span>{!sorting && <Checkbox small aria-label={`选择 ${n.name}`} checked={picked} onChange={(e) => onPick(n.id, e.target.checked)} />}</span>
       <button type="button" className={s.nameCell} onClick={() => onOpen(n.id)} disabled={sorting}>
-        {/* 两行（2026-11-09 后台 UI 第 1 批）：地区码 + 名称 + 标签一行，协议 + 地址 + 中转一行。
-            名称已以国旗开头时不再画地区码：Windows 不画国旗 emoji，会显示成「HK」两个字母，与地区码重复 */}
+        {/* 两行（2026-11-09 后台 UI 第 1 批）：地区 + 名称 + 标签一行，协议 + 地址 + 中转一行。
+            地区按显示规范用 ui 的 Region（旗 + HK 香港，城市在悬停里）；名称已以国旗开头时不再画：
+            Windows 不画国旗 emoji，会显示成「HK」两个字母，与地区重复 */}
         <div className={s.nameBlock}>
           <div className={s.nameRow}>
-            <span className={s.cc}>{startsWithFlag(n.name) ? '' : (n.country_code ?? '—')}</span>
+            {startsWithFlag(n.name) ? null : <Region code={n.region_code} city={n.city} className={s.region} />}
             <span className={s.nameLine} title={n.name}>{n.name}</span>
             <span className={s.tagsInline}>
               {visibleTags.map((t) => (
