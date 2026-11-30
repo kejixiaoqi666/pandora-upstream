@@ -333,13 +333,22 @@ var errH3RequestTrailer = errors.New("xhttp: http3 request trailers are not acce
 
 // rejectH3RequestTrailers 给 HTTP/3 入站挡请求 trailer（GHSA-vvgj-x9jq-8cj9）。
 // quic-go 的 http3 在请求体的 Read 里解 trailer，只按 HEADERS 帧的压缩长度
-// （MaxHeaderBytes）设限，QPACK 静态表引用一字节就能解出约百字节，8KB 的帧在
-// 内存里约 150KB；trailer 之后不发 FIN，处理器就一直卡在读请求体上、连着解出来
-// 的 trailer 一起占着。apernet/quic-go 模块（普通 TLS 的 xhttp-h3）在 v0.59 线上
-// 没有带修复的版本，REALITY 走的 realityquic fork 已移植上游 v0.59.1 的解码后
-// 上限，这里两条路都再挡一层：一读到 trailer（解码发生在 Read 里，同一个协程）
-// 就丢掉它、让 Read 报错，请求随之结束。解码那一下的峰值仍受 MaxHeaderBytes
-// 约束，彻底修要等 QUIC 依赖升级。
+// （MaxHeaderBytes，即 server_max_header_bytes，缺省 8KB、可配到 1MB）设限，QPACK
+// 静态表引用一字节就能解出约百字节；trailer 之后不发 FIN，处理器就一直卡在读请求体
+// 上、连着解出来的 trailer 一起占着（缺省 8KB 时每条流约 150KB 常驻）。这里一读到
+// trailer 就丢掉它、让 Read 报错，请求随之结束，管的是占多久。
+//
+// 管不了解码那一下占多大：guard 在 trailer 解完之后才看得到它。REALITY 走的
+// realityquic fork 已移植上游 v0.59.1 的解码后上限，不受影响；普通 TLS 走的
+// apernet/quic-go 模块在 v0.59 线上没有修复，缺省 8KB 时峰值小，但
+// server_max_header_bytes 调到 1MB 时审查实测认证之前 16 条流 HeapInuse 峰值涨约
+// 1.7GB（GC 后回到 1.4MB）。apernet 的 v0.60.0-mod-rename 起各分支带解码后上限，
+// 升上去（DU3）才补得上。
+//
+// 依赖 http3 的两处内部行为（升 quic-go 时复核，见 pdnd-kernel 规则文件 XHTTP 一条）：
+// 请求的 WithContext 发生在第一次读请求体之前，解 trailer 的闭包写的就是交给处理器的
+// 这个 req；trailer 在 Read 里同步解码，那次 Read 返回 (0, nil) 时 req.Trailer 已经
+// 填好。
 //
 // 入口先把请求头里声明的 Trailer（extractAnnouncedTrailers 填的 nil 值表）清掉：
 // 之后 req.Trailer 非空就只能是 http3 解出了真的 trailer。

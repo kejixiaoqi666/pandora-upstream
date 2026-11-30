@@ -69,15 +69,21 @@ func (s *serverSession[U]) serveMASQUE(w http.ResponseWriter, r *http.Request) {
 	ctx := auth.ContextWithUser(s.ctx, user)
 	conn := newMASQUEConn(ctx, str, s.quicConn.LocalAddr(), M.ParseSocksaddrHostPort(target.Host, target.Port))
 	// 流上只有胶囊（本实现不用）；读到流结束或出错就收尾这个会话。
-	// 读这条流时 http3 会把 DATA 之后的 HEADERS 当 trailer 解码，解码只按压缩长度
-	// （缺省 1MB）设限，解出来挂在 r.Trailer 上、随会话一直占着（GHSA-vvgj-x9jq-8cj9，
-	// sagernet/quic-go 的 v0.59 线没有修复）。CONNECT 之后只许 DATA（RFC 9114 4.4），
-	// 读到 trailer 就丢掉它、收尾会话。先清掉请求头声明的 Trailer，之后非空只能是
-	// 真解出来的 trailer（解码在 Read 里，与这里同一个协程）。
+	// 读这条流时 http3 会把 DATA 之后的 HEADERS 当 trailer 解码，只按压缩长度（缺省
+	// MaxHeaderBytes 1MB）设限、不限解码后大小（GHSA-vvgj-x9jq-8cj9，sagernet/quic-go
+	// 的 v0.59 线没有修复）。这里只能在解完之后看到它：读到 trailer 就丢掉，并按
+	// RFC 9114 4.4（CONNECT 之后只许 DATA）当连接错误以 H3_FRAME_UNEXPECTED 关掉整条
+	// 连接，攻击方每批流都要重新握手。解码那一下的峰值挡不住：审查实测 16 条流各带
+	// 1MB 的 trailer，HeapInuse 峰值涨约 1.9GB。HY3 放开之前要先补上解码上限（见
+	// pdnd-forks 规则文件 hysteria2 一条）。先清掉请求头声明的 Trailer，之后非空只能
+	// 是真解出来的 trailer（解码在 Read 里，与这里同一个协程）。
 	r.Trailer = nil
 	go func() {
-		_, _ = io.Copy(io.Discard, &masqueTrailerGuard{str: str, req: r})
+		_, err := io.Copy(io.Discard, &masqueTrailerGuard{str: str, req: r})
 		_ = conn.Close()
+		if errors.Is(err, errMASQUETrailer) {
+			_ = s.quicConn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeFrameUnexpected), "")
+		}
 	}()
 	newCtx, newConn := canceler.NewPacketConn(conn.ctx, conn, s.udpTimeout)
 	go s.handler.NewPacketConnectionEx(newCtx, newConn, M.SocksaddrFromNet(s.quicConn.RemoteAddr()).Unwrap(), conn.dest, nil)
@@ -86,7 +92,7 @@ func (s *serverSession[U]) serveMASQUE(w http.ResponseWriter, r *http.Request) {
 // errMASQUETrailer：CONNECT-UDP 流上读到了 trailer（HEADERS 帧）。
 var errMASQUETrailer = errors.New("masque: HEADERS frame after CONNECT-UDP")
 
-// masqueTrailerGuard 读 CONNECT-UDP 的流，读到 trailer 时丢掉它并报错（Pandora 改动）。
+// masqueTrailerGuard 读 CONNECT-UDP 的流，读到 trailer 时丢掉它并报 errMASQUETrailer（Pandora 改动）。
 type masqueTrailerGuard struct {
 	str *http3.Stream
 	req *http.Request

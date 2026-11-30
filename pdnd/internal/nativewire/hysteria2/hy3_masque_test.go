@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -285,7 +286,8 @@ func (h *masqueEndHandler) NewPacketConnectionEx(_ context.Context, conn N.Packe
 // CONNECT-UDP 流上 DATA 之后的 HEADERS 会被 http3 当 trailer 解码，只按压缩长度
 // （缺省 1MB）设限，解出来随会话一直占着：1MB 的静态表引用每条流约 17MB
 // （GHSA-vvgj-x9jq-8cj9，sagernet/quic-go 的 v0.59 线没有修复）。CONNECT 之后
-// 只许 DATA（RFC 9114 4.4），读到 trailer 会话就要收尾。客户端手写帧才发得出。
+// 只许 DATA（RFC 9114 4.4），读到 trailer 就收尾会话，并以 H3_FRAME_UNEXPECTED
+// 关掉整条连接。客户端手写帧才发得出。
 func TestMASQUETrailerEndsSession(t *testing.T) {
 	h := &masqueEndHandler{seen: make(chan struct{}), done: make(chan struct{})}
 	addr := startPreAuthTestService(t, preAuthTestOptions{handler: h, masqueMode: MASQUEAuto})
@@ -340,5 +342,14 @@ func TestMASQUETrailerEndsSession(t *testing.T) {
 	case <-h.done:
 	case <-ctx.Done():
 		t.Fatal("读到 trailer 后会话没收尾")
+	}
+	select {
+	case <-conn.Context().Done():
+	case <-ctx.Done():
+		t.Fatal("读到 trailer 后连接没关")
+	}
+	var appErr *quic.ApplicationError
+	if cause := context.Cause(conn.Context()); !errors.As(cause, &appErr) || !appErr.Remote || appErr.ErrorCode != quic.ApplicationErrorCode(http3.ErrCodeFrameUnexpected) {
+		t.Fatalf("连接要由服务端以 H3_FRAME_UNEXPECTED 关闭，实际 %v", cause)
 	}
 }
