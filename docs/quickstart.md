@@ -681,7 +681,7 @@ systemctl enable --now pandora-backup.timer
 
 ## 待核实
 
-下面这些是照代码写的，或者代码里有两种说法，需要在测试机上照着点一遍确认：
+下面这些是照代码写的，或者代码里有两种说法，还没有实际确认。界面文字类（第 5、7、8、9 条）可以在 Amp 的 orb 里起前端假后端（`amp orb services ensure`），用 agent-browser 照着点一遍核对；其余（第 1–4、6 条）要真机安装、真实证书和 CDN 或真实支付渠道，CI 的部署脚本测试（`panel-deploy.yml`）只覆盖脚本的模拟运行和 nginx 渲染，确认不了，等有人实际装一遍时按结果改正文：
 
 1. Ubuntu 上用 IP 装：`panel/deploy/edge-tls.sh:556–558` 只在 Debian 上自动装 lego，正文据此写「Ubuntu 会退回自签」并建议 IP 装法用 Debian。需要真机确认 Ubuntu 上的实际结果。
 2. 面板是自签证书时节点安装命令会失败：推断自 `panel/internal/module/node/service/bootstrap.go:146–151`（命令里的 `curl` 没有 `-k`），没有实测。

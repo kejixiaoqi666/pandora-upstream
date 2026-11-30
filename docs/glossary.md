@@ -36,3 +36,22 @@
 | 余额、钱包 | ledger 模块，科目 `user_balance` | 用户端叫「钱包」，余额是账本科目的缓存，变动只走账本分录 | 不改 |
 | 佣金 | commission 模块 | 邀请返利。可提现佣金和余额是两个科目，转余额要记一笔分录 | 不改 |
 | 内容与外观 | content（内容页、知识库）、appearance（主题、插槽 `site_slots`） | 后台一个菜单，背后两个模块 | 不改 |
+
+## 前端与设计
+
+写法见 [前端风格指南](style/frontend.md) 和 [显示规范](style/display.md)。标了「待落地」的是已经定了、代码里还没有的东西。
+
+| 叫法 | 代码 | 容易混在哪 | N1 之后 |
+| --- | --- | --- | --- |
+| 外框 | `admin/Shell.tsx`、`portal/Shell.tsx`，底座在 `src/shell/` | 侧栏、页头、手机顶栏或底部标签栏这一圈。页面只画内容区，不画标题和 Logo | `portal/` 改 `customer/` |
+| 颜色令牌 | `styles/tokens.css`、`design-tokens.ts` 的 `COLOR_TOKENS`（48 个） | 用户端主题只能覆盖这一组；字号、间距、圆角不进主题 | 不改 |
+| 角色令牌 | `styles/roles.css`、`design-tokens.ts` 的 `ROLE_TOKENS` | 同一个键两个入口取值不同（控件高度、圆角、按钮外观），现在按 `<html data-app>` 切换。和颜色令牌不是一回事 | `data-app` 的值改名；D1 改成按密度切换 |
+| 密度：舒适、紧凑 | 待落地（D1）：`<html data-density="comfortable">` / `"compact"` | 用户端舒适、后台紧凑。密度只管尺寸和疏密，不管颜色、字体、圆角、图标 | — |
+| 样稿 | `panel/frontend/dev/prototype/`（后台 `admin-v4.html`、用户端 `portal-v5.html`） | 页面外观的依据，只在开发期存在，不进产物 | 不改 |
+| 假后端 | `panel/frontend/dev/mock/`，`vite serve` 时挂上 | 照 Go 的 handler 写的内存版接口，不要数据库；不是测试替身，页面在它上面走通即按契约走通 | `dev/mock/portal/` 改 `dev/mock/customer/` |
+| 套件（kit） | `admin/kit/`、`portal/kit/` | 只给一个入口用的组件；两个入口共用的在 `ui/`。D3 把重复的并进 `ui/` | `portal/kit/` 改 `customer/kit/` |
+| 页面帮助（「?」） | `admin/page-help.ts` 的 `PAGE_HELP` | 后台页头右侧的说明，键是「模块:页签」。不是字段旁的就地提示 | 不改 |
+| 操作三档 | — | 普通（直接执行）、可撤销（执行后给「撤销」）、不可撤销（长按确认） | — |
+| 长按确认、危险确认弹窗 | 待落地（D2）：`HoldButton`、`DangerConfirm` | 只给不可撤销的操作用，按住 1.2 秒。现有的 `ConfirmModal` 是点一下的普通确认，以后按三档逐个换掉 | — |
+| 预检 | 待落地（C2）：各对象的删除预检接口 | 删除前列出这次删除的影响和风险，弹窗只显示真有的风险 | — |
+| 重认证 | 现有 `admin/ReauthDialog.tsx`、`admin/reauth.ts`（待删） | 后台敏感操作前重新输密码。11-30 定为彻底删除，新代码不要接 | — |
