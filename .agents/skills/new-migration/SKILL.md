@@ -84,9 +84,9 @@ go run ./cmd/pandora migrate down && go run ./cmd/pandora migrate up && go run .
 make down
 ```
 
-### 推送后（GitHub）
+### PR 上（GitHub）
 
-迁移改动触发 panel-newstack.yml，必须等它的结论（verify skill）。看这几处：
+迁移改动在 PR 上触发 panel-newstack.yml，必须等它的结论（verify skill）。看这几处：
 
 - test job 的 Tests 步骤里 `db/migrations` 的 `TestRoundTrip`，以及读写这些表的 PG 用例；
 - test job 的「Migration round trip through the binary」步骤；

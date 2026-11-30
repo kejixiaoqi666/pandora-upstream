@@ -1,15 +1,16 @@
 name: Gitleaks
 
 # 仓库公开的红线闸门：用 .gitleaks.toml（内置密钥格式 + 本项目专属格式）扫全部历史。
-# 提交前的 .githooks/pre-commit 只扫暂存区，而且只在装了钩子的环境里生效；这里对每次推送与 PR 兜底。
+# 提交前的 .githooks/pre-commit 只扫暂存区，而且只在装了钩子的环境里生效；这里对每个 PR 与 dev、main、feat/ui-redesign 的每次推送兜底。
 # 不设路径过滤：密钥可能出现在任何文件里，文档也算。全历史扫一遍只要几秒。
-# 同一个 workflow 另有一个 job 跑旧名守卫（.github/scripts/legacy-names.sh）：它也要看全仓库的每次推送，单开一个 workflow 不值；
+# 同一个 workflow 另有一个 job 跑旧名守卫（.github/scripts/legacy-names.sh）：它也要看全仓库的每次改动，单开一个 workflow 不值；
 # 分成两个 job，守卫红了不影响密钥扫描照跑。
 on:
   workflow_dispatch:
   push:
-    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
-    branches-ignore: ["dependabot/**"]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
+    branches: [dev, main, feat/ui-redesign]
   pull_request:
 
 # 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完

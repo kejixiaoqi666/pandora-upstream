@@ -20,7 +20,7 @@ echo
 echo "== GitHub Actions"
 runs="$(gh run list -R "$repo" --commit "$sha" ${branch:+--branch "$branch"} --json databaseId,name,conclusion,status,headBranch \
   --jq '.[] | "\(.databaseId)\t\(.name)\t\(.status)/\(.conclusion)\t\(.headBranch)"')"
-[ -n "$runs" ] || { echo "  ${branch:+分支 $branch 上}这个提交没有 run（路径过滤没触发，或一次推多个提交时只有最新那个有 run）"; exit 0; }
+[ -n "$runs" ] || { echo "  ${branch:+分支 $branch 上}这个提交没有 run（工作分支还没开 PR、路径过滤没触发，或一次推多个提交时只有最新那个有 run）"; exit 0; }
 [ -z "$branch" ] || echo "  只取分支 $branch 的 run"
 printf '%s\n' "$runs" | awk -F'\t' '{printf "  %s  %s  %s  [%s]\n", $1, $2, $3, $4}'
 if [ -z "$branch" ] && [ "$(printf '%s\n' "$runs" | cut -f4 | sort -u | wc -l)" -gt 1 ]; then

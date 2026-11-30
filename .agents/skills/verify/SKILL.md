@@ -1,6 +1,6 @@
 ---
 name: verify
-description: pandora 改完代码后本地跑什么、推送后必须等哪个 CI 结论才算完成，以及每个 CI job 各管什么。改了面板 Go 代码、迁移、前端、pdnd、proto、部署脚本或 workflow，要验证、准备推送、等 CI 时使用；CI 变红了怎么查见 ci-triage。
+description: pandora 改完代码后本地跑什么、开 PR 与合进 dev 后必须等哪个 CI 结论才算完成，以及每个 CI job 各管什么。改了面板 Go 代码、迁移、前端、pdnd、proto、部署脚本或 workflow，要验证、准备推送、等 CI 时使用；CI 变红了怎么查见 ci-triage。
 ---
 
 # 验证 pandora 的改动
@@ -52,13 +52,14 @@ orb 里不跑的：
 
 ```bash
 git fetch origin && git checkout -b <类型>/<短名> origin/dev   # 开工：从最新的 dev 切
-git push -u origin HEAD                                       # 推工作分支，订阅并等这次提交的 CI
+git push -u origin HEAD                                       # 推工作分支（只推不跑 CI）
+gh pr create --base dev --draft --fill                        # 开 PR 才跑 CI：base 必须写 dev（默认分支是 main）；订阅并等 PR 头提交的 CI
 git fetch origin && git rebase origin/dev                     # 全绿后：垫到最新的 dev 上（自己的分支，可以改写历史）
 git push origin HEAD:dev                                      # 快进进 dev；被拒说明 dev 又往前走了，回到上一行
-git push origin --delete <类型>/<短名>                         # 合完删掉工作分支
+git push origin --delete <类型>/<短名>                         # 合完删掉工作分支（PR 的提交进了 dev，GitHub 自动把 PR 标成已合并）
 ```
 
-- 工作分支的 CI 和 `dev` 上是同一套（各 workflow 对任何分支的推送都跑，`dependabot/**` 除外；ARM64 race 只在 `main` 上跑）。
+- **工作分支以 PR 上的 CI 为准**：各 workflow（release.yml 除外）的 `push` 只在 `dev`、`main` 与界面重做的集成分支 `feat/ui-redesign` 上触发，推工作分支不跑；开了 PR（可以是 draft）以后，每次推这条分支跑一份 `pull_request` 的 run，测的是分支合进 PR 目标分支（`dev`；界面重做的批次是 `feat/ui-redesign`）之后的样子，和 `dev` 上是同一套 job（ARM64 race 只在推 `main`、指向 `main` 的 PR 与手动触发时跑）。PR 的 run 挂在分支头提交上，`gh api repos/<owner>/<repo>/commits/<sha>/check-runs` 与按 sha 订阅照常能看到。
 - rebase 没有冲突、只是别人的提交垫到了下面：不必在分支上再等一轮，直接推 `dev`。手工解过冲突，或别人的提交动了同一块代码：强推工作分支，再等一轮全绿。
 - 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
 - 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推；`--force`、`--force-with-lease` 只用在自己的工作分支上。
@@ -67,7 +68,7 @@ git push origin --delete <类型>/<短名>                         # 合完删�
 
 CI 只以 GitHub Actions 为准。
 
-- 推送后用 `amp.create_github_subscription`（`filter_kind: 'ci'`，`commit_sha` 填推上去的那个提交）订阅这次提交的 CI，结果会回到线程里，不轮询。红了按 ci-triage 查。
+- 工作分支先开 PR（见上一节），往 `dev` 推完也一样：用 `amp.create_github_subscription`（`filter_kind: 'ci'`，`commit_sha` 填推上去的那个提交）订阅这次提交的 CI，结果会回到线程里，不轮询。红了按 ci-triage 查。
 - job 清单以 `.github/workflows/` 为准，下表只写看 yaml 看不出的：每个 job 管什么、什么改动之后要特别看它。
 
 | workflow / job | 管什么 | 什么时候要特别看它 |
@@ -83,17 +84,19 @@ CI 只以 GitHub Actions 为准。
 | nodeapi.yml | buf lint、格式、生成代码一致、对上一提交不破坏兼容 | 改了 `nodeapi/` |
 | go-vulncheck.yml | govulncheck 扫 panel、pdnd、`tests/subscription-e2e/tools`。**只报告、不挡合并**：结论在 job summary 与 warning 注解里 | 改了 go.mod / go.sum 后看 summary；怎么读见 deps-upgrade |
 | subscription-e2e.yml | 订阅渲染端到端矩阵（`tests/subscription-e2e/scripts/run.sh`）：面板渲染的订阅交给 sing-box 与官方 mihomo，经本地 NativeCore 实连；矩阵有 FAIL 就红 | 改了订阅渲染、协议 schema、节点配置文档、pdnd 的 kernel / internal / go.mod；怎么读矩阵见 subscription-e2e |
-| gitleaks.yml | 两个 job：用 `.gitleaks.toml` 扫全部历史；另一个 job 跑旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本的例外清单里，本地同一条命令）；每次推送与 PR 都跑，没有路径过滤 | 每次都看：gitleaks 红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气；旧名守卫红了按输出改成 `customer` /「用户端」 |
+| gitleaks.yml | 两个 job：用 `.gitleaks.toml` 扫全部历史；另一个 job 跑旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本的例外清单里，本地同一条命令）；每个 PR 与 `dev`、`main`、`feat/ui-redesign` 的每次推送都跑，没有路径过滤 | 每次都看：gitleaks 红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气；旧名守卫红了按输出改成 `customer` /「用户端」 |
 | release.yml | 推 `v*` 标签时构建两个架构的包、出来源证明、建 Release；手动触发是演练，只出 artifact | 发版与演练，见 release |
 
 新加不需要数据库和 root 的部署桩测试，补进 panel-deploy.yml 里两处 `tests=(...)` 清单；新加 e2e 脚本，补进 panel-newstack.yml 对应步骤的 `for s in …`。
 
 路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。分支规则集 `protect-main-dev` 只管 `dev`、`main` 禁止强制推送和删除，不设必需检查：只有 gitleaks.yml 每次都跑，其余都按路径过滤，被跳过的必需检查会一直挂着，既卡 PR，也卡往 `main` 的快进推送（现在不走 PR）。以后要设，得先加一个总是运行的汇总 job 当必需检查。
 
-取消旧 run：各 workflow 的 `concurrency` 让同一分支或 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；main 按提交分组，不取消。dependabot 分支只跑 PR 那份 run，不跑 push。
+取消旧 run：各 workflow 的 `concurrency` 让同一 PR 或分支（`dev`、`feat/ui-redesign`）的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；main 按提交分组，不取消。
 
 ## 坑
 
 - `go build` / `go test` 不要和 `npm ci` 同时跑（见根 AGENTS.md「开发环境」）。
 - 同一个包的 PG 用例共用一个库（包与包之间各用各的，CI `-p 4`）：夹具里的唯一值（邮箱、名字、代码）要带随机后缀，否则单个用例能过、一起跑撞。
 - 一次推多个提交只有最新那个有 run，等的时候传最新的 sha。
+- 推了工作分支却一个 run 都没有：多半是还没开 PR。
+- PR 和 `dev` 有冲突时 GitHub 不跑 `pull_request` 的 run（测的是合并结果，合不出来就不跑）：先 rebase 到最新的 `origin/dev` 解掉冲突再推。

@@ -19,7 +19,7 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
 
 ## 分流
 
-0. **先核分支**：同一个 sha 推到两个分支可能把别的分支的 run 算进来。先 `gh run view <id> --json headBranch -q .headBranch` 核一下红的 run 是不是当前分支的；`triage.sh` 传分支名（或 sha 加第三个参数）时只取该分支的 run，只给 sha 时每行带 `[headBranch]`，跨了多个分支会提示。
+0. **先核分支**：工作分支的 run 来自它的 PR（`pull_request`，headBranch 是工作分支），快进进 `dev` 后同一个 sha 还会有 `dev` 的 push run，同一个 sha 推到两个分支也可能把别的分支的 run 算进来。先 `gh run view <id> --json headBranch -q .headBranch` 核一下红的 run 是不是当前分支的；`triage.sh` 传分支名（或 sha 加第三个参数）时只取该分支的 run，只给 sha 时每行带 `[headBranch]`，跨了多个分支会提示。
 1. **已知偶发**，不改代码，重跑：
    - Actions 因付款失败没启动 → `gh run rerun <id>`；
    - 同一提交有时先绿、再出一组新运行 → 以最新一组为准；
@@ -33,7 +33,7 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
    - 夹具撞值：test job 里同一个包的 PG 用例共用一个库（包与包之间各用各的），两路在同一个包里的夹具用了同一个邮箱或代码；e2e job 里几个脚本共用一个库。
 4. **审计、限频类 e2e**：e2e job 里各脚本从同一来源 IP 打同一个栈（限流已在 job 的 env 里放宽），按 IP 窗口去重的逻辑会被前一个脚本的记录吞掉。先确认是产品语义（要不要豁免）还是脚本假设，再改。
 5. **浏览器购买路径**：见下一节。
-6. **真缺陷**：先在 orb 里复现（PG 用例用 `make test-pg`，见 verify「连库的测试」；没有库时用例跳过，跳过不等于通过）。修完按 verify skill 重跑改到的包，推送后再等 CI 结论。
+6. **真缺陷**：先在 orb 里复现（PG 用例用 `make test-pg`，见 verify「连库的测试」；没有库时用例跳过，跳过不等于通过）。修完按 verify skill 重跑改到的包，推到已开 PR 的工作分支，等 PR 上的 CI 结论。
 
 ## 浏览器购买路径（panel-smoke 的 Playwright 步骤）红了
 
