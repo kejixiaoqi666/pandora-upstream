@@ -53,11 +53,11 @@
 
 ## REALITY 诱饵站的地址
 
-节点的 REALITY `dest` 只连公网（`core.PublicDialControl`，与面板「dest 填公网域名」同口径）：回环、私网、CGNAT 都被拒，握手直接失败。产品不为闸门放宽，闸门让 target 的诱饵站（`--tls-dest`）听 `198.51.100.19:19443`（`orchestrate.py` 的 `REALITY_DEST_ADDR`）：
+节点的 REALITY `dest` 只连公网（`core.PublicDialControl`，与面板「dest 填公网域名」同口径）：回环、私网、CGNAT 与节点自己网卡上的地址都被拒，握手直接失败。产品不为闸门放宽，闸门让诱饵站（`target --tls-dest`，单独一个后台进程 `decoy`）听 `198.51.100.19:19443`（`orchestrate.py` 的 `REALITY_DEST_ADDR`）：
 
 - 它在 TEST-NET-2（198.51.100.0/24，RFC 5737，文档专用段）里。`core.IsPublicAddr` 不拦它，节点按公网目标去连；公网上没有任何路由会把它送到测试机，只有闸门自己加的地址与路由到得了，诱饵站不会因此对外开放。
-- 单机：加在命名空间 `nodegate` 的 `lo` 上，命名空间删掉时一起消失，不碰宿主网络。
-- 多机：加在 load1 持有内网地址的那块网卡上；节点机加 `198.51.100.19/32 via <load1 内网地址>` 的路由。
+- 单机：诱饵站跑在自己的命名空间 `nodegate-dest` 里，经一对 veth（`ngd0` 在 `nodegate`、`ngd1` 在 `nodegate-dest`）与节点的命名空间相连；地址加在 `ngd1` 上，`nodegate` 里只有 `198.51.100.19/32 dev ngd0` 的路由（源地址用链路本地的 `169.254.77.1`）。不能加在 `nodegate` 的 `lo` 上：那样它是节点自己网卡上的地址，节点照样拒。删 `nodegate-dest` 时 veth 一起消失，不碰宿主网络。
+- 多机：加在 load1 持有内网地址的那块网卡上（不是节点机的地址）；节点机加 `198.51.100.19/32 via <load1 内网地址>` 的路由。
 - `remote.sh dest-addr` 先挂到点自撤（`orchestrate` 传 `--ttl 14400`，同 `fw-guard` 的 4 小时）再加；正常结束与失败都由 `cleanup` 撤掉（`dest-unaddr` 同效），`check` 也会撤掉上一次没清理的残留。状态在机上 `$R/state/destaddr.conf`。
 - loadgen、scalepanel、profile 单测里的 `127.0.0.1:19443` 只是配置夹具，不经真二进制拨号，不用改。
 

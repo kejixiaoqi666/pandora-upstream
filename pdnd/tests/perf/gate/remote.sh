@@ -9,7 +9,7 @@
 #   remote.sh enroll --label L --bin PATH --panel HOST:PORT --ca-sha256 FP --token-file F
 #   remote.sh pdnd-start --label L --bin PATH
 #   remote.sh pdnd-stop --label L
-#   remote.sh bg-start --label L --name N -- CMD...
+#   remote.sh bg-start --label L --name N [--dest-ns] -- CMD...
 #   remote.sh bg-stop --label L --name N [--wait 30]
 #   remote.sh fg --label L -- CMD...
 #   remote.sh panel-ctl --label L --method GET|POST --path P [--port 9180]
@@ -20,17 +20,18 @@
 #   remote.sh rmem-restore
 #   remote.sh fw-guard --label L --cidr C --ports A:B --ttl S
 #   remote.sh fw-unguard --label L
-#   remote.sh dest-addr --label L --addr A (--dev-of IP | --via IP) --ttl S
+#   remote.sh dest-addr --label L --addr A (--own-ns | --dev-of IP | --via IP) --ttl S
 #   remote.sh dest-unaddr --label L
 #   remote.sh cat --label L --path P
 #   remote.sh untar --label L --dir D   # 从 stdin 读 tar
 #   remote.sh tar --label L --dir D     # tar 打到 stdout
 #
-# 常量：R=/root/nodegate，网络命名空间 NS=nodegate，临时 pdnd 单元 UNIT=nodegate-pdnd。
+# 常量：R=/root/nodegate，网络命名空间 NS=nodegate（单机诱饵站另用 NSD=nodegate-dest），临时 pdnd 单元 UNIT=nodegate-pdnd。
 set -euo pipefail
 
 R=/root/nodegate
 NS=nodegate
+NSD=nodegate-dest
 UNIT=nodegate-pdnd
 COLLECT=$R/tools/collect.py
 
@@ -236,6 +237,7 @@ cmd_prepare() {
   printf '%s\n' "$MODE" >"$RUN/.mode"
   printf '%s\n' "$ROLE" >"$RUN/.role"
   if [[ "$MODE" == single ]]; then
+    ip netns del "$NSD" 2>/dev/null || true
     ip netns del "$NS" 2>/dev/null || true
     ip netns add "$NS"
     ip -n "$NS" link set lo up
@@ -290,6 +292,7 @@ cmd_cleanup() {
   destaddr_unset_impl || true
 
   if [[ "${MODE:-}" == single ]]; then
+    ip netns del "$NSD" 2>/dev/null || true
     ip netns del "$NS" 2>/dev/null || true
   fi
 
@@ -314,6 +317,15 @@ rest_get() {
       return 0
     fi
     _i=$((_i+1))
+  done
+  return 1
+}
+
+# rest_has FLAG：不带值的开关
+rest_has() {
+  local a
+  for a in "${REST[@]}"; do
+    [[ "$a" == "$1" ]] && return 0
   done
   return 1
 }
@@ -382,8 +394,14 @@ cmd_bg_start() {
   local -a cmd=("${CMDV[@]}")
   local pidfile="$RUN/bg/$name.pid"
   local out="$RUN/bg/$name.out" err="$RUN/bg/$name.err"
+  local ns=$NS
+  if rest_has --dest-ns; then
+    # 单机的 REALITY 诱饵站跑在自己的命名空间里，见 destaddr_apply
+    [[ "$MODE" == single && -e "/run/netns/$NSD" ]] || die "--dest-ns 只用于单机，且要先 dest-addr --own-ns"
+    ns=$NSD
+  fi
   if [[ "$MODE" == single ]]; then
-    setsid -f bash -c 'echo $$ > "$1"; shift; exec ip netns exec '"$NS"' "$@"' _ "$pidfile" "${cmd[@]}" >"$out" 2>"$err" < /dev/null
+    setsid -f bash -c 'echo $$ > "$1"; ns=$2; shift 2; exec ip netns exec "$ns" "$@"' _ "$pidfile" "$ns" "${cmd[@]}" >"$out" 2>"$err" < /dev/null
   else
     setsid -f bash -c 'echo $$ > "$1"; shift; exec "$@"' _ "$pidfile" "${cmd[@]}" >"$out" 2>"$err" < /dev/null
   fi
@@ -517,21 +535,42 @@ cmd_fw_unguard() {
   fw_unguard_impl
 }
 
-# REALITY 的 dest 只连公网（core.IsPublicAddr），回环与内网地址都会被节点拒掉；闸门让 target 的诱饵站
-# 听一个 TEST-NET-2（198.51.100.0/24，RFC 5737）地址：它算公网，但公网上不路由，只有闸门自己加的
-# 地址与路由到得了。见 README「REALITY 诱饵站的地址」。
+# REALITY 的 dest 只连公网（core.PublicDialControl），回环、内网与节点自己网卡上的地址都会被节点拒掉；
+# 闸门让诱饵站听一个 TEST-NET-2（198.51.100.0/24，RFC 5737）地址：它算公网，但公网上不路由，只有闸门
+# 自己加的地址与路由到得了。见 README「REALITY 诱饵站的地址」。
 #
-# destaddr_apply add|del ADDR dev|via TARGET NS：dev 把 ADDR/32 加到网卡 TARGET 上，via 加一条经 TARGET
-# 到 ADDR/32 的路由；NS 非空时在该网络命名空间里做（单机）。定时器与 dest-unaddr 共用，函数体自足。
+# destaddr_apply add|del ADDR KIND TARGET NS（定时器与 dest-unaddr 共用，函数体自足）：
+#   netns（单机）：新建命名空间 TARGET 给诱饵站，经一对 veth（ngd0 在 NS、ngd1 在 TARGET）与 NS 相连；
+#     ADDR/32 在 ngd1 上，NS 里只有到它的路由，节点自己的网卡上没有 ADDR。删 TARGET 时 veth 一起消失。
+#   dev（多机 load1）：把 ADDR/32 加到网卡 TARGET 上。
+#   via（多机节点机）：加一条经 TARGET 到 ADDR/32 的路由。
 destaddr_apply() {
   local op=$1 addr=$2 kind=$3 target=$4 ns=$5
   local -a ipc=(ip)
   [[ -n "$ns" ]] && ipc=(ip -n "$ns")
-  if [[ "$kind" == dev ]]; then
-    "${ipc[@]}" addr "$op" "$addr/32" dev "$target"
-  else
-    "${ipc[@]}" route "$op" "$addr/32" via "$target"
-  fi
+  case "$kind" in
+    netns)
+      if [[ "$op" == del ]]; then
+        ip netns del "$target"
+        return
+      fi
+      # 节点那侧的源地址用链路本地段，不落在 TEST-NET 里
+      local src=169.254.77.1
+      ip netns del "$target" 2>/dev/null
+      "${ipc[@]}" link del ngd0 2>/dev/null
+      ip netns add "$target" &&
+        ip -n "$target" link set lo up &&
+        "${ipc[@]}" link add ngd0 type veth peer name ngd1 netns "$target" &&
+        "${ipc[@]}" addr add "$src/32" dev ngd0 &&
+        "${ipc[@]}" link set ngd0 up &&
+        ip -n "$target" addr add "$addr/32" dev ngd1 &&
+        ip -n "$target" link set ngd1 up &&
+        ip -n "$target" route add "$src/32" dev ngd1 &&
+        "${ipc[@]}" route add "$addr/32" dev ngd0 src "$src"
+      ;;
+    dev) "${ipc[@]}" addr "$op" "$addr/32" dev "$target" ;;
+    *) "${ipc[@]}" route "$op" "$addr/32" via "$target" ;;
+  esac
 }
 
 destaddr_unset_impl() {
@@ -550,20 +589,24 @@ cmd_dest_addr() {
   [[ "$addr" =~ ^198\.51\.100\.[0-9]{1,3}$ ]] || die "addr 必须在 198.51.100.0/24（TEST-NET-2）里"
   [[ "$ttl" =~ ^[0-9]+$ && "$ttl" -gt 0 ]] || die "ttl 非法"
   [[ "${MODE:-}" == single ]] && ns=$NS
-  if ip=$(rest_get --dev-of); then
+  if rest_has --own-ns; then
+    [[ -n "$ns" ]] || die "--own-ns 只用于单机"
+    kind=netns
+    target=$NSD
+  elif ip=$(rest_get --dev-of); then
+    [[ -z "$ns" ]] || die "单机用 --own-ns：地址加在节点的命名空间里会被节点当成本机地址拒掉"
+    [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "IP 非法: $ip"
     kind=dev
-    # 加到持有 IP 的那块网卡上：单机是命名空间里的 lo（127.0.0.1），多机是 load1 的内网网卡
-    local -a ipc=(ip)
-    [[ -n "$ns" ]] && ipc=(ip -n "$ns")
-    target=$("${ipc[@]}" -o -4 addr show | awk -v ip="$ip" '{ split($4, a, "/"); if (a[1] == ip) { print $2; exit } }')
+    # 加到 load1 持有内网地址的那块网卡上
+    target=$(ip -o -4 addr show | awk -v ip="$ip" '{ split($4, a, "/"); if (a[1] == ip) { print $2; exit } }')
     [[ -n "$target" ]] || die "找不到持有 $ip 的网卡"
   elif ip=$(rest_get --via); then
+    [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "IP 非法: $ip"
     kind=via
     target=$ip
   else
-    die "dest-addr 需要 --dev-of 或 --via"
+    die "dest-addr 需要 --own-ns、--dev-of 或 --via"
   fi
-  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "IP 非法: $ip"
   mkdir -p "$R/state"
   destaddr_unset_impl
   printf 'addr=%s\nkind=%s\ntarget=%s\nns=%s\n' "$addr" "$kind" "$target" "$ns" >"$R/state/destaddr.conf"
