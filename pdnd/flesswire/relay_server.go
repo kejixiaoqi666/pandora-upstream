@@ -16,10 +16,12 @@ type OwnerRelay struct {
 	owner  *AsymmetricServer
 	tls    *tls.Config
 	mu     sync.Mutex
-	active map[*ownerRelayConn]struct{}
-	closed bool
-	wg     sync.WaitGroup
-	once   sync.Once
+	active map[*ownerRelayConn]struct{} // 含握手中的，Close 时一并关
+	// established 是 active 里握完 mTLS 的条数（ownerRelayMax 管它）。
+	established int
+	closed      bool
+	wg          sync.WaitGroup
+	once        sync.Once
 }
 
 func NewOwnerRelay(parent context.Context, owner *AsymmetricServer, security RelaySecurity) (*OwnerRelay, error) {
@@ -36,8 +38,13 @@ func NewOwnerRelay(parent context.Context, owner *AsymmetricServer, security Rel
 	return r, nil
 }
 
+// ownerRelayMax 是握完 mTLS 的入口连接上限。握手之前的连接不算在内，由宿主按来源限（同源上限、满了踢最老的）：
+// owner 端口要公网可达，不带凭据的人只能占握手阶段的名额，挤不掉已握完的入口。
+const ownerRelayMax = 512
+
 // ServeConn成功后连接归owner；请求只控制认证阶段，不能随一次接客上下文结束而断流。
-func (r *OwnerRelay) ServeConn(request context.Context, raw net.Conn) error {
+// handshaked 可为 nil；mTLS 握完、计入 ownerRelayMax 之后调用一次，宿主借它归还握手阶段的名额。
+func (r *OwnerRelay) ServeConn(request context.Context, raw net.Conn, handshaked func()) error {
 	if raw == nil {
 		return errRelay
 	}
@@ -47,7 +54,7 @@ func (r *OwnerRelay) ServeConn(request context.Context, raw net.Conn) error {
 	}
 	conn := &ownerRelayConn{Conn: tls.Server(raw, r.tls), owner: r}
 	r.mu.Lock()
-	if r.closed || len(r.active) >= 512 {
+	if r.closed {
 		r.mu.Unlock()
 		_ = raw.Close()
 		return errRelay
@@ -77,6 +84,17 @@ func (r *OwnerRelay) ServeConn(request context.Context, raw net.Conn) error {
 	_ = raw.SetDeadline(deadline)
 	if err := conn.Conn.(*tls.Conn).HandshakeContext(ctx); err != nil {
 		return errRelay
+	}
+	r.mu.Lock()
+	if r.established >= ownerRelayMax {
+		r.mu.Unlock()
+		return errRelay
+	}
+	r.established++
+	conn.counted = true
+	r.mu.Unlock()
+	if handshaked != nil {
+		handshaked()
 	}
 	source, err := readRelayHeader(conn, r.owner.owner.scope)
 	if err != nil {
@@ -109,8 +127,9 @@ func (r *OwnerRelay) Close() error {
 
 type ownerRelayConn struct {
 	net.Conn
-	owner *OwnerRelay
-	once  sync.Once
+	owner   *OwnerRelay
+	once    sync.Once
+	counted bool // 已计入 owner.established（owner.mu 保护）
 }
 
 func (c *ownerRelayConn) Close() error {
@@ -123,6 +142,9 @@ func (c *ownerRelayConn) Close() error {
 		err = c.Conn.Close()
 		c.owner.mu.Lock()
 		delete(c.owner.active, c)
+		if c.counted {
+			c.owner.established--
+		}
 		c.owner.mu.Unlock()
 	})
 	return err

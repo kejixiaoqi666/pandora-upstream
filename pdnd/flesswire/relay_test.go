@@ -94,7 +94,7 @@ func TestOwnerRelayAuthenticatedMigration(t *testing.T) {
 				return
 			}
 			serving.Add(1)
-			go func() { defer serving.Done(); _ = server.ServeConn(ctx, conn) }()
+			go func() { defer serving.Done(); _ = server.ServeConn(ctx, conn, nil) }()
 		}
 	}()
 	defer func() { _ = listener.Close(); <-acceptDone; _ = server.Close(); serving.Wait() }()

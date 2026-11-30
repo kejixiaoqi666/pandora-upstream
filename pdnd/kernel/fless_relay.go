@@ -39,7 +39,6 @@ func (a *flessAdapter) acceptFlessOwnerRelay() {
 	defer a.wg.Done()
 	runAcceptLoop(a.ctx.Done(), a.relayListener.Accept, func(conn net.Conn) {
 		a.mu.Lock()
-		// 名额由 OwnerRelay 自己管（512），不占用户入口的认证前名额。
 		if a.closed {
 			a.mu.Unlock()
 			_ = conn.Close()
@@ -48,10 +47,14 @@ func (a *flessAdapter) acceptFlessOwnerRelay() {
 		a.active[conn] = struct{}{}
 		a.wg.Add(1)
 		a.mu.Unlock()
+		// owner 端口要公网可达：mTLS 握完之前按来源占名额（同源上限、满了踢最老的），握完才计入
+		// OwnerRelay 的 512；不带凭据的连接挤不掉已握完的入口。与用户入口的认证前名额分开。
+		slot, _ := a.ownerPreauth.register(conn)
 		goGuardedConn(conn, func() {
 			defer a.wg.Done()
+			defer a.ownerPreauth.unregister(slot)
 			defer func() { a.mu.Lock(); delete(a.active, conn); a.mu.Unlock() }()
-			if err := a.ownerRelay.ServeConn(a.ctx, conn); err != nil {
+			if err := a.ownerRelay.ServeConn(a.ctx, conn, func() { a.ownerPreauth.unregister(slot) }); err != nil {
 				a.connErr.conn(StageSession, conn, err)
 			}
 		})

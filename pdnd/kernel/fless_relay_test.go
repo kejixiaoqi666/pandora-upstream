@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -278,5 +279,90 @@ func TestFlessRelayEntryKeepsAdmittedSessionUnderFlood(t *testing.T) {
 		if status == 1 && err == nil {
 			t.Fatal("对照组：被拒的连接没被洪泛挤掉，测试看不见踢人")
 		}
+	}
+}
+
+// owner 端口要公网可达：mTLS 握完之前按来源占名额（同源满了踢最老的），握完才计入 OwnerRelay 的 512。
+// 原来 512 把握手中的也算进去、拒新：一个来源开 512 条空连接，所有入口都拨不进 owner。
+func TestFlessOwnerRelayHandshakeSlotsPerSource(t *testing.T) {
+	ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", reserveTCPPortText(t)))
+	raw, _, _ := anyTLSRealityRaw(t, "127.0.0.1:9")
+	raw["wire_version"], raw["carrier"], raw["topology"], raw["scope"], raw["relay"] = 1, "direct", "asymmetric", strings.Repeat("01", 16), ownerConfig
+	spec := InboundSpec{Config: core.InboundConfig{Protocol: "fless", Listen: "127.0.0.1", Port: 443, Raw: raw}}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := newFlessAdapter(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := value.(*flessAdapter)
+	if err := owner.startListeners(t.Context(), spec, AdapterHooks{DataPlane: flessRejectPlane{t}}, []flessListener{{listener: listener, carrier: "direct"}}); err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	address := ownerConfig["address"].(string)
+	dial := func(source string) net.Conn {
+		t.Helper()
+		d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(source)}, Timeout: time.Second}
+		conn, err := d.Dial("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
+	}
+	waitHeld := func(want int) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			owner.ownerPreauth.mu.Lock()
+			held := owner.ownerPreauth.all.Len()
+			owner.ownerPreauth.mu.Unlock()
+			if held == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("握手阶段名额 %d，等不到 %d", held, want)
+			}
+		}
+	}
+	// 同一来源超出同源名额：最老的一条被关。
+	first := dial("127.0.0.2")
+	for range flessPreauthPerSource {
+		dial("127.0.0.2")
+	}
+	waitHeld(flessPreauthPerSource)
+	_ = first.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := first.Read(make([]byte, 1)); err == nil || isTimeoutErr(err) {
+		t.Fatalf("同源超出名额时最老的一条没被关：%v", err)
+	}
+	// 9 个来源合计 640 条握手中的连接（超过 512），入口照样握得完 mTLS。
+	for source := range 9 {
+		for range flessPreauthPerSource {
+			dial(fmt.Sprintf("127.0.2.%d", source+1))
+		}
+	}
+	waitHeld(10 * flessPreauthPerSource)
+	cert, err := tls.LoadX509KeyPair(entryConfig["cert_path"].(string), entryConfig["key_path"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caPEM, err := os.ReadFile(entryConfig["ca_path"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(caPEM)
+	entry := tls.Client(dial("127.0.0.3"), &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
+		RootCAs: roots, ServerName: "owner.example.test", NextProtos: []string{"pandora-fless-owner/1"}})
+	_ = entry.SetDeadline(time.Now().Add(3 * time.Second))
+	if err := entry.Handshake(); err != nil {
+		t.Fatalf("握手中的空连接超过 512 时入口握不了 mTLS：%v", err)
+	}
+	// 握完后 owner 在等内部前言：连接还开着，不是被关掉。
+	_ = entry.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if _, err := entry.Read(make([]byte, 1)); !isTimeoutErr(err) {
+		t.Fatalf("握完 mTLS 的入口连接被 owner 关掉：%v", err)
 	}
 }
