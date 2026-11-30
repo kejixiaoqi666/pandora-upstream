@@ -78,6 +78,15 @@ func (m *memoryWebDAV) RoundTrip(req *http.Request) (*http.Response, error) {
 		status = http.StatusNoContent
 	case "PROPFIND":
 		status = http.StatusMultiStatus
+		if req.Header.Get("Depth") == "1" {
+			var sb strings.Builder
+			sb.WriteString(`<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>` + req.URL.Path + `/</D:href></D:response>`)
+			for p := range m.objects {
+				sb.WriteString(`<D:response><D:href>` + p + `</D:href></D:response>`)
+			}
+			sb.WriteString(`</D:multistatus>`)
+			body = []byte(sb.String())
+		}
 	default:
 		status = http.StatusMethodNotAllowed
 	}
