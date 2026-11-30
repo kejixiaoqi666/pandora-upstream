@@ -338,21 +338,21 @@ func TestFlessOwnerRelayHandshakeSlotsPerSource(t *testing.T) {
 	}
 	// 同一来源超出同源名额：最老的一条被关。
 	first := dial("127.0.0.2")
-	for range flessPreauthPerSource {
+	for range flessOwnerPreauthPerSource {
 		dial("127.0.0.2")
 	}
-	waitHeld(flessPreauthPerSource)
+	waitHeld(flessOwnerPreauthPerSource)
 	_ = first.SetReadDeadline(time.Now().Add(time.Second))
 	if _, err := first.Read(make([]byte, 1)); err == nil || isTimeoutErr(err) {
 		t.Fatalf("同源超出名额时最老的一条没被关：%v", err)
 	}
-	// 9 个来源合计 640 条握手中的连接（超过 512），入口照样握得完 mTLS。
-	for source := range 9 {
-		for range flessPreauthPerSource {
+	// 4 个来源合计 1024 条握手中的连接（全局占满，也超过 512），入口照样握得完 mTLS（踢掉最老的）。
+	for source := range flessPreauthMax/flessOwnerPreauthPerSource - 1 {
+		for range flessOwnerPreauthPerSource {
 			dial(fmt.Sprintf("127.0.2.%d", source+1))
 		}
 	}
-	waitHeld(10 * flessPreauthPerSource)
+	waitHeld(flessPreauthMax)
 	cert, err := tls.LoadX509KeyPair(entryConfig["cert_path"].(string), entryConfig["key_path"].(string))
 	if err != nil {
 		t.Fatal(err)

@@ -60,9 +60,16 @@ type flessAdapter struct {
 // 同源 16 没有余量；这个数暂时没有实测数据支撑。全局是同源的 16 倍：占满全局至少要 16 个来源。
 // 不按 /24、/48 再聚合一级：会连累同一 CGNAT 段里的正常用户。
 // 实测每条认证前连接（过了 REALITY、没发数据）在服务端约 27KB（堆加协程栈），占满约 28MB。
+//
+// 内部链 owner 端口 mTLS 握完之前（ownerPreauth）同源放到 256、全局仍 1024：节点重启或网络抖动后，
+// 同一个入口上的大批客户端会同时重连，经入口转来的连接对 owner 来说都是入口这一个地址，同源 64 会让它们
+// 在握 mTLS 时互相踢掉。这个阶段还没有凭据，同源放宽不给不带凭据的人新的口子：全局 1024 不变，
+// 不带凭据的一方照样只能占满 1024（踢最老的），4 个来源就能占满，与放宽前 16 个来源相比更容易，
+// 但占满的后果相同（入口新握的连接踢掉最老的，照样握得进来）。
 const (
-	flessPreauthMax       = 1024
-	flessPreauthPerSource = 64
+	flessPreauthMax            = 1024
+	flessPreauthPerSource      = 64
+	flessOwnerPreauthPerSource = 256
 )
 
 var _ Adapter = (*flessAdapter)(nil)
@@ -73,7 +80,7 @@ func newFlessAdapter(spec InboundSpec) (Adapter, error) {
 			return core.DialPublic(ctx, net.Dialer{}, network, address)
 		},
 		preauth:      newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil),
-		ownerPreauth: newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil),
+		ownerPreauth: newSourceSlots(fixedSlotLimits(flessPreauthMax, flessOwnerPreauthPerSource), nil),
 		ownerPending: newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil)}, nil
 }
 
