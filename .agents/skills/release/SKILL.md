@@ -7,7 +7,7 @@ description: pandora 发版：把主线合进 main、在 main 上打 v* 标签�
 
 发布链路：`main` 上的提交 → 推 `v*` 标签 → `.github/workflows/release.yml` 构建 amd64 / arm64 两份包、出来源证明、建 Release → 部署者用 Release 里的 `get.sh` 一条命令首装或升级。部署者看的说明在 README「部署」一节，这里是维护者的步骤。
 
-**推 `main`、推标签、建或删 Release 都对外可见，每一步做之前先问用户，拿到明确同意再做。** 同意只管那一步，不延伸到下一步。
+**推 `main`、推标签、建或删 Release 都对外可见，每一步做之前先问用户，拿到明确同意再做。** 同意只管那一步，不延伸到下一步。`dev` 上的提交、推送、合并不用问（根 `AGENTS.md`「仓库约定」）。
 
 ## 1. 发版前
 

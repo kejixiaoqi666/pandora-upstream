@@ -9,7 +9,7 @@ description: pandora 改完代码后本地跑什么、推送后必须等哪个 C
 
 - 本地只跑秒级到几分钟的检查；改了 repo、service、迁移、SQL 的，推送前在开发数据基座上跑改到的包（见下「连库的测试」）。
 - 冒烟栈、Playwright、race 全量、要 root 的部署测试交给 GitHub。
-- **推送后 GitHub Actions 全绿，才算完成。**
+- **推送后 GitHub Actions 全绿，才算完成。** 推 `dev` 不用问用户；`dev` 全绿后要合进 `main` 先问用户，不自动合（根 `AGENTS.md`「仓库约定」）。
 
 ## 本地层：改了什么 → 本地跑什么
 
