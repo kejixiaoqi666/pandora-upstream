@@ -182,7 +182,9 @@ DECLARE
     'trim_node_traffic_reports(timestamptz, timestamptz, integer)',
     'purge_user_data(uuid)',
     'purge_plan(uuid)',
-    'rollback_guard_gateway_history(uuid)'
+    'rollback_guard_gateway_history(uuid)',
+    'purge_audit_session_events(timestamptz, integer)',
+    'purge_guard_gateway_history(timestamptz, integer)'
   ];
   v_fn record;
 BEGIN
@@ -212,6 +214,8 @@ BEGIN
       OR v_fn.proname = 'purge_user_data'
       OR v_fn.proname = 'purge_plan'
       OR v_fn.proname = 'rollback_guard_gateway_history'
+      OR v_fn.proname = 'purge_audit_session_events'
+      OR v_fn.proname = 'purge_guard_gateway_history'
     ) THEN
       RAISE EXCEPTION '发现没登记的 SECURITY DEFINER 函数 %.%(%)，在 configure-app-role.sql 里核对后登记',
         v_fn.nspname, v_fn.proname, v_fn.args;

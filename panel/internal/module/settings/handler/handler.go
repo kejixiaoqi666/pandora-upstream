@@ -36,6 +36,8 @@ type Settings interface {
 	SetSupportRules(ctx context.Context, v service.SupportRules) error
 	PurchaseLimits(ctx context.Context) (service.PurchaseLimits, error)
 	SetPurchaseLimits(ctx context.Context, v service.PurchaseLimits) error
+	Retention(ctx context.Context) (service.Retention, error)
+	SetRetention(ctx context.Context, v service.Retention) error
 	ResellerSettings(ctx context.Context) (service.ResellerSettings, error)
 	SetResellerSettings(ctx context.Context, v service.ResellerSettings) error
 	Home(ctx context.Context) (service.Home, error)
@@ -90,4 +92,6 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/settings/home", k.RequireAuth, h.setHome)
 	v1.GET("/settings/downloads", k.RequireAuth, h.getDownloads)
 	v1.POST("/settings/downloads", k.RequireAuth, h.setDownloads)
+	v1.GET("/settings/retention", k.RequireAuth, h.getRetention)
+	v1.POST("/settings/retention", k.RequireAuth, h.setRetention)
 }

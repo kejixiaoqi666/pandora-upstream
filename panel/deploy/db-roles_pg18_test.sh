@@ -115,6 +115,8 @@ as_app -c "SELECT trim_node_traffic_reports(now() - interval '40 days', now() - 
 [ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_user_data(uuid)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_user_data'
 [ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_plan(uuid)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_plan'
 [ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'rollback_guard_gateway_history(uuid)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run rollback_guard_gateway_history'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_audit_session_events(timestamptz, integer)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_audit_session_events'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_guard_gateway_history(timestamptz, integer)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_guard_gateway_history'
 
 # 3. production 的 pandora 以运行角色起来：has-admin 先 3、建号（口令走标准输入）后 0；serve 两个 readyz
 load_env "$etc/secrets.env"
