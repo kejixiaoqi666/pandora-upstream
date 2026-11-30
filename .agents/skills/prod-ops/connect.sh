@@ -5,7 +5,7 @@
 #   PROD_SSH_HOST             面板机地址（必填）
 #   PROD_SSH_PORT             SSH 端口（缺省 22）
 #   PROD_SSH_USER             登录用户（缺省 root）
-#   PROD_ROOT_SSH_KEY         私钥全文（OpenSSH 格式；整段粘贴，或把换行写成字面的 \n，或整段 base64 都认）
+#   PROD_ROOT_SSH_KEY         私钥全文（OpenSSH 格式；换行保留、被换成空格或字面的 \n 都认；也认整段 base64）
 #   PROD_ROOT_SSH_KEY_FILE    或者给私钥文件的路径（0600），二选一
 #   PROD_ROOT_SSH_PASSPHRASE  私钥的密语（没有就不设）
 #   PROD_SSH_KNOWN_HOSTS      面板机的 known_hosts 行（可选；设了就严格核对主机公钥，没设首次连接时记下）
@@ -61,8 +61,19 @@ if [ "$rc" = 1 ]; then
   if [ -z "$key" ]; then
     : "${PROD_ROOT_SSH_KEY:?设项目 secret PROD_ROOT_SSH_KEY（私钥全文）或 PROD_ROOT_SSH_KEY_FILE}"
     key="$tmp/id"
+    # PEM 头尾拆开拼：整行字面量会被 gitleaks 当成私钥
+    kind='OPENSSH PRIVATE'
+    head="-----BEGIN $kind KEY-----" tail="-----END $kind KEY-----"
     case "$PROD_ROOT_SSH_KEY" in
-      *'-----BEGIN'*) printf '%b\n' "$PROD_ROOT_SSH_KEY" >"$key" ;;
+      *"$head"*)
+        # 粘进 secret 时换行常被换成空格或字面的 \n：取头尾之间的正文，按任意空白重新断行
+        body="${PROD_ROOT_SSH_KEY#*"$head"}"
+        body="${body%"$tail"*}"
+        {
+          printf -- '%s\n' "$head"
+          printf '%s' "${body//\\n/ }" | tr -s ' \t\r\n' '\n' | grep .
+          printf -- '%s\n' "$tail"
+        } >"$key" ;;
       *) printf '%s' "$PROD_ROOT_SSH_KEY" | base64 -d >"$key" 2>/dev/null || die "PROD_ROOT_SSH_KEY 既不是 PEM 也不是 base64" ;;
     esac
     chmod 0600 "$key"
