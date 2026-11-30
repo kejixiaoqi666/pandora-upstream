@@ -13,35 +13,38 @@ func estPrice(amount string, interval string, count int, status string) catalogs
 	return catalogsvc.Price{UnitAmount: decimal.RequireFromString(amount), BillingInterval: interval, IntervalCount: count, Status: status}
 }
 
-// 估算取在售档里每天最便宜的一档（已归档的档不看），本期价钱 = 本期总时长 × 日价，向下取整到分。
-func TestEstimateImportedBasisPicksCheapestDailyActiveTier(t *testing.T) {
-	start := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
-	b := prorationBasis{PeriodStart: start, PeriodEnd: start.Add(357 * day)}
+// 没有实付记录时的一期价：取与价格快照同档的在售价（已归档的同档不算）；没有同档的取在售里单价最低的一档；没有在售正价不估。
+func TestOnePeriodPrice(t *testing.T) {
 	prices := []catalogsvc.Price{
-		estPrice("10.00", "month", 1, catalogsvc.PriceActive),
+		estPrice("1.00", "month", 3, "archived"), // 已归档的同档不看
 		estPrice("96.00", "year", 1, catalogsvc.PriceActive),
-		estPrice("252.00", "year", 3, catalogsvc.PriceActive), // 252 / 1096 天（含 2028-02-29）= 每天最便宜
-		estPrice("1.00", "month", 1, "archived"),              // 已归档的不看
+		estPrice("30.00", "month", 3, catalogsvc.PriceActive),
+		estPrice("12.00", "month", 1, catalogsvc.PriceActive),
 	}
-	got := estimateImportedBasis(b, prices)
-	if !got.Estimated {
-		t.Fatal("该标成估算")
+	if got, ok := onePeriodPrice(prices, "month", 3); !ok || !got.Equal(dec("30.00")) {
+		t.Fatalf("同档 = %s %v，期望 30.00", got, ok)
 	}
-	mustEq(t, "估出的本期价钱", got.Value, dec("82.08")) // 25200 × 357 / 1096 = 8208.39，向下取整
-	if got.PaidSpan != 357*day {
-		t.Fatalf("PaidSpan = %s，期望本期总时长", got.PaidSpan)
+	if got, ok := onePeriodPrice(prices, "month", 6); !ok || !got.Equal(dec("12.00")) {
+		t.Fatalf("没有同档取单价最低 = %s %v，期望 12.00", got, ok)
+	}
+	if _, ok := onePeriodPrice([]catalogsvc.Price{estPrice("10.00", "month", 1, "archived")}, "month", 1); ok {
+		t.Fatal("没有在售档不该估")
 	}
 }
 
-// 没有在售档（或本期没有时长）时原样返回，不估。
-func TestEstimateImportedBasisNoUsablePrice(t *testing.T) {
+// 本期没有时长或价钱不为正时不估；估了的本期整段当付费时长。
+func TestImportedPaidBasis(t *testing.T) {
 	start := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
-	b := prorationBasis{PeriodStart: start, PeriodEnd: start.Add(30 * day)}
-	if got := estimateImportedBasis(b, []catalogsvc.Price{estPrice("10.00", "month", 1, "archived")}); got.Estimated {
-		t.Fatal("没有在售档不该估")
+	b := prorationBasis{PeriodStart: start, PeriodEnd: start.AddDate(100, 0, 0)}
+	got := importedPaidBasis(b, dec("20.00"), false)
+	if !got.Estimated || got.LegacyPaid || !got.Value.Equal(dec("20.00")) || got.PaidSpan != b.PeriodEnd.Sub(start) {
+		t.Fatalf("一期价基数不对：%+v", got)
 	}
-	if got := estimateImportedBasis(prorationBasis{PeriodStart: start, PeriodEnd: start}, []catalogsvc.Price{estPrice("10.00", "month", 1, catalogsvc.PriceActive)}); got.Estimated {
+	if got := importedPaidBasis(prorationBasis{PeriodStart: start, PeriodEnd: start}, dec("20.00"), false); got.Estimated {
 		t.Fatal("本期没有时长不该估")
+	}
+	if got := importedPaidBasis(b, decimal.Zero, true); got.Estimated {
+		t.Fatal("价钱为 0 不该估")
 	}
 }
 

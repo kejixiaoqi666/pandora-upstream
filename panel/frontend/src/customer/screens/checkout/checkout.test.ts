@@ -222,7 +222,7 @@ describe('确认页的文字', () => {
     const detail = { ...credit, paid: 8208, estimated: true, worth: 8208 }
     const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 1500, credit: 1500, credit_detail: detail, extend_days: 91, total: 0, refund: 0, period_end: '2027-02-07T12:00:00Z', previous_end: '2026-11-01T12:00:00Z' })
     const c = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan: STD, row: r, naming, held: [s4], now: NOW })
-    expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toMatch(/^标准版是转过来的、没有付款记录，这期按现在的价钱估为 ¥82\.08。/)
+    expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toMatch(/^标准版是转过来的、没有付款记录，按它现在一期的价钱 ¥82\.08 算。/)
     expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toMatch(/= ¥82\.08，只抵到基础版的价钱 ¥15\.00。/)
     expect(c.notes).toContainEqual({ b: '没用完的部分比基础版的价钱还多，多出的折成 91 天', rest: '，加在新到期日的后面，不退钱。' })
   })

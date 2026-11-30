@@ -127,12 +127,12 @@ func TestPlanChangeImportedSubscriptionEstimatedCreditNeverRefunds(t *testing.T)
 func TestPlanChangeImportedEstimateNotLaunderedOnNextChange(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		midPrice  int64 // 第一次换到的套餐价；50 元时估算抵扣（约 29.99）没被封顶，差价用余额付
+		midPrice  int64 // 第一次换到的套餐价；50 元时按一期价 20.00 折出的抵扣（约 15.00）没被封顶，差价用余额付
 		minRefund string
 		maxRefund string // 第二次换到 1 元套餐退进余额的区间：只能退实付折算后减去 1.00 的部分
 	}{
 		{"封顶：用户一分没付", 1000, "0", "0"},
-		{"没封顶：用户补了差价 20.01", 5000, "18.99", "19.01"},
+		{"没封顶：用户补了差价约 35.00", 5000, "33.99", "34.01"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, ctx := newEnv(t)
@@ -346,7 +346,7 @@ func TestPlanChangeImportedCreditNeverExceedsLegacyPaid(t *testing.T) {
 		t.Fatal("按旧系统实付的抵扣不是本站实付，订单仍要标 credit_estimated，免得下一次换套餐把它退进余额")
 	}
 
-	// 留档里只有取消的单与流量重置单：算没有实付记录，回到按在售价估（没定，见 change_estimate.go），明细不标实付
+	// 留档里只有取消的单与流量重置单：算没有实付记录，按原套餐一期在售价折算，明细不标实付
 	other := e.mkUser(t, ctx)
 	sub2 := mkImportedSub(t, e, ctx, other, planA, versionA)
 	e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`, wall.Add(-10*day), wall.Add(50*day), sub2.ID)
@@ -355,5 +355,43 @@ func TestPlanChangeImportedCreditNeverExceedsLegacyPaid(t *testing.T) {
 	q2, _ := e.changeQuote(t, ctx, other, sub2.ID, planB)
 	if d := q2.CreditDetail; d == nil || !d.Estimated || d.LegacyPaid {
 		t.Fatalf("没有实付记录该按在售价估：%+v", q2.CreditDetail)
+	}
+}
+
+// 没有旧系统实付记录的迁入订阅（用户 11-30 定）：把原套餐一期在售价当作实付，同一个比例折算，抵扣不超过这一期价。
+// 到期日在 100 年后：旧的「本期总时长 × 日价」会估出上万元，新价也远高于一期价，封顶挡不住错算。
+// 有同档的取同档（季付 50.00，不取更便宜的月付 20.00），没有同档的取单价最低的一档。
+func TestPlanChangeImportedNoRecordCreditNeverExceedsOnePeriod(t *testing.T) {
+	e, ctx := newEnv(t)
+	wall := time.Now().UTC().Truncate(time.Microsecond)
+	e.svc.now = func() time.Time { return wall }
+	planB, _, _ := e.mkPlan(t, ctx, 100000, "month") // 1000 元，远高于一期价
+	for _, tc := range []struct {
+		name string
+		snap int // 价格快照的月数
+		want string
+	}{
+		{"同档：季付", 3, "50.00"},
+		{"没有同档：取单价最低", 6, "20.00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := e.mkUser(t, ctx)
+			planA, versionA, _ := e.mkPlan(t, ctx, 2000, "month")
+			e.mustExec(t, ctx, `INSERT INTO prices (plan_id, plan_kind, unit_amount, billing_interval, interval_count) VALUES (?, 'subscription', 50.00, 'month', 3)`, planA)
+			sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+			e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ?, snapshot_interval_count = ? WHERE id = ?`,
+				wall.Add(-10*day), wall.AddDate(100, 0, 0), tc.snap, sub.ID)
+			q, _ := e.changeQuote(t, ctx, user, sub.ID, planB)
+			one := dec(tc.want)
+			if !q.Credit.IsPositive() || q.Credit.GreaterThan(one) || q.Credit.LessThan(one.Mul(dec("0.99"))) {
+				t.Fatalf("抵扣 %s，期望不超过一期价 %s、约等于它（剩余比例约 99.97%%）：%+v", q.Credit, one, q.CreditDetail)
+			}
+			if d := q.CreditDetail; d == nil || !d.Estimated || d.LegacyPaid || !d.Paid.Equal(one) || !d.Worth.Equal(q.Credit) {
+				t.Fatalf("明细该是按一期价估：%+v", q.CreditDetail)
+			}
+			if q.ExtendDays != 0 {
+				t.Fatalf("没被新价封顶，不该折天数：extend_days=%d", q.ExtendDays)
+			}
+		})
 	}
 }
