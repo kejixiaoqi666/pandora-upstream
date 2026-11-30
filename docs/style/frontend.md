@@ -17,7 +17,7 @@
 | `ui/` | 两个入口共用的基础组件，页面只从 `ui/index.ts` 引 | `frontend-ui-styles.md` |
 | `shell/` | 两个入口共用的外框底座：`runtime.tsx`（`createAppRuntime`）、登录状态、分包加载 | `frontend-core.md` |
 | `admin/` | 后台入口：外框文件在顶层，页面在 `screens/<模块>/`，后台专用组件在 `kit/` | `frontend-shells.md`、`screens-admin.md`、`screens-admin-<区>.md` |
-| `customer/` | 用户端入口：外框文件在顶层，页面在 `screens/<页面>/`，多个页面共用的在 `screens/common/`，视觉套件在 `kit/`。N1 后改名 `src/customer/` | `frontend-shells.md`、`customer-kit.md`、`screens-customer*.md` |
+| `customer/` | 用户端入口：外框文件在顶层，页面在 `screens/<页面>/`，多个页面共用的在 `screens/common/`，视觉套件在 `kit/` | `frontend-shells.md`、`customer-kit.md`、`screens-customer*.md` |
 | `styles/` | 令牌（`tokens.css`、`roles.css`、`design-tokens.ts`）、字体、全局基础样式 | `frontend-ui-styles.md` |
 | `showcase/` | 令牌与组件的验收页（`npm run dev:showcase`），只在开发期存在。**待落地（D2）**：由 Storybook 取代并删除 | `frontend-ui-styles.md` |
 
