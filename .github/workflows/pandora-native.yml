@@ -191,7 +191,7 @@ jobs:
           grep -q '"status": "ok"' <<<"${report}"
           grep -q '"capability_count": 16' <<<"${report}"
       - name: Build info (16 DNS providers, no cloud-SDK vendors)
-        # DNS-01 托管商只留不带云 SDK 的 16 家（基线见 pdnd/release/size-budget.env：带云 SDK 的五家在时二进制约 47 MB，去掉后约 32 MB）
+        # DNS-01 托管商只留不带云 SDK 的 16 家：带云 SDK 的五家在时二进制约 47 MB（pdnd/release/size-budget.env）
         run: |
           info="$(go run . --build-info)"
           printf '%s\n' "${info}" | tee native-build-info.json
@@ -381,6 +381,11 @@ jobs:
           printf '%s\n' "${info}"
           grep -q '"cloudflare"' <<<"${info}"
           if grep -q '"route53"' <<<"${info}"; then echo "release binary still contains route53" >&2; exit 1; fi
+      - name: Binary size budget
+        # 回归守卫：amd64 发布二进制超过 pdnd/release/size-budget.env 的预算就红（预算怎么定、超了怎么办写在那个文件里）
+        run: |
+          bash pdnd/release/check_size_budget_test.sh
+          bash pdnd/release/check_size_budget.sh "$RUNNER_TEMP/pandora-release"
       - name: Isolated staging acceptance
         run: |
           bash pdnd/release/staging-acceptance.sh \
