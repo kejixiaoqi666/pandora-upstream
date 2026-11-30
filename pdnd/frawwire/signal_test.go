@@ -165,6 +165,20 @@ func TestSignalChallengeStatelessExpiredAndSingleUse(t *testing.T) {
 	}
 }
 
+// 核对时没过期、记账前已到期的挑战不收：它的使用记录可能已被别的请求当过期项清掉，收下就是重放。
+func TestSignalConsumeRechecksExpiryUnderLock(t *testing.T) {
+	h := NewSignalHandler(func(string) (string, bool) { return "public-password-fixture", true }, nil)
+	issuedAt := time.Now().Add(-signalChallengeTTL - time.Second)
+	token := h.admission.issue(issuedAt)
+	expires, ok := h.admission.check(token, issuedAt)
+	if !ok {
+		t.Fatal("构造错了：按发出时刻核对应通过")
+	}
+	if h.admission.consume(token, "public-user-fixture", expires, issuedAt) {
+		t.Fatal("已到期的挑战被记账接受")
+	}
+}
+
 // 用过的挑战按用户限额：一个用户用满只拒他自己，到期后恢复。
 func TestSignalUsedChallengesPerUser(t *testing.T) {
 	h := NewSignalHandler(func(string) (string, bool) { return "public-password-fixture", true }, nil)

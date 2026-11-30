@@ -84,10 +84,15 @@ func (a *signalAdmission) check(token string, now time.Time) (time.Time, bool) {
 	return expires, true
 }
 
-// consume 在用户证明核对通过之后记下用过的挑战；已用过或该用户份额满了返回 false。
+// consume 在用户证明核对通过之后记下用过的挑战；已用过、已到期或该用户份额满了返回 false。
+// now 是调用方先取的时刻，只用来清过期项；到期与否在锁里按当前时刻再判一次：调用方取 now 之后、
+// 拿到锁之前，别的请求可能已按更晚的时刻把这条挑战的记录当过期项清掉，只看 now 会让它再被用一次。
 func (a *signalAdmission) consume(token, user string, expires, now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if !time.Now().Before(expires) {
+		return false
+	}
 	for front := a.order.Front(); front != nil; front = a.order.Front() {
 		entry := front.Value.(*usedChallenge)
 		if now.Before(entry.expires) {
