@@ -98,6 +98,7 @@ type TCPPacketMux struct {
 	mu      sync.Mutex
 	conns   map[string]*muxConn
 	pool    sync.Pool
+	idle    time.Duration // 空闲期限，即 TCPIdleTimeout（测试可改短）
 }
 
 type muxConn struct {
@@ -113,7 +114,7 @@ type muxPacket struct {
 
 // NewTCPPacketMux 建一个汇聚连接；local 是 LocalAddr 报的地址（监听地址）。
 func NewTCPPacketMux(local net.Addr) *TCPPacketMux {
-	m := &TCPPacketMux{local: local, packets: make(chan muxPacket, 256), done: make(chan struct{}), conns: make(map[string]*muxConn)}
+	m := &TCPPacketMux{local: local, packets: make(chan muxPacket, 256), done: make(chan struct{}), conns: make(map[string]*muxConn), idle: TCPIdleTimeout}
 	m.pool.New = func() any {
 		b := make([]byte, TCPFrameMax)
 		return &b
@@ -138,8 +139,9 @@ func (m *TCPPacketMux) Serve(conn net.Conn, reader *bufio.Reader) {
 		mc.writer.close()
 		_ = conn.Close()
 	}()
+	// 只有带 QUIC 包的帧算活动、续空闲期限；空帧（及超长被丢的帧）不续，否则只发空帧就能把连接一直挂着。
+	_ = conn.SetReadDeadline(time.Now().Add(m.idle))
 	for {
-		_ = conn.SetReadDeadline(time.Now().Add(TCPIdleTimeout))
 		buf := m.pool.Get().(*[]byte)
 		n, err := readFrame(reader, *buf)
 		if err != nil {
@@ -150,6 +152,7 @@ func (m *TCPPacketMux) Serve(conn net.Conn, reader *bufio.Reader) {
 			m.pool.Put(buf)
 			continue
 		}
+		_ = conn.SetReadDeadline(time.Now().Add(m.idle))
 		select {
 		case m.packets <- muxPacket{buf: buf, n: n, addr: conn.RemoteAddr()}:
 		case <-m.done:

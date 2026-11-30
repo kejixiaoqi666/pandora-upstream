@@ -78,3 +78,43 @@ func TestHY3NoTCPWithoutFallback(t *testing.T) {
 		t.Fatal("没开 tcp-fallback 却在听 TCP")
 	}
 }
+
+// TCP 回落入口同一来源至多 16 条连接，再来的立即关；别的来源照常握手；有一条断开后同源又能进来。
+func TestHY3TCPFallbackPerSourceCap(t *testing.T) {
+	port := freeTCPUDPPort(t)
+	startHY3NodeOn(t, port, map[string]any{"hy3_caps": "tcp-fallback"})
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	dial := func(source string) net.Conn {
+		t.Helper()
+		d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(source)}, Timeout: time.Second}
+		conn, err := d.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
+	}
+	handshakes := func(conn net.Conn) bool {
+		client := tls.Client(conn, hy3TLS())
+		_ = client.SetDeadline(time.Now().Add(time.Second))
+		return client.Handshake() == nil
+	}
+	var held []net.Conn
+	for range hy3TCPFallbackPerSource {
+		held = append(held, dial("127.0.0.2"))
+	}
+	time.Sleep(200 * time.Millisecond) // 等接客循环登记完
+	if handshakes(dial("127.0.0.2")) {
+		t.Fatal("同源超出名额仍能握手")
+	}
+	if !handshakes(dial("127.0.0.3")) {
+		t.Fatal("别的来源握手失败")
+	}
+	_ = held[0].Close()
+	for deadline := time.Now().Add(3 * time.Second); !handshakes(dial("127.0.0.2")); {
+		if time.Now().After(deadline) {
+			t.Fatal("同源有连接断开后仍进不来")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

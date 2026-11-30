@@ -21,6 +21,14 @@ import (
 
 var errHY3TCPPreface = errors.New("hysteria2 tcp-fallback: not an hy3 client")
 
+// TCP 回落连接的名额：一个入站 1024 条，同一来源（IPv4 地址、IPv6 /64）16 条，满了拒新。
+// 前言是公开的固定串，TCP 这一层看不到 QUIC 里的认证结果，连接从 accept 起占名额到断开，所以不踢最老的
+// （会踢掉正常会话）。每条常驻约 100KB（64KB 读缓冲加 TLS），上限约 100MB。
+const (
+	hy3TCPFallbackMax       = 1024
+	hy3TCPFallbackPerSource = 16
+)
+
 // startTCPFallback 绑 TCP 端口、把汇聚连接交给服务端，起接客循环。失败时什么都不留。
 func (a *hysteria2Adapter) startTCPFallback(ctx context.Context, listen string, port int, stdTLS *tls.Config) error {
 	ln, err := net.Listen("tcp", net.JoinHostPort(listen, strconv.Itoa(port)))
@@ -39,15 +47,22 @@ func (a *hysteria2Adapter) startTCPFallback(ctx context.Context, listen string, 
 	a.mu.Lock()
 	a.tcpListener, a.tcpMux = ln, mux
 	a.mu.Unlock()
+	slots := newSourceSlots(fixedSlotLimits(hy3TCPFallbackMax, hy3TCPFallbackPerSource), nil)
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
 		runAcceptLoop(ctx.Done(), ln.Accept, func(conn net.Conn) {
+			slot, ok := slots.tryRegister(conn)
+			if !ok {
+				_ = conn.Close()
+				return
+			}
 			a.wg.Add(1)
-			go func() {
+			goGuardedConn(conn, func() {
 				defer a.wg.Done()
+				defer slots.unregister(slot)
 				a.serveTCPFallback(ctx, conn, mux, stdTLS)
-			}()
+			})
 		})
 	}()
 	return nil

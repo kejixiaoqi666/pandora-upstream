@@ -50,7 +50,13 @@ var drains = newSourceSlots(func() (int64, int64) {
 }, &drainActive)
 
 // register 登记一条连接。名额满（全局或同源）时先踢最老的，被踢的连接在锁外关闭。
-func (r *sourceSlots) register(conn net.Conn) (*slotEntry, bool) {
+func (r *sourceSlots) register(conn net.Conn) (*slotEntry, bool) { return r.add(conn, true) }
+
+// tryRegister 同 register，但满了不踢、返回 false：给认证之后仍占着名额的连接用（看不到认证结果的
+// 承载层），踢最老的会踢掉正常会话。
+func (r *sourceSlots) tryRegister(conn net.Conn) (*slotEntry, bool) { return r.add(conn, false) }
+
+func (r *sourceSlots) add(conn net.Conn, evict bool) (*slotEntry, bool) {
 	maxAll, maxSource := r.limits()
 	if maxAll <= 0 || maxSource <= 0 {
 		return nil, false
@@ -59,6 +65,10 @@ func (r *sourceSlots) register(conn net.Conn) (*slotEntry, bool) {
 	var victims []net.Conn
 	r.mu.Lock()
 	queue := r.bySource[entry.source]
+	if !evict && (int64(r.all.Len()) >= maxAll || (queue != nil && int64(queue.Len()) >= maxSource)) {
+		r.mu.Unlock()
+		return nil, false
+	}
 	for queue != nil && int64(queue.Len()) >= maxSource {
 		victims = append(victims, r.evictLocked(queue.Front().Value.(*slotEntry)))
 		queue = r.bySource[entry.source] // 踢掉本来源最后一条时队列会被删掉

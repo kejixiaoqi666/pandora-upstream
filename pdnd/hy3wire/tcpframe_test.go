@@ -190,3 +190,41 @@ func BenchmarkTCPPacketMuxWriteTo(b *testing.B) {
 	}
 	<-recv
 }
+
+// 空帧不算活动：只发空帧的连接到空闲期限就被关；带包的帧照常续期。
+func TestTCPPacketMuxEmptyFramesDoNotExtendIdle(t *testing.T) {
+	for _, payload := range []int{0, 1} {
+		server, client := tlsLoopbackPair(t)
+		mux := NewTCPPacketMux(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		mux.idle = 300 * time.Millisecond
+		t.Cleanup(func() { _ = mux.Close() })
+		go mux.Serve(server, bufio.NewReader(server))
+		stop := make(chan struct{})
+		go func() {
+			frame := binary.BigEndian.AppendUint16(nil, uint16(payload))
+			frame = append(frame, make([]byte, payload)...)
+			for {
+				select {
+				case <-stop:
+					return
+				case <-time.After(50 * time.Millisecond):
+				}
+				if _, err := client.Write(frame); err != nil {
+					return
+				}
+			}
+		}()
+		_ = client.SetReadDeadline(time.Now().Add(900 * time.Millisecond))
+		_, err := client.Read(make([]byte, 1))
+		close(stop)
+		ne, timeout := err.(net.Error)
+		closed := err != nil && !(timeout && ne.Timeout())
+		if payload == 0 && !closed {
+			t.Fatalf("只发空帧的连接没被关: %v", err)
+		}
+		if payload == 1 && closed {
+			t.Fatalf("带包的帧没续期，连接被关: %v", err)
+		}
+		_ = client.Close()
+	}
+}
