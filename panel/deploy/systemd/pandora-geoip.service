@@ -1,5 +1,5 @@
 [Unit]
-Description=Pandora panel IP geolocation database update (update-geoip.sh)
+Description=Pandora panel IP geolocation databases: install the pinned DB-IP Lite version (update-geoip.sh)
 Documentation=file:///opt/pandora/deploy/RUNBOOK.md
 Wants=network-online.target
 After=network-online.target
@@ -9,7 +9,8 @@ Type=oneshot
 User=root
 Group=root
 WorkingDirectory=/opt/pandora
-# 下载 DB-IP Lite 与 ip2region 的新库，校验通过才原子替换到 /opt/pandora/geoip；失败保留旧库、推告警、本单元记为 failed。
+# 把 DB-IP Lite 两份库装成 update-geoip.sh 里钉住的版本（月份 + SHA-256）：已是钉住的版本就跳过、不联网；
+# 摘要不符不装、保留旧库、推告警；下载失败保留旧库、本单元记为 failed。ip2region 随发布包装，不在这里更新。
 # 面板进程每 5 分钟看一次库文件，换了自己加载，不用重启服务
 ExecStart=/opt/pandora/deploy/update-geoip.sh /opt/pandora/geoip /etc/pandora/deploy.env
 UMask=0022

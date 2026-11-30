@@ -1,10 +1,12 @@
 [Unit]
-Description=Update the Pandora panel IP geolocation databases monthly
+Description=Install the pinned Pandora panel IP geolocation databases daily
 
 [Timer]
-# DB-IP 每月 1 日发布，留两天余量；脚本先试本月、没有就试上月，已是最新的会跳过，所以多跑无害
-OnCalendar=*-*-03 04:20:00
-RandomizedDelaySec=2h
+# 每天跑一次：已是钉住的版本时脚本不联网、直接跳过；发布包换了钉住的版本（install.sh / upgrade.sh 换上新脚本）后一天内装上，
+# 下载失败第二天重试。启用后（首装、开机）10 分钟先跑一次，新装的机器不用等到第二天
+OnActiveSec=10min
+OnCalendar=*-*-* 04:20:00
+RandomizedDelaySec=1h
 Persistent=true
 AccuracySec=1m
 Unit=pandora-geoip.service
