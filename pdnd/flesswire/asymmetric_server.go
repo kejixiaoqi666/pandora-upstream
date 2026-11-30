@@ -12,10 +12,10 @@ import (
 )
 
 // 认证（票据准入）完成前的并行协商：全局 1024，同一来源（IPv4 地址、IPv6 /64；经内部链转交的按
-// 原始来源）16。宿主在前面另有按来源踢最老的名额，这里是兜底：一个来源占不满全部协商名额。
+// 原始来源）64，与宿主的认证前名额同源上限一致。宿主在前面另有按来源踢最老的名额，这里是兜底：一个来源占不满全部协商名额。
 const (
 	asymmetricPendingMax       = 1024
-	asymmetricPendingPerSource = 16
+	asymmetricPendingPerSource = 64
 )
 
 // AsymmetricServer 由多个已认证REALITY入口共享同一个owner，不自行监听或拨号。

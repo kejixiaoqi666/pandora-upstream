@@ -51,10 +51,11 @@ type flessAdapter struct {
 	preauth *sourceSlots
 }
 
-// 认证完成前的名额：一个入站 256 条，同一来源（IPv4 地址、IPv6 /64）16 条。
+// 认证完成前的名额：一个入站 256 条，同一来源（IPv4 地址、IPv6 /64）64 条。同源留到每用户会话上限
+// （16）的 4 倍：一个客户端一下开满会话、每条还有上行与迁移，NAT 后面还有别人，同源 16 会把正在握手的挤掉。
 const (
 	flessPreauthMax       = 256
-	flessPreauthPerSource = 16
+	flessPreauthPerSource = 64
 	// flessRelayAdmitWindow：内部链入口看不到认证结果。入口拨 owner 握手至多 10 秒，owner 对一条
 	// 路径的认证至多 10 秒，过了这段还连着的就是已准入的，到时归还名额。
 	flessRelayAdmitWindow = 20 * time.Second
