@@ -1,7 +1,6 @@
 # P8 性能测试操作手册
 
-本手册供测试机操作员（主 Agent）照着在测试机上运行 P8 第一轮性能测试并采集数据。
-测试规划与目标详见 [docs/perf-test-plan.md](../../../docs/perf-test-plan.md)。测试规模为 5000 用户、200 台服务器（每台 1 个节点），流量走同机房 VPC 内网。
+本手册供测试机操作员照着在测试机上运行 P8 第一轮性能测试并采集数据。测试规模为 5000 用户、200 台服务器（每台 1 个节点），流量走同机房 VPC 内网。
 
 ---
 
@@ -194,10 +193,10 @@ curl -sS -X POST "http://127.0.0.1:9001/v1/settings/mail" \
 所有造数和节点连入必须严格按以下顺序进行，每步均有检查点：
 
 ### 步骤 1：编译工具
-测试机上不装 Go：在开发机交叉编译，再 `scp` 过去（本机 Go 加 `GOTOOLCHAIN=go1.26.11`）。
+测试机上不装 Go：在开发环境交叉编译（Go 用 `go.mod` 的版本），再 `scp` 过去。
 ```bash
-( cd panel && GOTOOLCHAIN=go1.26.11 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/perfseed ./tools/perfseed )
-( cd pdnd && GOTOOLCHAIN=go1.26.11 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/nodesim ./release/nodesim )
+( cd panel && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/perfseed ./tools/perfseed )
+( cd pdnd && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/nodesim ./release/nodesim )
 scp /tmp/perfseed root@10.0.0.10:/root/perf-data/
 scp /tmp/nodesim root@10.0.0.20:/root/perf-sim/
 ```
@@ -517,14 +516,14 @@ sudo /opt/pandora/deploy/psql.sh -c "EXPLAIN (ANALYZE, BUFFERS, SETTINGS) <SQL�
    pkill -f 'prometheus'
    pkill -f 'mailpit'
    ```
-6. **机器回收**：测试机为一次性实例，按照 test-machine skill 完成销毁与账单结算。
+6. **机器回收**：测试机为一次性实例，测完销毁并核对账单。
 
 ---
 
 ## 11. 结果存档格式与 run.md 模板
 
-测试数据与过程产物统一归档至主仓库被 git 忽略的目录：
-`ops-local/perf/<YYYYMMDD>-<场景名>/`
+测试数据与过程产物统一归档到仓库之外的目录（含机器地址，不进仓库）：
+`<结果目录>/<YYYYMMDD>-<场景名>/`
 
 ### 归档内容清单
 - `run.md`（本次运行的元数据与综合报告）

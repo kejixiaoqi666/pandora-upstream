@@ -8,15 +8,14 @@
 #   gate.sh wait <label> | fetch <label>  （单机模式）等后台运行结束 / 取回结果
 #   gate.sh compare <基线> <候选> --aa <基线第二遍> [--target <指标前缀>]…
 #
-# 测试机用 ssh 别名：环境变量或主仓库 ops-local/nodegate/gate.env（仓库里不写机器）。
-# 结果目录缺省是主仓库的 ops-local/nodegate/（被 git 忽略）。
+# 测试机用 ssh 别名：环境变量，或 NODEGATE_ENV 指向的文件（仓库里不写机器）。
+# 结果目录缺省是仓库根的 .tmp-perf-gate/pdnd/（被 git 忽略），用 NODEGATE_OUT 改。
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(git -C "$here" rev-parse --show-toplevel)
-main=$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")
-env_file=${NODEGATE_ENV:-$main/ops-local/nodegate/gate.env}
-OUT=${NODEGATE_OUT:-$main/ops-local/nodegate}
+env_file=${NODEGATE_ENV:-}
+OUT=${NODEGATE_OUT:-$top/.tmp-perf-gate/pdnd}
 R=/root/nodegate
 TOOLS_DIR=$top/pdnd/tests/perf/gate/tools
 
@@ -35,7 +34,7 @@ cfg() {
     echo "$v"
     return 0
   fi
-  if [ -f "$env_file" ]; then
+  if [ -n "$env_file" ] && [ -f "$env_file" ]; then
     awk -F= -v key="$k" '$1 == key { sub(/^[^=]*=/, ""); val = $0 } END { print val }' "$env_file"
   fi
 }
@@ -45,7 +44,7 @@ multi_mode() { [ -n "$(cfg NODEGATE_NODE)" ]; }
 single_host() {
   local h
   h=$(cfg NODEGATE_HOST)
-  [ -n "$h" ] || die "单机模式需要 NODEGATE_HOST（或 $env_file）"
+  [ -n "$h" ] || die "单机模式需要 NODEGATE_HOST（环境变量，或写在 NODEGATE_ENV 指向的文件里）"
   echo "$h"
 }
 

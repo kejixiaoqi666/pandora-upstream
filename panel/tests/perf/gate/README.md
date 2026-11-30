@@ -3,8 +3,8 @@
 同一台测试机上、同一份数据、同样的压力，先量基线提交、再量候选提交，按相对变化判定一项改动是变快了、持平还是变慢了。
 用来给每一项性能优化出「改前改后」的数字，也用来防止普通改动悄悄变慢。
 
-- **只判相对变化**：面板侧（serve、worker、PostgreSQL、Redis）被切到 2 个核、4G 内存，与 P8 在 Vultr 2c4g 上测的规格相同，
-  但机器不同、没有 nginx、压测走回环，绝对数字只能和同一台机器上的数字比。里程碑上的绝对数仍在 Vultr 上测（`../README.md`）。
+- **只判相对变化**：面板侧（serve、worker、PostgreSQL、Redis）被切到 2 个核、4G 内存，与 P8 第一轮在 2c4g 云主机上测的规格相同，
+  但机器不同、没有 nginx、压测走回环，绝对数字只能和同一台机器上的数字比。里程碑上的绝对数另在多台机器上测（`../README.md`）。
 - **基线当天现跑**：数据里有到期时间、统计汇总这类随日期变的东西，几天前的基线数字不能拿来比。每次比较都现跑一遍基线。
 - **先量噪声**：同一提交跑两遍（A/A），两遍之差就是这台机器的噪声。`compare.py --aa` 用它放宽阈值，噪声大到盖过阈值的指标判「不能判」以外，还会标「噪声大」。
 
@@ -17,8 +17,8 @@
 | `collect.py` | 测试机 | 快照（cgroup CPU 与内存、PG 计数、连接池 metrics、Redis）、内存采样、等 nodesim 连齐、汇总 `result.json` |
 | `compare.py` | 本机 | 读两次运行的 `result.json`，逐项判定并给总评 |
 
-测试机用 ssh 别名指定：环境变量 `GATE_HOST`，或主仓库 `ops-local/netcup-perf/gate.env` 里写一行 `GATE_HOST=<别名>`。
-仓库里不写机器；结果取回到 `ops-local/netcup-perf/gate/<label>/`（被 git 忽略）。
+测试机用 ssh 别名指定：环境变量 `GATE_HOST`，或 `GATE_ENV` 指向的文件里写一行 `GATE_HOST=<别名>`。
+仓库里不写机器；结果取回到仓库根的 `.tmp-perf-gate/panel/<label>/`（被 git 忽略，`GATE_OUT` 可改）。
 
 ## 测试机的前提
 

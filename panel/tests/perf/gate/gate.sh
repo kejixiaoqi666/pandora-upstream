@@ -10,24 +10,23 @@
 #   gate.sh wait <label> | fetch <label>
 #   gate.sh compare <基线> <候选> [--aa <基线第二遍>] [--target <指标前缀>]
 #
-# 测试机用 ssh 别名指定：环境变量 GATE_HOST，或主仓库 ops-local/netcup-perf/gate.env 里的 GATE_HOST=…（仓库里不写机器）。
-# 结果目录缺省是主仓库的 ops-local/netcup-perf/gate/（被 git 忽略）。
+# 测试机用 ssh 别名指定：环境变量 GATE_HOST，或 GATE_ENV 指向的文件里的 GATE_HOST=…（仓库里不写机器）。
+# 结果目录缺省是仓库根的 .tmp-perf-gate/panel/（被 git 忽略），用 GATE_OUT 改。
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(git -C "$here" rev-parse --show-toplevel)
-main=$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")
-env_file=${GATE_ENV:-$main/ops-local/netcup-perf/gate.env}
-if [ -z "${GATE_HOST:-}" ] && [ -f "$env_file" ]; then
+env_file=${GATE_ENV:-}
+if [ -z "${GATE_HOST:-}" ] && [ -n "$env_file" ] && [ -f "$env_file" ]; then
   GATE_HOST=$(awk -F= '$1 == "GATE_HOST" { sub(/^[^=]*=/, ""); v = $0 } END { print v }' "$env_file")
 fi
-OUT=${GATE_OUT:-$main/ops-local/netcup-perf/gate}
+OUT=${GATE_OUT:-$top/.tmp-perf-gate/panel}
 R=/root/gate
 
 die() { echo "gate.sh: $*" >&2; exit 1; }
 # 机上输出里万一带后台路径前缀，先打码再显示
 mask() { sed -E 's#/ops_[0-9a-f]+#/ops_<隐去>#g'; }
-host() { [ -n "${GATE_HOST:-}" ] || die "没设 GATE_HOST（或 $env_file）"; echo "$GATE_HOST"; }
+host() { [ -n "${GATE_HOST:-}" ] || die "没设 GATE_HOST（或 GATE_ENV 指向的文件里没有）"; echo "$GATE_HOST"; }
 rsh() { ssh -o BatchMode=yes "$(host)" "$@"; }
 
 push() {

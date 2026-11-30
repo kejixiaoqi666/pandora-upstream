@@ -12,7 +12,7 @@
 
 | 文件 | 在哪跑 | 做什么 |
 |---|---|---|
-| `gate.sh` | 本机（macOS） | 入口：交叉编译 pdnd 与工具、上传脚本与二进制、启动一次运行、等完、取回、对比 |
+| `gate.sh` | 发起端（开发环境） | 入口：交叉编译 pdnd 与工具、上传脚本与二进制、启动一次运行、等完、取回、对比 |
 | `orchestrate.py` | 单机在测试机后台；多机在本机 | 一次运行的全部场景编排，收集产物，调 `report.py` |
 | `remote.sh` | 每台测试机（root） | 检查、准备与清理、起停 pdnd、后台进程、采样、iptables 守卫、可选 rmem |
 | `collect.py` | 节点机 | cgroup 与 `/proc` 快照、每秒采样到 `samples.jsonl` |
@@ -21,8 +21,8 @@
 | `test_compare.py`、`test_report.py`、`test_collect.py` | 本机 / CI | 单元测试，不需要网络 |
 | `tools/` | — | 独立 Go module：`scalepanel`、`loadgen`、`target` |
 
-测试机 ssh 别名：环境变量，或主仓库 `ops-local/nodegate/gate.env`（只写键名，仓库里不放值）。
-结果取回到 `ops-local/nodegate/<label>/`（被 git 忽略）。
+测试机 ssh 别名：环境变量，或 `NODEGATE_ENV` 指向的文件（仓库里不放值）。
+结果取回到仓库根的 `.tmp-perf-gate/pdnd/<label>/`（被 git 忽略，`NODEGATE_OUT` 可改）。
 
 ## 两种拓扑
 
@@ -44,7 +44,7 @@
 
 - target 与 scalepanel 的监听地址是 **load1 的内网地址**（端口：19000–19002、19443、9443 等，见契约 port_base）。**前提：该内网地址不在公网网卡上**，这些端口才不会对公网开放；节点机上的 **iptables 守卫只限制 node 上 pdnd 的协议端口**（`fw-guard`，只放行 `<内网网段>`，缺省 **4 小时**到点自撤，`orchestrate` 传 `--ttl 14400`）。
 - 节点配置里 **`runtime.allow_private_destinations` 为 true**，压测目标走内网。
-- **编排在本机**前台跑 `orchestrate.py`（ssh 断了会中止；在 Claude Code 里用 Bash 后台运行）。
+- **编排在本机**前台跑 `orchestrate.py`（ssh 断了会中止，放后台跑）。
 - 跨机时刻（如 `pdnd_start` 在节点机、`panel` 状态在 load1）要求各机 **NTP 同步**。
 
 ## 测试机前提
@@ -55,7 +55,7 @@
 - **不需要 Go**：pdnd 与工具在本机交叉编译后 scp 上去。
 - 机上根目录 `R=/root/nodegate`：`bin/`、`tools/`、`runs/`、`state/`。
 
-`ops-local/nodegate/gate.env` 键（示例占位，不写真实值）：
+`NODEGATE_ENV` 文件的键（示例占位，不写真实值）：
 
 | 键 | 用途 |
 |---|---|
@@ -79,7 +79,7 @@ pdnd/tests/perf/gate/gate.sh run o1 <候选提交>
 pdnd/tests/perf/gate/gate.sh compare b0-a o1 --aa b0-b --target handshake.
 ```
 
-一次运行约 **30 分钟**。单机在测试机后台跑，本机 `gate.sh run` 会等完并自动取回；多机在本机前台跑并 `tee` 到 `ops-local/nodegate/<label>.log`。
+一次运行约 **30 分钟**。单机在测试机后台跑，本机 `gate.sh run` 会等完并自动取回；多机在本机前台跑并 `tee` 到结果目录的 `<label>.log`。
 
 `NODEGATE_PARAMS` 示例：`users=5000;hs_max_rate=400`（段用 `;` 分隔，键名小写加下划线）。
 
@@ -137,7 +137,7 @@ pdnd/tests/perf/gate/gate.sh compare b0-a o1 --aa b0-b --target handshake.
 
 ## 配置文档字段从哪来
 
-`scalepanel` 下发的 `config_json` 形状照面板 `panel/internal/module/node/service/config_docs.go` 的 `buildNodeConfigDoc`，协议字段经 `panel/internal/module/node/protocol/kernel_config.go` 翻译后摊平在顶层；节点端读的键见 `.claude/rules/pdnd-node-panel.md` 与 `pdnd/kernel/*.go`。
+`scalepanel` 下发的 `config_json` 形状照面板 `panel/internal/module/node/service/config_docs.go` 的 `buildNodeConfigDoc`，协议字段经 `panel/internal/module/node/protocol/kernel_config.go` 翻译后摊平在顶层；节点端读的键见 `.agents/rules/pdnd-node-panel.md` 与 `pdnd/kernel/*.go`。
 
 **形状对不上时节点拒收**，第一步接入就会失败。面板侧 trojan 的普通 TLS 校验器目前只允许 REALITY；本闸门测的是 **内核已支持的 trojan_tcp / trojan_ws（TLS 自签）** 等能力，与后台表单校验范围不必相同。
 
@@ -195,5 +195,5 @@ iperf3 **不支持 socks**；经代理要再套 proxychains 一类工具，多�
 - 只放虚构数据（`*.example.test`、契约 §2 派生 UUID），不上传真实密钥。
 - 仓库、README、`gate.sh` 输出、对话里**不写机器别名、IP、域名**；结果目录不进仓库。
 - **不改系统设置**，除显式 `udp_rmem_8m=1`（结束或 check 恢复）。
-- **测试机不重装、不改套餐**；遵守 `~/ai/servers/<别名>/AGENTS.md`。
+- **测试机不重装、不改套餐**。
 - 测量与编译不重叠：编译在本机，`run` 才开始测；同一时间只跑一个运行（机上 `$R/lock`）。

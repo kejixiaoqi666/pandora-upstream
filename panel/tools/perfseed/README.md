@@ -25,13 +25,13 @@ P8 性能测试造数工具：在按 `panel/deploy/install.sh` 装好的**空面
 - 构建 perfseed（在仓库 `panel` 目录下，工具链与发布一致）：
 
 ```bash
-cd panel && GOTOOLCHAIN=go1.26.11 go build -o perfseed ./tools/perfseed
+cd panel && go build -o perfseed ./tools/perfseed
 ```
 
 nodesim 在 `pdnd/release/nodesim` 目录构建（与 P8 计划一致），例如：
 
 ```bash
-cd pdnd/release/nodesim && GOTOOLCHAIN=go1.26.11 go build -o nodesim .
+cd pdnd/release/nodesim && go build -o nodesim .
 ```
 
 ---
@@ -337,5 +337,4 @@ SELECT count(*) FROM ledger_accounts a
 ## 相关文档
 
 - 文件名常量与各表的固定列：`types.go`
-- P8 测试计划：`docs/perf-test-plan.md`
 - 冒烟里的 nodesim / activate 顺序：`panel/tests/node_smoke_e2e.sh`

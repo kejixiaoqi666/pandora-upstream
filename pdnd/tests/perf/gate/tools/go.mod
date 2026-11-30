@@ -1,7 +1,7 @@
 // 节点端性能闸门的工具（scalepanel、loadgen、target）。独立 module：压测客户端要用
 // xray-core、sing-quic、sing-anytls 当客户端，它们在 pdnd 里只许出现在测试里；放在这里，
 // pdnd 的依赖边界不受影响。不许依赖 github.com/sagernet/sing-box（任何版本）。
-// 版本对齐 pdnd/go.mod；go.sum 由主 Agent 跑 go mod tidy 生成。
+// 版本对齐 pdnd/go.mod；go.sum 由 go mod tidy 生成。
 module github.com/aegispanel/nodeagent/perfgate
 
 go 1.26.11

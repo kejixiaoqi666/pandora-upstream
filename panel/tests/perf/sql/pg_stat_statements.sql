@@ -4,7 +4,7 @@
 --   sudo /opt/pandora/deploy/psql.sh -v action=top   -f pg_stat_statements.sql   按总耗时前 20
 --   sudo /opt/pandora/deploy/psql.sh -v action=calls -f pg_stat_statements.sql   按调用次数前 20
 --   sudo /opt/pandora/deploy/psql.sh -v action=scans -f pg_stat_statements.sql   全表扫描嫌疑（按 seq_tup_read）
--- 存档时加 -P pager=off，输出重定向到 ops-local 下的结果目录。
+-- 存档时加 -P pager=off，输出重定向到结果目录（不进仓库）。
 --
 -- 前置（不是 SQL）：在测试机建 /etc/postgresql/18/main/conf.d/zz-perf.conf，内容：
 --   shared_preload_libraries = 'pg_stat_statements'

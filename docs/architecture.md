@@ -1,9 +1,9 @@
-# 面板后端架构（换栈设计，P0）
+# 面板后端架构
 
-状态：已定稿（2026-10-12）。工程取舍按根 CLAUDE.md 的原则定；第 18 节的产品问题由用户定：Q3 佣金按订单总额（含余额抵扣），其余按建议。
+状态：已定稿（2026-10-12）。工程取舍按根 AGENTS.md 的原则定；第 18 节的产品问题由用户定：Q3 佣金按订单总额（含余额抵扣），其余按建议。
 实现：P1–P6 已按本文落地，P7 删除了旧栈（2026-10-13）。下文保留当时的决定与理由；实现与设计不同的地方已改成实现，并就地注明。
-依据：2026-10-12 的六份只读调查（`.claude/p0/` 下的 api、auth、db-money、db-rest、jobs-infra、node，不入库）。
-下文的「现状」只写到能说明取舍的程度；细节和出处以调查报告为准。
+依据：2026-10-12 对旧栈的六份只读调查（api、auth、db-money、db-rest、jobs-infra、node），调查报告没有入库。
+下文的「现状」指当时的旧栈，只写到能说明取舍的程度。
 
 ---
 
@@ -11,7 +11,7 @@
 
 | # | 决定 | 理由 |
 |---|---|---|
-| 1 | 只有一个二进制 `pandora`，子命令为 `serve`、`worker`、`migrate`、`admin`、`backup` | 根 CLAUDE.md 要求一个进程带子命令。重活放 worker，serve 只管请求。原设计的 `pay` 没有做：支付渠道只在后台管理 |
+| 1 | 只有一个二进制 `pandora`，子命令为 `serve`、`worker`、`migrate`、`admin`、`backup` | 根 AGENTS.md 要求一个进程带子命令。重活放 worker，serve 只管请求。原设计的 `pay` 没有做：支付渠道只在后台管理 |
 | 2 | serve 开三个监听：public HTTP、admin HTTP、节点 gRPC（mTLS 由面板进程自己终结） | public 和 admin 都把 SPA 挂在 `/`，也都有 `/v1/auth/*`，合不进一棵路由树；分两个监听，nginx 几乎不用改 |
 | 3 | 每个模块拆成 `model / repo / service / handler / task` 五个子包，用 depguard 钉住分层 | Go 只能按包限制 import。拆到子包，「handler 不碰数据库」才能交给 lint 检查 |
 | 4 | 去掉多租户和 RLS；迁移重写为新基线，每个模块一个文件，都有 Down | 产品不做多租户；还没有生产部署 |
@@ -375,7 +375,7 @@ identity, auth ─► settings, audit
 | 开关 | feature_switches 进程内缓存 3 秒，变更后经 Redis 失效；只读模式（AdminWritesGate）语义不变 |
 | SSE | 门户与后台各一条 `GET /v1/events`（`retry`、25 秒心跳）。P6 实现：事件只说「什么变了」（topic 加定位信息，如 `orders.changed`、`ticket.updated`），前端收到后自己拉；由各属主模块在事务提交后经 Redis 发布。频道去掉租户段：`rt:public`、`rt:user:{id}`、`rt:admin`（工单事件按工单主人发到用户频道，不单设 `rt:ticket:{id}`）；会话吊销经 `rt:sess:{sid}` 关流，连接寿命不超过访问令牌 |
 | 订阅链接 | `GET /{prefix}/{token}` 管线不变（格式判断、诱饵 404、响应头）；渲染逻辑从 handler 挪进 subscription service |
-| 访问日志 | 只记路由模板（`c.FullPath()`）、状态码、耗时、req_id。设计里的「每个请求的 DB 和 Redis 往返次数」（GORM 回调、go-redis hook）还没有做，放进 P8 第一轮（[perf-test-plan.md](perf-test-plan.md)） |
+| 访问日志 | 只记路由模板（`c.FullPath()`）、状态码、耗时、req_id。设计里的「每个请求的 DB 和 Redis 往返次数」（GORM 回调、go-redis hook）还没有做 |
 
 handler 里现在的业务逻辑（第 4 节附表：公告状态机、访问日志的 IP 哈希与合并分页、节点安装命令拼装、处理器里生成 Reality 密钥、slugify 两份重复实现、`[]map[string]any` 透传、CSV 里用浮点表示钱等）随模块迁移挪进 service。
 
@@ -479,7 +479,7 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | `report:integrity` | `19,49 * * * *`（数据巡检：逐项跑属主的只读检查、写 integrity_checks，变坏时往管理员群组告警，见 RUNBOOK 第 16 章） | 5m | low |
 | `devices:strict` | `@every 1m`（strict 设备数限制：周期重判在线设备超限的订阅，从名单里摘掉或放回） | 30s | low |
 | `identity:generate_users` | 建 job 的事务提交后入队，TaskID = `gen_users:<job_id>` | 10m | default |
-| `retention:<模块>` | 每天一次，UTC 03:40–03:59 各占一分钟（分钟表见 `.claude/rules/panel-app.md`「每日任务分钟表」），分批删到删完或到批数上限 | 5–10m | low |
+| `retention:<模块>` | 每天一次，UTC 03:40–03:59 各占一分钟（分钟表见 `.agents/rules/panel-app.md`「每日任务分钟表」），分批删到删完或到批数上限 | 5–10m | low |
 | `reconcile:user_generation` | `@every 1m`，把 queued 或租约过期的 job 重新入队 | 30s | low |
 | `node:upgrade_watch` | `@every 1m`（节点在线升级：过了 deadline 还没结束的任务记 timed_out，见 RUNBOOK 第 17 章） | 30s | low |
 
@@ -559,11 +559,11 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | 层 | 做法 | 在哪跑 |
 |---|---|---|
 | 纯函数 | 金额公式（F1–F11）、状态机转换表、令牌校验、限流维度、proto 编解码；现有的纯 Go 单测（purchase/balance、money、epay、plan_change_preview 等）原样搬过去，把期望值换算成元 | 本机、CI |
-| repo 与 service | 连真实的 PG 18，每个测试一个事务、结束后回滚，或者每个包一个模板库；Redis 用 miniredis 跑单测，集成测试连真实 Redis | CI（本机没有 docker，跳过的不算通过） |
+| repo 与 service | 连真实的 PG 18，每个测试一个事务、结束后回滚，或者每个包一个模板库；Redis 用 miniredis 跑单测，集成测试连真实 Redis | CI；本地要先起数据基座（跳过的不算通过） |
 | 迁移 | 新基线 up → down → up；对照 Go 常量检查种子数据（开关、通知模板） | CI |
 | 契约 | 错误码表对齐前端；`buf breaking`；指标、设备键、端口声明三项跨 module 对照，改成比较 proto 字段 | CI |
 | 黑盒 | `panel/tests/*.sh` 的 e2e（下单、回调重放 10 次只记一笔账、易支付签名与篡改、到期与续费、后台、风控）把目标从旧二进制改成新二进制；只要 /v1 的 JSON 形状不变，就能直接跑 | CI |
-| 节点 | 重写 nodesim 和 acceptancepanel 为 gRPC 客户端和服务端；保留「200 用户、5 节点、60 秒，零 5xx」「面板挂掉时用磁盘缓存冷启」「SIGTERM 收尾」等判据；真机矩阵用 node-e2e skill | CI、测试机 |
+| 节点 | 重写 nodesim 和 acceptancepanel 为 gRPC 客户端和服务端；保留「200 用户、5 节点、60 秒，零 5xx」「面板挂掉时用磁盘缓存冷启」「SIGTERM 收尾」等判据 | CI |
 | 浏览器 | Playwright 购买、余额、礼品卡、到期路径 | CI |
 | lint | golangci-lint：depguard（第 3.2 节）、errcheck、govet、staticcheck、gosec、bodyclose、sqlclosecheck、contextcheck | 本机、CI |
 
@@ -581,10 +581,10 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | P4 订阅 | 订阅链接渲染与拉取、链接列表与重置、用量、到期与配额滚动任务（订阅的表与开通等核心已在 P3）。可下发的线路经 subscription 定义的 `NodeSource` 接口取，由 node 模块在 P5 实现并装配；P4 用替身测 | 订阅格式 UA 分支全覆盖；渲染结果与旧实现逐字节对比一致（用固定种子数据做 golden）；拉取（正常、过期、吊销、宽限、限流、伪装 404）、重置、到期、配额滚动的 PG 集成测试通过 |
 | P5 节点 | node 模块后台编排；proto 与 nodeapi；Enroll 与 Session；pdnd 客户端改造；nodesim 与 acceptancepanel；实现并装配 subscription 的 `NodeSource`（可下发资格、内核字段翻译、线路缓存与纪元） | expiry_e2e 在新二进制上全绿（要真实节点夹具，随 P5 做）；冒烟：200 用户、5 节点、60 秒零 5xx；删人后节点秒级断线（node-e2e 真机）；证书续期、吊销断流、supersede 都有集成测试 |
 | P6 其余 | certs（10-14 下线，迁移 00048）、notify、support、content、appearance、plugin、report；看板改为调属主 service | 后台各页面 flow-walk 通过；admin_e2e 全绿 |
-| P7 切换与删旧（进行中） | 安装脚本（Redis、单二进制、systemd、nginx）；删除旧代码、旧迁移、旧守卫（行数豁免表、RESERVED-TABLES、routebudget）；更新 README 和 `.claude/rules` | 全新测试机上安装成功；全部 e2e、Playwright、节点验收在新二进制上通过；仓库里不再有 `aegis-*` 命令和 `internal/domain` |
-| P8 换栈后 | 用旧成绩单作基线复测，再做性能与占用优化 | 第一轮测试范围见 [perf-test-plan.md](perf-test-plan.md) |
+| P7 切换与删旧 | 安装脚本（Redis、单二进制、systemd、nginx）；删除旧代码、旧迁移、旧守卫（行数豁免表、RESERVED-TABLES、routebudget）；更新 README 和 `.agents/rules` | 全新测试机上安装成功；全部 e2e、Playwright、节点验收在新二进制上通过；仓库里不再有 `aegis-*` 命令和 `internal/domain` |
+| P8 换栈后 | 用旧成绩单作基线复测，再做性能与占用优化 | 第一轮（10-14）测面板静默占用、每个请求的数据库往返与慢 SQL、三个突发、真节点名单应用；结果见 README「路线图」 |
 
-每一步的提交都要求：本机 lint 和单测通过（本机 Go 1.26.9），推送后 CI 全绿。涉及认证、钱、迁移、节点通道的改动，合入前另派一个没参与实现的 opus 子 Agent 做只读审查。
+每一步的提交都要求：本地 lint 和单测通过，推送后 CI 全绿。涉及认证、钱、迁移、节点通道的改动，合入前由没参与实现的一方做只读审查。
 
 ---
 

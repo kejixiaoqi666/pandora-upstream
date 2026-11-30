@@ -33,7 +33,7 @@ RECONNECTS=${GATE_RECONNECTS:-3}
 PPROF=${GATE_PPROF:-0}
 PPROF_ADDR=127.0.0.1:6061
 PPROF_DROPIN=/run/systemd/system/pandora-serve.service.d/pprof.conf
-# 切核：面板侧（system.slice）0-1 号核、4G；压测进程在 user.slice 的其余核（ops-local 的 cpuset.sh 设置）
+# 切核：面板侧（system.slice）0-1 号核、4G；压测进程在 user.slice 的其余核（见 README「测试机的前提」）
 WANT_SYSTEM_CPUS=${GATE_SYSTEM_CPUS:-0-1}
 WANT_USER_CPUS=${GATE_USER_CPUS:-2-7}
 
@@ -110,8 +110,8 @@ cmd_check() {
   local cpus mem
   cpus=$(systemctl show system.slice -p AllowedCPUs --value)
   mem=$(systemctl show system.slice -p MemoryMax --value)
-  [ "$cpus" = "$WANT_SYSTEM_CPUS" ] || die "system.slice 的核是「$cpus」，要「$WANT_SYSTEM_CPUS」：先跑 ops-local 的 cpuset.sh"
-  [ "$mem" = 4294967296 ] || die "system.slice 的内存上限是「$mem」，要 4G：先跑 ops-local 的 cpuset.sh"
+  [ "$cpus" = "$WANT_SYSTEM_CPUS" ] || die "system.slice 的核是「$cpus」，要「$WANT_SYSTEM_CPUS」：先按 README「测试机的前提」切核"
+  [ "$mem" = 4294967296 ] || die "system.slice 的内存上限是「$mem」，要 4G：先按 README「测试机的前提」切核"
   cpus=$(systemctl show user.slice -p AllowedCPUs --value)
   [ "$cpus" = "$WANT_USER_CPUS" ] || die "user.slice 的核是「$cpus」，要「$WANT_USER_CPUS」"
   for u in pandora-serve pandora-worker postgresql@18-main redis-server; do
