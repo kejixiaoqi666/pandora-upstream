@@ -23,6 +23,11 @@ on:
         description: 跑 Go 基准
         type: boolean
         default: true
+      bench_module:
+        description: Go 基准跑哪个模块
+        type: choice
+        options: [all, pdnd, panel]
+        default: all
       bench_rounds:
         description: Go 基准每侧轮数
         default: "10"
@@ -76,6 +81,7 @@ jobs:
           go-version-file: panel/go.mod
           cache: false
       - name: Compare
+        if: inputs.bench_module == 'all' || inputs.bench_module == matrix.module
         env:
           BASE: ${{ inputs.base }}
           CAND: ${{ inputs.cand }}

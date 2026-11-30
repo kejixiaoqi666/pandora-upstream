@@ -145,8 +145,10 @@ print(f"{'基准':<60} {'单位':<10} {'基线 中位数 [最小–最大] n':>3
 for key in sorted(set(a) | set(b)):
     pkg, name, unit = key
     xs, ys = a.get(key, []), b.get(key, [])
+    def num(x):
+        return f"{x:,.0f}" if abs(x) >= 1000 else f"{x:.4g}"
     def fmt(v):
-        return f"{statistics.median(v):.4g} [{min(v):.4g}–{max(v):.4g}] {len(v)}" if v else "-"
+        return f"{num(statistics.median(v))} [{num(min(v))}–{num(max(v))}] {len(v)}" if v else "-"
     delta = ""
     overlap = ""
     if xs and ys:
