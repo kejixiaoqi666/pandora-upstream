@@ -261,6 +261,17 @@ func TestFlessRelayEntryKeepsAdmittedSessionUnderFlood(t *testing.T) {
 		for range flessPreauthPerSource {
 			dial()
 		}
+		if status == 1 {
+			// 对照组：被拒的连接还在名册里。名册数到 64 时可能是它加 63 条洪泛，第 64 条还没登记、它还没被踢，
+			// 所以这里等到它被踢（往返失败）为止，不按名册数判。
+			for deadline := time.Now().Add(3 * time.Second); roundTrip(victim, "after") == nil; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("对照组：被拒的连接没被洪泛挤掉，测试看不见踢人")
+				}
+			}
+			continue
+		}
+		// 已准入的不在名册里：名册数到 64 就是 64 条洪泛全部登记完。
 		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 			entry.preauth.mu.Lock()
 			held := entry.preauth.all.Len()
@@ -272,12 +283,8 @@ func TestFlessRelayEntryKeepsAdmittedSessionUnderFlood(t *testing.T) {
 				t.Fatalf("状态 %d：洪泛后名额 %d，等不到 %d", status, held, flessPreauthPerSource)
 			}
 		}
-		err = roundTrip(victim, "after")
-		if status == 0 && err != nil {
+		if err := roundTrip(victim, "after"); err != nil {
 			t.Fatalf("已准入的转交会话被同源洪泛挤掉：%v", err)
-		}
-		if status == 1 && err == nil {
-			t.Fatal("对照组：被拒的连接没被洪泛挤掉，测试看不见踢人")
 		}
 	}
 }
