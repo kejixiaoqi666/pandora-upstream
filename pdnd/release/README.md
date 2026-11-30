@@ -287,6 +287,10 @@ chown -R pandora:pandora /var/lib/pandora-native  && chmod 0700 /var/lib/pandora
 `ca.pem cert.pem key.pem server_id`），由 `pandora-native enroll` 写入。缺了进程直接退出并提示先 enroll；若报的是
 `permission denied`，那是上面第二个问题，不是没接入。
 
+## 升级影响：fless 内部链只连公网地址
+
+fless 内部链的入口节点拨 owner 时只连公网地址（DNS 解析后检查，回环、私网、链路本地、CGNAT 共享地址都拒），防止面板配置把节点当成探测本机与内网端口的跳板。入口和 owner 之间走内网地址（例如同一 VPC）的部署，升级后入口拨不通 owner，要把 owner 地址改成公网地址；owner 监听在哪个地址不受限。
+
 ## 内核层防御（可选，需要 nft）
 
 节点的内核层防御（端口扫描判定与 L4/L5 丢弃规则落在内核 nft 表 `inet pandora_defense`，设计见 `docs/node-defense/ADR-001-port-scan-detection.md`）默认不装。安装器带 `--kernel-defense` 才装：
