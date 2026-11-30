@@ -108,3 +108,41 @@ func TestAdminRevealNeedsDelivery(t *testing.T) {
 		t.Fatalf("没装配分发: %v", err)
 	}
 }
+
+// 后台取订阅地址只有「复制订阅地址」一个入口（待拍板清单第 69 项）：每复制一次写一条审计，
+// 换发之后再复制拿到的是新地址（同样写审计），换发本身不回地址。
+func TestAdminRevealAuditsEveryCopyAndFollowsRotation(t *testing.T) {
+	de, ctx, _, sub := rotateSetup(t)
+	admin := newUser(t, de.env, ctx)
+	actx := adminCtx(ctx, admin)
+	first, err := de.svc.AdminReveal(actx, sub.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := de.svc.AdminReveal(actx, sub.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	countReveals := func() int {
+		return countRows(t, de.env, ctx, `SELECT count(*) FROM audit_events WHERE action = ? AND resource_id = ?`, ActionLinkRevealedByAdmin, sub.ID)
+	}
+	if n := countReveals(); n != 2 {
+		t.Fatalf("复制两次应写两条审计，有 %d 条", n)
+	}
+	rot, err := de.svc.AdminRotate(actx, sub.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rot.SubscriptionID != sub.ID || rot.UserEmail == "" {
+		t.Fatalf("换发结果 %+v", rot)
+	}
+	after, err := de.svc.AdminReveal(actx, sub.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.URL == first.URL || !strings.HasSuffix(after.URL, "/"+de.tokenOf(t, ctx, sub.ID)) {
+		t.Fatalf("换发后复制应拿到新地址：前 %q 后 %q", first.URL, after.URL)
+	}
+	if n := countReveals(); n != 3 {
+		t.Fatalf("换发后复制也要写审计，有 %d 条", n)
+	}
+}

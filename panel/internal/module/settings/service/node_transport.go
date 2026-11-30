@@ -49,10 +49,7 @@ func (s *Service) NodeTransportOrder(ctx context.Context) ([]string, error) {
 
 // SetNodeTransportOrder 保存传输优先序（要三条通道的一个排列，名字不分大小写、去首尾空白）。没变化不写不审计。
 func (s *Service) SetNodeTransportOrder(ctx context.Context, order []string) error {
-	norm := make([]string, len(order))
-	for i, t := range order {
-		norm[i] = strings.ToLower(strings.TrimSpace(t))
-	}
+	norm := normalizeTransportOrder(order)
 	if msg := validateNodeTransportOrder(norm); msg != "" {
 		return errs.Invalid(map[string]string{"transport_order": msg})
 	}
@@ -77,6 +74,15 @@ func (s *Service) SetNodeTransportOrder(ctx context.Context, order []string) err
 			"after":  map[string]any{keyNodeTransportOrder: norm},
 		})
 	})
+}
+
+// normalizeTransportOrder 把通道名转小写、去首尾空白。
+func normalizeTransportOrder(order []string) []string {
+	norm := make([]string, len(order))
+	for i, t := range order {
+		norm[i] = strings.ToLower(strings.TrimSpace(t))
+	}
+	return norm
 }
 
 // validateNodeTransportOrder 要求 order 恰好是三条通道各一次；不合规返回给运营看的文案。

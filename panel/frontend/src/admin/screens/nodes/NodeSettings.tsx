@@ -1,6 +1,7 @@
 import { SectionTitle } from '../../kit'
 import css from './detail.module.css'
 import { NodeAccess } from './NodeAccess'
+import { NodeGrants } from './NodeGrants'
 import { NodeRouting } from './NodeRouting'
 import { NodeTraffic } from './NodeTraffic'
 import type { NodeRow } from './schemas'
@@ -23,6 +24,10 @@ export function NodeSettings({ node, baseRate }: { node: NodeRow; baseRate: numb
       <section>
         <SectionTitle>访问</SectionTitle>
         <NodeAccess node={node} />
+      </section>
+      <section>
+        <SectionTitle>单独授权的用户</SectionTitle>
+        <NodeGrants nodeId={node.id} />
       </section>
     </div>
   )

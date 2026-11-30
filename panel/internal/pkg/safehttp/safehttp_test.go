@@ -2,6 +2,7 @@ package safehttp
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -94,5 +95,32 @@ func TestReadBodyLimit(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "响应超过 256 KiB") {
 		t.Errorf("错误信息不符: %v", err)
+	}
+}
+
+// 被拦下、连不上时，客户端回的错误里都不能出现解析后的 IP：这些错误会经接口回给管理员（测试连通、发送测试）。
+func TestClientErrorsDoNotRevealAddr(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	addr := srv.Listener.Addr().String()
+	srv.Close() // 关掉后同一端口连不上
+	host, _, _ := strings.Cut(addr, ":")
+
+	_, err := Client(false).Get("http://localhost.test-safehttp.invalid/x")
+	if err == nil {
+		t.Fatal("解析不到的域名应当报错")
+	}
+	for name, c := range map[string]*http.Client{"拦内网": Client(false), "连不上": Client(true)} {
+		_, err := c.Get("http://" + addr + "/x")
+		if err == nil {
+			t.Fatalf("%s：应当报错", name)
+		}
+		msg := strings.ReplaceAll(err.Error(), "http://"+addr+"/x", "") // URL 是调用方自己给的，只看后面的原因
+		if strings.Contains(msg, host) {
+			t.Errorf("%s：错误里带了地址：%v", name, err)
+		}
+	}
+	var be *BlockedError
+	if _, err := Client(false).Get("http://" + addr + "/x"); !errors.As(err, &be) || be.Addr != host {
+		t.Fatalf("拦内网时应当能取出 *BlockedError 与地址，得到 %v", err)
 	}
 }

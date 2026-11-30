@@ -8,6 +8,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
 )
@@ -90,11 +91,41 @@ func (s *Service) invalidateNodeURL() {
 	s.nu.mu.Unlock()
 }
 
-// SetNodeURL 保存通信域名；空串 = 恢复用安装时的地址。格式不对回 422 fields.url。没变化不写不审计。
+// SetDomains 保存「通信」页（POST /v1/settings/domains）：通信域名与传输优先序给了哪项改哪项，两项一起给时在同一个事务里，
+// 一项不合规两项都不写。字段错误标在请求的字段名上（node_url、transport_order），两项都错时一起回。
+func (s *Service) SetDomains(ctx context.Context, nodeURL *string, transportOrder *[]string) error {
+	fields := map[string]string{}
+	if nodeURL != nil {
+		if _, msg := normalizeSiteURL(*nodeURL, s.su.dev); msg != "" {
+			fields["node_url"] = msg
+		}
+	}
+	if transportOrder != nil {
+		if msg := validateNodeTransportOrder(normalizeTransportOrder(*transportOrder)); msg != "" {
+			fields["transport_order"] = msg
+		}
+	}
+	if len(fields) > 0 {
+		return errs.Invalid(fields)
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if nodeURL != nil {
+			if err := s.SetNodeURL(ctx, *nodeURL); err != nil {
+				return err
+			}
+		}
+		if transportOrder != nil {
+			return s.SetNodeTransportOrder(ctx, *transportOrder)
+		}
+		return nil
+	})
+}
+
+// SetNodeURL 保存通信域名；空串 = 恢复用安装时的地址。格式不对回 422 fields.node_url。没变化不写不审计。
 func (s *Service) SetNodeURL(ctx context.Context, raw string) error {
 	norm, msg := normalizeSiteURL(raw, s.su.dev)
 	if msg != "" {
-		return invalidSiteURL(msg)
+		return errs.Invalid(map[string]string{"node_url": msg})
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		vals, err := s.store.LockValues(ctx, []string{keyNodeURL})

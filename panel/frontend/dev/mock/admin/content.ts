@@ -724,16 +724,15 @@ export const content: MockModule = {
     'POST /v1/settings/domains': async (ctx) => {
       const decoded = await decode(ctx, { node_url: 'string', transport_order: 'strings' })
       if (!decoded.ok) return reply(ctx, decoded.result)
+      // 与后端同口径：两项一起给时先都校验，一项不合规两项都不写，字段错误标在请求的字段名上
       const raw = typeof decoded.body.node_url === 'string' ? decoded.body.node_url.trim() : undefined
-      if (raw !== undefined) {
-        if (raw !== '' && !/^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(raw)) return reply(ctx, invalid({ url: '请填写完整的地址，如 https://panel.example.com，不带路径和查询串' }))
-        nodeURL = raw.replace(/\/$/, '').toLowerCase()
-      }
-      if (decoded.body.transport_order != null) {
-        const problem = transportOrderProblem(decoded.body.transport_order)
-        if (problem) return reply(ctx, invalid({ transport_order: problem }))
-        transportOrder = strs(decoded.body.transport_order).map((t) => t.trim().toLowerCase())
-      }
+      const fields: Record<string, string> = {}
+      if (raw !== undefined && raw !== '' && !/^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(raw)) fields.node_url = '请填写完整的地址，如 https://panel.example.com，不带路径和查询串'
+      const problem = decoded.body.transport_order != null ? transportOrderProblem(decoded.body.transport_order) : ''
+      if (problem) fields.transport_order = problem
+      if (Object.keys(fields).length) return reply(ctx, invalid(fields))
+      if (raw !== undefined) nodeURL = raw.replace(/\/$/, '').toLowerCase()
+      if (decoded.body.transport_order != null) transportOrder = strs(decoded.body.transport_order).map((t) => t.trim().toLowerCase())
       ctx.send(200, domainsView())
     },
 

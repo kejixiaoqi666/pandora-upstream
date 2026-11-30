@@ -55,17 +55,9 @@ func (h *Handler) setDomains(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	if req.NodeURL != nil {
-		if err := h.svc.SetNodeURL(c.Request.Context(), *req.NodeURL); err != nil {
-			httpx.Fail(c, err)
-			return
-		}
-	}
-	if req.TransportOrder != nil {
-		if err := h.svc.SetNodeTransportOrder(c.Request.Context(), *req.TransportOrder); err != nil {
-			httpx.Fail(c, err)
-			return
-		}
+	if err := h.svc.SetDomains(c.Request.Context(), req.NodeURL, req.TransportOrder); err != nil {
+		httpx.Fail(c, err)
+		return
 	}
 	v, err := h.domainsView(c)
 	if err != nil {

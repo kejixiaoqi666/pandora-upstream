@@ -114,7 +114,7 @@ export function ResetPasswordDialog({ user, open, onClose }: { user: UserDetail;
 
 // ---------------------------------------------------------------------------
 // 换发订阅链接：POST v1/subscriptions/{id}/rotate（无幂等；原因选填，11-10 起不再填，请求体 {}）
-// 保留规则 2：后台看不到订阅地址；响应只有 user_email / old_revoked（schema 用 strict 守住）
+// 保留规则 2：换发的响应不回令牌，只有 user_email / old_revoked（schema 用 strict 守住）；新地址只经「复制订阅地址」取（每次记审计）
 // ---------------------------------------------------------------------------
 export function RotateDialog({
   user,
@@ -160,7 +160,7 @@ export function RotateDialog({
 
   return (
     <ActionModal open={open} title="更换订阅地址？" busy={busy} confirm="更换" tone="danger" disabled={!subId} onCancel={close} onConfirm={() => void submit()}>
-      <p className={css.dialogText}>换发后旧链接和用户已导入的节点立即失效（节点密码一起换），用户所有设备都要到用户端重新复制地址、在客户端重新更新一次订阅。系统会通知用户。后台看不到新地址。这次操作会写进审计。</p>
+      <p className={css.dialogText}>换发后旧链接和用户已导入的节点立即失效（节点密码一起换），用户所有设备都要到用户端重新复制地址、在客户端重新更新一次订阅。系统会通知用户。换发后要拿新地址，在这一行的「操作」里点「复制订阅地址」，每次复制都会写进审计。这次换发也会写进审计。</p>
       {choices.length > 1 && (
         <Select label="订阅" options={choices.map((s) => ({ value: s.id, label: subLabel(s) }))} value={subId} onChange={(e) => setPicked(e.target.value)} />
       )}

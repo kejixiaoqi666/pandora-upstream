@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Empty, QueryView, Switch, useToast } from '../../../ui'
 import { EmptyArt, PageActions, Row, RowList, StatusDot } from '../../kit'
-import { useSaveHook } from './hookActions'
+import { useSaveHook, useTestHook } from './hookActions'
 import { CreateHookModal, HookModal, SecretModal } from './HookDialogs'
 import { deliveryRow, eventsLabel, hookBody, hookFormFrom, hookHealth, hookTone } from './logic'
 import { useDeliveries, useFailure, useHooks, useInvalidateSystem } from './queries'
@@ -96,6 +96,7 @@ function HookRowItem({ hook: h, events, removing, onEdit, onRemove }: { hook: Ho
   const toast = useToast()
   const [open, setOpen] = useState(false)
   const toggle = useSaveHook((_, body) => toast(body.enabled ? '钩子已启用' : '钩子已停用'))
+  const test = useTestHook()
 
   const flip = (on: boolean) => {
     if (on && h.events.length === 0) return toast('启用前至少要订阅一个事件，先在「编辑」里选事件', 'danger')
@@ -132,6 +133,9 @@ function HookRowItem({ hook: h, events, removing, onEdit, onRemove }: { hook: Ho
             <Switch aria-label={`启用钩子 ${h.name}`} checked={h.enabled} disabled={toggle.isPending} onChange={(e) => flip(e.target.checked)} />
             <button type="button" className={css.linkBtn} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
               {open ? '收起记录' : '投递记录'}
+            </button>
+            <button type="button" className={css.linkBtn} disabled={test.isPending} aria-busy={test.isPending} onClick={() => test.mutate(h.code)}>
+              {test.isPending ? '发送中…' : '发送测试'}
             </button>
             <button type="button" className={`${css.linkBtn} ${css.hideM}`} onClick={onEdit}>
               编辑

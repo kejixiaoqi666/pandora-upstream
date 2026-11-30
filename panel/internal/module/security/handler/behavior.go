@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -28,7 +27,6 @@ type BehaviorService interface {
 	ReviewVerdict(ctx context.Context, userID uuid.UUID, review string) error
 	ListSubVerdicts(ctx context.Context, verdict string, pending bool, limit, offset int) ([]service.SubVerdictView, int64, error)
 	ReviewSubVerdict(ctx context.Context, subID uuid.UUID, review string) error
-	PullHistory(ctx context.Context, userID uuid.UUID, days int) ([]service.PullDay, error)
 	OpenCase(ctx context.Context, userID uuid.UUID, title, note string) (service.Case, error)
 	ListCases(ctx context.Context, status string, userID *uuid.UUID, limit, offset int) ([]service.Case, int64, error)
 	GetCase(ctx context.Context, id uuid.UUID) (service.CaseDetail, error)
@@ -49,7 +47,6 @@ func (h *Handler) registerBehavior(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/guard/verdicts/:user_id/review", k.RequireAuth, k.Idempotency("guard_verdict_review"), h.reviewVerdict)
 	v1.GET("/guard/reseller-verdicts", k.RequireAuth, h.listSubVerdicts)
 	v1.POST("/guard/reseller-verdicts/:subscription_id/review", k.RequireAuth, k.Idempotency("guard_sub_verdict_review"), h.reviewSubVerdict)
-	v1.GET("/guard/pull-history/:user_id", k.RequireAuth, h.pullHistory)
 	v1.GET("/guard/cases", k.RequireAuth, h.listCases)
 	v1.POST("/guard/cases", k.RequireAuth, k.Idempotency("guard_case_open"), h.openCase)
 	v1.GET("/guard/cases/:id", k.RequireAuth, h.getCase)
@@ -316,32 +313,6 @@ type pullDayDTO struct {
 	IPs      int    `json:"ips"`
 }
 
-func (h *Handler) pullHistory(c *gin.Context) {
-	id, ok := idParam(c, "user_id")
-	if !ok {
-		return
-	}
-	days := 90
-	if v := c.Query("days"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			httpx.Fail(c, errs.Invalid(map[string]string{"days": "填 1 到 400"}))
-			return
-		}
-		days = n
-	}
-	rows, err := h.behavior().PullHistory(c.Request.Context(), id, days)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	out := make([]pullDayDTO, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, pullDayDTO(r))
-	}
-	httpx.OK(c, pullHistoryResponse{Days: out})
-}
-
 // ---------------------------------------------------------------- 案件
 
 type caseDTO struct {
@@ -546,10 +517,6 @@ type ruleCatalogResponse struct {
 type verdictsResponse struct {
 	Verdicts []verdictDTO `json:"verdicts"`
 	Total    int64        `json:"total"`
-}
-
-type pullHistoryResponse struct {
-	Days []pullDayDTO `json:"days"`
 }
 
 type casesResponse struct {

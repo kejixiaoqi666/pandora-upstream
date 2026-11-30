@@ -2,8 +2,8 @@
 package safehttp
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -45,7 +45,7 @@ func newClient(allowPrivate bool) *http.Client {
 	}
 	transport := &http.Transport{
 		Proxy:                 nil, // 走代理时拦截的就成了代理地址，所以不用环境代理
-		DialContext:           dialer.DialContext,
+		DialContext:           dialNoAddr(dialer.DialContext),
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          10,
 		IdleConnTimeout:       90 * time.Second,
@@ -78,17 +78,62 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("fec0::/10"),      // 站点本地（已废弃），有的内网还在用
 }
 
+// BlockedError 是拨号时拦下非公网地址的错误。Error() 不带地址：这类错误会经接口回给管理员（支付渠道测试连通、
+// Webhook 发送测试、主域名核对），带上地址就等于把域名解析到的内网地址告诉了填地址的人；要排查时从 Addr 取，只进日志。
+type BlockedError struct{ Addr string }
+
+func (e *BlockedError) Error() string { return "safehttp: 拒绝连接非公网地址" }
+
 // CheckDialAddr 拒绝连向非公网地址：环回、私网（含 IPv6 ULA fc00::/7）、链路本地（含 169.254.169.254 元数据、fe80::/10）、
-// 未指定、组播，以及 blockedPrefixes。address 是拨号时的 ip:port，已经是解析后的地址。
+// 未指定、组播，以及 blockedPrefixes。address 是拨号时的 ip:port，已经是解析后的地址。拒绝时返回 *BlockedError。
 func CheckDialAddr(address string) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
-		return fmt.Errorf("safehttp: 无法识别要连接的地址 %q", address)
+		return &BlockedError{Addr: address}
 	}
 	if ip := ap.Addr().Unmap(); !IsPublicAddr(ip) {
-		return fmt.Errorf("safehttp: 拒绝连接非公网地址 %s", ip)
+		return &BlockedError{Addr: ip.String()}
 	}
 	return nil
+}
+
+// dialError 换掉 net.OpError 的文案：OpError 会写出解析后的 IP（dial tcp 10.0.0.1:443: …），这里只留原因；
+// Unwrap 仍给原错误，errors.As、超时判断照常。
+type dialError struct {
+	msg string
+	err *net.OpError
+}
+
+func (e *dialError) Error() string   { return e.msg }
+func (e *dialError) Unwrap() error   { return e.err }
+func (e *dialError) Timeout() bool   { return e.err.Timeout() }
+func (e *dialError) Temporary() bool { return false }
+
+// dialNoAddr 包一层拨号：被拦下时直接返回 *BlockedError，别的拨号失败去掉地址只留原因。
+func dialNoAddr(dial func(ctx context.Context, network, addr string) (net.Conn, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err == nil {
+			return conn, nil
+		}
+		var be *BlockedError
+		if errors.As(err, &be) {
+			return nil, be
+		}
+		var op *net.OpError
+		if !errors.As(err, &op) {
+			return nil, err
+		}
+		var dns *net.DNSError
+		switch {
+		case errors.As(err, &dns):
+			return nil, &dialError{msg: "safehttp: 解析域名失败", err: op}
+		case op.Timeout():
+			return nil, &dialError{msg: "safehttp: 连接超时", err: op}
+		default:
+			return nil, &dialError{msg: "safehttp: 连接失败：" + op.Err.Error(), err: op}
+		}
+	}
 }
 
 // IsPublicAddr 报告 ip 是不是公网地址，与 CheckDialAddr 同一张表（IPv4 映射的 IPv6 地址按 IPv4 判）。

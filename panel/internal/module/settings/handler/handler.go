@@ -18,10 +18,10 @@ type Settings interface {
 	// 通信域名（节点连面板的域名）：NodeURL 是生效值，NodeURLStored 是后台存的（空 = 用配置值）
 	NodeURL(ctx context.Context) string
 	NodeURLStored(ctx context.Context) string
-	SetNodeURL(ctx context.Context, raw string) error
 	// 节点通道的传输优先序（grpc / websocket / https 的排列）
 	NodeTransportOrder(ctx context.Context) ([]string, error)
-	SetNodeTransportOrder(ctx context.Context, order []string) error
+	// SetDomains 一次保存通信域名与传输优先序（给了哪项改哪项，同一事务）
+	SetDomains(ctx context.Context, nodeURL *string, transportOrder *[]string) error
 	RegistrationPolicy(ctx context.Context) (service.Registration, error)
 	MailConfigured(ctx context.Context) (bool, error)
 	Switches(ctx context.Context) ([]service.Switch, error)

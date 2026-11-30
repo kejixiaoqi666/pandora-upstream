@@ -38,6 +38,15 @@ export function useUserGrants(userId: string) {
   })
 }
 
+/** 节点页「单独授权的用户」：GET v1/nodes/:id/grants（这个节点上的全部授权，含已收回、已到期） */
+export function useNodeGrants(nodeId: string) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...GK, 'node', nodeId],
+    queryFn: ({ signal }) => api.get(`v1/nodes/${encodeURIComponent(nodeId)}/grants`, grantListSchema, { signal }),
+  })
+}
+
 /** 写成功后：两处列表一起重拉（用户页与节点页看的是同一批授权） */
 export function useInvalidateGrants() {
   const client = useQueryClient()

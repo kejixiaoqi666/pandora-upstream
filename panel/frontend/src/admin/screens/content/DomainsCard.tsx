@@ -203,7 +203,7 @@ function DomainEditor({ label, hint, saved, placeholder, save, done, after }: Ed
   const [errors, setErrors] = useState<Record<string, string>>({})
   const value = draft ?? saved
   const dirty = draft !== null && draft.trim() !== saved
-  const error = errors.url ?? errors.notify_base_url ?? errors.base_url ?? Object.values(errors)[0]
+  const error = errors.url ?? errors.node_url ?? errors.notify_base_url ?? errors.base_url ?? Object.values(errors)[0]
 
   const mutation = useMutation({
     mutationFn: (v: string) => save(v),
