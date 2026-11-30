@@ -165,8 +165,8 @@ pdnd 里共有 6 处 fork。上游基点、导入时的差异和本仓库在基�
 
 ## 8. dependabot PR
 
-- 配置是默认分支 `main` 上的 `.github/dependabot.yml`：在 `dev` 上改它，要等随 `dev` 合进 `main` 才生效。PR 指向 `dev`（`target-branch`）。
-- PR 只当「哪个模块升到哪个版本」的通知，不在 GitHub 上合：照第 4 节在 `dev` 上重做、第 3 节跑测试，CI 绿后 `gh pr close <号> --comment "已在 <sha> 搬进 dev"`。提交说明带上 PR 号，如「pdnd：go.uber.org/mock v0.5.2 → v0.6.0（dependabot #28）」。
+- 配置是默认分支 `main` 上的 `.github/dependabot.yml`：改它要等随 `dev` 合进 `main` 才生效。PR 指向 `dev`（`target-branch`）。
+- PR 只当「哪个模块升到哪个版本」的通知，不在 GitHub 上合：照第 4 节在工作分支上重做、第 3 节跑测试，CI 绿后合进 `dev`，再 `gh pr close <号> --comment "已在 <sha> 搬进 dev"`。提交说明带上 PR 号，如「pdnd：go.uber.org/mock v0.5.2 → v0.6.0（dependabot #28）」。
 - 处理每周这批 PR 时，顺手按第 9 节看一眼 dependabot 管不了的那几个。
 
 ## 9. 需要人工跟进的依赖

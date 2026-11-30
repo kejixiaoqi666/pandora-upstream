@@ -9,7 +9,7 @@ description: pandora 改完代码后本地跑什么、推送后必须等哪个 C
 
 - 本地只跑秒级到几分钟的检查；改了 repo、service、迁移、SQL 的，推送前在开发数据基座上跑改到的包（见下「连库的测试」）。
 - 冒烟栈、Playwright、race 全量、要 root 的部署测试交给 GitHub。
-- **推送后 GitHub Actions 全绿，才算完成。** 推 `dev` 不用问用户；`dev` 全绿后要合进 `main` 先问用户，不自动合（根 `AGENTS.md`「仓库约定」）。
+- **合进 `dev` 且 `dev` 上这次推送的 GitHub Actions 全绿，才算完成。** 工作分支与 `dev` 上的操作不用问用户；`dev` 全绿后要合进 `main` 先问用户，不自动合（根 `AGENTS.md`「仓库约定」）。
 
 ## 本地层：改了什么 → 本地跑什么
 
@@ -48,6 +48,21 @@ orb 里不跑的：
 - 部署脚本里 `db-roles_pg18_test.sh`、`redis-hardening_versions_docker_test.sh`、`backup-provenance_mock_test.sh`（要 root）、`nginx-error-pages_real_test.sh`（要 root 与系统 nginx）在 GitHub 的 `panel-deploy.yml` 跑。
 - `-race` 全量、ARM64、真机客户端互通。
 
+## 从工作分支到 dev
+
+```bash
+git fetch origin && git checkout -b <类型>/<短名> origin/dev   # 开工：从最新的 dev 切
+git push -u origin HEAD                                       # 推工作分支，订阅并等这次提交的 CI
+git fetch origin && git rebase origin/dev                     # 全绿后：垫到最新的 dev 上（自己的分支，可以改写历史）
+git push origin HEAD:dev                                      # 快进进 dev；被拒说明 dev 又往前走了，回到上一行
+git push origin --delete <类型>/<短名>                         # 合完删掉工作分支
+```
+
+- 工作分支的 CI 和 `dev` 上是同一套（各 workflow 对任何分支的推送都跑，`dependabot/**` 除外；ARM64 race 只在 `main` 上跑）。
+- rebase 没有冲突、只是别人的提交垫到了下面：不必在分支上再等一轮，直接推 `dev`。手工解过冲突，或别人的提交动了同一块代码：强推工作分支，再等一轮全绿。
+- 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
+- 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推；`--force`、`--force-with-lease` 只用在自己的工作分支上。
+
 ## 远端层：推送后等什么
 
 CI 只以 GitHub Actions 为准。
@@ -73,7 +88,7 @@ CI 只以 GitHub Actions 为准。
 
 新加不需要数据库和 root 的部署桩测试，补进 panel-deploy.yml 里两处 `tests=(...)` 清单；新加 e2e 脚本，补进 panel-newstack.yml 对应步骤的 `for s in …`。
 
-路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。仓库没有必需检查（main 未开分支保护）；以后要设必需检查，被路径过滤跳过的 workflow 会让 PR 一直等，得另加一个总是运行的汇总 job 当必需检查。
+路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。仓库不设必需检查：只有 gitleaks.yml 每次都跑，其余都按路径过滤，被跳过的必需检查会一直挂着，既卡 PR，也卡往 `main` 的快进推送（现在不走 PR）。以后要设，得先加一个总是运行的汇总 job 当必需检查。
 
 取消旧 run：各 workflow 的 `concurrency` 让同一分支或 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；main 按提交分组，不取消。dependabot 分支只跑 PR 那份 run，不跑 push。
 
