@@ -41,7 +41,8 @@ geoip:
   # ip2region 离线库（发布包带上）；文件不在时归属地留空，面板照常启动
   ipv4_db: /opt/pandora/geoip/ip2region_v4.xdb
   ipv6_db: /opt/pandora/geoip/ip2region_v6.xdb
-  # 纯真库与外部 MMDB 兜底库（DB-IP Lite 城市 + ASN，由 deploy/update-geoip.sh 每月更新）；文件不在就不用
+  # 纯真库与外部 MMDB 兜底库（DB-IP Lite 城市 + ASN，由 deploy/update-geoip.sh 装发布包钉住的那一版，不追最新）；文件不在就不用。
+  # 任一份库日期超过 90 天，系统状态页告警：这一版钉的库超过 90 天，发版时换钉（RUNBOOK 第 20 章）
   qqwry_db: /opt/pandora/geoip/qqwry.dat
   city_db: /opt/pandora/geoip/dbip-city-lite.mmdb
   asn_db: /opt/pandora/geoip/dbip-asn-lite.mmdb

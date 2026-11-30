@@ -6,7 +6,8 @@ import (
 	"time"
 )
 
-// geoDBWarnDays：IP 归属地库超过这么多天没更新就告警（月更，留两个月余量）。
+// geoDBWarnDays：IP 归属地库的库日期超过这么多天就告警。库只装发布包钉住的版本（不在面板机上自动更新），
+// 所以这条告警的意思是「这一版钉的库旧了」，处理是发版时换钉（panel/deploy/RUNBOOK.md 第 20 章）。
 const geoDBWarnDays = 90
 
 // GeoDBVersion 是一份 IP 库的名字与库自带的构建日期。
@@ -61,6 +62,6 @@ func (s *Service) geoDBComponent(now time.Time) Component {
 		return c
 	}
 	c.State = StateWarn
-	c.Message = fmt.Sprintf("IP 库超过 %d 天没更新：%s。月更脚本 deploy/update-geoip.sh 没有成功运行", geoDBWarnDays, strings.Join(old, "、"))
+	c.Message = fmt.Sprintf("这一版钉的 IP 库超过 %d 天：%s。发版时换钉（RUNBOOK 第 20 章）", geoDBWarnDays, strings.Join(old, "、"))
 	return c
 }

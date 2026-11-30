@@ -97,6 +97,8 @@ exit 0
 CURL
 chmod +x "$T/stub/go" "$T/stub/npm" "$T/stub/tar" "$T/stub/curl"
 
+# 构建月固定成 DB-IP 钉的月份：测试结果不随日历变；钉旧了的守卫在 7a 段单独测
+DBIP_MONTH="$(sed -n "s/^DBIP_MONTH='\(.*\)'$/\1/p" "$DEPLOY/update-geoip.sh")"
 run_build() {
   local keep_out=0
   if [ "${1:-}" = --keep-out ]; then keep_out=1; shift; fi
@@ -108,7 +110,7 @@ run_build() {
   : >"$T/goargs.log"
   env PATH="$T/stub:$PATH" FAKE_GO_LOG="$T/go.log" FAKE_CURL_LOG="$T/curl.log" \
     FAKE_GO_ARGS_LOG="$T/goargs.log" \
-    PANDORA_VERSION=toolchain-test PANDORA_BUILD_SERIAL=1792540800 PANDORA_COMMIT=0123456789abcdef0123456789abcdef01234567 GOTOOLCHAIN=local "$@" \
+    PANDORA_BUILD_MONTH="$DBIP_MONTH" PANDORA_VERSION=toolchain-test PANDORA_BUILD_SERIAL=1792540800 PANDORA_COMMIT=0123456789abcdef0123456789abcdef01234567 GOTOOLCHAIN=local "$@" \
     bash "$T/tree/panel/deploy/build-release.sh" "$T/out" >"$T/stdout" 2>"$T/stderr"
 }
 
@@ -277,6 +279,13 @@ grep -q '不能在' "$T/stderr" || fail "in-place signature message missing: $(c
 if run_build "${GEOIP_ENV[@]}" PANDORA_BUILD_SERIAL=abc; then
   fail 'non-numeric BUILD_SERIAL was accepted'
 fi
+
+# --- 7a. DB-IP 钉的月份早于构建月的上一个月：拒绝出包；正好是上一个月照常出 ---
+next2="$(date -u -d "$DBIP_MONTH-01 +2 month" +%Y-%m)"
+next1="$(date -u -d "$DBIP_MONTH-01 +1 month" +%Y-%m)"
+if run_build "${GEOIP_ENV[@]}" PANDORA_BUILD_MONTH="$next2"; then fail 'stale DBIP_MONTH was accepted'; fi
+grep -q '下载站只留最近两个月' "$T/stderr" || fail 'stale DBIP_MONTH error does not explain why'
+run_build "${GEOIP_ENV[@]}" PANDORA_BUILD_MONTH="$next1" || { cat "$T/stderr" >&2; fail 'DBIP_MONTH of the previous month was rejected'; }
 
 # --- 7. 静态禁词 ---
 for word in aegis goose PREBUILT migrations; do

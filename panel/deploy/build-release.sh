@@ -242,6 +242,20 @@ if [ "${PANDORA_PDND_ONLY:-}" = 1 ]; then
   exit 0
 fi
 
+# DB-IP 钉的月份（deploy/update-geoip.sh 的 DBIP_MONTH）不能早于构建月的上一个月：下载站只留最近两个月，
+# 再旧的话这份包新装的机器下不到 DB-IP。换钉见 RUNBOOK 第 20 章。PANDORA_BUILD_MONTH 只给桩测试固定「现在」。
+DBIP_MONTH="$(sed -n "s/^DBIP_MONTH='\([0-9]\{4\}-[0-9]\{2\}\)'\$/\1/p" "$ROOT/deploy/update-geoip.sh")"
+BUILD_MONTH="${PANDORA_BUILD_MONTH:-$(date -u +%Y-%m)}"
+if [[ ! "$DBIP_MONTH" =~ ^[0-9]{4}-[0-9]{2}$ ]] || [[ ! "$BUILD_MONTH" =~ ^[0-9]{4}-[0-9]{2}$ ]]; then
+  echo "读不出 deploy/update-geoip.sh 的 DBIP_MONTH（$DBIP_MONTH）或构建月（$BUILD_MONTH）" >&2
+  exit 1
+fi
+OLDEST_DBIP_MONTH="$(date -u -d "$BUILD_MONTH-01 -1 month" +%Y-%m)"
+if [[ "$DBIP_MONTH" < "$OLDEST_DBIP_MONTH" ]]; then
+  echo "DB-IP 钉的月份 $DBIP_MONTH 早于 $OLDEST_DBIP_MONTH：下载站只留最近两个月，这份包新装的机器下不到。先换钉（RUNBOOK 第 20 章）" >&2
+  exit 1
+fi
+
 resolve_geoip_source V4
 resolve_geoip_source V6
 ensure_geoip_cache V4

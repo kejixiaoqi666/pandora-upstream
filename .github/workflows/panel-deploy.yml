@@ -117,12 +117,20 @@ jobs:
             upgrade_mock_test.sh
             update-geoip_mock_test.sh
           )
-          # 目录里有、清单里漏了的桩测试与静态检查直接判红（M1 时 update-geoip_mock_test.sh 就这样漏过）；
-          # 要 root 的在下面的 deploy-root-mock-tests 里跑
-          elsewhere=(backup-provenance_mock_test.sh)
-          for f in *_mock_test.sh *_static_test.sh; do
+          # 目录里有、清单里漏了的测试直接判红（M1 时 update-geoip_mock_test.sh 就这样漏过）：*_test.sh 全算
+          # （桩、静态、真 nginx、docker、PG18、render-nginx_test.sh）。不在这一步跑的写进 elsewhere，
+          # 并且必须在本 workflow 里另有一处跑它（`bash …<名字>`，或 root job 那样先 `t=<名字>` 再 `bash "$t"`）
+          elsewhere=(backup-provenance_mock_test.sh nginx-error-pages_real_test.sh
+            redis-hardening_versions_docker_test.sh db-roles_pg18_test.sh)
+          wf=../../.github/workflows/panel-deploy.yml
+          for f in *_test.sh; do
             printf '%s\n' "${tests[@]}" "${elsewhere[@]}" | grep -qxF -- "$f" \
               || { echo "$f is not listed in panel-deploy.yml" >&2; exit 1; }
+          done
+          for f in "${elsewhere[@]}"; do
+            [ -f "$f" ] || { echo "elsewhere lists $f, which does not exist" >&2; exit 1; }
+            grep -qE "(bash( [^ ]*)? ([^ ]*/)?|^ *t=)${f//./\\.}([ \"]|\$)" "$wf" \
+              || { echo "$f is in elsewhere but no job runs it" >&2; exit 1; }
           done
           failed=()
           for t in "${tests[@]}"; do

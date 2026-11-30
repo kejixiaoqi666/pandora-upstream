@@ -3,7 +3,8 @@ Description=Install the pinned Pandora panel IP geolocation databases daily
 
 [Timer]
 # 每天跑一次：已是钉住的版本时脚本不联网、直接跳过；发布包换了钉住的版本（install.sh / upgrade.sh 换上新脚本）后一天内装上，
-# 下载失败第二天重试。启用后（首装、开机）10 分钟先跑一次，新装的机器不用等到第二天
+# 下载失败第二天重试。启用后（首装、开机）10–70 分钟内先跑一次（RandomizedDelaySec 对 OnActiveSec 同样生效），
+# 新装的机器不用等到第二天
 OnActiveSec=10min
 OnCalendar=*-*-* 04:20:00
 RandomizedDelaySec=1h
