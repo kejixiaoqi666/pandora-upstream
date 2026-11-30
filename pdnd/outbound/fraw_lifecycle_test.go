@@ -15,6 +15,8 @@ import (
 	"github.com/pion/transport/v5"
 	"github.com/pion/transport/v5/stdnet"
 	M "github.com/sagernet/sing/common/metadata"
+
+	"github.com/aegispanel/nodeagent/frawwire"
 )
 
 type frawFixtureDialer struct{ network transport.Net }
@@ -25,6 +27,22 @@ func (d frawFixtureDialer) DialContext(ctx context.Context, network string, dest
 }
 func (d frawFixtureDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
 	return nil, errors.New("夹具只允许显式 WebRTC 网络")
+}
+
+// session 取一条能用的会话，没有就新建：测试里的写法，生产路径都走 sessionExcept。
+func (f *frawOut) session(ctx context.Context) (*frawwire.Peer, error) {
+	return f.sessionExcept(ctx, nil)
+}
+
+// firstPeer 返回最早建立且还活着的会话（没有则 nil）。
+func (f *frawOut) firstPeer() *frawwire.Peer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pruneLocked()
+	if len(f.peers) == 0 {
+		return nil
+	}
+	return f.peers[0]
 }
 
 func frawFixtureOutbound(t *testing.T, endpoint, pin string) *frawOut {

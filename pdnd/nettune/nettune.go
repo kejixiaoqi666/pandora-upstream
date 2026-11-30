@@ -37,9 +37,6 @@ type Snapshot struct {
 	Partial         bool
 }
 
-// BBROn 说明当前已经在用 BBR。
-func (s Snapshot) BBROn() bool { return s.CC == "bbr" }
-
 func sysctlPath(root, key string) string {
 	return filepath.Join(root, "/proc/sys", filepath.FromSlash(strings.ReplaceAll(key, ".", "/")))
 }

@@ -217,10 +217,6 @@ func newFraw(o Options) (Outbound, error) {
 func (f *frawOut) Tag() string  { return f.tag }
 func (f *frawOut) Type() string { return "fraw" }
 
-func (f *frawOut) session(ctx context.Context) (*frawwire.Peer, error) {
-	return f.sessionExcept(ctx, nil)
-}
-
 func (f *frawOut) peerLimit() int {
 	if f.maxPeers > 0 {
 		return f.maxPeers
@@ -241,17 +237,6 @@ func (f *frawOut) pruneLocked() {
 	}
 	clear(f.peers[len(live):])
 	f.peers = live
-}
-
-// firstPeer 返回最早建立且还活着的会话（没有则 nil）。
-func (f *frawOut) firstPeer() *frawwire.Peer {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.pruneLocked()
-	if len(f.peers) == 0 {
-		return nil
-	}
-	return f.peers[0]
 }
 
 // sessionExcept 返回一条不在 skip 里的会话（skip 是刚报过通道已满的）。能用的都在 skip 里时再建一条；
