@@ -95,7 +95,7 @@ func (h *PresharedHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse()
 		return
 	}
-	preauthDone, ok := h.auth.admission.slots.acquire(r.RemoteAddr)
+	preauthDone, ok := h.auth.admission.admitPreauth(w, r)
 	if !ok {
 		refuse()
 		return

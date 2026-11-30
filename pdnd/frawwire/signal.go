@@ -166,7 +166,7 @@ func (h *SignalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse()
 		return
 	}
-	release, ok := h.admission.slots.acquire(r.RemoteAddr)
+	release, ok := h.admission.admitPreauth(w, r)
 	if !ok {
 		refuse()
 		return

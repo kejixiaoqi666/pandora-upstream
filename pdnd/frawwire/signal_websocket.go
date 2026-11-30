@@ -63,18 +63,21 @@ func (h *SignalHandler) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(maxSignalBody)
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	// 认证之前（问候、挑战、报价）另限 signalPreauthReadTimeout，慢慢发不能把名额占满 15 秒。
+	preauth, cancelPreauth := context.WithTimeout(ctx, signalPreauthReadTimeout)
+	defer cancelPreauth()
 	var hello struct {
 		Version int `json:"version"`
 	}
-	if readSignalWebSocket(ctx, conn, &hello) != nil || hello.Version != 1 {
+	if readSignalWebSocket(preauth, conn, &hello) != nil || hello.Version != 1 {
 		return
 	}
 	token, err := h.issueChallenge()
-	if err != nil || writeSignalWebSocket(ctx, conn, SignalChallenge{Version: 1, Challenge: token}) != nil {
+	if err != nil || writeSignalWebSocket(preauth, conn, SignalChallenge{Version: 1, Challenge: token}) != nil {
 		return
 	}
 	var offer SignalOffer
-	if readSignalWebSocket(ctx, conn, &offer) != nil {
+	if readSignalWebSocket(preauth, conn, &offer) != nil {
 		return
 	}
 	answer, err := h.answerOffer(ctx, offer, release)

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"net/http"
 	"net/netip"
 	"sync"
 	"time"
@@ -27,10 +28,16 @@ const (
 	// 用过的挑战留到到期（30 秒）：每用户至多 1024 个，全部至多 1<<16 个（只管内存）。
 	maxUsedChallengesPerUser = 1024
 	maxUsedChallenges        = 1 << 16
-	// 认证之前同时在处理的请求：全部 256 个，同一来源（IPv4 地址、IPv6 /64）8 个。
-	maxSignalPreauth          = 256
+	// 认证之前同时在处理的请求：全部 1024 个，同一来源（IPv4 地址、IPv6 /64）8 个；占满全部至少要 128 个来源。
+	// 实测每个（TLS 连接加 net/http 的读写缓冲与协程）约 42KB，占满约 43MB；每个至多占 signalPreauthReadTimeout。
+	maxSignalPreauth          = 1024
 	maxSignalPreauthPerSource = 8
 )
+
+// signalPreauthReadTimeout 是拿到认证前名额之后读完请求体（WebSocket：读完问候与报价）的限时。
+// 没有它时一个请求能占名额的时长由服务器的 ReadTimeout（20 秒）或 WebSocket 的 15 秒决定，
+// 慢慢发请求体就能把名额一直占着。变量只为测试能改短。
+var signalPreauthReadTimeout = 5 * time.Second
 
 type usedChallenge struct {
 	token   string
@@ -110,6 +117,22 @@ func (a *signalAdmission) consume(token, user string, expires, now time.Time) bo
 	a.used[token] = a.order.PushBack(&usedChallenge{token: token, user: user, expires: expires})
 	a.userUsed[user]++
 	return true
+}
+
+// admitPreauth 给 HTTP 信令请求占认证前名额，并把之后的读压到 signalPreauthReadTimeout。
+// 返回的 done 归还名额并撤掉这个读限时（可重复调用）：认证之后不再读请求体，撤掉免得
+// HTTP/1 的后台读到点出错、取消请求上下文（建会话还要用它）。
+func (a *signalAdmission) admitPreauth(w http.ResponseWriter, r *http.Request) (done func(), ok bool) {
+	release, ok := a.slots.acquire(r.RemoteAddr)
+	if !ok {
+		return nil, false
+	}
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Now().Add(signalPreauthReadTimeout))
+	return func() {
+		release()
+		_ = controller.SetReadDeadline(time.Time{})
+	}, true
 }
 
 // signalSlots 是认证之前的请求名额。HTTP 请求没法像连接那样踢掉最老的，满了就拒。

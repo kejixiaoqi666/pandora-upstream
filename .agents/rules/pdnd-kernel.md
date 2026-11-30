@@ -63,7 +63,7 @@ globs:
 ## 协议实现约定
 
 - UDP 中继的上下行必须解耦，各一个 goroutine 阻塞读，收尾走 `udp_relay.go` 的 `relayUDPDirections`（SOCKS5、Trojan、VMess command=UDP 共用）。下行不能与上行在同一循环轮询，否则回程被限成几包每秒（`*DownlinkBurstWithoutUplink` 系列测试）。
-- fraw 信令（`frawwire/signal_admission.go`）：挑战无状态（到期时间 ‖ 随机数 ‖ 本入站随机密钥的 HMAC），发挑战不进任何表；用过的挑战只在用户证明核对通过后记，每用户 1024、全部 65536，用满只拒这个用户。认证之前的请求（读请求体、WebSocket 交换）按来源占名额（全部 256、同源 8，满了拒），认证通过即归还；建会话与预共享操作另占认证之后的 `inflight`（32）。守卫 `TestSignalChallengeStatelessExpiredAndSingleUse`、`TestSignalUsedChallengesPerUser`、`TestSignalPreauthSlotsPerSource`。
+- fraw 信令（`frawwire/signal_admission.go`）：挑战无状态（到期时间 ‖ 随机数 ‖ 本入站随机密钥的 HMAC），发挑战不进任何表；用过的挑战只在用户证明核对通过后记，每用户 1024、全部 65536，用满只拒这个用户。认证之前的请求（读请求体、WebSocket 交换）按来源占名额（全部 1024、同源 8，满了拒），认证通过即归还；拿到名额后认证前的读限 5 秒（HTTP 用 `http.ResponseController.SetReadDeadline`，认证通过时撤掉；WebSocket 的问候与报价用单独的 5 秒上下文，`signalPreauthReadTimeout`，`TestSignalPreauthReadIsBounded`）；建会话与预共享操作另占认证之后的 `inflight`（32）。守卫 `TestSignalChallengeStatelessExpiredAndSingleUse`、`TestSignalUsedChallengesPerUser`、`TestSignalPreauthSlotsPerSource`。
 - fless 非对称（`flesswire/direction_owner.go`）：票据 nonce 留到票据过期（≤30 秒），结束的会话留墓碑到创建后 30.5 分钟，两张表各有每用户上限 512（`directionNoncesPerUser`、`directionRetiredPerUser`，墓碑份额连同在用的会话一起算），用满只拒这个用户；全局 65536 只管内存。守卫 `TestDirectionOwnerPerUserBudgetsRejectOnlyThatUser`。
 - fless 内部链的 `relay` 来自面板下发的入站配置，不是本机运维配置：入口拨 owner 用 `flessAdapter.relayDialer`（`core.PublicDialControl`，只连公网地址），owner 监听在哪个地址不限。守卫 `TestFlessRelayEntryDialsOnlyPublicOwner`；测试里 owner 在回环地址上，由测试清掉 `relayDialer.ControlContext`。
 - Shadowsocks AEAD 分块负载上限 0x3FFF（SIP004），读写两侧共用 `ssChunkLimit`；超长块规范客户端会断连（`shadowsocks_chunk_test.go`）。
