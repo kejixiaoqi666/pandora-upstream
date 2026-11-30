@@ -77,25 +77,12 @@ latest="$(ls -1t "$bk"/pandora-postgres-*.dump.age 2>/dev/null | head -n 1)"
 if [ -n "$latest" ]; then
   age_h=$(( ($(date +%s) - $(stat -c %Y "$latest")) / 3600 ))
   printf '最新：%s（%s 小时前，%s，封条 %s）\n' "${latest##*/}" "$age_h" "$(du -h "$latest" | cut -f1)" "$([ -f "$latest.seal" ] && echo 有 || echo 无)"
-  (( age_h < 30 )) || alert "最新备份已是 $age_h 小时前"
-  [ -f "$latest.seal" ] || alert '最新备份没有封条'
+  (( age_h < 26 )) || alert "超过 26 小时没有新备份（最新一份是 $age_h 小时前）"
 else
-  alert '备份目录里没有加密备份'
+  alert '超过 26 小时没有新备份（备份目录里没有加密备份）'
 fi
 printf '备份目录占用 %s；升级前明文转储 %s 份\n' "$(du -sh "$bk" | cut -f1)" "$(ls -1 "$bk"/pre-upgrade-*.dump 2>/dev/null | wc -l)"
-offsite=''
-[ -f /etc/pandora/backup-webdav.json ] && offsite='WebDAV（backup-webdav.json）'
-hook="$(awk -F= '$1 == "PANDORA_BACKUP_REMOTE_HOOK" {print $2}' /etc/pandora/deploy.env)"
-[ -z "$hook" ] || offsite="${offsite:+$offsite + }远端钩子 $hook"
-if [ -n "$offsite" ]; then
-  echo "异地：$offsite"
-  last="$(journalctl -u pandora-backup --since '-2d' --no-pager -o cat 2>/dev/null | grep -E 'offsite upload OK|webdav backup upload complete' | tail -n 1)"
-  printf '最近一次异地成功：%s\n' "${last:-（2 天内没有）}"
-  [ -n "$last" ] || alert '2 天内没有成功的异地备份'
-else
-  echo '异地：未配置'
-  alert '异地备份没有配置（或被注释停用）'
-fi
+# 备份只报两件事：上次失败、超过 26 小时没有新的。不查异地（用户 2026-11-30 定：不用异地备份）。
 
 sec 磁盘
 df -h / /var/backups/pandora /var/log/pandora 2>/dev/null | awk 'NR == 1 || !seen[$1]++'
