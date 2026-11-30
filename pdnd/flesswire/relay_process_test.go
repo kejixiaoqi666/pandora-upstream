@@ -189,7 +189,7 @@ func TestOwnerRelaySeparateProcessConcurrentMigration(t *testing.T) {
 			Dial: func(context.Context, byte) (net.Conn, error) {
 				left, right := net.Pipe()
 				go func() {
-					_ = entry.Forward(ctx, &relaySourceConn{Conn: right, source: &net.TCPAddr{IP: net.ParseIP("192.0.2.10"), Port: 23456}})
+					_ = entry.Forward(ctx, &relaySourceConn{Conn: right, source: &net.TCPAddr{IP: net.ParseIP("192.0.2.10"), Port: 23456}}, nil)
 				}()
 				return left, nil
 			}})

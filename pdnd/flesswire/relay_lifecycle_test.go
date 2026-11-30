@@ -31,7 +31,7 @@ func TestEntryRelayCloseInterruptsDialAndHandshake(t *testing.T) {
 			source, remote := net.Pipe()
 			defer remote.Close()
 			done := make(chan error, 1)
-			go func() { done <- entry.Forward(t.Context(), source) }()
+			go func() { done <- entry.Forward(t.Context(), source, nil) }()
 			<-started
 			if stage == "handshake" {
 				var b [1]byte

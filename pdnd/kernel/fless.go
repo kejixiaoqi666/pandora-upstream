@@ -56,9 +56,6 @@ type flessAdapter struct {
 const (
 	flessPreauthMax       = 256
 	flessPreauthPerSource = 64
-	// flessRelayAdmitWindow：内部链入口看不到认证结果。入口拨 owner 握手至多 10 秒，owner 对一条
-	// 路径的认证至多 10 秒，过了这段还连着的就是已准入的，到时归还名额。
-	flessRelayAdmitWindow = 20 * time.Second
 )
 
 var _ Adapter = (*flessAdapter)(nil)
@@ -339,9 +336,8 @@ func (a *flessAdapter) handleAccepted(raw net.Conn, carrier string, slot *slotEn
 		return
 	}
 	if a.entryRelay != nil {
-		admitted := time.AfterFunc(flessRelayAdmitWindow, func() { a.preauth.unregister(slot) })
-		defer admitted.Stop()
-		if err := a.entryRelay.Forward(a.ctx, conn); err != nil {
+		// 入口看不到票据：owner 回出准入应答时归还名额，已在收发数据的转交会话不会再被挤掉。
+		if err := a.entryRelay.Forward(a.ctx, conn, func() { a.preauth.unregister(slot) }); err != nil {
 			a.connErr.conn(StageSession, raw, err)
 		}
 		return

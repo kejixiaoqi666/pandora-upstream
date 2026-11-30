@@ -6,9 +6,11 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net"
 	"os"
@@ -156,7 +158,7 @@ func TestFlessRelayEntryDialsOnlyPublicOwner(t *testing.T) {
 		}
 		source, peer := net.Pipe()
 		defer peer.Close()
-		if entry.entryRelay.Forward(ctx, source) == nil {
+		if entry.entryRelay.Forward(ctx, source, nil) == nil {
 			t.Fatal("对端立即关闭，转交不应成功")
 		}
 		select {
@@ -168,6 +170,113 @@ func TestFlessRelayEntryDialsOnlyPublicOwner(t *testing.T) {
 			if allowLocal {
 				t.Fatal("对照组没有建连，测试看不见拨号")
 			}
+		}
+	}
+}
+
+// 内部链入口看不到票据：owner 回出准入应答（{1,0}）时归还认证前名额，同源洪泛挤不掉已在收发数据的转交会话；
+// owner 拒绝（{1,1}）的连接仍占着名额，照样被挤掉（对照组，证明洪泛真能踢人）。
+func TestFlessRelayEntryKeepsAdmittedSessionUnderFlood(t *testing.T) {
+	for _, status := range []byte{0, 1} {
+		ownerConfig, entryConfig := flessRelayPKI(t, "")
+		cert, err := tls.LoadX509KeyPair(ownerConfig["cert_path"].(string), ownerConfig["key_path"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
+			NextProtos: []string{"pandora-fless-owner/1"}, ClientAuth: tls.RequireAnyClientCert})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer owner.Close()
+		go func() {
+			for {
+				conn, err := owner.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					defer conn.Close()
+					// 内部前言 44 字节，方向请求是票据 114 字节加偏移 8 字节
+					if _, err := io.ReadFull(conn, make([]byte, 44+114+8)); err != nil {
+						return
+					}
+					if _, err := conn.Write([]byte{1, status}); err != nil {
+						return
+					}
+					_, _ = io.Copy(conn, conn)
+				}()
+			}
+		}()
+		entryConfig["address"] = owner.Addr().String()
+		raw, _, _ := anyTLSRealityRaw(t, "127.0.0.1:9")
+		raw["wire_version"], raw["carrier"], raw["topology"], raw["scope"], raw["relay"] = 1, "direct", "asymmetric", strings.Repeat("01", 16), entryConfig
+		spec := InboundSpec{Config: core.InboundConfig{Protocol: "fless", Listen: "127.0.0.1", Port: 443, Raw: raw}}
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := newFlessAdapter(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := value.(*flessAdapter)
+		entry.relayDialer.ControlContext = nil // 测试里的 owner 在回环地址上
+		if err := entry.startListeners(t.Context(), spec, AdapterHooks{DataPlane: flessRejectPlane{t}}, []flessListener{{listener: listener, carrier: "direct"}}); err != nil {
+			t.Fatal(err)
+		}
+		defer entry.Close()
+		dial := func() net.Conn {
+			t.Helper()
+			d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.2")}, Timeout: time.Second}
+			conn, err := d.Dial("tcp", listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+			return conn
+		}
+		roundTrip := func(conn net.Conn, payload string) error {
+			_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+			if _, err := conn.Write([]byte(payload)); err != nil {
+				return err
+			}
+			got := make([]byte, len(payload))
+			_, err := io.ReadFull(conn, got)
+			return err
+		}
+		victim := dial()
+		if _, err := victim.Write(make([]byte, 114+8)); err != nil {
+			t.Fatal(err)
+		}
+		_ = victim.SetReadDeadline(time.Now().Add(2 * time.Second))
+		var response [2]byte
+		if _, err := io.ReadFull(victim, response[:]); err != nil || response != [2]byte{1, status} {
+			t.Fatalf("状态 %d：没收到 owner 的应答 %v：%v", status, response, err)
+		}
+		if err := roundTrip(victim, "before"); err != nil {
+			t.Fatalf("状态 %d：洪泛前往返失败：%v", status, err)
+		}
+		for range flessPreauthPerSource {
+			dial()
+		}
+		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			entry.preauth.mu.Lock()
+			held := entry.preauth.all.Len()
+			entry.preauth.mu.Unlock()
+			if held == flessPreauthPerSource {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("状态 %d：洪泛后名额 %d，等不到 %d", status, held, flessPreauthPerSource)
+			}
+		}
+		err = roundTrip(victim, "after")
+		if status == 0 && err != nil {
+			t.Fatalf("已准入的转交会话被同源洪泛挤掉：%v", err)
+		}
+		if status == 1 && err == nil {
+			t.Fatal("对照组：被拒的连接没被洪泛挤掉，测试看不见踢人")
 		}
 	}
 }

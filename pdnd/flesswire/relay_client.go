@@ -7,6 +7,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/aegispanel/nodeagent/internal/streamframe"
 )
 
 // EntryRelay消费已完成REALITY/carrier的连接；内部拨号必须由宿主注入，不自行选owner。
@@ -43,7 +45,9 @@ func NewEntryRelay(parent context.Context, opts EntryRelayOptions) (*EntryRelay,
 }
 
 // Forward持续到物理方向连接结束；不理解用户票据，不拨目标，不保存或改变配对状态。
-func (r *EntryRelay) Forward(request context.Context, source net.Conn) error {
+// admitted 可为 nil；owner 对这条方向连接回出准入应答（见 acceptDirection：拒绝时也回 2 字节，
+// 状态位为 1）时调用一次，宿主借它归还认证前的名额：入口看不到票据，只认这 2 字节。
+func (r *EntryRelay) Forward(request context.Context, source net.Conn, admitted func()) error {
 	if source == nil {
 		return errRelay
 	}
@@ -111,7 +115,10 @@ func (r *EntryRelay) Forward(request context.Context, source net.Conn) error {
 		_ = source.Close()
 		done <- err
 	}()
-	_, readErr := io.Copy(source, conn)
+	readErr := forwardAdmission(source, conn, admitted)
+	if readErr == nil {
+		_, readErr = io.Copy(source, conn)
+	}
 	_ = raw.Close()
 	_ = source.Close()
 	writeErr := <-done
@@ -142,5 +149,20 @@ func (r *EntryRelay) Close() error {
 		}
 	})
 	r.wg.Wait()
+	return nil
+}
+
+// forwardAdmission 把 owner 的头 2 字节（方向握手的应答 {1, 状态}）原样转给客户端；状态为 0（准入）时调 admitted。
+func forwardAdmission(source net.Conn, owner io.Reader, admitted func()) error {
+	var response [2]byte
+	if _, err := io.ReadFull(owner, response[:]); err != nil {
+		return err
+	}
+	if err := streamframe.WriteAll(source, response[:]); err != nil {
+		return err
+	}
+	if response == [2]byte{1, 0} && admitted != nil {
+		admitted()
+	}
 	return nil
 }
