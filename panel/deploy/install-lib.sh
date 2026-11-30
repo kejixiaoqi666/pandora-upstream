@@ -724,18 +724,19 @@ pandora_install_program() {
   install -d -m 0755 "$INSTALL_DIR/pdnd-dist"
   # 清单与签名先删：换成不带签名的包时不能留着上一版的 .sig（面板会显示可升级，节点全回 signature_invalid）
   rm -f -- "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json" "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json.sig"
+  # 面板只把这些文件发给节点下载，从不在本机执行：一律 root 0644；目录收紧到 root 0755（别人改不了节点升级包）。
+  # 旧安装或手工操作留下的宽权限一并收回
   for f in "$root"/pdnd-dist/*; do
     [ -e "$f" ] || continue
-    case "$f" in
-      *.json | *.sig) install -m 0644 "$f" "$INSTALL_DIR/pdnd-dist/" ;;
-      *) install -m 0755 "$f" "$INSTALL_DIR/pdnd-dist/" ;;
-    esac
+    install -m 0644 "$f" "$INSTALL_DIR/pdnd-dist/"
   done
+  chmod 0755 "$INSTALL_DIR/pdnd-dist"
+  find "$INSTALL_DIR/pdnd-dist" -mindepth 1 -maxdepth 1 -type f -exec chmod 0644 {} +
   [ -f "$root/geoip/ip2region_v4.xdb" ] || die "发布目录缺少 geoip/ip2region_v4.xdb"
   install -m 0644 "$root/geoip/ip2region_v4.xdb" "$INSTALL_DIR/geoip/"
   [ -f "$root/deploy/release-artifact.env" ] || die "发布目录缺少 deploy/release-artifact.env"
   install -m 0644 "$root/deploy/release-artifact.env" "$INSTALL_DIR/release.env"
-  pandora_own root:root "$INSTALL_DIR/pdnd-dist" "$INSTALL_DIR/geoip" "$INSTALL_DIR/release.env"
+  pandora_own root:root "$INSTALL_DIR/pdnd-dist" "$INSTALL_DIR"/pdnd-dist/* "$INSTALL_DIR/geoip" "$INSTALL_DIR/release.env"
 }
 
 pandora_install_units() {

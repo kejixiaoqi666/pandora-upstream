@@ -232,6 +232,7 @@ install_tree() {
   rm -rf -- "$INSTALL_DIR/pdnd-dist.new"
   cp -a "$tree/pdnd-dist" "$INSTALL_DIR/pdnd-dist.new" || return 1
   replace_dir "$INSTALL_DIR/pdnd-dist.new" "$INSTALL_DIR/pdnd-dist" || return 1
+  tighten_dist || return 1
   for f in "$INSTALL_DIR"/deploy/*; do
     name="${f##*/}"
     [ -f "$f" ] && [ -f "$tree/deploy/$name" ] || continue
@@ -241,6 +242,15 @@ install_tree() {
     [ -f "$INSTALL_DIR/deploy/$name" ] || install -m 0755 "$tree/deploy/$name" "$INSTALL_DIR/deploy/$name" || return 1
   done
   [ ! -f "$tree/deploy/release-artifact.env" ] || install -m 0644 "$tree/deploy/release-artifact.env" "$INSTALL_DIR/release.env" || return 1
+}
+
+# pdnd-dist 只是给节点下载的文件，面板不在本机执行：目录 root 0755、文件 root 0644，别人改不了节点升级包。
+# 换上新版与回滚换回快照都过这一步，旧安装留下的宽权限（777 之类）随之收回
+tighten_dist() {
+  local d="$INSTALL_DIR/pdnd-dist"
+  chmod 0755 "$d" || return 1
+  find "$d" -mindepth 1 -maxdepth 1 -type f -exec chmod 0644 {} + || return 1
+  [ -n "$SB" ] || chown -R root:root "$d" || return 1
 }
 
 # 目录整体替换：新的先就位再删旧的，中途失败旧的还在
@@ -259,6 +269,7 @@ restore_snapshot() {
   rm -rf -- "$INSTALL_DIR/pdnd-dist.new"
   cp -a "$snap/pdnd-dist" "$INSTALL_DIR/pdnd-dist.new" || return 1
   replace_dir "$INSTALL_DIR/pdnd-dist.new" "$INSTALL_DIR/pdnd-dist" || return 1
+  tighten_dist || return 1
   for f in "$snap"/deploy/*; do
     [ -f "$f" ] || continue
     cp -p "$f" "$INSTALL_DIR/deploy/${f##*/}" || return 1

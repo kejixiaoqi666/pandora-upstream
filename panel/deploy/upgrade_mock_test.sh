@@ -2,7 +2,7 @@
 # upgrade.sh 桩测试：PANDORA_UPGRADE_SANDBOX 下造 /opt/pandora 与 /etc/pandora，PATH 前放假的 systemctl、curl、runuser；
 # 假 pandora 按一个文本文件当 goose_db_version（每行一个已执行的版本），假 psql.sh 读同一个文件。
 # 覆盖：1 正常升级 2 迁移线不符拒绝 3 降级拒绝 4 备份失败不动程序 5 新版不健康自动回滚（退迁移、换回文件）
-#       6 迁移中途失败自动回滚 7 观察窗口里崩溃重启自动回滚 8 手动回滚要确认才退迁移 9 升级前不健康拒绝 10 快照只留 3 个
+#       （1、5 另核 pdnd-dist 收紧到 0755 / 0644）6 迁移中途失败自动回滚 7 观察窗口里崩溃重启自动回滚 8 手动回滚要确认才退迁移 9 升级前不健康拒绝 10 快照只留 3 个
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 UP="$HERE/upgrade.sh"
@@ -102,6 +102,8 @@ reset() {
   cp "$T/v1/deploy/"{bootstrap.sh,configure-app-role.sql,psql.sh,healthcheck.sh} "$SB/opt/pandora/deploy/"
   echo "only-on-host" >"$SB/opt/pandora/deploy/update-geoip.sh"
   cp "$T/v1/pdnd-dist/"* "$SB/opt/pandora/pdnd-dist/"
+  # 旧安装留下的宽权限：升级、回滚之后都要收回
+  chmod 0777 "$SB/opt/pandora/pdnd-dist"; chmod 0666 "$SB/opt/pandora/pdnd-dist/"*
   cp "$T/v1/deploy/release-artifact.env" "$SB/opt/pandora/release.env"
   printf '1\n2\n3\n' >"$T/db"
   touch "$T/running"
@@ -130,6 +132,8 @@ make_tree "$T/v2" v2.0.0 5
 upgrade_to "$T/v2" || fail '1: 正常升级应成功'
 [ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] || fail "1: 程序或迁移不对 bin=$(bin_max) db=$(db_top)"
 [ -f "$SB/opt/pandora/pdnd-dist/manifest-v2.0.0" ] && [ ! -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] || fail '1: pdnd-dist 没整体换掉'
+dist_tight() { [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist")" = 755 ] && ! find "$SB/opt/pandora/pdnd-dist" -type f ! -perm 0644 | grep -q .; }
+dist_tight || fail '1: pdnd-dist 没收紧到 0755 / 0644'
 grep -q 'v2.0.0' "$SB/opt/pandora/deploy/configure-app-role.sql" || fail '1: 收权限脚本没换'
 [ "$(cat "$SB/opt/pandora/deploy/update-geoip.sh")" = only-on-host ] || fail '1: 不在发布包里的主机文件不该动'
 grep -qx 'PANDORA_RELEASE_VERSION=v2.0.0' "$SB/opt/pandora/release.env" || fail '1: release.env 没更新'
@@ -171,6 +175,7 @@ rc=0; upgrade_to "$T/v2" || rc=$?
 [ -f "$SB/opt/pandora/pdnd-dist/manifest-v1.0.0" ] && [ ! -f "$SB/opt/pandora/pdnd-dist/manifest-v2.0.0" ] || fail '5: pdnd-dist 没换回'
 grep -q -- '-- v1.0.0' "$SB/opt/pandora/deploy/configure-app-role.sql" || fail '5: 收权限脚本没换回'
 [ -f "$T/running" ] || fail '5: 回滚后服务应在跑'
+dist_tight || fail '5: 回滚换回的 pdnd-dist 也要收紧'
 grep -q 'grants v1.0.0' "$T/order.log" || fail '5: 回滚后应以旧脚本收权限'
 hist_has 'auto rollback' && hist_has $'auto-rollback\tv2.0.0' || fail '5: 历史没记自动回滚'
 
