@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 )
@@ -62,6 +64,99 @@ func TestPublicDialControlRejectsAfterResolution(t *testing.T) {
 	select {
 	case <-accepted:
 		t.Fatal("回环监听收到了连接")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// 本机网卡上的公网地址（节点自己的公网 IP）拨不得：连过去就是本机。别的公网地址照常放行；
+// 网卡地址表变了，过了缓存期就按新的判断；查地址表失败时沿用上一份。
+func TestPublicDialControlRejectsLocalInterfaceAddrs(t *testing.T) {
+	restore := interfaceAddrs
+	t.Cleanup(func() {
+		interfaceAddrs = restore
+		localAddrs.mu.Lock()
+		localAddrs.at = time.Time{}
+		localAddrs.mu.Unlock()
+	})
+	addrs, fail := []net.Addr{}, false
+	interfaceAddrs = func() ([]net.Addr, error) {
+		if fail {
+			return nil, errors.New("netlink 不可用")
+		}
+		return addrs, nil
+	}
+	expire := func() { localAddrs.mu.Lock(); localAddrs.at = time.Time{}; localAddrs.mu.Unlock() }
+	check := func(target string, want error) {
+		t.Helper()
+		if err := PublicDialControl(context.Background(), "tcp", target, nil); !errors.Is(err, want) {
+			t.Fatalf("%s：%v，应为 %v", target, err, want)
+		}
+	}
+	addrs = []net.Addr{&net.IPNet{IP: net.ParseIP("203.0.113.7"), Mask: net.CIDRMask(24, 32)},
+		&net.IPNet{IP: net.ParseIP("2001:db8::7"), Mask: net.CIDRMask(64, 128)}}
+	expire()
+	check("203.0.113.7:443", ErrLocalTarget)
+	check("[::ffff:203.0.113.7]:443", ErrLocalTarget)
+	check("[2001:db8::7]:443", ErrLocalTarget)
+	check("203.0.113.8:443", nil) // 同网段的别的地址不是本机
+	check("[2001:db8::8]:443", nil)
+	check("127.0.0.1:443", ErrNonPublicTarget)
+	addrs = []net.Addr{&net.IPNet{IP: net.ParseIP("203.0.113.8"), Mask: net.CIDRMask(24, 32)}}
+	check("203.0.113.7:443", ErrLocalTarget) // 缓存期内不重查
+	expire()
+	check("203.0.113.7:443", nil)
+	check("203.0.113.8:443", ErrLocalTarget)
+	fail = true
+	expire()
+	check("203.0.113.8:443", ErrLocalTarget) // 查失败沿用上一份
+}
+
+// 真网卡：把一个 TEST-NET 地址挂到 lo 上，按它拨号不建连。要 root（改本机网卡），CI 不以 root 跑，跳过。
+func TestPublicDialControlRejectsAddrOnRealInterface(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("要 root：往 lo 上加地址")
+	}
+	const addr = "198.51.100.77"
+	if out, err := exec.Command("ip", "addr", "add", addr+"/32", "dev", "lo").CombinedOutput(); err != nil {
+		t.Skipf("加地址失败：%v %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("ip", "addr", "del", addr+"/32", "dev", "lo").Run() })
+	localAddrs.mu.Lock()
+	localAddrs.at = time.Time{}
+	localAddrs.mu.Unlock()
+	listener, err := net.Listen("tcp", addr+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan struct{}, 2)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- struct{}{}
+			_ = conn.Close()
+		}
+	}()
+	// 对照组：不带检查能连上，证明地址确实在本机、测试看得见建连
+	plain, err := net.DialTimeout("tcp", listener.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("对照组连不上：%v", err)
+	}
+	_ = plain.Close()
+	<-accepted
+	d := net.Dialer{ControlContext: PublicDialControl, Timeout: 2 * time.Second}
+	if conn, err := d.Dial("tcp", listener.Addr().String()); err == nil {
+		_ = conn.Close()
+		t.Fatal("本机网卡上的地址连上了")
+	} else if !errors.Is(err, ErrLocalTarget) {
+		t.Fatalf("错误应是 ErrLocalTarget：%v", err)
+	}
+	select {
+	case <-accepted:
+		t.Fatal("监听收到了连接")
 	case <-time.After(200 * time.Millisecond):
 	}
 }

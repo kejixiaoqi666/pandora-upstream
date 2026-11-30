@@ -113,7 +113,7 @@ globs:
 - 内核端口冲突原因 `port_in_use:<端口>/<tcp|udp>:<占用者节点 id 或 other>` 上报时拆成 `reason=port_in_use:<端口>/<L4>`
   与 `reason_node_id`（同一台服务器的节点才写得出 id：入站归属按服务器身份哈希登记）。
 - 在线地址按 (节点, uid) 上报，设备键口径由内核保证（IPv4 按地址、IPv6 按 /64，`core.DeviceKey`）；一条消息至多 5000 条。
-- REALITY 目标站自测（`node/reality_probe*.go`）拨的 dest 来自面板配置，只连公网地址：`net.Dialer.ControlContext = core.PublicDialControl`，DNS 解析后、建连前检查（回环、私网、链路本地、CGNAT 共享地址等都拒），被拒按 `dial_failed` 报。面板下发、节点主动去连的新目标同样走它；用户代理流量的出站不走。守卫 `TestProbeRealityTargetOnlyDialsPublic`、`core/publicdial_test.go`。
+- REALITY 目标站自测（`node/reality_probe*.go`）拨的 dest 来自面板配置，只连公网地址：`net.Dialer.ControlContext = core.PublicDialControl`，DNS 解析后、建连前检查（回环、私网、链路本地、CGNAT 共享地址等都拒；本机网卡上的地址也拒，含节点自己的公网 IP：连过去就是本机，只听 0.0.0.0、只靠云安全组挡外网的服务都连得到；网卡地址表缓存 5 秒，查失败沿用上一份），被拒按 `dial_failed` 报。面板下发、节点主动去连的新目标同样走它；用户代理流量的出站不走。守卫 `TestProbeRealityTargetOnlyDialsPublic`、`core/publicdial_test.go`（`TestPublicDialControlRejectsLocalInterfaceAddrs`；真网卡上的 `TestPublicDialControlRejectsAddrOnRealInterface` 要 root，CI 跳过）。`PublicOrLoopbackDialControl` 不查本机网卡。
 - 数据面里认证不过的连接会被转发过去的目标同样不信任面板（与面板 10-07 的校验同口径）：REALITY 的 dest（TCP 与 xhttp-h3 两路的缺省拨号器，`reality.DestDialControl` = `core.PublicDialControl`）只连公网；回落站点（`probeFallbackDialer`，TCP 透传与 HTTP 反代共用）和 ShadowTLS 握手站点（`shadowTLSDialer`：经数据面拨号看不到套接字，域名先解析、逐个核对，再按核对过的 IP 拨）只连公网或本机回环（`core.PublicOrLoopbackDialControl` / `IsPublicOrLoopbackAddr`）。测试里的 dest 在回环上：kernel 的 `TestMain` 与 subscription-e2e 工具把 `reality.DestDialControl` 置空；守卫 `TestRealityDestDialsOnlyPublic`、`TestProbeFallbackDialsOnlyPublicOrLoopback`、`TestShadowTLSHandshakeDialsOnlyPublicOrLoopback`。
 
 ## 自动申请入站证书（pdnd/certs、node/certs.go、acme_config.go）
