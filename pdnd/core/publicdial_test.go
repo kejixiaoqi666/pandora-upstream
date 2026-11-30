@@ -3,11 +3,13 @@ package core
 import (
 	"context"
 	"errors"
-	"io"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -69,12 +71,12 @@ func TestPublicDialControlRejectsAfterResolution(t *testing.T) {
 	}
 }
 
-// 本机网卡上的公网地址（节点自己的公网 IP）拨不得：连过去就是本机。别的公网地址照常放行；
-// 网卡地址表变了，过了缓存期就按新的判断；查地址表失败时沿用上一份。
+// 本机地址拨不得：网卡上的公网地址（节点自己的公网 IP）与本地路由表里 local 路由接下的前缀（AnyIP），
+// 连过去都是本机。别的公网地址照常放行；地址表变了，过了缓存期就按新的判断；查失败时沿用上一份。
 func TestPublicDialControlRejectsLocalInterfaceAddrs(t *testing.T) {
-	restore := interfaceAddrs
+	restoreAddrs, restoreRoutes := interfaceAddrs, localRoutes
 	t.Cleanup(func() {
-		interfaceAddrs = restore
+		interfaceAddrs, localRoutes = restoreAddrs, restoreRoutes
 		localAddrs.mu.Lock()
 		localAddrs.at = time.Time{}
 		localAddrs.mu.Unlock()
@@ -85,6 +87,14 @@ func TestPublicDialControlRejectsLocalInterfaceAddrs(t *testing.T) {
 			return nil, errors.New("netlink 不可用")
 		}
 		return addrs, nil
+	}
+	var routes []netip.Prefix
+	routeFail := false
+	localRoutes = func() ([]netip.Prefix, error) {
+		if routeFail {
+			return nil, errors.New("路由表读不到")
+		}
+		return routes, nil
 	}
 	expire := func() { localAddrs.mu.Lock(); localAddrs.at = time.Time{}; localAddrs.mu.Unlock() }
 	check := func(target string, want error) {
@@ -110,6 +120,22 @@ func TestPublicDialControlRejectsLocalInterfaceAddrs(t *testing.T) {
 	fail = true
 	expire()
 	check("203.0.113.8:443", ErrLocalTarget) // 查失败沿用上一份
+	fail = false
+	routes = []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("2001:db8:5::/64"),
+		netip.MustParsePrefix("192.0.2.9/32")}
+	expire()
+	check("198.51.100.55:443", ErrLocalTarget) // AnyIP 整段，不在网卡上
+	check("[::ffff:198.51.100.55]:443", ErrLocalTarget)
+	check("[2001:db8:5::55]:443", ErrLocalTarget)
+	check("192.0.2.9:443", ErrLocalTarget) // 主机路由进精确集合
+	check("192.0.2.10:443", nil)
+	check("198.51.101.1:443", nil)
+	check("[2001:db8:6::1]:443", nil)
+	check("203.0.113.8:443", ErrLocalTarget)
+	routeFail, routes = true, nil
+	expire()
+	check("[2001:db8:5::55]:443", ErrLocalTarget) // 路由表读不到也整份沿用上一份
+	check("203.0.113.8:443", ErrLocalTarget)
 }
 
 // 真网卡：把一个 TEST-NET 地址挂到 lo 上，按它拨号不建连。要 root（改本机网卡），CI 不以 root 跑，跳过。
@@ -162,9 +188,10 @@ func TestPublicDialControlRejectsAddrOnRealInterface(t *testing.T) {
 	}
 }
 
-// 连后核对（不用 root）：回环上本端与对端同一个 IP 就是连到了本机，拨号报 ErrLocalTarget、连接被关；
-// 对照组本端绑 127.0.0.2、对端 127.0.0.1，两个 IP 不同，照常连上，证明核对的是「同一个 IP」而不是「回环」。
-func TestDialNotSelfRejectsSameLocalAndRemoteIP(t *testing.T) {
+// 连后核对（不用 root）：本端与对端同一个 IP（127.0.0.1 → 127.0.0.1），以及本端是回环、对端是另一个 IP
+// （127.0.0.2 → 127.0.0.1），都是连到了本机：拨号报 ErrLocalTarget，连接带 RST 关掉（对端读到 reset，不是 EOF，
+// 节点这边不留 TIME_WAIT）。本端不是回环、也不等于对端的放行路径在要 root 的 TestDialPublicRejectsLocalRoutes 里（C）。
+func TestDialNotSelfRejectsLoopbackOrSameIP(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -183,66 +210,122 @@ func TestDialNotSelfRejectsSameLocalAndRemoteIP(t *testing.T) {
 			_ = conn.Close()
 		}
 	}()
-	ctx := context.Background()
-	if conn, err := dialNotSelf(ctx, net.Dialer{Timeout: 2 * time.Second}, "tcp", listener.Addr().String()); err == nil {
-		_ = conn.Close()
-		t.Fatal("本端与对端同一个 IP 却连上了")
-	} else if !errors.Is(err, ErrLocalTarget) {
-		t.Fatalf("错误应是 ErrLocalTarget：%v", err)
-	}
-	if err := <-got; !errors.Is(err, io.EOF) {
-		t.Fatalf("被拒的连接应当场关掉（对端读到 EOF）：%v", err)
-	}
-	other := net.Dialer{Timeout: 2 * time.Second, LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 2)}}
-	conn, err := dialNotSelf(ctx, other, "tcp", listener.Addr().String())
-	if err != nil {
-		t.Fatalf("对照组（127.0.0.2 → 127.0.0.1）应连上：%v", err)
-	}
-	_, _ = conn.Write([]byte{1})
-	_ = conn.Close()
-	if err := <-got; err != nil {
-		t.Fatalf("对照组的连接应收到数据：%v", err)
+	for _, source := range []net.IP{nil, net.IPv4(127, 0, 0, 2)} {
+		d := net.Dialer{Timeout: 2 * time.Second}
+		if source != nil {
+			d.LocalAddr = &net.TCPAddr{IP: source}
+		}
+		if conn, err := dialNotSelf(context.Background(), d, "tcp", listener.Addr().String()); err == nil {
+			_ = conn.Close()
+			t.Fatalf("本端 %v 连上了本机", source)
+		} else if !errors.Is(err, ErrLocalTarget) {
+			t.Fatalf("本端 %v：错误应是 ErrLocalTarget：%v", source, err)
+		}
+		if err := <-got; !errors.Is(err, syscall.ECONNRESET) {
+			t.Fatalf("本端 %v：被拒的连接应带 RST 关掉（对端读到 reset）：%v", source, err)
+		}
 	}
 }
 
-// local 路由（AnyIP）接下的地址不在网卡地址表里，预检放行（对照组），DialPublic 连后核对拦下。要 root。
-func TestDialPublicRejectsLocalRoute(t *testing.T) {
+// local 路由（AnyIP）接下的地址都不在网卡上，四种配法（审查第四轮实测的 A–D）。要 root，CI 跳过。
+// 每种都核对：DialPublic 拒，本机服务收不到建连（预检读路由表就拒了）；不带检查确实连到本机（看本端地址，
+// 证明场景成立）；只有连后核对时，A、B、D 拒，C 认不出（IPv6 从别的网卡上的全局地址选源地址）。
+func TestDialPublicRejectsLocalRoutes(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("要 root：加 local 路由")
+		t.Skip("要 root：加 local 路由与 dummy 网卡")
 	}
-	const addr = "198.51.100.78"
-	if out, err := exec.Command("ip", "route", "add", "local", addr+"/32", "dev", "lo").CombinedOutput(); err != nil {
-		t.Skipf("加 local 路由失败：%v %s", err, out)
-	}
-	t.Cleanup(func() { _ = exec.Command("ip", "route", "del", "local", addr+"/32", "dev", "lo").Run() })
-	localAddrs.mu.Lock()
-	localAddrs.at = time.Time{}
-	localAddrs.mu.Unlock()
-	listener, err := net.Listen("tcp", addr+":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			_ = conn.Close()
+	ip := func(args ...string) error {
+		if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil {
+			return fmt.Errorf("ip %v：%v %s", args, err, out)
 		}
-	}()
-	// 对照组：只有预检时连得上，证明这个地址不在网卡地址表里、预检挡不住
-	pre := net.Dialer{ControlContext: PublicDialControl, Timeout: 2 * time.Second}
-	plain, err := pre.Dial("tcp", listener.Addr().String())
-	if err != nil {
-		t.Fatalf("对照组（只有预检）应连上：%v", err)
+		return nil
 	}
-	_ = plain.Close()
-	if conn, err := DialPublic(context.Background(), net.Dialer{Timeout: 2 * time.Second}, "tcp", listener.Addr().String()); err == nil {
-		_ = conn.Close()
-		t.Fatal("local 路由接下的地址连上了")
-	} else if !errors.Is(err, ErrLocalTarget) {
-		t.Fatalf("错误应是 ErrLocalTarget：%v", err)
+	const v4Route, v6Route, v6Other = "198.51.100.0/24", "2001:db8:5::/64", "2001:db8:9::1"
+	cases := []struct {
+		name, target, wantLocal string // wantLocal：不带检查时内核选的本端 IP
+		setup                   [][]string
+		postCheck               bool // 只有连后核对能不能拒
+	}{
+		{"A IPv4 local 路由", "198.51.100.55", "198.51.100.55",
+			[][]string{{"route", "add", "local", v4Route, "dev", "lo"}}, true},
+		{"B IPv4 local 路由带 src 127.0.0.1", "198.51.100.55", "127.0.0.1",
+			[][]string{{"route", "add", "local", v4Route, "dev", "lo", "src", "127.0.0.1"}}, true},
+		{"C IPv6 local 路由，别的网卡上有全局地址", "2001:db8:5::55", v6Other, [][]string{
+			{"link", "add", "pdndt0", "type", "dummy"}, {"link", "set", "pdndt0", "up"},
+			{"-6", "addr", "add", v6Other + "/128", "dev", "pdndt0", "nodad"},
+			{"-6", "route", "add", "local", v6Route, "dev", "lo"}}, false},
+		{"D IPv6 local 路由，别的网卡上没有全局地址", "2001:db8:5::55", "::1",
+			[][]string{{"-6", "route", "add", "local", v6Route, "dev", "lo"}}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(func() {
+				_ = ip("route", "del", "local", v4Route, "dev", "lo")
+				_ = ip("-6", "route", "del", "local", v6Route, "dev", "lo")
+				_ = ip("link", "del", "pdndt0")
+				localAddrs.mu.Lock()
+				localAddrs.at = time.Time{}
+				localAddrs.mu.Unlock()
+			})
+			for _, args := range tc.setup {
+				if err := ip(args...); err != nil {
+					t.Skip(err)
+				}
+			}
+			localAddrs.mu.Lock()
+			localAddrs.at = time.Time{}
+			localAddrs.mu.Unlock()
+			listener, err := net.Listen("tcp", "[::]:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			var accepted atomic.Int32
+			go func() {
+				for {
+					conn, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					accepted.Add(1)
+					_ = conn.Close()
+				}
+			}()
+			_, port, _ := net.SplitHostPort(listener.Addr().String())
+			target := net.JoinHostPort(tc.target, port)
+			// 先拨 DialPublic：这时还没有别的建连，本机服务收到的都是它带来的
+			if conn, err := DialPublic(context.Background(), net.Dialer{Timeout: 2 * time.Second}, "tcp", target); err == nil {
+				_ = conn.Close()
+				t.Error("DialPublic 连上了本机")
+			} else if !errors.Is(err, ErrLocalTarget) {
+				t.Errorf("DialPublic 的错误应是 ErrLocalTarget：%v", err)
+			}
+			time.Sleep(200 * time.Millisecond)
+			if n := accepted.Load(); n != 0 {
+				t.Errorf("预检就该拒，本机服务却收到了 %d 次建连", n)
+			}
+			if err := PublicDialControl(context.Background(), "tcp", target, nil); !errors.Is(err, ErrLocalTarget) {
+				t.Errorf("预检应按本地路由拒：%v", err)
+			}
+			plain, err := net.DialTimeout("tcp", target, 2*time.Second)
+			if err != nil {
+				t.Fatalf("不带检查连不上，场景不成立：%v", err)
+			}
+			local := addrIP(plain.LocalAddr())
+			_ = plain.Close()
+			if local.String() != tc.wantLocal {
+				t.Fatalf("本端是 %v 不是 %s，本机网络和这个场景对不上", local, tc.wantLocal)
+			}
+			conn, err := dialNotSelf(context.Background(), net.Dialer{Timeout: 2 * time.Second}, "tcp", target)
+			switch {
+			case tc.postCheck && !errors.Is(err, ErrLocalTarget):
+				t.Errorf("只有连后核对时应拒（本端 %v）：%v", local, err)
+			case !tc.postCheck && err != nil:
+				t.Errorf("对照：连后核对认不出 IPv6 从别的网卡选的源地址，应连上：%v", err)
+			}
+			if conn != nil {
+				_ = conn.Close()
+			}
+		})
 	}
 }
