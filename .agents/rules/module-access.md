@@ -5,7 +5,19 @@ globs:
 
 # 访问留证模块（access）
 
+## 开关
 - 总开关是降级开关 `security.access_evidence`（`service/switch.go`）：迁移 00180 新装种为关，升级时近 35 天有节点上报过的种为开。`Enabled` 返回 `(bool, error)`，没接开关读取端按关。
 - 读开关出错不猜：`IngestAccess` 返回错误（会话不回 ack，节点稍后重发）；`EvaluateHealth`、`CurrentIssues` 返回错误；只有 node 建流协商（`AccessEnabled`）按「声明 access_v1」处理并记 Warn，因为每一份上报进来时还会再判一次。
 - 开关关着：`IngestAccess` 收到就丢、照样回 ack（日志 Debug）；健康告警与系统状态都不评（节点本就不报，「很久没上报」不是故障）；已入库的行照常按保留期清理、照常能查。
-- 开关切换生效靠 node 重连：settings 的 `SetSwitch` 在值真的变了时提交后通知 `SwitchChangeListener`（app 的 `accessSwitchListener`），node 的 `RenegotiateAccess` 让声明结果对不上的会话错开重连。重连只断控制流，节点内核照常服务用户。
+- 开关切换生效靠 node 重连：settings 的 `SetSwitch` 在值真的变了时提交后通知 `SwitchChangeListener`（app 的 `accessSwitchListener`），node 的 `RenegotiateAccess` 让声明结果对不上的会话错开重连。重连只断控制流，节点内核照常服务用户。开关只管面板收不收、存不存；节点本机记不记由节点的 `access.json` 定。
+
+## 属主与入口
+- 属主表：`access_windows`（窗口登记，只为去重）、`access_daily`（热表，逐行日汇总）、`access_packed_daily`（旧日打包块）、`access_relay_daily`（自家中转 IP 日汇总）、`access_gaps`（缺口说明）、`access_origins`（（服务器, 入站）字典）、`access_status`（每台服务器最近一份的记录器计数）。行按订阅的 `node_uid` 记，不存用户 id。
+- 没有 HTTP 入口：写只经 node 会话调 `IngestAccess`（`nodeSvc.UseAccess`）；读只经 identity 的 `OpsNodeAccess` 端口（`ListDaily`）与 report 的系统状态（app 的 `reportAccess` → `CurrentIssues`）。服务器名经 `ServerNamer`（node），告警经 `AlertSender`（notify），自家地址经 security 的 `OwnAddrs`，都是可选端口。
+- 入账幂等（`service/service.go`）：节点按不可信处理，结构不合规整份回 `ErrReportInvalid`（不入账、不必重发）。一份至多 64 个窗口、20000 个桶，窗口 ≤2 小时，结束时间不早于 35 天前（`maxAge`，与窗口登记保留期同值）、不晚于面板时钟 10 分钟；每窗缺口原因至多 16 种，多的并进 `other`。`InsertWindow` 按（服务器, 窗口起止）登记，已登记的整窗跳过；新窗口的桶在同一事务里累加进日汇总，按窗口结束前一纳秒所在的 UTC 日归档。字典号连不上就整笔失败让节点重发，不悄悄丢行。
+- 自家中转合并（`service/relay.go`）：同一份上报里服务了 ≥20 个账号的来源、加上登记的自家服务器与「自己的机器」网段，来源换成占位 `0.0.0.0` 并进同一行，中转 IP 另记 `access_relay_daily`；登记查询在事务外、带进程内缓存，查询出错按「都不是」处理。
+
+## 打包与保留期
+- 旧日打包（`PackOld`，任务 `access:pack` 每天 04:12，`service/pack.go`、`pack_run.go`）：最近 `PackHotDays`（3 天，UTC，含今天）保持逐行，更早的按（账号, 日）每单元一个事务：`TakeDaily` 删出原行 → 与已有块合并 → 编码 → `verifyPack` 逐字段比对 → 写块，任一步失败整单元回滚。块格式带版本字节、无损；分钟列表的合并与库函数 `access_minutes_union`（00141）同口径，改一边要改另一边。迟到的旧窗口先落热表，下一轮并进块。
+- 保留期（`service/retention.go`，任务 `retention:access` 每天 03:52，每表每轮最多 200 批 × 5000 行）：窗口登记 35 天（不能短于节点本地缺省的 30 天，`pdnd/access/config.go` 的 `DefaultRetentionDays`），日汇总、打包块、中转日汇总、缺口 90 天。`access_origins`、`access_status` 不清。彻底清除用户时由 `purge_user_data` 按他的 `node_uid` 删日汇总与打包块（00179）。
+- 健康告警（`EvaluateHealth`，任务 `access:health` 每 10 分钟）：只看 `access_status`，某台服务器 6 小时没上报或记不全就提醒，超过 7 天没上报当作已下线不再提醒；告警键在同一次事件里稳定，重复评估不重发。

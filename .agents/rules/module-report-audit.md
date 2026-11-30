@@ -39,11 +39,11 @@ globs:
 
 ## audit 写入与表
 
-- **动作代号与前端中文名对照**：守卫 `service/actions_frontend_test.go` 的 `TestAuditActionsMatchFrontend`——`service/actions_scan_test.go` 用 go/ast 扫 `panel/internal` 全部非测试文件里写进 audit `Event.Action` 的代号（字面量、本包或别包常量、包装函数参数如 `nodeAudit(ctx, "node.create", …)`、局部变量、结构体字段如 order 的 `AuditAction`），与前端 `screens/security/logic.ts` 的 `ACTION_NAMES` 双向比对（前端多出的只许 `frontendOnlyActions` 里的访问日志伪动作 `subscription.fetch`）。**加、改名、删审计动作要同改前端表**；守卫解析不了的写法（多返回值赋给动作变量、从 map 或函数返回值取动作）直接判红，改成常量 / 字面量，或扩展扫描器。
+- **动作代号与前端中文名对照**：守卫 `service/actions_frontend_test.go` 的 `TestAuditActionsMatchFrontend`——`service/actions_scan_test.go` 用 go/ast 扫 `panel/internal` 全部非测试文件里写进 audit `Event.Action` 的代号（字面量、本包或别包常量、包装函数参数如 `nodeAudit(ctx, "node.create", …)`、局部变量、结构体字段如 order 的 `AuditAction`），与前端 `screens/security/logic.ts` 的 `ACTION_NAMES` 双向比对（前端多出的只许 `frontendOnlyActions` 里的：访问日志伪动作 `subscription.fetch`、防御中心的 `guard.site` / `guard.subscription`，以及已停写、只为显示存量行留着的历史动作）。**加、改名、删审计动作要同改前端表**；守卫解析不了的写法（多返回值赋给动作变量、从 map 或函数返回值取动作）直接判红，改成常量 / 字面量，或扩展扫描器。
 - 业务模块只经 `panel/internal/module/audit/service` 的 `Service.Write`（→ `repo.Insert`）写 `audit_events`；无哈希链（设计见 `docs/architecture.md` §1 决定 12）。
 - 表只追加：`panel/db/migrations/00003_audit.sql` 的 `audit_events_append_only`；清理只走 `purge_audit_events`，worker 任务 `retention:audit`（`audit/task/task.go`，保留 400 天）。
 - `Event.Data` 不放秘密；`ActorID` 与 ctx 登录主体不一致直接报错，操作对象放 `ResourceID` / `Data`（`service/service.go`）。
-- ctx 有主体时一律记主体；`auth_context` 在 `RecentlyReauthed` 时为 `reauth`（`actorFromPrincipal`）。
+- ctx 有主体时一律记主体；有会话 ID 时 `auth_context` 记 `session`（`actorFromPrincipal`）。迁移 00003 的 CHECK 还收另一个取值，那是后台取消重新验证身份之前写下的存量行，前端照旧显示，不要从 CHECK 和前端删掉。
 
 ## 来源 IP：哈希、密文、AAD
 
@@ -61,7 +61,7 @@ globs:
 - 访问明细 `AccessEvents`（`service/ops.go`、`repo/ops.go`）：`FilterActors` 时只看 `ActorIDs` 这些操作者；再带 `TargetActions` 时这些动作另按对象匹配（`resource_type = 'user' AND resource_id = ANY(ActorIDs)`，identity 用它把匿名的 `user.login_failed` 挂到被试账号上）；行里带 `ResourceType`（没有为空串）与 `ResourceID`。守卫 `service/ops_pg_test.go` 的 `TestAccessEventsTargetActionsPG`。
 - 自由文本列（邮箱、标签、reason 等）过 `csvSafe`；对外复用 `CSVSafe`（identity 用户导出）。单测 `service/csv_test.go` 的 `TestCsvSafe`。
 - `RecordSourceIPView` → `security.source_ip_viewed` 只给溯源总览「显示」明文 IP 用（`data.view` = `ViewTrace`，见下一节）。访问日志、聚类列表、用户画像的读取不记（用户 10-21 定）。
-- 路由：`audit/handler/handler.go` 导出要 `k.RecentReauth`。
+- 路由：`audit/handler/handler.go` 的列表、导出、用户时间线都只挂 `RequireAuth`；导出本身写一条 `audit.export`。
 
 ## audit 给 report 的读模型
 

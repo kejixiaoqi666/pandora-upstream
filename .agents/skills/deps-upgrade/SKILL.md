@@ -82,7 +82,7 @@ GOTOOLCHAIN=go<新版本> go test ...    # 升级后
 | 防探测回落：`kernel/probe_fallback.go`（x/net 的 `http2.Server.ServeConn`，理由见代码注释；升 Go 1.27 时 ServeConn 改由 net/http 实现，到时重采 HTTP/2 指纹再看能不能换掉）、`probe_fallback_http.go`（`httputil.ReverseProxy`） | 回落站点的 HTTP/1.1、HTTP/2 响应形状 | 同一文件里的其余测试：Reality / TLS / Trojan 回落、`TestParseProbeFallback` |
 | ShadowTLS 诱饵中继 | TLS 记录层与超时 | `internal/nativewire/shadowtls/service_test.go` |
 | REALITY over QUIC / H3 | `internal/reality` 与 `internal/realityquic` 对标准库 crypto 的引用 | `kernel` 的 `TestNativeRealityH3RoundTrip`、`cmd/pandora-h3-probe` 的 `TestProcessProbeRoundTrip` |
-| gRPC 与 XHTTP 服务端：`kernel/grpc_stream.go`、`kernel/xhttp_server.go`（`inboundH2Protocols`：TLS 上 h2、明文与 REALITY 上 prior knowledge） | net/http 的 HTTP/2 与明文 HTTP/2 分派（非 `*tls.Conn` 且没有返回 `tls.ConnectionState` 的 `ConnectionState()` 方法才走明文 h2） | `-tags interop` 的 Xray XHTTP 测试 |
+| gRPC 与 XHTTP 服务端：`kernel/transport/httpstream/grpc.go`、`kernel/transport/xhttp/server.go`、`kernel/native_transport_server.go`（`inboundH2Protocols`：TLS 上 h2、明文与 REALITY 上 prior knowledge） | net/http 的 HTTP/2 与明文 HTTP/2 分派（非 `*tls.Conn` 且没有返回 `tls.ConnectionState` 的 `ConnectionState()` 方法才走明文 h2） | `-tags interop` 的 Xray XHTTP 测试 |
 | 面板 SSE 推送：`panel/internal/pkg/realtime/sse.go` | net/http | panel 全量单测与 CI 的 PG 用例（panel-newstack 的 test job） |
 
 **本地命令**（在 `pdnd/` 下；不要和 `npm ci` 并发；比基线时前面加 `GOTOOLCHAIN=go<版本>`）：

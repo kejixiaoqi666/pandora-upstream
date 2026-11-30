@@ -26,16 +26,15 @@
 | 节点 | node 模块的 `nodes` | 一个入站（协议 + 端口），不是一台机器。一台服务器上可以有多个节点 |
 | 服务器 | node 模块的 `servers`（身份在 `server_identities`） | 跑节点端 pdnd 的那台机器，一台一个身份、一条会话 |
 | 节点端 | `pdnd/`（发布物 `pandora-native`），数据面 NativeCore（`pdnd/kernel/`） | 文档里也叫 pdnd。代码目录 `pdnd/panel/` 是节点端里「连面板」的那一层，不是面板 |
-| 节点池（套餐页叫「线路」） | node 模块的 `node_pools`；套餐绑池是 catalog 的 `plan_node_pools` | 同一个东西两种叫法：节点页叫「节点池」，套餐页那一栏叫「线路」 |
-| 权限组 | 本仓库没有 | Xboard 的叫法。本仓库里「谁能用哪些节点」由节点池加用户组决定（池可以限定用户组，`node_pool_user_groups`），别把「权限组」当成本仓库的对象 |
-| 用户组 | identity 模块的 `user_groups` | 给用户分组，被节点池、套餐的可见范围（`plan_visible_groups`）、优惠券引用。和后台权限无关：后台不分权限，登录的管理员什么都能做 |
+| 权限组（旧称节点池） | node 模块的 `node_pools`；套餐绑定是 catalog 的 `plan_node_pools`；池限定用户组是 `node_pool_user_groups` | 节点归进权限组，套餐绑定权限组，买了套餐的用户才拿到组里的节点。界面上节点页、套餐页都叫「权限组」（照 Xboard），代码叫 pool。原来界面叫「节点池」，套餐页那一栏叫「线路」，新写的说明一律叫权限组 |
+| 用户组 | identity 模块的 `user_groups` | 给用户分组，被权限组、套餐的可见范围（`plan_visible_groups`）、优惠券引用。和后台权限无关：后台不分权限，登录的管理员什么都能做 |
 | 管理员 | auth 模块的 `admins` | 管理员名单。管理员和用户不是同一张表 |
 | 路由组、路由 | node 模块的 `route_groups`、`node_routes`、`node_outbounds` | 节点出站的分流规则（节点出口再走哪），不是用户端的线路 |
 | 中转 | node 模块的 `node_relays` | 给用户换一个入口（名称、地址、端口），只出现在订阅里。和「自定义出站链式转发」（`node_outbounds`，改节点的出口）是两回事 |
-| Webhook 钩子 | plugin 模块的 `plugin_hooks`、`plugin_hook_deliveries`；事件口 `panel/internal/pkg/pluginevents` | 界面叫 Webhook，代码叫 plugin |
+| Webhook | webhook 模块（`panel/internal/module/webhook`，原 plugin 模块）；表 `plugin_hooks`、`plugin_hook_deliveries`；事件口 `panel/internal/pkg/webhookevents` | 界面和模块都叫 Webhook。表名、任务名（`plugin:dispatch`、`retention:plugin`）、接口路径 `/v1/plugin-hooks`、审计代号 `plugin.hook.*` 沿用旧名 plugin，不改 |
 | 余额、钱包 | ledger 模块，科目 `user_balance` | 用户端叫「钱包」，余额是账本科目的缓存，变动只走账本分录 |
 | 佣金 | commission 模块 | 邀请返利。可提现佣金和余额是两个科目，转余额要记一笔分录 |
-| 内容与外观 | content（内容页、知识库）、appearance（主题、插槽 `site_slots`） | 后台一个菜单，背后两个模块 |
+| 公告与知识库；设置 › 主题与插槽 | content（公告、知识库）、appearance（主题、插槽 `site_slots`） | 11-10 起后台分在两处：「公告与知识库」菜单，和「设置」下的「站点」「主题与插槽」页签（页面代码都在 `admin/screens/content/`） |
 
 ## 前端与设计
 
@@ -54,4 +53,3 @@
 | 操作三档 | — | 普通（直接执行）、可撤销（执行后给「撤销」）、不可撤销（长按确认） |
 | 长按确认、危险确认弹窗 | 待落地（D2）：`HoldButton`、`DangerConfirm` | 只给不可撤销的操作用，按住 1.2 秒。现有的 `ConfirmModal` 是点一下的普通确认，以后按三档逐个换掉 |
 | 预检 | 待落地（C2）：各对象的删除预检接口 | 删除前列出这次删除的影响和风险，弹窗只显示真有的风险 |
-| 重认证 | 现有 `admin/ReauthDialog.tsx`、`admin/reauth.ts`（待删） | 后台敏感操作前重新输密码。11-30 定为彻底删除，新代码不要接 |

@@ -7,7 +7,7 @@ globs:
 
 # 面板前端：组件库与设计令牌
 
-- 设计稿 `设计规范.dc.html` 是唯一依据：颜色、字号、间距、圆角、控件高度都先落成令牌，组件（CSS Modules）只引用令牌，不写色值
+- 设计规范的唯一依据是 `src/styles/design-tokens.ts`（用户端样稿 `dev/prototype/customer-v5.html`、后台样稿 `dev/prototype/admin-v4.html` 落成的令牌）：颜色、字号、间距、圆角、控件高度都先落成令牌，组件（CSS Modules）只引用令牌，不写色值
 - 两个入口的差异（用户端用森林绿、后台保持墨色中性，控件高度、圆角、字号、输入框边框 `--control-border-width` / `--control-bg`、浮层 `--popover-border` / `--popover-shadow`、字段标签 `--label-*` 等）全部来自 `styles/roles.css` 的同名角色令牌，按 `<html data-app>` 切换；角色令牌与 `design-tokens.ts` 的 `ROLE_TOKENS` 同源，两个入口的键必须相同
   - 组件里不写 admin / customer 分支
   - 确实需要入口选择器时用 `:root[data-app='…']`。现有一处：`Toast.module.css` 的用户端窄屏上移（Button 的后台选择器已在 av4 换成角色令牌）
@@ -38,9 +38,8 @@ globs:
 - 上面两个 Go 测试用正则逐行解析 `design-tokens.ts` 里 `c('组', '--名', '浅', '深', '用途'),` 这种写法，并期望正好 48 个。改写法或改个数要同步改 Go 那边的解析
 - `COLOR_TOKENS` 同时是用户端主题覆盖的白名单（`customer/appearance.ts` 的 `THEMEABLE_TOKENS`）和后台主题编辑器的键集。主题只覆盖颜色：字号、间距、圆角不进白名单，以免换主题让排版走样
 - `styles/index.css` 的 @import 顺序是 字体 → 令牌 → 角色 → 基础，角色令牌引用前面的令牌
-- 字体只用 `styles/fonts/` 里随包自带的 woff2，不走 Google Fonts。守卫：`tests/tokens.test.ts` 的 "every @font-face source is a bundled file" 与 "every display @font-face source…"
-  - Geist（`fonts.css`，两个入口）：后台正文与等宽
-  - 用户端展示字体（`display-fonts.css`，只由 `customer/main.tsx` 引入）：Courier Prime 400/700（`--font-display`：大号数字、金额、Logo）与 Noto Serif SC 900（`--font-serif`：档位名）。档位名是任意中文，Noto Serif SC 照 fontsource 分成 101 片 unicode-range，浏览器只下载用到的片；都是 OFL，许可证随文件放
-  - 正文字体走角色令牌 `--font-ui`：用户端是系统字体栈 `--font-system`（样稿 v5），后台是 Geist `--font-sans`
+- 字体只用 `styles/fonts/` 里随包自带的 woff2（Geist 与 Geist Mono 的 latin、latin-ext 两个子集，`fonts.css`，OFL 许可证随文件放），不走 Google Fonts。守卫：`tests/tokens.test.ts` 的 "every @font-face source is a bundled file"
+  - 用户端的展示字体（Courier Prime、Noto Serif SC）已删，不加回来；数字、金额、档位名都用正文字体
+  - 正文字体走角色令牌 `--font-ui`（`roles.css`）：用户端现在是系统字体栈 `--font-system`，后台是 Geist 加系统中文字体 `--font-sans`；两端统一成 `--font-sans` 归 D1
 - 外框与组件只用 960 与 640 两个断点，写作 `max-width: 959px` / `639px`
 - 令牌与组件的验收在 showcase 里做（`npm run dev:showcase`，只存在于 dev）

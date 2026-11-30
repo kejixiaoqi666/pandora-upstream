@@ -13,21 +13,18 @@ globs:
   - 形状、错误码、`fields` 键名、中文文案都照 `panel/internal/module/*/handler` 的 Go 处理器与 DTO 写
   - 只有 Go 带 omitempty 的字段才可以缺席
   - 不要为了让页面好写而偏离 Go
-- 后台不分权限，所有 admin 路由只要登录；写接口按 Go 中间件的顺序调用 `types.ts` 里的两个守卫：
-  - `requireReauth`：回 403 `reauth_required`，不消耗幂等键
-  - `idempotent(scope, run)`：scope 照 Go 路由上的幂等 scope 写
-  - 守卫测试：`tests/mock-api.test.ts` 的 "checks reauth before the idempotency key…"、"rejects with reauth_required before touching the idempotency key…"
+- 后台不分权限，所有 admin 路由只要登录；Go 路由挂了幂等的写接口用 `types.ts` 的 `idempotent(scope, run)`，scope 照 Go 路由上的幂等 scope 写。后台没有再输一次口令的步骤，假后端也不模拟
 - `idempotent` 与 Go 中间件一致：只重放 2xx，非 2xx 的同键同请求会重新执行。所以 `run` 里先校验，回 4xx 之前不要改任何状态
 - 带 raw 的结果（CSV 等）重放时只回 `Content-Type` 与 `Cache-Control`，与后端一致；只在首次响应里带的头放进 `MockRaw.headers`
 - 请求体照 Go 的 `DisallowUnknownFields` 拒绝多余字段，各模块已有现成的 `unknownField` / `readStrict` 辅助，前端字段拼错时能在这里暴露
 - 后台的 `admin.writes` 只读门挂在整棵 `/v1` 上、先于认证。豁免表 `ADMIN_WRITE_ALLOWLIST`（`dev/mock-api.ts`）与 Go `panel/internal/module/settings/handler/middleware.go` 的 `adminWriteAllowlist` 逐条相同，守卫是同目录的 `TestAdminWriteAllowlistMatchesMock`
 - 路由按 `ADMIN_MODULES` / `CUSTOMER_MODULES` 的登记顺序、模块内按键的顺序匹配，先匹配先得（`types.ts` 的 `findRoute`）。字面段路由要排在同形的 `:param` 路由之前，例如 `admin/tickets.ts` 的 `GET /v1/tickets/assignees` 在 `:id` 之前
 - 跨模块的数据只有一份，各有属主：
-  - 属主：用户与订阅归 `admin/users.ts`（`userStore`），订单归 `admin/billing-store.ts`，节点池与出站归 `admin/nodes-infra.ts`
+  - 属主：用户与订阅归 `admin/users.ts`（`userStore`），订单归 `admin/billing-store.ts`，权限组与出站归 `admin/nodes-infra.ts`
   - 被依赖的一方要反过来取数时，经 `setOrderSource` / `setPoolSource` / `setDanglingSource` / `setProfileSource`（用户画像由 `admin/security.ts` 登记）登记，不要反向 import（会成环），也不要复制种子
-  - 页面上「同口径」的数字靠这份共享数据成立：仪表盘的超时未支付 = 订单页待支付筛选（`stalePendingCount`），按池在线数 = 节点池列表（`activeNodesInPool`）
+  - 页面上「同口径」的数字靠这份共享数据成立：仪表盘的超时未支付 = 订单页待支付筛选（`stalePendingCount`），按池在线数 = 权限组列表（`activeNodesInPool`）
   - 套餐绑池的 `deliverable_nodes` 用 `admin/nodes.ts` 的 `deliverableNodesInPool`，与节点列表「是否下发」共用同一个 `deliverable` 判定（`deliveryOf` 照 Go 的 `DeliveryState` 再 `Refine`）；改其一要两处一起对照 Go 的 `subscription.DeliverableNodeSQL`
-- 安全与运维（`admin/security.ts`）照 Go 由审计行现算，不写死结果：
+- 安全（`admin/security.ts`）照 Go 由审计行现算，不写死结果：
   - 审计行可带 `data`（reason 之外的键，照 Go 各写入方的键名造：余额调整、节点修改、渠道开关、改账号状态、延长订阅几类种子带了），列表回 `data` 时并上 `reason`（Go 的 reason 就是 `data->>'reason'`）
   - 审计行带内部 `ip_hash`（直接用 IP 串；存量行 source_ip 为 null 但 ip_hash 仍在；早于 30 天的种子按存量写）；对象可读名读时由 `labelOf` 解析，只有用户（邮箱）和工单（工单号）
   - 搜索照 Go：动作包含；邮箱反查出的 id 命中操作人或「对象是这个用户」；整串等于对象 id 或操作人 id。操作者类型只有 user / admin / system / anonymous；动作代号只用 Go 写的（对照 `security/logic.ts` 的 `ACTION_NAMES`）
@@ -82,7 +79,6 @@ globs:
 - 外框顶栏读的余额、订阅、佣金、未读数按契约归各页面，所以住在对应页面的模块文件里（`wallet` / `subs` / `referral` / `messages`）；页面扩充这些接口时外框直接沿用
 - SSE（`dev/mock-api.ts` 的 `stream`）：后台每 15 秒推一条表变更，载荷照 Go 的 `{ table, op, id }`，由 `admin/events.ts` 的 `pickAdminEvent` 从订单、工单、节点、订阅、套餐的种子里挑真有的行（只发 INSERT / UPDATE）。UPDATE 任挑；INSERT 只挑看起来刚建的行：最新的待支付单、最新生效的订阅、草稿套餐、没人接手（open）的工单（`tickets.ts` 的 `freshTicketIds`），各按时间取前 3。节点模块只导出 id、看不出新旧，只发 UPDATE。后台点事件能打开那一条；弹层按表 + id 调订单、工单、节点（`GET /v1/nodes?id=`）、服务器、套餐的单条读接口显示可读内容，这几个接口的形状照 Go 写。守卫 `tests/mock-admin-events.test.ts`
 - 状态都在内存里，vite 重启即复原
-  - `POST /__mock/expire-reauth` 让所有会话的 rat 立即过期，用来走 reauth 流程
   - 每条 access 记着它所属的 refresh 链（`Session.family`，登录与刷新时定）。开启两步验证成功时照 Go `EnableTwoFactor`（P3.2）调 `revokeOtherSessions`：吊销本人其余的 access 与 refresh 链、保留发请求的这条，用户端另外清掉 `customer/account.ts` 种子里的「其他设备」（`dropSeededDevices`）；错码不吊销。守卫 `tests/mock-two-factor.test.ts` 的 enable revokes 那组
   - refresh 照 Go 记每条会话的当前、上一枚 cookie、更早各代（`retired`）与轮换时间（`RefreshFamily`）：上一枚 30 秒宽限内还能换 access，并把当前那一枚原样再发一遍（不改状态）；超过宽限再用上一枚、或用更早的一代判为重放、删整条；对不上或被拒的 401 清 cookie（没带 cookie 的 401 不清）。`POST /__mock/expire-refresh-grace` 把所有会话的轮换时间拨到宽限之外，用来测重放（守卫 `tests/mock-api.test.ts` 的 refresh cookie 那组）
   - 演示账号见 `dev/mock-api.ts` 的 `MOCK_ACCOUNTS`；另有用户端停用账号 `MOCK_DISABLED_ACCOUNT`（`disabled@example.test`，不在用户表里）：口令对登录回 403「账号已停用」、口令错 401，与 Go 一致

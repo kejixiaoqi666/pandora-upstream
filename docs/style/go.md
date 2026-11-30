@@ -37,7 +37,7 @@
 - 反向通知的现成例子：order 结算后经 `PaidHook` 回调 commission 计佣，subscription 的 `RosterNotifier` 由 node 实现（`panel/AGENTS.md`「模块与表属主」）。
 - 把一个模块的 service 包成另一个模块要的接口，集中写在 `panel/internal/app/adapters.go`，装配在 `panel/internal/app/wire.go`。
 - 带 `Use*` 注入的 service 实现 `MissingPorts() []string`，`wire.go` 里的 `checkPorts` 统一检查，缺了就拒绝启动（例：`panel/internal/module/order/service/service.go` 的 `MissingPorts`）。漏注入在启动时就暴露，不等到某个请求走到那条路才 nil 指针。
-- 插件事件只经 `panel/internal/pkg/pluginevents` 一套。
+- Webhook 事件只经 `panel/internal/pkg/webhookevents` 一套。
 
 **常见写错。**
 
@@ -273,7 +273,7 @@
 
 **为什么。** 文件长了，评审和合并冲突的代价按行数涨；拆分迫使人按主题想清楚一个文件管什么。
 
-**怎么拆。** 按主题拆，例如 order 的 service 拆成 `cancel.go`、`settle.go`、`reserve.go`、`amounts.go`……；测试按场景拆，如 `archived_pay_pg_test.go`、`archived_more_pg_test.go`（都在 `panel/internal/module/order/service/`）。只挪代码时用 refactorcheck 给出「行为没变」的机器证据（`.agents/rules/tools-refactorcheck.md`）。
+**怎么拆。** 按主题拆，例如 order 的 service 拆成 `cancel.go`、`settle.go`、`reserve.go`、`amounts.go`……；测试按场景拆，如 `change_pg_test.go`、`change_more_pg_test.go`、`change_concurrency_pg_test.go`（都在 `panel/internal/module/order/service/`）。只挪代码时用 refactorcheck 给出「行为没变」的机器证据（`.agents/rules/tools-refactorcheck.md`）。
 
 出处：根 `AGENTS.md`「仓库约定」。
 
@@ -284,4 +284,4 @@
 ## 本文没写的
 
 - 删除对象的统一做法（没被引用的真删、被引用的软删、删除前的预检接口）还在规划里，落地后再补进来。现在各对象怎么删，以各模块的规则文件为准。
-- 前端的写法另见 `docs/style/frontend.md`（还没写）。
+- 前端的写法另见 `docs/style/frontend.md`。

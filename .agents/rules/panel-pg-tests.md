@@ -16,3 +16,5 @@ globs:
 - Redis 用 `testkit.Redis(t)` 起 miniredis，不连真 Redis。
 - 夹具只用虚构数据（仓库公开）。
 - 证明测试真的在测：把被测代码临时改回错误写法，确认新用例变红再改回来，报告里写明做过。
+
+- 测试写法另见 `docs/style/go.md` 第 10 节。

@@ -1,12 +1,49 @@
 ---
 globs:
   - "panel/internal/module/security/**"
+  - "panel/internal/pkg/defprofile/**"
 ---
 
 # 安全模块（security）：站点风控、节点防御、行为判定
 
-- 迁移 00180 让会留下行踪或主动拦人的功能新装缺省不工作：节点防御全局 `mode` 列缺省 off，全局那一行只在「没人用过」（revision = 1、group_revision = 0、没保存过策略、没有池覆盖、没有规则、30 天内没有防御状态上报）时改成 off；三个降级开关见迁移注释。用过的部署升级后保持原样。
-- 自动封禁不封自己：非公网来源一律跳过，判断用 `safehttp.IsPublicAddr`（与出网拦截同一张表，含 100.64/10、198.18/15），不另写一份。这张表把 Teredo（2001::/32）和 6to4（2002::/16）也判为非公网，这类隧道来源不会被自动封禁；再排除登记的自家服务器与「自己的机器」网段。
+## 属主与边界
+- 属主表：站点风控与行为判定的 `guard_*`（settings、rules、events、hourly、probe_daily、login_sources、pull_daily、rule_hits、verdicts、sub_rule_hits、sub_verdicts、cases、case_snapshots、insiders、insider_account_events、gateway_history），节点防御的 `node_defense_*`（settings、group_settings、policies、rules、bundle、signing_key、status、watermarks、hourly、daily、exemptions、own_sources、auth_sources、observation）。节点防御 2026-11-12（批 4.5b）从 node 迁入，任务类型名 `node:defense_*` 照旧，表仍只归 security。
+- 别的模块的数据都经端口拿，repo 不连别人的表：服务器、节点、权限组、ASN 表与前缀名单、自家地址、配置纪元经 `DefenseNodes`（`service/defense_ports.go`，node 实现，在 MissingPorts 里）；拉取日志与行为事实经 `UseFetchSource` / `UseBehavior`（subscription、identity）；节点侧在线与设备经可选端口 `NodeSide`（`service/node_side.go`，app 的 `guardNode` 适配 node、usage、subscription；只有「明文 IP → 用过它的账号」这一个方向）；人机验证经 `Challenger`（identity，必需端口）。依赖方向 node → security → usage：node 经自己的 `Defense` 端口（`node/service/defense_port.go`）交上报、取开关与规则包、委托保留期清理，security 不 import node；security 直接 import usage 只为 `DeviceKey`（防御上报的来源按它归并：IPv4 按地址、IPv6 按 /64，与在线历史同口径）和 `ScannerSource` / `ScannerLinkDays`（`service/defense_scanner_sources.go`）。
+- 反向给别人的：`IsInsiderAccount`（subscription 的 `InsiderGroup`）、`OwnAddrs`（access 的自家中转合并）、订阅水印（subscription 的 `UseWatermark`）、登录与注册来源观察（auth、identity）。
+
+## 站点风控与订阅拉取判定（guard）
+- 热路径 `Check` / `CheckPull`（`service/check.go`）只读进程内快照与内存计数（外加 Redis 里的不同来源 HLL 与每日额度计数，出错不挡请求），不查库、不写库：快照由 `Run` 每 30 秒重读（`SaveSettings` 后立即换），事件、小时计数、探测路径、登录来源在后台循环里每 10 秒批量落库。`Run` 只在 serve 里跑（`app/serve.go`）。带对运维令牌的请求（`reqmeta.Ops`）不判不计。
+- 判定顺序：任一 allow 命中放行 → 令牌、IP、UA 的 deny → 按来源网络 → 按来源 IP 每分钟上限 → （只订阅）风险评分。空 UA、链接预览这类只对拉取（`CheckPull`）生效，私有 DoH 走 `Check` 不看 UA。
+- 模式缺省 monitor（只记「本应拦」），拦了自己人时在服务器上 `pandora admin guard-reset` 回到监控模式（`ResetToMonitor`）。网站入口命中按量与按来源网络的几类、开了 `site_challenge` 且人机验证配好时回 `captcha_required`，名单命中照样直接拦（`service/challenge.go`）。
 - 人机验证交令牌 `POST /v1/guard/challenge` 除了按来源 IP 每分钟限次，还按来源网段（IPv4 /24、IPv6 /48）每 10 分钟 60 次（严格模式）：同一网段的所有人共用这份额度，是为了 IPv6 换地址换不出新额度而有意接受的取舍，不按单个地址放宽。
+- `guard_settings` 里缺省关的项：每日额度 `sub_daily_pull_limit`（计数在 Redis，Redis 不可用不计不拦）与自动封禁 `auto_ban`（00127，用户定「开关不开，不然会误杀很多人」）、拦截报告 `block_report`、`site_challenge`、`site_require_ipv4`、`sub_watermark`、`sub_enum_limit`。
+- 自动封禁不封自己：非公网来源一律跳过，判断用 `safehttp.IsPublicAddr`（与出网拦截同一张表，含 100.64/10、198.18/15），不另写一份。这张表把 Teredo（2001::/32）和 6to4（2002::/16）也判为非公网，这类隧道来源不会被自动封禁；再排除登记的自家服务器与「自己的机器」网段。7 天内成功拉过订阅的来源不封；封禁在后台循环里做，热路径只计数入队。
+- 隐私：探测路径只留净化后的路径与客户端类别，登录来源只留运营商号、国家、网络性质等，库里都不存 IP 与 IP 哈希（探测的不同来源数只在 Redis HLL 里估；`service/probe.go`、`service/login_source.go`）；令牌只用来算哈希。
+
+## 行为判定、案件、内鬼
+- 行为判定由 `RunBehavior` 每 10 分钟重算近 7 天（`behaviorWindow`）；分销订阅按订阅单独算，落 `guard_sub_*` 两张表（00161），不并进分销商账号。
 - 行为判定重算 `ReplaceRuleHits` 与分销订阅的 `ReplaceSubRuleHits` 要在事务里调：旧判定行读时 `FOR UPDATE`（分别按 user_id、subscription_id 排序），重算期间管理员写的复核不会被覆盖丢掉。后台重作业（`startJob`）超时被取消单独记一条带耗时与时限的警告。
+- 案件（`service/cases.go`）：建案、备注、快照、结论都不动账号；停用与恢复走 identity。快照不可改（库里拒绝 UPDATE）。结论误报会让账号 30 天内不再进待处理。
+- 内鬼名单 `guard_insiders` 与内鬼组事件 `guard_insider_account_events` 都只追加（库里触发器拒绝改与删）；账号在不在组看他最后一条事件。发布开关 `release.security.insider_group`（00167 种为关，读出错按关）：关着时组内账号照旧拿真订阅、不能入组，移出照常。
+- 入组锁序（`AddInsiderAccount`）：账号咨询锁 `guard:insider:<用户 id>` → 追加事件 → 提交前先标进快照（`markInsider` pending）→ subscription `RotateNodeIdentities` 换掉他全部订阅的节点身份 → 审计；失败撤下。移出提交后才从快照撤下。不能把自己加进去。
+
+## 节点防御
+- 迁移 00180 让会留下行踪或主动拦人的功能新装缺省不工作：节点防御全局 `mode` 列缺省 off，全局那一行只在「没人用过」（revision = 1、group_revision = 0、没保存过策略、没有池覆盖、没有规则、30 天内没有防御状态上报）时改成 off；三个降级开关见迁移注释。用过的部署升级后保持原样。策略 `greylist` 缺省 off（旧版节点不认识 Grey 操作会整包拒收，先升级节点再开），`cn_datacenter` 种为 monitor。
+- 生效档位：全局与权限组覆盖逐级取最保守的一档；节点本机 `defense.json` 的总开关是上限。改全局开关与池覆盖推进修订号并 `MarkConfigChanged`（node 在提交后推配置纪元）；规则（建、确认、撤销、决策引擎新建）、策略、「自己的机器」改动提交后由 `publishQuietly` 当场重新签发，失败只记日志、等每分钟的签发任务重试；人工豁免增删不当场签，等下一轮签发任务。
+- 签发（`PublishDefenseRules`，任务 `node:defense_publish` 每分钟）：事务级咨询锁 `LockDefenseCompile` → 清到期规则 → 编译 → 内容没变且 6 小时内签过就不发 → 写 `node_defense_bundle`（序号被别的实例推进回 409）→ `MarkConfigChanged`。任何一步出错旧包不动。
+- 封禁前缀一律过 `FilterDenyPrefixes`（`service/defense_exempt.go`）：与自家服务器（实时推导）、人工豁免重叠的整条剔掉；读豁免失败整次编译放弃。「自己的机器」（`node_defense_own_sources`）只是标记、不是豁免。灰名单级别只有 L2 / L3，永远不丢弃连接。
+- 决策引擎（`DecideDefense`，每 5 分钟）：总开关或 L4 开关 off 时不跑；共享出口类网络不自动处置；一轮最多新建 50 条，在途规则不超过 `DefenseRuleMax`（2000）。
+- 上报入账（`IngestDefense`，`service/defense.go`）：按（服务器, boot_id）批次号水位去重，水位行 `ON CONFLICT` 更新串行同一进程的并发入账；桶按键排序后写（锁序稳定）；窗口结束超过 72 小时的报告拒收（水位只留 3 天，更旧的无法再去重）。没有原始行表。
+
+## 两端一起改（panel ↔ pdnd）
+- 规则包线格式、上限、签名域前缀只在 `nodeapi/defrules`（两端共用）；节点严格解码、不认识的整包拒收（旧表照用），所以改格式或加操作要先让节点升级再签发新形状（灰名单就是先例）。签名用 Ed25519，私钥用主密钥封存在 `node_defense_signing_key`（AAD `node_defense_signing_key`），节点第一次收到时钉住公钥、之后只认这把（`pdnd/kernel/defense_rules.go`）：换掉这行密钥会让在役节点拒收新包；主密钥变了则面板解不开私钥、签发直接失败。
+- 场景编号与 REALITY 子原因只追加：`panel/internal/pkg/defprofile`（`Scenario*`、`RealityDetail*`）、`DefenseScenarioNames`（`service/defense_overview.go`，守卫 `node/wire/defense_scenarios_test.go`）、pdnd `kernel/defense_signal.go`、`internal/reality` 的 `RejectDetail` 四处一致。
+
+## 保留期与清理
+- `Run` 每小时清（`service/service.go` 等）：`guard_events` 30 天、`guard_hourly` 400 天、`guard_probe_daily` 30 天、`guard_login_sources` 90 天、到期的 `guard_rules` 行；行为命中与判定 7 天没再命中就删（每轮 `RunBehavior` 末尾）。
+- 节点防御三张表由 node 的 `retention:node` 任务委托 `PurgeDefenseRetention`（`service/defense_retention.go`）：小时汇总 365 天、批次号水位 3 天、认证来源 30 天；`node_defense_daily`（每小时由 `node:defense_daily` 重算昨天与今天）与 `node_defense_rules` 永久保留（IP 情报页靠它们）。
+- `guard_pull_daily`、`guard_cases` 与快照、`guard_gateway_history` 没有定时清理，彻底清除用户时由 `purge_user_data` 删。
+- 网关历史（`guard_gateway_history`，00155）只经 `pandora admin gateway-history` 离线导入：只追加，证据用 Sealer 封存（AAD `guard.gateway_history.v1:<source_id>`），导入与撤回共用咨询锁，撤回只按批次经 SECURITY DEFINER 函数 `rollback_guard_gateway_history`。
+
+## 后台展示
 - 防御总览带 `ip_intel_fetch_paused`（开关 `security.ip_intel_fetch` 关着为真，读开关失败按没暂停）：前端把 ASN 表与 Tor / 云名单写成「已暂停更新」而不是过期或失败；灰名单不归这个开关，照常判。

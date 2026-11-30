@@ -43,3 +43,5 @@ globs:
 - 新表靠这份脚本自动收权，迁移里不要写针对 `pandora_app` 的 GRANT / REVOKE。
 - 迁移由属主角色跑，不受 15 秒限制；但迁移里建的、由运行角色调用的函数受这个限制，要分批。
 - `jit = off` 在 `panel/deploy/postgresql-pandora.conf` 与开发数据基座 `panel/dev/docker-compose.yml` 也各关一次，是有意的双保险，不要在会话里再打开。
+
+- 迁移写法另见 `docs/style/go.md` 第 8 节。

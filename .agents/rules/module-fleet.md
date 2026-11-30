@@ -1,0 +1,31 @@
+---
+globs:
+  - "panel/internal/module/fleet/**"
+---
+
+# 机群模块（fleet）：节点 CA、一键安装分发、在线升级
+
+2026-11 从 node 拆出。服务器、机器（实例）、接入身份、会话、心跳与在线升级的会话收发仍在 node；fleet 只管下面三件事。
+
+## 属主与端口
+- 表：`node_ca`（单行，id 恒为 1）与 `server_upgrades`（迁移 00060），表名沿用旧名（`repo/repo.go`）。别的模块不读写这两张表。
+- fleet 不 import node。要的服务器事实、会话收发、实时推送与下载地址只经 `Servers` 端口（`service/ports.go`），由 node 的 `service/fleet_port.go` 实现；node 反过来经同文件的 `Fleet` 接口调 fleet。升级与 CA 的类型都定义在 fleet。端口加方法时两边接口与 `fleet_port.go` 里的编译期断言一起改。装配在 `app/wire.go`（`UseServers` / `UseFleet` / `UsePdndDist`）；`MissingPorts` 只要求 `Servers`（`UsePdndDist` 是配置值）。
+
+## 节点 CA（`service/ca.go`、`service/ca_store.go`）
+- `LoadOrCreateCA` 只在 serve 启动时由 `app/node_channel.go` 调：没有就生成并 `InsertCAIfAbsent`（ON CONFLICT DO NOTHING）后重读，再核对库里的 `spki_sha256`。私钥经 Sealer 封存，AAD 是 `caKeyAAD`：改了这个串，库里的私钥就打不开。
+- CA 指纹 = `"sha256:" + hex(SHA-256(SPKI DER))`（`SPKIFingerprint`），即节点安装命令 `--ca-sha256` 钉的值，口径不能改。
+- `ServerIDFromCert` 只认恰好一个 URI SAN，且与 `ServerSPIFFEID` 的规范形式（`spiffe://pandora/server/<小写 uuid>`）逐字相同；node 的 `wire/tls.go` 靠它从客户端证书取服务器 id，不要放宽。
+
+## 一键安装分发（`service/pdnd_dist.go`、`handler/pdnd_dist.go`）
+- 公开、不登录的根路径：`GET /pdnd/install.sh`、`/pdnd/bin/:name`、`/pdnd/sha256/:name`（`RegisterRoot`）。产物名只认 `PdndArtifactAllowed` 的两个，文件经 `os.OpenInRoot` 打开，对外错误不带目录路径；摘要按（大小、修改时间）缓存。
+- 二进制的强 ETag 是内容摘要，gzip 版另用 `"<sha>-gzip"`，`Cache-Control: no-cache`；脚本与校验和 `no-store`。非 JSON 的写响应只在 `handler/pdnd_dist.go`（depguardgen 模板的 forbidigo 白名单按这个路径放行）。
+- 面板地址：`pdndOrigin` 把 `public_base_url` 规范成能原样替换进 bash 双引号的串（`@@PANEL_ORIGIN@@`，只收 https、回环才收 http、字符限 `pdndOriginSafe`）。安装脚本（`PdndInstallScript`）与升级下载前缀（`pdndDownloadBase`）都优先用 node 给的 `InstallBaseURL`（设了通信域名就是它），两处同一口径，改一处要改另一处。
+- 安装模板 `service/pdnd_install.sh.tmpl`（embed）里内联的 systemd 单元与 `pdnd/release/` 下的同名文件逐行比对，改了一起改：主单元对 `pandora-native.service`（`TestInstallScriptUnitMatchesPackaged`），升级 path / 助手对 `pandora-native-upgrade.{path,service}`（`TestInstallScriptUpgradeUnitsMatchPackaged`、`TestPackagedUpgradeUnitsContract`），内核层防御对 `pandora-native-defense.{path,timer,service}`（`TestInstallScriptDefenseUnitsMatchPackaged`）。pdnd 侧的缺省路径由 `pdnd/main_test.go` 对同一份 unit 钉住。
+- 脚本契约见 `TestInstallScriptContract`：令牌只经 `--token-stdin` 传、用完 `unset TOKEN`；整段包在函数里，最后一行才调 `main`（`curl | bash` 时不会读到半截脚本）。网络参数交给节点端的 `net-tune` 子命令，脚本只调它，失败只告警。
+
+## 在线升级（`service/upgrades.go`、`service/pdnd_manifest.go`、`repo/upgrades.go`；设计见 `docs/architecture.md` 11.6）
+- 信任根在节点，面板不验签。`PdndTarget` 只查：清单与 `.sig` 都在（签名只看结构：key_id 是 16 位小写 hex，sig 解码后 64 字节）、schema 1、version 合法、serial 在 1..MaxInt64（库里是 bigint）、只认 linux-amd64 / arm64 和白名单文件名、托管二进制的摘要与清单一致。原因依次是 `manifest_missing` → `signature_missing` → `manifest_invalid` → `binary_mismatch`。清单与签名的原字节按（大小、修改时间）缓存，所有调用方共享，只读不改。
+- `upgradeBlock` 的判定顺序：未结束任务 → 发布包原因 → 非 ready → 没在线会话 → 没协商 `upgrade_v1` → 清单里没有这台的架构 → 摘要已是目标 → `build_serial` 不比目标新。架构与 `build_serial` 取 Hello 自报（`SessionUpgradeInfo`，只在会话里，不落库），不用后台可改的 `servers.architecture`。原因码（`upgrade_types.go` 的 `UpgradeBlock*`）与前端 `admin/screens/nodes/infra.ts` 的 `UPGRADE_REASON_TEXT` 是同一张表（`infra.test.ts` 钉着码表）；`UpgradeBatchMax`（50）= 前端 `UPGRADE_BATCH_MAX`。加码或改上限两边一起改。
+- `RequestUpgrades`（`POST /v1/servers/upgrade`，RequireAuth + 幂等作用域 `server_upgrade`）：去重后 1..50 台；没装配分发回 503，发布包不可用整单 409。一个事务里逐台判，批量插 sent（部分唯一索引 `server_upgrades_open_key` 挡下同一台的第二条未结束任务，冲突的回 `in_progress`），审计 `server.upgrade_requested`。提交后（`tx.AfterCommit` 键 `node:upgrade_dispatch`）经 `Servers.SendUpgrade` 排 `Command.upgrade`：排上了才写 `sent_at`，排不上当场记 failed + `not_connected`。
+- 状态只在 `repo/upgrades.go` 带旧状态条件的 UPDATE 里改，影响 0 行就当别处已处理。staged 只能从 sent 来；failed / rolled_back 可以从 sent、staged、succeeded、timed_out 来（以节点回报为准）；Hello 自报摘要等于目标 → succeeded，只翻未结束的任务或这台最近一次已超时的任务。每次状态变化调 `Servers.ServerChanged`。原因码与详情由 node 先规整（`fleet_port.go`：≤64 字、详情截到 1024 字节，与库里 CHECK 一致），fleet 原样落库，空原因记 `unknown`。Hello 里的 `last_upgrade` 记不上时，node 让建流失败（`ErrUpgradeOutcomeUnrecorded`，`session_store.go`）。升级只认主实例。
+- 期限 `UpgradeDeadline` = 建任务时刻 + 180 秒确认窗 + 10 分钟。超时巡检的任务仍挂在 node：`node:upgrade_watch`（每分钟，node `task/task.go`）→ node `WatchUpgrades` → fleet `WatchUpgrades`，每轮最多 500 条，`SKIP LOCKED`。任务下发后、送达前流断了，会一直停在 sent，等超时后才能重发。`server_upgrades` 暂无保留期清理。

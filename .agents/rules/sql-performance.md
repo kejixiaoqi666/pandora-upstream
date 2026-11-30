@@ -11,7 +11,7 @@ globs:
 - **for 循环里查库（N+1）**：每条订阅查一次配额、每个 id 一条插入。改成一条带 `= ANY(?)` 的查询，批量写用 `CreateInBatches`（如 `panel/internal/module/giftcard/repo/codes.go`）。
 - **整表聚合被按单行 JOIN**：先 GROUP BY 全表、外面再 JOIN 的视图或子查询，过滤推不进去，只查一条也扫全表。写成按驱动行的 LATERAL 聚合。
 - **LATERAL / 相关子查询在 LIMIT 之前**：对全部行算完读模型再取一页。先在主表上按排序键取一页 id（配好对应索引），再只对这一页拼读模型。
-- **请求时解析原始上报**：看板每次扫原始上报做聚合。入库时就按口径写汇总表，读路径只读汇总（节点流量读 `node_traffic_hourly`，见 `panel/internal/module/node/repo/report_reads.go`）。
+- **请求时解析原始上报**：看板每次扫原始上报做聚合。入库时就按口径写汇总表，读路径只读汇总（节点流量读 `node_traffic_hourly`，见 `panel/internal/module/usage/repo/reports.go`）。
 - **读路径上的写**：心跳、拉配置这类高频路径不要无条件 UPDATE；没变就不写（`IS DISTINCT FROM`，照 `panel/internal/module/node/repo/session.go`），清理挪到 asynq 定时任务。
 - **只增不删的表**：在线记录、指标、审计、流水要有保留期任务，分批删、每批有上限（照 `panel/internal/module/audit/task/task.go` 的 `TypeRetention`）；追加写表走 SECURITY DEFINER 清理函数，不为清理削弱触发器保护（见 `.agents/rules/panel-migrations.md`）。
 - **按列查却没索引**：新增按某列查找的路径，先对照迁移里的 CREATE INDEX 确认索引建在这一列上（旧栈曾按 token_prefix 查凭据而索引建在 token_hash 上）。

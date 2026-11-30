@@ -41,6 +41,8 @@ globs:
 | 03:47 | `retention:identity` | `module/identity/task` |
 | 03:50 | `retention:subscription_fetch_log` | `module/subscription/task` |
 | 03:53 | `retention:notify` | `module/notify/task` |
-| 03:56 | `retention:plugin` | `module/plugin/task` |
+| 03:56 | `retention:plugin` | `module/webhook/task` |
 | 03:57 | `retention:activity_daily` | `module/report/task` |
 | 03:59 | `retention:payment_unverified_events` | `module/payment/task` |
+
+- 配置、req_id 与 context 的写法另见 `docs/style/go.md` 第 6 节。

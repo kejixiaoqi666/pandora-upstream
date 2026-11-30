@@ -18,7 +18,7 @@ globs:
 - 收紧规则在 `validate_policy.go`、`validate_kernel.go` 等。节点没有 `kernel` 字段（2026-10-14 迁移 00034 删列）：节点端只有 NativeCore，`Validate` 不再收内核参数。
 - 放行但要提示的组合只在 `configWarnings`（`validate_policy.go`，经 `Warnings` 进节点详情与新建、修改的响应）：VMess 裸 tcp（用户 2026-10-07 定）；VLESS 不加密的裸 tcp，即不带 TLS 也不带 REALITY（`vlessPlaintextTCPWarning`，用户 2026-11-30 定放开，朋友版原来回 422；只适合 IEPL 专线、国内段这类可信线路）。前端 `nodes/logic.ts` 的 `protocolNotices` 用同一句话，改文案两边一起改。不加密的 ws / httpupgrade / grpc / xhttp / mkcp 放行不提示，h2 仍要 TLS 或 REALITY。
 - `fallback` 形状与 pdnd `kernel/probe_fallback.go:parseProbeFallback` 一致（`validate_policy.go` 注释）；面板另拒回环/私网；Trojan 回落只在 tcp（`validateTrojanFallbackNetwork`）。回落只进节点配置文档，不进订阅（`policy_test.go` 下发形状断言）。
-- mKCP MTU 576–1460 与 `validate_mkcp.go` 的 `mkcpMinMTU`/`mkcpMaxMTU` 须与 pdnd `kernel/mkcp_transport.go` 一致；`TestMKCPMTUBoundsMatchNodeAgent` 数值写死，改一边要改另一边。
+- mKCP MTU 576–1460 与 `validate_mkcp.go` 的 `mkcpMinMTU`/`mkcpMaxMTU` 须与 pdnd `kernel/transport/mkcp/mkcp.go` 一致；`TestMKCPMTUBoundsMatchNodeAgent` 数值写死，改一边要改另一边。
 
 ## Shadowsocks 加密方式
 - `shadowsocksMethods` = 经典 AEAD 三种（`shadowsocksAEADMethods`）+ `ss2022Methods`（`2022-blake3-aes-128-gcm` 16 字节、`2022-blake3-aes-256-gcm` 32 字节，`protocol/ss2022.go` 的 `SS2022KeyLen`）。`2022-blake3-chacha20-poly1305` 不开放：多用户靠 SIP023 身份头，身份头用 AES 块加密，chacha20 版做不了，客户端给多段密钥直接报错。

@@ -45,12 +45,13 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 - 子项目的通用约定在子目录的 `AGENTS.md`：`panel/AGENTS.md`（分层、事务、错误、日志、钱）、`panel/frontend/AGENTS.md`（CSP、相对路径、依赖）、`pdnd/AGENTS.md`（构建边界、能力矩阵）。
 - 各模块、页面、迁移、部署脚本的约定在 `.agents/rules/`，文件头的 `globs:` 写着管哪些路径，读到匹配的文件时自动加载：@.agents/rules/*.md
 - 用 shell（`cat`、`rg`、`git diff`）读代码不一定触发加载。要改或审某个目录前，按下面的对照先读对应的规则文件；给子代理或别的线程写任务说明时，把规则文件的路径写进去。改了代码，同步改写对应的规则。
-  - `panel/internal/module/<名>/` → `module-<名>.md`。合在一份里的：order、ledger、commission、promo 在 `module-order.md`；identity、auth 在 `module-identity.md`；content、plugin 在 `module-content-plugin.md`；report、audit 在 `module-report-audit.md`。另有 `module-node-protocol.md`（`node/protocol/`）、`subscription-render.md`（`subscription/render/` 与 pdnd 的 gRPC 帧、Host 比较）。
+  - `panel/internal/module/<名>/` → `module-<名>.md`（security、access、reseller、fleet、usage、webhook 也各有一份）。合在一份里的：order、ledger、commission、promo 在 `module-order.md`；identity、auth 在 `module-identity.md`；content 在 `module-content.md`；report、audit 在 `module-report-audit.md`。另有 `module-node-protocol.md`（`node/protocol/`）、`subscription-render.md`（`subscription/render/` 与 pdnd 的 gRPC 帧、Host 比较）。
   - 面板其余：handler、`httpx`、`ratelimit`、`route` → `panel-http.md`；repo → `sql-performance.md`；`db/migrations/` → `panel-migrations.md` 与 `sql-performance.md`；`*_pg_test.go`、`testkit` → `panel-pg-tests.md`；`cmd/`、`internal/app/`、`config`、`jobs` → `panel-app.md`；`dbbackup` → `pkg-dbbackup.md`；`tests/` → `panel-e2e.md`；`deploy/` → `deploy-scripts.md`；`web/` → `panel-web.md`；`tools/refactorcheck/` → `tools-refactorcheck.md`。
   - 前端 `panel/frontend/`：`src/core`、`src/shell` → `frontend-core.md`；`src/admin`、`src/customer` 的顶层文件 → `frontend-shells.md`；`src/ui`、`src/styles`、`src/showcase` → `frontend-ui-styles.md`；`src/customer/` → `customer-kit.md`；后台页面 `src/admin/screens/<区>/` → `screens-admin.md` 加 `screens-admin-<区>.md`（nodes 还有 `screens-admin-nodes-routing.md`）；用户端页面 `src/customer/screens/` → `screens-customer.md` 加 `screens-customer-{subs,payment,account,support}.md`；`dev/` 与假后端测试 → `frontend-mock.md`；`tests/smoke/` → `frontend-smoke.md`；`tests/browser/` → `frontend-browser-e2e.md`。
   - pdnd：`kernel/`、`core/mieru/` → `pdnd-kernel.md`；`node/`、`panel/`、`main.go` → `pdnd-node-panel.md`；fork 来的 `internal/reality`、`internal/realityquic`、`internal/nativewire/*` → `pdnd-forks.md`。
   - `proto/`、`nodeapi/` → `cross-module-contracts.md`。
   - `panel/**` 与 `pdnd/**` 都带上 `redesign-2026-10-16.md`（后台设计稿还原与套餐改造的跨模块口径）。
+- 写法与叫法：Go 写法见 `docs/style/go.md`，前端写法与显示规范见 `docs/style/frontend.md`、`docs/style/display.md`，界面词与代码名对照见 `docs/glossary.md`。
 - 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，看生产、发布到生产与回滚用 prod-ops，合入前独立审查用 pre-merge-review，发版用 release，修脏数据用 data-repair。
 
 ## 生产环境

@@ -1,6 +1,6 @@
 ---
 name: add-setting
-description: pandora 后台加一个设置项（站点设置、开关、限制或上限、文案、密钥类配置如 SMTP 口令 / 机器人令牌 / 验证码 secret）的完整做法：先分清是设置组的键、降级开关还是部署配置，再按检查表改 settings 的 service（键名、缺省、校验、事务里写与审计、Sealer 封存）、handler 的 DTO 与路由（RequireAuth + RecentReauth）、消费方的注入与快照失效（提交后清进程内快照）、后台页面与 page-help、假后端与各层测试，最后自证。用户或任务说「加一个后台设置」「后台能改 X」「新开关」「站点配置加一项」「把这个常量做成可配置」「加个上限 / 限制」「后台填一个密钥」时使用，即使没提 settings 二字也用；新增或改动设置组的读写、生效机制时同样适用。
+description: pandora 后台加一个设置项（站点设置、开关、限制或上限、文案、密钥类配置如 SMTP 口令 / 机器人令牌 / 验证码 secret）的完整做法：先分清是设置组的键、降级开关还是部署配置，再按检查表改 settings 的 service（键名、缺省、校验、事务里写与审计、Sealer 封存）、handler 的 DTO 与路由（RequireAuth）、消费方的注入与快照失效（提交后清进程内快照）、后台页面与 page-help、假后端与各层测试，最后自证。用户或任务说「加一个后台设置」「后台能改 X」「新开关」「站点配置加一项」「把这个常量做成可配置」「加个上限 / 限制」「后台填一个密钥」时使用，即使没提 settings 二字也用；新增或改动设置组的读写、生效机制时同样适用。
 ---
 
 # 后台加一个设置项
@@ -60,7 +60,7 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 ### handler：`panel/internal/module/settings/handler/`
 
 10. **DTO**：`dto_<组>.go` 单独定义请求与响应结构，不把 service 类型直接序列化。部分更新的请求字段用指针；数组在响应里永远是 `[]` 不是 `null`。`httpx.BindJSON` 已拒未知字段（多带字段回 400），不用另写。
-11. **路由**：`handler.go` 的 `RegisterAdmin`：`GET /settings/<组>` 挂 `k.RequireAuth`；`POST` 挂 `k.RequireAuth, k.RecentReauth`（要幂等时 `RecentReauth` 排在 `Idempotency` 前，见 `panel-http.md`）。POST 成功后回读并返回最新值。`Settings` 接口加新方法。
+11. **路由**：`handler.go` 的 `RegisterAdmin`：`GET /settings/<组>` 挂 `k.RequireAuth`；`POST` 挂 `k.RequireAuth`（要幂等时再挂 `k.Idempotency(scope)`，顺序见 `panel-http.md`；后台没有重新验证身份这一层，不要加）。POST 成功后回读并返回最新值。`Settings` 接口加新方法。
 12. **用户端要看的**值走 `RegisterPublic` 的 `/site-config` 等公开接口，只放可以公开的字段，密钥永不出现。
 13. **只读模式**：`admin.writes` 关时新 POST 自动 503，这是对的。只有确实要在只读时可写才进 `adminWriteAllowlist`，并同步假后端 `ADMIN_WRITE_ALLOWLIST`（`TestAdminWriteAllowlistMatchesMock` 逐条对照）。
 
@@ -68,16 +68,16 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 
 14. `service/<组>_test.go`（假 store，单测，不要数据库）：缺省值；规整与审计内容；没变不写不审计不通知；部分更新保留其它字段；每条校验的 `fields` 键与文案；有监听方时查 `MissingPorts` 列出它、回滚不通知。
 15. PG 用例（`make test-pg`，见 verify「连库的测试」）：在 `settings_pg_test.go` 或 `<组>_pg_test.go` 做真库往返；密钥类照 `TestMailPasswordSealRoundTrip` 验封存往返且库里不是明文。`testkit.TxCtx` 下 `tx.AfterCommit` 的钩子不跑，验通知别用它。夹具里的唯一值带随机后缀。
-16. `handler/<组>_test.go`：未登录 401；POST 未重新认证 403 `reauth_required`；部分更新；未知字段 400；响应形状（`home_test.go` 先例）。
+16. `handler/<组>_test.go`：未登录 401；部分更新；未知字段 400；响应形状（`home_test.go` 先例）。
 17. 消费方的行为用例（上限真的挡住、快照真的失效），放在消费方包里（`order/service/limits_pg_test.go` 先例）。
 
 ## 三、前端检查表
 
 18. **schema**：`panel/frontend/src/admin/screens/<模块>/schemas.ts` 加 zod schema，形状照 DTO 的 json tag；密钥类只有 `has_xxx`。注释写上接口路径（`// 首页设置（GET/POST v1/settings/home）`）。
 19. **表单逻辑**放纯函数文件（`content/homeForm.ts`、`billing/model.ts` 先例）并写 vitest：上限常量注明「与后端 `<文件>` 一致」；前端校验文案、`fields` 键与后端同字同键；部分更新的组只提交改了的键，没改不发请求；数字输入存原文，清空不悄悄变成 0。
-20. **页面**：放在这项设置所属业务的页面里（购买限制在订单页头的弹窗、首页卡在「主题与插槽」），不新开「设置」大页。`useMutation` 成功后 toast + `invalidateQueries`，失败交 `useFailure` 把 `fields` 落到字段上。重新认证不用自己写：接口回 403 `reauth_required` 时 api 客户端会弹框并重放。密钥输入框留空 = 不改，另给一个明确的「清除」动作发 `""`，已设置时显示「已设置」不显示值。
+20. **页面**：放在这项设置所属业务的页面里（购买限制在订单页头的弹窗、首页卡在「主题与插槽」），不新开「设置」大页。`useMutation` 成功后 toast + `invalidateQueries`，失败交 `useFailure` 把 `fields` 落到字段上。密钥输入框留空 = 不改，另给一个明确的「清除」动作发 `""`，已设置时显示「已设置」不显示值。
 21. **page-help**：`src/admin/page-help.ts` 对应 `模块:页签` 加一条 `{ term, text }`，写清这项管什么、缺省是什么、**多久生效**（「保存后立即生效」只在确实提交后同步失效时写；只靠 TTL 的写「约 30 秒内生效」）。`admin.test.ts` 核对键落在真实页面上。
-22. **假后端**：`panel/frontend/dev/mock/admin/<模块>.ts` 加同形状的 GET / POST，校验文案与 `fields` 键照 Go，POST 先 `if (!ctx.requireReauth()) return`；用户端能看到的值，用户端假后端（`dev/mock/customer/`）同步。`tests/mock-admin-<模块>.test.ts` 加「与后端同规则」的用例（`mock-admin-content.test.ts` 的首页一段先例）。
+22. **假后端**：`panel/frontend/dev/mock/admin/<模块>.ts` 加同形状的 GET / POST，校验文案与 `fields` 键照 Go，Go 路由挂了幂等的用 `ctx.idempotent(scope, run)`；用户端能看到的值，用户端假后端（`dev/mock/customer/`）同步。`tests/mock-admin-<模块>.test.ts` 加「与后端同规则」的用例（`mock-admin-content.test.ts` 的首页一段先例）。
 23. **冒烟读表**：新 GET 加进 `tests/smoke/admin.smoke.ts`（schema 从页面模块导入，见 `frontend-smoke.md`）；写接口要在真栈上验的加进 `writes.smoke.ts`。
 
 ## 四、文档与规则
@@ -92,7 +92,7 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 
 - `panel/` 下：`gofmt -l` 改到的文件；`go vet` 与 `make test-pg PKG="./internal/module/settings/... ./internal/module/<消费方>/..."`（先 `make up`）；`go test ./tools/refactorcheck/`；golangci-lint（含 depguard）。
 - `panel/frontend/` 下：`npm run lint`、`npm run typecheck`、`npm run test`。
-- flow-walk 在假后端上点一遍：打开页面看到缺省值 → 改值保存（先 `/__mock/expire-reauth` 验重新认证弹框）→ 错误输入看字段提示 → 刷新后值还在；密钥类再验「已设置」与清除。
+- flow-walk 在假后端上点一遍：打开页面看到缺省值 → 改值保存 → 错误输入看字段提示 → 刷新后值还在；密钥类再验「已设置」与清除。
 
 CI：panel-newstack 的 test（`-race` 全量）、panel-smoke（读表与写表）。
 
@@ -106,4 +106,3 @@ CI：panel-newstack 的 test（`-race` 全量）、panel-smoke（读表与写表
 - 在 `tx.Do` 里直接调监听方：回滚了快照也被清，而且别的请求会在提交前读到旧值再缓存回去。只用 `tx.AfterCommit`。
 - 改值之前先读了一次快照的 PG 用例：`TxCtx` 不跑提交钩子，快照不会失效，用例看到旧值（`panel/AGENTS.md`「站点地址」一节写过）。
 - 前端上限与后端不一致：表单放行、后端回 422，运营看到的是两套说法。常量旁注明出处，改一处搜另一处。
-- 假后端忘了 `requireReauth`：页面在假后端上「不弹框也能保存」，flow-walk 测不出真实流程。

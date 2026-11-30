@@ -66,7 +66,7 @@ panel/internal/
 - repo 是唯一使用 GORM 的地方。每张表只有一个属主模块，别的模块要数据就调属主模块的 service。
 - 这些规则由 golangci-lint 的 depguard 钉住：`panel/.golangci.yml` 由 `go run ./tools/depguardgen` 从模块目录生成，不手改；CI 检查生成结果没有漂移。
 
-模块：identity、auth、settings、audit、idempotency、catalog、order、payment、ledger、promo、commission、giftcard、subscription、node、notify、support、content、appearance、plugin、report、realtime。各模块拥有哪些表见 [docs/architecture.md](docs/architecture.md) 第 4 节。
+模块：identity、auth、settings、audit、idempotency、catalog、order、payment、ledger、promo、commission、giftcard、subscription、node、fleet、usage、notify、support、content、appearance、webhook、report、security、access、reseller、realtime。各模块拥有哪些表见 [docs/architecture.md](docs/architecture.md) 第 4 节。
 
 ### 数据约束
 
@@ -136,8 +136,8 @@ panel/internal/
 
 - 仪表盘：收入、用户、订单、订阅、节点、流量、工单统计；收入调整；趋势；节点 / 用户流量排行。
 - 用户（含批量建用户、风控与 IP 归属地）、套餐、订单、优惠券、礼品卡、支付渠道、待复核佣金与提现。
-- 服务器与节点（gRPC 接入、一键安装命令、会话状态）、节点池、路由、在线设备与设备数限制。节点入站证书缺省由节点端自动向 Let's Encrypt 申请并续期（要节点机的 80 端口），也可以手填节点机上已有证书的路径（见 docs/node-certificates.md）。
-- 公告、知识库、主题、插件、工单、审计日志、降级开关。
+- 服务器与节点（gRPC 接入、一键安装命令、会话状态）、权限组、路由、在线设备与设备数限制。节点入站证书缺省由节点端自动向 Let's Encrypt 申请并续期（要节点机的 80 端口），也可以手填节点机上已有证书的路径（见 docs/node-certificates.md）。
+- 公告、知识库、主题、Webhook、工单、审计日志、降级开关。
 - 后台权限只分有和没有：是管理员就能做全部后台操作；会话绝对寿命 7 天、空闲 2 小时退出；管理后台路径是安装时生成的高熵串。
 
 前端在 `panel/frontend`，2026-09-23 起按设计稿从零重写、2026-09-26 完成；换栈时不换前端，接口的 JSON 形状保持不变。发布包构建时把前端嵌入二进制，public 与 admin 的 `/` 分别下发用户端与管理后台；仓库里 `panel/web/` 只存占位入口。
@@ -202,19 +202,15 @@ go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0 run ./...
 
 ## pdnd：NativeCore 节点端
 
-一个二进制承载全部协议。NativeCore、Panel Schema 与 serving allowlist 静态对齐 13 个协议：
+一个二进制承载全部协议。协议名单只有一份 `nodeapi/protocols/protocols.json`，节点端的能力矩阵与面板的协议 schema 都读它，现在 16 个：
 
-`anytls, http, hysteria2, juicity, mieru, naive, shadowsocks, shadowtls, socks, trojan, tuic, vless, vmess`
+`anytls, http, hysteria2, juicity, mieru, naive, shadowsocks, shadowtls, socks, trojan, tuic, vless, vmess`，以及自研的实验协议 `hy3, fless, fraw`（后台新建时缺省不列，已有节点的校验、下发、订阅照常）。
 
-对齐检查不需要 Go：
-
-```bash
-python pdnd/release/check_native_panel_parity.py   # 期望输出 NATIVE_PANEL_PARITY_OK
-```
+两端对得上由测试保证：面板 `node/protocol` 的 `schema_test.go` 核对 schema 与名单逐项对应；pdnd 的 `--self-check` 核对注册表与名单，CI 还钉着能力个数。
 
 ### 分层
 
-pdnd 只有一个数据面内核 NativeCore（`pdnd/kernel`、`pdnd/internal`），承载上述 13 个协议，含 mieru(TCP/UDP)、juicity(TCP/UDP)。没有兼容层：xray-core / sing-box 的兼容内核与 `-tags compat` 构建已于 2026-10-14 删除（产品定：不支持第三方节点端），`pdnd/core` 只剩内核抽象与 NativeCore 复用的 mieru 适配。xray-core 等第三方实现只出现在互操作测试里；sing-box 不进 pdnd 的任何二进制（含测试），CI 与 `release/build.sh` 都会检查。
+pdnd 只有一个数据面内核 NativeCore（`pdnd/kernel`、`pdnd/internal`），承载上述 16 个协议，含 mieru(TCP/UDP)、juicity(TCP/UDP)。没有兼容层：xray-core / sing-box 的兼容内核与 `-tags compat` 构建已于 2026-10-14 删除（产品定：不支持第三方节点端），`pdnd/core` 只剩内核抽象与 NativeCore 复用的 mieru 适配。xray-core 等第三方实现只出现在互操作测试里；sing-box 不进 pdnd 的任何二进制（含测试），CI 与 `release/build.sh` 都会检查。
 
 内核实现统一的用户热更新契约 `UpsertUsers`。
 
@@ -407,7 +403,7 @@ nginx 只反代用户端与后台的 HTTP；节点 gRPC（9443）由面板直接
 /opt/pandora/deploy/update-cloudflare-realip.sh && nginx -t && systemctl reload nginx
 ```
 
-节点接入：后台建服务器后生成一次性安装命令（`curl -fsSL '<面板地址>/pdnd/install.sh' | sudo bash -s -- --panel '<gRPC 主机>:9443' --ca-sha256 'sha256:<指纹>' --token '<令牌>'`），节点按 CA 指纹钉住面板、用令牌经 gRPC 换来客户端证书。没划进节点池的节点不服务任何人。
+节点接入：后台建服务器后生成一次性安装命令（`curl -fsSL '<面板地址>/pdnd/install.sh' | sudo bash -s -- --panel '<gRPC 主机>:9443' --ca-sha256 'sha256:<指纹>' --token '<令牌>'`），节点按 CA 指纹钉住面板、用令牌经 gRPC 换来客户端证书。没划进权限组的节点不服务任何人。
 
 排障按症状查 [panel/deploy/RUNBOOK.md](panel/deploy/RUNBOOK.md)。
 

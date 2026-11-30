@@ -10,7 +10,7 @@ globs:
 - 节点通道有三种传输，业务共用一份（`wire.Enroll`、`wire.Driver`，业务在 `service/session*.go`、`session_store.go`、`session_inbound.go`）；不再有 UniProxy HTTP、Ed25519 签名心跳、节点 SSE：
   - gRPC（主通道，`grpc/`，`grpc.node.addr` 缺省 :9443）：`EnrollmentService.Enroll`（首次接入）与 `ControlService.Session`（mTLS 双向流）。
   - WebSocket（备用，`channel/ws.go`，与下一种同在 `channel.node.addr` 缺省 :9444 的一个 TLS 监听上）：`/pandora/node/v1/ws/session` 帧内再跑一层 TLS 1.3 + 客户端证书（内层 mTLS），外层 TLS 可以由 CDN 终结，CDN 只见密文；`/pandora/node/v1/ws/enroll` 接入，内层只有服务端 TLS、节点钉 CA 指纹。经 CDN 时对端地址是 CDN 边缘，所以 WebSocket 接入标 `ViaProxy`：对端地址只用于限流、审计与机器记录，不回填 `servers` 的公网 IP 与地区（链式落地 `chainLinkHost` 会拿公网地址去连）。
-  - HTTPS 长轮询（备用，`channel/poll.go`，直连、外层 mTLS）：`/pandora/node/v1/poll/{open,send,recv,close}`，每个请求重新认证，会话绑 server_id 与实例（证书序列号对应的机器），换机器的请求拒绝；`/pandora/node/v1/enroll` 是 HTTPS 接入。
+  - HTTPS 长轮询（备用，`channel/poll.go`，直连、外层 mTLS）：`/pandora/node/v1/poll/{open,send,recv,close}`，每个请求都按 mTLS 客户端证书现判身份，会话绑 server_id 与实例（证书序列号对应的机器），换机器的请求拒绝；`/pandora/node/v1/enroll` 是 HTTPS 接入。
   - 路径常量在 `channel/server.go`，节点端 `pdnd/panel/transport_*.go` 与 `release/acceptancepanel` 按同样的字面量实现，改了一起改。
 - 会话管理器在启动时装配：`NewSessions` → `UseSessions`；`serve` 里 `go m.Run(ctx)`，gRPC `GracefulStop` 前先 `Sessions.Shutdown`（`service/session.go` 文件头注释）。
 - 访问留证 `access_v1` 在建流时按 access 的开关协商（`service/access.go`，读开关出错按声明）；会话记下节点有没有提供（`accessOffered`）。开关切换后 `Sessions.RenegotiateAccess` 只给提供过且协商结果与新值不同的会话错开发 `OutReconnect`（`ErrSessionRenegotiate`，gRPC 映射 Unavailable）；实例页的能力原因按协商结果写。正在建流、还没登记的流由 Open 登记时按协商代数（`Sessions.accessGen`）补判，代数变了且协商结果与新值不同就同样让它重连。读开关失败时建流按声明 access_v1 处理，实例页会显示支持，直到下次重连。开关变化只在执行 `SetSwitch` 的那个 serve 进程里触发重协商（进程内的 `SwitchChangeListener`），多 serve 实例时要改成经 Redis 广播。
@@ -45,11 +45,11 @@ globs:
 ## 节点补齐 Xboard（迁移 00045）
 - 标签 `nodes.tags`（jsonb 字符串数组）：规范化只有 `NormalizeNodeTags`（去首尾空白、非空、无控制字符、≤`NodeTagMaxRunes` 字、不分大小写去重留首次、≤`NodeTagsMax` 个，`service/node_xb_fields.go`）；库里 `nodes_tags_shape` 钉数组、≤10 个、元素都是字符串；后台列表 `?tag=` 按 `n.tags @> jsonb_build_array(?)` 精确筛；标签只在后台用（筛选、批量修改），订阅线路（`repo.DeliveryNodes`、`render.Node`）不取标签，用户端与订阅文件都不出（用户 2026-10-14 定）；中转没有自己的标签。
 - 每周期流量上限：`traffic_used_bytes` 是实际字节（不乘倍率），在 `IngestTraffic` 同一事务由 `repo.AddNodeUsage` 累加（一条语句，CTE 按 id 升序 `FOR NO KEY UPDATE`，PG18 `RETURNING old/new` 判新超限），新超限推配置与名单纪元。超限只写 `traffic_exceeded_at`，不改 `serving_status`；它已并入 `DeliverableNodeCond` 与 `ServedOnServerCond`，库里 `nodes_traffic_exceeded_shape` 钉住它与「有上限且已用 >= 上限」同真同假：改上限的写（`patchNodeTx`）按锁住的行用 `nodeExceededAt` 重算，不要只改上限不改标记。
-- 清零：任务 `node:traffic_reset`（每 5 分钟，`task/task.go`）按站点时区 `trafficPeriodStart`（短月取月末）清到期节点；后台手动重置 `ResetNodeTraffic` 要重认证、幂等、审计 `node.traffic_reset`。原来超限的清零后推两个纪元恢复下发。设或改重置日不清零已用（用户 2026-10-14 定）：`patchNodeTx` 在同一事务里把 `traffic_reset_at` 推到 max(原值, 按新重置日算的本周期起点)（`UpdateNodeSpec` 写 `GREATEST`，只推后不前拨），定时任务只在下一个重置日清零；重置日没变不推；批量修改走同一段；超限标记按锁住的行照常重算。例：9-01 上线、10-14 已用 600 GB 时设上限 1 TB、重置日 20 → 600 GB 照算，10-20 清零（`traffic_reset_day_pg_test.go`，含短月）。
+- 清零：任务 `node:traffic_reset`（每 5 分钟，`task/task.go`）按站点时区 `trafficPeriodStart`（短月取月末）清到期节点；后台手动重置 `ResetNodeTraffic` 要幂等、审计 `node.traffic_reset`。原来超限的清零后推两个纪元恢复下发。设或改重置日不清零已用（用户 2026-10-14 定）：`patchNodeTx` 在同一事务里把 `traffic_reset_at` 推到 max(原值, 按新重置日算的本周期起点)（`UpdateNodeSpec` 写 `GREATEST`，只推后不前拨），定时任务只在下一个重置日清零；重置日没变不推；批量修改走同一段；超限标记按锁住的行照常重算。例：9-01 上线、10-14 已用 600 GB 时设上限 1 TB、重置日 20 → 600 GB 照算，10-20 清零（`traffic_reset_day_pg_test.go`，含短月）。
 - 时段倍率 `traffic_rate_schedule`：站点时区半开区间 `[start, end)`，不跨零点、不重叠、≤`NodeRateScheduleMax` 段（`ParseRateSchedule`）。扣量按面板收到上报的时刻取 `effectiveRate`（proto 的流量上报没有时间戳，收到时刻即窗口结束时刻），没命中用 `traffic_rate`；规则坏了记 Warn 按基础倍率。节点端断线后补报的流量按面板收到补报（重连后）那一刻的倍率计，是已定口径不是缺陷。站点时区只在本份上报（或本次装载的候选节点）里有节点配了时段时才读（`rateScheduleSet`），没配的不多一次读库。订阅与用户端显示的倍率是线路装载时刻的生效倍率。
 - 中转节点 `node_relays`（Xboard `parent_id` 的等价物）：独立表，只出现在订阅里，紧跟父节点、继承父节点的协议配置、倍率、ECH、池与资格、分层事实，只换名称/地址/端口，可选 SNI / Host 覆盖（`relayRenderNode`，`service/node_source_relay.go`；父节点的 Config 被缓存共享，只能浅拷贝后改）。中转不占端口、不进配置文档与名单、没有状态机；父节点只能是 nodes 里的节点，天然不能挂中转；每个父节点最多 `relaysPerNodeMax`（20）条。REALITY 父节点的中转 SNI 只能填父节点 `server_names` 之一（否则握手必败，新建与修改回 422 `sni`，`relayCheckSNI`）；父节点地址是 IP、开了 TLS 又没配 server_name 时，列表接口的 `sni_hint` 提示给中转填 SNI（`relaySNIHint`，`service/relays_sni.go`）。改父节点的 server_names 不回头校验已有中转。与「自定义出站链式转发」（`node_outbounds`，节点出口再经别的代理）是两回事：那个改节点的出站，这个改用户的入口。订阅线路的中转与 ECH 都在 `repo.DeliveryNodes` 那一条 SQL 里用标量子查询取，不加往返。
 - ECH `node_ech_keys`：密钥由 `protocol.GenerateECHKey` 生成（与 Xboard 同格式），私钥经 Sealer 封存（AAD `node_ech_key:<节点 id>`），审计、日志、错误里不出现私钥。每节点至多一把当前钥；轮换后旧钥再下发 `ECHRetiredKeyGrace`（7 天）供拿着旧订阅的客户端解密；满期只由任务 `node:ech_purge`（每小时）判定，它删行并推配置纪元，读路径（`ECHKeysByNodes`、`GetNodeECH`）不按时间过滤，库里还有的旧钥照常下发与计数（文档最多 `echDocKeysMax` 把），期望文档与节点端手里的才不会错开；停用 `DisableNodeECH` 立即删光。配置文档键 `ech_keys`（当前钥在前、`send_as_retry` 只有当前钥为 true），只在 `protocol.ECHCapable`（按翻译后的内核配置判）时写；订阅只用当前钥。不支持 REALITY 与 QUIC 类协议；开了 ECH 的节点只收 TLS 1.3。
-- 批量修改 `BatchEditNodes`（`service/nodes_batch.go`）：白名单字段（池、倍率、标签、服务状态、流量上限与重置日、时段倍率），一个事务，按 id 升序锁全部节点，状态先走 `BatchNodeStatus`，其余逐个走 `patchNodeTx`；任一失败整批回滚，错误带 `node_id`；上限 `NodeBatchEditMax`；接口要重认证与幂等，审计 `node.batch_update`。
+- 批量修改 `BatchEditNodes`（`service/nodes_batch.go`）：白名单字段（池、倍率、标签、服务状态、流量上限与重置日、时段倍率），一个事务，按 id 升序锁全部节点，状态先走 `BatchNodeStatus`，其余逐个走 `patchNodeTx`；任一失败整批回滚，错误带 `node_id`；上限 `NodeBatchEditMax`；接口要幂等，审计 `node.batch_update`。
 
 ## Shadowsocks 2022 服务端身份密钥（共用约定 2026-10-14）
 - 每个 2022 节点一把 iPSK，不存库：`HKDF-SHA256(主密钥, info = crypto.InfoSS2022ServerPSK || 0x00 || 方法名 || 0x00 || 节点 id 的 16 字节)`（带方法名：同一节点 128 与 256 两把彼此独立，不是前缀关系），长度按方法（`protocol.SS2022KeyLen`）；派生只有 `service/ss2022.go` 的 `applySS2022ServerPSK`（端口 `PSKDeriver` = `*crypto.Keys`，`UsePSKDeriver` 装配，进 `MissingPorts`）。向量钉在 `service/ss2022_test.go`。
@@ -81,8 +81,7 @@ globs:
 - 配置回执 `RecordConfigAck`：`switched`/`health_passed` 写 `applied_config_*` 并清 `apply_failed_*`；`failed` 只写失败台账，已应用版本不动。
 
 ## 流量上报
-- 入口 `IngestTraffic`（`service/traffic_ingest.go`）：`report_id` 必填，`UNIQUE(server_id, report_id)` 去重；同 id 不同摘要不入账并 `ErrTrafficReportConflict`（仍 ack，防死循环）。扣量在同一事务调 `subscription.ChargeTraffic`（先配额、再流量包、按日用量；切日与 `dayOf`+`siteLocation` 同口径）。
-- 只扣当前名单成员（`RosterMembership`）；名单外与不合规条目留档、计 `Invalid`/`Unlisted`，不拒整份。遇 `40P01`/`40001` 整笔重试最多 `trafficRetryAttempts`（3）次。
+- 入口 `IngestTraffic`（`service/traffic_ingest.go`）只管编排：`report_id` 必填，开事务后经 `usage_port.go` 调 usage 的 `RecordTraffic` 入账（留档去重、按名单分类、调 subscription 扣量、写小时汇总都在 usage，见 `module-usage.md`），同一事务里再累加节点自己的周期用量（`repo.AddNodeUsage`）；遇 `40P01`/`40001` 整笔重试最多 `trafficRetryAttempts`（3）次，重试在 node。同 id 不同摘要是 `usagesvc.ErrTrafficReportConflict`，仍 ack，防死循环。
 
 ## 设备窗口与 strict 名单
 - 改设备策略（`SetDevicePolicy`）只在 settings 报告值真的变了时 `MarkUsersChanged`；在线设备总览 `OnlineDevices` 只统计 active 订阅。
@@ -90,26 +89,20 @@ globs:
 
 ## 并发与单进程假设
 - `Sessions` 的纪元轮次、`MinRoundGap`（缺省 1s）合并推送；发送队列满则 `ErrSessionOverflow` 断流重连。心跳合写、PG LISTEN 纪元、多实例分流尚未做：会话状态在进程内，按单 `serve` 实例设计。
-- 全量名单按 `UsersChunkSize`（500 人，一块编码后不到 32 KB）分块，发送循环逐块现转现发（`grpc/control_convert.go` 的 `usersFullChunks`），不要改回先转整份再发：gRPC 发送缓冲 32 KB 以上直接占 1 MB 一档，合批对齐后几百条流同时发全量，块大或整份先转就是几百 MB 的瞬时内存（10-14 闸门量到，守卫 `TestUsersFullChunkFitsSendBuffer`）。增量上限是另一个常量 `UsersDeltaMax`（5000），增量不分块。
+- 全量名单按 `UsersChunkSize`（500 人，一块编码后不到 32 KB）分块，发送循环逐块现转现发（`wire/convert.go` 的 `UsersFullChunks`），不要改回先转整份再发：gRPC 发送缓冲 32 KB 以上直接占 1 MB 一档，合批对齐后几百条流同时发全量，块大或整份先转就是几百 MB 的瞬时内存（10-14 闸门量到，守卫 `TestUsersFullChunkFitsSendBuffer`）。增量上限是另一个常量 `UsersDeltaMax`（5000），增量不分块。
 - 建流对齐合批（`service/session_align.go`）：同一时段到达的建流共用一次 `ServerConfigs` + `Rosters`，批串行（同时只有一批读库）、一批一对序号（先配置后名单）；批的 ctx 用 `context.WithoutCancel` 派生，单条流断开不连累同批。`AlignTimeout`（缺省 10s）既是等待者的总时限（到期 `ErrAlignBusy`）也是一批读库的时限；没有并发数参数，不要再加逐流的对齐读。
 
-## 在线升级（面板侧，迁移 00060；设计见 `docs/architecture.md` 11.6）
-- 信任根在节点：面板不验签，只检查 `pdnd-manifest.json` 与 `.sig` 在分发目录里、清单能解析（schema 1、版本、serial、只认 linux-amd64 / arm64、文件名固定），且托管的二进制摘要与清单一致（`service/pdnd_manifest.go` 的 `PdndTarget`，小文件按 size+mtime 缓存）。下载地址 = 安装脚本同一个 origin + `/pdnd/bin/<file>`。
-- 能不能升按 `upgrades.go` 的 `upgradeBlock` 依次判：未结束任务 → 发布包原因 → 非 ready → 没在线会话 → 会话没协商 `upgrade_v1` → 架构不在清单（取 Hello 自报的 arch，不用后台可改的 `servers.architecture`）→ 摘要已是目标 → `build_serial` 不比目标新。原因码与后台 `infra.ts` 的 `UPGRADE_REASON_TEXT` 同一张表，加码两边一起改。
-- `build_serial` 与 arch 只在会话状态里（`SessionUpgradeInfo`，Hello 时取），不落库。
-- `RequestUpgrades`：去重后 1..50 台；没装配分发 503、发布包不可用整单 409；一个事务里逐台判、批量插 sent（部分唯一索引 `server_upgrades_open_key` 挡同台第二条未结束任务，冲突的回 `in_progress`）、审计 `server.upgrade_requested`（`server_set`，带建成的 server_ids、目标版本与 serial、请求数与拒绝数）；提交后（`tx.AfterCommit` 键 `node:upgrade_dispatch`）经会话排 `Command.upgrade`，排上才写 `sent_at`，没排上当场 failed + `not_connected`。
-- 状态只在带旧状态条件的 UPDATE 里改，影响 0 行当作别处已处理：staged 只从 sent；failed 与 rolled_back 都从 sent / staged / succeeded / timed_out（新进程连上判 succeeded 后助手仍可能确认超时去回退，回退失败报 FAILED rollback_failed；超时只是面板猜测；都以节点回报为准）；Hello 自报摘要等于目标 → succeeded（未结束的，或这台最近一次已超时的；更早的超时不翻）；Hello 带的 `last_upgrade` 与 `UpgradeReport` 走同一个 `RecordUpgradeReport`。`RecordHello` 先记 `last_upgrade`，记不上返回 `ErrUpgradeOutcomeUnrecorded`、建流失败不发 Welcome（节点拿到 Welcome 就删本机结局文件，这样它留着文件重连再报）；流上的 `UpgradeReport` 记不上只能记日志（节点发出即删，没有回执），是已知限制。下发后流在送达前断了的任务停在 sent，要等 deadline（约 13 分钟）超时才能重发。签名文件面板只看结构（key_id 16 位小写 hex、sig 解码 64 字节），不验签。前端一次最多勾 50 台（`UPGRADE_BATCH_MAX`，与 Go `UpgradeBatchMax` 同值）。节点没给原因记 `unknown`，detail 截到 1024 字节。
-- 期限 = 建任务时刻 + 180 秒确认窗 + 10 分钟；任务 `node:upgrade_watch`（每分钟，`task/task.go`）把过期未结束的标为 timed_out（每轮 500 条，SKIP LOCKED）。每次状态变化推 `nodes.changed`。
-- 后台服务器 DTO 带 `binary_sha256`、`upgrade{available,target_version,reason}`、`last_upgrade`；目标版本不另开接口（同一份发布包，每台的 `upgrade.target_version` 即目标）。`server_upgrades` 暂无保留期清理。
+## 在线升级
+- 面板侧的发布包检查、能不能升、任务状态机与 `server_upgrades` 在 fleet 模块（`module-fleet.md`）。node 只管会话那一侧：Hello 时记下 `build_serial` 与 arch（只在会话状态里，不落库）、经会话排 `Command.upgrade`、把 `UpgradeReport` 与 Hello 自报的结果交给 fleet（`service/session_upgrade.go`、`service/fleet_port.go`）；任务 `node:upgrade_watch` 仍挂在 node 的 `task/task.go`，调 fleet 标超时。
 
 ## 保留期
-- 任务 `retention:node`（`task/task.go`）按 `service/retention.go` 的 `RetentionTables` 逐表分批清：流量上报、指标、在线设备 31 天，小时汇总 400 天，安装令牌 30 天。
+- 任务 `retention:node`（`task/task.go`）按 `service/retention.go` 的 `RetentionTables` 逐表分批清，任务名不变但表分属三个模块：流量留档、在线来源、小时汇总、在线设备每日历史交给 usage 按它的保留期删（`module-usage.md`），三张防御上报表交给 security，node 自己只有指标（31 天，`RawRetentionDays`）与安装令牌（30 天）。
 - 安装令牌（`bootstrap_tokens`）只删没用过、且过期或作废满 30 天的（`repo/bootstrap_retention.go`，也排除被身份引用的）；用过的跟身份走，永远不删（`server_identities.enroll_token_id` 以 RESTRICT 引用）。
 - 库里 `bootstrap_tokens_guard`（迁移 00037）对 DELETE 只放行同一类行，30 天写死在函数体里：改保留期要同时改 `BootstrapTokenRetentionDays` 并另写迁移改函数。
 - 截止时刻在库里按 `now()` 算（`make_interval`），不用进程时钟，免得面板时钟快于库时被 guard 拒掉整批。
 - 删掉之后再拿这枚令牌来登记，拒绝原因从 `token_expired` 变成 `token_unknown`（行已不在）；面板与节点端都不该依赖这两个原因的区别。
 
-## 删节点池
+## 删权限组
 - `DeletePool`（`service/pools.go`）：锁池行 → 没有未删节点 → catalog `PoolUsage` 的 `Plans`（只算草稿与在售套餐）为 0 → 调 catalog `ReleaseArchivedPoolBindings` 删掉归档套餐对这个池的绑定 → 删池；审计 `node_pool.deleted` 带 `released_archived_plans`。归档套餐的绑定不挡删池（用户 2026-10-16 定）；不推纪元（能删的池已没有在役节点）。node 只经 `Catalog` 端口调，不碰 `plan_node_pools`。
 
 ## 发布检查的提示

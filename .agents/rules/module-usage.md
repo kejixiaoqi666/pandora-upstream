@@ -1,0 +1,31 @@
+---
+globs:
+  - "panel/internal/module/usage/**"
+---
+
+# 用量模块（usage）：流量与在线的入账、读数、保留期
+
+2026-11-12 从 node 拆出。依赖方向是 node → usage → subscription。usage 不 import node。
+
+## 属主与端口
+- 表：`node_traffic_reports`、`node_traffic_hourly`、`node_user_traffic_hourly`、`node_alive_ips`、`node_usage_daily`，表名沿用 `node_` 前缀（`repo/repo.go`）。别的模块不读写这五张表，要数据就调本模块 service 的批量读方法（一条 SQL）。
+- 要的外部能力只有两个，都在 `service/service.go`：`TrafficCharger`（subscription 的 `ChargeTraffic`、`SubscriptionIDsByNodeUIDs`）和 `DeviceKeyHasher`（`*crypto.Keys`）。名单成员关系 `Membership` 由 node 的会话层实现，作为参数传进来。
+- 调用方：node 经 `node/service/usage_port.go` 的 `Usage` 接口调（入账、节点列表读数、设备计数、看板、保留期与压缩）；report 直接调 `TrafficBySubscription` / `TrafficQuality`；security 经 `app/guard_node.go` 调，并用 `DeviceKey`、`ScannerSource`、`ScannerLinkDays`。改公开方法的签名时，这三处一起看。
+
+## 流量入账（`service/traffic.go`、`service/tally.go`、`repo/traffic.go`）
+- `RecordTraffic` 只在 node `IngestTraffic`（`node/service/traffic_ingest.go`）的事务里调。事务、死锁重试、节点倍率（含时段倍率）、节点本周期用量 `AddNodeUsage` 和超限推纪元都由 node 负责，这里不开事务，也不重试。`PrepareTraffic` 在事务外调一次，重试时复用结果。
+- 顺序固定：先留档（主键 `(server_id, report_id)`，`ON CONFLICT DO NOTHING`），再经 subscription 扣量，最后用一条语句写两张小时汇总。编号已存在时：摘要相同回 `Replay`，什么都不写；摘要不同回 `ErrTrafficReportConflict`。编号不合规或条目超过 5000 条回 `ErrTrafficReportInvalid`。这两种错误由会话层照样回 ack、不入账，否则节点会无限重发。
+- 分类在 `tallyTraffic`。下面几种算不合规：节点不在 `rates` 里（不属于这台服务器）、uid ≤ 0、单个方向超过 `maxTrafficEntryBytes`。名单外的条目算 `Unlisted`。这两类都照样留档、计入合计，但不扣费。计费字节按 (节点, uid) 合并后乘倍率，用 decimal 向零截断，只截一次；字节合计一律用饱和加法。uid ≤ 0 的服务账号流量（链式内部链路）经 `ServiceBytes` 交给 node 另外记。
+- 加锁顺序：扣量按 (uid, 节点) 排序（`charges`）；两张小时汇总分别按 `node_id`、(`node_id`, `subscription_id`) 排序插入（`hourlyRows` 和 SQL 里的 `ORDER BY`）；在线行按 (节点, 订阅, 哈希) 排序。同一服务器的两份上报并发时靠这些顺序避免死锁，排序不能去掉。
+- `node_traffic_reports` 挂了 `deny_mutation`，应用层不能 UPDATE / DELETE。清理和压缩只能经 SECURITY DEFINER 函数 `purge_node_traffic_reports`、`trim_node_traffic_reports`（迁移 00142）。
+
+## 在线与设备键（`service/online.go`、`service/profile.go`）
+- 设备键 `DeviceKey`：IPv4 按单个地址，IPv6 按 /64，先 Unmap、去掉 zone。它与 pdnd `core.DeviceKey` 必须同一口径，用例表分别在本模块 `service/online_test.go` 和 pdnd `core/device_key_test.go`，改口径时两张表一起改。库里只存 `HMAC(crypto.InfoHMACNodeDevice, 设备键)`，不存明文地址。画像只支持「由 IP 现算摘要去查订阅」，不能做出「由账号反查明文来源」的路径。
+- `RecordOnline` 不开事务（在线数据是遥测）。`node_usage_daily` 写失败只记 Warn，不影响在线上报。两张表都按 `aliveRefresh`（2 分钟）节流刷新 `last_seen_at`，这个值必须远小于设备窗口的最小档（5 分钟）。「在线」窗口由 node 的设备策略传入，本模块不读 settings。
+- 「一天」按北京时间（固定 +8，`usageLoc`）算，不是站点时区。按日历史、小时汇总按日合并、画像都用这个口径。
+
+## 保留期与压缩（`service/retention.go`）
+- 定时任务仍挂在 node：`retention:node` 按 node `service/retention.go` 的 `RetentionTables` 逐表委托到 `PurgeRetention`，`node:compact` 经 node 的 `CompactHistory` 调 `CompactTraffic`。本模块加表时，`RetentionTables` 和 node 的 `PurgeRetention` 分派都要加。
+- 保留期：留档与在线来源 31 天（`RawRetentionDays`），两张小时汇总 400 天，`node_usage_daily` 90 天。库函数里写死了两个值：`purge_node_traffic_reports` 的 31 天和 `trim_node_traffic_reports` 的 3 天（对应 `ReportDetailDays`）。改这两个常量要另写迁移改函数，否则函数会把传入的值收回去。
+- 压缩：没有问题的上报 3 天后清空条目原文；`node_user_traffic_hourly` 超过 63 天（`UserHourlyDetailDays`，按小时读的最远是 61 天）后，按北京日并进零点那一行（UTC 16:00）。每一步都可以重跑。
+- 注销账号时，库函数 `purge_user_data`（最新定义在迁移 00179）按订阅整批删掉 `node_user_traffic_hourly`、`node_usage_daily`、`node_alive_ips`。新加带 `subscription_id` 的表时，要在那里一起处理。
