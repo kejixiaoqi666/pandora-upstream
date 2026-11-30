@@ -29,7 +29,8 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
   const chooseTarget = (id: string) => {
     const picked = instances.data?.find((i) => i.id === id) ?? null
     setTargetId(id)
-    if (picked?.remote_ip) setDrafts((old) => old.map((n) => ({ ...n, to_host: picked.remote_ip })))
+    // 经 CDN 接入时记下的是 CDN 边缘的地址，不拿来预填
+    if (picked?.remote_ip && !picked.remote_via_cdn) setDrafts((old) => old.map((n) => ({ ...n, to_host: picked.remote_ip })))
   }
 
   const submit = () => {

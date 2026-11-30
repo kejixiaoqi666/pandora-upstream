@@ -67,7 +67,7 @@ const UPGRADE_TARGET = { version: 'v2026.10.21', serial: 1792540800, sha256: 'a'
 export interface MockIdentity { seq: number; status: 'active' | 'revoked'; issued_at: string; expires_at: string; revoked_at: string | null; revoked_reason: string | null; fingerprint: string }
 export interface MockToken { expires_at: string; used: boolean; voided: boolean; join?: boolean }
 /** 加进来的机器（主实例由 identity 推出，不在这里） */
-export interface MockInstance { id: string; remote_ip: string; hostname: string; created_at: string; last_heartbeat_at: string; revoked: boolean }
+export interface MockInstance { id: string; remote_ip: string; via_cdn?: boolean; hostname: string; created_at: string; last_heartbeat_at: string; revoked: boolean }
 
 export interface MockServer {
   id: string
@@ -857,7 +857,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
       if (!s) return reply(ctx, notFound())
       const main = s.identity
         ? [{
-            id: s.id, main: true, remote_ip: s.public_ipv4 ?? '', hostname: s.hostname ?? '', os: s.os_name ?? '', arch: s.architecture ?? '', version: s.agent_version ?? '',
+            id: s.id, main: true, remote_ip: s.public_ipv4 ?? '', remote_via_cdn: false, hostname: s.hostname ?? '', os: s.os_name ?? '', arch: s.architecture ?? '', version: s.agent_version ?? '',
             online: s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at), last_heartbeat_at: s.last_heartbeat_at, identity_status: s.identity.status,
             transport: s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at) ? (s.activeTransport ?? 'grpc') : '',
             configured_transports: s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at) ? (s.configuredTransports ?? ['grpc']) : [],
@@ -867,7 +867,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
           }]
         : []
       const extra = (s.instances ?? []).map((i) => ({
-        id: i.id, main: false, remote_ip: i.remote_ip, hostname: i.hostname, os: s.os_name ?? '', arch: s.architecture ?? '', version: s.agent_version ?? '',
+        id: i.id, main: false, remote_ip: i.remote_ip, remote_via_cdn: i.via_cdn ?? false, hostname: i.hostname, os: s.os_name ?? '', arch: s.architecture ?? '', version: s.agent_version ?? '',
         online: !i.revoked && !heartbeatStale(i.last_heartbeat_at), last_heartbeat_at: i.last_heartbeat_at, identity_status: i.revoked ? 'revoked' : 'active',
         transport: !i.revoked && !heartbeatStale(i.last_heartbeat_at) ? 'websocket' : '',
         configured_transports: !i.revoked && !heartbeatStale(i.last_heartbeat_at) ? ['grpc', 'websocket'] : [],

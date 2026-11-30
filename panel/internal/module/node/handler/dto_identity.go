@@ -73,9 +73,11 @@ func nodeIdentityResponseFrom(v service.NodeIdentityView) nodeIdentityResponse {
 
 // instanceResponse 是服务器详情里「机器」列表的一行。
 type instanceResponse struct {
-	ID              string     `json:"id"`
-	Main            bool       `json:"main"`
-	RemoteIP        string     `json:"remote_ip"`
+	ID       string `json:"id"`
+	Main     bool   `json:"main"`
+	RemoteIP string `json:"remote_ip"`
+	// RemoteViaCDN：remote_ip 是 CDN 边缘（经 WebSocket 接入），不是机器的地址
+	RemoteViaCDN    bool       `json:"remote_via_cdn"`
 	Hostname        string     `json:"hostname"`
 	OS              string     `json:"os"`
 	Arch            string     `json:"arch"`
@@ -123,7 +125,7 @@ func instancesResponseFrom(in []service.InstanceView) instancesResponse {
 	out := instancesResponse{Instances: make([]instanceResponse, len(in))}
 	for i, v := range in {
 		out.Instances[i] = instanceResponse{
-			ID: v.ID.String(), Main: v.Main, RemoteIP: v.RemoteIP, Hostname: v.Hostname, OS: v.OS, Arch: v.Arch,
+			ID: v.ID.String(), Main: v.Main, RemoteIP: v.RemoteIP, RemoteViaCDN: v.RemoteViaCDN, Hostname: v.Hostname, OS: v.OS, Arch: v.Arch,
 			Version: v.Version, Online: v.Online, LastHeartbeatAt: utcPtr(v.LastHeartbeatAt), Transport: v.Transport,
 			ConfiguredTransports: append([]string{}, v.ConfiguredTransports...),
 			IdentityStatus:       v.IdentityStatus, IdentityExpiry: utcPtr(v.IdentityExpiry), CreatedAt: v.CreatedAt.UTC(),

@@ -56,9 +56,11 @@ func (ServerIdentity) TableName() string { return "server_identities" }
 
 // ServerInstance 是 server_instances 表的一行：一台服务器下的一台真实机器。主实例的 id 等于服务器 id。
 type ServerInstance struct {
-	ID              uuid.UUID  `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
-	ServerID        uuid.UUID  `gorm:"column:server_id;type:uuid"`
-	RemoteIP        *string    `gorm:"column:remote_ip"`
+	ID       uuid.UUID `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	ServerID uuid.UUID `gorm:"column:server_id;type:uuid"`
+	RemoteIP *string   `gorm:"column:remote_ip"`
+	// RemoteViaProxy 为真表示 RemoteIP 是接入时经过的代理（CDN 边缘），不是机器的地址
+	RemoteViaProxy  bool       `gorm:"column:remote_via_proxy"`
 	Hostname        *string    `gorm:"column:hostname"`
 	OSName          *string    `gorm:"column:os_name"`
 	Architecture    *string    `gorm:"column:architecture"`

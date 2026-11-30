@@ -22,10 +22,12 @@ const identityRevokeReasonInstance = "后台吊销单台机器"
 type InstanceView struct {
 	ID       uuid.UUID
 	RemoteIP string
-	Hostname string
-	OS       string
-	Arch     string
-	Version  string
+	// RemoteViaCDN 为真表示 RemoteIP 是 CDN 边缘（经 WebSocket 接入时记下的），不是机器的地址
+	RemoteViaCDN bool
+	Hostname     string
+	OS           string
+	Arch         string
+	Version      string
 	// Main 为真是主实例（存量服务器与重新接入的那台，id 等于服务器 id）
 	Main bool
 	// Online：最近心跳在 NodeStaleAfter 之内
@@ -85,7 +87,7 @@ func (s *Service) ServerInstances(ctx context.Context, serverID uuid.UUID) ([]In
 	out := make([]InstanceView, len(rows))
 	for i, r := range rows {
 		v := InstanceView{
-			ID: r.ID, Main: r.ID == serverID, LastHeartbeatAt: r.LastHeartbeatAt,
+			ID: r.ID, Main: r.ID == serverID, LastHeartbeatAt: r.LastHeartbeatAt, RemoteViaCDN: r.RemoteViaProxy,
 			IdentityExpiry: r.IdentityExpiry, CreatedAt: r.CreatedAt, Transport: transports[r.ID].Current,
 			ConfiguredTransports: append([]string{}, transports[r.ID].Configured...),
 			Nodes:                sums[r.ID],

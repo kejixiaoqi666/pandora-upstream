@@ -3,7 +3,7 @@ import { cutoverDraftErrors, cutoverNodeDrafts, cutoverRequestNodes, cutoverTarg
 import type { NodeRow, ServerInstance } from './schemas'
 
 const instance = (patch: Partial<ServerInstance> = {}): ServerInstance => ({
-  id: 'i', main: false, remote_ip: '203.0.113.20', hostname: 'new', os: 'Debian', arch: 'amd64', version: 'v1',
+  id: 'i', main: false, remote_ip: '203.0.113.20', remote_via_cdn: false, hostname: 'new', os: 'Debian', arch: 'amd64', version: 'v1',
   online: true, last_heartbeat_at: '2026-11-28T00:00:00Z', transport: 'grpc', configured_transports: ['grpc'],
   identity_status: 'active', identity_expires_at: null, created_at: '2026-11-28T00:00:00Z',
   nodes: { expected: 2, running: 2, degraded: 0, down: 0, config_current: 2, config_lagging: 0, config_failed: 0 },

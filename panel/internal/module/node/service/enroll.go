@@ -151,10 +151,10 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 		// 重新接入：用主实例（id 等于服务器 id），它旧的有效身份与没用过的待生效身份作废，别的机器不受影响
 		instanceID := serverID
 		if tok.JoinInstance {
-			if instanceID, err = s.repo.InsertInstance(ctx, serverID, in.RemoteIP, now); err != nil {
+			if instanceID, err = s.repo.InsertInstance(ctx, serverID, in.RemoteIP, in.ViaProxy, now); err != nil {
 				return err
 			}
-		} else if err := s.repo.EnsureMainInstance(ctx, serverID, in.RemoteIP, now); err != nil {
+		} else if err := s.repo.EnsureMainInstance(ctx, serverID, in.RemoteIP, in.ViaProxy, now); err != nil {
 			return err
 		}
 		var oldID, pendingID uuid.UUID

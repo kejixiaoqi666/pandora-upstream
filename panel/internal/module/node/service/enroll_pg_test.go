@@ -352,6 +352,18 @@ func TestEnrollPublicIPFillPG(t *testing.T) {
 		WHERE action = 'server.enrollment.commit' AND resource_id = ?`, viaCDN).Scan(&audited); err != nil || audited != "203.0.113.50" {
 		t.Fatalf("经代理的接入审计照记对端地址，得到 %q %v", audited, err)
 	}
+	// 机器列表标出这个地址是 CDN 边缘；直连接入的不标
+	marked := func(sid uuid.UUID) bool {
+		t.Helper()
+		views, err := e.svc.ServerInstances(ctx, sid)
+		if err != nil || len(views) != 1 {
+			t.Fatalf("机器列表: %v %d", err, len(views))
+		}
+		return views[0].RemoteViaCDN
+	}
+	if !marked(viaCDN) || marked(v6only) {
+		t.Fatal("经代理接入的机器应标经 CDN，直连的不标")
+	}
 }
 
 // identServerIPs 读服务器的公网 IPv4 / IPv6（空列读成空串）。

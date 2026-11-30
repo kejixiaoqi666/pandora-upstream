@@ -30,7 +30,7 @@ func TestHy2HopConfigDowngradeAndAckPG(t *testing.T) {
 		t.Cleanup(func() { s.Close(ErrSessionPeerGone) })
 		return s
 	}
-	if err := e.svc.repo.EnsureMainInstance(ctx, sid, "", time.Now()); err != nil {
+	if err := e.svc.repo.EnsureMainInstance(ctx, sid, "", false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	open(sid, FeatureHy2Hop)

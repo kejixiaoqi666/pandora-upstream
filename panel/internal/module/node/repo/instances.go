@@ -12,20 +12,21 @@ import (
 )
 
 // EnsureMainInstance 保证这台服务器的主实例存在（id = 服务器 id）；已有就不动。调用方已锁住服务器行。
-func (r *Repo) EnsureMainInstance(ctx context.Context, serverID uuid.UUID, remoteIP string, at time.Time) error {
+// viaProxy 为真表示 remoteIP 可能是 CDN 边缘（WebSocket 接入）。
+func (r *Repo) EnsureMainInstance(ctx context.Context, serverID uuid.UUID, remoteIP string, viaProxy bool, at time.Time) error {
 	return r.d.Conn(ctx).Exec(
-		`INSERT INTO server_instances (id, server_id, remote_ip, created_at)
-		 VALUES (?, ?, CAST(NULLIF(?::text, '') AS inet), ?) ON CONFLICT (id) DO NOTHING`,
-		serverID, serverID, remoteIP, at,
+		`INSERT INTO server_instances (id, server_id, remote_ip, remote_via_proxy, created_at)
+		 VALUES (?, ?, CAST(NULLIF(?::text, '') AS inet), ?, ?) ON CONFLICT (id) DO NOTHING`,
+		serverID, serverID, remoteIP, viaProxy, at,
 	).Error
 }
 
-// InsertInstance 为「加机器」新建一个实例，返回它的 id。调用方已锁住服务器行。
-func (r *Repo) InsertInstance(ctx context.Context, serverID uuid.UUID, remoteIP string, at time.Time) (uuid.UUID, error) {
+// InsertInstance 为「加机器」新建一个实例，返回它的 id。调用方已锁住服务器行。viaProxy 同 EnsureMainInstance。
+func (r *Repo) InsertInstance(ctx context.Context, serverID uuid.UUID, remoteIP string, viaProxy bool, at time.Time) (uuid.UUID, error) {
 	var rows []identityIDRow
 	err := r.d.Conn(ctx).Raw(
-		`INSERT INTO server_instances (server_id, remote_ip, created_at)
-		 VALUES (?, CAST(NULLIF(?::text, '') AS inet), ?) RETURNING id`, serverID, remoteIP, at,
+		`INSERT INTO server_instances (server_id, remote_ip, remote_via_proxy, created_at)
+		 VALUES (?, CAST(NULLIF(?::text, '') AS inet), ?, ?) RETURNING id`, serverID, remoteIP, viaProxy, at,
 	).Scan(&rows).Error
 	if err != nil || len(rows) == 0 {
 		return uuid.Nil, err

@@ -9,7 +9,7 @@ globs:
 - 签安装令牌（`IssueBootstrapToken`）带幂等认领时在业务事务里 `CompleteUnreplayable(201)`：响应含令牌明文，不许落进幂等表；端口经 `UseIdempotency` 装配，没装配时带认领的签发失败关闭。
 - 节点通道有三种传输，业务共用一份（`wire.Enroll`、`wire.Driver`，业务在 `service/session*.go`、`session_store.go`、`session_inbound.go`）；不再有 UniProxy HTTP、Ed25519 签名心跳、节点 SSE：
   - gRPC（主通道，`grpc/`，`grpc.node.addr` 缺省 :9443）：`EnrollmentService.Enroll`（首次接入）与 `ControlService.Session`（mTLS 双向流）。
-  - WebSocket（备用，`channel/ws.go`，与下一种同在 `channel.node.addr` 缺省 :9444 的一个 TLS 监听上）：`/pandora/node/v1/ws/session` 帧内再跑一层 TLS 1.3 + 客户端证书（内层 mTLS），外层 TLS 可以由 CDN 终结，CDN 只见密文；`/pandora/node/v1/ws/enroll` 接入，内层只有服务端 TLS、节点钉 CA 指纹。经 CDN 时对端地址是 CDN 边缘，所以 WebSocket 接入标 `ViaProxy`：对端地址只用于限流、审计与机器记录，不回填 `servers` 的公网 IP 与地区（链式落地 `chainLinkHost` 会拿公网地址去连）。
+  - WebSocket（备用，`channel/ws.go`，与下一种同在 `channel.node.addr` 缺省 :9444 的一个 TLS 监听上）：`/pandora/node/v1/ws/session` 帧内再跑一层 TLS 1.3 + 客户端证书（内层 mTLS），外层 TLS 可以由 CDN 终结，CDN 只见密文；`/pandora/node/v1/ws/enroll` 接入，内层只有服务端 TLS、节点钉 CA 指纹。经 CDN 时对端地址是 CDN 边缘，所以 WebSocket 接入标 `ViaProxy`：对端地址只用于限流、审计与机器记录，不回填 `servers` 的公网 IP 与地区（链式落地 `chainLinkHost` 会拿公网地址去连）；机器记录另存 `server_instances.remote_via_proxy`（迁移 00188，存量行为 false），后台机器列表回 `remote_via_cdn`、在地址旁标「经 CDN，不是机器地址」，换机弹窗不拿它预填新地址（用例 `TestEnrollPublicIPFillPG` 末段）。
   - HTTPS 长轮询（备用，`channel/poll.go`，直连、外层 mTLS）：`/pandora/node/v1/poll/{open,send,recv,close}`，每个请求都按 mTLS 客户端证书现判身份，会话绑 server_id 与实例（证书序列号对应的机器），换机器的请求拒绝；`/pandora/node/v1/enroll` 是 HTTPS 接入。
   - 路径常量在 `channel/server.go`，节点端 `pdnd/panel/transport_*.go` 与 `release/acceptancepanel` 按同样的字面量实现，改了一起改。
 - 会话管理器在启动时装配：`NewSessions` → `UseSessions`；`serve` 里 `go m.Run(ctx)`，gRPC `GracefulStop` 前先 `Sessions.Shutdown`（`service/session.go` 文件头注释）。

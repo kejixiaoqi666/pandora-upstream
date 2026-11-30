@@ -400,6 +400,8 @@ export const serverInstance = z.object({
   id: z.string(),
   main: z.boolean(),
   remote_ip: z.string(),
+  /** remote_ip 是 CDN 边缘（经 WebSocket 接入时记下的），不是机器的地址 */
+  remote_via_cdn: z.boolean(),
   hostname: z.string(),
   os: z.string(),
   arch: z.string(),
