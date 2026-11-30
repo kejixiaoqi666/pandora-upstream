@@ -203,7 +203,7 @@ type reviewEntryResponse struct {
 	RefereeEmail  string    `json:"referee_email"`
 	Amount        int64     `json:"amount"`
 	ReviewReason  string    `json:"review_reason"`
-	ReviewSource  string    `json:"review_source"` // same_source / source_check / underfunded / account_deleted / other
+	ReviewSource  string    `json:"review_source"` // same_source / source_check / underfunded / account_deleted / order_refunded / other
 	CreatedAt     time.Time `json:"created_at"`
 	FrozenUntil   time.Time `json:"frozen_until"`
 }

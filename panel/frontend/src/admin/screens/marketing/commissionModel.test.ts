@@ -101,6 +101,8 @@ describe('commission', () => {
       }
       // 受益人已注销：只能作废
       expect(freezeLabel({ frozen_until: '2025-06-01T00:00:00Z', review_source: 'account_deleted' }, after)).toContain('只能作废')
+      // 订单已退款：同样只能作废、不说会解冻
+      expect(freezeLabel({ frozen_until: '2025-06-01T00:00:00Z', review_source: 'order_refunded' }, after)).toContain('只能作废')
     })
   })
 })

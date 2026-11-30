@@ -131,6 +131,8 @@ var (
 	ErrApprovedWithdrawalPending = errs.Newf(errs.Conflict, "该用户有已批准、还没标记打款的提现，先在佣金页把它标记为已打款，再注销")
 	// ErrEntryNotReviewable 是条目不在待复核状态（已复核过、已解冻或已作废）：重放与并发的第二次都落在这里。
 	ErrEntryNotReviewable = errs.Newf(errs.Conflict, "这条佣金不在待复核状态，可能已被处理，请刷新")
+	// ErrEntryOrderRefunded 是这条佣金的订单已整单退回余额，只能作废、不能通过。
+	ErrEntryOrderRefunded = errs.Newf(errs.Conflict, "这单已退款，这条佣金只能作废")
 	// ErrVoidUnderfunded 是推荐人的待结佣金科目不够冲回这一条（账本与条目对不上，需要人工核对账本）。
 	ErrVoidUnderfunded = errs.Newf(errs.Conflict, "待结佣金科目余额不足，无法冲回这条佣金，请先核对账本")
 	// ErrWithdrawDisabled 是提现已关闭：佣金解冻后自动转入余额，不能申请提现。
@@ -260,12 +262,13 @@ type SettleStats struct {
 }
 
 // 待复核的来源（由 review_reason 归类，给后台区分提示）：同源嫌疑、同源检查失败或未装配、解冻时待结科目余额不足、
-// 受益人已注销（只能作废，通过会回 409）、其它。
+// 受益人已注销、订单已退款（这两种只能作废，通过会回 409）、其它。
 const (
 	ReviewSourceSameSource     = "same_source"
 	ReviewSourceSourceCheck    = "source_check"
 	ReviewSourceUnderfunded    = "underfunded"
 	ReviewSourceAccountDeleted = "account_deleted"
+	ReviewSourceOrderRefunded  = "order_refunded"
 	ReviewSourceOther          = "other"
 )
 

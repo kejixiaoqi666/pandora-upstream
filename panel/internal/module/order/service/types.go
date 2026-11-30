@@ -590,6 +590,12 @@ type PaidHook interface {
 	OnOrderPaid(ctx context.Context, o PaidOrder) error
 }
 
+// CommissionRefunds 由 commission 实现：订单付了款又在同一事务里整单退回余额时，把这单冻结中的佣金转人工复核
+// （只能作废），返回转了几条。在退款分录之后调（已持平台收入与买家余额，再锁条目行）。
+type CommissionRefunds interface {
+	FlagRefundedOrder(ctx context.Context, orderID uuid.UUID) (int, error)
+}
+
 // 落点（GET /v1/me/checkout/landings?plan_id=）：买某个套餐时这单能落到哪里，由用户选。
 const (
 	// LandingNew 是新开一份（POST /orders；已有同款时带 new_copy）

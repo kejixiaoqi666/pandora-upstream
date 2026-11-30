@@ -21,6 +21,8 @@ const (
 	reviewSourceCheckMissing = "同源检查未装配，需人工确认推荐人与购买人是否同源"
 	// reviewUnderfundedPrefix 是解冻时待结科目余额不足转复核的原因开头（后面跟金额，见 settleOne）。
 	reviewUnderfundedPrefix = "待结佣金科目余额不足"
+	// reviewRefundedReason 是订单付了款、随后整单退回余额时转复核的原因（FlagRefundedOrder）；这种只能作废。
+	reviewRefundedReason = "订单已退款，请作废"
 )
 
 // OnOrderPaid 实现 ordersvc.PaidHook：在订单结算事务里按多级分销与单独设置给各级邀请人计提冻结中的佣金；

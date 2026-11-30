@@ -360,13 +360,14 @@ interface ReviewEntryRow {
   referee_email: string
   amount: number
   review_reason: string
-  review_source: 'same_source' | 'source_check' | 'underfunded' | 'account_deleted' | 'other'
+  review_source: 'same_source' | 'source_check' | 'underfunded' | 'account_deleted' | 'order_refunded' | 'other'
   created_at: string
   frozen_until: string
   status: 'pending' | 'voided'
   review_required: boolean
 }
 const reviewEntries: ReviewEntryRow[] = [
+  { id: '01900000-0000-7000-8000-00000000c004', order_no: 'P20261007D4', referrer_email: 'grace@example.com', referee_email: 'heidi@example.com', amount: 100, review_reason: '订单已退款，请作废', review_source: 'order_refunded', created_at: '2026-10-07T09:10:00Z', frozen_until: '2026-10-10T09:10:00Z', status: 'pending', review_required: true },
   { id: '01900000-0000-7000-8000-00000000c003', order_no: 'P20261005C2', referrer_email: 'erin@example.com', referee_email: 'frank@example.com', amount: 4200, review_reason: '待结佣金科目余额不足，无法解冻 ¥42.00', review_source: 'underfunded', created_at: '2026-10-05T08:40:00Z', frozen_until: '2026-10-08T08:40:00Z', status: 'pending', review_required: true },
   { id: '01900000-0000-7000-8000-00000000c002', order_no: 'P20261003B7', referrer_email: 'carol@example.com', referee_email: 'dave@example.com', amount: 990, review_reason: '同源检查失败，需人工确认推荐人与购买人是否同源', review_source: 'source_check', created_at: '2026-10-03T11:05:00Z', frozen_until: '2026-10-06T11:05:00Z', status: 'pending', review_required: true },
   { id: '01900000-0000-7000-8000-00000000c001', order_no: 'P20261001A1', referrer_email: 'alice@example.com', referee_email: 'bob@example.com', amount: 2580, review_reason: '推荐人与购买人来自同一来源地址', review_source: 'same_source', created_at: '2026-10-01T03:20:00Z', frozen_until: '2026-12-31T03:20:00Z', status: 'pending', review_required: true },
@@ -738,6 +739,7 @@ export const marketing: MockModule = {
       if (row.status !== 'pending' || !row.review_required) return ctx.fail(409, 'conflict', '这条佣金不在待复核状态，可能已被处理，请刷新')
       // 与真实接口一致：余额不足来源的条目作废时冲回失败
       if (body.action === 'void' && row.review_source === 'underfunded') return ctx.fail(409, 'conflict', '待结佣金科目余额不足，无法冲回这条佣金，请先核对账本')
+      if (body.action === 'approve' && row.review_source === 'order_refunded') return ctx.fail(409, 'conflict', '这单已退款，这条佣金只能作废')
       row.review_required = false
       if (body.action === 'void') row.status = 'voided'
       ctx.send(200, { status: row.status })

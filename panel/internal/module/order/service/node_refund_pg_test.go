@@ -52,7 +52,18 @@ func nodeRefundFixture(t *testing.T, e *env, ctx context.Context) (node, price, 
 // pendingRenewalThenLongTerm：买家持有这个节点 3 天后到期的授权，下一张续费单（待付），然后管理员把授权改成长期有效。
 func pendingRenewalThenLongTerm(t *testing.T, e *env, ctx context.Context, node, price, planID, versionID, planPrice uuid.UUID, longTerm bool) (user, orderID uuid.UUID) {
 	t.Helper()
+	return pendingRenewalWithBalance(t, e, ctx, node, price, planID, versionID, planPrice, longTerm, 0)
+}
+
+// pendingRenewalWithBalance 同上，买家先有 balanceCents 分余额，下单时全部用来抵扣。
+func pendingRenewalWithBalance(t *testing.T, e *env, ctx context.Context, node, price, planID, versionID, planPrice uuid.UUID, longTerm bool, balanceCents int64) (user, orderID uuid.UUID) {
+	t.Helper()
 	user = e.mkUser(t, ctx)
+	co := Checkout{}
+	if balanceCents > 0 {
+		e.giveBalance(t, ctx, user, balanceCents)
+		co.UseBalance = money.FromCents(balanceCents)
+	}
 	sub := e.provision(t, ctx, user, planID, versionID, planPrice, 3000)
 	admin := asAdmin(ctx, e.mkUser(t, ctx))
 	exp := time.Now().Add(72 * time.Hour)
@@ -60,7 +71,7 @@ func pendingRenewalThenLongTerm(t *testing.T, e *env, ctx context.Context, node,
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := e.svc.CreateNodeOrder(asUser(ctx, user), NodeOrderInput{PriceID: price})
+	c, err := e.svc.CreateNodeOrder(asUser(ctx, user), NodeOrderInput{PriceID: price, Checkout: co})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +139,28 @@ func TestNodePurchaseEmptyFulfilmentRefundsOncePG(t *testing.T) {
 	if len(alerts.got) != 1 || alerts.got[0].Key != "node_purchase_refund:"+orderID.String() {
 		t.Fatalf("告警 %+v，期望这一单一条", alerts.got)
 	}
+	// 部分余额 + 手续费：总额 10，余额抵 3，渠道付 7.44（7 + 手续费 0.30 + 7×2%）。退订单总额 10 进余额（不是只退渠道那 7），
+	// 手续费 0.44 照记手续费收入、不退
+	e.setPayFee(t, ctx, "epay-nref", "0.30", "2")
+	feeBefore := e.platformBalance(t, ctx, ledgersvc.PlatformRevenue, ledgersvc.RefSurcharge)
+	mixUser, mixOrder := pendingRenewalWithBalance(t, e, ctx, node, price, planID, versionID, planPrice, true, 300)
+	mustEq(t, "下单后余额", e.balanceOf(t, ctx, mixUser), dec("0"))
+	mixIntent, err := e.svc.Pay(asUser(ctx, mixUser), PayInput{OrderID: mixOrder, Provider: "epay-nref"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustEq(t, "渠道应付", mixIntent.Amount, dec("7.44"))
+	mustEq(t, "手续费", mixIntent.Surcharge, dec("0.44"))
+	if _, err := e.payments.HandleWebhook(ctx, "epay-nref", epayInbound("ref-nref-mix", mixIntent.OutTradeNo, 744)); err != nil {
+		t.Fatal(err)
+	}
+	mustEq(t, "部分余额单退回余额", e.balanceOf(t, ctx, mixUser), dec("10"))
+	mustEq(t, "手续费收入照留", e.platformBalance(t, ctx, ledgersvc.PlatformRevenue, ledgersvc.RefSurcharge).Sub(feeBefore), dec("0.44"))
+	if n := e.nodeRefunds(t, ctx, mixOrder); n != 1 {
+		t.Fatalf("部分余额单该退 1 笔，实际 %d", n)
+	}
+	e.assertNoDrift(t, ctx)
+
 	// 账本层兜底：直接再记一笔同来源的退款被唯一索引拒绝
 	if _, err := e.ledger.Post(ctx, ledgersvc.Posting{
 		Kind: ledgersvc.KindNodePurchaseRefund, SourceType: ledgersvc.SourceOrder, SourceID: orderID, Memo: "重复",

@@ -167,6 +167,7 @@ type Service struct {
 	switches FeatureSwitches    // UseSwitches 注入（feature_release.go）；nil 时发布开关按打开（测试）
 	pending  PendingNotifier    // UsePendingNotifier 注入（manual_notify.go）
 	alerts   paymentsvc.Alerter // UseAlerts 注入（node_refund.go）：单买节点履约为空退款后记告警中心
+	refunds  CommissionRefunds  // UseCommissionRefunds 注入（node_refund.go）：退款后把这单的佣金转复核
 	now      func() time.Time
 	rt       *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
 }
@@ -262,6 +263,7 @@ func (s *Service) MissingPorts() []string {
 		{"FeatureSwitches", s.switches != nil},
 		{"PendingNotifier", s.pending != nil},
 		{"Alerter", s.alerts != nil},
+		{"CommissionRefunds", s.refunds != nil},
 		{"WebhookEvents", s.events != nil},
 		{"Realtime", s.rt != nil},
 	} {
