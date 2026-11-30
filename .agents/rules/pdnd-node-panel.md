@@ -113,6 +113,7 @@ globs:
 - 内核端口冲突原因 `port_in_use:<端口>/<tcp|udp>:<占用者节点 id 或 other>` 上报时拆成 `reason=port_in_use:<端口>/<L4>`
   与 `reason_node_id`（同一台服务器的节点才写得出 id：入站归属按服务器身份哈希登记）。
 - 在线地址按 (节点, uid) 上报，设备键口径由内核保证（IPv4 按地址、IPv6 按 /64，`core.DeviceKey`）；一条消息至多 5000 条。
+- REALITY 目标站自测（`node/reality_probe*.go`）拨的 dest 来自面板配置，只连公网地址：`net.Dialer.ControlContext = core.PublicDialControl`，DNS 解析后、建连前检查（回环、私网、链路本地、CGNAT 共享地址等都拒），被拒按 `dial_failed` 报。面板下发、节点主动去连的新目标同样走它；用户代理流量的出站不走。守卫 `TestProbeRealityTargetOnlyDialsPublic`、`core/publicdial_test.go`。
 
 ## 自动申请入站证书（pdnd/certs、node/certs.go、acme_config.go）
 

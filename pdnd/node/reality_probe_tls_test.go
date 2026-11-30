@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/tls"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/core"
 )
 
 // fakeTarget 在本机起一个假目标站：tlsCfg 非 nil 时按它握手，否则按 raw 处理连接。
@@ -93,7 +96,7 @@ func TestProbeRealityTarget(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := probeRealityTarget(context.Background(), tc.addr, "target.example", 300*time.Millisecond)
+			got := probeRealityTarget(context.Background(), tc.addr, "target.example", 300*time.Millisecond, nil)
 			if got.ErrorCode == "" && got.Handshake <= 0 {
 				t.Fatalf("成功时应记耗时: %+v", got)
 			}
@@ -102,5 +105,23 @@ func TestProbeRealityTarget(t *testing.T) {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// 面板配的目标站是本机或内网地址时，自测不建连，按连不上报；对照组（不检查）同一目标能握手成功。
+func TestProbeRealityTargetOnlyDialsPublic(t *testing.T) {
+	var accepted atomic.Int32
+	cfg := targetTLSConfig(t, []tls.CurveID{tls.X25519}, 0, "http/1.1")
+	listener := fakeTarget(t, nil, func(c net.Conn) {
+		accepted.Add(1)
+		defer func() { _ = c.Close() }()
+		_ = tls.Server(c, cfg).Handshake()
+	})
+	got := probeRealityTarget(context.Background(), listener, "target.example", time.Second, core.PublicDialControl)
+	if got.ErrorCode != realityErrDialFailed || accepted.Load() != 0 {
+		t.Fatalf("回环目标应拒绝建连: %+v，建连 %d 次", got, accepted.Load())
+	}
+	if got := probeRealityTarget(context.Background(), listener, "target.example", time.Second, nil); got.ErrorCode != "" || accepted.Load() == 0 {
+		t.Fatalf("对照组应握手成功: %+v", got)
 	}
 }

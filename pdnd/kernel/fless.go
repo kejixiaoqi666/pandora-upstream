@@ -43,12 +43,16 @@ type flessAdapter struct {
 	udpQuota      udpSessionQuota
 	limiters      core.SpeedLimiters
 	connErr       connErrorReporter
+
+	// relayDialer 是内部链入口拨 owner 用的；只连公网地址（见 core.PublicDialControl）。
+	relayDialer net.Dialer
 }
 
 var _ Adapter = (*flessAdapter)(nil)
 
 func newFlessAdapter(spec InboundSpec) (Adapter, error) {
-	return &flessAdapter{spec: spec, users: make(map[string]core.User), active: make(map[net.Conn]struct{})}, nil
+	return &flessAdapter{spec: spec, users: make(map[string]core.User), active: make(map[net.Conn]struct{}),
+		relayDialer: net.Dialer{ControlContext: core.PublicDialControl}}, nil
 }
 
 func (a *flessAdapter) Protocol() string { return "fless" }

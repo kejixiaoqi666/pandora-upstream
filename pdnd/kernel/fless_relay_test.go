@@ -13,9 +13,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -85,6 +87,7 @@ func attachFlessRelayEntry(t *testing.T, ctx context.Context, spec InboundSpec, 
 		t.Fatal(err)
 	}
 	entry := value.(*flessAdapter)
+	entry.relayDialer.ControlContext = nil // 测试里的 owner 在回环地址上
 	if err := entry.startListeners(ctx, entrySpec, AdapterHooks{DataPlane: flessRejectPlane{t}}, []flessListener{endpoint}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,4 +117,57 @@ func (p flessRejectPlane) DialTCP(context.Context, route.Meta, M.Socksaddr) (net
 func (p flessRejectPlane) ListenUDP(context.Context, route.Meta, M.Socksaddr) (net.PacketConn, error) {
 	p.t.Error("转交入口不能建业务UDP")
 	return nil, net.ErrClosed
+}
+
+// 面板下发的内部链地址指向本机或内网时，入口不建连：对端监听上一个连接都收不到。
+// 对照组去掉拨号检查，同样的配置能连到，证明测试本身看得见建连。
+func TestFlessRelayEntryDialsOnlyPublicOwner(t *testing.T) {
+	for _, allowLocal := range []bool{false, true} {
+		owner, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer owner.Close()
+		accepted := make(chan struct{}, 1)
+		go func() {
+			if conn, err := owner.Accept(); err == nil {
+				accepted <- struct{}{}
+				_ = conn.Close()
+			}
+		}()
+		_, entryConfig := flessRelayPKI(t, owner.Addr().String())
+		spec := InboundSpec{Config: core.InboundConfig{Protocol: "fless", Port: 443, Raw: map[string]any{"topology": "asymmetric", "scope": strings.Repeat("01", 16), "relay": entryConfig}}}
+		cfg, err := parseFlessRelay(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := newFlessAdapter(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := value.(*flessAdapter)
+		if allowLocal {
+			entry.relayDialer.ControlContext = nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := entry.setupFlessRelay(ctx, [16]byte{1}, cfg); err != nil {
+			t.Fatal(err)
+		}
+		source, peer := net.Pipe()
+		defer peer.Close()
+		if entry.entryRelay.Forward(ctx, source) == nil {
+			t.Fatal("对端立即关闭，转交不应成功")
+		}
+		select {
+		case <-accepted:
+			if !allowLocal {
+				t.Fatal("内部链入口连到了回环地址")
+			}
+		case <-time.After(300 * time.Millisecond):
+			if allowLocal {
+				t.Fatal("对照组没有建连，测试看不见拨号")
+			}
+		}
+	}
 }
