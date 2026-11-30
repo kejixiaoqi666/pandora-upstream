@@ -61,6 +61,10 @@ func TestRealityListenerCloseKillsHandshakingConn(t *testing.T) {
 			_ = c.Close()
 		}
 	}()
+	// 伪装目标在回环上，缺省 dest 拨号器只连公网会立刻拒掉，这里放开（Listen 时取用）。
+	restoreDial := DestDialControl
+	DestDialControl = nil
+	t.Cleanup(func() { DestDialControl = restoreDial })
 	var key [32]byte
 	var shortID [8]byte
 	listener, err := Listen("tcp", "127.0.0.1:0", ServerConfig{
