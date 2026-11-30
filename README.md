@@ -512,7 +512,7 @@ fork 进来的第三方代码保留各自的许可证：`pdnd/internal/reality/`
 - [docs/quickstart.md](docs/quickstart.md)：上手教程，从买服务器到测试用户买到套餐、连上节点。
 - [docs/architecture.md](docs/architecture.md)：换栈的设计全文（技术选型、模块与表属主、鉴权与会话、钱、节点通道、任务、配置、分步计划与产品结论）。
 - [docs/node-certificates.md](docs/node-certificates.md)：节点入站证书（缺省自动申请，也可以手填节点机上的证书路径）。
-- [panel/tests/perf/README.md](panel/tests/perf/README.md)：性能测试与同机性能闸门的做法。
+- [panel/tests/perf/README.md](panel/tests/perf/README.md)：多机的容量测试（要自备机器）；改前改后的对比用 `.github/scripts/bench-compare.sh` 与两套闸门的本机方式（[面板](panel/tests/perf/gate/README.md)、[节点端](pdnd/tests/perf/gate/README.md)），在 orb 里或经手动触发的 `perf-compare.yml` 在 GitHub runner 上跑。
 - [docs/backlog.md](docs/backlog.md)：面板待办清单；前后端接口以代码为准：后端看各模块 `panel/internal/module/*/handler`，前端看 `panel/frontend/src/core/api.ts` 与各页面的 `api.ts`。
 - [pdnd/release/README.md](pdnd/release/README.md)：NativeCore Linux 发布与运行时验收。
 - [panel/deploy/RUNBOOK.md](panel/deploy/RUNBOOK.md)：已装面板的排障手册（按症状分章，巡检告警逐条有对应章节）。

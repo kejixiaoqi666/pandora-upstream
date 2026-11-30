@@ -12,7 +12,7 @@ description: pandora 发版：把主线合进 main、在 main 上打 v* 标签�
 ## 1. 发版前
 
 - 主线 CI 全绿：最新主线提交的 GitHub Actions 全绿（verify skill）。
-- 改了热路径的话，性能闸门已过（`panel/tests/perf/gate/README.md`、`pdnd/tests/perf/gate/README.md`，要一台专用测试机；没跑就在给用户的发版说明里写明）；认证、钱、迁移、节点通道的改动审查过（pre-merge-review skill）。
+- 改了热路径的话，改前改后已比过：`perf-compare.yml` 手动触发（基线取上一个标签，Go 基准与两套闸门的本机方式，用法见 `panel/tests/perf/gate/README.md`、`pdnd/tests/perf/gate/README.md`），在 GitHub runner 上跑，不需要测试机；没比或无定论就在给用户的发版说明里写明。多机的绝对容量与真网络下的表现没有自备机器就测不了，发版说明里照写；认证、钱、迁移、节点通道的改动审查过（pre-merge-review skill）。
 - 定版本号：三段数字。已发的版本按日期取号（`v2026.10.17`、`v2026.10.23`），同一天再发就把末段加一；预发布加连字符后缀（如 `v2026.12.1-rc.1`，会发成 prerelease）。标签必须匹配 `^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`，否则 workflow 拒绝。同一个版本号不重发（见第 6 节）。
 - 演练（可选）：`gh workflow run release.yml --ref <分支> -f version=v0.0.0-dryrun`，只构建、上传 artifact，不建 Release。改过 `release.yml`、`build-release.sh`、`get.sh` 的话先演练一次。
 - 汇总要发的内容：自上个标签以来的提交（`git log --oneline <上个标签>..main`），供 Release 说明与给用户确认用。

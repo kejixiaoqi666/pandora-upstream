@@ -1,0 +1,188 @@
+name: Perf compare
+
+# 手动触发的性能改前改后对比：输入基线与候选两个提交，在同一台 GitHub runner 上比，结果作为附件上传。
+# 两个提交给同一个就是量这台 runner 的噪声（A/A）。三层各一个 job，互不依赖：
+#   bench       Go 基准（.github/scripts/bench-compare.sh），两侧交替跑，benchstat 加中位数与范围
+#   pdnd-e2e    节点端闸门本机模式（pdnd/tests/perf/gate，NODEGATE_HOST=local），每次约 30 分钟
+#   panel-e2e   面板闸门本机模式（panel/tests/perf/gate，GATE_HOST=local），造数约 40 分钟、每次约 30 分钟
+# runner 是共享虚拟机，只看相对变化，不报绝对容量；判读口径见两份闸门 README 与 panel/tests/perf/README.md。
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 基线提交（SHA、分支或标签）
+        required: true
+      cand:
+        description: 候选提交；与基线相同就是量噪声
+        required: true
+      bench:
+        description: 跑 Go 基准
+        type: boolean
+        default: true
+      bench_rounds:
+        description: Go 基准每侧轮数
+        default: "10"
+      bench_pattern:
+        description: -bench 的模式
+        default: "."
+      bench_copy:
+        description: 从候选拷进基线的基准文件（相对模块目录、空格分隔，只收 _test.go；基准随改动一起加进来时用）
+        default: ""
+      pdnd_e2e:
+        description: 跑节点端闸门
+        type: boolean
+        default: true
+      pdnd_runs:
+        description: 节点端闸门每侧次数（至少 2 才有 A/A 噪声）
+        default: "2"
+      pdnd_params:
+        description: 节点端闸门场景参数（NODEGATE_PARAMS，如 protocols=hy2,tuic）
+        default: ""
+      panel_e2e:
+        description: 跑面板闸门
+        type: boolean
+        default: false
+      panel_runs:
+        description: 面板闸门每侧次数（至少 2 才有 A/A 噪声）
+        default: "2"
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    if: inputs.bench
+    name: Go bench (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: pdnd
+            pkgs: ./kernel ./outbound
+          - module: panel
+            pkgs: ./internal/module/subscription/render
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+          cache: false
+      - name: Compare
+        env:
+          BASE: ${{ inputs.base }}
+          CAND: ${{ inputs.cand }}
+          ROUNDS: ${{ inputs.bench_rounds }}
+          PATTERN: ${{ inputs.bench_pattern }}
+          COPY: ${{ inputs.bench_copy }}
+          MODULE: ${{ matrix.module }}
+          PKGS: ${{ matrix.pkgs }}
+        run: |
+          args=(-m "$MODULE" -n "$ROUNDS" -b "$PATTERN" -o "$RUNNER_TEMP/bench-$MODULE")
+          for f in $COPY; do args+=(-k "$f"); done
+          # shellcheck disable=SC2086 # 包列表按空格拆开
+          bash .github/scripts/bench-compare.sh "${args[@]}" "$BASE" "$CAND" $PKGS | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-${{ matrix.module }}
+          path: |
+            ${{ runner.temp }}/bench-${{ matrix.module }}/*.txt
+          if-no-files-found: warn
+
+  pdnd-e2e:
+    if: inputs.pdnd_e2e
+    name: pdnd gate (local)
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: pdnd/go.mod
+          cache: false
+      - name: Runs
+        env:
+          BASE: ${{ inputs.base }}
+          CAND: ${{ inputs.cand }}
+          RUNS: ${{ inputs.pdnd_runs }}
+          NODEGATE_PARAMS: ${{ inputs.pdnd_params }}
+        run: |
+          export NODEGATE_HOST=local NODEGATE_OUT="$RUNNER_TEMP/nodegate"
+          g=pdnd/tests/perf/gate/gate.sh
+          $g check
+          # 交替跑（奇数轮基线先、偶数轮候选先），预热与漂移不偏向任何一侧
+          for i in $(seq 1 "$RUNS"); do
+            if [ $((i % 2)) = 1 ]; then order="b c"; else order="c b"; fi
+            for s in $order; do
+              if [ "$s" = b ]; then $g run "b$i" "$BASE"; else $g run "c$i" "$CAND"; fi
+            done
+          done
+          aa=(); [ "$RUNS" -ge 2 ] && aa=(--aa b2)
+          for i in $(seq 1 "$RUNS"); do
+            echo "### b1 对 c$i"; echo '```'; $g compare b1 "c$i" "${aa[@]}" || true; echo '```'
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pdnd-gate
+          path: |
+            ${{ runner.temp }}/nodegate/
+            !${{ runner.temp }}/nodegate/bin/
+          if-no-files-found: warn
+
+  panel-e2e:
+    if: inputs.panel_e2e
+    name: panel gate (local)
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+          cache: false
+      - name: Setup and seed
+        run: |
+          # 一次性的数据基座口令，只在这台 runner 上（.env 被 git 忽略）
+          rnd() { head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24; }
+          (umask 077 && printf '%s\n' POSTGRES_PORT=5433 POSTGRES_DB=pandora "POSTGRES_SUPER_PASSWORD=$(rnd)" \
+            "PANDORA_OWNER_PASSWORD=$(rnd)" REDIS_PORT=6380 "REDIS_PASSWORD=$(rnd)" > panel/dev/.env)
+          export GATE_HOST=local GATE_OUT="$RUNNER_TEMP/gate"
+          g=panel/tests/perf/gate/gate.sh
+          $g setup
+          $g seed
+          $g snapshot
+      - name: Runs
+        env:
+          BASE: ${{ inputs.base }}
+          CAND: ${{ inputs.cand }}
+          RUNS: ${{ inputs.panel_runs }}
+        run: |
+          export GATE_HOST=local GATE_OUT="$RUNNER_TEMP/gate"
+          g=panel/tests/perf/gate/gate.sh
+          for i in $(seq 1 "$RUNS"); do
+            if [ $((i % 2)) = 1 ]; then order="b c"; else order="c b"; fi
+            for s in $order; do
+              if [ "$s" = b ]; then $g run "b$i" "$BASE"; else $g run "c$i" "$CAND"; fi
+            done
+          done
+          aa=(); [ "$RUNS" -ge 2 ] && aa=(--aa b2)
+          for i in $(seq 1 "$RUNS"); do
+            echo "### b1 对 c$i"; echo '```'; $g compare b1 "c$i" "${aa[@]}" || true; echo '```'
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: panel-gate
+          path: |
+            ${{ runner.temp }}/gate/
+            !${{ runner.temp }}/gate/bin/
+          if-no-files-found: warn

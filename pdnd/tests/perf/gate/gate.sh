@@ -9,6 +9,8 @@
 #   gate.sh compare <基线> <候选> --aa <基线第二遍> [--target <指标前缀>]…
 #
 # 测试机用 ssh 别名：环境变量，或 NODEGATE_ENV 指向的文件（仓库里不写机器）。
+# NODEGATE_HOST=local 是本机单机模式：不经 ssh，经 sudo 在当前机器上跑（Amp orb、GitHub runner）；
+# pdnd 照旧绑 0-1 号核，编排、压测、模拟面板绑其余的核（要至少 4 个核）。
 # 结果目录缺省是仓库根的 .tmp-perf-gate/pdnd/（被 git 忽略），用 NODEGATE_OUT 改。
 set -euo pipefail
 
@@ -49,13 +51,28 @@ single_host() {
 }
 
 ssh_host() {
-  ssh -o BatchMode=yes "$1" "$2"
+  if [ "$1" = local ]; then
+    sudo -n bash -c "$2" </dev/null
+  else
+    ssh -o BatchMode=yes "$1" "$2"
+  fi
+}
+
+# put HOST DEST SRC...：把文件或目录放到机上 DEST（目录）下
+put() {
+  local h=$1 dest=$2
+  shift 2
+  if [ "$h" = local ]; then
+    sudo -n cp -r "$@" "$dest"
+  else
+    scp -q -r "$@" "$h:$dest"
+  fi
 }
 
 push_scripts() {
   local h=$1
   ssh_host "$h" "mkdir -p $R/bin $R/tools $R/runs $R/state"
-  scp -q "$here/remote.sh" "$here/collect.py" "$here/report.py" "$here/orchestrate.py" "$h:$R/tools/"
+  put "$h" "$R/tools/" "$here/remote.sh" "$here/collect.py" "$here/report.py" "$here/orchestrate.py"
   ssh_host "$h" "chmod +x $R/tools/remote.sh"
 }
 
@@ -66,7 +83,11 @@ push_pdnd() {
   if ssh_host "$h" "test -x $R/bin/pandora-native-$sha"; then
     return 0
   fi
-  scp -q "$bin" "$h:$R/bin/pandora-native-$sha"
+  if [ "$h" = local ]; then
+    sudo -n cp "$bin" "$R/bin/pandora-native-$sha"
+  else
+    scp -q "$bin" "$h:$R/bin/pandora-native-$sha"
+  fi
   ssh_host "$h" "chmod +x $R/bin/pandora-native-$sha"
 }
 
@@ -75,7 +96,11 @@ push_tools() {
   if ssh_host "$h" "test -x $R/bin/tools-$tid/loadgen"; then
     return 0
   fi
-  scp -q -r "$dir" "$h:$R/bin/tools-$tid"
+  if [ "$h" = local ]; then
+    sudo -n cp -r "$dir" "$R/bin/tools-$tid"
+  else
+    scp -q -r "$dir" "$h:$R/bin/tools-$tid"
+  fi
   ssh_host "$h" "chmod +x $R/bin/tools-$tid/scalepanel $R/bin/tools-$tid/loadgen $R/bin/tools-$tid/target"
 }
 
@@ -256,14 +281,30 @@ cmd_run() {
   h=$(single_host)
   push_all "$h" "$sha" "$tid"
   ssh_host "$h" "test ! -e $R/runs/$label" || die "测试机上已有 $label"
-  remote="setsid -f python3 -I $R/tools/orchestrate.py run --mode single --label $(printf '%q' "$label") --sha $(printf '%q' "$sha") --tools-id $(printf '%q' "$tid") --out $(printf '%q' "$R/runs/$label")"
+  if [ "$h" = local ]; then
+    # 本机：编排放进临时单元，绑 0-1 以外的核；它用 setsid 起的 target、scalepanel、loadgen 都在这个单元里，
+    # 与 pdnd（remote.sh 起的 nodegate-pdnd 单元，绑 0-1）不抢核
+    local n
+    n=$(nproc)
+    [ "$n" -ge 4 ] || die "本机单机模式要至少 4 个核（pdnd 占 0-1）"
+    remote="systemd-run --unit=nodegate-orch --collect --quiet -p AllowedCPUs=2-$((n - 1)) -p LimitNOFILE=1048576"
+    remote+=" -p StandardOutput=append:$R/runs/$label.log -p StandardError=append:$R/runs/$label.log"
+    remote+=" python3 -I $R/tools/orchestrate.py run"
+  else
+    remote="setsid -f python3 -I $R/tools/orchestrate.py run"
+  fi
+  remote+=" --mode single --label $(printf '%q' "$label") --sha $(printf '%q' "$sha") --tools-id $(printf '%q' "$tid") --out $(printf '%q' "$R/runs/$label")"
   i=0
   while [ $i -lt ${#PARAM_ARGS[@]} ]; do
     remote+=" $(printf '%q' "${PARAM_ARGS[$i]}") $(printf '%q' "${PARAM_ARGS[$((i + 1))]}")"
     i=$((i + 2))
   done
-  remote+=" > $(printf '%q' "$R/runs/$label.log") 2>&1 < /dev/null"
-  ssh -n -o BatchMode=yes "$h" "$remote"
+  if [ "$h" = local ]; then
+    ssh_host "$h" "$remote"
+  else
+    remote+=" > $(printf '%q' "$R/runs/$label.log") 2>&1 < /dev/null"
+    ssh -n -o BatchMode=yes "$h" "$remote"
+  fi
   echo "run: $label（$sha）已在测试机后台开始"
   wait_single "$label"
   fetch_single "$label"

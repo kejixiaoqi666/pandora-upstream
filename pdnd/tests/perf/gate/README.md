@@ -1,9 +1,12 @@
 # 节点端性能闸门（pdnd）
 
-同一台测试机上、同一份虚构数据、同样的压力与场景顺序，先量基线提交的 pdnd、再量候选提交，按相对变化判定一项改动是变快了、持平还是变慢了。
+同一台机器上、同一份虚构数据、同样的压力与场景顺序，先量基线提交的 pdnd、再量候选提交，按相对变化判定一项改动是变快了、持平还是变慢了。
 
 - **单机模式只判相对变化**：所有进程在命名空间 `nodegate` 里走回环，绝对数字只能和同一台机器、同一套 tools 上的数字比。用来给每一项性能优化出「改前改后」数字，也用来防止热路径改动悄悄变慢。
-- **多机模式出绝对数字**：三台内网机分工（节点 / 压测与控制 / 压测），流量走内网地址，发版前可跑全套拿里程碑级吞吐与握手率。
+  - 在 Amp orb 或 GitHub runner 上跑用**本机方式**（`NODEGATE_HOST=local`，见下文「本机方式」），不需要测试机；手动触发的 workflow `perf-compare.yml` 就是这样跑的。
+  - 有自备的测试机时照旧经 ssh 跑（`NODEGATE_HOST=<别名>`）。
+- **多机模式出绝对数字**：三台内网机分工（节点 / 压测与控制 / 压测），流量走内网地址，发版前可跑全套拿里程碑级吞吐与握手率。**要自备三台机器**，orb 与 runner 上做不了。
+- **测不到真网络**：全部走回环，丢包、小 MTU、运营商干扰都不在里面；orb 的内核没有 `sch_netem`，`tc netem` 只能在 runner 上用（还没接进闸门，见下文「真网络」）。
 - **基线当天现跑**：名单、会话与面板模拟状态随运行变化，几天前的结果不能拿来比。
 - **先量噪声**：同一提交跑两遍（A/A），`compare.py --aa` 用两遍之差放宽阈值。
 - **tools 换了不能比**：`meta.json` 里的 `tools_id` 是 `tools/` 目录的 git 树哈希前 12 位；与旧运行不同则只能重跑基线再比。
@@ -12,16 +15,16 @@
 
 | 文件 | 在哪跑 | 做什么 |
 |---|---|---|
-| `gate.sh` | 发起端（开发环境） | 入口：交叉编译 pdnd 与工具、上传脚本与二进制、启动一次运行、等完、取回、对比 |
-| `orchestrate.py` | 单机在测试机后台；多机在本机 | 一次运行的全部场景编排，收集产物，调 `report.py` |
-| `remote.sh` | 每台测试机（root） | 检查、准备与清理、起停 pdnd、后台进程、采样、iptables 守卫、可选 rmem |
+| `gate.sh` | 发起端（开发环境） | 入口：编译 pdnd 与工具、放到机上（本机方式用 sudo 拷，测试机经 scp）、启动一次运行、等完、取回、对比 |
+| `orchestrate.py` | 单机在机上后台；多机在本机 | 一次运行的全部场景编排，收集产物，调 `report.py` |
+| `remote.sh` | 机上（root） | 检查、准备与清理、起停 pdnd、后台进程、采样、iptables 守卫、可选 rmem |
 | `collect.py` | 节点机 | cgroup 与 `/proc` 快照、每秒采样到 `samples.jsonl` |
 | `report.py` | 编排所在机器 | 汇总成 `result.json` |
 | `compare.py` | 本机 | 读两次 `result.json`，判定规则与面板闸门一致 |
 | `test_compare.py`、`test_report.py`、`test_collect.py` | 本机 / CI | 单元测试，不需要网络 |
 | `tools/` | — | 独立 Go module：`scalepanel`、`loadgen`、`target` |
 
-测试机 ssh 别名：环境变量，或 `NODEGATE_ENV` 指向的文件（仓库里不放值）。
+机器：`NODEGATE_HOST=local` 是本机；否则是测试机的 ssh 别名，写在环境变量或 `NODEGATE_ENV` 指向的文件里（仓库里不放值）。
 结果取回到仓库根的 `.tmp-perf-gate/pdnd/<label>/`（被 git 忽略，`NODEGATE_OUT` 可改）。
 
 ## 两种拓扑
@@ -47,12 +50,31 @@
 - **编排在本机**前台跑 `orchestrate.py`（ssh 断了会中止，放后台跑）。
 - 跨机时刻（如 `pdnd_start` 在节点机、`panel` 状态在 load1）要求各机 **NTP 同步**。
 
-## 测试机前提
+## 本机方式（orb、runner）
+
+`NODEGATE_HOST=local`：不经 ssh，`gate.sh` 用 `sudo -n` 把脚本和二进制放到本机的 `/root/nodegate`，编排放进 systemd 临时单元 `nodegate-orch`、绑 2 号以后的核，pdnd 照旧是 `nodegate-pdnd` 单元、绑 0–1 号核，全部进程仍在命名空间 `nodegate` 里。要求：免密 sudo、systemd、至少 4 个核（Amp orb 与 `ubuntu-latest` runner 都满足）。不要同时跑面板闸门的本机方式：两边的面板侧都绑 0–1 号核。
+
+```bash
+export NODEGATE_HOST=local
+pdnd/tests/perf/gate/gate.sh check
+pdnd/tests/perf/gate/gate.sh run b0-a <基线提交>
+pdnd/tests/perf/gate/gate.sh run o1 <候选提交>
+pdnd/tests/perf/gate/gate.sh run b0-b <基线提交>
+pdnd/tests/perf/gate/gate.sh compare b0-a o1 --aa b0-b
+```
+
+共享虚拟机的噪声比独占的测试机大，先用同一提交跑两遍看噪声（A/A）再下结论：改前改后交替跑，报告写每侧次数、中位数与范围，差距小于同一提交两遍之间的波动就写「无可测差异」。GitHub runner 上用 `perf-compare.yml` 手动触发：输入基线与候选两个提交，结果目录作为附件上传。
+
+## 真网络
+
+orb 的内核没编 `sch_netem`、`sch_prio`、`cls_u32`（`/proc/config.gz`），在命名空间里加丢包与延迟做不了；回环的 MTU（`ip -n nodegate link set lo mtu 1280`）能改。GitHub runner 的内核带 netem 模块（推断，没在本闸门里验证过）。要补「丢包、小 MTU 下的 hy2、tuic」这一层，做法是：`remote.sh` 加一对命令在命名空间里 `tc qdisc add dev lo root netem loss <x>%` 与改 lo 的 MTU，`orchestrate.py` 加场景参数（如 `netem_loss`、`lo_mtu`）只包住 hy2、tuic 的吞吐与 UDP 场景，结果键不变、参数进 `meta.json`。回环上加丢包会同时作用于客户端到 pdnd 和 pdnd 到 target 两段，量到的是两段都丢的情形。真节点在真运营商网络上的表现仍然测不到，要自备机器。
+
+## 测试机前提（自备测试机时）
 
 - **root**、**python3**、**curl**、**systemd**（≥ 242，支持 `NetworkNamespacePath`）。
 - **单机**：**iproute2**（`ip netns`）。
 - **多机 node**：**iptables**（`fw-guard`）。
-- **不需要 Go**：pdnd 与工具在本机交叉编译后 scp 上去。
+- **不需要 Go**：pdnd 与工具在发起端编译后 scp 上去。
 - 机上根目录 `R=/root/nodegate`：`bin/`、`tools/`、`runs/`、`state/`。
 
 `NODEGATE_ENV` 文件的键（示例占位，不写真实值）：
