@@ -20,6 +20,8 @@
 #   remote.sh rmem-restore
 #   remote.sh fw-guard --label L --cidr C --ports A:B --ttl S
 #   remote.sh fw-unguard --label L
+#   remote.sh dest-addr --label L --addr A (--dev-of IP | --via IP) --ttl S
+#   remote.sh dest-unaddr --label L
 #   remote.sh cat --label L --path P
 #   remote.sh untar --label L --dir D   # 从 stdin 读 tar
 #   remote.sh tar --label L --dir D     # tar 打到 stdout
@@ -41,7 +43,7 @@ REST=()
 CMDV=()  # 「--」之后的命令（bg-start、fg）
 
 usage() {
-  sed -n '4,28p' "$0" | sed 's/^# //'
+  sed -n '4,29p' "$0" | sed 's/^# //'
 }
 
 die() { echo "remote.sh: $*" >&2; exit 1; }
@@ -189,6 +191,8 @@ cmd_check() {
     rmem_restore
   fi
   lock_clear_stale
+  # 上一次运行没走到 cleanup 留下的 dest 地址或路由（锁已判定为过期才走到这里）
+  destaddr_unset_impl
 
   local detail="mode=$m role=$r"
   if [[ "$m" == single ]]; then
@@ -283,6 +287,7 @@ cmd_cleanup() {
 
   fw_unguard_impl || true
   rmem_restore || true
+  destaddr_unset_impl || true
 
   if [[ "${MODE:-}" == single ]]; then
     ip netns del "$NS" 2>/dev/null || true
@@ -512,6 +517,66 @@ cmd_fw_unguard() {
   fw_unguard_impl
 }
 
+# REALITY 的 dest 只连公网（core.IsPublicAddr），回环与内网地址都会被节点拒掉；闸门让 target 的诱饵站
+# 听一个 TEST-NET-2（198.51.100.0/24，RFC 5737）地址：它算公网，但公网上不路由，只有闸门自己加的
+# 地址与路由到得了。见 README「REALITY 诱饵站的地址」。
+#
+# destaddr_apply add|del ADDR dev|via TARGET NS：dev 把 ADDR/32 加到网卡 TARGET 上，via 加一条经 TARGET
+# 到 ADDR/32 的路由；NS 非空时在该网络命名空间里做（单机）。定时器与 dest-unaddr 共用，函数体自足。
+destaddr_apply() {
+  local op=$1 addr=$2 kind=$3 target=$4 ns=$5
+  local -a ipc=(ip)
+  [[ -n "$ns" ]] && ipc=(ip -n "$ns")
+  if [[ "$kind" == dev ]]; then
+    "${ipc[@]}" addr "$op" "$addr/32" dev "$target"
+  else
+    "${ipc[@]}" route "$op" "$addr/32" via "$target"
+  fi
+}
+
+destaddr_unset_impl() {
+  local conf=$R/state/destaddr.conf
+  timer_kill "$R/state/destaddr.timer"
+  [[ -f "$conf" ]] || return 0
+  destaddr_apply del "$(kv "$conf" addr)" "$(kv "$conf" kind)" "$(kv "$conf" target)" "$(kv "$conf" ns)" 2>/dev/null || true
+  rm -f "$conf"
+}
+
+cmd_dest_addr() {
+  load_run_ctx
+  local addr ttl ip kind target ns=""
+  addr=$(rest_get --addr) || die "dest-addr 需要 --addr"
+  ttl=$(rest_get --ttl) || die "dest-addr 需要 --ttl"
+  [[ "$addr" =~ ^198\.51\.100\.[0-9]{1,3}$ ]] || die "addr 必须在 198.51.100.0/24（TEST-NET-2）里"
+  [[ "$ttl" =~ ^[0-9]+$ && "$ttl" -gt 0 ]] || die "ttl 非法"
+  [[ "${MODE:-}" == single ]] && ns=$NS
+  if ip=$(rest_get --dev-of); then
+    kind=dev
+    # 加到持有 IP 的那块网卡上：单机是命名空间里的 lo（127.0.0.1），多机是 load1 的内网网卡
+    local -a ipc=(ip)
+    [[ -n "$ns" ]] && ipc=(ip -n "$ns")
+    target=$("${ipc[@]}" -o -4 addr show | awk -v ip="$ip" '{ split($4, a, "/"); if (a[1] == ip) { print $2; exit } }')
+    [[ -n "$target" ]] || die "找不到持有 $ip 的网卡"
+  elif ip=$(rest_get --via); then
+    kind=via
+    target=$ip
+  else
+    die "dest-addr 需要 --dev-of 或 --via"
+  fi
+  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "IP 非法: $ip"
+  mkdir -p "$R/state"
+  destaddr_unset_impl
+  printf 'addr=%s\nkind=%s\ntarget=%s\nns=%s\n' "$addr" "$kind" "$target" "$ns" >"$R/state/destaddr.conf"
+  # 同 fw-guard：先挂好到点自撤，再加；加失败也撤得掉
+  timer_spawn "$R/state/destaddr.timer" "$ttl" destaddr_apply del "$addr" "$kind" "$target" "$ns"
+  destaddr_apply add "$addr" "$kind" "$target" "$ns" || { destaddr_unset_impl; die "加 $addr（$kind $target）失败"; }
+}
+
+cmd_dest_unaddr() {
+  load_run_ctx
+  destaddr_unset_impl
+}
+
 cmd_cat() {
   load_run_ctx
   local path
@@ -558,6 +623,8 @@ main() {
     rmem-restore) cmd_rmem_restore ;;
     fw-guard) cmd_fw_guard ;;
     fw-unguard) cmd_fw_unguard ;;
+    dest-addr) cmd_dest_addr ;;
+    dest-unaddr) cmd_dest_unaddr ;;
     cat) cmd_cat ;;
     untar) cmd_untar ;;
     tar) cmd_tar ;;

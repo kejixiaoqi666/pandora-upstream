@@ -17,7 +17,7 @@
 |---|---|---|
 | `gate.sh` | 发起端（开发环境） | 入口：编译 pdnd 与工具、放到机上（本机方式用 sudo 拷，测试机经 scp）、启动一次运行、等完、取回、对比 |
 | `orchestrate.py` | 单机在机上后台；多机在本机 | 一次运行的全部场景编排，收集产物，调 `report.py` |
-| `remote.sh` | 机上（root） | 检查、准备与清理、起停 pdnd、后台进程、采样、iptables 守卫、可选 rmem |
+| `remote.sh` | 机上（root） | 检查、准备与清理、起停 pdnd、后台进程、采样、iptables 守卫、REALITY 诱饵站的 TEST-NET 地址、可选 rmem |
 | `collect.py` | 节点机 | cgroup 与 `/proc` 快照、每秒采样到 `samples.jsonl` |
 | `report.py` | 编排所在机器 | 汇总成 `result.json` |
 | `compare.py` | 本机 | 读两次 `result.json`，判定规则与面板闸门一致 |
@@ -49,6 +49,17 @@
 - 节点配置里 **`runtime.allow_private_destinations` 为 true**，压测目标走内网。
 - **编排在本机**前台跑 `orchestrate.py`（ssh 断了会中止，放后台跑）。
 - 跨机时刻（如 `pdnd_start` 在节点机、`panel` 状态在 load1）要求各机 **NTP 同步**。
+- REALITY 诱饵站不听 load1 的内网地址，听 TEST-NET 地址（见下一节）：load1 的内网网卡上加这个地址，节点机加一条经 load1 内网地址到它的路由，**要求 node 与 load1 在同一个内网网段**（下一跳直连）。
+
+## REALITY 诱饵站的地址
+
+节点的 REALITY `dest` 只连公网（`core.PublicDialControl`，与面板「dest 填公网域名」同口径）：回环、私网、CGNAT 都被拒，握手直接失败。产品不为闸门放宽，闸门让 target 的诱饵站（`--tls-dest`）听 `198.51.100.19:19443`（`orchestrate.py` 的 `REALITY_DEST_ADDR`）：
+
+- 它在 TEST-NET-2（198.51.100.0/24，RFC 5737，文档专用段）里。`core.IsPublicAddr` 不拦它，节点按公网目标去连；公网上没有任何路由会把它送到测试机，只有闸门自己加的地址与路由到得了，诱饵站不会因此对外开放。
+- 单机：加在命名空间 `nodegate` 的 `lo` 上，命名空间删掉时一起消失，不碰宿主网络。
+- 多机：加在 load1 持有内网地址的那块网卡上；节点机加 `198.51.100.19/32 via <load1 内网地址>` 的路由。
+- `remote.sh dest-addr` 先挂到点自撤（`orchestrate` 传 `--ttl 14400`，同 `fw-guard` 的 4 小时）再加；正常结束与失败都由 `cleanup` 撤掉（`dest-unaddr` 同效），`check` 也会撤掉上一次没清理的残留。状态在机上 `$R/state/destaddr.conf`。
+- loadgen、scalepanel、profile 单测里的 `127.0.0.1:19443` 只是配置夹具，不经真二进制拨号，不用改。
 
 ## 本机方式（orb、runner）
 
@@ -216,6 +227,6 @@ iperf3 **不支持 socks**；经代理要再套 proxychains 一类工具，多�
 - 测试端口不对公网开放（单机靠命名空间；多机靠内网监听 + 节点 iptables）。
 - 只放虚构数据（`*.example.test`、契约 §2 派生 UUID），不上传真实密钥。
 - 仓库、README、`gate.sh` 输出、对话里**不写机器别名、IP、域名**；结果目录不进仓库。
-- **不改系统设置**，除显式 `udp_rmem_8m=1`（结束或 check 恢复）。
+- **不改系统设置**，除显式 `udp_rmem_8m=1`（结束或 check 恢复）与多机时 REALITY 诱饵站的 TEST-NET 地址和路由（结束、check 或到点撤掉，见「REALITY 诱饵站的地址」）。
 - **测试机不重装、不改套餐**。
 - 测量与编译不重叠：编译在本机，`run` 才开始测；同一时间只跑一个运行（机上 `$R/lock`）。

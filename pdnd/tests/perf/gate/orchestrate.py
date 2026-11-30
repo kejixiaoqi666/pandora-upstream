@@ -116,6 +116,11 @@ ALL_PROTOCOLS = [
 ]
 UDP_PROTOCOLS = ("hy2", "tuic")
 
+# REALITY 诱饵站（target 的 --tls-dest）听的地址。节点的 REALITY dest 只连公网（core.IsPublicAddr），
+# 回环与内网地址都会被拒；TEST-NET-2（RFC 5737）算公网、但公网上不路由，只有闸门自己加的地址
+# （单机：命名空间的 lo；多机：load1 的内网网卡）与路由（多机：节点机经 load1）到得了。见 README。
+REALITY_DEST_ADDR = "198.51.100.19"
+
 
 class StepError(Exception):
     """远程步骤失败。"""
@@ -255,14 +260,13 @@ class Run:
             self.echo = "127.0.0.1:19000"
             self.udp_echo = "127.0.0.1:19001"
             self.sink = "127.0.0.1:19002"
-            self.reality_dest = "127.0.0.1:19443"
         else:
             self.node_addr = node_ip
             self.panel_addr = f"{load1_ip}:9443"
             self.echo = f"{load1_ip}:19000"
             self.udp_echo = f"{load1_ip}:19001"
             self.sink = f"{load1_ip}:19002"
-            self.reality_dest = f"{load1_ip}:19443"
+        self.reality_dest = f"{REALITY_DEST_ADDR}:19443"
         self.started_unix: float = 0.0
         self._cidr: str = ""
         self.load1_ip = load1_ip
@@ -581,9 +585,35 @@ class Run:
                 input=token.encode("utf-8"),
             )
 
-        log("  load1: target 与 scalepanel")
         # 测试端口只听回环（单机，且在 nodegate 命名空间里）或 load1 的内网地址（多机），不听 0.0.0.0
         listen_host = "127.0.0.1" if self.mode == "single" else self.load1_ip
+        log(f"  REALITY 诱饵站地址 {REALITY_DEST_ADDR}")
+        # 到点自撤（同 fw-guard 的 4 小时）；正常结束与失败都由 cleanup 撤掉
+        self.load1.remote(
+            "dest-addr",
+            "--label",
+            self.label,
+            "--addr",
+            REALITY_DEST_ADDR,
+            "--dev-of",
+            listen_host,
+            "--ttl",
+            "14400",
+        )
+        if self.mode == "multi":
+            self.node.remote(
+                "dest-addr",
+                "--label",
+                self.label,
+                "--addr",
+                REALITY_DEST_ADDR,
+                "--via",
+                self.load1_ip,
+                "--ttl",
+                "14400",
+            )
+
+        log("  load1: target 与 scalepanel")
         self.bg_start(
             self.load1,
             "target",
@@ -595,7 +625,7 @@ class Run:
             "--sink",
             f"{listen_host}:19002",
             "--tls-dest",
-            f"{listen_host}:19443",
+            self.reality_dest,
         )
         ca_fp_out = f"{self.run_dir}/ca.fp"
         grpc_listen = f"{listen_host}:9443"
