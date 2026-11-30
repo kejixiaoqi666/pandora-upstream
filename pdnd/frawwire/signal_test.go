@@ -3,10 +3,13 @@ package frawwire
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -108,29 +111,43 @@ func TestSignalRejectsChangedProofAndRevokedUser(t *testing.T) {
 	}
 }
 
-func TestSignalChallengeBoundedExpiredAndConcurrent(t *testing.T) {
-	h := NewSignalHandler(func(string) (string, bool) { return "public-password-fixture", true }, func(context.Context, string, string) (string, error) { return "answer", nil })
-	for range maxSignalChallenges {
+// 挑战无状态：发多少都不留状态；过期、篡改、别的入站发的都不认；证明不对不消耗挑战；同一挑战并发只认一次。
+func TestSignalChallengeStatelessExpiredAndSingleUse(t *testing.T) {
+	lookup := func(string) (string, bool) { return "public-password-fixture", true }
+	h := NewSignalHandler(lookup, func(context.Context, string, string) (string, error) { return "answer", nil })
+	for range 4096 {
 		if _, err := h.issueChallenge(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := h.issueChallenge(); err == nil {
-		t.Fatal("挑战表未限制容量")
+	if len(h.admission.used) != 0 {
+		t.Fatal("发挑战留下了状态")
 	}
-	h.mu.Lock()
-	for k := range h.challenges {
-		h.challenges[k] = time.Now().Add(-time.Minute)
+	offerWith := func(token string) SignalOffer {
+		offer, err := NewSignalOffer("public-user-fixture", "public-password-fixture", token, "offer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return offer
 	}
-	h.mu.Unlock()
-	token, err := h.issueChallenge()
-	if err != nil {
-		t.Fatal("过期挑战未回收")
+	expired := h.admission.issue(time.Now().Add(-31 * time.Second))
+	foreign, _ := NewSignalHandler(lookup, nil).issueChallenge()
+	tampered, _ := h.issueChallenge()
+	raw, _ := base64.RawURLEncoding.DecodeString(tampered)
+	raw[0] ^= 1
+	tampered = base64.RawURLEncoding.EncodeToString(raw)
+	for name, token := range map[string]string{"过期": expired, "别的入站": foreign, "篡改": tampered} {
+		if _, ok := h.verifyOffer(offerWith(token)); ok {
+			t.Fatalf("%s的挑战被接受", name)
+		}
 	}
-	offer, err := NewSignalOffer("public-user-fixture", "public-password-fixture", token, "offer")
-	if err != nil {
-		t.Fatal(err)
+	token, _ := h.issueChallenge()
+	bad := offerWith(token)
+	bad.Proof = base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	if _, ok := h.verifyOffer(bad); ok || len(h.admission.used) != 0 {
+		t.Fatal("证明不对的报价消耗了挑战或被接受")
 	}
+	offer := offerWith(token)
 	var accepted atomic.Int32
 	var workers sync.WaitGroup
 	for range 16 {
@@ -145,6 +162,73 @@ func TestSignalChallengeBoundedExpiredAndConcurrent(t *testing.T) {
 	workers.Wait()
 	if accepted.Load() != 1 {
 		t.Fatalf("同挑战接受%d次", accepted.Load())
+	}
+}
+
+// 用过的挑战按用户限额：一个用户用满只拒他自己，到期后恢复。
+func TestSignalUsedChallengesPerUser(t *testing.T) {
+	h := NewSignalHandler(func(string) (string, bool) { return "public-password-fixture", true }, nil)
+	now := time.Now()
+	for range maxUsedChallengesPerUser {
+		token := h.admission.issue(now)
+		expires, ok := h.admission.check(token, now)
+		if !ok || !h.admission.consume(token, "busy-user", expires, now) {
+			t.Fatal("份额内被拒")
+		}
+	}
+	verify := func(user string) bool {
+		token, _ := h.issueChallenge()
+		offer, err := NewSignalOffer(user, "public-password-fixture", token, "offer")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := h.verifyOffer(offer)
+		return ok
+	}
+	if verify("busy-user") {
+		t.Fatal("用满份额的用户仍被接受")
+	}
+	if !verify("other-user") {
+		t.Fatal("别的用户被拒")
+	}
+	later := now.Add(signalChallengeTTL + time.Second)
+	token := h.admission.issue(later)
+	expires, _ := h.admission.check(token, later)
+	if !h.admission.consume(token, "busy-user", expires, later) || len(h.admission.used) != 1 || h.admission.userUsed["busy-user"] != 1 {
+		t.Fatalf("到期后没恢复: %d 条、%v", len(h.admission.used), h.admission.userUsed)
+	}
+}
+
+// 认证之前按来源占名额：一个来源占满只拒这个来源；认证之后的 inflight 全被占着时，发挑战照常。
+// 原来 32 个只发请求头的连接占满 inflight，所有人的 /challenge 都回 404。
+func TestSignalPreauthSlotsPerSource(t *testing.T) {
+	h := NewSignalHandler(func(string) (string, bool) { return "public-password-fixture", true }, nil)
+	challenge := func(remote string) int {
+		request := httptest.NewRequest(http.MethodPost, "https://signal.example.test/challenge", strings.NewReader(`{"version":1}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.RemoteAddr = remote
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, request)
+		return response.Code
+	}
+	for range cap(h.inflight) {
+		if _, ok := h.acquireInflight(); !ok {
+			t.Fatal("inflight 拿不到")
+		}
+	}
+	if challenge("192.0.2.1:1000") != http.StatusOK {
+		t.Fatal("认证之后的名额满了，发挑战跟着失败")
+	}
+	for i := range maxSignalPreauthPerSource {
+		if _, ok := h.admission.slots.acquire(fmt.Sprintf("[2001:db8::%x]:443", i+1)); !ok {
+			t.Fatal("同源名额不足")
+		}
+	}
+	if challenge("[2001:db8::ffff]:443") != http.StatusNotFound {
+		t.Fatal("同一 /64 超出名额仍被处理")
+	}
+	if challenge("[2001:db8:1::1]:443") != http.StatusOK {
+		t.Fatal("别的来源被拒")
 	}
 }
 

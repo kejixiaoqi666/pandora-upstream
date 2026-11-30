@@ -13,11 +13,18 @@ import (
 
 const signalWebSocketProtocol = "pandora-fraw-signal/1"
 
-func (h *SignalHandler) answerOffer(parent context.Context, offer SignalOffer) (SignalAnswer, error) {
+// answerOffer 核对报价；通过后先归还认证前的名额（preauthDone），再拿认证后的 inflight 建会话。
+func (h *SignalHandler) answerOffer(parent context.Context, offer SignalOffer, preauthDone func()) (SignalAnswer, error) {
 	credential, verified := h.verifyOffer(offer)
 	if !verified || h.accept == nil {
 		return SignalAnswer{}, errSignal
 	}
+	preauthDone()
+	release, ok := h.acquireInflight()
+	if !ok {
+		return SignalAnswer{}, errSignal
+	}
+	defer release()
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	ctx = context.WithValue(ctx, signalCredentialKey{}, credential)
@@ -42,13 +49,12 @@ func (h *SignalHandler) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	select {
-	case h.inflight <- struct{}{}:
-		defer func() { <-h.inflight }()
-	default:
+	release, ok := h.admission.slots.acquire(r.RemoteAddr)
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
+	defer release()
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{signalWebSocketProtocol}})
 	if err != nil {
 		return
@@ -71,7 +77,7 @@ func (h *SignalHandler) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 	if readSignalWebSocket(ctx, conn, &offer) != nil {
 		return
 	}
-	answer, err := h.answerOffer(ctx, offer)
+	answer, err := h.answerOffer(ctx, offer, release)
 	if err != nil {
 		return
 	}

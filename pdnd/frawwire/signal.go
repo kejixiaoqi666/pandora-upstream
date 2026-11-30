@@ -5,23 +5,20 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/aegispanel/nodeagent/internal/jsoncheck"
 )
 
 const (
-	maxSignalChallenges = 1024
-	maxSignalBody       = 128 << 10
-	maxSignalSDP        = 96 << 10
+	maxSignalBody = 128 << 10
+	maxSignalSDP  = 96 << 10
 )
 
 var errSignal = errors.New("fraw 信令失败")
@@ -46,16 +43,26 @@ type SignalAnswer struct {
 
 // SignalHandler 不建立监听；外层 HTTP 宿主必须提供服务端身份验证、头部限时和请求限额。
 // lookup 必须实时查询用户事实，accept 在调用期间再次检查身份/撤销并拥有会话资源。
+// 认证之前与之后的名额分开（见 signal_admission.go）：inflight 只在认证通过后拿。
 type SignalHandler struct {
-	mu         sync.Mutex
-	challenges map[string]time.Time
-	lookup     func(string) (string, bool)
-	accept     func(context.Context, string, string) (string, error)
-	inflight   chan struct{}
+	admission *signalAdmission
+	lookup    func(string) (string, bool)
+	accept    func(context.Context, string, string) (string, error)
+	inflight  chan struct{}
 }
 
 func NewSignalHandler(lookup func(string) (string, bool), accept func(context.Context, string, string) (string, error)) *SignalHandler {
-	return &SignalHandler{challenges: make(map[string]time.Time), lookup: lookup, accept: accept, inflight: make(chan struct{}, 32)}
+	return &SignalHandler{admission: newSignalAdmission(), lookup: lookup, accept: accept, inflight: make(chan struct{}, 32)}
+}
+
+// acquireInflight 拿一个认证之后的处理名额（建会话、预共享操作），拿不到返回 false。
+func (h *SignalHandler) acquireInflight() (release func(), ok bool) {
+	select {
+	case h.inflight <- struct{}{}:
+		return func() { <-h.inflight }, true
+	default:
+		return nil, false
+	}
 }
 
 func NewSignalOffer(user, password, challenge, sdp string) (SignalOffer, error) {
@@ -92,24 +99,7 @@ func signalProof(offer SignalOffer, password string) ([]byte, error) {
 }
 
 func (h *SignalHandler) issueChallenge() (string, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	now := time.Now()
-	for token, expires := range h.challenges {
-		if !now.Before(expires) {
-			delete(h.challenges, token)
-		}
-	}
-	if len(h.challenges) >= maxSignalChallenges {
-		return "", errSignal
-	}
-	var nonce [32]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return "", errSignal
-	}
-	token := base64.RawURLEncoding.EncodeToString(nonce[:])
-	h.challenges[token] = now.Add(30 * time.Second)
-	return token, nil
+	return h.admission.issue(time.Now()), nil
 }
 
 type signalCredentialKey struct{}
@@ -125,11 +115,9 @@ func (h *SignalHandler) verifyOffer(offer SignalOffer) ([32]byte, bool) {
 	if !validSignalOffer(offer) || h.lookup == nil {
 		return [32]byte{}, false
 	}
-	h.mu.Lock()
-	expires, exists := h.challenges[offer.Challenge]
-	delete(h.challenges, offer.Challenge)
-	h.mu.Unlock()
-	if !exists || !time.Now().Before(expires) {
+	now := time.Now()
+	expires, fresh := h.admission.check(offer.Challenge, now)
+	if !fresh {
 		return [32]byte{}, false
 	}
 	password, active := h.lookup(offer.User)
@@ -141,7 +129,10 @@ func (h *SignalHandler) verifyOffer(offer SignalOffer) ([32]byte, bool) {
 		return [32]byte{}, false
 	}
 	expected, err := signalProof(offer, password)
-	return sha256.Sum256([]byte(password)), err == nil && hmac.Equal(proof, expected)
+	if err != nil || !hmac.Equal(proof, expected) || !h.admission.consume(offer.Challenge, offer.User, expires, now) {
+		return [32]byte{}, false
+	}
+	return sha256.Sum256([]byte(password)), true
 }
 
 func decodeSignal(r *http.Request, value any) error {
@@ -175,13 +166,12 @@ func (h *SignalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse()
 		return
 	}
-	select {
-	case h.inflight <- struct{}{}:
-		defer func() { <-h.inflight }()
-	default:
+	release, ok := h.admission.slots.acquire(r.RemoteAddr)
+	if !ok {
 		refuse()
 		return
 	}
+	defer release()
 	var response any
 	switch r.URL.Path {
 	case "/challenge":
@@ -204,7 +194,7 @@ func (h *SignalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			refuse()
 			return
 		}
-		answer, err := h.answerOffer(r.Context(), offer)
+		answer, err := h.answerOffer(r.Context(), offer, release)
 		if err != nil {
 			refuse()
 			return

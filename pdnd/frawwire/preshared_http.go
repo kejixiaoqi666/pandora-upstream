@@ -71,11 +71,9 @@ func (h *PresharedHandler) SetWatch(watch func(context.Context, string, string) 
 }
 
 func (h *PresharedHandler) verify(request PresharedRequest) (contextCredential [32]byte, valid bool) {
-	h.auth.mu.Lock()
-	expires, exists := h.auth.challenges[request.Challenge]
-	delete(h.auth.challenges, request.Challenge)
-	h.auth.mu.Unlock()
-	if !exists || !time.Now().Before(expires) || h.auth.lookup == nil {
+	now := time.Now()
+	expires, fresh := h.auth.admission.check(request.Challenge, now)
+	if !fresh || h.auth.lookup == nil {
 		return [32]byte{}, false
 	}
 	password, active := h.auth.lookup(request.User)
@@ -84,7 +82,10 @@ func (h *PresharedHandler) verify(request PresharedRequest) (contextCredential [
 	}
 	expected, err := presharedRequestProof(request, password)
 	proof, decodeErr := base64.RawURLEncoding.DecodeString(request.Proof)
-	return sha256.Sum256([]byte(password)), err == nil && decodeErr == nil && hmac.Equal(expected, proof)
+	if err != nil || decodeErr != nil || !hmac.Equal(expected, proof) || !h.auth.admission.consume(request.Challenge, request.User, expires, now) {
+		return [32]byte{}, false
+	}
+	return sha256.Sum256([]byte(password)), true
 }
 
 func (h *PresharedHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -94,13 +95,12 @@ func (h *PresharedHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse()
 		return
 	}
-	select {
-	case h.auth.inflight <- struct{}{}:
-		defer func() { <-h.auth.inflight }()
-	default:
+	preauthDone, ok := h.auth.admission.slots.acquire(r.RemoteAddr)
+	if !ok {
 		refuse()
 		return
 	}
+	defer preauthDone()
 	if r.URL.Path == "/preshared/challenge" {
 		var request struct {
 			Version int `json:"version"`
@@ -128,6 +128,13 @@ func (h *PresharedHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse()
 		return
 	}
+	preauthDone()
+	release, ok := h.auth.acquireInflight()
+	if !ok {
+		refuse()
+		return
+	}
+	defer release()
 	ctx := context.WithValue(r.Context(), signalCredentialKey{}, credential)
 	response := PresharedResponse{Version: 1}
 	switch request.Action {
