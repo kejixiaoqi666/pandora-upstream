@@ -148,7 +148,7 @@ type nodeBatchEditRequest struct {
 
 // nodeBatchFieldsRequest 是批量修改可改的字段。
 type nodeBatchFieldsRequest struct {
-	PoolID              nodeOptString           `json:"pool_id"`
+	PoolIDs             *[]string               `json:"pool_ids"`
 	TrafficRate         *float64                `json:"traffic_rate"`
 	Tags                *[]string               `json:"tags"`
 	ServingStatus       string                  `json:"serving_status"`
@@ -253,7 +253,7 @@ func relaysFrom(list service.NodeRelayList) nodeRelaysListResponse {
 }
 
 func nodeBatchFieldsToService(set nodeBatchFieldsRequest) service.NodeBatchFields {
-	// pool_id 要解析 UUID、可能报错，由 handler 另行填（照 patchNode）
+	// pool_ids 要解析 UUID、可能报错，由 handler 另行填（照 patchNode）
 	out := service.NodeBatchFields{ServingStatus: set.ServingStatus}
 	if set.TrafficRate != nil {
 		d := decimal.NewFromFloat(*set.TrafficRate)

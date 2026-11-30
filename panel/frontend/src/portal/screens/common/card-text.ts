@@ -73,12 +73,15 @@ export const titleOf = (sub: Pick<Subscription, 'label' | 'plan_name'>) => sub.l
  * 只列和现在不同的项，几项不同用「，」连起来：「下期起每期 200 GB，5 台设备同时用，限速 50 Mbps」。
  * 一次性套餐不受新版本影响（服务端 next_usage 恒为 null），没有不同返回 null。
  */
-export function nextUsageText(sub: Pick<Subscription, 'plan_kind' | 'usage' | 'next_usage'>): string | null {
+export function nextUsageText(sub: Pick<Subscription, 'plan_kind' | 'usage' | 'next_usage' | 'quotas'>): string | null {
   const next = sub.next_usage
   if (!next || sub.plan_kind !== 'subscription') return null
   const parts: string[] = []
   if (next.traffic_bytes !== sub.usage.traffic_bytes) {
-    parts.push(next.traffic_bytes === null ? '每期不限流量' : `每期 ${gb(next.traffic_bytes)}`)
+    // 按月重置的套餐没有 cycle 流量行，主行是 month 行：下个月起每月给，说「每月」
+    const traffic = sub.quotas.filter((q) => q.metric === 'traffic.bytes')
+    const every = traffic.length > 0 && traffic.every((q) => q.period === 'month') ? '每月' : '每期'
+    parts.push(next.traffic_bytes === null ? `${every}不限流量` : `${every} ${gb(next.traffic_bytes)}`)
   }
   if (next.device_limit !== sub.usage.device_limit) {
     parts.push(next.device_limit === null ? '设备数不限' : `${next.device_limit} 台设备同时用`)

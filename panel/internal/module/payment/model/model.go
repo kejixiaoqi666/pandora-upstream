@@ -12,6 +12,8 @@ import (
 type Provider struct {
 	ID                uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
 	Code              string          `gorm:"column:code"`
+	SortOrder         int             `gorm:"column:sort_order;default:100"`
+	NotifyDomain      string          `gorm:"column:notify_domain"`
 	Adapter           string          `gorm:"column:adapter"`
 	DisplayName       string          `gorm:"column:display_name"`
 	CredentialsSealed []byte          `gorm:"column:credentials_sealed"`
@@ -99,23 +101,26 @@ func (Event) TableName() string { return "payment_events" }
 
 // LateCase 是 late_payment_cases 表的一行。
 type LateCase struct {
-	ID               uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
-	OrderID          uuid.UUID       `gorm:"column:order_id;type:uuid"`
-	OrderNo          string          `gorm:"column:order_no"`
-	OrderStatus      string          `gorm:"column:order_status"`
-	UserID           uuid.UUID       `gorm:"column:user_id;type:uuid"`
-	PaymentID        uuid.UUID       `gorm:"column:payment_id;type:uuid"`
-	PaymentEventID   *uuid.UUID      `gorm:"column:payment_event_id;type:uuid"`
-	CaseKind         string          `gorm:"column:case_kind"`
-	Amount           decimal.Decimal `gorm:"column:amount;type:numeric(20,2)"`
-	Status           string          `gorm:"column:status"`
-	SuspenseTxnID    uuid.UUID       `gorm:"column:suspense_txn_id;type:uuid"`
-	AppliedTxnID     *uuid.UUID      `gorm:"column:applied_txn_id;type:uuid"`
-	ResolutionReason *string         `gorm:"column:resolution_reason"`
-	ReceivedAt       time.Time       `gorm:"column:received_at;default:now()"`
-	ResolvedAt       *time.Time      `gorm:"column:resolved_at"`
-	CreatedAt        time.Time       `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt        time.Time       `gorm:"column:updated_at;autoUpdateTime"`
+	ID             uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	OrderID        uuid.UUID       `gorm:"column:order_id;type:uuid"`
+	OrderNo        string          `gorm:"column:order_no"`
+	OrderStatus    string          `gorm:"column:order_status"`
+	UserID         uuid.UUID       `gorm:"column:user_id;type:uuid"`
+	PaymentID      uuid.UUID       `gorm:"column:payment_id;type:uuid"`
+	PaymentEventID *uuid.UUID      `gorm:"column:payment_event_id;type:uuid"`
+	CaseKind       string          `gorm:"column:case_kind"`
+	Amount         decimal.Decimal `gorm:"column:amount;type:numeric(20,2)"`
+	Status         string          `gorm:"column:status"`
+	SuspenseTxnID  uuid.UUID       `gorm:"column:suspense_txn_id;type:uuid"`
+	AppliedTxnID   *uuid.UUID      `gorm:"column:applied_txn_id;type:uuid"`
+	RefundTxnID    *uuid.UUID      `gorm:"column:refund_txn_id;type:uuid"`
+	// RepurchaseOrderID 是关单不久到的款自动按原单重买出的新订单（00134）；没重买为 nil
+	RepurchaseOrderID *uuid.UUID `gorm:"column:repurchase_order_id;type:uuid"`
+	ResolutionReason  *string    `gorm:"column:resolution_reason"`
+	ReceivedAt        time.Time  `gorm:"column:received_at;default:now()"`
+	ResolvedAt        *time.Time `gorm:"column:resolved_at"`
+	CreatedAt         time.Time  `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt         time.Time  `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName 固定表名。

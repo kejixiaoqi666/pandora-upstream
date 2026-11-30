@@ -24,19 +24,28 @@ internet-test-url = http://www.gstatic.com/generate_204
 {{proxy_groups}}
 
 [Rule]
+{{rules}}
 GEOIP,CN,DIRECT
 FINAL,节点选择
 `
 
 func renderSurfboard(rc renderCtx) ([]byte, string, int) {
+	return renderManagedProfile(rc, defaultSurfboardTemplate, FormatSurfboard, nodeToSurfboard)
+}
+
+// renderManagedProfile 是 Surfboard 与 Surge 共用的整份配置：同一套 [Proxy] / [Proxy Group] / [Rule] 骨架，
+// 模板与单节点写法（nodeLine 返回一行与跳过原因）由各格式给。
+func renderManagedProfile(rc renderCtx, tmpl string, format Format, nodeLine func(Node, string) (string, string)) ([]byte, string, int) {
 	info, real := rc.splitInfo()
 	var realLines []string
 	var realNames []string
+	var candidates claudeCandidates
 	for _, n := range real {
-		line, _ := nodeToSurfboard(n, rc.uuid)
+		line, _ := nodeLine(n, rc.uuid)
 		if line != "" {
 			realLines = append(realLines, line)
 			realNames = append(realNames, n.Name)
+			candidates.consider(n)
 		}
 	}
 	lines := realLines
@@ -44,7 +53,7 @@ func renderSurfboard(rc renderCtx) ([]byte, string, int) {
 	if len(realLines) > 0 {
 		var infoLines []string
 		for _, n := range info {
-			line, _ := nodeToSurfboard(n, rc.uuid)
+			line, _ := nodeLine(n, rc.uuid)
 			if line != "" {
 				infoLines = append(infoLines, line)
 				infoNames = append(infoNames, n.Name)
@@ -52,7 +61,6 @@ func renderSurfboard(rc renderCtx) ([]byte, string, int) {
 		}
 		lines = append(infoLines, realLines...)
 	}
-	tmpl := defaultSurfboardTemplate
 	if rc.subscribeURL == "" {
 		tmpl = dropLinesWith(tmpl, phSubscribeURL)
 	}
@@ -66,7 +74,15 @@ func renderSurfboard(rc renderCtx) ([]byte, string, int) {
 		manual := "节点选择 = select, " + strings.Join(selectNames, ", ")
 		proxyGroups = auto + "\n" + manual
 	}
+	if len(candidates) > 0 {
+		proxyGroups += "\n" + claudeGroup + " = select, " + strings.Join(candidates, ", ")
+	}
+	if len(candidates) > 0 {
+		proxyGroups += "\n" + antigravityGroup + " = select, " + strings.Join(candidates, ", ")
+	}
+	rules := claudeTextRules(format, candidates.textTarget()) + "\n" + antigravityTextRules(format, antigravityTarget(len(candidates) > 0))
 	body := fillTemplate(tmpl, map[string]string{
+		phRules:        rules,
 		phProxies:      strings.Join(lines, "\n"),
 		phProxyGroups:  proxyGroups,
 		phSubscribeURL: rc.subscribeURL,
@@ -76,6 +92,7 @@ func renderSurfboard(rc renderCtx) ([]byte, string, int) {
 
 // nodeToSurfboard 在拼好一行后检查换行：Surfboard 一行一个节点，字段里的 \r/\n 会把配置拆成多行。
 func nodeToSurfboard(n Node, uuid string) (string, string) {
+	uuid = n.takeCredential(uuid)
 	line, reason := surfboardNodeLine(n, uuid)
 	if line != "" && strings.ContainsAny(line, "\r\n") {
 		return "", "字段里有换行，写不进 Surfboard 的一行"
@@ -146,6 +163,9 @@ func surfboardNodeLine(n Node, uuid string) (string, string) {
 		return "", "Surfboard 没有 vless 节点"
 
 	case "anytls":
+		if isAnyTLSReality(n.Config) {
+			return "", anyTLSRealityOthers
+		}
 		if !anyTLSHasCertificate(n.Config) {
 			return "", "AnyTLS 节点没有证书，节点端是明文而客户端强制 TLS"
 		}

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	accessrepo "github.com/aegispanel/aegis/internal/module/access/repo"
+	accesssvc "github.com/aegispanel/aegis/internal/module/access/service"
 	appearancerepo "github.com/aegispanel/aegis/internal/module/appearance/repo"
 	appearancesvc "github.com/aegispanel/aegis/internal/module/appearance/service"
 	auditrepo "github.com/aegispanel/aegis/internal/module/audit/repo"
@@ -20,6 +22,8 @@ import (
 	commissionsvc "github.com/aegispanel/aegis/internal/module/commission/service"
 	contentrepo "github.com/aegispanel/aegis/internal/module/content/repo"
 	contentsvc "github.com/aegispanel/aegis/internal/module/content/service"
+	fleetrepo "github.com/aegispanel/aegis/internal/module/fleet/repo"
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	giftcardrepo "github.com/aegispanel/aegis/internal/module/giftcard/repo"
 	giftcardsvc "github.com/aegispanel/aegis/internal/module/giftcard/service"
 	idemrepo "github.com/aegispanel/aegis/internal/module/idempotency/repo"
@@ -36,12 +40,14 @@ import (
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	paymentrepo "github.com/aegispanel/aegis/internal/module/payment/repo"
 	paymentsvc "github.com/aegispanel/aegis/internal/module/payment/service"
-	pluginrepo "github.com/aegispanel/aegis/internal/module/plugin/repo"
-	pluginsvc "github.com/aegispanel/aegis/internal/module/plugin/service"
 	promorepo "github.com/aegispanel/aegis/internal/module/promo/repo"
 	promosvc "github.com/aegispanel/aegis/internal/module/promo/service"
 	reportrepo "github.com/aegispanel/aegis/internal/module/report/repo"
 	reportsvc "github.com/aegispanel/aegis/internal/module/report/service"
+	resellerrepo "github.com/aegispanel/aegis/internal/module/reseller/repo"
+	resellersvc "github.com/aegispanel/aegis/internal/module/reseller/service"
+	securityrepo "github.com/aegispanel/aegis/internal/module/security/repo"
+	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
 	settingsrepo "github.com/aegispanel/aegis/internal/module/settings/repo"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
@@ -49,10 +55,15 @@ import (
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	supportrepo "github.com/aegispanel/aegis/internal/module/support/repo"
 	supportsvc "github.com/aegispanel/aegis/internal/module/support/service"
+	usagerepo "github.com/aegispanel/aegis/internal/module/usage/repo"
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
+	webhookrepo "github.com/aegispanel/aegis/internal/module/webhook/repo"
+	webhooksvc "github.com/aegispanel/aegis/internal/module/webhook/service"
 	"github.com/aegispanel/aegis/internal/pkg/config"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/geoip"
 	"github.com/aegispanel/aegis/internal/pkg/jwtx"
+	"github.com/aegispanel/aegis/internal/pkg/qqwry"
 	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/redisx"
@@ -77,11 +88,16 @@ type services struct {
 	order      *ordersvc.Service
 	commission *commissionsvc.Service
 	giftcard   *giftcardsvc.Service
+	security   *securitysvc.Service
 	node       *nodesvc.Service
+	usage      *usagesvc.Service
+	fleet      *fleetsvc.Service
+	access     *accesssvc.Service
 	content    *contentsvc.Service
+	reseller   *resellersvc.Service
 	appearance *appearancesvc.Service
 	support    *supportsvc.Service
-	plugin     *pluginsvc.Service
+	webhook    *webhooksvc.Service
 	report     *reportsvc.Service
 	// 门户首页片段的内容（入口页用；首页设置提交后经 settings 的监听清缓存）
 	home *portalHome
@@ -91,8 +107,10 @@ type services struct {
 	// sealer 是封存密钥（节点 CA 私钥的封存在 serve 里用）
 	sealer *crypto.Sealer
 	queue  *asynq.Client
-	tx     *tx.Manager
-	geo    *geoip.Resolver
+	// inspector 只读 asynq 的队列统计（系统状态页、worker 的队列指标）
+	inspector *asynq.Inspector
+	tx        *tx.Manager
+	geo       *geoip.Resolver
 }
 
 // asynqRedis 给 asynq 的连接参数：与业务客户端同一套解析（redisx.Options），用户名、口令、库号、TLS、超时都同源。
@@ -181,23 +199,107 @@ func buildServices(r *runtime) (*services, error) {
 	orderSvc := ordersvc.New(orderrepo.New(r.db), txm, catalogSvc, ledgerSvc, promoSvc, subSvc, paymentSvc, identitySvc, idemSvc, auditSvc)
 	commissionSvc := commissionsvc.New(commissionrepo.New(r.db), txm, ledgerSvc, settingsSvc, sealer, auditSvc)
 	nodeSvc := nodesvc.New(noderepo.New(r.db), txm, auditSvc, r.redis)
+	// 节点上报的流量与在线：留档、小时汇总、在线来源在 usage，扣量经 subscription（配额 → 流量包 → 按日用量），
+	// 设备键只存 HMAC 摘要；node 编排入账、读计数
+	usageSvc := usagesvc.New(usagerepo.New(r.db), subSvc, keys)
+	nodeSvc.UseUsage(usageSvc)
+	// 节点 CA、在线升级与一键安装在 fleet；服务器事实、会话收发与下载地址经 node 给
+	fleetSvc := fleetsvc.New(fleetrepo.New(r.db), txm, auditSvc)
+	fleetSvc.UseServers(nodeSvc)
+	nodeSvc.UseFleet(fleetSvc)
 	// 节点端一键安装：二进制从发布包的 pdnd-dist 目录发，安装脚本里写入面板地址
-	nodeSvc.UsePdndDist(cfg.Pdnd.DistDir, cfg.PublicBaseURL)
+	fleetSvc.UsePdndDist(cfg.Pdnd.DistDir, cfg.PublicBaseURL)
 	nodeSvc.UseIdempotency(idemSvc)
+	// 节点访问留证（access_v1）：入账在 access 模块，node 的会话只负责协商与回 ack
+	accessSvc := accesssvc.New(accessrepo.New(r.db), txm)
+	// 缺省关：后台开关 security.access_evidence 打开以后才向节点声明 access_v1、才入账
+	accessSvc.UseSwitches(settingsSvc)
+	nodeSvc.UseAccess(accessSvc)
 	// IP 归属地（ip2region 离线库）：没放数据文件只记一条 Info、归属地留空；文件在却打不开才 Warn。启动都不受影响
+	// IPv6 库同理：缺省路径指向发布包装好的文件，没有这个文件（开发机、旧发布包）只记 Info，IPv6 来源不标归属地
 	var geo *geoip.Resolver
+	ipv6DB := strings.TrimSpace(cfg.GeoIP.IPv6DB)
+	if _, statErr := os.Stat(ipv6DB); ipv6DB != "" && errors.Is(statErr, fs.ErrNotExist) {
+		r.log.Info("没有 IPv6 归属地数据文件，IPv6 来源不标归属地", zap.String("ipv6_db", ipv6DB))
+		ipv6DB = ""
+	}
 	if _, statErr := os.Stat(cfg.GeoIP.IPv4DB); errors.Is(statErr, fs.ErrNotExist) || strings.TrimSpace(cfg.GeoIP.IPv4DB) == "" {
 		r.log.Info("没有 IP 归属地数据文件，归属地留空", zap.String("ipv4_db", cfg.GeoIP.IPv4DB))
-	} else if g, err := geoip.Open(cfg.GeoIP.IPv4DB, cfg.GeoIP.IPv6DB, r.log); err != nil {
+	} else if g, err := geoip.Open(cfg.GeoIP.IPv4DB, ipv6DB, r.log); err != nil {
 		r.log.Warn("打开 IP 归属地数据库失败，归属地留空",
 			zap.String("ipv4_db", cfg.GeoIP.IPv4DB), zap.String("ipv6_db", cfg.GeoIP.IPv6DB), zap.Error(err))
 	} else {
 		geo = g
+		// 外部 MMDB 兜底库（城市 + ASN）：缺文件只记 Info，打不开才 Warn，都不影响启动
+		switch ext, extErr := geoip.OpenExternal(cfg.GeoIP.CityDB, cfg.GeoIP.ASNDB, r.log); {
+		case extErr == nil:
+			g.UseExternal(ext)
+		case errors.Is(extErr, geoip.ErrNoDatabase):
+			r.log.Info("没有外部 IP 兜底库文件，海外与 IPv6 归属地只用 ip2region", zap.String("city_db", cfg.GeoIP.CityDB))
+		default:
+			r.log.Warn("打开外部 IP 兜底库失败，只用 ip2region",
+				zap.String("city_db", cfg.GeoIP.CityDB), zap.String("asn_db", cfg.GeoIP.ASNDB), zap.Error(extErr))
+		}
 	}
 	identitySvc.UseGeo(geo)
 	nodeSvc.UseGeo(geo)
 	subSvc.UseGeo(geo)
 	giftcardSvc := giftcardsvc.New(giftcardrepo.New(r.db), txm, auditSvc, idemSvc, catalogSvc, subSvc, ledgerSvc, identitySvc, keys, sealer)
+	// 防御中心：名单、模式、拦截事件与统计；判定在进程内，由订阅拉取等入口直接调 Check
+	securitySvc := securitysvc.New(securityrepo.New(r.db), auditSvc, limiter)
+	securitySvc.UseIPClass(nodeSvc)
+	// 内鬼组（名单属 security）：入组时 subscription 换掉他所有订阅的节点身份；拉取与私有 DoH 向 security 问是否在组里
+	securitySvc.UseNodeIdentityRotator(subSvc)
+	securitySvc.UseSwitches(settingsSvc)
+	subSvc.UseInsiderGroup(securitySvc)
+	// 纯真库（归属单位，只给后台 IP 画像看）：没放文件只记 Info，文件在却打不开才 Warn，都不影响启动。
+	// 归属单位分层：纯真库优先，没有结果再用外部库的 AS 组织名（IPv6 与海外 IPv4）；两样都没有画像该栏为空
+	var qq *qqwry.DB
+	if p := strings.TrimSpace(cfg.GeoIP.QQWryDB); p != "" {
+		if _, statErr := os.Stat(p); errors.Is(statErr, fs.ErrNotExist) {
+			r.log.Info("没有纯真库文件，IP 画像的归属单位只用外部库", zap.String("qqwry_db", p))
+		} else if q, err := qqwry.Open(p); err != nil {
+			r.log.Warn("打开纯真库失败，IP 画像的归属单位只用外部库", zap.String("qqwry_db", p), zap.Error(err))
+		} else {
+			qq = q
+			geo.UseQQWry(q) // 纯真也投一票国家（与 ip2region、外部库多数表决），见 geoip/arbitrate.go
+		}
+	}
+	if ext := geo.External(); qq != nil || ext != nil {
+		securitySvc.UseOwner(ownerChain{q: qq, ext: ext})
+	}
+	if geo != nil {
+		securitySvc.UseGeo(guardGeo{r: geo})
+	}
+	// 异常来源先过人机验证：配置与核对都走 identity 已有的人机验证（与登录、注册同一套服务商与密钥）
+	securitySvc.UseChallenger(identitySvc)
+	securitySvc.UseRedis(r.redis)
+	securitySvc.UseAlerter(guardAlerts{n: notifySvc})
+	securitySvc.UseBlockedSubs(guardBlockedSubs{s: subSvc})
+	securitySvc.UseFetchSource(guardFetches{s: subSvc})
+	securitySvc.UseBehavior(guardFetches{s: subSvc}, identitySvc, guardAccounts{id: identitySvc})
+	// 订阅水印：开关在防御设置里，订阅拉取读开关；溯源按标记查回凭据
+	securitySvc.UseMarkTracer(guardMarks{s: subSvc})
+	securitySvc.UseNodeSide(guardNode{n: nodeSvc, d: securitySvc, u: usageSvc, s: subSvc})
+	securitySvc.UsePaid(orderSvc)
+	authSvc.UseLoginObserver(guardSources{g: securitySvc})
+	identitySvc.UseRegistrationObserver(guardSources{g: securitySvc})
+	subSvc.UseWatermark(securitySvc)
+	securitySvc.UseTx(txm)
+	// 节点防御（批 4.5b 从 node 迁入）：security 经 DefenseNodes 向 node 要服务器、节点、权限组事实与 IP 情报、自家地址、配置纪元；
+	// node 经 Defense 交防御上报与认证来源、取开关与规则包、委托保留期清理。规则包签名私钥与 ECH 私钥用同一个封存器（AAD 不变）
+	securitySvc.UseDefenseNodes(nodeSvc)
+	securitySvc.UseDefenseSealer(sealer)
+	nodeSvc.UseDefense(securitySvc)
+	// 外部情报灰名单（DEF-602）：配置不合法直接启动失败，比悄悄不生效好；密钥不进日志。CrowdSec 在 security，公开名单并进 node 的前缀名单刷新
+	greyCfg := securitysvc.GreylistConfig{CrowdSecURL: cfg.Defense.Greylist.CrowdSec.URL, CrowdSecKey: cfg.Defense.Greylist.CrowdSec.APIKey.Reveal()}
+	for _, l := range cfg.Defense.Greylist.Lists {
+		greyCfg.Lists = append(greyCfg.Lists, securitysvc.GreylistList{Name: l.Name, URL: l.URL, Level: l.Level})
+	}
+	if err := securitySvc.UseGreylist(greyCfg, nil); err != nil {
+		return nil, fmt.Errorf("defense.greylist 配置不合法: %w", err)
+	}
+	nodeSvc.UseGreyLists(greyCfg.Lists)
 	// 内容页：发版经 catalog 校验限定套餐、门户经 subscription 取生效套餐、后台经 identity 显示作者
 	contentSvc := contentsvc.New(contentrepo.New(r.db), txm, auditSvc, catalogSvc, subSvc, identitySvc)
 	// 外观：插槽更新时间按 settings 的站点时区显示
@@ -223,7 +325,11 @@ func buildServices(r *runtime) (*services, error) {
 		Hasher:   keys,
 		Limiter:  limiter,
 		// 订阅附加设置（信息节点、协议前缀）也在 settings；订阅域名分组是 subscription 自己的表
-		Extras: settingsSvc,
+		Extras:          settingsSvc,
+		DoHBase:         cfg.Subscription.DoHBaseURL,
+		DoHBackupBases:  cfg.Subscription.DoHBackupBaseURLs,
+		DNSBackups:      cfg.Subscription.DNSBackupServers,
+		DoHLimitPerHour: cfg.Subscription.DoHLimitPerHour,
 		Render: render.Options{Singbox: render.SingboxTemplate{
 			GeositeURLPrefix: cfg.Subscription.Singbox.GeositeURLPrefix,
 			GeoIPURLPrefix:   cfg.Subscription.Singbox.GeoIPURLPrefix,
@@ -232,8 +338,12 @@ func buildServices(r *runtime) (*services, error) {
 	})
 	// 订阅域名分数（有效权重 = 基础权重 × 分数）放 Redis，多进程共享；Redis 不可用时按基础权重
 	subSvc.UseDomainScores(r.redis)
+	// 订阅导入页的打开、点击统计（可选；不接就不统计）
+	subSvc.UseImportStats(r.redis)
 	// 订阅里影响节点名单的事实变了（开通、续期、换套餐…），提交后推进节点名单纪元
 	subSvc.UseRosterNotifier(nodeSvc)
+	// 管理员名单归 auth：主人是管理员的订阅拿全部在线节点（授予、取消管理员时 auth 经 identity 推进名单纪元）
+	subSvc.UseAdmins(authSvc)
 	// 名单与线路：node 经 subscription 取可服务订阅、经 identity 取账号状态与用户组、经 catalog 取版本限速与绑池；
 	// 订阅拉取经 node 取线路；identity 改账号状态、用户组后推进名单纪元
 	nodeSvc.UseDelivery(subSvc, identitySvc, catalogSvc)
@@ -243,18 +353,22 @@ func buildServices(r *runtime) (*services, error) {
 	// notify 群发经已注入的 Directory（identitySvc）取收件人；后台用户列表/详情/用户组的余额、Telegram 绑定、组引用
 	// 分别经 ledger、notify、catalog/promo/node 取。
 	identitySvc.UseOpsSubscriptions(subSvc)
+	identitySvc.UseOpsNodeAccess(accessSvc)
 	identitySvc.UseOpsOrders(opsOrderAdapter{s: orderSvc})
 	identitySvc.UseOpsWallets(opsWalletAdapter{l: ledgerSvc})
 	identitySvc.UseOpsTelegram(notifySvc)
 	identitySvc.UseOpsGroupUsage(groupUsageAdapter{catalog: catalogSvc, promo: promoSvc, node: nodeSvc})
+	identitySvc.UseOpsDefense(opsDefenseAdapter{d: securitySvc})
+	identitySvc.UseAccessBlocks(accessBlocksAdapter{s: securitySvc})
+	// 溯源页「加入名单」经防御中心写名单
+	identitySvc.UseTraceRules(traceRulesAdapter{s: securitySvc})
 	identitySvc.UseJobQueue(queue)
 	// 溯源总览：identity 经 subscription 取拉取日志的按 IP、按用户聚合
 	identitySvc.UseTraceFetches(subSvc)
-	// 节点上报的流量经 subscription 扣量（配额 → 流量包 → 按日用量）
-	nodeSvc.UseTrafficCharger(subSvc)
-	nodeSvc.UseKeys(keys)
+	// 防御画像的面板侧佐证：同一个 IP 上登录过面板的账号数（审计）
+	securitySvc.UseLoginCorroboration(defenseLogins{a: auditSvc})
 	nodeSvc.UsePSKDeriver(keys)
-	// 节点池与套餐绑池：绑池表归 catalog，池归 node；node 经 catalog 读绑池、经 subscription 读在用版本、经 identity 读用户组名，
+	// 权限组与套餐绑池：绑池表归 catalog，池归 node；node 经 catalog 读绑池、经 subscription 读在用版本、经 identity 读用户组名，
 	// catalog 发布前、向导绑池时回调 node（发布门禁、锁池）
 	nodeSvc.UseCatalog(catalogSvc)
 	nodeSvc.UseVersionsInUse(subSvc)
@@ -268,18 +382,26 @@ func buildServices(r *runtime) (*services, error) {
 	// 节点流量周期与时段倍率按站点时区算；ECH 私钥经封存密钥封存
 	nodeSvc.UseSiteSettings(settingsSvc)
 	nodeSvc.UseECHSealer(sealer)
+	// 节点通道的传输优先序存在 settings，建流时经 Welcome 下发
+	nodeSvc.UseTransportPolicy(settingsSvc)
 	// 渠道到账与线下收款经 order 结算（没注册时入账一律失败）
 	paymentSvc.UseSettler(orderSvc)
 	// 订单结算时按推荐关系计提佣金（同一结算事务）；同源（审计里共用来源 IP）的佣金转人工复核
 	commissionSvc.UseReferrals(identitySvc)
 	commissionSvc.UseSourceMatcher(auditSvc)
 	orderSvc.UsePaidHook(commissionSvc)
+	// 独立节点商品（表属 catalog）：catalog 向 node 取节点名与能不能卖；买家资格、取价与履约由 order 拼 catalog 与 subscription
+	catalogSvc.UseSaleNodes(nodeSvc)
+	catalogSvc.UseSubscriptionSync(subSvc)
+	// 独立节点授权（表属 subscription）：subscription 向 node 取节点事实与推名单纪元，node 的名单与线路向 subscription 读有效授权
+	subSvc.UseGrantNodes(nodeSvc)
+	nodeSvc.UseNodeGrants(subSvc)
 	// 礼品卡：套餐卡「换掉那一份」按 order 的折算退剩余价值；新用户、付费用户两种条件
 	giftcardSvc.UsePlanChangeValuer(orderSvc)
 	giftcardSvc.UsePaidHistory(orderSvc)
-	// 工单：提单人与客服的邮箱、显示名经 identity，可指派客服是 auth 的管理员名单；
+	// 工单：提单人与客服的邮箱、显示名经 identity；
 	// 关联订单经 order 校验归属（建单时存下订单号），队列与详情的在用套餐经 subscription 批量读；审计页显示工单号
-	supportSvc := supportsvc.New(supportrepo.New(r.db), txm, auditSvc, idemSvc, identitySvc, authSvc)
+	supportSvc := supportsvc.New(supportrepo.New(r.db), txm, auditSvc, idemSvc, identitySvc)
 	// 实时推送：各属主模块在事务提交后发「什么变了」；serve 与 worker 都要装（到期、关窗、定时发布在 worker 里跑）
 	rt := realtime.NewPublisher(r.redis)
 	for _, m := range []interface{ UseRealtime(*realtime.Publisher) }{
@@ -289,10 +411,13 @@ func buildServices(r *runtime) (*services, error) {
 	}
 	supportSvc.UseOrders(supportOrders{o: orderSvc})
 	supportSvc.UsePlanNames(supportPlans{s: subSvc})
+	supportSvc.UseSourceIPs(auditSvc)
 	// 客服公开回复后，在回复的同一事务里经 notify 给提单人写「工单有新回复」
 	supportSvc.UseReplyNotifier(supportReplyNotifier{n: notifySvc})
 	// 后台换链接、后台开待付单：在同一事务里经 notify 通知用户（用户 10-21 定；门户自己换、赠送与线下开单不通知）
 	subSvc.UseLinkNotifier(subLinkNotifier{n: notifySvc})
+	// 后台「调整」表单里的备注是属主账号的后台备注（表归 identity）
+	subSvc.UseAdminNotes(identitySvc)
 	orderSvc.UsePendingNotifier(orderPendingNotifier{n: notifySvc})
 	auditSvc.UseResourceLabeler(supportsvc.ResourceTicket, supportSvc.TicketLabels)
 
@@ -301,36 +426,51 @@ func buildServices(r *runtime) (*services, error) {
 	notifySvc.UsePlans(catalogSvc)
 	notifySvc.UseSubscriptions(subSvc)
 	notifySvc.UseOrders(orderSvc)
+	notifySvc.UsePayments(paymentSvc)
+	// 渠道退款没法自动处理时，payment 经 notify 记进告警中心
+	paymentSvc.UseAlerts(notifySvc)
 	// xb-tg：bot 的 /traffic、/sub 与入群审核经 subscription 取订阅摘要与订阅链接；管理员群组的工单提醒附提单人余额（ledger）；
 	// 在管理员群组里回复工单提醒：auth 核对发消息的人仍是可登录的管理员，再以其身份经 support 回复（后台只读时拒绝）
 	notifySvc.UseSubscriptionSummaries(subSvc)
 	notifySvc.UseSubscribeLinks(notifySubscribeLinks{s: subSvc})
 	notifySvc.UseBalances(notifyBalances{l: ledgerSvc})
+	notifySvc.UseTicketExtras(identitySvc, ticketIPLocator{r: geo})
 	notifySvc.UseAdmins(authSvc)
 	notifySvc.UseTicketReplier(notifyTicketReplier{support: supportSvc, switches: settingsSvc})
 	// 工单规则（须等客服回复、自动关闭）在 settings；建单与用户回复时经 notify 往管理员群组排提醒
 	supportSvc.UseSettings(settingsSvc)
 	supportSvc.UseAdminNotifier(supportAdminNotifier{n: notifySvc})
+	supportSvc.UseAttachmentAlerts(supportAttachmentAlerts{n: notifySvc})
+	// 节点防御告警（规则包被拒收、断路器、防御层熄火、事件激增）经 notify 往管理员群组排提醒
+	securitySvc.UseDefenseAlerts(defenseAlerts{n: notifySvc})
+	accessSvc.UseHealthAlerts(accessHealthAlerts{n: notifySvc}, nodeSvc)
+	accessSvc.UseOwnAddr(securitySvc) // 自家中转合并：登记在册的自家服务器与「自己的机器」网段的来源并成占位地址
 	// 知识库占位变量：站点名与主域名经 settings，订阅链接经 subscription
 	contentSvc.UseSite(settingsSvc)
 	contentSvc.UseSubscribeLinks(contentSubscribeLinks{s: subSvc})
 
-	// 插件钩子：六个发事件的模块在业务事务里经 plugin 写待投递记录，提交后入队 plugin:dispatch；
+	// 插件钩子：六个发事件的模块在业务事务里经 webhook 模块写待投递记录，提交后入队 plugin:dispatch；
 	// 钩子地址允许 http 与内网只在开发环境（防 SSRF）
-	pluginSvc := pluginsvc.New(pluginrepo.New(r.db), txm, auditSvc, idemSvc, sealer, queue,
-		pluginsvc.Options{AllowPrivate: cfg.Env == config.EnvDevelopment})
-	orderSvc.UsePluginEvents(pluginSvc)
-	subSvc.UsePluginEvents(pluginSvc)
-	identitySvc.UsePluginEvents(pluginSvc)
-	supportSvc.UsePluginEvents(pluginSvc)
-	giftcardSvc.UsePluginEvents(pluginSvc)
-	notifySvc.UsePluginEvents(pluginSvc)
+	webhookSvc := webhooksvc.New(webhookrepo.New(r.db), txm, auditSvc, idemSvc, sealer, queue,
+		webhooksvc.Options{AllowPrivate: cfg.Env == config.EnvDevelopment})
+	orderSvc.UseWebhookEvents(webhookSvc)
+	subSvc.UseWebhookEvents(webhookSvc)
+	identitySvc.UseWebhookEvents(webhookSvc)
+	supportSvc.UseWebhookEvents(webhookSvc)
+	giftcardSvc.UseWebhookEvents(webhookSvc)
+	notifySvc.UseWebhookEvents(webhookSvc)
 	// 看板、营收报表与数据巡检：数字一律经各属主模块的聚合读与只读检查；report 只拥有报表调整、按天行为汇总、巡检结果三张表，
 	// 巡检告警经 notify 发到管理员群组
+	inspector := asynq.NewInspector(redisOpt)
+	// 分销：看板待办要数待审申请，所以在 report 之前建（它不依赖 report）
+	resellerSvc := resellersvc.New(resellerrepo.New(r.db), txm, auditSvc, resellersvc.Deps{
+		Settings: settingsSvc, Users: identitySvc, Orders: orderSvc, Subs: subSvc, Balances: ledgerSvc, Idem: idemSvc,
+	})
 	reportSvc := reportsvc.New(reportrepo.New(r.db), txm, auditSvc, reportsvc.Deps{
-		Settings: settingsSvc, Users: identitySvc, Subscriptions: subSvc, Nodes: nodeSvc, Ledger: ledgerSvc,
-		Orders: orderSvc, Payments: paymentSvc, Commissions: commissionSvc, Giftcards: giftcardSvc, Tickets: supportSvc,
-		Notices: notifySvc, Activity: auditSvc, Redis: reportRedis{c: r.redis},
+		Settings: settingsSvc, Users: identitySvc, Subscriptions: subSvc, Nodes: nodeSvc, Usage: usageSvc, Ledger: ledgerSvc,
+		Orders: orderSvc, Payments: paymentSvc, Plans: catalogSvc, Commissions: commissionSvc, Resellers: resellerSvc, Giftcards: giftcardSvc, Tickets: supportSvc,
+		Notices: notifySvc, Activity: auditSvc, Redis: reportRedis{c: r.redis}, Domains: reportDomains{st: settingsSvc, sub: subSvc}, Access: reportAccess{a: accessSvc}, GeoDBs: reportGeoDBs{geo: geo, qq: qq},
+		Queues: reportQueues{in: inspector, rdb: r.redis}, Fallbacks: reportFallbacks{l: limiter, p: rt},
 	}, reportsvc.Options{BackupDir: cfg.Backup.Dir})
 	reportSvc.UseCache(r.redis)
 
@@ -345,6 +485,8 @@ func buildServices(r *runtime) (*services, error) {
 	identitySvc.UseTelegramUnbinder(notifySvc)
 	// 邮件链接登录第 1 步的人机验证由 identity 校验（与注册、找回同一套）
 	authSvc.UseMailLink(settingsSvc, notifySvc, identitySvc, limiter)
+	// 口令登录（门户与后台）也走同一套人机验证
+	authSvc.UseLoginCaptcha(identitySvc)
 
 	// 后台改了站点设置（站点名等）、订阅附加设置，提交后同步清本进程的入口页快照与订阅拉取快照（serve 单实例，后台的写都在 serve 里）
 	settingsSvc.UseSiteChangeListener(appearanceSvc)
@@ -353,18 +495,27 @@ func buildServices(r *runtime) (*services, error) {
 	settingsSvc.UseSiteURLChangeListener(notifySvc)
 	// 门户首页片段：站点名等取 appearance 快照，首页设置取 settings、套餐取 catalog；后台保存首页设置后同步清它的缓存
 	homeSnap := newPortalHome(settingsSvc, catalogSvc, appearanceSvc)
+	homeSnap.useExtras(nodeSvc, settingsSvc)
 	settingsSvc.UseHomeChangeListener(homeSnap)
+	// 后台切换访问留证开关，提交后让节点会话重连、按新值重新协商 access_v1（只断控制流，不影响用户连接）
+	settingsSvc.UseSwitchChangeListener(accessSwitchListener{node: nodeSvc})
 	// 门户建单查购买限制（每人未支付订单数、每人订阅数），每次现查 settings
 	orderSvc.UsePurchaseLimits(settingsSvc)
+	// 独立节点、流量加油包的用户端售卖入口看发布开关（release.billing.*，迁移种为关闭）
+	orderSvc.UseSwitches(settingsSvc)
+	// 分销中心：分销商与申请归 reseller；开、续、退款走 order，订阅列表与换链接走 subscription，设置每次现查 settings；
+	// 分销订阅在 App 里的配置名取分销商的品牌名（subscription 的 ResellerBrands 端口）
+	subSvc.UseResellerBrands(resellerSvc)
 
 	// 装配自检：所有带 Use* 注入的 service 在这里统一检查必需端口（各自的 MissingPorts），缺了就拒绝启动
 	if err := checkPorts([]portCheck{
 		{"settings", settingsSvc}, {"audit", auditSvc}, {"identity", identitySvc}, {"catalog", catalogSvc},
 		{"promo", promoSvc}, {"subscription", subSvc}, {"payment", paymentSvc}, {"order", orderSvc},
-		{"commission", commissionSvc}, {"giftcard", giftcardSvc}, {"node", nodeSvc}, {"support", supportSvc}, {"ledger", ledgerSvc},
+		{"commission", commissionSvc}, {"giftcard", giftcardSvc}, {"security", securitySvc}, {"node", nodeSvc}, {"fleet", fleetSvc}, {"support", supportSvc}, {"ledger", ledgerSvc},
 		{"notify", notifySvc}, {"report", reportSvc}, {"content", contentSvc},
 	}); err != nil {
 		_ = queue.Close()
+		_ = inspector.Close()
 		return nil, err
 	}
 
@@ -383,17 +534,23 @@ func buildServices(r *runtime) (*services, error) {
 		order:      orderSvc,
 		commission: commissionSvc,
 		giftcard:   giftcardSvc,
+		security:   securitySvc,
 		node:       nodeSvc,
+		usage:      usageSvc,
+		fleet:      fleetSvc,
+		access:     accessSvc,
 		content:    contentSvc,
+		reseller:   resellerSvc,
 		appearance: appearanceSvc,
 		support:    supportSvc,
-		plugin:     pluginSvc,
+		webhook:    webhookSvc,
 		report:     reportSvc,
 		home:       homeSnap,
 		idemFPKey:  keys.Derive(crypto.InfoHMACIdempotency, 32),
 		limiter:    limiter,
 		sealer:     sealer,
 		queue:      queue,
+		inspector:  inspector,
 		tx:         txm,
 		geo:        geo,
 	}, nil
@@ -402,6 +559,9 @@ func buildServices(r *runtime) (*services, error) {
 func (s *services) close() {
 	if s != nil && s.queue != nil {
 		_ = s.queue.Close()
+	}
+	if s != nil && s.inspector != nil {
+		_ = s.inspector.Close()
 	}
 	if s != nil && s.geo != nil {
 		s.geo.Close()

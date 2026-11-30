@@ -144,9 +144,14 @@ type nodePortClaim struct {
 	Host string
 	// CheckReserved 为 false 时只查同机冲突（改节点时端口没变）
 	CheckReserved bool
+	// HopPorts 是 hysteria2 的跳跃端口（protocol.NodeHopPorts，已去掉主端口）
+	HopPorts []int
+	// CheckHop 为真时（新建、换绑、跳跃端口有变）跳跃端口要过能力门与保留表；同机冲突总是查
+	CheckHop bool
 }
 
-// claimNodePort 在调用方已持服务器行锁时检查端口：先保留表，再查同一服务器同一端口上 L4 冲突（protocol.L4Conflicts：相等，或一方是 tcp+udp）的未退役节点。
+// claimNodePort 在调用方已持服务器行锁时检查端口：先保留表，再查同一服务器同一端口上 L4 冲突（protocol.L4Conflicts：相等，或一方是 tcp+udp）的未退役节点，
+// 最后查 hysteria2 跳跃端口（checkHy2Hop）。
 // 端口未配置（<=0）直接通过。返回只提示、不拒绝的说明（可能为 nil）。
 func (s *Service) claimNodePort(ctx context.Context, srv model.Server, c nodePortClaim) ([]string, error) {
 	if c.Port <= 0 {
@@ -154,14 +159,8 @@ func (s *Service) claimNodePort(ctx context.Context, srv model.Server, c nodePor
 	}
 	var warnings []string
 	if c.CheckReserved {
-		addrs := []string{c.Host}
-		for _, a := range []*string{srv.Hostname, srv.PublicIPv4, srv.PublicIPv6, srv.PrivateIPv4} {
-			if a != nil {
-				addrs = append(addrs, *a)
-			}
-		}
 		policy := defaultNodePortPolicy
-		warning, err := policy.checkReserved(c.Port, policy.panelHost(addrs))
+		warning, err := policy.checkReserved(c.Port, policy.panelHost(portCheckAddrs(c.Host, srv)))
 		if err != nil {
 			return nil, err
 		}
@@ -176,7 +175,11 @@ func (s *Service) claimNodePort(ctx context.Context, srv model.Server, c nodePor
 	if taken {
 		return nil, nodePortConflict(c.Port, c.L4, holder)
 	}
-	return warnings, nil
+	hopWarnings, err := s.checkHy2Hop(ctx, srv, c)
+	if err != nil {
+		return nil, err
+	}
+	return append(warnings, hopWarnings...), nil
 }
 
 // nodePortConflict 是同机端口被占用的 409；holder 为空时（库里唯一索引兜底）不写名字。
@@ -205,4 +208,26 @@ func nodeWriteErr(err error, port int, l4 string) error {
 		return inventoryConflict("节点数据不满足约束，这次修改没有生效")
 	}
 	return err
+}
+
+// portCheckAddrs 是判断「是不是面板机」用的一组地址：节点对外地址加服务器报过的地址。
+// 服务器的主机名是机器自己的名字，不是网络地址：很多廉价机的主机名就是 localhost，它说明不了这台是不是面板机，
+// 所以主机名是 localhost 时不参与（节点自己的对外地址写 localhost 仍判为面板机）。
+func portCheckAddrs(host string, srv model.Server) []string {
+	addrs := []string{host}
+	if h := srv.Hostname; h != nil && !nodeHostnameIsLocal(*h) {
+		addrs = append(addrs, *h)
+	}
+	for _, a := range []*string{srv.PublicIPv4, srv.PublicIPv6, srv.PrivateIPv4} {
+		if a != nil {
+			addrs = append(addrs, *a)
+		}
+	}
+	return addrs
+}
+
+// nodeHostnameIsLocal 报告主机名是不是 localhost 一类的默认名。
+func nodeHostnameIsLocal(h string) bool {
+	h = nodeNormalizeHostAddr(h)
+	return h == "localhost" || h == "localhost.localdomain"
 }

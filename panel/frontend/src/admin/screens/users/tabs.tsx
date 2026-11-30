@@ -4,9 +4,10 @@ import { href, navigate } from '../../../core/router'
 import { Button, Empty, Menu, Table, Tag, type MenuEntry } from '../../../ui'
 import { Callout, Row, RowList, SectionTitle } from '../../kit'
 import { subActions, type SubActionKey } from './detail'
+import { ADJUST_SHORTCUTS, isAdjustShortcut, type AdjustKey } from './adjust'
+import { AdjustDialog } from './AdjustDialog'
 import { BalanceEntries } from './BalanceEntries'
-import { DeviceLimitDialog } from './DeviceLimitDialog'
-import { BalanceForm, RotateDialog } from './dialogs'
+import { BalanceForm, RevealDialog, RotateDialog, TerminateDialog } from './dialogs'
 import { ExtendDialog } from './ExtendDialog'
 import { GrantTrafficDialog } from './GrantTrafficDialog'
 import { useInvalidateUsers, type SubscriptionRow, type UserDetail } from './api'
@@ -23,11 +24,16 @@ import {
   trafficQuota,
   trafficView,
 } from './model'
-import { PeriodEndDialog, QuotaLimitDialog, ResetTrafficDialog } from './SubEditDialogs'
+import { QuotaLimitDialog, ResetTrafficDialog } from './SubEditDialogs'
 import css from './Subs.module.css'
 
-// 菜单里能打开对话框的操作（order 直接跳订单页，不落状态）
-type RowAction = { kind: 'extend' | 'traffic' | 'reset' | 'period' | 'quota' | 'devices' | 'rotate'; id: string }
+// 菜单里能打开对话框的操作（order 直接跳订单页，不落状态）。换套餐、改到期、改每期流量、改限速、改设备上限是「调整」的快捷方式，
+// 落成 adjust 并带上要定位的那一项（4.7）
+type RowAction = {
+  kind: 'adjust' | 'extend' | 'traffic' | 'reset' | 'quota' | 'reveal' | 'rotate' | 'terminate'
+  id: string
+  focus?: AdjustKey
+}
 
 export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
   const invalidate = useInvalidateUsers()
@@ -45,13 +51,17 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
       navigate('/billing/orders', { query: { new: d.id, sub: s.id } })
       return
     }
+    if (isAdjustShortcut(key)) {
+      setAction({ kind: 'adjust', id: s.id, focus: ADJUST_SHORTCUTS[key] })
+      return
+    }
     setAction({ kind: key, id: s.id })
   }
 
-  // 每行的「操作」菜单：项与灰着的原因都来自 subActions；换发订阅链接前面插一条分隔线
+  // 每行的「操作」菜单：项与灰着的原因都来自 subActions；「调整」与单项之间、订阅链接相关的两项（复制、换发）前面、终止前面各插一条分隔线
   const menuEntries = (s: SubscriptionRow): MenuEntry[] =>
     subActions(s, d.subscriptions, now).flatMap((a) => [
-      ...(a.key === 'rotate' ? [{ kind: 'separator' as const, key: 'sep' }] : []),
+      ...(a.key === 'extend' || a.key === 'reveal' || a.key === 'terminate' ? [{ kind: 'separator' as const, key: `sep-${a.key}` }] : []),
       {
         kind: 'item' as const,
         key: a.key,
@@ -66,7 +76,7 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
   const subRow = (s: SubscriptionRow) => {
     const quota = trafficQuota(s.quotas)
     const oneTime = planKind(s) === 'one_time'
-    const exp = subExpiryView(s.current_period_end, now)
+    const exp = subExpiryView(s, now)
     const dv = deviceView(s.online_devices, s.device_limit_override ?? s.plan_max_devices ?? 0)
     const src = deviceLimitLabel(s).source
     const tone = (t: string) => (t === 'warn' ? css.toneWarn : t === 'danger' ? css.toneDanger : undefined)
@@ -127,7 +137,7 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
   return (
     <>
       <Callout>
-        订阅地址仅用户本人可见。疑似泄露时，在那一份的「操作」里换发订阅链接，旧地址立即失效，再让用户到用户端重新复制。
+        订阅地址默认仅用户本人可见；管理员可在那一份的「操作」里复制，每次复制都记入审计。疑似泄露时，在「操作」里换发订阅链接，旧地址立即失效，再让用户到用户端重新复制；不再让用户使用时，用「终止订阅」，订阅立即失效且不可恢复，记录保留。
       </Callout>
 
       <section>
@@ -141,10 +151,23 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
         )}
       </section>
 
+      <RevealDialog
+        user={d}
+        subscriptionId={action?.kind === 'reveal' ? action.id : null}
+        open={action?.kind === 'reveal'}
+        onClose={close}
+      />
       <RotateDialog
         user={d}
         subscriptionId={action?.kind === 'rotate' ? action.id : null}
         open={action?.kind === 'rotate'}
+        onClose={close}
+        onDone={done}
+      />
+      <TerminateDialog
+        user={d}
+        subscriptionId={action?.kind === 'terminate' ? action.id : null}
+        open={action?.kind === 'terminate'}
         onClose={close}
         onDone={done}
       />
@@ -168,20 +191,20 @@ export function SubscriptionsTab({ d, now }: { d: UserDetail; now: Date }) {
         onClose={close}
         onDone={done}
       />
-      <PeriodEndDialog
-        subscription={action?.kind === 'period' ? targetSub : null}
-        open={action?.kind === 'period'}
-        onClose={close}
-        onDone={done}
-        now={now}
-      />
       <QuotaLimitDialog
         subscription={action?.kind === 'quota' ? targetSub : null}
         open={action?.kind === 'quota'}
         onClose={close}
         onDone={done}
       />
-      <DeviceLimitDialog subscription={action?.kind === 'devices' ? targetSub : null} onClose={close} onDone={done} />
+      <AdjustDialog
+        subscription={action?.kind === 'adjust' ? targetSub : null}
+        note={d.admin_note}
+        now={now}
+        focus={action?.focus ?? null}
+        onClose={close}
+        onDone={done}
+      />
     </>
   )
 }

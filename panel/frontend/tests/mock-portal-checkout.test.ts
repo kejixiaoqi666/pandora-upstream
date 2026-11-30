@@ -40,7 +40,7 @@ describe('mock api · portal checkout (purchase model)', () => {
   afterAll(() => close(server))
   beforeEach(() => scenario('proto-s4'))
 
-  it('换套餐按订阅展开：原型 S4 的 ¥21 与退 ¥9（订阅套餐只按剩余时间算）；三档都有算式所需的明细', async () => {
+  it('换套餐按订阅展开：原型 S4 的 ¥21 与退 ¥9（订阅套餐取剩余时间与剩余流量里少的）；三档都有算式所需的明细', async () => {
     const [sub] = (await subs()).subscriptions
     const byPlan = await quote({ action: 'change', subscription_id: sub!.id })
     expect(byPlan.min_payment).toBe(100)
@@ -48,8 +48,9 @@ describe('mock api · portal checkout (purchase model)', () => {
     const basic = byPlan.quotes.find((q) => q.plan_id === BASIC)!
     expect([pro.credit, pro.total, pro.refund]).toEqual([2400, 2100, 0])
     expect([basic.total, basic.refund]).toEqual([0, 900])
-    // 原来是订阅套餐：只看剩余付费时间（Go proration.go），流量两项为 0；到期多推了 30 分钟，比例略高于 80%
-    expect(pro.credit_detail).toMatchObject({ paid: 3000, days_left: 24, days_total: 30, traffic_left: 0, traffic_total: 0 })
+    // 原来是订阅套餐：取剩余付费时间与本期剩余流量里少的（Go proration.go）；时间比例略高于 80%（到期多推了 30 分钟），
+    // 流量正好剩 80 GiB / 100 GiB，所以按流量的 80% 算
+    expect(pro.credit_detail).toMatchObject({ paid: 3000, days_left: 24, days_total: 30, traffic_left: 80 * 2 ** 30, traffic_total: 100 * 2 ** 30, estimated: false, worth: 0 })
     expect(pro.credit_detail!.ratio_ppm).toBeGreaterThanOrEqual(800000)
     expect(pro.credit_detail!.ratio_ppm).toBeLessThan(801000)
     // 与 A 路一致：只给订阅时每个套餐的全部价格档都返回

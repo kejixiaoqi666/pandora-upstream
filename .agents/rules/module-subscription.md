@@ -25,6 +25,8 @@ globs:
 - 除「令牌有效、可救回」外一律 `ErrPullDenied` → handler 伪装 404；过期回 200 + `render.RenderExpired`（`service/pull.go`、`handler/subscribe.go`）
 - 凭据可用：`active`，或已吊销但 `grace_until` 仍晚于 now；换链接 `rotateLocked` 吊销时 `grace` 传 nil、立即失效（`service/pull.go`、`service/rotate.go`）
 - 令牌按 `token_hash` 查库后再 `hmac.Equal`；短于 16 字符不查库（`service/pull.go`）
+- 客户端加的扩展名（`.yaml` `.yml` `.json` `.txt` `.conf`）只经 `TrimTokenExt` 去掉（`service/pull.go`）：认证、分销链接解析、交给防御中心的令牌（handler 的 `guardCheck` 与 `noteDenied`）都先过它。防御中心按令牌哈希记黑名单、每令牌日额度与多 IP 泄露检测，两边口径不一致时加个扩展名就能绕过（P3.5 审查应改 6）
+- 旧版（Xboard）订阅地址 `GET /api/v1/client/subscribe?token=`（`handler/legacy.go`）：补上配置的路径前缀后走与 `/:prefix/:token` 同一条拉取。由发布开关 `release.subscription.legacy_link` 控制，迁移 00184 按库里有没有 Xboard 迁入数据种（`legacy_orders`、`user_legacy_passwords`、`commission_openings` 任一有行就开，否则关；期初佣金只追加不清，前两张被清空的迁入库靠它不误判成关；一次性跨模块读，只在迁移当下读），之后在后台「安全 → 开关」改；升级之后才导入 Xboard 数据的站点要手动打开。这条路径**不注册成路由**，挂在公开引擎的 NoRoute 链上（`LegacyNoRoute`，`app/serve.go` 装配）：只有「路径对、GET、开关开着」才进拉取，其余交给原来的探测统计 + 404，关着时任何方法（含 PROPFIND 之类非标准方法）与没注册的路径逐字节相同（守卫 `app/legacy_link_pg_test.go`）。注册成路由会让 `HandleMethodNotAllowed` 回 405 或带出 Allow 头，别改回去。读开关出错按关闭处理、记 ERROR；缺行按开处理（settings 的 `SwitchEnabled` 口径）
 - 凭据每小时拉取上限是 settings 的 `subscription.fetch_limit_per_hour`（缺省 60、1–10000），拉取经 `SubscriptionDelivery` 每次现读，改了立即生效；后台在订阅附加设置卡改（`GET/POST v1/settings/subscription` 的 `fetch_limit_per_hour`，部分更新）。
 - 每个用户手里还算一份的订阅数 `HeldCountsByUser`（`service/user_caps.go`、`repo/user_caps.go`，一条 SQL：`renewal_closed_at IS NULL`，即 `StateLive` 加 `StateRevivable`；能续回的也算一份是用户 10-20 的产品决定）给 order 查每人订阅数上限用。别和按套餐计数的 `LiveSubscriptionCounts`（`service/report_reads.go`，catalog 用）混了。
 - 成功/过期提示才占凭据每小时限流；未认证失败按来源 IP HMAC 采样落库（`service/pull.go`、`service/fetchlog.go`）
@@ -93,6 +95,7 @@ globs:
 
 ## 锁序
 - 给 order/giftcard 的写方法在 `s.tx.Do` 内自己 `lockOwned`（FOR NO KEY UPDATE）；调用方先锁订单再调 subscription（`service/service.go` 包注释）
+- 独立节点授权绑订阅（节点购买履约 `ApplyNodePurchase`、门户改绑 `BindMyNodeGrant`、后台建授权与改绑）写之前都经 `lockGrantTarget` 锁住目标订阅（FOR NO KEY UPDATE，与后台终止、分销销毁同一行锁）再按锁后的状态判断：履约与后台不能 `StateEnded`，门户改绑要 `StateLive`；终止在这把锁下关续费窗口并解绑授权，不锁就可能把授权绑回刚终止的订阅、让它以 grant_only 回到名单（P3.5 审查阻塞 1，守卫 `TestNodePurchaseAfterTerminatePG`）。锁序对所有路径成立：先锁订阅、后锁授权行，已锁授权行之后不再锁任何订阅。终止、分销销毁先锁订阅再解绑授权；履约先 `purchaseBindTarget` 锁订阅（沿用旧绑定时先不加锁读出授权）再 `ActiveNodeGrantFor`；门户改绑与后台改绑（`UpdateNodeGrant`）先不加锁读出授权（`NodeGrantByID`），锁住目标订阅，再 `LockNodeGrant` 复核授权仍属这个用户、仍有效、目标不是它当前绑的那份（后台读时已在目标上、锁住时被改走的回 409 让管理员刷新，守卫 `TestAdminRebindConflictsWhenGrantMovedAfterReadPG`）；建节点购买单（order 的 `CreateNodeOrder`）取价时不加锁读授权（`NodeGrantHolding`），定好放进哪一份后经 `LockNodePurchase` 先锁那份订阅、再锁授权行，order 与取价时比对，变了回 409，零应付单随后在同一事务里当场履约（`ApplyNodePurchase` 重入同两把锁）。反序时改绑对履约 40 轮 39 轮死锁、被牺牲的是履约（P3.5 复审）；零应付建单原来取价就锁授权，对终止 20 轮 20 轮、对改绑 20 轮 19 轮死锁（P3.5 补审）。守卫：`node_grants_lock_pg_test.go` 的两个并发用例、order 的 `TestZeroPayNodeOrderRacesWithoutDeadlockPG`
 - 用户行与订阅行同在一个事务里时，一律先用户行、后订阅行：identity 先 `LockUser`（FOR NO KEY UPDATE）再调 `CloseUserSubscriptions`（注销）、`GrantSignupTrial`（注册）；subscription 自己从不显式锁 users 行（后台写入口经 `IsDeleted` 加的共享锁也排在锁订阅行之前），同一用户的多份订阅按 id 升序 `lockOwned`（`close.go`）。
 
 ## 数据巡检（2026-10-20）

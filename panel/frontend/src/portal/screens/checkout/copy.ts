@@ -71,20 +71,28 @@ const showEnd = (iso: string | null | undefined, now: Date) => {
 /** 套餐每期流量；没有目录时按这一份的额度 */
 function trafficOf(plan: Plan | undefined, sub: Subscription | undefined): string {
   if (plan) return planTraffic(plan)
-  const limit = sub ? pickTrafficQuota(sub.quotas)?.limit : null
-  return limit ? `每期 ${gb(limit)}` : '不限流量'
+  const quota = sub ? pickTrafficQuota(sub.quotas) : undefined
+  return quota?.limit ? `${quota.period === 'month' ? '每月' : '每期'} ${gb(quota.limit)}` : '不限流量'
 }
 
 /** 「3 台设备」「设备不限台数」 */
 const devicesFact = (n: number | null) => (n === null ? '设备不限台数' : `${devicesText(n)}设备`)
 
-/** 流量那一格去掉「每期 / 共」前缀后的量：「100G」「不限」 */
-const amountOf = (traffic: string) => traffic.replace(/^(每期|共) /, '').replace('不限流量', '不限')
+/** 流量那一格去掉「每期 / 每月 / 共」前缀后的量：「100G」「不限」 */
+const amountOf = (traffic: string) => traffic.replace(/^(每期|每月|共) /, '').replace('不限流量', '不限')
 
-/** 换套餐的流量一句（审计 #15：按时间的套餐说「每期」，不说「每月」）：「每期流量 500G → 300G」；跨类型「流量 每期 100G → 共 50G」 */
+/**
+ * 换套餐的流量一句（审计 #15：随计费周期的订阅套餐说「每期」，不说「每月」；按月重置的才说「每月」）：
+ * 「每期流量 500G → 300G」「每月流量 500G → 300G」；口径不同或跨类型「流量 每期 100G → 每月 50G」「流量 每期 100G → 共 50G」
+ */
 function trafficShift(from: string, to: string): string {
-  const per = (t: string) => t.startsWith('每期 ') || t === '不限流量'
-  return per(from) && per(to) ? `每期流量 ${amountOf(from)} → ${amountOf(to)}` : `流量 ${from} → ${to}`
+  const word = (t: string) => (t.startsWith('每期 ') ? '每期' : t.startsWith('每月 ') ? '每月' : t === '不限流量' ? '不限' : null)
+  const a = word(from)
+  const b = word(to)
+  if (a === null || b === null) return `流量 ${from} → ${to}`
+  const shared = a === '不限' ? b : a
+  if (b !== '不限' && b !== shared) return `流量 ${from} → ${to}`
+  return `${shared === '不限' ? '每期' : shared}流量 ${amountOf(from)} → ${amountOf(to)}`
 }
 
 /** 换大还是换便宜：按月价比，没有月价按这一档与原来的价钱比 */
@@ -196,31 +204,46 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
           onceTarget ? '' : `从今天起重新算一期，到期 ${prev} → ${end}。`,
         ].filter(Boolean)
     const d = row.credit_detail
-    // 审计 #3：口径照 Go order/service/proration.go——原来是订阅套餐只按剩余付费时间算（credit_detail 的流量恒为 0），
-    // 一次性取剩余天数与剩余流量里少的那个，永久的只看流量；流量上限不含送的
+    // 口径照 Go order/service/proration.go：一次性取剩余天数与剩余流量里少的那个，永久的只看流量；
+    // 订阅套餐本期（按月重置的是本月）那一段按天数与流量取少，后面没开始的月份按天数，不限流量只看天数；流量上限不含送的
     const oldOnce = sub.plan_kind === 'one_time'
     const oldPermanent = oldOnce && sub.permanent
+    const subTraffic = !oldOnce && !!d && d.traffic_total > 0
+    const monthly = c.oldPlan?.traffic_reset === 'month'
     const ratio = d ? pct(d.ratio_ppm / 1_000_000) : ''
     const daysPart = d ? `还剩 ${d.days_left}/${d.days_total} 天（${pct(d.days_total ? d.days_left / d.days_total : 0)}）` : ''
-    const trafficPart = d ? `流量还剩 ${gb(d.traffic_left)}/${gb(d.traffic_total)}（${pct(d.traffic_total ? d.traffic_left / d.traffic_total : 0)}）` : ''
+    const trafficPart = d ? `${subTraffic ? (monthly ? '本月' : '本期') : ''}流量还剩 ${gb(d.traffic_left)}/${gb(d.traffic_total)}（${pct(d.traffic_total ? d.traffic_left / d.traffic_total : 0)}）` : ''
+    // 转过来的套餐没有付款记录：这期价钱按它现在在售的最低日价估，话要说明白
+    const paidIs = d?.estimated ? `${op}是转过来的、没有付款记录，这期按现在的价钱估为 ${money(d.paid)}` : `${op}${oldOnce ? '' : '这期'}付了 ${money(d?.paid ?? 0)}`
+    // 转过来的套餐估出的抵扣超过新价时，算式写算出的数，再说明只抵到新价
+    const capped = !!d?.estimated && d.worth > row.credit
+    const got = capped && d ? `${money(d.worth)}，只抵到${np}的价钱 ${money(row.credit)}` : money(row.credit)
     const calc = !d
       ? undefined
-      : !oldOnce
-        ? `${op}这期付了 ${money(d.paid)}。${daysPart}，${money(d.paid)} × ${ratio} = ${money(row.credit)}。按下单那一刻算；送的天数不算钱。`
-        : oldPermanent
-          ? `${op}付了 ${money(d.paid)}。${trafficPart}，${money(d.paid)} × ${ratio} = ${money(row.credit)}。按下单那一刻算；送的流量不算钱。`
-          : `${op}付了 ${money(d.paid)}。${daysPart}，${trafficPart}，按少的那项算：${money(d.paid)} × ${ratio} = ${money(row.credit)}。按下单那一刻算；送的天数和流量不算钱。`
+      : !oldOnce && !subTraffic
+        ? `${paidIs}。${daysPart}，${money(d.paid)} × ${ratio} = ${got}。按下单那一刻算；送的天数不算钱。`
+        : !oldOnce
+          ? `${paidIs}。${daysPart}，${trafficPart}，${monthly ? '本月这段按天数和流量里少的那项算、后面的月份按天数算' : '按少的那项算'}：${money(d.paid)} × ${ratio} = ${got}。按下单那一刻算；送的天数和流量不算钱。`
+          : oldPermanent
+            ? `${paidIs}。${trafficPart}，${money(d.paid)} × ${ratio} = ${got}。按下单那一刻算；送的流量不算钱。`
+            : `${paidIs}。${daysPart}，${trafficPart}，按少的那项算：${money(d.paid)} × ${ratio} = ${got}。按下单那一刻算；送的天数和流量不算钱。`
     const notes: Note[] = []
     if (row.credit > 0 && d) {
-      const unused = !oldOnce ? `${op}这期没用完的 ${d.days_left} 天` : oldPermanent ? `${op}没用完的 ${gb(d.traffic_left)}` : `${op}没用完的 ${gb(d.traffic_left)} 和 ${d.days_left} 天`
+      const unused = !oldOnce ? `${op}这期没用完的 ${d.days_left} 天${subTraffic ? `和${monthly ? '本月' : ''}剩下的 ${gb(d.traffic_left)}` : ''}` : oldPermanent ? `${op}没用完的 ${gb(d.traffic_left)}` : `${op}没用完的 ${gb(d.traffic_left)} 和 ${d.days_left} 天`
       notes.push({
         b: `${unused}，已经按 ${money(row.credit)} 算给你了`,
         rest: `（先抵${np}的 ${money(row.subtotal - row.discount)}，${row.refund > 0 ? `多的 ${money(row.refund)} 退到钱包` : row.total > 0 ? `还需付 ${money(row.total)}` : '正好抵完'}）。从今天起按${np}（${trafficOf(plan, undefined)}）重新算。`,
       })
     }
+    if (capped && row.extend_days === 0 && d) {
+      notes.push({ b: `没用完的部分比${np}的价钱还多，多出的 ${money(d.worth - row.credit)} 不退`, rest: '，也折不成天数。' })
+    }
+    if (row.extend_days > 0) {
+      notes.push({ b: `没用完的部分比${np}的价钱还多，多出的折成 ${row.extend_days} 天`, rest: '，加在新到期日的后面，不退钱。' })
+    }
     if (row.refund > 0) notes.push(`退回的 ${money(row.refund)} 在「钱包」里，可以用来续费、买套餐，不能提现。`)
-    // 只有一次性（非永久）才会因为流量用得快少算钱
-    if (oldOnce && !oldPermanent && !up && d && d.days_total && d.traffic_total && d.traffic_left / d.traffic_total < d.days_left / d.days_total - 0.05) {
+    // 流量用得比天数快就少算钱：一次性（非永久）与按期重置的订阅套餐（按月重置的天数是整份的、流量只是本月的，不好比，不提示）
+    if (((oldOnce && !oldPermanent) || (subTraffic && !monthly)) && !up && d && d.days_total && d.traffic_total && d.traffic_left / d.traffic_total < d.days_left / d.days_total - 0.05) {
       notes.push(`你的流量用得比天数快，现在换只能算回 ${money(row.credit)}。不急的话，等这份用得差不多了再换更划算。`)
     }
     const endRow = onceTarget ? validityRow(row, now) : { k: '到期日', v: expired ? `今天起，到 ${end}` : `${prev} → ${end}` }

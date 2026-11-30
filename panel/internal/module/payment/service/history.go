@@ -69,10 +69,11 @@ func (s *Service) OrderSummaries(ctx context.Context, orderIDs []uuid.UUID) (map
 	}
 	for _, r := range rows {
 		out[r.OrderID] = OrderPaymentSummary{
-			HasIntent:    r.HasIntent,
-			ProviderCode: r.ProviderCode,
-			ProviderName: r.ProviderName,
-			Method:       r.Method,
+			HasIntent:         r.HasIntent,
+			ProviderCode:      r.ProviderCode,
+			ProviderName:      r.ProviderName,
+			Method:            r.Method,
+			ProviderPaymentID: r.ProviderPaymentID,
 		}
 	}
 	return out, nil

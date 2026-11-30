@@ -60,7 +60,7 @@ test('A：新购、另买一份、续费', async ({ browser, world }) => {
 
   await step(page, 'A3', async () => {
     await page.getByLabel(/给它起个名字/).fill('妈妈的')
-    const shown = page.getByText(/App 里会显示成「.+ · 妈妈的」/)
+    const shown = page.getByText(/App 里会显示成「妈妈的」/)
     const shownText = await text(shown)
     await submit(page, page.getByRole('button', { name: '买一份新的，付 ¥30.00' }))
     await expect(page).toHaveURL(/#\/checkout\/pay\//)

@@ -1,6 +1,6 @@
 package handler
 
-// 设备数限制接口的 handler 测试：不连库，只测路由、登录、重认证、绑定与校验、端口未装配、DTO 形状。
+// 设备数限制接口的 handler 测试：不连库，只测路由、登录、绑定与校验、端口未装配、DTO 形状。
 
 import (
 	"encoding/json"
@@ -18,7 +18,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/route"
 )
 
-func newDevicesEngine(loggedIn bool, reauth *poolReauthStub) *gin.Engine {
+func newDevicesEngine(loggedIn bool) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
@@ -27,39 +27,25 @@ func newDevicesEngine(loggedIn bool, reauth *poolReauthStub) *gin.Engine {
 	if !loggedIn {
 		auth = func(c *gin.Context) { httpx.Fail(c, errs.New(errs.Unauthorized)) }
 	}
-	if reauth == nil {
-		reauth = &poolReauthStub{}
-	}
 	kit := route.Kit{
-		RequireAuth:  auth,
-		RecentReauth: reauth.handler(),
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: auth,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	New(service.New(nil, nil, nil, nil)).registerDevices(e.Group("/v1"), kit)
 	return e
 }
 
 func TestDevicesRoutesRequireLogin(t *testing.T) {
-	e := newDevicesEngine(false, nil)
+	e := newDevicesEngine(false)
 	w := doPool(e, http.MethodGet, "/v1/devices", "")
 	poolExpectErr(t, w, errs.Unauthorized, "")
 	w = doPool(e, http.MethodPost, "/v1/settings/device-limit", `{"mode":"loose"}`)
 	poolExpectErr(t, w, errs.Unauthorized, "")
 }
 
-func TestDevicePolicyRequiresReauth(t *testing.T) {
-	stub := &poolReauthStub{deny: true}
-	e := newDevicesEngine(true, stub)
-	w := doPool(e, http.MethodPost, "/v1/settings/device-limit", `{"mode":"strict"}`)
-	poolExpectErr(t, w, errs.ReauthRequired, "")
-	if stub.calls != 1 {
-		t.Fatalf("重认证调用 %d 次", stub.calls)
-	}
-}
-
 func TestDevicePolicyValidation(t *testing.T) {
-	e := newDevicesEngine(true, nil)
+	e := newDevicesEngine(true)
 	cases := []struct {
 		body  string
 		code  errs.Code
@@ -77,14 +63,14 @@ func TestDevicePolicyValidation(t *testing.T) {
 }
 
 func TestDevicePolicyValidPassesToService(t *testing.T) {
-	e := newDevicesEngine(true, nil)
+	e := newDevicesEngine(true)
 	w := doPool(e, http.MethodPost, "/v1/settings/device-limit",
 		`{"mode":"strict","grace":2,"window_minutes":30}`)
 	poolExpectErr(t, w, errs.Unavailable, "")
 }
 
 func TestDevicesListUnavailableWithoutPorts(t *testing.T) {
-	e := newDevicesEngine(true, nil)
+	e := newDevicesEngine(true)
 	w := doPool(e, http.MethodGet, "/v1/devices", "")
 	poolExpectErr(t, w, errs.Unavailable, "")
 }

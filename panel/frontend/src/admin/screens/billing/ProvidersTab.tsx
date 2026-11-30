@@ -2,11 +2,11 @@ import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Empty, QueryView, Switch, Table, Tag, Toolbar, useToast, type TableColumn } from '../../../ui'
-import { PageActions } from '../../kit'
+import { EmptyArt, PageActions } from '../../kit'
 import { useFailure } from '../../actions'
 import { toggledSchema, useInvalidateBilling, useProviders, type Provider } from './api'
 import css from './Billing.module.css'
-import { effectiveMethods, isEditableProvider, isOffline, methodLabel, providerKind, providerMode, providerNote, providerStats, providerTags, rateLabel, todayLabel, toggleBody, type ProviderMode } from './model'
+import { effectiveMethods, isEditableProvider, isOffline, methodLabel, providerKind, providerMode, providerNote, providerStats, providerTags, rateLabel, todayLabel, moveCode, toggleBody, type ProviderMode } from './model'
 import { CallbackBaseCard } from './CallbackBaseCard'
 import { ProviderDialog } from './ProviderDialog'
 
@@ -17,6 +17,7 @@ interface Pending {
 
 export function ProvidersTab({ now }: { now: Date }) {
   const providers = useProviders()
+  const move = useMoveProvider()
   const [pending, setPending] = useState<Pending | null>(null)
   // null = 关；'new' = 新建；Provider = 编辑这一条
   const [form, setForm] = useState<Provider | 'new' | null>(null)
@@ -45,13 +46,14 @@ export function ProvidersTab({ now }: { now: Date }) {
           </span>
         )}
       </Toolbar>
-      <QueryView query={providers} isEmpty={(d) => d.length === 0} empty={<Empty title="还没有支付渠道" description="点「新建渠道」接入易支付、BTCPay Server 或 CoinPayments。" />}>
+      <QueryView query={providers} isEmpty={(d) => d.length === 0} empty={<Empty icon={<EmptyArt module="payment" />} title="还没有支付渠道" description="点「新建渠道」接入易支付、BTCPay Server 或 CoinPayments。" />}>
         {(rows) => (
           <ProviderTable
             rows={rows}
             now={now}
             onToggle={(target, p) => setPending({ p, target })}
             onEdit={setForm}
+            onMove={(p, dir) => void move(rows, p, dir)}
           />
         )}
       </QueryView>
@@ -68,11 +70,13 @@ function ProviderTable({
   now,
   onToggle,
   onEdit,
+  onMove,
 }: {
   rows: Provider[]
   now: Date
   onToggle: (target: ProviderMode, p: Provider) => void
   onEdit: (p: Provider) => void
+  onMove: (p: Provider, dir: -1 | 1) => void
 }) {
   const columns: TableColumn<Provider>[] = [
     {
@@ -123,7 +127,7 @@ function ProviderTable({
     {
       key: 'act',
       header: '收新单 · 操作',
-      width: '200px',
+      width: '260px',
       align: 'right',
       render: (p) => {
         const offline = isOffline(p)
@@ -134,6 +138,12 @@ function ProviderTable({
         return (
           // 行内控件不触发整行的「打开编辑」
           <span className={css.rowActions} onClick={(e) => e.stopPropagation()}>
+            <button type="button" className={css.textAction} aria-label={`${p.display_name} 上移`} disabled={rows[0]?.id === p.id} onClick={() => onMove(p, -1)}>
+              上移
+            </button>
+            <button type="button" className={css.textAction} aria-label={`${p.display_name} 下移`} disabled={rows[rows.length - 1]?.id === p.id} onClick={() => onMove(p, 1)}>
+              下移
+            </button>
             <Switch aria-label={`${p.display_name} 收新单`} checked={mode === 'on'} onChange={(e) => onToggle(e.target.checked ? 'on' : 'paused', p)} />
             {isEditableProvider(p) && (
               <Button variant="link" size="xs" onClick={() => onEdit(p)}>
@@ -152,6 +162,24 @@ function ProviderTable({
   ]
   // 整行点击打开编辑；系统内置的 offline 渠道只读，不响应
   return <Table label="支付渠道列表" columns={columns} rows={rows} rowKey={(p) => p.id} boxed onRowClick={(p) => isEditableProvider(p) && onEdit(p)} />
+}
+
+/** 上移 / 下移一位：POST v1/payment-providers/order，按新顺序传全部渠道代码；顺序同时决定用户端结账页的先后 */
+function useMoveProvider() {
+  const api = useApi()
+  const fail = useFailure()
+  const invalidate = useInvalidateBilling()
+  return async (rows: Provider[], p: Provider, dir: -1 | 1) => {
+    const codes = moveCode(rows, p.code, dir)
+    if (!codes) return
+    try {
+      await api.post('v1/payment-providers/order', toggledSchema, { body: { codes } })
+    } catch (e) {
+      fail(e)
+    } finally {
+      void invalidate()
+    }
+  }
 }
 
 const COPY: Record<ProviderMode, { title: (n: string) => string; body: string; confirm: string; danger: boolean }> = {

@@ -75,11 +75,6 @@ type changePasswordPublicResponse struct {
 	OK bool `json:"ok"`
 }
 
-type changePasswordAdminResponse struct {
-	OK             bool `json:"ok"`
-	Reauthenticate bool `json:"reauthenticate"`
-}
-
 // 我的邀请。
 type inviteResponse struct {
 	Code      string    `json:"code"`

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { brandDerived, darkBrandTokens } from '../../../styles/brand-palette'
 import { COLOR_TOKENS } from '../../../styles/design-tokens'
 import { themesResponse, type Theme } from './schemas'
-import { THEME_COLORS, activateNotice, buildThemeRequest, themeSwatches, themeTagline, themeToForm, validateThemeForm } from './theme'
+import { THEME_COLORS, activatedToast, buildThemeRequest, themeSwatches, themeTagline, themeToForm, validateThemeForm, previousActive } from './theme'
 
 const U = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const theme = (patch: Partial<Theme> = {}): Theme => ({
@@ -53,7 +53,7 @@ describe('theme form', () => {
     expect(edit.code).toBe('paper')
     expect(edit.name).toBe('默认 · 森林绿')
     expect(edit.tagline).toBe('一路畅通')
-    expect(edit.colors).toEqual({ bg: '#f5f4f0', line: '#e4e8e5', muted: '#6a706b', ink: '#1c1c1f', accent: '#b9442b' })
+    expect(edit.colors).toEqual({ bg: '#f5f4f0', line: '#e4e8e5', muted: '#596059', ink: '#1c1c1f', accent: '#b9442b' })
 
     // 复制：code = 来源 code + -copy（截到 39 字符），name = 来源名 + 副本（截到 60 字）
     const long = theme({ code: 'a'.repeat(40), name: '长'.repeat(70) })
@@ -215,14 +215,18 @@ describe('theme form', () => {
 
 describe('theme rows', () => {
   it('returns five light swatches in THEME_COLORS order with fallbacks', () => {
-    expect(themeSwatches(theme())).toEqual(['#f5f4f0', '#e4e8e5', '#6a706b', '#1c1c1f', '#b9442b'])
+    expect(themeSwatches(theme())).toEqual(['#f5f4f0', '#e4e8e5', '#596059', '#1c1c1f', '#b9442b'])
     // 缺的令牌回退设计规范默认浅色，与编辑表单一致
     expect(themeSwatches({ tokens: { light: {}, dark: {} } }).some((v) => v.startsWith('var('))).toBe(false)
   })
 
-  it('tells the admin what activation replaces', () => {
+  it('activates at once and names the theme an undo goes back to', () => {
     const night = theme({ code: 'night', name: '夜海', is_builtin: false, is_active: false })
-    expect(activateNotice(night)).toBe('用户端所有用户看到的都会换成「夜海」，明暗两组随用户切换，正在使用的主题会被替换。站点名不随主题变化，在本页的「站点设置」里改。')
+    const cur = theme({ code: 'default', name: '默认', is_active: true })
+    expect(previousActive([cur, night], night)).toBe(cur)
+    expect(previousActive([night], night)).toBeNull()
+    expect(activatedToast(night, cur)).toBe('已激活「夜海」，用户端刷新后生效；点「撤销」换回「默认」')
+    expect(activatedToast(night, null)).toBe('已激活「夜海」，用户端刷新后生效')
     expect(themeTagline(theme({ branding: { tagline: '  ' } }))).toBeNull()
     expect(themeTagline(theme())).toBe('一路畅通')
   })

@@ -22,11 +22,6 @@
   margin-top: 12px;
 }
 
-.siteSave {
-  justify-self: start;
-  align-self: flex-start;
-}
-
 .hint {
   margin: 8px 0 0;
   color: var(--text-3);
@@ -218,4 +213,38 @@ label.chip {
 
 .colorInput {
   width: 110px;
+}
+
+/* 域名分工卡（DomainsCard.tsx）：官网与订阅域名两行只读事实 */
+.facts {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: var(--space-8) var(--space-16);
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--text-2);
+}
+
+.facts dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.faint {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
+@media (max-width: 639px) {
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
 }

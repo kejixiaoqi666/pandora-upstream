@@ -92,10 +92,9 @@ func (h *Handler) me(c *gin.Context) {
 	})
 }
 
-// changePassword 门户与后台共用；后台改完连当前会话一起吊销，响应提示前端重新登录。
+// changePassword 门户与后台共用；后台改完连当前会话一起吊销，前端直接回登录页。
 func (h *Handler) changePassword(c *gin.Context) {
-	p, ok := authn.FromGin(c)
-	if !ok {
+	if _, ok := authn.FromGin(c); !ok {
 		httpx.Fail(c, errs.New(errs.Unauthorized))
 		return
 	}
@@ -106,10 +105,6 @@ func (h *Handler) changePassword(c *gin.Context) {
 	}
 	if err := h.svc.ChangePassword(c.Request.Context(), req.OldPassword, req.NewPassword); err != nil {
 		httpx.Fail(c, err)
-		return
-	}
-	if p.Audience == authn.AudienceAdmin {
-		httpx.OK(c, changePasswordAdminResponse{OK: true, Reauthenticate: true})
 		return
 	}
 	httpx.OK(c, changePasswordPublicResponse{OK: true})

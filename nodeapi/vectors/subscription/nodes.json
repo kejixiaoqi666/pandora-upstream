@@ -125,6 +125,28 @@
   },
   {
     "group": "form",
+    "name": "anytls-reality",
+    "type": "anytls",
+    "host": "node.example.com",
+    "port": 6446,
+    "traffic_rate": 1,
+    "config": {
+      "dest": "www.example.com:443",
+      "fallback": "decoy.example.net:80",
+      "fingerprint": "firefox",
+      "private_key": "u03CTWUF4qEGT24p7bBnBU7OM0VUUrHThNjlklFEfcg",
+      "public_key": "EVmCoU4Swh5-Pv9WHB68iac25hNF2VwABHEnIZOTfyE",
+      "security": "reality",
+      "server_names": [
+        "www.example.com"
+      ],
+      "short_ids": [
+        "0a1b2c3d"
+      ]
+    }
+  },
+  {
+    "group": "form",
     "name": "naive",
     "type": "naive",
     "host": "node.example.com",
@@ -699,7 +721,78 @@
     }
   },
   {
-    "group": "legacy",
+    "group": "form",
+    "name": "vless-tls-h2",
+    "type": "vless",
+    "host": "node.example.com",
+    "port": 10095,
+    "traffic_rate": 1,
+    "config": {
+      "cert_path": "/etc/pandora-native/certs/example.com/fullchain.pem",
+      "host": "cdn.example.com",
+      "key_path": "/etc/pandora-native/certs/example.com/privkey.pem",
+      "network": "h2",
+      "path": "/vh",
+      "server_name": "sni.example.com",
+      "tls": true
+    }
+  },
+  {
+    "group": "form",
+    "name": "vless-reality-h2",
+    "type": "vless",
+    "host": "node.example.com",
+    "port": 10096,
+    "traffic_rate": 1,
+    "config": {
+      "dest": "www.example.com:443",
+      "network": "h2",
+      "path": "/vrh",
+      "private_key": "u03CTWUF4qEGT24p7bBnBU7OM0VUUrHThNjlklFEfcg",
+      "public_key": "EVmCoU4Swh5-Pv9WHB68iac25hNF2VwABHEnIZOTfyE",
+      "security": "reality",
+      "server_names": [
+        "www.example.com"
+      ],
+      "short_ids": [
+        "0a1b2c3d"
+      ]
+    }
+  },
+  {
+    "group": "form",
+    "name": "vmess-tls-h2",
+    "type": "vmess",
+    "host": "node.example.com",
+    "port": 10097,
+    "traffic_rate": 1,
+    "config": {
+      "cert_path": "/etc/pandora-native/certs/example.com/fullchain.pem",
+      "key_path": "/etc/pandora-native/certs/example.com/privkey.pem",
+      "network": "h2",
+      "path": "/mh",
+      "server_name": "sni.example.com",
+      "tls": true
+    }
+  },
+  {
+    "group": "form",
+    "name": "trojan-tls-h2",
+    "type": "trojan",
+    "host": "node.example.com",
+    "port": 7452,
+    "traffic_rate": 1,
+    "config": {
+      "cert_path": "/etc/pandora-native/certs/example.com/fullchain.pem",
+      "key_path": "/etc/pandora-native/certs/example.com/privkey.pem",
+      "network": "h2",
+      "path": "/th",
+      "security": "none",
+      "tls": true
+    }
+  },
+  {
+    "group": "form",
     "name": "vless-tcp-plain",
     "type": "vless",
     "host": "node.example.com",

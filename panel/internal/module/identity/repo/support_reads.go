@@ -27,3 +27,16 @@ func (r *Repo) Contacts(ctx context.Context, ids []uuid.UUID) ([]ContactRow, err
 	}
 	return rows, nil
 }
+
+// DeletedUserIDs 这些用户里已注销的（status = 'deleted'，一条 SQL）；不存在的 id 不在结果里。
+func (r *Repo) DeletedUserIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var out []uuid.UUID
+	err := r.d.Conn(ctx).Raw("SELECT id FROM users WHERE id IN ? AND status = 'deleted' ORDER BY id", ids).Scan(&out).Error
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}

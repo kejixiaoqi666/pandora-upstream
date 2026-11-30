@@ -3,7 +3,7 @@ package service
 // 节点配置文档。
 //
 // 文档形状：协议字段经 protocol.KernelConfig 摊平在顶层；必有 server_port、protocol（只进摘要）；
-// shadowsocks 2022 方法有 password（base64 服务端身份密钥）；有生效路由时才有 outbounds、routes、final。JSON 用 json.Marshal(map) 确定性编码（键排序、无多余空白）。
+// shadowsocks 2022 方法有 password（base64 服务端身份密钥）；入口链式组的入口节点有 chain 段（chain_config.go）；有生效路由时才有 outbounds、routes、final。JSON 用 json.Marshal(map) 确定性编码（键排序、无多余空白）。
 
 import (
 	"context"
@@ -25,7 +25,7 @@ import (
 var configDocReservedKeys = []string{
 	"server_port", "protocol",
 	"outbounds", "routes", "final",
-	"ech_keys", "cert_identifier",
+	"chain", "ech_keys", "cert_identifier", "cert_pem", "key_pem",
 }
 
 // ServerConfigs 一次算出这些服务器上每个该跑的节点（repo.ServedOnServerCond）的生效配置文档：
@@ -95,7 +95,86 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 		echBad = map[uuid.UUID]string{}
 	}
 
-	out, skips = assembleServerConfigs(rows, layersByNode, echByNode, echBad, s.psk)
+	selfByNode := map[uuid.UUID]selfCertDoc{}
+	if len(nodeIDs) > 0 {
+		var selfBad map[uuid.UUID]string
+		selfByNode, selfBad, err = s.selfCertDocs(ctx, nodeIDs)
+		if err != nil {
+			return nil, nil, err
+		}
+		for id, reason := range selfBad {
+			echBad[id] = reason
+		}
+	}
+
+	out, skips = assembleServerConfigs(rows, layersByNode, echByNode, echBad, s.psk, selfByNode)
+	// 入口节点的 chain 段（链式组成员的链路参数）
+	if len(nodeIDs) > 0 {
+		entries, err := s.chainEntriesByNode(ctx, nodeIDs)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(entries) > 0 {
+			for serverID, docs := range out {
+				bad, err := applyChainSections(docs, entries, s.psk)
+				if err != nil {
+					return nil, nil, err
+				}
+				if len(bad) == 0 {
+					continue
+				}
+				kept := docs[:0]
+				for _, d := range docs {
+					if reason, isBad := bad[d.NodeID]; isBad {
+						skips[d.NodeID] = configSkip{ServerID: serverID, Reason: reason}
+						continue
+					}
+					kept = append(kept, d)
+				}
+				out[serverID] = kept
+			}
+		}
+	}
+	// 三协议的能力门：服务器不是每台在线机器都支持就不下发这类节点，记为跳过（后台显示原因），存储不变
+	for serverID, docs := range out {
+		kept := docs[:0]
+		for _, d := range docs {
+			if s.protoSupported(serverID, d.NodeType, d.JSON) {
+				kept = append(kept, d)
+				continue
+			}
+			skips[d.NodeID] = configSkip{ServerID: serverID, Reason: nodeProtoUnsupportedMsg}
+		}
+		out[serverID] = kept
+	}
+	for serverID, docs := range out {
+		if s.hy2HopSupported(serverID) {
+			continue
+		}
+		for i := range docs {
+			if docs[i].NodeType != "hysteria2" && docs[i].NodeType != "hy3" {
+				continue
+			}
+			var cfg map[string]json.RawMessage
+			if err := json.Unmarshal(docs[i].JSON, &cfg); err != nil {
+				return nil, nil, err
+			}
+			_, hasPorts := cfg["hop_ports"]
+			_, hasInterval := cfg["hop_interval"]
+			if !hasPorts && !hasInterval {
+				continue
+			}
+			delete(cfg, "hop_ports")
+			delete(cfg, "hop_interval")
+			b, err := json.Marshal(cfg)
+			if err != nil {
+				return nil, nil, err
+			}
+			docs[i].JSON = b
+			sum := sha256.Sum256(b)
+			docs[i].SHA256 = hex.EncodeToString(sum[:])
+		}
+	}
 	return out, skips, nil
 }
 
@@ -103,7 +182,7 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 // 记进返回的跳过集合（节点 id → 所在服务器与错误摘要），不让整批失败：建流对齐与配置纪元都是一批服务器一起算，
 // 一台节点的坏配置不能让同批其他服务器都拿不到配置。
 // 被跳过的节点不在这次下发的文档里，节点端会按文档集合停掉它的入站，直到配置修好；后台列表把它显示为失败。
-func assembleServerConfigs(rows []repo.ConfigNodeRow, layersByNode map[uuid.UUID][]routingLayer, echByNode map[uuid.UUID][]echDocKey, echBad map[uuid.UUID]string, psk PSKDeriver) (map[uuid.UUID][]NodeConfigDoc, map[uuid.UUID]configSkip) {
+func assembleServerConfigs(rows []repo.ConfigNodeRow, layersByNode map[uuid.UUID][]routingLayer, echByNode map[uuid.UUID][]echDocKey, echBad map[uuid.UUID]string, psk PSKDeriver, selfByNode map[uuid.UUID]selfCertDoc) (map[uuid.UUID][]NodeConfigDoc, map[uuid.UUID]configSkip) {
 	out := make(map[uuid.UUID][]NodeConfigDoc)
 	skips := make(map[uuid.UUID]configSkip)
 	for _, row := range rows {
@@ -136,7 +215,16 @@ func assembleServerConfigs(rows []repo.ConfigNodeRow, layersByNode map[uuid.UUID
 		}
 		layers := layersByNode[*row.NodeID]
 		ech := echByNode[*row.NodeID]
-		doc, err := buildNodeConfigDoc(*row.NodeID, nodeType, port, host, protoCfg, layers, ech, psk)
+		var self *selfCertDoc
+		if c, ok := selfByNode[*row.NodeID]; ok {
+			self = &c
+		}
+		doc, err := buildNodeConfigDoc(*row.NodeID, nodeType, port, host, protoCfg, layers, ech, psk, self)
+		if err != nil {
+			skips[*row.NodeID] = configSkip{ServerID: row.ServerID, Reason: err.Error()}
+			continue
+		}
+		doc, err = withNodeSpeedLimit(doc, row.SpeedLimitKbps)
 		if err != nil {
 			skips[*row.NodeID] = configSkip{ServerID: row.ServerID, Reason: err.Error()}
 			continue
@@ -153,7 +241,7 @@ func assembleServerConfigs(rows []repo.ConfigNodeRow, layersByNode map[uuid.UUID
 
 // buildNodeConfigDoc 组装一个节点的配置文档：协议字段经 protocol.KernelConfig 翻译后摊平在顶层，
 // 加 server_port（入站端口），shadowsocks 2022 方法加 password（服务端身份密钥，ss2022.go）；acme 证书的节点加 cert_identifier（SNI，没有就用节点地址；节点端按它申请与取证书）；有路由时加 outbounds / routes / final；协议支持且提供了密钥时加 ech_keys。
-func buildNodeConfigDoc(nodeID uuid.UUID, nodeType string, port int, host string, protocolConfig string, layers []routingLayer, ech []echDocKey, psk PSKDeriver) (NodeConfigDoc, error) {
+func buildNodeConfigDoc(nodeID uuid.UUID, nodeType string, port int, host string, protocolConfig string, layers []routingLayer, ech []echDocKey, psk PSKDeriver, self *selfCertDoc) (NodeConfigDoc, error) {
 	storedText := protocolConfig
 	if strings.TrimSpace(protocolConfig) == "" {
 		storedText = "{}"
@@ -172,6 +260,11 @@ func buildNodeConfigDoc(nodeID uuid.UUID, nodeType string, port int, host string
 	for _, k := range configDocReservedKeys {
 		delete(doc, k)
 	}
+	// 客户端专属参数只给订阅用，不下发到节点
+	protocol.StripClientParams(doc)
+	// fless、fraw 的入站按白名单严格校验：只给订阅的键（公钥、候选 IP、客户端 SNI）不下发
+	protocol.StripSubscriptionOnly(nodeType, doc)
+	applyFlessScope(nodeID, nodeType, doc)
 	if protocol.CertMode(nodeType, doc) == protocol.CertModeACME {
 		id := protocol.CertIdentifier(doc, host)
 		if id == "" {
@@ -184,6 +277,35 @@ func buildNodeConfigDoc(nodeID uuid.UUID, nodeType string, port int, host string
 		doc["cert_identifier"] = id
 		delete(doc, "cert_path")
 		delete(doc, "key_path")
+		if challenge, _ := doc["cert_challenge"].(string); strings.EqualFold(strings.TrimSpace(challenge), protocol.CertChallengeDNS) {
+			if problem := protocol.CertDNSProblem(id); problem != "" {
+				return NodeConfigDoc{}, fmt.Errorf("节点 %s：%s", nodeID, problem)
+			}
+			doc["cert_challenge"] = protocol.CertChallengeDNS
+		} else {
+			// 没选 dns 就是 HTTP-01：这几个键留着只会让节点端误读，下发前清掉
+			delete(doc, "cert_challenge")
+			delete(doc, "dns_provider")
+			delete(doc, "dns_env")
+		}
+	} else if protocol.CertMode(nodeType, doc) == protocol.CertModeSelf {
+		// 自签：证书与私钥由 assembleServerConfigs 内联（cert_pem / key_pem），不走路径
+		doc["cert_mode"] = protocol.CertModeSelf
+		if self == nil {
+			return NodeConfigDoc{}, fmt.Errorf("节点 %s：cert_mode=self 但还没有自签证书", nodeID)
+		}
+		doc["cert_pem"] = self.CertPEM
+		doc["key_pem"] = self.KeyPEM
+		delete(doc, "cert_path")
+		delete(doc, "key_path")
+		delete(doc, "cert_challenge")
+		delete(doc, "dns_provider")
+		delete(doc, "dns_env")
+	} else {
+		// 非 acme（手填路径、不用证书的协议）带着这几个键没有意义，且 dns_env 含凭据，不能多下发一份
+		delete(doc, "cert_challenge")
+		delete(doc, "dns_provider")
+		delete(doc, "dns_env")
 	}
 	if err := applySS2022ServerPSK(psk, nodeID, nodeType, doc); err != nil {
 		return NodeConfigDoc{}, fmt.Errorf("节点 %s: %w", nodeID, err)
@@ -244,4 +366,26 @@ func buildNodeConfigDoc(nodeID uuid.UUID, nodeType string, port int, host string
 		JSON:     body,
 		SHA256:   hex.EncodeToString(sum[:]),
 	}, nil
+}
+
+// withNodeSpeedLimit 把节点级限速（每用户上限，kbps）写进配置文档的 speed_limit_kbps 并重算摘要。
+// nil（缺省，不限）原样返回，文档与摘要不变：没设限速的节点和旧节点端不受影响。
+// fless、fraw 的入站按白名单严格校验，旧节点端收到这个键会拒绝入站，所以只在设了限速时才带。
+func withNodeSpeedLimit(doc NodeConfigDoc, kbps *int) (NodeConfigDoc, error) {
+	if kbps == nil {
+		return doc, nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(doc.JSON, &m); err != nil {
+		return NodeConfigDoc{}, fmt.Errorf("节点 %s 的配置文档不是 JSON 对象: %w", doc.NodeID, err)
+	}
+	m["speed_limit_kbps"] = *kbps
+	body, err := json.Marshal(m)
+	if err != nil {
+		return NodeConfigDoc{}, err
+	}
+	sum := sha256.Sum256(body)
+	doc.JSON = body
+	doc.SHA256 = hex.EncodeToString(sum[:])
+	return doc, nil
 }

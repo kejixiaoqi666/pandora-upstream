@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import type { MockContext, MockModule } from '../types.ts'
 import { editRoutes } from './users-edit.ts'
+import { matchesIdentity, matchesSubMoney, matchesTrafficPaid, parseUserSort, parseUsersFilter, sortUsers, type MockUserFilter } from './users-filter.ts'
 import { ledgerRoutes, recordAdjust, type LedgerDeps } from './users-ledger.ts'
+import { referralRoutes } from './users-referral.ts'
+import { nodeAccessRoutes } from './users-node-access.ts'
+import { trafficRoutes } from './users-traffic.ts'
+import { userTimelineRoutes } from './users-timeline.ts'
 import { opsRoutes } from './users-ops.ts'
-import { subEditRoutes } from './users-sub-edit.ts'
+import { subEditRoutes, subEditSteps } from './users-sub-edit.ts'
+import { adjustRoutes } from './users-adjust.ts'
 
 // ---------------------------------------------------------------------------
 // 数据：确定性生成，vite 重启即复原。前 6 个用户的 id 与仪表盘流量排行里的一致，
@@ -26,6 +32,8 @@ export interface Sub {
   kind?: 'subscription' | 'one_time'
   current_period_start: string | null
   current_period_end: string | null
+  /** 永久（后端订阅上的 permanent 列）：期末是 100 年后的哨兵 */
+  permanent: boolean
   amount: number
   /** 订单与收款假后端还在读，那边改完后删 */
   currency: string
@@ -33,6 +41,13 @@ export interface Sub {
   traffic_used: number
   device_limit_override: number | null
   plan_max_devices: number | null
+  /** 每期流量的长期覆盖（Go 迁移 00135），缺省跟随套餐；limit 时覆盖值就是 traffic_limit */
+  traffic_override?: 'plan' | 'limit' | 'unlimited'
+  /** 锁定版本的每期流量；缺省取 traffic_limit（没设过覆盖时两者相同） */
+  plan_traffic_bytes?: number | null
+  /** 限速覆盖（kbps，0 不限），缺省跟随套餐；plan_throttle_kbps 是版本限速，缺省不限 */
+  throttle_override_kbps?: number | null
+  plan_throttle_kbps?: number | null
   online_devices: number
   /** 订单与收款假后端还在读，那边改完后删 */
   /** 本期送的量，缺省 0 */
@@ -66,6 +81,10 @@ export interface User {
   admin_note?: string | null
   /** 注销时间；缺省视为 null（没注销） */
   deleted_at?: string | null
+  /** 该邮箱此前被彻底删除的记录（再次注册的账号上标出）；缺省视为空 */
+  purged_before?: Array<{ purged_user_id: string; purged_at: string; reason: string }>
+  /** 开了两步验证；缺省视为没开 */
+  two_factor?: boolean
 }
 
 export interface Group {
@@ -80,8 +99,8 @@ export interface Group {
   coupons: number
 }
 
-// 节点池的「仅限用户组」名单归节点假后端（nodes-infra.ts）：它经 setPoolSource 登记回来，
-// 用户组列表的 exclusive_pools 与删组的 409 就与节点池页同一份数据（R104）；没登记时视为没有限定
+// 权限组的「仅限用户组」名单归节点假后端（nodes-infra.ts）：它经 setPoolSource 登记回来，
+// 用户组列表的 exclusive_pools 与删组的 409 就与权限组页同一份数据（R104）；没登记时视为没有限定
 type PoolRef = { id: string; name: string }
 let poolSource: (groupId: string) => PoolRef[] = () => []
 export function setPoolSource(fn: (groupId: string) => PoolRef[]): void {
@@ -92,7 +111,7 @@ export const exclusivePoolsOf = (groupId: string) => poolSource(groupId)
 // 用户画像（GET v1/users/:id/profile）由审计与订阅拉取算出，数据归 security.ts：它经 setProfileSource 登记回来，
 // 与审计日志、访问日志、风控聚类是同一份数据；没登记时回空画像（形状照 identity/handler 的 userProfileResponse）
 type ProfileSource = (u: User) => Record<string, unknown>
-let profileSource: ProfileSource = () => ({ events: [], ips: [], related: [], fetches: [], fetch_sources_7d: 0, registered_ip: '', risk: '' })
+let profileSource: ProfileSource = () => ({ events: [], ips: [], related: [], fetches: [], fetch_sources_7d: 0, registered_ip: '', registered_geo: '', registered_overseas: false, risk: '' })
 export function setProfileSource(fn: ProfileSource): void {
   profileSource = fn
 }
@@ -134,6 +153,7 @@ function makeSub(i: number, j: number, state: 'live' | 'expired'): Sub {
     status,
     current_period_start: new Date(start).toISOString(),
     current_period_end: new Date(end).toISOString(),
+    permanent: false,
     amount: price,
     currency: 'CNY',
     traffic_limit: limit,
@@ -176,12 +196,24 @@ const users: User[] = Array.from({ length: 48 }, (_, i) => {
 users[1]!.last_login_at = iso(2 * DAY)
 // 邀请关系：每隔几个人由第 0 号邀请
 for (let i = 2; i < users.length; i += 4) users[i]!.referrer = users[0]!.id
+// 第 6 位又邀请了两个人，列表上能看到不同的邀请人与邀请人数
+users[8]!.referrer = users[5]!.id
+users[12]!.referrer = users[5]!.id
+// 几位带后台备注（列表上用户名下一行显示）
+users[9]!.admin_note = '代理商，月底对账'
+users[19]!.admin_note = '工单投诉过，回复时留意语气'
+users[29]!.admin_note = '内部测试号'
 
 // ---------------------------------------------------------------------------
 // 落点演示数据（购买模型统一）：固定 id 的种子用户里布置「多份订阅」，后台开单的落点、
 // 订阅行上的按份操作才有东西可点。只改备注名与一条同款订阅，其余沿用上面的确定性生成
 // ---------------------------------------------------------------------------
 // 第 2 位（…02）：专业版 + 体验版，两份都在用、不同款。开别的套餐时没有默认落点
+// 第 5 位（…05）：该邮箱曾被彻底删除后再次注册（后台详情标出）
+users[4]!.purged_before = [{ purged_user_id: randomUUID(), purged_at: new Date(Date.now() - 40 * DAY).toISOString(), reason: '用户要求删除全部数据' }]
+// 第 1、3 位（…01、…03）：开了两步验证（详情右栏「两步验证 · 已开启」与「关闭」）
+users[0]!.two_factor = true
+users[2]!.two_factor = true
 const duo = users[1]!.subs
 if (duo.length === 2) {
   duo[0]!.label = '我的手机'
@@ -202,6 +234,7 @@ user3.subs.push({
   kind: 'one_time',
   current_period_start: new Date(user3Start).toISOString(),
   current_period_end: user3End.toISOString(),
+  permanent: true,
   amount: 9900,
   currency: 'CNY',
   traffic_limit: 500 * GiB,
@@ -228,6 +261,7 @@ user4.subs.push({
   kind: 'one_time',
   current_period_start: new Date(user4Start).toISOString(),
   current_period_end: new Date(user4End).toISOString(),
+  permanent: false,
   amount: 1900,
   currency: 'CNY',
   traffic_limit: 100 * GiB,
@@ -308,6 +342,7 @@ function row(u: User) {
           plan_name: cs.plan_name,
           status: cs.status,
           current_period_end: cs.current_period_end,
+          permanent: cs.permanent,
           traffic: { limit: cs.traffic_limit, consumed: cs.traffic_used },
           device_limit: effectiveLimit(cs),
           online_devices: cs.online_devices,
@@ -386,11 +421,13 @@ function detail(u: User) {
       .map((s) => ({
         id: s.id,
         label: s.label,
+        plan_id: s.plan_id,
         plan_name: s.plan_name,
         plan_version: s.plan_version,
         status: s.status,
         current_period_start: s.current_period_start,
         current_period_end: s.current_period_end,
+        permanent: s.permanent,
         amount: s.amount,
         quotas: [
           {
@@ -403,6 +440,11 @@ function detail(u: User) {
         ],
         device_limit_override: s.device_limit_override,
         plan_max_devices: s.plan_max_devices,
+        traffic_override: s.traffic_override ?? 'plan',
+        traffic_override_bytes: s.traffic_override === 'limit' ? s.traffic_limit : null,
+        plan_traffic_bytes: s.plan_traffic_bytes !== undefined ? s.plan_traffic_bytes : s.traffic_limit,
+        throttle_override_kbps: s.throttle_override_kbps ?? null,
+        plan_throttle_kbps: s.plan_throttle_kbps ?? null,
         online_devices: s.online_devices,
         is_trial: s.trial ?? false,
       })),
@@ -417,6 +459,8 @@ function detail(u: User) {
     telegram: u.telegram,
     admin_note: u.admin_note ?? null,
     deleted_at: u.deleted_at ?? null,
+    purged_before: u.purged_before ?? [],
+    two_factor: u.two_factor ?? false,
   }
 }
 
@@ -443,6 +487,8 @@ function envelope(code: string, message: string, fields?: Record<string, string>
 }
 
 const reasonOk = (v: unknown) => typeof v === 'string' && [...v.trim()].length >= 5
+/** 选填原因（11-10 起）：缺省或空串都行，给了就限字数 */
+const optionalReasonOk = (v: unknown, max: number) => v === undefined || (typeof v === 'string' && [...v.trim()].length <= max)
 const findUser = (ctx: MockContext) => users.find((u) => u.id === ctx.params.id)
 
 function passwordProblem(p: string): string | null {
@@ -460,38 +506,73 @@ export function activeSubscriptions(planId: string): number {
 /** 同一份用户数组：billing.ts 开单开订阅、挂账转入余额时直接改这里 */
 export const userStore: User[] = users
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const inviteeCount = (id: string) => users.filter((x) => x.referrer === id).length
+const byId = (id: string) => users.find((x) => x.id === id)
+
+/** 累计付款（整数分）：已付、已履约订单的实付合计，口径同详情的 stats.paid_total；没有订单是 0 */
+const paidOf = (u: User) =>
+  (orderSource ? orderSource(u.id) : seedOrders(u).map(listView))
+    .filter((o) => o.status === 'paid' || o.status === 'fulfilled')
+    .reduce((sum, o) => sum + o.paid_amount, 0)
+
+/** 用户筛选条件是否都满足：用户列表与批量运营（预览、导出、群发、封禁）用同一份，照 Go 里 userListQuery 的全部条件 */
+function matchesUserFilter(u: User, f: MockUserFilter): boolean {
+  const q = f.q.toLowerCase()
+  // 粘贴整条订阅地址时取最后一段
+  const token = q.split('/').at(-1)?.split('?')[0] ?? ''
+  return (
+    (!q || u.email.toLowerCase().includes(q) || (u.display_name ?? '').toLowerCase().includes(q) || u.id === q || u.subs.some((s) => s.token === token)) &&
+    (f.status.length === 0 || f.status.includes(u.status)) &&
+    (!f.group_id || (f.group_id === 'none' ? u.group_id === null : u.group_id === f.group_id)) &&
+    (!f.sub_state || hasSubState(u, f.sub_state)) &&
+    matchesIdentity(u, f, inviteeCount, byId) &&
+    matchesSubMoney(u, f, current(u)) &&
+    matchesTrafficPaid(f, current(u), paidOf(u))
+  )
+}
+
 const users_: MockModule = {
   routes: {
     // ---- 读 -----------------------------------------------------------------
     'GET /v1/users': (ctx) => {
       const qs = ctx.query
-      const group = (qs.get('group_id') ?? '').trim()
-      const subState = qs.get('sub_state') ?? ''
-      const fields: Record<string, string> = {}
-      if (group && group !== 'none' && !/^[0-9a-f-]{36}$/i.test(group)) fields.group_id = '用户组必须是 uuid 或 none'
-      if (!['', 'active', 'expired', 'none'].includes(subState)) fields.sub_state = '订阅状态只能是 active、expired 或 none'
-      if (Object.keys(fields).length) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
-      const q = (qs.get('q') ?? '').trim().toLowerCase()
-      // 粘贴整条订阅地址时取最后一段
-      const token = q.split('/').at(-1)?.split('?')[0] ?? ''
-      const statuses = (qs.get('status') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+      // 筛选条件整个在 filter 里（JSON），旧的 q / status / group_id / sub_state 散参数已去掉
+      const parsed = parseUsersFilter(qs.get('filter') ?? '')
+      if (!parsed.ok) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', parsed.fields)
+      const order = parseUserSort(qs.get('sort') ?? '', qs.get('dir') ?? '')
+      if (!order.ok) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', order.fields)
+      const f = parsed.filter
       let limit = Number.parseInt(qs.get('limit') ?? '', 10)
       if (!(limit > 0 && limit <= 100)) limit = 25
       const offset = Math.max(0, Number.parseInt(qs.get('offset') ?? '', 10) || 0)
-      const hits = users
-        .filter(
-          (u) =>
-            !q ||
-            u.email.toLowerCase().includes(q) ||
-            (u.display_name ?? '').toLowerCase().includes(q) ||
-            u.id === q ||
-            u.subs.some((s) => s.token === token),
-        )
-        .filter((u) => statuses.length === 0 || statuses.includes(u.status))
-        .filter((u) => !group || (group === 'none' ? u.group_id === null : u.group_id === group))
-        .filter((u) => !subState || hasSubState(u, subState))
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
-      ctx.send(200, { users: hits.slice(offset, offset + limit).map(row), total: hits.length })
+      // 照 Go ListUsers：没选状态、又不是按 id 精确查时不含已注销
+      const exact = UUID_RE.test(f.q.trim())
+      const hideDeleted = f.status.length === 0 && !exact
+      const hits = users.filter((u) => matchesUserFilter(u, f) && !(hideDeleted && u.status === 'deleted'))
+      const sortValue = {
+        created: (u: User) => Date.parse(u.created_at),
+        last_login: (u: User) => (u.last_login_at === null ? null : Date.parse(u.last_login_at)),
+        expire: (u: User) => {
+          const end = current(u)?.current_period_end
+          return end ? Date.parse(end) : null
+        },
+        balance: (u: User) => u.balance,
+        invitees: (u: User) => inviteeCount(u.id),
+        traffic: (u: User) => current(u)?.traffic_used ?? null,
+        paid: (u: User) => paidOf(u),
+      }[order.key]
+      const sorted = sortUsers(hits, sortValue, order.desc)
+      const listRow = (u: User) => {
+        const ref = u.referrer === null ? undefined : byId(u.referrer)
+        return {
+          ...row(u),
+          referrer: ref ? { id: ref.id, email: ref.email } : null,
+          invitee_count: inviteeCount(u.id),
+          admin_note: u.admin_note ?? null,
+        }
+      }
+      ctx.send(200, { users: sorted.slice(offset, offset + limit).map(listRow), total: sorted.length })
     },
 
     'GET /v1/user-groups': (ctx) => {
@@ -512,14 +593,13 @@ const users_: MockModule = {
     },
 
     // ---- 写 -----------------------------------------------------------------
-    // 启用 / 停用 / 封禁：reauth（R9），无幂等；停用封禁要原因（422 无 fields）
+    // 启用 / 停用 / 封禁：无幂等；原因选填 ≤500 字（11-10 起，422 带 fields.reason）
     'POST /v1/users/:id/status': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const status = typeof body.status === 'string' ? body.status : ''
       if (!['active', 'suspended', 'banned'].includes(status)) return ctx.fail(400, 'bad_request', '不支持的账号状态')
-      if (status !== 'active' && !(typeof body.reason === 'string' && body.reason.trim())) return ctx.fail(422, 'validation_failed', '停用或封禁必须填写原因')
+      if (!optionalReasonOk(body.reason, 500)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '原因最多 500 个字' })
       if (ctx.params.id === ctx.user.userId) return ctx.fail(409, 'conflict', '不能变更自己的账号状态')
       const u = findUser(ctx)
       if (!u) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
@@ -527,9 +607,8 @@ const users_: MockModule = {
       ctx.send(200, { ok: true, status })
     },
 
-    // 设新密码：reauth，无幂等；不回显新密码
+    // 设新密码：无幂等；不回显新密码
     'POST /v1/users/:id/reset-password': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       // R101：reason 可选，缺省或空串不校验；给了就限 500 字（照旧写进审计）
@@ -541,12 +620,11 @@ const users_: MockModule = {
       ctx.send(200, { ok: true, sessions_revoked: true })
     },
 
-    // 换发订阅链接：path 是订阅 id；reauth；R11 不回令牌
+    // 换发订阅链接：path 是订阅 id；R11 不回令牌；原因选填 ≤200 字（11-10 起）
     'POST /v1/subscriptions/:id/rotate': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-      if (!reasonOk(body.reason)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '请写清为什么要换这条订阅链接，至少 5 个字。这条会进审计' })
+      if (!optionalReasonOk(body.reason, 200)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '原因最多 200 个字' })
       const owner = users.find((u) => u.subs.some((s) => s.id === ctx.params.id))
       const sub = owner?.subs.find((s) => s.id === ctx.params.id)
       if (!owner || !sub) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
@@ -554,9 +632,34 @@ const users_: MockModule = {
       ctx.send(200, { user_email: owner.email, old_revoked: true })
     },
 
-    // 人工调账：reauth + 幂等 admin_user_balance_adjust
+    // 终止订阅：path 是订阅 id；原因选填 ≤200 字（11-10 起）；立即到期（真后端另关续费窗口、吊销链接）
+    'POST /v1/subscriptions/:id/terminate': async (ctx) => {
+      const body = await ctx.body()
+      if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
+      if (!optionalReasonOk(body.reason, 200)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '原因最多 200 个字' })
+      const owner = users.find((u) => u.subs.some((s) => s.id === ctx.params.id))
+      const sub = owner?.subs.find((s) => s.id === ctx.params.id)
+      if (!owner || !sub) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      sub.status = 'expired'
+      sub.current_period_end = new Date().toISOString()
+      ctx.send(200, { user_email: owner.email, terminated: true })
+    },
+
+    // 复制订阅地址：path 是订阅 id；原因选填（≤200 字，没填记缺省说明进审计）；回属主邮箱与地址，是唯一回令牌的接口（真后端另带 Cache-Control: no-store）
+    'POST /v1/subscriptions/:id/reveal': async (ctx) => {
+      const body = await ctx.body()
+      if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
+      if (body.reason !== undefined && (typeof body.reason !== 'string' || [...body.reason.trim()].length > 200)) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '原因最多 200 个字' })
+      }
+      const owner = users.find((u) => u.subs.some((s) => s.id === ctx.params.id))
+      const sub = owner?.subs.find((s) => s.id === ctx.params.id)
+      if (!owner || !sub) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      ctx.send(200, { user_email: owner.email, url: `https://sub.example.test/s/${sub.token}` })
+    },
+
+    // 人工调账：幂等 admin_user_balance_adjust
     'POST /v1/users/:id/balance': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('admin_user_balance_adjust', () => {
@@ -572,7 +675,7 @@ const users_: MockModule = {
       })
     },
 
-    // 分配用户组：无 reauth、无幂等；空串移出分组；不存在 422 无 fields；
+    // 分配用户组：无幂等；空串移出分组；不存在 422 无 fields；
     // 目标组停用且用户不在其中回 409，已在组内再提交幂等 200
     'POST /v1/users/:id/group': async (ctx) => {
       const body = await ctx.body()
@@ -588,25 +691,23 @@ const users_: MockModule = {
       ctx.send(200, { ok: true })
     },
 
-    // 单订阅设备上限：无 reauth、无幂等；limit 0–1000 或 null（R12：不存在 404）
-    'POST /v1/subscriptions/:id/device-limit': async (ctx) => {
-      const body = await ctx.body()
-      if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-      const limit = body.limit
-      if (limit !== null && !(typeof limit === 'number' && Number.isInteger(limit) && limit >= 0 && limit <= 1000)) return ctx.fail(422, 'validation_failed', '设备数需在 0 到 1000 之间')
-      const sub = users.flatMap((u) => u.subs).find((s) => s.id === ctx.params.id)
-      if (!sub) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
-      sub.device_limit_override = limit as number | null
-      ctx.send(200, { ok: true })
-    },
-
     // 运营类：用户组增删改、批量运营、设备策略、流量重置（users-ops.ts）
-    ...opsRoutes({ users, groups: GROUPS, current, hasSubState, effectiveLimit, exclusivePools: exclusivePoolsOf }),
-    // 后台改邮箱 / 显示名与备注 / 邀请人、注销（users-edit.ts）；改单份订阅的到期与流量上限（users-sub-edit.ts）
+    ...opsRoutes({ users, groups: GROUPS, current, matches: matchesUserFilter, effectiveLimit, exclusivePools: exclusivePoolsOf }),
+    // 后台改邮箱 / 显示名与备注 / 邀请人、注销（users-edit.ts）；改单份订阅的流量上限（users-sub-edit.ts）
     ...editRoutes({ users }),
     ...subEditRoutes({ users }),
+    // 「调整」表单：逐项交给 users-sub-edit.ts 的内部步骤与上面的备注、上限路由，失败整笔还原（users-adjust.ts）
+    ...adjustRoutes({ users, route: (key) => users_.routes![key]!, steps: subEditSteps({ users }) }),
     // 余额流水（只读，users-ledger.ts）
     ...ledgerRoutes(ledgerDeps),
+    // 邀请与佣金（只读，users-referral.ts）
+    ...referralRoutes({ users, ordersOf: (u) => (orderSource ? orderSource(u.id) : seedOrders(u).map(listView)) }),
+    // 节点访问日汇总（只读，users-node-access.ts）
+    ...nodeAccessRoutes({ users }),
+    // 订阅流量历史（只读，users-traffic.ts）
+    ...trafficRoutes({ users }),
+    // 操作时间线（只读，users-timeline.ts）
+    ...userTimelineRoutes({ users }),
   },
 }
 

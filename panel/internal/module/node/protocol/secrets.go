@@ -16,7 +16,8 @@ import (
 //   - 普通键不补：缺席就是删除，与整体替换的原语义一致；
 //   - 数组只在两边长度相同时按下标对齐往里走，长度变了无法判断谁是谁，不补；
 //   - 挂在开关上的密钥（secretGates）只在开关没变时补：关掉 mKCP 掩码的请求
-//     自然不带口令，补回去反而撞上「没有启用加密掩码时不应填密码」。
+//     自然不带口令，补回去反而撞上「没有启用加密掩码时不应填密码」；
+//     DNS-01 的凭据同理，改回 HTTP-01 或换了托管商的请求不该把旧凭据带回来。
 //
 // 没有任何东西要补时原样返回请求字节，不做重编码。请求本身带重复键时也
 // 原样返回，交给后面的协议校验拒掉——先解码成 map 会让后一个值悄悄盖掉
@@ -47,9 +48,10 @@ func preserveSecrets(stored, incoming json.RawMessage) (json.RawMessage, error) 
 }
 
 // secretGates 记录「只在某个同级开关成立时才有意义」的密钥：键是敏感键名
-// （小写），值是同一对象里的开关键。开关在请求里缺席或值变了，就不补。
-var secretGates = map[string]string{
-	"mask_password": "mask",
+// （小写），值是同一对象里的开关键。任一开关在请求里缺席或值变了，就不补。
+var secretGates = map[string][]string{
+	"mask_password": {"mask"},
+	"dns_env":       {"cert_challenge", "dns_provider"},
 }
 
 // decodeJSONNumber 保留数字原文：float64 往返会把大整数改掉。
@@ -100,11 +102,12 @@ func restoreRedactedKeys(stored, incoming any) bool {
 }
 
 func gateUnchanged(stored, incoming map[string]any, secret string) bool {
-	gate, gated := secretGates[secret]
-	if !gated {
-		return true
+	for _, gate := range secretGates[secret] {
+		was, hadGate := stored[gate]
+		now, hasGate := incoming[gate]
+		if !hadGate || !hasGate || !reflect.DeepEqual(was, now) {
+			return false
+		}
 	}
-	was, hadGate := stored[gate]
-	now, hasGate := incoming[gate]
-	return hadGate && hasGate && reflect.DeepEqual(was, now)
+	return true
 }

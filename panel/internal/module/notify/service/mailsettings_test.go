@@ -49,7 +49,7 @@ func TestSaveMailSettingsOrderAndMerge(t *testing.T) {
 	svc, _, _ := newUnit(t, st)
 	on := true
 	if err := svc.SaveMailSettings(context.Background(), MailSettingsUpdate{
-		Host: "h", Port: 465, Encryption: "ssl", FromAddress: "a@b.com", EmailVerification: &on,
+		Host: "h", Port: 465, Encryption: "ssl", FromAddress: "a@example.com", EmailVerification: &on,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestTestMailSettings(t *testing.T) {
 	if f := fieldsOf(t, svc.TestMailSettings(ctx, " ")); f["to"] != "请填写收件地址" {
 		t.Fatalf("fields %v", f)
 	}
-	if f := fieldsOf(t, svc.TestMailSettings(ctx, "Name <a@b.com>")); f["to"] != "邮箱格式不正确" {
+	if f := fieldsOf(t, svc.TestMailSettings(ctx, "Name <a@example.com>")); f["to"] != "邮箱格式不正确" {
 		t.Fatalf("fields %v", f)
 	}
 

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"strings"
 
 	"github.com/aegispanel/aegis/internal/module/catalog/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -88,30 +89,6 @@ func (h *Handler) createPlan(c *gin.Context) {
 	httpx.Created(c, createPlanResponse{Plan: plan})
 }
 
-func (h *Handler) updateBasic(c *gin.Context) {
-	planID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		httpx.Fail(c, errs.New(errs.NotFound))
-		return
-	}
-	var req basicUpdateRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	d, err := h.svc.UpdateBasic(c.Request.Context(), planID, basicUpdateFrom(req))
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	plan, err := h.planDetailResponse(c.Request.Context(), d)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, getPlanResponse{Plan: plan})
-}
-
 func (h *Handler) updateSales(c *gin.Context) {
 	planID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -141,161 +118,79 @@ func (h *Handler) updateSales(c *gin.Context) {
 	httpx.OK(c, getPlanResponse{Plan: plan})
 }
 
-func (h *Handler) updateReset(c *gin.Context) {
-	planID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		httpx.Fail(c, errs.New(errs.NotFound))
-		return
-	}
-	var req resetUpdateRequest
+func (h *Handler) reorderPlans(c *gin.Context) {
+	var req reorderPlansRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	d, err := h.svc.UpdateReset(c.Request.Context(), planID, resetUpdateFrom(req))
-	if err != nil {
+	ids := make([]uuid.UUID, 0, len(req.IDs))
+	for _, raw := range req.IDs {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			httpx.Fail(c, errs.Invalid(map[string]string{"ids": "套餐 ID 格式不正确"}))
+			return
+		}
+		ids = append(ids, id)
+	}
+	if err := h.svc.ReorderPlans(c.Request.Context(), ids); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	plan, err := h.planDetailResponse(c.Request.Context(), d)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, getPlanResponse{Plan: plan})
+	httpx.OK(c, reorderPlansResponse{OK: true, Updated: len(ids)})
 }
 
-func (h *Handler) updatePrices(c *gin.Context) {
-	planID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		httpx.Fail(c, errs.New(errs.NotFound))
-		return
-	}
-	var req pricesUpdateRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	in, err := pricesUpdateFrom(req)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	d, err := h.svc.UpdatePrices(c.Request.Context(), planID, in)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	plan, err := h.planDetailResponse(c.Request.Context(), d)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, getPlanResponse{Plan: plan})
+// planDeletedResponse 是删除套餐的回包。
+type planDeletedResponse struct {
+	Deleted bool `json:"deleted"`
 }
 
-func (h *Handler) updatePools(c *gin.Context) {
+// deletePlan 物理删除从没用过的套餐；用过的回 409（前端原样提示）。
+func (h *Handler) deletePlan(c *gin.Context) {
 	planID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		httpx.Fail(c, errs.New(errs.NotFound))
 		return
 	}
-	var req poolsUpdateRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
+	if err := h.svc.DeletePlan(c.Request.Context(), planID); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	in, err := poolsUpdateFrom(req)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	d, err := h.svc.SetPlanPools(c.Request.Context(), planID, in)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	plan, err := h.planDetailResponse(c.Request.Context(), d)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, getPlanResponse{Plan: plan})
+	httpx.OK(c, planDeletedResponse{Deleted: true})
 }
 
-func (h *Handler) updateUsage(c *gin.Context) {
-	planID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		httpx.Fail(c, errs.New(errs.NotFound))
-		return
-	}
-	var req usageUpdateRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	d, err := h.svc.UpdateUsage(c.Request.Context(), planID, usageUpdateFrom(req))
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	plan, err := h.planDetailResponse(c.Request.Context(), d)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, getPlanResponse{Plan: plan})
+// savePlanResponse 是一次保存的回包：保存后的详情，与当场切到新版本的老用户订阅数（没勾同步为 0）。
+type savePlanResponse struct {
+	Plan                planDetailResponse `json:"plan"`
+	SyncedSubscriptions int                `json:"synced_subscriptions"`
 }
 
-func (h *Handler) publishVersion(c *gin.Context) {
+// savePlan 详情页一张表单一次保存（service.SavePlan）。
+func (h *Handler) savePlan(c *gin.Context) {
 	planID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		httpx.Fail(c, errs.New(errs.NotFound))
 		return
 	}
-	versionID, err := uuid.Parse(c.Param("versionID"))
-	if err != nil {
-		httpx.Fail(c, errs.New(errs.NotFound))
-		return
-	}
-	var req expectedRowVersionRequest
+	var req savePlanRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	d, err := h.svc.PublishVersion(c.Request.Context(), planID, versionID, req.ExpectedRowVersion)
+	in, err := planSaveFrom(req)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	plan, err := h.planDetailResponse(c.Request.Context(), d)
+	res, err := h.svc.SavePlan(c.Request.Context(), planID, in)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, getPlanResponse{Plan: plan})
-}
-
-func (h *Handler) archivePlan(c *gin.Context) {
-	planID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		httpx.Fail(c, errs.New(errs.NotFound))
-		return
-	}
-	var req expectedRowVersionRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	d, err := h.svc.ArchivePlan(c.Request.Context(), planID, req.ExpectedRowVersion)
+	plan, err := h.planDetailResponse(c.Request.Context(), res.Detail)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	plan, err := h.planDetailResponse(c.Request.Context(), d)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, getPlanResponse{Plan: plan})
+	httpx.OK(c, savePlanResponse{Plan: plan, SyncedSubscriptions: res.Synced})
 }

@@ -41,7 +41,6 @@ export function GroupsTab() {
   const [saving, setSaving] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [deleting, setDeleting] = useState<UserGroup | null>(null)
-  const [disabling, setDisabling] = useState<UserGroup | null>(null)
   const [statusBusy, setStatusBusy] = useState<string | null>(null)
 
   const openEdit = (g: UserGroup) => {
@@ -83,22 +82,24 @@ export function GroupsTab() {
       await api.delete(`v1/user-groups/${encodeURIComponent(deleting.id)}`, okSchema)
       toast(`已删除用户组「${deleting.name}」`)
     } catch (e) {
-      // 409 的原文说清了是成员、节点池、套餐、优惠券挡住，还是专属价已经有人买过
+      // 409 的原文说清了是成员、权限组、套餐、优惠券挡住，还是专属价已经有人买过
       fail(e)
     }
     setDeleting(null)
     refresh()
   }
-  const setStatus = async (g: UserGroup, disabled: boolean) => {
+  // 停用不再确认（第 3 批轻量化）：直接生效，toast 带「撤销」= 重新启用；已有成员本来就不受影响
+  const setStatus = async (g: UserGroup, disabled: boolean, undoing = false) => {
     setStatusBusy(g.id)
     try {
       await api.post(`v1/user-groups/${encodeURIComponent(g.id)}/status`, okSchema, { body: { disabled } })
-      toast(disabled ? `已停用用户组「${g.name}」` : `已启用用户组「${g.name}」`)
+      if (undoing) toast(`已撤销，用户组「${g.name}」恢复启用`)
+      else if (disabled) toast(`已停用用户组「${g.name}」，已有成员不受影响`, 'ok', { action: { label: '撤销', onClick: () => void setStatus(g, false, true) } })
+      else toast(`已启用用户组「${g.name}」`)
     } catch (e) {
       fail(e)
     } finally {
       setStatusBusy(null)
-      setDisabling(null)
       refresh()
     }
   }
@@ -125,7 +126,7 @@ export function GroupsTab() {
     {
       key: 'pools',
       hideOnMobile: true,
-      header: '可用节点池',
+      header: '可用权限组',
       width: '140px',
       render: (g) => (
         <span className={gcss.muted} title={g.exclusive_pools.length ? undefined : EXCLUSIVE_NONE_HINT}>
@@ -161,7 +162,7 @@ export function GroupsTab() {
                 启用
               </Button>
             ) : (
-              <Button variant="ghost" size="xs" className={`${gcss.dangerHover} ${gcss.hideMobile}`} onClick={() => setDisabling(g)}>
+              <Button variant="ghost" size="xs" className={`${gcss.dangerHover} ${gcss.hideMobile}`} title={GROUP_DISABLE_NOTICE} busy={statusBusy === g.id} onClick={() => void setStatus(g, true)}>
                 停用
               </Button>
             )}
@@ -236,16 +237,6 @@ export function GroupsTab() {
         onSave={() => void saveEdit()}
       />
       <CreateGroupModal open={createOpen} onClose={() => setCreateOpen(false)} onDone={refresh} />
-      <ConfirmModal
-        open={disabling !== null}
-        title={`停用用户组「${disabling?.name ?? ''}」？`}
-        body={GROUP_DISABLE_NOTICE}
-        confirmLabel="停用"
-        onConfirm={async () => {
-          if (disabling) await setStatus(disabling, true)
-        }}
-        onCancel={() => setDisabling(null)}
-      />
       <ConfirmModal
         open={deleting !== null}
         title={`删除用户组「${deleting?.name ?? ''}」？`}

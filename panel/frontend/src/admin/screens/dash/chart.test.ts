@@ -170,7 +170,9 @@ describe('revenueChart', () => {
     expect(chart.axis).toEqual(['', ''])
     expect(chart.ticks).toEqual([
       { topPct: 0, label: '¥1' },
+      { topPct: 25, label: '¥1' },
       { topPct: 50, label: '¥1' },
+      { topPct: 75, label: '¥0' },
       { topPct: 100, label: '¥0' },
     ])
   })
@@ -203,7 +205,9 @@ describe('revenueChart', () => {
 
     expect(chart.ticks).toEqual([
       { topPct: 0, label: '¥500' },
+      { topPct: 25, label: '¥375' },
       { topPct: 50, label: '¥250' },
+      { topPct: 75, label: '¥125' },
       { topPct: 100, label: '¥0' },
     ])
 
@@ -217,6 +221,7 @@ describe('revenueChart', () => {
     expect(chart.axis).toEqual(['10月14日', '10月15日'])
 
     expect(chart.path.startsWith('M ')).toBe(true)
+    expect(chart.path).not.toContain(' C ')
     expect(chart.area.startsWith(chart.path)).toBe(true)
     expect(chart.area.endsWith(' Z')).toBe(true)
   })
@@ -254,7 +259,9 @@ describe('activityChart', () => {
     expect(chart.axisStart).toBe('')
     expect(chart.ticks).toEqual([
       { topPct: 0, label: '10' },
+      { topPct: 25, label: '8' },
       { topPct: 50, label: '5' },
+      { topPct: 75, label: '3' },
       { topPct: 100, label: '0' },
     ])
   })
@@ -288,7 +295,9 @@ describe('activityChart', () => {
 
     expect(chart.ticks).toEqual([
       { topPct: 0, label: '50' },
+      { topPct: 25, label: '38' },
       { topPct: 50, label: '25' },
+      { topPct: 75, label: '13' },
       { topPct: 100, label: '0' },
     ])
 

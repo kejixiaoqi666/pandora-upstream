@@ -35,9 +35,24 @@ export function queryOutcome(r: OrderQueryResult): QueryOutcome {
     // 套餐归档后才付款（10-16）：不开通，自动转入余额；查单结果里没有手续费，用统一说法
     return { kind: 'settled', text: `款项已到账，但套餐已停售，没有开通；${archivedRefundText(undefined)}。`, wallet: true }
   }
+  if (r.quarantine_kind === 'released_order') {
+    // 订单取消或超时后才到的款（Go payment afterSettleQuarantine，11-10）：同一事务里自动转入余额，手续费不退；
+    // 关单 1 分钟内到的还会用这笔钱按原单自动重买。查单结果分不出重买了没有，两种都说
+    return {
+      kind: 'settled',
+      text: `款项已到账，但订单已关闭，没有按它开通；${archivedRefundText(undefined)}。关单后 1 分钟内付的，会用这笔钱按原单自动重新下单开通。`,
+      wallet: true,
+    }
+  }
   if (r.quarantine_kind) {
-    // 钱到了但订单已关闭（例如超时取消之后才付）：款项单独记着，等人工处理
-    return { kind: 'settled', text: '款项已到账，但订单已关闭，没有开通。这笔钱已单独记录，请提交工单，我们会转入余额或退回。' }
+    // 订单已付过（excess_capture）、这份套餐不收这笔续费或更换（ineligible_subscription）：款项单独记着，等人工处理
+    const why =
+      r.quarantine_kind === 'excess_capture'
+        ? '这张订单之前已经付过，这笔没有重复开通'
+        : r.quarantine_kind === 'ineligible_subscription'
+          ? '这份套餐现在不能再按这张订单续费或更换，没有开通'
+          : '没有开通'
+    return { kind: 'settled', text: `款项已到账，但${why}。这笔钱已单独记录，请提交工单，我们会转入余额或退回。` }
   }
   if (PAID_STATUSES.has(r.order_status)) return { kind: 'settled', text: '已到账，订单已完成。' }
   return { kind: 'pending', text: '支付渠道显示已付款，正在入账，请稍后刷新。' }

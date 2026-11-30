@@ -39,7 +39,7 @@
 /* 邀请码本体（样稿 .cd-c） */
 .cd {
   min-width: 92px;
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-weight: 700;
   font-size: 17px;
   letter-spacing: 0.04em;

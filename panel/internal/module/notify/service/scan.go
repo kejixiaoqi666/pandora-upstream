@@ -309,6 +309,9 @@ func (s *Service) Scan(ctx context.Context) (int, error) {
 	if s.orders == nil {
 		return 0, errs.Wrap(errs.Internal, fmt.Errorf("notify: Orders 未装配"))
 	}
+	if s.payments == nil {
+		return 0, errs.Wrap(errs.Internal, fmt.Errorf("notify: Payments 未装配"))
+	}
 
 	now := s.now()
 	loc, err := scanSiteLocation(ctx, s)
@@ -324,6 +327,16 @@ func (s *Service) Scan(ctx context.Context) (int, error) {
 			return written, ctx.Err()
 		}
 		log.Warn("notify: 支付成功通知扫描失败，下一轮从游标处接着写", zap.Error(err))
+	}
+
+	// 迟到付款转入余额也是交易类通知（钱的去向），同样单独计额度、读失败只记日志
+	writtenLate, err := s.scanLate(ctx, now)
+	written += writtenLate
+	if err != nil {
+		if ctx.Err() != nil {
+			return written, ctx.Err()
+		}
+		log.Warn("notify: 迟到付款通知扫描失败，下一轮从游标处接着写", zap.Error(err))
 	}
 
 	items, err := s.collectScanItems(ctx, now, loc)

@@ -20,12 +20,12 @@ func formatPaid(d decimal.Decimal) string {
 }
 
 // PreviewBulk 按筛选条件预览命中人数与前 10 个样本。
-func (s *Service) PreviewBulk(ctx context.Context, f BulkFilter) (BulkPreview, error) {
-	_, q, err := s.bulkQuery(ctx, f)
+func (s *Service) PreviewBulk(ctx context.Context, f UserFilter) (BulkPreview, error) {
+	q, err := s.bulkQuery(ctx, f)
 	if err != nil {
 		return BulkPreview{}, err
 	}
-	total, err := s.repo.CountBulk(ctx, q)
+	total, err := s.repo.CountUsers(ctx, q)
 	if err != nil {
 		return BulkPreview{}, err
 	}
@@ -60,11 +60,11 @@ func (s *Service) PreviewBulk(ctx context.Context, f BulkFilter) (BulkPreview, e
 }
 
 // ExportUsers 导出筛选命中的用户 CSV 行；审计写不进去则整单失败，不交出名单。
-func (s *Service) ExportUsers(ctx context.Context, f BulkFilter, limit int) ([]ExportRow, error) {
+func (s *Service) ExportUsers(ctx context.Context, f UserFilter, limit int) ([]ExportRow, error) {
 	if limit <= 0 || limit > 50000 {
 		limit = 10000
 	}
-	f, q, err := s.bulkQuery(ctx, f)
+	q, err := s.bulkQuery(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func (s *Service) ExportUsers(ctx context.Context, f BulkFilter, limit int) ([]E
 			Data: map[string]any{
 				"rows":   len(out),
 				"limit":  limit,
-				"filter": bulkFilterDigest(f),
+				"filter": userFilterDigest(f),
 			},
 		})
 	})
@@ -141,13 +141,13 @@ func (s *Service) ExportUsers(ctx context.Context, f BulkFilter, limit int) ([]E
 	return out, nil
 }
 
-// BulkRecipients 供 notify 群发取收件人，与预览、导出共用同一套 BulkFilter 条件。
-func (s *Service) BulkRecipients(ctx context.Context, f BulkFilter, max int) ([]BulkRecipient, int64, error) {
-	_, q, err := s.bulkQuery(ctx, f)
+// BulkRecipients 供 notify 群发取收件人，与预览、导出共用同一套筛选条件（UserFilter）。
+func (s *Service) BulkRecipients(ctx context.Context, f UserFilter, max int) ([]BulkRecipient, int64, error) {
+	q, err := s.bulkQuery(ctx, f)
 	if err != nil {
 		return nil, 0, err
 	}
-	total, err := s.repo.CountBulk(ctx, q)
+	total, err := s.repo.CountUsers(ctx, q)
 	if err != nil {
 		return nil, 0, err
 	}

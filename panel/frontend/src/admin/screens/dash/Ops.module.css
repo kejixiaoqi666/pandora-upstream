@@ -208,3 +208,13 @@
   background: var(--warn-soft);
   color: var(--text);
 }
+
+.diagnosticFact { display: contents; }
+.diagnosticSource { color: var(--text-3); }
+
+.diagnosticFacts { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
+.diagnosticFacts dt { overflow-wrap: anywhere; }
+@media (max-width: 639px) {
+  .diagnosticFacts { grid-template-columns: minmax(0, 1fr); }
+  .diagnosticFacts dd { margin-bottom: var(--space-12); }
+}

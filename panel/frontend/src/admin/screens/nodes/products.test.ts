@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import { createProductBody, emptyProductForm, patchProductBody, productFormErrors, productFormFrom, productPriceChips, productState, sellableNodes, type Product } from './products'
+
+function product(over: Partial<Product> = {}): Product {
+  return {
+    id: 'p1', plan_id: 'plan1', node_id: 'n1', node_name: '日本专线', node_live: true, name: '日本专线', description: '独享', status: 'active',
+    allow_new_purchase: true, allow_renewal: true, sort_order: 0, row_version: 3, created_at: '2026-11-05T00:00:00Z',
+    prices: [
+      { id: 'a', interval: 'month', interval_count: 1, amount: 1000, status: 'active' },
+      { id: 'b', interval: 'month', interval_count: 3, amount: 2700, status: 'active' },
+      { id: 'c', interval: 'month', interval_count: 3, amount: 3000, status: 'archived' },
+    ],
+    ...over,
+  }
+}
+
+describe('productFormErrors', () => {
+  const ok = () => ({ ...emptyProductForm(), nodeId: 'n1', name: '专线', tiers: { 'month:1': '10', 'month:3': '', 'month:6': '', 'year:1': '', 'year:2': '', 'year:3': '' } })
+  it('合法', () => expect(productFormErrors(ok(), true)).toEqual({}))
+  it('创建要选节点，编辑不用', () => {
+    const f = { ...ok(), nodeId: '' }
+    expect(productFormErrors(f, true).node_id).toBeTruthy()
+    expect(productFormErrors(f, false).node_id).toBeUndefined()
+  })
+  it('名称不能空', () => expect(productFormErrors({ ...ok(), name: '  ' }, true).name).toBeTruthy())
+  it('至少开一档价格', () => expect(productFormErrors({ ...ok(), tiers: emptyProductForm().tiers }, true).prices).toBeTruthy())
+  it('价格要大于 0 且最多两位小数', () => {
+    expect(productFormErrors({ ...ok(), tiers: { ...ok().tiers, 'month:1': '0' } }, true)['price_month:1']).toBeTruthy()
+    expect(productFormErrors({ ...ok(), tiers: { ...ok().tiers, 'month:1': '1.234' } }, true)['price_month:1']).toBeTruthy()
+    expect(productFormErrors({ ...ok(), tiers: { ...ok().tiers, 'month:1': 'abc' } }, true)['price_month:1']).toBeTruthy()
+  })
+  it('排序要是整数', () => expect(productFormErrors({ ...ok(), sortOrder: '1.5' }, true).sort_order).toBeTruthy())
+})
+
+describe('productFormFrom / body', () => {
+  it('只取在售档，归档的不带', () => {
+    const f = productFormFrom(product())
+    expect(f.tiers['month:1']).toBe('10')
+    expect(f.tiers['month:3']).toBe('27')
+    expect(f.tiers['year:1']).toBe('')
+  })
+  it('创建与修改的请求体：价格是分，空档不发', () => {
+    const f = productFormFrom(product())
+    expect(createProductBody(f, 'plan1').prices).toEqual([
+      { interval: 'month', interval_count: 1, amount: 1000 },
+      { interval: 'month', interval_count: 3, amount: 2700 },
+    ])
+    const patch = patchProductBody(f, 3)
+    expect(patch.row_version).toBe(3)
+    expect(patch.prices).toHaveLength(2)
+  })
+})
+
+describe('productPriceChips / productState', () => {
+  it('在售档按月季半年年的顺序', () => expect(productPriceChips(product())).toEqual(['月付 ¥10.00', '季付 ¥27.00']))
+  it('没有在售档写未定价', () => expect(productPriceChips({ prices: [] })).toEqual(['未定价']))
+  it('状态', () => {
+    expect(productState(product()).label).toBe('在售')
+    expect(productState(product({ status: 'archived' })).label).toBe('已下架')
+    expect(productState(product({ node_live: false })).label).toBe('节点不可售')
+    expect(productState(product({ allow_new_purchase: false })).label).toBe('暂停新购')
+  })
+})
+
+describe('sellableNodes', () => {
+  it('在售商品占着的节点和退役节点不给选，下架的商品不占', () => {
+    const nodes = [
+      { id: 'n1', serving_status: 'active', allow_standalone_sale: true },
+      { id: 'n2', serving_status: 'active', allow_standalone_sale: true },
+      { id: 'n3', serving_status: 'retired', allow_standalone_sale: true },
+      { id: 'n4', serving_status: 'active', allow_standalone_sale: true },
+    ]
+    const products = [product({ node_id: 'n1' }), product({ id: 'p2', node_id: 'n4', status: 'archived' })]
+    expect(sellableNodes(nodes, products).map((n) => n.id)).toEqual(['n2', 'n4'])
+  })
+})

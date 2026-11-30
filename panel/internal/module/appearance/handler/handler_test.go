@@ -75,13 +75,9 @@ func newEngine(svc Service, admin bool, p *authn.Principal, kit route.Kit) *gin.
 	if kit.RequireAuth == nil {
 		pass := func(c *gin.Context) { c.Next() }
 		kit = route.Kit{
-			RequireAuth:  pass,
-			RecentReauth: pass,
-			Idempotency:  func(string) gin.HandlerFunc { return pass },
+			RequireAuth: pass,
+			Idempotency: func(string) gin.HandlerFunc { return pass },
 		}
-	}
-	if kit.RecentReauth == nil {
-		kit.RecentReauth = kit.RequireAuth
 	}
 	if kit.Idempotency == nil {
 		kit.Idempotency = func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } }
@@ -318,7 +314,7 @@ func TestAppearanceAnonymousThemesProtected(t *testing.T) {
 		c.Abort()
 	}
 	pass := func(c *gin.Context) { c.Next() }
-	kit := route.Kit{RequireAuth: reject, RecentReauth: pass, Idempotency: func(string) gin.HandlerFunc { return pass }}
+	kit := route.Kit{RequireAuth: reject, Idempotency: func(string) gin.HandlerFunc { return pass }}
 	f := &fakeSvc{public: service.PublicAppearance{Slots: map[string]string{}}}
 
 	gin.SetMode(gin.TestMode)

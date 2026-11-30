@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -82,12 +83,17 @@ func (l *gormZapLogger) Trace(ctx context.Context, begin time.Time, fc func() (s
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		sql, rows := fc()
 		dur := time.Since(begin)
-		plog.From(ctx).Error("sql",
+		fields := []zap.Field{
 			zap.String("sql", clipSQL(sql)),
 			zap.Int64("rows", rows),
 			zap.Int64("dur_ms", dur.Milliseconds()),
 			zap.Error(err),
-		)
+		}
+		if errs.IsCanceled(ctx, err) {
+			plog.From(ctx).Debug("sql", fields...)
+		} else {
+			plog.From(ctx).Error("sql", fields...)
+		}
 		return
 	}
 	dur := time.Since(begin)

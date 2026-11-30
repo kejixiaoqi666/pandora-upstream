@@ -7,6 +7,7 @@ import {
   accessQuery,
   accessToQuery,
   accessTone,
+  accessTooltip,
   accessUser,
   accessUserFilterLabel,
   ACTION_NAMES,
@@ -46,6 +47,8 @@ const cluster: Cluster = {
   geo: '中国 广东 移动',
   network_kind: 'mobile',
   risk: 'high',
+  registered: 3,
+  shared_egress: false,
   key: 'ab12',
   accounts: 3,
   events: 21,
@@ -104,7 +107,7 @@ describe('audit log', () => {
   })
 
   it('rejects legacy node, agent and plugin actors, accepts anonymous and rejects unknown outcomes', () => {
-    const row = { id: '1', occurred_at: '2026-09-01T00:00:00Z', actor_kind: 'anonymous', actor_email: null, action: 'node.enroll', resource_type: null, resource_id: null, api_domain: 'node', outcome: 'success', reason: null, resource_label: null, auth_context: null, source_ip: null, data: {} }
+    const row = { id: '1', request_id: null, occurred_at: '2026-09-01T00:00:00Z', actor_kind: 'anonymous', actor_email: null, action: 'node.enroll', resource_type: null, resource_id: null, api_domain: 'node', outcome: 'success', reason: null, resource_label: null, auth_context: null, source_ip: null, data: {} }
     expect(auditResponse.safeParse({ events: [row], total: 1 }).success).toBe(true)
     expect(auditResponse.safeParse({ events: [{ ...row, actor_kind: 'node' }], total: 1 }).success).toBe(false)
     expect(auditResponse.safeParse({ events: [{ ...row, actor_kind: 'agent' }], total: 1 }).success).toBe(false)
@@ -125,6 +128,7 @@ describe('audit log', () => {
     }
     expect(actionLabel('user.login_failed')).toBe('登录失败')
     expect(actionLabel('plan_version.publish')).toBe('发布套餐版本')
+    expect(actionLabel('plan.sync_subscribers')).toBe('同步老用户用量')
     expect(actionLabel('x.unknown')).toBe('x.unknown')
     for (const requiredCode of [
       'user.login',
@@ -174,6 +178,14 @@ describe('audit log', () => {
 })
 
 describe('access log', () => {
+  it('普通行的悬停不暴露完整 UA 或完整请求编号', () => {
+    const item = { category: 'subscribe' as const, occurred_at: '2026-09-25T00:00:00Z', action: 'subscription.fetch', user_agent: 'Clash/2.0 (device-example)', request_id: '018f1234-5678-7abc-8def-0123456789ab' }
+    const text = accessTooltip(item)
+    expect(text).toContain('subscription.fetch')
+    expect(text).not.toContain(item.user_agent)
+    expect(text).not.toContain(item.request_id)
+  })
+
   it('maps segments to category or outcome=error and trims the two filters', () => {
     expect(accessQuery(EMPTY_ACCESS_FILTER, 0)).toEqual({ limit: 50, offset: 0, category: undefined, outcome: undefined, ip: undefined, user: undefined })
     expect(accessQuery({ view: 'error', ip: ' 192.0.2.4 ', user: '' }, 50)).toEqual({ limit: 50, offset: 50, category: undefined, outcome: 'error', ip: '192.0.2.4', user: undefined })
@@ -190,9 +202,18 @@ describe('access log', () => {
     expect(accessOutcomeLabel({ outcome: 'failure' })).toBe('失败')
     expect(accessOutcomeLabel({ outcome: 'rate_limited' })).toBe('被限流')
     expect(accessOutcomeLabel({ outcome: 'error' })).toBe('失败')
-    expect(accessOutcomeLabel({ outcome: 'revoked' })).toBe('revoked')
+    expect(accessOutcomeLabel({ outcome: 'revoked' })).toBe('旧链接仍被拉取')
     expect(accessOutcomeLabel({ outcome: 'weird' })).toBe('weird')
     expect(accessOutcomeLabel({})).toBe('—')
+  })
+
+  it('names the blocked segment and the three dispositions guard merges in', () => {
+    expect(accessQuery({ view: 'blocked', ip: '', user: '' }, 0)).toMatchObject({ category: 'blocked', outcome: undefined })
+    expect(accessOutcomeLabel({ outcome: 'blocked' })).toBe('已拦')
+    expect(accessOutcomeLabel({ outcome: 'honeypot' })).toBe('给了假订阅')
+    expect(accessOutcomeLabel({ outcome: 'challenged' })).toBe('要求先验证')
+    expect(accessTone({ outcome: 'blocked' })).toBe('bad')
+    expect(accessTone({ outcome: 'challenged' })).toBe('warn')
   })
 
   it('puts the account in the row: email, short id, anonymous trial login or anonymous', () => {
@@ -224,9 +245,10 @@ describe('access log', () => {
   it('resolves user filter UUID to email from page items', () => {
     const uuid = '0192abcd-ef00-7000-8000-000000000000'
     const items = [
-      { category: 'login' as const, occurred_at: '2026-09-25T00:00:00Z', user_id: uuid, user_email: 'a@example.test' },
+      { category: 'login' as const, request_id: null, occurred_at: '2026-09-25T00:00:00Z', user_id: uuid, user_email: 'a@example.test' },
       {
         category: 'login' as const,
+        request_id: null,
         occurred_at: '2026-09-26T00:00:00Z',
         target_user_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
         target_user_email: 'target@example.test',
@@ -239,12 +261,13 @@ describe('access log', () => {
   })
 
   it('accepts omitempty rows, target user fields and rejects unknown categories', () => {
-    expect(accessResponse.safeParse({ items: [{ category: 'subscribe', occurred_at: '2026-09-25T00:00:00Z' }] }).success).toBe(true)
+    expect(accessResponse.safeParse({ items: [{ category: 'subscribe', request_id: null, occurred_at: '2026-09-25T00:00:00Z' }] }).success).toBe(true)
     expect(
       accessResponse.safeParse({
         items: [
           {
             category: 'login',
+            request_id: null,
             occurred_at: '2026-09-25T00:00:00Z',
             target_user_id: '0192abcd-ef00-7000-8000-000000000000',
             target_user_email: 'k.liu@example.com',
@@ -360,20 +383,24 @@ describe('degradation switches', () => {
   })
 
   it('orders switches by the dictionary order', () => {
-    const views = switchViews([row('notify.email'), row('billing.checkout'), row('auth.registration'), row('marketing.giftcard.redeem'), row('admin.writes')])
-    expect(views.map((v) => v.code)).toEqual(['auth.registration', 'billing.checkout', 'marketing.giftcard.redeem', 'admin.writes', 'notify.email'])
+    const views = switchViews([row('security.ip_intel_fetch'), row('notify.email'), row('billing.checkout'), row('auth.registration'), row('security.access_evidence'), row('marketing.giftcard.redeem'), row('admin.writes'), row('notify.defense_telegram'), row('security.device_probe'), row('release.security.insider_group'), row('release.subscription.legacy_link')])
+    // 没给行的三个发布开关按字典顺序排在最后（缺行）
+    expect(views.map((v) => v.code)).toEqual(['auth.registration', 'billing.checkout', 'marketing.giftcard.redeem', 'admin.writes', 'notify.email', 'notify.defense_telegram', 'release.security.insider_group', 'release.subscription.legacy_link', 'security.access_evidence', 'security.device_probe', 'security.ip_intel_fetch', 'release.billing.node_shop', 'release.billing.traffic_boost', 'release.billing.onchain'])
+    expect(views.filter((v) => !v.code.startsWith('release.billing.')).every((v) => v.kind === 'toggle')).toBe(true)
     expect(views.find((v) => v.code === 'notify.email')!.note).toContain('注册')
+    // 旧版订阅地址：令牌在查询串里，打开前要知道沿途日志可能记下
+    expect(views.find((v) => v.code === 'release.subscription.legacy_link')!.note).toContain('查询串')
   })
 
   it('lists missing rows by their R58 default: new switches open, registration paused', () => {
     const views = switchViews([])
     const missing = Object.fromEntries(views.filter((v) => v.kind === 'missing').map((v) => [v.code, v.degraded]))
-    expect(missing).toEqual({ 'auth.registration': true, 'billing.checkout': false, 'marketing.giftcard.redeem': false, 'admin.writes': false, 'notify.email': false })
+    expect(missing).toEqual({ 'auth.registration': true, 'billing.checkout': false, 'marketing.giftcard.redeem': false, 'admin.writes': false, 'notify.email': false, 'notify.defense_telegram': false, 'release.security.insider_group': false, 'release.subscription.legacy_link': false, 'security.access_evidence': false, 'security.device_probe': false, 'security.ip_intel_fetch': false, 'release.billing.node_shop': false, 'release.billing.traffic_boost': false, 'release.billing.onchain': false })
   })
 
   it('drops the three unwired switches from the dictionary (R102)', () => {
     for (const code of ['ops.bulk_export', 'ops.reports', 'node.autoscale']) expect(SWITCH_META[code]).toBeUndefined()
-    expect(Object.keys(SWITCH_META)).toHaveLength(5)
+    expect(Object.keys(SWITCH_META)).toHaveLength(14)
   })
 
   it('keeps unknown codes toggleable with the backend polarity', () => {

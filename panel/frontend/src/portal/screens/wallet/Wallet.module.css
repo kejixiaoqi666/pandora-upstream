@@ -13,7 +13,7 @@
 }
 
 .amtDash {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 60px;
   line-height: 1;
   margin: 12px 0 8px;

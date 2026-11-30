@@ -201,7 +201,7 @@ export function NodeECH({ node }: { node: NodeRow }) {
       <ConfirmModal
         open={rotateConfirmOpen}
         title="轮换 ECH 密钥？"
-        body="旧钥再下发 7 天，期间拿旧订阅的客户端仍能连上。需要重新验证身份。"
+        body="旧钥再下发 7 天，期间拿旧订阅的客户端仍能连上。"
         confirmLabel="确认轮换"
         onConfirm={() =>
           echPostMutation
@@ -219,7 +219,7 @@ export function NodeECH({ node }: { node: NodeRow }) {
         open={disableConfirmOpen}
         tone="danger"
         title="停用 ECH？"
-        body="立即删掉本节点全部 ECH 密钥（含过渡期内的旧钥）：拿着旧订阅的客户端会因 ECH 被拒而连不上，直到重新拉取订阅。需要重新验证身份。"
+        body="立即删掉本节点全部 ECH 密钥（含过渡期内的旧钥）：拿着旧订阅的客户端会因 ECH 被拒而连不上，直到重新拉取订阅。"
         confirmLabel="确认停用"
         onConfirm={() =>
           echDeleteMutation.mutateAsync().then(

@@ -28,6 +28,8 @@ type rosterState struct {
 	removed map[int64]time.Time
 	// confirmed 是节点确认在用的版本（Hello 报告或 UsersAck ok）；增量只在 confirmed == sent.Version 时发
 	confirmed string
+	// sentAt 只用于诊断：最近不同版本名单出队的时间；重发不清掉等待起点。
+	sentAt time.Time
 	// 因 UsersAck 失败而强制重发全量（forceFullLocked）的状态：
 	// forceWanted：有一次失败还没用全量回应；排上这个节点的任何一份全量（强制的或新版本的）都清掉它
 	// lastForced：最近一次强制重发的时刻；forceGap：下一次强制重发离 lastForced 至少隔多久（0 = 不用等），
@@ -42,6 +44,9 @@ type rosterState struct {
 // shiftSent 记下真正发出去的一版名单（全量或增量都算）：版本变了才把当前的挪成上一版，并把这次移出的 uid
 // 记进 removed（重新加回的删掉，过了 grace 的清掉）；同一版重发（如回执失败后的全量）不挪，免得把真正的上一版挤掉。
 func (st *rosterState) shiftSent(r *NodeRoster, now time.Time, grace time.Duration) {
+	if st.sent == nil || st.sent.Version != r.Version {
+		st.sentAt = now
+	}
 	if st.sent != nil && st.sent.Version != r.Version {
 		st.prevSent = st.sent
 		st.noteRemoved(st.sent, r, now, grace)
@@ -226,6 +231,13 @@ func (s *Session) HandleUsersAck(a UsersAck) {
 		return
 	}
 	if a.OK {
+		if st.sent != nil && st.sent.Version == a.Version && st.confirmed != a.Version && !st.sentAt.IsZero() {
+			s.lastUsersAckAt = s.m.now()
+			s.lastUsersAck = s.lastUsersAckAt.Sub(st.sentAt)
+			if s.lastUsersAck < 0 {
+				s.lastUsersAck = 0
+			}
+		}
 		st.confirmed = a.Version
 		st.forceGap = 0
 		st.forceWanted = false

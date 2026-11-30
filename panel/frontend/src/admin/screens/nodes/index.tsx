@@ -1,22 +1,19 @@
 import type { AdminScreenProps } from '../index'
+import { ChainTab } from './ChainTab'
 import { DETAIL_TABS, NodeDetailPage } from './NodeDetailPage'
 import { NodesTab } from './NodesTab'
 import { PoolsTab } from './PoolsTab'
 import { RoutingTab } from './RoutingTab'
-import { ServerDetailPage } from './ServerDetailPage'
-import { ServersTab } from './ServersTab'
-import { SubscriptionTab } from './SubscriptionTab'
 
+// 节点模块：节点 / 权限组 / 路由。服务器与订阅下发 11-10 起是侧栏里单独的模块（screens/servers、screens/subscription），组件仍在本目录。
 export default function Nodes({ tab, rest }: AdminScreenProps) {
   switch (tab) {
-    case 'servers':
-      return rest[0] ? <ServerDetailPage id={rest[0]} /> : <ServersTab />
     case 'pools':
       return <PoolsTab />
+    case 'chain':
+      return <ChainTab />
     case 'routing':
       return <RoutingTab rest={rest} />
-    case 'subscription':
-      return <SubscriptionTab />
     default:
       return rest[0] ? (
         <NodeDetailPage id={rest[0]} tab={DETAIL_TABS.find(([k]) => k === rest[1])?.[0] ?? 'metrics'} />

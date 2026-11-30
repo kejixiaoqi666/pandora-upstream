@@ -138,7 +138,13 @@ export function themeSwatches(t: Pick<Theme, 'tokens'>): string[] {
   return THEME_COLORS.map(([, token]) => t.tokens.light[token] ?? LIGHT_DEFAULT[token] ?? `var(${token})`)
 }
 
-/** 激活确认框：先说后果。站点名只认系统设置（site.name），不随生效主题变化，在「站点设置」里改 */
-export function activateNotice(target: Theme): string {
-  return `用户端所有用户看到的都会换成「${target.name}」，明暗两组随用户切换，正在使用的主题会被替换。站点名不随主题变化，在本页的「站点设置」里改。`
+/** 激活不再确认（第 3 批轻量化）：直接生效，toast 说清换成了哪套、能撤回到哪套。站点名只认系统设置，不随主题变 */
+export function activatedToast(target: Pick<Theme, 'name'>, previous: Pick<Theme, 'name'> | null): string {
+  const back = previous ? `；点「撤销」换回「${previous.name}」` : ''
+  return `已激活「${target.name}」，用户端刷新后生效${back}`
+}
+
+/** 撤销激活要换回的主题：激活前正在用的那一套（不是自己） */
+export function previousActive<T extends Pick<Theme, 'code' | 'is_active'>>(list: readonly T[], target: Pick<Theme, 'code'>): T | null {
+  return list.find((t) => t.is_active && t.code !== target.code) ?? null
 }

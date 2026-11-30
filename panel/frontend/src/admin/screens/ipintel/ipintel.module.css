@@ -1,0 +1,583 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.faint {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+/* 原因与来源类型的配色：图形与图例共用 --c */
+[data-cat='scan'] {
+  --c: var(--danger);
+}
+[data-cat='probe'] {
+  --c: var(--warn);
+}
+[data-cat='auth'] {
+  --c: var(--info);
+}
+[data-cat='datacenter'] {
+  --c: var(--brand);
+}
+[data-cat='persistent'] {
+  --c: var(--text-2);
+}
+[data-cat='manual'] {
+  --c: var(--ok);
+}
+[data-cat='other'] {
+  --c: var(--border-hover);
+}
+[data-cat='policy'] {
+  --c: var(--brand-line);
+}
+[data-cat='scanner'] {
+  --c: var(--danger);
+}
+[data-cat='tor'] {
+  --c: var(--info);
+}
+[data-cat='isp'] {
+  --c: var(--text-3);
+}
+[data-cat='mobile'] {
+  --c: var(--brand);
+}
+[data-cat='education'] {
+  --c: var(--ok);
+}
+[data-cat='private'] {
+  --c: var(--border-strong);
+}
+[data-cat='unknown'] {
+  --c: var(--border-hover);
+}
+[data-cat='bar'] {
+  --c: var(--brand);
+}
+
+/* 六列网格：第一行趋势、排行各占三列；第二行原因、时长、来源网络各占两列（窄一点的屏幕上来源网络独占一行） */
+.charts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-12);
+  align-items: stretch;
+}
+
+.charts > :nth-child(1),
+.charts > :nth-child(2) {
+  grid-column: span 3;
+}
+
+.charts > :nth-child(n + 3) {
+  grid-column: span 2;
+}
+
+@media (max-width: 1199px) {
+  .charts > :nth-child(3),
+  .charts > :nth-child(4) {
+    grid-column: span 3;
+  }
+
+  .charts > :nth-child(5) {
+    grid-column: span 6;
+  }
+}
+
+@media (max-width: 959px) {
+  .charts > :nth-child(n) {
+    grid-column: span 6;
+  }
+}
+
+/* 趋势：堆叠柱 */
+.cols {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: 196px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* 每天一根圆角柱，各原因段自下而上叠；柱子悬停时其余淡出 */
+.col {
+  flex: 1;
+  min-width: 2px;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-start;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 4px 4px 1px 1px;
+  transition: opacity 0.18s ease;
+}
+
+.cols:hover .col:not(:hover) {
+  opacity: 0.55;
+}
+
+.seg {
+  display: block;
+  background: var(--c);
+  opacity: 0.88;
+  min-height: 2px;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-4);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-12);
+  margin-top: var(--space-8);
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--c);
+  flex: none;
+}
+
+/* 薄条列表：原因占比与时长分布；整行可点 */
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.barRow {
+  display: grid;
+  grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.barRow {
+  cursor: pointer;
+}
+
+button.barRow:hover {
+  background: var(--surface-2);
+}
+
+button.barRow[aria-pressed='true'] {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.barName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-caption);
+}
+
+.barTrack {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--c);
+}
+
+.barNum {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+}
+
+.sep {
+  margin: var(--space-4) 0;
+  border: 0;
+  border-top: 1px dashed var(--border);
+}
+
+/* 来源类型：环 + 图例 */
+.donutWrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  flex-wrap: wrap;
+}
+
+.donut {
+  width: 132px;
+  height: 196px;
+  flex: none;
+}
+
+.donutRing {
+  fill: none;
+  stroke: var(--surface-3);
+  stroke-width: 6;
+}
+
+.donutArc {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 6;
+  cursor: pointer;
+}
+
+.donutArc[data-on='false'] {
+  opacity: 0.35;
+}
+
+.donutNum {
+  font-size: 7px;
+  font-weight: 600;
+  fill: var(--text);
+}
+
+.donutSub {
+  font-size: 3px;
+  fill: var(--text-3);
+}
+
+.kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 140px;
+}
+
+.kindRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-caption);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kindRow:hover {
+  background: var(--surface-2);
+}
+
+.kindRow[aria-pressed='true'] {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.kindNum {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+/* 档案表上方：页签 + 搜索 + 排序 + 已选的图表过滤 */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-bottom: 1px solid var(--border);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--brand-line);
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+
+.cellSrc {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ip {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.owner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+
+.from {
+  padding: 0 6px;
+  border-radius: var(--radius-tag);
+  background: var(--surface-3);
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sub2 {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.spark {
+  display: block;
+  width: 96px;
+  height: 22px;
+}
+
+.sparkBar {
+  fill: var(--brand);
+}
+
+.sparkNone {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+/* 柔和感：更松的间距、更细的条、悬停与筛选的缓动 */
+.stack {
+  gap: var(--space-16);
+}
+
+.charts {
+  gap: var(--space-16);
+}
+
+.barTrack {
+  height: 6px;
+}
+
+.barFill {
+  opacity: 0.9;
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.barRow,
+.kindRow {
+  padding: 6px 8px;
+  transition: background-color 0.15s ease;
+}
+
+.donutArc {
+  stroke-width: 5;
+  transition: opacity 0.2s ease;
+}
+
+.donutArc:hover {
+  opacity: 1;
+  stroke-width: 6;
+}
+
+.filters {
+  padding: var(--space-16);
+}
+
+.chip {
+  height: 26px;
+  padding: 0 10px;
+  transition: background-color 0.15s ease;
+}
+
+.cellSrc {
+  gap: 4px;
+  padding: 6px 0;
+}
+
+.acts {
+  gap: 6px;
+}
+
+.sub2 {
+  margin-top: 4px;
+}
+
+/* 排行：序号、来源、条、数字；整行可点 */
+.rank {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  /* 排行占图表区右上格，十行太高会把左边趋势图撑出大片空白，超出的在卡片里滚动 */
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.rankRow {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1.6fr) minmax(80px, 1fr) 88px;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.rankRow:hover {
+  background: var(--surface-2);
+}
+
+.rankNo {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+@media (max-width: 639px) {
+  .rankRow {
+    grid-template-columns: 20px minmax(0, 1fr) 72px;
+  }
+  .rankRow .barTrack {
+    display: none;
+  }
+}
+
+/* 详情抽屉 */
+.drawerBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--space-8);
+  font-size: 14px;
+}
+
+.k {
+  color: var(--text-3);
+}
+
+.v {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dailyBars {
+  display: block;
+  width: 100%;
+  height: 72px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .col,
+  .barFill,
+  .barRow,
+  .rankRow,
+  .kindRow,
+  .donutArc,
+  .chip {
+    transition: none;
+  }
+}

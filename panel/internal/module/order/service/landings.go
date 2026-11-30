@@ -84,7 +84,7 @@ func (s *Service) Landings(ctx context.Context, planID uuid.UUID) (Landings, err
 					Mode:           LandingStack,
 					SubscriptionID: &subID,
 				})
-			} else if op.Plan.AllowRenewal && op.Plan.Status != catalogsvc.PlanArchived {
+			} else if op.Plan.AllowRenewal {
 				sameOpts = append(sameOpts, Landing{
 					Mode:           LandingRenew,
 					SubscriptionID: &subID,

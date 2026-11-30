@@ -108,6 +108,19 @@ describe('loginFailure', () => {
     })
   })
 
+  // 人机验证没过是 422 + fields.captcha：挂在验证部件下面，不当成口令错（不出现在密码框上）
+  it('maps 422 with fields.captcha to captcha only', () => {
+    const err = new ApiError({
+      status: 422,
+      code: 'validation_failed',
+      message: '参数错误',
+      fields: { captcha: '人机验证未通过，请重试' },
+    })
+    expect(loginFailure(err)).toEqual({
+      captcha: '人机验证未通过，请重试',
+    })
+  })
+
   it('maps 422 without email or password fields to form error', () => {
     const err = new ApiError({
       status: 422,
@@ -158,6 +171,7 @@ describe('hasLoginErrors', () => {
     expect(hasLoginErrors({ email: 'err' })).toBe(true)
     expect(hasLoginErrors({ password: 'err' })).toBe(true)
     expect(hasLoginErrors({ form: 'err' })).toBe(true)
+    expect(hasLoginErrors({ captcha: 'err' })).toBe(true)
     expect(hasLoginErrors({ email: '', password: '' })).toBe(false)
   })
 })

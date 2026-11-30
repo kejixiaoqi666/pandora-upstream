@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"github.com/aegispanel/nodeapi/protocols"
 	"sort"
 	"strings"
 )
@@ -19,21 +20,21 @@ var sensitiveProtocolKey = map[string]struct{}{
 	"obfs_password": {}, "obfs-password": {},
 	// mKCP 加密掩码的口令：schema 早就把它标成敏感，这张表漏了，读接口曾明文回显
 	"mask_password": {},
+	// DNS-01 的托管商凭据：整个对象（变量名到值）都是秘密，读接口整键抹掉，PATCH 缺席时从旧值补回
+	"dns_env": {},
 }
 
 // schemaVersion 是唯一能进下发路径的协议 schema 版本。
 const schemaVersion = 1
 
-// stableTypes 是可下发的稳定协议名单，与 pdnd kernel/capabilities.go、stableSchemas 的
-// 稳定项三份完全相同（pdnd/release/check_native_panel_parity.py 按这个字面写法读，别改声明方式）。
-var stableTypes = [...]string{
-	"anytls", "http", "hysteria2", "juicity", "mieru", "naive", "shadowsocks", "shadowtls", "socks", "trojan", "tuic", "vless", "vmess",
-}
+// stableTypes 是可下发的稳定协议名单，来自 nodeapi/protocols 的协议描述（节点端的能力矩阵读同一份）；
+// stableSchemas 的每一项必须在名单里、名单里的每个协议必须有 schema（schema_test.go 检查）。
+var stableTypes = protocols.Names()
 
 // stableSchemas 是全部稳定协议的 schema，按 node_type 排序。每项开头必须保持
-// NodeType、Version: 1、Status: "stable" 依次写在同一个字面量里：对齐门按正则读这个文件。
+// NodeType、Version: 1、Status: "stable" 依次写在同一个字面量里（schema_test.go 的名单核对按 Schema 值读，不依赖字面写法）。
 func stableSchemas() []Schema {
-	streamNetworks := []string{"tcp", "ws", "httpupgrade", "grpc", "xhttp", "xhttp-h3", "mkcp"}
+	streamNetworks := []string{"tcp", "ws", "httpupgrade", "grpc", "h2", "xhttp", "xhttp-h3", "mkcp"}
 	// 字段名跟 xboard：传输参数收在 network_settings 里，uTLS 指纹叫 utls。
 	// 内核那边仍然是扁平的 path / host / grpc_service_name / fingerprint，
 	// 翻译在 toKernelConfig（kernel_config.go）。
@@ -82,36 +83,41 @@ func stableSchemas() []Schema {
 		{NodeType: "hysteria2", Version: 1, Status: "stable",
 			Required: []string{"cert_mode", "cert_path", "key_path"},
 			AllowedProperties: []string{"network", "cert_mode", "cert_path", "key_path",
-				"obfs.type", "obfs.password", "bandwidth.up", "bandwidth.down", "udp_timeout",
+				"obfs.type", "obfs.password", "ignore_client_bandwidth", "bandwidth.up", "bandwidth.down", "udp_timeout",
+				"hop_ports", "hop_interval",
+				"bandwidth_cap_mbps", "adaptive_brutal", "hy3_caps",
 				"tls_settings.server_name", "tls_settings.allow_insecure"},
-			Enums: map[string][]string{"network": {"udp"}, "cert_mode": {"acme", "file"}, "obfs.type": {"salamander"}},
+			Enums: map[string][]string{"network": {"udp"}, "cert_mode": {"self", "acme", "file"}, "obfs.type": {"salamander", "obfs2"}},
 			PropertyTypes: map[string]string{
-				"bandwidth.up": "number", "bandwidth.down": "number",
+				"ignore_client_bandwidth": "boolean",
+				"adaptive_brutal":         "boolean",
+				"bandwidth_cap_mbps":      "number",
+				"bandwidth.up":            "number", "bandwidth.down": "number",
 				"tls_settings.allow_insecure": "boolean"},
 			SensitiveProperties: []string{"obfs.password"},
 			Hints:               withCertModeHints(nil)},
 		{NodeType: "juicity", Version: 1, Status: "stable",
 			Required:          []string{"cert_mode", "cert_path", "key_path"},
 			AllowedProperties: []string{"network", "cert_mode", "cert_path", "key_path", "congestion_control"},
-			Enums:             map[string][]string{"network": {"udp"}, "cert_mode": {"acme", "file"}, "congestion_control": {"cubic", "new_reno", "bbr"}},
+			Enums:             map[string][]string{"network": {"udp"}, "cert_mode": {"self", "acme", "file"}, "congestion_control": {"cubic", "new_reno", "bbr"}},
 			Hints:             withCertModeHints(nil)},
 		{NodeType: "socks", Version: 1, Status: "stable",
 			Required:          []string{"cert_mode"},
 			AllowedProperties: []string{"network", "tls", "cert_mode", "cert_path", "key_path", "security"},
-			Enums:             map[string][]string{"network": {"tcp", "udp"}, "cert_mode": {"acme", "file"}, "security": {"none"}},
+			Enums:             map[string][]string{"network": {"tcp", "udp"}, "cert_mode": {"self", "acme", "file"}, "security": {"none"}},
 			PropertyTypes:     map[string]string{"tls": "boolean"},
 			Hints:             withCertModeHints(nil)},
 		{NodeType: "http", Version: 1, Status: "stable",
 			Required:          []string{"cert_mode"},
 			AllowedProperties: []string{"network", "tls", "cert_mode", "cert_path", "key_path", "security"},
-			Enums:             map[string][]string{"network": {"tcp"}, "cert_mode": {"acme", "file"}, "security": {"none"}},
+			Enums:             map[string][]string{"network": {"tcp"}, "cert_mode": {"self", "acme", "file"}, "security": {"none"}},
 			PropertyTypes:     map[string]string{"tls": "boolean"},
 			Hints:             withCertModeHints(nil)},
 		{NodeType: "naive", Version: 1, Status: "stable",
 			Required: []string{"tls", "cert_mode", "cert_path", "key_path"},
 			AllowedProperties: []string{"network", "tls", "cert_mode", "cert_path", "key_path", "security",
 				"tls_settings.server_name", "tls_settings.allow_insecure", "fallback"},
-			Enums:         map[string][]string{"network": {"tcp"}, "cert_mode": {"acme", "file"}, "security": {"none"}},
+			Enums:         map[string][]string{"network": {"tcp"}, "cert_mode": {"self", "acme", "file"}, "security": {"none"}},
 			PropertyTypes: map[string]string{"tls": "boolean", "tls_settings.allow_insecure": "boolean"},
 			Hints:         withCertModeHints(map[string]string{"fallback": fallbackHint})},
 		// xboard 的 transport 是大写的 TCP / UDP，内核要小写，
@@ -132,18 +138,28 @@ func stableSchemas() []Schema {
 			Required: []string{"cert_mode", "cert_path", "key_path"},
 			AllowedProperties: []string{"network", "cert_mode", "cert_path", "key_path", "congestion_control", "auth_timeout", "heartbeat", "udp_timeout", "zero_rtt",
 				"tls_settings.server_name", "tls_settings.allow_insecure"},
-			Enums:         map[string][]string{"network": {"udp"}, "cert_mode": {"acme", "file"}, "congestion_control": {"cubic", "new_reno", "bbr"}},
+			Enums:         map[string][]string{"network": {"udp"}, "cert_mode": {"self", "acme", "file"}, "congestion_control": {"cubic", "new_reno", "bbr"}},
 			PropertyTypes: map[string]string{"zero_rtt": "boolean", "tls_settings.allow_insecure": "boolean"},
 			Hints:         withCertModeHints(nil)},
 		// AnyTLS 证书必填：没证书时节点端以明文起，而所有客户端都强制 TLS，
 		// 存得进去却谁都连不上（校验在 validate.go:requireAnyTLSCertificate）。
+		//
+		// 也可以选 security=reality：握手借用真实站点，服务端只要 x25519 私钥，不要证书。
+		// 为不动存量节点里的布尔 tls，这里没有照 vless / trojan 改成 0/1/2 三态，而是另开一个
+		// security 选项（缺省 = 证书 TLS）。
 		{NodeType: "anytls", Version: 1, Status: "stable",
 			Required: []string{"cert_mode", "cert_path", "key_path"},
 			AllowedProperties: []string{"network", "tls", "cert_mode", "cert_path", "key_path", "padding_scheme",
-				"tls_settings.server_name", "tls_settings.allow_insecure", "utls", "fallback"},
-			Enums:         map[string][]string{"network": {"tcp"}, "cert_mode": {"acme", "file"}, "utls": append([]string(nil), utlsFingerprints...)},
-			PropertyTypes: map[string]string{"tls": "boolean", "padding_scheme": "json", "tls_settings.allow_insecure": "boolean"},
-			Hints:         withCertModeHints(map[string]string{"fallback": fallbackHint, "utls": utlsHint})},
+				"tls_settings.server_name", "tls_settings.allow_insecure", "utls", "fallback",
+				"security", "reality_settings.dest", "reality_settings.server_name",
+				"reality_settings.private_key", "reality_settings.public_key", "reality_settings.short_id"},
+			Enums: map[string][]string{"network": {"tcp"}, "cert_mode": {"self", "acme", "file"}, "utls": append([]string(nil), utlsFingerprints...),
+				"security": {"reality"}},
+			PropertyTypes: map[string]string{"tls": "boolean", "padding_scheme": "json", "tls_settings.allow_insecure": "boolean",
+				"reality_settings.server_name": "list", "reality_settings.short_id": "list"},
+			SensitiveProperties: []string{"private_key"},
+			Hints: withCertModeHints(withRealityHints(map[string]string{"fallback": fallbackHint, "utls": utlsHint,
+				"security": "缺省是证书 TLS（要证书）；选 REALITY 则不要证书，客户端需 sing-box 内核（mihomo 的 AnyTLS 暂无 REALITY）。"}))},
 		{NodeType: "trojan", Version: 1, Status: "stable",
 			// Trojan 的管理端形状与 vless/vmess 保持一致：REALITY 参数收进
 			// reality_settings，传输参数收进 network_settings，uTLS 指纹叫 utls。
@@ -168,9 +184,9 @@ func stableSchemas() []Schema {
 				"mtu", "tti", "uplink_capacity", "downlink_capacity", "congestion",
 				"read_buffer_size", "write_buffer_size", "mask", "mask_password"},
 			Enums: map[string][]string{
-				"network":   {"tcp", "ws", "httpupgrade", "grpc", "mkcp"},
+				"network":   {"tcp", "ws", "httpupgrade", "grpc", "h2", "mkcp"},
 				"tls":       {"1", "2"},
-				"cert_mode": {"acme", "file"},
+				"cert_mode": {"self", "acme", "file"},
 				"utls":      append([]string(nil), utlsFingerprints...),
 			},
 			PropertyTypes: map[string]string{"tls": "number", "tls_settings.allow_insecure": "boolean",
@@ -189,14 +205,14 @@ func stableSchemas() []Schema {
 				"reality_settings.private_key", "reality_settings.public_key",
 				"reality_settings.short_id", "flow",
 				// 认证失败的回落目标；pdnd 只在 tcp 承载（REALITY / TLS / 明文）上读。
-				"fallback"),
+				"fallback",
+				// 普通 TLS（tls=1）的证书来源与给客户端的 SNI、跳过证书校验，同 Trojan。
+				"cert_mode", "tls_settings.server_name", "tls_settings.allow_insecure"),
 			Enums: map[string][]string{
 				"network": append([]string(nil), streamNetworks...),
-				// xboard 的三态。1（普通 TLS）暂时不给选：vless / vmess 的普通 TLS 还没开放
-				// （校验器回 plainTLSNotYetMessage），放出来只会让人填完保存失败。
-				// 面板不签发节点证书，要开得先让这两个协议像 trojan 一样收 file 模式的
-				// cert_path / key_path（docs/node-certificates.md），校验、翻译、渲染一起放开。
-				"tls":                   {"0", "2"},
+				// xboard 的三态：0 不加密、1 普通 TLS（要证书，来源同 Trojan）、2 REALITY。
+				"tls":                   {"0", "1", "2"},
+				"cert_mode":             {"self", "acme", "file"},
 				"flow":                  append([]string(nil), vlessFlows...),
 				"utls":                  append([]string(nil), utlsFingerprints...),
 				"mode":                  {"auto", "packet-up", "stream-up", "stream-one", "stream-down"},
@@ -205,24 +221,24 @@ func stableSchemas() []Schema {
 				"uplink_data_placement": {"body", "query", "header", "cookie"},
 				"uplink_http_method":    {"GET", "POST"},
 			},
-			PropertyTypes: withRealityListTypes(cloneStringMap(streamPropertyTypes)),
+			PropertyTypes: withTLSSettingsTypes(withRealityListTypes(cloneStringMap(streamPropertyTypes))),
 			// private_key 会被 Redact 从读接口里抹掉，
 			// 后台只能写不能回显 —— 和其它密钥一个待遇。
 			SensitiveProperties: []string{"private_key", "mask_password"},
-			Hints: withCertHints(withRealityHints(map[string]string{
-				"flow":     "REALITY + tcp 时用 xtls-rprx-vision（默认）；其它传输必须留空。",
+			Hints: withCertModeHints(withRealityHints(map[string]string{
+				"flow":     "REALITY + tcp 时用 xtls-rprx-vision（默认）；普通 TLS + tcp 也可用；其它传输必须留空。",
 				"utls":     utlsHint,
 				"fallback": fallbackHint + "只在 tcp 传输上生效。",
 			}))},
 		{NodeType: "vmess", Version: 1, Status: "stable",
 			AllowedProperties: append([]string(nil), append(streamProperties,
-				"security")...),
+				"security", "cert_mode", "tls_settings.server_name", "tls_settings.allow_insecure")...),
 			Enums: map[string][]string{
 				"network": append([]string(nil), streamNetworks...),
-				// VMess 不支持 REALITY，所以只有 0 一个可选值。留着这个下拉
-				// 而不是把字段藏掉：藏掉之后照 xboard 教程填的人会以为漏了
-				// 什么，摆在那里显示只有一个选项，一眼就知道是不支持。
-				"tls":                   {"0"},
+				// VMess 不支持 REALITY，所以只有 0（不加密）与 1（普通 TLS）。没有 2 的下拉项：
+				// 选了 2 只会换来「REALITY 目前只支持 vless」。
+				"tls":                   {"0", "1"},
+				"cert_mode":             {"self", "acme", "file"},
 				"utls":                  append([]string(nil), utlsFingerprints...),
 				"security":              {"none", "zero", "aes-128-gcm", "chacha20-poly1305", "auto"},
 				"mode":                  {"auto", "packet-up", "stream-up", "stream-one", "stream-down"},
@@ -231,11 +247,20 @@ func stableSchemas() []Schema {
 				"uplink_data_placement": {"body", "query", "header", "cookie"},
 				"uplink_http_method":    {"GET", "POST"},
 			},
-			PropertyTypes: cloneStringMap(streamPropertyTypes),
-			Hints: withCertHints(map[string]string{
-				"network": "VMess 不能开 TLS：建议用 ws / httpupgrade / grpc / xhttp 并套 CDN 或 TLS 反代；裸 tcp 能保存，但特征明显、容易被识别封锁。",
+			PropertyTypes: withTLSSettingsTypes(cloneStringMap(streamPropertyTypes)),
+			Hints: withCertModeHints(map[string]string{
+				"network": "VMess 不开 TLS 时：建议用 ws / httpupgrade / grpc / xhttp 并套 CDN 或 TLS 反代；裸 tcp 能保存，但特征明显、容易被识别封锁。选 1 · 普通 TLS 后由节点自己带证书。",
 			}),
 		},
+	}
+	for _, s := range out {
+		if s.NodeType == "hysteria2" {
+			out = append(out, newProtocolSchemas(s)...)
+			break
+		}
+	}
+	for i := range out {
+		out[i] = withClientParams(withDNSChallenge(out[i]))
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].NodeType < out[b].NodeType })
 	return out

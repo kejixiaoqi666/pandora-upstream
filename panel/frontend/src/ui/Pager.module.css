@@ -12,3 +12,23 @@
   padding: 0;
   margin-left: auto;
 }
+
+/* 带跳页或条数选择时控件多，窄屏换行而不是挤出去 */
+.wrap {
+  flex-wrap: wrap;
+}
+
+.sizeField {
+  width: 112px;
+}
+
+.jump {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0;
+}
+
+.jumpField {
+  width: 72px;
+}

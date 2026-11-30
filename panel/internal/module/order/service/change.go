@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
@@ -96,7 +97,7 @@ func (s *Service) changeSourcesFor(ctx context.Context, userID, planID uuid.UUID
 		}
 		srcs = append(srcs, basisSource{Sub: sum.Subscription, Kind: sum.PlanKind, Quotas: sum.Quotas})
 	}
-	bases, err := s.loadBases(ctx, srcs)
+	bases, err := s.loadChangeBases(ctx, srcs)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +131,7 @@ func quoteChangeLines(ctx context.Context, s *Service, userID uuid.UUID, in Quot
 		if hasPlan && *in.PlanID == sub.PlanID {
 			return nil, ErrPlanChangeSamePlan
 		}
-		basis, err := s.loadBasis(ctx, sub)
+		basis, err := s.loadChangeBasis(ctx, sub)
 		if err != nil {
 			return nil, err
 		}
@@ -186,6 +187,16 @@ func quoteChangeLines(ctx context.Context, s *Service, userID uuid.UUID, in Quot
 					return nil, err
 				}
 				q.Discount, q.CouponCode, q.CouponError = disc, cc, ce
+				if src.basis.Estimated {
+					detail.Estimated = true
+					detail.Worth = q.Credit
+					// 超出新价的部分折成天数加到新周期末（建单与履约同口径，见 checkout.go）
+					if limit := decimal.Max(q.Subtotal.Sub(q.Discount), decimal.Zero); q.Credit.GreaterThan(limit) {
+						q.ExtendDays = estimatedExtendDays(q.Credit.Sub(limit), q.Subtotal, p.BillingInterval, p.IntervalCount, now)
+						end = end.AddDate(0, 0, q.ExtendDays)
+					}
+				}
+				q.Credit = capEstimatedCredit(src.basis, q.Credit, q.Subtotal, q.Discount)
 				q.Total = OrderTotal(q.Subtotal, q.Discount, q.Credit)
 				q.Refund = planChangeRefund(q.Credit, q.Subtotal, q.Discount)
 				out = append(out, q)
@@ -232,7 +243,7 @@ func (s *Service) placeChange(ctx context.Context, d changeDraft) (Created, mode
 	if err != nil {
 		return Created{}, model.Order{}, err
 	}
-	basis, err := s.loadBasis(ctx, d.Sub)
+	basis, err := s.loadChangeBasis(ctx, d.Sub)
 	if err != nil {
 		return Created{}, model.Order{}, err
 	}
@@ -260,6 +271,7 @@ func (s *Service) placeChange(ctx context.Context, d changeDraft) (Created, mode
 		Item:            item,
 		Checkout:        d.Checkout,
 		ProrationCredit: credit,
+		CapCredit:       basis.Estimated,
 		AllowWaive:      d.Manual == nil,
 		Manual:          d.Manual,
 		Actor:           d.Actor,

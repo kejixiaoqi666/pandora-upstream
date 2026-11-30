@@ -21,6 +21,8 @@
   --h-control: 50px;
   --h-control-sm: 38px;
   --h-control-xs: 32px;
+  /* 按钮看不见的最小点击高度：门户不另垫 */
+  --hit-min: 0px;
   /* 按钮 22 / 输入框 12 的水平内边距；实心按钮再加 2（样稿 v5：主按钮 0 24） */
   --pad-button: 22px;
   --pad-input: 12px;
@@ -41,7 +43,7 @@
   --label-size: var(--fs-caption);
   --label-color: var(--text-2);
   --label-weight: var(--fw-regular);
-  /* 门户正文用系统字体（样稿 v5）；数字与档位名另用 --font-display / --font-serif */
+  /* 门户正文用系统字体（样稿 v5）；大号数字、金额、档位名也用它（展示字体 11-09 已删） */
   --font-ui: var(--font-system);
   /* --- 按钮、弹窗、分段控件与页面底（样稿 v5） ----------------------------- */
   --button-weight: var(--fw-semibold);
@@ -88,6 +90,7 @@
   --tag-pad: 2px 8px;
   --tag-font-size: var(--fs-caption);
   --tag-weight: var(--fw-regular);
+  --tag-dot: 0px;
   --button-danger-bg: var(--danger);
   --button-danger-color: var(--on-danger);
   --button-danger-border: transparent;
@@ -95,34 +98,36 @@
 }
 
 /* ===========================================================================
- * 后台：Vercel 式黑白灰（样稿 v4）。主按钮墨色，蓝色只给链接、焦点圈与进行中
+ * 后台：深蓝品牌色（样稿 v5）。主按钮、链接、焦点圈都是 --brand，进行中用 --info
  * ========================================================================= */
 :root[data-app='admin'] {
   --accent: var(--brand);
   --accent-hover: var(--brand-hover);
   --on-accent: var(--on-brand);
-  /* 聚焦没有外圈，键盘焦点圈用 --info 蓝 */
+  /* 聚焦没有外圈，键盘焦点圈用品牌色 */
   --focus-halo: transparent;
-  --focus-ring: var(--info);
-  /* 文字链接：蓝色，不带下划线 */
-  --link: var(--info);
-  --link-hover: var(--info);
+  --focus-ring: var(--accent);
+  /* 文字链接：品牌色，不带下划线 */
+  --link: var(--accent);
+  --link-hover: var(--brand-ink);
   --link-decoration: none;
   --link-underline: transparent;
   --link-hover-decoration: none;
 
   --body-size: var(--fs-body);
   --body-leading: var(--lh-body-sm);
-  /* 控件高度：默认 32，工具栏与表格内 28，紧凑 24 */
-  --h-control: 32px;
+  /* 控件高度：默认 34，工具栏与表格内 28，紧凑 24 */
+  --h-control: 34px;
   --h-control-sm: 28px;
   --h-control-xs: 24px;
+  /* 按钮看不见的最小点击高度：鼠标设备不垫，触屏设备在下面的媒体规则里垫到 44（外观不变） */
+  --hit-min: 0px;
   /* 主按钮 0 12，输入框 0 10 */
   --pad-button: 12px;
   --pad-input: 10px;
-  /* 弹窗按钮：后台 32 */
-  --h-dialog-action: 32px;
-  /* 墨色底上的圆钮用白 */
+  /* 弹窗按钮：后台 34 */
+  --h-dialog-action: 34px;
+  /* 品牌色底上的圆钮用白 */
   --switch-knob-on: #fff;
   --radius-control: var(--radius-sm);
   --radius-card: var(--radius-lg);
@@ -154,7 +159,7 @@
   --button-hover-filter: none;
   --button-press: none;
   --control-border-color: var(--border-strong);
-  --dialog-radius: var(--radius-card);
+  --dialog-radius: var(--radius-xl);
   --dialog-title-size: 16px;
   --dialog-backdrop-filter: none;
   --dialog-action-flex: 0 1 auto;
@@ -169,124 +174,135 @@
   --segment-font-size: 12.5px;
   --segment-on-weight: var(--fw-medium);
   --segment-bg-sm: var(--bg);
-  --segment-h-sm: 22px;
+  --segment-h-sm: 28px;
   --segment-option-pad-sm: 8px;
   --segment-font-size-sm: var(--fs-caption);
   --page-bg: var(--bg);
 
   /* --- 12 个新角色键（与 design-tokens.ts 的 ROLE_TOKENS 末尾同源） --- */
-  --control-focus-border: var(--text-3);
+  --control-focus-border: var(--accent);
   --switch-on: var(--ok);
   --switch-w: 30px;
-  --segment-on-bg: var(--surface-3);
-  --tag-h: 18px;
-  --tag-pad: 0 6px;
-  --tag-font-size: 11.5px;
+  --segment-on-bg: var(--surface);
+  --tag-h: 22px;
+  --tag-pad: 0 8px;
+  --tag-font-size: var(--fs-caption);
   --tag-weight: var(--fw-medium);
-  --button-danger-bg: var(--surface);
-  --button-danger-color: var(--danger);
-  --button-danger-border: var(--danger-line);
-  --button-danger-hover-bg: var(--danger-soft);
+  --tag-dot: 6px;
+  /* 危险按钮红底白字（样稿 .danger），悬停压深一档 */
+  --button-danger-bg: var(--danger);
+  --button-danger-color: var(--on-danger);
+  --button-danger-border: transparent;
+  --button-danger-hover-bg: color-mix(in srgb, var(--danger) 86%, var(--shade));
+}
+
+/* 后台触屏设备（手机、平板）：按钮外观不变，看不见的点击区垫到 44 高（ui/Button.module.css 的 ::before） */
+@media (pointer: coarse) {
+  :root[data-app='admin'] {
+    --hit-min: 44px;
+  }
 }
 
 /* ===========================================================================
- * 后台调色与圆角（样稿 v4：Vercel 式黑白灰，管理后台样稿的令牌）
- * 后台没有品牌色：--brand 系是墨色（与主按钮同色），蓝色用 --info（链接、
- * 焦点圈、进行中）。
- * 卡片（--surface）比页面（--bg）浅一档；悬停 --surface-2、选中 --surface-3；
+ * 后台调色与圆角（样稿 v5 `dev/prototype/admin-v5.html`：深蓝品牌色）
+ * 品牌色 --brand #2b4ea2 给主按钮、链接、焦点圈、侧栏当前项的图标与字；
+ * --brand-soft 是当前项与选中行的底。状态色一套（正常绿 / 注意琥珀 / 危险红 /
+ * 进行中蓝）给圆点、标签、横幅、按钮，同一语义同一色。
+ * 三层表面：页面 --bg 冷灰、卡片 --surface 白、悬停 --surface-2、选中 --surface-3；
  * 线三档 --border / --border-strong / --border-hover。
- * 浅色 --text-3 用 #737373（样稿的 #8f8f8f 白底对比度只有 3.3:1，小字不够），
- * 深色用 #8f8f8f。
- * 浮层阴影 --shadow 自带 1px 描边圈，浮层不再另画边框。
+ * 浅色 --text-3 用 #6b7488（样稿的 #8a93a8 白底对比度只有 3.4:1，小字不够）。
+ * 浮层阴影 --shadow 自带 1px 描边圈（样稿 --pop），浮层不再另画边框；
+ * 卡片的细线阴影写在 Card.module.css。
+ * 深色组是样稿没画的，按同一色相自配：底 #0f131c，品牌色提亮到 #7a9bea。
  * 选择器仍用 html[...]：压过 tokens.css 的 :root；深色块
  * html[data-app='admin'][data-theme='dark'] 又压过 :root[data-theme='dark']。
  * 值与 design-tokens.ts 的 ADMIN_OVERRIDES / ADMIN_RADIUS 同源
  * （tests/tokens.test.ts 核对）。
  * ========================================================================= */
 html[data-app='admin'] {
-  --bg: #fafafa;
+  --bg: #f3f5f9;
   --surface: #fff;
-  --surface-2: #f4f4f4;
-  --surface-3: #ebebeb;
-  --border: #ebebeb;
-  --border-strong: #e0e0e0;
-  --border-hover: #c9c9c9;
-  --text: #171717;
-  --text-2: #666;
-  --text-3: #737373;
-  --brand: #171717;
-  --brand-hover: #383838;
-  --brand-ink: #171717;
-  --brand-soft: #ebebeb;
-  --brand-tint: #f4f4f4;
+  --surface-2: #f1f4f9;
+  --surface-3: #e8edf6;
+  --border: #e6e9f0;
+  --border-strong: #d6dbe6;
+  --border-hover: #b9c1d1;
+  --text: #141a2b;
+  --text-2: #5b6478;
+  --text-3: #6b7488;
+  --brand: #2b4ea2;
+  --brand-hover: #244289;
+  --brand-ink: #1f3a7a;
+  --brand-soft: #e7edfb;
+  --brand-tint: #f2f5fc;
   --on-brand: #fff;
-  --brand-deep: #171717;
-  --brand-line: #c9c9c9;
-  --ok: #1a8a4f;
-  --ok-soft: #e8f7ee;
-  --ok-line: #b8e6cb;
-  --warn: #a35200;
-  --warn-soft: #fff4d6;
-  --warn-line: #f5d9a3;
-  --danger: #d93036;
-  --danger-soft: #fff0f0;
-  --danger-line: #f7c5c7;
-  --danger-tint: #fff7f7;
-  --info: #0070f3;
-  --info-soft: #ebf4ff;
-  --info-line: #c2dcfc;
+  --brand-deep: #1f3a7a;
+  --brand-line: #b7c6ea;
+  --ok: #15803d;
+  --ok-soft: #e5f5ea;
+  --ok-line: #b5e1c3;
+  --warn: #b45309;
+  --warn-soft: #fff3dc;
+  --warn-line: #f3d9a6;
+  --danger: #c62828;
+  --danger-soft: #fdecec;
+  --danger-line: #f3b4b4;
+  --danger-tint: #fff6f6;
+  --info: #2563eb;
+  --info-soft: #e8f0fe;
+  --info-line: #bcd1fb;
   --on-ink: #fff;
-  --hdr: rgba(250,250,250,.85);
-  --scrim: rgba(0,0,0,.18);
-  --shadow: 0 0 0 1px #ebebeb,0 12px 32px -12px rgba(0,0,0,.18);
+  --hdr: rgba(243,245,249,.85);
+  --scrim: rgba(20,26,43,.3);
+  --shadow: 0 0 0 1px #d6dbe6,0 12px 32px -12px rgba(20,26,43,.28);
   --shadow-segment: none;
-  --shade: #000;
-  /* 后台圆角（深浅色相同，只写在浅色块）：标签 4、控件 7、按钮与输入框 10、
-   * 卡片与弹窗 12、胶囊 999 */
-  --radius-tag: 4px;
+  --shade: #141a2b;
+  /* 后台圆角（深浅色相同，只写在浅色块）：标签 6、控件 7、按钮与输入框 10、
+   * 卡片 10、弹窗 14、胶囊 999 */
+  --radius-tag: 6px;
   --radius-sm: 7px;
   --radius-md: 10px;
-  --radius-lg: 12px;
-  --radius-xl: 12px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
   --radius-pill: 999px;
 }
 
 html[data-app='admin'][data-theme='dark'] {
-  --bg: #000;
-  --surface: #0a0a0a;
-  --surface-2: #161616;
-  --surface-3: #1f1f1f;
-  --border: #1f1f1f;
-  --border-strong: #2e2e2e;
-  --border-hover: #454545;
-  --text: #ededed;
-  --text-2: #a1a1a1;
-  --text-3: #8f8f8f;
-  --brand: #ededed;
-  --brand-hover: #fff;
-  --brand-ink: #ededed;
-  --brand-soft: #1f1f1f;
-  --brand-tint: #161616;
-  --on-brand: #0a0a0a;
-  --brand-deep: #ededed;
-  --brand-line: #454545;
+  --bg: #0f131c;
+  --surface: #161b27;
+  --surface-2: #1c2231;
+  --surface-3: #242c3d;
+  --border: #242c3d;
+  --border-strong: #2e3850;
+  --border-hover: #3f4b67;
+  --text: #e6e9f0;
+  --text-2: #a3acc0;
+  --text-3: #8690a8;
+  --brand: #7a9bea;
+  --brand-hover: #90acf0;
+  --brand-ink: #a9c0f5;
+  --brand-soft: rgba(122,155,234,.16);
+  --brand-tint: rgba(122,155,234,.08);
+  --on-brand: #0f131c;
+  --brand-deep: #5b80d8;
+  --brand-line: rgba(122,155,234,.4);
   --ok: #3ecf8e;
   --ok-soft: rgba(62,207,142,.12);
   --ok-line: rgba(62,207,142,.35);
   --warn: #f5a524;
   --warn-soft: rgba(245,165,36,.12);
   --warn-line: rgba(245,165,36,.35);
-  --danger: #ff5f56;
-  --danger-soft: rgba(255,95,86,.1);
-  --danger-line: rgba(255,95,86,.35);
-  --danger-tint: rgba(255,95,86,.06);
-  --info: #3291ff;
-  --info-soft: rgba(50,145,255,.12);
-  --info-line: rgba(50,145,255,.35);
-  --on-ink: #0a0a0a;
-  --hdr: rgba(0,0,0,.85);
-  --scrim: rgba(0,0,0,.5);
-  --shadow: 0 0 0 1px #2e2e2e,0 16px 40px -12px rgba(0,0,0,.8);
+  --danger: #ff6b63;
+  --danger-soft: rgba(255,107,99,.12);
+  --danger-line: rgba(255,107,99,.35);
+  --danger-tint: rgba(255,107,99,.06);
+  --info: #5b8def;
+  --info-soft: rgba(91,141,239,.14);
+  --info-line: rgba(91,141,239,.4);
+  --on-ink: #0f131c;
+  --hdr: rgba(15,19,28,.85);
+  --scrim: rgba(0,0,0,.55);
+  --shadow: 0 0 0 1px #2e3850,0 16px 40px -12px rgba(0,0,0,.7);
   --shadow-segment: none;
   --shade: #000;
 }

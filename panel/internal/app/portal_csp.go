@@ -106,6 +106,27 @@ func portalCaptchaCSPWith(c *providerCache) func(ctx context.Context) webapp.Ext
 	}
 }
 
+// adminCaptchaCSP 按注册与登录设置给后台入口页追加人机验证的来源（后台登录页用）。与门户不同，后台没有同源 iframe，
+// 不加 'self'；读设置失败时不放行任何第三方来源（人机验证加载不了，登录停在验证这一步；运维可用
+// pandora admin disable-captcha 在服务器上关掉人机验证恢复登录）。
+func adminCaptchaCSP(settings captchaProviderReader) func(ctx context.Context) webapp.ExtraSources {
+	return adminCaptchaCSPWith(&providerCache{
+		read: settings.SignupCaptchaProvider, gen: settings.SignupGeneration, now: time.Now,
+		ttl: portalCSPCacheTTL, errTTL: portalCSPErrorTTL,
+	})
+}
+
+func adminCaptchaCSPWith(c *providerCache) func(ctx context.Context) webapp.ExtraSources {
+	return func(ctx context.Context) webapp.ExtraSources {
+		provider, err := c.get(ctx)
+		if err != nil {
+			plog.From(ctx).Warn("读取注册设置失败，后台入口页不放行人机验证来源", zap.Error(err))
+			return webapp.ExtraSources{}
+		}
+		return captchaSources(provider)
+	}
+}
+
 // portalFrameSelf 是门户入口页 frame-src 固定带的同源来源（订阅域名探测页）。
 const portalFrameSelf = "'self'"
 

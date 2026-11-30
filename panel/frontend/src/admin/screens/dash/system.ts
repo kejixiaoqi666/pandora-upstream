@@ -58,6 +58,13 @@ const COMPONENT_NAMES: Record<SystemComponent['key'], string> = {
   telegram: 'Telegram',
   sse: 'SSE 推送',
   backup: '数据库备份',
+  disk: '磁盘空间',
+  jobs: '后台作业',
+  task_queues: '任务队列',
+  subscription_pull: '订阅拉取',
+  tls_certs: '域名与证书',
+  node_access: '节点访问留证',
+  geo_db: 'IP 归属地库',
 }
 
 const ROW_ACTIONS: Partial<Record<SystemComponent['key'], Target>> = {
@@ -77,6 +84,9 @@ function rowTarget(c: SystemComponent): Target | undefined {
 }
 
 const num = (v: number | null | undefined) => (v == null ? '—' : formatCount(v))
+
+// 送达耗时：一分钟内写秒，以上写分钟（四舍五入）
+const secondsText = (s: number) => (s < 60 ? `${s} 秒` : `${Math.round(s / 60)} 分钟`)
 
 function stateTone(state: ComponentState): 'ok' | 'warn' | 'bad' | 'off' {
   switch (state) {
@@ -151,12 +161,38 @@ function computeMetric(c: SystemComponent): string {
     case 'payment_callbacks':
       return `${num(c.metrics.pending)} 积压`
     case 'mail':
-    case 'telegram':
-      return `${num(c.metrics.queued)} 排队`
+    case 'telegram': {
+      const m = c.metrics
+      const queued = `${num(m.queued)} 排队`
+      if (m.oldest_wait_minutes != null && m.oldest_wait_minutes > 0) return `${queued} · 最老 ${m.oldest_wait_minutes} 分钟`
+      if (m.sent_p95_seconds != null) return `${queued} · p95 ${secondsText(m.sent_p95_seconds)}`
+      return queued
+    }
+    case 'task_queues': {
+      const m = c.metrics
+      if (m.workers === 0) return '没有 worker'
+      const pending = `${num(m.pending)} 积压`
+      const wait = m.oldest_wait_seconds ?? 0
+      return wait >= 60 ? `${pending} · 最老 ${Math.floor(wait / 60)} 分钟` : pending
+    }
     case 'sse':
       return `${num(c.metrics.connections)} 连接`
     case 'backup':
       return ''
+    case 'disk':
+      return c.metrics.used_percent == null ? '—' : `已用 ${c.metrics.used_percent}%`
+    case 'jobs':
+      return c.metrics.last_run_minutes == null ? '—' : `${c.metrics.last_run_minutes} 分钟前运行`
+    case 'subscription_pull':
+      return c.metrics.last_pull_minutes == null ? '—' : `最近一次 ${c.metrics.last_pull_minutes} 分钟前`
+    case 'node_access': {
+      const n = (c.metrics.stale ?? 0) + (c.metrics.lossy ?? 0)
+      return n === 0 ? '全部正常' : `${n} 台需关注`
+    }
+    case 'geo_db':
+      return c.metrics.oldest_days == null ? '—' : `最旧 ${c.metrics.oldest_days} 天`
+    case 'tls_certs':
+      return c.metrics.min_days_left == null ? '—' : `最短剩 ${c.metrics.min_days_left} 天`
   }
 }
 

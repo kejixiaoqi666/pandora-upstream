@@ -348,62 +348,6 @@ func TestRevokeUserKeepsCurrent(t *testing.T) {
 	}
 }
 
-func TestReauth(t *testing.T) {
-	h := newTestService(t)
-	ctx := testCtx("203.0.113.7")
-	uid := h.Users.addUser("re@example.com", "pass", UserStatusActive)
-	h.Store.addAdmin(uid)
-
-	tok := adminLogin(t, h, ctx, "re@example.com", "pass")
-	p, err := h.S.Authenticate(ctx, authn.AudienceAdmin, tok.AccessToken)
-	if err != nil {
-		t.Fatalf("auth: %v", err)
-	}
-	actx := authn.With(ctx, p)
-
-	_, err = h.S.Reauth(actx, "wrong")
-	if errs.As(err).Code != errs.Unauthorized {
-		t.Fatalf("错口令: %v", err)
-	}
-	failAudit := 0
-	for _, r := range h.Audit.events {
-		if r.ev.Action == "user.reauthenticated" && r.ev.Outcome == "failure" {
-			failAudit++
-		}
-	}
-	if failAudit != 1 {
-		t.Fatalf("重认证失败审计=%d want 1", failAudit)
-	}
-
-	t2, err := h.S.Reauth(actx, "pass")
-	if err != nil {
-		t.Fatalf("reauth ok: %v", err)
-	}
-	if t2.Refresh != "" {
-		t.Fatal("reauth 不应换 refresh")
-	}
-	p2, err := h.S.Authenticate(ctx, authn.AudienceAdmin, t2.AccessToken)
-	if err != nil {
-		t.Fatalf("新 access: %v", err)
-	}
-	if !p2.RecentlyReauthed(h.Clock.Now()) {
-		t.Fatal("重认证后应在窗口内")
-	}
-	prof, err := h.S.AdminProfile(authn.With(ctx, p2))
-	if err != nil || !prof.Reauthed {
-		t.Fatalf("AdminProfile Reauthed=%v err=%v", prof.Reauthed, err)
-	}
-
-	h.Clock.Advance(authn.ReauthWindow + time.Second)
-	prof2, err := h.S.AdminProfile(authn.With(ctx, p2))
-	if err != nil {
-		t.Fatalf("profile: %v", err)
-	}
-	if prof2.Reauthed {
-		t.Fatal("超过窗口后 Reauthed 应为 false")
-	}
-}
-
 func TestListAndRevokeSession(t *testing.T) {
 	h := newTestService(t)
 	email := "lst@example.com"
@@ -444,45 +388,6 @@ func TestListAndRevokeSession(t *testing.T) {
 	err = h.S.RevokeSession(authn.With(ctxA, pA), pA.SessionID)
 	if errs.As(err).Code != errs.ValidationFailed {
 		t.Fatalf("踢当前会话应校验错误: %v", err)
-	}
-}
-
-func TestReauthAttemptLimit(t *testing.T) {
-	h := newTestService(t)
-	ctx := testCtx("203.0.113.7")
-	uid := h.Users.addUser("lim@example.com", "pass", UserStatusActive)
-	h.Store.addAdmin(uid)
-	tok := adminLogin(t, h, ctx, "lim@example.com", "pass")
-	p, err := h.S.Authenticate(ctx, authn.AudienceAdmin, tok.AccessToken)
-	if err != nil {
-		t.Fatalf("auth: %v", err)
-	}
-	actx := authn.With(ctx, p)
-
-	// 错 4 次后对一次：计数清零
-	for i := 0; i < reauthLimit-1; i++ {
-		if _, err := h.S.Reauth(actx, "wrong"); errs.As(err).Code != errs.Unauthorized {
-			t.Fatalf("第 %d 次错口令: %v", i+1, err)
-		}
-	}
-	if _, err := h.S.Reauth(actx, "pass"); err != nil {
-		t.Fatalf("对口令应清零计数: %v", err)
-	}
-	// 再错满 5 次：第 6 次即使口令正确也 429，带 Retry-After
-	for i := 0; i < reauthLimit; i++ {
-		if _, err := h.S.Reauth(actx, "wrong"); errs.As(err).Code != errs.Unauthorized {
-			t.Fatalf("第 %d 次错口令: %v", i+1, err)
-		}
-	}
-	_, err = h.S.Reauth(actx, "pass")
-	e := errs.As(err)
-	if e.Code != errs.RateLimited || e.RetryAfterSeconds <= 0 {
-		t.Fatalf("超限应 429 带 Retry-After: code=%v retry=%d", e.Code, e.RetryAfterSeconds)
-	}
-	// 窗口过后恢复
-	h.Redis.FastForward(reauthWindow + time.Second)
-	if _, err := h.S.Reauth(actx, "pass"); err != nil {
-		t.Fatalf("窗口过后应恢复: %v", err)
 	}
 }
 
@@ -533,7 +438,7 @@ func TestAuthenticateUsesSessionAudience(t *testing.T) {
 	now := h.Clock.Now()
 
 	// 门户会话，却拿后台签发器签了一枚 access（模拟密钥配错之类的纵深场景）
-	rec, _, err := h.S.newSession(ctx, uid, authn.AudiencePublic, []string{amrPassword}, "0", false, now)
+	rec, _, err := h.S.newSession(ctx, uid, authn.AudiencePublic, []string{amrPassword}, "0", now)
 	if err != nil {
 		t.Fatal(err)
 	}

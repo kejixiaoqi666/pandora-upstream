@@ -1,6 +1,6 @@
 package handler
 
-// 节点身份与安装令牌接口的 handler 测试：不连库，只测路径、校验、CA 未装配与重认证链。
+// 节点身份与安装令牌接口的 handler 测试：不连库，只测路径、校验、CA 未装配与中间件链。
 
 import (
 	"net/http"
@@ -17,23 +17,22 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/route"
 )
 
-func newIdentityEngine(reauth *poolReauthStub) *gin.Engine {
+func newIdentityEngine() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
 	pass := func(c *gin.Context) { c.Next() }
 	kit := route.Kit{
-		RequireAuth:  pass,
-		RecentReauth: reauth.handler(),
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: pass,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	New(service.New(nil, nil, nil, nil)).registerIdentity(e.Group("/v1"), kit)
 	return e
 }
 
 func TestIdentityRoutesBadPathID(t *testing.T) {
-	e := newIdentityEngine(&poolReauthStub{})
+	e := newIdentityEngine()
 	cases := []struct{ method, path, body string }{
 		{http.MethodPost, "/v1/servers/not-a-uuid/bootstrap-token", ""},
 		{http.MethodGet, "/v1/nodes/xyz/identity", ""},
@@ -46,7 +45,7 @@ func TestIdentityRoutesBadPathID(t *testing.T) {
 }
 
 func TestServerBootstrapTokenTTLValidation(t *testing.T) {
-	e := newIdentityEngine(&poolReauthStub{})
+	e := newIdentityEngine()
 	sid := uuid.NewString()
 	path := "/v1/servers/" + sid + "/bootstrap-token"
 
@@ -61,31 +60,6 @@ func TestServerBootstrapTokenTTLValidation(t *testing.T) {
 
 	w = doPool(e, http.MethodPost, path, "")
 	poolExpectErr(t, w, errs.Unavailable, "")
-}
-
-func TestIdentityRoutesReauth(t *testing.T) {
-	stub := &poolReauthStub{deny: true}
-	e := newIdentityEngine(stub)
-	id := uuid.NewString()
-
-	// GET identity 用不合法的 id：路径校验在 service 之前回 404（空 service 没有库，合法 id 会碰库）
-	before := stub.calls
-	w := doPool(e, http.MethodGet, "/v1/nodes/xyz/identity", "")
-	if stub.calls != before {
-		t.Fatalf("GET identity 不应要求重认证，calls %d -> %d", before, stub.calls)
-	}
-	poolExpectErr(t, w, errs.NotFound, "")
-
-	for _, path := range []string{
-		"/v1/servers/" + id + "/bootstrap-token",
-		"/v1/nodes/" + id + "/revoke-identity",
-	} {
-		w := doPool(e, http.MethodPost, path, "")
-		poolExpectErr(t, w, errs.ReauthRequired, "")
-	}
-	if stub.calls != 2 {
-		t.Fatalf("重认证应调用 2 次，实际 %d", stub.calls)
-	}
 }
 
 func TestNodeIdentityResponseShape(t *testing.T) {

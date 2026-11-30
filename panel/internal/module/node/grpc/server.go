@@ -2,15 +2,13 @@ package grpc
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"net"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/node/service"
+	"github.com/aegispanel/aegis/internal/module/node/wire"
 	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"go.uber.org/zap"
@@ -19,22 +17,13 @@ import (
 	"google.golang.org/grpc/keepalive"
 )
 
-// CertAuthority 是 gRPC 服务端要的 CA 能力（*service.CA 实现）。
-type CertAuthority interface {
-	Certificate() *x509.Certificate
-	IssueServerCert(host string, now time.Time) (*tls.Certificate, error)
-}
-
-var _ CertAuthority = (*service.CA)(nil)
-
-// 服务端证书剩余不到这么久就换新。
-const serverCertRenewBefore = 10 * 24 * time.Hour
-
 // Options 是节点 gRPC 服务端的装配参数。
 type Options struct {
 	Addr       string // 监听地址（grpc.node.addr）
 	PublicHost string // 服务端证书 SAN（grpc.node.public_host），必填
-	CA         CertAuthority
+	// ExtraHosts 返回另外要进证书 SAN 的主机（后台设的通信域名）；每次握手都会问，要便宜；可为 nil
+	ExtraHosts func() []string
+	CA         wire.CertAuthority
 	Service    *service.Service
 	// Limiter 为 nil 时 Enroll 不限流（只给测试用）
 	Limiter *ratelimit.Limiter
@@ -73,21 +62,12 @@ func NewServer(o Options) (*Server, error) {
 // maxConcurrentStreams 是每条连接上同时存在的流数上限（gRPC 缺省不限）。
 const maxConcurrentStreams = 16
 
-func newServer(o Options, enr enroller, auth sessionAuthorizer, ctrl nodev1.ControlServiceServer) (*Server, error) {
-	certs := &certSource{ca: o.CA, host: o.PublicHost, now: time.Now, log: o.Logger}
-	if _, err := certs.get(nil); err != nil {
+func newServer(o Options, enr wire.Enroller, auth wire.Authorizer, ctrl nodev1.ControlServiceServer) (*Server, error) {
+	certs, err := wire.NewCertSource(o.CA, o.PublicHost, o.ExtraHosts, o.Logger)
+	if err != nil {
 		return nil, err
 	}
-
-	pool := x509.NewCertPool()
-	pool.AddCert(o.CA.Certificate())
-	cfg := &tls.Config{
-		MinVersion:     tls.VersionTLS13,
-		ClientAuth:     tls.VerifyClientCertIfGiven,
-		ClientCAs:      pool,
-		GetCertificate: certs.get,
-	}
-	creds := credentials.NewTLS(cfg)
+	creds := credentials.NewTLS(wire.ServerTLS(o.CA, certs, false))
 
 	ic := &interceptors{log: o.Logger, auth: auth}
 	gs := grpc.NewServer(
@@ -149,34 +129,4 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		<-done
 		return ctx.Err()
 	}
-}
-
-type certSource struct {
-	ca   CertAuthority
-	host string
-	now  func() time.Time
-	log  *zap.Logger
-	mu   sync.Mutex
-	cur  *tls.Certificate
-}
-
-func (c *certSource) get(_ *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	now := c.now()
-	if c.cur == nil || now.After(c.cur.Leaf.NotAfter.Add(-serverCertRenewBefore)) {
-		nc, err := c.ca.IssueServerCert(c.host, now)
-		if err != nil {
-			if c.cur != nil && now.Before(c.cur.Leaf.NotAfter) {
-				c.log.Warn("续签节点 gRPC 服务端证书失败，继续使用旧证书", zap.Error(err))
-			} else {
-				return nil, err
-			}
-		} else {
-			c.cur = nc
-			c.log.Info("节点 gRPC 服务端证书已更新", zap.Time("not_after", nc.Leaf.NotAfter))
-		}
-	}
-	return c.cur, nil
 }

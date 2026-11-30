@@ -67,7 +67,7 @@ func TestRenderHomeStructure(t *testing.T) {
 	assertNoActiveContent(t, out)
 	for _, want := range []string{
 		`id="ph-home"`,
-		`<h1 id="ph-title" class="ph-title">夜海加速</h1>`,
+		`<h1 id="ph-title" class="ph-title">虚构的测试站</h1>`,
 		`<p class="ph-intro">第一段</p>`,
 		`<p class="ph-intro">第二段</p>`,
 		`href="#/login"`,

@@ -24,24 +24,44 @@ func renderSingbox(rc renderCtx) ([]byte, string, int) {
 	outs := []map[string]any{}
 	var helpers []map[string]any
 	var tags []string
-	used := map[string]bool{"direct": true, "节点选择": true, "自动选择": true}
+	var candidates claudeCandidates
+	used := map[string]bool{"direct": true, "节点选择": true, "自动选择": true, claudeGroup: true, antigravityGroup: true}
 	for _, n := range rc.nodes {
 		used[n.Name] = true
 	}
 
+	cover := singboxCoverFor(rc)
+	coverUsed := false
 	for _, n := range realNodes {
-		o, _ := nodeToSingbox(n, rc.uuid)
+		// dial 是实际写进订阅的节点：命中伪装域名时 server 换成伪装域名（singbox_cover.go）
+		dial, covered := n, false
+		if cover != nil {
+			if c := rc.covers[n.Host]; c != "" {
+				dial.Host, covered = c, true
+			}
+		}
+		o, _ := nodeToSingbox(dial, rc.uuid)
 		if o == nil {
 			continue
 		}
+		singboxHy2Hop(o, dial, rc.ua)
+		dialer := o
 		if n.Type == "shadowtls" {
 			// 外层出站的 tag 要避开所有节点名与内置名，否则两个出站同名
 			stlsTag := uniqueTag(n.Name+" · shadowtls", used)
 			o["detour"] = stlsTag
-			helpers = append(helpers, singboxShadowTLSOutbound(n, stlsTag))
+			helper := singboxShadowTLSOutbound(dial, stlsTag)
+			helpers = append(helpers, helper)
+			// 真正去连服务器的是外层出站，domain_resolver 写在它上面
+			dialer = helper
+		}
+		if covered {
+			dialer["domain_resolver"] = singboxCoverResolver()
+			coverUsed = true
 		}
 		outs = append(outs, o)
 		tags = append(tags, n.Name)
+		candidates.consider(n)
 	}
 
 	var infoOuts []map[string]any
@@ -52,6 +72,7 @@ func renderSingbox(rc renderCtx) ([]byte, string, int) {
 			if o == nil {
 				continue
 			}
+			singboxHy2Hop(o, n, rc.ua)
 			infoOuts = append(infoOuts, o)
 			infoTags = append(infoTags, n.Name)
 		}
@@ -72,13 +93,22 @@ func renderSingbox(rc renderCtx) ([]byte, string, int) {
 			"type": "urltest", "tag": "自动选择",
 			"outbounds": tags, "url": "http://www.gstatic.com/generate_204", "interval": "5m",
 		}
-		all = append([]map[string]any{selector, urltest}, all...)
+		groups := []map[string]any{selector, urltest}
+		if len(candidates) > 0 {
+			groups = append(groups, map[string]any{"type": "selector", "tag": claudeGroup, "outbounds": []string(candidates)})
+			// Antigravity 与 Claude 用同一批候选：排除信息节点和香港出口
+			groups = append(groups, map[string]any{"type": "selector", "tag": antigravityGroup, "outbounds": append([]string(nil), candidates...)})
+		}
+		all = append(groups, all...)
 		finalOutbound, ruleSetVia = "节点选择", "自动选择"
 	}
 	all = append(all, map[string]any{"type": "direct", "tag": "direct"})
 
 	// 入站、DNS 与路由模板见 singbox_template.go
-	body, err := json.MarshalIndent(singboxFrame(all, finalOutbound, ruleSetVia, dialect, rc.opt.Singbox), "", "  ")
+	if !coverUsed {
+		cover = nil
+	}
+	body, err := json.MarshalIndent(singboxFrame(all, finalOutbound, ruleSetVia, len(candidates) > 0, dialect, rc.opt.Singbox, cover), "", "  ")
 	if err != nil {
 		return []byte("{}"), "application/json; charset=utf-8", 0
 	}
@@ -97,6 +127,7 @@ func uniqueTag(base string, used map[string]bool) string {
 // nodeToSingbox 返回一个出站；不能渲染时返回 nil 和跳过原因。
 // ShadowTLS 的外层出站由 renderSingbox 补（它要知道全部 tag 才能取名）。
 func nodeToSingbox(n Node, uuid string) (map[string]any, string) {
+	uuid = n.takeCredential(uuid)
 	o := map[string]any{"tag": n.Name, "server": n.Host, "server_port": n.Port}
 
 	switch n.Type {
@@ -156,8 +187,21 @@ func nodeToSingbox(n Node, uuid string) (map[string]any, string) {
 		t := singboxTLS(parseTLSHints(n.Config))
 		t["alpn"] = []string{"h3"}
 		o["tls"] = t
+		if mode := cfgStr(n.Config, "client_udp_relay_mode", ""); mode != "" {
+			o["udp_relay_mode"] = mode
+		}
+		if cfgBool(n.Config, "client_reduce_rtt") {
+			o["zero_rtt_handshake"] = true
+		}
 
 	case "anytls":
+		if isAnyTLSReality(n.Config) {
+			// REALITY：tls 段与 vless / trojan 的 REALITY 同一写法（sing-box 的 tls.reality 对任何带 tls 的出站通用）。
+			o["type"] = "anytls"
+			o["password"] = uuid
+			o["tls"] = singboxStreamTLS(parseStream(n, uuid))
+			break
+		}
 		if !anyTLSHasCertificate(n.Config) {
 			return nil, "AnyTLS 节点没有证书，节点端是明文而 sing-box 强制 TLS"
 		}
@@ -169,6 +213,7 @@ func nodeToSingbox(n Node, uuid string) (map[string]any, string) {
 			t["ech"] = singboxECH(n.ECHConfigList)
 		}
 		o["tls"] = t
+		setSingboxAnyTLSIdle(o, n.Config)
 
 	case "naive":
 		h := parseTLSHints(n.Config)
@@ -219,6 +264,7 @@ func nodeToSingbox(n Node, uuid string) (map[string]any, string) {
 	default:
 		return nil, n.Type + " 在 sing-box 里没有对应出站"
 	}
+	setSingboxMultiplex(o, n.Type, n.Config)
 	return o, ""
 }
 
@@ -308,6 +354,10 @@ func singboxTransport(s streamOpts) map[string]any {
 		return map[string]any{"type": "httpupgrade", "path": s.Path, "host": s.Host}
 	case "grpc":
 		return map[string]any{"type": "grpc", "service_name": s.ServiceName}
+	case "h2":
+		// sing-box 把 h2 叫 http；在 TLS / REALITY 之上它协商的就是 HTTP/2。
+		// 方法写 PUT：和 Xray 一致，带请求体的请求用 GET 在 CDN 上容易被丢掉体。
+		return map[string]any{"type": "http", "host": []string{s.Host}, "path": s.Path, "method": "PUT"}
 	}
 	return nil
 }

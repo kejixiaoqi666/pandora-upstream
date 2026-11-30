@@ -83,6 +83,56 @@ func TestPullInfoNodesAndPrefix(t *testing.T) {
 	}
 }
 
+// ETag 只跟配置走：信息节点开着时，流量变化不应改变 ETag（否则客户端每次刷新都拿不到 304）；
+// 配置本身变了（协议前缀）ETag 必须变，客户端不会停在旧配置上。
+func TestPullETagStableAcrossTrafficChanges(t *testing.T) {
+	de, ctx, _, sub, token := setupPull(t)
+	de.useExtras(settingssvc.SubscriptionExtras{InfoNodes: true})
+	first, err := de.svc.Pull(ctx, PullRequest{Prefix: testPrefix, Token: token})
+	if err != nil || first.ETag == "" {
+		t.Fatalf("首次拉取 ETag: %q %v", first.ETag, err)
+	}
+	// 正文带着信息节点，与取哈希的那份不同，所以对外只能是弱校验值
+	if !strings.HasPrefix(first.ETag, `W/"`) {
+		t.Fatalf("ETag 应为弱校验值：%q", first.ETag)
+	}
+	if !strings.Contains(string(first.Body), "剩余流量") {
+		t.Fatalf("信息节点应写入正文：%s", first.Body)
+	}
+	setConsumed(t, de.env, ctx, sub.ID, MetricTraffic, PeriodCycle, 1*gib)
+	second, err := de.svc.Pull(ctx, PullRequest{Prefix: testPrefix, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ETag != first.ETag {
+		t.Fatalf("流量变化不该改变 ETag：%q -> %q", first.ETag, second.ETag)
+	}
+	if second.Userinfo.Download != 1*gib {
+		t.Fatalf("304 时响应头仍要带最新用量，download=%d", second.Userinfo.Download)
+	}
+	// 客户端拿这个 ETag 回来就回 304：正文不带，认证与用量照常；强、弱两种写法都要命中
+	for _, inm := range []string{first.ETag, strings.TrimPrefix(first.ETag, "W/"), `"deadbeef", ` + first.ETag} {
+		nm, err := de.svc.Pull(ctx, PullRequest{Prefix: testPrefix, Token: token, IfNoneMatch: inm})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !nm.NotModified || nm.Body != nil {
+			t.Fatalf("If-None-Match=%q 应回 304：NotModified=%v body=%q", inm, nm.NotModified, nm.Body)
+		}
+		if nm.Userinfo.Download != 1*gib || nm.ETag != first.ETag {
+			t.Fatalf("304 要带最新用量与原 ETag：%+v", nm)
+		}
+	}
+	de.useExtras(settingssvc.SubscriptionExtras{InfoNodes: true, ProtocolPrefix: true})
+	third, err := de.svc.Pull(ctx, PullRequest{Prefix: testPrefix, Token: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.ETag == first.ETag {
+		t.Fatalf("配置变化后 ETag 必须变：%q", third.ETag)
+	}
+}
+
 func TestLinksUseDomainGroups(t *testing.T) {
 	de, ctx, user, sub := rotateSetup(t)
 	admin := adminCtx(ctx, uuid.New())

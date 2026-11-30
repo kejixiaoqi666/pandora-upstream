@@ -51,6 +51,10 @@ func loonSurfboardMatrix() map[string]loonSurfboardRow {
 			loon:      has("tls-profile=safari-ios18").without("decoy"),
 			surfboard: has("= anytls,").without("decoy"),
 		},
+		"anytls-reality": {
+			loon:      skip("AnyTLS REALITY"),
+			surfboard: skip("AnyTLS REALITY"),
+		},
 		"naive": {
 			loon:      skip("Loon 没有 naive"),
 			surfboard: skip("Surfboard 没有 naive"),
@@ -200,6 +204,10 @@ func loonSurfboardMatrix() map[string]loonSurfboardRow {
 			loon:      skip("xhttp"),
 			surfboard: skip("xhttp"),
 		},
+		"vless-tls-h2":     {loon: skip("h2"), surfboard: skip("vless")},
+		"vless-reality-h2": {loon: skip("h2"), surfboard: skip("vless")},
+		"vmess-tls-h2":     {loon: skip("h2"), surfboard: skip("h2")},
+		"trojan-tls-h2":    {loon: skip("h2"), surfboard: skip("h2")},
 		"vless-tcp-plain": {
 			loon:      has("= VLESS,", "transport=tcp", "over-tls=false"),
 			surfboard: skip("vless"),

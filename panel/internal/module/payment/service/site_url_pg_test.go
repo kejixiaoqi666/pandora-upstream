@@ -83,7 +83,7 @@ func TestNewIntentUsesChangedSiteURL(t *testing.T) {
 		}
 	}
 
-	cands, err := e.svc.notifyURLCandidates(ctx, code)
+	cands, err := e.svc.notifyURLCandidates(ctx, code, "")
 	if err != nil {
 		t.Fatal(err)
 	}

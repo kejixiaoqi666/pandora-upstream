@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   accountsText,
+  clientFamilyLabel,
+  fetchResultLabel,
+  sharePct,
   datacenterShare,
   distinctIpText,
   networkLabel,
@@ -135,5 +138,15 @@ describe('trace sorting and query', () => {
     expect(traceQuery('24h')).toEqual({})
     expect(traceQuery('7d', 'ips')).toEqual({ window: '7d', sort: 'ips' })
     expect(traceQuery('30d')).toEqual({ window: '30d' })
+  })
+})
+
+describe('客户端排行', () => {
+  it('家族与结果有中文名，认不出的原样；占比按次数算、一位小数', () => {
+    expect(clientFamilyLabel('clash')).toBe('Clash 系')
+    expect(clientFamilyLabel('new-app')).toBe('new-app')
+    expect(fetchResultLabel('not_found')).toBe('链接无效')
+    expect(sharePct(1, [{ fetches: 1 }, { fetches: 2 }])).toBe(33.3)
+    expect(sharePct(0, [])).toBe(0)
   })
 })

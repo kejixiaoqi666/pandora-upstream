@@ -18,7 +18,7 @@ func TestUsageOf(t *testing.T) {
 			{Metric: MetricTraffic, Period: PeriodCycle, Limit: traffic},
 		},
 	}
-	u := usageOf(v, catalogsvc.KindSubscription, nil)
+	u := usageOf(v, catalogsvc.Plan{Kind: catalogsvc.KindSubscription}, nil)
 	if u.TrafficBytes == nil || *u.TrafficBytes != 100*gib {
 		t.Fatalf("流量: %+v", u.TrafficBytes)
 	}
@@ -30,7 +30,7 @@ func TestUsageOf(t *testing.T) {
 	}
 
 	override := intp(2)
-	u2 := usageOf(v, catalogsvc.KindSubscription, override)
+	u2 := usageOf(v, catalogsvc.Plan{Kind: catalogsvc.KindSubscription}, override)
 	if u2.DeviceLimit == nil || *u2.DeviceLimit != 2 {
 		t.Fatalf("覆盖设备: %+v", u2.DeviceLimit)
 	}
@@ -41,7 +41,7 @@ func TestUsageOf(t *testing.T) {
 			{Metric: MetricTraffic, Period: PeriodCycle, Limit: i64(50 * gib)},
 		},
 	}
-	u3 := usageOf(vOne, catalogsvc.KindOneTime, nil)
+	u3 := usageOf(vOne, catalogsvc.Plan{Kind: catalogsvc.KindOneTime}, nil)
 	if u3.TrafficBytes == nil || *u3.TrafficBytes != 50*gib {
 		t.Fatalf("一次性流量: %+v", u3.TrafficBytes)
 	}
@@ -70,7 +70,7 @@ func TestNextUsageOf(t *testing.T) {
 		CurrentVersionID: &nextVer,
 	}
 	m := model.Subscription{PlanVersionID: curVer, PlanID: planID}
-	cur := usageOf(curV, plan.Kind, nil)
+	cur := usageOf(curV, plan, nil)
 	versions := map[uuid.UUID]catalogsvc.Version{curVer: curV, nextVer: nextV}
 
 	cases := []struct {
@@ -85,7 +85,7 @@ func TestNextUsageOf(t *testing.T) {
 	}{
 		{"同版本", plan, m, StateLive, cur, map[uuid.UUID]catalogsvc.Version{curVer: curV, nextVer: nextV}, true, nil},
 		{"流量变 200GiB", plan, m, StateLive, cur, versions, false, traffic200},
-		{"三项相同版本不同", plan, m, StateLive, usageOf(nextV, plan.Kind, nil), versions, true, nil},
+		{"三项相同版本不同", plan, m, StateLive, usageOf(nextV, plan, nil), versions, true, nil},
 		{"一次性", catalogsvc.Plan{ID: planID, Kind: catalogsvc.KindOneTime, CurrentVersionID: &nextVer}, m, StateLive, cur, versions, true, nil},
 		{"已停用", plan, m, StateEnded, cur, versions, true, nil},
 		{"当前版本不在 map", plan, m, StateLive, cur, map[uuid.UUID]catalogsvc.Version{curVer: curV}, true, nil},
@@ -123,7 +123,7 @@ func TestNextUsageOf(t *testing.T) {
 	}
 	planT := catalogsvc.Plan{ID: planID, Kind: catalogsvc.KindSubscription, CurrentVersionID: &nextVer}
 	mT := model.Subscription{PlanVersionID: curVer, PlanID: planID}
-	curT := usageOf(throttleCur, planT.Kind, nil)
+	curT := usageOf(throttleCur, planT, nil)
 	versT := map[uuid.UUID]catalogsvc.Version{curVer: throttleCur, nextVer: throttleNext}
 	if got := nextUsageOf(mT, planT, StateLive, curT, versT); got == nil || got.ThrottleKbps == nil || *got.ThrottleKbps != 200 {
 		t.Fatalf("限速不同: %+v", got)
@@ -134,7 +134,7 @@ func TestNextUsageOf(t *testing.T) {
 	devCur := catalogsvc.Version{ID: curVer, PlanID: planID, MaxDevices: intp(3), Quotas: []catalogsvc.Quota{{Metric: MetricTraffic, Period: PeriodCycle, Limit: traffic100}}}
 	devNext := catalogsvc.Version{ID: nextVer, PlanID: planID, MaxDevices: intp(10), Quotas: []catalogsvc.Quota{{Metric: MetricTraffic, Period: PeriodCycle, Limit: traffic100}}}
 	mDev := model.Subscription{PlanVersionID: curVer, PlanID: planID, DeviceLimit: devOverride}
-	curDev := usageOf(devCur, plan.Kind, devOverride)
+	curDev := usageOf(devCur, plan, devOverride)
 	versDev := map[uuid.UUID]catalogsvc.Version{curVer: devCur, nextVer: devNext}
 	if got := nextUsageOf(mDev, plan, StateLive, curDev, versDev); got != nil {
 		t.Fatalf("覆盖优先应 nil，得 %+v", got)

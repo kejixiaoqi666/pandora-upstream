@@ -11,7 +11,7 @@ export interface ModalProps {
   open: boolean
   onClose: () => void
   title: ReactNode
-  /** 标题上方的小字，如「敏感操作 · 需要重新认证」 */
+  /** 标题上方的小字，如「敏感操作」 */
   eyebrow?: ReactNode
   /** 标题下的一行灰字说明 */
   subtitle?: ReactNode
@@ -21,7 +21,7 @@ export interface ModalProps {
   actions?: ReactNode
   /** 底部左侧（如危险的文字按钮「作废」「删除」） */
   footerStart?: ReactNode
-  /** 宽度：数字档位或旧名字，默认 400 */
+  /** 宽度：数字档位或旧名字，默认 400；确认类弹窗不超过 480，表单类用 md / lg */
   size?: 'sm' | 'md' | 'lg' | ModalWidth
   /** 详情类：高度固定为 min(860px, 100vh - 32px)，头、底固定，内容区滚动 */
   tall?: boolean

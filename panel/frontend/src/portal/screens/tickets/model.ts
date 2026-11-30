@@ -17,29 +17,27 @@ export function ticketRoute(rest: readonly string[], query: URLSearchParams): Ti
 // 状态（契约门户-07 列表映射）
 // ---------------------------------------------------------------------------
 export function ticketStatus(t: Pick<TicketRow, 'status' | 'closed_reason'>): { label: string; tone: TagTone } {
-  switch (t.status) {
-    case 'open':
-    case 'pending_agent':
-    case 'escalated':
-      return { label: '等待回复', tone: 'warn' }
-    case 'pending_user':
-      return { label: '客服已回复', tone: 'brand' }
-    case 'resolved':
-      return { label: '已解决', tone: 'neutral' }
-    case 'closed':
-      if (t.closed_reason === 'withdrawn') return { label: '已撤回', tone: 'neutral' }
-      if (t.closed_reason === 'auto_closed') return { label: '已自动关闭', tone: 'neutral' }
-      return { label: '已关闭', tone: 'neutral' }
-  }
+  if (t.status === 'open') return { label: '处理中', tone: 'warn' }
+  if (t.closed_reason === 'withdrawn') return { label: '已撤回', tone: 'neutral' }
+  if (t.closed_reason === 'auto_closed') return { label: '已自动解决', tone: 'neutral' }
+  return { label: '已解决', tone: 'neutral' }
 }
 
-/** 撤回：未关闭且客服还没回复过（withdraw.go 数的是 author_kind=agent 的消息） */
-export const canWithdraw = (t: Pick<TicketDetail, 'status' | 'messages'>) => t.status !== 'closed' && !t.messages.some((m) => m.author_kind === 'agent')
-/** 问题已解决（关闭）：照设计稿，客服回复过才给关闭；后端未关闭即可关，前端更严 */
+/** 撤回：未解决且客服还没回复过（withdraw.go 数的是 author_kind=agent 的消息） */
+export const canWithdraw = (t: Pick<TicketDetail, 'status' | 'messages'>) => t.status === 'open' && !t.messages.some((m) => m.author_kind === 'agent')
+/** 问题已解决（关闭）：照设计稿，客服回复过才给；后端未解决即可关，前端更严 */
 export const canClose = (t: Pick<TicketDetail, 'status' | 'messages'>) =>
-  t.status !== 'closed' && t.messages.some((m) => m.author_kind === 'agent')
-/** 回复：未关闭即可，resolved 被追问会重开 */
-export const canReply = (t: Pick<TicketDetail, 'status'>) => t.status !== 'closed'
+  t.status === 'open' && t.messages.some((m) => m.author_kind === 'agent')
+
+/**
+ * 一条消息显示的正文。客服撤回的消息后端回空正文；图片这里还没有查看界面，
+ * 只说明有几张，免得「只发图」的回复看起来是空的。两者都没有时回 null（不画正文）。
+ */
+export function messageText(m: Pick<TicketMessage, 'body' | 'withdrawn' | 'attachments'>): string | null {
+  if (m.withdrawn) return '客服已撤回这条消息'
+  const images = m.attachments.length ? `[图片 ${m.attachments.length} 张，这里暂时看不了]` : ''
+  return [m.body, images].filter(Boolean).join('\n') || null
+}
 
 /** D-F-2 已决（5.A.2）：客服不显示姓名；系统消息居中灰字，不需要作者 */
 export function authorLabel(m: Pick<TicketMessage, 'author_kind'>): string {
@@ -75,14 +73,17 @@ const BODY_RANGE = [10, 5000] as const
 export const REPLY_MAX = 5000
 
 export interface TicketErrors {
+  category?: string
   subject?: string
   body?: string
 }
 
 const runes = (s: string) => [...s.trim()].length
 
-export function validateTicket(input: { subject: string; body: string }): TicketErrors {
+export function validateTicket(input: { category: string; subject: string; body: string }): TicketErrors {
   const errors: TicketErrors = {}
+  // 分类必选：后端不再补默认分类，空的回 422
+  if (!input.category) errors.category = '请选择问题分类'
   const s = runes(input.subject)
   const b = runes(input.body)
   if (s === 0) errors.subject = '请填写标题'

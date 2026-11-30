@@ -52,6 +52,14 @@ func (s *Service) notifyBase(ctx context.Context) (string, error) {
 	return s.siteBase(ctx), nil
 }
 
+// notifyBaseFor 是某个渠道拼回调地址用的前缀：渠道自己指定了通知域名就用它，否则全局前缀。
+func (s *Service) notifyBaseFor(ctx context.Context, domain string) (string, error) {
+	if domain != "" {
+		return domain, nil
+	}
+	return s.notifyBase(ctx)
+}
+
 // notifyURL 拼渠道回调地址：base + webhookPathPrefix + code。
 func notifyURL(base, code string) string {
 	return strings.TrimRight(base, "/") + webhookPathPrefix + code
@@ -59,8 +67,8 @@ func notifyURL(base, code string) string {
 
 // notifyURLCandidates 是验签时可接受的回调地址（只有 CoinPayments 的签名里带回调地址）：当前前缀拼的在前，
 // 再是本站认的各个站点地址拼的（当前主域名、改主域名之前的那个、配置的）：改过前缀或主域名后，改之前建的发票仍按旧地址签名；去重。
-func (s *Service) notifyURLCandidates(ctx context.Context, code string) ([]string, error) {
-	curBase, err := s.notifyBase(ctx)
+func (s *Service) notifyURLCandidates(ctx context.Context, code, domain string) ([]string, error) {
+	curBase, err := s.notifyBaseFor(ctx, domain)
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,7 @@ export interface XBState {
   tags: string[]
   limit_bytes: number | null
   reset_day: number | null
+  speed_limit_kbps: number | null
   used_bytes: number
   reset_at: string
   exceeded_at: string | null
@@ -144,6 +145,7 @@ export const xbDefaults = (): XBState => ({
   tags: [],
   limit_bytes: null,
   reset_day: null,
+  speed_limit_kbps: null,
   used_bytes: 0,
   reset_at: monthStartIso(),
   exceeded_at: null,
@@ -153,7 +155,7 @@ export const xbDefaults = (): XBState => ({
   ech_retired: 0,
 })
 
-export const XB_BODY_KEYS = ['tags', 'traffic_limit_bytes', 'traffic_reset_day', 'traffic_rate_schedule'] as const
+export const XB_BODY_KEYS = ['tags', 'traffic_limit_bytes', 'traffic_reset_day', 'speed_limit_kbps', 'traffic_rate_schedule'] as const
 
 export const XB_EXCEEDED_NOTE =
   '本周期流量已达上限，已停止下发，节点端也停掉了它的入站；到重置日自动恢复，也可以在节点设置里手动重置或调高上限'
@@ -183,6 +185,10 @@ export function xbErrors(body: Json): Record<string, string> {
       f.traffic_reset_day = '必须是 1 到 31 之间的整数；不自动重置请留空（短月取月末）'
     }
   }
+  if ('speed_limit_kbps' in body) {
+    const v = body.speed_limit_kbps
+    if (v !== null && (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 10_000_000)) f.speed_limit_kbps = '必须是 1 到 10000000 之间的整数（kbps）；不限请留空'
+  }
   if ('traffic_rate_schedule' in body) {
     if (!Array.isArray(body.traffic_rate_schedule)) f.traffic_rate_schedule = '必须是数组'
     else {
@@ -200,6 +206,7 @@ export function applyXB(st: XBState, body: Json): void {
   }
   if ('traffic_limit_bytes' in body) st.limit_bytes = body.traffic_limit_bytes === null ? null : int(body.traffic_limit_bytes)
   if ('traffic_reset_day' in body) st.reset_day = body.traffic_reset_day === null ? null : int(body.traffic_reset_day)
+  if ('speed_limit_kbps' in body) st.speed_limit_kbps = body.speed_limit_kbps === null ? null : int(body.speed_limit_kbps)
   if ('traffic_rate_schedule' in body && Array.isArray(body.traffic_rate_schedule)) {
     const parsed = parseRateSchedule((body.traffic_rate_schedule as Json[]).map((s) => ({ start: text(s.start), end: text(s.end), rate: Number(s.rate) })))
     if (parsed.ok) st.schedule = parsed.sorted
@@ -214,12 +221,13 @@ function trafficRow(st: XBState) {
 export const xbRow = (st: XBState) => ({
   tags: st.tags,
   traffic: trafficRow(st),
+  speed_limit_kbps: st.speed_limit_kbps,
   traffic_rate_schedule: st.schedule,
   relay_count: st.relays.length,
   ech_enabled: st.ech !== null,
 })
 
-export const xbAdmin = (st: XBState) => ({ tags: st.tags, traffic: trafficRow(st), traffic_rate_schedule: st.schedule })
+export const xbAdmin = (st: XBState) => ({ tags: st.tags, traffic: trafficRow(st), speed_limit_kbps: st.speed_limit_kbps, traffic_rate_schedule: st.schedule })
 
 function storageTlsOn(nodeType: string | null, cfg: unknown): boolean {
   if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return false
@@ -504,7 +512,6 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
     },
 
     'POST /v1/nodes/:id/traffic/reset': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('node_traffic_reset', () => {
@@ -522,7 +529,6 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
     },
 
     'POST /v1/nodes/edit:batch': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('node_batch_edit', () => {
@@ -530,7 +536,7 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
         if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
         const items = Array.isArray(body.items) ? (body.items as Json[]) : []
         const set = body.set && typeof body.set === 'object' && !Array.isArray(body.set) ? (body.set as Json) : {}
-        const setExtra = unknownField(set, ['pool_id', 'traffic_rate', 'tags', 'serving_status', 'traffic_limit_bytes', 'traffic_reset_day', 'traffic_rate_schedule'])
+        const setExtra = unknownField(set, ['pool_ids', 'traffic_rate', 'tags', 'serving_status', 'traffic_limit_bytes', 'traffic_reset_day', 'traffic_rate_schedule'])
         if (setExtra) return err(400, 'bad_request', `请求体包含未知字段 "${setExtra}"`)
         if (items.length < 1 || items.length > 100) return invalid({ items: '必须包含 1 到 100 个节点，ID 不重复且带 row_version' })
         const ids = new Set<string>()
@@ -542,7 +548,7 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
         const reason = validateReason(body.reason)
         if (typeof reason !== 'string') return invalid({ reason: '最多 500 个字符' })
         const hasSet =
-          'pool_id' in set ||
+          'pool_ids' in set ||
           'traffic_rate' in set ||
           'tags' in set ||
           'serving_status' in set ||
@@ -596,7 +602,6 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
     },
 
     'POST /v1/nodes/:id/ech': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('node_ech_generate', () => {
@@ -631,7 +636,6 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
     },
 
     'DELETE /v1/nodes/:id/ech': (ctx) => {
-      if (!ctx.requireReauth()) return
       const n = deps.find(ctx.params.id)
       if (!n) return reply(ctx, notFound())
       n.xb.ech = null

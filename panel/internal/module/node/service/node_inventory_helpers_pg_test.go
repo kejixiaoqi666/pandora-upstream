@@ -2,7 +2,7 @@ package service
 
 // 服务器与节点 PG 测试的夹具。没有 PANDORA_TEST_DATABASE_URL 时 testkit.DB 自动跳过。
 // 回滚环境（newInvEnv）里提交后钩子不执行；要核对纪元通知用真提交环境（newInvEnvCommitted），
-// 它按每个用例唯一的 tag 在结束时删掉本用例建的节点、服务器与节点池。
+// 它按每个用例唯一的 tag 在结束时删掉本用例建的节点、服务器与权限组。
 
 import (
 	"context"
@@ -20,7 +20,10 @@ import (
 
 	auditrepo "github.com/aegispanel/aegis/internal/module/audit/repo"
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	fleetrepo "github.com/aegispanel/aegis/internal/module/fleet/repo"
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/module/node/repo"
+	usagerepo "github.com/aegispanel/aegis/internal/module/usage/repo"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/reqid"
@@ -37,9 +40,11 @@ const (
 )
 
 type invEnv struct {
-	svc  *Service
-	exec func(ctx context.Context, sql string, args ...any) error
-	row  func(ctx context.Context, sql string, args ...any) *sql.Row
+	svc *Service
+	// fleet 是装好的真 fleet（在线升级、发布包）
+	fleet *fleetsvc.Service
+	exec  func(ctx context.Context, sql string, args ...any) error
+	row   func(ctx context.Context, sql string, args ...any) *sql.Row
 	// mr 只在真提交环境非 nil
 	mr *miniredis.Miniredis
 	// tag 是每个用例唯一的名字后缀，夹具名字都带它
@@ -88,6 +93,8 @@ func newInvEnvMode(t *testing.T, committed bool) (*invEnv, context.Context) {
 	// Xboard 补齐的两个端口：站点时区（流量周期、时段倍率）、ECH 私钥封存（假封存器，密文里带 AAD 便于断言）
 	e.svc.UseSiteSettings(fakeSite{tz: "UTC"})
 	e.svc.UseECHSealer(fakeSealer{})
+	withUsage(e.svc, usagerepo.New(d))
+	e.fleet = withFleet(e.svc, fleetrepo.New(d), tx.NewManager(d), auditSvc)
 	return e, reqid.With(ctx, reqid.New())
 }
 
@@ -136,7 +143,7 @@ func (e *invEnv) readyServer(t *testing.T, ctx context.Context, name string) Ser
 	return got
 }
 
-// pool 用 SQL 建一个节点池。
+// pool 用 SQL 建一个权限组。
 func (e *invEnv) pool(t *testing.T, ctx context.Context, status string) uuid.UUID {
 	t.Helper()
 	e.pools++
@@ -144,7 +151,7 @@ func (e *invEnv) pool(t *testing.T, ctx context.Context, status string) uuid.UUI
 	var id uuid.UUID
 	if err := e.row(ctx, `INSERT INTO node_pools (code, name, status) VALUES (?, ?, ?) RETURNING id`,
 		code, code, status).Scan(&id); err != nil {
-		t.Fatalf("建节点池: %v", err)
+		t.Fatalf("建权限组: %v", err)
 	}
 	return id
 }

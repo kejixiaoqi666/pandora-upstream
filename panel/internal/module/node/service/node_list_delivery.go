@@ -12,9 +12,9 @@ const nodeDeliveryFreshWindow = 10 * time.Minute
 const (
 	nodeNoteUnbound         = "未绑定服务器，不下发：先在节点详情「身份与操作」里绑定服务器，再上线"
 	nodeNoteNotActive       = "节点不在服务中（草稿、已停用或已退役）"
-	nodeNoteNoPool          = "未划入节点池，不服务任何用户"
-	nodeNotePoolInactive    = "所在节点池未启用，不下发"
-	nodeNotePoolUnbound     = "所在节点池没有绑定任何套餐，不会出现在任何用户的订阅里"
+	nodeNoteNoPool          = "未划入权限组，不服务任何用户"
+	nodeNotePoolInactive    = "所在权限组未启用，不下发"
+	nodeNotePoolUnbound     = "所在权限组没有绑定任何套餐，不会出现在任何用户的订阅里"
 	nodeNoteNeverSeen       = "所在服务器从未上报过心跳，不下发 —— 多半是还没在机器上安装节点端。发出去就是一条必然连不上的线路"
 	nodeNoteServerNotReady  = "所属服务器未就绪或已删除，不下发"
 	nodeNoteNodeNotReady    = "协议、端口或可连地址不完整，不下发"

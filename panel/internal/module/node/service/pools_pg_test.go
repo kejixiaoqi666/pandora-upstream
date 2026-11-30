@@ -1,6 +1,6 @@
 package service
 
-// 节点池 service 的 PostgreSQL 集成测试。
+// 权限组 service 的 PostgreSQL 集成测试。
 
 import (
 	"strings"

@@ -39,8 +39,38 @@ type fakeUsers struct {
 	onAuth func()
 	// touched 记录 TouchLastLogin 的调用。
 	touched []uuid.UUID
+	// rosterChanged 记录 NotifyRosterChanged 的调用。
+	rosterChanged []uuid.UUID
 	// displayNames 是 Profile 返回的显示名。
 	displayNames map[uuid.UUID]*string
+	// twoFactor 是开着两步验证的账号与它此刻有效的码（真实的防重放、恢复码在 identity 测）。
+	twoFactor map[uuid.UUID]string
+}
+
+func (f *fakeUsers) TwoFactorEnabled(_ context.Context, userID uuid.UUID) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.twoFactor[userID]
+	return ok, nil
+}
+
+func (f *fakeUsers) VerifySecondFactor(_ context.Context, userID uuid.UUID, code string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	want, ok := f.twoFactor[userID]
+	if !ok {
+		return "", identitysvc.ErrTwoFactorNotEnabled
+	}
+	if code != want {
+		return "", identitysvc.ErrSecondFactorInvalid
+	}
+	return identitysvc.SecondFactorOTP, nil
+}
+
+func (f *fakeUsers) NotifyRosterChanged(_ context.Context, userID uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rosterChanged = append(f.rosterChanged, userID)
 }
 
 func (f *fakeUsers) TouchLastLogin(ctx context.Context, userID uuid.UUID) error {

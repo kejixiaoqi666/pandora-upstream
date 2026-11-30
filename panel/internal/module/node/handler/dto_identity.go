@@ -8,6 +8,8 @@ import (
 
 type bootstrapTokenRequest struct {
 	TTLMinutes int `json:"ttl_minutes"` // 0 或省略 = 缺省 20 分钟
+	// Join 为真是「加一台机器」：新机器作为这台服务器的新实例接入，不顶替已有机器；省略 = 重新接入
+	Join bool `json:"join"`
 }
 
 type bootstrapTokenResponse struct {
@@ -67,4 +69,82 @@ func nodeIdentityResponseFrom(v service.NodeIdentityView) nodeIdentityResponse {
 		}
 	}
 	return out
+}
+
+// instanceResponse 是服务器详情里「机器」列表的一行。
+type instanceResponse struct {
+	ID              string     `json:"id"`
+	Main            bool       `json:"main"`
+	RemoteIP        string     `json:"remote_ip"`
+	Hostname        string     `json:"hostname"`
+	OS              string     `json:"os"`
+	Arch            string     `json:"arch"`
+	Version         string     `json:"version"`
+	Online          bool       `json:"online"`
+	LastHeartbeatAt *time.Time `json:"last_heartbeat_at"`
+	// Transport：这台机器在途会话走的通道 grpc / websocket / https；没有在途会话为空
+	Transport string `json:"transport"`
+	// ConfiguredTransports：在线机器自报已配置的通道；旧节点或离线为空
+	ConfiguredTransports []string `json:"configured_transports"`
+	// IdentityStatus：active、revoked、superseded；空 = 还没接入成功
+	IdentityStatus string     `json:"identity_status"`
+	IdentityExpiry *time.Time `json:"identity_expires_at"`
+	CreatedAt      time.Time  `json:"created_at"`
+	// Nodes：这台机器自己报的节点状态汇总（多机时与服务器合并的那份可能不同）
+	Nodes instanceNodesResponse `json:"nodes"`
+	// Capabilities：在途会话协商到的可选能力，不支持的带原因；没有在途会话为空数组
+	Capabilities []capabilityResponse `json:"capabilities"`
+}
+
+// capabilityResponse 是一台机器的一项可选能力；reason 只在不支持时非空（原因与影响，给管理员看）。
+type capabilityResponse struct {
+	Code      string `json:"code"`
+	Label     string `json:"label"`
+	Supported bool   `json:"supported"`
+	Reason    string `json:"reason"`
+}
+
+// instanceNodesResponse 是一台机器上节点的汇总：expected 是面板要这台服务器跑的节点数。
+type instanceNodesResponse struct {
+	Expected      int `json:"expected"`
+	Running       int `json:"running"`
+	Degraded      int `json:"degraded"`
+	Down          int `json:"down"`
+	ConfigCurrent int `json:"config_current"`
+	ConfigLagging int `json:"config_lagging"`
+	ConfigFailed  int `json:"config_failed"`
+}
+
+type instancesResponse struct {
+	Instances []instanceResponse `json:"instances"`
+}
+
+func instancesResponseFrom(in []service.InstanceView) instancesResponse {
+	out := instancesResponse{Instances: make([]instanceResponse, len(in))}
+	for i, v := range in {
+		out.Instances[i] = instanceResponse{
+			ID: v.ID.String(), Main: v.Main, RemoteIP: v.RemoteIP, Hostname: v.Hostname, OS: v.OS, Arch: v.Arch,
+			Version: v.Version, Online: v.Online, LastHeartbeatAt: utcPtr(v.LastHeartbeatAt), Transport: v.Transport,
+			ConfiguredTransports: append([]string{}, v.ConfiguredTransports...),
+			IdentityStatus:       v.IdentityStatus, IdentityExpiry: utcPtr(v.IdentityExpiry), CreatedAt: v.CreatedAt.UTC(),
+			Nodes: instanceNodesResponse{
+				Expected: v.Nodes.Expected, Running: v.Nodes.Running, Degraded: v.Nodes.Degraded, Down: v.Nodes.Down,
+				ConfigCurrent: v.Nodes.ConfigCurrent, ConfigLagging: v.Nodes.ConfigLagging, ConfigFailed: v.Nodes.ConfigFailed,
+			},
+			Capabilities: make([]capabilityResponse, len(v.Capabilities)),
+		}
+		for j, c := range v.Capabilities {
+			out.Instances[i].Capabilities[j] = capabilityResponse{Code: c.Code, Label: c.Label, Supported: c.Supported, Reason: c.Reason}
+		}
+	}
+	return out
+}
+
+// utcPtr 把可空时间转成 UTC（nil 原样）。
+func utcPtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }

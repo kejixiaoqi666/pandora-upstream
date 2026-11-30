@@ -49,14 +49,14 @@ export function makeNaming(held: readonly Subscription[], links: readonly Subscr
   }
 }
 
-/** 配置名里的站点名：取服务端配置名的前半段（与下载头同源），拿不到用外观的站点名 */
+/** 配置名里的站点名：取没起备注的那份服务端配置名的前半段（与下载头同源；起了备注的只显示备注，拆不出站点名），拿不到用外观的站点名 */
 export function siteNameOf(subs: readonly Subscription[], fallback: string): string {
-  const fromServer = subs.find((s) => s.client_name.includes(' · '))?.client_name.split(' · ')[0]
+  const fromServer = subs.find((s) => !s.label && s.client_name.includes(' · '))?.client_name.split(' · ')[0]
   return fromServer || fallback
 }
 
-/** 预览配置名：与订阅模块 render.ProfileName 同一规则，只用于还没生效的名字（起名时预览） */
-export const profileName = (site: string, label: string, planName: string) => `${site} · ${label.trim() || planName}`
+/** 预览配置名：与订阅模块 render.ProfileName 同一规则（有备注只显示备注，没有是「站点名 · 套餐名」），只用于还没生效的名字（起名时预览） */
+export const profileName = (site: string, label: string, planName: string) => label.trim() || `${site} · ${planName}`
 
 // ---------------------------------------------------------------------------
 // 名字：候选名排除别的份已用的（不排除自己）；同款没起名时新买的那份必须起名

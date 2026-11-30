@@ -11,10 +11,24 @@ const defaultLoonTemplate = "{{proxies}}\n"
 
 func renderLoon(rc renderCtx) ([]byte, string, int) {
 	info, real := rc.splitInfo()
+	// 伪装域名：命中的节点 server 写伪装域名，并在订阅文件的 [Host] 段指定它走私有 DoH（loon_cover.go）
+	covers := map[string]struct{}{}
+	toLine := func(n Node) string {
+		cover := ""
+		if rc.dohURL != "" {
+			if cover = rc.covers[n.Host]; cover != "" {
+				n.Host = cover
+			}
+		}
+		line, _ := nodeToLoon(n, rc.uuid)
+		if line != "" && cover != "" {
+			covers[cover] = struct{}{}
+		}
+		return line
+	}
 	var realLines []string
 	for _, n := range real {
-		line, _ := nodeToLoon(n, rc.uuid)
-		if line != "" {
+		if line := toLine(n); line != "" {
 			realLines = append(realLines, line)
 		}
 	}
@@ -22,8 +36,7 @@ func renderLoon(rc renderCtx) ([]byte, string, int) {
 	if len(realLines) > 0 {
 		var infoLines []string
 		for _, n := range info {
-			line, _ := nodeToLoon(n, rc.uuid)
-			if line != "" {
+			if line := toLine(n); line != "" {
 				infoLines = append(infoLines, line)
 			}
 		}
@@ -32,7 +45,7 @@ func renderLoon(rc renderCtx) ([]byte, string, int) {
 	body := fillTemplate(defaultLoonTemplate, map[string]string{
 		phProxies: strings.Join(lines, "\n"),
 	})
-	return body, "text/plain; charset=utf-8", len(realLines)
+	return withLoonCoverHost(body, covers, rc.dohURL), "text/plain; charset=utf-8", len(realLines)
 }
 
 func loonTLSProfile(fp string) string {
@@ -59,6 +72,7 @@ func loonField(s string) string {
 
 // nodeToLoon 在拼好一行后检查换行：Loon 一行一个节点，字段里的 \r/\n 会把配置拆成多行。
 func nodeToLoon(n Node, uuid string) (string, string) {
+	uuid = n.takeCredential(uuid)
 	line, reason := loonNodeLine(n, uuid)
 	if line != "" && strings.ContainsAny(line, "\r\n") {
 		return "", "字段里有换行，写不进 Loon 的一行"
@@ -147,6 +161,9 @@ func loonNodeLine(n Node, uuid string) (string, string) {
 		return strings.Join(parts, ","), ""
 
 	case "anytls":
+		if isAnyTLSReality(n.Config) {
+			return "", anyTLSRealityOthers
+		}
 		if !anyTLSHasCertificate(n.Config) {
 			return "", "AnyTLS 节点没有证书，节点端是明文而客户端强制 TLS"
 		}

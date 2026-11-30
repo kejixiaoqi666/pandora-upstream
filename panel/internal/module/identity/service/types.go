@@ -20,6 +20,9 @@ const (
 	StatusDeleted = "deleted"
 )
 
+// liveStatuses 是没注销的三种状态：后台用户列表与批量运营不选状态时都按它，两边人数一致。
+func liveStatuses() []string { return []string{StatusActive, StatusSuspended, StatusBanned} }
+
 // 验证码用途（与迁移的 CHECK 一致）。
 const (
 	PurposeEmailVerify   = "email_verify"
@@ -34,6 +37,7 @@ const (
 	ActionRegistered             = "user.registered"
 	ActionCreated                = "user.created"
 	ActionPasswordChanged        = "user.password_changed"
+	ActionInviteCodeCreated      = "invite.code_created"
 	ActionPasswordResetRequest   = "user.password_reset_requested"
 	ActionPasswordReset          = "user.password_reset"
 	ActionPasswordResetByAdmin   = "user.password_reset_by_admin"
@@ -45,6 +49,8 @@ const (
 	ActionEmailChanged           = "user.email_changed"
 	ActionNoteChanged            = "user.note_changed"
 	ActionDeleted                = "user.deleted"
+	ActionPurged                 = "user.purged"
+	ActionReregistered           = "user.reregistered_after_purge"
 	ActionBulkBanned             = "user.bulk_banned"
 
 	ResourceUser      = "user"
@@ -124,6 +130,69 @@ type UserFilter struct {
 	NoGroup bool
 	// SubState 是 active / expired / none；空不筛
 	SubState string
+
+	// 下面是只靠 identity 自己的表判的条件（repo.IdentityCond），nil / 零值不筛；时间区间是 [From, To)
+	// EmailVerified true 已验证邮箱，false 未验证
+	EmailVerified *bool
+	// EmailDomain 是邮箱 @ 后面的域名（不分大小写）
+	EmailDomain string
+	// CreatedFrom / CreatedTo 是注册时间区间
+	CreatedFrom, CreatedTo *time.Time
+	// LastLoginFrom / LastLoginTo 是最近登录时间区间
+	LastLoginFrom, LastLoginTo *time.Time
+	// NeverLoggedIn true 从没登录过，false 登录过
+	NeverLoggedIn *bool
+	// HasReferrer 有无邀请人；Referrer 是邀请人邮箱片段或用户 id
+	HasReferrer *bool
+	Referrer    string
+	// InviteesMin 大于 0 时：名下邀请人数不少于它
+	InviteesMin int
+	// HasNote 有无后台备注；Note 是备注包含的片段
+	HasNote *bool
+	Note    string
+
+	// 下面是订阅与余额条件，数据在别的模块，经端口圈出用户 id 再交给 repo
+	// PlanID 是当前订阅的套餐
+	PlanID *uuid.UUID
+	// ExpireFrom / ExpireTo 是当前订阅的到期时间区间 [From, To)
+	ExpireFrom, ExpireTo *time.Time
+	// Trial true 领过注册试用，false 没领过
+	Trial *bool
+	// BalanceMin / BalanceMax 是可用余额的闭区间（元），哪端为 nil 就不限那端
+	BalanceMin, BalanceMax *decimal.Decimal
+	// TrafficUsedMin / TrafficUsedMax 是当前订阅主流量配额行已用字节的闭区间；TrafficPctMin 是已用占上限的百分比下限（1–1000）
+	TrafficUsedMin, TrafficUsedMax *int64
+	TrafficPctMin                  *int
+	// PaidMin / PaidMax 是累计付款（已付、已履约订单的实付合计，元）的闭区间，没有订单按 0
+	PaidMin, PaidMax *decimal.Decimal
+}
+
+// 用户列表的排序键。注册时间、最近登录在 SQL 里排；其余三项的值在别的模块或要聚合，取到后在服务层排。
+const (
+	SortCreated   = "created"
+	SortLastLogin = "last_login"
+	SortExpire    = "expire"
+	SortBalance   = "balance"
+	SortInvitees  = "invitees"
+	SortTraffic   = "traffic"
+	SortPaid      = "paid"
+)
+
+// UserSort 是用户列表的排序：Key 空按注册时间；Desc 为 true 从大到小（注册时间即新的在前）。
+type UserSort struct {
+	Key  string
+	Desc bool
+}
+
+// UserListItem 是后台用户列表的一行：UserRow 加上列表才要的邀请关系与后台备注。
+type UserListItem struct {
+	UserRow
+	// Referrer 是邀请人，没有为 nil
+	Referrer *UserRef
+	// InviteeCount 是名下邀请的人数
+	InviteeCount int64
+	// AdminNote 是后台备注原文，没有为 nil
+	AdminNote *string
 }
 
 // UserRow 是后台用户列表的一行（只含 identity 自己的字段）。
@@ -159,11 +228,15 @@ type UserDetail struct {
 	UserRow
 	EmailVerified bool
 	// IsAdmin 是否在管理员名单里（后台不分角色，只有是或不是）
-	IsAdmin       bool
+	IsAdmin bool
+	// TwoFactor 是否开着两步验证（后台据此给「替他关闭」）
+	TwoFactor     bool
 	Referrer      *UserRef
 	ReferralCount int64
 	AdminNote     *string
 	DeletedAt     *time.Time
+	// PurgedBefore 是这个邮箱此前被彻底删除的记录（再次注册时标出），永不为 nil
+	PurgedBefore []PurgedBefore
 
 	// 下面经端口由别的模块补（admin_views.go）
 	// Subscriptions 按创建时间倒序；永不为 nil
@@ -185,7 +258,7 @@ type Group struct {
 	Users       int64
 	// Status：GroupActive / GroupDisabled
 	Status string
-	// 下面经 OpsGroupUsage 补：引用该组的套餐、券数，与把它列入限定名单的节点池（永不为 nil）
+	// 下面经 OpsGroupUsage 补：引用该组的套餐、券数，与把它列入限定名单的权限组（永不为 nil）
 	Plans          int64
 	Coupons        int64
 	ExclusivePools []PoolRef

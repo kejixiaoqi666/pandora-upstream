@@ -1,4 +1,4 @@
-// 节点池与池的用户组名单（池限定用户组的判定在 service.poolAdmits，名单与线路共用）。
+// 权限组与池的用户组名单（池限定用户组的判定在 service.poolAdmits，名单与线路共用）。
 package repo
 
 import (
@@ -12,15 +12,15 @@ import (
 )
 
 var (
-	// ErrPoolCodeTaken 是节点池标识重复（node_pools_code_key）。
-	ErrPoolCodeTaken = errors.New("node: 节点池标识已存在")
+	// ErrPoolCodeTaken 是权限组标识重复（node_pools_code_key）。
+	ErrPoolCodeTaken = errors.New("node: 权限组标识已存在")
 	// ErrPoolReferenced 是删池时仍被引用（外键 RESTRICT：节点或套餐版本）。
-	ErrPoolReferenced = errors.New("node: 节点池仍被引用")
+	ErrPoolReferenced = errors.New("node: 权限组仍被引用")
 	// ErrPoolGroupMissing 是名单里的用户组不存在（外键）。
 	ErrPoolGroupMissing = errors.New("node: 用户组不存在")
 )
 
-// 节点池写库的约束违例按调用处译成不同哨兵；外键 RESTRICT（删被引用的行）回 23001，与 23503 同样处理。
+// 权限组写库的约束违例按调用处译成不同哨兵；外键 RESTRICT（删被引用的行）回 23001，与 23503 同样处理。
 var (
 	poolCodeErrs  = db.ConstraintErrors{ByCode: map[string]error{db.CodeUnique: ErrPoolCodeTaken}}
 	poolGroupErrs = db.ConstraintErrors{ByCode: map[string]error{db.CodeForeignKey: ErrPoolGroupMissing, db.CodeRestrict: ErrPoolGroupMissing}}
@@ -61,7 +61,7 @@ type poolIDRow struct {
 	ID uuid.UUID `gorm:"column:id"`
 }
 
-// ListPools 返回全部节点池。
+// ListPools 返回全部权限组。
 func (r *Repo) ListPools(ctx context.Context) ([]model.NodePool, error) {
 	var pools []model.NodePool
 	err := r.d.Conn(ctx).Order("name, created_at, id").Find(&pools).Error
@@ -100,8 +100,9 @@ func (r *Repo) PoolNodeCounts(ctx context.Context, poolIDs []uuid.UUID) (map[uui
 	}
 	var rows []poolNodeCountRow
 	err := r.d.Conn(ctx).Raw(
-		`SELECT pool_id, count(*) AS nodes, count(*) FILTER (WHERE serving_status = 'active') AS active
-		 FROM nodes WHERE pool_id IN ? AND deleted_at IS NULL GROUP BY pool_id`,
+		`SELECT m.pool_id, count(*) AS nodes, count(*) FILTER (WHERE n.serving_status = 'active') AS active
+		 FROM node_pool_members m JOIN nodes n ON n.id = m.node_id
+		 WHERE m.pool_id IN ? AND n.deleted_at IS NULL GROUP BY m.pool_id`,
 		poolIDs,
 	).Scan(&rows).Error
 	if err != nil {
@@ -121,8 +122,8 @@ func (r *Repo) DeliverableCountsByPool(ctx context.Context, poolIDs []uuid.UUID)
 	}
 	var rows []poolDeliverableCountRow
 	err := r.d.Conn(ctx).Raw(
-		`SELECT n.pool_id, count(*) AS n FROM nodes n JOIN servers s ON s.id = n.server_id
-		 WHERE n.pool_id IN ? AND `+DeliverableNodeCond+` GROUP BY n.pool_id`,
+		`SELECT m.pool_id, count(*) AS n FROM node_pool_members m JOIN nodes n ON n.id = m.node_id JOIN servers s ON s.id = n.server_id
+		 WHERE m.pool_id IN ? AND `+DeliverableNodeCond+` GROUP BY m.pool_id`,
 		poolIDs,
 	).Scan(&rows).Error
 	if err != nil {
@@ -142,7 +143,8 @@ func (r *Repo) PoolMembers(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.U
 	}
 	var rows []PoolMemberRow
 	err := r.d.Conn(ctx).Raw(
-		`SELECT pool_id, id, name, node_no FROM nodes WHERE pool_id IN ? AND deleted_at IS NULL ORDER BY sort_order, node_no`,
+		`SELECT m.pool_id, n.id, n.name, n.node_no FROM node_pool_members m JOIN nodes n ON n.id = m.node_id
+		 WHERE m.pool_id IN ? AND n.deleted_at IS NULL ORDER BY n.sort_order, n.node_no`,
 		poolIDs,
 	).Scan(&rows).Error
 	if err != nil {
@@ -175,13 +177,13 @@ func (r *Repo) PoolUserGroupIDs(ctx context.Context, poolIDs []uuid.UUID) (map[u
 	return out, nil
 }
 
-// InsertPool 插入节点池（回填 ID 与时间）。
+// InsertPool 插入权限组（回填 ID 与时间）。
 func (r *Repo) InsertPool(ctx context.Context, p *model.NodePool) error {
 	err := r.d.Conn(ctx).Create(p).Error
 	return poolCodeErrs.Map(err)
 }
 
-// PoolByIDForUpdate 按 id 加行锁读取节点池。
+// PoolByIDForUpdate 按 id 加行锁读取权限组。
 func (r *Repo) PoolByIDForUpdate(ctx context.Context, id uuid.UUID) (model.NodePool, bool, error) {
 	var p model.NodePool
 	err := r.d.Conn(ctx).Raw("SELECT * FROM node_pools WHERE id = ? FOR UPDATE", id).Scan(&p).Error
@@ -194,7 +196,7 @@ func (r *Repo) PoolByIDForUpdate(ctx context.Context, id uuid.UUID) (model.NodeP
 	return p, true, nil
 }
 
-// UpdatePool 更新节点池展示字段。
+// UpdatePool 更新权限组展示字段。
 func (r *Repo) UpdatePool(ctx context.Context, id uuid.UUID, name, region, status string) error {
 	return r.d.Conn(ctx).Exec(
 		`UPDATE node_pools SET name = ?, region = ?, status = ?, updated_at = now() WHERE id = ?`,
@@ -223,7 +225,7 @@ func (r *Repo) ReplacePoolUserGroups(ctx context.Context, poolID uuid.UUID, grou
 func (r *Repo) LivePoolNodeCount(ctx context.Context, poolID uuid.UUID) (int64, error) {
 	var n int64
 	err := r.d.Conn(ctx).Raw(
-		`SELECT count(*) FROM nodes WHERE pool_id = ? AND deleted_at IS NULL`,
+		`SELECT count(*) FROM node_pool_members m JOIN nodes n ON n.id = m.node_id WHERE m.pool_id = ? AND n.deleted_at IS NULL`,
 		poolID,
 	).Scan(&n).Error
 	return n, err
@@ -232,12 +234,12 @@ func (r *Repo) LivePoolNodeCount(ctx context.Context, poolID uuid.UUID) (int64, 
 // DetachDeletedPoolNodes 将已软删节点从池中解绑，否则外键会挡住删池。
 func (r *Repo) DetachDeletedPoolNodes(ctx context.Context, poolID uuid.UUID) error {
 	return r.d.Conn(ctx).Exec(
-		`UPDATE nodes SET pool_id = NULL WHERE pool_id = ? AND deleted_at IS NOT NULL`,
+		`DELETE FROM node_pool_members m USING nodes n WHERE m.pool_id = ? AND n.id = m.node_id AND n.deleted_at IS NOT NULL`,
 		poolID,
 	).Error
 }
 
-// DeletePool 删除节点池；删到一行返回 true。
+// DeletePool 删除权限组；删到一行返回 true。
 func (r *Repo) DeletePool(ctx context.Context, id uuid.UUID) (bool, error) {
 	res := r.d.Conn(ctx).Exec("DELETE FROM node_pools WHERE id = ?", id)
 	if res.Error != nil {
@@ -273,7 +275,7 @@ func (r *Repo) HasDeliverableNode(ctx context.Context, poolIDs []uuid.UUID) (boo
 	}
 	var rows []poolIDRow
 	err := r.d.Conn(ctx).Raw(
-		`SELECT n.id FROM nodes n JOIN servers s ON s.id = n.server_id WHERE n.pool_id IN ? AND `+DeliverableNodeCond+
+		`SELECT n.id FROM nodes n JOIN servers s ON s.id = n.server_id WHERE n.id IN (SELECT m.node_id FROM node_pool_members m WHERE m.pool_id IN ?) AND `+DeliverableNodeCond+
 			` ORDER BY n.id LIMIT 1 FOR SHARE OF n, s`,
 		poolIDs,
 	).Scan(&rows).Error

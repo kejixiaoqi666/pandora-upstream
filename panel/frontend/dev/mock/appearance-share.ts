@@ -34,6 +34,20 @@ export function shareSiteName(name: string): void {
   }
 }
 
+export interface MockDownloadApp {
+  platform: string
+  name: string
+  url: string
+}
+
+/** 后台假后端「客户端下载」的缺省地址（演示用，example.test 不可达） */
+export const DEFAULT_DOWNLOADS: readonly MockDownloadApp[] = [
+  { platform: 'ios', name: 'Shadowrocket', url: 'https://apps.example.test/shadowrocket' },
+  { platform: 'android', name: 'Clash Meta for Android', url: 'https://download.example.test/clash-meta-android.apk' },
+  { platform: 'mac', name: 'Clash Verge', url: 'https://download.example.test/clash-verge.dmg' },
+  { platform: 'windows', name: 'Clash Verge', url: 'https://download.example.test/clash-verge-setup.exe' },
+]
+
 /** 读后台假后端设的站点名；读不到或不是字符串返回 undefined（门户 GET v1/appearance 的 site_name 取后台假后端设的站点名，读不到时用缺省） */
 export function readSharedSiteName(): string | undefined {
   try {

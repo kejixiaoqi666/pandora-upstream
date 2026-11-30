@@ -28,7 +28,9 @@ type AdminQuota struct {
 
 // AdminSub 是后台看到的一份订阅。
 type AdminSub struct {
-	ID          uuid.UUID
+	ID uuid.UUID
+	// PlanID 是这一份现在的套餐（后台换套餐选目标时排除它、按它的类型筛候选）
+	PlanID      uuid.UUID
 	Label       *string
 	PlanName    string
 	PlanVersion int
@@ -38,6 +40,8 @@ type AdminSub struct {
 	Live        bool
 	PeriodStart time.Time
 	PeriodEnd   time.Time
+	// Permanent 是订阅上的永久标记（subscription 的 `permanent` 列）：期末是远期哨兵，后台不写天数
+	Permanent bool
 	// Amount 是订阅上的价格快照
 	Amount decimal.Decimal
 	// Quotas 按 metric 升序、同一指标内周期起点倒序；永不为 nil
@@ -45,6 +49,13 @@ type AdminSub struct {
 	// DeviceLimitOverride 是管理员覆盖（nil 沿用套餐版本，0 不限）；PlanMaxDevices 是锁定版本的设备数（nil 不限）
 	DeviceLimitOverride *int
 	PlanMaxDevices      *int
+	// TrafficOverride 是每期流量的长期覆盖方式：plan（跟随套餐）/ limit / unlimited；TrafficOverrideBytes 只在 limit 时有值。
+	// PlanTrafficBytes 是锁定版本的每期流量（nil 不限）。ThrottleOverrideKbps 是限速覆盖（nil 跟随套餐，0 不限），PlanThrottleKbps 是版本限速（nil 不限）
+	TrafficOverride      string
+	TrafficOverrideBytes *int64
+	PlanTrafficBytes     *int64
+	ThrottleOverrideKbps *int
+	PlanThrottleKbps     *int
 	// OnlineDevices 是在线设备数（计数口读失败时按 0）
 	OnlineDevices int
 	// IsTrial 是注册试用发的那一份（subscription_trials 里有它；续过费仍算）
@@ -96,7 +107,7 @@ type TelegramRef struct {
 
 // ---- 用户组引用 ----
 
-// PoolRef 是一个节点池的 id 与名称。
+// PoolRef 是一个权限组的 id 与名称。
 type PoolRef struct {
 	ID   uuid.UUID
 	Name string
@@ -104,11 +115,11 @@ type PoolRef struct {
 
 // GroupUsage 是一个用户组被别处引用的情况。
 type GroupUsage struct {
-	// Plans 是把该组列入可见名单的套餐数（含已归档）
+	// Plans 是把该组列入可见名单的草稿与在售套餐数（归档套餐不算，删组时一并释放）
 	Plans int64
 	// Coupons 是限定该组的优惠券数（不分状态）
 	Coupons int64
-	// ExclusivePools 是把该组列入「仅限用户组」名单的节点池，按名称、id 升序
+	// ExclusivePools 是把该组列入「仅限用户组」名单的权限组，按名称、id 升序
 	ExclusivePools []PoolRef
 }
 
@@ -118,6 +129,9 @@ type GroupUsage struct {
 type OpsWallets interface {
 	// UserBalances 返回这批用户的可用余额（每个入参都有值，没有科目的为 0）。
 	UserBalances(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
+	// UserIDsByBalance 按余额闭区间圈人（lo、hi 哪端为 nil 就不限那端）：exclude 为 false 时只保留 ids 里的用户，
+	// 为 true 时排除 ids 里的用户（没有科目的用户余额按 0 算，所以区间含 0 时给的是排除名单）。
+	UserIDsByBalance(ctx context.Context, lo, hi *decimal.Decimal) (ids []uuid.UUID, exclude bool, err error)
 }
 
 // OpsTelegram 由 notify 实现。
@@ -137,6 +151,15 @@ func (s *Service) UseOpsWallets(w OpsWallets) { s.wallets = w }
 
 // UseOpsTelegram 只在启动装配时调用（不并发安全）。
 func (s *Service) UseOpsTelegram(t OpsTelegram) { s.telegram = t }
+
+// OpsDefense 由 app 适配器转给 node 的防御视图（按 IP 查，只读）。
+// 没装配时用户详情里不带防御视图，别的功能照常。
+type OpsDefense interface {
+	UserDefense(ctx context.Context, ips []string) (DefenseView, error)
+}
+
+// UseOpsDefense 只在启动装配时调用（不并发安全）。
+func (s *Service) UseOpsDefense(d OpsDefense) { s.defense = d }
 
 // UseOpsGroupUsage 只在启动装配时调用（不并发安全）。
 func (s *Service) UseOpsGroupUsage(g OpsGroupUsage) { s.groupUsage = g }

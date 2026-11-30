@@ -18,6 +18,7 @@ type serverCreateRequest struct {
 	Name          string `json:"name"`
 	Region        string `json:"region"`
 	Hostname      string `json:"hostname"`
+	DDNSHost      string `json:"ddns_host"`
 	PublicIPv4    string `json:"public_ipv4"`
 	PublicIPv6    string `json:"public_ipv6"`
 	PrivateIPv4   string `json:"private_ipv4"`
@@ -32,6 +33,7 @@ type serverPatchRequest struct {
 	Name          *string `json:"name"`
 	Region        *string `json:"region"`
 	Hostname      *string `json:"hostname"`
+	DDNSHost      *string `json:"ddns_host"`
 	PublicIPv4    *string `json:"public_ipv4"`
 	PublicIPv6    *string `json:"public_ipv6"`
 	PrivateIPv4   *string `json:"private_ipv4"`
@@ -49,6 +51,20 @@ type serverStatusRequest struct {
 
 type serverDeleteRequest struct {
 	RowVersion int64 `json:"row_version"`
+}
+
+type serverCutoverNodeRequest struct {
+	ID         uuid.UUID `json:"id"`
+	RowVersion int64     `json:"row_version"`
+	FromHost   string    `json:"from_host"`
+	ToHost     string    `json:"to_host"`
+}
+
+type serverCutoverRequest struct {
+	RowVersion       int64                      `json:"row_version"`
+	TargetInstanceID uuid.UUID                  `json:"target_instance_id"`
+	Reason           string                     `json:"reason"`
+	Nodes            []serverCutoverNodeRequest `json:"nodes"`
 }
 
 // ---------------------------------------------------------------------------
@@ -73,42 +89,45 @@ type serverLastUpgradeResponse struct {
 // serverResponse 是一台服务器（serverSchema）。
 // 资源指标取最新一个指标点，没有点时为 null。
 type serverResponse struct {
-	ID                 uuid.UUID                   `json:"id"`
-	Name               string                      `json:"name"`
-	Status             string                      `json:"status"`
-	StatusReason       *string                     `json:"status_reason"`
-	RowVersion         int64                       `json:"row_version"`
-	Region             *string                     `json:"region"`
-	Hostname           *string                     `json:"hostname"`
-	PublicIPv4         *string                     `json:"public_ipv4"`
-	PublicIPv6         *string                     `json:"public_ipv6"`
-	PrivateIPv4        *string                     `json:"private_ipv4"`
-	Architecture       *string                     `json:"architecture"`
-	OSName             *string                     `json:"os_name"`
-	AgentVersion       *string                     `json:"agent_version"`
-	LastHeartbeatAt    *time.Time                  `json:"last_heartbeat_at"`
-	HeartbeatOnline    bool                        `json:"heartbeat_online"`
-	Enrolled           bool                        `json:"enrolled"`
-	CPUCores           *int                        `json:"cpu_cores"`
-	MemoryMB           *int                        `json:"memory_mb"`
-	DiskGB             *int                        `json:"disk_gb"`
-	CapacityNodes      int                         `json:"capacity_nodes"`
-	Notes              *string                     `json:"notes"`
-	NodeCount          int                         `json:"node_count"`
-	ActiveNodeCount    int                         `json:"active_node_count"`
-	ServingNodeCount   int                         `json:"serving_node_count"`
-	NeverSeenNodeCount int                         `json:"never_seen_node_count"`
-	CreatedAt          time.Time                   `json:"created_at"`
-	UpdatedAt          time.Time                   `json:"updated_at"`
-	CPUBP              *int                        `json:"cpu_bp"`
-	MemUsedMB          *int64                      `json:"mem_used_mb"`
-	MemTotalMB         *int64                      `json:"mem_total_mb"`
-	DiskUsedGB         *int64                      `json:"disk_used_gb"`
-	DiskTotalGB        *int64                      `json:"disk_total_gb"`
-	MetricsAt          *time.Time                  `json:"metrics_at"`
-	BinarySHA256       *string                     `json:"binary_sha256"`
-	Upgrade            serverUpgradeOptionResponse `json:"upgrade"`
-	LastUpgrade        *serverLastUpgradeResponse  `json:"last_upgrade"`
+	ID                   uuid.UUID                   `json:"id"`
+	Name                 string                      `json:"name"`
+	Status               string                      `json:"status"`
+	StatusReason         *string                     `json:"status_reason"`
+	RowVersion           int64                       `json:"row_version"`
+	Region               *string                     `json:"region"`
+	Hostname             *string                     `json:"hostname"`
+	DDNSHost             *string                     `json:"ddns_host"`
+	PublicIPv4           *string                     `json:"public_ipv4"`
+	PublicIPv6           *string                     `json:"public_ipv6"`
+	PrivateIPv4          *string                     `json:"private_ipv4"`
+	Architecture         *string                     `json:"architecture"`
+	OSName               *string                     `json:"os_name"`
+	AgentVersion         *string                     `json:"agent_version"`
+	LastHeartbeatAt      *time.Time                  `json:"last_heartbeat_at"`
+	HeartbeatOnline      bool                        `json:"heartbeat_online"`
+	Transport            string                      `json:"transport"`             // 在途会话走的通道 grpc / websocket / https；没有在途会话为空
+	ConfiguredTransports []string                    `json:"configured_transports"` // 在线节点自报已配置的通道；旧节点或离线为空
+	Enrolled             bool                        `json:"enrolled"`
+	CPUCores             *int                        `json:"cpu_cores"`
+	MemoryMB             *int                        `json:"memory_mb"`
+	DiskGB               *int                        `json:"disk_gb"`
+	CapacityNodes        int                         `json:"capacity_nodes"`
+	Notes                *string                     `json:"notes"`
+	NodeCount            int                         `json:"node_count"`
+	ActiveNodeCount      int                         `json:"active_node_count"`
+	ServingNodeCount     int                         `json:"serving_node_count"`
+	NeverSeenNodeCount   int                         `json:"never_seen_node_count"`
+	CreatedAt            time.Time                   `json:"created_at"`
+	UpdatedAt            time.Time                   `json:"updated_at"`
+	CPUBP                *int                        `json:"cpu_bp"`
+	MemUsedMB            *int64                      `json:"mem_used_mb"`
+	MemTotalMB           *int64                      `json:"mem_total_mb"`
+	DiskUsedGB           *int64                      `json:"disk_used_gb"`
+	DiskTotalGB          *int64                      `json:"disk_total_gb"`
+	MetricsAt            *time.Time                  `json:"metrics_at"`
+	BinarySHA256         *string                     `json:"binary_sha256"`
+	Upgrade              serverUpgradeOptionResponse `json:"upgrade"`
+	LastUpgrade          *serverLastUpgradeResponse  `json:"last_upgrade"`
 }
 
 type serversResponse struct {
@@ -119,6 +138,13 @@ type serversResponse struct {
 type serverDeletedResponse struct {
 	OK bool      `json:"ok"`
 	ID uuid.UUID `json:"id"`
+}
+
+type serverCutoverResponse struct {
+	OK               bool      `json:"ok"`
+	ServerID         uuid.UUID `json:"server_id"`
+	TargetInstanceID uuid.UUID `json:"target_instance_id"`
+	Updated          int       `json:"updated"`
 }
 
 // serverFrom 把 service 的服务器转成响应。
@@ -133,40 +159,43 @@ func serverFrom(s service.Server) serverResponse {
 		}
 	}
 	return serverResponse{
-		ID:                 s.ID,
-		Name:               s.Name,
-		Status:             s.Status,
-		StatusReason:       s.StatusReason,
-		RowVersion:         s.RowVersion,
-		Region:             s.Region,
-		Hostname:           s.Hostname,
-		PublicIPv4:         s.PublicIPv4,
-		PublicIPv6:         s.PublicIPv6,
-		PrivateIPv4:        s.PrivateIPv4,
-		Architecture:       s.Architecture,
-		OSName:             s.OSName,
-		AgentVersion:       s.AgentVersion,
-		LastHeartbeatAt:    s.LastHeartbeatAt,
-		HeartbeatOnline:    s.HeartbeatOnline,
-		Enrolled:           s.Enrolled,
-		CPUCores:           s.CPUCores,
-		MemoryMB:           s.MemoryMB,
-		DiskGB:             s.DiskGB,
-		CapacityNodes:      s.CapacityNodes,
-		Notes:              s.Notes,
-		NodeCount:          s.NodeCount,
-		ActiveNodeCount:    s.ActiveNodeCount,
-		ServingNodeCount:   s.ServingNodeCount,
-		NeverSeenNodeCount: s.NeverSeenNodeCount,
-		CreatedAt:          s.CreatedAt,
-		UpdatedAt:          s.UpdatedAt,
-		CPUBP:              s.CPUBp,
-		MemUsedMB:          s.MemUsedMB,
-		MemTotalMB:         s.MemTotalMB,
-		DiskUsedGB:         s.DiskUsedGB,
-		DiskTotalGB:        s.DiskTotalGB,
-		MetricsAt:          s.MetricsAt,
-		BinarySHA256:       s.BinarySHA256,
+		ID:                   s.ID,
+		Name:                 s.Name,
+		Status:               s.Status,
+		StatusReason:         s.StatusReason,
+		RowVersion:           s.RowVersion,
+		Region:               s.Region,
+		Hostname:             s.Hostname,
+		DDNSHost:             s.DDNSHost,
+		PublicIPv4:           s.PublicIPv4,
+		PublicIPv6:           s.PublicIPv6,
+		PrivateIPv4:          s.PrivateIPv4,
+		Architecture:         s.Architecture,
+		OSName:               s.OSName,
+		AgentVersion:         s.AgentVersion,
+		LastHeartbeatAt:      s.LastHeartbeatAt,
+		HeartbeatOnline:      s.HeartbeatOnline,
+		Transport:            s.Transport,
+		ConfiguredTransports: append([]string{}, s.ConfiguredTransports...),
+		Enrolled:             s.Enrolled,
+		CPUCores:             s.CPUCores,
+		MemoryMB:             s.MemoryMB,
+		DiskGB:               s.DiskGB,
+		CapacityNodes:        s.CapacityNodes,
+		Notes:                s.Notes,
+		NodeCount:            s.NodeCount,
+		ActiveNodeCount:      s.ActiveNodeCount,
+		ServingNodeCount:     s.ServingNodeCount,
+		NeverSeenNodeCount:   s.NeverSeenNodeCount,
+		CreatedAt:            s.CreatedAt,
+		UpdatedAt:            s.UpdatedAt,
+		CPUBP:                s.CPUBp,
+		MemUsedMB:            s.MemUsedMB,
+		MemTotalMB:           s.MemTotalMB,
+		DiskUsedGB:           s.DiskUsedGB,
+		DiskTotalGB:          s.DiskTotalGB,
+		MetricsAt:            s.MetricsAt,
+		BinarySHA256:         s.BinarySHA256,
 		Upgrade: serverUpgradeOptionResponse{
 			Available:     s.Upgrade.Available,
 			TargetVersion: optString(s.Upgrade.TargetVersion),

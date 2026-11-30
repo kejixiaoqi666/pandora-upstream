@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,7 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
 	"github.com/aegispanel/aegis/internal/module/subscription/repo"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
@@ -66,7 +68,8 @@ func (p *pullExtras) fresh(snap *extrasSnapshot, now time.Time) bool {
 
 // get 返回未过期的快照，过期或没有时重读（并发的重读经 mu 合成一次：拿到锁后再看一次是否已被别人刷新）。
 // src 为 nil 时附加设置取零值（全部关闭），tr 为 nil 时分组为空。读失败时：有旧快照就沿用它、打一条 Warn，
-// extrasRetry 之后再试；没有旧快照才返回错误（不缓存）。
+// extrasRetry 之后再试；没有旧快照才返回错误（不缓存）。请求已被客户端取消（ctx 已取消且错误链含 context.Canceled）
+// 不是依赖故障：直接返回错误，不沿用旧快照、不延长重试窗口；到期（deadline）照旧沿用旧快照。
 // 判断新鲜见 fresh。
 func (p *pullExtras) get(ctx context.Context, src ExtrasSettings, tr extrasRepo, now time.Time) (*extrasSnapshot, error) {
 	if snap := p.snap.Load(); p.fresh(snap, now) {
@@ -80,6 +83,9 @@ func (p *pullExtras) get(ctx context.Context, src ExtrasSettings, tr extrasRepo,
 	g := p.gen.Load()
 	settings, groups, err := readExtras(ctx, src, tr)
 	if err != nil {
+		if errs.IsCanceled(ctx, err) {
+			return nil, err
+		}
 		old := p.snap.Load()
 		if old == nil {
 			return nil, err
@@ -138,7 +144,32 @@ type liveInput struct {
 	Filter       string // 查询参数 filter 原文
 	Loc          *time.Location
 	SubscribeURL string
-	Now          time.Time
+	// Covers 与 DoHURL 见 render.Request：伪装域名表与这份订阅专属的私有 DoH 地址
+	Covers map[string]string
+	DoHURL string
+	// PandoraTypes 是请求头 X-Pandora-Core-Types 原文
+	PandoraTypes string
+	// DoHBackups 与 DNSBackups 见 render.Request
+	DoHBackups []string
+	DNSBackups []string
+	Now        time.Time
+}
+
+// hostRewritesFor 挑出对这个格式启用的替换，做成「小写原地址 → 新地址」；同一地址有多条时取表里靠前的。
+func hostRewritesFor(format render.Format, rules []settingssvc.HostRewrite) map[string]string {
+	var out map[string]string
+	for _, r := range rules {
+		if !r.Enabled || !slices.Contains(r.Formats, string(format)) {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		if _, dup := out[r.Find]; !dup {
+			out[r.Find] = r.Replace
+		}
+	}
+	return out
 }
 
 // liveRequest 组 render.Request。
@@ -148,7 +179,7 @@ func liveRequest(in liveInput) render.Request {
 		Upload:   ui.Upload,
 		Download: ui.Download,
 		Total:    ui.Total,
-		Expire:   in.Row.PeriodEnd,
+		Expire:   shownEnd(in.Row.PeriodEnd, in.Row.Permanent),
 		Loc:      in.Loc,
 	}
 	var infoLines []string
@@ -156,9 +187,12 @@ func liveRequest(in liveInput) render.Request {
 		// 「距下次重置」用认证查询里顺带取的本期配额行周期末
 		infoLines = render.InfoLines(st, in.Row.TrafficPeriodEnd, in.Now)
 	}
-	prefix := false
+	prefix, fakeIP := false, false
+	var rewrites map[string]string
 	if in.Extras != nil {
 		prefix = in.Extras.settings.ProtocolPrefix
+		fakeIP = in.Extras.settings.ClashFakeIP
+		rewrites = hostRewritesFor(in.Format, in.Extras.settings.HostRewrites)
 	}
 	return render.Request{
 		Format:         in.Format,
@@ -169,15 +203,33 @@ func liveRequest(in liveInput) render.Request {
 		Types:          render.ParseTypes(in.Types),
 		Keywords:       render.ParseKeywords(in.Filter),
 		ProtocolPrefix: prefix,
+		ClashFakeIP:    fakeIP,
 		InfoLines:      infoLines,
 		Status:         st,
 		SubscribeURL:   in.SubscribeURL,
+		Covers:         in.Covers,
+		DoHURL:         in.DoHURL,
+		HostRewrites:   rewrites,
+		DoHBackups:     in.DoHBackups,
+		DNSBackups:     in.DNSBackups,
+		PandoraTypes:   render.ParsePandoraTypes(in.PandoraTypes),
+		NodeUID:        in.Row.NodeUID,
 	}
 }
 
-// subscribeURLFor 是 Surfboard 托管配置里写的订阅链接：用户所在组里基础权重最高的订阅域名（托管配置要固定地址，不随机），
-// 没有组用面板对外地址 fallback。
-func subscribeURLFor(ex *extrasSnapshot, userGroupID *uuid.UUID, fallback, prefix, token string) string {
+// subscribeURLFor 是 Surfboard、Surge 托管配置里写的订阅链接：用户所在组里基础权重最高的订阅域名（托管配置要固定地址，不随机），
+// 没有组用面板对外地址 fallback。分销订阅只用分销专用组，没有就回空串（渲染层去掉含链接的行），绝不回落到面板地址。
+func subscribeURLFor(ex *extrasSnapshot, reseller bool, userGroupID *uuid.UUID, fallback, prefix, token string) string {
+	if reseller {
+		if ex == nil {
+			return ""
+		}
+		g := ex.domains.resellerGroup()
+		if g == nil {
+			return ""
+		}
+		return linkURL(stableBaseURL(g), prefix, token)
+	}
 	base := fallback
 	if ex != nil {
 		if g := ex.domains.groupFor(userGroupID); g != nil {

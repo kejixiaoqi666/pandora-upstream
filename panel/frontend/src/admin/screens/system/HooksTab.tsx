@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Empty, QueryView, Switch, useToast } from '../../../ui'
-import { PageActions, Row, RowList, StatusDot } from '../../kit'
+import { EmptyArt, PageActions, Row, RowList, StatusDot } from '../../kit'
 import { useSaveHook } from './hookActions'
 import { CreateHookModal, HookModal, SecretModal } from './HookDialogs'
 import { deliveryRow, eventsLabel, hookBody, hookFormFrom, hookHealth, hookTone } from './logic'
@@ -49,7 +49,7 @@ export function HooksTab() {
               {list.length} 个钩子 · 启用 {list.filter((h) => h.enabled).length}
             </div>
             {list.length === 0 ? (
-              <Empty bare title="还没有钩子" description="点右上角「新建钩子」填上端点 URL、选好事件就能创建。" />
+              <Empty bare icon={<EmptyArt module="system" />} title="还没有钩子" description="点右上角「新建钩子」填上端点 URL、选好事件就能创建。" />
             ) : (
               <Card flush>
                 <RowList label="Webhook 钩子">

@@ -53,6 +53,18 @@ func (s *Service) Balances(ctx context.Context, userIDs []uuid.UUID) (map[uuid.U
 	return out, nil
 }
 
+// UserIDsByBalance 按可用余额区间圈人（后台用户列表的余额筛选），lo、hi 是闭区间、哪端为 nil 就不限那端。
+// 没有科目的用户余额是 0：区间含 0 时返回「区间外」的用户并让调用方排除（exclude = true），
+// 否则返回「区间内」的用户让调用方只保留；这样两种情形都只需列出有科目的人里较少的一边。
+func (s *Service) UserIDsByBalance(ctx context.Context, lo, hi *decimal.Decimal) (ids []uuid.UUID, exclude bool, err error) {
+	if lo == nil && hi == nil {
+		return []uuid.UUID{}, true, nil // 没有限制：不排除任何人
+	}
+	zeroIn := (lo == nil || !lo.IsPositive()) && (hi == nil || !hi.IsNegative())
+	ids, err = s.repo.UserIDsByBalance(ctx, string(UserBalance), lo, hi, zeroIn)
+	return ids, zeroIn, err
+}
+
 // MyWallet 返回 ctx 登录主体（门户用户）的余额与明细；没有主体回 errs.Unauthorized。
 func (s *Service) MyWallet(ctx context.Context) (Wallet, error) {
 	p, err := principal(ctx)

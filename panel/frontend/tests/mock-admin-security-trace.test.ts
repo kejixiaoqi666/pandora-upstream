@@ -5,6 +5,8 @@ import { userStore } from '../dev/mock/admin/users'
 import { auditResponse } from '../src/admin/screens/security/schemas'
 import {
   traceAccountsResponse,
+  traceActionsResponse,
+  traceClientsResponse,
   traceIPsResponse,
   traceRevealResponse,
   traceSubscribersResponse,
@@ -144,6 +146,66 @@ describe('mock api · admin trace overview（由审计与拉取日志现算）',
     expect(shared).toBeDefined()
     expect(shared!.accounts).toBe(3)
     expect([...shared!.users.map((u) => u.id)].sort()).toEqual(clusterIds)
+  })
+
+  it('client ranking: families and results each add up to overview fetches; 30d is refused', async () => {
+    const [ipsRes, clientsRes, monthRes] = await Promise.all([get('/v1/trace/ips'), get('/v1/trace/clients'), get('/v1/trace/clients?window=30d')])
+    const trace = traceIPsResponse.parse(await json(ipsRes))
+    const clients = traceClientsResponse.parse(await json(clientsRes))
+    const sum = (rows: { fetches: number }[]) => rows.reduce((n, r) => n + r.fetches, 0)
+    expect(sum(clients.families)).toBe(trace.overview.fetches)
+    expect(sum(clients.results)).toBe(trace.overview.fetches)
+    expect(clients.results.filter((r) => r.key !== 'ok').reduce((n, r) => n + r.fetches, 0)).toBe(trace.overview.fetch_failures)
+    expect(clients.results.find((r) => r.key === 'ok')?.failures ?? 0).toBe(0)
+    expect(sum(clients.kinds)).toBe(trace.overview.fetches)
+    expect(monthRes.status).toBe(422)
+  })
+
+  it('action ranking: group totals match the audit rows, per-IP totals add up, bad window is refused', async () => {
+    const [actRes, badRes] = await Promise.all([get('/v1/trace/actions'), get('/v1/trace/actions?window=1y')])
+    const act = traceActionsResponse.parse(await json(actRes))
+    expect(badRes.status).toBe(422)
+    const events = await fetchAllAudit()
+    const since = Date.parse(act.since)
+    const logins = events.filter(
+      (e) =>
+        Date.parse(e.occurred_at) > since &&
+        e.source_ip !== null &&
+        (e.actor_kind === 'user' || e.actor_kind === 'anonymous') &&
+        e.action === 'user.login' &&
+        e.outcome === 'success',
+    ).length
+    expect(act.groups.find((g) => g.group === 'login')?.events ?? 0).toBe(logins)
+    for (const ip of act.ips) {
+      expect(Object.values(ip.counts).reduce((n, v) => n + v, 0)).toBe(ip.total)
+      expect(ip.ip_masked).not.toMatch(/\d+\.\d+\.\d+\.\d+/)
+    }
+    for (let i = 1; i < act.ips.length; i++) expect(act.ips[i - 1]!.total).toBeGreaterThanOrEqual(act.ips[i]!.total)
+  })
+
+  it('add to list: token → rule (once), deny refuses private sources, bad token refused', async () => {
+    const trace = traceIPsResponse.parse(await json(await get('/v1/trace/ips')))
+    const row = trace.ips.find((r) => r.token !== '')!
+    const post = (body: Record<string, unknown>) => mockFetch(base, auth, 'POST', '/v1/trace/rules', body)
+    const forge = (ip: string) => {
+      const [sec, issuer] = Buffer.from(row.token.slice(5), 'base64url').toString('utf8').split('|')
+      return `mock-${Buffer.from(`${sec}|${issuer}|${ip}`).toString('base64url')}`
+    }
+    const publicIp = '198.51.100.77'
+    const body = { token: forge(publicIp), action: 'allow', scope: 'all', note: 't', reason: '', expires_minutes: 10080 }
+    const first = await post(body)
+    expect(first.status).toBe(201)
+    expect(await first.json()).toEqual({ existing: false })
+    expect(await (await post(body)).json()).toEqual({ existing: true })
+    const rules = (await json(await get(`/v1/guard/rules?q=${publicIp}`))) as { rules: { value: string; expires_at: string | null }[] }
+    expect(rules.rules).toHaveLength(1)
+    expect(rules.rules[0]!.expires_at).not.toBeNull()
+    for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.0.9', '169.254.1.1']) {
+      const res = await post({ ...body, token: forge(ip), action: 'deny' })
+      expect(res.status, ip).toBe(422)
+    }
+    expect((await post({ ...body, token: forge('127.0.0.1') })).status).toBe(201)
+    for (const token of ['', 'abc']) expect((await post({ ...body, token })).status).toBe(422)
   })
 
   it('subscriber fetch totals reconcile with overview and sort by fetches desc', async () => {

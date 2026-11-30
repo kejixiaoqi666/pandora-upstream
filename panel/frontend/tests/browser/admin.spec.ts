@@ -15,10 +15,12 @@ async function openManual(page: Page, u: User): Promise<Locator> {
   return dlg
 }
 
-/** 「套餐与周期」下拉（ui 的 Select：combobox 按钮 + listbox）：按「套餐名 · … ¥金额」选 */
+/** 先选套餐产品，再在周期下拉里选价格档 */
 async function pickPrice(dlg: Locator, plan: string, amount: string): Promise<string> {
-  await dlg.getByRole('combobox', { name: '套餐与周期' }).click()
-  const option = dlg.getByRole('option', { name: new RegExp(`^${plan} · .*¥${amount.replace('.', '\\.')}$`) })
+  await dlg.getByRole('combobox', { name: '套餐' }).click()
+  await dlg.getByRole('option', { name: new RegExp(`(?:订阅|一次性)套餐 · ${plan}$`) }).click()
+  await dlg.getByRole('combobox', { name: '计费周期' }).click()
+  const option = dlg.getByRole('option', { name: new RegExp(`.*¥${amount.replace('.', '\\.')}$`) })
   const label = await text(option)
   await option.click()
   return label

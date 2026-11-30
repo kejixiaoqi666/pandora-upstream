@@ -9,22 +9,32 @@ import { useCategories, useCreateTicket, useRecentOrders } from './api'
 import { validateTicket, type TicketErrors } from './model'
 import css from './Tickets.module.css'
 
+/** 分类接口没回来时的选项，与后端 `support/service/rules.go` 的五类同序 */
+const FALLBACK_CATEGORIES = [
+  { code: 'connect', name: '连不上' },
+  { code: 'slow', name: '速度慢' },
+  { code: 'billing', name: '支付' },
+  { code: 'traffic', name: '流量' },
+  { code: 'other', name: '其他' },
+]
+
 export function NewTicket({ orderId }: { orderId: string | null }) {
   const toast = useToast()
   const categories = useCategories()
   const create = useCreateTicket()
   const intentKey = useIntentKey()
   const catId = useId()
-  const [category, setCategory] = useState('general')
+  // 分类必选：后端不补默认分类，起始不选，提交前提示
+  const [category, setCategory] = useState('')
   const [order, setOrder] = useState(orderId ?? '')
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [errors, setErrors] = useState<TicketErrors & { order?: string; form?: string }>({})
 
   function submit() {
-    const found = validateTicket({ subject, body })
-    setErrors(found)
-    if (found.subject || found.body) return
+    const found = validateTicket({ category, subject, body })
+    setErrors({ ...found, form: found.category })
+    if (found.category || found.subject || found.body) return
     const request = { subject: subject.trim(), category, body: body.trim(), ...(order ? { order_id: order } : {}) }
     create.mutate(
       { body: request, key: intentKey.keyFor(request) },
@@ -44,7 +54,11 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
     )
   }
 
-  const cats = categories.data ?? [{ code: 'general', name: '一般咨询' }]
+  const cats = categories.data ?? FALLBACK_CATEGORIES
+  const pick = (code: string) => {
+    setCategory(code)
+    setErrors((x) => ({ ...x, form: undefined }))
+  }
 
   // 方向键在分类之间移动并聚焦（radiogroup 约定）
   const onCatsKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -52,8 +66,9 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
     if (!delta) return
     e.preventDefault()
     const codes = cats.map((c) => c.code)
-    const next = (codes.indexOf(category) + delta + codes.length) % codes.length
-    setCategory(codes[next]!)
+    const at = codes.indexOf(category)
+    const next = at < 0 ? (delta > 0 ? 0 : codes.length - 1) : (at + delta + codes.length) % codes.length
+    pick(codes[next]!)
     e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus()
   }
 
@@ -73,7 +88,7 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
         ) : (
           <div className={css.cats} role="radiogroup" aria-labelledby={catId} onKeyDown={onCatsKeyDown}>
             {cats.map((c) => (
-              <button key={c.code} type="button" role="radio" aria-checked={category === c.code} className={css.cat} onClick={() => setCategory(c.code)}>
+              <button key={c.code} type="button" role="radio" aria-checked={category === c.code} className={css.cat} onClick={() => pick(c.code)}>
                 {c.name}
               </button>
             ))}

@@ -1,114 +1,19 @@
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
-import { formatBytes, formatDateTime } from '../../../core/format'
+import { formatBytes } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Input, TextArea, useToast } from '../../../ui'
+import { Input, useToast } from '../../../ui'
 import { endsIntent, useFailure, useIntentKey } from '../../actions'
-import { okSchema, periodEndSetSchema, resetDoneSchema, useInvalidateUsers, type SubscriptionRow } from './api'
+import { okSchema, resetDoneSchema, useInvalidateUsers, type SubscriptionRow } from './api'
 import { ActionModal } from './dialogs'
-import { NOTE_MAX, noteProblem, REASON_MAX, REASON_MIN, subName, trafficQuota } from './model'
-import { GiB, isoToLocalInput, localToRFC3339, parseLimitGiB, periodEndProblem } from './subEdit'
+import { subName, trafficQuota } from './model'
+import { GiB, parseLimitGiB } from './subEdit'
 import css from './Users.module.css'
 
-/** 原因 5–500 字（后端 fields.reason 同文案） */
-function reasonProblem(reason: string): string | null {
-  const n = [...reason.trim()].length
-  return n < REASON_MIN || n > REASON_MAX ? `请写清原因，${REASON_MIN} 到 ${REASON_MAX} 个字` : null
-}
+// 改上限、重置流量的原因 11-10 起选填且不再在界面上填（后端 ≤500 字，审计照写）；请求体不带 reason / note。
 
 // ---------------------------------------------------------------------------
-// 改到期：POST v1/subscriptions/{id}/period-end（reauth）
-// ---------------------------------------------------------------------------
-export function PeriodEndDialog({
-  subscription,
-  open,
-  onClose,
-  onDone,
-  now,
-}: {
-  subscription: SubscriptionRow | null
-  open: boolean
-  onClose: () => void
-  onDone: () => void
-  now: Date
-}) {
-  const api = useApi()
-  const toast = useToast()
-  const fail = useFailure()
-  // null 表示还没动过：显示当前到期（对话框常驻挂载，换一份订阅打开时自然取那一份的到期）
-  const [draftEnd, setDraftEnd] = useState<string | null>(null)
-  const localEnd = draftEnd ?? (subscription?.current_period_end ? isoToLocalInput(subscription.current_period_end) : '')
-  const [reason, setReason] = useState('')
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [busy, setBusy] = useState(false)
-
-  const close = () => {
-    setDraftEnd(null)
-    setReason('')
-    setErrors({})
-    onClose()
-  }
-
-  const submit = async () => {
-    if (!subscription) return
-    const local: Record<string, string> = {}
-    const iso = localToRFC3339(localEnd)
-    if (!iso) local.period_end = '时间格式不正确'
-    else {
-      const problem = periodEndProblem(iso, now)
-      if (problem) local.period_end = problem
-    }
-    const badReason = reasonProblem(reason)
-    if (badReason) local.reason = badReason
-    if (Object.keys(local).length) return setErrors(local)
-
-    setBusy(true)
-    try {
-      const out = await api.post(`v1/subscriptions/${encodeURIComponent(subscription.id)}/period-end`, periodEndSetSchema, {
-        body: { period_end: iso!, reason: reason.trim() },
-      })
-      toast(`到期时间已改为 ${formatDateTime(out.period_end)}`)
-      close()
-      onDone()
-    } catch (e) {
-      fail(e, { fields: setErrors })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <ActionModal open={open} title="改到期时间" busy={busy} confirm="确认修改" disabled={!subscription} onCancel={close} onConfirm={() => void submit()}>
-      {subscription?.current_period_end && <p className={css.dialogText}>当前到期：{formatDateTime(subscription.current_period_end)}</p>}
-      <p className={css.dialogText}>可提前也可延后；只改到期时刻，不折算流量、不改状态。已过期的请用「加时长」救回。</p>
-      <Input
-        label="新到期时间"
-        type="datetime-local"
-        value={localEnd}
-        onChange={(e) => {
-          setDraftEnd(e.target.value)
-          setErrors((f) => ({ ...f, period_end: '' }))
-        }}
-        error={errors.period_end || undefined}
-        data-autofocus=""
-      />
-      <TextArea
-        label="原因"
-        rows={2}
-        value={reason}
-        onChange={(e) => {
-          setReason(e.target.value)
-          setErrors((f) => ({ ...f, reason: '' }))
-        }}
-        error={errors.reason || undefined}
-        hint="写进审计日志，5 到 500 个字"
-      />
-    </ActionModal>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// 改流量上限：POST v1/subscriptions/{id}/quota（reauth）
+// 改流量上限：POST v1/subscriptions/{id}/quota
 // ---------------------------------------------------------------------------
 export function QuotaLimitDialog({
   subscription,
@@ -128,31 +33,25 @@ export function QuotaLimitDialog({
   // null 表示还没动过：显示当前上限（GiB）
   const [draftGiB, setDraftGiB] = useState<string | null>(null)
   const limitGiB = draftGiB ?? (q && q.limit !== null ? String(Number((q.limit / GiB).toFixed(3))) : '')
-  const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
   const close = () => {
     setDraftGiB(null)
-    setReason('')
     setErrors({})
     onClose()
   }
 
   const submit = async () => {
     if (!subscription || !q) return
-    const local: Record<string, string> = {}
     const parsed = parseLimitGiB(limitGiB)
-    if ('error' in parsed) local.limit_bytes = parsed.error
-    const badReason = reasonProblem(reason)
-    if (badReason) local.reason = badReason
-    if ('error' in parsed || Object.keys(local).length) return setErrors(local)
+    if ('error' in parsed) return setErrors({ limit_bytes: parsed.error })
 
     const limit_bytes = parsed.bytes
     setBusy(true)
     try {
       await api.post(`v1/subscriptions/${encodeURIComponent(subscription.id)}/quota`, okSchema, {
-        body: { metric: q.metric, period: q.period, limit_bytes, reason: reason.trim() },
+        body: { metric: q.metric, period: q.period, limit_bytes },
       })
       toast('流量上限已更新')
       close()
@@ -184,17 +83,6 @@ export function QuotaLimitDialog({
             error={errors.limit_bytes || undefined}
             data-autofocus=""
           />
-          <TextArea
-            label="原因"
-            rows={2}
-            value={reason}
-            onChange={(e) => {
-              setReason(e.target.value)
-              setErrors((f) => ({ ...f, reason: '' }))
-            }}
-            error={errors.reason || undefined}
-            hint="写进审计日志，5 到 500 个字"
-          />
         </>
       )}
     </ActionModal>
@@ -202,7 +90,7 @@ export function QuotaLimitDialog({
 }
 
 // ---------------------------------------------------------------------------
-// 重置流量：POST v1/subscriptions/{id}/traffic-reset（reauth + 幂等 traffic_manual_reset）
+// 重置流量：POST v1/subscriptions/{id}/traffic-reset（幂等 traffic_manual_reset）
 // ---------------------------------------------------------------------------
 export function ResetTrafficDialog({
   user,
@@ -220,7 +108,6 @@ export function ResetTrafficDialog({
   const fail = useFailure()
   const intent = useIntentKey()
   const invalidate = useInvalidateUsers()
-  const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -228,7 +115,6 @@ export function ResetTrafficDialog({
   const used = quota?.consumed
 
   const close = () => {
-    setNote('')
     setError(null)
     intent.reset()
     onClose()
@@ -236,9 +122,7 @@ export function ResetTrafficDialog({
 
   const submit = async () => {
     if (!subscription) return
-    const problem = noteProblem(note)
-    if (problem) return setError(problem)
-    const body = { note: note.trim() }
+    const body = {}
     setBusy(true)
     try {
       const r = await api.post(`v1/subscriptions/${encodeURIComponent(subscription.id)}/traffic-reset`, resetDoneSchema, {
@@ -252,8 +136,9 @@ export function ResetTrafficDialog({
       onDone()
     } catch (e) {
       if (endsIntent(e)) intent.reset()
+      // 422（订阅不在生效中）没有 fields，把话显示在框里
       if (isApiError(e, 'validation_failed') && Object.keys(e.fields).length === 0) setError(e.message)
-      else fail(e, (f) => setError(f.note ?? Object.values(f)[0] ?? null))
+      else fail(e, (f) => setError(Object.values(f)[0] ?? null))
     } finally {
       setBusy(false)
     }
@@ -272,22 +157,15 @@ export function ResetTrafficDialog({
     >
       {subscription && (
         <p className={css.dialogText}>
-          {user.email} 的「{subName(subscription)}」已用{used !== undefined ? ` ${formatBytes(used)} ` : '的流量'}将清零。只重置这一份。
+          {user.email} 的「{subName(subscription)}」已用{used !== undefined ? ` ${formatBytes(used)} ` : '的流量'}将清零。只重置这一份，会写进审计。
         </p>
       )}
-      <TextArea
-        label="重置原因"
-        rows={2}
-        value={note}
-        maxLength={NOTE_MAX * 2}
-        onChange={(e) => {
-          setNote(e.target.value)
-          setError(null)
-        }}
-        error={error ?? undefined}
-        hint="写进审计日志，5 到 500 个字"
-        data-autofocus=""
-      />
+      {error && (
+        <p className={css.dialogText} role="alert">
+          {error}
+        </p>
+      )}
     </ActionModal>
   )
 }
+

@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { navigate, parseHash, useHashLocation } from '../core/router'
+import { installSnapshot } from '../core/snapshot'
 import { ScreenFrame } from '../shell/ScreenFrame'
+import { useRealtime } from '../shell/realtime'
 import { signOut, useRuntime } from '../shell/runtime'
 import { Empty, Tabs } from '../ui'
 import { ChangePasswordDialog } from './ChangePasswordDialog'
+import { MySubscriptionDialog } from './MySubscriptionDialog'
 import { CommandPalette } from './CommandPalette'
-import { EventsProvider } from './EventsCapsule'
 import { ADMIN_IDLE_MS, startIdleWatch } from './idle'
 import { cx, PageActionsProvider } from './kit'
 import {
@@ -15,17 +17,28 @@ import {
   isPendingTab,
   MODULES,
   modulePath,
+  helpPaneOf,
   resolveRoute,
   type ModuleKey,
 } from './modules'
-import { pageHelp } from './page-help'
+import { pageHelp, pageSubtitle } from './page-help'
 import { PageHelpTip } from './PageHelp'
-import { SCREENS } from './screens'
+import { prefetchScreenData, preloadScreens, SCREENS } from './screens'
 import css from './Shell.module.css'
+import { applyScale, resolveScale, sidebarBoost, useScalePref } from './scale'
 import { Sidebar } from './Sidebar'
 import { useAdminSiteName } from './site'
+import { guardBadges } from './screens/guard/behaviorLogic'
+import { useGuardAttention } from './screens/guard/behaviorQueries'
+import { useAlertCount } from './screens/security/alertsQueries'
+import { tabBadges, useDashboardTasks } from './tasks'
 import { TelegramBindDialog } from './TelegramBindDialog'
+import { TwoFactorDialog } from './TwoFactorDialog'
 import { Topbar } from './Topbar'
+import { RealtimeNotice } from './RealtimeNotice'
+
+// 各页面路径离开时的滚动位置，只给「详情退回列表」恢复用
+const savedScroll = new Map<string, number>()
 
 /** 媒体查询是否命中（SSR / 没有 matchMedia 时为 false） */
 function useMedia(query: string): boolean {
@@ -44,6 +57,9 @@ function useMedia(query: string): boolean {
 }
 
 export function Shell() {
+  // 后台的实时推送只用来让页面数据自己刷新（查询的 meta.topics 声明关心哪些事件）；没有单独的「动态」面板。
+  // 断开时外框顶部出一条提示（RealtimeNotice），免得页面不再自己刷新却看上去像「没变化」
+  const realtime = useRealtime(true)
   const location = useHashLocation()
   const site = useAdminSiteName()
   const route = resolveRoute(location.path)
@@ -56,6 +72,8 @@ export function Shell() {
   const [palette, setPalette] = useState(false)
   const [password, setPassword] = useState(false)
   const [telegram, setTelegram] = useState(false)
+  const [twoFactor, setTwoFactor] = useState(false)
+  const [mySub, setMySub] = useState(false)
 
   // 页头插槽（见 kit/PageActions）：手机上操作格换成顶栏右侧那格，标题行整行隐藏
   const [headActions, setHeadActions] = useState<HTMLElement | null>(null)
@@ -72,6 +90,8 @@ export function Shell() {
   // 换页就关抽屉（渲染期比较上一次地址，不在 effect 里 setState）
   const [prevPath, setPrevPath] = useState(location.path)
   if (location.path !== prevPath) {
+    // 此刻 DOM 还是旧页面，滚动位置就是离开前的；记下来给「从详情返回」用
+    savedScroll.set(prevPath, window.scrollY)
     setPrevPath(location.path)
     setDrawer(false)
   }
@@ -80,12 +100,34 @@ export function Shell() {
 
   // 换页回到顶部（同门户外框）：切模块、切页签、进出详情都从页头看起；只改查询串（筛选）时不动。
   // 不复位的话，往下滚过再切页签，新页签先画的短骨架会把滚动位置压下来，页头和页签栏跟着跳
+  // 例外：从详情（列表路径的下一级）退回列表，回到离开时的位置；列表先画出来才够高，最多等约 0.5 秒
+  const fromPath = useRef(location.path)
   useEffect(() => {
-    window.scrollTo(0, 0)
+    const from = fromPath.current
+    fromPath.current = location.path
+    const target = from.startsWith(`${location.path}/`) ? savedScroll.get(location.path) : undefined
+    if (!target) {
+      window.scrollTo(0, 0)
+      return
+    }
+    let frames = 0
+    let raf = 0
+    const restore = () => {
+      window.scrollTo(0, target)
+      if (Math.abs(window.scrollY - target) > 2 && ++frames < 30) raf = requestAnimationFrame(restore)
+    }
+    restore()
+    return () => cancelAnimationFrame(raf)
   }, [location.path])
 
   // 2 小时无操作自动退出（后台轮询会让服务端的空闲计时一直续上，见 idle.ts）
   useEffect(() => startIdleWatch({ timeoutMs: ADMIN_IDLE_MS, onIdle: () => void signOut(runtime) }), [runtime])
+  // 空闲时把各模块的分包都预取回来，之后切模块不再等下载
+  useEffect(() => preloadScreens(), [])
+  // 其余模块的首屏数据也在后台取进缓存（实时事件照常按主题失效它们）
+  // 汇总类查询结果存成首屏快照，下次冷启动先画上次的数字
+  useEffect(() => installSnapshot(runtime.queryClient), [runtime])
+  useEffect(() => prefetchScreenData(runtime.queryClient, runtime.api), [runtime])
 
   // 未知模块、缺省标签一律改写成规范地址，刷新与分享都落在同一处；
   // 模块认得时查询串（页面的筛选条件）跟着走，落回仪表盘时丢掉
@@ -120,7 +162,24 @@ export function Shell() {
 
   const go = (module: ModuleKey, tab?: string | null) => navigate(modulePath(module, tab))
   const tabs = def.tabs ?? []
-  const help = pageHelp(route.module, route.tab)
+  // 大屏整体放大：偏好或窗口变了重算，外框卸载（退出登录）时还原
+  const scalePref = useScalePref()
+  useEffect(() => {
+    const apply = () =>
+      applyScale(
+        resolveScale(scalePref, window.innerWidth, window.devicePixelRatio),
+        sidebarBoost(window.innerWidth, window.devicePixelRatio),
+      )
+    apply()
+    window.addEventListener('resize', apply)
+    return () => {
+      window.removeEventListener('resize', apply)
+      applyScale(1)
+    }
+  }, [scalePref])
+  const tabCounts = { ...tabBadges(useDashboardTasks().data?.items), ...guardBadges(useGuardAttention().data, useAlertCount()).tabs }
+  const help = pageHelp(route.module, route.tab, helpPaneOf(route.module, route.tab, route.rest))
+  const subtitle = pageSubtitle(route.module, route.tab)
   const pending = isPendingTab(route.module, route.tab)
 
   const detail = isDetailRoute(route.module, route.tab, route.rest)
@@ -130,55 +189,67 @@ export function Shell() {
   const showTabs = !detail && !bleed && tabs.length > 0
 
   return (
-    <EventsProvider onOpen={(path) => navigate(path)}>
-      <PageActionsProvider slots={slots}>
-        <div className={css.frame}>
-          <Sidebar
-            current={route.module}
-            open={navOpen}
-            offscreen={narrow && !drawer}
-            onOpenPalette={() => setPalette(true)}
-            onChangePassword={() => setPassword(true)}
-            onBindTelegram={() => setTelegram(true)}
-          />
-          {navOpen && <div className={css.scrim} onClick={() => setDrawer(false)} aria-hidden="true" />}
-          <div className={css.main}>
-            <Topbar title={def.title} navOpen={navOpen} onOpenNav={() => setDrawer(true)} actionsRef={setTopActions} />
-            <main className={cx(css.page, bleed && css.bleed)}>
-              <div className={bleed ? css.bleedCol : css.col}>
-                {showTitle && (
-                  <div className={css.head}>
-                    <h1 className={css.title}>{def.title}</h1>
-                    <span ref={setCountSlot} className={css.count} />
-                    <span className={css.spacer} />
-                    {help && <PageHelpTip help={help} />}
-                    <div ref={setHeadActions} className={css.actions} />
+    <PageActionsProvider slots={slots}>
+      <div className={css.frame}>
+        <Sidebar
+          current={route.module}
+          open={navOpen}
+          offscreen={narrow && !drawer}
+          onOpenPalette={() => setPalette(true)}
+          onChangePassword={() => setPassword(true)}
+          onTwoFactor={() => setTwoFactor(true)}
+          onMySubscription={() => setMySub(true)}
+          onBindTelegram={() => setTelegram(true)}
+        />
+        {navOpen && <div className={css.scrim} onClick={() => setDrawer(false)} aria-hidden="true" />}
+        <div className={css.main}>
+          <Topbar title={def.title} navOpen={navOpen} onOpenNav={() => setDrawer(true)} actionsRef={setTopActions} />
+          <RealtimeNotice status={realtime} />
+          <main className={cx(css.page, bleed && css.bleed)}>
+            <div className={bleed ? css.bleedCol : css.col}>
+              {showTitle && (
+                <div className={css.head}>
+                  <div className={css.titleBlock}>
+                    <div className={css.titleRow}>
+                      <h1 className={css.title}>{def.title}</h1>
+                      <span ref={setCountSlot} className={css.count} />
+                    </div>
+                    {/* 一行副标题说这一页是干什么的（11-10）：段落说明进「?」，页面里不再写 */}
+                    {subtitle && <p className={css.sub}>{subtitle}</p>}
                   </div>
-                )}
-                {showTabs && route.tab != null && (
-                  <Tabs
-                    className={css.tabs}
-                    label={def.title}
-                    items={tabs.map(([value, label]) => ({ value, label }))}
-                    value={route.tab}
-                    onChange={(tab) => go(route.module, tab)}
-                  />
-                )}
-                {pending ? (
-                  <Empty title="这一页正在按新设计重做" description="暂时还不能用，做好后会出现在这里。" />
-                ) : (
-                  <ScreenFrame resetKey={route.canonical}>
-                    <Screen tab={route.tab} rest={route.rest} />
-                  </ScreenFrame>
-                )}
-              </div>
-            </main>
-          </div>
-          <CommandPalette open={palette} onClose={() => setPalette(false)} onPick={(item) => go(item.module, item.tab)} />
-          <ChangePasswordDialog open={password} onClose={() => setPassword(false)} />
-          <TelegramBindDialog open={telegram} onClose={() => setTelegram(false)} />
+                  <span className={css.spacer} />
+                  {help && <PageHelpTip help={help} />}
+                  <div ref={setHeadActions} className={css.actions} />
+                </div>
+              )}
+              {showTabs && route.tab != null && (
+                <Tabs
+                  className={css.tabs}
+                  label={def.title}
+                  items={tabs.map(([value, label]) => {
+                    const b = tabCounts[`${route.module}:${value}`]
+                    return { value, label, ...(b ? { badge: <span aria-hidden="true" title={b.label}>{b.count}</span> } : {}) }
+                  })}
+                  value={route.tab}
+                  onChange={(tab) => go(route.module, tab)}
+                />
+              )}
+              {pending ? (
+                <Empty title="这一页正在按新设计重做" description="暂时还不能用，做好后会出现在这里。" />
+              ) : (
+                <ScreenFrame resetKey={route.canonical}>
+                  <Screen tab={route.tab} rest={route.rest} />
+                </ScreenFrame>
+              )}
+            </div>
+          </main>
         </div>
-      </PageActionsProvider>
-    </EventsProvider>
+        <CommandPalette open={palette} onClose={() => setPalette(false)} onPick={(item) => go(item.module, item.tab)} />
+        <ChangePasswordDialog open={password} onClose={() => setPassword(false)} />
+        <TelegramBindDialog open={telegram} onClose={() => setTelegram(false)} />
+        <TwoFactorDialog open={twoFactor} onClose={() => setTwoFactor(false)} />
+        <MySubscriptionDialog open={mySub} onClose={() => setMySub(false)} />
+      </div>
+  </PageActionsProvider>
   )
 }

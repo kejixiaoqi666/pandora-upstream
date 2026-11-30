@@ -1,8 +1,10 @@
 import { PlusSignIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState, type ReactNode } from 'react'
-import { Button, Input, Select, TextArea, useToast } from '../../../ui'
-import { OUTBOUND_TYPES, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, rulesUsing, type OutboundRow, type RuleRow } from './logic'
+import { Button, useToast } from '../../../ui'
+import { outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, rulesUsing, type OutboundRow, type RuleRow } from './logic'
 import { AddRuleButton, RuleRows } from './NodeRouting'
+import { OutboundFields } from './OutboundFields'
+import { outboundKindLabel } from './outboundProxy'
 import css from './routing.module.css'
 import n from './nodes.module.css'
 import type { Outbound, Route } from './schemas'
@@ -13,7 +15,7 @@ export interface RoutingPayload {
   routes: ReturnType<typeof rowsToRoutes>['routes']
 }
 
-const emptyDraft = (): OutboundRow => ({ tag: '', type: 'trojan', settings: '' })
+const emptyDraft = (): OutboundRow => ({ tag: '', type: 'socks', settings: '{}' })
 
 export function ScopeRoutingEditor({
   outbounds: initialOutbounds,
@@ -51,7 +53,7 @@ export function ScopeRoutingEditor({
   const [draftError, setDraftError] = useState<string | null>(null)
   const dirty = JSON.stringify({ rules, outbounds }) !== JSON.stringify(initial)
 
-  const own = outbounds.filter((o) => o.tag.trim()).map((o): [string, string] => [o.tag.trim(), `${o.tag.trim()} · ${o.type}`])
+  const own = outbounds.filter((o) => o.tag.trim()).map((o): [string, string] => [o.tag.trim(), `${o.tag.trim()} · ${outboundKindLabel(o.type, o.settings)}`])
   const ownKeys = new Set(own.map(([t]) => t))
   const tags: Array<readonly [string, string]> = [['direct', '直连 direct'], ['block', '拦截 block'], ...own, ...references.filter(([t]) => !ownKeys.has(t))]
 
@@ -122,7 +124,7 @@ export function ScopeRoutingEditor({
               <div key={i}>
                 <div className={css.row}>
                   <span className={css.tag} title={o.tag}>{o.tag}</span>
-                  <span className={css.type}>{o.type}</span>
+                  <span className={css.type}>{outboundKindLabel(o.type, o.settings)}</span>
                   <span className={css.address}>{addressOf(o)}</span>
                   <Button
                     size="xs"
@@ -141,20 +143,7 @@ export function ScopeRoutingEditor({
           })}
           {adding && (
             <div className={css.addForm}>
-              <Input label="标签" mono value={draft.tag} error={draftError?.startsWith('settings') ? undefined : (draftError ?? undefined)} placeholder="如 US-LAX-01" onChange={(e) => setDraft({ ...draft, tag: e.target.value })} />
-              <Select label="类型" value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value })} options={OUTBOUND_TYPES.map((t) => ({ value: t, label: t }))} />
-              <div className={css.addSettings}>
-                <TextArea
-                  label="settings（JSON）"
-                  mono
-                  rows={4}
-                  value={draft.settings}
-                  error={draftError?.startsWith('settings') ? draftError : undefined}
-                  fieldClassName={n.span2}
-                  placeholder='{"server": "proxy.example.com", "server_port": 443}'
-                  onChange={(e) => setDraft({ ...draft, settings: e.target.value })}
-                />
-              </div>
+              <OutboundFields row={draft} disabled={busy} error={draftError ?? undefined} onChange={(patch) => (setDraft({ ...draft, ...patch }), setDraftError(null))} />
               <div className={css.addActions}>
                 <Button size="sm" onClick={addOutbound}>添加</Button>
                 <Button size="sm" variant="ghost" onClick={() => (setAdding(false), setDraftError(null))}>取消</Button>

@@ -6,6 +6,7 @@ package ratelimit
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/netip"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
+	"github.com/aegispanel/aegis/internal/pkg/redisx"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis_rate/v10"
 	"github.com/redis/go-redis/v9"
@@ -69,11 +71,25 @@ func (r Rule) StrictMode() Rule {
 type Limiter struct {
 	inner *redis_rate.Limiter
 	rdb   *redis.Client
+	// fallbacks 记 Redis 不可用时普通规则放行的次数，系统状态页据此显示「限流在降级」
+	fallbacks redisx.Degraded
 }
 
 // New 用 Redis 客户端构造限流器。
 func New(rdb *redis.Client) *Limiter {
 	return &Limiter{inner: redis_rate.NewLimiter(rdb), rdb: rdb}
+}
+
+// Fallbacks 返回本进程因 Redis 不可用而放行的累计次数与最近一次时间。
+func (l *Limiter) Fallbacks() (int64, time.Time) {
+	return l.fallbacks.Stats()
+}
+
+// fallback 是 Redis 故障时普通规则的放行：记日志并计数，不伪装成限流正常。
+func (l *Limiter) fallback(ctx context.Context, err error) error {
+	l.fallbacks.Note()
+	plog.From(ctx).Warn("限流 Redis 不可用，非严格模式放行", zap.Error(err))
+	return nil
 }
 
 // Dimension 将规则与从请求提取的键绑定；Key 返回 false 时跳过该维度。
@@ -83,18 +99,25 @@ type Dimension struct {
 }
 
 // Allow 检查 key 是否仍有余量；key 为业务维度，不含规则名。
+// 请求已被客户端取消（ctx 已取消且错误链含 context.Canceled）时返回 Unavailable，不当作 Redis 故障放行；
+// 到期（deadline）与其他 Redis 错误照旧：普通规则放行并告警，严格规则拒绝。
 func (l *Limiter) Allow(ctx context.Context, rule Rule, key string) error {
+	if ctxErr := ctx.Err(); errors.Is(ctxErr, context.Canceled) {
+		return errs.Wrap(errs.Unavailable, ctxErr)
+	}
 	redisKey := "rl:" + rule.Name + ":" + key
 	if rule.Fixed {
 		return l.allowFixed(ctx, rule, redisKey)
 	}
 	res, err := l.inner.Allow(ctx, redisKey, rule.Limit)
 	if err != nil {
+		if errs.IsCanceled(ctx, err) {
+			return errs.Wrap(errs.Unavailable, err)
+		}
 		if rule.Strict {
 			return errs.Wrap(errs.Unavailable, err)
 		}
-		plog.From(ctx).Warn("限流 Redis 不可用，非严格模式放行", zap.Error(err))
-		return nil
+		return l.fallback(ctx, err)
 	}
 	if res.Allowed == 0 {
 		e := errs.New(errs.RateLimited)
@@ -117,11 +140,13 @@ return {n, redis.call('PTTL', KEYS[1])}
 func (l *Limiter) allowFixed(ctx context.Context, rule Rule, redisKey string) error {
 	res, err := fixedWindowScript.Run(ctx, l.rdb, []string{redisKey}, rule.Limit.Period.Milliseconds()).Int64Slice()
 	if err != nil {
+		if errs.IsCanceled(ctx, err) {
+			return errs.Wrap(errs.Unavailable, err)
+		}
 		if rule.Strict {
 			return errs.Wrap(errs.Unavailable, err)
 		}
-		plog.From(ctx).Warn("限流 Redis 不可用，非严格模式放行", zap.Error(err))
-		return nil
+		return l.fallback(ctx, err)
 	}
 	if len(res) == 2 && res[0] > int64(rule.Limit.Burst) {
 		e := errs.New(errs.RateLimited)

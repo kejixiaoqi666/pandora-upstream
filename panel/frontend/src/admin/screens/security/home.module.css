@@ -1,0 +1,159 @@
+/* 安全中心首页「防御概况」（HomeOverview.tsx） */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-12);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+
+.tile:hover {
+  background: var(--surface-2);
+  border-color: var(--border-hover);
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tileWarn {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+
+.tileLabel {
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+
+.tileValue {
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+@media (max-width: 959px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.col {
+  min-width: 0;
+}
+
+.colHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-8);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.more {
+  margin-left: auto;
+  font-size: var(--fs-caption);
+  font-weight: 400;
+  color: var(--link);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'name n'
+    'bar bar';
+  column-gap: var(--space-8);
+  row-gap: 3px;
+  font-size: 13px;
+}
+
+.name {
+  grid-area: name;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.name {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a.name:hover {
+  text-decoration: underline;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.geo {
+  color: var(--text-3);
+  font-family: inherit;
+}
+
+.n {
+  grid-area: n;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.bar {
+  grid-area: bar;
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.empty {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.foot {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}

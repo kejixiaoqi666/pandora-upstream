@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/pkg/reqid"
 )
 
@@ -42,8 +43,9 @@ type fakeBackend struct {
 	helloErr                 error // RecordHello 返回它（nil 即成功）
 	heartbeats               [][]NodeRuntime
 	configAcks               []ConfigAck
+	ackInstances             []uuid.UUID // 每次 RecordConfigAck 时 ctx 里的实例号（没有记 uuid.Nil）
 	renewSerials             []*big.Int
-	upgradeReports           []UpgradeReport
+	upgradeReports           []fleetsvc.UpgradeReport
 }
 
 func newFakeBackend() *fakeBackend {
@@ -120,13 +122,6 @@ func (f *fakeBackend) IngestOnline(_ context.Context, _ uuid.UUID, e []OnlineEnt
 	return nil
 }
 
-func (f *fakeBackend) RecordMetrics(_ context.Context, _ uuid.UUID, m HostMetrics, _ time.Time) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.metrics = append(f.metrics, m)
-	return nil
-}
-
 func (f *fakeBackend) RenewCertificate(_ context.Context, _ uuid.UUID, serial *big.Int, _ []byte) ([]byte, []byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -144,21 +139,26 @@ func (f *fakeBackend) RecordHello(_ context.Context, _ uuid.UUID, h Hello, _ tim
 	return f.helloErr
 }
 
-func (f *fakeBackend) RecordHeartbeat(_ context.Context, _ uuid.UUID, nodes []NodeRuntime, _ time.Time) error {
+func (f *fakeBackend) RecordHeartbeat(_ context.Context, _ uuid.UUID, nodes []NodeRuntime, m *HostMetrics, _ time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if m != nil {
+		f.metrics = append(f.metrics, *m)
+	}
 	f.heartbeats = append(f.heartbeats, nodes)
 	return nil
 }
 
-func (f *fakeBackend) RecordConfigAck(_ context.Context, _ uuid.UUID, a ConfigAck, _ time.Time) error {
+func (f *fakeBackend) RecordConfigAck(ctx context.Context, _ uuid.UUID, a ConfigAck, _ time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.configAcks = append(f.configAcks, a)
+	inst, _ := instanceFrom(ctx)
+	f.ackInstances = append(f.ackInstances, inst)
 	return nil
 }
 
-func (f *fakeBackend) RecordUpgradeReport(_ context.Context, _ uuid.UUID, r UpgradeReport, _ time.Time) error {
+func (f *fakeBackend) RecordUpgradeReport(_ context.Context, _ uuid.UUID, r fleetsvc.UpgradeReport, _ time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.upgradeReports = append(f.upgradeReports, r)

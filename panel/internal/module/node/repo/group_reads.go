@@ -13,7 +13,7 @@ type GroupPoolRow struct {
 	Name        string    `gorm:"column:name"`
 }
 
-// PoolsByUserGroup 查询各用户组被哪些节点池列入仅限名单。
+// PoolsByUserGroup 查询各用户组被哪些权限组列入仅限名单。
 func (r *Repo) PoolsByUserGroup(ctx context.Context) ([]GroupPoolRow, error) {
 	var rows []GroupPoolRow
 	err := r.d.Conn(ctx).Raw(

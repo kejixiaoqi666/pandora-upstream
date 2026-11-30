@@ -145,9 +145,9 @@ func (s *Service) issueAccess(aud string, uid uuid.UUID, sid string, amr []strin
 }
 
 // newSession 准备一个新会话（还没写进 Redis）：epoch 必须是校验口令之前读到的纪元。
-// reauth 为 true 时 reauth_at 记为 now（口令登录算一次重认证）。返回会话记录与 refresh cookie 值。
+// 返回会话记录与 refresh cookie 值。
 func (s *Service) newSession(ctx context.Context, uid uuid.UUID, aud string, amr []string,
-	epoch string, reauth bool, now time.Time) (sessionRecord, string, error) {
+	epoch string, now time.Time) (sessionRecord, string, error) {
 	sid, err := newSessionID()
 	if err != nil {
 		return sessionRecord{}, "", errs.Wrap(errs.Internal, err)
@@ -170,9 +170,6 @@ func (s *Service) newSession(ctx context.Context, uid uuid.UUID, aud string, amr
 		RTSeed:    seed,
 		RTCur:     hashSecret(secret),
 		Epoch:     epoch,
-	}
-	if reauth {
-		rec.ReauthAt = now
 	}
 	return rec, formatRefresh(sid, 0, secret), nil
 }

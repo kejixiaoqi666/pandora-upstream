@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"testing"
@@ -28,29 +29,30 @@ var (
 	opsActorID   = uuid.MustParse("66666666-6666-4666-8666-666666666666")
 )
 
-// opsKit 记录 RecentReauth 与 Idempotency 作用域是否经过。
+// opsKit 记录 Idempotency 作用域是否经过。
 type opsKit struct {
-	reauth int
-	idem   []string
+	idem []string
 }
 
 // opsFake 实现运营相关 11 个 service 方法并记下调用参数。
 type opsFake struct {
 	Service
-	lastBulk      service.BulkFilter
-	lastExportLim int
-	lastGenIn     service.GenerateInput
-	lastProfile   uuid.UUID
-	lastAccess    service.AccessLogQuery
-	lastInclRev   bool
-	lastRevKey    string
-	lastRevNote   string
-	lastDisKey    string
-	lastDisIDs    []uuid.UUID
-	lastDisReason string
+	lastBulk        service.UserFilter
+	lastExportLim   int
+	lastBanExpected int64
+	lastGenIn       service.GenerateInput
+	lastProfile     uuid.UUID
+	lastNodeAcc     service.NodeAccessQuery
+	lastAccess      service.AccessLogQuery
+	lastInclRev     bool
+	lastRevKey      string
+	lastRevNote     string
+	lastDisKey      string
+	lastDisIDs      []uuid.UUID
+	lastDisReason   string
 }
 
-func (f *opsFake) PreviewBulk(_ context.Context, fl service.BulkFilter) (service.BulkPreview, error) {
+func (f *opsFake) PreviewBulk(_ context.Context, fl service.UserFilter) (service.BulkPreview, error) {
 	f.lastBulk = fl
 	plan := "基础套餐"
 	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -63,13 +65,19 @@ func (f *opsFake) PreviewBulk(_ context.Context, fl service.BulkFilter) (service
 	}, nil
 }
 
-func (f *opsFake) ExportUsers(_ context.Context, fl service.BulkFilter, limit int) ([]service.ExportRow, error) {
+func (f *opsFake) ExportUsers(_ context.Context, fl service.UserFilter, limit int) ([]service.ExportRow, error) {
 	f.lastBulk = fl
 	f.lastExportLim = limit
 	return []service.ExportRow{{
 		Email: "=cmd@example.test", Status: "active", GroupName: "+grp",
 		ActiveSubs: 1, Orders: 3, Paid: "12.30", CreatedAt: time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC), LastLoginAt: nil,
 	}}, nil
+}
+
+func (f *opsFake) BulkBan(_ context.Context, fl service.UserFilter, expected int64, _ string) (service.BulkBanResult, error) {
+	f.lastBulk = fl
+	f.lastBanExpected = expected
+	return service.BulkBanResult{Banned: 1}, nil
 }
 
 func (f *opsFake) SubmitGeneration(_ context.Context, in service.GenerateInput) (service.GenerationJob, error) {
@@ -113,6 +121,7 @@ func (f *opsFake) GenerationResult(context.Context, uuid.UUID) ([]service.Genera
 func (f *opsFake) UserProfile(_ context.Context, id uuid.UUID) (service.UserProfile, error) {
 	f.lastProfile = id
 	at := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	requestID := "018f1234-5678-7abc-8def-0123456789ab"
 	return service.UserProfile{
 		Events: []service.ProfileEvent{{
 			Action: "login", Outcome: "success", IP: "203.0.113.10",
@@ -124,10 +133,20 @@ func (f *opsFake) UserProfile(_ context.Context, id uuid.UUID) (service.UserProf
 		}},
 		Related: []service.UserRef{},
 		Fetches: []service.FetchRecord{{
-			IP: "203.0.113.11", UserAgent: "fetch-ua", Family: "clash",
+			IP: "203.0.113.11", RequestID: &requestID, UserAgent: "fetch-ua", Family: "clash",
 			Result: "ok", Format: "yaml", At: at,
 		}},
 		FetchSources7d: 1, RegisteredIP: "203.0.113.1", Risk: "high",
+		Defense: service.DefenseView{
+			Worst:   "high",
+			Blocked: 1,
+			Sources: []service.DefenseSource{{
+				Source: "203.0.113.10", Kind: "datacenter", Domestic: false, ASN: 14061,
+				ASName: "DIGITALOCEAN-ASN", Country: "US", Confidence: "high", Score: 72, Band: "high",
+				Evidence: []service.DefenseEvidence{{Code: "multi_port", Points: 35, Detail: "同一来源碰了本机多个端口"}},
+				Blocked:  true, Level: 4, RuleExpiresAt: &at, Events: 2864, LastSeen: &at,
+			}},
+		},
 	}, nil
 }
 
@@ -195,10 +214,6 @@ func opsEngine(svc Service) (*gin.Engine, *opsKit) {
 	kit := &opsKit{}
 	rk := route.Kit{
 		RequireAuth: func(c *gin.Context) { c.Next() },
-		RecentReauth: func(c *gin.Context) {
-			kit.reauth++
-			c.Next()
-		},
 		Idempotency: func(scope string) gin.HandlerFunc {
 			return func(c *gin.Context) {
 				kit.idem = append(kit.idem, scope)
@@ -252,14 +267,14 @@ func errFields(t *testing.T, body []byte) map[string]string {
 func TestOpsBulkPreviewShape(t *testing.T) {
 	f := &opsFake{}
 	e, _ := opsEngine(f)
-	body := `{"status":"active","group_id":"` + opsGroupID.String() + `","expires_within_days":7,"sub_state":"active"}`
+	body := `{"filter":{"status":["active"],"group_id":"` + opsGroupID.String() + `","sub_state":"active","expire_to":"2026-11-14T00:00:00Z"}}`
 	w := do(e, http.MethodPost, "/v1/users/bulk/preview", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d %s", w.Code, w.Body)
 	}
 	got := decodeMap(t, w.Body.Bytes())
 	assertKeys(t, got, "sample_rows", "samples", "total")
-	if f.lastBulk.GroupID == nil || *f.lastBulk.GroupID != opsGroupID || f.lastBulk.ExpiresWithinDays != 7 {
+	if f.lastBulk.GroupID == nil || *f.lastBulk.GroupID != opsGroupID || f.lastBulk.ExpireTo == nil || f.lastBulk.SubState != "active" {
 		t.Fatalf("filter %+v", f.lastBulk)
 	}
 	samples, _ := got["samples"].([]any)
@@ -281,28 +296,28 @@ func TestOpsBulkPreviewShape(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("未知字段 status %d", w.Code)
 	}
-	w = do(e, http.MethodPost, "/v1/users/bulk/preview", `{"group_id":"x"}`)
+	w = do(e, http.MethodPost, "/v1/users/bulk/preview", `{"filter":{"group_id":"x"}}`)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("坏 group_id status %d", w.Code)
 	}
 	if errFields(t, w.Body.Bytes())["group_id"] == "" {
 		t.Fatal("fields 缺 group_id")
 	}
-	w = do(e, http.MethodPost, "/v1/users/bulk/preview", `{"status":"pending"}`)
+	w = do(e, http.MethodPost, "/v1/users/bulk/preview", `{"filter":{"status":"pending"}}`)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("坏 status status %d", w.Code)
+	}
+	if errFields(t, w.Body.Bytes())["filter"] == "" {
+		t.Fatal("fields 缺 filter")
 	}
 }
 
 func TestOpsBulkExportCSV(t *testing.T) {
 	f := &opsFake{}
-	e, kit := opsEngine(f)
-	w := do(e, http.MethodGet, "/v1/users/bulk/export?status=active&has_active_sub=true&expires_within_days=abc&limit=5", "")
+	e, _ := opsEngine(f)
+	w := do(e, http.MethodGet, "/v1/users/bulk/export?filter="+url.QueryEscape(`{"status":["active"],"balance_min":1000}`)+"&limit=5", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
-	}
-	if kit.reauth != 1 {
-		t.Fatalf("reauth %d", kit.reauth)
 	}
 	ct := w.Header().Get("Content-Type")
 	if !strings.Contains(ct, "text/csv") {
@@ -328,8 +343,29 @@ func TestOpsBulkExportCSV(t *testing.T) {
 	if recs[1][0] != "'=cmd@example.test" || recs[1][2] != "'+grp" || recs[1][3] != "1" || recs[1][4] != "3" || recs[1][5] != "12.30" || recs[1][7] != "" {
 		t.Fatalf("行 %v", recs[1])
 	}
-	if f.lastExportLim != 5 || f.lastBulk.HasActiveSub == nil || !*f.lastBulk.HasActiveSub || f.lastBulk.ExpiresWithinDays != -1 {
+	if f.lastExportLim != 5 || len(f.lastBulk.Statuses) != 1 || f.lastBulk.BalanceMin == nil || f.lastBulk.BalanceMin.String() != "10" {
 		t.Fatalf("export 参数 lim=%d bulk=%+v", f.lastExportLim, f.lastBulk)
+	}
+}
+
+func TestOpsBulkBanFilter(t *testing.T) {
+	f := &opsFake{}
+	e, _ := opsEngine(f)
+	w := do(e, http.MethodPost, "/v1/users/bulk/ban", `{"filter":{"referrer":"abc","trial":false},"expected_total":3,"reason":"垃圾账号批量封禁"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d %s", w.Code, w.Body)
+	}
+	if f.lastBulk.Referrer != "abc" || f.lastBulk.Trial == nil || *f.lastBulk.Trial || f.lastBanExpected != 3 {
+		t.Fatalf("filter %+v expected %d", f.lastBulk, f.lastBanExpected)
+	}
+	w = do(e, http.MethodPost, "/v1/users/bulk/ban", `{"filter":{"nope":1},"expected_total":3,"reason":"垃圾账号批量封禁"}`)
+	if w.Code != http.StatusUnprocessableEntity || errFields(t, w.Body.Bytes())["filter"] == "" {
+		t.Fatalf("未知筛选键 status %d %s", w.Code, w.Body)
+	}
+	// 旧的顶层筛选字段不再收
+	w = do(e, http.MethodPost, "/v1/users/bulk/ban", `{"status":"active","expected_total":3,"reason":"垃圾账号批量封禁"}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("旧字段 status %d", w.Code)
 	}
 }
 
@@ -341,8 +377,8 @@ func TestOpsBulkGenerateShape(t *testing.T) {
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("status %d %s", w.Code, w.Body)
 	}
-	if kit.reauth != 1 || len(kit.idem) != 1 || kit.idem[0] != "user_bulk_generate" {
-		t.Fatalf("kit reauth=%d idem=%v", kit.reauth, kit.idem)
+	if len(kit.idem) != 1 || kit.idem[0] != "user_bulk_generate" {
+		t.Fatalf("kit idem=%v", kit.idem)
 	}
 	got := decodeMap(t, w.Body.Bytes())
 	assertKeys(t, got,
@@ -415,13 +451,10 @@ func TestOpsGenerationJobsShape(t *testing.T) {
 }
 
 func TestOpsGenerationResultCSV(t *testing.T) {
-	e, kit := opsEngine(&opsFake{})
+	e, _ := opsEngine(&opsFake{})
 	w := do(e, http.MethodGet, "/v1/users/bulk/generate/jobs/"+opsGenJobID.String()+"/result", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
-	}
-	if kit.reauth != 1 {
-		t.Fatalf("reauth %d", kit.reauth)
 	}
 	if !strings.Contains(w.Header().Get("Content-Disposition"), "generated-users.csv") {
 		t.Fatal("Content-Disposition")
@@ -447,7 +480,7 @@ func TestOpsUserProfileShape(t *testing.T) {
 		t.Fatalf("profile id %v", f.lastProfile)
 	}
 	got := decodeMap(t, w.Body.Bytes())
-	assertKeys(t, got, "events", "fetch_sources_7d", "fetches", "ips", "registered_ip", "related", "risk")
+	assertKeys(t, got, "defense", "events", "fetch_sources_7d", "fetches", "ips", "registered_geo", "registered_ip", "registered_overseas", "related", "risk")
 	related, _ := got["related"].([]any)
 	if related == nil || len(related) != 0 {
 		t.Fatalf("related %v", related)
@@ -460,7 +493,20 @@ func TestOpsUserProfileShape(t *testing.T) {
 		t.Fatalf("risk %v", got["risk"])
 	}
 	fx0, _ := got["fetches"].([]any)[0].(map[string]any)
-	assertKeys(t, fx0, "at", "family", "format", "ip", "result", "ua")
+	assertKeys(t, fx0, "at", "family", "format", "ip", "request_id", "result", "ua")
+	if fx0["request_id"] != "018f1234-5678-7abc-8def-0123456789ab" {
+		t.Fatalf("request_id %v", fx0["request_id"])
+	}
+	if fx0["request_id"] != "018f1234-5678-7abc-8def-0123456789ab" {
+		t.Fatalf("request_id %v", fx0["request_id"])
+	}
+	// 防御块：形状照 defenseViewResponse；来源里不带任何账号身份
+	def, _ := got["defense"].(map[string]any)
+	assertKeys(t, def, "blocked", "sources", "worst")
+	s0, _ := def["sources"].([]any)[0].(map[string]any)
+	assertKeys(t, s0, "as_name", "asn", "band", "blocked", "confidence", "country", "domestic", "events", "evidence", "kind", "last_seen", "level", "rule_expires_at", "score", "source")
+	ev, _ := s0["evidence"].([]any)[0].(map[string]any)
+	assertKeys(t, ev, "code", "detail", "points")
 
 	w = do(e, http.MethodGet, "/v1/users/not-a-uuid/profile", "")
 	if w.Code != http.StatusNotFound {
@@ -490,11 +536,11 @@ func TestOpsAccessLogShape(t *testing.T) {
 	assertKeys(t, got, "items")
 	items, _ := got["items"].([]any)
 	assertKeys(t, items[0].(map[string]any),
-		"action", "category", "geo", "ip", "network_kind", "occurred_at", "outcome", "user_agent", "user_email", "user_id",
+		"action", "category", "geo", "ip", "network_kind", "occurred_at", "outcome", "request_id", "user_agent", "user_email", "user_id",
 	)
-	assertKeys(t, items[1].(map[string]any), "category", "occurred_at")
+	assertKeys(t, items[1].(map[string]any), "category", "occurred_at", "request_id")
 	assertKeys(t, items[2].(map[string]any),
-		"action", "category", "ip", "occurred_at", "outcome", "target_user_email", "target_user_id",
+		"action", "category", "ip", "occurred_at", "outcome", "request_id", "target_user_email", "target_user_id",
 	)
 
 	_ = do(e, http.MethodGet, "/v1/access-log?limit=20&offset=40", "")
@@ -513,7 +559,7 @@ func TestOpsIPClustersShape(t *testing.T) {
 	got := decodeMap(t, w.Body.Bytes())
 	assertKeys(t, got, "clusters")
 	c0, _ := got["clusters"].([]any)[0].(map[string]any)
-	assertKeys(t, c0, "accounts", "emails", "events", "first", "geo", "ip", "key", "last", "network_kind", "review", "risk", "users")
+	assertKeys(t, c0, "accounts", "emails", "events", "first", "geo", "ip", "key", "last", "network_kind", "registered", "review", "risk", "shared_egress", "users")
 	if c0["review"] != nil {
 		t.Fatalf("review %v", c0["review"])
 	}
@@ -543,8 +589,8 @@ func TestOpsReviewIPCluster(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d %s", w.Code, w.Body)
 	}
-	if kit.reauth != 0 || len(kit.idem) != 0 {
-		t.Fatalf("不应 reauth/idem reauth=%d idem=%v", kit.reauth, kit.idem)
+	if len(kit.idem) != 0 {
+		t.Fatalf("不应走幂等 idem=%v", kit.idem)
 	}
 	if f.lastRevKey != "abc" {
 		t.Fatalf("key %q", f.lastRevKey)
@@ -564,8 +610,8 @@ func TestOpsDisableIPClusterAccounts(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d %s", w.Code, w.Body)
 	}
-	if kit.reauth != 1 || len(kit.idem) != 1 || kit.idem[0] != "ip_cluster_disable" {
-		t.Fatalf("kit reauth=%d idem=%v", kit.reauth, kit.idem)
+	if len(kit.idem) != 1 || kit.idem[0] != "ip_cluster_disable" {
+		t.Fatalf("kit idem=%v", kit.idem)
 	}
 	if f.lastDisKey != "abc" || f.lastDisReason != "批量注册嫌疑账号" || len(f.lastDisIDs) != 2 {
 		t.Fatalf("disable args key=%q ids=%v", f.lastDisKey, f.lastDisIDs)
@@ -589,7 +635,7 @@ func TestOpsDisableIPClusterAccounts(t *testing.T) {
 func TestListUsersSubState(t *testing.T) {
 	f := &fakeSvc{}
 	e := newEngine(f, true, nil)
-	w := do(e, http.MethodGet, "/v1/users?sub_state=active", "")
+	w := do(e, http.MethodGet, "/v1/users?filter=%7B%22sub_state%22%3A%22active%22%7D", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
 	}

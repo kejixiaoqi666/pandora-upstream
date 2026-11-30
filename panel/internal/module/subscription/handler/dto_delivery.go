@@ -106,3 +106,15 @@ func toUsageResponse(u service.DailyUsage) usageResponse {
 	}
 	return out
 }
+
+// adminRevealResponse 是后台查看订阅地址的回应（二次开发）：URL 含令牌，响应头要禁缓存。
+type adminRevealResponse struct {
+	UserEmail string `json:"user_email"`
+	URL       string `json:"url"`
+}
+
+// adminTerminateResponse 是后台终止订阅的回应。
+type adminTerminateResponse struct {
+	Terminated bool   `json:"terminated"`
+	UserEmail  string `json:"user_email"`
+}

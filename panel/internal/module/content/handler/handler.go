@@ -46,8 +46,8 @@ func New(svc Service) *Handler {
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/content-pages", k.RequireAuth, h.listAdminPages)
 	v1.GET("/content-pages/:id", k.RequireAuth, h.getAdminPage)
-	v1.POST("/content-pages", k.RequireAuth, k.RecentReauth, k.Idempotency(ScopeVersionCreate), h.publishPage)
-	v1.POST("/content-pages/:id/archive", k.RequireAuth, k.RecentReauth, k.Idempotency(ScopeArchive), h.archivePage)
+	v1.POST("/content-pages", k.RequireAuth, k.Idempotency(ScopeVersionCreate), h.publishPage)
+	v1.POST("/content-pages/:id/archive", k.RequireAuth, k.Idempotency(ScopeArchive), h.archivePage)
 }
 
 // RegisterPublic 注册门户内容路由（均需登录）。

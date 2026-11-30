@@ -2,7 +2,9 @@
 # 面板数据库的加密备份（pandora-backup.timer 每天一次，以 root 跑）：
 #   pg_dump（custom 格式，带属主与权限）→ 流式让 pg_restore --list 核一遍目录 → age 加密 → 先发布校验文件再发布归档
 #   → pandora backup seal-local 写本地封条 → 配了 /etc/pandora/backup-webdav.json 就 pandora backup webdav-upload 传异地
-#   → 可选的 PANDORA_BACKUP_REMOTE_HOOK → 按 PANDORA_BACKUP_RETENTION_DAYS 清本地旧备份。
+#   → 可选的 PANDORA_BACKUP_REMOTE_HOOK → 按 PANDORA_BACKUP_RETENTION_COUNT 只留最新几份本地备份。
+# 带 --local-only 只做本地这一份（出库、加密、校验、封条、留存），不传异地、不跑异地 hook：部署前的备份用它，
+# 定时单元（pandora-backup.timer，每天一次）不带，异地一天只传这一次。
 # Redis 不备份（会话丢了只需重新登录，任务丢了靠对账补）。
 # 备份目录取 `pandora backup dir`（config 的 backup.dir，与后台系统状态页读的是同一个），不在 deploy.env 里另写一份。
 # 读 /etc/pandora/deploy.env（root 所有、0600、单链接）里的 POSTGRES_DB / POSTGRES_PORT / POSTGRES_SUPER_PASSWORD 与 PANDORA_BACKUP_*。
@@ -74,6 +76,14 @@ pandora_pg_require_login() {
   : "${POSTGRES_SUPER_PASSWORD:?POSTGRES_SUPER_PASSWORD is required}"
   [[ "${POSTGRES_PORT:-}" =~ ^[0-9]+$ ]] || die "POSTGRES_PORT must be a port number"
 }
+# 唯一的参数：--local-only（部署前备份，不传异地）
+local_only=0
+case "${1-}" in
+  "") ;;
+  --local-only) local_only=1 ;;
+  *) die "usage: backup-postgres.sh [--local-only]" ;;
+esac
+[ "$#" -le 1 ] || die "usage: backup-postgres.sh [--local-only]"
 require_command readlink
 require_command stat
 # 部署脚本的变量文件（安装器写的 /etc/pandora/deploy.env，root 所有、0600）；PANDORA_DEPLOY_ENV 只给桩测试改路径
@@ -122,7 +132,7 @@ run_hook() {
 }
 
 : "${POSTGRES_DB:?POSTGRES_DB is required}"
-: "${PANDORA_BACKUP_RETENTION_DAYS:?PANDORA_BACKUP_RETENTION_DAYS is required}"
+: "${PANDORA_BACKUP_RETENTION_COUNT:?PANDORA_BACKUP_RETENTION_COUNT is required}"
 : "${PANDORA_BACKUP_AGE_RECIPIENT:?PANDORA_BACKUP_AGE_RECIPIENT is required; plaintext backups are forbidden}"
 : "${PANDORA_BACKUP_AGE_IDENTITY:?PANDORA_BACKUP_AGE_IDENTITY is required: every local backup is sealed with it}"
 [[ "$PANDORA_BACKUP_AGE_IDENTITY" = /* ]] || die "PANDORA_BACKUP_AGE_IDENTITY must be an absolute path"
@@ -133,7 +143,7 @@ pandora_bin="${PANDORA_BACKUP_BIN:-$(dirname -- "$PWD")/bin/pandora}"
 webdav_config="${PANDORA_BACKUP_WEBDAV_CONFIG:-/etc/pandora/backup-webdav.json}"
 [[ "$webdav_config" = /* ]] || die "PANDORA_BACKUP_WEBDAV_CONFIG must be an absolute path"
 
-[[ "$PANDORA_BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]] || die "PANDORA_BACKUP_RETENTION_DAYS must be a non-negative integer"
+[[ "$PANDORA_BACKUP_RETENTION_COUNT" =~ ^[1-9][0-9]*$ ]] || die "PANDORA_BACKUP_RETENTION_COUNT must be a positive integer"
 case "$PANDORA_BACKUP_AGE_RECIPIENT" in
   *CHANGE_ME*|*REPLACE*) die "replace the placeholder PANDORA_BACKUP_AGE_RECIPIENT" ;;
   age1*|age-plugin-*) ;;
@@ -270,20 +280,23 @@ fi
 
 # 异地（WebDAV）：只传已加密、已校验、已封条的文件，明文 dump 从不落盘。传失败时本地这份照常留着（已封条、可恢复），
 # 但本次备份记为失败（单元 failed、巡检与失败 hook 都看得见）
-if [ -e "$webdav_config" ]; then
+if [ "$local_only" = 0 ] && [ -e "$webdav_config" ]; then
   run_trusted_executable "$pandora_bin" backup webdav-upload --webdav-config "$webdav_config" "$archive" "$checksum" \
     || die "offsite WebDAV upload failed; the sealed local backup $archive is kept (details: journalctl -u pandora-backup.service)"
 fi
 
-if [ -n "$remote_hook" ]; then
+if [ "$local_only" = 0 ] && [ -n "$remote_hook" ]; then
   run_hook "$remote_hook" "$archive" "$checksum"
 fi
 
-# 留存只动本脚本在这个目录里写出的文件。0 天表示只留今天的（find -mtime +0）
+# 留存只动本脚本在这个目录里写出的文件：按归档名从新到旧（名字里是 UTC 时间戳，字典序即时间序），
+# 只留最新 PANDORA_BACKUP_RETENTION_COUNT 份，其余连同 .sha256、.seal 一起删
+kept=0
 while IFS= read -r -d '' old; do
+  kept=$((kept + 1))
+  [ "$kept" -gt "$PANDORA_BACKUP_RETENTION_COUNT" ] || continue
   rm -f -- "$old" "${old}.sha256" "${old}.seal"
-done < <(find "$backup_dir" -maxdepth 1 -type f \
-  -name 'pandora-postgres-*.dump.age' -mtime "+${PANDORA_BACKUP_RETENTION_DAYS}" -print0)
+done < <(find "$backup_dir" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0 | sort -z -r)
 
 trap - EXIT INT TERM
 echo "backup complete: $archive"

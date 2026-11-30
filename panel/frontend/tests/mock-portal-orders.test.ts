@@ -68,6 +68,28 @@ describe('mock api · portal order query', () => {
     expect(again).toMatchObject({ channel_status: 'paid', reconciled: false, already_recorded: true })
   })
 
+  it('a payment that lands after the order closed goes to the balance once (released_order)', async () => {
+    const balance = async () => ((await (await mockFetch(base, auth, 'GET', '/v1/me/balance')).json()) as { balance: number }).balance
+    const placed = await mockFetch(base, auth, 'POST', '/v1/me/topups', { amount: 2300 }, 'pq-late-topup')
+    expect(placed.status).toBe(200)
+    const { order_id } = (await placed.json()) as { order_id: string }
+    const pay = await mockFetch(base, auth, 'POST', `/v1/orders/${order_id}/pay`, { provider: 'epay', method: 'alipay' })
+    expect(pay.status).toBe(201)
+    const intent = new URL(((await pay.json()) as { redirect_url: string }).redirect_url).searchParams.get('intent')!
+    // 在收银台付了、回调丢了，订单这时被取消：钱到了但单已关
+    expect((await fetch(`${base}/v1/__mock/cashier/lost-callback?intent=${intent}`, { redirect: 'manual' })).status).toBe(302)
+    expect((await mockFetch(base, auth, 'POST', `/v1/orders/${order_id}/cancel`)).status).toBe(200)
+    const before = await balance()
+
+    const res = await query(order_id)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ channel_status: 'paid', reconciled: true, already_recorded: false, quarantine_kind: 'released_order', order_status: 'cancelled' })
+    expect(await balance()).toBe(before + 2300)
+    // 再查是此前已入账：不再带 quarantine_kind，也不再加一次余额
+    expect(await queried(await query(order_id))).toMatchObject({ reconciled: false, already_recorded: true, order_status: 'cancelled' })
+    expect(await balance()).toBe(before + 2300)
+  })
+
   it('hides other orders and rate-limits per account', async () => {
     expect((await query('not-a-uuid')).status).toBe(404)
     expect((await query('00000000-0000-4000-8000-000000000000')).status).toBe(404)

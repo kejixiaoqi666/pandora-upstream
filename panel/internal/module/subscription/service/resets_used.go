@@ -6,18 +6,20 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/model"
 	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 )
 
 // 本文件是流量已付费重置次数的读侧：从哪一刻起数（resetSince）与单份订阅的次数（ResetsUsed）。
 
-// resetSince 是一份订阅从哪个时刻起数付费重置次数：套餐类型对应的流量配额行（订阅套餐本周期 cycle 行、
+// resetSince 是一份订阅从哪个时刻起数付费重置次数：套餐对应的流量配额主行（订阅套餐本周期 cycle 行、按月重置套餐本月的 month 行、
 // 一次性套餐有效期内的 total 行，见 trafficPeriod）里周期起点最晚的那一行的起点；没有这行退回订阅的 PeriodStart。
-func resetSince(kind string, sub model.Subscription, qs []Quota) time.Time {
+// 所以按月重置套餐的次数上限是「每个月」，每月初重新数。
+func resetSince(plan catalogsvc.Plan, sub model.Subscription, qs []Quota) time.Time {
 	var best *time.Time
 	for _, q := range qs {
-		if q.Metric != MetricTraffic || q.Period != trafficPeriod(kind) {
+		if q.Metric != MetricTraffic || q.Period != trafficPeriod(plan) {
 			continue
 		}
 		if best == nil || q.PeriodStart.After(*best) {
@@ -51,7 +53,7 @@ func (s *Service) ResetsUsed(ctx context.Context, subID uuid.UUID) (int, error) 
 	for _, q := range rows {
 		qs = append(qs, toQuota(q))
 	}
-	counts, err := s.repo.PaidResetCounts(ctx, []repo.ResetSince{{SubscriptionID: subID, Since: resetSince(plan.Kind, m, qs)}})
+	counts, err := s.repo.PaidResetCounts(ctx, []repo.ResetSince{{SubscriptionID: subID, Since: resetSince(plan, m, qs)}})
 	if err != nil {
 		return 0, subErr(err)
 	}

@@ -291,7 +291,7 @@ func TestLegacyReadCompatibleProtocolsAreGone(t *testing.T) {
 		}
 	}
 	for _, schema := range Schemas() {
-		if schema.Status != "stable" || schema.Version == 0 {
+		if schema.Status != wantSchemaStatus(schema.NodeType) || schema.Version == 0 {
 			t.Fatalf("schema %s status=%s version=%d", schema.NodeType, schema.Status, schema.Version)
 		}
 	}
@@ -337,7 +337,7 @@ func TestValidateProtocolConfigStableRenderSubset(t *testing.T) {
 		name, nodeType, raw string
 	}{
 		{"shadowsocks", "shadowsocks", `{"method":"aes-256-gcm"}`},
-		// 不加密只剩挂 CDN 的 HTTP 类传输；裸 tcp 明文见 protocol_policy_test.go
+		// 不加密的 CDN 类传输；VLESS 裸 tcp 明文（放行加提示）见 policy_test.go
 		{"vless ws plaintext", "vless", `{"network":"ws","tls":false}`},
 		{"vmess grpc", "vmess", `{"network":"grpc","tls":false}`},
 	}
@@ -356,7 +356,8 @@ func TestValidateProtocolConfigStableSubsetFailsClosed(t *testing.T) {
 		{"shadowsocks", `{"method":"2022-blake3-chacha20-poly1305"}`, "protocol_config.method"},
 		{"vless", `{"network":"quic","tls":false}`, "protocol_config.network"},
 		{"vmess", `{"network":"tcp","tls":"true"}`, "protocol_config"},
-		{"vless", `{"network":"tcp","tls":true}`, "protocol_config.tls"},
+		{"vless", `{"network":"tcp","tls":true}`, "protocol_config.cert_path"},
+		{"vless", `{"network":"tcp","tls":3}`, "protocol_config.tls"},
 		{"vless", `{"network":"tcp","server_name":"edge.example.com"}`, "protocol_config"},
 	}
 	for _, tt := range tests {

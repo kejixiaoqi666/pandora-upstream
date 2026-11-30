@@ -213,9 +213,6 @@ func (s *Service) preparePlanTarget(ctx context.Context, user uuid.UUID, t Templ
 		if plan.Kind != catalogsvc.KindSubscription {
 			return planPrep{}, ErrChoiceStale
 		}
-		if plan.Status == catalogsvc.PlanArchived {
-			return planPrep{}, ErrRenewArchived
-		}
 		return planPrep{plan: plan, sub: sub}, nil
 	case KindStack:
 		if opt.SubscriptionID == nil {
@@ -266,8 +263,8 @@ func (s *Service) preparePlanTarget(ctx context.Context, user uuid.UUID, t Templ
 }
 
 // endText 格式化到期文字：永久套餐显示「永久有效」，其余显示「到期 YYYY-MM-DD」。
-func endText(end time.Time) string {
-	if subsvc.IsPermanent(end) {
+func endText(end time.Time, permanent bool) string {
+	if permanent {
 		return "永久有效"
 	}
 	return "到期 " + end.UTC().Format("2006-01-02")
@@ -298,7 +295,7 @@ func (s *Service) grantPlan(ctx context.Context, in grantInput) (granted, error)
 			return granted{}, err
 		}
 		g.planMode, g.subID = PlanGrantNew, &created.ID
-		g.summary = append(g.summary, "已开通「"+plan.Name+"」，"+endText(created.PeriodEnd))
+		g.summary = append(g.summary, "已开通「"+plan.Name+"」，"+endText(created.PeriodEnd, created.Permanent))
 	case KindRenew:
 		res, err := s.subs.Renew(ctx, subsvc.Renewal{
 			SubscriptionID: sub.ID,
@@ -313,7 +310,7 @@ func (s *Service) grantPlan(ctx context.Context, in grantInput) (granted, error)
 		}
 		id := res.SubscriptionID
 		g.planMode, g.subID = PlanGrantRenewed, &id
-		g.summary = append(g.summary, "「"+plan.Name+"」已续期，"+endText(res.PeriodEnd))
+		g.summary = append(g.summary, "「"+plan.Name+"」已续期，"+endText(res.PeriodEnd, res.Permanent))
 	case KindStack:
 		codeID := in.codeID
 		res, err := s.subs.Stack(ctx, subsvc.Stacking{
@@ -331,7 +328,7 @@ func (s *Service) grantPlan(ctx context.Context, in grantInput) (granted, error)
 		}
 		id := res.SubscriptionID
 		g.planMode, g.subID = PlanGrantStacked, &id
-		g.summary = append(g.summary, "「"+plan.Name+"」已叠加，"+endText(res.PeriodEnd))
+		g.summary = append(g.summary, "「"+plan.Name+"」已叠加，"+endText(res.PeriodEnd, res.Permanent))
 	case KindChange:
 		if err := s.grantPlanChange(ctx, in, price, &g); err != nil {
 			return granted{}, err
@@ -360,7 +357,7 @@ func (s *Service) grantPlanChange(ctx context.Context, in grantInput, price subs
 	}
 	id := res.SubscriptionID
 	g.planMode, g.subID = PlanGrantChanged, &id
-	g.summary = append(g.summary, "已换成「"+plan.Name+"」，"+endText(res.PeriodEnd))
+	g.summary = append(g.summary, "已换成「"+plan.Name+"」，"+endText(res.PeriodEnd, res.Permanent))
 	if value.IsPositive() {
 		if _, err := s.ledger.Post(ctx, ledgersvc.Posting{
 			Kind:       ledgersvc.KindPlanChangeRefund,

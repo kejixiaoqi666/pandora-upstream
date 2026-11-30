@@ -132,7 +132,7 @@ func TestValidServerStatus(t *testing.T) {
 	}
 }
 
-// 改绑 / 解绑资格：草稿或停用。在役要先停用，已退役不行。
+// 改绑 / 解绑资格：没退役就行（在役也能直接改绑）。
 func TestNodeMovableState(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -141,7 +141,7 @@ func TestNodeMovableState(t *testing.T) {
 	}{
 		{"草稿", NodeDraft, true},
 		{"停用", NodeDisabled, true},
-		{"在役", NodeActive, false},
+		{"在役", NodeActive, true},
 		{"已退役", NodeRetired, false},
 	}
 	for _, tc := range cases {

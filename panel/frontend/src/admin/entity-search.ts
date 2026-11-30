@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 // ⌘K 实体搜索（10-16）：有查询时并行查 v1/users、v1/orders、v1/nodes 的列表
-// 接口（都支持 q），各取前 4 条，给 CommandPalette 追加「用户 / 订单 / 节点」三组。
+// 接口（订单与节点收 q，用户收 filter JSON 里的 q），各取前 4 条，给 CommandPalette 追加「用户 / 订单 / 节点」三组；
+// 11-10 起再并行查防御中心的 v1/guard/search（IP、用户 ID、令牌哈希前缀），追加「溯源」一组，选中打开画像抽屉。
 //
 // - 防抖：输入停止 200ms 后才发请求，免得每敲一个字发一次。
 // - 取消过期请求：queryFn 把 react-query 的 signal 原样传给 api.get，搜索词变了、
@@ -97,7 +98,7 @@ const SUB_STATUS_TEXT: Record<string, string> = {
 
 /**
  * 订单状态文案：与 users/model.ts 的 ORDER_STATUS_VIEW 逐条一致（超时未付写「超时取消」，报告 2.3-13；
- * 外框不能 import screens/**，守卫在 entity-search.test.ts）。实时动态（events-lookup.ts）也用这一份
+ * 外框不能 import screens/**，守卫在 entity-search.test.ts）
  */
 export const ORDER_STATUS_TEXT: Readonly<Record<string, string>> = {
   pending_payment: '待支付',
@@ -116,6 +117,12 @@ function nodeStatusText(servingStatus: string, stale: boolean): string {
   return servingStatus
 }
 
+/** 防御中心的溯源搜索（guard/handler/profile.go 的 searchResponse）：IP、账号、令牌哈希前缀 */
+export const entityTraceSchema = z.object({ hits: z.array(z.object({ kind: z.string(), key: z.string(), label: z.string() })) })
+
+const TRACE_KIND_TEXT: Record<string, string> = { ip: '来源 IP 画像', account: '账号画像', token: '订阅令牌（防御事件）' }
+
+type EntityTraceHit = z.output<typeof entityTraceSchema>['hits'][number]
 type EntityUser = z.output<typeof entityUsersSchema>['users'][number]
 type EntityOrder = z.output<typeof entityOrdersSchema>['orders'][number]
 type EntityNode = z.output<typeof entityNodesSchema>['nodes'][number]
@@ -178,16 +185,35 @@ export function nodeItems(rows: EntityNode[]): EntityItem[] {
   }))
 }
 
-/** 三组按 用户、订单、节点 顺序排，没条目的组（含 undefined / 出错的组）跳过 */
+/** 溯源命中 → 打开安全 › 待处理 › 溯源的画像抽屉（地址带 ip / account / q，TraceTab 读它） */
+export function traceItems(rows: EntityTraceHit[]): EntityItem[] {
+  return rows.slice(0, ENTITY_LIMIT).map((row) => {
+    const query = row.kind === 'ip' ? `ip=${encodeURIComponent(row.key)}` : row.kind === 'account' ? `account=${encodeURIComponent(row.key)}` : `q=${encodeURIComponent(row.key)}`
+    return {
+      key: `t:${row.kind}:${row.key}`,
+      kind: '溯源',
+      title: row.label,
+      sub: TRACE_KIND_TEXT[row.kind] ?? row.kind,
+      mono: true,
+      module: 'security' as const,
+      tab: 'todo',
+      path: `/security/todo/trace?${query}`,
+    }
+  })
+}
+
+/** 四组按 用户、订单、节点、溯源 顺序排，没条目的组（含 undefined / 出错的组）跳过 */
 export function entityGroups(results: {
   users?: EntityItem[]
   orders?: EntityItem[]
   nodes?: EntityItem[]
+  trace?: EntityItem[]
 }): PaletteGroup[] {
   const groups: PaletteGroup[] = []
   if (results.users?.length) groups.push({ label: '用户', items: results.users })
   if (results.orders?.length) groups.push({ label: '订单', items: results.orders })
   if (results.nodes?.length) groups.push({ label: '节点', items: results.nodes })
+  if (results.trace?.length) groups.push({ label: '溯源', items: results.trace })
   return groups
 }
 
@@ -218,12 +244,12 @@ export function useEntitySearch(
   const term = useDebounced(want, ENTITY_DEBOUNCE_MS)
   const active = enabled && term !== ''
 
-  const [usersRes, ordersRes, nodesRes] = useQueries({
+  const [usersRes, ordersRes, nodesRes, traceRes] = useQueries({
     queries: [
       {
         queryKey: ['admin', 'palette', 'users', term],
         queryFn: ({ signal }: { signal: AbortSignal }) =>
-          api.get('v1/users', entityUsersSchema, { signal, query: { q: term, limit: ENTITY_LIMIT, offset: 0 } }),
+          api.get('v1/users', entityUsersSchema, { signal, query: { filter: JSON.stringify({ q: term }), limit: ENTITY_LIMIT, offset: 0 } }),
         enabled: active,
         retry: false,
         staleTime: 30_000,
@@ -244,6 +270,14 @@ export function useEntitySearch(
         retry: false,
         staleTime: 30_000,
       },
+      {
+        queryKey: ['admin', 'palette', 'trace', term],
+        queryFn: ({ signal }: { signal: AbortSignal }) => api.get('v1/guard/search', entityTraceSchema, { signal, query: { q: term } }),
+        // 后端要 2–200 个字符
+        enabled: active && term.length >= 2,
+        retry: false,
+        staleTime: 30_000,
+      },
     ],
   })
 
@@ -253,6 +287,7 @@ export function useEntitySearch(
         users: usersRes.isError || !usersRes.data ? undefined : userItems(usersRes.data.users),
         orders: ordersRes.isError || !ordersRes.data ? undefined : orderItems(ordersRes.data.orders),
         nodes: nodesRes.isError || !nodesRes.data ? undefined : nodeItems(nodesRes.data.nodes),
+        trace: traceRes.isError || !traceRes.data ? undefined : traceItems(traceRes.data.hits),
       })
     : []
 
@@ -260,7 +295,7 @@ export function useEntitySearch(
   const pending =
     enabled &&
     want !== '' &&
-    (want !== term || [usersRes, ordersRes, nodesRes].some((r) => r.isFetching && !r.data))
+    (want !== term || [usersRes, ordersRes, nodesRes, traceRes].some((r) => r.isFetching && !r.data))
 
   return { groups, pending }
 }

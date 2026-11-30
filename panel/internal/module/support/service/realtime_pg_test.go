@@ -15,7 +15,7 @@ func TestRealtimeUncommittedDoesNotPublish(t *testing.T) {
 	e.svc.UseRealtime(pub)
 
 	_, err := e.svc.Create(asUser(ctx, user), CreateInput{
-		Category: "general",
+		Category: "other",
 		Subject:  "未提交事务",
 		Body:     createBody(""),
 	})

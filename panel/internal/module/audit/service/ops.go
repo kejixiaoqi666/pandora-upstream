@@ -18,6 +18,16 @@ import (
 // accessMaxRows 是访问明细审计这一路单次最多取的行数。
 const accessMaxRows = 10000
 
+// ResourceSourceIP 返回某对象上指定动作最早一条审计的来源 IP 明文（如工单的 ticket.create）；没有或解不开回空串。
+// 读取不记审计（用户 10-21 定）。
+func (s *Service) ResourceSourceIP(ctx context.Context, action, resourceType string, resourceID uuid.UUID) (string, error) {
+	enc, err := s.repo.ResourceIPEnc(ctx, action, resourceType, resourceID)
+	if err != nil {
+		return "", err
+	}
+	return s.openIP(enc), nil
+}
+
 // UserActivity 组装用户作为操作者的审计画像。
 func (s *Service) UserActivity(ctx context.Context, userID uuid.UUID) (Activity, error) {
 	out := Activity{
@@ -62,6 +72,7 @@ func (s *Service) UserActivity(ctx context.Context, userID uuid.UUID) (Activity,
 			Last:       row.LastAt,
 			Accounts:   row.Accounts,
 			AccountIDs: ids,
+			Registered: row.Registered,
 		})
 	}
 	return out, nil
@@ -97,6 +108,7 @@ func (s *Service) AccessEvents(ctx context.Context, q AccessQuery) ([]AccessEven
 		}
 		out = append(out, AccessEvent{
 			Action:       row.Action,
+			RequestID:    row.RequestID,
 			Outcome:      row.Outcome,
 			IP:           s.openIP(row.IPEnc),
 			UserAgent:    row.UserAgent,
@@ -104,6 +116,7 @@ func (s *Service) AccessEvents(ctx context.Context, q AccessQuery) ([]AccessEven
 			ResourceType: resType,
 			ResourceID:   row.ResourceID,
 			At:           row.OccurredAt,
+			Ops:          row.Ops,
 		})
 	}
 	return out, nil
@@ -112,7 +125,7 @@ func (s *Service) AccessEvents(ctx context.Context, q AccessQuery) ([]AccessEven
 // IPClusters 列出近窗内同源 IP 聚类。
 func (s *Service) IPClusters(ctx context.Context, includeReviewed bool) ([]Cluster, error) {
 	since := time.Now().Add(-ClusterWindow)
-	rows, err := s.repo.Clusters(ctx, since, includeReviewed, ClusterListLimit)
+	rows, err := s.repo.Clusters(ctx, since, includeReviewed, SharedEgressRegistrations, ClusterListLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +139,7 @@ func (s *Service) IPClusters(ctx context.Context, includeReviewed bool) ([]Clust
 			First:      row.FirstSeen,
 			Last:       row.LastSeen,
 			AccountIDs: splitAccountIDs(row.AccountIDs),
+			Registered: row.Registered,
 		}
 		if row.Decision != nil && row.DecidedAt != nil {
 			c.Review = &ClusterReview{
@@ -232,6 +246,16 @@ func (s *Service) RecordSourceIPView(ctx context.Context, view string, userID *u
 		e.ResourceID = userID
 	}
 	return s.Write(ctx, e)
+}
+
+// RecordNodeAccessView 记录后台查询某账号节点访问留证的审计：只记账号、日期范围、筛选是否使用和返回条数，不记 IP 与目标。
+func (s *Service) RecordNodeAccessView(ctx context.Context, userID uuid.UUID, filter map[string]any) error {
+	return s.Write(ctx, Event{
+		Action:       "security.node_access_viewed",
+		ResourceType: "user",
+		ResourceID:   &userID,
+		Data:         map[string]any{"filter": filter},
+	})
 }
 
 // CSVSafe 防止表格软件把单元格当公式（identity 用户导出复用）。

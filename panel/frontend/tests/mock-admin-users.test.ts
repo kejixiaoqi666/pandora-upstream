@@ -23,10 +23,6 @@ describe('mock api · admin users ops', () => {
   const send = (method: string, path: string, body: unknown, key?: string) => mockFetch(base, auth, method, path, body, key)
   type SubRow = { id: string; label: string | null; plan_name: string; status: string; current_period_end: string | null; quotas: Array<{ metric: string; period: string; limit: number | null; consumed: number; remaining: number | null }> }
   const subsOf = async (id: string) => ((await (await get(`/v1/users/${id}`)).json()) as { subscriptions: SubRow[] }).subscriptions
-  const reauth = async () => {
-    const res = await fetch(`${base}/v1/auth/reauth`, { method: 'POST', headers: auth, body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }) })
-    auth = { Authorization: `Bearer ${((await res.json()) as { access_token: string }).access_token}` }
-  }
 
   it('shows per-subscription labels, plan kinds and no pack or currency fields in the user detail', async () => {
     const detailRaw = await (await get(`/v1/users/${SEED_USER}`)).json()
@@ -41,7 +37,7 @@ describe('mock api · admin users ops', () => {
     const duo = await subsOf(SEED_USER)
     expect(duo.map((x) => x.label).sort()).toEqual(['妈妈的 iPad', '我的手机'])
     // 没起名的订阅 label 是 null 而不是缺键
-    const none = (await (await get('/v1/users?sub_state=active&limit=100')).json()) as { users: Array<{ id: string }> }
+    const none = (await (await get('/v1/users?filter=%7B%22sub_state%22%3A%22active%22%7D&limit=100')).json()) as { users: Array<{ id: string }> }
     const some = await Promise.all(none.users.slice(0, 20).map((u) => subsOf(u.id)))
     expect(some.flat().some((x) => x.label === null)).toBe(true)
     const twin = await subsOf(TWIN_USER)
@@ -67,17 +63,13 @@ describe('mock api · admin users ops', () => {
     expect(list.users.filter((u) => u.current_subscription?.is_trial).map((u) => u.id)).toEqual([TRIAL_USER])
   })
 
-  it('resets traffic one subscription at a time, only after reauth', async () => {
+  it('resets traffic one subscription at a time', async () => {
     const [first, second] = await subsOf(SEED_USER)
     const path = (id: string) => `/v1/subscriptions/${id}/traffic-reset`
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const blocked = await send('POST', path(first!.id), { note: '补偿断线时长' }, 'reset-1')
-    expect(blocked.status).toBe(403)
-    await reauth()
-
-    const short = await send('POST', path(first!.id), { note: '短' }, 'reset-0')
-    expect(short.status).toBe(422)
-    expect(await short.json()).toMatchObject({ error: { fields: { note: expect.any(String) } } })
+    // 重置原因 11-10 起选填：只拦超过 500 字
+    const long = await send('POST', path(first!.id), { note: '长'.repeat(501) }, 'reset-0')
+    expect(long.status).toBe(422)
+    expect(await long.json()).toMatchObject({ error: { fields: { note: expect.any(String) } } })
     expect((await send('POST', path(first!.id), { note: '补偿断线时长', user_id: SEED_USER }, 'reset-0b')).status).toBe(400)
     expect((await send('POST', path('00000000-0000-4000-8000-000000000000'), { note: '补偿断线时长' }, 'reset-0c')).status).toBe(404)
     // 没有按用户重置流量的接口，应回 404
@@ -114,13 +106,15 @@ describe('mock api · admin users ops', () => {
   })
 
   it('previews, exports and generates against the same user list', async () => {
-    const preview = (await (await send('POST', '/v1/users/bulk/preview', { status: 'active', expires_within_days: 30 })).json()) as { total: number; sample_rows: unknown[] }
+    const within30 = JSON.stringify({ status: ['active'], expire_from: new Date().toISOString(), expire_to: new Date(Date.now() + 30 * 86_400_000).toISOString() })
+    const preview = (await (await send('POST', '/v1/users/bulk/preview', { filter: JSON.parse(within30) })).json()) as { total: number; sample_rows: unknown[] }
     expect(preview.total).toBeGreaterThan(0)
     expect(preview.sample_rows.length).toBe(Math.min(10, preview.total))
-    expect((await send('POST', '/v1/users/bulk/preview', { status: 'active', has_active: true })).status).toBe(400)
-    expect((await send('POST', '/v1/users/bulk/preview', { status: 'disabled' })).status).toBe(422)
+    // 筛选条件只能放在 filter 里：旧的顶层字段不再收
+    expect((await send('POST', '/v1/users/bulk/preview', { status: 'active' })).status).toBe(400)
+    expect((await send('POST', '/v1/users/bulk/preview', { filter: { status: ['disabled'] } })).status).toBe(422)
 
-    const csv = await get('/v1/users/bulk/export?status=active&expires_within_days=30')
+    const csv = await get(`/v1/users/bulk/export?filter=${encodeURIComponent(within30)}`)
     expect(csv.headers.get('Content-Disposition')).toContain('users.csv')
     const bytes = new Uint8Array(await csv.arrayBuffer())
     // 带 BOM（Excel 打开中文不乱码）；TextDecoder 默认会吃掉 BOM，所以先看字节
@@ -147,7 +141,7 @@ describe('mock api · admin users ops', () => {
     expect(rows[0]).toBe('邮箱,初始密码')
     expect(rows).toHaveLength(4)
     expect(rows[1]).toMatch(/^dealer-[a-z0-9]{8}@example\.com,/)
-    const listed = (await (await get('/v1/users?q=dealer-')).json()) as { total: number }
+    const listed = (await (await get('/v1/users?filter=%7B%22q%22%3A%22dealer-%22%7D')).json()) as { total: number }
     expect(listed.total).toBe(3)
     const bad = await send('POST', '/v1/users/bulk/generate', { count: 3, email_prefix: 'dealer', email_domain: 'example.com', reason: '线下渠道预制', group_id: '9c0e1a2b-2222-4b00-8000-00000000000f' }, 'gen-2')
     expect(await bad.json()).toMatchObject({ error: { fields: { group_id: '分组不存在' } } })
@@ -157,9 +151,10 @@ describe('mock api · admin users ops', () => {
     const [mine, other] = (await subsOf(SEED_USER)).sort((a, b) => (b.label ?? '').localeCompare(a.label ?? ''))
     expect(mine!.label).toBe('我的手机')
     const sub = mine!.id
-    const short = await send('POST', `/v1/subscriptions/${sub}/traffic-pack`, { bytes: 1024, reason: '短' }, 'tp-0')
-    expect(short.status).toBe(422)
-    expect(await short.json()).toMatchObject({ error: { fields: { reason: expect.any(String) } } })
+    // 原因 11-10 起选填：只拦超过 500 字；不带 reason 也行
+    const long = await send('POST', `/v1/subscriptions/${sub}/traffic-pack`, { bytes: 1024, reason: '长'.repeat(501) }, 'tp-0')
+    expect(long.status).toBe(422)
+    expect(await long.json()).toMatchObject({ error: { fields: { reason: expect.any(String) } } })
 
     const initialLimit = mine!.quotas[0]!.limit ?? 0
     const addBytes = 10 * 1024 ** 3
@@ -239,7 +234,6 @@ describe('mock api · admin users ops', () => {
     const notFound = await send('POST', '/v1/user-groups/00000000-0000-4000-8000-000000000000/status', { disabled: true })
     expect(notFound.status).toBe(404)
 
-    await reauth()
     const genBad = await send('POST', '/v1/users/bulk/generate', { count: 1, email_prefix: 'gen', email_domain: 'example.com', reason: '停用组测试生成', group_id: gid }, 'gen-disabled')
     expect(genBad.status).toBe(422)
     expect(await genBad.json()).toMatchObject({ error: { fields: { group_id: '分组已停用' } } })
@@ -271,22 +265,17 @@ describe('mock api · admin users ops', () => {
     expect(await win()).toBe(30)
   })
 
-  it('extends an active subscription only after reauth, replays the stored result and refuses the rest', async () => {
+  it('extends an active subscription, replays the stored result and refuses the rest', async () => {
     type Detail = { subscriptions: Array<{ id: string; status: string; current_period_end: string | null }> }
     const detail = (await (await get(`/v1/users/${SEED_USER}`)).json()) as Detail
     const active = detail.subscriptions.find((s) => s.status === 'active' && s.current_period_end)!
     const path = `/v1/subscriptions/${active.id}/extend`
     const body = { days: 7, reason: '补偿线路故障' }
 
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const blocked = await send('POST', path, body, 'extend-1')
-    expect(blocked.status).toBe(403)
-    expect(await blocked.json()).toMatchObject({ error: { code: 'reauth_required' } })
-    const reauth = await fetch(`${base}/v1/auth/reauth`, { method: 'POST', headers: auth, body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }) })
-    auth = { Authorization: `Bearer ${((await reauth.json()) as { access_token: string }).access_token}` }
 
     expect((await send('POST', path, { ...body, note: 'x' }, 'extend-0')).status).toBe(400)
-    expect(await (await send('POST', path, { days: 0, reason: '短' }, 'extend-0b')).json()).toMatchObject({
+    // 原因 11-10 起选填：只拦超过 500 字
+    expect(await (await send('POST', path, { days: 0, reason: '长'.repeat(501) }, 'extend-0b')).json()).toMatchObject({
       error: { code: 'validation_failed', fields: { days: expect.any(String), reason: expect.any(String) } },
     })
 

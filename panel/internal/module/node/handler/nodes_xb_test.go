@@ -12,7 +12,7 @@ import (
 )
 
 func TestXBRoutesRegistered(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	have := map[string]bool{}
 	for _, r := range e.Routes() {
 		have[r.Method+" "+r.Path] = true
@@ -35,7 +35,7 @@ func TestXBRoutesRegistered(t *testing.T) {
 }
 
 func TestNodeEditBatchLiteralColon(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	w := doInventory(e, http.MethodPost, "/v1/nodes/edit:batch", `{"items":[],"set":{"traffic_rate":1}}`)
 	inventoryExpectErr(t, w, errs.ValidationFailed, "items")
 
@@ -48,22 +48,8 @@ func TestNodeEditBatchLiteralColon(t *testing.T) {
 	inventoryExpectErr(t, w, errs.ValidationFailed, "set")
 }
 
-func TestXBReauthRoutes(t *testing.T) {
-	e := newInventoryEngine(true)
-	id := uuid.NewString()
-	for _, c := range []struct{ method, path, body string }{
-		{http.MethodPost, "/v1/nodes/" + id + "/traffic/reset", `{"reason":"r"}`},
-		{http.MethodPost, "/v1/nodes/edit:batch", `{"items":[{"id":"` + id + `","row_version":1}],"set":{"traffic_rate":1}}`},
-		{http.MethodPost, "/v1/nodes/" + id + "/ech", `{"public_name":""}`},
-		{http.MethodDelete, "/v1/nodes/" + id + "/ech", ""},
-	} {
-		w := doInventory(e, c.method, c.path, c.body)
-		inventoryExpectErr(t, w, errs.ReauthRequired, "")
-	}
-}
-
 func TestXBUnknownFieldRejected(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	id := uuid.NewString()
 	w := doInventory(e, http.MethodPost, "/v1/nodes/"+id+"/relays", `{"name":"r","server_host":"203.0.113.1","server_port":443,"bogus":1}`)
 	inventoryExpectErr(t, w, errs.BadRequest, "")

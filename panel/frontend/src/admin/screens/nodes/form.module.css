@@ -1,100 +1,24 @@
 /* 新建向导与节点详情协议表单（10-16 设计稿） */
 
 .wizardPanel {
-  height: min(600px, calc(100vh - 32px));
-  max-height: min(600px, calc(100vh - 32px));
+  height: min(600px, calc(100vh / var(--ui-zoom, 1) - 32px));
+  max-height: min(600px, calc(100vh / var(--ui-zoom, 1) - 32px));
 }
 
 .wizardBody {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   padding: 0;
   overflow: hidden;
 }
 
-.stepNav {
-  display: flex;
-  flex-direction: column;
-  padding: 12px 0;
-  border-right: 1px solid var(--border);
-  background: var(--surface-2);
-}
-
-.stepBtn {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  width: 100%;
-  padding: 12px 16px;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-}
-
-.stepBtnCurrent {
-  background: var(--surface);
-  box-shadow: inset 2px 0 0 var(--text);
-}
-
-.stepDot {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--border-strong);
-  font-size: 11px;
-  font-family: var(--font-mono);
-}
-
-.stepDotDone {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--on-ink);
-}
-
-.stepDotCurrent {
-  border-color: var(--text);
-}
-
-.stepDotErr {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: var(--on-ink);
-}
-
-.stepText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.stepLabel {
-  color: var(--text-2);
-  font-weight: var(--fw-regular);
-}
-
-.stepLabelCurrent {
-  color: var(--text);
-  font-weight: var(--fw-semibold);
-}
-
-.stepSum {
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stepSumErr {
-  color: var(--danger);
+/* 新建表单一页填完（照 Xboard，用户 2026-11-28 定）：协议、连接信息、协议参数从上往下排 */
+.formSection + .formSection {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
 }
 
 .stepContent {
@@ -282,32 +206,8 @@
   font-size: var(--fs-caption);
 }
 
-/* 手机：左侧 200 的步骤栏会把表单压到约 130 宽（10-21 测试员在 375 下填不了 REALITY），
-   步骤改成顶部一排三格，连接信息与协议参数改成单列 */
+/* 手机：连接信息与协议参数改成单列（10-21 测试员在 375 下填不了 REALITY） */
 @media (max-width: 639px) {
-  .wizardBody {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .stepNav {
-    flex-direction: row;
-    padding: 0;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .stepBtn {
-    flex: 1 1 0;
-    min-width: 0;
-    gap: 6px;
-    padding: 10px 8px;
-  }
-
-  .stepBtnCurrent {
-    box-shadow: inset 0 -2px 0 var(--text);
-  }
-
   .stepContent {
     padding: 16px;
   }

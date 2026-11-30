@@ -40,6 +40,8 @@ const (
 	EventPeriodEndSet = "period_end_set"
 	// EventQuotaLimitSet 是后台改一行配额的当期上限；状态不变
 	EventQuotaLimitSet = "quota_limit_set"
+	// EventFirstUse 是分销订阅被客户第一次拉取、从待激活转为开始计时（周期与配额窗口整体平移到那一刻）；状态不变
+	EventFirstUse = "first_use"
 )
 
 // 流量重置原因。
@@ -57,6 +59,8 @@ const (
 const (
 	BonusGiftCard = "gift_card"
 	BonusAdmin    = "admin"
+	// BonusBoost 是用户买的流量加油包（订单履约）：Note 记订单号。
+	BonusBoost = "boost"
 )
 
 // 延期来源（写进 extended 事件）。
@@ -83,7 +87,11 @@ const (
 	ActionLabelChanged       = "subscription.label_changed"
 	ActionLinkRotated        = "subscription.link_rotated"
 	ActionLinkRotatedByAdmin = "subscription.link_rotated_by_admin"
-	ResourceSubscription     = "subscription"
+	// ActionLinkCopied 是用户在门户点了复制订阅链接（只记谁、哪一份，不记链接）；由门户上报，面板记审计，主题不做。
+	ActionLinkCopied = "subscription.link_copied"
+	// ActionLinkRevealedByAdmin 是后台查看用户订阅地址（二次开发：官方规则 2 的受控例外，写审计，原因选填）。
+	ActionLinkRevealedByAdmin = "subscription.link_revealed_by_admin"
+	ResourceSubscription      = "subscription"
 )
 
 // 对外的固定错误。同一个变量只读共享，调用方可以 errors.Is 比较。
@@ -142,23 +150,30 @@ type PriceSnapshot struct {
 
 // Subscription 是一份订阅的行本身（不含配额与目录信息）。
 type Subscription struct {
-	ID              uuid.UUID
-	UserID          uuid.UUID
-	PlanID          uuid.UUID
-	PlanVersionID   uuid.UUID
-	Status          string
-	PeriodStart     time.Time
-	PeriodEnd       time.Time
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	PlanID        uuid.UUID
+	PlanVersionID uuid.UUID
+	Status        string
+	PeriodStart   time.Time
+	PeriodEnd     time.Time
+	// Permanent 为真是永久：期末是远期哨兵，对客户端与门户不显示到期；订阅套餐、一次性套餐都可以永久
+	Permanent       bool
 	RenewalClosedAt *time.Time
 	Price           PriceSnapshot
 	// DeviceLimit 是管理员覆盖：nil 沿用套餐版本，0 不限
-	DeviceLimit   *int
+	DeviceLimit *int
+	// Overrides 是后台设的长期覆盖（流量主行每期上限、限速）；零值 = 都跟随套餐
+	Overrides     Overrides
 	Label         *string
 	ProxyUUID     uuid.UUID
 	NodeUID       int64
 	SourceOrderID *uuid.UUID
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// Reseller 为真是分销订阅；ActivationPending 为真是还没被客户第一次拉取（周期没开始算，PeriodStart/End 是占位）
+	Reseller          bool
+	ActivationPending bool
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // Quota 是一行配额余额。Limit 为 nil 表示不限；Bonus 是本期送的量；Remaining = Limit + Bonus − Consumed（不限时为 nil）。
@@ -183,6 +198,12 @@ type Usage struct {
 	ThrottleKbps *int
 }
 
+// BoostTier 是一档流量加油包：买下加 TrafficBytes 字节到本期可用流量，本期结束作废。
+type BoostTier struct {
+	TrafficBytes int64
+	Price        decimal.Decimal
+}
+
 // Summary 是一份订阅的摘要：行本身、状态口径、目录展示信息、配额、流量与重置次数（门户与后台共用）。
 type Summary struct {
 	Subscription
@@ -192,8 +213,6 @@ type Summary struct {
 	PlanKind       string
 	PlanVersion    int
 	PlanMaxDevices *int
-	// Permanent 是一次性套餐买的永久（期末是远期哨兵，见 IsPermanent）
-	Permanent bool
 	// TrafficLimit、TrafficBonus、TrafficUsed 取自流量配额行（订阅套餐的 cycle 行、一次性套餐的 total 行）：
 	// 上限（nil = 不限或没有流量配额行）、本期送的量、已用
 	TrafficLimit *int64
@@ -204,10 +223,14 @@ type Summary struct {
 	ResetsUsed int
 	ResetLimit *int
 	ResetPrice *decimal.Decimal
+	// Boosts 是这份订阅的套餐配的流量加油包档位（只订阅套餐有；按流量从小到大；永不为 nil）。是否能买（生效中、有限额流量）由 order 报价判断
+	Boosts []BoostTier
 	// Quotas 按 metric 升序、同一指标内周期起点倒序；永不为 nil
 	Quotas []Quota
-	// Usage 是这一份锁定版本的用量。
-	Usage Usage
+	// Usage 是这一份生效的用量：锁定版本套上后台的长期覆盖（overrides.go）。
+	// PlanUsage 是锁定版本本身的用量（不套覆盖），后台显示「跟随套餐」时是多少。
+	Usage     Usage
+	PlanUsage Usage
 	// NextUsage 是下个周期会用的用量。只有订阅套餐、没停用、套餐当前版本非空且不是这份锁定的版本、读得到那个版本、且三项里至少一项与 Usage 不同时才有值，否则 nil。一次性套餐恒为 nil。
 	NextUsage *Usage
 }
@@ -234,6 +257,8 @@ type Provision struct {
 	Label string
 	// Actor 写进 activated 事件（订单结算 payment，礼品卡 user，后台 admin）
 	Actor Actor
+	// Reseller 为真开成分销订阅：待激活（客户第一次拉取才开始算周期）、不进门户与零售路径。只有分销订单结算传
+	Reseller bool
 }
 
 // Renewal 是在原订阅上续一期的输入（续费订单、同套餐的订阅套餐卡）。只许订阅套餐（一次性回 ErrRenewOneTime）。
@@ -251,6 +276,8 @@ type Renewal struct {
 	Actor          Actor
 	// Source 写进 renewed 事件：order 或 gift_card
 	Source string
+	// Reseller 为真是分销续费：只认 UserID 名下的分销订阅（零售续费碰不到分销订阅，反过来也一样）
+	Reseller bool
 }
 
 // RenewalResult 是一次续期的结果。
@@ -261,6 +288,8 @@ type RenewalResult struct {
 	Restarted   bool
 	PreviousEnd time.Time
 	PeriodEnd   time.Time
+	// Permanent 是办完之后这份订阅是不是永久（礼品卡文案用）
+	Permanent bool
 }
 
 // Extension 是只往后推到期时间、不开新周期的延期（礼品卡加时长、后台加时长）；已过期 30 天内的会被救回。
@@ -316,7 +345,7 @@ type BonusGrant struct {
 	UserID *uuid.UUID
 	// Bytes > 0
 	Bytes int64
-	// Source 是 BonusGiftCard 或 BonusAdmin
+	// Source 是 BonusGiftCard、BonusAdmin 或 BonusBoost
 	Source string
 	// ActorID 后台必填
 	ActorID *uuid.UUID
@@ -334,7 +363,9 @@ type PlanChange struct {
 	// 来源：OrderID（换套餐订单）或 GiftCodeID（套餐卡的卡密），恰好一个非 nil
 	OrderID    *uuid.UUID
 	GiftCodeID *uuid.UUID
-	Actor      Actor
+	// ExtraDays 是在新周期期末上多加的整天数（迁入订阅估算抵扣超出新价的部分折成的天数，换套餐订单传）；永久的不加
+	ExtraDays int
+	Actor     Actor
 }
 
 // PlanChangeResult 是一次换套餐的结果。
@@ -345,6 +376,8 @@ type PlanChangeResult struct {
 	FromStatus        string
 	PreviousEnd       time.Time
 	PeriodEnd         time.Time
+	// Permanent 是换完之后这份订阅是不是永久（礼品卡文案用）
+	Permanent bool
 }
 
 // TrafficReset 是把一份订阅本期的流量已用量清零（后台手动、礼品卡、用户购买）。只给生效中的订阅做。
@@ -386,7 +419,7 @@ type MySubscription struct {
 	RenewalPrice *RenewalPrice
 	// RenewUntil 是按 RenewalPrice 续一期会到哪天；不能续时为 nil
 	RenewUntil *time.Time
-	// ClientName 是 App 里的配置名「站点名 · 备注名（或套餐名）」
+	// ClientName 是 App 里的配置名：有备注名只显示备注名，没起备注名是「站点名 · 套餐名」
 	ClientName string
 	// IsTrial 是注册试用发的那一份（subscription_trials 里有它）；续过费 id 不变，仍算。
 	IsTrial bool
@@ -435,6 +468,10 @@ type PullRequest struct {
 	Filter string
 	// Host 是请求的 Host 头（可能带端口）；经后台登记过的订阅域名到达的成功拉取给该域名加分
 	Host string
+	// PandoraTypes 是请求头 X-Pandora-Core-Types 原文；空不出自研协议节点
+	PandoraTypes string
+	// IfNoneMatch 是客户端的 If-None-Match：与本次配置的 ETag 一致时只回 304，正文不必重传
+	IfNoneMatch string
 }
 
 // Userinfo 是 Subscription-Userinfo 头的四个数：字节与 Unix 秒。Expire 为 0 时不写 expire。
@@ -449,7 +486,14 @@ type Userinfo struct {
 type PullResult struct {
 	Body        []byte
 	ContentType string
-	Userinfo    Userinfo
+	// ETag 是配置内容（不含随流量/时间变化的信息节点）的弱校验值（W/"…"）：客户端带 If-None-Match 回来且一致时回 304，
+	// 正文不必重传；Subscription-Userinfo 等响应头仍按本次实时数据下发。用弱校验值是因为 200 的正文还带着信息节点，
+	// 与取哈希的那份字节不同，强校验值会撒谎；条件请求本身只做弱比较。
+	ETag     string
+	Userinfo Userinfo
+	// NotModified 为真表示客户端手里的配置已是最新：handler 回 304、不带正文；
+	// 认证、限流、拉取日志与实时流量/到期等响应头都照常。
+	NotModified bool
 	// UpdateIntervalHours 是 Profile-Update-Interval：正常 12，过期 1（续费后客户端很快拉回真实线路）
 	UpdateIntervalHours int
 	// ContentDisposition 带客户端里的配置名（与门户 client_name 同一个 render.ProfileName）
@@ -496,6 +540,13 @@ type DailyUsage struct {
 	Days          []UsageDay
 	TodayBytes    int64
 	AvgDailyBytes int64
+}
+
+// AdminRevealResult 是后台查看订阅地址的结果；URL 是完整链接（含令牌），只在这一次响应里出现，不落日志。
+type AdminRevealResult struct {
+	SubscriptionID uuid.UUID
+	UserEmail      string
+	URL            string
 }
 
 // AdminRotateResult 是后台替用户换链接的结果；刻意没有令牌与链接（后台看不到用户的订阅地址）。

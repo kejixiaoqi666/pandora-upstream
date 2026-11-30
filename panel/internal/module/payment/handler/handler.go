@@ -23,8 +23,10 @@ type Service interface {
 	CreateProvider(ctx context.Context, in service.CreateProviderInput) (service.ProviderWriteResult, error)
 	UpdateProvider(ctx context.Context, code string, in service.ProviderSettings) (service.ProviderWriteResult, error)
 	ToggleProvider(ctx context.Context, code string, enabled, acceptingNew bool) error
+	ReorderProviders(ctx context.Context, codes []string) error
 	ListLatePayments(ctx context.Context, status string, limit, offset int) (service.LateList, error)
 	ApplyLatePayment(ctx context.Context, caseID uuid.UUID, reason string) (uuid.UUID, error)
+	MarkLateRefunded(ctx context.Context, caseID uuid.UUID, reason string) (uuid.UUID, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -52,6 +54,9 @@ const UpdateProviderScope = "payment_provider_update"
 // ApplyLateScope 是挂账转入余额的幂等作用域。
 const ApplyLateScope = "late_payment_apply"
 
+// RefundLateScope 是挂账标记渠道已原路退款的幂等作用域。
+const RefundLateScope = "late_payment_refund"
+
 // RegisterPublic 注册门户路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/payment-methods", k.RequireAuth, h.paymentMethods)
@@ -62,11 +67,13 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 // RegisterAdmin 注册后台路由。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/payment-providers", k.RequireAuth, h.listProviders)
-	v1.POST("/payment-providers/:code/toggle", k.RequireAuth, k.RecentReauth, h.toggleProvider)
-	v1.POST("/payment-providers", k.RequireAuth, k.RecentReauth, k.Idempotency(CreateProviderScope), h.createProvider)
-	v1.PUT("/payment-providers/:code", k.RequireAuth, k.RecentReauth, k.Idempotency(UpdateProviderScope), h.updateProvider)
+	v1.POST("/payment-providers/:code/toggle", k.RequireAuth, h.toggleProvider)
+	v1.POST("/payment-providers/order", k.RequireAuth, h.reorderProviders)
+	v1.POST("/payment-providers", k.RequireAuth, k.Idempotency(CreateProviderScope), h.createProvider)
+	v1.PUT("/payment-providers/:code", k.RequireAuth, k.Idempotency(UpdateProviderScope), h.updateProvider)
 	v1.GET("/late-payments", k.RequireAuth, h.listLatePayments)
-	v1.POST("/late-payments/:id/apply-to-balance", k.RequireAuth, k.RecentReauth, k.Idempotency(ApplyLateScope), h.applyLatePayment)
+	v1.POST("/late-payments/:id/apply-to-balance", k.RequireAuth, k.Idempotency(ApplyLateScope), h.applyLatePayment)
+	v1.POST("/late-payments/:id/mark-refunded", k.RequireAuth, k.Idempotency(RefundLateScope), h.markLateRefunded)
 	v1.GET("/payment-settings", k.RequireAuth, h.getPaymentSettings)
-	v1.PUT("/payment-settings", k.RequireAuth, k.RecentReauth, h.putPaymentSettings)
+	v1.PUT("/payment-settings", k.RequireAuth, h.putPaymentSettings)
 }

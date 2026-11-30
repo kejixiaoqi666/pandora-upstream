@@ -22,6 +22,21 @@ func TestBuildInstallCommandIPv6(t *testing.T) {
 	}
 }
 
+// 开了 WebSocket / HTTPS 通道时末尾带 --channel（两条通道同一端口）；没开（0）不带。
+func TestBuildInstallCommandChannel(t *testing.T) {
+	got := buildInstallCommand(InstallTarget{BaseURL: "https://panel.example.test", Host: "node.example.test", Port: 9443, ChannelPort: 9444}, "sha256:x", "t")
+	if !strings.HasSuffix(got, " --token 't' --channel 'ws=node.example.test:9444,https=node.example.test:9444'") {
+		t.Fatalf("应带 --channel: %s", got)
+	}
+	got = buildInstallCommand(InstallTarget{BaseURL: "https://panel.example.test", Host: "2001:db8::1", Port: 9443, ChannelPort: 9444}, "sha256:x", "t")
+	if !strings.Contains(got, "--channel 'ws=[2001:db8::1]:9444,https=[2001:db8::1]:9444'") {
+		t.Fatalf("IPv6 通道地址要加方括号: %s", got)
+	}
+	if got := buildInstallCommand(InstallTarget{BaseURL: "https://panel.example.test", Host: "node.example.test", Port: 9443}, "sha256:x", "t"); strings.Contains(got, "--channel") {
+		t.Fatalf("没开通道不该带 --channel: %s", got)
+	}
+}
+
 func TestShellQuote(t *testing.T) {
 	if got := shellQuote("it's"); got != `'it'\''s'` {
 		t.Fatalf("shellQuote: %s", got)

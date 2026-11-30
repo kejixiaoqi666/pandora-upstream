@@ -4,7 +4,7 @@ import { APP_UPDATE, guideApps, parseGuideDevice } from './app-update'
 import { appLink, CLIENTS, DEVICES, detectDevice, guessDeviceFromName, protocolLabel, rateLabel, shareMessage } from './clients'
 import { throttleNote } from './catalog'
 import { createPlacedOrder, recallPayable } from './intent'
-import { archivedPaidText, isPaymentLapsed, lapsedCancelLabel, payHereNote } from './PayFlow'
+import { archivedPaidText, isOnChainMethod, isPaymentLapsed, lapsedCancelLabel, payHereNote } from './PayFlow'
 import { refusalOf } from './quote'
 import { ApiError } from '../../../core/api'
 import { orderQuerySchema, queryFailure, queryOutcome } from './order-query'
@@ -449,11 +449,22 @@ describe('order query (我已支付，刷新状态)', () => {
     const r = orderQuerySchema.parse(base)
     expect(queryOutcome(r).kind).toBe('settled')
     expect(queryOutcome({ ...r, reconciled: false, already_recorded: true, order_status: 'paid' }).kind).toBe('settled')
-    // 钱到了但订单已关闭：算到账，提示走工单
+    // 订单关闭后才到的款（11-10 起）：后端自动转入余额、手续费不退，关单 1 分钟内的还会自动重买；不再让用户提工单，给去钱包的按钮
     const late = queryOutcome({ ...r, quarantine_kind: 'released_order', order_status: 'cancelled' })
-    expect(late.kind).toBe('settled')
-    expect(late.text).toContain('工单')
-    expect(late.wallet).toBeUndefined()
+    expect(late).toEqual({
+      kind: 'settled',
+      text: '款项已到账，但订单已关闭，没有按它开通；应付金额已转入钱包余额，支付手续费不退。关单后 1 分钟内付的，会用这笔钱按原单自动重新下单开通。',
+      wallet: true,
+    })
+    // 订单已付过、套餐不收这笔：仍挂账等人工，提示走工单，不给去钱包（钱还没进余额）
+    for (const kind of ['excess_capture', 'ineligible_subscription']) {
+      const held = queryOutcome({ ...r, quarantine_kind: kind, order_status: 'fulfilled' })
+      expect(held.kind).toBe('settled')
+      expect(held.text).toContain('请提交工单')
+      expect(held.text).not.toContain('订单已关闭')
+      expect(held.wallet).toBeUndefined()
+    }
+    expect(queryOutcome({ ...r, quarantine_kind: 'excess_capture' }).text).toContain('之前已经付过')
     // 套餐归档后才付款（10-16）：自动转余额，不走工单；查单结果没有手续费，用统一说法，给去钱包的按钮
     const archived = queryOutcome({ ...r, quarantine_kind: 'archived_plan', order_status: 'cancelled' })
     expect(archived).toEqual({ kind: 'settled', text: '款项已到账，但套餐已停售，没有开通；应付金额已转入钱包余额，支付手续费不退。', wallet: true })
@@ -488,6 +499,9 @@ describe('付款与建单被拒', () => {
   it('电脑上的次按钮写清是干什么的', () => {
     expect(payHereNote({ method: 'alipay', label: '支付宝' })).toBe('没带手机？在这台电脑上用支付宝网页付')
     expect(payHereNote({ method: 'wxpay', label: '微信支付' })).toBe('没带手机？在这台电脑上打开微信支付付款页，按页面提示付')
+    // 链上 USDT 走网关收银台、不给我们的二维码；BTCPay 的方式代号是空串，不算
+    expect(['usdt.tron', 'usdt.binance'].every((m) => isOnChainMethod({ method: m }))).toBe(true)
+    expect(['alipay', 'wxpay', 'qqpay', ''].some((m) => isOnChainMethod({ method: m }))).toBe(false)
   })
 
   it('发起支付超过付款期限按码认（409 order_lapsed），同样文案的普通 409 不算', () => {

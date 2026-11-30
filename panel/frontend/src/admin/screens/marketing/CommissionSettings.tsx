@@ -2,10 +2,12 @@ import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { WITHDRAW_METHODS, isUSDTMethod, withdrawMethodLabel } from '../../../core/withdraw-methods'
 import { useApi } from '../../../shell/runtime'
+import { useAutoSave } from '../../kit'
 import { Button, Card, Checkbox, FilterTabs, Input, Switch, useToast } from '../../../ui'
 import { CommissionOverrides } from './CommissionOverrides'
 import {
   buildSettingsConfig,
+  commissionToggleBuild,
   levelsSum,
   settingsToForm,
   type SettingsForm,
@@ -27,8 +29,21 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
   const fail = useFailure()
   const invalidate = useInvalidateMarketing()
 
-  const [form, setForm] = useState<SettingsForm>(() => settingsToForm(overview))
-  const [errors, setErrors] = useState<FieldErrors>({})
+  const [manual, setForm] = useState<SettingsForm>(() => settingsToForm(overview))
+  const [manualErrors, setErrors] = useState<FieldErrors>({})
+
+  // 三级分销、开放提现两个开关选中即存（其余数字按已保存值发完整配置）；比例、金额、方式仍用「保存设置」
+  const auto = useAutoSave({
+    saved: () => settingsToForm(overview),
+    build: commissionToggleBuild,
+    send: async (body: Record<string, unknown>) => {
+      await api.post('v1/commission/config', okResponse, { body })
+      await invalidate()
+    },
+    fail,
+  })
+  const form: SettingsForm = { ...manual, distributionOn: auto.form.distributionOn, withdrawOn: auto.form.withdrawOn }
+  const errors: FieldErrors = { ...manualErrors, ...auto.errors }
 
   const save = useMutation({
     mutationFn: (body: object) => api.post('v1/commission/config', okResponse, { body }),
@@ -60,7 +75,7 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
 
   const cardFooter = (
     <div className={local.sbar}>
-      <span className={css.faint}>只影响之后产生的佣金</span>
+      <span className={css.faint}>只影响之后产生的佣金；两个开关选中即存，其余改完点保存</span>
       <span className={local.spacer} />
       <Button
         type="submit"
@@ -117,8 +132,7 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
             <span className={local.spacer} />
             <Switch
               aria-label="三级分销"
-              checked={form.distributionOn}
-              onChange={(e) => setForm({ ...form, distributionOn: e.target.checked })}
+              {...auto.toggle('distributionOn')}
             />
           </div>
           <div className={form.distributionOn ? local.cbody : local.cbodyOff}>
@@ -161,8 +175,7 @@ export function CommissionSettings({ overview }: { overview: CommissionOverview 
             <span className={local.spacer} />
             <Switch
               aria-label="开放提现"
-              checked={form.withdrawOn}
-              onChange={(e) => setForm({ ...form, withdrawOn: e.target.checked })}
+              {...auto.toggle('withdrawOn')}
             />
           </div>
           <div className={form.withdrawOn ? local.cbody : local.cbodyOff}>

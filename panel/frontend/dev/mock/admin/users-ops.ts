@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
+import { parseUsersFilter, type MockUserFilter } from './users-filter.ts'
 import type { Group, Sub, User } from './users.ts'
 
 export interface UsersStore {
@@ -7,9 +8,10 @@ export interface UsersStore {
   groups: Group[]
   /** 当前订阅：与后端 currentSubscriptionSQL 同一挑法 */
   current(u: User): Sub | undefined
-  hasSubState(u: User, state: string): boolean
+  /** 用户筛选条件是否都满足：与用户列表是同一份（users.ts 的 matchesUserFilter） */
+  matches(u: User, f: MockUserFilter): boolean
   effectiveLimit(s: Sub): number
-  /** 把这个组列入「仅限用户组」名单的节点池（R104，来自节点假后端） */
+  /** 把这个组列入「仅限用户组」名单的权限组（R104，来自节点假后端） */
   exclusivePools(groupId: string): Array<{ id: string; name: string }>
 }
 
@@ -32,78 +34,36 @@ function unknownField(body: Json, allowed: readonly string[]): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// 批量筛选：预览、导出、群发共用一份（后端 buildFilterSQL）
+// 批量筛选：预览、导出、群发、封禁共用，条件就是用户列表的 filter（identity 的 ParseUserFilter + bulkQuery）
 // ---------------------------------------------------------------------------
-interface Filter {
-  status: string
-  group_id: string
-  query: string
-  has_active_sub: boolean | null
-  plan_id: string
-  expires_within_days: number
-  sub_state: string
-}
-const FILTER_KEYS = ['status', 'group_id', 'query', 'has_active_sub', 'plan_id', 'expires_within_days', 'sub_state'] as const
+const BULK_STATUSES = ['active', 'suspended', 'banned']
 
-function filterFromBody(b: Json): Filter {
-  const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
-  const days = b.expires_within_days
-  return {
-    status: str('status'),
-    group_id: str('group_id'),
-    query: str('query'),
-    has_active_sub: typeof b.has_active_sub === 'boolean' ? b.has_active_sub : null,
-    plan_id: str('plan_id'),
-    expires_within_days: typeof days === 'number' && Number.isInteger(days) ? days : days === undefined || days === null ? 0 : -1,
-    sub_state: str('sub_state'),
+type BulkParsed = { ok: true; filter: MockUserFilter; match: (u: User) => boolean } | { ok: false; res: MockResult }
+
+/** raw 是 filter 的 JSON 串（空串是不筛）。批量运营多两条规矩：状态只收 active / suspended / banned，不给状态也只圈这三种（即不圈已注销）。
+ *  与 Go 的小差别：Go 先报批量状态再报其它取值错，这里解析器一次报全，两者同时有错时只看到其它取值错 */
+function bulkFilterOf(store: UsersStore, raw: string): BulkParsed {
+  const parsed = parseUsersFilter(raw)
+  if (!parsed.ok) return { ok: false, res: err(422, 'validation_failed', '请求参数校验未通过', parsed.fields) }
+  const f = parsed.filter
+  if (f.status.some((st) => !BULK_STATUSES.includes(st))) {
+    return { ok: false, res: err(422, 'validation_failed', '请求参数校验未通过', { status: '批量运营的状态只能是 active、suspended 或 banned' }) }
   }
+  return { ok: true, filter: f, match: (u) => BULK_STATUSES.includes(u.status) && store.matches(u, f) }
 }
 
-function filterFromQuery(q: URLSearchParams): Filter {
-  const raw = q.get('expires_within_days')
-  const n = raw ? Number(raw) : 0
-  const has = q.get('has_active_sub')
-  return {
-    status: q.get('status') ?? '',
-    group_id: q.get('group_id') ?? '',
-    query: q.get('query') ?? '',
-    has_active_sub: has === 'true' ? true : has === 'false' ? false : null,
-    plan_id: q.get('plan_id') ?? '',
-    // 不是整数时按越界处理，交给同一处校验回 422
-    expires_within_days: Number.isInteger(n) ? n : -1,
-    sub_state: q.get('sub_state') ?? '',
-  }
+/** 请求体里的 filter 对象 → JSON 串；没给或 null 是不筛 */
+function filterText(v: unknown): string {
+  return v === undefined || v === null ? '' : JSON.stringify(v)
 }
 
-/** 校验顺序同 BulkFilter.validate：status 不合法单独先回，其余字段合并 */
-function filterProblem(f: Filter): MockResult | null {
-  if (!['', 'pending', 'active', 'suspended', 'banned', 'deletion_scheduled'].includes(f.status)) return err(422, 'validation_failed', '请求参数校验未通过', { status: '不支持的用户状态' })
-  const fields: Record<string, string> = {}
-  if (f.group_id && f.group_id.length !== 36) fields.group_id = '分组标识格式不正确'
-  if (f.plan_id && !UUID.test(f.plan_id)) fields.plan_id = '套餐标识格式不正确'
-  if (f.expires_within_days < 0 || f.expires_within_days > 365) fields.expires_within_days = '到期天数只能是 1–365'
-  if (!['', 'active', 'expired', 'none'].includes(f.sub_state)) fields.sub_state = '订阅状态只能是 active、expired 或 none'
-  return Object.keys(fields).length ? err(422, 'validation_failed', '请求参数校验未通过', fields) : null
-}
-
-function matcher(store: UsersStore, f: Filter) {
-  const now = Date.now()
-  const q = f.query.trim().toLowerCase()
-  return (u: User) => {
-    if (u.status === 'anonymized' || u.status === 'deleted') return false
-    if (f.status && u.status !== f.status) return false
-    if (f.group_id && u.group_id !== f.group_id) return false
-    if (q && !u.email.toLowerCase().includes(q)) return false
-    if (f.has_active_sub !== null && u.subs.some((s) => s.status === 'active') !== f.has_active_sub) return false
-    const cs = store.current(u)
-    if (f.plan_id && cs?.plan_id !== f.plan_id) return false
-    if (f.expires_within_days > 0) {
-      const end = cs?.current_period_end ? Date.parse(cs.current_period_end) : NaN
-      if (!(end >= now && end < now + f.expires_within_days * DAY)) return false
-    }
-    if (f.sub_state && !store.hasSubState(u, f.sub_state)) return false
-    return true
-  }
+/** 有没有任何筛选条件（空白文字、零邀请人数不算），对应 Go 的 userFilterDigest 非空 */
+function hasCondition(f: MockUserFilter): boolean {
+  return Boolean(
+    f.q.trim() || f.status.length || f.group_id || f.sub_state || f.email_domain.trim() || f.referrer.trim() || f.note.trim() || f.plan_id ||
+      f.invitees_min > 0 ||
+      [f.email_verified, f.never_logged_in, f.has_referrer, f.has_note, f.trial, f.created_from, f.created_to, f.last_login_from, f.last_login_to, f.expire_from, f.expire_to, f.balance_min, f.balance_max].some((v) => v !== undefined),
+  )
 }
 
 const byNewest = (a: User, b: User) => b.created_at.localeCompare(a.created_at)
@@ -174,7 +134,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
   }
 
   return {
-    // ---- 用户组：无 reauth、无幂等 -----------------------------
+    // ---- 用户组：无幂等 -----------------------------
     'POST /v1/user-groups': async (ctx) => {
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
@@ -204,7 +164,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
       ctx.send(200, { id: g.id })
     },
 
-    // 启停：无 reauth、无幂等；停用只挡新成员
+    // 启停：无幂等；停用只挡新成员
     'POST /v1/user-groups/:id/status': async (ctx) => {
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
@@ -217,16 +177,16 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
       ctx.send(200, { ok: true })
     },
 
-    // 删除：节点池名单、成员、套餐可见性、优惠券限定任一不为 0 回 409；专属价没卖过的随组删除，卖过的回 409（提示改用停用）
+    // 删除：权限组名单、成员、套餐可见性、优惠券限定任一不为 0 回 409；专属价没卖过的随组删除，卖过的回 409（提示改用停用）
     'DELETE /v1/user-groups/:id': (ctx) => {
       const k = groups.findIndex((x) => x.id === ctx.params.id)
       if (k < 0) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
       const g = groups[k]!
-      // R104：先看节点池的限定名单（否则名单变空会让池悄悄对所有人开放），再看成员与各类引用
+      // R104：先看权限组的限定名单（否则名单变空会让池悄悄对所有人开放），再看成员与各类引用
       const pool = store.exclusivePools(g.id)[0]
-      if (pool) return ctx.fail(409, 'conflict', `节点池「${pool.name}」限定了这个分组，先在节点池里把它移出名单再删`)
+      if (pool) return ctx.fail(409, 'conflict', `权限组「${pool.name}」限定了这个分组，先在权限组里把它移出名单再删`)
       if (users.some((u) => u.group_id === g.id)) return ctx.fail(409, 'conflict', '这个分组下还有用户，先把他们移出去')
-      if (g.plans > 0) return ctx.fail(409, 'conflict', '还有套餐按这个分组控制可见性，先解除')
+      if (g.plans > 0) return ctx.fail(409, 'conflict', '还有在售或草稿套餐按这个分组控制可见性，先解除')
       if (g.coupons > 0) return ctx.fail(409, 'conflict', '还有优惠券限定了这个分组，先解除')
       groups.splice(k, 1)
       ctx.send(200, { ok: true })
@@ -237,12 +197,11 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
     'POST /v1/users/bulk/preview': async (ctx) => {
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-      const extra = unknownField(body, FILTER_KEYS)
+      const extra = unknownField(body, ['filter'])
       if (extra) return ctx.fail(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
-      const f = filterFromBody(body)
-      const bad = filterProblem(f)
-      if (bad) return ctx.send(bad.status, bad.body)
-      const hits = users.filter(matcher(store, f)).sort(byNewest)
+      const f = bulkFilterOf(store, filterText(body.filter))
+      if (!f.ok) return ctx.send(f.res.status, f.res.body)
+      const hits = users.filter(f.match).sort(byNewest)
       const sample = hits.slice(0, 10)
       ctx.send(200, {
         total: hits.length,
@@ -254,17 +213,15 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
       })
     },
 
-    // 导出：reauth（R9），无幂等；limit 默认 10000、最大 50000，超出静默截断
+    // 导出：无幂等；limit 默认 10000、最大 50000，超出静默截断
     'GET /v1/users/bulk/export': (ctx) => {
-      if (!ctx.requireReauth()) return
-      const f = filterFromQuery(ctx.query)
-      const bad = filterProblem(f)
-      if (bad) return ctx.send(bad.status, bad.body)
+      const f = bulkFilterOf(store, ctx.query.get('filter') ?? '')
+      if (!f.ok) return ctx.send(f.res.status, f.res.body)
       let limit = Number.parseInt(ctx.query.get('limit') ?? '', 10)
       if (!(limit > 0 && limit <= 50000)) limit = 10000
       const groupName = (id: string | null) => groups.find((g) => g.id === id)?.name ?? ''
       const lines = users
-        .filter(matcher(store, f))
+        .filter(f.match)
         .sort(byNewest)
         .slice(0, limit)
         .map((u) =>
@@ -283,10 +240,9 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
       ctx.sendRaw(200, { contentType: 'text/csv; charset=utf-8', text, headers: { 'Content-Disposition': 'attachment; filename="users.csv"' } })
     },
 
-    // 批量生成：reauth（R9）+ 幂等 user_bulk_generate。是后台任务（identity/service
+    // 批量生成：幂等 user_bulk_generate。是后台任务（identity/service
     // SubmitGeneration）：回 202 与任务；账号在这里一次建好，进度按时间往前走（每 60ms 一个）
     'POST /v1/users/bulk/generate': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       await ctx.idempotent('user_bulk_generate', () => {
         if (!body) return err(400, 'bad_request', '请求体不是合法的 JSON')
@@ -301,7 +257,8 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
         if (!Number.isInteger(count) || count < 1 || count > 500) return invalid({ count: '一次生成 1 到 500 个。更多请分批提交' })
         if (!/^[a-z0-9-]{1,20}$/.test(prefix)) return invalid({ email_prefix: '前缀只能用小写字母、数字和短横线，1 到 20 位' })
         if (domain.length < 4 || domain.length > 63 || !domain.includes('.') || !/^[a-z0-9.-]+$/.test(domain)) return invalid({ email_domain: '域名格式不正确' })
-        if (runes(reason) < 5 || runes(reason) > 500) return invalid({ reason: '请写清生成原因，5 到 500 个字' })
+        // 生成原因 11-10 起选填，只限上限
+        if (runes(reason) > 500) return invalid({ reason: '原因最多 500 个字' })
         if (groupId && !UUID.test(groupId)) return invalid({ group_id: '分组标识格式不正确' })
         if (groupId && !groups.some((g) => g.id === groupId)) return invalid({ group_id: '分组不存在' })
         if (groupId && groups.find((g) => g.id === groupId)!.status === 'disabled') return invalid({ group_id: '分组已停用' })
@@ -349,7 +306,6 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
       ctx.send(200, { jobs: generationJobs.slice(0, 20).map(jobView) })
     },
     'GET /v1/users/bulk/generate/jobs/:id/result': (ctx) => {
-      if (!ctx.requireReauth()) return
       const job = generationJobs.find((j) => j.id === ctx.params.id)
       // 别人的任务与不存在的任务同一个 404（只有提交人能下载）
       if (!job || job.actor_id !== ctx.user.userId) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
@@ -365,20 +321,18 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
       ctx.send(200, jobView(job))
     },
     'POST /v1/users/bulk/mail': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       await ctx.idempotent('user_bulk_mail', () => {
         if (!body) return err(400, 'bad_request', '请求体不是合法的 JSON')
-        const extra = unknownField(body, [...FILTER_KEYS, 'subject', 'body'])
+        const extra = unknownField(body, ['filter', 'subject', 'body'])
         if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
-        const f = filterFromBody(body)
-        const bad = filterProblem(f)
-        if (bad) return bad
+        const f = bulkFilterOf(store, filterText(body.filter))
+        if (!f.ok) return f.res
         const subject = typeof body.subject === 'string' ? body.subject.trim() : ''
         const text = typeof body.body === 'string' ? body.body.trim() : ''
         if (runes(subject) < 1 || runes(subject) > 200) return err(422, 'validation_failed', '请求参数校验未通过', { subject: '主题必填，不超过 200 字' })
         if (runes(text) < 1 || runes(text) > 20000) return err(422, 'validation_failed', '请求参数校验未通过', { body: '正文必填，不超过 20000 字' })
-        const hits = users.filter(matcher(store, f))
+        const hits = users.filter(f.match)
         if (hits.length === 0) return err(422, 'validation_failed', '这个筛选条件下没有用户，先用预览确认一下')
         if (hits.length > 20000) return err(422, 'validation_failed', '一次最多群发 20000 人，请缩小范围分批发送')
         // 关掉营销邮件偏好的人被跳过：种子里每 9 个有一个
@@ -386,32 +340,48 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
         return { status: 200, body: { queued: hits.length - skipped, skipped } }
       })
     },
+    // 单独给一个用户发邮件：幂等 user_mail；先校验再动状态，不看营销偏好
+    'POST /v1/users/:id/mail': async (ctx) => {
+      const body = await ctx.body()
+      await ctx.idempotent('user_mail', () => {
+        const target = users.find((u) => u.id === ctx.params.id)
+        if (!target) return err(404, 'not_found', '资源不存在或无权访问')
+        if (!body) return err(400, 'bad_request', '请求体不是合法的 JSON')
+        const extra = unknownField(body, ['subject', 'body'])
+        if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
+        const subject = typeof body.subject === 'string' ? body.subject.trim() : ''
+        const text = typeof body.body === 'string' ? body.body.trim() : ''
+        if (runes(subject) < 1 || runes(subject) > 200 || /[\r\n\0]/.test(subject)) {
+          return err(422, 'validation_failed', '请求参数校验未通过', { subject: '主题必填，不超过 200 字，不能换行' })
+        }
+        if (runes(text) < 1 || runes(text) > 20000) return err(422, 'validation_failed', '请求参数校验未通过', { body: '正文必填，不超过 20000 字' })
+        return { status: 200, body: { queued: true } }
+      })
+    },
 
-    // 批量封禁：reauth + 幂等 user_bulk_ban
+    // 批量封禁：幂等 user_bulk_ban
     'POST /v1/users/bulk/ban': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       await ctx.idempotent('user_bulk_ban', () => {
         if (!body) return err(400, 'bad_request', '请求体不是合法的 JSON')
-        const extra = unknownField(body, [...FILTER_KEYS, 'expected_total', 'reason'])
+        const extra = unknownField(body, ['filter', 'expected_total', 'reason'])
         if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
-        const f = filterFromBody(body)
-        const bad = filterProblem(f)
-        if (bad) return bad
+        const f = bulkFilterOf(store, filterText(body.filter))
+        if (!f.ok) return f.res
 
         // 没有任何筛选条件 422 fields.filter
-        const hasCondition = Boolean(f.status || f.group_id || f.query || f.has_active_sub !== null || f.plan_id || f.expires_within_days > 0 || f.sub_state)
-        if (!hasCondition) {
+        if (!hasCondition(f.filter)) {
           return err(422, 'validation_failed', '请求参数校验未通过', { filter: '批量封禁至少要选一个筛选条件' })
         }
 
+        // 封禁原因 11-10 起选填，只限上限
         const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
-        if (runes(reason) < 5 || runes(reason) > 500) {
-          return err(422, 'validation_failed', '请求参数校验未通过', { reason: '请写清原因，5 到 500 个字' })
+        if (runes(reason) > 500) {
+          return err(422, 'validation_failed', '请求参数校验未通过', { reason: '原因最多 500 个字' })
         }
 
         const expectedTotal = typeof body.expected_total === 'number' ? body.expected_total : null
-        const hits = users.filter(matcher(store, f))
+        const hits = users.filter(f.match)
 
         if (expectedTotal === null || hits.length !== expectedTotal) {
           return err(409, 'conflict', `命中人数变了（预览时 ${expectedTotal ?? 0} 人，现在 ${hits.length} 人），请重新预览`)
@@ -455,6 +425,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
           const limit = store.effectiveLimit(s)
           return {
             subscription_id: s.id,
+            user_id: u.id,
             email: u.email,
             plan: s.plan_name,
             limit,
@@ -468,9 +439,8 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
       ctx.send(200, { devices: rows, mode: device.mode, grace: device.grace, window_minutes: device.window_minutes })
     },
 
-    // 全局模式：reauth（R9），无幂等；grace 只在传了时写
+    // 全局模式：无幂等；grace 只在传了时写
     'POST /v1/settings/device-limit': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, ['mode', 'grace', 'window_minutes'])
@@ -487,18 +457,18 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
       ctx.send(200, { ok: true })
     },
 
-    // 手动重置（按份）：reauth + 幂等 traffic_manual_reset；
+    // 手动重置（按份）：幂等 traffic_manual_reset；
     // path 是订阅 id，只清这一份的本期已用，且这一份必须 status=active（试用不行）
     'POST /v1/subscriptions/:id/traffic-reset': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       await ctx.idempotent('traffic_manual_reset', () => {
         if (!body) return err(400, 'bad_request', '请求体不是合法的 JSON')
         const extra = unknownField(body, ['note'])
         if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
         if (!UUID.test(ctx.params.id!)) return err(404, 'not_found', '资源不存在或无权访问')
+        // 重置原因 11-10 起选填，只限上限
         const note = typeof body.note === 'string' ? body.note.trim() : ''
-        if (runes(note) < 5 || runes(note) > 500) return err(422, 'validation_failed', '请求参数校验未通过', { note: '请写清重置原因，5 到 500 个字' })
+        if (runes(note) > 500) return err(422, 'validation_failed', '请求参数校验未通过', { note: '原因最多 500 个字' })
         const u = users.find((x) => x.subs.some((s) => s.id === ctx.params.id))
         const sub = u?.subs.find((s) => s.id === ctx.params.id)
         if (!u || !sub) return err(404, 'not_found', '资源不存在或无权访问')
@@ -509,10 +479,9 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
       })
     },
 
-    // 加时长：reauth + 幂等 subscription_admin_extend（billing.ExtendSubscriptionAsAdmin）。
+    // 加时长：幂等 subscription_admin_extend（billing.ExtendSubscriptionAsAdmin）。
     // 先解码（多余字段 400），再校验天数与原因（422 带 fields），再找订阅（404）、判状态（409）与到期时间（422 无 fields）
     'POST /v1/subscriptions/:id/extend': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       await ctx.idempotent('subscription_admin_extend', () => {
         if (!body) return err(400, 'bad_request', '请求体不是合法的 JSON')
@@ -522,7 +491,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
         const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
         const fields: Record<string, string> = {}
         if (days < 1 || days > 3650) fields.days = '天数是 1 到 3650 之间的整数'
-        if (runes(reason) < 5 || runes(reason) > 500) fields.reason = '请写清加时长的原因，5 到 500 个字。这条会进审计'
+        if (runes(reason) > 500) fields.reason = '原因最多 500 个字'
         if (Object.keys(fields).length) return err(422, 'validation_failed', '请求参数校验未通过', fields)
         const owner = UUID.test(ctx.params.id!) ? users.find((u) => u.subs.some((s) => s.id === ctx.params.id)) : undefined
         const sub = owner?.subs.find((s) => s.id === ctx.params.id)
@@ -535,10 +504,9 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
         return { status: 200, body: { subscription_id: sub.id, user_email: owner.email, days, previous_end: previous, period_end: end } }
       })
     },
-    // 加流量：reauth + 幂等 subscription_admin_traffic_grant；
+    // 加流量：幂等 subscription_admin_traffic_grant；
     // 送的量订阅套餐加到本周期上限、一次性加到总量上；回执里的 bonus_bytes 是加完后这一份本期送的量合计
     'POST /v1/subscriptions/:id/traffic-pack': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       await ctx.idempotent('subscription_admin_traffic_grant', () => {
         if (!body) return err(400, 'bad_request', '请求体不是合法的 JSON')
@@ -548,7 +516,7 @@ export function opsRoutes(store: UsersStore): Record<string, MockRoute> {
         const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
         const fields: Record<string, string> = {}
         if (bytes < 1 || bytes > 10 * 1024 * GiB) fields.bytes = '流量要大于 0，一次最多 10240 GB'
-        if (runes(reason) < 5 || runes(reason) > 500) fields.reason = '请写清加流量的原因，5 到 500 个字。这条会进审计'
+        if (runes(reason) > 500) fields.reason = '原因最多 500 个字'
         if (Object.keys(fields).length) return err(422, 'validation_failed', '请求参数校验未通过', fields)
         const owner = UUID.test(ctx.params.id!) ? users.find((u) => u.subs.some((s) => s.id === ctx.params.id)) : undefined
         const sub = owner?.subs.find((s) => s.id === ctx.params.id)

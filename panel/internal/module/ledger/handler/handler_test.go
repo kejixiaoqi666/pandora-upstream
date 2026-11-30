@@ -54,10 +54,9 @@ func (f *fakeSvc) UserBalanceEntries(_ context.Context, userID uuid.UUID, limit,
 	return f.entries, f.entriesErr
 }
 
-// kitHooks 记录后台调账链路上的幂等作用域与 RecentReauth 是否执行。
+// kitHooks 记录后台调账链路上的幂等作用域。
 type kitHooks struct {
 	idempotencyScope string
-	reauthCalled     bool
 }
 
 func pass(c *gin.Context) { c.Next() }
@@ -70,10 +69,9 @@ func newPublicEngine(svc Service, p *authn.Principal) *gin.Engine {
 		e.Use(func(c *gin.Context) { authn.Set(c, *p); c.Next() })
 	}
 	kit := route.Kit{
-		RequireAuth:  pass,
-		RecentReauth: pass,
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: pass,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	New(svc).RegisterPublic(e.Group("/v1"), kit)
 	return e
@@ -96,10 +94,6 @@ func newAdminEngine(svc Service, p *authn.Principal, hooks *kitHooks) *gin.Engin
 	}
 	kit := route.Kit{
 		RequireAuth: pass,
-		RecentReauth: func(c *gin.Context) {
-			rec.reauthCalled = true
-			c.Next()
-		},
 		Idempotency: func(scope string) gin.HandlerFunc {
 			return func(c *gin.Context) {
 				rec.idempotencyScope = scope
@@ -228,8 +222,8 @@ func TestAdjustBalanceOK(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || res.Balance != 3050 {
 		t.Fatalf("响应 %s err=%v", w.Body, err)
 	}
-	if hooks.idempotencyScope != AdjustIdempotencyScope || !hooks.reauthCalled {
-		t.Fatalf("中间件 scope=%q reauth=%v", hooks.idempotencyScope, hooks.reauthCalled)
+	if hooks.idempotencyScope != AdjustIdempotencyScope {
+		t.Fatalf("中间件 scope=%q", hooks.idempotencyScope)
 	}
 }
 
@@ -325,9 +319,6 @@ func TestUserBalanceEntriesShape(t *testing.T) {
 	w := do(newAdminEngine(f, p, &hooks), http.MethodGet, "/v1/users/"+uid.String()+"/balance-entries", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d %s", w.Code, w.Body)
-	}
-	if hooks.reauthCalled {
-		t.Fatal("余额流水只读，不应走 RecentReauth")
 	}
 	var got map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {

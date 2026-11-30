@@ -10,8 +10,11 @@ import (
 	"testing"
 	"time"
 
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // readUntil 读到累计内容里出现 needle 为止，返回累计读到的全部内容。
@@ -140,5 +143,63 @@ func TestStreamEndsAtMaxLife(t *testing.T) {
 	}
 	if h.Count() != 0 {
 		t.Fatalf("连接结束后仍登记 %d 条", h.Count())
+	}
+}
+
+// 流结束的日志带原因；客户端自己关（后台标签页隐藏就关）与到点结束都不是 Warn。
+func TestStreamEndLogReason(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		name    string
+		maxLife time.Duration
+		hangUp  bool
+		want    string
+	}{
+		{"客户端关", 0, true, "client"},
+		{"到点", 100 * time.Millisecond, false, "expire"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			core, logs := observer.New(zap.DebugLevel)
+			done := make(chan struct{})
+			h := NewHub(nil, nil, 100)
+			r := gin.New()
+			r.GET("/events", func(c *gin.Context) {
+				defer close(done)
+				c.Request = c.Request.WithContext(plog.With(c.Request.Context(), zap.New(core)))
+				Stream(c, h, uuid.New(), []string{ChannelPublic()}, tc.maxLife)
+			})
+			srv := httptest.NewServer(r)
+			t.Cleanup(srv.Close)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/events", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			readUntil(t, resp.Body, "retry: 5000")
+			if tc.hangUp {
+				cancel()
+			} else if _, err := io.Copy(io.Discard, resp.Body); err != nil { // 等服务端到点自己结束
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("流没有结束")
+			}
+			if n := logs.FilterLevelExact(zap.WarnLevel).Len(); n != 0 {
+				t.Fatalf("不该有 Warn，得到 %d 条：%v", n, logs.All())
+			}
+			got := logs.FilterMessage("事件流已断开").All()
+			if len(got) != 1 || got[0].ContextMap()["原因"] != tc.want {
+				t.Fatalf("断开日志=%v，原因应为 %s", logs.All(), tc.want)
+			}
+		})
 	}
 }

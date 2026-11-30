@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,59 +17,62 @@ import (
 
 var _ identitysvc.OpsSubscriptions = (*Service)(nil)
 
+// NodeUIDsByUser 实现 identity 的 OpsSubscriptions：用户全部订阅的节点用户号（升序、去重）。
+func (s *Service) NodeUIDsByUser(ctx context.Context, userID uuid.UUID) ([]int64, error) {
+	rows, err := s.repo.SubscriptionsByUsers(ctx, []uuid.UUID{userID})
+	if err != nil {
+		return nil, subErr(err)
+	}
+	out := make([]int64, 0, len(rows))
+	for _, m := range rows {
+		out = append(out, m.NodeUID)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
 // UserIDsBySubFilter 按订阅条件给出用户 id 与排除语义。
 func (s *Service) UserIDsBySubFilter(ctx context.Context, f identitysvc.SubFilter) (ids []uuid.UUID, exclude bool, err error) {
 	now := s.clock()
 
-	positive := f.State == "active" || f.State == "expired" || f.HasLive != nil && *f.HasLive ||
-		f.PlanID != nil || f.ExpiresWithinDays > 0
-
-	if f.State == "none" && (positive || f.HasLive != nil && *f.HasLive) {
-		return []uuid.UUID{}, false, nil
-	}
-	if f.State == "active" && f.HasLive != nil && !*f.HasLive {
-		return []uuid.UUID{}, false, nil
-	}
-	if f.State == "expired" && f.HasLive != nil && *f.HasLive {
-		return []uuid.UUID{}, false, nil
-	}
-
-	if !positive {
-		if f.State == "none" {
-			ids, err = s.repo.OpsUsersWithAny(ctx)
-			return ids, true, subErr(err)
+	// 套餐、到期区间都说的是「当前订阅」，从没有过订阅的人不可能满足
+	byCurrent := f.PlanID != nil || f.ExpireFrom != nil || f.ExpireTo != nil
+	if f.State == "none" {
+		if byCurrent {
+			return []uuid.UUID{}, false, nil
 		}
-		if f.HasLive != nil && !*f.HasLive {
-			ids, err = s.repo.OpsUsersWithLive(ctx, now)
-			return ids, true, subErr(err)
-		}
+		ids, err = s.repo.OpsUsersWithAny(ctx)
+		return ids, true, subErr(err)
+	}
+	if f.State == "" && !byCurrent {
 		return nil, false, nil
 	}
 
 	var requireLive *bool
-	switch {
-	case f.State == "active" || f.HasLive != nil && *f.HasLive:
-		requireLive = ptrBool(true)
-	case f.State == "expired" || f.HasLive != nil && !*f.HasLive:
-		requireLive = ptrBool(false)
-	}
-
-	var endBefore *time.Time
-	if f.ExpiresWithinDays > 0 {
-		t := now.AddDate(0, 0, f.ExpiresWithinDays)
-		endBefore = &t
+	switch f.State {
+	case "active":
+		live := true
+		requireLive = &live
+	case "expired":
+		live := false
+		requireLive = &live
 	}
 
 	ids, err = s.repo.OpsMatchUsers(ctx, repo.OpsMatch{
 		Now:         now,
 		RequireLive: requireLive,
 		PlanID:      f.PlanID,
-		EndBefore:   endBefore,
+		EndFrom:     f.ExpireFrom,
+		EndTo:       f.ExpireTo,
 	})
 	return ids, false, subErr(err)
 }
 
-func ptrBool(v bool) *bool { return &v }
+// TrialUserIDs 实现 identity 的 OpsSubscriptions：领过注册试用的全部用户 id。
+func (s *Service) TrialUserIDs(ctx context.Context) ([]uuid.UUID, error) {
+	ids, err := s.repo.TrialUserIDs(ctx)
+	return ids, subErr(err)
+}
 
 // CurrentSubs 批量取用户的当前订阅摘要。
 func (s *Service) CurrentSubs(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]identitysvc.CurrentSub, error) {
@@ -159,12 +163,14 @@ func (s *Service) opsFetchRowsToRecords(rows []repo.OpsFetchRow) []identitysvc.F
 	for i, r := range rows {
 		out[i] = identitysvc.FetchRecord{
 			UserID:    r.UserID,
+			RequestID: r.RequestID,
 			IP:        s.openFetchLogField(r.IPEnc),
 			UserAgent: s.openFetchLogField(r.UAEnc),
 			Family:    r.UAFamily,
 			Result:    r.Result,
 			Format:    r.Format,
 			At:        r.FetchedAt,
+			Ops:       r.Ops,
 		}
 	}
 	return out
@@ -190,4 +196,24 @@ func normalizeIPForHMAC(ip string) string {
 		return addr.String()
 	}
 	return raw
+}
+
+// UserIDsByTraffic 实现 identity 的 OpsSubscriptions：按当前订阅主流量配额行的已用量圈用户 id（只保留命中的人）。
+// 没有订阅、没有流量配额行的人不满足任何流量条件；调用方只在 f 非空时调用。
+func (s *Service) UserIDsByTraffic(ctx context.Context, f identitysvc.TrafficFilter) ([]uuid.UUID, error) {
+	ids, err := s.repo.OpsTrafficUsers(ctx, repo.OpsTrafficMatch{Now: s.clock(), UsedMin: f.UsedMin, UsedMax: f.UsedMax, PctMin: f.PctMin})
+	return ids, subErr(err)
+}
+
+// TrafficUsed 实现 identity 的 OpsSubscriptions：批量取用户当前订阅主流量配额行的已用字节；没有订阅或没有流量配额行的不在结果里。
+func (s *Service) TrafficUsed(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]int64, error) {
+	rows, err := s.repo.OpsTrafficByUsers(ctx, userIDs, s.clock())
+	if err != nil {
+		return nil, subErr(err)
+	}
+	out := make(map[uuid.UUID]int64, len(rows))
+	for _, r := range rows {
+		out[r.UserID] = r.Consumed
+	}
+	return out, nil
 }

@@ -82,17 +82,26 @@ func CheckDialAddr(address string) error {
 	if err != nil {
 		return fmt.Errorf("safehttp: 无法识别要连接的地址 %q", address)
 	}
-	ip := ap.Addr().Unmap()
+	if ip := ap.Addr().Unmap(); !IsPublicAddr(ip) {
+		return fmt.Errorf("safehttp: 拒绝连接非公网地址 %s", ip)
+	}
+	return nil
+}
+
+// IsPublicAddr 报告 ip 是不是公网地址，与 CheckDialAddr 同一张表（IPv4 映射的 IPv6 地址按 IPv4 判）。
+// 别处要判「这是不是公网来源」（如自动封禁不封自己）也用它，不另写一份。
+func IsPublicAddr(ip netip.Addr) bool {
+	ip = ip.Unmap()
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return fmt.Errorf("safehttp: 拒绝连接非公网地址 %s", ip)
+		return false
 	}
 	for _, p := range blockedPrefixes {
 		if p.Contains(ip) {
-			return fmt.Errorf("safehttp: 拒绝连接非公网地址 %s", ip)
+			return false
 		}
 	}
-	return nil
+	return true
 }
 
 // ReadBody 读取 HTTP 响应体，限制最大读取 MaxResponseBytes 字节。

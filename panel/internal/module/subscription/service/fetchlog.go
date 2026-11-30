@@ -11,6 +11,7 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/subscription/model"
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
+	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
@@ -23,7 +24,13 @@ const (
 	FetchRateLimited = "rate_limited"
 	FetchError       = "error"
 	FetchNotFound    = "not_found"
+	// FetchRevoked 是凭据已吊销、过了宽限期后旧链接仍被拉取（带凭据与订阅，对外照旧伪装 404；迁移 00100）。
+	FetchRevoked = "revoked"
 )
+
+// FetchViaDoH 写在拉取日志 format 列：这一行是私有 DoH 的认证失败，不是订阅拉取（迁移 00177）。
+// DoH 与拉取共用认证与留痕，不标出来就分不清（11-29 两次因此误判空 UA 拒收）。拉取的这几种失败行 format 为空。
+const FetchViaDoH render.Format = "doh"
 
 const (
 	// FetchLogRetention 是拉取日志的保留期（库函数 purge_subscription_fetch_log 也守着这个下限）。
@@ -34,10 +41,16 @@ const (
 	failureSampleWindow     = time.Minute
 	failureSamplesPerWindow = 60
 
+	// revokedSampleWindow 与 revokedSamplesPerWindow：旧链接拉取每个（凭据，来源）每小时最多 1 行，全局每小时最多 500 行。
+	revokedSampleWindow     = time.Hour
+	revokedSamplesPerWindow = 500
+
 	// fetchLogAAD 是封存拉取日志里 IP、UA 的附加数据：与审计、订阅凭据的密文隔开，互换密文解不开。
 	fetchLogAAD = "sub-fetch-log"
 	// maxUAFamily 是 ua_family 列的长度上限（迁移 CHECK）。
 	maxUAFamily = 32
+	// fetchLogWriteTimeout 是客户端断开后仍写完一条拉取日志的时限（一条 INSERT）。
+	fetchLogWriteTimeout = 3 * time.Second
 )
 
 // fetchEntry 是一条要记的拉取。未认证失败的 credID、subID 为 nil。
@@ -68,10 +81,15 @@ func (s *Service) fetchLogRow(ctx context.Context, d *Delivery, e fetchEntry) *m
 		Result:         e.result,
 		NodeCount:      e.nodeCount,
 		BytesSent:      e.bytesSent,
+		Ops:            meta.Ops,
 	}
 	if e.format != "" {
 		f := string(e.format)
 		row.Format = &f
+	}
+	if meta.RequestID != "" {
+		rid := meta.RequestID
+		row.RequestID = &rid
 	}
 	row.IPHash, row.IPEnc = s.protect(d, meta.IP)
 	row.UAHash, row.UAEnc = s.protect(d, meta.UserAgent)
@@ -104,8 +122,11 @@ func cleanFamily(f string) string {
 }
 
 // logFetch 尽力追加一条拉取日志（自己的语句，不在调用方事务里）；失败只记警告，不影响响应。
+// 写入与请求的取消脱钩、只留 fetchLogWriteTimeout：扫描器与旧链接拉取多是发完就断，最该留证的正是这些行。
 func (s *Service) logFetch(ctx context.Context, d *Delivery, e fetchEntry) {
-	if err := s.repo.InsertFetchLog(ctx, s.fetchLogRow(ctx, d, e)); err != nil {
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchLogWriteTimeout)
+	defer cancel()
+	if err := s.repo.InsertFetchLog(wctx, s.fetchLogRow(ctx, d, e)); err != nil {
 		plog.From(ctx).Warn("订阅拉取日志写入失败", zap.String("result", e.result), zap.Error(err))
 	}
 }
@@ -113,7 +134,8 @@ func (s *Service) logFetch(ctx context.Context, d *Delivery, e fetchEntry) {
 // recordFetch 在一个事务里记下一次成功（或过期提示）拉取：凭据的拉取次数与时间、拉取日志。
 func (s *Service) recordFetch(ctx context.Context, d *Delivery, e fetchEntry) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		if e.credID != nil {
+		// 运维拉取不改凭据的「最近拉取」（那是给用户与后台看的用户行为）
+		if e.credID != nil && !reqmeta.From(ctx).Ops {
 			if err := s.repo.TouchCredential(ctx, *e.credID, s.clock()); err != nil {
 				return subErr(err)
 			}
@@ -125,7 +147,8 @@ func (s *Service) recordFetch(ctx context.Context, d *Delivery, e fetchEntry) er
 // recordUnauthenticated 记一次未认证失败（前缀或令牌不对、凭据失效、订阅已停用、主人停用）。
 // 这类请求几乎全是扫描器：按来源（IP 的 HMAC）采样落库，其余只计数；窗口切换时把上一窗口没落库的次数打一条汇总日志。
 // 采样状态放在进程内：部署是单实例，采样只为削减扫描带来的写入，不需要跨进程精确，也不给扫描流量再加一次 Redis 往返。
-func (s *Service) recordUnauthenticated(ctx context.Context, d *Delivery, family string) {
+// via 是请求入口：拉取传空，私有 DoH 传 FetchViaDoH。
+func (s *Service) recordUnauthenticated(ctx context.Context, d *Delivery, family string, via render.Format) {
 	source := ""
 	if ip := reqmeta.From(ctx).IP; ip != "" {
 		source = string(d.Hasher.HMAC(crypto.InfoHMACSubAudit, []byte(ip)))
@@ -135,7 +158,23 @@ func (s *Service) recordUnauthenticated(ctx context.Context, d *Delivery, family
 		plog.From(ctx).Warn("订阅未认证失败超出采样额度，上一窗口未落库", zap.Int64("dropped", dropped))
 	}
 	if admit {
-		s.logFetch(ctx, d, fetchEntry{result: FetchNotFound, family: family})
+		s.logFetch(ctx, d, fetchEntry{result: FetchNotFound, family: family, format: via})
+	}
+}
+
+// recordRevoked 记一条旧链接被拉取：凭据已吊销且过了宽限期。带上凭据与订阅，归因到是谁的旧链接；
+// 同一个（凭据，来源）每小时只记一次，全局每小时有上限，旧链接被扫描器刷不满日志。对外响应不变（调用方仍回拒绝）。
+func (s *Service) recordRevoked(ctx context.Context, d *Delivery, row repo.PullRow, family string, via render.Format) {
+	key := row.CredentialID.String()
+	if ip := reqmeta.From(ctx).IP; ip != "" {
+		key += "|" + string(d.Hasher.HMAC(crypto.InfoHMACSubAudit, []byte(ip)))
+	}
+	admit, dropped := s.revoked.admit(key)
+	if dropped > 0 {
+		plog.From(ctx).Warn("旧链接拉取超出采样额度，上一窗口未落库", zap.Int64("dropped", dropped))
+	}
+	if admit {
+		s.logFetch(ctx, d, fetchEntry{credID: &row.CredentialID, subID: &row.SubscriptionID, result: FetchRevoked, family: family, format: via})
 	}
 }
 

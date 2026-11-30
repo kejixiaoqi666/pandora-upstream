@@ -11,6 +11,7 @@ import (
 
 	notifysvc "github.com/aegispanel/aegis/internal/module/notify/service"
 	"github.com/aegispanel/aegis/internal/module/report/model"
+	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/integrity"
 )
 
@@ -74,6 +75,22 @@ func (f *fakePorts) CheckCloseOverdue(context.Context, time.Time) (integrity.Res
 
 func (f *fakePorts) CheckRedemptions(context.Context) (integrity.Result, error) {
 	return f.check("CheckRedemptions")
+}
+
+func (f *fakePorts) CheckPlanNameTraffic(context.Context) (integrity.Result, error) {
+	return f.check("CheckPlanNameTraffic")
+}
+
+func (f *fakePorts) LiveSubscriptionsByPlan(context.Context, time.Time) ([]subsvc.PlanLiveSubscriptions, error) {
+	return f.livePlans, f.err("LiveSubscriptionsByPlan")
+}
+
+func (f *fakePorts) ServingNodeCounts(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]int64, error) {
+	out := make(map[uuid.UUID]int64, len(ids))
+	for _, id := range ids {
+		out[id] = f.servingNodes[id]
+	}
+	return out, f.err("ServingNodeCounts")
 }
 
 func (f *fakePorts) SettledPaymentsSince(context.Context, time.Time) ([]integrity.OrderRef, error) {
@@ -317,4 +334,41 @@ func TestUnsettledRefsEmpty(t *testing.T) {
 	if err != nil || res.Count != 0 || res.Sample == nil || len(e.ports.unsettledCalls) != 0 {
 		t.Fatalf("没有记录时不调 order res=%+v err=%v calls=%d", res, err, len(e.ports.unsettledCalls))
 	}
+}
+
+// 有效订阅的线路里没有可服务节点：只数可服务节点为 0 的套餐下的订阅，样例跨套餐合并、新的在前、最多 SampleLimit 个。
+func TestSubscriptionsWithoutNodes(t *testing.T) {
+	e := newTestEnv()
+	ok, bare, bare2 := uuid.New(), uuid.New(), uuid.New()
+	e.ports.livePlans = []subsvc.PlanLiveSubscriptions{
+		{PlanID: ok, Count: 50, Sample: []string{"0199-z"}},
+		{PlanID: bare, Count: 4, Sample: []string{"0199-d", "0199-b", "0199-a"}},
+		{PlanID: bare2, Count: 5, Sample: []string{"0199-f", "0199-e", "0199-c"}},
+	}
+	e.ports.servingNodes = map[uuid.UUID]int64{ok: 3}
+	got, err := e.svc.subscriptionsWithoutNodes(context.Background(), testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"0199-f", "0199-e", "0199-d", "0199-c", "0199-b"}
+	if got.Count != 9 || !slices.Equal(got.Sample, want) {
+		t.Fatalf("应数到 9 份、样例新的在前：%+v", got)
+	}
+
+	e.ports.servingNodes = map[uuid.UUID]int64{ok: 1, bare: 1, bare2: 2}
+	if got, _ := e.svc.subscriptionsWithoutNodes(context.Background(), testNow); got.Count != 0 || got.Sample == nil || len(got.Sample) != 0 {
+		t.Fatalf("都有节点应为 0 且样例为空数组：%+v", got)
+	}
+	e.ports.livePlans = nil
+	if got, _ := e.svc.subscriptionsWithoutNodes(context.Background(), testNow); got.Count != 0 || got.Sample == nil {
+		t.Fatalf("没有有效订阅应为 0：%+v", got)
+	}
+}
+
+func (f *fakePorts) CheckRetiredRuntime(context.Context) (integrity.Result, error) {
+	return f.check("CheckRetiredRuntime")
+}
+
+func (f *fakePorts) CheckLongOfflineServers(context.Context, time.Time) (integrity.Result, error) {
+	return f.check("CheckLongOfflineServers")
 }

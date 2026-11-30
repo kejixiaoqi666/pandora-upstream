@@ -11,16 +11,24 @@ import (
 type ReportNodeCounts struct {
 	Total  int64 // 未删除、未退役且 serving_status='active' 的节点
 	Online int64 // 其中所在服务器心跳在 NodeStaleAfter 之内（与节点列表的 online 筛选同口径）
+	// OnlineUsers 是此刻在线的用户（订阅）数，窗口与节点列表的在线用户同一个（设备识别窗口）
+	OnlineUsers int64
 }
 
-// ReportNodeCounts 一条 SQL 数出活跃节点总数与在线数。
+// ReportNodeCounts 数出活跃节点总数与在线数（一条 SQL），在线用户数经 usage 另数（一条 SQL）。
 func (s *Service) ReportNodeCounts(ctx context.Context, now time.Time) (ReportNodeCounts, error) {
-	onlineSince := now.Add(-NodeStaleAfter)
-	row, err := s.repo.ReportNodeCounts(ctx, onlineSince)
+	if s.usage == nil {
+		return ReportNodeCounts{}, errUsageMissing
+	}
+	row, err := s.repo.ReportNodeCounts(ctx, now.Add(-NodeStaleAfter))
 	if err != nil {
 		return ReportNodeCounts{}, err
 	}
-	return ReportNodeCounts{Total: row.Total, Online: row.Online}, nil
+	users, err := s.usage.OnlineSubscriptions(ctx, now.Add(-s.onlineWindow(ctx)))
+	if err != nil {
+		return ReportNodeCounts{}, err
+	}
+	return ReportNodeCounts{Total: row.Total, Online: row.Online, OnlineUsers: users}, nil
 }
 
 // NodeRef 是失联节点的样例。
@@ -154,60 +162,54 @@ type NodeTraffic struct {
 	LastAt      time.Time // 有流量的小时桶里最新的 updated_at（最近一次入账）
 }
 
-// TrafficByNode 汇总小时桶起点落在 [from, to) 的节点流量；只返回上下行合计 > 0 的节点，顺序不保证。
+// TrafficByNode 汇总小时桶起点落在 [from, to) 的节点流量（usage 一条 SQL），再补节点名（一条 SQL）；
+// 只返回上下行合计 > 0、节点行还在的节点（含已删除的），顺序不保证。
 func (s *Service) TrafficByNode(ctx context.Context, from, to time.Time) ([]NodeTraffic, error) {
-	rows, err := s.repo.TrafficByNode(ctx, from, to)
+	if s.usage == nil {
+		return nil, errUsageMissing
+	}
+	rows, err := s.usage.TrafficByNode(ctx, from, to)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]NodeTraffic, len(rows))
+	ids := make([]uuid.UUID, len(rows))
 	for i, r := range rows {
-		out[i] = NodeTraffic{
-			NodeID: r.NodeID, Name: r.Name, DisplayName: r.DisplayName,
+		ids[i] = r.NodeID
+	}
+	labels, err := s.NodeLabels(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]NodeTraffic, 0, len(rows))
+	for _, r := range rows {
+		l, ok := labels[r.NodeID]
+		if !ok {
+			continue
+		}
+		out = append(out, NodeTraffic{
+			NodeID: r.NodeID, Name: l.Name, DisplayName: l.DisplayName,
 			Upload: r.Upload, Download: r.Download, ActiveHours: r.ActiveHours,
 			Cells: r.Cells, LastAt: r.LastAt,
-		}
+		})
 	}
 	return out, nil
 }
 
-// SubscriptionTraffic 是一份订阅在窗口内入账的流量（实际字节）。
-type SubscriptionTraffic struct {
-	SubscriptionID uuid.UUID
-	Upload         int64
-	Download       int64
-	Cells          int64     // 有流量的（节点, 小时）格子数
-	LastAt         time.Time // 有流量的格子里最新的 updated_at
+// NodeLabel 是节点的名称与展示名（原值，展示名可空）。
+type NodeLabel struct {
+	Name        string
+	DisplayName *string
 }
 
-// TrafficBySubscription 汇总小时桶起点落在 [from, to) 的订阅流量；只返回合计 > 0 的订阅，顺序不保证。
-func (s *Service) TrafficBySubscription(ctx context.Context, from, to time.Time) ([]SubscriptionTraffic, error) {
-	rows, err := s.repo.TrafficBySubscription(ctx, from, to)
+// NodeLabels 批量取节点的名称与展示名，含已删除的节点；不存在的 id 不在结果里（一条 SQL）。给只有节点 id 的用量聚合补名字。
+func (s *Service) NodeLabels(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]NodeLabel, error) {
+	rows, err := s.repo.NodeLabels(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]SubscriptionTraffic, len(rows))
-	for i, r := range rows {
-		out[i] = SubscriptionTraffic{
-			SubscriptionID: r.SubscriptionID,
-			Upload:         r.Upload, Download: r.Download,
-			Cells: r.Cells, LastAt: r.LastAt,
-		}
+	out := make(map[uuid.UUID]NodeLabel, len(rows))
+	for _, r := range rows {
+		out[r.ID] = NodeLabel{Name: r.Name, DisplayName: r.DisplayName}
 	}
 	return out, nil
-}
-
-// TrafficQuality 是窗口内上报的质量计数（按服务器上报留档）。
-type TrafficQuality struct {
-	InvalidReports int64 // 含不合规条目的上报份数
-	InvalidEntries int64 // 不合规条目合计
-}
-
-// TrafficQuality 统计 received_at 落在 [from, to) 的上报留档。
-func (s *Service) TrafficQuality(ctx context.Context, from, to time.Time) (TrafficQuality, error) {
-	row, err := s.repo.TrafficQuality(ctx, from, to)
-	if err != nil {
-		return TrafficQuality{}, err
-	}
-	return TrafficQuality{InvalidReports: row.InvalidReports, InvalidEntries: row.InvalidEntries}, nil
 }

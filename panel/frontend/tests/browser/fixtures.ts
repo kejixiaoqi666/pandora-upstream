@@ -42,19 +42,13 @@ export async function openPortal(browser: Browser, u: User): Promise<Page> {
   return page
 }
 
-/** 后台：同样从登录页进；写操作要重新认证时自动在弹框里填口令（登录自带 15 分钟窗口，通常不出现） */
+/** 后台：同样从登录页进 */
 export async function openAdmin(browser: Browser): Promise<Page> {
   const page = await (await newContext(browser, ADM)).newPage()
   await page.goto('/')
   await page.getByLabel('邮箱').fill(ADMIN_EMAIL)
   await page.getByLabel('密码', { exact: true }).fill(ADMIN_PASSWORD)
   await submit(page, page.getByRole('button', { name: '登录', exact: true }))
-  const reauth = page.getByRole('dialog', { name: '验证身份后继续' })
-  await page.addLocatorHandler(reauth, async () => {
-    await reauth.getByLabel('当前登录密码').fill(ADMIN_PASSWORD)
-    await reauth.getByRole('button').last().click()
-    await expect(reauth).toBeHidden()
-  })
   await expect(page.getByLabel('邮箱')).toBeHidden()
   // 外框懒加载：等它挂上（地址改写成规范地址）再交给用例跳页
   await expect(page.getByRole('main')).toBeVisible()

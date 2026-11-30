@@ -18,12 +18,20 @@ const (
 	keyTelegramJoinReview        = "telegram.join_review_enabled" // bool，缺省 false：用户群入群审核
 	keyTelegramUserGroupChatID   = "telegram.user_group_chat_id"  // int64，没设就没有这一行
 	keyTelegramDiscussLink       = "telegram.discuss_link"        // string，缺省空串 = 门户不显示
+	keyTelegramAdminDailyReport  = "telegram.admin_daily_report"  // bool，缺省 false：每天把昨日日报发到管理员群组
+	// 管理员群组的话题（论坛群的 message_thread_id），int64，缺省 0 = 发到群主线
+	keyTelegramAdminTopicPaid   = "telegram.admin_topic_paid"   // 收款、充值、迟到付款
+	keyTelegramAdminTopicTicket = "telegram.admin_topic_ticket" // 工单
+	keyTelegramAdminTopicAlert  = "telegram.admin_topic_alert"  // 节点防御、数据巡检告警
+	keyTelegramAdminTopicDaily  = "telegram.admin_topic_daily"  // 每日日报
 
 	auditTelegramExtrasChanged = "settings.telegram_extras_updated"
 	// TelegramStartMessageMax 是 /start 欢迎文案的字数上限。
 	TelegramStartMessageMax = 1000
 	// TelegramDiscussLinkMax 是讨论群链接的长度上限。
 	TelegramDiscussLinkMax = 200
+	// TelegramTopicMax 是话题 id 的上限（Telegram 的 message_thread_id 是 32 位正整数）。
+	TelegramTopicMax = 1<<31 - 1
 )
 
 var telegramExtrasKeys = []string{
@@ -34,6 +42,11 @@ var telegramExtrasKeys = []string{
 	keyTelegramJoinReview,
 	keyTelegramUserGroupChatID,
 	keyTelegramDiscussLink,
+	keyTelegramAdminDailyReport,
+	keyTelegramAdminTopicPaid,
+	keyTelegramAdminTopicTicket,
+	keyTelegramAdminTopicAlert,
+	keyTelegramAdminTopicDaily,
 }
 
 // TelegramExtras 是 Telegram 的扩展设置（Xboard 补齐）：都缺省关。
@@ -45,6 +58,12 @@ type TelegramExtras struct {
 	JoinReview        bool
 	UserGroupChatID   *int64
 	DiscussLink       string
+	AdminDailyReport  bool
+	// 管理员群组的四个话题（0 = 群主线）；管理员 chat id 是私聊（正数）时不用
+	AdminTopicPaid   int64
+	AdminTopicTicket int64
+	AdminTopicAlert  int64
+	AdminTopicDaily  int64
 }
 
 // TelegramExtras 读取 Telegram 扩展设置。
@@ -85,6 +104,16 @@ func ValidateTelegramExtras(v *TelegramExtras) error {
 	}
 	if v.JoinReview && v.UserGroupChatID == nil {
 		fields["user_group_chat_id"] = "开启入群审核前要填用户群 chat id"
+	}
+	for key, id := range map[string]int64{
+		"admin_topic_paid":   v.AdminTopicPaid,
+		"admin_topic_ticket": v.AdminTopicTicket,
+		"admin_topic_alert":  v.AdminTopicAlert,
+		"admin_topic_daily":  v.AdminTopicDaily,
+	} {
+		if id < 0 || id > TelegramTopicMax {
+			fields[key] = "话题 id 是正整数，留空发到群主线"
+		}
 	}
 	if len(fields) > 0 {
 		return errs.Invalid(fields)
@@ -173,7 +202,22 @@ func decodeTelegramExtras(vals map[string]json.RawMessage) (TelegramExtras, erro
 	if err != nil {
 		return TelegramExtras{}, err
 	}
+	daily, err := decodeOr(vals, keyTelegramAdminDailyReport, false)
+	if err != nil {
+		return TelegramExtras{}, err
+	}
+	var topics [4]int64
+	for i, k := range []string{keyTelegramAdminTopicPaid, keyTelegramAdminTopicTicket, keyTelegramAdminTopicAlert, keyTelegramAdminTopicDaily} {
+		if topics[i], err = decodeOr(vals, k, int64(0)); err != nil {
+			return TelegramExtras{}, err
+		}
+	}
 	return TelegramExtras{
+		AdminDailyReport:  daily,
+		AdminTopicPaid:    topics[0],
+		AdminTopicTicket:  topics[1],
+		AdminTopicAlert:   topics[2],
+		AdminTopicDaily:   topics[3],
 		SubCommand:        sub,
 		StartMessage:      start,
 		AdminPaidNotify:   paid,
@@ -214,5 +258,10 @@ func telegramExtrasMap(v TelegramExtras) map[string]any {
 		keyTelegramAdminTicketNotify: v.AdminTicketNotify,
 		keyTelegramJoinReview:        v.JoinReview,
 		keyTelegramDiscussLink:       v.DiscussLink,
+		keyTelegramAdminDailyReport:  v.AdminDailyReport,
+		keyTelegramAdminTopicPaid:    v.AdminTopicPaid,
+		keyTelegramAdminTopicTicket:  v.AdminTopicTicket,
+		keyTelegramAdminTopicAlert:   v.AdminTopicAlert,
+		keyTelegramAdminTopicDaily:   v.AdminTopicDaily,
 	}
 }

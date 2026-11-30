@@ -72,11 +72,10 @@ func (f *fakeSvc) Redeem(_ context.Context, in service.RedeemInput) (service.Red
 	return f.redeem(in)
 }
 
-// kitRec 记下路由链路上用到的幂等作用域、开关与重认证。
+// kitRec 记下路由链路上用到的幂等作用域与开关。
 type kitRec struct {
 	scopes   []string
 	switches []string
-	reauth   int
 }
 
 func pass(c *gin.Context) { c.Next() }
@@ -97,10 +96,6 @@ func newEngine(svc Service, admin bool, rec *kitRec) *gin.Engine {
 	}
 	kit := route.Kit{
 		RequireAuth: pass,
-		RecentReauth: func(c *gin.Context) {
-			rec.reauth++
-			c.Next()
-		},
 		Idempotency: func(scope string) gin.HandlerFunc {
 			return func(c *gin.Context) {
 				rec.scopes = append(rec.scopes, scope)
@@ -271,7 +266,7 @@ func TestGenerateReplayHasNoPlaintext(t *testing.T) {
 	if s := obj(t, w.Body.Bytes())["sample"].([]any); len(s) != 2 {
 		t.Fatalf("首发样例 %v", s)
 	}
-	if rec.reauth != 1 || len(rec.scopes) != 1 || rec.scopes[0] != ScopeCodesGenerate {
+	if len(rec.scopes) != 1 || rec.scopes[0] != ScopeCodesGenerate {
 		t.Fatalf("链路 %+v", rec)
 	}
 
@@ -306,7 +301,7 @@ func TestExportBatchCSV(t *testing.T) {
 	rec := &kitRec{}
 	w := do(newEngine(f, true, rec), http.MethodPost, "/v1/gift-cards/batches/"+bid.String()+"/export", "")
 	mustStatus(t, w, http.StatusOK)
-	if rec.reauth != 1 || len(rec.scopes) != 1 || rec.scopes[0] != ScopeBatchExport {
+	if len(rec.scopes) != 1 || rec.scopes[0] != ScopeBatchExport {
 		t.Fatalf("链路 %+v", rec)
 	}
 	if w.Header().Get("Cache-Control") != "no-store" {
@@ -364,27 +359,7 @@ func TestSaveTemplateCents(t *testing.T) {
 	mustStatus(t, bad, http.StatusUnprocessableEntity)
 }
 
-// 启停卡密要重认证（恢复等于让码重新生效）；disabled 透传。
-func TestToggleCodeRequiresReauth(t *testing.T) {
-	cid := uuid.New()
-	var gotID uuid.UUID
-	var gotDisabled bool
-	f := &fakeSvc{toggle: func(id uuid.UUID, d bool) error { gotID, gotDisabled = id, d; return nil }}
-	rec := &kitRec{}
-	w := do(newEngine(f, true, rec), http.MethodPost, "/v1/gift-cards/codes/"+cid.String()+"/toggle", `{"disabled":false}`)
-	mustStatus(t, w, http.StatusOK)
-	if rec.reauth != 1 {
-		t.Fatalf("启停应挂重认证，reauth=%d", rec.reauth)
-	}
-	if gotID != cid || gotDisabled {
-		t.Fatalf("service 收到 %s %v", gotID, gotDisabled)
-	}
-	if m := obj(t, w.Body.Bytes()); m["disabled"] != false {
-		t.Fatalf("响应 %v", m)
-	}
-}
-
-// 掩码报表：重认证、BOM、不缓存、文件名、列名、筛选透传、公式注入防护、时间按 UTC。
+// 掩码报表：BOM、不缓存、文件名、列名、筛选透传、公式注入防护、时间按 UTC。
 func TestExportCodesReportCSV(t *testing.T) {
 	tid, bid := uuid.New(), uuid.New()
 	created := time.Date(2030, 1, 2, 3, 4, 0, 0, time.UTC)
@@ -399,9 +374,6 @@ func TestExportCodesReportCSV(t *testing.T) {
 	rec := &kitRec{}
 	w := do(newEngine(f, true, rec), http.MethodGet, "/v1/gift-cards/codes/report?template_id="+tid.String()+"&status=used", "")
 	mustStatus(t, w, http.StatusOK)
-	if rec.reauth != 1 {
-		t.Fatalf("掩码报表应挂重认证，reauth=%d", rec.reauth)
-	}
 	if got.TemplateID == nil || *got.TemplateID != tid || got.Status != service.CodeUsed || got.BatchID != nil {
 		t.Fatalf("筛选 %+v", got)
 	}

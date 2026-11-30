@@ -5,14 +5,12 @@ package handler
 type loginRequest struct {
 	Email    string `json:"email" binding:"required,max=320"`
 	Password string `json:"password" binding:"required,max=1024"`
+	// CaptchaToken 是人机验证令牌：没开人机验证时可省略
+	CaptchaToken string `json:"captcha_token" binding:"max=4096"`
 }
 
 type quickLoginRequest struct {
 	Token string `json:"token" binding:"required,max=128"`
-}
-
-type reauthRequest struct {
-	Password string `json:"password" binding:"required,max=1024"`
 }
 
 // 响应 DTO：字段名照前端 schema（core/api.ts、admin/LoginPage.tsx、admin/me.ts、portal/screens/account/api.ts）。
@@ -58,5 +56,4 @@ type adminMeResponse struct {
 	UserID      string  `json:"user_id"`
 	Email       string  `json:"email"`
 	DisplayName *string `json:"display_name"`
-	Reauthed    bool    `json:"reauthed"`
 }

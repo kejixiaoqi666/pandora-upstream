@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -21,8 +23,9 @@ const (
 	probeTimeout     = 5 * time.Second
 )
 
-// offsiteConfigPaths 是异地备份（WebDAV）配置的位置：pandora backup webdav-upload 读它，备份脚本见它在才上传。单测可替换。
-var offsiteConfigPaths = []string{dbbackup.DefaultWebDAVConfigPath}
+// offsiteConfigPaths 是异地备份（WebDAV）配置的位置，任一在就算配了：pandora backup webdav-upload 读 backup-webdav.json，备份脚本见它在才上传；
+// backup-offsite.env 是备份脚本的远端钩子（PANDORA_BACKUP_REMOTE_HOOK，/opt/pandora/offsite/upload-webdav.sh，传到 123 网盘 WebDAV）读的凭据文件。单测可替换。
+var offsiteConfigPaths = []string{dbbackup.DefaultWebDAVConfigPath, "/etc/pandora/backup-offsite.env"}
 
 // SystemStatus 逐项探测数据库、Redis、节点、支付回调、邮件与 Telegram 投递、实时推送、备份。
 // 任何一项失败只把那一项标成 down / unknown，不让整个接口报错：系统状态页恰恰要在部分组件坏掉时还能打开。
@@ -76,9 +79,9 @@ func (s *Service) loadSystemStatus(ctx context.Context) (SystemStatus, error) {
 	}, nil
 }
 
-// buildComponents 按固定顺序探测 8 个组件。
+// buildComponents 按固定顺序探测 15 个组件。
 func (s *Service) buildComponents(ctx context.Context, now time.Time, db *DatabaseStats, dbMetrics map[string]any, backup BackupStatus) []Component {
-	out := make([]Component, 0, 8)
+	out := make([]Component, 0, 15)
 
 	start := time.Now()
 	pingErr := s.repo.Ping(ctx)
@@ -93,12 +96,15 @@ func (s *Service) buildComponents(ctx context.Context, now time.Time, db *Databa
 			rc.State, rc.LatencyMS = StateOK, millis(time.Since(start))
 		}
 	}
+	if s.deps.Fallbacks != nil {
+		markFallback(&rc, now, "Redis 不可用，限流降级放行过", s.deps.Fallbacks.RateLimitFallbacks)
+	}
 	out = append(out, rc)
 
 	out = append(out, s.nodeFabricComponent(ctx, now))
 	out = append(out, s.paymentCallbacksComponent(ctx, now))
 
-	mail, telegram := s.mailTelegramComponents(ctx)
+	mail, telegram := s.mailTelegramComponents(ctx, now)
 	out = append(out, mail, telegram)
 
 	sse := Component{
@@ -118,11 +124,37 @@ func (s *Service) buildComponents(ctx context.Context, now time.Time, db *Databa
 			sse.Message = "实时广播订阅中断，正在重连"
 		}
 	}
+	if s.deps.Fallbacks != nil {
+		markFallback(&sse, now, "实时推送没发出去过（Redis 不可用）", s.deps.Fallbacks.PublishFailures)
+	}
 	out = append(out, sse)
 
 	out = append(out, backupComponent(backup))
 
+	// 运维看板类：磁盘、后台作业、订阅拉取、对外证书（system_extra.go）
+	out = append(out, s.diskComponent(), s.jobsComponent(ctx, now), s.queuesComponent(ctx), s.pullComponent(ctx, now), s.certComponent(ctx, now), s.accessComponent(ctx), s.geoDBComponent(now))
+
 	return out
+}
+
+// fallbackWindow 内有过降级，系统状态把对应一项标成 warn；更早的只是历史，不再告警。
+const fallbackWindow = 10 * time.Minute
+
+// markFallback 在近 fallbackWindow 内有降级时给组件补一句说明，正常的改成 warn（down、unknown 保持原状）。
+// 计数只是本进程（serve）的：worker 里没发出去的推送不在这里。
+func markFallback(c *Component, now time.Time, what string, stats func() (int64, time.Time)) {
+	n, last := stats()
+	if n == 0 || last.IsZero() || now.Sub(last) > fallbackWindow {
+		return
+	}
+	msg := fmt.Sprintf("近 %d 分钟内%s，本进程累计 %d 次", int(fallbackWindow.Minutes()), what, n)
+	if c.Message != "" {
+		msg = c.Message + "；" + msg
+	}
+	c.Message = msg
+	if c.State == StateOK {
+		c.State = StateWarn
+	}
 }
 
 // postgresComponent 连不上为 down；连得上但统计没读到为 warn、metrics 空；都好为 ok、三项齐全。
@@ -182,42 +214,64 @@ func (s *Service) paymentCallbacksComponent(ctx context.Context, now time.Time) 
 }
 
 // mailTelegramComponents 一次读两个渠道的投递计数。
-func (s *Service) mailTelegramComponents(ctx context.Context) (Component, Component) {
+func (s *Service) mailTelegramComponents(ctx context.Context, now time.Time) (Component, Component) {
 	mail := Component{Key: "mail", State: StateUnknown, Metrics: map[string]any{}}
 	telegram := Component{Key: "telegram", State: StateUnknown, Metrics: map[string]any{}}
-	channels, err := s.deps.Notices.DeliveryCountsByChannel(ctx)
+	channels, err := s.deps.Notices.DeliveryCountsByChannel(ctx, now)
 	if err != nil {
 		return mail, telegram
 	}
-	mail = deliveryChannelComponent("mail", "email", channels)
-	telegram = deliveryChannelComponent("telegram", "telegram", channels)
+	mail = deliveryChannelComponent("mail", "email", channels, now)
+	telegram = deliveryChannelComponent("telegram", "telegram", channels, now)
 	return mail, telegram
 }
 
-// deliveryChannelComponent 有正在重试的投递为 warn；failed_total 是累计值，不参与判定；渠道从没投递过为 ok、计数全 0。
-func deliveryChannelComponent(key, channel string, channels map[string]notifysvc.ChannelDeliveryCounts) Component {
+// 非营销通知最老一条排了这么久：告警 / 判不可用（重试退避合计约 15 分钟，再久就是派发停了或发信一直失败）。
+const (
+	deliveryWarnWait = 30 * time.Minute
+	deliveryDownWait = 2 * time.Hour
+)
+
+// deliveryChannelComponent 非营销通知最老一条排了 2 小时为 down、30 分钟为 warn，有正在重试的为 warn；
+// failed_total、failed_24h 只展示不参与判定（地址写错的永久失败也在里面）；渠道从没投递过为 ok、计数全 0、等待与耗时为 null。
+func deliveryChannelComponent(key, channel string, channels map[string]notifysvc.ChannelDeliveryCounts, now time.Time) Component {
+	d := channels[channel]
 	c := Component{
 		Key:   key,
 		State: StateOK,
 		Metrics: map[string]any{
-			"queued":       int64(0),
-			"retrying":     int64(0),
-			"failed_total": int64(0),
+			"queued":              d.Queued,
+			"retrying":            d.Retrying,
+			"failed_total":        d.Failed,
+			"failed_24h":          d.Failed24h,
+			"sent_24h":            d.Sent24h,
+			"oldest_wait_minutes": nil,
+			"sent_p50_seconds":    roundSeconds(d.SentP50),
+			"sent_p95_seconds":    roundSeconds(d.SentP95),
 		},
 	}
-	d, ok := channels[channel]
-	if !ok {
-		return c
+	var wait time.Duration
+	if d.OldestQueuedAt != nil {
+		wait = max(0, now.Sub(*d.OldestQueuedAt))
+		c.Metrics["oldest_wait_minutes"] = int(wait / time.Minute)
 	}
-	c.Metrics = map[string]any{
-		"queued":       d.Queued,
-		"retrying":     d.Retrying,
-		"failed_total": d.Failed,
-	}
-	if d.Retrying > 0 {
+	switch {
+	case wait >= deliveryDownWait:
+		c.State, c.Message = StateDown, fmt.Sprintf("最老一条通知已排队 %d 分钟没发出去，检查 worker 与发信设置", int(wait/time.Minute))
+	case wait >= deliveryWarnWait:
+		c.State, c.Message = StateWarn, fmt.Sprintf("最老一条通知已排队 %d 分钟", int(wait/time.Minute))
+	case d.Retrying > 0:
 		c.State = StateWarn
 	}
 	return c
+}
+
+// roundSeconds 把秒数取整；nil 原样（JSON 里是 null）。
+func roundSeconds(v *float64) any {
+	if v == nil {
+		return nil
+	}
+	return int64(math.Round(*v))
 }
 
 // millis 把耗时换成毫秒（保留微秒精度）。

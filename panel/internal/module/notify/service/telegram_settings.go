@@ -166,6 +166,12 @@ type TelegramExtrasInput struct {
 	UserGroupChatSet  bool
 	UserGroupChatID   *int64
 	DiscussLink       *string
+	AdminDailyReport  *bool
+	// 四个话题 id：nil 不改，0 = 发到群主线
+	AdminTopicPaid   *int64
+	AdminTopicTicket *int64
+	AdminTopicAlert  *int64
+	AdminTopicDaily  *int64
 }
 
 // TelegramExtras 读后台「Telegram 扩展」设置。
@@ -203,6 +209,22 @@ func (s *Service) SaveTelegramExtras(ctx context.Context, in TelegramExtrasInput
 	}
 	if in.DiscussLink != nil {
 		merged.DiscussLink = *in.DiscussLink
+	}
+	if in.AdminDailyReport != nil {
+		merged.AdminDailyReport = *in.AdminDailyReport
+	}
+	for _, p := range []struct {
+		in  *int64
+		out *int64
+	}{
+		{in.AdminTopicPaid, &merged.AdminTopicPaid},
+		{in.AdminTopicTicket, &merged.AdminTopicTicket},
+		{in.AdminTopicAlert, &merged.AdminTopicAlert},
+		{in.AdminTopicDaily, &merged.AdminTopicDaily},
+	} {
+		if p.in != nil {
+			*p.out = *p.in
+		}
 	}
 	if err := settingssvc.ValidateTelegramExtras(&merged); err != nil {
 		return err
@@ -296,7 +318,7 @@ func (s *Service) TestTelegram(ctx context.Context, chatID int64) error {
 	if err := s.recordTestSend(ctx, "telegram", strconv.FormatInt(chatID, 10), nil); err != nil {
 		return err
 	}
-	if _, err := s.tg.SendMessage(ctx, cfg.BotToken, chatID, "配置测试\n\n收到这条消息说明面板的 Telegram 通知已经通了。"); err != nil {
+	if _, err := s.tg.SendMessage(ctx, cfg.BotToken, chatID, 0, tgTestMessage); err != nil {
 		var te *TelegramError
 		if errors.As(err, &te) {
 			return errs.Newf(errs.ValidationFailed, "发送失败："+te.Detail)

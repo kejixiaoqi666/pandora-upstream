@@ -125,6 +125,11 @@ func (p *Provider) CreatePayment(ctx context.Context, req provider.CreateRequest
 		q.Set(k, v)
 	}
 
+	if OnChainMethod(method) {
+		return p.createOnChain(ctx, p.cfg.BaseURL+p.cfg.SubmitPath+"?"+q.Encode())
+	}
+
+	// 照 Xboard：只给收银台地址（submit.php），由用户端整页跳转过去，不在面板里画付款码
 	return provider.CreateResponse{
 		HTTPMethod:  http.MethodGet,
 		RedirectURL: p.cfg.BaseURL + p.cfg.SubmitPath + "?" + q.Encode(),

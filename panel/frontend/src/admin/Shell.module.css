@@ -1,7 +1,7 @@
 .frame {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  min-height: 100vh;
+  grid-template-columns: calc(232px * var(--side-zoom, 1)) minmax(0, 1fr);
+  min-height: calc(100vh / var(--ui-zoom, 1));
   background: var(--bg);
 }
 
@@ -18,7 +18,8 @@
 }
 
 .col {
-  max-width: 1120px;
+  /* 窄屏保持 1120；屏越宽内容越宽，最多 1680（按放大前的宽度算，所以除以 --ui-zoom） */
+  max-width: clamp(1120px, calc(72vw / var(--ui-zoom, 1)), 1680px);
   margin: 0 auto;
 }
 
@@ -27,7 +28,7 @@
 }
 
 .bleedCol {
-  height: 100vh;
+  height: calc(100vh / var(--ui-zoom, 1));
   min-height: 560px;
   display: flex;
   flex-direction: column;
@@ -35,16 +36,33 @@
 
 .head {
   display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 32px;
+}
+
+.titleBlock {
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
   align-items: center;
   gap: 10px;
   min-height: 32px;
 }
 
+.sub {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
 .title {
   margin: 0;
   font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.02em;
 }
 
 .count {
@@ -59,6 +77,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 32px;
 }
 
 .actions:empty {
@@ -87,7 +106,7 @@
   }
 
   .bleedCol {
-    height: calc(100vh - 52px);
+    height: calc(100vh / var(--ui-zoom, 1) - 52px);
   }
 }
 

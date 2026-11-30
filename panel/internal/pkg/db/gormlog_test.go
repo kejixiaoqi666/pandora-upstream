@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -114,5 +115,73 @@ func TestTraceClipsSlowSQL(t *testing.T) {
 	expectedSuffix := fmt.Sprintf("…(共 %d 字节)", len(longSQL))
 	if !strings.HasSuffix(sqlVal, expectedSuffix) {
 		t.Fatalf("慢查询截断后未包含正确后缀: got %q, want suffix %q", sqlVal, expectedSuffix)
+	}
+}
+
+func TestTraceCanceledSQLIsDebug(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := zap.New(core)
+	ctx, cancel := context.WithCancel(plog.With(context.Background(), logger))
+	cancel()
+
+	l := newGormLogger(logger, 0)
+	l.Trace(ctx, time.Now(), func() (string, int64) {
+		return "SELECT canceled", 0
+	}, fmt.Errorf("query: %w", context.Canceled))
+
+	entries := logs.FilterMessage("sql").All()
+	if len(entries) != 1 || entries[0].Level != zap.DebugLevel {
+		t.Fatalf("canceled SQL logs=%v, want one debug entry", entries)
+	}
+}
+
+func TestTraceIndependentErrorRemainsError(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := zap.New(core)
+	ctx, cancel := context.WithCancel(plog.With(context.Background(), logger))
+	cancel()
+
+	l := newGormLogger(logger, 0)
+	l.Trace(ctx, time.Now(), func() (string, int64) {
+		return "SELECT failed", 0
+	}, errors.New("database unavailable"))
+
+	entries := logs.FilterMessage("sql").All()
+	if len(entries) != 1 || entries[0].Level != zap.ErrorLevel {
+		t.Fatalf("independent SQL error logs=%v, want one error entry", entries)
+	}
+}
+
+// 只有请求 ctx 已取消且错误链含 context.Canceled 才降级：请求没取消的取消错误、到期错误都仍是 Error。
+func TestTraceNonClientCancelErrorsRemainErrors(t *testing.T) {
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	canceled, cancelCanceled := context.WithCancel(context.Background())
+	cancelCanceled()
+
+	cases := []struct {
+		name string
+		ctx  context.Context
+		err  error
+	}{
+		{"请求没取消而依赖报取消", context.Background(), fmt.Errorf("query: %w", context.Canceled)},
+		{"请求已到期", expired, fmt.Errorf("query: %w", context.DeadlineExceeded)},
+		{"请求已取消而错误是到期", canceled, fmt.Errorf("query: %w", context.DeadlineExceeded)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.DebugLevel)
+			logger := zap.New(core)
+			ctx := plog.With(tc.ctx, logger)
+
+			newGormLogger(logger, 0).Trace(ctx, time.Now(), func() (string, int64) {
+				return "SELECT failed", 0
+			}, tc.err)
+
+			entries := logs.FilterMessage("sql").All()
+			if len(entries) != 1 || entries[0].Level != zap.ErrorLevel {
+				t.Fatalf("SQL logs=%v, want one error entry", entries)
+			}
+		})
 	}
 }

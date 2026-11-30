@@ -17,6 +17,7 @@ import (
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	catalogrepo "github.com/aegispanel/aegis/internal/module/catalog/repo"
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
+	fleetrepo "github.com/aegispanel/aegis/internal/module/fleet/repo"
 	identityrepo "github.com/aegispanel/aegis/internal/module/identity/repo"
 	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	"github.com/aegispanel/aegis/internal/module/node/repo"
@@ -24,6 +25,7 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subrepo "github.com/aegispanel/aegis/internal/module/subscription/repo"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	usagerepo "github.com/aegispanel/aegis/internal/module/usage/repo"
 	"github.com/aegispanel/aegis/internal/pkg/config"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
@@ -58,6 +60,8 @@ func newDevicesEnv(t *testing.T) (*devicesEnv, context.Context) {
 	svc.UseCatalog(cat)
 	svc.UseDelivery(subs, ids, cat)
 	svc.UseDevices(st, subs, ids, cat)
+	withUsage(svc, usagerepo.New(d))
+	withFleet(svc, fleetrepo.New(d), txm, auditSvc)
 	de := &deliveryEnv{
 		svc: svc, mr: mr, versionPlan: map[uuid.UUID]uuid.UUID{},
 		exec: func(ctx context.Context, q string, args ...any) error { return d.Conn(ctx).Exec(q, args...).Error },

@@ -5,7 +5,7 @@ package render
 //
 //	nodeapi/vectors/subscription/nodes.json              全部夹具节点（输入夹具，手工维护），协议配置已是内核形状、经过一次 JSON 往返
 //	nodeapi/vectors/subscription/golden/manifest.json    每个 golden 文件的输入参数与期望的 Content-Type、节点数等
-//	nodeapi/vectors/subscription/golden/<名>.<ext>       期望输出
+//	golden/<名>.<ext>       期望输出
 //
 // 改了渲染、确认新输出是对的之后，在 panel 目录运行：
 //

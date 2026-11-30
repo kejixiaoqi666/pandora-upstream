@@ -83,16 +83,10 @@ describe('mock api · admin billing', () => {
     expect((await get(admin, 'orders/not-a-uuid')).status).toBe(404)
   })
 
-  it('creates manual orders after reauth, replays the 201, and refuses balance and reused receipts', async () => {
+  it('creates manual orders, replays the 201, and refuses balance and reused receipts', async () => {
     const { plan_id, price_id } = await firstPlan()
     // 种子用户已有别的套餐的订阅：落点不止一个，必须带 target（这里选另开一份）
     const body = { user_id: SEED_USER, plan_id, price_id, reason: '对公转账客户先开单', settlement: 'pending', target: { kind: 'new' } }
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const blocked = await post(admin, 'orders/manual', body, 'manual-1')
-    expect(blocked.status).toBe(403)
-    expect(await blocked.json()).toMatchObject({ error: { code: 'reauth_required' } })
-    const reauth = await post(admin, 'auth/reauth', { password: MOCK_ACCOUNTS.admin.password })
-    admin = (await json<{ access_token: string }>(reauth)).access_token
 
     const first = await post(admin, 'orders/manual', body, 'manual-1')
     expect(first.status).toBe(201)
@@ -156,10 +150,6 @@ describe('mock api · admin billing', () => {
   }
   const preview = async (user: string, plan: { plan_id: string; price_id: string }, entry?: string, token = admin) =>
     manualPreviewSchema.parse(await json(await post(token, 'orders/manual/preview', { user_id: user, plan_id: plan.plan_id, price_id: plan.price_id, ...(entry ? { entry_subscription_id: entry } : {}) })))
-  const reauthed = async () => {
-    const res = await post(admin, 'auth/reauth', { password: MOCK_ACCOUNTS.admin.password })
-    return (await json<{ access_token: string }>(res)).access_token
-  }
 
   it('previews where a manual order can land: same plan renews, different plans never preselect', async () => {
     const standard = await planByName('标准版')
@@ -209,7 +199,7 @@ describe('mock api · admin billing', () => {
     expect(solo.default_key).toBe(solo.options[0]!.key)
 
     // 没有订阅的用户：只有新开一份
-    const nobody = await json<{ users: Array<{ id: string }> }>(await get(admin, 'users?sub_state=none&limit=1'))
+    const nobody = await json<{ users: Array<{ id: string }> }>(await get(admin, 'users?filter=%7B%22sub_state%22%3A%22none%22%7D&limit=1'))
     const fresh = await preview(nobody.users[0]!.id, standard)
     expect(fresh.options.map((o) => o.key)).toEqual(['new'])
     expect(fresh.default_key).toBe('new')
@@ -231,13 +221,11 @@ describe('mock api · admin billing', () => {
     expect(manualPreviewSchema.parse(await json(await post(admin, 'orders/manual/preview', { ...body, price_id: '00000000-0000-4000-8000-000000000000' }))).options.length).toBeGreaterThan(0)
     expect((await post(admin, 'orders/manual/preview', { ...body, user_id: '00000000-0000-4000-8000-000000000000' })).status).toBe(404)
     // 只读预览不要重新认证
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
     expect((await post(admin, 'orders/manual/preview', body)).status).toBe(200)
   })
 
   it('refuses to guess the landing: no target with several options, a stale target, a malformed one', async () => {
     const standard = await planByName('标准版')
-    admin = await reauthed()
     const body = { user_id: DUO, plan_id: standard.plan_id, price_id: standard.price_id, reason: '对公转账客户开单', settlement: 'grant' }
     const none = await post(admin, 'orders/manual', body, 'place-1')
     expect(none.status).toBe(422)
@@ -257,7 +245,6 @@ describe('mock api · admin billing', () => {
 
   it('renews the chosen subscription in place: same link, later end, no new subscription', async () => {
     const pro = await planByName('专业版')
-    admin = await reauthed()
     const before = await detailOf(TWIN)
     const byEnd = [...before.subscriptions].sort((a, b) => a.current_period_end.localeCompare(b.current_period_end))
     const [earlier, later] = [byEnd[0]!, byEnd[1]!]
@@ -276,7 +263,6 @@ describe('mock api · admin billing', () => {
 
   it('changes the chosen subscription to the new plan, refunds what is left, and keeps the link', async () => {
     const standard = await planByName('标准版')
-    admin = await reauthed()
     const before = await detailOf(DUO)
     const phone = before.subscriptions.find((x) => x.label === '我的手机')!
     const seen = await preview(DUO, standard)
@@ -295,7 +281,6 @@ describe('mock api · admin billing', () => {
 
   it('opens another copy when asked to, and a single option needs no target', async () => {
     const standard = await planByName('标准版')
-    admin = await reauthed()
     const before = await detailOf(TWIN)
     const another = manualCreatedSchema.parse(await json(await post(admin, 'orders/manual', { user_id: TWIN, plan_id: standard.plan_id, price_id: standard.price_id, reason: '再开一份分开用', settlement: 'grant', target: { kind: 'new' } }, 'new-1')))
     expect(another.status).toBe('fulfilled')
@@ -304,7 +289,7 @@ describe('mock api · admin billing', () => {
     expect(after.subscriptions.filter((x) => x.plan_name === '标准版')).toHaveLength(1)
 
     // 没有订阅的用户只有一个选项，不带 target 也行
-    const nobody = await json<{ users: Array<{ id: string }> }>(await get(admin, 'users?sub_state=none&limit=1'))
+    const nobody = await json<{ users: Array<{ id: string }> }>(await get(admin, 'users?filter=%7B%22sub_state%22%3A%22none%22%7D&limit=1'))
     const only = await post(admin, 'orders/manual', { user_id: nobody.users[0]!.id, plan_id: standard.plan_id, price_id: standard.price_id, reason: '首次开通赠送', settlement: 'grant' }, 'new-2')
     expect(only.status).toBe(201)
     expect((await detailOf(nobody.users[0]!.id)).subscriptions).toHaveLength(1)
@@ -312,7 +297,6 @@ describe('mock api · admin billing', () => {
 
   it('applies a pending renewal only when it is paid, and offsets the credit against the price', async () => {
     const pro = await planByName('专业版')
-    admin = await reauthed()
     const solo = await detailOf(SOLO)
     const sub = solo.subscriptions[0]!
     const std = await planByName('标准版')
@@ -348,7 +332,8 @@ describe('mock api · admin billing', () => {
     const order = orderResponseSchema.parse(await json(await get(admin, `orders/${pending.id}`))).order
     const stale = await post(admin, `orders/${order.id}/cancel`, { expected_state_version: order.state_version + 5, reason: '用户要求取消订单' }, 'cancel-1')
     expect(stale.status).toBe(409)
-    expect((await post(admin, `orders/${order.id}/cancel`, { expected_state_version: order.state_version, reason: '短' }, 'cancel-2')).status).toBe(400)
+    // 原因选填（11-10 起）：只拦超过 500 字
+    expect((await post(admin, `orders/${order.id}/cancel`, { expected_state_version: order.state_version, reason: '长'.repeat(501) }, 'cancel-2')).status).toBe(422)
     const body = { expected_state_version: order.state_version, reason: '用户要求取消订单' }
     const done = cancelledSchema.parse(await json(await post(admin, `orders/${order.id}/cancel`, body, 'cancel-3')))
     expect(done).toMatchObject({ already_terminal: false, order: { status: 'cancelled', state_version: order.state_version + 1 } })
@@ -360,7 +345,7 @@ describe('mock api · admin billing', () => {
     expect(await refused.json()).toMatchObject({ error: { code: 'conflict', message: '订单已支付，不能取消' } })
   })
 
-  it('queries the channel with a key, no reauth, and reconciles a lost callback (PAY-009)', async () => {
+  it('queries the channel with a key and reconciles a lost callback (PAY-009)', async () => {
     const pending = ordersSchema.parse(await json(await get(admin, 'orders?status=pending_payment&limit=100'))).orders
     const lost = pending.find((o) => o.provider_code === 'epay' && Date.now() - Date.parse(o.created_at) > 3600 * 1000)!
     const fresh = pending.find((o) => o.provider_code === 'epay' && Date.now() - Date.parse(o.created_at) < 3600 * 1000)!
@@ -408,6 +393,16 @@ describe('mock api · admin billing', () => {
     expect(await again.json()).toMatchObject({ error: { code: 'conflict', message: '这笔挂账已经处理过了' } })
     const applied = latePaymentsSchema.parse(await json(await get(admin, 'late-payments?status=applied')))
     expect(applied.cases.some((x) => x.id === c.id && x.resolution_reason === '用户确认转入余额')).toBe(true)
+
+    // 标记渠道已原路退款：不动余额，案变 refunded，再处理一次 409
+    const c2 = late.cases.filter((x) => x.status === 'suspense' && x.id !== c.id && x.case_kind !== 'ineligible_subscription')[0]!
+    const before2 = await (async () => (await json<{ balance: number }>(await get(admin, `users/${c2.user_id}`))).balance)()
+    expect((await post(admin, `late-payments/${c2.id}/mark-refunded`, { reason: '短' }, 'late-r1')).status).toBe(422)
+    expect((await post(admin, `late-payments/${c2.id}/mark-refunded`, { reason: '渠道已原路退款' }, 'late-r2')).status).toBe(200)
+    expect((await json<{ balance: number }>(await get(admin, `users/${c2.user_id}`))).balance).toBe(before2)
+    expect(await (await post(admin, `late-payments/${c2.id}/mark-refunded`, { reason: '渠道已原路退款' }, 'late-r3')).json()).toMatchObject({ error: { code: 'conflict' } })
+    const refunded = latePaymentsSchema.parse(await json(await get(admin, 'late-payments?status=refunded')))
+    expect(refunded.cases.some((x) => x.id === c2.id)).toBe(true)
   })
 
   it('lists and applies ineligible-subscription late payments, and mark-paid quarantines ended renewals (R117)', async () => {
@@ -433,14 +428,14 @@ describe('mock api · admin billing', () => {
 
   it('lists providers with card stats and toggles accepting_new (R66)', async () => {
     const list = providersSchema.parse(await json(await get(admin, 'payment-providers'))).providers
-    expect(list.map((p) => p.code)).toEqual(['btcpay', 'epay', 'epay_backup', 'offline'])
+    expect(list.map((p) => p.code)).toEqual(['epay', 'epay_backup', 'btcpay', 'offline'])
     const btcpay = list.find((p) => p.code === 'btcpay')!
     expect(btcpay).toMatchObject({ has_webhook_secret: true, fee_percent: '1.00' })
     expect(btcpay.notify_url.endsWith('/v1/webhooks/payments/btcpay')).toBe(true)
     expect(list.find((p) => p.code === 'epay')!.today).toBeGreaterThan(0)
     expect(typeof list.find((p) => p.code === 'epay')!.today).toBe('number')
     // 最低付款额（分）：易支付默认 ¥1.00，线下渠道没有这个概念回 0
-    expect(list.map((p) => [p.code, p.min_amount])).toEqual([['btcpay', 100], ['epay', 100], ['epay_backup', 100], ['offline', 0]])
+    expect(list.map((p) => [p.code, p.min_amount])).toEqual([['epay', 100], ['epay_backup', 100], ['btcpay', 100], ['offline', 0]])
     expect((await post(admin, 'payment-providers/nope/toggle', { enabled: true, accepting_new: true })).status).toBe(404)
     expect((await post(admin, 'payment-providers/epay/toggle', { enabled: true })).status).toBe(200)
     const epay = providersSchema.parse(await json(await get(admin, 'payment-providers'))).providers.find((p) => p.code === 'epay')!
@@ -453,8 +448,8 @@ describe('mock api · admin billing', () => {
       error: { code: 'validation_failed', fields: { code: expect.any(String), adapter: expect.any(String), merchant_id: '必填', key: '必填' } },
     })
     // 支付方式只有易支付才校验（同 Go 的 normalizeSettings）：类型不认识时不报 methods，易支付勾了不认识的方式才报
-    expect(await json(await post(admin, 'payment-providers', { code: 'epay-bad', adapter: 'epay', ...settings, methods: ['paypal'], merchant_id: '2009', key: 'k' }, 'prov-0m'))).toMatchObject({
-      error: { code: 'validation_failed', fields: { methods: '支付方式只能从支付宝、微信支付中选' } },
+    expect(await json(await post(admin, 'payment-providers', { code: 'epay-bad', adapter: 'epay', ...settings, methods: ['Pay Pal'], merchant_id: '2009', key: 'k' }, 'prov-0m'))).toMatchObject({
+      error: { code: 'validation_failed', fields: { methods: '支付类型写成小写字母开头的代号，如 alipay、wxpay、usdt.binance（只含小写字母、数字、下划线，至多一个点）' } },
     })
     const created = await post(admin, 'payment-providers', { code: 'epay3', adapter: 'epay', ...settings, merchant_id: '2001', key: 'secret-2001' }, 'prov-1')
     expect(created.status).toBe(201)
@@ -463,17 +458,26 @@ describe('mock api · admin billing', () => {
 
     const listed = await get(admin, 'payment-providers')
     const raw = await listed.text()
-    expect(raw).not.toContain('secret-2001')
-    expect(raw).not.toContain('"merchant_id"')
     const epay3 = providersSchema.parse(JSON.parse(raw)).providers.find((p) => p.code === 'epay3')!
-    expect(epay3).toMatchObject({ enabled: true, accepting_new: false, has_credentials: true, methods: ['wxpay', 'alipay'], default_method: 'wxpay', submit_path: '/submit.php' })
+    expect(epay3).toMatchObject({ enabled: true, accepting_new: false, has_credentials: true, methods: ['wxpay', 'alipay'], default_method: 'wxpay', submit_path: '/submit.php', merchant_id: '2001' })
+    // 密钥只写不读：列表里只有 has_credentials 标记，响应正文里搜不到密钥
+    expect(raw).not.toContain('secret-2001')
+    expect(epay3).not.toHaveProperty('key')
+    expect(epay3).not.toHaveProperty('webhook_secret')
 
     // 编辑：不收 code / adapter；凭据留空 = 不改
     expect((await put(admin, 'payment-providers/epay3', { code: 'other', ...settings, merchant_id: '', key: '' }, 'prov-3')).status).toBe(400)
-    // 易支付只出支付宝和微信：勾 QQ 钱包被拒
-    expect(await json(await put(admin, 'payment-providers/epay3', { ...settings, methods: ['alipay', 'qqpay'], default_method: 'qqpay', merchant_id: '', key: '' }, 'prov-4q'))).toMatchObject({
-      error: { fields: { methods: '支付方式只能从支付宝、微信支付中选' } },
+    // 支付类型自由填写：QQ 钱包、带点号的币.链选择器都能存；带空格与大写的被拒
+    expect((await put(admin, 'payment-providers/epay3', { ...settings, methods: ['alipay', 'qqpay', 'usdt.binance'], default_method: 'qqpay', merchant_id: '', key: '' }, 'prov-4q')).status).toBe(200)
+    expect(await json(await put(admin, 'payment-providers/epay3', { ...settings, methods: ['alipay', 'Qq Pay'], default_method: 'alipay', merchant_id: '', key: '' }, 'prov-4r'))).toMatchObject({
+      error: { fields: { methods: '支付类型写成小写字母开头的代号，如 alipay、wxpay、usdt.binance（只含小写字母、数字、下划线，至多一个点）' } },
     })
+    // 改了站点地址必须重填密钥；带上密钥就能改
+    expect(await json(await put(admin, 'payment-providers/epay3', { ...settings, base_url: 'https://pay4.example.com', merchant_id: '', key: '' }, 'prov-4u'))).toMatchObject({
+      error: { fields: { key: '改了站点地址，需要重新填写密钥' } },
+    })
+    // 改回去，后面的用例照原来的方式列表往下走
+    expect((await put(admin, 'payment-providers/epay3', { ...settings, merchant_id: '', key: '' }, 'prov-4s')).status).toBe(200)
     // 最低付款额：1–100000 分，越界 422 标在 min_amount；不是整数在解码时就 400；新建不带按默认 100
     const minOf = async (code: string) => providersSchema.parse(await json(await get(admin, 'payment-providers'))).providers.find((p) => p.code === code)!.min_amount
     for (const bad of [100_001, -1]) {
@@ -525,12 +529,6 @@ describe('mock api · admin billing', () => {
     expect(missingHook.status).toBe(422)
     expect(await json(missingHook)).toMatchObject({ error: { fields: { webhook_secret: '必填' } } })
 
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const blocked = await put(admin, 'payment-settings', { notify_base_url: 'https://cb.example.test' })
-    expect(blocked.status).toBe(403)
-    expect(await blocked.json()).toMatchObject({ error: { code: 'reauth_required' } })
-    const reauth = await post(admin, 'auth/reauth', { password: MOCK_ACCOUNTS.admin.password })
-    admin = (await json<{ access_token: string }>(reauth)).access_token
 
     const saved = paymentSettingsSchema.parse(
       await json(await put(admin, 'payment-settings', { notify_base_url: 'https://cb.example.test' })),
@@ -542,7 +540,6 @@ describe('mock api · admin billing', () => {
 
   it('refuses a pending manual order below the minimum payment, but grants and offline receipts go through (F4)', async () => {
     const standard = await planByName('标准版') // ¥25
-    admin = await reauthed()
     // 站点门槛 = 启用且收新单的 CNY 渠道里最小的 min_amount：把收银台打开并调到 ¥30
     expect((await post(admin, 'payment-providers/epay/toggle', { enabled: true, accepting_new: true })).status).toBe(200)
     const epay = { display_name: '聚合收银台', base_url: 'https://pay.example.com', submit_path: '/submit.php', api_path: '/api.php', methods: ['alipay', 'wxpay'], default_method: 'alipay', allow_private_host: false, merchant_id: '', key: '' }

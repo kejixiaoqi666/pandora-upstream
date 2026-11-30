@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 func TestPostTopupUpdatesBalances(t *testing.T) {
@@ -248,6 +250,75 @@ func TestBalancesBatch(t *testing.T) {
 	}
 	if len(empty) != 0 {
 		t.Fatalf("空切片应空 map，得 %v", empty)
+	}
+}
+
+// 按余额区间圈人：区间含 0 时给「区间外」的排除名单（没有科目的人余额是 0），否则给「区间内」的保留名单。
+func TestUserIDsByBalance(t *testing.T) {
+	e, ctx := newEnv(t)
+	u1 := e.mkUser(t, ctx)
+	u2 := e.mkUser(t, ctx)
+	u3 := e.mkUser(t, ctx) // 没有科目
+	e.fund(t, ctx, u1, "1.00")
+	e.fund(t, ctx, u2, "250.00")
+
+	pick := func(lo, hi string) (map[uuid.UUID]bool, bool) {
+		t.Helper()
+		var l, h *decimal.Decimal
+		if lo != "" {
+			v := dec(lo)
+			l = &v
+		}
+		if hi != "" {
+			v := dec(hi)
+			h = &v
+		}
+		ids, exclude, err := e.svc.UserIDsByBalance(ctx, l, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set := map[uuid.UUID]bool{}
+		for _, id := range ids {
+			set[id] = true
+		}
+		return set, exclude
+	}
+	same := func(name string, got map[uuid.UUID]bool, want ...uuid.UUID) {
+		t.Helper()
+		for _, id := range []uuid.UUID{u1, u2, u3} {
+			if got[id] != slices.Contains(want, id) {
+				t.Fatalf("%s：用户 %v 在名单里为 %v，期望 %v", name, id, got[id], slices.Contains(want, id))
+			}
+		}
+	}
+
+	got, ex := pick("1.00", "")
+	if ex {
+		t.Fatal("下限为正，不含 0，应给保留名单")
+	}
+	same("不少于 1 元（含边界）", got, u1, u2)
+
+	got, ex = pick("1.01", "300")
+	same("1.01 到 300 元", got, u2)
+	if ex {
+		t.Fatal("区间不含 0，应给保留名单")
+	}
+
+	got, ex = pick("", "100")
+	if !ex {
+		t.Fatal("区间含 0，应给排除名单")
+	}
+	same("不多于 100 元：排除 250 元那位", got, u2)
+
+	got, ex = pick("0", "0")
+	if !ex {
+		t.Fatal("恰为 0，应给排除名单")
+	}
+	same("恰为 0：排除有余额的两位，没有科目的 u3 留下", got, u1, u2)
+
+	got, ex = pick("", "")
+	if !ex || len(got) != 0 {
+		t.Fatalf("没有限制应不排除任何人：%v exclude=%v", got, ex)
 	}
 }
 

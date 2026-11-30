@@ -74,7 +74,7 @@ function TicketItem({ ticket, category, current }: { ticket: TicketRow; category
   return (
     <a
       href={href(`/tickets/${ticket.id}`)}
-      className={cx(css.item, current && css.itemOn, ticket.status === 'closed' && css.off)}
+      className={cx(css.item, current && css.itemOn, ticket.status === 'resolved' && css.off)}
       aria-current={current || undefined}
     >
       <span className={css.meta}>

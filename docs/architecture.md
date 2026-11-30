@@ -145,6 +145,7 @@ nodeapi/                         buf 生成的 Go 代码，单独的 Go module�
 | ledger | ledger_accounts、ledger_transactions、ledger_entries、balance_holds | 记账、余额、冻结、调账 |
 | promo | coupons、coupon_plans、coupon_redemptions | 优惠券（会员折扣与券的限定周期已在 00054 删除） |
 | commission | commission_entries、withdrawals、commission_transfers、commission_user_overrides、commission_forfeitures | 佣金计提（订单结算时经 order 的 PaidHook；可开三级分销，每级一条条目）、解冻、提现审核与打款、转余额（提现关闭时解冻后自动转）、按用户单独的比例与计佣范围。commission_transfers 记每笔佣金转余额，与账本的 commission_to_balance 交易一一对应，自动转的带 entry_id；账号注销时（identity 经端口在同一事务里调）作废名下冻结、待复核的条目，驳回在途提现，剩下的可提现佣金作废并记进 commission_forfeitures；可用佣金按本模块的表算（已解冻 − 未驳回的提现 − 已转余额 − 注销作废） |
+| reseller | reseller_applications、resellers | 分销中心：申请审核、分销商与专属折扣、品牌名；批量开、续、销毁退款走 order（分销单 channel = reseller，只用余额），订阅列表与换链接走 subscription，设置在 settings 的 reseller 组 |
 | giftcard | gift_card_templates、gift_card_prizes、gift_card_codes、gift_card_redemptions、gift_card_batches | 发放调 subscription、ledger 的 service |
 | subscription | subscriptions、subscription_events、subscription_credentials、quota_balances（含本期赠送 bonus_value，00053）、traffic_reset_logs、subscription_usage_daily、subscription_fetch_log、subscription_trials、subscription_domain_groups、subscription_domains、subscription_domain_group_user_groups（订阅域名分组，00048） | 状态口径（生效、可救回、已停用）只在这里定义；节点上报的扣量调它的批量扣量方法 |
 | node | servers、nodes、node_pools、node_pool_user_groups、node_ca（面板 CA）、server_identities、bootstrap_tokens、node_outbounds、node_routes、route_groups、route_group_members、node_traffic_reports、node_traffic_hourly、node_user_traffic_hourly、node_metrics、node_alive_ips、node_relays（中转节点，00045）、node_ech_keys（ECH 密钥，00045）、server_upgrades（在线升级任务，00060） | 后台编排、gRPC 会话、接入、流量入账（入账后调 subscription 扣量）。设计里的 node_configs、node_config_applications、node_user_traffic_daily、node_tasks 没有建：配置文档每次由节点与路由表现算，应用结果按会话回执记在 nodes 上，小时汇总在入账时同事务写 |
@@ -256,6 +257,8 @@ identity, auth ─► settings, audit
 | R12 | 金额小数位只在 `pkg/money` 一处定义；去掉写死的 `/100` |
 
 订单减免的先后（xb-order，照 Xboard）：小计是 catalog 取到的价格档单价；减优惠券（不超过小计），再减换套餐剩余价值，得到总额；最后余额抵扣与零头免除。`discount_amount` 记券（10-16 起没有用户组专属价与会员折扣）。流量重置单例外：永远按原价收，不收券（用户 10-14 定，库约束 `orders_traffic_reset_no_discount`）。
+
+分销销毁退款（order 的 `resellerDestroyRefund`，用户 11-30 定）：客户还没用过（待激活）原数退回；永久且不限流量的一次性套餐按比例折时时间比与流量比都恒为 1，所以改成激活后 7 天内全退、到 7 天整及以后不退；其余（含永久但限流量、不限流量但有天数）与换套餐同一份折算，按剩余时间与剩余流量取少，永久限流量的流量用光就退 0。规则要让分销商看得到：门户 `GET /v1/me/reseller/subscriptions/:id/destroy-preview` 返回规则（`flat_window` / `prorated`）、预计退款与 7 天窗口还剩多久，金额与销毁实退走同一个函数。
 
 计费周期加月用 Go 的 `AddDate`（1 月 31 日加一个月得到 3 月 3 日）。周期计算只在 Go 里做，不挪进 SQL，以免两边口径不一致。
 

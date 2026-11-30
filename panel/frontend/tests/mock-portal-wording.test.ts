@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
@@ -14,7 +15,7 @@ import { describe, expect, it } from 'vitest'
 // 其余文字、别的文件里的 `button:` 照样报错。
 // ---------------------------------------------------------------------------
 const BANNED = ['订阅', '导入', '抵扣', '折算', '剩余价值', '降级', '客户端', '落点', '约付', '周期', '重置订阅', '重置链接'] as const
-const ROOT = new URL('../src/portal/', import.meta.url).pathname
+const ROOT = fileURLToPath(new URL('../src/portal/', import.meta.url))
 /** 登记 App 按钮名的文件（common/app-update.ts 的 APP_UPDATE） */
 const APP_BUTTON_FILE = 'screens/common/app-update.ts'
 
@@ -45,7 +46,7 @@ function textsOf(path: string, code: string, appButtons: boolean): Array<{ line:
   return out
 }
 
-const texts = (path: string) => textsOf(path, readFileSync(path, 'utf8'), relative(ROOT, path) === APP_BUTTON_FILE)
+const texts = (path: string) => textsOf(path, readFileSync(path, 'utf8'), relative(ROOT, path).replaceAll('\\', '/') === APP_BUTTON_FILE)
 
 const BANNED_1016 = ['门户', '流量包', '自动续费'] as const
 

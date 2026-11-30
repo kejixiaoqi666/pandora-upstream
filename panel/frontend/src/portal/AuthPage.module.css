@@ -270,7 +270,7 @@
 }
 
 .form input.otp {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 26px;
   height: 60px;
   letter-spacing: 0.5em;

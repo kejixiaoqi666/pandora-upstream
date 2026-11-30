@@ -17,23 +17,19 @@ import {
   SideFacts,
   StatusDot,
   type StatusTone,
+  StatusBanner,
 } from '../../kit'
 import {
   meterEmptyText,
   quickToggle,
-  SERVER_STATUS,
+  serverStateView,
   capacityMinimum,
   deleteServerNotice,
-  nextServerStatuses,
   patchServerBody,
   lastUpgradeDetail,
-  serverDeleteBlock,
-  serverDot,
   serverFormFrom,
   serverMeters,
   serverNodeLines,
-  serverNotes,
-  serverNextStep,
   serverSubtitle,
   upgradeBlockNote,
   upgradeOffer,
@@ -43,6 +39,10 @@ import {
 } from './infra'
 import x from './infra.module.css'
 import { InstallModal } from './InstallModal'
+import { serverBanner } from './serverBanner'
+import { ServerCutoverModal } from './ServerCutoverModal'
+import { ServerInstances } from './ServerInstances'
+import { ServerPeerLoss } from './ServerPeerLoss'
 import { addressLabel, heartbeatLabel, nodeState, protocolLabel, type Tone } from './logic'
 import css from './nodes.module.css'
 import { useFailure, useInvalidateNodes, useNodes, useServers } from './queries'
@@ -52,11 +52,12 @@ import { useDeleteServer, useIssueServerToken, useSetServerStatus, type InstallS
 // ---------------------------------------------------------------------------
 // 占用条：CPU、内存、磁盘（样稿 .meters / .meter 三行）
 // ---------------------------------------------------------------------------
-export function Meters({ meters }: { meters: readonly Meter[] }) {
+/** compact：服务器列表用，三项横排、每项「标签 百分比」下面一条细条，整格两行高 */
+export function Meters({ meters, compact = false }: { meters: readonly Meter[]; compact?: boolean }) {
   return (
-    <div className={x.meters}>
+    <div className={compact ? x.metersCompact : x.meters}>
       {meters.map((m) => (
-        <div key={m.label} className={x.meter}>
+        <div key={m.label} className={compact ? x.meterCompact : x.meter}>
           <span>{m.label}</span>
           <span
             className={x.meterTrack}
@@ -86,6 +87,7 @@ const FIELD_META: Readonly<Record<FieldKey, { label: string; err: string; mono?:
   name: { label: '名称', err: 'name', mono: true, placeholder: 'hk-edge-02' },
   region: { label: '地区', err: 'region', placeholder: '留空则首次接入时按 IP 自动识别' },
   hostname: { label: '主机名', err: 'hostname', mono: true },
+  ddnsHost: { label: '动态域名（DDNS）', err: 'ddns_host', mono: true, placeholder: 'home.example.com', hint: '家宽这类 IP 会变的机器填它的 DDNS 域名；防御的自家豁免按域名现解析，不再信接入时记下的旧 IP' },
   publicIpv4: { label: '公网 IPv4', err: 'public_ipv4', mono: true },
   publicIpv6: { label: '公网 IPv6', err: 'public_ipv6', mono: true },
   privateIpv4: { label: '内网 IPv4', err: 'private_ipv4', mono: true },
@@ -143,12 +145,11 @@ export function ServerFields({
   )
 }
 
-/** 状态点色：心跳绿 / 红优先（serverDot），其余按状态——维护两态黄，草稿、已退役灰 */
+/** 状态点色：在线绿、离线红、未接入与已退役灰（serverStateView） */
 export function serverStatusTone(s: Server): StatusTone {
-  const dot = serverDot(s)
-  if (dot === 'ok') return 'ok'
-  if (dot === 'danger') return 'bad'
-  if (s.status === 'draining' || s.status === 'maintenance') return 'warn'
+  const tone = serverStateView(s).tone
+  if (tone === 'ok') return 'ok'
+  if (tone === 'danger') return 'bad'
   return 'off'
 }
 
@@ -208,7 +209,7 @@ function ServerDetailEdit({
       <ServerFields
         form={form}
         errors={errors}
-        fields={['name', 'capacity', 'notes']}
+        fields={['name', 'ddnsHost', 'capacity', 'notes']}
         disabled={save.isPending}
         onChange={setForm}
       />
@@ -231,7 +232,7 @@ export function ServerDetailPage({ id }: { id: string }) {
   const servers = useServers()
   const nodes = useNodes()
   const server = servers.data?.find((s) => s.id === id) ?? null
-  const back = { href: href('/nodes/servers'), label: '服务器' }
+  const back = { href: href('/servers'), label: '服务器' }
 
   if (!server) {
     return (
@@ -261,20 +262,19 @@ function ServerDetailBody({
   back: { href: string; label: string }
 }) {
   const [editing, setEditing] = useState(false)
+  const [cutover, setCutover] = useState(false)
   const [install, setInstall] = useState<InstallSecret | null>(null)
-  const [confirm, setConfirm] = useState<'retire' | 'delete' | null>(null)
+  const [confirm, setConfirm] = useState<'delete' | null>(null)
   const token = useIssueServerToken(setInstall)
   const status = useSetServerStatus()
-  const remove = useDeleteServer(() => navigate('/nodes/servers'))
+  const remove = useDeleteServer(() => navigate('/servers'))
   const toggle = quickToggle(s.status)
-  const nextStep = serverNextStep(s)
+  const banner = serverBanner(s)
   const actionBusy = (token.isPending && token.variables?.id === s.id) || (status.isPending && status.variables?.server.id === s.id)
 
   const meters = serverMeters(s)
   const allMetersNull = meters.every((m) => m.percent === null)
   const lines = serverNodeLines(nodes, s.id)
-  const canRetire = nextServerStatuses(s.status).includes('retired')
-  const notes = serverNotes(s)
   const offer = upgradeOffer(s)
   const blockNote = upgradeBlockNote(s)
   const lastUp = lastUpgradeDetail(s)
@@ -286,7 +286,7 @@ function ServerDetailBody({
         title={<span className={css.mono}>{s.name}</span>}
         meta={
           <>
-            <StatusDot tone={serverStatusTone(s)}>{SERVER_STATUS[s.status].label}</StatusDot>
+            <StatusDot tone={serverStatusTone(s)}>{serverStateView(s).label}</StatusDot>
             <span>{serverSubtitle(s)}</span>
           </>
         }
@@ -311,6 +311,11 @@ function ServerDetailBody({
                   新建节点
                 </Button>
               ) : null}
+              {s.node_count > 0 ? (
+                <Button size="sm" variant="secondary" onClick={() => setCutover(true)}>
+                  更换机器
+                </Button>
+              ) : null}
               <Button size="sm" icon={PencilEdit01Icon} onClick={() => setEditing(true)}>
                 编辑
               </Button>
@@ -320,13 +325,18 @@ function ServerDetailBody({
         side={
           <SideFacts label="服务器信息">
             <SideFact label="状态">
-              <div>{SERVER_STATUS[s.status].label}</div>
+              <div>{serverStateView(s).label}</div>
               {s.status_reason ? <div className={css.faint}>原因：{s.status_reason}</div> : null}
             </SideFact>
             <SideFact label="地区">{s.region || '地区待识别'}</SideFact>
             <SideFact label="公网 IPv4">
               <span className={css.mono}>{s.public_ipv4 || '—'}</span>
             </SideFact>
+            {s.ddns_host ? (
+              <SideFact label="动态域名">
+                <span className={css.mono}>{s.ddns_host}</span>
+              </SideFact>
+            ) : null}
             {s.public_ipv6 ? (
               <SideFact label="公网 IPv6">
                 <span className={css.mono}>{s.public_ipv6}</span>
@@ -360,13 +370,21 @@ function ServerDetailBody({
           </SideFacts>
         }
       >
+        <StatusBanner
+          tone={banner.tone}
+          title={banner.title}
+          body={banner.body}
+          action={
+            banner.action?.kind === 'token'
+              ? { label: banner.action.label, onClick: () => token.mutate(s), disabled: actionBusy }
+              : banner.action?.kind === 'new-node'
+                ? { label: banner.action.label, href: href('/nodes/nodes', { new: s.id }) }
+                : null
+          }
+        />
         <div className={css.stack}>
           <SectionTitle>占用</SectionTitle>
-          {nextStep ? <Callout>{nextStep}</Callout> : null}
           {allMetersNull ? <Callout>{meterEmptyText(s)}</Callout> : <Meters meters={meters} />}
-          {notes.map((note) => (
-            <Callout key={note}>{note}</Callout>
-          ))}
           <SectionTitle hint={`在役 ${s.serving_node_count} / 容量 ${s.capacity_nodes}`}>节点</SectionTitle>
           {lines.length === 0 ? (
             <div className={css.faint}>没有在役节点</div>
@@ -387,30 +405,19 @@ function ServerDetailBody({
               })}
             </RowList>
           )}
-          {s.status !== 'retired' && (
-            <DangerRow
-              title="退役"
-              description={
-                canRetire
-                  ? '退役后不能再改回其他状态，只能删除；名下节点会随之停止服务。'
-                  : '服务中的服务器先「标记维护」，再退役。'
-              }
-              actionLabel="退役"
-              disabled={!canRetire}
-              busy={status.isPending}
-              onAction={() => setConfirm('retire')}
-            />
-          )}
+          <ServerInstances server={s} />
+          <ServerPeerLoss serverId={s.id} />
           <DangerRow
             title="删除服务器"
-            description={serverDeleteBlock(s) ?? deleteServerNotice(s)}
+            description={deleteServerNotice(s)}
             actionLabel="删除"
-            disabled={serverDeleteBlock(s) !== null}
             busy={remove.isPending}
             onAction={() => setConfirm('delete')}
           />
         </div>
       </DetailPage>
+
+      {cutover ? <ServerCutoverModal server={s} nodes={nodes} onClose={() => setCutover(false)} /> : null}
 
       <Modal open={editing} onClose={() => setEditing(false)} size="md" title={`编辑服务器 · ${s.name}`}>
         <ServerDetailEdit server={s} onCancel={() => setEditing(false)} onSaved={() => setEditing(false)} />
@@ -418,18 +425,6 @@ function ServerDetailBody({
 
       {install ? <InstallModal secret={install} onClose={() => setInstall(null)} /> : null}
 
-      <ConfirmModal
-        open={confirm === 'retire'}
-        title={`退役「${s.name}」？`}
-        body="退役后不能再改回其他状态，只能删除；名下节点会随之停止服务，请先把需要保留的节点换到别的服务器。"
-        confirmLabel="退役"
-        tone="danger"
-        onConfirm={() => {
-          setConfirm(null)
-          status.mutate({ server: s, to: 'retired', done: '服务器已退役' })
-        }}
-        onCancel={() => setConfirm(null)}
-      />
       <ConfirmModal
         open={confirm === 'delete'}
         title={`删除服务器「${s.name}」？`}

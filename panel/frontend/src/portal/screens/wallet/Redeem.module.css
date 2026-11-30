@@ -5,7 +5,7 @@
 }
 
 .code {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 17px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -50,7 +50,7 @@
 
 .gcName {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-weight: 900;
   font-size: 24px;
   color: var(--text);

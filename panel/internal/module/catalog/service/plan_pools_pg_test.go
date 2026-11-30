@@ -4,7 +4,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"sort"
 	"testing"
 
@@ -167,30 +166,6 @@ func TestSetPlanPoolsStaleRowVersion(t *testing.T) {
 	}
 }
 
-func TestSetPlanPoolsArchivedRejected(t *testing.T) {
-	e, ctx := newEnv(t)
-	ctx, _ = seedAdmin(t, ctx, e)
-	g := &fakePoolGuard{}
-	e.svc.UsePoolGuard(g)
-
-	plan := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "归档绑池"})
-	p1 := seedPool(t, ctx, e, "active")
-	rv := plan.RowVersion
-	_, err := e.svc.ArchivePlan(ctx, plan.ID, rv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	detail, _ := e.svc.GetPlan(ctx, plan.ID)
-
-	_, err = e.svc.SetPlanPools(ctx, plan.ID, PoolsUpdate{
-		ExpectedRowVersion: detail.RowVersion,
-		PoolIDs:            []uuid.UUID{p1},
-	})
-	if !errors.Is(err, ErrPlanArchived) {
-		t.Fatalf("归档套餐改线路期望 ErrPlanArchived，得到 %v", err)
-	}
-}
-
 func TestSetPlanPoolsUnknownPlan(t *testing.T) {
 	e, ctx := newEnv(t)
 	ctx, _ = seedAdmin(t, ctx, e)
@@ -342,7 +317,7 @@ func TestCreatePlanWithoutGuardRollback(t *testing.T) {
 			t.Errorf("清理套餐线路: %v", err)
 		}
 		if err := e.exec(context.Background(), `DELETE FROM node_pools WHERE id = ?`, p1); err != nil {
-			t.Errorf("清理节点池: %v", err)
+			t.Errorf("清理权限组: %v", err)
 		}
 	})
 	name := "无guard回滚" + uniqCode(t, "ng")
@@ -452,19 +427,12 @@ func TestPoolUsageOnSaleAndVersionIDs(t *testing.T) {
 		PoolIDs: []uuid.UUID{p1},
 	})
 
-	arch := publishedPlan(t, ctx, e, publishedPlanOpts{
-		Name:    "归档套餐",
-		PoolIDs: []uuid.UUID{p1},
-	})
-	archDetail, _ := e.svc.GetPlan(ctx, arch.ID)
-	_, _ = e.svc.ArchivePlan(ctx, arch.ID, archDetail.RowVersion)
-
 	usage, err := e.svc.PoolUsage(ctx, []uuid.UUID{p1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	u := usage[p1]
-	// 归档套餐不占池：Plans、PlanNames 只算在售与草稿；Bindings 仍含归档的那条（见 pool_release_pg_test.go）
+	// Plans、PlanNames、Bindings 都算在售与草稿套餐
 	if u.Plans != 2 {
 		t.Fatalf("Plans 期望 2，得到 %d", u.Plans)
 	}
@@ -473,8 +441,8 @@ func TestPoolUsageOnSaleAndVersionIDs(t *testing.T) {
 	if len(names) != 2 {
 		t.Fatalf("PlanNames=%v", names)
 	}
-	if len(u.Bindings) != 3 {
-		t.Fatalf("Bindings 期望 3（含归档），得到 %d", len(u.Bindings))
+	if len(u.Bindings) != 2 {
+		t.Fatalf("Bindings 期望 2，得到 %d", len(u.Bindings))
 	}
 
 	var activeBinding *PoolBinding
@@ -504,9 +472,6 @@ func TestPoolUsageOnSaleAndVersionIDs(t *testing.T) {
 	for _, b := range u.Bindings {
 		if b.PlanID == draftPlan.ID && b.OnSale {
 			t.Fatal("草稿套餐 OnSale 应为 false")
-		}
-		if b.PlanID == arch.ID && b.OnSale {
-			t.Fatal("归档套餐 OnSale 应为 false")
 		}
 	}
 }
@@ -555,7 +520,7 @@ func TestSetPlanPoolsPublishedRunsGate(t *testing.T) {
 			t.Errorf("清理套餐线路: %v", err)
 		}
 		if err := e.exec(context.Background(), `DELETE FROM node_pools WHERE id = ?`, p1); err != nil {
-			t.Errorf("清理节点池: %v", err)
+			t.Errorf("清理权限组: %v", err)
 		}
 	})
 	plan := publishedPlan(t, ctx, e, publishedPlanOpts{PoolIDs: []uuid.UUID{p1}})

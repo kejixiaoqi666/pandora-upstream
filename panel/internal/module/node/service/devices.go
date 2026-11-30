@@ -167,7 +167,7 @@ func (s *Service) OnlineDevices(ctx context.Context) (DeviceOverview, error) {
 		return DeviceOverview{}, err
 	}
 	out := DeviceOverview{Devices: []OnlineDevice{}, Mode: p.Mode, Grace: p.Grace, WindowMinutes: p.WindowMinutes}
-	rows, err := s.repo.OnlineDeviceOverview(ctx, s.now().Add(-p.Window()), deviceOverviewLimit)
+	rows, err := s.usage.OnlineDevices(ctx, s.now().Add(-p.Window()), deviceOverviewLimit)
 	if err != nil {
 		return DeviceOverview{}, err
 	}
@@ -261,7 +261,7 @@ func (s *Service) OnlineDeviceCounts(ctx context.Context, subIDs []uuid.UUID) (m
 	if len(subIDs) == 0 {
 		return map[uuid.UUID]int{}, nil
 	}
-	return s.repo.DeviceCounts(ctx, subIDs, s.now().Add(-s.onlineWindow(ctx)))
+	return s.usage.DeviceCounts(ctx, subIDs, s.now().Add(-s.onlineWindow(ctx)))
 }
 
 // strictExcluded 是 strict 模式下要从名单里摘掉的订阅：只读周期任务写下的集合（StrictSetKey）；loose 返回 nil。
@@ -380,7 +380,7 @@ func (s *Service) RecheckStrictDevices(ctx context.Context) error {
 
 // strictExceededIDs 是当前超限的订阅 id（按字节序）：读数一次、订阅一次、版本一次，只针对设备数 > 宽容+1 的一小撮。
 func (s *Service) strictExceededIDs(ctx context.Context, p settingssvc.DevicePolicy) ([]uuid.UUID, error) {
-	counts, err := s.repo.DeviceCountsAbove(ctx, s.now().Add(-p.Window()), p.Grace+1)
+	counts, err := s.usage.DeviceCountsAbove(ctx, s.now().Add(-p.Window()), p.Grace+1)
 	if err != nil {
 		return nil, err
 	}

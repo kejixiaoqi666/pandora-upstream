@@ -19,7 +19,7 @@ describe('mock api · admin subscription', () => {
 
   it('reads subscription extras defaults and saves them; rejects link_base_urls as unknown field', async () => {
     const initial = subscriptionExtrasSchema.parse(await json(await call('GET', '/v1/settings/subscription')))
-    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, fetch_limit_per_hour: 60 })
+    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [] })
 
     const saved = subscriptionExtrasSchema.parse(
       await json(await call('POST', '/v1/settings/subscription', { info_nodes: true, protocol_prefix: true })),
@@ -44,10 +44,11 @@ describe('mock api · admin subscription', () => {
     })
   })
 
-  it('returns reauth_required on POST extras after expire-reauth', async () => {
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const res = await call('POST', '/v1/settings/subscription', { info_nodes: false })
-    expect(res.status).toBe(403)
-    expect(await json(res)).toMatchObject({ error: { code: 'reauth_required' } })
+
+  it('saves the host_rewrites list through the settings endpoint', async () => {
+    const rules = [{ find: 'a.example.com', replace: 'b.example.com', formats: ['surge'], enabled: true, note: '' }]
+    const res = await mockFetch(base, auth, 'POST', '/v1/settings/subscription', { host_rewrites: rules })
+    const saved = subscriptionExtrasSchema.parse(await res.json())
+    expect(saved.host_rewrites).toEqual(rules)
   })
 })

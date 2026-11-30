@@ -73,7 +73,7 @@ func TestNodeDeliveryVerdict_poolUnbound(t *testing.T) {
 	if ok || note != nodeNotePoolUnbound {
 		t.Fatalf("got (%v, %q), want (false, poolUnbound)", ok, note)
 	}
-	if nodeNotePoolUnbound != "所在节点池没有绑定任何套餐，不会出现在任何用户的订阅里" {
+	if nodeNotePoolUnbound != "所在权限组没有绑定任何套餐，不会出现在任何用户的订阅里" {
 		t.Fatalf("文案变了: %q", nodeNotePoolUnbound)
 	}
 }

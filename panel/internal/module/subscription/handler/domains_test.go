@@ -75,8 +75,8 @@ func (f *fakeDomainSvc) ReportProbeResults(_ context.Context, ticket string, res
 
 func (f *fakeDomainSvc) PortalOrigin(context.Context) string { return f.origin }
 
-// domainEngine 建引擎；auth 为 nil 时不带认证（未登录），reauth 为 nil 时放行。
-func domainEngine(svc Service, auth, reauth gin.HandlerFunc) *gin.Engine {
+// domainEngine 建引擎；auth 为 nil 时不带认证（未登录）。
+func domainEngine(svc Service, auth gin.HandlerFunc) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
@@ -85,14 +85,10 @@ func domainEngine(svc Service, auth, reauth gin.HandlerFunc) *gin.Engine {
 			httpx.Fail(c, errs.New(errs.Unauthorized))
 		}
 	}
-	if reauth == nil {
-		reauth = func(c *gin.Context) { c.Next() }
-	}
 	kit := route.Kit{
-		RequireAuth:  auth,
-		RecentReauth: reauth,
-		Idempotency:  func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
-		Switch:       func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
+		RequireAuth: auth,
+		Idempotency: func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
+		Switch:      func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
 	}
 	New(svc, nil, 0).RegisterAdmin(e.Group("/v1"), kit)
 	return e
@@ -102,7 +98,7 @@ func passAuth(c *gin.Context) { c.Next() }
 
 func TestAdminDomainsUnauthenticated(t *testing.T) {
 	f := &fakeDomainSvc{}
-	e := domainEngine(f, nil, nil)
+	e := domainEngine(f, nil)
 	w := do(e, http.MethodGet, "/v1/subscription-domains", "")
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("未登录应 401: %d body=%s", w.Code, w.Body.String())
@@ -122,7 +118,7 @@ func TestAdminDomainsShape(t *testing.T) {
 		}},
 		ScoresAvailable: true,
 	}}
-	e := domainEngine(f, passAuth, nil)
+	e := domainEngine(f, passAuth)
 	w := do(e, http.MethodGet, "/v1/subscription-domains", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d body=%s", w.Code, w.Body.String())
@@ -169,7 +165,7 @@ func TestAdminDomainsEmptySlicesNotNull(t *testing.T) {
 			Domains: []service.DomainView{},
 		}},
 	}}
-	e := domainEngine(f, passAuth, nil)
+	e := domainEngine(f, passAuth)
 	w := do(e, http.MethodGet, "/v1/subscription-domains", "")
 	got := decMap(t, w)
 	groups := got["groups"].([]any)
@@ -182,42 +178,9 @@ func TestAdminDomainsEmptySlicesNotNull(t *testing.T) {
 	}
 }
 
-func TestAdminSaveDomainsRequiresReauth(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	reauth := func(c *gin.Context) {
-		if c.GetHeader("X-Test-Reauth") != "1" {
-			httpx.Fail(c, errs.New(errs.ReauthRequired))
-			return
-		}
-		c.Next()
-	}
-	f := &fakeDomainSvc{}
-	e := gin.New()
-	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
-	kit := route.Kit{
-		RequireAuth:  passAuth,
-		RecentReauth: reauth,
-		Idempotency:  func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
-		Switch:       func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
-	}
-	New(f, nil, 0).RegisterAdmin(e.Group("/v1"), kit)
-
-	body := `{"groups":[]}`
-	w := do(e, http.MethodPut, "/v1/subscription-domains", body)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("无重认证应 403: %d body=%s", w.Code, w.Body.String())
-	}
-	if errObj := decMap(t, w)["error"].(map[string]any); errObj["code"] != "reauth_required" {
-		t.Fatalf("错误码应为 reauth_required: %v", errObj["code"])
-	}
-	if f.saved != nil {
-		t.Fatalf("替身不应被调用")
-	}
-}
-
 func TestAdminSaveDomainsOK(t *testing.T) {
 	f := &fakeDomainSvc{}
-	e := domainEngine(f, passAuth, nil)
+	e := domainEngine(f, passAuth)
 	ug := uuid.New().String()
 	body := `{"groups":[{"name":"缺省","is_default":true,"domains":[{"base_url":"https://sub-a.example.com","weight":2}],"user_group_ids":["` + ug + `"]}]}`
 	w := do(e, http.MethodPut, "/v1/subscription-domains", body)
@@ -241,7 +204,7 @@ func TestAdminSaveDomainsOK(t *testing.T) {
 
 func TestAdminSaveDomainsEmptyGroups(t *testing.T) {
 	f := &fakeDomainSvc{}
-	e := domainEngine(f, passAuth, nil)
+	e := domainEngine(f, passAuth)
 	w := do(e, http.MethodPut, "/v1/subscription-domains", `{}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d body=%s", w.Code, w.Body.String())
@@ -253,7 +216,7 @@ func TestAdminSaveDomainsEmptyGroups(t *testing.T) {
 
 func TestAdminSaveDomainsBadUserGroupID(t *testing.T) {
 	f := &fakeDomainSvc{}
-	e := domainEngine(f, passAuth, nil)
+	e := domainEngine(f, passAuth)
 	body := `{"groups":[{"name":"缺省","domains":[{"base_url":"https://sub-a.example.com"}],"user_group_ids":["x"]}]}`
 	w := do(e, http.MethodPut, "/v1/subscription-domains", body)
 	if w.Code != http.StatusUnprocessableEntity {
@@ -271,7 +234,7 @@ func TestAdminSaveDomainsBadUserGroupID(t *testing.T) {
 
 func TestAdminSaveDomainsUnknownField(t *testing.T) {
 	f := &fakeDomainSvc{}
-	e := domainEngine(f, passAuth, nil)
+	e := domainEngine(f, passAuth)
 	w := do(e, http.MethodPut, "/v1/subscription-domains", `{"unknown":1}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("未知字段应 400: %d body=%s", w.Code, w.Body.String())
@@ -280,7 +243,7 @@ func TestAdminSaveDomainsUnknownField(t *testing.T) {
 
 func TestAdminSaveDomainsServiceError(t *testing.T) {
 	f := &fakeDomainSvc{saveErr: errs.Invalid(map[string]string{"groups": "只能有一个缺省组"})}
-	e := domainEngine(f, passAuth, nil)
+	e := domainEngine(f, passAuth)
 	w := do(e, http.MethodPut, "/v1/subscription-domains", `{"groups":[]}`)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status %d body=%s", w.Code, w.Body.String())
@@ -303,10 +266,9 @@ func probeEngine(svc Service, lim *ratelimit.Limiter, auth gin.HandlerFunc) *gin
 		}
 	}
 	kit := route.Kit{
-		RequireAuth:  auth,
-		RecentReauth: func(c *gin.Context) { c.Next() },
-		Idempotency:  func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
-		Switch:       func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
+		RequireAuth: auth,
+		Idempotency: func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
+		Switch:      func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
 	}
 	New(svc, lim, 0).RegisterPublic(e.Group("/v1"), kit)
 	return e

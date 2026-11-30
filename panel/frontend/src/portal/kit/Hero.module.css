@@ -49,7 +49,7 @@
 
 /* 档位前缀 eyebrow */
 .eyebrow {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 20px;
   color: var(--text);
   line-height: 1;
@@ -64,7 +64,7 @@
   display: inline-block;
   background: var(--surface);
   border-radius: 10px;
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: 0.01em;
@@ -96,13 +96,13 @@
 }
 
 .bigNumPrefix {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-weight: 700;
   margin-right: 4px;
 }
 
 .bigNumVal {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 0.9;
@@ -110,7 +110,7 @@
 }
 
 .bigNumUnit {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 22px;
   margin-left: 6px;
   color: var(--text);
@@ -211,7 +211,7 @@
 }
 
 .linkChip code {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 15px;
   color: var(--text);
 }

@@ -51,10 +51,6 @@ func (c *countingCatalog) PlansByIDs(context.Context, []uuid.UUID) (map[uuid.UUI
 	return map[uuid.UUID]catalogsvc.Plan{}, nil
 }
 
-func (c *countingCatalog) ReleaseArchivedPoolBindings(context.Context, uuid.UUID) ([]uuid.UUID, error) {
-	return []uuid.UUID{}, nil
-}
-
 func (c *countingCatalog) count() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -140,7 +136,7 @@ func TestDeliveryKey(t *testing.T) {
 	}
 }
 
-// TestDeliverableNodesCacheKey：同一个（套餐版本, 用户组）在 TTL 内只现算一次，订阅 id、用户 id 不参与键；
+// TestDeliverableNodesCacheKey：同一个（套餐版本, 用户组）在 TTL 内只现算一次，订阅 id 不参与键；
 // 换版本、换组、默认组各算各的。
 func TestDeliverableNodesCacheKey(t *testing.T) {
 	ctx := context.Background()
@@ -151,7 +147,7 @@ func TestDeliverableNodesCacheKey(t *testing.T) {
 	query := func(version uuid.UUID, group *uuid.UUID) {
 		t.Helper()
 		nodes, err := s.DeliverableNodes(ctx, subsvc.NodeQuery{
-			SubscriptionID: uuid.New(), UserID: uuid.New(), PlanVersionID: version, UserGroupID: group,
+			PlanVersionID: version, UserGroupID: group, // 不带订阅：按订阅并入的独立节点授权在缓存之外，见 TestNodeGrantsPG
 		})
 		if err != nil {
 			t.Fatal(err)

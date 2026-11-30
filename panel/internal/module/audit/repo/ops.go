@@ -40,28 +40,34 @@ type ActorIPRow struct {
 	LastAt     time.Time `gorm:"column:last_at"`
 	Accounts   int       `gorm:"column:accounts"`
 	AccountIDs string    `gorm:"column:account_ids"`
+	// Registered 是在这个来源 IP 上注册的账号数（整个审计保留期内，共用出口判断用）
+	Registered int `gorm:"column:registered"`
 }
 
 // AccessRow 是访问明细里的一条审计行。
 type AccessRow struct {
 	Action       string     `gorm:"column:action"`
 	Outcome      string     `gorm:"column:outcome"`
+	RequestID    *string    `gorm:"column:request_id"`
 	IPEnc        []byte     `gorm:"column:ip_enc"`
 	UserAgent    string     `gorm:"column:user_agent"`
 	ActorID      *uuid.UUID `gorm:"column:actor_id"`
 	ResourceType *string    `gorm:"column:resource_type"`
 	ResourceID   *uuid.UUID `gorm:"column:resource_id"`
 	OccurredAt   time.Time  `gorm:"column:occurred_at"`
+	Ops          bool       `gorm:"column:ops"`
 }
 
 // ClusterRow 是同源 IP 聚类列表的一行。
 type ClusterRow struct {
-	IPHash     []byte     `gorm:"column:ip_hash"`
-	Accounts   int        `gorm:"column:accounts"`
-	Events     int        `gorm:"column:events"`
-	FirstSeen  time.Time  `gorm:"column:first_seen"`
-	LastSeen   time.Time  `gorm:"column:last_seen"`
-	AccountIDs string     `gorm:"column:account_ids"`
+	IPHash     []byte    `gorm:"column:ip_hash"`
+	Accounts   int       `gorm:"column:accounts"`
+	Events     int       `gorm:"column:events"`
+	FirstSeen  time.Time `gorm:"column:first_seen"`
+	LastSeen   time.Time `gorm:"column:last_seen"`
+	AccountIDs string    `gorm:"column:account_ids"`
+	// Registered 是在这个来源 IP 上注册（user.registered）的账号数，整个审计保留期内的
+	Registered int        `gorm:"column:registered"`
 	IPEnc      []byte     `gorm:"column:ip_enc"`
 	Decision   *string    `gorm:"column:decision"`
 	DecidedAt  *time.Time `gorm:"column:decided_at"`
@@ -78,6 +84,24 @@ func (r *Repo) RegisteredIPEnc(ctx context.Context, userID uuid.UUID) ([]byte, e
 		SELECT ip_enc FROM audit_events
 		 WHERE action = 'user.registered' AND actor_id = ? AND ip_enc IS NOT NULL
 		 ORDER BY occurred_at, id LIMIT 1`, userID).Scan(&row)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 || len(row.IPEnc) == 0 {
+		return nil, nil
+	}
+	return row.IPEnc, nil
+}
+
+// ResourceIPEnc 取某对象上指定动作最早一条审计的来源 IP 密文（如工单的 ticket.create）；没有为 nil。
+func (r *Repo) ResourceIPEnc(ctx context.Context, action, resourceType string, resourceID uuid.UUID) ([]byte, error) {
+	var row struct {
+		IPEnc []byte `gorm:"column:ip_enc"`
+	}
+	res := r.d.Conn(ctx).Raw(`
+		SELECT ip_enc FROM audit_events
+		 WHERE action = ? AND resource_type = ? AND resource_id = ? AND ip_enc IS NOT NULL
+		 ORDER BY occurred_at, id LIMIT 1`, action, resourceType, resourceID).Scan(&row)
 	if res.Error != nil {
 		return nil, res.Error
 	}
@@ -117,14 +141,16 @@ func (r *Repo) ActorIPStats(ctx context.Context, userID uuid.UUID, since time.Ti
 		         (array_agg(a.ip_enc ORDER BY a.occurred_at DESC) FILTER (WHERE a.ip_enc IS NOT NULL))[1] AS ip_enc,
 		         count(*) AS n, min(a.occurred_at) AS first_at, max(a.occurred_at) AS last_at
 		    FROM audit_events a
-		   WHERE a.actor_id = ? AND a.ip_hash IS NOT NULL
+		   WHERE a.actor_id = ? AND a.ip_hash IS NOT NULL AND NOT a.ops
 		   GROUP BY a.ip_hash
 		   ORDER BY count(*) DESC, max(a.occurred_at) DESC, a.ip_hash
 		   LIMIT ?
 		)
 		SELECT m.ip_enc, m.n, m.first_at, m.last_at,
 		       COALESCE(c.account_count, 1) AS accounts,
-		       COALESCE(c.account_ids, '') AS account_ids
+		       COALESCE(c.account_ids, '') AS account_ids,
+		       (SELECT count(DISTINCT g.actor_id) FROM audit_events g
+		         WHERE g.ip_hash = m.ip_hash AND g.action = 'user.registered' AND g.actor_kind = 'user' AND NOT g.ops) AS registered
 		  FROM mine m
 		  LEFT JOIN LATERAL (
 		        SELECT count(DISTINCT e.actor_id) AS account_count,
@@ -132,7 +158,7 @@ func (r *Repo) ActorIPStats(ctx context.Context, userID uuid.UUID, since time.Ti
 		          FROM audit_events e
 		         WHERE e.ip_hash IS NOT NULL AND e.ip_hash = m.ip_hash
 		           AND e.actor_kind = 'user' AND e.actor_id IS NOT NULL
-		           AND e.occurred_at > ?
+		           AND e.occurred_at > ? AND NOT e.ops
 		        HAVING count(DISTINCT e.actor_id) > 1) c ON true
 		 ORDER BY m.n DESC, m.last_at DESC, m.ip_hash`, userID, limit, since).Scan(&rows).Error
 	if err != nil {
@@ -186,9 +212,9 @@ func (r *Repo) AccessEvents(ctx context.Context, f AccessFilter) ([]AccessRow, e
 	}
 	var rows []AccessRow
 	err := tx.Select(
-		"action", "outcome", "ip_enc",
+		"action", "outcome", "request_id", "ip_enc",
 		"COALESCE(user_agent,'') AS user_agent",
-		"actor_id", "resource_type", "resource_id", "occurred_at",
+		"actor_id", "resource_type", "resource_id", "occurred_at", "ops",
 	).Order("occurred_at DESC, id DESC").Limit(f.Limit).Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -199,27 +225,30 @@ func (r *Repo) AccessEvents(ctx context.Context, f AccessFilter) ([]AccessRow, e
 	return rows, nil
 }
 
-// Clusters 列出近窗内多账号同源 IP 聚类。
-func (r *Repo) Clusters(ctx context.Context, since time.Time, includeReviewed bool, limit int) ([]ClusterRow, error) {
+// Clusters 列出近窗内多账号同源 IP 聚类。注册账号数 ≥ sharedEgressMin 的是共用出口（CDN、公司或移动网络出口），排在最后，
+// 免得它们占满名额把真正的批量注册挤出去；sharedEgressMin 为 0 时不分。
+func (r *Repo) Clusters(ctx context.Context, since time.Time, includeReviewed bool, sharedEgressMin, limit int) ([]ClusterRow, error) {
 	var rows []ClusterRow
 	err := r.d.Conn(ctx).Raw(`
 		WITH c AS (
 		  SELECT ip_hash, count(DISTINCT actor_id) AS accounts, count(*) AS events,
 		         min(occurred_at) AS first_seen, max(occurred_at) AS last_seen,
-		         string_agg(DISTINCT actor_id::text, ',') AS account_ids
+		         string_agg(DISTINCT actor_id::text, ',') AS account_ids,
+		         (SELECT count(DISTINCT g.actor_id) FROM audit_events g
+		           WHERE g.ip_hash = audit_events.ip_hash AND g.action = 'user.registered' AND g.actor_kind = 'user' AND NOT g.ops) AS registered
 		    FROM audit_events
-		   WHERE ip_hash IS NOT NULL AND actor_kind = 'user' AND actor_id IS NOT NULL AND occurred_at > ?
+		   WHERE ip_hash IS NOT NULL AND actor_kind = 'user' AND actor_id IS NOT NULL AND occurred_at > ? AND NOT ops
 		   GROUP BY ip_hash
 		  HAVING count(DISTINCT actor_id) > 1)
-		SELECT c.ip_hash, c.accounts, c.events, c.first_seen, c.last_seen, c.account_ids,
+		SELECT c.ip_hash, c.accounts, c.events, c.first_seen, c.last_seen, c.account_ids, c.registered,
 		       (SELECT a.ip_enc FROM audit_events a WHERE a.ip_hash = c.ip_hash AND a.ip_enc IS NOT NULL
 		         ORDER BY a.occurred_at DESC LIMIT 1) AS ip_enc,
 		       r.decision, r.decided_at, r.expires_at
 		  FROM c
 		  LEFT JOIN ip_cluster_reviews r ON r.ip_hash = c.ip_hash
 		 WHERE ? OR r.decision IS DISTINCT FROM 'normal' OR r.expires_at <= now()
-		 ORDER BY c.accounts DESC, c.last_seen DESC, c.ip_hash
-		 LIMIT ?`, since, includeReviewed, limit).Scan(&rows).Error
+		 ORDER BY (?::int > 0 AND c.registered >= ?::int), c.accounts DESC, c.last_seen DESC, c.ip_hash
+		 LIMIT ?`, since, includeReviewed, sharedEgressMin, sharedEgressMin, limit).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +263,7 @@ func (r *Repo) ClusterMembers(ctx context.Context, hash []byte, since time.Time)
 	var ids []uuid.UUID
 	err := r.d.Conn(ctx).Raw(`
 		SELECT DISTINCT actor_id FROM audit_events
-		 WHERE ip_hash = ? AND actor_kind = 'user' AND actor_id IS NOT NULL AND occurred_at > ?
+		 WHERE ip_hash = ? AND actor_kind = 'user' AND actor_id IS NOT NULL AND occurred_at > ? AND NOT ops
 		 ORDER BY actor_id`, hash, since).Scan(&ids).Error
 	if err != nil {
 		return nil, err

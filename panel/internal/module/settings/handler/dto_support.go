@@ -9,15 +9,11 @@ import (
 
 type supportRulesResponse struct {
 	WaitForReply   bool `json:"wait_for_reply"`
-	AutoClose      bool `json:"auto_close_enabled"`
-	AutoCloseHours int  `json:"auto_close_hours"`
 	MaxOpenTickets int  `json:"max_open_tickets"`
 }
 
 type setSupportRulesRequest struct {
 	WaitForReply   *bool `json:"wait_for_reply"`
-	AutoClose      *bool `json:"auto_close_enabled"`
-	AutoCloseHours *int  `json:"auto_close_hours"`
 	MaxOpenTickets *int  `json:"max_open_tickets"`
 }
 
@@ -30,8 +26,6 @@ func (h *Handler) getSupportRules(c *gin.Context) {
 	}
 	httpx.OK(c, supportRulesResponse{
 		WaitForReply:   rules.WaitForReply,
-		AutoClose:      rules.AutoClose,
-		AutoCloseHours: rules.AutoCloseHours,
 		MaxOpenTickets: rules.MaxOpenTickets,
 	})
 }
@@ -47,12 +41,6 @@ func (h *Handler) setSupportRules(c *gin.Context) {
 	if req.WaitForReply == nil {
 		fields["wait_for_reply"] = "必填"
 	}
-	if req.AutoClose == nil {
-		fields["auto_close_enabled"] = "必填"
-	}
-	if req.AutoCloseHours == nil {
-		fields["auto_close_hours"] = "必填"
-	}
 	if req.MaxOpenTickets == nil {
 		fields["max_open_tickets"] = "必填"
 	}
@@ -62,8 +50,6 @@ func (h *Handler) setSupportRules(c *gin.Context) {
 	}
 	v := service.SupportRules{
 		WaitForReply:   *req.WaitForReply,
-		AutoClose:      *req.AutoClose,
-		AutoCloseHours: *req.AutoCloseHours,
 		MaxOpenTickets: *req.MaxOpenTickets,
 	}
 	if err := h.svc.SetSupportRules(ctx, v); err != nil {
@@ -77,8 +63,6 @@ func (h *Handler) setSupportRules(c *gin.Context) {
 	}
 	httpx.OK(c, supportRulesResponse{
 		WaitForReply:   rules.WaitForReply,
-		AutoClose:      rules.AutoClose,
-		AutoCloseHours: rules.AutoCloseHours,
 		MaxOpenTickets: rules.MaxOpenTickets,
 	})
 }

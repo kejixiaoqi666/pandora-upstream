@@ -58,7 +58,7 @@ deploy_real_files() {
     cp "$DEPLOY/$f" "$root/$f"
   done
   for f in backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh \
-    update-cloudflare-realip.sh pg-revive.sh psql.sh backup-webdav.example.json RUNBOOK.md; do
+    update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh backup-webdav.example.json RUNBOOK.md; do
     printf '# p7-ops placeholder: %s\n' "$f" >"$root/$f"
   done
   printf '# logrotate placeholder\n' >"$root/logrotate-pandora"
@@ -76,13 +76,17 @@ EDGE
   chmod 0755 "$root/edge-tls.sh"
   cp "$DEPLOY/systemd/pandora-serve.service" "$DEPLOY/systemd/pandora-worker.service" "$root/systemd/"
   for u in pandora-backup.service pandora-backup.timer pandora-health.service pandora-health.timer \
-    pandora-tls-renew.service pandora-tls-renew.timer; do
+    pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer; do
     printf '# placeholder %s\n' "$u" >"$root/systemd/$u"
   done
 }
 
+le32() { printf "$(printf '\\x%02x\\x%02x\\x%02x\\x%02x' $(($1 & 255)) $((($1 >> 8) & 255)) $((($1 >> 16) & 255)) $((($1 >> 24) & 255)))"; }
+# mk_xdb <文件> <生成时间> <内容标记>：16 字节头（4–7 字节小端生成时间）后接标记文本，够 install 读生成时间
+mk_xdb() { { head -c 4 /dev/zero; le32 "$2"; head -c 8 /dev/zero; printf '%s\n' "$3"; } >"$1"; }
+
 make_release() {
-  local ver="$1" marker="$2"
+  local ver="$1" marker="$2" gen="${3:-1000}"
   local root="$REL/pandora-panel_${ver}_linux_amd64"
   rm -rf "$root"
   mkdir -p "$root/bin" "$root/pdnd-dist" "$root/geoip" "$root/deploy/systemd"
@@ -143,7 +147,8 @@ PAN
   printf '{"schema":1,"version":"%s"}\n' "$ver" >"$root/pdnd-dist/pdnd-manifest.json"
   # 只有 t1 带签名：升级到不带签名的 t2 后不能留着 t1 的 .sig
   if [ "$ver" = t1 ]; then printf '{"key_id":"0000000000000000","sig":"stub"}\n' >"$root/pdnd-dist/pdnd-manifest.json.sig"; fi
-  printf 'geoip-%s\n' "$ver" >"$root/geoip/ip2region_v4.xdb"
+  mk_xdb "$root/geoip/ip2region_v4.xdb" "$gen" "geoip-$ver"
+  mk_xdb "$root/geoip/ip2region_v6.xdb" "$gen" "geoip6-$ver"
   deploy_real_files "$root"
   cat >"$root/deploy/release-artifact.env" <<EOF
 PANDORA_RELEASE_VERSION=$ver
@@ -151,6 +156,7 @@ PANDORA_BINARY_SHA256=deadbeef
 PANDORA_NATIVE_ARTIFACT_AMD64_SHA256=deadbeef
 PANDORA_NATIVE_ARTIFACT_ARM64_SHA256=deadbeef
 PANDORA_GEOIP_V4_SHA256=deadbeef
+PANDORA_GEOIP_V6_SHA256=deadbeef
 EOF
   ( cd "$root" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
   printf '%s\n' "$root"
@@ -439,7 +445,7 @@ PANDORA_SECRETS_MASTER_KEY" ] || fail "secrets keys: $keys_sec"
 [ "$keys_dep" = "PANDORA_ADMIN_PATH
 PANDORA_BACKUP_AGE_IDENTITY
 PANDORA_BACKUP_AGE_RECIPIENT
-PANDORA_BACKUP_RETENTION_DAYS
+PANDORA_BACKUP_RETENTION_COUNT
 PANDORA_DATABASE_MIGRATION_URL
 PANDORA_SYSTEMD_HARDENING
 POSTGRES_DB
@@ -466,7 +472,8 @@ cmp -s "$DEPLOY/postgresql-pandora.conf" "$SB/etc/postgresql/18/main/conf.d/pand
 [ -f "$SB/etc/systemd/system/postgresql@18-main.service.d/pandora.conf" ] || fail 'pg dropin'
 [ -f "$SB/etc/systemd/system/redis-server.service.d/pandora.conf" ] || fail 'redis dropin'
 for u in pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer \
-  pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer; do
+  pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer \
+  pandora-geoip.service pandora-geoip.timer; do
   [ -f "$SB/etc/systemd/system/$u" ] || fail "missing unit $u"
 done
 [ -x "$SB/opt/pandora/bin/pandora" ] || fail 'no pandora bin'
@@ -477,9 +484,10 @@ done
 [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json")" = 644 ] || fail 'manifest mode'
 [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json.sig")" = 644 ] || fail 'manifest sig mode'
 [ -f "$SB/opt/pandora/geoip/ip2region_v4.xdb" ] || fail 'geoip'
+[ -f "$SB/opt/pandora/geoip/ip2region_v6.xdb" ] || fail 'geoip v6'
 [ -f "$SB/opt/pandora/release.env" ] || fail 'release.env'
 for f in admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh \
-  healthcheck.sh edge-tls.sh update-cloudflare-realip.sh pg-revive.sh psql.sh; do
+  healthcheck.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh; do
   [ -f "$SB/opt/pandora/deploy/$f" ] || fail "host script $f"
 done
 redis_conf="$SB/etc/redis/redis.conf"
@@ -515,6 +523,7 @@ if grep -q '^pandora-env .*canary=[^[:space:]]' "$EV"; then
   fail "canary leaked: $(grep '^pandora-env .*canary=[^[:space:]]' "$EV" | head -1)"
 fi
 grep -q 'ufw allow 9443/tcp' "$ARGV" || fail 'ufw 9443'
+grep -q 'ufw allow 9444/tcp' "$ARGV" || fail 'ufw 9444'
 grep -q 'ufw allow 443/tcp' "$ARGV" || fail 'ufw 443'
 assert_no_secret_leaks
 HASH_SEC="$(sha256sum <"$SB/etc/pandora/secrets.env" | awk '{print $1}')"
@@ -552,6 +561,22 @@ start3="$(lineno_last 'systemctl restart pandora-serve pandora-worker')"
 [ "$stop3" -lt "$dump3" ] && [ "$dump3" -lt "$mig3" ] && [ "$mig3" -lt "$start3" ] || fail 'case3 order'
 [ "$(sha256sum <"$SB/etc/pandora/secrets.env" | awk '{print $1}')" = "$HASH_SEC" ] || fail 'case3 secrets'
 assert_no_secret_leaks
+
+# --- 用例 3b：月更换上的新 xdb 不被发布包里钉死的旧版覆盖 ----------------------------
+# 此刻装着 t2（生成时间 1000）。模拟月更：v4 换成生成时间 3000 的库；v6 保持包内的版本。
+GEO="$SB/opt/pandora/geoip"
+mk_xdb "$GEO/ip2region_v4.xdb" 3000 monthly-v4
+# 发布包生成时间 2000：比月更的旧，比装着的 v6（1000）新
+REL_GEO="$(make_release t3-geo '# build=t3-geo' 2000)"
+run_install "$REL_GEO" '' || fail "case3b exit $?: $(tail -5 "$OUT")"
+grep -q 'monthly-v4' "$GEO/ip2region_v4.xdb" || fail 'case3b: 完整安装把月更的 v4 库覆盖回旧版'
+grep -q 'geoip6-t3-geo' "$GEO/ip2region_v6.xdb" || fail 'case3b: 包里更新的 v6 库没有装上'
+grep -q '保留现有 ip2region_v4.xdb' "$OUT" || fail 'case3b: 没有提示保留'
+# 包里的比装着的新：照常覆盖
+REL_GEO2="$(make_release t4-geo '# build=t4-geo' 4000)"
+run_install "$REL_GEO2" '' || fail "case3b2 exit $?: $(tail -5 "$OUT")"
+grep -q 'geoip-t4-geo' "$GEO/ip2region_v4.xdb" || fail 'case3b: 更新的发布包 v4 没有装上'
+[ "$(stat -c %a "$GEO/ip2region_v4.xdb")" = 644 ] || fail 'case3b: xdb mode'
 
 # --- 用例 4：首装迁移失败 ----------------------------------------------------
 prepare_sandbox

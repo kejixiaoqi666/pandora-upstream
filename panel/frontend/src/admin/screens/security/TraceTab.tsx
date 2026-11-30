@@ -3,12 +3,21 @@ import { formatDateTime, relativeTime } from '../../../core/format'
 import { href, useHashLocation } from '../../../core/router'
 import { Button, Empty, FilterTabs, QueryView, Segmented, StatStrip, Table, Tag, type TableColumn } from '../../../ui'
 import { TERM_HINT } from './logic'
-import { useFailure, useRefreshTrace, useTraceAccounts, useTraceIPs, useTraceReveal, useTraceSubscribers } from './queries'
+import { TraceRuleDialog } from './TraceRuleDialog'
+import { useFailure, useRefreshTrace, useTraceAccounts, useTraceActions, useTraceClients, useTraceIPs, useTraceReveal, useTraceSubscribers } from './queries'
 import {
+  ACTION_GROUPS,
   accountsText,
+  actionGroupLabel,
+  clientFamilyLabel,
+  subKindLabel,
+  type TraceActionGroup,
+  type TraceActionIP,
   datacenterShare,
   distinctIpText,
+  fetchResultLabel,
   networkLabel,
+  sharePct,
   sortByRegions,
   traceUserLabel,
   TRACE_VIEWS,
@@ -16,6 +25,7 @@ import {
   type AccSort,
   type SubSort,
   type TraceAccount,
+  type TraceClient,
   type TraceIP,
   type TraceOverview,
   type TraceSubscriber,
@@ -64,7 +74,163 @@ export function TraceTab() {
       {view === 'ips' && <IPRanking query={ips} />}
       {view === 'subscribers' && <SubscriberRanking win={win} />}
       {view === 'accounts' && <AccountRanking win={win} />}
+      {view === 'clients' && <ClientRanking win={win} />}
+      {view === 'actions' && <ActionRanking win={win} />}
     </div>
+  )
+}
+
+/** 客户端排行：按客户端家族、按返回结果两张表；30 天不查（扫整张拉取日志会超时） */
+function ClientRanking({ win }: { win: TraceWindow }) {
+  const q = useTraceClients(win)
+  if (win === '30d') return <Empty bare title="客户端排行最多看 7 天" description="切到 24 小时或 7 天再看。" />
+  const cols = (label: (k: string) => string, rows: readonly TraceClient[], keyHeader: string): TableColumn<TraceClient>[] => [
+    { key: 'key', header: keyHeader, render: (r) => <span title={r.key}>{label(r.key)}</span> },
+    {
+      key: 'fetches',
+      header: '次数',
+      align: 'right',
+      render: (r) => (
+        <>
+          {r.fetches.toLocaleString('zh-CN')}
+          <span className={css.sub}> {sharePct(r.fetches, rows)}%</span>
+        </>
+      ),
+    },
+    {
+      key: 'failures',
+      header: '失败',
+      align: 'right',
+      hideOnMobile: true,
+      render: (r) => (r.failures > 0 ? <span className={css.bad}>{r.failures.toLocaleString('zh-CN')}</span> : <span className={css.muted}>0</span>),
+    },
+    { key: 'ips', header: '来源 IP', align: 'right', render: (r) => r.ips.toLocaleString('zh-CN') },
+    { key: 'accounts', header: '账号', align: 'right', hideOnMobile: true, render: (r) => r.accounts.toLocaleString('zh-CN') },
+  ]
+  return (
+    <QueryView query={q} rows={6} isEmpty={(d) => d.families.length === 0 && d.results.length === 0} empty={<Empty bare title="这段时间没有订阅拉取" />}>
+      {(d) => (
+        <>
+          <Table boxed label="按客户端" rows={d.families} rowKey={(r) => r.key} columns={cols(clientFamilyLabel, d.families, '客户端')} />
+          <Table boxed label="按返回结果" rows={d.results} rowKey={(r) => r.key} columns={cols(fetchResultLabel, d.results, '返回结果')} />
+          <Table boxed label="按订阅类型" rows={d.kinds} rowKey={(r) => r.key} columns={cols(subKindLabel, d.kinds, '订阅类型')} />
+          <p className={css.note}>客户端按订阅请求的 UA 归类；「链接无效」是没认出令牌的请求（只抽样记录），账号数不含它，也不属于分销或零售。</p>
+        </>
+      )}
+    </QueryView>
+  )
+}
+
+/** 操作排行：各类操作的合计，以及操作最多的来源 IP（支付算下单时的真实 IP） */
+function ActionRanking({ win }: { win: TraceWindow }) {
+  const q = useTraceActions(win)
+  const now = new Date()
+  const reveal = useTraceReveal()
+  const fail = useFailure()
+  const [revealed, setRevealed] = useState<Record<string, string>>({})
+  const [rule, setRule] = useState<{ token: string; ip: string } | null>(null)
+  const [listed, setListed] = useState<Record<string, boolean>>({})
+  const onReveal = (token: string) => {
+    if (!token) return
+    void reveal(token)
+      .then((x) => setRevealed((m) => ({ ...m, [token]: x.ip })))
+      .catch((e) => fail(e))
+  }
+  const groupCols: TableColumn<TraceActionGroup>[] = [
+    { key: 'group', header: '操作', render: (r) => actionGroupLabel(r.group) },
+    { key: 'events', header: '次数', align: 'right', render: (r) => r.events.toLocaleString('zh-CN') },
+    { key: 'ips', header: '来源 IP', align: 'right', render: (r) => r.ips.toLocaleString('zh-CN') },
+    { key: 'accounts', header: '账号', align: 'right', hideOnMobile: true, render: (r) => r.accounts.toLocaleString('zh-CN') },
+  ]
+  const ipCols: TableColumn<TraceActionIP>[] = [
+    {
+      key: 'ip',
+      header: 'IP',
+      mono: true,
+      render: (r) => (
+        <>
+          {revealed[r.token] ?? r.ip_masked}
+          {r.token && !revealed[r.token] && (
+            <Button size="sm" variant="link" onClick={() => onReveal(r.token)}>
+              显示
+            </Button>
+          )}
+          {r.token && (
+            <ListButton listed={listed[r.token]} onClick={() => setRule({ token: r.token, ip: r.ip_masked })} />
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'geo',
+      header: '归属地',
+      hideOnMobile: true,
+      render: (r) => {
+        const label = networkLabel(r.network_kind)
+        return (
+          <>
+            {r.geo || '—'}
+            {label ? <> <Tag tone={r.network_kind === 'datacenter' ? 'warn' : 'neutral'}>{label}</Tag></> : null}
+          </>
+        )
+      },
+    },
+    {
+      key: 'counts',
+      header: '各类操作',
+      render: (r) =>
+        ACTION_GROUPS.filter(([k]) => r.counts[k]).map(([k, label]) => (
+          <span key={k} className={css.sub}>
+            {label} {r.counts[k]}{' '}
+          </span>
+        )),
+    },
+    { key: 'total', header: '合计', align: 'right', render: (r) => r.total.toLocaleString('zh-CN') },
+    { key: 'accounts', header: '账号', align: 'right', hideOnMobile: true, render: (r) => r.accounts },
+    {
+      key: 'last',
+      header: '最近出现',
+      align: 'right',
+      render: (r) => (
+        <span className={css.muted} title={relativeTime(r.last, now)}>
+          {formatDateTime(r.last)}
+        </span>
+      ),
+    },
+  ]
+  return (
+    <QueryView query={q} rows={6} isEmpty={(d) => d.groups.length === 0 && d.unmatched_payments === 0} empty={<Empty bare title="这段时间没有用户操作" />}>
+      {(d) => (
+        <>
+          <Table boxed label="按操作类型" rows={d.groups} rowKey={(r) => r.group} columns={groupCols} />
+          <Table boxed label="操作最多的来源" rows={d.ips} rowKey={(r) => r.token || r.ip_masked + r.last} columns={ipCols} />
+          {rule && (
+            <TraceRuleDialog
+              token={rule.token}
+              ipText={rule.ip}
+              onClose={() => setRule(null)}
+              onDone={() => {
+                setListed((m) => ({ ...m, [rule.token]: true }))
+                setRule(null)
+              }}
+            />
+          )}
+          <p className={css.note}>
+            只算用户自己的操作（不含管理员与运维）；登录只计成功，登录失败单列；最多列出 200 个 IP；支付按订单号回挂下单时的来源 IP，不用支付商回调的地址。
+            {d.unmatched_payments > 0 && `另有 ${d.unmatched_payments.toLocaleString('zh-CN')} 笔成功支付挂不上下单来源（后台或分销代开的订单），无真实来源，不在上表。`}
+          </p>
+        </>
+      )}
+    </QueryView>
+  )
+}
+
+/** IP 行上的「加入名单」；加过的显示「已在名单」（本页状态，刷新后以名单页为准） */
+function ListButton({ listed, onClick }: { listed: boolean | undefined; onClick: () => void }) {
+  return (
+    <Button size="sm" variant="link" onClick={onClick} title={listed ? '这次已加入过，可以再加别的动作或范围' : undefined}>
+      {listed ? '已在名单' : '加入名单'}
+    </Button>
   )
 }
 
@@ -126,6 +292,8 @@ function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) {
   const [revealed, setRevealed] = useState<Record<string, string>>({})
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [pending, setPending] = useState<Record<string, boolean>>({})
+  const [rule, setRule] = useState<{ token: string; ip: string } | null>(null)
+  const [listed, setListed] = useState<Record<string, boolean>>({})
 
   const onReveal = (token: string) => {
     if (!token || pending[token]) return
@@ -153,6 +321,7 @@ function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) {
                 显示
               </Button>
             )}
+            {token && <ListButton listed={listed[token]} onClick={() => setRule({ token, ip: shown })} />}
           </>
         )
       },
@@ -209,8 +378,8 @@ function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) {
       header: '最近出现',
       align: 'right',
       render: (r) => (
-        <span className={css.muted} title={formatDateTime(r.last_seen)}>
-          {relativeTime(r.last_seen, now)}
+        <span className={css.muted} title={relativeTime(r.last_seen, now)}>
+          {formatDateTime(r.last_seen)}
         </span>
       ),
     },
@@ -232,7 +401,18 @@ function IPRanking({ query }: { query: ReturnType<typeof useTraceIPs> }) {
             rowKey={(r) => r.token || r.ip_masked + r.last_seen}
             columns={columns}
           />
-          <p className={css.note}>最多列出 100 个 IP；IP 默认打码，点「显示」查看完整地址并写入审计。</p>
+          {rule && (
+            <TraceRuleDialog
+              token={rule.token}
+              ipText={rule.ip}
+              onClose={() => setRule(null)}
+              onDone={() => {
+                setListed((m) => ({ ...m, [rule.token]: true }))
+                setRule(null)
+              }}
+            />
+          )}
+          <p className={css.note}>最多列出 100 个 IP；IP 默认打码，点「显示」查看完整地址并写入审计；「加入名单」不需要先显示，明文只在服务端用。</p>
         </>
       )}
     </QueryView>
@@ -296,8 +476,8 @@ function SubscriberRanking({ win }: { win: TraceWindow }) {
       align: 'right',
       sortable: true,
       render: (r) => (
-        <span className={css.muted} title={formatDateTime(r.last_fetch)}>
-          {relativeTime(r.last_fetch, now)}
+        <span className={css.muted} title={relativeTime(r.last_fetch, now)}>
+          {formatDateTime(r.last_fetch)}
         </span>
       ),
     },

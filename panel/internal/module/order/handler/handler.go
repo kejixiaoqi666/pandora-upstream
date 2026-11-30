@@ -22,7 +22,10 @@ type Service interface {
 	CreateNewOrder(ctx context.Context, in service.NewOrderInput) (service.Created, error)
 	CreateRenewalOrder(ctx context.Context, in service.RenewalOrderInput) (service.Created, error)
 	CreateStackOrder(ctx context.Context, in service.StackOrderInput) (service.Created, error)
+	CreateNodeOrder(ctx context.Context, in service.NodeOrderInput) (service.Created, error)
+	NodeShop(ctx context.Context) ([]service.NodeShopItem, error)
 	CreateResetOrder(ctx context.Context, in service.ResetOrderInput) (service.Created, error)
+	CreateBoostOrder(ctx context.Context, in service.BoostOrderInput) (service.Created, error)
 	Landings(ctx context.Context, planID uuid.UUID) (service.Landings, error)
 	CreatePlanChangeOrder(ctx context.Context, in service.PlanChangeOrderInput) (service.Created, error)
 	ManualPreview(ctx context.Context, in service.ManualPreviewInput) (service.ManualPreview, error)
@@ -34,6 +37,8 @@ type Service interface {
 	MarkPaid(ctx context.Context, in service.MarkPaidInput) (service.MarkPaidResult, error)
 	Cancel(ctx context.Context, in service.CancelInput) (service.CancelResult, error)
 	MyOrders(ctx context.Context, f service.ListFilter) (service.MyOrderList, error)
+	MyLegacyOrders(ctx context.Context, f service.LegacyFilter) (service.LegacyOrderList, error)
+	AdminLegacyOrders(ctx context.Context, f service.LegacyFilter) (service.LegacyOrderList, error)
 	MyOrder(ctx context.Context, id uuid.UUID) (service.MyOrderDetail, error)
 	AdminOrders(ctx context.Context, f service.ListFilter) (service.AdminOrderList, error)
 	AdminOrder(ctx context.Context, id uuid.UUID) (service.AdminOrderDetail, error)
@@ -48,6 +53,7 @@ const (
 	ScopeOrderCreate      = "order_create"
 	ScopeRenewalCreate    = "subscription_renewal_create"
 	ScopeStackCreate      = "subscription_stack_create"
+	ScopeNodeOrderCreate  = "node_order_create"
 	ScopePlanChangeCreate = "subscription_change_plan_create"
 	ScopeTopupCreate      = "balance_topup_create"
 	ScopeAdminCancel      = "admin_order_cancel"
@@ -89,8 +95,16 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/subscriptions/:id/change-plan", k.RequireAuth, checkout, k.Idempotency(ScopePlanChangeCreate), h.createPlanChange)
 	// 一次性套餐叠加：金额走统一报价的 action=stack
 	v1.POST("/me/subscriptions/:id/stack", k.RequireAuth, checkout, k.Idempotency(ScopeStackCreate), h.createStack)
+	// 买（或续）一个独立节点：金额走统一报价的 action=node。卖不卖另看发布开关 release.billing.node_shop
+	// （service 里判：报价的 action 在请求体里，路由中间件管不到），关着时建单与报价 503、商品列表为空
+	v1.POST("/me/node-orders", k.RequireAuth, checkout, k.Idempotency(ScopeNodeOrderCreate), h.createNodeOrder)
+	// 独立节点商品列表：只是看，不挂下单开关（迁移前就是这样）
+	v1.GET("/me/node-shop", k.RequireAuth, h.nodeShop)
 	// 买流量重置（xb-order #32）：重置哪一份由路径给出，金额走统一报价的 action=reset
 	v1.POST("/me/subscriptions/:id/traffic-reset", k.RequireAuth, checkout, k.Idempotency(ScopeOrderCreate), h.createResetOrder)
+	// 买流量加油包：加油包加到哪一份由路径给出，买哪一档（字节数）在请求体，金额走统一报价的 action=boost。
+	// 卖不卖另看发布开关 release.billing.traffic_boost（service 里判），关着时建单 503、报价为空
+	v1.POST("/me/subscriptions/:id/boost", k.RequireAuth, checkout, k.Idempotency(ScopeOrderCreate), h.createBoostOrder)
 	v1.POST("/me/topups", k.RequireAuth, checkout, k.Idempotency(ScopeTopupCreate), h.createTopup)
 	v1.POST("/me/checkout/quote", k.RequireAuth, checkout, h.quote)
 	// 买某个套餐可以落到哪里，用户自己选
@@ -101,21 +115,23 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	// 查单不挂 checkout 开关（开关只停新支付）；按账号每分钟 6 次
 	v1.POST("/orders/:id/query", k.RequireAuth, h.query)
 	v1.GET("/orders", k.RequireAuth, h.myOrders)
+	// 迁入的旧系统历史订单，只读；路径不放在 /orders 下，免得与 /orders/:id 抢路由
+	v1.GET("/legacy-orders", k.RequireAuth, h.myLegacyOrders)
 	v1.GET("/orders/:id", k.RequireAuth, h.myOrder)
 }
 
 // RegisterAdmin 注册后台路由。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/orders", k.RequireAuth, h.adminOrders)
-	// 人工单动真金白银或真权益（线下已收款直接记收入）：与标记已支付同门槛，重认证加幂等键；
-	// 作用域与新购同为 order_create（人工单本来就是一次建单）。预览只读，不要重认证与幂等键
-	v1.POST("/orders/manual", k.RequireAuth, k.RecentReauth, k.Idempotency(ScopeOrderCreate), h.createManualOrder)
+	v1.GET("/legacy-orders", k.RequireAuth, h.adminLegacyOrders)
+	// 人工单动真金白银或真权益（线下已收款直接记收入）：与标记已支付同门槛，挂幂等键；
+	// 作用域与新购同为 order_create（人工单本来就是一次建单）。预览只读，不挂幂等键
+	v1.POST("/orders/manual", k.RequireAuth, k.Idempotency(ScopeOrderCreate), h.createManualOrder)
 	v1.POST("/orders/manual/preview", k.RequireAuth, h.previewManualOrder)
 	v1.GET("/orders/:id", k.RequireAuth, h.adminOrder)
 	v1.GET("/orders/:id/payments", k.RequireAuth, h.adminOrderPayments)
-	// 取消与查单不要重认证（取消只退资源，查单造不出钱）
 	v1.POST("/orders/:id/cancel", k.RequireAuth, k.Idempotency(ScopeAdminCancel), h.adminCancel)
-	v1.POST("/orders/:id/mark-paid", k.RequireAuth, k.RecentReauth, k.Idempotency(ScopeAdminMarkPaid), h.markPaid)
+	v1.POST("/orders/:id/mark-paid", k.RequireAuth, k.Idempotency(ScopeAdminMarkPaid), h.markPaid)
 	v1.POST("/orders/:id/query", k.RequireAuth, k.Idempotency(ScopeAdminQuery), h.adminQuery)
 }
 

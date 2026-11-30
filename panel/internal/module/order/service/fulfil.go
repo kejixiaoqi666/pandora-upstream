@@ -17,16 +17,11 @@ import (
 
 // markPaid 把待付订单转 paid：paid_amount = 订单总额（含余额抵扣部分），paid_at = at。返回更新后的订单。
 func (s *Service) markPaid(ctx context.Context, o model.Order, at time.Time) (model.Order, error) {
-	ok, err := s.repo.UpdateOrder(ctx, o.ID, StatusPending, map[string]any{
-		"status":      StatusPaid,
+	if err := s.moveOrder(ctx, o, StatusPaid, map[string]any{
 		"paid_amount": o.TotalAmount,
 		"paid_at":     at,
-	})
-	if err != nil {
+	}); err != nil {
 		return model.Order{}, err
-	}
-	if !ok {
-		return model.Order{}, ErrStateChanged
 	}
 	s.orderChanged(ctx, realtime.OpUpdate, o)
 	return s.reload(ctx, o.ID)
@@ -39,17 +34,15 @@ func (s *Service) markPaid(ctx context.Context, o model.Order, at time.Time) (mo
 //	renewal：在原订阅上续一期（版本沿用订阅自己的）
 //	stack：在原订阅上叠加（subscription.Stack：总流量加上、天数顺延，版本切到下单时的当前版本）
 //	upgrade：把原订阅原地换成新套餐（周期从现在起算一整期），剩余价值抵完新价还有余的退进余额（plan_change_refund）
+//	boost：把订单行快照的流量加到目标订阅本期的 bonus_value（subscription.GrantBonus，来源 boost，备注订单号）
 //	traffic_reset：把目标订阅当期已用流量清零（subscription.ResetTraffic，原因 order，备注订单号；写重置日志并通知节点）
 //
 // 订阅上的价格快照取订单行（建单时的价格档单价）。
 func (s *Service) fulfil(ctx context.Context, o model.Order, at time.Time, actor subsvc.Actor) (model.Order, error) {
-	if o.Status != StatusPaid {
+	if !CanTransition(o.Status, StatusFulfilled) {
 		return model.Order{}, ErrStateChanged
 	}
-	cols := map[string]any{
-		"status":       StatusFulfilled,
-		"fulfilled_at": at,
-	}
+	cols := map[string]any{"fulfilled_at": at}
 	switch o.Kind {
 	case KindTopup:
 	case KindNew:
@@ -77,6 +70,7 @@ func (s *Service) fulfil(ctx context.Context, o model.Order, at time.Time, actor
 			SourceOrderID: &orderID,
 			Label:         label,
 			Actor:         actor,
+			Reseller:      o.Channel == ChannelReseller,
 		})
 		if err != nil {
 			return model.Order{}, err
@@ -105,6 +99,7 @@ func (s *Service) fulfil(ctx context.Context, o model.Order, at time.Time, actor
 			OrderID:        &orderID,
 			Actor:          actor,
 			Source:         "order",
+			Reseller:       o.Channel == ChannelReseller,
 		}); err != nil {
 			return model.Order{}, err
 		}
@@ -140,6 +135,10 @@ func (s *Service) fulfil(ctx context.Context, o model.Order, at time.Time, actor
 		}); err != nil {
 			return model.Order{}, err
 		}
+	case KindNode:
+		if err := s.fulfilNode(ctx, o, at); err != nil {
+			return model.Order{}, err
+		}
 	case KindTrafficReset:
 		if o.SubscriptionID == nil {
 			return model.Order{}, fmt.Errorf("order: 流量重置订单缺订阅 %s", o.ID)
@@ -154,15 +153,15 @@ func (s *Service) fulfil(ctx context.Context, o model.Order, at time.Time, actor
 		}); err != nil {
 			return model.Order{}, err
 		}
+	case KindBoost:
+		if err := s.fulfilBoost(ctx, o); err != nil {
+			return model.Order{}, err
+		}
 	default:
 		return model.Order{}, fmt.Errorf("order: 不支持履约的订单种类 %q", o.Kind)
 	}
-	ok, err := s.repo.UpdateOrder(ctx, o.ID, StatusPaid, cols)
-	if err != nil {
+	if err := s.moveOrder(ctx, o, StatusFulfilled, cols); err != nil {
 		return model.Order{}, err
-	}
-	if !ok {
-		return model.Order{}, ErrStateChanged
 	}
 	s.orderChanged(ctx, realtime.OpUpdate, o)
 	return s.reload(ctx, o.ID)
@@ -194,6 +193,7 @@ func (s *Service) fulfilPlanChange(ctx context.Context, o model.Order, actor sub
 		PlanVersionID:  *it.PlanVersionID,
 		Price:          price,
 		OrderID:        &orderID,
+		ExtraDays:      o.ExtendDays,
 		Actor:          actor,
 	}); err != nil {
 		return err

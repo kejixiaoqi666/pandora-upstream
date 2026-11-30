@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -9,121 +10,29 @@ import (
 	"github.com/google/uuid"
 )
 
-// bulkFilterRequest 是批量预览的筛选条件（JSON 顶层字段）。
-type bulkFilterRequest struct {
-	Status            string `json:"status" binding:"omitempty,oneof=active suspended banned"`
-	GroupID           string `json:"group_id" binding:"max=64"`
-	Query             string `json:"query" binding:"max=200"`
-	HasActiveSub      *bool  `json:"has_active_sub"`
-	PlanID            string `json:"plan_id" binding:"max=64"`
-	ExpiresWithinDays int    `json:"expires_within_days"`
-	SubState          string `json:"sub_state"`
+// bulkPreviewRequest 是批量预览的请求体：filter 与用户列表的 filter 参数是同一个 JSON（形状见 service.ParseUserFilter）。
+type bulkPreviewRequest struct {
+	Filter json.RawMessage `json:"filter"`
 }
 
-func (r bulkFilterRequest) toFilter() (service.BulkFilter, error) {
-	fields := map[string]string{}
-	var groupID, planID *uuid.UUID
-	if r.GroupID != "" {
-		gid, err := uuid.Parse(r.GroupID)
-		if err != nil {
-			fields["group_id"] = "分组标识格式不正确"
-		} else {
-			groupID = &gid
-		}
-	}
-	if r.PlanID != "" {
-		pid, err := uuid.Parse(r.PlanID)
-		if err != nil {
-			fields["plan_id"] = "套餐标识格式不正确"
-		} else {
-			planID = &pid
-		}
-	}
-	if len(fields) > 0 {
-		return service.BulkFilter{}, errs.Invalid(fields)
-	}
-	return service.BulkFilter{
-		Status:            r.Status,
-		GroupID:           groupID,
-		Query:             r.Query,
-		HasActiveSub:      r.HasActiveSub,
-		PlanID:            planID,
-		ExpiresWithinDays: r.ExpiresWithinDays,
-		SubState:          r.SubState,
-	}, nil
-}
-
-// bulkExportQuery 是批量导出 CSV 的查询参数（form 均为 string）。
+// bulkExportQuery 是批量导出 CSV 的查询参数：filter 同上（JSON 字符串），limit 非数字当作不限定。
 type bulkExportQuery struct {
-	Status            string `form:"status"`
-	GroupID           string `form:"group_id" binding:"max=64"`
-	Query             string `form:"query" binding:"max=200"`
-	HasActiveSub      string `form:"has_active_sub"`
-	PlanID            string `form:"plan_id" binding:"max=64"`
-	ExpiresWithinDays string `form:"expires_within_days"`
-	SubState          string `form:"sub_state"`
-	Limit             string `form:"limit"`
+	Filter string `form:"filter" binding:"max=4096"`
+	Limit  string `form:"limit"`
 }
 
-func (q bulkExportQuery) toFilter() (service.BulkFilter, int, error) {
-	fields := map[string]string{}
-	var groupID, planID *uuid.UUID
-	if q.GroupID != "" {
-		gid, err := uuid.Parse(q.GroupID)
-		if err != nil {
-			fields["group_id"] = "分组标识格式不正确"
-		} else {
-			groupID = &gid
-		}
+func (q bulkExportQuery) toFilter() (service.UserFilter, int, error) {
+	f, err := service.ParseUserFilter([]byte(q.Filter))
+	if err != nil {
+		return service.UserFilter{}, 0, err
 	}
-	if q.PlanID != "" {
-		pid, err := uuid.Parse(q.PlanID)
-		if err != nil {
-			fields["plan_id"] = "套餐标识格式不正确"
-		} else {
-			planID = &pid
-		}
-	}
-	if len(fields) > 0 {
-		return service.BulkFilter{}, 0, errs.Invalid(fields)
-	}
-
-	var hasSub *bool
-	switch q.HasActiveSub {
-	case "true":
-		b := true
-		hasSub = &b
-	case "false":
-		b := false
-		hasSub = &b
-	}
-
-	expires := 0
-	if q.ExpiresWithinDays != "" {
-		n, err := strconv.Atoi(q.ExpiresWithinDays)
-		if err != nil {
-			n = -1
-		}
-		expires = n
-	}
-
 	limit := 0
 	if q.Limit != "" {
-		n, err := strconv.Atoi(q.Limit)
-		if err == nil {
+		if n, err := strconv.Atoi(q.Limit); err == nil {
 			limit = n
 		}
 	}
-
-	return service.BulkFilter{
-		Status:            q.Status,
-		GroupID:           groupID,
-		Query:             q.Query,
-		HasActiveSub:      hasSub,
-		PlanID:            planID,
-		ExpiresWithinDays: expires,
-		SubState:          q.SubState,
-	}, limit, nil
+	return f, limit, nil
 }
 
 // generateRequest 是提交批量生成任务的请求体。
@@ -285,13 +194,49 @@ func generationJobsFrom(js []service.GenerationJob) generationJobsResponse {
 
 // userProfileResponse 是后台用户风控画像。
 type userProfileResponse struct {
-	Events         []profileEventResponse `json:"events"`
-	IPs            []profileIPResponse    `json:"ips"`
-	Related        []profileUserResponse  `json:"related"`
-	Fetches        []profileFetchResponse `json:"fetches"`
-	FetchSources7d int                    `json:"fetch_sources_7d"`
-	RegisteredIP   string                 `json:"registered_ip"`
-	Risk           string                 `json:"risk"`
+	Events             []profileEventResponse `json:"events"`
+	IPs                []profileIPResponse    `json:"ips"`
+	Related            []profileUserResponse  `json:"related"`
+	Fetches            []profileFetchResponse `json:"fetches"`
+	FetchSources7d     int                    `json:"fetch_sources_7d"`
+	RegisteredIP       string                 `json:"registered_ip"`
+	RegisteredGeo      string                 `json:"registered_geo"`
+	RegisteredOverseas bool                   `json:"registered_overseas"`
+	Risk               string                 `json:"risk"`
+	// Defense 是这些 IP 在节点防御层的现状；没装配时 sources 为空数组、worst 为空串
+	Defense defenseViewResponse `json:"defense"`
+}
+
+// defenseViewResponse 是用户详情里的防御视图（node 侧按 IP 算）。
+// 只有「这个 IP 的防御事实」与计数，不含其他账号的身份。
+type defenseViewResponse struct {
+	Sources []defenseSourceResponse `json:"sources"`
+	Worst   string                  `json:"worst"`
+	Blocked int                     `json:"blocked"`
+}
+
+type defenseSourceResponse struct {
+	Source        string                    `json:"source"`
+	Kind          string                    `json:"kind"`
+	Domestic      bool                      `json:"domestic"`
+	ASN           uint32                    `json:"asn"`
+	ASName        string                    `json:"as_name"`
+	Country       string                    `json:"country"`
+	Confidence    string                    `json:"confidence"`
+	Score         int                       `json:"score"`
+	Band          string                    `json:"band"`
+	Evidence      []defenseEvidenceResponse `json:"evidence"`
+	Blocked       bool                      `json:"blocked"`
+	Level         int                       `json:"level"`
+	RuleExpiresAt *time.Time                `json:"rule_expires_at"`
+	Events        int64                     `json:"events"`
+	LastSeen      *time.Time                `json:"last_seen"`
+}
+
+type defenseEvidenceResponse struct {
+	Code   string `json:"code"`
+	Points int    `json:"points"`
+	Detail string `json:"detail"`
 }
 
 type profileEventResponse struct {
@@ -320,12 +265,14 @@ type profileUserResponse struct {
 }
 
 type profileFetchResponse struct {
-	IP     string    `json:"ip"`
-	UA     string    `json:"ua"`
-	Family string    `json:"family"`
-	Result string    `json:"result"`
-	Format string    `json:"format"`
-	At     time.Time `json:"at"`
+	IP        string    `json:"ip"`
+	RequestID *string   `json:"request_id"`
+	UA        string    `json:"ua"`
+	Family    string    `json:"family"`
+	Result    string    `json:"result"`
+	Format    string    `json:"format"`
+	At        time.Time `json:"at"`
+	Ops       bool      `json:"ops,omitempty"`
 }
 
 // accessLogResponse 是访问明细列表。
@@ -337,6 +284,7 @@ type accessLogResponse struct {
 type accessLogItem struct {
 	Category        string    `json:"category"`
 	Action          string    `json:"action,omitempty"`
+	RequestID       *string   `json:"request_id"`
 	UserID          string    `json:"user_id,omitempty"`
 	UserEmail       string    `json:"user_email,omitempty"`
 	TargetUserID    string    `json:"target_user_id,omitempty"`
@@ -347,6 +295,10 @@ type accessLogItem struct {
 	UserAgent       string    `json:"user_agent,omitempty"`
 	Outcome         string    `json:"outcome,omitempty"`
 	OccurredAt      time.Time `json:"occurred_at"`
+	// Ops 为真是我们自己的运维请求，后台标「运维」
+	Ops bool `json:"ops,omitempty"`
+	// Reason 只有被拦截的行有：防御中心的命中原因代号（ip_deny、datacenter_ip 等）
+	Reason string `json:"reason,omitempty"`
 }
 
 // ipClustersResponse 是同源 IP 聚类列表。
@@ -356,18 +308,20 @@ type ipClustersResponse struct {
 
 // ipClusterResponse 是一个同源 IP 聚类。
 type ipClusterResponse struct {
-	IP          string                 `json:"ip"`
-	Geo         string                 `json:"geo"`
-	NetworkKind string                 `json:"network_kind"`
-	Risk        string                 `json:"risk"`
-	Key         string                 `json:"key"`
-	Accounts    int                    `json:"accounts"`
-	Events      int                    `json:"events"`
-	First       time.Time              `json:"first"`
-	Last        time.Time              `json:"last"`
-	Emails      []string               `json:"emails"`
-	Users       []clusterUserResponse  `json:"users"`
-	Review      *clusterReviewResponse `json:"review"`
+	IP           string                 `json:"ip"`
+	Geo          string                 `json:"geo"`
+	NetworkKind  string                 `json:"network_kind"`
+	Risk         string                 `json:"risk"`
+	Registered   int                    `json:"registered"`
+	SharedEgress bool                   `json:"shared_egress"`
+	Key          string                 `json:"key"`
+	Accounts     int                    `json:"accounts"`
+	Events       int                    `json:"events"`
+	First        time.Time              `json:"first"`
+	Last         time.Time              `json:"last"`
+	Emails       []string               `json:"emails"`
+	Users        []clusterUserResponse  `json:"users"`
+	Review       *clusterReviewResponse `json:"review"`
 }
 
 // clusterUserResponse 是聚类里的一个账号。
@@ -431,13 +385,40 @@ func profileFrom(p service.UserProfile) userProfileResponse {
 	fetches := make([]profileFetchResponse, 0, len(p.Fetches))
 	for _, f := range p.Fetches {
 		fetches = append(fetches, profileFetchResponse{
-			IP: f.IP, UA: f.UserAgent, Family: f.Family, Result: f.Result, Format: f.Format, At: f.At,
+			IP: f.IP, RequestID: f.RequestID, UA: f.UserAgent, Family: f.Family, Result: f.Result, Format: f.Format, At: f.At, Ops: f.Ops,
 		})
 	}
 	return userProfileResponse{
 		Events: events, IPs: ips, Related: related, Fetches: fetches,
-		FetchSources7d: p.FetchSources7d, RegisteredIP: p.RegisteredIP, Risk: p.Risk,
+		FetchSources7d: p.FetchSources7d, RegisteredIP: p.RegisteredIP, RegisteredGeo: p.RegisteredGeo, RegisteredOverseas: p.RegisteredOverseas, Risk: p.Risk,
+		Defense: defenseViewFrom(p.Defense),
 	}
+}
+
+// defenseViewFrom 把 service 的防御视图转成接口形状；sources 永远是数组而不是 null（前端依赖）。
+func defenseViewFrom(v service.DefenseView) defenseViewResponse {
+	out := defenseViewResponse{Sources: make([]defenseSourceResponse, 0, len(v.Sources)), Worst: v.Worst, Blocked: v.Blocked}
+	for _, s := range v.Sources {
+		ev := make([]defenseEvidenceResponse, 0, len(s.Evidence))
+		for _, e := range s.Evidence {
+			ev = append(ev, defenseEvidenceResponse{Code: e.Code, Points: e.Points, Detail: e.Detail})
+		}
+		row := defenseSourceResponse{
+			Source: s.Source, Kind: s.Kind, Domestic: s.Domestic, ASN: s.ASN, ASName: s.ASName, Country: s.Country,
+			Confidence: s.Confidence, Score: s.Score, Band: s.Band, Evidence: ev, Blocked: s.Blocked, Level: s.Level,
+			Events: s.Events,
+		}
+		if s.RuleExpiresAt != nil {
+			exp := s.RuleExpiresAt.UTC()
+			row.RuleExpiresAt = &exp
+		}
+		if s.LastSeen != nil {
+			ls := s.LastSeen.UTC()
+			row.LastSeen = &ls
+		}
+		out.Sources = append(out.Sources, row)
+	}
+	return out
 }
 
 func accessLogFrom(items []service.AccessItem) accessLogResponse {
@@ -452,6 +433,7 @@ func accessItemFrom(it service.AccessItem) accessLogItem {
 	row := accessLogItem{
 		Category:    it.Category,
 		Action:      it.Action,
+		RequestID:   it.RequestID,
 		UserEmail:   it.UserEmail,
 		IP:          it.IP,
 		Geo:         it.Geo,
@@ -459,6 +441,8 @@ func accessItemFrom(it service.AccessItem) accessLogItem {
 		UserAgent:   it.UserAgent,
 		Outcome:     it.Outcome,
 		OccurredAt:  it.At,
+		Ops:         it.Ops,
+		Reason:      it.Reason,
 	}
 	if it.UserID != nil {
 		row.UserID = it.UserID.String()
@@ -497,6 +481,7 @@ func clusterFrom(c service.IPCluster) ipClusterResponse {
 	}
 	return ipClusterResponse{
 		IP: c.IP, Geo: c.Geo, NetworkKind: c.NetworkKind, Risk: c.Risk, Key: c.Key,
+		Registered: c.Registered, SharedEgress: c.SharedEgress,
 		Accounts: c.Accounts, Events: c.Events, First: c.First, Last: c.Last,
 		Emails: emails, Users: users, Review: review,
 	}

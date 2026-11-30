@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { isApiError } from '../core/api'
+import { failureText } from '../core/error-ref'
 import { useRuntime } from '../shell/runtime'
 import { Button, Modal, PasswordInput, useToast } from '../ui'
 import css from './ChangePasswordDialog.module.css'
@@ -55,7 +56,8 @@ function ChangePasswordForm({ onClose }: { onClose: () => void }) {
       if (err.status === 422 || err.status === 400) {
         return setErrors({ current: err.fields.old_password, next: fieldNext ?? (err.status === 400 ? err.message : undefined) })
       }
-      setErrors({ next: err.message })
+      // 落不到字段上的（含 5xx）：服务端原话，5xx 带排障编号
+      setErrors({ next: failureText(err, '修改失败，请稍后重试') })
     }
   }
 

@@ -88,8 +88,21 @@ func (s *rtStore) Queue(context.Context, repo.QueueFilter) ([]repo.TicketRow, in
 	return []repo.TicketRow{}, 0, nil
 }
 
-func (s *rtStore) Messages(context.Context, uuid.UUID, bool) ([]model.Message, error) {
+func (s *rtStore) Messages(context.Context, uuid.UUID) ([]model.Message, error) {
 	return []model.Message{}, nil
+}
+
+func (s *rtStore) MessageRevisionByID(_ context.Context, ticketID, messageID uuid.UUID) (model.Message, repo.MessageRevision, bool, error) {
+	for _, m := range s.msgs {
+		if m.ID == messageID && m.TicketID == ticketID {
+			return *m, repo.MessageRevision{MessageID: m.ID, Body: m.Body, Version: 1}, true, nil
+		}
+	}
+	return model.Message{}, repo.MessageRevision{}, false, nil
+}
+
+func (s *rtStore) UpdateMessageRevision(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string, bool, int) (bool, error) {
+	return false, nil
 }
 
 func (s *rtStore) EscalateOverdue(context.Context, time.Time, int) ([]repo.Escalated, error) {
@@ -115,7 +128,7 @@ func (s *rtStore) DeleteMacro(context.Context, uuid.UUID) (string, bool, error) 
 func (s *rtStore) LastPublicAuthorKind(_ context.Context, ticketID uuid.UUID) (string, bool, error) {
 	for i := len(s.msgs) - 1; i >= 0; i-- {
 		m := s.msgs[i]
-		if m.TicketID == ticketID && !m.InternalNote && m.AuthorKind != AuthorSystem {
+		if m.TicketID == ticketID && m.AuthorKind != AuthorSystem {
 			return m.AuthorKind, true, nil
 		}
 	}
@@ -139,9 +152,7 @@ func newRTService(t *testing.T) (*Service, *rtStore, *rtSpy, uuid.UUID, uuid.UUI
 	user := uuid.New()
 	admin := uuid.New()
 	st := &rtStore{tickets: map[uuid.UUID]model.Ticket{}}
-	admins := &fakeAdmins{admins: map[uuid.UUID]bool{}}
-	admins.add(admin)
-	svc := newService(st, rtTx{}, rtAudit{}, nil, &fakeUsers{contacts: map[uuid.UUID]identitysvc.Contact{}}, admins)
+	svc := newService(st, rtTx{}, rtAudit{}, nil, &fakeUsers{contacts: map[uuid.UUID]identitysvc.Contact{}})
 	svc.UseReplyNotifier(&fakeNotifier{})
 	pub, spy := newRTSpy(t, realtime.ChannelUser(user), realtime.ChannelAdmin(), realtime.ChannelPublic())
 	svc.UseRealtime(pub)
@@ -150,7 +161,7 @@ func newRTService(t *testing.T) (*Service, *rtStore, *rtSpy, uuid.UUID, uuid.UUI
 
 func rtAdminCtx(admin uuid.UUID) context.Context {
 	ctx := authn.With(context.Background(), authn.Principal{
-		UserID: admin, SessionID: "s-admin", Audience: authn.AudienceAdmin, ReauthAt: time.Now(),
+		UserID: admin, SessionID: "s-admin", Audience: authn.AudienceAdmin,
 	})
 	return ctx
 }
@@ -162,7 +173,7 @@ func TestRealtimeCreateTicket(t *testing.T) {
 	chAdmin := realtime.ChannelAdmin()
 
 	tk, err := svc.Create(uctx, CreateInput{
-		Category: "general",
+		Category: "other",
 		Subject:  "测试主题",
 		Body:     createBody("x"),
 	})
@@ -187,7 +198,7 @@ func TestRealtimeUserReply(t *testing.T) {
 	uctx := asUser(context.Background(), user)
 	chUser := realtime.ChannelUser(user)
 
-	tk, err := svc.Create(uctx, CreateInput{Category: "general", Subject: "测试主题", Body: createBody("")})
+	tk, err := svc.Create(uctx, CreateInput{Category: "other", Subject: "测试主题", Body: createBody("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,10 +207,10 @@ func TestRealtimeUserReply(t *testing.T) {
 	spy.expect(t, chUser, realtime.TopicTickets, map[string]any{"table": "ticket_messages", "op": realtime.OpInsert})
 
 	stored := st.tickets[tk.ID]
-	stored.Status = StatusPendingUser
+	stored.Status = StatusResolved
 	st.tickets[tk.ID] = stored
 
-	if err := svc.UserReply(uctx, tk.ID, createBody("reply"), nil); err != nil {
+	if err := svc.UserReply(uctx, tk.ID, createBody("reply"), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	spy.expect(t, chUser, realtime.TopicTickets, map[string]any{
@@ -218,7 +229,7 @@ func TestRealtimeAgentReplyPublic(t *testing.T) {
 	}
 
 	if err := svc.AgentReply(actx, AgentReplyInput{
-		TicketID: tid, Body: createBody("agent"), InternalNote: false,
+		TicketID: tid, Body: createBody("agent"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -229,27 +240,6 @@ func TestRealtimeAgentReplyPublic(t *testing.T) {
 	spy.expect(t, chUser, realtime.TopicTickets, map[string]any{
 		"table": "ticket_messages", "op": realtime.OpInsert,
 	})
-}
-
-func TestRealtimeAgentInternalNote(t *testing.T) {
-	svc, st, spy, user, admin := newRTService(t)
-	actx := rtAdminCtx(admin)
-	chUser := realtime.ChannelUser(user)
-	chAdmin := realtime.ChannelAdmin()
-	tid := uuid.New()
-	st.tickets[tid] = model.Ticket{
-		ID: tid, UserID: user, Status: StatusOpen, TicketNo: "T-TEST", Subject: "测试",
-	}
-
-	if err := svc.AgentReply(actx, AgentReplyInput{
-		TicketID: tid, Body: createBody("note"), InternalNote: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	spy.expect(t, chAdmin, realtime.TopicTickets, map[string]any{
-		"table": "ticket_messages", "op": realtime.OpInsert,
-	})
-	spy.expectNoneOn(t, chUser, 300*time.Millisecond)
 }
 
 func TestRealtimeEscalate(t *testing.T) {
@@ -272,8 +262,40 @@ func TestRealtimeEscalate(t *testing.T) {
 func TestRealtimeFailedWriteDoesNotPublish(t *testing.T) {
 	svc, _, spy, user, _ := newRTService(t)
 	uctx := asUser(context.Background(), user)
-	if err := svc.UserReply(uctx, uuid.New(), createBody("x"), nil); err == nil {
+	if err := svc.UserReply(uctx, uuid.New(), createBody("x"), nil, nil); err == nil {
 		t.Fatal("应返回错误")
 	}
 	spy.expectNone(t, 200*time.Millisecond)
 }
+
+func (s *rtStore) InsertAttachment(context.Context, *model.Attachment, []byte, []byte) error {
+	return nil
+}
+
+func (s *rtStore) RoundCounts(context.Context, uuid.UUID) (int64, int64, error) { return 0, 0, nil }
+
+func (s *rtStore) CountStaged(context.Context, uuid.UUID) (int64, error) { return 0, nil }
+
+func (s *rtStore) AttachToMessage(context.Context, []uuid.UUID, repo.Uploader, uuid.UUID, uuid.UUID, bool) (int64, error) {
+	return 0, nil
+}
+
+func (s *rtStore) TicketAttachments(context.Context, uuid.UUID) ([]model.Attachment, error) {
+	return []model.Attachment{}, nil
+}
+
+func (s *rtStore) AttachmentBlob(context.Context, uuid.UUID, uuid.UUID, *uuid.UUID, bool) (repo.Blob, bool, error) {
+	return repo.Blob{}, false, nil
+}
+
+func (s *rtStore) SweepResolvedBefore(context.Context, time.Time, int) (int64, error) { return 0, nil }
+
+func (s *rtStore) SweepPending(context.Context, time.Time, int) (int64, error) { return 0, nil }
+
+func (s *rtStore) SweepUsers(context.Context, []uuid.UUID, int) (int64, error) { return 0, nil }
+
+func (s *rtStore) AttachmentOwners(context.Context, uuid.UUID, int) ([]uuid.UUID, error) {
+	return nil, nil
+}
+
+func (s *rtStore) BlobBytes(context.Context) (int64, error) { return 0, nil }

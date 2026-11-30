@@ -49,7 +49,7 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult
 			if err != nil {
 				return err
 			}
-			archived, err := s.planArchivedFor(ctx, it)
+			archived, err := s.productArchivedFor(ctx, it)
 			if err != nil {
 				return err
 			}

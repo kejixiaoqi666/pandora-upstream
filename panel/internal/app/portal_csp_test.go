@@ -84,6 +84,41 @@ func TestPortalCaptchaCSP(t *testing.T) {
 	}
 }
 
+// 后台入口页：关人机验证或读设置失败时与不挂选项完全相同（没有 frame-src 'self'，后台没有同源 iframe）；
+// 开了只多出所选那家的来源（后台登录页的人机验证要用）。
+func TestAdminCaptchaCSP(t *testing.T) {
+	adminCSP := func(r captchaProviderReader) string {
+		h := webapp.Handler(fstest.MapFS{"index.html": {Data: []byte(`<!doctype html>`)}},
+			webapp.WithExtraSources(adminCaptchaCSP(r)))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		return rec.Header().Get("Content-Security-Policy")
+	}
+	plainRec := httptest.NewRecorder()
+	webapp.Handler(fstest.MapFS{"index.html": {Data: []byte(`<!doctype html>`)}}).
+		ServeHTTP(plainRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	plain := plainRec.Header().Get("Content-Security-Policy")
+
+	if got := adminCSP(fakeSignup{}); got != plain {
+		t.Fatalf("captcha off:\n got %q\nwant %q", got, plain)
+	}
+	if got := adminCSP(fakeSignup{err: errors.New("db down")}); got != plain {
+		t.Fatalf("settings error must not widen CSP: %q", got)
+	}
+	got := adminCSP(fakeSignup{s: settingssvc.Signup{CaptchaProvider: settingssvc.CaptchaTurnstile}})
+	if !strings.Contains(got, "script-src 'self' https://challenges.cloudflare.com;") || !strings.Contains(got, "frame-src https://challenges.cloudflare.com;") {
+		t.Fatalf("turnstile: %q", got)
+	}
+	got = adminCSP(fakeSignup{s: settingssvc.Signup{CaptchaProvider: settingssvc.CaptchaRecaptchaV3}})
+	if !strings.Contains(got, "script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/;") ||
+		strings.Contains(got, "frame-src 'self'") || strings.Contains(got, "cloudflare") {
+		t.Fatalf("recaptcha: %q", got)
+	}
+}
+
 // 入口页 CSP 读设置的缓存：成功缓存 30 秒、读失败缓存 5 秒；本进程保存了注册设置（gen 变了）立刻重读。
 func TestPortalCSPProviderCache(t *testing.T) {
 	now := time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)

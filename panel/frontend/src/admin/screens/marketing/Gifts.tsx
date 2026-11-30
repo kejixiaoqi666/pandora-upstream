@@ -1,16 +1,21 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Add01Icon } from '@hugeicons-pro/core-stroke-rounded'
+import { failureText } from '../../../core/error-ref'
 import { formatMoney } from '../../../core/format'
 import { navigate } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, ConfirmModal, Empty, FilterTabs, Pager, QueryView, Select, StatStrip, Table, Tag, type TableColumn, useToast } from '../../../ui'
-import { PageActions, Row, RowList } from '../../kit'
+import { BulkAction, BulkBar, EmptyArt, PageActions, Row, RowList } from '../../kit'
+import { runBulk } from '../users/rowActions'
 import { GenerateModal, OneTimeModal, useBatchExport, useCodesReport } from './GenerateCodes'
 import { TemplateModal } from './TemplateDrawer'
 import local from './Gifts.module.css'
 import {
+  CODE_BULK_LABEL,
   CODE_STATUS,
+  codeBulkPlan,
+  type CodeBulkKind,
   TEMPLATE_TYPE_LABEL,
   batchLabel,
   codeFilterQuery,
@@ -115,7 +120,7 @@ function Templates({ onGenerated }: { onGenerated: (result: CodesGenerated) => v
         query={list}
         rows={3}
         isEmpty={(data) => data.length === 0}
-        empty={<Empty title="还没有礼品卡模板" description="点右上角「新建」建第一张。" />}
+        empty={<Empty icon={<EmptyArt module="marketing" />} title="还没有礼品卡模板" description="点右上角「新建」建第一张。" />}
       >
         {(templates) => (
           <Card flush>
@@ -342,15 +347,49 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: CodeStatusFilter; label: string }> 
 function BatchCodes({ batch }: { batch: Batch }) {
   const [offset, setOffset] = useState(0)
   const [status, setStatus] = useState<CodeStatusFilter>('')
-  const [reporting, setReporting] = useState(false)
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const invalidate = useInvalidateMarketing()
   const filter = codeFilterQuery(batch.id, status)
   const codes = useGiftCodes({ ...filter, limit: CODE_PAGE, offset })
-  const report = useCodesReport(() => setReporting(false))
+  // 掩码报表不含明文，直接导出不再确认（第 3 批轻量化）
+  const report = useCodesReport()
+  const pickedRows = (codes.data?.codes ?? []).filter((c) => picked.has(c.id))
+
+  const bulk = async (kind: CodeBulkKind) => {
+    const plan = codeBulkPlan(pickedRows, kind)
+    if (plan.todo.length === 0) return
+    setBusy(true)
+    try {
+      const outcome = await runBulk(
+        plan.todo,
+        async (c) => {
+          await api.post(`v1/gift-cards/codes/${c.id}/toggle`, toggleResponse, { body: { disabled: kind === 'disable' } })
+        },
+        (c) => c.code_masked,
+        (e) => failureText(e, '失败'),
+      )
+      const parts = [`${CODE_BULK_LABEL[kind]}成功 ${outcome.done} 张`]
+      if (plan.skipped.length > 0) parts.push(`跳过 ${plan.skipped.length} 张（状态不符）`)
+      if (outcome.failed.length > 0) parts.push(`失败 ${outcome.failed.length} 张（${outcome.failed[0]!.message}）`)
+      toast(parts.join('，'), outcome.failed.length > 0 ? 'danger' : 'ok')
+      setPicked(new Set())
+      void invalidate()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const total = codes.data?.total ?? 0
   const scope = `批次 ${batchLabel(batch)}${status ? ` · ${CODE_STATUS[status]!.label}` : ''}${codes.data?.total !== undefined ? ` · 共 ${codes.data.total.toLocaleString('zh-CN')} 张` : ''}`
 
   const codeFooter =
-    total > CODE_PAGE ? <Pager inline total={total} limit={CODE_PAGE} offset={offset} onChange={setOffset} /> : <span>共 {total} 张</span>
+    total > CODE_PAGE ? <Pager inline total={total} limit={CODE_PAGE} offset={offset} onChange={(o) => { setOffset(o); setPicked(new Set()) }} /> : <span>共 {total} 张</span>
 
   const codeColumns: readonly TableColumn<GiftCode>[] = [
     {
@@ -394,19 +433,31 @@ function BatchCodes({ batch }: { batch: Batch }) {
             onChange={(e) => {
               setStatus(e.target.value as CodeStatusFilter)
               setOffset(0)
+              setPicked(new Set())
             }}
             options={STATUS_OPTIONS}
           />
           <Button
             size="sm"
             disabled={total === 0}
-            onClick={() => setReporting(true)}
+            busy={report.isPending}
+            title={`按当前筛选（${scope}）导出对账用 CSV：卡码只有掩码`}
+            onClick={() => report.mutate(filter)}
           >
             导出当前筛选
           </Button>
         </>
       }
     >
+      {picked.size > 0 && (
+        <BulkBar count={picked.size} onClear={() => setPicked(new Set())}>
+          {(['disable', 'restore'] as const).map((k) => (
+            <BulkAction key={k} busy={busy} onClick={() => void bulk(k)} disabled={codeBulkPlan(pickedRows, k).todo.length === 0}>
+              批量{CODE_BULK_LABEL[k]}
+            </BulkAction>
+          ))}
+        </BulkBar>
+      )}
       <QueryView
         query={codes}
         isEmpty={(d) => d.codes.length === 0}
@@ -418,19 +469,12 @@ function BatchCodes({ batch }: { batch: Batch }) {
             columns={codeColumns}
             rows={data.codes}
             rowKey={(c) => c.id}
+            selection={{ selected: picked, onChange: (next) => setPicked(next as Set<string>) }}
             footer={codeFooter}
           />
         )}
       </QueryView>
 
-      <ConfirmModal
-        open={reporting}
-        title="导出当前筛选的卡码报表？"
-        body={`按当前筛选（${scope}）导出对账用 CSV：卡码只有掩码，另含状态、模板、批次、有效期、生成时间、兑换人与兑换时间。完整卡码只在生成批次后的那一次导出里提供，这里拿不到明文。`}
-        confirmLabel="导出 CSV"
-        onConfirm={() => report.mutateAsync(filter).catch(() => setReporting(false))}
-        onCancel={() => setReporting(false)}
-      />
     </Card>
   )
 }

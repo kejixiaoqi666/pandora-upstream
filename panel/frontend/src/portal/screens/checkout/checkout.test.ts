@@ -158,8 +158,8 @@ describe('确认页的钱（原型 S7 / S7b / S7c 与最低额）', () => {
 describe('确认页的文字', () => {
   const s4 = sub({ usedGiB: 20, current_period_end: '2026-11-01T12:00:00Z' })
   const naming = makeNaming([s4], undefined)
-  // 订阅套餐的原份只按剩余付费时间算（Go proration.go）：流量两项恒为 0
-  const credit = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 0, traffic_total: 0, ratio_ppm: 800000 }
+  // 不限流量的订阅套餐只看剩余付费时间（Go proration.go）：流量两项为 0
+  const credit = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 0, traffic_total: 0, ratio_ppm: 800000, estimated: false, worth: 0 }
 
   it('换便宜：算式与明细', () => {
     const r = row({
@@ -186,19 +186,60 @@ describe('确认页的文字', () => {
     expect(changeFormula(row({ subtotal: 4500, credit: 2400, total: 2100 }))).toBe('¥45.00 − 原套餐没用完的 ¥24.00 = 今天付 ¥21.00')
   })
 
+  it('换套餐：订阅原份也看流量，本期按少的；按月重置的说本月这段取少、后面按天数', () => {
+    const detail = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 10 * 2 ** 30, traffic_total: 100 * 2 ** 30, ratio_ppm: 100000, estimated: false, worth: 0 }
+    const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 1500, credit: 300, credit_detail: detail, total: 1200, refund: 0, period_end: '2026-11-07T12:00:00Z', previous_end: '2026-11-01T12:00:00Z' })
+    const copyFor = (oldPlan: typeof STD) => confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan, row: r, naming, held: [s4], now: NOW })
+    const cycle = copyFor(STD)
+    expect(cycle.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toBe(
+      '标准版这期付了 ¥30.00。还剩 24/30 天（80%），本期流量还剩 10G/100G（10%），按少的那项算：¥30.00 × 10% = ¥3.00。按下单那一刻算；送的天数和流量不算钱。',
+    )
+    expect(cycle.notes[0]).toMatchObject({ b: '标准版这期没用完的 24 天和剩下的 10G，已经按 ¥3.00 算给你了' })
+    expect(cycle.notes.some((n) => typeof n === 'string' && n.startsWith('你的流量用得比天数快'))).toBe(true)
+    const monthly = copyFor({ ...STD, traffic_reset: 'month' as const })
+    expect(monthly.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toContain("本月流量还剩 10G/100G（10%），本月这段按天数和流量里少的那项算、后面的月份按天数算：")
+    expect(monthly.notes.some((n) => typeof n === 'string' && n.startsWith('你的流量用得比天数快'))).toBe(false)
+  })
+
+  it('换套餐：转过来的套餐说明是估的；抵扣比新价多时说折成了几天、不退钱', () => {
+    const detail = { ...credit, paid: 8208, estimated: true, worth: 8208 }
+    const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 1500, credit: 1500, credit_detail: detail, extend_days: 91, total: 0, refund: 0, period_end: '2027-02-07T12:00:00Z', previous_end: '2026-11-01T12:00:00Z' })
+    const c = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan: STD, row: r, naming, held: [s4], now: NOW })
+    expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toMatch(/^标准版是转过来的、没有付款记录，这期按现在的价钱估为 ¥82\.08。/)
+    expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toMatch(/= ¥82\.08，只抵到基础版的价钱 ¥15\.00。/)
+    expect(c.notes).toContainEqual({ b: '没用完的部分比基础版的价钱还多，多出的折成 91 天', rest: '，加在新到期日的后面，不退钱。' })
+  })
+
+  it('换套餐：转过来的套餐抵扣封顶又折不成天数（换去一次性）时，写明多出的不退', () => {
+    const detail = { ...credit, paid: 8208, estimated: true, worth: 8208 }
+    const r = row({ plan_id: 'once', price_id: 'once1', subtotal: 2000, credit: 2000, credit_detail: detail, extend_days: 0, total: 0, refund: 0 })
+    const c = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'once' }, sub: s4, plan: ONCE, oldPlan: STD, row: r, naming, held: [s4], now: NOW })
+    expect(c.notes).toContainEqual({ b: '没用完的部分比流量版的价钱还多，多出的 ¥62.08 不退', rest: '，也折不成天数。' })
+    expect(c.notes.some((n) => typeof n !== 'string' && n.rest.includes('加在新到期日'))).toBe(false)
+  })
+
+  it('换套餐的流量一句：两边都按月重置说「每月流量」，口径不同不拼成同一句', () => {
+    const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 1500, credit: 2400, credit_detail: credit, total: 0, refund: 900, period_end: '2026-11-07T12:00:00Z', previous_end: '2026-11-01T12:00:00Z' })
+    const monthly = (p: typeof STD) => ({ ...p, traffic_reset: 'month' as const })
+    const callout = (plan: typeof BASIC, oldPlan: typeof STD) =>
+      confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan, oldPlan, row: r, naming, held: [s4], now: NOW }).callout[0]
+    expect(callout(monthly(BASIC), monthly(STD))).toMatch(/每月流量 100G → 50G、设备 /)
+    expect(callout(monthly(BASIC), STD)).toMatch(/流量 每期 100G → 每月 50G、设备 /)
+  })
+
   it('换套餐：一次性原份取天数与流量里少的；永久的只看流量；流量用得快时提醒', () => {
     const once = sub({ id: 'o1', plan_id: 'once', plan_name: '流量版', plan_kind: 'one_time', usedGiB: 60, current_period_end: '2026-10-22T12:00:00Z' })
     const r = (detail: typeof credit, c: number) => row({ plan_id: 'std', price_id: 'std1', subtotal: 3000, credit: c, credit_detail: detail, total: 3000 - c })
     const args = (s: typeof once, rr: ReturnType<typeof row>) =>
       ({ target: { kind: 'change', subId: s.id, planId: 'std' }, sub: s, plan: STD, oldPlan: ONCE, row: rr, naming: makeNaming([s], undefined), held: [s], now: NOW }) as const
-    const half = { paid: 2000, days_left: 15, days_total: 30, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000 }
+    const half = { paid: 2000, days_left: 15, days_total: 30, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, worth: 0 }
     const c = confirmCopy(args(once, r(half, 800)))
     expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toBe(
       '流量版付了 ¥20.00。还剩 15/30 天（50%），流量还剩 40G/100G（40%），按少的那项算：¥20.00 × 40% = ¥8.00。按下单那一刻算；送的天数和流量不算钱。',
     )
     expect(c.notes.some((n) => typeof n === 'string' && n.startsWith('你的流量用得比天数快'))).toBe(true)
     const forever = { ...once, permanent: true, current_period_end: null }
-    const perm = { paid: 2000, days_left: 0, days_total: 0, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000 }
+    const perm = { paid: 2000, days_left: 0, days_total: 0, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, worth: 0 }
     const p = confirmCopy(args(forever, r(perm, 800)))
     expect(p.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toBe(
       '流量版付了 ¥20.00。流量还剩 40G/100G（40%），¥20.00 × 40% = ¥8.00。按下单那一刻算；送的流量不算钱。',

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -34,6 +33,7 @@ import (
 type fakeUsers struct {
 	mu       sync.Mutex
 	contacts map[uuid.UUID]identitysvc.Contact
+	deleted  []uuid.UUID
 }
 
 func (f *fakeUsers) Contacts(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]identitysvc.Contact, error) {
@@ -67,34 +67,6 @@ func (f *fakeUsers) IDsByEmail(_ context.Context, q string, limit int) ([]uuid.U
 func (f *fakeUsers) set(id uuid.UUID, email string, displayName *string) {
 	f.mu.Lock()
 	f.contacts[id] = identitysvc.Contact{Email: email, DisplayName: displayName}
-	f.mu.Unlock()
-}
-
-// fakeAdmins 代替 auth 管理员名单。
-type fakeAdmins struct {
-	mu     sync.Mutex
-	admins map[uuid.UUID]bool
-}
-
-func (f *fakeAdmins) ActiveAdminIDs(_ context.Context) ([]uuid.UUID, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := make([]uuid.UUID, 0, len(f.admins))
-	for id := range f.admins {
-		out = append(out, id)
-	}
-	return out, nil
-}
-
-func (f *fakeAdmins) IsActiveAdmin(_ context.Context, userID uuid.UUID) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.admins[userID], nil
-}
-
-func (f *fakeAdmins) add(id uuid.UUID) {
-	f.mu.Lock()
-	f.admins[id] = true
 	f.mu.Unlock()
 }
 
@@ -151,18 +123,32 @@ func (f *fakeNotifier) TicketReplied(_ context.Context, n ReplyNotice) error {
 type env struct {
 	svc      *Service
 	users    *fakeUsers
-	admins   *fakeAdmins
 	orders   *fakeOrders
 	plans    *fakePlans
 	notifier *fakeNotifier
+	audit    *auditsvc.Service
 	row      func(ctx context.Context, q string, args ...any) *sql.Row
 	exec     func(ctx context.Context, q string, args ...any) error
 }
 
 func newEnv(t *testing.T) (*env, context.Context) {
 	t.Helper()
+	return buildEnv(t, false)
+}
+
+// newCommittedEnv 同 newEnv，但不包事务：写下的数据真提交（并发用例用；各用例用自己新建的用户，互不干扰）。
+func newCommittedEnv(t *testing.T) (*env, context.Context) {
+	t.Helper()
+	return buildEnv(t, true)
+}
+
+func buildEnv(t *testing.T, committed bool) (*env, context.Context) {
+	t.Helper()
 	d := testkit.DB(t)
-	ctx := testkit.TxCtx(t, d)
+	ctx := context.Background()
+	if !committed {
+		ctx = testkit.TxCtx(t, d)
+	}
 	ctx = reqid.With(ctx, reqid.New())
 	ctx = reqmeta.With(ctx, reqmeta.Meta{IP: "203.0.113.50", UserAgent: "support-pg-test/1.0"})
 
@@ -177,7 +163,6 @@ func newEnv(t *testing.T) (*env, context.Context) {
 	txm := tx.NewManager(d)
 	idemSvc := idemsvc.New(idemrepo.New(d), txm)
 	users := &fakeUsers{contacts: map[uuid.UUID]identitysvc.Contact{}}
-	admins := &fakeAdmins{admins: map[uuid.UUID]bool{}}
 	orders := &fakeOrders{orders: map[uuid.UUID]struct {
 		owner uuid.UUID
 		no    string
@@ -185,7 +170,7 @@ func newEnv(t *testing.T) (*env, context.Context) {
 	plans := &fakePlans{plans: map[uuid.UUID]string{}}
 	notifier := &fakeNotifier{}
 
-	svc := New(repo.New(d), txm, auditSvc, idemSvc, users, admins)
+	svc := New(repo.New(d), txm, auditSvc, idemSvc, users)
 	svc.UseOrders(orders)
 	svc.UsePlanNames(plans)
 	svc.UseReplyNotifier(notifier)
@@ -193,10 +178,10 @@ func newEnv(t *testing.T) (*env, context.Context) {
 	e := &env{
 		svc:      svc,
 		users:    users,
-		admins:   admins,
 		orders:   orders,
 		plans:    plans,
 		notifier: notifier,
+		audit:    auditSvc,
 		row: func(ctx context.Context, q string, args ...any) *sql.Row {
 			return d.Conn(ctx).Raw(q, args...).Row()
 		},
@@ -236,9 +221,7 @@ func (e *env) mkUser(t *testing.T, ctx context.Context, displayName *string) uui
 
 func (e *env) mkAdmin(t *testing.T, ctx context.Context, displayName *string) uuid.UUID {
 	t.Helper()
-	id := e.mkUser(t, ctx, displayName)
-	e.admins.add(id)
-	return id
+	return e.mkUser(t, ctx, displayName)
 }
 
 func asUser(ctx context.Context, user uuid.UUID) context.Context {
@@ -248,7 +231,7 @@ func asUser(ctx context.Context, user uuid.UUID) context.Context {
 
 func (e *env) asAdmin(ctx context.Context, admin uuid.UUID) context.Context {
 	ctx = authn.With(ctx, authn.Principal{
-		UserID: admin, SessionID: "s-admin", Audience: authn.AudienceAdmin, ReauthAt: time.Now(),
+		UserID: admin, SessionID: "s-admin", Audience: authn.AudienceAdmin,
 	})
 	return reqid.With(ctx, reqid.New())
 }
@@ -256,4 +239,10 @@ func (e *env) asAdmin(ctx context.Context, admin uuid.UUID) context.Context {
 // createBody 生成满足建单最小字数的正文（≥10 字）。
 func createBody(extra string) string {
 	return "一二三四五六七八九十" + extra
+}
+
+func (f *fakeUsers) DeletedUserIDs(context.Context, []uuid.UUID) ([]uuid.UUID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.deleted, nil
 }

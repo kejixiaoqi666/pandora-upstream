@@ -32,9 +32,9 @@ func New(svc Service) *Handler { return &Handler{svc: svc} }
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/coupons", k.RequireAuth, h.listCoupons)
 	v1.GET("/coupons/:id/redemptions", k.RequireAuth, h.couponRedemptions)
-	v1.POST("/coupons", k.RequireAuth, k.RecentReauth, h.createCoupon)
-	v1.POST("/coupons/batch", k.RequireAuth, k.RecentReauth, k.Idempotency("coupon_batch_generate"), h.generateCoupons)
-	v1.POST("/coupons/:id/status", k.RequireAuth, k.RecentReauth, h.setCouponStatus)
+	v1.POST("/coupons", k.RequireAuth, h.createCoupon)
+	v1.POST("/coupons/batch", k.RequireAuth, k.Idempotency("coupon_batch_generate"), h.generateCoupons)
+	v1.POST("/coupons/:id/status", k.RequireAuth, h.setCouponStatus)
 }
 
 // RegisterPublic 门户不挂优惠券接口（报价走 order 的 v1/me/checkout/quote）。

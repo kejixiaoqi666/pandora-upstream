@@ -27,7 +27,7 @@ func TestRenderLeavesCachedNodesUntouched(t *testing.T) {
 
 	allFormats := []Format{
 		FormatClash, FormatClashPremium, FormatStash, FormatSingbox, FormatLoon,
-		FormatSurfboard, FormatSIP008, FormatShadowrocket, FormatURI,
+		FormatSurfboard, FormatSurge, FormatQuantumultX, FormatSIP008, FormatShadowrocket, FormatURI,
 	}
 
 	preprocessStatus := Status{

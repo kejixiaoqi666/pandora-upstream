@@ -56,9 +56,8 @@ export function ComponentsDemo() {
   const [notify, setNotify] = useState(true)
   const [selected, setSelected] = useState<Set<Key>>(() => new Set(['jp']))
   const [tableState, setTableState] = useState<'data' | 'loading' | 'empty'>('data')
-  const [modal, setModal] = useState<null | 'plain' | 'confirm' | 'reauth'>(null)
+  const [modal, setModal] = useState<null | 'plain' | 'confirm'>(null)
   const [drawer, setDrawer] = useState(false)
-  const [password, setPassword] = useState('')
 
   const columns: TableColumn<NodeRow>[] = [
     { key: 'name', header: '节点', render: (r) => r.name, mono: true },
@@ -167,7 +166,7 @@ export function ComponentsDemo() {
             <div className={`num ${css.bigNumber}`}>¥128.00</div>
             <a href="#top">充值 →</a>
           </Card>
-          <Card title="节点池" extra={<Button size="xs">编辑</Button>}>
+          <Card title="权限组" extra={<Button size="xs">编辑</Button>}>
             <div className={css.muted}>香港 · 4 个节点 · 绑定 标准版、专业版</div>
           </Card>
         </div>
@@ -218,7 +217,6 @@ export function ComponentsDemo() {
         <Button variant="danger" onClick={() => setModal('confirm')}>
           危险确认
         </Button>
-        <Button onClick={() => setModal('reauth')}>重新验证身份</Button>
         <Button onClick={() => setDrawer(true)}>打开抽屉</Button>
         <span className={css.muted}>窄于 640 时弹窗变成底部抽屉</span>
       </Row>
@@ -291,27 +289,6 @@ export function ComponentsDemo() {
         onCancel={() => setModal(null)}
         onConfirm={() => new Promise<void>((resolve) => setTimeout(resolve, 800)).then(() => setModal(null))}
       />
-      <Modal
-        open={modal === 'reauth'}
-        onClose={() => setModal(null)}
-        eyebrow="敏感操作 · 需要重新认证"
-        title="发布配置到全部节点"
-        actions={
-          <>
-            <Button size="dialog" onClick={() => setModal(null)}>
-              取消
-            </Button>
-            <Button size="dialog" variant="primary" disabled={!password} onClick={() => setModal(null)}>
-              验证并发布
-            </Button>
-          </>
-        }
-      >
-        <div className={css.demoStack}>
-          <span>在线节点会在下次拉取时应用新配置。</span>
-          <Input label="当前登录密码" type="password" data-autofocus value={password} onChange={(e) => setPassword(e.target.value)} />
-        </div>
-      </Modal>
       <Drawer
         open={drawer}
         onClose={() => setDrawer(false)}

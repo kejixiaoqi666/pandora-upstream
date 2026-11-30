@@ -172,3 +172,37 @@ func (h *Handler) putPaymentSettings(c *gin.Context) {
 		SiteURL:       st.SiteURL,
 	})
 }
+
+// reorderProviders 调整渠道显示顺序（收银台与后台列表同序）。
+func (h *Handler) reorderProviders(c *gin.Context) {
+	var req reorderProvidersRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.ReorderProviders(c.Request.Context(), req.Codes); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, toggleProviderResponse{OK: true})
+}
+
+// markLateRefunded 把挂账案标记为渠道已原路退款：冲销挂账分录，不转入余额。
+func (h *Handler) markLateRefunded(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	var req applyLatePaymentRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	txnID, err := h.svc.MarkLateRefunded(c.Request.Context(), id, req.Reason)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, applyLatePaymentResponse{LedgerTxnID: txnID.String()})
+}

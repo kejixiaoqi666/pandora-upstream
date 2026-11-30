@@ -50,22 +50,29 @@ func (r *Repo) SubscriptionsByIDs(ctx context.Context, ids []uuid.UUID) ([]model
 	return out, mapErr(err)
 }
 
-// SubscriptionsByUsers 批量读一组用户的全部订阅，按用户、创建时间倒序。
+// SubscriptionsByUsers 批量读一组用户自己用的订阅（不含分销订阅），按用户、创建时间倒序。
 func (r *Repo) SubscriptionsByUsers(ctx context.Context, userIDs []uuid.UUID) ([]model.Subscription, error) {
 	if len(userIDs) == 0 {
 		return []model.Subscription{}, nil
 	}
 	var out []model.Subscription
-	err := r.d.Conn(ctx).Where("user_id IN ?", userIDs).
+	err := r.d.Conn(ctx).Where("user_id IN ? AND NOT reseller", userIDs).
 		Order("user_id, created_at DESC, id DESC").Find(&out).Error
 	return out, mapErr(err)
 }
 
-// SubscriptionsByUserPlan 读一个用户在某个套餐下的全部订阅，创建时间倒序。
+// SubscriptionsByUserPlan 读一个用户在某个套餐下自己用的订阅（不含分销订阅），创建时间倒序。
 func (r *Repo) SubscriptionsByUserPlan(ctx context.Context, userID, planID uuid.UUID) ([]model.Subscription, error) {
 	var out []model.Subscription
-	err := r.d.Conn(ctx).Where("user_id = ? AND plan_id = ?", userID, planID).
+	err := r.d.Conn(ctx).Where("user_id = ? AND plan_id = ? AND NOT reseller", userID, planID).
 		Order("created_at DESC, id DESC").Find(&out).Error
+	return out, mapErr(err)
+}
+
+// AllSubscriptionIDsByUser 读一个用户名下的全部订阅 id（含分销订阅），按 id 升序（注销账号时按这个顺序锁，防死锁）。
+func (r *Repo) AllSubscriptionIDsByUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	var out []uuid.UUID
+	err := r.d.Conn(ctx).Model(&model.Subscription{}).Where("user_id = ?", userID).Order("id").Pluck("id", &out).Error
 	return out, mapErr(err)
 }
 
@@ -174,6 +181,36 @@ func (r *Repo) PeriodOrderIDsBySubscriptions(ctx context.Context, subIDs []uuid.
 			return nil, mapErr(err)
 		}
 		out[subID] = append(out[subID], orderID)
+	}
+	return out, mapErr(rows.Err())
+}
+
+// ImportedSubscriptions 批量判断订阅本周期是不是从旧站迁入的：最近一次让周期重新起算的事件是带 import 标记的开通。
+// 迁入后换过套餐、过期续回（周期已按本站订单重起）的不算。没有事件的订阅不在结果里。
+func (r *Repo) ImportedSubscriptions(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := make(map[uuid.UUID]bool, len(subIDs))
+	if len(subIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.d.Conn(ctx).Raw(`
+		SELECT DISTINCT ON (subscription_id) subscription_id,
+		       (event_type = 'activated' AND payload->>'import' IS NOT NULL)
+		  FROM subscription_events
+		 WHERE subscription_id IN ?
+		   AND (event_type IN ('activated', 'plan_changed')
+		        OR (event_type IN ('renewed', 'extended') AND payload->>'restart' = 'true'))
+		 ORDER BY subscription_id, id DESC`, subIDs).Rows()
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var subID uuid.UUID
+		var imported bool
+		if err := rows.Scan(&subID, &imported); err != nil {
+			return nil, mapErr(err)
+		}
+		out[subID] = imported
 	}
 	return out, mapErr(rows.Err())
 }

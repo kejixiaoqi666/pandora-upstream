@@ -153,3 +153,23 @@ type TelegramTicketMessage struct {
 
 // TableName 固定表名。
 func (TelegramTicketMessage) TableName() string { return "telegram_ticket_messages" }
+
+// AdminAlert 对应 admin_alerts 的一行：后台告警中心的一条告警，同一去重键再触发只加 Hits、刷新 LastAt。
+type AdminAlert struct {
+	ID       uuid.UUID  `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	Source   string     `gorm:"column:source"`
+	Severity string     `gorm:"column:severity"`
+	DedupKey string     `gorm:"column:dedup_key"`
+	Title    string     `gorm:"column:title"`
+	Server   string     `gorm:"column:server"`
+	Detail   string     `gorm:"column:detail"`
+	Advice   string     `gorm:"column:advice"`
+	Trace    string     `gorm:"column:trace"`
+	Hits     int        `gorm:"column:hits"`
+	FirstAt  time.Time  `gorm:"column:first_at"`
+	LastAt   time.Time  `gorm:"column:last_at"`
+	AckedAt  *time.Time `gorm:"column:acked_at"`
+}
+
+// TableName 固定表名。
+func (AdminAlert) TableName() string { return "admin_alerts" }

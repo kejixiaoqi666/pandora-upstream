@@ -1,0 +1,221 @@
+import type { Json, MockContext, MockModule } from '../types.ts'
+import { recordAdminAudit } from './security.ts'
+import { userStore } from './users.ts'
+
+// ---------------------------------------------------------------------------
+// 后台「分销」（镜像 reseller/handler 的 RegisterAdmin 与 settings 的 v1/settings/reseller）：
+// GET /v1/reseller/applications、POST …/:id/approve|reject（204）、GET /v1/resellers、PATCH /v1/resellers/:id（204）、
+// GET|POST /v1/settings/reseller（整份写，缺字段 422「必填」）。都只要登录，没有幂等。校验文案照 Go。
+// 门户「分销中心」在另一个进程（dev/mock/portal/reseller.ts），两边状态不互通。
+// ---------------------------------------------------------------------------
+
+interface App {
+  id: string
+  user_id: string
+  contact: string
+  channel: string
+  expected_volume: string
+  status: 'pending' | 'approved' | 'rejected'
+  reject_reason: string
+  created_at: string
+  reviewed_at: string | null
+}
+interface Member {
+  user_id: string
+  status: 'active' | 'suspended'
+  brand_name: string
+  note: string
+  /** 专属折扣（万分比）；null = 跟统一折扣（同 Go 00150） */
+  discount_bp: number | null
+  approved_at: string
+}
+
+const DISCOUNT_BP_MAX = 9000
+const DAILY_LIMIT_MAX = 2000
+
+const dayAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString()
+const u = (i: number) => userStore[i]!
+
+// 种子：两条待审、一条已驳回、两位分销商（一位暂停）
+/** 待审申请数：仪表盘待办与侧栏角标同一份数据（单向 import，本文件不 import dash.ts） */
+export function pendingApplicationCount(): number {
+  return apps.filter((a) => a.status === 'pending').length
+}
+
+const apps: App[] = [
+  { id: 'ae5e0000-0000-4000-8000-000000000001', user_id: u(3).id, contact: 'Telegram @demo_seller', channel: '自己的发卡网，主要卖给游戏玩家\n也在两个群里卖', expected_volume: '每月 300 份左右', status: 'pending', reject_reason: '', created_at: dayAgo(0.2), reviewed_at: null },
+  { id: 'ae5e0000-0000-4000-8000-000000000002', user_id: u(8).id, contact: 'seller-b@example.com', channel: '', expected_volume: '', status: 'pending', reject_reason: '', created_at: dayAgo(1), reviewed_at: null },
+  { id: 'ae5e0000-0000-4000-8000-000000000003', user_id: u(12).id, contact: 'QQ 10001', channel: '闲鱼', expected_volume: '50', status: 'rejected', reject_reason: '渠道说明太少，补充后再申请', created_at: dayAgo(6), reviewed_at: dayAgo(5) },
+  { id: 'ae5e0000-0000-4000-8000-000000000004', user_id: u(5).id, contact: 'Telegram @star_shop', channel: '独角数卡店铺', expected_volume: '每天 50 份', status: 'approved', reject_reason: '', created_at: dayAgo(20), reviewed_at: dayAgo(19) },
+  { id: 'ae5e0000-0000-4000-8000-000000000005', user_id: u(9).id, contact: 'Telegram @old_shop', channel: '异次元发卡', expected_volume: '每天 20 份', status: 'approved', reject_reason: '', created_at: dayAgo(40), reviewed_at: dayAgo(39) },
+]
+let members: Member[] = [
+  { user_id: u(5).id, status: 'active', brand_name: '星河加速', note: '月结，渠道稳定', discount_bp: 3000, approved_at: dayAgo(19) },
+  { user_id: u(9).id, status: 'suspended', brand_name: '', note: '客户投诉多，先暂停', discount_bp: null, approved_at: dayAgo(39) },
+]
+const settings = { enabled: true, discount_bp: 2000, daily_limit: 200 }
+
+const emailOf = (id: string) => userStore.find((x) => x.id === id)?.email ?? ''
+const runeLen = (s: string) => [...s].length
+const hasControl = (s: string, allowNewline = false) => [...s].some((c) => (c.charCodeAt(0) < 0x20 && !(allowNewline && c === '\n')) || c.charCodeAt(0) === 0x7f)
+
+/** pagination.Parse 的假实现：非法 422，超上限截到上限 */
+function page(ctx: MockContext): { limit: number; offset: number } | null {
+  const l = ctx.query.get('limit')
+  const o = ctx.query.get('offset')
+  const limit = l === null ? 20 : Number(l)
+  const offset = o === null ? 0 : Number(o)
+  if (!Number.isInteger(limit) || limit < 1 || !Number.isInteger(offset) || offset < 0) {
+    ctx.fail(422, 'validation_failed', '请求参数校验未通过', { limit: '分页参数不正确' })
+    return null
+  }
+  return { limit: Math.min(limit, 100), offset }
+}
+
+function strictBody(ctx: MockContext, body: Json | null, allowed: readonly string[]): body is Json {
+  if (!body || Object.keys(body).some((k) => !allowed.includes(k))) {
+    ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
+    return false
+  }
+  return true
+}
+
+function lockPending(ctx: MockContext): App | null {
+  const a = apps.find((x) => x.id === ctx.params.id)
+  if (!a) {
+    ctx.fail(404, 'not_found', '资源不存在或无权访问')
+    return null
+  }
+  if (a.status !== 'pending') {
+    ctx.fail(409, 'conflict', '这条申请已经审核过了')
+    return null
+  }
+  return a
+}
+
+export const reseller: MockModule = {
+  routes: {
+    'GET /v1/reseller/applications': (ctx) => {
+      const status = ctx.query.get('status') ?? ''
+      if (!['', 'pending', 'approved', 'rejected'].includes(status)) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { status: '状态只能是 pending、approved、rejected' })
+      }
+      const p = page(ctx)
+      if (!p) return
+      const rows = apps.filter((a) => !status || a.status === status).sort((a, b) => b.created_at.localeCompare(a.created_at))
+      ctx.send(200, {
+        items: rows.slice(p.offset, p.offset + p.limit).map((a) => ({ ...a, email: emailOf(a.user_id) })),
+        total: rows.length,
+        pending: apps.filter((a) => a.status === 'pending').length,
+      })
+    },
+    'POST /v1/reseller/applications/:id/approve': (ctx) => {
+      const a = lockPending(ctx)
+      if (!a) return
+      const now = new Date().toISOString()
+      a.status = 'approved'
+      a.reviewed_at = now
+      const m = members.find((x) => x.user_id === a.user_id)
+      // 同 Go 的 UpsertReseller：以前做过分销商的恢复成 active
+      if (m) Object.assign(m, { status: 'active', approved_at: now })
+      else members = [{ user_id: a.user_id, status: 'active', brand_name: '', note: '', discount_bp: null, approved_at: now }, ...members]
+      recordAdminAudit(ctx, { action: 'reseller.approved', resource_type: 'reseller_application', resource_id: a.id })
+      ctx.send(204)
+    },
+    'POST /v1/reseller/applications/:id/reject': async (ctx) => {
+      const body = await ctx.body()
+      if (!strictBody(ctx, body, ['reason'])) return
+      if (body.reason !== undefined && typeof body.reason !== 'string') return ctx.fail(400, 'bad_request', '字段 "reason" 类型不正确')
+      const reason = String(body.reason ?? '').trim()
+      if (runeLen(reason) > 200 || hasControl(reason, true)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '原因最多 200 个字' })
+      const a = lockPending(ctx)
+      if (!a) return
+      a.status = 'rejected'
+      a.reject_reason = reason
+      a.reviewed_at = new Date().toISOString()
+      recordAdminAudit(ctx, { action: 'reseller.rejected', resource_type: 'reseller_application', resource_id: a.id, reason })
+      ctx.send(204)
+    },
+    'GET /v1/reseller/subscription-lookup': (ctx) => {
+      const id = '00000000-0000-4000-8000-00000abc1234'
+      const q = ctx.query.get('q')?.trim().toLowerCase()
+      ctx.send(200, members[0] && (q === id || q === id.slice(-8)) ? [{ id, owner: members[0].user_id, plan: '月付套餐', label: '山茶' }] : [])
+    },
+    'GET /v1/resellers': (ctx) => {
+      const status = ctx.query.get('status') ?? ''
+      if (!['', 'active', 'suspended'].includes(status)) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { status: '状态只能是 active、suspended' })
+      }
+      const p = page(ctx)
+      if (!p) return
+      const rows = members.filter((m) => !status || m.status === status).sort((a, b) => b.approved_at.localeCompare(a.approved_at))
+      ctx.send(200, { items: rows.slice(p.offset, p.offset + p.limit).map((m) => ({ ...m, email: emailOf(m.user_id) })), total: rows.length })
+    },
+    'PATCH /v1/resellers/:id': async (ctx) => {
+      const body = await ctx.body()
+      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp'])) return
+      // discount_bp：不传不改、null 改回统一折扣、整数是专属折扣（同 Go 的 updateResellerRequest）
+      const hasDiscount = Object.prototype.hasOwnProperty.call(body, 'discount_bp')
+      const discount = body.discount_bp
+      if (hasDiscount && discount !== null && (typeof discount !== 'number' || !Number.isInteger(discount))) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { discount_bp: '折扣要填整数（万分比）或留空跟统一折扣' })
+      }
+      for (const k of ['status', 'note'] as const) {
+        if (body[k] !== undefined && body[k] !== null && typeof body[k] !== 'string') return ctx.fail(400, 'bad_request', `字段 "${k}" 类型不正确`)
+      }
+      const status = typeof body.status === 'string' ? body.status : undefined
+      if (status !== undefined && status !== 'active' && status !== 'suspended') {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { status: '状态只能是 active、suspended' })
+      }
+      const note = typeof body.note === 'string' ? body.note.trim() : undefined
+      if (note !== undefined && (runeLen(note) > 200 || hasControl(note, true))) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { note: '备注最多 200 个字' })
+      }
+      if (hasDiscount && typeof discount === 'number' && (discount < 0 || discount > DISCOUNT_BP_MAX)) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { discount_bp: '折扣要在 0 到 90% 之间' })
+      }
+      const m = members.find((x) => x.user_id === ctx.params.id)
+      if (!m) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      // 同值不写、不审计（同 Go）
+      if (hasDiscount && (discount ?? null) !== m.discount_bp) {
+        m.discount_bp = (discount as number | null) ?? null
+        recordAdminAudit(ctx, { action: 'reseller.discount_changed', resource_type: 'user', resource_id: m.user_id })
+      }
+      if (status !== undefined && status !== m.status) {
+        m.status = status
+        recordAdminAudit(ctx, { action: 'reseller.status_changed', resource_type: 'user', resource_id: m.user_id })
+      }
+      if (note !== undefined && note !== m.note) {
+        m.note = note
+        recordAdminAudit(ctx, { action: 'reseller.note_changed', resource_type: 'user', resource_id: m.user_id })
+      }
+      ctx.send(204)
+    },
+    'GET /v1/settings/reseller': (ctx) => {
+      ctx.send(200, { ...settings })
+    },
+    'POST /v1/settings/reseller': async (ctx) => {
+      const body = await ctx.body()
+      if (!strictBody(ctx, body, ['enabled', 'discount_bp', 'daily_limit'])) return
+      if (body.enabled !== undefined && body.enabled !== null && typeof body.enabled !== 'boolean') return ctx.fail(400, 'bad_request', '字段 "enabled" 类型不正确')
+      for (const k of ['discount_bp', 'daily_limit'] as const) {
+        const v = body[k]
+        if (v !== undefined && v !== null && (typeof v !== 'number' || !Number.isInteger(v))) return ctx.fail(400, 'bad_request', `字段 "${k}" 类型不正确`)
+      }
+      const fields: Record<string, string> = {}
+      for (const k of ['enabled', 'discount_bp', 'daily_limit'] as const) if (body[k] === undefined || body[k] === null) fields[k] = '必填'
+      if (Object.keys(fields).length) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
+      const bp = body.discount_bp as number
+      const limit = body.daily_limit as number
+      if (bp < 0 || bp > DISCOUNT_BP_MAX) fields.discount_bp = `折扣要在 0 到 ${DISCOUNT_BP_MAX / 100}% 之间`
+      if (limit < 1 || limit > DAILY_LIMIT_MAX) fields.daily_limit = `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间`
+      if (Object.keys(fields).length) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
+      const next = { enabled: body.enabled as boolean, discount_bp: bp, daily_limit: limit }
+      if (JSON.stringify(next) !== JSON.stringify(settings)) {
+        Object.assign(settings, next)
+        recordAdminAudit(ctx, { action: 'settings.reseller_updated', resource_type: null, resource_id: null })
+      }
+      ctx.send(200, { ...settings })
+    },
+  },
+}

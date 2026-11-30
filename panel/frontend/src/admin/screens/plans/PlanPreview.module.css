@@ -1,0 +1,82 @@
+/* 用户端卡片的文字版预览 */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.titleEmpty {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.tag {
+  padding: 1px 8px;
+  border-radius: var(--radius-tag);
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 12px;
+}
+
+.desc {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.headline {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.cycles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.cycle {
+  padding: 1px 8px;
+  border-radius: var(--radius-tag);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.facts li::before {
+  content: '✓';
+  margin-right: 8px;
+  color: var(--ok);
+}

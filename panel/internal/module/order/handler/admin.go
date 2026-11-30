@@ -12,7 +12,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/pagination"
 )
 
-// adminOrders 后台订单列表：q 搜订单号或用户邮箱，status 逗号分隔，user_id、from、to 可选。
+// adminOrders 后台订单列表：q 搜订单号或用户邮箱，status、kind 逗号分隔，sort（created 缺省 / amount）与 dir（asc，缺省降序），user_id、from、to 可选。
 func (h *Handler) adminOrders(c *gin.Context) {
 	limit, offset, err := pagination.Parse(c, adminListDefault, listMax)
 	if err != nil {
@@ -20,12 +20,15 @@ func (h *Handler) adminOrders(c *gin.Context) {
 		return
 	}
 	q := c.Query("q")
-	if err := rejectNUL(map[string]string{"q": q, "status": c.Query("status")}); err != nil {
+	if err := rejectNUL(map[string]string{"q": q, "status": c.Query("status"), "kind": c.Query("kind")}); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	f := service.ListFilter{
 		Statuses: splitStatuses(c.Query("status")),
+		Kinds:    splitStatuses(c.Query("kind")),
+		Sort:     strings.TrimSpace(c.Query("sort")),
+		Asc:      c.Query("dir") == "asc",
 		Q:        strings.TrimSpace(q),
 		Limit:    limit,
 		Offset:   offset,

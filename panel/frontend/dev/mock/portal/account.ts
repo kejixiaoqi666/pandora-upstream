@@ -143,6 +143,11 @@ function settleTelegram(state: AccountState) {
   }
 }
 
+/** 种子里的「其他设备」（只在假后端里有的演示行）：开启两步验证时与真会话一起吊销（mock-api.ts） */
+export function dropSeededDevices(userId: string) {
+  stateOf(userId).others = []
+}
+
 export const account: MockModule = {
   routes: {
     'POST /v1/me/quick-login': (ctx) => {

@@ -1,8 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { href } from '../../../core/router'
+import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, Checkbox, ConfirmModal, Empty, FilterTabs, Modal, QueryView, Tag, TextArea, useToast } from '../../../ui'
+import { Button, Checkbox, ConfirmModal, Empty, FilterTabs, Modal, QueryView, Segmented, Tag, TextArea, useToast } from '../../../ui'
+import { IpLink } from '../../kit'
+import { OverseasView } from './OverseasView'
+import { RingsView } from './RingsView'
 import {
   clusterPlace,
   clusterViews,
@@ -33,8 +36,42 @@ const EMPTY_TEXT: Record<ClusterView, string> = {
   all: '近 90 天没有两个以上账号共用同一个出口 IP。',
 }
 
+const CLUSTERS_PAGE = 20
+/** 每张卡先列几个成员，多的点开再看 */
+const MEMBERS_SHOWN = 3
+
+/** 风控页的几种看法（地址 ?lens=，11-10 第 3 批）：同源 IP 聚类（缺省）、关联团伙、境外注册 */
+const LENSES = [
+  { value: 'ip', label: '同源 IP' },
+  { value: 'rings', label: '关联团伙' },
+  { value: 'overseas', label: '境外注册' },
+] as const
+type Lens = (typeof LENSES)[number]['value']
+
+function lensOf(query: URLSearchParams): Lens {
+  const raw = query.get('lens')
+  return LENSES.some((l) => l.value === raw) ? (raw as Lens) : 'ip'
+}
+
 export function RiskTab() {
-  const [view, setView] = useState<ClusterView>('open')
+  const lens = lensOf(useHashLocation().query)
+  const pickLens = (l: Lens) => navigate('/security/todo/risk', { replace: true, query: { lens: l === 'ip' ? undefined : l } })
+  return (
+    <div className={sec.stack}>
+      <Segmented label="风控看法" options={LENSES} value={lens} onChange={pickLens} />
+      {lens === 'overseas' ? <OverseasView /> : lens === 'rings' ? <RingsView /> : <ClusterLens />}
+    </div>
+  )
+}
+
+function ClusterLens() {
+  const [view, setViewState] = useState<ClusterView>('open')
+  // 一次画 CLUSTERS_PAGE 张卡，换段从头数（2026-11-09 第 2 批：全展开时整页八千多像素）
+  const [limit, setLimit] = useState(CLUSTERS_PAGE)
+  const setView = (v: ClusterView) => {
+    setViewState(v)
+    setLimit(CLUSTERS_PAGE)
+  }
   // 三段筛选：open 来自默认列表，done / all 来自 include_reviewed=1 的列表；两个查询同时发
   const open = useClusters(false)
   const full = useClusters(true)
@@ -56,7 +93,7 @@ export function RiskTab() {
       <div className={sec.toolbar}>
         <FilterTabs label="按处置状态筛选" items={items} value={view} onChange={setView} />
         <span className={sec.spacer} />
-        <a className={sec.traceLink} href={href('/security/trace', { view: 'accounts' })}>
+        <a className={sec.traceLink} href={href('/security/logs/ranking', { view: 'accounts' })}>
           按账号看：溯源总览 › 账号综合排行 →
         </a>
       </div>
@@ -74,9 +111,14 @@ export function RiskTab() {
           }
           return (
             <div className={css.clus}>
-              {list.map((c) => (
+              {list.slice(0, limit).map((c) => (
                 <ClusterCard key={c.key} cluster={c} onMark={() => setMarking(c)} onDisable={() => setDisabling(c)} />
               ))}
+              {list.length > limit && (
+                <button type="button" className={css.moreBtn} onClick={() => setLimit(limit + CLUSTERS_PAGE)}>
+                  再显示 {Math.min(CLUSTERS_PAGE, list.length - limit)} 个（还有 {list.length - limit} 个）
+                </button>
+              )}
             </div>
           )
         }}
@@ -111,7 +153,7 @@ function MarkConfirmModal({ cluster: c, onClose }: { cluster: Cluster; onClose: 
     onError: (e) => fail(e),
   })
 
-  // 失败时弹窗留着可重试（reauth、断网由外框与 useFailure 接管）
+  // 失败时弹窗留着可重试（断网由外框与 useFailure 接管）
   const confirm = async () => {
     try {
       await mark.mutateAsync()
@@ -146,14 +188,20 @@ function ClusterCard({ cluster: c, onMark, onDisable }: { cluster: Cluster; onMa
   const candidates = disableCandidates(c)
   const canMark = !isMarkedNormal(c)
   const marked = isMarkedNormal(c)
+  const [open, setOpen] = useState(false)
 
   return (
     <article className={`${css.cl} ${marked ? css.done : ''}`}>
       <div className={css.clh}>
-        <span className={css.ip}>{c.ip || 'IP 无法解密'}</span>
+        <span className={css.ip}>{c.ip ? <IpLink ip={c.ip} /> : 'IP 无法解密'}</span>
         <span className={css.geo}>{clusterPlace(c)}</span>
         <Tag tone={RISK_TONE[c.risk]} title={TERM_HINT.clusterRisk}>{RISK_LABEL[c.risk]}</Tag>
         <span className={css.accCount}>{c.accounts} 个账号</span>
+        {c.shared_egress ? (
+          <Tag tone="neutral" title={TERM_HINT.sharedEgress}>共用出口 · 注册 {c.registered} 个</Tag>
+        ) : (
+          c.registered >= 3 && <Tag tone="warn" title={TERM_HINT.batchRegistration}>同 IP 注册 {c.registered} 个</Tag>
+        )}
         <span className={css.sp} />
         {canMark && (
           <Button size="sm" onClick={onMark}>
@@ -166,25 +214,32 @@ function ClusterCard({ cluster: c, onMark, onDisable }: { cluster: Cluster; onMa
           </Button>
         )}
       </div>
-      {c.users.map((u) => (
+      {(open ? c.users : c.users.slice(0, MEMBERS_SHOWN)).map((u) => (
         <div key={u.id} className={css.mem}>
           <a className={css.link} href={href(`/users/list/${encodeURIComponent(u.id)}`)}>
             {u.email}
           </a>
           <span className={statusClass(u.status)}>{USER_STATUS_LABEL[u.status] ?? u.status}</span>
           <span className={css.plan}>{u.active_plan ?? '无生效套餐'}</span>
-          <a className={css.link} href={href('/security/access', { view: 'login', user: u.id })}>
+          <a className={css.link} href={href('/security/logs/access', { view: 'login', user: u.id })}>
             登录记录
           </a>
         </div>
       ))}
+      {c.users.length > MEMBERS_SHOWN && (
+        <div className={css.more}>
+          <button type="button" className={css.moreLink} aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? '收起' : `展开其余 ${c.users.length - MEMBERS_SHOWN} 个账号`}
+          </button>
+        </div>
+      )}
       {c.users.length < c.accounts && <div className={css.more}>另有 {c.accounts - c.users.length} 个账号已不存在</div>}
       {result && <div className={css.note2}>{result}</div>}
     </article>
   )
 }
 
-/** 勾选成员、原因 5–500 字、幂等键；reauth 由外框对话框接管。成功后同时补两个缓存键 */
+/** 勾选成员、原因 5–500 字、幂等键。成功后同时补两个缓存键 */
 function DisableModal({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
@@ -244,7 +299,7 @@ function DisableModal({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
       }
     >
       <div className={sec.form}>
-        <p className={sec.lead}>账号将被登出、订阅停止下发。这里是「停用」不是「封禁」，误伤了可以在用户页恢复；持有后台角色的账号会被跳过。需要二次认证。</p>
+        <p className={sec.lead}>账号将被登出、订阅停止下发。这里是「停用」不是「封禁」，误伤了可以在用户页恢复；持有后台角色的账号会被跳过。</p>
         <fieldset className={sec.pickList}>
           <legend className={sec.label}>要禁用的账号</legend>
           {candidates.map((u) => (

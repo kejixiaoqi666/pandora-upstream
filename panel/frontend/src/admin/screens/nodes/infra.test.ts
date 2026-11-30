@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  canDeleteServer,
   capacityMinimum,
   createPoolBody,
   createServerBody,
@@ -17,9 +16,9 @@ import {
   poolFormFrom,
   poolGroupsChanged,
   poolGroupsLabel,
+  poolPlanNote,
   quickToggle,
-  serverDeleteBlock,
-  serverDot,
+  serverStateView,
   serverFormFrom,
   serverMeters,
   serverNodeLines,
@@ -45,8 +44,75 @@ import {
   UPGRADE_STATUS,
   validateServerForm,
   meterEmptyText,
+  installCommandWith,
+  filterServers,
+  parseServerFilter,
+  serverMatchesFilter,
+  serverStats,
+  serverCoverageCounts,
+  serverCoverageMatches,
+  serverTransportCoverage,
+  instanceNodesLabel,
+  missingCapabilities,
 } from './infra'
 import { nodeRowSchema, poolsResponse, serverSchema, serversResponse, UPGRADE_STATUSES, type NodeRow, type Server } from './schemas'
+
+describe('instanceNodesLabel', () => {
+  const zero = { expected: 0, running: 0, degraded: 0, down: 0, config_current: 0, config_lagging: 0, config_failed: 0 }
+  it('没有要跑的节点时不写', () => {
+    expect(instanceNodesLabel(zero)).toBe('')
+  })
+  it('全部正常只写运行数', () => {
+    expect(instanceNodesLabel({ ...zero, expected: 3, running: 3, config_current: 3 })).toBe('节点 运行 3/3')
+  })
+  it('异常各项非零才写，按运行、降级、没起来、落后、装不上排', () => {
+    expect(
+      instanceNodesLabel({ expected: 4, running: 1, degraded: 1, down: 1, config_current: 2, config_lagging: 2, config_failed: 1 }),
+    ).toBe('节点 运行 1/4 · 降级 1 · 没起来 1 · 配置落后 2 · 装不上 1')
+  })
+})
+
+describe('missingCapabilities', () => {
+  const cap = (code: string, supported: boolean) => ({ code, label: code, supported, reason: supported ? '' : `缺 ${code}` })
+  it('离线或没有会话不猜', () => {
+    expect(missingCapabilities({ online: false, capabilities: [cap('hy2_hop', false)] })).toBeNull()
+    expect(missingCapabilities({ online: true, capabilities: [] })).toBeNull()
+  })
+  it('全部支持返回空数组', () => {
+    expect(missingCapabilities({ online: true, capabilities: [cap('defense_v1', true)] })).toEqual([])
+  })
+  it('只留不支持的，顺序照后端', () => {
+    const got = missingCapabilities({
+      online: true,
+      capabilities: [cap('defense_v1', true), cap('hy2_hop', false), cap('dns_providers', false)],
+    })
+    expect(got?.map((c) => c.code)).toEqual(['hy2_hop', 'dns_providers'])
+  })
+})
+
+describe('升级与通道覆盖', () => {
+  it('分开统计可升级、异常、仅 gRPC 与备用通道接管', () => {
+    const list = [
+      server({ upgrade: { available: true, target_version: 'v2', reason: null } }),
+      server({ configured_transports: [], last_upgrade: { status: 'rolled_back', target_version: 'v2', reason_code: 'confirm_timeout', updated_at: '2026-11-10T00:00:00Z' } }),
+      server({ configured_transports: ['grpc', 'websocket'], transport: 'websocket' }),
+      server({ heartbeat_online: false, transport: '' }),
+    ]
+    expect(serverCoverageCounts(list)).toEqual({ upgrade: 1, upgrade_issue: 1, grpc_only: 1, backup_active: 1 })
+    expect(list.filter((s) => serverCoverageMatches(s, 'grpc_only'))).toHaveLength(1)
+    expect(list.filter((s) => serverCoverageMatches(s, 'upgrade_issue'))).toHaveLength(1)
+    expect(serverTransportCoverage(list[0]!)?.label).toBe('仅 gRPC')
+    expect(serverTransportCoverage(list[1]!)?.label).toBe('通道配置未上报')
+    expect(serverTransportCoverage(list[2]!)?.label).toBe('备用通道接管中')
+    expect(serverTransportCoverage(list[3]!)).toBeNull()
+  })
+
+  it('已配置备用地址不等于切换已验收', () => {
+    const s = server({ configured_transports: ['grpc', 'https'] })
+    expect(serverCoverageMatches(s, 'grpc_only')).toBe(false)
+    expect(serverTransportCoverage(s)?.hint).toContain('不等于每条通道都验收过')
+  })
+})
 
 // Go 的 node/handler serverResponse 原样形状：指针字段全是 null
 const server = (over: Partial<Record<string, unknown>> = {}): Server =>
@@ -58,12 +124,15 @@ const server = (over: Partial<Record<string, unknown>> = {}): Server =>
     row_version: 4,
     region: '香港',
     hostname: null,
+    ddns_host: null,
     public_ipv4: '192.0.2.8',
     public_ipv6: null,
     private_ipv4: null,
     architecture: null,
     os_name: null,
     agent_version: 'core r53',
+    transport: 'grpc',
+    configured_transports: ['grpc'],
     last_heartbeat_at: '2026-09-24T10:00:00Z',
     heartbeat_online: true,
     enrolled: true,
@@ -95,12 +164,13 @@ const node = (over: Partial<Record<string, unknown>>): NodeRow =>
     id: 'n',
     node_no: 1,
     row_version: 1,
+    allow_standalone_sale: false,
+    relay_only: false,
     name: 'n',
     serving_status: 'active',
     server_id: 's1',
     server_name: null,
-    pool_id: null,
-    pool_name: null,
+    pools: [],
     agent_version: null,
     hostname: null,
     public_ipv4: null,
@@ -151,19 +221,21 @@ describe('schemas', () => {
 })
 
 describe('server status', () => {
-  it('colours the dot from status and heartbeat', () => {
-    expect(serverDot(server())).toBe('ok')
-    expect(serverDot(server({ heartbeat_online: false }))).toBe('danger')
-    expect(serverDot(server({ status: 'draining', heartbeat_online: true }))).toBe('neutral')
+  it('界面只说在线 / 离线 / 未接入，存量已退役另标', () => {
+    expect(serverStateView(server())).toEqual({ label: '在线', tone: 'ok' })
+    expect(serverStateView(server({ heartbeat_online: false }))).toEqual({ label: '离线', tone: 'danger' })
+    expect(serverStateView(server({ enrolled: false }))).toMatchObject({ label: '未接入' })
+    expect(serverStateView(server({ status: 'draining', last_heartbeat_at: null }))).toMatchObject({ label: '离线' })
+    expect(serverStateView(server({ status: 'retired' }))).toMatchObject({ label: '已退役' })
   })
 
-  it('maps the card toggle onto legal edges only', () => {
-    expect(quickToggle('ready')).toMatchObject({ to: 'draining', label: '标记维护' })
+  it('不再有「标记维护」；存量维护中的只留「恢复服务」', () => {
+    expect(quickToggle('ready')).toBeNull()
     expect(quickToggle('draining')).toMatchObject({ to: 'ready', label: '恢复服务' })
     expect(quickToggle('maintenance')).toMatchObject({ to: 'ready' })
     expect(quickToggle('draft')).toBeNull()
     expect(quickToggle('retired')).toBeNull()
-    for (const from of ['ready', 'draining', 'maintenance'] as const) expect(nextServerStatuses(from)).toContain(quickToggle(from)!.to)
+    for (const from of ['draining', 'maintenance'] as const) expect(nextServerStatuses(from)).toContain(quickToggle(from)!.to)
   })
 
   it('状态边表与后端 serverStatusTransitions 逐边一致', () => {
@@ -174,20 +246,16 @@ describe('server status', () => {
     expect(nextServerStatuses('retired')).toEqual([])
   })
 
-  it('only deletes drafts and retired servers, and says what happens to nodes', () => {
-    expect(canDeleteServer(server({ status: 'draft' }))).toBe(true)
-    expect(canDeleteServer(server({ status: 'retired' }))).toBe(true)
-    expect(canDeleteServer(server({ status: 'maintenance' }))).toBe(false)
-    expect(deleteServerNotice(server({ node_count: 3 }))).toContain('名下 3 个节点里，在役的退役；草稿和已停用的解除绑定')
+  it('deleteServerNotice says what happens to the nodes', () => {
+    expect(deleteServerNotice(server({ node_count: 3 }))).toContain('名下 3 个节点一起处理')
     expect(deleteServerNotice(server({ node_count: 0 }))).toContain('名下没有节点')
   })
 
-  it('serverDeleteBlock, serverSubtitle, serverNotes and serverNodeLines', () => {
-    expect(serverDeleteBlock(server({ status: 'ready' }))).toBe('只有草稿或已退役的服务器能删除')
-    expect(serverDeleteBlock(server({ status: 'draft' }))).toBeNull()
-    expect(serverSubtitle({ region: '香港', public_ipv4: '192.0.2.8', public_ipv6: '2001:db8::8', agent_version: '1.8.2' })).toBe('香港 · 192.0.2.8 · agent 1.8.2')
-    expect(serverSubtitle({ region: '东京', public_ipv4: null, public_ipv6: '2001:db8::8', agent_version: null })).toBe('东京 · 2001:db8::8 · 未连接')
-    expect(serverSubtitle({ region: null, public_ipv4: null, public_ipv6: null, agent_version: null })).toBe('地区待识别 · 未连接')
+  it('serverSubtitle, serverNotes and serverNodeLines', () => {
+    expect(serverSubtitle({ region: '香港', public_ipv4: '192.0.2.8', public_ipv6: '2001:db8::8', agent_version: '1.8.2', transport: 'grpc' })).toBe('香港 · 192.0.2.8 · agent 1.8.2 · 经 gRPC')
+    expect(serverSubtitle({ region: '香港', public_ipv4: '192.0.2.8', public_ipv6: null, agent_version: '1.8.2', transport: 'websocket' })).toBe('香港 · 192.0.2.8 · agent 1.8.2 · 经 WebSocket')
+    expect(serverSubtitle({ region: '东京', public_ipv4: null, public_ipv6: '2001:db8::8', agent_version: null, transport: '' })).toBe('东京 · 2001:db8::8 · 未连接')
+    expect(serverSubtitle({ region: null, public_ipv4: null, public_ipv6: null, agent_version: null, transport: '' })).toBe('地区待识别 · 未连接')
     // 只有 IPv6 的机器（双栈接入时面板看到的是 v6）也要能预填节点地址
     expect(serverPublicIp({ public_ipv4: ' 192.0.2.8 ', public_ipv6: '2001:db8::8' })).toBe('192.0.2.8')
     expect(serverPublicIp({ public_ipv4: null, public_ipv6: '2001:db8::8' })).toBe('2001:db8::8')
@@ -252,38 +320,26 @@ describe('new-node hints by server link', () => {
   })
 
   it('wizardServerHint matches each link', () => {
-    expect(wizardServerHint(undefined, now)).toBe('创建后在节点详情右上角点「上线」')
+    expect(wizardServerHint(undefined, now)).toBe('保存后尝试直接显示；显示不了会存为隐藏并说明原因')
     expect(wizardServerHint(server({ enrolled: false }), now)).toBe(
-      '还没接入：创建后到「服务器」页签发安装令牌，在机器上用 root 执行安装命令，再回来上线',
+      '还没接入：节点先存为隐藏；到「服务器」页签发安装令牌，在机器上用 root 执行安装命令后，在列表打开「显示」',
     )
     expect(wizardServerHint(server({ enrolled: true, last_heartbeat_at: null }), now)).toBe(
-      '已接入，但节点端还没连上面板：先在机器上检查节点端服务，再上线',
+      '已接入，但节点端还没连上面板：保存后会显示，先在机器上检查节点端服务',
     )
     expect(
       wizardServerHint(server({ status: 'ready', heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:00:00Z' }), now),
-    ).toBe('已接入，但节点端没连着面板（心跳 5 分钟前）：先在机器上检查节点端服务，再上线')
+    ).toBe('已接入，但节点端没连着面板（心跳 5 分钟前）：保存后会显示，先在机器上检查节点端服务')
     expect(
       wizardServerHint(server({ status: 'draft', heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:04:30Z' }), now),
-    ).toBe('已接入：创建后可以直接在节点详情右上角点「上线」，这台服务器随之投入服务')
-    expect(wizardServerHint(server({ status: 'ready', heartbeat_online: true }), now)).toBe(
-      '已接入：创建后可以直接在节点详情右上角点「上线」',
-    )
+    ).toBe('已接入：保存后直接显示，这台服务器随之投入服务')
+    expect(wizardServerHint(server({ status: 'ready', heartbeat_online: true }), now)).toBe('已接入：保存后直接显示')
   })
 
-  it('nodeCreatedToast matches bound and link cases', () => {
-    expect(nodeCreatedToast(false, undefined, now)).toBe(
-      '节点已创建为草稿，还没绑服务器：要上线时在详情「身份与操作」里绑定服务器',
-    )
-    expect(nodeCreatedToast(true, undefined, now)).toBe('节点已创建为草稿：在节点详情右上角点「上线」')
-    expect(nodeCreatedToast(true, server({ enrolled: false }), now)).toBe(
-      '节点已创建为草稿。所在服务器还没接入：到「服务器」页签发安装令牌，在机器上用 root 执行安装命令，再回来上线',
-    )
-    expect(
-      nodeCreatedToast(true, server({ status: 'ready', heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:00:00Z' }), now),
-    ).toBe('节点已创建为草稿。所在服务器已接入，但节点端没连着面板：先在机器上检查节点端服务，再上线')
-    expect(nodeCreatedToast(true, server({ status: 'ready', heartbeat_online: true }), now)).toBe(
-      '节点已创建为草稿，所在服务器已接入：可以直接在节点详情右上角点「上线」',
-    )
+  it('nodeCreatedToast says shown, hidden, or defers to the backend warning', () => {
+    expect(nodeCreatedToast({ serving_status: 'active', warnings: [] })).toBe('节点已保存并显示，用户更新订阅后就能用到')
+    expect(nodeCreatedToast({ serving_status: 'draft', warnings: [] })).toBe('节点已保存为隐藏：要显示时在列表打开开关')
+    expect(nodeCreatedToast({ serving_status: 'draft', warnings: ['已保存为隐藏，暂未上线：先到「服务器」页签发安装令牌'] })).toBeNull()
   })
 })
 
@@ -347,7 +403,13 @@ describe('pools', () => {
     expect(poolGroupsLabel({ allowed_user_groups: [{ id: 'g1', name: '内测' }, { id: 'g2', name: 'VIP' }] })).toBe('仅限 内测、VIP')
   })
 
-  it('R104: sends allowed_user_group_ids only when the list changes (it triggers reauth)', () => {
+  it('notes pools whose plans get no live nodes, or that bind no plan', () => {
+    expect(poolPlanNote({ plan_names: ['月付100G'], active_nodes: 0 })?.tone).toBe('warn')
+    expect(poolPlanNote({ plan_names: [], active_nodes: 3 })?.tone).toBe('info')
+    expect(poolPlanNote({ plan_names: ['月付100G'], active_nodes: 2 })).toBeNull()
+  })
+
+  it('R104: sends allowed_user_group_ids only when the list changes', () => {
     const limited = { ...pool, allowed_user_groups: [{ id: 'g1', name: '内测' }] }
     expect(poolFormFrom(limited).groupIds).toEqual(['g1'])
     expect(patchPoolBody(limited, poolFormFrom(limited))).toBeNull()
@@ -531,5 +593,79 @@ describe('在线升级', () => {
         last_upgrade: { status: 'unknown', target_version: 'v2026.10.21', reason_code: null, updated_at: '2026-10-21T00:00:00Z' },
       }).success,
     ).toBe(false)
+  })
+})
+
+describe('安装命令的内核层防御开关', () => {
+  const cmd = "curl -fsSL 'https://p.example.com/pdnd/install.sh' | sudo bash -s -- --panel 'p.example.com:9443' --ca-sha256 'ab' --token 'tok'"
+  it('adds the flag once at the end and removes it again', () => {
+    const on = installCommandWith(cmd, true)
+    expect(on).toBe(`${cmd} --kernel-defense`)
+    expect(installCommandWith(on, true)).toBe(on)
+    expect(installCommandWith(on, false)).toBe(cmd)
+    expect(installCommandWith(cmd, false)).toBe(cmd)
+  })
+  it('leaves the token and every other argument untouched', () => {
+    expect(installCommandWith(cmd, true).startsWith(cmd)).toBe(true)
+    // 令牌里恰好出现这个词也不会被当成参数去掉：只认命令末尾的独立参数
+    const odd = cmd.replace("'tok'", "'a --kernel-defense b'")
+    expect(installCommandWith(odd, false)).toBe(odd)
+    expect(installCommandWith(`${cmd}\n`, true)).toBe(`${cmd} --kernel-defense`)
+  })
+})
+
+describe('服务器统计卡', () => {
+  it('总数不含已退役；离线只算服务中心跳断的；高负载是 CPU 红档；节点数是在役之和', () => {
+    const stats = serverStats([
+      server({ status: 'ready', heartbeat_online: true, cpu_bp: 9000, serving_node_count: 3 }),
+      server({ status: 'ready', heartbeat_online: false, cpu_bp: 8500, serving_node_count: 2 }),
+      server({ status: 'draft', heartbeat_online: false, cpu_bp: null, serving_node_count: 0 }),
+      server({ status: 'draining', heartbeat_online: true, cpu_bp: 1000, serving_node_count: 1 }),
+      server({ status: 'retired', heartbeat_online: false, cpu_bp: 9900, serving_node_count: 7 }),
+    ])
+    expect(stats).toEqual({ total: 4, online: 1, offline: 1, highLoad: 1, servingNodes: 6 })
+  })
+  it('没有服务器时全是 0', () => {
+    expect(serverStats([])).toEqual({ total: 0, online: 0, offline: 0, highLoad: 0, servingNodes: 0 })
+  })
+})
+
+describe('服务器列表筛选与搜索', () => {
+  const list = [
+    server({ id: 'a', name: 'hk-edge-1', region: '香港', public_ipv4: '192.0.2.8' }),
+    server({ id: 'b', name: 'jp-edge-2', region: '日本', public_ipv4: '192.0.2.9', heartbeat_online: false }),
+    server({ id: 'c', name: 'sg-new', region: null, public_ipv4: null, status: 'draft', heartbeat_online: false, enrolled: false, notes: '新加坡备用' }),
+    server({ id: 'd', name: 'us-old', region: '美国', public_ipv4: '198.51.100.4', status: 'retired', heartbeat_online: false }),
+    server({ id: 'e', name: 'tw-1', region: '台湾', public_ipv4: '203.0.113.5', status: 'draining' }),
+  ]
+  const ids = (f: Parameters<typeof filterServers>[1], q = '') => filterServers(list, f, q).map((s) => s.id)
+
+  it('筛选值认不出时回「全部」', () => {
+    expect(parseServerFilter('offline')).toBe('offline')
+    expect(parseServerFilter('nope')).toBe('all')
+    expect(parseServerFilter(null)).toBe('all')
+  })
+
+  it('只分在线 / 离线 / 未接入：维护中的按心跳归在线或离线，已退役单列', () => {
+    expect(ids('online')).toEqual(['a'])
+    expect(ids('offline')).toEqual(['b', 'e'])
+    expect(ids('unenrolled')).toEqual(['c'])
+    expect(ids('retired')).toEqual(['d'])
+    const now = new Date('2026-09-24T10:00:30Z')
+    expect(serverMatchesFilter({ status: 'draft', enrolled: true, heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:00:00Z' }, 'online', now)).toBe(true)
+  })
+
+  it('「全部」藏已退役，除非搜索词在找它', () => {
+    expect(ids('all')).toEqual(['a', 'b', 'c', 'e'])
+    expect(ids('all', 'us-old')).toEqual(['d'])
+  })
+
+  it('搜名称、地区、IP、备注，多个词都要命中，不分大小写', () => {
+    expect(ids('all', 'HK')).toEqual(['a'])
+    expect(ids('all', '日本')).toEqual(['b'])
+    expect(ids('all', '192.0.2')).toEqual(['a', 'b'])
+    expect(ids('all', '新加坡')).toEqual(['c'])
+    expect(ids('all', '192.0.2 日本')).toEqual(['b'])
+    expect(ids('all', 'zzz')).toEqual([])
   })
 })

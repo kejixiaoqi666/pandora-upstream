@@ -125,24 +125,6 @@
   min-width: 0;
 }
 
-.growthFooter {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  width: 100%;
-  min-width: 0;
-}
-
-.footerHint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-}
-
-.footerSpacer {
-  flex: 1;
-  min-width: 0;
-}
-
 /* ===========================================================================
  * 设备策略（DevicePolicy，风控页签挂载）
  * ========================================================================= */

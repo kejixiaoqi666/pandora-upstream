@@ -15,7 +15,7 @@
 # 环境变量：ADM、PUB、PSQL、ADMIN_EMAIL、ADMIN_PASS（必填）；
 #   RISK_E2E_DISPOSABLE=YES_DELETE_FIXTURES（必填）；NODESIM（必填，可执行 nodesim）；
 #   RISK_ADMIN_BUDGET（可选，后台每分钟调用预算，缺省 100）。
-# 注册、登录、停用留审计，只许一次性库；收尾恢复设备策略、归档套餐、停 nodesim、节点 retire。
+# 注册、登录、停用留审计，只许一次性库；收尾恢复设备策略、下架套餐、停 nodesim、节点 retire。
 set -euo pipefail
 
 export ADM=${ADM:-http://127.0.0.1:9001}
@@ -166,7 +166,7 @@ class Admin:
         self.token, self.at = js["access_token"], time.monotonic()
 
     def call(self, method, path, body=None, idem=None, expect=(200, 201)):
-        # 登录签发的令牌自带 15 分钟重认证窗口；过了 10 分钟就重登，免得高风险接口回 403
+        # 访问令牌 15 分钟过期（auth.access_ttl）；过了 10 分钟就重登，免得脚本跑久了回 401
         if time.monotonic() - self.at > 600:
             self.login()
         headers = {"Idempotency-Key": idem} if idem else {}
@@ -178,8 +178,8 @@ class Admin:
 ADMIN = Admin()
 
 # 批量生成是后台任务（w5account）：提交回 202 与任务，aegis-admin 的 worker 逐个生成；
-# 轮询进度到 succeeded（有上限），再下载结果 CSV（邮箱,初始密码；要近期重认证，Admin.call
-# 每 10 分钟重登一次，登录令牌自带 15 分钟重认证窗口）
+# 轮询进度到 succeeded（有上限），再下载结果 CSV（邮箱,初始密码；下载不经 Admin.call，
+# 先调一次 Admin.call 让过期前的令牌换新）
 GEN_TIMEOUT = 300
 
 def generate_users(count, prefix, idem):
@@ -200,7 +200,7 @@ def generate_users(count, prefix, idem):
             raise Fatal(f"批量生成任务 {GEN_TIMEOUT} 秒内没完成",
                         f"status={status} completed={(job or {}).get('completed')}/{count}")
         time.sleep(1)
-    ADMIN.call("GET", "/v1/me", expect=(200,))  # 过了 10 分钟就先重登，下载要近期重认证
+    ADMIN.call("GET", "/v1/me", expect=(200,))  # 过了 10 分钟就先重登，下载用的令牌不能过期
     code, _, text = http("GET", ADM + f"/v1/users/bulk/generate/jobs/{job_id}/result",
                          headers={"Accept": "text/csv"}, token=ADMIN.token)
     if code != 200:
@@ -552,7 +552,7 @@ def run_round(rnd, ctx):
     for c in owners:
         c.setdefault("sub", {})[rnd] = subs[acct[c["id"]][2]][0]
         if c["limit"] != 3:
-            ADMIN.call("POST", f"/v1/subscriptions/{c['sub'][rnd][0]}/device-limit", {"limit": c["limit"]})
+            ADMIN.call("POST", f"/v1/subscriptions/{c['sub'][rnd][0]}/adjust", {"devices": {"limit": c["limit"]}})
     ok("设备上限不是 3 的用例已在订阅上覆盖")
 
     # ------------------------------------------------------------------ 拉取
@@ -910,7 +910,7 @@ def main():
         server_id = need_uuid((srv_js or {}).get("id"), "服务器 id")
 
         _, node_js = ADMIN.call("POST", "/v1/nodes",
-                                {"name": f"risk-{STAMP}-n1", "server_id": server_id, "pool_id": pool_id,
+                                {"name": f"risk-{STAMP}-n1", "server_id": server_id, "pool_ids": [pool_id],
                                  "node_type": "shadowsocks", "server_host": f"risk-{STAMP}.example.test",
                                  "server_port": 22104, "traffic_rate": 1.0, "display_name": f"Risk {STAMP}",
                                  "protocol_config": {"cipher": cipher}},
@@ -1023,16 +1023,18 @@ def main():
             print(f"          {e.detail}", flush=True)
         bad("脚本因致命错误中止")
     finally:
-        sec("收尾：恢复设置、归档套餐、停 nodesim、节点退役")
+        sec("收尾：恢复设置、下架套餐、停 nodesim、节点退役")
         try:
             if "policy" in restore:
                 ADMIN.call("POST", "/v1/settings/device-limit", ctx["orig_policy"])
                 ok("设备判定模式已恢复原值")
             if "plan" in restore:
                 _, js = ADMIN.call("GET", f"/v1/plans/{ctx['plan_id']}")
-                ADMIN.call("POST", f"/v1/plans/{ctx['plan_id']}/archive",
-                           {"expected_row_version": js["plan"]["row_version"]}, idem=f"risk-archive-{STAMP}")
-                ok("自建套餐已归档")
+                ADMIN.call("PUT", f"/v1/plans/{ctx['plan_id']}/sales",
+                           {"expected_row_version": js["plan"]["row_version"], "visibility": "hidden",
+                            "allow_new_purchase": False, "allow_renewal": False, "allow_upgrade": False,
+                            "recommended": False}, idem=f"risk-sales-{STAMP}")
+                ok("自建套餐已下架（不显示、不新购、不续费）")
             stop_nodesim()
             if SIM_TMP and os.path.isdir(SIM_TMP):
                 subprocess.run(["rm", "-rf", SIM_TMP], check=False)

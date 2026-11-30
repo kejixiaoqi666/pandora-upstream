@@ -27,6 +27,25 @@
   flex: none;
 }
 
+/* 看不见的点击区：上下垫到 --hit-min（角色令牌，后台触屏 44、其余 0 即与按钮同高），外观不变 */
+.button {
+  position: relative;
+}
+
+.button::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: max(100%, var(--hit-min));
+  transform: translateY(-50%);
+}
+
+.link::before {
+  content: none;
+}
+
 .button:disabled {
   opacity: 0.4;
   cursor: not-allowed;

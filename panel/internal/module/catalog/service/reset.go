@@ -7,61 +7,59 @@ package service
 import (
 	"context"
 
-	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"github.com/aegispanel/aegis/internal/module/catalog/model"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 )
 
-// UpdateReset 改流量重置（Enabled 为假 = 关掉不卖，价格与次数上限都清空），以套餐 row_version 做乐观锁。
-func (s *Service) UpdateReset(ctx context.Context, planID uuid.UUID, in ResetUpdate) (PlanDetail, error) {
-	if err := checkExpected(in.ExpectedRowVersion); err != nil {
-		return PlanDetail{}, err
+// resetTx 在调用方事务里改流量重置（reset 为 nil = 关掉不卖，价格与次数上限都清空）；输入已校验、套餐已锁，返回推进后的 row_version。
+func (s *Service) resetTx(ctx context.Context, cur model.Plan, expected int64, reset *ResetInput) (int64, error) {
+	var price *decimal.Decimal
+	var limit *int
+	if reset != nil {
+		p := reset.Price
+		price, limit = &p, reset.Limit
 	}
-	if in.Enabled {
-		fields := map[string]string{}
-		validateReset(in.Price, in.Limit, fields)
-		if err := invalid(fields); err != nil {
-			return PlanDetail{}, err
-		}
-	}
-	err := s.tx.Do(ctx, func(ctx context.Context) error {
-		cur, err := s.lockEditablePlan(ctx, planID, in.ExpectedRowVersion)
-		if err != nil {
-			return err
-		}
-		var price *decimal.Decimal
-		limit := in.Limit
-		if in.Enabled {
-			price = &in.Price
-		} else {
-			limit = nil
-		}
-		ok, err := s.repo.UpdatePlanReset(ctx, planID, in.ExpectedRowVersion, price, limit)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return rowConflict("套餐", cur.RowVersion)
-		}
-		s.catalogChanged(ctx, rtTablePlans, realtime.OpUpdate, planID)
-		return s.writeAudit(ctx, ActionPlanReset, ResourcePlan, planID, map[string]any{
-			"before": map[string]any{
-				"reset_price": resetPriceAudit(cur.ResetPrice),
-				"reset_limit": cur.ResetLimit,
-				"row_version": cur.RowVersion,
-			},
-			"after": map[string]any{
-				"reset_price": resetPriceAudit(price),
-				"reset_limit": limit,
-				"row_version": in.ExpectedRowVersion + 1,
-			},
-		})
-	})
+	ok, err := s.repo.UpdatePlanReset(ctx, cur.ID, expected, price, limit)
 	if err != nil {
-		return PlanDetail{}, catalogErr(err)
+		return 0, err
 	}
-	return s.GetPlan(ctx, planID)
+	if !ok {
+		return 0, rowConflict("套餐", expected)
+	}
+	s.catalogChanged(ctx, rtTablePlans, realtime.OpUpdate, cur.ID)
+	return expected + 1, s.writeAudit(ctx, ActionPlanReset, ResourcePlan, cur.ID, map[string]any{
+		"before": map[string]any{
+			"reset_price": resetPriceAudit(cur.ResetPrice),
+			"reset_limit": cur.ResetLimit,
+			"row_version": expected,
+		},
+		"after": map[string]any{
+			"reset_price": resetPriceAudit(price),
+			"reset_limit": limit,
+			"row_version": expected + 1,
+		},
+	})
+}
+
+// resetChanged 判断表单里的流量重置与套餐现值是否不同。
+func resetChanged(cur model.Plan, reset *ResetInput) bool {
+	if reset == nil {
+		return cur.ResetPrice != nil || cur.ResetLimit != nil
+	}
+	if cur.ResetPrice == nil {
+		return true
+	}
+	return !cur.ResetPrice.Equal(reset.Price) || !samePtr(cur.ResetLimit, reset.Limit)
+}
+
+// samePtr 比较两个可空值：都空，或都非空且相等。
+func samePtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 // resetPriceAudit 把重置价转成审计里的值：nil（不卖）或两位小数的字符串。

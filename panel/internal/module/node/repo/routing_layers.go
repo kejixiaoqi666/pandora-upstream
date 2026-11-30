@@ -20,6 +20,8 @@ type ConfigNodeRow struct {
 	ServerPort     *int       `gorm:"column:server_port"`
 	ServerHost     *string    `gorm:"column:server_host"`
 	ProtocolConfig *string    `gorm:"column:protocol_config"`
+	// SpeedLimitKbps 是节点级限速（每用户上限，kbps），nil = 不限，设了才写进配置文档。
+	SpeedLimitKbps *int `gorm:"column:speed_limit_kbps"`
 }
 
 // ConfigNodes 批量读取服务器及其上该跑的节点协议信息。
@@ -30,7 +32,7 @@ func (r *Repo) ConfigNodes(ctx context.Context, serverIDs []uuid.UUID) ([]Config
 	var rows []ConfigNodeRow
 	err := r.d.Conn(ctx).Raw(`
 		SELECT s.id AS server_id, n.id AS node_id, n.node_type, n.server_port, n.server_host,
-		       n.protocol_config::text AS protocol_config
+		       n.protocol_config::text AS protocol_config, n.speed_limit_kbps
 		  FROM servers s
 		  LEFT JOIN nodes n ON n.server_id = s.id AND (`+ServedOnServerCond+`)
 		 WHERE s.id IN ? AND s.deleted_at IS NULL

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Json, MockResult } from '../types.ts'
 import { activeNodesInPool, pools } from './nodes-infra.ts'
 import { activeSubscriptions, GROUPS, PLAN_IDS } from './users.ts'
+import { setPlanSource } from './users-sub-edit.ts'
 
 // ---------------------------------------------------------------------------
 // 工具与通用常量
@@ -63,7 +64,8 @@ export interface Plan {
   name: string
   description: string | null
   kind: 'subscription' | 'one_time'
-  status: 'draft' | 'active' | 'archived'
+  traffic_reset: 'cycle' | 'month'
+  status: 'draft' | 'active'
   visibility: 'public' | 'authenticated' | 'group' | 'hidden'
   visible_group_ids: string[]
   allow_new_purchase: boolean
@@ -72,6 +74,7 @@ export interface Plan {
   recommended: boolean
   reset_price: number | null
   reset_limit: number | null
+  boosts: Array<{ traffic_bytes: number; price: number }>
   current_version_id: string | null
   pool_ids: string[]
   versions: Version[] // version 降序
@@ -118,6 +121,7 @@ export const plans: Plan[] = [
     name: '标准版',
     description: '日常浏览与流媒体，适合个人单设备到三设备。',
     kind: 'subscription',
+    traffic_reset: 'cycle',
     status: 'active',
     visibility: 'public',
     visible_group_ids: [],
@@ -127,6 +131,10 @@ export const plans: Plan[] = [
     recommended: true,
     reset_price: 1000,
     reset_limit: 2,
+    boosts: [
+      { traffic_bytes: 10 * 1024 ** 3, price: 800 },
+      { traffic_bytes: 50 * 1024 ** 3, price: 3000 },
+    ],
     current_version_id: '9c0e1a2b-4444-4b00-8000-000000000102',
     pool_ids: [poolId('global')],
     versions: [
@@ -167,8 +175,9 @@ export const plans: Plan[] = [
     row_version: 5,
     code: 'pro',
     name: '专业版',
-    description: '高流量与低延迟线路，包含亚太精选与全部线路。',
+    description: '高流量与低延迟权限组，包含亚太精选与全部权限组。',
     kind: 'subscription',
+    traffic_reset: 'month',
     status: 'active',
     visibility: 'public',
     visible_group_ids: [],
@@ -178,6 +187,7 @@ export const plans: Plan[] = [
     recommended: false,
     reset_price: 1800,
     reset_limit: null,
+    boosts: [],
     current_version_id: '9c0e1a2b-4444-4b00-8000-000000000202',
     pool_ids: [poolId('asia'), poolId('global')],
     versions: [
@@ -229,6 +239,7 @@ export const plans: Plan[] = [
     name: '家庭版',
     description: '多设备共享，适合家庭与小团队。',
     kind: 'subscription',
+    traffic_reset: 'cycle',
     status: 'active',
     visibility: 'public',
     visible_group_ids: [],
@@ -238,6 +249,7 @@ export const plans: Plan[] = [
     recommended: false,
     reset_price: null,
     reset_limit: null,
+    boosts: [],
     current_version_id: '9c0e1a2b-4444-4b00-8000-000000000301',
     pool_ids: [poolId('global')],
     versions: [
@@ -264,8 +276,9 @@ export const plans: Plan[] = [
     name: '体验版',
     description: '新用户体验。',
     kind: 'one_time',
-    status: 'archived',
-    visibility: 'public',
+    traffic_reset: 'cycle',
+    status: 'active',
+    visibility: 'hidden',
     visible_group_ids: [],
     allow_new_purchase: false,
     allow_renewal: false,
@@ -273,6 +286,7 @@ export const plans: Plan[] = [
     recommended: false,
     reset_price: null,
     reset_limit: null,
+    boosts: [],
     current_version_id: '9c0e1a2b-4444-4b00-8000-000000000401',
     pool_ids: [poolId('global')],
     versions: [
@@ -299,8 +313,9 @@ export const plans: Plan[] = [
     row_version: 5,
     code: 'enterprise-line',
     name: '企业专线',
-    description: '对公结算，专属线路与 SLA。',
+    description: '对公结算，专属权限组与 SLA。',
     kind: 'subscription',
+    traffic_reset: 'cycle',
     status: 'draft',
     visibility: 'group',
     visible_group_ids: [GROUPS[1]!.id],
@@ -310,6 +325,7 @@ export const plans: Plan[] = [
     recommended: false,
     reset_price: null,
     reset_limit: null,
+    boosts: [],
     current_version_id: null,
     pool_ids: [poolId('enterprise')],
     versions: [
@@ -336,6 +352,7 @@ export const plans: Plan[] = [
     name: '年度买断',
     description: '一年有效，大流量总额度。',
     kind: 'one_time',
+    traffic_reset: 'cycle',
     status: 'active',
     visibility: 'public',
     visible_group_ids: [],
@@ -345,6 +362,7 @@ export const plans: Plan[] = [
     recommended: false,
     reset_price: null,
     reset_limit: null,
+    boosts: [],
     current_version_id: '9c0e1a2b-4444-4b00-8000-000000000601',
     pool_ids: [poolId('asia'), poolId('global')],
     versions: [
@@ -387,6 +405,8 @@ const tierOrderKey = (p: Price): number => {
   if (p.billing_interval === 'month' && p.interval_count === 3) return 2
   if (p.billing_interval === 'month' && p.interval_count === 6) return 3
   if (p.billing_interval === 'year' && p.interval_count === 1) return 4
+  if (p.billing_interval === 'year' && p.interval_count === 2) return 4.5
+  if (p.billing_interval === 'year' && p.interval_count === 3) return 4.6
   if (p.billing_interval === 'one_time' && p.interval_count === 1) return 5
   return 99
 }
@@ -426,9 +446,12 @@ export function listRow(p: Plan) {
     name: p.name,
     description: p.description,
     kind: p.kind,
+    traffic_reset: p.traffic_reset,
     status: p.status,
     visibility: p.visibility,
     recommended: p.recommended,
+    allow_new_purchase: p.allow_new_purchase,
+    allow_renewal: p.allow_renewal,
     prices: activePrices,
     traffic_bytes: usageVersion?.traffic_bytes ?? null,
     max_devices: usageVersion?.max_devices ?? null,
@@ -438,6 +461,7 @@ export function listRow(p: Plan) {
     draft_version_id: draft?.id ?? null,
     pool_ids: p.pool_ids,
     reset: p.reset_price !== null ? { price: p.reset_price, limit: p.reset_limit } : null,
+    boosts: [...p.boosts].sort((a, b) => a.traffic_bytes - b.traffic_bytes),
     active_subscriptions: activeSubs,
     node_count: nodeCount,
   }
@@ -458,8 +482,6 @@ export function detail(p: Plan) {
     ...row,
     prices: allPrices,
     visible_group_ids: p.visible_group_ids,
-    allow_new_purchase: p.allow_new_purchase,
-    allow_renewal: p.allow_renewal,
     allow_upgrade: p.allow_upgrade,
     versions: allVersions,
   }
@@ -478,11 +500,11 @@ const maxDescRunes = 2000
 const maxAmountCents = 1_000_000 * 100 // 1,000,000 元 = 100,000,000 分
 
 const isSubTier = (interval: string, count: number) =>
-  (interval === 'month' && [1, 3, 6].includes(count)) || (interval === 'year' && count === 1)
+  (interval === 'month' && [1, 3, 6].includes(count)) || (interval === 'year' && [1, 2, 3].includes(count))
 
 const tierKey = (interval: string, count: number) => `${interval}/${count}`
 
-function checkAmount(key: string, v: unknown, positive: boolean, fields: Record<string, string>) {
+export function checkAmount(key: string, v: unknown, positive: boolean, fields: Record<string, string>) {
   if (typeof v !== 'number' || !Number.isInteger(v)) {
     fields[key] = '最多两位小数'
     return
@@ -661,10 +683,10 @@ export function poolProblems(ids: unknown): string | null {
     return '必须是无重复的 UUID 列表'
   }
   if (ids.length > maxPlanPools) {
-    return `一个套餐最多绑定 ${maxPlanPools} 个节点池`
+    return `一个套餐最多绑定 ${maxPlanPools} 个权限组`
   }
   if (ids.some((x) => !livePool(x as string))) {
-    return '包含不存在或已停用的节点池'
+    return '包含不存在或已停用的权限组'
   }
   return null
 }
@@ -675,11 +697,11 @@ export function publishProblems(p: { prices: Price[]; pool_ids: string[] }): Rec
     return { prices: '发布前至少设一档在售价格' }
   }
   if (p.pool_ids.length === 0) {
-    return { pool_ids: '发布前至少绑定一个节点池' }
+    return { pool_ids: '发布前至少绑定一个权限组' }
   }
   const assignable = p.pool_ids.filter(livePool)
   if (assignable.length === 0) {
-    return { pool_ids: '绑定的节点池都已停用：先在「节点与服务器 › 节点池」里启用，或换绑一个启用中的池' }
+    return { pool_ids: '绑定的权限组都已停用：先在「节点与服务器 › 权限组」里启用，或换绑一个启用中的池' }
   }
   const totalActiveNodes = p.pool_ids.reduce((sum, pid) => sum + activeNodesInPool(pid), 0)
   if (totalActiveNodes === 0) {
@@ -761,3 +783,21 @@ export function pickCode(base: string, taken: string[]): string {
 export function autoCode(name: string, taken: string[]): string {
   return pickCode(autoCodeBase(name), taken)
 }
+
+// 用户详情「调整」换套餐读套餐：users-sub-edit.ts 不能反过来 import 本文件（本文件 import users.ts，会成环）
+setPlanSource((id) => {
+  const p = find(id)
+  if (!p) return null
+  const v = currentOf(p)
+  return {
+    id: p.id,
+    name: p.name,
+    kind: p.kind,
+    traffic_reset: p.traffic_reset,
+    published: v !== undefined,
+    version: v?.version ?? 0,
+    max_devices: v?.max_devices ?? null,
+    traffic_bytes: trafficOf(v),
+    throttle_kbps: v?.throttle_kbps ?? null,
+  }
+})

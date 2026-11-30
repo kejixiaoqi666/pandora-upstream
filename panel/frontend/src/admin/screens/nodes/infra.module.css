@@ -103,7 +103,7 @@
   margin-top: var(--space-16);
 }
 
-/* ---- 服务器与节点池卡片（样稿 .cards / .card） ---- */
+/* ---- 服务器与权限组卡片（样稿 .cards / .card） ---- */
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -131,11 +131,6 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-
-.pick {
-  display: inline-flex;
-  margin-right: 6px;
 }
 
 .ch b {
@@ -169,6 +164,35 @@
   text-align: right;
 }
 
+/* 服务器列表里的占用（2026-11-09 后台 UI 第 1 批）：三项横排，每项上一行「标签 百分比」、下一行细条，行高不再被三条撑高 */
+.metersCompact {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.meterCompact {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  row-gap: 4px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.meterCompact > .meterTrack {
+  grid-column: 1 / -1;
+}
+
+/* 百分比与标签同一行（子元素顺序是 标签｜条｜百分比） */
+.meterCompact > span:last-child {
+  grid-row: 1;
+  grid-column: 2;
+}
+
 .meterTrack {
   height: 4px;
   overflow: hidden;
@@ -195,6 +219,22 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* 服务器列表里的节点 chip 一行放下（2026-11-09 第 1 批）：放不下的 chip 收窄带省略号，「+N」不收 */
+.snodes .chips {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.snodes .chips > * {
+  max-width: 100%;
+  height: auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* 提示行（样稿 .note）：警告色小字 */
@@ -238,9 +278,9 @@
   color: var(--text-3);
 }
 
-/* 节点池成员 chip（点开节点详情） */
+/* 权限组成员 chip（点开节点详情） */
 .memberChip {
-  padding: 2px 8px;
+  padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
   font-family: var(--font-mono);
@@ -257,9 +297,271 @@
   border-color: var(--border-hover);
 }
 
+/* 权限组卡「展开其余 N 个 / 收起」：蓝字按钮，与 chip 同高 */
+.moreChip {
+  padding: 5px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--info);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+
+.moreChip:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 639px) {
   .cards {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---- 服务器列表（一行一台，照 Xboard 的服务器管理：名称 / 负载 / 节点数 / 最后心跳 / 操作） ---- */
+.sfilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 升级与通道覆盖筛选并进同一行，宽屏靠右，放不下自动换行 */
+.sfCoverage {
+  margin-left: auto;
+}
+
+/* 不设 overflow：行末「⋯」菜单是绝对定位的弹层，容器一裁就被切掉 */
+.stbl {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.srow {
+  display: grid;
+  /* 勾选 | 服务器 | 负载 | 节点 | 心跳 | 操作 */
+  grid-template-columns: 28px minmax(220px, 1.7fr) minmax(210px, 1.2fr) minmax(170px, 1fr) 76px 220px;
+  gap: 12px;
+  align-items: center;
+  /* 没有提示行的短行也不低于这个高度，行高不再参差；有告警的行按内容撑高 */
+  min-height: 88px;
+  padding: 12px var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.shead {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  height: 36px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.sline:hover {
+  background: var(--surface-2);
+}
+
+.spicked,
+.sline.spicked:hover {
+  background: var(--surface-3);
+}
+
+.spick {
+  display: inline-flex;
+  opacity: 0;
+}
+
+/* 勾选框平时藏着，悬停、键盘聚焦或已勾选时出现，左缘不再参差 */
+.sline:hover .spick,
+.sline:focus-within .spick,
+.spicked .spick {
+  opacity: 1;
+}
+
+/* 触屏没有悬停：勾选框一直显示，否则手机上没法勾选 */
+@media (hover: none) {
+  .spick {
+    opacity: 1;
+  }
+}
+
+/* 名称格：第一行 状态点 + 名称 + 标签，下面是「地区 · IP · agent」与提示行 */
+.sname {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.snameBtn {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+.snameBtn:hover .snameText {
+  text-decoration: underline;
+}
+
+.snameText {
+  overflow-wrap: anywhere;
+}
+
+/* 名称下的副行（地区 · IP · agent 版本）：一行省略、悬停看全文（11-09 真站核对：长地区名折成两行） */
+.ssub {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 名称格下的提示行：一行省略，悬停看全文（2026-11-09 第 2 批：长提示把一行撑到三四行高） */
+.snote {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--warn);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sload {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.snodes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.nodeChip {
+  max-width: 100%;
+}
+
+.sbeat {
+  color: var(--text-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.sbeatBad {
+  color: var(--danger);
+}
+
+.sact {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* 行末「详情」文字动作（同节点列表，手机隐藏） */
+.rowLink {
+  flex: none;
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowLink:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+@media (max-width: 639px) {
+  .rowLink {
+    display: none;
+  }
+}
+
+/* 行末「⋯」菜单的触发按钮（同节点列表） */
+.menuBtn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menuBtn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.sfoot {
+  padding: 12px var(--space-16);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* 窄屏：表头撤掉，一台一块——名称与操作一行，下面是负载与节点，心跳不单列 */
+@media (max-width: 959px) {
+  .shead {
+    display: none;
+  }
+
+  .srow {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'pick name act'
+      '. load load'
+      '. nodes nodes';
+    row-gap: 8px;
+  }
+
+  .spick {
+    grid-area: pick;
+  }
+
+  .sname {
+    grid-area: name;
+  }
+
+  .sload {
+    grid-area: load;
+  }
+
+  .snodes {
+    grid-area: nodes;
+  }
+
+  .sact {
+    grid-area: act;
+  }
+
+  .sbeat {
+    display: none;
   }
 }
 
@@ -281,7 +583,7 @@
   text-overflow: ellipsis;
 }
 
-/* 节点池弹窗的「仅限用户组」多选（R104） */
+/* 权限组弹窗的「仅限用户组」多选（R104） */
 .fieldset {
   min-width: 0;
   margin: 0;

@@ -4,11 +4,10 @@
 #   2. refresh 轮换；随便拼的值只回 401 不吊销；上一枚超出 30 秒宽限再用 = 重放，整条会话吊销；
 #   3. 跨域令牌：门户令牌进不了后台，后台令牌进不了门户；
 #   4. IAM-006：口令错、邮箱不存在、非管理员账号登后台，对外完全一样；
-#   5. 重认证：口令错 401，口令对发新令牌；
-#   6. 停用即吊销：停用后令牌与 refresh 立即失效；口令对回 403「账号已停用」、口令错照旧 401（用户 10-21 定），都不发令牌；
-#   7. 改密：门户保留当前会话、吊销其余；旧口令失效；
-#   8. 同一账号 15 分钟失败 10 次暂停，第 11 次口令对也 429，门户与后台共用；
-#   9. 登录失败审计记 anonymous，被撞账号只作资源。
+#   5. 停用即吊销：停用后令牌与 refresh 立即失效；口令对回 403「账号已停用」、口令错照旧 401（用户 10-21 定），都不发令牌；
+#   6. 改密：门户保留当前会话、吊销其余；旧口令失效；
+#   7. 同一账号 15 分钟失败 10 次暂停，第 11 次口令对也 429，门户与后台共用；
+#   8. 登录失败审计记 anonymous，被撞账号只作资源。
 #
 # 会建用户、留审计，只许在一次性库上跑：AUTH_E2E_DISPOSABLE=YES_DELETE_FIXTURES，库名带独立的 test / e2e 段。
 # 要求非生产模式（注册第 1 步回带 dev_code）。来源 IP 用 X-Real-IP 扮演（引擎只信它）。
@@ -133,17 +132,7 @@ S3=$(json -X POST "$ADM/v1/auth/login" -H 'X-Real-IP: 192.0.2.13' -d "{\"email\"
 [[ "$S1" == unauthorized\|* ]] && [ "$S1" = "$S2" ] && [ "$S2" = "$S3" ] && ok "口令错 / 邮箱不存在 / 非管理员：$S1" || bad "回应可区分" "$S1 / $S2 / $S3"
 
 #-------------------------------------------------------------------------------
-sec "5. 重认证"
-
-C=$(code -X POST "$ADM/v1/auth/reauth" -H "Authorization: Bearer $ATOK" -H 'Content-Type: application/json' -d '{"password":"wrong-pass-e2e"}')
-[ "$C" = 401 ] && ok "口令错 401" || bad "错误口令通过了重认证" "HTTP $C"
-R=$(json -X POST "$ADM/v1/auth/reauth" -H "Authorization: Bearer $ATOK" -d "{\"password\":\"$ADMIN_PASS\"}")
-RTOK=$(echo "$R" | jqr "['access_token']")
-[ -n "$RTOK" ] && ok "口令对：发新令牌" || bad "重认证失败" "$R"
-[ -n "$RTOK" ] && ATOK=$RTOK
-
-#-------------------------------------------------------------------------------
-sec "6. 停用即吊销"
+sec "5. 停用即吊销"
 
 UTOK=$(login "$PUB" "$UE" "$UP" "$TMP/u3")
 [ -n "$(rt_of "$TMP/u3" pandora_rt)" ] || bad "登录后 cookie jar 里没有 refresh" ""
@@ -164,7 +153,7 @@ C=$(code -X POST "$ADM/v1/users/$UID_/status" -H "Authorization: Bearer $ATOK" -
 [ "$C" = 200 ] && ok "恢复用户" || bad "恢复失败" "HTTP $C"
 
 #-------------------------------------------------------------------------------
-sec "7. 门户改密"
+sec "6. 门户改密"
 
 KEEP=$(login "$PUB" "$UE" "$UP" "$TMP/u4")
 OTHER=$(login "$PUB" "$UE" "$UP" "$TMP/u5")
@@ -181,7 +170,7 @@ C=$(code -X POST "$PUB/v1/auth/login" -H 'Content-Type: application/json' -d "{\
 UP=$NP
 
 #-------------------------------------------------------------------------------
-sec "8. 失败 10 次暂停，门户与后台共用"
+sec "7. 失败 10 次暂停，门户与后台共用"
 
 LE="locke2e_${RUN}@example.com"; LP="Lock!E2e2026x"
 register "$LE" "$LP" >/dev/null
@@ -197,7 +186,7 @@ C=$(code -X POST "$ADM/v1/auth/login" -H 'X-Real-IP: 192.0.2.51' -H 'Content-Typ
 [ "$C" = 429 ] && ok "后台登录同样 429（计数按账号共用）" || bad "后台不受门户的暂停约束" "HTTP $C"
 
 #-------------------------------------------------------------------------------
-sec "9. 登录失败审计记 anonymous"
+sec "8. 登录失败审计记 anonymous"
 
 N=$("$PSQL" -X -qAtc "SELECT count(*) FROM audit_events a JOIN users u ON u.id = a.resource_id
   WHERE u.email = '$LE' AND a.action = 'user.login_failed'" | tr -d '[:space:]')

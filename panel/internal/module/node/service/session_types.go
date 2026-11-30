@@ -6,6 +6,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
+	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
 )
 
 // HostInfo 是节点自报的机器信息；采不到的项为零，落库时存「未知」（NULL）。
@@ -29,8 +32,20 @@ type Hello struct {
 	// BuildSerial 是节点二进制的发版序号（开发构建为 0），在线升级判断目标是否更新用
 	BuildSerial uint64
 	// LastUpgrade 是上一次升级的结局（节点本机结果文件）；没有为 nil
-	LastUpgrade *UpgradeReport
+	LastUpgrade *fleetsvc.UpgradeReport
+	// Transport 是这条流走的通道（TransportGRPC / TransportWebSocket / TransportHTTPS），由传输层填
+	Transport string
+	// ConfiguredTransports 是节点本机已配置地址的通道种类，含 gRPC；不含地址。
+	// 旧节点为空，展示按只有 gRPC，不把它误当成多通道已配置。
+	ConfiguredTransports []string
 }
+
+// 节点通道的传输种类（Hello.Transport 与后台显示用）。
+const (
+	TransportGRPC      = "grpc"
+	TransportWebSocket = "websocket"
+	TransportHTTPS     = "https"
+)
 
 // 节点运行状态（nodes.runtime_status 的取值）。
 const (
@@ -59,6 +74,22 @@ type NodeRuntime struct {
 	ReasonNodeID *uuid.UUID
 	// Cert 是这拍心跳带的入站证书状态；nil = 这拍没带（不用证书的协议，或旧节点端）
 	Cert *NodeCert
+	// RealityTarget 是 REALITY 目标站的自测结果；nil = 这拍没带（不是 REALITY、旧节点端，或还没测完）
+	RealityTarget *NodeRealityTarget
+}
+
+// NodeRealityTarget 是节点从本机对 REALITY 目标站（dest）做的握手自测（pdnd/node/reality_probe.go）。
+type NodeRealityTarget struct {
+	CheckedAt time.Time
+	// ErrorCode：dial_failed / tls_failed / not_tls13 / timeout；成功为空，失败时下面的结果字段无意义
+	ErrorCode string
+	TLS13     bool
+	// HybridOK：只带 X25519MLKEM768 一个 key share 也能握手成功（站点支持后量子混合组）
+	HybridOK bool
+	// Group：同时带 X25519MLKEM768 与 X25519 时站点选的组（4588 = X25519MLKEM768、29 = X25519）
+	Group       uint32
+	H2          bool
+	HandshakeMS uint32
 }
 
 // Heartbeat 是一拍心跳。
@@ -109,14 +140,19 @@ const (
 	OutReconnect
 	OutTombstone
 	OutUpgrade
+	OutDefenseSettings
+	OutDefenseRules
+	// OutAccessAck：访问留证入库确认（ReportID）
+	OutAccessAck
 )
 
-// Welcome 是对 Hello 的应答。
+// Welcome 是对 Hello 的应答。TransportOrder 是节点通道的传输优先序（TransportGRPC 等的排列；空 = 面板不表态）。
 type Welcome struct {
 	SessionID                       string
 	Features                        []string
 	PushInterval, HeartbeatInterval time.Duration
 	ServerTime                      time.Time
+	TransportOrder                  []string
 }
 
 // ServerConfigOut 是这台服务器全部节点的全量配置。
@@ -151,5 +187,18 @@ type Outbound struct {
 	// OutTombstone
 	Reason string
 	// OutUpgrade
-	Upgrade UpgradeCommand
+	Upgrade fleetsvc.UpgradeCommand
+	// OutDefenseSettings
+	Defense securitysvc.DefenseSettings
+	// OutDefenseRules
+	Rules DefenseRulesOut
+}
+
+// DefenseRulesOut 是发给节点的签名规则包（整包快照）。公钥每次都带，节点第一次收到时钉住。
+type DefenseRulesOut struct {
+	Seq       int64
+	Bundle    []byte
+	Signature []byte
+	KeyID     string
+	PublicKey []byte
 }

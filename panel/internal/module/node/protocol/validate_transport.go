@@ -14,14 +14,14 @@ func validateNativeStreamConfig(fields map[string]string, nodeType, network, pat
 	if network == "" {
 		network = "tcp"
 	}
-	if !containsString([]string{"tcp", "ws", "httpupgrade", "grpc", "xhttp", "xhttp-h3", "mkcp"}, network) {
-		fields["protocol_config.network"] = "NativeCore 支持 tcp、ws、httpupgrade、grpc、xhttp、xhttp-h3 或 mkcp"
+	if !containsString([]string{"tcp", "ws", "httpupgrade", "grpc", "h2", "xhttp", "xhttp-h3", "mkcp"}, network) {
+		fields["protocol_config.network"] = "NativeCore 支持 tcp、ws、httpupgrade、grpc、h2、xhttp、xhttp-h3 或 mkcp"
 		return
 	}
 	if strings.ContainsAny(host, "\r\n") {
 		fields["protocol_config.host"] = "host 不能包含换行或控制字符"
 	}
-	if network == "ws" || network == "httpupgrade" {
+	if network == "ws" || network == "httpupgrade" || network == "h2" {
 		validateHTTPTransportPath(fields, "path", firstNonEmpty(wsPath, path))
 	}
 	if network == "grpc" {
@@ -118,6 +118,26 @@ func validateHysteria2Int(fields map[string]string, key string, raw json.RawMess
 	if !ok || parsed < 0 {
 		fields["protocol_config."+key] = key + " 必须是非负整数"
 	}
+}
+
+// hysteria2IntValue 取整数形态的值（没填、null、非法都返回 false；非法由
+// validateHysteria2Int 另报）。
+func hysteria2IntValue(raw json.RawMessage) (int, bool) {
+	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return 0, false
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return 0, false
+	}
+	return protocolJSONInt(value)
+}
+
+// hysteria2IntPositive 报告带宽字段是否填了正数（没填、null、0、非法都算没填；非法由
+// validateHysteria2Int 另报）。
+func hysteria2IntPositive(raw json.RawMessage) bool {
+	parsed, ok := hysteria2IntValue(raw)
+	return ok && parsed > 0
 }
 
 func validateHysteria2Timeout(fields map[string]string, key string, raw json.RawMessage) {
@@ -231,4 +251,40 @@ func validServerName(name string) bool {
 		}
 	}
 	return true
+}
+
+// validateHysteria2HopPorts / validateHysteria2HopInterval：端口跳跃两项都是字符串，规则在 Hy2HopPorts / Hy2HopInterval。
+func validateHysteria2HopPorts(fields map[string]string, key string, raw json.RawMessage, mainPort int) {
+	str, ok := hopString(fields, key, raw, "端口跳跃范围必须是字符串")
+	if !ok {
+		return
+	}
+	if _, err := Hy2HopPorts(str, mainPort); err != nil {
+		fields["protocol_config."+key] = err.Error()
+	}
+}
+
+func validateHysteria2HopInterval(fields map[string]string, key string, raw json.RawMessage) {
+	str, ok := hopString(fields, key, raw, "跳跃间隔必须是时间字符串（如 30s）")
+	if !ok {
+		return
+	}
+	if _, err := Hy2HopInterval(str); err != nil {
+		fields["protocol_config."+key] = err.Error()
+	}
+}
+
+// hopString 取端口跳跃字段的字符串值；缺席、null、空串回 ("", false)，类型不对写错误并回 false。
+func hopString(fields map[string]string, key string, raw json.RawMessage, typeMsg string) (string, bool) {
+	t := bytes.TrimSpace(raw)
+	if len(t) == 0 || bytes.Equal(t, []byte("null")) {
+		return "", false
+	}
+	var str string
+	if err := json.Unmarshal(t, &str); err != nil {
+		fields["protocol_config."+key] = typeMsg
+		return "", false
+	}
+	str = strings.TrimSpace(str)
+	return str, str != ""
 }

@@ -15,6 +15,7 @@ import (
 	catalogh "github.com/aegispanel/aegis/internal/module/catalog/handler"
 	commissionh "github.com/aegispanel/aegis/internal/module/commission/handler"
 	contenth "github.com/aegispanel/aegis/internal/module/content/handler"
+	fleeth "github.com/aegispanel/aegis/internal/module/fleet/handler"
 	giftcardh "github.com/aegispanel/aegis/internal/module/giftcard/handler"
 	idemh "github.com/aegispanel/aegis/internal/module/idempotency/handler"
 	identityh "github.com/aegispanel/aegis/internal/module/identity/handler"
@@ -23,20 +24,26 @@ import (
 	notifyh "github.com/aegispanel/aegis/internal/module/notify/handler"
 	orderh "github.com/aegispanel/aegis/internal/module/order/handler"
 	paymenth "github.com/aegispanel/aegis/internal/module/payment/handler"
-	pluginh "github.com/aegispanel/aegis/internal/module/plugin/handler"
 	promoh "github.com/aegispanel/aegis/internal/module/promo/handler"
 	realtimeh "github.com/aegispanel/aegis/internal/module/realtime/handler"
 	reporth "github.com/aegispanel/aegis/internal/module/report/handler"
+	resellerh "github.com/aegispanel/aegis/internal/module/reseller/handler"
+	securityh "github.com/aegispanel/aegis/internal/module/security/handler"
+	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
 	settingsh "github.com/aegispanel/aegis/internal/module/settings/handler"
 	subh "github.com/aegispanel/aegis/internal/module/subscription/handler"
 	supporth "github.com/aegispanel/aegis/internal/module/support/handler"
+	usageh "github.com/aegispanel/aegis/internal/module/usage/handler"
+	webhookh "github.com/aegispanel/aegis/internal/module/webhook/handler"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/config"
+	"github.com/aegispanel/aegis/internal/pkg/domainrole"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	"github.com/aegispanel/aegis/internal/pkg/metrics"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/redisx"
+	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 	"github.com/aegispanel/aegis/internal/pkg/route"
 	"github.com/aegispanel/aegis/internal/pkg/webapp"
 	"github.com/aegispanel/aegis/web"
@@ -82,6 +89,8 @@ func runServe(ctx context.Context, configPath string) error {
 		return err
 	}
 
+	svc.report.UseRuntimeDiagnostics(reportRuntime{reg: reg, started: time.Now(), sessions: nodeCh.sessions})
+
 	// 单实例 SSE 连接总上限，超出回 503。
 	const maxSSEStreams = 10000
 	hub := realtime.NewHub(r.redis, r.log, maxSSEStreams)
@@ -117,6 +126,18 @@ func runServe(ctx context.Context, configPath string) error {
 	// 开关缓存按纪元失效：监听变更，随 gctx 结束（监听端口失败也会收尾）
 	g.Go(func() error {
 		svc.settings.WatchSwitches(gctx)
+		return nil
+	})
+
+	// 防御中心：落库、重读名单、清保留期；只在 serve 里跑（判定在这里）
+	g.Go(func() error {
+		svc.security.Run(gctx)
+		return nil
+	})
+
+	// 系统状态的不可用项每 5 分钟评估一次进告警中心；放 serve 不放 worker：worker 停了正是要报的事
+	g.Go(func() error {
+		svc.report.RunSystemAlerts(gctx)
 		return nil
 	})
 
@@ -210,7 +231,7 @@ const maxHeaderBytes = 64 << 10
 
 // newEngines 建门户与后台两个引擎并挂上各模块路由。
 // 引擎级顺序：基础中间件（请求号、日志、指标、恢复、错误、安全头、并发、超时）→（后台）只读门 → 鉴权 → 域守卫；
-// 限流、登录要求、重认证、幂等、开关是路由级，由各模块从 Kit 取；后台不分权限，登录了就是管理员。
+// 限流、登录要求、幂等、开关是路由级，由各模块从 Kit 取；后台不分权限，登录了就是管理员。
 func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTTP) (*gin.Engine, *gin.Engine) {
 	settingsH := settingsh.New(svc.settings)
 	authH := authh.New(svc.auth, svc.limiter, authOptions(r.cfg))
@@ -222,11 +243,13 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	notifyH := notifyh.New(svc.notify)
 	notifyH.UseLimiter(svc.limiter)
 	kit := route.Kit{
-		RequireAuth:  authH.RequireAuth(),
-		RecentReauth: authH.RecentReauth(),
-		Idempotency:  idemH.Middleware,
-		Switch:       settingsH.Switch,
+		RequireAuth: authH.RequireAuth(),
+		Idempotency: idemH.Middleware,
+		Switch:      settingsH.Switch,
+		Guard:       siteGuard(svc.security),
 	}
+	subH := subh.New(svc.sub, svc.limiter, r.cfg.RateLimit.IPPerMin)
+	subH.UseGuard(svc.security)
 	mods := []route.Module{
 		settingsH,
 		audith.New(svc.audit),
@@ -236,37 +259,46 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 		ledgerh.New(svc.ledger),
 		catalogH,
 		promoh.New(svc.promo),
-		subh.New(svc.sub, svc.limiter, r.cfg.RateLimit.IPPerMin),
+		subH,
 		nodeh.New(svc.node),
+		fleeth.New(svc.fleet),
+		usageh.New(svc.usage),
 		paymenth.New(svc.payment, svc.limiter),
 		orderh.New(svc.order, svc.limiter),
 		giftcardh.New(svc.giftcard, svc.limiter),
+		securityh.New(svc.security, svc.limiter),
 		commissionh.New(svc.commission),
 		contenth.New(svc.content),
+		resellerh.New(svc.reseller, svc.limiter),
 		appearanceh.New(svc.appearance),
 		supporth.New(svc.support, svc.limiter),
-		pluginh.New(svc.plugin),
+		webhookh.New(svc.webhook),
 		reporth.New(svc.report),
 		realtimeh.New(hub, r.cfg.Auth.AccessTTL),
 	}
 
+	roles := domainrole.Middleware(newDomainRoles(svc.settings, svc.sub, r.cfg.Subscription.DoHBaseURL).hosts, httpx.NoRoute)
 	publicEng := newEngine(r, r.cfg.HTTP.Public, httpm.Middleware("public"),
 		authH.Authenticate(authn.AudiencePublic),
 		authH.DomainGuard(authn.AudiencePublic),
+		requireIPv4(svc.security),
+		roles,
 	)
 	adminEng := newEngine(r, r.cfg.HTTP.Admin, httpm.Middleware("admin"),
 		settingsH.AdminWritesGate(),
 		authH.Authenticate(authn.AudienceAdmin),
 		authH.DomainGuard(authn.AudienceAdmin),
+		roles,
 	)
 	// 前端页面：门户与后台各自的构建产物挂在各自引擎的 / 与 /assets/*；
-	// 门户开了人机验证时入口页 CSP 按设置追加那一家的来源（后台不用人机验证，CSP 不变）；
+	// 开了人机验证时两个入口页的 CSP 都按设置追加那一家的来源（门户的注册、找回、登录，后台的登录都要用）；
 	// 两个入口页的 <title>、描述与图标按站点名（系统设置）和生效主题的标语改写、图标用内置缺省（appearance 的进程内快照，不每次查库）；
 	// 门户入口页还在 #root 前插入首页片段（portal_home.go，进程内快照）
 	webapp.Mount(publicEng, web.PortalApp, webapp.WithExtraSources(portalCaptchaCSP(svc.settings)),
 		webapp.WithIndexMeta(appearanceh.IndexMeta(svc.appearance, appearanceh.PagePortal)),
 		webapp.WithHome(svc.home.Home))
-	webapp.Mount(adminEng, web.AdminApp, webapp.WithIndexMeta(appearanceh.IndexMeta(svc.appearance, appearanceh.PageAdmin)))
+	webapp.Mount(adminEng, web.AdminApp, webapp.WithExtraSources(adminCaptchaCSP(svc.settings)),
+		webapp.WithIndexMeta(appearanceh.IndexMeta(svc.appearance, appearanceh.PageAdmin)))
 	// robots.txt：门户只看收录开关，后台恒为整站 Disallow；正文都固定、不含任何路径前缀
 	robots := appearanceh.Robots(svc.appearance)
 	publicEng.GET("/robots.txt", robots)
@@ -274,6 +306,13 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	adminRobots := appearanceh.RobotsDenyAll()
 	adminEng.GET("/robots.txt", adminRobots)
 	adminEng.HEAD("/robots.txt", adminRobots)
+	// 没匹配任何路由的请求记进探测路径统计（G8）：只留净化后的路径与客户端类别，回应照旧。
+	// 旧版订阅地址（开关开着的 GET）先从这里截走：它不注册成路由，关着时与没注册的路径完全一样（subscription/handler/legacy.go）
+	publicEng.NoRoute(subH.LegacyNoRoute(func(c *gin.Context) {
+		meta := reqmeta.From(c.Request.Context())
+		svc.security.NoteProbe(c.Request.Context(), meta.IP, meta.UserAgent, c.Request.URL.Path)
+		httpx.NoRoute(c)
+	})...)
 	publicV1 := publicEng.Group("/v1")
 	adminV1 := adminEng.Group("/v1")
 	for _, m := range mods {
@@ -320,6 +359,7 @@ func newEngine(r *runtime, sc config.HTTPServer, metricsMW gin.HandlerFunc, extr
 
 	e.Use(
 		httpx.RequestID(r.log),
+		httpx.OpsMark(r.cfg.Secrets.OpsToken.Reveal()),
 		httpx.AccessLog(),
 		metricsMW,
 		httpx.Recovery(),
@@ -367,4 +407,24 @@ func startPprofServer(addr string) *http.Server {
 	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 	return &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+}
+
+// siteGuard 是防御中心对网站入口的判定：命中且处于拦截模式时回统一的「操作太频繁」，不说明是哪条规则；监控模式只记录、照常放行。
+func siteGuard(g *securitysvc.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx := c.Request.Context()
+		meta := reqmeta.From(ctx)
+		switch g.Check(ctx, securitysvc.ScopeSite, meta.IP, meta.UserAgent, "") {
+		case securitysvc.DecisionChallenge:
+			httpx.Fail(c, errs.New(errs.CaptchaRequired))
+			c.Abort()
+			return
+		case securitysvc.DecisionPass:
+		default:
+			httpx.Fail(c, errs.Newf(errs.RateLimited, "操作太频繁，请稍后再试"))
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
 }

@@ -1,0 +1,28 @@
+package app
+
+import "runtime/debug"
+
+// 发版元数据（批 8.3）：正式包用 -buildvcs=false 编（为了逐字节可复现），Go build info 里没有提交号，
+// 诊断摘要的「构建提交」就只能写「未记录」。发版脚本经 -ldflags 注入这两个值：
+//
+//	-X github.com/aegispanel/aegis/internal/app.buildVersion=<版本号>
+//	-X github.com/aegispanel/aegis/internal/app.buildCommit=<完整提交号>
+//
+// 本地 go build / go run 不注入时回落到 build info 的 vcs.revision。
+var (
+	buildVersion string
+	buildCommit  string
+)
+
+// buildRevision 返回构建提交与来源；都拿不到时 ok 为 false。
+func buildRevision(injected string, settings []debug.BuildSetting) (rev, source string, ok bool) {
+	if injected != "" {
+		return injected, "发版脚本注入（-ldflags -X）", true
+	}
+	for _, s := range settings {
+		if s.Key == "vcs.revision" && s.Value != "" {
+			return s.Value, "Go build info / vcs.revision", true
+		}
+	}
+	return "未记录（构建未注入提交号）", "发版脚本注入或 Go build info", false
+}

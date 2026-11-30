@@ -1,0 +1,511 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.faint {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.empty {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+/* 趋势与场景并排：场景表最窄 560px（Table 的最小宽度），放不下就上下叠 */
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 560px;
+  gap: var(--space-12);
+  align-items: start;
+}
+
+@media (max-width: 1279px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 每小时事件柱状图：每小时一根，最高的一根满格 */
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 200px;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-8);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.barCell {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.bar {
+  display: block;
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--brand);
+  opacity: 0.85;
+}
+
+.barCell:hover .bar {
+  opacity: 1;
+}
+
+/* 开关设置行 */
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-16);
+  padding: var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 639px) {
+  .row {
+    flex-direction: column;
+    gap: var(--space-12);
+  }
+}
+
+.rowMain {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+/* 覆盖行的操作按钮：窄屏时排在说明下面，不挤在一行 */
+.rowActions {
+  display: flex;
+  gap: var(--space-8);
+  flex-shrink: 0;
+}
+
+@media (max-width: 639px) {
+  .rowActions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+.rowHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rowTitle {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: var(--fw-medium);
+}
+
+.rowDesc {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.rowNote {
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.changes {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.changesNote {
+  list-style: none;
+  margin-left: -18px;
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
+/* 来源排行里的「网络」列：类别标签 + ASN 一行小字 */
+.net {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.netAsn {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+}
+
+/* 卡片底栏里的数据集状态：正常是灰字，需要人看一眼时用警示色 */
+.noteQuiet {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
+.noteWarn {
+  color: var(--warn);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
+/* 手动开启「封国内机房」时的风险说明：等级标签 + 一句话 */
+.riskHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.riskFoot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.acts {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.ackError {
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: var(--fs-caption);
+}
+
+/* 窄屏隐藏「网络」列后，把类别标签挂在来源地址下面 */
+.mobileKind {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .mobileKind {
+    display: block;
+    margin-top: 4px;
+  }
+}
+
+.reasons {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 弹窗里一组「标签 + 三态开关」：Segmented 的 label 只是 aria-label，界面上不显示文字，所以外面补一行 */
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+}
+
+.fieldLabel {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* 来源 IP：点开来源画像 */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--info);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.detailScore {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.evidence {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-body);
+  line-height: 1.8;
+}
+
+.evidenceDown {
+  color: var(--ok);
+}
+
+@media (min-width: 640px) {
+  .nowrapWide {
+    white-space: nowrap;
+  }
+}
+
+/* 卡片底栏里有不止一行数据集状态时纵向排开，别挤在一行里 */
+.footNotes {
+  display: grid;
+  gap: 4px;
+}
+
+/* 档位卡：选择条 + 一句话说明 */
+.presetBox {
+  display: grid;
+  gap: var(--space-12);
+  justify-items: start;
+}
+
+/* 高级区：原生 details 折叠，默认收起 */
+.advanced {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.advanced[open] {
+  padding-bottom: var(--space-12);
+}
+
+.advancedHead {
+  cursor: pointer;
+  padding: var(--space-12) var(--space-16);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: var(--fw-medium);
+}
+
+.advanced > :not(summary) {
+  margin: 0 var(--space-12);
+}
+
+/* 总览顶部：没事时一行绿色结论；有事时逐条列出，严重的在前 */
+.calm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.attention {
+  padding: 14px 16px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-lg);
+  background: var(--warn-soft);
+}
+
+.attentionTitle {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: var(--fw-medium);
+}
+
+.attentionList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.attentionItem {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.attentionItem > :first-child {
+  flex-shrink: 0;
+}
+
+.attentionText {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+
+.attentionLink {
+  flex-shrink: 0;
+  color: var(--info);
+  white-space: nowrap;
+}
+
+/* 来源三类：陌生在前、最醒目；认证过与基础设施只是让人知道「这些不是问题」 */
+.roles {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: var(--space-12);
+}
+
+@media (max-width: 959px) {
+  .roles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.role,
+.roleMain {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.roleMain {
+  border-color: var(--border-strong);
+}
+
+.roleLabel {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.roleValue {
+  color: var(--text);
+  font-size: 24px;
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.role .roleValue {
+  color: var(--text-2);
+  font-size: 20px;
+}
+
+.roleUnit {
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.roleEvents {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.roleNote {
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+/* 节点结论：标签 + 一句话，句子可换行 */
+.verdict {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.verdict > :first-child {
+  flex-shrink: 0;
+}
+
+.verdictText {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+@media (max-width: 639px) {
+  .verdictText {
+    display: none;
+  }
+}
+
+.reason {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.scenarioList {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.scenarioList > div {
+  display: grid;
+  gap: 2px;
+}
+
+.scenarioName {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: var(--fw-medium);
+}

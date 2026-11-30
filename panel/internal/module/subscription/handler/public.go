@@ -51,3 +51,16 @@ func (h *Handler) renameSubscription(c *gin.Context) {
 	}
 	httpx.OK(c, renameResponse{Label: res.Label, ClientName: res.ClientName})
 }
+
+// linkCopied 记本人复制了一份订阅链接（审计）。
+func (h *Handler) linkCopied(c *gin.Context) {
+	id, ok := subID(c)
+	if !ok {
+		return
+	}
+	if err := h.svc.NoteLinkCopied(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
+}

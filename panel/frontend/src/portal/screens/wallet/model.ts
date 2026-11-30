@@ -31,6 +31,7 @@ const LEDGER: Readonly<Record<string, string>> = {
   gift_card_balance: '礼品卡',
   late_payment_applied: '待处理到账转入',
   late_payment_suspense: '待处理到账转入',
+  reseller_refund: '分销销毁退回',
 }
 export const ledgerLabel = (kind: string): string | null => LEDGER[kind] ?? null
 

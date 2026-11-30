@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/module/node/model"
 	"github.com/aegispanel/aegis/internal/module/node/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -110,6 +111,8 @@ func (s *Service) ListServers(ctx context.Context, f ServerFilter) ([]Server, er
 	for _, r := range rows {
 		srv := serverFromModel(r, counts[r.ID], now)
 		_, srv.Enrolled = seqs[r.ID]
+		srv.Transport = s.sessionTransport(r.ID)
+		srv.ConfiguredTransports = s.configuredTransports(r.ID)
 		if m, ok := metrics[r.ID]; ok {
 			applyServerMetrics(&srv, m)
 		}
@@ -120,7 +123,7 @@ func (s *Service) ListServers(ctx context.Context, f ServerFilter) ([]Server, er
 }
 
 // applyServerUpgrade 把 ServerUpgradeViews 的结果填进 Server。
-func applyServerUpgrade(srv *Server, opts map[uuid.UUID]ServerUpgradeOption, jobs map[uuid.UUID]ServerUpgradeJob) {
+func applyServerUpgrade(srv *Server, opts map[uuid.UUID]fleetsvc.ServerUpgradeOption, jobs map[uuid.UUID]fleetsvc.ServerUpgradeJob) {
 	srv.Upgrade = opts[srv.ID]
 	if j, ok := jobs[srv.ID]; ok {
 		srv.LastUpgrade = &j
@@ -141,6 +144,8 @@ func (s *Service) GetServer(ctx context.Context, id uuid.UUID) (Server, error) {
 		return Server{}, err
 	}
 	srv := serverFromModel(m, counts[id], s.now())
+	srv.Transport = s.sessionTransport(id)
+	srv.ConfiguredTransports = s.configuredTransports(id)
 	if srv.Enrolled, err = s.repo.HasActiveIdentity(ctx, id, s.identityNow()); err != nil {
 		return Server{}, err
 	}
@@ -168,6 +173,7 @@ func (s *Service) CreateServer(ctx context.Context, in ServerInput) (Server, err
 		Name:          in.Name,
 		Region:        serverOptText(in.Region),
 		Hostname:      serverOptText(in.Hostname),
+		DDNSHost:      serverOptText(in.DDNSHost),
 		PublicIPv4:    serverOptText(in.PublicIPv4),
 		PublicIPv6:    serverOptText(in.PublicIPv6),
 		PrivateIPv4:   serverOptText(in.PrivateIPv4),
@@ -234,6 +240,7 @@ func (s *Service) PatchServer(ctx context.Context, id uuid.UUID, in ServerPatch)
 		}{
 			{in.Region, &m.Region},
 			{in.Hostname, &m.Hostname},
+			{in.DDNSHost, &m.DDNSHost},
 			{in.PublicIPv4, &m.PublicIPv4},
 			{in.PublicIPv6, &m.PublicIPv6},
 			{in.PrivateIPv4, &m.PrivateIPv4},
@@ -334,8 +341,9 @@ func (s *Service) SetServerStatus(ctx context.Context, id uuid.UUID, rowVersion 
 	return s.GetServer(ctx, id)
 }
 
-// DeleteServer 软删一台草稿或已退役的服务器：名下在役节点退役，草稿与已停用的解绑留作配置，全部节点从这台服务器上摘下。
-// 删除时在同一事务里吊销身份、作废未用令牌，提交后让会话层发 Tombstone 断流。
+// DeleteServer 一键删除服务器（用户 2026-11-28 定，照 Xboard：不用先退役、不用先挪走节点）：
+// 名下在役节点退役（从订阅与名单消失），草稿与已停用的解绑留作配置，落地在这台上的链式成员撤掉链路；
+// 服务器记为 retired 并软删。同一事务里吊销身份、作废未用令牌，提交后让会话层发 Tombstone 断流。历史流量与账本不动。
 func (s *Service) DeleteServer(ctx context.Context, id uuid.UUID, rowVersion int64) error {
 	if rowVersion <= 0 {
 		return inventoryInvalid("row_version", serverRowVersionNeeded)
@@ -345,9 +353,17 @@ func (s *Service) DeleteServer(ctx context.Context, id uuid.UUID, rowVersion int
 		if err != nil {
 			return err
 		}
-		if m.Status != ServerDraft && m.Status != ServerRetired {
-			return &errs.Error{Code: errs.Conflict, Message: "服务器仍在服务，请先在「状态」里退役",
-				Fields: map[string]string{"status": m.Status}}
+		// 软删把服务器记为 retired、名下在役节点退役（repo 的 SQL 里写死了这两种转换），先过转换表；
+		// 在役（ready）没有直达 retired 的边，删除按「先排空再退役」两步走，两条边都得在表里
+		viaDraining := CanServerTransition(m.Status, ServerDraining) && CanServerTransition(ServerDraining, ServerRetired)
+		if m.Status != ServerRetired && !CanServerTransition(m.Status, ServerRetired) && !viaDraining {
+			return errs.Wrap(errs.Internal, fmt.Errorf("服务器状态机不允许 %s -> %s", m.Status, ServerRetired))
+		}
+		if !CanNodeTransition(NodeActive, NodeRetired) {
+			return errs.Wrap(errs.Internal, fmt.Errorf("节点状态机不允许 %s -> %s", NodeActive, NodeRetired))
+		}
+		if err := s.releaseChainLinksOfServer(ctx, id); err != nil {
+			return err
 		}
 		silenced, unbound, nodeIDs, err := s.repo.DetachServerNodes(ctx, id)
 		if err != nil {

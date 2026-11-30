@@ -1,5 +1,5 @@
 import type { NodeCert, NodeRow } from './schemas'
-import type { Tone } from './logic'
+import type { SummaryRow, Tone } from './logic'
 
 // ---------------------------------------------------------------------------
 // 节点的真实运行状态：pdnd 上报的运行原因 + 生效回执，后端读模型见
@@ -102,6 +102,8 @@ const CERT_REASON_TEXT: Readonly<Record<string, string>> = {
   acme_unreachable: "节点连不上 Let's Encrypt：检查节点机的出站网络",
   account_failed: "向 Let's Encrypt 注册账户失败",
   store_failed: '证书写盘失败：检查节点状态目录的权限与磁盘空间',
+  dns_config_invalid: 'DNS-01 的托管商或凭据配置不合规：回到节点参数检查托管商和凭据变量名',
+  dns_provider_failed: '托管商 API 拒绝了请求或没生效：检查凭据权限、域名是否托管在该商，必要时等 DNS 记录传播',
   unknown: '未知错误，见详情',
 }
 
@@ -204,4 +206,59 @@ export function certBadge(cert: NodeRow['cert'], now: number): CertBadge | null 
     tone: 'ok',
     detail: joinCertDetail(cert, []),
   }
+}
+
+// ---------------------------------------------------------------------------
+// REALITY 目标站自测（pdnd/node/reality_probe.go）：节点从本机对 dest 握手，入站装上时测一次、之后每 6 小时一次。
+// REALITY 照抄目标站选的密钥交换组，站点不支持 X25519MLKEM768 时客户端就用不上后量子。
+// ---------------------------------------------------------------------------
+
+/** 节点端自测失败的原因码（与 pdnd 的 realityErr* 常量同表；面板把认不出的记成 unknown） */
+const REALITY_REASON_TEXT: Record<string, string> = {
+  dial_failed: '节点连不上目标站：地址或端口不对，或节点机出不去',
+  tls_failed: '目标站握手失败：它不是 TLS 站点，或拒绝了这个 SNI',
+  not_tls13: '目标站不支持 TLS 1.3：REALITY 必须用 TLS 1.3 的站点',
+  timeout: '握手超时（5 秒）：目标站太慢或被拦',
+  unknown: '节点报了无法识别的原因',
+}
+
+export function realityReasonText(code: string): string {
+  return REALITY_REASON_TEXT[code] ?? code
+}
+
+/** TLS 命名组编号的叫法；不认识的写编号 */
+export function realityGroupName(group: number): string {
+  if (group === 4588) return 'X25519MLKEM768（后量子混合）'
+  if (group === 29) return 'X25519'
+  if (group === 0) return '未知'
+  return `编号 ${group}`
+}
+
+/** 「协议参数」页的目标站自测摘要；rt 为 null 时一行说明为什么没有结果 */
+export function realitySummary(rt: NodeRow['reality_target']): SummaryRow[] {
+  if (!rt) {
+    return [
+      {
+        label: '检测结果',
+        value: '还没有检测结果',
+        muted: true,
+        hint: '节点端版本较旧（还不会自测）、入站刚装上还没测完，或节点没连上面板',
+      },
+    ]
+  }
+  const rows: SummaryRow[] = [{ label: '检测时间', value: formatLocalMdHm(rt.checked_at), hint: '节点每 6 小时从本机测一次' }]
+  if (rt.error_code) {
+    rows.push({ label: '结果', value: realityReasonText(rt.error_code) })
+    return rows
+  }
+  rows.push(
+    { label: 'TLS 1.3', value: rt.tls13 ? '支持' : '不支持' },
+    rt.hybrid_ok
+      ? { label: '后量子', value: '支持 X25519MLKEM768' }
+      : { label: '后量子', value: '不支持', hint: '客户端只能协商到 X25519；要后量子就换一个支持 X25519MLKEM768 的目标站' },
+    { label: '站点选的组', value: realityGroupName(rt.group), hint: '浏览器同时带后量子与 X25519 时站点的选择，REALITY 照抄它' },
+    { label: 'HTTP/2', value: rt.h2 ? '支持' : '不支持' },
+    { label: '握手耗时', value: `${rt.handshake_ms} 毫秒`, hint: '从节点机测，含 TCP 建连' },
+  )
+  return rows
 }

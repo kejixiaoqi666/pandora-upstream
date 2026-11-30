@@ -14,7 +14,7 @@
 }
 
 .amount {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 44px;
   line-height: 1;
   color: var(--text);

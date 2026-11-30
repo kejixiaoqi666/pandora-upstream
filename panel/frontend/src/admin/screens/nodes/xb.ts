@@ -129,3 +129,20 @@ export const draftsFromRanges = (ranges: readonly RateRange[]): RateRangeDraft[]
 /** 编辑稿 → 接口的时段；倍率空或不是数会变成 NaN，由 scheduleError 报「倍率要在 0 到 9999.99 之间」 */
 export const rangesFromDrafts = (drafts: readonly RateRangeDraft[]): RateRange[] =>
   drafts.map((d) => ({ start: d.start.trim(), end: d.end.trim(), rate: d.rate.trim() === '' ? Number.NaN : Number(d.rate.trim()) }))
+
+/** 节点级限速的上限（kbps），与后端 NodeSpeedLimitMaxKbps、迁移 00164 的 CHECK 同值 */
+export const NODE_SPEED_LIMIT_MAX_KBPS = 10_000_000
+
+/** 限速输入（Mbps）：空串 = 不限（null）；正数，最多三位小数，换算成 kbps 后须在 1–10000000，其余 'invalid' */
+export function parseSpeedMbps(text: string): number | null | 'invalid' {
+  const t = text.trim()
+  if (t === '') return null
+  if (!/^\d+(\.\d{1,3})?$/.test(t)) return 'invalid'
+  const kbps = Math.round(Number(t) * 1000)
+  return kbps >= 1 && kbps <= NODE_SPEED_LIMIT_MAX_KBPS ? kbps : 'invalid'
+}
+
+/** kbps 转输入框里的 Mbps 文本：null = 空串（不限） */
+export function speedKbpsToMbpsText(kbps: number | null): string {
+  return kbps === null ? '' : String(kbps / 1000)
+}

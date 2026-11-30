@@ -1,0 +1,215 @@
+package repo
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/pkg/db"
+)
+
+// 分销中心列表的状态筛选（与 service 的 State 口径一致，待激活单独一类）。
+const (
+	ResellerStatePending = "pending"
+	ResellerStateLive    = "live"
+	ResellerStateExpired = "expired"
+	ResellerStateEnded   = "ended"
+)
+
+// ResellerFilter 是分销中心列表的筛选。Q 按备注包含匹配（不分大小写）；TokenHash 非空时，当前有效链接是这个令牌的那一份也算命中（与 Q 是「或」）；State 为空不筛。
+type ResellerFilter struct {
+	Kind, Plan, Expiry string
+	Q                  string
+	TokenHash          []byte
+	State              string
+	Limit              int
+	Offset             int
+}
+
+// ResellerRow 是分销中心列表的一行：订阅、当前有效凭据（密文）、本期流量窗口里最紧的一行。
+type ResellerRow struct {
+	ID                uuid.UUID  `gorm:"column:id"`
+	Label             *string    `gorm:"column:label"`
+	PlanID            uuid.UUID  `gorm:"column:plan_id"`
+	Status            string     `gorm:"column:status"`
+	PeriodEnd         time.Time  `gorm:"column:period_end"`
+	Permanent         bool       `gorm:"column:permanent"`
+	RenewalClosedAt   *time.Time `gorm:"column:renewal_closed_at"`
+	ActivationPending bool       `gorm:"column:activation_pending"`
+	CreatedAt         time.Time  `gorm:"column:created_at"`
+	TokenEncrypted    []byte     `gorm:"column:token_encrypted"`
+	LastFetchedAt     *time.Time `gorm:"column:last_fetched_at"`
+	TrafficLimit      *int64     `gorm:"column:traffic_limit"`
+	TrafficBonus      *int64     `gorm:"column:traffic_bonus"`
+	TrafficUsed       *int64     `gorm:"column:traffic_used"`
+	Total             int        `gorm:"column:total"`
+}
+
+// resellerStateCond 是状态筛选的 SQL 条件（参数都是 now）。
+func resellerStateCond(state string) (string, int) {
+	switch state {
+	case ResellerStatePending:
+		return ` AND s.activation_pending`, 0
+	case ResellerStateLive:
+		return ` AND s.status = 'active' AND NOT s.activation_pending AND s.current_period_end > ?`, 1
+	case ResellerStateExpired:
+		return ` AND s.renewal_closed_at IS NULL AND NOT s.activation_pending AND (s.status = 'expired' OR s.current_period_end <= ?)`, 1
+	case ResellerStateEnded:
+		return ` AND s.renewal_closed_at IS NOT NULL`, 0
+	}
+	return "", 0
+}
+
+// ResellerSubscriptions 列 owner 名下的分销订阅（新开的在前），带当前有效凭据与本期流量。
+// 先在 subscriptions 上按 subscriptions_reseller_user_idx 取一页 id（总数在同一步用窗口函数数），再只对这一页连凭据与配额（LATERAL）。
+func (r *Repo) ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f ResellerFilter, now time.Time) ([]ResellerRow, error) {
+	// 参数按 SQL 里出现的顺序：属主 → 状态条件里的 now → 备注模式 → 令牌哈希
+	cond, nowArgs := resellerStateCond(f.State)
+	args := []any{owner}
+	for range nowArgs {
+		args = append(args, now)
+	}
+	switch f.Kind {
+	case "one_time":
+		cond += " AND s.snapshot_interval='one_time'"
+	case "subscription":
+		cond += " AND s.snapshot_interval<>'one_time'"
+	}
+	if f.Plan != "" {
+		cond += " AND s.plan_id=?"
+		args = append(args, f.Plan)
+	}
+	switch f.Expiry {
+	case "7", "30":
+		days := 7
+		if f.Expiry == "30" {
+			days = 30
+		}
+		cond += " AND NOT s.permanent AND NOT s.activation_pending AND s.renewal_closed_at IS NULL AND s.status='active' AND s.current_period_end>? AND s.current_period_end<=?"
+		args = append(args, now, now.AddDate(0, 0, days))
+	case "permanent":
+		cond += " AND s.permanent AND NOT s.activation_pending AND s.renewal_closed_at IS NULL"
+	}
+	if f.Q != "" {
+		match := `s.label ILIKE ? ESCAPE '\'`
+		args = append(args, db.ContainsPattern(f.Q))
+		if pred, arg := resellerIDMatch(f.Q); pred != "" {
+			match += " OR " + pred
+			args = append(args, arg)
+		}
+		if len(f.TokenHash) > 0 {
+			// 走 token_hash 唯一索引
+			match += ` OR EXISTS (SELECT 1 FROM subscription_credentials c
+			            WHERE c.token_hash = ? AND c.subscription_id = s.id AND c.status = 'active')`
+			args = append(args, f.TokenHash)
+		}
+		cond += ` AND (` + match + `)`
+	}
+	wNow, wGrace := trafficQuotaWindow(now)
+	args = append(args, f.Limit, f.Offset, wNow, wGrace)
+	var out []ResellerRow
+	err := r.d.Conn(ctx).Raw(`
+		WITH page AS (
+		  SELECT s.id, s.label, s.plan_id, s.status, s.current_period_end AS period_end, s.permanent, s.renewal_closed_at,
+		         s.activation_pending, s.created_at, count(*) OVER () AS total
+		    FROM subscriptions s
+		   WHERE s.user_id = ? AND s.reseller`+cond+`
+		   ORDER BY s.created_at DESC, s.id DESC
+		   LIMIT ? OFFSET ?)
+		SELECT p.*, sc.token_encrypted, sc.last_fetched_at,
+		       q.limit_value AS traffic_limit, q.bonus_value AS traffic_bonus, q.consumed AS traffic_used
+		  FROM page p
+		  LEFT JOIN subscription_credentials sc ON sc.subscription_id = p.id AND sc.status = 'active'
+		  LEFT JOIN LATERAL (
+			SELECT qb.limit_value, qb.bonus_value, qb.consumed
+			  FROM quota_balances qb
+			 WHERE qb.subscription_id = p.id AND `+trafficQuotaWindowCond+`
+			 ORDER BY (qb.limit_value IS NULL), (qb.limit_value + qb.bonus_value - qb.consumed), qb.period_end DESC NULLS LAST
+			 LIMIT 1
+		  ) q ON true
+		 ORDER BY p.created_at DESC, p.id DESC`, args...).Scan(&out).Error
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if out == nil {
+		return []ResellerRow{}, nil
+	}
+	return out, nil
+}
+
+// ResellerTokenOwners 按令牌哈希找 owner 名下分销订阅当前有效的那一份：哈希 → 订阅 id（找不到的不在结果里）。
+// 分销中心「按链接续费」用。走 subscription_credentials 的 token_hash 唯一索引。
+func (r *Repo) ResellerTokenOwners(ctx context.Context, owner uuid.UUID, hashes [][]byte) (map[string]uuid.UUID, error) {
+	out := map[string]uuid.UUID{}
+	if len(hashes) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		TokenHash      []byte    `gorm:"column:token_hash"`
+		SubscriptionID uuid.UUID `gorm:"column:subscription_id"`
+	}
+	err := r.d.Conn(ctx).Raw(`
+		SELECT sc.token_hash, sc.subscription_id
+		  FROM subscription_credentials sc
+		  JOIN subscriptions s ON s.id = sc.subscription_id
+		 WHERE sc.token_hash IN ? AND sc.status = 'active' AND s.user_id = ? AND s.reseller`, hashes, owner).Scan(&rows).Error
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	for _, row := range rows {
+		out[string(row.TokenHash)] = row.SubscriptionID
+	}
+	return out, nil
+}
+
+// ResellerCounts 数 owner 名下分销订阅各状态的份数（一条 SQL，走 subscriptions_reseller_user_idx）。
+type ResellerCounts struct {
+	Pending int `gorm:"column:pending"`
+	Live    int `gorm:"column:live"`
+	Expired int `gorm:"column:expired"`
+	Ended   int `gorm:"column:ended"`
+}
+
+// ResellerCountsByOwner 见 ResellerCounts。
+func (r *Repo) ResellerCountsByOwner(ctx context.Context, owner uuid.UUID, now time.Time) (ResellerCounts, error) {
+	var c ResellerCounts
+	err := r.d.Conn(ctx).Raw(`
+		SELECT count(*) FILTER (WHERE activation_pending) AS pending,
+		       count(*) FILTER (WHERE status = 'active' AND NOT activation_pending AND current_period_end > ?) AS live,
+		       count(*) FILTER (WHERE renewal_closed_at IS NULL AND NOT activation_pending AND (status = 'expired' OR current_period_end <= ?)) AS expired,
+		       count(*) FILTER (WHERE renewal_closed_at IS NOT NULL) AS ended
+		  FROM subscriptions WHERE user_id = ? AND reseller`, now, now, owner).Scan(&c).Error
+	return c, mapErr(err)
+}
+
+var subTail = regexp.MustCompile("^[0-9a-fA-F]{8}$")
+
+func resellerIDMatch(q string) (string, any) {
+	if len(q) == 36 {
+		if id, e := uuid.Parse(q); e == nil {
+			return "s.id=?", id
+		}
+	}
+	if subTail.MatchString(q) {
+		return "right(s.id::text,8)=?", strings.ToLower(q)
+	}
+	return "", nil
+}
+
+type ResellerMatch struct {
+	ID, UserID, PlanID uuid.UUID
+	Label              string
+}
+
+func (r *Repo) FindResellerIDs(ctx context.Context, q string) ([]ResellerMatch, error) {
+	pred, arg := resellerIDMatch(q)
+	out := []ResellerMatch{}
+	if pred == "" {
+		return out, nil
+	}
+	err := r.d.Conn(ctx).Raw("SELECT s.id,s.user_id,s.plan_id,s.label FROM subscriptions s WHERE s.reseller AND "+pred+" ORDER BY s.id", arg).Scan(&out).Error
+	return out, err
+}

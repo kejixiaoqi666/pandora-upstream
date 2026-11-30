@@ -26,6 +26,10 @@ const creditDetailSchema = z.object({
   traffic_left: z.number().int(),
   traffic_total: z.number().int(),
   ratio_ppm: z.number().int(),
+  /** 本期付费合计是按现价估的（转过来的套餐没有付款记录），不是实付 */
+  estimated: z.boolean(),
+  /** 估算时按比例算出的抵扣（封顶前）；非估算为 0，实际抵的是行上的 credit */
+  worth: z.number().int(),
 })
 
 const quoteRowSchema = z.object({
@@ -45,6 +49,8 @@ const quoteRowSchema = z.object({
   /** 原套餐没用完的部分（只有换套餐非零） */
   credit: z.number().int(),
   credit_detail: creditDetailSchema.nullable(),
+  /** 抵扣比新价还多时，多出的部分折成的天数（已含在 period_end 里，不退钱）；没有为 0 */
+  extend_days: z.number().int(),
   /** max(小计 − 优惠 − 原套餐没用完的部分, 0) */
   total: z.number().int(),
   /** 换便宜套餐时退进余额的差额 */

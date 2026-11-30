@@ -51,10 +51,10 @@ func (r *Repo) providerOne(ctx context.Context, where string, arg any, lock bool
 	return rows[0], true, nil
 }
 
-// ListProviders 全部渠道，按 code 升序。
+// ListProviders 全部渠道，按 sort_order、code 升序。
 func (r *Repo) ListProviders(ctx context.Context) ([]model.Provider, error) {
 	var out []model.Provider
-	if err := r.d.Conn(ctx).Order("code").Find(&out).Error; err != nil {
+	if err := r.d.Conn(ctx).Order("sort_order, code").Find(&out).Error; err != nil {
 		return nil, err
 	}
 	if out == nil {
@@ -63,10 +63,10 @@ func (r *Repo) ListProviders(ctx context.Context) ([]model.Provider, error) {
 	return out, nil
 }
 
-// ListAcceptingProviders 启用且收新单的渠道，按 code 升序。
+// ListAcceptingProviders 启用且收新单的渠道，按 sort_order、code 升序。
 func (r *Repo) ListAcceptingProviders(ctx context.Context) ([]model.Provider, error) {
 	var out []model.Provider
-	if err := r.d.Conn(ctx).Where("enabled AND accepting_new").Order("code").Find(&out).Error; err != nil {
+	if err := r.d.Conn(ctx).Where("enabled AND accepting_new").Order("sort_order, code").Find(&out).Error; err != nil {
 		return nil, err
 	}
 	if out == nil {

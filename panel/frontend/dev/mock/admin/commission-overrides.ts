@@ -50,7 +50,6 @@ export const commissionOverrides: MockModule = {
       ctx.send(200, { overrides: rows })
     },
     'POST /v1/commission/overrides': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, ['email', 'rate_percent', 'scope'])
@@ -79,7 +78,6 @@ export const commissionOverrides: MockModule = {
       ctx.send(200, { override: overrideView(row) })
     },
     'DELETE /v1/commission/overrides/:user_id': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const id = ctx.params.user_id!
       if (!UUID.test(id) || !overrides.has(id)) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
       overrides.delete(id)

@@ -115,7 +115,7 @@ function ToggleModal({ view: v, onClose }: { view: SwitchView; onClose: () => vo
           disabled={save.isPending}
           onChange={(e) => setReason(e.target.value)}
         />
-        <p className={css.note}>需要二次认证；切换会写入审计，并广播给在线管理员。</p>
+        <p className={css.note}>切换会写入审计，并广播给在线管理员。</p>
       </div>
     </Modal>
   )

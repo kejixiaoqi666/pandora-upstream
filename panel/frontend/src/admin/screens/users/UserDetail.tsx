@@ -2,62 +2,96 @@ import { CalendarAdd01Icon, ChartHistogramIcon, Wallet01Icon } from '@hugeicons-
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
-import { Button, QueryView, Tag } from '../../../ui'
-import { Avatar, Callout, CopyButton, DetailPage, StatusDot } from '../../kit'
-import { useInvalidateUsers, useUser, type UserDetail as UserDetailData } from './api'
+import { Button, Menu, QueryView, Tag } from '../../../ui'
+import { Avatar, Callout, CopyButton, DetailPage, StatusBanner, StatusDot } from '../../kit'
+import { useInvalidateUsers, useUser, useUserLegacyOrders, type UserDetail as UserDetailData } from './api'
 import css from './Detail.module.css'
-import { dotTone, headerTarget } from './detail'
+import { dotTone, headerTarget, visibleDetailTabs, type DetailTab } from './detail'
 import { GrantTrafficDialog } from './GrantTrafficDialog'
+import { LegacyOrdersTab } from './LegacyOrdersTab'
 import { ProfileTab } from './ProfileTab'
+import { NodeAccessTab } from './NodeAccessTab'
+import { NodeGrantsTab } from './NodeGrantsTab'
+import { ReferralTab } from './ReferralTab'
 import { RiskTab } from './RiskTab'
+import { TimelineTab } from './TimelineTab'
+import { TrafficTab } from './TrafficTab'
 import { OrdersTab, SubscriptionsTab } from './tabs'
 import { initial, shortId, USER_STATUS_VIEW, userLabel } from './model'
 import { UserSide } from './UserSide'
+import { userBanner } from './userBanner'
+import { isDialogAction, isStatusAction, STATUS_ACTIONS, type DialogAction, type RowActionKey } from './rowActions'
+import { useSetStatus } from './statusAction'
+import { UserDialogs, userMenuEntries } from './UserMore'
 
-export type DetailTab = 'profile' | 'sub' | 'orders' | 'risk'
-
-export function isDetailTab(v: string | undefined): v is DetailTab {
-  return v === 'profile' || v === 'sub' || v === 'orders' || v === 'risk'
+type DetailProps = {
+  id: string
+  tab: DetailTab
+  onTab: (t: DetailTab) => void
+  /** 整页的返回链接；放进抽屉（工单里看用户）时不给 */
+  backHref?: string
+  /** 放进抽屉：单栏，右栏排到下面 */
+  stacked?: boolean
+  now: Date
 }
 
-const DETAIL_TABS: ReadonlyArray<{ value: DetailTab; label: string }> = [
-  { value: 'profile', label: '资料' },
-  { value: 'sub', label: '订阅与设备' },
-  { value: 'orders', label: '订单与余额' },
-  { value: 'risk', label: '风控' },
-]
-
-/** 用户详情整页（kit DetailPage）：加载 / 出错 / 404 由 QueryView 接住，拿到数据进 Body */
-export function UserDetail({ id, tab, onTab, backHref, now }: { id: string; tab: DetailTab; onTab: (t: DetailTab) => void; backHref: string; now: Date }) {
+/** 用户详情（kit DetailPage）：整页 /users/list/<id> 与工单里的用户抽屉共用；加载 / 出错 / 404 由 QueryView 接住，拿到数据进 Body */
+export function UserDetail({ id, tab, onTab, backHref, stacked, now }: DetailProps) {
   const q = useUser(id)
   const d = q.data as UserDetailData | undefined
+  const back = backHref === undefined ? undefined : { href: backHref, label: '用户列表' }
   if (!d) {
     return (
-      <DetailPage back={{ href: backHref, label: '用户列表' }} title="用户详情">
+      <DetailPage back={back} title="用户详情">
         <QueryView query={q} rows={6} isEmpty={() => false} empty={null}>{() => null}</QueryView>
       </DetailPage>
     )
   }
-  return <Body key={d.id} d={d} tab={tab} onTab={onTab} backHref={backHref} now={now} />
+  return <Body key={d.id} d={d} tab={tab} onTab={onTab} back={back} stacked={stacked} now={now} />
 }
 
-function Body({ d, tab, onTab, backHref, now }: { d: UserDetailData; tab: DetailTab; onTab: (t: DetailTab) => void; backHref: string; now: Date }) {
+function Body({ d, tab, onTab, back, stacked, now }: { d: UserDetailData; tab: DetailTab; onTab: (t: DetailTab) => void; back?: { href: string; label: string }; stacked?: boolean; now: Date }) {
   const [balanceOpen, setBalanceOpen] = useState(false)
   const [grantOpen, setGrantOpen] = useState(false)
+  const [dialog, setDialog] = useState<DialogAction | null>(null)
   const invalidate = useInvalidateUsers()
+  const setStatus = useSetStatus()
+  // 第一页同时用来判断这个人有没有迁入的旧站订单（页签里翻到第一页时不再多发请求）
+  const legacy = useUserLegacyOrders(d.id, 0)
   const deleted = d.status === 'deleted'
   const st = USER_STATUS_VIEW[d.status]
   const { target, renewLabel, reason } = headerTarget(d.subscriptions)
+
+  const banner = userBanner(d, now)
+  const bannerAction = banner.action
+  const runBanner = () => {
+    if (!bannerAction) return
+    // 启用点了就做，Toast 带「撤销」
+    if (bannerAction.kind === 'enable') return void setStatus(d, 'active')
+    // 续费：有生效的那份就给那一份开单，没有就普通开单（分配订单）
+    if (bannerAction.kind === 'renew' && target) return navigate('/billing/orders', { query: { new: d.id, sub: target.id } })
+    navigate('/billing/orders', { query: { new: d.id } })
+  }
 
   const adjustBalance = () => {
     setBalanceOpen(true)
     onTab('orders')
   }
 
+  // 「更多操作」选了哪一项：停用 / 封禁 / 启用直接做，要弹对话框的挂对话框，其余是跳转（订单、流量与设备就是本页的页签）
+  const runMenu = (key: RowActionKey) => {
+    if (isStatusAction(key)) return void setStatus(d, STATUS_ACTIONS[key])
+    if (isDialogAction(key)) return setDialog(key)
+    if (key === 'order') return navigate('/billing/orders', { query: { new: d.id } })
+    if (key === 'orders') return onTab('orders')
+    if (key === 'traffic') return onTab('sub')
+  }
+
   return (
     <>
       <DetailPage
-        back={{ href: backHref, label: '用户列表' }}
+        back={back}
+        stacked={stacked}
         lead={<Avatar size="lg" text={deleted ? '#' : initial(d.email, d.display_name)} />}
         title={userLabel(d)}
         meta={
@@ -83,25 +117,43 @@ function Body({ d, tab, onTab, backHref, now }: { d: UserDetailData; tab: Detail
                 <Button size="sm" icon={Wallet01Icon} onClick={adjustBalance}>
                   调整余额
                 </Button>
+                <Menu
+                  label="更多操作"
+                  trigger={<>更多操作 ▾</>}
+                  triggerClassName={css.moreTrigger}
+                  align="end"
+                  entries={userMenuEntries(d, runMenu)}
+                />
               </>
             )
         }
-        tabs={{ label: '用户详情', items: DETAIL_TABS, value: tab, onChange: onTab }}
+        tabs={{ label: '用户详情', items: visibleDetailTabs(legacy.data?.total, tab), value: tab, onChange: onTab }}
         side={<UserSide d={d} now={now} onAdjustBalance={adjustBalance} />}
       >
-        {deleted && (
-          <Callout>
-            {d.deleted_at
-              ? `该账号已于 ${formatDateTime(d.deleted_at).slice(0, 10)} 注销，资料已匿名化；订单与账本保留。`
-              : '该账号已注销，资料已匿名化；订单与账本保留。'}
-          </Callout>
-        )}
+        <StatusBanner
+          tone={banner.tone}
+          title={banner.title}
+          body={deleted && d.deleted_at ? `已于 ${formatDateTime(d.deleted_at).slice(0, 10)} 注销，资料已匿名化；订单与账本保留，没有任何写操作。` : banner.body}
+          action={bannerAction ? { label: bannerAction.label, onClick: runBanner } : null}
+        />
         {d.admin_note && <Callout>备注：{d.admin_note}</Callout>}
+        {d.purged_before.map((p) => (
+          <Callout key={p.purged_user_id}>
+            该邮箱曾于 {formatDateTime(p.purged_at).slice(0, 10)} 被彻底删除（原因：{p.reason}），这是同一个邮箱再次注册的新账号。
+          </Callout>
+        ))}
         {tab === 'profile' && <ProfileTab d={d} now={now} onViewOrders={() => onTab('orders')} />}
         {tab === 'sub' && <SubscriptionsTab d={d} now={now} />}
+        {tab === 'traffic' && <TrafficTab d={d} />}
         {tab === 'orders' && <OrdersTab d={d} now={now} balanceOpen={balanceOpen} onBalanceOpen={setBalanceOpen} />}
+        {tab === 'legacy' && <LegacyOrdersTab d={d} />}
+        {tab === 'referral' && <ReferralTab d={d} now={now} />}
+        {tab === 'timeline' && <TimelineTab d={d} />}
         {tab === 'risk' && <RiskTab d={d} now={now} />}
+        {tab === 'grants' && <NodeGrantsTab d={d} now={now} />}
+        {tab === 'access' && <NodeAccessTab d={d} now={now} />}
       </DetailPage>
+      <UserDialogs d={d} dialog={dialog} onClose={() => setDialog(null)} />
       <GrantTrafficDialog user={d} subscription={grantOpen ? target ?? null : null} onClose={() => setGrantOpen(false)} onDone={() => void invalidate()} />
     </>
   )

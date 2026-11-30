@@ -13,6 +13,7 @@ import { subs } from './subs.ts'
 import { tickets } from './tickets.ts'
 import { wallet } from './wallet.ts'
 import { reset } from './reset.ts'
+import { reseller } from './reseller.ts'
 
 export const PORTAL_MODULES: readonly MockModule[] = [
   overview,
@@ -29,4 +30,5 @@ export const PORTAL_MODULES: readonly MockModule[] = [
   account,
   reset,
   subdomains,
+  reseller,
 ]

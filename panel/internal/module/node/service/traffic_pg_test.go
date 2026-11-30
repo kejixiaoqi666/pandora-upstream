@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 )
 
 // trafficFixture 是一台服务器 S 上的 N1（倍率 1.00）、N2（倍率 1.50），另一台服务器上的 NX，两份订阅 A、B。
@@ -42,7 +44,7 @@ func (f trafficFixture) mixedReport(id string) TrafficReport {
 		{NodeID: f.n2, UID: f.uidB, Upload: 10, Download: 0},
 		{NodeID: f.nx, UID: f.uidA, Upload: 5, Download: 5},
 		{NodeID: f.n1, UID: 0, Upload: 1, Download: 1},
-		{NodeID: f.n1, UID: f.uidB, Upload: maxTrafficEntryBytes + 1, Download: 0},
+		{NodeID: f.n1, UID: f.uidB, Upload: 30_000_000_000 + 1, Download: 0}, // 超过 usage 的单条上限（30 GB）
 	}}
 }
 
@@ -133,7 +135,7 @@ func TestIngestTrafficChargesAndArchivesPG(t *testing.T) {
 	// 同一编号、内容不同：冲突，不入账（不出 SQL 错误，事务仍可用）
 	r = f.mixedReport("r-1")
 	r.Entries[0].Download++
-	if err := e.svc.IngestTraffic(ctx, f.server, r, f.members); !errors.Is(err, ErrTrafficReportConflict) {
+	if err := e.svc.IngestTraffic(ctx, f.server, r, f.members); !errors.Is(err, usagesvc.ErrTrafficReportConflict) {
 		t.Fatalf("内容不同应报冲突，得 %v", err)
 	}
 	if e.charger.callCount() != 1 {
@@ -144,7 +146,7 @@ func TestIngestTrafficChargesAndArchivesPG(t *testing.T) {
 func TestIngestTrafficInvalidReportIDPG(t *testing.T) {
 	e, ctx := newTrafficEnv(t)
 	f := newTrafficFixture(t, ctx, e)
-	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("bad id"), f.members); !errors.Is(err, ErrTrafficReportInvalid) {
+	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("bad id"), f.members); !errors.Is(err, usagesvc.ErrTrafficReportInvalid) {
 		t.Fatalf("编号不合规应报错，得 %v", err)
 	}
 	if n := e.count(t, ctx, `SELECT count(*) FROM node_traffic_reports WHERE server_id = ?`, f.server); n != 0 {
@@ -174,7 +176,7 @@ func TestIngestTrafficZeroRateNotBilledPG(t *testing.T) {
 	e, ctx := newTrafficEnv(t)
 	f := newTrafficFixture(t, ctx, e)
 	free := seedTrafficNode(t, ctx, e, &f.server, "0")
-	f.members[trafficKey{free, f.uidA}] = true
+	f.members[memberKey{free, f.uidA}] = true
 	r := TrafficReport{ReportID: "z-1", Entries: []TrafficEntry{{NodeID: free, UID: f.uidA, Upload: 500, Download: 500}}}
 	if err := e.svc.IngestTraffic(ctx, f.server, r, f.members); err != nil {
 		t.Fatal(err)

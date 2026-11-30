@@ -19,6 +19,8 @@ const (
 	TypeRetention = "retention:activity_daily"
 	// TypeIntegrity 每 30 分钟跑一轮数据巡检：逐项检查写 integrity_checks，变坏时往管理员群组发告警（service/integrity.go）。
 	TypeIntegrity = "report:integrity"
+	// TypeDailyReport 每小时一次：站点时间 9 点后把昨日日报发到管理员群组（同一天只发一次，service/daily.go）。
+	TypeDailyReport = "report:daily_report"
 )
 
 const (
@@ -31,6 +33,7 @@ type Service interface {
 	RefreshActivity(ctx context.Context) error
 	PurgeActivity(ctx context.Context, batch int) (int, error)
 	RunIntegrity(ctx context.Context) error
+	RunDailyReport(ctx context.Context) error
 }
 
 // Module 注册 report 的 asynq 任务与定时调度。
@@ -44,6 +47,7 @@ func (m *Module) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TypeActivity, m.activity)
 	mux.HandleFunc(TypeRetention, m.retention)
 	mux.HandleFunc(TypeIntegrity, m.integrity)
+	mux.HandleFunc(TypeDailyReport, m.dailyReport)
 }
 
 // Periodic 声明行为汇总刷新、保留期清理与数据巡检。
@@ -80,6 +84,17 @@ func (m *Module) Periodic() []jobs.Periodic {
 				asynq.Unique(29 * time.Minute),
 			},
 		},
+		{
+			// 每小时第 5 分；不重试，下一小时就是重试（notify 按日期去重，9 点后哪一轮先成功就发哪一轮）
+			Cronspec: "5 * * * *",
+			Type:     TypeDailyReport,
+			Opts: []asynq.Option{
+				asynq.Queue("low"),
+				asynq.MaxRetry(0),
+				asynq.Timeout(2 * time.Minute),
+				asynq.Unique(50 * time.Minute),
+			},
+		},
 	}
 }
 
@@ -113,3 +128,10 @@ func (m *Module) integrity(ctx context.Context, _ *asynq.Task) error {
 }
 
 var _ jobs.Module = (*Module)(nil)
+
+func (m *Module) dailyReport(ctx context.Context, _ *asynq.Task) error {
+	if err := m.svc.RunDailyReport(ctx); err != nil {
+		return fmt.Errorf("每日日报: %w", err)
+	}
+	return nil
+}

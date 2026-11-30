@@ -223,6 +223,7 @@ func TestEdgeValidateHysteria2(t *testing.T) {
 		{`{"network":"udp"` + cert + `,"udp_timeout":[]}`, "protocol_config.udp_timeout"},
 		{`{"network":"udp"` + cert + `,"obfs":{"type":"plain"}}`, "protocol_config.obfs"},
 		{`{"network":"udp"` + cert + `,"obfs":{"type":"salamander"}}`, "protocol_config.obfs"},
+		{`{"network":"udp"` + cert + `,"obfs":{"type":"obfs2"}}`, "protocol_config.obfs"},
 	}
 	for _, c := range cases {
 		_, f := validateKernelShape("hysteria2", 443, json.RawMessage(c.raw))
@@ -245,6 +246,83 @@ func TestEdgeValidateHysteria2(t *testing.T) {
 		`{"network":"udp","cert_path":"`+edgeCert+`","key_path":"`+edgeKey+`","bandwidth":{"up":-1,"down":0}}`,
 	))
 	edgeMustField(t, f, "protocol_config.bandwidth.up")
+
+	// 强制 BBR：布尔、与带宽互斥（0 或没填不算填）、非布尔整份拒绝
+	base := `"network":"udp","cert_path":"` + edgeCert + `","key_path":"` + edgeKey + `"`
+	for _, c := range []struct {
+		raw   string
+		field string
+	}{
+		{`{` + base + `,"ignore_client_bandwidth":true}`, ""},
+		{`{` + base + `,"ignore_client_bandwidth":true,"bandwidth":{"up":0}}`, ""},
+		{`{` + base + `,"ignore_client_bandwidth":false,"bandwidth":{"up":100}}`, ""},
+		{`{` + base + `,"ignore_client_bandwidth":true,"bandwidth":{"up":100}}`, "protocol_config.ignore_client_bandwidth"},
+		{`{` + base + `,"ignore_client_bandwidth":true,"bandwidth":{"down":100}}`, "protocol_config.ignore_client_bandwidth"},
+		{`{` + base + `,"ignore_client_bandwidth":"yes"}`, "protocol_config"},
+	} {
+		_, f := Validate("hysteria2", 443, json.RawMessage(c.raw))
+		if c.field == "" {
+			if len(f) != 0 {
+				t.Fatalf("%s 应通过，实际 %#v", c.raw, f)
+			}
+			continue
+		}
+		edgeMustField(t, f, c.field)
+	}
+
+	// 端口跳跃 hop_ports 与 hop_interval；HY3 超集字段：客户端带宽上限、自适应 Brutal、能力协商
+	for _, c := range []struct {
+		raw   string
+		field string
+	}{
+		{`{` + base + `,"hop_ports":"20000-20050"}`, ""},
+		{`{` + base + `,"hop_ports":"20000,20010,20020","hop_interval":"30s"}`, ""},
+		{`{` + base + `,"hop_ports":"20000-20050","hop_interval":"1m"}`, ""},
+		{`{` + base + `,"hop_ports":"20050-20000"}`, "protocol_config.hop_ports"},
+		{`{` + base + `,"hop_ports":"0-100"}`, "protocol_config.hop_ports"},
+		{`{` + base + `,"hop_ports":"65536"}`, "protocol_config.hop_ports"},
+		{`{` + base + `,"hop_ports":"abc"}`, "protocol_config.hop_ports"},
+		{`{` + base + `,"hop_ports":"20000,,20001"}`, "protocol_config.hop_ports"},
+		{`{` + base + `,"hop_interval":"2s"}`, "protocol_config.hop_interval"},
+		{`{` + base + `,"hop_interval":"not-a-duration"}`, "protocol_config.hop_interval"},
+		// 上限 64 个（不含主端口）、间隔只收 5s–1h 的整秒、两项都只收字符串
+		{`{` + base + `,"hop_ports":"20000-20063"}`, ""},
+		{`{` + base + `,"hop_ports":"20000-20064"}`, "protocol_config.hop_ports"},
+		{`{` + base + `,"hop_ports":"443-507"}`, ""},
+		{`{` + base + `,"hop_ports":20000}`, "protocol_config.hop_ports"},
+		{`{` + base + `,"hop_interval":"1500ms"}`, "protocol_config.hop_interval"},
+		{`{` + base + `,"hop_interval":"2h"}`, "protocol_config.hop_interval"},
+		{`{` + base + `,"hop_interval":"5500ms"}`, "protocol_config.hop_interval"},
+		{`{` + base + `,"hop_interval":"1h"}`, ""},
+		{`{` + base + `,"bandwidth_cap_mbps":100}`, ""},
+		{`{` + base + `,"bandwidth_cap_mbps":0}`, ""},
+		{`{` + base + `,"bandwidth_cap_mbps":-1}`, "protocol_config.bandwidth_cap_mbps"},
+		{`{` + base + `,"bandwidth_cap_mbps":1000001}`, "protocol_config.bandwidth_cap_mbps"},
+		{`{` + base + `,"bandwidth_cap_mbps":"100"}`, ""},
+		{`{` + base + `,"ignore_client_bandwidth":true,"bandwidth_cap_mbps":100}`, "protocol_config.bandwidth_cap_mbps"},
+		{`{` + base + `,"adaptive_brutal":true}`, ""},
+		{`{` + base + `,"adaptive_brutal":"yes"}`, "protocol_config"},
+		{`{` + base + `,"ignore_client_bandwidth":true,"adaptive_brutal":true}`, "protocol_config.adaptive_brutal"},
+		{`{` + base + `,"hy3_caps":"adaptive-cc, fec"}`, ""},
+		{`{` + base + `,"hy3_caps":""}`, ""},
+		{`{` + base + `,"hy3_caps":"adaptive-cc,typo"}`, "protocol_config.hy3_caps"},
+		{`{` + base + `,"hy3_caps":"adaptive-cc,,fec"}`, "protocol_config.hy3_caps"},
+		{`{` + base + `,"hy3_caps":1}`, "protocol_config"},
+		{`{` + base + `,"obfs":{"type":"obfs2","password":"p"}}`, ""},
+		{`{` + base + `,"hy3_caps":"portpool"}`, "protocol_config.hy3_caps"},
+		{`{` + base + `,"hy3_caps":"portpool","hop_ports":"20000-20010"}`, ""},
+		{`{` + base + `,"hy3_caps":"obfs2"}`, "protocol_config.hy3_caps"},
+		{`{` + base + `,"hy3_caps":"obfs2,fec","obfs":{"type":"obfs2","password":"p"}}`, ""},
+	} {
+		_, f := Validate("hysteria2", 443, json.RawMessage(c.raw))
+		if c.field == "" {
+			if len(f) != 0 {
+				t.Fatalf("%s 应通过，实际 %#v", c.raw, f)
+			}
+			continue
+		}
+		edgeMustField(t, f, c.field)
+	}
 }
 
 // --- 6. Juicity / TUIC ---
@@ -399,10 +477,9 @@ func TestEdgeValidateVLESSVMessStream(t *testing.T) {
 	_, f = validateKernelShape("vmess", 443, json.RawMessage(`{"network":"xhttp-h3","security":"auto"}`))
 	edgeMustField(t, f, "protocol_config.cert_path")
 
+	// 普通 TLS 要证书：没来源就报 cert_path，给了自动申请或成对路径才过
 	_, f = validateKernelShape("vmess", 443, json.RawMessage(`{"network":"tcp","tls":true,"security":"auto"}`))
-	if f["protocol_config.tls"] != plainTLSNotYetMessage {
-		t.Fatalf("vmess tls=true: fields=%#v", f)
-	}
+	edgeMustField(t, f, "protocol_config.cert_path")
 
 	_, f = validateKernelShape("vmess", 443, json.RawMessage(`{"network":"tcp","tls":false,"security":"reality"}`))
 	edgeMustField(t, f, "protocol_config.security")
@@ -417,9 +494,7 @@ func TestEdgeValidateVLESSVMessStream(t *testing.T) {
 	edgeMustField(t, f, "protocol_config.fallback")
 
 	_, f = Validate("vless", 443, json.RawMessage(`{"network":"ws","tls":1}`))
-	if f["protocol_config.tls"] != plainTLSNotYetMessage {
-		t.Fatalf("vless tls=1: fields=%#v", f)
-	}
+	edgeMustField(t, f, "protocol_config.cert_path")
 
 	_, f = Validate("vless", 443, json.RawMessage(`{"network":"ws","tls":3}`))
 	edgeMustField(t, f, "protocol_config.tls")

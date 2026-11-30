@@ -5,6 +5,7 @@ import {
   batchLabel,
   buildGenerateRequest,
   buildTemplateRequest,
+  codeBulkPlan,
   codeFilterQuery,
   codesReportFileName,
   emptyTemplateForm,
@@ -239,5 +240,13 @@ describe('gift cards', () => {
 
   it('tolerates a null template list', () => {
     expect(templatesResponse.parse({ templates: null }).templates).toEqual([])
+  })
+})
+
+describe('卡码批量停用与恢复', () => {
+  const rows = [{ status: 'unused' }, { status: 'used' }, { status: 'disabled' }, { status: 'expired' }]
+  it('停用只动未使用的，恢复只动已停用的', () => {
+    expect(codeBulkPlan(rows, 'disable')).toEqual({ todo: [rows[0]], skipped: [rows[1], rows[2], rows[3]] })
+    expect(codeBulkPlan(rows, 'restore')).toEqual({ todo: [rows[2]], skipped: [rows[0], rows[1], rows[3]] })
   })
 })

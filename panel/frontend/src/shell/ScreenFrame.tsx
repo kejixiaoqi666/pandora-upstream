@@ -2,6 +2,7 @@ import { Component, Suspense, type ReactNode } from 'react'
 import { Button, Empty, Skeleton } from '../ui'
 import { isChunkLoadError } from './chunk-error'
 import css from './ScreenFrame.module.css'
+import { reloadForNewVersion } from './stale'
 
 /** 页面块加载中的骨架：一行工具栏 + 一块内容，300ms 内不显现（ui/Skeleton 自带延迟）。 */
 function ScreenFallback() {
@@ -22,24 +23,31 @@ interface BoundaryProps {
 interface BoundaryState {
   error: unknown
   key: string
+  /** 已发起自动刷新（发版后旧分包取不到） */
+  updating: boolean
 }
 
 class ScreenBoundary extends Component<BoundaryProps, BoundaryState> {
-  state: BoundaryState = { error: null, key: this.props.resetKey }
+  state: BoundaryState = { error: null, key: this.props.resetKey, updating: false }
 
-  // 不实现 componentDidCatch：React 在开发期已把错误与组件栈打到控制台，生产环境没有上报通道
   static getDerivedStateFromError(error: unknown): Partial<BoundaryState> {
     return { error: error ?? new Error('unknown error') }
   }
 
   static getDerivedStateFromProps(props: BoundaryProps, state: BoundaryState): Partial<BoundaryState> | null {
-    return props.resetKey === state.key ? null : { error: null, key: props.resetKey }
+    return props.resetKey === state.key ? null : { error: null, key: props.resetKey, updating: false }
+  }
+
+  // 分包取不到先自动刷新一次（30 秒内最多一次），用户不用点；刷了还不行才显示手动按钮
+  componentDidCatch(error: unknown) {
+    if (isChunkLoadError(error)) this.setState({ updating: reloadForNewVersion() })
   }
 
   render() {
-    const { error } = this.state
+    const { error, updating } = this.state
     if (error === null) return this.props.children
     const stale = isChunkLoadError(error)
+    if (updating) return <Empty title="页面正在更新…" description="马上就好。" />
     return (
       <Empty
         title="页面出错了"

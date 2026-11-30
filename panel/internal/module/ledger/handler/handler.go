@@ -47,7 +47,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 // RegisterAdmin 注册后台路由。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/users/:id/balance-entries", k.RequireAuth, h.userBalanceEntries)
-	v1.POST("/users/:id/balance", k.RequireAuth, k.RecentReauth, k.Idempotency(AdjustIdempotencyScope), h.adjustBalance)
+	v1.POST("/users/:id/balance", k.RequireAuth, k.Idempotency(AdjustIdempotencyScope), h.adjustBalance)
 }
 
 func (h *Handler) myBalance(c *gin.Context) {

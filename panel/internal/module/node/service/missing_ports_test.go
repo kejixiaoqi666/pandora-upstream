@@ -9,11 +9,13 @@ func TestMissingPortsZeroValueListsAllRequired(t *testing.T) {
 	var s Service
 	want := []string{
 		"Catalog",
+		"NodeGrants",
 		"UserGroups",
 		"VersionsInUse",
 		"IdemCompleter",
-		"TrafficCharger",
-		"DeviceKeyHasher",
+		"Usage",
+		"Fleet",
+		"Defense",
 		"ServingSubscriptions",
 		"ServingUsers",
 		"PlanVersions",
@@ -25,6 +27,7 @@ func TestMissingPortsZeroValueListsAllRequired(t *testing.T) {
 		"SiteSettings",
 		"ECHSealer",
 		"PSKDeriver",
+		"TransportPolicy",
 	}
 	got := s.MissingPorts()
 	if !reflect.DeepEqual(got, want) {

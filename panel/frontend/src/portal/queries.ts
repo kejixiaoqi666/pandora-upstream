@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { useApi } from '../shell/runtime'
+import { captchaConfigSchema } from '../ui/Captcha'
 
 export const siteConfigSchema = z.object({
   registration_mode: z.enum(['closed', 'invite_only', 'open']),
@@ -10,16 +11,10 @@ export const siteConfigSchema = z.object({
 })
 
 export const signupConfigSchema = z.object({
-  captcha: z
-    .object({
-      provider: z.enum(['recaptcha_v2', 'recaptcha_v3', 'turnstile']),
-      site_key: z.string().min(1),
-    })
-    .nullable(),
+  captcha: captchaConfigSchema,
   email_suffixes: z.array(z.string()),
   mail_link_login: z.boolean(),
 })
-export type SignupConfig = z.output<typeof signupConfigSchema>
 
 export const appearanceSchema = z.object({
   site_name: z.string().catch('Pandora'),
@@ -236,7 +231,8 @@ export function useCommissionAvailable() {
 // 外框与页面共用的键，schema 全字段，只在这里定义一份；screens/common/orders.ts 转出给页面用，
 // 它的 useOpenOrders 与下面 usePendingOrderCount 同键、同请求（不带 limit），只是 select 不同。
 // ---------------------------------------------------------------------------
-const ORDER_KINDS = ['new', 'renewal', 'topup', 'upgrade', 'stack', 'traffic_reset'] as const
+// boost（流量加油包）、node（单独买的节点）在用户端还没有页面，订单照样可能出现在列表里（后台开的、直接调接口下的），按「其他」显示
+const ORDER_KINDS = ['new', 'renewal', 'topup', 'upgrade', 'stack', 'traffic_reset', 'boost', 'node'] as const
 export const ORDER_STATUSES = ['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired'] as const
 
 export const orderRowSchema = z.object({

@@ -38,6 +38,10 @@ func (s *Service) SettlePayment(ctx context.Context, in paymentsvc.SettleInput) 
 	case StatusPaid, StatusFulfilled:
 		return paymentsvc.NotPayable(paymentsvc.CaseExcessCapture, o.Status)
 	case StatusCancelled, StatusExpired:
+		if o.CancelReason != nil && *o.CancelReason == ReasonAccountDeleted {
+			// 账号已注销：钱不能自动进它的余额，留在挂账等后台处理
+			return paymentsvc.NotPayableManual(paymentsvc.CaseReleasedOrder, o.Status)
+		}
 		return paymentsvc.NotPayable(paymentsvc.CaseReleasedOrder, o.Status)
 	default:
 		return fmt.Errorf("order: 订单状态 %q 不能结算", o.Status)
@@ -54,7 +58,7 @@ func (s *Service) SettlePayment(ctx context.Context, in paymentsvc.SettleInput) 
 		if item, err = s.onlyItem(ctx, o); err != nil {
 			return err
 		}
-		archived, err := s.planArchivedFor(ctx, item)
+		archived, err := s.productArchivedFor(ctx, item)
 		if err != nil {
 			return err
 		}
@@ -64,7 +68,7 @@ func (s *Service) SettlePayment(ctx context.Context, in paymentsvc.SettleInput) 
 	}
 
 	// 续费、换套餐、叠加、流量重置先锁目标订阅（履约时 Renew / ChangePlan / Stack 会再锁同一行，同一事务内不冲突）
-	if o.Kind == KindRenewal || o.Kind == KindUpgrade || o.Kind == KindStack || o.Kind == KindTrafficReset {
+	if o.Kind == KindRenewal || o.Kind == KindUpgrade || o.Kind == KindStack || o.Kind == KindTrafficReset || o.Kind == KindBoost {
 		if o.SubscriptionID == nil {
 			return fmt.Errorf("order: %s 订单缺订阅 %s", o.Kind, o.ID)
 		}
@@ -73,7 +77,7 @@ func (s *Service) SettlePayment(ctx context.Context, in paymentsvc.SettleInput) 
 			return err
 		}
 		// 续费、换套餐、叠加查订阅是否停用：停用了钱进挂账（流量重置另由 resetPayable 判）
-		if o.Kind != KindTrafficReset && !sub.StateAt(now).AcceptsChange() {
+		if o.Kind != KindTrafficReset && o.Kind != KindBoost && !sub.StateAt(now).AcceptsChange() {
 			return paymentsvc.NotPayable(paymentsvc.CaseIneligibleSubscription, o.Status)
 		}
 		// 换套餐单冻结的剩余价值只对建单时的那一段周期成立：之后订阅被套餐卡换过套餐、或过期后被救回或续回（周期起点都会
@@ -90,6 +94,16 @@ func (s *Service) SettlePayment(ctx context.Context, in paymentsvc.SettleInput) 
 		// 流量重置单：订阅已不在生效中、已没有限额的流量配额、或已换成别的套餐版本（价钱按建单时的套餐定），钱进挂账
 		if o.Kind == KindTrafficReset {
 			payable, err := s.resetPayable(ctx, o, sub, now)
+			if err != nil {
+				return err
+			}
+			if !payable {
+				return paymentsvc.NotPayable(paymentsvc.CaseIneligibleSubscription, o.Status)
+			}
+		}
+		// 流量加油包单：订阅已不在生效中、已换成别的套餐、没有限额流量配额，或本期刚结束还没滚到下一期，钱进挂账
+		if o.Kind == KindBoost {
+			payable, err := s.boostPayable(ctx, o, sub, now)
 			if err != nil {
 				return err
 			}
@@ -120,6 +134,7 @@ func (s *Service) SettlePayment(ctx context.Context, in paymentsvc.SettleInput) 
 			Paid:      in.Amount,
 			PaidAt:    now,
 			PaymentID: in.PaymentID,
+			Reseller:  o.Channel == ChannelReseller,
 		}); err != nil {
 			return err
 		}

@@ -82,8 +82,7 @@ export function str(o: unknown, path: string): string {
 }
 
 // ----------------------------------------------------------------------------
-//  后台：每个 worker 登录一次。登录签发的令牌自带 15 分钟重认证窗口；
-//  窗口过了（403 reauth_required）就用口令重认证一次再试
+//  后台：每个 worker 登录一次；令牌失效（401）就重新登录再试
 // ----------------------------------------------------------------------------
 let adminToken: string | null = null
 
@@ -99,10 +98,6 @@ export async function admin(path: string, c: Omit<Call, 'token'> = {}): Promise<
   } catch (e) {
     if (!(e instanceof HttpError)) throw e
     if (e.status === 401) return call(ADM, path, { ...c, token: await adminLogin() })
-    if (e.status === 403 && (e.body.error as Json | undefined)?.code === 'reauth_required') {
-      adminToken = str(await call(ADM, '/v1/auth/reauth', { token, body: { password: ADMIN_PASSWORD } }), 'access_token')
-      return call(ADM, path, { ...c, token: adminToken })
-    }
     throw e
   }
 }

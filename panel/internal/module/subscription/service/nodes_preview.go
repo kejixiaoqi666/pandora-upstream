@@ -19,7 +19,7 @@ func (s *Service) MyNodes(ctx context.Context, subID uuid.UUID) ([]NodePreview, 
 	if err != nil {
 		return nil, err
 	}
-	if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, s.clock()) != StateLive {
+	if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, s.clock()) != StateLive {
 		return nil, ErrNotFound
 	}
 	_, ok, err := s.repo.ActiveCredential(ctx, sub.ID)

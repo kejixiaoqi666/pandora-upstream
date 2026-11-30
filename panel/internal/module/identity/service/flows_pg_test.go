@@ -63,7 +63,7 @@ func TestPGRegistrationEmailVerify(t *testing.T) {
 	}
 
 	_, err = e.svc.CompleteRegistration(ctx, start.Token, "000000", "abc12345")
-	if codeOf(err) != errs.Forbidden {
+	if codeOf(err) != errs.ValidationFailed {
 		t.Fatalf("wrong code: %v", err)
 	}
 	var attempts int
@@ -88,13 +88,52 @@ func TestPGStartRegistrationExistingEmail(t *testing.T) {
 	email := uniqEmail(t, "taken")
 	e.mkUser(t, ctx, email, "Passw0rdLong1")
 
-	e.mailer.sent = nil
+	// 已注册的邮箱（普通用户与管理员一样）：与没注册过的一样签发令牌，但不发码、不给开发验证码（IAM-006）
+	staffEmail := uniqEmail(t, "takenstaff")
+	staff := e.mkUser(t, ctx, staffEmail, "Passw0rdLong1")
+	e.staff.staff[staff.ID] = true
+	for _, em := range []string{email, staffEmail} {
+		e.mailer.sent = nil
+		start, err := e.svc.StartRegistration(ctx, em, "", "")
+		if err != nil {
+			t.Fatalf("%s: %v", em, err)
+		}
+		if start.Token == "" || start.DevCode != "" || len(e.mailer.sent) != 0 {
+			t.Fatalf("%s: token=%q dev=%q mails=%d", em, start.Token, start.DevCode, len(e.mailer.sent))
+		}
+	}
+	// 对照：没注册过的邮箱同样只回令牌（开发模式另带验证码），对外形状一样
+	fresh, err := e.svc.StartRegistration(ctx, uniqEmail(t, "fresh"), "", "")
+	if err != nil || fresh.Token == "" || fresh.DevCode == "" {
+		t.Fatalf("fresh: %+v %v", fresh, err)
+	}
+}
+
+// 第 1 步之后邮箱被别人注册了（普通账号、管理员账号一样）：回「已过期」，不透露邮箱注册了没有。
+func TestPGCompleteRegistrationEmailTakenMeanwhile(t *testing.T) {
+	e, ctx := newEnv(t)
+	admin := e.mkUser(t, ctx, uniqEmail(t, "racadm"), "Passw0rdLong1")
+	setRegistration(t, asAdmin(ctx, admin.ID), e.settings, settingssvc.RegistrationOpen, false)
+
+	email := uniqEmail(t, "race")
 	start, err := e.svc.StartRegistration(ctx, email, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if start.Token == "" || start.DevCode != "" || len(e.mailer.sent) != 0 {
-		t.Fatalf("token=%q dev=%q mails=%d", start.Token, start.DevCode, len(e.mailer.sent))
+	e.mkUser(t, ctx, email, "Passw0rdLong1")
+	if _, err := e.svc.CompleteRegistration(ctx, start.Token, "", "abc12345"); !errors.Is(err, ErrRegistrationExpired) {
+		t.Fatalf("taken meanwhile: %v", err)
+	}
+
+	staffEmail := uniqEmail(t, "racestaff")
+	staff := e.mkUser(t, ctx, staffEmail, "Passw0rdLong1")
+	e.staff.staff[staff.ID] = true
+	start, err = e.svc.StartRegistration(ctx, staffEmail, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.CompleteRegistration(ctx, start.Token, "", "abc12345"); !errors.Is(err, ErrRegistrationExpired) {
+		t.Fatalf("staff: %v", err)
 	}
 }
 
@@ -103,7 +142,7 @@ func TestPGRegistrationClosed(t *testing.T) {
 	admin := e.mkUser(t, ctx, uniqEmail(t, "clsadm"), "Passw0rdLong1")
 	setRegistration(t, asAdmin(ctx, admin.ID), e.settings, settingssvc.RegistrationClosed, false)
 	_, err := e.svc.StartRegistration(ctx, uniqEmail(t, "closed"), "", "")
-	if !errors.Is(err, ErrRegistrationUnavailable) {
+	if !errors.Is(err, ErrRegistrationClosed) {
 		t.Fatalf("%v", err)
 	}
 }
@@ -114,8 +153,11 @@ func TestPGRegistrationInviteOnly(t *testing.T) {
 	setRegistration(t, asAdmin(ctx, admin.ID), e.settings, settingssvc.RegistrationInviteOnly, false)
 
 	_, err := e.svc.StartRegistration(ctx, uniqEmail(t, "noinv"), "", "")
-	if codeOf(err) != errs.Forbidden {
+	if !errors.Is(err, ErrInviteRequired) {
 		t.Fatalf("no invite: %v", err)
+	}
+	if _, err := e.svc.StartRegistration(ctx, uniqEmail(t, "badinv"), "NOSUCHCODE", ""); !errors.Is(err, ErrInviteInvalid) {
+		t.Fatalf("bad invite: %v", err)
 	}
 
 	inviter := e.mkUser(t, ctx, uniqEmail(t, "inviter"), "Passw0rdLong1")
@@ -178,9 +220,9 @@ func TestPGPasswordResetFlow(t *testing.T) {
 	code := start.DevCode
 
 	e.mailer.sent = nil
-	_, err = e.svc.StartPasswordReset(ctx, uniqEmail(t, "ghost"), "")
-	if err != nil {
-		t.Fatal(err)
+	ghostStart, err := e.svc.StartPasswordReset(ctx, uniqEmail(t, "ghost"), "")
+	if err != nil || ghostStart.DevCode != "" {
+		t.Fatalf("ghost: %+v %v", ghostStart, err)
 	}
 	if len(e.mailer.sent) != 0 {
 		t.Fatal("ghost should not mail")
@@ -212,14 +254,22 @@ func TestPGPasswordResetFlow(t *testing.T) {
 		t.Fatalf("reuse code: %v", err)
 	}
 
-	e.staff.staff[u.ID] = true
+	// 没注册、停用、管理员：与存在的邮箱回一样的结果（IAM-006），都不写码不发信
 	e.mailer.sent = nil
-	_, err = e.svc.StartPasswordReset(ctx, email, "")
-	if err != nil {
+	susp := e.mkUser(t, ctx, uniqEmail(t, "resetsusp"), "Passw0rdLong1")
+	statusAdmin := e.mkUser(t, ctx, uniqEmail(t, "resetstatusadm"), "Passw0rdLong1")
+	if err := e.svc.SetStatus(asAdmin(ctx, statusAdmin.ID), susp.ID, StatusSuspended, "test"); err != nil {
 		t.Fatal(err)
 	}
+	e.staff.staff[u.ID] = true
+	for _, em := range []string{uniqEmail(t, "noone"), susp.Email, email} {
+		out, err := e.svc.StartPasswordReset(ctx, em, "")
+		if err != nil || out.DevCode != "" || out.ExpiresAt.IsZero() {
+			t.Fatalf("%s: %+v %v", em, out, err)
+		}
+	}
 	if len(e.mailer.sent) != 0 {
-		t.Fatal("staff no mail")
+		t.Fatal("no mail expected")
 	}
 }
 
@@ -418,7 +468,7 @@ func TestPGAuthenticateRehashWeakPHC(t *testing.T) {
 // 注册第 2 步：令牌无效直接拒（进事务前的预检），不报别的错。
 func TestPGCompleteRegistrationUnknownToken(t *testing.T) {
 	e, ctx := newEnv(t)
-	if _, err := e.svc.CompleteRegistration(ctx, "no-such-token", "", "abc12345"); !errors.Is(err, ErrRegistrationUnavailable) {
+	if _, err := e.svc.CompleteRegistration(ctx, "no-such-token", "", "abc12345"); !errors.Is(err, ErrRegistrationExpired) {
 		t.Fatalf("%v", err)
 	}
 }
@@ -449,7 +499,7 @@ func TestPGRegistrationCodeRotationAndAttempts(t *testing.T) {
 		wrong = "111111"
 	}
 	for i := 0; i < registrationMaxAttempts; i++ {
-		if _, err := e.svc.CompleteRegistration(ctx, second.Token, wrong, "abc12345"); !errors.Is(err, ErrRegistrationUnavailable) {
+		if _, err := e.svc.CompleteRegistration(ctx, second.Token, wrong, "abc12345"); codeOf(err) != errs.ValidationFailed {
 			t.Fatalf("第 %d 次错码: %v", i+1, err)
 		}
 		if i == 0 {

@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
+import { userDefense } from './defense-user.ts'
 import { plans } from './plans-store.ts'
 import { traceRoutes } from './security-trace.ts'
+import { uaFamily } from '../../../src/admin/screens/security/ua-family.ts'
 import { setProfileSource, userStore, type User } from './users.ts'
 
 // ---------------------------------------------------------------------------
@@ -44,13 +46,26 @@ const GEO: ReadonlyArray<readonly [string, string, string]> = [
   ['198.51.100.5', '中国 台湾 中华电信', 'residential'],
   ['198.51.100.6', '中国 上海 教育网', 'education'],
   ['203.0.113.4', '日本 东京 Vultr', 'datacenter'],
+  ['203.0.113.21', '美国 加利福尼亚 Comcast', 'residential'],
+  ['203.0.113.22', '新加坡 Singtel', 'residential'],
+  ['203.0.113.23', '德国 黑森 Hetzner', 'datacenter'],
   ['203.0.113.1', '美国 洛杉矶 Vultr', 'datacenter'],
   ['192.0.2.', '中国 浙江 电信', 'residential'],
 ]
-function geoOf(ip: string): { geo: string; kind: string } {
+export function geoOf(ip: string): { geo: string; kind: string } {
   const hit = ip ? GEO.find(([p]) => ip.startsWith(p)) : undefined
   return hit ? { geo: hit[1], kind: hit[2] } : { geo: '', kind: '' }
 }
+
+/** 注册地是不是境外：照 Go 的 registeredPlace，国家不是中国、香港、澳门（查不到归属地的不算） */
+function overseasGeo(geo: string): boolean {
+  const country = geo.split(' ')[0] ?? ''
+  return geo !== '' && !['中国', '香港', '澳门', '内网地址', '本机回环地址'].includes(country)
+}
+
+/** 境外注册的种子：这几位是在境外注册的（演示风控「境外注册」），其余在自家宽带上注册 */
+const OVERSEAS_REG: Record<number, string> = { 5: '203.0.113.215', 16: '203.0.113.226', 27: '203.0.113.237', 38: '203.0.113.218' }
+const regIp = (i: number) => OVERSEAS_REG[i] ?? homeIp(i)
 
 /** 每个用户固定的家里宽带与手机出口：各人不同，所以不会凭空形成共享 IP 聚类 */
 const homeIp = (i: number) => `192.0.2.${10 + (i % 48)}`
@@ -86,11 +101,13 @@ interface AuditRow {
   api_domain: string | null
   outcome: string
   reason: string | null
-  auth_context: 'session' | 'reauth' | null
+  auth_context: 'session' | null
   source_ip: string | null
   user_agent: string | null
   /** 同一来源 IP 的稳定键（Go 是 HMAC，这里直接用 IP 串）；存量行 source_ip 为 null 但 ip_hash 仍在；不出现在任何响应里 */
   ip_hash: string | null
+  /** 请求关联键；旧审计行没有请求级关联。 */
+  request_id?: string | null
   /** 审计的 data（reason 之外的键）；列表回 data 时并上 reason，与 Go 的 data->>'reason' 同源 */
   data?: Record<string, unknown>
 }
@@ -158,6 +175,7 @@ function seed(row: AuditSeedInput): void {
     actor_email,
     ip_hash: hash,
     ...rest,
+    request_id: legacy || rest.actor_kind === 'system' ? null : randomUUID(),
     source_ip: legacy ? null : rest.source_ip,
     auth_context: legacy ? null : rest.auth_context,
   }
@@ -185,7 +203,7 @@ const ua = (i: number) => (i % 3 === 0 ? MOBILE_UA : BROWSER)
  *  审计只归本文件所有，调用方单向 import（本文件不 import 调用方，不成环） */
 export function recordAdminAudit(
   ctx: MockContext,
-  ev: { action: string; resource_type: string | null; resource_id: string | null; reason?: string | null; outcome?: string; auth_context?: 'session' | 'reauth' },
+  ev: { action: string; resource_type: string | null; resource_id: string | null; reason?: string | null; outcome?: string; auth_context?: 'session' },
 ): void {
   record({
     actor_kind: 'admin',
@@ -198,7 +216,7 @@ export function recordAdminAudit(
     api_domain: 'admin',
     outcome: ev.outcome ?? 'success',
     reason: ev.reason ?? null,
-    auth_context: ev.auth_context ?? (ctx.reauthed ? 'reauth' : 'session'),
+    auth_context: ev.auth_context ?? 'session',
     source_ip: ADMIN_IP,
     user_agent: BROWSER,
   })
@@ -256,7 +274,7 @@ const CLUSTER_SCENES: ReadonlyArray<{ ip: string; members: number[]; lastMin: nu
       action: 'user.registered',
       api_domain: 'public',
       auth_context: null,
-      source_ip: homeIp(i),
+      source_ip: regIp(i),
       user_agent: ua(i),
       at: u.created_at,
     })
@@ -323,7 +341,7 @@ const CLUSTER_SCENES: ReadonlyArray<{ ip: string; members: number[]; lastMin: nu
     }
     const mod = k % 12
     if (mod === 0) {
-      seed({ ...base, ...staffRow, action: 'balance.adjusted', resource_type: 'user', resource_id: t.id, reason: '线路故障补偿', auth_context: 'reauth', at, data: { amount: '20.00', balance_after: `${35 + (k % 5)}.50`, ledger_txn: randomUUID() } })
+      seed({ ...base, ...staffRow, action: 'balance.adjusted', resource_type: 'user', resource_id: t.id, reason: '线路故障补偿', auth_context: 'session', at, data: { amount: '20.00', balance_after: `${35 + (k % 5)}.50`, ledger_txn: randomUUID() } })
     } else if (mod === 1) {
       seed({ ...base, actor_kind: 'system', actor_id: null, actor_email: null, api_domain: null, auth_context: null, source_ip: null, user_agent: null, action: 'order.expired', resource_type: 'order', resource_id: randomUUID(), at })
     } else if (mod === 2) {
@@ -331,7 +349,7 @@ const CLUSTER_SCENES: ReadonlyArray<{ ip: string; members: number[]; lastMin: nu
     } else if (mod === 3) {
       seed({ ...base, ...staffRow, action: 'node.update', resource_type: 'node', resource_id: randomUUID(), auth_context: 'session', at, data: { before_row_version: 3, name: '香港 02 · IPLC', pool_id: randomUUID(), schema_version: 1, country_code: 'HK', protocol_changed: k % 2 === 0, tags: ['IPLC'], traffic_limit_bytes: null, traffic_reset_day: null, rate_schedule_changed: false, traffic_exceeded: false } })
     } else if (mod === 4) {
-      seed({ ...base, ...staffRow, action: 'gift_card.batch_exported', resource_type: 'gift_card_batch', resource_id: randomUUID(), auth_context: 'reauth', at })
+      seed({ ...base, ...staffRow, action: 'gift_card.batch_exported', resource_type: 'gift_card_batch', resource_id: randomUUID(), auth_context: 'session', at })
     } else if (mod === 5) {
       seed({ ...base, actor_kind: 'system', actor_id: null, actor_email: null, api_domain: null, auth_context: null, source_ip: null, user_agent: null, action: 'payment.succeeded', resource_type: 'order', resource_id: randomUUID(), at })
     } else if (mod === 6) {
@@ -352,13 +370,13 @@ const CLUSTER_SCENES: ReadonlyArray<{ ip: string; members: number[]; lastMin: nu
         at,
       })
     } else if (mod === 7) {
-      seed({ ...base, ...staffRow, action: 'payment_provider.toggle', resource_type: 'payment_provider', resource_id: randomUUID(), reason: '渠道维护', auth_context: 'reauth', at, data: { before: { enabled: true, accepting_new: true }, after: { enabled: true, accepting_new: false } } })
+      seed({ ...base, ...staffRow, action: 'payment_provider.toggle', resource_type: 'payment_provider', resource_id: randomUUID(), reason: '渠道维护', auth_context: 'session', at, data: { before: { enabled: true, accepting_new: true }, after: { enabled: true, accepting_new: false } } })
     } else if (mod === 8) {
-      seed({ ...base, ...staffRow, action: 'user.status_change', resource_type: 'user', resource_id: t.id, reason: '多次恶意退单', auth_context: 'reauth', at, data: { before: 'active', status: 'suspended', sessions_revoked: true, source: 'admin' } })
+      seed({ ...base, ...staffRow, action: 'user.status_change', resource_type: 'user', resource_id: t.id, reason: '多次恶意退单', auth_context: 'session', at, data: { before: 'active', status: 'suspended', sessions_revoked: true, source: 'admin' } })
     } else if (mod === 9) {
-      seed({ ...base, ...staffRow, action: 'withdrawal.approve', resource_type: 'withdrawal', resource_id: randomUUID(), auth_context: 'reauth', outcome: k % 7 === 0 ? 'partial' : 'success', at })
+      seed({ ...base, ...staffRow, action: 'withdrawal.approve', resource_type: 'withdrawal', resource_id: randomUUID(), auth_context: 'session', outcome: k % 7 === 0 ? 'partial' : 'success', at })
     } else if (mod === 10) {
-      seed({ ...base, ...staffRow, action: 'subscription.extended', resource_type: 'subscription', resource_id: randomUUID(), reason: '线路故障补偿', auth_context: 'reauth', at, data: { user_id: t.id, days: 7, previous_end: iso(ago - 20 * DAY), period_end: iso(ago - 27 * DAY), rescued: false } })
+      seed({ ...base, ...staffRow, action: 'subscription.extended', resource_type: 'subscription', resource_id: randomUUID(), reason: '线路故障补偿', auth_context: 'session', at, data: { user_id: t.id, days: 7, previous_end: iso(ago - 20 * DAY), period_end: iso(ago - 27 * DAY), rescued: false } })
     } else {
       // 溯源「显示」明文 IP（Go 只这一处记 source_ip_viewed，对象为空）
       seed({ ...base, ...staffRow, action: 'security.source_ip_viewed', resource_type: null, resource_id: null, auth_context: 'session', at })
@@ -384,7 +402,7 @@ const CLUSTER_SCENES: ReadonlyArray<{ ip: string; members: number[]; lastMin: nu
           action: 'plan_version.publish',
           resource_type: 'plan_version',
           resource_id: v.id,
-          auth_context: 'reauth',
+          auth_context: 'session',
           at: v.published_at,
         })
       } else if (v.status === 'draft') {
@@ -394,7 +412,7 @@ const CLUSTER_SCENES: ReadonlyArray<{ ip: string; members: number[]; lastMin: nu
           action: 'plan.usage_update',
           resource_type: 'plan',
           resource_id: p.id,
-          auth_context: 'reauth',
+          auth_context: 'session',
           at: v.created_at,
         })
       }
@@ -483,6 +501,7 @@ const csvCell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"
 /** AuditRow 的 JSON：actor_id 与 user_agent 只给访问日志用，审计列表不出 */
 const auditJson = (r: AuditRow) => ({
   id: r.id,
+  request_id: r.request_id ?? null,
   occurred_at: r.occurred_at,
   actor_kind: r.actor_kind,
   actor_email: r.actor_email,
@@ -566,50 +585,51 @@ function exportRange(q: URLSearchParams): { from: number | null; to: number | nu
 // ---------------------------------------------------------------------------
 // 访问日志：审计与订阅拉取两路归并（access_log.go）
 // ---------------------------------------------------------------------------
-interface Fetch {
+type Fetch = ({ request_id: null } | { request_id: string; id: string; subscription_id: string | null; credential_id: string | null }) & {
   at: string
   user: User | null
   ip: string
   ua: string
   result: string
   format: string
+  /** 我们自己的运维拉取（带对了运维令牌，照 Go 的 ops 列）：访问日志标「运维」，溯源、画像来源数不算 */
+  ops?: boolean
 }
 const fetches: Fetch[] = []
 const CLIENTS = ['clash-verge/2.0.4', 'sing-box/1.10.1', 'Shadowrocket/2.2.53', 'v2rayN/7.1']
+const sharedRequest = '10000000-0000-4000-8000-00001234abcd'
+const sameSuffixRequest = '20000000-0000-4000-8000-00001234abcd'
 
-/** 照 Go render.UAFamily：按顺序匹配，先命中者胜 */
-const UA_FAMILIES: ReadonlyArray<readonly [string, readonly string[]]> = [
-  ['sing-box', ['sing-box', 'sfi/', 'sfa/']],
-  ['shadowrocket', ['shadowrocket']],
-  ['stash', ['stash']],
-  ['loon', ['loon']],
-  ['surfboard', ['surfboard']],
-  ['clash', ['clash', 'mihomo']],
-  ['quantumult', ['quantumult']],
-  ['surge', ['surge']],
-  ['v2ray', ['v2ray']],
-  ['shadowsocks', ['shadowsocks']],
-]
-function uaFamily(ua: string): string {
-  const s = ua.toLowerCase()
-  if (!s) return 'none'
-  return UA_FAMILIES.find(([, needles]) => needles.some((n) => s.includes(n)))?.[0] ?? 'other'
+/** 订阅份和凭据在造拉取行时记定，不由查询时的当前订阅或网关身份反推。 */
+export function fetchesForRequest(id: string) {
+  return fetches.flatMap((f) => f.request_id === id ? [{ id: f.id, at: f.at, user_id: f.user?.id ?? null, email: f.user?.email ?? '',
+    subscription_id: f.subscription_id, credential_id: f.credential_id, ua_family: uaFamily(f.ua), result: f.result, format: f.format || null, ops: f.ops ?? false,
+  }] : []).sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id))
+}
+
+/** 画像复用访问明细的同一条拉取；行为画像不计运维请求。 */
+export function recentAccountFetches(userID: string) {
+  return fetches.filter((f) => f.user?.id === userID && !f.ops).slice(0, 30)
+    .map((f) => ({ at: f.at, request_id: f.request_id, ip: f.ip, user_agent: f.ua, family: uaFamily(f.ua), result: f.result }))
 }
 
 function fetchFormat(ua: string): string {
   const fam = uaFamily(ua)
   if (fam === 'clash') return 'clash'
   if (fam === 'sing-box') return 'singbox'
+  if (fam === 'surge') return 'surge'
+  if (fam === 'quantumult') return 'quantumultx'
   return 'uri'
 }
 
 const userHasLiveSub = (u: User) => u.subs.some((s) => s.status === 'active')
 
 ;(function seedFetches() {
+  const credentials = new Map<string, string>()
   for (let k = 0; k < 120; k++) {
     const scan = k % 11 === 5
     if (scan) {
-      fetches.push({ at: iso((k * 37 + 1) * MIN), user: null, ip: '203.0.113.14', ua: 'curl/8.4.0', result: 'not_found', format: '' })
+      fetches.push({ at: iso((k * 37 + 1) * MIN), request_id: null, user: null, ip: '203.0.113.14', ua: 'curl/8.4.0', result: 'not_found', format: '' })
       continue
     }
     const idx = (k * 7 + 1) % 48
@@ -618,8 +638,16 @@ const userHasLiveSub = (u: User) => u.subs.some((s) => s.status === 'active')
     const uaStr = CLIENTS[idx % CLIENTS.length]!
     const live = userHasLiveSub(user)
     const result = !live ? 'expired' : k % 17 === 8 ? 'rate_limited' : k % 23 === 11 ? 'error' : 'ok'
-    fetches.push({ at: iso((k * 37 + 1) * MIN), user, ip, ua: uaStr, result, format: fetchFormat(uaStr) })
+    const row = { at: iso((k * 37 + 1) * MIN), user, ip, ua: uaStr, result, format: fetchFormat(uaStr) }
+    const sub = user.subs[0]
+    if (k >= 12 || !sub) { fetches.push({ ...row, request_id: null }); continue }
+    let credential = credentials.get(sub.id)
+    if (!credential) { credential = randomUUID(); credentials.set(sub.id, credential) }
+    const request = k === 0 || k === 2 ? sharedRequest : k === 1 ? sameSuffixRequest : randomUUID()
+    fetches.push({ ...row, request_id: request, id: randomUUID(), subscription_id: sub.id, credential_id: credential })
   }
+  // 一条运维拉取（我们自己的验收脚本）：访问日志能看到并标「运维」，统计不算
+  fetches.unshift({ at: iso(2 * MIN), request_id: null, user: userStore[0]!, ip: '198.51.100.250', ua: 'clash.meta', result: 'ok', format: 'clash', ops: true })
 })()
 
 /** 最近一条冲着 k.liu 的匿名登录失败是否在 10 分钟内 */
@@ -670,7 +698,7 @@ function tick() {
           })
         } else {
           const uaStr = CLIENTS[ui % CLIENTS.length]!
-          fetches.unshift({ at, user: u, ip, ua: uaStr, result: 'ok', format: fetchFormat(uaStr) })
+          fetches.unshift({ at, request_id: null, user: u, ip, ua: uaStr, result: 'ok', format: fetchFormat(uaStr) })
         }
       } else if (u.status === 'active') {
         // Go 只让 active 账号登录成功：停用、待激活的这一拍什么都不写
@@ -694,7 +722,7 @@ function tick() {
       }
     } else {
       const uaStr = CLIENTS[ui % CLIENTS.length]!
-      fetches.unshift({ at, user: u, ip, ua: uaStr, result: 'ok', format: fetchFormat(uaStr) })
+      fetches.unshift({ at, request_id: null, user: u, ip, ua: uaStr, result: 'ok', format: fetchFormat(uaStr) })
     }
   }
   if (due > 0) lastTick = Date.now()
@@ -711,9 +739,27 @@ const CATEGORY_RULES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['ticket', ['ticket.']],
 ]
 const categoryOf = (action: string) => CATEGORY_RULES.find(([, ps]) => ps.some((p) => action.startsWith(p)))?.[0] ?? 'other'
-const KNOWN_CATEGORIES = new Set([...CATEGORY_RULES.map(([c]) => c), 'other', 'subscribe'])
+const KNOWN_CATEGORIES = new Set([...CATEGORY_RULES.map(([c]) => c), 'other', 'subscribe', 'blocked'])
 
-type AccessItem = Record<string, string>
+/** 防御中心拦下的请求（访问日志「被拦截」一路，照 Go security 的 HitEvents）：guard.ts 登记，这里不反向 import */
+export interface GuardHit {
+  at: string
+  request_id: string | null
+  scope: string
+  verdict: string
+  reason: string
+  ip: string
+  user_agent: string
+  user_id: string | null
+}
+let guardHits: () => GuardHit[] = () => []
+export function setGuardHitSource(fn: () => GuardHit[]): void {
+  guardHits = fn
+}
+/** 只并真拦下的三种（Go 的 hitVerdicts） */
+const HIT_VERDICTS = new Set(['blocked', 'honeypot', 'challenged'])
+
+type AccessItem = Record<string, string | null | boolean>
 /** omitempty：空串的键不出现 */
 const compact = (o: Record<string, string>): AccessItem => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== ''))
 
@@ -724,6 +770,7 @@ function accessAuditItem(r: AuditRow): AccessItem & { occurred_at: string } {
       ? { target_user_id: r.resource_id, target_user_email: emailOf(r.resource_id) ?? '' }
       : { target_user_id: '', target_user_email: '' }
   return {
+    request_id: r.request_id ?? null,
     ...compact({
       category: categoryOf(r.action),
       action: r.action,
@@ -740,7 +787,7 @@ function accessAuditItem(r: AuditRow): AccessItem & { occurred_at: string } {
   }
 }
 
-function accessList(ctx: MockContext): MockResult {
+function accessList(ctx: MockContext, exportAll = false): MockResult {
   const q = ctx.query
   const lim = Number((q.get('limit') ?? '').trim())
   const limit = Number.isInteger(lim) && lim > 0 && lim <= 200 ? lim : 50
@@ -757,8 +804,8 @@ function accessList(ctx: MockContext): MockResult {
     ids === null || (r.actor_id !== null && ids.has(r.actor_id)) || (r.action === 'user.login_failed' && r.resource_type === 'user' && r.resource_id !== null && ids.has(r.resource_id))
   const fetchUserHit = (userId: string | undefined) => ids === null || (userId !== undefined && ids.has(userId))
 
-  const items: Array<AccessItem & { occurred_at: string }> = []
-  if (category !== 'subscribe') {
+  const items: Array<Record<string, string | null | boolean> & { occurred_at: string }> = []
+  if (category !== 'subscribe' && category !== 'blocked') {
     for (const r of audit) {
       if (category && categoryOf(r.action) !== category) continue
       if (ip && r.source_ip !== ip) continue
@@ -774,11 +821,244 @@ function accessList(ctx: MockContext): MockResult {
       if (outcome === 'success' && f.result !== 'ok') continue
       if (outcome === 'error' && f.result === 'ok') continue
       const g = geoOf(f.ip)
-      items.push({ ...compact({ category: 'subscribe', action: 'subscription.fetch', user_id: f.user?.id ?? '', user_email: f.user?.email ?? '', ip: f.ip, geo: g.geo, network_kind: g.kind, user_agent: f.ua, outcome: f.result }), occurred_at: f.at })
+      items.push({ request_id: f.request_id, ...compact({ category: 'subscribe', action: 'subscription.fetch', user_id: f.user?.id ?? '', user_email: f.user?.email ?? '', ip: f.ip, geo: g.geo, network_kind: g.kind, user_agent: f.ua, outcome: f.result }), ...(f.ops ? { ops: true } : {}), occurred_at: f.at })
+    }
+  }
+  if ((category === '' || category === 'blocked') && ['', 'error'].includes(outcome)) {
+    for (const h of guardHits()) {
+      if (!HIT_VERDICTS.has(h.verdict)) continue
+      if (ip && h.ip !== ip) continue
+      // 按账号筛时只认得出带令牌的（Go 先取账号名下的令牌哈希）
+      if (ids !== null && (h.user_id === null || !ids.has(h.user_id))) continue
+      const g = geoOf(h.ip)
+      items.push({
+        request_id: h.request_id,
+        ...compact({ category: 'blocked', action: `guard.${h.scope}`, user_id: h.user_id ?? '', user_email: emailOf(h.user_id) ?? '', ip: h.ip, geo: g.geo, network_kind: g.kind, user_agent: h.user_agent, outcome: h.verdict, reason: h.reason }),
+        occurred_at: h.at,
+      })
     }
   }
   items.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
-  return { status: 200, body: { items: items.slice(offset, offset + limit) } }
+  return { status: 200, body: { items: exportAll ? items.slice(0, ACCESS_EXPORT_MAX) : items.slice(offset, offset + limit) } }
+}
+
+/** 境外注册观察（照 Go identity/service/ops_overseas.go）：共用出口阈值、转正门槛、名单上限同值 */
+const SHARED_EGRESS = 20
+const CONVERTED_BYTES = 2 ** 30
+const OVERSEAS_DAYS: Record<string, number> = { '7d': 7, '30d': 30, '90d': 90 }
+
+/** 当前订阅主流量行的已用量：挑法同 users.ts 的 current（生效优先、到期晚、创建晚）；没订阅为 null */
+function trafficUsedOf(u: User): number | null {
+  const cur = [...u.subs].sort(
+    (a, b) =>
+      Number(b.status === 'active') - Number(a.status === 'active') ||
+      Date.parse(b.current_period_end ?? '') - Date.parse(a.current_period_end ?? '') ||
+      b.created_at.localeCompare(a.created_at),
+  )[0]
+  return cur ? cur.traffic_used : null
+}
+
+function overseasReport(ctx: MockContext): MockResult {
+  const window = (ctx.query.get('window') ?? '').trim() || '30d'
+  const days = OVERSEAS_DAYS[window]
+  if (!days) return invalid({ window: '只支持 7d、30d 或 90d' })
+  const since = new Date(Date.now() - days * DAY).toISOString()
+  const regs = audit.filter((r) => r.action === 'user.registered' && r.actor_kind === 'user' && r.actor_id !== null)
+  const sameIp = new Map<string, Set<string>>()
+  for (const r of regs) {
+    if (!r.ip_hash) continue
+    const s = sameIp.get(r.ip_hash) ?? new Set<string>()
+    s.add(r.actor_id!)
+    sameIp.set(r.ip_hash, s)
+  }
+  const inWindow = regs.filter((r) => r.occurred_at > since).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
+  const seen = new Set<string>()
+  let shared = 0
+  let unknown = 0
+  const items: Json[] = []
+  const countries = new Map<string, { country: string; accounts: number; converted: number }>()
+  let converted = 0
+  for (const r of inWindow) {
+    if (seen.has(r.actor_id!)) continue
+    seen.add(r.actor_id!)
+    const ip = r.source_ip ?? ''
+    const { geo, kind } = geoOf(ip)
+    if (!ip || !geo) {
+      unknown++
+      continue
+    }
+    if (!overseasGeo(geo)) continue
+    const same = r.ip_hash ? (sameIp.get(r.ip_hash)?.size ?? 0) : 0
+    if (same >= SHARED_EGRESS) {
+      shared++
+      continue
+    }
+    const u = userStore.find((x) => x.id === r.actor_id)
+    const used = u ? trafficUsedOf(u) : null
+    const conv = used !== null && used >= CONVERTED_BYTES
+    if (conv) converted++
+    const country = geo.split(' ')[0]!
+    const c = countries.get(country) ?? { country, accounts: 0, converted: 0 }
+    c.accounts++
+    if (conv) c.converted++
+    countries.set(country, c)
+    items.push({
+      user_id: r.actor_id!,
+      email: u?.email ?? r.actor_email ?? '',
+      status: u?.status ?? 'active',
+      registered_at: r.occurred_at.replace(/\.\d+Z$/, 'Z'),
+      ip,
+      geo,
+      network_kind: kind,
+      same_ip: same,
+      traffic_used: used,
+      converted: conv,
+    })
+  }
+  const countryList = [...countries.values()].sort((a, b) => b.accounts - a.accounts || a.country.localeCompare(b.country))
+  return {
+    status: 200,
+    body: {
+      window,
+      since: since.replace(/\.\d+Z$/, 'Z'),
+      registered: inWindow.length,
+      capped: false,
+      overseas: items.length,
+      shared_skipped: shared,
+      unknown,
+      converted,
+      countries: countryList,
+      items: items.slice(0, 500),
+      items_capped: items.length > 500,
+    },
+  }
+}
+
+/** 设备特征种子（Go 的 user_device_probes；门户假后端不存上报，这里只造演示数据）：
+ * 第 7、19 位同一台 iPhone 同一个手机出口，第 19、33 位同一台 Windows 同一个宽带——三人连成一伙；
+ * 第 40 位与第 7 位同款 iPhone 但不同 IP，不连。 */
+const DEVICE_PROBES: ReadonlyArray<{ i: number; device: string; ip: string; ago: number }> = [
+  { i: 7, device: 'iPhone|390x844@3|6|Asia/Shanghai', ip: '198.51.100.247', ago: 2 },
+  { i: 19, device: 'iPhone|390x844@3|6|Asia/Shanghai', ip: '198.51.100.247', ago: 1 },
+  { i: 19, device: 'Win32|1920x1080|8|Asia/Shanghai', ip: '192.0.2.40', ago: 3 },
+  { i: 33, device: 'Win32|1920x1080|8|Asia/Shanghai', ip: '192.0.2.40', ago: 5 },
+  { i: 40, device: 'iPhone|390x844@3|6|Asia/Shanghai', ip: '198.51.100.240', ago: 1 },
+]
+
+/** 关联团伙（照 Go identity/service/rings.go）：同注册 IP、同设备同 IP 连线，并查集合并，共用出口不连 */
+function ringsReport(): MockResult {
+  const since = new Date(Date.now() - 90 * DAY).toISOString()
+  type Group = { kind: 'signup_ip' | 'device_ip'; ip: string; device: string; users: string[]; last: string }
+  const groups = new Map<string, Group>()
+  const sharedIps = new Set<string>()
+  const regCount = new Map<string, Set<string>>()
+  const regs = audit.filter((r) => r.action === 'user.registered' && r.actor_kind === 'user' && r.actor_id !== null)
+  for (const r of regs) {
+    if (!r.ip_hash) continue
+    const s = regCount.get(r.ip_hash) ?? new Set<string>()
+    s.add(r.actor_id!)
+    regCount.set(r.ip_hash, s)
+  }
+  for (const r of regs) {
+    if (r.occurred_at <= since || !r.source_ip) continue
+    if ((regCount.get(r.ip_hash ?? '')?.size ?? 0) >= SHARED_EGRESS) {
+      sharedIps.add('s:' + r.source_ip)
+      continue
+    }
+    const key = 's:' + r.source_ip
+    const g = groups.get(key) ?? { kind: 'signup_ip' as const, ip: r.source_ip, device: '', users: [], last: '' }
+    if (!g.users.includes(r.actor_id!)) g.users.push(r.actor_id!)
+    if (r.occurred_at > g.last) g.last = r.occurred_at
+    groups.set(key, g)
+  }
+  for (const p of DEVICE_PROBES) {
+    const u = userStore[p.i]
+    if (!u) continue
+    const key = 'd:' + p.device + '|' + p.ip
+    const g = groups.get(key) ?? { kind: 'device_ip' as const, ip: p.ip, device: p.device, users: [], last: '' }
+    if (!g.users.includes(u.id)) g.users.push(u.id)
+    const at = new Date(Date.now() - p.ago * DAY).toISOString()
+    if (at > g.last) g.last = at
+    groups.set(key, g)
+  }
+  const edges = [...groups.values()].filter((g) => g.users.length >= 2)
+  const parent = new Map<string, string>()
+  const find = (x: string): string => {
+    const p = parent.get(x)!
+    if (p === x) return x
+    const r = find(p)
+    parent.set(x, r)
+    return r
+  }
+  const order: string[] = []
+  for (const g of edges) {
+    for (const u of g.users) {
+      if (!parent.has(u)) {
+        parent.set(u, u)
+        order.push(u)
+      }
+    }
+    for (const u of g.users.slice(1)) {
+      const a = find(g.users[0]!)
+      const b = find(u)
+      if (a !== b) parent.set(b, a)
+    }
+  }
+  const rings = new Map<string, { members: string[]; links: Group[]; last: string }>()
+  for (const u of order) {
+    const r = find(u)
+    const ring = rings.get(r) ?? { members: [], links: [], last: '' }
+    ring.members.push(u)
+    rings.set(r, ring)
+  }
+  for (const g of edges) {
+    const ring = rings.get(find(g.users[0]!))!
+    ring.links.push(g)
+    if (g.last > ring.last) ring.last = g.last
+  }
+  const regAt = new Map<string, string>()
+  for (const r of regs) if (!regAt.has(r.actor_id!) || r.occurred_at < regAt.get(r.actor_id!)!) regAt.set(r.actor_id!, r.occurred_at)
+  const list = [...rings.values()].sort((a, b) => b.members.length - a.members.length || b.last.localeCompare(a.last))
+  const iso = (s: string) => s.replace(/\.\d+Z$/, 'Z')
+  return {
+    status: 200,
+    body: {
+      since: iso(since),
+      total: list.length,
+      accounts: list.reduce((n, r) => n + r.members.length, 0),
+      shared_skipped: sharedIps.size,
+      capped: false,
+      rings: list.slice(0, 100).map((r) => ({
+        size: r.members.length,
+        last_seen: iso(r.last),
+        members: r.members.slice(0, 40).map((id) => {
+          const u = userStore.find((x) => x.id === id)
+          return { user_id: id, email: u?.email ?? '', status: u?.status ?? 'active', registered_at: iso(regAt.get(id) ?? u?.created_at ?? since) }
+        }),
+        links: [...r.links].sort((a, b) => b.users.length - a.users.length).map((g) => ({ kind: g.kind, ip: g.ip, device: g.device, accounts: g.users.length })),
+      })),
+    },
+  }
+}
+
+/** 与 Go 的 service.AccessExportMax 同值 */
+const ACCESS_EXPORT_MAX = 5000
+const ACCESS_EXPORT_HEAD = '时间（UTC）,分类,动作,结果,来源 IP,归属地,网络类型,账号,账号 ID,被试账号,客户端'
+
+/** 访问日志导出（Go identity/handler/access_export.go 同列同序），写一条 security.access_exported */
+function accessExport(ctx: MockContext): void {
+  const r = accessList(ctx, true)
+  if (r.status !== 200) return reply(ctx, r)
+  const items = (r.body as { items: Array<AccessItem & { occurred_at: string }> }).items
+  const s = (v: AccessItem[string] | undefined) => (typeof v === 'string' ? v : '')
+  const lines = [
+    ACCESS_EXPORT_HEAD,
+    ...items.map((it) =>
+      [it.occurred_at.replace('T', ' ').replace(/(\.\d+)?Z$/, ''), s(it.category), s(it.action), s(it.outcome), s(it.ip), csvSafe(s(it.geo)), s(it.network_kind), csvSafe(s(it.user_email)), s(it.user_id), csvSafe(s(it.target_user_email)), csvSafe(s(it.user_agent))].map(csvCell).join(','),
+    ),
+  ]
+  record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'security.access_exported', resource_type: 'access_log', resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: null, auth_context: 'session', source_ip: ADMIN_IP, user_agent: BROWSER })
+  ctx.sendRaw(200, { contentType: 'text/csv; charset=utf-8', text: `\ufeff${lines.join('\n')}\n`, headers: { 'Content-Disposition': 'attachment; filename="access-log.csv"' } })
 }
 
 // ---------------------------------------------------------------------------
@@ -865,7 +1145,7 @@ function clusterJson(c: MockCluster) {
     .map((u) => ({ id: u.id, email: u.email, status: u.status, active_plan: activePlan(u) }))
     .sort((a, b) => a.email.localeCompare(b.email))
   const g = geoOf(c.ip)
-  return { ip: c.ip, geo: g.geo, network_kind: g.kind, risk: riskOf(c.members.length, g.kind), key: c.key, accounts: c.members.length, events: c.events, first: c.first, last: c.last, emails: users.map((u) => u.email), users, review: c.review }
+  return { ip: c.ip, geo: g.geo, network_kind: g.kind, risk: riskOf(c.members.length, g.kind), registered: c.members.length >= 3 ? c.members.length : 0, shared_egress: false, key: c.key, accounts: c.members.length, events: c.events, first: c.first, last: c.last, emails: users.map((u) => u.email), users, review: c.review }
 }
 
 /** ParseClusterKey：不是非空 hex 即 404；视图里没有也是 404 */
@@ -900,7 +1180,7 @@ async function disableAccounts(ctx: MockContext): Promise<MockResult> {
     else if (u.status === 'suspended' || u.status === 'banned') skipped.push({ user_id: id, reason: 'already_disabled' })
     else done.push(u)
   }
-  const actor = { actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, api_domain: 'admin', auth_context: 'reauth' as const, source_ip: ADMIN_IP, user_agent: BROWSER }
+  const actor = { actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, api_domain: 'admin', auth_context: 'session' as const, source_ip: ADMIN_IP, user_agent: BROWSER }
   for (const u of done) {
     u.status = 'suspended'
     record({ ...actor, action: 'user.status_change', resource_type: 'user', resource_id: u.id, resource_label: null, outcome: 'success', reason })
@@ -1008,15 +1288,24 @@ function profileOf(u: User) {
   const myFetches = fetches.filter((f) => f.user?.id === u.id)
   const fetchesOut = myFetches.slice(0, 50).map((f) => ({
     ip: f.ip,
+    request_id: f.request_id,
     ua: f.ua,
     family: uaFamily(f.ua),
     result: f.result,
     format: f.format,
     at: f.at,
+    ...(f.ops ? { ops: true } : {}),
   }))
 
   const weekAgo = Date.now() - 7 * DAY
-  const fetch_sources_7d = new Set(myFetches.filter((f) => Date.parse(f.at) > weekAgo).map((f) => f.ip)).size
+  const fetch_sources_7d = new Set(myFetches.filter((f) => !f.ops && Date.parse(f.at) > weekAgo).map((f) => f.ip)).size
+
+  // 节点防御：真实后端按「用户出现过的 IP」去 node 侧查（不按用户查，只回 IP 上的事实）。
+  // 形状与 node/service/defense_user_view.go 一致；这里复用画像 IP 表里最近的若干个来源
+  const defense = userDefense(
+    ips.slice(0, 12).map((r) => r.ip),
+    geoOf,
+  )
 
   return {
     events,
@@ -1025,14 +1314,17 @@ function profileOf(u: User) {
     fetches: fetchesOut,
     fetch_sources_7d,
     registered_ip,
+    registered_geo: geoOf(registered_ip).geo,
+    registered_overseas: overseasGeo(geoOf(registered_ip).geo),
     risk,
+    defense,
   }
 }
 
 setProfileSource(profileOf)
 
 // ---------------------------------------------------------------------------
-// 降级开关（feature_switches：00002 种下、00064 删去三个核心项后的五行；与 settings/service SeedSwitches 一致）
+// 降级开关（feature_switches：code 与 settings/service SeedSwitches 一致）
 // ---------------------------------------------------------------------------
 interface Switch {
   code: string
@@ -1043,11 +1335,24 @@ const switches: Switch[] = [
   { code: 'auth.registration', enabled: true, reason: null },
   { code: 'billing.checkout', enabled: true, reason: null },
   { code: 'marketing.giftcard.redeem', enabled: true, reason: null },
+  // 00171：种成关（原因与迁移同文）
+  { code: 'notify.defense_telegram', enabled: false, reason: '缺省关闭，管理员确认后在后台打开' },
   { code: 'notify.email', enabled: true, reason: null },
+  { code: 'release.billing.node_shop', enabled: false, reason: '还没用过，要卖时在后台打开' },
+  { code: 'release.billing.onchain', enabled: false, reason: '还没用过，要卖时在后台打开' },
+  { code: 'release.billing.traffic_boost', enabled: false, reason: '还没用过，要卖时在后台打开' },
+  { code: 'release.security.insider_group', enabled: false, reason: '上线验收后打开' },
+  { code: 'release.subscription.legacy_link', enabled: false, reason: '从 Xboard 迁入的站点才需要，按需打开' },
   { code: 'admin.writes', enabled: true, reason: null },
+  // 00180：新装种成暂停（原因与迁移同文）
+  { code: 'security.access_evidence', enabled: false, reason: '缺省关闭：要留证时在后台打开' },
+  { code: 'security.device_probe', enabled: false, reason: '缺省关闭：要收设备特征时在后台打开' },
+  { code: 'security.ip_intel_fetch', enabled: false, reason: '缺省关闭：要下载外部 IP 情报时在后台打开' },
 ]
 /** admin.writes 缺行视为开启（R58）；外壳 mock-api.ts 的只读门按它把非豁免写请求回 503 */
 export const adminWritesEnabled = () => switches.find((s) => s.code === 'admin.writes')?.enabled ?? true
+/** 防御总览的 ip_intel_fetch_paused 读它：开关「暂停下载外部 IP 情报」开着（enabled=false）时为真 */
+export const ipIntelFetchPaused = () => !(switches.find((s) => s.code === 'security.ip_intel_fetch')?.enabled ?? true)
 
 /** 切换成功后通知外壳，外壳向后台所有 SSE 连接推 switches.changed { code, enabled }（只发管理端，与 Go 一致） */
 const switchListeners = new Set<(payload: { code: string; enabled: boolean }) => void>()
@@ -1068,7 +1373,7 @@ async function setSwitch(ctx: MockContext): Promise<MockResult> {
   if (!enabled && stored === null) return err(409, 'conflict', `开关 ${s.code} 不允许该操作：关闭开关必须填写原因`)
   s.enabled = enabled
   s.reason = stored
-  record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'feature_switch.toggle', resource_type: 'feature_switch', resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: reason || null, auth_context: 'reauth', source_ip: ADMIN_IP, user_agent: BROWSER })
+  record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'feature_switch.toggle', resource_type: 'feature_switch', resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: reason || null, auth_context: 'session', source_ip: ADMIN_IP, user_agent: BROWSER })
   switchListeners.forEach((fn) => fn({ code: s.code, enabled }))
   return { status: 200, body: { ok: true, enabled } }
 }
@@ -1089,7 +1394,6 @@ export const security: MockModule = {
       ctx.send(200, { events: rows.slice(offset, offset + limit).map(auditJson), total: rows.length })
     },
     'GET /v1/audit/export': (ctx) => {
-      if (!ctx.requireReauth()) return
       const range = exportRange(ctx.query)
       if ('status' in range) return reply(ctx, range)
       const f = { ...auditFilter(ctx.query), ...range }
@@ -1102,7 +1406,7 @@ export const security: MockModule = {
           [r.occurred_at.replace(/\.\d+Z$/, 'Z'), r.actor_kind, csvSafe(s(r.actor_email)), r.action, s(r.resource_type), s(r.resource_id), csvSafe(s(labelOf(r))), s(r.api_domain), r.outcome, csvSafe(s(r.reason)), s(r.source_ip), s(r.auth_context)].map(csvCell).join(','),
         ),
       ]
-      record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'audit.export', resource_type: null, resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: null, auth_context: 'reauth', source_ip: ADMIN_IP, user_agent: BROWSER })
+      record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'audit.export', resource_type: null, resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: null, auth_context: 'session', source_ip: ADMIN_IP, user_agent: BROWSER })
       const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
       ctx.sendRaw(200, { contentType: 'text/csv; charset=utf-8', text: `\ufeff${lines.join('\n')}\n`, headers: { 'Content-Disposition': `attachment; filename="audit-${stamp}.csv"` } })
     },
@@ -1112,6 +1416,9 @@ export const security: MockModule = {
       const r = accessList(ctx)
       reply(ctx, r)
     },
+    'GET /v1/access-log/export': (ctx) => accessExport(ctx),
+    'GET /v1/risk/overseas': (ctx) => reply(ctx, overseasReport(ctx)),
+    'GET /v1/risk/rings': (ctx) => reply(ctx, ringsReport()),
 
     'GET /v1/ip-clusters': (ctx) => {
       const all = ctx.query.get('include_reviewed') === '1'
@@ -1156,11 +1463,10 @@ export const security: MockModule = {
       if (!c) return reply(ctx, NOT_FOUND)
       const expires = new Date(Date.now() + NORMAL_TTL).toISOString()
       reviews.set(c.hash, { decision: 'normal', decided_at: new Date().toISOString(), expires_at: expires })
-      record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'risk.ip_cluster.mark_normal', resource_type: 'ip_cluster_review', resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: null, auth_context: ctx.reauthed ? 'reauth' : 'session', source_ip: ADMIN_IP, user_agent: BROWSER })
+      record({ actor_kind: 'admin', actor_id: ctx.user.userId, actor_email: ctx.user.email, action: 'risk.ip_cluster.mark_normal', resource_type: 'ip_cluster_review', resource_id: null, resource_label: null, api_domain: 'admin', outcome: 'success', reason: null, auth_context: 'session', source_ip: ADMIN_IP, user_agent: BROWSER })
       ctx.send(200, { key: ctx.params.key, decision: 'normal', expires_at: expires.replace(/\.\d+Z$/, 'Z') })
     },
     'POST /v1/ip-clusters/:key/disable-accounts': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('ip_cluster_disable', () => disableAccounts(ctx))
     },
 
@@ -1169,7 +1475,6 @@ export const security: MockModule = {
       ctx.send(200, { switches: rows })
     },
     'POST /v1/switches/:code': async (ctx) => {
-      if (!ctx.requireReauth()) return
       reply(ctx, await setSwitch(ctx))
     },
   },

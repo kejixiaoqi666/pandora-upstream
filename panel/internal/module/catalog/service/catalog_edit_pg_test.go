@@ -66,6 +66,37 @@ func TestUpdateUsageDraftVersioning(t *testing.T) {
 	}
 }
 
+// 线路没有可服务节点时：首个版本不能上架，已上架套餐只改用量发新版本不受线路检查影响。
+func TestPublishVersionGateOnlyForFirstVersion(t *testing.T) {
+	e, ctx := newEnv(t)
+	ctx, _ = seedAdmin(t, ctx, e)
+	first := publishedPlan(t, ctx, e, publishedPlanOpts{Draft: true})
+	live := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "已上架改用量"})
+	e.svc.UsePublishGate(fakePublishGate{err: errs.Invalid(map[string]string{"pool_ids": "线路里没有可服务的节点"})})
+	t.Cleanup(func() { e.svc.UsePublishGate(nil) })
+
+	if _, err := e.svc.PublishVersion(ctx, first.ID, *first.DraftVersionID, first.RowVersion); errCode(err) != errs.ValidationFailed {
+		t.Fatalf("首个版本应被线路检查拒绝，得到 %v", err)
+	}
+
+	detail, _ := e.svc.GetPlan(ctx, live.ID)
+	traffic := int64(80 << 30)
+	withDraft, err := e.svc.UpdateUsage(ctx, live.ID, UsageUpdate{
+		ExpectedRowVersion: detail.RowVersion,
+		Usage:              UsageInput{TrafficBytes: &traffic},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := e.svc.PublishVersion(ctx, live.ID, *withDraft.DraftVersionID, withDraft.RowVersion)
+	if err != nil {
+		t.Fatalf("已上架套餐发新版本不应过线路检查：%v", err)
+	}
+	if pub.CurrentVersionID == nil || *pub.CurrentVersionID != *withDraft.DraftVersionID {
+		t.Fatal("新版本应成为当前版本")
+	}
+}
+
 func TestUpdatePricesSubscription(t *testing.T) {
 	e, ctx := newEnv(t)
 	ctx, _ = seedAdmin(t, ctx, e)

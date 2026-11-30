@@ -81,12 +81,17 @@ type Service struct {
 	siteListener   SiteChangeListener
 	extrasListener SubscriptionExtrasListener
 	homeListener   HomeChangeListener
+	// switchListener 降级开关的值变了、提交后通知（节点会话按访问留证开关重新协商）
+	switchListener SwitchChangeListener
 
 	// signupGen 是本进程保存注册设置的次数（提交后加一），门户入口页 CSP 的缓存按它失效，见 signup_provider.go。
 	signupGen atomic.Uint64
 
 	// su 是主域名的配置值、变更监听与进程内快照，见 site_url.go。
 	su siteURLState
+
+	// nu 是通信域名的进程内快照，见 node_domain.go。
+	nu nodeURLState
 }
 
 // New 构造 settings service。sealer 用于封存 SMTP 口令；rdb 用于开关缓存失效的 pub/sub；
@@ -172,6 +177,9 @@ func (s *Service) MissingPorts() []string {
 	}
 	if s.homeListener == nil {
 		out = append(out, "HomeChangeListener")
+	}
+	if s.switchListener == nil {
+		out = append(out, "SwitchChangeListener")
 	}
 	if s.su.listener == nil {
 		out = append(out, "SiteURLChangeListener")

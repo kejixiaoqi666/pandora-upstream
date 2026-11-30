@@ -32,6 +32,7 @@ func toSubscription(m model.Subscription) Subscription {
 		Status:          m.Status,
 		PeriodStart:     m.CurrentPeriodStart,
 		PeriodEnd:       m.CurrentPeriodEnd,
+		Permanent:       m.Permanent,
 		RenewalClosedAt: m.RenewalClosedAt,
 		Price: PriceSnapshot{
 			PriceID:       m.PriceID,
@@ -39,13 +40,16 @@ func toSubscription(m model.Subscription) Subscription {
 			Interval:      m.SnapshotInterval,
 			IntervalCount: m.SnapshotIntervalCount,
 		},
-		DeviceLimit:   m.DeviceLimit,
-		Label:         m.Label,
-		ProxyUUID:     m.ProxyUUID,
-		NodeUID:       m.NodeUID,
-		SourceOrderID: m.SourceOrderID,
-		CreatedAt:     m.CreatedAt,
-		UpdatedAt:     m.UpdatedAt,
+		DeviceLimit:       m.DeviceLimit,
+		Overrides:         overridesOf(m),
+		Label:             m.Label,
+		ProxyUUID:         m.ProxyUUID,
+		NodeUID:           m.NodeUID,
+		SourceOrderID:     m.SourceOrderID,
+		Reseller:          m.Reseller,
+		ActivationPending: m.ActivationPending,
+		CreatedAt:         m.CreatedAt,
+		UpdatedAt:         m.UpdatedAt,
 	}
 }
 
@@ -129,6 +133,10 @@ func (s *Service) loadSub(ctx context.Context, id uuid.UUID, owner *uuid.UUID, l
 	if !ok || (owner != nil && m.UserID != *owner) {
 		return model.Subscription{}, ErrNotFound
 	}
+	// 分销订阅对按属主取的路径（门户、零售订单、礼品卡）当作不存在：只经分销入口（reseller.go）与后台改
+	if owner != nil && m.Reseller {
+		return model.Subscription{}, ErrNotFound
+	}
 	return m, nil
 }
 
@@ -191,24 +199,33 @@ func (s *Service) planOf(ctx context.Context, planID uuid.UUID) (catalogsvc.Plan
 	return p, nil
 }
 
-// trafficPeriod 是套餐类型对应的流量配额周期：订阅套餐 cycle（每周期一份、滚动清零），一次性套餐 total（不清零）。
-// 流量落在哪一行一律按套餐类型判断，不信版本里配额定义的 period（开发库里可能有 cycle 的一次性版本）。
-func trafficPeriod(kind string) string {
-	if kind == catalogsvc.KindOneTime {
+// trafficPeriod 是套餐流量配额「主行」的周期：一次性套餐 total（不清零）；订阅套餐按它选的流量重置方式，
+// 每月重置 month（每个自然月一份，起算日是开通日），否则 cycle（每计费周期一份、滚动清零）。
+// 流量落在哪一行一律按套餐判断，不信版本里配额定义的 period（开发库里可能有 cycle 的一次性版本）。
+func trafficPeriod(plan catalogsvc.Plan) string {
+	switch {
+	case plan.Kind == catalogsvc.KindOneTime:
 		return PeriodTotal
+	case plan.TrafficReset == catalogsvc.TrafficResetMonth:
+		return PeriodMonth
 	}
 	return PeriodCycle
 }
 
-// withKind 返回 v 的副本：traffic.bytes 配额定义里跟着套餐走的那一行（cycle 或 total）按套餐类型改正（trafficPeriod）。
-// 开通、换套餐、续费恢复、叠加建配额前都过一遍。day / month 是独立的滚动窗口，不随套餐类型变，原样保留：
-// 若也改成 cycle，同一版本的日、月、周期行会折成三条 (traffic.bytes, cycle)，建配额撞唯一键（「记录已存在」）。
-func withKind(v catalogsvc.Version, kind string) catalogsvc.Version {
+// withPlanTraffic 返回 v 的副本：traffic.bytes 配额定义里跟着套餐走的那一行（cycle、total，以及按月重置套餐的 month）
+// 按套餐改正（trafficPeriod）。开通、换套餐、续费恢复、叠加建配额前都过一遍。
+// 非按月重置的套餐上，day / month 是独立的滚动窗口，不随套餐变，原样保留：若也改成 cycle，
+// 同一版本的日、月、周期行会折成三条 (traffic.bytes, cycle)，建配额撞唯一键（「记录已存在」）。
+func withPlanTraffic(v catalogsvc.Version, plan catalogsvc.Plan) catalogsvc.Version {
 	qs := make([]catalogsvc.Quota, len(v.Quotas))
 	copy(qs, v.Quotas)
+	main := trafficPeriod(plan)
 	for i := range qs {
-		if qs[i].Metric == MetricTraffic && (qs[i].Period == PeriodCycle || qs[i].Period == PeriodTotal) {
-			qs[i].Period = trafficPeriod(kind)
+		if qs[i].Metric != MetricTraffic {
+			continue
+		}
+		if qs[i].Period == PeriodCycle || qs[i].Period == PeriodTotal || (qs[i].Period == PeriodMonth && main == PeriodMonth) {
+			qs[i].Period = main
 		}
 	}
 	v.Quotas = qs

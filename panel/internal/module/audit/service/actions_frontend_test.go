@@ -10,8 +10,9 @@ import (
 	"testing"
 )
 
-// frontendOnlyActions 是前端 ACTION_NAMES 里不来自审计写入的代号：访问日志把订阅拉取日志归并进来时用的伪动作。
-var frontendOnlyActions = []string{"subscription.fetch"}
+// frontendOnlyActions 是前端 ACTION_NAMES 里不来自审计写入的代号：访问日志把订阅拉取日志、防御中心拦截记录归并进来时用的伪动作
+// （guard.subscription / guard.site，2026-11-13），以及已停写但库里存量审计行还有的历史动作（user.reauthenticated：后台 2026-11-09 取消重新认证）。
+var frontendOnlyActions = []string{"guard.site", "guard.subscription", "subscription.fetch", "user.reauthenticated"}
 
 // TestAuditActionsMatchFrontend 是审计动作的前后端对照守卫：
 // 静态扫描 Go 源码（actions_scan_test.go）收集所有写进 audit Event.Action 的代号，

@@ -99,11 +99,29 @@ func mustErrMsg(t *testing.T, what string, err error, want *errs.Error) {
 	}
 }
 
-// 升级补差：30 元/月、付费时长用掉一半，剩余价值 15.00（流量用掉多少不算）；换成 100 元/月补 85.00，付款后换过去，不退余额。
-func TestPlanChangeUpgradeTopUp(t *testing.T) {
+// 订阅套餐的剩余价值也看流量（用户 11-14 定）：30 元/月、付费时长用掉一半、本期流量用了 90 GiB（九成），
+// 按少的那项算 30 × 10% = 3.00（原来只按时间是 15.00）；明细带上本期流量的剩余与上限。
+func TestPlanChangeCreditCountsTraffic(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx)
 	sub := e.activeSub(t, ctx, user, 3000, 90)
+	e.usePaidTime(t, ctx, sub.ID, 1, 2)
+	planB, _, _ := e.mkPlan(t, ctx, 10000, "month")
+
+	q, _ := e.changeQuote(t, ctx, user, sub.ID, planB)
+	mustEq(t, "报价 credit", q.Credit, dec("3"))
+	mustEq(t, "报价 total", q.Total, dec("97"))
+	d := q.CreditDetail
+	if d == nil || d.RatioPPM != 100000 || d.TrafficTotal <= 0 || d.TrafficLeft*10 != d.TrafficTotal {
+		t.Fatalf("credit_detail %+v", d)
+	}
+}
+
+// 升级补差：30 元/月、付费时长用掉一半、流量只用了一成（时间比例更小），剩余价值 15.00；换成 100 元/月补 85.00，付款后换过去，不退余额。
+func TestPlanChangeUpgradeTopUp(t *testing.T) {
+	e, ctx := newEnv(t)
+	user := e.mkUser(t, ctx)
+	sub := e.activeSub(t, ctx, user, 3000, 10)
 	e.usePaidTime(t, ctx, sub.ID, 1, 2)
 	planB, _, priceB := e.mkPlan(t, ctx, 10000, "month")
 

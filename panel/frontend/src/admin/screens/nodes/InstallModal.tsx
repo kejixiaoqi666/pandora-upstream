@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
 import { navigate } from '../../../core/router'
-import { Button, Modal, useToast } from '../../../ui'
+import { Button, Checkbox, Modal, useToast } from '../../../ui'
+import { installCommandWith } from './infra'
 import x from './infra.module.css'
 import type { InstallSecret } from './serverActions'
 
@@ -9,9 +10,11 @@ import type { InstallSecret } from './serverActions'
 export function InstallModal({ secret, onClose }: { secret: InstallSecret; onClose: () => void }) {
   const toast = useToast()
   const [copied, setCopied] = useState(false)
+  const [kernelDefense, setKernelDefense] = useState(false)
+  const command = installCommandWith(secret.command, kernelDefense)
 
   const copy = () =>
-    navigator.clipboard.writeText(secret.command).then(
+    navigator.clipboard.writeText(command).then(
       () => {
         setCopied(true)
         toast('安装命令已复制')
@@ -43,11 +46,22 @@ export function InstallModal({ secret, onClose }: { secret: InstallSecret; onClo
           <div className={x.installContent}>
             <span className={x.installStepTitle}>登录服务器，用 root 执行安装命令</span>
             <div className={x.installBox}>
-              <code className={x.installCode}>{secret.command}</code>
+              <code className={x.installCode}>{command}</code>
               <button type="button" className={`${x.installCopyBtn} ${copied ? x.installCopied : ''}`} onClick={() => void copy()}>
                 {copied ? '已复制 ✓' : '复制'}
               </button>
             </div>
+            <Checkbox
+              label="同时启用内核层防御（可选）"
+              checked={kernelDefense}
+              onChange={(e) => {
+                setKernelDefense(e.target.checked)
+                setCopied(false)
+              }}
+            />
+            <span className={x.installHint}>
+              在命令末尾加上 --kernel-defense：装一个只给端口扫描与封禁来源用的 root 小助手和 nft 表，机器上需要有 nft；缺省不装，以后可用 --uninstall-kernel-defense 卸掉。
+            </span>
             <span className={x.installHint}>
               脚本会下载 agent、注册为系统服务，并用命令里的一次性令牌接入面板（接入一次即作废）。接入后地区、IP、系统与规格自动回填。
             </span>

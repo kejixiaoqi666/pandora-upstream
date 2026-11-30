@@ -20,8 +20,6 @@ class ReadsBeforeWrites extends BaseSequencer {
 export default defineConfig({
   root: fileURLToPath(new URL('../..', import.meta.url)),
   plugins: [react()],
-  // 页面模块里可能引用构建期常量
-  define: { __APP_RELEASE__: JSON.stringify('smoke') },
   test: {
     include: ['tests/smoke/**/*.smoke.ts'],
     environment: 'node',

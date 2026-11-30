@@ -43,8 +43,8 @@ describe('mock api · admin', () => {
     expect(Object.keys(admin).sort()).toEqual(['access_token', 'expires_in', 'token_type', 'user_id'])
     const me = await fetch(`${base}/v1/me`, { headers: { Authorization: `Bearer ${admin.access_token}` } })
     const body = (await me.json()) as Record<string, unknown>
-    expect(Object.keys(body).sort()).toEqual(['display_name', 'email', 'reauthed', 'user_id'])
-    expect(body).toMatchObject({ user_id: admin.user_id, email: MOCK_ACCOUNTS.admin.email, reauthed: true })
+    expect(Object.keys(body).sort()).toEqual(['display_name', 'email', 'user_id'])
+    expect(body).toMatchObject({ user_id: admin.user_id, email: MOCK_ACCOUNTS.admin.email })
   })
 
   it('answers unknown routes with the 404 envelope and requires a token for module routes', async () => {
@@ -55,38 +55,17 @@ describe('mock api · admin', () => {
     expect((await adjust('bogus', 'k', { amount: 1, reason: '测试调账理由' })).status).toBe(401)
   })
 
-  it('checks reauth before the idempotency key: a stale session without a key gets reauth_required, not 400', async () => {
+  it('rejects a write without an idempotency key', async () => {
     const { access_token } = await login(MOCK_ACCOUNTS.admin)
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const stale = await adjust(access_token, null, { amount: 100, reason: '测试调账理由' })
-    expect(stale.status).toBe(403)
-    expect(await stale.json()).toMatchObject({ error: { code: 'reauth_required' } })
-
-    const reauth = await fetch(`${base}/v1/auth/reauth`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${access_token}` },
-      body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }),
-    })
-    const fresh = ((await reauth.json()) as { access_token: string }).access_token
-    const missingKey = await adjust(fresh, null, { amount: 100, reason: '测试调账理由' })
+    const missingKey = await adjust(access_token, null, { amount: 100, reason: '测试调账理由' })
     expect(missingKey.status).toBe(400)
     expect(await missingKey.json()).toMatchObject({ error: { code: 'bad_request' } })
   })
 
-  it('rejects with reauth_required before touching the idempotency key, then replays with the same key', async () => {
+  it('replays a write with the same idempotency key', async () => {
     const { access_token } = await login(MOCK_ACCOUNTS.admin)
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
     const body = { amount: 5000, reason: '补偿断线时长' }
-    const blocked = await adjust(access_token, 'intent-1', body)
-    expect(blocked.status).toBe(403)
-    expect(await blocked.json()).toMatchObject({ error: { code: 'reauth_required' } })
-
-    const reauth = await fetch(`${base}/v1/auth/reauth`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${access_token}` },
-      body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }),
-    })
-    const fresh = ((await reauth.json()) as { access_token: string }).access_token
+    const fresh = access_token
     const balanceOf = async () => {
       const res = await fetch(`${base}/v1/users/${SEED_USER}`, { headers: { Authorization: `Bearer ${fresh}` } })
       expect(res.status).toBe(200)
@@ -157,10 +136,9 @@ describe('mock api · admin', () => {
     const denied = await adjust(access_token, 'ro-1', { amount: 100, currency: 'CNY', reason: '只读模式演练' })
     expect(denied.status).toBe(503)
     expect(await denied.json()).toMatchObject({ error: { code: 'service_unavailable', message: '管理端只读模式' } })
-    // 先于认证：没有令牌的写也是 503；读、登录与重认证照常
+    // 先于认证：没有令牌的写也是 503；读、登录照常
     expect((await fetch(`${base}/v1/users/${SEED_USER}/balance`, { method: 'POST', body: '{}' })).status).toBe(503)
     expect((await fetch(`${base}/v1/switches`, { headers: auth })).status).toBe(200)
-    expect((await fetch(`${base}/v1/auth/reauth`, { method: 'POST', headers: auth, body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }) })).status).toBe(200)
     await login(MOCK_ACCOUNTS.admin)
     // 切开关本身放行，否则关了就开不回来；恢复后同一个 key 重新执行（503 不重放）
     expect((await toggle(true)).status).toBe(200)

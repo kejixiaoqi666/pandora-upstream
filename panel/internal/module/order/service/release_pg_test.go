@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -105,8 +106,9 @@ func TestCancelByAdmin(t *testing.T) {
 		t.Fatalf("缺 expected_state_version 应 422，得到 %v", err)
 	}
 	v1 := int64(1)
-	if _, err := e.svc.Cancel(actx, CancelInput{OrderID: c.OrderID, Admin: true, ExpectedStateVersion: &v1, Reason: "太短"}); codeOf(err) != errs.ValidationFailed {
-		t.Fatalf("原因少于 5 字应 422，得到 %v", err)
+	// 原因选填（11-10 起）：只拦超过 500 字
+	if _, err := e.svc.Cancel(actx, CancelInput{OrderID: c.OrderID, Admin: true, ExpectedStateVersion: &v1, Reason: strings.Repeat("长", 501)}); codeOf(err) != errs.ValidationFailed {
+		t.Fatalf("原因超过 500 字应 422，得到 %v", err)
 	}
 	if _, err := e.svc.Cancel(asUser(ctx, admin), CancelInput{OrderID: c.OrderID, Admin: true, ExpectedStateVersion: &v1, Reason: reason}); codeOf(err) != errs.Forbidden {
 		t.Fatalf("门户主体调后台取消应 403，得到 %v", err)
@@ -124,6 +126,16 @@ func TestCancelByAdmin(t *testing.T) {
 	}
 	if n := e.count(t, ctx, `SELECT count(*) FROM order_reservation_events WHERE order_id = ? AND event_kind = 'cancel' AND actor_kind = 'admin' AND actor_id = ?`, c.OrderID, admin); n != 1 {
 		t.Fatalf("cancel 流水的操作者应是管理员")
+	}
+
+	// 原因不填（11-10 起选填）：记原因码 admin_cancelled，用户端据此显示「已由管理员取消」
+	c2 := e.buyNew(t, ctx, user, planID, priceID, Checkout{})
+	res2, err := e.svc.Cancel(actx, CancelInput{OrderID: c2.OrderID, Admin: true, ExpectedStateVersion: &v1, Reason: "  "})
+	if err != nil {
+		t.Fatalf("不填原因的后台取消: %v", err)
+	}
+	if res2.Order.CancelReason == nil || *res2.Order.CancelReason != ReasonAdminCancelled {
+		t.Fatalf("空原因应记 %s，得到 %+v", ReasonAdminCancelled, res2.Order)
 	}
 }
 

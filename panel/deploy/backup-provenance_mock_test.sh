@@ -65,7 +65,7 @@ cat >"$WORK/etc/deploy.env" <<ENV
 POSTGRES_DB=pandora
 POSTGRES_PORT=5432
 POSTGRES_SUPER_PASSWORD=provenance-fixture
-PANDORA_BACKUP_RETENTION_DAYS=7
+PANDORA_BACKUP_RETENTION_COUNT=3
 PANDORA_BACKUP_AGE_RECIPIENT=$RCP1
 PANDORA_BACKUP_AGE_IDENTITY=$WORK/secrets/backup-age.key
 PANDORA_BACKUP_BIN=$WORK/bin/pandora
@@ -215,5 +215,21 @@ grep -Fq 'offsite WebDAV upload failed; the sealed local backup' "$WORK/wf.err" 
 kept="$(sed -n 's/.*the sealed local backup \([^ ]*\) is kept.*/\1/p' "$WORK/wf.err")"
 [ -f "$kept" ] && [ -f "$kept.sha256" ] && [ -f "$kept.seal" ] || fail "the local backup was not kept after the upload failed: $kept"
 run ./verify-backup.sh "$kept" >/dev/null 2>&1 || fail 'the kept local backup does not verify'
+# --- ⑤ --local-only 不传异地、不跑异地 hook；留存按个数只留最新 3 份（连同校验文件与封条）----------------
+printf '{}\n' >"$WORK/etc/backup-webdav.json"; chmod 0600 "$WORK/etc/backup-webdav.json"
+: >"$WORK/tool.calls"
+run ./backup-postgres.sh --local-only >"$WORK/lo.out" 2>"$WORK/lo.err" || fail "local-only backup failed: $(cat "$WORK/lo.err")"
+lo="$(sed -n 's/^backup complete: //p' "$WORK/lo.out")"
+[ -f "$lo" ] && [ -f "$lo.seal" ] || fail 'the local-only backup was not written and sealed'
+grep -q '^backup webdav-upload' "$WORK/tool.calls" && fail '--local-only still uploaded offsite'
+if run ./backup-postgres.sh --bogus >/dev/null 2>"$WORK/bogus.err"; then fail 'an unknown argument was accepted'; fi
+grep -Fq 'usage: backup-postgres.sh' "$WORK/bogus.err" || fail "unexpected usage error: $(cat "$WORK/bogus.err")"
+for _ in 1 2 3; do run ./backup-postgres.sh --local-only >/dev/null 2>"$WORK/lo2.err" || fail "extra backup failed: $(cat "$WORK/lo2.err")"; done
+n_archives="$(find "$WORK/backups" -maxdepth 1 -name 'pandora-postgres-*.dump.age' | wc -l)"
+[ "$n_archives" = 3 ] || fail "retention should keep the newest 3 archives, found $n_archives: $(ls "$WORK/backups")"
+n_side="$(find "$WORK/backups" -maxdepth 1 \( -name '*.sha256' -o -name '*.seal' \) | wc -l)"
+[ "$n_side" = 6 ] || fail "pruned archives left their checksum or seal behind: $(ls "$WORK/backups")"
+[ ! -e "$lo" ] || fail "the oldest archive was kept while newer ones exist"
+rm -f "$WORK/etc/backup-webdav.json"
 rm -f "$WORK/webdav.fail" "$WORK/etc/backup-webdav.json"
 echo "backup provenance mock: PASS"

@@ -7,8 +7,14 @@ globs:
 
 ## 通道与装配
 - 签安装令牌（`IssueBootstrapToken`）带幂等认领时在业务事务里 `CompleteUnreplayable(201)`：响应含令牌明文，不许落进幂等表；端口经 `UseIdempotency` 装配，没装配时带认领的签发失败关闭。
-- 节点只走 gRPC：`EnrollmentService.Enroll`（首次接入）与 `ControlService.Session`（mTLS 双向流），实现见 `panel/internal/module/node/grpc/`；业务在 `service/session*.go`、`session_store.go`、`session_inbound.go`。不再有 UniProxy HTTP、Ed25519 签名心跳、节点 SSE。
+- 节点通道有三种传输，业务共用一份（`wire.Enroll`、`wire.Driver`，业务在 `service/session*.go`、`session_store.go`、`session_inbound.go`）；不再有 UniProxy HTTP、Ed25519 签名心跳、节点 SSE：
+  - gRPC（主通道，`grpc/`，`grpc.node.addr` 缺省 :9443）：`EnrollmentService.Enroll`（首次接入）与 `ControlService.Session`（mTLS 双向流）。
+  - WebSocket（备用，`channel/ws.go`，与下一种同在 `channel.node.addr` 缺省 :9444 的一个 TLS 监听上）：`/pandora/node/v1/ws/session` 帧内再跑一层 TLS 1.3 + 客户端证书（内层 mTLS），外层 TLS 可以由 CDN 终结，CDN 只见密文；`/pandora/node/v1/ws/enroll` 接入，内层只有服务端 TLS、节点钉 CA 指纹。经 CDN 时对端地址是 CDN 边缘，所以 WebSocket 接入标 `ViaProxy`：对端地址只用于限流、审计与机器记录，不回填 `servers` 的公网 IP 与地区（链式落地 `chainLinkHost` 会拿公网地址去连）。
+  - HTTPS 长轮询（备用，`channel/poll.go`，直连、外层 mTLS）：`/pandora/node/v1/poll/{open,send,recv,close}`，每个请求重新认证，会话绑 server_id 与实例（证书序列号对应的机器），换机器的请求拒绝；`/pandora/node/v1/enroll` 是 HTTPS 接入。
+  - 路径常量在 `channel/server.go`，节点端 `pdnd/panel/transport_*.go` 与 `release/acceptancepanel` 按同样的字面量实现，改了一起改。
 - 会话管理器在启动时装配：`NewSessions` → `UseSessions`；`serve` 里 `go m.Run(ctx)`，gRPC `GracefulStop` 前先 `Sessions.Shutdown`（`service/session.go` 文件头注释）。
+- 访问留证 `access_v1` 在建流时按 access 的开关协商（`service/access.go`，读开关出错按声明）；会话记下节点有没有提供（`accessOffered`）。开关切换后 `Sessions.RenegotiateAccess` 只给提供过且协商结果与新值不同的会话错开发 `OutReconnect`（`ErrSessionRenegotiate`，gRPC 映射 Unavailable）；实例页的能力原因按协商结果写。正在建流、还没登记的流由 Open 登记时按协商代数（`Sessions.accessGen`）补判，代数变了且协商结果与新值不同就同样让它重连。读开关失败时建流按声明 access_v1 处理，实例页会显示支持，直到下次重连。开关变化只在执行 `SetSwitch` 的那个 serve 进程里触发重协商（进程内的 `SwitchChangeListener`），多 serve 实例时要改成经 Redis 广播。
+- 前缀名单分两路刷新：`RefreshIPLists` 只拉缺省的 Tor / 云名单（app 的 `ipIntelGate` 按开关 `security.ip_intel_fetch` 拦），`RefreshGreyLists` 只拉配置里的灰名单（不归开关管）；任务 `ipListsRefresh` 两路都调，一路失败不耽误另一路。
 - 节点日志的 `server_id` 只由鉴权拦截器挂到流 ctx 的 logger 上（`grpc/interceptors.go` 的 `authorize`）；`control.go` 的 `withStreamLogger` 只管 req_id，会话层只加 `session_id`，不要再 `With` 一次 server_id。
 
 ## 下发纪元（Redis）
@@ -69,7 +75,7 @@ globs:
 - 上线结果的 `warnings`（`activationWarnings`，`service/nodes_lifecycle.go`）：无池 `nodeNoPoolWarning`；池没绑在用套餐 `nodePoolUnboundWarning`（与列表下发说明同一口径：`poolLivePlans` / `livePlansFromUsage`，`service/pool_live_plans.go`，列表的 `nodeListExtrasFor` 也调它）；读 catalog 出错只记警告、不挡上线。前端 `logic.activationHint` 按这两句原文匹配，改文案两边一起改。
 - 服务器 DTO 的 `enrolled`：有没有有效接入身份（`HasActiveIdentity` 口径；列表一次 `ActiveIdentitySeqs` 批量读，详情 `HasActiveIdentity`）。后台据此区分「还没接入」与「已接入」，不要按心跳猜。`heartbeat_online` 只对 ready 为真，草稿的心跳新鲜与否前端按 `last_heartbeat_at` 自己判。
 - 上线时服务器没接入回 409 `serverNotEnrolledMsg`（「先到「服务器」页签发安装令牌，在机器上用 root 执行安装命令」；叫法与后台一致，假后端 `nodes.ts` 有逐字副本）。
-- 接入时按 gRPC 对端地址回填空的 `servers.public_ipv4` / `public_ipv6`（`enrollPublicIP`：只认公网地址，内网、回环、链路本地、CGNAT 不填；按族各填各的列；管理员填过的不覆盖，`repo.FillServerPublicIPIfEmpty`，推进 row_version）。只在接入时填，之后换 IP 不跟（Hello 不改），重新接入也不覆盖已填的值。对端地址是节点连面板的出口地址，可能与用户该连的入口不同（WARP、NAT64、负载均衡、IPv6 临时地址），回填的值只当预填，管理员上线前核对节点地址。双栈机器多半只填到 IPv6，前端预填用 `infra.serverPublicIp`（v4 优先，没有用 v6）。后台「添加服务器」不让填 IP、新建节点地址框按服务器 IP 预填都依赖它（10-22 实装验收发现原先只填地区）。
+- 接入时按对端地址（gRPC 与 HTTPS 接入；WebSocket 接入不回填，见「通道与装配」）回填空的 `servers.public_ipv4` / `public_ipv6`（`enrollPublicIP`：只认公网地址，内网、回环、链路本地、CGNAT 不填；按族各填各的列；管理员填过的不覆盖，`repo.FillServerPublicIPIfEmpty`，推进 row_version）。只在接入时填，之后换 IP 不跟（Hello 不改），重新接入也不覆盖已填的值。对端地址是节点连面板的出口地址，可能与用户该连的入口不同（WARP、NAT64、负载均衡、IPv6 临时地址），回填的值只当预填，管理员上线前核对节点地址。双栈机器多半只填到 IPv6，前端预填用 `infra.serverPublicIp`（v4 优先，没有用 v6）。后台「添加服务器」不让填 IP、新建节点地址框按服务器 IP 预填都依赖它（10-22 实装验收发现原先只填地区）。
 - 接入时按公网 IP 回填空的 `servers.region`：`regionText`（`service/geo.go`）拼国家、省 / 州、城市，去首尾空白，相邻两段相同（忽略大小写）只留一段（「Austria Vienna Vienna」→「Austria Vienna」）；存量数据不回头修。
 - 服务器心跳在 `servers.last_heartbeat_at`；后台失联 `NodeStaleAfter`（90s，`service/node_types.go`）。`RecordHeartbeat` 每拍写服务器心跳，节点 `runtime_status` 只在变化时写（`service/session_store.go`）。
 - 配置回执 `RecordConfigAck`：`switched`/`health_passed` 写 `applied_config_*` 并清 `apply_failed_*`；`failed` 只写失败台账，已应用版本不动。

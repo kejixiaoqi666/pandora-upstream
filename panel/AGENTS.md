@@ -52,6 +52,7 @@
 
 ## 加密
 - 主密钥只做根：子密钥经 HKDF 派生，用途串是 `panel/internal/pkg/crypto/keys.go` 的 `Info*` 常量（`InfoSeal`、`InfoHMACIP`、`InfoHMACNodeDevice`、`InfoSS2022ServerPSK` 等）。新用途新加一个 info 串，不复用已有的；已落了存量哈希或密文的 info 串不能改。
+- 有意的例外：两步验证恢复码的 HMAC（identity `two_factor.go`）复用 `InfoHMACIdentity`，靠前缀 `totp-recovery:<用户 id>:` 做域分离（同一 info 下已有 `audit-email:`、`purged-email:` 的先例）。不改：改 info 会让已发出的恢复码全部失效。
 
 ## 钱
 - 规则见 `docs/architecture.md` 第 6 节。改钱的代码必须知道：库里 numeric(20,2) 元，repo 写入前 `money.Check` / `money.CheckNonNegative`（PG 会静默四舍五入，库里拦不住）；/v1 JSON 是整数分，经 `money.FromCents` / `money.ToCents` 换算；按比例的金额向零截断、只截一次，只在 service 的领域计算里算，SQL 里不做金额算术。

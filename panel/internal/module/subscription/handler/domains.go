@@ -45,6 +45,7 @@ type domainGroupItem struct {
 	ID           uuid.UUID    `json:"id"`
 	Name         string       `json:"name"`
 	IsDefault    bool         `json:"is_default"`
+	IsReseller   bool         `json:"is_reseller"`
 	Domains      []domainItem `json:"domains"`
 	UserGroupIDs []uuid.UUID  `json:"user_group_ids"`
 }
@@ -69,6 +70,7 @@ type saveDomainInput struct {
 type saveDomainGroup struct {
 	Name         string            `json:"name"`
 	IsDefault    bool              `json:"is_default"`
+	IsReseller   bool              `json:"is_reseller"`
 	Domains      []saveDomainInput `json:"domains"`
 	UserGroupIDs []string          `json:"user_group_ids"`
 }
@@ -101,6 +103,7 @@ func toDomainConfigResponse(v service.DomainConfigView) domainConfigResponse {
 			ID:           g.ID,
 			Name:         g.Name,
 			IsDefault:    g.IsDefault,
+			IsReseller:   g.IsReseller,
 			Domains:      doms,
 			UserGroupIDs: ugIDs,
 		})
@@ -154,6 +157,7 @@ func (h *Handler) adminSaveDomains(c *gin.Context) {
 		in = append(in, service.DomainGroupInput{
 			Name:         g.Name,
 			IsDefault:    g.IsDefault,
+			IsReseller:   g.IsReseller,
 			Domains:      doms,
 			UserGroupIDs: userGroupIDs,
 		})

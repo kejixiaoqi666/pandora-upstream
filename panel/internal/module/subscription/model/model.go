@@ -13,25 +13,35 @@ import (
 
 // Subscription 是 subscriptions 表的一行。
 type Subscription struct {
-	ID                    uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
-	UserID                uuid.UUID       `gorm:"column:user_id;type:uuid"`
-	PlanID                uuid.UUID       `gorm:"column:plan_id;type:uuid"`
-	PlanVersionID         uuid.UUID       `gorm:"column:plan_version_id;type:uuid"`
-	PriceID               *uuid.UUID      `gorm:"column:price_id;type:uuid"`
-	Status                string          `gorm:"column:status"`
-	CurrentPeriodStart    time.Time       `gorm:"column:current_period_start"`
-	CurrentPeriodEnd      time.Time       `gorm:"column:current_period_end"`
+	ID                 uuid.UUID  `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	UserID             uuid.UUID  `gorm:"column:user_id;type:uuid"`
+	PlanID             uuid.UUID  `gorm:"column:plan_id;type:uuid"`
+	PlanVersionID      uuid.UUID  `gorm:"column:plan_version_id;type:uuid"`
+	PriceID            *uuid.UUID `gorm:"column:price_id;type:uuid"`
+	Status             string     `gorm:"column:status"`
+	CurrentPeriodStart time.Time  `gorm:"column:current_period_start"`
+	CurrentPeriodEnd   time.Time  `gorm:"column:current_period_end"`
+	// Permanent 为真是永久（期末落在远期哨兵，00139）：不再靠「期末晚于现在 50 年」猜
+	Permanent             bool            `gorm:"column:permanent"`
 	RenewalClosedAt       *time.Time      `gorm:"column:renewal_closed_at"`
 	SnapshotAmount        decimal.Decimal `gorm:"column:snapshot_amount;type:numeric(20,2)"`
 	SnapshotInterval      string          `gorm:"column:snapshot_interval"`
 	SnapshotIntervalCount int             `gorm:"column:snapshot_interval_count"`
 	DeviceLimit           *int            `gorm:"column:device_limit"`
-	Label                 *string         `gorm:"column:label"`
-	ProxyUUID             uuid.UUID       `gorm:"column:proxy_uuid;type:uuid;<-:false"`
-	NodeUID               int64           `gorm:"column:node_uid;<-:false"`
-	SourceOrderID         *uuid.UUID      `gorm:"column:source_order_id;type:uuid"`
-	CreatedAt             time.Time       `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt             time.Time       `gorm:"column:updated_at;autoUpdateTime"`
+	// 后台长期覆盖（00135）：流量主行每期上限（字节）或不限、限速（kbps，0 = 不限）；都空 = 跟随套餐版本
+	TrafficLimitOverride     *int64     `gorm:"column:traffic_limit_override"`
+	TrafficUnlimitedOverride bool       `gorm:"column:traffic_unlimited_override"`
+	ThrottleKbpsOverride     *int       `gorm:"column:throttle_kbps_override"`
+	Label                    *string    `gorm:"column:label"`
+	ProxyUUID                uuid.UUID  `gorm:"column:proxy_uuid;type:uuid;<-:false"`
+	NodeUID                  int64      `gorm:"column:node_uid;<-:false"`
+	SourceOrderID            *uuid.UUID `gorm:"column:source_order_id;type:uuid"`
+	// Reseller 为真是分销订阅（00148）：开在分销商名下转卖给他的客户，门户「我的套餐」、零售下单、通知都不碰它
+	Reseller bool `gorm:"column:reseller"`
+	// ActivationPending 为真是待激活：客户第一次拉取才开始算周期，在此之前期末只是占位（CHECK 只许分销且 active）
+	ActivationPending bool      `gorm:"column:activation_pending"`
+	CreatedAt         time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt         time.Time `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName 固定表名。
@@ -119,6 +129,7 @@ type FetchLog struct {
 	CredentialID   *uuid.UUID `gorm:"column:credential_id;type:uuid"`
 	SubscriptionID *uuid.UUID `gorm:"column:subscription_id;type:uuid"`
 	FetchedAt      time.Time  `gorm:"column:fetched_at;autoCreateTime"`
+	RequestID      *string    `gorm:"column:request_id"`
 	IPHash         []byte     `gorm:"column:ip_hash;type:bytea"`
 	UAHash         []byte     `gorm:"column:ua_hash;type:bytea"`
 	IPEnc          []byte     `gorm:"column:ip_enc;type:bytea"`
@@ -128,6 +139,8 @@ type FetchLog struct {
 	Format         *string    `gorm:"column:format"`
 	NodeCount      int        `gorm:"column:node_count"`
 	BytesSent      int        `gorm:"column:bytes_sent"`
+	// Ops 为真是我们自己的运维拉取（带对了运维令牌，00130）：日志照记，统计与溯源不算
+	Ops bool `gorm:"column:ops"`
 }
 
 // TableName 固定表名。

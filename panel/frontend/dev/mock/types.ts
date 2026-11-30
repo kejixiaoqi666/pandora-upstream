@@ -13,7 +13,8 @@ export interface MockUser {
 /** 非 JSON 响应体（CSV 导出等） */
 export interface MockRaw {
   contentType: string
-  text: string
+  // 图片等二进制响应给字节
+  text: string | Uint8Array
   /** 只在第一次响应里带的头（如 Content-Disposition）；幂等重放与后端一致，只回 Content-Type 与 Cache-Control */
   headers?: Readonly<Record<string, string>>
 }
@@ -40,6 +41,8 @@ export interface AnonContext {
   params: Readonly<Record<string, string>>
   /** 请求体按 JSON 对象解析：空体为 {}，非对象或非法 JSON 为 null（应回 400）；多次调用读同一份 */
   body(): Promise<Json | null>
+  /** 原始请求体（multipart 上传用）；与 body() 读同一份 */
+  bytes(): Promise<Buffer>
   send(status: number, body?: unknown): void
   /** 非 JSON 响应，带 Cache-Control: no-store */
   sendRaw(status: number, raw: MockRaw): void
@@ -48,21 +51,15 @@ export interface AnonContext {
 }
 
 /**
- * 需登录接口的上下文。后台不分权限（登录了就是管理员），admin 写接口按后端中间件顺序调用两个守卫：
- *   if (!ctx.requireReauth()) return
+ * 需登录接口的上下文。后台不分权限（登录了就是管理员），要幂等的 admin 写接口：
  *   await ctx.idempotent('scope', () => ({ status: 200, body }))
- * 守卫返回 false 时已经写好了响应，处理器直接 return。
  */
 export interface MockContext extends AnonContext {
   user: MockUser
-  /** 当前会话 15 分钟内验证过口令（GET v1/me 的 reauthed） */
-  reauthed: boolean
   /** 外壳会话表里本账号的其它会话（不含当前令牌）：门户账号安全把它们与种子会话一起列出 */
   otherSessions(): ReadonlyArray<{ token: string; created: number; userAgent: string }>
   /** 吊销本账号的一个外壳会话，令牌立即失效（之后请求 401）；不是本账号的令牌返回 false */
   revokeSession(token: string): boolean
-  /** RequireRecentReauth：超出窗口回 403 reauth_required 并返回 false；不消耗幂等键 */
-  requireReauth(): boolean
   /**
    * Idempotency（契约 R85，与 Go 中间件一致）：缺 Idempotency-Key 回 400；同 key 同请求——上次是 2xx
    * 原样重放，run 返回 unreplayable: true 的 2xx 之后同 key 同请求回 409 conflict；上次非 2xx（含 5xx）

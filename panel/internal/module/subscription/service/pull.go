@@ -12,12 +12,15 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
 	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -38,6 +41,15 @@ const (
 // tokenExts 是客户端常给链接加的扩展名（让自己认得出格式），比对前去掉。
 var tokenExts = []string{".yaml", ".yml", ".json", ".txt", ".conf"}
 
+// TrimTokenExt 去掉令牌上客户端加的扩展名（tokenExts）。认证与交给防御中心的令牌都要先过它：
+// 防御中心按令牌算哈希（黑名单、每令牌日额度、多 IP 泄露检测），两边不一致时加个 .yaml 就能绕过。
+func TrimTokenExt(token string) string {
+	for _, ext := range tokenExts {
+		token = strings.TrimSuffix(token, ext)
+	}
+	return token
+}
+
 // pullVerdict 是一次拉取的认证结论。
 type pullVerdict int
 
@@ -45,7 +57,13 @@ const (
 	pullDenied pullVerdict = iota
 	pullLive
 	pullExpired
+	// pullGrantOnly：订阅本身已过期或停用，凭据还可用（有效或在宽限内），且绑着有效的独立节点授权：照常下发，只给授权的节点。
+	// 续费窗口关闭时凭据被吊销（expire.go），那之后旧链接走 pullDenied；分销订阅不适用
+	pullGrantOnly
 )
+
+// credRevoked 是凭据状态「已吊销」（subscription_credentials.status）。
+const credRevoked = "revoked"
 
 // verdictOf 判定按哈希取回的凭据与订阅能不能拉：
 //   - 凭据 active，或已吊销但还在宽限期内（grace_until 晚于 now），才算有效；否则 denied；
@@ -76,47 +94,27 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 	ua := reqmeta.From(ctx).UserAgent
 	family := render.UAFamily(ua)
 	format := render.DetectFormat(ua, req.Target)
-	token := req.Token
-	for _, ext := range tokenExts {
-		token = strings.TrimSuffix(token, ext)
-	}
-
-	ok, err := s.matchPrefix(ctx, d, req.Prefix)
+	auth, err := s.authenticate(ctx, d, req.Prefix, req.Token, family, "")
 	if err != nil {
 		return PullResult{}, err
 	}
-	if !ok || len(token) < minTokenLen {
-		s.recordUnauthenticated(ctx, d, family)
-		return PullResult{}, ErrPullDenied
-	}
-	sum := sha256.Sum256([]byte(token))
-	now := s.clock()
-	row, found, err := s.repo.PullByTokenHash(ctx, sum[:], now)
-	if err != nil {
-		return PullResult{}, subErr(err)
-	}
-	verdict := pullDenied
-	// 库里按唯一索引等值查到之后，再做一次定时安全比较
-	if found && hmac.Equal(row.TokenHash, sum[:]) {
-		verdict = verdictOf(row.CredentialStatus, row.GraceUntil, StateAt(row.Status, row.PeriodEnd, row.RenewalClosedAt, now), now)
-	}
-	if verdict == pullDenied {
-		s.recordUnauthenticated(ctx, d, family)
-		return PullResult{}, ErrPullDenied
-	}
-	// 主人账号停用、封禁：按「不在服务」处理（与节点名单不收他的订阅同一口径），过期提示也不给；
-	// 凭据不吊销，恢复后原链接照常可用。线路要的用户组也取自这一次读取，不再另读
-	owner, err := d.Owners.Get(ctx, row.UserID)
-	if err != nil {
-		return PullResult{}, err
-	}
-	if owner.Status != ownerActive {
-		s.recordUnauthenticated(ctx, d, family)
-		return PullResult{}, ErrPullDenied
-	}
-	if verdict == pullLive && s.nodes == nil {
+	row, owner, verdict, token := auth.row, auth.owner, auth.verdict, auth.token
+	if (verdict == pullLive || verdict == pullGrantOnly) && s.nodes == nil {
 		return PullResult{}, ErrDeliveryUnavailable
 	}
+	if verdict == pullLive && row.ActivationPending && countsAsFirstUse(ua, family) {
+		// 分销订阅被客户第一次拉取：从这一刻开始计时（周期与配额窗口整体平移），再按新的期末回给客户端
+		act, err := s.activateOnFirstUse(ctx, row.SubscriptionID)
+		if err != nil {
+			return PullResult{}, err
+		}
+		row.PeriodEnd, row.ActivationPending = act.PeriodEnd, false
+		if row.TrafficPeriodEnd != nil {
+			shifted := row.TrafficPeriodEnd.Add(act.Shift)
+			row.TrafficPeriodEnd = &shifted
+		}
+	}
+	now := s.clock()
 
 	credID, subID := row.CredentialID, row.SubscriptionID
 	entry := fetchEntry{credID: &credID, subID: &subID, format: format, family: family}
@@ -133,25 +131,29 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 	if err != nil {
 		return fail(err)
 	}
-	plans, err := s.catalog.PlansByIDs(ctx, []uuid.UUID{row.PlanID})
+	profile, err := s.profileNameOf(ctx, row, site.Name, now)
 	if err != nil {
 		return fail(err)
 	}
-	label := ""
-	if row.Label != nil {
-		label = *row.Label
-	}
 	res := PullResult{
 		Userinfo:           userinfoOf(row),
-		ContentDisposition: render.ContentDisposition(render.ProfileName(site.Name, label, plans[row.PlanID].Name)),
+		ContentDisposition: render.ContentDisposition(profile),
 	}
 
 	if verdict == pullExpired {
 		notice := render.ExpiredNotice(row.PeriodEnd, siteLocation(site.Timezone))
 		res.Body, res.ContentType = render.RenderExpired(format, notice)
+		res.ETag = etagOf(res.Body)
+		if etagMatches(req.IfNoneMatch, res.ETag) {
+			res.NotModified = true
+			res.Body = nil
+		}
 		res.UpdateIntervalHours = expiredUpdateIntervalHours
 		res.Expired = true
-		res.WebPageURL = renewalPageURL(d.siteBase(ctx), subID)
+		if !row.Reseller {
+			// 分销订阅不给续费页：那是我们的门户，客户找分销商续
+			res.WebPageURL = renewalPageURL(d.siteBase(ctx), subID)
+		}
 		if err := s.allowFetch(ctx, d, cfg.FetchLimitPerHour, entry, FetchExpired); err != nil {
 			return PullResult{}, err
 		}
@@ -161,40 +163,178 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 		return res, nil
 	}
 
-	nodes, err := s.nodes.DeliverableNodes(ctx, NodeQuery{
-		SubscriptionID: subID, UserID: row.UserID, PlanID: row.PlanID, PlanVersionID: row.PlanVersionID, UserGroupID: owner.UserGroupID,
-	})
+	nodes, err := s.deliverableNodes(ctx, row, owner, verdict == pullGrantOnly)
 	if err != nil {
 		return fail(err)
+	}
+	if s.isInsider(row.UserID) {
+		row.ProxyUUID = fakeProxyUUID(row.UserID)
 	}
 	// 订阅附加设置与订阅域名分组走进程内快照（30 秒过期），不每次拉取都查库
 	ex, err := s.extras.get(ctx, d.Extras, extrasSource{s}, now)
 	if err != nil {
 		return fail(err)
 	}
+	covers, err := s.covers.get(ctx, s.nodes, now)
+	if err != nil {
+		return fail(err)
+	}
+	subscribeURL := subscribeURLFor(ex, row.Reseller, owner.UserGroupID, d.siteBase(ctx), req.Prefix, token)
 	// 按 UA 选客户端内核认得的写法。nodes 可能来自 node 模块的进程内缓存、被别的请求共享：只读不改（前处理只改副本）
-	body, contentType, count := render.RenderRequest(liveRequest(liveInput{
+	li := liveInput{
 		Format: format, Nodes: nodes, Row: row, UA: ua, Options: d.Render, Extras: ex,
-		Types: req.Types, Filter: req.Filter, Loc: siteLocation(site.Timezone),
-		SubscribeURL: subscribeURLFor(ex, owner.UserGroupID, d.siteBase(ctx), req.Prefix, token),
-		Now:          now,
-	}))
+		Types: req.Types, Filter: req.Filter, PandoraTypes: req.PandoraTypes, Loc: siteLocation(site.Timezone),
+		SubscribeURL: subscribeURL,
+		Covers:       covers, DoHURL: dohURLFor(d.DoHBase, req.Prefix, token, subscribeURL, covers),
+		DoHBackups: dohBackupURLsFor(d.DoHBackupBases, req.Prefix, token, covers),
+		DNSBackups: dnsBackupsFor(d.DNSBackups, covers),
+		Now:        now,
+	}
+	body, contentType, count := render.RenderRequest(liveRequest(li))
+	body = s.applyWatermark(d, body, format, credID)
 	res.Body, res.ContentType = body, contentType
 	res.UpdateIntervalHours = updateIntervalHours
+	// ETag 只对配置正文取值：信息节点（剩余流量、距下次重置、到期）随流量与时间变，若参与哈希，客户端几乎每次都会
+	// 拿到不同 ETag，304 就永远不生效。这里关掉信息节点再渲染一遍取哈希；其余输入（节点、规则、伪装域名、私有 DoH、
+	// 协议前缀、水印）都在正文里，模板或配置一变 ETag 就变，客户端不会停留在旧配置上。
+	etagBody := body
+	if ex != nil && ex.settings.InfoNodes {
+		noInfo := *ex
+		noInfo.settings.InfoNodes = false
+		li.Extras = &noInfo
+		configBody, _, _ := render.RenderRequest(liveRequest(li))
+		etagBody = s.applyWatermark(d, configBody, format, credID)
+	}
+	res.ETag = etagOf(etagBody)
+	if etagMatches(req.IfNoneMatch, res.ETag) {
+		res.NotModified = true
+		res.Body = nil
+	}
 	// 读取与渲染都完成后才占限流额度：失败的请求不占
 	if err := s.allowFetch(ctx, d, cfg.FetchLimitPerHour, entry, FetchOK); err != nil {
 		return PullResult{}, err
 	}
-	if err := s.recordFetch(ctx, d, entry.with(FetchOK, count, len(body))); err != nil {
+	sent := len(body)
+	if res.NotModified {
+		sent = 0
+	}
+	if err := s.recordFetch(ctx, d, entry.with(FetchOK, count, sent)); err != nil {
 		return PullResult{}, err
 	}
 	// 经令牌主人所在组的订阅域名到达的成功拉取，是这个域名「能连上」的信号；别组的域名（Host 可伪造）不加分。
 	// 按拉取者 IP 的省份与运营商同时记三级；查归属地在凭据去重通过之后才做（同一凭据对同一域名每小时一次）。
 	// 进程内攒批写 Redis，不多一次往返
-	if base, ok := ex.domains.hostBaseURL(req.Host); ok && groupHas(ex.domains.groupFor(owner.UserGroupID), base) {
+	if base, ok := ex.domains.hostBaseURL(req.Host); ok && groupHas(ex.domains.groupForSub(row.Reseller, owner.UserGroupID), base) {
 		s.scores.NoteSuccess(ctx, base, credID.String(), func() domainRegion { return s.regionOf(reqmeta.From(ctx).IP) }, now)
 	}
 	return res, nil
+}
+
+// profileNameOf 是 App 里显示的配置名：零售订阅「备注名」或「站点名 · 套餐名」（render.ProfileName）；
+// 分销订阅是分销商品牌名，没设用套餐名，绝不带站点名（resellerProfileName）。
+func (s *Service) profileNameOf(ctx context.Context, row repo.PullRow, siteName string, now time.Time) (string, error) {
+	plan := s.planNames.get(ctx, s.catalog, row.PlanID, now)
+	if row.Reseller {
+		brand, err := s.brands.BrandName(ctx, row.UserID)
+		if err != nil {
+			return "", err
+		}
+		return resellerProfileName(brand, plan), nil
+	}
+	label := ""
+	if row.Label != nil {
+		label = *row.Label
+	}
+	return render.ProfileName(siteName, label, plan), nil
+}
+
+// pullAuth 是一次认证通过的结果。
+type pullAuth struct {
+	row     repo.PullRow
+	owner   identitysvc.User
+	verdict pullVerdict
+	// token 是去掉扩展名之后的令牌（拼订阅链接用）
+	token string
+	// gone 只在拒绝时有意义：令牌不存在，或凭据已吊销且过了宽限期——回不来的拒绝，私有 DoH 据此缓存（doh_denied.go）
+	gone bool
+}
+
+// authenticate 是订阅拉取与私有 DoH 共用的认证：前缀、令牌、凭据、订阅状态、主人账号。
+// 任何一步不过都回 ErrPullDenied，并已按来源采样记过日志；认证本身不缓存（私有 DoH 另把回不来的拒绝缓存几分钟，见 doh_denied.go）。
+// 拒绝时返回的 pullAuth 只有 gone 有意义。via 写进失败日志的 format 列：拉取与导入页传空，私有 DoH 传 FetchViaDoH。
+func (s *Service) authenticate(ctx context.Context, d *Delivery, prefix, rawToken, family string, via render.Format) (pullAuth, error) {
+	token := TrimTokenExt(rawToken)
+	ok, err := s.matchPrefix(ctx, d, prefix)
+	if err != nil {
+		return pullAuth{}, err
+	}
+	if !ok || len(token) < minTokenLen {
+		s.recordUnauthenticated(ctx, d, family, via)
+		return pullAuth{}, ErrPullDenied
+	}
+	sum := sha256.Sum256([]byte(token))
+	now := s.clock()
+	row, found, err := s.repo.PullByTokenHash(ctx, sum[:], now)
+	if err != nil {
+		return pullAuth{}, subErr(err)
+	}
+	verdict := pullDenied
+	// 库里按唯一索引等值查到之后，再做一次定时安全比较
+	if found && hmac.Equal(row.TokenHash, sum[:]) {
+		st := StateAt(row.Status, row.PeriodEnd, row.RenewalClosedAt, row.ActivationPending, now)
+		verdict = verdictOf(row.CredentialStatus, row.GraceUntil, st, now)
+		if st != StateLive && !row.Reseller && (row.CredentialStatus == "active" || (row.GraceUntil != nil && row.GraceUntil.After(now))) {
+			// 套餐过期了，但买过的独立节点还没到期：链接照常能拉，只下发这些节点
+			ids, err := s.repo.ActiveGrantNodeIDs(ctx, row.SubscriptionID, now)
+			if err != nil {
+				return pullAuth{}, subErr(err)
+			}
+			if len(ids) > 0 {
+				verdict = pullGrantOnly
+			}
+		}
+	}
+	if verdict == pullDenied {
+		if found && row.CredentialStatus == credRevoked {
+			// 重置过的旧链接过了宽限期仍在被拉：归到凭据上，查是谁的旧链接、从哪来；对外与不存在的链接一样
+			s.recordRevoked(ctx, d, row, family, via)
+		} else {
+			s.recordUnauthenticated(ctx, d, family, via)
+		}
+		inGrace := row.GraceUntil != nil && row.GraceUntil.After(now)
+		return pullAuth{gone: !found || (row.CredentialStatus == credRevoked && !inGrace)}, ErrPullDenied
+	}
+	// 主人账号停用、封禁：按「不在服务」处理（与节点名单不收他的订阅同一口径），过期提示也不给；
+	// 凭据不吊销，恢复后原链接照常可用。线路要的用户组也取自这一次读取，不再另读
+	owner, err := d.Owners.Get(ctx, row.UserID)
+	if err != nil {
+		return pullAuth{}, err
+	}
+	if owner.Status != ownerActive {
+		s.recordUnauthenticated(ctx, d, family, via)
+		return pullAuth{}, ErrPullDenied
+	}
+	return pullAuth{row: row, owner: owner, verdict: verdict, token: token}, nil
+}
+
+// deliverableNodes 取这份订阅能拿的线路（拉取与私有 DoH 同一口径）。返回的切片可能被缓存共享，只读不改。
+func (s *Service) deliverableNodes(ctx context.Context, row repo.PullRow, owner identitysvc.User, grantOnly bool) ([]render.Node, error) {
+	admin := false
+	if !grantOnly {
+		var err error
+		if admin, err = s.isAdmin(ctx, row.UserID); err != nil {
+			return nil, err
+		}
+	}
+	nodes, err := s.nodes.DeliverableNodes(ctx, NodeQuery{
+		SubscriptionID: row.SubscriptionID, UserID: row.UserID, PlanID: row.PlanID, PlanVersionID: row.PlanVersionID,
+		UserGroupID: owner.UserGroupID, Admin: admin, GrantOnly: grantOnly,
+	})
+	if err != nil || !s.isInsider(row.UserID) {
+		return nodes, err
+	}
+	// 内鬼组：真线路只用来决定假线路的数量与名字，克隆出的假线路里没有任何真地址与真密钥（只读 nodes，返回新切片）
+	return render.FakeNodes(insiderSeed(row.UserID), nodes), nil
 }
 
 // allowFetch 按凭据每小时的上限限流（成功与过期提示各算各的）；超限记一条 rate_limited 日志并交回 429。
@@ -213,9 +353,9 @@ func (s *Service) allowFetch(ctx context.Context, d *Delivery, perHour int, e fe
 }
 
 // userinfoOf 算 Subscription-Userinfo：总量 = 本期套餐额度（不限或没有配额行按 0）+ 这一行上送的量；
-// 全部计入 download（我们只记总量，编一个上下行比例会让用户看到假数据）；expire 是到期时刻。
+// 全部计入 download（我们只记总量，编一个上下行比例会让用户看到假数据）；expire 是到期时刻，永久（远期哨兵）不写，客户端显示不限时。
 func userinfoOf(row repo.PullRow) Userinfo {
-	u := Userinfo{Expire: row.PeriodEnd.Unix()}
+	u := Userinfo{Expire: expireUnix(row.PeriodEnd, row.Permanent)}
 	var limit int64
 	if row.TrafficLimit != nil {
 		limit = *row.TrafficLimit
@@ -228,6 +368,62 @@ func userinfoOf(row repo.PullRow) Userinfo {
 	}
 	u.Total = limit
 	return u
+}
+
+// expireUnix 是给客户端看的到期 Unix 秒；永久（远期哨兵）为 0，不让用户看到「100 年后到期」。
+func expireUnix(end time.Time, permanent bool) int64 {
+	if permanent {
+		return 0
+	}
+	return end.Unix()
+}
+
+// shownEnd 是给客户端看的到期时刻；永久为零值（渲染层按「长期有效」处理）。
+func shownEnd(end time.Time, permanent bool) time.Time {
+	if permanent {
+		return time.Time{}
+	}
+	return end
+}
+
+// expireText 是导入页的到期日（站点时区，到日）；永久写「长期有效」。
+func expireText(end time.Time, permanent bool, loc *time.Location) string {
+	if permanent {
+		return "长期有效"
+	}
+	return end.In(loc).Format("2006-01-02")
+}
+
+// etagOf 返回配置正文的弱校验值（W/ + sha256 十六进制加引号）。
+// 用弱校验值是因为对外正文还带着随流量/时间变化的信息节点：配置等价但字节不完全相同，
+// 强校验值会撒谎；条件请求只做弱比较，客户端照样能拿到 304。ETag 的启发性文字见 Pull。
+func etagOf(body []byte) string {
+	sum := sha256.Sum256(body)
+	return `W/"` + hex.EncodeToString(sum[:]) + `"`
+}
+
+// etagMatches 按 RFC 9110 比较 If-None-Match：逗号分隔可多项、允许 W/ 弱前缀与 *。
+// 两侧都去掉 W/ 再比：我们发弱校验值，客户端回传时可能写 W/"…"、也可能只回 "…"，两种都要命中。
+func etagMatches(header, etag string) bool {
+	if header == "" || etag == "" {
+		return false
+	}
+	want := normalizedETag(etag)
+	for _, raw := range strings.Split(header, ",") {
+		candidate := strings.TrimSpace(raw)
+		if candidate == "*" {
+			return true
+		}
+		if normalizedETag(candidate) == want {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizedETag 去掉弱校验值前缀 W/ 与两侧空白，供弱比较用。
+func normalizedETag(v string) string {
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "W/"))
 }
 
 // pathPrefix 取订阅路径前缀：进程里有就用，没有就经 settings 读（没有时 settings 生成并落库）后留下。
@@ -272,4 +468,19 @@ func siteLocation(name string) *time.Location {
 		return loc
 	}
 	return time.UTC
+}
+
+// LegacyLinkEnabled 报告旧版（Xboard）订阅地址兼容是否打开：发布开关 release.subscription.legacy_link，
+// 迁移 00184 按库里有没有从 Xboard 迁入的数据来种：有就开，新装的库关。
+func (s *Service) LegacyLinkEnabled(ctx context.Context) (bool, error) {
+	return s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseLegacyLink)
+}
+
+// PathPrefix 取订阅路径前缀（旧版订阅地址兼容入口用：旧链接没有前缀，由入口补上再走同一条拉取）。
+func (s *Service) PathPrefix(ctx context.Context) (string, error) {
+	d, err := s.needDelivery()
+	if err != nil {
+		return "", err
+	}
+	return s.pathPrefix(ctx, d)
 }

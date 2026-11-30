@@ -86,6 +86,8 @@ func (fakeSite) Site(context.Context) (settingssvc.Site, error) {
 	return settingssvc.Site{Name: "测试站", Timezone: "UTC"}, nil
 }
 
+func (fakeSite) SwitchEnabled(context.Context, string) (bool, error) { return true, nil }
+
 // spyRoster 记下名单通知。
 type spyRoster struct {
 	mu  sync.Mutex
@@ -264,12 +266,25 @@ func newOneTimePlan(t *testing.T, e *env, ctx context.Context, quotas ...quotaSp
 	return newPlanOfKind(t, e, ctx, catalogsvc.KindOneTime, quotas...)
 }
 
+// newMonthResetPlan 建一个「每月重置流量」的订阅套餐与它的第一个已发布版本；流量配额应写 month 周期。
+// traffic_reset 建好后库里触发器不许改，所以只能在插入时给。
+func newMonthResetPlan(t *testing.T, e *env, ctx context.Context, quotas ...quotaSpec) (uuid.UUID, uuid.UUID) {
+	t.Helper()
+	return newPlanWithReset(t, e, ctx, catalogsvc.KindSubscription, catalogsvc.TrafficResetMonth, quotas...)
+}
+
 // newPlanOfKind 建一个指定类型的套餐与它的第一个已发布版本。
 func newPlanOfKind(t *testing.T, e *env, ctx context.Context, kind string, quotas ...quotaSpec) (uuid.UUID, uuid.UUID) {
 	t.Helper()
+	return newPlanWithReset(t, e, ctx, kind, catalogsvc.TrafficResetCycle, quotas...)
+}
+
+// newPlanWithReset 建一个指定类型与流量重置方式的套餐与它的第一个已发布版本。
+func newPlanWithReset(t *testing.T, e *env, ctx context.Context, kind, reset string, quotas ...quotaSpec) (uuid.UUID, uuid.UUID) {
+	t.Helper()
 	var planID, versionID uuid.UUID
-	if err := e.row(ctx, `INSERT INTO plans (code, name, kind, allow_renewal) VALUES (?, ?, ?, ?) RETURNING id`,
-		"s-"+randHex(8), "测试套餐-"+randHex(4), kind, kind == catalogsvc.KindSubscription).Scan(&planID); err != nil {
+	if err := e.row(ctx, `INSERT INTO plans (code, name, kind, traffic_reset, allow_renewal) VALUES (?, ?, ?, ?, ?) RETURNING id`,
+		"s-"+randHex(8), "测试套餐-"+randHex(4), kind, reset, kind == catalogsvc.KindSubscription).Scan(&planID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.row(ctx, `INSERT INTO plan_versions (plan_id, version, max_devices) VALUES (?, 1, 3) RETURNING id`,

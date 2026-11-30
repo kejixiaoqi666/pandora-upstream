@@ -35,7 +35,7 @@ WITH g AS (
          max(occurred_at) AS last_at,
          max(ip_enc) AS ip_enc
     FROM audit_events
-   WHERE occurred_at > ? AND ip_hash IS NOT NULL AND actor_kind IN ('user', 'anonymous')
+   WHERE occurred_at > ? AND ip_hash IS NOT NULL AND actor_kind IN ('user', 'anonymous') AND NOT ops
    GROUP BY ip_hash, user_agent, actor_kind, actor_id
 ), ip AS (
   SELECT ip_hash,
@@ -73,7 +73,7 @@ SELECT max(ip_enc) AS ip_enc,
        max(occurred_at) AS last_at
   FROM audit_events
  WHERE ip_hash IN (SELECT decode(h, 'hex') FROM unnest(CAST(? AS text[])) AS h)
-   AND ip_hash IS NOT NULL AND occurred_at > ? AND actor_kind IN ('user', 'anonymous')
+   AND ip_hash IS NOT NULL AND occurred_at > ? AND actor_kind IN ('user', 'anonymous') AND NOT ops
  GROUP BY ip_hash
  ORDER BY events DESC, last_at DESC, ip_hash`
 
@@ -130,7 +130,7 @@ WITH g AS (
          max(occurred_at) AS last_at,
          max(ip_enc) AS ip_enc
     FROM audit_events
-   WHERE occurred_at > ? AND actor_kind = 'user' AND actor_id IS NOT NULL AND ip_hash IS NOT NULL
+   WHERE occurred_at > ? AND actor_kind = 'user' AND actor_id IS NOT NULL AND ip_hash IS NOT NULL AND NOT ops
    GROUP BY actor_id, ip_hash, user_agent
 ), ui AS (
   SELECT actor_id, ip_hash, sum(n)::int AS n, sum(logins)::int AS logins,
@@ -180,7 +180,7 @@ WITH g AS (
          max(ip_enc) AS ip_enc
     FROM audit_events
    WHERE actor_id = ANY(CAST(? AS uuid[])) AND actor_id IS NOT NULL AND occurred_at > ?
-     AND actor_kind = 'user' AND ip_hash IS NOT NULL
+     AND actor_kind = 'user' AND ip_hash IS NOT NULL AND NOT ops
    GROUP BY actor_id, ip_hash, user_agent
 ), ui AS (
   SELECT actor_id, ip_hash, sum(n)::int AS n, sum(logins)::int AS logins,
@@ -191,7 +191,7 @@ WITH g AS (
   SELECT ui.*,
          EXISTS (SELECT 1 FROM audit_events e
                   WHERE e.ip_hash = ui.ip_hash AND e.ip_hash IS NOT NULL AND e.occurred_at > ?
-                    AND e.actor_kind = 'user' AND e.actor_id IS NOT NULL AND e.actor_id <> ui.actor_id) AS shared
+                    AND e.actor_kind = 'user' AND e.actor_id IS NOT NULL AND e.actor_id <> ui.actor_id AND NOT e.ops) AS shared
     FROM ui
 ), uas AS (
   SELECT actor_id, count(DISTINCT user_agent)::int AS ua_kinds FROM g GROUP BY actor_id

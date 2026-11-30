@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,7 +129,7 @@ func TestProbeBackupLatestNeedsChecksumAndSeal(t *testing.T) {
 
 // 异地备份配置的固定位置与 pandora backup webdav-upload 的缺省一致；读不到备份目录时提示新服务名。
 func TestOffsiteConfigPathAndServiceName(t *testing.T) {
-	if len(offsiteConfigPaths) != 1 || offsiteConfigPaths[0] != "/etc/pandora/backup-webdav.json" {
+	if len(offsiteConfigPaths) != 2 || offsiteConfigPaths[0] != "/etc/pandora/backup-webdav.json" || offsiteConfigPaths[1] != "/etc/pandora/backup-offsite.env" {
 		t.Fatalf("offsiteConfigPaths=%v", offsiteConfigPaths)
 	}
 	e := newTestEnv()
@@ -235,8 +236,8 @@ func TestSystemStatusAllOK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"postgres", "redis", "node_fabric", "payment_callbacks", "mail", "telegram", "sse", "backup"}
-	if len(out.Components) != 8 {
+	wantKeys := []string{"postgres", "redis", "node_fabric", "payment_callbacks", "mail", "telegram", "sse", "backup", "disk", "jobs", "task_queues", "subscription_pull", "tls_certs", "node_access", "geo_db"}
+	if len(out.Components) != len(wantKeys) {
 		t.Fatalf("components len=%d", len(out.Components))
 	}
 	for i, k := range wantKeys {
@@ -432,5 +433,53 @@ func TestSystemStatusSSESubscriptionDown(t *testing.T) {
 	}
 	if sse := componentByKey(out.Components, "sse"); sse.State != StateWarn {
 		t.Fatalf("state %q", sse.State)
+	}
+}
+
+type fakeFallbacks struct {
+	limitN, pubN   int64
+	limitAt, pubAt time.Time
+}
+
+func (f fakeFallbacks) RateLimitFallbacks() (int64, time.Time) { return f.limitN, f.limitAt }
+func (f fakeFallbacks) PublishFailures() (int64, time.Time)    { return f.pubN, f.pubAt }
+
+// 近 10 分钟内有降级：正常的一项改 warn 并写明累计次数；更早的只是历史，不告警；down 保持 down。
+func TestSystemStatusMarksRecentFallbacks(t *testing.T) {
+	e, _ := setupSystemStatusOK(t)
+	e.svc.UseStreams(fakeStreamCounter{n: 3})
+	e.svc.deps.Fallbacks = fakeFallbacks{
+		limitN: 3, limitAt: testNow.Add(-time.Minute),
+		pubN: 2, pubAt: testNow.Add(-fallbackWindow - time.Second),
+	}
+
+	out, err := e.svc.SystemStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := componentByKey(out.Components, "redis")
+	if rc.State != StateWarn || rc.Message != "近 10 分钟内Redis 不可用，限流降级放行过，本进程累计 3 次" {
+		t.Fatalf("redis %q %q", rc.State, rc.Message)
+	}
+	if out.State != "degraded" {
+		t.Fatalf("整体 %q", out.State)
+	}
+	if sse := componentByKey(out.Components, "sse"); sse.State != StateOK || sse.Message != "" {
+		t.Fatalf("超过窗口的推送失败不该告警：%q %q", sse.State, sse.Message)
+	}
+
+	e2, _ := setupSystemStatusOK(t)
+	e2.svc.UseStreams(fakeStreamCounter{n: 0, down: true})
+	e2.redis.err = errors.New("dial tcp: connection refused")
+	e2.svc.deps.Fallbacks = fakeFallbacks{limitN: 1, limitAt: testNow, pubN: 4, pubAt: testNow}
+	out, err = e2.svc.SystemStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc := componentByKey(out.Components, "redis"); rc.State != StateDown || rc.Message != "Redis 不可达；近 10 分钟内Redis 不可用，限流降级放行过，本进程累计 1 次" {
+		t.Fatalf("redis %q %q", rc.State, rc.Message)
+	}
+	if sse := componentByKey(out.Components, "sse"); sse.State != StateWarn || sse.Message != "实时广播订阅中断，正在重连；近 10 分钟内实时推送没发出去过（Redis 不可用），本进程累计 4 次" {
+		t.Fatalf("sse %q %q", sse.State, sse.Message)
 	}
 }

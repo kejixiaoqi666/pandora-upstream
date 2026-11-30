@@ -59,6 +59,7 @@ func statusLine(st Status) string {
 
 // nodeToURI 返回分享链接；不能渲染时返回空串和跳过原因。
 func nodeToURI(n Node, uuid string) (string, string) {
+	uuid = n.takeCredential(uuid)
 	// 掩码参数在分享链接里无处安放，给出去的链接一定连不上。
 	if hasUnshareableMask(n.Config) {
 		return "", "mKCP 掩码在分享链接里没有参数可放"
@@ -167,6 +168,9 @@ func nodeToURI(n Node, uuid string) (string, string) {
 		return "tuic://" + userPass + "@" + addr + "?" + q.Encode() + frag, ""
 
 	case "anytls":
+		if isAnyTLSReality(n.Config) {
+			return "", "AnyTLS REALITY 没有通行的分享链接写法"
+		}
 		if !anyTLSHasCertificate(n.Config) {
 			return "", "AnyTLS 节点没有证书，节点端是明文而客户端强制 TLS"
 		}
@@ -254,7 +258,7 @@ func setURIStream(q url.Values, o streamOpts) {
 		q.Set("security", "none")
 	}
 	switch o.Network {
-	case "ws", "httpupgrade":
+	case "ws", "httpupgrade", "h2":
 		q.Set("path", o.Path)
 		q.Set("host", o.Host)
 	case "xhttp":

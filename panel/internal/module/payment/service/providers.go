@@ -10,8 +10,10 @@ import (
 	"github.com/aegispanel/aegis/internal/module/payment/model"
 	"github.com/aegispanel/aegis/internal/module/payment/provider"
 	btcpay "github.com/aegispanel/aegis/internal/module/payment/provider/btcpay"
+	coinbase "github.com/aegispanel/aegis/internal/module/payment/provider/coinbase"
 	coinpayments "github.com/aegispanel/aegis/internal/module/payment/provider/coinpayments"
 	"github.com/aegispanel/aegis/internal/module/payment/provider/epay"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -35,6 +37,7 @@ type providerRecord struct {
 	AllowPrivateHost                      bool
 	MinAmount                             decimal.Decimal
 	FeeFixed, FeePercent                  decimal.Decimal
+	NotifyDomain                          string
 	NotifyURLs                            []string // 验签可接受的回调地址，adapterFor 填
 	Creds                                 credentials
 }
@@ -88,6 +91,7 @@ func (s *Service) record(m model.Provider) (providerRecord, error) {
 		MinAmount:        m.MinAmount,
 		FeeFixed:         m.FeeFixed,
 		FeePercent:       m.FeePercent,
+		NotifyDomain:     m.NotifyDomain,
 		Creds:            creds,
 	}, nil
 }
@@ -123,6 +127,13 @@ func (s *Service) buildAdapter(p providerRecord) (provider.Provider, error) {
 			WebhookSecret:    p.Creds.WebhookSecret,
 			AllowPrivateHost: s.cfg.AllowPrivateHosts && p.AllowPrivateHost,
 		})
+	case AdapterCoinbase:
+		return coinbase.New(coinbase.Config{
+			BaseURL:          p.BaseURL,
+			APIKey:           p.Creds.Key,
+			WebhookSecret:    p.Creds.WebhookSecret,
+			AllowPrivateHost: s.cfg.AllowPrivateHosts && p.AllowPrivateHost,
+		})
 	case AdapterCoinPayments:
 		return coinpayments.New(coinpayments.Config{
 			BaseURL:          p.BaseURL,
@@ -149,7 +160,7 @@ func (s *Service) adapterFor(ctx context.Context, code string, forNew bool) (pro
 	}
 	// 只有 CoinPayments 的回调签名里带回调地址；别的渠道不多读一次设置
 	if p.Adapter == AdapterCoinPayments {
-		if p.NotifyURLs, err = s.notifyURLCandidates(ctx, p.Code); err != nil {
+		if p.NotifyURLs, err = s.notifyURLCandidates(ctx, p.Code, p.NotifyDomain); err != nil {
 			return providerRecord{}, nil, err
 		}
 	}
@@ -164,18 +175,26 @@ func (s *Service) adapterFor(ctx context.Context, code string, forNew bool) (pro
 	return p, ad, nil
 }
 
-func providerMethods(p providerRecord) []string {
+// providerMethods 是一个渠道此刻能选的支付方式。onChain 为假（发布开关 release.billing.onchain 关着）时去掉链上 USDT 方式。
+func providerMethods(p providerRecord, onChain bool) []string {
 	var out []string
 	if len(p.Methods) > 0 {
 		out = append(out, p.Methods...)
 	} else if p.DefaultMethod != "" {
 		out = []string{p.DefaultMethod}
 	}
-	return slices.DeleteFunc(out, func(m string) bool { return !slices.Contains(EpayMethods, m) })
+	return slices.DeleteFunc(out, func(m string) bool {
+		return !ValidEpayMethod(m) || (!onChain && epay.OnChainMethod(m))
+	})
 }
 
-func resolveMethod(p providerRecord, requested string) (string, error) {
-	allowed := providerMethods(p)
+// onChainReleased 读链上 USDT 方式的发布开关（迁移 00181 按当时是否已在用来种，没用过的种成关，要卖时在管理后台打开）。
+func (s *Service) onChainReleased(ctx context.Context) (bool, error) {
+	return s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseOnchain)
+}
+
+func resolveMethod(p providerRecord, requested string, onChain bool) (string, error) {
+	allowed := providerMethods(p, onChain)
 	requested = strings.TrimSpace(requested)
 	if requested == "" {
 		if len(allowed) == 0 {
@@ -202,13 +221,17 @@ func (s *Service) PaymentMethods(ctx context.Context, amount *decimal.Decimal) (
 	if err != nil {
 		return nil, err
 	}
+	onChain, err := s.onChainReleased(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := []PaymentMethod{}
 	for _, m := range rows {
 		if m.Adapter == AdapterOffline {
 			continue
 		}
 		// 列方式用不到凭据，不解封
-		methods := providerMethods(providerRecord{Adapter: m.Adapter, Methods: m.Methods, DefaultMethod: m.DefaultMethod})
+		methods := providerMethods(providerRecord{Adapter: m.Adapter, Methods: m.Methods, DefaultMethod: m.DefaultMethod}, onChain)
 		if len(methods) == 0 {
 			if m.Adapter == AdapterEpay {
 				continue

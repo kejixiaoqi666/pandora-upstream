@@ -16,6 +16,7 @@ type fakeService struct {
 	purgeIdx     int
 	integrityRun int
 	integrityErr error
+	dailyRun     int
 }
 
 func (f *fakeService) RunIntegrity(context.Context) error {
@@ -44,8 +45,8 @@ func (f *fakeService) PurgeActivity(_ context.Context, batch int) (int, error) {
 func TestPeriodicJobs(t *testing.T) {
 	m := New(&fakeService{})
 	ps := m.Periodic()
-	if len(ps) != 3 {
-		t.Fatalf("periodic: got %d want 3", len(ps))
+	if len(ps) != 4 {
+		t.Fatalf("periodic: got %d want 4", len(ps))
 	}
 	want := []struct {
 		typ      string
@@ -54,6 +55,7 @@ func TestPeriodicJobs(t *testing.T) {
 		{TypeActivity, "*/10 * * * *"},
 		{TypeRetention, "57 3 * * *"},
 		{TypeIntegrity, "19,49 * * * *"},
+		{TypeDailyReport, "5 * * * *"},
 	}
 	for i, w := range want {
 		if ps[i].Type != w.typ {
@@ -156,5 +158,17 @@ func TestIntegrityRunsAndWrapsError(t *testing.T) {
 	fs.integrityErr = sentinel
 	if err := m.integrity(context.Background(), asynq.NewTask(TypeIntegrity, nil)); !errors.Is(err, sentinel) {
 		t.Fatalf("errors.Is: got %v want %v", err, sentinel)
+	}
+}
+
+func (f *fakeService) RunDailyReport(context.Context) error {
+	f.dailyRun++
+	return nil
+}
+
+func TestDailyReportCallsService(t *testing.T) {
+	fs := &fakeService{}
+	if err := New(fs).dailyReport(context.Background(), asynq.NewTask(TypeDailyReport, nil)); err != nil || fs.dailyRun != 1 {
+		t.Fatalf("daily: err=%v runs=%d", err, fs.dailyRun)
 	}
 }

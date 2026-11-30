@@ -7,7 +7,21 @@
     <title>Pandora · 管理控制台</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- 首帧占位：与 shell/BootSkeleton.tsx 同形，样式 styles/boot.css；有后台登录标志时 theme-boot.js 才让它显示 -->
+      <div class="boot-skel" aria-hidden="true">
+        <div class="boot-side"><i class="boot-logo"></i><i class="boot-search"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i></div>
+        <div class="boot-main">
+          <div class="boot-top"></div>
+          <div class="boot-body">
+            <div class="boot-head"><i class="boot-title"></i><i class="boot-sub"></i></div>
+            <div class="boot-kpis"><i class="boot-kpi"></i><i class="boot-kpi"></i><i class="boot-kpi"></i><i class="boot-kpi"></i><i class="boot-kpi"></i></div>
+            <i class="boot-card boot-wide"></i>
+            <div class="boot-pair"><i class="boot-card"></i><i class="boot-card"></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="./main.tsx"></script>
   </body>
 </html>

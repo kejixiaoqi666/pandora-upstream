@@ -1,0 +1,69 @@
+package service
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/module/subscription/render"
+	"github.com/aegispanel/aegis/internal/pkg/crypto"
+)
+
+// Watermarker 告诉订阅服务现在要不要给订阅正文加水印；防御中心的 service 满足它。
+// 可选端口（不进 MissingPorts）：没接就不加。
+type Watermarker interface {
+	WatermarkOn() bool
+}
+
+// UseWatermark 只在启动装配时调用（不并发安全）。
+func (s *Service) UseWatermark(w Watermarker) { s.wm = w }
+
+// markFor 是一份凭据的固定标记：凭据 id 的 HMAC，换链接换凭据后标记跟着变。
+func markFor(h Hasher, credID uuid.UUID) string {
+	return render.MarkFromDigest(h.HMAC(crypto.InfoHMACSubWatermark, credID[:]))
+}
+
+// applyWatermark 在开关打开时把标记写进正文；不支持的格式原样返回。
+func (s *Service) applyWatermark(d *Delivery, body []byte, f render.Format, credID uuid.UUID) []byte {
+	if s.wm == nil || !s.wm.WatermarkOn() || !render.WatermarkFormat(f) {
+		return body
+	}
+	return render.Watermark(body, f, markFor(d.Hasher, credID))
+}
+
+// MarkOwner 是一个水印标记查回的凭据归属。
+type MarkOwner struct {
+	Mark           string
+	UserID         uuid.UUID
+	CredentialID   uuid.UUID
+	SubscriptionID uuid.UUID
+	Revoked        bool
+}
+
+// MarkOwners 从一段文本里找出所有水印标记，查回各自的凭据与账号；认不出的标记不返回。
+func (s *Service) MarkOwners(ctx context.Context, text string) ([]MarkOwner, error) {
+	marks := render.ExtractMarks(text)
+	if len(marks) == 0 {
+		return nil, nil
+	}
+	d, err := s.needDelivery()
+	if err != nil {
+		return nil, err
+	}
+	refs, err := s.repo.CredentialRefs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	want := make(map[string]struct{}, len(marks))
+	for _, m := range marks {
+		want[m] = struct{}{}
+	}
+	var out []MarkOwner
+	for _, r := range refs {
+		m := markFor(d.Hasher, r.ID)
+		if _, ok := want[m]; ok {
+			out = append(out, MarkOwner{Mark: m, UserID: r.UserID, CredentialID: r.ID, SubscriptionID: r.SubscriptionID, Revoked: r.Status != "active"})
+		}
+	}
+	return out, nil
+}

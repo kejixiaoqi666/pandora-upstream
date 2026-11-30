@@ -52,6 +52,21 @@ var xboardRename = map[string]map[string]string{
 		// 校验器才发现内核那边 Obfs 是 map[string]any、还要求 type 必须是
 		// salamander——那条映射会把对象压成字符串，把好好的配置改坏。
 	},
+	// hy3 与 hysteria2 同一套字段，只多 hy3_mode（两边同名，透传）。
+	"hy3": {
+		"bandwidth_up":                "up_mbps",
+		"bandwidth_down":              "down_mbps",
+		"tls_settings_server_name":    "server_name",
+		"tls_settings_allow_insecure": "allow_insecure",
+	},
+	"fless": {
+		"reality_settings_public_key":  "public_key",
+		"reality_settings_private_key": "private_key",
+		"reality_settings_short_id":    "short_ids",
+		"reality_settings_server_name": "server_names",
+		"reality_settings_dest":        "dest",
+	},
+	"fraw":    {"tls_settings_server_name": "server_name"},
 	"vless":   xboardStreamRename,
 	"vmess":   xboardStreamRename,
 	"trojan":  xboardStreamRename,
@@ -85,6 +100,13 @@ var xboardAnyTLSRename = map[string]string{
 	"tls_settings_server_name":    "server_name",
 	"tls_settings_allow_insecure": "allow_insecure",
 	"utls":                        "fingerprint",
+
+	// security=reality 时的 REALITY 参数，同 vless / trojan。
+	"reality_settings_public_key":  "public_key",
+	"reality_settings_private_key": "private_key",
+	"reality_settings_short_id":    "short_ids",
+	"reality_settings_server_name": "server_names",
+	"reality_settings_dest":        "dest",
 }
 
 // xboardStreamRename 是 vless / vmess / trojan 共用的传输层重命名。
@@ -199,29 +221,20 @@ func applyKernelShapeFixups(nodeType string, cfg map[string]any) {
 		// xboard 的 tls 是三态整数：0 不加密、1 普通 TLS、2 REALITY。
 		// 我们内核这边由 security 枚举表达，tls 是个独立的布尔。
 		//
-		// 关键约束：vless / vmess 的普通 TLS 还没开放，校验器拒绝 tls=1
-		// （plainTLSNotYetMessage）；面板不签发节点证书，要开得先让它们收 file 模式的
-		// cert_path / key_path。所以 2 映射出来的是 security=reality 而**不是** tls=true，
-		// 映射反了会被自己的校验器拒掉。
+		// 关键约束：2 映射出来的是 security=reality 而**不是** tls=true（REALITY 与普通
+		// TLS 互斥，映射反了会被自己的校验器拒掉）；1 映射成普通 TLS 的布尔 tls=true。
 		//
-		// vless/vmess 映射完把 tls 键删掉，不留一个 tls:false。现网 4 个在役
+		// vless/vmess 的 0 / 2 映射完把 tls 键删掉，不留一个 tls:false。现网 4 个在役
 		// vless 节点存的就是「只有 security、没有 tls」，补一个 false 会改变
 		// 下发内容，也就没法再断言这次改名对数据面完全无影响。Trojan 的旧
 		// 校验器要求显式布尔值，因此在上面的分支保留 tls=false/true。
-		//
-		// 对 vless/vmess，1 原样透传不做映射：现网只有 5 个已退役节点是这个
-		// 值，永远不会被下发；而新写入会在校验那层被挡住并提示改用 REALITY。
-		// 在这里悄悄把它改成别的值，等于替用户做了一个他没要求、也看不见的
-		// 决定。Trojan 则把 1 明确翻成普通 TLS 的布尔 true（见上方分支）。
 		if raw, ok := cfg["tls"]; ok && isNumeric(raw) {
 			switch asInt(raw) {
 			case 1:
-				if nodeType == "trojan" {
-					if _, has := cfg["security"]; !has {
-						cfg["security"] = "none"
-					}
-					cfg["tls"] = true
+				if _, has := cfg["security"]; nodeType == "trojan" && !has {
+					cfg["security"] = "none"
 				}
+				cfg["tls"] = true
 			case 2:
 				if _, has := cfg["security"]; !has {
 					cfg["security"] = "reality"
@@ -245,16 +258,24 @@ func applyKernelShapeFixups(nodeType string, cfg map[string]any) {
 				}
 			}
 		}
-		// short_id / server_name 在 xboard 是单个字符串，内核要数组。
-		// 已经是数组的原样放回，避免把存量数据重新装箱后类型变样。
-		if v, ok := cfg["short_ids"]; ok {
-			if _, already := v.([]any); !already {
-				cfg["short_ids"] = asStringSlice(v)
-			}
+		normalizeRealityLists(cfg)
+	case "anytls":
+		normalizeRealityLists(cfg)
+	case "fless":
+		// 线协议版本与外层安全固定（docs/protocols/integration.md）；附加入口补齐主入口的 REALITY 参数。
+		cfg["security"] = "reality"
+		cfg["wire_version"] = 1
+		normalizeRealityLists(cfg)
+		expandFlessListeners(cfg)
+	case "fraw":
+		cfg["wire_version"] = 1
+		cfg["tls"] = true
+		if _, has := cfg["mode"]; !has {
+			cfg["mode"] = "datachannel"
 		}
-		if v, ok := cfg["server_names"]; ok {
+		if v, ok := cfg["candidate_ips"]; ok {
 			if _, already := v.([]any); !already {
-				cfg["server_names"] = asStringSlice(v)
+				cfg["candidate_ips"] = asStringSlice(v)
 			}
 		}
 	case "shadowtls":
@@ -277,6 +298,21 @@ func applyKernelShapeFixups(nodeType string, cfg map[string]any) {
 		// xboard 的 transport 是大写 TCP/UDP，内核要小写。
 		if v, ok := cfg["transport"].(string); ok {
 			cfg["transport"] = lowerASCII(v)
+		}
+	}
+}
+
+// normalizeRealityLists：short_id / server_name 在 xboard 是单个字符串，内核要数组。
+// 已经是数组的原样放回，避免把存量数据重新装箱后类型变样。
+func normalizeRealityLists(cfg map[string]any) {
+	if v, ok := cfg["short_ids"]; ok {
+		if _, already := v.([]any); !already {
+			cfg["short_ids"] = asStringSlice(v)
+		}
+	}
+	if v, ok := cfg["server_names"]; ok {
+		if _, already := v.([]any); !already {
+			cfg["server_names"] = asStringSlice(v)
 		}
 	}
 }

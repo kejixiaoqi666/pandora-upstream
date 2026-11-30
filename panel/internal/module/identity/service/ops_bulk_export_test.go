@@ -60,6 +60,22 @@ func (f *fakeExportOpsOrders) UserOrderStats(_ context.Context, ids []uuid.UUID)
 	return out, nil
 }
 
+// UserIDsByPaid 照真实现的语义：区间含 0 时给「区间外」名单让调用方排除，否则给「区间内」名单。
+func (f *fakeExportOpsOrders) UserIDsByPaid(_ context.Context, lo, hi *decimal.Decimal) ([]uuid.UUID, bool, error) {
+	if lo == nil && hi == nil {
+		return []uuid.UUID{}, true, nil
+	}
+	zeroIn := (lo == nil || !lo.IsPositive()) && (hi == nil || !hi.IsNegative())
+	out := []uuid.UUID{}
+	for id, st := range f.stats {
+		in := (lo == nil || !st.Paid.LessThan(*lo)) && (hi == nil || !st.Paid.GreaterThan(*hi))
+		if in != zeroIn {
+			out = append(out, id)
+		}
+	}
+	return out, zeroIn, nil
+}
+
 func (f *fakeExportOpsOrders) RecentOrders(_ context.Context, userID uuid.UUID, limit int) ([]AdminOrderRow, error) {
 	f.recentCalls++
 	f.lastLimit = limit
@@ -82,7 +98,7 @@ func TestExportUsersWithOrders(t *testing.T) {
 	u2 := e.mkUser(t, ctx, uniqEmail(t, tag+"-o2"), "Passw0rdLong1")
 
 	// 1. 端口未装配时回 Unavailable 错误
-	_, err := e.svc.ExportUsers(actx, BulkFilter{Query: tag}, 10)
+	_, err := e.svc.ExportUsers(actx, UserFilter{Query: tag}, 10)
 	if codeOf(err) != errs.Unavailable {
 		t.Fatalf("未注入订单端口期望 Unavailable，got %v (code %v)", err, codeOf(err))
 	}
@@ -99,7 +115,7 @@ func TestExportUsersWithOrders(t *testing.T) {
 	}
 	e.svc.UseOpsOrders(fo)
 
-	rows, err := e.svc.ExportUsers(actx, BulkFilter{Query: tag}, 10)
+	rows, err := e.svc.ExportUsers(actx, UserFilter{Query: tag}, 10)
 	if err != nil {
 		t.Fatalf("ExportUsers 失败: %v", err)
 	}

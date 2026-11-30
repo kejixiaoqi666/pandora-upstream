@@ -1,0 +1,290 @@
+package service
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
+	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+)
+
+// mkImportedSub 照迁入订阅的样子造一份：0 元价格快照，最近一条开通事件带 import（迁入工具已删，线上还有这样的订阅；事件表只追加，补一条）。
+func mkImportedSub(t *testing.T, e *env, ctx context.Context, user, plan, version uuid.UUID) subsvc.Subscription {
+	t.Helper()
+	sub, err := e.subs.Provision(ctx, subsvc.Provision{
+		UserID: user, PlanID: plan, PlanVersionID: version,
+		Price: subsvc.PriceSnapshot{Amount: decimal.Zero, Interval: "month", IntervalCount: 1}, Actor: subsvc.Actor{Kind: subsvc.ActorSystem},
+	})
+	if err != nil {
+		t.Fatalf("迁入订阅: %v", err)
+	}
+	e.mustExec(t, ctx, `INSERT INTO subscription_events (subscription_id, event_type, to_status, actor_kind, payload) VALUES (?, 'activated', 'active', 'system', '{"import":"xboard"}')`, sub.ID)
+	return sub
+}
+
+// 迁入的订阅没有订单、旧系统的付款不在本账本里：换套餐按原套餐在售价估算剩余价值（11-23 起），但只抵不退——
+// 估出的抵扣最多抵到新价，多出的不退进余额。
+// 历史：11-11 曾按旧套餐现价估剩余价值并把差价退成现金余额，平台白付了钱（11-16 一笔 398.84）；11-16 改成完全不抵，
+// 用户从迁入的 240G 换高级 100G 一分钱不抵（11-23），所以改成估算加封顶。
+func TestPlanChangeImportedSubscriptionEstimatedCreditNeverRefunds(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		periodLen time.Duration
+		oldPrice  int64
+		newPrice  int64
+		capped    bool // 估出的抵扣超过新价，被封顶在新价
+	}{
+		{"降级到便宜套餐", 60 * day, 2000, 1000, true},
+		{"到期日在十年后", 3650 * day, 2000, 1000, true},
+		{"升级到贵套餐", 60 * day, 1000, 2000, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ctx := newEnv(t)
+			user := e.mkUser(t, ctx)
+			planA, versionA, _ := e.mkPlan(t, ctx, tc.oldPrice, "month")
+			wall := time.Now().UTC().Truncate(time.Microsecond)
+			sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+			e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`, wall, wall.Add(tc.periodLen), sub.ID)
+			at := wall.Add(15 * day)
+			e.svc.now = func() time.Time { return at }
+			planB, _, priceB := e.mkPlan(t, ctx, tc.newPrice, "month")
+
+			q, exp := e.changeQuote(t, ctx, user, sub.ID, planB)
+			newPrice := decimal.NewFromInt(tc.newPrice).Div(decimal.NewFromInt(100))
+			if !q.Credit.IsPositive() {
+				t.Fatalf("迁入订阅该按估算抵扣，实际 credit=%s", q.Credit)
+			}
+			if tc.capped {
+				mustEq(t, "报价 credit 封顶在新价", q.Credit, newPrice)
+			} else if !q.Credit.LessThan(newPrice) {
+				t.Fatalf("升级时抵扣应小于新价 %s，实际 %s", newPrice, q.Credit)
+			}
+			// 报价与建单同口径：封顶才有延长天数，并且已含在报价的期末里；明细标成估算
+			if q.CreditDetail == nil || !q.CreditDetail.Estimated {
+				t.Fatalf("迁入订阅的报价明细该标成估算：%+v", q.CreditDetail)
+			}
+			if (q.ExtendDays > 0) != tc.capped {
+				t.Fatalf("报价 ExtendDays=%d，封顶=%v", q.ExtendDays, tc.capped)
+			}
+			// 算出的抵扣（封顶前）不低于实际抵的；封顶时一定更大，页面据此写真实算式
+			if q.CreditDetail.Worth.LessThan(q.Credit) || (tc.capped && !q.CreditDetail.Worth.GreaterThan(q.Credit)) {
+				t.Fatalf("明细 Worth=%s，实际抵 %s，封顶=%v", q.CreditDetail.Worth, q.Credit, tc.capped)
+			}
+			mustEq(t, "报价 refund", q.Refund, dec("0"))
+			mustEq(t, "报价 total", q.Total, newPrice.Sub(q.Credit))
+			if n := e.count(t, ctx, `SELECT count(*) FROM ledger_transactions WHERE kind = ?`, string(ledgersvc.KindPlanChangeRefund)); n != 0 {
+				t.Fatalf("不该有 plan_change_refund，实际 %d 笔", n)
+			}
+			mustEq(t, "余额", e.balanceOf(t, ctx, user), dec("0"))
+
+			// 下单：封顶的单抵扣超出新价的部分折成延长天数记在订单上，履约时加到新周期期末（不退余额）；没封顶的不延长
+			before := time.Now()
+			c, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
+				SubscriptionID: sub.ID, PlanID: planB, PriceID: priceB, Checkout: Checkout{Expect: exp},
+			})
+			if err != nil {
+				t.Fatalf("换套餐下单: %v", err)
+			}
+			o := e.order(t, ctx, c.OrderID)
+			mustEq(t, "订单 proration_credit", o.ProrationCreditAmount, q.Credit)
+			if !tc.capped {
+				if o.ExtendDays != 0 {
+					t.Fatalf("没封顶不该延长，extend_days=%d", o.ExtendDays)
+				}
+				return
+			}
+			if o.ExtendDays <= 0 {
+				t.Fatalf("抵扣超出新价该折成延长天数，extend_days=%d", o.ExtendDays)
+			}
+			if c.Status != StatusFulfilled {
+				t.Fatalf("状态 %s，期望应付 0 当场生效", c.Status)
+			}
+			got, err := e.subs.Get(ctx, sub.ID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 新周期从现在起一个月，再加 extend_days 天
+			if want := before.AddDate(0, 1, o.ExtendDays); got.PeriodEnd.Before(want.Add(-time.Minute)) {
+				t.Fatalf("期末 %s，期望不早于 %s（一个月 + %d 天）", got.PeriodEnd, want, o.ExtendDays)
+			}
+			if n := e.count(t, ctx, `SELECT count(*) FROM ledger_transactions WHERE kind = ?`, string(ledgersvc.KindPlanChangeRefund)); n != 0 {
+				t.Fatalf("履约后不该有 plan_change_refund，实际 %d 笔", n)
+			}
+		})
+	}
+}
+
+// 估算换套餐单履约后成了新一期的付费单：下一次换套餐、礼品卡换掉（RemainingValue）只按用户实付折算，
+// 估出来的抵扣不进付费基数，不会经第二次换套餐退进余额（P3.3 审查 B1：迁入 A 换 B 再换 C，用户没付钱，余额多出 8.99）。
+func TestPlanChangeImportedEstimateNotLaunderedOnNextChange(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		midPrice  int64 // 第一次换到的套餐价；50 元时估算抵扣（约 29.99）没被封顶，差价用余额付
+		minRefund string
+		maxRefund string // 第二次换到 1 元套餐退进余额的区间：只能退实付折算后减去 1.00 的部分
+	}{
+		{"封顶：用户一分没付", 1000, "0", "0"},
+		{"没封顶：用户补了差价 20.01", 5000, "18.99", "19.01"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ctx := newEnv(t)
+			user := e.mkUser(t, ctx)
+			planA, versionA, _ := e.mkPlan(t, ctx, 2000, "month")
+			wall := time.Now().UTC().Truncate(time.Microsecond)
+			sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+			e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`, wall.Add(-15*day), wall.Add(45*day), sub.ID)
+			planB, _, priceB := e.mkPlan(t, ctx, tc.midPrice, "month")
+			planC, _, priceC := e.mkPlan(t, ctx, 100, "month")
+			e.giveBalance(t, ctx, user, 5000)
+
+			q1, exp1 := e.changeQuote(t, ctx, user, sub.ID, planB)
+			c1, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
+				SubscriptionID: sub.ID, PlanID: planB, PriceID: priceB,
+				Checkout: Checkout{Expect: &Expect{AsOf: exp1.AsOf, Total: q1.Total, BalanceApplied: q1.Total, Payable: dec("0")}, UseBalance: dec("50")},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			o1 := e.order(t, ctx, c1.OrderID)
+			if c1.Status != StatusFulfilled || !o1.CreditEstimated {
+				t.Fatalf("第一次换：状态 %s，credit_estimated=%v，期望当场生效且标成估算", c1.Status, o1.CreditEstimated)
+			}
+			paid := o1.SubtotalAmount.Sub(o1.ProrationCreditAmount) // 用户为 B 实付的钱
+			// 礼品卡换掉走 RemainingValue：剩余价值不超过实付
+			if v, _, err := e.svc.RemainingValue(ctx, sub.ID, time.Now()); err != nil || v.GreaterThan(paid) {
+				t.Errorf("剩余价值 %s（err=%v），不该超过实付 %s", v, err, paid)
+			}
+
+			_, exp2 := e.changeQuote(t, ctx, user, sub.ID, planC)
+			c2, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
+				SubscriptionID: sub.ID, PlanID: planC, PriceID: priceC, Checkout: Checkout{Expect: exp2},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if o2 := e.order(t, ctx, c2.OrderID); o2.CreditEstimated {
+				t.Fatal("第二次换不是估算，credit_estimated 应为 false")
+			}
+			// 余额 = 50 − 实付 + 第二次退的
+			refund := e.balanceOf(t, ctx, user).Sub(dec("50").Sub(paid))
+			if refund.LessThan(dec(tc.minRefund)) || refund.GreaterThan(dec(tc.maxRefund)) {
+				t.Fatalf("第二次换退进余额 %s（实付 %s），期望在 [%s, %s]", refund, paid, tc.minRefund, tc.maxRefund)
+			}
+			e.assertNoDrift(t, ctx)
+		})
+	}
+}
+
+// 00182 的回填按订阅事件认存量估算单（P3.3 复审 R1）：只看 extend_days > 0 会漏掉没被封顶的（换到贵套餐）、
+// 目标是一次性套餐的（一次性不折天数）、还没履约的（升级后付款才履约）。对照：本站买的订阅换贵套餐、
+// 迁入订阅换过一次后再换（周期已按本站订单重起）、迁入后到期前付钱续过一期再换（不重起，但本周期有实付单），
+// 抵扣都是实付，不能认成估算；全免券续过一期（实付 0）的照样是估算，要认。
+// 截出迁移文件里的那条 UPDATE 来跑：先把标记全清成 false 模拟升级前的存量行。
+func TestCreditEstimatedBackfillByEvents(t *testing.T) {
+	raw, err := os.ReadFile("../../../../db/migrations/00182_order_credit_estimated.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok1 := strings.Cut(string(raw), "-- 回填开始")
+	backfill, _, ok2 := strings.Cut(rest, "-- 回填结束")
+	if !ok1 || !ok2 {
+		t.Fatal("00182 里找不到回填开始、回填结束两行注释")
+	}
+	_, backfill, _ = strings.Cut(backfill, "\n") // 去掉开始注释这一行的剩余部分
+
+	e, ctx := newEnv(t)
+	wall := time.Now().UTC().Truncate(time.Microsecond)
+	days := 30
+	planOT, _, priceOT := e.mkOneTimePlan(t, ctx, 1000, 100*gib, &days)
+	planHi, _, priceHi := e.mkPlan(t, ctx, 5000, "month")
+	planLo, _, priceLo := e.mkPlan(t, ctx, 100, "month")
+	planA, versionA, priceA := e.mkPlan(t, ctx, 2000, "month")
+	imported := func() (uuid.UUID, uuid.UUID) {
+		user := e.mkUser(t, ctx)
+		e.giveBalance(t, ctx, user, 10000)
+		sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+		e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`, wall.Add(-15*day), wall.Add(45*day), sub.ID)
+		return user, sub.ID
+	}
+	change := func(user, subID, planID, priceID uuid.UUID, byBalance bool) uuid.UUID {
+		t.Helper()
+		q, exp := e.changeQuote(t, ctx, user, subID, planID)
+		if !q.Credit.IsPositive() {
+			t.Fatalf("换套餐该有抵扣，credit=%s", q.Credit)
+		}
+		co := Checkout{Expect: exp}
+		if byBalance {
+			co = Checkout{Expect: &Expect{AsOf: exp.AsOf, Total: q.Total, BalanceApplied: q.Total, Payable: dec("0")}, UseBalance: dec("100")}
+		}
+		c, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
+			SubscriptionID: subID, PlanID: planID, PriceID: priceID, Checkout: co,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.OrderID
+	}
+
+	type marked struct {
+		name      string
+		id        uuid.UUID
+		estimated bool
+	}
+	var want []marked
+	u, s := imported()
+	want = append(want, marked{"迁入换一次性（封顶、不折天数）", change(u, s, planOT, priceOT, false), true})
+	u, s = imported()
+	want = append(want, marked{"迁入换贵套餐（没封顶、余额补差价）", change(u, s, planHi, priceHi, true), true})
+	u, s = imported()
+	pending := change(u, s, planHi, priceHi, false)
+	if o := e.order(t, ctx, pending); o.Status == StatusFulfilled {
+		t.Fatal("这一单应待付款")
+	}
+	want = append(want, marked{"迁入换贵套餐（待付款、还没履约）", pending, true})
+	u, s = imported()
+	change(u, s, planHi, priceHi, true)
+	want = append(want, marked{"迁入换过一次后再换便宜（对照）", change(u, s, planLo, priceLo, false), false})
+	u, s = imported()
+	pa := priceA
+	r, err := e.svc.CreateRenewalOrder(asUser(ctx, u), RenewalOrderInput{SubscriptionID: s, PriceID: &pa, Checkout: Checkout{UseBalance: dec("20.00")}})
+	if err != nil || r.Status != StatusFulfilled {
+		t.Fatalf("迁入订阅到期前续费：%+v %v", r, err)
+	}
+	want = append(want, marked{"迁入后到期前续了一期再换（本周期有本站实付 20 的单，对照）", change(u, s, planHi, priceHi, true), false})
+	// 全免券续的一期实付为 0：运行时付费基数不为正、照样估算，回填也要认，否则再换便宜套餐会把估算退进余额（复审 A1）
+	u, s = imported()
+	code := couponCode()
+	e.mkCoupon(t, ctx, code, 2000)
+	r, err = e.svc.CreateRenewalOrder(asUser(ctx, u), RenewalOrderInput{SubscriptionID: s, PriceID: &pa, Checkout: Checkout{CouponCode: code}})
+	if err != nil || r.Status != StatusFulfilled {
+		t.Fatalf("全免券续费：%+v %v", r, err)
+	}
+	if ro := e.order(t, ctx, r.OrderID); !ro.SubtotalAmount.Sub(ro.DiscountAmount).Sub(ro.WaivedAmount).IsZero() {
+		t.Fatalf("全免券续费单实付应为 0：%+v", ro)
+	}
+	want = append(want, marked{"迁入后全免券续了一期再换（实付 0）", change(u, s, planHi, priceHi, true), true})
+	u = e.mkUser(t, ctx)
+	e.giveBalance(t, ctx, u, 20000)
+	bought := e.buyNew(t, ctx, u, planA, priceA, Checkout{UseBalance: dec("20.00")})
+	want = append(want, marked{"本站新购换贵套餐（对照）", change(u, *e.order(t, ctx, bought.OrderID).SubscriptionID, planHi, priceHi, true), false})
+
+	// 回填与建单时的判断同口径：先核对运行时写下的标记，再清掉模拟存量行
+	for _, w := range want {
+		if got := e.order(t, ctx, w.id).CreditEstimated; got != w.estimated {
+			t.Errorf("建单时 %s：credit_estimated=%v，期望 %v", w.name, got, w.estimated)
+		}
+	}
+	e.mustExec(t, ctx, `UPDATE orders SET credit_estimated = false WHERE kind = 'upgrade'`)
+	e.mustExec(t, ctx, backfill)
+	for _, w := range want {
+		if got := e.order(t, ctx, w.id).CreditEstimated; got != w.estimated {
+			t.Errorf("回填后 %s：credit_estimated=%v，期望 %v", w.name, got, w.estimated)
+		}
+	}
+}

@@ -21,9 +21,9 @@ import (
 	"github.com/aegispanel/aegis/internal/module/notify/repo"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 )
@@ -37,8 +37,13 @@ const (
 	dispatchMaxBatches = 50               // 一次 Dispatch 最多批数
 	dispatchLease      = 10 * time.Minute // 认领租约，必须长于任务超时（4 分钟）
 	DispatchTimeout    = 4 * time.Minute  // notify:dispatch 的任务超时
-	maxAttempts        = 5                // 每条投递最多尝试次数
-	RetentionDays      = 90               // 投递记录保留期（产品定）
+	// dispatchSendReserve 是开始发一条之前离任务期限至少要留的时间：单条最长约 20 秒（SMTP 拨号 5 + 读写 15，
+	// Telegram 15），不够就停手，免得发到一半被任务期限掐断（对方可能已收下，状态却记不上，租约到期后重发）。
+	dispatchSendReserve = 30 * time.Second
+	// dispatchWriteTimeout 是回写一条投递状态的期限，从回写那一刻起算。
+	dispatchWriteTimeout = 5 * time.Second
+	maxAttempts          = 5  // 每条投递最多尝试次数
+	RetentionDays        = 90 // 投递记录保留期（产品定）
 )
 
 // Settings 是 notify 用到的 settings service 方法；*settingssvc.Service 实现它。
@@ -92,8 +97,9 @@ type store interface {
 
 	// InsertDelivery 写一条投递（ID 由调用方生成）。
 	InsertDelivery(ctx context.Context, d *model.Delivery) error
-	// ClaimDeliveries 认领到期的 queued 行（指定渠道），把 next_retry_at 推到 now()+lease、attempts 加 1，按 created_at 升序返回。
-	ClaimDeliveries(ctx context.Context, channel string, limit int, lease time.Duration) ([]model.Delivery, error)
+	// ClaimDeliveries 认领到期的 queued 行（指定渠道），把 next_retry_at 推到 now()+lease、attempts 加 1。
+	// 先挑模板在 first 里的，再挑不在两张表里的，最后挑在 last 里的；同档按 created_at 升序。
+	ClaimDeliveries(ctx context.Context, channel string, limit int, lease time.Duration, first, last []string) ([]model.Delivery, error)
 	// FailExhausted 把尝试用尽、租约已过仍为 queued 的行置为 failed。
 	FailExhausted(ctx context.Context, channel string) (int, error)
 	// MarkSent 置为 sent：sent_at=now()、清空 payload_enc 与 error_message。行已不是 queued 时返回 false。
@@ -109,6 +115,7 @@ type store interface {
 
 	p6Store
 	xbStore
+	alertStore
 }
 
 var _ store = (*repo.Repo)(nil)
@@ -117,7 +124,7 @@ var _ store = (*repo.Repo)(nil)
 type Service struct {
 	store    store
 	tx       txRunner
-	events   pluginevents.Emitter // 插件钩子出站事件，装配时注入（plugin_events.go）
+	events   webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
 	settings Settings
 	audit    auditWriter
 	queue    Queue
@@ -127,11 +134,14 @@ type Service struct {
 	now      func() time.Time
 
 	// 跨模块端口由装配注入（ports.go 的 Use* 方法）；tg 是 Telegram Bot API 客户端
-	dir    Directory
-	plans  Plans
-	subs   Subscriptions
-	orders Orders
-	tg     telegramAPI
+	dir      Directory
+	regAt    RegisteredAts // 可选：工单提醒的注册时间
+	locator  IPLocator     // 可选：工单提醒的 IP 归属地
+	plans    Plans
+	subs     Subscriptions
+	orders   Orders
+	payments Payments
+	tg       telegramAPI
 
 	// xb-tg 的端口（ports_xb.go 的 Use* 方法）
 	summaries SubscriptionSummaries

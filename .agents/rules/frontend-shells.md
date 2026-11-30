@@ -71,6 +71,7 @@ globs:
   - 生成与识别的格式只写在 `entry-links.ts` 一处
 - 登录页（10-16 样稿 v5）：站点名与标语、公告、白卡片、页脚写注册方式；卡片里登录 / 注册两个页签（`v1/site-config` 的 `registration_mode` 为 closed 时注册页签整个藏掉，带邀请码打开也落到登录）；邀请码只有 invite_only 必填，open 模式下填了无效码的 403 落在邀请码框；邮件链接登录、快捷登录是登录按钮下的次级入口，找回密码从「忘记密码？」进，三者都是带返回的子页；后台关邮箱验证时注册只有一步
 - 快捷登录只收已登录设备在账号安全页生成的链接或令牌（保留规则 1，与设计稿不同）
+- 两步验证登录（11-30）：口令登录与邮件链接登录对开了两步验证的账号只回第二步的凭证（`core/second-factor.ts`），登录页卡片里只画第二步（`SecondFactorForm.tsx`，拿到凭证才懒加载）：动态码或恢复码，`POST v1/auth/login/second-factor`；422 落在输入框，401（凭证 5 分钟过期、试满 5 次、两步之间改了密码）退回并带原因。口令登录退回登录表单（邮箱保留）；邮件链接的 token 在第一步已用掉、凭证只在本页内存里，401 时落到「用邮件里的链接登录」子页提示重新获取，刷新页面同样要重新要链接。`App.tsx` 的 `UrlLoginState` 用 `factor` 阶段把邮件链接换到的凭证交给 `AuthPage` 的 `challenge`
 - 外观：生效主题的颜色经 CSSOM 写到 `<html>`，不注入 `<style>`
 - 站点名取 `GET v1/appearance` 的顶层 `site_name`（系统设置 `site.name`），不读主题 branding；标语才取生效主题（主题 Logo 已删，10-21；外框的 Logo 是站点名展示字体加绿点）。服务端下发入口页时已把站点名写进 `<title>`，`useAppearanceTheme` 接口回来后照样同步 `document.title`
   - 键的白名单是 `styles/design-tokens.ts` 的 `COLOR_TOKENS`

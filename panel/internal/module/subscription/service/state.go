@@ -16,11 +16,12 @@ const (
 )
 
 // StateAt 按库里的事实算 now 时刻的状态口径。
-func StateAt(status string, periodEnd time.Time, renewalClosedAt *time.Time, now time.Time) State {
+// pending 是分销订阅的「待激活」（00148）：周期还没开始算，期末只是占位，无论占位期末过没过都算生效。
+func StateAt(status string, periodEnd time.Time, renewalClosedAt *time.Time, pending bool, now time.Time) State {
 	if renewalClosedAt != nil {
 		return StateEnded
 	}
-	if status == StatusActive && periodEnd.After(now) {
+	if status == StatusActive && (pending || periodEnd.After(now)) {
 		return StateLive
 	}
 	return StateRevivable
@@ -31,7 +32,7 @@ func (st State) AcceptsChange() bool { return st != StateEnded }
 
 // StateAt 算这份订阅在 now 时刻的状态口径。
 func (s Subscription) StateAt(now time.Time) State {
-	return StateAt(s.Status, s.PeriodEnd, s.RenewalClosedAt, now)
+	return StateAt(s.Status, s.PeriodEnd, s.RenewalClosedAt, s.ActivationPending, now)
 }
 
 // transitions 是 status 列的转换表：active→active 续期，expired→active 续费或延期救回，active→expired 到期扫描。

@@ -121,10 +121,9 @@ func TestXboardShapeTranslatesToKernelFields(t *testing.T) {
 			},
 			// tls 键整个删掉，不留 tls:false。
 			//
-			// vless 的普通 TLS 还没开放（校验器拒绝 tls=1，见 plainTLSNotYetMessage），
-			// 而现网 4 个在役 vless 存的就是
-			// 「只有 security、没有 tls」。补一个 false 会改变下发内容，
-			// 也就没法再断言这次改名对数据面完全无影响。
+			// 现网 4 个在役 vless 存的就是「只有 security、没有 tls」。
+			// 补一个 false 会改变下发内容，也就没法再断言这次改名对数据面完全无影响。
+			// （普通 TLS 的 tls=1 才翻成 tls=true，见 TestStreamPlainTLSKernelShapeAndCertificate。）
 			want: map[string]any{
 				"security": "reality", "network": "tcp",
 				"public_key": "pk", "short_ids": []string{"abcd1234"},

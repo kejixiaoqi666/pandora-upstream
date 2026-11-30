@@ -3,7 +3,7 @@ import { isApiError, newIdempotencyKey } from './api'
 
 // ---------------------------------------------------------------------------
 // 意图用可 JSON 序列化的值描述（如 [工单 id, 请求体]）：指纹相同拿到同一把键——双击、断网或
-// 5xx 后重试、reauth 重放，后端都回放同一结果；指纹变了（换了对象、改了表单）就换新键，
+// 5xx 后重试，后端回放同一结果；指纹变了（换了对象、改了表单）就换新键，
 // 因为同键换请求体后端会回 409 idempotency_key_reuse。成功后调用方 reset()。
 // ---------------------------------------------------------------------------
 export interface IntentKey {
@@ -34,9 +34,9 @@ export function useIntentKey(): IntentKey {
 
 /**
  * 这次失败是否结束了用户意图：后端只重放 2xx（R85），4xx 是明确答复，同键再发会重新执行或回 409，
- * 所以丢弃键；reauth 被取消（R34）时处理器没执行、键没消耗，保留；断网（status 0）、5xx 与 2xx
+ * 所以丢弃键；断网（status 0）、5xx 与 2xx
  * 回包解析失败也保留，重试时回放
  */
 export function endsIntent(error: unknown): boolean {
-  return isApiError(error) && error.status >= 400 && error.status < 500 && error.code !== 'reauth_required'
+  return isApiError(error) && error.status >= 400 && error.status < 500
 }

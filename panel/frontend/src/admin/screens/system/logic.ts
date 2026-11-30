@@ -122,20 +122,45 @@ export function telegramFormFrom(t: TelegramSettings): TelegramForm {
 
 /** admin_chat_id：没变就不带（后端缺省 = 不改），清空发 null，填了发数字 */
 export function telegramBody(f: TelegramForm, saved: TelegramSettings): { enabled: boolean; bot_username: string; bot_token: string; admin_chat_id?: number | null } | { error: string } {
-  const chat = parseGroupChatId(f.chatId)
-  if (!chat.ok) return { error: '管理员群组 chat id 必须是负数（群组的 chat id 以 - 开头）' }
+  // 管理员提醒的去处：群组（负数）或管理员与 bot 的私聊（正数）都行
+  const chat = parseChatId(f.chatId)
+  if (!chat.ok) return { error: '管理员 chat id 必须是非 0 整数（群组为负数，私聊为正数）' }
   const body = { enabled: f.enabled, bot_username: f.username.trim().replace(/^@/, ''), bot_token: f.token.trim() }
   return chat.value === saved.admin_chat_id ? body : { ...body, admin_chat_id: chat.value }
 }
 
-/** Telegram 弹窗「机器人与群组」一节的草稿；两个管理员提醒开关不在这里，放在页面「管理员提醒」里即时保存 */
-export interface ExtrasForm {
+/** 话题 id 上限（同 Go TelegramTopicMax：message_thread_id 是 32 位正整数） */
+const TOPIC_MAX = 2 ** 31 - 1
+
+/** 话题 id：空串或 0 = 群主线，否则必须是 1 到 2^31-1 的整数 */
+export function parseTopicId(raw: string): { ok: true; value: number } | { ok: false } {
+  const text = raw.trim()
+  if (!text) return { ok: true, value: 0 }
+  if (!/^\d+$/.test(text)) return { ok: false }
+  const n = Number(text)
+  return n <= TOPIC_MAX ? { ok: true, value: n } : { ok: false }
+}
+
+/** 管理员群组的四个话题：表单键 → 接口键（用户 2026-11-29 定的四类） */
+export const TOPIC_FIELDS = [
+  { form: 'topicPaid', key: 'admin_topic_paid', label: '💰 收款话题', hint: '收款、充值、迟到付款' },
+  { form: 'topicTicket', key: 'admin_topic_ticket', label: '🎫 工单话题', hint: '新工单与用户回复' },
+  { form: 'topicAlert', key: 'admin_topic_alert', label: '🚨 告警话题', hint: '节点防御、数据巡检' },
+  { form: 'topicDaily', key: 'admin_topic_daily', label: '📊 日报话题', hint: '每日日报' },
+] as const
+
+type TopicForm = (typeof TOPIC_FIELDS)[number]['form']
+
+/** Telegram 弹窗「机器人与群组」一节的草稿；管理员提醒开关不在这里，放在页面「管理员提醒」里即时保存 */
+export interface ExtrasForm extends Record<TopicForm, string> {
   subCommand: boolean
   startMessage: string
   joinReview: boolean
   userGroupChatId: string
   discussLink: string
 }
+
+const topicText = (n: number) => (n === 0 ? '' : String(n))
 
 export function extrasFormFrom(e: TelegramExtras): ExtrasForm {
   return {
@@ -144,27 +169,41 @@ export function extrasFormFrom(e: TelegramExtras): ExtrasForm {
     joinReview: e.join_review_enabled,
     userGroupChatId: e.user_group_chat_id === null ? '' : String(e.user_group_chat_id),
     discussLink: e.discuss_link,
+    topicPaid: topicText(e.admin_topic_paid),
+    topicTicket: topicText(e.admin_topic_ticket),
+    topicAlert: topicText(e.admin_topic_alert),
+    topicDaily: topicText(e.admin_topic_daily),
   }
 }
 
-/** 整份 7 个键：表单里的 5 个 + 已保存的两个管理员提醒开关；用户群 chat id 只收负数 */
+/** 整份 12 个键：表单里的 9 个 + 已保存的三个管理员提醒开关；用户群 chat id 只收负数，话题 id 只收正整数 */
 export function extrasBody(f: ExtrasForm, saved: TelegramExtras): TelegramExtras | { error: Record<string, string> } {
+  const error: Record<string, string> = {}
   const chat = parseGroupChatId(f.userGroupChatId)
-  if (!chat.ok) return { error: { user_group_chat_id: '用户群 chat id 必须是负数（群组的 chat id 以 - 开头）' } }
+  if (!chat.ok) error.user_group_chat_id = '用户群 chat id 必须是负数（群组的 chat id 以 - 开头）'
+  const topics = {} as Record<(typeof TOPIC_FIELDS)[number]['key'], number>
+  for (const t of TOPIC_FIELDS) {
+    const v = parseTopicId(f[t.form])
+    if (v.ok) topics[t.key] = v.value
+    else error[t.key] = '话题 id 是正整数，留空发到群主线'
+  }
+  if (!chat.ok || Object.keys(error).length) return { error }
   return {
     sub_command_enabled: f.subCommand,
     start_message: f.startMessage,
     admin_paid_notify: saved.admin_paid_notify,
     admin_ticket_notify: saved.admin_ticket_notify,
+    admin_daily_report: saved.admin_daily_report,
     join_review_enabled: f.joinReview,
     user_group_chat_id: chat.value,
     discuss_link: f.discussLink,
+    ...topics,
   }
 }
 
-export type AdminAlert = 'admin_paid_notify' | 'admin_ticket_notify'
+export type AdminAlert = 'admin_paid_notify' | 'admin_ticket_notify' | 'admin_daily_report'
 
-/** 管理员提醒两个开关（10-16 保持两个，不拆三项）：即时保存，其余 5 个键照已保存的原样带上 */
+/** 管理员提醒开关：即时保存，其余键照已保存的原样带上 */
 export function adminAlertBody(saved: TelegramExtras, key: AdminAlert, on: boolean): TelegramExtras {
   return { ...saved, [key]: on }
 }
@@ -181,6 +220,7 @@ const TEMPLATE_NAME: Readonly<Record<string, string>> = {
   'ticket.replied': '工单有新回复',
   'subscription.link_rotated': '后台换链接',
   'order.pending_created': '后台开待付单',
+  'order.late_applied': '迟到付款转入余额',
   'admin.broadcast': '群发邮件',
   'auth.email_verify': '注册验证码',
 }
@@ -336,4 +376,47 @@ export function deliveryRow(d: Delivery): { at: string; event: string; code: str
     duration: durationLabel(d.duration_ms),
     attempts: d.attempts > 0 ? String(d.attempts) : '—',
   }
+}
+
+export interface RegistrationForm {
+  mode: RegistrationMode
+  verify: boolean
+}
+
+/** 注册与验证选中即存：没改给 null；开邮箱验证前必须已保存发信配置，否则给错误、不发请求 */
+export function registrationAutoBuild(
+  form: RegistrationForm,
+  base: RegistrationForm,
+  saved: MailSettings,
+): { body: ReturnType<typeof registrationBody> } | { errors: Record<string, string> } | null {
+  if (form.mode === base.mode && form.verify === base.verify) return null
+  if (form.verify && !base.verify && (!saved.smtp_host || !saved.from_address)) {
+    return { errors: { email_verification: '开启邮箱验证前请先在「SMTP 邮件」弹窗里填好服务器与发件人地址并保存' } }
+  }
+  return { body: registrationBody(saved, form.mode, form.verify) }
+}
+
+/** SMTP 改完即存：没改给 null；端口、发件人格式不对给错误、不发请求 */
+export function smtpAutoBuild(form: SmtpForm, base: SmtpForm): { body: ReturnType<typeof smtpBody> } | { errors: Record<string, string> } | null {
+  if (JSON.stringify(form) === JSON.stringify(base)) return null
+  const errors = validateSmtp(form)
+  return Object.keys(errors).length > 0 ? { errors } : { body: smtpBody(form) }
+}
+
+type TelegramMainBody = Exclude<ReturnType<typeof telegramBody>, { error: string }>
+
+/** Telegram 主设置改完即存：没改给 null；启用前要有 Bot 用户名，群组 chat id 格式不对给错误、不发请求 */
+export function telegramAutoBuild(form: TelegramForm, base: TelegramForm, saved: TelegramSettings): { body: TelegramMainBody } | { errors: Record<string, string> } | null {
+  if (JSON.stringify(form) === JSON.stringify(base)) return null
+  const body = telegramBody(form, saved)
+  if ('error' in body) return { errors: { admin_chat_id: body.error } }
+  if (form.enabled && !body.bot_username) return { errors: { bot_username: '启用前要填 Bot 用户名，用户要靠它找到你的 bot' } }
+  return { body }
+}
+
+/** Telegram 扩展设置改完即存：没改给 null，chat id 格式不对给错误 */
+export function extrasAutoBuild(form: ExtrasForm, base: ExtrasForm, saved: TelegramExtras): { body: TelegramExtras } | { errors: Record<string, string> } | null {
+  if (JSON.stringify(form) === JSON.stringify(base)) return null
+  const body = extrasBody(form, saved)
+  return 'error' in body ? { errors: body.error } : { body }
 }

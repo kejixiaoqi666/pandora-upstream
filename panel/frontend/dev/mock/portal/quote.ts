@@ -20,6 +20,9 @@ export interface CreditDetail {
   traffic_left: number
   traffic_total: number
   ratio_ppm: number
+  /** 本期付费合计是估的（转过来的套餐）；mock 的种子都有付款，恒 false */
+  estimated: boolean
+  worth: number
 }
 
 export interface QuoteRow {
@@ -35,6 +38,8 @@ export interface QuoteRow {
   coupon_error: string | null
   credit: number
   credit_detail: CreditDetail | null
+  /** 抵扣超出新价折成的天数；mock 不造这种情况，恒 0 */
+  extend_days: number
   total: number
   refund: number
   with_balance: Balance
@@ -45,8 +50,8 @@ export interface QuoteRow {
 }
 
 export function creditOf(sub: SubFixture, at: number): { credit: number; detail: CreditDetail } {
-  // 口径照 Go order/service/proration.go：订阅套餐只按剩余付费时间算，不看流量（明细的流量两项为 0）；
-  // 一次性取剩余时间比与剩余流量比里小的，永久的时间比视为 1、天数为 0/0；流量上限不含送的；
+  // 口径照 Go order/service/proration.go：订阅套餐与一次性都取剩余时间比与剩余流量比里小的
+  //（mock 没有按月窗口，订阅的流量行按整期算，Go 里按月重置的只让本月那段取小），永久的时间比视为 1、天数为 0/0；流量上限不含送的；
   // 天数向下取整，ratio_ppm 与钱都向下截断。mock 不记送的天数，付费时长 = 周期起止。
   const plan = findPlan(sub.plan_id)
   const start = new Date(sub.current_period_start).getTime()
@@ -57,8 +62,8 @@ export function creditOf(sub: SubFixture, at: number): { credit: number; detail:
   const span = Math.max(0, end - start)
   const remaining = live ? Math.min(span - (at - start), end - at, span) : 0
   const cap = sub.limitBytes
-  const trafficTotal = once && cap !== null ? Math.max(cap, 0) : 0
-  const trafficLeft = once && cap !== null ? Math.max(Math.min(cap - usedBytes(sub), cap), 0) : 0
+  const trafficTotal = cap !== null ? Math.max(cap, 0) : 0
+  const trafficLeft = cap !== null ? Math.max(Math.min(cap - usedBytes(sub), cap), 0) : 0
   const detail: CreditDetail = {
     paid: sub.amount,
     days_left: permanent ? 0 : Math.floor(Math.max(0, remaining) / DAY_MS),
@@ -66,13 +71,15 @@ export function creditOf(sub: SubFixture, at: number): { credit: number; detail:
     traffic_left: trafficLeft,
     traffic_total: trafficTotal,
     ratio_ppm: 0,
+    estimated: false,
+    worth: 0,
   }
   if (!live || sub.amount <= 0) return { credit: 0, detail }
   let ratio: number
   if (permanent) ratio = 1
   else if (span <= 0 || remaining <= 0) return { credit: 0, detail }
   else ratio = remaining / span
-  if (once && cap !== null) ratio = cap <= 0 ? 0 : Math.min(ratio, trafficLeft / cap)
+  if (cap !== null) ratio = cap <= 0 ? 0 : Math.min(ratio, trafficLeft / cap)
   detail.ratio_ppm = Math.floor(ratio * 1_000_000)
   return { credit: Math.floor(sub.amount * ratio), detail }
 }
@@ -138,6 +145,7 @@ function row(state: PortalState, spec: RowSpec, coupon: unknown, strictCoupon: b
     coupon_error: couponError,
     credit,
     credit_detail: spec.credit?.detail ?? null,
+    extend_days: 0,
     total,
     refund,
     with_balance: waiveSmallDue(applyBalance(total, state.balance, state.balance, MIN_PAYMENT), spec.credit !== null),

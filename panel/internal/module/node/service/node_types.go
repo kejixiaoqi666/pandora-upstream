@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
@@ -27,6 +28,7 @@ type Server struct {
 	RowVersion   int64
 	Region       *string
 	Hostname     *string
+	DDNSHost     *string
 	PublicIPv4   *string
 	PublicIPv6   *string
 	PrivateIPv4  *string
@@ -38,6 +40,10 @@ type Server struct {
 	LastHeartbeatAt *time.Time
 	// HeartbeatOnline：status = ready 且最近心跳在 NodeStaleAfter 之内
 	HeartbeatOnline bool
+	// Transport 是在途会话实际走的通道（TransportGRPC / TransportWebSocket / TransportHTTPS；多台机器时主实例优先）；没有在途会话为空
+	Transport string
+	// ConfiguredTransports 是在线节点自报已配置的通道；离线为空，不能把历史配置当在线事实。
+	ConfiguredTransports []string
 	// Enrolled：服务器有有效接入身份（HasActiveIdentity 口径：active 且没过期），节点「上线」要求它为 true
 	Enrolled      bool
 	CPUCores      *int
@@ -62,8 +68,8 @@ type Server struct {
 	DiskTotalGB *int64
 	MetricsAt   *time.Time
 	// Upgrade 是这台现在能不能在线升级（upgrades.go 的 upgradeBlock）；LastUpgrade 是最近一次升级任务，没有为 nil
-	Upgrade     ServerUpgradeOption
-	LastUpgrade *ServerUpgradeJob
+	Upgrade     fleetsvc.ServerUpgradeOption
+	LastUpgrade *fleetsvc.ServerUpgradeJob
 }
 
 // ServerFilter 是服务器列表的筛选：Status 为空不筛；Query 按名称、主机名子串（不分大小写）。
@@ -77,6 +83,7 @@ type ServerInput struct {
 	Name          string
 	Region        string
 	Hostname      string
+	DDNSHost      string
 	PublicIPv4    string
 	PublicIPv6    string
 	PrivateIPv4   string
@@ -92,6 +99,7 @@ type ServerPatch struct {
 	Name          *string
 	Region        *string
 	Hostname      *string
+	DDNSHost      *string
 	PublicIPv4    *string
 	PublicIPv6    *string
 	PrivateIPv4   *string
@@ -112,7 +120,9 @@ type AdminNode struct {
 	RowVersion            int64
 	Name                  string
 	ServerID              *uuid.UUID
-	PoolID                *uuid.UUID
+	AllowStandaloneSale   bool
+	RelayOnly             bool
+	PoolIDs               []uuid.UUID
 	ServingStatus         string
 	NodeType              *string
 	ServerHost            *string
@@ -130,6 +140,8 @@ type AdminNode struct {
 	Tags []string
 	// Traffic 是每周期流量上限与本周期用量
 	Traffic NodeTrafficLimit
+	// SpeedLimitKbps 是节点级限速（每个用户在该节点的速度上限，kbps），nil = 不限
+	SpeedLimitKbps *int
 	// RateSchedule 是时段倍率（按开始时刻升序），永不为 nil
 	RateSchedule []RateRangeInput
 	// Warnings 是只提示、不拒绝的说明（保留端口、存量协议不满足现行规则、上线后不服务任何人）；没有时为 nil
@@ -146,13 +158,13 @@ type NodeTrafficLimit struct {
 	ExceededAt *time.Time
 }
 
-// NodeInput 是新建节点的输入。TrafficRate 为 nil 取 1.00；PoolID 为 nil 不划池。
+// NodeInput 是新建节点的输入。TrafficRate 为 nil 取 1.00；PoolIDs 为空不划池（节点可同时属于多个权限组）。
 // ServerID 为 nil = 暂不绑定服务器（节点先作为配置存着，上线前再绑定）；没绑服务器时端口、地址都可以先空着。
 // Tags、TrafficLimitBytes、TrafficResetDay、TrafficRateSchedule 都可不给（没有标签、不限、不自动重置、没有时段倍率）。
 type NodeInput struct {
 	Name           string
 	ServerID       *uuid.UUID
-	PoolID         *uuid.UUID
+	PoolIDs        []uuid.UUID
 	NodeType       string
 	ServerHost     string
 	ServerPort     int
@@ -165,6 +177,7 @@ type NodeInput struct {
 	Tags                []string
 	TrafficLimitBytes   *int64
 	TrafficResetDay     *int
+	SpeedLimitKbps      *int
 	TrafficRateSchedule []RateRangeInput
 }
 
@@ -180,12 +193,6 @@ type OptionalInt struct {
 	Value *int
 }
 
-// OptionalUUID 区分「没给」与「给了 null」：Set 为 false 不改；Set 且 Value 为 nil 表示清空。
-type OptionalUUID struct {
-	Set   bool
-	Value *uuid.UUID
-}
-
 // OptionalString 区分「没给」与「给了 null」：Set 为 false 不改；Set 且 Value 为 nil 或空串表示清空。
 type OptionalString struct {
 	Set   bool
@@ -194,22 +201,26 @@ type OptionalString struct {
 
 // NodePatch 是改节点的输入：指针为 nil = 不改；ProtocolConfig 为 nil = 不改（给了就整体替换）。
 type NodePatch struct {
-	RowVersion     int64
-	Name           *string
-	PoolID         OptionalUUID
-	NodeType       *string
-	ServerHost     *string
-	ServerPort     *int
-	TrafficRate    *decimal.Decimal
-	DisplayName    *string
-	CountryCode    OptionalString
-	ProtocolConfig json.RawMessage
+	RowVersion          int64
+	Name                *string
+	PoolIDs             *[]uuid.UUID // nil = 不改；给了就整体替换（空 = 清空）
+	NodeType            *string
+	ServerHost          *string
+	ServerPort          *int
+	TrafficRate         *decimal.Decimal
+	DisplayName         *string
+	CountryCode         OptionalString
+	AllowStandaloneSale *bool
+	RelayOnly           *bool
+	ProtocolConfig      json.RawMessage
 
 	// Tags 为 nil 不改，给了就整体替换（空切片 = 清空）
 	Tags *[]string
 	// TrafficLimitBytes / TrafficResetDay：Set 且 Value 为 nil = 不限 / 不自动重置
 	TrafficLimitBytes OptionalInt64
 	TrafficResetDay   OptionalInt
+	// SpeedLimitKbps：Set 且 Value 为 nil = 不限
+	SpeedLimitKbps OptionalInt
 	// TrafficRateSchedule 为 nil 不改，给了就整体替换（空切片 = 清空）
 	TrafficRateSchedule *[]RateRangeInput
 }
@@ -246,7 +257,7 @@ type NodeBatchEdit struct {
 // NodeBatchFields 是批量修改可改的字段（与 Xboard batchUpdate 取交集后再加本项目的上限、标签、时段倍率）：
 // 池、倍率、标签、服务状态、流量上限与重置日、时段倍率。语义与 NodePatch 的同名字段相同；全都没给回 422。
 type NodeBatchFields struct {
-	PoolID              OptionalUUID
+	PoolIDs             *[]uuid.UUID // nil = 不改；给了就整体替换（空 = 清空）
 	TrafficRate         *decimal.Decimal
 	Tags                *[]string
 	ServingStatus       string
@@ -299,17 +310,30 @@ type NodeCertState struct {
 	ReportedAt  time.Time
 }
 
+// NodeRealityState 是后台看到的 REALITY 目标站自测结果（节点端心跳报的，迁移 00124）。
+type NodeRealityState struct {
+	CheckedAt time.Time
+	// ErrorCode：dial_failed / tls_failed / not_tls13 / timeout / unknown；nil = 成功
+	ErrorCode   *string
+	TLS13       bool
+	HybridOK    bool
+	Group       int
+	H2          bool
+	HandshakeMS int
+}
+
 // NodeRow 是后台节点列表的一行。在线、流量、指标、身份序号、授权套餐按当前页批量取，不逐行查。
 type NodeRow struct {
-	ID            uuid.UUID
-	NodeNo        int64
-	RowVersion    int64
-	Name          string
-	ServingStatus string
-	ServerID      *uuid.UUID
-	ServerName    *string
-	PoolID        *uuid.UUID
-	PoolName      *string
+	ID                  uuid.UUID
+	NodeNo              int64
+	RowVersion          int64
+	Name                string
+	ServingStatus       string
+	ServerID            *uuid.UUID
+	AllowStandaloneSale bool
+	RelayOnly           bool
+	ServerName          *string
+	Pools               []NodePoolRef
 	// 以下取自所在服务器（心跳与主机信息是服务器级的）
 	AgentVersion    *string
 	Hostname        *string
@@ -339,7 +363,9 @@ type NodeRow struct {
 	RuntimeStateAt    *time.Time
 	RuntimeReasonNode *string
 	// Cert 是节点端报过的入站证书状态；nil = 节点端没报过（不用证书、旧节点端或还没心跳）
-	Cert             *NodeCertState
+	Cert *NodeCertState
+	// RealityTarget 是节点端报的 REALITY 目标站自测；nil = 没报（不是 REALITY、旧节点端或还没测完）
+	RealityTarget    *NodeRealityState
 	DeliveryDegraded bool
 	// OnlineUsers、OnlineIPs、TrafficBytes24h 来自 NodeLiveStats；没有数据为 0
 	OnlineUsers     int
@@ -359,6 +385,8 @@ type NodeRow struct {
 	Tags []string
 	// Traffic 是每周期流量上限与本周期用量
 	Traffic NodeTrafficLimit
+	// SpeedLimitKbps 是节点级限速（每个用户在该节点的速度上限，kbps），nil = 不限
+	SpeedLimitKbps *int
 	// RateSchedule 是时段倍率（按开始时刻升序），永不为 nil
 	RateSchedule []RateRangeInput
 	// RelayCount 是挂在这个节点下的中转条目数（含停用的）
@@ -404,4 +432,11 @@ func inventoryConflict(message string) error { return errs.Newf(errs.Conflict, m
 // inventoryInvalid 是单个字段的 422。
 func inventoryInvalid(field, message string) error {
 	return errs.Invalid(map[string]string{field: message})
+}
+
+// NodePoolRef 是节点所属的一个权限组（列表展示用）。
+type NodePoolRef struct {
+	ID     uuid.UUID
+	Name   string
+	Status string
 }

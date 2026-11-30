@@ -9,12 +9,12 @@ import (
 	"github.com/aegispanel/aegis/internal/module/subscription/model"
 )
 
-// LockDueExpiries 锁住一批已到期仍是 active 的订阅（current_period_end <= now），按到期时间、id 排；
+// LockDueExpiries 锁住一批已到期仍是 active 的订阅（current_period_end <= now；待激活的期末是占位，不算到期），按到期时间、id 排；
 // 别的事务锁着的跳过（SKIP LOCKED），下一轮再看。锁强度与 ForNoKeyUpdate 相同。
 func (r *Repo) LockDueExpiries(ctx context.Context, now time.Time, limit int) ([]model.Subscription, error) {
 	var out []model.Subscription
 	err := r.d.Conn(ctx).Raw(
-		`SELECT * FROM subscriptions WHERE status = 'active' AND current_period_end <= ? ORDER BY current_period_end, id LIMIT ? FOR NO KEY UPDATE SKIP LOCKED`,
+		`SELECT * FROM subscriptions WHERE status = 'active' AND current_period_end <= ? AND NOT activation_pending ORDER BY current_period_end, id LIMIT ? FOR NO KEY UPDATE SKIP LOCKED`,
 		now, limit,
 	).Scan(&out).Error
 	return out, mapErr(err)

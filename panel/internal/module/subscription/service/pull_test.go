@@ -96,6 +96,18 @@ func TestUserinfoOf(t *testing.T) {
 		t.Fatalf("无配额行: %+v", u2)
 	}
 
+	// 永久（一次性套餐的远期哨兵）不写 expire，也不在信息节点与导入页里显示年份
+	perm := repo.PullRow{PeriodEnd: time.Now().AddDate(100, 0, 0), Permanent: true}
+	if u := userinfoOf(perm); u.Expire != 0 {
+		t.Fatalf("永久套餐不该写 expire: %+v", u)
+	}
+	if !shownEnd(perm.PeriodEnd, perm.Permanent).IsZero() || expireText(perm.PeriodEnd, perm.Permanent, time.UTC) != "长期有效" {
+		t.Fatal("永久套餐应按长期有效显示")
+	}
+	if shownEnd(periodEnd, false).IsZero() || expireText(periodEnd, false, time.UTC) == "长期有效" {
+		t.Fatal("限时套餐照常显示到期日")
+	}
+
 	// 不限量的行：送的量不计入（Total 按 0 = 不限）
 	row3 := repo.PullRow{PeriodEnd: periodEnd, TrafficBonus: &bonus}
 	if u3 := userinfoOf(row3); u3.Total != 0 {

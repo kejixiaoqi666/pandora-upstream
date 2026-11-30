@@ -153,6 +153,14 @@ type createRenewalRequest struct {
 // createStackRequest 是 POST /me/subscriptions/:id/stack；price_id 为空取套餐当前在售价。
 type createStackRequest = createRenewalRequest
 
+// createNodeOrderRequest 是 POST /me/node-orders：price_id 是节点商品的价格档；
+// subscription_id 选填，是节点放进哪一份（不填取到期最晚的那份合格的；续费沿用原来那份）。
+type createNodeOrderRequest struct {
+	PriceID        string `json:"price_id"`
+	SubscriptionID string `json:"subscription_id"`
+	checkoutReq
+}
+
 // createTopupRequest 是 POST /me/topups：金额是分。
 type createTopupRequest struct {
 	Amount int64 `json:"amount"`
@@ -241,6 +249,8 @@ func topupReply(t service.TopupCreated) (idemsvc.Response, error) {
 // quoteRequest 是 POST /me/checkout/quote。
 type quoteRequest struct {
 	Action         string `json:"action"`
+	NodeProductID  string `json:"node_product_id"`
+	BoostBytes     *int64 `json:"boost_bytes"`
 	SubscriptionID string `json:"subscription_id"`
 	PlanID         string `json:"plan_id"`
 	CouponCode     string `json:"coupon_code"`
@@ -271,13 +281,19 @@ type creditDetailResponse struct {
 	TrafficLeft  int64 `json:"traffic_left"`
 	TrafficTotal int64 `json:"traffic_total"`
 	RatioPPM     int64 `json:"ratio_ppm"`
+	// Estimated 为真：本期付费合计是按在售价估的（迁入的套餐），不是实付
+	Estimated bool `json:"estimated"`
+	// Worth 是估算时按比例算出的抵扣（封顶前），非估算为 0；实际抵的是报价的 credit
+	Worth int64 `json:"worth"`
 }
 
 // quoteRowResponse 是一条报价：subtotal − discount − credit = total（不低于 0）。
 type quoteRowResponse struct {
 	SubscriptionID *string               `json:"subscription_id"`
 	PlanID         *string               `json:"plan_id"`
+	NodeProductID  *string               `json:"node_product_id"`
 	PriceID        *string               `json:"price_id"`
+	BoostBytes     *int64                `json:"boost_bytes"`
 	Interval       string                `json:"interval"`
 	IntervalCount  int                   `json:"interval_count"`
 	ValidityDays   *int                  `json:"validity_days"`
@@ -287,13 +303,15 @@ type quoteRowResponse struct {
 	CouponError    *string               `json:"coupon_error"`
 	Credit         int64                 `json:"credit"`
 	CreditDetail   *creditDetailResponse `json:"credit_detail"`
-	Total          int64                 `json:"total"`
-	Refund         int64                 `json:"refund"`
-	WithBalance    balanceSplitResponse  `json:"with_balance"`
-	WithoutBalance balanceSplitResponse  `json:"without_balance"`
-	PeriodStart    *time.Time            `json:"period_start"`
-	PeriodEnd      *time.Time            `json:"period_end"`
-	PreviousEnd    *time.Time            `json:"previous_end"`
+	// ExtendDays 抵扣超出新价的部分折成的天数，已含在 period_end 里；没有时为 0
+	ExtendDays     int                  `json:"extend_days"`
+	Total          int64                `json:"total"`
+	Refund         int64                `json:"refund"`
+	WithBalance    balanceSplitResponse `json:"with_balance"`
+	WithoutBalance balanceSplitResponse `json:"without_balance"`
+	PeriodStart    *time.Time           `json:"period_start"`
+	PeriodEnd      *time.Time           `json:"period_end"`
+	PreviousEnd    *time.Time           `json:"previous_end"`
 }
 
 // quoteResponse 是报价响应。
@@ -328,7 +346,9 @@ func quoteFrom(q service.QuoteResult) (quoteResponse, error) {
 		row := quoteRowResponse{
 			SubscriptionID: idStr(r.SubscriptionID),
 			PlanID:         idStr(r.PlanID),
+			NodeProductID:  idStr(r.NodeProductID),
 			PriceID:        idStr(r.PriceID),
+			BoostBytes:     r.BoostBytes,
 			Interval:       r.Interval,
 			IntervalCount:  r.IntervalCount,
 			ValidityDays:   r.ValidityDays,
@@ -336,6 +356,7 @@ func quoteFrom(q service.QuoteResult) (quoteResponse, error) {
 			Discount:       cc.of(r.Discount),
 			CouponError:    r.CouponError,
 			Credit:         cc.of(r.Credit),
+			ExtendDays:     r.ExtendDays,
 			Total:          cc.of(r.Total),
 			Refund:         cc.of(r.Refund),
 			WithBalance:    balanceSplitFrom(&cc, r.WithBalance),
@@ -355,6 +376,8 @@ func quoteFrom(q service.QuoteResult) (quoteResponse, error) {
 				TrafficLeft:  d.TrafficLeft,
 				TrafficTotal: d.TrafficTotal,
 				RatioPPM:     d.RatioPPM,
+				Estimated:    d.Estimated,
+				Worth:        cc.of(d.Worth),
 			}
 		}
 		out.Quotes = append(out.Quotes, row)
@@ -411,6 +434,18 @@ type payResponse struct {
 	Amount      int64             `json:"amount"`    // 这次要付的总额（含手续费），分
 	Surcharge   int64             `json:"surcharge"` // amount 里包含的支付手续费，分
 	Reused      bool              `json:"reused"`
+	// Display 只在链上 USDT 一类要在页内显示付款信息的渠道上有（收款地址、数量、链、到期）
+	Display *payDisplay `json:"display,omitempty"`
+}
+
+// payDisplay 是页内显示的链上付款信息；amount 是币的数量，字符串原样，别当浮点处理。
+type payDisplay struct {
+	Address   string     `json:"address"`
+	Amount    string     `json:"amount"`
+	Token     string     `json:"token"`
+	Network   string     `json:"network"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Expired   bool       `json:"expired"`
 }
 
 func payFrom(r paymentsvc.IntentResult) (payResponse, error) {
@@ -427,6 +462,14 @@ func payFrom(r paymentsvc.IntentResult) (payResponse, error) {
 		Amount:      cc.of(r.Amount),
 		Surcharge:   cc.of(r.Surcharge),
 		Reused:      r.Reused,
+	}
+	if d := r.Display; d != nil {
+		pd := payDisplay{Address: d.Address, Amount: d.Amount, Token: d.Token, Network: d.Network, Expired: d.Expired}
+		if !d.ExpiresAt.IsZero() {
+			exp := d.ExpiresAt
+			pd.ExpiresAt = &exp
+		}
+		out.Display = &pd
 	}
 	return out, cc.err
 }

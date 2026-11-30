@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// NotifyCandidateRow 是到期/过期类通知扫描的一行。
+// NotifyCandidateRow 是到期/过期类通知扫描的一行。分销订阅不进任何通知扫描：通知会发到分销商邮箱、带着站点名，客户也看不到。
 type NotifyCandidateRow struct {
 	SubscriptionID uuid.UUID `gorm:"column:subscription_id"`
 	UserID         uuid.UUID `gorm:"column:user_id"`
@@ -32,6 +32,7 @@ func (r *Repo) ExpiringForNotify(ctx context.Context, after, until time.Time) ([
 		SELECT s.id AS subscription_id, s.user_id, s.plan_id, s.current_period_end AS period_end
 		  FROM subscriptions s
 		 WHERE s.status = 'active'
+		   AND NOT s.reseller
 		   AND s.current_period_end > ?
 		   AND s.current_period_end <= ?
 		 ORDER BY s.current_period_end, s.id`, after, until).Scan(&out).Error
@@ -52,12 +53,13 @@ func (r *Repo) ExpiredForNotify(ctx context.Context, endedAfter, endedUntil time
 		SELECT s.id AS subscription_id, s.user_id, s.plan_id, s.current_period_end AS period_end
 		  FROM subscriptions s
 		 WHERE s.status = 'expired'
+		   AND NOT s.reseller
 		   AND s.renewal_closed_at IS NULL
 		   AND s.current_period_end > ?
 		   AND s.current_period_end <= ?
 		   AND (? = false OR NOT EXISTS (
 		         SELECT 1 FROM subscriptions o
-		          WHERE o.user_id = s.user_id AND o.id <> s.id
+		          WHERE o.user_id = s.user_id AND o.id <> s.id AND NOT o.reseller
 		            AND o.status = 'active' AND o.current_period_end > ?))
 		 ORDER BY s.current_period_end, s.id`, endedAfter, endedUntil, onlyWithoutLive, now).Scan(&out).Error
 	if err != nil {
@@ -80,6 +82,7 @@ func (r *Repo) QuotaUsageForNotify(ctx context.Context, now time.Time, minPercen
 			  FROM quota_balances q
 			  JOIN subscriptions s ON s.id = q.subscription_id
 			 WHERE s.status = 'active'
+			   AND NOT s.reseller
 			   AND s.current_period_end > ?
 			   AND q.metric = 'traffic.bytes'
 			   AND q.limit_value > 0

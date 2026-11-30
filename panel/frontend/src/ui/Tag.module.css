@@ -12,6 +12,21 @@
   white-space: nowrap;
 }
 
+/* 状态标签前的小圆点（样稿 v5 .pill）：直径 --tag-dot，门户为 0 不画；
+   右边距减掉 gap，0 时正好抵消、不留空 */
+.ok::before,
+.warn::before,
+.danger::before,
+.info::before {
+  content: '';
+  flex: none;
+  width: var(--tag-dot);
+  height: var(--tag-dot);
+  margin-right: calc(var(--tag-dot) - var(--space-4));
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .ok {
   background: var(--ok-soft);
   color: var(--ok);
@@ -56,10 +71,10 @@
 .count {
   display: inline-grid;
   place-items: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
   background: var(--brand);
   color: var(--on-brand);
   font-size: var(--fs-micro);

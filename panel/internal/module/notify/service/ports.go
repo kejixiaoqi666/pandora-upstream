@@ -9,6 +9,7 @@ import (
 	"github.com/aegispanel/aegis/internal/module/notify/model"
 	"github.com/aegispanel/aegis/internal/module/notify/repo"
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
+	paymentsvc "github.com/aegispanel/aegis/internal/module/payment/service"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/google/uuid"
@@ -25,7 +26,7 @@ type Directory interface {
 	// ListGroups 列出全部用户组。
 	ListGroups(ctx context.Context) ([]identitysvc.Group, error)
 	// BulkRecipients 按后台批量筛选条件取收件人（与预览、导出同一套条件）；total 为命中人数，total 为 0 或超过 max 时不返回名单。
-	BulkRecipients(ctx context.Context, f identitysvc.BulkFilter, max int) ([]identitysvc.BulkRecipient, int64, error)
+	BulkRecipients(ctx context.Context, f identitysvc.UserFilter, max int) ([]identitysvc.BulkRecipient, int64, error)
 	// ActiveUserGroups 批量取 active 账号所在的用户组，键只含 active 账号；bot 只用它判断账号是否 active。
 	ActiveUserGroups(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]*uuid.UUID, error)
 }
@@ -58,12 +59,21 @@ type Orders interface {
 	PaidForNotify(ctx context.Context, afterAt time.Time, afterID uuid.UUID, limit int) ([]ordersvc.PaidNotice, error)
 }
 
+// Payments 是 notify 读迟到付款的端口（payment 实现）：扫描给已自动转入余额的迟到付款补写通知。
+type Payments interface {
+	LateAppliedForNotify(ctx context.Context, afterAt time.Time, afterID uuid.UUID, limit int) ([]paymentsvc.LateAppliedNotice, error)
+}
+
 var (
 	_ Directory     = (*identitysvc.Service)(nil)
 	_ Plans         = (*catalogsvc.Service)(nil)
 	_ Subscriptions = (*subsvc.Service)(nil)
 	_ Orders        = (*ordersvc.Service)(nil)
+	_ Payments      = (*paymentsvc.Service)(nil)
 )
+
+// UsePayments 只在启动装配时调用（不并发安全）。
+func (s *Service) UsePayments(p Payments) { s.payments = p }
 
 // UseOrders 只在启动装配时调用（不并发安全）。
 func (s *Service) UseOrders(o Orders) { s.orders = o }
@@ -92,8 +102,11 @@ func (s *Service) MissingPorts() []string {
 	if s.orders == nil {
 		out = append(out, "Orders")
 	}
+	if s.payments == nil {
+		out = append(out, "Payments")
+	}
 	if s.events == nil {
-		out = append(out, "PluginEvents")
+		out = append(out, "WebhookEvents")
 	}
 	if s.rt == nil {
 		out = append(out, "Realtime")

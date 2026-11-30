@@ -38,7 +38,7 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 		return 0, err
 	}
 
-	hasPatch := in.Set.PoolID.Set ||
+	hasPatch := in.Set.PoolIDs != nil ||
 		in.Set.TrafficRate != nil ||
 		in.Set.Tags != nil ||
 		in.Set.TrafficLimitBytes.Set ||
@@ -56,7 +56,7 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 
 	tmpl := NodePatch{
 		RowVersion:          1,
-		PoolID:              in.Set.PoolID,
+		PoolIDs:             in.Set.PoolIDs,
 		TrafficRate:         in.Set.TrafficRate,
 		Tags:                in.Set.Tags,
 		TrafficLimitBytes:   in.Set.TrafficLimitBytes,
@@ -70,8 +70,8 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 	}
 
 	var fields []string
-	if in.Set.PoolID.Set {
-		fields = append(fields, "pool_id")
+	if in.Set.PoolIDs != nil {
+		fields = append(fields, "pool_ids")
 	}
 	if in.Set.TrafficRate != nil {
 		fields = append(fields, "traffic_rate")

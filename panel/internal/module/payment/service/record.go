@@ -186,6 +186,18 @@ func (s *Service) recordPaymentTx(ctx context.Context, in recordInput, hook reco
 	}
 
 	if in.EventType != "payment.succeeded" {
+		if in.EventType == "payment.refunded" {
+			closed, err := s.closeLateOnRefundEvent(ctx, in, evID)
+			if err != nil {
+				return RecordResult{}, err
+			}
+			if closed {
+				if _, err := s.repo.FinishEvent(ctx, evID, eventProcessed, nil); err != nil {
+					return RecordResult{}, err
+				}
+				return RecordResult{Processed: true}, nil
+			}
+		}
 		if _, err := s.repo.FinishEvent(ctx, evID, eventIgnored, nil); err != nil {
 			return RecordResult{}, err
 		}
@@ -431,8 +443,22 @@ func (s *Service) afterSettleQuarantine(ctx context.Context, evID uuid.UUID, in 
 	if in.Offline != nil {
 		return RecordResult{}, errs.Newf(errs.Conflict, "该订单当前状态不可支付")
 	}
-	res, _, err := s.quarantine(ctx, evID, in, npe, haveIntent, intent, orderID, userID, orderNo, paymentID, surcharge)
-	return res, err
+	res, late, err := s.quarantine(ctx, evID, in, npe, haveIntent, intent, orderID, userID, orderNo, paymentID, surcharge)
+	if err != nil {
+		return res, err
+	}
+	// 订单取消或超时后才到的款：同一事务里由系统直接转入用户余额（用户 2026-11-10 定），不等人工。
+	// 注销账号时取消的单不转（npe.Manual），仍留在挂账等后台处理。案是本事务刚插的，别人看不见，不用再锁。
+	if npe.Kind == CaseReleasedOrder && !npe.Manual {
+		actx := systemActorCtx(ctx)
+		if _, err := s.applyLateCase(actx, late, releasedApplyReason); err != nil {
+			return RecordResult{}, err
+		}
+		if err := s.repurchaseLate(actx, late); err != nil {
+			return RecordResult{}, err
+		}
+	}
+	return res, nil
 }
 
 // quarantine 记挂账：late_payment_suspense 分录、挂账案（suspense）、意图标成功、事件处理完、审计 payment.quarantined。返回新建的挂账案。
@@ -516,6 +542,9 @@ func (s *Service) quarantine(ctx context.Context, evID uuid.UUID, in recordInput
 // markIntentSucceeded 把付款对应的意图转成 succeeded。意图是读时的快照、没加锁，这期间可能已被「换个方式付」作废：
 // 钱已经结算或挂账，意图状态只是记录，所以更新不到时记日志、不让整笔入账回滚（回滚了渠道重推也一样）。
 func (s *Service) markIntentSucceeded(ctx context.Context, intent model.Intent) error {
+	if !CanTransition(IntentRequiresAction, IntentSucceeded) {
+		return errors.New("payment: 意图状态机不允许 requires_action -> succeeded")
+	}
 	ok, err := s.repo.SetIntentStatus(ctx, intent.ID, string(IntentRequiresAction), string(IntentSucceeded))
 	if err != nil {
 		return err

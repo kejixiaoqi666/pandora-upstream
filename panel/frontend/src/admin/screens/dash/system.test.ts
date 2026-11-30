@@ -215,3 +215,78 @@ describe('修订 R52：down / unknown 时 metrics 字段可缺', () => {
     expect(systemView(parsed.data!).rows.find((r) => r.key === 'postgres')?.metric).toBe('1 ms · —/— 连接')
   })
 })
+
+describe('node_access 行', () => {
+  it('有问题时算 attention、指标写台数；没问题时全部正常', () => {
+    const bad: SystemStatus = {
+      ...STATUS_BASE,
+      components: [{ key: 'node_access', state: 'warn', metrics: { stale: 1, lossy: 2 }, message: '节点访问留证需要关注（很久没上报：甲机）' }],
+    }
+    const row = systemView(bad).rows.find((r) => r.key === 'node_access')
+    expect(row).toMatchObject({ name: '节点访问留证', tone: 'warn', attention: true, metric: '3 台需关注' })
+    const ok: SystemStatus = { ...STATUS_BASE, components: [{ key: 'node_access', state: 'ok', metrics: { stale: 0, lossy: 0 } }] }
+    expect(systemView(ok).rows.find((r) => r.key === 'node_access')).toMatchObject({ tone: 'ok', attention: false, metric: '全部正常' })
+  })
+})
+
+describe('任务队列、通知等待、域名解析（11-10 系统健康补缺）', () => {
+  const row = (components: SystemStatus['components'], key: string) => systemView({ ...STATUS_BASE, components }).rows.find((r) => r.key === key)
+
+  it('任务队列：没有 worker 直说；积压与最老等待（满一分钟才写）', () => {
+    expect(row([{ key: 'task_queues', state: 'down', metrics: { workers: 0, pending: 9 }, message: '没有在运行的 worker' }], 'task_queues')).toMatchObject({
+      name: '任务队列',
+      tone: 'bad',
+      why: '没有在运行的 worker',
+      metric: '没有 worker',
+    })
+    expect(row([{ key: 'task_queues', state: 'ok', metrics: { workers: 1, pending: 3, oldest_wait_seconds: 59 } }], 'task_queues')?.metric).toBe('3 积压')
+    expect(row([{ key: 'task_queues', state: 'warn', metrics: { workers: 1, pending: 40, oldest_wait_seconds: 400 } }], 'task_queues')?.metric).toBe('40 积压 · 最老 6 分钟')
+  })
+
+  it('邮件：有排队写最老等待，没排队写送达 p95，都没有只写排队', () => {
+    expect(row([{ key: 'mail', state: 'warn', metrics: { queued: 5, oldest_wait_minutes: 31, sent_p95_seconds: 8 } }], 'mail')?.metric).toBe('5 排队 · 最老 31 分钟')
+    expect(row([{ key: 'mail', state: 'ok', metrics: { queued: 0, oldest_wait_minutes: null, sent_p95_seconds: 8 } }], 'mail')?.metric).toBe('0 排队 · p95 8 秒')
+    expect(row([{ key: 'telegram', state: 'ok', metrics: { queued: 0, oldest_wait_minutes: 0, sent_p95_seconds: 150 } }], 'telegram')?.metric).toBe('0 排队 · p95 3 分钟')
+    expect(row([{ key: 'telegram', state: 'ok', metrics: { queued: 2, oldest_wait_minutes: null, sent_p95_seconds: null } }], 'telegram')?.metric).toBe('2 排队')
+  })
+
+  it('schema：任务队列、逐域名解析、通知的 null 都放行；域名行缺字段拒绝', () => {
+    const ok = {
+      ...STATUS_BASE,
+      components: [
+        { key: 'task_queues', state: 'ok', metrics: { workers: 1, pending: 0, active: 0, retry: 0, archived: 0, failed_today: 0, oldest_wait_seconds: 0 } },
+        {
+          key: 'mail',
+          state: 'ok',
+          metrics: { queued: 0, retrying: 0, failed_total: 0, failed_24h: 0, sent_24h: 0, oldest_wait_minutes: null, sent_p50_seconds: null, sent_p95_seconds: null },
+        },
+        {
+          key: 'tls_certs',
+          state: 'down',
+          metrics: { domains: 1, hosts: [{ host: 'a.example.test', addresses: [], days_left: null, error: '解析不到' }] },
+          message: '域名解析不到：a.example.test',
+        },
+      ],
+    }
+    const parsed = systemStatusSchema.safeParse(ok)
+    expect(parsed.success).toBe(true)
+    const bad = { ...STATUS_BASE, components: [{ key: 'tls_certs', state: 'ok', metrics: { hosts: [{ host: 'a.example.test' }] } }] }
+    expect(systemStatusSchema.safeParse(bad).success).toBe(false)
+    if (parsed.success) {
+      expect(row(parsed.data.components, 'tls_certs')).toMatchObject({ name: '域名与证书', tone: 'bad', why: '域名解析不到：a.example.test' })
+    }
+  })
+})
+
+describe('geo_db 行', () => {
+  it('库太旧时 attention，指标写最旧天数；没加载任何库时状态未知', () => {
+    const dbs = [{ name: 'ip2region IPv4 库', built_on: '2026-07-01', days_old: 133 }]
+    const old: SystemStatus = {
+      ...STATUS_BASE,
+      components: [{ key: 'geo_db', state: 'warn', metrics: { oldest_days: 133, dbs }, message: 'IP 库超过 90 天没更新：ip2region IPv4 库（133 天）' }],
+    }
+    expect(systemView(old).rows.find((r) => r.key === 'geo_db')).toMatchObject({ name: 'IP 归属地库', tone: 'warn', attention: true, metric: '最旧 133 天' })
+    const none: SystemStatus = { ...STATUS_BASE, components: [{ key: 'geo_db', state: 'unknown', metrics: {}, message: '没有加载任何 IP 库，归属地留空' }] }
+    expect(systemView(none).rows.find((r) => r.key === 'geo_db')).toMatchObject({ metric: '—' })
+  })
+})

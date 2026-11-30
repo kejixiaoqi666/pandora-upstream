@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
+import { minifySync } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { mockApi } from './dev/mock-api.ts'
 
@@ -22,8 +23,8 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 // ---------------------------------------------------------------------------
 // 主题引导脚本：首帧前写好 <html data-theme>，否则深色用户每次打开都闪白。
-// CSP 禁止内联脚本，Vite 又只打包 module 脚本，所以由这个插件把它原样作为
-// 经典脚本输出到 assets/，文件名带内容哈希（webapp 对 assets/ 下发 immutable 缓存），
+// CSP 禁止内联脚本，Vite 又只打包 module 脚本，所以由这个插件把它压缩后作为
+// 经典脚本输出到 assets/，文件名带源码的内容哈希（webapp 对 assets/ 下发 immutable 缓存），
 // 并紧跟 <meta charset> 之后注入 <script src>。
 // ---------------------------------------------------------------------------
 const themeBootSource = readFileSync(here('./src/core/theme-boot.js'), 'utf8')
@@ -42,7 +43,10 @@ function themeBoot(): Plugin {
       })
     },
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: themeBootFileName, source: themeBootSource })
+      // 产物里压缩（源码注释占了大半，首屏关键路径上每个字节都算）；开发期照原样下发
+      const { code, errors } = minifySync('theme-boot.js', themeBootSource, {})
+      if (errors.length > 0) throw new Error(`theme-boot.js failed to minify: ${errors.map((e) => e.message).join('; ')}`)
+      this.emitFile({ type: 'asset', fileName: themeBootFileName, source: code })
     },
     transformIndexHtml: {
       order: 'post',
@@ -61,12 +65,9 @@ function themeBoot(): Plugin {
 // 开发期后端：设了 PANDORA_API（如 http://127.0.0.1:8081）就把 /v1 代理过去，
 // 否则挂 dev/mock-api.ts 的假后端（只在 serve 时加入插件列表，构建产物里没有它）。
 // ---------------------------------------------------------------------------
-const define = { __APP_RELEASE__: JSON.stringify(process.env.PANDORA_RELEASE || 'dev') }
-
 export default defineConfig(({ mode, command }) => {
   if (mode === 'test') {
     return {
-      define,
       plugins: [react()],
       test: {
         root: here('.'),
@@ -87,7 +88,6 @@ export default defineConfig(({ mode, command }) => {
     // 后台挂在 nginx 高熵前缀后面，入口与资源一律相对引用
     base: './',
     publicDir: false,
-    define,
     plugins: [react(), themeBoot(), ...(command === 'serve' && isApp(entry) && !apiTarget ? [mockApi(entry)] : [])],
     server: apiTarget ? { proxy: { '/v1': { target: apiTarget, changeOrigin: true } } } : undefined,
     build: {

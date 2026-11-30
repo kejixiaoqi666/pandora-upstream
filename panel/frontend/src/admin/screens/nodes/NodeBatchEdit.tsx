@@ -1,9 +1,10 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, Checkbox, Input, Modal, Select, useToast } from '../../../ui'
+import { Button, Checkbox, Input, Modal, useToast } from '../../../ui'
 import { batchEditBody } from './logic'
 import css from './nodes.module.css'
+import { PoolPicker } from './PoolPicker'
 import { useFailure, useIntentKey, useInvalidateNodes, usePools } from './queries'
 import { RateScheduleEditor } from './RateScheduleEditor'
 import { okUpdated, type NodeRow, type RateRange } from './schemas'
@@ -36,7 +37,7 @@ export function NodeBatchEdit({
   const [editSchedule, setEditSchedule] = useState(false)
 
   // 字段草稿值
-  const [poolId, setPoolId] = useState<string>('')
+  const [poolIds, setPoolIds] = useState<string[]>([])
   const [trafficRate, setTrafficRate] = useState<string>('1.00')
   const [tagsText, setTagsText] = useState<string>('')
   const [limitGiB, setLimitGiB] = useState<string>('')
@@ -58,7 +59,7 @@ export function NodeBatchEdit({
     setEditLimit(false)
     setEditResetDay(false)
     setEditSchedule(false)
-    setPoolId('')
+    setPoolIds([])
     setTrafficRate('1.00')
     setTagsText('')
     setLimitGiB('')
@@ -105,7 +106,7 @@ export function NodeBatchEdit({
     const set: Record<string, unknown> = {}
 
     if (editPool) {
-      set.pool_id = poolId === '' ? null : poolId
+      set.pool_ids = poolIds
     }
 
     if (editRate) {
@@ -171,11 +172,6 @@ export function NodeBatchEdit({
     mutateBatch.mutate(body)
   }
 
-  const poolOptions = [
-    ...(pools.data ?? []).map((p) => ({ value: p.id, label: p.name })),
-    { value: '', label: '不划入节点池' },
-  ]
-
   return (
     <Modal
       open={open}
@@ -202,24 +198,23 @@ export function NodeBatchEdit({
       }
     >
       <div className={css.batchForm}>
-        {/* 节点池 */}
+        {/* 权限组 */}
         <div className={css.batchItem}>
           <div className={css.batchCheck}>
             <Checkbox
-              label="节点池"
+              label="权限组"
               checked={editPool}
               disabled={mutateBatch.isPending}
               onChange={(e) => setEditPool(e.target.checked)}
             />
           </div>
           <div className={css.batchField}>
-            <Select
-              options={poolOptions}
-              value={poolId}
-              aria-label="节点池"
+            <PoolPicker
+              pools={pools.data ?? []}
+              value={poolIds}
               disabled={!editPool || mutateBatch.isPending}
-              onChange={(e) => setPoolId(e.target.value)}
-              hint="在役节点必须属于一个池"
+              onChange={setPoolIds}
+              hint="整体替换所选节点的权限组（可多选）；在役节点至少要留一个"
             />
           </div>
         </div>

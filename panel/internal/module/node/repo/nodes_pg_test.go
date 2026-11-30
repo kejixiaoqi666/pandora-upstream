@@ -51,6 +51,35 @@ func inventoryTestNode(serverID uuid.UUID, name string, port int, l4 string) *mo
 	}
 }
 
+func TestNodeNameTaken(t *testing.T) {
+	d := testkit.DB(t)
+	ctx := testkit.TxCtx(t, d)
+	r := New(d)
+	tag := inventoryTestTag(t)
+
+	srv := model.Server{Name: "repo-nt-" + tag, CapacityNodes: 8}
+	if err := r.InsertServer(ctx, &srv); err != nil {
+		t.Fatal(err)
+	}
+	n := inventoryTestNode(srv.ID, "taken-"+tag, 23101, "tcp")
+	if err := r.InsertNode(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"taken-" + tag: true, "Taken-" + tag: false, "free-" + tag: false} {
+		got, err := r.NodeNameTaken(ctx, name)
+		if err != nil || got != want {
+			t.Fatalf("NodeNameTaken(%q) = %v, %v，期望 %v", name, got, err, want)
+		}
+	}
+	if err := r.d.Conn(ctx).Exec(
+		`UPDATE nodes SET serving_status = 'retired', retired_at = now(), deleted_at = now() WHERE id = ?`, n.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.NodeNameTaken(ctx, n.Name); err != nil || got {
+		t.Fatalf("已删除的节点不占名字：%v, %v", got, err)
+	}
+}
+
 func TestInventoryErrTranslation(t *testing.T) {
 	d := testkit.DB(t)
 	ctx := testkit.TxCtx(t, d)

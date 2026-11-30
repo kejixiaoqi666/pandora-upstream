@@ -80,10 +80,12 @@ type EffectiveRoute struct {
 	Source   RoutingSource
 }
 
+// routingOutboundTypes 只放节点端（pdnd/outbound 的注册表）真能拨出去的类型：socks 即 SOCKS5，
+// http 带 settings 里的 tls 即 HTTPS 代理。放行节点端不认识的类型，面板能存、节点却会因「不支持的出站类型」
+// 把整份配置当坏版本；加新类型时节点端先实现并注册，再改这张表与前端 OUTBOUND_TYPES。
 var routingOutboundTypes = map[string]bool{
 	"direct": true, "block": true,
-	"socks": true, "http": true, "shadowsocks": true, "vmess": true, "vless": true, "trojan": true,
-	"hysteria": true, "hysteria2": true, "tuic": true, "anytls": true, "shadowtls": true, "wireguard": true,
+	"socks": true, "http": true, "shadowsocks": true,
 }
 
 // routingLayer 是一个范围的出站与启用中的规则（已按存储顺序排好）。
@@ -327,7 +329,7 @@ func validateRoutingInput(in *RoutingInput) (map[string]bool, error) {
 			return nil, errs.Invalid(map[string]string{"outbounds": fmt.Sprintf("第 %d 条出站的 tag 为 1 到 64 个字符", i+1)})
 		}
 		if !routingOutboundTypes[o.Type] {
-			return nil, errs.Invalid(map[string]string{"outbounds": fmt.Sprintf("第 %d 条出站的类型不支持：%s", i+1, o.Type)})
+			return nil, errs.Invalid(map[string]string{"outbounds": fmt.Sprintf("第 %d 条出站的类型不支持：%s（节点端只支持 socks、http、shadowsocks）", i+1, o.Type)})
 		}
 		low := strings.ToLower(o.Tag)
 		if low == "direct" || low == "block" {

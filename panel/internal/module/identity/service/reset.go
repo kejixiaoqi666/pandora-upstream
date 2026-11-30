@@ -64,6 +64,7 @@ func (s *Service) StartPasswordReset(ctx context.Context, email, captchaToken st
 		if err != nil {
 			return err
 		}
+		// 没注册、停用、管理员（只能 pandora admin reset-password）：不写码不发信，对外与发出时一样
 		if !found || u.Status != StatusActive {
 			return nil
 		}

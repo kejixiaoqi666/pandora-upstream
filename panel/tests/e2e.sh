@@ -53,7 +53,6 @@ PASSWORD="Xxxx!E2e2026x"
 AH=""
 MAIL_ORIG=""
 MAIL_TOUCHED=0
-E2E_PLAN_ID=""; E2E_PLAN_RV=""
 EPAY_CODE="e2epay${STAMP}"
 EPAY_KEY="E2E_KEY_$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 EPAY_PID="m${STAMP}"
@@ -83,9 +82,9 @@ PY
 
 set_email_verification() {
   local body c
+  # 退出时恢复可能隔了很久，访问令牌会过期，先重新登录取新令牌
+  admin_login || return 1
   body=$(mail_settings_body "$1") || return 1
-  # 改邮件设置要近期重新验证（RecentReauth）；退出时恢复可能隔了很久，每次都重新验证
-  admin_reauth || return 1
   MAIL_TOUCHED=1
   c=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${ADM}/v1/settings/mail" \
         -H "$AH" -H 'Content-Type: application/json' -d "$body")
@@ -98,12 +97,6 @@ cleanup() {
   if [ "$MAIL_TOUCHED" = 1 ]; then
     if set_email_verification orig; then MAIL_TOUCHED=0
     else echo '  [恢复失败] 邮件设置没能写回原值' >&2; status=1; fi
-  fi
-  if [ -n "$E2E_PLAN_ID" ] && [ -n "$E2E_PLAN_RV" ]; then
-    c=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${ADM}/v1/plans/${E2E_PLAN_ID}/archive" \
-          -H "$AH" -H 'Content-Type: application/json' -H "Idempotency-Key: e2e-plan-archive-${STAMP}" \
-          -d "{\"expected_row_version\":${E2E_PLAN_RV}}")
-    [ "$c" = "200" ] || { echo "  [恢复失败] 套餐 ${E2E_PLAN_ID} 没能归档（HTTP ${c}）" >&2; status=1; }
   fi
   exit "$status"
 }
@@ -134,13 +127,6 @@ admin_login() {
   atok=$(echo "$ra" | jqr "['access_token']")
   [ -n "$atok" ] || return 1
   AH="Authorization: Bearer ${atok}"
-}
-
-admin_reauth() {
-  local body tok
-  body=$(json -X POST "$ADM/v1/auth/reauth" -H "$AH" -d "{\"password\":\"$ADMIN_PASS\"}")
-  tok=$(echo "$body" | jqr "['access_token']")
-  [ -n "$tok" ] && AH="Authorization: Bearer ${tok}"
 }
 
 #-------------------------------------------------------------------------------
@@ -214,8 +200,8 @@ if set_email_verification true; then
   wrongcode=${rw##*$'\n'}
   rwbody=${rw%$'\n'*}
   errcode=$(echo "$rwbody" | jqr "['error']['code']" 2>/dev/null || true)
-  [ "$wrongcode" = "403" ] && [ "$errcode" = "forbidden" ] \
-    && ok "错误验证码被拒（403 forbidden）" || bad "错误验证码返回 ${wrongcode}: ${rwbody}"
+  [ "$wrongcode" = "422" ] && [ "$errcode" = "validation_failed" ] \
+    && ok "错误验证码被拒（422 validation_failed）" || bad "错误验证码返回 ${wrongcode}: ${rwbody}"
 
   rvc=$(curl -sS -w '\n%{http_code}' -X POST "$PUB/v1/auth/register/complete" \
     -H 'Content-Type: application/json' \
@@ -236,7 +222,7 @@ badlogin=$(code -X POST "$PUB/v1/auth/login" -d "{\"email\":\"${EMAIL}\",\"passw
 [ "$badlogin" = "401" ] && ok "错误口令返回 401" || bad "错误口令返回 ${badlogin}"
 
 nouser=$(code -X POST "$PUB/v1/auth/login" -d '{"email":"ghost-user@example.test","password":"wrong-password-here"}')
-[ "$nouser" = "401" ] && ok "不存在账号同样返回 401" || bad "不存在账号返回 ${nouser}"
+[ "$nouser" = "401" ] && ok "不存在账号同样返回 401（IAM-006）" || bad "不存在账号返回 ${nouser}"
 
 r3=$(json -X POST "$PUB/v1/auth/login" -d "{\"email\":\"${EMAIL}\",\"password\":\"${PASSWORD}\"}")
 TOKEN=$(echo "$r3" | jqr "['access_token']")
@@ -287,7 +273,6 @@ sec "3. 套餐目录（自建可服务节点 + authoring）"
 #-------------------------------------------------------------------------------
 # e2e job 无节点端：API 建池/服务器/节点后 SQL 标 ready 与 serving active。
 PLAN_TAG="e2e-${STAMP}"
-admin_reauth || true
 
 schemas=$(curl -sS "$ADM/v1/node-protocol-schemas" -H "$AH")
 CIPHER=$(echo "$schemas" | python3 -c '
@@ -313,7 +298,7 @@ SERVER_ID=$(echo "$rs" | jqr "['id']")
 
 rn=$(curl -sS -X POST "$ADM/v1/nodes" -H "$AH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: e2e-node-${STAMP}" \
-  -d "{\"name\":\"e2e-${STAMP}-n1\",\"server_id\":\"${SERVER_ID}\",\"pool_id\":\"${POOL_ID}\",\"node_type\":\"shadowsocks\",\"server_host\":\"e2e-${STAMP}.example.test\",\"server_port\":22101,\"traffic_rate\":1,\"display_name\":\"E2E Line ${STAMP}\",\"protocol_config\":{\"cipher\":\"${CIPHER}\"}}")
+  -d "{\"name\":\"e2e-${STAMP}-n1\",\"server_id\":\"${SERVER_ID}\",\"pool_ids\":[\"${POOL_ID}\"],\"node_type\":\"shadowsocks\",\"server_host\":\"e2e-${STAMP}.example.test\",\"server_port\":22101,\"traffic_rate\":1,\"display_name\":\"E2E Line ${STAMP}\",\"protocol_config\":{\"cipher\":\"${CIPHER}\"}}")
 NODE_ID=$(echo "$rn" | jqr "['id']")
 [ -n "$NODE_ID" ] && ok "节点已创建" || { bad "建节点失败: $rn"; exit 1; }
 
@@ -321,28 +306,19 @@ db "UPDATE servers SET status = 'ready', last_heartbeat_at = now() WHERE id = '$
 db "UPDATE nodes SET serving_status = 'active' WHERE id = '${NODE_ID}'" >/dev/null
 ok "夹具节点标为可服务（SQL：无节点端）"
 
-admin_reauth || true
+# 建套餐时带 publish：一步建成并发布上架（单独的版本发布接口 2026-11-29 随详情页一次保存去掉）
 rp=$(curl -sS -X POST "$ADM/v1/plans" -H "$AH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: ${PLAN_TAG}-create" \
   -d "{\"kind\":\"subscription\",\"name\":\"E2E 链路 ${STAMP}\",\"visibility\":\"public\",
        \"traffic_bytes\":107374182400,\"max_devices\":3,\"pool_ids\":[\"${POOL_ID}\"],
-       \"prices\":[{\"billing_interval\":\"month\",\"interval_count\":1,\"unit_amount\":990}]}")
-PLAN_ID=$(echo "$rp" | jqr "['plan']['id']"); PLAN_RV=$(echo "$rp" | jqr "['plan']['row_version']")
-VID=$(echo "$rp" | jqr "['plan']['draft_version_id']")
-[ -n "$PLAN_ID" ] && [ -n "$VID" ] && ok "草稿套餐已一步建成（用量、线路、9.90 元 / 月）${PLAN_ID}" || { bad "建套餐失败: $rp"; exit 1; }
+       \"prices\":[{\"billing_interval\":\"month\",\"interval_count\":1,\"unit_amount\":990}],\"publish\":true}")
+PLAN_ID=$(echo "$rp" | jqr "['plan']['id']")
+[ -n "$PLAN_ID" ] && ok "套餐已一步建成并发布（用量、线路、9.90 元 / 月）${PLAN_ID}" || { bad "建套餐失败: $rp"; exit 1; }
 PLAN_SHAPE=$(echo "$rp" | python3 -c "
 import sys,json
 p=json.load(sys.stdin)['plan']
-print(p['kind'], p['status'], ','.join(p['pool_ids']), ','.join(f\"{x['billing_interval']}x{x['interval_count']}:{x['unit_amount']}\" for x in p['prices']))" 2>/dev/null)
-[ "$PLAN_SHAPE" = "subscription draft ${POOL_ID} monthx1:990" ] && ok "新建响应：订阅、草稿、已绑池、一档月价" || bad "新建响应形状不符: ${PLAN_SHAPE}"
-
-admin_reauth || true
-rpub=$(curl -sS -X POST "$ADM/v1/plans/${PLAN_ID}/versions/${VID}/publish" -H "$AH" \
-  -H 'Content-Type: application/json' -H "Idempotency-Key: ${PLAN_TAG}-publish" \
-  -d "{\"expected_row_version\":${PLAN_RV}}")
-PLAN_RV=$(echo "$rpub" | jqr "['plan']['row_version']"); PSTATUS=$(echo "$rpub" | jqr "['plan']['status']")
-[ -n "$PLAN_RV" ] && [ "$PSTATUS" = "active" ] && ok "版本已发布，套餐上架" || { bad "发布失败: $rpub"; exit 1; }
-E2E_PLAN_ID="$PLAN_ID"; E2E_PLAN_RV="$PLAN_RV"
+print(p['kind'], p['status'], p['version'], p['draft_version_id'], ','.join(p['pool_ids']), ','.join(f\"{x['billing_interval']}x{x['interval_count']}:{x['unit_amount']}\" for x in p['prices']))" 2>/dev/null)
+[ "$PLAN_SHAPE" = "subscription active 1 None ${POOL_ID} monthx1:990" ] && ok "新建响应：订阅、已上架（版本 1，无草稿）、已绑池、一档月价" || { bad "新建响应形状不符: ${PLAN_SHAPE}"; exit 1; }
 
 plans=$(curl -sS "$PUB/v1/plans")
 PRICE_ID=$(echo "$plans" | python3 -c "
@@ -390,7 +366,6 @@ snap=$(db "SELECT coalesce(jsonb_array_length(snapshot_quotas),0) FROM order_ite
 #-------------------------------------------------------------------------------
 sec "5. 易支付渠道与回调幂等"
 #-------------------------------------------------------------------------------
-admin_reauth || true
 E2E_KEY="$EPAY_KEY"
 prov_body=$(python3 -c "import json; print(json.dumps({
   'code':'${EPAY_CODE}','adapter':'epay','display_name':'E2E Epay ${STAMP}',

@@ -154,3 +154,58 @@ func TestPGGenerationStopsWhenGroupDisabled(t *testing.T) {
 		t.Fatalf("completed=%d want 0", got.Completed)
 	}
 }
+
+// 组里只剩已注销账号时：人数不算它、删组成功并把它解绑；还有正常成员时照旧 409。
+// 修之前：已注销账号既改不了组（AssignGroup 409），又让删组一直 409「这个分组下还有用户」。
+func TestPGDeleteGroupWithDeletedMember(t *testing.T) {
+	e, ctx, _ := adminEnv(t)
+	actx := adminCtx(t, e, ctx)
+	gid, err := e.svc.CreateGroup(actx, "", "含注销账号的组", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := e.mkUser(t, ctx, uniqEmail(t, "grpgone"), "Passw0rdLong1")
+	live := e.mkUser(t, ctx, uniqEmail(t, "grplive"), "Passw0rdLong1")
+	for _, u := range []User{gone, live} {
+		if err := e.svc.AssignGroup(actx, u.ID, &gid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.exec(ctx, `UPDATE users SET status = 'deleted', deleted_at = now() WHERE id = ?`, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	usersOf := func() int64 {
+		groups, err := e.svc.AdminListGroups(actx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range groups {
+			if g.ID == gid {
+				return g.Users
+			}
+		}
+		return -1
+	}
+	if n := usersOf(); n != 1 {
+		t.Fatalf("组内人数不该算已注销账号：%d", n)
+	}
+	if err := e.svc.DeleteGroup(actx, gid); codeOf(err) != errs.Conflict {
+		t.Fatalf("还有正常成员时应 409：%v", err)
+	}
+	if err := e.svc.AssignGroup(actx, live.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.DeleteGroup(actx, gid); err != nil {
+		t.Fatalf("只剩已注销账号时应能删：%v", err)
+	}
+	if n := usersOf(); n != -1 {
+		t.Fatalf("删了的组还在列表里：%d", n)
+	}
+	var left int64
+	if err := e.row(ctx, `SELECT count(*) FROM users WHERE id = ? AND user_group_id IS NOT NULL`, gone.ID).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Fatal("已注销账号应随删组解绑")
+	}
+}

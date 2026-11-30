@@ -64,6 +64,24 @@ const (
 type TraceFetches interface {
 	TraceFetchIPs(ctx context.Context, q TraceFetchIPQuery) (TraceFetchIPSet, error)
 	TraceFetchUsers(ctx context.Context, q TraceFetchUserQuery) ([]TraceFetchUser, error)
+	// TraceFetchClients 按客户端家族、按返回结果各汇总一次（一条 SQL）
+	TraceFetchClients(ctx context.Context, since time.Time) (TraceFetchClientSet, error)
+}
+
+// TraceFetchClient 是按客户端家族（Key = ua_family）或返回结果（Key = result）汇总的一行；IPs、Accounts 在行内去重。
+type TraceFetchClient struct {
+	Key      string
+	Fetches  int
+	Failures int
+	IPs      int
+	Accounts int
+}
+
+// TraceFetchClientSet 是三张汇总，各按次数降序；Kinds 的 Key 是 reseller（分销订阅）或 retail（零售订阅）。
+type TraceFetchClientSet struct {
+	Kinds    []TraceFetchClient
+	Families []TraceFetchClient
+	Results  []TraceFetchClient
 }
 
 // TraceFetchIPQuery 是按来源 IP 聚合拉取日志的条件。

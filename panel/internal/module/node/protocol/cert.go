@@ -12,6 +12,8 @@ import (
 const (
 	CertModeACME = "acme"
 	CertModeFile = "file"
+	// CertModeSelf：面板生成长期自签证书，随配置文档内联下发，订阅用指纹钉扎（node_self_certs）
+	CertModeSelf = "self"
 )
 
 var certIdentifierCGNAT = netip.MustParsePrefix("100.64.0.0/10")
@@ -19,18 +21,21 @@ var certIdentifierCGNAT = netip.MustParsePrefix("100.64.0.0/10")
 // UsesCertificate 报告这份内核形状的配置在节点上会不会用到我们的证书：
 //
 //	hysteria2、tuic、juicity、naive 总是用；
-//	anytls 总是用（requireAnyTLSCertificate 已要求必须有证书）；
+//	anytls 在 security 不是 reality 时用（requireAnyTLSCertificate 已要求必须有证书）；
 //	socks、http 在 tls 为 true 时用；
-//	trojan 在 tls 为 true 且 security 不是 reality 时用；
-//	其余协议（含 vless、vmess）一律 false。
+//	trojan、vless、vmess 在 tls 为 true 且 security 不是 reality 时用（vless / vmess 的 xhttp-h3 只手填路径，另算）；
+//	其余协议一律 false。
 func UsesCertificate(nodeType string, kernel map[string]any) bool {
 	canonical := CanonicalType(nodeType)
 	switch canonical {
-	case "hysteria2", "tuic", "juicity", "naive", "anytls":
+	case "hysteria2", "hy3", "fraw", "tuic", "juicity", "naive":
 		return true
+	case "anytls":
+		sec, _ := kernel["security"].(string)
+		return !strings.EqualFold(strings.TrimSpace(sec), "reality")
 	case "socks", "http":
 		return kernelBoolTrue(kernel["tls"])
-	case "trojan":
+	case "trojan", "vless", "vmess":
 		sec, _ := kernel["security"].(string)
 		if strings.EqualFold(strings.TrimSpace(sec), "reality") {
 			return false
@@ -42,7 +47,7 @@ func UsesCertificate(nodeType string, kernel map[string]any) bool {
 }
 
 // CertMode 返回节点实际的证书来源：UsesCertificate 为假返回 ""；
-// cert_mode 是字符串 "acme" 返回 CertModeACME；其余（含缺省）返回 CertModeFile。
+// cert_mode 是字符串 "acme" 返回 CertModeACME，"self" 返回 CertModeSelf；其余（含缺省）返回 CertModeFile。
 func CertMode(nodeType string, kernel map[string]any) string {
 	if !UsesCertificate(nodeType, kernel) {
 		return ""
@@ -50,6 +55,9 @@ func CertMode(nodeType string, kernel map[string]any) string {
 	mode, _ := kernel["cert_mode"].(string)
 	if strings.EqualFold(strings.TrimSpace(mode), CertModeACME) {
 		return CertModeACME
+	}
+	if strings.EqualFold(strings.TrimSpace(mode), CertModeSelf) {
+		return CertModeSelf
 	}
 	return CertModeFile
 }
@@ -133,7 +141,13 @@ func ValidateCertIdentity(nodeType, host string, raw json.RawMessage) map[string
 	if !hasSNI && host == "" {
 		return nil
 	}
-	problem := CertIdentifierProblem(CertIdentifier(kernel, host))
+	id := CertIdentifier(kernel, host)
+	problem := CertIdentifierProblem(id)
+	if problem == "" {
+		if challenge, _ := kernel["cert_challenge"].(string); strings.EqualFold(strings.TrimSpace(challenge), CertChallengeDNS) {
+			problem = CertDNSProblem(id)
+		}
+	}
 	if problem == "" {
 		return nil
 	}
@@ -150,15 +164,15 @@ func certModeOf(fields map[string]string, mode, certPath, keyPath string) bool {
 	if mode == "" {
 		return false
 	}
-	if strings.EqualFold(mode, CertModeACME) {
+	if strings.EqualFold(mode, CertModeACME) || strings.EqualFold(mode, CertModeSelf) {
 		if strings.TrimSpace(certPath) != "" || strings.TrimSpace(keyPath) != "" {
-			fields["protocol_config.cert_path"] = "自动申请证书时不填证书路径"
+			fields["protocol_config.cert_path"] = "自动申请或自签证书时不填证书路径"
 		}
 		return true
 	}
 	if strings.EqualFold(mode, CertModeFile) {
 		return false
 	}
-	fields["protocol_config.cert_mode"] = "只能是 acme（自动申请）或 file（手填路径）"
+	fields["protocol_config.cert_mode"] = "只能是 self（自签）、acme（自动申请）或 file（手填路径）"
 	return false
 }

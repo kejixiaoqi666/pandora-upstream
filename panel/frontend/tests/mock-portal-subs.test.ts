@@ -27,8 +27,8 @@ describe('mock api · portal subscriptions (purchase model)', () => {
     const list = await subs()
     expect(Object.keys(list)).toEqual(['subscriptions'])
     expect(list.subscriptions.map((s) => [s.label, s.client_name, s.changeable])).toEqual([
-      ['我的', 'Pandora · 我的', true],
-      ['妈妈的 iPad', 'Pandora · 妈妈的 iPad', true],
+      ['我的', '我的', true],
+      ['妈妈的 iPad', '妈妈的 iPad', true],
     ])
     expect(list.subscriptions.every((s) => s.renew_until !== null)).toBe(true)
     await scenario('default')
@@ -44,7 +44,7 @@ describe('mock api · portal subscriptions (purchase model)', () => {
     expect((await call('PATCH', `/v1/me/subscriptions/${mom!.id}`, { label: '我的' })).status).toBe(409)
     expect((await call('PATCH', `/v1/me/subscriptions/${mom!.id}`, { label: '一二三四五六七八九十一二三四五六七' })).status).toBe(422)
     const ok = renameSchema.parse(await (await call('PATCH', `/v1/me/subscriptions/${mom!.id}`, { label: ' 妈妈 ' })).json())
-    expect(ok).toEqual({ label: '妈妈', client_name: 'Pandora · 妈妈' })
+    expect(ok).toEqual({ label: '妈妈', client_name: '妈妈' })
     expect(renameSchema.parse(await (await call('PATCH', `/v1/me/subscriptions/${mine!.id}`, { label: null })).json())).toEqual({ label: null, client_name: 'Pandora · 标准版' })
   })
 

@@ -110,6 +110,11 @@ for fn in purge_audit_events purge_unverified_payment_events purge_subscription_
   purge_node_traffic_reports purge_node_metrics; do
   as_app -c "SELECT $fn(now(), 1)" >/dev/null || fail "pandora_app cannot run $fn"
 done
+as_app -c "SELECT thin_node_metrics(date_trunc('hour', now()) - interval '40 days', date_trunc('hour', now()) - interval '40 days' + interval '1 hour', 2)" >/dev/null || fail 'pandora_app cannot run thin_node_metrics'
+as_app -c "SELECT trim_node_traffic_reports(now() - interval '40 days', now() - interval '39 days', 1)" >/dev/null || fail 'pandora_app cannot run trim_node_traffic_reports'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_user_data(uuid)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_user_data'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_plan(uuid)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_plan'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'rollback_guard_gateway_history(uuid)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run rollback_guard_gateway_history'
 
 # 3. production 的 pandora 以运行角色起来：has-admin 先 3、建号（口令走标准输入）后 0；serve 两个 readyz
 load_env "$etc/secrets.env"

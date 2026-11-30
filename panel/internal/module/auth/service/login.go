@@ -73,6 +73,11 @@ func (s *Service) Login(ctx context.Context, audience, email, password string) (
 
 	t, counted, err := s.login(ctx, audience, email, password, eh, u0.ID)
 	switch {
+	case err == nil && t.SecondFactor != "":
+		// 口令对了但还差第二步：只退回名额、不清零，免得反复输对口令就能刷新动态码的试错额度
+		if rerr := s.sessions.attempts.Release(ctx, key); rerr != nil {
+			plog.From(ctx).Warn("退回登录失败名额失败", zap.Error(rerr))
+		}
 	case err == nil:
 		if cerr := s.sessions.attempts.Reset(ctx, key); cerr != nil {
 			plog.From(ctx).Warn("清除登录失败计数失败", zap.Error(cerr))
@@ -86,8 +91,8 @@ func (s *Service) Login(ctx context.Context, audience, email, password string) (
 }
 
 // login 是名额占好之后的登录本体。counted 为 true 表示这是一次算数的凭据失败（口令错、账号不存在、
-// 停用、登后台的不是管理员；停用账号口令对时对外回 errAccountDisabled（后台只对管理员））；
-// 其余错误（故障、后台人员登门户等口令其实是对的）由调用方退回名额。
+// 停用、登后台的不是管理员、后台人员登门户；停用账号口令对时对外回 errAccountDisabled（后台只对管理员））；
+// 其余错误（故障等）由调用方退回名额。
 func (s *Service) login(ctx context.Context, audience, email, password, eh string, uid0 uuid.UUID) (Tokens, bool, error) {
 	now := s.now()
 	// 纪元在验口令之前读：验口令到建会话之间改了密，建会话会被拒
@@ -119,7 +124,8 @@ func (s *Service) login(ctx context.Context, audience, email, password, eh strin
 			}
 			s.loginFailed(ctx, audience, eh, knownUID, reasonAccountInactive)
 			return Tokens{}, true, disabled
-		case errs.As(err).Code == errs.Unauthorized, errs.As(err).Code == errs.NotFound:
+		case errors.Is(err, identitysvc.ErrInvalidCredentials):
+			// IAM-006：邮箱不存在与口令错对外完全一样（门户、后台都是），不透露邮箱注册了没有
 			s.loginFailed(ctx, audience, eh, knownUID, reasonInvalidCredentials)
 			return Tokens{}, true, errInvalidCredentials
 		default:
@@ -156,10 +162,20 @@ func (s *Service) login(ctx context.Context, audience, email, password, eh strin
 		}
 	} else if admin {
 		s.loginFailed(ctx, audience, eh, knownUID, reasonStaffPortal)
-		return Tokens{}, false, ErrStaffPortalLogin
+		// 门户上管理账号与口令错一样回（也占失败名额），不透露这是管理账号；审计里仍记 staff_portal_blocked 供排查
+		return Tokens{}, true, errInvalidCredentials
 	}
 
-	rec, refresh, err := s.newSession(ctx, u.ID, audience, []string{amrPassword}, epoch0, true, now)
+	twoFactor, err := s.users.TwoFactorEnabled(ctx, u.ID)
+	if err != nil {
+		return Tokens{}, false, err
+	}
+	if twoFactor {
+		t, err := s.challengeSecondFactor(ctx, secondFactorChallenge{UserID: u.ID, Audience: audience, Epoch: epoch0, AMR: amrPassword})
+		return t, false, err
+	}
+
+	rec, refresh, err := s.newSession(ctx, u.ID, audience, []string{amrPassword}, epoch0, now)
 	if err != nil {
 		return Tokens{}, false, err
 	}
@@ -174,7 +190,6 @@ func (s *Service) login(ctx context.Context, audience, email, password, eh strin
 		SessionID: rec.ID,
 		Audience:  audience,
 		AMR:       rec.AMR,
-		ReauthAt:  rec.ReauthAt,
 	}
 	actx := authn.With(ctx, p)
 	if err = s.tx.Do(actx, func(ctx context.Context) error {
@@ -200,6 +215,9 @@ func (s *Service) login(ctx context.Context, audience, email, password, eh strin
 
 	if err := s.users.TouchLastLogin(ctx, u.ID); err != nil {
 		plog.From(ctx).Warn("更新最后登录时间失败", zap.Error(err))
+	}
+	if audience == authn.AudiencePublic && s.observer != nil {
+		s.observer.NoteLogin(ctx, u.ID)
 	}
 
 	return Tokens{
@@ -308,10 +326,10 @@ func (s *Service) ConsumeQuickLogin(ctx context.Context, token string) (Tokens, 
 		return Tokens{}, errs.Wrap(errs.Internal, err)
 	}
 	if admin {
-		return Tokens{}, ErrStaffPortalLogin
+		return Tokens{}, errQuickLoginInvalid
 	}
 
-	rec, refresh, err := s.newSession(ctx, uid, authn.AudiencePublic, []string{amrQuickLogin}, epoch, false, now)
+	rec, refresh, err := s.newSession(ctx, uid, authn.AudiencePublic, []string{amrQuickLogin}, epoch, now)
 	if err != nil {
 		return Tokens{}, err
 	}
@@ -326,7 +344,6 @@ func (s *Service) ConsumeQuickLogin(ctx context.Context, token string) (Tokens, 
 		SessionID: rec.ID,
 		Audience:  authn.AudiencePublic,
 		AMR:       rec.AMR,
-		ReauthAt:  rec.ReauthAt,
 	}
 	actx := authn.With(ctx, p)
 	if err = s.tx.Do(actx, func(ctx context.Context) error {

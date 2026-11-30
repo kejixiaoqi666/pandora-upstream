@@ -184,13 +184,9 @@ func TestOfferGates(t *testing.T) {
 	hidden := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "隐藏门控", Visibility: VisibilityHidden})
 	hiddenPrice := hidden.Prices[0].ID
 
-	arch := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "待归档"})
-	archPrice := arch.Prices[0].ID
-	archRV := arch.RowVersion
-	_, err = e.svc.ArchivePlan(ctx, arch.ID, archRV)
-	if err != nil {
-		t.Fatal(err)
-	}
+	off := false
+	noRenew := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "关续费", AllowRenewal: &off})
+	noRenewPrice := noRenew.Prices[0].ID
 
 	archPricePlan := publishedPlan(t, ctx, e, publishedPlanOpts{
 		Name: "归档价",
@@ -273,9 +269,9 @@ func TestOfferGates(t *testing.T) {
 			want: ErrChangeNotAllowed,
 		},
 		{
-			name: "续费归档套餐",
+			name: "续费关了续费的套餐",
 			run: func() error {
-				_, err := e.svc.Offer(ctx, archPrice, OfferRequest{Use: UseRenewal, UserID: uid, PlanID: &arch.ID})
+				_, err := e.svc.Offer(ctx, noRenewPrice, OfferRequest{Use: UseRenewal, UserID: uid, PlanID: &noRenew.ID})
 				return err
 			},
 			want: ErrRenewalNotAllowed,

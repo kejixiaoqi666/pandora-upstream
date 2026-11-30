@@ -99,7 +99,7 @@ func TestWebhookNotPayableSurcharge(t *testing.T) {
 	e.setFee(t, ctx, code, "0.30", "2")
 	orderID, orderNo := e.mkOrder(t, ctx, user)
 	e.settler.mu.Lock()
-	e.settler.notPayable[orderID] = NotPayable(CaseReleasedOrder, "cancelled")
+	e.settler.notPayable[orderID] = NotPayable(CaseExcessCapture, "paid")
 	e.settler.mu.Unlock()
 	intent := e.createIntent(t, ctx, code, orderID, orderNo, user, "9.90")
 
@@ -268,7 +268,7 @@ func TestPaymentSettingsPrefix(t *testing.T) {
 		t.Fatalf("应有 notify_base_url 字段: %+v", ve)
 	}
 
-	cands, err := e.svc.notifyURLCandidates(ctx, "fake-x")
+	cands, err := e.svc.notifyURLCandidates(ctx, "fake-x", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestPaymentSettingsPrefix(t *testing.T) {
 	if ps.EffectiveBase != "https://panel.example.test" {
 		t.Fatalf("清除后 EffectiveBase=%q", ps.EffectiveBase)
 	}
-	cands, err = e.svc.notifyURLCandidates(ctx, "fake-x")
+	cands, err = e.svc.notifyURLCandidates(ctx, "fake-x", "")
 	if err != nil {
 		t.Fatal(err)
 	}

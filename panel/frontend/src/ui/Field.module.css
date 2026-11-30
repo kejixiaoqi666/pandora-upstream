@@ -11,6 +11,18 @@
   color: var(--label-color);
 }
 
+.labelRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.status {
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+
 .hint,
 .error {
   font-size: var(--fs-caption);

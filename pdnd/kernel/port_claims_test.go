@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -233,6 +232,7 @@ func TestInboundPortKeyDerivation(t *testing.T) {
 		{"trojan", map[string]any{"network": "mkcp"}, "udp"},
 		{"trojan", map[string]any{"network": "ws"}, "tcp"},
 		{"hysteria2", nil, "udp"},
+		{"hysteria2", map[string]any{"hy3_caps": "fec,tcp-fallback"}, "tcp+udp"},
 		{"tuic", nil, "udp"},
 		{"juicity", nil, "udp"},
 		{"shadowsocks", nil, "tcp+udp"},
@@ -259,21 +259,6 @@ func TestInboundPortKeyDerivation(t *testing.T) {
 		if len(got) != wantKeys {
 			t.Errorf("%s %v → %d 个键，期望 %d", tc.protocol, tc.raw, len(got), wantKeys)
 		}
-	}
-}
-
-// HY3 的 tcp-fallback 让 hysteria2 入站同端口再听 TCP。
-//
-// 不放进 TestInboundPortKeyDerivation 的表：面板的 TestListenL4MatchesPdndPortClaims 逐行读那张表，
-// 要求面板的 ListenL4 给出同样的结果，表里只能放面板也认识的字段。面板认识 hy3_caps 之后挪回表里。
-func TestHY3TCPFallbackClaimsTCPAndUDP(t *testing.T) {
-	got := inboundPortKeys(&core.InboundConfig{
-		Protocol: "hysteria2", Port: 443,
-		Raw: map[string]any{"hy3_caps": "fec,tcp-fallback"},
-	})
-	want := []portKey{{port: 443, l4: "tcp"}, {port: 443, l4: "udp"}}
-	if !slices.Equal(got, want) {
-		t.Fatalf("hysteria2 带 tcp-fallback → %v，期望 %v", got, want)
 	}
 }
 

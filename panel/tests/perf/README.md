@@ -173,14 +173,6 @@ ADMIN_TOKEN=$(curl -sS -X POST "http://127.0.0.1:9001/v1/auth/login" \
 EOF
 )
 
-# 改邮件设置要近期重新验证：用同一个口令换一枚重新验证过的 token
-ADMIN_TOKEN=$(curl -sS -X POST "http://127.0.0.1:9001/v1/auth/reauth" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  --data @- <<EOF | python3 -c 'import sys, json; print(json.load(sys.stdin)["access_token"])'
-{"password":"$(cat /root/.admin_pass)"}
-EOF
-)
-
 # 写入 Mailpit 配置
 curl -sS -X POST "http://127.0.0.1:9001/v1/settings/mail" \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
@@ -383,7 +375,7 @@ RATE=5 DURATION=7m k6 run --summary-export=summary-admin.json panel/tests/perf/k
 
 门户写场景缺省是「续费下单 → 取消」。要连支付回调一起测（续费单经易支付回调入账），先建一个测试易支付渠道（只在测试机做；`pay.example.test` 不会被访问，回调由 k6 自己签名发起）：
 1. 面板机生成渠道密钥：`head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > /root/.epay_key && chmod 600 /root/.epay_key`；
-2. 照 `panel/tests/epay_e2e.sh` 第 0 步，对 `http://127.0.0.1:9001` 依次：登录拿 token → `POST /v1/auth/reauth`（口令经 `--data @-` 从 stdin 给）→
+2. 照 `panel/tests/epay_e2e.sh` 第 0 步，对 `http://127.0.0.1:9001` 依次：登录拿 token（口令经 `--data @-` 从 stdin 给）→
    `POST /v1/payment-providers`（带 `Idempotency-Key`；body `{"code":"epay-perf","adapter":"epay","display_name":"Perf","base_url":"https://pay.example.test","methods":["alipay"],"default_method":"alipay","merchant_id":"1001","key":<密钥>}`，用 python3 读密钥文件拼 JSON、经 stdin 交给 curl）→
    `POST /v1/payment-providers/epay-perf/toggle`，body `{"enabled":true,"accepting_new":true}`；
 3. 把 `/root/.epay_key` 拷到压测机（0600），然后：

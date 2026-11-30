@@ -28,9 +28,9 @@ import (
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 )
 
 // txRunner 是 *tx.Manager 的事务入口。
@@ -47,11 +47,14 @@ type Catalog interface {
 	GetPlan(ctx context.Context, planID uuid.UUID) (catalogsvc.PlanDetail, error)
 	// PlansByIDs 也是流量重置价与次数上限的来源（Plan.ResetPrice、Plan.ResetLimit）
 	PlansByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Plan, error)
-	// PlanStatuses 只取套餐状态（一条 SQL）：结算时判断订单行套餐是否已归档
-	PlanStatuses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
 	VersionsByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Version, error)
 	// PricesByIDs 读价格档（含已归档；价格行不可改，履约时据订单行的 price_id 取一次性价的有效天数）
 	PricesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Price, error)
+	// 独立节点商品（表属 catalog）：门户列表、报价取商品与价格档、建单按价格档取价（核过能卖）、付款时查是否下架
+	ListNodeProducts(ctx context.Context) ([]catalogsvc.NodeProduct, error)
+	NodeProduct(ctx context.Context, id uuid.UUID) (catalogsvc.NodeProduct, error)
+	NodeProductOffer(ctx context.Context, priceID uuid.UUID, lock bool) (catalogsvc.NodeOffer, error)
+	NodeProductArchived(ctx context.Context, productID uuid.UUID) (bool, error)
 }
 
 // Ledger 是 ledger service 用到的面。
@@ -89,12 +92,30 @@ type Subscriptions interface {
 	Quotas(ctx context.Context, subID uuid.UUID) ([]subsvc.Quota, error)
 	// ResetTraffic 把订阅当期已用流量清零（与后台手动重置、礼品卡同一个方法），流量重置单履约时调，Reason 用 subsvc.ResetOrder
 	ResetTraffic(ctx context.Context, in subsvc.TrafficReset) (int64, error)
+	// GrantBonus 把买到的流量加到订阅本期的 bonus_value（流量加油包单履约时调，Source 用 subsvc.BonusBoost）
+	GrantBonus(ctx context.Context, in subsvc.BonusGrant) (int64, error)
 	// ResetsUsed 是本周期（订阅套餐）或有效期内（一次性套餐）已付费重置的次数：建流量重置单时与 Plan.ResetLimit 比
 	ResetsUsed(ctx context.Context, subID uuid.UUID) (int, error)
 	// PeriodOrderIDsBySubscriptions 是每份订阅本周期的付费来源订单（按发生先后）：换套餐折算剩余价值的基数
 	PeriodOrderIDsBySubscriptions(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error)
+	// ImportedSubscriptions 判断订阅本周期是不是从旧系统迁入的：迁入的没有本站付费订单，换套餐按估算折算（见 change_estimate.go）
+	ImportedSubscriptions(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]bool, error)
 	// HeldCountsByUser 是每个用户手里还算一份的订阅数（生效的加能续回的）：下单检查每人订阅数上限
 	HeldCountsByUser(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]int, error)
+	// NodeBindTarget 定一次独立节点新买落到买家的哪一份（requested 为空取到期最晚的合格那份），不合格回 422、一份都没有回 409
+	NodeBindTarget(ctx context.Context, userID, nodeID uuid.UUID, productPlan, requested *uuid.UUID) (uuid.UUID, error)
+	// HeldNodeGrants 是买家此刻持有的有效独立节点授权：节点 id → 持有情况（门户商品列表）
+	HeldNodeGrants(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]subsvc.HeldNodeGrant, error)
+	// NodeGrantHolding 是买家在这个节点上的有效授权（不加锁；到期未翻状态的当没有）：取价与报价用
+	NodeGrantHolding(ctx context.Context, nodeID, userID uuid.UUID) (subsvc.HeldNodeGrant, bool, error)
+	// LockNodePurchase 建节点购买单时先锁要放进的那份订阅、再锁这个节点上的授权，返回锁后的持有情况（锁到提交）
+	LockNodePurchase(ctx context.Context, userID, nodeID, subscriptionID uuid.UUID) (subsvc.HeldNodeGrant, bool, error)
+	// ApplyNodePurchase 是独立节点购买付款后的履约：新建或顺延授权
+	ApplyNodePurchase(ctx context.Context, in subsvc.NodePurchase) error
+	// LockReseller 锁住 owner 名下的一份分销订阅（分销续费、销毁退款先锁它；零售的 Lock 碰不到分销订阅）
+	LockReseller(ctx context.Context, id, owner uuid.UUID) (subsvc.Subscription, error)
+	// ResellerDestroy 停掉 owner 名下的一份分销订阅（退款由 order 在同一事务里记）
+	ResellerDestroy(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) error
 }
 
 // Payments 是 payment service 用到的面。
@@ -132,7 +153,7 @@ type auditWriter interface {
 type Service struct {
 	repo     *repo.Repo
 	tx       txRunner
-	events   pluginevents.Emitter // 插件钩子出站事件，装配时注入（plugin_events.go）
+	events   webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
 	catalog  Catalog
 	ledger   Ledger
 	promo    Promo
@@ -143,6 +164,7 @@ type Service struct {
 	audit    auditWriter
 	hook     PaidHook        // UsePaidHook 注入，可为 nil
 	limits   PurchaseLimits  // UsePurchaseLimits 注入；nil 时不限（测试）
+	switches FeatureSwitches // UseSwitches 注入（feature_release.go）；nil 时发布开关按打开（测试）
 	pending  PendingNotifier // UsePendingNotifier 注入（manual_notify.go）
 	now      func() time.Time
 	rt       *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
@@ -236,8 +258,9 @@ func (s *Service) MissingPorts() []string {
 	}{
 		{"PaidHook", s.hook != nil},
 		{"PurchaseLimits", s.limits != nil},
+		{"FeatureSwitches", s.switches != nil},
 		{"PendingNotifier", s.pending != nil},
-		{"PluginEvents", s.events != nil},
+		{"WebhookEvents", s.events != nil},
 		{"Realtime", s.rt != nil},
 	} {
 		if !p.ok {

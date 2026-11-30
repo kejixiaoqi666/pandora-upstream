@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aegispanel/aegis/internal/module/node/model"
 	"github.com/aegispanel/aegis/internal/module/node/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
@@ -102,4 +103,23 @@ func TestNodeWriteErr(t *testing.T) {
 	if nodeWriteErr(nil, 0, "") != nil {
 		t.Fatal("nil 应原样返回")
 	}
+}
+
+// 服务器主机名是 localhost（廉价机的默认名）不能把它判成面板机：443 只提示、不拒绝；
+// 节点自己的对外地址写 localhost 仍判为面板机。
+func TestPortCheckAddrsIgnoresLocalHostname(t *testing.T) {
+	p := defaultNodePortPolicy
+	local, ip := "localhost", "203.0.113.10"
+	srv := model.Server{Hostname: &local, PublicIPv4: &ip}
+	w, err := p.checkReserved(443, p.panelHost(portCheckAddrs("edge.example.test", srv)))
+	if err != nil || w == "" {
+		t.Fatalf("主机名 localhost 的非面板机 443 应只提示：%q %v", w, err)
+	}
+	_, err = p.checkReserved(443, p.panelHost(portCheckAddrs("localhost", srv)))
+	_ = nodeTestErr(t, err, errs.ValidationFailed)
+	real := "panel-host.example.test"
+	srv.Hostname = &real
+	q := nodePortPolicy{PanelReserved: p.PanelReserved, PanelHosts: []string{real}}
+	_, err = q.checkReserved(443, q.panelHost(portCheckAddrs("edge.example.test", srv)))
+	_ = nodeTestErr(t, err, errs.ValidationFailed)
 }

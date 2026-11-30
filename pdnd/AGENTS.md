@@ -11,7 +11,6 @@
 
 - 协议名单与每个协议的传输、安全、特性写在 `nodeapi/protocols/protocols.json`（`nodeapi/protocols` 包 embed 读入）。`kernel/capabilities.go` 的矩阵整份取自它，同时供 `--capabilities` 打印、`selfcheck.go` 对照默认适配器注册表（`adapter_registry.go`）自检、面板做编排前协商。不在矩阵里的组合 fail closed，直接报错。
 - 增删协议要改：`nodeapi/protocols/protocols.json`、`kernel/adapter_registry.go` 的注册（两者不一致时 `--self-check` 报 failed，CI 的 Native adapter self-check 还钉着协议个数），以及面板 `panel/internal/module/node/protocol/schema.go` 的 stable schema（`stableSchemas`）与下发名单 `stableTypes`。
-- `release/check_native_panel_parity.py`（CI pdnd-lint）在面板核心改成读 `nodeapi/protocols` 之前守两条：面板的 `stableSchemas` 与 `stableTypes` 完全相同；面板能下发的协议节点端都认。节点端多出来的协议（现在是 fless、fraw、hy3）只列出、不算漂移。面板也读 `nodeapi/protocols` 以后名单只剩一份，脚本会报 `PARITY_INPUT_ERROR`，到时连同 workflow 里那一步一起删。
 - CI capability smoke 按字面量检查 `reality-h3-experimental` 与 `external-reality-xhttp-h3-unverified` 两个串，改名要同步 `pandora-native.yml`。
 - `cmd/pandora-h3-probe` 只证明「我方客户端 ↔ 我方服务端」，不构成 REALITY+XHTTP+H3 的第三方独立验证；在独立客户端跑通之前不得因它解除 `external-reality-xhttp-h3-unverified` 边界（见 `release/README.md`）。
 - 探针只依赖 `internal/reality` 与 `internal/realityquic/http3` 的线协议，刻意不经 NativeCore 运行时，作为日后桌面/移动客户端的验收缝；不要把它改成调 `kernel`。

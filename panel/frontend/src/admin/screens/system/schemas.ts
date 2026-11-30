@@ -32,12 +32,18 @@ export const telegramSettingsSchema = z.object({
 })
 export type TelegramSettings = z.output<typeof telegramSettingsSchema>
 
-/** Telegram 扩展设置（/v1/settings/telegram/extras，与主设置分开保存，整份提交 7 个键） */
+/** Telegram 扩展设置（/v1/settings/telegram/extras，与主设置分开保存，整份提交 12 个键） */
 export const telegramExtrasSchema = z.object({
   sub_command_enabled: z.boolean(),
   start_message: z.string(),
   admin_paid_notify: z.boolean(),
   admin_ticket_notify: z.boolean(),
+  admin_daily_report: z.boolean(),
+  /** 管理员群组的话题 id（论坛群 message_thread_id），0 = 群主线 */
+  admin_topic_paid: z.number().int(),
+  admin_topic_ticket: z.number().int(),
+  admin_topic_alert: z.number().int(),
+  admin_topic_daily: z.number().int(),
   join_review_enabled: z.boolean(),
   user_group_chat_id: z.number().nullable(),
   discuss_link: z.string(),

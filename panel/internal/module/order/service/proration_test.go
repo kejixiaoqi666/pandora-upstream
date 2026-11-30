@@ -35,12 +35,59 @@ func TestProrationCredit(t *testing.T) {
 			want: "15.00",
 		},
 		{
-			name: "订阅流量用完仍按时间",
+			// 订阅套餐只认流量主行（Window），Traffic 只给一次性用
+			name: "订阅不限流量只按时间",
 			b: subMonth(func(b *prorationBasis) {
 				b.Traffic = []trafficAllowance{{Cap: 100, Consumed: 100}}
 			}),
 			now:  at(15 * day),
 			want: "15.00",
+		},
+		{
+			name: "订阅过半、流量用了八成：取流量的两成",
+			b: subMonth(func(b *prorationBasis) {
+				b.Window = &trafficWindow{trafficAllowance{Cap: 100, Consumed: 80}, start, start.Add(30 * day)}
+			}),
+			now:  at(15 * day),
+			want: "6.00",
+		},
+		{
+			name: "订阅流量没怎么用：仍按时间",
+			b: subMonth(func(b *prorationBasis) {
+				b.Window = &trafficWindow{trafficAllowance{Cap: 100, Consumed: 10}, start, start.Add(30 * day)}
+			}),
+			now:  at(15 * day),
+			want: "15.00",
+		},
+		{
+			// 审计 S1 的情形：分销商第 8 天销毁一份已用完流量的订阅，原来退 22/30
+			name: "订阅第 8 天流量用完：不退",
+			b: subMonth(func(b *prorationBasis) {
+				b.Window = &trafficWindow{trafficAllowance{Cap: 100, Consumed: 120}, start, start.Add(30 * day)}
+			}),
+			now:  at(8 * day),
+			want: "0.00",
+		},
+		{
+			// 季付按月重置：第 2 个月过半、本月流量用了九成。本月剩 15 天按流量只值 3 天，第 3 个月 30 天照算：(30+3)/90
+			name: "季付按月重置：本月按少的、后面的月份按时间",
+			b: prorationBasis{
+				Value: decimal.RequireFromString("90.00"), PaidSpan: 90 * day,
+				PeriodStart: start, PeriodEnd: start.Add(90 * day),
+				Window: &trafficWindow{trafficAllowance{Cap: 1000, Consumed: 900}, start.Add(30 * day), start.Add(60 * day)},
+			},
+			now:  at(45 * day),
+			want: "33.00",
+		},
+		{
+			name: "订阅主行上限为 0：本段不折钱",
+			b: prorationBasis{
+				Value: decimal.RequireFromString("90.00"), PaidSpan: 90 * day,
+				PeriodStart: start, PeriodEnd: start.Add(90 * day),
+				Window: &trafficWindow{trafficAllowance{Cap: 0}, start.Add(30 * day), start.Add(60 * day)},
+			},
+			now:  at(45 * day),
+			want: "30.00",
 		},
 		{
 			name: "赠送天数最后用",

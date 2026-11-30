@@ -59,6 +59,14 @@ func TestPaperThemeSeedMatchesFrontend(t *testing.T) {
 	if err := json.Unmarshal([]byte(up[start+1:end+1]), &seeded); err != nil {
 		t.Fatalf("paper tokens 不是合法 JSON：%v", err)
 	}
+	// 00110 把次要文字色加深（对比度），种子本身（00029）保持原样；这里按 00110 的值叠上去再与前端对照
+	fix := readFile(t, filepath.Join("..", "..", "..", "..", "db", "migrations", "00110_theme_text_contrast.sql"))
+	for _, v := range []string{`"#596059"`, `"#6a706b"`, `"#8a948d"`} {
+		if !strings.Contains(fix, v) {
+			t.Fatalf("00110 缺少 %s", v)
+		}
+	}
+	seeded["light"]["--text-2"], seeded["light"]["--text-3"], seeded["dark"]["--text-3"] = "#596059", "#6a706b", "#8a948d"
 	want := map[string]map[string]string{"light": {}, "dark": {}}
 	for _, tok := range frontendColorTokens(t) {
 		want["light"][tok.name] = tok.light

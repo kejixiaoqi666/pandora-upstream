@@ -111,17 +111,47 @@ const (
 	SwitchBillingCheckout  = "billing.checkout"
 	SwitchGiftCardRedeem   = "marketing.giftcard.redeem"
 	SwitchNotifyEmail      = "notify.email"
+	// SwitchNotifyDefenseTelegram 关闭时防御告警只进后台告警中心、不发管理员群组（00171 种成关，管理员在后台打开）。
+	SwitchNotifyDefenseTelegram = "notify.defense_telegram"
+	// SwitchReleaseInsiderGroup 是内鬼组假订阅的发布开关：迁移种为关闭（暂停），上线验收后在后台打开才生效（00167）。
+	SwitchReleaseInsiderGroup = "release.security.insider_group"
+	// 下面三个是用户端售卖入口的发布开关（00181）：迁移按当时库里是否已经在用来种，在用的种成开，
+	// 新装和没用过的种成关，要卖时在管理后台打开。关着时已经买下的权益与已建的订单、在途支付照常，只是不再卖新的。
+	// SwitchReleaseNodeShop 管用户端买（或续）独立节点：商品列表、报价、建单。
+	SwitchReleaseNodeShop = "release.billing.node_shop"
+	// SwitchReleaseOnchain 管易支付渠道里的链上 USDT 方式（usdt.*）：列支付方式与发起支付。
+	SwitchReleaseOnchain = "release.billing.onchain"
+	// SwitchReleaseTrafficBoost 管用户端买流量加油包：报价与建单。
+	SwitchReleaseTrafficBoost = "release.billing.traffic_boost"
+	// SwitchReleaseLegacyLink 是旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 的发布开关：迁移 00184 按库里有没有从 Xboard 迁入的数据来种（有就开，新装的库关），之后在后台可改。
+	SwitchReleaseLegacyLink = "release.subscription.legacy_link"
 	// SwitchAdminWrites 关闭时后台进入只读模式。
 	SwitchAdminWrites = "admin.writes"
+	// 下面三个由迁移 00180 按库里是否在用来种：新装和没用过的种为关闭（管理员在后台打开才工作），升级时已经在用的种为开启。
+	// SwitchSecurityAccessEvidence 是访问留证：关闭时面板不向节点声明 access_v1，节点发来的上报也丢弃、不落库。
+	SwitchSecurityAccessEvidence = "security.access_evidence"
+	// SwitchSecurityDeviceProbe 是用户端的设备特征上报：关闭时 POST /v1/me/device 回 503，不落库。
+	SwitchSecurityDeviceProbe = "security.device_probe"
+	// SwitchSecurityIPIntelFetch 是外部 IP 情报下载（ASN 表、Tor 出口、云厂商地址段）：关闭时定时任务不出网，已有的数据照用。
+	SwitchSecurityIPIntelFetch = "security.ip_intel_fetch"
 )
 
-// SeedSwitches 是迁移种下的全部开关（00002 种、00064 删去三个核心项后剩下的），按 code 升序；TestSeedSwitchesMatchMigration 对照。
+// SeedSwitches 是迁移种下的全部开关（00002 种、00064 删去三个核心项后剩下的，加上之后各迁移补种的），按 code 升序；TestSeedSwitchesMatchMigration 对照。
 var SeedSwitches = []string{
 	SwitchAdminWrites,
 	SwitchAuthRegistration,
 	SwitchBillingCheckout,
 	SwitchGiftCardRedeem,
+	SwitchNotifyDefenseTelegram,
 	SwitchNotifyEmail,
+	SwitchReleaseNodeShop,
+	SwitchReleaseOnchain,
+	SwitchReleaseTrafficBoost,
+	SwitchReleaseInsiderGroup,
+	SwitchReleaseLegacyLink,
+	SwitchSecurityAccessEvidence,
+	SwitchSecurityDeviceProbe,
+	SwitchSecurityIPIntelFetch,
 }
 
 // Switch 是一个降级开关；Enabled 为 true 表示功能可用。

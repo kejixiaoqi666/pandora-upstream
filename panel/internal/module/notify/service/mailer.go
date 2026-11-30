@@ -15,15 +15,15 @@ import (
 	"github.com/aegispanel/aegis/internal/module/notify/model"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/jobs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
 )
 
 var _ identitysvc.VerificationMailer = (*Service)(nil)
 
-// kickTaskID 提交后补派用固定 ID，已在排队或运行就冲突丢弃；同时最多一个补派加一个周期派发。
-const kickTaskID = TaskDispatch + ":kick"
+// kickPayload 是提交后补派任务的固定载荷。asynq.Unique 按「队列 + 类型 + 载荷」算去重键，载荷必须固定，
+// 所以不像 jobs.NewTask 那样带 req_id（派发一次处理很多条投递，本来也不属于某一个请求）。
+var kickPayload = []byte(`{"data":{"kick":true}}`)
 
 // deliveryPayload 是封存在 payload_enc 里的内容。
 type deliveryPayload struct {
@@ -126,24 +126,22 @@ func payloadVarsHas(m map[string]string, key string) bool {
 	return ok
 }
 
-// kick 入队一次 notify:dispatch（固定 TaskID，排队或运行中就不再入队）；失败只记日志，周期任务会补发。
+// kick 入队一次 notify:dispatch；失败只记日志，周期任务会补发。
+// 用 asynq.Unique 去重（同一时刻至多一个排队或在跑的补派，加上周期派发），不用固定 TaskID：
+// 任务超时（asynq 的任务期限 DispatchTimeout）失败后进归档，归档的任务永久占着它的 TaskID，之后每次 kick 都冲突被悄悄丢掉
+// （线上 11-04 起整整六天没有一次补派生效，邮件靠周期任务晚 15 到 60 秒才发）。去重锁只占 DispatchTimeout，到期自动放开。
 func (s *Service) kick(ctx context.Context) {
 	if s.queue == nil {
 		return
 	}
-	task, err := jobs.NewTask(ctx, TaskDispatch, nil)
-	if err != nil {
-		plog.From(ctx).Warn("notify: 入队投递任务失败，等周期任务补发", zap.Error(err))
-		return
-	}
-	_, err = s.queue.EnqueueContext(ctx, task,
-		asynq.TaskID(kickTaskID),
+	_, err := s.queue.EnqueueContext(ctx, asynq.NewTask(TaskDispatch, kickPayload),
 		asynq.Queue("default"),
 		asynq.MaxRetry(0),
 		asynq.Timeout(DispatchTimeout),
+		asynq.Unique(DispatchTimeout),
 	)
 	if err != nil {
-		if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		if errors.Is(err, asynq.ErrDuplicateTask) {
 			return
 		}
 		plog.From(ctx).Warn("notify: 入队投递任务失败，等周期任务补发", zap.Error(err))

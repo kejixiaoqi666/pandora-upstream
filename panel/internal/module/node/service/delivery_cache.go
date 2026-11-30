@@ -37,6 +37,9 @@ const (
 	deliveryLoadTimeout = 5 * time.Second
 )
 
+// adminDeliveryKey 是管理员那份全节点线路的缓存键（所有管理员共用一份）。它不是「<uuid>/…」的形状，不会与 deliveryKey 撞上。
+const adminDeliveryKey = "admin"
+
 // deliveryKey 是缓存键：套餐版本 + 用户组；默认组（用户组为 nil）是单独的键。
 func deliveryKey(planVersionID uuid.UUID, userGroupID *uuid.UUID) string {
 	if userGroupID == nil {

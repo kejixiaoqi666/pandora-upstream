@@ -13,7 +13,7 @@
       },
       "file": "clash.yaml",
       "content_type": "text/yaml; charset=utf-8",
-      "count": 57
+      "count": 60
     },
     {
       "name": "clash-premium",
@@ -27,7 +27,7 @@
       },
       "file": "clash-premium.yaml",
       "content_type": "text/yaml; charset=utf-8",
-      "count": 26
+      "count": 27
     },
     {
       "name": "singbox-compat",
@@ -41,7 +41,7 @@
       },
       "file": "singbox-compat.json",
       "content_type": "application/json; charset=utf-8",
-      "count": 55
+      "count": 60
     },
     {
       "name": "singbox-1.14",
@@ -55,7 +55,7 @@
       },
       "file": "singbox-1.14.json",
       "content_type": "application/json; charset=utf-8",
-      "count": 55
+      "count": 60
     },
     {
       "name": "singbox-compat-custom",
@@ -69,7 +69,7 @@
       },
       "file": "singbox-compat-custom.json",
       "content_type": "application/json; charset=utf-8",
-      "count": 55
+      "count": 60
     },
     {
       "name": "singbox-1.14-custom",
@@ -83,7 +83,7 @@
       },
       "file": "singbox-1.14-custom.json",
       "content_type": "application/json; charset=utf-8",
-      "count": 55
+      "count": 60
     },
     {
       "name": "uri",
@@ -97,7 +97,7 @@
       },
       "file": "uri.txt",
       "content_type": "text/plain; charset=utf-8",
-      "count": 59
+      "count": 63
     },
     {
       "name": "clash-empty",
@@ -168,6 +168,62 @@
       "file": "uri-empty.txt",
       "content_type": "text/plain; charset=utf-8",
       "count": 0
+    },
+    {
+      "name": "surge",
+      "format": "surge",
+      "ua": "",
+      "empty": false,
+      "singbox": {
+        "geosite_url_prefix": "",
+        "geoip_url_prefix": "",
+        "block_ads": false
+      },
+      "file": "surge.conf",
+      "content_type": "text/plain; charset=utf-8",
+      "count": 44
+    },
+    {
+      "name": "surge-empty",
+      "format": "surge",
+      "ua": "",
+      "empty": true,
+      "singbox": {
+        "geosite_url_prefix": "",
+        "geoip_url_prefix": "",
+        "block_ads": false
+      },
+      "file": "surge-empty.conf",
+      "content_type": "text/plain; charset=utf-8",
+      "count": 0
+    },
+    {
+      "name": "quantumultx",
+      "format": "quantumultx",
+      "ua": "",
+      "empty": false,
+      "singbox": {
+        "geosite_url_prefix": "",
+        "geoip_url_prefix": "",
+        "block_ads": false
+      },
+      "file": "quantumultx.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "count": 32
+    },
+    {
+      "name": "quantumultx-empty",
+      "format": "quantumultx",
+      "ua": "",
+      "empty": true,
+      "singbox": {
+        "geosite_url_prefix": "",
+        "geoip_url_prefix": "",
+        "block_ads": false
+      },
+      "file": "quantumultx-empty.txt",
+      "content_type": "text/plain; charset=utf-8",
+      "count": 0
     }
   ],
   "expired": [
@@ -225,29 +281,65 @@
       "notice": "已于 2026-10-07 06:32 到期，续费后更新订阅即可恢复",
       "file": "expired-uri-utc.txt",
       "content_type": "text/plain; charset=utf-8"
+    },
+    {
+      "name": "expired-surge",
+      "format": "surge",
+      "period_end": "2026-10-07T06:32:59Z",
+      "tz_name": "CST",
+      "tz_offset_seconds": 28800,
+      "nil_location": false,
+      "notice": "已于 2026-10-07 14:32 到期，续费后更新订阅即可恢复",
+      "file": "expired-surge.conf",
+      "content_type": "text/plain; charset=utf-8"
+    },
+    {
+      "name": "expired-quantumultx",
+      "format": "quantumultx",
+      "period_end": "2026-10-07T06:32:59Z",
+      "tz_name": "CST",
+      "tz_offset_seconds": 28800,
+      "nil_location": false,
+      "notice": "已于 2026-10-07 14:32 到期，续费后更新订阅即可恢复",
+      "file": "expired-quantumultx.txt",
+      "content_type": "text/plain; charset=utf-8"
     }
   ],
   "profiles": [
     {
+      "site": "示例云",
+      "label": "",
+      "plan": "月付基础版",
+      "profile_name": "示例云 · 月付基础版",
+      "content_disposition": "attachment; filename=\"subscription\"; filename*=UTF-8''%E7%A4%BA%E4%BE%8B%E4%BA%91%20%C2%B7%20%E6%9C%88%E4%BB%98%E5%9F%BA%E7%A1%80%E7%89%88"
+    },
+    {
+      "site": "示例云",
+      "label": "妈妈的 iPad",
+      "plan": "月付基础版",
+      "profile_name": "妈妈的 iPad",
+      "content_disposition": "attachment; filename=\"iPad\"; filename*=UTF-8''%E5%A6%88%E5%A6%88%E7%9A%84%20iPad"
+    },
+    {
       "site": "潘多拉",
       "label": "妈妈的 iPad",
-      "plan": "基础版",
-      "profile_name": "潘多拉 · 妈妈的 iPad",
-      "content_disposition": "attachment; filename=\"iPad\"; filename*=UTF-8''%E6%BD%98%E5%A4%9A%E6%8B%89%20%C2%B7%20%E5%A6%88%E5%A6%88%E7%9A%84%20iPad"
+      "plan": "",
+      "profile_name": "妈妈的 iPad",
+      "content_disposition": "attachment; filename=\"iPad\"; filename*=UTF-8''%E5%A6%88%E5%A6%88%E7%9A%84%20iPad"
     },
     {
       "site": "潘多拉",
       "label": "",
-      "plan": "基础版",
-      "profile_name": "潘多拉 · 基础版",
-      "content_disposition": "attachment; filename=\"subscription\"; filename*=UTF-8''%E6%BD%98%E5%A4%9A%E6%8B%89%20%C2%B7%20%E5%9F%BA%E7%A1%80%E7%89%88"
+      "plan": "",
+      "profile_name": "潘多拉",
+      "content_disposition": "attachment; filename=\"subscription\"; filename*=UTF-8''%E6%BD%98%E5%A4%9A%E6%8B%89"
     },
     {
       "site": "潘多拉",
       "label": "  ",
-      "plan": " 基础版 ",
-      "profile_name": "潘多拉 · 基础版",
-      "content_disposition": "attachment; filename=\"subscription\"; filename*=UTF-8''%E6%BD%98%E5%A4%9A%E6%8B%89%20%C2%B7%20%E5%9F%BA%E7%A1%80%E7%89%88"
+      "plan": "",
+      "profile_name": "潘多拉",
+      "content_disposition": "attachment; filename=\"subscription\"; filename*=UTF-8''%E6%BD%98%E5%A4%9A%E6%8B%89"
     },
     {
       "site": "潘多拉",
@@ -259,16 +351,16 @@
     {
       "site": "",
       "label": "Home",
-      "plan": "Basic",
-      "profile_name": "Pandora · Home",
-      "content_disposition": "attachment; filename=\"Pandora Home\"; filename*=UTF-8''Pandora%20%C2%B7%20Home"
+      "plan": "",
+      "profile_name": "Home",
+      "content_disposition": "attachment; filename=\"Home\"; filename*=UTF-8''Home"
     },
     {
       "site": "Pandora",
       "label": "Mom iPad",
-      "plan": "Basic",
-      "profile_name": "Pandora · Mom iPad",
-      "content_disposition": "attachment; filename=\"Pandora Mom iPad\"; filename*=UTF-8''Pandora%20%C2%B7%20Mom%20iPad"
+      "plan": "",
+      "profile_name": "Mom iPad",
+      "content_disposition": "attachment; filename=\"Mom iPad\"; filename*=UTF-8''Mom%20iPad"
     },
     {
       "site": "潘多拉 Cloud",
@@ -302,8 +394,8 @@
       "site": " Pandora ",
       "label": "Ünïcödé",
       "plan": "",
-      "profile_name": "Pandora · Ünïcödé",
-      "content_disposition": "attachment; filename=\"Pandora ncd\"; filename*=UTF-8''Pandora%20%C2%B7%20%C3%9Cn%C3%AFc%C3%B6d%C3%A9"
+      "profile_name": "Ünïcödé",
+      "content_disposition": "attachment; filename=\"ncd\"; filename*=UTF-8''%C3%9Cn%C3%AFc%C3%B6d%C3%A9"
     },
     {
       "site": "Pandora",
@@ -2231,7 +2323,7 @@
     {
       "ua": "Quantumult%20X/1.0.30",
       "explicit": "",
-      "format": "uri",
+      "format": "quantumultx",
       "family": "quantumult"
     },
     {
@@ -2369,13 +2461,13 @@
     {
       "ua": "Quantumult%20X/1.0.30",
       "explicit": "什么格式",
-      "format": "uri",
+      "format": "quantumultx",
       "family": "quantumult"
     },
     {
       "ua": "Surge/5.8.0",
       "explicit": "",
-      "format": "uri",
+      "format": "surge",
       "family": "surge"
     },
     {
@@ -2513,7 +2605,7 @@
     {
       "ua": "Surge/5.8.0",
       "explicit": "什么格式",
-      "format": "uri",
+      "format": "surge",
       "family": "surge"
     },
     {

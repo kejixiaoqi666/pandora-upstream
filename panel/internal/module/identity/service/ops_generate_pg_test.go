@@ -44,8 +44,9 @@ func TestPGSubmitGenerationValidation(t *testing.T) {
 		}
 	}
 
+	// 原因选填（11-10 起）：只拦超过 500 字
 	_, err = e.svc.SubmitGeneration(actx, GenerateInput{
-		Count: 1, EmailPrefix: "gen", EmailDomain: "example.test", Reason: "短",
+		Count: 1, EmailPrefix: "gen", EmailDomain: "example.test", Reason: strings.Repeat("长", 501),
 	})
 	if codeOf(err) != errs.ValidationFailed || fieldsOf(err)["reason"] == "" {
 		t.Fatalf("reason: %v", err)

@@ -105,7 +105,7 @@
 }
 
 .mono {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 13.5px;
   color: var(--text-2);
 }

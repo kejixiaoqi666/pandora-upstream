@@ -15,17 +15,19 @@ import (
 
 // createPlanRequest 是新建套餐的请求体：kind 决定后面的字段哪组生效，业务校验在 service。
 type createPlanRequest struct {
-	Kind        string  `json:"kind"`
-	Name        string  `json:"name"`
-	Description *string `json:"description"`
-	// Prices 只给订阅套餐：四档周期价。
+	Kind string `json:"kind"`
+	// TrafficReset 空 = 跟随计费周期；month = 每月重置（只给订阅套餐，建好后不可改）。
+	TrafficReset string  `json:"traffic_reset"`
+	Name         string  `json:"name"`
+	Description  *string `json:"description"`
+	// Prices 只给订阅套餐：六档周期价。
 	Prices *[]tierRequest `json:"prices"`
 	// UnitAmount、ValidityDays 只给一次性套餐；validity_days 空 = 永久。
 	UnitAmount   *int64 `json:"unit_amount"`
 	ValidityDays *int   `json:"validity_days"`
 	// 用量（流量字节、设备数、限速 kbps）与请求体平铺，nil = 不限。
 	usageInput
-	// PoolIDs 是要绑定的节点池。
+	// PoolIDs 是要绑定的权限组。
 	PoolIDs []string `json:"pool_ids"`
 	// Reset 是流量重置，空 = 不卖。
 	Reset *resetInput `json:"reset"`
@@ -61,13 +63,6 @@ type resetInput struct {
 	Limit *int  `json:"limit"`
 }
 
-// basicUpdateRequest 是改名称与说明。
-type basicUpdateRequest struct {
-	ExpectedRowVersion int64   `json:"expected_row_version"`
-	Name               string  `json:"name"`
-	Description        *string `json:"description"`
-}
-
 // salesUpdateRequest 是改销售设置；visible_group_ids 只在 visibility = group 时用。
 type salesUpdateRequest struct {
 	ExpectedRowVersion int64    `json:"expected_row_version"`
@@ -79,38 +74,35 @@ type salesUpdateRequest struct {
 	Recommended        bool     `json:"recommended"`
 }
 
-// resetUpdateRequest 是改流量重置：enabled 为假时 price、limit 不看。
-type resetUpdateRequest struct {
-	ExpectedRowVersion int64 `json:"expected_row_version"`
-	Enabled            bool  `json:"enabled"`
-	Price              int64 `json:"price"`
-	Limit              *int  `json:"limit"`
+// boostInput 是一档流量加油包：traffic_bytes 是字节，price 是整数分。
+type boostInput struct {
+	TrafficBytes int64 `json:"traffic_bytes"`
+	Price        int64 `json:"price"`
 }
 
-// pricesUpdateRequest 是改价：订阅套餐给 prices（每档 unit_amount 空 = 不卖这一档），
-// 一次性套餐给 unit_amount + validity_days；两组都没给回 422。
-type pricesUpdateRequest struct {
-	ExpectedRowVersion int64          `json:"expected_row_version"`
-	Prices             *[]tierRequest `json:"prices"`
-	UnitAmount         *int64         `json:"unit_amount"`
-	ValidityDays       *int           `json:"validity_days"`
-}
-
-// poolsUpdateRequest 是整体替换套餐线路，空数组 = 清空。
-type poolsUpdateRequest struct {
-	ExpectedRowVersion int64    `json:"expected_row_version"`
-	PoolIDs            []string `json:"pool_ids"`
-}
-
-// usageUpdateRequest 是改用量，三项都空 = 不限。
-type usageUpdateRequest struct {
-	ExpectedRowVersion int64 `json:"expected_row_version"`
+// savePlanRequest 是详情页一次保存的整张表单（PUT /plans/:id）：
+// 订阅套餐给 prices（每档 unit_amount 空 = 不卖这一档），一次性套餐给 unit_amount + validity_days；
+// reset 空 = 不卖流量重置；boosts 空数组 = 不卖加油包；publish 只对还没上架的套餐有效；
+// update_existing 只给订阅套餐：在用老用户当场切到新用量（送的流量、已用量保留）。
+type savePlanRequest struct {
+	ExpectedRowVersion int64       `json:"expected_row_version"`
+	Name               string      `json:"name"`
+	Description        *string     `json:"description"`
+	Visibility         string      `json:"visibility"`
+	VisibleGroupIDs    []string    `json:"visible_group_ids"`
+	AllowNewPurchase   bool        `json:"allow_new_purchase"`
+	AllowRenewal       bool        `json:"allow_renewal"`
+	AllowUpgrade       bool        `json:"allow_upgrade"`
+	Recommended        bool        `json:"recommended"`
+	Reset              *resetInput `json:"reset"`
 	usageInput
-}
-
-// expectedRowVersionRequest 是发布、归档这类只带乐观锁的写请求。
-type expectedRowVersionRequest struct {
-	ExpectedRowVersion int64 `json:"expected_row_version"`
+	Prices         *[]tierRequest `json:"prices"`
+	UnitAmount     *int64         `json:"unit_amount"`
+	ValidityDays   *int           `json:"validity_days"`
+	PoolIDs        []string       `json:"pool_ids"`
+	Boosts         []boostInput   `json:"boosts"`
+	Publish        bool           `json:"publish"`
+	UpdateExisting bool           `json:"update_existing"`
 }
 
 // --- 请求到 service 输入的映射 ---
@@ -149,10 +141,11 @@ func planCreateFrom(req createPlanRequest) (service.PlanCreate, error) {
 		ThrottleKbps: req.ThrottleKbps,
 	}
 	out := service.PlanCreate{
-		Kind:        req.Kind,
-		Name:        req.Name,
-		Description: req.Description,
-		Usage:       usage,
+		Kind:         req.Kind,
+		TrafficReset: req.TrafficReset,
+		Name:         req.Name,
+		Description:  req.Description,
+		Usage:        usage,
 		Sales: service.SalesInput{
 			Visibility:       req.Visibility,
 			AllowNewPurchase: req.AllowNewPurchase == nil || *req.AllowNewPurchase,
@@ -202,15 +195,6 @@ func planCreateFrom(req createPlanRequest) (service.PlanCreate, error) {
 	return out, nil
 }
 
-// basicUpdateFrom 把改基本信息请求映射成 service.BasicUpdate。
-func basicUpdateFrom(req basicUpdateRequest) service.BasicUpdate {
-	return service.BasicUpdate{
-		ExpectedRowVersion: req.ExpectedRowVersion,
-		Name:               req.Name,
-		Description:        req.Description,
-	}
-}
-
 // salesUpdateFrom 把改销售设置请求映射成 service.SalesUpdate。
 func salesUpdateFrom(req salesUpdateRequest) (service.SalesUpdate, error) {
 	groups, err := parseUUIDList("visible_group_ids", req.VisibleGroupIDs)
@@ -230,62 +214,66 @@ func salesUpdateFrom(req salesUpdateRequest) (service.SalesUpdate, error) {
 	}, nil
 }
 
-// resetUpdateFrom 把改流量重置请求映射成 service.ResetUpdate。
-func resetUpdateFrom(req resetUpdateRequest) service.ResetUpdate {
-	return service.ResetUpdate{
-		ExpectedRowVersion: req.ExpectedRowVersion,
-		Enabled:            req.Enabled,
-		Price:              money.FromCents(req.Price),
-		Limit:              req.Limit,
+// planSaveFrom 把整张表单映射成 service.PlanSave；类型相关的校验（该给哪组价格等）交给 service。
+func planSaveFrom(req savePlanRequest) (service.PlanSave, error) {
+	groups, err := parseUUIDList("visible_group_ids", req.VisibleGroupIDs)
+	if err != nil {
+		return service.PlanSave{}, err
 	}
-}
-
-// pricesUpdateFrom 把改价请求映射成 service.PricesUpdate；两组价格都没给回 422。
-func pricesUpdateFrom(req pricesUpdateRequest) (service.PricesUpdate, error) {
-	out := service.PricesUpdate{ExpectedRowVersion: req.ExpectedRowVersion}
+	pools, err := parseUUIDList("pool_ids", req.PoolIDs)
+	if err != nil {
+		return service.PlanSave{}, err
+	}
+	out := service.PlanSave{
+		ExpectedRowVersion: req.ExpectedRowVersion,
+		Name:               req.Name,
+		Description:        req.Description,
+		Sales: service.SalesInput{
+			Visibility:       req.Visibility,
+			VisibleGroupIDs:  groups,
+			AllowNewPurchase: req.AllowNewPurchase,
+			AllowRenewal:     req.AllowRenewal,
+			AllowUpgrade:     req.AllowUpgrade,
+			Recommended:      req.Recommended,
+		},
+		Usage: service.UsageInput{
+			TrafficBytes: req.TrafficBytes,
+			MaxDevices:   req.MaxDevices,
+			ThrottleKbps: req.ThrottleKbps,
+		},
+		PoolIDs:        pools,
+		Boosts:         make([]service.Boost, 0, len(req.Boosts)),
+		Publish:        req.Publish,
+		UpdateExisting: req.UpdateExisting,
+	}
+	if req.Reset != nil {
+		out.Reset = &service.ResetInput{Price: money.FromCents(req.Reset.Price), Limit: req.Reset.Limit}
+	}
+	for _, b := range req.Boosts {
+		out.Boosts = append(out.Boosts, service.Boost{TrafficBytes: b.TrafficBytes, Price: money.FromCents(b.Price)})
+	}
 	if req.Prices != nil {
 		for _, t := range *req.Prices {
-			change := service.TierChange{
-				BillingInterval: t.BillingInterval,
-				IntervalCount:   t.IntervalCount,
-			}
+			change := service.TierChange{BillingInterval: t.BillingInterval, IntervalCount: t.IntervalCount}
 			if t.UnitAmount != nil {
 				amount := money.FromCents(*t.UnitAmount)
 				change.UnitAmount = &amount
 			}
 			out.Tiers = append(out.Tiers, change)
 		}
-		return out, nil
 	}
 	if req.UnitAmount != nil {
-		out.OneTime = &service.OneTimeInput{
-			UnitAmount:   money.FromCents(*req.UnitAmount),
-			ValidityDays: req.ValidityDays,
-		}
-		return out, nil
+		out.OneTime = &service.OneTimeInput{UnitAmount: money.FromCents(*req.UnitAmount), ValidityDays: req.ValidityDays}
 	}
-	return service.PricesUpdate{}, errs.Invalid(map[string]string{"prices": "请给出价格"})
+	return out, nil
 }
 
-// poolsUpdateFrom 把改线路请求映射成 service.PoolsUpdate。
-func poolsUpdateFrom(req poolsUpdateRequest) (service.PoolsUpdate, error) {
-	ids, err := parseUUIDList("pool_ids", req.PoolIDs)
-	if err != nil {
-		return service.PoolsUpdate{}, err
+func boostRowsFrom(bs []service.Boost) []boostInput {
+	out := make([]boostInput, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, boostInput{TrafficBytes: b.TrafficBytes, Price: money.MustCents(b.Price)})
 	}
-	return service.PoolsUpdate{ExpectedRowVersion: req.ExpectedRowVersion, PoolIDs: ids}, nil
-}
-
-// usageUpdateFrom 把改用量请求映射成 service.UsageUpdate。
-func usageUpdateFrom(req usageUpdateRequest) service.UsageUpdate {
-	return service.UsageUpdate{
-		ExpectedRowVersion: req.ExpectedRowVersion,
-		Usage: service.UsageInput{
-			TrafficBytes: req.TrafficBytes,
-			MaxDevices:   req.MaxDevices,
-			ThrottleKbps: req.ThrottleKbps,
-		},
-	}
+	return out
 }
 
 // --- 响应 DTO ---
@@ -322,36 +310,39 @@ type versionRow struct {
 
 // planRow 是后台套餐列表与详情共用的主体；version、draft_version、draft_version_id 与用量三项可为 null。
 type planRow struct {
-	ID                  string     `json:"id"`
-	RowVersion          int64      `json:"row_version"`
-	Code                string     `json:"code"`
-	Name                string     `json:"name"`
-	Description         *string    `json:"description"`
-	Kind                string     `json:"kind"`
-	Status              string     `json:"status"`
-	Visibility          string     `json:"visibility"`
-	Recommended         bool       `json:"recommended"`
-	Prices              []priceRow `json:"prices"`
-	TrafficBytes        *int64     `json:"traffic_bytes"`
-	MaxDevices          *int       `json:"max_devices"`
-	ThrottleKbps        *int       `json:"throttle_kbps"`
-	Version             *int       `json:"version"`
-	DraftVersion        *int       `json:"draft_version"`
-	DraftVersionID      *string    `json:"draft_version_id"`
-	PoolIDs             []string   `json:"pool_ids"`
-	Reset               *resetRow  `json:"reset"`
-	ActiveSubscriptions int64      `json:"active_subscriptions"`
-	NodeCount           int64      `json:"node_count"`
+	ID           string  `json:"id"`
+	RowVersion   int64   `json:"row_version"`
+	Code         string  `json:"code"`
+	Name         string  `json:"name"`
+	Description  *string `json:"description"`
+	Kind         string  `json:"kind"`
+	TrafficReset string  `json:"traffic_reset"`
+	Status       string  `json:"status"`
+	Visibility   string  `json:"visibility"`
+	Recommended  bool    `json:"recommended"`
+	// AllowNewPurchase、AllowRenewal 是销售开关：列表行里直接给，后台列表的「新购」「续费」开关不用再逐行取详情。
+	AllowNewPurchase    bool         `json:"allow_new_purchase"`
+	AllowRenewal        bool         `json:"allow_renewal"`
+	Prices              []priceRow   `json:"prices"`
+	TrafficBytes        *int64       `json:"traffic_bytes"`
+	MaxDevices          *int         `json:"max_devices"`
+	ThrottleKbps        *int         `json:"throttle_kbps"`
+	Version             *int         `json:"version"`
+	DraftVersion        *int         `json:"draft_version"`
+	DraftVersionID      *string      `json:"draft_version_id"`
+	PoolIDs             []string     `json:"pool_ids"`
+	Reset               *resetRow    `json:"reset"`
+	Boosts              []boostInput `json:"boosts"`
+	ActiveSubscriptions int64        `json:"active_subscriptions"`
+	NodeCount           int64        `json:"node_count"`
 }
 
 // planDetailResponse 是后台套餐详情：planRow 的全部字段 + 销售细节与版本历史。
 type planDetailResponse struct {
 	planRow
-	VisibleGroupIDs  []string     `json:"visible_group_ids"`
-	AllowNewPurchase bool         `json:"allow_new_purchase"`
-	AllowRenewal     bool         `json:"allow_renewal"`
-	AllowUpgrade     bool         `json:"allow_upgrade"`
-	Versions         []versionRow `json:"versions"`
+	VisibleGroupIDs []string     `json:"visible_group_ids"`
+	AllowUpgrade    bool         `json:"allow_upgrade"`
+	Versions        []versionRow `json:"versions"`
 }
 
 type listPlansResponse struct {
@@ -447,9 +438,12 @@ func planRowFrom(s service.PlanSummary, activeSubs, nodeCount int64) planRow {
 		Name:                p.Name,
 		Description:         p.Description,
 		Kind:                p.Kind,
+		TrafficReset:        p.TrafficReset,
 		Status:              p.Status,
 		Visibility:          p.Visibility,
 		Recommended:         p.Recommended,
+		AllowNewPurchase:    p.AllowNewPurchase,
+		AllowRenewal:        p.AllowRenewal,
 		Prices:              priceRowsFrom(s.Prices),
 		TrafficBytes:        s.TrafficBytes,
 		MaxDevices:          s.MaxDevices,
@@ -459,6 +453,7 @@ func planRowFrom(s service.PlanSummary, activeSubs, nodeCount int64) planRow {
 		DraftVersionID:      uuidPtrToString(s.DraftVersionID),
 		PoolIDs:             uuidsToStrings(s.PoolIDs),
 		Reset:               resetRowFrom(p.ResetPrice, p.ResetLimit),
+		Boosts:              boostRowsFrom(p.Boosts),
 		ActiveSubscriptions: activeSubs,
 		NodeCount:           nodeCount,
 	}
@@ -468,12 +463,10 @@ func planRowFrom(s service.PlanSummary, activeSubs, nodeCount int64) planRow {
 func planDetailFrom(d service.PlanDetail) planDetailResponse {
 	row := planRowFrom(service.PlanSummary{Plan: d.Plan, PlanUsage: d.PlanUsage, Prices: d.Prices}, 0, 0)
 	return planDetailResponse{
-		planRow:          row,
-		VisibleGroupIDs:  uuidsToStrings(d.VisibleGroupIDs),
-		AllowNewPurchase: d.AllowNewPurchase,
-		AllowRenewal:     d.AllowRenewal,
-		AllowUpgrade:     d.AllowUpgrade,
-		Versions:         versionRowsFrom(d.Versions),
+		planRow:         row,
+		VisibleGroupIDs: uuidsToStrings(d.VisibleGroupIDs),
+		AllowUpgrade:    d.AllowUpgrade,
+		Versions:        versionRowsFrom(d.Versions),
 	}
 }
 
@@ -493,4 +486,15 @@ func collectPlanIDs(rows []service.PlanSummary) []uuid.UUID {
 		out[i] = r.ID
 	}
 	return out
+}
+
+// reorderPlansRequest 是 PUT /plans/order 的请求体：全部套餐 id 按新顺序排好。
+type reorderPlansRequest struct {
+	IDs []string `json:"ids"`
+}
+
+// reorderPlansResponse 是排序成功的响应。
+type reorderPlansResponse struct {
+	OK      bool `json:"ok"`
+	Updated int  `json:"updated"`
 }

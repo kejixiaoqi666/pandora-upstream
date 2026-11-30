@@ -166,11 +166,22 @@ func TestServerStatusRetiredNoChange(t *testing.T) {
 	_ = invWantCode(t, err, errs.Conflict)
 }
 
-func TestServerDeleteReadyConflictDraftSuccess(t *testing.T) {
+// 照 Xboard 一键删除（用户 2026-11-28 定）：在役服务器也能直接删，在役节点随之退役；版本过期仍 409。
+func TestServerDeleteReadyAndDraft(t *testing.T) {
 	e, ctx := newInvEnv(t)
-	ready := e.readyServer(t, ctx, "del-ready")
-	err := e.svc.DeleteServer(ctx, ready.ID, ready.RowVersion)
+	ready, live := invActiveNode(t, e, ctx, "del-ready", "del-live", 21012)
+	ready, _ = e.svc.GetServer(ctx, ready.ID)
+	err := e.svc.DeleteServer(ctx, ready.ID, ready.RowVersion+1)
 	_ = invWantCode(t, err, errs.Conflict)
+	if err := e.svc.DeleteServer(ctx, ready.ID, ready.RowVersion); err != nil {
+		t.Fatalf("在役服务器应能直接删：%v", err)
+	}
+	if _, err := e.svc.GetServer(ctx, ready.ID); err == nil {
+		t.Fatal("删掉的服务器不应再取到")
+	}
+	if st, _ := invServingOf(t, e, ctx, live.ID); st != NodeRetired {
+		t.Fatalf("在役节点应随服务器退役：%s", st)
+	}
 	draft := e.server(t, ctx, "del-draft")
 	id := draft.ID
 	if err := e.svc.DeleteServer(ctx, id, draft.RowVersion); err != nil {

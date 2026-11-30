@@ -67,6 +67,7 @@ func TestShapeOverview(t *testing.T) {
 	wantKeys(t, "overview", root, "users", "subscriptions", "revenue", "orders", "ledger_drift_accounts", "nodes")
 	wantKeys(t, "users", root["users"].(map[string]any), "total", "active", "today", "last_7_days")
 	wantKeys(t, "subscriptions", root["subscriptions"].(map[string]any), "active", "expiring_7_days", "expired", "new_7_days")
+	wantKeys(t, "nodes", root["nodes"].(map[string]any), "total", "online", "online_users")
 	rev, ok := root["revenue"].(map[string]any)
 	if !ok {
 		t.Fatalf("revenue 应为对象，得 %T", root["revenue"])
@@ -296,6 +297,7 @@ func TestShapeTasks(t *testing.T) {
 		WithdrawalsPending: service.WithdrawalsPendingTask{
 			Count: 1, Amount: decimal.New(999, -2),
 		},
+		ResellerApplications: service.ResellerApplicationsTask{Count: 2},
 		NodesOffline: service.NodesOfflineTask{
 			Count: 1, Sample: []service.NodeRef{{ID: uuid.New(), Name: "n"}}, LongestOfflineSeconds: &wait,
 		},
@@ -316,10 +318,10 @@ func TestShapeTasks(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &root)
 	wantKeys(t, "tasks", root, "as_of", "items")
 	items := root["items"].([]any)
-	if len(items) != 7 {
+	if len(items) != 8 {
 		t.Fatalf("items len %d", len(items))
 	}
-	kinds := []string{"tickets_open", "withdrawals_pending", "nodes_offline", "node_certs", "orders_pending_stale", "notifications_backlog", "integrity"}
+	kinds := []string{"tickets_open", "withdrawals_pending", "reseller_applications", "nodes_offline", "node_certs", "orders_pending_stale", "notifications_backlog", "integrity"}
 	for i, kind := range kinds {
 		m := items[i].(map[string]any)
 		if m["kind"] != kind {
@@ -329,6 +331,7 @@ func TestShapeTasks(t *testing.T) {
 	itemKeys := [][]string{
 		{"kind", "count", "high_priority", "oldest_wait_seconds"},
 		{"kind", "count", "amount"},
+		{"kind", "count"},
 		{"kind", "count", "sample", "longest_offline_seconds"},
 		{"kind", "count", "failing", "expiring", "sample"},
 		{"kind", "count", "threshold_seconds"},
@@ -338,13 +341,14 @@ func TestShapeTasks(t *testing.T) {
 	for i, keys := range itemKeys {
 		wantKeys(t, kinds[i], items[i].(map[string]any), keys...)
 	}
-	checks := items[6].(map[string]any)["checks"].([]any)
+	checks := items[7].(map[string]any)["checks"].([]any)
 	if len(checks) != 1 {
 		t.Fatalf("checks len %d", len(checks))
 	}
 	ck := checks[0].(map[string]any)
-	wantKeys(t, "integrity check", ck, "code", "count", "checked_at")
-	if ck["code"] != "ledger_drift" || ck["count"].(float64) != 6 || ck["checked_at"] != "2026-10-20T08:00:00Z" {
+	wantKeys(t, "integrity check", ck, "code", "count", "checked_at", "failing_since", "acked_at")
+	// 没确认时 acked_at 是 null（不省略），前端按 null 判「要处理」
+	if ck["code"] != "ledger_drift" || ck["count"].(float64) != 6 || ck["checked_at"] != "2026-10-20T08:00:00Z" || ck["acked_at"] != nil {
 		t.Fatalf("check %v", ck)
 	}
 	wd := items[1].(map[string]any)
@@ -367,6 +371,37 @@ func TestShapeStatsTimeseries(t *testing.T) {
 	pt := root["points"].([]any)[0].(map[string]any)
 	if !regexp.MustCompile(`^\d{2}-\d{2}$`).MatchString(pt["day"].(string)) {
 		t.Fatalf("day %v", pt["day"])
+	}
+}
+
+func TestShapeDashboardSales(t *testing.T) {
+	d := decimal.New(1234, -2)
+	f := &fakeSvc{sales: service.SalesInsight{
+		Days:     30,
+		Kinds:    []service.KindSales{{Kind: "new", Amount: d, Orders: 2}},
+		Plans:    []service.PlanSales{{PlanID: uuid.New(), Name: "月付", Amount: d, Orders: 2}, {Name: "其它套餐", Amount: d, Orders: 1}},
+		Expiring: []service.ExpiringBucket{{WithinDays: 3, Count: 4, Estimate: d, NoHistory: 1}},
+	}}
+	w := do(newAdminEngine(f, nil, nil), http.MethodGet, "/v1/dashboard/sales?days=30", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d", w.Code)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &root); err != nil {
+		t.Fatal(err)
+	}
+	wantKeys(t, "sales", root, "days", "kinds", "plans", "expiring")
+	wantKeys(t, "kind", root["kinds"].([]any)[0].(map[string]any), "kind", "amount", "orders")
+	plans := root["plans"].([]any)
+	wantKeys(t, "plan", plans[0].(map[string]any), "plan_id", "name", "amount", "orders")
+	if plans[1].(map[string]any)["plan_id"] != nil {
+		t.Fatalf("其它套餐的 plan_id 应为 null: %v", plans[1])
+	}
+	exp := root["expiring"].([]any)[0].(map[string]any)
+	wantKeys(t, "expiring", exp, "within_days", "count", "estimate_amount", "no_history")
+	assertInt(t, "estimate_amount", exp["estimate_amount"])
+	if exp["estimate_amount"].(float64) != 1234 {
+		t.Fatalf("estimate_amount 应为分: %v", exp["estimate_amount"])
 	}
 }
 

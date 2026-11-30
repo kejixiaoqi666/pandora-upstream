@@ -214,8 +214,8 @@ func TestPaymentSettingsRoutes(t *testing.T) {
 	if w2.Code != http.StatusOK {
 		t.Fatalf("PUT status %d %s", w2.Code, w2.Body)
 	}
-	if sf2.setArg != "https://cb.example.test" || !hooks.reauthCalled {
-		t.Fatalf("setArg=%q reauth=%v", sf2.setArg, hooks.reauthCalled)
+	if sf2.setArg != "https://cb.example.test" {
+		t.Fatalf("setArg=%q", sf2.setArg)
 	}
 	if !strings.Contains(w2.Body.String(), "https://cb.example.test") {
 		t.Fatalf("PUT body %s", w2.Body)

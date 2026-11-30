@@ -5,6 +5,7 @@ package service
 import (
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -88,6 +89,7 @@ func serverValidateInput(in *ServerInput) error {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Region = strings.TrimSpace(in.Region)
 	in.Hostname = strings.TrimSpace(in.Hostname)
+	in.DDNSHost = strings.ToLower(strings.TrimSpace(in.DDNSHost))
 	in.PublicIPv4 = strings.TrimSpace(in.PublicIPv4)
 	in.PublicIPv6 = strings.TrimSpace(in.PublicIPv6)
 	in.PrivateIPv4 = strings.TrimSpace(in.PrivateIPv4)
@@ -99,6 +101,7 @@ func serverValidateInput(in *ServerInput) error {
 	serverCheckName(fields, in.Name)
 	serverCheckText(fields, "region", in.Region, serverRegionMax)
 	serverCheckText(fields, "hostname", in.Hostname, serverHostnameMax)
+	serverCheckDDNS(fields, in.DDNSHost)
 	serverCheckText(fields, "architecture", in.Architecture, serverArchitectureMax)
 	serverCheckText(fields, "os_name", in.OSName, serverOSNameMax)
 	serverCheckText(fields, "notes", in.Notes, serverNotesMax)
@@ -125,7 +128,7 @@ func serverTrimPtr(p *string) {
 
 // serverValidatePatch 规整并校验改服务器的输入：只校验给了的字段。
 func serverValidatePatch(in *ServerPatch) error {
-	for _, p := range []*string{in.Name, in.Region, in.Hostname, in.PublicIPv4, in.PublicIPv6,
+	for _, p := range []*string{in.Name, in.Region, in.Hostname, in.DDNSHost, in.PublicIPv4, in.PublicIPv6,
 		in.PrivateIPv4, in.Architecture, in.OSName, in.Notes} {
 		serverTrimPtr(p)
 	}
@@ -151,6 +154,10 @@ func serverValidatePatch(in *ServerPatch) error {
 		if t.v != nil {
 			serverCheckText(fields, t.key, *t.v, t.max)
 		}
+	}
+	if in.DDNSHost != nil {
+		*in.DDNSHost = strings.ToLower(*in.DDNSHost)
+		serverCheckDDNS(fields, *in.DDNSHost)
 	}
 	if in.PublicIPv4 != nil {
 		serverCheckIP(fields, "public_ipv4", *in.PublicIPv4, serverIPv4)
@@ -199,6 +206,7 @@ func serverFromModel(m model.Server, c repo.ServerNodeCount, now time.Time) Serv
 		RowVersion:      m.RowVersion,
 		Region:          m.Region,
 		Hostname:        m.Hostname,
+		DDNSHost:        m.DDNSHost,
 		PublicIPv4:      m.PublicIPv4,
 		PublicIPv6:      m.PublicIPv6,
 		PrivateIPv4:     m.PrivateIPv4,
@@ -233,4 +241,17 @@ func serverOptText(v string) *string {
 		return nil
 	}
 	return &v
+}
+
+// serverDDNSPattern 与迁移 00104 的 CHECK 一致：小写的域名，至少两段。
+var serverDDNSPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
+// serverCheckDDNS 校验 DDNS 域名；空串表示不填。
+func serverCheckDDNS(fields map[string]string, v string) {
+	if v == "" {
+		return
+	}
+	if len(v) > serverHostnameMax || !serverDDNSPattern.MatchString(v) {
+		fields["ddns_host"] = "填完整的域名，例如 home.example.com"
+	}
 }

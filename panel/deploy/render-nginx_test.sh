@@ -67,6 +67,12 @@ grep -Fq "location = /$path/v1/auth/refresh" "$OUT"
 grep -Fq "location = /$path/v1/events" "$OUT"
 grep -Fq "return 301 /$path/;" "$OUT"
 grep -Fq "location ^~ /$path/" "$OUT"
+# 后台构建产物单独一个 location，不套 limit_req（冷启动约 90 个请求，与接口共用突发 60 会被限成 429），只放 GET / HEAD
+assets_block="$(awk -v loc="location ^~ /$path/assets/ {" 'index($0, loc) { on = 1 } on { print } on && /^    }/ { exit }' "$OUT")"
+[[ -n "$assets_block" ]]
+refute -q 'limit_req' <<<"$assets_block"
+grep -Fq 'limit_except GET { deny all; }' <<<"$assets_block"
+grep -Fq "rewrite ^/$path(/.*)\$ \$1 break;" <<<"$assets_block"
 grep -Fq "proxy_cookie_path /v1/auth /$path/v1/auth;" "$OUT"
 grep -Eq '^limit_req_zone \$binary_remote_addr zone=pandora_refresh:' "$OUT"
 grep -Fq 'limit_req zone=pandora_refresh burst=20 nodelay;' "$OUT"
@@ -87,6 +93,29 @@ grep -Fq 'proxy_buffering off;' <<<"$adm_events"
 grep -Fq 'proxy_read_timeout 1h;' <<<"$adm_events"
 
 assert_proxy_headers_per_location "$OUT"
+
+# 工单图片上传：门户这一条与后台那一条放宽到 12m、只放 POST，server 级仍是 2m，别处没有 12m
+# 正则必须加引号：不加时 nginx 把 {36} 的花括号当块边界，nginx -t 报 pcre2 错误（11-11 上线时撞上）
+upload_loc='location ~ "^/v1/support/(attachments|tickets/[0-9a-f-]{36}/attachments)$" {'
+upload_block="$(awk -v loc="$upload_loc" 'index($0, loc) { on = 1 } on { print } on && /^    }$/ { exit }' "$OUT")"
+[[ -n "$upload_block" ]] || { echo "missing ticket upload location" >&2; exit 1; }
+grep -Fq 'client_max_body_size 12m;' <<<"$upload_block"
+grep -Fq 'limit_except POST { deny all; }' <<<"$upload_block"
+grep -Fq 'proxy_pass http://pandora_public;' <<<"$upload_block"
+grep -Fq 'limit_req zone=pandora_api' <<<"$upload_block"
+# 后台客服上传：嵌在后台 ^~ 块里（server 级正则管不到 ^~ 命中的路径），rewrite 与 proxy_pass 写全
+adm_upload_loc="location ~ \"^/$path/v1/tickets/[0-9a-f-]{36}/attachments\$\" {"
+adm_upload_block="$(awk -v loc="$adm_upload_loc" 'index($0, loc) { on = 1 } on { print } on && /^        }$/ { exit }' "$OUT")"
+[[ -n "$adm_upload_block" ]] || { echo "missing admin ticket upload location" >&2; exit 1; }
+grep -Fq 'client_max_body_size 12m;' <<<"$adm_upload_block"
+grep -Fq 'limit_except POST { deny all; }' <<<"$adm_upload_block"
+grep -Fq 'proxy_pass http://pandora_admin;' <<<"$adm_upload_block"
+grep -Fq 'limit_req zone=pandora_adm ' <<<"$adm_upload_block"
+grep -Fq "rewrite ^/$path(/.*)\$ \$1 break;" <<<"$adm_upload_block"
+# 必须在后台 ^~ 块内（缩进 8 格），不能落在 server 级
+grep -q "^        location ~ \"^/$path/v1/tickets/" "$OUT"
+[[ "$(grep -c 'client_max_body_size 12m;' "$OUT")" -eq 2 ]] || { echo "12m must appear exactly twice" >&2; exit 1; }
+[[ "$(grep -c '^    client_max_body_size 2m;' "$OUT")" -eq 1 ]] || { echo "server-level 2m missing" >&2; exit 1; }
 
 # nginx 自己产生的错误：API 路径回 JSON 信封（map + error_page + 命名 location），限速回 429
 count_eq() {
@@ -218,7 +247,13 @@ refute -Fq 'sub-b.example.test/privkey.pem' "$TEST_DIR/sub.conf"
 [[ "$(grep -c 'location = /v1/sub-probe' "$TEST_DIR/sub.conf")" -eq 1 ]]
 # 探测页、票据、上报只走门户主域名，订阅域名上不放行
 refute -Fq 'sub-probe/' "$TEST_DIR/sub.conf"
-[[ "$(grep -cE 'location ~ \^/\[0-9a-f\]\{12\}/' "$TEST_DIR/sub.conf")" -eq 1 ]]
+# 订阅拉取、私有 DoH、导入页点击上报三条正则 location；DoH 那条只放行 GET、POST，上报那条只放行 POST
+[[ "$(grep -cE 'location ~ \^/\[0-9a-f\]\{12\}/' "$TEST_DIR/sub.conf")" -eq 3 ]]
+[[ "$(grep -c '/e\$ {' "$TEST_DIR/sub.conf")" -eq 1 ]]
+# sub.conf 含主站：只数订阅域名多出来的那一条（上报）
+[[ "$(grep -c 'limit_except POST { deny all; }' "$TEST_DIR/sub.conf")" -eq "$(( $(grep -c 'limit_except POST { deny all; }' "$OUT") + 1 ))" ]]
+[[ "$(grep -c 'dns-query\$ {' "$TEST_DIR/sub.conf")" -eq 1 ]]
+[[ "$(grep -c 'limit_except GET POST { deny all; }' "$TEST_DIR/sub.conf")" -eq 1 ]]
 
 [[ "$(grep -c "$path" "$TEST_DIR/sub.conf")" -eq "$(grep -c "$path" "$OUT")" ]]
 refute -Fq '__PANDORA_' "$TEST_DIR/sub.conf"
@@ -255,6 +290,29 @@ PANDORA_SUB_TLS_DIR="$TEST_DIR/subtls" reject_render "$TEST_DIR/config.yaml" "$T
 
 printf 'PANDORA_ADMIN_PATH=%s\nPANDORA_SUB_DOMAINS=a.example.test\nPANDORA_SUB_DOMAINS=b.example.test\n' "$path" >"$TEST_DIR/sub-rej-multi.env"
 PANDORA_SUB_TLS_DIR="$TEST_DIR/subtls" reject_render "$TEST_DIR/config.yaml" "$TEST_DIR/sub-rej-multi.env" "$TEST_DIR/rej.conf" "$TEST_DIR/rej-realip.conf"
+
+# 通信域名（域名分工）：只放行 /pdnd/ 的三个路径；缺证书只渲染 80；不能等于面板域名或订阅域名
+mkdir -p "$TEST_DIR/nodetls/node-a.example.test"
+printf 'cert-dummy\n' >"$TEST_DIR/nodetls/node-a.example.test/fullchain.pem"
+printf 'key-dummy\n' >"$TEST_DIR/nodetls/node-a.example.test/privkey.pem"
+printf 'PANDORA_ADMIN_PATH=%s\nPANDORA_NODE_DOMAINS= node-a.example.test , NODE-B.example.test\n' "$path" >"$TEST_DIR/node-deploy.env"
+PANDORA_NODE_TLS_DIR="$TEST_DIR/nodetls" "$SCRIPT_DIR/render-nginx.sh" \
+  "$TEST_DIR/config.yaml" "$TEST_DIR/node-deploy.env" "$TEST_DIR/node.conf" "$REALIP" 2>"$TEST_DIR/node.err" >/dev/null
+[[ "$(grep -c 'server_name node-a.example.test;' "$TEST_DIR/node.conf")" -eq 2 ]]
+[[ "$(grep -c 'server_name node-b.example.test;' "$TEST_DIR/node.conf")" -eq 1 ]]
+grep -Fq 'no certificate for node domain node-b.example.test' "$TEST_DIR/node.err"
+[[ "$(grep -c 'location ~ ^/pdnd/' "$TEST_DIR/node.conf")" -eq 1 ]]
+# 通信域名的 443 不放订阅、探测与后台
+node_443="$(awk '/# 通信域名 node-a.example.test 的 443/{f=1} f' "$TEST_DIR/node.conf")"
+printf '%s' "$node_443" | grep -Fq 'return 404;'
+! printf '%s' "$node_443" | grep -Fq 'sub-probe'
+
+printf 'PANDORA_ADMIN_PATH=%s\nPANDORA_NODE_DOMAINS=panel.example.test\n' "$path" >"$TEST_DIR/node-rej-panel.env"
+PANDORA_NODE_TLS_DIR="$TEST_DIR/nodetls" reject_render "$TEST_DIR/config.yaml" "$TEST_DIR/node-rej-panel.env" "$TEST_DIR/rej.conf" "$TEST_DIR/rej-realip.conf"
+printf 'PANDORA_ADMIN_PATH=%s\nPANDORA_SUB_DOMAINS=both.example.test\nPANDORA_NODE_DOMAINS=both.example.test\n' "$path" >"$TEST_DIR/node-rej-sub.env"
+PANDORA_SUB_TLS_DIR="$TEST_DIR/subtls" PANDORA_NODE_TLS_DIR="$TEST_DIR/nodetls" reject_render "$TEST_DIR/config.yaml" "$TEST_DIR/node-rej-sub.env" "$TEST_DIR/rej.conf" "$TEST_DIR/rej-realip.conf"
+printf 'PANDORA_ADMIN_PATH=%s\nPANDORA_NODE_DOMAINS=203.0.113.9\n' "$path" >"$TEST_DIR/node-rej-ip.env"
+PANDORA_NODE_TLS_DIR="$TEST_DIR/nodetls" reject_render "$TEST_DIR/config.yaml" "$TEST_DIR/node-rej-ip.env" "$TEST_DIR/rej.conf" "$TEST_DIR/rej-realip.conf"
 
 # 说明：deploy.env 按行读（awk + mapfile），真换行进不了同一个值；
 # 第二行另起一个键会被忽略（上面 sub-rej-multi 已覆盖同名键出现两次会 die 的情况）。

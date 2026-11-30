@@ -9,6 +9,8 @@ import (
 	"net/netip"
 
 	"github.com/google/uuid"
+
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 )
 
 // ServedOnServerCond 在 repo 包（repo.ServedOnServerCond）：一台服务器「该跑哪些节点」的唯一口径，
@@ -47,7 +49,7 @@ type NodeConfigDoc struct {
 
 // TrafficReport 是节点的一份流量上报（这台服务器各节点的增量）。
 type TrafficReport struct {
-	// ReportID 是节点给的幂等键：同一服务器同一 id 只入账一次，内容不同是错误（ErrTrafficReportConflict）
+	// ReportID 是节点给的幂等键：同一服务器同一 id 只入账一次，内容不同是错误（usagesvc.ErrTrafficReportConflict）
 	ReportID string
 	Entries  []TrafficEntry
 }
@@ -77,6 +79,8 @@ type HostMetrics struct {
 	UptimeSec                     uint64
 	// Partial 为真表示有的项没采到（取 0）
 	Partial bool
+	// PeerLoss 是对端网段的重传增量（可选，旧节点不带）
+	PeerLoss []PeerLoss
 }
 
 // RosterMembership 回答「最近真正发给这台服务器的两版名单（当前与上一版）里，节点 nodeID 有没有 uid」，由会话层按自己已下发的名单实现。
@@ -92,10 +96,18 @@ type RosterMembership interface {
 type SessionControl interface {
 	// Tombstone 先给这台服务器的在途流发 Command.tombstone，再关闭它；没有在途流时什么也不做。
 	Tombstone(serverID uuid.UUID, reason string)
+	// TombstoneInstance 只给这台服务器下某一台机器的在途流发 Command.tombstone 再关闭；没有在途流时什么也不做。
+	TombstoneInstance(serverID, instanceID uuid.UUID, reason string)
 	// UpgradeInfo 返回这台服务器在途会话的升级事实；没有在途会话（或会话在结束中）时 ok 为 false。
-	UpgradeInfo(serverID uuid.UUID) (info SessionUpgradeInfo, ok bool)
+	UpgradeInfo(serverID uuid.UUID) (info fleetsvc.SessionUpgradeInfo, ok bool)
 	// SendUpgrade 给这台服务器的在途会话排一条 Command.upgrade；没有在途会话、没协商 upgrade_v1、会话在结束中或队列满时返回 false。
-	SendUpgrade(serverID uuid.UUID, cmd UpgradeCommand) bool
+	SendUpgrade(serverID uuid.UUID, cmd fleetsvc.UpgradeCommand) bool
+	// Transports 返回这台服务器各在途会话（按实例 id）实际走的通道（TransportGRPC 等）；没有在途会话返回空表。
+	Transports(serverID uuid.UUID) map[uuid.UUID]string
+	// TransportFacts 返回各在途机器的当前通道与已配置通道；只含在线会话。
+	TransportFacts(serverID uuid.UUID) map[uuid.UUID]SessionTransportFacts
+	// RenegotiateAccess 让访问留证的协商结果与新开关值对不上的在途会话重连（开关切换提交后调）。
+	RenegotiateAccess(enabled bool)
 }
 
 // UseSessions 只在启动装配时调用（不并发安全）。没装配时吊销只改库，在途流要等下一次建流校验才断。

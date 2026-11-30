@@ -77,7 +77,7 @@ func TestListenL4MatchesPdndPortClaims(t *testing.T) {
 	}
 	// {"vless", map[string]any{"network": "xhttp-h3"}, "udp"} 或 {"tuic", nil, "udp"} 或 {"shadowsocks", nil, "tcp+udp"}
 	row := regexp.MustCompile(`\{"([a-z0-9]+)",\s*(nil|map\[string\]any\{([^}]*)\}),\s*"(tcp\+udp|tcp|udp)"\}`)
-	field := regexp.MustCompile(`"([a-z_]+)":\s*"([^"]*)"`)
+	field := regexp.MustCompile(`"([a-z0-9_]+)":\s*"([^"]*)"`)
 	rows := row.FindAllStringSubmatch(body, -1)
 	if len(rows) < 10 {
 		t.Fatalf("parsed only %d pdnd cases; the table format changed, update this parity test", len(rows))

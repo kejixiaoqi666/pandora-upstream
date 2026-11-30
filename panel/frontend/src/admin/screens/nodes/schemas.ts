@@ -21,7 +21,8 @@ export type RateRange = z.output<typeof rateRangeSchema>
 /** limit_bytes / reset_day 为 null 是不限、不自动重置；exceeded_at 非空 = 本周期已超限、已停止下发 */
 const nodeTrafficSchema = z.object({ limit_bytes: z.number().nullable(), reset_day: z.number().nullable(), used_bytes: z.number(), reset_at: iso, exceeded_at: iso.nullable() })
 export type NodeTraffic = z.output<typeof nodeTrafficSchema>
-const xbNodeFields = { tags: strs, traffic: nodeTrafficSchema, traffic_rate_schedule: list(rateRangeSchema) }
+/** 节点级限速：该节点上每个用户的速度上限（kbps），null = 不限（缺省，迁移 00164） */
+const xbNodeFields = { tags: strs, traffic: nodeTrafficSchema, speed_limit_kbps: z.number().nullable().default(null), traffic_rate_schedule: list(rateRangeSchema) }
 
 export const nodeRowSchema = z.object({
   id: uuid,
@@ -30,9 +31,10 @@ export const nodeRowSchema = z.object({
   name: z.string(),
   serving_status: z.enum(SERVING_STATUSES),
   server_id: uuid.nullable(),
+  allow_standalone_sale: z.boolean(),
+  relay_only: z.boolean(),
   server_name: z.string().nullable(),
-  pool_id: uuid.nullable(),
-  pool_name: z.string().nullable(),
+  pools: z.array(z.object({ id: uuid, name: z.string(), status: z.string() })),
   agent_version: z.string().nullable(),
   hostname: z.string().nullable(),
   public_ipv4: z.string().nullable(),
@@ -85,6 +87,19 @@ export const nodeRowSchema = z.object({
     })
     .nullish()
     .transform((v) => v ?? null),
+  // REALITY 目标站自测（node/handler 的 nodeRealityResponse）；null = 不是 REALITY、旧节点端或还没测完
+  reality_target: z
+    .object({
+      checked_at: iso,
+      error_code: z.string().nullable(),
+      tls13: z.boolean(),
+      hybrid_ok: z.boolean(),
+      group: z.number().int(),
+      h2: z.boolean(),
+      handshake_ms: z.number().int(),
+    })
+    .nullish()
+    .transform((v) => v ?? null),
   delivery_degraded: z.boolean().catch(false),
   ...xbNodeFields,
   relay_count: z.number(),
@@ -114,7 +129,9 @@ export const adminNodeSchema = z.object({
   row_version: z.number(),
   name: z.string(),
   server_id: uuid.nullable(),
-  pool_id: uuid.nullable(),
+  allow_standalone_sale: z.boolean(),
+  relay_only: z.boolean(),
+  pool_ids: z.array(uuid),
   serving_status: z.enum(SERVING_STATUSES),
   node_type: z.string().nullable(),
   server_host: z.string().nullable(),
@@ -194,6 +211,8 @@ export const serverSchema = z.object({
   row_version: z.number(),
   region: z.string().nullable(),
   hostname: z.string().nullable(),
+  /** 动态地址（家宽）机器的 DDNS 域名，后台录入；自家基础设施的 IP 按它现解析 */
+  ddns_host: z.string().nullable(),
   public_ipv4: z.string().nullable(),
   public_ipv6: z.string().nullable(),
   private_ipv4: z.string().nullable(),
@@ -202,6 +221,10 @@ export const serverSchema = z.object({
   agent_version: z.string().nullable(),
   last_heartbeat_at: iso.nullable(),
   heartbeat_online: z.boolean(),
+  /** 在途会话走的通道 grpc / websocket / https；没有在途会话为空 */
+  transport: z.string(),
+  /** 在线节点自报已配置的通道种类；离线或旧节点为空 */
+  configured_transports: list(z.string()),
   /** 服务器有有效的接入身份（node/service 的 HasActiveIdentity 口径）：签发令牌、在机器上装好节点端后为 true，吊销或退役后为 false */
   enrolled: z.boolean(),
   cpu_cores: z.number().nullable(),
@@ -238,7 +261,7 @@ export const serverUpgradeResponse = z.object({
 export type ServerUpgradeResponse = z.output<typeof serverUpgradeResponse>
 
 // ---------------------------------------------------------------------------
-// 节点池（GET v1/node-pools）：members 不含已销毁节点，plan_names 去重（两者 SQL 里 coalesce 过，恒为数组）；
+// 权限组（GET v1/node-pools）：members 不含已销毁节点，plan_names 去重（两者 SQL 里 coalesce 过，恒为数组）；
 // allowed_user_groups 是 R104「仅限用户组」名单（空 = 不限定），Go 的 nil 切片可能编成 null，归一成 []
 // ---------------------------------------------------------------------------
 export const POOL_STATUSES = ['active', 'draining', 'disabled'] as const
@@ -364,12 +387,52 @@ export const effectiveRoutingSchema = z.object({
 export const okUpdated = z.object({ ok: z.literal(true), updated: z.number() })
 export const batchStatusResponse = z.object({ ok: z.literal(true), updated: z.number(), serving_status: z.string() })
 export const bootstrapTokenResponse = z.object({ token: z.string(), expires_at: iso, install_command: z.string() })
+
+/** 服务器下的一台机器（同一份配置同时接入的多台里的一台）；主实例是存量与重新接入的那台 */
+export const serverInstance = z.object({
+  id: z.string(),
+  main: z.boolean(),
+  remote_ip: z.string(),
+  hostname: z.string(),
+  os: z.string(),
+  arch: z.string(),
+  version: z.string(),
+  online: z.boolean(),
+  last_heartbeat_at: iso.nullable(),
+  /** 这台机器在途会话走的通道 grpc / websocket / https；没有在途会话为空 */
+  transport: z.string(),
+  configured_transports: list(z.string()),
+  /** active、revoked、superseded；空 = 还没接入成功 */
+  identity_status: z.string(),
+  identity_expires_at: iso.nullable(),
+  created_at: iso,
+  /** 这台机器自己报的节点状态汇总；多机时与服务器合并的那份可能不同 */
+  nodes: z.object({
+    expected: z.number().int(),
+    running: z.number().int(),
+    degraded: z.number().int(),
+    down: z.number().int(),
+    config_current: z.number().int(),
+    config_lagging: z.number().int(),
+    config_failed: z.number().int(),
+  }),
+  /** 在途会话协商到的可选能力（Go node/service/capabilities.go）；reason 只在不支持时有：原因与影响。没有在途会话为空 */
+  capabilities: list(z.object({ code: z.string(), label: z.string(), supported: z.boolean(), reason: z.string() })),
+})
+export const serverInstancesResponse = z.object({ instances: list(serverInstance) })
+export type ServerInstance = z.infer<typeof serverInstance>
 export const realityKeypairResponse = z.object({ private_key: z.string(), public_key: z.string(), short_id: z.string(), hint: z.string() })
 export const routingSaved = z.object({ ok: z.literal(true), row_version: z.number() })
 export const okResponse = z.object({ ok: z.literal(true) })
 export const poolCreated = z.object({ id: uuid })
 
 export const serverDeleted = z.object({ ok: z.literal(true), id: uuid })
+export const serverCutoverResponse = z.object({
+  ok: z.literal(true),
+  server_id: uuid,
+  target_instance_id: uuid,
+  updated: z.number().int(),
+})
 export const globalRoutingSaved = z.object({ ok: z.literal(true), revision: z.string(), affected_nodes: z.number() })
 export const routeGroupUpdated = z.object({ group: routeGroupSchema, affected_nodes: z.number() })
 export const groupRoutingSaved = z.object({ ok: z.literal(true), row_version: z.number(), affected_nodes: z.number() })
@@ -410,3 +473,24 @@ export const echSchema = z.object({
   retired_keys: z.number(),
 })
 export type NodeECH = z.output<typeof echSchema>
+
+// 服务器按客户端网段看重传（GET v1/servers/:id/peer-loss，只读；网段是 IPv4 /16、IPv6 /32 的前缀，prefix 为空串是「其余」合计）
+const peerLossRowSchema = z.object({
+  prefix: z.string(),
+  conns: z.number(),
+  segs_out: z.number(),
+  segs_retrans: z.number(),
+  bytes_sent: z.number(),
+  bytes_retrans: z.number(),
+  retrans_permille: z.number(),
+  share_of_retrans_permille: z.number(),
+})
+export const peerLossSchema = z.object({
+  window_hours: z.number(),
+  total_segs_out: z.number(),
+  total_segs_retrans: z.number(),
+  total_retrans_permille: z.number(),
+  peers: list(peerLossRowSchema),
+  rest_retrans_permille: z.number().nullable(),
+})
+export type PeerLoss = z.output<typeof peerLossSchema>

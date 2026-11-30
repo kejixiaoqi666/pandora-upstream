@@ -108,20 +108,6 @@ export default function (data) {
   }
   ensureToken();
 
-  const reauthRes = adminPost(
-    '/v1/auth/reauth',
-    JSON.stringify({ password: ADMIN_PASS }),
-    'POST /admin/v1/auth/reauth',
-    null,
-  );
-  check(reauthRes, { 'reauth 200': (r) => r.status === 200 });
-  if (reauthRes.status === 200) {
-    const tok = reauthRes.json('access_token');
-    if (tok) {
-      bearer = tok;
-    }
-  }
-
   if (!DRY_RUN) {
     const mailBody = JSON.stringify({
       status: 'active',

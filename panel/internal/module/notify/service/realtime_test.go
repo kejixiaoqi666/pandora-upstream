@@ -70,6 +70,7 @@ func newAnnRT(t *testing.T) (*Service, *annRTStore, *rtSpy, context.Context) {
 	subs := newFakeSubs()
 	svc.UseSubscriptions(subs)
 	svc.UseOrders(subs)
+	svc.UsePayments(subs)
 	pub, spy := newRTSpy(t, realtime.ChannelPublic(), realtime.ChannelAdmin())
 	svc.UseRealtime(pub)
 	admin := authn.With(context.Background(), authn.Principal{UserID: uuid.New(), Audience: authn.AudienceAdmin})

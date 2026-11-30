@@ -11,7 +11,7 @@
 
 **先只读，后动手。** 每章的「怎么确认」只看状态、日志和库，不改任何东西。「处理」里会改状态的步骤标了 **【写】**：
 
-- 改库之前先备份：`sudo systemctl start pandora-backup.service`，再看 `journalctl -u pandora-backup -n 20` 里的 `backup complete: <路径>`。
+- 改库之前先备份：`sudo /opt/pandora/deploy/backup-postgres.sh --local-only`（只存本地、不传异地，几十秒；输出里有 `backup complete: <路径>`）。异地备份由每天一次的 `pandora-backup.timer` 负责，不要为了改库去手动起 `pandora-backup.service`（它会连异地一起传，慢得多）。
 - 先想清楚影响面：重启 `pandora-serve` 会断开正在进行的请求、实时推送和全部节点的 gRPC 会话（节点几秒内自己重连）；重启 PostgreSQL 或 Redis 期间整个面板不可用。
 - 不手改订单、支付、账本、审计这几类表。它们有守卫触发器和只追加约束，绕过去会让账对不上。
 
@@ -227,6 +227,8 @@ pg -c "SELECT occurred_at, resource_id AS user_id, data->>'audience' AS audience
 
 节点端 `pandora-native` 用一次性令牌接入后，拿面板 CA 签的客户端证书，经 gRPC（`:9443`，面板直接终结 mTLS，不经 nginx）和面板保持一条长连接的会话：建流先发 Hello，面板对齐后回 Welcome 并下发配置与用户名单，之后节点按 Welcome 给的间隔报心跳、流量与机器指标。面板把心跳写进服务器的 `last_heartbeat_at`；超过 90 秒没有心跳的服务器算离线。
 
+**三条通道互备**（`grpc.node.channel_addr`，缺省 `:9444`，与 9443 同一张面板 CA 证书）：gRPC（9443）、WebSocket（9444，帧内再跑一层 TLS + 客户端证书，所以外层可以经 Cloudflare 等 CDN 终结）、HTTPS 长轮询（9444，直连 mTLS）。节点按后台「系统设置 › 站点设置 › 域名分工」里的「节点主用通道」排序（缺省 gRPC 在前），一条通道连续失败两次就换下一条，连上后每 10 分钟探一次主用通道、通了就切回。后台服务器列表的副行与详情「机器」段写着每台机器现在走的通道（「经 gRPC / WebSocket / HTTPS 轮询」）。改主用通道只对下一次建流生效，在途连接不断。
+
 ### 怎么确认
 
 - 后台「网络 › 节点与服务器」：服务器页看在线、最近心跳、节点端版本；节点页看每个节点的运行状态（运行中 / 降级 / 生效失败）与原因。服务器详情里能看到接入身份（证书序号、到期时间、是否吊销）。
@@ -250,6 +252,7 @@ pg -c "SELECT occurred_at, resource_id AS user_id, data->>'audience' AS audience
   pandora-native --version
   # 从节点机测到面板 gRPC 端口的 TCP 连通（证书是面板自己的 CA 签的，不要用浏览器式的校验去测）
   timeout 5 bash -c '</dev/tcp/<面板 gRPC 主机>/9443' && echo reachable
+  timeout 5 bash -c '</dev/tcp/<面板 gRPC 主机>/9444' && echo channel-reachable
   ```
 
 对用户的影响：
@@ -264,7 +267,8 @@ pg -c "SELECT occurred_at, resource_id AS user_id, data->>'audience' AS audience
 | 原因 | 怎么认 |
 |---|---|
 | `pandora-serve` 没在跑或刚重启 | 第 0 节；重启后节点几秒内应自己重连 |
-| 9443 被防火墙或安全组挡了，或 `grpc.node.public_host` 改过、与节点配置里的面板地址对不上 | 节点机上连 9443 超时；节点日志里连接失败 |
+| 9443 被防火墙或安全组挡了，或 `grpc.node.public_host` 改过、与节点配置里的面板地址对不上 | 节点机上连 9443 超时；节点日志里连接失败。只挡了 9443 时节点会自己换到 9444 的 WebSocket / HTTPS，后台服务器副行会显示「经 WebSocket」；两个端口都不通才整体离线 |
+| 9444 没放行（旧机器升级上来的防火墙没加这条）| 节点只剩 gRPC 一条路，没有备用；`ufw allow 9444/tcp` 或安全组放行 |
 | 库不可用 | 会话建不起来（建流对齐要读库），转第 7 章 |
 | 面板 CA 或服务端证书出问题 | `serve.log` 里有 `续签节点 gRPC 服务端证书失败` |
 
@@ -541,7 +545,7 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 
 ### 常见原因
 
-- **备份堆积。** `backup-postgres.sh` 只按 `deploy.env` 的 `PANDORA_BACKUP_RETENTION_DAYS` 清理自己生成的 `pandora-postgres-*.dump.age`（连同 `.sha256`、`.seal`）。安装器升级前留的 `pre-upgrade-*.dump` 不会自动清。
+- **备份堆积。** `backup-postgres.sh` 只按 `deploy.env` 的 `PANDORA_BACKUP_RETENTION_COUNT`（默认 3）只留最新几份自己生成的 `pandora-postgres-*.dump.age`（连同 `.sha256`、`.seal`）；更早的回退点靠异地。手动 `--local-only` 备份也算一份，改库前连做几次会把前一天的定时备份挤掉，需要时先确认异地那份是新的。安装器升级前留的 `pre-upgrade-*.dump` 不会自动清。
 - **`/tmp` 满。** 它常是一块小的 tmpfs；根分区却还有空间。
 - **日志。** serve 与 worker 的日志由进程按 config 的 `log.*` 滚动；`health.log` 由 logrotate（`/etc/logrotate.d/pandora`）每周轮转；nginx、journal、PostgreSQL 与 Redis 的日志按发行版设置。
 - **库变大。** 节点上报的流量、指标、在线记录靠 worker 的保留期清理（每天凌晨）。worker 停了很久，这些表会一直涨。
@@ -567,7 +571,9 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 2. 用 `age` 加密成 `pandora-postgres-<时间>.dump.age`，先发布校验文件 `.sha256` 再发布归档（都不覆盖已有文件）；
 3. `pandora backup seal-local` 写本地封条 `.seal`（用这台安装的 age 私钥派生的签名），封不上就撤掉这一份、记为失败；
 4. `/etc/pandora/backup-webdav.json` 在时，`pandora backup webdav-upload` 把归档、校验文件和签名清单传到 WebDAV，再写可信检查点。传失败时本地这一份留着（已封条、可恢复），但这次备份记为失败；
-5. 可选的 `PANDORA_BACKUP_REMOTE_HOOK`；最后按 `PANDORA_BACKUP_RETENTION_DAYS` 清本地旧备份。
+5. 可选的 `PANDORA_BACKUP_REMOTE_HOOK`；最后按 `PANDORA_BACKUP_RETENTION_COUNT` 只留最新几份本地备份（默认 3）。
+
+带 `--local-only` 跑（`backup-postgres.sh --local-only`，部署与改库前用）只做 1–3 与留存，不做 4、5：不传异地、不跑异地 hook。异地一天只传定时那一次。
 
 只备份 PostgreSQL。Redis 不备份：会话丢了只需重新登录，任务丢了靠对账与定时任务补。
 
@@ -595,7 +601,7 @@ ls -lt "$(sudo /opt/pandora/bin/pandora backup dir)" | head
 
 1. 按日志里的原因修 `deploy.env` 或环境。
 2. **【写】** 启用每日备份：`systemctl enable --now pandora-backup.timer`。
-3. **【写】** 立即补一份：`systemctl start pandora-backup.service`，再看 `journalctl -u pandora-backup`。
+3. **【写】** 立即补一份（要连异地一起传）：`systemctl start pandora-backup.service`，再看 `journalctl -u pandora-backup`；只要本地的用 `deploy/backup-postgres.sh --local-only`。
 4. 校验最新一份（以 root 跑，读 `/etc/pandora/deploy.env`）：
 
    ```bash
@@ -739,7 +745,7 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 
 ### 11.5 节点证书申请失败（`cert_pending` 久不消失、`cert_expired`、仪表盘「证书异常」）
 
-自动申请的证书由节点端自己向 Let's Encrypt 申请（`docs/node-certificates.md` 第 1 节），验证走 HTTP-01：Let's Encrypt 从公网连节点机的 80/TCP。
+自动申请的证书由节点端自己向 Let's Encrypt 申请（`docs/node-certificates.md` 第 1 节）。缺省验证走 HTTP-01：Let's Encrypt 从公网连节点机的 80/TCP；节点参数里「验证方式」选了 DNS-01 的，改由节点端经 DNS 托管商 API 写 TXT 记录（不占 80 端口，只能给域名申请，见该文档 1.9），下表里 `dns_config_invalid`、`dns_provider_failed` 只会出现在这种节点上。
 
 **怎么确认**
 
@@ -757,6 +763,8 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 | `challenge_port_busy` | 节点机上别的程序占着 80 | `ss -lntp \| grep -E ':80\b'` 找出来停掉（nginx、caddy、面板等）。每 5 分钟自动重试一次，不消耗 Let's Encrypt 额度 |
 | `validation_failed` | Let's Encrypt 连不上节点机的 80，或连到了别的机器 | 防火墙、云安全组放行入站 80/TCP；域名的 A / AAAA 记录要指向这台节点机（有 AAAA 时 IPv6 也要通）；前面有 CDN（如开了代理的 Cloudflare）的关掉代理 |
 | `dns_failed` | 域名解析不到 | 补 A / AAAA 记录，等生效 |
+| `dns_config_invalid` | DNS-01 的托管商或凭据变量名不合规（节点端拒收） | 后台节点参数里检查「DNS 托管商」与「托管商凭据」：变量名只能是大写字母、数字、下划线，且要齐备该托管商的必填变量（见 `docs/node-certificates.md` 1.9 的表） |
+| `dns_provider_failed` | DNS-01：托管商 API 拒绝了请求，或 TXT 记录写了却在时限内没在 DNS 上可见 | 核对凭据权限（要能改这个域名的解析记录）、域名确实托管在所选的商；节点机能出站访问托管商 API、能解析 DNS；`cert_error_detail` 里有托管商的原话（凭据值已抹成 `***`）。换了凭据后保存节点，节点端会立刻重试，不等退避 |
 | `caa_forbidden` | 域名的 CAA 记录不允许 Let's Encrypt | CAA 里加 `0 issue "letsencrypt.org"` |
 | `rejected_identifier` | Let's Encrypt 拒签这个名字 | 名字是内网地址、保留域名或被封禁：换成公网域名或公网 IP（后台改 SNI 或节点地址） |
 | `rate_limited` | 触发了 Let's Encrypt 的频率限制 | 节点端按 Let's Encrypt 给的时间自动重试（「下次重试」一栏）。常见原因是同一个名字一小时内验证失败太多次：先把上面的验证问题修好，别反复重启 |
@@ -777,7 +785,7 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 ### 什么时候升级处理
 
 - 端口确实空闲，节点仍长时间报 `port_in_use` 或 `not_started`：带上节点 id、`ss -lntup` 输出和最近 200 行 `journalctl -u pandora-native`。
-- 证书：80 已放行、解析正确，仍连续 24 小时报 `validation_failed`，或出现 `account_failed`、`profile_unsupported`、`unknown`：带上节点 id、证书名字、`cert_error_detail` 原话和含「证书」的日志行。
+- 证书：80 已放行（DNS-01 节点则凭据确认无误）、解析正确，仍连续 24 小时报 `validation_failed`，或出现 `account_failed`、`profile_unsupported`、`unknown`：带上节点 id、证书名字、`cert_error_detail` 原话和含「证书」的日志行。
 - 同一令牌重跑 `enroll` 仍然失败、或新令牌也被拒：带上安装脚本的完整输出（里面不含令牌）和面板 `serve.log` 里含这台服务器 id 的行。
 
 ---
@@ -928,6 +936,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 - 回到 0 不发。之后再出现算新的一段，从头算起。
 - 没开 Telegram 或没配管理员群组时不发。巡检结果照写，配好后下一轮照发。
 - 告警只带检查名和违例数，样例 id 在 `integrity_checks.sample` 里，最多 5 个，新的在前。
+- 已知不用处理的项可以「确认」：后台「要处理」分节右上角「巡检明细」里逐项点「确认」（审计 `integrity.acked`），记下此刻的违例数与样例。之后每轮结果没超出这个范围（违例数不变多、样例都在确认时的样例里），这一项就不进「要处理」、不发告警；违例变多、出现确认时没有的样例或回到 0，巡检自动清掉确认，照上面的规则报。「取消确认」（审计 `integrity.unacked`）让它马上回到「要处理」。确认只压提醒，不改数据，表里 `acked_count`、`acked_sample`、`acked_at` 三列记着确认时的样子。
 
 这些检查出现违例，都说明有 bug，或有人绕过面板手改过库，而不是用户操作造成的。处理的先后：
 
@@ -940,7 +949,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 
 ```bash
 # 每项最近一次的结果：count 违例数、sample 样例 id、failing_since 这一段从什么时候开始
-pg -c "SELECT code, count, sample, checked_at, failing_since, alerted_count FROM integrity_checks ORDER BY code;"
+pg -c "SELECT code, count, sample, checked_at, failing_since, alerted_count, acked_count, acked_at FROM integrity_checks ORDER BY code;"
 # 巡检本身有没有在跑、哪项失败（失败的那项保留上一次的结果，其余照跑）
 sudo grep -h '数据巡检' /var/log/pandora/worker.log | tail -n 20
 ```
@@ -1234,6 +1243,53 @@ sudo grep -h 'subscription:expire' /var/log/pandora/worker.log | tail -n 20
 
 **修好之后。** `renewal_closed_at` 有值，下一轮巡检回到 0。
 
+### server_offline_long 服务器长时间离线
+
+**是什么。** 服务器状态是「就绪」（ready）、名下有在役节点，但超过 30 分钟（`ServerOfflineAlertAfter`）没有心跳，或从没心跳过。有新鲜节点时下发会先摘掉它的节点（`preferFresh`），用户多半拿不到这些线路，后台不看就没人知道。维护中、排空中的服务器和只有草稿节点的服务器不算。样例是服务器 id（离线最久的在前）。只报警，不改状态。告警只在台数变多时发：一台恢复、另一台同时掉线，台数不变就不会再发一次，以后台「要处理」里的数为准。
+
+**确认。**
+
+```bash
+pg -c "SELECT id, name, status, last_heartbeat_at FROM servers WHERE id = '<服务器 id>';"
+```
+
+后台「服务器」里打开这台，看最后心跳与每台机器的状态；再用探针（Komari）或 SSH 看机器本身是否还活着、`pandora-native` 是否在跑。
+
+**处理。** 不改库。机器还在就让节点程序恢复（重启、查网络）；机器不要了就在后台把它的节点停用，或把服务器转「维护」，这一项就不再算它。
+
+**修好之后。** 心跳恢复，或节点停用、服务器转维护后，下一轮巡检回到 0。
+
+### subscription_no_serving_node 有效订阅的线路里没有可服务节点
+
+**是什么。** 订阅是 active 且没到期，但它的套餐绑的权限组里没有一个可服务节点（在役、没超流量、服务器就绪且见过心跳，与套餐列表的「可服务节点」同口径）。用户拉到的订阅里没有线路。管理员的订阅不算（管理员拿全部节点）；只按套餐绑的池算，不看池的用户组限定和单独授权的节点。样例是订阅 id。只报警，不改数据。
+
+**确认。**
+
+```bash
+pg -c "SELECT s.id, s.user_id, s.plan_id, p.name, s.current_period_end FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.id = '<订阅 id>';"
+pg -c "SELECT pool_id FROM plan_node_pools WHERE plan_id = '<套餐 id>';"
+```
+
+后台「套餐」里打开这个套餐，看「线路」与可服务节点数；再到「节点」里看这些权限组的节点是不是都停用、退役、超流量，或服务器离线。
+
+**处理。** 不改库。节点问题按节点处理（上线、换绑权限组、恢复服务器）；套餐不该再有人用的，按运营决定给这些用户换套餐或补偿。已知的历史订阅如果确认不用管，记下来，数会一直挂着，但不会重复告警（只在变多时再发）。
+
+**修好之后。** 套餐线路里有可服务节点，下一轮巡检回到 0。
+
+### plan_name_traffic_mismatch 套餐名里的流量与额度不符
+
+**是什么。** 发布过的套餐，名字里写了流量（如「200G 月付」「1T」，不分大小写，G/GB/GiB/T/TB/TiB），但当前版本的流量上限对不上（按 1024³ 或 10⁹ 换算都不等），或者套餐不限流量。名字里没写、或写了两个不同的数的不判；「5Gbps」这类后面紧跟字母的不算。「4G」这类不是流量的写法会误报，看一眼即可。样例是套餐 id。只报警，不改数据。
+
+**确认。**
+
+```bash
+pg -c "SELECT p.id, p.name, q.limit_value, q.period FROM plans p LEFT JOIN quota_definitions q ON q.plan_version_id = p.current_version_id AND q.metric = 'traffic.bytes' WHERE p.id = '<套餐 id>';"
+```
+
+**处理。** 不改库。在后台改套餐名或改用量（改用量走草稿 → 发布，老用户下个周期切换）；改哪一边按运营决定。
+
+**修好之后。** 名字与额度一致，下一轮巡检回到 0。
+
 ### 什么时候升级处理
 
 - 本章写了「升级处理」的情况。
@@ -1358,3 +1414,167 @@ sha256sum /usr/local/bin/pandora-native /usr/local/bin/pandora-native.prev  # �
 后台显示「不支持在线升级」，是节点没在 Hello 里声明 `upgrade_v1`。它要四项都满足：发布构建（不是本地编的 dev 版）、二进制里有公钥、装在 `/usr/local/bin/pandora-native`、装了 `/etc/systemd/system/pandora-native-upgrade.path`。`journalctl -u pandora-native | grep 不支持在线升级` 会打出缺的是哪一项。早于在线升级的安装少了助手单元：在后台给这台服务器重新签发令牌、在节点机上重跑接入命令，助手单元随之装上。
 
 助手单元只由接入命令写，在线升级只换二进制：v2026.10.17 及更早装的节点，助手单元没有加固、被打断后续做也不交给 `.prev`。要换上新单元同样重跑接入命令，核对：`systemctl cat pandora-native-upgrade.service | grep pandora-native.prev` 有输出。
+
+## 18. 节点防御告警
+
+`pandora-worker` 每分钟跑一轮定时任务 `node:defense_alerts`，读各节点最近一次上报的防御状态与每小时的事件汇总，把需要人看的情况发到 Telegram 管理员群组（模板 `admin.defense_alert`）。没开 Telegram、没配管理员群组、或后台「安全 → 开关」里的「防御告警发 Telegram」（`notify.defense_telegram`）关着时不发，只进后台告警中心；条件仍在的话恢复后下一轮照发。
+
+四类告警：
+
+| 类别 | 什么时候发 | 去重键 |
+| --- | --- | --- |
+| 断路器触发 | 节点累计拦下了规则包（规则会命中太多近 7 天认证成功的来源，整包拒收） | `breaker:<UTC 日>`（多台节点合并成一条） |
+| 节点拒收了规则包 | 验签、格式或条数不对（断路器拦下的不在内） | `rejected:<UTC 日>`（合并） |
+| 防御层已熄火 | 节点防御层累计 panic 过多后整层熄火，停止一切防御动作 | `tripped:<UTC 日>`（合并） |
+| 来源事件激增 | 上一整点小时的事件数 ≥ 1000 且 ≥ 前 24 小时每小时平均的 10 倍（平均至少按 20 算，前面至少 6 个有数据的小时） | `surge:<小时>` |
+
+前三类按 UTC 日合并：一天里不论多少台节点命中，只有一条告警（正文列名字与次数、持续刷新），Telegram 只发第一次；已确认的当天不会重开，次日重新计。上报超过 15 分钟没更新的节点视为失联，它最后一次的状态不再触发前三条（失联看第 3 章）。
+
+### 怎么确认
+
+```bash
+# 最近排出去的防御告警（queued / sent / failed）；正文在加密的 payload 里，这里只看时间与状态
+pg -c "SELECT id, status, created_at FROM notification_deliveries WHERE template_code = 'admin.defense_alert' ORDER BY id DESC LIMIT 20;"
+# 评估任务有没有在跑、发了多少条
+sudo grep -h 'defense alerts' /var/log/pandora/worker.log | tail -n 20
+# 各节点最近一次上报的规则状态：拒收 / 断路器 / 熄火 / 规则包版本
+pg -c "SELECT s.name, d.reported_at, d.mode, d.tripped, d.panics, d.rules_seq, d.rules_rejected, d.breaker_trips FROM node_defense_status d JOIN servers s ON s.id = d.server_id ORDER BY s.name;"
+```
+
+### 18.1 断路器触发
+
+**是什么。** 面板编译出的规则包会命中超过阈值（缺省 0.5%）的近 7 天认证成功来源时，节点整包拒收并继续用上一份规则。这是为了防止面板被攻破后一键封光全部用户（DESIGN I4）。
+
+**处理。** 后台「节点防御 › 拦截规则」先把刚改过的策略切回「仅观察」，或撤销新加的规则；再查是哪一条范围过宽（总览里「本会丢」的来源排行最能说明问题）。策略切回后等一分钟（`node:defense_publish` 每分钟跑），节点收到新包后断路器计数不再增长。不要靠关节点上的开关绕过。
+
+### 18.2 节点拒收了规则包
+
+**是什么。** 节点解不开或验不过规则包：验签失败（签名密钥换过、节点钉住的公钥不是这一把）、格式不认识（节点版本太旧，例如旧节点不认识灰名单的 `Grey` 操作）、条数超限。
+
+**处理。**
+
+```bash
+# 节点侧的原因
+sudo journalctl -u pandora-native | grep -i '规则包\|rules' | tail -n 30
+```
+
+- 版本太旧：后台给这台服务器签发令牌，在节点机上重跑接入命令升级节点（顺序见第 11 章），再按需要打开灰名单策略。
+- 签名密钥换过：节点在第一次收到规则时会钉住公钥，换了要重新接入。
+
+### 18.3 防御层已熄火
+
+**是什么。** 节点防御层累计 panic 超过阈值后整层熄火：连接照常放行（不影响用户），但这台机器等于没有防御。
+
+**处理。** 到节点日志里找 panic 的堆栈（`journalctl -u pandora-native | grep -A20 panic`），升级到修复版本后重启节点（`systemctl restart pandora-native`）。重启后熄灭状态清零。
+
+### 18.4 来源事件激增
+
+**是什么。** 上一小时收到的防御事件远高于平时（见上表阈值），通常是大范围扫描或攻击。
+
+**处理。** 到「节点防御 › 总览」看场景与来源分布：集中在少数来源的会被画像与规则自动处置；大范围扫描把对应级别（L2 / L3）的开关调到「强制执行」。确认真实用户没被影响（看「认证成功的来源」与误判回放页），必要时把级别切回「仅观察」。
+
+### 18.5 回滚到仅观察或关闭
+
+出问题时的顺序，每一步只做一步、观察一轮再做下一步：
+
+1. 「节点防御 › 开关设置」把各级处置调到「仅观察」（面板侧与节点侧取较小者，节点本地设了关闭时面板调不上来）。
+2. 还不行：「拦截规则」把国内机房策略与外部情报灰名单都切到「关闭」，等一分钟让新规则包下发（日志里 `defense rules published` 的 seq 会加一）。
+3. 还要更彻底：在节点机上把 `/etc/pandora-native/defense.json`（与节点配置文件同目录；文件不存在时就是缺省，要新建）的总开关改成 `off` 后重启节点；这只影响这一台。
+4. 内核层防御（装了的话）出问题：在节点机上执行安装脚本的 `--uninstall-kernel-defense`（见第 11 章），拆掉 nft 表与助手单元。
+
+## 19. 登录被人机验证挡住 / 在 Cloudflare 上开托管质询
+
+两层互相独立的人机验证，别混：
+
+- **面板自带的人机验证**（后台「安全与运维 › 注册防护」里选服务商：reCAPTCHA v2 / v3 或 Cloudflare Turnstile）：注册、找回密码、邮件链接登录、**口令登录（门户与后台）** 在提交时校验令牌。没开（服务商留空）时全部直接通过。
+- **Cloudflare 边缘的托管质询**（Managed Challenge，浏览器先看到一张「安全验证」页）：在请求到达面板之前拦自动化流量，面板里没有对应配置，只能在 Cloudflare 上开。
+
+### 19.1 管理员被自带的人机验证挡在后台登录页外
+
+**怎么确认。** 后台登录页报「人机验证未通过」「人机验证服务暂时连不上」或「人机验证加载失败」，而口令确定是对的。口令错是另一句话（「邮箱或密码不正确」），出现在密码框下面；人机验证的提示出现在验证部件下面。
+
+```bash
+# 服务端校验失败的原因（只记服务商与主机名，不记令牌和密钥）
+sudo grep '人机验证' /var/log/pandora/serve.log | tail -n 20
+```
+
+**常见原因。**
+
+- 站点主域名与服务商后台登记的域名不一致：日志里「人机验证令牌来源不符」带着服务商回的主机名，对照「系统设置」里的主域名（改过主域名后旧域名在宽限期内也认）。
+- site key / secret 填错，或 secret 被清掉：日志「人机验证密钥不可用」。
+- 服务器连不上服务商（`www.google.com`、`challenges.cloudflare.com`）：日志「人机验证请求失败」。
+- 浏览器访问不了服务商的脚本（国内网络常见的是 Google）：登录页部件加载失败，换 Turnstile 或让用户走能访问的网络。
+
+**处理。** **【写】** 管理员进不去后台时，在面板机上关掉人机验证（注册、找回、登录一起关；站点密钥和 secret 保留）：
+
+```bash
+pandora-as-service admin disable-captcha   # 包装写法见「约定」
+```
+
+命令写一条设置审计，立即对新开的页面生效（本进程 CSP 缓存在保存后立刻失效；若命令是从别的进程跑的，最多 30 秒）。登录后到「安全与运维 › 注册防护」修好站点密钥或域名，再把服务商选回去。**不要**为此去改库里的设置表。
+
+**什么时候升级处理。** 关掉之后后台仍登不上：这不是人机验证的问题，回到第 2 章（管理员进不来）。
+
+### 19.2 在 Cloudflare 上开托管质询
+
+**前提。** 域名走 Cloudflare 代理（橙云）。不走 Cloudflare 的站点不要做这一章：第 2 步会让面板信任 `CF-Connecting-IP`，不在 CF 后面时任何客户端都能自己挑来源地址。
+
+**1. 先让面板看到真实来源地址。** 在面板机上：
+
+```bash
+sudo /opt/pandora/deploy/update-cloudflare-realip.sh
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+脚本把 Cloudflare 的回源网段写进 `/etc/pandora/cloudflare-realip.conf`（`set_real_ip_from` + `real_ip_header CF-Connecting-IP`），`nginx-pandora.conf` 用 `include` 引它。没跑过这一步时该文件不含任何指令，按 IP 的限速、登录失败暂停和节点防御都会把所有人算成 Cloudflare 的回源地址。Cloudflare 的网段偶尔变，隔几个月重跑一次（同样要 `nginx -t` 再 reload）。验证：从外网登录一次，在 `serve.log` 里看登录请求的来源地址是你自己的公网地址、不是 Cloudflare 网段。
+
+**2. 建规则（Cloudflare 控制台 › Security › WAF › Custom rules）。** 动作选 Managed Challenge，只对**交互路径**开：
+
+| 路径 | 动作 | 原因 |
+|---|---|---|
+| 后台前缀下的页面（`/<后台前缀>/`，不含它下面的 `/v1/…` 接口） | Managed Challenge | 只有人在浏览器里打开登录页，质询通过后接口请求带着 `cf_clearance` 继续 |
+| 门户登录与注册页（`/`） | Managed Challenge 或不开 | 页面本身是静态入口；开了会多一次质询，和自带的人机验证叠加时体验较重，二选一即可 |
+| **订阅拉取路径** `/<前缀>/<令牌>` | **不质询**（Skip 或不匹配） | 见下面的注意 |
+| 节点接入 gRPC 端口 | 不经 Cloudflare | 节点直连面板，不受影响，别把它放到橙云后面 |
+
+**注意（订阅路径）。** 订阅链接是给 Clash、sing-box、Surge 等客户端程序拉的，程序解不了质询页，被质询就等于所有用户更新订阅失败。订阅链接形如 `https://<域名>/<前缀>/<令牌>`，前缀写在每条链接里（从「订阅域名」页或任意一条真实链接里取）；规则里用「路径以 `/<前缀>/` 开头 → Skip」放行，并把它排在质询规则**之前**。同理，`/v1/sub-probe` 探测接口也要放行。
+
+**3. 验证（上线前必须做）。**
+
+1. 用浏览器无痕窗口打开登录页：先出现 Cloudflare 的「安全验证」，通过后正常进登录页。
+2. 用命令行请求一条真实订阅链接，必须直接拿到订阅内容（不是 HTML 质询页）：`curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' '<订阅链接>'`。
+3. 面板和门户收到「无错误信封的 403 / 429」（Cloudflare 或 nginx 的 HTML 页）会弹「请求被安全验证拦截」，给出刷新页面、退出登录、稍后再说三条路；演练时能看到这个弹窗，说明拦截被正确识别。
+
+**回滚。** 在 Cloudflare 上停用或删除那条自定义规则即可，面板无需改动；第 1 步的真实来源地址配置留着没有副作用（仍在 Cloudflare 后面时）。若域名从此不再走 Cloudflare，把 `/etc/pandora/cloudflare-realip.conf` 清成只含注释再 reload nginx，否则会信任客户端自带的 `CF-Connecting-IP`。
+
+**已知限制。** 质询通过后，被拦下的那次操作不会自动重放，用户要刷新页面后自己再点一次（`docs/backlog.md` 第 5 条）。
+
+## 20. IP 归属地库（月度更新、回滚、日期）
+
+后台画像和访问明细里的归属地来自四份离线库，路径在 `config.yaml` 的 `geoip.*`（缺省都在 `/opt/pandora/geoip/`）：ip2region 的 IPv4 与 IPv6 xdb、DB-IP Lite 的城市库与 ASN 库（`dbip-city-lite.mmdb`、`dbip-asn-lite.mmdb`，外部兜底：IPv6、海外 IPv4 的国家、省、城市、运营商）、纯真 `qqwry.dat`（归属单位，手工放）。只用于展示，**不参与任何封禁判定**。库文件缺哪份，哪份对应的字段就留空，面板照常启动。
+
+**自动更新**：`pandora-geoip.timer` 每月 3 日 04:20（随机延迟最多 2 小时）跑 `deploy/update-geoip.sh`，更新 DB-IP 两份和 ip2region 两份（纯真没有免费自动来源，不更新）。每份先下到临时目录校验：gzip 完整、大小在合理范围、MMDB 带元数据标记且类型是 DBIP、xdb 头里的结束指针与文件大小吻合、xdb 生成时间不早于现有的；通过才原子替换（旧文件留作 `*.prev`）。**校验的边界**：两家上游都不发布签名或可独立核对的摘要，校验只证明「像一份好库」，不证明内容与上游发布的一致（传输靠 HTTPS）。任何一份失败都保留旧库、本单元记为 failed、推告警（`deploy.env` 的 `PANDORA_ALERT_TG_TOKEN` / `PANDORA_ALERT_TG_CHAT`，可选）。
+
+面板进程每 5 分钟看一次这些库文件（大小或修改时间变了就换新并清缓存），**不用重启服务**。新文件打不开会保留旧库并记 Warn。
+
+**手工跑 / 查看**
+
+```bash
+sudo /opt/pandora/deploy/update-geoip.sh          # 立刻更新一次（多跑无害，已是最新的会跳过）
+systemctl list-timers pandora-geoip.timer         # 下次什么时候跑
+journalctl -u pandora-geoip.service -n 50 --no-pager
+```
+
+**库日期**：后台「仪表盘 › 系统状态 › IP 归属地库」一行列出每份库的库日期，任一自动更新的库超过 90 天没更新就告警（纯真库只显示日期，不告警）。
+
+**回滚**：把 `*.prev` 改回去，面板 5 分钟内自动换回，例如 `mv /opt/pandora/geoip/dbip-city-lite.mmdb.prev /opt/pandora/geoip/dbip-city-lite.mmdb`（DB-IP 回滚后把 `.dbip-city.month` 里的月份改成回滚到的月份，否则下个月才会重新下载本月的）。
+
+**署名与授权**：DB-IP Lite 是 CC BY 4.0，署名写在 `docs/third-party-data.md`；用户端不放署名。其余库的授权见同一份文档。
+
+### 批 3：node_retired_runtime 与诊断摘要
+
+`node_retired_runtime` 是退役节点残留运行状态/原因/时间的只读报警。确认：`SELECT id, serving_status, runtime_status, runtime_reason, runtime_state_at FROM nodes WHERE id = '<节点 id>';`。不要手改业务数据，先核对最近退役及心跳路径、已部署版本和 00144；按正式修复流程处理，下一轮巡检为 0 才恢复。
+
+系统状态卡的「诊断摘要」只供管理员，支持重新采样及复制聚合值。HTTP 分位是进程累计桶估计，不是某个用户请求耗时；数据库连接是 serve 连接池，不是全机连接。未知/未采集不等于正常。复制内容不含地址、密钥、用户和任务正文。worker 耗时/调度延迟、节点同步/上报延迟等未有准确来源的项会明确显示未采集。
+
+批 3 worker 深度诊断以在线进程为界：任务耗时自本次启动累计，10 秒刷 Redis、45 秒过期，覆盖不足标未知，不可当全为 0。调度器的「最久逾期」来自心跳里下一次计划时间，不是任务排队等待。节点名单延迟从面板出队到当前版本成功回执，配置/名单计算代次不等于已应用；流量最后接收时间不是端到端上报延迟。旧 worker 没有快照时显示未覆盖，升级前不能据此判它没有执行任务。

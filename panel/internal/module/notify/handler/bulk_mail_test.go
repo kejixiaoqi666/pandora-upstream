@@ -22,8 +22,8 @@ func TestSendBulkMail(t *testing.T) {
 	fake := &fakeNotify{}
 	e, k := setupEngine(fake)
 	group := uuid.MustParse("11111111-1111-4111-8111-111111111111")
-	body := `{"status":"active","group_id":"` + group.String() + `","has_active_sub":true,` +
-		`"expires_within_days":7,"sub_state":"active","subject":"续费提醒","body":"$email 你好"}`
+	body := `{"filter":{"status":["active"],"group_id":"` + group.String() + `","sub_state":"active","expire_to":"2026-11-14T00:00:00Z","balance_min":1000},` +
+		`"subject":"续费提醒","body":"$email 你好"}`
 
 	w := doNotify(e, http.MethodPost, "/v1/users/bulk/mail", body)
 	if w.Code != http.StatusOK {
@@ -41,20 +41,21 @@ func TestSendBulkMail(t *testing.T) {
 	if strings.Join(keys, ",") != "queued,skipped" || got["queued"] != float64(5) || got["skipped"] != float64(1) {
 		t.Fatalf("响应 %v", got)
 	}
-	if k.authCalls != 1 || k.reauthCalls != 1 || len(k.idemScopes) != 1 || k.idemScopes[0] != "user_bulk_mail" {
-		t.Fatalf("中间件 auth=%d reauth=%d idem=%v", k.authCalls, k.reauthCalls, k.idemScopes)
+	if k.authCalls != 1 || len(k.idemScopes) != 1 || k.idemScopes[0] != "user_bulk_mail" {
+		t.Fatalf("中间件 auth=%d idem=%v", k.authCalls, k.idemScopes)
 	}
 	if len(fake.bulkMailIn) != 1 {
 		t.Fatalf("调用 %d 次", len(fake.bulkMailIn))
 	}
 	in := fake.bulkMailIn[0]
 	f := in.Filter
-	if f.Status != "active" || f.GroupID == nil || *f.GroupID != group || f.HasActiveSub == nil || !*f.HasActiveSub ||
-		f.ExpiresWithinDays != 7 || f.SubState != "active" || f.PlanID != nil || in.Subject != "续费提醒" || in.Body != "$email 你好" {
+	if len(f.Statuses) != 1 || f.Statuses[0] != "active" || f.GroupID == nil || *f.GroupID != group || f.SubState != "active" ||
+		f.ExpireTo == nil || f.BalanceMin == nil || f.BalanceMin.String() != "10" || f.PlanID != nil ||
+		in.Subject != "续费提醒" || in.Body != "$email 你好" {
 		t.Fatalf("输入 %+v", in)
 	}
 
-	w = doNotify(e, http.MethodPost, "/v1/users/bulk/mail", `{"group_id":"x","plan_id":"y","subject":"s","body":"b"}`)
+	w = doNotify(e, http.MethodPost, "/v1/users/bulk/mail", `{"filter":{"group_id":"x","plan_id":"y"},"subject":"s","body":"b"}`)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("坏 uuid status %d", w.Code)
 	}
@@ -65,7 +66,7 @@ func TestSendBulkMail(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("未知字段 status %d", w.Code)
 	}
-	w = doNotify(e, http.MethodPost, "/v1/users/bulk/mail", `{"status":"pending","subject":"s","body":"b"}`)
+	w = doNotify(e, http.MethodPost, "/v1/users/bulk/mail", `{"filter":{"status":"pending"},"subject":"s","body":"b"}`)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("坏 status status %d", w.Code)
 	}

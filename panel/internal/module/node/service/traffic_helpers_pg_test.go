@@ -1,13 +1,14 @@
 package service
 
-// 流量、在线、指标入账 PG 测试的环境与夹具。扣量用假实现（扣量本身在 subscription 模块另有 PG 测试）；
-// 订阅、服务器、节点用最小 SQL 行。
+// 流量、在线、指标入账 PG 测试的环境与夹具。留档、小时汇总、在线来源用真的 usage service；扣量用假实现
+//（扣量本身在 subscription 模块另有 PG 测试）；订阅、服务器、节点用最小 SQL 行。
 
 import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -15,13 +16,29 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aegispanel/aegis/internal/module/node/repo"
+	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	usagerepo "github.com/aegispanel/aegis/internal/module/usage/repo"
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	"github.com/aegispanel/aegis/internal/pkg/reqid"
 	"github.com/aegispanel/aegis/internal/pkg/testkit"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
 )
 
-// fakeCharger 是内存里的 TrafficCharger：按 subs 回 uid → 订阅，记下每次扣量的入参。
+// memberKey 是名单里的一项：节点上的一个用户。
+type memberKey struct {
+	NodeID uuid.UUID
+	UID    int64
+}
+
+// fakeMembers 是 map 实现的名单成员判定。
+type fakeMembers map[memberKey]bool
+
+func (f fakeMembers) Has(nodeID uuid.UUID, uid int64) bool {
+	return f[memberKey{NodeID: nodeID, UID: uid}]
+}
+
+// fakeCharger 是内存里的 usage 扣量端口（usagesvc.TrafficCharger）：按 subs 回 uid → 订阅，记下每次扣量的入参。
 type fakeCharger struct {
 	mu    sync.Mutex
 	subs  map[int64]uuid.UUID
@@ -61,11 +78,19 @@ func (f *fakeCharger) callCount() int {
 	return len(f.calls)
 }
 
+// withUsage 给不测入账的环境装上真的 usage service：节点列表在线与流量、设备计数、看板、保留都经它读写，扣量用假实现。
+func withUsage(svc *Service, r *usagerepo.Repo) {
+	svc.UseUsage(usagesvc.New(r, &fakeCharger{subs: map[int64]uuid.UUID{}}, testDeviceKeys{}))
+}
+
 // trafficEnv 是跑在回滚事务里的环境（提交后钩子不执行）。服务的时钟钉在当前整点后 30 分钟，hour 是那个整点，
 // 免得测试跨整点时小时汇总落到两行。
 type trafficEnv struct {
 	svc     *Service
+	usage   *usagesvc.Service
 	charger *fakeCharger
+	// defense 是假的节点防御端口（security 的真实现在 security 模块测）
+	defense *fakeDefense
 	hour    time.Time
 	exec    func(ctx context.Context, q string, args ...any) error
 	row     func(ctx context.Context, q string, args ...any) *sql.Row
@@ -76,13 +101,15 @@ func newTrafficEnv(t *testing.T) (*trafficEnv, context.Context) {
 	d := testkit.DB(t)
 	svc := New(repo.New(d), tx.NewManager(d), nil, nil)
 	ch := &fakeCharger{subs: map[int64]uuid.UUID{}}
-	svc.UseTrafficCharger(ch)
-	svc.UseKeys(testDeviceKeys{})
+	u := usagesvc.New(usagerepo.New(d), ch, testDeviceKeys{})
+	svc.UseUsage(u)
 	svc.UseSiteSettings(fakeSite{tz: "UTC"})
+	def := &fakeDefense{}
+	svc.UseDefense(def)
 	fixed := time.Now().UTC().Truncate(time.Hour).Add(30 * time.Minute)
 	svc.now = func() time.Time { return fixed }
 	e := &trafficEnv{
-		svc: svc, charger: ch, hour: fixed.Truncate(time.Hour),
+		svc: svc, usage: u, charger: ch, defense: def, hour: fixed.Truncate(time.Hour),
 		exec: func(ctx context.Context, q string, args ...any) error { return d.Conn(ctx).Exec(q, args...).Error },
 		row:  func(ctx context.Context, q string, args ...any) *sql.Row { return d.Conn(ctx).Raw(q, args...).Row() },
 	}
@@ -157,4 +184,40 @@ func (testDeviceKeys) HMAC(info string, data []byte) []byte {
 	m := hmac.New(sha256.New, []byte("test-"+info))
 	m.Write(data)
 	return m.Sum(nil)
+}
+
+// fakeDefense 是 node 测试用的节点防御端口：记下在线入账交来的认证来源与委托的保留期清理，其余空实现。
+type fakeDefense struct {
+	mu     sync.Mutex
+	auth   [][]netip.Addr
+	purged []string
+}
+
+func (f *fakeDefense) IngestDefense(context.Context, uuid.UUID, securitysvc.DefenseReport) error {
+	return nil
+}
+
+func (f *fakeDefense) DefenseSettings(context.Context) (securitysvc.DefenseSettings, error) {
+	return securitysvc.DefenseSettings{}, nil
+}
+
+func (f *fakeDefense) DefenseSettingsFor(context.Context, uuid.UUID) (securitysvc.DefenseSettings, error) {
+	return securitysvc.DefenseSettings{}, nil
+}
+
+func (f *fakeDefense) CurrentDefenseBundle(context.Context) (securitysvc.DefenseBundleInfo, bool, error) {
+	return securitysvc.DefenseBundleInfo{}, false, nil
+}
+
+func (f *fakeDefense) RecordAuthSources(_ context.Context, ips []netip.Addr) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.auth = append(f.auth, append([]netip.Addr(nil), ips...))
+}
+
+func (f *fakeDefense) PurgeDefenseRetention(_ context.Context, table string, _ time.Time, _ int) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.purged = append(f.purged, table)
+	return 7, nil
 }

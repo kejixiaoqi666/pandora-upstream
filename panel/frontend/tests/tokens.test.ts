@@ -67,6 +67,13 @@ describe('scale tokens match the design spec', () => {
 })
 
 describe('role tokens', () => {
+  it('pads admin button hit areas to 44px on touch devices without changing how buttons look', () => {
+    const coarse = /@media \(pointer: coarse\)\s*\{\s*:root\[data-app='admin'\]\s*\{([^}]+)\}/.exec(read('roles.css'))?.[1]
+    expect(coarse).toContain('--hit-min: 44px')
+    const button = readFileSync(new URL('../src/ui/Button.module.css', import.meta.url), 'utf8')
+    expect(button).toMatch(/\.button::before\s*\{[^}]*height: max\(100%, var\(--hit-min\)\)/)
+  })
+
   it.each(ROLE_TOKENS.map((t) => [t.name, t] as const))('%s', (name, token) => {
     expect(portal.get(name)).toBe(token.portal)
     expect(admin.get(name)).toBe(token.admin)
@@ -130,14 +137,5 @@ describe('stylesheets stay self-contained', () => {
     expect(urls.length).toBe(4)
     for (const url of urls) expect(existsSync(new URL(url, stylesDir)), url).toBe(true)
     expect(existsSync(new URL('fonts/OFL.txt', stylesDir))).toBe(true)
-  })
-
-  // 门户展示字体：Courier Prime 4 个文件 + Noto Serif SC 900 的 101 片（档位名是任意中文，只能按 unicode-range 分片）
-  it('every display @font-face source is a bundled file', () => {
-    const urls = [...read('display-fonts.css').matchAll(/url\('([^']+)'\)/g)].map((m) => m[1]!)
-    expect(urls.length).toBe(105)
-    for (const url of urls) expect(existsSync(new URL(url, stylesDir)), url).toBe(true)
-    expect(existsSync(new URL('fonts/OFL-courier-prime.txt', stylesDir))).toBe(true)
-    expect(existsSync(new URL('fonts/noto-serif-sc/OFL.txt', stylesDir))).toBe(true)
   })
 })

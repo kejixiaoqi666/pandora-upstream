@@ -19,14 +19,39 @@ import (
 	"go.uber.org/zap"
 )
 
+// 访问日志里 request_end 的取值（低基数）。
+const (
+	requestEndCompleted = "completed"
+	requestEndCanceled  = "canceled"
+	requestEndDeadline  = "deadline"
+)
+
+// statusClientClosed 是访问日志里「客户端已断开、5xx 没送到」的状态码（沿用 nginx 的 499）。
+const statusClientClosed = 499
+
+// requestEnd 判断请求怎么结束的。incoming 是 Timeout 包装之前的请求 ctx，final 是处理结束后 c.Request 上的 ctx。
+// Timeout 返回时总会 cancel 自己的子 ctx，所以 final 只用来认「期限先到」（到期后再 cancel，Err 仍是 DeadlineExceeded）；
+// 客户端取消只看 incoming，不能拿已被 defer cancel 的子 ctx 猜。
+func requestEnd(incoming, final context.Context) string {
+	switch {
+	case errors.Is(final.Err(), context.DeadlineExceeded):
+		return requestEndDeadline
+	case errors.Is(incoming.Err(), context.Canceled):
+		return requestEndCanceled
+	default:
+		return requestEndCompleted
+	}
+}
+
 // RequestID 规范化 X-Request-ID，回写响应头，把带 req_id 字段的 logger 与来源信息（IP、UA）放进请求 ctx，
 // 并放一个每请求计数器（reqstats），供访问日志与指标读取。
 func RequestID(base *zap.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id := reqid.Normalize(c.GetHeader(reqid.Header))
+		// HTTP、审计与离线网关统一用小写 UUID；不改变任务与 gRPC 的编号契约。
+		id := strings.ToLower(reqid.Normalize(c.GetHeader(reqid.Header)))
 		c.Header(reqid.Header, id)
 		ctx := plog.WithReqID(c.Request.Context(), base, id)
-		ctx = reqmeta.With(ctx, reqmeta.Meta{IP: c.ClientIP(), UserAgent: c.Request.UserAgent()})
+		ctx = reqmeta.With(ctx, reqmeta.Meta{IP: c.ClientIP(), UserAgent: c.Request.UserAgent(), RequestID: id})
 		ctx = reqstats.With(ctx, reqstats.New())
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
@@ -45,21 +70,35 @@ func route(c *gin.Context) string {
 func AccessLog() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
+		incoming := c.Request.Context()
 		c.Next()
 		status := c.Writer.Status()
 		st := reqstats.From(c.Request.Context())
+		end := requestEnd(incoming, c.Request.Context())
+		// 客户端已断开时写出的 5xx 没人收到：status 记 499（nginx 的「客户端关闭请求」），按 5xx 统计与告警时不算它；
+		// 实际写出的码留在 resp_status 备查。只改日志，不改响应。
+		logged := status
+		if status >= 500 && end == requestEndCanceled {
+			logged = statusClientClosed
+		}
 		fields := []zap.Field{
 			zap.String("method", c.Request.Method),
 			zap.String("route", route(c)),
-			zap.Int("status", status),
+			zap.Int("status", logged),
+			zap.String("request_end", end),
 			zap.Float64("dur_ms", float64(time.Since(start).Microseconds())/1000),
 			zap.Int("bytes", c.Writer.Size()),
 			zap.Int64("sql_n", st.SQLCount()),
 			zap.Float64("sql_ms", float64(st.SQLDuration().Microseconds())/1000),
 			zap.Int64("redis_n", st.RedisCount()),
 		}
+		if logged != status {
+			fields = append(fields, zap.Int("resp_status", status))
+		}
 		l := plog.From(c.Request.Context())
-		if status >= 500 {
+		// 客户端已断开的 5xx 没有人收到，不是服务故障；真故障由 Errors 另记一条 request failed（独立错误仍是 ERROR），
+		// 这里降成 Info，保留一行供按 request_end 统计。
+		if status >= 500 && end != requestEndCanceled {
 			l.Error("access", fields...)
 			return
 		}
@@ -172,6 +211,9 @@ func Concurrency(n int, exempt func(*gin.Context) bool) gin.HandlerFunc {
 // Errors 把处理器经 Fail 记下的错误统一写成信封；5xx 记 Error 日志，原因只进日志。
 func Errors() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// Errors 排在 Timeout 外面，这里取到的是 Timeout 包装之前的请求 ctx：客户端取消只看它，
+		// 不看处理结束后 c.Request 上已被 Timeout defer cancel 的子 ctx。
+		incoming := c.Request.Context()
 		c.Next()
 		if len(c.Errors) == 0 || c.Writer.Written() {
 			return
@@ -185,7 +227,9 @@ func Errors() gin.HandlerFunc {
 			e = errs.Wrap(errs.Timeout, raw)
 		}
 		l := plog.From(c.Request.Context())
-		if e.Status() >= 500 {
+		if errs.IsCanceled(incoming, raw) {
+			l.Debug("request canceled", zap.String("route", route(c)), zap.String("code", string(e.Code)), zap.Error(raw))
+		} else if e.Status() >= 500 {
 			l.Error("request failed", zap.String("route", route(c)), zap.String("code", string(e.Code)), zap.Error(raw))
 		} else {
 			l.Debug("request rejected", zap.String("route", route(c)), zap.String("code", string(e.Code)), zap.Error(raw))

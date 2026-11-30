@@ -82,9 +82,9 @@ export function barHoverIndex(offsetX: number, width: number, length: number): n
 }
 
 /**
- * 按给定点（已是 viewBox 坐标）画 Catmull-Rom 平滑曲线；算法与 smoothPath 相同。0 点 ''，1 点 'M x y L x y'
+ * 按给定点（已是 viewBox 坐标）画 Catmull-Rom 平滑曲线；算法与 smoothPath 相同。smooth 为 false 时连直线（每日数据是离散值，曲线会把起伏画得比真实的更夸张）。0 点 ''，1 点 'M x y L x y'
  */
-export function pathThrough(points: readonly { x: number; y: number }[]): string {
+export function pathThrough(points: readonly { x: number; y: number }[], smooth = true): string {
   const n = points.length
   if (n === 0) return ''
   if (n === 1) {
@@ -95,6 +95,11 @@ export function pathThrough(points: readonly { x: number; y: number }[]): string
   }
 
   let d = `M ${points[0]!.x.toFixed(1)} ${points[0]!.y.toFixed(1)}`
+
+  if (!smooth) {
+    for (const pt of points.slice(1)) d += ` L ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`
+    return d
+  }
 
   for (let i = 0; i <= n - 2; i++) {
     const p0 = points[i - 1] ?? points[i]!
@@ -171,14 +176,16 @@ export function revenueChart(points: readonly RevenuePoint[], previousTotal: num
   const maxNet = n > 0 ? Math.max(...points.map((p) => p.displayed_net)) : 0
   const top = niceTop(maxNet)
 
-  const ticks = [
-    { topPct: 0, label: shortYuan(top) },
-    { topPct: 50, label: shortYuan(top / 2) },
-    { topPct: 100, label: shortYuan(0) },
-  ]
+  const ticks = [0, 25, 50, 75, 100].map((topPct) => ({ topPct, label: shortYuan(top * (1 - topPct / 100)) }))
 
   const netValues = points.map((p) => p.displayed_net)
-  const path = smoothPath(netValues, top, REVENUE_VIEW.width, REVENUE_VIEW.height)
+  const path = pathThrough(
+    netValues.map((v, i) => ({
+      x: n === 1 ? REVENUE_VIEW.width / 2 : (i / (n - 1)) * REVENUE_VIEW.width,
+      y: REVENUE_VIEW.height - (Math.max(0, v) / top) * REVENUE_VIEW.height,
+    })),
+    false,
+  )
   const area =
     path === ''
       ? ''
@@ -278,7 +285,7 @@ export function activityChart(points: readonly ActivityPoint[]): ActivityChart {
           const y = ACTIVITY_VIEW.height - (p.active_users / actTop) * ACTIVITY_VIEW.height
           return { x, y }
         })
-  const activePath = pathThrough(activePoints)
+  const activePath = pathThrough(activePoints, false)
 
   const marks: ActivityMark[] =
     n === 0
@@ -292,11 +299,7 @@ export function activityChart(points: readonly ActivityPoint[]): ActivityChart {
           return { xPct, regYPct, actYPct, label }
         })
 
-  const ticks = [
-    { topPct: 0, label: formatCount(regTop) },
-    { topPct: 50, label: formatCount(Math.round(regTop / 2)) },
-    { topPct: 100, label: '0' },
-  ]
+  const ticks = [0, 25, 50, 75, 100].map((topPct) => ({ topPct, label: formatCount(Math.round(regTop * (1 - topPct / 100))) }))
 
   const axisStart = n > 0 ? monthDay(points[0]!.day) : ''
 

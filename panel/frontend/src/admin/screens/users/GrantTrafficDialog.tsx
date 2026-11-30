@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, Input, TextArea, useToast } from '../../../ui'
+import { Button, Input, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { trafficGrantedSchema, type SubscriptionRow, type UserDetail } from './api'
 import { ActionModal } from './dialogs'
-import { GRANT_GB_PRESETS, grantReasonProblem, parseGrantGB, planKind, subName } from './model'
+import { GRANT_GB_PRESETS, parseGrantGB, planKind, subName } from './model'
 import css from './Users.module.css'
+
+// 加流量：POST v1/subscriptions/{id}/traffic-pack（幂等）。原因 11-10 起选填且不再在界面上填，请求体只有 bytes。
 
 export function GrantTrafficDialog({
   user,
@@ -23,7 +25,6 @@ export function GrantTrafficDialog({
   const fail = useFailure()
   const intent = useIntentKey()
   const [gb, setGb] = useState('10')
-  const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
@@ -33,7 +34,6 @@ export function GrantTrafficDialog({
 
   const close = () => {
     setGb('10')
-    setReason('')
     setErrors({})
     intent.reset()
     onClose()
@@ -41,13 +41,9 @@ export function GrantTrafficDialog({
 
   const submit = async () => {
     if (!subscription) return
-    const local: Record<string, string> = {}
-    if (bytes === null) local.bytes = '填 1 到 10240 的整数'
-    const problem = grantReasonProblem(reason)
-    if (problem) local.reason = problem
-    if (Object.keys(local).length || bytes === null) return setErrors(local)
+    if (bytes === null) return setErrors({ bytes: '填 1 到 10240 的整数' })
 
-    const body = { bytes, reason: reason.trim() }
+    const body = { bytes }
     setBusy(true)
     try {
       const r = await api.post(`v1/subscriptions/${encodeURIComponent(subscription.id)}/traffic-pack`, trafficGrantedSchema, {
@@ -112,17 +108,6 @@ export function GrantTrafficDialog({
           </Button>
         ))}
       </div>
-      <TextArea
-        label="原因"
-        rows={2}
-        value={reason}
-        onChange={(e) => {
-          setReason(e.target.value)
-          setErrors((f) => ({ ...f, reason: '' }))
-        }}
-        error={errors.reason || undefined}
-        hint="写进审计日志，至少 5 个字"
-      />
     </ActionModal>
   )
 }

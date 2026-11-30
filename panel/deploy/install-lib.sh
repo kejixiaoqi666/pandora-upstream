@@ -27,9 +27,10 @@ DB_NAME=pandora
 REDIS_UNIT=redis-server
 SERVICES=(pandora-serve pandora-worker)
 UNITS=(pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer
-  pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer)
+  pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer
+  pandora-geoip.service pandora-geoip.timer)
 HOST_SCRIPTS=(admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh
-  healthcheck.sh edge-tls.sh update-cloudflare-realip.sh pg-revive.sh psql.sh)
+  healthcheck.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh)
 HOST_DATA=(configure-app-role.sql nginx-pandora.conf backup-webdav.example.json RUNBOOK.md)
 DROPIN=pandora.conf
 
@@ -144,6 +145,7 @@ pandora_write_new_config() {
       '  dist_dir: /opt/pandora/pdnd-dist' \
       'geoip:' \
       '  ipv4_db: /opt/pandora/geoip/ip2region_v4.xdb' \
+      '  ipv6_db: /opt/pandora/geoip/ip2region_v6.xdb' \
       'backup:' \
       '  dir: /var/backups/pandora' \
       'log:' \
@@ -178,7 +180,7 @@ pandora_ensure_backup_key() {
 # deploy.env 里备份脚本要的键（backup-postgres.sh 缺了就拒绝备份）。首装写进去，升级缺了才补，已有的值不动
 pandora_backup_env_lines() {
   printf '%s\n' \
-    "PANDORA_BACKUP_RETENTION_DAYS=14" \
+    "PANDORA_BACKUP_RETENTION_COUNT=3" \
     "PANDORA_BACKUP_AGE_RECIPIENT=$BACKUP_AGE_RECIPIENT" \
     "PANDORA_BACKUP_AGE_IDENTITY=$BACKUP_AGE_KEY_PATH"
 }
@@ -714,6 +716,24 @@ pandora_install_host_files() {
   pandora_own root:root "$INSTALL_DIR/deploy"/*
 }
 
+# xdb 头第 4–7 字节是生成时间（小端 u32，与 update-geoip.sh 同一读法）；读不出来输出空
+pandora_xdb_gen() { od -An -tu4 -j4 -N4 "$1" 2>/dev/null | tr -d ' \n'; }
+
+# 发布包里的 xdb 是构建时钉死的版本；月更（update-geoip.sh）可能已换上更新的库，
+# 装完整发布时不能拿旧的覆盖回去：目标已有且生成时间不早于包里的就保留。
+pandora_install_xdb() { # pandora_install_xdb <包内文件> <目标>
+  local src="$1" dst="$2" new cur
+  if [ -f "$dst" ]; then
+    new="$(pandora_xdb_gen "$src")"
+    cur="$(pandora_xdb_gen "$dst")"
+    if [ -n "$new" ] && [ -n "$cur" ] && [ "$cur" -ge "$new" ]; then
+      say "保留现有 $(basename "$dst")（生成时间不早于发布包里的）"
+      return 0
+    fi
+  fi
+  install -m 0644 "$src" "$dst"
+}
+
 pandora_install_program() {
   local root="$1" mode="$2" bin="$INSTALL_DIR/bin/pandora"
   [ -f "$root/bin/pandora" ] || die "发布目录缺少 bin/pandora"
@@ -732,8 +752,10 @@ pandora_install_program() {
   done
   chmod 0755 "$INSTALL_DIR/pdnd-dist"
   find "$INSTALL_DIR/pdnd-dist" -mindepth 1 -maxdepth 1 -type f -exec chmod 0644 {} +
-  [ -f "$root/geoip/ip2region_v4.xdb" ] || die "发布目录缺少 geoip/ip2region_v4.xdb"
-  install -m 0644 "$root/geoip/ip2region_v4.xdb" "$INSTALL_DIR/geoip/"
+  for f in ip2region_v4.xdb ip2region_v6.xdb; do
+    [ -f "$root/geoip/$f" ] || die "发布目录缺少 geoip/$f"
+    pandora_install_xdb "$root/geoip/$f" "$INSTALL_DIR/geoip/$f"
+  done
   [ -f "$root/deploy/release-artifact.env" ] || die "发布目录缺少 deploy/release-artifact.env"
   install -m 0644 "$root/deploy/release-artifact.env" "$INSTALL_DIR/release.env"
   pandora_own root:root "$INSTALL_DIR/pdnd-dist" "$INSTALL_DIR"/pdnd-dist/* "$INSTALL_DIR/geoip" "$INSTALL_DIR/release.env"
@@ -830,16 +852,18 @@ pandora_open_firewall() {
     ufw allow 80/tcp >/dev/null 2>&1 || true
     ufw allow 443/tcp >/dev/null 2>&1 || true
     ufw allow 9443/tcp >/dev/null 2>&1 || true
+    ufw allow 9444/tcp >/dev/null 2>&1 || true
     return 0
   fi
   if command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
     firewall-cmd --permanent --add-port=80/tcp >/dev/null 2>&1 || true
     firewall-cmd --permanent --add-port=443/tcp >/dev/null 2>&1 || true
     firewall-cmd --permanent --add-port=9443/tcp >/dev/null 2>&1 || true
+    firewall-cmd --permanent --add-port=9444/tcp >/dev/null 2>&1 || true
     firewall-cmd --reload >/dev/null 2>&1 || true
     return 0
   fi
-  say "  没检测到 ufw / firewalld：云厂商安全组要放行 80、443、9443/tcp"
+  say "  没检测到 ufw / firewalld：云厂商安全组要放行 80、443、9443、9444/tcp"
 }
 
 #---- 9. 管理员与收尾

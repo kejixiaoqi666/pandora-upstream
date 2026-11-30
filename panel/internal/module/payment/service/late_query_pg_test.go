@@ -72,7 +72,7 @@ func (e *env) quarantineCase(t *testing.T, ctx context.Context, user uuid.UUID) 
 	_ = e.mkFakeProvider(t, ctx, code)
 	orderID, orderNo := e.mkOrder(t, ctx, user)
 	e.settler.mu.Lock()
-	e.settler.notPayable[orderID] = NotPayable(CaseReleasedOrder, "cancelled")
+	e.settler.notPayable[orderID] = NotPayable(CaseExcessCapture, "paid")
 	e.settler.mu.Unlock()
 	intent := e.createIntent(t, ctx, code, orderID, orderNo, user, "9.90")
 	in := fakeInbound("evt-late-"+uuid.New().String()[:8], "payment.succeeded",

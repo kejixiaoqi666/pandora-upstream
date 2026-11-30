@@ -85,12 +85,19 @@
   white-space: nowrap;
 }
 
+.correlation {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  white-space: nowrap;
+}
+
 /* ---- 审计日志表格 -------------------------------------------------------- */
 .auditTableHost {
   min-width: 0;
 }
 
-/* 桌面七列定宽，窄于 880 时表格内横向滚动 */
+/* 桌面八列定宽，窄于 880 时表格内横向滚动 */
 @media (min-width: 640px) {
   .auditTableHost table {
     table-layout: fixed;
@@ -297,10 +304,10 @@ tr[aria-expanded='true'] .chevron {
 .logRow {
   display: grid;
   /* 时间列放得下跨天的「MM-DD HH:mm:ss」（等宽 12px 约 101px）；当天只有 HH:mm:ss */
-  grid-template-columns: 104px 64px 72px minmax(0, 240px) minmax(0, 1fr);
+  grid-template-columns: 104px 64px 72px minmax(0, 220px) minmax(0, 1fr);
   align-items: center;
   gap: 12px;
-  height: 38px;
+  min-height: 38px;
   padding: 0 16px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
@@ -319,8 +326,11 @@ tr[aria-expanded='true'] .chevron {
     padding: 8px 16px;
   }
 
-  .logAccount {
+  .logRow .logAccount {
     grid-column: 1 / -1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
   }
 }
 
@@ -333,6 +343,8 @@ tr[aria-expanded='true'] .chevron {
 
 .logCat {
   justify-self: start;
+  display: inline-flex;
+  gap: 4px;
 }
 
 .toneOk {
@@ -368,15 +380,34 @@ tr[aria-expanded='true'] .chevron {
 }
 
 .logAccount {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
+  color: var(--text);
+}
+
+.logAccountText {
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text);
 }
 
 .logAction {
   color: var(--text-3);
+}
+
+.logCorrelation {
+  flex: none;
+  max-width: 100%;
+}
+
+.logAccount:has(details[open]) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .term {
@@ -494,3 +525,205 @@ tr[aria-expanded='true'] .chevron {
   color: var(--danger);
 }
 
+
+/* ---- 告警中心 ------------------------------------------------------------ */
+.alertList {
+  display: grid;
+  gap: 10px;
+}
+
+.alert {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.alertAcked {
+  opacity: 0.62;
+}
+
+.alertHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.alertTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.alertTime,
+.alertDone {
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.alertMeta {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.alertBody,
+.alertAdvice {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.alertAdvice {
+  color: var(--text);
+}
+
+.alertFoot {
+  display: flex;
+  justify-content: flex-end;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* ---- 工作台抽屉 ---------------------------------------------------------- */
+.wbSection {
+  display: grid;
+  gap: 8px;
+}
+
+.wbHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.wbList {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wbAlert {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+
+.wbRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.wbRow:hover {
+  background: var(--surface-2);
+}
+
+.wbNum {
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.wbZero {
+  color: var(--text-3);
+}
+
+.wbMore {
+  font-size: 13px;
+}
+
+/* 访问日志工具（11-10 第 3 批）：常用筛选条、勾选 IP、加名单弹窗 */
+.presetBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.presetChip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-caption);
+  white-space: nowrap;
+}
+
+.presetChip:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-2);
+}
+
+.presetChip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.presetList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.presetList li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.logPick {
+  display: inline-flex;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+.ipPreview {
+  max-height: 160px;
+  overflow: auto;
+  margin: 0;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-caption);
+}
+
+.formRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* 境外注册名单的 IP 列 */
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}

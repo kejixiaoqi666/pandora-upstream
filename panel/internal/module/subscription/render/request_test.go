@@ -175,3 +175,57 @@ func surfboardAutoSelectRefs(body string) []string {
 	}
 	return nil
 }
+
+// filter 与 Xboard 同口径：关键字是节点名子串，或整串等于某个标签；标签不进订阅内容。
+// HY3 的 obfs2 节点只有专属客户端能连，现有格式（都是第三方客户端）一律不出；
+// salamander 与不混淆的 hysteria2 照常。
+func TestFilterNodesDropsHY3OnlyNodes(t *testing.T) {
+	nodes := []Node{
+		{Name: "hy3", Type: "hysteria2", Config: map[string]any{"obfs": map[string]any{"type": "obfs2", "password": "x"}}},
+		{Name: "hy2-obfs", Type: "hysteria2", Config: map[string]any{"obfs": map[string]any{"type": "salamander", "password": "x"}}},
+		{Name: "hy2", Type: "hysteria2", Config: map[string]any{}},
+		{Name: "vless", Type: "vless", Config: map[string]any{"obfs": map[string]any{"type": "obfs2"}}},
+	}
+	var got []string
+	for _, n := range filterNodes(nodes, nil, nil) {
+		got = append(got, n.Name)
+	}
+	if !reflect.DeepEqual(got, []string{"hy2-obfs", "hy2", "vless"}) {
+		t.Fatalf("got %v", got)
+	}
+	for _, f := range []Format{FormatClash, FormatSingbox, FormatURI} {
+		body, _, _ := RenderRequest(Request{Format: f, Nodes: nodes[:1], ProxyUUID: "00000000-0000-4000-8000-000000000000"})
+		if strings.Contains(string(body), "obfs2") {
+			t.Fatalf("%v 订阅里出现了 obfs2 节点", f)
+		}
+	}
+}
+
+func TestFilterNodesMatchesNameOrTag(t *testing.T) {
+	nodes := []Node{
+		{Name: "香港 01", Type: "vless", Tags: []string{"客户端", "IEPL"}},
+		{Name: "日本 02", Type: "vless"},
+		{Name: "美国 客户端测试", Type: "vless"},
+		{Name: "德国 03", Type: "vless", Tags: []string{"客户端专线"}},
+	}
+	names := func(kw ...string) []string {
+		var out []string
+		for _, n := range filterNodes(nodes, nil, ParseKeywords(strings.Join(kw, "|"))) {
+			out = append(out, n.Name)
+		}
+		return out
+	}
+	// 标签整串相等才算：「客户端」命中带该标签的节点，也命中名字里含这三个字的；「客户」不命中标签，只按名字子串
+	if got := names("客户端"); !reflect.DeepEqual(got, []string{"香港 01", "美国 客户端测试"}) {
+		t.Fatalf("按标签或名字过滤：%v", got)
+	}
+	if got := names("iepl"); !reflect.DeepEqual(got, []string{"香港 01"}) {
+		t.Fatalf("标签按小写比较：%v", got)
+	}
+	if got := names("客户"); !reflect.DeepEqual(got, []string{"美国 客户端测试"}) {
+		t.Fatalf("标签不做子串匹配：%v", got)
+	}
+	if got := names("日本", "iepl"); !reflect.DeepEqual(got, []string{"香港 01", "日本 02"}) {
+		t.Fatalf("多个关键字取并集：%v", got)
+	}
+}

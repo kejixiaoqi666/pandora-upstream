@@ -48,6 +48,18 @@ export function BTCPayNote({ notifyUrl }: { notifyUrl: string }) {
   )
 }
 
+export function CoinbaseNote({ notifyUrl }: { notifyUrl: string }) {
+  return (
+    <div className={css.stack}>
+      <p className={css.small}>
+        在 Coinbase Commerce 后台「Settings › Webhook subscriptions」里添加地址：填下面的回调地址，把页面上的 Shared secret 填到这里的 Webhook 密钥。
+        回调只是提醒，面板会再向 Coinbase 回查这张 charge；只有状态走到「已完成」才自动入账，少付、多付、迟付要人工处理。Coinbase 不支持按商户单号查单，所以后台没有「查单」。
+      </p>
+      {notifyUrl ? <span className={css.mono}>{notifyUrl}</span> : <span className={css.small}>建好后在渠道卡片上能看到回调地址。</span>}
+    </div>
+  )
+}
+
 export function CoinPaymentsNote() {
   return (
     <p className={css.small}>

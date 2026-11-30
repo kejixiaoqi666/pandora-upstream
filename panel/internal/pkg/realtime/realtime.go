@@ -29,6 +29,7 @@ const (
 	TopicNodes         = "nodes.changed"
 	TopicAnnouncements = "announcements.changed"
 	TopicSwitches      = "switches.changed"
+	TopicAlerts        = "alerts.changed"
 )
 
 // topicSessionRevoked 只在 Hub 与 SSE 循环之间用，不发给浏览器。

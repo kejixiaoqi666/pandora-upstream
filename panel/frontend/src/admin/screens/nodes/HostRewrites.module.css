@@ -1,0 +1,57 @@
+/* 替换映射卡片（Card flush）内部：添加区、客户端勾选与说明 */
+.addBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.clients {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-16);
+}
+
+.clientsLabel {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-8) var(--space-16) var(--space-12);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+  border-bottom: 1px solid var(--border);
+}
+
+.wrap {
+  overflow-wrap: anywhere;
+}
+
+.arrow {
+  color: var(--text-3);
+  padding: 0 var(--space-4);
+}
+
+@media (max-width: 639px) {
+  .addRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

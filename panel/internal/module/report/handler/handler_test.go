@@ -50,13 +50,18 @@ type fakeSvc struct {
 
 	backlog service.NotificationBacklog
 	tasks   service.Tasks
+	setup   service.SetupChecklist
 	system  service.SystemStatus
 
 	activityPts []service.ActivityPoint
+	sales       service.SalesInsight
 	activityErr error
 	lastDays    int
 
 	userTrafficCalled bool
+
+	lastAck string
+	ackErr  error
 }
 
 func (f *fakeSvc) Overview(context.Context) (service.Overview, error) {
@@ -101,6 +106,32 @@ func (f *fakeSvc) Tasks(context.Context) (service.Tasks, error) {
 	return f.tasks, nil
 }
 
+func (f *fakeSvc) AckIntegrity(_ context.Context, code string) error {
+	f.lastAck = "ack " + code
+	return f.ackErr
+}
+
+func (f *fakeSvc) UnackIntegrity(_ context.Context, code string) error {
+	f.lastAck = "unack " + code
+	return f.ackErr
+}
+
+// 巡检确认：POST 确认、DELETE 取消，成功 204；service 的错误照原样回信封
+func TestIntegrityAckRoutes(t *testing.T) {
+	f := &fakeSvc{}
+	e := newAdminEngine(f, nil, nil)
+	if w := do(e, http.MethodPost, "/v1/dashboard/integrity/server_offline_long/ack", ""); w.Code != http.StatusNoContent || f.lastAck != "ack server_offline_long" {
+		t.Fatalf("确认 status=%d call=%q", w.Code, f.lastAck)
+	}
+	if w := do(e, http.MethodDelete, "/v1/dashboard/integrity/server_offline_long/ack", ""); w.Code != http.StatusNoContent || f.lastAck != "unack server_offline_long" {
+		t.Fatalf("取消 status=%d call=%q", w.Code, f.lastAck)
+	}
+	f.ackErr = errs.Newf(errs.Conflict, "这一项现在没有违例，不用确认")
+	if w := do(e, http.MethodPost, "/v1/dashboard/integrity/ledger_drift/ack", ""); w.Code != http.StatusConflict {
+		t.Fatalf("没有违例应回 409，实际 %d %s", w.Code, w.Body)
+	}
+}
+
 func (f *fakeSvc) SystemStatus(context.Context) (service.SystemStatus, error) {
 	return f.system, nil
 }
@@ -110,9 +141,13 @@ func (f *fakeSvc) ActivityTimeseries(_ context.Context, days int) ([]service.Act
 	return f.activityPts, f.activityErr
 }
 
+func (f *fakeSvc) SalesInsight(_ context.Context, days int) (service.SalesInsight, error) {
+	f.lastDays = days
+	return f.sales, nil
+}
+
 type kitHooks struct {
 	idempotencyScope string
-	reauthCalled     bool
 }
 
 func pass(c *gin.Context) { c.Next() }
@@ -134,10 +169,6 @@ func newAdminEngine(svc Service, p *authn.Principal, hooks *kitHooks) *gin.Engin
 	}
 	kit := route.Kit{
 		RequireAuth: pass,
-		RecentReauth: func(c *gin.Context) {
-			rec.reauthCalled = true
-			c.Next()
-		},
 		Idempotency: func(scope string) gin.HandlerFunc {
 			return func(c *gin.Context) {
 				rec.idempotencyScope = scope
@@ -169,7 +200,7 @@ func routesOf(e *gin.Engine) []string {
 	return out
 }
 
-func TestPostRoutesReauthAndIdempotency(t *testing.T) {
+func TestPostRoutesIdempotency(t *testing.T) {
 	f := &fakeSvc{createOut: sampleAdjustment()}
 	var hooks kitHooks
 	p := &authn.Principal{UserID: uuid.New(), SessionID: "s", Audience: authn.AudienceAdmin}
@@ -180,8 +211,8 @@ func TestPostRoutesReauthAndIdempotency(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("create status %d %s", w.Code, w.Body)
 	}
-	if hooks.idempotencyScope != CreateAdjustmentScope || !hooks.reauthCalled {
-		t.Fatalf("create middleware scope=%q reauth=%v", hooks.idempotencyScope, hooks.reauthCalled)
+	if hooks.idempotencyScope != CreateAdjustmentScope {
+		t.Fatalf("create middleware scope=%q", hooks.idempotencyScope)
 	}
 
 	hooks = kitHooks{}
@@ -190,21 +221,8 @@ func TestPostRoutesReauthAndIdempotency(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("reverse status %d %s", w.Code, w.Body)
 	}
-	if hooks.idempotencyScope != ReverseAdjustmentScope || !hooks.reauthCalled {
-		t.Fatalf("reverse middleware scope=%q reauth=%v", hooks.idempotencyScope, hooks.reauthCalled)
-	}
-}
-
-func TestGetRoutesNoReauth(t *testing.T) {
-	f := &fakeSvc{overview: service.Overview{}}
-	var hooks kitHooks
-	e := newAdminEngine(f, nil, &hooks)
-	w := do(e, http.MethodGet, "/v1/overview", "")
-	if w.Code != http.StatusOK {
-		t.Fatalf("overview %d", w.Code)
-	}
-	if hooks.reauthCalled {
-		t.Fatal("GET 不应触发 RecentReauth")
+	if hooks.idempotencyScope != ReverseAdjustmentScope {
+		t.Fatalf("reverse middleware scope=%q", hooks.idempotencyScope)
 	}
 }
 
@@ -309,7 +327,10 @@ func sampleAdjustment() service.Adjustment {
 func TestRoutesRegistered(t *testing.T) {
 	adm := routesOf(newAdminEngine(&fakeSvc{}, nil, nil))
 	want := []string{
+		"DELETE /v1/dashboard/integrity/:code/ack",
 		"GET /v1/dashboard/backlog/notifications",
+		"GET /v1/dashboard/sales",
+		"GET /v1/dashboard/setup",
 		"GET /v1/dashboard/tasks",
 		"GET /v1/dashboard/traffic/nodes",
 		"GET /v1/dashboard/traffic/users",
@@ -317,11 +338,21 @@ func TestRoutesRegistered(t *testing.T) {
 		"GET /v1/revenue/adjustments",
 		"GET /v1/revenue/timeseries",
 		"GET /v1/stats/timeseries",
+		"GET /v1/system/diagnostics",
 		"GET /v1/system/status",
+		"POST /v1/dashboard/integrity/:code/ack",
 		"POST /v1/revenue/adjustments",
 		"POST /v1/revenue/adjustments/:id/reverse",
 	}
 	if strings.Join(adm, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("路由:\n%s", strings.Join(adm, "\n"))
 	}
+}
+
+func (f *fakeSvc) SetupChecklist(context.Context) (service.SetupChecklist, error) {
+	return f.setup, nil
+}
+
+func (f *fakeSvc) Diagnostics(context.Context) (service.Diagnostics, error) {
+	return service.Diagnostics{Fields: []service.DiagnosticField{}}, nil
 }

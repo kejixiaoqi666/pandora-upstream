@@ -55,6 +55,20 @@ func (s *Service) IsStaff(ctx context.Context, userID uuid.UUID) (bool, error) {
 	return ok, nil
 }
 
+// AdminIDs 返回管理员名单里的全部用户 ID（不看账号状态）。订阅用它判断订阅主人是不是管理员，
+// 实现 subscription 的 AdminDirectory；账号是否 active 由订阅与节点名单另判。
+func (s *Service) AdminIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := s.store.Admins(ctx)
+	if err != nil {
+		return nil, errs.Wrap(errs.Internal, err)
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.UserID
+	}
+	return ids, nil
+}
+
 // activeAdmins 返回名单里账号 active 的管理员 ID（except 除外）。
 func (s *Service) activeAdmins(ctx context.Context, except uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := s.store.Admins(ctx)
@@ -129,6 +143,8 @@ func (s *Service) GrantAdmin(ctx context.Context, userID uuid.UUID) error {
 		}); err != nil {
 			return err
 		}
+		// 管理员的订阅从此进每个权限组的名单，提交后推进名单纪元
+		s.users.NotifyRosterChanged(ctx, userID)
 		return s.revokeSessions(ctx, userID, "", revokePublic)
 	})
 }
@@ -164,6 +180,8 @@ func (s *Service) RevokeAdmin(ctx context.Context, userID uuid.UUID) error {
 		}); err != nil {
 			return err
 		}
+		// 取消后他的订阅回到只看套餐的名单，提交后推进名单纪元，权限不拖到下一轮全量比对
+		s.users.NotifyRosterChanged(ctx, userID)
 		return s.revokeSessions(ctx, userID, "", revokeAdmin)
 	})
 }

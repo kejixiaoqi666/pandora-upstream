@@ -10,6 +10,8 @@ import (
 
 	"go.uber.org/zap"
 
+	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
@@ -18,21 +20,18 @@ func (s *Session) log(ctx context.Context) *zap.Logger {
 	return plog.From(ctx).With(zap.String("session_id", s.id))
 }
 
-// HandleHeartbeat 记一拍心跳：服务器的最后心跳时间（每拍写）、各节点运行状态（只在变化时写）、机器指标。
+// HandleHeartbeat 记一拍心跳：服务器的最后心跳时间（每拍写）、各节点运行状态（只在变化时写）、机器指标，一条语句一起落库。
 func (s *Session) HandleHeartbeat(ctx context.Context, hb Heartbeat) {
+	ctx = withInstance(ctx, s.instanceID)
 	at := s.m.now()
-	if err := s.m.b.RecordHeartbeat(ctx, s.serverID, hb.Nodes, at); err != nil {
+	if err := s.m.b.RecordHeartbeat(ctx, s.serverID, hb.Nodes, hb.Metrics, at); err != nil {
 		s.log(ctx).Error("记录心跳失败", zap.Error(err))
-	}
-	if hb.Metrics != nil {
-		if err := s.m.b.RecordMetrics(ctx, s.serverID, *hb.Metrics, at); err != nil {
-			s.log(ctx).Warn("记录机器指标失败", zap.Error(err))
-		}
 	}
 }
 
 // HandleConfigAck 记配置回执。摘要不是这个节点最近下发（或 Hello 时已一致）的那份，记 WARN 忽略。
 func (s *Session) HandleConfigAck(ctx context.Context, a ConfigAck) {
+	ctx = withInstance(ctx, s.instanceID)
 	if !s.configAckExpected(a.NodeID, a.SHA256) {
 		s.log(ctx).Warn("配置回执的摘要不是最近下发的，忽略",
 			zap.String("node_id", a.NodeID.String()), zap.String("sha256", a.SHA256), zap.Int("phase", int(a.Phase)))
@@ -43,13 +42,16 @@ func (s *Session) HandleConfigAck(ctx context.Context, a ConfigAck) {
 	}
 }
 
-// HandleTraffic 入账一份流量上报。成功、同 id 内容不同（ErrTrafficReportConflict）或上报不合规（ErrTrafficReportInvalid）
+// HandleTraffic 入账一份流量上报。成功、同 id 内容不同（usagesvc.ErrTrafficReportConflict）或上报不合规（usagesvc.ErrTrafficReportInvalid）
 // 都回 TrafficAck；后两种是节点端缺陷，不回 ack 节点会原样重发、死循环。其它错误不回 ack（节点保留这一批，重连后按原 id 重发）。
 func (s *Session) HandleTraffic(ctx context.Context, r TrafficReport) {
+	s.mu.Lock()
+	s.lastTrafficAt = s.m.now()
+	s.mu.Unlock()
 	err := s.m.b.IngestTraffic(ctx, s.serverID, r, s)
 	switch {
 	case err == nil:
-	case errors.Is(err, ErrTrafficReportConflict), errors.Is(err, ErrTrafficReportInvalid):
+	case errors.Is(err, usagesvc.ErrTrafficReportConflict), errors.Is(err, usagesvc.ErrTrafficReportInvalid):
 		s.log(ctx).Error("上报与已入账的同编号内容不同或上报不合规：不入账，照样回 ack", zap.String("report_id", r.ReportID), zap.Error(err))
 	default:
 		s.log(ctx).Error("流量入账失败，不回 ack，等节点重发", zap.String("report_id", r.ReportID), zap.Error(err))
@@ -90,4 +92,20 @@ func (s *Session) HandleRenew(ctx context.Context, certSerial *big.Int, csrDER [
 		return
 	}
 	s.enqueue(Outbound{Kind: OutCertificate, CertChainPEM: chain, CAPEM: ca})
+}
+
+// HandleDefense 入账一份防御上报。后端没实现 DefenseBackend 就忽略；报告不合规记 Warn 丢弃，落库失败记 Error
+// （防御上报是遥测，不重发：节点下个窗口会带新的）。
+func (s *Session) HandleDefense(ctx context.Context, r securitysvc.DefenseReport) {
+	be, ok := s.m.b.(DefenseBackend)
+	if !ok {
+		return
+	}
+	switch err := be.IngestDefense(ctx, s.serverID, r); {
+	case err == nil:
+	case errors.Is(err, securitysvc.ErrDefenseReportInvalid):
+		s.log(ctx).Warn("防御上报不合规，丢弃", zap.String("boot_id", r.BootID), zap.Uint64("batch_seq", r.BatchSeq))
+	default:
+		s.log(ctx).Error("记录防御上报失败", zap.Error(err))
+	}
 }

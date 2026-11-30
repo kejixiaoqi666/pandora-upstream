@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { storedProtocolConfig } from '../dev/mock/admin/nodes'
 import { activeNodesInPool } from '../dev/mock/admin/nodes-infra'
-import { adminNodeSchema, globalRoutingSchema, nodeDetailResponse, nodesResponse, poolsResponse, serverSchema, serversResponse } from '../src/admin/screens/nodes/schemas'
+import { adminNodeSchema, globalRoutingSchema, nodeDetailResponse, nodesResponse, poolsResponse, serverCutoverResponse, serverSchema, serverInstancesResponse, serversResponse } from '../src/admin/screens/nodes/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin nodes', () => {
@@ -41,8 +41,8 @@ describe('mock api · admin nodes', () => {
     const active = all.filter((n) => n.serving_status === 'active')
     const online = active.filter((n) => !n.stale)
     // dash/api.ts 带 React 运行时，node 侧的 tsconfig 编不了，这里按形状直接读
-    const ov = (await (await call('GET', '/v1/overview')).json()) as { nodes: { total: number; online: number } }
-    expect(ov.nodes).toEqual({ total: active.length, online: online.length })
+    const ov = (await (await call('GET', '/v1/overview')).json()) as { nodes: { total: number; online: number; online_users: number } }
+    expect(ov.nodes).toEqual({ total: active.length, online: online.length, online_users: online.reduce((sum, n) => sum + n.online_users, 0) })
     const sys = (await (await call('GET', '/v1/system/status')).json()) as { components: Array<{ key: string; state: string; metrics: Record<string, number>; message?: string }> }
     const fabric = sys.components.find((c) => c.key === 'node_fabric')!
     expect(fabric).toMatchObject({ state: online.length < active.length ? 'warn' : 'ok', metrics: { total: active.length, online: online.length, config_lagging: 0 } })
@@ -105,11 +105,8 @@ describe('mock api · admin nodes', () => {
     expect(disabled.movable).toBe(true)
     const disabledServer = disabled.server_id
     const target = serversResponse.parse(await (await call('GET', '/v1/servers')).json()).servers.find((s) => s.id !== disabledServer && s.status === 'ready')!
-    // 在役节点不能改绑 / 解绑：movable=false，强行绑定 409
-    expect(src!.movable).toBe(false)
-    const boundActive = await call('POST', `/v1/nodes/${src!.id}/bind`, { row_version: src!.row_version, server_id: target.id }, 'bind-1')
-    expect(boundActive.status).toBe(409)
-    expect(await boundActive.json()).toMatchObject({ error: { code: 'conflict', message: '节点在役，先停用再改绑 / 解绑' } })
+    // 在役节点也能改绑 / 解绑（11-28 照 Xboard）：movable=true
+    expect(src!.movable).toBe(true)
     // 停用节点能解绑；解绑后列表里说未绑定服务器，不下发
     const unbound = await call('POST', `/v1/nodes/${disabled.id}/unbind`, { row_version: disabled.row_version, reason: '换机房' }, 'unbind-1')
     expect(unbound.status).toBe(200)
@@ -149,6 +146,54 @@ describe('mock api · admin nodes', () => {
     })
   })
 
+  it('creates and shows in one step; falls back to hidden with the reason when it cannot go live', async () => {
+    const servers = serversResponse.parse(await (await call('GET', '/v1/servers')).json()).servers
+    const ready = servers.find((s) => s.status === 'ready' && s.enrolled)!
+    const base = { node_type: 'shadowsocks', protocol_config: { cipher: 'aes-256-gcm' }, server_host: '203.0.113.77', pool_ids: [] as string[] }
+    const shown = await call('POST', '/v1/nodes', { ...base, name: '直接显示 01', server_id: ready.id, server_port: 31001, activate: true }, 'create-activate-1')
+    expect(shown.status).toBe(201)
+    const live = (await shown.json()) as { id: string; row_version: number; serving_status: string }
+    expect(live.serving_status).toBe('active')
+    // 在役节点解绑：没地方跑了，转隐藏（已停用）
+    const activeUnbind = await call('POST', `/v1/nodes/${live.id}/unbind`, { row_version: live.row_version }, 'unbind-active-1')
+    expect(activeUnbind.status).toBe(200)
+    expect(await activeUnbind.json()).toMatchObject({ server_id: null, serving_status: 'disabled' })
+    const hidden = await call('POST', '/v1/nodes', { ...base, name: '直接显示 02', activate: true }, 'create-activate-2')
+    expect(hidden.status).toBe(201)
+    const body = (await hidden.json()) as { serving_status: string; warnings?: string[] }
+    expect(body.serving_status).toBe('draft')
+    expect(body.warnings?.[0]).toMatch(/^已保存为隐藏，暂未上线：/)
+  })
+
+  it('copies a node onto the same server with a free port, hidden, with an auto-picked name', async () => {
+    const src = (await list()).find((n) => n.serving_status === 'active' && n.server_id !== null)!
+    const first = await call('POST', `/v1/nodes/${src.id}/copy`, {}, 'copy-1')
+    expect(first.status).toBe(201)
+    const copy = adminNodeSchema.parse(await first.json())
+    expect(copy).toMatchObject({ name: `${src.name} 副本`, serving_status: 'draft', server_id: src.server_id, server_host: src.server_host, node_type: src.node_type, pool_ids: src.pools.map((p) => p.id) })
+    expect(copy.server_port).toBeGreaterThan(src.server_port!)
+    expect(copy.id).not.toBe(src.id)
+    expect(copy.traffic.used_bytes).toBe(0)
+    // 列表里是隐藏的草稿（不下发）；源节点没变
+    const row = (await list()).find((n) => n.id === copy.id)!
+    expect(row).toMatchObject({ server_id: src.server_id, delivered_to_users: false })
+    expect((await list()).find((n) => n.id === src.id)).toMatchObject({ serving_status: 'active', row_version: src.row_version })
+    // 再复制一次：名字依次加序号；同一个幂等键原样重放，不再多建
+    const second = adminNodeSchema.parse(await (await call('POST', `/v1/nodes/${src.id}/copy`, { name: '  ' }, 'copy-2')).json())
+    expect(second.name).toBe(`${src.name} 副本 2`)
+    const replay = adminNodeSchema.parse(await (await call('POST', `/v1/nodes/${src.id}/copy`, { name: '  ' }, 'copy-2')).json())
+    expect(replay.id).toBe(second.id)
+    // 自己起名；重名 409 标到 name；超长 422；未知字段 400；不存在 404
+    const named = await call('POST', `/v1/nodes/${src.id}/copy`, { name: '手起名 01' }, 'copy-3')
+    expect(named.status).toBe(201)
+    const dup = await call('POST', `/v1/nodes/${src.id}/copy`, { name: '手起名 01' }, 'copy-4')
+    expect(dup.status).toBe(409)
+    expect(await dup.json()).toMatchObject({ error: { code: 'conflict', fields: { name: '节点名称已存在' } } })
+    expect((await call('POST', `/v1/nodes/${src.id}/copy`, { name: '长'.repeat(65) }, 'copy-5')).status).toBe(422)
+    expect((await call('POST', `/v1/nodes/${src.id}/copy`, { bogus: 1 }, 'copy-6')).status).toBe(400)
+    expect((await call('POST', '/v1/nodes/00000000-0000-4000-8000-000000000000/copy', {}, 'copy-7')).status).toBe(404)
+  })
+
   it('validates protocol config against the schema and rejects unknown fields', async () => {
     const [n] = await list()
     const bad = await call('PATCH', `/v1/nodes/${n!.id}`, { row_version: n!.row_version, node_type: 'shadowsocks', protocol_config: {} })
@@ -157,6 +202,16 @@ describe('mock api · admin nodes', () => {
     expect((await call('PATCH', `/v1/nodes/${n!.id}`, { row_version: n!.row_version, sort_order: 1 })).status).toBe(400)
     const stale = await call('PATCH', `/v1/nodes/${n!.id}`, { row_version: n!.row_version - 1, name: 'x' })
     expect(stale.status).toBe(409)
+  })
+
+  it('saves plaintext VLESS over raw tcp with a warning instead of a 422 (Go configWarnings)', async () => {
+    const made = await call('POST', '/v1/nodes', { name: '专线明文 01', node_type: 'vless', server_host: '198.51.100.30', protocol_config: { tls: 0, network: 'tcp' } }, 'vless-plain-1')
+    expect(made.status).toBe(201)
+    const node = adminNodeSchema.parse(await made.json())
+    expect(node.warnings?.some((w) => w.includes('明文') && w.includes('可信线路'))).toBe(true)
+    const moved = await call('PATCH', `/v1/nodes/${node.id}`, { row_version: node.row_version, server_host: '198.51.100.31' })
+    expect(moved.status).toBe(200)
+    expect(adminNodeSchema.parse(await moved.json()).warnings?.some((w) => w.includes('可信线路'))).toBe(true)
   })
 })
 
@@ -191,15 +246,15 @@ describe('mock api · admin nodes infra', () => {
     expect(patched).toMatchObject({ notes: null, region: '东京', row_version: s.row_version + 1 })
     expect((await call('PATCH', `/v1/servers/${s.id}`, { row_version: s.row_version, region: 'x' })).status).toBe(409)
     expect((await call('PATCH', `/v1/servers/${s.id}`, { row_version: patched.row_version, name: '' })).status).toBe(422)
-    // 删除：空体 400，在役 409，草稿可删
+    // 删除：空体 400，版本过期 409，草稿可删
     expect((await call('DELETE', `/v1/servers/${s.id}`)).status).toBe(400)
     const busy = list.find((x) => x.status === 'ready')!
-    expect((await call('DELETE', `/v1/servers/${busy.id}`, { row_version: busy.row_version })).status).toBe(409)
+    expect((await call('DELETE', `/v1/servers/${busy.id}`, { row_version: busy.row_version + 99 })).status).toBe(409)
     expect(await (await call('DELETE', `/v1/servers/${s.id}`, { row_version: patched.row_version })).json()).toEqual({ ok: true, id: s.id })
     expect((await call('GET', `/v1/servers/${s.id}`)).status).toBe(404)
   })
 
-  it('refuses to shrink capacity below the nodes in use and detaches nodes on delete', async () => {
+  it('refuses to shrink capacity below use and deletes a server together with its nodes', async () => {
     const kr = (await servers()).find((x) => x.name === 'kr-sel-edge-1')!
     const made = await call('POST', '/v1/nodes', { name: '首尔 02', server_id: kr.id, node_type: 'shadowsocks', server_host: 'kr2.example.test', server_port: 8388, protocol_config: { cipher: 'aes-256-gcm' } }, 'kr-node-1')
     expect(made.status).toBe(201)
@@ -210,13 +265,43 @@ describe('mock api · admin nodes infra', () => {
     const shrink = await call('PATCH', `/v1/servers/${kr.id}`, { row_version: full.row_version, capacity_nodes: 1 })
     expect(shrink.status).toBe(200)
     const after = serverSchema.parse(await shrink.json())
-    expect((await call('DELETE', `/v1/servers/${kr.id}`, { row_version: after.row_version })).status).toBe(200)
-    const orphan = nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes.find((n) => n.name === '首尔 02')!
-    // 草稿节点随删服务器只解绑、留作配置（在役的才退役）
-    expect(orphan).toMatchObject({ serving_status: 'draft', server_id: null })
     const hk = (await servers()).find((x) => x.name === 'hk-hkg-edge-1')!
     const tight = await call('PATCH', `/v1/servers/${hk.id}`, { row_version: hk.row_version, capacity_nodes: 1 })
     expect(await tight.json()).toMatchObject({ error: { code: 'conflict', fields: { capacity_nodes: expect.stringMatching(/^minimum=[2-9]$/) } } })
+    // 一键删除：草稿节点解绑留作配置
+    expect((await call('DELETE', `/v1/servers/${kr.id}`, { row_version: after.row_version })).status).toBe(200)
+    const kept = nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes.find((n) => n.name === '首尔 02')!
+    expect(kept).toMatchObject({ serving_status: 'draft', server_id: null })
+  })
+
+  it('atomically cuts over selected node hosts and replays the same intent', async () => {
+    const allNodes = nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes
+    const source = (await servers()).find((s) => s.status === 'ready' && s.node_count >= 2)!
+    const mine = allNodes.filter((n) => n.server_id === source.id && n.serving_status !== 'retired' && n.server_host).slice(0, 2)
+    expect(mine).toHaveLength(2)
+    const instances = serverInstancesResponse.parse(await (await call('GET', `/v1/servers/${source.id}/instances`)).json()).instances
+    const target = instances.find((i) => i.online && i.identity_status === 'active')!
+    const request = {
+      row_version: source.row_version,
+      target_instance_id: target.id,
+      reason: '测试换机',
+      nodes: mine.map((n, index) => ({ id: n.id, row_version: n.row_version, from_host: n.server_host!, to_host: `cutover-${index + 1}.example.test` })),
+    }
+    const changed = serverCutoverResponse.parse(await (await call('POST', `/v1/servers/${source.id}/cutover`, request, 'cutover-1')).json())
+    expect(changed).toMatchObject({ server_id: source.id, target_instance_id: target.id, updated: 2 })
+    const after = nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes
+    expect(request.nodes.map((n) => after.find((x) => x.id === n.id)!.server_host)).toEqual(request.nodes.map((n) => n.to_host))
+    const replay = serverCutoverResponse.parse(await (await call('POST', `/v1/servers/${source.id}/cutover`, request, 'cutover-1')).json())
+    expect(replay).toEqual(changed)
+
+    const current = after.filter((n) => request.nodes.some((x) => x.id === n.id))
+    const stale = await call('POST', `/v1/servers/${source.id}/cutover`, {
+      ...request,
+      nodes: current.map((n, index) => ({ id: n.id, row_version: index === 0 ? n.row_version : n.row_version - 1, from_host: n.server_host!, to_host: `rollback-${index + 1}.example.test` })),
+    }, 'cutover-stale')
+    expect(stale.status).toBe(409)
+    const kept = nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes
+    expect(current.map((n) => kept.find((x) => x.id === n.id)!.server_host)).toEqual(current.map((n) => n.server_host))
   })
 
   it('issues server install tokens once per idempotency key', async () => {
@@ -385,25 +470,15 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
   const call = (method: string, path: string, body?: unknown, key?: string) => mockFetch(base, auth, method, path, body, key)
   const list = async () => nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes
   const pools = async () => poolsResponse.parse(await (await call('GET', '/v1/node-pools')).json()).pools
-  const reauth = async () => {
-    const res = await fetch(`${base}/v1/auth/reauth`, { method: 'POST', headers: auth, body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }) })
-    auth = bearer(((await res.json()) as { access_token: string }).access_token)
-  }
   const VIP = '9c0e1a2b-2222-4b00-8000-000000000001'
   const TRIAL = '9c0e1a2b-2222-4b00-8000-000000000003'
 
-  it('R104: pools carry allowed_user_groups, and only requests that send the list need reauth', async () => {
+  it('R104: pools carry allowed_user_groups, and requests that send the list are validated', async () => {
     const seeded = await pools()
     expect(seeded.find((p) => p.name === '企业专线')!.allowed_user_groups.map((g) => g.name)).toEqual(['企业客户'])
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    // 不带名单：改名、新建都不用 reauth
+    // 不带名单：改名、新建都可以
     const asia = seeded.find((p) => p.name === '亚太精选')!
     expect((await call('POST', `/v1/node-pools/${asia.id}`, { region: 'APAC-2' })).status).toBe(200)
-    // 带了名单：先 403，什么都不建
-    const blocked = await call('POST', '/v1/node-pools', { name: '内测专线', allowed_user_group_ids: [TRIAL] })
-    expect(blocked.status).toBe(403)
-    expect((await pools()).some((p) => p.name === '内测专线')).toBe(false)
-    await reauth()
     // 校验：格式、重复、上限、不存在
     for (const bad of [['nope'], [TRIAL, TRIAL], Array.from({ length: 101 }, () => TRIAL), ['9c0e1a2b-2222-4b00-8000-0000000000ff']]) {
       const r = await call('POST', '/v1/node-pools', { name: '内测专线', allowed_user_group_ids: bad })
@@ -429,7 +504,7 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
 
   it('R105: an active node without a pool is not delivered and says so', async () => {
     const row = (await list()).find((n) => n.name === '香港 03（未入池）')!
-    expect(row).toMatchObject({ pool_id: null, delivered_to_users: false, delivery_note: '未划入节点池，不服务任何用户' })
+    expect(row).toMatchObject({ pools: [], delivered_to_users: false, delivery_note: '未划入权限组，不服务任何用户' })
   })
 
   it('R106 / R107: PATCH keeps absent secrets, honours explicit null, and mask_password follows mask', async () => {
@@ -471,14 +546,14 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
     // 同键重放拿到同一结果；已是 active 再上线是 200 不改动，且先于版本号判断（带过期版本号也回 200）
     expect(adminNodeSchema.parse(await (await call('POST', `/v1/nodes/${n.id}/activate`, { row_version: n.row_version }, 'act-1')).json())).toEqual(body)
     expect((await call('POST', `/v1/nodes/${n.id}/activate`, { row_version: n.row_version }, 'act-2')).status).toBe(200)
-    // 无池的在役节点：200 并带「未划入节点池」提示
-    const noPool = (await list()).find((x) => x.pool_id === null && x.serving_status === 'active')!
+    // 无池的在役节点：200 并带「未划入权限组」提示
+    const noPool = (await list()).find((x) => x.pools.length === 0 && x.serving_status === 'active')!
     const warned = adminNodeSchema.parse(await (await call('POST', `/v1/nodes/${noPool.id}/activate`, { row_version: noPool.row_version }, 'act-5')).json())
-    expect(warned.warnings).toEqual(['未划入节点池，不服务任何用户'])
+    expect(warned.warnings).toEqual(['未划入权限组，不服务任何用户'])
     // 首次搭建：池还没绑套餐，上线成功并带提示
     const fresh = (await list()).find((x) => x.name === '大阪 02（新池待上线）')!
     const unbound = adminNodeSchema.parse(await (await call('POST', `/v1/nodes/${fresh.id}/activate`, { row_version: fresh.row_version }, 'act-8')).json())
-    expect(unbound).toMatchObject({ serving_status: 'active', warnings: ['所在节点池没有绑定任何套餐，暂时不服务任何用户'] })
+    expect(unbound).toMatchObject({ serving_status: 'active', warnings: ['所在权限组没有绑定任何套餐，暂时不服务任何用户'] })
     // 版本号非法先回 422（httpx.Invalid）
     expect((await call('POST', `/v1/nodes/${n.id}/activate`, { row_version: 0 }, 'act-6')).status).toBe(422)
     const srv = serversResponse.parse(await (await call('GET', '/v1/servers')).json()).servers.find((s) => s.id === n.server_id)!
@@ -517,17 +592,17 @@ describe('mock api · admin nodes · phase 4 step 3 (R104 R105 R106 R107 R108)',
     // R108 的用例已把大阪 02 推上线：在役、有心跳、服务器已就绪，但池没绑任何套餐
     const unbound = (await list()).find((x) => x.name === '大阪 02（新池待上线）')!
     // 照 Go nodeDeliveryVerdict 的 poolUnbound 说明（与上线时的 warnings 是两句话）
-    expect(unbound).toMatchObject({ serving_status: 'active', delivered_to_users: false, delivery_note: '所在节点池没有绑定任何套餐，不会出现在任何用户的订阅里' })
+    expect(unbound).toMatchObject({ serving_status: 'active', delivered_to_users: false, delivery_note: '所在权限组没有绑定任何套餐，不会出现在任何用户的订阅里' })
     const serving = (await list()).find((x) => x.name === '香港 01 · 原生')!
-    const refused = await call('PATCH', `/v1/nodes/${serving.id}`, { row_version: serving.row_version, pool_id: null })
+    const refused = await call('PATCH', `/v1/nodes/${serving.id}`, { row_version: serving.row_version, pool_ids: [] })
     expect(refused.status).toBe(422)
-    expect(await refused.json()).toMatchObject({ error: { fields: { pool_id: expect.stringContaining('在役节点必须属于一个节点池') } } })
+    expect(await refused.json()).toMatchObject({ error: { fields: { pool_ids: expect.stringContaining('在役节点必须属于至少一个权限组') } } })
     // 草稿可以无池
     const draft = (await list()).find((x) => x.name === '新加坡 03（草稿）')!
-    const cleared = await call('PATCH', `/v1/nodes/${draft.id}`, { row_version: draft.row_version, pool_id: null })
+    const cleared = await call('PATCH', `/v1/nodes/${draft.id}`, { row_version: draft.row_version, pool_ids: [] })
     expect(cleared.status).toBe(200)
     const after = adminNodeSchema.parse(await cleared.json())
-    expect(after.pool_id).toBeNull()
-    expect((await call('PATCH', `/v1/nodes/${draft.id}`, { row_version: after.row_version, pool_id: draft.pool_id })).status).toBe(200)
+    expect(after.pool_ids).toEqual([])
+    expect((await call('PATCH', `/v1/nodes/${draft.id}`, { row_version: after.row_version, pool_ids: draft.pools.map((p) => p.id) })).status).toBe(200)
   })
 })

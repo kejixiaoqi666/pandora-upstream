@@ -22,12 +22,17 @@ type PullRow struct {
 	PlanID           uuid.UUID  `gorm:"column:plan_id"`
 	PlanVersionID    uuid.UUID  `gorm:"column:plan_version_id"`
 	ProxyUUID        uuid.UUID  `gorm:"column:proxy_uuid"`
+	NodeUID          int64      `gorm:"column:node_uid"`
 	Status           string     `gorm:"column:status"`
 	PeriodEnd        time.Time  `gorm:"column:period_end"`
+	Permanent        bool       `gorm:"column:permanent"`
 	RenewalClosedAt  *time.Time `gorm:"column:renewal_closed_at"`
 	Label            *string    `gorm:"column:label"`
-	TrafficLimit     *int64     `gorm:"column:traffic_limit"`
-	TrafficConsumed  *int64     `gorm:"column:traffic_consumed"`
+	// Reseller、ActivationPending 见 model.Subscription：分销订阅换配置名、不出主域名，待激活的第一次拉取时激活
+	Reseller          bool   `gorm:"column:reseller"`
+	ActivationPending bool   `gorm:"column:activation_pending"`
+	TrafficLimit      *int64 `gorm:"column:traffic_limit"`
+	TrafficConsumed   *int64 `gorm:"column:traffic_consumed"`
 	// TrafficPeriodEnd 是同一行配额的周期末（下次重置时刻）；没有配额行或 total 类为 nil。信息节点的「距下次重置」用它
 	TrafficPeriodEnd *time.Time `gorm:"column:traffic_period_end"`
 	// TrafficBonus 是同一行配额上送的量（bonus_value）；没有配额行为 nil
@@ -50,10 +55,14 @@ func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) 
 		       s.plan_id,
 		       s.plan_version_id,
 		       s.proxy_uuid,
+		       s.node_uid,
 		       s.status AS status,
 		       s.current_period_end AS period_end,
+		       s.permanent,
 		       s.renewal_closed_at,
 		       s.label,
+		       s.reseller,
+		       s.activation_pending,
 		       q.limit_value AS traffic_limit,
 		       q.consumed AS traffic_consumed,
 		       q.period_end AS traffic_period_end,
@@ -96,10 +105,11 @@ type LinkRow struct {
 	DistinctSources int        `gorm:"column:distinct_sources"`
 	Status          string     `gorm:"column:status"`
 	PeriodEnd       time.Time  `gorm:"column:period_end"`
+	Permanent       bool       `gorm:"column:permanent"`
 	RenewalClosedAt *time.Time `gorm:"column:renewal_closed_at"`
 }
 
-// LinksByUser 读用户每份续费窗口没关的订阅上 status='active' 的凭据，按凭据创建时间倒序。
+// LinksByUser 读用户每份续费窗口没关、不是分销的订阅上 status='active' 的凭据，按凭据创建时间倒序。
 func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since time.Time) ([]LinkRow, error) {
 	var out []LinkRow
 	err := r.d.Conn(ctx).Raw(`
@@ -110,13 +120,15 @@ func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since time.Tim
 		       sc.last_fetched_at,
 		       (SELECT count(DISTINCT f.ip_hash)::int
 		          FROM subscription_fetch_log f
-		         WHERE f.credential_id = sc.id AND f.result = 'ok' AND f.fetched_at > ?) AS distinct_sources,
+		         WHERE f.credential_id = sc.id AND f.result = 'ok' AND f.fetched_at > ? AND NOT f.ops) AS distinct_sources,
 		       s.status AS status,
 		       s.current_period_end AS period_end,
+		       s.permanent,
 		       s.renewal_closed_at
 		  FROM subscription_credentials sc
 		  JOIN subscriptions s ON s.id = sc.subscription_id
 		 WHERE s.user_id = ?
+		   AND NOT s.reseller
 		   AND sc.status = 'active'
 		   AND s.renewal_closed_at IS NULL
 		 ORDER BY sc.created_at DESC, sc.id DESC`, since, userID).Scan(&out).Error

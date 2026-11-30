@@ -30,7 +30,7 @@ describe('叫法', () => {
     expect(linkTail('https://sub.example.com/s/abcdefa3f9?x=1')).toBe('a3f9')
     expect(linkTail(undefined)).toBe('')
     expect(profileName('Pandora', '  ', '标准版')).toBe('Pandora · 标准版')
-    expect(profileName('Pandora', '妈妈的 iPad', '标准版')).toBe('Pandora · 妈妈的 iPad')
+    expect(profileName('Pandora', '妈妈的 iPad', '标准版')).toBe('妈妈的 iPad')
   })
 
   it('手上的份：生效中与过期 30 天内能救回的；彻底停用的不列', () => {

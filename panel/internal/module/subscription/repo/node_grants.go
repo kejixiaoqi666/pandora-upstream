@@ -1,0 +1,172 @@
+package repo
+
+// 独立节点授权（node_grants 表，2026-11-12 由 node 迁来）的数据访问层：某个节点单独授权给某个用户。
+// 节点的展示名不在这里 JOIN（nodes 属 node 模块），由 service 经 GrantNodes 端口批量取。
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/module/subscription/model"
+	"github.com/aegispanel/aegis/internal/pkg/db"
+)
+
+var (
+	// ErrNodeGrantExists 表示这个用户已经有这个节点的有效授权（node_grants_active_uidx）。
+	ErrNodeGrantExists = errors.New("subscription: 该用户已有这个节点的有效授权")
+	// ErrNodeGrantCheck 表示授权数据不满足库 CHECK 约束。
+	ErrNodeGrantCheck = errors.New("subscription: 授权数据不满足库约束")
+)
+
+var nodeGrantErrs = db.ConstraintErrors{
+	ByCode: map[string]error{db.CodeUnique: ErrNodeGrantExists, db.CodeCheck: ErrNodeGrantCheck},
+}
+
+// InsertNodeGrant 新增一条有效授权，返回写后的行。同一（节点, 用户）已有有效授权返回 ErrNodeGrantExists。
+func (r *Repo) InsertNodeGrant(ctx context.Context, g *model.NodeGrant) error {
+	if err := r.d.Conn(ctx).Create(g).Error; err != nil {
+		return nodeGrantErrs.Map(err)
+	}
+	return nil
+}
+
+// NodeGrantByID 按 id 取一条授权，不加锁（改绑先读出用户与当前绑定，锁完目标订阅再 LockNodeGrant 复核）；没有返回 false。
+func (r *Repo) NodeGrantByID(ctx context.Context, id uuid.UUID) (model.NodeGrant, bool, error) {
+	return r.nodeGrantByID(ctx, "SELECT * FROM node_grants WHERE id = ?", id)
+}
+
+// LockNodeGrant 按 id 取一条授权并加行锁（改与收回用）；没有返回 false。
+func (r *Repo) LockNodeGrant(ctx context.Context, id uuid.UUID) (model.NodeGrant, bool, error) {
+	return r.nodeGrantByID(ctx, "SELECT * FROM node_grants WHERE id = ? FOR UPDATE", id)
+}
+
+func (r *Repo) nodeGrantByID(ctx context.Context, query string, id uuid.UUID) (model.NodeGrant, bool, error) {
+	var out []model.NodeGrant
+	err := r.d.Conn(ctx).Raw(query, id).Scan(&out).Error
+	if err != nil || len(out) == 0 {
+		return model.NodeGrant{}, false, err
+	}
+	return out[0], true, nil
+}
+
+// UpdateNodeGrantFields 改授权的到期时间与备注（只改传进来的列）。
+func (r *Repo) UpdateNodeGrantFields(ctx context.Context, id uuid.UUID, fields map[string]any) error {
+	fields["updated_at"] = time.Now()
+	return nodeGrantErrs.Map(r.d.Conn(ctx).Model(&model.NodeGrant{}).Where("id = ?", id).Updates(fields).Error)
+}
+
+// RevokeNodeGrant 把一条有效授权收回；返回是否真收回了一行（已收回或已到期的不动）。
+func (r *Repo) RevokeNodeGrant(ctx context.Context, id uuid.UUID, now time.Time) (bool, error) {
+	res := r.d.Conn(ctx).Exec(
+		"UPDATE node_grants SET status = 'revoked', revoked_at = ?, updated_at = ? WHERE id = ? AND status = 'active'", now, now, id)
+	return res.RowsAffected == 1, res.Error
+}
+
+// NodeGrantsByUser 列出一个用户的全部授权（含收回、到期的），新的在前。永不为 nil。
+func (r *Repo) NodeGrantsByUser(ctx context.Context, userID uuid.UUID) ([]model.NodeGrant, error) {
+	return r.listNodeGrants(ctx, "user_id = ?", userID)
+}
+
+// NodeGrantsByNode 列出一个节点的全部授权，新的在前。永不为 nil。
+func (r *Repo) NodeGrantsByNode(ctx context.Context, nodeID uuid.UUID) ([]model.NodeGrant, error) {
+	return r.listNodeGrants(ctx, "node_id = ?", nodeID)
+}
+
+func (r *Repo) listNodeGrants(ctx context.Context, cond string, arg any) ([]model.NodeGrant, error) {
+	var out []model.NodeGrant
+	err := r.d.Conn(ctx).Raw(`
+		SELECT * FROM node_grants
+		 WHERE `+cond+`
+		 ORDER BY created_at DESC, id DESC LIMIT 500`, arg).Scan(&out).Error
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []model.NodeGrant{}
+	}
+	return out, nil
+}
+
+// ActiveGrantNodeIDs 是绑在这一份订阅上、当前有效（未收回、未到期）授权的节点 id。永不为 nil。
+func (r *Repo) ActiveGrantNodeIDs(ctx context.Context, subscriptionID uuid.UUID, now time.Time) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := r.d.Conn(ctx).Raw(`
+		SELECT node_id FROM node_grants
+		 WHERE subscription_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)
+		 ORDER BY node_id`, subscriptionID, now).Scan(&ids).Error
+	if err != nil {
+		return nil, err
+	}
+	if ids == nil {
+		ids = []uuid.UUID{}
+	}
+	return ids, nil
+}
+
+// UnbindNodeGrants 把绑在这一份订阅上的有效授权全部解绑（subscription_id 置空，授权本身不收回），返回解绑了几条。
+// 终止订阅时用：没绑的授权不进名单、不进线路。
+func (r *Repo) UnbindNodeGrants(ctx context.Context, subscriptionID uuid.UUID, now time.Time) (int64, error) {
+	res := r.d.Conn(ctx).Exec(
+		"UPDATE node_grants SET subscription_id = NULL, updated_at = ? WHERE subscription_id = ? AND status = 'active'", now, subscriptionID)
+	return res.RowsAffected, nodeGrantErrs.Map(res.Error)
+}
+
+// ActiveGrantsByNodes 是这些节点当前有效、已绑订阅的授权：节点 id → 订阅 id（按订阅 id 升序）。名单用。
+func (r *Repo) ActiveGrantsByNodes(ctx context.Context, nodeIDs []uuid.UUID, now time.Time) (map[uuid.UUID][]uuid.UUID, error) {
+	out := map[uuid.UUID][]uuid.UUID{}
+	if len(nodeIDs) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		NodeID         uuid.UUID
+		SubscriptionID uuid.UUID
+	}
+	err := r.d.Conn(ctx).Raw(`
+		SELECT node_id, subscription_id FROM node_grants
+		 WHERE node_id IN ? AND status = 'active' AND subscription_id IS NOT NULL AND (expires_at IS NULL OR expires_at > ?)
+		 ORDER BY node_id, subscription_id`, nodeIDs, now).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.NodeID] = append(out[row.NodeID], row.SubscriptionID)
+	}
+	return out, nil
+}
+
+// SetNodeGrantSubscription 把一条有效授权改绑到另一份订阅（调用方已锁授权行、校验过订阅）。
+func (r *Repo) SetNodeGrantSubscription(ctx context.Context, id, subscriptionID uuid.UUID, now time.Time) error {
+	return nodeGrantErrs.Map(r.d.Conn(ctx).Exec(
+		"UPDATE node_grants SET subscription_id = ?, updated_at = ? WHERE id = ? AND status = 'active'", subscriptionID, now, id).Error)
+}
+
+// ExpireDueNodeGrants 把到期的有效授权翻成 expired，返回翻了多少条（周期任务用，翻了就要推进名单纪元）。
+func (r *Repo) ExpireDueNodeGrants(ctx context.Context, now time.Time) (int64, error) {
+	res := r.d.Conn(ctx).Exec(
+		"UPDATE node_grants SET status = 'expired', updated_at = ? WHERE status = 'active' AND expires_at IS NOT NULL AND expires_at <= ?", now, now)
+	return res.RowsAffected, res.Error
+}
+
+// ActiveNodeGrantFor 取某用户在某节点上的有效（未收回；是否到期由调用方看 expires_at）授权，lock 为真时加行锁。没有返回 false。
+// 加锁的调用方必须已锁住要绑的那份订阅（锁序先订阅、后授权行，见 service 的 lockGrantTarget）。
+func (r *Repo) ActiveNodeGrantFor(ctx context.Context, nodeID, userID uuid.UUID, lock bool) (model.NodeGrant, bool, error) {
+	q := `SELECT * FROM node_grants WHERE node_id = ? AND user_id = ? AND status = 'active'`
+	if lock {
+		q += ` FOR UPDATE`
+	}
+	var out []model.NodeGrant
+	err := r.d.Conn(ctx).Raw(q, nodeID, userID).Scan(&out).Error
+	if err != nil || len(out) == 0 {
+		return model.NodeGrant{}, false, err
+	}
+	return out[0], true, nil
+}
+
+// ExpireNodeGrantByID 把一条有效授权翻成 expired（购买时遇到已过期、周期任务还没翻的旧授权先收口）。
+func (r *Repo) ExpireNodeGrantByID(ctx context.Context, id uuid.UUID, now time.Time) (bool, error) {
+	res := r.d.Conn(ctx).Exec("UPDATE node_grants SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'active'", now, id)
+	return res.RowsAffected == 1, res.Error
+}

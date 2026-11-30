@@ -146,7 +146,7 @@ func TestOverviewCountsMapping(t *testing.T) {
 	ctx := context.Background()
 	e.ports.userCounts = identitysvc.ReportUserCounts{Total: 1, Active: 2, CreatedSince: 3, CreatedRecent: 4}
 	e.ports.subCounts = subsvc.ReportSubscriptionCounts{Live: 10, Expiring: 11, NotLive: 12, NewLive: 13}
-	e.ports.nodeCounts = nodesvc.ReportNodeCounts{Total: 20, Online: 21}
+	e.ports.nodeCounts = nodesvc.ReportNodeCounts{Total: 20, Online: 21, OnlineUsers: 22}
 	e.ports.orderCounts = ordersvc.ReportOrderCounts{PaidSince: 30, Pending: 31, ClosedSince: 32}
 	e.ports.drift = 99
 
@@ -161,7 +161,7 @@ func TestOverviewCountsMapping(t *testing.T) {
 		ov.Subscriptions.Expiring7Days != 11 || ov.Subscriptions.Expired != 12 || ov.Subscriptions.New7Days != 13 {
 		t.Fatalf("subs: %+v", ov.Subscriptions)
 	}
-	if ov.Nodes.Total != 20 || ov.Nodes.Online != 21 {
+	if ov.Nodes.Total != 20 || ov.Nodes.Online != 21 || ov.Nodes.OnlineUsers != 22 {
 		t.Fatalf("nodes: %+v", ov.Nodes)
 	}
 	if ov.Orders.PaidToday != 30 || ov.Orders.Pending != 31 || ov.Orders.FailedToday != 32 {

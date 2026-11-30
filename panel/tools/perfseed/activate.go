@@ -119,10 +119,28 @@ func runActivate(ctx context.Context, o activateOpts) error {
 	return nil
 }
 
-// createCompletePlan 一步建好并发布一个套餐（POST /v1/plans/complete），返回写进 catalog.json 的那一项。
+// planCreateResponse 是 POST /v1/plans 回包里 perfseed 要的部分（catalog 的 createPlanResponse）。
+type planCreateResponse struct {
+	Plan struct {
+		ID     string `json:"id"`
+		Code   string `json:"code"`
+		Prices []struct {
+			ID              string `json:"id"`
+			BillingInterval string `json:"billing_interval"`
+			IntervalCount   int    `json:"interval_count"`
+		} `json:"prices"`
+		Versions []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"versions"`
+	} `json:"plan"`
+}
+
+// createCompletePlan 一步建好并发布一个订阅套餐（POST /v1/plans，publish=true），返回写进 catalog.json 的那一项。
+// 套餐代号由后端生成；流量按字节给（traffic_bytes，GB 按 1024³）。
 func createCompletePlan(ctx context.Context, cli *adminClient, poolID string, spec perfPlan) (CatalogPlan, error) {
 	body := map[string]any{
-		"code":       spec.Code,
+		"kind":       "subscription",
 		"name":       spec.Name,
 		"visibility": "public",
 		"pool_ids":   []string{poolID},
@@ -130,34 +148,42 @@ func createCompletePlan(ctx context.Context, cli *adminClient, poolID string, sp
 		"publish":    true,
 	}
 	if spec.TrafficGB != nil {
-		body["traffic_gb"] = *spec.TrafficGB
+		body["traffic_bytes"] = *spec.TrafficGB << 30
 	}
-	var out struct {
-		Plan struct {
-			ID string `json:"id"`
-		} `json:"plan"`
-		VersionID string   `json:"version_id"`
-		PriceIDs  []string `json:"price_ids"`
-	}
+	var out planCreateResponse
 	idem := "perfseed-plan-" + spec.Code
-	if err := cli.do(ctx, "POST", "/v1/plans/complete", body, idem, 201, &out); err != nil {
+	if err := cli.do(ctx, "POST", "/v1/plans", body, idem, 201, &out); err != nil {
 		return CatalogPlan{}, err
 	}
-	if out.Plan.ID == "" || out.VersionID == "" || len(out.PriceIDs) != len(spec.Prices) {
-		return CatalogPlan{}, fmt.Errorf("套餐 %s：响应缺 plan.id、version_id，或 price_ids 数目与请求不符", spec.Code)
+	return catalogPlanFrom(spec, out)
+}
+
+// catalogPlanFrom 从建单回包取已发布版本与各档价格号（价格按周期对上，不靠顺序）。
+func catalogPlanFrom(spec perfPlan, out planCreateResponse) (CatalogPlan, error) {
+	cp := CatalogPlan{Code: out.Plan.Code, Name: spec.Name, PlanID: out.Plan.ID}
+	for _, v := range out.Plan.Versions {
+		if v.Status == "published" {
+			cp.VersionID = v.ID
+		}
 	}
-	cp := CatalogPlan{
-		Code:      spec.Code,
-		Name:      spec.Name,
-		PlanID:    out.Plan.ID,
-		VersionID: out.VersionID,
+	if cp.PlanID == "" || cp.Code == "" || cp.VersionID == "" {
+		return CatalogPlan{}, fmt.Errorf("套餐 %s：回包缺 plan.id、plan.code 或已发布的版本", spec.Name)
 	}
 	if spec.TrafficGB != nil {
 		cp.TrafficGB = *spec.TrafficGB
 	}
-	for i, p := range spec.Prices {
+	for _, p := range spec.Prices {
+		id := ""
+		for _, got := range out.Plan.Prices {
+			if got.BillingInterval == p.BillingInterval && got.IntervalCount == p.IntervalCount {
+				id = got.ID
+			}
+		}
+		if id == "" {
+			return CatalogPlan{}, fmt.Errorf("套餐 %s：回包里没有 %s×%d 这一档价格", spec.Name, p.BillingInterval, p.IntervalCount)
+		}
 		cp.Prices = append(cp.Prices, CatalogPrice{
-			PriceID:         out.PriceIDs[i],
+			PriceID:         id,
 			BillingInterval: p.BillingInterval,
 			IntervalCount:   p.IntervalCount,
 			UnitAmountCents: p.UnitAmount,

@@ -193,9 +193,6 @@ func TestAdminCancelTwoLayers(t *testing.T) {
 		t.Fatalf("order %v", inner)
 	}
 	mustContain(t, rec.scopes, ScopeAdminCancel)
-	if rec.reauth != 0 {
-		t.Fatal("后台取消不该要求重认证")
-	}
 
 	f.cancel = func(service.CancelInput) (service.CancelResult, error) {
 		return service.CancelResult{}, service.ErrStateChanged
@@ -205,7 +202,7 @@ func TestAdminCancelTwoLayers(t *testing.T) {
 	mustErr(t, do(e, http.MethodPost, "/v1/orders/x/cancel", `{}`), http.StatusNotFound, string(errs.NotFound))
 }
 
-// 标记已支付：要重认证、挂 admin_order_mark_paid 幂等；没有的 id 输出空串。
+// 标记已支付：挂 admin_order_mark_paid 幂等；没有的 id 输出空串。
 func TestMarkPaidShape(t *testing.T) {
 	orderID, payID := uuid.New(), uuid.New()
 	var got service.MarkPaidInput
@@ -224,9 +221,6 @@ func TestMarkPaidShape(t *testing.T) {
 	if m["processed"] != true || m["already_handled"] != false || m["payment_id"] != payID.String() || m["subscription_id"] != "" || m["ledger_txn_id"] != "" {
 		t.Fatalf("响应 %v", m)
 	}
-	if rec.reauth != 1 {
-		t.Fatalf("标记已支付应要求重认证，记到 %d 次", rec.reauth)
-	}
 	mustContain(t, rec.scopes, ScopeAdminMarkPaid)
 
 	f.markPaid = func(service.MarkPaidInput) (service.MarkPaidResult, error) {
@@ -235,7 +229,7 @@ func TestMarkPaidShape(t *testing.T) {
 	mustErr(t, do(e, http.MethodPost, "/v1/orders/"+orderID.String()+"/mark-paid", `{"reason":"线下转账已到账"}`), http.StatusConflict, string(errs.OrderLapsed))
 }
 
-// 后台查单：挂 admin_order_query 幂等、不要重认证；quarantine_kind 为空时省略。
+// 后台查单：挂 admin_order_query 幂等；quarantine_kind 为空时省略。
 func TestAdminQuery(t *testing.T) {
 	orderID := uuid.New()
 	f := &fakeSvc{adminQuery: func(id uuid.UUID) (service.QueryResult, error) {
@@ -250,7 +244,4 @@ func TestAdminQuery(t *testing.T) {
 	}
 	mustAbsent(t, m, "quarantine_kind")
 	mustContain(t, rec.scopes, ScopeAdminQuery)
-	if rec.reauth != 0 {
-		t.Fatal("后台查单不该要求重认证")
-	}
 }

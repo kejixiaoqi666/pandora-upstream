@@ -3,15 +3,12 @@ package service
 import (
 	"context"
 	"crypto/subtle"
-	"math"
 	"time"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 )
 
 // principal 从 ctx 取指定域的登录主体；未登录或域不符时返回 errSessionInvalid。
@@ -67,7 +64,6 @@ func (s *Service) Authenticate(ctx context.Context, audience, bearer string) (au
 		SessionID: claims.SessionID,
 		Audience:  st.Audience,
 		AMR:       st.AMR,
-		ReauthAt:  st.ReauthAt,
 		ExpiresAt: claims.ExpiresAt.Time,
 	}, nil
 }
@@ -324,100 +320,6 @@ func (s *Service) IssueQuickLogin(ctx context.Context) (QuickLoginLink, error) {
 	}, nil
 }
 
-const (
-	reauthLimit  = 5                // 窗口内允许的重认证口令试错次数
-	reauthWindow = 15 * time.Minute // 试错计数窗口（与改密一致）
-)
-
-func reauthFailureKey(uid uuid.UUID) string { return "rf:" + uid.String() }
-
-// Reauth 后台用当前口令刷新重认证时间并签发新 access（不换 refresh）。
-func (s *Service) Reauth(ctx context.Context, password string) (Tokens, error) {
-	p, err := principal(ctx, authn.AudienceAdmin)
-	if err != nil {
-		return Tokens{}, err
-	}
-	if password == "" {
-		return Tokens{}, errs.Invalid(map[string]string{"password": "请输入当前密码"})
-	}
-
-	// 试错上限：先原子占名额再验口令，并发请求绕不过；验对后清零
-	key := reauthFailureKey(p.UserID)
-	n, ttl, err := s.sessions.attempts.Incr(ctx, key, reauthWindow, 0, 0)
-	if err != nil {
-		return Tokens{}, errs.Wrap(errs.Unavailable, err)
-	}
-	if n > reauthLimit {
-		retry := int(math.Ceil(ttl.Seconds()))
-		if retry < 1 {
-			retry = int(reauthWindow / time.Second)
-		}
-		e := errs.Newf(errs.RateLimited, "密码错误次数过多，请稍后再试")
-		e.RetryAfterSeconds = retry
-		return Tokens{}, e
-	}
-
-	err = s.users.VerifyPassword(ctx, authn.AudienceAdmin, p.UserID, password)
-	if err == nil {
-		if cerr := s.sessions.attempts.Reset(ctx, key); cerr != nil {
-			plog.From(ctx).Warn("清除重认证试错计数失败", zap.Error(cerr))
-		}
-	} else if errs.As(err).Code != errs.Unauthorized {
-		// 口令校验没有结论（繁忙、故障）：退回名额
-		if rerr := s.sessions.attempts.Release(ctx, key); rerr != nil {
-			plog.From(ctx).Warn("退回重认证试错名额失败", zap.Error(rerr))
-		}
-	}
-	if err != nil {
-		if errs.As(err).Code == errs.Unauthorized {
-			_ = s.tx.Do(ctx, func(ctx context.Context) error {
-				if werr := s.audit.Write(ctx, auditsvc.Event{
-					Action:       "user.reauthenticated",
-					ResourceType: "user",
-					ResourceID:   &p.UserID,
-					Outcome:      auditsvc.OutcomeFailure,
-					Data:         map[string]any{"reason": "invalid_password"},
-				}); werr != nil {
-					plog.From(ctx).Warn("重认证失败审计写入失败", zap.Error(werr))
-				}
-				return nil
-			})
-			return Tokens{}, errs.Newf(errs.Unauthorized, "密码不正确")
-		}
-		return Tokens{}, err
-	}
-
-	now := s.now()
-	p2 := p
-	p2.ReauthAt = now
-	if err := s.tx.Do(authn.With(ctx, p2), func(ctx context.Context) error {
-		ok, err := s.sessions.stampReauth(ctx, p.SessionID, p.UserID, authn.AudienceAdmin, now, s.idleTimeout(authn.AudienceAdmin))
-		if err != nil {
-			return errs.Wrap(errs.Unavailable, err)
-		}
-		if !ok {
-			return errs.Newf(errs.Unauthorized, "会话已失效，请重新登录")
-		}
-		return s.audit.Write(ctx, auditsvc.Event{
-			Action:       "user.reauthenticated",
-			ResourceType: "user",
-			ResourceID:   &p.UserID,
-		})
-	}); err != nil {
-		return Tokens{}, err
-	}
-
-	access, exp, err := s.issueAccess(authn.AudienceAdmin, p.UserID, p.SessionID, p.AMR, now)
-	if err != nil {
-		return Tokens{}, err
-	}
-	return Tokens{
-		AccessToken: access,
-		ExpiresIn:   exp,
-		UserID:      p.UserID,
-	}, nil
-}
-
 // AdminProfile 返回后台当前登录用户的资料。
 func (s *Service) AdminProfile(ctx context.Context) (AdminProfile, error) {
 	p, err := principal(ctx, authn.AudienceAdmin)
@@ -435,6 +337,5 @@ func (s *Service) AdminProfile(ctx context.Context) (AdminProfile, error) {
 		UserID:      p.UserID,
 		Email:       u.Email,
 		DisplayName: u.DisplayName,
-		Reauthed:    p.RecentlyReauthed(s.now()),
 	}, nil
 }

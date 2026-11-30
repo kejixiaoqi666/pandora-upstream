@@ -387,7 +387,7 @@ export function timezoneOptions(current: string | undefined, at: Date = new Date
 }
 
 // ---------------------------------------------------------------------------
-// 插槽：失焦时只在内容真的变了才保存（每次保存都要 reauth 与新幂等键）
+// 插槽：失焦时只在内容真的变了才保存（每次保存都用新幂等键）
 // ---------------------------------------------------------------------------
 export function slotDirty(draft: string | undefined, slot: Pick<Slot, 'content'>): boolean {
   return draft !== undefined && draft !== slot.content

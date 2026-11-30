@@ -22,7 +22,7 @@ func TestInfoNodes(t *testing.T) {
 		t.Fatalf("expected count %d, got %d", len(sampleNodes()), count)
 	}
 	text := string(body)
-	if !strings.Contains(text, `[自动选择, "剩余流量：1.00 GB"`) {
+	if !strings.Contains(text, `[自动选择, 故障转移, "剩余流量：1.00 GB"`) {
 		t.Fatalf("info line missing from 节点选择 group:\n%s", text)
 	}
 	if strings.Contains(text, `自动选择, type: url-test, url: 'http://www.gstatic.com/generate_204', interval: 300, proxies: ["剩余流量：1.00 GB"`) {

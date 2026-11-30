@@ -177,7 +177,12 @@ DECLARE
     'purge_unverified_payment_events(timestamptz, integer)',
     'purge_subscription_fetch_log(timestamptz, integer)',
     'purge_node_traffic_reports(timestamptz, integer)',
-    'purge_node_metrics(timestamptz, integer)'
+    'purge_node_metrics(timestamptz, integer)',
+    'thin_node_metrics(timestamptz, timestamptz, integer)',
+    'trim_node_traffic_reports(timestamptz, timestamptz, integer)',
+    'purge_user_data(uuid)',
+    'purge_plan(uuid)',
+    'rollback_guard_gateway_history(uuid)'
   ];
   v_fn record;
 BEGIN
@@ -202,6 +207,11 @@ BEGIN
       OR v_fn.proname = 'purge_subscription_fetch_log'
       OR v_fn.proname = 'purge_node_traffic_reports'
       OR v_fn.proname = 'purge_node_metrics'
+      OR v_fn.proname = 'thin_node_metrics'
+      OR v_fn.proname = 'trim_node_traffic_reports'
+      OR v_fn.proname = 'purge_user_data'
+      OR v_fn.proname = 'purge_plan'
+      OR v_fn.proname = 'rollback_guard_gateway_history'
     ) THEN
       RAISE EXCEPTION '发现没登记的 SECURITY DEFINER 函数 %.%(%)，在 configure-app-role.sql 里核对后登记',
         v_fn.nspname, v_fn.proname, v_fn.args;

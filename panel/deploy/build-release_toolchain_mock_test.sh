@@ -3,7 +3,7 @@
 # 在临时目录里放一份 build-release.sh 与桩 go / npm / tar / curl，实跑整条构建，验证：
 #   1. 正常构建产物与 release-artifact.env（5 键）、无 migrations/goose/旧二进制名；
 #   2. 所有 go build 带 GOTOOLCHAIN=go<panel|pdnd 版本>，BUILD-INFO 写两版本；
-#   3. curl 只调一次，缓存命中后不再下载；
+#   3. curl 每个库只调一次，缓存命中后不再下载；
 #   4–6. 摘要/只给 URL/工具链三种失败；
 #   7. 脚本静态禁词；
 #   8. pdnd 发布清单（摘要与二进制一致、serial 编进 pdnd）、只构建节点端、带外签名的复现核对。
@@ -38,7 +38,7 @@ for f in nginx-pandora.conf logrotate-pandora RUNBOOK.md; do
   [ -f "$T/tree/panel/deploy/$f" ] || : >"$T/tree/panel/deploy/$f"
 done
 for u in pandora-backup.service pandora-backup.timer pandora-health.service pandora-health.timer \
-  pandora-tls-renew.service pandora-tls-renew.timer; do
+  pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer; do
   [ -f "$T/tree/panel/deploy/systemd/$u" ] || : >"$T/tree/panel/deploy/systemd/$u"
 done
 
@@ -49,6 +49,8 @@ mkdir -p "$T/tree/panel/cmd/pandora" "$T/tree/pdnd"
 GEOIP_ENV=(
   "PANDORA_GEOIP_V4_URL=https://example.test/x.xdb"
   "PANDORA_GEOIP_V4_SHA256=$FAKE_XDB_SHA"
+  "PANDORA_GEOIP_V6_URL=https://example.test/x6.xdb"
+  "PANDORA_GEOIP_V6_SHA256=$FAKE_XDB_SHA"
 )
 
 cat >"$T/stub/go" <<'GO'
@@ -106,7 +108,7 @@ run_build() {
   : >"$T/goargs.log"
   env PATH="$T/stub:$PATH" FAKE_GO_LOG="$T/go.log" FAKE_CURL_LOG="$T/curl.log" \
     FAKE_GO_ARGS_LOG="$T/goargs.log" \
-    PANDORA_VERSION=toolchain-test PANDORA_BUILD_SERIAL=1792540800 GOTOOLCHAIN=local "$@" \
+    PANDORA_VERSION=toolchain-test PANDORA_BUILD_SERIAL=1792540800 PANDORA_COMMIT=0123456789abcdef0123456789abcdef01234567 GOTOOLCHAIN=local "$@" \
     bash "$T/tree/panel/deploy/build-release.sh" "$T/out" >"$T/stdout" 2>"$T/stderr"
 }
 
@@ -118,20 +120,21 @@ assert_release_tree() {
   [ -f "$root/pdnd-dist/pandora-native-linux-amd64" ] || fail "missing amd64 native ($arch)"
   [ -f "$root/pdnd-dist/pandora-native-linux-arm64" ] || fail "missing arm64 native ($arch)"
   [ -f "$root/geoip/ip2region_v4.xdb" ] || fail "missing geoip ($arch)"
+  [ -f "$root/geoip/ip2region_v6.xdb" ] || fail "missing geoip v6 ($arch)"
   [ -f "$root/deploy/release-artifact.env" ] || fail "missing release-artifact.env ($arch)"
   [ -f "$root/deploy/BUILD-INFO" ] || fail "missing BUILD-INFO ($arch)"
   grep -qx 'PANDORA_RELEASE_VERSION=toolchain-test' "$root/deploy/release-artifact.env" || fail "release version ($arch)"
   for key in PANDORA_BINARY_SHA256 PANDORA_NATIVE_ARTIFACT_AMD64_SHA256 \
-    PANDORA_NATIVE_ARTIFACT_ARM64_SHA256 PANDORA_GEOIP_V4_SHA256; do
+    PANDORA_NATIVE_ARTIFACT_ARM64_SHA256 PANDORA_GEOIP_V4_SHA256 PANDORA_GEOIP_V6_SHA256; do
     grep -q "^${key}=" "$root/deploy/release-artifact.env" || fail "missing $key ($arch)"
   done
   local n_units
   n_units="$(find "$root/deploy/systemd" -maxdepth 1 -type f | wc -l | tr -d ' ')"
-  [ "$n_units" = 8 ] || fail "expected 8 systemd units ($arch), got $n_units"
+  [ "$n_units" = 10 ] || fail "expected 10 systemd units ($arch), got $n_units"
   local script
   for script in install.sh install-lib.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh \
     render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh \
-    edge-tls.sh update-cloudflare-realip.sh pg-revive.sh psql.sh; do
+    edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh; do
     [ -f "$root/deploy/$script" ] || fail "missing deploy/$script ($arch)"
   done
   for script in configure-app-role.sql nginx-pandora.conf postgresql-pandora.conf logrotate-pandora \
@@ -142,6 +145,7 @@ assert_release_tree() {
   find "$root" -name goose -print -quit | grep -q . && fail "goose must not exist ($arch)"
   find "$root" -name 'aegis-*' -print -quit | grep -q . && fail "aegis-named file must not exist ($arch)"
   grep -q 'geoip/ip2region_v4.xdb' "$root/SHA256SUMS" || fail "SHA256SUMS missing geoip line ($arch)"
+  grep -q 'geoip/ip2region_v6.xdb' "$root/SHA256SUMS" || fail "SHA256SUMS missing geoip v6 line ($arch)"
   [ -f "$root/pdnd-dist/pdnd-manifest.json" ] || fail "missing pdnd-manifest.json ($arch)"
   local amd64_sha arm64_sha
   amd64_sha="$(sha256sum "$root/pdnd-dist/pandora-native-linux-amd64" | awk '{print $1}')"
@@ -184,12 +188,17 @@ cmp -s "$T/out/pandora-panel_toolchain-test_linux_amd64/pdnd-dist/pdnd-manifest.
 pdnd_builds="$(grep -E '/tree/pdnd\|build ' "$T/goargs.log" || true)"
 [ "$(grep -c . <<<"$pdnd_builds")" = 2 ] || fail "expected two pdnd builds in goargs.log, got: $pdnd_builds"
 grep -vq -- '-X main.buildSerial=1792540800' <<<"$pdnd_builds" && fail 'pdnd build missing buildSerial ldflag'
+# 面板两次构建都带版本号与提交号（批 8.3：-buildvcs=false 下诊断摘要的「版本」「构建提交」靠它们）
+panel_builds="$(grep -E '/tree/panel\|build .*cmd/pandora' "$T/goargs.log" || true)"
+[ "$(grep -c . <<<"$panel_builds")" = 2 ] || fail "expected two panel builds in goargs.log, got: $panel_builds"
+grep -vq -- '-X example.test/panel/internal/app.buildVersion=toolchain-test' <<<"$panel_builds" && fail 'panel build missing buildVersion ldflag'
+grep -vq -- '-X example.test/panel/internal/app.buildCommit=0123456789abcdef0123456789abcdef01234567' <<<"$panel_builds" && fail 'panel build missing buildCommit ldflag'
 
-# --- 3. curl 只一次；再构建命中缓存 ---
+# --- 3. curl 每个库一次（v4、v6 共两次）；再构建命中缓存 ---
 curl_calls="$(wc -l <"$T/curl.log" | tr -d ' ')"
-[ "$curl_calls" = 1 ] || fail "expected one curl call, got $curl_calls"
+[ "$curl_calls" = 2 ] || fail "expected two curl calls (v4, v6), got $curl_calls"
 run_build --keep-out "${GEOIP_ENV[@]}" || fail 'cached rebuild failed'
-[ "$(wc -l <"$T/curl.log" | tr -d ' ')" = 1 ] || fail 'curl must not run again when cache hits'
+[ "$(wc -l <"$T/curl.log" | tr -d ' ')" = 2 ] || fail 'curl must not run again when cache hits'
 
 # --- 4. 摘要对不上 ---
 rm -rf "$T/out"

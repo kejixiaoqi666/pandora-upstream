@@ -40,10 +40,10 @@ func (s *Service) Provision(ctx context.Context, in Provision) (Subscription, er
 	if err != nil {
 		return Subscription{}, err
 	}
-	v = withKind(v, plan.Kind)
+	v = withPlanTraffic(v, plan)
 	start := s.clock()
 	end := PeriodEndFor(start, in.Price)
-	m, err := s.provisionAt(ctx, in, v, label, start, end, nil)
+	m, err := s.provisionAt(ctx, in, v, label, start, end, PermanentFor(in.Price), nil)
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -52,7 +52,7 @@ func (s *Service) Provision(ctx context.Context, in Provision) (Subscription, er
 
 // provisionAt 在 ctx 的事务里建一份 active 订阅：周期 [start, end)，按版本 v 建配额，起备注名、签凭据、写 activated 事件（payload 合并 extra）、
 // 通知名单。调用方已校验 in 的价格、操作者与备注名。
-func (s *Service) provisionAt(ctx context.Context, in Provision, v catalogsvc.Version, label string, start, end time.Time, extra map[string]any) (model.Subscription, error) {
+func (s *Service) provisionAt(ctx context.Context, in Provision, v catalogsvc.Version, label string, start, end time.Time, permanent bool, extra map[string]any) (model.Subscription, error) {
 	var out model.Subscription
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		m := model.Subscription{
@@ -63,10 +63,14 @@ func (s *Service) provisionAt(ctx context.Context, in Provision, v catalogsvc.Ve
 			Status:                StatusActive,
 			CurrentPeriodStart:    start,
 			CurrentPeriodEnd:      end,
+			Permanent:             permanent,
 			SnapshotAmount:        in.Price.Amount,
 			SnapshotInterval:      in.Price.Interval,
 			SnapshotIntervalCount: in.Price.IntervalCount,
 			SourceOrderID:         in.SourceOrderID,
+			// 分销订阅开出来就是待激活：[start, end) 只是占位，客户第一次拉取时整体平移到那一刻（activate.go）
+			Reseller:          in.Reseller,
+			ActivationPending: in.Reseller,
 		}
 		if err := s.repo.CreateSubscription(ctx, &m); err != nil {
 			return subErr(err)

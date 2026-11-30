@@ -15,6 +15,12 @@ var paymentMethodLabels = map[string]string{
 	"alipay": "支付宝",
 	"wxpay":  "微信支付",
 	"qqpay":  "QQ 钱包",
+	// 自建 USDT 网关（GMPay）的「币.链」选择器；链名是 GMPay 里的网络名（binance 即 BSC）
+	"usdt.binance":  "USDT（BSC）",
+	"usdt.polygon":  "USDT（Polygon）",
+	"usdt.tron":     "USDT（TRC20）",
+	"usdt.solana":   "USDT（Solana）",
+	"usdt.ethereum": "USDT（以太坊）",
 }
 
 // paymentMethodsResponse 对应 GET /v1/payment-methods。
@@ -24,11 +30,13 @@ type paymentMethodsResponse struct {
 
 // paymentMethodResponse 是门户可选的一种支付方式。
 type paymentMethodResponse struct {
-	Provider   string `json:"provider"`
-	Method     string `json:"method"`
-	Label      string `json:"label"`
-	FeeFixed   int64  `json:"fee_fixed"`
-	FeePercent string `json:"fee_percent"`
+	Provider string `json:"provider"`
+	// ProviderName 是渠道的显示名（后台「显示名」），门户收银台按它分组：先选渠道，再选渠道下的支付类型
+	ProviderName string `json:"provider_name"`
+	Method       string `json:"method"`
+	Label        string `json:"label"`
+	FeeFixed     int64  `json:"fee_fixed"`
+	FeePercent   string `json:"fee_percent"`
 	// MinAmount 渠道最低付款额（分）：订单应付低于它时这个方式付不了。
 	MinAmount int64  `json:"min_amount"`
 	Fee       *int64 `json:"fee,omitempty"`
@@ -49,7 +57,7 @@ func paymentMethodFrom(m service.PaymentMethod) (paymentMethodResponse, error) {
 		return paymentMethodResponse{}, err
 	}
 	out := paymentMethodResponse{
-		Provider: m.Provider, Method: m.Method, Label: label,
+		Provider: m.Provider, ProviderName: m.DisplayName, Method: m.Method, Label: label,
 		FeeFixed: feeFixed, FeePercent: m.FeePercent.StringFixed(2),
 		MinAmount: minAmount,
 	}
@@ -85,6 +93,7 @@ type providerSettingsRequest struct {
 	MerchantID       string   `json:"merchant_id"`
 	Key              string   `json:"key"`
 	WebhookSecret    string   `json:"webhook_secret"`
+	NotifyDomain     string   `json:"notify_domain"`
 }
 
 func (r providerSettingsRequest) settings() (service.ProviderSettings, error) {
@@ -96,6 +105,7 @@ func (r providerSettingsRequest) settings() (service.ProviderSettings, error) {
 		MinAmount:        money.FromCents(r.MinAmount),
 		MerchantID:       r.MerchantID, Key: r.Key,
 		WebhookSecret: r.WebhookSecret,
+		NotifyDomain:  r.NotifyDomain,
 	}
 	if r.FeeFixed != nil {
 		if *r.FeeFixed < 0 {
@@ -149,7 +159,9 @@ type listProvidersResponse struct {
 	Providers []providerResponse `json:"providers"`
 }
 
-// providerResponse 是后台渠道卡一行。
+// providerResponse 是后台渠道卡一行。密钥与 Webhook 密钥只写不读：只有 has_credentials、has_webhook_secret 两个标记，
+// 没有明文字段（守卫：handler 的 TestListProvidersResponseHasNoSecretFields、service 的 TestListProvidersNeverReturnsSecrets）；
+// 商户号不是秘密，照常回显。
 type providerResponse struct {
 	ID               string     `json:"id"`
 	Code             string     `json:"code"`
@@ -168,7 +180,9 @@ type providerResponse struct {
 	FeeFixed         int64      `json:"fee_fixed"`
 	FeePercent       string     `json:"fee_percent"`
 	HasWebhookSecret bool       `json:"has_webhook_secret"`
+	MerchantID       string     `json:"merchant_id"`
 	NotifyURL        string     `json:"notify_url"`
+	NotifyDomain     string     `json:"notify_domain"`
 	Today            int64      `json:"today"`
 	SuccessRate24h   *float64   `json:"success_rate_24h"`
 	LastCallbackAt   *time.Time `json:"last_callback_at"`
@@ -198,7 +212,8 @@ func providerFrom(v service.ProviderView) (providerResponse, error) {
 		SubmitPath: v.SubmitPath, APIPath: v.APIPath, Methods: methods,
 		DefaultMethod: v.DefaultMethod, AllowPrivateHost: v.AllowPrivateHost,
 		MinAmount: minAmt, FeeFixed: feeFixed, FeePercent: v.FeePercent.StringFixed(2),
-		HasWebhookSecret: v.HasWebhookSecret, NotifyURL: v.NotifyURL,
+		HasWebhookSecret: v.HasWebhookSecret, NotifyURL: v.NotifyURL, NotifyDomain: v.NotifyDomain,
+		MerchantID:     v.MerchantID,
 		Today:          today,
 		SuccessRate24h: v.SuccessRate24h, LastCallbackAt: v.LastCallbackAt,
 	}, nil
@@ -272,4 +287,9 @@ type paymentSettingsResponse struct {
 // paymentSettingsRequest 是 PUT /v1/payment-settings 请求体。
 type paymentSettingsRequest struct {
 	NotifyBaseURL string `json:"notify_base_url"`
+}
+
+// reorderProvidersRequest 是渠道排序请求体：全部渠道代码，按想要的显示顺序。
+type reorderProvidersRequest struct {
+	Codes []string `json:"codes" binding:"required,min=1,max=64"`
 }

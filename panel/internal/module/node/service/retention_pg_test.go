@@ -209,14 +209,15 @@ func TestPurgeBootstrapTokensPG(t *testing.T) {
 	// seedIdentity 插一份引用 tokenID 的接入身份（已被取代，不占 active 唯一索引）。
 	seedIdentity := func(seq int, tokenID uuid.UUID) {
 		t.Helper()
+		e.mustExec(t, ctx, `INSERT INTO server_instances (id, server_id) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`, f.server, f.server)
 		e.mustExec(t, ctx, `INSERT INTO server_identities
-				(server_id, seq, cert_serial, spki_sha256, cert_pem, source, enroll_token_id, enroll_request_id,
+				(server_id, instance_id, seq, cert_serial, spki_sha256, cert_pem, source, enroll_token_id, enroll_request_id,
 				 status, activated_at, issued_at, expires_at, superseded_at)
-			VALUES (?, ?, 'a' || substr(encode(sha256(convert_to(?, 'UTF8')), 'hex'), 1, 30),
+			VALUES (?, ?, ?, 'a' || substr(encode(sha256(convert_to(?, 'UTF8')), 'hex'), 1, 30),
 			        encode(sha256(convert_to(?, 'UTF8')), 'hex'), '-----BEGIN CERTIFICATE-----虚构',
 			        'enroll', ?, ?, 'superseded', now() - interval '40 days', now() - interval '40 days',
 			        now() + interval '50 days', now() - interval '39 days')`,
-			f.server, seq, poolRandName(t, "serial-"), poolRandName(t, "spki-"), tokenID, poolRandName(t, "req-"))
+			f.server, f.server, seq, poolRandName(t, "serial-"), poolRandName(t, "spki-"), tokenID, poolRandName(t, "req-"))
 	}
 
 	oldUnused := seedToken("40 days", false, false)

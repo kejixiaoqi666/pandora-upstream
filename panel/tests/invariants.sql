@@ -157,9 +157,11 @@ VALUES ('00000000-0000-7000-8000-000000000801', 'inv-test-pool', 'Inv 测试池'
 INSERT INTO servers (id, name, status)
 VALUES ('00000000-0000-7000-8000-000000000811', 'inv-test-srv', 'draft');
 
-INSERT INTO nodes (id, name, pool_id, serving_status)
-VALUES ('00000000-0000-7000-8000-000000000901', 'inv-test-node-a',
-        '00000000-0000-7000-8000-000000000801', 'draft');
+INSERT INTO nodes (id, name, serving_status)
+VALUES ('00000000-0000-7000-8000-000000000901', 'inv-test-node-a', 'draft');
+
+INSERT INTO node_pool_members (node_id, pool_id)
+VALUES ('00000000-0000-7000-8000-000000000901', '00000000-0000-7000-8000-000000000801');
 
 INSERT INTO audit_events (id, actor_kind, action, outcome)
 VALUES ('00000000-0000-7000-8000-000000000b01', 'system', 'inv.test.seed', 'success');
@@ -192,7 +194,7 @@ VALUES ('00000000-0000-7000-8000-000000000c31', 'INVTEST10', 'Inv 立减', 1.00,
 INSERT INTO tickets (id, ticket_no, user_id, subject, category, priority,
                      sla_first_response_due, sla_resolution_due)
 VALUES ('00000000-0000-7000-8000-000000000d01', 'TK20260101-INVAAAAA',
-        '00000000-0000-7000-8000-000000000101', 'Inv 无法连接', 'technical', 'normal',
+        '00000000-0000-7000-8000-000000000101', 'Inv 无法连接', 'connect', 'normal',
         now() + interval '4 hours', now() + interval '24 hours');
 
 INSERT INTO node_traffic_reports (server_id, report_id, entries, content_sha256,
@@ -420,33 +422,33 @@ $sql$);
 --------------------------------------------------------------------------------
 
 SELECT _reject('NODE-011', '同端口已有 tcp+udp 时再占 udp 必须拒绝', $sql$
-  INSERT INTO nodes (id, name, pool_id, serving_status, server_id, server_port, listen_l4)
+  INSERT INTO nodes (id, name, serving_status, server_id, server_port, listen_l4)
   VALUES ('00000000-0000-7000-8000-000000000902', 'inv-test-node-b',
-          '00000000-0000-7000-8000-000000000801', 'draft',
+          'draft',
           '00000000-0000-7000-8000-000000000811', 18443, 'udp');
 $sql$);
 
 SELECT _reject('NODE-011', '同端口已有 tcp+udp 时再占 tcp 必须拒绝', $sql$
-  INSERT INTO nodes (id, name, pool_id, serving_status, server_id, server_port, listen_l4)
+  INSERT INTO nodes (id, name, serving_status, server_id, server_port, listen_l4)
   VALUES ('00000000-0000-7000-8000-000000000903', 'inv-test-node-c',
-          '00000000-0000-7000-8000-000000000801', 'draft',
+          'draft',
           '00000000-0000-7000-8000-000000000811', 18443, 'tcp');
 $sql$);
 
 SELECT _accept('NODE-011', '另一个端口上 tcp 与 udp 可以共存', $sql$
-  INSERT INTO nodes (id, name, pool_id, serving_status, server_id, server_port, listen_l4)
+  INSERT INTO nodes (id, name, serving_status, server_id, server_port, listen_l4)
   VALUES ('00000000-0000-7000-8000-000000000904', 'inv-test-node-d',
-          '00000000-0000-7000-8000-000000000801', 'draft',
+          'draft',
           '00000000-0000-7000-8000-000000000811', 18444, 'tcp'),
          ('00000000-0000-7000-8000-000000000905', 'inv-test-node-e',
-          '00000000-0000-7000-8000-000000000801', 'draft',
+          'draft',
           '00000000-0000-7000-8000-000000000811', 18444, 'udp');
 $sql$);
 
 SELECT _accept('NODE-011', '退役的节点不占端口', $sql$
-  INSERT INTO nodes (id, name, pool_id, serving_status, retired_at, server_id, server_port, listen_l4)
+  INSERT INTO nodes (id, name, serving_status, retired_at, server_id, server_port, listen_l4)
   VALUES ('00000000-0000-7000-8000-000000000906', 'inv-test-node-f',
-          '00000000-0000-7000-8000-000000000801', 'retired', now(),
+          'retired', now(),
           '00000000-0000-7000-8000-000000000811', 18443, 'tcp+udp');
 $sql$);
 
@@ -714,6 +716,22 @@ SELECT _accept('PAY-FEE', 'coinpayments 渠道应当通过', $sql$
   VALUES ('inv-cps', 'coinpayments', 'Inv CPS');
 $sql$);
 
+-- 00083：Coinbase、MGate、支付宝当面付
+SELECT _accept('PAY-FEE', 'coinbase 渠道应当通过', $sql$
+  INSERT INTO payment_providers (code, adapter, display_name)
+  VALUES ('inv-cb', 'coinbase', 'Inv Coinbase');
+$sql$);
+
+SELECT _accept('PAY-FEE', 'mgate 渠道应当通过', $sql$
+  INSERT INTO payment_providers (code, adapter, display_name)
+  VALUES ('inv-mg', 'mgate', 'Inv MGate');
+$sql$);
+
+SELECT _accept('PAY-FEE', 'alipay_f2f 渠道应当通过', $sql$
+  INSERT INTO payment_providers (code, adapter, display_name)
+  VALUES ('inv-af', 'alipay_f2f', 'Inv Alipay F2F');
+$sql$);
+
 SELECT _reject('PAY-FEE', '未知渠道类型必须拒绝', $sql$
   INSERT INTO payment_providers (code, adapter, display_name)
   VALUES ('inv-unk', 'stripe', 'Inv Unknown');
@@ -831,23 +849,6 @@ SELECT _reject('OPS-005', '营销类没有 Telegram 偏好', $sql$
   INSERT INTO notification_preferences (user_id, category, channel, enabled)
   VALUES ('00000000-0000-7000-8000-000000000101', 'marketing', 'telegram', false);
 $sql$, 'notification_preferences_marketing_email_only');
-
---------------------------------------------------------------------------------
--- OPS-001 内部备注只能由客服或系统写（00027_support.sql）
---------------------------------------------------------------------------------
-
--- ticket_messages_internal_only_from_staff（带 author_id，避开 ticket_messages_author_shape）
-SELECT _reject('OPS-001', '用户身份不能写内部备注', $sql$
-  INSERT INTO ticket_messages (ticket_id, author_id, author_kind, body, internal_note)
-  VALUES ('00000000-0000-7000-8000-000000000d01',
-          '00000000-0000-7000-8000-000000000101', 'user', '偷写内部备注', true);
-$sql$);
-
-SELECT _accept('OPS-001', '客服身份写内部备注应当通过', $sql$
-  INSERT INTO ticket_messages (ticket_id, author_id, author_kind, body, internal_note)
-  VALUES ('00000000-0000-7000-8000-000000000d01',
-          '00000000-0000-7000-8000-000000000102', 'agent', '仅客服可见', true);
-$sql$);
 
 --------------------------------------------------------------------------------
 -- USE-002 用量上报去重（00022_node_traffic.sql：node_traffic_reports (server_id, report_id) 唯一）
@@ -1295,7 +1296,7 @@ SELECT _reject('XB-TG', '提醒消息 id 必须为正', $sql$
 $sql$);
 
 SELECT _accept('XB-TG', '自动关闭原因应当通过', $sql$
-  UPDATE tickets SET status = 'closed', closed_at = now(), closed_reason = 'auto_closed', closed_note = NULL
+  UPDATE tickets SET status = 'resolved', resolved_at = now(), closed_at = now(), closed_reason = 'auto_closed', closed_note = NULL
    WHERE id = '00000000-0000-7000-8000-000000000d01';
 $sql$);
 

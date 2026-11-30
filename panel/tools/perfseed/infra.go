@@ -247,7 +247,7 @@ func createNode(ctx context.Context, cli *adminClient, i int, serverID, poolID, 
 	body := map[string]interface{}{
 		"name":            fmt.Sprintf("perf-n%04d", i),
 		"server_id":       serverID,
-		"pool_id":         poolID,
+		"pool_ids":        []string{poolID},
 		"node_type":       "shadowsocks",
 		"server_host":     sn + ".perf.example.test",
 		"server_port":     20000 + i,

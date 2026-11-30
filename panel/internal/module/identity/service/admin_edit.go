@@ -10,7 +10,7 @@ import (
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/module/identity/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 	"github.com/google/uuid"
 )
 
@@ -28,9 +28,9 @@ func (s *Service) AdminSetEmail(ctx context.Context, userID uuid.UUID, email, re
 		return err
 	}
 
-	r, ok := cleanText(reason)
-	if !ok || utf8.RuneCountInString(r) < 5 || utf8.RuneCountInString(r) > 500 {
-		return errs.Invalid(map[string]string{"reason": "请写清原因，5 到 500 个字"})
+	r, ok := optionalReason(reason)
+	if !ok {
+		return errReasonTooLong()
 	}
 
 	email = normalizeEmail(email)
@@ -180,9 +180,9 @@ func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason strin
 		return DeleteUserResult{}, err
 	}
 
-	r, ok := cleanText(reason)
-	if !ok || utf8.RuneCountInString(r) < 5 || utf8.RuneCountInString(r) > 500 {
-		return DeleteUserResult{}, errs.Invalid(map[string]string{"reason": "请写清原因，5 到 500 个字"})
+	r, ok := optionalReason(reason)
+	if !ok {
+		return DeleteUserResult{}, errReasonTooLong()
 	}
 	if userID == p.UserID {
 		return DeleteUserResult{}, errs.Newf(errs.Conflict, "不能注销自己的账号")
@@ -280,6 +280,9 @@ func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason strin
 		if err := s.repo.DeletePassword(ctx, userID); err != nil {
 			return err
 		}
+		if _, err := s.repo.DeleteTOTP(ctx, userID); err != nil {
+			return err
+		}
 		invites, err := s.repo.DisableOwnerInvites(ctx, userID)
 		if err != nil {
 			return err
@@ -307,7 +310,7 @@ func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason strin
 			return err
 		}
 		// 插件事件只带用户 id 与注销时间：账号已匿名化，不再外发邮箱等个人信息
-		if err := pluginevents.Emit(ctx, s.events, "user.deleted", "user.deleted:"+userID.String(), map[string]any{
+		if err := webhookevents.Emit(ctx, s.events, "user.deleted", "user.deleted:"+userID.String(), map[string]any{
 			"event": "user.deleted", "user_id": userID.String(), "deleted_at": now.UTC().Format(time.RFC3339),
 		}); err != nil {
 			return err

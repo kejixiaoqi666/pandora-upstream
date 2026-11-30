@@ -179,6 +179,7 @@ pandora_install_units "$RELEASE_ROOT"
 pandora_swap_accounting_note
 pandora_start_services
 systemctl enable --now pandora-health.timer 2>/dev/null || say "  ! 未能启用 pandora-health.timer：可稍后 systemctl enable --now pandora-health.timer"
+systemctl enable --now pandora-geoip.timer 2>/dev/null || say "  ! 未能启用 pandora-geoip.timer：可稍后 systemctl enable --now pandora-geoip.timer"
 HEALTH_OK=1
 pandora_services_healthy || HEALTH_OK=0
 for s in "${SERVICES[@]}"; do

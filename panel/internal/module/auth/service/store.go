@@ -16,7 +16,7 @@ import (
 
 // Redis 里的会话状态（docs/architecture.md 8.2）：
 //
-//	sess:{sid}     hash   uid aud amr created_at last_seen reauth_at abs_exp ua ip_hash rt_seed rt_cur rt_prev rt_rotated_at epoch
+//	sess:{sid}     hash   uid aud amr created_at last_seen abs_exp ua ip_hash rt_seed rt_cur rt_prev rt_rotated_at epoch
 //	usess:{uid}    set    该用户的全部 sid（可能含已过期的，读与吊销时顺手清掉）
 //	uepoch:{uid}   string 凭据纪元：改密、重置、停用、授予或取消管理员时 INCR；会话里的 epoch 与它不等即失效
 //	ql:{sha256}    string 快捷登录：<源 sid>|<uid>，60 秒；qls:{sid} 记源会话当前那一条的哈希
@@ -45,7 +45,6 @@ type sessionRecord struct {
 	AMR         []string
 	CreatedAt   time.Time
 	LastSeen    time.Time
-	ReauthAt    time.Time // 零值表示没有
 	AbsExp      time.Time
 	UserAgent   string
 	IPHash      string
@@ -59,7 +58,6 @@ type sessionRecord struct {
 // sessionState 是校验通过后从会话里取出的内容。
 type sessionState struct {
 	AMR      []string
-	ReauthAt time.Time
 	AbsExp   time.Time
 	Audience string // 会话自己的域（只有 check 填）
 }
@@ -129,7 +127,6 @@ func (st *sessionStore) create(ctx context.Context, rec sessionRecord, now time.
 		"amr", strings.Join(rec.AMR, ","),
 		"created_at", rec.CreatedAt.Unix(),
 		"last_seen", rec.LastSeen.Unix(),
-		"reauth_at", unixOrZero(rec.ReauthAt),
 		"abs_exp", rec.AbsExp.Unix(),
 		"ua", rec.UserAgent,
 		"ip_hash", rec.IPHash,
@@ -148,9 +145,9 @@ func (st *sessionStore) create(ctx context.Context, rec sessionRecord, now time.
 }
 
 // 每个请求的会话校验：uid 对得上（ARGV[2] 非空时 aud 也要对得上）、没过绝对期、后台会话没空闲超时、纪元一致；
-// 失效的顺手删掉。通过时按节流更新 last_seen，返回 {1, reauth_at, amr, abs_exp, aud}。
+// 失效的顺手删掉。通过时按节流更新 last_seen，返回 {1, amr, abs_exp, aud}。
 var checkScript = redis.NewScript(`
-local h = redis.call('HMGET', KEYS[1], 'uid', 'aud', 'abs_exp', 'last_seen', 'epoch', 'reauth_at', 'amr')
+local h = redis.call('HMGET', KEYS[1], 'uid', 'aud', 'abs_exp', 'last_seen', 'epoch', 'amr')
 if not h[1] then
   redis.call('SREM', KEYS[2], ARGV[6])
   return {0}
@@ -170,7 +167,7 @@ end
 if now - ls >= tonumber(ARGV[5]) then
   redis.call('HSET', KEYS[1], 'last_seen', ARGV[3])
 end
-return {1, h[6] or '0', h[7] or '', h[3], h[2]}
+return {1, h[6] or '', h[3], h[2]}
 `)
 
 // check 校验会话；aud 为空表示不比较域（结果里带回会话自己的域）；adminIdle 只作用于后台会话。
@@ -183,14 +180,13 @@ func (st *sessionStore) check(ctx context.Context, sid string, uid uuid.UUID, au
 	if err != nil {
 		return sessionState{}, false, err
 	}
-	if len(res) < 5 || toInt64(res[0]) != 1 {
+	if len(res) < 4 || toInt64(res[0]) != 1 {
 		return sessionState{}, false, nil
 	}
 	return sessionState{
-		ReauthAt: fromUnix(toInt64(res[1])),
-		AMR:      splitAMR(toString(res[2])),
-		AbsExp:   fromUnix(toInt64(res[3])),
-		Audience: toString(res[4]),
+		AMR:      splitAMR(toString(res[1])),
+		AbsExp:   fromUnix(toInt64(res[2])),
+		Audience: toString(res[3]),
 	}, true, nil
 }
 
@@ -219,9 +215,9 @@ func (st *sessionStore) readRefresh(ctx context.Context, sid string) (refreshSta
 
 // refresh 的原子一步：先做与 check 相同的有效性校验，再按模式核对期望值（CAS）。
 // rotate：rt_cur 仍等于期望值才轮换（rt_prev ← rt_cur、rt_cur ← 新值）；
-// grace：rt_prev 仍等于期望值且轮换不超过宽限才放行，不改 refresh 状态。返回 {状态, amr, abs_exp, reauth_at}。
+// grace：rt_prev 仍等于期望值且轮换不超过宽限才放行，不改 refresh 状态。返回 {状态, amr, abs_exp}。
 var rotateScript = redis.NewScript(`
-local h = redis.call('HMGET', KEYS[1], 'uid', 'aud', 'abs_exp', 'last_seen', 'epoch', 'rt_cur', 'rt_prev', 'amr', 'reauth_at', 'rt_rotated_at')
+local h = redis.call('HMGET', KEYS[1], 'uid', 'aud', 'abs_exp', 'last_seen', 'epoch', 'rt_cur', 'rt_prev', 'amr', 'rt_rotated_at')
 if not h[1] or h[1] ~= ARGV[1] or h[2] ~= ARGV[2] then return {0} end
 local now = tonumber(ARGV[3])
 local idle = tonumber(ARGV[4])
@@ -237,10 +233,10 @@ if ARGV[6] == 'rotate' then
   if h[6] ~= ARGV[7] then return {2} end
   redis.call('HSET', KEYS[1], 'rt_prev', h[6], 'rt_cur', ARGV[8], 'rt_rotated_at', ARGV[3], 'last_seen', ARGV[3])
 else
-  if h[7] ~= ARGV[7] or now - (tonumber(h[10]) or 0) > tonumber(ARGV[9]) then return {2} end
+  if h[7] ~= ARGV[7] or now - (tonumber(h[9]) or 0) > tonumber(ARGV[9]) then return {2} end
   redis.call('HSET', KEYS[1], 'last_seen', ARGV[3])
 end
-return {1, h[8] or '', h[3], h[9] or '0'}
+return {1, h[8] or '', h[3]}
 `)
 
 // rotate 执行 refresh 的原子一步；newHash 只在 rotate 模式用。
@@ -257,13 +253,12 @@ func (st *sessionStore) rotate(ctx context.Context, sid string, uid uuid.UUID, a
 		return rotateInvalid, sessionState{}, nil
 	}
 	status := int(toInt64(res[0]))
-	if status != rotateOK || len(res) < 4 {
+	if status != rotateOK || len(res) < 3 {
 		return status, sessionState{}, nil
 	}
 	return rotateOK, sessionState{
-		AMR:      splitAMR(toString(res[1])),
-		AbsExp:   fromUnix(parseInt64(toString(res[2]))),
-		ReauthAt: fromUnix(parseInt64(toString(res[3]))),
+		AMR:    splitAMR(toString(res[1])),
+		AbsExp: fromUnix(parseInt64(toString(res[2]))),
 	}, nil
 }
 
@@ -315,31 +310,6 @@ func (st *sessionStore) revokeUser(ctx context.Context, uid uuid.UUID, exceptSID
 	n, err := revokeUserScript.Run(ctx, st.rdb, []string{userSessKey(uid), epochKey(uid)},
 		exceptSID, aud).Int64()
 	return int(n), err
-}
-
-// 重认证：会话有效（与 check 同样的条件：uid、aud、绝对期、后台空闲、纪元）才盖时间戳，否则不写、返回 0。
-var stampReauthScript = redis.NewScript(`
-local h = redis.call('HMGET', KEYS[1], 'uid', 'aud', 'abs_exp', 'last_seen', 'epoch')
-if not h[1] or h[1] ~= ARGV[1] or h[2] ~= ARGV[3] then return 0 end
-local now = tonumber(ARGV[2])
-local idle = 0
-if h[2] == 'admin' then idle = tonumber(ARGV[4]) end
-local ls = tonumber(h[4]) or 0
-local ep = redis.call('GET', KEYS[2]) or '0'
-if (tonumber(h[3]) or 0) <= now or (idle > 0 and now - ls >= idle) or ep ~= h[5] then return 0 end
-redis.call('HSET', KEYS[1], 'reauth_at', ARGV[2], 'last_seen', ARGV[2])
-return 1
-`)
-
-// stampReauth 把有效会话的 reauth_at 改成 now；会话无效返回 false。
-func (st *sessionStore) stampReauth(ctx context.Context, sid string, uid uuid.UUID, aud string,
-	now time.Time, adminIdle time.Duration) (bool, error) {
-	n, err := stampReauthScript.Run(ctx, st.rdb, []string{sessKey(sid), epochKey(uid)},
-		uid.String(), now.Unix(), aud, int64(adminIdle/time.Second)).Int64()
-	if err != nil {
-		return false, err
-	}
-	return n == 1, nil
 }
 
 // epoch 读用户当前的凭据纪元；没有就是 "0"。
@@ -486,13 +456,6 @@ func (st *sessionStore) markOnce(ctx context.Context, ttl time.Duration, keys ..
 		return false, err
 	}
 	return n == 1, nil
-}
-
-func unixOrZero(t time.Time) int64 {
-	if t.IsZero() {
-		return 0
-	}
-	return t.Unix()
 }
 
 // fromUnix 把 Unix 秒转成时间；0 表示零值。

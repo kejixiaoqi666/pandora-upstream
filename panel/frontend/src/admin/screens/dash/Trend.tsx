@@ -249,7 +249,7 @@ function ActivityPanel({ days, onDays }: { days: RevenueDays; onDays: (d: Revenu
         <CardEmpty
           title="还没有用户"
           text="有人注册或登录后，这里会显示每天的新用户与日活"
-          link={{ label: '去设置注册与邀请', to: { module: 'marketing', tab: 'signup' } }}
+          link={{ label: '去设置注册与邀请', to: { module: 'users', tab: 'signup' } }}
         />
       ) : (
         <div className={css.chartWrap}>

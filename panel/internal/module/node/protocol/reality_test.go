@@ -89,12 +89,12 @@ func TestReality_vmess不允许(t *testing.T) {
 	}
 }
 
-// 不开 reality 时，原来那条「TLS 尚未开放」的约束要保持原样。
+// 不开 reality 时，普通 TLS 照旧要证书：没有证书来源仍应被拒。
 func TestReality_不影响原有的TLS约束(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{"network": "tcp", "tls": true})
 	_, fields := validateKernelShape("vless", 443, raw)
-	if _, ok := fields["protocol_config.tls"]; !ok {
-		t.Errorf("tls=true 仍应被拒: %v", fields)
+	if _, ok := fields["protocol_config.cert_path"]; !ok {
+		t.Errorf("tls=true 没证书仍应被拒: %v", fields)
 	}
 	// 不加密只在挂 CDN 的传输上可用；裸 tcp 明文另有测试。
 	raw2, _ := json.Marshal(map[string]any{"network": "ws", "tls": false})

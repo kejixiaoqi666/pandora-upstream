@@ -5,6 +5,7 @@ import { navigate } from '../core/router'
 import css from './CommandPalette.module.css'
 import { useEntitySearch, isEntityItem } from './entity-search'
 import { paletteGroups, type PaletteGroup, type PaletteItem } from './modules'
+import { PALETTE_SHORTCUT } from './shortcut'
 
 export function CommandPalette({
   open,
@@ -178,7 +179,7 @@ export function CommandPalette({
             <span>↵ 打开</span>
             <span>esc 关闭</span>
             <span className={css.footerSpacer} />
-            <span className={css.shortcutHint}>⌘K / Ctrl K 随时唤起</span>
+            <span className={css.shortcutHint}>{PALETTE_SHORTCUT} 随时唤起</span>
           </div>
         </div>
       )}

@@ -23,7 +23,7 @@ var errPayoutStateLost = errs.Newf(errs.Conflict, "提现状态已变化，请�
 // errPayoutUnderfunded 是可提现佣金科目余额不够这笔打款（账本与提现记录对不上，需要人工核对）。
 var errPayoutUnderfunded = errs.Newf(errs.Conflict, "可提现佣金账户余额不足，无法打款")
 
-// available 按唯一口径算用户的可用佣金：已解冻 − 未驳回的提现（在途与已打款）− 已转余额 − 注销时作废的。
+// available 按唯一口径算用户的可用佣金：已解冻 + 迁入的期初佣金 − 未驳回的提现（在途与已打款）− 已转余额 − 注销时作废的。
 // 可能为负（只在账本被手工改过时）。要据此放行动账的调用方必须先在本事务里 LockUser。
 func (s *Service) available(ctx context.Context, userID uuid.UUID) (decimal.Decimal, error) {
 	et, err := s.repo.EntryTotalsOf(ctx, userID)
@@ -47,7 +47,11 @@ func (s *Service) availableFrom(ctx context.Context, userID uuid.UUID, et repo.E
 	if err != nil {
 		return decimal.Zero, err
 	}
-	return et.Available.Sub(wt.InFlight).Sub(wt.Paid).Sub(tr).Sub(fo), nil
+	op, err := s.repo.OpeningTotalOf(ctx, userID)
+	if err != nil {
+		return decimal.Zero, err
+	}
+	return et.Available.Add(op).Sub(wt.InFlight).Sub(wt.Paid).Sub(tr).Sub(fo), nil
 }
 
 // RequestWithdrawal 发起一笔提现申请，返回申请 id。只改状态不记账，钱在打款那一步才离开可提现佣金。

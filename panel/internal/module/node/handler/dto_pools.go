@@ -15,7 +15,7 @@ type poolCreateRequest struct {
 	Code   string `json:"code"`
 	Name   string `json:"name"`
 	Region string `json:"region"`
-	// AllowedUserGroupIDs 省略或 null = 不设名单；带了（含 []）就要近期重认证。
+	// AllowedUserGroupIDs 省略或 null = 不设名单。
 	AllowedUserGroupIDs *[]string `json:"allowed_user_group_ids"`
 	// Status 前端会发，忽略。
 	Status string `json:"status"`
@@ -25,7 +25,7 @@ type poolUpdateRequest struct {
 	Name   string `json:"name"`   // 空串 = 不改
 	Region string `json:"region"` // 空串 = 不改
 	Status string `json:"status"` // 空串 = 不改
-	// AllowedUserGroupIDs 省略或 null = 不改，[] = 取消限定；带了就要近期重认证。
+	// AllowedUserGroupIDs 省略或 null = 不改，[] = 取消限定。
 	AllowedUserGroupIDs *[]string `json:"allowed_user_group_ids"`
 	// Code 前端会发，忽略。
 	Code string `json:"code"`
@@ -134,12 +134,12 @@ func planPoolsResponseFrom(p service.PlanPools) planPoolsResponse {
 	return planPoolsResponse{Pools: pools}
 }
 
-// parsePoolUserGroupIDs：超过 service.MaxPoolUserGroups 个 → allowed_user_group_ids「一个节点池最多限定 100 个用户组」；
+// parsePoolUserGroupIDs：超过 service.MaxPoolUserGroups 个 → allowed_user_group_ids「一个权限组最多限定 100 个用户组」；
 // 有非法 UUID 或重复 → allowed_user_group_ids「必须是无重复的用户组 UUID 列表」。返回按 String() 升序、非 nil。
 func parsePoolUserGroupIDs(raw []string) ([]uuid.UUID, error) {
 	if len(raw) > service.MaxPoolUserGroups {
 		return nil, errs.Invalid(map[string]string{
-			"allowed_user_group_ids": "一个节点池最多限定 100 个用户组",
+			"allowed_user_group_ids": "一个权限组最多限定 100 个用户组",
 		})
 	}
 	seen := make(map[uuid.UUID]struct{}, len(raw))

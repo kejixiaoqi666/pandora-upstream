@@ -20,14 +20,17 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/module/node/service"
+	"github.com/aegispanel/aegis/internal/module/node/wire"
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 )
 
 var testServerID = uuid.MustParse("0190a000-0000-7000-8000-000000000001")
 
 // newControlServer 用替身鉴权装出 ControlService（生产装配走 NewControlServer，鉴权就是 svc 本身）。
-func newControlServer(svc *service.Service, auth sessionAuthorizer) *controlServer {
-	return &controlServer{svc: svc, auth: auth}
+func newControlServer(svc *service.Service, auth wire.Authorizer) *controlServer {
+	return &controlServer{drv: &wire.Driver{Svc: svc, Auth: auth}}
 }
 
 var testSessionOpt = service.SessionOptions{
@@ -45,7 +48,7 @@ type fakeBackend struct {
 	ingested       []service.TrafficReport
 	has            []bool
 	renewSerials   []*big.Int
-	upgradeReports []service.UpgradeReport
+	upgradeReports []fleetsvc.UpgradeReport
 }
 
 func newFakeBackend() *fakeBackend {
@@ -111,10 +114,6 @@ func (f *fakeBackend) IngestOnline(context.Context, uuid.UUID, []service.OnlineE
 	return nil
 }
 
-func (f *fakeBackend) RecordMetrics(context.Context, uuid.UUID, service.HostMetrics, time.Time) error {
-	return nil
-}
-
 func (f *fakeBackend) RenewCertificate(_ context.Context, _ uuid.UUID, certSerial *big.Int, _ []byte) ([]byte, []byte, error) {
 	f.mu.Lock()
 	f.renewSerials = append(f.renewSerials, new(big.Int).Set(certSerial))
@@ -126,7 +125,7 @@ func (f *fakeBackend) RecordHello(context.Context, uuid.UUID, service.Hello, tim
 	return nil
 }
 
-func (f *fakeBackend) RecordHeartbeat(context.Context, uuid.UUID, []service.NodeRuntime, time.Time) error {
+func (f *fakeBackend) RecordHeartbeat(context.Context, uuid.UUID, []service.NodeRuntime, *service.HostMetrics, time.Time) error {
 	return nil
 }
 
@@ -134,7 +133,7 @@ func (f *fakeBackend) RecordConfigAck(context.Context, uuid.UUID, service.Config
 	return nil
 }
 
-func (f *fakeBackend) RecordUpgradeReport(_ context.Context, _ uuid.UUID, r service.UpgradeReport, _ time.Time) error {
+func (f *fakeBackend) RecordUpgradeReport(_ context.Context, _ uuid.UUID, r fleetsvc.UpgradeReport, _ time.Time) error {
 	f.mu.Lock()
 	f.upgradeReports = append(f.upgradeReports, r)
 	f.mu.Unlock()
@@ -148,7 +147,7 @@ type serverIDStream struct {
 
 func (s *serverIDStream) Context() context.Context { return s.ctx }
 
-// fakeAuth 实现 sessionAuthorizer，供登记后复核测试用。
+// fakeAuth 实现 wire.Authorizer，供登记后复核测试用。
 type fakeAuth struct {
 	mu    sync.Mutex
 	err   error
@@ -157,14 +156,14 @@ type fakeAuth struct {
 	failFrom int
 }
 
-func (f *fakeAuth) AuthorizeSession(_ context.Context, _ uuid.UUID, _ *big.Int) error {
+func (f *fakeAuth) AuthorizeInstance(_ context.Context, serverID uuid.UUID, _ *big.Int) (uuid.UUID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.failFrom > 0 && f.calls < f.failFrom {
-		return nil
+		return serverID, nil
 	}
-	return f.err
+	return serverID, f.err
 }
 
 // startControl 起内存 gRPC 服务端并返回 Control 客户端与会话管理器。
@@ -172,7 +171,7 @@ func startControl(t *testing.T, b service.SessionBackend, opt service.SessionOpt
 	return startControlAuth(t, b, opt, inject, &fakeAuth{})
 }
 
-func startControlAuth(t *testing.T, b service.SessionBackend, opt service.SessionOptions, inject bool, auth sessionAuthorizer) (nodev1.ControlServiceClient, *service.Sessions) {
+func startControlAuth(t *testing.T, b service.SessionBackend, opt service.SessionOptions, inject bool, auth wire.Authorizer) (nodev1.ControlServiceClient, *service.Sessions) {
 	t.Helper()
 	svc := service.New(nil, nil, nil, nil)
 	m := service.NewSessionManager(b, nil, opt)
@@ -182,8 +181,9 @@ func startControlAuth(t *testing.T, b service.SessionBackend, opt service.Sessio
 	var opts []ggrpc.ServerOption
 	if inject {
 		opts = append(opts, ggrpc.StreamInterceptor(func(srv interface{}, ss ggrpc.ServerStream, _ *ggrpc.StreamServerInfo, handler ggrpc.StreamHandler) error {
-			ctx := WithServerID(ss.Context(), testServerID)
-			ctx = WithCertSerial(ctx, big.NewInt(1))
+			ctx := wire.WithServerID(ss.Context(), testServerID)
+			ctx = wire.WithCertSerial(ctx, big.NewInt(1))
+			ctx = wire.WithInstanceID(ctx, testServerID)
 			wrapped := &serverIDStream{ServerStream: ss, ctx: ctx}
 			return handler(srv, wrapped)
 		}))
@@ -460,7 +460,7 @@ func TestSessionTrafficAckOnConflict(t *testing.T) {
 	client, _ := startControl(t, b, testSessionOpt, true)
 
 	// 冲突仍回 ack
-	b.setTrafficErr(service.ErrTrafficReportConflict)
+	b.setTrafficErr(usagesvc.ErrTrafficReportConflict)
 	ctx1, cancel1 := streamCtx(t)
 	defer cancel1()
 	stream1, err := client.Session(ctx1)

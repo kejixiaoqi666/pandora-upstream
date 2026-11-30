@@ -2,28 +2,34 @@ package service
 
 import (
 	"context"
+	"net/url"
 	"time"
 
 	"github.com/google/uuid"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/module/node/model"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
 )
 
-// InstallTarget 是安装命令里的面板地址：BaseURL 是 public_base_url（下载安装脚本），Host、Port 是节点 gRPC 的对外地址。
+// InstallTarget 是安装命令里的面板地址：BaseURL 是 public_base_url（下载安装脚本），Host、Port 是节点 gRPC 的对外地址；
+// ChannelPort 是 WebSocket / HTTPS 通道的对外端口，0 表示没开（安装命令不带 --channel）。
 type InstallTarget struct {
-	BaseURL string
-	Host    string
-	Port    int
+	BaseURL     string
+	Host        string
+	Port        int
+	ChannelPort int
 }
 
 // enrollState 是接入与身份的启动装配（UseEnrollment 注入）。
 type enrollState struct {
-	ca      *CA
+	ca      *fleetsvc.CA
 	install InstallTarget
+	// comm 返回后台存的通信域名（scheme://host[:port]，空 = 没设，用 install 里的配置值）
+	comm func(ctx context.Context) string
 }
 
 // server_identities.status 的取值。
@@ -55,7 +61,7 @@ var (
 )
 
 // UseEnrollment 只在启动装配时调用（不并发安全）。install.Host 为空表示节点通道没配置：签发令牌回 503。
-func (s *Service) UseEnrollment(ca *CA, install InstallTarget) {
+func (s *Service) UseEnrollment(ca *fleetsvc.CA, install InstallTarget) {
 	s.enroll = enrollState{ca: ca, install: install}
 }
 
@@ -126,7 +132,7 @@ func identityInfoFromModel(id *model.ServerIdentity, now time.Time) *IdentityInf
 	return &IdentityInfo{
 		Seq:               id.Seq,
 		Status:            status,
-		SPIFFEID:          ServerSPIFFEID(id.ServerID),
+		SPIFFEID:          fleetsvc.ServerSPIFFEID(id.ServerID),
 		FingerprintSHA256: id.SPKISHA256,
 		IssuedAt:          id.IssuedAt,
 		ExpiresAt:         id.ExpiresAt,
@@ -209,9 +215,35 @@ func identityIDStrings(ids []uuid.UUID) []string {
 	return out
 }
 
+// tombstoneInstance 只通知这一台机器的会话（没装配时什么也不做）。
+func (s *Service) tombstoneInstance(serverID, instanceID uuid.UUID, reason string) {
+	if s.sessions != nil {
+		s.sessions.TombstoneInstance(serverID, instanceID, reason)
+	}
+}
+
 // tombstone 通知会话层（没装配时什么也不做）。
 func (s *Service) tombstone(serverID uuid.UUID, reason string) {
 	if s.sessions != nil {
 		s.sessions.Tombstone(serverID, reason)
 	}
+}
+
+// UseCommURL 接上后台设的通信域名（启动装配时调用，不并发安全）：设了以后新签的安装命令用它下载脚本；
+// gRPC 连接地址仍是配置的 grpc.node.public_host（通信域名可以走 CDN 代理，代理不透传 mTLS 与 gRPC 端口，所以连接地址不跟它走）。
+// gRPC 服务端证书的 SAN 仍带上它（grpc 包的 ExtraHosts），通信域名直连时节点也连得上。
+func (s *Service) UseCommURL(get func(ctx context.Context) string) { s.enroll.comm = get }
+
+// installTarget 是现在签安装命令该用的地址：后台设了通信域名就用它当下载地址；gRPC 主机与端口不变（2026-11-04，用户定：通信域名走 CDN，只用于下载）。
+func (s *Service) installTarget(ctx context.Context) InstallTarget {
+	t := s.enroll.install
+	if s.enroll.comm == nil {
+		return t
+	}
+	u, err := url.Parse(s.enroll.comm(ctx))
+	if err != nil || u.Hostname() == "" {
+		return t
+	}
+	t.BaseURL = u.Scheme + "://" + u.Host
+	return t
 }

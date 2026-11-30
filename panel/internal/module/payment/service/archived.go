@@ -20,6 +20,9 @@ import (
 // archivedApplyReason 是自动转入余额写进挂账案的处理原因（库里要求 5 字以上），也是这笔 late_payment_applied 分录的备注。
 const archivedApplyReason = "套餐已归档，不开通，实付自动转入余额"
 
+// releasedApplyReason 是订单取消或超时后才到的款自动转入余额时，写进挂账案与分录备注的处理原因（库里要求 5 字以上）。
+const releasedApplyReason = "订单已取消或超时，实付自动转入余额"
+
 // ErrArchivedPlanOffline 是线下收款（后台标记已支付、人工单线下已收款）遇到订单行套餐已归档：不开通，也不挂账，整笔拒绝。
 var ErrArchivedPlanOffline = errs.Newf(errs.Conflict, "套餐已归档，不能开通")
 

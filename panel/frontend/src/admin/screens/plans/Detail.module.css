@@ -1,9 +1,16 @@
-/* 套餐详情整页用到的类 + EditModals 的表单类（stack、grid2、toggles、fieldset、legend、fieldError、mutedSmall） */
+/* 套餐详情整页与一张表单（PlanEditForm）用到的类 */
 
 .stack {
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
+  min-width: 0;
+}
+
+.stackTight {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -17,50 +24,29 @@
 }
 
 .mutedSmall {
+  margin: 0;
   font-size: var(--fs-caption);
   color: var(--text-3);
 }
-
-.priceTag {
-  margin-right: 8px;
-}
-
-/* 添加价格一行排开（样稿 .addp）：周期下拉定宽，价格输入占满剩余宽度 */
-.addRow {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  margin-top: 12px;
-}
-
-.addTier {
-  flex: none;
-  width: 140px;
-}
-
-.addAmount {
-  flex: 1;
-  min-width: 0;
-}
-
-/* 版本行最左：版本号 + 状态标签 */
-.versionLead {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.versionN {
-  min-width: 28px;
-  font: 500 13px var(--font-mono);
-}
-
-/* ---- EditModals 的表单类 ---- */
 
 .grid2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-16);
+}
+
+.grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+/* 加油包一行：流量、价格、删除 */
+.boostRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-16);
+  align-items: end;
 }
 
 .toggles {
@@ -89,12 +75,32 @@
   font-size: var(--fs-caption);
 }
 
+/* 保存栏：贴在视口底部，长表单滚到哪都能保存 */
+.saveBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-12) 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.saveActions {
+  display: flex;
+  gap: var(--space-8);
+  justify-content: flex-end;
+}
+
 @media (max-width: 639px) {
-  .addRow {
-    flex-wrap: wrap;
+  .grid2,
+  .grid3 {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .grid2 {
-    grid-template-columns: minmax(0, 1fr);
+  .boostRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }

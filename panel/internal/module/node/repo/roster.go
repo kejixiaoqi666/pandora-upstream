@@ -11,8 +11,8 @@ import (
 type ServedNodeRow struct {
 	ServerID uuid.UUID  `gorm:"column:server_id"`
 	NodeID   *uuid.UUID `gorm:"column:node_id"`
-	// PoolID 为 nil 是节点没划进节点池（不服务任何人）
-	PoolID *uuid.UUID `gorm:"column:pool_id"`
+	// PoolIDs 为空是节点没划进权限组（不服务任何人）
+	PoolIDs []uuid.UUID `gorm:"column:pool_ids;serializer:json"`
 }
 
 // ServedNodes 一条 SQL 取这些服务器上该跑的节点与它们所在的池，按服务器、节点 id 排序；
@@ -23,7 +23,7 @@ func (r *Repo) ServedNodes(ctx context.Context, serverIDs []uuid.UUID) ([]Served
 	}
 	var rows []ServedNodeRow
 	err := r.d.Conn(ctx).Raw(`
-		SELECT s.id AS server_id, n.id AS node_id, n.pool_id
+		SELECT s.id AS server_id, n.id AS node_id, `+nodePoolIDsCol+`
 		  FROM servers s
 		  LEFT JOIN nodes n ON n.server_id = s.id AND (`+ServedOnServerCond+`)
 		 WHERE s.id IN ? AND s.deleted_at IS NULL

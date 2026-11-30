@@ -54,7 +54,7 @@ test('C8：改名与按份换新链接', async ({ browser, world }) => {
     await (await openCard(page, basic.name)).getByRole('button', { name: '起名字', exact: true }).click()
     await naming.getByLabel('名字', { exact: true }).fill('妈妈的')
     await submit(page, naming.getByRole('button', { name: '保存' }))
-    const toast = await seen(page, /已改名，App 里更新一次后显示「.+ · 妈妈的」/)
+    const toast = await seen(page, /已改名，App 里更新一次后显示「妈妈的」/)
     await expect(card(page, '妈妈的')).toBeVisible()
     await (await openCard(page, std.name)).getByRole('button', { name: '起名字', exact: true }).click()
     await naming.getByLabel('名字', { exact: true }).fill('妈妈的')

@@ -49,9 +49,11 @@ type Domain struct {
 
 // DomainGroup 是后台读出或快照里的一组订阅域名。
 type DomainGroup struct {
-	ID           uuid.UUID
-	Name         string
-	IsDefault    bool
+	ID        uuid.UUID
+	Name      string
+	IsDefault bool
+	// IsReseller 为真是分销专用组：只给分销订阅出链接
+	IsReseller   bool
 	Domains      []Domain
 	UserGroupIDs []uuid.UUID
 }
@@ -60,6 +62,7 @@ type DomainGroup struct {
 type DomainGroupInput struct {
 	Name         string
 	IsDefault    bool
+	IsReseller   bool
 	Domains      []Domain
 	UserGroupIDs []uuid.UUID
 }
@@ -77,6 +80,7 @@ type DomainGroupView struct {
 	ID           uuid.UUID
 	Name         string
 	IsDefault    bool
+	IsReseller   bool
 	Domains      []DomainView
 	UserGroupIDs []uuid.UUID
 }
@@ -176,6 +180,25 @@ func normalizeDomainGroups(in []DomainGroupInput) ([]DomainGroupInput, error) {
 	if defaultCount > 1 {
 		return nil, invalidGroups("只能有一个缺省组")
 	}
+	resellerCount := 0
+	for i, g := range in {
+		if !g.IsReseller {
+			continue
+		}
+		resellerCount++
+		// 分销组只给分销订阅用：做缺省组或分给用户组，零售用户的链接就会出在分销域名上
+		if g.IsDefault {
+			return nil, invalidGroups("第 " + strconv.Itoa(i+1) + " 组：分销专用组不能同时是缺省组")
+		}
+		for _, id := range g.UserGroupIDs {
+			if id != uuid.Nil {
+				return nil, invalidGroups("第 " + strconv.Itoa(i+1) + " 组：分销专用组不能分给用户组")
+			}
+		}
+	}
+	if resellerCount > 1 {
+		return nil, invalidGroups("只能有一个分销专用组")
+	}
 	out := make([]DomainGroupInput, len(in))
 	for i, g := range in {
 		domains := g.Domains
@@ -216,6 +239,7 @@ func normalizeDomainGroups(in []DomainGroupInput) ([]DomainGroupInput, error) {
 		out[i] = DomainGroupInput{
 			Name:         names[i],
 			IsDefault:    g.IsDefault,
+			IsReseller:   g.IsReseller,
 			Domains:      normDomains,
 			UserGroupIDs: ugIDs,
 		}
@@ -240,6 +264,7 @@ func domainGroupsFromRows(rows repo.DomainConfigRows) []DomainGroup {
 			ID:           g.ID,
 			Name:         g.Name,
 			IsDefault:    g.IsDefault,
+			IsReseller:   g.IsReseller,
 			Domains:      []Domain{},
 			UserGroupIDs: []uuid.UUID{},
 		}
@@ -275,10 +300,11 @@ func rowsFromInputs(groups []DomainGroupInput) repo.DomainConfigRows {
 	for i, g := range groups {
 		id := uuid.Must(uuid.NewV7())
 		rows.Groups = append(rows.Groups, repo.DomainGroupRow{
-			ID:        id,
-			Name:      g.Name,
-			IsDefault: g.IsDefault,
-			Position:  i,
+			ID:         id,
+			Name:       g.Name,
+			IsDefault:  g.IsDefault,
+			IsReseller: g.IsReseller,
+			Position:   i,
 		})
 		for j, d := range g.Domains {
 			rows.Domains = append(rows.Domains, repo.DomainRow{
@@ -328,7 +354,7 @@ func sameDomainConfig(old []DomainGroup, groups []DomainGroupInput) bool {
 		return false
 	}
 	for i := range old {
-		if old[i].Name != groups[i].Name || old[i].IsDefault != groups[i].IsDefault {
+		if old[i].Name != groups[i].Name || old[i].IsDefault != groups[i].IsDefault || old[i].IsReseller != groups[i].IsReseller {
 			return false
 		}
 		if !sameDomainList(old[i].Domains, groups[i].Domains) {
@@ -355,6 +381,7 @@ func auditDomainGroups(groups []DomainGroupInput) []map[string]any {
 		out[i] = map[string]any{
 			"name":           g.Name,
 			"is_default":     g.IsDefault,
+			"is_reseller":    g.IsReseller,
 			"domains":        domains,
 			"user_group_ids": ugStrs,
 		}
@@ -376,6 +403,7 @@ func auditFromGroups(groups []DomainGroup) []map[string]any {
 		out[i] = map[string]any{
 			"name":           g.Name,
 			"is_default":     g.IsDefault,
+			"is_reseller":    g.IsReseller,
 			"domains":        domains,
 			"user_group_ids": ugStrs,
 		}
@@ -417,6 +445,7 @@ func (s *Service) AdminDomainConfig(ctx context.Context) (DomainConfigView, erro
 			ID:           g.ID,
 			Name:         g.Name,
 			IsDefault:    g.IsDefault,
+			IsReseller:   g.IsReseller,
 			Domains:      domViews,
 			UserGroupIDs: g.UserGroupIDs,
 		}
@@ -465,4 +494,22 @@ func (s *Service) AdminSaveDomainConfig(ctx context.Context, in []DomainGroupInp
 	// 本进程的拉取快照立即作废，下一次拉取就用新的域名分组
 	s.extras.invalidate()
 	return s.AdminDomainConfig(ctx)
+}
+
+// DomainBaseURLs 返回所有订阅域名分组里登记的基址（读拉取快照，30 秒内的新值）。域名分工用它定「哪些主机是订阅域名」；
+// 一个都没登记（订阅链接用面板对外地址）或读不到快照时返回空。
+func (s *Service) DomainBaseURLs(ctx context.Context) []string {
+	d, err := s.needDelivery()
+	if err != nil {
+		return nil
+	}
+	ex, err := s.extras.get(ctx, d.Extras, extrasSource{s}, s.clock())
+	if err != nil || ex == nil {
+		return nil
+	}
+	out := make([]string, 0, len(ex.domains.known))
+	for u := range ex.domains.known {
+		out = append(out, u)
+	}
+	return out
 }

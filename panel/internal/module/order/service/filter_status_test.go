@@ -24,3 +24,19 @@ func TestNormalizeStatuses(t *testing.T) {
 		t.Fatalf("不筛状态应为 nil、nil，得到 %v、%v", got, err)
 	}
 }
+
+// 后台列表按种类筛选只认库里的 6 种；排序键只认 created、amount。
+func TestNormalizeKinds(t *testing.T) {
+	got, err := normalizeKinds([]string{" new ", "renewal", "new", "traffic_reset"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"new", "renewal", "traffic_reset"}; !slices.Equal(got, want) {
+		t.Fatalf("应为 %v，得到 %v", want, got)
+	}
+	for _, k := range []string{"addon", "pack", "refund"} {
+		if _, err := normalizeKinds([]string{"new", k}); !errors.Is(err, ErrUnknownKind) {
+			t.Fatalf("%s 应回 ErrUnknownKind，得到 %v", k, err)
+		}
+	}
+}

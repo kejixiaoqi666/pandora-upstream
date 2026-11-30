@@ -24,8 +24,13 @@ type Service interface {
 	UserTraffic(ctx context.Context, q service.TrafficQuery) (service.UserTraffic, error)
 	NotificationBacklog(ctx context.Context) (service.NotificationBacklog, error)
 	Tasks(ctx context.Context) (service.Tasks, error)
+	AckIntegrity(ctx context.Context, code string) error
+	UnackIntegrity(ctx context.Context, code string) error
+	SetupChecklist(ctx context.Context) (service.SetupChecklist, error)
 	SystemStatus(ctx context.Context) (service.SystemStatus, error)
+	Diagnostics(ctx context.Context) (service.Diagnostics, error)
 	ActivityTimeseries(ctx context.Context, days int) ([]service.ActivityPoint, error)
+	SalesInsight(ctx context.Context, days int) (service.SalesInsight, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -51,14 +56,20 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/overview", k.RequireAuth, h.overview)
 	v1.GET("/revenue/timeseries", k.RequireAuth, h.revenueTimeseries)
 	v1.GET("/revenue/adjustments", k.RequireAuth, h.listAdjustments)
-	v1.POST("/revenue/adjustments", k.RequireAuth, k.RecentReauth, k.Idempotency(CreateAdjustmentScope), h.createAdjustment)
-	v1.POST("/revenue/adjustments/:id/reverse", k.RequireAuth, k.RecentReauth, k.Idempotency(ReverseAdjustmentScope), h.reverseAdjustment)
+	v1.POST("/revenue/adjustments", k.RequireAuth, k.Idempotency(CreateAdjustmentScope), h.createAdjustment)
+	v1.POST("/revenue/adjustments/:id/reverse", k.RequireAuth, k.Idempotency(ReverseAdjustmentScope), h.reverseAdjustment)
 	v1.GET("/dashboard/traffic/nodes", k.RequireAuth, h.nodeTraffic)
 	v1.GET("/dashboard/traffic/users", k.RequireAuth, h.userTraffic)
 	v1.GET("/dashboard/backlog/notifications", k.RequireAuth, h.notificationBacklog)
 	v1.GET("/dashboard/tasks", k.RequireAuth, h.tasks)
+	// 数据巡检「已确认」：确认 / 取消确认一项；本身幂等（重复确认不重写），不挂幂等中间件
+	v1.POST("/dashboard/integrity/:code/ack", k.RequireAuth, h.ackIntegrity)
+	v1.DELETE("/dashboard/integrity/:code/ack", k.RequireAuth, h.unackIntegrity)
+	v1.GET("/dashboard/setup", k.RequireAuth, h.setup)
 	v1.GET("/system/status", k.RequireAuth, h.systemStatus)
+	v1.GET("/system/diagnostics", k.RequireAuth, h.diagnostics)
 	v1.GET("/stats/timeseries", k.RequireAuth, h.activityTimeseries)
+	v1.GET("/dashboard/sales", k.RequireAuth, h.salesInsight)
 }
 
 func (h *Handler) overview(c *gin.Context) {
@@ -210,6 +221,31 @@ func (h *Handler) tasks(c *gin.Context) {
 	httpx.OK(c, resp)
 }
 
+func (h *Handler) ackIntegrity(c *gin.Context) {
+	if err := h.svc.AckIntegrity(c.Request.Context(), c.Param("code")); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
+}
+
+func (h *Handler) unackIntegrity(c *gin.Context) {
+	if err := h.svc.UnackIntegrity(c.Request.Context(), c.Param("code")); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
+}
+
+func (h *Handler) setup(c *gin.Context) {
+	list, err := h.svc.SetupChecklist(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, setupFrom(list))
+}
+
 func (h *Handler) systemStatus(c *gin.Context) {
 	s, err := h.svc.SystemStatus(c.Request.Context())
 	if err != nil {
@@ -231,6 +267,25 @@ func (h *Handler) activityTimeseries(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, activityTimeseriesFrom(pts))
+}
+
+func (h *Handler) salesInsight(c *gin.Context) {
+	var q daysQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	s, err := h.svc.SalesInsight(c.Request.Context(), q.Days)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	resp, err := salesInsightFrom(s)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, resp)
 }
 
 func bindTrafficQuery(c *gin.Context) (service.TrafficQuery, error) {

@@ -46,7 +46,7 @@ html[data-home='off'] #ph-home {
   gap: 10px;
   color: var(--text);
   text-decoration: none;
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 20px;
   font-weight: 700;
 }
@@ -71,7 +71,7 @@ html[data-home='off'] #ph-home {
 }
 
 .ph-title {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 52px;
   line-height: 1.1;
   margin: 0 0 12px;
@@ -190,7 +190,7 @@ html[data-home='off'] #ph-home {
 }
 
 .ph-h2 {
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-size: 26px;
   font-weight: 800;
   margin: 0 0 18px;
@@ -260,7 +260,7 @@ html[data-home='off'] #ph-home {
 }
 
 .ph-plan-name {
-  font-family: var(--font-serif);
+  font-family: var(--font-ui);
   font-size: 22px;
   font-weight: 900;
   margin: 4px 0 0;
@@ -275,7 +275,7 @@ html[data-home='off'] #ph-home {
 }
 
 .ph-price {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 26px;
   font-weight: 700;
   margin: 6px 0 0;

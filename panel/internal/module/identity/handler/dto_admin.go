@@ -1,18 +1,17 @@
 package handler
 
 import (
-	"strings"
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/identity/service"
 )
 
-// 后台用户列表查询参数。
+// 后台用户列表查询参数：筛选条件整个放在 filter 里（JSON，字段见 usersFilterRequest），分页另走 limit / offset。
 type listUsersQuery struct {
-	Q        string `form:"q" binding:"max=200"`
-	Status   string `form:"status" binding:"max=100"`
-	GroupID  string `form:"group_id" binding:"max=64"`
-	SubState string `form:"sub_state" binding:"omitempty,oneof=active expired none"` // 订阅情况，经 subscription 端口圈人
+	Filter string `form:"filter" binding:"max=4096"`
+	// Sort 缺省按注册时间；Dir 是 asc 或 desc，缺省 desc（大的、新的在前）
+	Sort string `form:"sort" binding:"max=32"`
+	Dir  string `form:"dir" binding:"omitempty,oneof=asc desc"`
 }
 
 // userRowResponse 是后台用户列表与详情共用的行形状。
@@ -31,9 +30,17 @@ type userRowResponse struct {
 	CurrentSubscription *admCurrentSubResponse `json:"current_subscription"`
 }
 
+// listUserRowResponse 是用户列表的一行：通用行形状加邀请人、邀请人数和后台备注（列表专用，详情另有同名字段）。
+type listUserRowResponse struct {
+	userRowResponse
+	Referrer     *admUserRefResponse `json:"referrer"`
+	InviteeCount int64               `json:"invitee_count"`
+	AdminNote    *string             `json:"admin_note"`
+}
+
 type listUsersResponse struct {
-	Users []userRowResponse `json:"users"`
-	Total int64             `json:"total"`
+	Users []listUserRowResponse `json:"users"`
+	Total int64                 `json:"total"`
 }
 
 type admUserRefResponse struct {
@@ -46,13 +53,21 @@ type userDetailResponse struct {
 	userRowResponse
 	EmailVerified bool                      `json:"email_verified"`
 	IsAdmin       bool                      `json:"is_admin"`
+	TwoFactor     bool                      `json:"two_factor"`
 	Referrer      *admUserRefResponse       `json:"referrer"`
 	Stats         admUserStatsResponse      `json:"stats"`
 	Subscriptions []admSubscriptionResponse `json:"subscriptions"`
 	RecentOrders  []admOrderRowResponse     `json:"recent_orders"`
 	Telegram      *admTelegramResponse      `json:"telegram"`
-	AdminNote     *string                   `json:"admin_note"` // 后台备注，只在后台详情出现
-	DeletedAt     *time.Time                `json:"deleted_at"` // 注销时间；没注销为 null
+	AdminNote     *string                   `json:"admin_note"`    // 后台备注，只在后台详情出现
+	DeletedAt     *time.Time                `json:"deleted_at"`    // 注销时间；没注销为 null
+	PurgedBefore  []admPurgedBeforeResponse `json:"purged_before"` // 该邮箱此前被彻底删除的记录（再次注册的账号上标出）
+}
+
+type admPurgedBeforeResponse struct {
+	PurgedUserID string `json:"purged_user_id"`
+	PurgedAt     string `json:"purged_at"`
+	Reason       string `json:"reason"`
 }
 
 // admUserStatsResponse 是详情里的统计（实收、订单数、邀请数）。
@@ -125,17 +140,14 @@ type admUpdateUserGroupResponse struct {
 	ID string `json:"id"`
 }
 
-func admSplitCSV(s string) []string {
-	if s == "" {
-		return nil
+func admListRowFrom(cc *admCents, u service.UserListItem) listUserRowResponse {
+	out := listUserRowResponse{
+		userRowResponse: admUserRowFrom(cc, u.UserRow),
+		InviteeCount:    u.InviteeCount,
+		AdminNote:       u.AdminNote,
 	}
-	parts := strings.Split(s, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
+	if u.Referrer != nil {
+		out.Referrer = &admUserRefResponse{ID: u.Referrer.ID.String(), Email: u.Referrer.Email}
 	}
 	return out
 }
@@ -168,8 +180,13 @@ func admUserDetailFrom(d service.UserDetail) (userDetailResponse, error) {
 		userRowResponse: admUserRowFrom(&cc, d.UserRow),
 		EmailVerified:   d.EmailVerified,
 		IsAdmin:         d.IsAdmin,
+		TwoFactor:       d.TwoFactor,
 		Subscriptions:   make([]admSubscriptionResponse, 0, len(d.Subscriptions)),
 		RecentOrders:    make([]admOrderRowResponse, 0, len(d.RecentOrders)),
+		PurgedBefore:    make([]admPurgedBeforeResponse, 0, len(d.PurgedBefore)),
+	}
+	for _, p := range d.PurgedBefore {
+		out.PurgedBefore = append(out.PurgedBefore, admPurgedBeforeResponse{PurgedUserID: p.PurgedUserID.String(), PurgedAt: p.PurgedAt, Reason: p.Reason})
 	}
 	for _, s := range d.Subscriptions {
 		out.Subscriptions = append(out.Subscriptions, admSubscriptionFrom(&cc, s))

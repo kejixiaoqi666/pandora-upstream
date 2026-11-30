@@ -446,7 +446,7 @@
   font-weight: 700;
   vertical-align: -2px;
   margin-left: 2px;
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }

@@ -145,6 +145,15 @@ export const homeSettingsSchema = z.object({
 export type HomeSettings = z.output<typeof homeSettingsSchema>
 
 // ---------------------------------------------------------------------------
+// 客户端下载设置（GET/POST v1/settings/downloads）：按系统列出 App 的官方下载页，用户端「添加到 App」里给下载入口。
+// platform 不收窄成枚举：库里被手工改坏的行也要能在后台看见、改掉（门户用的公开接口 v1/client-downloads 已经把坏行丢了）
+// ---------------------------------------------------------------------------
+export const downloadsSettingsSchema = z.object({
+  apps: z.array(z.object({ platform: z.string(), name: z.string(), url: z.string() })),
+})
+export type DownloadsSettings = z.output<typeof downloadsSettingsSchema>
+
+// ---------------------------------------------------------------------------
 // 套餐目录子集（GET v1/plans）：知识库「限定套餐」只要名字与状态
 // ---------------------------------------------------------------------------
 export const planCatalogResponse = z.object({ plans: z.array(z.object({ id: uuid, name: z.string(), status: z.enum(['draft', 'active', 'archived']) })) })

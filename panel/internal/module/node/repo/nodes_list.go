@@ -25,20 +25,21 @@ type NodeListFilter struct {
 	Detail             bool // true 时读 protocol_config，否则该列给 NULL
 }
 
-// NodeListRow 是后台节点列表的一行读模型：节点本身加所在服务器、节点池的展示字段。
+// NodeListRow 是后台节点列表的一行读模型：节点本身加所在服务器、权限组的展示字段。
 type NodeListRow struct {
-	ID                    uuid.UUID       `gorm:"column:id"`
-	NodeNo                int64           `gorm:"column:node_no"`
-	RowVersion            int64           `gorm:"column:row_version"`
-	Name                  string          `gorm:"column:name"`
-	ServingStatus         string          `gorm:"column:serving_status"`
-	ServerID              *uuid.UUID      `gorm:"column:server_id"`
-	ServerName            *string         `gorm:"column:server_name"`
-	ServerStatus          *string         `gorm:"column:server_status"`
-	ServerLastHeartbeatAt *time.Time      `gorm:"column:server_last_heartbeat_at"`
-	PoolID                *uuid.UUID      `gorm:"column:pool_id"`
-	PoolName              *string         `gorm:"column:pool_name"`
-	PoolStatus            *string         `gorm:"column:pool_status"`
+	ID                    uuid.UUID  `gorm:"column:id"`
+	NodeNo                int64      `gorm:"column:node_no"`
+	RowVersion            int64      `gorm:"column:row_version"`
+	Name                  string     `gorm:"column:name"`
+	ServingStatus         string     `gorm:"column:serving_status"`
+	ServerID              *uuid.UUID `gorm:"column:server_id"`
+	AllowStandaloneSale   bool       `gorm:"column:allow_standalone_sale"`
+	RelayOnly             bool       `gorm:"column:relay_only"`
+	ServerName            *string    `gorm:"column:server_name"`
+	ServerStatus          *string    `gorm:"column:server_status"`
+	ServerLastHeartbeatAt *time.Time `gorm:"column:server_last_heartbeat_at"`
+	// Pools 是节点所属权限组的 JSON 数组文本（[{"id","name","status"}]，按名称排序），空数组是没划进任何组
+	Pools                 string          `gorm:"column:pools"`
 	AgentVersion          *string         `gorm:"column:agent_version"`
 	Hostname              *string         `gorm:"column:hostname"`
 	PublicIPv4            *string         `gorm:"column:public_ipv4"`
@@ -62,6 +63,13 @@ type NodeListRow struct {
 	CertErrorDetail       *string         `gorm:"column:cert_error_detail"`
 	CertNextAttemptAt     *time.Time      `gorm:"column:cert_next_attempt_at"`
 	CertStateAt           *time.Time      `gorm:"column:cert_state_at"`
+	RealityCheckedAt      *time.Time      `gorm:"column:reality_checked_at"`
+	RealityErrorCode      *string         `gorm:"column:reality_error_code"`
+	RealityTLS13          *bool           `gorm:"column:reality_tls13"`
+	RealityHybridOK       *bool           `gorm:"column:reality_hybrid_ok"`
+	RealityGroup          *int            `gorm:"column:reality_group"`
+	RealityH2             *bool           `gorm:"column:reality_h2"`
+	RealityHandshakeMS    *int            `gorm:"column:reality_handshake_ms"`
 	AppliedConfigSHA256   *string         `gorm:"column:applied_config_sha256"`
 	ApplyFailedSHA256     *string         `gorm:"column:apply_failed_sha256"`
 	ApplyFailedReason     *string         `gorm:"column:apply_failed_reason"`
@@ -76,6 +84,7 @@ type NodeListRow struct {
 	Tags                  string          `gorm:"column:tags"`
 	TrafficLimitBytes     *int64          `gorm:"column:traffic_limit_bytes"`
 	TrafficResetDay       *int            `gorm:"column:traffic_reset_day"`
+	SpeedLimitKbps        *int            `gorm:"column:speed_limit_kbps"`
 	TrafficUsedBytes      int64           `gorm:"column:traffic_used_bytes"`
 	TrafficResetAt        time.Time       `gorm:"column:traffic_reset_at"`
 	TrafficExceededAt     *time.Time      `gorm:"column:traffic_exceeded_at"`
@@ -87,7 +96,8 @@ type NodeListRow struct {
 
 // nodeListFilterSQL 按筛选拼 WHERE（节点别名 n、服务器别名 s），只拼用到的条件。
 func nodeListFilterSQL(f NodeListFilter) (string, []any) {
-	conds := []string{"n.deleted_at IS NULL"}
+	// 入口链式组的内部链路节点不进后台节点列表（它们由链式组管，页面上看链式组）
+	conds := []string{"n.deleted_at IS NULL", "NOT EXISTS (SELECT 1 FROM chain_members lk WHERE lk.link_node_id = n.id)"}
 	args := []any{}
 	if !f.IncludeRetired {
 		conds = append(conds, "n.serving_status <> 'retired'")
@@ -140,25 +150,27 @@ func (r *Repo) ListNodePage(ctx context.Context, f NodeListFilter) ([]NodeListRo
    WHERE ` + where + `
    ORDER BY n.sort_order, n.node_no, n.id
    LIMIT ? OFFSET ?)
-SELECT n.id, n.node_no, n.row_version, n.name, n.serving_status, n.server_id,
+SELECT n.id, n.node_no, n.row_version, n.name, n.serving_status, n.server_id, n.allow_standalone_sale, n.relay_only,
        s.name AS server_name, s.status AS server_status, s.last_heartbeat_at AS server_last_heartbeat_at,
-       n.pool_id, p.name AS pool_name, p.status AS pool_status,
+       (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'status', p.status) ORDER BY p.name, p.id), '[]'::jsonb)
+          FROM node_pool_members m JOIN node_pools p ON p.id = m.pool_id WHERE m.node_id = n.id)::text AS pools,
        s.agent_version, s.hostname, host(s.public_ipv4) AS public_ipv4, s.cpu_cores, s.memory_mb, s.disk_gb,
        n.node_type, n.server_host, n.server_port, n.display_name, n.country_code, n.sort_order, n.created_at,
        n.runtime_status, n.runtime_reason, n.runtime_state_at, ro.name AS runtime_reason_node,
        n.cert_identifier, n.cert_not_after, n.cert_error_code, n.cert_error_detail, n.cert_next_attempt_at, n.cert_state_at,
+       n.reality_checked_at, n.reality_error_code, n.reality_tls13, n.reality_hybrid_ok, n.reality_group, n.reality_h2,
+       n.reality_handshake_ms,
        n.applied_config_sha256, n.apply_failed_sha256, n.apply_failed_reason, n.apply_failed_detail, n.apply_failed_at,
        n.traffic_rate, ` + protoCol + ` AS protocol_config, n.protocol_schema_version, n.config_validated_at,
        COALESCE(s.status = 'ready' AND s.deleted_at IS NULL, false) AS server_ready,
        COALESCE((` + DeliverableNodeCond + `), false) AS deliverable,
        n.tags::text AS tags, n.traffic_limit_bytes, n.traffic_reset_day, n.traffic_used_bytes, n.traffic_reset_at,
-       n.traffic_exceeded_at, n.traffic_rate_schedule::text AS rate_schedule,
+       n.traffic_exceeded_at, n.traffic_rate_schedule::text AS rate_schedule, n.speed_limit_kbps,
        (SELECT count(*) FROM node_relays r WHERE r.parent_node_id = n.id)::int AS relay_count,
        EXISTS (SELECT 1 FROM node_ech_keys k WHERE k.node_id = n.id AND k.superseded_at IS NULL) AS ech_enabled,
        pg.total
   FROM page pg JOIN nodes n ON n.id = pg.id
   LEFT JOIN servers s ON s.id = n.server_id
-  LEFT JOIN node_pools p ON p.id = n.pool_id
   LEFT JOIN nodes ro ON ro.id = n.runtime_reason_node_id
  ORDER BY pg.sort_order, pg.node_no, pg.id`
 	pageArgs := append(append([]any{}, args...), f.Limit, f.Offset)

@@ -135,7 +135,8 @@ func saturatingAdd(a, b int64) int64 {
 	return a + b
 }
 
-// basisOf 组一份订阅的折算输入。
+// basisOf 组一份订阅的折算输入。迁入的订阅没有付费订单，基数就是 0：旧系统的付款不在本账本里，不按现价估成钱。
+// 付费单按 subtotal − discount − waived 计；抵扣是估算的换套餐单（CreditEstimated）再扣掉抵扣，只计实付。
 func basisOf(src basisSource, orderIDs []uuid.UUID, po periodOrders) prorationBasis {
 	sub := src.Sub
 	oneTime := src.Kind == catalogsvc.KindOneTime
@@ -144,6 +145,7 @@ func basisOf(src basisSource, orderIDs []uuid.UUID, po periodOrders) prorationBa
 		PeriodEnd:   sub.PeriodEnd,
 		Value:       decimal.Zero,
 		OneTime:     oneTime,
+		Permanent:   sub.Permanent,
 	}
 	paidUntil := sub.PeriodStart
 	var paid paidOneTime
@@ -156,7 +158,12 @@ func basisOf(src basisSource, orderIDs []uuid.UUID, po periodOrders) prorationBa
 		if !ok {
 			continue
 		}
-		b.Value = b.Value.Add(decimal.Max(o.SubtotalAmount.Sub(o.DiscountAmount).Sub(o.WaivedAmount), decimal.Zero))
+		paidPart := o.SubtotalAmount.Sub(o.DiscountAmount).Sub(o.WaivedAmount)
+		if o.CreditEstimated {
+			// 估算的抵扣不是用户付的钱：只计实付，否则下一次换套餐或礼品卡换掉会把估算退进余额
+			paidPart = paidPart.Sub(o.ProrationCreditAmount)
+		}
+		b.Value = b.Value.Add(decimal.Max(paidPart, decimal.Zero))
 		if oneTime {
 			paid.add(it, po)
 		} else if it.SnapshotInterval != nil && it.SnapshotIntervalCount != nil {
@@ -165,7 +172,7 @@ func basisOf(src basisSource, orderIDs []uuid.UUID, po periodOrders) prorationBa
 	}
 	if oneTime {
 		// 永久只认付费买下的永久：礼品卡送成永久的，仍按付费天数折
-		b.Permanent = paid.permanent && subsvc.IsPermanent(sub.PeriodEnd)
+		b.Permanent = paid.permanent && sub.Permanent
 		b.PaidSpan = paid.span
 		if b.Permanent {
 			b.PaidSpan = sub.PeriodEnd.Sub(sub.PeriodStart)
@@ -183,8 +190,36 @@ func basisOf(src basisSource, orderIDs []uuid.UUID, po periodOrders) prorationBa
 		}
 		return b
 	}
+	b.Window = subscriptionWindow(src.Quotas, sub.PeriodEnd)
 	b.PaidSpan = paidUntil.Sub(sub.PeriodStart)
 	return b
+}
+
+// subscriptionWindow 取订阅套餐的流量主行：有 cycle 流量行就用它（不限量为 nil）；没有再取 month 行（按月重置的套餐）。
+// 非按月重置套餐上的 month、day 行是独立的滚动窗口，不是主行，有 cycle 行时不看它们。
+func subscriptionWindow(quotas []subsvc.Quota, periodEnd time.Time) *trafficWindow {
+	pick := func(period string) (subsvc.Quota, bool) {
+		for _, q := range quotas {
+			if q.Metric == catalogsvc.MetricTraffic && q.Period == period {
+				return q, true
+			}
+		}
+		return subsvc.Quota{}, false
+	}
+	q, ok := pick(catalogsvc.PeriodCycle)
+	if !ok {
+		if q, ok = pick(catalogsvc.PeriodMonth); !ok {
+			return nil
+		}
+	}
+	if q.Limit == nil {
+		return nil
+	}
+	end := periodEnd
+	if q.PeriodEnd != nil {
+		end = *q.PeriodEnd
+	}
+	return &trafficWindow{trafficAllowance: trafficAllowance{Cap: *q.Limit, Consumed: q.Consumed}, Start: q.PeriodStart, End: end}
 }
 
 // loadBases 批量读折算输入（订阅 id → 输入）。
@@ -209,6 +244,11 @@ func (s *Service) loadBases(ctx context.Context, srcs []basisSource) (map[uuid.U
 
 // loadBasis 读一份订阅的折算输入：配额现读（s.subs.Quotas），套餐类型现读（s.catalog.PlansByIDs）。
 func (s *Service) loadBasis(ctx context.Context, sub subsvc.Subscription) (prorationBasis, error) {
+	return s.loadBasisOpt(ctx, sub, false)
+}
+
+// loadBasisOpt 是 loadBasis；estimate 为真时迁入订阅加估算（只给换套餐，见 change_estimate.go）。
+func (s *Service) loadBasisOpt(ctx context.Context, sub subsvc.Subscription, estimate bool) (prorationBasis, error) {
 	quotas, err := s.subs.Quotas(ctx, sub.ID)
 	if err != nil {
 		return prorationBasis{}, err
@@ -221,7 +261,12 @@ func (s *Service) loadBasis(ctx context.Context, sub subsvc.Subscription) (prora
 	if !ok {
 		return prorationBasis{}, catalogsvc.ErrNotFound
 	}
-	bases, err := s.loadBases(ctx, []basisSource{{Sub: sub, Kind: plan.Kind, Quotas: quotas}})
+	src := []basisSource{{Sub: sub, Kind: plan.Kind, Quotas: quotas}}
+	load := s.loadBases
+	if estimate {
+		load = s.loadChangeBases
+	}
+	bases, err := load(ctx, src)
 	if err != nil {
 		return prorationBasis{}, err
 	}

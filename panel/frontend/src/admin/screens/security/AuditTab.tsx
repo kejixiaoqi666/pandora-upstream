@@ -4,7 +4,7 @@ import { formatCount, formatDateTime } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Empty, Input, Modal, Pager, QueryView, Select, Table, Tag, useToast, type TableColumn } from '../../../ui'
-import { PageActions } from '../../kit'
+import { EmptyArt, IpLink, PageActions } from '../../kit'
 import { auditDetail, detailKeyLabel } from './audit-detail'
 import { DebouncedInput } from './DebouncedInput'
 import {
@@ -28,6 +28,7 @@ import {
   type AuditFilter,
 } from './logic'
 import { useAudit, useFailure, useInvalidateSecurity } from './queries'
+import { requestCorrelation } from './request-correlation'
 import { ACTOR_KINDS, OUTCOMES, type ActorKind, type AuditEvent, type Outcome } from './schemas'
 import css from './security.module.css'
 
@@ -47,17 +48,21 @@ const columns: TableColumn<AuditEvent>[] = [
     key: 'who',
     header: '操作人',
     width: '20%',
-    render: (e) => (
-      <span className={css.auditWho} title={`${ACTOR_LABEL[e.actor_kind]}${e.actor_email ? ` · ${e.actor_email}` : ''}`}>
-        <span className={`${css.ellipsis} ${css.auditWhoMain}`}>{actorLabel(e)}</span>
-        <span className={css.auditWhoSub}>{ACTOR_LABEL[e.actor_kind]}</span>
-        {/* 手机上隐藏了时间、动作与对象几列，挪到这里：动作 · 时间一行，对象一行 */}
-        <span className={`${css.auditWhoSub} m-only`}>
-          <span>{actionLabel(e.action)}</span> · {clockTime(e.occurred_at)}
+    render: (e) => {
+      const correlation = requestCorrelation(e.request_id)
+      return (
+        <span className={css.auditWho} title={`${ACTOR_LABEL[e.actor_kind]}${e.actor_email ? ` · ${e.actor_email}` : ''}`}>
+          <span className={`${css.ellipsis} ${css.auditWhoMain}`}>{actorLabel(e)}</span>
+          <span className={css.auditWhoSub}>{ACTOR_LABEL[e.actor_kind]}</span>
+          {/* 手机上隐藏了时间、动作与对象几列，挪到这里：动作 · 时间一行，对象一行 */}
+          <span className={`${css.auditWhoSub} m-only`}>
+            <span>{actionLabel(e.action)}</span> · {clockTime(e.occurred_at)}
+          </span>
+          {objectLabel(e) !== '—' && <span className={`${css.auditWhoSub} m-only`}>{objectLabel(e)}</span>}
+          <span className={`${css.auditWhoSub} m-only`} title={correlation.title}>{correlation.short}</span>
         </span>
-        {objectLabel(e) !== '—' && <span className={`${css.auditWhoSub} m-only`}>{objectLabel(e)}</span>}
-      </span>
-    ),
+      )
+    },
   },
   {
     key: 'action',
@@ -93,7 +98,17 @@ const columns: TableColumn<AuditEvent>[] = [
     width: '120px',
     hideOnMobile: true,
     mono: true,
-    render: (e) => <span className={css.time}>{e.source_ip ?? '—'}</span>,
+    render: (e) => <span className={css.time}><IpLink ip={e.source_ip} /></span>,
+  },
+  {
+    key: 'request',
+    header: '请求关联',
+    width: '132px',
+    hideOnMobile: true,
+    render: (e) => {
+      const correlation = requestCorrelation(e.request_id)
+      return <span className={css.correlation} title={correlation.title}>{correlation.short}</span>
+    },
   },
   {
     key: 'auth',
@@ -120,10 +135,11 @@ const columns: TableColumn<AuditEvent>[] = [
 ]
 
 /** 展开一行后的细节：完整时间、代号、来源与认证（手机上这些列是收起的），再列改前 → 改后与其余字段 */
-function AuditDetailView({ e }: { e: AuditEvent }) {
+export function AuditDetailView({ e }: { e: AuditEvent }) {
   const { changes, facts } = auditDetail(e.data)
   const auth = authLabel(e.auth_context)
-  const meta = [formatDateTime(e.occurred_at), e.action, e.source_ip && `来源 IP ${e.source_ip}`, `认证：${auth.label}`, e.resource_id && `对象 ID ${e.resource_id}`].filter(Boolean)
+  const correlation = requestCorrelation(e.request_id)
+  const meta = [formatDateTime(e.occurred_at), e.action, e.source_ip && `来源 IP ${e.source_ip}`, `认证：${auth.label}`, e.resource_id && `对象 ID ${e.resource_id}`, `请求关联：${correlation.detail}`].filter(Boolean)
   const label = (key: string) => {
     const l = detailKeyLabel(key)
     return <span className={l.raw ? 'mono' : undefined}>{l.text}</span>
@@ -178,7 +194,7 @@ export function AuditTab() {
       return next
     })
 
-  const go = (f: AuditFilter, o: number) => navigate('/security/audit', { replace: true, query: auditToQuery(f, o) })
+  const go = (f: AuditFilter, o: number) => navigate('/security/logs/audit', { replace: true, query: auditToQuery(f, o) })
   const patch = (next: Partial<AuditFilter>) => go({ ...filter, ...next }, 0)
   const clear = () => go(EMPTY_AUDIT_FILTER, 0)
   const filtered = hasAuditFilter(filter)
@@ -216,7 +232,7 @@ export function AuditTab() {
                 action={<Button size="sm" onClick={clear}>清空筛选</Button>}
               />
             ) : (
-              <Empty bare title="还没有审计记录" description="后台与用户端的写操作、登录和系统任务都会记在这里。" />
+              <Empty bare icon={<EmptyArt module="security" />} title="还没有审计记录" description="后台与用户端的写操作、登录和系统任务都会记在这里。" />
             )
           }
         >
@@ -302,7 +318,7 @@ function ExportModal({ open, filter, total, onClose }: { open: boolean; filter: 
           <Input label="开始日期" type="date" value={from} error={errors.from} disabled={busy} onChange={(e) => setFrom(e.target.value)} />
           <Input label="结束日期" type="date" value={to} error={errors.to} disabled={busy} onChange={(e) => setTo(e.target.value)} />
         </div>
-        <p className={css.note}>文件含明文来源 IP，需要二次认证；一次最多 5 万行，超过请缩小时间范围。导出本身也会记一条审计。</p>
+        <p className={css.note}>文件含明文来源 IP；一次最多 5 万行，超过请缩小时间范围。导出本身也会记一条审计。</p>
       </div>
     </Modal>
   )

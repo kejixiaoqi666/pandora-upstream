@@ -194,7 +194,7 @@ func (s *Service) HandleTelegramUpdate(ctx context.Context, secret string, body 
 			}
 			reply := s.handlePrivateMessage(ctx, ex, chatID, username, text)
 			if reply != "" && cfg.BotToken != "" {
-				if _, err := s.tg.SendMessage(ctx, cfg.BotToken, chatID, reply); err != nil {
+				if _, err := s.tg.SendMessage(ctx, cfg.BotToken, chatID, 0, reply); err != nil {
 					plog.From(ctx).Warn("notify: Telegram 回复私聊消息失败", zap.Error(err))
 				}
 			}
@@ -223,10 +223,10 @@ func (s *Service) bindCodeHash(code string) []byte {
 func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int64, username string) string {
 	code, promptOnly := parseBindCodeInput(text)
 	if promptOnly {
-		return "请发送面板上显示的 8 位绑定码。"
+		return tgDefaultStart
 	}
 	if code == "" {
-		return "请发送面板上显示的 8 位绑定码。"
+		return tgDefaultStart
 	}
 
 	// 码不对、重复绑定这类结果用哨兵错误让事务回滚，提示文字记在 reply 里，事务结束后再回给用户
@@ -237,7 +237,7 @@ func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int
 			return err
 		}
 		if !ok {
-			reply = "绑定码无效或已过期，请回到面板重新获取。"
+			reply = tgBindInvalid
 			return errBindRollback
 		}
 		// 先写绑定、再消耗码：重复时什么都没改，码留给用户换个账号再用
@@ -249,7 +249,7 @@ func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int
 		})
 		if err != nil {
 			if errors.Is(err, repo.ErrDuplicate) {
-				reply = "这个 Telegram 账号已经绑定了其它用户，或你的账号已经绑定过了。"
+				reply = tgBindConflict
 				return errBindRollback
 			}
 			return err
@@ -272,7 +272,7 @@ func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int
 		}); err != nil {
 			return err
 		}
-		reply = "绑定成功，以后会在这里收到通知。"
+		reply = tgBindOK
 		return nil
 	})
 	if err != nil {
@@ -291,11 +291,12 @@ type tgWebhookUpdate struct {
 }
 
 type tgWebhookMessage struct {
-	MessageID      int64             `json:"message_id"`
-	Chat           *tgWebhookChat    `json:"chat"`
-	From           *tgWebhookUser    `json:"from"`
-	Text           string            `json:"text"`
-	ReplyToMessage *tgWebhookReplyTo `json:"reply_to_message"`
+	MessageID       int64             `json:"message_id"`
+	MessageThreadID int64             `json:"message_thread_id"` // 论坛群里消息所在的话题；回复确认发回同一个话题
+	Chat            *tgWebhookChat    `json:"chat"`
+	From            *tgWebhookUser    `json:"from"`
+	Text            string            `json:"text"`
+	ReplyToMessage  *tgWebhookReplyTo `json:"reply_to_message"`
 }
 
 type tgWebhookChat struct {

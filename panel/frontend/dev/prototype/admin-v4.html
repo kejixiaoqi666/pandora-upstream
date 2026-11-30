@@ -483,7 +483,7 @@
   .swr > span:first-child { flex: 1; }
   .swr b { display: block; font-size: 13.5px; font-weight: 500; }
   .swr small { display: block; font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
-  /* 卡片网格（服务器、节点池） */
+  /* 卡片网格（服务器、权限组） */
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
   .card { background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
   .card .ch { display: flex; align-items: center; gap: 8px; }
@@ -1200,10 +1200,10 @@
         <button class="ib hide-m" aria-label="如何新建节点" data-tab="nodes"><svg class="i"><use href="#i-help"/></svg></button>
         <button class="btn pri" data-tab="nodes"><svg class="i"><use href="#i-plus"/></svg>新建节点</button>
         <button class="btn pri" data-tab="servers"><svg class="i"><use href="#i-plus"/></svg>添加服务器</button>
-        <button class="btn pri" data-tab="pools"><svg class="i"><use href="#i-plus"/></svg>新建节点池</button>
+        <button class="btn pri" data-tab="pools"><svg class="i"><use href="#i-plus"/></svg>新建权限组</button>
         <button class="btn pri" data-tab="routing"><svg class="i"><use href="#i-plus"/></svg>新建路由组</button>
       </div>
-      <nav class="subnav"><a href="#nodes/nodes">节点</a><a href="#nodes/servers">服务器</a><a href="#nodes/pools">节点池</a><a href="#nodes/routing">路由</a><a href="#nodes/subscription">订阅下发</a></nav>
+      <nav class="subnav"><a href="#nodes/nodes">节点</a><a href="#nodes/servers">服务器</a><a href="#nodes/pools">权限组</a><a href="#nodes/routing">路由</a><a href="#nodes/subscription">订阅下发</a></nav>
       <div data-tab="nodes">
       <div class="bulk" id="bulk" hidden><b>已选 2</b><span class="sp"></span><button class="btn sm">启用</button><button class="btn sm">停用</button><button class="btn sm">批量修改</button><button class="ib" aria-label="取消选择" id="bulk-x"><svg class="i"><use href="#a-x"/></svg></button></div>
       <div class="filters" id="nfilters">
@@ -1226,9 +1226,9 @@
         <div class="cards" id="svlist"></div>
       </div>
 
-      <!-- 节点池：节点归入池，套餐绑定池 -->
+      <!-- 权限组：节点归入池，套餐绑定池 -->
       <div data-tab="pools">
-        <div class="filters"><span class="tsum">5 个节点池 · 节点归入池，套餐绑定池</span></div>
+        <div class="filters"><span class="tsum">5 个权限组 · 节点归入池，套餐绑定池</span></div>
         <div class="cards" id="pllist"></div>
       </div>
 
@@ -1327,7 +1327,7 @@
               <section><h3 class="dh3">流量与标签<button class="btn sec sm"><svg class="i"><use href="#a-edit"/></svg>编辑</button></h3>
                 <div class="box kvb"><div class="kv"><span>流量上限</span><span>不限</span><span></span></div><div class="kv"><span>倍率时段</span><span>2 段 <span class="muted">· 20:00–24:00 ×1.5</span></span><span></span></div><div class="kv"><span>标签</span><span>香港、IPLC</span><span></span></div></div></section>
               <section><h3 class="dh3">访问<button class="btn sec sm"><svg class="i"><use href="#a-edit"/></svg>编辑</button></h3>
-                <div class="box kvb"><div class="kv"><span>节点池</span><span>亚太精选</span><span></span></div><div class="kv"><span>中转</span><span>2 条</span><span></span></div></div></section>
+                <div class="box kvb"><div class="kv"><span>权限组</span><span>亚太精选</span><span></span></div><div class="kv"><span>中转</span><span>2 条</span><span></span></div></div></section>
             </div>
             <div data-dp="id" hidden>
               <section><h3 class="dh3">身份</h3>
@@ -1345,7 +1345,7 @@
             <h3 class="dh3">详情</h3>
             <div class="sk"><small>服务器</small><a class="link-b" href="#nodes/servers">hk-hkg-edge-1</a></div>
             <div class="sk"><small>地区</small><span>香港</span></div>
-            <div class="sk"><small>节点池</small><span>亚太精选</span></div>
+            <div class="sk"><small>权限组</small><span>亚太精选</span></div>
             <div class="sk"><small>是否下发</small><span class="ok-t">正在下发给用户</span></div>
             <div class="sk"><small>本周期用量</small><span class="num">918 GB <span class="muted">/ 不限</span></span></div>
             <div class="sk"><small>运行状态</small><span>运行中</span></div>
@@ -1384,7 +1384,7 @@
       <!-- 用户组：表格；单个用户的分组在用户详情「资料」里改 -->
       <div data-tab="groups">
         <div class="box"><div class="tw"><table>
-          <thead><tr><th>用户组</th><th class="r">成员</th><th class="h-m">可用节点池</th><th class="h-m">被引用</th><th></th></tr></thead>
+          <thead><tr><th>用户组</th><th class="r">成员</th><th class="h-m">可用权限组</th><th class="h-m">被引用</th><th></th></tr></thead>
           <tbody id="glist"></tbody>
         </table></div>
         <div class="tfoot"><span>共 4 个用户组 · 1 个已停用 · 16 位成员</span><span class="sp"></span><span class="muted hide-m">在用户详情的「资料」里给单个用户分配用户组</span></div></div>
@@ -2247,7 +2247,7 @@
     ['JP', '东京 03', 'jp3.example.com:443', [], 'Trojan', 'jp-tyo-edge-2', '356', 71, '1.16 TB', '', '', 'ok', '在线', ''],
     ['US', '洛杉矶 01', 'us1.example.com:443', ['流媒体'], 'VLESS · ws', 'us-lax-edge-1', '96', 34, '702 GB', '540 / 500 GiB', 'over', 'ok', '在线', '<span class="tg red">超限</span>'],
     ['DE', '法兰克福 01 · ECH', 'de1.example.com:443', ['欧洲', 'ECH'], 'Trojan', 'de-fra-edge-1', '—', 22, '402 GB', '', '', 'ok', '在线', ''],
-    ['HK', '香港 03（未入池）', 'hk3.example.com:8389', [], 'Shadowsocks', 'hk-hkg-edge-1', '—', 58, '0 B', '', '', 'ok', '在线', '<span class="tg amber" title="未划入节点池，不服务任何用户">不下发</span>'],
+    ['HK', '香港 03（未入池）', 'hk3.example.com:8389', [], 'Shadowsocks', 'hk-hkg-edge-1', '—', 58, '0 B', '', '', 'ok', '在线', '<span class="tg amber" title="未划入权限组，不服务任何用户">不下发</span>'],
     ['SG', '新加坡 02', 'sg2.example.com:8388', [], 'Shadowsocks', 'sg-sin-edge-1', '—', 91, '0 B', '', '', 'bad', '离线', '<span class="muted" style="font-size:12px">心跳 15 分钟前</span>'],
     ['KR', '首尔 01 · 灰度', 'kr1.example.com:443', [], 'TUIC', 'kr-sel-edge-1', '—', -1, '—', '', '', 'off', '已停用', ''],
     ['SG', '新加坡 03', 'sg3.example.com:443', [], 'AnyTLS', 'sg-sin-edge-1', '—', -1, '—', '', '', 'off', '已停用', '<span class="tg">草稿</span>'],
@@ -2335,7 +2335,7 @@
     ${note ? `<div class="note">${note}</div>` : ''}
     <div class="cf"><span class="num">${cap}</span><span class="sp"></span><button class="btn sec sm">安装令牌</button><button class="btn sec sm">${act}</button><button class="btn sec sm" ${st === 'off' ? '' : 'disabled title="只有草稿或已退役的服务器能删除"'}>删除</button></div></div>`).join('')
 
-  // 节点池
+  // 权限组
   const PL = [
     ['亚太精选', 'apac', 'APAC', '', ['香港 01 · 原生', '香港 02 · IPLC', '东京 03', '新加坡 02'], '专业版、团队版', ''],
     ['全部线路', 'all', '', '', ['香港 01 · 原生', '东京 03', '洛杉矶 01', '法兰克福 01 · ECH', '新加坡 02', '首尔 01 · 灰度'], '标准版、专业版、家庭版', ''],
@@ -2373,12 +2373,12 @@
 
   // 套餐（照 plans-store 种子）
   const PK = [
-    ['标准版', 'standard', '订阅套餐', '¥25.00 / 月', '另有 2 个周期', '200 GB / 周期', '3 台设备 · 可重置', '1 个节点池', '6,214', 'on', true],
-    ['专业版', 'pro', '订阅套餐', '¥45.00 / 月', '另有 1 个周期', '500 GB / 周期', '5 台设备 · 可重置', '2 个节点池', '3,982', 'on', false],
-    ['家庭版', 'family', '订阅套餐', '¥68.00 / 月', '已关闭新购', '1000 GB / 周期', '8 台设备', '1 个节点池', '1,140', 'on', false],
-    ['企业专线', 'enterprise-line', '订阅套餐', '¥1,999.00 / 月', '', '2000 GB / 周期', '20 台设备', '1 个节点池', '0', 'draft', false],
-    ['年度买断', 'annual-once', '一次性套餐', '¥199.00', '一次性 · 有效 365 天', '1200 GB 总量', '3 台设备', '2 个节点池', '0', 'on', false],
-    ['体验版', 'trial', '一次性套餐', '¥0.00', '一次性 · 有效 7 天', '20 GB 总量', '1 台设备', '1 个节点池', '72', 'arch', false],
+    ['标准版', 'standard', '订阅套餐', '¥25.00 / 月', '另有 2 个周期', '200 GB / 周期', '3 台设备 · 可重置', '1 个权限组', '6,214', 'on', true],
+    ['专业版', 'pro', '订阅套餐', '¥45.00 / 月', '另有 1 个周期', '500 GB / 周期', '5 台设备 · 可重置', '2 个权限组', '3,982', 'on', false],
+    ['家庭版', 'family', '订阅套餐', '¥68.00 / 月', '已关闭新购', '1000 GB / 周期', '8 台设备', '1 个权限组', '1,140', 'on', false],
+    ['企业专线', 'enterprise-line', '订阅套餐', '¥1,999.00 / 月', '', '2000 GB / 周期', '20 台设备', '1 个权限组', '0', 'draft', false],
+    ['年度买断', 'annual-once', '一次性套餐', '¥199.00', '一次性 · 有效 365 天', '1200 GB 总量', '3 台设备', '2 个权限组', '0', 'on', false],
+    ['体验版', 'trial', '一次性套餐', '¥0.00', '一次性 · 有效 7 天', '20 GB 总量', '1 台设备', '1 个权限组', '72', 'arch', false],
   ]
   const PKS = { on: ['green', '在售'], draft: ['amber', '草稿'], arch: ['', '已归档'] }
   document.getElementById('pklist').innerHTML = PK.map(([n, code, type, price, p2, quota, q2, pools, subs, st, rec]) => `<tr${st === 'arch' ? ' class="dimrow"' : ''}>
@@ -2459,11 +2459,11 @@
 
   // 审计日志
   const AD = [
-    ['09:12:41', 'linzhou@example.test', '管理员', 'user.balance.adjust', 'zhang.wei@example.test', '原因：线路故障补偿', '10.8.0.12', '二次认证', 'ok'],
+    ['09:12:41', 'linzhou@example.test', '管理员', 'user.balance.adjust', 'zhang.wei@example.test', '原因：线路故障补偿', '10.8.0.12', '会话', 'ok'],
     ['09:05:07', '匿名', '', 'user.login', '—', '', '198.51.100.18', '—', 'fail'],
     ['08:47:30', '系统', '', 'order.expired', 'PD2609153312', '', '—', '—', 'ok'],
-    ['08:31:02', 'tang.yiming@example.test', '管理员', 'payment_provider.toggle', 'payment_provider · 3f2a91c4', '原因：渠道维护', '10.8.0.44', '二次认证', 'deny'],
-    ['10-15 22:10:55', 'zhou.min@example.test', '管理员', 'withdrawal.approve', 'withdrawal · 8b1e47d0', '', '10.8.0.31', '二次认证', 'part'],
+    ['08:31:02', 'tang.yiming@example.test', '管理员', 'payment_provider.toggle', 'payment_provider · 3f2a91c4', '原因：渠道维护', '10.8.0.44', '会话', 'deny'],
+    ['10-15 22:10:55', 'zhou.min@example.test', '管理员', 'withdrawal.approve', 'withdrawal · 8b1e47d0', '', '10.8.0.31', '会话', 'part'],
     ['10-15 21:58:12', 'k.liu@example.test', '用户', 'order.create', 'PD2610152158', '', '198.51.100.42', '会话', 'ok'],
   ]
   const ADR = { ok: ['green', '成功'], fail: ['red', '失败'], deny: ['amber', '拒绝'], part: ['blue', '部分成功'] }
@@ -2520,7 +2520,7 @@
     ['暂停新用户注册', 'auth.registration', '注册页不可用，邀请链接同样失效。', '实际能否注册还取决于「通知与插件 › 注册与验证」里的注册模式。', '', 'off'],
     ['暂停下单与支付', 'billing.checkout', '新购、续费、变更套餐、充值与发起支付一律拒绝；已发起支付的回调照常处理。', '', '支付渠道故障，暂停下单', 'on'],
     ['暂停礼品卡兑换', 'marketing.giftcard.redeem', '用户端兑换礼品卡一律拒绝，发现卡码泄露时使用。', '', '', 'off'],
-    ['管理端只读模式', 'admin.writes', '除降级开关、登录与二次认证、修改自己的密码外，后台所有写操作都会被拒绝。', '', '', 'off'],
+    ['管理端只读模式', 'admin.writes', '除降级开关、登录、修改自己的密码外，后台所有写操作都会被拒绝。', '', '', 'off'],
     ['暂停邮件投递', 'notify.email', '邮件留在队列里不发送，恢复后按序投递。', '注册验证码也会滞留：开了注册邮箱验证时，暂停期间新用户注册实际走不通。', '', 'off'],
     ['用户登录', 'auth.login', '核心能力，不能关闭。', '', '', 'core'],
     ['订阅续费', 'subscription.renewal', '核心能力，不能关闭。', '', '', 'core'],

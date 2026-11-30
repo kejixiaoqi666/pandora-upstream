@@ -7,6 +7,7 @@ import {
   normalizeEntityQuery,
   ORDER_STATUS_TEXT,
   orderItems,
+  traceItems,
   userItems,
 } from './entity-search'
 import { ORDER_STATUS_VIEW } from './screens/users/model'
@@ -156,6 +157,24 @@ describe('entityGroups', () => {
 
   it('全空返回空数组', () => {
     expect(entityGroups({})).toEqual([])
+  })
+})
+
+describe('traceItems', () => {
+  it('IP、账号打开画像抽屉，令牌预填搜索；溯源组排在最后', () => {
+    const items = traceItems([
+      { kind: 'ip', key: '203.0.113.7', label: '203.0.113.7' },
+      { kind: 'account', key: '018f0000-0000-7000-8000-000000000001', label: 'a@example.test' },
+      { kind: 'token', key: 'aaaa0000aaaa', label: 'aaaa0000aaaa…' },
+    ])
+    expect(items.map((i) => i.path)).toEqual([
+      '/security/todo/trace?ip=203.0.113.7',
+      '/security/todo/trace?account=018f0000-0000-7000-8000-000000000001',
+      '/security/todo/trace?q=aaaa0000aaaa',
+    ])
+    expect(items.every(isEntityItem)).toBe(true)
+    const groups = entityGroups({ users: userItems([user()]), trace: items })
+    expect(groups.map((g) => g.label)).toEqual(['用户', '溯源'])
   })
 })
 

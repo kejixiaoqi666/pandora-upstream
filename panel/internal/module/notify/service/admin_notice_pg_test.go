@@ -104,8 +104,15 @@ func TestAdminOrderPaidScan_EnabledAndDedupe(t *testing.T) {
 	if p.Vars["plan"] != "企业套餐" {
 		t.Fatalf("plan = %q, want 企业套餐", p.Vars["plan"])
 	}
-	if !strings.Contains(p.Vars["email"], "***") {
-		t.Fatalf("email 应打码，实际为 %q", p.Vars["email"])
+	// 管理员群组看完整邮箱（用户 11-26 定），不打码
+	if !strings.Contains(p.Vars["email"], "@") || strings.Contains(p.Vars["email"], "***") {
+		t.Fatalf("email 应是完整邮箱，实际为 %q", p.Vars["email"])
+	}
+	// 没有支付记录、没有订阅摘要时，明细类变量写「—」而不是缺失
+	for _, k := range []string{"kind", "cycle", "channel", "paid_at", "breakdown", "traffic", "balance"} {
+		if p.Vars[k] == "" {
+			t.Fatalf("变量 %s 不应为空", k)
+		}
 	}
 
 	// 再扫一轮不重复写
@@ -116,6 +123,41 @@ func TestAdminOrderPaidScan_EnabledAndDedupe(t *testing.T) {
 	var count int64
 	if err := e.scan(e.ctx, &count, `SELECT count(*) FROM notification_deliveries WHERE template_code = ?`, TemplateAdminOrderPaid); err != nil || count != 1 {
 		t.Fatalf("管理员投递条数应保持为 1，count=%d err=%v", count, err)
+	}
+}
+
+// 充值单没有订阅：只给管理员群组写收款提醒（套餐一栏「余额充值」），不给用户写「套餐已开通」。
+func TestAdminOrderPaidScan_Topup(t *testing.T) {
+	e := newPG(t)
+	dir, _, subs := e.usePorts()
+	uid := e.insertTestUser(t, dir)
+	adminChatID := int64(-1001987654322)
+	e.st.tg = settingssvc.Telegram{Enabled: true, BotUsername: "admin_bot", BotToken: "123:abc", HasToken: true, AdminChatID: &adminChatID}
+	e.st.tgx = settingssvc.TelegramExtras{AdminPaidNotify: true}
+	subs.paid = []ordersvc.PaidNotice{{
+		OrderID:     uuid.MustParse("018f0000-0000-7000-8000-000000000051"),
+		UserID:      uid,
+		OrderNo:     "PD20260601009",
+		Kind:        ordersvc.KindTopup,
+		FulfilledAt: scanFixedNow().Add(-10 * time.Minute),
+	}}
+	e.svc.now = scanFixedNow
+
+	n, err := e.svc.Scan(e.ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("scan %d %v", n, err)
+	}
+	admin, user := 0, 0
+	for _, row := range tgdRows(t, e, ChannelTelegram) {
+		switch row.TemplateCode {
+		case TemplateAdminOrderPaid:
+			admin++
+		case TemplateOrderPaid:
+			user++
+		}
+	}
+	if admin != 1 || user != 0 {
+		t.Fatalf("充值单应只有 1 条管理员提醒，实际管理员 %d、用户 %d", admin, user)
 	}
 }
 
@@ -221,6 +263,10 @@ func TestNotifyAdminsTicket_EnabledAndDisabled(t *testing.T) {
 	}
 	e.svc.UseSubscriptionSummaries(fakeSum)
 	e.svc.UseBalances(fakeBal)
+	e.svc.UseTicketExtras(
+		fakeRegisteredAts{at: map[uuid.UUID]time.Time{uid: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)}},
+		fakeLocator{text: "中国 北京 电信"},
+	)
 
 	msgID := uuid.New()
 	in := AdminTicketInput{
@@ -231,6 +277,7 @@ func TestNotifyAdminsTicket_EnabledAndDisabled(t *testing.T) {
 		TicketNo:  "TK2026101401",
 		Subject:   "节点无法连接",
 		Body:      "今天突然无法翻墙了，请帮忙检查。",
+		SourceIP:  "203.0.113.9",
 	}
 
 	if err := e.svc.NotifyAdminsTicket(e.ctx, in); err != nil {
@@ -256,14 +303,20 @@ func TestNotifyAdminsTicket_EnabledAndDisabled(t *testing.T) {
 	if p.Vars["ticket_no"] != "TK2026101401" || p.Vars["subject"] != "节点无法连接" {
 		t.Fatalf("ticket_no / subject 不匹配: %+v", p.Vars)
 	}
-	if !strings.Contains(p.Vars["email"], "***") {
-		t.Fatalf("email 应打码: %q", p.Vars["email"])
+	if strings.Contains(p.Vars["email"], "***") || !strings.Contains(p.Vars["email"], "@") {
+		t.Fatalf("email 应是完整地址: %q", p.Vars["email"])
 	}
 	if p.Vars["plan"] != "尊贵套餐" {
 		t.Fatalf("plan = %q, want 尊贵套餐", p.Vars["plan"])
 	}
-	if p.Vars["traffic"] != "70.0 GB" {
-		t.Fatalf("traffic = %q, want 70.0 GB", p.Vars["traffic"])
+	if p.Vars["traffic"] != "已用 40.0 GB / 剩余 70.0 GB" {
+		t.Fatalf("traffic = %q, want 已用 40.0 GB / 剩余 70.0 GB", p.Vars["traffic"])
+	}
+	if p.Vars["ip"] != "203.0.113.9（中国 北京 电信）" {
+		t.Fatalf("ip = %q", p.Vars["ip"])
+	}
+	if p.Vars["registered_at"] == "—" || !strings.HasPrefix(p.Vars["registered_at"], "2026-03-04 ") {
+		t.Fatalf("registered_at = %q", p.Vars["registered_at"])
 	}
 	if p.Vars["balance"] != "123.45 元" {
 		t.Fatalf("balance = %q, want 123.45 元", p.Vars["balance"])

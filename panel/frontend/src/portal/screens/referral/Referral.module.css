@@ -33,7 +33,7 @@
 /* 「邀请记录」的计数（样稿 .tools .seg em） */
 .cnt {
   margin-left: 4px;
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-style: normal;
   font-weight: 700;
   color: var(--text-3);
@@ -98,7 +98,7 @@
 
 .how b {
   margin-right: 4px;
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   color: var(--brand-ink);
 }
 
@@ -120,7 +120,7 @@
 
 /* 「邀请码 K7Q2M9」按钮里的码（样稿 .inv-link .btn.soft code） */
 .code {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 15px;
   letter-spacing: 0.04em;
 }
@@ -234,7 +234,7 @@
 /* 标题旁的订单号 / 提现方式（样稿 .rec .ref） */
 .ref {
   margin-left: 6px;
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 13px;
   color: var(--text-3);
 }
@@ -305,7 +305,7 @@
 
 /* 邀请记录的打码邮箱（样稿 .who-e） */
 .whoE {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 14.5px;
 }
 

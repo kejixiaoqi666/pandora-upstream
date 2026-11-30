@@ -28,6 +28,10 @@ grpc:
     addr: ":9443"
     # 节点连面板用的主机名或 IP（进服务端证书 SAN 与安装命令）；install.sh 缺省取 public_base_url 的主机
     public_host: panel.example.test
+    # 节点 WebSocket / HTTPS 备用通道的监听地址（同一端口两条通道，缺省 :9444，防火墙同样放行）；写成 "" 则只有 gRPC
+    channel_addr: ":9444"
+    # 节点连备用通道用的端口，0 表示取 channel_addr 的端口（前面有端口映射时另设）
+    channel_public_port: 0
 
 pdnd:
   # 节点端一键安装下发的二进制目录（发布包的 pdnd-dist/）
@@ -36,6 +40,11 @@ pdnd:
 geoip:
   # ip2region 离线库（发布包带上）；文件不在时归属地留空，面板照常启动
   ipv4_db: /opt/pandora/geoip/ip2region_v4.xdb
+  ipv6_db: /opt/pandora/geoip/ip2region_v6.xdb
+  # 纯真库与外部 MMDB 兜底库（DB-IP Lite 城市 + ASN，由 deploy/update-geoip.sh 每月更新）；文件不在就不用
+  qqwry_db: /opt/pandora/geoip/qqwry.dat
+  city_db: /opt/pandora/geoip/dbip-city-lite.mmdb
+  asn_db: /opt/pandora/geoip/dbip-asn-lite.mmdb
 
 backup:
   # 加密备份目录，系统状态页读这里探测最近一次备份

@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { href, navigate, useHashLocation } from '../../../core/router'
-import { Button, Empty, FilterTabs, QueryView, Tag } from '../../../ui'
-import { StatusDot } from '../../kit'
+import { Button, Checkbox, Empty, FilterTabs, QueryView, Tag } from '../../../ui'
+import { BulkAction, BulkBar, IpLink, StatusDot } from '../../kit'
+import { reasonLabel as guardReasonLabel } from '../guard/logic'
+import type { RuleAction } from '../guard/schemas'
+import { AccessExportButton, AccessPresetBar, AddIpsDialog } from './AccessTools'
 import { DebouncedInput } from './DebouncedInput'
 import {
   ACCESS_PAGE,
@@ -18,10 +21,12 @@ import {
   actionLabel,
   CATEGORY_LABEL,
   clockTime,
+  pickedIpList,
   type AccessFilter,
   type AccessTone,
   type AccessView,
 } from './logic'
+import { RequestNumber } from './RequestNumber'
 import { useAccessLog } from './queries'
 import type { AccessItem } from './schemas'
 import css from './security.module.css'
@@ -36,15 +41,50 @@ export function AccessTab() {
   const tailing = !paused && offset === 0
   const log = useAccessLog(filter, offset, tailing)
 
-  const go = (f: AccessFilter, o: number) => navigate('/security/access', { replace: true, query: accessToQuery(f, o) })
+  // 勾选按 IP 记：同一个 IP 的几行一起勾上，轮询来了新行也不丢；换筛选清空
+  const [picked, setPicked] = useState<Set<string>>(() => new Set())
+  const [adding, setAdding] = useState<RuleAction | null>(null)
+  const filterKey = `${filter.view}|${filter.ip}|${filter.user}`
+  const [seenKey, setSeenKey] = useState(filterKey)
+  if (seenKey !== filterKey) {
+    setSeenKey(filterKey)
+    setPicked(new Set())
+  }
+  const togglePick = (ip: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(ip)) next.delete(ip)
+      else next.add(ip)
+      return next
+    })
+
+  const go = (f: AccessFilter, o: number) => navigate('/security/logs/access', { replace: true, query: accessToQuery(f, o) })
   const pick = (view: AccessView) => go({ ...filter, view }, 0)
   const clearBoxes = () => go({ ...filter, ip: '', user: '' }, 0)
   const hasBoxes = Boolean(filter.ip.trim() || filter.user.trim())
   const full = (log.data?.length ?? 0) >= ACCESS_PAGE
   const userFilterEmail = accessUserFilterLabel(filter.user, log.data ?? [])
+  const ips = pickedIpList(picked)
 
   return (
     <div className={css.stack}>
+      {ips.length > 0 && (
+        <BulkBar count={ips.length} onClear={() => setPicked(new Set())}>
+          <BulkAction onClick={() => setAdding('deny')}>加入拦截名单</BulkAction>
+          <BulkAction onClick={() => setAdding('allow')}>加入放行名单</BulkAction>
+        </BulkBar>
+      )}
+      {adding && (
+        <AddIpsDialog
+          ips={ips}
+          action={adding}
+          onClose={() => setAdding(null)}
+          onDone={() => {
+            setAdding(null)
+            setPicked(new Set())
+          }}
+        />
+      )}
       <div className={css.toolbar}>
         <DebouncedInput
           value={filter.ip}
@@ -68,7 +108,10 @@ export function AccessTab() {
             清空筛选
           </button>
         )}
+        <AccessExportButton filter={filter} />
       </div>
+
+      <AccessPresetBar filter={filter} onApply={(f) => go(f, 0)} />
 
       {userFilterEmail && (
         <p className={css.faint}>
@@ -106,7 +149,7 @@ export function AccessTab() {
           {(items) => (
             <div role="table" aria-label="安全事件" className={css.logs}>
               {items.map((item, i) => (
-                <AccessRow key={accessKey(item, i)} item={item} />
+                <AccessRow key={accessKey(item, i)} item={item} picked={item.ip ? picked.has(item.ip) : false} onPick={togglePick} />
               ))}
             </div>
           )}
@@ -126,8 +169,8 @@ export function AccessTab() {
   )
 }
 
-/** 一行事件（样稿 .lg）：时间、分类、结果、IP、账号 · 动作 */
-function AccessRow({ item }: { item: AccessItem }) {
+/** 一行事件（样稿 .lg）：时间、分类、结果、IP、账号 · 动作 · 请求关联 */
+function AccessRow({ item, picked, onPick }: { item: AccessItem; picked: boolean; onPick: (ip: string) => void }) {
   const acc = accessAccount(item)
   const actionText = item.action ? actionLabel(item.action) : null
   const ipCell = accessIpText(item)
@@ -139,31 +182,29 @@ function AccessRow({ item }: { item: AccessItem }) {
       </span>
       <span role="cell" className={css.logCat}>
         <Tag tone="neutral">{CATEGORY_LABEL[item.category]}</Tag>
+        {item.ops && (
+          <Tag tone="info" title="我们自己的运维请求：防御不计、溯源与风控统计不算它">
+            运维
+          </Tag>
+        )}
       </span>
       <span role="cell" className={TONE_CLASS[accessTone(item)]}>
         {accessOutcomeLabel(item)}
       </span>
       <span role="cell" className={css.logIp} title={ipCell.title}>
-        {ipCell.ip}
+        {item.ip && <Checkbox small className={css.logPick} aria-label={`勾选 ${item.ip}`} checked={picked} onChange={() => onPick(item.ip!)} />}
+        <IpLink ip={item.ip}>{ipCell.ip}</IpLink>
         {ipCell.geo && <span className={css.logGeo}> · {ipCell.geo}</span>}
       </span>
-      <span role="cell" className={css.logAccount}>
-        {acc.prefix && <span className={css.logAction}>{acc.prefix}</span>}
-        {acc.userId ? (
-          <a className={css.logLink} href={href(`/users/list/${encodeURIComponent(acc.userId)}`)}>
-            {acc.label}
-          </a>
-        ) : (
-          acc.label
-        )}
-        {actionText && (
-          <span className={css.logAction}>
-            {' · '}
-            {actionText}
-            {actionText !== item.action && <span className={css.logCode}>{item.action}</span>}
-          </span>
-        )}
-      </span>
+      <div role="cell" className={css.logAccount}>
+        <span className={css.logAccountText}>
+          {acc.prefix && <span className={css.logAction}>{acc.prefix}</span>}
+          {acc.userId ? <a className={css.logLink} href={href(`/users/list/${encodeURIComponent(acc.userId)}`)}>{acc.label}</a> : acc.label}
+          {actionText && <span className={css.logAction}> · {actionText}{actionText !== item.action && <span className={css.logCode}>{item.action}</span>}</span>}
+          {item.reason && <span className={css.logAction}>{` · ${guardReasonLabel(item.reason)}`}</span>}
+        </span>
+        <div className={css.logCorrelation}><RequestNumber id={item.request_id} /></div>
+      </div>
     </div>
   )
 }

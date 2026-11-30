@@ -3,11 +3,12 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, Empty, IconClose, Input, QueryView, Select, TextArea, useToast } from '../../../ui'
-import { MATCH_KINDS, OUTBOUND_TYPES, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './logic'
+import { Button, Empty, IconClose, Input, QueryView, Select, useToast } from '../../../ui'
+import { MATCH_KINDS, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './logic'
 import { EffectivePreview, NodeGroupMembership } from './NodeRouteGroups'
 import css from './nodes.module.css'
 import { useEffectiveRouting, useFailure, useGlobalRouting, useInvalidateNodes, useNodeRouting } from './queries'
+import { OutboundFields } from './OutboundFields'
 import { routingSaved, type NodeRouting as Routing } from './schemas'
 
 export function NodeRouting({ nodeId }: { nodeId: string }) {
@@ -104,7 +105,7 @@ function RoutingEditor({ nodeId, data }: { nodeId: string; data: Routing }) {
   )
 }
 
-/** 出站行编辑器：标签 + 类型 + settings JSON + 删除（编辑弹窗够宽，逐行平铺；全局路由页右栏窄，改用列表 + 弹窗） */
+/** 出站行编辑器：标签 + 类型 + 服务器端口账号等填写项（或粘贴代理链接）+ 删除（编辑弹窗够宽，逐行平铺；全局路由页右栏窄，改用列表 + 弹窗） */
 function OutboundRows({ rows, errors, disabled, onChange, emptyHint }: { rows: OutboundRow[]; errors: Record<number, string>; disabled: boolean; onChange: (rows: OutboundRow[]) => void; emptyHint: string }) {
   const update = (i: number, patch: Partial<OutboundRow>) => onChange(rows.map((x, j) => (j === i ? { ...x, ...patch } : x)))
   return (
@@ -112,9 +113,7 @@ function OutboundRows({ rows, errors, disabled, onChange, emptyHint }: { rows: O
       {rows.length === 0 && <div className={css.faint}>{emptyHint}</div>}
       {rows.map((o, i) => (
         <div key={i} className={css.outboundRow}>
-          <Input label="标签" mono value={o.tag} disabled={disabled} error={errors[i]} onChange={(e) => update(i, { tag: e.target.value })} />
-          <Select label="类型" value={o.type} disabled={disabled} onChange={(e) => update(i, { type: e.target.value })} options={OUTBOUND_TYPES.map((t) => ({ value: t, label: t }))} />
-          <TextArea label="settings（JSON）" mono rows={2} value={o.settings} disabled={disabled} fieldClassName={css.span2} onChange={(e) => update(i, { settings: e.target.value })} />
+          <OutboundFields row={o} disabled={disabled} error={errors[i]} onChange={(patch) => update(i, patch)} />
           {!disabled && (
             <Button size="xs" variant="ghost" aria-label={`删除出站 ${o.tag || i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
               <IconClose />
@@ -124,7 +123,7 @@ function OutboundRows({ rows, errors, disabled, onChange, emptyHint }: { rows: O
       ))}
       {!disabled && (
         <div>
-          <Button size="sm" icon={PlusSignIcon} onClick={() => onChange([...rows, { tag: '', type: 'shadowsocks', settings: '{}' }])}>
+          <Button size="sm" icon={PlusSignIcon} onClick={() => onChange([...rows, { tag: '', type: 'socks', settings: '{}' }])}>
             添加出站
           </Button>
         </div>

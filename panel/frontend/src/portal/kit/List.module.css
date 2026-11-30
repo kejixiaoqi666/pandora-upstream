@@ -159,14 +159,14 @@ button.row:disabled:active {
 }
 
 .rvNum {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   color: var(--text);
   font-size: 15.5px;
   white-space: nowrap;
 }
 
 .rvPlus {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   color: var(--brand);
   font-size: 15.5px;
   white-space: nowrap;

@@ -52,9 +52,23 @@ func (h *Handler) create(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	t, err := h.svc.Create(c.Request.Context(), service.CreateInput{
-		Subject: req.Subject, Category: req.Category, Body: req.Body, OrderID: orderID, Reply: createReply,
-	})
+	att, err := attachmentIDs(req.AttachmentIDs)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	in := service.CreateInput{
+		Subject: req.Subject, Category: req.Category, Body: req.Body, OrderID: orderID, AttachmentIDs: att, Reply: createReply,
+	}
+	if err := service.ValidateCreate(in); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.admitCreate(c.Request.Context()); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	t, err := h.svc.Create(c.Request.Context(), in)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -73,7 +87,12 @@ func (h *Handler) userReply(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	if err := h.svc.UserReply(c.Request.Context(), id, req.Body, okReply); err != nil {
+	att, err := attachmentIDs(req.AttachmentIDs)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.UserReply(c.Request.Context(), id, req.Body, att, okReply); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

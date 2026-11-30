@@ -11,33 +11,21 @@ import (
 
 // MetricRow 是 node_metrics 的一行（整数口径）。
 type MetricRow struct {
-	ServerID       uuid.UUID `gorm:"column:server_id"`
-	RecordedAt     time.Time `gorm:"column:recorded_at"`
-	CPUBp          int32     `gorm:"column:cpu_bp"`
-	MemUsedBytes   int64     `gorm:"column:mem_used_bytes"`
-	MemTotalBytes  int64     `gorm:"column:mem_total_bytes"`
-	DiskUsedBytes  int64     `gorm:"column:disk_used_bytes"`
-	DiskTotalBytes int64     `gorm:"column:disk_total_bytes"`
-	Load1Cp        int32     `gorm:"column:load1_cp"`
-	Load5Cp        int32     `gorm:"column:load5_cp"`
-	Load15Cp       int32     `gorm:"column:load15_cp"`
-	NetRxBytes     int64     `gorm:"column:net_rx_bytes"`
-	NetTxBytes     int64     `gorm:"column:net_tx_bytes"`
-	TCPConns       int32     `gorm:"column:tcp_conns"`
-	UptimeSec      int64     `gorm:"column:uptime_sec"`
-	Partial        bool      `gorm:"column:partial"`
-}
-
-// InsertMetric 记一个点；同一服务器同一时刻已有就丢弃（表只追加）。
-func (r *Repo) InsertMetric(ctx context.Context, m MetricRow) error {
-	return r.d.Conn(ctx).Exec(`
-		INSERT INTO node_metrics
-		  (server_id, recorded_at, cpu_bp, mem_used_bytes, mem_total_bytes, disk_used_bytes, disk_total_bytes,
-		   load1_cp, load5_cp, load15_cp, net_rx_bytes, net_tx_bytes, tcp_conns, uptime_sec, partial)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (server_id, recorded_at) DO NOTHING`,
-		m.ServerID, m.RecordedAt, m.CPUBp, m.MemUsedBytes, m.MemTotalBytes, m.DiskUsedBytes, m.DiskTotalBytes,
-		m.Load1Cp, m.Load5Cp, m.Load15Cp, m.NetRxBytes, m.NetTxBytes, m.TCPConns, m.UptimeSec, m.Partial).Error
+	ServerID       uuid.UUID `gorm:"column:server_id" json:"-"`
+	RecordedAt     time.Time `gorm:"column:recorded_at" json:"recorded_at"`
+	CPUBp          int32     `gorm:"column:cpu_bp" json:"cpu_bp"`
+	MemUsedBytes   int64     `gorm:"column:mem_used_bytes" json:"mem_used_bytes"`
+	MemTotalBytes  int64     `gorm:"column:mem_total_bytes" json:"mem_total_bytes"`
+	DiskUsedBytes  int64     `gorm:"column:disk_used_bytes" json:"disk_used_bytes"`
+	DiskTotalBytes int64     `gorm:"column:disk_total_bytes" json:"disk_total_bytes"`
+	Load1Cp        int32     `gorm:"column:load1_cp" json:"load1_cp"`
+	Load5Cp        int32     `gorm:"column:load5_cp" json:"load5_cp"`
+	Load15Cp       int32     `gorm:"column:load15_cp" json:"load15_cp"`
+	NetRxBytes     int64     `gorm:"column:net_rx_bytes" json:"net_rx_bytes"`
+	NetTxBytes     int64     `gorm:"column:net_tx_bytes" json:"net_tx_bytes"`
+	TCPConns       int32     `gorm:"column:tcp_conns" json:"tcp_conns"`
+	UptimeSec      int64     `gorm:"column:uptime_sec" json:"uptime_sec"`
+	Partial        bool      `gorm:"column:partial" json:"partial"`
 }
 
 // MetricsSince 取一台服务器 since 之后的点，按时间升序（走主键）。

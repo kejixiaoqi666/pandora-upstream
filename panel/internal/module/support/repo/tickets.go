@@ -10,6 +10,66 @@ import (
 	"github.com/aegispanel/aegis/internal/module/support/model"
 )
 
+// MessageRevision 是消息当前展示状态；撤回状态正文为空。
+type MessageRevision struct {
+	MessageID uuid.UUID
+	Body      string
+	Withdrawn bool
+	Version   int
+}
+
+// MessageRevisionByID 读取消息与当前状态。
+func (r *Repo) MessageRevisionByID(ctx context.Context, ticketID, messageID uuid.UUID) (model.Message, MessageRevision, bool, error) {
+	var row struct {
+		ID                uuid.UUID  `gorm:"column:id"`
+		TicketID          uuid.UUID  `gorm:"column:ticket_id"`
+		AuthorID          *uuid.UUID `gorm:"column:author_id"`
+		AuthorKind        string     `gorm:"column:author_kind"`
+		Body              string     `gorm:"column:body"`
+		CreatedAt         time.Time  `gorm:"column:created_at"`
+		RevisionBody      *string    `gorm:"column:revision_body"`
+		RevisionWithdrawn *bool      `gorm:"column:revision_withdrawn"`
+		RevisionVersion   *int       `gorm:"column:revision_version"`
+	}
+	res := r.d.Conn(ctx).Raw(`
+SELECT m.id, m.ticket_id, m.author_id, m.author_kind, m.body, m.created_at,
+       r.body AS revision_body, r.withdrawn AS revision_withdrawn, r.version AS revision_version
+  FROM ticket_messages m
+  LEFT JOIN ticket_message_revisions r ON r.message_id = m.id
+ WHERE m.ticket_id = ? AND m.id = ?`, ticketID, messageID).Scan(&row)
+	if res.Error != nil {
+		return model.Message{}, MessageRevision{}, false, mapErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return model.Message{}, MessageRevision{}, false, nil
+	}
+	msg := model.Message{ID: row.ID, TicketID: row.TicketID, AuthorID: row.AuthorID, AuthorKind: row.AuthorKind, Body: row.Body, CreatedAt: row.CreatedAt}
+	rev := MessageRevision{MessageID: row.ID, Body: row.Body, Version: 1}
+	if row.RevisionBody != nil {
+		rev.Body = *row.RevisionBody
+	}
+	if row.RevisionWithdrawn != nil {
+		rev.Withdrawn = *row.RevisionWithdrawn
+	}
+	if row.RevisionVersion != nil {
+		rev.Version = *row.RevisionVersion
+	}
+	return msg, rev, true, nil
+}
+
+// UpdateMessageRevision 原子更新当前消息状态，期望版本不匹配时返回 false。
+func (r *Repo) UpdateMessageRevision(ctx context.Context, ticketID, messageID, actor uuid.UUID, body string, withdrawn bool, version int) (bool, error) {
+	res := r.d.Conn(ctx).Exec(`
+INSERT INTO ticket_message_revisions (message_id, body, withdrawn, version, updated_by)
+SELECT ?, ?, ?, ?, ?
+WHERE (? = 1 OR EXISTS (SELECT 1 FROM ticket_message_revisions WHERE message_id = ? AND version = ? AND withdrawn = false))
+  AND EXISTS (SELECT 1 FROM ticket_messages WHERE id = ? AND ticket_id = ? AND author_kind = 'agent')
+ON CONFLICT (message_id) DO UPDATE SET body = EXCLUDED.body, withdrawn = EXCLUDED.withdrawn,
+  version = EXCLUDED.version, updated_by = EXCLUDED.updated_by, updated_at = now()
+WHERE ticket_message_revisions.version = ? AND ticket_message_revisions.withdrawn = false`, messageID, body, withdrawn, version+1, actor, version, messageID, version, messageID, ticketID, version)
+	return res.RowsAffected == 1, mapErr(res.Error)
+}
+
 // InsertTicket 插入工单，回填 ID、CreatedAt、UpdatedAt。
 func (r *Repo) InsertTicket(ctx context.Context, t *model.Ticket) error {
 	return mapErr(r.d.Conn(ctx).Create(t).Error)
@@ -58,6 +118,7 @@ func (r *Repo) LockTicket(ctx context.Context, id uuid.UUID, owner *uuid.UUID) (
 }
 
 // UpdateTicket 按 id 且 status = from 更新 cols（列名 → 值，nil 写 NULL），并写 updated_at；返回是否改到行。
+// 图片不在这里删：已解决满 7 天由对账任务删（用户 2026-11-20 定，不再关单即删）。
 func (r *Repo) UpdateTicket(ctx context.Context, id uuid.UUID, from string, cols map[string]any) (bool, error) {
 	m := make(map[string]any, len(cols)+1)
 	for k, v := range cols {
@@ -68,7 +129,10 @@ func (r *Repo) UpdateTicket(ctx context.Context, id uuid.UUID, from string, cols
 	if res.Error != nil {
 		return false, mapErr(res.Error)
 	}
-	return res.RowsAffected == 1, nil
+	if res.RowsAffected != 1 {
+		return false, nil
+	}
+	return true, nil
 }
 
 // LockUserTickets 取该用户建单的事务级咨询锁（串行化「未结工单上限」）。
@@ -83,20 +147,19 @@ func (r *Repo) LockUserTickets(ctx context.Context, userID uuid.UUID) error {
 func (r *Repo) CountOpenTickets(ctx context.Context, userID uuid.UUID) (int64, error) {
 	var n int64
 	err := r.d.Conn(ctx).Raw(
-		"SELECT count(*) FROM tickets WHERE user_id = ? AND status NOT IN ('resolved','closed')",
+		"SELECT count(*) FROM tickets WHERE user_id = ? AND status = 'open'",
 		userID,
 	).Scan(&n).Error
 	return n, mapErr(err)
 }
 
-// Messages 一张工单的消息，按 created_at、id 升序；includeInternal 为 false 时 SQL 里排除内部备注。
-func (r *Repo) Messages(ctx context.Context, ticketID uuid.UUID, includeInternal bool) ([]model.Message, error) {
-	conn := r.d.Conn(ctx).Where("ticket_id = ?", ticketID)
-	if !includeInternal {
-		conn = conn.Where("internal_note = false")
-	}
+// Messages 一张工单的消息，按 created_at、id 升序。
+func (r *Repo) Messages(ctx context.Context, ticketID uuid.UUID) ([]model.Message, error) {
+	conn := r.d.Conn(ctx).Table("ticket_messages AS m").
+		Select("m.id, m.ticket_id, m.author_id, m.author_kind, m.created_at, CASE WHEN coalesce(r.withdrawn, false) THEN '' ELSE coalesce(r.body, m.body) END AS body, (r.message_id IS NOT NULL AND NOT r.withdrawn) AS edited, coalesce(r.withdrawn, false) AS withdrawn, coalesce(r.version, 1) AS version").
+		Joins("LEFT JOIN ticket_message_revisions r ON r.message_id = m.id").Where("m.ticket_id = ?", ticketID)
 	var out []model.Message
-	if err := conn.Order("created_at, id").Find(&out).Error; err != nil {
+	if err := conn.Order("m.created_at, m.id").Scan(&out).Error; err != nil {
 		return nil, mapErr(err)
 	}
 	if out == nil {
@@ -105,8 +168,8 @@ func (r *Repo) Messages(ctx context.Context, ticketID uuid.UUID, includeInternal
 	return out, nil
 }
 
-// EscalateOverdue 把首次响应超时、未响应、未解决未关闭、从没升级过的工单置为 escalated，返回改动的工单（含 user_id）。
-// 只看 escalated_at IS NULL：每张单只自动升级一次，客服手动降回后不会被反复升级、优先级不会一路涨到 urgent。
+// EscalateOverdue 把首次响应超时、未响应、未解决、从没升级过的工单记升级（escalated_at、优先级上调，状态仍是 open），返回改动的工单（含 user_id）。
+// 只看 escalated_at IS NULL：每张单只自动升级一次，优先级不会一路涨到 urgent。
 func (r *Repo) EscalateOverdue(ctx context.Context, t time.Time, limit int) ([]Escalated, error) {
 	var out []Escalated
 	err := r.d.Conn(ctx).Raw(`
@@ -116,13 +179,13 @@ WITH candidates AS MATERIALIZED (
    WHERE first_responded_at IS NULL
      AND sla_first_response_due < ?
      AND escalated_at IS NULL
-     AND status NOT IN ('resolved', 'closed', 'escalated')
+     AND status = 'open'
    ORDER BY sla_first_response_due, id
    LIMIT ?
    FOR UPDATE SKIP LOCKED
 ), updated AS (
   UPDATE tickets AS t
-     SET status = 'escalated', escalated_at = ?, updated_at = ?,
+     SET escalated_at = ?, updated_at = ?,
          priority = CASE t.priority WHEN 'low' THEN 'normal' WHEN 'normal' THEN 'high' ELSE 'urgent' END
     FROM candidates AS c
    WHERE t.id = c.id
@@ -156,7 +219,7 @@ func (r *Repo) TicketNos(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]st
 	return out, nil
 }
 
-// UserTickets 门户「我的工单」：按 updated_at、id 倒序，最多 limit 张；统计只数非内部备注。
+// UserTickets 门户「我的工单」：按 updated_at、id 倒序，最多 limit 张。
 func (r *Repo) UserTickets(ctx context.Context, userID uuid.UUID, limit int) ([]TicketRow, error) {
 	var rows []TicketRow
 	err := r.d.Conn(ctx).Raw(`
@@ -165,7 +228,7 @@ SELECT t.*, coalesce(m.cnt, 0) AS message_count, coalesce(m.last_at, t.created_a
   LEFT JOIN LATERAL (
     SELECT count(*)::int AS cnt, max(created_at) AS last_at
       FROM ticket_messages
-     WHERE ticket_id = t.id AND internal_note = false
+     WHERE ticket_id = t.id
   ) m ON true
  WHERE t.user_id = ?
  ORDER BY t.updated_at DESC, t.id DESC
@@ -179,11 +242,11 @@ SELECT t.*, coalesce(m.cnt, 0) AS message_count, coalesce(m.last_at, t.created_a
 	return rows, nil
 }
 
-// LastPublicAuthorKind 一张工单最后一条非内部备注、非系统消息的作者类型；没有这样的消息 ok 为 false。
+// LastPublicAuthorKind 一张工单最后一条非系统消息的作者类型；没有这样的消息 ok 为 false。
 func (r *Repo) LastPublicAuthorKind(ctx context.Context, ticketID uuid.UUID) (string, bool, error) {
 	var authorKind string
 	res := r.d.Conn(ctx).Raw(
-		"SELECT author_kind FROM ticket_messages WHERE ticket_id = ? AND internal_note = false AND author_kind <> 'system' ORDER BY created_at DESC, id DESC LIMIT 1",
+		"SELECT author_kind FROM ticket_messages WHERE ticket_id = ? AND author_kind <> 'system' ORDER BY created_at DESC, id DESC LIMIT 1",
 		ticketID,
 	).Scan(&authorKind)
 	if res.Error != nil {

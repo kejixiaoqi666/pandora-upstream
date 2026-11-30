@@ -37,3 +37,16 @@ func (s *Service) RemainingValue(ctx context.Context, subscriptionID uuid.UUID, 
 func (s *Service) HasPaidOrder(ctx context.Context, userID uuid.UUID) (bool, error) {
 	return s.repo.HasPaidOrder(ctx, userID)
 }
+
+// PaidUsers 从给定的用户里挑出付过钱的（口径同 HasPaidOrder），防御中心的行为规则用。
+func (s *Service) PaidUsers(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	got, err := s.repo.PaidUsersAmong(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]bool, len(got))
+	for _, id := range got {
+		out[id] = true
+	}
+	return out, nil
+}

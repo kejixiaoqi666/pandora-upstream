@@ -1,7 +1,7 @@
 package handler
 
-// 节点池与套餐绑池接口的 handler 测试：不连库，只测在碰数据库之前就返回的路径
-// （路径参数、请求体、字段校验、端口未装配、条件重认证）与 DTO 形状（对照前端 zod schema）。
+// 权限组与套餐绑池接口的 handler 测试：不连库，只测在碰数据库之前就返回的路径
+// （路径参数、请求体、字段校验、端口未装配）与 DTO 形状（对照前端 zod schema）。
 
 import (
 	"bytes"
@@ -22,34 +22,16 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/route"
 )
 
-// poolReauthStub 记下重认证中间件被调的次数；deny 时按「需要重新验证」中止。
-type poolReauthStub struct {
-	calls int
-	deny  bool
-}
-
-func (s *poolReauthStub) handler() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		s.calls++
-		if s.deny {
-			httpx.Fail(c, errs.New(errs.ReauthRequired))
-			return
-		}
-		c.Next()
-	}
-}
-
 // newPoolEngine 用一个没有数据库的 service 挂好后台路由。
-func newPoolEngine(reauth *poolReauthStub) *gin.Engine {
+func newPoolEngine() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
 	pass := func(c *gin.Context) { c.Next() }
 	kit := route.Kit{
-		RequireAuth:  pass,
-		RecentReauth: reauth.handler(),
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: pass,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	New(service.New(nil, nil, nil, nil)).RegisterAdmin(e.Group("/v1"), kit)
 	return e
@@ -125,7 +107,7 @@ func poolExpectKeys(t *testing.T, got []string, want ...string) {
 }
 
 func TestPoolRoutesRegistered(t *testing.T) {
-	e := newPoolEngine(&poolReauthStub{})
+	e := newPoolEngine()
 	have := map[string]bool{}
 	for _, r := range e.Routes() {
 		have[r.Method+" "+r.Path] = true
@@ -140,59 +122,8 @@ func TestPoolRoutesRegistered(t *testing.T) {
 	}
 }
 
-func TestCreatePoolWithGroupsNeedsReauth(t *testing.T) {
-	stub := &poolReauthStub{deny: true}
-	e := newPoolEngine(stub)
-	w := doPool(e, http.MethodPost, "/v1/node-pools", `{"name":"x","allowed_user_group_ids":[]}`)
-	poolExpectErr(t, w, errs.ReauthRequired, "")
-	if stub.calls != 1 {
-		t.Fatalf("重认证调用 %d 次", stub.calls)
-	}
-}
-
-func TestCreatePoolWithoutGroupsSkipsReauth(t *testing.T) {
-	stub := &poolReauthStub{deny: true}
-	e := newPoolEngine(stub)
-	// 名字为空在 service 开事务前就被拒，走不到数据库
-	w := doPool(e, http.MethodPost, "/v1/node-pools", `{"name":"  "}`)
-	poolExpectErr(t, w, errs.ValidationFailed, "name")
-	if stub.calls != 0 {
-		t.Fatalf("不带名单不该要求重认证，调用了 %d 次", stub.calls)
-	}
-}
-
-func TestUpdatePoolReauthOnlyWithGroups(t *testing.T) {
-	stub := &poolReauthStub{deny: true}
-	e := newPoolEngine(stub)
-	path := "/v1/node-pools/" + uuid.NewString()
-
-	w := doPool(e, http.MethodPost, path, `{"status":"bogus"}`)
-	poolExpectErr(t, w, errs.ValidationFailed, "status")
-	if stub.calls != 0 {
-		t.Fatalf("不带名单不该要求重认证，调用了 %d 次", stub.calls)
-	}
-
-	w = doPool(e, http.MethodPost, path, `{"allowed_user_group_ids":["x"]}`)
-	poolExpectErr(t, w, errs.ReauthRequired, "")
-	if stub.calls != 1 {
-		t.Fatalf("带名单应要求重认证，调用了 %d 次", stub.calls)
-	}
-
-	ok := newPoolEngine(&poolReauthStub{})
-	w = doPool(ok, http.MethodPost, path, `{"allowed_user_group_ids":["not-a-uuid"]}`)
-	poolExpectErr(t, w, errs.ValidationFailed, "allowed_user_group_ids")
-
-	many := make([]string, service.MaxPoolUserGroups+1)
-	for i := range many {
-		many[i] = uuid.NewString()
-	}
-	raw, _ := json.Marshal(map[string]any{"allowed_user_group_ids": many})
-	w = doPool(ok, http.MethodPost, path, string(raw))
-	poolExpectErr(t, w, errs.ValidationFailed, "allowed_user_group_ids")
-}
-
 func TestPoolPathIDNotFound(t *testing.T) {
-	e := newPoolEngine(&poolReauthStub{})
+	e := newPoolEngine()
 	cases := []struct{ method, path, body string }{
 		{http.MethodPost, "/v1/node-pools/abc", `{"name":"x"}`},
 		{http.MethodDelete, "/v1/node-pools/abc", ""},
@@ -205,8 +136,8 @@ func TestPoolPathIDNotFound(t *testing.T) {
 }
 
 func TestPoolRouteNotRegistered(t *testing.T) {
-	e := newPoolEngine(&poolReauthStub{})
-	// POST /plans/:id/pools 已删除（改绑走 catalog 的 PUT /plans/:id/pools）
+	e := newPoolEngine()
+	// POST /plans/:id/pools 已删除（改绑走 catalog 的 PUT /plans/:id 整张表单保存）
 	w := doPool(e, http.MethodPost, "/v1/plans/"+uuid.NewString()+"/pools", `{}`)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("POST /plans/:id/pools 期望 404，得到 %d", w.Code)
@@ -214,7 +145,7 @@ func TestPoolRouteNotRegistered(t *testing.T) {
 }
 
 func TestPoolUnknownFieldRejected(t *testing.T) {
-	e := newPoolEngine(&poolReauthStub{})
+	e := newPoolEngine()
 	w := doPool(e, http.MethodPost, "/v1/node-pools", `{"name":"x","bogus":1}`)
 	poolExpectErr(t, w, errs.BadRequest, "")
 
@@ -240,7 +171,7 @@ func TestPoolUnknownFieldRejected(t *testing.T) {
 }
 
 func TestPoolListAndPlanPoolsNeedPorts(t *testing.T) {
-	e := newPoolEngine(&poolReauthStub{})
+	e := newPoolEngine()
 	poolExpectErr(t, doPool(e, http.MethodGet, "/v1/node-pools", ""), errs.Unavailable, "")
 	poolExpectErr(t, doPool(e, http.MethodGet, "/v1/plans/"+uuid.NewString()+"/pools", ""), errs.Unavailable, "")
 }

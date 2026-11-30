@@ -1,11 +1,11 @@
 // Package render 把一组可下发的线路渲染成客户端订阅（Clash Meta、Clash Premium、Stash、sing-box、URI、
-// Shadowrocket、Loon、Surfboard、SIP008）。
+// Shadowrocket、Loon、Surfboard、Surge、Quantumult X、SIP008）。
 //
 // 纯函数包：不碰数据库、不读配置、不依赖任何模块。输入的协议配置已是内核字段名
 // （由 node 模块按下发给节点的同一张映射表翻译好），这里只管各格式的写法。
 //
 // 同一批节点要变成几种完全不同的东西：Clash 系的 YAML、sing-box 的 JSON、
-// 一串 base64 编码的 URI、Loon 与 Surfboard 的一行一个节点，以及 SIP008 的 JSON。字段名不是猜的 —— Clash 那套按 mihomo
+// 一串 base64 编码的 URI、Loon / Surfboard / Surge / Quantumult X 的一行一个节点，以及 SIP008 的 JSON。字段名不是猜的 —— Clash 那套按 mihomo
 // adapter/outbound 里的 `proxy:` tag 核对过，sing-box 按 option 包核对过。
 // 写错一个字段的后果是用户导入失败，而错误信息出现在他的客户端里，我们看不到。
 //
@@ -46,6 +46,10 @@ const (
 	FormatSurfboard Format = "surfboard"
 	// FormatSIP008 是 Shadowsocks 的 SIP008 JSON 订阅，只含 Shadowsocks 节点（sip008.go）。
 	FormatSIP008 Format = "sip008"
+	// FormatSurge 是 Surge 的整份配置，带 #!MANAGED-CONFIG 托管头（surge.go）。
+	FormatSurge Format = "surge"
+	// FormatQuantumultX 是 Quantumult X 的节点订阅：一行一个节点，只含节点不含分流配置（quantumultx.go）。
+	FormatQuantumultX Format = "quantumultx"
 )
 
 // Node 是一条可下发的线路。Type 是规范化后的协议名，Config 是内核字段名的协议配置（只读，渲染不改它）。
@@ -58,6 +62,14 @@ type Node struct {
 	TrafficRate float64
 	// ECHConfigList 是节点当前 ECH 密钥的公开 ECHConfigList（原始字节）；nil 表示没开 ECH 或协议不适用。共享，只读。
 	ECHConfigList []byte
+	// Tags 是节点标签：只给 filter 参数精确匹配用（与 Xboard 客户端订阅的 filter 同口径），不写进任何订阅格式
+	Tags []string
+	// CountryCode 是节点落地的国家代码（后台节点属性，如 "HK"、"JP"）；只用于 Claude 与 Antigravity 组排除香港，不写进任何订阅格式
+	CountryCode string
+	// ChainGroup / ChainCode 标记入口链式组的成员线路（chain.go）：ChainCode > 0 时这条线路的凭据由
+	// （用户 UUID、组 ID、编号）派生，不再直接用用户 UUID；其余线路两项为零值
+	ChainGroup string
+	ChainCode  int
 	// info 为真是渲染时插入的订阅信息节点（剩余流量、到期等，见 request.go），不进自动选择类的组
 	info bool
 }
@@ -87,7 +99,7 @@ type Options struct {
 // 判断错的代价不对称：给 Clash 用户一份 base64，它还能当订阅链接
 // 直接导入；给一个只吃 base64 的客户端一份 YAML，它直接报错。
 // 所以只有明确认识的 UA 才映射到专有格式，其余全部回落到
-// URI —— 那是兼容面最宽的一种。Surge、Quantumult X 不做专有格式（产品 10-07 定），照旧给 URI。
+// URI —— 那是兼容面最宽的一种。
 //
 // # 顺序有讲究
 //
@@ -121,6 +133,10 @@ func DetectFormat(ua, explicit string) Format {
 		return FormatLoon
 	case "surfboard":
 		return FormatSurfboard
+	case "surge":
+		return FormatSurge
+	case "quantumultx", "quantumult", "quantumult-x", "quantumult x", "quantumult%20x", "quanx", "qx":
+		return FormatQuantumultX
 	case "sip008", "shadowsocks":
 		return FormatSIP008
 	case "uri", "base64", "v2ray", "v2rayn", "v2rayng", "general":
@@ -143,6 +159,11 @@ func DetectFormat(ua, explicit string) Format {
 		return FormatLoon
 	case strings.Contains(l, "surfboard"):
 		return FormatSurfboard
+	case strings.Contains(l, "surge"):
+		return FormatSurge
+	// Quantumult X 的 UA 是 Quantumult%20X/<版本>（空格没解码），只认前半截。
+	case strings.Contains(l, "quantumult"):
+		return FormatQuantumultX
 	case strings.Contains(l, "stash"):
 		return FormatStash
 	// shadowsocks 官方客户端（Android / Windows）认 SIP008；ShadowsocksX-NG 与 SSR 系
@@ -153,8 +174,7 @@ func DetectFormat(ua, explicit string) Format {
 
 	// 只认 URI/base64 的一批。放在 clash 分支之前：其中几个的 UA
 	// 里也带 clash 字样，被通配截走就会拿到一份用不了的 YAML。
-	case strings.Contains(l, "quantumult"), strings.Contains(l, "surge"),
-		strings.Contains(l, "v2rayn"), strings.Contains(l, "v2rayng"),
+	case strings.Contains(l, "v2rayn"), strings.Contains(l, "v2rayng"),
 		strings.Contains(l, "v2rayu"), strings.Contains(l, "qv2ray"),
 		strings.Contains(l, "nekobox"), strings.Contains(l, "nekoray"),
 		strings.Contains(l, "matsuri"), strings.Contains(l, "sagernet"),
@@ -165,7 +185,7 @@ func DetectFormat(ua, explicit string) Format {
 	// Clash 内核系。
 	case strings.Contains(l, "clash"), strings.Contains(l, "mihomo"),
 		strings.Contains(l, "meta"), strings.Contains(l, "flclash"),
-		strings.Contains(l, "nyanpasu"):
+		strings.Contains(l, "nyanpasu"), strings.Contains(l, "nextin"):
 		return clashFlavor(l)
 
 	default:
@@ -182,7 +202,7 @@ func DetectFormat(ua, explicit string) Format {
 func clashFlavor(lowerUA string) Format {
 	for _, marker := range []string{
 		"meta", "mihomo", "verge", "flclash", "nyanpasu", "openclash",
-		"koala", "clashmi",
+		"koala", "clashmi", "nextin",
 	} {
 		if strings.Contains(lowerUA, marker) {
 			return FormatClash
@@ -245,6 +265,10 @@ func RenderRequest(r Request) ([]byte, string, int) {
 		return renderLoon(rc)
 	case FormatSurfboard:
 		return renderSurfboard(rc)
+	case FormatSurge:
+		return renderSurge(rc)
+	case FormatQuantumultX:
+		return renderQuantumultX(rc)
 	case FormatSIP008:
 		return renderSIP008(rc)
 	case FormatShadowrocket:
@@ -256,7 +280,7 @@ func RenderRequest(r Request) ([]byte, string, int) {
 
 // uniqueNodeNames 让 Clash 的代理名与 sing-box 的出站 tag 不重名、不撞保留名。
 // 传入顺序是确定的，所以加的后缀每次都一样。
-func uniqueNodeNames(nodes []Node) []Node {
+func uniqueNodeNames(nodes []Node, extraReserved ...string) []Node {
 	out := append([]Node(nil), nodes...)
 	baseNames := make([]string, len(out))
 	counts := make(map[string]int, len(out))
@@ -272,6 +296,9 @@ func uniqueNodeNames(nodes []Node) []Node {
 		"direct": true, "block": true, "自动选择": true, "节点选择": true,
 		// Clash 的内置策略名：节点叫这个会和组里的 DIRECT / REJECT 撞名
 		"DIRECT": true, "REJECT": true,
+	}
+	for _, name := range extraReserved {
+		reserved[name] = true
 	}
 	used := make(map[string]bool, len(out)+len(reserved))
 	for name := range reserved {

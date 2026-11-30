@@ -24,7 +24,7 @@ const defaultFingerprint = "chrome"
 
 // streamOpts 是 vless / vmess / trojan 共用的传输与安全层参数。
 type streamOpts struct {
-	// Network 是规范化后的传输：tcp、ws、httpupgrade、grpc、xhttp、xhttp-h3、mkcp。
+	// Network 是规范化后的传输：tcp、ws、httpupgrade、grpc、h2、xhttp、xhttp-h3、mkcp。
 	Network string
 	// Reality 为真时走 REALITY；TLS 为真时走普通 TLS。两者互斥。
 	Reality bool
@@ -33,6 +33,8 @@ type streamOpts struct {
 	// 空则客户端用服务器地址）。
 	SNI      string
 	Insecure bool
+	// CertPin 见 tlsHints
+	CertPin string
 	// Fingerprint 是 uTLS 指纹：后台配的 utls，没配时 REALITY 与普通 TLS 都用 chrome。
 	Fingerprint string
 	PublicKey   string
@@ -80,7 +82,8 @@ func parseStream(n Node, uuid string) streamOpts {
 		}
 	} else if o.TLS {
 		o.SNI = strings.TrimSpace(cfgStr(cfg, "server_name", ""))
-		o.Insecure = cfgBool(cfg, "allow_insecure")
+		o.CertPin = selfCertPin(cfg)
+		o.Insecure = cfgBool(cfg, "allow_insecure") || o.CertPin != ""
 		if o.Fingerprint == "" {
 			o.Fingerprint = defaultFingerprint
 		}
@@ -94,6 +97,12 @@ func parseStream(n Node, uuid string) streamOpts {
 	case "ws", "httpupgrade":
 		o.Path = firstNonEmptyStr(cfgStr(cfg, "ws_path", ""), cfgStr(cfg, "path", ""), "/")
 		o.Host = host
+	case "h2":
+		o.Path = firstNonEmptyStr(cfgStr(cfg, "path", ""), "/")
+		o.Host = host
+		if !o.TLS && !o.Reality {
+			o.Unsupported = "h2 传输没有加密承载：Xray、sing-box、mihomo 的 h2 出站都要求 TLS 或 REALITY"
+		}
 	case "xhttp", "xhttp-h3":
 		o.Path = firstNonEmptyStr(cfgStr(cfg, "path", ""), "/")
 		o.Host = host
@@ -197,6 +206,17 @@ func pickForUser(values []string, uuid string, n Node, purpose string) string {
 type tlsHints struct {
 	SNI      string
 	Insecure bool
+	// CertPin 是自签证书的指纹（小写 hex，cert_mode=self 时面板下发）；非空时 Insecure 也为真，
+	// 能钉扎的客户端（mihomo）按指纹校验，不能钉扎的退回跳过校验
+	CertPin string
+}
+
+// selfCertPin 返回自签证书的指纹：cert_mode 是 self 且面板下发了 cert_fingerprint 才有值。
+func selfCertPin(cfg map[string]any) string {
+	if !strings.EqualFold(cfgStr(cfg, "cert_mode", ""), "self") {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(cfgStr(cfg, "cert_fingerprint", "")))
 }
 
 // anyTLSFingerprint 是 AnyTLS 的 uTLS 指纹：后台配的 utls（内核名 fingerprint），
@@ -208,7 +228,8 @@ func anyTLSFingerprint(cfg map[string]any) string {
 func parseTLSHints(cfg map[string]any) tlsHints {
 	return tlsHints{
 		SNI:      strings.TrimSpace(cfgStr(cfg, "server_name", "")),
-		Insecure: cfgBool(cfg, "allow_insecure"),
+		Insecure: cfgBool(cfg, "allow_insecure") || selfCertPin(cfg) != "",
+		CertPin:  selfCertPin(cfg),
 	}
 }
 
@@ -234,6 +255,18 @@ func shadowTLSHandshakeServer(cfg map[string]any) string {
 	}
 	return server
 }
+
+// isAnyTLSReality 报告 AnyTLS 节点走的是 REALITY（security=reality）而不是证书 TLS。
+func isAnyTLSReality(cfg map[string]any) bool {
+	return strings.EqualFold(strings.TrimSpace(cfgStr(cfg, "security", "")), "reality")
+}
+
+// AnyTLS + REALITY 的客户端支持：只有 sing-box 的 tls.reality 能表达。
+const (
+	// 官方 mihomo v1.19.32 实测：anytls 出站不认 reality-opts，照常验证书，握手失败。
+	anyTLSRealityMihomo = "mihomo 的 anytls 出站不支持 REALITY（v1.19.32 实测）"
+	anyTLSRealityOthers = "AnyTLS REALITY 只有 sing-box 能表达，该格式没有对应写法"
+)
 
 // anyTLSHasCertificate：节点端没有证书时以明文起 AnyTLS，而所有客户端都强制 TLS。
 // 有证书 = 手填了 cert_path，或证书来源是自动申请（cert_mode=acme，节点端向 Let's Encrypt 申请，

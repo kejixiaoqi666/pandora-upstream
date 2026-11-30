@@ -1,14 +1,16 @@
 import { useState } from 'react'
-import { formatDateTime, relativeTime } from '../../../core/format'
+import { formatDateTime, formatCount, relativeTime } from '../../../core/format'
 import { href, navigate } from '../../../core/router'
 import { Button, Empty, QueryView, Table, Tag } from '../../../ui'
-import { Callout, KvList, KvRow, SectionTitle } from '../../kit'
+import { Callout, IpLink, KvList, KvRow, SectionTitle } from '../../kit'
 import { TERM_HINT } from '../security/logic'
-import { networkLabel } from '../security/trace'
+import { clientFamilyLabel, fetchResultLabel, networkLabel } from '../security/trace'
 import { useUserProfile, type UserDetail } from './api'
+import { RequestNumber } from '../security/RequestNumber'
+import { defenseAsnText, defenseBandTone, defenseEvidenceTitle, defenseKindText, defenseKindTone, defenseLevelTone, defenseRiskText, defenseRuleText } from './defense'
 import css from './Detail.module.css'
 import { recentIps } from './detail'
-import { LOGIN_IPS_WARN, loginIps7d, PROFILE_RISK_VIEW } from './model'
+import { defenseSummary, LOGIN_IPS_WARN, loginIps7d, PROFILE_RISK_VIEW } from './model'
 
 export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
   const q = useUserProfile(d.id)
@@ -25,7 +27,7 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
             <section>
               <SectionTitle
                 action={
-                  <a className={css.link} href={href('/security/audit', { q: d.id })}>
+                  <a className={css.link} href={href('/security/logs/audit', { q: d.id })}>
                     看审计记录 →
                   </a>
                 }
@@ -41,6 +43,12 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                 </KvRow>
                 <KvRow label="注册 IP">
                   <span className={css.mono}>{p.registered_ip || '无记录'}</span>
+                  {p.registered_geo && <span className={css.muted}> {p.registered_geo}</span>}{' '}
+                  {p.registered_overseas && (
+                    <Tag tone="warn" title="注册 IP 在境外。用户开着 VPN 注册很常见，所以只是观察线索，不改风险等级；结合共用 IP、拉取来源数一起判断。">
+                      境外注册
+                    </Tag>
+                  )}
                 </KvRow>
                 <KvRow label="近 7 天用过的 IP">
                   <span className={ipWarn ? css.warn : undefined}>{ipCount} 个</span>
@@ -57,7 +65,7 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                         ))}
                       </span>
                       <span className={css.muted}>
-                        近 90 天里这些账号和他用过同一个出口 IP，可能是一家人、同一公司，也可能是共享或批量注册；在「安全与运维 › 风控」统一处置。
+                        近 90 天里这些账号和他用过同一个出口 IP，可能是一家人、同一公司，也可能是共享或批量注册；在「安全 › 风险与案件 › 风控」统一处置。
                       </span>
                     </span>
                   ) : (
@@ -73,7 +81,7 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
               <SectionTitle
                 hint="登录、改密码、下单等本人操作 · 按最近一次出现排序"
                 action={
-                  <a className={css.link} href={href('/security/access', { view: 'login', user: d.id })}>
+                  <a className={css.link} href={href('/security/logs/access', { view: 'login', user: d.id })}>
                     看登录记录 →
                   </a>
                 }
@@ -87,7 +95,7 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                 rowKey={(r) => r.ip}
                 empty={<Empty bare title="还没有登录记录" description="用户登录后，这里会列出出口 IP。" />}
                 columns={[
-                  { key: 'ip', header: 'IP', mono: true, render: (r) => r.ip },
+                  { key: 'ip', header: 'IP', mono: true, render: (r) => <IpLink ip={r.ip} /> },
                   {
                     key: 'geo',
                     header: '归属地',
@@ -110,6 +118,100 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                       ) : (
                         r.accounts
                       ),
+                  },
+                ]}
+              />
+            </section>
+
+            <section>
+              <SectionTitle
+                hint="最近 30 天 · 按被封与风险排序"
+                action={
+                  <a className={css.link} href={href('/security/protect/node')}>
+                    去节点防御 →
+                  </a>
+                }
+              >
+                节点防御
+              </SectionTitle>
+              {p.defense.sources.length > 0 && (
+                <div className={css.defenseHead}>
+                  <Tag tone={defenseBandTone(p.defense.worst)}>{defenseSummary(p.defense)}</Tag>
+                  <span className={css.muted}>
+                    分数越高越像机器；认证成功过会拉低分数。封禁由节点在本地执行，解封按到期时间自动解除，也可在「节点防御 › 拦截规则」里撤销。
+                  </span>
+                </div>
+              )}
+              <Table
+                boxed
+                label="节点防御"
+                rows={p.defense.sources}
+                rowKey={(r) => r.source}
+                empty={
+                  <Empty
+                    bare
+                    title="这些 IP 在节点上没有防御记录"
+                    description="用户还没连过节点，或者连上后一直正常使用（认证成功的连接不算探测）。连过之后这里会显示节点判定的网络归类、风险分与封禁状态。"
+                  />
+                }
+                columns={[
+                  {
+                    key: 'source',
+                    header: '来源',
+                    mono: true,
+                    render: (r) => (
+                      <span className={css.sourceCell}>
+                        <span>{r.source}</span>
+                        <span className={css.mobileTags}>
+                          <Tag tone={defenseKindTone(r.kind)}>{defenseKindText(r.kind, r.domestic)}</Tag>
+                          {/* 窄屏省掉「风险」两个字：来源格就那么宽，宁可一行放下 */}
+                          {r.band !== '' && <Tag tone={defenseBandTone(r.band)}>{defenseRiskText(r)}</Tag>}
+                        </span>
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'kind',
+                    header: '网络',
+                    hideOnMobile: true,
+                    render: (r) => (
+                      <span className={css.net} title={defenseAsnText(r)}>
+                        <Tag tone={defenseKindTone(r.kind)}>{defenseKindText(r.kind, r.domestic)}</Tag>
+                        <span className={css.netAsn}>{defenseAsnText(r)}</span>
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'risk',
+                    header: '风险',
+                    hideOnMobile: true,
+                    render: (r) =>
+                      r.band === '' ? (
+                        <span className={css.muted}>没有画像</span>
+                      ) : (
+                        <span title={defenseEvidenceTitle(r)}>
+                          <Tag tone={defenseBandTone(r.band)}>{defenseRiskText(r)}</Tag>
+                        </span>
+                      ),
+                  },
+                  {
+                    key: 'rule',
+                    header: '处置',
+                    render: (r) =>
+                      r.blocked ? (
+                        <Tag tone={defenseLevelTone(r.level)}>{defenseRuleText(r, now)}</Tag>
+                      ) : (
+                        <span className={css.muted}>未封禁</span>
+                      ),
+                  },
+                  { key: 'events', header: '事件', align: 'right', mono: true, hideOnMobile: true, render: (r) => formatCount(r.events) },
+                  {
+                    key: 'last',
+                    header: '最近',
+                    align: 'right',
+                    render: (r) => (
+                      <span className={css.muted}>{r.last_seen ? <span className={css.nowrap}>{relativeTime(r.last_seen, now)}</span> : '—'}</span>
+                    ),
                   },
                 ]}
               />
@@ -140,16 +242,27 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
                     render: (r) => {
                       if (!r.ip) return '—'
                       const shown = showFetchIp ? r.ip : maskIp(r.ip)
-                      return shown || '—'
+                      return showFetchIp ? <IpLink ip={r.ip}>{shown}</IpLink> : shown || '—'
                     },
                   },
                   {
                     key: 'family',
                     header: '客户端',
                     hideOnMobile: true,
-                    render: (r) => <span title={r.ua}>{r.family}</span>,
+                    render: (r) => <FetchClient family={r.family} ua={r.ua} />,
                   },
-                  { key: 'result', header: '结果', render: (r) => fetchResultLabel(r.result) },
+                  {
+                    key: 'request',
+                    header: '请求关联',
+                    width: '132px',
+                    hideOnMobile: true,
+                    render: (r) => <RequestNumber id={r.request_id} />,
+                  },
+                  {
+                    key: 'result',
+                    header: '结果',
+                    render: (r) => <><span>{fetchResultLabel(r.result)}</span><div className="m-only"><FetchClient family={r.family} ua={r.ua} /><RequestNumber id={r.request_id} /></div></>,
+                  },
                   {
                     key: 'at',
                     header: '时间',
@@ -161,14 +274,26 @@ export function RiskTab({ d, now }: { d: UserDetail; now: Date }) {
             </section>
 
             {!shared && (
-              <Callout action={<Button size="sm" variant="link" onClick={() => navigate('/security/risk')}>去风控</Button>}>
-                这个用户的出口 IP 没有和其他账号共用。共用情况在「安全与运维 › 风控」里按 IP 汇总。
+              <Callout action={<Button size="sm" variant="link" onClick={() => navigate('/security/todo/risk')}>去风控</Button>}>
+                这个用户的出口 IP 没有和其他账号共用。共用情况在「安全 › 待处理 › 风控」里按 IP 汇总。
               </Callout>
             )}
           </>
         )
       }}
     </QueryView>
+  )
+}
+
+/** 订阅拉取的客户端：客户端系列写在上面，完整 User-Agent 写在下面（过长折行，悬停可看全文）。 */
+function FetchClient({ family, ua }: { family: string; ua: string }) {
+  const label = clientFamilyLabel(family) || '—'
+  if (!ua) return <>{label}</>
+  return (
+    <>
+      <div>{label}</div>
+      <div className={`${css.muted} ${css.uaText}`} title={ua}>{ua}</div>
+    </>
   )
 }
 
@@ -186,21 +311,4 @@ function maskIp(ip: string): string {
     if (parts.length >= 2) return `${parts[0]}:${parts[1]}:*`
   }
   return '*'
-}
-
-function fetchResultLabel(result: string): string {
-  switch (result) {
-    case 'ok':
-      return '成功'
-    case 'expired':
-      return '已过期提示'
-    case 'rate_limited':
-      return '被限流'
-    case 'error':
-      return '失败'
-    case 'not_found':
-      return '链接无效'
-    default:
-      return result
-  }
 }

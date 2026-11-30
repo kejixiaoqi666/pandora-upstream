@@ -55,6 +55,9 @@ const KIND_ICON: Record<OrderRow['kind'], IconName> = {
   upgrade: 'swap',
   stack: 'plus',
   traffic_reset: 'reset',
+  // 用户端还没有页面的两种订单，按「其他」画通用的订单图标
+  boost: 'orders',
+  node: 'orders',
 }
 
 function OrderList({

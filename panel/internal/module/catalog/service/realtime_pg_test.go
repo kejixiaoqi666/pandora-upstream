@@ -89,26 +89,6 @@ func TestRealtimeCatalogUpdatePricesAndPools(t *testing.T) {
 	})
 }
 
-func TestRealtimeCatalogArchivePlan(t *testing.T) {
-	e, ctx := newEnvCommitted(t)
-	pub, spy := newRTSpy(t, realtime.ChannelPublic(), realtime.ChannelAdmin())
-	e.svc.UseRealtime(pub)
-
-	ctx, _ = seedAdmin(t, ctx, e)
-	p := publishedPlan(t, ctx, e, publishedPlanOpts{})
-
-	expectCreatedAndPublished(t, spy, p.ID)
-
-	_, err := e.svc.ArchivePlan(ctx, p.ID, p.RowVersion)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	spy.expect(t, realtime.ChannelPublic(), realtime.TopicPlans, map[string]any{
-		"table": rtTablePlans, "op": realtime.OpUpdate, "id": p.ID.String(),
-	})
-}
-
 func TestRealtimeCatalogUncommittedDoesNotPublish(t *testing.T) {
 	e, ctx := newEnv(t)
 	pub, spy := newRTSpy(t, realtime.ChannelPublic(), realtime.ChannelAdmin())

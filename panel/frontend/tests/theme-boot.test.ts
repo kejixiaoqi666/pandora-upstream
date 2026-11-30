@@ -143,6 +143,54 @@ describe('theme-boot.js portal home', () => {
   })
 })
 
+describe('theme-boot.js early refresh', () => {
+  // 只跑脚本、记下发了什么：fetch 与 navigator.locks 都是替身
+  function boot(app: 'portal' | 'admin', opts: { hint?: string | null; hash?: string; locks?: boolean; fetch?: boolean } = {}) {
+    const calls: { url: string; init: RequestInit }[] = []
+    const lockNames: string[] = []
+    const response = Promise.resolve('RESPONSE')
+    const win: Record<string, unknown> = {
+      localStorage: { getItem: (k: string) => (k === sessionHintKey(app) ? (opts.hint === undefined ? '1' : opts.hint) : null) },
+      location: { hash: opts.hash ?? '', search: '' },
+      navigator: opts.locks === false ? {} : { locks: { request: (name: string, cb: () => unknown) => (lockNames.push(name), Promise.resolve(cb())) } },
+    }
+    if (opts.fetch !== false) win.fetch = (url: string, init: RequestInit) => (calls.push({ url, init }), response)
+    runInNewContext(source, {
+      window: win,
+      Object,
+      document: { documentElement: { setAttribute: () => undefined, getAttribute: (k: string) => (k === 'data-app' ? app : null), style: { setProperty: () => undefined } } },
+    })
+    return { calls, lockNames, pending: win.__pandoraBootRefresh }
+  }
+
+  it.each(['portal', 'admin'] as const)('%s with the session hint posts v1/auth/refresh under the same lock as api.ts', async (app) => {
+    const { calls, lockNames, pending } = boot(app)
+    expect(calls).toEqual([
+      { url: 'v1/auth/refresh', init: { method: 'POST', headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' } },
+    ])
+    expect(lockNames).toEqual([`pandora-${app}-refresh`])
+    await expect(pending).resolves.toBe('RESPONSE')
+  })
+
+  it('sends without navigator.locks too', () => {
+    expect(boot('portal', { locks: false }).calls).toHaveLength(1)
+  })
+
+  it.each([null, 'x'])('does nothing without a real session hint (%j): anonymous visitors spend no refresh quota', (hint) => {
+    const { calls, pending } = boot('portal', { hint })
+    expect(calls).toEqual([])
+    expect(pending).toBeUndefined()
+  })
+
+  it.each(['#/quick-login/abc', '#/mail-login/abc?x=1'])('does nothing when the address carries a login token (%s)', (hash) => {
+    expect(boot('portal', { hash }).calls).toEqual([])
+  })
+
+  it('does nothing without fetch', () => {
+    expect(boot('portal', { fetch: false }).pending).toBeUndefined()
+  })
+})
+
 describe('vite config', () => {
   const config = viteConfig as (env: ConfigEnv) => UserConfig
 

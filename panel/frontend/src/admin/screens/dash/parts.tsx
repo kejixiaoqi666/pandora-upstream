@@ -1,6 +1,7 @@
 import { ArrowRight01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ReactNode } from 'react'
+import { errorRef } from '../../../core/error-ref'
 import { href } from '../../../core/router'
 import { Button, Skeleton } from '../../../ui'
 import { type Target, targetPath } from './model'
@@ -64,7 +65,9 @@ export function CardEmpty({ title, text, link }: { title: string; text: string; 
 
 /** 卡片内的失败：说明哪块没取到 + 服务端文案 + 重试；其它卡片不受影响（DASH-01 局部失败） */
 export function CardError({ what, error, onRetry }: { what: string; error: unknown; onRetry: () => void }) {
-  const message = error instanceof Error ? error.message : '未知错误'
+  // 读取失败有排障编号就带上（与 ui/QueryView 同口径，不分 4xx / 5xx）
+  const ref = errorRef(error)
+  const message = `${error instanceof Error ? error.message : '未知错误'}${ref ? `（排障编号 ${ref}）` : ''}`
   return (
     <div className={css.error} role="alert">
       <span>

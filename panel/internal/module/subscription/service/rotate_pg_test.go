@@ -176,10 +176,11 @@ func TestAdminRotate(t *testing.T) {
 func TestAdminRotateValidation(t *testing.T) {
 	de, ctx, user, sub := rotateSetup(t)
 	admin := newUser(t, de.env, ctx)
-	_, err := de.svc.AdminRotate(adminCtx(ctx, admin), sub.ID, "太短")
+	// 原因选填（11-10 起）：只拦超过 200 字
+	_, err := de.svc.AdminRotate(adminCtx(ctx, admin), sub.ID, strings.Repeat("长", 201))
 	var e *errs.Error
 	if !errors.As(err, &e) || e.Code != errs.ValidationFailed {
-		t.Fatalf("原因太短: %v", err)
+		t.Fatalf("原因超长: %v", err)
 	}
 	_, err = de.svc.AdminRotate(userCtx(ctx, user), sub.ID, "用户说链接泄露了")
 	if !errors.As(err, &e) || e.Code != errs.Forbidden {

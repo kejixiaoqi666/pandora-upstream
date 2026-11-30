@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 )
 
 func TestReportNodeCountsAndOfflinePG(t *testing.T) {
@@ -199,11 +201,11 @@ func TestTrafficReadsPG(t *testing.T) {
 		t.Fatalf("节点流量: up=%d down=%d hours=%d cells=%d", nt.Upload, nt.Download, nt.ActiveHours, nt.Cells)
 	}
 
-	bySub, err := e.svc.TrafficBySubscription(ctx, from, to)
+	bySub, err := e.usage.TrafficBySubscription(ctx, from, to)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var st *SubscriptionTraffic
+	var st *usagesvc.SubscriptionTraffic
 	for i := range bySub {
 		if bySub[i].SubscriptionID == subA {
 			st = &bySub[i]
@@ -219,7 +221,7 @@ func TestTrafficReadsPG(t *testing.T) {
 		t.Fatalf("订阅 A: up=%d down=%d cells=%d", st.Upload, st.Download, st.Cells)
 	}
 
-	q, err := e.svc.TrafficQuality(ctx, from, to)
+	q, err := e.usage.TrafficQuality(ctx, from, to)
 	if err != nil {
 		t.Fatal(err)
 	}

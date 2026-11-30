@@ -7,7 +7,8 @@ import { ordersPageSchema } from '../common/orders'
 // 读形状（module/support 的 service.Ticket）。三个列表 Go 端都以空切片初始化，不收 null。
 // 修订 R60 的 closed_reason / related_order 在 Go 里是无 omitempty 的指针：恒在，未关闭 / 无关联为 null
 // ---------------------------------------------------------------------------
-const TICKET_STATUSES = ['open', 'pending_user', 'pending_agent', 'escalated', 'resolved', 'closed'] as const
+// 状态只有未解决 / 已解决两个；关闭、撤回、自动解决都是 resolved，原因看 closed_reason
+const TICKET_STATUSES = ['open', 'resolved'] as const
 
 const ticketBase = {
   id: z.string(),
@@ -33,8 +34,13 @@ const ticketMessageSchema = z.object({
   author_kind: z.enum(['user', 'agent', 'system']),
   // 非 user 恒为 null（客服真实姓名不给用户，D-F-2 已决）；user 是自己的 display_name，也可能为 null
   author_name: z.string().nullable(),
+  // 被撤回的消息正文为空
   body: z.string(),
+  edited: z.boolean(),
+  withdrawn: z.boolean(),
   created_at: z.string(),
+  // 图片附件只有元数据（support 的 attachmentDTO），Go 里恒在，没有图为空数组；这里只用到张数
+  attachments: z.array(z.object({ id: z.string() })),
 })
 export type TicketMessage = z.output<typeof ticketMessageSchema>
 

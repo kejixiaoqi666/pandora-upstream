@@ -14,11 +14,15 @@ type errorBody struct {
 	Error errorEnvelope `json:"error"`
 }
 
+// errorEnvelope 的形状只增不改（前端 core/api.ts 的 envelopeSchema 同步）：
+// retryable 恒有，表示原样重发可能成功；retry_after 是建议等待的秒数，与 Retry-After 头同值，没有就不带。
 type errorEnvelope struct {
-	Code      errs.Code         `json:"code"`
-	Message   string            `json:"message"`
-	Fields    map[string]string `json:"fields,omitempty"`
-	RequestID string            `json:"request_id,omitempty"`
+	Code       errs.Code         `json:"code"`
+	Message    string            `json:"message"`
+	Fields     map[string]string `json:"fields,omitempty"`
+	RequestID  string            `json:"request_id,omitempty"`
+	Retryable  bool              `json:"retryable"`
+	RetryAfter int               `json:"retry_after,omitempty"`
 }
 
 func writeError(c *gin.Context, e *errs.Error) {
@@ -28,9 +32,10 @@ func writeError(c *gin.Context, e *errs.Error) {
 	id := reqid.From(c.Request.Context())
 	body := errorBody{
 		Error: errorEnvelope{
-			Code:    e.Code,
-			Message: e.Message,
-			Fields:  e.Fields,
+			Code:      e.Code,
+			Message:   e.Message,
+			Fields:    e.Fields,
+			Retryable: e.Retryable(),
 		},
 	}
 	if id != "" {
@@ -38,6 +43,7 @@ func writeError(c *gin.Context, e *errs.Error) {
 	}
 	if e.RetryAfterSeconds > 0 {
 		c.Header("Retry-After", strconv.Itoa(e.RetryAfterSeconds))
+		body.Error.RetryAfter = e.RetryAfterSeconds
 	}
 	c.Header("Content-Type", "application/json; charset=utf-8")
 	c.JSON(e.Status(), body)

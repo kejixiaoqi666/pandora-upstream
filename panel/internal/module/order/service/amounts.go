@@ -120,13 +120,16 @@ func checkExpect(exp *Expect, total decimal.Decimal, b BalancePlan, now time.Tim
 	return nil
 }
 
-// newOrderNo 生成门户订单号：AO + UTC 日期 + "-" + 8 位随机字符。
+// orderNoZone 是订单号里日期时间用的时区：产品只收人民币，按北京时间写，和支付渠道后台、用户看到的时间对得上。
+var orderNoZone = time.FixedZone("CST", 8*3600)
+
+// newOrderNo 生成门户订单号：AO + 北京时间 年月日时分秒（便于按时间找单）+ "-" + 8 位随机字符。
 func newOrderNo(now time.Time) (string, error) {
 	suffix, err := randomOrderSuffix(8)
 	if err != nil {
 		return "", err
 	}
-	return "AO" + now.UTC().Format("20060102") + "-" + suffix, nil
+	return "AO" + now.In(orderNoZone).Format("20060102150405") + "-" + suffix, nil
 }
 
 // randomOrderSuffix 从 orderNoAlphabet 均匀抽取 n 个字符（拒绝采样，无取模偏差）。

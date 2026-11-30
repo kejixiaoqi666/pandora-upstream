@@ -28,11 +28,16 @@ import (
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
 // FeatureUsersDelta 是「能收名单增量」的能力名（Hello.features / Welcome.features）。
 const FeatureUsersDelta = "users_delta"
+
+// FeatureUpgradeV1 是「能收 Command.upgrade」的能力名（Hello.features / Welcome.features）。
+// pdnd 只在 buildSerial > 0 且 root 侧助手已安装时声明。升级任务本身在 fleet 模块。
+const FeatureUpgradeV1 = "upgrade_v1"
 
 // UsersChunkSize 是 UsersFull 每块的人数。一人编码后最多约 60 字节，500 人一块不到 32 KB：
 // gRPC 的发送缓冲按档取（256 B、4 KB、16 KB、32 KB、1 MB），32 KB 到 1 MB 之间的消息一律占一块 1 MB 的缓冲，
@@ -44,7 +49,8 @@ const UsersChunkSize = 500
 const UsersDeltaMax = 5000
 
 // panelFeatures 是面板支持的可选能力。
-var panelFeatures = []string{FeatureUsersDelta, FeatureUpgradeV1}
+var panelFeatures = []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureDefenseV1, FeatureHy2Hop,
+	FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia}
 
 // 会话结束的原因（传输层译成 gRPC 状态码）。
 var (
@@ -54,6 +60,8 @@ var (
 	ErrSessionTombstoned = errors.New("node: 接入身份已吊销或服务器已删除")
 	// ErrSessionOverflow：发送队列满了，断流让节点重连后重新对齐（codes.ResourceExhausted）。
 	ErrSessionOverflow = errors.New("node: 会话发送队列已满")
+	// ErrSessionRenegotiate：面板要这条流重连、重新协商可选能力（访问留证开关切换后），已发 reconnect（codes.Unavailable）。
+	ErrSessionRenegotiate = errors.New("node: 面板要求重连以重新协商")
 	// ErrSessionShutdown：面板正在停止，已发 reconnect（codes.Unavailable）。
 	ErrSessionShutdown = errors.New("node: 面板正在停止")
 	// ErrSessionPeerGone：节点断开或流的 ctx 结束。
@@ -67,13 +75,13 @@ type SessionBackend interface {
 	ServerConfigs(ctx context.Context, serverIDs []uuid.UUID) (map[uuid.UUID][]NodeConfigDoc, error)
 	IngestTraffic(ctx context.Context, serverID uuid.UUID, r TrafficReport, m RosterMembership) error
 	IngestOnline(ctx context.Context, serverID uuid.UUID, entries []OnlineEntry, m RosterMembership) error
-	RecordMetrics(ctx context.Context, serverID uuid.UUID, m HostMetrics, at time.Time) error
 	RenewCertificate(ctx context.Context, serverID uuid.UUID, certSerial *big.Int, csrDER []byte) (chainPEM, caPEM []byte, err error)
 	RecordHello(ctx context.Context, serverID uuid.UUID, h Hello, at time.Time) error
-	RecordHeartbeat(ctx context.Context, serverID uuid.UUID, nodes []NodeRuntime, at time.Time) error
+	// RecordHeartbeat 记一拍心跳；m 是这一拍带的机器指标，没带为 nil
+	RecordHeartbeat(ctx context.Context, serverID uuid.UUID, nodes []NodeRuntime, m *HostMetrics, at time.Time) error
 	RecordConfigAck(ctx context.Context, serverID uuid.UUID, ack ConfigAck, at time.Time) error
 	// RecordUpgradeReport 按节点回报对账升级任务（upgrades.go）
-	RecordUpgradeReport(ctx context.Context, serverID uuid.UUID, r UpgradeReport, at time.Time) error
+	RecordUpgradeReport(ctx context.Context, serverID uuid.UUID, r fleetsvc.UpgradeReport, at time.Time) error
 }
 
 // SessionOptions 是会话管理的参数；零值项取缺省（见 withDefaults）。
@@ -134,9 +142,14 @@ type Sessions struct {
 	// seq 是名单与配置计算的序号（见文件头）
 	seq atomic.Uint64
 
-	mu       sync.Mutex
-	byServer map[uuid.UUID]*Session
+	mu sync.Mutex
+	// byServer 是服务器 id → 实例 id → 在途会话：同一服务器可以有多台机器（实例）同时连着，同一台机器的新流才取代它的旧流
+	byServer map[uuid.UUID]map[uuid.UUID]*Session
 	closing  bool
+	// accessGen 是访问留证的协商代数，RenegotiateAccess 每调一次加一；accessWant 是那次调用给的开关新值。
+	// 建流读开关前记下代数，登记时代数变了就说明读到的可能是旧值（RenegotiateAccess 扫描时这条流还没登记）。
+	accessGen  uint64
+	accessWant bool
 
 	// align 是建流对齐合批的排队状态（session_align.go）
 	align alignQueue
@@ -152,7 +165,7 @@ func NewSessionManager(b SessionBackend, rdb *redis.Client, opt SessionOptions) 
 	opt = opt.withDefaults()
 	return &Sessions{
 		b: b, rdb: rdb, opt: opt, now: time.Now,
-		byServer: map[uuid.UUID]*Session{},
+		byServer: map[uuid.UUID]map[uuid.UUID]*Session{},
 		wake:     make(chan struct{}, 1),
 	}
 }
@@ -171,33 +184,60 @@ func (s *Service) SessionManager() *Sessions {
 
 var _ SessionControl = (*Sessions)(nil)
 
-// Len 是在途会话数。
+// Len 是在途会话数（一台服务器的多台机器各算一条）。
 func (m *Sessions) Len() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return len(m.byServer)
+	n := 0
+	for _, inst := range m.byServer {
+		n += len(inst)
+	}
+	return n
 }
 
-// Online 报告这台服务器是否有在途会话。
+// Online 报告这台服务器是否有在途会话（任一台机器连着就算在线）。
 func (m *Sessions) Online(serverID uuid.UUID) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	_, ok := m.byServer[serverID]
-	return ok
+	return len(m.byServer[serverID]) > 0
 }
 
-func (m *Sessions) get(serverID uuid.UUID) *Session {
+// sessionsOf 是这台服务器全部在途会话（按实例 id 升序）；没有返回空。
+func (m *Sessions) sessionsOf(serverID uuid.UUID) []*Session {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.byServer[serverID]
+	inst := m.byServer[serverID]
+	out := make([]*Session, 0, len(inst))
+	for _, s := range inst {
+		out = append(out, s)
+	}
+	m.mu.Unlock()
+	slices.SortFunc(out, func(a, b *Session) int { return sessionCmpID(a.instanceID, b.instanceID) })
+	return out
 }
 
-// onlineIDs 是全部在途会话的服务器 id（升序，便于测试与日志）。
+// primary 是这台服务器「代表」的那条会话：主实例（实例 id 等于服务器 id）优先，否则实例 id 最小的。
+// 只给「一台服务器只能有一个答案」的地方用（在线升级的事实与命令）；没有在途会话返回 nil。
+func (m *Sessions) primary(serverID uuid.UUID) *Session {
+	ss := m.sessionsOf(serverID)
+	for _, s := range ss {
+		if s.instanceID == serverID {
+			return s
+		}
+	}
+	if len(ss) > 0 {
+		return ss[0]
+	}
+	return nil
+}
+
+// onlineIDs 是全部有在途会话的服务器 id（升序，便于测试与日志）。
 func (m *Sessions) onlineIDs() []uuid.UUID {
 	m.mu.Lock()
 	ids := make([]uuid.UUID, 0, len(m.byServer))
-	for id := range m.byServer {
-		ids = append(ids, id)
+	for id, inst := range m.byServer {
+		if len(inst) > 0 {
+			ids = append(ids, id)
+		}
 	}
 	m.mu.Unlock()
 	slices.SortFunc(ids, sessionCmpID)
@@ -223,6 +263,12 @@ var ErrAlignBusy = errors.New("node: 建流对齐超时")
 //   - 登记后、记 Hello 与对齐读之前：与吊销并发时，要么吊销方的 Tombstone 找得到已登记的流，要么这次复核看到吊销。
 //     复核失败时会话已登记并已 Tombstone（发出后断流），返回的会话照常交给收发循环送出 Tombstone，不做对齐读、不记 Hello。
 func (m *Sessions) OpenVerified(ctx context.Context, serverID uuid.UUID, h Hello, verify func(context.Context) error) (*Session, error) {
+	return m.OpenInstanceVerified(ctx, serverID, serverID, h, verify)
+}
+
+// OpenInstanceVerified 同 OpenVerified，另指明这条流属于哪台机器（instanceID）：同一服务器的不同机器各占一条流，
+// 只有同一台机器的新流才取代它自己的旧流。OpenVerified 等价于实例 id 取服务器 id（主实例）。
+func (m *Sessions) OpenInstanceVerified(ctx context.Context, serverID, instanceID uuid.UUID, h Hello, verify func(context.Context) error) (*Session, error) {
 	if verify != nil {
 		if err := verify(ctx); err != nil {
 			return nil, err
@@ -232,7 +278,9 @@ func (m *Sessions) OpenVerified(ctx context.Context, serverID uuid.UUID, h Hello
 	if err != nil {
 		sid = uuid.New()
 	}
-	s := newSession(m, serverID, sid.String(), h)
+	s := newSession(ctx, m, serverID, sid.String(), h)
+	s.instanceID = instanceID
+	ctx = withInstance(ctx, instanceID)
 	// server_id 已由 gRPC 鉴权拦截器挂在 ctx 的 logger 上
 	log := plog.From(ctx).With(zap.String("session_id", s.id))
 
@@ -243,6 +291,7 @@ func (m *Sessions) OpenVerified(ctx context.Context, serverID uuid.UUID, h Hello
 		PushInterval:      m.opt.PushInterval,
 		HeartbeatInterval: m.opt.HeartbeatInterval,
 		ServerTime:        at,
+		TransportOrder:    m.loadTransportOrder(ctx),
 	}})
 
 	m.mu.Lock()
@@ -250,11 +299,22 @@ func (m *Sessions) OpenVerified(ctx context.Context, serverID uuid.UUID, h Hello
 		m.mu.Unlock()
 		return nil, ErrSessionShutdown
 	}
-	old := m.byServer[serverID]
-	m.byServer[serverID] = s
+	inst := m.byServer[serverID]
+	if inst == nil {
+		inst = map[uuid.UUID]*Session{}
+		m.byServer[serverID] = inst
+	}
+	hopBefore := sessionsGatedFeatures(inst)
+	old := inst[instanceID]
+	inst[instanceID] = s
+	hopChanged := hopBefore != sessionsGatedFeatures(inst)
+	renegotiate := s.accessOffered && m.accessGen != s.accessGen && s.accessV1 != m.accessWant
 	m.mu.Unlock()
+	if hopChanged {
+		m.markDirty(false, true)
+	}
 	if old != nil {
-		log.Info("同一服务器的新流到达，关闭旧流", zap.String("old_session_id", old.id))
+		log.Info("同一台机器的新流到达，关闭旧流", zap.String("old_session_id", old.id), zap.String("instance_id", instanceID.String()))
 		old.closeWith(ErrSessionSuperseded)
 	}
 	if verify != nil {
@@ -288,28 +348,52 @@ func (m *Sessions) OpenVerified(ctx context.Context, serverID uuid.UUID, h Hello
 		return nil, err
 	}
 	// 先配置后名单：新节点先有入站再收用户
+	s.warnUnsupportedDNS(ctx, r.cfgs)
 	s.applyConfig(r.cfgSeq, r.cfgs)
 	s.applyRosters(r.usersSeq, r.rosters)
+	s.pushDefenseFromBackend(ctx)
+	s.pushRulesFromBackend(ctx)
 	log.Info("节点会话已建立", zap.String("agent_version", h.AgentVersion), zap.Strings("features", s.features))
+	if renegotiate {
+		// 建流读开关之后、登记之前开关切换过，RenegotiateAccess 没扫到这条流：照常建完（Hello 已记），再让它重连重新协商
+		log.Info("建流期间访问留证开关切换过，要求重连重新协商", zap.Bool("access_v1", s.accessV1))
+		s.terminate(Outbound{Kind: OutReconnect, Reconnect: m.spreadReconnect(0, 1)}, ErrSessionRenegotiate)
+	}
 	return s, nil
 }
 
 // unregister 把 s 移出登记（只移除自己，不动取代者）。
 func (m *Sessions) unregister(s *Session) {
 	m.mu.Lock()
-	if m.byServer[s.serverID] == s {
-		delete(m.byServer, s.serverID)
+	hopChanged := false
+	if inst := m.byServer[s.serverID]; inst[s.instanceID] == s {
+		hopBefore := sessionsGatedFeatures(inst)
+		delete(inst, s.instanceID)
+		hopChanged = hopBefore != sessionsGatedFeatures(inst)
+		if len(inst) == 0 {
+			delete(m.byServer, s.serverID)
+		}
 	}
 	m.mu.Unlock()
+	if hopChanged {
+		m.markDirty(false, true)
+	}
 }
 
-// Tombstone 给这台服务器的在途流发 Command.tombstone 再关闭它；没有在途流时什么也不做。
+// Tombstone 给这台服务器全部机器的在途流发 Command.tombstone 再关闭；没有在途流时什么也不做。
 func (m *Sessions) Tombstone(serverID uuid.UUID, reason string) {
-	s := m.get(serverID)
-	if s == nil {
-		return
+	for _, s := range m.sessionsOf(serverID) {
+		s.terminate(Outbound{Kind: OutTombstone, Reason: reason}, ErrSessionTombstoned)
 	}
-	s.terminate(Outbound{Kind: OutTombstone, Reason: reason}, ErrSessionTombstoned)
+}
+
+// TombstoneInstance 只给这一台机器的在途流发 Command.tombstone 再关闭（吊销单台机器用）；这台机器没有在途流时什么也不做。
+func (m *Sessions) TombstoneInstance(serverID, instanceID uuid.UUID, reason string) {
+	for _, s := range m.sessionsOf(serverID) {
+		if s.instanceID == instanceID {
+			s.terminate(Outbound{Kind: OutTombstone, Reason: reason}, ErrSessionTombstoned)
+		}
+	}
 }
 
 // Shutdown 在面板停止前调：不再接新流，给每个会话发 reconnect（in_ms 在 ShutdownSpread 内错开，带一点抖动），
@@ -318,20 +402,21 @@ func (m *Sessions) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 	m.closing = true
 	all := make([]*Session, 0, len(m.byServer))
-	for _, s := range m.byServer {
-		all = append(all, s)
+	for _, inst := range m.byServer {
+		for _, s := range inst {
+			all = append(all, s)
+		}
 	}
 	m.mu.Unlock()
-	slices.SortFunc(all, func(a, b *Session) int { return sessionCmpID(a.serverID, b.serverID) })
-
-	n := len(all)
-	for i, s := range all {
-		in := m.opt.ShutdownBase + time.Duration(int64(m.opt.ShutdownSpread)*int64(i)/int64(n))
-		jitter := m.opt.ShutdownSpread / time.Duration(n)
-		if jitter < 100*time.Millisecond {
-			jitter = 100 * time.Millisecond
+	slices.SortFunc(all, func(a, b *Session) int {
+		if c := sessionCmpID(a.serverID, b.serverID); c != 0 {
+			return c
 		}
-		s.terminate(Outbound{Kind: OutReconnect, Reconnect: Reconnect{In: in, Jitter: jitter}}, ErrSessionShutdown)
+		return sessionCmpID(a.instanceID, b.instanceID)
+	})
+
+	for i, s := range all {
+		s.terminate(Outbound{Kind: OutReconnect, Reconnect: m.spreadReconnect(i, len(all))}, ErrSessionShutdown)
 	}
 
 	tick := time.NewTicker(20 * time.Millisecond)
@@ -347,6 +432,44 @@ func (m *Sessions) Shutdown(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// spreadReconnect 是一批 n 个会话里第 i 个的 reconnect：in_ms = Base + i×Spread/n，带一点抖动，免得同时重连。
+func (m *Sessions) spreadReconnect(i, n int) Reconnect {
+	in := m.opt.ShutdownBase + time.Duration(int64(m.opt.ShutdownSpread)*int64(i)/int64(n))
+	jitter := m.opt.ShutdownSpread / time.Duration(n)
+	if jitter < 100*time.Millisecond {
+		jitter = 100 * time.Millisecond
+	}
+	return Reconnect{In: in, Jitter: jitter}
+}
+
+// RenegotiateAccess 在访问留证开关切换提交后调：节点声明了 access_v1、而这条流协商的结果与新值对不上的会话，
+// 发 Command.reconnect（与停机同样错开）后关流，节点重连时按新开关重新协商——打开后开始上传，关掉后停止上传。
+// 只断控制流：节点端断流只复位协商状态，入站与内核照常服务，用户连接不受影响（pdnd node/server.go 的 EventDisconnected）。
+// 没声明 access_v1 的、协商结果已经对得上的会话不动。正在建流、还没登记的流由 Open 登记时按协商代数补判（accessGen）。
+func (m *Sessions) RenegotiateAccess(enabled bool) {
+	m.mu.Lock()
+	m.accessGen++
+	m.accessWant = enabled
+	var stale []*Session
+	for _, inst := range m.byServer {
+		for _, s := range inst {
+			if s.accessOffered && s.accessV1 != enabled {
+				stale = append(stale, s)
+			}
+		}
+	}
+	m.mu.Unlock()
+	slices.SortFunc(stale, func(a, b *Session) int {
+		if c := sessionCmpID(a.serverID, b.serverID); c != 0 {
+			return c
+		}
+		return sessionCmpID(a.instanceID, b.instanceID)
+	})
+	for i, s := range stale {
+		s.terminate(Outbound{Kind: OutReconnect, Reconnect: m.spreadReconnect(i, len(stale))}, ErrSessionRenegotiate)
+	}
 }
 
 // sessionCmpID 按字节序比较两个 id（与 PostgreSQL uuid 的排序一致）。

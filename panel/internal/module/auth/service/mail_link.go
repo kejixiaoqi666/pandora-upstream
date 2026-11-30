@@ -115,6 +115,7 @@ func (s *Service) StartMailLogin(ctx context.Context, email, captchaToken string
 		return err
 	}
 
+	// 停用账号、管理员（不能用邮件链接登门户）与没注册的邮箱一样回（IAM-006）：不发信，对外看不出区别
 	if u.Status != UserStatusActive {
 		padMailLink(ctx, start, 300*time.Millisecond)
 		return nil
@@ -195,11 +196,19 @@ func (s *Service) ConsumeMailLogin(ctx context.Context, token string) (Tokens, e
 		return Tokens{}, errs.Wrap(errs.Internal, err)
 	}
 	if admin {
-		return Tokens{}, ErrStaffPortalLogin
+		return Tokens{}, errMailLinkInvalid
+	}
+
+	twoFactor, err := s.users.TwoFactorEnabled(ctx, uid)
+	if err != nil {
+		return Tokens{}, err
+	}
+	if twoFactor {
+		return s.challengeSecondFactor(ctx, secondFactorChallenge{UserID: uid, Audience: authn.AudiencePublic, Epoch: epoch, AMR: amrMailLink})
 	}
 
 	now := s.now()
-	rec, refresh, err := s.newSession(ctx, uid, authn.AudiencePublic, []string{amrMailLink}, epoch, false, now)
+	rec, refresh, err := s.newSession(ctx, uid, authn.AudiencePublic, []string{amrMailLink}, epoch, now)
 	if err != nil {
 		return Tokens{}, err
 	}
@@ -214,7 +223,6 @@ func (s *Service) ConsumeMailLogin(ctx context.Context, token string) (Tokens, e
 		SessionID: rec.ID,
 		Audience:  authn.AudiencePublic,
 		AMR:       rec.AMR,
-		ReauthAt:  rec.ReauthAt,
 	}
 	actx := authn.With(ctx, p)
 	if err = s.tx.Do(actx, func(ctx context.Context) error {

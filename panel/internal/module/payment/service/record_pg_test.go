@@ -232,7 +232,7 @@ func TestWebhookNotPayableQuarantines(t *testing.T) {
 	_ = e.mkFakeProvider(t, ctx, code)
 	orderID, orderNo := e.mkOrder(t, ctx, user)
 	e.settler.mu.Lock()
-	e.settler.notPayable[orderID] = NotPayable(CaseReleasedOrder, "cancelled")
+	e.settler.notPayable[orderID] = NotPayable(CaseExcessCapture, "paid")
 	e.settler.mu.Unlock()
 	intent := e.createIntent(t, ctx, code, orderID, orderNo, user, "9.90")
 
@@ -254,7 +254,7 @@ SELECT case_kind, order_status, status, amount::text FROM late_payment_cases WHE
 		Scan(&kind, &ostatus, &lstatus, &amt); err != nil {
 		t.Fatal(err)
 	}
-	if kind != string(CaseReleasedOrder) || ostatus != "cancelled" || lstatus != string(LateSuspense) {
+	if kind != string(CaseExcessCapture) || ostatus != "paid" || lstatus != string(LateSuspense) {
 		t.Fatalf("挂账行 kind=%s status=%s order=%s", kind, lstatus, ostatus)
 	}
 	if !decimal.RequireFromString(amt).Equal(dec("9.90")) {
@@ -305,7 +305,7 @@ func TestWebhookNotPayableQuarantinesWithFee(t *testing.T) {
 	_ = e.mkFakeProvider(t, ctx, code)
 	orderID, orderNo := e.mkOrder(t, ctx, user)
 	e.settler.mu.Lock()
-	e.settler.notPayable[orderID] = NotPayable(CaseReleasedOrder, "cancelled")
+	e.settler.notPayable[orderID] = NotPayable(CaseExcessCapture, "paid")
 	e.settler.mu.Unlock()
 	intent := e.createIntent(t, ctx, code, orderID, orderNo, user, "9.90")
 
@@ -431,7 +431,7 @@ func TestRecordOffline(t *testing.T) {
 
 	orderBad, orderNoBad := e.mkOrder(t, ctx, user)
 	e.settler.mu.Lock()
-	e.settler.notPayable[orderBad] = NotPayable(CaseReleasedOrder, "cancelled")
+	e.settler.notPayable[orderBad] = NotPayable(CaseExcessCapture, "paid")
 	e.settler.mu.Unlock()
 	_, err = e.svc.RecordOffline(ctx, OfflineInput{
 		OrderID: orderBad, OrderNo: orderNoBad, UserID: user,

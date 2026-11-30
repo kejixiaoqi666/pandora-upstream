@@ -23,7 +23,7 @@ type adminNotice struct {
 	Code     string // TemplateAdmin*
 	Vars     map[string]string
 	Key      string     // 去重键
-	AboutID  uuid.UUID  // 事件涉及的用户（notification_events.user_id）；uuid.Nil 表示不关某个用户，只许数据巡检告警这样传（writeAdminNotice 拦其余模板）
+	AboutID  uuid.UUID  // 事件涉及的用户（notification_events.user_id）；uuid.Nil 表示不关某个用户，只许数据巡检与节点防御告警这样传（writeAdminNotice 拦其余模板）
 	TicketID *uuid.UUID // 工单提醒带上，派发成功后记映射
 }
 
@@ -36,6 +36,7 @@ type AdminTicketInput struct {
 	TicketNo  string
 	Subject   string
 	Body      string
+	SourceIP  string // 这次建单 / 回复的请求来源 IP；空串写「—」，只进群组消息
 }
 
 // adminTicketBodyMax 是工单提醒里正文最多带的字数（Telegram 单条上限 4096）。
@@ -78,12 +79,12 @@ func (s *Service) writeAdminNotice(ctx context.Context, chatID int64, n adminNot
 		return false, errs.Wrap(errs.Internal, fmt.Errorf("notify: 未登记的通知模板 %q", n.Code))
 	}
 
-	// 只有巡检告警不关某个用户；别的管理员提醒漏传用户 id 当 bug 报出来，不悄悄写成空
+	// 只有巡检与防御告警不关某个用户；别的管理员提醒漏传用户 id 当 bug 报出来，不悄悄写成空
 	var about *uuid.UUID
 	switch {
 	case n.AboutID != uuid.Nil:
 		about = &n.AboutID
-	case n.Code != TemplateAdminIntegrityAlert:
+	case n.Code != TemplateAdminIntegrityAlert && n.Code != TemplateAdminDefenseAlert && n.Code != codeAdminDailyReport:
 		return false, errs.Wrap(errs.Internal, fmt.Errorf("notify: 管理员提醒 %q 缺用户 id", n.Code))
 	}
 	inserted, err := s.store.InsertEvent(ctx, &model.Event{
@@ -196,7 +197,33 @@ func (s *Service) NotifyAdminsTicket(ctx context.Context, in AdminTicketInput) e
 	if emails, err := s.dir.Emails(ctx, []uuid.UUID{in.UserID}); err != nil {
 		lg.Warn("notify: 工单提醒读邮箱失败", zap.Error(err))
 	} else {
-		emailStr = maskEmail(emails[in.UserID])
+		if e := emails[in.UserID]; e != "" {
+			emailStr = e // 管理员群组看完整邮箱（用户 11-26 定）
+		}
+	}
+
+	registeredStr := "—"
+	if s.regAt != nil {
+		if m, err := s.regAt.RegisteredAt(ctx, []uuid.UUID{in.UserID}); err != nil {
+			lg.Warn("notify: 工单提醒读注册时间失败", zap.Error(err))
+		} else if t, ok := m[in.UserID]; ok {
+			if loc, err := scanSiteLocation(ctx, s); err != nil {
+				lg.Warn("notify: 工单提醒读站点时区失败", zap.Error(err))
+			} else {
+				registeredStr = t.In(loc).Format("2006-01-02 15:04")
+			}
+		}
+	}
+
+	// 来源 IP 只进这条群组消息，不入库、不进日志
+	ipStr := "—"
+	if in.SourceIP != "" {
+		ipStr = in.SourceIP
+		if s.locator != nil {
+			if g := s.locator.Locate(in.SourceIP); g != "" {
+				ipStr += "（" + g + "）"
+			}
+		}
 	}
 
 	planStr, trafficStr, expiresAtStr := "—", "—", "—"
@@ -212,7 +239,7 @@ func (s *Service) NotifyAdminsTicket(ctx context.Context, in AdminTicketInput) e
 			if loc, err := scanSiteLocation(ctx, s); err != nil {
 				lg.Warn("notify: 工单提醒读站点时区失败", zap.Error(err))
 			} else {
-				expiresAtStr = paidExpiry(cur.PeriodEnd, loc)
+				expiresAtStr = paidExpiry(cur.PeriodEnd, cur.Permanent, loc)
 			}
 		}
 	}
@@ -242,6 +269,9 @@ func (s *Service) NotifyAdminsTicket(ctx context.Context, in AdminTicketInput) e
 			"traffic":    trafficStr,
 			"expires_at": expiresAtStr,
 			"balance":    balanceStr,
+
+			"registered_at": registeredStr,
+			"ip":            ipStr,
 		},
 		Key:      "admin-ticket:" + in.MessageID.String(),
 		AboutID:  in.UserID,
@@ -254,14 +284,16 @@ func (s *Service) NotifyAdminsTicket(ctx context.Context, in AdminTicketInput) e
 	})
 }
 
-// ticketTraffic 是工单提醒里的剩余流量：第一条流量配额的剩余（含本期赠送）；Limit 为 nil 写「不限量」，没有流量配额写「—」。
+// ticketTraffic 是工单提醒里的流量：第一条流量配额的「已用 X / 剩余 Y」（剩余含本期赠送）；
+// Limit 为 nil 写「已用 X / 不限量」，没有流量配额写「—」。
 func ticketTraffic(cur *subsvc.Summary) string {
 	for _, q := range cur.Quotas {
 		if q.Metric != subsvc.MetricTraffic {
 			continue
 		}
+		used := "已用 " + humanBytes(q.Consumed)
 		if q.Limit == nil {
-			return "不限量"
+			return used + " / 不限量"
 		}
 		var rem int64
 		if q.Remaining != nil {
@@ -269,7 +301,7 @@ func ticketTraffic(cur *subsvc.Summary) string {
 		} else {
 			rem = *q.Limit - q.Consumed
 		}
-		return humanBytes(rem)
+		return used + " / 剩余 " + humanBytes(rem)
 	}
 	return "—"
 }

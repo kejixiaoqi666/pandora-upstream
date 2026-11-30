@@ -83,6 +83,13 @@ type fakeNodes struct {
 	nodes   []render.Node
 	err     error
 	queries []NodeQuery
+	covers  map[string]string
+}
+
+func (f *fakeNodes) CoverHosts(context.Context) (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.covers, nil
 }
 
 func (f *fakeNodes) DeliverableNodes(_ context.Context, q NodeQuery) ([]render.Node, error) {

@@ -150,6 +150,7 @@ describe('默认值与提交按钮', () => {
     expect(previewFailure({ status: 422, fields: { price_id: 'a', entry_subscription_id: 'b' }, message: 'x' })).toEqual({ fields: { price_id: 'a' }, entryRejected: 'b', general: null })
     expect(previewFailure({ status: 0, fields: {}, message: '网络不通' })).toEqual({ fields: {}, entryRejected: null, general: '网络不通' })
     expect(previewFailure({ status: 404, fields: {}, message: '不存在' }).general).toBe('不存在')
+    expect(previewFailure({ status: 502, fields: {}, message: '上游错误', requestId: '0123456789abcdef0123456789abcdef' }).general).toBe('上游错误（排障编号 89abcdef）')
   })
 })
 

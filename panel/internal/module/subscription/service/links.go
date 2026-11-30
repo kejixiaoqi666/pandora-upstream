@@ -48,7 +48,7 @@ func (s *Service) MyLinks(ctx context.Context) ([]Link, error) {
 			FetchCount:         row.FetchCount,
 			LastFetchedAt:      row.LastFetchedAt,
 			DistinctSources24h: row.DistinctSources,
-			Expired:            StateAt(row.Status, row.PeriodEnd, row.RenewalClosedAt, now) != StateLive,
+			Expired:            StateAt(row.Status, row.PeriodEnd, row.RenewalClosedAt, false, now) != StateLive, // LinksByUser 不含分销订阅，没有待激活的
 		})
 	}
 	return out, nil

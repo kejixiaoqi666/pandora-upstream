@@ -107,16 +107,10 @@ func TestSetSubscriptionExtras(t *testing.T) {
 	e.Use(httpx.Errors())
 	h.RegisterAdmin(e.Group("/v1"), testKit(h))
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 
-	rec := do(e, http.MethodPost, "/v1/settings/subscription", `{"info_nodes":true,"protocol_prefix":true}`, map[string]string{"X-Test-Auth": "1"})
-	if rec.Code != http.StatusForbidden || errCode(t, rec) != "reauth_required" {
-		t.Fatalf("status %d code %s", rec.Code, errCode(t, rec))
-	}
-
-	rec = do(e, http.MethodPost, "/v1/settings/subscription", `{"info_nodes":true,"protocol_prefix":true}`, hdrs)
+	rec := do(e, http.MethodPost, "/v1/settings/subscription", `{"info_nodes":true,"protocol_prefix":true}`, hdrs)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
 	}
@@ -140,8 +134,7 @@ func TestSetSubscriptionExtrasFetchLimit(t *testing.T) {
 	e.Use(httpx.Errors())
 	h.RegisterAdmin(e.Group("/v1"), testKit(h))
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 
 	rec := do(e, http.MethodPost, "/v1/settings/subscription", `{"fetch_limit_per_hour":120}`, hdrs)
@@ -168,8 +161,7 @@ func TestSetSubscriptionExtrasValidation(t *testing.T) {
 	e.Use(httpx.Errors())
 	h.RegisterAdmin(e.Group("/v1"), testKit(h))
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 
 	rec := do(e, http.MethodPost, "/v1/settings/subscription", `{"link_base_urls":["https://a.example.com"]}`, hdrs)
@@ -188,7 +180,7 @@ func TestAdminWritesGateSubscriptionExtras(t *testing.T) {
 	e := gin.New()
 	e.Use(httpx.Errors(), h.AdminWritesGate())
 	h.RegisterAdmin(e.Group("/admin-x/v1"), testKit(h))
-	hdrs := map[string]string{"X-Test-Auth": "1", "X-Test-Reauth": "1"}
+	hdrs := map[string]string{"X-Test-Auth": "1"}
 
 	rec := do(e, http.MethodPost, "/admin-x/v1/settings/subscription", `{"info_nodes":true}`, hdrs)
 	if rec.Code != http.StatusServiceUnavailable {

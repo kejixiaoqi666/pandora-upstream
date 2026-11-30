@@ -10,6 +10,7 @@ import (
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"github.com/google/uuid"
 
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/module/node/service"
 )
 
@@ -42,7 +43,7 @@ func TestSessionUpgradeRoundTrip(t *testing.T) {
 		info, ok := m.UpgradeInfo(testServerID)
 		return ok && info.BuildSerial == 5 && info.Arch == "amd64"
 	}, "UpgradeInfo")
-	if !m.SendUpgrade(testServerID, service.UpgradeCommand{
+	if !m.SendUpgrade(testServerID, fleetsvc.UpgradeCommand{
 		JobID: job, Manifest: []byte("{}"), Signature: []byte("{}"),
 		BinaryURL: "https://panel.example.com/pdnd/bin/pandora-native-linux-amd64", ConfirmWithinSec: 180,
 	}) {
@@ -81,7 +82,7 @@ func TestSessionUpgradeRoundTrip(t *testing.T) {
 		var ok bool
 		if n == 1 {
 			r := b.upgradeReports[0]
-			ok = r.JobID == job && r.Phase == service.UpgradePhaseStaged
+			ok = r.JobID == job && r.Phase == fleetsvc.UpgradePhaseStaged
 		}
 		b.mu.Unlock()
 		return ok
@@ -147,7 +148,7 @@ func TestSessionUpgradeNotNegotiated(t *testing.T) {
 	}
 	drainWelcome(t, stream)
 	job := uuid.New()
-	if m.SendUpgrade(testServerID, service.UpgradeCommand{
+	if m.SendUpgrade(testServerID, fleetsvc.UpgradeCommand{
 		JobID: job, Manifest: []byte("{}"), Signature: []byte("{}"),
 		BinaryURL: "https://panel.example.com/pdnd/bin/pandora-native-linux-amd64", ConfirmWithinSec: 180,
 	}) {

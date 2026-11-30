@@ -34,9 +34,10 @@
   color: var(--text);
 }
 
+/* 选中的筛选：品牌色淡底 + 深品牌色字（样稿 v5，与侧栏当前项同一语义） */
 .on {
-  background: var(--surface-3);
-  color: var(--text);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
   font-weight: var(--fw-medium);
 }
 

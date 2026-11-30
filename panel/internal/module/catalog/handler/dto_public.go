@@ -27,7 +27,9 @@ type portalPlan struct {
 	Name        string  `json:"name"`
 	Description *string `json:"description"`
 	Kind        string  `json:"kind"`
-	Recommended bool    `json:"recommended"`
+	// TrafficReset 是 cycle 或 month：流量按计费周期还是每月重置，门户据此写「每周期」还是「每月」。
+	TrafficReset string `json:"traffic_reset"`
+	Recommended  bool   `json:"recommended"`
 	// AllowNewPurchase 为假：不接新购（另买一份、一次性叠加），已持有的照 AllowRenewal 续；门户选购页据此不列
 	AllowNewPurchase bool          `json:"allow_new_purchase"`
 	AllowRenewal     bool          `json:"allow_renewal"`
@@ -59,6 +61,7 @@ func portalPlanFrom(op service.OfferPlan) portalPlan {
 		Name:             op.Plan.Name,
 		Description:      op.Plan.Description,
 		Kind:             op.Plan.Kind,
+		TrafficReset:     op.Plan.TrafficReset,
 		Recommended:      op.Plan.Recommended,
 		AllowNewPurchase: op.Plan.AllowNewPurchase,
 		AllowRenewal:     op.Plan.AllowRenewal,

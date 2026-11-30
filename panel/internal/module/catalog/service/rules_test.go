@@ -243,7 +243,7 @@ func TestValidateTierChanges(t *testing.T) {
 			t.Fatalf("fields=%v", f)
 		}
 	})
-	t.Run("周期不在四档", func(t *testing.T) {
+	t.Run("周期不在六档", func(t *testing.T) {
 		f := map[string]string{}
 		validateTierChanges([]TierChange{{BillingInterval: IntervalMonth, IntervalCount: 2}}, f)
 		if f["prices.0"] == "" {
@@ -353,13 +353,13 @@ func TestValidateUsage(t *testing.T) {
 func TestTrafficQuotas(t *testing.T) {
 	bytes := int64(1 << 30)
 	t.Run("nil 字节没有配额行", func(t *testing.T) {
-		out := trafficQuotas(KindSubscription, nil)
+		out := trafficQuotas(KindSubscription, TrafficResetCycle, nil)
 		if out == nil || len(out) != 0 {
 			t.Fatalf("out=%v", out)
 		}
 	})
 	t.Run("订阅按周期", func(t *testing.T) {
-		out := trafficQuotas(KindSubscription, &bytes)
+		out := trafficQuotas(KindSubscription, TrafficResetCycle, &bytes)
 		if len(out) != 1 {
 			t.Fatalf("out=%v", out)
 		}
@@ -371,12 +371,43 @@ func TestTrafficQuotas(t *testing.T) {
 			t.Fatalf("limit=%v", q.Limit)
 		}
 	})
-	t.Run("一次性是总量", func(t *testing.T) {
-		out := trafficQuotas(KindOneTime, &bytes)
-		if len(out) != 1 || out[0].Period != PeriodTotal {
+	t.Run("订阅选了每月重置落 month 行", func(t *testing.T) {
+		out := trafficQuotas(KindSubscription, TrafficResetMonth, &bytes)
+		if len(out) != 1 || out[0].Period != PeriodMonth || out[0].Limit == nil || *out[0].Limit != bytes {
 			t.Fatalf("out=%v", out)
 		}
 	})
+	t.Run("一次性是总量，不看重置方式", func(t *testing.T) {
+		for _, reset := range []string{TrafficResetCycle, TrafficResetMonth, ""} {
+			out := trafficQuotas(KindOneTime, reset, &bytes)
+			if len(out) != 1 || out[0].Period != PeriodTotal {
+				t.Fatalf("reset=%q out=%v", reset, out)
+			}
+		}
+	})
+}
+
+func TestValidateTrafficReset(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, in, want string
+		bad                  bool
+	}{
+		{"空取 cycle", KindSubscription, "", TrafficResetCycle, false},
+		{"订阅可选 cycle", KindSubscription, TrafficResetCycle, TrafficResetCycle, false},
+		{"订阅可选 month", KindSubscription, TrafficResetMonth, TrafficResetMonth, false},
+		{"一次性空取 cycle", KindOneTime, "", TrafficResetCycle, false},
+		{"一次性不能 month", KindOneTime, TrafficResetMonth, TrafficResetMonth, true},
+		{"未知值", KindSubscription, "year", "year", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := map[string]string{}
+			got := tc.in
+			validateTrafficReset(tc.kind, &got, fields)
+			if got != tc.want || (len(fields) != 0) != tc.bad {
+				t.Fatalf("got=%q fields=%v", got, fields)
+			}
+		})
+	}
 }
 
 func TestSortPricesByTier(t *testing.T) {

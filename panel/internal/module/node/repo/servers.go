@@ -11,9 +11,9 @@ import (
 )
 
 // serverColumns 是读 servers 一行的列清单（别名 s）；inet 列用 host() 取纯地址。
-const serverColumns = `s.id, s.name, s.status, s.status_reason, s.row_version, s.region,
+const serverColumns = `s.id, s.name, s.status, s.role, s.status_reason, s.row_version, s.region,
  host(s.public_ipv4) AS public_ipv4, host(s.public_ipv6) AS public_ipv6, host(s.private_ipv4) AS private_ipv4,
- s.capacity_nodes, s.notes, s.hostname, s.os_name, s.architecture, s.agent_version, s.binary_sha256,
+ s.capacity_nodes, s.notes, s.hostname, s.ddns_host, s.os_name, s.architecture, s.agent_version, s.binary_sha256,
  s.cpu_cores, s.memory_mb, s.disk_gb, s.last_heartbeat_at, s.retired_at, s.deleted_at, s.created_at, s.updated_at`
 
 // serverListLimit 是服务器列表一次最多返回的行数。
@@ -105,10 +105,10 @@ type serverInserted struct {
 func (r *Repo) InsertServer(ctx context.Context, s *model.Server) error {
 	var got serverInserted
 	err := r.d.Conn(ctx).Raw(`INSERT INTO servers
-		(name, status, region, hostname, public_ipv4, public_ipv6, private_ipv4, architecture, os_name, capacity_nodes, notes)
-		VALUES (?, 'draft', ?, ?, CAST(? AS inet), CAST(? AS inet), CAST(? AS inet), ?, ?, ?, ?)
+		(name, status, region, hostname, ddns_host, public_ipv4, public_ipv6, private_ipv4, architecture, os_name, capacity_nodes, notes)
+		VALUES (?, 'draft', ?, ?, ?, CAST(? AS inet), CAST(? AS inet), CAST(? AS inet), ?, ?, ?, ?)
 		RETURNING id, status, row_version`,
-		s.Name, s.Region, s.Hostname, s.PublicIPv4, s.PublicIPv6, s.PrivateIPv4,
+		s.Name, s.Region, s.Hostname, s.DDNSHost, s.PublicIPv4, s.PublicIPv6, s.PrivateIPv4,
 		s.Architecture, s.OSName, s.CapacityNodes, s.Notes,
 	).Scan(&got).Error
 	if err != nil {
@@ -121,12 +121,12 @@ func (r *Repo) InsertServer(ctx context.Context, s *model.Server) error {
 // UpdateServerProfile 整体改写服务器的可编辑列并把 row_version 加一；只改 row_version = expected 的未删除行。
 func (r *Repo) UpdateServerProfile(ctx context.Context, id uuid.UUID, expected int64, s *model.Server) (bool, error) {
 	res := r.d.Conn(ctx).Exec(`UPDATE servers SET
-		name = ?, region = ?, hostname = ?,
+		name = ?, region = ?, hostname = ?, ddns_host = ?,
 		public_ipv4 = CAST(? AS inet), public_ipv6 = CAST(? AS inet), private_ipv4 = CAST(? AS inet),
 		architecture = ?, os_name = ?, capacity_nodes = ?, notes = ?,
 		row_version = row_version + 1, updated_at = now()
 		WHERE id = ? AND row_version = ? AND deleted_at IS NULL`,
-		s.Name, s.Region, s.Hostname, s.PublicIPv4, s.PublicIPv6, s.PrivateIPv4,
+		s.Name, s.Region, s.Hostname, s.DDNSHost, s.PublicIPv4, s.PublicIPv6, s.PrivateIPv4,
 		s.Architecture, s.OSName, s.CapacityNodes, s.Notes,
 		id, expected,
 	)
@@ -153,7 +153,7 @@ func (r *Repo) SetServerStatus(ctx context.Context, id uuid.UUID, from string, e
 func (r *Repo) SoftDeleteServer(ctx context.Context, id uuid.UUID, expected int64) (bool, error) {
 	res := r.d.Conn(ctx).Exec(`UPDATE servers SET deleted_at = now(), status = 'retired',
 		retired_at = coalesce(retired_at, now()), row_version = row_version + 1, updated_at = now()
-		WHERE id = ? AND row_version = ? AND deleted_at IS NULL AND status IN ('draft', 'retired')`, id, expected)
+		WHERE id = ? AND row_version = ? AND deleted_at IS NULL`, id, expected)
 	if res.Error != nil {
 		return false, inventoryErr(res.Error)
 	}
@@ -178,6 +178,7 @@ func (r *Repo) ServerHasActiveNode(ctx context.Context, serverID uuid.UUID) (boo
 // 返回退役与解绑的行数，以及被摘下的未删除节点 id（给实时推送用）。
 func (r *Repo) DetachServerNodes(ctx context.Context, serverID uuid.UUID) (retired, unbound int64, nodeIDs []uuid.UUID, err error) {
 	res := r.d.Conn(ctx).Exec(`UPDATE nodes SET serving_status = 'retired', retired_at = now(),
+		runtime_status = NULL, runtime_reason = NULL, runtime_reason_node_id = NULL, runtime_state_at = NULL,
 		row_version = row_version + 1, updated_at = now()
 		WHERE server_id = ? AND deleted_at IS NULL AND serving_status = 'active'`, serverID)
 	if res.Error != nil {
@@ -188,6 +189,7 @@ func (r *Repo) DetachServerNodes(ctx context.Context, serverID uuid.UUID) (retir
 	if err := r.d.Conn(ctx).Raw(`UPDATE nodes SET server_id = NULL,
 		runtime_status = NULL, runtime_reason = NULL, runtime_reason_node_id = NULL, runtime_state_at = NULL,
 		cert_identifier = NULL, cert_not_after = NULL, cert_error_code = NULL, cert_error_detail = NULL, cert_next_attempt_at = NULL, cert_state_at = NULL,
+		`+realityClearSQL+`,
 		applied_config_sha256 = NULL, applied_config_at = NULL,
 		apply_failed_sha256 = NULL, apply_failed_reason = NULL, apply_failed_detail = NULL, apply_failed_at = NULL,
 		row_version = row_version + 1, updated_at = now()
@@ -211,4 +213,40 @@ func (r *Repo) DetachServerNodes(ctx context.Context, serverID uuid.UUID) (retir
 		}
 	}
 	return retired, unbound, nodeIDs, nil
+}
+
+// ServersByIDs 按 id 批量读未删除的服务器；ids 为空返回空切片不查库（fleet 的在线升级经 node 读服务器事实）。
+func (r *Repo) ServersByIDs(ctx context.Context, ids []uuid.UUID) ([]model.Server, error) {
+	if len(ids) == 0 {
+		return []model.Server{}, nil
+	}
+	var out []model.Server
+	err := r.d.Conn(ctx).Raw(
+		"SELECT "+serverColumns+" FROM servers s WHERE s.id IN ? AND s.deleted_at IS NULL", ids,
+	).Scan(&out).Error
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []model.Server{}
+	}
+	return out, nil
+}
+
+// ServerAddrRow 是一台服务器记的公网地址与 DDNS 域名（都可能为空串）。
+type ServerAddrRow struct {
+	IPv4     string `gorm:"column:ipv4"`
+	IPv6     string `gorm:"column:ipv6"`
+	DDNSHost string `gorm:"column:ddns_host"`
+}
+
+// ServerPublicAddrs 列出未删除、未退役服务器记的公网地址与 DDNS 域名，自家基础设施豁免由它推导（域名的解析在 service 层）。
+func (r *Repo) ServerPublicAddrs(ctx context.Context) ([]ServerAddrRow, error) {
+	var out []ServerAddrRow
+	err := r.d.Conn(ctx).Raw(`
+		SELECT COALESCE(host(public_ipv4), '') AS ipv4, COALESCE(host(public_ipv6), '') AS ipv6, COALESCE(ddns_host, '') AS ddns_host
+		  FROM servers
+		 WHERE (public_ipv4 IS NOT NULL OR public_ipv6 IS NOT NULL OR ddns_host IS NOT NULL)
+		   AND deleted_at IS NULL AND retired_at IS NULL`).Scan(&out).Error
+	return out, err
 }

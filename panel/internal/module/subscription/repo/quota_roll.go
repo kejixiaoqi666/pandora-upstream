@@ -22,6 +22,9 @@ type QuotaRollCandidate struct {
 	SubPeriodEnd          time.Time `gorm:"column:sub_period_end"`
 	SnapshotInterval      string    `gorm:"column:snapshot_interval"`
 	SnapshotIntervalCount int       `gorm:"column:snapshot_interval_count"`
+	// 订阅上的每期流量覆盖（00135）：流量主行滚进新周期时按它写上限
+	TrafficLimitOverride     *int64 `gorm:"column:traffic_limit_override"`
+	TrafficUnlimitedOverride bool   `gorm:"column:traffic_unlimited_override"`
 }
 
 // QuotaRoll 是一条配额行滚动后的新周期；SetLimit 为真时上限改成 Limit（nil 为不限），否则不动上限。
@@ -48,11 +51,12 @@ type RolledQuota struct {
 //   - day / month：周期末已过；或周期末被错写得过长（日多出 1 小时以上、月多出 4 天以上）且起点之后已满一个自然周期。
 //   - cycle：周期末已过、订阅已续到更晚（提前续费留下的本期行）。
 //
-// 订阅已过期或走过到期日的不滚。OR 分支让这条筛选不走 period_end 索引（配额行数随订阅线性，10 分钟一次）。
+// 订阅已过期或走过到期日的不滚；待激活的不滚（激活时整套配额窗口平移到激活时刻）。OR 分支让这条筛选不走 period_end 索引（配额行数随订阅线性，10 分钟一次）。
 const quotaRollDueWhere = `
  WHERE qb.period_end IS NOT NULL
    AND s.status = 'active'
    AND s.current_period_end > ?
+   AND NOT s.activation_pending
    AND ((qb.period IN ('day', 'month')
          AND (qb.period_end <= ?
               OR (qb.period_end > qb.period_start + CASE qb.period WHEN 'day' THEN interval '1 day 1 hour' ELSE interval '1 month 4 days' END
@@ -66,7 +70,8 @@ func (r *Repo) LockDueQuotaRolls(ctx context.Context, now time.Time, limit int) 
 	var out []QuotaRollCandidate
 	err := r.d.Conn(ctx).Raw(`
 		SELECT qb.id, qb.subscription_id, s.user_id, s.plan_id, s.plan_version_id, qb.metric, qb.period, qb.period_start, qb.period_end,
-		       s.current_period_end AS sub_period_end, s.snapshot_interval, s.snapshot_interval_count
+		       s.current_period_end AS sub_period_end, s.snapshot_interval, s.snapshot_interval_count,
+		       s.traffic_limit_override, s.traffic_unlimited_override
 		  FROM quota_balances qb
 		  JOIN subscriptions s ON s.id = qb.subscription_id`+quotaRollDueWhere+`
 		 ORDER BY qb.id

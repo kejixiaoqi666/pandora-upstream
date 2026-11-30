@@ -70,6 +70,7 @@
         "tuic",
         "anytls",
         "anytls-utls-fallback",
+        "anytls-reality",
         "naive",
         "naive-fallback",
         "socks",
@@ -95,6 +96,10 @@
         "vmess-tcp",
         "vmess-grpc",
         "vmess-httpupgrade",
+        "vless-tls-h2",
+        "vless-reality-h2",
+        "vmess-tls-h2",
+        "trojan-tls-h2",
         "vless-tcp-plain",
         "trojan-legacy-cert",
         "香港 · 2",
@@ -132,6 +137,7 @@
         "tuic",
         "anytls",
         "anytls-utls-fallback",
+        "anytls-reality",
         "naive",
         "naive-fallback",
         "socks",
@@ -157,6 +163,10 @@
         "vmess-tcp",
         "vmess-grpc",
         "vmess-httpupgrade",
+        "vless-tls-h2",
+        "vless-reality-h2",
+        "vmess-tls-h2",
+        "trojan-tls-h2",
         "vless-tcp-plain",
         "trojan-legacy-cert",
         "香港 · 2",
@@ -182,6 +192,138 @@
       "tag": "自动选择",
       "type": "urltest",
       "url": "http://www.gstatic.com/generate_204"
+    },
+    {
+      "outbounds": [
+        "ss-aes128",
+        "ss-chacha",
+        "ss2022-aes128",
+        "ss2022-aes256",
+        "hy2-obfs",
+        "hy2-plain",
+        "tuic",
+        "anytls",
+        "anytls-utls-fallback",
+        "anytls-reality",
+        "naive",
+        "naive-fallback",
+        "socks",
+        "socks-udp",
+        "http",
+        "http-tls",
+        "shadowtls",
+        "trojan-tls-tcp",
+        "trojan-tls-ws",
+        "trojan-tls-grpc",
+        "trojan-tls-httpupgrade",
+        "trojan-tls-fallback",
+        "trojan-reality",
+        "trojan-reality-fallback",
+        "vless-reality-vision",
+        "vless-reality-multi",
+        "vless-reality-grpc",
+        "vless-ws",
+        "vless-ws-nohost",
+        "vless-httpupgrade",
+        "vless-grpc",
+        "vmess-ws",
+        "vmess-tcp",
+        "vmess-grpc",
+        "vmess-httpupgrade",
+        "vless-tls-h2",
+        "vless-reality-h2",
+        "vmess-tls-h2",
+        "trojan-tls-h2",
+        "vless-tcp-plain",
+        "trojan-legacy-cert",
+        "香港 · 2",
+        "香港 · 3",
+        "自动选择 · 1",
+        "节点 · 1",
+        "东京 · 1",
+        "东京 · 2",
+        "首尔 · 1",
+        "首尔 · 2",
+        "旧",
+        "香港 · 1",
+        "direct · 1",
+        "DIRECT · 1",
+        "REJECT · 1",
+        "block · 1",
+        "节点选择 · 1",
+        "节点 · 2",
+        "shadowtls · shadowtls",
+        "hk-01",
+        "hk-02"
+      ],
+      "tag": "Claude",
+      "type": "selector"
+    },
+    {
+      "outbounds": [
+        "ss-aes128",
+        "ss-chacha",
+        "ss2022-aes128",
+        "ss2022-aes256",
+        "hy2-obfs",
+        "hy2-plain",
+        "tuic",
+        "anytls",
+        "anytls-utls-fallback",
+        "anytls-reality",
+        "naive",
+        "naive-fallback",
+        "socks",
+        "socks-udp",
+        "http",
+        "http-tls",
+        "shadowtls",
+        "trojan-tls-tcp",
+        "trojan-tls-ws",
+        "trojan-tls-grpc",
+        "trojan-tls-httpupgrade",
+        "trojan-tls-fallback",
+        "trojan-reality",
+        "trojan-reality-fallback",
+        "vless-reality-vision",
+        "vless-reality-multi",
+        "vless-reality-grpc",
+        "vless-ws",
+        "vless-ws-nohost",
+        "vless-httpupgrade",
+        "vless-grpc",
+        "vmess-ws",
+        "vmess-tcp",
+        "vmess-grpc",
+        "vmess-httpupgrade",
+        "vless-tls-h2",
+        "vless-reality-h2",
+        "vmess-tls-h2",
+        "trojan-tls-h2",
+        "vless-tcp-plain",
+        "trojan-legacy-cert",
+        "香港 · 2",
+        "香港 · 3",
+        "自动选择 · 1",
+        "节点 · 1",
+        "东京 · 1",
+        "东京 · 2",
+        "首尔 · 1",
+        "首尔 · 2",
+        "旧",
+        "香港 · 1",
+        "direct · 1",
+        "DIRECT · 1",
+        "REJECT · 1",
+        "block · 1",
+        "节点选择 · 1",
+        "节点 · 2",
+        "shadowtls · shadowtls",
+        "hk-01",
+        "hk-02"
+      ],
+      "tag": "Antigravity",
+      "type": "selector"
     },
     {
       "method": "aes-128-gcm",
@@ -285,6 +427,26 @@
         "utls": {
           "enabled": true,
           "fingerprint": "safari"
+        }
+      },
+      "type": "anytls"
+    },
+    {
+      "password": "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+      "server": "node.example.com",
+      "server_port": 6446,
+      "tag": "anytls-reality",
+      "tls": {
+        "enabled": true,
+        "reality": {
+          "enabled": true,
+          "public_key": "EVmCoU4Swh5-Pv9WHB68iac25hNF2VwABHEnIZOTfyE",
+          "short_id": "0a1b2c3d"
+        },
+        "server_name": "www.example.com",
+        "utls": {
+          "enabled": true,
+          "fingerprint": "firefox"
         }
       },
       "type": "anytls"
@@ -658,6 +820,103 @@
     },
     {
       "server": "node.example.com",
+      "server_port": 10095,
+      "tag": "vless-tls-h2",
+      "tls": {
+        "enabled": true,
+        "server_name": "sni.example.com",
+        "utls": {
+          "enabled": true,
+          "fingerprint": "chrome"
+        }
+      },
+      "transport": {
+        "host": [
+          "cdn.example.com"
+        ],
+        "method": "PUT",
+        "path": "/vh",
+        "type": "http"
+      },
+      "type": "vless",
+      "uuid": "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+    },
+    {
+      "server": "node.example.com",
+      "server_port": 10096,
+      "tag": "vless-reality-h2",
+      "tls": {
+        "enabled": true,
+        "reality": {
+          "enabled": true,
+          "public_key": "EVmCoU4Swh5-Pv9WHB68iac25hNF2VwABHEnIZOTfyE",
+          "short_id": "0a1b2c3d"
+        },
+        "server_name": "www.example.com",
+        "utls": {
+          "enabled": true,
+          "fingerprint": "chrome"
+        }
+      },
+      "transport": {
+        "host": [
+          "node.example.com"
+        ],
+        "method": "PUT",
+        "path": "/vrh",
+        "type": "http"
+      },
+      "type": "vless",
+      "uuid": "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+    },
+    {
+      "security": "auto",
+      "server": "node.example.com",
+      "server_port": 10097,
+      "tag": "vmess-tls-h2",
+      "tls": {
+        "enabled": true,
+        "server_name": "sni.example.com",
+        "utls": {
+          "enabled": true,
+          "fingerprint": "chrome"
+        }
+      },
+      "transport": {
+        "host": [
+          "node.example.com"
+        ],
+        "method": "PUT",
+        "path": "/mh",
+        "type": "http"
+      },
+      "type": "vmess",
+      "uuid": "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+    },
+    {
+      "password": "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+      "server": "node.example.com",
+      "server_port": 7452,
+      "tag": "trojan-tls-h2",
+      "tls": {
+        "enabled": true,
+        "utls": {
+          "enabled": true,
+          "fingerprint": "chrome"
+        }
+      },
+      "transport": {
+        "host": [
+          "node.example.com"
+        ],
+        "method": "PUT",
+        "path": "/th",
+        "type": "http"
+      },
+      "type": "trojan"
+    },
+    {
+      "server": "node.example.com",
       "server_port": 10087,
       "tag": "vless-tcp-plain",
       "type": "vless",
@@ -995,6 +1254,89 @@
         "action": "route",
         "ip_is_private": true,
         "outbound": "direct"
+      },
+      {
+        "action": "route",
+        "domain": [
+          "downloads.claude.ai"
+        ],
+        "outbound": "节点选择"
+      },
+      {
+        "action": "route",
+        "domain_suffix": [
+          "claude.com"
+        ],
+        "outbound": "节点选择",
+        "process_path_regex": [
+          "(^|[/\\\\])(Google Chrome[^/\\\\]*|com\\.apple\\.WebKit\\.Networking)$"
+        ]
+      },
+      {
+        "action": "route",
+        "domain": [
+          "anthropic.auth0.com",
+          "anthropic-com.ghost.io",
+          "servd-anthropic-website.b-cdn.net",
+          "anthropic.com.cdn.cloudflare.net",
+          "cdn.usefathom.com",
+          "cdn.growthbook.io",
+          "browser-intake-us5-datadoghq.com",
+          "http-intake.logs.us5.datadoghq.com",
+          "maps.googleapis.com"
+        ],
+        "outbound": "Claude"
+      },
+      {
+        "action": "route",
+        "domain_suffix": [
+          "anthropic.com",
+          "claude.ai",
+          "claude.com",
+          "claudeusercontent.com",
+          "clau.de",
+          "modelcontextprotocol.io",
+          "claudemcpclient.com",
+          "claudemcpcontent.com",
+          "statsigapi.net",
+          "withpersona.com",
+          "frompersona.com"
+        ],
+        "outbound": "Claude"
+      },
+      {
+        "action": "route",
+        "ip_cidr": [
+          "160.79.104.0/21",
+          "2607:6bc0::/32"
+        ],
+        "outbound": "Claude"
+      },
+      {
+        "action": "route",
+        "domain_keyword": [
+          "antigravity"
+        ],
+        "outbound": "Antigravity"
+      },
+      {
+        "action": "route",
+        "domain": [
+          "cloudcode-pa.googleapis.com",
+          "daily-cloudcode-pa.googleapis.com",
+          "aicode.googleapis.com",
+          "cloudaicompanion.googleapis.com",
+          "daily-cloudcode-pa.sandbox.googleapis.com",
+          "autopush-cloudcode-pa.sandbox.googleapis.com"
+        ],
+        "outbound": "Antigravity"
+      },
+      {
+        "action": "route",
+        "domain_regex": [
+          "(^|\\.)[^.]*cloudcode[^.]*\\.googleapis\\.com$"
+        ],
+        "outbound": "Antigravity"
       },
       {
         "action": "reject",

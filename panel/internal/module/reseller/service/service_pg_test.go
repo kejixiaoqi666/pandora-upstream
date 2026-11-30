@@ -1,0 +1,332 @@
+package service
+
+// 分销申请、审核、暂停与分销中心的权限口径（真库；订单与订阅用替身，钱与订阅本身的行为在 order、subscription 各自的用例里）。
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
+	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
+	"github.com/aegispanel/aegis/internal/module/reseller/repo"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
+	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	"github.com/aegispanel/aegis/internal/pkg/authn"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/testkit"
+	"github.com/aegispanel/aegis/internal/pkg/tx"
+)
+
+type fakeAudit struct{ actions []string }
+
+func (f *fakeAudit) Write(_ context.Context, e auditsvc.Event) error {
+	f.actions = append(f.actions, e.Action)
+	return nil
+}
+
+type fakeSettings struct{ cfg settingssvc.ResellerSettings }
+
+func (f *fakeSettings) ResellerSettings(context.Context) (settingssvc.ResellerSettings, error) {
+	return f.cfg, nil
+}
+
+func (f *fakeSettings) Site(context.Context) (settingssvc.Site, error) {
+	return settingssvc.Site{Timezone: "Asia/Shanghai"}, nil
+}
+
+type fakeUsers struct{}
+
+func (fakeUsers) Emails(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	out := map[uuid.UUID]string{}
+	for _, id := range ids {
+		out[id] = id.String()[:8] + "@example.test"
+	}
+	return out, nil
+}
+
+func (fakeUsers) IsDeleted(context.Context, uuid.UUID) (bool, error) { return false, nil }
+
+type fakeOrders struct {
+	opened  []ordersvc.ResellerBatch
+	renewed []ordersvc.ResellerRenewals
+}
+
+func (f *fakeOrders) OpenResellerBatch(_ context.Context, in ordersvc.ResellerBatch) (ordersvc.ResellerOpened, error) {
+	f.opened = append(f.opened, in)
+	return ordersvc.ResellerOpened{SubscriptionIDs: []uuid.UUID{uuid.New()}, UnitPrice: decimal.NewFromInt(8), Total: decimal.NewFromInt(8)}, nil
+}
+
+func (f *fakeOrders) RenewResellerBatch(_ context.Context, in ordersvc.ResellerRenewals) (ordersvc.ResellerRenewed, error) {
+	f.renewed = append(f.renewed, in)
+	return ordersvc.ResellerRenewed{Count: len(in.SubscriptionIDs)}, nil
+}
+
+func (f *fakeOrders) DestroyReseller(context.Context, uuid.UUID, uuid.UUID, ordersvc.Actor) (decimal.Decimal, error) {
+	return decimal.Zero, nil
+}
+
+func (f *fakeOrders) PreviewResellerDestroy(context.Context, uuid.UUID, uuid.UUID) (ordersvc.ResellerDestroyPreview, error) {
+	return ordersvc.ResellerDestroyPreview{}, nil
+}
+
+type fakeSubs struct {
+	ready error
+	links map[string]uuid.UUID
+}
+
+func (f *fakeSubs) ResellerReady(context.Context) error { return f.ready }
+func (f *fakeSubs) ResellerSubscriptions(context.Context, uuid.UUID, subsvc.ResellerFilter) (subsvc.ResellerPage, error) {
+	return subsvc.ResellerPage{Items: []subsvc.ResellerItem{}}, nil
+}
+func (f *fakeSubs) ResellerCountsOf(context.Context, uuid.UUID) (subsvc.ResellerCounts, error) {
+	return subsvc.ResellerCounts{Pending: 2}, nil
+}
+func (f *fakeSubs) ResellerResolveLinks(_ context.Context, _ uuid.UUID, links []string) (map[string]uuid.UUID, error) {
+	out := map[string]uuid.UUID{}
+	for _, l := range links {
+		if id, ok := f.links[l]; ok {
+			out[l] = id
+		}
+	}
+	return out, nil
+}
+func (f *fakeSubs) ResellerRotate(context.Context, uuid.UUID, uuid.UUID, subsvc.Actor) (string, error) {
+	return "https://sub.example.test/x/y", nil
+}
+
+type fakeBalances struct{}
+
+func (fakeBalances) Balance(context.Context, uuid.UUID) (decimal.Decimal, error) {
+	return decimal.NewFromInt(100), nil
+}
+
+type fakeIdem struct{}
+
+func (fakeIdem) Complete(context.Context, *idemsvc.Claim, idemsvc.Response) error { return nil }
+
+type env struct {
+	svc      *Service
+	settings *fakeSettings
+	orders   *fakeOrders
+	subs     *fakeSubs
+	audit    *fakeAudit
+	ctx      context.Context
+	newUser  func() uuid.UUID
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	d := testkit.DB(t)
+	ctx := testkit.TxCtx(t, d)
+	e := &env{
+		settings: &fakeSettings{cfg: settingssvc.ResellerSettings{Enabled: true, DiscountBP: 2000, DailyLimit: 200}},
+		orders:   &fakeOrders{},
+		subs:     &fakeSubs{links: map[string]uuid.UUID{}},
+		audit:    &fakeAudit{},
+		ctx:      ctx,
+	}
+	e.svc = New(repo.New(d), tx.NewManager(d), e.audit, Deps{
+		Settings: e.settings, Users: fakeUsers{}, Orders: e.orders, Subs: e.subs, Balances: fakeBalances{}, Idem: fakeIdem{},
+	})
+	e.newUser = func() uuid.UUID {
+		b := make([]byte, 8)
+		_, _ = rand.Read(b)
+		var id uuid.UUID
+		if err := d.Conn(ctx).Raw(`INSERT INTO users (email) VALUES (?) RETURNING id`, "rs-"+hex.EncodeToString(b)+"@example.test").Row().Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	return e
+}
+
+func asUser(ctx context.Context, id uuid.UUID) context.Context {
+	return authn.With(ctx, authn.Principal{UserID: id, SessionID: "s-user", Audience: authn.AudiencePublic})
+}
+
+func asAdmin(ctx context.Context, id uuid.UUID) context.Context {
+	return authn.With(ctx, authn.Principal{UserID: id, SessionID: "s-admin", Audience: authn.AudienceAdmin})
+}
+
+func codeOf(err error) errs.Code {
+	if err == nil {
+		return ""
+	}
+	return errs.As(err).Code
+}
+
+func TestApplyApproveFlow(t *testing.T) {
+	e := newEnv(t)
+	user, admin := e.newUser(), e.newUser()
+	uctx := asUser(e.ctx, user)
+
+	// 还不是分销商：分销中心的写入口与列表都拒绝
+	if _, err := e.svc.Open(uctx, OpenInput{Count: 1}, nil); !errors.Is(err, errNotReseller) {
+		t.Fatalf("申请前开通应拒绝，got %v", err)
+	}
+	if _, err := e.svc.Subscriptions(uctx, subsvc.ResellerFilter{}); !errors.Is(err, errNotReseller) {
+		t.Fatalf("申请前看列表应拒绝，got %v", err)
+	}
+
+	// 总开关关着不收申请
+	e.settings.cfg.Enabled = false
+	if _, err := e.svc.Apply(uctx, ApplyInput{Contact: "tg @test"}); !errors.Is(err, errDisabled) {
+		t.Fatalf("关着时申请应拒绝，got %v", err)
+	}
+	e.settings.cfg.Enabled = true
+	if _, err := e.svc.Apply(uctx, ApplyInput{Contact: " "}); codeOf(err) != errs.ValidationFailed {
+		t.Fatalf("联系方式空应 422，got %v", err)
+	}
+	app, err := e.svc.Apply(uctx, ApplyInput{Contact: "tg @test", Channel: "自己的发卡网", ExpectedVolume: "每月 100 份"})
+	if err != nil {
+		t.Fatalf("申请: %v", err)
+	}
+	if _, err := e.svc.Apply(uctx, ApplyInput{Contact: "tg @test"}); !errors.Is(err, errPendingExists) {
+		t.Fatalf("重复申请应拒绝，got %v", err)
+	}
+
+	// 门户不能审核
+	if err := e.svc.Approve(uctx, app.ID); codeOf(err) != errs.Forbidden {
+		t.Fatalf("门户会话审核应 403，got %v", err)
+	}
+	actx := asAdmin(e.ctx, admin)
+	page, err := e.svc.AdminApplications(actx, AppPending, 20, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Pending < 1 || len(page.Items) < 1 || page.Items[0].Email == "" {
+		t.Fatalf("后台应看到待审申请: %+v", page)
+	}
+	if err := e.svc.Approve(actx, app.ID); err != nil {
+		t.Fatalf("通过: %v", err)
+	}
+	if err := e.svc.Approve(actx, app.ID); !errors.Is(err, errNotPending) {
+		t.Fatalf("重复审核应拒绝，got %v", err)
+	}
+
+	me, err := e.svc.MyReseller(uctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if me.Status != StatusActive || me.Application == nil || me.Application.Status != AppApproved || me.Counts.Pending != 2 {
+		t.Fatalf("通过后总览: %+v", me)
+	}
+	if _, err := e.svc.Apply(uctx, ApplyInput{Contact: "x"}); !errors.Is(err, errAlreadyIn) {
+		t.Fatalf("已是分销商再申请应拒绝，got %v", err)
+	}
+
+	// 品牌名进 BrandName（分销订阅在 App 里的配置名）
+	if err := e.svc.SetBrand(uctx, "  星河加速 "); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := e.svc.BrandName(e.ctx, user); b != "星河加速" {
+		t.Fatalf("品牌名 %q", b)
+	}
+
+	// 开通：用后台设置里的折扣与每日上限、站点时区的今天零点
+	if _, err := e.svc.Open(uctx, OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 3, Labels: []string{"A", " B "}}, nil); err != nil {
+		t.Fatalf("开通: %v", err)
+	}
+	got := e.orders.opened[0]
+	if got.DiscountBP != 2000 || got.DailyLimit != 200 || len(got.Labels) != 3 || got.Labels[1] != "B" || got.Labels[2] != "" {
+		t.Fatalf("交给 order 的批次: %+v", got)
+	}
+	loc, _ := time.LoadLocation("Asia/Shanghai")
+	if h := got.DayStart.In(loc); h.Hour() != 0 || h.Minute() != 0 || time.Since(got.DayStart) > 24*time.Hour {
+		t.Fatalf("今天零点应按站点时区: %s", h)
+	}
+	// 分销域名没配：不许开
+	e.subs.ready = subsvc.ErrResellerDomainMissing
+	if _, err := e.svc.Open(uctx, OpenInput{Count: 1}, nil); !errors.Is(err, subsvc.ErrResellerDomainMissing) {
+		t.Fatalf("没配分销域名应拒绝，got %v", err)
+	}
+	e.subs.ready = nil
+
+	// 暂停：只能看，不能开、续、换、销毁
+	suspended := StatusSuspended
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Status: &suspended}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Open(uctx, OpenInput{Count: 1}, nil); !errors.Is(err, errSuspended) {
+		t.Fatalf("暂停后开通应拒绝，got %v", err)
+	}
+	if _, err := e.svc.Destroy(uctx, uuid.New(), nil); !errors.Is(err, errSuspended) {
+		t.Fatalf("暂停后销毁应拒绝，got %v", err)
+	}
+	if _, err := e.svc.Rotate(uctx, uuid.New()); !errors.Is(err, errSuspended) {
+		t.Fatalf("暂停后换链接应拒绝，got %v", err)
+	}
+	if _, err := e.svc.Subscriptions(uctx, subsvc.ResellerFilter{}); err != nil {
+		t.Fatalf("暂停后仍能看列表: %v", err)
+	}
+	// 同值不写审计
+	before := len(e.audit.actions)
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Status: &suspended}); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.audit.actions) != before {
+		t.Fatalf("同值不该写审计")
+	}
+}
+
+func TestRejectAndReapply(t *testing.T) {
+	e := newEnv(t)
+	user, admin := e.newUser(), e.newUser()
+	uctx, actx := asUser(e.ctx, user), asAdmin(e.ctx, admin)
+	app, err := e.svc.Apply(uctx, ApplyInput{Contact: "邮箱 a@example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Reject(actx, app.ID, "请补充销售渠道"); err != nil {
+		t.Fatal(err)
+	}
+	me, err := e.svc.MyReseller(uctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if me.Status != "" || me.Application == nil || me.Application.Status != AppRejected || me.Application.RejectReason != "请补充销售渠道" {
+		t.Fatalf("驳回后总览: %+v", me)
+	}
+	// 驳回后可以再申请
+	if _, err := e.svc.Apply(uctx, ApplyInput{Contact: "邮箱 a@example.test", Channel: "独角数卡"}); err != nil {
+		t.Fatalf("驳回后再申请: %v", err)
+	}
+}
+
+func TestRenewRejectsUnknownLinks(t *testing.T) {
+	e := newEnv(t)
+	user, admin := e.newUser(), e.newUser()
+	uctx, actx := asUser(e.ctx, user), asAdmin(e.ctx, admin)
+	app, err := e.svc.Apply(uctx, ApplyInput{Contact: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Approve(actx, app.ID); err != nil {
+		t.Fatal(err)
+	}
+	known := "https://sub.example.test/abc/KNOWNTOKEN0123456789"
+	e.subs.links[known] = uuid.New()
+	_, err = e.svc.Renew(uctx, RenewInput{Links: []string{known, "https://sub.example.test/abc/UNKNOWNTOKEN01234567"}}, nil)
+	if codeOf(err) != errs.ValidationFailed {
+		t.Fatalf("有认不出的链接应整批 422，got %v", err)
+	}
+	got, err := e.svc.Renew(uctx, RenewInput{Links: []string{known}}, nil)
+	if err != nil || got.Count != 1 {
+		t.Fatalf("认得出的链接续费: %+v %v", got, err)
+	}
+}
+
+func (f *fakeSubs) ResellerUsage(context.Context, uuid.UUID, uuid.UUID) (subsvc.UsageDigest, error) {
+	return subsvc.UsageDigest{}, nil
+}
+func (f *fakeSubs) ResellerPlanChoices(context.Context, uuid.UUID) ([]subsvc.ResellerChoice, error) {
+	return nil, nil
+}

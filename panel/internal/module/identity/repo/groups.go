@@ -16,11 +16,11 @@ type GroupRow struct {
 	Users int64 `gorm:"column:users"`
 }
 
-// ListGroups 列出全部用户组及组内人数。
+// ListGroups 列出全部用户组及组内人数（不算已注销账号，与删组的判断同口径）。
 func (r *Repo) ListGroups(ctx context.Context) ([]GroupRow, error) {
 	var rows []GroupRow
 	err := r.d.Conn(ctx).Raw(
-		`SELECT g.*, (SELECT count(*) FROM users u WHERE u.user_group_id = g.id) AS users FROM user_groups g ORDER BY g.created_at, g.id`,
+		`SELECT g.*, (SELECT count(*) FROM users u WHERE u.user_group_id = g.id AND u.status <> 'deleted') AS users FROM user_groups g ORDER BY g.created_at, g.id`,
 	).Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -89,13 +89,21 @@ func (r *Repo) LockGroup(ctx context.Context, id uuid.UUID) (bool, error) {
 	return one == 1, nil
 }
 
-// GroupUserCount 统计组内用户数。
+// GroupUserCount 统计组内用户数，不算已注销账号（它们不能再改组，只能随删组解绑）。
 func (r *Repo) GroupUserCount(ctx context.Context, id uuid.UUID) (int64, error) {
 	var n int64
 	err := r.d.Conn(ctx).Raw(
-		"SELECT count(*) FROM users WHERE user_group_id = ?", id,
+		"SELECT count(*) FROM users WHERE user_group_id = ? AND status <> 'deleted'", id,
 	).Scan(&n).Error
 	return n, err
+}
+
+// DetachDeletedFromGroup 把组里已注销账号的 user_group_id 清空；外键是 RESTRICT，不清就删不掉组。
+func (r *Repo) DetachDeletedFromGroup(ctx context.Context, id uuid.UUID) (int64, error) {
+	res := r.d.Conn(ctx).Exec(
+		"UPDATE users SET user_group_id = NULL, updated_at = now() WHERE user_group_id = ? AND status = 'deleted'", id,
+	)
+	return res.RowsAffected, res.Error
 }
 
 // DeleteGroup 删除用户组。

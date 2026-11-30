@@ -207,3 +207,20 @@ func cleanText(s string) (string, bool) {
 	}
 	return s, true
 }
+
+// reasonTooLongMsg 是后台写操作「原因」超长或含非法字符时的提示。
+const reasonTooLongMsg = "原因最多 500 个字"
+
+// optionalReason 规整后台写操作的原因：选填（用户 2026-11-10 定「少问」），空串就是没填；
+// 去首尾空白、拒 NUL 与非法 UTF-8、最多 500 字。不合格回 false。
+func optionalReason(s string) (string, bool) {
+	r, ok := cleanText(s)
+	if !ok || utf8.RuneCountInString(r) > 500 {
+		return "", false
+	}
+	return r, true
+}
+
+func errReasonTooLong() error {
+	return errs.Invalid(map[string]string{"reason": reasonTooLongMsg})
+}

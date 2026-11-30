@@ -38,10 +38,9 @@ func clampU32(v uint32) int32 {
 	return int32(v)
 }
 
-// RecordMetrics 记一个机器指标点（整数口径；CPU 封顶 10000bp；同一时刻重复的点丢弃）。
-func (s *Service) RecordMetrics(ctx context.Context, serverID uuid.UUID, m HostMetrics, at time.Time) error {
-	return s.repo.InsertMetric(ctx, repo.MetricRow{
-		ServerID:       serverID,
+// metricRow 把心跳带的机器指标规整成一行（整数口径；CPU 封顶 10000bp）。
+func metricRow(m HostMetrics, at time.Time) repo.MetricRow {
+	return repo.MetricRow{
 		RecordedAt:     at.UTC().Truncate(time.Microsecond),
 		CPUBp:          clampU32(min(m.CPUBp, 10000)),
 		MemUsedBytes:   clampU64(m.MemUsedBytes),
@@ -56,7 +55,7 @@ func (s *Service) RecordMetrics(ctx context.Context, serverID uuid.UUID, m HostM
 		TCPConns:       clampU32(m.TCPConns),
 		UptimeSec:      clampU64(m.UptimeSec),
 		Partial:        m.Partial,
-	})
+	}
 }
 
 // MetricPoint 是曲线上的一个点。

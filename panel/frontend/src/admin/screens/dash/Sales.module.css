@@ -1,0 +1,144 @@
+/* 仪表盘「销售与续费」：左右两张卡，窄屏上下排 */
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+@media (max-width: 959px) {
+  .two {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pad {
+  padding: 16px;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+/* 类型占比条：三段并排，颜色用墨色、蓝、灰三档，不引入新色相 */
+.stack {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin: 16px 16px 10px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--surface-3);
+}
+
+.seg {
+  display: block;
+  height: 100%;
+}
+
+.new {
+  background: var(--text);
+}
+
+.renewal {
+  background: var(--info);
+}
+
+.boost {
+  background: var(--warn);
+}
+
+.upgrade {
+  background: var(--text-3);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0 16px 14px;
+  list-style: none;
+  font-size: 13px;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.faint {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.expiring {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.exp {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  border-right: 1px solid var(--border);
+}
+
+.exp:nth-child(3) {
+  border-right: 0;
+}
+
+.expLabel {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.expCount {
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.expCount small {
+  margin-left: 4px;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.expEst {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+@media (max-width: 639px) {
+  .expiring {
+    grid-template-columns: 1fr;
+  }
+
+  .exp {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}

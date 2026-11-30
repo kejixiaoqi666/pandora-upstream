@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"sort"
 
 	"github.com/google/uuid"
 
@@ -30,23 +29,20 @@ func (s *Service) CloseUserSubscriptions(ctx context.Context, userID uuid.UUID, 
 			actor = Actor{Kind: ActorSystem}
 		}
 
-		subs, err := s.repo.SubscriptionsByUsers(ctx, []uuid.UUID{userID})
+		// 含分销订阅：账号注销后他转卖出去的也一起停。repo 按 id 升序返回，按这个顺序锁，防死锁
+		ids, err := s.repo.AllSubscriptionIDsByUser(ctx, userID)
 		if err != nil {
 			return subErr(err)
 		}
-		if len(subs) == 0 {
+		if len(ids) == 0 {
 			return nil
 		}
 
-		// 按 id 升序排序，防死锁
-		sort.Slice(subs, func(i, j int) bool {
-			return subs[i].ID.String() < subs[j].ID.String()
-		})
-
 		var lockedSubs []model.Subscription
 		var allSubIDs []uuid.UUID
-		for _, sub := range subs {
-			m, err := s.lockOwned(ctx, sub.ID, &userID)
+		for _, id := range ids {
+			// 不传属主：ids 已按用户取出，分销订阅（按属主取时当作不存在）也要一起停
+			m, err := s.lockOwned(ctx, id, nil)
 			if err != nil {
 				return err
 			}
@@ -61,9 +57,11 @@ func (s *Service) CloseUserSubscriptions(ctx context.Context, userID uuid.UUID, 
 
 		for _, m := range lockedSubs {
 			if m.Status == StatusActive {
-				cols := map[string]any{}
+				// 待激活的一并清掉标记（库里 CHECK：待激活只许 active）
+				cols := map[string]any{"activation_pending": false}
 				if m.CurrentPeriodEnd.After(now) && now.After(m.CurrentPeriodStart) {
 					cols["current_period_end"] = now
+					cols["permanent"] = false
 				}
 				if err := s.transition(ctx, m, StatusExpired, cols); err != nil {
 					return err

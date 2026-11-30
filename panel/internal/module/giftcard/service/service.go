@@ -26,8 +26,8 @@ import (
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 )
 
 // txRunner 是 *tx.Manager 的事务入口。
@@ -109,7 +109,7 @@ type PaidHistory interface {
 type Service struct {
 	repo    *repo.Repo
 	tx      txRunner
-	events  pluginevents.Emitter // 插件钩子出站事件，装配时注入（plugin_events.go）
+	events  webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
 	audit   auditWriter
 	idem    idempotency
 	catalog Catalog
@@ -158,7 +158,7 @@ func (s *Service) MissingPorts() []string {
 		out = append(out, "PaidHistory")
 	}
 	if s.events == nil {
-		out = append(out, "PluginEvents")
+		out = append(out, "WebhookEvents")
 	}
 	return out
 }
@@ -198,8 +198,6 @@ var (
 	ErrNoPlacement = errs.Newf(errs.ValidationFailed, "现在没有在用的套餐，这张卡暂时用不了。先续费再来兑换，卡不会过期")
 	// ErrNoTrafficTarget 是卡要送流量，用户没有生效中的、限流量的订阅。
 	ErrNoTrafficTarget = errs.Newf(errs.ValidationFailed, "没有能加流量的套餐（要有一份在用、限流量的）")
-	// ErrRenewArchived 是选了续费但套餐已归档。
-	ErrRenewArchived = errs.Newf(errs.ValidationFailed, "这张卡的套餐已归档，不能再续费")
 	// ErrChoiceStale 是选定的用法不在当前选项里（订阅状态在预览之后变了，或请求被篡改）。
 	ErrChoiceStale = errs.Invalid(map[string]string{"choice": "这个用法现在不能用了，请刷新后再选"})
 	// ErrChoiceRequired 是选项多于一个却没有选。

@@ -329,6 +329,7 @@ func TestSourceOnceUnique(t *testing.T) {
 		{"commission_paid", "withdrawal"},
 		{"gift_card_balance", "gift_card_code"},
 		{"commission_voided", "commission_entry"},
+		{"commission_opening", "commission_opening"},
 	}
 	for _, c := range once {
 		t.Run(c.kind, func(t *testing.T) {

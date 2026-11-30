@@ -3,8 +3,12 @@ import { useCallback } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { accessQuery, auditQuery, TAIL_MS, type AccessFilter, type AuditFilter } from './logic'
 import { accessResponse, auditResponse, clustersResponse, switchesResponse } from './schemas'
+import { overseasResponse, type OverseasWindow } from './overseas'
+import { ringsResponse } from './rings'
 import {
   traceAccountsResponse,
+  traceActionsResponse,
+  traceClientsResponse,
   traceIPsResponse,
   traceQuery,
   traceRevealResponse,
@@ -38,6 +42,29 @@ export function useAccessLog(filter: AccessFilter, offset: number, tail: boolean
     queryFn: ({ signal }) => api.get('v1/access-log', accessResponse, { query, signal }).then((r) => r.items),
     placeholderData: (prev) => prev,
     refetchInterval: tail && offset === 0 ? TAIL_MS : false,
+  })
+}
+
+/** 关联团伙：近 90 天整窗计算，不轮询、5 分钟新鲜 */
+export function useRings() {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...SK, 'rings'],
+    queryFn: ({ signal }) => api.get('v1/risk/rings', ringsResponse, { signal }),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** 境外注册观察：整窗聚合，不在 SSE 里、不轮询；换窗口保留上一份数据 */
+export function useOverseas(window: OverseasWindow) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...SK, 'overseas', window],
+    queryFn: ({ signal }) => api.get('v1/risk/overseas', overseasResponse, { query: { window }, signal }),
+    placeholderData: (prev) => prev,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -99,6 +126,29 @@ export function useTraceAccounts(window: TraceWindow, sort: AccSort) {
   return useQuery({
     queryKey: [...TRACE_KEY, 'accounts', window, sort],
     queryFn: ({ signal }) => api.get('v1/trace/accounts', traceAccountsResponse, { query: traceQuery(window, sort), signal }),
+    placeholderData: (prev) => prev,
+    ...TRACE_CACHE,
+  })
+}
+
+/** 客户端排行：30 天不发请求（后端只收 24h / 7d） */
+export function useTraceClients(window: TraceWindow) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...TRACE_KEY, 'clients', window],
+    queryFn: ({ signal }) => api.get('v1/trace/clients', traceClientsResponse, { query: traceQuery(window), signal }),
+    enabled: window !== '30d',
+    placeholderData: (prev) => prev,
+    ...TRACE_CACHE,
+  })
+}
+
+/** 操作排行：审计整窗聚合，24h / 7d / 30d 都可看 */
+export function useTraceActions(window: TraceWindow) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...TRACE_KEY, 'actions', window],
+    queryFn: ({ signal }) => api.get('v1/trace/actions', traceActionsResponse, { query: traceQuery(window), signal }),
     placeholderData: (prev) => prev,
     ...TRACE_CACHE,
   })

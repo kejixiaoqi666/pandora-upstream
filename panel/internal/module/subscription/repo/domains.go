@@ -12,10 +12,11 @@ import (
 
 // DomainGroupRow 是 subscription_domain_groups 表读取时的一行。
 type DomainGroupRow struct {
-	ID        uuid.UUID `gorm:"column:id"`
-	Name      string    `gorm:"column:name"`
-	IsDefault bool      `gorm:"column:is_default"`
-	Position  int       `gorm:"column:position"`
+	ID         uuid.UUID `gorm:"column:id"`
+	Name       string    `gorm:"column:name"`
+	IsDefault  bool      `gorm:"column:is_default"`
+	IsReseller bool      `gorm:"column:is_reseller"`
+	Position   int       `gorm:"column:position"`
 }
 
 // DomainRow 是 subscription_domains 表读取时的一行。
@@ -59,7 +60,7 @@ func (r *Repo) SetSnapshotReadOnly(ctx context.Context) error {
 
 func readDomainConfig(g *gorm.DB) (DomainConfigRows, error) {
 	var rows DomainConfigRows
-	if err := g.Raw("SELECT id, name, is_default, position FROM subscription_domain_groups ORDER BY position").Scan(&rows.Groups).Error; err != nil {
+	if err := g.Raw("SELECT id, name, is_default, is_reseller, position FROM subscription_domain_groups ORDER BY position").Scan(&rows.Groups).Error; err != nil {
 		return DomainConfigRows{}, mapErr(err)
 	}
 	if err := g.Raw("SELECT group_id, base_url, weight, position FROM subscription_domains ORDER BY group_id, position").Scan(&rows.Domains).Error; err != nil {
@@ -101,10 +102,11 @@ func (r *Repo) ReplaceDomainConfig(ctx context.Context, rows DomainConfigRows) e
 		groups := make([]model.DomainGroup, len(rows.Groups))
 		for i, g := range rows.Groups {
 			groups[i] = model.DomainGroup{
-				ID:        g.ID,
-				Name:      g.Name,
-				IsDefault: g.IsDefault,
-				Position:  g.Position,
+				ID:         g.ID,
+				Name:       g.Name,
+				IsDefault:  g.IsDefault,
+				IsReseller: g.IsReseller,
+				Position:   g.Position,
 			}
 		}
 		if err := r.d.Conn(ctx).Create(&groups).Error; err != nil {

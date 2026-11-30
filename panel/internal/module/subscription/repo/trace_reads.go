@@ -81,7 +81,7 @@ func (r *Repo) TraceIPs(ctx context.Context, since time.Time, limit int, extraHe
 		         max(f.ip_enc) AS ip_enc
 		    FROM subscription_fetch_log f
 		    LEFT JOIN subscription_credentials c ON c.id = f.credential_id
-		   WHERE f.fetched_at > ? AND f.ip_hash IS NOT NULL
+		   WHERE f.fetched_at > ? AND f.ip_hash IS NOT NULL AND NOT f.ops
 		   GROUP BY f.ip_hash, f.ua_hash, c.user_id
 		), ip AS (
 		  SELECT ip_hash,
@@ -128,7 +128,7 @@ WITH gc AS (
          max(f.fetched_at) AS last_at,
          max(f.ip_enc) AS ip_enc
     FROM subscription_fetch_log f
-   WHERE f.fetched_at > ? AND f.credential_id IS NOT NULL
+   WHERE f.fetched_at > ? AND f.credential_id IS NOT NULL AND NOT f.ops
    GROUP BY f.credential_id, f.ip_hash, f.ua_hash, f.ua_family
 ), g AS (
   SELECT c.user_id, gc.ip_hash, gc.ua_hash, gc.ua_family,
@@ -194,7 +194,7 @@ WITH cred AS (
          max(f.ip_enc) AS ip_enc
     FROM subscription_fetch_log f
     JOIN cred c ON c.id = f.credential_id
-   WHERE f.fetched_at > ? AND f.credential_id IS NOT NULL
+   WHERE f.fetched_at > ? AND f.credential_id IS NOT NULL AND NOT f.ops
    GROUP BY c.user_id, f.ip_hash, f.ua_hash, f.ua_family
 ), ui AS (
   SELECT user_id, ip_hash, sum(n)::int AS n, max(last_at) AS last_at, max(ip_enc) AS ip_enc
@@ -205,7 +205,7 @@ WITH cred AS (
   SELECT DISTINCT f.ip_hash, oc.user_id
     FROM subscription_fetch_log f
     JOIN subscription_credentials oc ON oc.id = f.credential_id
-   WHERE f.fetched_at > ? AND f.ip_hash IN (SELECT ip_hash FROM ui)
+   WHERE f.fetched_at > ? AND f.ip_hash IN (SELECT ip_hash FROM ui) AND NOT f.ops
 ), uis AS (
   SELECT ui.*,
          EXISTS (SELECT 1 FROM other o WHERE o.ip_hash = ui.ip_hash AND o.user_id <> ui.user_id) AS shared

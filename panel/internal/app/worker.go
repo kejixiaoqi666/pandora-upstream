@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
+	accesstask "github.com/aegispanel/aegis/internal/module/access/task"
 	audittask "github.com/aegispanel/aegis/internal/module/audit/task"
 	commissiontask "github.com/aegispanel/aegis/internal/module/commission/task"
 	idemtask "github.com/aegispanel/aegis/internal/module/idempotency/task"
@@ -15,10 +17,11 @@ import (
 	notifytask "github.com/aegispanel/aegis/internal/module/notify/task"
 	ordertask "github.com/aegispanel/aegis/internal/module/order/task"
 	paymenttask "github.com/aegispanel/aegis/internal/module/payment/task"
-	plugintask "github.com/aegispanel/aegis/internal/module/plugin/task"
 	reporttask "github.com/aegispanel/aegis/internal/module/report/task"
+	securitytask "github.com/aegispanel/aegis/internal/module/security/task"
 	subtask "github.com/aegispanel/aegis/internal/module/subscription/task"
 	supporttask "github.com/aegispanel/aegis/internal/module/support/task"
+	webhooktask "github.com/aegispanel/aegis/internal/module/webhook/task"
 	"github.com/aegispanel/aegis/internal/pkg/jobs"
 	"github.com/aegispanel/aegis/internal/pkg/metrics"
 	"github.com/hibiken/asynq"
@@ -72,6 +75,8 @@ func runWorker(ctx context.Context, configPath string) error {
 
 	mux := asynq.NewServeMux()
 	mux.Use(jobs.Middleware(r.log))
+	observer := jobs.NewObserver()
+	mux.Use(observer.Middleware)
 	if err := jobs.Register(mux, sched, modules(svc)...); err != nil {
 		return fmt.Errorf("注册任务模块: %w", err)
 	}
@@ -82,29 +87,21 @@ func runWorker(ctx context.Context, configPath string) error {
 	}
 
 	var metricsSrv *http.Server
-	var inspector *asynq.Inspector
 	if addr := cfg.MetricsAddr; addr != "" {
 		reg, err := newMetricsRegistry(r)
 		if err != nil {
 			return err
 		}
-		// 队列指标（asynq_*：各队列积压、延迟、处理与失败数），每次拉取时查 Redis
-		inspector = asynq.NewInspector(redisOpt)
-		reg.MustRegister(asynqmetrics.NewQueueMetricsCollector(inspector))
+		// 队列指标（asynq_*：各队列积压、延迟、处理与失败数），每次拉取时查 Redis；Inspector 与系统状态页共用，随 svc.close 关
+		reg.MustRegister(asynqmetrics.NewQueueMetricsCollector(svc.inspector))
 		metricsSrv = metrics.NewServer(addr, reg)
 	}
 
 	if err := srv.Start(mux); err != nil {
-		if inspector != nil {
-			_ = inspector.Close()
-		}
 		return fmt.Errorf("启动 asynq worker: %w", err)
 	}
 	if err := sched.Start(); err != nil {
 		srv.Shutdown()
-		if inspector != nil {
-			_ = inspector.Close()
-		}
 		return fmt.Errorf("启动 asynq 调度器: %w", err)
 	}
 
@@ -123,9 +120,13 @@ func runWorker(ctx context.Context, configPath string) error {
 		}()
 	}
 
+	host, _ := os.Hostname()
+	diagnosticsDone := make(chan struct{})
+	go func() { defer close(diagnosticsDone); observer.Run(ctx, r.redis, host, os.Getpid(), r.log) }()
 	r.log.Info("worker started", zap.Int("concurrency", cfg.Concurrency))
 
 	<-ctx.Done()
+	<-diagnosticsDone
 
 	sched.Shutdown()
 	srv.Shutdown()
@@ -141,9 +142,6 @@ func runWorker(ctx context.Context, configPath string) error {
 			r.log.Warn("关闭指标服务", zap.Error(err))
 		}
 	}
-	if inspector != nil {
-		_ = inspector.Close()
-	}
 	return nil
 }
 
@@ -158,9 +156,11 @@ func modules(svc *services) []jobs.Module {
 		ordertask.New(svc.order),
 		commissiontask.New(svc.commission),
 		subtask.New(svc.sub),
-		nodetask.New(svc.node),
+		nodetask.New(ipIntelGate{Service: svc.node, switches: svc.settings}), // 外部 IP 情报下载缺省关，见 ip_intel_switch.go
+		securitytask.New(svc.security),
+		accesstask.New(svc.access),
 		supporttask.New(svc.support),
-		plugintask.New(svc.plugin),
+		webhooktask.New(svc.webhook),
 		reporttask.New(svc.report),
 	}
 }

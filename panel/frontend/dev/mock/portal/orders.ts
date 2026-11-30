@@ -1,5 +1,5 @@
 import type { MockModule } from '../types.ts'
-import { cancelOrder, fulfill, isUuid, orderDetail, orderRow, sweepExpired } from './billing.ts'
+import { cancelOrder, fulfill, isUuid, moveBalance, orderDetail, orderRow, sweepExpired } from './billing.ts'
 import { channelIntent } from './checkout.ts'
 import { gate, portalState } from './fixtures.ts'
 
@@ -76,12 +76,28 @@ export const orders: MockModule = {
       if (!intent && !order.hasIntent) return ctx.fail(409, 'conflict', '该订单从未发起过支付，无法向渠道查单')
       // 种子里那张已发起支付的待支付充值单发起过支付，但假收银台里没有它的意图：当作渠道查不到结果
       if (!intent) return ctx.fail(503, 'service_unavailable', '渠道查单失败，请稍后再试')
-      const view = (channel: 'paid' | 'unpaid', reconciled: boolean, already: boolean) =>
-        ctx.send(200, { order_id: order.id, order_no: order.order_no, provider_code: intent.provider, channel_status: channel, reconciled, already_recorded: already, order_status: order.status })
+      const view = (channel: 'paid' | 'unpaid', reconciled: boolean, already: boolean, quarantine?: string) =>
+        ctx.send(200, {
+          order_id: order.id,
+          order_no: order.order_no,
+          provider_code: intent.provider,
+          channel_status: channel,
+          reconciled,
+          already_recorded: already,
+          ...(quarantine ? { quarantine_kind: quarantine } : {}),
+          order_status: order.status,
+        })
       if (!intent.channelPaid) return view('unpaid', false, false)
       if (order.status === 'pending_payment') {
         fulfill(state, order, { provider: intent.provider, method: intent.method })
         return view('paid', true, false)
+      }
+      // 订单取消或超时后才到的款（Go payment afterSettleQuarantine）：挂账后同一事务自动转入余额（手续费不退），
+      // 回 released_order；再查是此前已入账（Go 此时不带 quarantine_kind）。关单 1 分钟内自动重买这里不模拟
+      if ((order.status === 'cancelled' || order.status === 'expired') && !intent.lateRecorded) {
+        intent.lateRecorded = true
+        moveBalance(state, 'late_payment_applied', order.payable_amount, `订单 ${order.order_no} 关闭后到账，转入余额`)
+        return view('paid', true, false, 'released_order')
       }
       view('paid', false, true)
     },

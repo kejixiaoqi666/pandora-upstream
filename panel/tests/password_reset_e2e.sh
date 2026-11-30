@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 自助找回密码端到端（w5account，用户 2026-10-07 定）：
 #   - 没配邮件服务时入口关闭：site-config.password_reset=false，接口 403；
-#   - 配好 SMTP 后打开；第 1 步对存在与不存在的邮箱回同一句话；
+#   - 配好 SMTP 后打开；第 1 步对存在与不存在的邮箱回同一句话（IAM-006）；
 #   - 验证码一次性、错了不认；重置成功后该账号的全部登录失效，旧密码进不去，新密码可以；
 #   - 留下请求与重置两条审计。
 #
@@ -41,10 +41,10 @@ sec "1. 没配邮件服务时入口关闭"
 ATOK=$(json -X POST "$ADM/v1/auth/login" -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASS\"}" | jqr "['access_token']")
 [ -n "$ATOK" ] && ok "管理员已登录" || { bad "管理员登录失败" "响应已隐藏"; exit 1; }
 AH="Authorization: Bearer $ATOK"
-# 改邮件设置要近期重新验证（RecentReauth）：换成重新验证后的令牌
-admin_reauth(){
+# 恢复邮件设置可能隔了一阵，访问令牌会过期：需要时重新登录取新令牌
+admin_login(){
   local tok
-  tok=$(json -X POST "$ADM/v1/auth/reauth" -H "$AH" -d "{\"password\":\"$ADMIN_PASS\"}" | jqr "['access_token']")
+  tok=$(json -X POST "$ADM/v1/auth/login" -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASS\"}" | jqr "['access_token']")
   [ -n "$tok" ] && AH="Authorization: Bearer $tok"
 }
 MAIL_ORIG=$(curl -s "$ADM/v1/settings/mail" -H "$AH")
@@ -58,7 +58,7 @@ import sys,json
 d=json.load(sys.stdin)
 print(json.dumps({'smtp_host':d['smtp_host'],'smtp_port':d['smtp_port'] or 465,'encryption':d['encryption'] or 'ssl',
   'smtp_username':d['smtp_username'],'smtp_password':'','from_address':d['from_address'],'from_name':d['from_name']}))")
-  admin_reauth || echo "  [WARN] 恢复邮件设置前重新验证失败"
+  admin_login || echo "  [WARN] 恢复邮件设置前重新登录失败"
   C=$(code -X POST "$ADM/v1/settings/mail" -H "$AH" -H 'Content-Type: application/json' -d "$body")
   # 恢复失败时设置停在收不到信的本机端口，后面的脚本会受影响：判整个脚本失败
   if [ "$C" = 200 ]; then echo "  邮件设置已恢复"
@@ -81,7 +81,7 @@ fi
 sec "2. 配好 SMTP 后打开（指向一个收不到信的本机端口，信只留在队列里）"
 
 trap restore_mail EXIT
-admin_reauth || { bad "管理员重新验证失败" ""; exit 1; }
+admin_login || { bad "管理员重新登录失败" ""; exit 1; }
 C=$(code -X POST "$ADM/v1/settings/mail" -H "$AH" -H 'Content-Type: application/json' \
   -d '{"smtp_host":"127.0.0.1","smtp_port":9,"encryption":"none","smtp_username":"","smtp_password":"","from_address":"noreply@example.test","from_name":"E2E"}')
 [ "$C" = 200 ] && ok "SMTP 已配置" || { bad "配置 SMTP 失败" "HTTP $C"; exit 1; }

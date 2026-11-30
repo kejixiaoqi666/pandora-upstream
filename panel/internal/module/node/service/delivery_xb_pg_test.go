@@ -79,3 +79,59 @@ func TestDeliverableNodesXBPG(t *testing.T) {
 		t.Fatalf("协议不支持 ECH 时，ECHConfigList 应为 nil，实际: %v", nodesWithECH[0].ECHConfigList)
 	}
 }
+
+// relay_only 的线路与持久化：开了且有启用中转时只出中转线；PatchNode 能改并读回；中转全停用时节点自己的线照出。
+func TestDeliverableNodesRelayOnlyPG(t *testing.T) {
+	e, ctx := newDeliveryEnv(t)
+
+	g := e.dGroup(t, ctx)
+	p := e.dPool(t, ctx, PoolActive, g)
+	srv := e.dServer(t, ctx, "ready", ptrDur(time.Minute))
+	nodeID := e.dNode(t, ctx, &p, srv, "active", 25000, "极速主节点")
+	v := e.dVersion(t, ctx, nil, nil, p)
+
+	e.mustExec(t, ctx, `INSERT INTO node_relays (parent_node_id, name, server_host, server_port, enabled, sort_order)
+		VALUES (?, '极速入口', 'entry.example.test', 443, true, 1)`, nodeID)
+
+	names := func() []string {
+		t.Helper()
+		nodes, err := e.svc.loadDeliverableNodes(ctx, v, &g)
+		if err != nil {
+			t.Fatalf("loadDeliverableNodes 失败: %v", err)
+		}
+		out := make([]string, len(nodes))
+		for i, n := range nodes {
+			out[i] = n.Name
+		}
+		return out
+	}
+	if got := names(); len(got) != 2 {
+		t.Fatalf("默认应出父节点加中转两条，实际 %v", got)
+	}
+
+	// 经 PatchNode 打开开关，读回为真
+	cur, err := e.svc.GetAdminNode(ctx, nodeID)
+	if err != nil {
+		t.Fatalf("GetNode: %v", err)
+	}
+	if cur.RelayOnly {
+		t.Fatal("RelayOnly 默认应为 false")
+	}
+	on := true
+	patched, err := e.svc.PatchNode(ctx, nodeID, NodePatch{RowVersion: cur.RowVersion, RelayOnly: &on})
+	if err != nil {
+		t.Fatalf("PatchNode: %v", err)
+	}
+	if !patched.RelayOnly {
+		t.Fatal("PatchNode 后 RelayOnly 应为 true")
+	}
+	if got := names(); len(got) != 1 || got[0] != "极速入口" {
+		t.Fatalf("只出中转线时应只有「极速入口」，实际 %v", got)
+	}
+
+	// 中转全停用：节点自己的线照出，不让节点整条消失
+	e.mustExec(t, ctx, `UPDATE node_relays SET enabled = false WHERE parent_node_id = ?`, nodeID)
+	if got := names(); len(got) != 1 || got[0] != "极速主节点" {
+		t.Fatalf("中转全停用后应出节点自己的线，实际 %v", got)
+	}
+}

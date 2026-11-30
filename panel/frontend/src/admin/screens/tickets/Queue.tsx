@@ -2,11 +2,12 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Clock01Icon, MoreHorizontalIcon, Settings01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { errorRef } from '../../../core/error-ref'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Empty, Menu, SearchField, Skeleton, Tabs, Tag, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { useNow } from '../../kit'
+import { EmptyArt, useNow } from '../../kit'
 import { taskCount, useDashboardTasks } from '../../tasks'
 import { pageHelp } from '../../page-help'
 import { PageHelpTip } from '../../PageHelp'
@@ -34,6 +35,8 @@ export function Queue({
   const q = useTicketQueue(params)
   const tickets = q.data?.pages.flatMap((p) => p.tickets) ?? []
   const total = q.data?.pages[0]?.total ?? 0
+  // 读取失败有排障编号就带上（与 ui/QueryView 同口径，不分 4xx / 5xx）
+  const readRef = errorRef(q.error)
   // 侧栏徽标数的是「待处理」（要客服动作）；别的筛选下标题旁的数更大，给一个跳到待处理的入口说清两个数的关系
   const todo = taskCount(useDashboardTasks().data?.items, 'tickets_open')
   const filterLabel = FILTERS.find(([v]) => v === filter)?.[1] ?? ''
@@ -123,7 +126,7 @@ export function Queue({
           <Empty
             bare
             title="工单队列读取失败"
-            description={q.error.message}
+            description={readRef ? `${q.error.message}（排障编号 ${readRef}）` : q.error.message}
             action={
               <Button size="sm" onClick={() => void q.refetch()}>
                 重试
@@ -133,8 +136,9 @@ export function Queue({
         ) : tickets.length === 0 ? (
           <Empty
             bare
+            icon={params.q ? undefined : <EmptyArt module="tickets" />}
             title={params.q ? '没有匹配的工单' : '此分类下没有工单'}
-            description={params.q ? '换个关键词，或切到「全部」再搜。' : '用户提交工单后会出现在这里。'}
+            description={params.q ? '已在全部状态（含已解决、已关闭）里搜过，换个关键词试试。' : filter === 'resolved' ? '已解决或已关闭的工单会出现在这里。' : '用户提交工单后会出现在这里。'}
           />
         ) : (
           <>
@@ -177,7 +181,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (q: string) =
     <SearchField
       value={text}
       onChange={(e) => setText(e.target.value)}
-      placeholder="标题、用户或编号"
+      placeholder="标题、用户、编号或内容"
       aria-label="搜索工单"
       width="100%"
     />
@@ -187,8 +191,8 @@ function SearchBox({ value, onChange }: { value: string; onChange: (q: string) =
 function Row({ t, on, now, link }: { t: Ticket; on: boolean; now: Date; link: { f?: string; q: string } }) {
   const st = statusView(t.status)
   const wait = waitLabel(t, now)
-  // R60：最后一条人发的公开消息（不算内部备注与系统消息）是用户发的 = 等客服看，加粗（代替已读表）；已解决、已关闭的不算
-  const unread = t.last_message_author_kind === 'user' && t.status !== 'resolved' && t.status !== 'closed'
+  // R60：最后一条人发的公开消息（不算系统消息）是用户发的 = 等客服看，加粗（代替已读表）；已解决、已关闭的不算
+  const unread = t.last_message_author_kind === 'user' && t.status === 'open'
   const rowClasses = [css.row, on && css.rowOn, unread && css.rowUnread].filter(Boolean).join(' ')
 
   return (
@@ -205,7 +209,6 @@ function Row({ t, on, now, link }: { t: Ticket; on: boolean; now: Date; link: { 
       </div>
       <div className={css.r2}>
         {t.user_email ?? '—'} · {CATEGORY_LABELS[t.category]}
-        {t.assignee_email ? ` · ${t.assignee_email}` : ''}
       </div>
       <div className={css.r3}>
         <Tag tone={st.tone}>{st.label}</Tag>

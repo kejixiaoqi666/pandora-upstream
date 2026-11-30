@@ -94,7 +94,7 @@
   width: 46px;
   flex: none;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: left;
   transform: translateY(-50%);
@@ -202,7 +202,7 @@
   padding-left: 46px;
   padding-right: 0;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 

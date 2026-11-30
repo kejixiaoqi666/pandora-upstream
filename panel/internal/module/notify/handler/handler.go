@@ -31,6 +31,8 @@ type Notify interface {
 
 	// 群发邮件
 	SendBulkMail(ctx context.Context, in service.BulkMailInput) (service.BulkMailResult, error)
+	// 给单个用户发邮件
+	SendUserMail(ctx context.Context, in service.UserMailInput) error
 
 	// 站内信与通知偏好
 	Inbox(ctx context.Context, userID uuid.UUID, onlyUnread bool, limit int) ([]service.InboxEntry, int64, error)
@@ -49,6 +51,8 @@ type Notify interface {
 	IssueBindCode(ctx context.Context, userID uuid.UUID) (service.BindCode, error)
 	UnbindTelegram(ctx context.Context, userID uuid.UUID) error
 	HandleTelegramUpdate(ctx context.Context, secret string, body []byte) error
+
+	Alerts
 }
 
 var _ Notify = (*service.Service)(nil)
@@ -95,29 +99,32 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 // RegisterAdmin 注册管理端路由。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/settings/mail", k.RequireAuth, h.getMailSettings)
-	v1.POST("/settings/mail", k.RequireAuth, k.RecentReauth, h.setMailSettings)
+	v1.POST("/settings/mail", k.RequireAuth, h.setMailSettings)
 	v1.POST("/settings/mail/test", k.RequireAuth, h.testMailSettings)
 	v1.GET("/mail/templates", k.RequireAuth, h.listTemplates)
 	v1.POST("/mail/templates/preview", k.RequireAuth, h.previewTemplate)
-	// 模板就是找回密码、验证码等邮件的正文，保存与恢复默认和改 SMTP 一样要近期重新验证（用户 10-21 定）
-	v1.POST("/mail/templates", k.RequireAuth, k.RecentReauth, h.saveTemplate)
-	v1.POST("/mail/templates/reset", k.RequireAuth, k.RecentReauth, h.resetTemplate)
-	v1.POST("/mail/templates/test", k.RequireAuth, k.RecentReauth, h.testTemplate)
+	// 模板就是找回密码、验证码等邮件的正文：保存、恢复默认、发测试邮件
+	v1.POST("/mail/templates", k.RequireAuth, h.saveTemplate)
+	v1.POST("/mail/templates/reset", k.RequireAuth, h.resetTemplate)
+	v1.POST("/mail/templates/test", k.RequireAuth, h.testTemplate)
 
 	v1.GET("/settings/telegram", k.RequireAuth, h.getTelegramSettings)
-	v1.POST("/settings/telegram", k.RequireAuth, k.RecentReauth, h.setTelegramSettings)
+	v1.POST("/settings/telegram", k.RequireAuth, h.setTelegramSettings)
 	v1.POST("/settings/telegram/test", k.RequireAuth, h.testTelegram)
 	v1.GET("/settings/telegram/extras", k.RequireAuth, h.getTelegramExtras)
-	v1.POST("/settings/telegram/extras", k.RequireAuth, k.RecentReauth, h.setTelegramExtras)
+	v1.POST("/settings/telegram/extras", k.RequireAuth, h.setTelegramExtras)
 	// 管理员自己的 Telegram 绑定（在管理员群组里回复工单提醒要用）：与门户同一组处理函数，从登录主体取 user id
 	v1.GET("/me/telegram", k.RequireAuth, h.myTelegram)
-	v1.POST("/me/telegram/bind-code", k.RequireAuth, k.RecentReauth, h.telegramBindCode)
+	v1.POST("/me/telegram/bind-code", k.RequireAuth, h.telegramBindCode)
 	v1.DELETE("/me/telegram", k.RequireAuth, h.telegramUnbind)
 
 	v1.GET("/announcements", k.RequireAuth, h.listAnnouncements)
-	v1.POST("/announcements", k.RequireAuth, k.RecentReauth, k.Idempotency("announcement_save"), h.saveAnnouncement)
-	v1.POST("/announcements/:id", k.RequireAuth, k.RecentReauth, k.Idempotency("announcement_save"), h.saveAnnouncement)
-	v1.POST("/announcements/:id/withdraw", k.RequireAuth, k.RecentReauth, k.Idempotency("announcement_withdraw"), h.withdrawAnnouncement)
+	v1.POST("/announcements", k.RequireAuth, k.Idempotency("announcement_save"), h.saveAnnouncement)
+	v1.POST("/announcements/:id", k.RequireAuth, k.Idempotency("announcement_save"), h.saveAnnouncement)
+	v1.POST("/announcements/:id/withdraw", k.RequireAuth, k.Idempotency("announcement_withdraw"), h.withdrawAnnouncement)
 
-	v1.POST("/users/bulk/mail", k.RequireAuth, k.RecentReauth, k.Idempotency("user_bulk_mail"), h.sendBulkMail)
+	v1.POST("/users/bulk/mail", k.RequireAuth, k.Idempotency("user_bulk_mail"), h.sendBulkMail)
+	v1.POST("/users/:id/mail", k.RequireAuth, k.Idempotency("user_mail"), h.sendUserMail)
+
+	registerAlerts(v1, k, h.svc)
 }

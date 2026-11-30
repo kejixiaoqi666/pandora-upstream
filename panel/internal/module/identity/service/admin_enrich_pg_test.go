@@ -8,10 +8,10 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-func rowByID(rows []UserRow, id uuid.UUID) *UserRow {
+func rowByID(rows []UserListItem, id uuid.UUID) *UserRow {
 	for i := range rows {
 		if rows[i].ID == id {
-			return &rows[i]
+			return &rows[i].UserRow
 		}
 	}
 	return nil
@@ -56,7 +56,7 @@ func TestPGListUsersEnrich(t *testing.T) {
 
 	fakes.wallets.bal[ua.ID] = decimal.RequireFromString("12.34")
 
-	rows, total, err := e.svc.ListUsers(actx, UserFilter{Query: tag}, 50, 0)
+	rows, total, err := e.svc.ListUsers(actx, UserFilter{Query: tag}, UserSort{}, 50, 0)
 	if err != nil || total != 3 || len(rows) != 3 {
 		t.Fatalf("list total=%d rows=%d err=%v", total, len(rows), err)
 	}
@@ -91,7 +91,7 @@ func TestPGListUsersEnrich(t *testing.T) {
 		t.Fatalf("user C balance %s", rc.Balance)
 	}
 
-	_, _, err = e.svc.ListUsers(actx, UserFilter{Query: tag}, 2, 0)
+	_, _, err = e.svc.ListUsers(actx, UserFilter{Query: tag}, UserSort{}, 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

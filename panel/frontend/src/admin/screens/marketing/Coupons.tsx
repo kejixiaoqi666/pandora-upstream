@@ -1,12 +1,15 @@
 import { useMutation } from '@tanstack/react-query'
 import { Add01Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
+import { failureText } from '../../../core/error-ref'
 import { saveFile, toCsv } from '../../../core/download'
 import { formatMoney } from '../../../core/format'
 import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, FilterTabs, Modal, Pager, QueryView, Switch, Table, Tag, useToast } from '../../../ui'
-import { PageActions } from '../../kit'
+import { Button, FilterTabs, Menu, Modal, Pager, QueryView, Switch, Table, Tag, useToast } from '../../../ui'
+import { BulkAction, BulkBar, PageActions } from '../../kit'
+import { runBulk } from '../users/rowActions'
+import { COUPON_BULK_LABEL, couponBulkPlan, couponCodesText, couponOutcomeText, couponRowEntries, type CouponBulkKind, type CouponRowKey } from './couponActions'
 import { CouponFormModal, type BatchResult } from './CouponForm'
 import local from './Coupons.module.css'
 import css from './marketing.module.css'
@@ -36,6 +39,11 @@ export function Coupons({ rest }: { rest: string[] }) {
   const [offset, setOffset] = useState(0)
   const [formModal, setFormModal] = useState<null | 'one' | 'batch'>(null)
   const [batch, setBatch] = useState<BatchResult | null>(null)
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const api = useApi()
+  const fail = useFailure()
+  const invalidate = useInvalidateMarketing()
 
   const list = useCoupons({ ...(mode === 'all' ? {} : { status: mode }), limit: PAGE, offset })
   const catalog = usePlanCatalog()
@@ -43,6 +51,7 @@ export function Coupons({ rest }: { rest: string[] }) {
 
   const pickMode = (next: Mode) => {
     setOffset(0)
+    setPicked(new Set())
     navigate('/marketing/coupons', {
       query: next === 'all' ? {} : { status: next },
       replace: true,
@@ -62,6 +71,54 @@ export function Coupons({ rest }: { rest: string[] }) {
   }
 
   const selectedCoupon = list.data?.coupons.find((c) => c.id === selectedId) ?? null
+  const pickedRows = (list.data?.coupons ?? []).filter((c) => picked.has(c.id))
+
+  const bulk = async (kind: CouponBulkKind) => {
+    const plan = couponBulkPlan(pickedRows, kind)
+    if (plan.todo.length === 0) return
+    setBusy(true)
+    try {
+      const outcome = await runBulk(
+        plan.todo,
+        async (c) => {
+          await api.post(`v1/coupons/${c.id}/status`, okResponse, { body: { status: kind === 'enable' ? 'active' : 'paused' } })
+        },
+        (c) => c.code,
+        (e) => failureText(e, '失败'),
+      )
+      const sum = couponOutcomeText(kind, outcome, plan.skipped.length)
+      toast(sum.text, sum.tone)
+      setPicked(new Set())
+      void invalidate()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const copyCodes = async (rows: readonly Coupon[]) => {
+    try {
+      await navigator.clipboard.writeText(couponCodesText(rows))
+      toast(`已复制 ${rows.length} 个优惠码`)
+    } catch {
+      toast('复制失败，请手动选择复制', 'danger')
+    }
+  }
+
+  const runRow = (c: Coupon, key: CouponRowKey) => {
+    if (key === 'detail') openDetail(c.id)
+    else if (key === 'copy') void copyCodes([c])
+    else {
+      void api
+        .post(`v1/coupons/${c.id}/status`, okResponse, { body: { status: key === 'enable' ? 'active' : 'paused' } })
+        .then(() => {
+          toast(key === 'enable' ? `${c.code} 已启用` : `${c.code} 已停用`)
+          void invalidate()
+        })
+        .catch((e: unknown) => fail(e))
+    }
+  }
 
   return (
     <div className={local.container}>
@@ -76,6 +133,17 @@ export function Coupons({ rest }: { rest: string[] }) {
         ]}
       />
 
+      {picked.size > 0 && (
+        <BulkBar count={picked.size} onClear={() => setPicked(new Set())}>
+          {(['enable', 'disable'] as const).map((k) => (
+            <BulkAction key={k} busy={busy} onClick={() => void bulk(k)} disabled={couponBulkPlan(pickedRows, k).todo.length === 0}>
+              批量{COUPON_BULK_LABEL[k]}
+            </BulkAction>
+          ))}
+          <BulkAction onClick={() => void copyCodes(pickedRows)}>复制优惠码</BulkAction>
+        </BulkBar>
+      )}
+
       <QueryView query={list} empty={null}>
         {(data) => {
           return (
@@ -85,6 +153,7 @@ export function Coupons({ rest }: { rest: string[] }) {
               rows={data.coupons}
               rowKey={(c) => c.id}
               onRowClick={(c) => openDetail(c.id)}
+              selection={{ selected: picked, onChange: (next) => setPicked(next as Set<string>) }}
               rowClassName={(c) => (couponState(c.status).switchable ? undefined : local.dimRow)}
               empty={
                 <div className={local.empty}>
@@ -131,6 +200,13 @@ export function Coupons({ rest }: { rest: string[] }) {
                   },
                 },
                 { key: 'enabled', header: '启用', align: 'right', render: (c) => <CouponToggle coupon={c} /> },
+                {
+                  key: 'actions',
+                  header: '',
+                  width: '96px',
+                  align: 'right',
+                  render: (c) => <CouponMenu coupon={c} run={runRow} />,
+                },
               ]}
               footer={data.total > PAGE ? <Pager inline total={data.total} limit={PAGE} offset={offset} onChange={setOffset} /> : <span>共 {data.total} 张</span>}
             />
@@ -160,6 +236,27 @@ export function Coupons({ rest }: { rest: string[] }) {
 
       <BatchResultModal result={batch} onClose={() => setBatch(null)} />
     </div>
+  )
+}
+
+/** 行末「详情」+「⋯」：点它们不进详情行（点击与按键都拦在这一格里）；「详情」直接露出来（2026-11-10 第 3 批），菜单里不再重复 */
+function CouponMenu({ coupon: c, run }: { coupon: Coupon; run: (c: Coupon, key: CouponRowKey) => void }) {
+  return (
+    <span className={local.rowActs} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <button type="button" className={local.rowLink} onClick={() => run(c, 'detail')}>
+        详情
+      </button>
+      <Menu
+        label={`${c.code} 的操作`}
+        triggerLabel={`${c.code} 的操作`}
+        triggerClassName={local.menuTrigger}
+        trigger={<span aria-hidden="true">⋯</span>}
+        align="end"
+        entries={couponRowEntries(c)
+          .filter((e) => e.key !== 'detail')
+          .map((e) => ({ kind: 'item' as const, key: e.key, label: e.label, disabled: e.reason !== null, hint: e.reason ?? undefined, onSelect: () => run(c, e.key) }))}
+      />
+    </span>
   )
 }
 

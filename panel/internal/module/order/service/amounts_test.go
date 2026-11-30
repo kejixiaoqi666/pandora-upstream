@@ -272,7 +272,7 @@ func TestCheckExpect(t *testing.T) {
 
 func TestNewOrderNo(t *testing.T) {
 	fixed := time.Date(2026, 10, 12, 8, 30, 0, 0, time.UTC)
-	prefix := "AO20261012-"
+	prefix := "AO20261012163000-"
 	seen := make(map[string]bool)
 
 	for i := 0; i < 200; i++ {
@@ -280,8 +280,8 @@ func TestNewOrderNo(t *testing.T) {
 		if err != nil {
 			t.Fatalf("iteration %d: %v", i, err)
 		}
-		if len(no) != 19 {
-			t.Fatalf("iteration %d: len %d want 19, no=%q", i, len(no), no)
+		if len(no) != 25 {
+			t.Fatalf("iteration %d: len %d want 25, no=%q", i, len(no), no)
 		}
 		if !strings.HasPrefix(no, prefix) {
 			t.Fatalf("iteration %d: prefix want %q got %q", i, prefix, no)

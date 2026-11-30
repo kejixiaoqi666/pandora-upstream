@@ -35,7 +35,7 @@ func TestPGListUsers(t *testing.T) {
 		}
 	}
 	frag := strings.Split(emails[0], "@")[0]
-	rows, total, err := e.svc.ListUsers(actx, UserFilter{Query: frag}, 50, 0)
+	rows, total, err := e.svc.ListUsers(actx, UserFilter{Query: frag}, UserSort{}, 50, 0)
 	if err != nil || total < 1 || len(rows) < 1 {
 		t.Fatalf("frag total=%d rows=%d err=%v", total, len(rows), err)
 	}
@@ -43,16 +43,16 @@ func TestPGListUsers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, total, err = e.svc.ListUsers(actx, UserFilter{Query: emails[1]}, 50, 0)
+	rows, total, err = e.svc.ListUsers(actx, UserFilter{Query: emails[1]}, UserSort{}, 50, 0)
 	if err != nil || total != 1 || len(rows) != 1 || rows[0].ID != uByEmail.ID {
 		t.Fatalf("by email total=%d rows=%d id=%v want %v err=%v", total, len(rows), rows[0].ID, uByEmail.ID, err)
 	}
 	u1 := uByEmail
-	rows, total, err = e.svc.ListUsers(actx, UserFilter{Query: u1.ID.String()}, 50, 0)
+	rows, total, err = e.svc.ListUsers(actx, UserFilter{Query: u1.ID.String()}, UserSort{}, 50, 0)
 	if err != nil || total != 1 || len(rows) != 1 || rows[0].ID != u1.ID {
 		t.Fatalf("by id total=%d err=%v", total, err)
 	}
-	rows, _, err = e.svc.ListUsers(actx, UserFilter{Statuses: []string{StatusSuspended}}, 50, 0)
+	rows, _, err = e.svc.ListUsers(actx, UserFilter{Statuses: []string{StatusSuspended}}, UserSort{}, 50, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,12 +65,12 @@ func TestPGListUsers(t *testing.T) {
 	if !found {
 		t.Fatalf("suspended list %+v", rows)
 	}
-	_, _, err = e.svc.ListUsers(actx, UserFilter{Statuses: []string{"bogus"}}, 50, 0)
+	_, _, err = e.svc.ListUsers(actx, UserFilter{Statuses: []string{"bogus"}}, UserSort{}, 50, 0)
 	if codeOf(err) != errs.ValidationFailed {
 		t.Fatalf("bad status: %v", err)
 	}
 	pct := "%"
-	rows, total, err = e.svc.ListUsers(actx, UserFilter{Query: pct}, 50, 0)
+	rows, total, err = e.svc.ListUsers(actx, UserFilter{Query: pct}, UserSort{}, 50, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,8 +126,9 @@ func TestPGSetStatus(t *testing.T) {
 	if err := e.svc.SetStatus(actx, adminID.UserID, StatusSuspended, "x"); codeOf(err) != errs.Conflict {
 		t.Fatalf("self: %v", err)
 	}
-	if err := e.svc.SetStatus(actx, target.ID, StatusSuspended, ""); codeOf(err) != errs.ValidationFailed {
-		t.Fatalf("no reason: %v", err)
+	// 原因选填（11-10 起）：只拦超长与 NUL
+	if err := e.svc.SetStatus(actx, target.ID, StatusSuspended, strings.Repeat("长", 501)); codeOf(err) != errs.ValidationFailed || fieldsOf(err)["reason"] == "" {
+		t.Fatalf("long reason: %v", err)
 	}
 	if err := e.svc.SetStatus(actx, target.ID, StatusSuspended, "bad\x00"); codeOf(err) != errs.ValidationFailed {
 		t.Fatalf("nul reason: %v", err)
@@ -135,7 +136,7 @@ func TestPGSetStatus(t *testing.T) {
 
 	e.guard.err = nil
 	e.revoker.calls = nil
-	if err := e.svc.SetStatus(actx, target.ID, StatusSuspended, "ops"); err != nil {
+	if err := e.svc.SetStatus(actx, target.ID, StatusSuspended, ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.guard.calls) != 1 || e.guard.calls[0] != target.ID {
@@ -255,7 +256,7 @@ func TestPGGroups(t *testing.T) {
 			t.Fatalf("users %d", g.Users)
 		}
 	}
-	rows, _, err := e.svc.ListUsers(actx, UserFilter{Query: u.Email}, 10, 0)
+	rows, _, err := e.svc.ListUsers(actx, UserFilter{Query: u.Email}, UserSort{}, 10, 0)
 	if err != nil || len(rows) != 1 || rows[0].GroupName != "VIP Users" {
 		t.Fatalf("group name %+v err=%v", rows, err)
 	}
@@ -336,6 +337,14 @@ func TestPGDirectory(t *testing.T) {
 	m, err := e.svc.Emails(ctx, []uuid.UUID{u.ID})
 	if err != nil || m[u.ID] != u.Email {
 		t.Fatalf("emails %+v err=%v", m, err)
+	}
+	// 注册时间：存在的用户有值（非零），不存在的 id 不在结果里，空入参回空 map
+	reg, err := e.svc.RegisteredAt(ctx, []uuid.UUID{u.ID, uuid.New()})
+	if err != nil || len(reg) != 1 || reg[u.ID].IsZero() {
+		t.Fatalf("registered_at %+v err=%v", reg, err)
+	}
+	if none, err := e.svc.RegisteredAt(ctx, nil); err != nil || len(none) != 0 {
+		t.Fatalf("registered_at empty %+v err=%v", none, err)
 	}
 	frag := strings.Split(u.Email, "-")[0]
 	ids, err := e.svc.IDsByEmail(ctx, frag, 0)

@@ -27,6 +27,7 @@ type Page struct {
 // Row 是后台看到的一行。
 type Row struct {
 	ID            uuid.UUID
+	RequestID     *string
 	OccurredAt    time.Time
 	ActorKind     string
 	ActorEmail    *string
@@ -232,6 +233,7 @@ func (s *Service) enrich(ctx context.Context, recs []repo.Record) ([]Row, error)
 	for i, r := range recs {
 		row := Row{
 			ID:           r.ID,
+			RequestID:    r.RequestID,
 			OccurredAt:   r.OccurredAt,
 			ActorKind:    r.ActorKind,
 			Action:       r.Action,

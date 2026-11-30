@@ -143,6 +143,10 @@ mkdir -m 700 /root/perf/nodesim-state
 
 参数与 infra 相同，但没有 `--servers`。
 
+套餐经 `POST /v1/plans`（`publish=true`）一步建好并发布：「Perf 基础月付」（200 GB、月付）与「Perf 不限量」（月付、年付）。套餐代号由后端生成，`catalog.json` 里记的是回包里的代号、已发布版本与各档价格号。
+
+`panel/tests/perfseed_e2e.sh` 在 CI 的 node-e2e job 里小规模跑一遍 infra → nodesim → activate → users 并核对结果；后台接口或表结构改了，perfseed 跟不上会在那里先红。
+
 ### 4.4 users（整点到期突发示例）
 
 ```bash

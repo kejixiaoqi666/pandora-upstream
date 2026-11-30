@@ -50,6 +50,10 @@ func (s *Service) MyCommission(ctx context.Context, userID uuid.UUID) (MyCommiss
 	if err != nil {
 		return MyCommission{}, err
 	}
+	opening, err := s.repo.OpeningTotalOf(ctx, userID)
+	if err != nil {
+		return MyCommission{}, err
+	}
 	invitees, err := refs.InviteeCount(ctx, userID)
 	if err != nil {
 		return MyCommission{}, err
@@ -63,7 +67,7 @@ func (s *Service) MyCommission(ctx context.Context, userID uuid.UUID) (MyCommiss
 			Available:       avail,
 			Withdrawing:     wt.InFlight,
 			Settled:         wt.Paid,
-			TotalEarned:     et.Total,
+			TotalEarned:     et.Total.Add(opening),
 			Invitees:        invitees,
 			Orders:          et.Orders,
 			PaidInvitees:    et.PaidInvitees,

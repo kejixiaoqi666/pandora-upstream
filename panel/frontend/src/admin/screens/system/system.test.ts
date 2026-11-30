@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  smtpAutoBuild,
+  telegramAutoBuild,
+  extrasAutoBuild,
+  registrationAutoBuild,
   adminAlertBody,
   deliveryRow,
   durationLabel,
@@ -86,7 +90,8 @@ describe('telegram', () => {
     expect(parseGroupChatId('-42')).toEqual({ ok: true, value: -42 })
     expect(parseGroupChatId('')).toEqual({ ok: true, value: null })
     expect(telegramBody({ ...f, chatId: '-42' }, saved)).toMatchObject({ admin_chat_id: -42 })
-    expect(telegramBody({ ...f, chatId: '42' }, saved)).toEqual({ error: expect.any(String) })
+    expect(telegramBody({ ...f, chatId: '42' }, saved)).toMatchObject({ admin_chat_id: 42 })
+    expect(telegramBody({ ...f, chatId: '0' }, saved)).toEqual({ error: expect.any(String) })
     expect(telegramBody({ ...f, chatId: 'x' }, saved)).toEqual({ error: expect.any(String) })
     expect(telegramSettingsSchema.parse({ ...saved, admin_chat_id: null }).admin_chat_id).toBeNull()
   })
@@ -97,6 +102,7 @@ describe('templates', () => {
     expect(templateName('auth.email_verify')).toBe('注册验证码')
     expect(templateName('subscription.link_rotated')).toBe('后台换链接')
     expect(templateName('order.pending_created')).toBe('后台开待付单')
+    expect(templateName('order.late_applied')).toBe('迟到付款转入余额')
     expect(templateName('x.y')).toBe('x.y')
     expect(templateMeta(template(), undefined).label).toBe('默认')
     expect(templateMeta(template({ is_default: false }), undefined).label).toBe('已自定义')
@@ -120,7 +126,7 @@ describe('templates', () => {
 })
 
 describe('telegram extras', () => {
-  const extras = { sub_command_enabled: false, start_message: '', admin_paid_notify: true, admin_ticket_notify: false, join_review_enabled: false, user_group_chat_id: -1001, discuss_link: '' }
+  const extras = { sub_command_enabled: false, start_message: '', admin_paid_notify: true, admin_ticket_notify: false, admin_daily_report: true, admin_topic_paid: 0, admin_topic_ticket: 0, admin_topic_alert: 7, admin_topic_daily: 0, join_review_enabled: false, user_group_chat_id: -1001, discuss_link: '' }
 
   it('keeps the saved admin alerts when the dialog saves its five keys', () => {
     const f = { ...extrasFormFrom(extras), subCommand: true, userGroupChatId: '' }
@@ -129,7 +135,23 @@ describe('telegram extras', () => {
     expect(extrasFormFrom(extras).userGroupChatId).toBe('-1001')
   })
 
-  it('flips one admin alert and sends the other six keys unchanged', () => {
+  it('maps admin group topics: empty is the main thread, others must be positive integers', () => {
+    const f = extrasFormFrom(extras)
+    expect(f.topicAlert).toBe('7')
+    expect(f.topicPaid).toBe('')
+    expect(extrasBody({ ...f, topicPaid: ' 12 ', topicAlert: '' }, extras)).toEqual({ ...extras, admin_topic_paid: 12, admin_topic_alert: 0 })
+    for (const bad of ['-3', 'abc', '1.5', '2147483648']) {
+      expect(extrasBody({ ...f, topicDaily: bad }, extras)).toEqual({ error: { admin_topic_daily: '话题 id 是正整数，留空发到群主线' } })
+    }
+    expect(extrasBody({ ...f, topicDaily: '2147483647' }, extras)).toMatchObject({ admin_topic_daily: 2147483647 })
+  })
+
+  it('keeps the daily report switch when the dialog saves', () => {
+    expect(extrasBody(extrasFormFrom(extras), extras)).toMatchObject({ admin_daily_report: true })
+    expect(adminAlertBody(extras, 'admin_daily_report', false)).toEqual({ ...extras, admin_daily_report: false })
+  })
+
+  it('flips one admin alert and sends the other keys unchanged', () => {
     expect(adminAlertBody(extras, 'admin_ticket_notify', true)).toEqual({ ...extras, admin_ticket_notify: true })
     expect(adminAlertBody(extras, 'admin_paid_notify', false)).toEqual({ ...extras, admin_paid_notify: false })
   })
@@ -182,5 +204,39 @@ describe('hooks', () => {
     expect(deliveriesResponse.parse({ deliveries: null }).deliveries).toBeNull()
     expect(hooksResponse.parse({ hooks: [hook], events: [{ name: 'order.paid', desc: '订单支付成功' }] }).hooks).toHaveLength(1)
     expect(() => hooksResponse.parse({ hooks: [hook], events: [{ Name: 'x', Desc: 'y' }] })).toThrow()
+  })
+})
+
+describe('registrationAutoBuild', () => {
+  const base = { mode: 'closed' as const, verify: false }
+  it('没改给 null，改了带已保存的 SMTP 字段', () => {
+    expect(registrationAutoBuild(base, base, mail)).toBeNull()
+    expect(registrationAutoBuild({ ...base, mode: 'open' }, base, mail)).toEqual({ body: expect.objectContaining({ registration_mode: 'open', smtp_host: 'smtp.qq.com', email_verification: false }) })
+  })
+  it('没配发信时不能开邮箱验证', () => {
+    expect(registrationAutoBuild({ ...base, verify: true }, base, { ...mail, smtp_host: '' })).toHaveProperty('errors.email_verification')
+  })
+})
+
+describe('改完即存的构造函数', () => {
+  it('smtpAutoBuild：没改 null；端口不对给错误；改了带完整六字段', () => {
+    const base = smtpFormFrom(mail)
+    expect(smtpAutoBuild(base, base)).toBeNull()
+    expect(smtpAutoBuild({ ...base, port: '99999' }, base)).toHaveProperty('errors.smtp_port')
+    expect(smtpAutoBuild({ ...base, host: 'smtp.example.test' }, base)).toEqual({ body: expect.objectContaining({ smtp_host: 'smtp.example.test', smtp_port: 465 }) })
+  })
+  it('telegramAutoBuild：启用要有 Bot 用户名，没改 null', () => {
+    const saved = { enabled: false, bot_username: '', has_token: false, admin_chat_id: null }
+    const base = telegramFormFrom(saved)
+    expect(telegramAutoBuild(base, base, saved)).toBeNull()
+    expect(telegramAutoBuild({ ...base, enabled: true }, base, saved)).toHaveProperty('errors.bot_username')
+    expect(telegramAutoBuild({ ...base, enabled: true, username: '@bot' }, base, saved)).toEqual({ body: { enabled: true, bot_username: 'bot', bot_token: '' } })
+  })
+  it('extrasAutoBuild：没改 null，chat id 格式不对给错误', () => {
+    const extras = { sub_command_enabled: false, start_message: '', admin_paid_notify: true, admin_ticket_notify: false, admin_daily_report: false, admin_topic_paid: 0, admin_topic_ticket: 0, admin_topic_alert: 0, admin_topic_daily: 0, join_review_enabled: false, user_group_chat_id: null, discuss_link: '' }
+    const base = extrasFormFrom(extras)
+    expect(extrasAutoBuild(base, base, extras)).toBeNull()
+    expect(extrasAutoBuild({ ...base, userGroupChatId: '5' }, base, extras)).toHaveProperty('errors.user_group_chat_id')
+    expect(extrasAutoBuild({ ...base, joinReview: true }, base, extras)).toEqual({ body: { ...extras, join_review_enabled: true } })
   })
 })

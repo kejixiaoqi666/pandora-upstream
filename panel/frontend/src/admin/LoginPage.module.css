@@ -237,6 +237,48 @@
   animation: spin 0.7s linear infinite;
 }
 
+/* --- 两步验证第二步（SecondFactorStep.tsx） -------------------------------- */
+.codeInput {
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+  letter-spacing: 0.12em;
+}
+
+.stepLinks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.linkBtn {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.linkBtn:hover {
+  color: var(--text);
+}
+
+.linkBtn:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  .linkBtn {
+    min-height: 44px;
+  }
+}
+
 /* --- 右栏（纯装饰） ------------------------------------------------------ */
 .rightSide {
   position: relative;
@@ -384,13 +426,6 @@
   font-weight: var(--fw-medium);
   line-height: 1.6;
   color: var(--text);
-}
-
-.asideRelease {
-  margin: 14px 0 0;
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: 12px;
 }
 
 /* --- 响应式与动画 -------------------------------------------------------- */

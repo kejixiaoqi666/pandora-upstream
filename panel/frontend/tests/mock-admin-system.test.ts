@@ -58,16 +58,9 @@ describe('mock api · admin notifications and hooks', () => {
     expect(saved).toMatchObject({ template: { is_default: false, version: t.version + 1 }, preview_subject: '新主题 85%' })
     expect(templateReset.parse(await json(await call('POST', '/v1/mail/templates/reset', { code: t.code, channel: t.channel }))).template.is_default).toBe(true)
     expect((await call('POST', '/v1/mail/templates/reset', { code: 'admin.broadcast', channel: 'email' })).status).toBe(404)
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    expect(await json(await call('POST', '/v1/mail/templates/test', { code: t.code, channel: 'email', to: 'me@example.test' }))).toMatchObject({ error: { code: 'reauth_required' } })
-    // 保存、恢复默认与 Go 一样要近期重认证（用户 10-21 定）
-    expect(await json(await call('POST', '/v1/mail/templates', { code: t.code, channel: t.channel, subject: 'x', body: 'y' }))).toMatchObject({ error: { code: 'reauth_required' } })
-    expect(await json(await call('POST', '/v1/mail/templates/reset', { code: t.code, channel: t.channel }))).toMatchObject({ error: { code: 'reauth_required' } })
   })
 
   it('upserts hooks, hands out a generated secret once and rejects private endpoints', async () => {
-    const reauth = await call('POST', '/v1/auth/reauth', { password: MOCK_ACCOUNTS.admin.password })
-    auth = { Authorization: `Bearer ${((await reauth.json()) as { access_token: string }).access_token}` }
     const listed = hooksResponse.parse(await json(await call('GET', '/v1/plugin-hooks')))
     expect(listed.events.map((e) => e.name)).toContain('giftcard.redeemed')
     const body = { code: 'hook-test01', name: 'example.test', description: '', enabled: true, events: ['order.paid'], endpoint_url: 'https://hooks.example.test/h', secret: '', timeout_ms: 5000, max_attempts: 5 }

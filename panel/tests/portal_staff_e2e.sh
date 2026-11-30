@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 管理员不能登录门户（w5account，用户 2026-10-07 定）与登录失败审计限频：
-#   - 管理员账号用正确口令登门户：403，提示去管理后台的登录入口，不带任何后台路径；
-#   - 口令不对时照旧是「邮箱或密码不正确」（禁登提示不能拿来枚举管理员）；
+# 管理员不能登录门户（w5account，用户 2026-10-07 定；2026-11-30 起与口令错一样回，IAM-006）：
+#   - 管理员账号用正确口令登门户：401「邮箱或密码不正确」，不透露这是管理账号，也不带任何后台路径；
+#   - 口令不对时回应与口令正确时一样（禁登不能拿来枚举管理员），也与真不存在的邮箱一样；
 #   - 同一账号照常能登后台；普通用户照常能登门户；
 #   - 登录失败记审计（user.login_failed），同一来源 IP 在窗口内只记一条。
 #
@@ -40,13 +40,14 @@ IP_STAFF="$NET.$((RANDOM % 50 + 10))"
 IP_THROTTLE="$NET.$((RANDOM % 50 + 100))"
 
 #-------------------------------------------------------------------------------
-sec "1. 管理员用正确口令登门户被拦"
+sec "1. 管理员用正确口令登门户：与口令错一样回"
 
 R=$(json -X POST "$PUB/v1/auth/login" -H "X-Real-IP: $IP_STAFF" \
   -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASS\"}" -w '\n%{http_code}')
 BODY=$(echo "$R" | sed '$d'); C=$(echo "$R" | tail -1)
-[ "$C" = 403 ] && ok "门户登录回 403" || bad "管理员竟能登录门户" "HTTP $C"
-echo "$BODY" | grep -q '管理后台的登录入口' && ok "提示引导去管理后台的登录入口" || bad "提示文案不对" "$BODY"
+[ "$C" = 401 ] && ok "门户登录回 401" || bad "管理员登门户的状态码不对" "HTTP $C"
+echo "$BODY" | grep -q '邮箱或密码不正确' && ok "提示「邮箱或密码不正确」，不透露是管理账号" || bad "提示文案不对" "$BODY"
+echo "$BODY" | grep -q '管理' && bad "提示里出现了「管理」字样" "$BODY" || ok "提示里没有管理账号的线索"
 echo "$BODY" | grep -q 'access_token' && bad "响应里带了令牌" "" || ok "响应不含令牌"
 ADM_PATH=$(python3 -c "import sys,urllib.parse as u;print(u.urlsplit(sys.argv[1]).path.strip('/'))" "$ADM")
 if echo "$BODY" | python3 -c "import sys,json;m=json.load(sys.stdin)['error']['message'];sys.exit(0 if ('/' not in m and 'http' not in m) else 1)"; then
@@ -56,13 +57,19 @@ else
 fi
 
 #-------------------------------------------------------------------------------
-sec "2. 口令不对时与普通失败一样"
+sec "2. 口令不对、邮箱不存在，回应与上面完全一样"
 
+errsig(){ python3 -c "import sys,json;e=json.load(sys.stdin)['error'];print(e['code']+'|'+e['message'])" 2>/dev/null; }
+S_OK=$(echo "$BODY" | errsig)
 R=$(json -X POST "$PUB/v1/auth/login" -H "X-Real-IP: $IP_STAFF" \
   -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"wrong-password-e2e\"}" -w '\n%{http_code}')
 BODY=$(echo "$R" | sed '$d'); C=$(echo "$R" | tail -1)
-[ "$C" = 401 ] && echo "$BODY" | grep -q '邮箱或密码不正确' && ! echo "$BODY" | grep -q '管理' \
-  && ok "错误口令回 401「邮箱或密码不正确」" || bad "错误口令的回应可被用来枚举管理员" "HTTP $C $BODY"
+S_WRONG=$(echo "$BODY" | errsig)
+R=$(json -X POST "$PUB/v1/auth/login" -H "X-Real-IP: $IP_STAFF" \
+  -d "{\"email\":\"nobody_$RANDOM@example.test\",\"password\":\"wrong-password-e2e\"}" -w '\n%{http_code}')
+S_NONE=$(echo "$R" | sed '$d' | errsig); C_NONE=$(echo "$R" | tail -1)
+[ "$C" = 401 ] && [ -n "$S_OK" ] && [ "$S_OK" = "$S_WRONG" ] && [ "$S_OK" = "$S_NONE" ] && [ "$C_NONE" = 401 ] \
+  && ok "口令对、口令错、邮箱不存在：回应一样（$S_OK）" || bad "回应可被用来枚举管理员" "$C $S_OK / $S_WRONG / $C_NONE $S_NONE"
 
 #-------------------------------------------------------------------------------
 sec "3. 后台照常；普通用户照常登门户"

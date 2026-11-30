@@ -6,12 +6,11 @@ on:
     # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
     branches-ignore: ["dependabot/**"]
     paths:
-      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi 与生成它的 proto；面板这边只有协议对照
-      # （check_native_panel_parity.py）读的 protocol 目录。面板前端与内嵌契约归 panel-smoke.yml
+      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi（协议名单 protocols.json 两端共用）与生成它的 proto。
+      # 面板前端与内嵌契约归 panel-smoke.yml
       - "pdnd/**"
       - "nodeapi/**"
       - "proto/**"
-      - "panel/internal/module/node/protocol/**"
       - ".github/workflows/pandora-native.yml"
       - ".github/actions/go-cache/**"
       - ".github/scripts/deadcode.sh"
@@ -19,12 +18,11 @@ on:
       - "!**/*.md"
   pull_request:
     paths:
-      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi 与生成它的 proto；面板这边只有协议对照
-      # （check_native_panel_parity.py）读的 protocol 目录。面板前端与内嵌契约归 panel-smoke.yml
+      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi（协议名单 protocols.json 两端共用）与生成它的 proto。
+      # 面板前端与内嵌契约归 panel-smoke.yml
       - "pdnd/**"
       - "nodeapi/**"
       - "proto/**"
-      - "panel/internal/module/node/protocol/**"
       - ".github/workflows/pandora-native.yml"
       - ".github/actions/go-cache/**"
       - ".github/scripts/deadcode.sh"
@@ -48,7 +46,7 @@ defaults:
 
 jobs:
   pdnd-lint:
-    name: pdnd lint (golangci-lint + deadcode) and protocol parity
+    name: pdnd lint (golangci-lint + deadcode)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -65,10 +63,6 @@ jobs:
           name: pdnd-lint
           files: |
             pdnd/go.sum
-      # 原先单独一个 job，只要 checkout 与 python3，几秒钟，挂在这里省一台 runner
-      - name: NativeCore and panel protocol parity (capability/schema/serving)
-        working-directory: .
-        run: python3 pdnd/release/check_native_panel_parity.py
       - uses: golangci/golangci-lint-action@v9
         with:
           # 与面板同一版本；配置在 pdnd/.golangci.yml（fork 来的目录整目录排除）。

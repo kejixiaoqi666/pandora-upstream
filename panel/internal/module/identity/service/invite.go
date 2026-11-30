@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/module/identity/model"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
@@ -159,7 +160,12 @@ func (s *Service) CreateInviteCode(ctx context.Context, userID uuid.UUID) (Invit
 			}
 			if inserted {
 				created = row
-				return nil
+				return s.writeAudit(ctx, auditsvc.Event{
+					Action:       ActionInviteCodeCreated,
+					ResourceType: ResourceUser,
+					ResourceID:   &userID,
+					Data:         map[string]any{"code": row.Code},
+				})
 			}
 		}
 		return errs.Wrap(errs.Internal, errors.New("生成邀请码失败"))
@@ -185,7 +191,8 @@ func (s *Service) RecordInviteVisit(ctx context.Context, code string) error {
 		return nil
 	}
 	for i := 0; i < len(code); i++ {
-		if !strings.ContainsRune(inviteCodeAlphabet, rune(code[i])) {
+		// 迁入的旧码可能含 0/1/I/L/O，所以只要求字母数字
+		if c := code[i]; (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
 			return nil
 		}
 	}

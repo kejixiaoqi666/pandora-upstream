@@ -14,7 +14,7 @@ import (
 // 提交后 INCR 对应纪元并 PUBLISH 一条通知；会话管理器收到通知就重算，另外每 5 秒比对一次纪元值兜底，
 // 所以丢一条 pub/sub 最多晚 5 秒。回滚不发。
 const (
-	// UsersEpochKey 是名单纪元：订阅、配额、流量包、用户状态与用户组、节点池与池的用户组、节点在役状态变了就推进。
+	// UsersEpochKey 是名单纪元：订阅、配额、流量包、用户状态与用户组、权限组与池的用户组、节点在役状态变了就推进。
 	UsersEpochKey = "node:users_epoch"
 	// ConfigEpochKey 是配置纪元：节点协议、端口、地址、所在服务器、路由变了就推进。
 	ConfigEpochKey = "node:config_epoch"

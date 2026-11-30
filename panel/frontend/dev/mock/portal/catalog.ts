@@ -218,6 +218,7 @@ export function planView(p: CatalogPlan) {
     allow_new_purchase: p.allowNew,
     allow_renewal: p.allowRenewal,
     traffic_bytes: p.trafficBytes,
+    traffic_reset: 'cycle' as const,
     max_devices: p.max_devices,
     throttle_kbps: p.throttle_kbps,
     prices: [...p.prices].sort((a, b) => priceSortKey(a) - priceSortKey(b)),
@@ -266,6 +267,8 @@ export interface PayMethod {
 export const PAY_METHODS: readonly PayMethod[] = [
   { provider: 'epay', method: 'alipay', label: '支付宝', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
   { provider: 'epay', method: 'wxpay', label: '微信支付', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
+  // 易支付接 GMPay 这类链上 USDT 网关：「币.链」选择器，叫法照 Go payment handler 的 paymentMethodLabels；发起支付另回 display（checkout.ts）
+  { provider: 'epay', method: 'usdt.tron', label: 'USDT（TRC20）', httpMethod: 'GET', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
   { provider: 'legacy', method: 'qqpay', label: 'QQ 钱包', httpMethod: 'POST', fee_fixed: 0, fee_percent: '0.00', min_amount: 100 },
   { provider: 'btcpay', method: '', label: 'BTCPay', httpMethod: 'GET', fee_fixed: 0, fee_percent: '1.00', min_amount: 2000 },
 ]

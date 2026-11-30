@@ -7,6 +7,7 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/report/service"
 	"github.com/aegispanel/aegis/internal/pkg/money"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
 
@@ -70,8 +71,9 @@ type orderCountsResponse struct {
 }
 
 type nodeCountsResponse struct {
-	Total  int64 `json:"total"`
-	Online int64 `json:"online"`
+	Total       int64 `json:"total"`
+	Online      int64 `json:"online"`
+	OnlineUsers int64 `json:"online_users"`
 }
 
 type revenueRowResponse struct {
@@ -167,6 +169,11 @@ type taskWithdrawalsPending struct {
 	Amount int64  `json:"amount"`
 }
 
+type taskResellerApplications struct {
+	Kind  string `json:"kind"`
+	Count int64  `json:"count"`
+}
+
 type taskNodesOffline struct {
 	Kind                  string           `json:"kind"`
 	Count                 int64            `json:"count"`
@@ -207,9 +214,11 @@ type taskIntegrity struct {
 }
 
 type taskIntegrityCheck struct {
-	Code      string    `json:"code"`
-	Count     int64     `json:"count"`
-	CheckedAt time.Time `json:"checked_at"`
+	Code         string     `json:"code"`
+	Count        int64      `json:"count"`
+	CheckedAt    time.Time  `json:"checked_at"`
+	FailingSince *time.Time `json:"failing_since"` // 这一段违例从哪次巡检开始；没有违例为 null
+	AckedAt      *time.Time `json:"acked_at"`      // 管理员确认的时刻；没确认为 null（已确认的不算「要处理」）
 }
 
 type systemStatusResponse struct {
@@ -332,7 +341,7 @@ func overviewFrom(o service.Overview) (overviewResponse, error) {
 			PaidToday: o.Orders.PaidToday, Pending: o.Orders.Pending, FailedToday: o.Orders.FailedToday,
 		},
 		LedgerDriftAccounts: o.LedgerDriftAccounts,
-		Nodes:               nodeCountsResponse{Total: o.Nodes.Total, Online: o.Nodes.Online},
+		Nodes:               nodeCountsResponse{Total: o.Nodes.Total, Online: o.Nodes.Online, OnlineUsers: o.Nodes.OnlineUsers},
 	}, nil
 }
 
@@ -454,7 +463,7 @@ func tasksFrom(t service.Tasks) (tasksResponse, error) {
 	}
 	checks := make([]taskIntegrityCheck, len(t.Integrity))
 	for i, c := range t.Integrity {
-		checks[i] = taskIntegrityCheck{Code: c.Code, Count: c.Count, CheckedAt: c.CheckedAt}
+		checks[i] = taskIntegrityCheck{Code: c.Code, Count: c.Count, CheckedAt: c.CheckedAt, FailingSince: c.FailingSince, AckedAt: c.AckedAt}
 	}
 	items := []any{
 		taskTicketsOpen{
@@ -462,6 +471,7 @@ func tasksFrom(t service.Tasks) (tasksResponse, error) {
 			OldestWaitSeconds: t.TicketsOpen.OldestWaitSeconds,
 		},
 		taskWithdrawalsPending{Kind: "withdrawals_pending", Count: t.WithdrawalsPending.Count, Amount: withdrawAmount},
+		taskResellerApplications{Kind: "reseller_applications", Count: t.ResellerApplications.Count},
 		taskNodesOffline{
 			Kind: "nodes_offline", Count: t.NodesOffline.Count, Sample: sample,
 			LongestOfflineSeconds: t.NodesOffline.LongestOfflineSeconds,
@@ -617,4 +627,93 @@ func systemStatusFrom(s service.SystemStatus) systemStatusResponse {
 		State:      s.State,
 		Components: comps,
 	}
+}
+
+// 上线清单（GET /dashboard/setup）：module / tab 是后台页面地址，tab 为空串表示模块没有页签。
+type setupItemResponse struct {
+	Key    string `json:"key"`
+	Level  string `json:"level"`
+	Title  string `json:"title"`
+	State  string `json:"state"`
+	Hint   string `json:"hint"`
+	Module string `json:"module"`
+	Tab    string `json:"tab"`
+}
+
+type setupResponse struct {
+	Items []setupItemResponse `json:"items"`
+	Done  int                 `json:"done"`
+	Total int                 `json:"total"`
+}
+
+func setupFrom(l service.SetupChecklist) setupResponse {
+	items := make([]setupItemResponse, len(l.Items))
+	for i, it := range l.Items {
+		items[i] = setupItemResponse{Key: it.Key, Level: it.Level, Title: it.Title, State: it.State, Hint: it.Hint, Module: it.Module, Tab: it.Tab}
+	}
+	return setupResponse{Items: items, Done: l.Done, Total: l.Total}
+}
+
+type kindSalesResponse struct {
+	Kind   string `json:"kind"`
+	Amount int64  `json:"amount"`
+	Orders int64  `json:"orders"`
+}
+
+type planSalesResponse struct {
+	// PlanID 为空的一行是「其它套餐」
+	PlanID *uuid.UUID `json:"plan_id"`
+	Name   string     `json:"name"`
+	Amount int64      `json:"amount"`
+	Orders int64      `json:"orders"`
+}
+
+type expiringBucketResponse struct {
+	WithinDays     int   `json:"within_days"`
+	Count          int64 `json:"count"`
+	EstimateAmount int64 `json:"estimate_amount"`
+	NoHistory      int64 `json:"no_history"`
+}
+
+type salesInsightResponse struct {
+	Days     int                      `json:"days"`
+	Kinds    []kindSalesResponse      `json:"kinds"`
+	Plans    []planSalesResponse      `json:"plans"`
+	Expiring []expiringBucketResponse `json:"expiring"`
+}
+
+func salesInsightFrom(s service.SalesInsight) (salesInsightResponse, error) {
+	out := salesInsightResponse{
+		Days:     s.Days,
+		Kinds:    make([]kindSalesResponse, 0, len(s.Kinds)),
+		Plans:    make([]planSalesResponse, 0, len(s.Plans)),
+		Expiring: make([]expiringBucketResponse, 0, len(s.Expiring)),
+	}
+	for _, k := range s.Kinds {
+		n, err := cents(k.Amount)
+		if err != nil {
+			return salesInsightResponse{}, err
+		}
+		out.Kinds = append(out.Kinds, kindSalesResponse{Kind: k.Kind, Amount: n, Orders: k.Orders})
+	}
+	for _, p := range s.Plans {
+		n, err := cents(p.Amount)
+		if err != nil {
+			return salesInsightResponse{}, err
+		}
+		row := planSalesResponse{Name: p.Name, Amount: n, Orders: p.Orders}
+		if p.PlanID != uuid.Nil {
+			id := p.PlanID
+			row.PlanID = &id
+		}
+		out.Plans = append(out.Plans, row)
+	}
+	for _, b := range s.Expiring {
+		n, err := cents(b.Estimate)
+		if err != nil {
+			return salesInsightResponse{}, err
+		}
+		out.Expiring = append(out.Expiring, expiringBucketResponse{WithinDays: b.WithinDays, Count: b.Count, EstimateAmount: n, NoHistory: b.NoHistory})
+	}
+	return out, nil
 }

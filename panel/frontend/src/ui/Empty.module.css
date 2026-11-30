@@ -15,6 +15,18 @@
   background: transparent;
 }
 
+/* 空状态插图位：40 的圆底托一个图标，颜色压淡，不抢标题 */
+.icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: var(--space-4);
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--text-3);
+}
+
 .title {
   font-weight: var(--fw-semibold);
 }

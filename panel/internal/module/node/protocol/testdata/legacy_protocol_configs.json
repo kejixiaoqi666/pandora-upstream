@@ -37,7 +37,7 @@
       "network": "tcp"
     },
     "expect_kernel": {
-      "tls": 1,
+      "tls": true,
       "network": "tcp"
     }
   },

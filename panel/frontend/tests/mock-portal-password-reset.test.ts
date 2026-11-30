@@ -15,13 +15,21 @@ describe('mock api · portal password reset', () => {
 
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify(body) })
 
-  it('advertises the capability and keeps both answers alike', async () => {
+  it('advertises the capability and answers registered and unknown emails alike', async () => {
     // 字段形状由冒烟（tests/smoke/portal.smoke.ts）对真实网关核对；这里只看开关
     const site = (await (await fetch(`${base}/v1/site-config`)).json()) as { password_reset: boolean }
     expect(site.password_reset).toBe(true)
-    const known = (await (await post('/v1/auth/password-reset/start', { email: MOCK_ACCOUNTS.portal.email })).json()) as Record<string, unknown>
-    const unknown = (await (await post('/v1/auth/password-reset/start', { email: 'nobody@example.test' })).json()) as Record<string, unknown>
-    expect(unknown.message).toBe(known.message)
+    const known = await post('/v1/auth/password-reset/start', { email: MOCK_ACCOUNTS.portal.email })
+    const unknown = await post('/v1/auth/password-reset/start', { email: 'nobody@example.test' })
+    // 同 Go（IAM-006）：状态码与原话一样，只是没注册的不发码（开发模式下也就没有 dev_code）
+    expect(known.status).toBe(200)
+    expect(unknown.status).toBe(200)
+    const knownBody = (await known.json()) as Record<string, unknown>
+    const unknownBody = (await unknown.json()) as Record<string, unknown>
+    expect(knownBody.message).toBe('若该邮箱已注册，验证码已发送')
+    expect(unknownBody.message).toBe(knownBody.message)
+    expect(knownBody.dev_code).toBe('123456')
+    expect(unknownBody).not.toHaveProperty('dev_code')
     expect((await post('/v1/auth/password-reset/start', { email: 'not-an-email' })).status).toBe(422)
   })
 

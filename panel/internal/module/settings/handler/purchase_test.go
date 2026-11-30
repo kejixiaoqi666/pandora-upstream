@@ -55,8 +55,7 @@ func TestSetPurchaseLimits(t *testing.T) {
 	e.Use(httpx.Errors())
 	h.RegisterAdmin(e.Group("/v1"), testKit(h))
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 
 	rec := do(e, http.MethodPost, "/v1/settings/purchase", `{"max_unpaid_orders":3,"max_subscriptions":2}`, hdrs)

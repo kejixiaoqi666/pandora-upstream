@@ -17,17 +17,20 @@ import (
 	"github.com/shopspring/decimal"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	commissionsvc "github.com/aegispanel/aegis/internal/module/commission/service"
 	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
 	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
 	notifysvc "github.com/aegispanel/aegis/internal/module/notify/service"
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
+	paymentsvc "github.com/aegispanel/aegis/internal/module/payment/service"
 	"github.com/aegispanel/aegis/internal/module/report/model"
 	"github.com/aegispanel/aegis/internal/module/report/repo"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	supportsvc "github.com/aegispanel/aegis/internal/module/support/service"
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/integrity"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
@@ -70,6 +73,8 @@ type store interface {
 	LockIntegrityCheck(ctx context.Context, code string) (model.IntegrityCheck, bool, error)
 	// SaveIntegrityCheck 按代号覆盖写一项巡检结果。
 	SaveIntegrityCheck(ctx context.Context, c model.IntegrityCheck) error
+	// SetIntegrityAck 确认（at 非空，确认到此刻的违例数与样例）或清掉确认（at 为空）。
+	SetIntegrityAck(ctx context.Context, code string, at *time.Time) error
 	// IntegrityChecks 读全部巡检结果。
 	IntegrityChecks(ctx context.Context) ([]model.IntegrityCheck, error)
 	// Ping 做一次 SELECT 1 往返。
@@ -80,9 +85,13 @@ type store interface {
 
 var _ store = (*repo.Repo)(nil)
 
-// Settings 给站点时区；*settingssvc.Service 直接满足。
+// Settings 给站点时区与上线清单要看的几项配置；*settingssvc.Service 直接满足。
 type Settings interface {
 	Site(ctx context.Context) (settingssvc.Site, error)
+	// 以下三项只给上线清单（setup.go）：邮件有没有配、Telegram 开没开、注册人机验证用哪家（空 = 没开）。
+	MailConfigured(ctx context.Context) (bool, error)
+	Telegram(ctx context.Context) (settingssvc.Telegram, error)
+	SignupCaptchaProvider(ctx context.Context) (string, error)
 }
 
 // Users 是 identity 的聚合读；*identitysvc.Service 直接满足。
@@ -99,17 +108,35 @@ type Subscriptions interface {
 	ActiveUsersByDay(ctx context.Context, from, to time.Time) ([]subsvc.ActiveUsersDay, error)
 	CheckExpireOverdue(ctx context.Context, now time.Time) (integrity.Result, error)
 	CheckCloseOverdue(ctx context.Context, now time.Time) (integrity.Result, error)
+	// LiveSubscriptionsByPlan 给巡检「有效订阅的线路里没有可服务节点」：按套餐数此刻有效的订阅（不含管理员）。
+	LiveSubscriptionsByPlan(ctx context.Context, now time.Time) ([]subsvc.PlanLiveSubscriptions, error)
+	// AdminDomainConfig 只给上线清单：订阅域名配了几个。
+	AdminDomainConfig(ctx context.Context) (subsvc.DomainConfigView, error)
+	// LatestFetchAt 给系统状态：订阅拉取日志最近一条的时间，没有为 nil。
+	LatestFetchAt(ctx context.Context) (*time.Time, error)
+	// ExpiringLive 给销售看板的到期前瞻：周期在 (now, until] 内结束的生效订阅。
+	ExpiringLive(ctx context.Context, now, until time.Time) ([]subsvc.ExpiringSubscription, error)
 }
 
 // Nodes 是 node 的聚合读；*nodesvc.Service 直接满足。
 type Nodes interface {
+	ServerDiagnostics(ctx context.Context, now time.Time) (nodesvc.ServerDiagnostics, error)
+	CheckRetiredRuntime(ctx context.Context) (integrity.Result, error)
+	// CheckLongOfflineServers 给巡检「服务器长时间离线」：在用的服务器超过门槛没心跳。
+	CheckLongOfflineServers(ctx context.Context, now time.Time) (integrity.Result, error)
 	ReportNodeCounts(ctx context.Context, now time.Time) (nodesvc.ReportNodeCounts, error)
 	OfflineNodes(ctx context.Context, now time.Time, sample int) (nodesvc.OfflineNodes, error)
 	CertAttentionNodes(ctx context.Context, now time.Time, sample int) (nodesvc.CertAttention, error)
 	ConfigLaggingCount(ctx context.Context) (int64, error)
+	// ServingNodeCounts 给同一项巡检：每个套餐绑定线路里可服务的节点数（与套餐列表同口径）。
+	ServingNodeCounts(ctx context.Context, planIDs []uuid.UUID) (map[uuid.UUID]int64, error)
 	TrafficByNode(ctx context.Context, from, to time.Time) ([]nodesvc.NodeTraffic, error)
-	TrafficBySubscription(ctx context.Context, from, to time.Time) ([]nodesvc.SubscriptionTraffic, error)
-	TrafficQuality(ctx context.Context, from, to time.Time) (nodesvc.TrafficQuality, error)
+}
+
+// Usage 是 usage 的流量聚合读（节点上报的流量与留档属 usage）；*usagesvc.Service 直接满足。
+type Usage interface {
+	TrafficBySubscription(ctx context.Context, from, to time.Time) ([]usagesvc.SubscriptionTraffic, error)
+	TrafficQuality(ctx context.Context, from, to time.Time) (usagesvc.TrafficQuality, error)
 }
 
 // Ledger 是 ledger 的聚合读；*ledgersvc.Service 直接满足。
@@ -127,18 +154,39 @@ type Orders interface {
 	CheckPaidUnfulfilled(ctx context.Context) (integrity.Result, error)
 	CheckReservations(ctx context.Context) (integrity.Result, error)
 	UnsettledAmong(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
+	// SalesBreakdown 与 LastPaidAmounts 给销售看板：窗口内套餐销售的拆分、订阅最近一笔付费。
+	SalesBreakdown(ctx context.Context, from, to time.Time) (ordersvc.SalesBreakdown, error)
+	LastPaidAmounts(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
+	// LegacyLastPaidByUser 是迁入的旧订单里每个用户最近一笔新购或续费的总额：订阅在面板里没有付费订单时用它估续费额。
+	LegacyLastPaidByUser(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error)
+	// TopupTotals 给每日日报：窗口内余额充值的实付与单数。
+	TopupTotals(ctx context.Context, from, to time.Time) (ordersvc.KindSales, error)
 }
 
 // Payments 是 payment 的聚合读；*paymentsvc.Service 直接满足。
 type Payments interface {
 	StuckCallbackCount(ctx context.Context, receivedBefore time.Time) (int64, error)
 	SettledPaymentsSince(ctx context.Context, since time.Time) ([]integrity.OrderRef, error)
+	// ListProviders 只给上线清单：有没有能收新订单的支付渠道。
+	ListProviders(ctx context.Context) ([]paymentsvc.ProviderView, error)
+}
+
+// Plans 是 catalog 的只读读取：上线清单看有没有在售套餐、数据巡检查套餐名与额度；*catalogsvc.Service 直接满足。
+type Plans interface {
+	ListPlans(ctx context.Context, f catalogsvc.PlanFilter) ([]catalogsvc.PlanSummary, error)
+	// CheckPlanNameTraffic 给巡检「套餐名里的流量与额度不符」。
+	CheckPlanNameTraffic(ctx context.Context) (integrity.Result, error)
 }
 
 // Commissions 是 commission 的聚合读；*commissionsvc.Service 直接满足。
 type Commissions interface {
 	PendingWithdrawalSums(ctx context.Context) (commissionsvc.PendingWithdrawalSum, error)
 	EntriesSince(ctx context.Context, since time.Time) ([]integrity.OrderRef, error)
+}
+
+// Resellers 是 reseller 的聚合读：待审分销申请数；*resellersvc.Service 直接满足。
+type Resellers interface {
+	PendingApplicationCount(ctx context.Context) (int64, error)
 }
 
 // Giftcards 是 giftcard 的只读检查；*giftcardsvc.Service 直接满足。
@@ -149,13 +197,18 @@ type Giftcards interface {
 // Tickets 是 support 的聚合读；*supportsvc.Service 直接满足。
 type Tickets interface {
 	OpenTicketStats(ctx context.Context, now time.Time) (supportsvc.OpenTicketStats, error)
+	TicketsCreated(ctx context.Context, from, to time.Time) (int64, error)
 }
 
 // Notices 是 notify 的聚合读与管理员群组巡检告警；*notifysvc.Service 直接满足。
 type Notices interface {
 	DeliveryBacklog(ctx context.Context, now time.Time) (notifysvc.DeliveryBacklog, error)
-	DeliveryCountsByChannel(ctx context.Context) (map[string]notifysvc.ChannelDeliveryCounts, error)
+	DeliveryCountsByChannel(ctx context.Context, now time.Time) (map[string]notifysvc.ChannelDeliveryCounts, error)
 	NotifyAdminsIntegrity(ctx context.Context, in notifysvc.IntegrityAlert) (bool, error)
+	AdminDailyReportEnabled(ctx context.Context) (bool, error)
+	NotifyAdminsDaily(ctx context.Context, r notifysvc.DailyReport) (bool, error)
+	RaiseSystemAlert(ctx context.Context, in notifysvc.SystemAlert) error
+	ResolveSystemAlerts(ctx context.Context, components []string) (int, error)
 }
 
 // Activity 是 audit 的按天行为统计；*auditsvc.Service 直接满足。
@@ -166,6 +219,12 @@ type Activity interface {
 // Pinger 探测 Redis 是否可达（系统状态页的 redis 组件），由 app 装配适配器实现。
 type Pinger interface {
 	Ping(ctx context.Context) error
+}
+
+// RedisFallbacks 报告本进程因 Redis 不可用而降级的累计次数与最近一次时间（系统状态页 redis、sse 两项），由 app 装配限流器与实时发布器。
+type RedisFallbacks interface {
+	RateLimitFallbacks() (int64, time.Time)
+	PublishFailures() (int64, time.Time)
 }
 
 // StreamCounter 报告本机 SSE 连接数与广播订阅是否正常（系统状态页的 sse 组件），由 app 装配 Hub 实现。
@@ -180,15 +239,28 @@ type Deps struct {
 	Users         Users
 	Subscriptions Subscriptions
 	Nodes         Nodes
+	Usage         Usage
 	Ledger        Ledger
 	Orders        Orders
 	Payments      Payments
+	Plans         Plans
 	Commissions   Commissions
+	Resellers     Resellers
 	Giftcards     Giftcards
 	Tickets       Tickets
 	Notices       Notices
 	Activity      Activity
 	Redis         Pinger
+	// Domains 给系统状态的证书探测：对外域名清单；可为 nil（该项显示状态未知）
+	Domains PanelDomains
+	// Access 给系统状态的节点访问留证一项：久未上报、记不全的服务器名；可为 nil（该项显示状态未知）
+	Access AccessHealth
+	// GeoDBs 给系统状态的 IP 库日期一项：已加载的库与库日期；可为 nil（该项显示状态未知）
+	GeoDBs GeoDBVersions
+	// Queues 给系统状态的任务队列一项：asynq 各队列积压与失败；可为 nil（该项显示状态未知）
+	Queues TaskQueues
+	// Fallbacks 给系统状态的 redis、sse 两项：限流降级放行、实时推送没发出的计数；可为 nil（不显示降级）
+	Fallbacks RedisFallbacks
 }
 
 // Options 是 report 的可配项。
@@ -199,14 +271,16 @@ type Options struct {
 
 // Service 是 report 模块对外的唯一入口。
 type Service struct {
-	repo    store
-	tx      txRunner
-	audit   auditWriter
-	deps    Deps
-	opt     Options
-	now     func() time.Time
-	rdb     *redis.Client
-	streams StreamCounter
+	repo        store
+	tx          txRunner
+	audit       auditWriter
+	deps        Deps
+	opt         Options
+	now         func() time.Time
+	rdb         *redis.Client
+	streams     StreamCounter
+	diagnostics RuntimeDiagnostics
+	certs       certCache
 }
 
 // New 构造 report service。
@@ -227,7 +301,7 @@ func newService(r store, txm txRunner, audit auditWriter, deps Deps, opt Options
 }
 
 // MissingPorts 返回没装配的必需端口名（装配完成后由 internal/app 统一检查）。
-// 不算必需：streams（UseStreams 只在 serve 里注入 SSE hub，worker 与 admin 子命令没有）。
+// 不算必需：diagnostics（只在 serve 注入运行指标）与 streams（只在 serve 注入 SSE Hub）。
 func (s *Service) MissingPorts() []string {
 	d := s.deps
 	var out []string
@@ -239,10 +313,13 @@ func (s *Service) MissingPorts() []string {
 		{"Users", d.Users != nil},
 		{"Subscriptions", d.Subscriptions != nil},
 		{"Nodes", d.Nodes != nil},
+		{"Usage", d.Usage != nil},
 		{"Ledger", d.Ledger != nil},
 		{"Orders", d.Orders != nil},
 		{"Payments", d.Payments != nil},
+		{"Plans", d.Plans != nil},
 		{"Commissions", d.Commissions != nil},
+		{"Resellers", d.Resellers != nil},
 		{"Giftcards", d.Giftcards != nil},
 		{"Tickets", d.Tickets != nil},
 		{"Notices", d.Notices != nil},

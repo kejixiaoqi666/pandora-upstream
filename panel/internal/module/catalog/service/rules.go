@@ -23,7 +23,7 @@ const (
 	maxValidityDays = 36500
 	// maxResetLimit 是流量重置次数上限的上界（与库里 CHECK 一致）。
 	maxResetLimit = 1000
-	// maxPlanPools 是一个套餐最多绑的节点池数（与 node 的 MaxPlanPools 一致）。
+	// maxPlanPools 是一个套餐最多绑的权限组数（与 node 的 MaxPlanPools 一致）。
 	maxPlanPools = 500
 	maxNameRunes = 120
 	maxDescRunes = 2000
@@ -32,15 +32,15 @@ const (
 // maxAmountYuan 是价格与重置价的上界（元），换成分不会溢出 int64。
 var maxAmountYuan = decimal.New(1_000_000, 0)
 
-// subscriptionTiers 是订阅套餐允许的四档周期（月 / 季 / 半年 / 年），顺序即展示顺序。
+// subscriptionTiers 是订阅套餐允许的六档周期（月 / 季 / 半年 / 年 / 2 年 / 3 年），顺序即展示顺序。
 var subscriptionTiers = []struct {
 	Interval string
 	Count    int
 }{
-	{IntervalMonth, 1}, {IntervalMonth, 3}, {IntervalMonth, 6}, {IntervalYear, 1},
+	{IntervalMonth, 1}, {IntervalMonth, 3}, {IntervalMonth, 6}, {IntervalYear, 1}, {IntervalYear, 2}, {IntervalYear, 3},
 }
 
-// isSubscriptionTier 报告 (interval, count) 是不是订阅套餐的四档之一。
+// isSubscriptionTier 报告 (interval, count) 是不是订阅套餐的六档之一。
 func isSubscriptionTier(interval string, count int) bool {
 	for _, t := range subscriptionTiers {
 		if t.Interval == interval && t.Count == count {
@@ -148,7 +148,7 @@ func validateUsage(in UsageInput, fields map[string]string) {
 	}
 }
 
-// validateTiers 校验新建订阅套餐的价格档：至少一档，每档是四档之一且不重复，金额合法。
+// validateTiers 校验新建订阅套餐的价格档：至少一档，每档是六档之一且不重复，金额合法。
 func validateTiers(tiers []TierInput, fields map[string]string) {
 	if len(tiers) == 0 {
 		fields["prices"] = "订阅套餐至少设一档价格"
@@ -171,7 +171,7 @@ func validateTiers(tiers []TierInput, fields map[string]string) {
 	}
 }
 
-// validateTierChanges 校验订阅套餐改价：至少一档，每档是四档之一且不重复；金额为空表示不卖这一档。
+// validateTierChanges 校验订阅套餐改价：至少一档，每档是六档之一且不重复；金额为空表示不卖这一档。
 func validateTierChanges(changes []TierChange, fields map[string]string) {
 	if len(changes) == 0 {
 		fields["prices"] = "至少给出一档价格"
@@ -207,7 +207,7 @@ func validateOneTime(in OneTimeInput, fields map[string]string) {
 // validatePoolIDs 校验线路：不含空 UUID、不重复、不超过 500 个。
 func validatePoolIDs(ids []uuid.UUID, fields map[string]string) {
 	if len(ids) > maxPlanPools {
-		fields["pool_ids"] = fmt.Sprintf("一个套餐最多绑定 %d 个节点池", maxPlanPools)
+		fields["pool_ids"] = fmt.Sprintf("一个套餐最多绑定 %d 个权限组", maxPlanPools)
 		return
 	}
 	seen := map[uuid.UUID]bool{}
@@ -241,6 +241,7 @@ func validatePlanCreate(in *PlanCreate) error {
 	default:
 		fields["kind"] = "套餐类型只能是订阅套餐或一次性套餐"
 	}
+	validateTrafficReset(in.Kind, &in.TrafficReset, fields)
 	prepareBasic(&in.Name, &in.Description, fields)
 	validateUsage(in.Usage, fields)
 	validatePoolIDs(in.PoolIDs, fields)
@@ -249,4 +250,19 @@ func validatePlanCreate(in *PlanCreate) error {
 	}
 	validateSales(in.Kind, &in.Sales, fields)
 	return invalid(fields)
+}
+
+// validateTrafficReset 规整流量重置方式（空取 cycle）；按月重置只给订阅套餐（一次性套餐的流量是总量，没有重置）。
+func validateTrafficReset(kind string, reset *string, fields map[string]string) {
+	switch *reset {
+	case "":
+		*reset = TrafficResetCycle
+	case TrafficResetCycle:
+	case TrafficResetMonth:
+		if kind != KindSubscription {
+			fields["traffic_reset"] = "一次性套餐的流量是总量，不能设按月重置"
+		}
+	default:
+		fields["traffic_reset"] = "流量重置方式只能是跟随计费周期或每月重置"
+	}
 }

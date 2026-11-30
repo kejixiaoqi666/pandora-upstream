@@ -17,6 +17,9 @@ const (
 	ClusterNormalTTL = 30 * 24 * time.Hour
 	// ClusterListLimit 是聚类列表最多给几个
 	ClusterListLimit = 50
+	// SharedEgressRegistrations 是共用出口的界线：一个来源 IP 上注册的账号数达到它，当 CDN、公司或移动网络出口，不判人（V-80，
+	// 阈值来自订阅网关的线上观察，Pandora 上线后用自己的数据再校准）。
+	SharedEgressRegistrations = 20
 )
 
 // 复核结论（与迁移 00033 的 CHECK 一致）。
@@ -55,6 +58,8 @@ type ActivityIP struct {
 	Last       time.Time
 	Accounts   int
 	AccountIDs []uuid.UUID
+	// Registered 是在这个来源 IP 上注册的账号数（共用出口判断用）
+	Registered int
 }
 
 // AccessQuery 是访问明细里审计这一路的筛选。
@@ -79,12 +84,15 @@ type AccessQuery struct {
 type AccessEvent struct {
 	Action       string
 	Outcome      string
+	RequestID    *string
 	IP           string
 	UserAgent    string
 	ActorID      *uuid.UUID
 	ResourceType string // 没有对象为空串
 	ResourceID   *uuid.UUID
 	At           time.Time
+	// Ops 为真是我们自己的运维请求（带对了运维令牌）
+	Ops bool
 }
 
 // Cluster 是近 90 天关联到多个用户账号（actor_kind = user）的一个来源 IP。
@@ -98,6 +106,8 @@ type Cluster struct {
 	First      time.Time
 	Last       time.Time
 	AccountIDs []uuid.UUID
+	// Registered 是在这个来源 IP 上注册的账号数（审计保留期内）
+	Registered int
 	Review     *ClusterReview
 }
 

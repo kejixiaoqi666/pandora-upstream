@@ -50,7 +50,8 @@ type BootstrapTokenIssued struct {
 
 // IssueBootstrapToken 给服务器签一张一次性安装令牌（ttlMinutes 为 0 用缺省 20 分钟，1–60），返回令牌与安装命令。
 // 服务器不存在回 NotFound；已删除或已退役回 409。带幂等认领（经幂等中间件）时在同一事务里以不可重放完成认领。
-func (s *Service) IssueBootstrapToken(ctx context.Context, serverID uuid.UUID, ttlMinutes int) (BootstrapTokenIssued, error) {
+// join 为真是「加一台机器」：用这张令牌接入的机器作为这台服务器的新实例，不顶替已有机器；为假是重新接入（取代主实例的旧身份）。
+func (s *Service) IssueBootstrapToken(ctx context.Context, serverID uuid.UUID, ttlMinutes int, join bool) (BootstrapTokenIssued, error) {
 	ttl := ttlMinutes
 	if ttl == 0 {
 		ttl = bootstrapTTLDefault
@@ -96,11 +97,12 @@ func (s *Service) IssueBootstrapToken(ctx context.Context, serverID uuid.UUID, t
 			return errs.Newf(errs.Conflict, "服务器已删除或已退役，不能签发安装令牌")
 		}
 		t := &model.BootstrapToken{
-			ServerID:    serverID,
-			TokenSHA256: tokenSHA256,
-			ExpiresAt:   exp,
-			IssuedBy:    issuedBy,
-			CreatedAt:   now,
+			ServerID:     serverID,
+			TokenSHA256:  tokenSHA256,
+			ExpiresAt:    exp,
+			IssuedBy:     issuedBy,
+			CreatedAt:    now,
+			JoinInstance: join,
 		}
 		if err := s.repo.InsertBootstrapToken(ctx, t); err != nil {
 			return err
@@ -112,6 +114,7 @@ func (s *Service) IssueBootstrapToken(ctx context.Context, serverID uuid.UUID, t
 			Data: map[string]any{
 				"token_id":    t.ID.String(),
 				"ttl_minutes": ttl,
+				"join":        join,
 				"expires_at":  exp,
 			},
 		}); err != nil {
@@ -120,7 +123,7 @@ func (s *Service) IssueBootstrapToken(ctx context.Context, serverID uuid.UUID, t
 		out = BootstrapTokenIssued{
 			Token:          token,
 			ExpiresAt:      exp,
-			InstallCommand: buildInstallCommand(s.enroll.install, s.enroll.ca.Fingerprint(), token),
+			InstallCommand: buildInstallCommand(s.installTarget(ctx), s.enroll.ca.Fingerprint(), token),
 		}
 		// 响应里有令牌明文和整条安装命令：幂等认领在业务事务里完成成「不可重放」，响应体不落进幂等表
 		// （否则明文令牌会在库里存到幂等记录过期，而 bootstrap_tokens 刻意只存哈希）。重放回 409，管理员重新签一张即可。
@@ -141,7 +144,7 @@ func (s *Service) IssueBootstrapToken(ctx context.Context, serverID uuid.UUID, t
 // buildInstallCommand 拼安装命令（每个参数都用单引号包起来）：
 // curl --proto '=https' -fsSL '<BaseURL 去掉末尾 />/pdnd/install.sh' | sudo bash -s -- --panel '<host:port>' --ca-sha256 '<fp>' --token '<token>'
 // host:port 用 net.JoinHostPort（IPv6 自动加方括号）。https 面板加 --proto '=https'：以 root 运行的脚本不许被降级到 http；
-// 本机开发的回环 http 面板不加。
+// 本机开发的回环 http 面板不加。开了 WebSocket / HTTPS 通道时末尾加 --channel 'ws=<host:cport>,https=<host:cport>'。
 func buildInstallCommand(t InstallTarget, caFingerprint, token string) string {
 	base := strings.TrimSuffix(strings.TrimSpace(t.BaseURL), "/")
 	script := base + "/pdnd/install.sh"
@@ -150,8 +153,13 @@ func buildInstallCommand(t InstallTarget, caFingerprint, token string) string {
 	if strings.HasPrefix(base, "https://") {
 		curl = "curl --proto '=https' -fsSL "
 	}
-	return curl + shellQuote(script) + " | sudo bash -s -- --panel " + shellQuote(hostPort) +
+	cmd := curl + shellQuote(script) + " | sudo bash -s -- --panel " + shellQuote(hostPort) +
 		" --ca-sha256 " + shellQuote(caFingerprint) + " --token " + shellQuote(token)
+	if t.ChannelPort > 0 {
+		ch := net.JoinHostPort(t.Host, strconv.Itoa(t.ChannelPort))
+		cmd += " --channel " + shellQuote("ws="+ch+",https="+ch)
+	}
+	return cmd
 }
 
 // shellQuote 用单引号包裹并把内部的 ' 转成 '\”。

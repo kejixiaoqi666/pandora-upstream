@@ -28,6 +28,7 @@ type fakeService struct {
 	inboxCalls, eventCalls []purgeCall
 	codeCalls              []purgeCall
 	ticketMsgCalls         []purgeCall
+	alertCalls             []purgeCall
 }
 
 func (f *fakeService) Scan(context.Context) (int, error) { return f.scanN, f.scanErr }
@@ -53,6 +54,11 @@ func (f *fakeService) PurgeBindCodes(_ context.Context, before time.Time, batch 
 
 func (f *fakeService) PurgeTicketMessages(_ context.Context, before time.Time, batch int) (int, error) {
 	f.ticketMsgCalls = append(f.ticketMsgCalls, purgeCall{before: before, batch: batch})
+	return 0, nil
+}
+
+func (f *fakeService) PurgeAlerts(_ context.Context, before time.Time, batch int) (int, error) {
+	f.alertCalls = append(f.alertCalls, purgeCall{before: before, batch: batch})
 	return 0, nil
 }
 
@@ -167,6 +173,9 @@ func TestRetentionAllKinds(t *testing.T) {
 	}
 	if len(fs.ticketMsgCalls) != 1 || !fs.ticketMsgCalls[0].before.Equal(fixed.AddDate(0, 0, -service.TicketMessageRetentionDays)) {
 		t.Fatalf("ticket messages %+v", fs.ticketMsgCalls)
+	}
+	if len(fs.alertCalls) != 1 || !fs.alertCalls[0].before.Equal(fixed.AddDate(0, 0, -service.AlertRetentionDays)) {
+		t.Fatalf("alerts %+v", fs.alertCalls)
 	}
 }
 

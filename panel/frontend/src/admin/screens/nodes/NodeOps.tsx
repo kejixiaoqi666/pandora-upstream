@@ -1,6 +1,6 @@
 import { PauseCircleIcon, PlayCircleIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
@@ -22,27 +22,27 @@ import {
   UNBOUND_HINT,
   validateBind,
 } from './logic'
-import { endsIntent, useFailure, useIntentKey, useInvalidateNodes, useNodes, usePools, useServers } from './queries'
-import { adminNodeSchema, batchStatusResponse, okResponse, type NodeRow } from './schemas'
+import { endsIntent, fetchNodeRow, useFailure, useIntentKey, useInvalidateNodes, useNodes, usePools, useServers } from './queries'
+import { adminNodeSchema, batchStatusResponse, deletedResponse, okResponse, type NodeRow } from './schemas'
 
-type Pending = 'toggle' | 'retire' | 'revoke' | 'unbind' | null
+type Pending = 'revoke' | 'unbind' | 'delete' | null
 
-/** 上线成功 toast：池绑了套餐时说明影响范围 */
+/** 显示成功 toast：池绑了套餐时说明影响范围 */
 function activationServeToast(
-  node: Pick<NodeRow, 'pool_id' | 'pool_name'>,
+  node: Pick<NodeRow, 'pools'>,
   pools: readonly { id: string; name: string; plan_names: string[] }[] | undefined,
 ): string {
-  const fallback = '已上线：节点进入服务，服务器已就绪'
-  if (!node.pool_id) return fallback
-  const pool = pools?.find((p) => p.id === node.pool_id)
-  if (!pool?.plan_names.length) return fallback
-  const poolName = node.pool_name ?? pool.name
-  const names = pool.plan_names
+  const fallback = '已显示：节点进入服务，服务器已就绪'
+  if (node.pools.length === 0) return fallback
+  const ids = new Set(node.pools.map((p) => p.id))
+  const names = [...new Set((pools ?? []).filter((p) => ids.has(p.id)).flatMap((p) => p.plan_names))]
+  if (names.length === 0) return fallback
+  const poolName = node.pools.map((p) => p.name).join('、')
   const listed = names.length <= 3 ? names.join('、') : `${names.slice(0, 3).join('、')}等 ${names.length} 个`
-  return `已上线：节点进入服务。节点池「${poolName}」绑定的套餐（${listed}）的用户更新订阅后就能用到这条线路`
+  return `已显示：节点进入服务。权限组「${poolName}」绑定的套餐（${listed}）的用户更新订阅后就能用到这条线路`
 }
 
-/** 详情页头部：上线 / 停用 */
+/** 详情页头部：显示 / 隐藏（隐藏的节点不论草稿还是已停用，显示都走 activate） */
 export function NodeHeaderAction({ node }: { node: NodeRow }) {
   const api = useApi()
   const toast = useToast()
@@ -51,12 +51,17 @@ export function NodeHeaderAction({ node }: { node: NodeRow }) {
   const pools = usePools()
   const activateIntent = useIntentKey()
   const toggleIntent = useIntentKey()
-  const [confirmToggle, setConfirmToggle] = useState(false)
   const blocked = activateBlock(node)
+  // 平时经 ref 读当前行的 row_version；撤销时详情可能还没重取完（真站 11-29 撞过 409），先向服务端取最新一行
+  const nodeRef = useRef(node)
+  useEffect(() => {
+    nodeRef.current = node
+  }, [node])
 
   const activate = useMutation({
-    mutationFn: () => {
-      const body = { row_version: node.row_version }
+    mutationFn: async (from: 'button' | 'undo') => {
+      const fresh = from === 'undo' ? await fetchNodeRow(api, node.id) : null
+      const body = { row_version: fresh?.row_version ?? nodeRef.current.row_version }
       return api.post(`v1/nodes/${node.id}/activate`, adminNodeSchema, { body, idempotencyKey: activateIntent.keyFor([node.id, body]) })
     },
     onSuccess: (r) => {
@@ -73,12 +78,14 @@ export function NodeHeaderAction({ node }: { node: NodeRow }) {
 
   const toggle = useMutation({
     mutationFn: (serving_status: 'active' | 'disabled') => {
-      const body = { items: [{ id: node.id, row_version: node.row_version }], serving_status }
+      const body = { items: [{ id: node.id, row_version: nodeRef.current.row_version }], serving_status }
       return api.post('v1/nodes/status:batch', batchStatusResponse, { body, idempotencyKey: toggleIntent.keyFor(body) })
     },
     onSuccess: (_, serving_status) => {
       toggleIntent.reset()
-      toast(serving_status === 'active' ? '已上线，心跳正常后开始下发给用户' : '已停用，不再下发给用户')
+      // 隐藏不再确认（第 3 批轻量化）：直接生效，toast 带「撤销」，撤销就是重新显示
+      if (serving_status === 'active') toast('已显示，心跳正常后开始下发给用户')
+      else toast('已隐藏，不再下发给用户', 'ok', { action: { label: '撤销', onClick: () => activate.mutate('undo') } })
       void invalidate()
     },
     onError: (e) => {
@@ -100,47 +107,18 @@ export function NodeHeaderAction({ node }: { node: NodeRow }) {
         busy={busy}
         disabled={blocked !== null}
         title={blocked ?? undefined}
-        onClick={() => activate.mutate()}
+        onClick={() => activate.mutate('button')}
       >
-        上线节点
-      </Button>
-    )
-  }
-
-  if (node.serving_status === 'disabled') {
-    return (
-      <Button
-        size="sm"
-        variant="secondary"
-        icon={PlayCircleIcon}
-        busy={busy}
-        disabled={blocked !== null}
-        title={blocked ?? undefined}
-        onClick={() => toggle.mutate('active')}
-      >
-        上线节点
+        显示节点
       </Button>
     )
   }
 
   if (node.serving_status === 'active') {
     return (
-      <>
-        <Button size="sm" variant="secondary" icon={PauseCircleIcon} busy={busy} onClick={() => setConfirmToggle(true)}>
-          停用节点
-        </Button>
-        <ConfirmModal
-          open={confirmToggle}
-          title={`停用「${node.name}」？`}
-          body="停用后不再下发给用户，已连接的用户下次更新订阅时会换到其他节点。"
-          confirmLabel="停用"
-          onConfirm={() => {
-            setConfirmToggle(false)
-            toggle.mutate('disabled')
-          }}
-          onCancel={() => setConfirmToggle(false)}
-        />
-      </>
+      <Button size="sm" variant="secondary" icon={PauseCircleIcon} busy={busy} onClick={() => toggle.mutate('disabled')}>
+        隐藏节点
+      </Button>
     )
   }
 
@@ -211,7 +189,7 @@ function NodeServerBinding({
     onSuccess: (r) => {
       bindIntent.reset()
       if (r.warnings?.length) r.warnings.forEach((w) => toast(w))
-      else toast('已绑定服务器：上线后开始下发')
+      else toast(r.serving_status === 'active' ? '已改绑服务器，节点照常显示' : '已绑定服务器：打开显示后开始下发')
       setBindOpen(false)
       void invalidate()
     },
@@ -247,7 +225,7 @@ function NodeServerBinding({
       {bound && (
         <DangerRow
           title="解绑服务器"
-          description="这台服务器不再运行这个节点，端口随之释放；协议配置、节点池与路由都保留，之后可以再绑定。"
+          description="这台服务器不再运行这个节点，端口随之释放，节点转为隐藏；协议配置、权限组与路由都保留，之后可以再绑定。"
           actionLabel="解绑"
           busy={unbindBusy}
           disabled={block !== null}
@@ -318,13 +296,12 @@ function NodeServerBinding({
   )
 }
 
-/** 「身份与操作」页签：所在服务器、吊销、退役 */
+/** 「身份与操作」页签：所在服务器、吊销、删除（退役 11-28 起不再单独给入口，删除一步到位） */
 export function NodeOps({ node }: { node: NodeRow }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
   const invalidate = useInvalidateNodes()
-  const retireIntent = useIntentKey()
   const unbindIntent = useIntentKey()
   const [confirm, setConfirm] = useState<Pending>(null)
   const retired = node.serving_status === 'retired'
@@ -338,20 +315,16 @@ export function NodeOps({ node }: { node: NodeRow }) {
     onError: (e) => fail(e),
   })
 
-  const retire = useMutation({
-    mutationFn: () => {
-      const body = { row_version: node.row_version }
-      return api.post(`v1/nodes/${node.id}/retire`, adminNodeSchema, { body, idempotencyKey: retireIntent.keyFor([node.id, body]) })
-    },
+  // 删除照 Xboard 一步到位（用户 2026-11-28 定）：在役的也能直接删，后端在同一事务里先退役再软删
+  const remove = useMutation({
+    mutationFn: () => api.delete(`v1/nodes/${node.id}`, deletedResponse, { body: { row_version: node.row_version } }),
     onSuccess: () => {
-      retireIntent.reset()
-      toast('已退役：不再下发，历史流量与审计保留')
-      // 留在详情页，列表失效后页面自然显示已退役
+      toast(`已删除「${node.name}」：不再下发，历史流量与审计保留`)
       void invalidate()
+      navigate('/nodes/nodes')
     },
     onError: (e) => {
-      if (endsIntent(e)) retireIntent.reset()
-      fail(e, { intent: retireIntent })
+      fail(e)
       void invalidate()
     },
   })
@@ -363,7 +336,7 @@ export function NodeOps({ node }: { node: NodeRow }) {
     },
     onSuccess: () => {
       unbindIntent.reset()
-      toast('已解绑：节点留作配置，端口已释放')
+      toast('已解绑：节点已隐藏，端口已释放')
       void invalidate()
     },
     onError: (e) => {
@@ -375,7 +348,7 @@ export function NodeOps({ node }: { node: NodeRow }) {
   return (
     <div className={css.stack}>
       {retired ? (
-        <Callout>节点已退役：退役后不可恢复，只保留历史流量与审计记录。</Callout>
+        <Callout>这个节点已下线（所在服务器删除时转入）：不能再显示，只保留历史流量与审计记录，可以直接删除。</Callout>
       ) : (
         <>
           <NodeServerBinding node={node} onUnbindRequest={() => setConfirm('unbind')} unbindBusy={unbind.isPending} />
@@ -389,15 +362,15 @@ export function NodeOps({ node }: { node: NodeRow }) {
               onAction={() => setConfirm('revoke')}
             />
           )}
-          <DangerRow
-            title="退役"
-            description="不再下发给用户、吊销身份；退役后不可恢复，历史流量与审计保留。"
-            actionLabel="退役"
-            busy={retire.isPending}
-            onAction={() => setConfirm('retire')}
-          />
         </>
       )}
+      <DangerRow
+        title="删除节点"
+        description="从列表移除；正在显示的会立刻从订阅消失。历史流量与审计保留，删除后不能恢复。"
+        actionLabel="删除"
+        busy={remove.isPending}
+        onAction={() => setConfirm('delete')}
+      />
 
       <ConfirmModal
         open={confirm === 'revoke'}
@@ -412,14 +385,14 @@ export function NodeOps({ node }: { node: NodeRow }) {
         onCancel={() => setConfirm(null)}
       />
       <ConfirmModal
-        open={confirm === 'retire'}
-        title={`退役「${node.name}」？`}
-        body="退役会吊销节点身份、停止下发，退役后不可恢复；历史流量与审计保留。"
-        confirmLabel="退役"
+        open={confirm === 'delete'}
+        title={`删除「${node.name}」？`}
+        body={node.serving_status === 'active' ? '节点正在服务：删除后立即从用户订阅里消失，节点端停止这条线路。历史流量与审计保留，不能恢复。' : '删除后从节点列表移除，不能恢复；历史流量与审计保留。'}
+        confirmLabel="删除"
         tone="danger"
         onConfirm={() => {
           setConfirm(null)
-          retire.mutate()
+          remove.mutate()
         }}
         onCancel={() => setConfirm(null)}
       />
@@ -427,7 +400,7 @@ export function NodeOps({ node }: { node: NodeRow }) {
         open={confirm === 'unbind'}
         tone="danger"
         title={`解绑「${node.name}」的服务器？`}
-        body="解绑后这台服务器不再运行这个节点，端口随之释放；协议配置、节点池与路由都保留，之后可以再绑定到任意服务器。"
+        body="解绑后这台服务器不再运行这个节点，端口随之释放；协议配置、权限组与路由都保留，之后可以再绑定到任意服务器。"
         confirmLabel="解绑"
         onConfirm={() => {
           setConfirm(null)

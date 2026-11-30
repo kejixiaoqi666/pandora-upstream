@@ -17,8 +17,8 @@
   --border-strong: #d5dcd7;
   --border-hover: #b9c3bc;
   --text: #141715;
-  --text-2: #6a706b;
-  --text-3: #969b96;
+  --text-2: #596059;
+  --text-3: #6a706b;
 
   --brand: #2c5a3f;
   --brand-hover: #244c35;
@@ -80,7 +80,7 @@
   --border-hover: #46524a;
   --text: #e7ebe7;
   --text-2: #9ba59e;
-  --text-3: #7a847d;
+  --text-3: #8a948d;
 
   --brand: #5cbf83;
   --brand-hover: #72cc95;
@@ -129,16 +129,17 @@
  * 不随主题变化的尺度
  * ========================================================================= */
 :root {
+  /* 后台整体放大的系数（admin/scale.ts 在 <html> 上写它）：zoom 会把 vh 一并放大，所以 vh 一律写成 calc(100vh / var(--ui-zoom, 1)) */
+  --ui-zoom: 1;
+  /* 后台侧栏在大屏上比主内容再多放大的倍数（同上，admin/scale.ts 写它；侧栏自己 zoom 一次） */
+  --side-zoom: 1;
+
   /* --- 字体：中文回落 PingFang SC → 冬青黑 → Noto Sans SC → 微软雅黑 ---- */
   --font-sans: 'Geist', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   /* Mono 只给要逐字核对的内容：订单号、邀请码、订阅地址、IP、节点名、命令行 */
   --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   /* 门户正文（样稿 v5）：系统字体，中文 PingFang SC 优先 */
   --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
-  /* 门户的大号数字、金额、Logo、链接尾号（字体在 display-fonts.css，只有门户入口引入） */
-  --font-display: 'Courier Prime', 'Courier New', ui-monospace, monospace;
-  /* 门户的档位名（套餐名、一份的名字）：拉丁字母走 Courier Prime，中文走 Noto Serif SC 900 */
-  --font-serif: 'Courier Prime', 'Noto Serif SC', 'Songti SC', serif;
 
   /* --- 字号 · 字重 · 字距：规范 03 的八档 --------------------------------- */
   --fs-display: 36px; /* 仅营销与空状态 */

@@ -11,10 +11,14 @@ import (
 //
 // protocol_config 是 jsonb，用 string 承载 JSON 文本，由 service 编解码。
 type Node struct {
-	ID                    uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
-	NodeNo                int64           `gorm:"column:node_no;->"`
-	ServerID              *uuid.UUID      `gorm:"column:server_id;type:uuid"`
-	PoolID                *uuid.UUID      `gorm:"column:pool_id;type:uuid"`
+	ID                  uuid.UUID  `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	NodeNo              int64      `gorm:"column:node_no;->"`
+	ServerID            *uuid.UUID `gorm:"column:server_id;type:uuid"`
+	AllowStandaloneSale bool       `gorm:"column:allow_standalone_sale"`
+	// RelayOnly 为真且节点有启用的中转时，订阅里只出中转线、不出节点自己的直连线（入口转发在别的面板做，这里只配订阅参数）
+	RelayOnly bool `gorm:"column:relay_only"`
+	// PoolIDs 是节点所属的权限组（node_pool_members，按 id 升序）；只读列，写走 SetNodePools
+	PoolIDs               []uuid.UUID     `gorm:"column:pool_ids;->;serializer:json"`
 	Name                  string          `gorm:"column:name"`
 	DisplayName           *string         `gorm:"column:display_name"`
 	CountryCode           *string         `gorm:"column:country_code"`
@@ -30,9 +34,11 @@ type Node struct {
 	SortOrder             int             `gorm:"column:sort_order"`
 	RowVersion            int64           `gorm:"column:row_version;default:1"`
 	// 以下是 Xboard 补齐（迁移 00045）：标签、每周期流量上限与用量、时段倍率。jsonb 用 string 承载 JSON 文本
-	Tags                string     `gorm:"column:tags;type:jsonb"`
-	TrafficLimitBytes   *int64     `gorm:"column:traffic_limit_bytes"`
-	TrafficResetDay     *int       `gorm:"column:traffic_reset_day"`
+	Tags              string `gorm:"column:tags;type:jsonb"`
+	TrafficLimitBytes *int64 `gorm:"column:traffic_limit_bytes"`
+	TrafficResetDay   *int   `gorm:"column:traffic_reset_day"`
+	// SpeedLimitKbps 是节点级限速：该节点上每个用户的速度上限（kbps），nil = 不限（缺省，迁移 00164）。
+	SpeedLimitKbps      *int       `gorm:"column:speed_limit_kbps"`
 	TrafficUsedBytes    int64      `gorm:"column:traffic_used_bytes"`
 	TrafficResetAt      time.Time  `gorm:"column:traffic_reset_at"`
 	TrafficExceededAt   *time.Time `gorm:"column:traffic_exceeded_at"`

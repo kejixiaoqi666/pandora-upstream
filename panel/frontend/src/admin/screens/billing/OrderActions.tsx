@@ -1,15 +1,35 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Input, Modal, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { useInvalidateUsers } from '../users/api'
-import { cancelledSchema, markedPaidSchema, useInvalidateBilling, type OrderDetail } from './api'
+import { cancelledSchema, markedPaidSchema, useInvalidateBilling, useOrder, type OrderDetail } from './api'
 import css from './Orders.module.css'
-import { markPaidConfirm, markPaidToast, reasonProblem, referenceProblem } from './model'
+import { canCancel, canMarkPaid, cancelReasonProblem, markPaidConfirm, markPaidToast, reasonProblem, referenceProblem } from './model'
 
-/** 取消订单：原因必填，写入审计，并原样显示给用户 */
+export type OrderRowAction = 'cancel' | 'mark_paid'
+
+/**
+ * 列表行末的「标记已支付 / 取消」（2026-11-10 后台 UI 第 3 批）：行上没有 state_version 与应付明细，
+ * 先取详情再弹与详情页同一个确认框；取回来发现已不能做（别人刚改过）就提示并收起。
+ */
+export function OrderRowDialogs({ id, action, onClose }: { id: string; action: OrderRowAction; onClose: () => void }) {
+  const q = useOrder(id)
+  const toast = useToast()
+  const o = q.data
+  const allowed = o ? (action === 'cancel' ? canCancel(o) : canMarkPaid(o)) : null
+  useEffect(() => {
+    if (allowed !== false) return
+    toast('订单状态已变化，请刷新后再操作', 'danger')
+    onClose()
+  }, [allowed, toast, onClose])
+  if (!o || !allowed) return null
+  return action === 'cancel' ? <CancelDialog o={o} open onClose={onClose} /> : <MarkPaidDialogs o={o} open onClose={onClose} />
+}
+
+/** 取消订单：原因选填（用户 2026-11-10 定），填了写入审计并原样显示给用户，没填显示「管理员取消」 */
 export function CancelDialog({ o, open, onClose }: { o: OrderDetail; open: boolean; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
@@ -21,7 +41,7 @@ export function CancelDialog({ o, open, onClose }: { o: OrderDetail; open: boole
   const [busy, setBusy] = useState(false)
 
   const submit = async () => {
-    const problem = reasonProblem(reason, '取消原因')
+    const problem = cancelReasonProblem(reason)
     if (problem) return setError(problem)
     const body = { expected_state_version: o.state_version, reason: reason.trim() }
     setBusy(true)
@@ -64,9 +84,10 @@ export function CancelDialog({ o, open, onClose }: { o: OrderDetail; open: boole
         <p className={css.dialogText}>
           {o.order_no} 取消后不能恢复，未完成的支付尝试会一并关闭；取消后才到账的钱会进「待处理到账」。
         </p>
-        {/* 原因原样显示在用户订单详情的第一行（用户 10-21 定：不拆字段，标签写明） */}
+        {/* 原因原样显示在用户订单详情的第一行（用户 10-21 定：不拆字段，标签写明）；11-10 起选填，空着就显示「管理员取消」 */}
         <TextArea
-          label="原因（用户能看到）"
+          label="原因（选填，用户能看到）"
+          placeholder="不填时用户看到「已由管理员取消」"
           rows={3}
           value={reason}
           onChange={(e) => {

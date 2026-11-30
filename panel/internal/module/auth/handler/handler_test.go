@@ -20,12 +20,15 @@ import (
 
 type fakeAuth struct {
 	principals map[string]authn.Principal
+	// secondFactor 是两步验证第二步的假实现；nil 时回 401
+	secondFactor func(audience, challenge, code string) (service.Tokens, error)
 
-	loginAud   string
-	loginEmail string
-	loginPass  string
-	loginOut   service.Tokens
-	loginErr   error
+	loginAud     string
+	loginEmail   string
+	loginPass    string
+	loginCaptcha string
+	loginOut     service.Tokens
+	loginErr     error
 
 	refreshAud   string
 	refreshRaw   string
@@ -50,18 +53,21 @@ type fakeAuth struct {
 	issueQuickOut service.QuickLoginLink
 	issueQuickErr error
 
-	reauthPass string
-	reauthOut  service.Tokens
-	reauthErr  error
-
 	adminProfile service.AdminProfile
 	adminProfErr error
 
 	authErr error
 }
 
-func (f *fakeAuth) Login(ctx context.Context, audience, email, password string) (service.Tokens, error) {
-	f.loginAud, f.loginEmail, f.loginPass = audience, email, password
+func (f *fakeAuth) CompleteSecondFactor(_ context.Context, audience, challenge, code string) (service.Tokens, error) {
+	if f.secondFactor == nil {
+		return service.Tokens{}, errs.New(errs.Unauthorized)
+	}
+	return f.secondFactor(audience, challenge, code)
+}
+
+func (f *fakeAuth) LoginWithCaptcha(ctx context.Context, audience, email, password, captchaToken string) (service.Tokens, error) {
+	f.loginAud, f.loginEmail, f.loginPass, f.loginCaptcha = audience, email, password, captchaToken
 	if f.loginErr != nil {
 		return service.Tokens{}, f.loginErr
 	}
@@ -130,14 +136,6 @@ func (f *fakeAuth) IssueQuickLogin(ctx context.Context) (service.QuickLoginLink,
 	return f.issueQuickOut, nil
 }
 
-func (f *fakeAuth) Reauth(ctx context.Context, password string) (service.Tokens, error) {
-	f.reauthPass = password
-	if f.reauthErr != nil {
-		return service.Tokens{}, f.reauthErr
-	}
-	return f.reauthOut, nil
-}
-
 func (f *fakeAuth) StartMailLogin(ctx context.Context, email, captchaToken string) error {
 	return nil
 }
@@ -153,15 +151,13 @@ func newEngine(f *fakeAuth, aud string) *gin.Engine {
 	h := New(f, nil, Options{AuthPerMin: 10, SecureCookie: true})
 	e.Use(h.Authenticate(aud), h.DomainGuard(aud))
 	k := route.Kit{
-		RequireAuth:  h.RequireAuth(),
-		RecentReauth: h.RecentReauth(),
+		RequireAuth: h.RequireAuth(),
 	}
 	v1 := e.Group("/v1")
 	if aud == authn.AudiencePublic {
 		h.RegisterPublic(v1, k)
 	} else {
 		h.RegisterAdmin(v1, k)
-		v1.POST("/probe/reauth", k.RequireAuth, k.RecentReauth, probeOK)
 	}
 	return e
 }
@@ -266,6 +262,39 @@ func TestPublicLoginShape(t *testing.T) {
 	}
 	if c.Path != refreshCookiePath || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
 		t.Fatalf("cookie attrs: path=%q httpOnly=%v secure=%v sameSite=%v", c.Path, c.HttpOnly, c.Secure, c.SameSite)
+	}
+}
+
+// 人机验证令牌原样交给 service；验证码不对时是 captcha 字段的 422，与口令错的 401 分开，也不种 refresh cookie。
+func TestLoginCaptchaTokenAndError(t *testing.T) {
+	for _, aud := range []string{authn.AudiencePublic, authn.AudienceAdmin} {
+		fake := &fakeAuth{loginOut: service.Tokens{AccessToken: "at", UserID: uuid.New(), Refresh: "sid.s", RefreshExpires: time.Now().Add(time.Hour)}}
+		e := newEngine(fake, aud)
+		rec := doJSON(e, http.MethodPost, "/v1/auth/login",
+			`{"email":"u@example.com","password":"p","captcha_token":"tok-123"}`, nil)
+		if rec.Code != http.StatusOK || fake.loginCaptcha != "tok-123" || fake.loginAud != aud {
+			t.Fatalf("%s: status %d captcha %q aud %q", aud, rec.Code, fake.loginCaptcha, fake.loginAud)
+		}
+
+		fake = &fakeAuth{loginErr: errs.Invalid(map[string]string{"captcha": "人机验证未通过，请重试"})}
+		e = newEngine(fake, aud)
+		rec = doJSON(e, http.MethodPost, "/v1/auth/login", `{"email":"u@example.com","password":"p"}`, nil)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: captcha failure status %d body %s", aud, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), `"captcha"`) {
+			t.Fatalf("%s: captcha field missing: %s", aud, rec.Body.String())
+		}
+		if findSetCookie(rec, cookieName(aud)) != nil {
+			t.Fatalf("%s: unexpected Set-Cookie on captcha failure", aud)
+		}
+	}
+
+	e := newEngine(&fakeAuth{}, authn.AudiencePublic)
+	rec := doJSON(e, http.MethodPost, "/v1/auth/login",
+		`{"email":"u@example.com","password":"p","captcha_token":"`+strings.Repeat("a", 4097)+`"}`, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("oversized captcha token status %d", rec.Code)
 	}
 }
 
@@ -596,7 +625,7 @@ func TestAdminMeShape(t *testing.T) {
 			bearer: {UserID: uid, Audience: authn.AudienceAdmin},
 		},
 		adminProfile: service.AdminProfile{
-			UserID: uid, Email: "a@example.com", Reauthed: true,
+			UserID: uid, Email: "a@example.com",
 		},
 	}
 	e := newEngine(fake, authn.AudienceAdmin)
@@ -606,8 +635,8 @@ func TestAdminMeShape(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
 	}
-	// 契约：恰好这四个键，没有 permissions、roles、kind
-	m := assertKeys(t, rec.Body.Bytes(), "user_id", "email", "display_name", "reauthed")
+	// 契约：恰好这三个键，没有 permissions、roles、kind
+	m := assertKeys(t, rec.Body.Bytes(), "user_id", "email", "display_name")
 	if string(m["display_name"]) != "null" {
 		t.Fatalf("display_name %s", m["display_name"])
 	}
@@ -615,7 +644,6 @@ func TestAdminMeShape(t *testing.T) {
 		UserID      string  `json:"user_id"`
 		Email       string  `json:"email"`
 		DisplayName *string `json:"display_name"`
-		Reauthed    bool    `json:"reauthed"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -625,41 +653,6 @@ func TestAdminMeShape(t *testing.T) {
 	}
 	if body.DisplayName != nil {
 		t.Fatalf("display_name %v", body.DisplayName)
-	}
-	if !body.Reauthed {
-		t.Fatal("reauthed false")
-	}
-}
-
-func TestReauth(t *testing.T) {
-	uid := uuid.New()
-	bearer := "reauth-bearer"
-	fake := &fakeAuth{
-		principals: map[string]authn.Principal{
-			bearer: {UserID: uid, Audience: authn.AudienceAdmin},
-		},
-		reauthOut: service.Tokens{AccessToken: "new", ExpiresIn: 900},
-	}
-	e := newEngine(fake, authn.AudienceAdmin)
-	rec := doJSON(e, http.MethodPost, "/v1/auth/reauth", `{"password":"x"}`, nil)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("anon status %d", rec.Code)
-	}
-	rec = doJSON(e, http.MethodPost, "/v1/auth/reauth", `{"password":"x"}`, map[string]string{
-		"Authorization": "Bearer " + bearer,
-	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d %s", rec.Code, rec.Body.String())
-	}
-	if fake.reauthPass != "x" {
-		t.Fatalf("password %q", fake.reauthPass)
-	}
-	var tok tokenResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &tok); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if tok.AccessToken != "new" || tok.TokenType != "Bearer" || tok.ExpiresIn != 900 {
-		t.Fatalf("token %v", tok)
 	}
 }
 

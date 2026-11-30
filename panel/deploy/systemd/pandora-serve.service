@@ -48,6 +48,9 @@ SystemCallArchitectures=native
 SystemCallErrorNumber=EPERM
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @mount @reboot @swap @obsolete
+# 日志轮转（lumberjack）新建与压缩备份文件时会 chown 成原文件的属主；@chown 属于 @privileged，上一行会把它拦成 EPERM
+# （表现：每次轮转丢一行日志、备份压缩失败留下 0 字节 .gz）。要写在 ~@privileged 之后加回来，只放行 chown 这一组
+SystemCallFilter=@chown
 UMask=0027
 
 # 内存硬上限（原来门户、后台、节点三个网关各 256M）；Go 运行时软上限取 80%，逼近时 GC 加紧回收，

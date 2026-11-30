@@ -118,6 +118,29 @@
   border-top: 1px solid var(--border);
 }
 
+/* 卡内「展开其余 N 个账号」与列表下「再显示 N 个」：蓝字按钮（2026-11-09 第 2 批） */
+.moreLink,
+.moreBtn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--info);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.moreBtn {
+  justify-self: center;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.moreLink:hover,
+.moreBtn:hover {
+  text-decoration: underline;
+}
+
 .cl:not(:has(.more)) .note2 {
   border-top: 0;
 }

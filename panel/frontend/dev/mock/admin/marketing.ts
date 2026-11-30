@@ -467,7 +467,6 @@ export const marketing: MockModule = {
       ctx.send(200, { redemptions: redemptions.get(ctx.params.id!) ?? [] })
     },
     'POST /v1/coupons': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, COUPON_FIELDS)
@@ -480,7 +479,6 @@ export const marketing: MockModule = {
       ctx.send(200, { id: c.id, code: c.code })
     },
     'POST /v1/coupons/batch': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('coupon_batch_generate', () => {
@@ -504,7 +502,6 @@ export const marketing: MockModule = {
       })
     },
     'POST /v1/coupons/:id/status': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       if (body.status !== 'active' && body.status !== 'paused') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { status: '只能是 active 或 paused' })
@@ -542,9 +539,8 @@ export const marketing: MockModule = {
       const hit = codes.filter((c) => (!status || c.status === status) && (!templateId || c.template_id === templateId) && (!batchId || c.batch_id === batchId))
       ctx.send(200, { codes: hit.slice(offset, offset + limit).map(codeView), total: hit.length })
     },
-    // 按筛选导出掩码报表（对账）：与列表同筛选，reauth，无幂等；只出掩码
+    // 按筛选导出掩码报表（对账）：与列表同筛选，无幂等；只出掩码
     'GET /v1/gift-cards/codes/report': (ctx) => {
-      if (!ctx.requireReauth()) return
       const status = ctx.query.get('status') ?? ''
       if (!['', 'unused', 'used', 'disabled', 'expired'].includes(status)) return ctx.fail(400, 'bad_request', '不支持的卡密状态')
       const templateId = ctx.query.get('template_id') ?? ''
@@ -572,7 +568,6 @@ export const marketing: MockModule = {
       ctx.send(200, { items: hit.slice(offset, offset + limit).map(batchView), total: hit.length })
     },
     'POST /v1/gift-cards/batches/:id/export': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const raw = await ctx.body()
       // 后端解码 struct{}：空体与多字段都 400
       if (!raw || ctx.req.headers['content-length'] === '0' || Object.keys(raw).length > 0) return ctx.fail(400, 'bad_request', '请求体必须是 {}')
@@ -612,7 +607,6 @@ export const marketing: MockModule = {
       ctx.send(200, { usages: rows })
     },
     'POST /v1/gift-cards': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const r = (body.rewards ?? {}) as Rewards & Json
@@ -651,7 +645,6 @@ export const marketing: MockModule = {
       ctx.send(200, { template: templateView(t) })
     },
     'POST /v1/gift-cards/:id/codes': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('giftcard_codes_generate', () => {
@@ -732,7 +725,6 @@ export const marketing: MockModule = {
       ctx.send(200, { entries: page, next_cursor: next })
     },
     'POST /v1/commission/entries/:id/review': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, ['action', 'reason'])
@@ -760,7 +752,6 @@ export const marketing: MockModule = {
       ctx.send(200, { withdrawals: rows.slice(0, 200) })
     },
     'POST /v1/withdrawals/:id/review': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, ['action', 'reason'])
@@ -780,7 +771,6 @@ export const marketing: MockModule = {
       ctx.send(200, { status: w.status })
     },
     'POST /v1/withdrawals/:id/paid': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('commission_withdrawal_mark_paid', () => {
@@ -803,7 +793,6 @@ export const marketing: MockModule = {
       })
     },
     'POST /v1/commission/config': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, [

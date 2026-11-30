@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -89,12 +88,10 @@ func newAdminProbeEngine(fake Auth) (*gin.Engine, route.Kit, *Handler) {
 	h := New(fake, nil, Options{AuthPerMin: 10, SecureCookie: true})
 	e.Use(h.Authenticate(authn.AudienceAdmin), h.DomainGuard(authn.AudienceAdmin))
 	k := route.Kit{
-		RequireAuth:  h.RequireAuth(),
-		RecentReauth: h.RecentReauth(),
+		RequireAuth: h.RequireAuth(),
 	}
 	v1 := e.Group("/v1")
 	v1.GET("/probe/auth", k.RequireAuth, probeOK)
-	v1.POST("/probe/reauth", k.RequireAuth, k.RecentReauth, probeOK)
 	return e, k, h
 }
 
@@ -125,36 +122,5 @@ func TestRequireAuthAdmin(t *testing.T) {
 	rec = doJSON(e, http.MethodGet, "/v1/probe/auth", "", map[string]string{"Authorization": "Bearer adm"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin status %d %s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestRecentReauth(t *testing.T) {
-	uid := uuid.New()
-	bearer := "reauth-probe"
-	fake := &fakeAuth{
-		principals: map[string]authn.Principal{
-			bearer: {UserID: uid, Audience: authn.AudienceAdmin, ReauthAt: time.Time{}},
-		},
-	}
-	e, _, _ := newAdminProbeEngine(fake)
-	rec := doJSON(e, http.MethodPost, "/v1/probe/reauth", "", map[string]string{
-		"Authorization": "Bearer " + bearer,
-	})
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("zero reauth status %d", rec.Code)
-	}
-	if errCode(t, rec) != string(errs.ReauthRequired) {
-		t.Fatalf("code %s", errCode(t, rec))
-	}
-
-	fake.principals[bearer] = authn.Principal{
-		UserID: uid, Audience: authn.AudienceAdmin, ReauthAt: time.Now(),
-	}
-	e, _, _ = newAdminProbeEngine(fake)
-	rec = doJSON(e, http.MethodPost, "/v1/probe/reauth", "", map[string]string{
-		"Authorization": "Bearer " + bearer,
-	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("recent reauth status %d %s", rec.Code, rec.Body.String())
 	}
 }

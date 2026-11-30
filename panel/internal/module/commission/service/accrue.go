@@ -25,12 +25,13 @@ const (
 
 // OnOrderPaid 实现 ordersvc.PaidHook：在订单结算事务里按多级分销与单独设置给各级邀请人计提冻结中的佣金；
 // 已注销的邀请人等同比例 0（跳过、仍占他那一级）。
+// 分销商渠道订单（o.Reseller）一律不计佣（用户 11-24 定）。
 // 没有推荐人、费率为 0、「首单」口径下不是首单、佣金截断后为 0、这一单已经计提过，都是正常情况，返回 nil。
 //
 // 锁序：order 调用时已持有平台收入科目；「首单」口径再加被推荐人咨询锁；记账依次锁各级受益人的待结佣金科目
 // （都排在平台收入之后），计提都被平台收入科目串行化，不会互相死锁；不碰套餐、券、订阅。
 func (s *Service) OnOrderPaid(ctx context.Context, o ordersvc.PaidOrder) error {
-	if !o.Total.IsPositive() || o.Kind == ordersvc.KindTopup {
+	if !o.Total.IsPositive() || o.Kind == ordersvc.KindTopup || o.Reseller {
 		return nil
 	}
 	refs, err := s.needRefs()

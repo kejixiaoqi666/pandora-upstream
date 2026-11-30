@@ -239,7 +239,7 @@ func adminOrderDetailFrom(d service.AdminOrderDetail) (adminOrderDetailResponse,
 			LineAmount:           cc.of(it.LineAmount),
 			CreatedAt:            it.CreatedAt,
 		}
-		if it.PlanID != nil {
+		if it.PlanID != nil || it.NodeProductID != nil {
 			name := it.Name
 			item.PlanName = &name
 		}

@@ -30,6 +30,7 @@ type exportAuditRequest struct {
 // auditEventResponse 与前台 auditEventSchema 字段一致。
 type auditEventResponse struct {
 	ID            string    `json:"id"`
+	RequestID     *string   `json:"request_id"`
 	OccurredAt    time.Time `json:"occurred_at"`
 	ActorKind     string    `json:"actor_kind"`
 	ActorEmail    *string   `json:"actor_email"`
@@ -56,6 +57,7 @@ type listAuditResponse struct {
 func toAuditEvent(r service.Row) auditEventResponse {
 	out := auditEventResponse{
 		ID:            r.ID.String(),
+		RequestID:     r.RequestID,
 		OccurredAt:    r.OccurredAt,
 		ActorKind:     r.ActorKind,
 		ActorEmail:    r.ActorEmail,

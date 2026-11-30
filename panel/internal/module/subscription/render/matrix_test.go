@@ -100,6 +100,12 @@ func renderMatrix() map[string]matrixRow {
 			singbox: has(`"utls":{"enabled":true,"fingerprint":"safari"}`).without("decoy"),
 			uri:     has("anytls://", "fp=safari").without("decoy"),
 		},
+		// REALITY：只有 sing-box 的 tls.reality 能表达（mihomo v1.19.32 的 anytls 出站不认 reality-opts；分享链接没有通行写法）
+		"anytls-reality": {
+			clash: skip("anytls 出站不支持 REALITY"), premium: skip("Premium"),
+			singbox: has(`"type":"anytls"`, realitySingbox, `"server_name":"www.example.com"`, `"utls":{"enabled":true,"fingerprint":"firefox"}`).without("decoy", "insecure"),
+			uri:     skip("AnyTLS REALITY"),
+		},
 		"naive": {
 			clash: skip("naive"), premium: skip("Premium"),
 			singbox: has(`"type":"naive"`, `"username":"`+fixtureUUID+`"`, `"server_name":"sni.example.com"`),
@@ -288,6 +294,31 @@ func renderMatrix() map[string]matrixRow {
 		"vmess-xhttp": {
 			clash: skip("只支持 vless"), premium: skip("xhttp"), singbox: skip("XHTTP"),
 			uri: has(`"net":"xhttp"`, `"path":"/mx"`, `"type":"auto"`),
+		},
+		// h2：sing-box 叫 http（TLS / REALITY 之上协商 HTTP/2）；mihomo 的 trojan 出站没有 h2（官方 v1.19.32 实测），
+		// Premium 只有 vmess 有 h2；URI 沿用 v2rayN / v2rayNG 导出的 type=h2
+		"vless-tls-h2": {
+			clash:   has(`network: "h2"`, `h2-opts: {host: ["cdn.example.com"], path: "/vh"}`, `tls: true`, `servername: "sni.example.com"`),
+			premium: skip("Premium"),
+			singbox: has(`"transport":{"host":["cdn.example.com"],"method":"PUT","path":"/vh","type":"http"}`, `"server_name":"sni.example.com"`),
+			uri:     has("type=h2", "path=%2Fvh", "host=cdn.example.com", "security=tls", "sni=sni.example.com"),
+		},
+		"vless-reality-h2": {
+			clash:   has(append([]string{`network: "h2"`, `h2-opts: {host: ["node.example.com"], path: "/vrh"}`}, realityClash...)...),
+			premium: skip("Premium"),
+			singbox: has(`"transport":{"host":["node.example.com"],"method":"PUT","path":"/vrh","type":"http"}`, realitySingbox),
+			uri:     has(append([]string{"type=h2", "path=%2Fvrh", "host=node.example.com"}, realityURI...)...),
+		},
+		"vmess-tls-h2": {
+			clash:   has(`network: "h2"`, `h2-opts: {host: ["node.example.com"], path: "/mh"}`, `tls: true`),
+			premium: has(`network: "h2"`, `h2-opts: {host: ["node.example.com"], path: "/mh"}`),
+			singbox: has(`"transport":{"host":["node.example.com"],"method":"PUT","path":"/mh","type":"http"}`),
+			uri:     has(`"net":"h2"`, `"host":"node.example.com"`, `"path":"/mh"`, `"tls":"tls"`),
+		},
+		"trojan-tls-h2": {
+			clash: skip("trojan 出站不支持 h2"), premium: skip("h2"),
+			singbox: has(`"transport":{"host":["node.example.com"],"method":"PUT","path":"/th","type":"http"}`),
+			uri:     has("trojan://", "type=h2", "path=%2Fth", "host=node.example.com", "security=tls"),
 		},
 	}
 }

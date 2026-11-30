@@ -1,3 +1,4 @@
+import { requestRef } from '../../../core/error-ref'
 import { formatDateTime, formatMoney } from '../../../core/format'
 import type { Placement, ManualPreview } from './schemas'
 
@@ -158,11 +159,13 @@ interface PreviewFailure {
   general: string | null
 }
 
-export function previewFailure(e: { status: number; fields: Readonly<Record<string, string>>; message: string } | null): PreviewFailure {
+export function previewFailure(e: { status: number; fields: Readonly<Record<string, string>>; message: string; requestId?: string } | null): PreviewFailure {
   if (!e) return { fields: {}, entryRejected: null, general: null }
   const { price_id, entry_subscription_id } = e.fields
   if (e.status === 422 && (price_id || entry_subscription_id)) {
     return { fields: price_id ? { price_id } : {}, entryRejected: entry_subscription_id ?? null, general: null }
   }
-  return { fields: {}, entryRejected: null, general: e.message }
+  // 落点区是读取失败：有排障编号就带上（与 ui/QueryView 同口径，不分 4xx / 5xx）
+  const ref = requestRef(e.requestId)
+  return { fields: {}, entryRejected: null, general: ref ? `${e.message}（排障编号 ${ref}）` : e.message }
 }

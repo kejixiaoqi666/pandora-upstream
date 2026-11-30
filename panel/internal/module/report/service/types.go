@@ -39,7 +39,7 @@ type SubscriptionCounts struct {
 
 // NodeCounts 是节点计数。
 type NodeCounts struct {
-	Total, Online int64
+	Total, Online, OnlineUsers int64
 }
 
 // OrderCounts 是订单计数；「今天」按站点时区。
@@ -212,6 +212,7 @@ type Tasks struct {
 	AsOf                 time.Time
 	TicketsOpen          TicketsOpenTask
 	WithdrawalsPending   WithdrawalsPendingTask
+	ResellerApplications ResellerApplicationsTask
 	NodesOffline         NodesOfflineTask
 	NodeCerts            NodeCertsTask
 	OrdersPendingStale   OrdersPendingStaleTask
@@ -230,6 +231,11 @@ type TicketsOpenTask struct {
 type WithdrawalsPendingTask struct {
 	Count  int64
 	Amount decimal.Decimal
+}
+
+// ResellerApplicationsTask 是待审核的分销申请。
+type ResellerApplicationsTask struct {
+	Count int64
 }
 
 // NodeRef 是失联节点样例。
@@ -295,7 +301,7 @@ type DatabaseStats struct {
 	MaxConnections int64
 }
 
-// Component 是一个组件的探测结果。Key 是 postgres、redis、node_fabric、payment_callbacks、mail、telegram、sse、backup 之一（顺序固定）。
+// Component 是一个组件的探测结果。Key 是 postgres、redis、node_fabric、payment_callbacks、mail、telegram、sse、backup、disk、jobs、subscription_pull、tls_certs、node_access、geo_db 之一（顺序固定）。
 // Metrics 的键与值由 handler 原样输出；LatencyMS 只在探测成功时有。
 type Component struct {
 	Key       string

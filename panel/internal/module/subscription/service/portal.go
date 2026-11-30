@@ -9,6 +9,7 @@ import (
 
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
+	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
@@ -88,8 +89,8 @@ func mySubscription(sm Summary, plan catalogsvc.Plan, prices map[uuid.UUID]catal
 	}
 	v.NextResetAt = nextResetAt(sm.Quotas)
 	v.Changeable = sm.State.AcceptsChange()
-	v.Renewable = v.Changeable && plan.Kind == catalogsvc.KindSubscription && plan.Status != catalogsvc.PlanArchived && plan.AllowRenewal
-	v.Stackable = v.Changeable && plan.Kind == catalogsvc.KindOneTime && plan.Status != catalogsvc.PlanArchived && plan.AllowNewPurchase
+	v.Renewable = v.Changeable && plan.Kind == catalogsvc.KindSubscription && plan.AllowRenewal
+	v.Stackable = v.Changeable && plan.Kind == catalogsvc.KindOneTime && plan.AllowNewPurchase
 	if sm.Price.PriceID != nil {
 		if pr, ok := prices[*sm.Price.PriceID]; ok {
 			v.RenewalPrice = &RenewalPrice{
@@ -109,7 +110,7 @@ func mySubscription(sm Summary, plan catalogsvc.Plan, prices map[uuid.UUID]catal
 	if sm.Label != nil {
 		label = *sm.Label
 	}
-	v.ClientName = render.ProfileName(site, label, sm.PlanName)
+	v.ClientName = render.ProfileName(site, label, plan.Name)
 	return v
 }
 
@@ -119,11 +120,11 @@ func renewalPriceUsable(pr catalogsvc.Price, planID uuid.UUID) bool {
 	return pr.Status == catalogsvc.PriceActive && pr.PlanID == planID
 }
 
-// nextResetAt 取 cycle 周期流量配额行的周期末（已按 sortQuotas 排好：周期起点最晚的在前），与前端显示的
-// 那一行是同一行。一次性套餐的流量不清零（只有 total 行），返回 nil。
+// nextResetAt 取会重置的流量配额行（cycle，按月重置套餐的 month）的周期末（已按 sortQuotas 排好：周期起点最晚的在前），
+// 与前端显示的那一行是同一行。一次性套餐的流量不清零（只有 total 行），返回 nil。
 func nextResetAt(qs []Quota) *time.Time {
 	for i := range qs {
-		if qs[i].Metric == MetricTraffic && qs[i].Period == PeriodCycle {
+		if qs[i].Metric == MetricTraffic && (qs[i].Period == PeriodCycle || qs[i].Period == PeriodMonth) {
 			return qs[i].PeriodEnd
 		}
 	}
@@ -161,15 +162,11 @@ func (s *Service) SetMyLabel(ctx context.Context, subID uuid.UUID, label *string
 			return s.labelTaken(ctx, p.UserID, m.ID, norm)
 		}
 		s.rtChanged(ctx, tableSubscriptions, realtime.OpUpdate, m.ID, m.UserID)
-		plans, err := s.catalog.PlansByIDs(ctx, []uuid.UUID{m.PlanID})
-		if err != nil {
-			return err
-		}
 		site, err := s.settings.Site(ctx)
 		if err != nil {
 			return err
 		}
-		out = LabelResult{Label: newLabel, ClientName: render.ProfileName(site.Name, norm, plans[m.PlanID].Name)}
+		out = LabelResult{Label: newLabel, ClientName: render.ProfileName(site.Name, norm, s.planNames.get(ctx, s.catalog, m.PlanID, s.clock()))}
 		return s.writeAudit(ctx, ActionLabelChanged, m.ID, map[string]any{"label": newLabel})
 	})
 	return out, err
@@ -187,4 +184,19 @@ func (s *Service) labelTaken(ctx context.Context, userID, subID uuid.UUID, label
 	e := errs.Newf(errs.Conflict, msg)
 	e.Fields = map[string]string{"label": msg}
 	return e
+}
+
+// NoteLinkCopied 记本人复制了某一份的订阅链接（门户复制按钮成功后上报）。只写审计、不碰订阅；不是本人的份回 404。
+func (s *Service) NoteLinkCopied(ctx context.Context, subID uuid.UUID) error {
+	p, err := principal(ctx)
+	if err != nil {
+		return err
+	}
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		m, err := s.loadSub(ctx, subID, &p.UserID, repo.NoLock)
+		if err != nil {
+			return err
+		}
+		return s.writeAudit(ctx, ActionLinkCopied, m.ID, nil)
+	})
 }

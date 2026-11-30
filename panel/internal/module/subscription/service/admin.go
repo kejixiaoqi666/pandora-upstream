@@ -9,10 +9,11 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 )
 
-// 后台入口的文本限制。
+// 后台入口的文本限制。原因选填（用户 2026-11-10 定「少问」）：空串就是没填，审计里 reason 记空串。
 const (
-	minReasonRunes = 5
+	minReasonRunes = 0
 	maxReasonRunes = 500
+	reasonMsg      = "原因最多 500 个字"
 	maxDeviceLimit = 1000
 	// maxAdminGrantBytes 是后台一次加流量的上限（10 TiB），只管后台入口。
 	maxAdminGrantBytes int64 = 10 << 40
@@ -24,7 +25,7 @@ func (s *Service) AdminExtend(ctx context.Context, subID uuid.UUID, days int, re
 	if err != nil {
 		return AdminExtendResult{}, err
 	}
-	reason, err = cleanText(reason, minReasonRunes, maxReasonRunes, "reason", "请写清原因，5 到 500 个字")
+	reason, err = cleanText(reason, minReasonRunes, maxReasonRunes, "reason", reasonMsg)
 	if err != nil {
 		return AdminExtendResult{}, err
 	}
@@ -75,7 +76,7 @@ func (s *Service) AdminGrantTraffic(ctx context.Context, subID uuid.UUID, bytes 
 	if bytes < 1 || bytes > maxAdminGrantBytes {
 		return AdminTrafficGrantResult{}, errs.Invalid(map[string]string{"bytes": "流量须在 1 字节到 10 TiB 之间"})
 	}
-	reason, err = cleanText(reason, minReasonRunes, maxReasonRunes, "reason", "请写清原因，5 到 500 个字")
+	reason, err = cleanText(reason, minReasonRunes, maxReasonRunes, "reason", reasonMsg)
 	if err != nil {
 		return AdminTrafficGrantResult{}, err
 	}
@@ -116,13 +117,13 @@ func (s *Service) AdminGrantTraffic(ctx context.Context, subID uuid.UUID, bytes 
 	return out, err
 }
 
-// AdminResetTraffic 是后台把一份生效中订阅的流量已用量清零（要写清原因），写审计；返回清掉的已用量。
+// AdminResetTraffic 是后台把一份生效中订阅的流量已用量清零（原因选填），写审计；返回清掉的已用量。
 func (s *Service) AdminResetTraffic(ctx context.Context, subID uuid.UUID, note string) (int64, error) {
 	p, err := adminPrincipal(ctx)
 	if err != nil {
 		return 0, err
 	}
-	note, err = cleanText(note, minReasonRunes, maxReasonRunes, "note", "请写清重置原因，5 到 500 个字")
+	note, err = cleanText(note, minReasonRunes, maxReasonRunes, "note", reasonMsg)
 	if err != nil {
 		return 0, err
 	}
@@ -152,7 +153,7 @@ func (s *Service) AdminResetTraffic(ctx context.Context, subID uuid.UUID, note s
 	return freed, err
 }
 
-// AdminSetDeviceLimit 是后台改一份订阅的设备数覆盖：nil 沿用套餐版本，0 不限，最多 1000；写审计。
+// AdminSetDeviceLimit 是后台改一份订阅的设备数覆盖：nil 沿用套餐版本，0 不限，最多 1000；写审计（同值不写）。
 func (s *Service) AdminSetDeviceLimit(ctx context.Context, subID uuid.UUID, limit *int) error {
 	if _, err := adminPrincipal(ctx); err != nil {
 		return err
@@ -164,6 +165,9 @@ func (s *Service) AdminSetDeviceLimit(ctx context.Context, subID uuid.UUID, limi
 		m, err := s.lockForAdmin(ctx, subID)
 		if err != nil {
 			return err
+		}
+		if eqPtr(m.DeviceLimit, limit) {
+			return nil
 		}
 		ok, err := s.repo.UpdateSubscription(ctx, m.ID, m.Status, map[string]any{"device_limit": limit})
 		if err != nil {

@@ -6,6 +6,9 @@ import css from './Dash.module.css'
 import { Kpis } from './Kpis'
 import { greeting } from './model'
 import { Section } from './parts'
+import { QuickActions } from './QuickActions'
+import { Sales } from './Sales'
+import { SetupHint } from './SetupHint'
 import { SystemStatus } from './SystemStatus'
 import { Tasks } from './Tasks'
 import { TrafficRank } from './TrafficRank'
@@ -29,9 +32,12 @@ export default function Dash() {
         <span className={css.spacer} />
         {help && <PageHelpTip help={help} />}
       </div>
+      <SetupHint />
       <Tasks />
+      <QuickActions />
       <Kpis overview={overview} />
       <Trend />
+      <Sales />
       <Section id="dash-ops" title="节点与系统">
         <div className={css.two}>
           <TrafficRank nodes={nodeTraffic} nodesOnline={overview.data?.nodes} />

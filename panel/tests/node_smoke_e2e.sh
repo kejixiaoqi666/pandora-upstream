@@ -3,7 +3,7 @@
 #
 # 步骤概要：
 #   0  一次性库与环境变量守卫
-#   1  后台登录 + 重认证（RecentReauth 路由用新令牌）
+#   1  后台登录
 #   2  读 shadowsocks 协议 schema，取 cipher
 #   3  后台建池、服务器、节点（全走 API）
 #   4  各服务器签接入令牌，写入 0600 令牌文件（名 s1..sN，供 nodesim）
@@ -118,10 +118,6 @@ admin_auth() {
   [ "$HTTP_CODE" = 200 ] || fatal "admin login failed" "HTTP $HTTP_CODE"
   local tok
   tok=$(jget_body access_token) || fatal "admin login: no access_token"
-  api POST "$ADM/v1/auth/reauth" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
-    -d "{\"password\":\"$ADMIN_PASS\"}"
-  [ "$HTTP_CODE" = 200 ] || fatal "admin reauth failed" "HTTP $HTTP_CODE"
-  tok=$(jget_body access_token) || fatal "admin reauth: no access_token"
   AH="Authorization: Bearer $tok"
 }
 
@@ -200,9 +196,9 @@ USER_PASS='Smoke!E2e2026x'
 TAG_PREFIX="Smoke $RUN Line"
 
 #-------------------------------------------------------------------------------
-sec "1. 后台登录 + 重认证"
+sec "1. 后台登录"
 admin_auth
-ok "admin_auth（login + reauth）"
+ok "admin_auth（login）"
 
 #-------------------------------------------------------------------------------
 sec "2. 协议 schema（shadowsocks）"
@@ -252,7 +248,7 @@ for i in $(seq 1 "$SMOKE_SERVERS"); do
   disp="$TAG_PREFIX $i"
   api POST "$ADM/v1/nodes" -H "$AH" -H 'Content-Type: application/json' \
     -H "Idempotency-Key: smoke-node-$RUN-$i" \
-    -d "{\"name\":\"smoke-$RUN-n$i\",\"server_id\":\"$sid\",\"pool_id\":\"$POOL_ID\",\"node_type\":\"shadowsocks\",\"server_host\":\"$host\",\"server_port\":$port,\"traffic_rate\":1,\"display_name\":\"$disp\",\"protocol_config\":{\"cipher\":\"$CIPHER\"}}"
+    -d "{\"name\":\"smoke-$RUN-n$i\",\"server_id\":\"$sid\",\"pool_ids\":[\"$POOL_ID\"],\"node_type\":\"shadowsocks\",\"server_host\":\"$host\",\"server_port\":$port,\"traffic_rate\":1,\"display_name\":\"$disp\",\"protocol_config\":{\"cipher\":\"$CIPHER\"}}"
   [ "$HTTP_CODE" = 201 ] || fatal "create node $i" "HTTP $HTTP_CODE"
   nid=$(jget_body id) || fatal "node $i id"
   nrv=$(jget_body row_version) || fatal "node $i row_version"

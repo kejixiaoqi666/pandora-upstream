@@ -88,9 +88,8 @@ func newEngine(svc Service, admin bool, p *authn.Principal, kit route.Kit) *gin.
 	if kit.RequireAuth == nil {
 		pass := func(c *gin.Context) { c.Next() }
 		kit = route.Kit{
-			RequireAuth:  pass,
-			RecentReauth: pass,
-			Idempotency:  func(string) gin.HandlerFunc { return pass },
+			RequireAuth: pass,
+			Idempotency: func(string) gin.HandlerFunc { return pass },
 		}
 	}
 	h := New(svc)
@@ -358,9 +357,8 @@ func TestAnonymousRoutesRequireAuth(t *testing.T) {
 		c.Abort()
 	}
 	kit := route.Kit{
-		RequireAuth:  require401,
-		RecentReauth: func(c *gin.Context) { c.Next() },
-		Idempotency:  func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
+		RequireAuth: require401,
+		Idempotency: func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
 	}
 	f := &fakeSvc{}
 	adminE := newEngine(f, true, nil, kit)

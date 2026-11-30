@@ -40,13 +40,10 @@ func AddInterval(from time.Time, interval string, count int) time.Time {
 	}
 }
 
-// permanentHorizon 是判断「永久」的门槛：期末离开通超过 50 年就当作远期哨兵（AddInterval 的 one_time 加 100 年）。
-const permanentHorizon = 50
-
-// IsPermanent 判断期末是不是一次性套餐「永久」的远期哨兵（晚于现在 + 50 年；哨兵是开通时 + 100 年，
-// 留出的余量让判断与时钟无关）。订阅上不另存「永久」，显示与叠加都靠它判断。
-func IsPermanent(end time.Time) bool {
-	return end.After(time.Now().AddDate(permanentHorizon, 0, 0))
+// PermanentFor 报告这个价格买下的是不是永久：一次性价没有有效天数。永久订阅的期末落在 AddInterval 的远期哨兵（开通时 + 100 年），
+// 订阅上用 permanent 列另存这个事实（00139），不再靠「期末离现在超过 50 年」去猜。
+func PermanentFor(p PriceSnapshot) bool {
+	return p.Interval == "one_time" && (p.ValidityDays == nil || *p.ValidityDays <= 0)
 }
 
 // PeriodEndFor 是从 start 开一整期的期末：一次性价有天数时 start + N 天，没有天数（永久）时落远期哨兵；
@@ -58,11 +55,11 @@ func PeriodEndFor(start time.Time, p PriceSnapshot) time.Time {
 	return AddInterval(start, p.Interval, p.IntervalCount).Truncate(time.Microsecond)
 }
 
-// StackEnd 是一次性套餐叠加后的期末：原来已永久或新价永久 → 永久哨兵（从 now 起）；
-// 否则 max(原期末, now) + N 天。
-func StackEnd(oldEnd, now time.Time, p PriceSnapshot) time.Time {
-	if IsPermanent(oldEnd) || p.ValidityDays == nil || *p.ValidityDays <= 0 {
-		if IsPermanent(oldEnd) {
+// StackEnd 是一次性套餐叠加后的期末：原来已永久或新价永久 → 永久哨兵（原来已永久保持原期末，否则从 now 起）；
+// 否则 max(原期末, now) + N 天。叠加后是否永久见 StackPermanent。
+func StackEnd(oldEnd time.Time, oldPermanent bool, now time.Time, p PriceSnapshot) time.Time {
+	if oldPermanent || PermanentFor(p) {
+		if oldPermanent {
 			return oldEnd
 		}
 		return AddInterval(now, "one_time", 1).Truncate(time.Microsecond)
@@ -72,6 +69,11 @@ func StackEnd(oldEnd, now time.Time, p PriceSnapshot) time.Time {
 		base = now
 	}
 	return base.AddDate(0, 0, *p.ValidityDays).Truncate(time.Microsecond)
+}
+
+// StackPermanent 是叠加之后订阅是不是永久：原来已永久，或叠加的价格永久。
+func StackPermanent(oldPermanent bool, p PriceSnapshot) bool {
+	return oldPermanent || PermanentFor(p)
 }
 
 // CycleLength 是从 from 起一个计费周期的长度。

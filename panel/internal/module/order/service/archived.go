@@ -1,7 +1,7 @@
 package service
 
-// 套餐归档后才到账（用户 2026-10-16 定「给他推到余额里面」）：归档前下的新购、续费、叠加、换套餐单，归档时不取消；
-// 付款到了由 SettlePayment 按订单行套餐此刻的状态拒收（NotPayable archived_plan），payment 回滚保存点后调 CloseArchivedOrder：
+// 节点商品下架后才到账（用户 2026-10-16 定「给他推到余额里面」）：下架前下的节点购买单，下架时不取消；
+// 付款到了由 SettlePayment 按订单行商品此刻的状态拒收（NotPayable archived_plan），payment 回滚保存点后调 CloseArchivedOrder：
 // 不开通、不计佣、不记收入，订单关成 cancelled（cancel_reason = plan_archived），实付经挂账自动转入用户余额。
 
 import (
@@ -9,33 +9,27 @@ import (
 
 	"github.com/google/uuid"
 
-	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	"github.com/aegispanel/aegis/internal/module/order/model"
 	"github.com/aegispanel/aegis/internal/module/order/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// planOrder 报告订单是否买套餐（订单行带套餐）：新购、续费、叠加、换套餐。
+// planOrder 报告订单是否买商品（订单行带套餐或节点商品）：新购、续费、叠加、换套餐、节点购买。
 func planOrder(kind string) bool {
 	switch kind {
-	case KindNew, KindRenewal, KindStack, KindUpgrade:
+	case KindNew, KindRenewal, KindStack, KindUpgrade, KindNode:
 		return true
 	default:
 		return false
 	}
 }
 
-// planArchivedFor 读订单行套餐此刻是否已归档（catalog 的 PlanStatuses，一条只取状态的 SQL；不锁套餐行，与归档并发时以先提交的为准）。
-// 订单行没有套餐时回 false，由后面的检查处理。
-func (s *Service) planArchivedFor(ctx context.Context, it model.Item) (bool, error) {
-	if it.PlanID == nil {
+// productArchivedFor 读订单行的节点商品此刻是否已下架（套餐没有归档，只有节点商品有）。订单行不是节点商品时回 false。
+func (s *Service) productArchivedFor(ctx context.Context, it model.Item) (bool, error) {
+	if it.NodeProductID == nil {
 		return false, nil
 	}
-	statuses, err := s.catalog.PlanStatuses(ctx, []uuid.UUID{*it.PlanID})
-	if err != nil {
-		return false, err
-	}
-	return statuses[*it.PlanID] == catalogsvc.PlanArchived, nil
+	return s.catalog.NodeProductArchived(ctx, *it.NodeProductID)
 }
 
 // CloseArchivedOrder 实现 paymentsvc.Settler：SettlePayment 回 archived_plan 后，payment 在同一事务里调它关单并把钱转余额。

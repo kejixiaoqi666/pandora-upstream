@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -31,7 +33,9 @@ func adminNodeFromModel(n model.Node) AdminNode {
 		RowVersion:            n.RowVersion,
 		Name:                  n.Name,
 		ServerID:              n.ServerID,
-		PoolID:                n.PoolID,
+		AllowStandaloneSale:   n.AllowStandaloneSale,
+		RelayOnly:             n.RelayOnly,
+		PoolIDs:               nodePoolIDs(n.PoolIDs),
 		ServingStatus:         n.ServingStatus,
 		NodeType:              n.NodeType,
 		ServerHost:            n.ServerHost,
@@ -47,6 +51,7 @@ func adminNodeFromModel(n model.Node) AdminNode {
 		UpdatedAt:             n.UpdatedAt,
 		Tags:                  decodeNodeTags(n.Tags),
 		Traffic:               nodeTrafficFromModel(n),
+		SpeedLimitKbps:        n.SpeedLimitKbps,
 		RateSchedule:          decodeRateScheduleInputs(n.TrafficRateSchedule),
 	}
 }
@@ -88,6 +93,11 @@ func (s *Service) nodeAudit(ctx context.Context, action string, id uuid.UUID, da
 
 // CreateNode 新建一个草稿节点：协议必须配齐并通过校验；可以不绑服务器（暂不绑定），绑了服务器时要有端口，同机端口先到先得、检查服务器容量。
 func (s *Service) CreateNode(ctx context.Context, in NodeInput) (AdminNode, error) {
+	return s.createNode(ctx, in, nil)
+}
+
+// createNode 是 CreateNode 的实现；auditExtra 里的键并进「node.create」审计的 data（复制节点用它记来源）。
+func (s *Service) createNode(ctx context.Context, in NodeInput, auditExtra map[string]any) (AdminNode, error) {
 	name, err := nodeValidateName(in.Name)
 	if err != nil {
 		return AdminNode{}, err
@@ -114,6 +124,9 @@ func (s *Service) CreateNode(ctx context.Context, in NodeInput) (AdminNode, erro
 	if err := nodeCheckTrafficLimit(in.TrafficLimitBytes); err != nil {
 		return AdminNode{}, err
 	}
+	if err := nodeCheckSpeedLimit(in.SpeedLimitKbps); err != nil {
+		return AdminNode{}, err
+	}
 	if err := nodeCheckResetDay(in.TrafficResetDay); err != nil {
 		return AdminNode{}, err
 	}
@@ -137,18 +150,23 @@ func (s *Service) CreateNode(ctx context.Context, in NodeInput) (AdminNode, erro
 	var warnings []string
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		if in.ServerID != nil {
+			if err := s.checkProtoServable(in.ServerID, nodeType, raw); err != nil {
+				return err
+			}
 			srv, err := s.lockServerForNodes(ctx, *in.ServerID)
 			if err != nil {
 				return err
 			}
 			warnings, err = s.claimNodePort(ctx, srv, nodePortClaim{
 				ServerID: *in.ServerID, Port: in.ServerPort, L4: l4, Host: host, CheckReserved: true,
+				HopPorts: protocol.NodeHopPorts(nodeType, raw, in.ServerPort), CheckHop: true,
 			})
 			if err != nil {
 				return err
 			}
 		}
-		if err := s.nodeLockPool(ctx, in.PoolID); err != nil {
+		pools, err := s.nodeLockPools(ctx, in.PoolIDs)
+		if err != nil {
 			return err
 		}
 		now := s.now()
@@ -161,7 +179,6 @@ func (s *Service) CreateNode(ctx context.Context, in NodeInput) (AdminNode, erro
 		}
 		n := model.Node{
 			ServerID:              in.ServerID,
-			PoolID:                in.PoolID,
 			Name:                  name,
 			DisplayName:           display,
 			CountryCode:           country,
@@ -178,21 +195,30 @@ func (s *Service) CreateNode(ctx context.Context, in NodeInput) (AdminNode, erro
 			Tags:                  encodeNodeTags(tags),
 			TrafficLimitBytes:     in.TrafficLimitBytes,
 			TrafficResetDay:       in.TrafficResetDay,
+			SpeedLimitKbps:        in.SpeedLimitKbps,
 			TrafficRateSchedule:   encodeRateSchedule(sched),
 		}
 		if err := s.repo.InsertNode(ctx, &n); err != nil {
 			return nodeWriteErr(err, port, l4)
 		}
+		if err := s.repo.SetNodePools(ctx, n.ID, pools); err != nil {
+			return err
+		}
 		s.nodeChanged(ctx, realtime.OpInsert, n.ID)
 		id = n.ID
+		if err := s.ensureSelfCert(ctx, n.ID, nodeType, host, raw); err != nil {
+			return err
+		}
 		var serverID any
 		if in.ServerID != nil {
 			serverID = in.ServerID.String()
 		}
-		if err := s.nodeAudit(ctx, "node.create", id, map[string]any{
+		data := map[string]any{
 			"name": name, "server_id": serverID, "node_type": nodeType, "schema_version": version,
 			"tags": tags,
-		}); err != nil {
+		}
+		maps.Copy(data, auditExtra)
+		if err := s.nodeAudit(ctx, "node.create", id, data); err != nil {
 			return err
 		}
 		s.MarkConfigChanged(ctx)
@@ -248,6 +274,11 @@ func nodePatchPrecheck(in *NodePatch) error {
 			return err
 		}
 	}
+	if in.SpeedLimitKbps.Set {
+		if err := nodeCheckSpeedLimit(in.SpeedLimitKbps.Value); err != nil {
+			return err
+		}
+	}
 	if in.TrafficRateSchedule != nil {
 		// 预检里解析并写回按开始时刻排好序的输入；事务里 patchNodeTx 会再 Parse 一次落库。
 		sched, err := ParseRateSchedule(*in.TrafficRateSchedule)
@@ -298,6 +329,12 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 	if in.TrafficRate != nil {
 		next.TrafficRate = *in.TrafficRate
 	}
+	if in.AllowStandaloneSale != nil {
+		next.AllowStandaloneSale = *in.AllowStandaloneSale
+	}
+	if in.RelayOnly != nil {
+		next.RelayOnly = *in.RelayOnly
+	}
 
 	if in.Tags != nil {
 		next.Tags = encodeNodeTags(*in.Tags)
@@ -319,6 +356,9 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 			}
 		}
 	}
+	if in.SpeedLimitKbps.Set {
+		next.SpeedLimitKbps = in.SpeedLimitKbps.Value
+	}
 	if in.TrafficRateSchedule != nil {
 		sched, err := ParseRateSchedule(*in.TrafficRateSchedule)
 		if err != nil {
@@ -329,17 +369,17 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 
 	// 池
 	poolChanged := false
-	if in.PoolID.Set {
-		next.PoolID = in.PoolID.Value
-		if next.PoolID == nil && before.ServingStatus == NodeActive {
-			return nil, inventoryInvalid("pool_id", "在役节点必须属于一个节点池；不选池则不服务任何用户，先停用节点再移出")
+	nextPools := nodePoolIDs(before.PoolIDs)
+	if in.PoolIDs != nil {
+		if len(*in.PoolIDs) == 0 && before.ServingStatus == NodeActive {
+			return nil, inventoryInvalid("pool_ids", "在役节点必须属于至少一个权限组；不选则不服务任何用户，先停用节点再移出")
 		}
-		poolChanged = !nodeSameUUID(before.PoolID, next.PoolID)
-		if poolChanged {
-			if err := s.nodeLockPool(ctx, next.PoolID); err != nil {
-				return nil, err
-			}
+		pools, err := s.nodeLockPools(ctx, *in.PoolIDs)
+		if err != nil {
+			return nil, err
 		}
+		poolChanged = !nodeSamePools(before.PoolIDs, pools)
+		nextPools = pools
 	}
 
 	// 协议
@@ -386,6 +426,16 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 		protocolChanged = newType != oldType || host != nodeStr(before.ServerHost) ||
 			port != nodeInt(before.ServerPort) ||
 			version != before.ProtocolSchemaVersion || !nodeSameJSON(raw, stored)
+		if err := s.ensureSelfCert(ctx, id, newType, host, raw); err != nil {
+			return nil, err
+		}
+	}
+
+	// 换协议或改到要新能力的配置时服务器要支持（三协议的能力门；PATCH 不能绕过上线时的检查）
+	if needsNewFeatures(oldType, stored, newType, raw) {
+		if err := s.checkProtoServable(before.ServerID, newType, raw); err != nil {
+			return nil, err
+		}
 	}
 
 	// 同机端口门禁：锁序 节点行 → 服务器行
@@ -394,7 +444,9 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 		l4 = protocol.ListenL4(newType, raw)
 	}
 	portChanged := port != nodeInt(before.ServerPort)
-	if before.ServerID != nil && port > 0 && (portChanged || l4 != nodeStr(before.ListenL4)) {
+	hops := protocol.NodeHopPorts(newType, raw, port)
+	hopChanged := !slices.Equal(hops, protocol.NodeHopPorts(oldType, stored, nodeInt(before.ServerPort)))
+	if before.ServerID != nil && port > 0 && (portChanged || hopChanged || l4 != nodeStr(before.ListenL4)) {
 		srv, found, err := s.lockServerRow(ctx, *before.ServerID)
 		if err != nil {
 			return nil, err
@@ -404,6 +456,7 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 		}
 		warnings, err = s.claimNodePort(ctx, srv, nodePortClaim{
 			ServerID: *before.ServerID, Exclude: &id, Port: port, L4: l4, Host: host, CheckReserved: portChanged,
+			HopPorts: hops, CheckHop: hopChanged,
 		})
 		if err != nil {
 			return nil, err
@@ -438,17 +491,25 @@ func (s *Service) patchNodeTx(ctx context.Context, id uuid.UUID, in NodePatch) (
 		return warnings, nodeVersionConflict(before.RowVersion)
 	}
 	s.nodeChanged(ctx, realtime.OpUpdate, id)
-	var poolID any
-	if next.PoolID != nil {
-		poolID = next.PoolID.String()
+	if poolChanged {
+		if err := s.repo.SetNodePools(ctx, id, nextPools); err != nil {
+			return warnings, err
+		}
+	}
+	poolIDs := make([]string, len(nextPools))
+	for i, p := range nextPools {
+		poolIDs[i] = p.String()
 	}
 	if err := s.nodeAudit(ctx, "node.update", id, map[string]any{
-		"before_row_version": in.RowVersion, "name": next.Name, "pool_id": poolID,
+		"before_row_version": in.RowVersion, "name": next.Name, "pool_ids": poolIDs,
 		"schema_version": next.ProtocolSchemaVersion, "country_code": nodeStr(next.CountryCode),
+		"allow_standalone_sale": next.AllowStandaloneSale,
+		"relay_only":            next.RelayOnly,
 		"protocol_changed":      protocolChanged,
 		"tags":                  decodeNodeTags(next.Tags),
 		"traffic_limit_bytes":   next.TrafficLimitBytes,
 		"traffic_reset_day":     next.TrafficResetDay,
+		"speed_limit_kbps":      next.SpeedLimitKbps,
 		"rate_schedule_changed": in.TrafficRateSchedule != nil,
 		"traffic_exceeded":      next.TrafficExceededAt != nil,
 	}); err != nil {

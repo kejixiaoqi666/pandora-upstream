@@ -96,11 +96,11 @@ func decodePurchaseItem[T any](ctx context.Context, vals map[string]json.RawMess
 	}
 	var v T
 	if err := json.Unmarshal(raw, &v); err != nil {
-		plog.From(ctx).Warn("购买限制设置的值非法，按缺省值", zap.String("key", key))
+		plog.From(ctx).Warn("设置的值非法，按缺省值", zap.String("key", key))
 		return def
 	}
 	if !ok(v) {
-		plog.From(ctx).Warn("购买限制设置的值非法，按缺省值", zap.String("key", key))
+		plog.From(ctx).Warn("设置的值非法，按缺省值", zap.String("key", key))
 		return def
 	}
 	return v

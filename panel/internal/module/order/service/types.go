@@ -21,6 +21,10 @@ const (
 	KindStack = "stack"
 	// KindTrafficReset 是用户自己买的「流量重置」：付款后把目标订阅当期已用流量清零（xb-order #32）
 	KindTrafficReset = "traffic_reset"
+	// KindBoost 是用户买的「流量加油包」：付款后把订单行快照的流量加到目标订阅本期可用流量上，本期结束作废
+	KindBoost = "boost"
+	// KindNode 是独立节点购买（V-84 二期）：付款后把节点授权给买家，加进他自己的订阅线路；不挂订阅、不用优惠券
+	KindNode = "node"
 )
 
 // 订单状态：库里只写这五种。StatusPaid 只在结算事务内短暂出现（随后同一事务转 fulfilled）。
@@ -36,6 +40,15 @@ const (
 var FilterStatuses = []string{
 	StatusPending, StatusPaid, StatusFulfilled, StatusCancelled, StatusExpired,
 }
+
+// FilterKinds 是后台列表按类型筛选接受的订单种类（库里的 7 种）。
+var FilterKinds = []string{KindNew, KindRenewal, KindUpgrade, KindStack, KindTopup, KindTrafficReset, KindNode, KindBoost}
+
+// 订单列表的排序键：缺省按创建时间，也可按订单总额。
+const (
+	SortCreated = "created"
+	SortAmount  = "amount"
+)
 
 // 预留状态。
 const (
@@ -65,6 +78,7 @@ const (
 	ReasonUserCancelled  = "user_cancelled"
 	ReasonExpired        = "expired"
 	ReasonAccountDeleted = "account_deleted" // 后台注销账号时一并取消（CancelUserPending）
+	ReasonAdminCancelled = "admin_cancelled" // 后台取消、没填原因（原因选填，用户 2026-11-10 定）
 	ReasonPlanArchived   = "plan_archived"   // 套餐归档后才到账：不开通，钱转余额，订单关掉（CloseArchivedOrder）
 )
 
@@ -123,6 +137,8 @@ var (
 	ErrPaymentLapsed      = errs.Newf(errs.OrderLapsed, "这张订单已超过付款期限，请取消后重新下单")
 	ErrMarkPaidZero       = errs.Newf(errs.Conflict, "这张订单不需要支付")
 	ErrUnknownStatus      = errs.Newf(errs.BadRequest, "不支持的订单状态")
+	ErrUnknownKind        = errs.Newf(errs.BadRequest, "不支持的订单类型")
+	ErrUnknownSort        = errs.Newf(errs.BadRequest, "不支持的排序方式")
 	ErrPlanChangeSamePlan = errs.Newf(errs.Conflict, "与当前套餐相同，请使用续费或叠加")
 	// ErrResetNotSold 是这份订阅的套餐不卖流量重置（Plan.ResetPrice 为空）
 	ErrResetNotSold = errs.Newf(errs.Conflict, "这个套餐不提供流量重置")
@@ -206,6 +222,15 @@ type NewOrderInput struct {
 	Reply CreatedReply
 }
 
+// NodeOrderInput 是门户买独立节点（POST /v1/orders/node）。PriceID 是节点商品的价格档；不支持优惠码。
+// SubscriptionID 是节点放进哪一份（新买时用；为空取到期最晚的那份合格的）；续费沿用原来绑的那份，只有原来没绑时才用它。
+type NodeOrderInput struct {
+	PriceID        uuid.UUID
+	SubscriptionID *uuid.UUID
+	Checkout
+	Reply CreatedReply
+}
+
 // RenewalOrderInput 是门户续费（POST /v1/me/subscriptions/{id}/renew）。只许订阅套餐。
 type RenewalOrderInput struct {
 	SubscriptionID uuid.UUID
@@ -227,6 +252,14 @@ type StackOrderInput struct {
 // ResetOrderInput 是门户买流量重置（POST /v1/me/subscriptions/{id}/traffic-reset）。
 type ResetOrderInput struct {
 	SubscriptionID uuid.UUID
+	Checkout
+	Reply CreatedReply
+}
+
+// BoostOrderInput 是门户买流量加油包（POST /v1/me/subscriptions/{id}/boost）：BoostBytes 选哪一档（字节数）。
+type BoostOrderInput struct {
+	SubscriptionID uuid.UUID
+	BoostBytes     int64
 	Checkout
 	Reply CreatedReply
 }
@@ -271,8 +304,12 @@ type QuoteInput struct {
 	Action         string
 	SubscriptionID *uuid.UUID
 	PlanID         *uuid.UUID
-	CouponCode     string
-	NewCopy        bool
+	// NodeProductID 是 QuoteNode 要报价的独立节点商品
+	NodeProductID *uuid.UUID
+	// BoostBytes 是 QuoteBoost 只报哪一档（字节数）；空 = 每档一条
+	BoostBytes *int64
+	CouponCode string
+	NewCopy    bool
 }
 
 // 报价动作。
@@ -280,10 +317,14 @@ const (
 	QuoteNew   = "new"
 	QuoteRenew = "renew"
 	// QuoteStack 是一次性套餐叠加到这一份：一条（套餐唯一的在售价），期末按 subscription.StackEnd 算
-	QuoteStack  = "stack"
+	QuoteStack = "stack"
+	// QuoteNode 是买（或续）一个独立节点商品：商品每个在售价格档一条，期末从现在（续费从原授权到期日）起算
+	QuoteNode   = "node"
 	QuoteChange = "change"
 	// QuoteReset 是买流量重置：这份订阅不卖重置时 Quotes 为空
 	QuoteReset = "reset"
+	// QuoteBoost 是买流量加油包：每档一条，这份订阅不卖时 Quotes 为空
+	QuoteBoost = "boost"
 )
 
 // QuoteResult 是报价响应：Balance 是报价时的可用余额，MinPayment 是能在线付的最低额。
@@ -298,9 +339,13 @@ type QuoteResult struct {
 type Quote struct {
 	SubscriptionID *uuid.UUID
 	PlanID         *uuid.UUID
-	PriceID        *uuid.UUID
-	Interval       string
-	IntervalCount  int
+	// NodeProductID 只在独立节点报价上有值（此时 PriceID 是节点商品的价格档）
+	NodeProductID *uuid.UUID
+	PriceID       *uuid.UUID
+	Interval      string
+	IntervalCount int
+	// BoostBytes 只在流量加油包报价上有值：这一档买下的流量字节数
+	BoostBytes *int64
 	// ValidityDays 是一次性价的有效天数（nil = 永久，订阅价也为 nil）
 	ValidityDays *int
 	Subtotal     decimal.Decimal
@@ -310,8 +355,10 @@ type Quote struct {
 	CouponCode  *string
 	CouponError *string
 	// Credit 是换套餐时原套餐剩余价值（其余动作为 0）；CreditDetail 是「怎么算的」，只有换套餐时非 nil
-	Credit         decimal.Decimal
-	CreditDetail   *CreditDetail
+	Credit       decimal.Decimal
+	CreditDetail *CreditDetail
+	// ExtendDays 是迁入订阅估算抵扣超出新价的部分折成的延长天数（已含在 PeriodEnd 里），其余为 0
+	ExtendDays     int
 	Total          decimal.Decimal
 	Refund         decimal.Decimal
 	WithBalance    BalancePlan
@@ -417,6 +464,7 @@ type ItemRow struct {
 	PriceID       *uuid.UUID
 	PlanID        *uuid.UUID
 	PlanVersionID *uuid.UUID
+	NodeProductID *uuid.UUID
 	Name          string
 	PlanVersion   *int
 	Interval      *string
@@ -433,6 +481,9 @@ type ItemRow struct {
 // Q 匹配订单号（包含，不分大小写）或用户邮箱（包含）；From、To 按 created_at 左闭右开。
 type ListFilter struct {
 	Statuses []string
+	Kinds    []string // 只后台列表用：按订单种类筛选
+	Sort     string   // 只后台列表用：SortCreated（缺省）或 SortAmount
+	Asc      bool     // 升序；缺省降序
 	UserID   *uuid.UUID
 	Q        string
 	From     *time.Time
@@ -524,6 +575,8 @@ type PaidOrder struct {
 	Paid      decimal.Decimal
 	PaidAt    time.Time
 	PaymentID uuid.UUID
+	// Reseller 是分销商渠道订单（channel = reseller）：分销商永远不计邀请佣金（用户 11-24 定）。
+	Reseller bool
 }
 
 // PaidHook 是结算成功后的可选回调（commission 在第四波实现）。在结算事务里调用：返回错误整笔结算回滚。

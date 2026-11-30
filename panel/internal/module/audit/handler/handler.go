@@ -10,6 +10,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/pagination"
 	"github.com/aegispanel/aegis/internal/pkg/route"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
@@ -17,6 +18,7 @@ import (
 type Service interface {
 	List(ctx context.Context, f service.Filter, p service.Page) ([]service.Row, int64, error)
 	ExportCSV(ctx context.Context, f service.Filter, open func() io.Writer) error
+	Timeline(ctx context.Context, userID uuid.UUID, category string, p service.Page) ([]service.Row, int64, error)
 }
 
 // Handler 注册后台审计 HTTP 路由。
@@ -31,7 +33,8 @@ func (h *Handler) RegisterPublic(_ *gin.RouterGroup, _ route.Kit) {}
 // RegisterAdmin 挂后台 /v1/audit 路由。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/audit", k.RequireAuth, h.list)
-	v1.GET("/audit/export", k.RequireAuth, k.RecentReauth, h.export)
+	v1.GET("/audit/export", k.RequireAuth, h.export)
+	v1.GET("/users/:id/timeline", k.RequireAuth, h.timeline)
 }
 
 func (h *Handler) list(c *gin.Context) {

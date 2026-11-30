@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -195,27 +197,40 @@ func nodeValidateReason(raw string) (string, error) {
 	return v, nil
 }
 
-// nodeLockPool 以 FOR SHARE 锁住要划入的池：nil 通过；不存在或已停用回 422 pool_id。
-func (s *Service) nodeLockPool(ctx context.Context, poolID *uuid.UUID) error {
-	if poolID == nil {
-		return nil
+// nodeMaxPools 是一个节点最多属于的权限组数。
+const nodeMaxPools = 64
+
+// nodeLockPools 以 FOR SHARE 锁住要划入的池（按 id 升序加锁，避免并发互等）：去重排序后返回；空列表通过；
+// 超过 nodeMaxPools 个、重复以外的非法 id、不存在或已停用都回 422 pool_ids。
+func (s *Service) nodeLockPools(ctx context.Context, poolIDs []uuid.UUID) ([]uuid.UUID, error) {
+	ids := dedupeUUIDs(poolIDs)
+	if len(ids) == 0 {
+		return []uuid.UUID{}, nil
 	}
-	status, found, err := s.repo.LockPoolForNode(ctx, *poolID)
+	if len(ids) > nodeMaxPools {
+		return nil, inventoryInvalid("pool_ids", fmt.Sprintf("一个节点最多属于 %d 个权限组", nodeMaxPools))
+	}
+	locked, err := s.repo.LockAssignablePools(ctx, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !found || status == "disabled" {
-		return inventoryInvalid("pool_id", "节点池不存在或已停用")
+	if len(locked) != len(ids) {
+		return nil, inventoryInvalid("pool_ids", "包含不存在或已停用的权限组")
 	}
-	return nil
+	return ids, nil
 }
 
-// nodeSameUUID 报告两个可空 id 是否相同。
-func nodeSameUUID(a, b *uuid.UUID) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
+// nodeSamePools 报告两组权限组 id 是否相同（都按 id 升序、已去重）。
+func nodeSamePools(a, b []uuid.UUID) bool {
+	return slices.Equal(a, b)
+}
+
+// nodePoolIDs 把读出的归属转成永不为 nil 的切片。
+func nodePoolIDs(l []uuid.UUID) []uuid.UUID {
+	if len(l) == 0 {
+		return []uuid.UUID{}
 	}
-	return *a == *b
+	return slices.Clone(l)
 }
 
 // nodeOpt 把空串转成 nil。

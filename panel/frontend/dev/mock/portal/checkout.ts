@@ -31,6 +31,8 @@ interface MockIntent {
   provider: string
   method: string
   channelPaid?: boolean
+  /** 订单关闭后才查到的这笔款已转入余额（orders.ts 的查单），只记一次 */
+  lateRecorded?: boolean
 }
 const intents = new Map<string, MockIntent>()
 
@@ -305,9 +307,23 @@ export const checkout: MockModule = {
         amount: order.payable_amount + surcharge,
         surcharge,
         reused: existing !== undefined,
+        // 链上 USDT（Go epay onchain.go）：服务端替用户打开网关拿到的页内付款信息，omitempty；用户端现在只用 redirect_url（网关的收银台）
+        ...(channel.method.startsWith('usdt') ? { display: onChainDisplay(order.payable_amount + surcharge) } : {}),
       })
     },
   },
+}
+
+/** Go payDisplay 的形状：数量是字符串、别当浮点；地址是不可用的占位串，汇率按 7.2 粗算，只为形状 */
+function onChainDisplay(cents: number) {
+  return {
+    address: 'T' + 'X'.repeat(33),
+    amount: (cents / 100 / 7.2).toFixed(2),
+    token: 'USDT',
+    network: 'tron',
+    expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    expired: false,
+  }
 }
 
 /** 备注名经 NormalizeLabel；不合规回 422 fields.label */

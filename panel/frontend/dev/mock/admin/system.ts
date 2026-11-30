@@ -89,6 +89,11 @@ const telegramExtras = {
   start_message: '',
   admin_paid_notify: false,
   admin_ticket_notify: false,
+  admin_daily_report: false,
+  admin_topic_paid: 0,
+  admin_topic_ticket: 0,
+  admin_topic_alert: 0,
+  admin_topic_daily: 0,
   join_review_enabled: false,
   user_group_chat_id: null as number | null,
   discuss_link: '',
@@ -116,12 +121,20 @@ function settleAdminTelegram() {
 
 const extrasJson = () => ({ ...telegramExtras })
 
+const TOPIC_KEYS = ['admin_topic_paid', 'admin_topic_ticket', 'admin_topic_alert', 'admin_topic_daily'] as const
+type TopicKey = (typeof TOPIC_KEYS)[number]
+
 async function saveTelegramExtras(ctx: MockContext): Promise<MockResult> {
   const d = await decode(ctx, {
     sub_command_enabled: 'boolean',
     start_message: 'string',
     admin_paid_notify: 'boolean',
     admin_ticket_notify: 'boolean',
+    admin_daily_report: 'boolean',
+    admin_topic_paid: 'any',
+    admin_topic_ticket: 'any',
+    admin_topic_alert: 'any',
+    admin_topic_daily: 'any',
     join_review_enabled: 'boolean',
     user_group_chat_id: 'any',
     discuss_link: 'string',
@@ -142,7 +155,17 @@ async function saveTelegramExtras(ctx: MockContext): Promise<MockResult> {
   const join = typeof b.join_review_enabled === 'boolean' ? b.join_review_enabled : telegramExtras.join_review_enabled
   const mergedChat = userChat !== undefined ? userChat : telegramExtras.user_group_chat_id
   if (join && mergedChat === null) fields.user_group_chat_id = '开启入群审核前要填用户群 chat id'
+  // 话题 id 照 Go TelegramTopicMax：0 到 2^31-1，0 = 群主线
+  const topics: Partial<Record<TopicKey, number>> = {}
+  for (const k of TOPIC_KEYS) {
+    if (!(k in b)) continue
+    const v = b[k]
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 2 ** 31 - 1) topics[k] = v
+    else fields[k] = '话题 id 是正整数，留空发到群主线'
+  }
   if (Object.keys(fields).length) return invalid(fields)
+  Object.assign(telegramExtras, topics)
+  if (typeof b.admin_daily_report === 'boolean') telegramExtras.admin_daily_report = b.admin_daily_report
   if (typeof b.sub_command_enabled === 'boolean') telegramExtras.sub_command_enabled = b.sub_command_enabled
   if (b.start_message !== undefined) telegramExtras.start_message = start
   if (typeof b.admin_paid_notify === 'boolean') telegramExtras.admin_paid_notify = b.admin_paid_notify
@@ -405,7 +428,6 @@ export const system: MockModule = {
       ctx.send(200, { ok: true, to })
     },
     'POST /v1/settings/mail': async (ctx) => {
-      if (!ctx.requireReauth()) return
       reply(ctx, await saveMail(ctx))
     },
 
@@ -416,8 +438,22 @@ export const system: MockModule = {
       ctx.send(200, extrasJson())
     },
     'POST /v1/settings/telegram/extras': async (ctx) => {
-      if (!ctx.requireReauth()) return
       reply(ctx, await saveTelegramExtras(ctx))
+    },
+    // 管理员自己的订阅链接（账号菜单「我的订阅」）
+    'GET /v1/me/subscription-links': (ctx) => {
+      ctx.send(200, {
+        links: [
+          {
+            subscription_id: '0198a7c0-0000-7000-8000-00000000a001',
+            url: 'https://sub.example.test/0123456789ab/mock-admin-token',
+            fetch_count: 12,
+            last_fetched_at: new Date(Date.now() - 3_600_000).toISOString(),
+            distinct_sources_24h: 2,
+            expired: false,
+          },
+        ],
+      })
     },
     'GET /v1/me/telegram': (ctx) => {
       settleAdminTelegram()
@@ -432,7 +468,6 @@ export const system: MockModule = {
       })
     },
     'POST /v1/me/telegram/bind-code': (ctx) => {
-      if (!ctx.requireReauth()) return
       settleAdminTelegram()
       if (!telegram.enabled) return reply(ctx, failed('站点未启用 Telegram 通知'))
       if (adminTelegram.username !== null) return reply(ctx, err(409, 'conflict', '已经绑定过 Telegram 了'))
@@ -456,7 +491,6 @@ export const system: MockModule = {
       ctx.send(200, { sent: true })
     },
     'POST /v1/settings/telegram': async (ctx) => {
-      if (!ctx.requireReauth()) return
       reply(ctx, await saveTelegram(ctx))
     },
 
@@ -476,7 +510,6 @@ export const system: MockModule = {
       ctx.send(200, { preview_subject: render(str(b.subject)), preview_body: render(str(b.body)), unknown_variables: unknownVars(`${str(b.subject)}\n${str(b.body)}`, t.vars) })
     },
     'POST /v1/mail/templates/reset': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const d = await decode(ctx, { code: 'string', channel: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const def = DEFAULTS[`${str(d.body.code)}|${str(d.body.channel)}`]
@@ -486,7 +519,6 @@ export const system: MockModule = {
       ctx.send(200, { template: rowJson(t) })
     },
     'POST /v1/mail/templates/test': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const d = await decode(ctx, { code: 'string', channel: 'string', to: 'string', subject: 'string', body: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
@@ -505,7 +537,6 @@ export const system: MockModule = {
       ctx.send(200, { sent: true, subject })
     },
     'POST /v1/mail/templates': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const d = await decode(ctx, { code: 'string', channel: 'string', subject: 'string', body: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
@@ -526,11 +557,9 @@ export const system: MockModule = {
       ctx.send(200, { hooks: hooks.map(hookJson), events: EVENTS })
     },
     'POST /v1/plugin-hooks': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('plugin_hook_save', () => saveHook(ctx))
     },
     'DELETE /v1/plugin-hooks/:code': (ctx) => {
-      if (!ctx.requireReauth()) return
       const i = hooks.findIndex((h) => h.code === ctx.params.code)
       if (i < 0) return reply(ctx, err(404, 'not_found', '插件不存在'))
       hooks.splice(i, 1)
@@ -542,7 +571,6 @@ export const system: MockModule = {
       ctx.send(200, { deliveries: sorted.length ? sorted : null })
     },
     'POST /v1/plugin-hooks/:code/test': (ctx) => {
-      if (!ctx.requireReauth()) return
       const h = hooks.find((x) => x.code === ctx.params.code)
       if (!h) return reply(ctx, failed('发送失败：插件不存在'))
       if (h.endpoint_url.includes('fail') || h.endpoint_url.includes('crm.')) return reply(ctx, failed('对方返回 HTTP 503，不是 2xx'))

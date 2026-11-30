@@ -1,7 +1,7 @@
 package service
 
 // 后台开单预览：落点规则同 planPlacements，每一项按建单同样的规则先试一遍——
-// 目录（续一期 UseRenewal、叠加 UseStack、换套餐 UseChange 不看可见性，另开一份 UseNew 按这个用户看可见性）、未完结的续费、叠加或变更单——
+// 目录（管理员不受限：续一期、叠加、换套餐、另开一份都不看可见性、用户组与「允许新购」）、未完结的续费、叠加或变更单——
 // 开不了的项在 Unavailable 上写明建单会回的那句话，默认值不落在开不了的项上。
 // 折算基数、未完结单都按批读（候选最多 maxCandidates 份）。
 
@@ -76,7 +76,7 @@ func (s *Service) catalogRefusals(ctx context.Context, in ManualPreviewInput, op
 		case PlacementChange:
 			req.Use, req.Manual = catalogsvc.UseChange, true
 		default:
-			req.Use, req.Manual = catalogsvc.UseNew, false
+			req.Use, req.Manual = catalogsvc.UseNew, true
 		}
 		uses[op.Kind] = req
 	}
@@ -141,7 +141,7 @@ func (s *Service) ManualPreview(ctx context.Context, in ManualPreviewInput) (Man
 	if err != nil {
 		return ManualPreview{}, err
 	}
-	bases, err := s.loadBases(ctx, changeSrcs)
+	bases, err := s.loadChangeBases(ctx, changeSrcs)
 	if err != nil {
 		return ManualPreview{}, err
 	}
@@ -164,6 +164,9 @@ func (s *Service) ManualPreview(ctx context.Context, in ManualPreviewInput) (Man
 		if op.Kind == PlacementChange && op.SubscriptionID != nil {
 			b := bases[*op.SubscriptionID]
 			op.Credit, _ = prorationCredit(b, now)
+			if priced {
+				op.Credit = capEstimatedCredit(b, op.Credit, price.UnitAmount, decimal.Zero)
+			}
 			op.GiftDaysLost = giftedDaysLeft(b, now)
 		}
 		if priced {

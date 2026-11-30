@@ -328,7 +328,7 @@ func TestBotAdminReply(t *testing.T) {
 	if err := e.svc.HandleTelegramUpdate(e.ctx, "whsec", adminReplyBody(adminChatID, adminTGID, targetMsgID, "继续回复", false)); err != nil {
 		t.Fatal(err)
 	}
-	if txt := tgbLastSentText(t, tg); txt != "回复没有成功：工单已关闭" {
+	if txt := tgbLastSentText(t, tg); txt != "❌ 回复没有成功：工单已关闭" {
 		t.Fatalf("expected error message with reason, got %q", txt)
 	}
 

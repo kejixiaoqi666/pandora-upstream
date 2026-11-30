@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"embed"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/pressly/goose/v3"
@@ -66,4 +67,17 @@ func Status(ctx context.Context, db *sql.DB) ([]Version, error) {
 		})
 	}
 	return out, nil
+}
+
+// MaxVersion 返回本二进制内嵌的最大迁移号，不代表运行库已经执行到这里。
+func MaxVersion() int64 {
+	entries, _ := files.ReadDir(".")
+	var max int64
+	for _, e := range entries {
+		n, err := strconv.ParseInt(strings.SplitN(e.Name(), "_", 2)[0], 10, 64)
+		if err == nil && n > max {
+			max = n
+		}
+	}
+	return max
 }

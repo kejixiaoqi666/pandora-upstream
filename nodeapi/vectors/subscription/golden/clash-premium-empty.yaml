@@ -9,5 +9,35 @@ proxy-groups:
   - {name: 节点选择, type: select, proxies: [DIRECT]}
 
 rules:
+  - DOMAIN,downloads.claude.ai,节点选择
+  - DOMAIN-SUFFIX,anthropic.com,REJECT
+  - DOMAIN-SUFFIX,claude.ai,REJECT
+  - DOMAIN-SUFFIX,claude.com,REJECT
+  - DOMAIN-SUFFIX,claudeusercontent.com,REJECT
+  - DOMAIN-SUFFIX,clau.de,REJECT
+  - DOMAIN-SUFFIX,modelcontextprotocol.io,REJECT
+  - DOMAIN-SUFFIX,claudemcpclient.com,REJECT
+  - DOMAIN-SUFFIX,claudemcpcontent.com,REJECT
+  - DOMAIN,anthropic.auth0.com,REJECT
+  - DOMAIN,anthropic-com.ghost.io,REJECT
+  - DOMAIN,servd-anthropic-website.b-cdn.net,REJECT
+  - DOMAIN,anthropic.com.cdn.cloudflare.net,REJECT
+  - DOMAIN,cdn.usefathom.com,REJECT
+  - DOMAIN,cdn.growthbook.io,REJECT
+  - DOMAIN-SUFFIX,statsigapi.net,REJECT
+  - DOMAIN,browser-intake-us5-datadoghq.com,REJECT
+  - DOMAIN,http-intake.logs.us5.datadoghq.com,REJECT
+  - IP-CIDR,160.79.104.0/21,REJECT,no-resolve
+  - IP-CIDR6,2607:6bc0::/32,REJECT,no-resolve
+  - DOMAIN-SUFFIX,withpersona.com,REJECT
+  - DOMAIN-SUFFIX,frompersona.com,REJECT
+  - DOMAIN,maps.googleapis.com,REJECT
+  - DOMAIN-KEYWORD,antigravity,REJECT
+  - DOMAIN,cloudcode-pa.googleapis.com,REJECT
+  - DOMAIN,daily-cloudcode-pa.googleapis.com,REJECT
+  - DOMAIN,aicode.googleapis.com,REJECT
+  - DOMAIN,cloudaicompanion.googleapis.com,REJECT
+  - DOMAIN,daily-cloudcode-pa.sandbox.googleapis.com,REJECT
+  - DOMAIN,autopush-cloudcode-pa.sandbox.googleapis.com,REJECT
   - GEOIP,CN,DIRECT
   - MATCH,节点选择

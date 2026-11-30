@@ -13,8 +13,11 @@ globs:
 - 后台权限只分有和没有：在管理员名单里且账号 active 就能做全部后台操作，没有角色和权限码（用户 2026-10-12 定）。
 
 ## 账号枚举防护（IAM-006）
-- 注册、登录、找回密码三个入口，账号存不存在对外的状态码、正文和耗时都一样：邮箱不存在时 `dummyVerify` 付一次真实校验的代价；找回密码第 1 步对不存在、非 active、管理员的邮箱回同样的响应，但不写码不发信。
-- 口令错、用户不存在、登后台的不是管理员，auth 一律回同一个 `errInvalidCredentials`。管理员登门户回中性的 `ErrStaffPortalLogin`，不带后台路径。
+- 注册、登录、找回密码、邮件链接登录四个入口，账号存不存在对外的状态码、正文和耗时都一样（用户 11-30 定恢复统一提示，朋友版曾改成如实回「该邮箱未注册」「密码错误」「该邮箱已注册」）：
+  - 登录（`Authenticate`）的每条失败路径都各付一次 Argon2id 和一次 bcrypt：不存在、没有口令、Argon2id 口令错再比一次固定 cost 10 的哑 bcrypt（`dummyBcrypt`）；迁入账号 bcrypt 口令错再跑一次 `dummyVerify`。少一份，迁入账号（bcrypt 失败约 71ms）与不存在的邮箱（约 32ms）就能按耗时分开。守卫 `legacy_password_pg_test.go` 的 `TestAuthenticateFailurePathsPayBothHashes`（经包级变量 `argonDerive` / `bcryptCompare` 按调用次数断言，不写耗时断言）。
+  - 找回密码、邮件链接第 1 步对不存在、非 active、管理员的邮箱回同样的 200，但不写码不发信。
+  - 注册第 1 步对已注册的邮箱照常给令牌、不发码；第 2 步撞上已有账号（含并发撞唯一约束）回 `ErrRegistrationExpired`「注册已过期」，不回「邮箱已注册」。
+- 口令错、用户不存在、登后台的不是管理员、管理账号登用户端，auth 一律回同一个 401 `errInvalidCredentials`「邮箱或密码不正确」，都计失败次数；管理账号登用户端另在审计里记 `staff_portal_blocked`（审计值不改，用户 11-30 定）。
 - 停用 / 封禁账号**口令对时**回 403 `errAccountDisabled`「账号已停用」（用户 10-21 定）：门户一律这样回；后台只对管理员名单里的人这样回，其余同口令错。前提是 identity 只在 `verifyPHC` 通过之后才回 `ErrAccountInactive`，不许把状态判断提前（否则不知道口令的人也能探出停用状态）；口令对也计一次登录失败（第 11 次 429），不建会话。快捷登录第 2 步遇停用账号同样回它；邮件链接第 2 步先比凭据纪元、停用会推进纪元，所以停用前签发的链接通常回「登录链接无效或已过期」，只有状态已改、纪元还没推进的竞态才回「账号已停用」。已知代价：拿到停用管理员正确口令的人，在后台入口从 403 / 401 能看出它是不是管理员（账号活跃时正确口令本来就看得出，增量很小），不当成泄漏处理。守卫：auth 的 `TestLoginDisabledPublic`、`TestLoginDisabledCountsAsFailure`、`TestLoginDisabledAdminAudience`、`TestQuickLoginDisabledAccount`，identity `flows_pg_test.go` 断言停用账号口令错仍是 `ErrInvalidCredentials`。
 - 找回密码第 2 步一切「对不上」（没有码、过期、次数用完、账号不可用）统一回 `errCodeInvalid`。
 
@@ -22,6 +25,8 @@ globs:
 - Argon2id 走 `passwordHasher` 的两道并发闸（public、admin 各一），排不上回 503；一律在事务外算好再开事务（`panel/internal/module/identity/service/password.go`）。参数内嵌在 PHC 串里，调强后随登录静默重算。
 - 口令策略只有长度与「同时含字母和数字」，不加大写、符号组合规则。管理员（`StaffGuard.IsStaff`）至少 12 位：看账号不看入口，从门户改密也一样（`validatePassword`）。
 - 改密：15 分钟错 5 次后一律 429；成功后门户保留当前会话、吊销其余，后台连当前会话一起吊销（`ChangePassword`）。
+- 开启两步验证（`EnableTwoFactor`）在同一事务里吊销本人其余会话、保留当前会话（协调线程 11-30 定，与用户端改密同口径）：开启前被人拿到的会话不能长期绕开第二步。守卫 `two_factor_pg_test.go` 的 `TestPGTwoFactorEnableAndVerify`。
+- 两步验证登录的待验证凭证（auth `store_two_factor.go`）：`tf:` 凭证 5 分钟，`tfa:` 次数用 `ratelimit.Counter`，一张凭证 5 次；作废凭证只删 `tf:`，`tfa:` 按 TTL 自然过期。不要在作废时连 `tfa:` 一起删：已读过凭证的并发请求会在新键上从 1 重数、越过 5 次。守卫 auth `TestSecondFactorAttemptsHoldUnderConcurrency`。
 
 ## 会话（Redis）
 - refresh cookie 是 `<sid>.<代数>.<随机串>`，第 g 代的随机串 = `refreshSecret`：`HMAC(InfoHMACRefresh, sid ‖ 0 ‖ rt_seed ‖ 0 ‖ g)`，`rt_seed` 是会话建立时的随机种子（存 Redis），登录是第 0 代；Redis 存种子明文与当前、上一代的哈希。不要去掉种子：sid 不保密（审计、会话列表），没有种子时只泄漏主密钥就能算出任意会话的第 0 代。读出会话后先 `refreshAuthentic` 核真伪：假值只回 401、不吊销。Logout 凭本会话任一代真值都吊销。轮换用 Lua 原子 CAS 换成第 g+1 代；`refreshGrace` 内拿上一代来不改状态，发 access 并把当前那一枚原样再发一遍（轮换响应丢了、前端超时放弃的旧请求晚到，都不会把别人手里那枚换掉）；超出宽限再用上一代、或拿出更早的任一代（被人连换了几次），都是重放，整条会话吊销并写 `session.refresh_reuse` 审计（`refreshReused`）。不要改成「宽限内发一枚新的随机值」或「对不上的真值只回 401」：前者让偷到上一枚的人把合法用户那枚挤出记录，后者让偷到当前那枚的人连换两次就把合法用户静默踢掉。守卫：`session_test.go` 的 `TestRefreshLostResponseRecovers`、`TestRefreshGraceThenRotateStillDetectsReuse`、`TestRefreshLateGraceDoesNotDisturbCurrent`、`TestRefreshDoubleRotateDetectsReuse`、`TestRefreshRandomSecretDoesNotRevoke`，`session_refresh_test.go` 的 `TestRefreshSeedBindsValue`、`TestRefreshOtherSessionValueDoesNotRevoke`、`TestLogoutWithOlderGenerationRevokes`、`TestRefreshEmptySeedNeverAuthentic`。
@@ -69,5 +74,6 @@ globs:
 
 - 访问明细 `AccessLog`：按账号筛选时给 audit 传 `TargetActions: [auditsvc.ActionLoginFailed]`，冲着这个账号的匿名登录失败也列出；匿名登录失败的被试账号由 `accessTarget` 取（操作者为空、动作 `user.login_failed`、对象 user），放进 `TargetUserID` / `TargetUserEmail`，与操作人邮箱同一次 `Emails` 查完；别的匿名事件（如 `session.refresh_reuse`）不挂到人身上。登录失败的动作代号只有 audit service 的 `ActionLoginFailed` 一份（auth 写、identity 读都用它）。访问分类 login 含 `user.login`（及 `user.login_failed`）、`auth.quick_login`、`auth.mail_link_login`（`accessCategoryRules`，假后端 `CATEGORY_RULES` 同步），「看登录记录」才不漏快捷登录与邮件链接登录。守卫 `ops_access_test.go` 的 `TestAccessTarget`、`ops_risk_pg_test.go` 的 `TestPGAccessLog`。
 - 用户画像 `UserProfile`：每个 IP 读时 `locate` 出归属地与网络类型；近 90 天与别的账号共用（`Accounts > 1`）时按 `clusterRisk` 给 `Risk`（与风控聚类同一条规则），顶层 `Risk` 取最高一档（`higherRisk`）。`users.risk_level` 列从没有代码写，10-21 迁移 00067 删列。
+- 访问日志导出 `ExportAccessLog` 写 `security.access_exported`：按 IP 筛时 `data.filter` 只记 `masked` 与 `ip_hash`（同 `TraceReveal`），不记明文 IP。守卫 `ops_access_export_pg_test.go`。
 - 读访问明细、聚类列表、画像**不记** `security.source_ip_viewed`（用户 10-21 定：访问日志 5 秒轮询会把审计刷满；代价是事后查不到谁翻看过用户 IP）。只有溯源总览「显示」明文 IP 记（见上一节 `TraceReveal`）。守卫 `ops_risk_pg_test.go` 断言读画像后计数为 0。
 - 给用户端看的邮箱打码只有 `MaskEmail`（`invite.go`）一套：邀请记录与 commission 的佣金来源（`From`）都经它；已注销账号的占位邮箱（`DeletedEmail`，`reservedEmail` 判）写「已注销的账号」（`DeletedAccountLabel`），用户端不露占位邮箱、也不给别人的短 id（后台另写「已注销 #短id」）。notify 的管理员群组提醒与 report 的流量排行各有自己的后台打码，不给用户看。

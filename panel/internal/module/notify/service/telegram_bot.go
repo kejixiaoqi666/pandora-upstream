@@ -17,15 +17,20 @@ import (
 
 // 回复文案。
 const (
-	tgDefaultStart  = "请发送面板上显示的 8 位绑定码。" // /start 没配欢迎文案时（与现在的文案一致）
-	tgNotBound      = "还没有绑定账号：请在门户「账号」页获取 8 位绑定码，发给我即可绑定。"
-	tgSubDisabled   = "这个命令没有开启。"
-	tgNoLiveSub     = "你还没有生效中的订阅。"
-	tgUnbound       = "已解除绑定，以后不会再在这里收到通知。"
-	tgTryLater      = "暂时没办法处理，请稍后再试。"
-	tgTicketReplied = "已回复工单。"
-	tgSubHeader     = "你的订阅链接（相当于账号密码，请勿转发给他人）："
-	tgInactive      = "账号已停用，暂时不能使用这个命令。"
+	// 会话规范：每条回复以一个表意图标开头，一件事一句话；多行时按「图标 标签：值」逐行列出，块之间空一行
+	tgDefaultStart  = "👋 你好！请发送面板上显示的 8 位绑定码。" // /start 没配欢迎文案时
+	tgNotBound      = "🔑 还没有绑定账号\n\n请在用户端「账号」页获取 8 位绑定码，发给我即可绑定。"
+	tgSubDisabled   = "🚫 这个命令没有开启。"
+	tgNoLiveSub     = "📭 你还没有生效中的订阅。"
+	tgUnbound       = "🔓 已解除绑定，以后不会再在这里收到通知。"
+	tgTryLater      = "⏳ 暂时没办法处理，请稍后再试。"
+	tgTicketReplied = "✅ 已回复工单。"
+	tgSubHeader     = "🔗 你的订阅链接\n⚠️ 相当于账号密码，请勿转发给他人："
+	tgInactive      = "⛔ 账号已停用，暂时不能使用这个命令。"
+	tgTestMessage   = "✅ 配置测试\n\n收到这条消息说明面板的 Telegram 通知已经通了。"
+	tgBindInvalid   = "❌ 绑定码无效或已过期，请回到面板重新获取。"
+	tgBindConflict  = "⚠️ 这个 Telegram 账号已经绑定了其它用户，或你的账号已经绑定过了。"
+	tgBindOK        = "🎉 绑定成功，以后会在这里收到通知。"
 )
 
 // tgAdminReplyEvent 是 TG 回复工单去重键（tg-admin-reply:<chat_id>:<message_id>）在 notification_events 里的标签。
@@ -61,13 +66,13 @@ func startText(ex settingssvc.TelegramExtras) string {
 // helpText 是认不得的命令的回复：列出可用命令（/traffic、/unbind，开了 /sub 时加上），并提示可以直接发绑定码。
 func helpText(ex settingssvc.TelegramExtras) string {
 	var sb strings.Builder
-	sb.WriteString("可用命令：\n")
-	sb.WriteString("/traffic - 查看订阅与用量\n")
+	sb.WriteString("🤖 可用命令\n\n")
+	sb.WriteString("📊 /traffic - 查看订阅与用量\n")
 	if ex.SubCommand {
-		sb.WriteString("/sub - 获取订阅链接\n")
+		sb.WriteString("🔗 /sub - 获取订阅链接\n")
 	}
-	sb.WriteString("/unbind - 解除绑定\n\n")
-	sb.WriteString("也可以直接向我发送 8 位绑定码绑定账号。")
+	sb.WriteString("🔓 /unbind - 解除绑定\n\n")
+	sb.WriteString("🔑 也可以直接向我发送 8 位绑定码绑定账号。")
 	return sb.String()
 }
 
@@ -87,7 +92,7 @@ func formatTrafficReply(subs []subsvc.Summary, loc *time.Location) string {
 	for _, sub := range subs {
 		var lines []string
 
-		title := "「" + sub.PlanName + "」"
+		title := "📦 「" + sub.PlanName + "」"
 		if sub.Label != nil && strings.TrimSpace(*sub.Label) != "" {
 			title += " · " + strings.TrimSpace(*sub.Label)
 		}
@@ -97,7 +102,7 @@ func formatTrafficReply(subs []subsvc.Summary, loc *time.Location) string {
 		for _, q := range sub.Quotas {
 			if q.Metric == subsvc.MetricTraffic {
 				if q.Limit == nil {
-					lines = append(lines, "流量：已用 "+humanBytes(q.Consumed)+"（不限量）")
+					lines = append(lines, "📊 流量：已用 "+humanBytes(q.Consumed)+"（不限量）")
 				} else {
 					// 剩余 = 上限 + 本期赠送 − 已用（库里的生成列），总量按已用 + 剩余算才含赠送
 					total, rem := *q.Limit, *q.Limit-q.Consumed
@@ -108,13 +113,13 @@ func formatTrafficReply(subs []subsvc.Summary, loc *time.Location) string {
 					if rem < 0 {
 						rem = 0
 					}
-					lines = append(lines, "流量：已用 "+humanBytes(q.Consumed)+" / 共 "+humanBytes(total)+"，剩余 "+humanBytes(rem))
+					lines = append(lines, "📊 流量：已用 "+humanBytes(q.Consumed)+" / 共 "+humanBytes(total)+"，剩余 "+humanBytes(rem))
 				}
 				break
 			}
 		}
 
-		lines = append(lines, "到期："+paidExpiry(sub.PeriodEnd, loc))
+		lines = append(lines, "⏰ 到期："+paidExpiry(sub.PeriodEnd, sub.Permanent, loc))
 		blocks = append(blocks, strings.Join(lines, "\n"))
 	}
 	return strings.Join(blocks, "\n\n")
@@ -391,7 +396,7 @@ func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram
 	}
 	if err == nil {
 		if cfg.BotToken != "" {
-			if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, tgTicketReplied); sendErr != nil {
+			if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, msg.MessageThreadID, tgTicketReplied); sendErr != nil {
 				plog.From(ctx).Warn("notify: 回复工单确认消息失败", zap.Error(sendErr))
 			}
 		}
@@ -401,14 +406,14 @@ func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram
 	e := errs.As(err)
 	var replyText string
 	if e != nil && e.Code != errs.Internal {
-		replyText = "回复没有成功：" + e.Message
+		replyText = "❌ 回复没有成功：" + e.Message
 	} else {
 		plog.From(ctx).Warn("notify: 以管理员身份回复工单失败", zap.Error(err))
-		replyText = "回复没有成功，请到后台重试。"
+		replyText = "❌ 回复没有成功，请到后台重试。"
 	}
 
 	if cfg.BotToken != "" {
-		if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, replyText); sendErr != nil {
+		if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, msg.MessageThreadID, replyText); sendErr != nil {
 			plog.From(ctx).Warn("notify: 回复工单错误提示失败", zap.Error(sendErr))
 		}
 	}

@@ -27,6 +27,11 @@ type fakeSvc struct {
 	lastListP   service.Page
 	lastExportF service.Filter
 
+	lastTimelineUser     uuid.UUID
+	lastTimelineCategory string
+	lastTimelinePage     service.Page
+	timelineErr          error
+
 	listRows  []service.Row
 	listTotal int64
 
@@ -40,6 +45,11 @@ func (f *fakeSvc) List(ctx context.Context, filter service.Filter, page service.
 	return f.listRows, f.listTotal, nil
 }
 
+func (f *fakeSvc) Timeline(ctx context.Context, userID uuid.UUID, category string, page service.Page) ([]service.Row, int64, error) {
+	f.lastTimelineUser, f.lastTimelineCategory, f.lastTimelinePage = userID, category, page
+	return f.listRows, f.listTotal, f.timelineErr
+}
+
 func (f *fakeSvc) ExportCSV(ctx context.Context, filter service.Filter, open func() io.Writer) error {
 	f.lastExportF = filter
 	if f.exportBeforeOpen != nil {
@@ -50,7 +60,7 @@ func (f *fakeSvc) ExportCSV(ctx context.Context, filter service.Filter, open fun
 	return err
 }
 
-// kitTrace 按顺序记录挂上的路由级中间件（auth = RequireAuth，reauth = RecentReauth）。
+// kitTrace 按顺序记录挂上的路由级中间件（auth = RequireAuth）。
 type kitTrace struct {
 	steps []string
 }
@@ -64,10 +74,6 @@ func newTestRouter(svc Service) (*gin.Engine, *kitTrace) {
 	kit := route.Kit{
 		RequireAuth: func(c *gin.Context) {
 			tr.steps = append(tr.steps, "auth")
-			c.Next()
-		},
-		RecentReauth: func(c *gin.Context) {
-			tr.steps = append(tr.steps, "reauth")
 			c.Next()
 		},
 		Idempotency: func(scope string) gin.HandlerFunc {
@@ -105,7 +111,7 @@ func getExport(t *testing.T, e *gin.Engine, path string) (*httptest.ResponseReco
 }
 
 var wantEventKeys = []string{
-	"id", "occurred_at", "actor_kind", "actor_email", "action", "resource_type", "resource_id",
+	"id", "request_id", "occurred_at", "actor_kind", "actor_email", "action", "resource_type", "resource_id",
 	"api_domain", "outcome", "reason", "resource_label", "auth_context", "source_ip", "data",
 }
 
@@ -285,7 +291,7 @@ func TestExportAuditHeadersAndFilter(t *testing.T) {
 	if fake.lastExportF.To == nil || !fake.lastExportF.To.Equal(wantTo) {
 		t.Fatalf("To %v want %v", fake.lastExportF.To, wantTo)
 	}
-	if strings.Join(tr.steps, ",") != "auth,reauth" {
+	if strings.Join(tr.steps, ",") != "auth" {
 		t.Fatalf("中间件顺序 %v", tr.steps)
 	}
 }

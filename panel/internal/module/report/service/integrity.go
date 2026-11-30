@@ -10,7 +10,8 @@ package service
 // 告警规则（每项单独一个短事务：锁行 → 决定 → 发告警 → 写行，告警的去重键与投递随同一事务提交）：
 //   - 违例数 > 0 且大于这一段上次告警时的数（alerted_count）就发一条：从 0 变成非 0 发，变多再发，数不变或变少不发；
 //   - 回到 0 不发，清掉 failing_since 与 alerted_count，下次再出现是新的一段；
-//   - 没配管理员群组（notify 回 false）不发、也不记 alerted_count，配好后下一轮照发。
+//   - 没配管理员群组（notify 回 false）不发、也不记 alerted_count，配好后下一轮照发；
+//   - 管理员「已确认」的项（integrity_ack.go）：结果没超出确认时的范围就不发、确认留着；超出或回到 0 清掉确认，按上面的规则走。
 // 某项检查失败（超时、库错）只记日志并跳过这一项（表里保留上一次的结果），其余照跑，最后把错误合起来返回。
 
 import (
@@ -20,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,6 +45,10 @@ const (
 	CheckSubscriptionExpire    = "subscription_expire_overdue"
 	CheckSubscriptionClose     = "subscription_close_overdue"
 	CheckGiftcardRedemptions   = "giftcard_redemption_mismatch"
+	CheckSubscriptionNoNode    = "subscription_no_serving_node"
+	CheckPlanNameTraffic       = "plan_name_traffic_mismatch"
+	CheckNodeRetiredRuntime    = "node_retired_runtime"
+	CheckServerOfflineLong     = "server_offline_long"
 )
 
 // IntegrityWindow 是两项跨模块检查（收款、佣金条目 → 订单）回看的时长：只核对这段时间里新产生的记录，
@@ -98,7 +104,51 @@ func (s *Service) integrityChecks() []integrityCheck {
 		{CheckSubscriptionClose, "过期订阅没关续费窗口", func(ctx context.Context, now time.Time) (integrity.Result, error) {
 			return d.Subscriptions.CheckCloseOverdue(ctx, now)
 		}},
+		{CheckNodeRetiredRuntime, "已退役节点还有运行状态", func(ctx context.Context, _ time.Time) (integrity.Result, error) {
+			return d.Nodes.CheckRetiredRuntime(ctx)
+		}},
+		{CheckServerOfflineLong, "服务器长时间离线", func(ctx context.Context, now time.Time) (integrity.Result, error) {
+			return d.Nodes.CheckLongOfflineServers(ctx, now)
+		}},
+		{CheckSubscriptionNoNode, "有效订阅的线路里没有可服务节点", s.subscriptionsWithoutNodes},
+		{CheckPlanNameTraffic, "套餐名里的流量与额度不符", func(ctx context.Context, _ time.Time) (integrity.Result, error) {
+			return d.Plans.CheckPlanNameTraffic(ctx)
+		}},
 	}
+}
+
+// subscriptionsWithoutNodes 是「有效订阅的线路里没有可服务节点」：subscription 按套餐给出此刻有效的订阅（不含管理员），
+// node 给出每个套餐绑定线路里的可服务节点数（DeliverableNodeCond，与套餐列表同口径），为 0 的套餐下的订阅都算违例。
+// 按套餐与池算，不看池的用户组限定与单独授权的节点。样例是订阅 id（新的在前）。
+func (s *Service) subscriptionsWithoutNodes(ctx context.Context, now time.Time) (integrity.Result, error) {
+	live, err := s.deps.Subscriptions.LiveSubscriptionsByPlan(ctx, now)
+	if err != nil {
+		return integrity.Result{}, err
+	}
+	out := integrity.Result{Sample: []string{}}
+	if len(live) == 0 {
+		return out, nil
+	}
+	planIDs := make([]uuid.UUID, len(live))
+	for i, p := range live {
+		planIDs[i] = p.PlanID
+	}
+	counts, err := s.deps.Nodes.ServingNodeCounts(ctx, planIDs)
+	if err != nil {
+		return integrity.Result{}, err
+	}
+	var sample []string
+	for _, p := range live {
+		if counts[p.PlanID] > 0 {
+			continue
+		}
+		out.Count += p.Count
+		sample = append(sample, p.Sample...)
+	}
+	// 订阅 id 是 uuidv7，文本序即时间序：倒序取新的在前
+	slices.SortFunc(sample, func(a, b string) int { return strings.Compare(b, a) })
+	out.Sample = append(out.Sample, sample[:min(len(sample), integrity.SampleLimit)]...)
+	return out, nil
 }
 
 // unsettledRefs 把「挂在订单上的记录」交给 order 核对：订单不是 paid / fulfilled 的那些记录算违例，样例是记录 id（新的在前）。
@@ -191,7 +241,12 @@ func (s *Service) recordIntegrity(ctx context.Context, c integrityCheck, res int
 		}
 		next.FailingSince = &since
 		next.AlertedCount = alerted
-		if res.Count > alerted {
+		// 已确认且没超出确认时的范围：确认留着、不告警；超出就不再带过去（清掉确认）
+		covered := found && ackCovers(prev, res.Count, sample)
+		if covered {
+			next.AckedCount, next.AckedSample, next.AckedAt = prev.AckedCount, prev.AckedSample, prev.AckedAt
+		}
+		if res.Count > alerted && !covered {
 			sent, err := s.deps.Notices.NotifyAdminsIntegrity(ctx, notifysvc.IntegrityAlert{
 				Code: c.Code, Name: c.Name, Count: res.Count, Since: since,
 			})
@@ -208,9 +263,11 @@ func (s *Service) recordIntegrity(ctx context.Context, c integrityCheck, res int
 
 // IntegrityItem 是后台总览待办里的一项巡检结果。
 type IntegrityItem struct {
-	Code      string
-	Count     int64
-	CheckedAt time.Time
+	Code         string
+	Count        int64
+	CheckedAt    time.Time
+	FailingSince *time.Time // 这一段违例从哪次巡检开始；Count 为 0 时为空
+	AckedAt      *time.Time // 管理员确认的时刻；没确认（或确认已因超出范围被巡检清掉）时为空
 }
 
 // integrityItems 读表里的巡检结果，只给现在还登记着的检查、按 integrityChecks 的顺序；没跑过的检查不给。
@@ -226,7 +283,7 @@ func (s *Service) integrityItems(ctx context.Context) ([]IntegrityItem, error) {
 	out := make([]IntegrityItem, 0, len(rows))
 	for _, c := range s.integrityChecks() {
 		if r, ok := byCode[c.Code]; ok {
-			out = append(out, IntegrityItem{Code: r.Code, Count: r.Count, CheckedAt: r.CheckedAt})
+			out = append(out, IntegrityItem{Code: r.Code, Count: r.Count, CheckedAt: r.CheckedAt, FailingSince: r.FailingSince, AckedAt: r.AckedAt})
 		}
 	}
 	return out, nil

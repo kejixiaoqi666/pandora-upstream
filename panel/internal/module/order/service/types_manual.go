@@ -89,6 +89,8 @@ type Placement struct {
 	PlanName  string
 	State     subsvc.State
 	PeriodEnd *time.Time
+	// Permanent 是这份订阅是不是永久（叠加落点算期末用）
+	Permanent bool
 	// NewPeriodEnd 落地之后的到期日（价格档未知时按套餐第一个在售价格，都没有按一个月）
 	NewPeriodEnd *time.Time
 	// Credit、GiftDaysLost 只用在 change 上：原套餐没用完的部分、不保留的赠送整天数
