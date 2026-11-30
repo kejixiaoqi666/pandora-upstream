@@ -1,3 +1,4 @@
+// pdnd 的 ACME 配置：证书自动申请与续期的参数解析与校验。
 package main
 
 import (
