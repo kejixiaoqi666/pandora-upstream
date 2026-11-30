@@ -65,7 +65,7 @@ func TestPurgeFunctionFloor(t *testing.T) {
 		VALUES ('purge-floor', 'not_found', now() - interval '3 days')`)
 	before := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_fetch_log WHERE fetched_at < now() - interval '7 days'`)
 	var n int
-	// 截止时间传「现在」也只删 7 天以前的（库函数的闸，00186 起与设置的下限一致）
+	// 截止时间传「现在」也只删 7 天以前的（库函数的闸，00187 起与设置的下限一致）
 	if err := de.row(ctx, `SELECT purge_subscription_fetch_log(now(), 10000)`).Scan(&n); err != nil {
 		t.Fatalf("调库函数: %v", err)
 	}
