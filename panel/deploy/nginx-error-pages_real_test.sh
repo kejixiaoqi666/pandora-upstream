@@ -9,7 +9,8 @@
 #   - 带扩展名的 API 路径（/v1/probe.html）也是 application/json（命名 location 里 types { } 清空了扩展名映射）；
 #   - 请求体超过 client_max_body_size 回 413 信封，认证路径连打超过 burst 回 429 信封；
 #   - 边缘的 /readyz、/healthz 回 403；80 上面板域名 308 跳 https，未知 Host 断开（444）；
-#   - 缺省信任表不采信客户端自填的 X-Real-IP / CF-Connecting-IP（访问日志记 TCP 对端）。
+#   - 缺省信任表不采信客户端自填的 X-Real-IP / CF-Connecting-IP（访问日志记 TCP 对端）；
+#   - 后台构建产物 /<后台前缀>/assets/ 不限速（连打 100 次没有 429，对照：后台接口会 429）、只放 GET。
 # render-nginx_test.sh 只核渲染出的文本，本测试核真 nginx 的行为（map 与命名 location 的求值、
 # location 匹配优先级、types { } 后的 Content-Type、real_ip 模块）。删 Docker 装法前这些由
 # panel-docker.yml 的 compose 栈顺带实测（10-21 挪到这里）。
@@ -158,5 +159,21 @@ fetch 502 application/json -H 'X-Real-IP: 203.0.113.7' -H 'CF-Connecting-IP: 203
 last="$(tail -n 1 /var/log/nginx/pandora-access.log)"
 [[ "$last" == "127.0.0.1 - "* ]] || die "访问日志应记 TCP 对端 127.0.0.1，实际：${last%% *}"
 printf 'ok  %s\n' '缺省不采信 X-Real-IP / CF-Connecting-IP / X-Forwarded-For'
+
+# 后台构建产物（/<前缀>/assets/）不套 limit_req：冷启动连空闲预取约 90 个请求，同一来源连打 100 次一次 429 都不能有
+# （面板没起，都是 502）；只放 GET / HEAD。对照：同一来源连打后台接口，突发 60 用完就回 429，说明这台 nginx 上的限速
+# 确实生效，上面的「不限速」不是测不出来
+for i in $(seq 1 100); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$loop/$admin_path/assets/chunk-$i.js")"
+  [[ "$code" == 502 ]] || die "后台构建产物第 $i 个请求回 $code，应是 502（不该被限速成 429）"
+done
+fetch 403 text/html -X POST "$loop/$admin_path/assets/chunk-1.js"
+saw429=0
+for _ in $(seq 1 100); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$loop/$admin_path/v1/dashboard")"
+  if [[ "$code" == 429 ]]; then saw429=1; break; fi
+done
+[[ "$saw429" -eq 1 ]] || die "对照：后台接口连打 100 次没有 429，限速没生效，构建产物不限速的检查不成立"
+printf 'ok  %s\n' '后台构建产物连打 100 次不被限速、只放 GET；同样连打后台接口会 429'
 
 echo "nginx error pages: all checks passed"

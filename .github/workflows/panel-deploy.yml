@@ -66,7 +66,7 @@ jobs:
             install.sh install-lib.sh bootstrap.sh platform.sh build-release.sh render-nginx.sh
             public-base-url.sh admin-url.sh
             backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh edge-tls.sh
-            update-cloudflare-realip.sh pg-revive.sh psql.sh get.sh upgrade.sh
+            update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh get.sh upgrade.sh
           )
           tests=(
             install_mock_test.sh render-nginx_test.sh build-release_toolchain_mock_test.sh
@@ -75,6 +75,7 @@ jobs:
             cloudflare-realip_mock_test.sh healthcheck_mock_test.sh healthcheck-install_static_test.sh
             tls-renew_static_test.sh logrotate-pandora_static_test.sh webdav-backup-hardening_mock_test.sh
             pg-revive_mock_test.sh get_mock_test.sh nginx-error-pages_real_test.sh upgrade_mock_test.sh
+            update-geoip_mock_test.sh
           )
           data=(
             nginx-pandora.conf configure-app-role.sql postgresql-pandora.conf release-artifact.env.example
@@ -83,6 +84,7 @@ jobs:
             systemd/pandora-backup.service systemd/pandora-backup.timer
             systemd/pandora-health.service systemd/pandora-health.timer
             systemd/pandora-tls-renew.service systemd/pandora-tls-renew.timer
+            systemd/pandora-geoip.service systemd/pandora-geoip.timer
             logrotate-pandora backup-webdav.example.json RUNBOOK.md
           )
           for s in "${scripts[@]}" "${tests[@]}"; do bash -n "$s"; done
@@ -113,7 +115,15 @@ jobs:
             pg-revive_mock_test.sh
             get_mock_test.sh
             upgrade_mock_test.sh
+            update-geoip_mock_test.sh
           )
+          # 目录里有、清单里漏了的桩测试与静态检查直接判红（M1 时 update-geoip_mock_test.sh 就这样漏过）；
+          # 要 root 的在下面的 deploy-root-mock-tests 里跑
+          elsewhere=(backup-provenance_mock_test.sh)
+          for f in *_mock_test.sh *_static_test.sh; do
+            printf '%s\n' "${tests[@]}" "${elsewhere[@]}" | grep -qxF -- "$f" \
+              || { echo "$f is not listed in panel-deploy.yml" >&2; exit 1; }
+          done
           failed=()
           for t in "${tests[@]}"; do
             echo "::group::$t"
