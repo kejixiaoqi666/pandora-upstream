@@ -1,0 +1,95 @@
+/*
+ * 长按确认按钮：外观就是 Button（危险档），这里只加进度与防误触。
+ * 进度有两层：整块按钮淡淡铺满（看得出在走），上沿一条实线（拇指按在下半部也挡不住）。
+ */
+.hold {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  /* 按住时不选中文字、不弹系统长按菜单、不被滚动手势抢走 */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* 触屏可点区域不小于 44px */
+@media (pointer: coarse) {
+  .hold {
+    min-height: var(--touch-min);
+  }
+}
+
+.fill,
+.bar {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  transform-origin: left center;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.fill {
+  top: 0;
+  bottom: 0;
+  background: currentColor;
+  opacity: 0.14;
+}
+
+.bar {
+  top: 0;
+  height: 3px;
+  background: currentColor;
+}
+
+/* 松开时退回 0 有一个很短的回弹；按住的过程每帧由脚本写，不加过渡 */
+.fill,
+.bar {
+  transition: transform 0.18s ease-out;
+}
+
+.hold[data-phase='holding'] .fill,
+.hold[data-phase='holding'] .bar,
+.stepped .fill,
+.stepped .bar {
+  transition: none;
+}
+
+/* 减少动效：不做连续填充，分四段跳；上沿画出分段刻度 */
+.ticks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  pointer-events: none;
+}
+
+.ticks > i {
+  border-right: 2px solid var(--surface);
+}
+
+.ticks > i:last-child {
+  border-right: 0;
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

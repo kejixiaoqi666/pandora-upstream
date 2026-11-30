@@ -10,10 +10,14 @@
     "dev:portal": "vite --mode portal",
     "dev:showcase": "vite --mode showcase",
     "lint": "eslint . && knip",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p .storybook/tsconfig.json",
     "test": "vitest run",
     "build": "vite build --mode admin && vite build --mode portal",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "storybook": "storybook dev",
+    "build-storybook": "storybook build -o storybook-static",
+    "test-storybook": "vitest run --config .storybook/vitest.config.ts",
+    "flags": "node tests/flag-sprite.ts --write"
   },
   "dependencies": {
     "@hugeicons-pro/core-stroke-rounded": "4.3.4",
@@ -26,17 +30,26 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.63.0",
+    "@storybook/addon-a11y": "10.6.9",
+    "@storybook/addon-docs": "10.6.9",
+    "@storybook/addon-vitest": "10.6.9",
+    "@storybook/react-vite": "10.6.9",
     "@types/node": "22.20.4",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.1",
+    "@vitest/browser": "5.0.5",
+    "@vitest/browser-playwright": "5.0.5",
+    "country-flag-icons": "1.6.20",
     "eslint": "10.11.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-storybook": "10.6.9",
     "globals": "17.12.0",
     "knip": "6.40.0",
+    "storybook": "10.6.9",
     "typescript": "6.0.3",
     "typescript-eslint": "8.70.1",
     "vite": "8.3.0",
-    "vitest": "5.0.1"
+    "vitest": "5.0.5"
   }
 }

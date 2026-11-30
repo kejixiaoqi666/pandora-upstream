@@ -85,3 +85,119 @@ export function trimPercent(s: string): string {
   const frac = f.replace(/0+$/, '')
   return frac ? `${whole}.${frac}` : whole
 }
+
+// ===========================================================================
+// 显示规范（D2a 追加）：空值、百分比、地区、相对时间、到期、带时区的完整时间。
+// 以下函数遇到空值（null、undefined、解析不了）一律回 EMPTY_VALUE，页面不另写「-」「无」「N/A」。
+// ===========================================================================
+export const EMPTY_VALUE = '—'
+
+type Maybe<T> = T | null | undefined
+
+function toDate(at: Maybe<Date | string>): Date | null {
+  if (at == null || at === '') return null
+  const d = typeof at === 'string' ? new Date(at) : at
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** 百分比：入参是比例（0.42 → 42%），取整；大于 0 小于 1% 写「<1%」，不出现 0.0%。 */
+export function formatPercent(ratio: Maybe<number>): string {
+  if (ratio == null || !Number.isFinite(ratio)) return EMPTY_VALUE
+  const pct = ratio * 100
+  if (pct > 0 && pct < 1) return '<1%'
+  return `${Math.round(pct) || 0}%`
+}
+
+// 地区名：中文短名，香港、澳门、台湾不用 Intl 给的长称。英文全称只放悬停提示。
+const REGION_SHORT_ZH: Readonly<Record<string, string>> = { HK: '香港', MO: '澳门', TW: '台湾' }
+
+export interface RegionLabel {
+  /** ISO 3166-1 两位大写代码 */
+  code: string
+  /** 中文简称，如「马来西亚」 */
+  name: string
+  /** 英文全称，放悬停提示 */
+  english: string
+}
+
+/** 两位国家或地区代码 → 代码、中文简称、英文全称；不是认得的代码时回 null（页面显示「—」，不放旗）。 */
+export function regionLabel(code: Maybe<string>): RegionLabel | null {
+  const c = (code ?? '').trim().toUpperCase()
+  if (!/^[A-Z]{2}$/.test(c)) return null
+  let zh: string | undefined
+  let en: string | undefined
+  try {
+    zh = new Intl.DisplayNames(['zh-Hans'], { type: 'region', fallback: 'none' }).of(c)
+    en = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' }).of(c)
+  } catch {
+    return null
+  }
+  if (!zh || !en || c === 'ZZ') return null
+  return { code: c, name: REGION_SHORT_ZH[c] ?? zh, english: en }
+}
+
+/** 「MY 马来西亚」；认不出回「—」。 */
+export function formatRegion(code: Maybe<string>): string {
+  const r = regionLabel(code)
+  return r ? `${r.code} ${r.name}` : EMPTY_VALUE
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const hhmm = (d: Date) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+const DAY_MS = 86_400_000
+
+/** 两个时刻相差几个日历日（本地时区，b 减 a）；按当天零点算，夏令时也不会差一天。 */
+function calendarDays(a: Date, b: Date): number {
+  const da = new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime()
+  const db = new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime()
+  return Math.round((db - da) / DAY_MS)
+}
+
+/**
+ * 相对时间：7 天内写相对（刚刚、3 分钟前、5 小时前、昨天 14:05、3 天前；将来同理写「后」「明天」），
+ * 更早或更晚写绝对时间（2026-11-30 14:05）。悬停的完整时间用 formatFullTime。
+ */
+export function formatRelativeTime(at: Maybe<Date | string>, now: Date = new Date()): string {
+  const d = toDate(at)
+  if (!d) return EMPTY_VALUE
+  const diff = d.getTime() - now.getTime()
+  const future = diff > 0
+  const abs = Math.abs(diff)
+  if (abs < 60_000) return '刚刚'
+  const minutes = Math.floor(abs / 60_000)
+  if (minutes < 60) return `${minutes} 分钟${future ? '后' : '前'}`
+  const days = calendarDays(now, d)
+  if (days === 0) return `${Math.floor(minutes / 60)} 小时${future ? '后' : '前'}`
+  if (days === -1) return `昨天 ${hhmm(d)}`
+  if (days === 1) return `明天 ${hhmm(d)}`
+  if (Math.abs(days) < 7) return `${Math.abs(days)} 天${future ? '后' : '前'}`
+  return formatDateTime(d)
+}
+
+/** 到期：按日历日算，「38 天后到期」「明天到期」「今天到期」「已到期」「已过期 3 天」。 */
+export function formatExpiry(at: Maybe<Date | string>, now: Date = new Date()): string {
+  const d = toDate(at)
+  if (!d) return EMPTY_VALUE
+  const days = calendarDays(now, d)
+  if (d.getTime() <= now.getTime()) return days === 0 ? '已到期' : `已过期 ${-days} 天`
+  if (days === 0) return '今天到期'
+  if (days === 1) return '明天到期'
+  return `${days} 天后到期`
+}
+
+/** 带时区的完整时间：2026-11-30 14:05:09 UTC+08:00（浏览器本地时区）。 */
+export function formatFullTime(at: Maybe<Date | string>): string {
+  const d = toDate(at)
+  if (!d) return EMPTY_VALUE
+  const offset = -d.getTimezoneOffset()
+  const sign = offset >= 0 ? '+' : '-'
+  const abs = Math.abs(offset)
+  return `${formatDateTime(d)}:${pad2(d.getSeconds())} UTC${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`
+}
+
+/** ID、哈希这类从中间截：保留头 head 个、尾 tail 个字符，中间一个省略号；不够长原样返回。 */
+export function truncateMiddle(text: string, head = 8, tail = 6): string {
+  const chars = [...text]
+  if (chars.length <= head + tail + 1) return text
+  return `${chars.slice(0, head).join('')}…${chars.slice(chars.length - tail).join('')}`
+}

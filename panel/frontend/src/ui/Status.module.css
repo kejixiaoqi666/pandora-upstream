@@ -1,0 +1,34 @@
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--dot);
+}
+
+.ok {
+  --dot: var(--ok);
+}
+
+.warn {
+  --dot: var(--warn);
+}
+
+.danger {
+  --dot: var(--danger);
+}
+
+.off {
+  --dot: var(--text-3);
+}
+
+.progress {
+  --dot: var(--info);
+}

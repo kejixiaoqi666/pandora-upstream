@@ -1,0 +1,99 @@
+/* 显示规范页（只给 Storybook）：每条规则一行，左正例、右反例 */
+.rule {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-12);
+  max-width: 960px;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.good {
+  border-top: 3px solid var(--ok);
+}
+
+.bad {
+  border-top: 3px solid var(--danger);
+}
+
+.verdict {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  color: var(--text-2);
+}
+
+.why {
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows > li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.cell {
+  min-width: 0;
+  max-width: 200px;
+}
+
+.right {
+  text-align: right;
+}
+
+.plainNum {
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.inlineNote {
+  color: var(--warn);
+  font-size: var(--fs-caption);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+@media (max-width: 639px) {
+  .rule {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 主操作不适用时留的空位：和「新建节点」按钮同宽，不可见 */
+.slot {
+  visibility: hidden;
+  padding: 0 var(--space-8);
+  font-size: var(--fs-caption);
+}
+
+/* 整张表格的正反例上下排，半宽放不下列 */
+.stacked {
+  grid-template-columns: 1fr;
+}

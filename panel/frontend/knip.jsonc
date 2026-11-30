@@ -23,7 +23,9 @@
     "tests/browser/table.ts"
   ],
   // dev/prototype 只有样稿 HTML 与 Markdown，不在这几个匹配里，不用另外忽略
-  "project": ["src/**/*.{ts,tsx,js}", "dev/**/*.ts", "tests/**/*.ts", "*.{ts,js}"],
+  "project": ["src/**/*.{ts,tsx,js,mdx}", "dev/**/*.ts", "tests/**/*.ts", "*.{ts,js}", ".storybook/*.{ts,tsx}"],
+  // country-flag-icons 只被 tests/flag-sprite.ts 按文件路径读 3x2/*.svg 生成雪碧图，不经 import，knip 看不到
+  "ignoreDependencies": ["country-flag-icons"],
   // 同一文件里在用的导出不报：只报整个工程里都没人用的
   "ignoreExportsUsedInFile": true,
   // vite.config.ts 按 mode 返回配置，缺省 mode 直接抛错（防 showcase 一类开发期 mode 进产物），

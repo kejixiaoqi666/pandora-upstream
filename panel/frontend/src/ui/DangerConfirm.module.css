@@ -1,0 +1,64 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.what {
+  color: var(--text);
+}
+
+.label {
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+
+.risks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: var(--space-12);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  list-style: none;
+}
+
+.risk {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.riskTitle {
+  color: var(--warn);
+  font-weight: var(--fw-medium);
+}
+
+.riskDetail {
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+
+.checking {
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+
+.error {
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--danger-line);
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--danger);
+  background: var(--danger-tint);
+  color: var(--text);
+}
+
+.requestId {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}

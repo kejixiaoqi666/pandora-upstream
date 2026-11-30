@@ -1,0 +1,32 @@
+import { Meta, Typeset } from '@storybook/addon-docs/blocks'
+import { TYPE_SCALE } from './design-tokens'
+
+<Meta title="设计规范/字号" />
+
+# 字号
+
+一条刻度八档，令牌 `--fs-<名>`。两种密度各取其中几级：舒适的正文是 `body`，紧凑的正文是 `body-sm`（D1 会把正文字号做成密度令牌）。
+
+<table>
+  <thead>
+    <tr><th>令牌</th><th>规格</th><th>样例</th></tr>
+  </thead>
+  <tbody>
+    {TYPE_SCALE.map((t) => (
+      <tr key={t.name}>
+        <td><code>--fs-{t.name}</code></td>
+        <td>{t.spec}</td>
+        <td style={{ fontSize: t.size, fontWeight: t.weight, letterSpacing: t.tracking }}>{t.sample}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+## 字体
+
+- 正文：Geist 加系统中文字体（PingFang SC → 冬青黑 → Noto Sans SC → 微软雅黑），令牌 `--font-sans`。
+- 等宽：Geist Mono，令牌 `--font-mono`。只给要逐字核对的内容：订单号、邀请码、订阅地址、IP、域名、ID、命令行。
+- 数字列用等宽数字（`font-variant-numeric: tabular-nums`），`Money`、`Bytes`、`Percent` 已经带上。
+- 中文最小 12px（`caption`）；11px（`micro`）只给数字和英文。
+
+<Typeset fontSizes={TYPE_SCALE.map((t) => t.size)} fontWeight={400} sampleText="订阅 38 天后到期 · 已用 148 GB / 200 GB" fontFamily="var(--font-sans)" />

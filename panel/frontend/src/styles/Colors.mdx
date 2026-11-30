@@ -1,0 +1,38 @@
+import { Meta, ColorPalette, ColorItem } from '@storybook/addon-docs/blocks'
+import { COLOR_TOKENS, ADMIN_OVERRIDES } from './design-tokens'
+
+<Meta title="设计规范/颜色" />
+
+# 颜色
+
+48 个颜色令牌，浅色和深色同一组键。令牌名单在 `design-tokens.ts` 的 `COLOR_TOKENS`，同时是用户端主题的白名单和 Go 端 `DesignTokenKeys` 的来源，增删要四处一起改（见 `.agents/rules/frontend-ui-styles.md`）。
+
+色块左半是浅色，右半是深色。
+
+export const GROUPS = { neutral: '中性', brand: '品牌', status: '状态', overlay: '遮罩与阴影', supplement: '规范补充' }
+
+<ColorPalette>
+  {Object.entries(GROUPS).map(([group, title]) => (
+    COLOR_TOKENS.filter((t) => t.group === group).map((t) => (
+      <ColorItem key={t.name} title={t.name} subtitle={`${title} · ${t.use}`} colors={{ 浅: t.light, 深: t.dark }} />
+    ))
+  ))}
+</ColorPalette>
+
+## 状态色的含义
+
+| 令牌 | 含义 |
+| --- | --- |
+| `--ok` | 正常、在线、已支付 |
+| `--warn` | 提醒、待处理 |
+| `--danger` | 故障、离线、失败、不可撤销 |
+| `--info` | 进行中、链接（管理后台） |
+| `--text-3` | 未接入、已下线 |
+
+状态不能只靠颜色：一律「圆点 + 文字」，用 `Status` 组件。
+
+## 管理后台的覆盖（过渡）
+
+管理后台现在另有 {ADMIN_OVERRIDES.length} 个键的黑白灰覆盖（`roles.css` 的 `html[data-app='admin']`）。已定的方向是删掉这组颜色覆盖、后台跟品牌色，只用在主按钮和选中态，由 D1 做。
+
+已知问题（D1 修）：后台覆盖里 `--ok` 配 `--ok-soft`、`--info` 配浅灰底、`--text-3` 配 `--surface-3` 的对比度不到 4.5:1。Storybook 的无障碍检查在 Tag、Card、Drawer、FilterTabs、Table、Button「链接」这几条 story 上暂时关了对比度一条规则，D1 改完令牌后删掉豁免。

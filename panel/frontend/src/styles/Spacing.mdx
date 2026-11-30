@@ -1,0 +1,73 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+import { SPACE_SCALE, RADIUS_SCALE, ADMIN_RADIUS, ROLE_TOKENS } from './design-tokens'
+
+<Meta title="设计规范/间距与圆角" />
+
+# 间距
+
+八档，令牌 `--space-<像素>`。不写刻度以外的间距。
+
+<table>
+  <tbody>
+    {SPACE_SCALE.map((t) => (
+      <tr key={t.name}>
+        <td><code>{t.name}</code></td>
+        <td>{t.value}</td>
+        <td><span style={{ display: 'inline-block', width: t.value, height: 12, background: 'var(--brand)', borderRadius: 2 }} /></td>
+        <td>{t.use}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+# 圆角
+
+六档，令牌 `--radius-<名>`。管理后台现在另有一套（下表右列），D1 收成一条刻度。
+
+<table>
+  <thead>
+    <tr><th>令牌</th><th>用户端</th><th>管理后台</th><th>样例</th><th>用途</th></tr>
+  </thead>
+  <tbody>
+    {RADIUS_SCALE.map((t) => (
+      <tr key={t.name}>
+        <td><code>{t.name}</code></td>
+        <td>{t.value}</td>
+        <td>{ADMIN_RADIUS.find((a) => a.name === t.name)?.value}</td>
+        <td><span style={{ display: 'inline-block', width: 40, height: 28, border: '1px solid var(--border-strong)', background: 'var(--surface-2)', borderRadius: t.name === '--radius-pill' ? 999 : `var(${t.name})` }} /></td>
+        <td>{t.use}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+# 尺寸与密度
+
+控件高度、内边距、卡片圆角这些随入口变的值是角色令牌（`styles/roles.css`），D1 改成按密度取值。规划里两种密度的初值：
+
+| 令牌 | 舒适（用户端） | 紧凑（管理后台） |
+| --- | --- | --- |
+| 正文字号 | 16px | 14px |
+| 控件高度 | 44px | 32px |
+| 表格行高 | 56px | 40px |
+| 卡片内边距 | 24px | 16px |
+
+现在生效的角色令牌：
+
+<table>
+  <thead>
+    <tr><th>令牌</th><th>用户端</th><th>管理后台</th><th>用途</th></tr>
+  </thead>
+  <tbody>
+    {ROLE_TOKENS.filter((t) => /^--(h-|pad-|radius-)/.test(t.name)).map((t) => (
+      <tr key={t.name}>
+        <td><code>{t.name}</code></td>
+        <td>{t.portal}</td>
+        <td>{t.admin}</td>
+        <td>{t.use}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+触屏可点区域不小于 `--touch-min`（44px）。

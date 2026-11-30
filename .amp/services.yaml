@@ -1,5 +1,6 @@
 # Amp orb 里的长驻服务（amp orb services ensure 起，见 https://ampcode.com/docs/orbs/portals）。
-# 两个都是面板前端的假后端（panel/frontend/dev，不要数据库，状态在内存，重启即复原）。
+# portal-mock、admin-mock 是面板前端的假后端（panel/frontend/dev，不要数据库，状态在内存，重启即复原）；
+# storybook 是设计规范与 ui/ 组件的预览，只在 orb 里看，不部署到公网。
 # 要先装好前端依赖：.agents/setup 在有项目 secret HUGEICONS_NPM_TOKEN 时会 npm ci。
 services:
   portal-mock:
@@ -16,3 +17,10 @@ services:
     portal:
       title: 后台（假后端）
       description: 演示账号 admin@example.test，口令见 panel/frontend/dev/mock-api.ts 的 MOCK_ACCOUNTS。
+  storybook:
+    command: npm run storybook -- --ci --no-open --host 0.0.0.0 --port "$PORT" --exact-port
+    cwd: panel/frontend
+    port: 6006
+    portal:
+      title: Storybook（设计规范与组件）
+      description: 工具栏切密度、入口、浅深色与品牌色；「显示规范」是正反例，「确认」是长按确认与危险确认弹窗。

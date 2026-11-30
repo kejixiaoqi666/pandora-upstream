@@ -1,6 +1,7 @@
 name: Panel frontend checks
 
-# 前端的 lint（eslint + knip）、类型检查与单测。只要 Node，不装 Go、不拉 Go 缓存。
+# 前端的 lint（eslint + knip）、类型检查、单测与 Storybook（构建 + 每个 story 在无头 Chromium 里渲染、跑交互与无障碍检查）。
+# 只要 Node，不装 Go、不拉 Go 缓存。
 # 单独成一个 workflow：只改面板后端时不必跑它，只改前端配置或假后端时也不必拖着起栈冒烟。
 # 真产物的构建、嵌入与内嵌契约由 panel-smoke.yml 的 smoke job 做（它本来就要构建），这里不再构建一遍。
 
@@ -58,3 +59,25 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
+      - name: Build Storybook
+        run: npm run build-storybook
+      # 只作为构建附件留存，不部署到任何地方
+      - name: Upload Storybook
+        uses: actions/upload-artifact@v7
+        with:
+          name: storybook-static
+          path: panel/frontend/storybook-static
+          retention-days: 7
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # 每个 story 渲染一遍、带 play 的跑交互；无障碍检查（.storybook/preview.tsx 的 a11y.test = 'error'）不过即红
+      - name: Test Storybook (headless Chromium)
+        timeout-minutes: 10
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test-storybook
