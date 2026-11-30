@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseHash } from '../core/router'
 import { darkBrandTokens } from '../styles/brand-palette'
-import { APPEARANCE_CACHE_KEY, pickThemeTokens, portalBranding, readThemeCache, themeCacheValue, writeThemeCache } from './appearance'
+import { APPEARANCE_CACHE_KEY, pickThemeTokens, customerBranding, readThemeCache, themeCacheValue, writeThemeCache } from './appearance'
 import type { Appearance } from './queries'
 import {
   authTabFromPath,
@@ -193,15 +193,15 @@ describe('pickThemeTokens', () => {
   })
 })
 
-describe('portalBranding', () => {
+describe('customerBranding', () => {
   const with_ = (site_name: string, branding: Record<string, string> = {}) => ({ site_name, theme: { tokens: {}, branding }, slots: {} })
   it('keeps the design wordmark for the default site name and follows a switched theme otherwise', () => {
-    expect(portalBranding(with_('Pandora'))).toEqual({ siteName: null, tagline: null })
-    expect(portalBranding(undefined)).toEqual({ siteName: null, tagline: null })
-    expect(portalBranding(with_(' 夜海加速 ', { tagline: '一路畅通' }))).toEqual({ siteName: '夜海加速', tagline: '一路畅通' })
-    expect(portalBranding(with_('Pandora', { logo: 'data:image/png;base64,AAAA' }))).toEqual({ siteName: null, tagline: null })
+    expect(customerBranding(with_('Pandora'))).toEqual({ siteName: null, tagline: null })
+    expect(customerBranding(undefined)).toEqual({ siteName: null, tagline: null })
+    expect(customerBranding(with_(' 夜海加速 ', { tagline: '一路畅通' }))).toEqual({ siteName: '夜海加速', tagline: '一路畅通' })
+    expect(customerBranding(with_('Pandora', { logo: 'data:image/png;base64,AAAA' }))).toEqual({ siteName: null, tagline: null })
     // 主题 branding 里残留的 site_name 不起作用
-    expect(portalBranding({ site_name: 'Pandora', theme: { tokens: {}, branding: { site_name: '旧名' } as Record<string, string> }, slots: {} } as never).siteName).toBeNull()
+    expect(customerBranding({ site_name: 'Pandora', theme: { tokens: {}, branding: { site_name: '旧名' } as Record<string, string> }, slots: {} } as never).siteName).toBeNull()
   })
 })
 

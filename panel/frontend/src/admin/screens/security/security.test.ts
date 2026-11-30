@@ -404,8 +404,8 @@ describe('degradation switches', () => {
   })
 
   it('keeps unknown codes toggleable with the backend polarity', () => {
-    const [v] = switchViews([row('portal.maintenance', false)]).filter((x) => x.kind === 'toggle' && x.code === 'portal.maintenance')
-    expect(v).toMatchObject({ title: 'portal.maintenance', degraded: true })
+    const [v] = switchViews([row('customer.maintenance', false)]).filter((x) => x.kind === 'toggle' && x.code === 'customer.maintenance')
+    expect(v).toMatchObject({ title: 'customer.maintenance', degraded: true })
   })
 
   it('requires a reason only when pausing and sends enabled with the backend polarity', () => {

@@ -26,8 +26,8 @@ import (
 type fakeSvc struct {
 	Service
 
-	portalUserID *uuid.UUID
-	portalOffers []service.OfferPlan
+	customerUserID *uuid.UUID
+	customerOffers []service.OfferPlan
 
 	listFilter service.PlanFilter
 	listPlans  []service.PlanSummary
@@ -46,9 +46,9 @@ type fakeSvc struct {
 	saveSynced int
 }
 
-func (f *fakeSvc) PortalCatalog(_ context.Context, userID *uuid.UUID) ([]service.OfferPlan, error) {
-	f.portalUserID = userID
-	return f.portalOffers, nil
+func (f *fakeSvc) CustomerCatalog(_ context.Context, userID *uuid.UUID) ([]service.OfferPlan, error) {
+	f.customerUserID = userID
+	return f.customerOffers, nil
 }
 
 func (f *fakeSvc) ListPlans(_ context.Context, filter service.PlanFilter) ([]service.PlanSummary, error) {
@@ -478,8 +478,8 @@ func TestGetPlanResponseShape(t *testing.T) {
 	}
 }
 
-func TestPortalPlansResponse(t *testing.T) {
-	f := &fakeSvc{portalOffers: []service.OfferPlan{sampleOfferPlan()}}
+func TestCustomerPlansResponse(t *testing.T) {
+	f := &fakeSvc{customerOffers: []service.OfferPlan{sampleOfferPlan()}}
 	e := newPublicEngine(New(f), nil)
 	w := doJSON(e, http.MethodGet, "/v1/plans", "")
 	if w.Code != http.StatusOK {

@@ -174,7 +174,7 @@ func TestAnnouncementScheduledPublishPG(t *testing.T) {
 	}
 }
 
-func TestAnnouncementPortalVisibilityPG(t *testing.T) {
+func TestAnnouncementCustomerVisibilityPG(t *testing.T) {
 	a := annSetup(t)
 	livePlan, otherPlan := uuid.New(), uuid.New()
 	myGroup, otherGroup := uuid.New(), uuid.New()

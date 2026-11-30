@@ -1,7 +1,7 @@
 import type { MockModule } from '../types.ts'
 import { BillingError, moveBalance, placeOrder, readStrict, renewSub, swapPlan } from './billing.ts'
 import { findPlan, findPrice, GIB, GIFT_CARDS, type GiftTemplate } from './catalog.ts'
-import { addInterval, gate, isLiveSub, isRevivable, makeSub, portalState, subPermanent, usedBytes, type PortalState, type SubFixture } from './fixtures.ts'
+import { addInterval, gate, isLiveSub, isRevivable, makeSub, customerState, subPermanent, usedBytes, type CustomerState, type SubFixture } from './fixtures.ts'
 import { ChoiceError, options, resolve, type Candidate, type Choice, type Offer, type Option } from './purchase.ts'
 import { creditOf } from './quote.ts'
 
@@ -10,7 +10,7 @@ const INVALID = '卡号无效、已被使用或已过期'
 const NO_PLACEMENT = '现在没有在用的套餐，这张卡暂时用不了。先续费再来兑换，卡不会过期'
 const normalize = (code: unknown) => (typeof code === 'string' ? code.replace(/\s+/g, '').toUpperCase() : '')
 
-function lookup(state: PortalState, code: string): GiftTemplate {
+function lookup(state: CustomerState, code: string): GiftTemplate {
   const card = GIFT_CARDS[code]
   if (!card || state.usedCodes.has(code)) throw new BillingError(422, 'validation_failed', INVALID)
   return card
@@ -20,7 +20,7 @@ function lookup(state: PortalState, code: string): GiftTemplate {
 // 落点（设计稿 2.5）：卡面 → Offer → purchase.Options；preview 回 placement {question, options, default_key}，
 // 纯余额卡为 null；redeem 带 choice，在当前选项里 Match，不在里面回 422 且卡不被用掉
 // ---------------------------------------------------------------------------
-export function candidates(state: PortalState): Candidate[] {
+export function candidates(state: CustomerState): Candidate[] {
   const now = Date.now()
   return state.subs.map((s) => ({
     subscriptionId: s.id,
@@ -85,7 +85,7 @@ function newEnd(card: GiftTemplate, op: Option, sub: SubFixture | undefined, now
 }
 
 /** giftcard.placementViews：选项连同这一份现在的样子与落地之后；Go 字段带 omitempty，零值缺席 */
-function placementView(state: PortalState, card: GiftTemplate, op: Option, now: number) {
+function placementView(state: CustomerState, card: GiftTemplate, op: Option, now: number) {
   const sub = op.subscription_id ? state.subs.find((s) => s.id === op.subscription_id) : undefined
   const { end, permanent } = newEnd(card, op, sub, now)
   const credit = op.kind === 'change' && sub && isLiveSub(sub) ? creditOf(sub, now).credit : 0
@@ -109,7 +109,7 @@ function placementView(state: PortalState, card: GiftTemplate, op: Option, now: 
   }
 }
 
-function placement(state: PortalState, card: GiftTemplate) {
+function placement(state: CustomerState, card: GiftTemplate) {
   const offer = offerOf(card)
   if (!offer) return null
   const [opts, def] = options(offer, candidates(state))
@@ -143,7 +143,7 @@ function formatTrafficGb(bytes: number) {
 }
 
 /** 按模板与选定的那一份发奖；返回契约 redeem 响应 */
-function grant(state: PortalState, code: string, card: GiftTemplate, choice: Choice | null) {
+function grant(state: CustomerState, code: string, card: GiftTemplate, choice: Choice | null) {
   const offer = offerOf(card)
   let target: Option | null = null
   if (offer) {
@@ -264,7 +264,7 @@ export const wallet: MockModule = {
   routes: {
     'GET /v1/me/balance': async (ctx) => {
       if (!(await gate(ctx))) return
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       ctx.send(200, { balance: state.balance, history: state.ledger.slice(0, 100) })
     },
 
@@ -275,7 +275,7 @@ export const wallet: MockModule = {
         const amount = body.amount
         if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 100) return new BillingError(422, 'validation_failed', '充值金额太小', { amount: '最少 100 分' }).result()
         if (amount > 5_000_000) return new BillingError(422, 'validation_failed', '单次充值金额超出上限', { amount: '最多 5000000 分' }).result()
-        const order = placeOrder(portalState(ctx.user.userId), { kind: 'topup', subtotal: amount, discount: 0, total: amount, applied: 0, effect: { type: 'topup', amount } })
+        const order = placeOrder(customerState(ctx.user.userId), { kind: 'topup', subtotal: amount, discount: 0, total: amount, applied: 0, effect: { type: 'topup', amount } })
         return { status: 200, body: { order_id: order.id, order_no: order.order_no, amount } }
       })
     },
@@ -285,7 +285,7 @@ export const wallet: MockModule = {
       if (!body) return
       const code = normalize(body.code)
       try {
-        const card = lookup(portalState(ctx.user.userId), code)
+        const card = lookup(customerState(ctx.user.userId), code)
         // 盲盒只回奖品名（weight 0），不回具体奖励
         const rewards = card.type === 'mystery' ? { pool: card.rewards.pool?.map((p) => ({ label: p.label, weight: 0 })) } : card.rewards
         ctx.send(200, {
@@ -299,7 +299,7 @@ export const wallet: MockModule = {
             limits: {},
             created_at: '2026-09-01T00:00:00Z',
             ...cardPreviewFields(card),
-            placement: placement(portalState(ctx.user.userId), card),
+            placement: placement(customerState(ctx.user.userId), card),
           },
         })
       } catch (e) {
@@ -313,7 +313,7 @@ export const wallet: MockModule = {
       if (!body) return
       await ctx.idempotent('gift_card_redeem', () => {
         try {
-          const state = portalState(ctx.user.userId)
+          const state = customerState(ctx.user.userId)
           const code = normalize(body.code)
           const card = lookup(state, code)
           if (card.redeemError) throw new BillingError(422, 'validation_failed', card.redeemError)
@@ -327,7 +327,7 @@ export const wallet: MockModule = {
 
     'GET /v1/me/gift-cards': async (ctx) => {
       if (!(await gate(ctx))) return
-      ctx.send(200, { redemptions: portalState(ctx.user.userId).redemptions.slice(0, 100) })
+      ctx.send(200, { redemptions: customerState(ctx.user.userId).redemptions.slice(0, 100) })
     },
   },
 }

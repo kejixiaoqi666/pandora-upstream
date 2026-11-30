@@ -535,7 +535,7 @@ load_one() {
   else
     api GET "$PUB/v1/me/subscriptions/$sub/usage" -H "Authorization: Bearer $tok"
   fi
-  echo "portal $HTTP_CODE" >> "$TMP/results/$k"
+  echo "customer $HTTP_CODE" >> "$TMP/results/$k"
 }
 export -f load_one api
 export PUB TMP HTTP_CODE HTTP_BODY
@@ -576,7 +576,7 @@ if python3 - "$TMP/results" "$SMOKE_USERS" <<'PY'
 import os, sys, collections
 res_dir, users = sys.argv[1], int(sys.argv[2])
 codes_pull = []
-codes_portal = []
+codes_customer = []
 zero_bytes = 0
 for k in range(1, users + 1):
     p = os.path.join(res_dir, str(k))
@@ -594,15 +594,15 @@ for k in range(1, users + 1):
             b = int(parts[2])
             if b <= 0:
                 zero_bytes += 1
-        elif parts[0] == "portal":
-            codes_portal.append(int(parts[1]))
-nc5 = sum(1 for c in codes_pull + codes_portal if 500 <= c <= 599)
-non200 = sum(1 for c in codes_pull + codes_portal if c != 200)
+        elif parts[0] == "customer":
+            codes_customer.append(int(parts[1]))
+nc5 = sum(1 for c in codes_pull + codes_customer if 500 <= c <= 599)
+non200 = sum(1 for c in codes_pull + codes_customer if c != 200)
 if nc5 != 0:
     print("5xx count", nc5, file=sys.stderr)
     sys.exit(1)
 if non200 != 0:
-    cnt = collections.Counter(codes_pull + codes_portal)
+    cnt = collections.Counter(codes_pull + codes_customer)
     print("non-200", dict(cnt), file=sys.stderr)
     sys.exit(1)
 if zero_bytes != 0:

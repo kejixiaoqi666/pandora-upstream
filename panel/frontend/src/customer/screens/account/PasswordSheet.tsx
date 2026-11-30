@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { PasswordInput, useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
-import { usePortalMe } from '../../queries'
+import { useCustomerMe } from '../../queries'
 import css from './Account.module.css'
 import { useChangePassword } from './api'
 import { passwordErrors, validateNewPassword, type PasswordErrors } from './model'
 
 export function PasswordSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast()
-  const email = usePortalMe().data?.email ?? ''
+  const email = useCustomerMe().data?.email ?? ''
   const change = useChangePassword()
   const [oldPw, setOldPw] = useState('')
   const [newPw, setNewPw] = useState('')

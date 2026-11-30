@@ -1,5 +1,5 @@
 import { grant, newUser, setBalance } from './api.ts'
-import { backToSubs, buyNew, card, expect, happened, narrowShot, nav, openPortal, payByCashier, planCard, seen, step, tailOf, test, text, submit } from './fixtures.ts'
+import { backToSubs, buyNew, card, expect, happened, narrowShot, nav, openCustomer, payByCashier, planCard, seen, step, tailOf, test, text, submit } from './fixtures.ts'
 import type { Page } from '@playwright/test'
 
 // ============================================================================
@@ -30,7 +30,7 @@ for (const [id, balance, applied, payable, kept] of [
     const u = await newUser(id)
     await grant(u, std)
     await setBalance(u, balance, `${id} 续费余额不够`)
-    const page = await openPortal(browser, u)
+    const page = await openCustomer(browser, u)
 
     await step(page, id, async () => {
       await card(page, std.name).getByRole('link', { name: /^续费/ }).click()
@@ -56,7 +56,7 @@ test('B2c：完成页的付款明细', async ({ browser, world }) => {
   const u = await newUser('b2c')
   await grant(u, std)
   await setBalance(u, 2950, 'B2c 完成页付款明细')
-  const page = await openPortal(browser, u)
+  const page = await openCustomer(browser, u)
   await step(page, 'B2c', async () => {
     await card(page, std.name).getByRole('link', { name: /^续费/ }).click()
     await submit(page, page.getByRole('button', { name: '续费，付 ¥1.00' }))
@@ -68,7 +68,7 @@ test('B2c：完成页的付款明细', async ({ browser, world }) => {
 
 test('B3：换贵的', async ({ browser, world }) => {
   const { std, pro } = world.plans
-  const page = await openPortal(browser, await newUser('b3'))
+  const page = await openCustomer(browser, await newUser('b3'))
   await buyNew(page, world, std, '30.00')
   const before = await tailOf(card(page, std.name))
 
@@ -104,7 +104,7 @@ test('B3：换贵的', async ({ browser, world }) => {
 
 test('B4：换便宜的', async ({ browser, world }) => {
   const { pro, basic } = world.plans
-  const page = await openPortal(browser, await newUser('b4'))
+  const page = await openCustomer(browser, await newUser('b4'))
   await buyNew(page, world, pro, '42.00')
 
   await step(page, 'B4', async () => {
@@ -125,7 +125,7 @@ test('B4：换便宜的', async ({ browser, world }) => {
 
 test('B5：换套餐只差几分钱', async ({ browser, world }) => {
   const { std, plus } = world.plans
-  const page = await openPortal(browser, await newUser('b5'))
+  const page = await openCustomer(browser, await newUser('b5'))
   await buyNew(page, world, std, '30.00')
 
   await step(page, 'B5', async () => {
@@ -143,7 +143,7 @@ test('B5：换套餐只差几分钱', async ({ browser, world }) => {
 test('B6：低于最低额', async ({ browser, world }) => {
   const { mini } = world.plans
   const u = await newUser('b6')
-  const page = await openPortal(browser, u)
+  const page = await openCustomer(browser, u)
 
   await step(page, 'B6', async () => {
     await nav(page, '选购')
@@ -174,7 +174,7 @@ test('B6c：低于最低额只能用余额付时锁住开关', async ({ browser,
   const { mini } = world.plans
   const u = await newUser('b6c')
   await setBalance(u, 50, 'B6c 低于最低额但余额够')
-  const page = await openPortal(browser, u)
+  const page = await openCustomer(browser, u)
   await step(page, 'B6c', async () => {
     await page.goto(`/#/checkout?new=${mini.id}`)
     const line = await seen(page, '这单只要 ¥0.50，低于支付最低额，只能用余额付')

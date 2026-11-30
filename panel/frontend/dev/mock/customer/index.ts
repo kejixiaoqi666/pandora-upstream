@@ -15,7 +15,7 @@ import { wallet } from './wallet.ts'
 import { reset } from './reset.ts'
 import { reseller } from './reseller.ts'
 
-export const PORTAL_MODULES: readonly MockModule[] = [
+export const CUSTOMER_MODULES: readonly MockModule[] = [
   overview,
   subs,
   plans,

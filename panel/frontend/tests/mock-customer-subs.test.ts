@@ -7,18 +7,18 @@ import { giftCardSchema } from '../src/customer/screens/wallet/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 // 设计稿 2.5 / 2.7 / 2.8 / 2.9：订阅列表新字段、改名、按份换新链接、礼品卡落点、流量包转移、原型场景
-describe('mock api · portal subscriptions (purchase model)', () => {
+describe('mock api · customer subscriptions (purchase model)', () => {
   let server: Server
   let base: string
   let auth: Record<string, string>
   let n = 0
   const call = (method: string, path: string, body?: unknown, idem = false) => mockFetch(base, auth, method, path, body, idem ? `s-${++n}` : undefined)
-  const scenario = async (name: string) => expect((await call('POST', '/v1/__mock/portal-scenario', { name })).status).toBe(200)
+  const scenario = async (name: string) => expect((await call('POST', '/v1/__mock/customer-scenario', { name })).status).toBe(200)
   const subs = async () => subscriptionsSchema.parse(await (await call('GET', '/v1/me/subscriptions')).json())
 
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
-    auth = bearer((await loginAs(base, MOCK_ACCOUNTS.portal)).access_token)
+    ;({ server, base } = await serve('customer'))
+    auth = bearer((await loginAs(base, MOCK_ACCOUNTS.customer)).access_token)
   })
   afterAll(() => close(server))
 

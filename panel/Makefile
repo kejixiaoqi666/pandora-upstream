@@ -93,14 +93,14 @@ frontend-check: ## 面板前端：npm ci + lint + typecheck + vitest + 双 mode 
 	cd frontend && npm ci && npm run check
 
 .PHONY: frontend-embed
-frontend-embed: ## 面板前端：npm ci + 构建，把 dist/{admin,portal} 同步进 web/{admin,portal} 供 go:embed 在网关根 / 下发
+frontend-embed: ## 面板前端：npm ci + 构建，把 dist/{admin,customer} 同步进 web/{admin,customer} 供 go:embed 在网关根 / 下发
 	@command -v npm >/dev/null || { echo "frontend-embed 需要 Node 22.12+ 与 npm" >&2; exit 1; }
 	cd frontend && npm ci && npm run build
 	@$(MAKE) --no-print-directory frontend-sync
 
 .PHONY: frontend-sync
-frontend-sync: ## 只把已构建的 frontend/dist/{admin,portal} 同步进 web/{admin,portal}（CI 已单独构建过时用）
-	@for app in admin portal; do \
+frontend-sync: ## 只把已构建的 frontend/dist/{admin,customer} 同步进 web/{admin,customer}（CI 已单独构建过时用）
+	@for app in admin customer; do \
 	  test -f frontend/dist/$$app/index.html || { echo "frontend/dist/$$app/index.html 缺失" >&2; exit 1; }; \
 	  rm -rf web/$$app && mkdir -p web/$$app && \
 	  cp -R frontend/dist/$$app/. web/$$app/ && rm -rf web/$$app/.vite && \

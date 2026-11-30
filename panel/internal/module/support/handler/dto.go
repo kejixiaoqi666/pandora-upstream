@@ -95,7 +95,7 @@ type ticketRowDTO struct {
 	RelatedOrder *orderRefDTO `json:"related_order"`
 }
 
-type portalMessageDTO struct {
+type customerMessageDTO struct {
 	Edited      bool            `json:"edited"`
 	Withdrawn   bool            `json:"withdrawn"`
 	Version     int             `json:"version"`
@@ -107,10 +107,10 @@ type portalMessageDTO struct {
 	CreatedAt   time.Time       `json:"created_at"`
 }
 
-type portalDetailDTO struct {
+type customerDetailDTO struct {
 	ticketRowDTO
-	ReplyBlocked bool               `json:"reply_blocked"`
-	Messages     []portalMessageDTO `json:"messages"`
+	ReplyBlocked bool                 `json:"reply_blocked"`
+	Messages     []customerMessageDTO `json:"messages"`
 }
 
 type adminTicketDTO struct {
@@ -222,14 +222,14 @@ func ticketRowFrom(t service.Ticket) ticketRowDTO {
 	}
 }
 
-func portalDetailFrom(d service.TicketDetail) portalDetailDTO {
-	out := portalDetailDTO{
+func customerDetailFrom(d service.TicketDetail) customerDetailDTO {
+	out := customerDetailDTO{
 		ticketRowDTO: ticketRowFrom(d.Ticket),
 		ReplyBlocked: d.ReplyBlocked,
-		Messages:     make([]portalMessageDTO, 0, len(d.Messages)),
+		Messages:     make([]customerMessageDTO, 0, len(d.Messages)),
 	}
 	for _, m := range d.Messages {
-		out.Messages = append(out.Messages, portalMessageDTO{
+		out.Messages = append(out.Messages, customerMessageDTO{
 			ID: m.ID.String(), AuthorKind: m.AuthorKind, AuthorName: m.AuthorName,
 			Body: m.Body, CreatedAt: m.CreatedAt, Attachments: attachmentsFrom(m.Attachments),
 			Edited: m.Edited, Withdrawn: m.Withdrawn, Version: m.Version,

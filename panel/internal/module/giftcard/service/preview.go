@@ -16,7 +16,7 @@ import (
 // 落点按完整奖池算（盲盒要知道可能抽到加时长还是流量），但盲盒只回奖品名：
 // 权重等于公示中奖概率，各项金额会让人算出期望值再决定兑不兑。只读，不加锁。
 func (s *Service) Preview(ctx context.Context, rawCode string) (CardPreview, error) {
-	user, err := portalUser(ctx)
+	user, err := customerUser(ctx)
 	if err != nil {
 		return CardPreview{}, err
 	}

@@ -63,7 +63,7 @@ export const 失败: Story = {
 
 export const 减少动效: Story = { args: { reducedMotion: true, previewProgress: 0.55 } }
 
-export const 舒适密度大按钮: Story = { args: { size: 'md' }, globals: { density: 'comfortable', app: 'portal' } }
+export const 舒适密度大按钮: Story = { args: { size: 'md' }, globals: { density: 'comfortable', app: 'customer' } }
 
 // --- 交互测试：规划「Storybook」一节的四条 ----------------------------------
 

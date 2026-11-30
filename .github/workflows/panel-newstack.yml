@@ -180,7 +180,7 @@ jobs:
           test "$rc" = 0
 
   e2e:
-    name: E2E on the new binary (auth, portal, chain, epay, admin, support, risk, invariants)
+    name: E2E on the new binary (auth, customer, chain, epay, admin, support, risk, invariants)
     runs-on: ubuntu-latest
     # risk_e2e 两轮造数加 strict 名单等 worker 周期任务，单它就要十几分钟
     timeout-minutes: 45
@@ -222,7 +222,7 @@ jobs:
       RISK_ADMIN_BUDGET: "1000"
       AUTH_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       PASSWORD_RESET_E2E_DISPOSABLE: YES_DELETE_FIXTURES
-      PORTAL_STAFF_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      CUSTOMER_STAFF_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       E2E_DISPOSABLE: YES_DELETE_FIXTURES
       EPAY_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       ADMIN_E2E_DISPOSABLE: YES_DELETE_FIXTURES

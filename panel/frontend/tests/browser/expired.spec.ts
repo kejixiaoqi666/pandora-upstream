@@ -1,5 +1,5 @@
 import { grant, newUser, sql, str, subscriptionsOf, uuid } from './api.ts'
-import { card, expect, happened, narrowShot, openPortal, payByCashier, seen, step, test, text, submit } from './fixtures.ts'
+import { card, expect, happened, narrowShot, openCustomer, payByCashier, seen, step, test, text, submit } from './fixtures.ts'
 
 // ============================================================================
 //  过期卡片：「续费，恢复使用」与并列的次按钮「换个套餐」，再续费恢复。
@@ -23,7 +23,7 @@ COMMIT;`,
   await expect
     .poll(async () => (await subscriptionsOf(u)).find((s) => s.id === sub)?.status, { message: '到期扫描把状态翻成 expired', timeout: 180_000, intervals: [5_000] })
     .toBe('expired')
-  const page = await openPortal(browser, u)
+  const page = await openCustomer(browser, u)
 
   await step(page, 'EXP', async () => {
     const c = card(page, std.name)

@@ -79,7 +79,7 @@ describe('role tokens', () => {
     expect(admin.get(name)).toBe(token.admin)
   })
 
-  it('portal and admin declare the same role keys', () => {
+  it('customer and admin declare the same role keys', () => {
     expect([...admin.keys()].sort()).toEqual([...portal.keys()].sort())
     expect([...portal.keys()].sort()).toEqual(ROLE_TOKENS.map((t) => t.name).sort())
   })

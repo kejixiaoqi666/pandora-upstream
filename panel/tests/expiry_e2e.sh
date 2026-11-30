@@ -440,18 +440,18 @@ assert_eq "$(db "SELECT count(*) FROM subscription_fetch_log WHERE subscription_
 
 expect_http 200 GET "$PUB/v1/me/subscription-links" -H "$UH"
 json_check "$HTTP_BODY" "len(d['links']) == 1 and d['links'][0]['expired'] is True and d['links'][0]['url'] == '$LINK'" \
-  "portal still lists the same link, marked expired"
+  "customer still lists the same link, marked expired"
 expect_http 409 POST "$PUB/v1/me/subscriptions/$SUB_ID/rotate" -H "$UH"
 ok "link rotation is refused while expired"
 expect_http 200 GET "$PUB/v1/me/subscriptions" -H "$UH"
 json_check "$HTTP_BODY" "any(s['id'] == '$SUB_ID' and s['status'] == 'expired' and s['renewable'] is True for s in d['subscriptions'])" \
-  "portal shows the expired subscription as renewable"
+  "customer shows the expired subscription as renewable"
 
 #-------------------------------------------------------------------------------
 sec "4. 续费：原订阅恢复，链接不变"
 expect_http 409 POST "$PUB/v1/orders" -H "$UH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: exp-same-plan-$STAMP" -d "{\"plan_id\":\"$PLAN\",\"price_id\":\"$PRICE\"}"
-ok "portal same-plan purchase is refused (renew instead)"
+ok "customer same-plan purchase is refused (renew instead)"
 manual_order "$USER_ID" "$PLAN" "$PRICE" renew "{\"kind\":\"renew\",\"subscription_id\":\"$SUB_ID\"}"
 assert_eq "$(db "SELECT count(*) FROM subscriptions WHERE user_id='$USER_ID'")" 1 "same-plan manual order renewed in place"
 assert_eq "$(db "SELECT status FROM subscriptions WHERE id='$SUB_ID'")" active "subscription is active again"

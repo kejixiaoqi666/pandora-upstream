@@ -27,7 +27,7 @@ const (
 	reasonInvalidCredentials = "invalid_credentials" //nolint:gosec // 审计原因码，不是凭据
 	reasonAccountInactive    = "account_inactive"
 	reasonNotAdmin           = "not_admin"
-	reasonStaffPortal        = "staff_portal_blocked"
+	reasonStaffCustomer      = "staff_portal_blocked"
 )
 
 var errQuickLoginInvalid = errs.Newf(errs.Unauthorized, "快捷登录链接无效或已过期")
@@ -161,7 +161,7 @@ func (s *Service) login(ctx context.Context, audience, email, password, eh strin
 			return Tokens{}, true, errInvalidCredentials
 		}
 	} else if admin {
-		s.loginFailed(ctx, audience, eh, knownUID, reasonStaffPortal)
+		s.loginFailed(ctx, audience, eh, knownUID, reasonStaffCustomer)
 		// 门户上管理账号与口令错一样回（也占失败名额），不透露这是管理账号；审计里仍记 staff_portal_blocked 供排查
 		return Tokens{}, true, errInvalidCredentials
 	}
@@ -259,7 +259,7 @@ func (s *Service) ClearLoginFailures(ctx context.Context, userID uuid.UUID) erro
 // loginFailed 写登录失败审计（anonymous：不传 ActorID 与 Audience，被撞账号放 ResourceID，audience 放 Data）。
 // 同一邮箱或同一 IP 在窗口内只记一条；后台人员登门户每次都记。
 func (s *Service) loginFailed(ctx context.Context, aud, emailHash string, uid *uuid.UUID, reason string) {
-	if reason != reasonStaffPortal {
+	if reason != reasonStaffCustomer {
 		keys := []string{"lfa:em:" + aud + ":" + emailHash}
 		if ih := s.ipHash(ctx); ih != "" {
 			keys = append(keys, "lfa:ip:"+aud+":"+ih)

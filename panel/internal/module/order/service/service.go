@@ -219,8 +219,8 @@ func principal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// portalUser 取门户登录用户的 ID（门户接口用；后台会话也有 UserID，但门户路由只挂门户鉴权）。
-func portalUser(ctx context.Context) (uuid.UUID, error) {
+// customerUser 取门户登录用户的 ID（门户接口用；后台会话也有 UserID，但门户路由只挂门户鉴权）。
+func customerUser(ctx context.Context) (uuid.UUID, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return uuid.Nil, err

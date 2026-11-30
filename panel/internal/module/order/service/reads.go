@@ -229,7 +229,7 @@ func (e enriched) adminView(o model.Order) AdminOrderView {
 
 // MyOrders 门户「我的订单」：本人订单分页，带分组计数（不受筛选影响）。
 func (s *Service) MyOrders(ctx context.Context, f ListFilter) (MyOrderList, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return MyOrderList{}, err
 	}
@@ -272,7 +272,7 @@ func (s *Service) MyOrders(ctx context.Context, f ListFilter) (MyOrderList, erro
 
 // MyOrder 门户订单详情：订单行、收款、优惠码与订阅到期时间。
 func (s *Service) MyOrder(ctx context.Context, id uuid.UUID) (MyOrderDetail, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return MyOrderDetail{}, err
 	}

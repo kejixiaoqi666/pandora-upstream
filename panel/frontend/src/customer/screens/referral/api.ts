@@ -9,7 +9,7 @@ export { inviteSchema, type Invite, type InviteCode } from './schemas'
 export function useInvite() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'invite'],
+    queryKey: ['customer', 'invite'],
     queryFn: ({ signal }) => api.get('v1/me/invite', inviteSchema, { signal }),
     staleTime: 60_000,
   })
@@ -20,7 +20,7 @@ export function useCreateInviteCode() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: () => api.post('v1/me/invite/codes', inviteCodeSchema, { body: {} }),
-    onSettled: () => void client.invalidateQueries({ queryKey: ['portal', 'invite'] }),
+    onSettled: () => void client.invalidateQueries({ queryKey: ['customer', 'invite'] }),
   })
 }
 
@@ -36,7 +36,7 @@ export function useTransferCommission() {
     // 409 说明可用额已变（别处转过或提过），同样要重拉
     onSettled: () => {
       void client.invalidateQueries({ queryKey: COMMISSION_KEY })
-      void client.invalidateQueries({ queryKey: ['portal', 'balance'] })
+      void client.invalidateQueries({ queryKey: ['customer', 'balance'] })
     },
   })
 }

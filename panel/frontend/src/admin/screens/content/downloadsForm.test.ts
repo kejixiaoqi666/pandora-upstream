@@ -14,7 +14,7 @@ import {
 const ok = { platform: 'ios', name: 'Shadowrocket', url: 'https://apps.example.test/id1' }
 
 describe('downloadsForm', () => {
-  it('keeps the platform values the portal and the backend use', () => {
+  it('keeps the platform values the customer and the backend use', () => {
     expect(DOWNLOAD_PLATFORMS.map((p) => p.value)).toEqual(['ios', 'android', 'mac', 'windows'])
   })
 

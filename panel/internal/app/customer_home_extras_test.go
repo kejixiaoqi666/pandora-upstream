@@ -27,9 +27,9 @@ func (f fakeDownloads) PublicDownloads(context.Context) (settingssvc.Downloads, 
 	return f.out, f.err
 }
 
-func TestPortalHomeExtras(t *testing.T) {
+func TestCustomerHomeExtras(t *testing.T) {
 	ctx := context.Background()
-	p := &portalHome{}
+	p := &customerHome{}
 	if p.loadRegions(ctx) != nil || p.loadApps(ctx) != nil {
 		t.Fatal("没装配时两节都没有")
 	}

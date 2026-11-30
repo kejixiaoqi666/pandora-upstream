@@ -40,10 +40,10 @@ description: pandora 的产品验证：像用户一样用浏览器（orb 里的 
 
 ### 假后端
 
-- 两个 vite 进程由 `amp orb services ensure` 起、`amp orb service restart portal-mock`（或 `admin-mock`）重启；它同时给出两个 portal 地址，交给用户看页面时发那两个地址，自己点用 `localhost`。
+- 两个 vite 进程由 `amp orb services ensure` 起、`amp orb service restart customer-mock`（或 `admin-mock`）重启；它同时给出两个 portal 地址，交给用户看页面时发那两个地址，自己点用 `localhost`。
 - 登录：假账号是项目夹具里的测试值，自己在登录页填。
-- 门户场景：`POST /v1/__mock/portal-scenario {"name": "..."}`，不需要令牌，切换即重建全部状态；场景名与含义见 `panel/frontend/dev/mock/customer/scenario.ts` 与 `.agents/rules/frontend-mock.md`。
-  - 在页面里切：`agent-browser eval "fetch('/v1/__mock/portal-scenario', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'empty' }) }).then(r => r.status)"`，然后重新 `open` 当前地址。
+- 门户场景：`POST /v1/__mock/customer-scenario {"name": "..."}`，不需要令牌，切换即重建全部状态；场景名与含义见 `panel/frontend/dev/mock/customer/scenario.ts` 与 `.agents/rules/frontend-mock.md`。
+  - 在页面里切：`agent-browser eval "fetch('/v1/__mock/customer-scenario', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'empty' }) }).then(r => r.status)"`，然后重新 `open` 当前地址。
   - 流程默认在 `default` 场景走，空态与错误态各挑一个场景补一遍。
 - 走「验证身份后继续」流程：先在页面里 `fetch('/__mock/expire-reauth', { method: 'POST' })`（路径没有 `/v1`），再做写操作。
 - 假收银台：门户下单选支付方式后，页面跳 `/v1/__mock/cashier?...`，点「模拟支付成功」回到门户；「模拟支付成功但回调丢失」用来看确认中状态。

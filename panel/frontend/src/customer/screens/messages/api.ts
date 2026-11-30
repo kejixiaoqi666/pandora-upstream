@@ -16,7 +16,7 @@ export type Notification = z.output<typeof notificationSchema>
 /** 接口上限 100（默认 30）；没有游标，一次取满 */
 export const NOTIFICATION_LIMIT = 100
 
-const PREFIX = ['portal', 'notifications'] as const
+const PREFIX = ['customer', 'notifications'] as const
 
 export function useNotifications() {
   const api = useApi()

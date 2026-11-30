@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
-describe('mock api · portal reseller destroy-preview', () => {
+describe('mock api · customer reseller destroy-preview', () => {
   let server: Server
   let base: string
   let auth: Record<string, string>
@@ -11,8 +11,8 @@ describe('mock api · portal reseller destroy-preview', () => {
   const call = (path: string) => mockFetch(base, auth, 'GET', path)
 
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
-    const login = await loginAs(base, MOCK_ACCOUNTS.portal)
+    ;({ server, base } = await serve('customer'))
+    const login = await loginAs(base, MOCK_ACCOUNTS.customer)
     auth = bearer(login.access_token)
   })
 

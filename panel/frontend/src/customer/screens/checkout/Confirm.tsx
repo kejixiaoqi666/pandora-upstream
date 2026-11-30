@@ -247,7 +247,7 @@ function Priced({
       if (again) return toPay(again.orderId)
       const order = await create.mutateAsync({ ...request, key: intentKey.keyFor(request) })
       intentKey.reset()
-      void client.invalidateQueries({ queryKey: ['portal'] })
+      void client.invalidateQueries({ queryKey: ['customer'] })
       if (order.status === 'fulfilled') return navigate(`/checkout/done/${order.order_id}`, { query: ctx })
       placedOrders.remember(intent, { orderId: order.order_id })
       toPay(order.order_id)

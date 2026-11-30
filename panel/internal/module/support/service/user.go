@@ -17,7 +17,7 @@ import (
 
 // Create 门户建单。
 func (s *Service) Create(ctx context.Context, in CreateInput) (Ticket, error) {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -153,7 +153,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 
 // MyTickets 门户「我的工单」列表。
 func (s *Service) MyTickets(ctx context.Context) ([]Ticket, error) {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +171,7 @@ func (s *Service) MyTickets(ctx context.Context) ([]Ticket, error) {
 
 // MyTicket 门户工单详情。
 func (s *Service) MyTicket(ctx context.Context, id uuid.UUID) (TicketDetail, error) {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return TicketDetail{}, err
 	}
@@ -227,7 +227,7 @@ func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, atta
 	if err != nil {
 		return err
 	}
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -314,7 +314,7 @@ func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, atta
 
 // UserClose 门户关闭工单。
 func (s *Service) UserClose(ctx context.Context, id uuid.UUID, reply ReplyFunc) error {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -371,7 +371,7 @@ func (s *Service) Withdraw(ctx context.Context, id uuid.UUID, reason string) err
 	if err != nil {
 		return err
 	}
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return err
 	}

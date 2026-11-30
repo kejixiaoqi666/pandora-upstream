@@ -281,8 +281,8 @@ type AnnouncementSaved struct {
 	Version int
 }
 
-// PortalAnnouncement 是门户看到的一条公告；PublishedAt 为 COALESCE(published_at, created_at)。
-type PortalAnnouncement struct {
+// CustomerAnnouncement 是门户看到的一条公告；PublishedAt 为 COALESCE(published_at, created_at)。
+type CustomerAnnouncement struct {
 	ID          uuid.UUID
 	Title       string
 	Body        string

@@ -217,7 +217,7 @@ func TestLoginLockout(t *testing.T) {
 	}
 }
 
-func TestLoginStaffPortalBlocked(t *testing.T) {
+func TestLoginStaffCustomerBlocked(t *testing.T) {
 	h := newTestService(t)
 	uid := h.Users.addUser("staff@example.com", "pass", UserStatusActive)
 	h.Store.addAdmin(uid)
@@ -237,7 +237,7 @@ func TestLoginStaffPortalBlocked(t *testing.T) {
 	// 审计里仍记 staff_portal_blocked，供运维排查
 	blocked := 0
 	for _, r := range h.Audit.events {
-		if r.ev.Action == auditsvc.ActionLoginFailed && r.ev.Data["reason"] == reasonStaffPortal {
+		if r.ev.Action == auditsvc.ActionLoginFailed && r.ev.Data["reason"] == reasonStaffCustomer {
 			blocked++
 		}
 	}

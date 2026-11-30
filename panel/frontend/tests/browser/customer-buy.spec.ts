@@ -1,5 +1,5 @@
 import { expireOrderSql, newUser, setBalance, sql } from './api.ts'
-import { appArticles, backToSubs, card, expect, go, openCard, happened, monthsLater, nav, narrowShot, openPortal, payByCashier, planCard, step, tailOf, test, text, submit } from './fixtures.ts'
+import { appArticles, backToSubs, card, expect, go, openCard, happened, monthsLater, nav, narrowShot, openCustomer, payByCashier, planCard, step, tailOf, test, text, submit } from './fixtures.ts'
 
 // ============================================================================
 //  门户 A 组（A0–A4）：新购走渠道付、另买一份（不起名被拦、同款提示续费、起名）、
@@ -9,7 +9,7 @@ import { appArticles, backToSubs, card, expect, go, openCard, happened, monthsLa
 test('A：新购、另买一份、续费', async ({ browser, world }) => {
   const { std } = world.plans
   const u = await newUser('a')
-  const page = await openPortal(browser, u)
+  const page = await openCustomer(browser, u)
 
   await step(page, 'A1', async () => {
     await nav(page, '选购')
@@ -132,7 +132,7 @@ async function pendingNotice(page: import('@playwright/test').Page): Promise<str
 // 报价接口在报价阶段就回 409 order_pending：确认页按码给「取消它 / 去付款」，不当加载失败
 test('A0：同款已有待付款单', async ({ browser, world }) => {
   const { std } = world.plans
-  const page = await openPortal(browser, await newUser('a0'))
+  const page = await openCustomer(browser, await newUser('a0'))
 
   await step(page, 'A0', async () => {
     await leavePending(page, std.id, `买${std.name}，付 ¥30.00`)
@@ -150,7 +150,7 @@ test('A0：同款已有待付款单', async ({ browser, world }) => {
 
 test('A0b：那张待付款单已超过付款期限', async ({ browser, world }) => {
   const { std } = world.plans
-  const page = await openPortal(browser, await newUser('a0b'))
+  const page = await openCustomer(browser, await newUser('a0b'))
 
   await step(page, 'A0b', async () => {
     const orderId = await leavePending(page, std.id, `买${std.name}，付 ¥30.00`)

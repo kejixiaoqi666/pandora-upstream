@@ -15,13 +15,13 @@ async function queried(res: Response): Promise<Queried> {
   return body
 }
 
-describe('mock api · portal order query', () => {
+describe('mock api · customer order query', () => {
   let server: Server
   let base: string
   let auth: Record<string, string>
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
-    auth = bearer((await loginAs(base, MOCK_ACCOUNTS.portal)).access_token)
+    ;({ server, base } = await serve('customer'))
+    auth = bearer((await loginAs(base, MOCK_ACCOUNTS.customer)).access_token)
   })
   afterAll(() => close(server))
 

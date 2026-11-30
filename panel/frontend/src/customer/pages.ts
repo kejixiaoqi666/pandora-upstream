@@ -42,7 +42,7 @@ const isPage = (value: string): value is PageKey => Object.hasOwn(PAGES, value)
 
 export const pagePath = (page: PageKey) => `/${page}`
 
-export interface PortalRoute {
+export interface CustomerRoute {
   page: PageKey
   /** 页面之后剩下的路径段，已 URI 解码，交给页面自己解释（如 #/orders/<订单 id> → [订单 id]） */
   rest: string[]
@@ -55,7 +55,7 @@ export interface PortalRoute {
  * 桌面打开 #/me 与未知页面同样处理，落回我的套餐（样稿：桌面没有「我的」页）。
  * 规范化只作用于页面这一段，合法页面后的 rest 原样保留（去空段、重新编码）；查询串不在 path 里，不受影响。
  */
-export function resolvePage(path: string, options: { desktop?: boolean } = {}): PortalRoute {
+export function resolvePage(path: string, options: { desktop?: boolean } = {}): CustomerRoute {
   const [, head = '', ...tail] = path.split('/')
   if (!isPage(head) || (head === 'me' && options.desktop)) {
     return { page: HOME_PAGE, rest: [], canonical: pagePath(HOME_PAGE) }

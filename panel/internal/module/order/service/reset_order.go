@@ -201,7 +201,7 @@ func quoteResetLines(ctx context.Context, s *Service, userID uuid.UUID, in Quote
 
 // CreateResetOrder 门户买流量重置：锁订阅、复核能买、没有待付的重置单，走 place（可用余额，不用券、不打会员折扣；应付为 0 时当场履约清零）。
 func (s *Service) CreateResetOrder(ctx context.Context, in ResetOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestResellerUsagePortalPath(t *testing.T) {
+func TestResellerUsageCustomerPath(t *testing.T) {
 	s := newStack(t)
 	owner, token := s.user()
 	other, _ := s.user()

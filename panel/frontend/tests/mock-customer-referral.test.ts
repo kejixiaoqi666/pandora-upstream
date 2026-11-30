@@ -4,18 +4,18 @@ import { inviteSchema } from '../src/customer/screens/referral/schemas'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
-describe('mock api · portal referral', () => {
+describe('mock api · customer referral', () => {
   let server: Server
   let base: string
   let auth: Record<string, string>
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
-    auth = bearer((await loginAs(base, MOCK_ACCOUNTS.portal)).access_token)
+    ;({ server, base } = await serve('customer'))
+    auth = bearer((await loginAs(base, MOCK_ACCOUNTS.customer)).access_token)
   })
   afterAll(() => close(server))
 
   const scopeIn = async (name: string) => {
-    expect((await mockFetch(base, auth, 'POST', '/v1/__mock/portal-scenario', { name })).status).toBeLessThan(300)
+    expect((await mockFetch(base, auth, 'POST', '/v1/__mock/customer-scenario', { name })).status).toBeLessThan(300)
     return ((await (await mockFetch(base, auth, 'GET', '/v1/me/commission')).json()) as { summary: { scope: string } }).summary.scope
   }
 
@@ -26,7 +26,7 @@ describe('mock api · portal referral', () => {
   })
 
   it('GET /v1/me/invite 返回 codes 与 max_codes', async () => {
-    expect((await mockFetch(base, auth, 'POST', '/v1/__mock/portal-scenario', { name: 'default' })).status).toBeLessThan(300)
+    expect((await mockFetch(base, auth, 'POST', '/v1/__mock/customer-scenario', { name: 'default' })).status).toBeLessThan(300)
     const res = await mockFetch(base, auth, 'GET', '/v1/me/invite')
     expect(res.status).toBe(200)
     const body = inviteSchema.parse(await res.json())
@@ -40,8 +40,8 @@ describe('mock api · portal referral', () => {
   })
 
   it('GET /v1/me/invite 在「邀请码永不失效」关闭时 single_use 为 true', async () => {
-    expect((await mockFetch(base, auth, 'POST', '/v1/__mock/portal-scenario', { name: 'default' })).status).toBeLessThan(300)
-    const patch = await fetch(`${base}/__mock/portal-signup`, {
+    expect((await mockFetch(base, auth, 'POST', '/v1/__mock/customer-scenario', { name: 'default' })).status).toBeLessThan(300)
+    const patch = await fetch(`${base}/__mock/customer-signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ invite_never_expire: false }),
@@ -51,7 +51,7 @@ describe('mock api · portal referral', () => {
     expect(res.status).toBe(200)
     const body = inviteSchema.parse(await res.json())
     expect(body.single_use).toBe(true)
-    const reset = await fetch(`${base}/__mock/portal-signup`, {
+    const reset = await fetch(`${base}/__mock/customer-signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reset: true }),
@@ -60,7 +60,7 @@ describe('mock api · portal referral', () => {
   })
 
   it('POST /v1/me/invite/codes 满 5 个有效码后回 409', async () => {
-    expect((await mockFetch(base, auth, 'POST', '/v1/__mock/portal-scenario', { name: 'empty' })).status).toBeLessThan(300)
+    expect((await mockFetch(base, auth, 'POST', '/v1/__mock/customer-scenario', { name: 'empty' })).status).toBeLessThan(300)
     let invite = inviteSchema.parse(await (await mockFetch(base, auth, 'GET', '/v1/me/invite')).json())
     while (invite.codes.filter((c) => c.status === 'active').length < 5) {
       const post = await mockFetch(base, auth, 'POST', '/v1/me/invite/codes', {})

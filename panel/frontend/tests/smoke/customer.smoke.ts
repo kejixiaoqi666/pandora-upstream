@@ -86,4 +86,4 @@ const rows: Row[] = [
   { at: 'shell/runtime.tsx', path: 'v1/events', kind: 'sse' },
 ]
 
-runTable('portal', rows)
+runTable('customer', rows)

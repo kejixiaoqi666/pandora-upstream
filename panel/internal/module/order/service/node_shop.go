@@ -33,7 +33,7 @@ type NodeShopItem struct {
 
 // NodeShop 列出门户可见的在售商品：商品在售、节点能卖、买家有资格、至少有一档在售价格；带买家的持有情况。
 func (s *Service) NodeShop(ctx context.Context) ([]NodeShopItem, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return nil, err
 	}

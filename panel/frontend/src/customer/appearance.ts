@@ -28,12 +28,12 @@ export function pickThemeTokens(appearance: Appearance | undefined, theme: Theme
 // 站点品牌：站点名取系统设置（GET v1/appearance 顶层 site_name），标语取生效主题的 branding。
 // 站点名是默认的 Pandora 时返回 siteName = null，外框照旧画设计稿的 pandora 字标。
 // ---------------------------------------------------------------------------
-export interface PortalBranding {
+export interface CustomerBranding {
   siteName: string | null
   tagline: string | null
 }
 
-export function portalBranding(appearance: Appearance | undefined): PortalBranding {
+export function customerBranding(appearance: Appearance | undefined): CustomerBranding {
   const b = appearance?.theme?.branding ?? {}
   const name = appearance?.site_name?.trim() || null
   return { siteName: name && name !== 'Pandora' ? name : null, tagline: b.tagline?.trim() || null }

@@ -25,9 +25,9 @@ type captchaProviderReader interface {
 //   - 读失败也缓存 5 秒（库慢或挂了时不让每个入口页请求都去等一次超时）；
 //   - 同一时刻只有一趟读库（singleflight），读库不持锁、不跟随第一个调用者的取消，上限 2 秒。
 const (
-	portalCSPCacheTTL    = 30 * time.Second
-	portalCSPErrorTTL    = 5 * time.Second
-	portalCSPReadTimeout = 2 * time.Second
+	customerCSPCacheTTL    = 30 * time.Second
+	customerCSPErrorTTL    = 5 * time.Second
+	customerCSPReadTimeout = 2 * time.Second
 )
 
 // providerCache 缓存人机验证服务商（含读失败），按 gen 失效。
@@ -63,7 +63,7 @@ func (c *providerCache) get(ctx context.Context) (string, error) {
 
 	// 键带上 gen：保存之后来的调用不会挂到保存前开始的那趟读库上拿旧值
 	r, _, _ := c.group.Do(strconv.FormatUint(g, 10), func() (any, error) {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), portalCSPReadTimeout)
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), customerCSPReadTimeout)
 		defer cancel()
 		v, err := c.read(rctx)
 		ttl := c.ttl
@@ -81,27 +81,27 @@ func (c *providerCache) get(ctx context.Context) (string, error) {
 	return res.value, res.err
 }
 
-// portalCaptchaCSP 按注册设置给门户入口页追加 iframe 与人机验证的来源：
+// customerCaptchaCSP 按注册设置给门户入口页追加 iframe 与人机验证的来源：
 //   - frame-src 总有 'self'：「我的套餐」页用隐藏的同源 iframe 打开订阅域名探测页（/v1/sub-probe/frame）；
 //     订阅域名本身不进入口页 CSP（入口页对匿名访客一样，列出来就公开了只给某些组的域名），只进探测页按请求生成的 CSP；
 //   - 没开人机验证时只多这一项；开了再放行所选那一家的固定来源；
 //   - 读设置失败时不放行任何第三方来源（人机验证加载不了，注册会停在人机验证这一步，而不是放宽 CSP）。
-func portalCaptchaCSP(settings captchaProviderReader) func(ctx context.Context) webapp.ExtraSources {
-	return portalCaptchaCSPWith(&providerCache{
+func customerCaptchaCSP(settings captchaProviderReader) func(ctx context.Context) webapp.ExtraSources {
+	return customerCaptchaCSPWith(&providerCache{
 		read: settings.SignupCaptchaProvider, gen: settings.SignupGeneration, now: time.Now,
-		ttl: portalCSPCacheTTL, errTTL: portalCSPErrorTTL,
+		ttl: customerCSPCacheTTL, errTTL: customerCSPErrorTTL,
 	})
 }
 
-func portalCaptchaCSPWith(c *providerCache) func(ctx context.Context) webapp.ExtraSources {
+func customerCaptchaCSPWith(c *providerCache) func(ctx context.Context) webapp.ExtraSources {
 	return func(ctx context.Context) webapp.ExtraSources {
 		provider, err := c.get(ctx)
 		if err != nil {
 			plog.From(ctx).Warn("读取注册设置失败，门户入口页不放行人机验证来源", zap.Error(err))
-			return webapp.ExtraSources{Frame: []string{portalFrameSelf}}
+			return webapp.ExtraSources{Frame: []string{customerFrameSelf}}
 		}
 		x := captchaSources(provider)
-		x.Frame = append([]string{portalFrameSelf}, x.Frame...)
+		x.Frame = append([]string{customerFrameSelf}, x.Frame...)
 		return x
 	}
 }
@@ -112,7 +112,7 @@ func portalCaptchaCSPWith(c *providerCache) func(ctx context.Context) webapp.Ext
 func adminCaptchaCSP(settings captchaProviderReader) func(ctx context.Context) webapp.ExtraSources {
 	return adminCaptchaCSPWith(&providerCache{
 		read: settings.SignupCaptchaProvider, gen: settings.SignupGeneration, now: time.Now,
-		ttl: portalCSPCacheTTL, errTTL: portalCSPErrorTTL,
+		ttl: customerCSPCacheTTL, errTTL: customerCSPErrorTTL,
 	})
 }
 
@@ -127,8 +127,8 @@ func adminCaptchaCSPWith(c *providerCache) func(ctx context.Context) webapp.Extr
 	}
 }
 
-// portalFrameSelf 是门户入口页 frame-src 固定带的同源来源（订阅域名探测页）。
-const portalFrameSelf = "'self'"
+// customerFrameSelf 是门户入口页 frame-src 固定带的同源来源（订阅域名探测页）。
+const customerFrameSelf = "'self'"
 
 // captchaSources 是各家人机验证要的固定来源，取值照官方文档（2026-10-14 查）：
 //   - reCAPTCHA：https://developers.google.com/recaptcha/docs/faq 的 CSP 一节——script-src 只放

@@ -1,5 +1,5 @@
 import { grant, newUser, subscriptionsOf, type User } from './api.ts'
-import { card, expect, go, narrowShot, openAdmin, openPortal, payByCashier, seen, step, test, text, submit } from './fixtures.ts'
+import { card, expect, go, narrowShot, openAdmin, openCustomer, payByCashier, seen, step, test, text, submit } from './fixtures.ts'
 import type { Locator, Page } from '@playwright/test'
 
 // ============================================================================
@@ -99,8 +99,8 @@ test('C2：待支付低于最低额，改用赠送', async ({ browser, world }) 
     await dlg.getByLabel('开单原因（写入审计）').fill('w9browser 后台赠送开通')
     await submit(page, dlg.getByRole('button', { name: '赠送开通' }))
     const toast = await seen(page, /已赠送开通，已新开一份订阅/)
-    const portal = await openPortal(browser, u)
-    await expect(card(portal, mini.name)).toBeVisible()
+    const customer = await openCustomer(browser, u)
+    await expect(card(customer, mini.name)).toBeVisible()
     return `点「改用赠送」后结算方式变成赠送，「赠送开通」；提示「${toast}」；门户我的套餐有${mini.name}`
   })
 })
@@ -118,21 +118,21 @@ test('C3：后台待支付，用户在门户付', async ({ browser, world }) => 
     await submit(page, dlg.getByRole('button', { name: '创建订单' }))
     const toast = await seen(page, /已创建，等待用户在 30 分钟内支付/)
 
-    const portal = await openPortal(browser, u)
-    await go(portal, '/orders')
-    const pending = portal.locator('section').filter({ hasText: '待支付' }).filter({ has: portal.getByRole('button', { name: '去支付' }) }).last()
+    const customer = await openCustomer(browser, u)
+    await go(customer, '/orders')
+    const pending = customer.locator('section').filter({ hasText: '待支付' }).filter({ has: customer.getByRole('button', { name: '去支付' }) }).last()
     await expect(pending).toContainText('¥30.00')
     const row = await text(pending)
     await pending.getByRole('button', { name: '去支付' }).click()
-    const modal = portal.getByRole('dialog')
+    const modal = customer.getByRole('dialog')
     // 10-16 起付款方式是单选行，选好再点「去支付 ¥…」
     await modal.getByRole('radio', { name: /^支付宝/ }).click()
-    await submit(portal, modal.getByRole('button', { name: /^去支付/ }))
+    await submit(customer, modal.getByRole('button', { name: /^去支付/ }))
     const paid = await payByCashier(modal, world, '30.00')
     await expect(modal.getByText(/已开通，有效期至/)).toBeVisible({ timeout: 20_000 })
     const ok = await text(modal.getByText(/已开通，有效期至/))
     await modal.getByRole('button', { name: '完成' }).click()
-    await expect(card(portal, std.name)).toBeVisible()
+    await expect(card(customer, std.name)).toBeVisible()
     return `后台「${toast}」；门户订单页「${row}」→ 去支付 → 支付宝；${paid}；弹窗「${ok}」；我的套餐有${std.name}`
   })
 })
@@ -150,8 +150,8 @@ test('C4：后台线下已收款', async ({ browser, world }) => {
     await dlg.getByLabel('开单原因（写入审计）').fill('w9browser 后台线下已收款')
     await submit(page, dlg.getByRole('button', { name: '入账并开通' }))
     const toast = await seen(page, /已按线下收款入账，已新开一份订阅/)
-    const portal = await openPortal(browser, u)
-    await expect(card(portal, basic.name)).toBeVisible()
+    const customer = await openCustomer(browser, u)
+    await expect(card(customer, basic.name)).toBeVisible()
     return `填凭证号后「入账并开通」；提示「${toast}」；门户我的套餐有${basic.name}`
   })
 })

@@ -19,12 +19,12 @@ func (f fakeMeta) PageMeta(context.Context) service.PageMeta {
 func TestIndexMeta(t *testing.T) {
 	ctx := context.Background()
 
-	// 1. PageMeta{SiteName: "夜海加速", Tagline: "一路畅通"} + PagePortal
+	// 1. PageMeta{SiteName: "夜海加速", Tagline: "一路畅通"} + PageCustomer
 	src1 := fakeMeta{
 		SiteName: "夜海加速",
 		Tagline:  "一路畅通",
 	}
-	f1 := IndexMeta(src1, PagePortal)
+	f1 := IndexMeta(src1, PageCustomer)
 	got1 := f1(ctx)
 	want1 := webapp.IndexMeta{
 		Title:       "夜海加速",
@@ -55,12 +55,12 @@ func TestIndexMeta(t *testing.T) {
 
 	// 门户、后台两种 Page 的 Icon 都等于 DefaultIcon
 	if got1.Icon != DefaultIcon || got2.Icon != DefaultIcon {
-		t.Fatalf("门户、后台两种 Page 的 Icon 都应等于 DefaultIcon: got portal=%s admin=%s", got1.Icon, got2.Icon)
+		t.Fatalf("门户、后台两种 Page 的 Icon 都应等于 DefaultIcon: got customer=%s admin=%s", got1.Icon, got2.Icon)
 	}
 
-	// 3. PageMeta{SiteName: "  "} + PagePortal → Title == "Pandora"、Description == "Pandora"、Icon == DefaultIcon
+	// 3. PageMeta{SiteName: "  "} + PageCustomer → Title == "Pandora"、Description == "Pandora"、Icon == DefaultIcon
 	src3 := fakeMeta{SiteName: "  "}
-	f3 := IndexMeta(src3, PagePortal)
+	f3 := IndexMeta(src3, PageCustomer)
 	got3 := f3(ctx)
 	if got3.Title != "Pandora" {
 		t.Fatalf("title: got %q, want %q", got3.Title, "Pandora")
@@ -78,7 +78,7 @@ func TestIndexMeta(t *testing.T) {
 		t.Fatalf("robots: got %q", got3.Robots)
 	}
 	if !got3.OpenGraph {
-		t.Fatal("portal must enable OpenGraph")
+		t.Fatal("customer must enable OpenGraph")
 	}
 
 	// 4. DefaultIcon 以 data:image/svg+xml;base64, 开头，base64 解码后含 <svg
@@ -97,7 +97,7 @@ func TestIndexMeta(t *testing.T) {
 
 	// 门户 AllowIndexing: true → Robots 为空
 	srcIdx := fakeMeta{SiteName: "站", Tagline: "标", AllowIndexing: true}
-	if got := IndexMeta(srcIdx, PagePortal)(ctx); got.Robots != "" {
+	if got := IndexMeta(srcIdx, PageCustomer)(ctx); got.Robots != "" {
 		t.Fatalf("allow indexing: robots %q", got.Robots)
 	}
 
@@ -107,7 +107,7 @@ func TestIndexMeta(t *testing.T) {
 		Tagline:        "标语",
 		SEODescription: "SEO 描述",
 	}
-	if got := IndexMeta(srcSEO, PagePortal)(ctx); got.Description != "SEO 描述" {
+	if got := IndexMeta(srcSEO, PageCustomer)(ctx); got.Description != "SEO 描述" {
 		t.Fatalf("description: got %q", got.Description)
 	}
 
@@ -115,11 +115,11 @@ func TestIndexMeta(t *testing.T) {
 	srcKW := fakeMeta{
 		SiteName:    "站",
 		SEOKeywords: "a, b",
-		SiteURL:     "https://portal.example.test/",
+		SiteURL:     "https://customer.example.test/",
 	}
-	gotP := IndexMeta(srcKW, PagePortal)(ctx)
-	if gotP.Keywords != "a, b" || gotP.URL != "https://portal.example.test/" {
-		t.Fatalf("portal seo: %+v", gotP)
+	gotP := IndexMeta(srcKW, PageCustomer)(ctx)
+	if gotP.Keywords != "a, b" || gotP.URL != "https://customer.example.test/" {
+		t.Fatalf("customer seo: %+v", gotP)
 	}
 	gotA := IndexMeta(srcKW, PageAdmin)(ctx)
 	if gotA.Keywords != "" || gotA.URL != "" {

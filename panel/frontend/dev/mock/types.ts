@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 export type Json = Record<string, unknown>
-export type MockApp = 'admin' | 'portal'
+export type MockApp = 'admin' | 'customer'
 
 export interface MockUser {
   email: string

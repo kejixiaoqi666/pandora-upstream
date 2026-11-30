@@ -510,7 +510,7 @@ func TestMacros(t *testing.T) {
 	}
 }
 
-func TestPortalForbiddenOnAdminAPI(t *testing.T) {
+func TestCustomerForbiddenOnAdminAPI(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx, nil)
 	_, _, err := e.svc.Queue(asUser(ctx, user), QueueFilter{})

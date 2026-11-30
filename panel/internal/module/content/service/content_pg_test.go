@@ -172,7 +172,7 @@ func TestContentTargetPlanValidationPG(t *testing.T) {
 	}
 }
 
-func TestContentPortalVisibilityPG(t *testing.T) {
+func TestContentCustomerVisibilityPG(t *testing.T) {
 	e := newEnv(t)
 	ctx := e.txCtx()
 	admin := newUser(t, e, ctx)

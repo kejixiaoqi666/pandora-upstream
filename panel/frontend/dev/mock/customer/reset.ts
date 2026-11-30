@@ -1,7 +1,7 @@
 import type { MockModule } from '../types.ts'
 import { assertNoPendingReset, BillingError, createdView, isUuid, placeOrder, readStrict } from './billing.ts'
 import { findPlan } from './catalog.ts'
-import { isLiveSub, portalState } from './fixtures.ts'
+import { isLiveSub, customerState } from './fixtures.ts'
 import { quoteRows, quoteTime, settle } from './quote.ts'
 
 export const reset: MockModule = {
@@ -11,7 +11,7 @@ export const reset: MockModule = {
       if (!body) return
       await ctx.idempotent('order_create', () => {
         try {
-          const state = portalState(ctx.user.userId)
+          const state = customerState(ctx.user.userId)
           const subId = ctx.params.id
           if (!isUuid(subId)) throw new BillingError(404, 'not_found', '订阅不存在')
           const sub = state.subs.find((s) => s.id === subId)

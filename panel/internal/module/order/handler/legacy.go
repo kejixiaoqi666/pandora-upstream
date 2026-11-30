@@ -74,7 +74,7 @@ func legacyFilter(c *gin.Context, defaultLimit int) (service.LegacyFilter, error
 
 // myLegacyOrders 门户「迁移前的订单」。
 func (h *Handler) myLegacyOrders(c *gin.Context) {
-	f, err := legacyFilter(c, portalListDefault)
+	f, err := legacyFilter(c, customerListDefault)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

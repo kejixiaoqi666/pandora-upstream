@@ -22,7 +22,7 @@ type Service interface {
 	UpdateSales(ctx context.Context, planID uuid.UUID, in service.SalesUpdate) (service.PlanDetail, error)
 	SavePlan(ctx context.Context, planID uuid.UUID, in service.PlanSave) (service.SaveResult, error)
 	ReorderPlans(ctx context.Context, ids []uuid.UUID) error
-	PortalCatalog(ctx context.Context, userID *uuid.UUID) ([]service.OfferPlan, error)
+	CustomerCatalog(ctx context.Context, userID *uuid.UUID) ([]service.OfferPlan, error)
 	ListNodeProducts(ctx context.Context) ([]service.NodeProduct, error)
 	CreateNodeProduct(ctx context.Context, in service.NodeProductInput) (service.NodeProduct, error)
 	UpdateNodeProduct(ctx context.Context, id uuid.UUID, in service.NodeProductPatch) (service.NodeProduct, error)
@@ -60,7 +60,7 @@ func (h *Handler) UseNodeCounter(c NodeCounter) { h.nodes = c }
 
 // RegisterPublic 注册门户路由：公开目录不要求登录（带了登录态就按用户组过滤可见性）。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, _ route.Kit) {
-	v1.GET("/plans", h.portalPlans)
+	v1.GET("/plans", h.customerPlans)
 }
 
 // RegisterAdmin 注册后台路由。套餐详情整张表单 PUT /plans/:id 一次保存（列表行内的销售开关仍走 /sales），

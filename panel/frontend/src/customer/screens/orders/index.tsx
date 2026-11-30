@@ -14,12 +14,12 @@ import {
   type OrderRow,
 } from '../common/orders'
 import { PaymentModal, type PayState } from '../common/PayFlow'
-import type { PortalScreenProps } from '../index'
+import type { CustomerScreenProps } from '../index'
 import { PendingOrders } from './Pending'
 import { Receipt } from './Receipt'
 import css from './Orders.module.css'
 
-export default function Orders({ rest }: PortalScreenProps) {
+export default function Orders({ rest }: CustomerScreenProps) {
   const { query } = useHashLocation()
   const selected = rest[0]
   const returning = selected !== undefined && query.get('paid') === '1'

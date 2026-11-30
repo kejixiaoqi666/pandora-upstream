@@ -193,7 +193,7 @@ func quoteBoostLines(ctx context.Context, s *Service, userID uuid.UUID, in Quote
 
 // CreateBoostOrder 门户买流量加油包：锁订阅、复核能买、没有待付的加油包单，走 place（可用余额，不用券；应付为 0 时当场履约）。
 func (s *Service) CreateBoostOrder(ctx context.Context, in BoostOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}

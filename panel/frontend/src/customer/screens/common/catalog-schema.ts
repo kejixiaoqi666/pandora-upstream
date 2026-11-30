@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 // ---------------------------------------------------------------------------
-// GET v1/plans（Go catalog/handler 的 portalPlan，都没有 omitempty）：
+// GET v1/plans（Go catalog/handler 的 customerPlan，都没有 omitempty）：
 // 订阅套餐（kind=subscription）按时间算，月 / 季 / 半年 / 年四档价，traffic_bytes 是每期的流量；
 // 一次性套餐（kind=one_time）只有一档 one_time 价，traffic_bytes 是总流量，validity_days 为 null 即永久。
 // reset 为 null 表示没开流量重置；limit 为 null 表示不限次数。没有币种，只有人民币。

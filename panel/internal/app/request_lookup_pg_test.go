@@ -84,13 +84,13 @@ func checkRequestLookup(t *testing.T, s *stack, admin, id, other, archiveID stri
 			t.Fatalf("无效编号返回 %d", code)
 		}
 	}
-	second, portal := s.user()
-	for _, bearer := range []string{"", portal} {
+	second, customer := s.user()
+	for _, bearer := range []string{"", customer} {
 		if code, _ := s.api(s.adm, bearer, http.MethodGet, requestLookupPath+id, ""); code != http.StatusUnauthorized {
 			t.Fatalf("未授权后台读取返回 %d", code)
 		}
 	}
-	if code, _ := s.api(s.pub, portal, http.MethodGet, requestLookupPath+id, ""); code != http.StatusNotFound {
+	if code, _ := s.api(s.pub, customer, http.MethodGet, requestLookupPath+id, ""); code != http.StatusNotFound {
 		t.Fatalf("门户不应注册查询：%d", code)
 	}
 	// 重用完整编号但换归档账号；无凭据失败必须留空，不能从归档搬属主。一次运维拉取照列、带标记。

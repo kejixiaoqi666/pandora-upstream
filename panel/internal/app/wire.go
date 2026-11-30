@@ -100,7 +100,7 @@ type services struct {
 	webhook    *webhooksvc.Service
 	report     *reportsvc.Service
 	// 门户首页片段的内容（入口页用；首页设置提交后经 settings 的监听清缓存）
-	home *portalHome
+	home *customerHome
 	// idemFPKey 是幂等请求指纹的 HMAC 密钥（从主密钥派生）
 	idemFPKey []byte
 	limiter   *ratelimit.Limiter
@@ -494,7 +494,7 @@ func buildServices(r *runtime) (*services, error) {
 	// 后台改了主域名，提交后 notify 用新地址重新注册 Telegram webhook（失败只记日志）
 	settingsSvc.UseSiteURLChangeListener(notifySvc)
 	// 门户首页片段：站点名等取 appearance 快照，首页设置取 settings、套餐取 catalog；后台保存首页设置后同步清它的缓存
-	homeSnap := newPortalHome(settingsSvc, catalogSvc, appearanceSvc)
+	homeSnap := newCustomerHome(settingsSvc, catalogSvc, appearanceSvc)
 	homeSnap.useExtras(nodeSvc, settingsSvc)
 	settingsSvc.UseHomeChangeListener(homeSnap)
 	// 后台切换访问留证开关，提交后让节点会话重连、按新值重新协商 access_v1（只断控制流，不影响用户连接）

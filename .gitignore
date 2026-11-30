@@ -8,8 +8,8 @@
 # 保证没有 npm 的机器上 go build 照常通过
 /panel/web/admin/*
 !/panel/web/admin/index.html
-/panel/web/portal/*
-!/panel/web/portal/index.html
+/panel/web/customer/*
+!/panel/web/customer/index.html
 /pdnd/bin/
 /pdnd/.tmp/
 /pdnd/release/dist/

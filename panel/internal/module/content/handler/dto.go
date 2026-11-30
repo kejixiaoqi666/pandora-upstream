@@ -30,8 +30,8 @@ type adminPageView struct {
 	CreatedByName    *string    `json:"created_by_name,omitempty"`
 }
 
-// portalPageView 是门户可见文章 JSON 形状（不暴露内部字段）。
-type portalPageView struct {
+// customerPageView 是门户可见文章 JSON 形状（不暴露内部字段）。
+type customerPageView struct {
 	Slug        string     `json:"slug"`
 	Kind        string     `json:"kind"`
 	Category    string     `json:"category,omitempty"`
@@ -95,8 +95,8 @@ func adminPageFrom(p service.Page) adminPageView {
 	return out
 }
 
-func portalPageFrom(p service.Page) portalPageView {
-	return portalPageView{
+func customerPageFrom(p service.Page) customerPageView {
+	return customerPageView{
 		Slug:        p.Slug,
 		Kind:        p.Kind,
 		Category:    p.Category,

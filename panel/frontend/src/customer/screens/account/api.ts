@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { useApi } from '../../../shell/runtime'
 import { PREF_CATEGORIES, PREF_CHANNELS, type PrefCategory, type PrefChannel } from './model'
 
-const PREFIX = ['portal', 'account'] as const
+const PREFIX = ['customer', 'account'] as const
 const SESSIONS_KEY = [...PREFIX, 'sessions'] as const
 const TELEGRAM_KEY = [...PREFIX, 'telegram'] as const
 const PREFS_KEY = [...PREFIX, 'preferences'] as const

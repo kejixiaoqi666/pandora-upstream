@@ -127,7 +127,7 @@ func (s *Service) processImage(ctx context.Context, raw []byte) (imagesafe.Resul
 // UploadAttachment 门户上传一张图片。ticketID 为 nil 是建单前暂存（建单时随 attachment_ids 挂上）。
 // 图片在事务外处理（处理要几十到几百毫秒，不持锁）；事务里锁工单行再数，超限的不落库。
 func (s *Service) UploadAttachment(ctx context.Context, ticketID *uuid.UUID, raw []byte) (Upload, error) {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return Upload{}, err
 	}
@@ -321,7 +321,7 @@ func withAttachments(ms []Message, by map[uuid.UUID][]Attachment) []Message {
 
 // MyAttachment 门户取自己工单里的一张图（thumb 为真取缩略图）。别人的、不存在的、已删的一律 404。
 func (s *Service) MyAttachment(ctx context.Context, ticketID, attID uuid.UUID, thumb bool) (AttachmentBlob, error) {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return AttachmentBlob{}, err
 	}

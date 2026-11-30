@@ -14,8 +14,8 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// portalUser 取门户登录用户的 ID；没有登录主体回 401。
-func portalUser(ctx context.Context) (uuid.UUID, error) {
+// customerUser 取门户登录用户的 ID；没有登录主体回 401。
+func customerUser(ctx context.Context) (uuid.UUID, error) {
 	p, ok := authn.From(ctx)
 	if !ok || p.UserID == uuid.Nil {
 		return uuid.Nil, errs.New(errs.Unauthorized)
@@ -96,7 +96,7 @@ func withMessages(t Ticket, ms []Message) TicketDetail {
 
 // messagesFrom 转换消息。portal 为真时作者名只给用户消息（用户自己的显示名），客服与系统一律 nil；
 // 后台给作者的显示名。contacts 来自 Users.Contacts。
-func messagesFrom(ms []model.Message, contacts map[uuid.UUID]identitysvc.Contact, portal bool) []Message {
+func messagesFrom(ms []model.Message, contacts map[uuid.UUID]identitysvc.Contact, customer bool) []Message {
 	out := make([]Message, 0, len(ms))
 	for _, m := range ms {
 		v := Message{
@@ -114,7 +114,7 @@ func messagesFrom(ms []model.Message, contacts map[uuid.UUID]identitysvc.Contact
 		if v.Withdrawn {
 			v.Body = ""
 		}
-		if m.AuthorID != nil && (!portal || m.AuthorKind == AuthorUser) {
+		if m.AuthorID != nil && (!customer || m.AuthorKind == AuthorUser) {
 			if c, ok := contacts[*m.AuthorID]; ok {
 				v.AuthorName = c.DisplayName
 			}

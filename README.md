@@ -171,7 +171,7 @@ make test-pg PKG=./internal/module/order/...   # 在数据基座上真跑连库�
 make vet
 make invariants        # 数据层不变量 tests/invariants.sql（要先 make up、make migrate）
 make frontend-check    # 前端：npm ci + lint + typecheck + vitest + 双入口构建
-make frontend-embed    # 构建前端并同步进 web/{admin,portal}
+make frontend-embed    # 构建前端并同步进 web/{admin,customer}
 ```
 
 建管理员（口令从标准输入读）：
@@ -187,7 +187,7 @@ go run ./tools/depguardgen
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0 run ./...
 ```
 
-没有 Docker 时，`make up` 与要数据库的测试都跑不了；跳过不等于通过，以 CI 为准。前端只看页面时可以不起后端：`cd frontend && npm run dev:admin`（或 `dev:portal`）用内置的假后端。前端依赖里的图标库 `@hugeicons-pro` 走私有源，`npm ci` 要令牌 `HUGEICONS_NPM_TOKEN`（见 `panel/frontend/AGENTS.md`）。
+没有 Docker 时，`make up` 与要数据库的测试都跑不了；跳过不等于通过，以 CI 为准。前端只看页面时可以不起后端：`cd frontend && npm run dev:admin`（或 `dev:customer`）用内置的假后端。前端依赖里的图标库 `@hugeicons-pro` 走私有源，`npm ci` 要令牌 `HUGEICONS_NPM_TOKEN`（见 `panel/frontend/AGENTS.md`）。
 
 ### 端口
 

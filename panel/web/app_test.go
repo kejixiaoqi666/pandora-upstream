@@ -26,12 +26,12 @@ var (
 // 2026-10-20 实测后台 JS 383974 / CSS 27853，门户 JS 423494 / CSS 124375（其中约 95KB 是展示字体的 @font-face）；
 // 两边 JS 的大头都是 react-dom、zod、query-core 这层底座。超了先看是不是有模块被静态 import 进了登录路径。
 var firstScreenBudget = map[string]struct{ js, css int64 }{
-	"admin":  {js: 400_000, css: 40_000},
-	"portal": {js: 440_000, css: 135_000},
+	"admin":    {js: 400_000, css: 40_000},
+	"customer": {js: 440_000, css: 135_000},
 }
 
 func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {
-	for domain, app := range map[string]fs.FS{"admin": AdminApp, "portal": PortalApp} {
+	for domain, app := range map[string]fs.FS{"admin": AdminApp, "customer": CustomerApp} {
 		raw, err := fs.ReadFile(app, "index.html")
 		if err != nil {
 			t.Fatalf("%s: index.html missing from embed: %v", domain, err)
@@ -46,8 +46,8 @@ func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {
 		}
 		checkBuiltEntry(t, domain, app, index)
 		// 服务端首页片段插在 <div id="root"> 之前（webapp.insertBeforeRoot）；标记写法一变首页会静默消失
-		if domain == "portal" && strings.Count(index, `<div id="root">`) != 1 {
-			t.Fatalf("portal: entry must contain exactly one <div id=\"root\"> for the home fragment")
+		if domain == "customer" && strings.Count(index, `<div id="root">`) != 1 {
+			t.Fatalf("customer: entry must contain exactly one <div id=\"root\"> for the home fragment")
 		}
 	}
 }
@@ -84,7 +84,7 @@ func checkBuiltEntry(t *testing.T, domain string, app fs.FS, index string) {
 }
 
 func TestEmbeddedEntryFirstScreenBudget(t *testing.T) {
-	for domain, app := range map[string]fs.FS{"admin": AdminApp, "portal": PortalApp} {
+	for domain, app := range map[string]fs.FS{"admin": AdminApp, "customer": CustomerApp} {
 		raw, err := fs.ReadFile(app, "index.html")
 		if err != nil {
 			t.Fatalf("%s: index.html missing from embed: %v", domain, err)

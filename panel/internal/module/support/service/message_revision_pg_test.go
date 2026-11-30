@@ -64,11 +64,11 @@ func TestPGMessageRevisions(t *testing.T) {
 	if err := e.svc.EditMessage(actx, edit); err != nil {
 		t.Fatal(err)
 	}
-	portal, err := e.svc.MyTicket(uctx, tk.ID)
+	customer, err := e.svc.MyTicket(uctx, tk.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range portal.Messages {
+	for _, m := range customer.Messages {
 		if m.ID == agentID && (!m.Edited || m.Version != 3 || m.Body != edit.Body) {
 			t.Fatalf("编辑状态错误: %+v", m)
 		}
@@ -84,11 +84,11 @@ func TestPGMessageRevisions(t *testing.T) {
 	if err := e.svc.EditMessage(actx, edit); !errors.Is(err, ErrMessageWithdrawn) {
 		t.Fatalf("撤回后不能编辑: %v", err)
 	}
-	portal, err = e.svc.MyTicket(uctx, tk.ID)
+	customer, err = e.svc.MyTicket(uctx, tk.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range portal.Messages {
+	for _, m := range customer.Messages {
 		if m.ID == agentID && (!m.Withdrawn || m.Body != "" || len(m.Attachments) != 0 || m.Version != 4) {
 			t.Fatalf("撤回状态错误: %+v", m)
 		}

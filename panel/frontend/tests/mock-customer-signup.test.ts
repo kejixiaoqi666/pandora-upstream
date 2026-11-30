@@ -3,16 +3,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS, MOCK_DISABLED_ACCOUNT } from '../dev/mock-api'
 import { close, serve } from './mock-helpers'
 
-describe('mock api · portal signup & mail-link', () => {
+describe('mock api · customer signup & mail-link', () => {
   let server: Server
   let base: string
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
+    ;({ server, base } = await serve('customer'))
   })
   afterAll(() => close(server))
 
   const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-  const setSignup = (body: Record<string, unknown>) => post('/__mock/portal-signup', body)
+  const setSignup = (body: Record<string, unknown>) => post('/__mock/customer-signup', body)
 
   afterEach(async () => {
     await setSignup({ reset: true })
@@ -70,7 +70,7 @@ describe('mock api · portal signup & mail-link', () => {
 
   it('verification on: a taken email gets a token but no code', async () => {
     await setSignup({ email_verification: true })
-    const start = await post('/v1/auth/register/start', { email: MOCK_ACCOUNTS.portal.email })
+    const start = await post('/v1/auth/register/start', { email: MOCK_ACCOUNTS.customer.email })
     expect(start.status).toBe(200)
     const body = (await start.json()) as { registration_token: string; verification_required: boolean; message: string }
     expect(body).toMatchObject({ verification_required: true, message: '若该邮箱可用于注册，验证码已发送' })
@@ -127,7 +127,7 @@ describe('mock api · portal signup & mail-link', () => {
     expect(await regStart.json()).toMatchObject({
       error: { code: 'service_unavailable', message: '邮件发送暂停，暂时无法注册，请稍后再试' },
     })
-    const mailStart = await post('/v1/auth/mail-link/start', { email: MOCK_ACCOUNTS.portal.email })
+    const mailStart = await post('/v1/auth/mail-link/start', { email: MOCK_ACCOUNTS.customer.email })
     expect(mailStart.status).toBe(503)
     expect(await mailStart.json()).toMatchObject({
       error: { message: '邮件发送暂停，暂时无法用邮件登录，请稍后再试' },
@@ -162,12 +162,12 @@ describe('mock api · portal signup & mail-link', () => {
     const nobody = await post('/v1/auth/login', { email: 'nobody-login@example.test', password: MOCK_DISABLED_ACCOUNT.password })
     expect(nobody.status).toBe(401)
     expect(await nobody.json()).toMatchObject({ error: { code: 'unauthorized', message: '邮箱或密码不正确' } })
-    const wrongKnown = await post('/v1/auth/login', { email: MOCK_ACCOUNTS.portal.email, password: 'wrong-pass-1' })
+    const wrongKnown = await post('/v1/auth/login', { email: MOCK_ACCOUNTS.customer.email, password: 'wrong-pass-1' })
     expect(wrongKnown.status).toBe(401)
     expect(await wrongKnown.json()).toMatchObject({ error: { code: 'unauthorized', message: '邮箱或密码不正确' } })
   })
 
-  it('portal-signup rejects unknown keys and bad types without changing anything', async () => {
+  it('customer-signup rejects unknown keys and bad types without changing anything', async () => {
     expect((await setSignup({ registration_mode: 'sometimes' })).status).toBe(422)
     expect((await setSignup({ nope: true })).status).toBe(422)
     expect((await setSignup({ mail_paused: 'yes' })).status).toBe(422)
@@ -176,7 +176,7 @@ describe('mock api · portal signup & mail-link', () => {
   })
 
   it('mail-link start, login, and one-time token', async () => {
-    const email = MOCK_ACCOUNTS.portal.email
+    const email = MOCK_ACCOUNTS.customer.email
     const start = await post('/v1/auth/mail-link/start', { email })
     expect(await start.json()).toEqual({ ok: true, message: '如果这个邮箱已注册，登录链接已发出，15 分钟内有效' })
     const mock = (await (await fetch(`${base}/__mock/mail-link`)).json()) as { token: string | null }

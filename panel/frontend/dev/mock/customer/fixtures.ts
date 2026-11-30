@@ -14,7 +14,7 @@ export const MOCK_TIMEZONE = 'Asia/Shanghai'
 export const MOCK_SITE = 'Pandora'
 
 // ---------------------------------------------------------------------------
-// 场景：POST /v1/__mock/portal-scenario {"name": "..."} 切换，切换即重建全部用户状态
+// 场景：POST /v1/__mock/customer-scenario {"name": "..."} 切换，切换即重建全部用户状态
 //   default  一条生效订阅、一张待支付单、公告（含 critical）
 //   empty    无订阅、无订单、无公告
 //   multi    两条生效订阅（第二条旧价续费不可用）+ 流量版一次性
@@ -136,7 +136,7 @@ export interface AnnouncementFixture {
   published_at: string | null
 }
 
-export interface PortalState {
+export interface CustomerState {
   subs: SubFixture[]
   /** 余额（分）；下单抵扣当场扣，订单过期或取消时退回 */
   balance: number
@@ -148,7 +148,7 @@ export interface PortalState {
   redemptions: RedemptionFixture[]
   /** 已兑换过的卡码（大写），再兑回 422 */
   usedCodes: Set<string>
-  /** 每人份数上限（Go settings purchase.max_subscriptions）；缺席或 0 = 不限。测试直接改 portalState(userId).maxSubscriptions，或调 POST /v1/__mock/purchase-limits */
+  /** 每人份数上限（Go settings purchase.max_subscriptions）；缺席或 0 = 不限。测试直接改 customerState(userId).maxSubscriptions，或调 POST /v1/__mock/purchase-limits */
   maxSubscriptions?: number
 }
 
@@ -170,9 +170,9 @@ export interface RedemptionFixture {
   redeemed_at: string
 }
 
-const states = new Map<string, PortalState>()
+const states = new Map<string, CustomerState>()
 
-export function portalState(userId: string): PortalState {
+export function customerState(userId: string): CustomerState {
   let state = states.get(userId)
   if (!state) {
     state = build(scenario())
@@ -278,7 +278,7 @@ export function makeSub(init: {
 /** multi 场景第二条订阅用的已下架旧价格：目录里没有，续费时 renewal_price.available=false（续费遇改价） */
 export const ARCHIVED_PRICE_ID = '6f1c2a10-0000-4000-8000-0000000000aa'
 
-function build(s: Scenario): PortalState {
+function build(s: Scenario): CustomerState {
   if (isProto(s)) return buildProto(s)
   if (s === 'empty') return { subs: [], balance: 2650, ledger: [], orders: [], announcements: [], redemptions: [], usedCodes: new Set() }
   const now = Date.now()

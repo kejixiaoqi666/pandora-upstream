@@ -1,7 +1,7 @@
 import type { Json, MockModule } from '../types.ts'
 import { assertNoPendingReset, BillingError, couponCheck, couponFace, isUuid, readStrict } from './billing.ts'
 import { findPlan, MIN_PAYMENT, plansNow, type CatalogPlan, type CatalogPrice } from './catalog.ts'
-import { addInterval, gate, isDead, isLiveSub, isRevivable, portalState, subPermanent, usedBytes, type PortalState, type SubFixture } from './fixtures.ts'
+import { addInterval, gate, isDead, isLiveSub, isRevivable, customerState, subPermanent, usedBytes, type CustomerState, type SubFixture } from './fixtures.ts'
 import { applyBalance, waiveSmallDue, type Balance } from './purchase.ts'
 // ---------------------------------------------------------------------------
 // 统一报价：POST /v1/me/checkout/quote 与建单接口共用。
@@ -108,7 +108,7 @@ interface RowSpec {
 }
 
 /** strictCoupon：建单时优惠码不能用就整单拒绝；报价时写进 coupon_error、不让报价失败 */
-function row(state: PortalState, spec: RowSpec, coupon: unknown, strictCoupon: boolean, subtotalOverride?: number): QuoteRow {
+function row(state: CustomerState, spec: RowSpec, coupon: unknown, strictCoupon: boolean, subtotalOverride?: number): QuoteRow {
   const subtotal = subtotalOverride !== undefined ? subtotalOverride : spec.price!.unit_amount
   let discount = 0
   let couponError: string | null = null
@@ -156,7 +156,7 @@ function row(state: PortalState, spec: RowSpec, coupon: unknown, strictCoupon: b
   }
 }
 
-function ownedSub(state: PortalState, id: unknown): SubFixture {
+function ownedSub(state: CustomerState, id: unknown): SubFixture {
   const sub = typeof id === 'string' ? state.subs.find((s) => s.id === id) : undefined
   if (!sub) throw new BillingError(404, 'not_found', '订阅不存在')
   return sub
@@ -192,7 +192,7 @@ export interface QuoteInput {
 }
 
 /** 每人份数上限（Go order/service/limits.go 的 subscriptionCap 同口径）：手里的份（生效的 + 过期但还能续费的）+ 全部待付新购单（不看付款期限）。没开（0）或没到上限回 null */
-export function subscriptionCapRefusal(state: PortalState, at: number): string | null {
+export function subscriptionCapRefusal(state: CustomerState, at: number): string | null {
   const max = state.maxSubscriptions ?? 0
   if (max <= 0) return null
   const held = state.subs.filter((s) => !isDead(s, at)).length
@@ -207,7 +207,7 @@ export function subscriptionCapRefusal(state: PortalState, at: number): string |
 }
 
 /** 按 action 展开报价行；strictCoupon 见 row */
-export function quoteRows(state: PortalState, req: QuoteInput, at: number, strictCoupon = false): QuoteRow[] {
+export function quoteRows(state: CustomerState, req: QuoteInput, at: number, strictCoupon = false): QuoteRow[] {
   const coupon = req.coupon_code
   switch (req.action) {
     case 'renew': {
@@ -321,7 +321,7 @@ export interface Settled {
 }
 
 /** 选出与价格档对应的那一行、套上余额，并与 expect 比对 */
-export function settle(state: PortalState, rows: QuoteRow[], priceId: string | null, body: Json): Settled {
+export function settle(state: CustomerState, rows: QuoteRow[], priceId: string | null, body: Json): Settled {
   const hit = priceId === null ? rows[0] : rows.find((r) => r.price_id === priceId)
   if (!hit) throw new BillingError(409, 'conflict', '所选价格已下架，请重新选择')
   const want = body.use_balance
@@ -337,7 +337,7 @@ export function settle(state: PortalState, rows: QuoteRow[], priceId: string | n
 }
 
 /** 同一套餐同时只能有一张未付款的新购单（防两个标签页各付一次）；报价与建单都拦（Go ensureNoPendingNewOrder）。过了付款期限还没关掉的那张也拦，另带 lapsed=true，门户只给「取消它」 */
-export function assertNoPendingNew(state: PortalState, planId: string, planName: string) {
+export function assertNoPendingNew(state: CustomerState, planId: string, planName: string) {
   const open = state.orders.find((o) => o.kind === 'new' && o.status === 'pending_payment' && o.effect.type === 'new' && o.effect.planId === planId)
   if (!open) return
   const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
@@ -345,7 +345,7 @@ export function assertNoPendingNew(state: PortalState, planId: string, planName:
   throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
 }
 
-function hasPendingChange(state: PortalState, subId: string): boolean {
+function hasPendingChange(state: CustomerState, subId: string): boolean {
   return state.orders.some(
     (o) =>
       o.subscription_id === subId &&
@@ -354,7 +354,7 @@ function hasPendingChange(state: PortalState, subId: string): boolean {
   )
 }
 
-function landingCandidates(state: PortalState, at: number): SubFixture[] {
+function landingCandidates(state: CustomerState, at: number): SubFixture[] {
   const live = state.subs.filter((s) => !isDead(s, at))
   live.sort((a, b) => {
     const al = isLiveSub(a) ? 1 : 0
@@ -374,7 +374,7 @@ export const quote: MockModule = {
       const plan = findPlan(planId)
       if (!plan) return ctx.fail(404, 'not_found', '套餐不存在')
       if (!plan.allowNew) return ctx.fail(409, 'conflict', '该套餐当前不接受新购')
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       const at = Date.now()
       const subs = landingCandidates(state, at)
       const capped = subscriptionCapRefusal(state, at)
@@ -395,7 +395,7 @@ export const quote: MockModule = {
       if (!(await gate(ctx))) return
       const body = await readStrict(ctx, ['action', 'subscription_id', 'plan_id', 'coupon_code', 'new_copy'])
       if (!body) return
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       const at = Date.now()
       try {
         const req = body as unknown as QuoteInput
@@ -418,7 +418,7 @@ export const quote: MockModule = {
       if (Number.isNaN(n)) {
         return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { max_subscriptions: '须为非负整数' })
       }
-      portalState(ctx.user.userId).maxSubscriptions = n
+      customerState(ctx.user.userId).maxSubscriptions = n
       ctx.send(200, { max_subscriptions: n })
     },
   },

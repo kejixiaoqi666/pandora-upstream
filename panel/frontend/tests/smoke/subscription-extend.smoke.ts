@@ -19,7 +19,7 @@ describe('后台加时长', () => {
   it(`加 7 天：订阅与门户链接的到期一起往后推，同键重放回同一份 ← ${at}`, async () => {
     try {
       const admin: ApiClient = pageClient('admin')
-      const before = await admin.get(`v1/users/${s.portal.user_id}`, userDetailSchema)
+      const before = await admin.get(`v1/users/${s.customer.user_id}`, userDetailSchema)
       const sub = before.subscriptions.find((x) => x.id === s.subscription_id)
       expect(sub?.status, '种子订阅不是生效中').toBe('active')
       expect(sub?.current_period_end, '种子订阅没有到期时间').toBeTruthy()
@@ -38,11 +38,11 @@ describe('后台加时长', () => {
       const replayed = [...lastHeaders.entries()].reverse().find(([u]) => u.includes(`/${path}`))?.[1].get('Idempotency-Replayed')
       expect(replayed, '同键重放没有带 Idempotency-Replayed').toBe('true')
 
-      const after = await admin.get(`v1/users/${s.portal.user_id}`, userDetailSchema)
+      const after = await admin.get(`v1/users/${s.customer.user_id}`, userDetailSchema)
       const end = after.subscriptions.find((x) => x.id === s.subscription_id)?.current_period_end
       expect(Date.parse(end ?? ''), '用户详情里的到期没变').toBe(Date.parse(first.period_end))
       // 链接不单独过期，能不能用只看订阅本身：延期后照常可用
-      const links = await pageClient('portal').get('v1/me/subscription-links', linksSchema)
+      const links = await pageClient('customer').get('v1/me/subscription-links', linksSchema)
       const link = links.links.find((l) => l.subscription_id === s.subscription_id)
       expect(link, '门户链接列表里没有这份订阅').toBeTruthy()
       expect(link?.expired, '延期后门户链接却显示已过期').toBe(false)

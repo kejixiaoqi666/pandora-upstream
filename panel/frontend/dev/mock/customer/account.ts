@@ -2,7 +2,7 @@ import { createHash, randomInt } from 'node:crypto'
 import { issueQuickLogin } from '../quick-login.ts'
 import type { MockContext, MockModule } from '../types.ts'
 import { isUuid, readStrict } from './billing.ts'
-import { gate, portalState, scenario, type PortalState } from './fixtures.ts'
+import { gate, customerState, scenario, type CustomerState } from './fixtures.ts'
 
 interface SessionFixture {
   id: string
@@ -38,15 +38,15 @@ const CATALOG: ReadonlyArray<{ category: string; channel: string; locked: boolea
   { category: 'marketing', channel: 'email', locked: false },
 ]
 
-// 挂在 PortalState 上（WeakMap），切场景重建时跟着重建
-const states = new WeakMap<PortalState, AccountState>()
+// 挂在 CustomerState 上（WeakMap），切场景重建时跟着重建
+const states = new WeakMap<CustomerState, AccountState>()
 
 function stateOf(userId: string): AccountState {
-  const portal = portalState(userId)
-  let state = states.get(portal)
+  const customer = customerState(userId)
+  let state = states.get(customer)
   if (!state) {
     state = build()
-    states.set(portal, state)
+    states.set(customer, state)
   }
   return state
 }

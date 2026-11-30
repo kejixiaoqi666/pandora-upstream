@@ -140,8 +140,8 @@ func grantBindFrom(raw *string) (*uuid.UUID, error) {
 	return &id, nil
 }
 
-// portalUserID 取门户登录主体的用户 id；没有主体回 401。
-func portalUserID(c *gin.Context) (uuid.UUID, bool) {
+// customerUserID 取门户登录主体的用户 id；没有主体回 401。
+func customerUserID(c *gin.Context) (uuid.UUID, bool) {
 	p, ok := authn.From(c.Request.Context())
 	if !ok || p.UserID == uuid.Nil {
 		httpx.Fail(c, errs.New(errs.Unauthorized))
@@ -250,7 +250,7 @@ func (h *Handler) revokeGrant(c *gin.Context) {
 }
 
 func (h *Handler) myGrants(c *gin.Context) {
-	userID, ok := portalUserID(c)
+	userID, ok := customerUserID(c)
 	if !ok {
 		return
 	}
@@ -274,7 +274,7 @@ func (h *Handler) myGrants(c *gin.Context) {
 }
 
 func (h *Handler) bindMyGrant(c *gin.Context) {
-	userID, ok := portalUserID(c)
+	userID, ok := customerUserID(c)
 	if !ok {
 		return
 	}

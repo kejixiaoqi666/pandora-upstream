@@ -66,7 +66,7 @@ const intentSchema = z.object({
 /** 回跳后要刷新的读数：余额、套餐、订单全在 portal 前缀下 */
 function useRefreshAccount() {
   const client = useQueryClient()
-  return () => void client.invalidateQueries({ queryKey: ['portal'] })
+  return () => void client.invalidateQueries({ queryKey: ['customer'] })
 }
 
 const TITLES: Record<PayState['phase'], string> = { redirect: '付款', done: '支付成功', confirm: '正在确认支付结果', choose: '去支付' }

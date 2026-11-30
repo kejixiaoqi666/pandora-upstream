@@ -37,7 +37,7 @@ func (h *Handler) myTicket(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, portalDetailFrom(d))
+	httpx.OK(c, customerDetailFrom(d))
 }
 
 // create 门户建单。

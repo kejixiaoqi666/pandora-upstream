@@ -174,7 +174,7 @@ func TestAdminMeTelegramRoutes(t *testing.T) {
 	}
 }
 
-func TestPortalMeTelegramDiscussLink(t *testing.T) {
+func TestCustomerMeTelegramDiscussLink(t *testing.T) {
 	uid := ptlUID()
 
 	// 1. DiscussLink 为空 -> 响应里 discuss_link 为 null

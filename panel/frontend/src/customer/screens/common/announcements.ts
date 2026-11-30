@@ -23,7 +23,7 @@ export const listSchema = z.object({ announcements: z.array(announcementSchema) 
 export function useAnnouncements() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'announcements'],
+    queryKey: ['customer', 'announcements'],
     queryFn: ({ signal }) => api.get('v1/me/announcements', listSchema, { signal }),
     select: (d) => d.announcements,
     meta: { topics: ['announcements.changed'] },

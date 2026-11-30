@@ -4,7 +4,7 @@ import { useApi } from '../../../shell/runtime'
 
 const CONTENT_KINDS = ['page', 'kb_article', 'tutorial', 'legal'] as const
 
-// Go portalPageView：category / summary / published_at 都是 omitempty，空即缺席
+// Go customerPageView：category / summary / published_at 都是 omitempty，空即缺席
 export const contentPageSchema = z.object({
   slug: z.string(),
   kind: z.enum(CONTENT_KINDS),
@@ -19,7 +19,7 @@ export type ContentPage = z.output<typeof contentPageSchema>
 // 契约写 body: string，但 Go 同样是 omitempty：空正文时字段缺席，归一为 ''
 export const contentDetailSchema = z.object({ page: contentPageSchema.extend({ body: z.string().optional().transform((b) => b ?? '') }) })
 
-const PREFIX = ['portal', 'help'] as const
+const PREFIX = ['customer', 'help'] as const
 
 export function useHelpPages(q: string) {
   const api = useApi()

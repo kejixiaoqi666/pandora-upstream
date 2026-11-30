@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { MockModule } from '../types.ts'
 import { isUuid } from './billing.ts'
-import { gate, portalState, scenario, type PortalState } from './fixtures.ts'
+import { gate, customerState, scenario, type CustomerState } from './fixtures.ts'
 
 interface NotificationFixture {
   id: string
@@ -12,15 +12,15 @@ interface NotificationFixture {
   read_at: string | null
 }
 
-// 挂在 PortalState 上（WeakMap），切场景重建时跟着重建
-const states = new WeakMap<PortalState, NotificationFixture[]>()
+// 挂在 CustomerState 上（WeakMap），切场景重建时跟着重建
+const states = new WeakMap<CustomerState, NotificationFixture[]>()
 
 function inbox(userId: string): NotificationFixture[] {
-  const portal = portalState(userId)
-  let list = states.get(portal)
+  const customer = customerState(userId)
+  let list = states.get(customer)
   if (!list) {
     list = build()
-    states.set(portal, list)
+    states.set(customer, list)
   }
   return list
 }
@@ -64,7 +64,7 @@ export const messages: MockModule = {
     // 最多 20 条，置顶优先、再按发布时间倒序
     'GET /v1/me/announcements': async (ctx) => {
       if (!(await gate(ctx))) return
-      const list = [...portalState(ctx.user.userId).announcements].sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.published_at ?? '').localeCompare(a.published_at ?? ''))
+      const list = [...customerState(ctx.user.userId).announcements].sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.published_at ?? '').localeCompare(a.published_at ?? ''))
       ctx.send(200, { announcements: list.slice(0, 20) })
     },
   },

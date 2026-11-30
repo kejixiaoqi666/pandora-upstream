@@ -24,11 +24,11 @@ type homeDownloadsReader interface {
 }
 
 // useExtras 装配两节附加内容的来源；不调就没有这两节（测试里多数用例不关心）。
-func (p *portalHome) useExtras(r homeRegionReader, d homeDownloadsReader) {
+func (p *customerHome) useExtras(r homeRegionReader, d homeDownloadsReader) {
 	p.regions, p.downloads = r, d
 }
 
-func (p *portalHome) loadRegions(ctx context.Context) []webapp.HomeRegion {
+func (p *customerHome) loadRegions(ctx context.Context) []webapp.HomeRegion {
 	if p.regions == nil {
 		return nil
 	}
@@ -48,7 +48,7 @@ func (p *portalHome) loadRegions(ctx context.Context) []webapp.HomeRegion {
 	return out
 }
 
-func (p *portalHome) loadApps(ctx context.Context) []webapp.HomeApp {
+func (p *customerHome) loadApps(ctx context.Context) []webapp.HomeApp {
 	if p.downloads == nil {
 		return nil
 	}

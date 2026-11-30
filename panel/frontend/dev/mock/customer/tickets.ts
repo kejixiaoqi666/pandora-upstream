@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { MockContext, MockModule } from '../types.ts'
 import { BillingError, isUuid, readStrict } from './billing.ts'
-import { gate, portalState, scenario, type PortalState } from './fixtures.ts'
+import { gate, customerState, scenario, type CustomerState } from './fixtures.ts'
 import { attachmentView, IMAGE_MAX_BYTES, imageById, imageInfo, imagesOfMessage, imagesWhere, multipartFile, seedImage, storeImage } from '../ticket-images.ts'
 
 const DAY_MS = 86_400_000
@@ -46,16 +46,16 @@ interface TicketFixture {
 }
 
 // ---------------------------------------------------------------------------
-// 状态：挂在 PortalState 上（WeakMap），切场景重建 PortalState 时跟着重建
+// 状态：挂在 CustomerState 上（WeakMap），切场景重建 CustomerState 时跟着重建
 // ---------------------------------------------------------------------------
-const states = new WeakMap<PortalState, TicketFixture[]>()
+const states = new WeakMap<CustomerState, TicketFixture[]>()
 
 function ticketsOf(userId: string): TicketFixture[] {
-  const portal = portalState(userId)
-  let list = states.get(portal)
+  const customer = customerState(userId)
+  let list = states.get(customer)
   if (!list) {
-    list = build(portal, userId)
-    states.set(portal, list)
+    list = build(customer, userId)
+    states.set(customer, list)
   }
   return list
 }
@@ -69,10 +69,10 @@ function seed(init: Omit<TicketFixture, 'id' | 'ticket_no' | 'priority' | 'updat
   return { id: randomUUID(), ticket_no: ticketNo(), priority: priorityOf(init.category), updated_at: init.messages.at(-1)!.created_at, resolved_at: init.resolved_at ?? null, ...init }
 }
 
-function build(portal: PortalState, userId: string): TicketFixture[] {
+function build(customer: CustomerState, userId: string): TicketFixture[] {
   const s = scenario()
   if (s === 'empty') return []
-  const paid = portal.orders.find((o) => o.status === 'fulfilled' || o.status === 'paid')
+  const paid = customer.orders.find((o) => o.status === 'fulfilled' || o.status === 'paid')
   const H = 3_600_000
   const list = [
     seed({
@@ -315,7 +315,7 @@ export const tickets: MockModule = {
         let order: TicketFixture['order'] = null
         const orderId = str(body.order_id)
         if (orderId) {
-          const o = portalState(ctx.user.userId).orders.find((x) => x.id === orderId)
+          const o = customerState(ctx.user.userId).orders.find((x) => x.id === orderId)
           if (!o) return new BillingError(422, 'validation_failed', '请求参数校验未通过', { order_id: '订单不存在' }).result()
           order = { id: o.id, order_no: o.order_no }
         }

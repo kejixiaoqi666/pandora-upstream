@@ -1,5 +1,5 @@
 [Unit]
-Description=Pandora panel (pandora serve: portal, admin and node gRPC)
+Description=Pandora panel (pandora serve: customer, admin and node gRPC)
 Documentation=file:///opt/pandora/deploy/RUNBOOK.md
 # 数据服务先起：PostgreSQL 的各集群（postgresql@）都排在 postgresql.service 之前。只排顺序、不拉起，
 # 数据服务重启也不连带面板（连不上时 /readyz 回 503，库与 Redis 回来后自己恢复）

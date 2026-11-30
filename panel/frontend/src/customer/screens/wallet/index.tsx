@@ -4,7 +4,7 @@ import { navigate } from '../../../core/router'
 import { Empty, QueryView, Skeleton } from '../../../ui'
 import { Btn, BigNumber, GroupHeader, Hero, Meta, Row, Rows, SectionTitle } from '../../kit'
 import { useBalance } from '../../queries'
-import type { PortalScreenProps } from '../index'
+import type { CustomerScreenProps } from '../index'
 import { GiftHistory, RedeemResult, RedeemSheet, type RedeemDone } from './Redeem'
 import { ledgerByMonth, ledgerView } from './model'
 import { TopupSheet } from './Topup'
@@ -12,7 +12,7 @@ import css from './Wallet.module.css'
 
 const HISTORY_PREVIEW = 8
 
-export default function Wallet({ rest }: PortalScreenProps) {
+export default function Wallet({ rest }: CustomerScreenProps) {
   const [topupOpen, setTopupOpen] = useState(false)
   const [done, setDone] = useState<RedeemDone | null>(null)
 

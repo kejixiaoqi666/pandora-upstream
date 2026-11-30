@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { portalState } from '../dev/mock/customer/fixtures'
+import { customerState } from '../dev/mock/customer/fixtures'
 import { subscriptionsSchema } from '../src/customer/subscription-schema'
 import { quoteSchema } from '../src/customer/screens/common/quote-schema'
 import { applyBalance, waiveSmallDue } from '../dev/mock/customer/purchase'
@@ -15,7 +15,7 @@ const BASIC = 'a1000000-0000-4000-8000-000000000001'
 const TRAFFIC = '6f1c2a10-0000-4000-8000-000000000004'
 const CLASSIC = '6f1c2a10-0000-4000-8000-000000000006'
 
-describe('mock api · portal checkout (purchase model)', () => {
+describe('mock api · customer checkout (purchase model)', () => {
   let server: Server
   let base: string
   let auth: Record<string, string>
@@ -23,7 +23,7 @@ describe('mock api · portal checkout (purchase model)', () => {
   let n = 0
   const key = () => `k-${++n}`
   const call = (method: string, path: string, body?: unknown, idem = false) => mockFetch(base, auth, method, path, body, idem ? key() : undefined)
-  const scenario = async (name: string) => expect((await call('POST', '/v1/__mock/portal-scenario', { name })).status).toBe(200)
+  const scenario = async (name: string) => expect((await call('POST', '/v1/__mock/customer-scenario', { name })).status).toBe(200)
   const subs = async () => subscriptionsSchema.parse(await (await call('GET', '/v1/me/subscriptions')).json())
   const quote = async (body: unknown) => {
     const res = await call('POST', '/v1/me/checkout/quote', body)
@@ -32,8 +32,8 @@ describe('mock api · portal checkout (purchase model)', () => {
   }
 
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
-    const cred = await loginAs(base, MOCK_ACCOUNTS.portal)
+    ;({ server, base } = await serve('customer'))
+    const cred = await loginAs(base, MOCK_ACCOUNTS.customer)
     userId = cred.user_id
     auth = bearer(cred.access_token)
   })
@@ -266,7 +266,7 @@ describe('mock api · portal checkout (purchase model)', () => {
     await scenario('proto-s3')
     const q = await quote({ action: 'new', plan_id: BASIC, new_copy: true })
     const r = q.quotes[0]!
-    portalState(userId).maxSubscriptions = 1
+    customerState(userId).maxSubscriptions = 1
     const land = await call('GET', `/v1/me/checkout/landings?plan_id=${BASIC}`)
     expect(land.status).toBe(200)
     const options = ((await land.json()) as { options: Array<{ mode: string; disabled_reason?: string }> }).options

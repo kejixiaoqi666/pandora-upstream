@@ -1,11 +1,11 @@
 import type { MockModule } from '../types.ts'
-import { gate, MOCK_TIMEZONE, portalState, SCENARIOS, setScenario, zoneMidnight } from './fixtures.ts'
+import { gate, MOCK_TIMEZONE, customerState, SCENARIOS, setScenario, zoneMidnight } from './fixtures.ts'
 import { PROTO_START } from './proto.ts'
 import { isProto, scenario } from './scenario.ts'
 
 export const overview: MockModule = {
   anonymous: {
-    'POST /v1/__mock/portal-scenario': async (ctx) => {
+    'POST /v1/__mock/customer-scenario': async (ctx) => {
       const body = await ctx.body()
       const name = typeof body?.name === 'string' ? body.name : ''
       if (!setScenario(name)) return ctx.fail(422, 'validation_failed', `场景只能是 ${SCENARIOS.join(' / ')}`, { name: '未知场景' })
@@ -28,7 +28,7 @@ export const overview: MockModule = {
   routes: {
     // 测试用：把本人所有待支付单的付款期限拨到一分钟前（不关单），走「超过付款期限」的两条 409
     'POST /v1/__mock/expire-orders': (ctx) => {
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       const past = new Date(Date.now() - 60_000).toISOString()
       let n = 0
       for (const o of state.orders) {
@@ -48,7 +48,7 @@ export const overview: MockModule = {
         if (!/^\d+$/.test(raw) || n < 1 || n > 93) return ctx.fail(422, 'validation_failed', '参数不合法', { days: '须为 1–93 的整数' })
         limit = n
       }
-      const sub = portalState(ctx.user.userId).subs.find((s) => s.id === ctx.params.id)
+      const sub = customerState(ctx.user.userId).subs.find((s) => s.id === ctx.params.id)
       if (!sub) return ctx.fail(404, 'not_found', '资源不存在')
       const days = sub.days.slice(-limit)
       const total = days.reduce((s, d) => s + d.bytes, 0)

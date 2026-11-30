@@ -97,7 +97,7 @@ export const orderDetailSchema = z.object({
 })
 export type OrderDetail = z.output<typeof orderDetailSchema>['order']
 
-const orderKey = (id: string) => ['portal', 'orders', 'detail', id] as const
+const orderKey = (id: string) => ['customer', 'orders', 'detail', id] as const
 
 /** 不会再变成已支付的终态 */
 const SETTLED_STATUSES: ReadonlySet<string> = new Set(['paid', 'fulfilled', 'cancelled', 'expired'])
@@ -179,7 +179,7 @@ const ORDER_PAGE_SIZE = 6
 export function useOrderPages(filter: OrderFilter) {
   const api = useApi()
   return useInfiniteQuery({
-    queryKey: ['portal', 'orders', 'list', filter],
+    queryKey: ['customer', 'orders', 'list', filter],
     queryFn: ({ pageParam, signal }) =>
       api.get('v1/orders', ordersPageSchema, { query: { status: ORDER_FILTERS[filter].join(','), limit: ORDER_PAGE_SIZE, offset: pageParam }, signal }),
     initialPageParam: 0,
@@ -220,7 +220,7 @@ export function useCancelOrder() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => api.post(`v1/orders/${encodeURIComponent(id)}/cancel`, cancelSchema),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ['portal'] }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['customer'] }),
   })
 }
 

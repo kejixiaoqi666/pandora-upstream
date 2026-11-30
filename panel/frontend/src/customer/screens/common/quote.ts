@@ -27,7 +27,7 @@ const QUOTE_REFRESH_MS = 5 * 60_000
 export function useQuote(req: QuoteRequest | null) {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'quote', req],
+    queryKey: ['customer', 'quote', req],
     queryFn: ({ signal }) => api.post('v1/me/checkout/quote', quoteSchema, { body: req, signal }),
     enabled: req !== null,
     refetchInterval: QUOTE_REFRESH_MS,

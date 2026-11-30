@@ -187,14 +187,14 @@ describe('orders', () => {
     expect(userFact?.userLink).toBe(true)
 
     const now = new Date('2026-09-23T10:04:00Z')
-    const portalSide = sideOf(
+    const customerSide = sideOf(
       detail({ manual_reason: null, created_by_email: null, status: 'pending_payment', expires_at: '2026-09-23T10:30:00Z' }),
       now,
     )
-    const portalMap = new Map(portalSide.map((f) => [f.k, f.v]))
-    expect(portalMap.get('来源')).toBe('用户端下单')
-    expect(portalMap.get('渠道')).toBe('—')
-    const deadline = portalSide.find((f) => f.k === '支付截止')
+    const customerMap = new Map(customerSide.map((f) => [f.k, f.v]))
+    expect(customerMap.get('来源')).toBe('用户端下单')
+    expect(customerMap.get('渠道')).toBe('—')
+    const deadline = customerSide.find((f) => f.k === '支付截止')
     expect(deadline).toBeDefined()
     expect(deadline?.hint).toBe('还剩 26 分钟')
 
@@ -206,7 +206,7 @@ describe('orders', () => {
     expect(new Map(sideOf(detail({ cancel_reason: '用户来信要求取消' }), now).map((f) => [f.k, f.v])).get('取消原因')).toBe('用户来信要求取消')
   })
 
-  it('builds order meta for portal vs manual', () => {
+  it('builds order meta for customer vs manual', () => {
     const now = new Date('2026-09-23T10:04:00Z')
     expect(orderMeta(detail({ manual_reason: null, created_at: '2026-09-23T10:00:00Z' }), now)).toBe('用户端下单 · 4 分钟前')
     expect(orderMeta(detail({ manual_reason: '对公开单', created_at: '2026-09-23T10:00:00Z' }), now)).toBe('人工开单 · 4 分钟前')

@@ -1,6 +1,6 @@
 import type { MockModule } from '../types.ts'
 import { readStrict } from './billing.ts'
-import { clientName, gate, linkUrl, newToken, portalState, subscriptionView } from './fixtures.ts'
+import { clientName, gate, linkUrl, newToken, customerState, subscriptionView } from './fixtures.ts'
 import { normalizeLabel } from './purchase.ts'
 
 const MINUTE_MS = 60_000
@@ -25,7 +25,7 @@ export const subs: MockModule = {
   routes: {
     'GET /v1/me/subscriptions': async (ctx) => {
       if (!(await gate(ctx))) return
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       ctx.send(200, { subscriptions: state.subs.map(subscriptionView) })
     },
 
@@ -33,7 +33,7 @@ export const subs: MockModule = {
     'PATCH /v1/me/subscriptions/:id': async (ctx) => {
       const body = await readStrict(ctx, ['label'])
       if (!body) return
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       const sub = state.subs.find((s) => s.id === ctx.params.id)
       if (!sub) return ctx.fail(404, 'not_found', '资源不存在')
       if (body.label !== null && typeof body.label !== 'string') return ctx.fail(422, 'validation_failed', '参数不合法', { label: '须为字符串或 null' })
@@ -50,7 +50,7 @@ export const subs: MockModule = {
     'GET /v1/me/subscription-links': async (ctx) => {
       if (!(await gate(ctx))) return
       const closedBefore = Date.now() - 30 * DAY_MS
-      const links = portalState(ctx.user.userId)
+      const links = customerState(ctx.user.userId)
         .subs.filter((s) => s.token !== null && !s.renewalClosed && (s.status !== 'expired' || new Date(s.current_period_end).getTime() > closedBefore))
         .map((s) => ({
           subscription_id: s.id,
@@ -66,7 +66,7 @@ export const subs: MockModule = {
     // 不属于本人、订阅不在生效中、没有有效凭据：一律 404（subscription/service nodes_preview.go）
     'GET /v1/me/subscriptions/:id/nodes': async (ctx) => {
       if (!(await gate(ctx))) return
-      const sub = portalState(ctx.user.userId).subs.find((s) => s.id === ctx.params.id)
+      const sub = customerState(ctx.user.userId).subs.find((s) => s.id === ctx.params.id)
       if (!sub || sub.status !== 'active' || sub.token === null) return ctx.fail(404, 'not_found', '资源不存在')
       ctx.res.setHeader('Cache-Control', 'no-store')
       ctx.send(200, { count: sub.nodes.length, nodes: sub.nodes })
@@ -74,7 +74,7 @@ export const subs: MockModule = {
 
     // 无 body、不幂等：每次调用都再换一次，旧凭据立即作废，拉取统计从零开始；只换这一份
     'POST /v1/me/subscriptions/:id/rotate': (ctx) => {
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       const sub = state.subs.find((s) => s.id === ctx.params.id)
       if (!sub) return ctx.fail(404, 'not_found', '资源不存在')
       const now = Date.now()

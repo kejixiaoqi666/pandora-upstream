@@ -17,7 +17,7 @@
  *   EPAY_CODE         易支付渠道 code，与 EPAY_KEY_FILE 同时给才走回调
  *   EPAY_KEY_FILE     易支付密钥文件路径（init 阶段 readSecret）
  *
- * 阈值：http_req_failed、checks、portal_write_errors 失败率均为 0。
+ * 阈值：http_req_failed、checks、customer_write_errors 失败率均为 0。
  *
  * 示例：
  * K6_INSECURE_SKIP_TLS_VERIFY=true BASE_URL=https://panel.example.com USERS_CSV=/root/perf/users.csv \
@@ -64,8 +64,8 @@ if (WRITE_USERS > LOGIN_USERS) {
 const useEpay = EPAY_CODE !== '' && EPAY_KEY_FILE !== '';
 const epayKey = useEpay ? readSecret(EPAY_KEY_FILE) : '';
 
-const portalWriteErrors = new Rate('portal_write_errors');
-const portalWriteSkipped = new Counter('portal_write_skipped');
+const customerWriteErrors = new Rate('customer_write_errors');
+const customerWriteSkipped = new Counter('customer_write_skipped');
 
 const tokenOverrides = new Map();
 
@@ -158,7 +158,7 @@ export const options = {
   thresholds: {
     http_req_failed: ['rate==0'],
     checks: ['rate==1'],
-    portal_write_errors: ['rate==0'],
+    customer_write_errors: ['rate==0'],
   },
 };
 
@@ -211,8 +211,8 @@ export function reads(data) {
 export function writes(data) {
   const sessionIdx = exec.scenario.iterationInTest % WRITE_USERS;
   const fail = (res) => {
-    portalWriteErrors.add(1);
-    console.warn('portal write HTTP ' + res.status + ' ' + reqIdSnippet(res));
+    customerWriteErrors.add(1);
+    console.warn('customer write HTTP ' + res.status + ' ' + reqIdSnippet(res));
   };
 
   const listRes = authed(
@@ -237,7 +237,7 @@ export function writes(data) {
     }
   }
   if (!subId) {
-    portalWriteSkipped.add(1);
+    customerWriteSkipped.add(1);
     return;
   }
 
@@ -257,7 +257,7 @@ export function writes(data) {
   }
   const orderId = renewRes.json('order_id');
   if (!orderId) {
-    portalWriteErrors.add(1);
+    customerWriteErrors.add(1);
     console.warn('renew 201 无 order_id ' + reqIdSnippet(renewRes));
     return;
   }
@@ -279,7 +279,7 @@ export function writes(data) {
     }
     const redirectUrl = payRes.json('redirect_url');
     if (!redirectUrl) {
-      portalWriteErrors.add(1);
+      customerWriteErrors.add(1);
       console.warn('pay 无 redirect_url ' + reqIdSnippet(payRes));
       return;
     }
@@ -288,7 +288,7 @@ export function writes(data) {
     const outTradeNo = q.out_trade_no;
     const money = q.money;
     if (!pid || !outTradeNo || !money) {
-      portalWriteErrors.add(1);
+      customerWriteErrors.add(1);
       console.warn('redirect_url 缺 pid/out_trade_no/money');
       return;
     }
@@ -319,7 +319,7 @@ export function writes(data) {
       fail(whRes);
       return;
     }
-    portalWriteErrors.add(0);
+    customerWriteErrors.add(0);
   } else {
     const cancelRes = authed(
       'POST',
@@ -334,6 +334,6 @@ export function writes(data) {
       fail(cancelRes);
       return;
     }
-    portalWriteErrors.add(0);
+    customerWriteErrors.add(0);
   }
 }

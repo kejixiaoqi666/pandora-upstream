@@ -1,7 +1,7 @@
 import type { MockModule } from '../types.ts'
 import { cancelOrder, fulfill, isUuid, moveBalance, orderDetail, orderRow, sweepExpired } from './billing.ts'
 import { channelIntent } from './checkout.ts'
-import { gate, portalState } from './fixtures.ts'
+import { gate, customerState } from './fixtures.ts'
 
 const STATUSES = new Set(['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired'])
 const COUNT_GROUPS = {
@@ -23,7 +23,7 @@ export const orders: MockModule = {
       const limitRaw = Number(ctx.query.get('limit') ?? '20')
       const limit = Number.isInteger(limitRaw) && limitRaw >= 1 && limitRaw <= 100 ? limitRaw : 20
       const offset = Math.max(0, Number(ctx.query.get('offset') ?? '0') || 0)
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       sweepExpired(state)
       const sorted = [...state.orders].sort((a, b) => b.created_at.localeCompare(a.created_at))
       const all = sorted.filter((o) => wanted.length === 0 || wanted.includes(o.status))
@@ -38,7 +38,7 @@ export const orders: MockModule = {
     // 不存在、不属于本人、非 UUID 一律 404
     'GET /v1/orders/:id': async (ctx) => {
       if (!(await gate(ctx))) return
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       sweepExpired(state)
       const order = state.orders.find((o) => o.id === ctx.params.id)
       if (!order) return ctx.fail(404, 'not_found', '订单不存在')
@@ -48,7 +48,7 @@ export const orders: MockModule = {
     // 契约：非 UUID 回 400（与详情的 404 不一致，照后端）；已取消重复取消回 200 already_terminal
     'POST /v1/orders/:id/cancel': (ctx) => {
       if (!isUuid(ctx.params.id)) return ctx.fail(400, 'bad_request', '订单 ID 不合法')
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       sweepExpired(state)
       const order = state.orders.find((o) => o.id === ctx.params.id)
       if (!order) return ctx.fail(404, 'not_found', '订单不存在')
@@ -64,7 +64,7 @@ export const orders: MockModule = {
     // 「模拟支付成功但回调丢失」过的单查到已付并补记履约；发起过支付但没付的回 unpaid；
     // 没发起过支付回 409；种子里那张已发起支付的待支付充值单发起过支付但假收银台无记录，回 503 用来看「查询失败」；每账号每分钟 6 次
     'POST /v1/orders/:id/query': (ctx) => {
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       sweepExpired(state)
       const order = isUuid(ctx.params.id) ? state.orders.find((o) => o.id === ctx.params.id) : undefined
       if (!order) return ctx.fail(404, 'not_found', '资源不存在或无权访问')

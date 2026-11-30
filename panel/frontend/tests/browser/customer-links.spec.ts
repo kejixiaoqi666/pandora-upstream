@@ -1,5 +1,5 @@
 import { expireOrderSql, grant, newUser, sql } from './api.ts'
-import { backToSubs, card, expect, happened, openCard, nav, narrowShot, openPortal, payByCashier, planCard, seen, step, tailOf, test, text, submit } from './fixtures.ts'
+import { backToSubs, card, expect, happened, openCard, nav, narrowShot, openCustomer, payByCashier, planCard, seen, step, tailOf, test, text, submit } from './fixtures.ts'
 
 // ============================================================================
 //  门户 C5（超时单）与 C8（改名、按份换新链接、完成页的 App 更新说明）
@@ -7,7 +7,7 @@ import { backToSubs, card, expect, happened, openCard, nav, narrowShot, openPort
 
 test('C5：超时单', async ({ browser, world }) => {
   const { basic } = world.plans
-  const page = await openPortal(browser, await newUser('c5'))
+  const page = await openCustomer(browser, await newUser('c5'))
 
   await step(page, 'C5', async () => {
     await nav(page, '选购')
@@ -45,7 +45,7 @@ test('C8：改名与按份换新链接', async ({ browser, world }) => {
   const u = await newUser('c8')
   await grant(u, std)
   await grant(u, basic)
-  const page = await openPortal(browser, u)
+  const page = await openCustomer(browser, u)
   const naming = page.getByRole('dialog', { name: '给这份起个名字' })
   const rotate = page.getByRole('dialog', { name: '换一个新链接？' })
 

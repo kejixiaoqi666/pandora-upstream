@@ -10,7 +10,7 @@ export interface MockAccount {
 }
 
 /** 起一个挂着假后端的本地服务；vite 的 next() 以 418 代替 */
-export async function serve(app: 'admin' | 'portal'): Promise<{ server: Server; base: string }> {
+export async function serve(app: 'admin' | 'customer'): Promise<{ server: Server; base: string }> {
   let middleware: Middleware | undefined
   const plugin = mockApi(app)
   const fakeVite = {

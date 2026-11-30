@@ -73,7 +73,7 @@ func (f *fakeDomainSvc) ReportProbeResults(_ context.Context, ticket string, res
 	return f.reportErr
 }
 
-func (f *fakeDomainSvc) PortalOrigin(context.Context) string { return f.origin }
+func (f *fakeDomainSvc) CustomerOrigin(context.Context) string { return f.origin }
 
 // domainEngine 建引擎；auth 为 nil 时不带认证（未登录）。
 func domainEngine(svc Service, auth gin.HandlerFunc) *gin.Engine {
@@ -305,7 +305,7 @@ func TestProbeTicket(t *testing.T) {
 }
 
 func TestProbeFrameCSP(t *testing.T) {
-	f := &fakeDomainSvc{origin: "https://portal.example.test", frameDomains: []string{
+	f := &fakeDomainSvc{origin: "https://customer.example.test", frameDomains: []string{
 		"https://a.example.test",
 		"https://b.example.test",
 		`https://bad.example.test/x"`,
@@ -342,7 +342,7 @@ func TestProbeFrameCSP(t *testing.T) {
 	if !strings.Contains(body, `"domains":["https://a.example.test","https://b.example.test"]`) {
 		t.Fatalf("body domains: %s", body)
 	}
-	if !strings.Contains(body, `"portal_origin":"https://portal.example.test"`) {
+	if !strings.Contains(body, `"portal_origin":"https://customer.example.test"`) {
 		t.Fatalf("body 应带门户源: %s", body)
 	}
 	if !strings.Contains(probeFrameScript, "location.origin !== data.portal_origin") {
@@ -387,7 +387,7 @@ func TestProbeFrameRejects(t *testing.T) {
 }
 
 // 门户源为空（public_base_url 没配或解析不了）时探测页不列任何域名，CSP 也不放行订阅域名。
-func TestProbeFrameNoPortalOrigin(t *testing.T) {
+func TestProbeFrameNoCustomerOrigin(t *testing.T) {
 	f := &fakeDomainSvc{frameDomains: []string{"https://a.example.test"}}
 	e := probeEngine(f, nil, passAuth)
 	w := doProbe(e, http.MethodGet, "/v1/sub-probe/frame?t=tk", "", nil)
@@ -438,16 +438,16 @@ func TestProbeReport(t *testing.T) {
 }
 
 func TestSubProbeCORS(t *testing.T) {
-	portal := "https://portal.example.test"
-	f := &fakeDomainSvc{origin: portal}
+	customer := "https://customer.example.test"
+	f := &fakeDomainSvc{origin: customer}
 	e := probeEngine(f, nil, passAuth)
 	w := doProbe(e, http.MethodGet, "/v1/sub-probe", "", func(req *http.Request) {
-		req.Header.Set("Origin", portal)
+		req.Header.Set("Origin", customer)
 	})
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("status %d", w.Code)
 	}
-	if w.Header().Get("Access-Control-Allow-Origin") != portal {
+	if w.Header().Get("Access-Control-Allow-Origin") != customer {
 		t.Fatalf("ACAO: %q", w.Header().Get("Access-Control-Allow-Origin"))
 	}
 	if !strings.Contains(w.Header().Get("Vary"), "Origin") {
@@ -470,8 +470,8 @@ func TestSubProbeCORS(t *testing.T) {
 }
 
 func TestSubProbeRateLimitedKeepsCORS(t *testing.T) {
-	portal := "https://portal.example.test"
-	f := &fakeDomainSvc{origin: portal}
+	customer := "https://customer.example.test"
+	f := &fakeDomainSvc{origin: customer}
 	_, rdb := testkit.Redis(t)
 	lim := ratelimit.New(rdb)
 	e := probeEngine(f, lim, passAuth)
@@ -480,13 +480,13 @@ func TestSubProbeRateLimitedKeepsCORS(t *testing.T) {
 	for i := 0; i < 61; i++ {
 		last = doProbe(e, http.MethodGet, path, "", func(req *http.Request) {
 			req.RemoteAddr = "203.0.113.9:1234"
-			req.Header.Set("Origin", portal)
+			req.Header.Set("Origin", customer)
 		})
 	}
 	if last.Code != http.StatusTooManyRequests {
 		t.Fatalf("第 61 次应 429: %d", last.Code)
 	}
-	if last.Header().Get("Access-Control-Allow-Origin") != portal {
+	if last.Header().Get("Access-Control-Allow-Origin") != customer {
 		t.Fatalf("429 也应带 ACAO: %q", last.Header().Get("Access-Control-Allow-Origin"))
 	}
 }

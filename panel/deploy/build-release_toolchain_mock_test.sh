@@ -28,9 +28,9 @@ printf 'module example.test/panel\ngo %s\n' "$PANEL_TC_VERSION" >"$T/tree/panel/
 printf 'module example.test/pdnd\ngo %s\n' "$PDND_TC_VERSION" >"$T/tree/pdnd/go.mod"
 cat >"$T/tree/panel/Makefile" <<'MK'
 frontend-embed:
-	mkdir -p web/admin web/portal
+	mkdir -p web/admin web/customer
 	echo real > web/admin/index.html
-	echo real > web/portal/index.html
+	echo real > web/customer/index.html
 MK
 
 # 清单里 p7 尚未改名的文件：占位即可，测的是 build-release 拷贝与失败语义。

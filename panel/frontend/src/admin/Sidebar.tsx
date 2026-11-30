@@ -12,14 +12,14 @@ import {
   LOGOUT_ICON,
   NAV_ICONS,
   PASSWORD_ICON,
-  PORTAL_ICON,
+  CUSTOMER_ICON,
   SEARCH_ICON,
   TELEGRAM_ICON,
   TWO_FACTOR_ICON,
   THEME_ICONS,
 } from './nav-icons'
 import { PALETTE_SHORTCUT } from './shortcut'
-import { useAdminSiteName, usePortalUrl } from './site'
+import { useAdminSiteName, useCustomerUrl } from './site'
 import { guardBadges } from './screens/guard/behaviorLogic'
 import { useGuardAttention } from './screens/guard/behaviorQueries'
 import { useAlertCount } from './screens/security/alertsQueries'
@@ -42,7 +42,7 @@ export interface SidebarProps {
 export function Sidebar(p: SidebarProps) {
   const { current, open, offscreen, onOpenPalette, onChangePassword, onTwoFactor, onBindTelegram, onMySubscription } = p
   const siteName = useAdminSiteName()
-  const portal = usePortalUrl()
+  const customer = useCustomerUrl()
   const theme = useTheme()
   const scalePref = useScalePref()
   const runtime = useRuntime()
@@ -140,7 +140,7 @@ export function Sidebar(p: SidebarProps) {
             {
               key: 'my-subscription',
               label: '我的订阅',
-              icon: icon(PORTAL_ICON),
+              icon: icon(CUSTOMER_ICON),
               onSelect: onMySubscription,
             },
             {
@@ -193,8 +193,8 @@ export function Sidebar(p: SidebarProps) {
             },
           ]}
         />
-        <a className={css.ib} href={portal} target="_blank" rel="noopener" aria-label="打开用户端" title="打开用户端">
-          <HugeiconsIcon icon={PORTAL_ICON} size={16} strokeWidth={1.6} aria-hidden="true" />
+        <a className={css.ib} href={customer} target="_blank" rel="noopener" aria-label="打开用户端" title="打开用户端">
+          <HugeiconsIcon icon={CUSTOMER_ICON} size={16} strokeWidth={1.6} aria-hidden="true" />
         </a>
         <IconButton
           label={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}

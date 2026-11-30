@@ -29,13 +29,13 @@ async function firstStep(base: string, account: { email: string; password: strin
 
 const secondStep = (base: string, challenge: string, code: string) => post(base, '/v1/auth/login/second-factor', { challenge, code })
 
-describe('mock api · two-factor (portal)', () => {
+describe('mock api · two-factor (customer)', () => {
   let server: Server
   let base: string
   let adminServer: Server
   let adminBase: string
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
+    ;({ server, base } = await serve('customer'))
     ;({ server: adminServer, base: adminBase } = await serve('admin'))
   })
   afterAll(async () => {
@@ -98,7 +98,7 @@ describe('mock api · two-factor (portal)', () => {
   })
 
   it('开启 → 两步登录（码不可重放、恢复码只能用一次）→ 关闭', async () => {
-    const auth = bearer((await loginAs(base, MOCK_ACCOUNTS.portal)).access_token)
+    const auth = bearer((await loginAs(base, MOCK_ACCOUNTS.customer)).access_token)
     const status = async () => twoFactorStatusSchema.parse(await (await mockFetch(base, auth, 'GET', '/v1/me/two-factor')).json())
     expect(await status()).toEqual({ enabled: false, enabled_at: null, recovery_codes: 0 })
 
@@ -120,14 +120,14 @@ describe('mock api · two-factor (portal)', () => {
     expect((await mockFetch(base, auth, 'POST', '/v1/me/two-factor/setup')).status).toBe(409)
 
     // 开启时用掉的那个码不能再拿来登录
-    const c1 = await firstStep(base, MOCK_ACCOUNTS.portal)
+    const c1 = await firstStep(base, MOCK_ACCOUNTS.customer)
     expect((await secondStep(base, c1, totpAt(setup.secret, step))).status).toBe(422)
     expect((await secondStep(base, c1, totpAt(setup.secret, step + 1))).status).toBe(200)
 
     // 恢复码：大小写、短横线不论；用过一次就不行
-    const c2 = await firstStep(base, MOCK_ACCOUNTS.portal)
+    const c2 = await firstStep(base, MOCK_ACCOUNTS.customer)
     expect((await secondStep(base, c2, codes[0]!.toUpperCase().replace('-', ''))).status).toBe(200)
-    const c3 = await firstStep(base, MOCK_ACCOUNTS.portal)
+    const c3 = await firstStep(base, MOCK_ACCOUNTS.customer)
     expect((await secondStep(base, c3, codes[0]!)).status).toBe(422)
     expect(await status()).toMatchObject({ recovery_codes: codes.length - 1 })
 
@@ -135,26 +135,26 @@ describe('mock api · two-factor (portal)', () => {
     const pw = await mockFetch(base, auth, 'POST', '/v1/me/two-factor/disable', { password: 'nope', code: codes[1] })
     expect(pw.status).toBe(422)
     expect(await pw.json()).toMatchObject({ error: { fields: { password: '当前密码不正确' } } })
-    const off = await mockFetch(base, auth, 'POST', '/v1/me/two-factor/disable', { password: MOCK_ACCOUNTS.portal.password, code: codes[1] })
+    const off = await mockFetch(base, auth, 'POST', '/v1/me/two-factor/disable', { password: MOCK_ACCOUNTS.customer.password, code: codes[1] })
     expect(off.status).toBe(200)
     expect(await status()).toEqual({ enabled: false, enabled_at: null, recovery_codes: 0 })
     // 关了以后一步登录
-    expect(loginSchema.parse(await (await post(base, '/v1/auth/login', MOCK_ACCOUNTS.portal)).json())).toHaveProperty('access_token')
+    expect(loginSchema.parse(await (await post(base, '/v1/auth/login', MOCK_ACCOUNTS.customer)).json())).toHaveProperty('access_token')
   })
 })
 
-describe('mock api · two-factor enable revokes other sessions (portal)', () => {
+describe('mock api · two-factor enable revokes other sessions (customer)', () => {
   let server: Server
   let base: string
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
+    ;({ server, base } = await serve('customer'))
   })
   afterAll(() => close(server))
 
   // 同 Go EnableTwoFactor（P3.2）：开启成功时吊销本人其余会话（access 与 refresh 都作废），保留发请求的这条
   it('错码不吊销；开启成功后别的设备掉线、这台照常，设备列表只剩这台', async () => {
     const signIn = async () => {
-      const res = await post(base, '/v1/auth/login', MOCK_ACCOUNTS.portal)
+      const res = await post(base, '/v1/auth/login', MOCK_ACCOUNTS.customer)
       const rt = /pandora_rt=([^;]*)/.exec(res.headers.get('set-cookie') ?? '')?.[1] ?? ''
       return { auth: bearer(tokens.parse(await res.json()).access_token), rt }
     }
@@ -179,7 +179,7 @@ describe('mock api · two-factor enable revokes other sessions (portal)', () => 
     expect((await refresh(here.rt)).status).toBe(200)
 
     // 复原：别的用例还要拿这个账号一步登录
-    expect((await mockFetch(base, here.auth, 'POST', '/v1/me/two-factor/disable', { password: MOCK_ACCOUNTS.portal.password, code: codes[0] })).status).toBe(200)
+    expect((await mockFetch(base, here.auth, 'POST', '/v1/me/two-factor/disable', { password: MOCK_ACCOUNTS.customer.password, code: codes[0] })).status).toBe(200)
   })
 })
 

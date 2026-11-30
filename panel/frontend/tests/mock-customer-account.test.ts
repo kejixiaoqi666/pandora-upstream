@@ -3,13 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
-describe('mock api · portal account', () => {
+describe('mock api · customer account', () => {
   let server: Server
   let base: string
   let auth: Record<string, string>
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
-    auth = bearer((await loginAs(base, MOCK_ACCOUNTS.portal)).access_token)
+    ;({ server, base } = await serve('customer'))
+    auth = bearer((await loginAs(base, MOCK_ACCOUNTS.customer)).access_token)
   })
   afterAll(() => close(server))
 

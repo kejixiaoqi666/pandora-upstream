@@ -72,6 +72,6 @@ export function useQueryOrderPayment() {
   return useMutation({
     mutationFn: (id: string) => api.post(`v1/orders/${encodeURIComponent(id)}/query`, orderQuerySchema),
     // 补记了就是订单、余额、订阅都可能变了；没补记也重拉一次，看到的是最新状态
-    onSettled: () => void client.invalidateQueries({ queryKey: ['portal'] }),
+    onSettled: () => void client.invalidateQueries({ queryKey: ['customer'] }),
   })
 }

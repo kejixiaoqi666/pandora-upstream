@@ -42,7 +42,7 @@ type fakeHomeCatalog struct {
 	n     int
 }
 
-func (f *fakeHomeCatalog) PortalCatalog(context.Context, *uuid.UUID) ([]catalogsvc.OfferPlan, error) {
+func (f *fakeHomeCatalog) CustomerCatalog(context.Context, *uuid.UUID) ([]catalogsvc.OfferPlan, error) {
 	f.n++
 	return f.plans, f.err
 }
@@ -172,27 +172,27 @@ func TestHomePlans(t *testing.T) {
 	}
 }
 
-func TestPortalHomeDisabled(t *testing.T) {
+func TestCustomerHomeDisabled(t *testing.T) {
 	settings := &fakeHomeSettings{h: settingssvc.Home{Enabled: false}}
 	catalog := &fakeHomeCatalog{}
-	p := newPortalHome(settings, catalog, fakePageMeta{})
+	p := newCustomerHome(settings, catalog, fakePageMeta{})
 	_, ok := p.Home(context.Background())
 	if ok {
 		t.Fatal("expected false when disabled")
 	}
 	if catalog.n != 0 {
-		t.Fatalf("PortalCatalog calls = %d, want 0", catalog.n)
+		t.Fatalf("CustomerCatalog calls = %d, want 0", catalog.n)
 	}
 	if settings.regN != 0 {
 		t.Fatalf("RegistrationPolicy calls = %d, want 0", settings.regN)
 	}
 }
 
-func TestPortalHomeCachesAndInvalidates(t *testing.T) {
+func TestCustomerHomeCachesAndInvalidates(t *testing.T) {
 	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	settings := &fakeHomeSettings{h: settingssvc.Home{Enabled: true}}
 	catalog := &fakeHomeCatalog{plans: []catalogsvc.OfferPlan{}}
-	p := newPortalHome(settings, catalog, fakePageMeta{})
+	p := newCustomerHome(settings, catalog, fakePageMeta{})
 	p.now = func() time.Time { return now }
 	ctx := context.Background()
 
@@ -218,11 +218,11 @@ func TestPortalHomeCachesAndInvalidates(t *testing.T) {
 	}
 }
 
-func TestPortalHomeReadErrorDegrades(t *testing.T) {
+func TestCustomerHomeReadErrorDegrades(t *testing.T) {
 	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	settings := &fakeHomeSettings{err: errors.New("db down")}
 	catalog := &fakeHomeCatalog{}
-	p := newPortalHome(settings, catalog, fakePageMeta{})
+	p := newCustomerHome(settings, catalog, fakePageMeta{})
 	p.now = func() time.Time { return now }
 	ctx := context.Background()
 
@@ -241,14 +241,14 @@ func TestPortalHomeReadErrorDegrades(t *testing.T) {
 	}
 }
 
-func TestPortalHomeUsesPageMeta(t *testing.T) {
+func TestCustomerHomeUsesPageMeta(t *testing.T) {
 	settings := &fakeHomeSettings{h: settingssvc.Home{Enabled: true}}
 	catalog := &fakeHomeCatalog{plans: []catalogsvc.OfferPlan{}}
 	meta := fakePageMeta{m: appearancesvc.PageMeta{
 		SiteName: "虚构站点",
 		Tagline:  "虚构标语",
 	}}
-	p := newPortalHome(settings, catalog, meta)
+	p := newCustomerHome(settings, catalog, meta)
 	h, ok := p.Home(context.Background())
 	if !ok {
 		t.Fatal("expected home")
@@ -258,11 +258,11 @@ func TestPortalHomeUsesPageMeta(t *testing.T) {
 	}
 }
 
-func TestPortalHomeCatalogErrorDegrades(t *testing.T) {
+func TestCustomerHomeCatalogErrorDegrades(t *testing.T) {
 	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	settings := &fakeHomeSettings{h: settingssvc.Home{Enabled: true, Intro: "介绍"}}
 	catalog := &fakeHomeCatalog{err: errors.New("catalog down")}
-	p := newPortalHome(settings, catalog, fakePageMeta{m: appearancesvc.PageMeta{SiteName: "夜海加速"}})
+	p := newCustomerHome(settings, catalog, fakePageMeta{m: appearancesvc.PageMeta{SiteName: "夜海加速"}})
 	p.now = func() time.Time { return now }
 	ctx := context.Background()
 
@@ -301,7 +301,7 @@ func (b *blockingHomeSettings) RegistrationPolicy(context.Context) (settingssvc.
 	return settingssvc.Registration{Mode: settingssvc.RegistrationOpen}, nil
 }
 
-func TestPortalHomeSignupMode(t *testing.T) {
+func TestCustomerHomeSignupMode(t *testing.T) {
 	cases := []struct {
 		mode string
 		want webapp.Signup
@@ -317,7 +317,7 @@ func TestPortalHomeSignupMode(t *testing.T) {
 				h:   settingssvc.Home{Enabled: true},
 				reg: settingssvc.Registration{Mode: tc.mode},
 			}
-			p := newPortalHome(settings, &fakeHomeCatalog{}, fakePageMeta{m: appearancesvc.PageMeta{SiteName: "夜海加速"}})
+			p := newCustomerHome(settings, &fakeHomeCatalog{}, fakePageMeta{m: appearancesvc.PageMeta{SiteName: "夜海加速"}})
 			h, ok := p.Home(context.Background())
 			if !ok {
 				t.Fatal("expected home")
@@ -329,21 +329,21 @@ func TestPortalHomeSignupMode(t *testing.T) {
 	}
 }
 
-func TestPortalHomeRegistrationErrorDegrades(t *testing.T) {
+func TestCustomerHomeRegistrationErrorDegrades(t *testing.T) {
 	settings := &fakeHomeSettings{
 		h:      settingssvc.Home{Enabled: true},
 		regErr: errors.New("registration policy error"),
 	}
-	p := newPortalHome(settings, &fakeHomeCatalog{}, fakePageMeta{m: appearancesvc.PageMeta{SiteName: "夜海加速"}})
+	p := newCustomerHome(settings, &fakeHomeCatalog{}, fakePageMeta{m: appearancesvc.PageMeta{SiteName: "夜海加速"}})
 	_, ok := p.Home(context.Background())
 	if ok {
 		t.Fatal("expected false when RegistrationPolicy errors")
 	}
 }
 
-func TestPortalHomeChangeDuringLoadServesNewValue(t *testing.T) {
+func TestCustomerHomeChangeDuringLoadServesNewValue(t *testing.T) {
 	settings := &blockingHomeSettings{started: make(chan struct{}), release: make(chan struct{})}
-	p := newPortalHome(settings, &fakeHomeCatalog{}, fakePageMeta{m: appearancesvc.PageMeta{SiteName: "夜海加速"}})
+	p := newCustomerHome(settings, &fakeHomeCatalog{}, fakePageMeta{m: appearancesvc.PageMeta{SiteName: "夜海加速"}})
 	ctx := context.Background()
 
 	done := make(chan webapp.Home)

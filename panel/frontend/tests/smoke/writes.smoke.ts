@@ -47,10 +47,10 @@ describe('新服务器 + 新节点一步上线后能下发用户', () => {
     const n = users.length
     expect(n).toBeGreaterThan(0)
     // 门户用户拿不到裸的 proxy_uuid；它随订阅链接下发的配置里就是 shadowsocks 的 password
-    const links = await pageClient('portal').get('v1/me/subscription-links', linksSchema)
+    const links = await pageClient('customer').get('v1/me/subscription-links', linksSchema)
     const link = links.links.find((l) => l.subscription_id === s.subscription_id)
     expect(link, '门户订阅链接里没有种子订阅').toBeDefined()
-    const config = await (await fetch(`${new URL(link!.url, state.portal)}${link!.url.includes('?') ? '&' : '?'}flag=sing-box`)).text()
+    const config = await (await fetch(`${new URL(link!.url, state.customer)}${link!.url.includes('?') ? '&' : '?'}flag=sing-box`)).text()
     const hit = users.filter((u) => config.includes(u))
     expect(hit.length, '订阅配置里找不到节点用户列表里的任何凭据').toBeGreaterThan(0)
     return `节点名单 ${n} 个用户，门户用户的凭据在其中`
@@ -150,8 +150,8 @@ describe('各模块写操作的响应能被页面 schema 解析', () => {
     await pageClient('admin').post(`v1/payment-providers/${encodeURIComponent(s.provider_code)}/toggle`, toggledSchema, { body: toggleBody('on') })
   })
 
-  writeCase('portal tickets/api.ts useReplyTicket', 'v1/support/tickets/{id}/reply', '门户：回复自己的工单', async () => {
-    await pageClient('portal').post(`v1/support/tickets/${s.ticket_id}/reply`, z.object({ ok: z.literal(true) }), {
+  writeCase('customer tickets/api.ts useReplyTicket', 'v1/support/tickets/{id}/reply', '门户：回复自己的工单', async () => {
+    await pageClient('customer').post(`v1/support/tickets/${s.ticket_id}/reply`, z.object({ ok: z.literal(true) }), {
       body: { body: '冒烟：门户补充一句' },
       idempotencyKey: randomUUID(),
     })
@@ -189,11 +189,11 @@ const REPLY_NOTICE_POLL_MS = 15_000
 describe('工单回复与站内通知', () => {
   writeCase('messages/api.ts useNotifications', 'v1/me/notifications', '后台回复工单后门户通知里出现 ticket.replied，正文带工单标题', async () => {
     const title = (await pageClient('admin').get(`v1/tickets/${s.ticket_id}`, ticketDetailSchema)).subject
-    const portal = pageClient('portal')
+    const customer = pageClient('customer')
     const listSchema = z.object({ notifications: z.array(notificationSchema), unread: z.number().int() })
     const started = Date.now()
     for (;;) {
-      const list = await portal.get('v1/me/notifications', listSchema, { query: { limit: NOTIFICATION_LIMIT } })
+      const list = await customer.get('v1/me/notifications', listSchema, { query: { limit: NOTIFICATION_LIMIT } })
       const replied = list.notifications.filter((n) => n.code === 'ticket.replied')
       const hit = replied.find((n) => n.body.includes(`「${title}」`))
       if (hit) {

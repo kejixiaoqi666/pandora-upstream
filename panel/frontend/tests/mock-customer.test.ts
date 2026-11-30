@@ -4,14 +4,14 @@ import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { planSchema } from '../src/customer/screens/common/catalog-schema'
 import { close, serve } from './mock-helpers'
 
-describe('mock api · portal', () => {
+describe('mock api · customer', () => {
   let server: Server
   let base: string
-  beforeAll(async () => ({ server, base } = await serve('portal')))
+  beforeAll(async () => ({ server, base } = await serve('customer')))
   afterAll(() => close(server))
 
   it('serves the shell top-bar reads from the page modules and round-trips a quick-login token', async () => {
-    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.customer) })
     const { access_token } = (await login.json()) as { access_token: string }
     const auth = { Authorization: `Bearer ${access_token}` }
     for (const path of ['/v1/me', '/v1/me/balance', '/v1/me/subscriptions', '/v1/me/commission', '/v1/me/notifications']) {
@@ -36,7 +36,7 @@ describe('mock api · portal', () => {
   })
 
   it('binds quick-login tokens to the issuing session: regenerating voids the previous one', async () => {
-    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.customer) })
     const auth = { Authorization: `Bearer ${((await login.json()) as { access_token: string }).access_token}` }
     const issue = async () => ((await (await fetch(`${base}/v1/me/quick-login`, { method: 'POST', headers: auth })).json()) as { token: string }).token
     const consume = (token: string) => fetch(`${base}/v1/auth/quick-login`, { method: 'POST', body: JSON.stringify({ token }) })
@@ -47,7 +47,7 @@ describe('mock api · portal', () => {
   })
 
   it('lists the other shell sessions and revoking one logs that token out', async () => {
-    const login = async () => ((await (await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })).json()) as { access_token: string }).access_token
+    const login = async () => ((await (await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.customer) })).json()) as { access_token: string }).access_token
     const mine = { Authorization: `Bearer ${await login()}` }
     const phone = { Authorization: `Bearer ${await login()}` }
     type Row = { id: string; current: boolean }

@@ -32,7 +32,7 @@ async function newContext(browser: Browser, baseURL: string): Promise<BrowserCon
 }
 
 /** 门户：打开登录页（`/` 在首页开着时是首页），填邮箱与口令，落到「我的套餐」 */
-export async function openPortal(browser: Browser, u: User): Promise<Page> {
+export async function openCustomer(browser: Browser, u: User): Promise<Page> {
   const page = await (await newContext(browser, PUB)).newPage()
   await page.goto('/#/login')
   await page.getByLabel('邮箱').fill(u.email)

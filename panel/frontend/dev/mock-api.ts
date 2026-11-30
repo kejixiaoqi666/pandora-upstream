@@ -8,8 +8,8 @@ import { pickAdminEvent } from './mock/admin/events.ts'
 import { adminWritesEnabled, onSwitchChanged } from './mock/admin/security.ts'
 import { MOCK_SITE } from './mock/customer/fixtures.ts'
 import { dropSeededDevices } from './mock/customer/account.ts'
-import { PORTAL_MODULES } from './mock/customer/index.ts'
-import { effectiveRegistrationMode, patchPortalSignup, portalSignup } from './mock/customer/signup.ts'
+import { CUSTOMER_MODULES } from './mock/customer/index.ts'
+import { effectiveRegistrationMode, patchCustomerSignup, customerSignup } from './mock/customer/signup.ts'
 import { consumeQuickLogin } from './mock/quick-login.ts'
 import { allowMailLinkSend, consumeMailLink, issueMailLink, lastMailLink } from './mock/mail-link.ts'
 import { consumeChallenge, issueChallenge, meTwoFactor, seedTwoFactor, tryChallenge, twoFactorEnabled, verifySecondFactor } from './mock/two-factor.ts'
@@ -19,11 +19,11 @@ import { findRoute, matchPattern, type AnonContext, type Json, type MockApp, typ
 // 形状以 panel/internal/module/*/handler 的 Go 处理器为准。这里只放外壳接口与共用设施：
 // 会话、幂等表、错误信封；模块接口写在 mock/<入口>/<模块>.ts，
 // 一个模块一个文件、各自维护。先外壳、后模块，未匹配的 v1/ 一律 404 信封。
-// POST /__mock/portal-signup 改门户的注册方式、邮箱验证、降级开关等（dev/mock/customer/signup.ts），缺省与 Go 一致。
+// POST /__mock/customer-signup 改门户的注册方式、邮箱验证、降级开关等（dev/mock/customer/signup.ts），缺省与 Go 一致。
 // ---------------------------------------------------------------------------
 export const MOCK_ACCOUNTS = {
   admin: { email: 'admin@example.test', password: 'pandora-dev-pass' },
-  portal: { email: 'user@example.test', password: 'pandora-dev-pass' },
+  customer: { email: 'user@example.test', password: 'pandora-dev-pass' },
 } as const
 
 /** 门户演示用的停用账号：口令对时登录回 403「账号已停用」，口令错照旧 401（与 Go 一致）；不在用户表里，拿不到会话 */
@@ -41,7 +41,7 @@ const REFRESH_GRACE_MS = 30 * 1000
 const ACCESS_EXPIRES_IN = 15 * 60
 const TTL_SECONDS = 2592000
 
-const RT_COOKIE: Record<MockApp, string> = { portal: 'pandora_rt', admin: 'pandora_admin_rt' }
+const RT_COOKIE: Record<MockApp, string> = { customer: 'pandora_rt', admin: 'pandora_admin_rt' }
 
 /** 一条登录会话的 refresh 链：照 Go 记当前一枚、上一枚与轮换时间；retired 是更早的各代（Go 靠代数与 HMAC 认出它们） */
 interface RefreshFamily {
@@ -181,7 +181,7 @@ function captchaFieldError(body: Json): Record<string, string> | null {
 function initialUsers(app: MockApp): MockUser[] {
   const tf = { email: MOCK_TWO_FACTOR_ACCOUNT.email, password: MOCK_TWO_FACTOR_ACCOUNT.password, userId: randomUUID(), displayName: '周宁' }
   seedTwoFactor(tf.userId, MOCK_TWO_FACTOR_ACCOUNT.secret)
-  if (app === 'portal') return [{ ...MOCK_ACCOUNTS.portal, userId: randomUUID(), displayName: '张伟' }, tf]
+  if (app === 'customer') return [{ ...MOCK_ACCOUNTS.customer, userId: randomUUID(), displayName: '张伟' }, tf]
   return [{ ...MOCK_ACCOUNTS.admin, userId: randomUUID(), displayName: '林舟' }, tf]
 }
 
@@ -203,7 +203,7 @@ export function mockApi(app: MockApp): Plugin {
   let mockCaptcha: { provider: 'recaptcha_v2' | 'recaptcha_v3' | 'turnstile'; site_key: string } | null = null
   const replays = new Map<string, Replay>()
   const refreshFamilies = new Set<RefreshFamily>()
-  const modules = app === 'admin' ? ADMIN_MODULES : PORTAL_MODULES
+  const modules = app === 'admin' ? ADMIN_MODULES : CUSTOMER_MODULES
 
   const findFamily = (value: string): { family: RefreshFamily; which: 'cur' | 'prev' | 'retired' } | null => {
     for (const family of refreshFamilies) {
@@ -304,7 +304,7 @@ export function mockApi(app: MockApp): Plugin {
         return fail(res, 422, 'validation_failed', '请求参数校验未通过', { captcha: '人机验证未通过，请重试' })
       }
       const email = str(body.email).trim().toLowerCase()
-      if (app === 'portal' && email === MOCK_DISABLED_ACCOUNT.email) {
+      if (app === 'customer' && email === MOCK_DISABLED_ACCOUNT.email) {
         // 停用账号：口令对才明确提示停用，口令错与没注册、口令错同一句
         if (str(body.password) === MOCK_DISABLED_ACCOUNT.password) return fail(res, 403, 'forbidden', '账号已停用')
         return fail(res, 401, 'unauthorized', '邮箱或密码不正确')
@@ -377,20 +377,20 @@ export function mockApi(app: MockApp): Plugin {
       return fail(res, 401, 'unauthorized', '需要登录')
     }
     // 同 Go settings/handler 的 siteConfig：演示环境当作已配好发信，password_reset 只看 notify.email 有没有停用
-    if (app === 'portal' && route === 'GET /v1/site-config') {
-      const cfg = portalSignup()
+    if (app === 'customer' && route === 'GET /v1/site-config') {
+      const cfg = customerSignup()
       return send(res, 200, { registration_mode: effectiveRegistrationMode(), email_verification: cfg.email_verification, password_reset: !cfg.mail_paused })
     }
     // 演示环境不连第三方人机验证；mail_link_login 同 Go：设置开了且 notify.email 没停用
-    if (app === 'portal' && route === 'GET /v1/signup-config') {
-      const cfg = portalSignup()
+    if (app === 'customer' && route === 'GET /v1/signup-config') {
+      const cfg = customerSignup()
       return send(res, 200, { captcha: mockCaptcha, email_suffixes: [], mail_link_login: cfg.mail_link_login && !cfg.mail_paused })
     }
     // 同 Go settings/handler 的 loginConfig：后台登录页登录前取人机验证设置，不要登录
     if (app === 'admin' && route === 'GET /v1/login-config') {
       return send(res, 200, { captcha: mockCaptcha })
     }
-    if (app === 'portal' && route === 'GET /v1/appearance') {
+    if (app === 'customer' && route === 'GET /v1/appearance') {
       // 生效主题取后台假后端经 appearance-share 写下的那份（后台激活、门户刷新即生效）；没开过后台时用内置默认
       const shared = readSharedTheme()
       return send(res, 200, {
@@ -399,14 +399,14 @@ export function mockApi(app: MockApp): Plugin {
         slots: { 'portal.login.notice': '<p>国庆活动：全场 8 折，优惠码 AUTUMN26</p>' },
       })
     }
-    if (app === 'portal' && route === 'POST /v1/auth/register/start') {
+    if (app === 'customer' && route === 'POST /v1/auth/register/start') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
       const capErr = captchaFieldError(body)
       if (capErr) return fail(res, 422, 'validation_failed', '请求参数校验未通过', capErr)
       const email = str(body.email).trim().toLowerCase()
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { email: '邮箱格式不正确' })
-      const cfg = portalSignup()
+      const cfg = customerSignup()
       const mode = effectiveRegistrationMode()
       if (mode === 'closed') return fail(res, 403, 'forbidden', '注册已关闭')
       if (cfg.email_verification && cfg.mail_paused) return fail(res, 503, 'service_unavailable', '邮件发送暂停，暂时无法注册，请稍后再试')
@@ -427,7 +427,7 @@ export function mockApi(app: MockApp): Plugin {
         ...(cfg.email_verification && !taken ? { dev_code: '123456' } : {}),
       })
     }
-    if (app === 'portal' && route === 'POST /v1/auth/register/complete') {
+    if (app === 'customer' && route === 'POST /v1/auth/register/complete') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
       const reg = registrations.get(str(body.registration_token))
@@ -445,14 +445,14 @@ export function mockApi(app: MockApp): Plugin {
     }
     // 找回密码（identity.StartPasswordReset / CompletePasswordReset）：邮箱注册没注册回同一句、没注册的不发码（IAM-006）；
     // 演示验证码固定 123456，出现在 dev_code 里（与 Go 开发模式一致）
-    if (app === 'portal' && route === 'POST /v1/auth/password-reset/start') {
+    if (app === 'customer' && route === 'POST /v1/auth/password-reset/start') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
       const capErr = captchaFieldError(body)
       if (capErr) return fail(res, 422, 'validation_failed', '请求参数校验未通过', capErr)
       const email = str(body.email).trim().toLowerCase()
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { email: '邮箱格式不正确' })
-      if (portalSignup().mail_paused) return fail(res, 503, 'service_unavailable', '邮件发送暂停，暂时无法找回密码，请稍后再试')
+      if (customerSignup().mail_paused) return fail(res, 503, 'service_unavailable', '邮件发送暂停，暂时无法找回密码，请稍后再试')
       const known = users.has(email)
       if (known) resets.set(email, { code: '123456', attempts: 0 })
       return send(res, 200, {
@@ -461,7 +461,7 @@ export function mockApi(app: MockApp): Plugin {
         ...(known ? { dev_code: '123456' } : {}),
       })
     }
-    if (app === 'portal' && route === 'POST /v1/auth/password-reset/complete') {
+    if (app === 'customer' && route === 'POST /v1/auth/password-reset/complete') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
       const email = str(body.email).trim().toLowerCase()
@@ -484,19 +484,19 @@ export function mockApi(app: MockApp): Plugin {
       dropFamiliesOf(user.userId)
       return send(res, 200, { ok: true })
     }
-    if (app === 'portal' && route === 'POST /v1/auth/quick-login') {
+    if (app === 'customer' && route === 'POST /v1/auth/quick-login') {
       const body = await base.body()
       const userId = consumeQuickLogin(str(body?.token))
       if (!userId) return fail(res, 401, 'unauthorized', '快捷登录链接无效或已过期')
       const token = issue(userId, req, bindRefresh(res, userId))
       return send(res, 200, { access_token: token, token_type: 'Bearer', expires_in: ACCESS_EXPIRES_IN })
     }
-    if (app === 'portal' && route === 'POST /v1/auth/mail-link/start') {
+    if (app === 'customer' && route === 'POST /v1/auth/mail-link/start') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
       // 同 Go StartMailLogin：先看设置开没开，再看 notify.email，最后才校验邮箱
-      if (!portalSignup().mail_link_login) return fail(res, 403, 'forbidden', '邮件链接登录未开启')
-      if (portalSignup().mail_paused) return fail(res, 503, 'service_unavailable', '邮件发送暂停，暂时无法用邮件登录，请稍后再试')
+      if (!customerSignup().mail_link_login) return fail(res, 403, 'forbidden', '邮件链接登录未开启')
+      if (customerSignup().mail_paused) return fail(res, 503, 'service_unavailable', '邮件发送暂停，暂时无法用邮件登录，请稍后再试')
       // 与找回第 1 步同口径：开了人机验证时带 captcha_token（演示环境不连第三方，只校验类型）
       const capErr = captchaFieldError(body)
       if (capErr) return fail(res, 422, 'validation_failed', '请求参数校验未通过', capErr)
@@ -508,7 +508,7 @@ export function mockApi(app: MockApp): Plugin {
       if (user) console.info('[mock] 邮件登录链接：#/mail-login/' + issueMailLink(user.userId))
       return send(res, 200, { ok: true, message: '如果这个邮箱已注册，登录链接已发出，15 分钟内有效' })
     }
-    if (app === 'portal' && route === 'POST /v1/auth/mail-link/login') {
+    if (app === 'customer' && route === 'POST /v1/auth/mail-link/login') {
       const body = await base.body()
       const userId = consumeMailLink(str(body?.token))
       if (!userId) return fail(res, 401, 'unauthorized', '登录链接无效或已过期，请重新获取')
@@ -517,7 +517,7 @@ export function mockApi(app: MockApp): Plugin {
       const token = issue(userId, req, bindRefresh(res, userId))
       return send(res, 200, { access_token: token, token_type: 'Bearer', expires_in: ACCESS_EXPIRES_IN })
     }
-    if (app === 'portal' && route === 'POST /v1/invite/visit') {
+    if (app === 'customer' && route === 'POST /v1/invite/visit') {
       return send(res, 200, { ok: true })
     }
     // 只有假后端有：让实时事件流断开（测后台「实时更新已暂停」提示，批 8.2）。mode：up 正常；down 断开并让重连回 503（会一直重连）；
@@ -536,16 +536,16 @@ export function mockApi(app: MockApp): Plugin {
       return send(res, 204)
     }
     // 只有假后端有：让测试与演示拿到刚发的登录链接
-    if (app === 'portal' && route === 'GET /__mock/mail-link') {
+    if (app === 'customer' && route === 'GET /__mock/mail-link') {
       return send(res, 200, { token: lastMailLink() })
     }
     // 只有假后端有：改门户的注册与发信配置（后台假后端是另一个进程，改不到这里）。只改给出的键，reset: true 先恢复缺省
-    if (app === 'portal' && route === 'POST /__mock/portal-signup') {
+    if (app === 'customer' && route === 'POST /__mock/customer-signup') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
-      const fields = patchPortalSignup(body)
+      const fields = patchCustomerSignup(body)
       if (fields) return fail(res, 422, 'validation_failed', '请求参数校验未通过', fields)
-      return send(res, 200, portalSignup())
+      return send(res, 200, customerSignup())
     }
 
     // --- admin.writes 只读门：Go 挂在整棵 /v1 上、先于认证 ----------------------
@@ -589,7 +589,7 @@ export function mockApi(app: MockApp): Plugin {
     if (path.startsWith('/v1/me/two-factor')) {
       if (await meTwoFactor(route, user, base, () => {
         revokeOtherSessions(user.userId, auth.token)
-        if (app === 'portal') dropSeededDevices(user.userId)
+        if (app === 'customer') dropSeededDevices(user.userId)
       })) return
     }
 
@@ -682,7 +682,7 @@ export function mockApi(app: MockApp): Plugin {
     let seq = 0
     const unsubscribe = app === 'admin' ? onSwitchChanged((payload) => res.write(`id: ${++seq}\nevent: switches.changed\ndata: ${JSON.stringify(payload)}\n\n`)) : () => undefined
     const tick = setInterval(() => {
-      const { topic, payload } = app === 'admin' ? pickAdminEvent() : pickPortalEvent()
+      const { topic, payload } = app === 'admin' ? pickAdminEvent() : pickCustomerEvent()
       res.write(`id: ${++seq}\nevent: ${topic}\ndata: ${JSON.stringify(payload)}\n\n`)
     }, 15_000)
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000)
@@ -706,19 +706,19 @@ export function mockApi(app: MockApp): Plugin {
           if (!res.headersSent) fail(res, 500, 'internal_error', '服务暂时不可用，请稍后重试')
         })
       })
-      const account = app === 'admin' ? MOCK_ACCOUNTS.admin : MOCK_ACCOUNTS.portal
+      const account = app === 'admin' ? MOCK_ACCOUNTS.admin : MOCK_ACCOUNTS.customer
       server.config.logger.info(`  mock api (${app}): ${account.email}，口令 ${account.password}`)
     },
   }
 }
 
-const PORTAL_TOPICS: ReadonlyArray<readonly [string, string]> = [
+const CUSTOMER_TOPICS: ReadonlyArray<readonly [string, string]> = [
   ['orders.changed', 'orders'],
   ['announcements.changed', 'announcements'],
 ]
 
-function pickPortalEvent() {
-  const [topic, table] = PORTAL_TOPICS[Math.floor(Math.random() * PORTAL_TOPICS.length)]!
+function pickCustomerEvent() {
+  const [topic, table] = CUSTOMER_TOPICS[Math.floor(Math.random() * CUSTOMER_TOPICS.length)]!
   const op = ['INSERT', 'UPDATE', 'UPDATE', 'DELETE'][Math.floor(Math.random() * 4)]!
   return { topic, payload: { table, op, id: randomUUID() } }
 }

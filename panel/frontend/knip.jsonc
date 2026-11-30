@@ -3,7 +3,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   "entry": [
-    // vite --mode admin / portal / showcase：root 是 src/<mode>，index.html 只引同目录的 main.tsx
+    // vite --mode admin / customer / showcase：root 是 src/<mode>，index.html 只引同目录的 main.tsx
     "src/admin/main.tsx",
     "src/customer/main.tsx",
     "src/showcase/main.tsx",

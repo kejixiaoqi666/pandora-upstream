@@ -155,7 +155,7 @@ describe('announcements', () => {
     expect(annActions('withdrawn', '', now)).toMatchObject({ primary: null, draft: false, withdraw: false, readOnly: true })
   })
 
-  it('labels severity aligned with portal', () => {
+  it('labels severity aligned with customer', () => {
     expect([SEVERITY.info.label, SEVERITY.notice.label, SEVERITY.warning.label, SEVERITY.critical.label]).toEqual([
       '普通',
       '提示',

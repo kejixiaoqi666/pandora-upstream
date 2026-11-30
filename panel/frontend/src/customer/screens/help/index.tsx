@@ -5,7 +5,7 @@ import { Empty, QueryView } from '../../../ui'
 import { Btn, Icon } from '../../kit'
 import { parseGuideDevice, thisDevice, UPDATE_GUIDE_PARAM } from '../common/app-update'
 import { formatDate } from '../common/traffic'
-import type { PortalScreenProps } from '../index'
+import type { CustomerScreenProps } from '../index'
 import { useHelpPage, useHelpPages, type ContentPage } from './api'
 import css from './Help.module.css'
 import { articleBlocks, helpGroups, SEARCH_MAX } from './model'
@@ -13,7 +13,7 @@ import { UpdateGuide, UpdateGuideToc } from './UpdateGuide'
 
 const SEARCH_DEBOUNCE_MS = 300
 
-export default function Help({ rest }: PortalScreenProps) {
+export default function Help({ rest }: CustomerScreenProps) {
   const routeSlug = rest[0] ?? null
   // 内置的「在 App 里点一次更新」：#/help?update=<设备>（走查询参数，不占后台文章 slug 的路径）
   const { query } = useHashLocation()

@@ -25,7 +25,7 @@ const subscriptionLinkSchema = z.object({
 export type SubscriptionLink = z.output<typeof subscriptionLinkSchema>
 
 export const linksSchema = z.object({ links: z.array(subscriptionLinkSchema) })
-const LINKS_KEY = ['portal', 'subscription-links'] as const
+const LINKS_KEY = ['customer', 'subscription-links'] as const
 
 export function useSubscriptionLinks() {
   const api = useApi()
@@ -77,7 +77,7 @@ const SUBSCRIPTION_NODES_REFRESH_MS = 60_000
 export function useSubscriptionNodes(subscriptionId: string | undefined) {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'subscriptions', subscriptionId, 'nodes'],
+    queryKey: ['customer', 'subscriptions', subscriptionId, 'nodes'],
     queryFn: ({ signal }) => api.get(`v1/me/subscriptions/${encodeURIComponent(subscriptionId!)}/nodes`, nodesSchema, { signal }),
     enabled: subscriptionId !== undefined,
     meta: { topics: ['subscriptions.changed'] },
@@ -100,7 +100,7 @@ export const usageReportSchema = z.object({
 export function useSubscriptionUsage(subscriptionId: string | undefined) {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'subscriptions', subscriptionId, 'usage'],
+    queryKey: ['customer', 'subscriptions', subscriptionId, 'usage'],
     queryFn: ({ signal }) => api.get(`v1/me/subscriptions/${encodeURIComponent(subscriptionId!)}/usage`, usageReportSchema, { signal }),
     enabled: subscriptionId !== undefined,
   })

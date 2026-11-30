@@ -98,11 +98,11 @@ describe('theme-boot.js cached portal theme', () => {
 })
 
 describe('theme-boot.js portal home', () => {
-  const portalKey = sessionHintKey('portal')
-  const withHint = (value: string | null) => (key: string) => (key === portalKey ? value : null)
+  const customerKey = sessionHintKey('portal')
+  const withHint = (value: string | null) => (key: string) => (key === customerKey ? value : null)
 
   it('reads the same portal session hint key as token.ts', () => {
-    expect(source).toContain(`'${portalKey}'`)
+    expect(source).toContain(`'${customerKey}'`)
   })
 
   it.each(['', '#', '#/', '#/?x=1'] as const)('portal without token and empty hash %j leaves home unset', (hash) => {
@@ -208,14 +208,14 @@ describe('vite config', () => {
   })
 
   it('never inlines assets (font-src and img-src do not allow every data: use)', () => {
-    expect(config({ mode: 'portal', command: 'build' }).build?.assetsInlineLimit).toBe(0)
+    expect(config({ mode: 'customer', command: 'build' }).build?.assetsInlineLimit).toBe(0)
   })
 
   it('mounts the dev mock API only while serving, never in a build', () => {
     const names = (env: ConfigEnv) => (config(env).plugins ?? []).flat().map((p) => (p && typeof p === 'object' && 'name' in p ? p.name : null))
     expect(names({ mode: 'admin', command: 'serve' })).toContain('pandora-mock-api')
-    expect(names({ mode: 'portal', command: 'serve' })).toContain('pandora-mock-api')
+    expect(names({ mode: 'customer', command: 'serve' })).toContain('pandora-mock-api')
     expect(names({ mode: 'admin', command: 'build' })).not.toContain('pandora-mock-api')
-    expect(names({ mode: 'portal', command: 'build' })).not.toContain('pandora-mock-api')
+    expect(names({ mode: 'customer', command: 'build' })).not.toContain('pandora-mock-api')
   })
 })

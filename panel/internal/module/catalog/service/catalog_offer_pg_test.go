@@ -12,7 +12,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-func TestPortalCatalogVisibility(t *testing.T) {
+func TestCustomerCatalogVisibility(t *testing.T) {
 	e, ctx := newEnv(t)
 	ctx, _ = seedAdmin(t, ctx, e)
 	g := seedGroup(t, ctx, e, "")
@@ -48,58 +48,58 @@ func TestPortalCatalogVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	anon, err := e.svc.PortalCatalog(ctx, nil)
+	anon, err := e.svc.CustomerCatalog(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !portalHasPlan(anon, public.ID) {
+	if !customerHasPlan(anon, public.ID) {
 		t.Fatal("匿名应看到 public 套餐")
 	}
-	if portalHasPlan(anon, authOnly.ID) {
+	if customerHasPlan(anon, authOnly.ID) {
 		t.Fatal("匿名不应看到 authenticated 套餐")
 	}
-	if portalHasPlan(anon, grpOnly.ID) {
+	if customerHasPlan(anon, grpOnly.ID) {
 		t.Fatal("匿名不应看到 group 套餐")
 	}
-	if portalHasPlan(anon, hidden.ID) {
+	if customerHasPlan(anon, hidden.ID) {
 		t.Fatal("匿名不应看到 hidden 套餐")
 	}
-	if !portalHasPlan(anon, oneTime.ID) {
+	if !customerHasPlan(anon, oneTime.ID) {
 		t.Fatal("匿名应看到一次性套餐")
 	}
 
 	in := seedUser(t, ctx, e, &g)
-	inGrp, err := e.svc.PortalCatalog(ctx, &in)
+	inGrp, err := e.svc.CustomerCatalog(ctx, &in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !portalHasPlan(inGrp, authOnly.ID) {
+	if !customerHasPlan(inGrp, authOnly.ID) {
 		t.Fatal("登录用户应看到 authenticated 套餐")
 	}
-	if !portalHasPlan(inGrp, grpOnly.ID) {
+	if !customerHasPlan(inGrp, grpOnly.ID) {
 		t.Fatal("组内用户应看到 group 套餐")
 	}
 
 	out := seedUser(t, ctx, e, nil)
-	outGrp, err := e.svc.PortalCatalog(ctx, &out)
+	outGrp, err := e.svc.CustomerCatalog(ctx, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if portalHasPlan(outGrp, grpOnly.ID) {
+	if customerHasPlan(outGrp, grpOnly.ID) {
 		t.Fatal("组外用户不应看到 group 套餐")
 	}
 
-	assertPortalOrder(t, anon, rec.ID, older.ID)
-	assertPortalOrder(t, inGrp, rec.ID, older.ID)
+	assertCustomerOrder(t, anon, rec.ID, older.ID)
+	assertCustomerOrder(t, inGrp, rec.ID, older.ID)
 
 	draft := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "草稿不出", Draft: true})
-	list, _ := e.svc.PortalCatalog(ctx, nil)
-	if portalHasPlan(list, draft.ID) {
+	list, _ := e.svc.CustomerCatalog(ctx, nil)
+	if customerHasPlan(list, draft.ID) {
 		t.Fatal("草稿套餐不应出现在门户")
 	}
 }
 
-func assertPortalOrder(t *testing.T, list []OfferPlan, recommendedID, olderID uuid.UUID) {
+func assertCustomerOrder(t *testing.T, list []OfferPlan, recommendedID, olderID uuid.UUID) {
 	t.Helper()
 	ri, oi := -1, -1
 	for i, o := range list {
@@ -118,7 +118,7 @@ func assertPortalOrder(t *testing.T, list []OfferPlan, recommendedID, olderID uu
 	}
 }
 
-func TestPortalSkipsNoActivePrice(t *testing.T) {
+func TestCustomerSkipsNoActivePrice(t *testing.T) {
 	e, ctx := newEnv(t)
 	ctx, _ = seedAdmin(t, ctx, e)
 
@@ -132,14 +132,14 @@ func TestPortalSkipsNoActivePrice(t *testing.T) {
 		AllowNewPurchase: boolPtr(false),
 	})
 
-	list, err := e.svc.PortalCatalog(ctx, nil)
+	list, err := e.svc.CustomerCatalog(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if portalHasPlan(list, noprice.ID) {
+	if customerHasPlan(list, noprice.ID) {
 		t.Fatal("无在售价套餐不应出现")
 	}
-	if !portalHasPlan(list, closed.ID) {
+	if !customerHasPlan(list, closed.ID) {
 		t.Fatal("关新购仍应出现在目录（只是不能新购）")
 	}
 }
@@ -451,11 +451,11 @@ func TestDeleteUserGroupCascadesPlanVisibility(t *testing.T) {
 	}
 	other := seedGroup(t, ctx, e, "")
 	viewer := seedUser(t, ctx, e, &other)
-	list, err := e.svc.PortalCatalog(ctx, &viewer)
+	list, err := e.svc.CustomerCatalog(ctx, &viewer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if portalHasPlan(list, plan.ID) {
+	if customerHasPlan(list, plan.ID) {
 		t.Fatal("删掉最后一个可见组后套餐不应对任何人可见")
 	}
 }
@@ -480,7 +480,7 @@ func groupOnlyPublishedPlan(t *testing.T, ctx context.Context, e *env, g uuid.UU
 	})
 }
 
-func portalHasPlan(list []OfferPlan, id uuid.UUID) bool {
+func customerHasPlan(list []OfferPlan, id uuid.UUID) bool {
 	for _, o := range list {
 		if o.Plan.ID == id {
 			return true

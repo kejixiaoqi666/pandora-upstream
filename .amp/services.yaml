@@ -1,10 +1,10 @@
 # Amp orb 里的长驻服务（amp orb services ensure 起，见 https://ampcode.com/docs/orbs/portals）。
-# portal-mock、admin-mock 是面板前端的假后端（panel/frontend/dev，不要数据库，状态在内存，重启即复原）；
+# customer-mock、admin-mock 是面板前端的假后端（panel/frontend/dev，不要数据库，状态在内存，重启即复原）；
 # storybook 是设计规范与 ui/ 组件的预览，只在 orb 里看，不部署到公网。
 # 要先装好前端依赖：.agents/setup 在有项目 secret HUGEICONS_NPM_TOKEN 时会 npm ci。
 services:
-  portal-mock:
-    command: npm run dev:portal -- --host 0.0.0.0 --port "$PORT" --strictPort
+  customer-mock:
+    command: npm run dev:customer -- --host 0.0.0.0 --port "$PORT" --strictPort
     cwd: panel/frontend
     port: 5181
     portal:

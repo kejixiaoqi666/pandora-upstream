@@ -72,9 +72,9 @@ const QueryPerMinute = 6
 
 // 列表分页口径。
 const (
-	portalListDefault = 20
-	adminListDefault  = 25
-	listMax           = 100
+	customerListDefault = 20
+	adminListDefault    = 25
+	listMax             = 100
 )
 
 // Handler 是 order 模块的 HTTP 入口。

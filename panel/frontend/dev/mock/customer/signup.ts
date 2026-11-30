@@ -8,12 +8,12 @@ import { onScenarioChange } from './scenario.ts'
 // 两处是演示环境的取舍（Go 缺省不同，真实环境由后台决定）：当作已配好发信（password_reset 为真）、
 // 开了邮件链接登录（Go 的 signup.mail_link_login 缺省关），好让找回密码与邮件登录在演示里能走。
 // 后台假后端是另一个 vite 进程，后台里改注册方式、降级开关传不到这里；测试与演示用
-// POST /__mock/portal-signup 改（只在假后端里，不进 Go），切门户场景时恢复缺省。
+// POST /__mock/customer-signup 改（只在假后端里，不进 Go），切门户场景时恢复缺省。
 // ---------------------------------------------------------------------------
 
 export type RegistrationMode = 'open' | 'invite_only' | 'closed'
 
-export interface PortalSignup {
+export interface CustomerSignup {
   /** 设置里的注册方式（Go settings 的 registration_mode） */
   registration_mode: RegistrationMode
   /** 注册要不要验证邮箱 */
@@ -28,7 +28,7 @@ export interface PortalSignup {
   mail_link_login: boolean
 }
 
-const DEFAULTS: PortalSignup = {
+const DEFAULTS: CustomerSignup = {
   registration_mode: 'open',
   email_verification: false,
   registration_paused: false,
@@ -37,14 +37,14 @@ const DEFAULTS: PortalSignup = {
   mail_link_login: true,
 }
 
-let state: PortalSignup = { ...DEFAULTS }
+let state: CustomerSignup = { ...DEFAULTS }
 
 onScenarioChange(() => {
   state = { ...DEFAULTS }
 })
 
 /** 当前配置（只读快照） */
-export const portalSignup = (): Readonly<PortalSignup> => state
+export const customerSignup = (): Readonly<CustomerSignup> => state
 
 /** 对外的注册方式：同 Go RegistrationPolicy，auth.registration 停用时一律 closed */
 export const effectiveRegistrationMode = (): RegistrationMode => (state.registration_paused ? 'closed' : state.registration_mode)
@@ -55,10 +55,10 @@ export const personalCodeSingleUse = (): boolean => !state.invite_never_expire
 const BOOL_KEYS = ['email_verification', 'registration_paused', 'mail_paused', 'invite_never_expire', 'mail_link_login'] as const
 
 /**
- * POST /__mock/portal-signup 的请求体：只改给出的键，`reset: true` 先恢复缺省再改。
+ * POST /__mock/customer-signup 的请求体：只改给出的键，`reset: true` 先恢复缺省再改。
  * 有不认识的键或类型不对时什么都不改，回字段错误（键名照请求体）。
  */
-export function patchPortalSignup(body: Json): Record<string, string> | null {
+export function patchCustomerSignup(body: Json): Record<string, string> | null {
   const fields: Record<string, string> = {}
   for (const [k, v] of Object.entries(body)) {
     if (k === 'reset') {
@@ -72,7 +72,7 @@ export function patchPortalSignup(body: Json): Record<string, string> | null {
     }
   }
   if (Object.keys(fields).length > 0) return fields
-  const next: PortalSignup = body.reset === true ? { ...DEFAULTS } : { ...state }
+  const next: CustomerSignup = body.reset === true ? { ...DEFAULTS } : { ...state }
   if (typeof body.registration_mode === 'string') next.registration_mode = body.registration_mode as RegistrationMode
   for (const k of BOOL_KEYS) if (typeof body[k] === 'boolean') next[k] = body[k]
   state = next

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { signOut, useRuntime } from '../../../shell/runtime'
 import { QueryView } from '../../../ui'
 import { Avatar, Btn, Row, Rows, SectionTitle } from '../../kit'
-import { displayName, usePortalMe } from '../../queries'
+import { displayName, useCustomerMe } from '../../queries'
 import { formatDate } from '../common/traffic'
 import css from './Account.module.css'
 import { NotificationPrefsCard, TelegramCard } from './Connections'
@@ -13,7 +13,7 @@ import { QuickLoginSheet, useQuickLogin } from './QuickLoginSheet'
 
 export default function Account() {
   const runtime = useRuntime()
-  const me = usePortalMe()
+  const me = useCustomerMe()
   const quick = useQuickLogin()
 
   const [pwOpen, setPwOpen] = useState(false)

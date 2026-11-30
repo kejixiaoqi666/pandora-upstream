@@ -1,5 +1,5 @@
 import { PROTO_PLANS, GIB, type CatalogPlan } from './catalog.ts'
-import { makeSub, type PortalState, type SubFixture } from './fixtures.ts'
+import { makeSub, type CustomerState, type SubFixture } from './fixtures.ts'
 import type { ProtoScenario } from './scenario.ts'
 
 // ---------------------------------------------------------------------------
@@ -112,7 +112,7 @@ export const PROTO_START: Readonly<Record<ProtoScenario, string>> = {
   'proto-s9': '/subs',
 }
 
-export function buildProto(s: ProtoScenario): PortalState {
+export function buildProto(s: ProtoScenario): CustomerState {
   const { balance, subs } = DATA[s]()
   return {
     subs,

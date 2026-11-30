@@ -1,6 +1,6 @@
 import { Icon, Avatar, Chip, Num, Btn, Rows, Row } from '../../kit'
 import {
-  usePortalMe,
+  useCustomerMe,
   displayName,
   useActivePlanName,
   useUnreadCount,
@@ -18,7 +18,7 @@ import css from './Me.module.css'
 // 桌面没有这一页：外框把 #/me 落回我的套餐，桌面端这些入口都在左侧导航里。
 export default function Me() {
   const runtime = useRuntime()
-  const me = usePortalMe()
+  const me = useCustomerMe()
   const name = displayName(me.data)
   const email = me.data?.email ?? ''
   const plan = useActivePlanName()

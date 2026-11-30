@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import type { MockModule } from '../types.ts'
 import { BillingError, readStrict } from './billing.ts'
-import { gate, portalState, scenario, type PortalState } from './fixtures.ts'
+import { gate, customerState, scenario, type CustomerState } from './fixtures.ts'
 import { personalCodeSingleUse } from './signup.ts'
 
 const DAY_MS = 86_400_000
@@ -9,7 +9,7 @@ const RATE_PERCENT = 20
 const MIN_WITHDRAW = 10_000
 
 // ---------------------------------------------------------------------------
-// 状态：挂在 PortalState 对象上（WeakMap），切场景重建 PortalState 时这里跟着重建
+// 状态：挂在 CustomerState 对象上（WeakMap），切场景重建 CustomerState 时这里跟着重建
 // ---------------------------------------------------------------------------
 interface EntryFixture {
   amount: number
@@ -60,14 +60,14 @@ interface CommissionState {
   transfers: Array<{ ledger_txn_id: string; amount: number; created_at: string }>
 }
 
-const states = new WeakMap<PortalState, CommissionState>()
+const states = new WeakMap<CustomerState, CommissionState>()
 
 function commissionState(userId: string): CommissionState {
-  const portal = portalState(userId)
-  let state = states.get(portal)
+  const customer = customerState(userId)
+  let state = states.get(customer)
   if (!state) {
     state = build()
-    states.set(portal, state)
+    states.set(customer, state)
   }
   return state
 }
@@ -395,7 +395,7 @@ export const referral: MockModule = {
         const txn = randomUUID()
         const at = new Date().toISOString()
         c.transfers.unshift({ ledger_txn_id: txn, amount, created_at: at })
-        const wallet = portalState(ctx.user.userId)
+        const wallet = customerState(ctx.user.userId)
         wallet.balance += amount
         wallet.ledger.unshift({ kind: 'commission_to_balance', delta: amount, memo: '', at })
         return { status: 200, body: { ledger_txn_id: txn, amount } }

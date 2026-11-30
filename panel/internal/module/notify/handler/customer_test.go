@@ -30,7 +30,7 @@ func ptlJSONMap(t *testing.T, rec *httptest.ResponseRecorder) map[string]json.Ra
 	return m
 }
 
-func TestPortalListNotificationsLimitAndUnread(t *testing.T) {
+func TestCustomerListNotificationsLimitAndUnread(t *testing.T) {
 	uid := ptlUID()
 	fake := &fakeNotify{}
 	e, _ := p6Engine(fake, uid)
@@ -68,7 +68,7 @@ func TestPortalListNotificationsLimitAndUnread(t *testing.T) {
 	}
 }
 
-func TestPortalListNotificationsJSONShape(t *testing.T) {
+func TestCustomerListNotificationsJSONShape(t *testing.T) {
 	uid := ptlUID()
 	id := uuid.MustParse("018f0000-0000-7000-8000-000000000099")
 	sent := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -114,7 +114,7 @@ func TestPortalListNotificationsJSONShape(t *testing.T) {
 	}
 }
 
-func TestPortalMarkNotificationRead(t *testing.T) {
+func TestCustomerMarkNotificationRead(t *testing.T) {
 	uid := ptlUID()
 	fake := &fakeNotify{}
 	e, _ := p6Engine(fake, uid)
@@ -138,7 +138,7 @@ func TestPortalMarkNotificationRead(t *testing.T) {
 	}
 }
 
-func TestPortalPreferences(t *testing.T) {
+func TestCustomerPreferences(t *testing.T) {
 	uid := ptlUID()
 	fake := &fakeNotify{p6Fake: p6Fake{
 		prefs: []service.Preference{{
@@ -177,11 +177,11 @@ func TestPortalPreferences(t *testing.T) {
 	}
 }
 
-func TestPortalAnnouncementsShape(t *testing.T) {
+func TestCustomerAnnouncementsShape(t *testing.T) {
 	uid := ptlUID()
 	pub := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	fake := &fakeNotify{p6Fake: p6Fake{
-		portalAnns: []service.PortalAnnouncement{{
+		customerAnns: []service.CustomerAnnouncement{{
 			ID:    uuid.MustParse("018f0000-0000-7000-8000-000000000010"),
 			Title: "t", Body: "b", Severity: "info", Pinned: true, PublishedAt: pub,
 		}},
@@ -191,7 +191,7 @@ func TestPortalAnnouncementsShape(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
 	}
-	var out portalAnnouncementsResponse
+	var out customerAnnouncementsResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestPortalAnnouncementsShape(t *testing.T) {
 	}
 }
 
-func TestPortalTelegramAndBindCode(t *testing.T) {
+func TestCustomerTelegramAndBindCode(t *testing.T) {
 	uid := ptlUID()
 	exp := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	fake := &fakeNotify{p6Fake: p6Fake{
@@ -249,7 +249,7 @@ func TestPortalTelegramAndBindCode(t *testing.T) {
 	}
 }
 
-func TestPortalUnauthorizedWithoutPrincipal(t *testing.T) {
+func TestCustomerUnauthorizedWithoutPrincipal(t *testing.T) {
 	fake := &fakeNotify{}
 	e, _ := p6Engine(fake, uuid.Nil)
 

@@ -19,7 +19,7 @@ func countAction(al *auditLog, action string) int {
 	return n
 }
 
-func TestGrantAdminRevokesPortal(t *testing.T) {
+func TestGrantAdminRevokesCustomer(t *testing.T) {
 	h := newTestService(t)
 	ctx := testCtx("203.0.113.7")
 	target := h.Users.addUser("grant@example.com", "pass", UserStatusActive)

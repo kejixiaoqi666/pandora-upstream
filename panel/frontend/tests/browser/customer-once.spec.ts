@@ -1,5 +1,5 @@
 import { grant, newUser } from './api.ts'
-import { backToSubs, card, expect, happened, narrowShot, nav, openPortal, payByCashier, planCard, seen, step, tailOf, test, text, submit } from './fixtures.ts'
+import { backToSubs, card, expect, happened, narrowShot, nav, openCustomer, payByCashier, planCard, seen, step, tailOf, test, text, submit } from './fixtures.ts'
 import type { Page } from '@playwright/test'
 
 // ============================================================================
@@ -14,7 +14,7 @@ const kindTab = (page: Page, name: '按时间' | '一次性') => page.getByRole(
 
 test('D：一次性新购、叠加、换成按时间的套餐', async ({ browser, world }) => {
   const { once, std } = world.plans
-  const page = await openPortal(browser, await newUser('d'))
+  const page = await openCustomer(browser, await newUser('d'))
   let tail = ''
 
   await step(page, 'D1', async () => {
@@ -93,7 +93,7 @@ test('D4：只有一次性套餐时切到「按时间」', async ({ browser, wor
   const { once, std } = world.plans
   const u = await newUser('d4')
   await grant(u, once)
-  const page = await openPortal(browser, u)
+  const page = await openCustomer(browser, u)
   await step(page, 'D4', async () => {
     await nav(page, '选购')
     await expect(kindTab(page, '一次性')).toHaveAttribute('aria-checked', 'true')

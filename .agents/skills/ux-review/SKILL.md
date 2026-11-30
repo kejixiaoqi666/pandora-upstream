@@ -26,12 +26,12 @@ description: pandora 门户与后台的体验审查：派零上下文的模拟�
 - **原型阶段**（decision-research 第 6 步）：测原型的 `index.html`（做成 artifact 里的可交互页面，或原型目录里的静态页），地址带 `#s=<场景>&screen=<页>&clean=1`，`clean=1` 把测试栏整条藏起来。
 - **实现阶段**：测门户假后端。
   - 场景与 `proto-*` 的定义、两个切场景的接口见 `.agents/rules/frontend-mock.md`。
-  - 给测试员的每个任务都用 `GET /v1/__mock/proto?s=proto-s2[&to=/plans]` 开头，等于「重来」；非原型场景用 `POST /v1/__mock/portal-scenario`，见 flow-walk「假后端」。
+  - 给测试员的每个任务都用 `GET /v1/__mock/proto?s=proto-s2[&to=/plans]` 开头，等于「重来」；非原型场景用 `POST /v1/__mock/customer-scenario`，见 flow-walk「假后端」。
 - **场景状态是整个 vite 进程共用的**：两个测试员连同一个端口，一个人付了款，另一个人的页面也跟着变。并行测试时一人一个假后端实例，从 5191 起一人一个端口（5181、5182 留给 `.amp/services.yaml` 声明的那两个）：
 
   ```bash
   amp orb service start ux-t1 --cwd panel/frontend --port 5191 \
-    --command 'npm run dev:portal -- --host 0.0.0.0 --port "$PORT" --strictPort'   # 后台实例把 dev:portal 换成 dev:admin
+    --command 'npm run dev:customer -- --host 0.0.0.0 --port "$PORT" --strictPort'   # 后台实例把 dev:customer 换成 dev:admin
   ```
 
   用完 `amp orb service stop ux-t1`。单人测就用 `amp orb services ensure` 起的 5181（门户）与 5182（后台）。

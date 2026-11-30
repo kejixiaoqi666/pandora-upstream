@@ -22,7 +22,7 @@ export const landingsSchema = z.object({ options: z.array(landingSchema) })
 export function useLandings(planId: string | null) {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'landings', planId],
+    queryKey: ['customer', 'landings', planId],
     queryFn: ({ signal }) => api.get('v1/me/checkout/landings', landingsSchema, { query: { plan_id: planId! }, signal }),
     enabled: planId !== null,
     select: (d) => d.options,

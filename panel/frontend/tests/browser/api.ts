@@ -127,11 +127,11 @@ export async function newUser(tag: string): Promise<User> {
 }
 
 /** 门户接口令牌：只用于读回核对（例如取订单 id 做 SQL 夹具），不替页面做动作 */
-export async function portalToken(u: User): Promise<string> {
+export async function customerToken(u: User): Promise<string> {
   return str(await call(PUB, '/v1/auth/login', { body: { email: u.email, password: u.password } }), 'access_token')
 }
 
-export async function portalGet(token: string, path: string): Promise<Json> {
+export async function customerGet(token: string, path: string): Promise<Json> {
   return call(PUB, path, { token })
 }
 
@@ -150,8 +150,8 @@ export async function grant(u: User, plan: { id: string; prices: string[] }, tar
 }
 
 export async function subscriptionsOf(u: User): Promise<Json[]> {
-  const token = await portalToken(u)
-  return ((await portalGet(token, '/v1/me/subscriptions')).subscriptions as Json[] | undefined) ?? []
+  const token = await customerToken(u)
+  return ((await customerGet(token, '/v1/me/subscriptions')).subscriptions as Json[] | undefined) ?? []
 }
 
 // ----------------------------------------------------------------------------

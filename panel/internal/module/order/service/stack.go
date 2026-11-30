@@ -96,7 +96,7 @@ func (s *Service) placeStack(ctx context.Context, d stackDraft) (Created, model.
 
 // CreateStackOrder 门户叠加（POST /v1/me/subscriptions/{id}/stack）。
 func (s *Service) CreateStackOrder(ctx context.Context, in StackOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}

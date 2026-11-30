@@ -78,26 +78,26 @@ describe('shouldProbe & markProbed', () => {
 
 describe('probeFrameURL', () => {
   it('相对入口目录解析探测页地址', () => {
-    expect(probeFrameURL('a.b-c_d', 'https://portal.example.test/')).toBe(
-      'https://portal.example.test/v1/sub-probe/frame?t=a.b-c_d',
+    expect(probeFrameURL('a.b-c_d', 'https://customer.example.test/')).toBe(
+      'https://customer.example.test/v1/sub-probe/frame?t=a.b-c_d',
     )
   })
 
   it('hash 路由入口下结果相同', () => {
-    expect(probeFrameURL('a.b-c_d', 'https://portal.example.test/#/subs')).toBe(
-      'https://portal.example.test/v1/sub-probe/frame?t=a.b-c_d',
+    expect(probeFrameURL('a.b-c_d', 'https://customer.example.test/#/subs')).toBe(
+      'https://customer.example.test/v1/sub-probe/frame?t=a.b-c_d',
     )
   })
 
   it('票据含 + / = 时查询参数正确编码', () => {
     const ticket = 'a+b/c=d'
-    const url = probeFrameURL(ticket, 'https://portal.example.test/')
+    const url = probeFrameURL(ticket, 'https://customer.example.test/')
     expect(new URL(url).searchParams.get('t')).toBe(ticket)
   })
 })
 
 describe('isProbeDone', () => {
-  const origin = 'https://portal.example.test'
+  const origin = 'https://customer.example.test'
   const frameWindow = { kind: 'frame' }
 
   it('同源 + 同一 source + 正确 type 为 true', () => {

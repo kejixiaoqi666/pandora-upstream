@@ -25,10 +25,10 @@ func (f fakeSignup) SignupCaptchaProvider(context.Context) (string, error) {
 
 func (fakeSignup) SignupGeneration() uint64 { return 0 }
 
-func portalCSP(t *testing.T, r captchaProviderReader) string {
+func customerCSP(t *testing.T, r captchaProviderReader) string {
 	t.Helper()
 	h := webapp.Handler(fstest.MapFS{"index.html": {Data: []byte(`<!doctype html>`)}},
-		webapp.WithExtraSources(portalCaptchaCSP(r)))
+		webapp.WithExtraSources(customerCaptchaCSP(r)))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != http.StatusOK {
@@ -39,8 +39,8 @@ func portalCSP(t *testing.T, r captchaProviderReader) string {
 
 // 关人机验证（或读设置失败）时门户入口页 CSP 只比不挂选项时多一个 frame-src 'self'（订阅域名探测页）；
 // 开了只再多出所选那家的来源。入口页 CSP 不含任何订阅域名：connect-src 只有 'self'。
-func TestPortalCaptchaCSP(t *testing.T) {
-	base := portalCSP(t, fakeSignup{})
+func TestCustomerCaptchaCSP(t *testing.T) {
+	base := customerCSP(t, fakeSignup{})
 	plainRec := httptest.NewRecorder()
 	webapp.Handler(fstest.MapFS{"index.html": {Data: []byte(`<!doctype html>`)}}).
 		ServeHTTP(plainRec, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -51,13 +51,13 @@ func TestPortalCaptchaCSP(t *testing.T) {
 	if !strings.Contains(base, "connect-src 'self';") || strings.Contains(base, "https://") {
 		t.Fatalf("入口页 CSP 不应放行任何外部来源（含订阅域名）: %q", base)
 	}
-	if got := portalCSP(t, fakeSignup{err: errors.New("db down")}); got != base {
+	if got := customerCSP(t, fakeSignup{err: errors.New("db down")}); got != base {
 		t.Fatalf("settings error must not widen CSP: %q", got)
 	}
 
 	cloudflare := "https://challenges.cloudflare.com"
 	for _, p := range []string{settingssvc.CaptchaRecaptchaV2, settingssvc.CaptchaRecaptchaV3} {
-		got := portalCSP(t, fakeSignup{s: settingssvc.Signup{CaptchaProvider: p}})
+		got := customerCSP(t, fakeSignup{s: settingssvc.Signup{CaptchaProvider: p}})
 		if !strings.Contains(got, "script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/;") {
 			t.Fatalf("%s script-src: %q", p, got)
 		}
@@ -75,7 +75,7 @@ func TestPortalCaptchaCSP(t *testing.T) {
 		}
 	}
 
-	got := portalCSP(t, fakeSignup{s: settingssvc.Signup{CaptchaProvider: settingssvc.CaptchaTurnstile}})
+	got := customerCSP(t, fakeSignup{s: settingssvc.Signup{CaptchaProvider: settingssvc.CaptchaTurnstile}})
 	if !strings.Contains(got, "script-src 'self' "+cloudflare+";") || !strings.Contains(got, "frame-src 'self' "+cloudflare+";") {
 		t.Fatalf("turnstile CSP: %q", got)
 	}
@@ -120,7 +120,7 @@ func TestAdminCaptchaCSP(t *testing.T) {
 }
 
 // 入口页 CSP 读设置的缓存：成功缓存 30 秒、读失败缓存 5 秒；本进程保存了注册设置（gen 变了）立刻重读。
-func TestPortalCSPProviderCache(t *testing.T) {
+func TestCustomerCSPProviderCache(t *testing.T) {
 	now := time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)
 	reads, provider, fail := 0, settingssvc.CaptchaTurnstile, false
 	var gen uint64
@@ -134,10 +134,10 @@ func TestPortalCSPProviderCache(t *testing.T) {
 		},
 		gen:    func() uint64 { return gen },
 		now:    func() time.Time { return now },
-		ttl:    portalCSPCacheTTL,
-		errTTL: portalCSPErrorTTL,
+		ttl:    customerCSPCacheTTL,
+		errTTL: customerCSPErrorTTL,
 	}
-	f := portalCaptchaCSPWith(c)
+	f := customerCaptchaCSPWith(c)
 	ctx := context.Background()
 	if x := f(ctx); len(x.Script) == 0 || reads != 1 {
 		t.Fatalf("first: %+v reads=%d", x, reads)

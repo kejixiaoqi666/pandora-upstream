@@ -1,5 +1,5 @@
 import { admin, grant, newUser, subscriptionsOf, sql, str, uuid, type User } from './api.ts'
-import { backToSubs, card, daysBetween, openCard, expect, happened, monthsLater, narrowShot, nav, openPortal, step, test, text, submit } from './fixtures.ts'
+import { backToSubs, card, daysBetween, openCard, expect, happened, monthsLater, narrowShot, nav, openCustomer, step, test, text, submit } from './fixtures.ts'
 import { giftCode } from './seed.ts'
 import type { Page } from '@playwright/test'
 
@@ -35,7 +35,7 @@ test('C6：礼品卡', async ({ browser, world }) => {
   const { std, pro } = world.plans
   const u = await newUser('c6')
   await paidCopy(u, std)
-  const page = await openPortal(browser, u)
+  const page = await openCustomer(browser, u)
 
   await step(page, 'C6a', async () => {
     const face = await lookup(page, await giftCode(world.cards.days7))
@@ -116,7 +116,7 @@ test('C6：礼品卡', async ({ browser, world }) => {
 
   // 没有订阅的人兑盲盒：另一个用户、另一个浏览器上下文
   const nobody = await newUser('c6f')
-  const other = await openPortal(browser, nobody)
+  const other = await openCustomer(browser, nobody)
   const mystery = await giftCode(world.cards.mystery)
   await step(other, 'C6f', async () => {
     await expect(other.getByText('你还没有套餐')).toBeVisible()
@@ -153,7 +153,7 @@ test('C7：送的流量跟着那一份', async ({ browser, world }) => {
   const stdSub = str(subs.find((s) => s.plan_id === std.id), 'id')
   // 后台按订阅给标准版加 1G（本期有效）：只加在标准版上，两份都在用
   await admin(`/v1/subscriptions/${stdSub}/traffic-pack`, { body: { bytes: 1024 ** 3, reason: 'w9browser C7 给标准版加流量' }, expect: [200, 201] })
-  const page = await openPortal(browser, u)
+  const page = await openCustomer(browser, u)
 
   await step(page, 'C7', async () => {
     // 两份：先在切换条上点到标准版

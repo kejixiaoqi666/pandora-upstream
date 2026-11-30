@@ -2,7 +2,7 @@ import { href, useHashLocation } from '../../../core/router'
 import { Empty, Skeleton } from '../../../ui'
 import { Btn, Eyebrow, Hero, Meta, Row, Rows, SectionTitle } from '../../kit'
 import { usePageHead } from '../../head'
-import type { PortalScreenProps } from '../index'
+import type { CustomerScreenProps } from '../index'
 import { LoadError, Slot } from '../common/Blocks'
 import { flowCss } from '../common/Flow'
 import { useHoldings } from '../common/holdings'
@@ -29,7 +29,7 @@ import { Traffic } from './Traffic'
 //   #/subs/<id>/rotated       换新链接之后的完成页
 //   #/subs/new                再买一份
 // ---------------------------------------------------------------------------
-export default function Subs({ rest }: PortalScreenProps) {
+export default function Subs({ rest }: CustomerScreenProps) {
   const [first, second] = rest
   if (first === 'new') return <NewPick />
   if (first && second === 'traffic') return <Traffic id={first} />

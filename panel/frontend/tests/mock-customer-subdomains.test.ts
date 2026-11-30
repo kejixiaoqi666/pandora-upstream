@@ -4,7 +4,7 @@ import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { probeTicketCalls } from '../dev/mock/customer/subdomains'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
-describe('mock api · portal subdomains', () => {
+describe('mock api · customer subdomains', () => {
   let server: Server
   let base: string
   let auth: Record<string, string>
@@ -12,8 +12,8 @@ describe('mock api · portal subdomains', () => {
   const call = (method: string, path: string, body?: unknown) => mockFetch(base, auth, method, path, body)
 
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
-    const login = await loginAs(base, MOCK_ACCOUNTS.portal)
+    ;({ server, base } = await serve('customer'))
+    const login = await loginAs(base, MOCK_ACCOUNTS.customer)
     auth = bearer(login.access_token)
   })
 

@@ -119,7 +119,7 @@ jobs:
         run: |
           # 占位页还在就说明同步没生效，app_test 会退回只查入口的宽松分支。
           # 不写成 `! grep`：bash -e 对取反命令不生效，非末行的 `! grep` 命中也不会让步骤失败
-          if grep -l pandora-placeholder web/admin/index.html web/portal/index.html; then
+          if grep -l pandora-placeholder web/admin/index.html web/customer/index.html; then
             echo "placeholder entry still embedded after frontend-embed" >&2
             exit 1
           fi

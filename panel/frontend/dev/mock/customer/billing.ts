@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AnonContext, Json, MockResult } from '../types.ts'
 import { COUPONS, findPlan, type CatalogPlan, type CatalogPrice } from './catalog.ts'
-import { addInterval, isLiveSub, makeSub, scenario, subPermanent, type OrderEffect, type OrderFixture, type PortalState, type SubFixture } from './fixtures.ts'
+import { addInterval, isLiveSub, makeSub, scenario, subPermanent, type OrderEffect, type OrderFixture, type CustomerState, type SubFixture } from './fixtures.ts'
 
 const ORDER_TTL_MS = 30 * 60_000
 const DAY_MS = 86_400_000
@@ -82,7 +82,7 @@ function periodEndForPrice(plan: CatalogPlan, price: CatalogPrice, startMs: numb
 let orderSeq = 3400
 
 export function placeOrder(
-  state: PortalState,
+  state: CustomerState,
   init: {
     kind: OrderFixture['kind']
     subtotal: number
@@ -148,7 +148,7 @@ export function createdView(o: OrderFixture) {
 }
 
 /** 履约时名字已被别的份占了（付款期间改了名）：加「 2」「 3」后缀，不让结算失败（设计稿 2.4 provision） */
-function freeLabel(state: PortalState, label: string | null): string | null {
+function freeLabel(state: CustomerState, label: string | null): string | null {
   if (!label) return null
   const taken = new Set(state.subs.map((s) => s.label?.toLowerCase()).filter(Boolean))
   if (!taken.has(label.toLowerCase())) return label
@@ -170,7 +170,7 @@ export function renewSub(sub: SubFixture, price: CatalogPrice, now: number) {
   sub.amount = price.unit_amount
 }
 
-export function fulfill(state: PortalState, order: OrderFixture, via?: { provider: string; method: string }) {
+export function fulfill(state: CustomerState, order: OrderFixture, via?: { provider: string; method: string }) {
   const now = Date.now()
   order.status = 'fulfilled'
   order.paid_at = new Date(now).toISOString()
@@ -248,13 +248,13 @@ export function swapPlan(sub: SubFixture, plan: CatalogPlan, price: CatalogPrice
 }
 
 /** 余额变动一律记流水（契约门户-05 history 的 kind 取值） */
-export function moveBalance(state: PortalState, kind: string, delta: number, memo: string) {
+export function moveBalance(state: CustomerState, kind: string, delta: number, memo: string) {
   state.balance += delta
   state.ledger.unshift({ kind, delta, memo, at: new Date().toISOString() })
 }
 
 /** 用户取消待支付单：退回冻结的余额（契约 POST v1/orders/{id}/cancel） */
-export function cancelOrder(state: PortalState, order: OrderFixture) {
+export function cancelOrder(state: CustomerState, order: OrderFixture) {
   order.status = 'cancelled'
   order.cancel_reason = 'user_cancelled'
   order.cancelled_at = new Date().toISOString()
@@ -262,7 +262,7 @@ export function cancelOrder(state: PortalState, order: OrderFixture) {
 }
 
 /** 读之前把超时的待支付单转为 expired，退回冻结的余额 */
-export function sweepExpired(state: PortalState) {
+export function sweepExpired(state: CustomerState) {
   const now = Date.now()
   for (const o of state.orders) {
     if (o.status === 'pending_payment' && o.expires_at && new Date(o.expires_at).getTime() <= now) {
@@ -274,7 +274,7 @@ export function sweepExpired(state: PortalState) {
 }
 
 /** 续费、叠加与变更互斥：同一份只能有一张在途单 */
-export function assertNoOpenChange(state: PortalState, subId: string) {
+export function assertNoOpenChange(state: CustomerState, subId: string) {
   sweepExpired(state)
   const open = state.orders.find(
     (o) => o.subscription_id === subId && (o.kind === 'renewal' || o.kind === 'upgrade' || o.kind === 'stack') && o.status === 'pending_payment',
@@ -287,7 +287,7 @@ export function assertNoOpenChange(state: PortalState, subId: string) {
   throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
 }
 
-export function assertNoPendingReset(state: PortalState, subId: string) {
+export function assertNoPendingReset(state: CustomerState, subId: string) {
   const open = state.orders.find((o) => o.kind === 'traffic_reset' && o.status === 'pending_payment' && o.subscription_id === subId)
   if (!open) return
   const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
@@ -328,7 +328,7 @@ export function orderRow(o: OrderFixture) {
 }
 
 /** 订单行的套餐与价格档（与 Go 的 myOrderItemResponse 同口径：充值为 null） */
-function itemRefs(state: PortalState, o: OrderFixture): { plan_id: string | null; price_id: string | null } {
+function itemRefs(state: CustomerState, o: OrderFixture): { plan_id: string | null; price_id: string | null } {
   const e = o.effect
   switch (e.type) {
     case 'new':
@@ -344,7 +344,7 @@ function itemRefs(state: PortalState, o: OrderFixture): { plan_id: string | null
   }
 }
 
-export function orderDetail(state: PortalState, o: OrderFixture) {
+export function orderDetail(state: CustomerState, o: OrderFixture) {
   const legacy = scenario() === 'legacy'
   const sub = o.subscription_id ? state.subs.find((s) => s.id === o.subscription_id) : undefined
   return {

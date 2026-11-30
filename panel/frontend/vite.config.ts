@@ -13,7 +13,7 @@ import { mockApi } from './dev/mock-api.ts'
 // 所以 mode 即入口：root 指向 src/<app>，产物写到 dist/<app>。
 // showcase 是组件与令牌的演示页，只在 dev 下存在，构建时直接拒绝，保证进不了产物。
 // ---------------------------------------------------------------------------
-const APPS = ['admin', 'portal'] as const
+const APPS = ['admin', 'customer'] as const
 const DEV_ONLY = ['showcase'] as const
 type Entry = (typeof APPS)[number] | (typeof DEV_ONLY)[number]
 
@@ -79,13 +79,12 @@ export default defineConfig(({ mode, command }) => {
     throw new Error(`mode "${mode}" is dev-only and must never be built into the embedded bundle`)
   }
   if (!isApp(mode) && !isDevOnly(mode)) {
-    throw new Error(`unknown mode "${mode}": use --mode admin, --mode portal or (dev only) --mode showcase`)
+    throw new Error(`unknown mode "${mode}": use --mode admin, --mode customer or (dev only) --mode showcase`)
   }
   const entry: Entry = mode
   const apiTarget = process.env.PANDORA_API
   return {
-    // 源码目录已挪到 src/customer；mode 名随下一个提交改成 customer
-    root: here(`./src/${entry === 'portal' ? 'customer' : entry}`),
+    root: here(`./src/${entry}`),
     // 后台挂在 nginx 高熵前缀后面，入口与资源一律相对引用
     base: './',
     publicDir: false,

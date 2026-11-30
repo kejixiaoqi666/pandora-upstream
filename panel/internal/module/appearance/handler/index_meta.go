@@ -15,8 +15,8 @@ const robotsNoIndex = "noindex, nofollow"
 type Page int
 
 const (
-	PagePortal Page = iota // 门户：<title> 就是站点名（与门户前端 document.title 一致）
-	PageAdmin              // 后台：<title> 是「站点名 控制台」（与后台前端的「… · 站点名 控制台」一致）
+	PageCustomer Page = iota // 门户：<title> 就是站点名（与门户前端 document.title 一致）
+	PageAdmin                // 后台：<title> 是「站点名 控制台」（与后台前端的「… · 站点名 控制台」一致）
 )
 
 // PageMetaSource 是入口页要的外观快照；*service.Service 满足。
@@ -58,7 +58,7 @@ func IndexMeta(src PageMetaSource, page Page) func(ctx context.Context) webapp.I
 		robots := ""
 		og := false
 
-		if page == PagePortal {
+		if page == PageCustomer {
 			seoDesc := strings.TrimSpace(m.SEODescription)
 			if seoDesc != "" {
 				desc = seoDesc

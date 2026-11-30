@@ -414,23 +414,23 @@ func TestApplyProbeRegionNetCapPerLevel(t *testing.T) {
 	probeRead(t, d, b, fj, 1.0, now)
 }
 
-func TestPortalOrigin(t *testing.T) {
+func TestCustomerOrigin(t *testing.T) {
 	cases := map[string]string{
-		"https://Portal.Example.test/":        "https://portal.example.test",
-		"https://portal.example.test:443/app": "https://portal.example.test",
-		"http://portal.example.test:80":       "http://portal.example.test",
-		"https://portal.example.test:8443":    "https://portal.example.test:8443",
-		"http://portal.example.test:443":      "http://portal.example.test:443",
-		" https://portal.example.test ":       "https://portal.example.test",
-		"https://[::1]:443":                   "https://[::1]",
-		"ftp://portal.example.test":           "",
-		"portal.example.test":                 "",
-		"https://u:p@portal.example.test":     "",
-		"":                                    "",
+		"https://Customer.Example.test/":        "https://customer.example.test",
+		"https://customer.example.test:443/app": "https://customer.example.test",
+		"http://customer.example.test:80":       "http://customer.example.test",
+		"https://customer.example.test:8443":    "https://customer.example.test:8443",
+		"http://customer.example.test:443":      "http://customer.example.test:443",
+		" https://customer.example.test ":       "https://customer.example.test",
+		"https://[::1]:443":                     "https://[::1]",
+		"ftp://customer.example.test":           "",
+		"customer.example.test":                 "",
+		"https://u:p@customer.example.test":     "",
+		"":                                      "",
 	}
 	for in, want := range cases {
-		if got := portalOrigin(in); got != want {
-			t.Errorf("portalOrigin(%q)=%q want %q", in, got, want)
+		if got := customerOrigin(in); got != want {
+			t.Errorf("customerOrigin(%q)=%q want %q", in, got, want)
 		}
 	}
 }

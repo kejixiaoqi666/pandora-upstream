@@ -2,7 +2,7 @@ import { href, useHashLocation } from '../../../core/router'
 import { Empty, Skeleton } from '../../../ui'
 import { usePageHead } from '../../head'
 import { Btn } from '../../kit'
-import type { PortalScreenProps } from '../index'
+import type { CustomerScreenProps } from '../index'
 import { LoadError } from '../common/Blocks'
 import { usePlans } from '../common/catalog'
 import { useHoldings } from '../common/holdings'
@@ -16,7 +16,7 @@ import { Pay } from './Pay'
 // ---------------------------------------------------------------------------
 // 确认（#/checkout?…，地址见 model.ts）、付款（#/checkout/pay/<订单>）、完成（#/checkout/done/<订单>）
 // ---------------------------------------------------------------------------
-export default function Checkout({ rest }: PortalScreenProps) {
+export default function Checkout({ rest }: CustomerScreenProps) {
   const [step, orderId] = rest
   if (step === 'pay' && orderId) return <Pay orderId={orderId} />
   if (step === 'done' && orderId) return <Done orderId={orderId} />

@@ -180,7 +180,7 @@ func renewalOrderItem(sub subsvc.Subscription, ver catalogsvc.Version, price cat
 
 // CreateNewOrder 门户新购。
 func (s *Service) CreateNewOrder(ctx context.Context, in NewOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}
@@ -278,7 +278,7 @@ func (s *Service) CreateNewOrder(ctx context.Context, in NewOrderInput) (Created
 
 // CreateRenewalOrder 门户续费。
 func (s *Service) CreateRenewalOrder(ctx context.Context, in RenewalOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}
@@ -403,7 +403,7 @@ func (s *Service) placeRenewal(ctx context.Context, d renewalDraft) (Created, mo
 
 // CreateTopup 门户充值。
 func (s *Service) CreateTopup(ctx context.Context, in TopupInput) (TopupCreated, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return TopupCreated{}, err
 	}

@@ -67,10 +67,10 @@ const rows: Row[] = [
 
   // ---- 用户 ----
   { at: 'users/api.ts', seed: '门户注册两人 + 管理员', path: 'v1/users', query: { limit: 25, offset: 0 }, schema: usersSchema },
-  { at: 'users/api.ts', path: `v1/users/${s.portal.user_id}`, schema: userDetailSchema },
+  { at: 'users/api.ts', path: `v1/users/${s.customer.user_id}`, schema: userDetailSchema },
   { at: 'users/api.ts', seed: '后台 POST user-groups', path: 'v1/user-groups', schema: userGroupsSchema },
-  { at: 'users/api.ts', path: `v1/users/${s.portal.user_id}/profile`, schema: profileSchema },
-  { at: 'users/api.ts', path: 'v1/users', query: { filter: JSON.stringify({ q: s.portal.email }), limit: 100, offset: 0 }, schema: usersSchema },
+  { at: 'users/api.ts', path: `v1/users/${s.customer.user_id}/profile`, schema: profileSchema },
+  { at: 'users/api.ts', path: 'v1/users', query: { filter: JSON.stringify({ q: s.customer.email }), limit: 100, offset: 0 }, schema: usersSchema },
   { at: 'users/api.ts', path: 'v1/users', query: { filter: JSON.stringify({ email_verified: false, never_logged_in: true, has_note: false }), limit: 25, offset: 0 }, schema: usersSchema },
   { at: 'users/api.ts', path: 'v1/plans', schema: planOptionsSchema },
   { at: 'users/api.ts', seed: '易支付回调开出订阅；nodesim 上报在线 IP', path: 'v1/devices', schema: devicesSchema },

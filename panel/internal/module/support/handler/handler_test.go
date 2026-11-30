@@ -176,15 +176,15 @@ func keysExactly(t *testing.T, m map[string]any, want []string) {
 	}
 }
 
-var portalRowKeys = []string{
+var customerRowKeys = []string{
 	"id", "ticket_no", "subject", "category", "priority", "status",
 	"created_at", "updated_at", "resolved_at", "message_count", "last_reply_at",
 	"closed_reason", "related_order",
 }
 
-var portalMsgKeys = []string{"id", "author_kind", "author_name", "body", "created_at", "attachments", "edited", "withdrawn", "version"}
+var customerMsgKeys = []string{"id", "author_kind", "author_name", "body", "created_at", "attachments", "edited", "withdrawn", "version"}
 
-func TestPortalListRowKeys(t *testing.T) {
+func TestCustomerListRowKeys(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	f := &fakeSvc{myTickets: func() ([]service.Ticket, error) {
 		return []service.Ticket{{
@@ -199,13 +199,13 @@ func TestPortalListRowKeys(t *testing.T) {
 		t.Fatalf("行数 %d", len(rows))
 	}
 	row := rows[0].(map[string]any)
-	keysExactly(t, row, portalRowKeys)
+	keysExactly(t, row, customerRowKeys)
 	if row["related_order"] != nil || row["resolved_at"] != nil || row["closed_reason"] != nil {
 		t.Fatalf("可空字段应为 null: %v", row)
 	}
 }
 
-func TestPortalDetailMessagesAndOrder(t *testing.T) {
+func TestCustomerDetailMessagesAndOrder(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	tid, oid := uuid.New(), uuid.New()
 	f := &fakeSvc{myTicket: func(id uuid.UUID) (service.TicketDetail, error) {
@@ -230,7 +230,7 @@ func TestPortalDetailMessagesAndOrder(t *testing.T) {
 	if len(msgs) != 1 {
 		t.Fatalf("messages %v", msgs)
 	}
-	keysExactly(t, msgs[0].(map[string]any), portalMsgKeys)
+	keysExactly(t, msgs[0].(map[string]any), customerMsgKeys)
 	ro := m["related_order"].(map[string]any)
 	keysExactly(t, ro, []string{"id", "order_no"})
 
@@ -265,7 +265,7 @@ func TestCreateReplyAndValidation(t *testing.T) {
 	w := do(newEngine(f, false, rec), http.MethodPost, "/v1/support/tickets",
 		`{"subject":"节点连不上","category":"other","body":"1234567890"}`)
 	mustStatus(t, w, http.StatusCreated)
-	keysExactly(t, obj(t, w.Body.Bytes()), portalRowKeys)
+	keysExactly(t, obj(t, w.Body.Bytes()), customerRowKeys)
 	if got.Reply == nil {
 		t.Fatal("Reply 应为非 nil")
 	}

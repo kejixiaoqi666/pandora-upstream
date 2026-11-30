@@ -181,18 +181,18 @@ func TestOfferTreatsDraftCurrentVersionAsNone(t *testing.T) {
 			t.Fatal("ListOffers 不应列出当前版本是草稿的套餐")
 		}
 	}
-	portal, err := e.svc.PortalCatalog(ctx, &buyer)
+	customer, err := e.svc.CustomerCatalog(ctx, &buyer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if portalHasPlan(portal, plan.ID) {
+	if customerHasPlan(customer, plan.ID) {
 		t.Fatal("门户不应列出当前版本是草稿的套餐")
 	}
 }
 
 func int64PtrOfferGuard(n int64) *int64 { return &n }
 
-func TestPortalCatalogDeletedUserAsAnonymous(t *testing.T) {
+func TestCustomerCatalogDeletedUserAsAnonymous(t *testing.T) {
 	e, ctx := newEnv(t)
 	ctx, _ = seedAdmin(t, ctx, e)
 	public := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "公开"})
@@ -204,14 +204,14 @@ func TestPortalCatalogDeletedUserAsAnonymous(t *testing.T) {
 	ghost := uuid.New()
 	e.users.deleted = map[uuid.UUID]bool{ghost: true}
 
-	list, err := e.svc.PortalCatalog(ctx, &ghost)
+	list, err := e.svc.CustomerCatalog(ctx, &ghost)
 	if err != nil {
 		t.Fatalf("已删用户浏览门户应按匿名，得到 %v", err)
 	}
-	if !portalHasPlan(list, public.ID) {
+	if !customerHasPlan(list, public.ID) {
 		t.Fatal("匿名应看到公开套餐")
 	}
-	if portalHasPlan(list, authOnly.ID) {
+	if customerHasPlan(list, authOnly.ID) {
 		t.Fatal("匿名不应看到仅登录可见的套餐")
 	}
 

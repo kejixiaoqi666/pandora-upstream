@@ -1,5 +1,5 @@
 import { newUser } from './api.ts'
-import { expect, openPortal, step, test } from './fixtures.ts'
+import { expect, openCustomer, step, test } from './fixtures.ts'
 
 // ============================================================================
 //  门户 S1：刷新后保持登录。访问令牌只在内存，不进任何存储；刷新页面后凭 HttpOnly 的
@@ -7,7 +7,7 @@ import { expect, openPortal, step, test } from './fixtures.ts'
 // ============================================================================
 
 test('S1：刷新后保持登录', async ({ browser }) => {
-  const page = await openPortal(browser, await newUser('s1'))
+  const page = await openCustomer(browser, await newUser('s1'))
 
   await step(page, 'S1', async () => {
     const rt = (await page.context().cookies()).find((c) => c.name === 'pandora_rt')

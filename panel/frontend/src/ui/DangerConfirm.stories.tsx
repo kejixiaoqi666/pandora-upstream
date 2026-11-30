@@ -57,7 +57,7 @@ export const 预检中: Story = { args: { risks: undefined } }
 
 export const 手机宽度: Story = {
   args: { risks: [{ title: '还有 12 人在线' }], reason: {} },
-  globals: { viewport: { value: 'mobile1', isRotated: false }, density: 'comfortable', app: 'portal' },
+  globals: { viewport: { value: 'mobile1', isRotated: false }, density: 'comfortable', app: 'customer' },
 }
 
 /** 按满后执行失败：错误和请求号留在弹窗里，按钮复原可以再按，弹窗不关 */

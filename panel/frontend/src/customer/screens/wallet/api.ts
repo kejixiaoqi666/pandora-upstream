@@ -54,7 +54,7 @@ export function useRedeemGift() {
   return useMutation({
     mutationFn: ({ body, key }: { body: RedeemBody; key: string }) => api.post('v1/gift-cards/redeem', redeemResultSchema, { body, idempotencyKey: key }),
     // 礼品卡改余额、套餐与流量，都没有推送：主动失效整个门户前缀
-    onSuccess: () => void client.invalidateQueries({ queryKey: ['portal'] }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['customer'] }),
   })
 }
 
@@ -76,7 +76,7 @@ export type Redemption = z.output<typeof redemptionSchema>
 export function useMyGiftCards() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'gift-cards'],
+    queryKey: ['customer', 'gift-cards'],
     // MyRedemptions 以空切片初始化，没有记录时回 []，不是 null
     queryFn: ({ signal }) => api.get('v1/me/gift-cards', z.object({ redemptions: z.array(redemptionSchema) }), { signal }),
     select: (d) => d.redemptions,

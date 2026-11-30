@@ -5,7 +5,7 @@
 #   - 同一账号照常能登后台；普通用户照常能登门户；
 #   - 登录失败记审计（user.login_failed），同一来源 IP 在窗口内只记一条。
 #
-# 会留下审计，只许在一次性库上跑：PORTAL_STAFF_E2E_DISPOSABLE=YES_DELETE_FIXTURES，
+# 会留下审计，只许在一次性库上跑：CUSTOMER_STAFF_E2E_DISPOSABLE=YES_DELETE_FIXTURES，
 # 库名带独立的 test / e2e 段。来源 IP 用 X-Real-IP 扮演（冒烟栈直接信它）。
 set -uo pipefail
 
@@ -23,8 +23,8 @@ jqr() { python3 -c "import sys,json;d=json.load(sys.stdin);print(d$1)" 2>/dev/nu
 json(){ curl -s -H 'Content-Type: application/json' "$@"; }
 status_of(){ curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
-[ "${PORTAL_STAFF_E2E_DISPOSABLE:-}" = YES_DELETE_FIXTURES ] \
-  || { echo '[FATAL] PORTAL_STAFF_E2E_DISPOSABLE=YES_DELETE_FIXTURES is required' >&2; exit 1; }
+[ "${CUSTOMER_STAFF_E2E_DISPOSABLE:-}" = YES_DELETE_FIXTURES ] \
+  || { echo '[FATAL] CUSTOMER_STAFF_E2E_DISPOSABLE=YES_DELETE_FIXTURES is required' >&2; exit 1; }
 [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASS" ] \
   || { echo '[FATAL] ADMIN_EMAIL / ADMIN_PASS must be explicit' >&2; exit 1; }
 DB_NAME=$("$PSQL" -X -qAtc 'SELECT current_database()' | tr -d '[:space:]')

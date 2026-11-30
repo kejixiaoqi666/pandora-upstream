@@ -282,7 +282,7 @@ func (s *Service) placeChange(ctx context.Context, d changeDraft) (Created, mode
 
 // CreatePlanChangeOrder 门户换套餐：应付为 0（剩余价值抵完、余额全额付或零头免掉）时当场生效。
 func (s *Service) CreatePlanChangeOrder(ctx context.Context, in PlanChangeOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}

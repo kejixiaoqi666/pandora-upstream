@@ -374,7 +374,7 @@ func (h *Handler) query(c *gin.Context) {
 
 // myOrders 门户「我的订单」：status 逗号分隔多值。
 func (h *Handler) myOrders(c *gin.Context) {
-	limit, offset, err := pagination.Parse(c, portalListDefault, listMax)
+	limit, offset, err := pagination.Parse(c, customerListDefault, listMax)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

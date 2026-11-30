@@ -1,14 +1,14 @@
 import { href, useHashLocation } from '../../../core/router'
 import { QueryView, Skeleton, Tag } from '../../../ui'
 import { Btn, Icon, cx } from '../../kit'
-import type { PortalScreenProps } from '../index'
+import type { CustomerScreenProps } from '../index'
 import { useCategories, useTickets, type TicketRow } from './api'
 import { listTime, ticketRoute, ticketStatus } from './model'
 import { NewTicket } from './NewTicket'
 import { TicketView } from './Thread'
 import css from './Tickets.module.css'
 
-export default function Tickets({ rest }: PortalScreenProps) {
+export default function Tickets({ rest }: CustomerScreenProps) {
   const { query } = useHashLocation()
   const route = ticketRoute(rest, query)
   const tickets = useTickets()

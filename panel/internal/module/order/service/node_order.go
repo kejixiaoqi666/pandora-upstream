@@ -148,7 +148,7 @@ func quoteNodeLines(ctx context.Context, s *Service, userID uuid.UUID, in QuoteI
 
 // CreateNodeOrder 门户买（或续）一个独立节点。
 func (s *Service) CreateNodeOrder(ctx context.Context, in NodeOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}

@@ -473,7 +473,7 @@ async function register(email: string, password: string, inviteCode?: string): P
   return str(done, 'user_id')
 }
 
-async function portalLogin(email: string, password: string): Promise<string> {
+async function customerLogin(email: string, password: string): Promise<string> {
   return str(await call(PUB, '/v1/auth/login', { body: { email, password } }), 'access_token')
 }
 
@@ -481,7 +481,7 @@ step('门户用户注册与登录')
 const userEmail = 'smoke-user@example.test'
 const userPassword = `Smoke-User-${randomUUID()}`
 const userId = await register(userEmail, userPassword)
-const user = await portalLogin(userEmail, userPassword)
+const user = await customerLogin(userEmail, userPassword)
 
 step('推荐：佣金比例 10%，第二个用户经邀请码注册')
 await call(ADM, '/v1/commission/config', { token: admin, body: { rate_percent: 10 } })
@@ -517,7 +517,7 @@ const pendingOrderId = str(
 
 step('被邀请人下单并付清：推荐人的佣金明细不空')
 // 佣金只在被邀请人付款时记一笔；同 IP 会被标待复核、不会解冻，但明细照样有这一行
-const invitee = await portalLogin(inviteeEmail, inviteePassword)
+const invitee = await customerLogin(inviteeEmail, inviteePassword)
 const inviteeOrder = await call(PUB, '/v1/orders', { token: invitee, idem: true, body: { plan_id: planId, price_id: priceId, use_balance: 0 }, expect: [200, 201] })
 await payOrder(invitee, str(inviteeOrder, 'order_id'))
 const inviteeSubscriptionId = await subscriptionOf(invitee, planId)
@@ -706,7 +706,7 @@ const lists: Array<[string, string, string, string?]> = [
 const empty: string[] = []
 for (const [base, path, token, key] of lists) {
   const n = listLength(await call(base, path, { token }), key)
-  console.log(`    ${base === ADM ? 'admin ' : 'portal'} ${path}: ${n}`)
+  console.log(`    ${base === ADM ? 'admin ' : 'customer'} ${path}: ${n}`)
   if (n <= 0) empty.push(path)
 }
 if (empty.length > 0) throw new Error(`这些列表为空或没有数组字段：${empty.join(', ')}`)
@@ -715,7 +715,7 @@ writeFileSync(
   join(stateDir, 'seed.json'),
   JSON.stringify(
     {
-      portal: { email: userEmail, password: userPassword, user_id: userId },
+      customer: { email: userEmail, password: userPassword, user_id: userId },
       invitee_id: inviteeId,
       pool_id: poolId,
       server_id: serverId,

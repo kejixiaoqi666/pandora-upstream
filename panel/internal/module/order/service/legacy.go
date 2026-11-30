@@ -79,7 +79,7 @@ func legacyParams(f LegacyFilter) (repo.LegacyListParams, error) {
 
 // MyLegacyOrders 门户「迁移前的订单」：本人的历史订单分页，新的在前。
 func (s *Service) MyLegacyOrders(ctx context.Context, f LegacyFilter) (LegacyOrderList, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return LegacyOrderList{}, err
 	}

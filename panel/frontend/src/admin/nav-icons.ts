@@ -45,7 +45,7 @@ export const NAV_ICONS: Readonly<Record<ModuleKey, IconSvgElement>> = {
 }
 
 /** 侧栏底部「打开用户端」图标按钮 */
-export const PORTAL_ICON: IconSvgElement = LinkSquare02Icon
+export const CUSTOMER_ICON: IconSvgElement = LinkSquare02Icon
 
 /** 侧栏搜索框 */
 export const SEARCH_ICON = Search01Icon

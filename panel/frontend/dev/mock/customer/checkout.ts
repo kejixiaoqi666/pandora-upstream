@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { MockModule, MockResult } from '../types.ts'
 import { assertNoOpenChange, BillingError, createdView, fulfill, isUuid, placeOrder, readStrict, sweepExpired } from './billing.ts'
 import { findPlan, PAY_METHODS, type PayMethod } from './catalog.ts'
-import { gate, isLiveSub, isRevivable, portalState, type PortalState } from './fixtures.ts'
+import { gate, isLiveSub, isRevivable, customerState, type CustomerState } from './fixtures.ts'
 import { normalizeLabel, profileName } from './purchase.ts'
 import { assertNoPendingNew, quoteRows, quoteTime, settle } from './quote.ts'
 
@@ -36,9 +36,9 @@ interface MockIntent {
 }
 const intents = new Map<string, MockIntent>()
 
-/** 模拟 BTCPay / CoinPayments 去渠道建发票：已经回过一次「建单中」的订单。挂在 PortalState 上（WeakMap），切场景重建时跟着重建 */
-const creatingByState = new WeakMap<PortalState, Set<string>>()
-function creatingOf(state: PortalState): Set<string> {
+/** 模拟 BTCPay / CoinPayments 去渠道建发票：已经回过一次「建单中」的订单。挂在 CustomerState 上（WeakMap），切场景重建时跟着重建 */
+const creatingByState = new WeakMap<CustomerState, Set<string>>()
+function creatingOf(state: CustomerState): Set<string> {
   let set = creatingByState.get(state)
   if (!set) {
     set = new Set<string>()
@@ -59,7 +59,7 @@ export const checkout: MockModule = {
     'GET /v1/__mock/cashier': (ctx) => {
       const intent = intents.get(ctx.query.get('intent') ?? '')
       if (!intent) return ctx.sendRaw(404, { contentType: 'text/html; charset=utf-8', text: '<p>收银台链接已失效</p>' })
-      const order = portalState(intent.userId).orders.find((o) => o.id === intent.orderId)
+      const order = customerState(intent.userId).orders.find((o) => o.id === intent.orderId)
       const done = `v1/__mock/cashier/complete?intent=${encodeURIComponent(ctx.query.get('intent')!)}`
       const lost = `v1/__mock/cashier/lost-callback?intent=${encodeURIComponent(ctx.query.get('intent')!)}`
       ctx.sendRaw(200, {
@@ -73,7 +73,7 @@ export const checkout: MockModule = {
     'GET /v1/__mock/cashier/complete': (ctx) => {
       const intent = intents.get(ctx.query.get('intent') ?? '')
       if (!intent) return ctx.sendRaw(404, { contentType: 'text/html; charset=utf-8', text: '<p>收银台链接已失效</p>' })
-      const state = portalState(intent.userId)
+      const state = customerState(intent.userId)
       const order = state.orders.find((o) => o.id === intent.orderId)
       if (order && order.status === 'pending_payment') fulfill(state, order, { provider: intent.provider, method: intent.method })
       ctx.res.statusCode = 302
@@ -128,7 +128,7 @@ export const checkout: MockModule = {
       if (!body) return
       await ctx.idempotent('order_create', () =>
         guard(() => {
-          const state = portalState(ctx.user.userId)
+          const state = customerState(ctx.user.userId)
           if (!isUuid(body.price_id)) throw new BillingError(422, 'validation_failed', '参数不合法', { price_id: '必填' })
           const plan = findPlan(body.plan_id)
           if (!plan) throw new BillingError(404, 'not_found', '套餐不存在')
@@ -175,7 +175,7 @@ export const checkout: MockModule = {
       if (!body) return
       await ctx.idempotent('subscription_renewal_create', () =>
         guard(() => {
-          const state = portalState(ctx.user.userId)
+          const state = customerState(ctx.user.userId)
           const sub = state.subs.find((s) => s.id === ctx.params.id)
           if (!sub) throw new BillingError(404, 'not_found', '订阅不存在')
           const plan = findPlan(sub.plan_id)
@@ -209,7 +209,7 @@ export const checkout: MockModule = {
       if (!body) return
       await ctx.idempotent('subscription_stack_create', () =>
         guard(() => {
-          const state = portalState(ctx.user.userId)
+          const state = customerState(ctx.user.userId)
           const sub = state.subs.find((s) => s.id === ctx.params.id)
           if (!sub) throw new BillingError(404, 'not_found', '订阅不存在')
           assertNoOpenChange(state, sub.id)
@@ -242,7 +242,7 @@ export const checkout: MockModule = {
       if (!body) return
       await ctx.idempotent('subscription_change_plan_create', () =>
         guard(() => {
-          const state = portalState(ctx.user.userId)
+          const state = customerState(ctx.user.userId)
           const sub = state.subs.find((s) => s.id === ctx.params.id)
           if (!sub) throw new BillingError(404, 'not_found', '订阅不存在')
           if (!isUuid(body.plan_id)) throw new BillingError(422, 'validation_failed', '参数不合法', { plan_id: '必填' })
@@ -275,7 +275,7 @@ export const checkout: MockModule = {
     'POST /v1/orders/:id/pay': async (ctx) => {
       const body = await readStrict(ctx, ['provider', 'method', 'return_url'])
       if (!body) return
-      const state = portalState(ctx.user.userId)
+      const state = customerState(ctx.user.userId)
       const order = state.orders.find((o) => o.id === ctx.params.id)
       if (typeof body.provider !== 'string' || body.provider === '') return ctx.fail(422, 'validation_failed', '参数不合法', { provider: '必填' })
       if (!order) return ctx.fail(404, 'not_found', '订单不存在')

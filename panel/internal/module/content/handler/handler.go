@@ -52,8 +52,8 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 
 // RegisterPublic 注册门户内容路由（均需登录）。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
-	v1.GET("/content/pages", k.RequireAuth, h.listPortalPages)
-	v1.GET("/content/pages/:slug", k.RequireAuth, h.getPortalPage)
+	v1.GET("/content/pages", k.RequireAuth, h.listCustomerPages)
+	v1.GET("/content/pages/:slug", k.RequireAuth, h.getCustomerPage)
 }
 
 // pathID 解析路径里的 :id；格式不对按不存在处理。

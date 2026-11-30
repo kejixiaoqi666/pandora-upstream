@@ -50,7 +50,7 @@ export const notificationsSchema = z.object({ unread: z.number() })
 export function useSiteConfig() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'site-config'],
+    queryKey: ['customer', 'site-config'],
     queryFn: ({ signal }) => api.get('v1/site-config', siteConfigSchema, { auth: false, signal }),
     staleTime: 5 * 60_000,
   })
@@ -59,7 +59,7 @@ export function useSiteConfig() {
 export function useSignupConfig() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'signup-config'],
+    queryKey: ['customer', 'signup-config'],
     queryFn: ({ signal }) => api.get('v1/signup-config', signupConfigSchema, { auth: false, signal }),
     staleTime: 5 * 60_000,
   })
@@ -68,15 +68,15 @@ export function useSignupConfig() {
 export function useAppearance() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'appearance'],
+    queryKey: ['customer', 'appearance'],
     queryFn: ({ signal }) => api.get('v1/appearance', appearanceSchema, { auth: false, signal }),
     staleTime: 5 * 60_000,
   })
 }
 
-export function usePortalMe() {
+export function useCustomerMe() {
   const api = useApi()
-  return useQuery({ queryKey: ['portal', 'me'], queryFn: ({ signal }) => api.get('v1/me', meSchema, { signal }), staleTime: 60_000 })
+  return useQuery({ queryKey: ['customer', 'me'], queryFn: ({ signal }) => api.get('v1/me', meSchema, { signal }), staleTime: 60_000 })
 }
 
 /** 契约映射：userName = display_name ?? email 本地部分。 */
@@ -87,7 +87,7 @@ export function displayName(me: { email: string; display_name: string | null } |
 export function useBalance() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'balance'],
+    queryKey: ['customer', 'balance'],
     queryFn: ({ signal }) => api.get('v1/me/balance', balanceSchema, { signal }),
     // 充值、下单抵扣都走订单；礼品卡、佣金转余额没有推送，由各自操作完成后主动失效
     meta: { topics: ['orders.changed'] },
@@ -127,7 +127,7 @@ function renewableExpired(subs: readonly Subscription[]): Subscription[] {
  */
 export const pickPrimary = (subs: readonly Subscription[]): Subscription | null => liveSubscriptions(subs)[0] ?? renewableExpired(subs)[0] ?? null
 
-export const SUBSCRIPTIONS_KEY = ['portal', 'subscriptions'] as const
+export const SUBSCRIPTIONS_KEY = ['customer', 'subscriptions'] as const
 
 export function useSubscriptions<T = Subscription[]>(select?: (subs: Subscription[]) => T) {
   const api = useApi()
@@ -208,7 +208,7 @@ export const commissionSchema = z.object({
 })
 export type Commission = z.output<typeof commissionSchema>
 
-export const COMMISSION_KEY = ['portal', 'commission'] as const
+export const COMMISSION_KEY = ['customer', 'commission'] as const
 
 export function useCommission<T = Commission>(select?: (d: Commission) => T) {
   const api = useApi()
@@ -270,7 +270,7 @@ export const ordersPageSchema = z.object({
 })
 export type OrdersPage = z.output<typeof ordersPageSchema>
 
-export const PENDING_ORDERS_KEY = ['portal', 'orders', { status: 'pending_payment' }] as const
+export const PENDING_ORDERS_KEY = ['customer', 'orders', { status: 'pending_payment' }] as const
 
 const pendingCount = (d: OrdersPage) => d.counts.open
 
@@ -290,7 +290,7 @@ export function usePendingOrderCount(): number | null {
 export function useUnreadCount(): number {
   const api = useApi()
   const { data } = useQuery({
-    queryKey: ['portal', 'notifications', 'unread'],
+    queryKey: ['customer', 'notifications', 'unread'],
     queryFn: ({ signal }) => api.get('v1/me/notifications', notificationsSchema, { query: { limit: 1 }, signal }),
     refetchInterval: 60_000,
     select: (d) => d.unread,

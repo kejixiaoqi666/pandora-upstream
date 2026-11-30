@@ -54,8 +54,8 @@ export const ticketDetailSchema = z.object({
 export type TicketDetail = z.output<typeof ticketDetailSchema>
 
 const TOPICS = ['ticket.updated', 'tickets.changed'] as const
-const LIST_KEY = ['portal', 'tickets', 'list'] as const
-const detailKey = (id: string) => ['portal', 'tickets', 'detail', id] as const
+const LIST_KEY = ['customer', 'tickets', 'list'] as const
+const detailKey = (id: string) => ['customer', 'tickets', 'detail', id] as const
 
 // ---------------------------------------------------------------------------
 // 读
@@ -63,7 +63,7 @@ const detailKey = (id: string) => ['portal', 'tickets', 'detail', id] as const
 export function useCategories() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'tickets', 'categories'],
+    queryKey: ['customer', 'tickets', 'categories'],
     queryFn: ({ signal }) => api.get('v1/support/categories', z.object({ categories: z.array(z.object({ code: z.string(), name: z.string() })) }), { signal }),
     select: (d) => d.categories,
     staleTime: 60 * 60_000,
@@ -95,7 +95,7 @@ export function useTicket(id: string | undefined) {
 export function useRecentOrders() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'orders', { recent: 20 }],
+    queryKey: ['customer', 'orders', { recent: 20 }],
     queryFn: ({ signal }) => api.get('v1/orders', ordersPageSchema, { query: { limit: 20 }, signal }),
     select: (d) => d.orders,
     meta: { topics: ['orders.changed'] },

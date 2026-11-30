@@ -12,8 +12,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// portalUserID 取门户登录主体；没有主体回 401。
-func portalUserID(c *gin.Context) (uuid.UUID, bool) {
+// customerUserID 取门户登录主体；没有主体回 401。
+func customerUserID(c *gin.Context) (uuid.UUID, bool) {
 	p, ok := authn.FromGin(c)
 	if !ok || p.UserID == uuid.Nil {
 		httpx.Fail(c, errs.New(errs.Unauthorized))
@@ -22,7 +22,7 @@ func portalUserID(c *gin.Context) (uuid.UUID, bool) {
 	return p.UserID, true
 }
 
-type portalAnnouncementDTO struct {
+type customerAnnouncementDTO struct {
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
 	Body        string    `json:"body"`
@@ -31,8 +31,8 @@ type portalAnnouncementDTO struct {
 	PublishedAt time.Time `json:"published_at"`
 }
 
-type portalAnnouncementsResponse struct {
-	Announcements []portalAnnouncementDTO `json:"announcements"`
+type customerAnnouncementsResponse struct {
+	Announcements []customerAnnouncementDTO `json:"announcements"`
 }
 
 type inboxNotificationDTO struct {
@@ -100,7 +100,7 @@ func toInboxNotificationDTO(entry service.InboxEntry) inboxNotificationDTO {
 }
 
 func (h *Handler) myAnnouncements(c *gin.Context) {
-	uid, ok := portalUserID(c)
+	uid, ok := customerUserID(c)
 	if !ok {
 		return
 	}
@@ -109,9 +109,9 @@ func (h *Handler) myAnnouncements(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	items := make([]portalAnnouncementDTO, len(rows))
+	items := make([]customerAnnouncementDTO, len(rows))
 	for i, a := range rows {
-		items[i] = portalAnnouncementDTO{
+		items[i] = customerAnnouncementDTO{
 			ID:          a.ID.String(),
 			Title:       a.Title,
 			Body:        a.Body,
@@ -120,11 +120,11 @@ func (h *Handler) myAnnouncements(c *gin.Context) {
 			PublishedAt: a.PublishedAt,
 		}
 	}
-	httpx.OK(c, portalAnnouncementsResponse{Announcements: items})
+	httpx.OK(c, customerAnnouncementsResponse{Announcements: items})
 }
 
 func (h *Handler) listNotifications(c *gin.Context) {
-	uid, ok := portalUserID(c)
+	uid, ok := customerUserID(c)
 	if !ok {
 		return
 	}
@@ -147,7 +147,7 @@ func (h *Handler) listNotifications(c *gin.Context) {
 }
 
 func (h *Handler) markNotificationRead(c *gin.Context) {
-	uid, ok := portalUserID(c)
+	uid, ok := customerUserID(c)
 	if !ok {
 		return
 	}
@@ -164,7 +164,7 @@ func (h *Handler) markNotificationRead(c *gin.Context) {
 }
 
 func (h *Handler) markAllNotificationsRead(c *gin.Context) {
-	uid, ok := portalUserID(c)
+	uid, ok := customerUserID(c)
 	if !ok {
 		return
 	}
@@ -176,7 +176,7 @@ func (h *Handler) markAllNotificationsRead(c *gin.Context) {
 }
 
 func (h *Handler) getPreferences(c *gin.Context) {
-	uid, ok := portalUserID(c)
+	uid, ok := customerUserID(c)
 	if !ok {
 		return
 	}
@@ -198,7 +198,7 @@ func (h *Handler) getPreferences(c *gin.Context) {
 }
 
 func (h *Handler) setPreference(c *gin.Context) {
-	uid, ok := portalUserID(c)
+	uid, ok := customerUserID(c)
 	if !ok {
 		return
 	}
@@ -215,7 +215,7 @@ func (h *Handler) setPreference(c *gin.Context) {
 }
 
 func (h *Handler) myTelegram(c *gin.Context) {
-	uid, ok := portalUserID(c)
+	uid, ok := customerUserID(c)
 	if !ok {
 		return
 	}
@@ -238,7 +238,7 @@ func (h *Handler) myTelegram(c *gin.Context) {
 }
 
 func (h *Handler) telegramBindCode(c *gin.Context) {
-	uid, ok := portalUserID(c)
+	uid, ok := customerUserID(c)
 	if !ok {
 		return
 	}
@@ -255,7 +255,7 @@ func (h *Handler) telegramBindCode(c *gin.Context) {
 }
 
 func (h *Handler) telegramUnbind(c *gin.Context) {
-	uid, ok := portalUserID(c)
+	uid, ok := customerUserID(c)
 	if !ok {
 		return
 	}

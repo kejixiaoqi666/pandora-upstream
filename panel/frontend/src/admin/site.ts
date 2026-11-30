@@ -25,7 +25,7 @@ export function useSiteSettings() {
  * 后台挂在前缀后面、可能和用户端不在同一个域名上，所以不能写死 `../`（11-12 体检 B16）；
  * 设置没回来、值不是 http(s) 地址时才退回 `../`（后台与用户端同域时就是用户端根）
  */
-export function portalUrl(s: Pick<SiteSettings, 'url' | 'url_fallback'> | undefined): string {
+export function customerUrl(s: Pick<SiteSettings, 'url' | 'url_fallback'> | undefined): string {
   const raw = (s?.url.trim() || s?.url_fallback.trim()) ?? ''
   try {
     const u = new URL(raw)
@@ -36,8 +36,8 @@ export function portalUrl(s: Pick<SiteSettings, 'url' | 'url_fallback'> | undefi
   return '../'
 }
 
-export function usePortalUrl(): string {
-  return portalUrl(useSiteSettings().data)
+export function useCustomerUrl(): string {
+  return customerUrl(useSiteSettings().data)
 }
 
 /** 已登录的外框用：接口回来以接口为准，回来之前用入口页里的值 */

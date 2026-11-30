@@ -24,7 +24,7 @@ function readEnvFile(path: string): Record<string, string> {
 const env = readEnvFile(join(dir, 'smoke.env'))
 
 export interface SeedState {
-  portal: { email: string; password: string; user_id: string }
+  customer: { email: string; password: string; user_id: string }
   invitee_id: string
   pool_id: string
   server_id: string
@@ -51,7 +51,7 @@ export const state = {
   /** 状态目录：插件接收端的落盘文件也在这里 */
   dir,
   admin: env.SMOKE_ADMIN_BASE!,
-  portal: env.SMOKE_PUBLIC_BASE!,
+  customer: env.SMOKE_PUBLIC_BASE!,
   adminEmail: env.SMOKE_ADMIN_EMAIL!,
   adminPassword: env.SMOKE_ADMIN_PASSWORD!,
   redis: { container: env.SMOKE_REDIS_CONTAINER!, password: env.SMOKE_REDIS_PASSWORD! },
@@ -100,10 +100,10 @@ async function login(base: string, email: string, password: string): Promise<str
 // 每个身份登录一次
 const tokens: Record<App, string> = {
   admin: await login(state.admin, state.adminEmail, state.adminPassword),
-  portal: await login(state.portal, state.seed.portal.email, state.seed.portal.password),
+  customer: await login(state.customer, state.seed.customer.email, state.seed.customer.password),
 }
-export type App = 'admin' | 'portal'
-const baseOf = (app: App): string => (app === 'admin' ? state.admin : state.portal)
+export type App = 'admin' | 'customer'
+const baseOf = (app: App): string => (app === 'admin' ? state.admin : state.customer)
 
 /** 最近一次响应的头，按 URL 记（写路径冒烟要看 Idempotency-Replayed） */
 export const lastHeaders = new Map<string, Headers>()
@@ -133,7 +133,7 @@ export function pageClient(app: App, opts: { token?: string } = {}): ApiClient {
 /** 不经 schema 取一个列表，只用来拿种子里没有的 id */
 export async function rawGet(base: string, path: string): Promise<unknown> {
   await paced(base)
-  const res = await fetch(`${base}/${path}`, { headers: { Authorization: `Bearer ${tokens[base === state.admin ? 'admin' : 'portal']}` } })
+  const res = await fetch(`${base}/${path}`, { headers: { Authorization: `Bearer ${tokens[base === state.admin ? 'admin' : 'customer']}` } })
   return res.ok ? res.json() : {}
 }
 

@@ -27,7 +27,7 @@ type Notify interface {
 	ListAnnouncements(ctx context.Context) (service.AdminAnnouncements, error)
 	SaveAnnouncement(ctx context.Context, in service.AnnouncementInput) (service.AnnouncementSaved, error)
 	WithdrawAnnouncement(ctx context.Context, id uuid.UUID, expectedVersion int) (int, error)
-	MyAnnouncements(ctx context.Context, userID uuid.UUID) ([]service.PortalAnnouncement, error)
+	MyAnnouncements(ctx context.Context, userID uuid.UUID) ([]service.CustomerAnnouncement, error)
 
 	// 群发邮件
 	SendBulkMail(ctx context.Context, in service.BulkMailInput) (service.BulkMailResult, error)

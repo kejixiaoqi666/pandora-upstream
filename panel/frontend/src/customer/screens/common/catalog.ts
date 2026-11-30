@@ -23,7 +23,7 @@ export const listable = (plan: Pick<Plan, 'id' | 'allow_new_purchase' | 'allow_r
 export function usePlans() {
   const api = useApi()
   return useQuery({
-    queryKey: ['portal', 'plans'],
+    queryKey: ['customer', 'plans'],
     queryFn: ({ signal }) => api.get('v1/plans', plansSchema, { signal }),
     select: (d) => d.plans,
     meta: { topics: ['plans.changed'] },
@@ -59,7 +59,7 @@ export function usePaymentMethods(amount?: number) {
   const api = useApi()
   const validAmount = amount && amount > 0 ? amount : undefined
   return useQuery({
-    queryKey: ['portal', 'payment-methods', validAmount ?? null],
+    queryKey: ['customer', 'payment-methods', validAmount ?? null],
     queryFn: ({ signal }) =>
       api.get('v1/payment-methods', z.object({ methods: z.array(paymentMethodSchema) }), {
         query: validAmount ? { amount: validAmount } : undefined,

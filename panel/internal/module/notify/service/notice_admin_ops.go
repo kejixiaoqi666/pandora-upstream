@@ -47,7 +47,7 @@ func (s *Service) NotifyLinkRotated(ctx context.Context, n LinkRotatedNotice) er
 	}
 	vars := map[string]string{
 		"plan":     name,
-		"subs_url": s.portalURL(ctx, "subs"),
+		"subs_url": s.customerURL(ctx, "subs"),
 	}
 	key := "link-rotated:" + n.SubscriptionID.String() + ":" + strconv.FormatInt(n.RotatedAt.UnixMicro(), 10)
 	return s.NotifyUser(ctx, n.UserID, TemplateLinkRotated, vars, key)
@@ -71,14 +71,14 @@ func (s *Service) NotifyOrderPending(ctx context.Context, n PendingOrderNotice) 
 		"plan":       planName(plans, n.PlanID),
 		"amount":     n.Amount.StringFixed(2) + " 元",
 		"expires_at": noticeTime(n.ExpiresAt, loc),
-		"order_url":  s.portalURL(ctx, "orders"), // 门户订单页按订单 id 定位，待付卡就在页顶，链到页面即可
+		"order_url":  s.customerURL(ctx, "orders"), // 门户订单页按订单 id 定位，待付卡就在页顶，链到页面即可
 	}
 	key := "order-pending:" + n.OrderID.String()
 	return s.NotifyUser(ctx, n.UserID, TemplateOrderPending, vars, key)
 }
 
-// portalURL 按 settings 的 SiteURL（主域名，后台可改）拼用户端 hash 路由链接；base 为空返回空串。
-func (s *Service) portalURL(ctx context.Context, path string) string {
+// customerURL 按 settings 的 SiteURL（主域名，后台可改）拼用户端 hash 路由链接；base 为空返回空串。
+func (s *Service) customerURL(ctx context.Context, path string) string {
 	base := strings.TrimRight(s.settings.SiteURL(ctx), "/")
 	if base == "" {
 		return ""

@@ -176,7 +176,7 @@ func TestMyTicketsIsolation(t *testing.T) {
 	mustCode(t, err, errs.NotFound)
 }
 
-func TestPortalAuthorNames(t *testing.T) {
+func TestCustomerAuthorNames(t *testing.T) {
 	e, ctx := newEnv(t)
 	userName := "提单人"
 	user := e.mkUser(t, ctx, &userName)

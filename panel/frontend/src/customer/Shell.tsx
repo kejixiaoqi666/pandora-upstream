@@ -34,7 +34,7 @@ import {
   useActivePlanName,
   useBalance,
   usePendingOrderCount,
-  usePortalMe,
+  useCustomerMe,
   useUnreadCount,
 } from './queries'
 import { SCREENS } from './screens'
@@ -245,7 +245,7 @@ export function Shell() {
   const location = useHashLocation()
   const desktop = useDesktop()
   const { page, rest, canonical } = resolvePage(location.path, { desktop })
-  const me = usePortalMe()
+  const me = useCustomerMe()
   const balance = useBalance()
   const plan = useActivePlanName()
   const pending = usePendingOrderCount()

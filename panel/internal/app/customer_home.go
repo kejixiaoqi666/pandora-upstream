@@ -35,7 +35,7 @@ type homeSettingsReader interface {
 
 // homeCatalogReader 是首页要的套餐目录读取面；*catalogsvc.Service 满足。
 type homeCatalogReader interface {
-	PortalCatalog(ctx context.Context, userID *uuid.UUID) ([]catalogsvc.OfferPlan, error)
+	CustomerCatalog(ctx context.Context, userID *uuid.UUID) ([]catalogsvc.OfferPlan, error)
 }
 
 // homePageMeta 是首页要的站点名与标语；*appearancesvc.Service 满足。
@@ -44,9 +44,9 @@ type homePageMeta interface {
 }
 
 const (
-	portalHomeTTL         = 30 * time.Second
-	portalHomeErrorTTL    = 5 * time.Second
-	portalHomeReadTimeout = 2 * time.Second
+	customerHomeTTL         = 30 * time.Second
+	customerHomeErrorTTL    = 5 * time.Second
+	customerHomeReadTimeout = 2 * time.Second
 )
 
 // homeParts 是缓存的那部分：设置与套餐（站点名等每次从 PageMeta 取）。
@@ -60,8 +60,8 @@ type homeParts struct {
 	apps    []webapp.HomeApp
 }
 
-// portalHome 组装门户首页内容；实现 settingssvc.HomeChangeListener。
-type portalHome struct {
+// customerHome 组装门户首页内容；实现 settingssvc.HomeChangeListener。
+type customerHome struct {
 	settings  homeSettingsReader
 	catalog   homeCatalogReader
 	meta      homePageMeta
@@ -84,10 +84,10 @@ type homeLoadResult struct {
 	err   error
 }
 
-var _ settingssvc.HomeChangeListener = (*portalHome)(nil)
+var _ settingssvc.HomeChangeListener = (*customerHome)(nil)
 
-func newPortalHome(s homeSettingsReader, c homeCatalogReader, m homePageMeta) *portalHome {
-	return &portalHome{
+func newCustomerHome(s homeSettingsReader, c homeCatalogReader, m homePageMeta) *customerHome {
+	return &customerHome{
 		settings: s,
 		catalog:  c,
 		meta:     m,
@@ -96,10 +96,10 @@ func newPortalHome(s homeSettingsReader, c homeCatalogReader, m homePageMeta) *p
 }
 
 // HomeSettingsChanged 清缓存：首页设置提交后由 settings 同步调用。
-func (p *portalHome) HomeSettingsChanged() { p.gen.Add(1) }
+func (p *customerHome) HomeSettingsChanged() { p.gen.Add(1) }
 
 // Home 给 webapp.WithHome：首页关着或读失败时返回 false（入口页原样下发）。
-func (p *portalHome) Home(ctx context.Context) (webapp.Home, bool) {
+func (p *customerHome) Home(ctx context.Context) (webapp.Home, bool) {
 	parts, err := p.get(ctx)
 	if err != nil {
 		return webapp.Home{}, false
@@ -120,7 +120,7 @@ func (p *portalHome) Home(ctx context.Context) (webapp.Home, bool) {
 	}, true
 }
 
-func (p *portalHome) get(ctx context.Context) (homeParts, error) {
+func (p *customerHome) get(ctx context.Context) (homeParts, error) {
 	g := p.gen.Load()
 	p.mu.Lock()
 	if p.has && p.cacheGen == g && p.now().Before(p.expireAt) {
@@ -131,12 +131,12 @@ func (p *portalHome) get(ctx context.Context) (homeParts, error) {
 	p.mu.Unlock()
 
 	r, _, _ := p.group.Do(strconv.FormatUint(g, 10), func() (any, error) {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), portalHomeReadTimeout)
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), customerHomeReadTimeout)
 		defer cancel()
 		parts, err := p.load(rctx)
-		ttl := portalHomeTTL
+		ttl := customerHomeTTL
 		if err != nil {
-			ttl = portalHomeErrorTTL
+			ttl = customerHomeErrorTTL
 			plog.From(rctx).Warn("读取首页内容失败，门户入口页不出首页", zap.Error(err))
 		}
 		p.mu.Lock()
@@ -150,7 +150,7 @@ func (p *portalHome) get(ctx context.Context) (homeParts, error) {
 	return res.parts, res.err
 }
 
-func (p *portalHome) load(ctx context.Context) (homeParts, error) {
+func (p *customerHome) load(ctx context.Context) (homeParts, error) {
 	h, err := p.settings.Home(ctx)
 	if err != nil {
 		return homeParts{}, err
@@ -162,7 +162,7 @@ func (p *portalHome) load(ctx context.Context) (homeParts, error) {
 	if err != nil {
 		return homeParts{}, err
 	}
-	catalog, err := p.catalog.PortalCatalog(ctx, nil)
+	catalog, err := p.catalog.CustomerCatalog(ctx, nil)
 	if err != nil {
 		return homeParts{}, err
 	}

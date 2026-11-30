@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { portalState } from '../dev/mock/customer/fixtures'
+import { customerState } from '../dev/mock/customer/fixtures'
 import { quoteSchema } from '../src/customer/screens/common/quote-schema'
 import { subscriptionsSchema } from '../src/customer/subscription-schema'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
@@ -10,7 +10,7 @@ const STD_PLAN = '6f1c2a10-0000-4000-8000-000000000001'
 const PRO_PLAN = '6f1c2a10-0000-4000-8000-000000000002'
 
 // 默认场景第一份是专业版（没开流量重置）；用例先把它改成标准版（重置 ¥10 / 次，每期最多 2 次）
-describe('mock api · portal traffic reset', () => {
+describe('mock api · customer traffic reset', () => {
   let server: Server
   let base: string
   let auth: Record<string, string>
@@ -18,7 +18,7 @@ describe('mock api · portal traffic reset', () => {
   let n = 0
   const key = () => `key-reset-${++n}`
   const call = (method: string, path: string, body?: unknown, idem = false) => mockFetch(base, auth, method, path, body, idem ? key() : undefined)
-  const scenario = async (name: string) => expect((await call('POST', '/v1/__mock/portal-scenario', { name })).status).toBe(200)
+  const scenario = async (name: string) => expect((await call('POST', '/v1/__mock/customer-scenario', { name })).status).toBe(200)
   const subs = async () => subscriptionsSchema.parse(await (await call('GET', '/v1/me/subscriptions')).json())
   const quote = async (body: unknown) => {
     const res = await call('POST', '/v1/me/checkout/quote', body)
@@ -27,15 +27,15 @@ describe('mock api · portal traffic reset', () => {
   }
 
   beforeAll(async () => {
-    ;({ server, base } = await serve('portal'))
-    const cred = await loginAs(base, MOCK_ACCOUNTS.portal)
+    ;({ server, base } = await serve('customer'))
+    const cred = await loginAs(base, MOCK_ACCOUNTS.customer)
     userId = cred.user_id
     auth = bearer(cred.access_token)
   })
   afterAll(() => close(server))
   beforeEach(async () => {
     await scenario('default')
-    portalState(userId).subs[0]!.plan_id = STD_PLAN
+    customerState(userId).subs[0]!.plan_id = STD_PLAN
   })
 
   it('报价 reset：有配价且生效中的有一条且金额对；不卖的套餐或过期为空', async () => {
@@ -59,7 +59,7 @@ describe('mock api · portal traffic reset', () => {
     expect(row.total).toBe(1000)
 
     // 没开重置的套餐为空：改成专业版（reset 为 null）
-    const state = portalState(userId)
+    const state = customerState(userId)
     const fixture = state.subs.find((s) => s.id === sub.id)!
     fixture.plan_id = PRO_PLAN
     const qFam = await quote({ action: 'reset', subscription_id: sub.id })
@@ -95,7 +95,7 @@ describe('mock api · portal traffic reset', () => {
     expect(err.message).toBe('你有一张还没付款的流量重置订单，继续付款或取消后再买')
 
     // 检查此时用量不为 0
-    const state = portalState(userId)
+    const state = customerState(userId)
     const subFixture = state.subs.find((s) => s.id === sub!.id)!
     const usedBefore = subFixture.days.reduce((acc, d) => acc + d.bytes, 0)
     expect(usedBefore).toBeGreaterThan(0)
@@ -117,7 +117,7 @@ describe('mock api · portal traffic reset', () => {
   })
 
   it('次数用完：报价 409 本期的流量重置次数已用完；履约后 resets_used 加一', async () => {
-    const state = portalState(userId)
+    const state = customerState(userId)
     const fixture = state.subs[0]!
     const [sub] = (await subs()).subscriptions
     expect(sub!.reset_limit).toBe(2)

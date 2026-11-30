@@ -284,7 +284,7 @@ func TestAdminGetPublishArchive(t *testing.T) {
 	}
 }
 
-func TestPortalListAndGet(t *testing.T) {
+func TestCustomerListAndGet(t *testing.T) {
 	userID := uuid.New()
 	pub := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
 	var listFl service.VisibleFilter
@@ -328,7 +328,7 @@ func TestPortalListAndGet(t *testing.T) {
 	row, _ := pages[0].(map[string]any)
 	for _, forbidden := range []string{"id", "target_plan_ids", "status", "visibility", "created_at", "sanitizer_version"} {
 		if hasKey(row, forbidden) {
-			t.Fatalf("portal list exposes %s", forbidden)
+			t.Fatalf("customer list exposes %s", forbidden)
 		}
 	}
 

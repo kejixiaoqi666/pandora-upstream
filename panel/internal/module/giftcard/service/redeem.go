@@ -25,7 +25,7 @@ const redeemSourceGiftCard = "gift_card"
 // 码 unused → used（防重，WHERE status = 'unused'）→ 发放 → 写兑换流水 → 审计 → 幂等完成，全在一个事务里。
 // 过期的码顺手改成 expired 并提交，再回 ErrCodeUnusable。
 func (s *Service) Redeem(ctx context.Context, in RedeemInput) (RedeemResult, error) {
-	user, err := portalUser(ctx)
+	user, err := customerUser(ctx)
 	if err != nil {
 		return RedeemResult{}, err
 	}
@@ -310,7 +310,7 @@ func auditGranted(t Template, g granted) map[string]any {
 
 // MyRedemptions 门户「我的兑换记录」（最近 100 条）；卡密只给掩码。
 func (s *Service) MyRedemptions(ctx context.Context) ([]MyRedemption, error) {
-	user, err := portalUser(ctx)
+	user, err := customerUser(ctx)
 	if err != nil {
 		return nil, err
 	}

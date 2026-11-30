@@ -231,8 +231,8 @@ func adminPrincipal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// portalUser 取门户登录用户；不是门户会话回 403。
-func portalUser(ctx context.Context) (uuid.UUID, error) {
+// customerUser 取门户登录用户；不是门户会话回 403。
+func customerUser(ctx context.Context) (uuid.UUID, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return uuid.Nil, err
