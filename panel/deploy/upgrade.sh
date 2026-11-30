@@ -1,0 +1,408 @@
+#!/usr/bin/env bash
+# 面板一键升级与回滚。在面板机上以 root 跑；agent 用 .agents/skills/prod-ops/deploy.sh 把它（连同 get.sh）上传到
+# /var/lib/pandora-upgrade/tool/ 后经 systemd-run 起，SSH 断了也会跑完，输出在 journalctl -u <单元名>。
+#
+#   upgrade.sh upgrade <vX.Y.Z>   预检 → 下载并核对发布包 → 核对迁移线 → 留快照 → 加密备份（pandora-backup.service）
+#                                 → 停服换程序 → migrate up → 收敛权限 → 起服务 → 观察窗口；
+#                                 停服之后任何一步失败，自动回滚到刚留的快照
+#   upgrade.sh rollback [快照名]   回到快照（缺省最近一个）：当前程序把迁移退回快照时的版本 → 换回快照里的文件
+#                                 → 收敛权限 → 起服务 → 观察窗口
+#   upgrade.sh status             当前程序、迁移版本、快照与最近的历史
+#
+# 只动面板自己的文件：/opt/pandora/bin/pandora、/opt/pandora/pdnd-dist/、/opt/pandora/release.env，以及
+# /opt/pandora/deploy/ 里已有的同名脚本（换成发布包里的版本，不新增）。不碰系统包、PostgreSQL / Redis / nginx 配置、
+# systemd 单元、geoip、防火墙：面板机可能和别的业务共用，这些变了走 install.sh 并先问用户。
+#
+# 环境变量：
+#   PANDORA_UPGRADE_TREE=<目录>      不下载，用这个已解好的发布目录（root 独占、带 SHA256SUMS）；这时版本参数可省
+#   PANDORA_UPGRADE_WATCH_SECONDS    升级、回滚后的观察窗口，缺省 180；PANDORA_UPGRADE_WATCH_INTERVAL 缺省 10
+#   PANDORA_UPGRADE_FORCE=1          升级前就不健康也照样升级（缺省拒绝：本来就坏着，观察窗口判断不了新版好坏）
+#   PANDORA_UPGRADE_CONFIRM_DOWN=1   手动回滚需要退迁移时的确认（退迁移会丢掉新列、新表里的数据）；
+#                                    升级失败时的自动回滚不需要（新版刚上线几分钟，且升级前刚做过备份）
+#   PANDORA_UPGRADE_SANDBOX          只给桩测试：所有路径加这个前缀、不要求 root
+#
+# 记录：/var/lib/pandora-upgrade/history（每次升级、回滚一行），快照 /var/lib/pandora-upgrade/snapshots/<时间>/，留最近 3 个。
+# 迁移以 pandora 用户、经 /etc/pandora/deploy.env 的 PANDORA_DATABASE_MIGRATION_URL（属主角色）跑，与 install.sh 同口径。
+set -Eeuo pipefail
+umask 077
+
+SB="${PANDORA_UPGRADE_SANDBOX:-}"
+INSTALL_DIR="$SB/opt/pandora"
+ETC_DIR="$SB/etc/pandora"
+STATE_DIR="$SB/var/lib/pandora-upgrade"
+SNAP_ROOT="$STATE_DIR/snapshots"
+HISTORY="$STATE_DIR/history"
+LOCK_DIR="$SB/run"
+SERVICES=(pandora-serve pandora-worker)
+READYZ=(http://127.0.0.1:9000/readyz http://127.0.0.1:9001/readyz)
+# 每次都从发布包更新、回滚时一定要换回来的三样：建角色与收权限、运维进库
+REQUIRED_DEPLOY_FILES=(bootstrap.sh configure-app-role.sql psql.sh)
+KEEP_SNAPSHOTS=3
+WATCH_SECONDS="${PANDORA_UPGRADE_WATCH_SECONDS:-180}"
+WATCH_INTERVAL="${PANDORA_UPGRADE_WATCH_INTERVAL:-10}"
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+
+log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*"; }
+die() { log "失败：$*" >&2; record "${ACTION:-?}" "${FROM_LABEL:--}" "${TO_LABEL:--}" "failed: $*"; exit 1; }
+record() {
+  [ -d "$STATE_DIR" ] || return 0
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" "$3" "$4" >>"$HISTORY"
+}
+
+# KEY=VALUE 文件逐键读，不 source
+env_value() {
+  [ -f "$1" ] || { printf '\n'; return 0; }
+  awk -F= -v k="$2" '$1 == k { sub(/^[^=]*=/, ""); sub(/\r$/, ""); v = $0 } END { print v }' "$1"
+}
+export_env_file() {
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[A-Z][A-Z0-9_]*= ]] || continue
+    export "${line%%=*}=${line#*=}"
+  done <"$1"
+}
+
+# 以 pandora 用户跑某个 pandora 程序：清空继承的环境，只给 secrets.env 的键与迁移连接串（与 install-lib.sh 的 pandora_cli 同口径）；
+# 秘密只在环境里，不进参数表
+pandora_run() {
+  local bin="$1"; shift
+  (
+    local name p="$PATH" mig="$MIGRATION_URL" secrets="$ETC_DIR/secrets.env" config="$ETC_DIR/config.yaml"
+    while IFS= read -r name; do unset "$name" 2>/dev/null || true; done < <(compgen -e)
+    export PATH="$p" HOME=/nonexistent LANG=C.UTF-8
+    export_env_file "$secrets"
+    export PANDORA_DATABASE_MIGRATION_URL="$mig"
+    cd / && exec runuser -u pandora -- "$bin" --config "$config" "$@"
+  )
+}
+
+# 库里的迁移版本：只读事务、10 秒超时，经 deploy/psql.sh（超级用户，口令只经环境变量）
+db_query() {
+  PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' PANDORA_DEPLOY_ENV="$ETC_DIR/deploy.env" \
+    "$INSTALL_DIR/deploy/psql.sh" -X -qtA -c "$1"
+}
+db_version() {
+  local v
+  v="$(db_query 'SELECT COALESCE(max(version_id), 0) FROM goose_db_version WHERE is_applied')" || return 1
+  [[ "$v" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$v"
+}
+db_applied_count() {
+  local v
+  v="$(db_query 'SELECT count(DISTINCT version_id) FROM goose_db_version WHERE is_applied AND version_id > 0')" || return 1
+  [[ "$v" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$v"
+}
+
+# 某个程序认识的迁移：pandora migrate status 只列程序里带的迁移（库里有、程序不认识的不列）。
+# 输出「最高号 已执行个数」
+binary_migrations() {
+  local out
+  out="$(pandora_run "$1" migrate status)" || return 1
+  awk 'NR > 1 && $1 ~ /^[0-9]+$/ { max = $1; if ($3 == "是") n++ } END { if (max == "") exit 1; print max, n + 0 }' <<<"$out"
+}
+
+readyz_code() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$1" 2>/dev/null || true; }
+healthy_now() {
+  local s u
+  for s in "${SERVICES[@]}"; do systemctl is-active --quiet "$s" || return 1; done
+  for u in "${READYZ[@]}"; do [ "$(readyz_code "$u")" = 200 ] || return 1; done
+}
+restart_count() {
+  local s n t=0
+  for s in "${SERVICES[@]}"; do
+    n="$(systemctl show -p NRestarts --value "$s" 2>/dev/null || true)"
+    [[ "$n" =~ ^[0-9]+$ ]] || n=0
+    t=$((t + n))
+  done
+  printf '%s\n' "$t"
+}
+# 起服务后最多 90 秒内要健康
+wait_ready() {
+  local i
+  for i in $(seq 1 45); do
+    healthy_now && return 0
+    sleep 2
+  done
+  return 1
+}
+# 观察窗口：服务被 systemd 重启过一次就算失败；readyz 或服务状态连续两次不对算失败（一次可能是瞬时的）
+watch_window() {
+  local base now bad=0 i checks
+  (( WATCH_INTERVAL > 0 )) || WATCH_INTERVAL=1
+  checks=$(( WATCH_SECONDS / WATCH_INTERVAL ))
+  base="$(restart_count)"
+  log "观察 ${WATCH_SECONDS} 秒（每 ${WATCH_INTERVAL} 秒查一次服务、两个 readyz 与重启次数）"
+  for ((i = 1; i <= checks; i++)); do
+    sleep "$WATCH_INTERVAL"
+    now="$(restart_count)"
+    if [ "$now" != "$base" ]; then
+      log "观察窗口：服务被 systemd 重启过（NRestarts $base → $now）"
+      return 1
+    fi
+    if healthy_now; then
+      bad=0
+    else
+      bad=$((bad + 1))
+      log "观察窗口：第 $i 次检查不健康（连续 $bad 次）"
+      (( bad < 2 )) || return 1
+    fi
+  done
+  return 0
+}
+
+stop_services() { systemctl stop "${SERVICES[@]}"; }
+start_services() { systemctl start "${SERVICES[@]}"; }
+grants() { PANDORA_ETC_DIR="$ETC_DIR" bash "$INSTALL_DIR/deploy/bootstrap.sh" grants; }
+current_label() {
+  local v
+  v="$(env_value "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)"
+  printf '%s(sha256:%s)\n' "${v:-unknown}" "$(sha256sum "$INSTALL_DIR/bin/pandora" | cut -c1-12)"
+}
+
+preflight() {
+  if [ -z "$SB" ]; then [ "$(id -u)" = 0 ] || die "请用 root 跑"; fi
+  local f
+  for f in "$ETC_DIR/config.yaml" "$ETC_DIR/secrets.env" "$ETC_DIR/deploy.env" "$INSTALL_DIR/bin/pandora" \
+    "$INSTALL_DIR/deploy/psql.sh" "$INSTALL_DIR/deploy/bootstrap.sh"; do
+    [ -f "$f" ] || die "缺少 $f：这台机器不是按 install.sh 的布局装的，本脚本不管"
+  done
+  MIGRATION_URL="$(env_value "$ETC_DIR/deploy.env" PANDORA_DATABASE_MIGRATION_URL)"
+  [ -n "$MIGRATION_URL" ] || die "$ETC_DIR/deploy.env 缺 PANDORA_DATABASE_MIGRATION_URL（迁移要以属主角色 pandora_owner 跑，见 install.sh）"
+  install -d -m 0700 "$STATE_DIR" "$SNAP_ROOT"
+  mkdir -p "$LOCK_DIR"
+  exec 9>"$LOCK_DIR/pandora-upgrade.lock"
+  flock -n 9 || die "已有一个升级或回滚在跑"
+}
+
+verify_tree() {
+  local tree="$1"
+  [ -f "$tree/bin/pandora" ] && [ -f "$tree/SHA256SUMS" ] && [ -d "$tree/pdnd-dist" ] \
+    || die "$tree 不像发布目录（要有 bin/pandora、SHA256SUMS、pdnd-dist/）"
+  if [ -z "$SB" ] && find "$tree" -xdev \( ! -user root -o -perm /022 \) -print -quit | grep -q .; then
+    die "$tree 里有不归 root 或可被他人写入的文件"
+  fi
+  (cd "$tree" && sha256sum --quiet --strict -c SHA256SUMS) || die "$tree 的 SHA256SUMS 校验失败"
+  for f in "${REQUIRED_DEPLOY_FILES[@]}"; do
+    [ -f "$tree/deploy/$f" ] || die "发布包缺 deploy/$f"
+  done
+}
+
+fetch_tree() {
+  local version="$1" out
+  if [ -n "${PANDORA_UPGRADE_TREE:-}" ]; then
+    printf '%s\n' "$PANDORA_UPGRADE_TREE"
+    return 0
+  fi
+  [ -f "$HERE/get.sh" ] || die "$HERE 下没有 get.sh（与本脚本同一版本，一起上传）"
+  out="$(PANDORA_GET_DOWNLOAD_ONLY=1 PANDORA_VERSION="$version" PANDORA_ASSUME_YES=1 bash "$HERE/get.sh" </dev/null)" \
+    || die "下载 $version 失败（输出见上）"
+  printf '%s\n' "$out" | tail -n 1
+}
+
+# 快照：换掉的那几样原样留一份，加升级前的迁移版本
+take_snapshot() {
+  local snap="$SNAP_ROOT/$1" db="$2" to="$3"
+  install -d -m 0700 "$snap" "$snap/bin"
+  cp -p "$INSTALL_DIR/bin/pandora" "$snap/bin/pandora"
+  cp -a "$INSTALL_DIR/pdnd-dist" "$snap/pdnd-dist"
+  cp -a "$INSTALL_DIR/deploy" "$snap/deploy"
+  [ ! -f "$INSTALL_DIR/release.env" ] || cp -p "$INSTALL_DIR/release.env" "$snap/release.env"
+  {
+    printf 'FROM=%s\n' "$FROM_LABEL"
+    printf 'TO=%s\n' "$to"
+    printf 'DB_VERSION=%s\n' "$db"
+  } >"$snap/snapshot.env"
+  printf '%s\n' "$snap"
+}
+
+prune_snapshots() {
+  local old
+  while IFS= read -r old; do
+    rm -rf -- "${SNAP_ROOT:?}/$old"
+  done < <(ls -1 "$SNAP_ROOT" | sort -r | tail -n +$((KEEP_SNAPSHOTS + 1)))
+}
+
+# 换程序与面板自己的文件。函数在 || 里调用时 set -e 不生效，每步自己判
+install_tree() {
+  local tree="$1" f name
+  install -m 0755 "$tree/bin/pandora" "$INSTALL_DIR/bin/pandora.new" || return 1
+  mv -f -- "$INSTALL_DIR/bin/pandora.new" "$INSTALL_DIR/bin/pandora" || return 1
+  rm -rf -- "$INSTALL_DIR/pdnd-dist.new"
+  cp -a "$tree/pdnd-dist" "$INSTALL_DIR/pdnd-dist.new" || return 1
+  replace_dir "$INSTALL_DIR/pdnd-dist.new" "$INSTALL_DIR/pdnd-dist" || return 1
+  tighten_dist || return 1
+  for f in "$INSTALL_DIR"/deploy/*; do
+    name="${f##*/}"
+    [ -f "$f" ] && [ -f "$tree/deploy/$name" ] || continue
+    install -m "$(stat -c %a -- "$f")" "$tree/deploy/$name" "$f" || return 1
+  done
+  for name in "${REQUIRED_DEPLOY_FILES[@]}"; do
+    [ -f "$INSTALL_DIR/deploy/$name" ] || install -m 0755 "$tree/deploy/$name" "$INSTALL_DIR/deploy/$name" || return 1
+  done
+  [ ! -f "$tree/deploy/release-artifact.env" ] || install -m 0644 "$tree/deploy/release-artifact.env" "$INSTALL_DIR/release.env" || return 1
+}
+
+# pdnd-dist 只是给节点下载的文件，面板不在本机执行：目录 root 0755、文件 root 0644，别人改不了节点升级包。
+# 换上新版与回滚换回快照都过这一步，旧安装留下的宽权限（777 之类）随之收回
+tighten_dist() {
+  local d="$INSTALL_DIR/pdnd-dist"
+  chmod 0755 "$d" || return 1
+  find "$d" -mindepth 1 -maxdepth 1 -type f -exec chmod 0644 {} + || return 1
+  [ -n "$SB" ] || chown -R root:root "$d" || return 1
+}
+
+# 目录整体替换：新的先就位再删旧的，中途失败旧的还在
+replace_dir() {
+  local new="$1" dst="$2"
+  rm -rf -- "$dst.old"
+  if [ -e "$dst" ]; then mv -- "$dst" "$dst.old" || return 1; fi
+  mv -- "$new" "$dst" || { [ ! -e "$dst.old" ] || mv -- "$dst.old" "$dst"; return 1; }
+  rm -rf -- "$dst.old"
+}
+
+restore_snapshot() {
+  local snap="$1" f
+  install -m 0755 "$snap/bin/pandora" "$INSTALL_DIR/bin/pandora.new" || return 1
+  mv -f -- "$INSTALL_DIR/bin/pandora.new" "$INSTALL_DIR/bin/pandora" || return 1
+  rm -rf -- "$INSTALL_DIR/pdnd-dist.new"
+  cp -a "$snap/pdnd-dist" "$INSTALL_DIR/pdnd-dist.new" || return 1
+  replace_dir "$INSTALL_DIR/pdnd-dist.new" "$INSTALL_DIR/pdnd-dist" || return 1
+  tighten_dist || return 1
+  for f in "$snap"/deploy/*; do
+    [ -f "$f" ] || continue
+    cp -p "$f" "$INSTALL_DIR/deploy/${f##*/}" || return 1
+  done
+  if [ -f "$snap/release.env" ]; then cp -p "$snap/release.env" "$INSTALL_DIR/release.env" || return 1; fi
+}
+
+# 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1
+rollback_to() {
+  local snap="$1" mode="$2" target db cur_max i
+  target="$(env_value "$snap/snapshot.env" DB_VERSION)"
+  [[ "$target" =~ ^[0-9]+$ ]] || die "快照 $snap 缺 DB_VERSION"
+  db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）；什么都没改"
+  if (( db > target )) && [ "$mode" != auto ] && [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; then
+    die "回到快照要把迁移从 $db 退到 $target，会丢掉这些迁移加的列和表里的数据。确认后加 PANDORA_UPGRADE_CONFIRM_DOWN=1 重跑；什么都没改"
+  fi
+  log "回滚到快照 ${snap##*/}（$(env_value "$snap/snapshot.env" FROM)，迁移 $target）"
+  stop_services || die "停服务失败"
+  if (( db > target )); then
+    # 退迁移要用认识这些迁移的程序，也就是现在装着的这个
+    read -r cur_max _ < <(binary_migrations "$INSTALL_DIR/bin/pandora") \
+      || die "当前程序读不出迁移状态；服务已停，迁移停在 $db"
+    (( cur_max >= db )) || die "当前程序只认识到迁移 $cur_max，库里是 $db，没法自动退；服务已停。要用户决定是否恢复升级前的备份"
+    for ((i = 0; i < 500 && db > target; i++)); do
+      log "migrate down（$db）"
+      pandora_run "$INSTALL_DIR/bin/pandora" migrate down \
+        || die "migrate down 在 $db 失败；服务已停。要用户决定：修好后重跑 rollback，或恢复升级前的备份（RUNBOOK 第 9 章）"
+      db="$(db_version)" || die "读不出迁移版本；服务已停"
+    done
+    (( db == target )) || die "迁移退到了 $db，没到 $target；服务已停"
+  fi
+  restore_snapshot "$snap" || die "换回快照里的文件失败；服务已停"
+  grants || die "收敛运行角色权限失败；服务已停"
+  start_services || die "起服务失败（journalctl -u pandora-serve -n 50）"
+  wait_ready || die "回滚后 90 秒内没有健康（journalctl -u pandora-serve -n 50）"
+  watch_window || die "回滚后观察窗口里不健康"
+  log "回滚完成：$(current_label)，迁移 $(db_version || echo '?')"
+}
+
+cmd_upgrade() {
+  local version="${1:-}" tree new_max new_applied db applied snap ts rc
+  ACTION=upgrade
+  [ -n "$version" ] || [ -n "${PANDORA_UPGRADE_TREE:-}" ] || die "用法：upgrade.sh upgrade <vX.Y.Z>"
+  TO_LABEL="${version:-$PANDORA_UPGRADE_TREE}"
+  preflight
+  FROM_LABEL="$(current_label)"
+  if ! healthy_now && [ "${PANDORA_UPGRADE_FORCE:-}" != 1 ]; then
+    die "升级前就不健康（服务没在跑或 readyz 不是 200），观察窗口没法判断新版好坏；先查清楚，确要升级加 PANDORA_UPGRADE_FORCE=1"
+  fi
+  tree="$(fetch_tree "$version")"
+  verify_tree "$tree"
+  TO_LABEL="$(env_value "$tree/deploy/release-artifact.env" PANDORA_RELEASE_VERSION)"
+  TO_LABEL="${TO_LABEL:-$version}(sha256:$(sha256sum "$tree/bin/pandora" | cut -c1-12))"
+
+  # 迁移线：库里执行过的每个版本，新程序都得认识；新程序的最高号不能比库低（那是降级，走 rollback）
+  db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）"
+  applied="$(db_applied_count)" || die "读不出库里执行过的迁移个数"
+  read -r new_max new_applied < <(binary_migrations "$tree/bin/pandora") || die "新程序读不出迁移状态"
+  (( new_max >= db )) || die "新程序的迁移只到 $new_max，库里已是 $db：这是降级，或者不是同一条代码线。没有改任何东西"
+  (( new_applied == applied )) \
+    || die "库里执行过 $applied 个迁移，新程序只认识其中 $new_applied 个：库与这个版本不是同一条迁移线。没有改任何东西"
+  log "升级 $FROM_LABEL → $TO_LABEL；迁移 $db → $new_max"
+
+  ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  snap="$(take_snapshot "$ts" "$db" "$TO_LABEL")"
+  log "快照：$snap"
+
+  log "加密备份（pandora-backup.service，含配置了的异地上传）"
+  systemctl start pandora-backup.service || die "备份失败（journalctl -u pandora-backup -n 50）；没有改程序"
+  [ "$(systemctl show -p Result --value pandora-backup.service 2>/dev/null)" = success ] \
+    || die "备份单元结果不是 success（journalctl -u pandora-backup -n 50）；没有改程序"
+
+  # 从这里起改了东西：失败就自动回滚
+  rc=0
+  log "停服务、换程序"
+  stop_services || rc=1
+  [ "$rc" != 0 ] || install_tree "$tree" || rc=2
+  if [ "$rc" = 0 ]; then
+    log "migrate up"
+    pandora_run "$INSTALL_DIR/bin/pandora" migrate up || rc=3
+  fi
+  if [ "$rc" = 0 ]; then grants || rc=4; fi
+  if [ "$rc" = 0 ]; then start_services || rc=5; fi
+  if [ "$rc" = 0 ]; then wait_ready || rc=6; fi
+  if [ "$rc" = 0 ]; then watch_window || rc=7; fi
+  if [ "$rc" = 0 ]; then
+    record upgrade "$FROM_LABEL" "$TO_LABEL" ok
+    prune_snapshots
+    log "升级完成：$TO_LABEL，迁移 $(db_version || echo '?')"
+    return 0
+  fi
+  local why=(? 停服务失败 换程序失败 迁移失败 收敛权限失败 起服务失败 起服务后90秒内不健康 观察窗口里不健康)
+  log "升级失败（${why[$rc]}），自动回滚"
+  record upgrade "$FROM_LABEL" "$TO_LABEL" "failed: ${why[$rc]}; auto rollback"
+  ACTION=auto-rollback
+  rollback_to "$snap" auto
+  record auto-rollback "$TO_LABEL" "$FROM_LABEL" ok
+  log "已回滚到升级前（$FROM_LABEL）；升级记为失败"
+  exit 2
+}
+
+cmd_rollback() {
+  local name="${1:-}" snap
+  ACTION=rollback
+  preflight
+  FROM_LABEL="$(current_label)"
+  if [ -z "$name" ]; then name="$(ls -1 "$SNAP_ROOT" | sort -r | head -n 1)"; fi
+  [ -n "$name" ] && [ -f "$SNAP_ROOT/$name/snapshot.env" ] || die "没有快照 ${name:-（一个都没有）}"
+  snap="$SNAP_ROOT/$name"
+  TO_LABEL="$(env_value "$snap/snapshot.env" FROM)"
+  rollback_to "$snap" manual
+  record rollback "$FROM_LABEL" "$TO_LABEL" ok
+}
+
+cmd_status() {
+  local s
+  MIGRATION_URL=""
+  printf '程序：%s\n' "$(current_label)"
+  printf '迁移：%s\n' "$(db_version || echo '读不出')"
+  for s in "${SERVICES[@]}"; do printf '%s：%s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || true)"; done
+  printf '快照：\n'
+  if [ -d "$SNAP_ROOT" ]; then
+    for s in $(ls -1 "$SNAP_ROOT" | sort -r); do
+      printf '  %s  %s  迁移 %s\n' "$s" "$(env_value "$SNAP_ROOT/$s/snapshot.env" FROM)" "$(env_value "$SNAP_ROOT/$s/snapshot.env" DB_VERSION)"
+    done
+  fi
+  printf '最近的历史：\n'
+  [ ! -f "$HISTORY" ] || tail -n 10 "$HISTORY" | sed 's/^/  /'
+}
+
+case "${1:-}" in
+  upgrade) shift; cmd_upgrade "$@" ;;
+  rollback) shift; cmd_rollback "$@" ;;
+  status) cmd_status ;;
+  *) echo "用法：upgrade.sh upgrade <vX.Y.Z> | rollback [快照名] | status（见脚本头注释）" >&2; exit 64 ;;
+esac

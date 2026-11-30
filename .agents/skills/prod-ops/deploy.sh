@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# 在 orb 里对生产面板机跑 panel/deploy/upgrade.sh：把本仓库里的 upgrade.sh 与 get.sh 传到面板机的
+# /var/lib/pandora-upgrade/tool/（root 0700），经 systemd-run 起成一个临时单元（SSH 断了也会跑完），
+# 再跟着它的日志直到结束，退出码与 upgrade.sh 相同（0 成功，2 升级失败但已自动回滚，其余为失败）。
+#
+#   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
+#   deploy.sh rollback [快照名]          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
+#   deploy.sh status                    当前程序、迁移版本、快照与历史
+#
+# 先跑 connect.sh。传给 upgrade.sh 的环境变量只认 PANDORA_UPGRADE_*（见 upgrade.sh 头注释）。
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd -P)"
+repo="$(cd "$here/../../.." && pwd -P)"
+export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
+case "${1:-}" in upgrade | rollback | status) ;; *) sed -n '2,10p' "$0" >&2; exit 64 ;; esac
+
+tool=/var/lib/pandora-upgrade/tool
+ssh prod "install -d -m 0700 /var/lib/pandora-upgrade $tool"
+scp -q "$repo/panel/deploy/upgrade.sh" "$repo/panel/deploy/get.sh" "prod:$tool/"
+ssh prod "chmod 0700 $tool/upgrade.sh $tool/get.sh"
+
+if [ "$1" = status ]; then
+  ssh prod "bash $tool/upgrade.sh status"
+  exit 0
+fi
+
+envs=()
+while IFS='=' read -r k _; do
+  case "$k" in PANDORA_UPGRADE_*)
+    [[ "${!k}" =~ ^[A-Za-z0-9._/-]*$ ]] || { echo "deploy: $k 的值不合规" >&2; exit 64; }
+    envs+=("-E" "$k=${!k}") ;;
+  esac
+done < <(env)
+unit="pandora-upgrade-$(date -u +%Y%m%dT%H%M%SZ)"
+args=("$@")
+# 参数只可能是版本号或快照名：两者都只含字母、数字、点、横线、下划线
+for a in "${args[@]}"; do [[ "$a" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "deploy: 参数不合规：$a" >&2; exit 64; }; done
+ssh prod "systemd-run --unit=$unit --collect --quiet -p TimeoutStartSec=2h --property=Type=exec ${envs[*]:-} bash $tool/upgrade.sh ${args[*]}"
+echo "deploy: 已起单元 $unit（面板机上 journalctl -u $unit 看完整输出）"
+
+# 跟日志到单元结束
+ssh prod "journalctl -u $unit -f -o cat --no-pager & jp=\$!; while systemctl is-active --quiet $unit; do sleep 3; done; sleep 2; kill \$jp 2>/dev/null; wait \$jp 2>/dev/null; true"
+code="$(ssh prod "journalctl -u $unit -o cat --no-pager | sed -n 's/.*status=\([0-9]*\).*/\1/p' | tail -n 1")"
+result="$(ssh prod "journalctl -u $unit --no-pager -o cat | grep -E '升级完成|回滚完成|已回滚到升级前|失败：' | tail -n 1")"
+echo "deploy: ${result:-（日志里没有结论行，去面板机看 journalctl -u $unit）}"
+case "$result" in
+  *升级完成* | *回滚完成*) exit 0 ;;
+  *已回滚到升级前*) exit 2 ;;
+  *) exit "${code:-1}" ;;
+esac

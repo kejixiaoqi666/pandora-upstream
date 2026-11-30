@@ -14,6 +14,8 @@
 # 环境变量：
 #   PANDORA_VERSION          发布标签（形如 v1.2.3）；不设则解析 releases/latest 跳转得到最新正式版
 #   PANDORA_REPO             GitHub 仓库 owner/repo，缺省 shiheishan/pandora（fork 可改）
+#   PANDORA_GET_DOWNLOAD_ONLY=1  只下载、核对、解包，不运行 install.sh；标准输出最后一行是解好的发布目录
+#                            （release.sh / rollback.sh 先备好新旧两版的目录再动服务）
 #   其余 PANDORA_*            原样交给 install.sh（见 install.sh 头注释）
 #   PANDORA_GET_SANDBOX      仅桩测试：/opt/pandora-release 与 /dev/tty 映射到此目录下
 #
@@ -247,6 +249,12 @@ main() {
   DL="$(mktemp -d "$BASE/.dl-$VERSION.XXXXXX")"
   if [ -e "$DEST" ] || [ -L "$DEST" ]; then reuse_existing; else extract_fresh; fi
   hint_old_versions
+  if [ "${PANDORA_GET_DOWNLOAD_ONLY:-}" = 1 ]; then
+    cleanup
+    trap - EXIT
+    printf '%s\n' "$TREE"
+    exit 0
+  fi
   # exec 之后 EXIT trap 不会跑，先 cleanup 再取消 trap；PANDORA_* 随 exec 交给 install.sh，不传参数
   cleanup
   trap - EXIT

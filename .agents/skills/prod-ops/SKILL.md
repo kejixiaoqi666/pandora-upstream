@@ -1,0 +1,98 @@
+---
+name: prod-ops
+description: pandora 生产面板机的观察、发布与回滚：在 orb 里经 SSH 连上面板机（凭据在 Amp 项目 secret），用只读巡检脚本看服务与版本、最近报错、readyz、节点在线、数据库体积与迁移版本、备份（含异地）、磁盘；发版用一键升级脚本（发布前加密备份、发布后观察窗口、不健康自动回滚），出问题一键回滚；发布后盯 30 分钟、定时巡检，异常时报告与回滚的判据。用户说「看看生产」「线上怎么样」「巡检」「发布到生产」「升级面板」「回滚」「线上报错」「节点掉了」「备份成功了吗」时使用。生产上只看不改：改动一律走代码与发布脚本。
+---
+
+# 生产面板机：观察、发布、回滚
+
+原则（用户 2026-11-30 定，仿 Amp 团队）：**不随便改生产，要改就改代码**。agent 用 root 连面板机，但 root 只用来看；
+生产上的变化只来自「代码进 main → CI 绿 → 发 Release → 本 skill 的发布脚本」。
+
+## 红线
+
+- **只看不改。** 日常只跑本目录的 `check.sh`、`journalctl`、`systemctl status`、`ls`、`df`、只读事务里的 `SELECT`。
+  不手改生产上的配置、数据、文件，不重启服务，不 `systemctl start pandora-backup`（备份由升级脚本触发）。
+- **机器上还有别的业务**（Xboard、komari、另一个 PostgreSQL 集群 17-sevenboard 等）：一律不碰，不读它们的配置与库。
+  查日志用 `journalctl -u pandora-serve -u pandora-worker …` 这样点名单元，不翻整机日志。
+- **先问用户**：对生产跑 `deploy.sh upgrade`（每个版本单独问）、要退迁移的回滚、改库里数据（走 data-repair skill）、删任何东西、打标签发版（release skill）。
+  升级失败时脚本自己的自动回滚、以及下面「什么时候自动回滚」列的情况不用问，做完再报。
+- **万一必须手动救火**（脚本救不回来、用户在线并同意）：每条改动命令记进运维记录（Amp artifact「生产运维记录」，在 T-01a22be3-74b7-71e6-9e3e-002f0af62f23 线程里，不进公开仓库；写时间、命令、原因、怎么撤销，不写主机地址与密钥），事后把它补成代码（脚本或修复），走正常发布。
+- **仓库公开**：主机地址、域名、后台前缀、密钥、用户数据不进仓库、提交、PR、artifact，也不贴进回复里的长段日志（贴之前删掉 IP、邮箱、令牌）。
+- 口令只经 stdin 或环境变量；不 `cat` `/etc/pandora/secrets.env`、`deploy.env`，要看有哪些键用 `grep -o '^[A-Z_]*='`。
+
+## 连上
+
+Amp 项目 secret（值不进仓库）：
+
+| 名字 | 是什么 |
+|---|---|
+| `PROD_SSH_HOST` | 面板机地址 |
+| `PROD_ROOT_SSH_KEY` | root 的 SSH 私钥全文（OpenSSH 格式） |
+| `PROD_ROOT_SSH_PASSPHRASE` | 私钥密语（没有就不设） |
+| `PROD_SSH_PORT`、`PROD_SSH_KNOWN_HOSTS` | 可选：端口（缺省 22）、主机公钥行（设了就严格核对） |
+
+```bash
+bash .agents/skills/prod-ops/connect.sh     # 可重复跑；私钥只进本机 ssh-agent，之后 ssh prod '…' 即可
+```
+
+新加或改了 secret 后先 `amp orb restart-processes`，环境变量才更新。连不上就照 connect.sh 的报错说给用户，不自己猜地址。
+
+撤销 agent 的访问：让用户在面板机上从 `/root/.ssh/authorized_keys` 删掉这把公钥那一行，再在 Amp 项目设置里删掉上面几个 secret。
+
+## 看（只读）
+
+```bash
+ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
+```
+
+依次输出：主机、服务与版本（含 NRestarts、两个 readyz、healthcheck 最后一轮、最近一次升级）、最近 1 小时 warn 以上日志按消息计数、
+数据库体积与迁移版本、数据巡检违例、节点（服务器在线数、agent 版本、节点运行状态）、备份（最新一份的时间、封条、异地）、磁盘，
+最后「告警」一节逐条列出要处理的事。展开某条时：
+
+- 报错细节：`ssh prod "grep -h '<msg 或 req_id>' /var/log/pandora/serve.log | tail -n 5"`；排障按 `panel/deploy/RUNBOOK.md` 的章节。
+- 库：`ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -c 'SELECT …'"`。
+  只读事务挡住写，超时挡住慢查询；不 `SELECT *` 带密钥、哈希、密文的列（`*_sealed`、`*_hash`、`*_enc`、`phc`、`token_*`、`credentials_*`）。
+
+## 发布
+
+前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；用户同意把它发到生产。
+
+```bash
+bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序、迁移版本、快照
+bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
+```
+
+`deploy.sh` 把本仓库的 `panel/deploy/upgrade.sh` 与 `get.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/`，以 systemd 临时单元跑（SSH 断了照样跑完），跟着日志到结束。`upgrade.sh` 的顺序：
+
+1. 预检：root、install.sh 的布局、升级前就健康（不健康拒绝，`PANDORA_UPGRADE_FORCE=1` 才硬升）、一把锁。
+2. `get.sh` 只下载并核对发布包（`PANDORA_GET_DOWNLOAD_ONLY=1`），核 SHA256SUMS。
+3. **迁移线**：库里执行过的每个迁移新程序都要认识，新程序的最高号不低于库。对不上就拒绝、什么都不动（多半是生产在跑另一条代码线，交用户定）。
+4. 快照（程序、pdnd-dist、deploy 脚本、release.env、迁移版本）→ `pandora-backup.service` 加密备份（含配置了的异地），备份失败就停、不换程序。
+5. 停服务 → 换程序与 pdnd-dist、更新已有的 deploy 脚本 → `migrate up`（属主角色）→ `bootstrap.sh grants` → 起服务 → 90 秒内两个 readyz 200 → 观察窗口（缺省 180 秒）。
+6. 第 5 步任何一步失败、或观察窗口里服务被重启过、readyz 连续两次不是 200：**自动回滚**到快照（新版程序退迁移到快照时的版本、换回文件、收权限、起服务、再观察），退出码 2。
+
+`upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了要走 `install.sh`，先问用户。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
+
+## 发布后盯 30 分钟
+
+脚本的观察窗口只有几分钟。脚本成功后每 5 分钟跑一次 `check.sh`，共 30 分钟（用 building-schedules 或在本轮里间隔跑），对比发布前那一次。
+
+**什么时候自动回滚**（不用问，回滚后立刻报）：
+
+- 服务被 systemd 重启过（NRestarts 比发布后那一刻增加）或 readyz 不是 200，连续两次检查；
+- 最近 5 分钟 error 级日志比发布前同口径多出 10 倍且超过 50 条，同一条 msg 是新版才出现的；
+- 就绪服务器在线数比发布前少了 20% 以上（节点集体掉线）。
+
+这时跑 `deploy.sh rollback`。快照的迁移版本与当前相同（这个版本没加迁移）时直接回；**要退迁移时停下问用户**（退迁移会丢新列、新表里的数据），
+说明影响，等同意后加 `PANDORA_UPGRADE_CONFIRM_DOWN=1`。
+
+只是 warn 增多、某个功能报错但服务健康：不回滚，报告用户，开修复（代码 → CI → 新版本）。
+
+## 定时巡检
+
+用户要求定时巡检时，用 building-schedules 设一个日程，每次跑 `connect.sh` 与 `check.sh`。「告警」为「无」时只记一行；有告警时报告：
+哪条告警、关键数字、对应 RUNBOOK 章节、建议（修代码 / 要用户决定 / 观察）。同一条告警连续出现不重复长篇报告，只说「仍在」。
+
+## 报告的格式
+
+先结论（健康 / 有 N 条告警 / 已回滚），再列告警与证据（数字、时间、日志消息计数），最后写需要用户决定的事。不贴主机地址、IP、邮箱、令牌。

@@ -3,7 +3,7 @@
 # 现做小型 tar.gz 发布包，包内 deploy/install.sh 为桩。
 # 覆盖：1 latest 跳转 2 指定版本与仓库 3 非法版本号 4 架构/平台/root
 #       5 校验失败 6 同版本复用 7 路径链 8 环境变量透传 9 标准输入
-#       10 旧版本提示 11 参数 12 静态
+#       10 旧版本提示与只下载 11 参数 12 静态
 set -euo pipefail
 
 DEPLOY="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -331,6 +331,15 @@ reset_sb
 mkdir -p "$BASE/v0.0.1" "$BASE/v0.0.2"
 run_file PANDORA_VERSION=v1.0.0 || fail '10b: 两个旧版本应成功'
 grep -q 'rm -rf' "$T/out" && fail '10b: 不应出现 rm -rf'
+
+# 10c. 只下载：不运行安装器，最后一行是解好的发布目录；再跑一次复用
+reset_sb
+run_file PANDORA_VERSION=v1.0.0 PANDORA_GET_DOWNLOAD_ONLY=1 || fail '10c: 只下载应成功'
+[ ! -f "$T/install.log" ] || fail '10c: 只下载不应运行安装器'
+[ "$(tail -n 1 "$T/out")" = "$BASE/v1.0.0/pandora-panel_v1.0.0_linux_amd64" ] || fail "10c: 末行应为发布目录：$(tail -n 1 "$T/out")"
+[ -f "$BASE/v1.0.0/pandora-panel_v1.0.0_linux_amd64/deploy/install.sh" ] || fail '10c: 发布目录应已解好'
+run_file PANDORA_VERSION=v1.0.0 PANDORA_GET_DOWNLOAD_ONLY=1 || fail '10c: 再次只下载应复用成功'
+out_has '复用已解好的' || fail '10c: 第二次应复用'
 
 # 11. 参数
 reset_sb
