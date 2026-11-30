@@ -51,16 +51,23 @@ func (h *fakeDNSHost) CleanUp(ctx context.Context, domain, token, keyAuth string
 	return nil
 }
 
-// registerFakeDNSHost 临时登记名为 faketest 的托管商，测试结束撤销。
+// fakeConstructorError 是假托管商缺凭据时的报错原文，用来验证它不会进错误详情。
+const fakeConstructorError = "RAW-CONSTRUCTOR-TEXT FAKEHOST_TOKEN 没设置"
+
+// registerFakeDNSHost 临时登记名为 faketest 的托管商（凭据变量 FAKEHOST_TOKEN），测试结束撤销。
 func registerFakeDNSHost(t *testing.T, h *fakeDNSHost) {
 	t.Helper()
 	dnsProviders["faketest"] = func() (challenge.Provider, error) {
 		if os.Getenv("FAKEHOST_TOKEN") == "" {
-			return nil, errors.New("FAKEHOST_TOKEN 没设置")
+			return nil, errors.New(fakeConstructorError)
 		}
 		return h, nil
 	}
-	t.Cleanup(func() { delete(dnsProviders, "faketest") })
+	dnsCredentials["faketest"] = [][]string{{"FAKEHOST_TOKEN"}}
+	t.Cleanup(func() {
+		delete(dnsProviders, "faketest")
+		delete(dnsCredentials, "faketest")
+	})
 }
 
 // dnsTestManager 起一个走 DNS-01 的测试管理器：假 DNS 既是 pebble 的权威解析，也是 lego 查传播用的解析器（跳过传播检查，
@@ -115,8 +122,9 @@ func TestManagerIssuesViaDNS01(t *testing.T) {
 
 // 原来的环境变量在申请后要还原成申请前的值，不能被凭据顶掉。
 func TestDNSEnvRestoresPreviousValue(t *testing.T) {
+	registerFakeDNSHost(t, &fakeDNSHost{})
 	t.Setenv("FAKEHOST_TOKEN", "before-value")
-	err := withDNSEnv(map[string]string{"FAKEHOST_TOKEN": "during-value"}, func() error {
+	err := withDNSEnv("faketest", map[string]string{"FAKEHOST_TOKEN": "during-value"}, func() error {
 		if got := os.Getenv("FAKEHOST_TOKEN"); got != "during-value" {
 			t.Fatalf("申请期间 = %q", got)
 		}
@@ -130,17 +138,42 @@ func TestDNSEnvRestoresPreviousValue(t *testing.T) {
 	}
 }
 
-// 不合规的变量名、会改变进程行为的变量名一律拒绝，而且一个都不设。
-func TestDNSEnvRejectsDangerousKeys(t *testing.T) {
-	for _, key := range []string{"PATH", "LD_PRELOAD", "HTTPS_PROXY", "SSL_CERT_FILE", "lowercase", "A B", "1ABC", ""} {
+// 只收所选托管商自己的凭据变量：进程级变量、别家托管商的凭据、<凭据>_FILE、改 lego 行为的变量一律拒绝，
+// 而且一个都不设。
+func TestDNSEnvRejectsEverythingButProviderCredentials(t *testing.T) {
+	registerFakeDNSHost(t, &fakeDNSHost{})
+	for _, key := range []string{
+		"PATH", "LD_PRELOAD", "HTTPS_PROXY", "SSL_CERT_FILE", "GOTRACEBACK", "HOSTALIASES", "NOTIFY_SOCKET",
+		"FAKEHOST_TOKEN_FILE", "CLOUDFLARE_DNS_API_TOKEN", "CLOUDFLARE_BASE_URL", "DO_API_URL",
+		"LEGO_CA_CERTIFICATES", "LEGO_DISABLE_CNAME_SUPPORT", "lowercase", "A B", "1ABC", "",
+	} {
 		called := false
-		err := withDNSEnv(map[string]string{"FAKEHOST_TOKEN": "x", key: "y"}, func() error { called = true; return nil })
+		err := withDNSEnv("faketest", map[string]string{"FAKEHOST_TOKEN": "x", key: "y"}, func() error { called = true; return nil })
 		if err == nil || called {
 			t.Errorf("变量名 %q 应被拒绝 err=%v called=%v", key, err, called)
 		}
 		if _, ok := os.LookupEnv("FAKEHOST_TOKEN"); ok {
 			t.Errorf("变量名 %q 被拒绝时不该设置任何变量", key)
 		}
+	}
+}
+
+// 托管商建不出来时，错误详情不带托管商库的报错原文（它会回显读到的值），只说要哪几套凭据。
+func TestDNSProviderConstructorErrorTextStaysOutOfDetail(t *testing.T) {
+	m, _, zone, _ := dnsTestManager(t)
+	registerFakeDNSHost(t, &fakeDNSHost{zone: zone})
+	const id = "raw.example.com"
+	m.Want([]core.CertWant{{Identifier: id, DNS: &core.DNSChallenge{Provider: "faketest", Env: map[string]string{}}}})
+	m.step(context.Background())
+	st := m.Status(id)
+	if st.ErrorCode != ReasonDNSConfigInvalid {
+		t.Fatalf("原因码 %q 详情 %q", st.ErrorCode, st.ErrorDetail)
+	}
+	if strings.Contains(st.ErrorDetail, "RAW-CONSTRUCTOR-TEXT") {
+		t.Fatalf("错误详情带着托管商库的报错原文：%q", st.ErrorDetail)
+	}
+	if !strings.Contains(st.ErrorDetail, "FAKEHOST_TOKEN") {
+		t.Fatalf("错误详情应说明要哪些凭据变量：%q", st.ErrorDetail)
 	}
 }
 

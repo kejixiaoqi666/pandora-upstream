@@ -1,10 +1,9 @@
 package certs
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -27,7 +26,7 @@ import (
 	"github.com/go-acme/lego/v5/providers/dns/tencentcloud"
 	"github.com/go-acme/lego/v5/providers/dns/vultr"
 
-	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeapi/protocols"
 )
 
 // DNS-01 支持的托管商：每家的凭据环境变量名见 lego 文档（https://go-acme.github.io/lego/dns/<名字>/）。
@@ -68,22 +67,28 @@ func dnsCtor[P challenge.Provider](f func() (P, error)) func() (challenge.Provid
 	}
 }
 
-// dnsEnvKey 是允许的凭据变量名：大写字母开头，大写字母、数字、下划线。
-var dnsEnvKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+// dnsCredentials 是每家托管商的凭据方案（正名 → 几套变量名，齐备其中一套即可），取自 nodeapi/protocols 的描述文件。
+// 面板下发的 dns_env 只能带所选托管商在这里列出的变量名，别的一律不设进进程环境：托管商库（lego）对每个变量都认
+// <名字>_FILE（从本机文件读值），有的还认改 API 地址的变量，放进来等于让面板读节点上的文件。
+var dnsCredentials = protocols.DNSProviders()
 
-// dnsEnvDenied 是不许经凭据字段改写的进程级变量：改它们会改变节点进程自己的行为（动态库、代理、证书信任、路径），
-// 不是 DNS 托管商的凭据。
-func dnsEnvDenied(key string) bool {
-	switch key {
-	case "PATH", "HOME", "USER", "SHELL", "TMPDIR", "TZ", "IFS", "GODEBUG", "GOMAXPROCS", "GOGC", "GOMEMLIMIT":
-		return true
-	}
-	for _, prefix := range []string{"LD_", "DYLD_", "SSL_", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "REQUESTS_", "CURL_", "XDG_"} {
-		if strings.HasPrefix(key, prefix) {
+// dnsEnvAllowed 报告 key 是不是 provider（正名）的凭据变量。
+func dnsEnvAllowed(provider, key string) bool {
+	for _, scheme := range dnsCredentials[provider] {
+		if slices.Contains(scheme, key) {
 			return true
 		}
 	}
 	return false
+}
+
+// dnsCredentialHint 把 provider 的凭据方案写成一句话，给配置无效的错误详情用。
+func dnsCredentialHint(provider string) string {
+	schemes := make([]string, 0, len(dnsCredentials[provider]))
+	for _, scheme := range dnsCredentials[provider] {
+		schemes = append(schemes, strings.Join(scheme, " + "))
+	}
+	return strings.Join(schemes, "，或 ")
 }
 
 // canonicalDNSProvider 把名字规整成正名；不认识返回 ""。
@@ -112,12 +117,12 @@ func DNSProviderNames() []string {
 // 申请本来就只在 Manager 的单个 goroutine 里一件件办，这把锁是兜底。
 var dnsEnvMu sync.Mutex
 
-// withDNSEnv 在 fn 执行期间把 env 设进进程环境，结束后还原（原来没有的删掉）。
-// 键不合规或在黑名单里直接返回错误，一个也不设。
-func withDNSEnv(env map[string]string, fn func() error) error {
+// withDNSEnv 在 fn 执行期间把 env 设进进程环境，结束后还原（原来没有的删掉）。provider 是托管商正名。
+// 有一个键不是这家托管商的凭据变量就返回错误，一个也不设。
+func withDNSEnv(provider string, env map[string]string, fn func() error) error {
 	for key := range env {
-		if !dnsEnvKey.MatchString(key) || dnsEnvDenied(key) {
-			return &issueError{code: ReasonDNSConfigInvalid, err: fmt.Errorf("凭据变量名 %q 不合规", key)}
+		if !dnsEnvAllowed(provider, key) {
+			return &issueError{code: ReasonDNSConfigInvalid, err: fmt.Errorf("%q 不是 %s 的凭据变量（只收：%s）", key, provider, dnsCredentialHint(provider))}
 		}
 	}
 	dnsEnvMu.Lock()
@@ -151,19 +156,13 @@ func restoreDNSEnv(old map[string]savedEnv) {
 	}
 }
 
-// newDNSProvider 按名字和凭据建托管商，调用方必须已在 withDNSEnv 里。
-// 名字不认识、缺凭据都归 ReasonDNSConfigInvalid（改配置才能好，不是临时故障）。
-func newDNSProvider(dns *core.DNSChallenge) (challenge.Provider, error) {
-	if dns == nil {
-		return nil, &issueError{code: ReasonDNSConfigInvalid, err: errors.New("没有 DNS 托管商配置")}
-	}
-	name := canonicalDNSProvider(dns.Provider)
-	if name == "" {
-		return nil, &issueError{code: ReasonDNSConfigInvalid, err: fmt.Errorf("不支持的 DNS 托管商 %q", dns.Provider)}
-	}
+// newDNSProvider 按正名建托管商，调用方必须已在 withDNSEnv 里。建不出来（缺凭据、凭据格式不对）归
+// ReasonDNSConfigInvalid：改配置才能好，不是临时故障。详情不带托管商库的原始报错：那段文本会原样回显它读到的值，
+// 而详情要进日志、随心跳报给面板。
+func newDNSProvider(name string) (challenge.Provider, error) {
 	provider, err := dnsProviders[name]()
 	if err != nil {
-		return nil, &issueError{code: ReasonDNSConfigInvalid, err: fmt.Errorf("%s：%w", name, err)}
+		return nil, &issueError{code: ReasonDNSConfigInvalid, err: fmt.Errorf("%s 的凭据不完整或不被接受（要其中一套：%s）", name, dnsCredentialHint(name))}
 	}
 	return provider, nil
 }
