@@ -6,6 +6,12 @@
 # - golang.org/x 一族互相要求最低版本，单独升一个常常装不上，所以并成一组。
 # - 升级 PR 指向长期开发分支 dev（target-branch），在 dev 上验证通过再随 dev 合进 main。
 # - sagernet/quic-go 停在 0.59.0-sing-box-mod.4，不升（#26、#42 已关）。
+# - 下面两个依赖 dependabot 解析不了（每周的更新任务会因此报错），设为 ignore、人工跟进：
+#   - pdnd 的 github.com/apernet/quic-go：钉在上游 v0.59.0-mod-rename 分支的提交上（伪版本），与
+#     internal/realityquic 这份 fork 一起人工合；上游仓库已改名为 HyNetworks/quic-go，dependabot 按旧路径
+#     解析会报 go_module_path_mismatch。
+#   - panel 的 github.com/hibiken/asynq/x：asynq 仓库里的独立子模块（伪版本），dependabot 把它当成 asynq
+#     主模块的子包去解析，报 dependency_file_not_resolvable。升 asynq 时人工一起升。
 # - 升级 PR 要按 deps-upgrade skill 第 3 节先基线后对比，节点内核依赖等 CI 全绿。
 version: 2
 updates:
@@ -22,6 +28,8 @@ updates:
           - "golang.org/x/*"
     commit-message:
       prefix: "chore(panel-deps)"
+    ignore:
+      - dependency-name: github.com/hibiken/asynq/x
 
   - package-ecosystem: gomod
     directory: /pdnd
@@ -38,6 +46,7 @@ updates:
       prefix: "chore(pdnd-deps)"
     ignore:
       - dependency-name: github.com/sagernet/quic-go
+      - dependency-name: github.com/apernet/quic-go
 
   - package-ecosystem: github-actions
     directory: /
