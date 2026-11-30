@@ -51,7 +51,12 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
   - pdnd：`kernel/`、`core/mieru/` → `pdnd-kernel.md`；`node/`、`panel/`、`main.go` → `pdnd-node-panel.md`；fork 来的 `internal/reality`、`internal/realityquic`、`internal/nativewire/*` → `pdnd-forks.md`。
   - `proto/`、`nodeapi/` → `cross-module-contracts.md`。
   - `panel/**` 与 `pdnd/**` 都带上 `redesign-2026-10-16.md`（后台设计稿还原与套餐改造的跨模块口径）。
-- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，合入前独立审查用 pre-merge-review，发版用 release，修脏数据用 data-repair。
+- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，看生产、发布到生产与回滚用 prod-ops，合入前独立审查用 pre-merge-review，发版用 release，修脏数据用 data-repair。
+
+## 生产环境
+
+- agent 经 SSH 连生产面板机（凭据是 Amp 项目 secret `PROD_SSH_HOST`、`PROD_ROOT_SSH_KEY`、`PROD_ROOT_SSH_PASSPHRASE`），做法在 prod-ops skill：`connect.sh` 连上，`check.sh` 只读巡检，`deploy.sh` 跑 `panel/deploy/upgrade.sh` 升级与回滚。
+- 生产上只看不改（用户 2026-11-30 定）：改动一律走代码 → `main` → Release → 发布脚本，发布后盯着、不健康就回滚。对生产发版、要退迁移的回滚、改数据、删东西先问用户；机器上别的业务一律不碰。手动救火要记运维记录并事后补成代码。
 
 ## 协作
 
