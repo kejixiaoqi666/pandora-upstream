@@ -1,5 +1,5 @@
 -- +goose Up
--- Xboard 补齐「xb-order」块（条目 #32 #33 #34，见 .claude/runs/xboard-parity.md 第 2 节；共用约定一块只许一个迁移，
+-- Xboard 补齐「xb-order」块（Xboard 对照清单的条目 #32 #33 #34；共用约定一块只许一个迁移，
 -- 所以 catalog、promo、order、subscription 四个模块的改动写在同一个文件里，各表属主不变）：
 --   1. catalog：套餐的「流量重置价格」plan_reset_prices（#32）。每个套餐每个币种至多一档；没有行 = 不卖重置。
 --      订单行快照了金额，所以价格直接可改，不随版本冻结。

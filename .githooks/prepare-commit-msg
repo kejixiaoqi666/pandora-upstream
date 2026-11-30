@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# 仓库级 core.hooksPath=.githooks 会盖过全局 hooksPath。全局那边有 prepare-commit-msg 时
+# （Amp 在 orb 里放了一个）转交给它，否则什么也不做。
+set -euo pipefail
+
+global="$(git config --global core.hooksPath || true)"
+global="${global/#\~/$HOME}"
+if [[ -n "$global" && -x "$global/prepare-commit-msg" ]]; then
+  exec "$global/prepare-commit-msg" "$@"
+fi

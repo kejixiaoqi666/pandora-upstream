@@ -39,7 +39,7 @@ type NodeRoster struct {
 type NodeConfigDoc struct {
 	NodeID   uuid.UUID
 	NodeType string
-	// JSON 是配置文档（JSON 对象，键见 .claude/rules/pdnd-node-panel.md 的配置文档一节）
+	// JSON 是配置文档（JSON 对象，键见 .agents/rules/pdnd-node-panel.md 的配置文档一节）
 	JSON []byte
 	// SHA256 是 JSON 的 SHA-256 小写 hex；节点按它判断是否已应用
 	SHA256 string

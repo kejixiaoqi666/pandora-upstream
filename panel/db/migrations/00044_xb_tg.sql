@@ -1,5 +1,5 @@
 -- +goose Up
--- Xboard 补齐「xb-tg」块（条目 #20 #21 #36，见 .claude/runs/xboard-parity.md 第 2 节；共用约定一块只许一个迁移，
+-- Xboard 补齐「xb-tg」块（Xboard 对照清单的条目 #20 #21 #36；共用约定一块只许一个迁移，
 -- 所以 notify 与 support 两个模块的改动写在同一个文件里）：
 --   1. notify：Telegram 工单提醒消息与工单的映射。管理员在管理员群组里回复（reply_to）这条提醒，就按映射找到工单。
 --   2. support：关闭原因加 auto_closed（定时任务 support:auto_close 按后台设置自动关闭「等待用户」太久的工单）。

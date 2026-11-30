@@ -43,7 +43,7 @@ func (l *captureLogger) find(substr string) (string, bool) {
 	return "", false
 }
 
-// 认证失败的日志不落完整 UUID（review-r3 #7，.claude/rules/pdnd-kernel.md「日志里不落
+// 认证失败的日志不落完整 UUID（review-r3 #7，.agents/rules/pdnd-kernel.md「日志里不落
 // 完整用户 IP 与凭据」：用户 UUID 就是口令）。上游写成 "unknown user <uuid>"。
 func TestUnknownUserLogOmitsUUID(t *testing.T) {
 	log := &captureLogger{Logger: logger.NOP()}

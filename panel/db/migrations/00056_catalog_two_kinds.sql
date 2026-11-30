@@ -1,5 +1,5 @@
 -- +goose Up
--- catalog：套餐只分两类（用户 2026-10-16 定，见 .claude/rules/redesign-2026-10-16.md「套餐」）。属 catalog 模块。
+-- catalog：套餐只分两类（用户 2026-10-16 定，见 .agents/rules/redesign-2026-10-16.md「套餐」）。属 catalog 模块。
 --   1. plans.kind：subscription 订阅套餐（按时间算，月 / 季 / 半年 / 年四档价，每周期一份流量）与
 --      one_time 一次性套餐（按流量算，一个价格 + 一份总流量，有效天数可选）。建好后不改类型：
 --      价格经复合外键 (plan_id, plan_kind) 指向 plans (id, kind)，有价格就改不了。一次性套餐不能续费（CHECK）。

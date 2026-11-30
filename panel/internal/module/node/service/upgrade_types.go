@@ -2,7 +2,7 @@ package service
 
 // 节点在线升级（面板侧）的类型与常量：能力名、任务状态、原因码、会话里的升级事实、发布包给出的目标版本、
 // 后台显示用的「能不能升级」与「最近一次任务」。流程在 upgrades.go，发布清单在 pdnd_manifest.go，
-// 会话收发在 session_upgrade.go；两端共用的规格见 .claude/rules/module-node.md「在线升级（面板侧）」。
+// 会话收发在 session_upgrade.go；两端共用的规格见 .agents/rules/module-node.md「在线升级（面板侧）」。
 
 import (
 	"time"

@@ -1,6 +1,6 @@
 // Package testkit 是 repo / service 测试用的 PostgreSQL 与 Redis 夹具，只被 *_test.go 引用。
 //
-// PG 用例从 PANDORA_TEST_DATABASE_URL 取库，为空就跳过（跳过不等于通过，本机起 PG 见 verify skill「本机 PG」）。
+// PG 用例从 PANDORA_TEST_DATABASE_URL 取库，为空就跳过（跳过不等于通过；起库真跑见 verify skill「连库的测试」）。
 // 每个测试进程（一个包）用自己的库：第一次调用 DB 时从模板库复制一份，所以各包可以并行跑（go test -p N）。
 // 模板按迁移文件内容的摘要命名，第一个用到它的进程在咨询锁下建好并迁移，之后的进程直接复制。
 // DSN 指的那个库只当维护库用（建库、删库、咨询锁），迁移往返测试（db/migrations）与 tx 包的测试直接用它。

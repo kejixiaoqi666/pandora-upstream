@@ -10,11 +10,11 @@ import (
 	"testing"
 )
 
-// 与根 CLAUDE.md「单文件 ≤800 行」同一个数，按 wc -l 的口径数换行符。
+// 与根 AGENTS.md「单文件 ≤800 行」同一个数，按 wc -l 的口径数换行符。
 const maxGoFileLines = 800
 
 // 整个目录豁免：fork 来的第三方代码保持上游的文件划分，拆了就难再合上游。
-// 目录不存在了（fork 被删或改名）本测试即红，要求同步这张表与根 CLAUDE.md。
+// 目录不存在了（fork 被删或改名）本测试即红，要求同步这张表与根 AGENTS.md。
 var lineLimitExemptDirs = map[string]string{
 	"internal/reality":     "fork 自 XTLS/REALITY（基于 Go crypto/tls）",
 	"internal/realityquic": "fork 自 apernet/quic-go",
@@ -23,7 +23,7 @@ var lineLimitExemptDirs = map[string]string{
 func TestGoFilesStayWithinLineLimit(t *testing.T) {
 	for dir, why := range lineLimitExemptDirs {
 		if info, err := os.Stat(filepath.FromSlash(dir)); err != nil || !info.IsDir() {
-			t.Errorf("exempt directory %s (%s) no longer exists: remove it from lineLimitExemptDirs and from the 800-line exemptions in the root CLAUDE.md", dir, why)
+			t.Errorf("exempt directory %s (%s) no longer exists: remove it from lineLimitExemptDirs and from the 800-line exemptions in the root AGENTS.md", dir, why)
 		}
 	}
 	files := 0

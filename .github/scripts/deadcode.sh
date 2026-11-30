@@ -4,7 +4,7 @@
 #
 # 用法：bash .github/scripts/deadcode.sh <module 目录> <入口包...>
 #   如：bash .github/scripts/deadcode.sh panel ./cmd/pandora ./tools/...
-# 本机要与 CI 同口径时加 GOTOOLCHAIN=go<go.mod 的版本>。
+# Go 要用 go.mod 的版本才与 CI 同口径（orb 里 .agents/setup 装的就是它）。
 #
 # 误报写进 <module 目录>/.deadcode-ignore：每行一个 ERE，匹配 deadcode 的输出行
 # （<文件>:<行>:<列>: unreachable func: <名字>），# 开头是注释，每条上面写理由；行号会变，模式里不写行号。

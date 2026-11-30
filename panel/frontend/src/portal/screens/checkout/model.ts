@@ -7,7 +7,7 @@ import { expectation, type BalanceSplit, type Quote, type QuoteRequest, type Quo
 import { isLive, type Subscription } from '../common/subscriptions'
 
 // ---------------------------------------------------------------------------
-// 确认页的地址（.claude/rules/screens-portal.md 约定地址）：
+// 确认页的地址（.agents/rules/screens-portal.md 约定地址）：
 //   ?renew=<一份>[&from=plans]              续费（过期 30 天内的是「恢复使用」）
 //   ?change=<一份>&plan=<套餐>              把这一份换成 X
 //   ?stack=<一份>                           一次性同款叠加到那一份

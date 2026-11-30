@@ -34,7 +34,7 @@ linters:
     # 社区通用预设：不强制检查写终端、Close、Unsetenv 一类的错误
     presets:
       - std-error-handling
-    # fork 来的第三方代码保持上游原样，便于对照、合上游（.claude/rules/pdnd-forks.md）
+    # fork 来的第三方代码保持上游原样，便于对照、合上游（.agents/rules/pdnd-forks.md）
     paths:
       - internal/reality
       - internal/realityquic

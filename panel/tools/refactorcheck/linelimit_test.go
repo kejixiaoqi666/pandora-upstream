@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// 与根 CLAUDE.md「单文件 ≤800 行」同一个数，按 wc -l 的口径数换行符。
+// 与根 AGENTS.md「单文件 ≤800 行」同一个数，按 wc -l 的口径数换行符。
 const maxGoFileLines = 800
 
 // 逐个登记的豁免（当前没有）。文件拆到 800 行以内或被删掉时，本测试会要求把它
@@ -61,7 +61,7 @@ func TestGoFilesStayWithinLineLimit(t *testing.T) {
 	}
 	sort.Strings(over)
 	for _, rel := range over {
-		t.Errorf("%s has %d lines, over the %d-line limit: split it by topic and prove the pure move with panel/tools/refactorcheck (see the 800-line section of the root CLAUDE.md)", rel, seen[rel], maxGoFileLines)
+		t.Errorf("%s has %d lines, over the %d-line limit: split it by topic and prove the pure move with panel/tools/refactorcheck (see the 800-line section of the root AGENTS.md)", rel, seen[rel], maxGoFileLines)
 	}
 	for rel, why := range lineLimitExemptFiles {
 		lines, ok := seen[rel]

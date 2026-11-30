@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import type { MockContext, MockResult, MockRoute } from '../types.ts'
 
 // 溯源总览（identity/service/trace.go）的假后端：每次读时由 security.ts 传进来的审计行与订阅拉取日志现算，
-// 口径照 trace.go / trace_merge.go 与 audit、subscription 两路的 trace_reads.go；与 Go 的不同处写在 .claude/rules/frontend-mock.md。
+// 口径照 trace.go / trace_merge.go 与 audit、subscription 两路的 trace_reads.go；与 Go 的不同处写在 .agents/rules/frontend-mock.md。
 
 export interface TraceAuditEvent {
   occurred_at: string

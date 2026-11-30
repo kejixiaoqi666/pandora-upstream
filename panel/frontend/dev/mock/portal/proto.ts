@@ -3,7 +3,7 @@ import { makeSub, type PortalState, type SubFixture } from './fixtures.ts'
 import type { ProtoScenario } from './scenario.ts'
 
 // ---------------------------------------------------------------------------
-// 购买流程原型（.claude/purchase-proto/index.html）的场景，数据照原型 SCENARIOS：
+// 购买流程原型（定稿后没有入库）的场景，数据照原型 SCENARIOS：
 // 原型的「今天」固定 10 月 7 日，这里换成相对今天的天数（10/19 = 12 天后，10/4 = 3 天前）。
 // 每份一期 30 天、按月价付费；已用流量按 GB 给。给新手做首次点击测试，任务见原型各场景的 hint。
 //   proto-s1   一份标准版，流量只剩 8G

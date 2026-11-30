@@ -1,5 +1,5 @@
 -- +goose Up
--- order：套餐只分订阅与一次性两类（用户 2026-10-16 定，见 .claude/rules/redesign-2026-10-16.md「套餐」）。属 order 模块。
+-- order：套餐只分订阅与一次性两类（用户 2026-10-16 定，见 .agents/rules/redesign-2026-10-16.md「套餐」）。属 order 模块。
 --   1. 去掉流量包：订单种类删 addon，订单行删 traffic_pack_id 与只为流量包存在的 snapshot_traffic_bytes，
 --      订单行形状只剩「买套餐（有价格档）」与「流量重置（没有价格档）」两种。
 --   2. 新增订单种类 stack：已有一次性套餐的用户再买同一个，选「叠加到这一份」（总流量加上、天数顺延）。

@@ -3,7 +3,7 @@ import { GROUPS } from './users.ts'
 
 // ---------------------------------------------------------------------------
 // 订阅域名分组（GET/PUT /v1/subscription-domains），形状、错误码与文案照
-// panel/internal/module/subscription 的 Go 实现写（见 .claude/briefs/sd-spec.md）。
+// panel/internal/module/subscription 的 Go 实现写。
 // 整份替换：PUT 通过校验后重建全部组，新组 id 重新生成。
 // ---------------------------------------------------------------------------
 

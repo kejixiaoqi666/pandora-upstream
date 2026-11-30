@@ -7,8 +7,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// 本文件由主 Agent 定稿：identity 对外的类型，以及 identity 需要、由别的模块实现的接口（app 装配时注入）。
-// 改这里要同时改实现方（auth、notify），先和主 Agent 对齐。
+// identity 对外的类型，以及 identity 需要、由别的模块实现的接口（app 装配时注入）。
+// 改这里要同时改实现方（auth、notify）。
 
 // User 是 identity 对其他模块暴露的用户视图。
 type User struct {

@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Amp orb 的环境准备：新 orb 起来前由 Amp 在仓库根执行，结果存进项目快照
+# （https://ampcode.com/docs/orbs/customizing）。可重复执行：每一步先看装没装。
+# 不在这里起长驻进程：数据基座用时再 make up，前端假后端由 .amp/services.yaml 管。
+# 这里装的版本改了，等提交进默认分支后新 orb 才用上。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+arch=$(dpkg --print-architecture) # amd64 | arm64
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# 1. Go：装 go.mod 的 go 指令那个精确版本（四个 module 的 go 指令一致），与 CI 的 go-version-file 同口径，
+#    所以 orb 里的 go 命令不用再加 GOTOOLCHAIN。升 Go 只改 go.mod，这里跟着走。
+go_want=$(awk '$1 == "go" {print $2; exit}' panel/go.mod)
+if [ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null || true)" != "go$go_want" ]; then
+  file="go$go_want.linux-$arch.tar.gz"
+  sum=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' |
+    jq -r --arg f "$file" '.[].files[] | select(.filename == $f) | .sha256')
+  [ -n "$sum" ] || { echo "setup: go.dev 上没有 $file" >&2; exit 1; }
+  curl -fsSL "https://go.dev/dl/$file" -o "$tmp/$file"
+  echo "$sum  $tmp/$file" | sha256sum -c --quiet -
+  sudo rm -rf /usr/local/go
+  sudo tar -C /usr/local -xzf "$tmp/$file"
+fi
+sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
+
+# 2. gitleaks：提交前闸门 .githooks/pre-commit 要它；版本与摘要和 .github/workflows/gitleaks.yml 成对改
+gitleaks_want=8.30.1
+case "$arch" in
+  amd64) gl_arch=x64 gl_sum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
+  arm64) gl_arch=arm64 gl_sum=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080 ;;
+  *) echo "setup: 不认识的架构 $arch" >&2; exit 1 ;;
+esac
+if [ "$(gitleaks version 2>/dev/null || true)" != "$gitleaks_want" ]; then
+  file="gitleaks_${gitleaks_want}_linux_${gl_arch}.tar.gz"
+  curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v$gitleaks_want/$file" -o "$tmp/$file"
+  echo "$gl_sum  $tmp/$file" | sha256sum -c --quiet -
+  tar -C "$tmp" -xzf "$tmp/$file" gitleaks
+  sudo install -m 0755 "$tmp/gitleaks" /usr/local/bin/gitleaks
+fi
+
+# 3. 提交前闸门：仓库级 hooksPath 指到 .githooks（盖过 Amp 的全局 hooksPath，
+#    Amp 自己的 prepare-commit-msg 由 .githooks/prepare-commit-msg 转交）
+git config core.hooksPath .githooks
+
+# 4. Docker：开发数据基座（panel/dev/docker-compose.yml）与要 Docker 的部署测试用。
+#    orb 自带 Docker Engine，但守护进程不常驻、没有 compose 插件、当前用户不在 docker 组
+if ! sudo docker compose version >/dev/null 2>&1; then
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-compose-plugin
+fi
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$(id -un)"
+
+# 5. 开发环境变量 panel/dev/.env（被 git 忽略）：只有本机数据基座用的随机值，不是任何部署的密钥
+if [ ! -f panel/dev/.env ]; then
+  owner=$(openssl rand -hex 24)
+  redis=$(openssl rand -hex 24)
+  (umask 077 && sed \
+    -e "s|^POSTGRES_SUPER_PASSWORD=.*|POSTGRES_SUPER_PASSWORD=$(openssl rand -hex 24)|" \
+    -e "s|^PANDORA_OWNER_PASSWORD=.*|PANDORA_OWNER_PASSWORD=$owner|" \
+    -e "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=$redis|" \
+    -e "s|pandora_owner:CHANGE_ME@|pandora_owner:$owner@|" \
+    -e "s|redis://:CHANGE_ME@|redis://:$redis@|" \
+    -e "s|^PANDORA_SECRETS_MASTER_KEY=.*|PANDORA_SECRETS_MASTER_KEY=$(openssl rand -base64 32)|" \
+    -e "s|^PANDORA_AUTH_PUBLIC_JWT_SECRET=.*|PANDORA_AUTH_PUBLIC_JWT_SECRET=$(openssl rand -hex 32)|" \
+    -e "s|^PANDORA_AUTH_ADMIN_JWT_SECRET=.*|PANDORA_AUTH_ADMIN_JWT_SECRET=$(openssl rand -hex 32)|" \
+    panel/dev/.env.example >"$tmp/dev.env")
+  if grep -v '^#' "$tmp/dev.env" | grep -q CHANGE_ME; then
+    echo "setup: panel/dev/.env.example 加了新的 CHANGE_ME 项，这里要跟着补" >&2
+    exit 1
+  fi
+  mv "$tmp/dev.env" panel/dev/.env
+fi
+
+# 6. Go 依赖：先拉进模块缓存，之后的 build / test 不用再等下载
+(cd panel && go mod download)
+(cd pdnd && go mod download)
+
+# 7. 前端依赖：@hugeicons-pro 走私有源 npm.collectui.pro，令牌是 Amp 项目 secret HUGEICONS_NPM_TOKEN
+#    （与 CI 的仓库密钥同名）。~/.npmrc 里只写变量引用，令牌本身不落盘，npm 读配置时从环境里取
+npmrc="$HOME/.npmrc"
+# shellcheck disable=SC2016 # 要的就是字面的 ${HUGEICONS_NPM_TOKEN}，由 npm 展开
+for line in '@hugeicons-pro:registry=https://npm.collectui.pro/' '//npm.collectui.pro/:_authToken=${HUGEICONS_NPM_TOKEN}'; do
+  grep -qxF "$line" "$npmrc" 2>/dev/null || printf '%s\n' "$line" >>"$npmrc"
+done
+# knip（npm run lint 的后一半）的解析器一次保留约 6 GB 虚拟内存，实际只用一小部分；4 GB 的 orb 在缺省的
+# 启发式 overcommit 下会拒绝这次分配（Array buffer allocation failed）。放开 overcommit，CI 的 runner 内存大，不受影响
+echo 'vm.overcommit_memory = 1' | sudo tee /etc/sysctl.d/60-pandora-overcommit.conf >/dev/null
+sudo sysctl -q -w vm.overcommit_memory=1
+if [ -n "${HUGEICONS_NPM_TOKEN:-}" ]; then
+  (cd panel/frontend && npm ci --no-audit --no-fund)
+else
+  echo "setup: 没有 HUGEICONS_NPM_TOKEN（Amp 项目 secret），跳过 panel/frontend 的 npm ci；前端检查以 CI 为准" >&2
+fi

@@ -1,0 +1,87 @@
+# Pandora Panel
+
+Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd/`）。项目全貌与部署看 `README.md`，设计依据看 `docs/architecture.md`。
+
+- 面板前端在 `panel/frontend`（React + TypeScript + Vite），构建产物嵌入 `panel/web`，由面板在根 `/` 下发。
+- 项目代码是根本，这份说明、`.agents/rules/` 与 skill 都为做成项目服务：说明和代码对不上时以代码为准，并当场把说明改对。
+
+## 技术栈
+
+- Web 框架 gin；数据库访问 GORM + PostgreSQL 18；缓存、限流、会话用 Redis（go-redis）；队列与定时任务 asynq；配置 viper；日志 zap + lumberjack。
+- 鉴权：JWT（短期访问令牌）+ Redis 里的会话（可吊销）。
+- 节点端 ↔ 面板：gRPC 双向流 + protobuf，mTLS 做加密与认证。
+- 钱：decimal（Go 用 shopspring/decimal，库里 NUMERIC），不用浮点。
+- 迁移：goose 版本化 SQL，每个都有 Down。
+- 每个请求带 req_id（`X-Request-ID`，没有就生成），写进日志、错误响应、gRPC 元数据和队列任务。
+- 每个接口单独定义请求与响应 DTO，不把数据库模型直接序列化出去。
+
+## 取舍原则
+
+- 先看需求，再找现成方案：成熟的第三方库或标准做法能解决的，不自己写。不为理论上的性能优势引入自研协议、自研格式或额外的复杂度。
+- 方案看四件事：可维护性、安全、用户体验、性能。可维护性和安全不为性能让步。新代码照样防明显退化（N+1、全表扫描、无界并发、每请求多余的往返）；性能优化要有测出来的瓶颈，带同机改前改后的数字（闸门脚本在 `panel/tests/perf/gate/` 与 `pdnd/tests/perf/gate/`，要一台专用测试机，用法见各自的 README），有退化不合。
+- 安全不让步：认证、权限、钱、密钥相关的做法不能比现在弱。
+- 改动量不是取舍理由；也不为「以后可能用到」提前做抽象或通用化。
+- 换掉一种做法就删掉旧的，不留长期双轨。
+
+## 架构规矩（新代码必须满足）
+
+1. **分层**：handler 只做参数绑定与校验、调 service、写响应；service 放业务规则和事务边界；repository 是唯一使用 GORM 的地方。handler、中间件不碰数据库。
+2. **模块边界**：每张表只有一个属主模块；别的模块要数据，调属主模块的 service，不直接读写别人的表；模块之间不循环依赖。面板是一个进程（serve / worker / migrate 等子命令），不为了「看起来模块化」拆进程、拆包。
+3. **迁移与 DDL**：迁移是 goose 版本化 SQL，每个都有 Down，确实不可逆的写明原因；不用 GORM AutoMigrate。CI 跑 up → down → up。会锁大表、失败代价高的 DDL 写清预检、超时和失败后怎么回滚。
+4. **数据约束进数据库**：NOT NULL、CHECK、UNIQUE、外键能加就加；钱和余额的变动走只追加的账本。
+5. **回归普通**：错误、响应、日志、配置、鉴权各只有一套统一做法；用社区里最常见的写法，不发明新机制。
+6. **不留死代码**：没有调用方的代码、只剩测试在用的函数、被替换的旧做法，当场删掉，不注释掉、不留着备用。守卫：golangci 的 unused、`.github/scripts/deadcode.sh`（panel、pdnd，忽略表 `<module>/.deadcode-ignore`）、前端 knip（`npm run lint`）。
+
+分层和模块边界用 golangci-lint 的规则（如 depguard）钉住，不写自研的源码扫描测试。
+
+## 交互
+
+- 交互用中文，代码注释用中文。
+- 某一步不需要用户参与时，就继续往下做，把进度说明和下一步操作放在同一条消息里。只有两种情况停下来问：没有用户就无法继续时；或者要做破坏性操作之前，包括删除数据、强制推送（force-push），以及修改本仓库以外的任何东西。
+- 工程取舍按上面的原则自己定并说明理由；产品规则交用户定。
+
+## 在哪里找约定
+
+- 子项目的通用约定在子目录的 `AGENTS.md`：`panel/AGENTS.md`（分层、事务、错误、日志、钱）、`panel/frontend/AGENTS.md`（CSP、相对路径、依赖）、`pdnd/AGENTS.md`（构建边界、能力矩阵）。
+- 各模块、页面、迁移、部署脚本的约定在 `.agents/rules/`，文件头的 `globs:` 写着管哪些路径，读到匹配的文件时自动加载：@.agents/rules/*.md
+- 用 shell（`cat`、`rg`、`git diff`）读代码不一定触发加载。要改或审某个目录前，按下面的对照先读对应的规则文件；给子代理或别的线程写任务说明时，把规则文件的路径写进去。改了代码，同步改写对应的规则。
+  - `panel/internal/module/<名>/` → `module-<名>.md`。合在一份里的：order、ledger、commission、promo 在 `module-order.md`；identity、auth 在 `module-identity.md`；content、plugin 在 `module-content-plugin.md`；report、audit 在 `module-report-audit.md`。另有 `module-node-protocol.md`（`node/protocol/`）、`subscription-render.md`（`subscription/render/` 与 pdnd 的 gRPC 帧、Host 比较）。
+  - 面板其余：handler、`httpx`、`ratelimit`、`route` → `panel-http.md`；repo → `sql-performance.md`；`db/migrations/` → `panel-migrations.md` 与 `sql-performance.md`；`*_pg_test.go`、`testkit` → `panel-pg-tests.md`；`cmd/`、`internal/app/`、`config`、`jobs` → `panel-app.md`；`dbbackup` → `pkg-dbbackup.md`；`tests/` → `panel-e2e.md`；`deploy/` → `deploy-scripts.md`；`web/` → `panel-web.md`；`tools/refactorcheck/` → `tools-refactorcheck.md`。
+  - 前端 `panel/frontend/`：`src/core`、`src/shell` → `frontend-core.md`；`src/admin`、`src/portal` 的顶层文件 → `frontend-shells.md`；`src/ui`、`src/styles`、`src/showcase` → `frontend-ui-styles.md`；`src/portal/` → `portal-kit.md`；后台页面 `src/admin/screens/<区>/` → `screens-admin.md` 加 `screens-admin-<区>.md`（nodes 还有 `screens-admin-nodes-routing.md`）；门户页面 `src/portal/screens/` → `screens-portal.md` 加 `screens-portal-{subs,payment,account,support}.md`；`dev/` 与假后端测试 → `frontend-mock.md`；`tests/smoke/` → `frontend-smoke.md`；`tests/browser/` → `frontend-browser-e2e.md`。
+  - pdnd：`kernel/`、`core/mieru/` → `pdnd-kernel.md`；`node/`、`panel/`、`main.go` → `pdnd-node-panel.md`；fork 来的 `internal/reality`、`internal/realityquic`、`internal/nativewire/*` → `pdnd-forks.md`。
+  - `proto/`、`nodeapi/` → `cross-module-contracts.md`。
+  - `panel/**` 与 `pdnd/**` 都带上 `redesign-2026-10-16.md`（后台设计稿还原与套餐改造的跨模块口径）。
+- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，合入前独立审查用 pre-merge-review，发版用 release，修脏数据用 data-repair。
+
+## 协作
+
+- 先调查再拆：先读代码，定好接口、数据结构、迁移号、要改的文件，再动手或分给子代理、别的线程；这些不留给接手的一方定。
+- 并行时同一个文件只归一路。共享文件（公共类型、路由表、proto、迁移）先单独做完再分。
+- 收回别人的改动后自己读 diff、跑 build 与测试，不只信转述。
+- 认证、权限、钱、迁移、节点通道的改动，合入前走 pre-merge-review skill，由没参与实现的一方只读审查。
+
+## 仓库约定
+
+- 分支：日常开发在 `dev`，验证通过再合进 `main`；`main` 是最终版本，发版只在 `main` 上打标签。
+- 任务做完并通过本地检查后提交、推 `dev`，等到 CI 结论才算完成（verify skill）。推 `main`、打标签、发 Release 都先问用户（release skill）。
+- panel 与 pdnd 是两个独立的 Go module：面板是 `github.com/aegispanel/aegis`，pdnd 沿用旧名 `github.com/aegispanel/nodeagent`。
+- 全仓库用 LF，只有 `*.ps1` 用 CRLF（`.gitattributes`）。
+- 只删注释、不改行为的全仓批量提交，登记在 `.git-blame-ignore-revs`。
+- 单个 .go 文件不超过 800 行（含测试）。豁免只有 fork 来的 `pdnd/internal/reality/**`、`pdnd/internal/realityquic/**`（保持上游的文件划分以便合上游）。守卫是 panel 的 `tools/refactorcheck/linelimit_test.go` 与 pdnd 的 `linelimit_test.go`；超限按主题拆分，不加豁免，改豁免表要用户授权。
+
+## 红线：仓库公开
+
+- 仓库只放产品，不写入任何具体部署的值：服务器 IP、域名、后台路径前缀、密钥、从生产导出的数据。提交说明、PR、issue 同样不写。
+- 测试夹具只用虚构数据，模板只含占位符。
+- 闸门有两道，规则都是 `.gitleaks.toml`：提交前 `.githooks/pre-commit` 用 gitleaks 扫暂存区（没装 gitleaks 也拒绝提交）；CI 的 `gitleaks.yml` 扫全部历史。
+- gitleaks 命中必须停下处理，不绕过钩子。扫描不与提交、推送串在同一条命令里。
+- 口令只经 stdin 或 0600 文件传，不出现在命令行参数、输出和记录里。
+
+## 开发环境（Amp orb）
+
+- 环境由 `.agents/setup` 准备：按 `panel/go.mod` 的 go 指令装同版本的 Go（与 CI 同口径，不用加 `GOTOOLCHAIN`）、gitleaks、`core.hooksPath=.githooks`、docker compose 插件、`panel/dev/.env`、Go 模块缓存。缺工具时先重跑它；要加工具就改它并提交。
+- 数据基座是 `panel/dev/docker-compose.yml`（PostgreSQL 18 与 Redis 8，只绑 `127.0.0.1:5433` / `6380`），变量在 `panel/dev/.env`（被 git 忽略）。用时在 `panel/` 下 `make up`，用完 `make down`；怎么跑 PG 用例与迁移往返见 verify skill。
+- 前端依赖里的 `@hugeicons-pro` 走私有源，令牌是 Amp 项目 secret `HUGEICONS_NPM_TOKEN`。没有它 `npm ci` 会失败，前端的 lint、typecheck、vitest、构建只能以 CI 为准。
+- 前端假后端（不要数据库）由 `.amp/services.yaml` 声明：`amp orb services ensure` 起门户与后台两个，给出可分享的地址。页面验证用 orb 自带的 `agent-browser`。
+- `go build` / `go test` / `go vet` 不与 `npm ci` 并发：`node_modules` 里的 flatted 带 Go 包，并发时 go 假失败。
+- CI 只以 GitHub Actions 为准。orb 里跑不了的（要 root 的真 nginx 部署测试、全量 `-race`、真机客户端互通）交给 CI，在结论里写明哪些是 CI 验的。

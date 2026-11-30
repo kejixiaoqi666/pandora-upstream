@@ -23,42 +23,20 @@
 *.tgz
 
 # 凭据。这几条是硬性的：
-# .env 装着主密钥和数据库口令，私钥不言自明，
-# .ai-company 是历史工作区目录（旧 Windows 环境），忽略以防误入
+# .env 装着主密钥和数据库口令，私钥不言自明
 .env
 .env.local
 *.key
 *.pem
 id_rsa*
 id_ed25519*
-.ai-company/
 
 # 编辑器与系统
 .DS_Store
 .idea/
 .vscode/
 
-# Claude Code 的本地会话与配置目录。里面是每次对话的完整记录，
-# 十几 MB 起，而且带着这台机器的本地路径——既不属于源码，
-# 也不该在别人 clone 下来时出现。只有项目规则 rules/ 与 skills 入口入库。
-# skills 是指向 .agents/skills 的链接（~/ai/skills/bin/skills 的项目布局），
-# 不带结尾斜杠才能匹配到链接本身。
-/.claude/*
-!/.claude/rules/
-!/.claude/skills
-!/.claude/settings.json
-
-# 共享 skill 是 skills link 建的链接，指向维护者本机 ~/ai/skills/repos 的原件，
-# 别人 clone 下来是坏链接，不入库。新 link 一个共享 skill 就在这里加一行。
-/.agents/skills/composer-dispatch
-/.agents/skills/skill-creator
-
-# 本地运维目录（按需创建，目前不存在）：一次性运维脚本、安装验证日志、
-# gitleaks 私有规则。会放服务器 IP、源站 IP、后台隐藏前缀、监控域名，
-# 仓库是公开的，这些永远只留在本机
-/ops-local/
+# Amp：orb 里按线程生成的 portal 清单，以及草稿、截图等线程产物（.amp/services.yaml 入库）
+/.amp/portals/
+/.amp/in/
 __pycache__/
-
-# >>> magpie: library skills placed here (magpie adds and removes these lines) >>>
-/.mcp.json
-# <<< magpie <<<

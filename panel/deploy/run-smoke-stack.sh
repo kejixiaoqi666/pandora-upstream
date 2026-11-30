@@ -2,7 +2,7 @@
 # 起一套只活一次的真实面板（单二进制 pandora），给前端冒烟与 Playwright 用。
 #
 # 不复用 dev/docker-compose.yml：冒烟要「每次从空库起、跑完就扔、配置现场生成」，只活在 runner 上。
-# 仓库公开，不能出现任何真实部署的值（见根 CLAUDE.md「红线：仓库公开」）。
+# 仓库公开，不能出现任何真实部署的值（见根 AGENTS.md「红线：仓库公开」）。
 #
 # 用法：
 #   run-smoke-stack.sh up   <panel 源码目录> <状态目录>

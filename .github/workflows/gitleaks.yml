@@ -1,0 +1,51 @@
+name: Gitleaks
+
+# 仓库公开的红线闸门：用 .gitleaks.toml（内置密钥格式 + 本项目专属格式）扫全部历史。
+# 提交前的 .githooks/pre-commit 只扫暂存区，而且只在装了钩子的环境里生效；这里对每次推送与 PR 兜底。
+# 不设路径过滤：密钥可能出现在任何文件里，文档也算。全历史扫一遍只要几秒。
+on:
+  workflow_dispatch:
+  push:
+    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
+    branches-ignore: ["dependabot/**"]
+  pull_request:
+
+# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gitleaks:
+    name: Scan full history for secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 扫全部历史，不是只扫最新提交
+          fetch-depth: 0
+      - name: Install gitleaks
+        # 版本与摘要和 .agents/setup 成对改。摘要取自 GitHub release 公布的 checksums 文件
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          file="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/${file}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${file}"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/${file}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/gitleaks"
+          tar -C "${RUNNER_TEMP}/gitleaks" -xzf "${RUNNER_TEMP}/${file}" gitleaks
+          echo "${RUNNER_TEMP}/gitleaks" >> "${GITHUB_PATH}"
+      - name: Scan
+        # --redact：命中的值不进日志（日志公开）
+        run: gitleaks git --redact --no-banner --config .gitleaks.toml .

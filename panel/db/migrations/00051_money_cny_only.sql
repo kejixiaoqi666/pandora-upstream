@@ -1,5 +1,5 @@
 -- +goose Up
--- 去掉「币种」这一维：整个系统只有人民币（用户 2026-10-16 定，见 .claude/rules/redesign-2026-10-16.md「钱」）。
+-- 去掉「币种」这一维：整个系统只有人民币（用户 2026-10-16 定，见 .agents/rules/redesign-2026-10-16.md「钱」）。
 -- 删掉所有表的 currency 列（及 subscriptions.snapshot_currency、gift_card_redemptions.refund_currency、
 -- payment_providers.currencies），金额一律按人民币（元）理解。还没有生产部署（用户 10-09 确认），不留兼容、不迁移数据。
 --

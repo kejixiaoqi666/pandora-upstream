@@ -2,12 +2,16 @@ SHELL := /bin/bash
 GO ?= go
 DEPLOY := deploy
 BIN := bin
-# 本机开发环境：变量取自 dev/.env（从 dev/.env.example 复制后填）。数据基座、pandora、psql.sh 读同一份
+# 开发环境：变量取自 dev/.env（从 dev/.env.example 复制后填；Amp orb 里 .agents/setup 已生成）。数据基座、pandora、psql.sh 读同一份
 DEV_ENV := dev/.env
 DEV_COMPOSE := docker compose -f dev/docker-compose.yml --env-file $(DEV_ENV)
 # 先把 dev/.env 导进环境再跑 pandora（viper 按 PANDORA_ 前缀读）
 PANDORA := set -a && . ./$(DEV_ENV) && set +a && $(GO) run ./cmd/pandora
 PSQL := PANDORA_DEPLOY_ENV=$(DEV_ENV) $(DEPLOY)/psql.sh
+# 连库的测试（*_pg_test.go）的维护库：数据基座里单独一个库，testkit 从它为每个测试进程复制出自己的库。
+# 以超级用户连（要建库、删库）；TZ=UTC 与 CI 一致，有用例按本地时区算「一个月后」
+TEST_DB := pandora_test
+PKG ?= ./...
 
 # CGO 关闭：产出静态二进制，发布包分发不必带 glibc
 export CGO_ENABLED := 0
@@ -38,6 +42,15 @@ vet: ## 静态检查
 .PHONY: test
 test: ## 运行 Go 单元测试
 	CGO_ENABLED=1 $(GO) test -race -count=1 ./...
+
+.PHONY: test-pg
+test-pg: ## 在开发数据基座上跑连库的测试（先 make up）：make test-pg PKG=./internal/module/order/...
+	@$(DEV_COMPOSE) exec -T postgres sh -c 'export PGPASSWORD="$$POSTGRES_PASSWORD"; \
+	  psql -h 127.0.0.1 -U postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '"'"'$(TEST_DB)'"'"'" | grep -q 1 || \
+	  createdb -h 127.0.0.1 -U postgres $(TEST_DB)'
+	@set -a && . ./$(DEV_ENV) && set +a && \
+	  PANDORA_TEST_DATABASE_URL="postgres://postgres:$$POSTGRES_SUPER_PASSWORD@127.0.0.1:$$POSTGRES_PORT/$(TEST_DB)?sslmode=disable" TZ=UTC \
+	  $(GO) test -p 4 -count=1 $(PKG)
 
 .PHONY: migrate
 migrate: ## 迁移开发库到最新

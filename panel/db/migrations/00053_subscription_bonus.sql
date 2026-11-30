@@ -1,5 +1,5 @@
 -- +goose Up
--- subscription：去掉流量包，送的流量改为「当期有效」（用户 2026-10-16 定，见 .claude/rules/redesign-2026-10-16.md「套餐」）。
+-- subscription：去掉流量包，送的流量改为「当期有效」（用户 2026-10-16 定，见 .agents/rules/redesign-2026-10-16.md「套餐」）。
 -- 属 subscription 模块。
 --   1. 删 traffic_pack_grants（流量包余额，含「未分配」）与 traffic_pack_transfers（改挂流水）。
 --   2. quota_balances 加 bonus_value：本期额外送的量（礼品卡、后台「加流量」、盲盒奖品）。

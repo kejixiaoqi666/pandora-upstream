@@ -21,7 +21,7 @@ import { useSubDomainProbe } from './probe'
 import { Traffic } from './Traffic'
 
 // ---------------------------------------------------------------------------
-// 我的套餐（原型 home）与它的子页（地址见 .claude/rules/screens-portal.md）：
+// 我的套餐（原型 home）与它的子页（地址见 .agents/rules/screens-portal.md）：
 //   #/subs                    每份一张卡
 //   #/subs/<id>/detail        节点与每天用量
 //   #/subs/<id>/traffic       流量不够

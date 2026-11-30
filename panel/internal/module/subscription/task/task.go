@@ -76,7 +76,7 @@ func (m *Module) Periodic() []jobs.Periodic {
 			},
 		},
 		{
-			// 每天一次的任务各占一分钟，占用情况见 .claude/rules/panel-app.md 的「每日任务分钟表」。
+			// 每天一次的任务各占一分钟，占用情况见 .agents/rules/panel-app.md 的「每日任务分钟表」。
 			Cronspec: "50 3 * * *",
 			Type:     TypeRetentionFetchLog,
 			Opts: []asynq.Option{
