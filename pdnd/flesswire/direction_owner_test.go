@@ -212,7 +212,7 @@ func TestDirectionOwnerGlobalCapacityAndTombstoneBudget(t *testing.T) {
 		t.Fatal("全局会话容量无限")
 	}
 	o.sweep(now.Add(30 * time.Second))
-	for i := range directionNoncesMax {
+	for i := range directionRetiredMax {
 		key := directionSessionKey{user: int64(i + 1)}
 		o.retired[key] = now.Add(time.Minute)
 	}
@@ -236,4 +236,72 @@ func TestDirectionOwnerRejectsCredentialChangeWithinPair(t *testing.T) {
 	if _, err := o.admit(wire, "changed-public-direction-fixture", DirectionUp, conn, now); err == nil {
 		t.Fatal("不同凭据代的路径被拼到旧会话")
 	}
+}
+
+// 一个用户用满自己的 nonce 或墓碑份额只拒他自己，别的用户照常准入。
+func TestDirectionOwnerPerUserBudgetsRejectOnlyThatUser(t *testing.T) {
+	other := func(t *testing.T, o *directionOwner, c DirectionClaims, now time.Time) {
+		t.Helper()
+		c.UserID, c.SessionID[0], c.Nonce[0], c.Generation = 2, 200, 200, 1
+		c.IssuedAt, c.ExpiresAt = now.Unix(), now.Unix()+30
+		conn, _ := ownerPipe(t)
+		if _, err := o.admit(ownerTicket(t, c, now), "public-direction-fixture", DirectionDown, conn, now); err != nil {
+			t.Fatal("别的用户被拒")
+		}
+	}
+	t.Run("nonce", func(t *testing.T) {
+		o, c, now := ownerFixture(t)
+		// 同一会话的下行一代代迁移，每一代一张新票据
+		admitGen := func(gen int) error {
+			c.Generation = uint64(gen)
+			c.Nonce[0], c.Nonce[1] = byte(gen), byte(gen>>8)
+			conn, _ := ownerPipe(t)
+			_, err := o.admit(ownerTicket(t, c, now), "public-direction-fixture", DirectionDown, conn, now)
+			return err
+		}
+		for gen := 1; gen <= directionNoncesPerUser; gen++ {
+			if err := admitGen(gen); err != nil {
+				t.Fatalf("第 %d 代: %v", gen, err)
+			}
+		}
+		if admitGen(directionNoncesPerUser+1) == nil {
+			t.Fatal("每用户 nonce 份额未生效")
+		}
+		other(t, o, c, now)
+	})
+	t.Run("tombstone", func(t *testing.T) {
+		o, c, now := ownerFixture(t)
+		// 开一个会话就结束，留下墓碑；每 256 个把时间推过票据有效期，nonce 份额不先满
+		for i := range directionRetiredPerUser {
+			if i > 0 && i%256 == 0 {
+				now = now.Add(31 * time.Second)
+			}
+			c.IssuedAt, c.ExpiresAt = now.Unix(), now.Unix()+30
+			c.SessionID[0], c.SessionID[1], c.Nonce[0], c.Nonce[1] = byte(i), byte(i>>8), byte(i), byte(i>>8)
+			conn, _ := ownerPipe(t)
+			pair, err := o.admit(ownerTicket(t, c, now), "public-direction-fixture", DirectionDown, conn, now)
+			if err != nil {
+				t.Fatalf("第 %d 个会话: %v", i, err)
+			}
+			o.end(pair)
+		}
+		now = now.Add(31 * time.Second)
+		o.sweep(now)
+		if len(o.nonces) != 0 || len(o.retired) != directionRetiredPerUser {
+			t.Fatalf("nonce %d 条、墓碑 %d 条", len(o.nonces), len(o.retired))
+		}
+		c.IssuedAt, c.ExpiresAt = now.Unix(), now.Unix()+30
+		c.SessionID[0], c.SessionID[1], c.Nonce[0], c.Nonce[1] = 0xff, 0xff, 0xff, 0xff
+		conn, _ := ownerPipe(t)
+		if _, err := o.admit(ownerTicket(t, c, now), "public-direction-fixture", DirectionDown, conn, now); err == nil {
+			t.Fatal("每用户墓碑份额未生效")
+		}
+		other(t, o, c, now)
+		// 墓碑到期后本用户恢复
+		now = now.Add(31 * time.Minute)
+		o.sweep(now)
+		if len(o.userRetired) != 0 || len(o.userNonces) != 0 {
+			t.Fatalf("计数没随表清空: %v %v", o.userRetired, o.userNonces)
+		}
+	})
 }

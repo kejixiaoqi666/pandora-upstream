@@ -62,6 +62,7 @@ globs:
 ## 协议实现约定
 
 - UDP 中继的上下行必须解耦，各一个 goroutine 阻塞读，收尾走 `udp_relay.go` 的 `relayUDPDirections`（SOCKS5、Trojan、VMess command=UDP 共用）。下行不能与上行在同一循环轮询，否则回程被限成几包每秒（`*DownlinkBurstWithoutUplink` 系列测试）。
+- fless 非对称（`flesswire/direction_owner.go`）：票据 nonce 留到票据过期（≤30 秒），结束的会话留墓碑到创建后 30.5 分钟，两张表各有每用户上限 512（`directionNoncesPerUser`、`directionRetiredPerUser`，墓碑份额连同在用的会话一起算），用满只拒这个用户；全局 65536 只管内存。守卫 `TestDirectionOwnerPerUserBudgetsRejectOnlyThatUser`。
 - fless 内部链的 `relay` 来自面板下发的入站配置，不是本机运维配置：入口拨 owner 用 `flessAdapter.relayDialer`（`core.PublicDialControl`，只连公网地址），owner 监听在哪个地址不限。守卫 `TestFlessRelayEntryDialsOnlyPublicOwner`；测试里 owner 在回环地址上，由测试清掉 `relayDialer.ControlContext`。
 - Shadowsocks AEAD 分块负载上限 0x3FFF（SIP004），读写两侧共用 `ssChunkLimit`；超长块规范客户端会断连（`shadowsocks_chunk_test.go`）。
 - Shadowsocks（经典 AEAD 与 2022 方法）同一端口同时听 TCP 与 UDP，任一 bind 失败整体失败；配置带 `network` 键按配置错误拒绝（与面板的共用约定，面板 schema 不收 `network`）。端口登记因此占 `tcp+udp` 两个键（`port_claims.go` 的 `inboundPortKeys`：登记时全部检查、全部占上，任一冲突整体不启动，释放时全部释放；冲突文案写 `443/TCP+UDP`；单边 bind 撞上本机其他进程时报撞上的那一种，如 `443/UDP`）。面板 `protocol/port_l4_test.go` 的 `TestListenL4MatchesPdndPortClaims` 用正则读 `TestInboundPortKeyDerivation` 的用例表，行格式 `{"协议", nil 或 map[string]any{...}, "L4"}` 不要改。
