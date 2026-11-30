@@ -442,7 +442,7 @@ nginx 只反代用户端与后台的 HTTP；节点 gRPC（9443）由面板直接
 - `nodeapi.yml`：buf lint、格式、生成无差异、`buf breaking`。
 - `go-vulncheck.yml`：Go 依赖漏洞扫描（只报告）。
 - `subscription-e2e.yml`：订阅渲染端到端矩阵（`tests/subscription-e2e/`）。
-- `gitleaks.yml`：用 `.gitleaks.toml` 扫全部历史里的密钥与部署专属值。
+- `gitleaks.yml`：用 `.gitleaks.toml` 扫全部历史里的密钥与部署专属值；顺带跑旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本里的例外清单里）。
 - `release.yml`：推 `v*` 标签时构建、出来源证明、建 Release。
 
 只改文档时只跑 `gitleaks.yml`。

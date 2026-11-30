@@ -75,7 +75,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
   - `dev`、`main` 的禁止强制推送和删除由 GitHub 规则兜底：规则集 `protect-main-dev`，没有例外名单，对管理员和 Amp 同样生效，工作分支不在规则里。往这两个分支的推送被远端拒绝时不想办法绕，fetch、rebase 后再用普通推送。
 - panel 与 pdnd 是两个独立的 Go module：面板是 `github.com/aegispanel/aegis`，pdnd 沿用旧名 `github.com/aegispanel/nodeagent`。
 - 全仓库用 LF，只有 `*.ps1` 用 CRLF（`.gitattributes`）。
-- 只删注释、不改行为的全仓批量提交，登记在 `.git-blame-ignore-revs`。
+- 只删注释或只改名、不改行为的全仓批量提交，登记在 `.git-blame-ignore-revs`。
 - 单个 .go 文件不超过 800 行（含测试）。豁免只有 fork 来的 `pdnd/internal/reality/**`、`pdnd/internal/realityquic/**`（保持上游的文件划分以便合上游）。守卫是 panel 的 `tools/refactorcheck/linelimit_test.go` 与 pdnd 的 `linelimit_test.go`；超限按主题拆分，不加豁免，改豁免表要用户授权。
 
 ## 红线：仓库公开

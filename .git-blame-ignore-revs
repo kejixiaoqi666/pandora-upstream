@@ -1,4 +1,4 @@
-# 只删注释、不改行为的全仓库批量提交，git blame 跳过它们
+# 只删注释或只改名、不改行为的全仓库批量提交，git blame 跳过它们
 # 用法: git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 # 删掉 L3 头部的 [PROTOCOL] 提示行
@@ -27,3 +27,9 @@ a20cea50726c58badd5b06a01daf93d229d01ec8
 59223a1d7fb78bb5121b18e179302504b793551c
 42801c6151685d75c2d58492c17ca218bf4d7d71
 e0d31c766496e45f4e935dc3254307305a48ea2a
+
+# 改名批次 N1：用户端统一叫 customer 与「用户端」（只挪路径、只改标识符、只改注释与文档的三个提交）。
+# 合进 dev 要用合并提交保留这三个提交；变基或压成一个提交后这里的哈希要跟着换。
+55976e3e79867cc6a6c4f670c15ffd770c940b11
+f26b6321968416938620a9af00ed80ec70eee5c8
+3e8478ac0e92e420b66f3d74513748ebf2e3f1fa
