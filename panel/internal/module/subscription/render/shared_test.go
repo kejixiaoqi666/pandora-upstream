@@ -19,7 +19,7 @@ func renderPlain(f Format, nodes []Node, proxyUUID, ua string, opt Options) ([]b
 // 切片与 map），并发渲染同一份也必须得到相同的输出。覆盖全部格式与带前处理的 RenderRequest。
 // CI 的 race 跑这条。
 //
-// 夹具来自 testdata/nodes.json：经 JSON 反序列化，嵌套的是 []any 与 map[string]any，
+// 夹具来自 nodeapi/vectors/subscription/nodes.json：经 JSON 反序列化，嵌套的是 []any 与 map[string]any，
 // 和从库里读出来的一样；其中有重名、保留名、空名，去重名也不能改到原切片。
 func TestRenderLeavesCachedNodesUntouched(t *testing.T) {
 	nodes := loadNodes(t)

@@ -8,7 +8,7 @@ import (
 )
 
 // 渲染矩阵：每个协议变体 × 每种格式，要么渲染出客户端连得上所需的全部参数，
-// 要么显式跳过并给出原因。夹具是 testdata/nodes.json 的 form 与 legacy 组（后台表单形状
+// 要么显式跳过并给出原因。夹具是 nodeapi/vectors/subscription/nodes.json 的 form 与 legacy 组（后台表单形状
 // 经 node 模块同一张映射表翻译成的内核形状，手工维护）。
 //
 // 这张表就是订阅渲染的事实清单：加协议、改字段名、改跳过规则，都要在这里

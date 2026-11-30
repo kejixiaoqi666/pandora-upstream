@@ -73,6 +73,10 @@ message SessionRequest {
     UsersAck users_ack = 15;
     RenewRequest renew = 16;
     UpgradeReport upgrade_report = 17;
+    // 防御层的信号汇总。只发给 Welcome.features 里有 "defense_v1" 的面板。
+    DefenseReport defense_report = 18;
+    // 访问留证（各账号的访问桶）。只发给 Welcome.features 里有 "access_v1" 的面板；收到 AccessAck 才算交付。
+    AccessReport access_report = 19;
   }
 }
 
@@ -93,6 +97,28 @@ message Hello {
   // 上一次升级的结局（root 侧助手写在本机的结果文件里，重启或回退后由新进程带上）；没有就不填。
   // 面板对账幂等：任务已结束的忽略。节点在带着它的 Hello 拿到 Welcome 之后删掉结果文件。
   UpgradeReport last_upgrade = 8;
+  // 本条流走的传输通道（gRPC / WebSocket / HTTPS 长轮询）。旧节点不填（UNSPECIFIED），面板按 gRPC 看待。
+  Transport transport = 9;
+  // 节点本机已配置地址、可以尝试的通道种类，含 gRPC；只报种类，不报主机与端口。
+  // 这是「故障时能否切换」的配置事实，不等于每条都已通过真实切换验收。旧节点不填，面板按只有 gRPC 显示。
+  repeated Transport configured_transports = 10;
+}
+
+// Transport 是节点端与面板之间的传输通道种类。三条通道搬的都是同一套消息，互为备用。
+enum Transport {
+  TRANSPORT_UNSPECIFIED = 0;
+  // gRPC 双向流（mTLS），缺省主用通道。
+  TRANSPORT_GRPC = 1;
+  // WebSocket，帧内再跑一层 TLS 1.3 + 客户端证书，外层可经 CDN。
+  TRANSPORT_WEBSOCKET = 2;
+  // HTTPS 长轮询（mTLS），一切都不通时的兜底。
+  TRANSPORT_HTTPS = 3;
+}
+
+// TransportPolicy 是面板定的通道顺序：第一项主用，其余按序备用。节点落盘缓存，下次连接按它来；
+// 空列表等于没下发，节点用自己的缺省顺序（grpc、websocket、https）。节点没配地址的通道跳过。
+message TransportPolicy {
+  repeated Transport order = 1;
 }
 
 message AppliedConfig {
@@ -130,6 +156,24 @@ message HostMetrics {
   uint64 uptime_sec = 12;
   // 有数据源读不到（非 Linux、被裁的容器），对应字段为零。
   bool partial = 13;
+
+  // 重传最高的对端网段（IPv4 /16、IPv6 /32 聚合，含客户端与出站目标），最多 10 个；
+  // 其余网段合并成一条 prefix 为空的记录。只带本节拍内的增量，不带完整地址与用户身份。
+  repeated PeerLoss peer_loss = 14;
+}
+
+// PeerLoss 是一个对端网段在一个心跳节拍内的 TCP 发送与重传增量。
+message PeerLoss {
+  // 例 "203.0.0.0/16"；空串表示未进前 10 的其余网段合计。
+  string prefix = 1;
+  // 本节拍末该网段处于已建立状态的连接数。
+  uint32 conns = 2;
+  // 本节拍内发出的数据段数与重传段数（增量）。
+  uint64 segs_out = 3;
+  uint64 segs_retrans = 4;
+  // 本节拍内发出与重传的字节数（增量）。
+  uint64 bytes_sent = 5;
+  uint64 bytes_retrans = 6;
 }
 
 // NodeRuntime 是一个节点（入站）在本机的运行状态。
@@ -143,6 +187,28 @@ message NodeRuntime {
   // 入站证书的状态：自动申请（acme）的节点每拍都带；手填证书（file）的只带 not_after_unix。
   // 不用证书的协议不带。
   CertStatus cert = 5;
+  // REALITY 目标站的自测结果：节点自己和 dest 握手测出来的（只有 security=reality 的入站带）。
+  // 测过之前或测试被取消时不带。
+  RealityTargetStatus reality_target = 6;
+}
+
+// RealityTargetStatus 是节点从本机对 REALITY 目标站（dest，SNI 用入站自己的 server name）做的握手自测。
+// 同一站点在不同地区的 CDN 表现不同，所以只能在节点上测。
+message RealityTargetStatus {
+  // 最近一次测完的时间（Unix 秒）。
+  int64 checked_at_unix = 1;
+  // 失败原因码：dial_failed / tls_failed / not_tls13 / timeout；成功为空。失败时下面的结果字段无意义。
+  string error_code = 2;
+  // 协商到 TLS 1.3。
+  bool tls13 = 3;
+  // 只带 X25519MLKEM768 一个 key share 时能握手成功（站点支持后量子混合组）。
+  bool hybrid_only_ok = 4;
+  // 同时带 X25519MLKEM768 与 X25519 时站点选的组（TLS 命名组编号，如 4588 = X25519MLKEM768、29 = X25519）。
+  uint32 selected_group = 5;
+  // ALPN 协商到 h2。
+  bool h2 = 6;
+  // 混合 + X25519 那次握手的耗时（毫秒，含 TCP 建连）。
+  uint32 handshake_ms = 7;
 }
 
 // CertStatus 是一个节点入站证书的状态（节点端能力 cert_acme_v1）。
@@ -266,6 +332,13 @@ message SessionResponse {
     TrafficAck traffic_ack = 14;
     Certificate certificate = 15;
     Command command = 16;
+    // 防御规则包。只发给 Hello.features 里有 "defense_v1" 的节点；规则包的内容与签名在规则功能里定义，
+    // 在那之前面板不发，节点收到也忽略。
+    DefenseRules defense_rules = 17;
+    // 防御层的开关（面板后台设的期望模式）。只发给 Hello.features 里有 "defense_v1" 的节点。
+    DefenseSettings defense_settings = 18;
+    // 访问留证已入库的确认。只发给 Hello.features 里有 "access_v1" 的节点。
+    AccessAck access_ack = 19;
   }
 }
 
@@ -279,6 +352,8 @@ message Welcome {
   uint32 heartbeat_interval_sec = 4;
   // 面板当前时间（Unix 毫秒），节点用来提示时钟偏差。
   int64 server_time_unix_ms = 5;
+  // 面板定的通道顺序（第一项主用）。没下发时节点用自己的缺省顺序。
+  TransportPolicy transport_policy = 6;
 }
 
 // ServerConfig 是这台服务器上全部节点的配置（全量）。不在列表里的节点，节点端停掉它。
@@ -376,4 +451,213 @@ message Upgrade {
 // 要在后台生成新令牌重新接入。
 message Tombstone {
   string reason = 1;
+}
+
+// ---------------------------------------------------------------------------
+// 防御层（特性 defense_v1，设计见 docs/node-defense/DESIGN.md）
+// ---------------------------------------------------------------------------
+
+// DefenseScenario 是防御信号的场景编号。编号写进线格式，只增不改；
+// 节点内核的 Scenario 常量与它一一对应（pdnd 的测试钉住）。
+enum DefenseScenario {
+  DEFENSE_SCENARIO_UNSPECIFIED = 0;
+  // REALITY 认证判定前被拒（探测、错 SNI、错公钥、明文 HTTP）。
+  DEFENSE_SCENARIO_REALITY_REJECT = 1;
+  // TLS 握手失败、第一条记录不像 TLS。
+  DEFENSE_SCENARIO_TLS_GARBAGE = 2;
+  // 握手中途被对端重置或截断。
+  DEFENSE_SCENARIO_HANDSHAKE_RESET = 3;
+  // 握手超时。
+  DEFENSE_SCENARIO_SLOW_HANDSHAKE = 4;
+  // 握手之后协议层读不出合法请求。
+  DEFENSE_SCENARIO_PROTOCOL_GARBAGE = 5;
+  // 凭据不对（UUID、密码、PSK、token）。
+  DEFENSE_SCENARIO_AUTH_FAIL = 6;
+  // 重放过滤命中。
+  DEFENSE_SCENARIO_REPLAY_HIT = 7;
+  // 回落通道撞上字节上限。
+  DEFENSE_SCENARIO_FALLBACK_ABUSE = 8;
+  // 同一来源在短时间内对多个入站失败。
+  DEFENSE_SCENARIO_MULTI_PORT = 9;
+  // 握手并发超限被拒。
+  DEFENSE_SCENARIO_HANDSHAKE_THROTTLED = 10;
+  // 内核层（nft）判定的端口扫描：同一来源对没有监听的端口发 SYN 超过速率阈值。由 root 助手标记，节点读快照后上报，
+  // 每次标记算一条（不随被丢的包数增长）。
+  DEFENSE_SCENARIO_SYN_SCAN = 11;
+  // ClientHello 指纹（JA4 风格）命中已知扫描工具：nmap 的真实探测向量，加「无 SNI 无 ALPN 的套件枚举」与
+  // 「协商上限不超过 TLS 1.1 且无 SNI 无 ALPN」两条保守形状规则。只是信号，不单独处置。
+  DEFENSE_SCENARIO_SCANNER_FP = 12;
+}
+
+// DefenseReport 是节点防御层一个时间窗内的信号汇总。只含来源键、场景编号、计数、时间与入站标签，
+// 不含用户标识、口令、载荷（DESIGN I9）。发出后不重发：丢了就丢了，面板按 (boot_id, batch_seq) 去重。
+message DefenseReport {
+  // 节点进程启动时生成的随机串；与 batch_seq 一起标识一份报告。
+  string boot_id = 1;
+  // 本进程内从 1 递增的批次号。
+  uint64 batch_seq = 2;
+  int64 window_start_unix_ms = 3;
+  int64 window_end_unix_ms = 4;
+  repeated DefenseBucket buckets = 5;
+  DefenseStats stats = 6;
+  // 自上一份报告以来，节点因桶数或队列到上限而丢弃的桶数。
+  uint64 dropped_buckets = 7;
+}
+
+// DefenseBucket 是窗口内一个 (来源, 场景, 入站) 的聚合。
+message DefenseBucket {
+  // 来源键：IPv4 地址，或 IPv6 的 /64 前缀地址（与设备键同口径）。
+  string source = 1;
+  DefenseScenario scenario = 2;
+  uint32 count = 3;
+  int64 first_unix_ms = 4;
+  int64 last_unix_ms = 5;
+  // 入站标签，空表示未知。
+  string inbound = 6;
+  // 窗口结束时节点对该来源的级别（0..3）。
+  uint32 level = 7;
+  // 该来源在节点上认证成功过（节点对它免限）。
+  bool authenticated = 8;
+  // 来源是 UDP：握手校验前来源地址可以伪造，只观察、不得据此处置（DESIGN I10）。
+  bool observe_only = 9;
+  // 来源端口规律摘要（DEF-308）：窗口内同一桶里相邻两次连接的源端口比较。三项都是 0 表示没有采样
+  // （旧节点、UDP、没有端口）。旧面板不认这三个字段，按 proto3 规则忽略。
+  // 比较的对数；端口完全相同的对数；端口只比上一次大 1～4 的对数。
+  uint32 port_pairs = 10;
+  uint32 port_same = 11;
+  uint32 port_seq = 12;
+  // 场景子原因（2026-11-09 起）：0 = 没有细分。目前只有 REALITY_REJECT 分：1 读不出 ClientHello（非 TLS / 截断）、
+  // 2 TLS 版本不是 1.3、3 SNI 不在名单、4 没有 X25519 密钥份额、5 认证不过（公钥不对或普通浏览器）、
+  // 6 客户端时间偏差超限、7 shortId 不在名单、8 客户端版本越界。取值定义在 pdnd/internal/reality/handoff.go。
+  uint32 detail = 13;
+  // AUTH_FAIL 桶里窗口内不同失败凭据的个数（只是个数，节点只在内存里记凭据的 16 位哈希，不上报任何凭据）：
+  // 1 多半是过期订阅反复重试，很多就是爆破。0 表示该协议拿不到凭据（如 Shadowsocks）或旧节点。上限 32。
+  uint32 distinct_credentials = 14;
+  // 来源落在节点本机配置的「基础设施」网段里（中转入口、探针）：节点不给它计分，同一网段同一场景同一入站
+  // 折成一桶，source 是该网段的网络地址。面板应把这类桶单独看，不进来源排行。
+  bool infrastructure = 15;
+}
+
+// DefenseStats 是节点防御层的累计计数（进程启动起单调增，boot_id 变了就是重启）与当前状态。
+message DefenseStats {
+  uint64 throttled_handshakes = 1;
+  uint64 refused_fallbacks = 2;
+  uint64 tarpitted = 3;
+  uint64 udp_observed = 4;
+  // 监控状态下「本来会处置」的次数。
+  uint64 would_degrade = 5;
+  uint64 would_tarpit = 6;
+  uint64 degraded_events = 7;
+  // 当前正在跟踪的来源数。
+  uint32 tracked_sources = 8;
+  // 总开关：off / monitor / enforce。
+  string mode = 9;
+  uint64 panics = 10;
+  // 防御层是否因累计 panic 过多已整层熄火。
+  bool tripped = 11;
+  // 节点上实际生效的各级模式（本地 defense.json 与面板设置取较小者），形如 "L2=enforce,L3=monitor,L4=monitor,L5=monitor"。
+  string effective_levels = 12;
+  // 节点已应用的面板设置修订号；0 表示还没收到过。
+  uint64 applied_settings_revision = 13;
+  // 规则包（DefenseRules）的应用状态：已应用的最新 seq（0 = 还没有）、当前有效规则数、被拒收的包数（验签、格式、断路器、条数）、
+  // 断路器拦下的包数（已含在被拒收里）。
+  uint64 applied_rules_seq = 14;
+  uint32 rules_active = 15;
+  uint64 rules_rejected = 16;
+  uint64 breaker_trips = 17;
+  // L4/L5 在 accept 后丢弃的连接数，与 monitor 状态下「本来会丢」的次数。
+  uint64 rule_drops = 18;
+  uint64 would_rule_drop = 19;
+  // 灰名单（外部情报，只降级不丢弃）命中后真的抬了来源分数的次数，与 monitor 状态下「本来会降级」的次数。
+  uint64 grey_applied = 20;
+  uint64 would_grey = 21;
+  // 内核层（root 助手 + nft 表）的状态码：off / idle / ok / truncated / helper_error / no_helper / no_snapshot；
+  // 空串表示这个节点没有内核层桥接（旧节点、非 Linux），面板显示「未知」。取值定义在 pdnd/kernel/defense_fw_run.go。
+  string kernel_fw = 22;
+  // 内核层检测到的端口扫描来源累计数（进程启动起单调增）。
+  uint64 kernel_fw_scan_flags = 23;
+}
+
+// DefenseRules 是面板下发的防御规则包。bundle 的线格式见 nodeapi/defrules（版本、条数与字节上限、每条规则带 TTL、尾部 SHA-256）；
+// signature 是面板 Ed25519 私钥对「域前缀 + bundle」的签名；key_id 是公钥的短标识。
+// public_key 是签名公钥：节点第一次收到某个面板的规则时钉住它（之后只认这把），钥匙变了要重新接入；bundle 为空表示只同步公钥。
+message DefenseRules {
+  bytes bundle = 1;
+  bytes signature = 2;
+  string key_id = 3;
+  bytes public_key = 4;
+}
+
+// DefenseSettings 是面板后台设的防御开关（期望模式）。节点把它与本机 defense.json 取较小者再生效：
+// 本机设了 off 就永远是 off，面板不能越过它（DESIGN I2/I5）。取值只有 "off"、"monitor"、"enforce"。
+message DefenseSettings {
+  // 单调递增的修订号，节点回报已应用的修订号。
+  uint64 revision = 1;
+  // 总开关。
+  string mode = 2;
+  // L2（降级）到 L5（长期封禁）各级的模式；L4、L5 的处置在规则功能里实现，这里先带上。
+  string level2 = 3;
+  string level3 = 4;
+  string level4 = 5;
+  string level5 = 6;
+}
+
+// AccessReport 是节点访问留证的若干个已封存窗口（docs/pdnd-access-log.md）。节点只如实记录事实：窗口里的桶不合并、不省略，
+// 记不全的地方写成缺口。面板按 (服务器, 窗口起止) 幂等入库，提交后回 AccessAck；节点收到 ack 才推进本地游标，
+// 没收到就按同一游标重发，所以同一个窗口可能到达多次，面板必须去重。没有窗口的报告只带 stats（让面板看到记录器是否健康）。
+message AccessReport {
+  // 1–64 个 [A-Za-z0-9._:-]，节点内唯一，只用来配对 ack。
+  string report_id = 1;
+  repeated AccessWindow windows = 2;
+  AccessStats stats = 3;
+}
+
+// AccessWindow 是一个封存的时间窗；窗口可以因内存阈值提前封存，起止就是实际起止。
+message AccessWindow {
+  int64 start_unix_ms = 1;
+  int64 end_unix_ms = 2;
+  repeated AccessBucket buckets = 3;
+  repeated AccessGap gaps = 4;
+}
+
+// AccessBucket 是窗口里一个 (账号, 来源, 入站, 目标, 端口, 网络) 的连接累计。
+message AccessBucket {
+  // 订阅的整数用户号（名单里的 User.uid）。
+  int64 uid = 1;
+  // 来源 IP 的文本（完整地址）。
+  string src = 2;
+  // 面板自己的入站标签（多面板前缀已去掉）。
+  string inbound = 3;
+  // 目标域名（小写）；没有域名时是目标 IP 的文本。
+  string dst = 4;
+  uint32 port = 5;
+  // tcp / udp。
+  string network = 6;
+  uint32 conns = 7;
+  // 其中上游没拨通的次数。
+  uint32 fail = 8;
+  int64 first_unix_ms = 9;
+  int64 last_unix_ms = 10;
+}
+
+// AccessGap 说明这个窗口记录不完整：lost 是少记的连接次数。
+message AccessGap {
+  // queue_full / disk_error / disk_full。
+  string reason = 1;
+  uint64 lost = 2;
+}
+
+// AccessStats 是记录器自进程启动起的累计计数。
+message AccessStats {
+  uint64 queued = 1;
+  uint64 lost_queue_full = 2;
+  uint64 lost_disk = 3;
+  uint64 windows_written = 4;
+  uint64 write_errors = 5;
+  int64 pending_buckets = 6;
+}
+
+// AccessAck 在访问留证入库提交后才发。
+message AccessAck {
+  string report_id = 1;
 }

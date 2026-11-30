@@ -1,0 +1,38 @@
+{
+  "protocols": [
+    {"name": "vless", "status": "stable-with-experimental-features", "networks": ["tcp", "ws", "httpupgrade", "grpc", "h2", "xhttp", "xhttp-h3", "mkcp"], "security": ["none", "tls", "reality"], "features": ["xhttp-stream", "xhttp-packet", "xudp-mux", "http2", "http3", "grpc-gzip", "reality-h3-experimental", "udp-forward", "xtls-rprx-vision", "xtls-rprx-vision-xudp", "reality-dest-fallback"], "boundaries": ["external-reality-xhttp-h3-unverified", "reality-xhttp-h3-requires-explicit-opt-in"]},
+    {"name": "vmess", "networks": ["tcp", "ws", "httpupgrade", "grpc", "h2", "xhttp", "xhttp-h3", "mkcp"], "security": ["none", "zero", "aes-128-gcm", "chacha20-poly1305", "auto"], "features": ["mux", "xhttp-stream", "xhttp-packet", "http2", "http3", "grpc-gzip"]},
+    {"name": "trojan", "networks": ["tcp", "ws", "httpupgrade", "grpc", "h2", "mkcp"], "security": ["tls", "reality"], "features": ["http2", "grpc-gzip", "reality-tcp", "udp-forward", "reality-dest-fallback", "probe-fallback"]},
+    {"name": "shadowsocks", "networks": ["tcp", "udp"], "features": ["classic-aead", "2022-aead", "2022-multi-user"], "boundaries": ["2022-chacha20-poly1305-rejected"]},
+    {"name": "hysteria2", "networks": ["udp"], "features": ["quic", "obfs", "udp-forward"]},
+    {"name": "tuic", "networks": ["udp"], "features": ["quic", "congestion-control", "udp-forward"]},
+    {"name": "anytls", "networks": ["tcp"], "security": ["tls", "reality"], "features": ["tls", "multiplex", "udp-over-tcp", "probe-fallback", "reality-tcp", "reality-dest-fallback"]},
+    {"name": "socks", "networks": ["tcp", "udp"], "features": ["socks4", "socks4a", "socks5", "udp-associate"]},
+    {"name": "http", "networks": ["tcp"], "features": ["http-connect", "http-forward"]},
+    {"name": "naive", "networks": ["tcp"], "features": ["https-connect", "probe-fallback"]},
+    {"name": "shadowtls", "networks": ["tcp"], "features": ["shadowtls-v3"]},
+    {"name": "mieru", "networks": ["tcp", "udp"], "features": ["native-listener"]},
+    {"name": "juicity", "networks": ["udp"], "features": ["quic", "tcp-forward", "udp-forward"]},
+    {"name": "hy3", "networks": ["udp"], "security": ["tls"], "features": ["quic", "hy3-turbo", "hy3-masque", "fec", "mp", "portpool", "obfs2", "tcp-fallback", "adaptive-cc", "udp-forward"], "boundaries": ["masque-rfc9298-subset", "client-turbo-only"]},
+    {"name": "fless", "networks": ["tcp"], "security": ["reality"], "features": ["anytls", "udp-over-tcp", "carrier-ftps", "carrier-webdav", "carrier-direct", "asymmetric", "downlink-migration"], "boundaries": ["port-443-only", "relay-not-in-panel-v1"]},
+    {"name": "fraw", "networks": ["tcp", "udp"], "security": ["tls", "dtls"], "features": ["webrtc-datachannel", "signaling-https", "signaling-websocket", "preshared-https", "udp-over-datachannel", "srtp-media-vp8"], "boundaries": ["media-needs-fraw_media_v1", "media-not-playable-video", "media-no-preshared", "no-nat-1to1"]}
+  ],
+  "dns_providers": {
+    "alidns": [["ALICLOUD_ACCESS_KEY", "ALICLOUD_SECRET_KEY"], ["ALICLOUD_RAM_ROLE"]],
+    "bunny": [["BUNNY_API_KEY"]],
+    "cloudflare": [["CLOUDFLARE_DNS_API_TOKEN"], ["CLOUDFLARE_EMAIL", "CLOUDFLARE_API_KEY"]],
+    "desec": [["DESEC_TOKEN"]],
+    "digitalocean": [["DO_AUTH_TOKEN"]],
+    "duckdns": [["DUCKDNS_TOKEN"]],
+    "gandi": [["GANDI_API_KEY"]],
+    "godaddy": [["GODADDY_API_KEY", "GODADDY_API_SECRET"]],
+    "hetzner": [["HETZNER_API_TOKEN"]],
+    "namecheap": [["NAMECHEAP_API_USER", "NAMECHEAP_API_KEY"]],
+    "namesilo": [["NAMESILO_API_KEY"]],
+    "netlify": [["NETLIFY_TOKEN"]],
+    "ovh": [["OVH_APPLICATION_KEY", "OVH_APPLICATION_SECRET", "OVH_CONSUMER_KEY"], ["OVH_CLIENT_ID", "OVH_CLIENT_SECRET"], ["OVH_ACCESS_TOKEN"]],
+    "porkbun": [["PORKBUN_API_KEY", "PORKBUN_SECRET_API_KEY"]],
+    "tencentcloud": [["TENCENTCLOUD_SECRET_ID", "TENCENTCLOUD_SECRET_KEY"]],
+    "vultr": [["VULTR_API_KEY"]]
+  }
+}

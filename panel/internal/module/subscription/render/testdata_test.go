@@ -1,10 +1,11 @@
 package render
 
-// testdata 是订阅渲染的回归基线：
+// 订阅渲染的一致性向量在 nodeapi/vectors/subscription（语言无关的数据，格式见那里的 README.md；
+// 以后别的语言的实现读同一批）。这里的 Go 测试逐字节比对：
 //
-//	testdata/nodes.json              全部夹具节点（输入夹具，手工维护），协议配置已是内核形状、经过一次 JSON 往返
-//	testdata/golden/manifest.json    每个 golden 文件的输入参数与期望的 Content-Type、节点数等
-//	testdata/golden/<名>.<ext>       期望输出
+//	nodeapi/vectors/subscription/nodes.json              全部夹具节点（输入夹具，手工维护），协议配置已是内核形状、经过一次 JSON 往返
+//	nodeapi/vectors/subscription/golden/manifest.json    每个 golden 文件的输入参数与期望的 Content-Type、节点数等
+//	nodeapi/vectors/subscription/golden/<名>.<ext>       期望输出
 //
 // 改了渲染、确认新输出是对的之后，在 panel 目录运行：
 //
@@ -22,7 +23,10 @@ import (
 	"testing"
 )
 
-var update = flag.Bool("update", false, "用当前实现重写 testdata/golden 下的期望输出与 manifest.json 里的期望值")
+// vectorsDir 是一致性向量目录（相对本包目录：render → subscription → module → internal → panel → 仓库根）。
+const vectorsDir = "../../../../../nodeapi/vectors/subscription"
+
+var update = flag.Bool("update", false, "用当前实现重写 nodeapi/vectors/subscription/golden 下的期望输出与 manifest.json 里的期望值")
 
 // 夹具里的固定值，全部虚构。
 const (
@@ -108,25 +112,25 @@ type goldenManifest struct {
 	Formats   []goldenFormat  `json:"formats"`
 }
 
-// readTestdata 读 testdata 下的文件；不存在时给出怎么生成，而不是 panic。
+// readTestdata 读向量目录下的文件；不存在时给出怎么生成，而不是 panic。
 func readTestdata(t *testing.T, rel string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", filepath.FromSlash(rel)))
+	b, err := os.ReadFile(filepath.Join(vectorsDir, filepath.FromSlash(rel)))
 	if errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("testdata/%s 不存在：%s", rel, regenerateHint)
+		t.Fatalf("nodeapi/vectors/subscription/%s 不存在：%s", rel, regenerateHint)
 	}
 	if err != nil {
-		t.Fatalf("读 testdata/%s：%v", rel, err)
+		t.Fatalf("读 nodeapi/vectors/subscription/%s：%v", rel, err)
 	}
 	return b
 }
 
-// writeTestdata 写 testdata/<rel>，权限 0o644。
+// writeTestdata 写向量目录下的 <rel>，权限 0o644。
 func writeTestdata(t *testing.T, rel string, b []byte) {
 	t.Helper()
-	target := filepath.Join("testdata", filepath.FromSlash(rel))
+	target := filepath.Join(vectorsDir, filepath.FromSlash(rel))
 	if err := os.WriteFile(target, b, 0o644); err != nil {
-		t.Fatalf("写 testdata/%s：%v", rel, err)
+		t.Fatalf("写 nodeapi/vectors/subscription/%s：%v", rel, err)
 	}
 }
 
@@ -146,10 +150,10 @@ func loadFixtures(t *testing.T) []fixtureNode {
 	t.Helper()
 	var out []fixtureNode
 	if err := json.Unmarshal(readTestdata(t, "nodes.json"), &out); err != nil {
-		t.Fatalf("testdata/nodes.json 不是合法 JSON：%v（%s）", err, regenerateHint)
+		t.Fatalf("nodeapi/vectors/subscription/nodes.json 不是合法 JSON：%v（%s）", err, regenerateHint)
 	}
 	if len(out) == 0 {
-		t.Fatalf("testdata/nodes.json 是空的：%s", regenerateHint)
+		t.Fatalf("nodeapi/vectors/subscription/nodes.json 是空的：%s", regenerateHint)
 	}
 	return out
 }
@@ -194,7 +198,7 @@ func nodeByName(t *testing.T, name string) Node {
 			return f.toNode()
 		}
 	}
-	t.Fatalf("testdata/nodes.json 里没有名为 %q 的夹具：%s", name, regenerateHint)
+	t.Fatalf("nodeapi/vectors/subscription/nodes.json 里没有名为 %q 的夹具：%s", name, regenerateHint)
 	return Node{}
 }
 
@@ -203,7 +207,7 @@ func loadManifest(t *testing.T) goldenManifest {
 	t.Helper()
 	var m goldenManifest
 	if err := json.Unmarshal(readTestdata(t, "golden/manifest.json"), &m); err != nil {
-		t.Fatalf("testdata/golden/manifest.json 不是合法 JSON：%v（%s）", err, regenerateHint)
+		t.Fatalf("nodeapi/vectors/subscription/golden/manifest.json 不是合法 JSON：%v（%s）", err, regenerateHint)
 	}
 	return m
 }

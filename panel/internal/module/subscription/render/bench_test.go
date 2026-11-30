@@ -12,7 +12,7 @@ import (
 
 // benchNodes 把夹具节点轮流复制到 n 个，名字加序号免得去重名改名。
 func benchNodes(b *testing.B, n int) []Node {
-	raw, err := os.ReadFile("testdata/nodes.json")
+	raw, err := os.ReadFile(vectorsDir + "/nodes.json")
 	if err != nil {
 		b.Fatal(err)
 	}

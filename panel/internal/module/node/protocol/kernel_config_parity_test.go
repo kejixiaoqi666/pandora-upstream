@@ -2,8 +2,8 @@ package protocol
 
 // KernelConfig 与固定的期望输出逐项对照。
 //
-// panel/internal/module/subscription/render/testdata/nodes.json 是手工维护的夹具（render 包 golden 的 -update
-// 只重写 testdata/golden，不碰它），记着下面这组后台表单形状的输入经 json.Unmarshal、翻译成内核字段后应得的结果。这里用同一组输入调 KernelConfig，结果必须逐项相同——
+// nodeapi/vectors/subscription/nodes.json 是手工维护的夹具（render 包 golden 的 -update
+// 只重写 golden，不碰它），记着下面这组后台表单形状的输入经 json.Unmarshal、翻译成内核字段后应得的结果。这里用同一组输入调 KernelConfig，结果必须逐项相同——
 // 下发给节点的配置文档与订阅渲染都经它，翻译差一个字段就是节点或客户端静默连不上。
 //
 // 例外：2022 方法（ss2022-aes128 / ss2022-aes256）在 nodes.json 的期望值里带一个
@@ -174,7 +174,7 @@ type parityNodeJSON struct {
 
 func parityLegacyOutput(t *testing.T) map[int]parityNodeJSON {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "subscription", "render", "testdata", "nodes.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "nodeapi", "vectors", "subscription", "nodes.json"))
 	if err != nil {
 		t.Fatalf("读取旧 KernelConfig 输出 nodes.json 失败：%v", err)
 	}
