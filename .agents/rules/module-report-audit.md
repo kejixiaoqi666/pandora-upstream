@@ -71,3 +71,8 @@ globs:
 - `TraceIPs`（按来源 IP 聚合，只算 actor_kind 为 user / anonymous、带 ip_hash 的事件；窗口总数用窗口函数随行带回）与 `TraceUsers`（按用户聚合，带每人最多 100 个 IP 与是否和别人共用）。取头部（Limit > 0）各一条 SQL，走 `audit_events_time_idx`；按 IP 的那条先窄聚合到 (ip_hash, user_agent, actor_kind, actor_id) 再按 IP 合并（直接在原表上 count(DISTINCT) 会让规划器顺着 `audit_events_ip_idx` 逐行回表，30 天 113 万行 4.4 秒 → 1.1 秒）；按用户的那条先在原表窄聚合到 (actor_id, ip_hash, user_agent)，后面几个 CTE 都从它派生，不让整窗原始行因被引用两次而物化。只补查（Limit = 0）走另一条窄 SQL：按 ip_hash 过滤（`audit_events_ip_idx`）或按操作者过滤（`audit_events_actor_idx`，共用 IP 用 EXISTS 回查），不算全窗总数（为 0）。排序列只从 repo 的白名单取（`traceUserSort`），拼进 SQL 的不是用户输入。
 - 按明文补查的 IP 在这里做 `netip` 规范写法再算 `InfoHMACIP`；数组参数以文本字面量传（`CAST(? AS text[])`），GORM 会把切片展开成列表。
 - 「显示」明文 IP 记 `security.source_ip_viewed`，`data.view` = `ViewTrace`（`"trace"`），`data.filter` 里是打码串 `masked` 与 `ip_hash`（`InfoHMACIP` 的小写 hex，与 `audit_events.ip_hash` 同口径，可按哈希对上是哪个 IP），不记明文。
+
+## 系统状态里的备份与表占用（B1，11-30）
+
+- 备份目录探测（`service/system.go` 的 `probeBackup`）只列顶层的核心备份（全量在 `full/`、升级前在 `pre-upgrade/`，root 独占，面板不列），`Recent` 给最近 `backupRecent`（14）份看大小走势。三项单独进告警中心、各自去重与收口（`BackupStatus.Problems`，组件代号 `backup_offsite`、`backup_space`、`backup_size`），都归在「数据库备份」那一行里：异地只在配了时判（配上或上次传成起 72 小时没有新的一次传成，读备份脚本留的 `.offsite-ok` / `.offsite-failed` 的修改时间），没配异地是正常状态、不告警；`.space-short` 比最新一份新 = 最近一次备份因空间不足没开始；最新一份比上一份大三成以上且多 8 MB 以上 = 突然变大。守卫 `system_test.go` 的 `TestProbeOffsite`、`TestProbeBackupSizeJumpAndSpaceShort`，`system_health_test.go` 的 `TestEvaluateSystemAlertsOffsite`。
+- `GET v1/system/table-sizes`：public 下每张表的总占用（`pg_total_relation_size`，只查 `pg_class`，不读业务行），后台「设置 › 数据保留」按表名求和；现查不缓存，只在打开那一页时读。

@@ -137,14 +137,14 @@ func (f *fakeSvc) SystemStatus(context.Context) (service.SystemStatus, error) {
 }
 
 func (f *fakeSvc) TableSizes(context.Context) ([]service.TableSize, error) {
-	return []service.TableSize{{Name: "node_metrics", Bytes: 274726912}}, nil
+	return []service.TableSize{{Name: "node_metrics", Bytes: 104857600}}, nil
 }
 
 // 各表占用：数组形状，名字与字节数（后台「设置 › 数据保留」按表名求和）。
 func TestTableSizesShape(t *testing.T) {
 	e := newAdminEngine(&fakeSvc{}, nil, nil)
 	w := do(e, http.MethodGet, "/v1/system/table-sizes", "")
-	if w.Code != http.StatusOK || w.Body.String() != `{"tables":[{"name":"node_metrics","bytes":274726912}]}` {
+	if w.Code != http.StatusOK || w.Body.String() != `{"tables":[{"name":"node_metrics","bytes":104857600}]}` {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

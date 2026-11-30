@@ -32,7 +32,7 @@ import { ruleGroupsResponseSchema } from '../../src/admin/screens/nodes/ruleGrou
 import { planPoolsSchema, planResponseSchema, plansSchema, poolOptionsSchema } from '../../src/admin/screens/plans/schemas'
 import { accessResponse, auditResponse, clustersResponse, switchesResponse } from '../../src/admin/screens/security/schemas'
 import { traceAccountsResponse, traceIPsResponse, traceSubscribersResponse } from '../../src/admin/screens/security/trace'
-import { deliveriesResponse, hooksResponse, mailSettingsSchema, telegramExtrasSchema, telegramSettingsSchema, templatesResponse as mailTemplatesResponse } from '../../src/admin/screens/system/schemas'
+import { deliveriesResponse, hooksResponse, mailSettingsSchema, retentionSchema, tableSizesSchema, telegramExtrasSchema, telegramSettingsSchema, templatesResponse as mailTemplatesResponse } from '../../src/admin/screens/system/schemas'
 import { macrosSchema, queueSchema, ticketDetailSchema } from '../../src/admin/screens/tickets/api'
 import { devicesSchema, planOptionsSchema, profileSchema, userDetailSchema, userGroupsSchema, usersSchema } from '../../src/admin/screens/users/api'
 import { rawGet, runTable, state, type Row } from './harness'
@@ -124,6 +124,8 @@ const rows: Row[] = [
   { at: 'system/queries.ts', path: 'v1/settings/mail', schema: mailSettingsSchema },
   { at: 'system/queries.ts', path: 'v1/settings/telegram', schema: telegramSettingsSchema },
   { at: 'system/queries.ts', path: 'v1/settings/telegram/extras', schema: telegramExtrasSchema },
+  { at: 'system/RetentionTab.tsx', path: 'v1/settings/retention', schema: retentionSchema },
+  { at: 'system/RetentionTab.tsx', path: 'v1/system/table-sizes', schema: tableSizesSchema },
   { at: 'system/queries.ts', path: 'v1/mail/templates', schema: mailTemplatesResponse },
   { at: 'system/queries.ts', seed: '后台 POST plugin-hooks', path: 'v1/plugin-hooks', schema: hooksResponse },
   {

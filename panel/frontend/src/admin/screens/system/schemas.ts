@@ -139,3 +139,20 @@ export type Delivery = z.output<typeof deliverySchema>
 export const deliveriesResponse = z.object({ deliveries: z.array(deliverySchema).nullable() })
 
 export const hookTested = z.object({ sent: z.literal(true), response_code: z.number().int(), duration_ms: z.number().int().nullable() })
+
+// ---------------------------------------------------------------------------
+// 数据保留（GET/POST v1/settings/retention，settings/handler/dto_retention.go）与各表占用（GET v1/system/table-sizes，report/handler）
+// ---------------------------------------------------------------------------
+export const retentionItemSchema = z.object({
+  field: z.string(),
+  days: z.number().int(),
+  default: z.number().int(),
+  min: z.number().int(),
+  max: z.number().int(),
+  tables: z.array(z.string()),
+})
+export type RetentionItem = z.output<typeof retentionItemSchema>
+export const retentionSchema = z.object({ items: z.array(retentionItemSchema), weekly_full_backup: z.boolean() })
+export type Retention = z.output<typeof retentionSchema>
+export const tableSizesSchema = z.object({ tables: z.array(z.object({ name: z.string(), bytes: z.number().int() })) })
+export type TableSizes = z.output<typeof tableSizesSchema>

@@ -108,6 +108,7 @@ export const MODULES: Readonly<Record<ModuleKey, ModuleDef>> = {
       ['notify', '通知渠道'],
       ['templates', '邮件模板'],
       ['hooks', 'Webhook'],
+      ['retention', '数据保留'],
       ['setup', '上线清单'],
     ],
   },

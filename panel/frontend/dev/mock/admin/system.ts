@@ -34,6 +34,59 @@ const stamp = (offsetMin = 0, seconds = false) => {
 }
 
 // ---------------------------------------------------------------------------
+// 数据保留（settings/service/retention.go 的 RetentionItems 与 ValidateRetention、handler/dto_retention.go）
+// ---------------------------------------------------------------------------
+const RETENTION_ITEMS: { field: string; default: number; min: number; max: number; tables: string[] }[] = [
+  { field: 'traffic_reports_days', default: 7, min: 3, max: 31, tables: ['node_traffic_reports'] },
+  { field: 'user_traffic_hourly_days', default: 8, min: 2, max: 63, tables: [] },
+  { field: 'user_traffic_daily_days', default: 90, min: 30, max: 400, tables: ['node_user_traffic_hourly'] },
+  { field: 'traffic_rollup_days', default: 400, min: 90, max: 800, tables: ['node_traffic_hourly', 'subscription_usage_daily', 'chain_member_usage_hourly'] },
+  { field: 'fetch_log_days', default: 31, min: 7, max: 90, tables: ['subscription_fetch_log'] },
+  { field: 'access_days', default: 90, min: 7, max: 180, tables: ['access_daily', 'access_packed_daily', 'access_relay_daily', 'access_gaps'] },
+  { field: 'profile_days', default: 31, min: 7, max: 90, tables: ['node_usage_daily', 'node_alive_ips'] },
+  { field: 'guard_events_days', default: 30, min: 7, max: 90, tables: ['guard_events', 'guard_probe_daily'] },
+  { field: 'defense_hourly_days', default: 30, min: 30, max: 365, tables: ['node_defense_hourly'] },
+  { field: 'guard_rollup_days', default: 400, min: 90, max: 800, tables: ['guard_hourly', 'guard_pull_daily', 'node_defense_daily', 'guard_gateway_history'] },
+  { field: 'delivery_days', default: 90, min: 30, max: 400, tables: ['notification_deliveries', 'notification_inbox', 'plugin_hook_deliveries'] },
+  { field: 'metrics_days', default: 31, min: 7, max: 90, tables: ['node_metrics'] },
+  { field: 'audit_days', default: 400, min: 180, max: 1825, tables: ['audit_events'] },
+  { field: 'audit_session_days', default: 90, min: 30, max: 400, tables: [] },
+]
+const retention = { days: Object.fromEntries(RETENTION_ITEMS.map((it) => [it.field, it.default])) as Record<string, number>, weekly: false }
+const retentionJson = () => ({
+  items: RETENTION_ITEMS.map((it) => ({ field: it.field, days: retention.days[it.field], default: it.default, min: it.min, max: it.max, tables: it.tables })),
+  weekly_full_backup: retention.weekly,
+})
+async function saveRetention(ctx: MockContext): Promise<MockResult> {
+  const d = await decode(ctx, { days: 'any', weekly_full_backup: 'boolean' })
+  if (!d.ok) return d.result
+  const raw = d.body.days
+  if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw) || Object.values(raw).some((v) => !Number.isInteger(v)))) {
+    return err(400, 'bad_request', '字段 "days" 类型不正确')
+  }
+  const days = (raw ?? {}) as Record<string, number>
+  // handler：未知的项、缺开关
+  const fields: Record<string, string> = {}
+  for (const k of Object.keys(days)) if (!RETENTION_ITEMS.some((it) => it.field === k)) fields[`days.${k}`] = '没有这一项'
+  if (typeof d.body.weekly_full_backup !== 'boolean') fields.weekly_full_backup = '必填'
+  if (Object.keys(fields).length) return invalid(fields)
+  // service：每项在上下限内，再看两条前后关系
+  for (const it of RETENTION_ITEMS) {
+    const v = days[it.field]
+    if (v === undefined) fields[`days.${it.field}`] = '必填'
+    else if (v < it.min || v > it.max) fields[`days.${it.field}`] = `要在 ${it.min} 到 ${it.max} 天之间`
+  }
+  if (!Object.keys(fields).length) {
+    if (days.user_traffic_hourly_days > days.user_traffic_daily_days) fields['days.user_traffic_hourly_days'] = '按小时的不能比按天的留得久'
+    if (days.audit_session_days > days.audit_days) fields['days.audit_session_days'] = '登录登出不能比其余审计留得久'
+  }
+  if (Object.keys(fields).length) return invalid(fields)
+  retention.days = { ...days }
+  retention.weekly = d.body.weekly_full_backup as boolean
+  return { status: 200, body: retentionJson() }
+}
+
+// ---------------------------------------------------------------------------
 // 邮件与注册（mail.go）
 // ---------------------------------------------------------------------------
 const SITE_NAME = 'Pandora'
@@ -415,6 +468,12 @@ async function saveHook(ctx: MockContext): Promise<MockResult> {
 // ---------------------------------------------------------------------------
 export const system: MockModule = {
   routes: {
+    'GET /v1/settings/retention': (ctx) => {
+      ctx.send(200, retentionJson())
+    },
+    'POST /v1/settings/retention': async (ctx) => {
+      reply(ctx, await saveRetention(ctx))
+    },
     'GET /v1/settings/mail': (ctx) => {
       ctx.send(200, mailJson())
     },

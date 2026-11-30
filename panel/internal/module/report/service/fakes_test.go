@@ -189,7 +189,7 @@ func (f *fakeStore) PurgeActivity(_ context.Context, beforeDay string, batch int
 func (f *fakeStore) Ping(_ context.Context) error { return f.err("Ping") }
 
 func (f *fakeStore) TableSizes(_ context.Context) ([]repo.TableSizeRow, error) {
-	return []repo.TableSizeRow{{Name: "node_metrics", Bytes: 262 << 20}}, nil
+	return []repo.TableSizeRow{{Name: "node_metrics", Bytes: 100 << 20}}, nil
 }
 
 func (f *fakeStore) DatabaseStats(_ context.Context) (repo.DatabaseStatsRow, error) {

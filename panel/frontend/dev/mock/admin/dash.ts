@@ -318,6 +318,17 @@ export const dash: MockModule = {
         { section: 'node', key: 'users_sync_delay', label: '用户同步延迟', value: '未采集', unit: '', source: '暂无准确观测来源', state: 'unknown' },
       ],
     }),
+    // 各表占用（report/handler 的 tableSizes）：虚构的演示数，从大到小
+    'GET /v1/system/table-sizes': (ctx) => {
+      const mb = 1 << 20
+      const rows: [string, number][] = [
+        ['node_traffic_reports', 180 * mb], ['node_user_traffic_hourly', 150 * mb], ['access_daily', 90 * mb], ['node_metrics', 60 * mb],
+        ['access_windows', 40 * mb], ['subscription_usage_daily', 12 * mb], ['node_usage_daily', 30 * mb], ['node_defense_hourly', 25 * mb],
+        ['access_packed_daily', 20 * mb], ['node_alive_ips', 18 * mb], ['audit_events', 16 * mb], ['subscription_fetch_log', 14 * mb],
+        ['notification_deliveries', 6 * mb], ['guard_events', 4 * mb], ['node_traffic_hourly', 3 * mb], ['users', 2 * mb],
+      ]
+      ctx.send(200, { tables: rows.sort((a, b) => b[1] - a[1]).map(([name, bytes]) => ({ name, bytes })) })
+    },
     'GET /v1/system/status': (ctx) => {
       const now = Date.now()
       const nodeCounts = reportNodeCounts()

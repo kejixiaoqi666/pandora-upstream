@@ -142,7 +142,7 @@ describe('resolveRoute', () => {
   })
 
   it('设置先是站点，上线清单是最后一个页签，模块默认落在站点', () => {
-    expect(MODULES.system.tabs!.map(([k]) => k)).toEqual(['site', 'theme', 'notify', 'templates', 'hooks', 'setup'])
+    expect(MODULES.system.tabs!.map(([k]) => k)).toEqual(['site', 'theme', 'notify', 'templates', 'hooks', 'retention', 'setup'])
     expect(modulePath('system')).toBe('/system/site')
   })
 
