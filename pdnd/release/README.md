@@ -152,7 +152,7 @@ Windows 交叉构建只能证明 `CGO_ENABLED=0` 编译产物可生成，不能�
 
 节点端只有 NativeCore 一个数据面，未验证的协议组合直接报错，不回落到任何第三方内核。
 
-手工安装不经安装器的系统参数段（面板安装模板 `panel/internal/module/node/service/pdnd_install.sh.tmpl` 的 `pandora_tune_sysctl`：conntrack、监听队列、端口范围、收发缓冲），至少要补上
+手工安装不经安装器的系统参数段（面板安装模板 `panel/internal/module/fleet/service/pdnd_install.sh.tmpl` 的 `pandora_tune_sysctl`：conntrack、监听队列、端口范围、收发缓冲），至少要补上
 UDP 收发缓冲上限：Debian 13 缺省 `rmem_max` / `wmem_max` 是 212992，Hysteria2 / TUIC 的 quic-go 要 8MB
 拿不到，单连接大流量丢包，pdnd 启动时每个 QUIC 入站告警一次。pdnd 以无特权用户运行，不要为此给 unit 加
 `CAP_NET_ADMIN`（SO_RCVBUFFORCE），改 sysctl 上限即可，要在启动 pdnd 之前生效：
@@ -276,7 +276,7 @@ diff /etc/systemd/system/pandora-native.service pandora-native.service
 
 本目录的 `pandora-native.service` 是唯一正确的那份：`User=pandora`、
 `StateDirectory=pandora-native`、`ReadWritePaths` 一样不缺。面板安装器内联生成的是等价 unit（仅二进制与配置路径可变），
-`panel/internal/api/public/pdnd_install_test.go` 守住两者关键项一致。配套的权限要求：
+`panel/internal/module/fleet/service/pdnd_install_script_test.go` 的 `TestInstallScriptUnitMatchesPackaged` 守住两者逐行一致。配套的权限要求：
 
 ```bash
 chown root:pandora /etc/pandora-native/config.json && chmod 0640 /etc/pandora-native/config.json
