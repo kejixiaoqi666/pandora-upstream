@@ -55,7 +55,7 @@ func (p *Provider) createOnChain(ctx context.Context, submitURL string) (provide
 	switch resp.StatusCode {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
 	default:
-		return provider.CreateResponse{}, fmt.Errorf("epay: 链上建单被拒（HTTP %d）: %s", resp.StatusCode, gatewayMessage(body))
+		return provider.CreateResponse{}, fmt.Errorf("epay: 链上建单被拒（HTTP %d）: %s", resp.StatusCode, provider.GatewayMessage(body))
 	}
 
 	checkout, _, err := p.checkoutURL(resp.Header.Get("Location"))
@@ -133,7 +133,7 @@ func (p *Provider) PaymentDisplay(ctx context.Context, redirectURL string) (prov
 		return provider.Display{}, fmt.Errorf("epay: 读取收银台数据失败: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return provider.Display{}, fmt.Errorf("epay: 收银台数据返回 HTTP %d: %s", resp.StatusCode, gatewayMessage(body))
+		return provider.Display{}, fmt.Errorf("epay: 收银台数据返回 HTTP %d: %s", resp.StatusCode, provider.GatewayMessage(body))
 	}
 	var cr checkoutResp
 	if err := json.Unmarshal(body, &cr); err != nil {
@@ -157,25 +157,4 @@ func (p *Provider) PaymentDisplay(ctx context.Context, redirectURL string) (prov
 		}
 	}
 	return out, nil
-}
-
-// gatewayMessage 取渠道错误正文里的 message（JSON）或前 80 个字，给日志用。
-func gatewayMessage(body []byte) string {
-	var e struct {
-		Message string `json:"message"`
-		Msg     string `json:"msg"`
-	}
-	if json.Unmarshal(body, &e) == nil {
-		if e.Message != "" {
-			return e.Message
-		}
-		if e.Msg != "" {
-			return e.Msg
-		}
-	}
-	s := strings.TrimSpace(string(body))
-	if r := []rune(s); len(r) > 80 {
-		s = string(r[:80])
-	}
-	return s
 }

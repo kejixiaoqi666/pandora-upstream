@@ -446,6 +446,8 @@ type payDisplay struct {
 	Network   string     `json:"network"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	Expired   bool       `json:"expired"`
+	// QR 是收款地址的二维码（data:image/png;base64,…，内容只有地址），画不出来时缺席
+	QR string `json:"qr,omitempty"`
 }
 
 func payFrom(r paymentsvc.IntentResult) (payResponse, error) {
@@ -464,7 +466,7 @@ func payFrom(r paymentsvc.IntentResult) (payResponse, error) {
 		Reused:      r.Reused,
 	}
 	if d := r.Display; d != nil {
-		pd := payDisplay{Address: d.Address, Amount: d.Amount, Token: d.Token, Network: d.Network, Expired: d.Expired}
+		pd := payDisplay{Address: d.Address, Amount: d.Amount, Token: d.Token, Network: d.Network, Expired: d.Expired, QR: r.DisplayQR}
 		if !d.ExpiresAt.IsZero() {
 			exp := d.ExpiresAt
 			pd.ExpiresAt = &exp

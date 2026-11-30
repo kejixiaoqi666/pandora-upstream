@@ -232,6 +232,7 @@ func (s *Service) CompleteIntent(ctx context.Context, d IntentDraft) (IntentResu
 	if d.reused != nil {
 		res := *d.reused
 		res.Display = s.refreshDisplay(ctx, d.ad, res.RedirectURL)
+		res.DisplayQR = displayQR(ctx, res.Display)
 		return res, nil
 	}
 	if d.ad == nil || d.intentID == uuid.Nil {
@@ -355,6 +356,7 @@ func (s *Service) CompleteIntent(ctx context.Context, d IntentDraft) (IntentResu
 	out.RedirectURL = resp.RedirectURL
 	out.FormFields = formFields
 	out.Display = resp.Display
+	out.DisplayQR = displayQR(ctx, resp.Display)
 	if fillExpires != nil {
 		out.ExpiresAt = fillExpires
 	}

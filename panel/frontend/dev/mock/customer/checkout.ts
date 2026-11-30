@@ -314,7 +314,8 @@ export const checkout: MockModule = {
   },
 }
 
-/** Go payDisplay 的形状：数量是字符串、别当浮点；地址是不可用的占位串，汇率按 7.2 粗算，只为形状 */
+/** Go payDisplay 的形状：数量是字符串、别当浮点；地址是不可用的占位串，汇率按 7.2 粗算，只为形状。
+ *  Go 另带 qr（地址的 PNG 二维码 data URL，omitempty）；假后端不画 PNG，按「画不出来」让它缺席 */
 function onChainDisplay(cents: number) {
   return {
     address: 'T' + 'X'.repeat(33),

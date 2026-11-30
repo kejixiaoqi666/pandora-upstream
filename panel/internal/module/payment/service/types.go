@@ -313,6 +313,8 @@ type IntentResult struct {
 	Reused bool
 	// Display 非空表示付款信息要在页内显示（链上 USDT）；取不到时为空，用户端退回收银台地址。
 	Display *provider.Display
+	// DisplayQR 是 Display.Address 的二维码（data:image/png;base64,…）；没有 Display 或画不出来为空串。
+	DisplayQR string
 }
 
 // RecordResult 是一笔收款（回调、查单补记、线下收款）的入账结果。

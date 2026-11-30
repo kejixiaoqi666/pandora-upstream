@@ -61,6 +61,19 @@ const intentSchema = z.object({
   amount: z.number().int(),
   surcharge: z.number().int().nonnegative().default(0),
   reused: z.boolean(),
+  // 链上 USDT 的页内付款信息（Go payDisplay，omitempty）：qr 是收款地址的二维码 data URL（内容只有地址），画不出来时缺席。
+  // 现在的付款面板仍跳网关收银台，不读它；U 批次的页内付款页用
+  display: z
+    .object({
+      address: z.string(),
+      amount: z.string(),
+      token: z.string(),
+      network: z.string(),
+      expires_at: z.string().optional(),
+      expired: z.boolean(),
+      qr: z.string().optional(),
+    })
+    .optional(),
 })
 
 /** 回跳后要刷新的读数：余额、套餐、订单全在 customer 前缀下 */

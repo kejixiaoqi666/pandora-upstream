@@ -28,6 +28,7 @@ globs:
     - 总时长 `completeIntentBudget` 15 秒 = 渠道 12 秒 + 落库 `completeIntentPersistTimeout` 3 秒。必须低于 nginx 的 `proxy_read_timeout`（20 秒，`deploy/nginx-pandora.conf`）和面板请求超时：否则 nginx 先给用户回 504，用户以为失败再点，后端这次其实建好了，白白多出一张作废的发票。`safehttp.Timeout` 单请求 6 秒，CoinPayments 冷缓存（先查法币 ID 再建发票）两次请求也在 12 秒内。
     - 0 行 = 占位已被作废（并发再点、订单取消或超时），回 409 `conflict`；渠道已返回发票号的，仍另开短事务把 `provider_ref` 记到那条已作废的占位上（`repo.SetIntentProviderRef`，只在为空时写），以后这张发票被付了能按单号找回来源。前端收到 `conflict` 先刷新订单再判断能不能付。
     - 渠道失败或返回不合格时作废占位、回 503，再点支付会以 `订单号-序号` 重建。落库用 `context.WithoutCancel` 加 3 秒超时，用户断开也不留半状态。
+  - 链上 USDT 一类渠道给页内付款信息（`provider.Display`）时，意图的 `expires_at` 收紧到渠道锁定期限；过了它再调 `POST /v1/orders/:id/pay` 不复用，作废旧意图、以 `订单号-序号` 重新建单，拿到新地址（用例 `TestOnChainPayAfterExpiryGetsNewAddress`）。`IntentResult.DisplayQR` 是收款地址的 PNG 二维码 data URL（`service/display_qr.go`，boombuler/barcode，同两步验证 setup 的做法；内容只有地址），新建与复用都现画；画不出来记 Warn、为空串不拦付款。order 的 `payDisplay` 把它放在 `display.qr`（omitempty）。已知缺口：渠道在锁定期限前就判了超时（`Display.Expired`）时，期限到之前再点仍复用、回 `expired: true`。
   - 进程在两段之间退出留下的占位意图，30 秒后再点支付时被作废重建；巡检照常会查它。
   - 产品代码里只有 `CompleteIntent` 调 `CreatePayment`；测试用的一步建单 `CreateIntent` 只在 `helpers_pg_test.go` 里。
 - 商户单号（`outTradeNo`）：

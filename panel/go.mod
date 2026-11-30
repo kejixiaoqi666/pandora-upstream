@@ -46,7 +46,7 @@ require (
 
 require (
 	github.com/aegispanel/nodeapi v0.0.0-00010101000000-000000000000
-	github.com/boombuler/barcode v1.0.1 // indirect
+	github.com/boombuler/barcode v1.0.1
 	github.com/bytedance/gopkg v0.1.3 // indirect
 	github.com/bytedance/sonic v1.15.0 // indirect
 	github.com/bytedance/sonic/loader v0.5.0 // indirect
