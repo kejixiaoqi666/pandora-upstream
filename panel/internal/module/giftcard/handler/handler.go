@@ -18,7 +18,9 @@ import (
 
 // Service 是 handler 用到的 giftcard service 方法；*service.Service 实现它。
 type Service interface {
-	ListTemplates(ctx context.Context) ([]service.Template, error)
+	ListTemplates(ctx context.Context, deleted bool) ([]service.Template, error)
+	DeleteTemplate(ctx context.Context, id uuid.UUID) (string, error)
+	PreviewDeleteTemplate(ctx context.Context, id uuid.UUID) (service.DeletePreview, error)
 	SaveTemplate(ctx context.Context, in service.TemplateInput) (service.Template, error)
 	GenerateCodes(ctx context.Context, in service.GenerateInput) (service.Generated, error)
 	ListBatches(ctx context.Context, f service.BatchFilter) ([]service.Batch, int64, error)
@@ -41,6 +43,8 @@ const (
 	ScopeRedeem        = "gift_card_redeem"
 	ScopeCodesGenerate = "giftcard_codes_generate"
 	ScopeBatchExport   = "giftcard_batch_export"
+	// ScopeTemplateDelete 是删除模板
+	ScopeTemplateDelete = "giftcard_template_delete"
 )
 
 // SwitchRedeem 是兑换的功能开关（与 settings 的 SwitchGiftCardRedeem 同值；预览与兑换记录不受它管）。
@@ -82,6 +86,8 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/gift-cards", k.RequireAuth, h.saveTemplate)
 	v1.POST("/gift-cards/:id/codes", k.RequireAuth, k.Idempotency(ScopeCodesGenerate), h.generateCodes)
 	v1.POST("/gift-cards/codes/:id/toggle", k.RequireAuth, h.toggleCode)
+	v1.DELETE("/gift-cards/:id", k.RequireAuth, k.Idempotency(ScopeTemplateDelete), h.deleteTemplate)
+	v1.GET("/gift-cards/:id/delete-preview", k.RequireAuth, h.templateDeletePreview)
 }
 
 // limit 是按登录账号的每分钟限流；排在 RequireAuth 之后。

@@ -17,6 +17,8 @@ type Service interface {
 	SetStatus(ctx context.Context, id uuid.UUID, status string) error
 	ListCoupons(ctx context.Context, f service.ListFilter, limit, offset int) ([]service.Coupon, int64, error)
 	Redemptions(ctx context.Context, id uuid.UUID) ([]service.Redemption, error)
+	DeleteCoupon(ctx context.Context, id uuid.UUID) (string, error)
+	PreviewDelete(ctx context.Context, id uuid.UUID) (service.DeletePreview, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -35,6 +37,8 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/coupons", k.RequireAuth, h.createCoupon)
 	v1.POST("/coupons/batch", k.RequireAuth, k.Idempotency("coupon_batch_generate"), h.generateCoupons)
 	v1.POST("/coupons/:id/status", k.RequireAuth, h.setCouponStatus)
+	v1.DELETE("/coupons/:id", k.RequireAuth, k.Idempotency("coupon_delete"), h.deleteCoupon)
+	v1.GET("/coupons/:id/delete-preview", k.RequireAuth, h.couponDeletePreview)
 }
 
 // RegisterPublic 用户端不挂优惠券接口（报价走 order 的 v1/me/checkout/quote）。

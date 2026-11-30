@@ -167,7 +167,7 @@ func TestSaveTemplateValidation(t *testing.T) {
 		t.Fatal("改卡型应被拒")
 	}
 
-	list, err := e.svc.ListTemplates(admin)
+	list, err := e.svc.ListTemplates(admin, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestListTemplatesMarksArchivedPrice(t *testing.T) {
 	// 归档价格
 	e.mustExec(t, ctx, `UPDATE prices SET status = 'archived', row_version = row_version + 1 WHERE id = ?`, priceID)
 
-	list, err := e.svc.ListTemplates(admin)
+	list, err := e.svc.ListTemplates(admin, false)
 	if err != nil {
 		t.Fatalf("ListTemplates: %v", err)
 	}

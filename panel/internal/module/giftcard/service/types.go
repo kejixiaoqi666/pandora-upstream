@@ -86,6 +86,9 @@ type Template struct {
 	CodeTotal int64
 	CodeUsed  int64
 	CreatedAt time.Time
+	// DeletedAt 非空是已删除（软删、已归档）；DeletedByEmail 是删的管理员（账号已删为 nil）
+	DeletedAt      *time.Time
+	DeletedByEmail *string
 }
 
 // TemplateInput 是新建或修改模板的输入；ID 为 nil 是新建。卡型建好后不能改。

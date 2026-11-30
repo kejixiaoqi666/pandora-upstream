@@ -15,6 +15,8 @@ import (
 type listCouponsQuery struct {
 	Q      string `form:"q" binding:"max=200"`
 	Status string `form:"status" binding:"omitempty,oneof=active paused"`
+	// Deleted=1 只列已删除（软删）的券
+	Deleted string `form:"deleted" binding:"omitempty,oneof=0 1"`
 }
 
 // couponRequest 是单张创建与批量生成共用的券规格（JSON 平铺）。
@@ -138,6 +140,9 @@ type couponResponse struct {
 	Status                string     `json:"status"`
 	CreatedAt             time.Time  `json:"created_at"`
 	DiscountedTotal       int64      `json:"discounted_total"`
+	// DeletedAt、DeletedByEmail 只在已删除（软删）的券上有值
+	DeletedAt      *time.Time `json:"deleted_at"`
+	DeletedByEmail *string    `json:"deleted_by_email"`
 }
 
 // couponFrom 把 service.Coupon 转成响应 DTO。
@@ -188,6 +193,8 @@ func couponFrom(c service.Coupon) couponResponse {
 		Status:                c.Status,
 		CreatedAt:             c.CreatedAt,
 		DiscountedTotal:       money.MustCents(c.DiscountedTotal),
+		DeletedAt:             c.DeletedAt,
+		DeletedByEmail:        c.DeletedByEmail,
 	}
 }
 
@@ -243,4 +250,18 @@ type okResponse struct {
 // setStatusRequest 是启用/停用券的请求体。
 type setStatusRequest struct {
 	Status string `json:"status" binding:"required,max=32"`
+}
+
+// couponDeletedResponse 是删除券的回包：mode 是 purge（物理删除）或 soft（被订单用过，软删并停用）。
+type couponDeletedResponse struct {
+	Deleted bool   `json:"deleted"`
+	Mode    string `json:"mode"`
+}
+
+// couponDeletePreviewResponse 是删券前的预检：会怎么删，被多少条核销记录（每条对应一张下过单的订单）引用，
+// 其中仍有效（占用中或已确认）的几条。券删除不会被拦，所以没有 blocked / reason / fix。
+type couponDeletePreviewResponse struct {
+	Mode        string `json:"mode"`
+	Redemptions int64  `json:"redemptions"`
+	Active      int64  `json:"active_redemptions"`
 }

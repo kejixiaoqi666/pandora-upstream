@@ -172,6 +172,7 @@ func (s *Service) clock() time.Time {
 const (
 	ActionTemplateCreated = "gift_card_template.created"
 	ActionTemplateUpdated = "gift_card_template.updated"
+	ActionTemplateDeleted = "gift_card_template.deleted"
 	ActionCodesGenerated  = "gift_card.codes_generated"
 	ActionCodeToggled     = "gift_card.code_toggled"
 	ActionReportExported  = "gift_card.codes_report_exported"

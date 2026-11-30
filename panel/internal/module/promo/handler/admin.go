@@ -21,7 +21,8 @@ func (h *Handler) listCoupons(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	rows, total, err := h.svc.ListCoupons(c.Request.Context(), service.ListFilter{Query: q.Q, Status: q.Status}, limit, offset)
+	f := service.ListFilter{Query: q.Q, Status: q.Status, Deleted: q.Deleted == "1"}
+	rows, total, err := h.svc.ListCoupons(c.Request.Context(), f, limit, offset)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -121,4 +122,34 @@ func (h *Handler) setCouponStatus(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, okResponse{OK: true})
+}
+
+// deleteCoupon 删除一张券：没用过的物理删除，被订单用过的软删并停用（订单里照常显示原代码）。
+func (h *Handler) deleteCoupon(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	mode, err := h.svc.DeleteCoupon(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, couponDeletedResponse{Deleted: true, Mode: mode})
+}
+
+// couponDeletePreview 对应 GET /v1/coupons/:id/delete-preview：只读，不改任何数据。
+func (h *Handler) couponDeletePreview(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	p, err := h.svc.PreviewDelete(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, couponDeletePreviewResponse{Mode: p.Mode, Redemptions: p.Redemptions, Active: p.Active})
 }

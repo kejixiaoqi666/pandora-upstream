@@ -36,7 +36,7 @@ type fakeSvc struct {
 	redeem        func(service.RedeemInput) (service.RedeemResult, error)
 }
 
-func (f *fakeSvc) ListTemplates(_ context.Context) ([]service.Template, error) {
+func (f *fakeSvc) ListTemplates(_ context.Context, _ bool) ([]service.Template, error) {
 	return f.listTemplates()
 }
 

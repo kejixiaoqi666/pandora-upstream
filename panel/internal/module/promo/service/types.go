@@ -37,6 +37,7 @@ const (
 	ActionCreated        = "coupon.created"
 	ActionBatchGenerated = "coupon.batch_generated"
 	ActionStatusChange   = "coupon.status_change"
+	ActionDeleted        = "coupon.deleted"
 
 	ResourceCoupon = "coupon"
 )
@@ -74,6 +75,8 @@ type Spec struct {
 type ListFilter struct {
 	Query  string // 券码或名称包含（不分大小写）
 	Status string // active / paused
+	// Deleted 为真只列已删除（软删）的券，否则只列没删的
+	Deleted bool
 }
 
 // Coupon 是后台列表的一行。
@@ -95,6 +98,10 @@ type Coupon struct {
 	Status          string
 	CreatedAt       time.Time
 	DiscountedTotal decimal.Decimal // 未释放的占用（held + captured）减掉的总额
+	// DeletedAt 非空是已删除（软删）；DeletedBy 是删的管理员，DeletedByEmail 经 UserDirectory 补（账号已删为 nil）
+	DeletedAt      *time.Time
+	DeletedBy      *uuid.UUID
+	DeletedByEmail *string
 }
 
 // Redemption 是单张券的一条核销明细。
