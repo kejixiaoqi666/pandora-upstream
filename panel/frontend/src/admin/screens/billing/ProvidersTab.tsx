@@ -131,7 +131,7 @@ function ProviderTable({
     {
       key: 'act',
       header: '收新单 · 操作',
-      width: '260px',
+      width: '320px',
       align: 'right',
       render: (p) => {
         const offline = isOffline(p)
@@ -149,9 +149,9 @@ function ProviderTable({
               下移
             </button>
             {isEditableProvider(p) && p.has_credentials && (
-              <button type="button" className={css.textAction} onClick={() => onTest(p)}>
+              <Button variant="link" size="xs" onClick={() => onTest(p)}>
                 测试连通
-              </button>
+              </Button>
             )}
             <Switch aria-label={`${p.display_name} 收新单`} checked={mode === 'on'} onChange={(e) => onToggle(e.target.checked ? 'on' : 'paused', p)} />
             {isEditableProvider(p) && (
