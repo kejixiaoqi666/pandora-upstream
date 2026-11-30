@@ -5,14 +5,17 @@
 #
 #   deploy.sh upgrade <vX.Y.Z>          升级到 GitHub Release 的这个版本
 #   deploy.sh rollback [快照名]          回到快照（要退迁移时另加环境变量 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
-#   deploy.sh status                    当前程序、迁移版本、快照与历史
+#   deploy.sh install <vX.Y.Z>          用这一版发布包的 install.sh 装它：改了单元、nginx、geoip 的新版，以及用 install.sh
+#                                       升上来之后回到上一版（要退迁移时同样另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
+#   deploy.sh status                    当前程序、迁移版本、安装记录、快照（能不能 rollback）与历史
 #
 # 先跑 connect.sh。传给 upgrade.sh 的环境变量只认 PANDORA_UPGRADE_*（见 upgrade.sh 头注释）。
+# install 跑的是发布包里的 install.sh：它只要 PANDORA_ASSUME_YES=1（upgrade.sh 给），用的是面板机上已有的配置。
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
-case "${1:-}" in upgrade | rollback | status) ;; *) sed -n '2,10p' "$0" >&2; exit 64 ;; esac
+case "${1:-}" in upgrade | rollback | install | status) ;; *) sed -n '2,12p' "$0" >&2; exit 64 ;; esac
 
 tool=/var/lib/pandora-upgrade/tool
 ssh prod "install -d -m 0700 /var/lib/pandora-upgrade $tool"
@@ -41,10 +44,10 @@ echo "deploy: 已起单元 $unit（面板机上 journalctl -u $unit 看完整输
 # 跟日志到单元结束
 ssh prod "journalctl -u $unit -f -o cat --no-pager & jp=\$!; while systemctl is-active --quiet $unit; do sleep 3; done; sleep 2; kill \$jp 2>/dev/null; wait \$jp 2>/dev/null; true"
 code="$(ssh prod "journalctl -u $unit -o cat --no-pager | sed -n 's/.*status=\([0-9]*\).*/\1/p' | tail -n 1")"
-result="$(ssh prod "journalctl -u $unit --no-pager -o cat | grep -E '升级完成|回滚完成|已回滚到升级前|失败：' | tail -n 1")"
+result="$(ssh prod "journalctl -u $unit --no-pager -o cat | grep -E '升级完成|回滚完成|install 完成|已回滚到升级前|失败：' | tail -n 1")"
 echo "deploy: ${result:-（日志里没有结论行，去面板机看 journalctl -u $unit）}"
 case "$result" in
-  *升级完成* | *回滚完成*) exit 0 ;;
+  *升级完成* | *回滚完成* | *"install 完成"*) exit 0 ;;
   *已回滚到升级前*) exit 2 ;;
   *) exit "${code:-1}" ;;
 esac

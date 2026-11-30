@@ -7,7 +7,11 @@
 #                                 停服之后任何一步失败，自动回滚到刚留的快照
 #   upgrade.sh rollback [快照名]   回到快照（缺省最近一个）：当前程序把迁移退回快照时的版本 → 换回快照里的文件
 #                                 → 收敛权限 → 起服务 → 观察窗口
-#   upgrade.sh status             当前程序、迁移版本、快照与最近的历史
+#   upgrade.sh install <vX.Y.Z>   用这一版发布包自己的 install.sh 装它（升或回都行）：预检 → 下载并核对发布包 → 核对迁移线
+#                                 → 加密备份 → 库比这一版新就先用当前程序退迁移（要 PANDORA_UPGRADE_CONFIRM_DOWN=1）
+#                                 → PANDORA_ASSUME_YES=1 跑包里的 install.sh。新版改了单元、nginx、geoip 时的升级，和用
+#                                 install.sh 升上来之后的回滚，都走这一条。没有观察窗口、不自动回滚：装完按 prod-ops 盯着
+#   upgrade.sh status             当前程序、迁移版本、安装记录、快照（能不能 rollback）与最近的历史
 #
 # 只动面板自己的文件：/opt/pandora/bin/pandora、/opt/pandora/pdnd-dist/、/opt/pandora/release.env，以及
 # /opt/pandora/deploy/ 里已有的同名脚本（换成发布包里的版本，不新增）。不碰系统包、PostgreSQL / Redis / nginx 配置、
@@ -15,7 +19,11 @@
 # 「变没变」按 install.sh 留下的安装记录 /opt/pandora/install.sha256（它最后一次装的发布包的 SHA256SUMS）判：新包里只有
 # install.sh 才装的文件（INSTALL_OWNED_RE：systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器）
 # 与记录有一处不同，或者没有这份记录（install.sh 还没写过它的旧安装），就在改任何东西之前拒绝，列出是哪些文件，提示改用
-# install.sh。手动回滚同理：快照之后用 install.sh 升过（记录变了）就拒绝，只换回程序会和新的单元、nginx 对不上。
+# install.sh。手动回滚同理：快照之后用 install.sh 升过（记录变了，或快照没记、现在有记录）就拒绝，只换回程序会和新的单元、
+# nginx 对不上，要回到那一版走 install（见上）。
+# 为什么 install 要先退迁移：旧版程序遇到库里有它不认识的更高号迁移时，goose 的 up 什么也不做、不报错（只核对低于库里
+# 最高号却没执行的），旧程序就会跑在新表结构上；它的 down 又找不到库里最高的那个迁移（version not found）。所以只能在
+# 换程序之前，用认识这些迁移的当前程序退。
 #
 # 环境变量：
 #   PANDORA_UPGRADE_TREE=<目录>      不下载，用这个已解好的发布目录（root 独占、带 SHA256SUMS）；这时版本参数可省
@@ -98,6 +106,14 @@ db_version() {
 db_applied_count() {
   local v
   v="$(db_query 'SELECT count(DISTINCT version_id) FROM goose_db_version WHERE is_applied AND version_id > 0')" || return 1
+  [[ "$v" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$v"
+}
+# 号不大于 $1 的已执行迁移个数（install 回到旧版时，旧程序要认识的就是这些）
+db_applied_count_upto() {
+  local v
+  [[ "$1" =~ ^[0-9]+$ ]] || return 1
+  v="$(db_query "SELECT count(DISTINCT version_id) FROM goose_db_version WHERE is_applied AND version_id > 0 AND version_id <= $1")" || return 1
   [[ "$v" =~ ^[0-9]+$ ]] || return 1
   printf '%s\n' "$v"
 }
@@ -208,12 +224,17 @@ install_drift() {
   ' "$INSTALL_RECORD" "$1/SHA256SUMS" | sort
 }
 
+# 走 install 的命令（拒绝时给出）：面板机上直接跑，或 agent 经 prod-ops 的 deploy.sh
+install_hint() {
+  printf '面板机上 upgrade.sh install %s，agent 用 .agents/skills/prod-ops/deploy.sh install %s（先问用户；要退迁移时另加 PANDORA_UPGRADE_CONFIRM_DOWN=1）' "$1" "$1"
+}
+
 # 新包改了 install.sh 才装的东西就停下：upgrade.sh 只换程序，单元、nginx、geoip 会和新程序对不上
 require_no_install_drift() {
-  local tree="$1" drift
-  [ -f "$INSTALL_RECORD" ] || die "没有 install.sh 的安装记录 $INSTALL_RECORD（它由新版 install.sh 在装完时写）：这次请用发布包里的 install.sh 升级（先问用户），之后的升级 upgrade.sh 才判断得了要不要它。没有改任何东西"
+  local tree="$1" version="$2" drift
+  [ -f "$INSTALL_RECORD" ] || die "没有 install.sh 的安装记录 $INSTALL_RECORD（新版 install.sh 装完、HTTPS 边缘也好了才写；升级中途失败会删掉）：这次请走 install：$(install_hint "$version")。之后的升级 upgrade.sh 才判断得了要不要它。没有改任何东西"
   drift="$(install_drift "$tree")"
-  [ -z "$drift" ] || die "这一版改了只有 install.sh 才装的东西（$(printf '%s' "$drift" | paste -sd ' ' -)），upgrade.sh 不碰它们：请改用发布包里的 install.sh 升级（先问用户）。没有改任何东西"
+  [ -z "$drift" ] || die "这一版改了只有 install.sh 才装的东西（$(printf '%s' "$drift" | paste -sd ' ' -)），upgrade.sh 不碰它们：请走 install：$(install_hint "$version")。没有改任何东西"
 }
 
 # 安装记录的摘要；没有记录写 none
@@ -312,12 +333,14 @@ restore_snapshot() {
 
 # 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1
 rollback_to() {
-  local snap="$1" mode="$2" target db cur_max i rec
+  local snap="$1" mode="$2" target db cur_max i rec from
   target="$(env_value "$snap/snapshot.env" DB_VERSION)"
   [[ "$target" =~ ^[0-9]+$ ]] || die "快照 $snap 缺 DB_VERSION"
+  # 没记 INSTALL_RECORD 的旧格式快照按 none 比：快照之后才有了记录，说明 install.sh 升过
   rec="$(env_value "$snap/snapshot.env" INSTALL_RECORD)"
-  if [ -n "$rec" ] && [ "$rec" != "$(install_record_sum)" ]; then
-    die "快照 ${snap##*/} 之后用 install.sh 升过（systemd 单元、nginx 等跟着换了），只换回程序会和它们对不上：要回到那一版，用那一版发布包的 install.sh（先问用户）。什么都没改"
+  if [ "${rec:-none}" != "$(install_record_sum)" ]; then
+    from="$(env_value "$snap/snapshot.env" FROM)"
+    die "快照 ${snap##*/} 之后用 install.sh 升过（systemd 单元、nginx 等跟着换了），只换回程序会和它们对不上。要回到那一版（${from%%(*}）走 install：$(install_hint "${from%%(*}")。什么都没改"
   fi
   db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）；什么都没改"
   if (( db > target )) && [ "$mode" != auto ] && [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; then
@@ -358,7 +381,7 @@ cmd_upgrade() {
   fi
   tree="$(fetch_tree "$version")"
   verify_tree "$tree"
-  require_no_install_drift "$tree"
+  require_no_install_drift "$tree" "${version:-<版本>}"
   TO_LABEL="$(env_value "$tree/deploy/release-artifact.env" PANDORA_RELEASE_VERSION)"
   TO_LABEL="${TO_LABEL:-$version}(sha256:$(sha256sum "$tree/bin/pandora" | cut -c1-12))"
 
@@ -422,16 +445,78 @@ cmd_rollback() {
   record rollback "$FROM_LABEL" "$TO_LABEL" ok
 }
 
+# 用发布包自己的 install.sh 装这一版：install.sh 升上来之后的回滚（旧版），或改了单元、nginx、geoip 的新版
+cmd_install() {
+  local version="${1:-}" tree db new_max new_applied known cur_max i rc=0
+  ACTION=install
+  [ -n "$version" ] || [ -n "${PANDORA_UPGRADE_TREE:-}" ] || die "用法：upgrade.sh install <vX.Y.Z>"
+  TO_LABEL="${version:-$PANDORA_UPGRADE_TREE}"
+  preflight
+  FROM_LABEL="$(current_label)"
+  tree="$(fetch_tree "$version")"
+  verify_tree "$tree"
+  [ -f "$tree/deploy/install.sh" ] || die "发布包缺 deploy/install.sh"
+  TO_LABEL="$(env_value "$tree/deploy/release-artifact.env" PANDORA_RELEASE_VERSION)"
+  TO_LABEL="${TO_LABEL:-$version}(sha256:$(sha256sum "$tree/bin/pandora" | cut -c1-12))"
+
+  # 迁移线：库里号不大于这一版最高号的已执行迁移，这一版程序都得认识；比它高的要先退掉（见头注释）
+  db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）"
+  read -r new_max new_applied < <(binary_migrations "$tree/bin/pandora") || die "这一版程序读不出迁移状态"
+  known="$(db_applied_count_upto "$new_max")" || die "读不出库里执行过的迁移个数"
+  (( new_applied == known )) \
+    || die "库里号不大于 $new_max 的迁移执行过 $known 个，这一版程序只认识其中 $new_applied 个：不是同一条迁移线。没有改任何东西"
+  if (( db > new_max )); then
+    [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" = 1 ] \
+      || die "这一版的迁移只到 $new_max，库里是 $db：要先把迁移退到 $new_max，会丢掉这些迁移加的列和表里的数据。确认后加 PANDORA_UPGRADE_CONFIRM_DOWN=1 重跑；没有改任何东西"
+    read -r cur_max _ < <(binary_migrations "$INSTALL_DIR/bin/pandora") || die "当前程序读不出迁移状态；没有改任何东西"
+    (( cur_max >= db )) || die "当前程序只认识到迁移 $cur_max，库里是 $db，没法退；没有改任何东西。要用户决定是否恢复备份"
+  fi
+  log "走 install：$FROM_LABEL → $TO_LABEL；库里迁移 $db，这一版最高 $new_max"
+
+  log "加密备份（pandora-backup.service，含配置了的异地上传）"
+  systemctl start pandora-backup.service || die "备份失败（journalctl -u pandora-backup -n 50）；没有改任何东西"
+  [ "$(systemctl show -p Result --value pandora-backup.service 2>/dev/null)" = success ] \
+    || die "备份单元结果不是 success（journalctl -u pandora-backup -n 50）；没有改任何东西"
+
+  if (( db > new_max )); then
+    log "停服务，用当前程序把迁移从 $db 退到 $new_max"
+    stop_services || die "停服务失败"
+    for ((i = 0; i < 500 && db > new_max; i++)); do
+      log "migrate down（$db）"
+      pandora_run "$INSTALL_DIR/bin/pandora" migrate down \
+        || die "migrate down 在 $db 失败；服务已停、程序没换。要用户决定：修好后重跑 install，或恢复刚做的备份（RUNBOOK 第 9 章）"
+      db="$(db_version)" || die "读不出迁移版本；服务已停、程序没换"
+    done
+    (( db <= new_max )) || die "迁移退到了 $db，没到 $new_max；服务已停、程序没换"
+  fi
+
+  log "跑这一版的 install.sh（没有观察窗口、不自动回滚）"
+  PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || rc=$?
+  [ "$rc" = 0 ] || die "install.sh 退出码 $rc（输出见上）。它自己的提示照做后重跑 install；升级前的备份见上"
+  if ! cmp -s "$INSTALL_RECORD" "$tree/SHA256SUMS"; then
+    log "注意：install.sh 没写这一版的安装记录（多半是 HTTPS 边缘没配好，见上），下一次升级仍会要求走 install"
+  fi
+  record install "$FROM_LABEL" "$TO_LABEL" ok
+  log "install 完成：$(current_label)，迁移 $(db_version || echo '?')。没有观察窗口：按 prod-ops「发布后盯 30 分钟」盯着"
+}
+
 cmd_status() {
-  local s
+  local s rec
   MIGRATION_URL=""
   printf '程序：%s\n' "$(current_label)"
   printf '迁移：%s\n' "$(db_version || echo '读不出')"
   for s in "${SERVICES[@]}"; do printf '%s：%s\n' "$s" "$(systemctl is-active "$s" 2>/dev/null || true)"; done
+  if [ -f "$INSTALL_RECORD" ]; then
+    printf '安装记录：有（sha256:%s）\n' "$(install_record_sum | cut -c1-12)"
+  else
+    printf '安装记录：没有（下一次升级要走 install）\n'
+  fi
   printf '快照：\n'
   if [ -d "$SNAP_ROOT" ]; then
     for s in $(ls -1 "$SNAP_ROOT" | sort -r); do
-      printf '  %s  %s  迁移 %s\n' "$s" "$(env_value "$SNAP_ROOT/$s/snapshot.env" FROM)" "$(env_value "$SNAP_ROOT/$s/snapshot.env" DB_VERSION)"
+      rec="$(env_value "$SNAP_ROOT/$s/snapshot.env" INSTALL_RECORD)"
+      if [ "${rec:-none}" = "$(install_record_sum)" ]; then rec='能 rollback'; else rec='之后用 install.sh 升过，回去要走 install'; fi
+      printf '  %s  %s  迁移 %s  %s\n' "$s" "$(env_value "$SNAP_ROOT/$s/snapshot.env" FROM)" "$(env_value "$SNAP_ROOT/$s/snapshot.env" DB_VERSION)" "$rec"
     done
   fi
   printf '最近的历史：\n'
@@ -441,6 +526,7 @@ cmd_status() {
 case "${1:-}" in
   upgrade) shift; cmd_upgrade "$@" ;;
   rollback) shift; cmd_rollback "$@" ;;
+  install) shift; cmd_install "$@" ;;
   status) cmd_status ;;
-  *) echo "用法：upgrade.sh upgrade <vX.Y.Z> | rollback [快照名] | status（见脚本头注释）" >&2; exit 64 ;;
+  *) echo "用法：upgrade.sh upgrade <vX.Y.Z> | rollback [快照名] | install <vX.Y.Z> | status（见脚本头注释）" >&2; exit 64 ;;
 esac

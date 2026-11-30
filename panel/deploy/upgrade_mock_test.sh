@@ -4,7 +4,10 @@
 # 覆盖：1 正常升级 2 迁移线不符拒绝 3 降级拒绝 4 备份失败不动程序 5 新版不健康自动回滚（退迁移、换回文件）
 #       （1、5 另核 pdnd-dist 收紧到 0755 / 0644）6 迁移中途失败自动回滚 7 观察窗口里崩溃重启自动回滚 8 手动回滚要确认才退迁移 9 升级前不健康拒绝 10 快照只留 3 个
 #       11 新包改了只有 install.sh 才装的文件（单元、geoip）拒绝 12 没有 install.sh 的安装记录拒绝
-#       13 快照之后用 install.sh 升过，手动回滚拒绝
+#       13 快照之后用 install.sh 升过，手动回滚拒绝并给出 install 的命令；status 标出这个快照要走 install
+#       14 旧格式快照（没记 INSTALL_RECORD）之后用 install.sh 升过：同样拒绝；从没有过记录的照常回滚
+#       15 install 回到旧版：没确认不退迁移、什么都不动；确认后备份 → 停服 → 当前程序退迁移 → 旧版 install.sh，记录换成旧版的
+#       16 install 装改了单元的新版：不退迁移、跑新版 install.sh；之后同一组单元的版本 upgrade.sh 照常升
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 UP="$HERE/upgrade.sh"
@@ -79,6 +82,18 @@ make_tree() {
   echo "# healthcheck $ver" >"$d/deploy/healthcheck.sh"
   printf 'PANDORA_RELEASE_VERSION=%s\n' "$ver" >"$d/deploy/release-artifact.env"
   echo '# install-lib' >"$d/deploy/install-lib.sh"
+  # 假 install.sh（各版本内容相同，否则每一版都算「install.sh 变了」）：换程序、迁移 up、写安装记录、起服务
+  cat >"$d/deploy/install.sh" <<FAKEINSTALL
+#!/usr/bin/env bash
+root="\$(cd "\$(dirname "\$0")/.." && pwd -P)"
+[ "\${PANDORA_ASSUME_YES:-}" = 1 ] || exit 8
+echo "install \$(sed -n 's/^PANDORA_RELEASE_VERSION=//p' "\$root/deploy/release-artifact.env")" >>"$T/order.log"
+cp "\$root/bin/pandora" "$T/sb/opt/pandora/bin/pandora"
+"$T/sb/opt/pandora/bin/pandora" migrate up
+cp "\$root/deploy/release-artifact.env" "$T/sb/opt/pandora/release.env"
+cp "\$root/SHA256SUMS" "$T/sb/opt/pandora/install.sha256"
+touch "$T/running"
+FAKEINSTALL
   echo '[Service]' >"$d/deploy/systemd/pandora-serve.service"
   echo 'xdb-v4' >"$d/geoip/ip2region_v4.xdb"
   case " $* " in *" UNIT2 "*) echo 'SystemCallFilter=@chown' >>"$d/deploy/systemd/pandora-serve.service" ;; esac
@@ -92,6 +107,7 @@ cat >"$T/psql.sh" <<EOF
 [[ "\${PGOPTIONS:-}" == *default_transaction_read_only=on* ]] || { echo 'not read-only' >&2; exit 9; }
 case "\$*" in
   *"max(version_id)"*) sort -n "$T/db" | tail -n 1 | grep . || echo 0 ;;
+  *"version_id <= "*) n=\$(printf '%s' "\$*" | sed -n 's/.*version_id <= \([0-9]*\).*/\1/p'); awk -v n="\$n" '\$1 <= n' "$T/db" | grep -c . || true ;;
   *"count(DISTINCT"*) grep -c . "$T/db" || true ;;
   *) exit 9 ;;
 esac
@@ -242,7 +258,7 @@ reset
 make_tree "$T/v2" v2.0.0 5 UNIT2 GEO6
 if upgrade_to "$T/v2"; then fail '11: 改了单元与 geoip 应拒绝'; fi
 grep -q 'deploy/systemd/pandora-serve.service geoip/ip2region_v6.xdb' "$T/out" || fail '11: 应列出变了的文件'
-grep -q '改用发布包里的 install.sh' "$T/out" || fail '11: 应提示改用 install.sh'
+grep -q '请走 install：面板机上 upgrade.sh install' "$T/out" || fail '11: 应提示走 install'
 unchanged 11
 ! grep -qx backup "$T/order.log" 2>/dev/null || fail '11: 不该备份'
 [ ! -d "$SB/var/lib/pandora-upgrade/snapshots" ] || [ -z "$(ls "$SB/var/lib/pandora-upgrade/snapshots")" ] || fail '11: 不该留快照'
@@ -264,6 +280,51 @@ cp "$T/v3/SHA256SUMS" "$SB/opt/pandora/install.sha256"
 : >"$T/order.log"
 if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '13: install.sh 之后的手动回滚应拒绝'; fi
 grep -q '之后用 install.sh 升过' "$T/out" || fail '13: 应说明快照之后用 install.sh 升过'
+grep -q 'upgrade.sh install v1.0.0' "$T/out" || fail '13: 应给出回到 v1.0.0 的 install 命令'
 [ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] && [ -f "$T/running" ] && ! grep -qx stop "$T/order.log" || fail '13: 不该动'
+run bash "$UP" status || fail '13: status 应成功'
+grep -q '回去要走 install' "$T/out" || fail '13: status 应标出这个快照要走 install'
+
+# 14. 旧格式快照（P4 之前的 upgrade.sh 留的，没有 INSTALL_RECORD 行）：之后用 install.sh 升过就拒绝；
+#     机器上从来没有安装记录（快照与现在都是 none）照常回滚
+reset
+make_tree "$T/v2" v2.0.0 5
+upgrade_to "$T/v2" || fail '14: 升级应成功'
+sed -i '/^INSTALL_RECORD=/d' "$SB"/var/lib/pandora-upgrade/snapshots/*/snapshot.env
+cp "$T/v3/SHA256SUMS" "$SB/opt/pandora/install.sha256"
+: >"$T/order.log"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '14: 旧格式快照之后用 install.sh 升过，手动回滚应拒绝'; fi
+grep -q '之后用 install.sh 升过' "$T/out" || fail '14: 应说明快照之后用 install.sh 升过'
+[ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] && [ -f "$T/running" ] && ! grep -qx stop "$T/order.log" || fail '14: 不该动'
+rm -f "$SB/opt/pandora/install.sha256"
+run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback || fail '14: 从没有安装记录时旧格式快照应照常回滚'
+[ "$(bin_max)" = 3 ] && [ "$(db_top)" = 3 ] || fail "14: 没回到 v1 bin=$(bin_max) db=$(db_top)"
+
+# 15. install 回到旧版（13 的局面：v2 经 upgrade.sh、之后 install.sh 换了单元）：没确认拒绝、什么都不动、不备份；
+#     确认后先备份，停服，用当前程序（认识 5）把迁移退到 3，再跑 v1 的 install.sh，安装记录换成 v1 的
+reset
+make_tree "$T/v2" v2.0.0 5
+upgrade_to "$T/v2" || fail '15: 升级应成功'
+cp "$T/v3/SHA256SUMS" "$SB/opt/pandora/install.sha256"
+: >"$T/order.log"
+if run PANDORA_UPGRADE_TREE="$T/v1" bash "$UP" install; then fail '15: 要退迁移没确认应拒绝'; fi
+grep -q 'PANDORA_UPGRADE_CONFIRM_DOWN=1' "$T/out" || fail '15: 应提示确认变量'
+[ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] && [ -f "$T/running" ] && [ ! -s "$T/order.log" ] || fail '15: 没确认时不该动、不该备份'
+run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '15: 确认后 install 应成功'
+[ "$(bin_max)" = 3 ] && [ "$(db_top)" = 3 ] && [ -f "$T/running" ] || fail "15: 没回到 v1 bin=$(bin_max) db=$(db_top)"
+[ "$(tr '\n' ' ' <"$T/order.log")" = 'backup stop install v1.0.0 ' ] || fail "15: 顺序不对：$(tr '\n' ' ' <"$T/order.log")"
+cmp -s "$T/v1/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail '15: 安装记录应换成 v1 的'
+hist_has $'install\tv2.0.0' || fail '15: 历史没记 install'
+upgrade_to "$T/v2" || fail '15: install 回来之后，同一组单元的版本 upgrade.sh 应照常升'
+
+# 16. install 装改了单元的新版：迁移只往上走、不停服退迁移；之后同一组单元的版本 upgrade.sh 照常升
+reset
+make_tree "$T/v3" v3.0.0 5 UNIT2
+: >"$T/order.log"
+run PANDORA_UPGRADE_TREE="$T/v3" bash "$UP" install || fail '16: install 新版应成功'
+[ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] || fail "16: 没装上 v3 bin=$(bin_max) db=$(db_top)"
+[ "$(tr '\n' ' ' <"$T/order.log")" = 'backup install v3.0.0 ' ] || fail "16: 顺序不对：$(tr '\n' ' ' <"$T/order.log")"
+make_tree "$T/v4" v4.0.0 6 UNIT2
+upgrade_to "$T/v4" || fail '16: 单元没再变，upgrade.sh 应照常升'
 
 printf 'upgrade mock: PASS\n'
