@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approveBody, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, settingsBody, settingsToForm } from './logic'
+import { approveBody, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownIgnoredText, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, settingsBody, settingsToForm } from './logic'
 
 describe('分销设置表单', () => {
   it('万分比与百分数互转；折扣说法', () => {
@@ -55,9 +55,15 @@ describe('专属折扣', () => {
   })
 
   it('列表说法：专属优先，没设写跟的统一值', () => {
-    expect(memberDiscountText(3000, 2000)).toBe('打 7 折（专属）')
+    expect(memberDiscountText(1500, 2000)).toBe('打 8.5 折（专属）')
     expect(memberDiscountText(null, 2000)).toBe('打 8 折（统一）')
     expect(memberDiscountText(null, undefined)).toBe('跟统一折扣')
+    // 专属比统一更优惠：按统一算（同 Go 的 discountOf），另标「未生效」；等于统一不算
+    expect(memberDiscountText(3000, 2000)).toBe('打 8 折（按统一）')
+    expect(ownIgnoredText(3000, 2000)).toBe('专属打 7 折未生效')
+    expect(memberDiscountText(2000, 2000)).toBe('打 8 折（专属）')
+    expect(ownIgnoredText(2000, 2000)).toBe('')
+    expect(ownIgnoredText(3000, undefined)).toBe('')
   })
 })
 

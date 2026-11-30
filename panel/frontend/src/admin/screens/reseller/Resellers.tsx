@@ -6,7 +6,7 @@ import { useApi } from '../../../shell/runtime'
 import { Button, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
 import { formatDateTime } from '../marketing/logic'
 import { PAGE, useFailure, useInvalidateReseller, useResellerSettings, useResellers, type Reseller, type ResellerSettings } from './api'
-import { DAILY_LIMIT_MAX, RESELLER_STATUS, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter } from './logic'
+import { DAILY_LIMIT_MAX, RESELLER_STATUS, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, ownIgnoredText, parseFilter } from './logic'
 import css from './reseller.module.css'
 
 const matches = z.array(z.object({id:z.string(),owner:z.string(),plan:z.string(),label:z.string()}))
@@ -70,7 +70,10 @@ export function Resellers() {
                       {m.email || '已注销的用户'}
                     </a>
                     <span className={`${css.sub} m-only`}>品牌名：{m.brand_name || '没设（用套餐名）'}</span>
-                    <span className={`${css.sub} m-only`}>折扣：{memberDiscountText(m.discount_bp, unified)}</span>
+                    <span className={`${css.sub} m-only`}>
+                      折扣：{memberDiscountText(m.discount_bp, unified)}
+                      {ownIgnoredText(m.discount_bp, unified) && `，${ownIgnoredText(m.discount_bp, unified)}`}
+                    </span>
                   </span>
                 ),
               },
@@ -88,6 +91,11 @@ export function Resellers() {
                 render: (m) => (
                   <span className={css.cell}>
                     <span className={m.discount_bp === null ? css.sub : css.main}>{memberDiscountText(m.discount_bp, unified)}</span>
+                    {ownIgnoredText(m.discount_bp, unified) && (
+                      <Tag tone="warn" title="专属折扣比统一折扣更优惠，开通与续费按统一折扣算；改专属折扣或改回跟统一后标记消失">
+                        {ownIgnoredText(m.discount_bp, unified)}
+                      </Tag>
+                    )}
                     <span className={css.sub}>{memberDailyLimitText(m.daily_limit, unifiedSettings?.daily_limit)}</span>
                   </span>
                 ),
@@ -260,7 +268,7 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
       ? built.body.discount_bp === null
         ? `留空：跟${unifiedText}，后台改统一折扣时跟着变`
         : `优惠 ${bpToPercent(built.body.discount_bp)}%，即零售价${discountText(built.body.discount_bp)}；${
-            unified !== undefined && built.body.discount_bp > unified.discount_bp ? '以前设的，比统一折扣更优惠，原样保存可以，改的话' : ''
+            unified !== undefined && built.body.discount_bp > unified.discount_bp ? '比统一折扣更优惠，现在按统一折扣算、原样保存可以；改的话' : ''
           }不能比${unifiedText}更优惠`
       : '填优惠的百分数，如 30 = 打 7 折；留空跟统一折扣'
   return (

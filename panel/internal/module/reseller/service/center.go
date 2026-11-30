@@ -38,10 +38,12 @@ func (s *Service) requireActive(ctx context.Context) (authn.Principal, model.Res
 	return p, m, nil
 }
 
-// discountOf 是这位分销商生效的折扣（万分比）：设了专属折扣用它，否则用后台统一折扣。
+// discountOf 是这位分销商生效的折扣（万分比）：设了专属折扣取专属与统一里不那么优惠的一个（专属不能比统一更优惠，
+// 统一折扣后来调低了、或 Q11 之前设的更优惠的专属折扣，按统一算；PR #73 审查 S1，协调线程按默认定、已转用户），
+// 没设用后台统一折扣。
 func discountOf(m model.Reseller, cfg settingssvc.ResellerSettings) int {
 	if m.DiscountBP != nil {
-		return *m.DiscountBP
+		return min(*m.DiscountBP, cfg.DiscountBP)
 	}
 	return cfg.DiscountBP
 }

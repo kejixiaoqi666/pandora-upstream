@@ -38,6 +38,10 @@ func (f *fakeSettings) ResellerSettings(context.Context) (settingssvc.ResellerSe
 	return f.cfg, nil
 }
 
+func (f *fakeSettings) ResellerSettingsLocked(ctx context.Context) (settingssvc.ResellerSettings, error) {
+	return f.ResellerSettings(ctx)
+}
+
 func (f *fakeSettings) Site(context.Context) (settingssvc.Site, error) {
 	return settingssvc.Site{Timezone: "Asia/Shanghai"}, nil
 }

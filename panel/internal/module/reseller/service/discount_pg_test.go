@@ -116,10 +116,11 @@ func TestResellerOwnDiscount(t *testing.T) {
 		t.Fatal("同值不该写审计")
 	}
 
-	// 统一折扣调低到 1000：只在写入时校验，已设的 1500 照旧生效（不改存量），下次改时才要满足新的统一折扣
+	// 统一折扣调低到 1000：库里的 1500 不改，但结算取专属与统一里不那么优惠的一个，按 1000（审查 S1）；
+	// 下次改专属折扣时要满足新的统一折扣
 	e.settings.cfg.DiscountBP = 1000
-	if got := open(uctx); got != 1500 {
-		t.Fatalf("统一折扣改动不该影响已设的专属折扣，got %d", got)
+	if got := open(uctx); got != 1000 {
+		t.Fatalf("专属 1500 比统一 1000 更优惠，应按统一 1000 算，got %d", got)
 	}
 	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1200)}); codeOf(err) != errs.ValidationFailed {
 		t.Fatalf("统一调到 1000 后再设 1200 应 422，got %v", err)
@@ -133,6 +134,12 @@ func TestResellerOwnDiscount(t *testing.T) {
 	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1500), DailyLimit: &DailyLimitUpdate{N: &limit}}); err != nil {
 		t.Fatalf("原样带回存量折扣不该拦，got %v", err)
 	}
+	// 统一折扣又调回 1800：专属 1500 不比它优惠，专属重新生效
+	e.settings.cfg.DiscountBP = 1800
+	if got := open(uctx); got != 1500 {
+		t.Fatalf("统一 1800 时应按专属 1500，got %d", got)
+	}
+	e.settings.cfg.DiscountBP = 1000
 
 	// 改回跟统一折扣：按现在的统一值 1000
 	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: &DiscountUpdate{}}); err != nil {
@@ -243,23 +250,24 @@ func TestApproveDefaultsFollowUnified(t *testing.T) {
 		}
 		in := ApproveInput{}
 		if i == 1 {
-			in.DiscountBP = &e.settings.cfg.DiscountBP // 等于统一折扣：不比它更优惠，允许
+			own := 1500 // 比统一 2000 不优惠，允许
+			in.DiscountBP = &own
 		}
 		if err := e.svc.Approve(actx, app.ID, in); err != nil {
 			t.Fatal(err)
 		}
 	}
-	e.settings.cfg.DiscountBP, e.settings.cfg.DailyLimit = 1000, 50
+	e.settings.cfg.DiscountBP, e.settings.cfg.DailyLimit = 1800, 50
 	if _, err := e.svc.Open(asUser(e.ctx, a), OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 1}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.orders.opened[len(e.orders.opened)-1]; got.DiscountBP != 1000 || got.DailyLimit != 50 {
-		t.Fatalf("没带条件的应跟统一的新值 1000 / 50，got %d / %d", got.DiscountBP, got.DailyLimit)
+	if got := e.orders.opened[len(e.orders.opened)-1]; got.DiscountBP != 1800 || got.DailyLimit != 50 {
+		t.Fatalf("没带条件的应跟统一的新值 1800 / 50，got %d / %d", got.DiscountBP, got.DailyLimit)
 	}
 	if _, err := e.svc.Open(asUser(e.ctx, b), OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 1}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.orders.opened[len(e.orders.opened)-1]; got.DiscountBP != 2000 || got.DailyLimit != 50 {
-		t.Fatalf("带了折扣的按专属 2000、上限跟统一 50，got %d / %d", got.DiscountBP, got.DailyLimit)
+	if got := e.orders.opened[len(e.orders.opened)-1]; got.DiscountBP != 1500 || got.DailyLimit != 50 {
+		t.Fatalf("带了折扣的按专属 1500、上限跟统一 50，got %d / %d", got.DiscountBP, got.DailyLimit)
 	}
 }

@@ -57,8 +57,17 @@ function percentToBp(text: string): number {
   return /^\d+(\.\d{1,2})?$/.test(pct) ? Math.round(Number(pct) * 100) : NaN
 }
 
-/** 列表里一位分销商的折扣：设了专属折扣写「专属」，没设写跟的统一值 */
+/**
+ * 专属折扣比统一折扣更优惠（统一后来调低了，或 Q11 之前设的）时，结算按统一算（同 Go 的 discountOf），
+ * 列表要标出来：回标签文字「专属打 7 折未生效」；不是这种情况回空串。
+ */
+export function ownIgnoredText(own: number | null, unified: number | undefined): string {
+  return own !== null && unified !== undefined && own > unified ? `专属${discountText(own)}未生效` : ''
+}
+
+/** 列表里一位分销商的折扣（生效值）：设了专属折扣写「专属」，比统一更优惠的写「按统一」；没设写跟的统一值 */
 export function memberDiscountText(own: number | null, unified: number | undefined): string {
+  if (ownIgnoredText(own, unified)) return `${discountText(unified!)}（按统一）`
   if (own !== null) return `${discountText(own)}（专属）`
   return unified === undefined ? '跟统一折扣' : `${discountText(unified)}（统一）`
 }

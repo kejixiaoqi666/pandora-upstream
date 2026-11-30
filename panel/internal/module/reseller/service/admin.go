@@ -79,23 +79,24 @@ func (s *Service) Approve(ctx context.Context, id uuid.UUID, in ApproveInput) er
 	if err != nil {
 		return err
 	}
-	cfg, err := s.settings.ResellerSettings(ctx)
-	if err != nil {
-		return err
-	}
-	fields := map[string]string{}
-	if in.DiscountBP != nil {
-		if problem := ownDiscountProblem(*in.DiscountBP, cfg); problem != "" {
-			fields["discount_bp"] = problem
-		}
-	}
-	if in.DailyLimit != nil && (*in.DailyLimit < 1 || *in.DailyLimit > settingssvc.ResellerDailyLimitMax) {
-		fields["daily_limit"] = dailyLimitProblem
-	}
-	if len(fields) > 0 {
-		return errs.Invalid(fields)
-	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
+		// 锁序：分销设置行（带专属折扣时）→ 申请行 → 分销商行；与 AdminUpdateReseller 同序
+		fields := map[string]string{}
+		if in.DiscountBP != nil {
+			cfg, err := s.settings.ResellerSettingsLocked(ctx)
+			if err != nil {
+				return err
+			}
+			if problem := ownDiscountProblem(*in.DiscountBP, cfg); problem != "" {
+				fields["discount_bp"] = problem
+			}
+		}
+		if in.DailyLimit != nil && (*in.DailyLimit < 1 || *in.DailyLimit > settingssvc.ResellerDailyLimitMax) {
+			fields["daily_limit"] = dailyLimitProblem
+		}
+		if len(fields) > 0 {
+			return errs.Invalid(fields)
+		}
 		a, err := s.lockPending(ctx, id)
 		if err != nil {
 			return err
@@ -261,13 +262,6 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 	if in.Status != nil && *in.Status != StatusActive && *in.Status != StatusSuspended {
 		return errs.Invalid(map[string]string{"status": "状态只能是 active、suspended"})
 	}
-	var cfg settingssvc.ResellerSettings
-	if in.Discount != nil && in.Discount.BP != nil {
-		var err error
-		if cfg, err = s.settings.ResellerSettings(ctx); err != nil {
-			return err
-		}
-	}
 	if in.DailyLimit != nil && in.DailyLimit.N != nil && (*in.DailyLimit.N < 1 || *in.DailyLimit.N > settingssvc.ResellerDailyLimitMax) {
 		return errs.Invalid(map[string]string{"daily_limit": dailyLimitProblem})
 	}
@@ -279,6 +273,14 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 		in.Note = &n
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
+		// 带专属折扣时先锁分销设置行再锁分销商行（与 Approve 同序），校验与写入之间统一折扣改不了
+		var cfg settingssvc.ResellerSettings
+		if in.Discount != nil && in.Discount.BP != nil {
+			var err error
+			if cfg, err = s.settings.ResellerSettingsLocked(ctx); err != nil {
+				return err
+			}
+		}
 		m, ok, err := s.repo.Reseller(ctx, userID, true)
 		if err != nil {
 			return err

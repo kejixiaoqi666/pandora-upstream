@@ -68,6 +68,8 @@ type auditWriter interface {
 // Settings 是 reseller 要的设置读取面；*settingssvc.Service 直接满足。
 type Settings interface {
 	ResellerSettings(ctx context.Context) (settingssvc.ResellerSettings, error)
+	// ResellerSettingsLocked 在事务里加锁读，校验专属折扣用（不让统一折扣在校验与写入之间被改）
+	ResellerSettingsLocked(ctx context.Context) (settingssvc.ResellerSettings, error)
 	Site(ctx context.Context) (settingssvc.Site, error)
 }
 
