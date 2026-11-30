@@ -36,11 +36,14 @@ func (s *Service[U]) ServeTCPFallback(pc net.PacketConn, authenticated func(remo
 }
 
 // notifyFallbackAuthenticated 在连接认证成功后告诉宿主（只对 HY3 tcp-fallback 那一路，Pandora 改动）。
+//
+// 先按对端地址认出 tcp-fallback 那一路的连接，再读 fallbackAuthenticated：UDP 那一路在 Start 之后就在认证，
+// ServeTCPFallback 稍后才写这个字段，UDP 的连接一读就是数据竞争。tcp-fallback 的连接由 ServeTCPFallback
+// 写完字段之后起的 loopConnections 建出来，读它有先后关系。
 func (s *serverSession[U]) notifyFallbackAuthenticated(user U) {
-	if s.fallbackAuthenticated == nil {
+	remote, ok := s.quicConn.RemoteAddr().(*net.TCPAddr)
+	if !ok || s.fallbackAuthenticated == nil {
 		return
 	}
-	if remote, ok := s.quicConn.RemoteAddr().(*net.TCPAddr); ok {
-		s.fallbackAuthenticated(remote, user)
-	}
+	s.fallbackAuthenticated(remote, user)
 }
