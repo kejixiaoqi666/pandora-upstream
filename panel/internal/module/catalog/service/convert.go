@@ -38,6 +38,8 @@ func planFromModel(m model.Plan, groups []uuid.UUID, boosts []model.PlanBoost) P
 		RowVersion:       m.RowVersion,
 		CreatedAt:        m.CreatedAt,
 		UpdatedAt:        m.UpdatedAt,
+		DeletedAt:        m.DeletedAt,
+		DeletedBy:        m.DeletedBy,
 	}
 }
 

@@ -28,7 +28,7 @@ func (s *Service) UsePoolGuard(g PoolGuard) { s.pools = g }
 type PoolBinding struct {
 	PlanID   uuid.UUID
 	PlanName string
-	// OnSale 是套餐在售（active 且有当前版本）。
+	// OnSale 是套餐在售（active、有当前版本且没删除）。
 	OnSale bool
 	// VersionIDs 是这个套餐的全部版本（任何状态，按版本号升序），给 node 判断「有没有人在用」。永不为 nil。
 	VersionIDs []uuid.UUID

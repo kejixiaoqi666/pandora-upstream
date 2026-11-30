@@ -17,7 +17,7 @@ import (
 // planOrderStep 是相邻套餐排序号的间隔；新建套餐排在最大号之后再加一个间隔。
 const planOrderStep = 10
 
-// ReorderPlans 按 ids 的顺序重写全部套餐的排序号。ids 必须恰好是现有的全部套餐（含已归档）、不重复；
+// ReorderPlans 按 ids 的顺序重写全部套餐的排序号。ids 必须恰好是现有的全部没删除的套餐、不重复；
 // 对不上（别人刚新建或套餐列表已过期）返回 409，让后台刷新后再排。整批在一个事务里，写一条审计。
 func (s *Service) ReorderPlans(ctx context.Context, ids []uuid.UUID) error {
 	if len(ids) == 0 {

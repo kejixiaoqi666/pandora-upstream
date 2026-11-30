@@ -42,7 +42,7 @@ func (s *Service) ListPlans(ctx context.Context, f PlanFilter) ([]PlanSummary, e
 	if err := invalid(fields); err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ListPlans(ctx, repo.PlanFilter{Kind: f.Kind, Status: f.Status, Q: f.Q})
+	rows, err := s.repo.ListPlans(ctx, repo.PlanFilter{Kind: f.Kind, Status: f.Status, Q: f.Q, Deleted: f.Deleted})
 	if err != nil {
 		return nil, catalogErr(err)
 	}
@@ -52,6 +52,9 @@ func (s *Service) ListPlans(ctx context.Context, f PlanFilter) ([]PlanSummary, e
 	}
 	if len(plans) == 0 {
 		return []PlanSummary{}, nil
+	}
+	if err := s.fillDeletedBy(ctx, plans); err != nil {
+		return nil, catalogErr(err)
 	}
 	usage, err := s.planUsage(ctx, plans)
 	if err != nil {

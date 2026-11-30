@@ -18,7 +18,8 @@ type Service interface {
 	ListPlans(ctx context.Context, filter service.PlanFilter) ([]service.PlanSummary, error)
 	GetPlan(ctx context.Context, planID uuid.UUID) (service.PlanDetail, error)
 	CreatePlan(ctx context.Context, in service.PlanCreate) (service.PlanDetail, error)
-	DeletePlan(ctx context.Context, planID uuid.UUID) error
+	DeletePlan(ctx context.Context, planID uuid.UUID) (string, error)
+	PreviewPlanDelete(ctx context.Context, planID uuid.UUID) (service.PlanDeletePreview, error)
 	UpdateSales(ctx context.Context, planID uuid.UUID, in service.SalesUpdate) (service.PlanDetail, error)
 	SavePlan(ctx context.Context, planID uuid.UUID, in service.PlanSave) (service.SaveResult, error)
 	ReorderPlans(ctx context.Context, ids []uuid.UUID) error
@@ -73,6 +74,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.PUT("/plans/order", k.RequireAuth, k.Idempotency("catalog_plan_order"), h.reorderPlans)
 	v1.PUT("/plans/:id", k.RequireAuth, k.Idempotency("catalog_plan_save"), h.savePlan)
 	v1.DELETE("/plans/:id", k.RequireAuth, k.Idempotency("catalog_plan_delete"), h.deletePlan)
+	v1.GET("/plans/:id/delete-preview", k.RequireAuth, h.planDeletePreview)
 	v1.PUT("/plans/:id/sales", k.RequireAuth, k.Idempotency("catalog_plan_sales"), h.updateSales)
 	h.registerNodeProducts(v1, k)
 }

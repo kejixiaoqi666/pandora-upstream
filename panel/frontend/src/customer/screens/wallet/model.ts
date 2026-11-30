@@ -33,6 +33,7 @@ const LEDGER: Readonly<Record<string, string>> = {
   late_payment_suspense: '待处理到账转入',
   reseller_refund: '分销销毁退回',
   node_purchase_refund: '单买节点退回',
+  node_grant_refund: '线路下线退回',
 }
 export const ledgerLabel = (kind: string): string | null => LEDGER[kind] ?? null
 
@@ -47,6 +48,7 @@ const LEDGER_NOTE: Readonly<Record<string, string>> = {
   plan_change_refund: '差额退回',
   gift_card_balance: '兑换余额卡',
   node_purchase_refund: '节点没开通，钱退回',
+  node_grant_refund: '单买的线路下线，按剩余天数退回',
 }
 
 const LEDGER_ICON: Readonly<Record<string, IconName>> = {

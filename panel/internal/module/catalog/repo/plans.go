@@ -28,9 +28,10 @@ func (r *Repo) PlanByID(ctx context.Context, id uuid.UUID, lock Lock) (model.Pla
 
 // PlanFilter 是后台套餐列表的筛选；空串不限。Q 已去首尾空白，按名称或代码模糊匹配（不区分大小写）。
 type PlanFilter struct {
-	Kind   string
-	Status string
-	Q      string
+	Kind    string
+	Status  string
+	Q       string
+	Deleted bool
 }
 
 // likeEscape 转义 LIKE 的通配符（默认转义符是反斜杠）。
@@ -38,10 +39,15 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-// ListPlans 列出套餐（含已归档），按 sort_order, created_at, id 升序。
+// ListPlans 列出套餐，按 sort_order, created_at, id 升序；Deleted 为真只列已删除的，否则只列没删的。
 func (r *Repo) ListPlans(ctx context.Context, f PlanFilter) ([]model.Plan, error) {
 	var plans []model.Plan
 	q := r.d.Conn(ctx).Model(&model.Plan{})
+	if f.Deleted {
+		q = q.Where("deleted_at IS NOT NULL")
+	} else {
+		q = q.Where("deleted_at IS NULL")
+	}
 	if f.Kind != "" {
 		q = q.Where("kind = ?", f.Kind)
 	}
@@ -61,11 +67,11 @@ func (r *Repo) ListPlans(ctx context.Context, f PlanFilter) ([]model.Plan, error
 	return plans, nil
 }
 
-// SellablePlans 列出 status='active' 且 current_version_id 非空的套餐，推荐的在前，再按 sort_order, created_at, id 升序（用户端目录与下单目标用）。
+// SellablePlans 列出 status='active'、current_version_id 非空且没删除的套餐，推荐的在前，再按 sort_order, created_at, id 升序（用户端目录与下单目标用）。
 func (r *Repo) SellablePlans(ctx context.Context) ([]model.Plan, error) {
 	var plans []model.Plan
 	err := r.d.Conn(ctx).
-		Where("status = ? AND current_version_id IS NOT NULL", "active").
+		Where("status = ? AND current_version_id IS NOT NULL AND deleted_at IS NULL", "active").
 		Order("recommended DESC, sort_order ASC, created_at ASC, id ASC").
 		Find(&plans).Error
 	if err != nil {
@@ -115,8 +121,8 @@ func (r *Repo) InsertPlan(ctx context.Context, p *model.Plan) error {
 	return mapErr(r.d.Conn(ctx).Create(p).Error)
 }
 
-// planEditable 是改套餐行的公共条件：乐观锁对上、没归档。
-const planEditable = " WHERE id = ? AND row_version = ? AND status IN ('draft', 'active')"
+// planEditable 是改套餐行的公共条件：乐观锁对上、没删除。
+const planEditable = " WHERE id = ? AND row_version = ? AND status IN ('draft', 'active') AND deleted_at IS NULL"
 
 // UpdatePlanBasic 改名称与说明并把 row_version 加一。
 func (r *Repo) UpdatePlanBasic(ctx context.Context, id uuid.UUID, expected int64, name string, description *string) (bool, error) {
@@ -217,10 +223,10 @@ func (r *Repo) VisibleGroups(ctx context.Context, planIDs []uuid.UUID) (map[uuid
 	return out, nil
 }
 
-// LockAllPlanIDs 锁住全部套餐行（按 id 升序，统一锁序）并返回它们的 id；重排顺序前用。
+// LockAllPlanIDs 锁住全部没删除的套餐行（按 id 升序，统一锁序）并返回它们的 id；重排顺序前用（后台列表不含已删除的）。
 func (r *Repo) LockAllPlanIDs(ctx context.Context) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
-	err := r.d.Conn(ctx).Raw("SELECT id FROM plans ORDER BY id FOR UPDATE").Scan(&ids).Error
+	err := r.d.Conn(ctx).Raw("SELECT id FROM plans WHERE deleted_at IS NULL ORDER BY id FOR UPDATE").Scan(&ids).Error
 	if err != nil {
 		return nil, err
 	}

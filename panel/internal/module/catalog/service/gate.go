@@ -28,7 +28,7 @@ func groupAllowed(viewerGroup *uuid.UUID, allowed []uuid.UUID) bool {
 // visibleTo 判断套餐是否对该观看者展示（看在售状态与可见性，不看新购/续费开关）。
 // hidden 与未知可见性谁都看不到（后台开单不走这里）。
 func visibleTo(p Plan, v viewer) bool {
-	if p.Status != PlanActive {
+	if p.Status != PlanActive || p.DeletedAt != nil {
 		return false
 	}
 	switch p.Visibility {
@@ -49,6 +49,7 @@ func visibleTo(p Plan, v viewer) bool {
 //   - 叠加：套餐在售、接受新购、是一次性套餐；与续费一样不看可见性——叠加的人已持有这份，
 //     套餐隐藏只是不让新人看到，不该挡老用户加量（2026-11-09 用户定；之前看可见性，
 //     隐藏套餐的持有人卡上有「叠加」却点进去 404）；
+//   - 已删除的套餐（软删）：续费报 ErrPlanDeletedRenewal，其余用途一律当不存在（后台开单也不行）；老用户跑到到期（用户 11-30 定）。
 //   - 最后要求有当前发布版本。
 func planRefusal(p Plan, use Use, v viewer, manual bool) error {
 	switch use {
@@ -56,11 +57,14 @@ func planRefusal(p Plan, use Use, v viewer, manual bool) error {
 		if p.Kind != KindSubscription {
 			return ErrChangeNotAllowed
 		}
+		if p.DeletedAt != nil {
+			return ErrPlanDeletedRenewal
+		}
 		if !p.AllowRenewal {
 			return ErrRenewalNotAllowed
 		}
 	case UseNew, UseChange, UseStack:
-		if p.Status != PlanActive {
+		if p.Status != PlanActive || p.DeletedAt != nil {
 			return ErrNotFound
 		}
 		if use != UseStack && !manual && !visibleTo(p, v) {

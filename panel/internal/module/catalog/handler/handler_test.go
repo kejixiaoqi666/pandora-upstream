@@ -69,7 +69,10 @@ func (f *fakeSvc) CreatePlan(_ context.Context, in service.PlanCreate) (service.
 	return f.createOut, nil
 }
 
-func (f *fakeSvc) DeletePlan(context.Context, uuid.UUID) error { panic("DeletePlan") }
+func (f *fakeSvc) DeletePlan(context.Context, uuid.UUID) (string, error) { panic("DeletePlan") }
+func (f *fakeSvc) PreviewPlanDelete(context.Context, uuid.UUID) (service.PlanDeletePreview, error) {
+	panic("PreviewPlanDelete")
+}
 func (f *fakeSvc) UpdateSales(context.Context, uuid.UUID, service.SalesUpdate) (service.PlanDetail, error) {
 	panic("UpdateSales")
 }
@@ -243,6 +246,8 @@ func TestRegisteredRoutes(t *testing.T) {
 		"PUT /v1/plans/order",
 		"PUT /v1/plans/:id/sales",
 		"PUT /v1/plans/:id",
+		"DELETE /v1/plans/:id",
+		"GET /v1/plans/:id/delete-preview",
 		"GET /v1/node-products",
 		"POST /v1/node-products",
 		"PATCH /v1/node-products/:id",

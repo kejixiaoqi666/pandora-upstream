@@ -335,6 +335,9 @@ type planRow struct {
 	Boosts              []boostInput `json:"boosts"`
 	ActiveSubscriptions int64        `json:"active_subscriptions"`
 	NodeCount           int64        `json:"node_count"`
+	// DeletedAt、DeletedByEmail 只在已删除（软删）的套餐上有值：列表筛 deleted=1 时显示谁、何时删的
+	DeletedAt      *time.Time `json:"deleted_at"`
+	DeletedByEmail *string    `json:"deleted_by_email"`
 }
 
 // planDetailResponse 是后台套餐详情：planRow 的全部字段 + 销售细节与版本历史。
@@ -456,6 +459,8 @@ func planRowFrom(s service.PlanSummary, activeSubs, nodeCount int64) planRow {
 		Boosts:              boostRowsFrom(p.Boosts),
 		ActiveSubscriptions: activeSubs,
 		NodeCount:           nodeCount,
+		DeletedAt:           p.DeletedAt,
+		DeletedByEmail:      p.DeletedByEmail,
 	}
 }
 
@@ -473,9 +478,10 @@ func planDetailFrom(d service.PlanDetail) planDetailResponse {
 // planFilterFrom 把查询参数放进 PlanFilter，原样传给 service（校验在 service）。
 func planFilterFrom(c *gin.Context) service.PlanFilter {
 	return service.PlanFilter{
-		Kind:   c.Query("kind"),
-		Status: c.Query("status"),
-		Q:      c.Query("q"),
+		Kind:    c.Query("kind"),
+		Status:  c.Query("status"),
+		Q:       c.Query("q"),
+		Deleted: c.Query("deleted") == "1",
 	}
 }
 

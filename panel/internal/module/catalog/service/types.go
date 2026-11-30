@@ -98,6 +98,11 @@ type Plan struct {
 	RowVersion int64
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// DeletedAt 非空是已删除（软删）：不卖、不续费、不能换入或叠加，老用户跑到到期；DeletedBy 是删的管理员。
+	// DeletedByEmail 只在后台列表里填（账号已删或其它读取为 nil）。
+	DeletedAt      *time.Time
+	DeletedBy      *uuid.UUID
+	DeletedByEmail *string
 }
 
 // Entitlement 是版本上的一项权益；Value 是任意 JSON。
@@ -198,6 +203,8 @@ type PlanFilter struct {
 	Kind   string
 	Status string
 	Q      string
+	// Deleted 为真只列已删除的套餐，否则只列没删的
+	Deleted bool
 }
 
 // TierInput 是订阅套餐的一档价：周期必须是六档之一。

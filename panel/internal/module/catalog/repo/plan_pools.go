@@ -43,14 +43,14 @@ func (r *Repo) PlanPools(ctx context.Context, planIDs []uuid.UUID) (map[uuid.UUI
 }
 
 // PoolPlanRows 批量取池被套餐引用的情况（一条 SQL），按 pool_id、plan_name、plan_id 排序。
-// 在售 = 套餐 active 且有当前版本。
+// 在售 = 套餐 active、有当前版本且没删除。
 func (r *Repo) PoolPlanRows(ctx context.Context, poolIDs []uuid.UUID) ([]PoolPlanRow, error) {
 	if len(poolIDs) == 0 {
 		return []PoolPlanRow{}, nil
 	}
 	var rows []PoolPlanRow
 	err := r.d.Conn(ctx).Raw(`SELECT pnp.pool_id, pnp.plan_id, pl.name AS plan_name,
-		(pl.status = 'active' AND pl.current_version_id IS NOT NULL) AS on_sale
+		(pl.status = 'active' AND pl.current_version_id IS NOT NULL AND pl.deleted_at IS NULL) AS on_sale
 		FROM plan_node_pools pnp
 		JOIN plans pl ON pl.id = pnp.plan_id
 		WHERE pnp.pool_id IN ?

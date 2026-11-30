@@ -140,23 +140,56 @@ func (h *Handler) reorderPlans(c *gin.Context) {
 	httpx.OK(c, reorderPlansResponse{OK: true, Updated: len(ids)})
 }
 
-// planDeletedResponse 是删除套餐的回包。
+// planDeletedResponse 是删除套餐的回包：mode 是 purge（物理删除）或 soft（用过的，软删）。
 type planDeletedResponse struct {
-	Deleted bool `json:"deleted"`
+	Deleted bool   `json:"deleted"`
+	Mode    string `json:"mode"`
 }
 
-// deletePlan 物理删除从没用过的套餐；用过的回 409（前端原样提示）。
+// deletePlan 删除套餐：没用过的物理删除，用过的软删（老用户跑到到期、不能续费）；注册试用套餐回 409。
 func (h *Handler) deletePlan(c *gin.Context) {
 	planID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		httpx.Fail(c, errs.New(errs.NotFound))
 		return
 	}
-	if err := h.svc.DeletePlan(c.Request.Context(), planID); err != nil {
+	mode, err := h.svc.DeletePlan(c.Request.Context(), planID)
+	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, planDeletedResponse{Deleted: true})
+	httpx.OK(c, planDeletedResponse{Deleted: true, Mode: mode})
+}
+
+// planDeletePreviewResponse 是删套餐前的预检：会怎么删、还有几份在用的订阅（软删后它们跑到到期、不能续费）、
+// 删不掉时的原因与该去哪改（fix：settings.signup = 注册设置里的试用套餐）。
+type planDeletePreviewResponse struct {
+	Mode                string `json:"mode"`
+	ActiveSubscriptions int64  `json:"active_subscriptions"`
+	Blocked             bool   `json:"blocked"`
+	Reason              string `json:"reason"`
+	Fix                 string `json:"fix"`
+}
+
+// planDeletePreview 对应 GET /v1/plans/:id/delete-preview：只读，不改任何数据。
+func (h *Handler) planDeletePreview(c *gin.Context) {
+	planID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	ctx := c.Request.Context()
+	p, err := h.svc.PreviewPlanDelete(ctx, planID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	subs, err := h.subs.LiveSubscriptionCounts(ctx, []uuid.UUID{planID})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, planDeletePreviewResponse{Mode: p.Mode, ActiveSubscriptions: subs[planID], Blocked: p.Blocked, Reason: p.Reason, Fix: p.Fix})
 }
 
 // savePlanResponse 是一次保存的回包：保存后的详情，与当场切到新版本的老用户订阅数（没勾同步为 0）。

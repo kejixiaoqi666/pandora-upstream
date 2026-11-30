@@ -103,8 +103,10 @@ var (
 	ErrNoPublishedVersion = errs.Newf(errs.Conflict, "该套餐尚未发布可用版本")
 	// ErrPriceArchived 是价格已归档。
 	ErrPriceArchived = priceGoneError("该价格已下架")
-	// ErrRenewalNotAllowed 是套餐关了续费或已归档（归档后老用户不能续费，到期结束）。
+	// ErrRenewalNotAllowed 是套餐关了续费。
 	ErrRenewalNotAllowed = errs.Newf(errs.Conflict, "该套餐当前不允许续费")
+	// ErrPlanDeletedRenewal 是续费一个已删除的套餐：老用户跑到到期，不能续费（用户 11-30 定）。
+	ErrPlanDeletedRenewal = errs.Newf(errs.Conflict, "这个套餐已下架，不能续费；到期前照常使用，之后可以换别的套餐")
 	// ErrRenewPriceGone 是续费选的价格不能用了（下架、不属于这个套餐）。
 	ErrRenewPriceGone = priceGoneError("所选价格已下架，请重新选择")
 	// ErrChangeNotAllowed 是目标套餐关了变更；一次性套餐续费也报它（一次性不能续费）。
@@ -156,7 +158,7 @@ func (s *Service) writeAudit(ctx context.Context, action, resourceType string, i
 	})
 }
 
-// lockEditablePlan 在事务里锁住套餐行（FOR UPDATE）并核对：存在、没归档、row_version 等于 expected。
+// lockEditablePlan 在事务里锁住套餐行（FOR UPDATE）并核对：存在、没删除、row_version 等于 expected。
 // 所有后台写用例的第一步；之后的改动都在这把锁下进行。
 func (s *Service) lockEditablePlan(ctx context.Context, planID uuid.UUID, expected int64) (model.Plan, error) {
 	cur, found, err := s.repo.PlanByID(ctx, planID, repo.ForUpdate)
@@ -165,6 +167,9 @@ func (s *Service) lockEditablePlan(ctx context.Context, planID uuid.UUID, expect
 	}
 	if !found {
 		return model.Plan{}, ErrNotFound
+	}
+	if cur.DeletedAt != nil {
+		return model.Plan{}, ErrPlanDeleted
 	}
 	if cur.RowVersion != expected {
 		return model.Plan{}, rowConflict("套餐", cur.RowVersion)
