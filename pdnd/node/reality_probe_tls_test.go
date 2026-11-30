@@ -7,8 +7,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/aegispanel/nodeagent/core"
 )
 
 // fakeTarget 在本机起一个假目标站：tlsCfg 非 nil 时按它握手，否则按 raw 处理连接。
@@ -117,7 +115,7 @@ func TestProbeRealityTargetOnlyDialsPublic(t *testing.T) {
 		defer func() { _ = c.Close() }()
 		_ = tls.Server(c, cfg).Handshake()
 	})
-	got := probeRealityTarget(context.Background(), listener, "target.example", time.Second, core.PublicDialControl)
+	got := probeRealityTarget(context.Background(), listener, "target.example", time.Second, publicDial)
 	if got.ErrorCode != realityErrDialFailed || accepted.Load() != 0 {
 		t.Fatalf("回环目标应拒绝建连: %+v，建连 %d 次", got, accepted.Load())
 	}

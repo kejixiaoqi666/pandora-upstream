@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -158,5 +159,90 @@ func TestPublicDialControlRejectsAddrOnRealInterface(t *testing.T) {
 	case <-accepted:
 		t.Fatal("监听收到了连接")
 	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// 连后核对（不用 root）：回环上本端与对端同一个 IP 就是连到了本机，拨号报 ErrLocalTarget、连接被关；
+// 对照组本端绑 127.0.0.2、对端 127.0.0.1，两个 IP 不同，照常连上，证明核对的是「同一个 IP」而不是「回环」。
+func TestDialNotSelfRejectsSameLocalAndRemoteIP(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	got := make(chan error, 4)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			_, err = conn.Read(make([]byte, 1))
+			got <- err
+			_ = conn.Close()
+		}
+	}()
+	ctx := context.Background()
+	if conn, err := dialNotSelf(ctx, net.Dialer{Timeout: 2 * time.Second}, "tcp", listener.Addr().String()); err == nil {
+		_ = conn.Close()
+		t.Fatal("本端与对端同一个 IP 却连上了")
+	} else if !errors.Is(err, ErrLocalTarget) {
+		t.Fatalf("错误应是 ErrLocalTarget：%v", err)
+	}
+	if err := <-got; !errors.Is(err, io.EOF) {
+		t.Fatalf("被拒的连接应当场关掉（对端读到 EOF）：%v", err)
+	}
+	other := net.Dialer{Timeout: 2 * time.Second, LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 2)}}
+	conn, err := dialNotSelf(ctx, other, "tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatalf("对照组（127.0.0.2 → 127.0.0.1）应连上：%v", err)
+	}
+	_, _ = conn.Write([]byte{1})
+	_ = conn.Close()
+	if err := <-got; err != nil {
+		t.Fatalf("对照组的连接应收到数据：%v", err)
+	}
+}
+
+// local 路由（AnyIP）接下的地址不在网卡地址表里，预检放行（对照组），DialPublic 连后核对拦下。要 root。
+func TestDialPublicRejectsLocalRoute(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("要 root：加 local 路由")
+	}
+	const addr = "198.51.100.78"
+	if out, err := exec.Command("ip", "route", "add", "local", addr+"/32", "dev", "lo").CombinedOutput(); err != nil {
+		t.Skipf("加 local 路由失败：%v %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("ip", "route", "del", "local", addr+"/32", "dev", "lo").Run() })
+	localAddrs.mu.Lock()
+	localAddrs.at = time.Time{}
+	localAddrs.mu.Unlock()
+	listener, err := net.Listen("tcp", addr+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	// 对照组：只有预检时连得上，证明这个地址不在网卡地址表里、预检挡不住
+	pre := net.Dialer{ControlContext: PublicDialControl, Timeout: 2 * time.Second}
+	plain, err := pre.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatalf("对照组（只有预检）应连上：%v", err)
+	}
+	_ = plain.Close()
+	if conn, err := DialPublic(context.Background(), net.Dialer{Timeout: 2 * time.Second}, "tcp", listener.Addr().String()); err == nil {
+		_ = conn.Close()
+		t.Fatal("local 路由接下的地址连上了")
+	} else if !errors.Is(err, ErrLocalTarget) {
+		t.Fatalf("错误应是 ErrLocalTarget：%v", err)
 	}
 }

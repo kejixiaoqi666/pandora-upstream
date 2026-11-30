@@ -18,7 +18,7 @@ func (a *flessAdapter) setupFlessRelay(ctx context.Context, scope [16]byte, cfg 
 		a.entryRelay, err = flesswire.NewEntryRelay(ctx, flesswire.EntryRelayOptions{
 			Scope: scope, Security: security,
 			Dial: func(ctx context.Context) (net.Conn, error) {
-				return a.relayDialer.DialContext(ctx, "tcp", cfg.Address)
+				return a.relayDial(ctx, "tcp", cfg.Address)
 			},
 		})
 		return err

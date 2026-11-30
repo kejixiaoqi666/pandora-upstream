@@ -44,8 +44,8 @@ type flessAdapter struct {
 	limiters      core.SpeedLimiters
 	connErr       connErrorReporter
 
-	// relayDialer 是内部链入口拨 owner 用的；只连公网地址（见 core.PublicDialControl）。
-	relayDialer net.Dialer
+	// relayDial 是内部链入口拨 owner 用的；只连公网、不连本机（core.DialPublic）。测试里的 owner 在回环上，换成普通拨号。
+	relayDial func(ctx context.Context, network, address string) (net.Conn, error)
 	// preauth 是认证完成之前的连接名额（全局与同源各有上限，满了踢最老的）；认证完成即归还。
 	// active 只用来在 Close 时关连接，不设上限：认证过的连接由用户会话表与设备数管。
 	preauth *sourceSlots
@@ -69,7 +69,9 @@ var _ Adapter = (*flessAdapter)(nil)
 
 func newFlessAdapter(spec InboundSpec) (Adapter, error) {
 	return &flessAdapter{spec: spec, users: make(map[string]core.User), active: make(map[net.Conn]struct{}),
-		relayDialer:  net.Dialer{ControlContext: core.PublicDialControl},
+		relayDial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return core.DialPublic(ctx, net.Dialer{}, network, address)
+		},
 		preauth:      newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil),
 		ownerPreauth: newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil),
 		ownerPending: newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil)}, nil

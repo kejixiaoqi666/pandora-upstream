@@ -16,7 +16,7 @@ import (
 )
 
 // relay 来自面板下发的入站配置（spec.Config.Raw["relay"]），按面板配置对待；文件路径只指本机专用内部 PKI，
-// 不读取面板节点身份。入口拨 owner 只连公网地址（flessAdapter.relayDialer），owner 在哪个地址上监听不限。
+// 不读取面板节点身份。入口拨 owner 只连公网地址（flessAdapter.relayDial），owner 在哪个地址上监听不限。
 type flessRelayConfig struct {
 	Role       string   `json:"role"`
 	Address    string   `json:"address"`

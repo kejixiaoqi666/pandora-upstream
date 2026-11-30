@@ -306,8 +306,10 @@ func (s Server) ServeH3Reality(packet net.PacketConn, spec reality.ServerConfig,
 		return nil, err
 	}
 	if dial == nil {
-		dialer := &net.Dialer{ControlContext: core.PublicDialControl} // dest 只连公网、不连本机，同 reality.ListenOn 的缺省
-		dial = dialer.DialContext
+		// dest 只连公网、不连本机，同 reality.ListenOn 的缺省
+		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			return core.DialPublic(ctx, net.Dialer{}, network, address)
+		}
 	}
 	tlsConfig := &realitytls.Config{
 		DialContext: dial,

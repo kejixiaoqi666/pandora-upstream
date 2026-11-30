@@ -174,7 +174,7 @@ func verifyFlessNativeProcesses(t *testing.T, carrier string) {
 	}
 	entry := value.(*flessAdapter)
 	defer entry.Close()
-	entry.relayDialer.ControlContext = nil // 测试里的 owner 在回环地址上
+	entry.relayDial = (&net.Dialer{}).DialContext // 测试里的 owner 在回环地址上
 	if err := entry.startOn(ctx, entrySpec, AdapterHooks{DataPlane: flessRejectPlane{t}}, entryListener); err != nil {
 		t.Fatal(err)
 	}

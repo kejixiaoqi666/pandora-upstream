@@ -92,7 +92,7 @@ func attachFlessRelayEntry(t *testing.T, ctx context.Context, spec InboundSpec, 
 		t.Fatal(err)
 	}
 	entry := value.(*flessAdapter)
-	entry.relayDialer.ControlContext = nil // 测试里的 owner 在回环地址上
+	entry.relayDial = (&net.Dialer{}).DialContext // 测试里的 owner 在回环地址上
 	if err := entry.startListeners(ctx, entrySpec, AdapterHooks{DataPlane: flessRejectPlane{t}}, []flessListener{endpoint}); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestFlessRelayEntryDialsOnlyPublicOwner(t *testing.T) {
 		}
 		entry := value.(*flessAdapter)
 		if allowLocal {
-			entry.relayDialer.ControlContext = nil
+			entry.relayDial = (&net.Dialer{}).DialContext
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
@@ -224,7 +224,7 @@ func TestFlessRelayEntryKeepsAdmittedSessionUnderFlood(t *testing.T) {
 			t.Fatal(err)
 		}
 		entry := value.(*flessAdapter)
-		entry.relayDialer.ControlContext = nil // 测试里的 owner 在回环地址上
+		entry.relayDial = (&net.Dialer{}).DialContext // 测试里的 owner 在回环地址上
 		if err := entry.startListeners(t.Context(), spec, AdapterHooks{DataPlane: flessRejectPlane{t}}, []flessListener{{listener: listener, carrier: "direct"}}); err != nil {
 			t.Fatal(err)
 		}

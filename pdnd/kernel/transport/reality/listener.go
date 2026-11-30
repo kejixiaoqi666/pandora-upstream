@@ -171,12 +171,14 @@ func ListenOn(inner net.Listener, network string, spec ServerConfig, dial DialCo
 		return nil, err
 	}
 	if dial == nil {
-		// 缺省 dest 拨号器只连公网、不连本机（core.PublicDialControl）：认证不过的连接都被原样双向转发到 dest，
+		// 缺省 dest 拨号器只连公网、不连本机（core.DialPublic）：认证不过的连接都被原样双向转发到 dest，
 		// dest 来自面板配置，指到回环、内网或节点自己就等于给所有人开了一条通往本机与内网的 TCP 转发
 		// （面板本来就要求 dest 填公网域名）。要连别处（测试里的 dest 在回环上）由调用方传 dial。
 		// dest 拨不通时别让握手 worker 挂在系统级 TCP 超时上。
-		dialer := &net.Dialer{Timeout: host.HandshakeTimeout(), ControlContext: core.PublicDialControl}
-		dial = dialer.DialContext
+		dialer := net.Dialer{Timeout: host.HandshakeTimeout()}
+		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			return core.DialPublic(ctx, dialer, network, address)
+		}
 	}
 	config := &ireality.Config{
 		DialContext: dial,

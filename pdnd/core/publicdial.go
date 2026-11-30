@@ -13,7 +13,8 @@ import (
 // ErrNonPublicTarget 是 PublicDialControl 拒绝建连时的错误。
 var ErrNonPublicTarget = errors.New("拨号目标不是公网地址")
 
-// ErrLocalTarget 是 PublicDialControl 拒绝拨本机网卡上的地址（含节点自己的公网 IP）时的错误。
+// ErrLocalTarget 是拨到本机时的错误：PublicDialControl 预检到本机网卡上的地址（含节点自己的公网 IP），
+// 或 DialPublic 连上后发现本端 IP 等于对端 IP。
 var ErrLocalTarget = errors.New("拨号目标是本机网卡上的地址")
 
 // nonPublicPrefixes 是 netip 自带判断（回环、私网、链路本地、组播、未指定）之外，同样不该从面板配置拨到的网段。
@@ -48,7 +49,7 @@ func IsPublicAddr(a netip.Addr) bool {
 
 // PublicDialControl 用作 net.Dialer 的 ControlContext，只放行公网目标，且不是本机网卡上的地址。
 //
-// 面板下发、由节点主动去连的目标（REALITY 的 dest 与目标站自测、fless 内部链的入口拨 owner）都用它，
+// 面板下发、由节点主动去连的目标（REALITY 的 dest 与目标站自测、fless 内部链的入口拨 owner）都经 DialPublic 用它，
 // 免得面板配置把节点当成探测本机端口与所在内网的跳板。它在 DNS 解析之后、真正建连之前逐个检查解析出的 IP，
 // 域名临时解析到内网（DNS rebinding）也拦得住。节点自己的公网 IP（或解析到它的域名）同样拒：连过去就是本机，
 // 只听 0.0.0.0、只靠云安全组挡外网的服务都连得到。用户代理流量的出站不走这里。
@@ -61,6 +62,43 @@ func PublicDialControl(_ context.Context, _, address string, _ syscall.RawConn) 
 		return ErrLocalTarget
 	}
 	return nil
+}
+
+// DialPublic 是挂着 PublicDialControl 的拨号（d 的 ControlContext 被换掉），连上后再核对一次：本端 IP
+// 等于对端 IP 就是连到了本机，立刻关掉、报 ErrLocalTarget。预检只看网卡地址表，看不到两种情形：local 路由
+// （AnyIP，如 `ip route add local 198.51.100.0/24 dev lo`）接下的整段地址，以及地址表缓存 5 秒之内新加的地址；
+// 这两种连接都由本机内核接下，内核给它们选的源地址就是目标地址本身。
+//
+// 连上即关，对端服务只看到一次建连、收不到数据。云上 1:1 NAT 经网关绕回本机的连接，本端是内网地址、
+// 对端是公网地址，这里认不出来（节点不知道自己的映射关系），靠的是 dest 填公网站点这条面板规则。
+func DialPublic(ctx context.Context, d net.Dialer, network, address string) (net.Conn, error) {
+	d.ControlContext = PublicDialControl
+	return dialNotSelf(ctx, d, network, address)
+}
+
+// dialNotSelf 是 DialPublic 去掉预检的那一半，单独拿出来让测试在回环上（不用 root）验连后核对。
+func dialNotSelf(ctx context.Context, d net.Dialer, network, address string) (net.Conn, error) {
+	conn, err := d.DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	local, remote := addrIP(conn.LocalAddr()), addrIP(conn.RemoteAddr())
+	if local.IsValid() && local == remote {
+		_ = conn.Close()
+		return nil, &net.OpError{Op: "dial", Net: network, Source: conn.LocalAddr(), Addr: conn.RemoteAddr(), Err: ErrLocalTarget}
+	}
+	return conn, nil
+}
+
+func addrIP(a net.Addr) netip.Addr {
+	if a == nil {
+		return netip.Addr{}
+	}
+	ap, err := netip.ParseAddrPort(a.String())
+	if err != nil {
+		return netip.Addr{}
+	}
+	return ap.Addr().Unmap().WithZone("")
 }
 
 // 本机网卡上的地址，每次拨号都现查要走一趟 netlink（REALITY 每次握手都拨 dest），所以缓存，过期后在下一次
