@@ -42,7 +42,7 @@ func IsPublicAddr(a netip.Addr) bool {
 
 // PublicDialControl 用作 net.Dialer 的 ControlContext，只放行公网目标。
 //
-// 面板下发、由节点主动去连的目标（REALITY 目标站自测、fless 内部链的入口拨 owner）都用它，
+// 面板下发、由节点主动去连的目标（REALITY 的 dest 与目标站自测、fless 内部链的入口拨 owner）都用它，
 // 免得面板配置把节点当成探测本机端口与所在内网的跳板。它在 DNS 解析之后、真正建连之前逐个检查解析出的 IP，
 // 域名临时解析到内网（DNS rebinding）也拦得住。用户代理流量的出站不走这里。
 func PublicDialControl(_ context.Context, _, address string, _ syscall.RawConn) error {
@@ -51,4 +51,19 @@ func PublicDialControl(_ context.Context, _, address string, _ syscall.RawConn) 
 		return ErrNonPublicTarget
 	}
 	return nil
+}
+
+// PublicOrLoopbackDialControl 同 PublicDialControl，另放行回环地址：给回落站点、ShadowTLS 握手站点这类
+// 「公网站点或本机反代」都合理的目标用，与面板（10-07）的口径一致：REALITY 的 dest 只许公网，回落可以是公网或本机回环。
+func PublicOrLoopbackDialControl(_ context.Context, _, address string, _ syscall.RawConn) error {
+	endpoint, err := netip.ParseAddrPort(address)
+	if err != nil || !IsPublicOrLoopbackAddr(endpoint.Addr()) {
+		return ErrNonPublicTarget
+	}
+	return nil
+}
+
+// IsPublicOrLoopbackAddr 是 IsPublicAddr 再加回环地址。
+func IsPublicOrLoopbackAddr(a netip.Addr) bool {
+	return IsPublicAddr(a) || a.Unmap().IsLoopback()
 }

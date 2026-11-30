@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -161,12 +162,34 @@ func (h shadowTLSHandler) NewConnectionEx(ctx context.Context, conn net.Conn, so
 
 type shadowTLSDialer struct{ adapter *shadowTLSAdapter }
 
+// DialContext 拨握手站点。站点来自面板配置，认证不过的连接都被转发过去，所以只连公网或本机回环
+// （core.IsPublicOrLoopbackAddr，与回落同一口径）。经数据面拨号看不到最终的套接字：域名先在这里解析、
+// 逐个核对，再按核对过的 IP 拨，免得核对与拨号各解析一次、中间换了地址。
 func (d shadowTLSDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	if destination.String() == "" {
 		return nil, fmt.Errorf("shadowtls decoy destination empty")
 	}
-	meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "shadowtls-handshake"}
-	return d.adapter.plane.DialTCP(ctx, meta, destination)
+	addrs := []netip.Addr{destination.Addr}
+	if destination.Fqdn != "" {
+		resolved, err := net.DefaultResolver.LookupNetIP(ctx, "ip", destination.Fqdn)
+		if err != nil {
+			return nil, err
+		}
+		addrs = resolved
+	}
+	err := core.ErrNonPublicTarget
+	for _, ip := range addrs {
+		if ip = ip.Unmap(); !core.IsPublicOrLoopbackAddr(ip) {
+			continue
+		}
+		target := M.Socksaddr{Addr: ip, Port: destination.Port}
+		meta := route.Meta{Domain: destination.Fqdn, IP: ip, Port: destination.Port, Network: "tcp", Protocol: "shadowtls-handshake"}
+		var conn net.Conn
+		if conn, err = d.adapter.plane.DialTCP(ctx, meta, target); err == nil {
+			return conn, nil
+		}
+	}
+	return nil, err
 }
 func (d shadowTLSDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
 	return nil, fmt.Errorf("shadowtls dialer does not support UDP")

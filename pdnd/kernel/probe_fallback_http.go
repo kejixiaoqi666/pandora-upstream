@@ -77,7 +77,7 @@ func newProbeFallbackHTTPHandler(addr string) http.Handler {
 	}
 	target := &url.URL{Scheme: "http", Host: addr}
 	transport := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: probeFallbackDialTimeout}).DialContext,
+		DialContext:           probeFallbackDialer.DialContext,
 		ResponseHeaderTimeout: 30 * time.Second,
 		IdleConnTimeout:       neutralHTTPIdleTimeout,
 		MaxIdleConnsPerHost:   16,
@@ -101,7 +101,7 @@ func newProbeFallbackHTTPHandler(addr string) http.Handler {
 		target: target,
 		// 专用、不复用连接：CONNECT 之后的连接一律不回空闲池。
 		transport: &http.Transport{
-			DialContext:           (&net.Dialer{Timeout: probeFallbackDialTimeout}).DialContext,
+			DialContext:           probeFallbackDialer.DialContext,
 			ResponseHeaderTimeout: 30 * time.Second,
 			DisableKeepAlives:     true,
 			DisableCompression:    true,

@@ -29,11 +29,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aegispanel/nodeagent/core"
 	"golang.org/x/net/http2"
 )
 
 const (
-	// probeFallbackDialTimeout 是拨回落目标的上限。回落目标通常在本机或同机房。
+	// probeFallbackDialTimeout 是拨回落目标的上限。回落目标通常在本机（回环）。
 	probeFallbackDialTimeout = 5 * time.Second
 	// probeFallbackMaxDuration 是一条回落 / 中性页面会话的总时长上限。真站点的
 	// keep-alive 空闲超时一般在一两分钟内，正常探测碰不到这个值。
@@ -101,9 +102,12 @@ func dialProbeFallback(ctx context.Context, addr string) (net.Conn, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	dialer := &net.Dialer{Timeout: probeFallbackDialTimeout}
-	return dialer.DialContext(ctx, "tcp", addr)
+	return probeFallbackDialer.DialContext(ctx, "tcp", addr)
 }
+
+// probeFallbackDialer 拨回落目标（TCP 透传与 HTTP 反代共用）。目标来自面板配置，只连公网或本机回环
+// （本机反代的站点），内网地址一律不连：回落对所有认证不过的连接开放，指到内网就成了谁都能用的转发。
+var probeFallbackDialer = &net.Dialer{Timeout: probeFallbackDialTimeout, ControlContext: core.PublicOrLoopbackDialControl}
 
 // relayProbeFallback 把 prefix 补发给 target 后双向拷贝，直到一端结束或撞上
 // 上限。返回时 target 已关；client 只在出错或撞上限时被关（REALITY 的原始

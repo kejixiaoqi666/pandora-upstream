@@ -305,7 +305,7 @@ func (s Server) ServeH3Reality(packet net.PacketConn, spec reality.ServerConfig,
 		return nil, err
 	}
 	if dial == nil {
-		dialer := &net.Dialer{}
+		dialer := &net.Dialer{ControlContext: reality.DestDialControl} // dest 只连公网，见 reality.DestDialControl
 		dial = dialer.DialContext
 	}
 	tlsConfig := &realitytls.Config{

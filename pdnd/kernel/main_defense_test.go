@@ -3,12 +3,18 @@ package kernel
 import (
 	"os"
 	"testing"
+
+	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 )
 
 // 整个包的测试默认把防御层关掉：测试都从 127.0.0.1 来，成百上千次故意的认证失败会把这个地址
 // 升到 L3，互相污染。防御层自己的测试（source_guard_test.go 等）用 withDefense 显式打开并换一个
 // 全新的引擎。
+//
+// REALITY 的 dest 只连公网（reality.DestDialControl）；测试里的 dest 都在回环上，整个包放开，
+// 拒内网与回环的用例（TestRealityDestDialsOnlyPublic）自己换回来。
 func TestMain(m *testing.M) {
+	reality.DestDialControl = nil
 	c := DefaultDefenseConfig()
 	c.Master = DefenseOff
 	SetDefenseConfig(c)
