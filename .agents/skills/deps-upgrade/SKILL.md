@@ -175,7 +175,7 @@ dependabot 不管下面五个：登记处是 `.github/dependabot.yml` 两个 gom
 
 | 依赖 | 模块 | dependabot 为什么不管 | 怎么跟进 |
 |---|---|---|---|
-| `github.com/sagernet/quic-go` | pdnd | 有意不升，停在 `-sing-box-mod.4`：mod.6 起发包绕过 Salamander 混淆（见下面「坑」） | 上游给出发送钩子或出漏洞时再升，和 sing-quic 一起；做法见 `.agents/rules/pdnd-forks.md` 的 hysteria2 / tuic 一条 |
+| `github.com/sagernet/quic-go` | pdnd | 最高到 `v0.59.0-sing-box-mod.5`（这条线上游的最后一个 tag），不进 `v0.61.0` 线：那条线发包绕过 Salamander 混淆（见下面「坑」） | 上游给出发送钩子或出漏洞时再越过 mod.5，和 sing-quic 一起；做法见 `.agents/rules/pdnd-forks.md` 的 hysteria2 / tuic 一条 |
 | `github.com/apernet/quic-go` | pdnd | 钉在上游分支的提交上（伪版本）；上游仓库改名 HyNetworks/quic-go，按旧路径解析报 `go_module_path_mismatch` | 和 `internal/realityquic` 这份 fork 一起人工合：步骤见第 6 节，基点见 `.agents/rules/pdnd-forks.md` |
 | `github.com/sagernet/sing-quic` | pdnd | 停在 v0.6.1：新版删了 `internal/nativewire/tuic` 用的 `congestion_bbr1`、`congestion_bbr2`，单独升解析不了 | 和 sing 的升级（PR #19）一起改代码；`internal/nativewire/hysteria2`、`tuic` 两份 fork 的基点同步改（`.agents/rules/pdnd-forks.md`） |
 | `github.com/hibiken/asynq/x` | panel | asynq 仓库里的独立子模块（伪版本），dependabot 把它当主模块的子包解析 | 升 asynq 主模块时一起升到对应提交 |
@@ -185,4 +185,4 @@ dependabot 不管下面五个：登记处是 `.github/dependabot.yml` 两个 gom
 
 - `GOFLAGS=-mod=mod` 跑 tools 模块会改写它的 go.mod 和 go.sum。扫描时用脚本（会还原），要改就正式 `go mod tidy` 并提交。
 - 升级的提交只放版本改动和必要的适配。顺手修的旧账（如 tidy）单独提交，验收时才能把升级引起的红和旧账分开。
-- **pdnd 的 `github.com/sagernet/quic-go` 停在 `-sing-box-mod.4`、`sing-quic` 停在 v0.6.1，不要顺手升**（用户 10-21 定「先不升，只摘修复」）：quic-go 从 mod.6 起（sing-quic 0.7 至少要 mod.6）只要 conn 实现 `syscall.Conn` 就直接对 fd 收发，Linux 上的 `batchSalamanderConn` 正好实现了 `SyscallConn()`（给读侧批量用），发包会绕过 Salamander 混淆、以明文 QUIC 上线，开混淆的 hy2 入站整个不通。darwin 走逐包实现，在 Mac 上测不出来；守卫是只在 Linux 上跑的 `kernel/hysteria2_obfs_test.go` 的 `TestHysteria2SalamanderBulkTCPAndUDP`。上游给出发送钩子或出漏洞时再升，做法与已摘的修复见 `.agents/rules/pdnd-forks.md`（hysteria2 / tuic 那条）。
+- **pdnd 的 `github.com/sagernet/quic-go` 最高到 `v0.59.0-sing-box-mod.5`、`sing-quic` 停在 v0.6.1，不要顺手再往上升**（用户 10-21 定「先不升，只摘修复」，11-30 定可以到 mod.5）：mod.5 相对 mod.4 只在 `config.go`、`connection.go`、`interface.go` 加了 `OmitMaxDatagramFrameSize`、`AssumePeerMaxDatagramFrameSize` 两个配置项（hysteria2 fork 的 `service.go` 用到后者），不碰发包路径；`v0.59.0` 这条线上游只有 mod.1 到 mod.5。再往上是 `v0.61.0-sing-box-mod.*` 线（sing-quic 0.7.0 要 `v0.61.0-sing-box-mod.6`；`sys_conn.go` 按 `syscall.Conn` 取 fd 的代码从 `v0.61.0-sing-box-mod.2` 起就有），越过 mod.5 之前先解决发送路径：那条线只要 conn 实现 `syscall.Conn` 就直接对 fd 收发，Linux 上的 `batchSalamanderConn` 正好实现了 `SyscallConn()`（给读侧批量用），发包会绕过 Salamander 混淆、以明文 QUIC 上线，开混淆的 hy2 入站整个不通。darwin 走逐包实现，在 Mac 上测不出来；守卫是只在 Linux 上跑的 `kernel/hysteria2_obfs_test.go` 的 `TestHysteria2SalamanderBulkTCPAndUDP`。上游给出发送钩子或出漏洞时再升，做法与已摘的修复见 `.agents/rules/pdnd-forks.md`（hysteria2 / tuic 那条）。

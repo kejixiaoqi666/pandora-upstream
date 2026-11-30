@@ -33,12 +33,13 @@ import (
 // 线上每个 UDP 包与逐包实现逐字节同格式。只暴露上面这些方法，不内嵌
 // *net.UDPConn：任何未混淆的收发方法都不透出。
 //
-// 升级注意：SyscallConn 是给 quic-go 读侧批量用的。sagernet/quic-go 从
-// -sing-box-mod.6 起（sing-quic 0.7 起要求）见到 syscall.Conn 就直接对 fd
-// sendmsg，发包不再经过 WriteMsgUDP，等于明文 QUIC 上线、开混淆的入站整个不通。
-// 所以 quic-go 最高到 mod.5（mod.5 只加两个 DATAGRAM 参数字段，不碰发包，11-11
-// 升）、sing-quic 停在 v0.6.1（10-21 定）；越过 mod.5 先解决发送
-// 路径，守卫是 Linux 上的 kernel TestHysteria2SalamanderBulkTCPAndUDP。
+// 升级注意：SyscallConn 是给 quic-go 读侧批量用的。sagernet/quic-go 的
+// v0.61.0-sing-box-mod.* 这条线（sing-quic 0.7 起要求其中的 mod.6）见到 syscall.Conn
+// 就直接对 fd sendmsg，发包不再经过 WriteMsgUDP，等于明文 QUIC 上线、开混淆的入站整个不通。
+// 所以 quic-go 最高到 v0.59.0-sing-box-mod.5（v0.59.0 这条线的最后一个 tag；相对 mod.4
+// 只加两个 DATAGRAM 参数字段，不碰发包）、sing-quic 停在 v0.6.1（用户 10-21 定、11-30
+// 放到 mod.5）；进 v0.61.0 线之前先解决发送路径，守卫是 Linux 上的 kernel
+// TestHysteria2SalamanderBulkTCPAndUDP。
 
 const udpSegmentOption = 103 // linux/udp.h 的 UDP_SEGMENT
 
