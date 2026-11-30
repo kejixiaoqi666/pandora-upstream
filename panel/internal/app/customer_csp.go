@@ -97,7 +97,7 @@ func customerCaptchaCSPWith(c *providerCache) func(ctx context.Context) webapp.E
 	return func(ctx context.Context) webapp.ExtraSources {
 		provider, err := c.get(ctx)
 		if err != nil {
-			plog.From(ctx).Warn("读取注册设置失败，门户入口页不放行人机验证来源", zap.Error(err))
+			plog.From(ctx).Warn("读取注册设置失败，用户端入口页不放行人机验证来源", zap.Error(err))
 			return webapp.ExtraSources{Frame: []string{customerFrameSelf}}
 		}
 		x := captchaSources(provider)

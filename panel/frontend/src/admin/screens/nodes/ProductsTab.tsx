@@ -41,7 +41,7 @@ export function ProductsTab({ planId }: { planId: string }) {
         query={q}
         rows={4}
         isEmpty={(d) => d.products.length === 0}
-        empty={<Empty title="还没有节点商品" description="点「上架节点商品」，选一个节点、定价后用户就能在门户「独立节点」里买到。" />}
+        empty={<Empty title="还没有节点商品" description="点「上架节点商品」，选一个节点、定价后用户就能在用户端「独立节点」里买到。" />}
       >
         {(data) => (
           <Table
@@ -170,7 +170,7 @@ function ProductModal({ planId, product, products, onClose }: { planId: string; 
       ) : (
         <p className={css.faint}>节点：{product.node_name}（上架后不能换节点；要换请下架后重新上架）</p>
       )}
-      <Input label="商品名称" value={form.name} maxLength={PRODUCT_NAME_MAX} onChange={(e) => set({ name: e.target.value }, 'name')} error={errors.name || undefined} hint="用户在门户看到的名字，不要写节点内部的名称或地址" />
+      <Input label="商品名称" value={form.name} maxLength={PRODUCT_NAME_MAX} onChange={(e) => set({ name: e.target.value }, 'name')} error={errors.name || undefined} hint="用户在用户端看到的名字，不要写节点内部的名称或地址" />
       <TextArea label="说明" rows={3} value={form.description} maxLength={PRODUCT_DESC_MAX} onChange={(e) => set({ description: e.target.value }, 'description')} error={errors.description || undefined} hint="选填，例如适合什么用途" />
       <p className={css.faint}>价格（元，留空表示不开这一档）</p>
       {TIERS.map((t) => (

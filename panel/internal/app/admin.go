@@ -152,7 +152,7 @@ func disableCaptcha(ctx context.Context, svc *services) error {
 
 // newAdminBindCmd 是 grant / revoke：把已有账号设为管理员或取消。幂等：已是 / 已不是管理员时直接成功。
 func newAdminBindCmd(configPath *string, grant bool) *cobra.Command {
-	use, short, done := "grant", "把已有账号设为管理员（会吊销其门户会话）", "已设为管理员"
+	use, short, done := "grant", "把已有账号设为管理员（会吊销其用户端会话）", "已设为管理员"
 	if !grant {
 		use, short, done = "revoke", "取消管理员（会吊销其后台会话；不能取消最后一个有效管理员）", "已取消管理员"
 	}

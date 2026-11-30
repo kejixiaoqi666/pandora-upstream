@@ -146,7 +146,7 @@ func buildServices(r *runtime) (*services, error) {
 	}
 	publicIssuer, err := newIssuer(jwtx.Public, cfg.Auth.PublicJWTSecret, cfg.Auth.PublicJWTPreviousSecret, cfg.Auth.AccessTTL)
 	if err != nil {
-		return nil, fmt.Errorf("门户 JWT 签发器: %w", err)
+		return nil, fmt.Errorf("用户端 JWT 签发器: %w", err)
 	}
 	adminIssuer, err := newIssuer(jwtx.Admin, cfg.Auth.AdminJWTSecret, cfg.Auth.AdminJWTPreviousSecret, cfg.Auth.AccessTTL)
 	if err != nil {

@@ -58,7 +58,7 @@ var ginReleaseOnce sync.Once
 func newServeCmd(configPath *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
-		Short: "启动门户与管理 HTTP 服务",
+		Short: "启动用户端与管理 HTTP 服务",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runServe(cmd.Context(), *configPath)
 		},
@@ -143,7 +143,7 @@ func runServe(ctx context.Context, configPath string) error {
 
 	g.Go(func() error {
 		if err := publicSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("门户 HTTP 监听: %w", err)
+			return fmt.Errorf("用户端 HTTP 监听: %w", err)
 		}
 		return nil
 	})
@@ -184,7 +184,7 @@ func runServe(ctx context.Context, configPath string) error {
 		nodeCancel()
 		// 两个监听并发排空：一个拖到超时，另一个的在途请求照样等得到
 		var wg sync.WaitGroup
-		for name, srv := range map[string]*http.Server{"门户": publicSrv, "管理": adminSrv} {
+		for name, srv := range map[string]*http.Server{"用户端": publicSrv, "管理": adminSrv} {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()

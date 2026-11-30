@@ -137,7 +137,7 @@ func (p *customerHome) get(ctx context.Context) (homeParts, error) {
 		ttl := customerHomeTTL
 		if err != nil {
 			ttl = customerHomeErrorTTL
-			plog.From(rctx).Warn("读取首页内容失败，门户入口页不出首页", zap.Error(err))
+			plog.From(rctx).Warn("读取首页内容失败，用户端入口页不出首页", zap.Error(err))
 		}
 		p.mu.Lock()
 		if p.gen.Load() == g {

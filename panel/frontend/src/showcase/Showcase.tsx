@@ -136,7 +136,7 @@ export function Showcase() {
             value={app}
             onChange={setApp}
             options={[
-              { value: 'customer', label: '门户' },
+              { value: 'customer', label: '用户端' },
               { value: 'admin', label: '后台' },
             ]}
           />
@@ -269,7 +269,7 @@ export function Showcase() {
         </div>
       </Section>
 
-      <Section no="05" title={`角色令牌 · 当前入口：${app === 'customer' ? '门户' : '后台'}`}>
+      <Section no="05" title={`角色令牌 · 当前入口：${app === 'customer' ? '用户端' : '后台'}`}>
         <div className={css.roleDemo}>
           <span className={css.accentBlock} style={{ height: 'var(--h-control)' }}>
             主操作 · --h-control
@@ -286,7 +286,7 @@ export function Showcase() {
         <div className={css.table}>
           <div className={css.roleHead}>
             <span>令牌</span>
-            <span>门户</span>
+            <span>用户端</span>
             <span>后台</span>
             <span>用途</span>
           </div>
@@ -301,7 +301,7 @@ export function Showcase() {
         </div>
       </Section>
 
-      <Section no="06" title={`组件 · 当前入口：${app === 'customer' ? '门户' : '后台'}`}>
+      <Section no="06" title={`组件 · 当前入口：${app === 'customer' ? '用户端' : '后台'}`}>
         <ComponentsDemo />
       </Section>
     </div>

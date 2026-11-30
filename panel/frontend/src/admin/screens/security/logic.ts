@@ -126,7 +126,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['guard.subscription', '订阅拉取被防御拦下'],
   ['guard.trace_mark', '按水印查订阅归属'],
   ['guard.verdict.review', '复核行为判定'],
-  ['home.settings_changed', '改门户首页设置'],
+  ['home.settings_changed', '改用户端首页设置'],
   ['integrity.acked', '确认数据巡检项'],
   ['integrity.unacked', '取消确认数据巡检项'],
   ['invite.code_created', '生成邀请码'],
