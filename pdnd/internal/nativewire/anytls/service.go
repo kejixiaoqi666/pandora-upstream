@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/aegispanel/nodeagent/internal/nativewire/anytls/padding"
 	"github.com/aegispanel/nodeagent/internal/nativewire/anytls/session"
@@ -32,14 +33,19 @@ type Service struct {
 	handler         N.TCPConnectionHandlerEx
 	fallbackHandler N.TCPConnectionHandlerEx
 	logger          logger.ContextLogger
+	maxStreams      int
+	headerTimeout   time.Duration
 }
 
 type ServiceConfig struct {
-	PaddingScheme   []byte
-	Users           []User
-	Handler         N.TCPConnectionHandlerEx
-	FallbackHandler N.TCPConnectionHandlerEx
-	Logger          logger.ContextLogger
+	// 0 保持已有 AnyTLS 行为；Fless 显式限制待读目标子流，不能只限制 handler。
+	MaxIncomingStreams  int
+	StreamHeaderTimeout time.Duration
+	PaddingScheme       []byte
+	Users               []User
+	Handler             N.TCPConnectionHandlerEx
+	FallbackHandler     N.TCPConnectionHandlerEx
+	Logger              logger.ContextLogger
 }
 
 type User struct {
@@ -53,6 +59,8 @@ func NewService(config ServiceConfig) (*Service, error) {
 		fallbackHandler: config.FallbackHandler,
 		logger:          config.Logger,
 		users:           make(map[[32]byte]string),
+		maxStreams:      config.MaxIncomingStreams,
+		headerTimeout:   config.StreamHeaderTimeout,
 	}
 
 	if service.handler == nil || service.logger == nil {
@@ -122,7 +130,13 @@ func (s *Service) NewConnection(ctx context.Context, conn net.Conn, source M.Soc
 	}
 
 	session := session.NewServerSession(conn, func(stream *session.Stream) {
+		if s.headerTimeout > 0 {
+			_ = stream.SetReadDeadline(time.Now().Add(s.headerTimeout))
+		}
 		destination, err := M.SocksaddrSerializer.ReadAddrPort(stream)
+		if s.headerTimeout > 0 {
+			_ = stream.SetReadDeadline(time.Time{})
+		}
 		if err != nil {
 			s.logger.ErrorContext(ctx, "ReadAddrPort:", err)
 			// 本仓库改动：上游在这里直接 return，既不回 cmdSYNACK 也不关流——流滞留
@@ -135,6 +149,7 @@ func (s *Service) NewConnection(ctx context.Context, conn net.Conn, source M.Soc
 
 		s.handler.NewConnectionEx(ctx, stream, source, destination, onClose)
 	}, &s.padding, s.logger)
+	session.MaxIncomingStreams = s.maxStreams
 	session.Run()
 	session.Close()
 	return nil

@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aegispanel/nodeagent/internal/nativewire/anytls/pipe"
@@ -20,9 +21,12 @@ type Stream struct {
 	pipeW         *pipe.PipeWriter
 	writeDeadline pipe.PipeDeadline
 
-	dieOnce sync.Once
+	// 本仓库改动：上游 dieHook 由 CreateStream 在流登记后才写、dieErr 在 Read/Write 里无锁读，
+	// 会话并发关闭时两者都是数据竞争。死亡状态与钩子改由 dieMu 保护，dieErr 原子读。
+	dieMu   sync.Mutex
+	died    bool
 	dieHook func()
-	dieErr  error
+	dieErr  atomic.Pointer[error]
 
 	reportOnce sync.Once
 }
@@ -40,10 +44,44 @@ func newStream(id uint32, sess *Session) *Stream {
 // Read implements net.Conn
 func (s *Stream) Read(b []byte) (n int, err error) {
 	n, err = s.pipeR.Read(b)
-	if n == 0 && s.dieErr != nil {
-		err = s.dieErr
+	if n == 0 {
+		if dieErr := s.loadDieErr(); dieErr != nil {
+			err = dieErr
+		}
 	}
 	return
+}
+
+func (s *Stream) loadDieErr() error {
+	if p := s.dieErr.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// markDead 只在第一次调用时记下死因并交出钩子。
+func (s *Stream) markDead(err error) (hook func(), first bool) {
+	s.dieMu.Lock()
+	defer s.dieMu.Unlock()
+	if s.died {
+		return nil, false
+	}
+	s.died = true
+	s.dieErr.Store(&err)
+	hook, s.dieHook = s.dieHook, nil
+	return hook, true
+}
+
+// setDieHook 在流已经结束时立即执行钩子，不会丢掉登记前就发生的关闭。
+func (s *Stream) setDieHook(hook func()) {
+	s.dieMu.Lock()
+	if !s.died {
+		s.dieHook = hook
+		s.dieMu.Unlock()
+		return
+	}
+	s.dieMu.Unlock()
+	hook()
 }
 
 // Write implements net.Conn
@@ -53,8 +91,8 @@ func (s *Stream) Write(b []byte) (n int, err error) {
 		return 0, os.ErrDeadlineExceeded
 	default:
 	}
-	if s.dieErr != nil {
-		return 0, s.dieErr
+	if dieErr := s.loadDieErr(); dieErr != nil {
+		return 0, dieErr
 	}
 	n, err = s.sess.writeDataFrame(s.id, b)
 	return
@@ -67,38 +105,28 @@ func (s *Stream) Close() error {
 
 // closeLocally only closes Stream and don't notify remote peer
 func (s *Stream) closeLocally() {
-	var once bool
-	s.dieOnce.Do(func() {
-		s.dieErr = net.ErrClosed
-		s.pipeR.Close()
-		once = true
-	})
-	if once {
-		if s.dieHook != nil {
-			s.dieHook()
-			s.dieHook = nil
-		}
+	hook, first := s.markDead(net.ErrClosed)
+	if !first {
+		return
+	}
+	s.pipeR.Close()
+	if hook != nil {
+		hook()
 	}
 }
 
 func (s *Stream) closeWithError(err error) error {
-	var once bool
-	s.dieOnce.Do(func() {
-		s.dieErr = err
-		s.pipeR.Close()
-		once = true
-	})
-	if once {
-		// 同步上游 v0.0.13：先发 FIN 再跑 dieHook。
-		err := s.sess.streamClosed(s.id)
-		if s.dieHook != nil {
-			s.dieHook()
-			s.dieHook = nil
-		}
-		return err
-	} else {
-		return s.dieErr
+	hook, first := s.markDead(err)
+	if !first {
+		return s.loadDieErr()
 	}
+	s.pipeR.Close()
+	// 同步上游 v0.0.13：先发 FIN 再跑 dieHook。
+	closeErr := s.sess.streamClosed(s.id)
+	if hook != nil {
+		hook()
+	}
+	return closeErr
 }
 
 func (s *Stream) SetReadDeadline(t time.Time) error {
