@@ -16,6 +16,15 @@ description: pandora 发版：把主线合进 main、在 main 上打 v* 标签�
 - 定版本号：三段数字。已发的版本按日期取号（`v2026.10.17`、`v2026.10.23`），同一天再发就把末段加一；预发布加连字符后缀（如 `v2026.12.1-rc.1`，会发成 prerelease）。标签必须匹配 `^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`，否则 workflow 拒绝。同一个版本号不重发（见第 6 节）。
 - 演练（可选）：`gh workflow run release.yml --ref <分支> -f version=v0.0.0-dryrun`，只构建、上传 artifact，不建 Release。改过 `release.yml`、`build-release.sh`、`get.sh` 的话先演练一次。
 - 汇总要发的内容：自上个标签以来的提交（`git log --oneline <上个标签>..main`），供 Release 说明与给用户确认用。
+- DB-IP 钉的月份：`grep '^DBIP_MONTH=' panel/deploy/update-geoip.sh` 不能早于发版月的上一个月（下载站只留两个月），否则 `build-release.sh` 拒绝出包。要换钉先换（RUNBOOK 第 20 章「换钉」），这条改动和别的一样走工作分支 → `dev` → `main`。
+- 这一版生产上要不要走 install：只有 `install.sh` 才装的文件变了，`upgrade.sh` 会拒绝、要用 `deploy.sh install`（没有观察窗口、不自动回滚）。发版前先看：
+  ```bash
+  git diff --stat <上个标签>..main -- panel/deploy/systemd panel/deploy/install.sh panel/deploy/install-lib.sh \
+    panel/deploy/platform.sh panel/deploy/public-base-url.sh panel/deploy/nginx-pandora.conf panel/deploy/render-nginx.sh \
+    panel/deploy/postgresql-pandora.conf panel/deploy/logrotate-pandora
+  git diff <上个标签>..main -- panel/deploy/build-release.sh | grep -E '^[-+]GEOIP_V[46]_'   # ip2region 换了钉
+  ```
+  这份清单与 `upgrade.sh` 的 `INSTALL_OWNED_RE` 同步。有输出就在给用户的发版说明里写明「这一版生产上走 install，没有自动回滚」；面板机上没有安装记录（`deploy.sh status`）时同样走 install。
 
 ## 2. 合进 main（先问用户）
 
@@ -73,7 +82,7 @@ gh release view <版本>
 
 - **workflow 失败、Release 没建出来**：修好后删掉远端标签再打（`git push origin :refs/tags/<版本>`，先问用户），同一个版本号可以重打，因为还没有人拿到过它。
 - **Release 已建出来但包有问题**：不覆盖附件、不重用版本号（部署者可能已经装了，`get.sh` 遇到同版本目录内容不同会停下）。发一个新的补丁版本；问题严重时把坏版本改成 prerelease 或删掉（先问用户），并在新版本说明里写明。
-- **部署者要回退**：`get.sh` 不能用来回退到旧版本（新迁移已经跑过，旧二进制会跑在新 schema 上）。按 `panel/deploy/RUNBOOK.md` 先 `pandora migrate down` 逐个退迁移，再装旧版本的包。
+- **部署者要回退**：`get.sh` 不能用来回退到旧版本（新迁移已经跑过，旧二进制的 goose 遇到不认识的更高号迁移不报错，会跑在新 schema 上）。要先用现在装着的程序 `pandora migrate down` 逐个退到旧版本的最高号，再装旧版本的包；`upgrade.sh install <旧版本>`（prod-ops 的 `deploy.sh install`）按这个顺序做，见 `panel/deploy/RUNBOOK.md` 第 21 章。
 
 ## 仓库设置（在本仓库以外，交给用户）
 

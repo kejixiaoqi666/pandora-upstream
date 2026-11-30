@@ -1581,8 +1581,8 @@ sudo nginx -t && sudo systemctl reload nginx
 
 **都是钉住的版本，不追上游的最新**：
 
-- ip2region 两份随发布包走：`build-release.sh` 按钉住的提交下载、核 SHA-256，与程序里的 ip2region 读取库是同一个提交；`install.sh` 装上包里的这两份（装着的哪怕更新，也换回包里的）。`upgrade.sh` 不碰 geoip，包里的 xdb 变了它会拒绝、提示改用 `install.sh`。
-- DB-IP 两份由 `pandora-geoip.timer`（每天 04:20 起、随机延迟最多 1 小时；首装或开机启用后十几分钟到一小时内先跑一次）跑 `deploy/update-geoip.sh` 装：脚本里钉着月份和两个 `.mmdb.gz` 的 SHA-256。已是钉住的版本（库目录里 `.dbip-city.sha256`、`.dbip-asn.sha256` 记的摘要相同）就跳过、不联网；否则下到临时目录，摘要相同才原子替换（旧文件留作 `*.prev`）。发布包换了钉住的版本，`install.sh` 或 `upgrade.sh` 换上新脚本后一天内装上。
+- ip2region 两份随发布包走：`build-release.sh` 按钉住的提交下载、核 SHA-256，与程序里的 ip2region 读取库是同一个提交；`install.sh` 装上包里的这两份（装着的哪怕更新，也换回包里的）。`upgrade.sh` 不碰 geoip，包里的 xdb 变了它会拒绝、提示走 install（第 21 章）。
+- DB-IP 两份由 `pandora-geoip.timer`（每天 04:20 起、随机延迟最多 1 小时；首装或开机启用后 10–70 分钟内先跑一次）跑 `deploy/update-geoip.sh` 装：脚本里钉着月份和两个 `.mmdb.gz` 的 SHA-256。已是钉住的版本（库目录里 `.dbip-city.sha256`、`.dbip-asn.sha256` 记的摘要相同）就跳过、不联网；否则下到临时目录，摘要相同才原子替换（旧文件留作 `*.prev`）。发布包换了钉住的版本，`install.sh` 或 `upgrade.sh` 换上新脚本后一天内装上。
 - 下载到的文件摘要与钉的不一致：不装、保留旧库、本单元记为 failed、推告警（`deploy.env` 的 `PANDORA_ALERT_TG_TOKEN` / `PANDORA_ALERT_TG_CHAT`，可选）。这说明下载源给的不是钉住的那份文件，要人看。
 - 下载失败（网络，或 DB-IP 已经下架了这个月份）：保留旧库、本单元记为 failed、不告警，第二天再试。**DB-IP 的下载站只留最近两个月**，钉住的月份过了两个月就下不到：已经装上的机器照常用旧库，新装的机器没有 DB-IP 两份库（相应字段留空），要等升级到钉了新月份的版本。
 
@@ -1604,9 +1604,15 @@ grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip
 - DB-IP：到 `https://download.db-ip.com/free/` 取当月的 `dbip-city-lite-<年-月>.mmdb.gz` 与 `dbip-asn-lite-<年-月>.mmdb.gz`，`sha256sum` 两个文件，把月份与两个摘要一起改进 `panel/deploy/update-geoip.sh` 的 `DBIP_MONTH`、`DBIP_CITY_SHA256`、`DBIP_ASN_SHA256`。至少每两个月换一次，否则新装的机器下不到。
 - ip2region：提交号与摘要在 `panel/deploy/build-release.sh` 的 `GEOIP_V4_*`、`GEOIP_V6_*`，与 `panel/go.mod` 里 ip2region 读取库的伪版本同一个提交，三处一起改（deps-upgrade skill）。
 
-**回滚**：把 `*.prev` 改回去，面板 5 分钟内自动换回，例如 `mv /opt/pandora/geoip/dbip-city-lite.mmdb.prev /opt/pandora/geoip/dbip-city-lite.mmdb`。DB-IP 回滚后脚本仍按记号认为装的是钉住的版本、不会再换回去，直到发布包换了钉；要重新装钉住的版本，删掉对应的 `.dbip-city.sha256` 或 `.dbip-asn.sha256` 再跑一次脚本。ip2region 回滚到上一版要用上一版发布包的 `install.sh`。
+**回滚**：把 `*.prev` 改回去，面板 5 分钟内自动换回，例如 `mv /opt/pandora/geoip/dbip-city-lite.mmdb.prev /opt/pandora/geoip/dbip-city-lite.mmdb`。DB-IP 回滚后脚本仍按记号认为装的是钉住的版本、不会再换回去，直到发布包换了钉；要重新装钉住的版本，删掉对应的 `.dbip-city.sha256` 或 `.dbip-asn.sha256` 再跑一次脚本。ip2region 回滚到上一版要走 install 回到上一版（第 21 章）。
 
-**署名与授权**：DB-IP Lite 是 CC BY 4.0，要求署名（`IP Geolocation by DB-IP`，链到 `https://db-ip.com`）。仓库里还没有第三方数据的署名文档，署名放在哪里待定；ip2region 是 Apache-2.0，纯真库按它自己的条款手工放。
+**`pandora-geoip.service` 记为 failed**（`systemctl list-units --failed` 或巡检里看到）：先 `journalctl -u pandora-geoip.service -n 50 --no-pager` 看是哪一种。
+
+- 「下载失败」且 `curl` 报 404：钉的月份已被 DB-IP 下架（只留最近两个月）。已装着的库照常用，不影响面板；**不要在面板机上手工下载别的月份**（摘要对不上，脚本也不会装）。处理是出一个换了钉的新版本，升级后一天内自动装上。新装的机器在这之前没有 DB-IP 两份库，相应字段留空。
+- 「下载失败」是网络原因：第二天自动重试；连续几天都失败再查出网。
+- 「SHA-256 与钉的不一致」：下载源给的不是钉住的那份文件（被替换或被劫持），会同时推告警。不装、旧库照用；开发侧核实上游文件后再决定换不换钉。
+
+**署名与授权**：DB-IP Lite 是 CC BY 4.0，要求署名：「IP Geolocation by DB-IP」，链到 `https://db-ip.com`。署名放在管理后台用到 IP 归属的地方（后台界面批次做）、本文档与仓库 README；用户端不放（用户 11-30 定）。ip2region 是 Apache-2.0；纯真库按它自己的条款手工放。
 
 ### 批 3：node_retired_runtime 与诊断摘要
 
@@ -1615,3 +1621,35 @@ grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip
 系统状态卡的「诊断摘要」只供管理员，支持重新采样及复制聚合值。HTTP 分位是进程累计桶估计，不是某个用户请求耗时；数据库连接是 serve 连接池，不是全机连接。未知/未采集不等于正常。复制内容不含地址、密钥、用户和任务正文。worker 耗时/调度延迟、节点同步/上报延迟等未有准确来源的项会明确显示未采集。
 
 批 3 worker 深度诊断以在线进程为界：任务耗时自本次启动累计，10 秒刷 Redis、45 秒过期，覆盖不足标未知，不可当全为 0。调度器的「最久逾期」来自心跳里下一次计划时间，不是任务排队等待。节点名单延迟从面板出队到当前版本成功回执，配置/名单计算代次不等于已应用；流量最后接收时间不是端到端上报延迟。旧 worker 没有快照时显示未覆盖，升级前不能据此判它没有执行任务。
+
+## 21. 用 install.sh 升级与回到上一版
+
+平时升级、回滚用 prod-ops 的 `deploy.sh upgrade` / `rollback`（`upgrade.sh`：快照、观察窗口、不健康自动回滚）。下面两种情况 `upgrade.sh` 会拒绝、什么都不改，要走 install：
+
+- **新版改了只有 `install.sh` 才装的东西**（systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器本身），或者面板机上没有安装记录 `/opt/pandora/install.sha256`（P4 之前的安装、上一次 `install.sh` 中途失败、HTTPS 边缘没配好时都没有）。现有的面板机下一次升级都属于这种。
+- **用 `install.sh` 升上来之后要回到上一版**：`upgrade.sh rollback` 对这次 `install.sh` 之前留的快照一律拒绝（只换回程序会和新的单元、nginx 对不上）。
+
+### 为什么要先退迁移
+
+上一版程序遇到库里有它不认识的更高号迁移时，goose **不报错**：`migrate up` 什么都不做（它只核对低于库里最高号却没执行的迁移），旧程序就会跑在新表结构上；旧程序的 `migrate down` 又找不到库里最高的那个迁移，报 `version not found`。所以要回到上一版，必须**在换程序之前，用现在装着的程序**把迁移退到上一版的最高号。`upgrade.sh install` 按这个顺序做。
+
+### 怎么做
+
+```bash
+bash .agents/skills/prod-ops/deploy.sh status                     # 有没有安装记录、每个快照能不能 rollback
+bash .agents/skills/prod-ops/deploy.sh install v2026.12.1          # 装改了单元的新版（只往上迁移）
+PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2026.11.30   # 回到上一版，要退迁移
+```
+
+面板机上直接跑是 `bash /var/lib/pandora-upgrade/tool/upgrade.sh install <版本>`（`deploy.sh` 传上去的那份）。顺序：
+
+1. 下载这一版发布包（`get.sh` 只下载）并按 SHA256SUMS 核对。
+2. 迁移线：库里号不大于这一版最高号的已执行迁移，这一版程序都要认识，否则拒绝（不是同一条代码线，交用户定）。
+3. 库比这一版新：没有 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 就拒绝，什么都不改。**【写】要退迁移先问用户**：退迁移会丢掉这些迁移加的列和表里的数据。
+4. `pandora-backup.service` 加密备份，失败就停。
+5. 要退迁移时：停服务，用现在装着的程序逐个 `migrate down` 到这一版的最高号。中途失败服务停着、程序没换，修好后重跑 install，或从刚做的备份恢复（第 9 章）。
+6. `PANDORA_ASSUME_YES=1` 跑这一版发布包里的 `install.sh`（按升级处理：停服、它自己的升级前转储、换程序与单元、`migrate up`、收权限、起服务、健康检查、HTTPS 边缘、写安装记录）。
+
+**没有观察窗口、不自动回滚**：`install.sh` 只在装完时查一次健康。装完按 prod-ops「发布后盯 30 分钟」盯着；要再回去，同样走 install。`install.sh` 失败时按它的提示处理（第 10 章迁移失败、第 1 章服务起不来），修好后重跑 install。
+
+装完 `deploy.sh status` 应显示「安装记录：有」；显示「没有」多半是 HTTPS 边缘没配好（`install.sh` 输出里有「没写安装记录」），按第 4 章修好后再跑一次 install，之后才能用 `deploy.sh upgrade`。

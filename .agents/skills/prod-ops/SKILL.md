@@ -58,9 +58,17 @@ ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
 前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；用户同意把它发到生产。
 
 ```bash
-bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序、迁移版本、快照
+bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序、迁移版本、安装记录、快照（能不能 rollback）
 bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
 ```
+
+`upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录；P4 之后现有机器的第一次升级就是这样），改用：
+
+```bash
+bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
+```
+
+`install` 同样经 systemd-run 跑：下载核对 → 迁移线 → 加密备份 → 这一版发布包自己的 `install.sh`（`PANDORA_ASSUME_YES=1`）。**它没有观察窗口、不自动回滚**，装完照下面「发布后盯 30 分钟」盯；发现要回滚时也走 install（见「什么时候自动回滚」）。每个版本走 install 前同样先问用户，告诉用户这一次不会自动回滚。细节与为什么见 RUNBOOK 第 21 章。
 
 `deploy.sh` 把本仓库的 `panel/deploy/upgrade.sh` 与 `get.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/`，以 systemd 临时单元跑（SSH 断了照样跑完），跟着日志到结束。`upgrade.sh` 的顺序：
 
@@ -86,7 +94,18 @@ bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
 这时跑 `deploy.sh rollback`。快照的迁移版本与当前相同（这个版本没加迁移）时直接回；**要退迁移时停下问用户**（退迁移会丢新列、新表里的数据），
 说明影响，等同意后加 `PANDORA_UPGRADE_CONFIRM_DOWN=1`。
 
+**这一版是用 `deploy.sh install` 装上来的**：`rollback` 会拒绝（只换回程序会和新的单元、nginx 对不上），提示里给出回到上一版的命令。改跑：
+
+```bash
+bash .agents/skills/prod-ops/deploy.sh install <上一版>            # 上一版与当前迁移相同时
+PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <上一版>   # 要退迁移：先问用户
+```
+
+它先加密备份，要退迁移时停服、用**当前**程序把迁移退到上一版的最高号（上一版的程序遇到它不认识的更高号迁移不报错、照样起来，跑在新表结构上，所以不能先换程序），再跑上一版的 `install.sh`。不退迁移的 install 回滚和 `rollback` 一样不用问；要退迁移的照样先问。`deploy.sh status` 每个快照后面写着「能 rollback」还是「回去要走 install」。
+
 只是 warn 增多、某个功能报错但服务健康：不回滚，报告用户，开修复（代码 → CI → 新版本）。
+
+**`pandora-geoip.service` failed**（DB-IP 库装不上）不回滚、不在面板机上手工下载：`journalctl -u pandora-geoip.service -n 50 --no-pager` 看原因。404 是钉的月份被 DB-IP 下架了（只留两个月），已装的库照用，报告用户、出一个换了钉的版本；网络失败第二天自动重试；摘要不一致会另推告警，报告用户、交开发核实上游文件。见 RUNBOOK 第 20 章。
 
 ## 定时巡检
 

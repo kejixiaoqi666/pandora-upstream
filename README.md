@@ -502,6 +502,8 @@ pdnd 本来就必须如此：发布物链接 GPL-3.0 的 mieru 与 sagernet/sing
 
 fork 进来的第三方代码保留各自的许可证：`pdnd/internal/reality/`（MPL-2.0）与 `pdnd/internal/realityquic/`（MIT），见各目录的 LICENSE，两者都与 GPL-3.0 兼容。
 
+IP 归属地数据：[IP Geolocation by DB-IP](https://db-ip.com)（DB-IP Lite 城市库与 ASN 库，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，面板机上由 `deploy/update-geoip.sh` 下载发布包钉住的那一版，不随仓库分发）；ip2region 离线库（Apache-2.0，随发布包）。
+
 
 ## 相关文档
 
