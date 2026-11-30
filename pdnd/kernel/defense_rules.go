@@ -84,7 +84,8 @@ func applyPanelRules(consumer string, r core.PanelDefenseRules, now time.Time) (
 		if len(r.PublicKey) != ed25519.PublicKeySize {
 			return core.RulesResult{}, fmt.Errorf("rules: 公钥长度 %d", len(r.PublicKey))
 		}
-		if r.KeyID != "" && r.KeyID != defrules.KeyID(r.PublicKey) {
+		// 带公钥就必须带对得上的 key_id：不带不能当成跳过检查
+		if r.KeyID != defrules.KeyID(r.PublicKey) {
 			return core.RulesResult{}, errRulesKeyID
 		}
 		if p != nil && p.pub != nil && !p.pub.Equal(ed25519.PublicKey(r.PublicKey)) {

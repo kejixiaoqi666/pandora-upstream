@@ -17,6 +17,7 @@ panel 与 pdnd 是两个独立的 Go module。两端之间的契约分两类：�
 - 节点通道只有一份定义：`proto/pandora/node/v1/*.proto`。生成代码放仓库根的独立 module `nodeapi/`，panel 与 pdnd 的 go.mod 都 `replace` 到 `../nodeapi`，两端用同一份生成代码，不各抄一份结构体。
 - 改了 proto 就重新生成并和 proto 一起提交：`cd proto && go run github.com/bufbuild/buf/cmd/buf@v1.71.0 generate`（插件版本钉在 `proto/buf.gen.yaml`）。CI `nodeapi.yml` 查 lint、格式、生成结果无差异、对上一次提交不做破坏性改动（`buf.yaml` 的 breaking 规则 `WIRE_JSON`）。
 - 破坏性改动（删字段、改编号、改类型）会被 CI 拦下；确实要改，新开字段编号，旧字段保留到两端都不再读。
+- `DefenseRules`：带 `public_key` 时必须带 `key_id`，且等于 `nodeapi/defrules.KeyID(public_key)`，不带或对不上节点都拒收（pdnd `kernel/defense_rules.go`，守卫 `TestRulesPinKeyOnFirstUseAndRejectChanges`）；之后不带公钥的包用钉住的那把验签，`key_id` 可空。面板实现下发时照此填。
 - 语义改动两端一起改：pdnd 侧的约定见 `pdnd-node-panel.md`，面板侧在 `panel/internal/module/node/grpc/` 与 `panel/internal/module/node/service/session*.go`。
 
 ## 两端各写一份的口径（改一边必须改另一边）

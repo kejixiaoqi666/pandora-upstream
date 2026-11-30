@@ -99,8 +99,10 @@ func TestRulesPinKeyOnFirstUseAndRejectChanges(t *testing.T) {
 	if _, err := nc.ApplyPanelRules("p1", core.PanelDefenseRules{PublicKey: []byte{1, 2, 3}}); err == nil {
 		t.Fatal("坏长度的公钥应拒绝")
 	}
-	if _, err := nc.ApplyPanelRules("p1", core.PanelDefenseRules{PublicKey: k.pub, KeyID: "deadbeefdeadbeef"}); !errors.Is(err, errRulesKeyID) {
-		t.Fatalf("key_id 对不上：%v", err)
+	for _, keyID := range []string{"deadbeefdeadbeef", ""} {
+		if _, err := nc.ApplyPanelRules("p1", core.PanelDefenseRules{PublicKey: k.pub, KeyID: keyID}); !errors.Is(err, errRulesKeyID) {
+			t.Fatalf("key_id %q：%v", keyID, err)
+		}
 	}
 	if seq, active := ruleStats("p1"); seq != 0 || active != 0 {
 		t.Fatal("拒绝的请求不该留下状态")
