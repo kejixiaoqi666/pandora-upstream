@@ -228,6 +228,9 @@ type ProviderView struct {
 	SuccessRate24h *float64
 	// LastCallbackAt 是最近一条渠道事件的接收时间。
 	LastCallbackAt *time.Time
+	// DeletedAt 非空是已删除（软删：不收新单，在途回调照常入账）；DeletedByEmail 是删的管理员（账号已删为 nil）
+	DeletedAt      *time.Time
+	DeletedByEmail *string
 }
 
 // ProviderSettings 是建与改共用的可写字段。

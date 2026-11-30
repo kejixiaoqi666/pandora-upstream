@@ -212,6 +212,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['payment.refund_unhandled', '渠道退款待人工核对'],
   ['payment.succeeded', '付款成功入账'],
   ['payment_provider.create', '新建支付渠道'],
+  ['payment_provider.delete', '删除支付渠道'],
   ['payment_provider.reorder', '支付渠道排序'],
   ['payment_provider.test', '测试支付渠道连通'],
   ['payment_provider.toggle', '支付渠道启停'],

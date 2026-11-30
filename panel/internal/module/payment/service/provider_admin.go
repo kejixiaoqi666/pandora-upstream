@@ -71,13 +71,22 @@ func trialBuildAdapter(s *Service, p providerRecord) error {
 	return errs.Invalid(map[string]string{field: "渠道配置校验未通过：" + msg})
 }
 
-// ListProviders 列出全部渠道及统计。
+// ListProviders 列出没删除的渠道及统计。
 func (s *Service) ListProviders(ctx context.Context) ([]ProviderView, error) {
+	return s.listProviders(ctx, false)
+}
+
+// DeletedProviders 列出已删除（软删）的渠道及统计，带删除时间与删除人邮箱（后台列表 deleted=1）。
+func (s *Service) DeletedProviders(ctx context.Context) ([]ProviderView, error) {
+	return s.listProviders(ctx, true)
+}
+
+func (s *Service) listProviders(ctx context.Context, deleted bool) ([]ProviderView, error) {
 	base, err := s.notifyBase(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ListProviders(ctx)
+	rows, err := s.repo.ListProviders(ctx, deleted)
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +119,9 @@ func (s *Service) ListProviders(ctx context.Context) ([]ProviderView, error) {
 		out = append(out, v)
 	}
 	if err := s.fillSecretEditors(ctx, out); err != nil {
+		return nil, err
+	}
+	if err := s.fillProviderDeletedBy(ctx, rows, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -180,6 +192,7 @@ func (s *Service) buildProviderView(
 		Today:            today,
 		SuccessRate24h:   rate,
 		LastCallbackAt:   last,
+		DeletedAt:        m.DeletedAt,
 	}, nil
 }
 
@@ -278,6 +291,9 @@ func (s *Service) UpdateProvider(ctx context.Context, code string, in ProviderSe
 		}
 		if !ok {
 			return errs.New(errs.NotFound)
+		}
+		if m.DeletedAt != nil {
+			return ErrProviderDeleted
 		}
 		if m.Code == OfflineProviderCode || m.Adapter == AdapterOffline {
 			return errs.Newf(errs.Conflict, "系统内置渠道不可编辑")
@@ -383,6 +399,9 @@ func (s *Service) ToggleProvider(ctx context.Context, code string, enabled, acce
 		if !ok {
 			return errs.New(errs.NotFound)
 		}
+		if m.DeletedAt != nil {
+			return ErrProviderDeleted
+		}
 		before := map[string]any{"enabled": m.Enabled, "accepting_new": m.AcceptingNew}
 		if _, err := s.repo.UpdateProviderFields(ctx, m.ID, map[string]any{
 			"enabled":       enabled,
@@ -403,10 +422,10 @@ func (s *Service) ToggleProvider(ctx context.Context, code string, enabled, acce
 }
 
 // ReorderProviders 按给定的渠道代码顺序重排显示顺序（sort_order = 10、20、30…）。
-// 必须恰好是现有全部渠道各出现一次，列表已被别人改过（多了、少了）回 422，让前端刷新后再排。
+// 必须恰好是现有全部没删除的渠道各出现一次，列表已被别人改过（多了、少了）回 422，让前端刷新后再排。
 func (s *Service) ReorderProviders(ctx context.Context, codes []string) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		rows, err := s.repo.ListProviders(ctx)
+		rows, err := s.repo.ListProviders(ctx, false)
 		if err != nil {
 			return err
 		}

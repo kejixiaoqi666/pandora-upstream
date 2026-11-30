@@ -30,6 +30,8 @@ type Provider struct {
 	AcceptingNew      bool            `gorm:"column:accepting_new"`
 	CreatedAt         time.Time       `gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt         time.Time       `gorm:"column:updated_at;autoUpdateTime"`
+	DeletedAt         *time.Time      `gorm:"column:deleted_at"`
+	DeletedBy         *uuid.UUID      `gorm:"column:deleted_by;type:uuid"`
 }
 
 // TableName 固定表名。

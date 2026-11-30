@@ -323,6 +323,7 @@ func TestListProvidersResponseHasNoSecretFields(t *testing.T) {
 		"allow_private_host": true, "min_amount": true, "fee_fixed": true, "fee_percent": true,
 		"notify_url": true, "notify_domain": true, "today": true, "success_rate_24h": true, "last_callback_at": true,
 		"key_info": true, "webhook_secret_info": true,
+		"deleted_at": true, "deleted_by_email": true,
 	}
 	got := res.Providers[0]
 	var keyInfo map[string]json.RawMessage

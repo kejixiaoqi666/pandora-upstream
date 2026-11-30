@@ -190,6 +190,28 @@ type providerResponse struct {
 	Today             int64               `json:"today"`
 	SuccessRate24h    *float64            `json:"success_rate_24h"`
 	LastCallbackAt    *time.Time          `json:"last_callback_at"`
+	// DeletedAt、DeletedByEmail 只在已删除（软删）的渠道上有值：列表筛 deleted=1 时显示谁、何时删的
+	DeletedAt      *time.Time `json:"deleted_at"`
+	DeletedByEmail *string    `json:"deleted_by_email"`
+}
+
+// providerDeletedResponse 是删除渠道的回包：mode 是 purge（物理删除）或 soft（用过的，软删并停收新单）。
+type providerDeletedResponse struct {
+	Deleted bool   `json:"deleted"`
+	Mode    string `json:"mode"`
+}
+
+// providerDeletePreviewResponse 是删渠道前的预检：会怎么删，支付意图（其中还在等付款的）、收款、回调事件的条数；
+// 删不掉时（线下收款是内置渠道）blocked 为真，reason 写原因，fix 是该去哪改（billing.providers = 渠道卡片上关掉）。
+type providerDeletePreviewResponse struct {
+	Mode           string `json:"mode"`
+	Intents        int64  `json:"intents"`
+	PendingIntents int64  `json:"pending_intents"`
+	Payments       int64  `json:"payments"`
+	Events         int64  `json:"events"`
+	Blocked        bool   `json:"blocked"`
+	Reason         string `json:"reason"`
+	Fix            string `json:"fix"`
 }
 
 func providerFrom(v service.ProviderView) (providerResponse, error) {
@@ -221,6 +243,7 @@ func providerFrom(v service.ProviderView) (providerResponse, error) {
 		MerchantID:     v.MerchantID,
 		Today:          today,
 		SuccessRate24h: v.SuccessRate24h, LastCallbackAt: v.LastCallbackAt,
+		DeletedAt: v.DeletedAt, DeletedByEmail: v.DeletedByEmail,
 	}, nil
 }
 

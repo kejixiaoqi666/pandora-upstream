@@ -20,6 +20,9 @@ type Service interface {
 	SetPaymentSettings(ctx context.Context, notifyBaseURL string) error
 	HandleWebhook(ctx context.Context, code string, in provider.Inbound) (provider.AckOutput, error)
 	ListProviders(ctx context.Context) ([]service.ProviderView, error)
+	DeletedProviders(ctx context.Context) ([]service.ProviderView, error)
+	DeleteProvider(ctx context.Context, code string) (string, error)
+	PreviewDeleteProvider(ctx context.Context, code string) (service.ProviderDeletePreview, error)
 	CreateProvider(ctx context.Context, in service.CreateProviderInput) (service.ProviderWriteResult, error)
 	UpdateProvider(ctx context.Context, code string, in service.ProviderSettings) (service.ProviderWriteResult, error)
 	ToggleProvider(ctx context.Context, code string, enabled, acceptingNew bool) error
@@ -52,6 +55,9 @@ const CreateProviderScope = "payment_provider_create"
 // UpdateProviderScope 是编辑渠道的幂等作用域。
 const UpdateProviderScope = "payment_provider_update"
 
+// DeleteProviderScope 是删除支付渠道的幂等作用域。
+const DeleteProviderScope = "payment_provider_delete"
+
 // ApplyLateScope 是挂账转入余额的幂等作用域。
 const ApplyLateScope = "late_payment_apply"
 
@@ -73,6 +79,8 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/payment-providers", k.RequireAuth, k.Idempotency(CreateProviderScope), h.createProvider)
 	v1.PUT("/payment-providers/:code", k.RequireAuth, k.Idempotency(UpdateProviderScope), h.updateProvider)
 	v1.POST("/payment-providers/:code/test", k.RequireAuth, h.testProvider)
+	v1.DELETE("/payment-providers/:code", k.RequireAuth, k.Idempotency(DeleteProviderScope), h.deleteProvider)
+	v1.GET("/payment-providers/:code/delete-preview", k.RequireAuth, h.providerDeletePreview)
 	v1.GET("/late-payments", k.RequireAuth, h.listLatePayments)
 	v1.POST("/late-payments/:id/apply-to-balance", k.RequireAuth, k.Idempotency(ApplyLateScope), h.applyLatePayment)
 	v1.POST("/late-payments/:id/mark-refunded", k.RequireAuth, k.Idempotency(RefundLateScope), h.markLateRefunded)

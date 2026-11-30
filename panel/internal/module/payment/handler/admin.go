@@ -12,7 +12,11 @@ import (
 
 // listProviders 列出后台支付渠道卡片。
 func (h *Handler) listProviders(c *gin.Context) {
-	rows, err := h.svc.ListProviders(c.Request.Context())
+	list := h.svc.ListProviders
+	if c.Query("deleted") == "1" {
+		list = h.svc.DeletedProviders
+	}
+	rows, err := list(c.Request.Context())
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -231,4 +235,27 @@ func (h *Handler) markLateRefunded(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, applyLatePaymentResponse{LedgerTxnID: txnID.String()})
+}
+
+// deleteProvider 删除支付渠道：没用过的物理删除，用过的软删并停收新单（在途回调照常入账）；线下收款回 409。
+func (h *Handler) deleteProvider(c *gin.Context) {
+	mode, err := h.svc.DeleteProvider(c.Request.Context(), c.Param("code"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, providerDeletedResponse{Deleted: true, Mode: mode})
+}
+
+// providerDeletePreview 对应 GET /v1/payment-providers/:code/delete-preview：只读，不改任何数据。
+func (h *Handler) providerDeletePreview(c *gin.Context) {
+	p, err := h.svc.PreviewDeleteProvider(c.Request.Context(), c.Param("code"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, providerDeletePreviewResponse{
+		Mode: p.Mode, Intents: p.Intents, PendingIntents: p.PendingIntents, Payments: p.Payments, Events: p.Events,
+		Blocked: p.Blocked, Reason: p.Reason, Fix: p.Fix,
+	})
 }
