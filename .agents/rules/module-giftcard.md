@@ -24,3 +24,4 @@ globs:
     发放时落到永久那份就跳过加时长、落到不限流量那份就跳过流量（回执与审计 `skipped_expire_days` / `skipped_traffic_bytes` 写明），其余奖励照发。
   - 兑换流水 `gift_card_redemptions` 记录落地订阅 ID 及兑换快照。
 - 数据巡检（report:integrity，见 `module-report-audit.md`「数据巡检」）：`service/integrity.go` 的 `CheckRedemptions` 找码与兑换流水对不上的卡（码 used 却没有流水，或有流水而码不是 used、`used_by` 不是兑换人），样例是码 id。兑换流水只追加、以它为准；运维手册第 16 章给按流水改回码、或无发放时把码放回未使用的 SQL。
+- 删模板（C2，`service/delete.go`，`DELETE /gift-cards/:id`、预检 `GET /gift-cards/:id/delete-preview`；待拍板清单第 39 项）：在保存点里试删，从没生成过卡密、批次、兑换的物理删除（奖池级联）；外键拦下的软删：`deleted_at` / `deleted_by`（迁移 00188）并归档，不能再生成卡密，没兑换的卡密也不能再兑换，兑换记录与用户的「我的礼品卡」照常显示原名。预检用同一条 DELETE 试删再撤回，返回删除方式、引用它的批次数、卡密数、已兑换次数。列表 `deleted=1` 只列已删除的，带删除时间与删除人邮箱；已删除的不能再改、不能再删（`ErrTemplateDeleted`）。

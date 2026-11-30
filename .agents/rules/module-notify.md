@@ -37,3 +37,5 @@ globs:
   - Bot API 回包最多读 64 KiB（`tgResponseMax`：sendMessage 成功时整条消息按 `\uXXXX` 转义回来，4096 字的中文约 24 KB）；2xx 却解析不了或缺 message_id 记永久失败，不重发，免得群里重复。
   - 派发把工单提醒发出去后，按 Telegram 回的 message_id 写 `telegram_ticket_messages`（payload 里的 `ticket_id`）；映射保留 `TicketMessageRetentionDays`，由 `retention:notify` 清理。
 - 数据巡检告警（模板 `admin.integrity_alert`，迁移 00059 种子与 `registry.go` 逐字一致）：report 的 `RunIntegrity` 在自己的事务里调 `NotifyAdminsIntegrity`，变量只有 `check`（中文名）、`code`、`count`，不带样例与业务数据；没有后台开关，`adminChat` 不可发时什么都不写、回 false（report 据此不记告警时的数）。去重键 `integrity:<code>:<这一段违例起点的秒>:<count>`，撞键也回 true。这条去重键不关某个用户：`notification_events.user_id` 自 00059 起可空（`model.Event.UserID` 是指针，`adminNotice.AboutID` 为 `uuid.Nil` 时写空）。
+- 删公告（C2，`service/announce_delete.go`，`DELETE /announcements/:id`、预检 `GET /announcements/:id/delete-preview`）：没有表引用公告（用户端不记已读），一律物理删除，已发布的从用户端立刻消失；预检只读，返回状态与用户端此刻是否看得到。删了没有「已删除」列表，删除人与时间以审计 `announcement.deleted` 为准。
+- 删节点退款的站内信：模板 `node.grant_refunded`（迁移 00191，`service/registry_node_refund.go`），由 order 经 app 装配的 `NodeRefundNotifier` 在删节点事务里写，内容是节点名与退款金额。
