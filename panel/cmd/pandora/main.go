@@ -1,3 +1,4 @@
+// pandora 面板的入口：serve、worker、migrate 等子命令都从这里分发。
 package main
 
 import (
