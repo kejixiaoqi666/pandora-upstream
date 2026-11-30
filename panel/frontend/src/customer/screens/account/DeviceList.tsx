@@ -3,11 +3,13 @@ import { isApiError } from '../../../core/api'
 import { QueryView, Tag, useToast } from '../../../ui'
 import { Btn, Icon, Row, Rows, Sheet } from '../../kit'
 import css from './Account.module.css'
-import { useRevokeSession, useSessions, type Session } from './api'
+import { useRevokeOtherSessions, useRevokeSession, useSessions, type Session } from './api'
 import { deviceKind, deviceName, lastSeenLabel, loginAtLabel, sortSessions } from './model'
 
 export function DeviceList({ onChangePassword }: { onChangePassword: () => void }) {
   const sessions = useSessions()
+  const toast = useToast()
+  const revokeOthers = useRevokeOtherSessions()
   const [target, setTarget] = useState<Session | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
@@ -69,7 +71,21 @@ export function DeviceList({ onChangePassword }: { onChangePassword: () => void 
                   '只有这台设备登录着。'
                 ) : (
                   <>
-                    看到不认识的设备，先让它下线，再
+                    看到不认识的设备，先让它下线（或
+                    <button
+                      type="button"
+                      className={css.capLink}
+                      disabled={revokeOthers.isPending}
+                      onClick={() =>
+                        revokeOthers.mutate(undefined, {
+                          onSuccess: (r) => toast(r.revoked > 0 ? `其他 ${r.revoked} 台设备已下线` : '没有别的设备登录着'),
+                          onError: (e) => toast(e.message || '操作失败，请稍后重试', 'danger'),
+                        })
+                      }
+                    >
+                      让其他设备全部下线
+                    </button>
+                    ），再
                     <button type="button" className={css.capLink} onClick={onChangePassword}>
                       改密码
                     </button>

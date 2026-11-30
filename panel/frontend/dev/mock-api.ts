@@ -119,6 +119,7 @@ const ADMIN_WRITE_ALLOWLIST = [
   'POST /me/two-factor/setup',
   'POST /me/two-factor/enable',
   'POST /me/two-factor/disable',
+  'POST /me/two-factor/recovery-codes',
   'POST /switches/:code',
   'POST /mail/templates/preview',
 ] as const

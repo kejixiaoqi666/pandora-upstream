@@ -29,6 +29,7 @@ type Auth interface {
 	AdminProfile(ctx context.Context) (service.AdminProfile, error)
 	ListSessions(ctx context.Context) ([]service.SessionInfo, error)
 	RevokeSession(ctx context.Context, sid string) error
+	RevokeOtherSessions(ctx context.Context) (int, error)
 	IssueQuickLogin(ctx context.Context) (service.QuickLoginLink, error)
 	StartMailLogin(ctx context.Context, email, captchaToken string) error
 	ConsumeMailLogin(ctx context.Context, token string) (service.Tokens, error)
@@ -86,6 +87,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/quick-login", k.RequireAuth, h.issueQuickLogin)
 	v1.GET("/me/sessions", k.RequireAuth, h.listSessions)
 	v1.DELETE("/me/sessions/:id", k.RequireAuth, h.revokeSession)
+	v1.POST("/me/sessions/revoke-others", k.RequireAuth, h.revokeOtherSessions)
 	v1.POST("/auth/mail-link/start", k.Site(), authLimit, h.startMailLink)
 	v1.POST("/auth/mail-link/login", k.Site(), h.sameOrigin, authLimit, h.consumeMailLink)
 }
@@ -233,6 +235,16 @@ func (h *Handler) revokeSession(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, revokeSessionResponse{Revoked: true})
+}
+
+// revokeOtherSessions 是用户端「登出其他设备」：保留当前会话，回吊销了几条。
+func (h *Handler) revokeOtherSessions(c *gin.Context) {
+	n, err := h.svc.RevokeOtherSessions(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, revokeOthersResponse{Revoked: n})
 }
 
 func (h *Handler) adminMe(c *gin.Context) {

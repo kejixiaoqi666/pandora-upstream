@@ -220,8 +220,8 @@ function onlyKeys(body: Record<string, unknown>, keys: readonly string[]): boole
 }
 
 /**
- * 「我的」四个接口（GET me/two-factor、POST setup / enable / disable），文案照 Go identity/service/two_factor.go；
- * 不是这四条回 false 交给后面的路由
+ * 「我的」五个接口（GET me/two-factor、POST setup / enable / disable / recovery-codes），文案照 Go identity/service/two_factor.go；
+ * 不是这五条回 false 交给后面的路由
  */
 export async function meTwoFactor(route: string, user: MockUser, ctx: Pick<AnonContext, 'body' | 'send' | 'fail'>, onEnabled: () => void): Promise<boolean> {
   const invalid = (fields: Record<string, string>) => ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
@@ -242,10 +242,11 @@ export async function meTwoFactor(route: string, user: MockUser, ctx: Pick<AnonC
       else enableAnswer(ctx, user, invalid, enableTwoFactor(user.userId, str(body.code)), onEnabled)
       return true
     }
-    case 'POST /v1/me/two-factor/disable': {
+    case 'POST /v1/me/two-factor/disable':
+    case 'POST /v1/me/two-factor/recovery-codes': {
       const body = await ctx.body()
       if (!body || !onlyKeys(body, ['password', 'code'])) ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-      else disableAnswer(ctx, user, invalid, body)
+      else disableAnswer(ctx, user, invalid, body, route === 'POST /v1/me/two-factor/recovery-codes')
       return true
     }
     default:
@@ -265,7 +266,8 @@ function enableAnswer(ctx: Pick<AnonContext, 'send' | 'fail'>, user: MockUser, i
   }
 }
 
-function disableAnswer(ctx: Pick<AnonContext, 'send' | 'fail'>, user: MockUser, invalid: Invalid, body: Record<string, unknown>) {
+/** 关闭与重新生成恢复码同样要口令加一个码；regenerate 时旧恢复码全部作废、回新的 10 个（同 Go RegenerateRecoveryCodes） */
+function disableAnswer(ctx: Pick<AnonContext, 'send' | 'fail'>, user: MockUser, invalid: Invalid, body: Record<string, unknown>, regenerate: boolean) {
   const missing: Record<string, string> = {}
   if (!str(body.password)) missing.password = '必填'
   if (!str(body.code)) missing.code = '必填'
@@ -274,6 +276,11 @@ function disableAnswer(ctx: Pick<AnonContext, 'send' | 'fail'>, user: MockUser, 
   const method = verifySecondFactor(user.userId, str(body.code))
   if (method === 'off') return ctx.fail(409, 'conflict', '这个账号没有开启两步验证')
   if (method === null) return invalid({ code: '动态码不正确或已用过' })
+  if (regenerate) {
+    const codes = newRecoveryCodes()
+    states.get(user.userId)!.recovery = new Map(codes.map((c) => [c, false]))
+    return ctx.send(200, { recovery_codes: codes.map((c) => `${c.slice(0, 5)}-${c.slice(5)}`) })
+  }
   dropTwoFactor(user.userId)
   ctx.send(200, { ok: true })
 }

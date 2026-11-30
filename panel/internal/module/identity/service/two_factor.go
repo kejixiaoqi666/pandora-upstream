@@ -43,6 +43,8 @@ const (
 	ActionTwoFactorDisabled     = "user.two_factor_disabled"
 	ActionTwoFactorReset        = "user.two_factor_reset"
 	ActionTwoFactorRecoveryUsed = "user.two_factor_recovery_used"
+	// ActionTwoFactorRecoveryRegenerated 是本人重新生成恢复码（旧的全部作废）。
+	ActionTwoFactorRecoveryRegenerated = "user.two_factor_recovery_regenerated"
 )
 
 // 第二步验证的方式（auth 写进会话 amr）。
@@ -251,6 +253,59 @@ func (s *Service) DisableTwoFactor(ctx context.Context, password, code string) e
 	}
 	s.clearPasswordAttempts(ctx, p.UserID)
 	return nil
+}
+
+// RegenerateRecoveryCodes 由本人重新生成恢复码（用户端设计 U9）：要当前口令与一个动态码（或一个恢复码，同关闭），
+// 旧的 10 个（用过的、没用过的）全部作废，返回新的 10 个（明文只给这一次）。不吊销会话：换的是备用凭据，
+// 密钥和口令都没变，能走到这一步的人本来就能关掉两步验证。口令与码错共用改密的试错计数（15 分钟 5 次）。
+// 审计 user.two_factor_recovery_regenerated 记作废前还剩几个与新给几个。
+func (s *Service) RegenerateRecoveryCodes(ctx context.Context, password, code string) ([]string, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if password == "" || strings.TrimSpace(code) == "" {
+		return nil, errs.Invalid(map[string]string{"password": "当前密码必填", "code": "动态码必填"})
+	}
+	audience := p.Audience
+	if audience == "" {
+		audience = authn.AudiencePublic
+	}
+	if err := s.claimPasswordAttempt(ctx, p.UserID); err != nil {
+		return nil, err
+	}
+	if err := s.VerifyPassword(ctx, audience, p.UserID, password); err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			return nil, errs.Invalid(map[string]string{"password": "当前密码不正确"})
+		}
+		return nil, err
+	}
+	codes, hashes, err := s.newRecoveryCodes(p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		// 先验码（锁住 user_totp 那一行；用的是恢复码时它在这里作废），再数剩下的、整批换掉
+		if _, err := s.verifySecondFactorTx(ctx, p.UserID, code); err != nil {
+			return err
+		}
+		left, err := s.repo.RecoveryCodesLeft(ctx, p.UserID)
+		if err != nil {
+			return err
+		}
+		if err := s.repo.ReplaceRecoveryCodes(ctx, p.UserID, hashes); err != nil {
+			return err
+		}
+		return s.writeAudit(ctx, auditsvc.Event{
+			Action: ActionTwoFactorRecoveryRegenerated, ResourceType: ResourceUser, ResourceID: &p.UserID,
+			Data: map[string]any{"left_before": left, "recovery_codes": recoveryCodeCount},
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.clearPasswordAttempts(ctx, p.UserID)
+	return codes, nil
 }
 
 // AdminResetTwoFactor 是后台替用户关闭（手机和恢复码都丢了，用户 11-13 定）：原因选填，写审计；没开的回 409。

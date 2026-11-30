@@ -181,6 +181,16 @@ export const account: MockModule = {
       ctx.send(200, { revoked: true })
     },
 
+    // 登出其他设备：同 Go RevokeOtherSessions，保留当前这条，回下线了几条
+    'POST /v1/me/sessions/revoke-others': (ctx) => {
+      const state = stateOf(ctx.user.userId)
+      const shells = shellOthers(ctx)
+      for (const s of shells) ctx.revokeSession(s.token)
+      const n = shells.length + state.others.length
+      state.others = []
+      ctx.send(200, { revoked: n })
+    },
+
     // --- 改密码（修订 R62：保留当前会话，其余吊销） -------------------------
     'POST /v1/me/password': async (ctx) => {
       const body = await readStrict(ctx, ['old_password', 'new_password'])

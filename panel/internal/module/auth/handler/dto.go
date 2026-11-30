@@ -46,6 +46,11 @@ type revokeSessionResponse struct {
 	Revoked bool `json:"revoked"`
 }
 
+// revokeOthersResponse 对应 POST /v1/me/sessions/revoke-others：吊销了几条（当前会话不算）。
+type revokeOthersResponse struct {
+	Revoked int `json:"revoked"`
+}
+
 type quickLoginResponse struct {
 	Token     string `json:"token"`
 	ExpiresAt string `json:"expires_at"`

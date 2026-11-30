@@ -295,6 +295,37 @@ func (s *Service) RevokeSession(ctx context.Context, sid string) error {
 	})
 }
 
+// RevokeOtherSessions 是用户端「登出其他设备」：吊销本人在用户端的其余会话、保留当前这条，并推进凭据纪元
+// （被吊销的会话签出的快捷登录链接随父会话一起失效；保留的会话改到新纪元，照常可用）。后台会话不动：后台账号
+// 登不进用户端，用户端的人也不该借这个按钮把后台登出。返回吊销了几条；一条都没有也写审计，原样回 0。
+// 审计 session.revoked_others_by_user 只记条数，不记会话号与设备。
+func (s *Service) RevokeOtherSessions(ctx context.Context) (int, error) {
+	p, err := principal(ctx, authn.AudiencePublic)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		var err error
+		if n, err = s.sessions.revokeUser(ctx, p.UserID, p.SessionID, revokePublic); err != nil {
+			return errs.Wrap(errs.Unavailable, err)
+		}
+		return s.audit.Write(ctx, auditsvc.Event{
+			Action:       ActionSessionsRevokedOthers,
+			ResourceType: "user",
+			ResourceID:   &p.UserID,
+			Data:         map[string]any{"revoked": n},
+		})
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// ActionSessionsRevokedOthers 是「登出其他设备」的审计动作。
+const ActionSessionsRevokedOthers = "session.revoked_others_by_user"
+
 // IssueQuickLogin 为当前用户端会话签发一次性快捷登录链接。
 func (s *Service) IssueQuickLogin(ctx context.Context) (QuickLoginLink, error) {
 	p, err := principal(ctx, authn.AudiencePublic)

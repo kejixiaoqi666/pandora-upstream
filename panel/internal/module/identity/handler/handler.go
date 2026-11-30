@@ -26,6 +26,7 @@ type Service interface {
 	BeginTwoFactor(ctx context.Context) (service.TwoFactorSetup, error)
 	EnableTwoFactor(ctx context.Context, code string) ([]string, error)
 	DisableTwoFactor(ctx context.Context, password, code string) error
+	RegenerateRecoveryCodes(ctx context.Context, password, code string) ([]string, error)
 	AdminResetTwoFactor(ctx context.Context, userID uuid.UUID, reason string) error
 	MyInvite(ctx context.Context, userID uuid.UUID) (service.Invite, []service.Invitee, error)
 	ListUsers(ctx context.Context, f service.UserFilter, srt service.UserSort, limit, offset int) ([]service.UserListItem, int64, error)

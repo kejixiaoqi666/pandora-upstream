@@ -10,7 +10,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 )
 
-// 两步验证：用户端与后台共用「我的」四个接口（/me/two-factor…），后台另有替用户关闭。
+// 两步验证：用户端与后台共用「我的」五个接口（/me/two-factor…），后台另有替用户关闭。
 
 type twoFactorStatusResponse struct {
 	Enabled       bool    `json:"enabled"`
@@ -36,6 +36,9 @@ type twoFactorDisableRequest struct {
 	Password string `json:"password" binding:"required,max=1024"`
 	Code     string `json:"code" binding:"required,max=32"`
 }
+
+// twoFactorRegenerateRequest 与关闭同样要口令和一个动态码（或恢复码）。
+type twoFactorRegenerateRequest = twoFactorDisableRequest
 
 type twoFactorResetRequest struct {
 	Reason string `json:"reason" binding:"max=2000"`
@@ -91,6 +94,21 @@ func (h *Handler) disableTwoFactor(c *gin.Context) {
 	httpx.OK(c, pubOKResponse{OK: true})
 }
 
+// regenerateRecoveryCodes 重新生成恢复码：旧的全部作废，回新的 10 个（明文只给这一次）。
+func (h *Handler) regenerateRecoveryCodes(c *gin.Context) {
+	var req twoFactorRegenerateRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	codes, err := h.svc.RegenerateRecoveryCodes(c.Request.Context(), req.Password, req.Code)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, twoFactorEnableResponse{RecoveryCodes: codes})
+}
+
 func (h *Handler) resetUserTwoFactor(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -115,4 +133,5 @@ func (h *Handler) registerTwoFactorMe(v1 *gin.RouterGroup, requireAuth gin.Handl
 	v1.POST("/me/two-factor/setup", requireAuth, h.mePasswordLimit(), h.beginTwoFactor)
 	v1.POST("/me/two-factor/enable", requireAuth, h.mePasswordLimit(), h.enableTwoFactor)
 	v1.POST("/me/two-factor/disable", requireAuth, h.mePasswordLimit(), h.disableTwoFactor)
+	v1.POST("/me/two-factor/recovery-codes", requireAuth, h.mePasswordLimit(), h.regenerateRecoveryCodes)
 }

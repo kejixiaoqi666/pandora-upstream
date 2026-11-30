@@ -29,7 +29,7 @@ export function TwoFactorDialog({ open, onClose }: { open: boolean; onClose: () 
   return open ? <TwoFactorForm onClose={onClose} /> : null
 }
 
-type Step = { kind: 'status' } | { kind: 'setup'; setup: TwoFactorSetup } | { kind: 'codes'; codes: string[] } | { kind: 'disable' }
+type Step = { kind: 'status' } | { kind: 'setup'; setup: TwoFactorSetup } | { kind: 'codes'; codes: string[]; regenerated?: boolean } | { kind: 'disable' } | { kind: 'regenerate' }
 
 function TwoFactorForm({ onClose }: { onClose: () => void }) {
   const api = useApi()
@@ -44,8 +44,21 @@ function TwoFactorForm({ onClose }: { onClose: () => void }) {
   }
 
   if (step.kind === 'setup') return <SetupStep setup={step.setup} onClose={onClose} onEnabled={enabled} />
-  if (step.kind === 'codes') return <CodesStep codes={step.codes} onClose={onClose} />
+  if (step.kind === 'codes') return <CodesStep codes={step.codes} regenerated={step.regenerated} onClose={onClose} />
   if (step.kind === 'disable') return <DisableStep onClose={onClose} onBack={() => setStep({ kind: 'status' })} onDisabled={() => void refresh()} />
+  if (step.kind === 'regenerate')
+    return (
+      <DisableStep
+        regenerate
+        onClose={onClose}
+        onBack={() => setStep({ kind: 'status' })}
+        onDisabled={() => void refresh()}
+        onRegenerated={(codes) => {
+          void refresh()
+          setStep({ kind: 'codes', codes, regenerated: true })
+        }}
+      />
+    )
 
   return (
     <StatusStep
@@ -55,7 +68,7 @@ function TwoFactorForm({ onClose }: { onClose: () => void }) {
           {(s) =>
             s.enabled ? (
               <p className={css.lead}>
-                已开启{s.enabled_at ? `（${formatDateTime(s.enabled_at).slice(0, 16)}）` : ''}。登录后台要再输一次手机验证器上的动态码；还剩 <b>{s.recovery_codes}</b> 个恢复码。
+                已开启{s.enabled_at ? `（${formatDateTime(s.enabled_at).slice(0, 16)}）` : ''}。登录后台要再输一次手机验证器上的动态码；还剩 <b>{s.recovery_codes}</b> 个恢复码{s.recovery_codes < 3 ? '，快用完了，建议重新生成' : ''}。
               </p>
             ) : (
               <p className={css.lead}>还没开启。开启后，登录后台除了密码，还要输入手机验证器（如 Google Authenticator、1Password、微软 Authenticator）上的 6 位动态码，密码泄露了别人也登不进来。</p>
@@ -66,6 +79,7 @@ function TwoFactorForm({ onClose }: { onClose: () => void }) {
       enabled={status.data?.enabled}
       onStart={(setup) => setStep({ kind: 'setup', setup })}
       onDisable={() => setStep({ kind: 'disable' })}
+      onRegenerate={() => setStep({ kind: 'regenerate' })}
       onConflict={() => void refresh()}
     />
   )
@@ -77,6 +91,7 @@ function StatusStep({
   onClose,
   onStart,
   onDisable,
+  onRegenerate,
   onConflict,
 }: {
   body: ReactNode
@@ -84,6 +99,7 @@ function StatusStep({
   onClose: () => void
   onStart: (setup: TwoFactorSetup) => void
   onDisable: () => void
+  onRegenerate: () => void
   onConflict: () => void
 }) {
   const api = useApi()
@@ -115,9 +131,14 @@ function StatusStep({
             </Button>
           )}
           {enabled === true && (
-            <Button size="dialog" variant="danger" onClick={onDisable}>
-              关闭两步验证
-            </Button>
+            <>
+              <Button size="dialog" onClick={onRegenerate}>
+                重新生成恢复码
+              </Button>
+              <Button size="dialog" variant="danger" onClick={onDisable}>
+                关闭两步验证
+              </Button>
+            </>
           )}
         </>
       }
@@ -200,7 +221,7 @@ function SetupStep({ setup, onClose, onEnabled }: { setup: TwoFactorSetup; onClo
   )
 }
 
-function CodesStep({ codes, onClose }: { codes: string[]; onClose: () => void }) {
+function CodesStep({ codes, regenerated, onClose }: { codes: string[]; regenerated?: boolean; onClose: () => void }) {
   const site = useAdminSiteName()
   const email = useAdminMe().data?.email ?? ''
   const download = () => {
@@ -212,7 +233,7 @@ function CodesStep({ codes, onClose }: { codes: string[]; onClose: () => void })
       open
       onClose={onClose}
       size={480}
-      title="已开启，存好恢复码"
+      title={regenerated ? '新的恢复码' : '已开启，存好恢复码'}
       actions={
         <>
           <Button size="dialog" onClick={download}>
@@ -224,7 +245,9 @@ function CodesStep({ codes, onClose }: { codes: string[]; onClose: () => void })
         </>
       }
     >
-      <p className={css.lead}>手机验证器不在身边时，登录可以用其中一个代替动态码，每个只能用一次。这些码只显示这一次，请下载或抄下来放在安全的地方。</p>
+      <p className={css.lead}>
+        {regenerated ? '旧的恢复码已全部作废。' : ''}手机验证器不在身边时，登录可以用其中一个代替动态码，每个只能用一次。这些码只显示这一次，请下载或抄下来放在安全的地方。
+      </p>
       <ul className={css.codes} aria-label="恢复码">
         {codes.map((c) => (
           <li key={c}>{c}</li>
@@ -238,7 +261,20 @@ function CodesStep({ codes, onClose }: { codes: string[]; onClose: () => void })
   )
 }
 
-function DisableStep({ onClose, onBack, onDisabled }: { onClose: () => void; onBack: () => void; onDisabled: () => void }) {
+/** 关闭两步验证，或重新生成恢复码（regenerate）：两者都要当前密码加一个动态码或恢复码 */
+function DisableStep({
+  regenerate = false,
+  onClose,
+  onBack,
+  onDisabled,
+  onRegenerated,
+}: {
+  regenerate?: boolean
+  onClose: () => void
+  onBack: () => void
+  onDisabled: () => void
+  onRegenerated?: (codes: string[]) => void
+}) {
   const api = useApi()
   const toast = useToast()
   const [password, setPassword] = useState('')
@@ -254,15 +290,22 @@ function DisableStep({ onClose, onBack, onDisabled }: { onClose: () => void; onB
     setBusy(true)
     setErrors({})
     try {
-      await api.post('v1/me/two-factor/disable', twoFactorOkSchema, { body: { password, code: normalizeCode(code) } })
+      const body = { password, code: normalizeCode(code) }
+      if (regenerate) {
+        const out = await api.post('v1/me/two-factor/recovery-codes', twoFactorEnabledSchema, { body })
+        onRegenerated?.(out.recovery_codes)
+        return
+      }
+      await api.post('v1/me/two-factor/disable', twoFactorOkSchema, { body })
       toast('两步验证已关闭')
       onDisabled()
       onClose()
     } catch (err) {
       setBusy(false)
-      if (!isApiError(err)) return setErrors({ code: '关闭失败，请稍后重试' })
+      const what = regenerate ? '生成失败，请稍后重试' : '关闭失败，请稍后重试'
+      if (!isApiError(err)) return setErrors({ code: what })
       if (err.fields.password || err.fields.code) return setErrors({ password: err.fields.password, code: err.fields.code })
-      setErrors({ code: failureText(err, '关闭失败，请稍后重试') })
+      setErrors({ code: failureText(err, what) })
     }
   }
 
@@ -271,20 +314,22 @@ function DisableStep({ onClose, onBack, onDisabled }: { onClose: () => void; onB
       open
       onClose={onClose}
       dismissible={!busy}
-      title="关闭两步验证"
+      title={regenerate ? '重新生成恢复码' : '关闭两步验证'}
       actions={
         <>
           <Button size="dialog" onClick={onBack} disabled={busy}>
             返回
           </Button>
-          <Button size="dialog" variant="danger" busy={busy} onClick={() => void submit()}>
-            关闭两步验证
+          <Button size="dialog" variant={regenerate ? 'primary' : 'danger'} busy={busy} onClick={() => void submit()}>
+            {regenerate ? '生成新的恢复码' : '关闭两步验证'}
           </Button>
         </>
       }
     >
       <form className={css.form} onSubmit={submit} noValidate>
-        <p className={css.lead}>关闭后登录只要密码。要确认是你本人：输入当前密码和一个动态码。</p>
+        <p className={css.lead}>
+          {regenerate ? '生成新的 10 个恢复码，旧的（含没用过的）全部作废，已登录的设备不受影响。' : '关闭后登录只要密码。'}要确认是你本人：输入当前密码和一个动态码。
+        </p>
         <PasswordInput label="当前密码" autoComplete="current-password" data-autofocus="" value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
         <Input
           label={recovery ? '恢复码' : '动态码'}

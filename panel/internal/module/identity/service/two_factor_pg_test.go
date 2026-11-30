@@ -204,3 +204,75 @@ func TestPGTwoFactorSecretBoundToUser(t *testing.T) {
 		t.Fatal("挪来的密文不该能验过")
 	}
 }
+
+// 重新生成恢复码：要口令和一个码；旧的（用过的、没用过的）全部作废、新的能用，不吊销会话，审计记作废前剩几个。
+func TestPGTwoFactorRegenerateRecoveryCodes(t *testing.T) {
+	e, ctx := newEnv(t)
+	now := time.Date(2026, 11, 13, 10, 0, 5, 0, time.UTC)
+	uid, secret, old := enableTwoFactorFor(t, e, ctx, now)
+	uctx := asUser(ctx, uid)
+	if _, err := e.svc.VerifySecondFactor(ctx, uid, old[0]); err != nil { // 先用掉一个，剩 9 个
+		t.Fatal(err)
+	}
+	revokesBefore := len(e.revoker.calls)
+	later := now.Add(30 * time.Second)
+	e.svc.now = func() time.Time { return later }
+
+	if _, err := e.svc.RegenerateRecoveryCodes(uctx, "wrong-password-1", codeAt(t, secret, later)); errs.As(err).Fields["password"] == "" {
+		t.Fatalf("口令错应标到 password：%v", err)
+	}
+	if _, err := e.svc.RegenerateRecoveryCodes(uctx, "Passw0rd-long-enough", "000000"); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("码错应拒：%v", err)
+	}
+	if st, _ := e.svc.MyTwoFactor(uctx); st.RecoveryCodes != recoveryCodeCount-1 {
+		t.Fatalf("没换成不该动恢复码：剩 %d", st.RecoveryCodes)
+	}
+
+	fresh, err := e.svc.RegenerateRecoveryCodes(uctx, "Passw0rd-long-enough", codeAt(t, secret, later))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fresh) != recoveryCodeCount {
+		t.Fatalf("新恢复码 %d 个", len(fresh))
+	}
+	if st, _ := e.svc.MyTwoFactor(uctx); !st.Enabled || st.RecoveryCodes != recoveryCodeCount {
+		t.Fatalf("换完应开着且剩 %d 个：%+v", recoveryCodeCount, st)
+	}
+	if len(e.revoker.calls) != revokesBefore {
+		t.Fatalf("重新生成恢复码不该吊销会话：%+v", e.revoker.calls)
+	}
+	if _, err := e.svc.VerifySecondFactor(ctx, uid, old[1]); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("旧的恢复码应作废：%v", err)
+	}
+	if m, err := e.svc.VerifySecondFactor(ctx, uid, fresh[0]); err != nil || m != SecondFactorRecovery {
+		t.Fatalf("新的恢复码应能用：%q %v", m, err)
+	}
+	var leftBefore string
+	if err := e.row(ctx, `SELECT data->>'left_before' FROM audit_events WHERE action = ? AND resource_id = ?`,
+		ActionTwoFactorRecoveryRegenerated, uid).Scan(&leftBefore); err != nil || leftBefore != "9" {
+		t.Fatalf("审计应记作废前剩 9 个：%q %v", leftBefore, err)
+	}
+
+	// 用一个恢复码也能换（同关闭）；换的那一个在验码时就作废，不算进新的
+	later2 := later.Add(30 * time.Second)
+	e.svc.now = func() time.Time { return later2 }
+	again, err := e.svc.RegenerateRecoveryCodes(uctx, "Passw0rd-long-enough", fresh[1])
+	if err != nil || len(again) != recoveryCodeCount {
+		t.Fatalf("用恢复码换：%d %v", len(again), err)
+	}
+	if _, err := e.svc.VerifySecondFactor(ctx, uid, fresh[2]); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("上一批应作废：%v", err)
+	}
+}
+
+// 没开两步验证的账号不能重新生成。
+func TestPGTwoFactorRegenerateNeedsEnabled(t *testing.T) {
+	e, ctx := newEnv(t)
+	u, err := e.svc.CreateUser(ctx, "tf-regen-off@example.test", "Passw0rd-long-enough")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.RegenerateRecoveryCodes(asUser(ctx, u.ID), "Passw0rd-long-enough", "123456"); !errors.Is(err, ErrTwoFactorNotEnabled) {
+		t.Fatalf("没开时应 409：%v", err)
+	}
+}

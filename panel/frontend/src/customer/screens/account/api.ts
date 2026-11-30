@@ -42,6 +42,16 @@ export function useRevokeSession() {
   })
 }
 
+/** 登出其他设备：POST v1/me/sessions/revoke-others，保留这台，回下线了几台 */
+export function useRevokeOtherSessions() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post('v1/me/sessions/revoke-others', z.object({ revoked: z.number().int().nonnegative() })),
+    onSettled: () => void client.invalidateQueries({ queryKey: SESSIONS_KEY }),
+  })
+}
+
 export function useChangePassword() {
   const api = useApi()
   const client = useQueryClient()

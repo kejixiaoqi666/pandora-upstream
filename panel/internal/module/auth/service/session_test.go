@@ -457,3 +457,49 @@ func TestAuthenticateUsesSessionAudience(t *testing.T) {
 		t.Fatalf("主体的域应取会话自己的域，得 %q", p.Audience)
 	}
 }
+
+// 登出其他设备：保留当前会话、其余用户端会话立即失效，回吊销条数，审计只记条数。
+func TestRevokeOtherSessions(t *testing.T) {
+	h := newTestService(t)
+	email := "others@example.com"
+	h.Users.addUser(email, "pass", UserStatusActive)
+	var toks []Tokens
+	var ctxs []context.Context
+	for _, ip := range []string{"203.0.113.31", "203.0.113.32", "203.0.113.33"} {
+		ctx := testCtx(ip)
+		tok, err := h.S.Login(ctx, authn.AudiencePublic, email, "pass")
+		if err != nil {
+			t.Fatalf("login %s: %v", ip, err)
+		}
+		toks, ctxs = append(toks, tok), append(ctxs, ctx)
+	}
+	pA, err := h.S.Authenticate(ctxs[0], authn.AudiencePublic, toks[0].AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := h.S.RevokeOtherSessions(authn.With(ctxs[0], pA))
+	if err != nil || n != 2 {
+		t.Fatalf("应吊销 2 条：n=%d err=%v", n, err)
+	}
+	if _, err := h.S.Authenticate(ctxs[0], authn.AudiencePublic, toks[0].AccessToken); err != nil {
+		t.Fatalf("当前会话应仍有效: %v", err)
+	}
+	for i := 1; i < 3; i++ {
+		if _, err := h.S.Authenticate(ctxs[i], authn.AudiencePublic, toks[i].AccessToken); !errors.Is(err, errSessionInvalid) {
+			t.Fatalf("第 %d 条会话应失效: %v", i, err)
+		}
+	}
+	var found bool
+	for _, r := range h.Audit.events {
+		if r.ev.Action == ActionSessionsRevokedOthers {
+			found = r.ev.Data["revoked"] == 2 && r.ev.ResourceID != nil && *r.ev.ResourceID == pA.UserID
+		}
+	}
+	if !found {
+		t.Fatal("应写一条 session.revoked_others_by_user 审计，revoked=2")
+	}
+	// 再点一次：没有别的会话了，回 0
+	if n, err := h.S.RevokeOtherSessions(authn.With(ctxs[0], pA)); err != nil || n != 0 {
+		t.Fatalf("没有别的会话时应回 0：n=%d err=%v", n, err)
+	}
+}

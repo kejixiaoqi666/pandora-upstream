@@ -62,17 +62,26 @@ func (r *Repo) EnableTOTP(ctx context.Context, userID uuid.UUID, step int64, cod
 	if res.RowsAffected == 0 {
 		return false, nil
 	}
+	if err := r.ReplaceRecoveryCodes(ctx, userID, codeHashes); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ReplaceRecoveryCodes 删掉这个用户的全部恢复码（用过的、没用过的），换成 codeHashes。调用方在事务里、已锁住 user_totp 那一行。
+func (r *Repo) ReplaceRecoveryCodes(ctx context.Context, userID uuid.UUID, codeHashes [][]byte) error {
+	db := r.d.Conn(ctx)
 	if err := db.Exec(`DELETE FROM user_totp_recovery WHERE user_id = ?`, userID).Error; err != nil {
-		return false, mapErr(err)
+		return mapErr(err)
 	}
 	rows := make([]recoveryRow, 0, len(codeHashes))
 	for _, h := range codeHashes {
 		rows = append(rows, recoveryRow{UserID: userID, CodeHash: h})
 	}
 	if err := db.Table("user_totp_recovery").Create(&rows).Error; err != nil {
-		return false, mapErr(err)
+		return mapErr(err)
 	}
-	return true, nil
+	return nil
 }
 
 // AdvanceTOTPStep 记下这次用过的时间片；只有比上次大才写（同一时间片的码不能用第二次），返回是否写了。

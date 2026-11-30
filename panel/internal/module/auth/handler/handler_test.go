@@ -47,6 +47,7 @@ type fakeAuth struct {
 	listSessionsOut []service.SessionInfo
 	listSessionsErr error
 
+	revokeOthersN int
 	revokeID  string
 	revokeErr error
 
@@ -127,6 +128,10 @@ func (f *fakeAuth) ListSessions(ctx context.Context) ([]service.SessionInfo, err
 func (f *fakeAuth) RevokeSession(ctx context.Context, sid string) error {
 	f.revokeID = sid
 	return f.revokeErr
+}
+
+func (f *fakeAuth) RevokeOtherSessions(ctx context.Context) (int, error) {
+	return f.revokeOthersN, f.revokeErr
 }
 
 func (f *fakeAuth) IssueQuickLogin(ctx context.Context) (service.QuickLoginLink, error) {
@@ -556,6 +561,14 @@ func TestSessionsShape(t *testing.T) {
 	}
 	if fake.revokeID != "s1" {
 		t.Fatalf("revoke id %q", fake.revokeID)
+	}
+
+	fake.revokeOthersN = 3
+	rec = doJSON(e, http.MethodPost, "/v1/me/sessions/revoke-others", "", map[string]string{
+		"Authorization": "Bearer " + bearer,
+	})
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"revoked":3}` {
+		t.Fatalf("revoke-others %d %s", rec.Code, rec.Body.String())
 	}
 }
 

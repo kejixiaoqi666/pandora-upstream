@@ -43,4 +43,17 @@ describe('mock api · customer account', () => {
     expect(bad.status).toBe(422)
     expect(await bad.json()).toMatchObject({ error: { fields: { preference: '不支持的通知类别或渠道' } } })
   })
+
+  // 放最后：会清掉种子里的其他会话
+  it('登出其他设备：回下线了几台，之后只剩当前这台', async () => {
+    const before = (await (await mockFetch(base, auth, 'GET', '/v1/me/sessions')).json()) as { sessions: Array<{ current: boolean }> }
+    const others = before.sessions.filter((s) => !s.current).length
+    expect(others).toBeGreaterThan(0)
+    const res = await mockFetch(base, auth, 'POST', '/v1/me/sessions/revoke-others')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ revoked: others })
+    const after = (await (await mockFetch(base, auth, 'GET', '/v1/me/sessions')).json()) as { sessions: Array<{ current: boolean }> }
+    expect(after.sessions).toHaveLength(1)
+    expect(after.sessions[0]!.current).toBe(true)
+  })
 })

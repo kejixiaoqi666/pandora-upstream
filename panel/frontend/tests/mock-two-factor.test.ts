@@ -131,6 +131,15 @@ describe('mock api · two-factor (customer)', () => {
     expect((await secondStep(base, c3, codes[0]!)).status).toBe(422)
     expect(await status()).toMatchObject({ recovery_codes: codes.length - 1 })
 
+    // 重新生成恢复码：口令加一个码；旧的全部作废，剩余回到满数
+    const regen = await mockFetch(base, auth, 'POST', '/v1/me/two-factor/recovery-codes', { password: MOCK_ACCOUNTS.customer.password, code: codes[2] })
+    expect(regen.status).toBe(200)
+    const { recovery_codes: fresh } = twoFactorEnabledSchema.parse(await regen.json())
+    expect(await status()).toMatchObject({ recovery_codes: fresh.length })
+    const c4 = await firstStep(base, MOCK_ACCOUNTS.customer)
+    expect((await secondStep(base, c4, codes[1]!)).status).toBe(422)
+    codes.splice(0, codes.length, ...fresh)
+
     // 关闭：口令错落在 password（422，不是 401），码错落在 code
     const pw = await mockFetch(base, auth, 'POST', '/v1/me/two-factor/disable', { password: 'nope', code: codes[1] })
     expect(pw.status).toBe(422)

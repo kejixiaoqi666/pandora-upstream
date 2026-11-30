@@ -174,7 +174,7 @@ func TestRoutes(t *testing.T) {
 		"POST /v1/auth/register/complete", "POST /v1/auth/register/start",
 		"POST /v1/invite/visit", "POST /v1/me/device", "POST /v1/me/invite/codes",
 		"POST /v1/me/password",
-		"POST /v1/me/two-factor/disable", "POST /v1/me/two-factor/enable", "POST /v1/me/two-factor/setup",
+		"POST /v1/me/two-factor/disable", "POST /v1/me/two-factor/enable", "POST /v1/me/two-factor/recovery-codes", "POST /v1/me/two-factor/setup",
 	}
 	if strings.Join(pub, "\n") != strings.Join(wantPub, "\n") {
 		t.Fatalf("用户端路由:\n%s", strings.Join(pub, "\n"))
@@ -189,7 +189,7 @@ func TestRoutes(t *testing.T) {
 		"GET /v1/users/bulk/generate/jobs/:id", "GET /v1/users/bulk/generate/jobs/:id/result",
 		"POST /v1/ip-clusters/:key/disable-accounts", "POST /v1/ip-clusters/:key/review",
 		"POST /v1/me/password",
-		"POST /v1/me/two-factor/disable", "POST /v1/me/two-factor/enable", "POST /v1/me/two-factor/setup",
+		"POST /v1/me/two-factor/disable", "POST /v1/me/two-factor/enable", "POST /v1/me/two-factor/recovery-codes", "POST /v1/me/two-factor/setup",
 		"POST /v1/trace/rules",
 		"POST /v1/user-groups", "POST /v1/user-groups/:id",
 		"POST /v1/user-groups/:id/status",
