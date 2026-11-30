@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"net/netip"
@@ -60,9 +61,12 @@ func (a *ss2022Adapter) serveConn(ctx context.Context, conn net.Conn) error {
 	defer sess.close()
 	ip := remoteIP(conn.RemoteAddr())
 	if !a.online.enter(user, ip) {
-		return deviceLimitError("shadowsocks 2022")
+		return base.DeviceLimitError("shadowsocks 2022")
 	}
 	defer a.online.leave(user, ip)
+	if isSingMuxDestination(destination.Host, destination.Port) {
+		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "shadowsocks-2022", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
+	}
 	sourceIP, _ := netip.ParseAddr(ip)
 	var sourcePort uint16
 	if _, p, e := net.SplitHostPort(conn.RemoteAddr().String()); e == nil {
@@ -72,7 +76,7 @@ func (a *ss2022Adapter) serveConn(ctx context.Context, conn net.Conn) error {
 	}
 	meta := route.Meta{
 		Domain: destination.Domain, IP: destination.IP, Port: destination.Port,
-		Network: "tcp", Protocol: "shadowsocks-2022", SourceIP: sourceIP, SourcePort: sourcePort,
+		Network: "tcp", Protocol: "shadowsocks-2022", SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID,
 	}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
@@ -96,7 +100,7 @@ func (a *ss2022Adapter) readRequest(conn net.Conn) (core.User, *ss2022Conn, vles
 
 	user := a.identifyTCPUser(salt, eih)
 	if user == nil {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 user authentication failed"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 user authentication failed"))
 	}
 
 	readAEAD, err := newAESGCM(ss2022SessionKey(user.MasterKey, salt, keyLen))
@@ -106,26 +110,26 @@ func (a *ss2022Adapter) readRequest(conn net.Conn) (core.User, *ss2022Conn, vles
 	var nonce [12]byte
 	fixed, err := readAEAD.Open(fixedWire[:0], fillSSNonce(&nonce, 0), fixedWire, nil)
 	if err != nil {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
 	}
 	if len(fixed) != 11 {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
 	}
 	if fixed[0] != ss2022ClientHeader {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
 	}
 	stamp := int64(binary.BigEndian.Uint64(fixed[1:9]))
 	now := time.Now().Unix()
 	if d := now - stamp; d > ss2022MaxTimeDiff || d < -ss2022MaxTimeDiff {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 timestamp outside 30 seconds"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 timestamp outside 30 seconds"))
 	}
 	if !a.acceptSalt(salt) {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 salt replayed"))
+		return core.User{}, nil, destination, base.MarkReplay(errors.New("shadowsocks 2022 salt replayed"))
 	}
 
 	varLen := int(binary.BigEndian.Uint16(fixed[9:11]))
 	if varLen < 9 {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
 	}
 	varWire := make([]byte, varLen+ss2022Overhead)
 	if _, err := io.ReadFull(conn, varWire); err != nil {
@@ -133,7 +137,7 @@ func (a *ss2022Adapter) readRequest(conn net.Conn) (core.User, *ss2022Conn, vles
 	}
 	plain, err := readAEAD.Open(varWire[:0], fillSSNonce(&nonce, 1), varWire, nil)
 	if err != nil {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
 	}
 
 	consumed, err := parseSSDestination(plain, &destination)
@@ -145,11 +149,11 @@ func (a *ss2022Adapter) readRequest(conn net.Conn) (core.User, *ss2022Conn, vles
 	}
 	padLen := int(binary.BigEndian.Uint16(plain[consumed:]))
 	if consumed+2+padLen > len(plain) {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 request header authentication failed"))
 	}
 	payload := plain[consumed+2+padLen:]
 	if padLen == 0 && len(payload) == 0 {
-		return core.User{}, nil, destination, markConnError(connErrAuth, errors.New("shadowsocks 2022 request has neither padding nor payload"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 request has neither padding nor payload"))
 	}
 
 	respSalt := make([]byte, keyLen)

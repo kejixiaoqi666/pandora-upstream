@@ -201,7 +201,7 @@ func expectedConfigKeys(proto string) map[string]bool {
 	case TrojanWS:
 		return mergeKeys(common, "network", "path", "host", "security", "tls", "cert_path", "key_path", "server_name")
 	case SS:
-		return mergeKeys(common, "method", "network")
+		return mergeKeys(common, "method")
 	case VMessWS:
 		return mergeKeys(common, "network", "path", "host", "security")
 	case Hy2:
@@ -282,5 +282,47 @@ func TestConfigDocPerProtocol(t *testing.T) {
 	sids, _ := doc["short_ids"].([]interface{})
 	if len(sids) != 1 || sids[0] != p.Reality.ShortID {
 		t.Fatalf("short_ids %v", sids)
+	}
+}
+
+func TestHy2HopAndObfs(t *testing.T) {
+	p, err := Init(InitOptions{Dir: t.TempDir(), RealityDest: "127.0.0.1:19443", Hy2HopPorts: 3, Hy2Obfs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(filepath.Join(p.Dir, "profile.json"))
+	if err != nil || loaded.Hy2HopPorts != 3 || loaded.Hy2Obfs != 1 {
+		t.Fatalf("profile.json 没存下跳跃与混淆: %+v %v", loaded, err)
+	}
+	body, _, err := p.ConfigDoc(Hy2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["hop_ports"] != "20100-20102" {
+		t.Fatalf("hop_ports=%v", doc["hop_ports"])
+	}
+	obfs, _ := doc["obfs"].(map[string]any)
+	if obfs["type"] != "salamander" || obfs["password"] != Hy2ObfsPassword {
+		t.Fatalf("obfs=%v", doc["obfs"])
+	}
+	// 用户按下标轮流落在主端口与各跳跃端口上。
+	got := []int{p.Hy2DialPort(0), p.Hy2DialPort(1), p.Hy2DialPort(2), p.Hy2DialPort(3), p.Hy2DialPort(4)}
+	if want := []int{p.Port(Hy2), 20100, 20101, 20102, p.Port(Hy2)}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("拨号端口 %v，应为 %v", got, want)
+	}
+	// 不开跳跃时只连主端口，配置里也没有这两个键。
+	plain, err := Init(InitOptions{Dir: t.TempDir(), RealityDest: "127.0.0.1:19443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Hy2DialPort(7) != plain.Port(Hy2) {
+		t.Fatal("不开跳跃应只连主端口")
+	}
+	if _, err := Init(InitOptions{Dir: t.TempDir(), RealityDest: "127.0.0.1:19443", Hy2HopPorts: 65}); err == nil {
+		t.Fatal("跳跃端口超过 64 应报错")
 	}
 }

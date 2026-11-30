@@ -5,6 +5,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
+	"github.com/aegispanel/nodeagent/kernel/transport/mkcp"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"net/http"
@@ -36,6 +40,7 @@ type vlessAdapter struct {
 	// sessions 是按用户的在途连接表与原子流量计数（user_sessions.go）。
 	sessions      userSessions
 	online        onlineDevices
+	muxUDP        udpSessionQuota // sing-mux 里 UDP 子流的每用户会话名额（singmux.go）
 	listener      net.Listener
 	packet        net.PacketConn
 	httpServer    *http.Server
@@ -48,34 +53,16 @@ type vlessAdapter struct {
 	active        map[net.Conn]struct{}
 	reality       bool
 	tlsConfig     *tls.Config
-	xhttpConfig   XHTTPConfig
-	xhttpBroker   *XHTTPPacketBroker
-	xhttpSessions map[string]*xhttpSession
+	xhttpConfig   xhttp.Config
+	xhttpBroker   *xhttp.PacketBroker
+	xhttpSessions map[string]*xhttp.SessionConn
 	// fallback 是 TCP 直连承载认证失败时的回落（raw `fallback`）；空即中性 404。
 	fallback *probeFallback
 	wg       sync.WaitGroup
 }
 
-func NewDefaultAdapterRegistry() *AdapterRegistry {
-	r := NewAdapterRegistry()
-	_ = r.Register("vless", newVLESSAdapter)
-	_ = r.Register("trojan", newTrojanAdapter)
-	_ = r.Register("vmess", newVMessAdapter)
-	_ = r.Register("shadowsocks", newShadowsocksAdapter)
-	_ = r.Register("ss", newShadowsocksAdapter)
-	_ = r.Register("hysteria2", newHysteria2Adapter)
-	_ = r.Register("tuic", newTUICAdapter)
-	_ = r.Register("anytls", newAnyTLSAdapter)
-	_ = r.Register("socks", newSOCKSAdapter)
-	_ = r.Register("http", newHTTPProxyAdapter)
-	_ = r.Register("naive", newNaiveAdapter)
-	_ = r.Register("shadowtls", newShadowTLSAdapter)
-	_ = r.Register("mieru", newMieruAdapter)
-	_ = r.Register("juicity", newJuicityAdapter)
-	return r
-}
 func newVLESSAdapter(spec InboundSpec) (Adapter, error) {
-	return &vlessAdapter{spec: spec, users: make(map[string]core.User), active: make(map[net.Conn]struct{}), xhttpSessions: make(map[string]*xhttpSession)}, nil
+	return &vlessAdapter{spec: spec, users: make(map[string]core.User), active: make(map[net.Conn]struct{}), xhttpSessions: make(map[string]*xhttp.SessionConn)}, nil
 }
 func (a *vlessAdapter) Protocol() string { return "vless" }
 func (a *vlessAdapter) Validate(spec InboundSpec) error {
@@ -86,8 +73,13 @@ func (a *vlessAdapter) Validate(spec InboundSpec) error {
 		return fmt.Errorf("vless 端口无效")
 	}
 	network, _ := spec.Config.Raw["network"].(string)
-	if network != "" && !strings.EqualFold(network, "tcp") && !strings.EqualFold(network, "ws") && !strings.EqualFold(network, "httpupgrade") && !strings.EqualFold(network, "grpc") && !strings.EqualFold(network, "xhttp") && !strings.EqualFold(network, "xhttp-h3") && !isMKCPNetwork(network) {
-		return fmt.Errorf("原生 vless 当前只接受 tcp/ws/httpupgrade/grpc/xhttp/xhttp-h3")
+	if network != "" && !strings.EqualFold(network, "tcp") && !strings.EqualFold(network, "ws") && !strings.EqualFold(network, "httpupgrade") && !strings.EqualFold(network, "grpc") && !httpstream.IsH2Network(network) && !strings.EqualFold(network, "xhttp") && !strings.EqualFold(network, "xhttp-h3") && !mkcp.IsNetwork(network) {
+		return fmt.Errorf("原生 vless 当前只接受 tcp/ws/httpupgrade/grpc/h2/xhttp/xhttp-h3")
+	}
+	if httpstream.IsH2Network(network) {
+		if _, _, err := httpstream.ParseH2Transport(spec.Config.Raw); err != nil {
+			return err
+		}
 	}
 	if strings.EqualFold(network, "ws") || strings.EqualFold(network, "httpupgrade") {
 		if _, _, err := parseWebSocketTransport(spec.Config.Raw); err != nil {
@@ -95,15 +87,15 @@ func (a *vlessAdapter) Validate(spec InboundSpec) error {
 		}
 	}
 	if strings.EqualFold(network, "grpc") {
-		if _, _, err := parseGRPCPath(spec.Config.Raw); err != nil {
+		if _, _, err := httpstream.ParseGRPCPath(spec.Config.Raw); err != nil {
 			return err
 		}
 	}
 	if network, _ := spec.Config.Raw["network"].(string); strings.EqualFold(network, "xhttp") || strings.EqualFold(network, "xhttp-h3") {
-		if _, err := ParseXHTTPConfig(spec.Config.Raw); err != nil {
+		if _, err := xhttp.ParseConfig(spec.Config.Raw); err != nil {
 			return err
 		}
-		if strings.EqualFold(network, "xhttp-h3") && !strings.EqualFold(stringValue(spec.Config.Raw["security"]), "reality") {
+		if strings.EqualFold(network, "xhttp-h3") && !strings.EqualFold(base.StringValue(spec.Config.Raw["security"]), "reality") {
 			if err := checkInboundCertificate(spec.Config.Raw); err != nil {
 				return fmt.Errorf("vless xhttp-h3 %w", err)
 			}
@@ -163,7 +155,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		a.active = make(map[net.Conn]struct{})
 	}
 	if a.xhttpSessions == nil {
-		a.xhttpSessions = make(map[string]*xhttpSession)
+		a.xhttpSessions = make(map[string]*xhttp.SessionConn)
 	}
 	a.ctx, a.cancel = context.WithCancel(parent)
 	network, _ := spec.Config.Raw["network"].(string)
@@ -173,7 +165,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 	}
 	address := net.JoinHostPort(listenAddress, fmt.Sprintf("%d", spec.Config.Port))
 	if strings.EqualFold(network, "xhttp-h3") {
-		xhttpConfig, parseErr := ParseXHTTPConfig(spec.Config.Raw)
+		xhttpConfig, parseErr := xhttp.ParseConfig(spec.Config.Raw)
 		if parseErr != nil {
 			a.cancel()
 			a.mu.Unlock()
@@ -205,8 +197,8 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			return listenErr
 		}
 		a.xhttpConfig = xhttpConfig
-		if xhttpUsesSessions(xhttpConfig.Mode) {
-			a.xhttpBroker, parseErr = newXHTTPSessionBroker(xhttpConfig)
+		if xhttp.UsesSessions(xhttpConfig.Mode) {
+			a.xhttpBroker, parseErr = xhttp.NewSessionBroker(xhttpConfig)
 			if parseErr != nil {
 				_ = packet.Close()
 				a.cancel()
@@ -217,9 +209,9 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		var h3Server interface{ Close() error }
 		var serveErr error
 		if a.reality {
-			h3Server, serveErr = (XHTTPServer{Config: xhttpConfig, Handler: a.xhttpHandler()}).ServeH3Reality(packet, realitySpec, nil)
+			h3Server, serveErr = (xhttp.Server{Config: xhttpConfig, Handler: a.xhttpHandler()}).ServeH3Reality(packet, realitySpec, nil)
 		} else {
-			h3Server, serveErr = (XHTTPServer{Config: xhttpConfig, Handler: a.xhttpHandler()}).ServeH3(packet, &tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS13})
+			h3Server, serveErr = (xhttp.Server{Config: xhttpConfig, Handler: a.xhttpHandler()}).ServeH3(packet, &tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS13})
 		}
 		if serveErr != nil {
 			_ = packet.Close()
@@ -248,10 +240,10 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			realityListener.SetHandshakeErrorHandler(a.connErr.realityHandshake)
 		}
 		listener, err = realityListener, realityErr
-	} else if isMKCPNetwork(network) {
+	} else if mkcp.IsNetwork(network) {
 		// mKCP 跑在 UDP 上，但对上层就是个 net.Listener——下面 TLS、
 		// 分片读写那些代码一行都不用改。
-		listener, err = ListenMKCP(address, spec.Config.Raw)
+		listener, err = mkcp.Listen(address, spec.Config.Raw)
 	} else {
 		listener, err = net.Listen("tcp", address)
 	}
@@ -279,11 +271,11 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			ReadBufferSize:  32 * 1024,
 			WriteBufferSize: 32 * 1024,
 			CheckOrigin: func(req *http.Request) bool {
-				return requestHostMatches(req.Host, host)
+				return base.RequestHostMatches(req.Host, host)
 			},
 		}
 		handler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL == nil || req.URL.Path != path || !requestHostMatches(req.Host, host) {
+			if req.URL == nil || req.URL.Path != path || !base.RequestHostMatches(req.Host, host) {
 				http.NotFound(w, req)
 				return
 			}
@@ -381,7 +373,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		return nil
 	}
 	if strings.EqualFold(network, "grpc") {
-		path, host, pathErr := parseGRPCPath(spec.Config.Raw)
+		path, host, pathErr := httpstream.ParseGRPCPath(spec.Config.Raw)
 		if pathErr != nil {
 			_ = listener.Close()
 			a.cancel()
@@ -429,8 +421,54 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		a.mu.Unlock()
 		return nil
 	}
+	if httpstream.IsH2Network(network) {
+		path, hosts, pathErr := httpstream.ParseH2Transport(spec.Config.Raw)
+		if pathErr != nil {
+			_ = listener.Close()
+			a.cancel()
+			return pathErr
+		}
+		if a.tlsConfig != nil {
+			listener = tls.NewListener(listener, withInboundWebALPN(a.tlsConfig))
+			a.mu.Lock()
+			a.listener = listener
+			a.mu.Unlock()
+		}
+		if a.reality && len(hosts) > 0 {
+			// REALITY 下客户端的 :authority 是 REALITY server name（同 gRPC），它已由握手对照 server_names 校验过。
+			if realitySpec, err := ParseRealityServerConfig(spec.Config.Raw); err == nil {
+				for name := range realitySpec.ServerNames {
+					hosts = append(hosts, name)
+				}
+			}
+		}
+		onConn := func(connCtx context.Context, conn net.Conn) {
+			a.mu.Lock()
+			if a.closed {
+				a.mu.Unlock()
+				_ = conn.Close()
+				return
+			}
+			a.active[conn] = struct{}{}
+			a.wg.Add(1)
+			a.mu.Unlock()
+			defer a.wg.Done()
+			defer a.removeActive(conn)
+			_ = a.handleConnSession(connCtx, conn, nil)
+		}
+		server, serveErr := serveNativeH2(listener, path, hosts, onConn)
+		if serveErr != nil {
+			_ = listener.Close()
+			a.cancel()
+			return serveErr
+		}
+		a.mu.Lock()
+		a.httpServer = server
+		a.mu.Unlock()
+		return nil
+	}
 	if strings.EqualFold(network, "xhttp") {
-		xhttpConfig, parseErr := ParseXHTTPConfig(spec.Config.Raw)
+		xhttpConfig, parseErr := xhttp.ParseConfig(spec.Config.Raw)
 		if parseErr != nil {
 			_ = listener.Close()
 			a.cancel()
@@ -438,8 +476,8 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		}
 		a.mu.Lock()
 		a.xhttpConfig = xhttpConfig
-		if xhttpUsesSessions(xhttpConfig.Mode) {
-			a.xhttpBroker, parseErr = newXHTTPSessionBroker(xhttpConfig)
+		if xhttp.UsesSessions(xhttpConfig.Mode) {
+			a.xhttpBroker, parseErr = xhttp.NewSessionBroker(xhttpConfig)
 			if parseErr != nil {
 				a.mu.Unlock()
 				_ = listener.Close()
@@ -448,8 +486,8 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			}
 		}
 		a.mu.Unlock()
-		xhttpServer := XHTTPServer{Config: xhttpConfig, Handler: a.xhttpHandler()}
-		server, serveErr := xhttpServer.Serve(listener)
+		xhttpServer := xhttp.Server{Config: xhttpConfig, Handler: a.xhttpHandler()}
+		server, serveErr := serveXHTTP(xhttpServer, listener)
 		if serveErr != nil {
 			_ = listener.Close()
 			a.cancel()
@@ -469,12 +507,12 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 	go a.acceptLoop()
 	return nil
 }
-func (a *vlessAdapter) xhttpHandler() XHTTPHandler {
-	return func(ctx context.Context, session XHTTPSession) error {
-		if session.Kind != XHTTPRequestDuplex {
+func (a *vlessAdapter) xhttpHandler() xhttp.Handler {
+	return func(ctx context.Context, session xhttp.Session) error {
+		if session.Kind != xhttp.RequestDuplex {
 			return a.xhttpPacketHandler(ctx, session)
 		}
-		conn := newXHTTPDuplexConn(ctx, session.Body, session.Writer)
+		conn := xhttp.NewDuplexConn(ctx, session.Body, session.Writer)
 		defer conn.Close()
 		var realitySession *RealitySession
 		if captured, ok := RealitySessionFromContext(ctx); ok {
@@ -602,7 +640,7 @@ func (a *vlessAdapter) serveConnSession(ctx context.Context, conn net.Conn, real
 	defer sess.close()
 	ip := remoteIP(conn.RemoteAddr())
 	if !a.online.enter(user, ip) {
-		return deviceLimitError("vless")
+		return base.DeviceLimitError("vless")
 	}
 	defer a.online.leave(user, ip)
 	if _, err := conn.Write([]byte{vlessVersion, 0}); err != nil {
@@ -627,6 +665,15 @@ func (a *vlessAdapter) serveConnSession(ctx context.Context, conn net.Conn, real
 	if destination.Command == vlessMux {
 		return a.handleVLESSMux(ctx, conn, user, realitySession, ip)
 	}
+	protocol := "vless"
+	if realitySession != nil {
+		// Keep the authenticated transport boundary explicit for future policy
+		// hooks; the route contract remains protocol-agnostic.
+		protocol = "vless-reality"
+	}
+	if isSingMuxDestination(destination.Host, destination.Port) {
+		return serveSingMux(ctx, conn, nil, user, sess, singMuxEnv{protocol: protocol, plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
+	}
 	sourceIP, _ := netip.ParseAddr(ip)
 	var sourcePort uint16
 	if _, port, parseErr := net.SplitHostPort(conn.RemoteAddr().String()); parseErr == nil {
@@ -634,12 +681,7 @@ func (a *vlessAdapter) serveConnSession(ctx context.Context, conn net.Conn, real
 			sourcePort = uint16(parsed)
 		}
 	}
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "vless", SourceIP: sourceIP, SourcePort: sourcePort}
-	if realitySession != nil {
-		// Keep the authenticated transport boundary explicit for future policy
-		// hooks; the route contract remains protocol-agnostic.
-		meta.Protocol = "vless-reality"
-	}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: protocol, SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID, ChainCode: user.ChainCode}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		return err
@@ -669,7 +711,7 @@ func (a *vlessAdapter) Close() error {
 	for conn := range a.active {
 		active = append(active, conn)
 	}
-	packetSessions := make([]*xhttpSession, 0, len(a.xhttpSessions))
+	packetSessions := make([]*xhttp.SessionConn, 0, len(a.xhttpSessions))
 	for _, session := range a.xhttpSessions {
 		packetSessions = append(packetSessions, session)
 	}
@@ -690,9 +732,7 @@ func (a *vlessAdapter) Close() error {
 		_ = conn.Close()
 	}
 	for _, session := range packetSessions {
-		session.cancel()
-		_ = session.duplex.Uplink.Close(net.ErrClosed)
-		_ = session.duplex.Downlink.Close(net.ErrClosed)
+		session.Abort()
 	}
 	a.wg.Wait()
 	return nil
@@ -702,13 +742,14 @@ func (a *vlessAdapter) removeActive(conn net.Conn) {
 	delete(a.active, conn)
 	a.mu.Unlock()
 }
-func remoteIP(addr net.Addr) string {
-	if addr == nil {
-		return "unknown"
-	}
-	host, _, err := net.SplitHostPort(addr.String())
-	if err != nil {
-		return addr.String()
-	}
-	return host
+
+func (a *vlessAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *vlessAdapter) usersBeforeStart() {}
+
+func (a *vlessAdapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *vlessAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
 }

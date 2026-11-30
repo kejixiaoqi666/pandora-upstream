@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"net/http"
@@ -238,7 +239,7 @@ func TestVLESSAdapterXHTTPH3Bridge(t *testing.T) {
 	_ = reserved.Close()
 
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	xhttpConfig, err := ParseXHTTPConfig(map[string]any{"path": "/xhttp"})
+	xhttpConfig, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -681,7 +682,7 @@ func TestVLESSAdapterXHTTPH1Bridge(t *testing.T) {
 	if err := adapter.AddUsers([]core.User{{ID: 77, UUID: id.String()}}); err != nil {
 		t.Fatal(err)
 	}
-	config, err := ParseXHTTPConfig(map[string]any{"path": "/xhttp"})
+	config, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -698,8 +699,8 @@ func TestVLESSAdapterXHTTPH1Bridge(t *testing.T) {
 		}
 	}()
 	adapter.plane = &vlessTestPlane{target: M.SocksaddrFromNet(upstream.Addr().(*net.TCPAddr)).Unwrap()}
-	server := XHTTPServer{Config: config, Handler: func(ctx context.Context, session XHTTPSession) error {
-		conn := newXHTTPDuplexConn(ctx, session.Body, session.Writer)
+	server := xhttp.Server{Config: config, Handler: func(ctx context.Context, session xhttp.Session) error {
+		conn := xhttp.NewDuplexConn(ctx, session.Body, session.Writer)
 		return adapter.handleConn(ctx, conn)
 	}}
 	header := make([]byte, 0, 64)

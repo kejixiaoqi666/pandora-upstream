@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"strconv"
 	"testing"
@@ -59,8 +60,8 @@ func TestConnErrorHookHysteria2WrongPassword(t *testing.T) {
 	if _, err := client.DialConn(ctx, M.ParseSocksaddr("target.test:80")); err == nil {
 		t.Fatal("错误口令居然通过了认证")
 	}
-	ev := rec.wait(t, "hysteria2", StageSession, connErrAuth)
-	if maskRemoteAddr(ev.Remote) != "127.0.0.0/24" {
+	ev := rec.wait(t, "hysteria2", StageSession, base.ConnErrAuth)
+	if base.MaskRemoteAddr(ev.Remote) != "127.0.0.0/24" {
 		t.Fatalf("伪装处理器没带上对端地址: %v", ev.Remote)
 	}
 }
@@ -92,7 +93,7 @@ func TestConnErrorHookTUICWrongPassword(t *testing.T) {
 		_, _ = conn.Read(make([]byte, 1))
 		_ = conn.Close()
 	}
-	rec.wait(t, "tuic", StageSession, connErrAuth)
+	rec.wait(t, "tuic", StageSession, base.ConnErrAuth)
 }
 
 // TUIC 鉴权通过之后拨目标失败，在 NewConnectionEx 回调里上报。
@@ -155,7 +156,7 @@ func TestConnErrorHookJuicityWrongToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = auth.Close()
-	rec.wait(t, "juicity", StageSession, connErrAuth)
+	rec.wait(t, "juicity", StageSession, base.ConnErrAuth)
 }
 
 // mieru 认证失败在 mux 内部静默丢弃；能测的是认证之后拨目标失败。

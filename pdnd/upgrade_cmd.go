@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/aegispanel/nodeagent/certs"
 	"github.com/aegispanel/nodeagent/node"
 	"github.com/aegispanel/nodeagent/panel"
 	"github.com/aegispanel/nodeagent/upgrade"
@@ -95,13 +96,18 @@ func newUpgrader(cfg *config, env upgradeEnv, binarySHA string, log *slog.Logger
 	}
 }
 
-// sessionFeatures 是 Hello 里声明的可选能力：名单增量与自动申请证书总有，在线升级只在 newUpgrader 给出实现时才有。
+// sessionFeatures 是 Hello 里声明的可选能力：名单增量与自动申请证书总有，在线升级只在 newUpgrader 给出实现时才有；
+// 最后附上本二进制能用的 DNS-01 托管商清单（瘦身构建里少五家），面板据此知道这台节点认不认某个托管商。
 func sessionFeatures(up node.Upgrader) []string {
-	features := []string{panel.FeatureUsersDelta, panel.FeatureCertACME}
+	features := []string{panel.FeatureUsersDelta, panel.FeatureCertACME, panel.FeatureDefense, panel.FeatureHy2Hop,
+		panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureFrawMedia}
 	if up != nil {
 		features = append(features, panel.FeatureUpgrade)
 	}
-	return features
+	if accessFeatureOn() {
+		features = append(features, panel.FeatureAccess)
+	}
+	return append(features, panel.DNSProviderFeatures(certs.DNSProviderNames())...)
 }
 
 // upgradeApplyCommand 是 root 侧升级助手（pandora-native-upgrade.service 的 ExecStart）。

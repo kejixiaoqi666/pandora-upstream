@@ -14,6 +14,7 @@ import (
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/go-acme/lego/v5/acme"
+	"github.com/go-acme/lego/v5/challenge/dns01"
 	legolog "github.com/go-acme/lego/v5/log"
 )
 
@@ -25,6 +26,14 @@ type Options struct {
 	RootCAs      *x509.CertPool   // nil = 系统根；只给测试（pebble 的根）与验收（ca_file）
 	Logger       *slog.Logger     // nil = slog.Default()
 	Now          func() time.Time // nil = time.Now；测试注入
+
+	// DNSChallengeOptions 是 DNS-01 的 lego 选项；空 = lego 缺省（逐级查权威与递归解析器，直到 TXT 记录可见才让 CA 验证）。
+	// 只给测试改（测试的假 DNS 不是任何域名的权威服务器，跳过传播检查）。
+	DNSChallengeOptions []dns01.ChallengeOption
+
+	// KeepLegoLogger 为真时不接管 lego 的全局日志。一个进程里有多个管理器（每个面板一个）时只让第一个接管：
+	// lego 的日志是全局的，没法区分是哪个管理器打的，后建的把它改走只会让日志标错面板。
+	KeepLegoLogger bool
 }
 
 // Manager 按标识符自动申请与续期入站证书。
@@ -53,7 +62,8 @@ type entry struct {
 	failures    int         // 连续失败次数，成功清零
 	errCode     string
 	errDetail   string
-	unusedSince time.Time // 不在 Want 集合里的起始时刻；在集合里时为零值
+	unusedSince time.Time          // 不在 Want 集合里的起始时刻；在集合里时为零值
+	dns         *core.DNSChallenge // 非 nil = 用 DNS-01 验证；凭据只在内存里，随 Want 更新
 }
 
 const (
@@ -92,7 +102,9 @@ func New(opts Options) (*Manager, error) {
 		wake:    make(chan struct{}, 1),
 		updates: make(chan string, 16),
 	}
-	legolog.SetDefault(log.With("component", "acme"))
+	if !opts.KeepLegoLogger {
+		legolog.SetDefault(log.With("component", "acme"))
+	}
 
 	loaded, skipped := st.loadCerts()
 	for _, sub := range skipped {
@@ -146,32 +158,51 @@ func stopTimer(t *time.Timer) {
 	}
 }
 
-func (m *Manager) Want(ids []string) {
-	seen := make(map[string]bool)
-	var normalized []string
-	for _, raw := range ids {
-		id := core.NormalizeCertIdentifier(raw)
-		if id == "" || seen[id] {
+// Want 整体替换想要的证书集合（非阻塞）。同一个标识符出现多次时，带 DNS 配置的优先。
+// DNS 配置变了（换托管商、改凭据）而这张证书还没申请到或正在失败时，立刻清掉失败退避去重试：
+// 管理员改完配置要马上生效，不该再等上一轮长达 4 小时的退避。
+func (m *Manager) Want(wants []core.CertWant) {
+	index := make(map[string]int)
+	var normalized []core.CertWant
+	for _, raw := range wants {
+		id := core.NormalizeCertIdentifier(raw.Identifier)
+		if id == "" {
 			continue
 		}
-		seen[id] = true
-		normalized = append(normalized, id)
+		if i, dup := index[id]; dup {
+			if normalized[i].DNS == nil {
+				normalized[i].DNS = raw.DNS
+			}
+			continue
+		}
+		index[id] = len(normalized)
+		normalized = append(normalized, core.CertWant{Identifier: id, DNS: raw.DNS})
 	}
 
 	m.mu.Lock()
 	m.wanted = make(map[string]bool, len(normalized))
-	for _, id := range normalized {
-		m.wanted[id] = true
+	for _, w := range normalized {
+		m.wanted[w.Identifier] = true
 	}
 
 	var newWanted bool
 	now := m.now()
-	for _, id := range normalized {
-		if _, ok := m.entries[id]; !ok {
-			m.entries[id] = &entry{id: id}
+	for _, w := range normalized {
+		e, ok := m.entries[w.Identifier]
+		if !ok {
+			e = &entry{id: w.Identifier}
+			m.entries[w.Identifier] = e
 			newWanted = true
 		} else {
-			m.entries[id].unusedSince = time.Time{}
+			e.unusedSince = time.Time{}
+		}
+		if !sameDNS(e.dns, w.DNS) {
+			e.dns = cloneDNS(w.DNS)
+			if e.cert == nil || e.errCode != "" {
+				e.nextAttempt = time.Time{}
+				e.failures = 0
+				newWanted = true
+			}
 		}
 	}
 	for id, e := range m.entries {
@@ -438,7 +469,7 @@ func (m *Manager) doIssue(ctx context.Context, id string, e *entry, st *store, g
 
 	is, err := m.ensureIssuer(ctx, st)
 	if err != nil {
-		m.applyIssueFailure(id, err, log)
+		m.applyIssueFailure(id, err, log, nil)
 		return
 	}
 
@@ -446,13 +477,16 @@ func (m *Manager) doIssue(ctx context.Context, id string, e *entry, st *store, g
 	if e.cert != nil {
 		previous = e.cert.leaf
 	}
+	m.mu.Lock()
+	dns := cloneDNS(e.dns)
+	m.mu.Unlock()
 
 	issueCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	certPEM, keyPEM, err := is.obtain(issueCtx, id, previous)
+	certPEM, keyPEM, err := is.obtain(issueCtx, id, previous, dns)
 	cancel()
 
 	if err != nil {
-		m.applyIssueFailure(id, err, log)
+		m.applyIssueFailure(id, err, log, dns)
 		return
 	}
 
@@ -461,7 +495,7 @@ func (m *Manager) doIssue(ctx context.Context, id string, e *entry, st *store, g
 		Profile:    profileFor(id),
 	})
 	if err != nil {
-		m.applyIssueFailure(id, &issueError{code: ReasonStoreFailed, err: err}, log)
+		m.applyIssueFailure(id, &issueError{code: ReasonStoreFailed, err: err}, log, nil)
 		return
 	}
 
@@ -495,8 +529,11 @@ func (m *Manager) doIssue(ctx context.Context, id string, e *entry, st *store, g
 	)
 }
 
-func (m *Manager) applyIssueFailure(id string, err error, log *slog.Logger) {
+// applyIssueFailure 记下一次失败并定下次重试时间。dns 是这次用的 DNS 凭据（没有传 nil）：
+// 详情里出现的凭据值先抹掉再存、再记日志、再上报。
+func (m *Manager) applyIssueFailure(id string, err error, log *slog.Logger, dns *core.DNSChallenge) {
 	code, detail, ra := classify(err)
+	detail = scrubSecrets(detail, dns)
 	now := m.now()
 
 	m.mu.Lock()

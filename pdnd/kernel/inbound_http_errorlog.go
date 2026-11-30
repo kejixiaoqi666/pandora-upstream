@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"log"
 	"log/slog"
@@ -13,7 +14,7 @@ import (
 // HTTP 承载入站（WebSocket、HTTP Upgrade、gRPC、XHTTP、Naive）的 http.Server 不能
 // 留空 ErrorLog：net/http（含它内置的 HTTP/2）会把「http: TLS handshake error from 完整IP:端口: …」
 // 之类逐条写进标准库 log，客户端或扫描器每握手失败一次就一行、不限流，还落下完整用户
-// IP（节点日志只许出现截到网段的地址，见 maskRemoteAddr）。这里接住它：
+// IP（节点日志只许出现截到网段的地址，见 base.MaskRemoteAddr）。这里接住它：
 //   - TLS 握手失败改走适配器的 OnConnError（限流、地址截网段、原因脱敏），与其他
 //     入站的握手失败同一条观测链；对端只发 EOF 的照例不报；
 //   - 处理请求时的 panic（h1 的「http: panic serving」与 h2 / h2c 的「http2: panic
@@ -22,7 +23,7 @@ import (
 //   - 其余一律按 WARN 记，不丢：里面有本机故障信号（「http: Accept error: … too many
 //     open files」即 fd 耗尽、入站停止接客）和我们自己的缺陷（superfluous WriteHeader）。
 //
-// 记之前把行内的 ip:port（IPv4 与 [IPv6]:port）截到网段，口径同 maskRemoteAddr。
+// 记之前把行内的 ip:port（IPv4 与 [IPv6]:port）截到网段，口径同 base.MaskRemoteAddr。
 
 const httpTLSHandshakeErrorPrefix = "http: TLS handshake error from "
 
@@ -82,7 +83,7 @@ var (
 	lineIPv4PortRE = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b`)
 )
 
-// maskAddrsInLine 把一行日志里的 ip:port 换成 maskRemoteAddr 的网段写法
+// maskAddrsInLine 把一行日志里的 ip:port 换成 base.MaskRemoteAddr 的网段写法
 // （IPv4 /24、IPv6 /48，丢掉端口）。不是合法地址的片段原样保留。
 func maskAddrsInLine(line string) string {
 	line = lineIPv6PortRE.ReplaceAllStringFunc(line, func(s string) string {
@@ -103,7 +104,7 @@ func maskHostString(host, original string) string {
 	if err != nil {
 		return original
 	}
-	if masked := maskRemoteAddr(stringAddr(netip.AddrPortFrom(ip, 0).String())); masked != "" {
+	if masked := base.MaskRemoteAddr(base.StringAddr(netip.AddrPortFrom(ip, 0).String())); masked != "" {
 		return masked
 	}
 	return original

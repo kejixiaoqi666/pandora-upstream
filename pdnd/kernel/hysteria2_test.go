@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"strconv"
@@ -15,6 +16,57 @@ import (
 	hy2 "github.com/sagernet/sing-quic/hysteria2"
 	M "github.com/sagernet/sing/common/metadata"
 )
+
+func TestHysteria2StartRejectsHopBindConflict(t *testing.T) {
+	certPath, keyPath := testXHTTPServerCertFiles(t)
+	mainProbe, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mainProbe.Close()
+	mainPort := mainProbe.LocalAddr().(*net.UDPAddr).Port
+	firstHop, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer firstHop.Close()
+	firstHopPort := firstHop.LocalAddr().(*net.UDPAddr).Port
+	blocked, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocked.Close()
+	blockedPort := blocked.LocalAddr().(*net.UDPAddr).Port
+	_ = mainProbe.Close()
+	_ = firstHop.Close()
+	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: mainPort, Raw: map[string]any{
+		"cert_path": certPath, "key_path": keyPath, "network": "udp", "hop_ports": strconv.Itoa(firstHopPort) + "," + strconv.Itoa(blockedPort),
+	}}}
+	adapter, err := newHysteria2Adapter(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	err = adapter.Start(ctx, spec, AdapterHooks{DataPlane: &hysteriaEchoPlane{}})
+	if err == nil {
+		t.Fatal("expected hop bind conflict")
+	}
+	var inUse *PortInUseError
+	if !errors.As(err, &inUse) || inUse.Port != blockedPort || inUse.L4 != "udp" {
+		t.Fatalf("error=%v, want udp port_in_use for %d", err, blockedPort)
+	}
+	if got := inUse.RuntimeReason(); got != "port_in_use:"+strconv.Itoa(blockedPort)+"/udp:other" {
+		t.Fatalf("runtime reason=%q", got)
+	}
+	for _, port := range []int{mainPort, firstHopPort} {
+		probe, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			t.Fatalf("partially bound UDP port %d leaked: %v", port, err)
+		}
+		_ = probe.Close()
+	}
+}
 
 func TestHysteria2ValidateRequiresNativeSecurityInputs(t *testing.T) {
 	a := &hysteria2Adapter{}

@@ -31,13 +31,16 @@ const (
 // serverParams 是各台模拟服务器共用的参数。
 type serverParams struct {
 	panelAddr, caSHA, stateDir string
-	reportInterval             time.Duration
-	trafficUsers               int
-	omitStatusUsers            bool
-	spread                     bool
-	enrollAttempts             int // 0 = 不限
-	enrollRetryWait            time.Duration
-	enrollSem                  chan struct{} // nil = 不限并发
+	// channels 是备用通道；transportOrder 是先用哪条（空即 gRPC 起）。
+	channels        []panel.Channel
+	transportOrder  []panel.Transport
+	reportInterval  time.Duration
+	trafficUsers    int
+	omitStatusUsers bool
+	spread          bool
+	enrollAttempts  int // 0 = 不限
+	enrollRetryWait time.Duration
+	enrollSem       chan struct{} // nil = 不限并发
 }
 
 func main() {
@@ -53,6 +56,8 @@ func run(args []string) int {
 	fs := flag.NewFlagSet("nodesim", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	panelAddr := fs.String("panel", "", "面板节点通道 host:port（必填）")
+	channelSpec := fs.String("channel", "", "备用通道 ws=<host:port>,https=<host:port>（可空）")
+	transportFirst := fs.String("transport", "", "先用哪条通道 grpc|websocket|https（可空，缺省 grpc）")
 	caSHA := fs.String("ca-sha256", "", "接入用 CA 指纹 sha256:…（无身份时必填）")
 	tokensFile := fs.String("tokens-file", "", "服务器令牌文件（必填）")
 	stateDir := fs.String("state-dir", "", "身份目录根（必填），每台服务器 D/<名字>")
@@ -84,6 +89,20 @@ func run(args []string) int {
 	}
 	if *panelAddr == "" || *tokensFile == "" || *stateDir == "" {
 		fmt.Fprintln(os.Stderr, "用法: nodesim --panel host:port --tokens-file F --state-dir D [--ca-sha256 sha256:…] …；汇总: nodesim summary --status-file F [--version V] [--since RFC3339]")
+		return 2
+	}
+	channels, err := panel.ParseChannels(*channelSpec)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "--channel:", err)
+		return 2
+	}
+	var order []panel.Transport
+	switch panel.Transport(*transportFirst) {
+	case "":
+	case panel.TransportGRPC, panel.TransportWebSocket, panel.TransportHTTPS:
+		order = []panel.Transport{panel.Transport(*transportFirst)}
+	default:
+		fmt.Fprintln(os.Stderr, "--transport 只能是 grpc、websocket、https")
 		return 2
 	}
 
@@ -125,6 +144,8 @@ func run(args []string) int {
 	}
 	params := serverParams{
 		panelAddr:       *panelAddr,
+		channels:        channels,
+		transportOrder:  order,
 		caSHA:           *caSHA,
 		stateDir:        *stateDir,
 		reportInterval:  *reportInterval,
@@ -205,12 +226,14 @@ func runServer(ctx context.Context, logger *slog.Logger, board *Board, p serverP
 	})
 
 	sess, err := panel.NewSession(panel.SessionOptions{
-		Address:      p.panelAddr,
-		Identity:     id,
-		AgentVersion: "nodesim",
-		Host:         func() *nodev1.HostInfo { return hostInfo(name) },
-		Applied:      sim.Applied,
-		Logger:       logger.With("sim", name),
+		Address:        p.panelAddr,
+		Channels:       p.channels,
+		TransportOrder: p.transportOrder,
+		Identity:       id,
+		AgentVersion:   "nodesim",
+		Host:           func() *nodev1.HostInfo { return hostInfo(name) },
+		Applied:        sim.Applied,
+		Logger:         logger.With("sim", name),
 	})
 	if err != nil {
 		board.RecordError(name, err)
@@ -252,6 +275,7 @@ func enrollWithRetry(ctx context.Context, logger *slog.Logger, p serverParams, n
 		}
 		id, err := panel.Enroll(ctx, panel.EnrollOptions{
 			Panel:         p.panelAddr,
+			Channels:      p.channels,
 			CAFingerprint: p.caSHA,
 			Token:         token,
 			Dir:           dir,

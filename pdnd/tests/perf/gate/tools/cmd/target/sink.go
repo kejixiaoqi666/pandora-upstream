@@ -136,7 +136,7 @@ func serveSink(conn net.Conn) {
 	case "DOWN":
 		dur := time.Duration(secs) * time.Second
 		_, _ = pacedWrite(conn, bps, dur)
-		if tc, ok := conn.(*net.TCPConn); ok {
+		if tc, ok := conn.(interface{ CloseWrite() error }); ok {
 			_ = tc.CloseWrite()
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(sinkPeerCloseWait))

@@ -60,7 +60,7 @@ func TestCopyRawAllocsPerRun(t *testing.T) {
 		if pass == 1 {
 			return
 		}
-		n, err := r.copyRaw(io.Discard, rc, &counter)
+		n, err := r.copyRaw(io.Discard, tcpConn, rc, &counter)
 		if err != nil && err != io.EOF {
 			t.Errorf("copyRaw: %v", err)
 		}

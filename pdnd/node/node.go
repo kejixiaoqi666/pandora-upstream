@@ -24,6 +24,8 @@ type Node struct {
 	// known 是已下发给内核的用户，按用户号（订阅的 node_uid）记，一个号只有一份凭据。
 	// 面板每次给全量时靠它算增量：全量重推会打断所有在线连接。
 	known map[int64]core.User
+	// chain 是内核里当前装着的入口链式组（别名账号按它展开，chain_alias.go）；零值是没有链式。
+	chain chainState
 	// userVersion 是内核里已是哪一版名单（u1-<hex>）；空串表示不确定，增量一律不收、要全量。
 	// known 与 userVersion 说的是同一件事「内核里已是这一版」，只能经 resetUserMirror 一起作废。
 	userVersion string
@@ -46,6 +48,8 @@ type Node struct {
 	appliedAt time.Time
 	// healthPending 表示 switched 已报、health_passed 还没送到面板。
 	healthPending bool
+	// hotRouting 为真表示最近一次装配置只热换了分流、入站没重建（config_apply.go），只用来选完成日志的说法。
+	hotRouting bool
 	// failed 是最近一个装不上的配置版本（坏版本台账），见 server_config.go。
 	failed *applyFailure
 	// lastApplyErr 是最近一次配置应用失败的原因（成功即清空），心跳的 reason 用它。

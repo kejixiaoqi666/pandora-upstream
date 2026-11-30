@@ -145,6 +145,10 @@ func (c *Conn) readClientHello(ctx context.Context) (*clientHelloMsg, *echServer
 		c.sendAlert(alertUnexpectedMessage)
 		return nil, nil, unexpectedMessageError(clientHello, msg)
 	}
+	// 观测点放在版本协商之前：只会说 TLS 1.0/1.1 的探测工具在协商时就被拒了，之后再看就看不到它们。
+	if c.config.OnClientHello != nil {
+		c.config.OnClientHello(c.conn.RemoteAddr(), clientHello.original)
+	}
 
 	// ECH processing has to be done before we do any other negotiation based on
 	// the contents of the client hello, since we may swap it out completely.

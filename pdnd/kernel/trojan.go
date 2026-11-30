@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
+	"github.com/aegispanel/nodeagent/kernel/transport/mkcp"
 	"io"
 	"net"
 	"net/http"
@@ -31,6 +34,7 @@ type trojanAdapter struct {
 	users      map[string]trojanUser
 	sessions   userSessions
 	online     onlineDevices
+	muxUDP     udpSessionQuota // sing-mux 里 UDP 子流的每用户会话名额（singmux.go）
 	listener   net.Listener
 	httpServer *http.Server
 	plane      DataPlane
@@ -75,19 +79,24 @@ func (a *trojanAdapter) Validate(spec InboundSpec) error {
 		return fmt.Errorf("trojan port is invalid")
 	}
 	network, _ := spec.Config.Raw["network"].(string)
-	if network != "" && !strings.EqualFold(network, "tcp") && !strings.EqualFold(network, "ws") && !strings.EqualFold(network, "httpupgrade") && !strings.EqualFold(network, "grpc") && !isMKCPNetwork(network) {
-		return fmt.Errorf("native trojan currently accepts tcp/ws/httpupgrade/grpc only")
+	if network != "" && !strings.EqualFold(network, "tcp") && !strings.EqualFold(network, "ws") && !strings.EqualFold(network, "httpupgrade") && !strings.EqualFold(network, "grpc") && !httpstream.IsH2Network(network) && !mkcp.IsNetwork(network) {
+		return fmt.Errorf("native trojan currently accepts tcp/ws/httpupgrade/grpc/h2 only")
+	}
+	if httpstream.IsH2Network(network) {
+		if _, _, err := httpstream.ParseH2Transport(spec.Config.Raw); err != nil {
+			return err
+		}
 	}
 	if strings.EqualFold(network, "ws") || strings.EqualFold(network, "httpupgrade") {
 		if _, _, err := parseWebSocketTransport(spec.Config.Raw); err != nil {
 			return err
 		}
-		if strings.EqualFold(rawString(spec.Config.Raw, "security"), "reality") {
+		if strings.EqualFold(base.RawString(spec.Config.Raw, "security"), "reality") {
 			return fmt.Errorf("native trojan websocket cannot stack REALITY")
 		}
 	}
 	if strings.EqualFold(network, "grpc") {
-		if _, _, err := parseGRPCPath(spec.Config.Raw); err != nil {
+		if _, _, err := httpstream.ParseGRPCPath(spec.Config.Raw); err != nil {
 			return err
 		}
 	}
@@ -158,10 +167,10 @@ func (a *trojanAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 			realityListener.SetHandshakeErrorHandler(a.connErr.realityHandshake)
 			listener = realityListener
 		}
-	} else if isMKCPNetwork(network) {
+	} else if mkcp.IsNetwork(network) {
 		// mKCP 跑在 UDP 上，但对上层就是个 net.Listener——下面 TLS、
 		// 分片读写那些代码一行都不用改。
-		listener, err = ListenMKCP(address, spec.Config.Raw)
+		listener, err = mkcp.Listen(address, spec.Config.Raw)
 	} else {
 		listener, err = net.Listen("tcp", address)
 	}
@@ -188,10 +197,10 @@ func (a *trojanAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 			return pathErr
 		}
 		upgrader := websocket.Upgrader{ReadBufferSize: 32 * 1024, WriteBufferSize: 32 * 1024, CheckOrigin: func(req *http.Request) bool {
-			return requestHostMatches(req.Host, host)
+			return base.RequestHostMatches(req.Host, host)
 		}}
 		handler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL == nil || req.URL.Path != path || !requestHostMatches(req.Host, host) {
+			if req.URL == nil || req.URL.Path != path || !base.RequestHostMatches(req.Host, host) {
 				http.NotFound(w, req)
 				return
 			}
@@ -291,7 +300,7 @@ func (a *trojanAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 		return nil
 	}
 	if strings.EqualFold(network, "grpc") {
-		path, host, pathErr := parseGRPCPath(spec.Config.Raw)
+		path, host, pathErr := httpstream.ParseGRPCPath(spec.Config.Raw)
 		if pathErr != nil {
 			_ = listener.Close()
 			if a.cancel != nil {
@@ -322,6 +331,56 @@ func (a *trojanAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 			_ = a.handleConn(connCtx, conn, nil)
 		}
 		server, serveErr := serveNativeGRPC(listener, path, host, 16<<20, onConn)
+		if serveErr != nil {
+			_ = listener.Close()
+			if a.cancel != nil {
+				a.cancel()
+			}
+			return serveErr
+		}
+		a.mu.Lock()
+		a.httpServer = server
+		a.mu.Unlock()
+		return nil
+	}
+	if httpstream.IsH2Network(network) {
+		path, hosts, pathErr := httpstream.ParseH2Transport(spec.Config.Raw)
+		if pathErr != nil {
+			_ = listener.Close()
+			if a.cancel != nil {
+				a.cancel()
+			}
+			return pathErr
+		}
+		if a.tlsConfig != nil {
+			listener = tls.NewListener(listener, withInboundWebALPN(a.tlsConfig))
+			a.mu.Lock()
+			a.listener = listener
+			a.mu.Unlock()
+		}
+		if len(hosts) > 0 && strings.EqualFold(base.RawString(spec.Config.Raw, "security"), "reality") {
+			// REALITY 下客户端的 :authority 是 REALITY server name（同 VLESS），它已由握手对照 server_names 校验过。
+			if realitySpec, err := ParseRealityServerConfig(spec.Config.Raw); err == nil {
+				for name := range realitySpec.ServerNames {
+					hosts = append(hosts, name)
+				}
+			}
+		}
+		onConn := func(connCtx context.Context, conn net.Conn) {
+			a.mu.Lock()
+			if a.closed {
+				a.mu.Unlock()
+				_ = conn.Close()
+				return
+			}
+			a.active[conn] = struct{}{}
+			a.wg.Add(1)
+			a.mu.Unlock()
+			defer a.wg.Done()
+			defer a.removeActive(conn)
+			_ = a.handleConn(connCtx, conn, nil)
+		}
+		server, serveErr := serveNativeH2(listener, path, hosts, onConn)
 		if serveErr != nil {
 			_ = listener.Close()
 			if a.cancel != nil {
@@ -427,11 +486,18 @@ func (a *trojanAdapter) serveConn(ctx context.Context, conn net.Conn, realitySes
 	defer sess.close()
 	ip := remoteIP(conn.RemoteAddr())
 	if !a.online.enter(user, ip) {
-		return deviceLimitError("trojan")
+		return base.DeviceLimitError("trojan")
 	}
 	defer a.online.leave(user, ip)
 	if destination.Command == trojanCommandUDP {
 		return a.handleTrojanUDP(ctx, conn, user, destination, realitySession, ip)
+	}
+	protocol := "trojan"
+	if realitySession != nil {
+		protocol = "trojan-reality"
+	}
+	if isSingMuxDestination(destination.Host, destination.Port) {
+		return serveSingMux(ctx, conn, nil, user, sess, singMuxEnv{protocol: protocol, plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
 	}
 	sourceIP, _ := netip.ParseAddr(ip)
 	var sourcePort uint16
@@ -440,11 +506,7 @@ func (a *trojanAdapter) serveConn(ctx context.Context, conn net.Conn, realitySes
 			sourcePort = uint16(parsed)
 		}
 	}
-	protocol := "trojan"
-	if realitySession != nil {
-		protocol = "trojan-reality"
-	}
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: protocol, SourceIP: sourceIP, SourcePort: sourcePort}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: protocol, SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		return err
@@ -463,7 +525,7 @@ func readTrojanRequest(conn io.Reader, lookup func(string) (core.User, bool)) (c
 	}
 	user, ok := lookup(string(proof[:56]))
 	if !ok {
-		return core.User{}, destination, markConnError(connErrAuth, errTrojanUserRejected)
+		return core.User{}, destination, base.MarkAuthAttempt(errTrojanUserRejected, proof[:56])
 	}
 	if recorder, ok := conn.(*trojanPreAuthRecorder); ok {
 		recorder.authenticated()
@@ -664,4 +726,15 @@ func (a *trojanAdapter) removeActive(conn net.Conn) {
 func trojanPasswordProof(password string) string {
 	sum := sha256.Sum224([]byte(password))
 	return strings.ToLower(hex.EncodeToString(sum[:]))
+}
+
+func (a *trojanAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *trojanAdapter) usersBeforeStart() {}
+
+func (a *trojanAdapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *trojanAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
 }

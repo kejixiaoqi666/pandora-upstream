@@ -54,6 +54,13 @@ func marshalJuicityPacket(target juicityAddress, payload []byte) []byte {
 // startJuicityLoopback 起一个回显数据面的 Juicity 入站，返回已认证的 QUIC 客户端。
 func startJuicityLoopback(t *testing.T, userID string, id int64) (*juicityAdapter, *quic.Conn) {
 	t.Helper()
+	return startJuicityLoopbackUser(t, core.User{ID: id, UUID: userID})
+}
+
+// startJuicityLoopbackUser 同上，用户记录（含限速）由调用方给。
+func startJuicityLoopbackUser(t *testing.T, user core.User) (*juicityAdapter, *quic.Conn) {
+	t.Helper()
+	userID := user.UUID
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	probe, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -75,7 +82,7 @@ func startJuicityLoopback(t *testing.T, userID string, id int64) (*juicityAdapte
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = adapter.Close() })
-	if err := adapter.AddUsers([]core.User{{ID: id, UUID: userID}}); err != nil {
+	if err := adapter.AddUsers([]core.User{user}); err != nil {
 		t.Fatal(err)
 	}
 	client, err := quic.DialAddr(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), &tls.Config{

@@ -34,6 +34,11 @@ type Meta struct {
 	SourcePort uint16
 	Network    string // tcp / udp
 	Protocol   string // 探测出的应用层协议，可能为空
+	// UserID 是发起这条连接的账号（面板下发的整数用户号）；0 表示账号未知（回落、握手拨号、没有账号的入站）。
+	// 路由规则不读它，只供访问留证（access 包）在数据面入口记账用。
+	UserID int64
+	// ChainCode 是入口链式成员编号：账号用的是成员别名凭据时 > 0，只供 chain_code 匹配器选落地出站；0 表示普通账号。
+	ChainCode int
 }
 
 // Rule 是一条编译好的规则。
@@ -57,6 +62,7 @@ type Rule struct {
 	sourcePortRanges []portRange
 	networks         map[string]bool
 	protos           map[string]bool
+	chainCodes       map[int]bool // 入口链式成员编号（面板下发的 chain_code）
 
 	// empty 表示这条规则没有任何条件，无条件命中。
 	// 面板用它表达兜底出口。
@@ -216,6 +222,17 @@ func compileOne(raw RawRule) (Rule, error) {
 			for _, s := range list {
 				r.networks[strings.ToLower(s)] = true
 			}
+		case "chain_code", "chain_codes":
+			if r.chainCodes == nil {
+				r.chainCodes = make(map[int]bool, len(list))
+			}
+			for _, s := range list {
+				n, err := strconv.Atoi(s)
+				if err != nil || n <= 0 {
+					return r, fmt.Errorf("chain_code %q 必须是正整数", s)
+				}
+				r.chainCodes[n] = true
+			}
 		case "protocol", "protocols":
 			if r.protos == nil {
 				r.protos = make(map[string]bool, len(list))
@@ -300,6 +317,9 @@ func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
 		return false
 	}
 	if r.protos != nil && !r.protos[strings.ToLower(m.Protocol)] {
+		return false
+	}
+	if r.chainCodes != nil && !r.chainCodes[m.ChainCode] {
 		return false
 	}
 	if r.ports != nil || len(r.portRanges) > 0 {

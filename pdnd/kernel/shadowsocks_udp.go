@@ -3,6 +3,7 @@ package kernel
 import (
 	"crypto/cipher"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/netip"
 	"sync/atomic"
@@ -22,8 +23,8 @@ type ssUDPDropStats struct {
 }
 
 var (
-	errSSUDPTooShort = markConnError(connErrAuth, errors.New("shadowsocks UDP packet too short"))
-	errSSUDPAuth     = markConnError(connErrAuth, errors.New("shadowsocks UDP user authentication failed"))
+	errSSUDPTooShort = base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks UDP packet too short"))
+	errSSUDPAuth     = base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks UDP user authentication failed"))
 )
 
 // ssUDPMaxPacket 是读循环的收包缓冲（一个 UDP 包的上限）。

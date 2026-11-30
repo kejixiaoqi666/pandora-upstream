@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"hash/crc32"
 	"io"
 	"net"
@@ -74,7 +75,7 @@ func readVMessRequestWithCandidates(r *bufio.Reader, candidates []vmessUserCandi
 		break
 	}
 	if !found {
-		return core.User{}, out, nil, 0, markConnError(connErrAuth, fmt.Errorf("vmess auth id rejected"))
+		return core.User{}, out, nil, 0, base.MarkAuthAttempt(fmt.Errorf("vmess auth id rejected"), auth[:])
 	}
 	var lenCipher [18]byte
 	if _, err := io.ReadFull(r, lenCipher[:]); err != nil {

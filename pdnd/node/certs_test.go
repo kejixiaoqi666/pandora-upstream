@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ type fakeCerts struct {
 	certs      map[string]*tls.Certificate
 	status     map[string]core.CertStatus
 	wantCalls  [][]string
+	wantFull   [][]core.CertWant // 每次 Want 收到的完整需求（含验证方式）
 	purgeCount int
 	updates    chan string
 }
@@ -48,10 +50,25 @@ func (f *fakeCerts) Certificate(id string) (*tls.Certificate, bool) {
 	return c, ok
 }
 
-func (f *fakeCerts) Want(ids []string) {
+func (f *fakeCerts) Want(wants []core.CertWant) {
+	ids := make([]string, 0, len(wants))
+	for _, w := range wants {
+		ids = append(ids, w.Identifier)
+	}
 	f.mu.Lock()
-	f.wantCalls = append(f.wantCalls, append([]string(nil), ids...))
+	f.wantCalls = append(f.wantCalls, ids)
+	f.wantFull = append(f.wantFull, append([]core.CertWant(nil), wants...))
 	f.mu.Unlock()
+}
+
+// lastWantFull 返回最近一次 Want 收到的完整需求。
+func (f *fakeCerts) lastWantFull() []core.CertWant {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.wantFull) == 0 {
+		return nil
+	}
+	return f.wantFull[len(f.wantFull)-1]
 }
 
 func (f *fakeCerts) Status(id string) core.CertStatus {
@@ -179,6 +196,71 @@ func sortedCopy(in []string) []string {
 	out := append([]string(nil), in...)
 	sort.Strings(out)
 	return out
+}
+
+func dnsNodeConfig(t *testing.T, id, identifier, provider, token string) *nodev1.NodeConfig {
+	t.Helper()
+	return nodeConfig(t, id, "trojan", map[string]any{
+		"server_port":     443,
+		"cert_mode":       "acme",
+		"cert_identifier": identifier,
+		"cert_challenge":  "dns",
+		"dns_provider":    provider,
+		"dns_env":         map[string]any{"CLOUDFLARE_DNS_API_TOKEN": token},
+	})
+}
+
+// DNS-01 的托管商和凭据随配置文档交给证书管理；没选 dns 的节点仍是 HTTP-01。
+func TestCertWantCarriesDNSChallenge(t *testing.T) {
+	ts, fake := newCertTestServer(t)
+	ts.config(
+		dnsNodeConfig(t, "n1", "wild.example.com", "cloudflare", "tok-secret-1234"),
+		acmeNodeConfig(t, "n2", "web.example.com"),
+	)
+	byID := map[string]core.CertWant{}
+	for _, w := range fake.lastWantFull() {
+		byID[w.Identifier] = w
+	}
+	dns := byID["wild.example.com"].DNS
+	if dns == nil || dns.Provider != "cloudflare" || dns.Env["CLOUDFLARE_DNS_API_TOKEN"] != "tok-secret-1234" {
+		t.Fatalf("DNS 配置没传到证书管理: %+v", byID["wild.example.com"])
+	}
+	if web, ok := byID["web.example.com"]; !ok || web.DNS != nil {
+		t.Fatalf("没选 dns 的节点应走 HTTP-01: %+v", web)
+	}
+}
+
+// 换了托管商凭据的新配置在旧配置还在服务期间也要先登记新的验证方式；旧配置的需求只在新配置没覆盖该标识符时才保留。
+func TestCertWantDNSChangeUsesNewConfig(t *testing.T) {
+	ts, fake := newCertTestServer(t)
+	fake.setCert("wild.example.com", &tls.Certificate{})
+	ts.config(dnsNodeConfig(t, "n1", "wild.example.com", "cloudflare", "old-token-1111"))
+	ts.config(dnsNodeConfig(t, "n1", "wild.example.com", "cloudflare", "new-token-2222"))
+	var got *core.DNSChallenge
+	for _, w := range fake.lastWantFull() {
+		if w.Identifier == "wild.example.com" {
+			got = w.DNS
+		}
+	}
+	if got == nil || got.Env["CLOUDFLARE_DNS_API_TOKEN"] != "new-token-2222" {
+		t.Fatalf("应使用新配置的凭据: %+v", got)
+	}
+}
+
+// 心跳里的证书状态只带标识符、到期、原因码与详情，凭据值任何时候都不能出现在上报里。
+func TestHeartbeatNeverCarriesDNSSecret(t *testing.T) {
+	ts, fake := newCertTestServer(t)
+	nc := dnsNodeConfig(t, "n1", "wild.example.com", "cloudflare", "tok-secret-1234")
+	fake.setStatus("wild.example.com", core.CertStatus{ErrorCode: "dns_provider_failed", ErrorDetail: "401 from provider"})
+	ts.config(nc)
+	ts.sendHeartbeat()
+	hb := ts.link.lastHeartbeat()
+	if hb == nil {
+		t.Fatal("没有心跳")
+	}
+	if strings.Contains(hb.String(), "tok-secret-1234") {
+		t.Fatalf("心跳里出现了凭据: %s", hb.String())
+	}
 }
 
 func TestCertPendingDoesNotTouchKernel(t *testing.T) {

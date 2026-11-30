@@ -271,3 +271,30 @@ func (p *fakePanel) snapshot() State {
 	s.UpgradeReports = append([]string(nil), s.UpgradeReports...)
 	return s
 }
+
+// -nodes-file：多个节点整份下发，每个都报了已应用才算对齐；给定的用户凭据原样用。
+func TestMultiNodeConfig(t *testing.T) {
+	p, err := newFakePanel(options{serverName: "127.0.0.1", nodePort: 1, token: testToken, statePath: filepath.Join(t.TempDir(), "state.json"),
+		userUUID: "public-user-fixture", nodes: []nodeSpec{
+			{Type: "fraw", Config: []byte(`{"server_port":9443,"mode":"datachannel"}`)},
+			{Type: "hy3", Config: []byte(`{"server_port":9444}`)},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := p.serverConfig()
+	if len(cfg.GetNodes()) != 2 || cfg.GetNodes()[0].GetNodeType() != "fraw" || cfg.GetNodes()[1].GetNodeType() != "hy3" || p.userUUID != "public-user-fixture" {
+		t.Fatalf("下发不对：%v %q", cfg.GetNodes(), p.userUUID)
+	}
+	one := &nodev1.Hello{AppliedConfigs: []*nodev1.AppliedConfig{{NodeId: p.nodes[0].id, ContentSha256: p.nodes[0].sha}}}
+	if p.helloHasConfig(one) {
+		t.Fatal("只应用了一个节点不能算对齐")
+	}
+	one.AppliedConfigs = append(one.AppliedConfigs, &nodev1.AppliedConfig{NodeId: p.nodes[1].id, ContentSha256: p.nodes[1].sha})
+	if !p.helloHasConfig(one) {
+		t.Fatal("两个都应用了应算对齐")
+	}
+	if _, err := newFakePanel(options{serverName: "127.0.0.1", nodePort: 1, token: testToken, nodes: []nodeSpec{{Type: "fraw", Config: []byte("{")}}}); err == nil {
+		t.Fatal("坏 JSON 应被拒绝")
+	}
+}

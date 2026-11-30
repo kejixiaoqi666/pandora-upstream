@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"net/netip"
 	"sync"
 	"testing"
 
@@ -20,6 +21,30 @@ type testPlaneRecorder struct {
 	mu       sync.Mutex
 	dialed   []M.Socksaddr
 	listened []M.Socksaddr
+	// listenSources 是 ListenUDP 收到的 meta.SourceIP：访问留证按它记来源，
+	// 子流漏带时节点留下 src 为 invalid IP 的桶，面板整桶拒收。
+	listenSources []netip.Addr
+}
+
+func (r *testPlaneRecorder) recordListenSource(source netip.Addr) {
+	r.mu.Lock()
+	r.listenSources = append(r.listenSources, source)
+	r.mu.Unlock()
+}
+
+// assertListenSources 断言每次 ListenUDP 都带着外层连接的客户端地址。
+func assertListenSources(t *testing.T, r *testPlaneRecorder, want string) {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.listenSources) == 0 {
+		t.Fatal("ListenUDP 没被调用")
+	}
+	for _, got := range r.listenSources {
+		if got.Unmap().String() != want {
+			t.Fatalf("listen source=%v want %s (all=%v)", got, want, r.listenSources)
+		}
+	}
 }
 
 func (r *testPlaneRecorder) recordDial(destination M.Socksaddr) {

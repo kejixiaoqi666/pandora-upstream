@@ -25,14 +25,15 @@ func main() {
 	log.SetOutput(os.Stderr)
 	log.SetFlags(log.LstdFlags)
 
-	var tcpEcho, udpEcho, sinkAddr, tlsDest string
+	var tcpEcho, udpEcho, sinkAddr, tlsSinkAddr, tlsDest string
 	flag.StringVar(&tcpEcho, "tcp-echo", "", "TCP 回显监听地址 host:port")
 	flag.StringVar(&udpEcho, "udp-echo", "", "UDP 回显监听地址 host:port")
 	flag.StringVar(&sinkAddr, "sink", "", "吞吐 sink 监听地址 host:port")
+	flag.StringVar(&tlsSinkAddr, "tls-sink", "", "套 TLS 1.3 的吞吐 sink 监听地址 host:port（loadgen tput --inner-tls 用）")
 	flag.StringVar(&tlsDest, "tls-dest", "", "REALITY 诱饵 TLS 监听地址 host:port")
 	flag.Parse()
 
-	if tcpEcho == "" && udpEcho == "" && sinkAddr == "" && tlsDest == "" {
+	if tcpEcho == "" && udpEcho == "" && sinkAddr == "" && tlsSinkAddr == "" && tlsDest == "" {
 		log.Print("至少指定一个监听地址")
 		os.Exit(2)
 	}
@@ -75,6 +76,20 @@ func main() {
 			log.Fatalf("sink 监听失败: %v", err)
 		}
 		log.Printf("sink 监听 %s", ln.Addr())
+		go acceptLoop(ln, serveSink)
+		closers = append(closers, ln.Close)
+	}
+
+	if tlsSinkAddr != "" {
+		cert, err := generateTLSDestCert()
+		if err != nil {
+			log.Fatalf("tls-sink 证书生成失败: %v", err)
+		}
+		ln, err := tls.Listen("tcp", tlsSinkAddr, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13})
+		if err != nil {
+			log.Fatalf("tls-sink 监听失败: %v", err)
+		}
+		log.Printf("tls-sink 监听 %s", ln.Addr())
 		go acceptLoop(ln, serveSink)
 		closers = append(closers, ln.Close)
 	}

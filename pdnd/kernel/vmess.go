@@ -7,6 +7,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
+	"github.com/aegispanel/nodeagent/kernel/transport/mkcp"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"net/http"
@@ -46,13 +50,6 @@ const (
 
 var vmessKDFRoot = []byte("VMess AEAD KDF")
 
-var vmessAddressSerializer = M.NewSerializer(
-	M.AddressFamilyByte(0x01, M.AddressFamilyIPv4),
-	M.AddressFamilyByte(0x03, M.AddressFamilyIPv6),
-	M.AddressFamilyByte(0x02, M.AddressFamilyFqdn),
-	M.PortThenAddress(),
-)
-
 type vmessAdapter struct {
 	spec  InboundSpec
 	mu    sync.RWMutex
@@ -62,11 +59,12 @@ type vmessAdapter struct {
 	authCandidates atomic.Pointer[[]vmessUserCandidate]
 	sessions       userSessions
 	online         onlineDevices
+	muxUDP         udpSessionQuota // sing-mux 里 UDP 子流的每用户会话名额（singmux.go）
 	listener       net.Listener
 	packet         net.PacketConn
 	httpServer     *http.Server
 	h3Server       interface{ Close() error }
-	xhttpConfig    XHTTPConfig
+	xhttpConfig    xhttp.Config
 	tlsConfig      *tls.Config
 	plane          DataPlane
 	connErr        connErrorReporter
@@ -80,8 +78,8 @@ type vmessAdapter struct {
 	replayOnce     sync.Once
 	// headerTimeout 只给测试缩短读请求头的截止时间，零值为 10 秒。
 	headerTimeout time.Duration
-	xhttpBroker   *XHTTPPacketBroker
-	xhttpSessions map[string]*xhttpSession
+	xhttpBroker   *xhttp.PacketBroker
+	xhttpSessions map[string]*xhttp.SessionConn
 	wg            sync.WaitGroup
 }
 
@@ -96,7 +94,7 @@ type vmessUser struct {
 }
 
 func newVMessAdapter(spec InboundSpec) (Adapter, error) {
-	return &vmessAdapter{spec: spec, users: make(map[string]vmessUser), active: make(map[net.Conn]struct{}), xhttpSessions: make(map[string]*xhttpSession)}, nil
+	return &vmessAdapter{spec: spec, users: make(map[string]vmessUser), active: make(map[net.Conn]struct{}), xhttpSessions: make(map[string]*xhttp.SessionConn)}, nil
 }
 
 func (a *vmessAdapter) Protocol() string { return "vmess" }
@@ -109,8 +107,13 @@ func (a *vmessAdapter) Validate(spec InboundSpec) error {
 		return fmt.Errorf("vmess port is invalid")
 	}
 	network, _ := spec.Config.Raw["network"].(string)
-	if network != "" && !strings.EqualFold(network, "tcp") && !strings.EqualFold(network, "ws") && !strings.EqualFold(network, "httpupgrade") && !strings.EqualFold(network, "grpc") && !strings.EqualFold(network, "xhttp") && !strings.EqualFold(network, "xhttp-h3") && !isMKCPNetwork(network) {
-		return fmt.Errorf("native vmess currently accepts tcp/ws/httpupgrade/grpc/xhttp/xhttp-h3 only")
+	if network != "" && !strings.EqualFold(network, "tcp") && !strings.EqualFold(network, "ws") && !strings.EqualFold(network, "httpupgrade") && !strings.EqualFold(network, "grpc") && !httpstream.IsH2Network(network) && !strings.EqualFold(network, "xhttp") && !strings.EqualFold(network, "xhttp-h3") && !mkcp.IsNetwork(network) {
+		return fmt.Errorf("native vmess currently accepts tcp/ws/httpupgrade/grpc/h2/xhttp/xhttp-h3 only")
+	}
+	if httpstream.IsH2Network(network) {
+		if _, _, err := httpstream.ParseH2Transport(spec.Config.Raw); err != nil {
+			return err
+		}
 	}
 	if strings.EqualFold(network, "ws") || strings.EqualFold(network, "httpupgrade") {
 		if _, _, err := parseWebSocketTransport(spec.Config.Raw); err != nil {
@@ -118,7 +121,7 @@ func (a *vmessAdapter) Validate(spec InboundSpec) error {
 		}
 	}
 	if strings.EqualFold(network, "xhttp") || strings.EqualFold(network, "xhttp-h3") {
-		_, err := ParseXHTTPConfig(spec.Config.Raw)
+		_, err := xhttp.ParseConfig(spec.Config.Raw)
 		if err != nil {
 			return err
 		}
@@ -158,7 +161,7 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		a.active = make(map[net.Conn]struct{})
 	}
 	if a.xhttpSessions == nil {
-		a.xhttpSessions = make(map[string]*xhttpSession)
+		a.xhttpSessions = make(map[string]*xhttp.SessionConn)
 	}
 	var tlsErr error
 	a.tlsConfig, _, tlsErr = loadInboundTLSConfig(spec.Config.Raw, hooks.Certs)
@@ -174,10 +177,10 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 	}
 	var ln net.Listener
 	var err error
-	if isMKCPNetwork(network) {
+	if mkcp.IsNetwork(network) {
 		// mKCP 跑在 UDP 上，但对上层就是个 net.Listener——下面 TLS、
 		// 分片读写那些代码一行都不用改。
-		ln, err = ListenMKCP(net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)), spec.Config.Raw)
+		ln, err = mkcp.Listen(net.JoinHostPort(listen, strconv.Itoa(spec.Config.Port)), spec.Config.Raw)
 		if err != nil {
 			a.cancel()
 			a.mu.Unlock()
@@ -197,7 +200,7 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 	}
 	a.mu.Unlock()
 	if strings.EqualFold(network, "xhttp-h3") {
-		xhttpConfig, parseErr := ParseXHTTPConfig(spec.Config.Raw)
+		xhttpConfig, parseErr := xhttp.ParseConfig(spec.Config.Raw)
 		if parseErr != nil {
 			a.cancel()
 			return parseErr
@@ -215,8 +218,8 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		a.mu.Lock()
 		a.packet = packet
 		a.xhttpConfig = xhttpConfig
-		if xhttpUsesSessions(xhttpConfig.Mode) {
-			a.xhttpBroker, parseErr = newXHTTPSessionBroker(xhttpConfig)
+		if xhttp.UsesSessions(xhttpConfig.Mode) {
+			a.xhttpBroker, parseErr = xhttp.NewSessionBroker(xhttpConfig)
 			if parseErr != nil {
 				a.mu.Unlock()
 				_ = packet.Close()
@@ -225,11 +228,11 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			}
 		}
 		a.mu.Unlock()
-		handler := XHTTPServer{Config: xhttpConfig, Handler: func(ctx context.Context, session XHTTPSession) error {
-			if session.Kind != XHTTPRequestDuplex {
+		handler := xhttp.Server{Config: xhttpConfig, Handler: func(ctx context.Context, session xhttp.Session) error {
+			if session.Kind != xhttp.RequestDuplex {
 				return a.xhttpPacketHandler(ctx, session)
 			}
-			conn := newXHTTPDuplexConn(ctx, session.Body, session.Writer)
+			conn := xhttp.NewDuplexConn(ctx, session.Body, session.Writer)
 			defer conn.Close()
 			return a.handleConn(ctx, conn)
 		}}
@@ -245,7 +248,7 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		return nil
 	}
 	if strings.EqualFold(network, "xhttp") {
-		xhttpConfig, parseErr := ParseXHTTPConfig(spec.Config.Raw)
+		xhttpConfig, parseErr := xhttp.ParseConfig(spec.Config.Raw)
 		if parseErr != nil {
 			_ = ln.Close()
 			a.cancel()
@@ -259,8 +262,8 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		}
 		a.mu.Lock()
 		a.xhttpConfig = xhttpConfig
-		if xhttpUsesSessions(xhttpConfig.Mode) {
-			a.xhttpBroker, parseErr = newXHTTPSessionBroker(xhttpConfig)
+		if xhttp.UsesSessions(xhttpConfig.Mode) {
+			a.xhttpBroker, parseErr = xhttp.NewSessionBroker(xhttpConfig)
 			if parseErr != nil {
 				a.mu.Unlock()
 				_ = ln.Close()
@@ -269,15 +272,15 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			}
 		}
 		a.mu.Unlock()
-		handler := XHTTPServer{Config: xhttpConfig, Handler: func(ctx context.Context, session XHTTPSession) error {
-			if session.Kind != XHTTPRequestDuplex {
+		handler := xhttp.Server{Config: xhttpConfig, Handler: func(ctx context.Context, session xhttp.Session) error {
+			if session.Kind != xhttp.RequestDuplex {
 				return a.xhttpPacketHandler(ctx, session)
 			}
-			conn := newXHTTPDuplexConn(ctx, session.Body, session.Writer)
+			conn := xhttp.NewDuplexConn(ctx, session.Body, session.Writer)
 			defer conn.Close()
 			return a.handleConn(ctx, conn)
 		}}
-		server, serveErr := handler.Serve(ln)
+		server, serveErr := serveXHTTP(handler, ln)
 		if serveErr != nil {
 			_ = ln.Close()
 			a.cancel()
@@ -335,7 +338,7 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		return nil
 	}
 	if strings.EqualFold(network, "grpc") {
-		path, host, pathErr := parseGRPCPath(spec.Config.Raw)
+		path, host, pathErr := httpstream.ParseGRPCPath(spec.Config.Raw)
 		if pathErr != nil {
 			_ = ln.Close()
 			a.cancel()
@@ -370,6 +373,50 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			}
 		}
 		server, serveErr := serveNativeGRPC(ln, path, host, 16<<20, onConn)
+		if serveErr != nil {
+			_ = ln.Close()
+			a.cancel()
+			return serveErr
+		}
+		a.mu.Lock()
+		a.httpServer = server
+		a.mu.Unlock()
+		return nil
+	}
+	if httpstream.IsH2Network(network) {
+		path, hosts, pathErr := httpstream.ParseH2Transport(spec.Config.Raw)
+		if pathErr != nil {
+			_ = ln.Close()
+			a.cancel()
+			return pathErr
+		}
+		if a.tlsConfig != nil {
+			ln = tls.NewListener(ln, withInboundWebALPN(a.tlsConfig))
+			a.mu.Lock()
+			a.listener = ln
+			a.mu.Unlock()
+		}
+		onConn := func(connCtx context.Context, conn net.Conn) {
+			a.mu.Lock()
+			if a.closed {
+				a.mu.Unlock()
+				_ = conn.Close()
+				return
+			}
+			a.active[conn] = struct{}{}
+			a.wg.Add(1)
+			a.mu.Unlock()
+			defer a.wg.Done()
+			defer a.removeActive(conn)
+			if err := a.handleConn(connCtx, conn); err != nil {
+				a.mu.Lock()
+				if a.lastErr == nil {
+					a.lastErr = err
+				}
+				a.mu.Unlock()
+			}
+		}
+		server, serveErr := serveNativeH2(ln, path, hosts, onConn)
 		if serveErr != nil {
 			_ = ln.Close()
 			a.cancel()
@@ -463,7 +510,7 @@ func (a *vmessAdapter) serveConn(ctx context.Context, conn net.Conn) error {
 	}
 	// 重放检查放在清读截止时间之前：重放的请求头与认证失败一样读到对端关。
 	if !a.acceptAuthID(bodyState.authID) {
-		return drainAfterReport{markConnError(connErrAuth, fmt.Errorf("vmess replayed request"))}
+		return drainAfterReport{base.MarkReplay(fmt.Errorf("vmess replayed request"))}
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 	sess := a.sessions.open(user, epoch, conn)
@@ -473,7 +520,7 @@ func (a *vmessAdapter) serveConn(ctx context.Context, conn net.Conn) error {
 	defer sess.close()
 	ip := remoteIP(conn.RemoteAddr())
 	if !a.online.enter(user, ip) {
-		return deviceLimitError("vmess")
+		return base.DeviceLimitError("vmess")
 	}
 	defer a.online.leave(user, ip)
 	if bodyState.command == vmessUDP {
@@ -482,6 +529,13 @@ func (a *vmessAdapter) serveConn(ctx context.Context, conn net.Conn) error {
 	if bodyState.command == vmessMux {
 		return a.handleMux(ctx, conn, user, bodyState, security)
 	}
+	if isSingMuxDestination(destination.Host, destination.Port) {
+		if err := bodyState.writeResponse(conn); err != nil {
+			return err
+		}
+		stream := &core.SplitStream{R: body, W: bodyState.responseWriter(conn), C: conn}
+		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "vmess", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
+	}
 	sourceIP, _ := netip.ParseAddr(ip)
 	var sourcePort uint16
 	if _, p, e := net.SplitHostPort(conn.RemoteAddr().String()); e == nil {
@@ -489,7 +543,7 @@ func (a *vmessAdapter) serveConn(ctx context.Context, conn net.Conn) error {
 			sourcePort = uint16(n)
 		}
 	}
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "vmess", SourceIP: sourceIP, SourcePort: sourcePort}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "vmess", SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		return err
@@ -509,7 +563,7 @@ func (a *vmessAdapter) serveConn(ctx context.Context, conn net.Conn) error {
 func (a *vmessAdapter) handleUDP(ctx context.Context, conn net.Conn, user core.User, destination vmessDestination, body *vmessBodyReader, security byte) error {
 	ip := remoteIP(conn.RemoteAddr())
 	sourceIP, _ := netip.ParseAddr(ip)
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: "vmess", SourceIP: sourceIP}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: "vmess", SourceIP: sourceIP, UserID: user.ID}
 	upstream, err := a.plane.ListenUDP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		return err
@@ -578,7 +632,7 @@ func (a *vmessAdapter) Close() error {
 	for c := range a.active {
 		active = append(active, c)
 	}
-	packetSessions := make([]*xhttpSession, 0, len(a.xhttpSessions))
+	packetSessions := make([]*xhttp.SessionConn, 0, len(a.xhttpSessions))
 	for _, session := range a.xhttpSessions {
 		packetSessions = append(packetSessions, session)
 	}
@@ -599,9 +653,7 @@ func (a *vmessAdapter) Close() error {
 		_ = c.Close()
 	}
 	for _, session := range packetSessions {
-		session.cancel()
-		_ = session.duplex.Uplink.Close(net.ErrClosed)
-		_ = session.duplex.Downlink.Close(net.ErrClosed)
+		session.Abort()
 	}
 	a.wg.Wait()
 	return nil
@@ -624,4 +676,15 @@ func (a *vmessAdapter) acceptAuthID(id [16]byte) bool {
 		}
 	})
 	return a.replay.check(id[:], time.Now())
+}
+
+func (a *vmessAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *vmessAdapter) usersBeforeStart() {}
+
+func (a *vmessAdapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *vmessAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
 }

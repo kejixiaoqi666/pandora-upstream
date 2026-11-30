@@ -562,6 +562,10 @@ type Config struct {
 	MaxTimeDiff  time.Duration
 	ShortIds     map[[8]byte]bool
 
+	// OnClientHello 在服务端解出 ClientHello 之后、版本协商与任何判定之前被调用一次，参数是对端地址与
+	// 握手消息原文（不含记录头）。只用于观测：必须快、不阻塞、不得修改切片、不得 panic（调用时持有镜像锁）。
+	OnClientHello func(remote net.Addr, hello []byte)
+
 	// PublicKey and ShortId enable the Pandora-native REALITY client mode.
 	// PublicKey is the server's X25519 public key and ShortId is the optional
 	// eight-byte client identifier. They are intentionally client-only fields;
@@ -991,6 +995,7 @@ func (c *Config) Clone() *Config {
 		MaxClientVer:                        c.MaxClientVer,
 		MaxTimeDiff:                         c.MaxTimeDiff,
 		ShortIds:                            c.ShortIds,
+		OnClientHello:                       c.OnClientHello,
 		PublicKey:                           bytes.Clone(c.PublicKey),
 		ShortId:                             bytes.Clone(c.ShortId),
 		ClientVersion:                       bytes.Clone(c.ClientVersion),

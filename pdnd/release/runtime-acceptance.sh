@@ -164,10 +164,10 @@ mode=grpc
 dir="${STAGE}/grpc"
 rm -rf "${dir}"
 mkdir -p "${dir}"
-read -r panel_port node_port < <(python3 - <<'PY'
+read -r panel_port node_port channel_port dead_port < <(python3 - <<'PY'
 import socket
 ports=[]
-for _ in range(2):
+for _ in range(4):
     s=socket.socket(); s.bind(('127.0.0.1', 0))
     ports.append(s.getsockname()[1]); s.close()
 print(*ports)
@@ -175,14 +175,15 @@ PY
 )
 (umask 077 && python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "${dir}/token")
 
-"${PANEL_BIN}" -listen "127.0.0.1:${panel_port}" -node-port "${node_port}" -state "${dir}/state.json" \
+"${PANEL_BIN}" -listen "127.0.0.1:${panel_port}" -channel-listen "127.0.0.1:${channel_port}" -node-port "${node_port}" -state "${dir}/state.json" \
   -token-file "${dir}/token" -ca-fingerprint-out "${dir}/ca.sha256" >"${dir}/panel.log" 2>&1 &
 panel_pid=$!
 for _ in $(seq 1 100); do
-  if port_open "${panel_port}" && [[ -f "${dir}/state.json" && -s "${dir}/ca.sha256" ]]; then break; fi
+  if port_open "${panel_port}" && port_open "${channel_port}" && [[ -f "${dir}/state.json" && -s "${dir}/ca.sha256" ]]; then break; fi
   sleep .05
 done
 port_open "${panel_port}" || { echo "${mode}: mock panel did not come up" >&2; cat "${dir}/panel.log" >&2; exit 1; }
+port_open "${channel_port}" || { echo "${mode}: mock panel channel listener did not come up" >&2; cat "${dir}/panel.log" >&2; exit 1; }
 
 # 指纹不对：握手就该失败，令牌不发出去，面板一次接入都没看到。
 zero_fp="sha256:$(printf '0%.0s' $(seq 1 64))"
@@ -217,6 +218,23 @@ second="s['hellos_with_applied_config'] > b['hellos_with_applied_config']"
 second+=" and s['heartbeats_with_metrics'] > b['heartbeats_with_metrics'] and s['bad_client_certs'] == 0"
 run_once "${mode}" 1 "${dir}" "${node_port}" "${first}"
 run_once "${mode}" 2 "${dir}" "${node_port}" "${second}"
+
+# 9443 被封（gRPC 地址指向没人听的端口）：节点必须经 WebSocket 接上，再换 HTTPS 长轮询也一样。
+# 换通道前退避累计约 3 秒（1s + 2s），所以给面板观察留的 15 秒够用。
+for channel in ws https; do
+  mode="channel-${channel}"
+  cat > "${dir}/config.json" <<JSON
+{"log_level":"info","cache_dir":"${dir}/cache","panel":{"address":"127.0.0.1:${dead_port}","channels":"${channel}=127.0.0.1:${channel_port}","identity_dir":"${dir}/identity"}}
+JSON
+  name="${channel}"; [[ "${channel}" == ws ]] && name=websocket
+  via="s['transports'].get('${name}', 0) > b['transports'].get('${name}', 0) and s['transports'].get('grpc', 0) == b['transports'].get('grpc', 0)"
+  via+=" and s['heartbeats_with_metrics'] > b['heartbeats_with_metrics'] and s['bad_client_certs'] == 0 and s['missing_request_ids'] == 0"
+  run_once "${mode}" 1 "${dir}" "${node_port}" "${via}"
+done
+mode=grpc
+cat > "${dir}/config.json" <<JSON
+{"log_level":"info","cache_dir":"${dir}/cache","panel":{"address":"127.0.0.1:${panel_port}","identity_dir":"${dir}/identity"}}
+JSON
 observed="$(cat "${dir}/state.json")"
 kill -TERM "${panel_pid}" 2>/dev/null || true
 wait "${panel_pid}" 2>/dev/null || true
@@ -224,5 +242,5 @@ panel_pid=""
 # 面板停了再冷启动一次：入站必须靠落盘缓存照常起来。
 run_offline "${mode}" "${dir}" "${node_port}"
 
-printf '{"mode_passed":"grpc","enroll":"ok","cold_starts":2,"offline_cold_starts":1,"panel_observed":%s}\n' "${observed}"
-printf '{"status":"ok","modes":["grpc"],"cold_starts":2,"offline_cold_starts":1,"sigterm":"clean","port_released":true}\n'
+printf '{"mode_passed":"grpc","enroll":"ok","cold_starts":2,"channel_failover":["websocket","https"],"offline_cold_starts":1,"panel_observed":%s}\n' "${observed}"
+printf '{"status":"ok","modes":["grpc","websocket","https"],"cold_starts":2,"offline_cold_starts":1,"sigterm":"clean","port_released":true}\n'

@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"log/slog"
 	"net"
 	"strings"
@@ -83,13 +84,13 @@ func TestConnErrorLogSinkRateLimitsPerKeyAndSummarizes(t *testing.T) {
 		sink.Report(ConnError{Tag: "edge-a", Protocol: "vless", Stage: StageSession, Remote: remote, Err: errors.New("vless version 无效")})
 	}
 	// 同一入站另一个分类有自己的配额，不被扫描器刷爆的 protocol 桶挤掉。
-	sink.Report(ConnError{Tag: "edge-a", Protocol: "vless", Stage: StageSession, Remote: remote, Err: markConnError(connErrAuth, errors.New("vless 用户未授权"))})
+	sink.Report(ConnError{Tag: "edge-a", Protocol: "vless", Stage: StageSession, Remote: remote, Err: base.MarkConnError(base.ConnErrAuth, errors.New("vless 用户未授权"))})
 
 	events := h.byMessage("入站连接失败")
 	if len(events) != 3 {
 		t.Fatalf("窗口内应逐条记 2+1 条，实际 %d: %+v", len(events), events)
 	}
-	if events[2].attrs["category"] != connErrAuth || events[0].attrs["category"] != connErrProtocol {
+	if events[2].attrs["category"] != base.ConnErrAuth || events[0].attrs["category"] != base.ConnErrProtocol {
 		t.Fatalf("分类字段不对: %+v", events)
 	}
 	if events[0].attrs["remote"] != "192.0.2.0/24" || strings.Contains(events[0].attrs["remote"], "192.0.2.10") {
@@ -98,7 +99,7 @@ func TestConnErrorLogSinkRateLimitsPerKeyAndSummarizes(t *testing.T) {
 
 	sink.flush() // 窗口到点
 	summary := h.byMessage("入站连接失败已限流")
-	if len(summary) != 1 || summary[0].attrs["suppressed"] != "8" || summary[0].attrs["category"] != connErrProtocol {
+	if len(summary) != 1 || summary[0].attrs["suppressed"] != "8" || summary[0].attrs["category"] != base.ConnErrProtocol {
 		t.Fatalf("摘要应只有 protocol 桶、抑制 8 条: %+v", summary)
 	}
 
@@ -118,7 +119,7 @@ func TestConnErrorLogSinkCloseFlushesAndStops(t *testing.T) {
 	}
 	sink.Close()
 	summary := h.byMessage("入站连接失败已限流")
-	if len(summary) != 1 || summary[0].attrs["suppressed"] != "3" || summary[0].attrs["category"] != connErrTLS {
+	if len(summary) != 1 || summary[0].attrs["suppressed"] != "3" || summary[0].attrs["category"] != base.ConnErrTLS {
 		t.Fatalf("Close 应补打最后一轮摘要: %+v", summary)
 	}
 	sink.Report(ConnError{Tag: "edge-b", Protocol: "trojan", Stage: StageTLSHandshake, Err: errors.New("late")})
@@ -225,7 +226,7 @@ func TestNativeCoreLogsInboundConnErrors(t *testing.T) {
 	sendRaw(t, port, append([]byte{vlessVersion}, unknown[:]...))
 
 	got := waitForLogs(t, h, "入站连接失败", 1)[0]
-	want := map[string]string{"inbound": "edge-vless", "protocol": "vless", "stage": StageSession, "category": connErrAuth, "remote": "127.0.0.0/24"}
+	want := map[string]string{"inbound": "edge-vless", "protocol": "vless", "stage": StageSession, "category": base.ConnErrAuth, "remote": "127.0.0.0/24"}
 	for key, value := range want {
 		if got.attrs[key] != value {
 			t.Fatalf("字段 %s = %q, want %q（全部: %+v）", key, got.attrs[key], value, got.attrs)

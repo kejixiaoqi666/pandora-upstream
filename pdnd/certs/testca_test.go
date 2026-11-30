@@ -22,6 +22,8 @@ import (
 	"github.com/letsencrypt/pebble/v2/va"
 	"github.com/letsencrypt/pebble/v2/wfe"
 	"github.com/miekg/dns"
+
+	"github.com/aegispanel/nodeagent/core"
 )
 
 // testCA 是进程内的 pebble，外面包一层记账与注错。
@@ -226,16 +228,17 @@ func (c *fakeClock) Add(d time.Duration) {
 	c.mu.Unlock()
 }
 
-// fakeDNS 是进程内权威 DNS，只答 A 记录；pebble VA 经 TCP 查询。
+// fakeDNS 是进程内权威 DNS，答 A 与 TXT 记录；pebble VA 经 TCP 查询。TXT 给 DNS-01 验证用。
 type fakeDNS struct {
 	mu      sync.Mutex
-	a       map[string]string // fqdn（小写、无末尾点）→ IPv4 文本
+	a       map[string]string   // fqdn（小写、无末尾点）→ IPv4 文本
+	txt     map[string][]string // fqdn（小写、无末尾点）→ TXT 值
 	address string
 }
 
 func startFakeDNS(t *testing.T) *fakeDNS {
 	t.Helper()
-	f := &fakeDNS{a: map[string]string{}}
+	f := &fakeDNS{a: map[string]string{}, txt: map[string][]string{}}
 	var (
 		pc  net.PacketConn
 		ln  net.Listener
@@ -271,6 +274,27 @@ func (f *fakeDNS) setA(name, ip string) {
 
 func (f *fakeDNS) addr() string { return f.address }
 
+// addTXT 加一条 TXT 记录；removeTXT 删掉（DNS-01 验证完 CleanUp 时调）。
+func (f *fakeDNS) addTXT(name, value string) {
+	f.mu.Lock()
+	name = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
+	f.txt[name] = append(f.txt[name], value)
+	f.mu.Unlock()
+}
+
+func (f *fakeDNS) removeTXT(name, value string) {
+	f.mu.Lock()
+	name = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
+	var kept []string
+	for _, v := range f.txt[name] {
+		if v != value {
+			kept = append(kept, v)
+		}
+	}
+	f.txt[name] = kept
+	f.mu.Unlock()
+}
+
 func (f *fakeDNS) ServeDNS(w dns.ResponseWriter, req *dns.Msg) {
 	m := new(dns.Msg)
 	m.SetReply(req)
@@ -282,6 +306,14 @@ func (f *fakeDNS) ServeDNS(w dns.ResponseWriter, req *dns.Msg) {
 	q := req.Question[0]
 	name := strings.TrimSuffix(strings.ToLower(q.Name), ".")
 	f.mu.Lock()
+	if q.Qtype == dns.TypeTXT {
+		for _, value := range f.txt[name] {
+			m.Answer = append(m.Answer, &dns.TXT{
+				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 1},
+				Txt: []string{value},
+			})
+		}
+	}
 	if q.Qtype == dns.TypeA {
 		if ipStr, ok := f.a[name]; ok {
 			if ip := net.ParseIP(ipStr); ip != nil && ip.To4() != nil {
@@ -300,4 +332,13 @@ func useIdentityJitter(t *testing.T) {
 	old := jitter
 	jitter = func(d time.Duration) time.Duration { return d }
 	t.Cleanup(func() { jitter = old })
+}
+
+// wantIDs 把标识符列表变成走 HTTP-01 的证书需求（老用例都是这种）。
+func wantIDs(ids ...string) []core.CertWant {
+	out := make([]core.CertWant, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, core.CertWant{Identifier: id})
+	}
+	return out
 }

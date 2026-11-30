@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"log/slog"
 	"sort"
 	"sync"
@@ -54,7 +55,7 @@ func newConnErrorLogSink(log *slog.Logger, burst int, window time.Duration) *con
 
 // Report 是 AdapterHooks.OnConnError 的实现，并发安全，不阻塞在锁以外的任何东西上。
 func (s *connErrorLogSink) Report(ev ConnError) {
-	category := classifyConnError(ev.Err)
+	category := base.ClassifyConnError(ev.Err)
 	key := connErrorKey{tag: ev.Tag, protocol: ev.Protocol, stage: ev.Stage, category: category}
 	s.mu.Lock()
 	if s.closed {
@@ -81,9 +82,9 @@ func (s *connErrorLogSink) Report(ev ConnError) {
 	// 地址与域名，remote 只留网段。见 connerror.go。
 	attrs := []any{
 		"inbound", ev.Tag, "protocol", ev.Protocol, "stage", ev.Stage,
-		"category", category, "reason", sanitizeConnErrorReason(ev.Err),
+		"category", category, "reason", base.SanitizeConnErrorReason(ev.Err),
 	}
-	if remote := maskRemoteAddr(ev.Remote); remote != "" {
+	if remote := base.MaskRemoteAddr(ev.Remote); remote != "" {
 		attrs = append(attrs, "remote", remote)
 	}
 	s.log.Info("入站连接失败", attrs...)

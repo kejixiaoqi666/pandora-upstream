@@ -4,41 +4,13 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 )
-
-func TestRequestHostMatchesIgnoresPortButNotHostname(t *testing.T) {
-	cases := []struct {
-		request, want string
-		ok            bool
-	}{
-		{"node.example.com", "node.example.com", true},
-		{"node.example.com:8443", "node.example.com", true},
-		{"NODE.example.com:443", "node.example.com", true},
-		{" node.example.com:80 ", "node.example.com", true},
-		{"[2001:db8::1]:8443", "2001:db8::1", true},
-		{"[2001:db8::1]", "2001:db8::1", true},
-		{"[2001:db8::1]:8443", "[2001:db8::1]", true},
-		{"198.51.100.7:10080", "198.51.100.7", true},
-		// 没配 host：不检查
-		{"anything.example:1", "", true},
-		{"", "", true},
-		// 配了 host：主机名不同一律拒，端口去掉也救不回来
-		{"cdn.example.com:443", "node.example.com", false},
-		{"node.example.com.evil.example:443", "node.example.com", false},
-		{"", "node.example.com", false},
-		{"[2001:db8::2]:443", "2001:db8::1", false},
-	}
-	for _, c := range cases {
-		if got := requestHostMatches(c.request, c.want); got != c.ok {
-			t.Errorf("requestHostMatches(%q, %q) = %v, want %v", c.request, c.want, got, c.ok)
-		}
-	}
-}
 
 func TestHTTPUpgradeAcceptsHostWithPort(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "http://node.example.com:8443/up", nil)
@@ -55,8 +27,8 @@ func TestHTTPUpgradeAcceptsHostWithPort(t *testing.T) {
 }
 
 func TestXHTTPServerAcceptsHostWithPort(t *testing.T) {
-	server := XHTTPServer{Config: XHTTPConfig{Host: "node.example.com", UplinkHTTPMethod: http.MethodPost},
-		Handler: func(context.Context, XHTTPSession) error { return nil }}
+	server := xhttp.Server{Config: xhttp.Config{Host: "node.example.com", UplinkHTTPMethod: http.MethodPost},
+		Handler: func(context.Context, xhttp.Session) error { return nil }}
 	for _, c := range []struct {
 		host     string
 		rejected bool

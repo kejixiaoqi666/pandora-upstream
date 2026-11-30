@@ -42,6 +42,10 @@ func runInit(args []string) int {
 	protocols := fs.String("protocols", "all", "协议子集或 all")
 	realityDest := fs.String("reality-dest", "", "REALITY dest（必填）")
 	nodeCertDir := fs.String("node-cert-dir", "", "节点读证书目录")
+	hy2HopPorts := fs.Int("hy2-hop-ports", 0, "hy2 跳跃端口数（0 不开）")
+	hy2Obfs := fs.Int("hy2-obfs", 0, "hy2 混淆：0 不开，1 salamander，2 HY3 obfs2")
+	hy3FEC := fs.Int("hy3-fec", 0, "HY3 fec 组大小（0 不开）")
+	hy3Client := fs.Int("hy3-client", 0, "1 = hy2 客户端用 HY3 参考客户端（对照组）")
 	if fs.Parse(args) != nil {
 		return 2
 	}
@@ -57,6 +61,7 @@ func runInit(args []string) int {
 	prof, err := profile.Init(profile.InitOptions{
 		Dir: *out, Seed: *seed, Users: *users, DeltaSize: *deltaSize, PortBase: *portBase,
 		Protocols: protos, RealityDest: *realityDest, NodeCertDir: *nodeCertDir,
+		Hy2HopPorts: *hy2HopPorts, Hy2Obfs: *hy2Obfs, Hy3FEC: *hy3FEC, Hy3Client: *hy3Client == 1,
 	})
 	if err != nil {
 		log.Print(err)

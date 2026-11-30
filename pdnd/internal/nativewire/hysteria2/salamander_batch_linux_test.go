@@ -41,7 +41,7 @@ func segmentOOB(size uint16) []byte {
 func TestBatchSalamanderGSOWriteDecodesPerPacket(t *testing.T) {
 	a, b := udpPair(t)
 	password := []byte("obfs-secret")
-	sender := newServerSalamanderConn(a, password).(*batchSalamanderConn)
+	sender := newServerSalamanderConn(a, password).(*batchObfsConn)
 	receiver := NewSalamanderConn(b, password)
 	segments := [][]byte{bytes.Repeat([]byte{1}, 1200), bytes.Repeat([]byte{2}, 1200), bytes.Repeat([]byte{3}, 1200), bytes.Repeat([]byte{4}, 333)}
 	joined := bytes.Join(segments, nil)
@@ -71,7 +71,7 @@ func TestBatchSalamanderGSOWriteDecodesPerPacket(t *testing.T) {
 func TestBatchSalamanderReadBatchDecodes(t *testing.T) {
 	a, b := udpPair(t)
 	password := []byte("obfs-secret")
-	receiver := newServerSalamanderConn(a, password).(*batchSalamanderConn)
+	receiver := newServerSalamanderConn(a, password).(*batchObfsConn)
 	sender := NewSalamanderConn(b, password)
 	var want [][]byte
 	for i := 0; i < 5; i++ {

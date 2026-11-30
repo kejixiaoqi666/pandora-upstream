@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/time/rate"
 )
@@ -27,9 +28,20 @@ import (
 // 拿到 User 的那一刻套上去。
 
 // SpeedLimiters 保存每个用户的令牌桶。零值可用。
+//
+// 默认每个适配器（每个入站）一份，只在本入站内共用。同一面板的多个入站要共用时，
+// 由 NativeCore 对每个适配器调 Share 指向同一个实例：用户同时连同节点的两个入站，
+// 也只有一个桶，限速不会按入站数翻倍。
+//
+// 节点级限速（nodeCap，kbps，0 = 不限）是该入站上每个用户的速度上限，最高：
+// 用户生效速度 = min(用户值, nodeCap)，用户本身不限速就取 nodeCap。桶按（用户, 生效速度）分，
+// 同速的入站共用一个桶，节点上限不同的入站各算各的。
 type SpeedLimiters struct {
-	mu sync.Mutex
-	m  map[int64]*speedLimiterEntry
+	mu     sync.RWMutex
+	m      map[int64][]*speedLimiterEntry
+	shared atomic.Pointer[SpeedLimiters]
+	// nodeCap 是本入站的节点级限速（kbps），0 = 不限。
+	nodeCap atomic.Int64
 }
 
 type speedLimiterEntry struct {
@@ -37,34 +49,102 @@ type speedLimiterEntry struct {
 	kbps    int
 }
 
+// maxLimiterEntriesPerUser 是同一用户同时保留的不同速度的桶数上限（用户值、各节点上限的组合），
+// 超过时丢最旧的；丢掉的桶已被在途连接持有，不受影响。
+const maxLimiterEntriesPerUser = 8
+
+// Share 让本实例改用 p 保存令牌桶（p 为 nil 或就是自己时不共用），并设本入站的节点级限速
+// nodeCapKbps（0 = 不限）。须在入站开始服务之前调用；p 本身不能再指向别处。
+func (s *SpeedLimiters) Share(p *SpeedLimiters, nodeCapKbps int) {
+	if nodeCapKbps < 0 {
+		nodeCapKbps = 0
+	}
+	s.nodeCap.Store(int64(nodeCapKbps))
+	if p == nil || p == s {
+		return
+	}
+	s.shared.Store(p)
+}
+
+// effectiveKbps 套上节点级限速：节点上限最高，用户不限速（<=0）时取节点上限。
+func (s *SpeedLimiters) effectiveKbps(userKbps int) int {
+	nodeCap := int(s.nodeCap.Load())
+	if nodeCap > 0 && (userKbps <= 0 || userKbps > nodeCap) {
+		return nodeCap
+	}
+	return userKbps
+}
+
 // For 返回该用户的限速器；未限速时返回 nil。
 //
 // 限速值变了就重建桶：面板随时可能改套餐，改完之后还按老速率跑就是错的。
 func (s *SpeedLimiters) For(user User) *rate.Limiter {
+	user.SpeedLimit = s.effectiveKbps(user.SpeedLimit)
+	if p := s.shared.Load(); p != nil {
+		return p.forEffective(user)
+	}
+	return s.forEffective(user)
+}
+
+// forEffective 取已套过节点上限的用户（SpeedLimit 即生效速度）的桶。
+func (s *SpeedLimiters) forEffective(user User) *rate.Limiter {
 	if user.SpeedLimit <= 0 {
 		// 曾经限过速、现在改成不限，得把桶丢掉，否则永远按老值限。
-		s.Remove(user.ID)
+		// 绝大多数连接是没限速的用户，先用读锁确认有没有旧桶，没有就不必写锁。
+		s.mu.RLock()
+		had := len(s.m[user.ID]) > 0
+		s.mu.RUnlock()
+		if had {
+			s.removeLocal(user.ID)
+		}
 		return nil
+	}
+	s.mu.RLock()
+	l := findLimiter(s.m[user.ID], user.SpeedLimit)
+	s.mu.RUnlock()
+	if l != nil {
+		return l
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.m == nil {
-		s.m = make(map[int64]*speedLimiterEntry)
+		s.m = make(map[int64][]*speedLimiterEntry)
 	}
-	if entry, ok := s.m[user.ID]; ok && entry.kbps == user.SpeedLimit {
-		return entry.limiter
+	entries := s.m[user.ID]
+	if l := findLimiter(entries, user.SpeedLimit); l != nil {
+		return l
+	}
+	if len(entries) >= maxLimiterEntriesPerUser {
+		entries = entries[1:]
 	}
 	entry := &speedLimiterEntry{
 		limiter: rate.NewLimiter(rate.Limit(SpeedLimitBytesPerSecond(user.SpeedLimit)),
 			SpeedLimitBurst(user.SpeedLimit)),
 		kbps: user.SpeedLimit,
 	}
-	s.m[user.ID] = entry
+	s.m[user.ID] = append(entries, entry)
 	return entry.limiter
+}
+
+func findLimiter(entries []*speedLimiterEntry, kbps int) *rate.Limiter {
+	for _, e := range entries {
+		if e.kbps == kbps {
+			return e.limiter
+		}
+	}
+	return nil
 }
 
 // Remove 清掉某个用户的桶。用户被删掉时要调，否则 map 只增不减。
 func (s *SpeedLimiters) Remove(id int64) {
+	if p := s.shared.Load(); p != nil {
+		p.removeLocal(id)
+		return
+	}
+	s.removeLocal(id)
+}
+
+func (s *SpeedLimiters) removeLocal(id int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.m != nil {

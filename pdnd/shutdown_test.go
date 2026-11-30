@@ -40,6 +40,7 @@ func (c *drainingCore) AddUsers(string, []core.User) error            { return n
 func (c *drainingCore) UpsertUsers(string, []core.User) error         { return nil }
 func (c *drainingCore) DelUsers(string, []string) error               { return nil }
 func (c *drainingCore) InboundReady(string) error                     { return nil }
+func (c *drainingCore) SetRouting(string, *core.Routing) error        { return nil }
 func (c *drainingCore) SetInboundOwner(string, string, string)        {}
 func (c *drainingCore) OnlineIPs(string) map[int64][]string           { return nil }
 func (c *drainingCore) GetTraffic(string) ([]core.UserTraffic, error) { return nil, nil }
@@ -86,7 +87,7 @@ func TestShutdownClosesKernelBeforeFinalReport(t *testing.T) {
 	link.events <- panel.Event{Kind: panel.EventWelcome, Welcome: &nodev1.Welcome{}}
 	done := make(chan struct{})
 	close(done)
-	shutdown(slog.New(slog.DiscardHandler), kernel, srv, done)
+	shutdownTenants(slog.New(slog.DiscardHandler), kernel, []shutdownTarget{{name: primaryPanelName, srv: srv, loopDone: done}})
 
 	if len(kernel.events) != 2 || kernel.events[0] != "close-and-drain" || kernel.events[1] != "push" {
 		t.Fatalf("关停顺序 = %v，期望先关内核交流量、再上报", kernel.events)

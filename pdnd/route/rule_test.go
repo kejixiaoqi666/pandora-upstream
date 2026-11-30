@@ -295,3 +295,24 @@ func TestRegex(t *testing.T) {
 func Compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP) (*Engine, []string, error) {
 	return compile(rules, outbounds, final, geo, false)
 }
+
+// chain_code 匹配器：只命中带这个入口链式成员编号的连接；编号必须是正整数。
+func TestChainCodeMatcher(t *testing.T) {
+	e, err := CompileStrict([]RawRule{
+		{OutboundTag: "a", Matcher: map[string]any{"chain_code": float64(1)}},
+		{OutboundTag: "b", Matcher: map[string]any{"chain_codes": []any{float64(2), float64(3)}}},
+	}, map[string]bool{"a": true, "b": true, "direct": true}, "direct", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for code, want := range map[int]string{0: "direct", 1: "a", 2: "b", 3: "b", 4: "direct"} {
+		if got := e.Match(Meta{Network: "tcp", ChainCode: code}); got != want {
+			t.Errorf("编号 %d 选 %q，期望 %q", code, got, want)
+		}
+	}
+	for _, bad := range []any{float64(0), float64(-1), "x"} {
+		if _, err := CompileStrict([]RawRule{{OutboundTag: "a", Matcher: map[string]any{"chain_code": bad}}}, map[string]bool{"a": true}, "a", nil); err == nil {
+			t.Errorf("chain_code=%v 应被拒绝", bad)
+		}
+	}
+}

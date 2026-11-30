@@ -112,6 +112,7 @@ func (s *Server) sendHeartbeat() {
 			continue
 		}
 		rt := n.runtime(s.clock())
+		rt.RealityTarget = s.realityStatus(n)
 		if rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING {
 			n.log.Warn("节点降级运行", "状态", rt.Status.String(), "原因", rt.Reason, "err", n.lastApplyErr)
 		}

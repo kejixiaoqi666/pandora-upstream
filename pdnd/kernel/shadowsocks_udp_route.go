@@ -2,7 +2,9 @@ package kernel
 
 // SS UDP 会话按首包目标选出站、建上游；之后发往别的目标的包，在目标变化时按该目标
 // 再查一次路由，出站 tag 与会话的上游不一致（含 block）就丢这个包，不改会话的上游。
-// 同一目标连续发包只查第一次（routedDest 缓存最近一个通过检查的目标）。
+// 同一目标连续发包只查第一次（routedDest 缓存最近一个通过检查的目标）。查询用底座的
+// selectUDPRoute（udp_route_guard.go）；会话会被读循环与慢路径 worker 同时用，所以自带锁，
+// 不用 hy2 / TUIC 那份单 goroutine 的 udpRouteGuard。
 
 import (
 	"net/netip"
@@ -11,20 +13,6 @@ import (
 
 	"github.com/aegispanel/nodeagent/route"
 )
-
-// udpRouteSelector 是能报出 route.Meta 会走哪个出站的数据面（NativeCore 的 routedDataPlane 与测试替身实现它）；
-// 路由还没就绪时 ok 为 false。
-type udpRouteSelector interface {
-	SelectRoute(route.Meta) (tag string, ok bool)
-}
-
-// selectUDPRoute 报告 meta 会走哪个出站 tag；数据面不支持查询（或路由还没就绪）时 ok 为 false。
-func selectUDPRoute(plane DataPlane, meta route.Meta) (tag string, ok bool) {
-	if p, isSelector := plane.(udpRouteSelector); isSelector {
-		return p.SelectRoute(meta)
-	}
-	return "", false
-}
 
 // ssUDPTarget 把解出的目标转成 Socksaddr：IP 目标直接用 IP（不经字符串、不分配），域名目标用 Domain。
 // UDP 路径解目标用 parseSSAddr，IP 目标不带 Host，一律经它取目标。

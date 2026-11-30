@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"strconv"
 	"strings"
@@ -64,7 +65,7 @@ func (a *shadowTLSAdapter) Validate(spec InboundSpec) error {
 	if version != 3 {
 		return fmt.Errorf("native shadowtls supports version 3 only")
 	}
-	if strings.TrimSpace(rawString(spec.Config.Raw, "password")) == "" {
+	if strings.TrimSpace(base.RawString(spec.Config.Raw, "password")) == "" {
 		return fmt.Errorf("shadowtls outer password is required")
 	}
 	server := shadowTLSServer(spec.Config.Raw)
@@ -102,7 +103,7 @@ func (a *shadowTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks
 	a.inner.ctx = a.ctx
 	service, err := nativeShadowTLS.NewService(nativeShadowTLS.ServiceConfig{
 		Version:     3,
-		Users:       []nativeShadowTLS.User{{Name: "pandora", Password: rawString(spec.Config.Raw, "password")}},
+		Users:       []nativeShadowTLS.User{{Name: "pandora", Password: base.RawString(spec.Config.Raw, "password")}},
 		Handshake:   nativeShadowTLS.HandshakeConfig{Server: shadowTLSServer(spec.Config.Raw), Dialer: shadowTLSDialer{adapter: a}},
 		StrictMode:  shadowRawBool(spec.Config.Raw, "strict", false),
 		WildcardSNI: shadowTLSWildcardSNI(spec.Config.Raw),
@@ -181,7 +182,7 @@ func (d shadowTLSDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketC
 // 地方：客户端 SNI 是 localhost，服务端就去连了本机 443 上真实跑着的
 // 站点，握手回来的是那个站点的证书。
 func shadowTLSWildcardSNI(raw map[string]any) nativeShadowTLS.WildcardSNI {
-	switch strings.ToLower(strings.TrimSpace(rawString(raw, "wildcard_sni"))) {
+	switch strings.ToLower(strings.TrimSpace(base.RawString(raw, "wildcard_sni"))) {
 	case "authed":
 		return nativeShadowTLS.WildcardSNIAuthed
 	case "all":
@@ -192,9 +193,9 @@ func shadowTLSWildcardSNI(raw map[string]any) nativeShadowTLS.WildcardSNI {
 }
 
 func shadowTLSServer(raw map[string]any) M.Socksaddr {
-	server := strings.TrimSpace(rawString(raw, "server"))
+	server := strings.TrimSpace(base.RawString(raw, "server"))
 	if server == "" {
-		server = strings.TrimSpace(rawString(raw, "handshake_server"))
+		server = strings.TrimSpace(base.RawString(raw, "handshake_server"))
 	}
 	if server == "" {
 		return M.Socksaddr{}
@@ -207,7 +208,7 @@ func shadowTLSServer(raw map[string]any) M.Socksaddr {
 	return M.ParseSocksaddr(server)
 }
 func shadowTLSMethod(raw map[string]any) string {
-	method := strings.ToLower(strings.TrimSpace(rawString(raw, "method")))
+	method := strings.ToLower(strings.TrimSpace(base.RawString(raw, "method")))
 	if method == "" {
 		return "aes-256-gcm"
 	}
@@ -252,8 +253,8 @@ func (a *shadowTLSAdapter) removeActive(conn net.Conn) {
 }
 
 func shadowRawInt(raw map[string]any, key string, fallback int) int {
-	if value := rawValue(raw, key); value != nil {
-		if parsed, valid := rawInt(value); valid {
+	if value := base.RawValue(raw, key); value != nil {
+		if parsed, valid := base.RawInt(value); valid {
 			return parsed
 		}
 	}
@@ -261,7 +262,7 @@ func shadowRawInt(raw map[string]any, key string, fallback int) int {
 }
 
 func shadowRawBool(raw map[string]any, key string, fallback bool) bool {
-	if value := rawValue(raw, key); value != nil {
+	if value := base.RawValue(raw, key); value != nil {
 		if parsed, valid := value.(bool); valid {
 			return parsed
 		}
@@ -271,3 +272,12 @@ func shadowRawBool(raw map[string]any, key string, fallback bool) bool {
 
 // innerAdapter 让关停排空与测试看到内层 Shadowsocks 的用户连接表。
 func (a *shadowTLSAdapter) innerAdapter() Adapter { return a.inner }
+
+func (a *shadowTLSAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *shadowTLSAdapter) usersBeforeStart() {}
+
+// ShareLimiters 委托内层 Shadowsocks（limiterSharer）。
+func (a *shadowTLSAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.inner.limiters.Share(p, nodeCapKbps)
+}

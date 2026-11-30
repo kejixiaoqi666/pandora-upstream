@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"sync"
 	"time"
 )
@@ -30,7 +31,7 @@ var sharedSSUDPSaltBloom = sync.OnceValue(func() *saltBloom {
 	return newSaltBloom(ssSaltGenPeriod, ssUDPSaltBloomMinCapacity, ssUDPSaltBloomMaxCapacity, ssSaltBloomFPRate)
 })
 
-var errSSUDPReplay = markConnError(connErrAuth, errors.New("shadowsocks UDP salt replayed"))
+var errSSUDPReplay = base.MarkReplay(errors.New("shadowsocks UDP salt replayed"))
 
 // acceptUDPSalt 报告认证通过的 UDP 包的 salt 是否没见过（没见过即记下）；见过就计一次重放丢包。
 func (a *shadowsocksAdapter) acceptUDPSalt(salt []byte) bool {

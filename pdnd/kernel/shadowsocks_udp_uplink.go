@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/netip"
 	"time"
@@ -14,11 +15,9 @@ var (
 	ssUDPResolveTTL = hy2UDPResolveTTL
 )
 
-// ssUDPUplinkMaxDebt 是 UDP 上行包最多能预支多长时间的令牌。同一用户的 TCP 与 UDP 下行在
-// 同一个桶上 WaitN（先预支、桶变负数再睡），下行跑满时桶一直在 0 以下：上行若要求桶里先有
-// 现成令牌就几乎全丢。上行在全入站共用的读循环里不能睡，所以预支不超过这个时长
-// 就记债立即放行（等待摊给 WaitN 那一边，总速率仍受限），超过才丢。
-const ssUDPUplinkMaxDebt = 50 * time.Millisecond
+// ssUDPUplinkMaxDebt 是 UDP 上行包最多能预支多长时间的令牌，与 hy2 / TUIC 的 UDP 同值
+// （理由见 datagram_relay.go 的 udpUplinkMaxDebt）。
+const ssUDPUplinkMaxDebt = udpUplinkMaxDebt
 
 // allowUplink 按会话的限速器给 n 字节上行放行或丢弃，不阻塞。
 func (s *ssUDPSession) allowUplink(n int) bool {
@@ -118,7 +117,7 @@ func (h *ssUDPHub) forwardUDP(s *ssUDPSession, dest vlessDestination, payload []
 			return nil // 会话已在收尾（devDone），不是设备超限
 		}
 		s.cancel()
-		return deviceLimitError(h.udpProto)
+		return base.DeviceLimitError(h.udpProto)
 	}
 	if !s.ready.Load() && s.enqueuePending(dest, payload) {
 		return nil

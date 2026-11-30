@@ -88,7 +88,7 @@ func (s *trojanUDPSession) route(ctx context.Context, destination vlessDestinati
 	if r := s.routes[key]; r != nil {
 		return r, nil
 	}
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: s.protocol, SourceIP: s.sourceIP}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: s.protocol, SourceIP: s.sourceIP, UserID: s.user.ID}
 	if host, port, splitErr := net.SplitHostPort(s.conn.RemoteAddr().String()); splitErr == nil {
 		if parsed, parseErr := netip.ParseAddr(host); parseErr == nil {
 			meta.SourceIP = parsed

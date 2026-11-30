@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"time"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
@@ -29,8 +30,48 @@ const FeatureUsersDelta = "users_delta"
 // FeatureUpgrade 是 Hello / Welcome 里「能在线升级」的能力名。
 const FeatureUpgrade = "upgrade_v1"
 
+// FeatureDefense 是 Hello / Welcome 里「能收发防御层上报」的能力名（docs/node-defense/DESIGN.md）。
+const FeatureDefense = "defense_v1"
+
+// FeatureHy2Hop 是 Hello 里「能监听 Hysteria2 跳跃端口」的能力名。
+const FeatureHy2Hop = "hy2_hop"
+
+// FeatureProtoHY3、FeatureProtoFless、FeatureProtoFraw 是 Hello 里「能运行该入站」的能力名，
+// 面板要求服务器每个在线实例都报了才投放该协议的节点（docs/protocols/integration.md）。
+const (
+	FeatureProtoHY3   = "proto_hy3_v1"
+	FeatureProtoFless = "proto_fless_v1"
+	FeatureProtoFraw  = "proto_fraw_v1"
+	// FeatureFrawMedia 表示 fraw 入站能跑 mode=media（docs/protocols/fraw.md 5.2）；面板据此放行媒体模式节点。
+	FeatureFrawMedia = "fraw_media_v1"
+)
+
+// FeatureAccess 是 Hello / Welcome 里「能收发访问留证上报」的能力名（docs/pdnd-access-log.md）。
+const FeatureAccess = "access_v1"
+
 // FeatureCertACME 是 Hello 里「能自动申请入站证书（cert_mode=acme）」的能力名，面板可据此分辨节点端支不支持。
 const FeatureCertACME = "cert_acme_v1"
+
+// FeatureDNSProviders 是 Hello 里「同一个 features 列表里带着本二进制能用的 DNS-01 托管商清单」的标记；
+// 清单是各项 DNSProviderPrefix+正名。没有这个标记的旧版节点端清单未知，面板不得据此判断它不支持某家。
+// 带云 SDK 的 Route 53、Azure DNS、Google Cloud DNS、华为云、Linode 已不在清单里（2026-11-03 删）。
+const FeatureDNSProviders = "dns_providers_v1"
+
+// DNSProviderPrefix 是清单里每一项的前缀，例如 "dns:cloudflare"。
+const DNSProviderPrefix = "dns:"
+
+// DNSProviderFeatures 把托管商正名清单排成 Hello 的 features 项：标记在前，后面是排序去重后的清单。
+func DNSProviderFeatures(names []string) []string {
+	sorted := slices.Clone(names)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	out := make([]string, 0, len(sorted)+1)
+	out = append(out, FeatureDNSProviders)
+	for _, name := range sorted {
+		out = append(out, DNSProviderPrefix+name)
+	}
+	return out
+}
 
 // 身份目录里的文件。
 const (
@@ -84,6 +125,12 @@ const (
 	EventTombstone
 	// EventUpgrade：面板下发升级指令；只有 Welcome 协商了 upgrade_v1 的流才该收到，是否执行由编排层判断。
 	EventUpgrade
+	// EventDefenseSettings：面板下发防御层的开关设置；只有 Welcome 协商了 defense_v1 的流才该收到。
+	EventDefenseSettings
+	// EventDefenseRules：面板下发防御规则包（L4/L5）；只有 Welcome 协商了 defense_v1 的流才该收到。
+	EventDefenseRules
+	// EventAccessAck：面板已入库某份访问留证上报（ReportID）；只有 Welcome 协商了 access_v1 的流才该收到。
+	EventAccessAck
 )
 
 // Event 是会话交给编排层的一条消息，按 Kind 只有对应字段有值。
@@ -95,9 +142,13 @@ type Event struct {
 	UsersDelta *nodev1.UsersDelta
 	// Upgrade 是 EventUpgrade 的升级指令。
 	Upgrade *nodev1.Upgrade
+	// DefenseSettings 是 EventDefenseSettings 的开关设置。
+	DefenseSettings *nodev1.DefenseSettings
+	// DefenseRules 是 EventDefenseRules 的规则包。
+	DefenseRules *nodev1.DefenseRules
 	// HelloUpgrade 是 EventWelcome 时这条流的 Hello 里带的 last_upgrade（没带就是 nil，编排层据此删结果文件）。
 	HelloUpgrade *nodev1.UpgradeReport
-	// ReportID 是 EventTrafficAck 确认的 report_id。
+	// ReportID 是 EventTrafficAck / EventAccessAck 确认的 report_id。
 	ReportID string
 	// Err 是 EventDisconnected 的原因。
 	Err error

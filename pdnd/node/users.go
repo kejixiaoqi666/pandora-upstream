@@ -58,17 +58,17 @@ func (n *Node) applyUsers(users []core.User) error {
 // 之后、旧凭据删掉之前用新凭据连上的会话也会被一并踢掉。
 func (n *Node) applyKernelUsers(removed []string, added, updated []core.User) error {
 	if len(removed) > 0 {
-		if err := n.kernel.DelUsers(n.tag, removed); err != nil {
+		if err := n.kernel.DelUsers(n.tag, n.chain.expandCredentials(removed)); err != nil {
 			return err
 		}
 	}
 	if len(added) > 0 {
-		if err := n.kernel.AddUsers(n.tag, added); err != nil {
+		if err := n.kernel.AddUsers(n.tag, n.chain.expand(added)); err != nil {
 			return err
 		}
 	}
 	if len(updated) > 0 {
-		if err := n.kernel.UpsertUsers(n.tag, updated); err != nil {
+		if err := n.kernel.UpsertUsers(n.tag, n.chain.expand(updated)); err != nil {
 			return err
 		}
 	}

@@ -55,8 +55,9 @@ func (p *vmessUDPTestPlane) DialTCP(_ context.Context, _ route.Meta, destination
 	return nil, io.ErrUnexpectedEOF
 }
 
-func (p *vmessUDPTestPlane) ListenUDP(_ context.Context, _ route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
+func (p *vmessUDPTestPlane) ListenUDP(_ context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
 	p.recordListen(destination)
+	p.recordListenSource(meta.SourceIP)
 	return net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
 }
 
@@ -102,7 +103,8 @@ func TestVMessNativeMuxUDPLoopback(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := a.Start(ctx, spec, AdapterHooks{DataPlane: &vmessUDPTestPlane{}}); err != nil {
+	plane := &vmessUDPTestPlane{}
+	if err := a.Start(ctx, spec, AdapterHooks{DataPlane: plane}); err != nil {
 		t.Fatal(err)
 	}
 	defer a.Close()
@@ -134,6 +136,8 @@ func TestVMessNativeMuxUDPLoopback(t *testing.T) {
 			t.Fatalf("response=%q", response[:n])
 		}
 	}
+	// 子流的路由元数据要带外层连接的来源，否则访问留证记成 invalid IP、被面板拒收。
+	assertListenSources(t, &plane.testPlaneRecorder, "127.0.0.1")
 }
 
 func runVMessNativeUDPLoopback(t *testing.T, security string) {

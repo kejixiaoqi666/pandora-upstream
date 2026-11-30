@@ -147,7 +147,7 @@ func TestNativeCapabilityReportJSON(t *testing.T) {
 func TestNativeCoreCapabilityReportIsAvailableBeforeStart(t *testing.T) {
 	core := NewNativeCore(nil)
 	report := core.CapabilityReport()
-	if report.Kernel != core.Type() || len(report.Capabilities) != 13 {
+	if report.Kernel != core.Type() || len(report.Capabilities) != len(NativeCapabilities()) {
 		t.Fatalf("unexpected native core report: %#v", report)
 	}
 }

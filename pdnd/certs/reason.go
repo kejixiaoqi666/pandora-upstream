@@ -15,8 +15,10 @@ import (
 // 原因码：心跳 CertStatus.error_code 的取值，面板后台有一张同名的中文表（两端一起加）。
 const (
 	ReasonChallengePortBusy  = "challenge_port_busy" // 本机 80 端口（HTTP-01）被别的程序占着，没有下单
-	ReasonValidationFailed   = "validation_failed"   // CA 访问不到本机 80 端口或应答不对（防火墙、解析不到本机）
+	ReasonValidationFailed   = "validation_failed"   // CA 验证没通过：HTTP-01 访问不到本机 80 端口或应答不对（防火墙、解析不到本机），DNS-01 查不到 TXT 记录
 	ReasonDNSFailed          = "dns_failed"          // CA 解析域名失败
+	ReasonDNSConfigInvalid   = "dns_config_invalid"  // DNS-01 的托管商名字不认识、凭据缺项或变量名不合规，要改配置才会好
+	ReasonDNSProviderFailed  = "dns_provider_failed" // DNS-01 经托管商 API 写 TXT 记录失败（凭据无权限、域名不在该账号下、接口报错）
 	ReasonCAAForbidden       = "caa_forbidden"       // CAA 记录不允许该 CA
 	ReasonRejectedIdentifier = "rejected_identifier" // CA 拒绝这个名字（内网 IP、保留域名、黑名单）
 	ReasonRateLimited        = "rate_limited"        // 触发 CA 限速

@@ -94,7 +94,15 @@ type Options struct {
 	// 也可能需要再经过另一个出站（链式代理）。把它作为参数传进来，
 	// 而不是让每个出站自己 net.Dial —— 后者会让链式代理无法实现。
 	Dialer Dialer
+
+	// Logf 可选：出站把值得留痕的运行事件（如会话建立失败的原因）交给宿主记日志；不设则不记。
+	// 内容不含密钥与凭据。
+	Logf func(format string, args ...any)
 }
+
+// Warmer 由需要「先建好长会话」的出站实现（目前只有 fraw）。宿主在节点被选中等
+// 即将有流量的时刻调用 Warm，把建会话的耗时挪出首个连接的等待。Warm 不阻塞，可重复调用。
+type Warmer interface{ Warm() }
 
 // Dialer 是底层拨号能力。direct 出站实现它，中转出站消费它。
 type Dialer interface {

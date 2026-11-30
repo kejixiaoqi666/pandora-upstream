@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"os"
@@ -241,12 +242,12 @@ func TestExternalXrayXHTTPH3Transport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer packet.Close()
-	c, err := ParseXHTTPConfig(map[string]any{"path": "/xhttp", "mode": "stream-one"})
+	c, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp", "mode": "stream-one"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	seen := make(chan []byte, 1)
-	server := XHTTPServer{Config: c, Handler: func(_ context.Context, session XHTTPSession) error {
+	server := xhttp.Server{Config: c, Handler: func(_ context.Context, session xhttp.Session) error {
 		buf := make([]byte, 512)
 		n, readErr := session.Body.Read(buf)
 		if n > 0 {

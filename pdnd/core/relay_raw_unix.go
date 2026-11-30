@@ -13,7 +13,8 @@ const rawCopySupported = true
 // copyRaw 从裸 TCP 读：在 RawConn.Read 的回调里才从池里借缓冲做一次非阻塞读，
 // 读不到（EAGAIN）就把缓冲还回去、交给 netpoller 等可读。空闲连接因此不持有
 // 任何拷贝缓冲；读截止时间与 Close 照常生效（等待在 netpoller 里）。
-func (r *relayState) copyRaw(dst io.Writer, rc rawReader, counter *atomic.Int64) (int64, error) {
+// src 是 rc 所属的连接，只用来在每块之后查目标是否也变成了裸 TCP（见 spliceEnds）。
+func (r *relayState) copyRaw(dst io.Writer, src io.Reader, rc rawReader, counter *atomic.Int64) (int64, error) {
 	var written int64
 	var bp *[]byte
 	var n int
@@ -59,6 +60,11 @@ func (r *relayState) copyRaw(dst io.Writer, rc rawReader, counter *atomic.Int64)
 		written += int64(nw)
 		if writeErr != nil {
 			return written, writeErr
+		}
+		// 目标刚切成裸 TCP 透传（Vision 直通的下行）：两端都是裸 TCP，改用 splice。
+		if d, s := r.spliceEnds(dst, src); d != nil {
+			n, err := r.copySplice(d, s, counter)
+			return written + n, err
 		}
 	}
 }

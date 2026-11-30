@@ -109,7 +109,7 @@ func (s *socksUDPAssociation) route(ctx context.Context, destination vlessDestin
 	if r := s.routes[key]; r != nil {
 		return r
 	}
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: "socks"}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: "socks", UserID: s.user.ID}
 	if parsed, parseErr := netip.ParseAddr(s.sourceIP); parseErr == nil {
 		meta.SourceIP = parsed
 	}

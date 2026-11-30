@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"io"
-	"net"
 	"strconv"
 	"testing"
 	"time"
@@ -19,19 +18,26 @@ import (
 
 // 开 Salamander 混淆的入站经真实客户端（sing-quic，同样开混淆）走大块 TCP 与
 // 各种长度的 UDP：Linux 上服务端混淆层走 recvmmsg + GSO（批量 Salamander），
-// 大块下行会触发多段 GSO，字节必须逐一对上。
+// 大块下行会触发多段 GSO，字节必须逐一对上。hop 子用例经跳跃端口连入：混淆层包在
+// 跳跃聚合连接外面，批量收、GSO 发与按收包端口回包一起走。
 func TestHysteria2SalamanderBulkTCPAndUDP(t *testing.T) {
+	t.Run("direct", func(t *testing.T) { runHysteria2SalamanderBulk(t, false) })
+	t.Run("hop", func(t *testing.T) { runHysteria2SalamanderBulk(t, true) })
+}
+
+func runHysteria2SalamanderBulk(t *testing.T, viaHop bool) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	probe, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.LocalAddr().(*net.UDPAddr).Port
-	_ = probe.Close()
-	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
+	port := freeUDPPort(t)
+	raw := map[string]any{
 		"cert_path": certPath, "key_path": keyPath, "network": "udp",
 		"obfs": map[string]any{"type": "salamander", "password": "obfs-secret"},
-	}}}
+	}
+	dialPort := port
+	if viaHop {
+		dialPort = freeUDPPort(t)
+		raw["hop_ports"] = strconv.Itoa(dialPort)
+	}
+	spec := InboundSpec{Config: core.InboundConfig{Protocol: "hysteria2", Listen: "127.0.0.1", Port: port, Raw: raw}}
 	adapter, err := newHysteria2Adapter(spec)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +53,7 @@ func TestHysteria2SalamanderBulkTCPAndUDP(t *testing.T) {
 	}
 	client, err := hy2.NewClient(hy2.ClientOptions{
 		Context: ctx, Dialer: outbound.NewDirect("test", outbound.StrategyPreferIPv4, nil),
-		ServerAddress: M.ParseSocksaddr("127.0.0.1:" + strconv.Itoa(port)), Password: "obfs-user",
+		ServerAddress: M.ParseSocksaddr("127.0.0.1:" + strconv.Itoa(dialPort)), Password: "obfs-user",
 		SalamanderPassword: "obfs-secret",
 		TLSConfig:          &hysteria2TLSConfig{std: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13, ServerName: "localhost"}},
 	})

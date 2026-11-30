@@ -69,7 +69,20 @@ const inboundHandshakeTimeout = 10 * time.Second
 
 // withHandshakeDeadline 给 conn 挂上 timeout 的读写截止时间再跑 handshake，
 // 成功后清掉截止时间；失败时原样返回错误，由调用方关连接、上报。
+//
+// 同一来源同时握手的连接数有上限（defaultSourceGuard）；超限返回 errSourceThrottled。
+// L3 来源在握手前先被固定延迟（有名额上限）。握手失败的信号由调用方经连接错误漏斗上报。
 func withHandshakeDeadline(conn net.Conn, timeout time.Duration, handshake func() error) error {
+	var slot guardSlot
+	if !defaultSourceGuard.acquireHandshake(conn.RemoteAddr(), &slot) {
+		return errSourceThrottled
+	}
+	defer slot.release()
+	var tp guardSlot
+	if d := defaultSourceGuard.tarpit(conn.RemoteAddr(), &tp); d > 0 {
+		time.Sleep(d)
+		tp.release()
+	}
 	_ = conn.SetDeadline(time.Now().Add(timeout))
 	if err := handshake(); err != nil {
 		return err
@@ -112,7 +125,7 @@ func inboundWebALPNConfig(base *tls.Config) *tls.Config {
 func withInboundWebALPN(config *tls.Config) *tls.Config {
 	out := config.Clone()
 	if len(out.NextProtos) != 0 || out.GetConfigForClient != nil {
-		return out
+		return withHelloObserver(out)
 	}
 	noALPN := out.Clone()
 	out.NextProtos = append([]string(nil), inboundWebALPN...)
@@ -122,7 +135,7 @@ func withInboundWebALPN(config *tls.Config) *tls.Config {
 		}
 		return noALPN, nil
 	}
-	return out
+	return withHelloObserver(out)
 }
 
 func alpnOverlaps(client, server []string) bool {

@@ -2,21 +2,19 @@ package panel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"sync"
 	"time"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"github.com/google/uuid"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
@@ -38,6 +36,10 @@ const (
 	// expiredLogEvery：证书已过期时 Error 日志的最短间隔（重连照常，不刷屏）。
 	expiredLogEvery = time.Hour
 	eventBuffer     = 64
+	// switchAfterFailures：同一条通道连续这么多条流拿不到 Welcome 就换下一条通道（退避不复位）。
+	switchAfterFailures = 2
+	// primaryProbeEvery：在备用通道上稳定了这么久之后，每隔这么久探一次优先序第一的通道；探通就换回去。
+	primaryProbeEvery = 10 * time.Minute
 )
 
 // trailerReenroll 与面板 panel/internal/module/node/grpc/interceptors.go 的 TrailerReenroll 同值。
@@ -48,6 +50,7 @@ var (
 	errReconnectRequested     = errors.New("面板要求重连")
 	errFirstMessageNotWelcome = errors.New("面板的第一条消息不是 Welcome")
 	errReenrollRequired       = errors.New("接入身份已失效，需要在后台生成新令牌重新接入")
+	errPrimaryBack            = errors.New("优先通道已恢复，换回去")
 )
 
 // reenrollRequired 报告流是不是因身份失效被面板结束：PermissionDenied 且 trailer 带 x-pandora-reenroll: required。
@@ -77,16 +80,23 @@ type SessionOptions struct {
 	Logger  *slog.Logger
 	// Dialer 测试注入（bufconn）；nil 用系统拨号。
 	Dialer Dialer
+	// Channels 是除 gRPC 之外的备用通道（WebSocket / HTTPS），没有就只有 gRPC。
+	Channels []Channel
+	// PolicyFile 是面板下发的通道优先序的落盘位置（空即不落盘，只在内存里）；启动时先读它，
+	// 面板不可达时也按上次的优先序尝试。
+	PolicyFile string
 
-	// 测试：时钟、等 Welcome 的上限、续期检查间隔、发送队列长度、退避随机源。
+	// 测试：时钟、等 Welcome 的上限、续期检查间隔、发送队列长度、退避随机源、初始优先序、探主用通道的间隔。
 	Now            func() time.Time
 	WelcomeTimeout time.Duration
 	RenewCheck     time.Duration
 	QueueSize      int
 	Rand           func(n int64) int64
+	TransportOrder []Transport
+	PrimaryProbe   time.Duration
 }
 
-// Session 是一台服务器到面板的控制会话：建流、Hello、收发、重连、续期。
+// Session 是一台服务器到面板的控制会话：建流、Hello、收发、重连、续期、换通道。
 //
 // 收到的配置、名单、回执经 Events 交给编排层；编排层经 Send* 发心跳、流量、在线与回执。
 // 只有收到 Welcome 之后 Send* 才会入队（返回 true），流断了即返回 false，编排层自己决定
@@ -101,8 +111,19 @@ type Session struct {
 	mu  sync.Mutex
 	cur *liveStream
 
+	// transports 是配好的通道，按种类取；order 是当前优先序（面板给的或缺省）；
+	// using 是当前在用的通道在 order 里的下标；fails 是它连续没拿到 Welcome 的次数。
+	// 这几个只在 Run 的 goroutine 里读写；order 另受 mu 保护给 Transport() 读。
+	transports map[Transport]transport
+	order      []Transport
+	using      int
+	fails      int
+
 	// expiredLoggedAt 是上次记「证书已过期」的时刻（只在 Run 的 goroutine 里读写）。
 	expiredLoggedAt time.Time
+	// probeAt 是在备用通道上下一次探优先通道的时刻，按会话记、不随新流清零（B13：面板要求重连会把
+	// 按流计时整个推迟一个周期）；回到优先通道时清零。只在 Run 的 goroutine 里读写。
+	probeAt time.Time
 }
 
 // liveStream 是一条已收到 Welcome 的流的发送端。
@@ -157,11 +178,137 @@ func NewSession(o SessionOptions) (*Session, error) {
 	if o.Rand == nil {
 		o.Rand = rand.Int64N
 	}
-	return &Session{
+	if o.PrimaryProbe <= 0 {
+		o.PrimaryProbe = primaryProbeEvery
+	}
+	s := &Session{
 		o: o, hostport: hostport, host: host,
-		log:    o.Logger.With("panel", hostport, "server", o.Identity.ServerID()),
-		events: make(chan Event, eventBuffer),
-	}, nil
+		log:        o.Logger.With("panel", hostport, "server", o.Identity.ServerID()),
+		events:     make(chan Event, eventBuffer),
+		transports: map[Transport]transport{},
+	}
+	s.transports[TransportGRPC] = &grpcTransport{s: s}
+	for _, ch := range o.Channels {
+		chHostport, chHost, err := PanelHost(ch.Address)
+		if err != nil {
+			return nil, fmt.Errorf("通道 %s: %w", ch.Kind, err)
+		}
+		if _, dup := s.transports[ch.Kind]; dup {
+			return nil, fmt.Errorf("通道 %s 给了不止一次", ch.Kind)
+		}
+		ch.Address = chHostport
+		switch ch.Kind {
+		case TransportWebSocket:
+			s.transports[ch.Kind] = &wsTransport{s: s, ch: ch, host: chHost}
+		case TransportHTTPS:
+			s.transports[ch.Kind] = &httpsTransport{s: s, ch: ch, host: chHost}
+		default:
+			return nil, fmt.Errorf("通道 %q 不认识", ch.Kind)
+		}
+	}
+	s.order = DefaultTransportOrder()
+	if saved := s.loadPolicy(); len(saved) > 0 {
+		s.order = completeOrder(saved)
+	}
+	if len(o.TransportOrder) > 0 {
+		s.order = completeOrder(slices.Clone(o.TransportOrder))
+	}
+	s.using = s.firstUsable(0)
+	return s, nil
+}
+
+// Transport 报告当前在用（或下一次建流要用）的通道。
+func (s *Session) Transport() Transport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.order[s.using]
+}
+
+// current 取当前在用的通道。
+func (s *Session) current() transport {
+	return s.transports[s.Transport()]
+}
+
+// setUsing 换当前在用的通道下标并清连续失败计数。
+func (s *Session) setUsing(idx int) {
+	s.mu.Lock()
+	s.using = idx
+	s.fails = 0
+	s.mu.Unlock()
+}
+
+// firstUsable 从 order[from] 起（含）找下一个配置了地址的通道的下标，绕回；gRPC 总在，所以一定找得到。
+func (s *Session) firstUsable(from int) int {
+	n := len(s.order)
+	for i := range n {
+		idx := (from + i) % n
+		if _, ok := s.transports[s.order[idx]]; ok {
+			return idx
+		}
+	}
+	return 0
+}
+
+// completeOrder 把缺省顺序里有而 order 没列的通道补在末尾，免得一条都试不到。
+func completeOrder(order []Transport) []Transport {
+	for _, t := range DefaultTransportOrder() {
+		if !slices.Contains(order, t) {
+			order = append(order, t)
+		}
+	}
+	return order
+}
+
+// setOrder 换优先序（面板经 Welcome.transport_policy 给的），落盘，并让当前在用的通道继续用：
+// 这条流是好的，不因为顺序变了就断。
+func (s *Session) setOrder(order []Transport) {
+	order = completeOrder(order)
+	s.mu.Lock()
+	current := s.order[s.using]
+	changed := !slices.Equal(s.order, order)
+	s.order = order
+	s.using = slices.Index(order, current)
+	s.mu.Unlock()
+	if changed {
+		s.log.Info("面板更新了通道优先序", "order", order)
+		s.savePolicy(order)
+	}
+}
+
+// transportPolicyFile 是落盘的优先序。
+type transportPolicyFile struct {
+	Order []Transport `json:"order"`
+}
+
+func (s *Session) loadPolicy() []Transport {
+	if s.o.PolicyFile == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(s.o.PolicyFile)
+	if err != nil {
+		return nil
+	}
+	var f transportPolicyFile
+	if json.Unmarshal(raw, &f) != nil {
+		return nil
+	}
+	var out []Transport
+	for _, t := range f.Order {
+		if (t == TransportGRPC || t == TransportWebSocket || t == TransportHTTPS) && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (s *Session) savePolicy(order []Transport) {
+	if s.o.PolicyFile == "" {
+		return
+	}
+	raw, _ := json.Marshal(transportPolicyFile{Order: order})
+	if err := WriteFileAtomic(s.o.PolicyFile, raw, 0o600); err != nil {
+		s.log.Warn("通道优先序落盘失败，只在内存里生效", "err", err)
+	}
 }
 
 // Events 是交给编排层的事件。Run 返回后不再有新事件，通道不关闭。
@@ -204,6 +351,16 @@ func (s *Session) SendUpgradeReport(m *nodev1.UpgradeReport) bool {
 	return s.send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_UpgradeReport{UpgradeReport: m}})
 }
 
+// SendAccessReport 发访问留证的一份上报（若干个已封存窗口）。
+func (s *Session) SendAccessReport(m *nodev1.AccessReport) bool {
+	return s.send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_AccessReport{AccessReport: m}})
+}
+
+// SendDefenseReport 发防御层的一份窗口汇总。
+func (s *Session) SendDefenseReport(m *nodev1.DefenseReport) bool {
+	return s.send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_DefenseReport{DefenseReport: m}})
+}
+
 // send 把一条消息放进当前流的有界队列。队列满说明面板读不动或网络卡住：断掉这条流，
 // 重连后经 Hello 重新对齐，而不是无界堆积或阻塞编排层的主循环。
 func (s *Session) send(req *nodev1.SessionRequest) bool {
@@ -242,10 +399,13 @@ func (s *Session) emit(ctx context.Context, ev Event) bool {
 //
 // 断流后按全抖动指数退避重连（1 秒起、封顶 30 秒），流在 Welcome 之后活过 stableStreamAfter
 // 才把退避复位；面板发 Command.reconnect 时改按它给的 in_ms + [0, jitter_ms) 重连。
+// 通道按优先序用：一条通道连续 switchAfterFailures 条流拿不到 Welcome 就换下一条（退避不复位）；
+// 在备用通道上稳定后定期探优先通道，探通就断掉这条流、立刻在优先通道上重建。
 func (s *Session) Run(ctx context.Context) error {
 	bo := Backoff{Base: backoffBase, Max: backoffMax, Rand: s.o.Rand}
 	for {
-		res := s.runStream(ctx)
+		tr := s.current()
+		res := s.runStream(ctx, tr)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -256,9 +416,16 @@ func (s *Session) Run(ctx context.Context) error {
 		if res.welcomed {
 			s.emit(ctx, Event{Kind: EventDisconnected, Err: res.err})
 		}
+		if errors.Is(res.err, errPrimaryBack) {
+			s.setUsing(s.firstUsable(0))
+			s.probeAt = time.Time{}
+			s.log.Info("优先通道已恢复，立刻换回", "transport", s.Transport())
+			continue
+		}
+		s.noteStreamEnd(tr, res)
 		delay := s.reconnectDelay(&bo, res)
 		// 连不上很常见（面板重启、网络抖动），记 Info：记成 Error 会把真正的问题埋掉。
-		s.log.Info("会话断开，稍后重连", "err", res.err, "等待", delay.Round(time.Millisecond))
+		s.log.Info("会话断开，稍后重连", "transport", tr.Kind(), "err", res.err, "等待", delay.Round(time.Millisecond))
 		t := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
@@ -267,6 +434,41 @@ func (s *Session) Run(ctx context.Context) error {
 		case <-t.C:
 		}
 	}
+}
+
+// noteStreamEnd 记一条流的结局：拿到过 Welcome 就清连续失败数；没拿到的累计，够数就换下一条通道。
+func (s *Session) noteStreamEnd(tr transport, res streamResult) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if res.welcomed {
+		s.fails = 0
+		return
+	}
+	s.fails++
+	if s.fails < switchAfterFailures {
+		return
+	}
+	next := s.firstUsable(s.using + 1)
+	if next == s.using {
+		s.fails = 0
+		return
+	}
+	s.log.Warn("通道连续建流失败，换下一条", "from", tr.Kind(), "to", s.order[next], "failures", s.fails)
+	s.using, s.fails = next, 0
+}
+
+// onPrimary 报告当前在用的是不是优先序里排第一的可用通道。
+func (s *Session) onPrimary() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.using == s.firstUsable(0)
+}
+
+// primary 取优先序第一的可用通道。
+func (s *Session) primary() transport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.transports[s.order[s.firstUsable(0)]]
 }
 
 // reconnectDelay 算一条流断开后到下次重连的等待：面板给了 reconnect 就按它；否则走退避，
@@ -300,20 +502,7 @@ func (s *Session) warnIfExpired() {
 	s.log.Error("客户端证书已过期，需要在后台生成新令牌重新接入", "到期", notAfter)
 }
 
-func (s *Session) dialOptions() []grpc.DialOption {
-	opts := []grpc.DialOption{
-		grpc.WithTransportCredentials(credentials.NewTLS(s.o.Identity.ClientTLSConfig(s.host))),
-		grpc.WithKeepaliveParams(keepalive.ClientParameters{
-			Time: keepaliveTime, Timeout: keepaliveTimeout, PermitWithoutStream: true,
-		}),
-	}
-	if s.o.Dialer != nil {
-		opts = append(opts, grpc.WithContextDialer(s.o.Dialer))
-	}
-	return opts
-}
-
-func (s *Session) hello() *nodev1.Hello {
+func (s *Session) hello(tr Transport) *nodev1.Hello {
 	configs, users := s.o.Applied()
 	h := &nodev1.Hello{
 		AgentVersion:   s.o.AgentVersion,
@@ -323,41 +512,39 @@ func (s *Session) hello() *nodev1.Hello {
 		Host:           s.o.Host(),
 		AppliedConfigs: configs,
 		AppliedUsers:   users,
+		Transport:      protoTransport(tr),
 	}
+	// 只报已配置的通道种类，不报地址；s.transports 已含 gRPC。
+	for kind := range s.transports {
+		h.ConfiguredTransports = append(h.ConfiguredTransports, protoTransport(kind))
+	}
+	slices.SortFunc(h.ConfiguredTransports, func(a, b nodev1.Transport) int { return int(a - b) })
 	if s.o.LastUpgrade != nil {
 		h.LastUpgrade = s.o.LastUpgrade()
 	}
 	return h
 }
 
-// runStream 跑一条流：每次新建连接（续期之后的握手因此一定用新证书），带新的 x-request-id。
-func (s *Session) runStream(ctx context.Context) (res streamResult) {
+// runStream 在通道 tr 上跑一条流：每次新建连接（续期之后的握手因此一定用新证书），带新的 x-request-id。
+func (s *Session) runStream(ctx context.Context, tr transport) (res streamResult) {
 	sctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	s.warnIfExpired()
 
-	// 每条流新建连接，续期后的握手一定用新证书；重连本来就少，多一次握手无所谓。
-	conn, err := grpc.NewClient("passthrough:///"+s.hostport, s.dialOptions()...)
-	if err != nil {
-		res.err = err
-		return res
-	}
-	defer conn.Close()
-
 	requestID := uuid.NewString()
-	stream, err := nodev1.NewControlServiceClient(conn).Session(
-		metadata.AppendToOutgoingContext(sctx, "x-request-id", requestID))
+	stream, err := tr.Open(sctx, requestID)
 	if err != nil {
 		res.err = err
 		return res
 	}
+	defer stream.Close()
 	var seq uint64
 	send := func(req *nodev1.SessionRequest) error {
 		seq++
 		req.Seq = seq
 		return stream.Send(req)
 	}
-	h := s.hello()
+	h := s.hello(tr.Kind())
 	if err := send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_Hello{Hello: h}}); err != nil {
 		err = helloSendError(err, stream)
 		if r, ok := s.reenrollResult(ctx, err); ok {
@@ -373,10 +560,6 @@ func (s *Session) runStream(ctx context.Context) (res streamResult) {
 		for {
 			m, err := stream.Recv()
 			if err != nil {
-				// Recv 出错后 trailer 已就位：身份失效的结束（PermissionDenied + 重新接入 trailer）当作 Tombstone
-				if reenrollRequired(err, stream.Trailer()) {
-					err = fmt.Errorf("%w: %v", errReenrollRequired, err)
-				}
 				recvErr <- err
 				return
 			}
@@ -397,8 +580,11 @@ func (s *Session) runStream(ctx context.Context) (res streamResult) {
 	live := &liveStream{q: make(chan *nodev1.SessionRequest, s.o.QueueSize), cancel: cancel}
 	s.setLive(live)
 	defer s.setLive(nil)
-	s.log.Info("会话已建立", "request_id", requestID, "session_id", welcome.GetSessionId(),
+	s.log.Info("会话已建立", "transport", tr.Kind(), "request_id", requestID, "session_id", welcome.GetSessionId(),
 		"push_interval_sec", welcome.GetPushIntervalSec(), "heartbeat_interval_sec", welcome.GetHeartbeatIntervalSec())
+	if order := orderFromPolicy(welcome.GetTransportPolicy()); len(order) > 0 {
+		s.setOrder(order)
+	}
 	if !s.emit(sctx, Event{Kind: EventWelcome, Welcome: welcome, HelloUpgrade: h.GetLastUpgrade()}) {
 		res.err = context.Cause(sctx)
 		return res
@@ -412,6 +598,17 @@ func (s *Session) runStream(ctx context.Context) (res streamResult) {
 	}
 	renew := time.NewTicker(s.o.RenewCheck)
 	defer renew.Stop()
+	// 在备用通道上：第一次拿到 Welcome 后 PrimaryProbe 探一次优先通道，之后每隔 PrimaryProbe；时刻记在会话上
+	if s.onPrimary() {
+		s.probeAt = time.Time{}
+	} else if s.probeAt.IsZero() {
+		s.probeAt = s.o.Now().Add(s.o.PrimaryProbe)
+	}
+	probe := time.NewTimer(s.o.PrimaryProbe)
+	if !s.probeAt.IsZero() {
+		probe.Reset(max(s.probeAt.Sub(s.o.Now()), 0))
+	}
+	defer probe.Stop()
 	for {
 		select {
 		case <-sctx.Done():
@@ -434,6 +631,20 @@ func (s *Session) runStream(ctx context.Context) (res streamResult) {
 				res.err = err
 				return res
 			}
+		case <-probe.C:
+			probe.Reset(s.o.PrimaryProbe)
+			if s.onPrimary() {
+				s.probeAt = time.Time{}
+				continue
+			}
+			s.probeAt = s.o.Now().Add(s.o.PrimaryProbe)
+			p := s.primary()
+			if err := p.Probe(sctx); err != nil {
+				s.log.Debug("优先通道仍不可达", "transport", p.Kind(), "err", err)
+				continue
+			}
+			res.err = errPrimaryBack
+			return res
 		case m := <-recv:
 			if stop := s.handle(sctx, m, users, send, renewal); stop != nil {
 				stop.welcomed, stop.welcomedAt = true, res.welcomedAt
@@ -441,30 +652,6 @@ func (s *Session) runStream(ctx context.Context) (res streamResult) {
 			}
 		}
 	}
-}
-
-// helloStream 是 helloSendError 用到的那一小块客户端流（便于用假流测试）。
-type helloStream interface {
-	Recv() (*nodev1.SessionResponse, error)
-	Trailer() metadata.MD
-}
-
-// helloSendError 把发 Hello 的错误换成真实原因：Send 返回 io.EOF 说明服务端已经结束流，
-// 真实状态和 trailer 要再 Recv 一次才拿得到；身份失效（PermissionDenied + 重新接入 trailer）
-// 包成 errReenrollRequired，交给 reenrollResult 当 Tombstone 处理。
-// 前提：面板在收到 Hello 之前不会往流里发消息，所以这一次 Recv 拿到的只能是流结束的状态，不会吞掉业务消息。
-func helloSendError(err error, stream helloStream) error {
-	if !errors.Is(err, io.EOF) {
-		return fmt.Errorf("发送 Hello: %w", err)
-	}
-	_, rerr := stream.Recv()
-	if reenrollRequired(rerr, stream.Trailer()) {
-		return fmt.Errorf("%w: %v", errReenrollRequired, rerr)
-	}
-	if rerr != nil && !errors.Is(rerr, io.EOF) {
-		return fmt.Errorf("发送 Hello: %w", rerr)
-	}
-	return fmt.Errorf("发送 Hello: %w", err)
 }
 
 // reenrollResult：流因身份失效被面板结束（errReenrollRequired）时，与收到 Tombstone 同样处理：
@@ -525,6 +712,12 @@ func (s *Session) handle(ctx context.Context, m *nodev1.SessionResponse, users *
 		s.emit(ctx, Event{Kind: EventUsersDelta, UsersDelta: body.UsersDelta})
 	case *nodev1.SessionResponse_TrafficAck:
 		s.emit(ctx, Event{Kind: EventTrafficAck, ReportID: body.TrafficAck.GetReportId()})
+	case *nodev1.SessionResponse_AccessAck:
+		s.emit(ctx, Event{Kind: EventAccessAck, ReportID: body.AccessAck.GetReportId()})
+	case *nodev1.SessionResponse_DefenseSettings:
+		s.emit(ctx, Event{Kind: EventDefenseSettings, DefenseSettings: body.DefenseSettings})
+	case *nodev1.SessionResponse_DefenseRules:
+		s.emit(ctx, Event{Kind: EventDefenseRules, DefenseRules: body.DefenseRules})
 	case *nodev1.SessionResponse_Certificate:
 		s.finishRenew(body.Certificate, renewal)
 	case *nodev1.SessionResponse_Command:

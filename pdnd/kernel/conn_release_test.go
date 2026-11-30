@@ -3,6 +3,7 @@ package kernel
 import (
 	"fmt"
 	"net"
+	"runtime"
 	"testing"
 	"time"
 
@@ -59,6 +60,9 @@ func runClientCloseRelease(t *testing.T, p lifecycleProto, holdAfterEOF bool) {
 		_ = conn.Close()
 	}
 	ok, why := waitFor(2*time.Second, func() (bool, string) {
+		// 两端都是裸 TCP 的转发走 splice，标准库把用过的管道留在 sync.Pool 里（每个 2 个 fd），
+		// 要等 GC 清掉池子、终结器关掉管道才还 fd；这里主动 GC，量的才是 pdnd 自己的释放。
+		runtime.GC()
 		live := c.liveSessionsForTest(tag)
 		online := len(c.OnlineIPs(tag))
 		g := goroutines()

@@ -232,6 +232,7 @@ func TestInboundPortKeyDerivation(t *testing.T) {
 		{"trojan", map[string]any{"network": "mkcp"}, "udp"},
 		{"trojan", map[string]any{"network": "ws"}, "tcp"},
 		{"hysteria2", nil, "udp"},
+		{"hysteria2", map[string]any{"hy3_caps": "fec,tcp-fallback"}, "tcp+udp"},
 		{"tuic", nil, "udp"},
 		{"juicity", nil, "udp"},
 		{"shadowsocks", nil, "tcp+udp"},

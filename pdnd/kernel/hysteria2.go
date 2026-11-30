@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/hy3wire"
 	"github.com/aegispanel/nodeagent/internal/confnum"
 	hy2 "github.com/aegispanel/nodeagent/internal/nativewire/hysteria2"
 	"github.com/aegispanel/nodeagent/route"
@@ -21,11 +24,6 @@ import (
 	N "github.com/sagernet/sing/common/network"
 	aTLS "github.com/sagernet/sing/common/tls"
 )
-
-// hysteria2TLSConfig keeps the protocol adapter independent from sing-box's
-// certificate loader while satisfying sing-quic's small TLS configuration
-// contract. The QUIC service upgrades this config with HTTP/3 ALPN itself.
-type hysteria2TLSConfig struct{ std *tls.Config }
 
 func (c *hysteria2TLSConfig) ServerName() string     { return c.std.ServerName }
 func (c *hysteria2TLSConfig) SetServerName(v string) { c.std.ServerName = v }
@@ -67,24 +65,29 @@ type hysteria2Adapter struct {
 	sessions userSessions
 	online   onlineDevices
 	// udpQuota 限每用户在途 UDP 会话数（udp_session_quota.go）。
-	udpQuota  udpSessionQuota
-	service   *hy2.Service[int]
-	packet    net.PacketConn
-	plane     DataPlane
-	connErr   connErrorReporter
-	limiters  core.SpeedLimiters
-	ctx       context.Context
-	cancel    context.CancelFunc
-	closed    bool
-	active    map[net.Conn]struct{}
-	closeOnce sync.Once
-	wg        sync.WaitGroup
-	updateMu  sync.Mutex
+	udpQuota udpSessionQuota
+	service  *hy2.Service[int]
+	packet   net.PacketConn
+	// tcpListener / tcpMux 是 HY3 tcp-fallback 的 TCP 入口（hysteria2_tcpfallback.go），没开为 nil。
+	tcpListener net.Listener
+	tcpMux      io.Closer
+	plane       DataPlane
+	connErr     connErrorReporter
+	limiters    core.SpeedLimiters
+	ctx         context.Context
+	cancel      context.CancelFunc
+	closed      bool
+	active      map[net.Conn]struct{}
+	closeOnce   sync.Once
+	wg          sync.WaitGroup
+	updateMu    sync.Mutex
 
 	salamander string
 	upBPS      uint64
 	downBPS    uint64
 	udpTimeout time.Duration
+	// hy3 为真时以 hy3 名义注册（同一实现，见 docs/protocols/integration.md）。
+	hy3 bool
 }
 
 var _ Adapter = (*hysteria2Adapter)(nil)
@@ -98,33 +101,35 @@ func newHysteria2Adapter(spec InboundSpec) (Adapter, error) {
 	}, nil
 }
 
-func (a *hysteria2Adapter) Protocol() string { return "hysteria2" }
+// newHY3Adapter 是 hy3 入站：与 hysteria2 共用实现，只换协议名，面板按 proto_hy3_v1 门禁投放。
+func newHY3Adapter(spec InboundSpec) (Adapter, error) {
+	adapter, _ := newHysteria2Adapter(spec)
+	adapter.(*hysteria2Adapter).hy3 = true
+	return adapter, nil
+}
+
+func (a *hysteria2Adapter) Protocol() string {
+	if a.hy3 {
+		return "hy3"
+	}
+	return "hysteria2"
+}
 
 func (a *hysteria2Adapter) Validate(spec InboundSpec) error {
-	if !strings.EqualFold(spec.Config.Protocol, "hysteria2") {
-		return fmt.Errorf("hysteria2 adapter received protocol %q", spec.Config.Protocol)
+	if !strings.EqualFold(spec.Config.Protocol, a.Protocol()) {
+		return fmt.Errorf("%s adapter received protocol %q", a.Protocol(), spec.Config.Protocol)
 	}
 	if spec.Config.Port < 1 || spec.Config.Port > 65535 {
 		return fmt.Errorf("hysteria2 port is invalid")
 	}
-	if network := strings.TrimSpace(rawString(spec.Config.Raw, "network")); network != "" && !strings.EqualFold(network, "udp") {
+	if network := strings.TrimSpace(base.RawString(spec.Config.Raw, "network")); network != "" && !strings.EqualFold(network, "udp") {
 		return fmt.Errorf("hysteria2 requires UDP transport, got %q", network)
 	}
 	if err := checkInboundCertificate(spec.Config.Raw); err != nil {
 		return fmt.Errorf("hysteria2 %w", err)
 	}
-	if raw, ok := spec.Config.Raw["obfs"]; ok && raw != nil {
-		obj, ok := raw.(map[string]any)
-		if !ok {
-			return fmt.Errorf("hysteria2 obfs must be an object")
-		}
-		typ := strings.ToLower(strings.TrimSpace(rawString(obj, "type")))
-		if typ != string(hy2.ObfsTypeSalamander) {
-			return fmt.Errorf("hysteria2 only supports salamander obfs, got %q", typ)
-		}
-		if strings.TrimSpace(rawString(obj, "password")) == "" {
-			return fmt.Errorf("hysteria2 salamander password is required")
-		}
+	if _, _, err := hysteria2Obfs(spec.Config.Raw); err != nil {
+		return err
 	}
 	for _, key := range []string{"up_mbps", "down_mbps"} {
 		if value, exists := spec.Config.Raw[key]; exists {
@@ -135,6 +140,29 @@ func (a *hysteria2Adapter) Validate(spec InboundSpec) error {
 			_ = n
 		}
 	}
+	if _, err := hysteria2IgnoreClientBandwidth(spec.Config.Raw); err != nil {
+		return err
+	}
+	if _, err := hysteria2ClientBandwidthCap(spec.Config.Raw); err != nil {
+		return err
+	}
+	if _, err := hysteria2AdaptiveBrutal(spec.Config.Raw); err != nil {
+		return err
+	}
+	caps, err := hysteria2ServerCaps(spec.Config.Raw)
+	if err != nil {
+		return err
+	}
+	if _, _, err := hysteria2PortPool(spec.Config.Raw, spec.Config.Port, caps); err != nil {
+		return err
+	}
+	if _, err := hysteria2MASQUEMode(spec.Config.Raw); err != nil {
+		return err
+	}
+	// obfs2 在混淆类型里开，能力位由服务端自动带上；只写在 hy3_caps 里等于谎报。
+	if typ, _, _ := hysteria2Obfs(spec.Config.Raw); caps.Has(hy3wire.CapObfs2) && typ != hy2.ObfsTypeObfs2 {
+		return fmt.Errorf("hysteria2 hy3_caps obfs2 requires obfs.type obfs2")
+	}
 	if value, exists := spec.Config.Raw["udp_timeout"]; exists {
 		if _, err := parseHysteriaDuration(value); err != nil {
 			return fmt.Errorf("hysteria2 udp_timeout: %w", err)
@@ -144,6 +172,31 @@ func (a *hysteria2Adapter) Validate(spec InboundSpec) error {
 		return err
 	}
 	return nil
+}
+
+// hysteria2IgnoreClientBandwidth 读可选的 ignore_client_bandwidth（强制 BBR）：为真时服务端
+// 无视客户端声明的带宽，连接一律走 BBR 并让客户端也用 BBR（AuthResponse 的 rx=auto），
+// 不再按声明速率硬发（Brutal）。与 sing-box 同名同义，所以也同它一样不能与 up_mbps /
+// down_mbps 同时给：那两个值只对 Brutal 有意义（封顶客户端声明的速率），BBR 下没有
+// 「按节点封顶」这回事，带着它们只会让人以为限了速。每用户的限速（面板下发的
+// speed_limit）与此无关，TCP 子流与 UDP 会话都照常套用户的令牌桶。
+func hysteria2IgnoreClientBandwidth(raw map[string]any) (bool, error) {
+	value, exists := raw["ignore_client_bandwidth"]
+	if !exists || value == nil {
+		return false, nil
+	}
+	ignore, ok := value.(bool)
+	if !ok {
+		return false, fmt.Errorf("hysteria2 ignore_client_bandwidth must be a boolean")
+	}
+	if ignore {
+		for _, key := range []string{"up_mbps", "down_mbps"} {
+			if n, _ := nonNegativeInt(raw[key]); n > 0 {
+				return false, fmt.Errorf("hysteria2 ignore_client_bandwidth conflicts with %s", key)
+			}
+		}
+	}
+	return ignore, nil
 }
 
 // hysteria2UDPQueueSize 读可选的 udp_queue_size（每个 UDP 会话的接收队列长度，
@@ -160,6 +213,115 @@ func hysteria2UDPQueueSize(raw map[string]any) (int, error) {
 	return n, nil
 }
 
+// hysteria2ClientBandwidthCap 读可选的 bandwidth_cap_mbps（Mbps）。
+// 它是服务端对 Brutal 目标速率的上限，客户端声明只作提示，防虚报。
+// 与 ignore_client_bandwidth 互斥：后者强制 BBR，没有 Brutal 速率可封。
+func hysteria2ClientBandwidthCap(raw map[string]any) (uint64, error) {
+	value, exists := raw["bandwidth_cap_mbps"]
+	if !exists || value == nil {
+		return 0, nil
+	}
+	n, ok := nonNegativeInt(value)
+	if !ok || n > 1_000_000 {
+		return 0, fmt.Errorf("hysteria2 bandwidth_cap_mbps must be a non-negative integer (Mbps)")
+	}
+	if n > 0 {
+		ignore, err := hysteria2IgnoreClientBandwidth(raw)
+		if err != nil {
+			return 0, err
+		}
+		if ignore {
+			return 0, fmt.Errorf("hysteria2 bandwidth_cap_mbps conflicts with ignore_client_bandwidth")
+		}
+	}
+	return uint64(n) * hysteria.MbpsToBps, nil
+}
+
+// hysteria2AdaptiveBrutal 读可选的 adaptive_brutal（缺省关）。开启后按实测
+// 丢包与吞吐闭环调整 Brutal 目标速率；BBR 下没有意义，与
+// ignore_client_bandwidth 互斥。
+func hysteria2AdaptiveBrutal(raw map[string]any) (bool, error) {
+	value, exists := raw["adaptive_brutal"]
+	if !exists || value == nil {
+		return false, nil
+	}
+	on, ok := value.(bool)
+	if !ok {
+		return false, fmt.Errorf("hysteria2 adaptive_brutal must be a boolean")
+	}
+	if on {
+		ignore, err := hysteria2IgnoreClientBandwidth(raw)
+		if err != nil {
+			return false, err
+		}
+		if ignore {
+			return false, fmt.Errorf("hysteria2 adaptive_brutal conflicts with ignore_client_bandwidth")
+		}
+	}
+	return on, nil
+}
+
+// hysteria2Obfs 读可选的 obfs：salamander（HY2 标准）或 obfs2（HY3，只有专属客户端
+// 能连）。没配返回空类型。
+func hysteria2Obfs(raw map[string]any) (typ, password string, err error) {
+	value, ok := raw["obfs"]
+	if !ok || value == nil {
+		return "", "", nil
+	}
+	obj, ok := value.(map[string]any)
+	if !ok {
+		return "", "", fmt.Errorf("hysteria2 obfs must be an object")
+	}
+	typ = strings.ToLower(strings.TrimSpace(base.RawString(obj, "type")))
+	if typ != hy2.ObfsTypeSalamander && typ != hy2.ObfsTypeObfs2 {
+		return "", "", fmt.Errorf("hysteria2 obfs type must be salamander or obfs2, got %q", typ)
+	}
+	password = strings.TrimSpace(base.RawString(obj, "password"))
+	if password == "" {
+		return "", "", fmt.Errorf("hysteria2 %s password is required", typ)
+	}
+	return typ, password, nil
+}
+
+// hysteria2PortPool 给 HY3 portpool 取候选端口（主端口加跳跃端口）与换端口间隔
+// （hop_interval，缺省 30s）。声明了 portpool 却没配跳跃端口时报错：没有端口可分。
+func hysteria2PortPool(raw map[string]any, mainPort int, caps hy3wire.Capability) ([]uint16, time.Duration, error) {
+	if !caps.Has(hy3wire.CapPortPool) {
+		return nil, 0, nil
+	}
+	hop, err := parseHysteria2HopPorts(base.RawString(raw, "hop_ports"), mainPort)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(hop) == 0 {
+		return nil, 0, fmt.Errorf("hysteria2 hy3_caps portpool requires hop_ports")
+	}
+	pool := []uint16{uint16(mainPort)}
+	for _, p := range hop {
+		pool = append(pool, uint16(p))
+	}
+	interval := 30 * time.Second
+	if s := strings.TrimSpace(base.RawString(raw, "hop_interval")); s != "" {
+		d, err := time.ParseDuration(s)
+		if err != nil || d <= 0 {
+			return nil, 0, fmt.Errorf("hysteria2 hop_interval: invalid duration %q", s)
+		}
+		interval = d
+	}
+	return pool, interval, nil
+}
+
+// hysteria2ServerCaps 读可选的 hy3_caps（逗号分隔的能力名）。空表示不协商，
+// 认证响应不带 Hysteria-Caps 头，行为与 HY2 完全一致。未知能力名报错，
+// 避免拼错后被静默忽略。
+func hysteria2ServerCaps(raw map[string]any) (hy3wire.Capability, error) {
+	value := strings.TrimSpace(base.RawString(raw, "hy3_caps"))
+	if value == "" {
+		return 0, nil
+	}
+	return hy3wire.ParseCapsStrict(value)
+}
+
 func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks AdapterHooks) error {
 	if parent == nil || hooks.DataPlane == nil {
 		return fmt.Errorf("hysteria2 requires context and data plane")
@@ -174,11 +336,13 @@ func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks
 	stdTLS := &tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS13}
 	tlsConfig := &hysteria2TLSConfig{std: stdTLS}
 	ctx, cancel := context.WithCancel(parent)
-	connErr := newConnErrorReporter(hooks, spec, "hysteria2")
+	connErr := newConnErrorReporter(hooks, spec, a.Protocol())
 
-	var salamander string
-	if obj, ok := spec.Config.Raw["obfs"].(map[string]any); ok {
-		salamander = strings.TrimSpace(rawString(obj, "password"))
+	var salamander, obfs2 string
+	if typ, password, _ := hysteria2Obfs(spec.Config.Raw); typ == hy2.ObfsTypeObfs2 {
+		obfs2 = password
+	} else {
+		salamander = password
 	}
 	up, _ := nonNegativeInt(spec.Config.Raw["up_mbps"])
 	down, _ := nonNegativeInt(spec.Config.Raw["down_mbps"])
@@ -198,9 +362,25 @@ func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks
 		cancel()
 		return err
 	}
+	ignoreClientBandwidth, _ := hysteria2IgnoreClientBandwidth(spec.Config.Raw)
+	capBPS, err := hysteria2ClientBandwidthCap(spec.Config.Raw)
+	if err != nil {
+		cancel()
+		return err
+	}
+	adaptiveBrutal, _ := hysteria2AdaptiveBrutal(spec.Config.Raw)
+	serverCaps, _ := hysteria2ServerCaps(spec.Config.Raw)
+	portPool, portPoolInterval, err := hysteria2PortPool(spec.Config.Raw, spec.Config.Port, serverCaps)
+	if err != nil {
+		cancel()
+		return err
+	}
+	masqueMode, _ := hysteria2MASQUEMode(spec.Config.Raw)
 	service, err := hy2.NewService[int](hy2.ServiceOptions{
+		PortPool: portPool, PortPoolInterval: portPoolInterval, MASQUEMode: masqueMode,
 		Context: ctx, Logger: newSingConnErrorLogger(connErr, nil), SendBPS: uint64(up) * hysteria.MbpsToBps,
-		ReceiveBPS: uint64(down) * hysteria.MbpsToBps, SalamanderPassword: salamander,
+		ReceiveBPS: uint64(down) * hysteria.MbpsToBps, IgnoreClientBandwidth: ignoreClientBandwidth, SalamanderPassword: salamander,
+		Obfs2Password: obfs2, ServerCaps: serverCaps, AdaptiveBrutal: adaptiveBrutal, BrutalCapBPS: capBPS,
 		TLSConfig: tlsConfig, UDPTimeout: udpTimeout, UDPQueueSize: udpQueueSize, Handler: a,
 		MasqueradeHandler: hysteria2RejectHandler(connErr),
 	})
@@ -217,14 +397,40 @@ func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks
 		cancel()
 		return err
 	}
+	hopPortsStr := base.RawString(spec.Config.Raw, "hop_ports")
+	hopPorts, hopErr := parseHysteria2HopPorts(hopPortsStr, spec.Config.Port)
+	if hopErr != nil {
+		cancel()
+		_ = packet.Close()
+		return hopErr
+	}
+	listenConn := packet
+	if len(hopPorts) > 0 {
+		var extraConns []net.PacketConn
+		for _, port := range hopPorts {
+			pConn, pErr := net.ListenPacket("udp", net.JoinHostPort(listen, strconv.Itoa(port)))
+			if pErr != nil {
+				for _, opened := range extraConns {
+					_ = opened.Close()
+				}
+				_ = packet.Close()
+				cancel()
+				return &PortInUseError{Port: port, L4: "udp", Err: pErr}
+			}
+			extraConns = append(extraConns, pConn)
+		}
+		if len(extraConns) > 0 {
+			listenConn = newHysteria2HopPacketConn(packet, extraConns)
+		}
+	}
 	a.mu.Lock()
 	if a.closed || a.service != nil {
 		a.mu.Unlock()
 		cancel()
-		_ = packet.Close()
+		_ = listenConn.Close()
 		return fmt.Errorf("hysteria2 adapter already started or closed")
 	}
-	a.spec, a.plane, a.ctx, a.cancel, a.service, a.packet = spec, hooks.DataPlane, ctx, cancel, service, packet
+	a.spec, a.plane, a.ctx, a.cancel, a.service, a.packet = spec, hooks.DataPlane, ctx, cancel, service, listenConn
 	a.connErr = connErr
 	a.salamander, a.upBPS, a.downBPS, a.udpTimeout = salamander, uint64(up)*hysteria.MbpsToBps, uint64(down)*hysteria.MbpsToBps, udpTimeout
 	a.mu.Unlock()
@@ -232,11 +438,17 @@ func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks
 		_ = a.Close()
 		return err
 	}
-	if err := service.Start(packet); err != nil {
+	if err := service.Start(listenConn); err != nil {
 		_ = a.Close()
 		return fmt.Errorf("hysteria2 listen: %w", err)
 	}
-	warnSmallQUICSocketBuffers("hysteria2", spec.Config.Port, packet)
+	if hy3TCPFallback(spec.Config.Raw) {
+		if err := a.startTCPFallback(ctx, listen, spec.Config.Port, stdTLS); err != nil {
+			_ = a.Close()
+			return err
+		}
+	}
+	warnSmallQUICSocketBuffers(a.Protocol(), spec.Config.Port, packet)
 	return nil
 }
 
@@ -250,7 +462,7 @@ func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks
 func hysteria2RejectHandler(connErr connErrorReporter) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.Host == "hysteria" && r.URL != nil && r.URL.Path == "/auth" {
-			connErr.request(StageSession, r.RemoteAddr, markConnError(connErrAuth, fmt.Errorf("hysteria2 auth rejected")))
+			connErr.request(StageSession, r.RemoteAddr, base.MarkAuthAttempt(fmt.Errorf("hysteria2 auth rejected"), []byte(r.Header.Get("Hysteria-Auth"))))
 		} else {
 			connErr.request(StageSession, r.RemoteAddr, fmt.Errorf("hysteria2 non-auth HTTP/3 request"))
 		}
@@ -395,7 +607,7 @@ func (a *hysteria2Adapter) NewConnectionEx(ctx context.Context, conn net.Conn, s
 		}
 		epoch := a.sessions.epoch()
 		index, user, ok := a.userFromContext(ctx)
-		if admitErr := admissionError("hysteria2", ok, ok && a.online.enter(user, source.AddrString())); admitErr != nil {
+		if admitErr := base.AdmissionError(a.Protocol(), ok, ok && a.online.enter(user, source.AddrString())); admitErr != nil {
 			a.connErr.addr(StageSession, source.UDPAddr(), admitErr)
 			if hs, ok := conn.(N.HandshakeFailure); ok {
 				_ = hs.HandshakeFailure(fmt.Errorf("hysteria2 user is not authorized"))
@@ -409,7 +621,7 @@ func (a *hysteria2Adapter) NewConnectionEx(ctx context.Context, conn net.Conn, s
 			return
 		}
 		defer sess.close()
-		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "hysteria2", SourceIP: source.Addr, SourcePort: source.Port}
+		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: a.Protocol(), SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID}
 		upstream, err := a.plane.DialTCP(ctx, meta, destination)
 		if err != nil {
 			a.connErr.addr(StageSession, source.UDPAddr(), err)
@@ -424,8 +636,8 @@ func (a *hysteria2Adapter) NewConnectionEx(ctx context.Context, conn net.Conn, s
 				return
 			}
 		}
-		// 子流的 Close 语义与 TCP 半关闭不同：沿用「一侧结束即两端全关」。
-		sess.relay(conn, upstream, core.RelayOptions{Limiter: a.limiters.For(user), NoHalfClose: true})
+		// QUIC 流通过 CloseWrite 发送 FIN，保留下行；空闲收尾由共用 Relay 限时。
+		sess.relay(conn, upstream, core.RelayOptions{Limiter: a.limiters.For(user)})
 		_ = index
 	})
 }
@@ -448,17 +660,18 @@ func (a *hysteria2Adapter) NewPacketConnectionEx(ctx context.Context, conn N.Pac
 		// epoch 要在查用户之前取，见 userSessions 的竞态说明。
 		epoch := a.sessions.epoch()
 		_, user, ok := a.userFromContext(ctx)
-		if admitErr := admissionError("hysteria2", ok, ok && a.online.enter(user, source.AddrString())); admitErr != nil {
+		if admitErr := base.AdmissionError(a.Protocol(), ok, ok && a.online.enter(user, source.AddrString())); admitErr != nil {
 			a.connErr.addr(StageSession, source.UDPAddr(), admitErr)
 			return
 		}
 		defer a.online.leave(user, source.AddrString())
 		if !a.udpQuota.acquire(user.ID) {
-			a.connErr.addr(StageSession, source.UDPAddr(), udpSessionLimitError("hysteria2"))
+			a.connErr.addr(StageSession, source.UDPAddr(), udpSessionLimitError(a.Protocol()))
 			return
 		}
 		defer a.udpQuota.release(user.ID)
-		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "udp", Protocol: "hysteria2", SourceIP: source.Addr, SourcePort: source.Port}
+		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "udp", Protocol: a.Protocol(), SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID}
+		guard := newUDPRouteGuard(a.plane, meta, destination)
 		upstream, err := a.plane.ListenUDP(ctx, meta, destination)
 		if err != nil {
 			a.connErr.addr(StageSession, source.UDPAddr(), err)
@@ -473,7 +686,7 @@ func (a *hysteria2Adapter) NewPacketConnectionEx(ctx context.Context, conn N.Pac
 			return
 		}
 		defer sess.close()
-		relayHy2UDP(ctx, conn, upstream, destination, user.ID, sess.up(), sess.down())
+		relayHy2UDP(ctx, conn, upstream, destination, guard, user.ID, a.limiters.For(user), sess.up(), sess.down())
 	}()
 }
 
@@ -501,6 +714,7 @@ func (a *hysteria2Adapter) Close() error {
 		a.mu.Lock()
 		a.closed = true
 		cancel, service, packet := a.cancel, a.service, a.packet
+		tcpListener, tcpMux := a.tcpListener, a.tcpMux
 		active := make([]net.Conn, 0, len(a.active))
 		for conn := range a.active {
 			active = append(active, conn)
@@ -508,6 +722,10 @@ func (a *hysteria2Adapter) Close() error {
 		a.mu.Unlock()
 		if cancel != nil {
 			cancel()
+		}
+		if tcpListener != nil {
+			_ = tcpListener.Close()
+			_ = tcpMux.Close()
 		}
 		if service != nil {
 			_ = service.Close()
@@ -532,28 +750,11 @@ func nonNegativeInt(value any) (int, bool) {
 	return n, ok && n >= 0
 }
 
-// parseHysteriaDuration 读一个时长字段：数字按整秒，字符串按 Go 时长语法。
-func parseHysteriaDuration(value any) (time.Duration, error) {
-	d, ok := confnum.Duration(value)
-	if !ok {
-		return 0, fmt.Errorf("must be a duration or seconds")
-	}
-	return d, nil
-}
+func (a *hysteria2Adapter) usersBeforeStart() {}
 
-func resolveUDPAddr(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr, error) {
-	if destination.IsIP() {
-		return destination.UDPAddr(), nil
-	}
-	if strings.TrimSpace(destination.Fqdn) == "" {
-		return nil, fmt.Errorf("invalid UDP destination")
-	}
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", destination.Fqdn)
-	if err != nil || len(addrs) == 0 {
-		if err == nil {
-			err = fmt.Errorf("no address")
-		}
-		return nil, err
-	}
-	return &net.UDPAddr{IP: net.IP(addrs[0].AsSlice()), Port: int(destination.Port), Zone: addrs[0].Zone()}, nil
+func (a *hysteria2Adapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *hysteria2Adapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
 }

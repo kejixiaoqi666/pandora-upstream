@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"net/netip"
@@ -76,13 +77,13 @@ func (a *juicityAdapter) Validate(spec InboundSpec) error {
 	if spec.Config.Port < 1 || spec.Config.Port > 65535 {
 		return fmt.Errorf("juicity port is invalid")
 	}
-	if network := strings.TrimSpace(rawString(spec.Config.Raw, "network")); network != "" && !strings.EqualFold(network, "udp") {
+	if network := strings.TrimSpace(base.RawString(spec.Config.Raw, "network")); network != "" && !strings.EqualFold(network, "udp") {
 		return fmt.Errorf("juicity requires UDP transport, got %q", network)
 	}
 	if err := checkInboundCertificate(spec.Config.Raw); err != nil {
 		return fmt.Errorf("juicity %w", err)
 	}
-	if cc := strings.ToLower(strings.TrimSpace(rawString(spec.Config.Raw, "congestion_control"))); cc != "" && cc != "cubic" && cc != "new_reno" && cc != "bbr" {
+	if cc := strings.ToLower(strings.TrimSpace(base.RawString(spec.Config.Raw, "congestion_control"))); cc != "" && cc != "cubic" && cc != "new_reno" && cc != "bbr" {
 		return fmt.Errorf("juicity unsupported congestion_control %q", cc)
 	}
 	return nil
@@ -203,7 +204,7 @@ func (a *juicityAdapter) handleConn(conn *quic.Conn) {
 	go func() { _, _ = io.Copy(io.Discard, uni) }()
 	ip := remoteIP(conn.RemoteAddr())
 	if !a.online.enter(user, ip) {
-		a.connErr.addr(StageSession, conn.RemoteAddr(), deviceLimitError("juicity"))
+		a.connErr.addr(StageSession, conn.RemoteAddr(), base.DeviceLimitError("juicity"))
 		_ = conn.CloseWithError(0x102, "device limit")
 		return
 	}
@@ -250,7 +251,7 @@ func (a *juicityAdapter) authenticate(conn *quic.Conn, stream *quic.ReceiveStrea
 	entry, ok := a.users[id.String()]
 	a.mu.RUnlock()
 	if !ok || !entry.active {
-		return core.User{}, markConnError(connErrAuth, fmt.Errorf("unknown juicity user"))
+		return core.User{}, base.MarkAuthAttempt(fmt.Errorf("unknown juicity user"), auth[2:18])
 	}
 	state := conn.ConnectionState().TLS
 	token, err := state.ExportKeyingMaterial(string(auth[2:18]), []byte(entry.user.UUID), 32)
@@ -258,7 +259,7 @@ func (a *juicityAdapter) authenticate(conn *quic.Conn, stream *quic.ReceiveStrea
 		return core.User{}, err
 	}
 	if subtle.ConstantTimeCompare(token, auth[juicityAuthBytes-32:]) != 1 {
-		return core.User{}, markConnError(connErrAuth, fmt.Errorf("invalid juicity token"))
+		return core.User{}, base.MarkAuthAttempt(fmt.Errorf("invalid juicity token"), auth[2:18])
 	}
 	return entry.user, nil
 }
@@ -286,7 +287,7 @@ func (a *juicityAdapter) handleStream(ctx context.Context, conn *quic.Conn, stre
 
 func (a *juicityAdapter) handleTCPStream(ctx context.Context, conn *quic.Conn, stream *quic.Stream, user core.User, destination juicityAddress, sess *userSession) {
 	sourceIP, sourcePort := sourceFromAddr(conn.RemoteAddr())
-	meta := route.Meta{Domain: destination.domain(), IP: destination.ip(), Port: destination.Port, Network: "tcp", Protocol: "juicity", SourceIP: sourceIP, SourcePort: sourcePort}
+	meta := route.Meta{Domain: destination.domain(), IP: destination.ip(), Port: destination.Port, Network: "tcp", Protocol: "juicity", SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		a.connErr.addr(StageSession, conn.RemoteAddr(), err)
@@ -544,4 +545,13 @@ func sourceFromAddr(addr net.Addr) (netip.Addr, uint16) {
 	ip, _ := netip.ParseAddr(host)
 	n, _ := strconv.ParseUint(port, 10, 16)
 	return ip, uint16(n)
+}
+
+func (a *juicityAdapter) usersBeforeStart() {}
+
+func (a *juicityAdapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *juicityAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"net/http"
@@ -201,9 +202,7 @@ func TestXHTTPAutoAcceptsEveryClientMode(t *testing.T) {
 	t.Run("会话结束后不留在会话中转里", func(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			adapter.xhttpBroker.mu.Lock()
-			left := len(adapter.xhttpBroker.sessions)
-			adapter.xhttpBroker.mu.Unlock()
+			left := adapter.xhttpBroker.Stats().Sessions
 			if left == 0 {
 				return
 			}
@@ -219,7 +218,7 @@ func TestXHTTPAutoAcceptsEveryClientMode(t *testing.T) {
 // TestXHTTPPacketQueuePushWaitBlocksInsteadOfFailing：下行与 stream-up 上行是本端
 // 产生的流，队列满时要等读端，不能像 Push 那样报「队列已满」把连接打断。
 func TestXHTTPPacketQueuePushWaitBlocksInsteadOfFailing(t *testing.T) {
-	queue, err := NewXHTTPPacketQueue(2)
+	queue, err := xhttp.NewPacketQueue(2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +229,7 @@ func TestXHTTPPacketQueuePushWaitBlocksInsteadOfFailing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := queue.Push(XHTTPPacket{Seq: 2, Payload: []byte{2}}); err == nil {
+	if err := queue.Push(xhttp.Packet{Seq: 2, Payload: []byte{2}}); err == nil {
 		t.Fatal("满队列的 Push 应当报错（packet-up 线上包的既有语义）")
 	}
 	done := make(chan error, 1)

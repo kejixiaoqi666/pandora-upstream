@@ -34,8 +34,15 @@ func CollectHostMetrics() *nodev1.HostMetrics {
 	h := readHostCounters()
 	m := hostMetricsFrom(s, h)
 	m.Partial = h.missingSource || s.Mem.Total == 0
+	// 对端网段的重传增量；读不到（非 Linux、netlink 被禁）就不带这一项，不算 partial
+	if samples, err := collectPeerSamples(); err == nil {
+		m.PeerLoss = peerLoss.Update(samples)
+	}
 	return m
 }
+
+// peerLoss 记着上一节拍的连接计数，换算成增量。
+var peerLoss peerLossTracker
 
 // hostMetricsFrom 把采样换算成 proto 口径并钳到字段范围：CPU 万分比（0–10000），
 // 负载 ×100，内存与磁盘按字节，网卡是开机以来的累计字节。

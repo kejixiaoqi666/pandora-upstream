@@ -12,15 +12,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/netip"
-	"strconv"
 	"sync"
-	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -40,6 +40,8 @@ type vlessMuxSession struct {
 	adapter *vlessAdapter
 	ctx     context.Context
 	user    core.User
+	// source 是外层连接的客户端地址，TCP 与 UDP 子流的路由元数据都带它（访问留证按它记来源）。
+	source  netip.Addr
 	writer  *bufio.Writer
 	mu      sync.Mutex
 	streams map[uint16]*vlessMuxStream
@@ -52,11 +54,39 @@ type vlessMuxStream struct {
 	dest      M.Socksaddr
 	pipeW     *io.PipeWriter
 	pipeR     *io.PipeReader
+	// udp 只在 UDP 子流上有：整条子流共用的上行队列与按目标复用的上游 socket。
+	udp *vlessMuxUDP
+}
+
+// vlessMuxUDPQueue 是一条 UDP 子流的上行队列长度。队列满了丢包（UDP 语义），
+// 读循环不能被某个目标的建立（路由、出站握手）或限速卡住。
+const vlessMuxUDPQueue = 128
+
+type vlessMuxUDPPacket struct {
+	dest    M.Socksaddr
+	payload []byte
+}
+
+// vlessMuxUDP 是 XUDP 子流的上游侧：一个按目标复用上游 socket 的路由连接（与 sing-mux、
+// AnyTLS 的 UoT 子流同一套，名额、限速、空闲回收都在里面），加一个按序写上游的 goroutine
+// 和一个把回包写回客户端的 goroutine。旧实现每个上行包新建 socket、起 goroutine、分配 64KB、
+// 只收一个回包：CPU 高，多回包的 UDP 丢包，只发不回的包每个占一个 socket 两秒。
+type vlessMuxUDP struct {
+	conn   *uotRoutedPacketConn
+	up     chan vlessMuxUDPPacket
+	cancel context.CancelFunc
+}
+
+func (u *vlessMuxUDP) close() {
+	u.cancel()
+	_ = u.conn.Close()
 }
 
 func (a *vlessAdapter) handleVLESSMux(ctx context.Context, conn net.Conn, user core.User, realitySession *RealitySession, remoteIPValue string) error {
+	// 解不出时保持零值：与非 mux 路径同口径。
+	source, _ := netip.ParseAddr(remoteIPValue)
 	s := &vlessMuxSession{
-		adapter: a, ctx: ctx, user: user,
+		adapter: a, ctx: ctx, user: user, source: source,
 		writer:  bufio.NewWriterSize(conn, 32<<10),
 		streams: make(map[uint16]*vlessMuxStream),
 	}
@@ -84,7 +114,7 @@ func (a *vlessAdapter) handleVLESSMux(ctx context.Context, conn net.Conn, user c
 			if network != vlessMuxNetworkTCP && network != vlessMuxNetworkUDP {
 				return fmt.Errorf("vless mux network %d unsupported", network)
 			}
-			stream = s.newStream(streamID, network, destination, remoteIPValue, realitySession != nil)
+			stream = s.newStream(streamID, network, destination, realitySession != nil)
 		case vlessMuxStatusKeep:
 			if stream == nil {
 				_ = s.writeClose(streamID, true)
@@ -120,19 +150,12 @@ func (a *vlessAdapter) handleVLESSMux(ctx context.Context, conn net.Conn, user c
 				s.removeStream(streamID, true)
 			}
 		} else {
-			s.wg.Add(1)
-			go func(id uint16, st *vlessMuxStream, payload []byte) {
-				defer s.wg.Done()
-				if err := s.forwardUDP(st, payload); err != nil {
-					_ = s.writeClose(id, true)
-					s.removeStream(id, true)
-				}
-			}(streamID, stream, data)
+			s.queueUDP(stream, stream.dest, data)
 		}
 	}
 }
 
-func (s *vlessMuxSession) newStream(id uint16, network byte, destination M.Socksaddr, remoteIPValue string, reality bool) *vlessMuxStream {
+func (s *vlessMuxSession) newStream(id uint16, network byte, destination M.Socksaddr, reality bool) *vlessMuxStream {
 	pipeR, pipeW := io.Pipe()
 	stream := &vlessMuxStream{sessionID: id, network: network, dest: destination, pipeW: pipeW, pipeR: pipeR}
 	s.mu.Lock()
@@ -142,24 +165,84 @@ func (s *vlessMuxSession) newStream(id uint16, network byte, destination M.Socks
 		s.wg.Add(1)
 		goGuarded(nil, func() {
 			defer s.wg.Done()
-			s.forwardTCP(stream, remoteIPValue, reality)
+			s.forwardTCP(stream, reality)
 		})
+	} else {
+		s.startUDP(stream)
 	}
 	return stream
 }
 
-func (s *vlessMuxSession) forwardTCP(stream *vlessMuxStream, remoteIPValue string, reality bool) {
+// startUDP 给 UDP 子流建上游侧并起两个 goroutine；子流移除或外层断开时 close 一并收掉。
+func (s *vlessMuxSession) startUDP(stream *vlessMuxStream) {
+	a := s.adapter
+	ctx, cancel := context.WithCancel(s.ctx)
+	meta := route.Meta{Network: "udp", Protocol: "vless-mux", SourceIP: s.source, UserID: s.user.ID, ChainCode: s.user.ChainCode}
+	remote := base.StringAddr(s.source.String())
+	u := &vlessMuxUDP{
+		up:     make(chan vlessMuxUDPPacket, vlessMuxUDPQueue),
+		cancel: cancel,
+		conn: newUOTRoutedPacketConn(ctx, a.plane, meta, uotUDPLimits{
+			quota: &a.muxUDP, userID: s.user.ID, limiter: a.limiters.For(s.user),
+			onDrop: func(err error) {
+				if errors.Is(err, errUOTTargetLimit) {
+					err = udpSessionLimitError("vless")
+				}
+				a.connErr.addr(StageSession, remote, err)
+			},
+		}),
+	}
+	stream.udp = u
+	s.wg.Add(2)
+	goGuarded(nil, func() {
+		defer s.wg.Done()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case p := <-u.up:
+				// 写不出去（名额用完、目标无效等）由路由连接丢包并经 onDrop 记录，这里只数写出去的。
+				if n, _ := u.conn.WriteTo(p.payload, p.dest); n > 0 {
+					a.addTraffic(s.user, int64(n), 0)
+				}
+			}
+		}
+	})
+	goGuarded(nil, func() {
+		defer s.wg.Done()
+		for {
+			packet, err := u.conn.next()
+			if err != nil {
+				return
+			}
+			if s.writePacketData(stream.sessionID, packet.payload, M.SocksaddrFromNet(packet.addr).Unwrap()) != nil {
+				return
+			}
+			a.addTraffic(s.user, 0, int64(len(packet.payload)))
+		}
+	})
+}
+
+// queueUDP 把一个上行包交给子流的写 goroutine；队列满了就丢。
+func (s *vlessMuxSession) queueUDP(stream *vlessMuxStream, dest M.Socksaddr, payload []byte) {
+	if stream.udp == nil {
+		return
+	}
+	select {
+	case stream.udp.up <- vlessMuxUDPPacket{dest: dest, payload: payload}:
+	default:
+	}
+}
+
+func (s *vlessMuxSession) forwardTCP(stream *vlessMuxStream, reality bool) {
 	if !stream.dest.IsValid() {
 		_ = s.writeClose(stream.sessionID, true)
 		s.removeStream(stream.sessionID, true)
 		return
 	}
-	meta := route.Meta{Domain: stream.dest.Fqdn, IP: stream.dest.Addr, Port: stream.dest.Port, Network: "tcp", Protocol: "vless-mux"}
+	meta := route.Meta{Domain: stream.dest.Fqdn, IP: stream.dest.Addr, Port: stream.dest.Port, Network: "tcp", Protocol: "vless-mux", SourceIP: s.source, UserID: s.user.ID, ChainCode: s.user.ChainCode}
 	if reality {
 		meta.Protocol = "vless-reality-mux"
-	}
-	if source, err := netip.ParseAddr(remoteIPValue); err == nil {
-		meta.SourceIP = source
 	}
 	upstream, err := s.adapter.plane.DialTCP(s.ctx, meta, stream.dest)
 	if err != nil {
@@ -185,41 +268,6 @@ func (c *vlessMuxTCPConn) Write(p []byte) (int, error) {
 
 func (c *vlessMuxTCPConn) Close() error {
 	return c.session.writeClose(c.stream.sessionID, false)
-}
-
-func (s *vlessMuxSession) forwardUDP(stream *vlessMuxStream, payload []byte) error {
-	if !stream.dest.IsValid() {
-		return fmt.Errorf("vless mux UDP destination missing")
-	}
-	meta := route.Meta{Domain: stream.dest.Fqdn, IP: stream.dest.Addr, Port: stream.dest.Port, Network: "udp", Protocol: "vless-mux"}
-	upstream, err := s.adapter.plane.ListenUDP(s.ctx, meta, stream.dest)
-	if err != nil {
-		return err
-	}
-	defer upstream.Close()
-	destinationAddr, err := vlessDestinationUDPAddr(stream.dest)
-	if err != nil {
-		return err
-	}
-	if _, err := upstream.WriteTo(payload, destinationAddr); err != nil {
-		return err
-	}
-	_ = upstream.SetReadDeadline(time.Now().Add(2 * time.Second))
-	response := make([]byte, vlessUDPMaxPacket)
-	n, sourceAddr, err := upstream.ReadFrom(response)
-	if err != nil {
-		return err
-	}
-	responseDestination := stream.dest
-	if sourceAddr != nil {
-		if host, portText, splitErr := net.SplitHostPort(sourceAddr.String()); splitErr == nil {
-			if portValue, parseErr := strconv.ParseUint(portText, 10, 16); parseErr == nil {
-				responseDestination = M.ParseSocksaddrHostPort(host, uint16(portValue))
-			}
-		}
-	}
-	s.adapter.addTraffic(s.user, int64(len(payload)), int64(n))
-	return s.writePacketData(stream.sessionID, response[:n], responseDestination)
 }
 
 func (s *vlessMuxSession) writeData(id uint16, data []byte) (int, error) {
@@ -294,6 +342,9 @@ func (s *vlessMuxSession) removeStream(id uint16, withError bool) {
 	delete(s.streams, id)
 	s.mu.Unlock()
 	if stream != nil {
+		if stream.udp != nil {
+			stream.udp.close()
+		}
 		_ = stream.pipeW.CloseWithError(func() error {
 			if withError {
 				return io.ErrUnexpectedEOF
@@ -312,6 +363,9 @@ func (s *vlessMuxSession) closeAll() {
 	}
 	s.mu.Unlock()
 	for _, stream := range streams {
+		if stream.udp != nil {
+			stream.udp.close()
+		}
 		_ = stream.pipeW.Close()
 	}
 }
@@ -353,11 +407,4 @@ func readVLESSMuxData(reader io.Reader, destination M.Socksaddr) ([]byte, M.Sock
 		return nil, M.Socksaddr{}, err
 	}
 	return data, destination, nil
-}
-
-func vlessDestinationUDPAddr(destination M.Socksaddr) (net.Addr, error) {
-	if destination.Addr.IsValid() {
-		return &net.UDPAddr{IP: net.IP(destination.Addr.AsSlice()), Port: int(destination.Port)}, nil
-	}
-	return net.ResolveUDPAddr("udp", net.JoinHostPort(destination.Fqdn, strconv.Itoa(int(destination.Port))))
 }

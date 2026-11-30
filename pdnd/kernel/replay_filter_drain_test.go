@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"runtime"
@@ -414,7 +415,7 @@ func TestDrainReportsAuthFailureBeforePeerClose(t *testing.T) {
 			_, rec := startHookedAdapter(t, tc.protocol, port, tc.raw, refusePlane{}, hookUser)
 			conn := dialDrainProbe(t, net.JoinHostPort("127.0.0.1", itoa(port)), randomBytes(64))
 			defer conn.Close()
-			rec.wait(t, tc.protocol, StageSession, connErrAuth)
+			rec.wait(t, tc.protocol, StageSession, base.ConnErrAuth)
 			assertStillOpen(t, conn)
 		})
 	}

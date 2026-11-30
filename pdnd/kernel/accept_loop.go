@@ -74,6 +74,16 @@ func runAcceptLoopWith(done <-chan struct{}, accept func() (net.Conn, error), ha
 		conn, err := accept()
 		if err == nil {
 			backoff.reset()
+			if denyBySourceRules(conn) {
+				_ = conn.Close()
+				continue
+			}
+			// 可信前置（自家中转入口）的连接先在自己的 goroutine 里读 PROXY 头，拿到真实客户端地址再交给
+			// handle（accept_proxyproto.go）；这里不等，循环照常接下一条。
+			if proxyProtocolTrusted(conn, CurrentDefenseConfig()) {
+				acceptProxyProtocol(conn, handle)
+				continue
+			}
 			guardConnHandler(conn, handle)
 			continue
 		}
@@ -155,7 +165,7 @@ func recoverConnPanic(conn io.Closer) {
 	if conn != nil {
 		_ = conn.Close()
 	}
-	// 日志不带对端地址：用户 IP 不落盘（见 maskRemoteAddr 的口径），panic 现场
+	// 日志不带对端地址：用户 IP 不落盘（见 base.MaskRemoteAddr 的口径），panic 现场
 	// 定位靠调用栈就够。
 	slog.Error("连接处理发生 panic，已断开该连接", "panic", r, "累计", connHandlerPanics.Load(),
 		"stack", string(debug.Stack()))

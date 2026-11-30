@@ -129,9 +129,6 @@ func TestConfigACMESection(t *testing.T) {
 	if cfg.ACME.DirectoryURL != "https://ca.example.test/dir" || cfg.ACME.HTTPPort != 5002 || cfg.ACME.CAFile != "/tmp/ca.pem" {
 		t.Fatalf("acme 段 = %+v", cfg.ACME)
 	}
-	if got := cfg.acmeDir(); got != filepath.Join("/tmp/x", "acme") {
-		t.Fatalf("acmeDir = %q", got)
-	}
 	for _, body := range []string{
 		`{"panel":{"address":"p.example.test"},"acme":{"directory_url":"http://ca.example.test/dir"}}`,
 		`{"panel":{"address":"p.example.test"},"acme":{"directory_url":"ca.example.test"}}`,
@@ -156,11 +153,11 @@ func TestNewCertManagerCAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config{CacheDir: dir, ACME: acmeConfig{CAFile: bad}}
-	if _, err := newCertManager(cfg, slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := newCertManagerAt(cfg, slog.New(slog.DiscardHandler), filepath.Join(dir, "acme"), false); err == nil {
 		t.Fatal("ca_file 不是 PEM 应报错")
 	}
 	cfg.ACME.CAFile = ""
-	if _, err := newCertManager(cfg, slog.New(slog.DiscardHandler)); err != nil {
+	if _, err := newCertManagerAt(cfg, slog.New(slog.DiscardHandler), filepath.Join(dir, "acme"), false); err != nil {
 		t.Fatal(err)
 	}
 	if st, err := os.Stat(filepath.Join(dir, "acme")); err != nil || !st.IsDir() {

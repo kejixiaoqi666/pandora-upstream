@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"strings"
 )
 
@@ -16,7 +17,7 @@ func inboundECHKeys(raw map[string]any) ([]tls.EncryptedClientHelloKey, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	val := rawValue(raw, "ech_keys")
+	val := base.RawValue(raw, "ech_keys")
 	if val == nil {
 		return nil, nil
 	}
@@ -38,7 +39,7 @@ func inboundECHKeys(raw map[string]any) ([]tls.EncryptedClientHelloKey, error) {
 			return nil, fmt.Errorf("ech_keys[%d]: must be an object", i)
 		}
 
-		configVal, ok := rawValue(item, "config").(string)
+		configVal, ok := base.RawValue(item, "config").(string)
 		if !ok || strings.TrimSpace(configVal) == "" {
 			return nil, fmt.Errorf("ech_keys[%d]: config must be a non-empty string", i)
 		}
@@ -57,7 +58,7 @@ func inboundECHKeys(raw map[string]any) ([]tls.EncryptedClientHelloKey, error) {
 			return nil, fmt.Errorf("ech_keys[%d]: config length mismatch", i)
 		}
 
-		privVal, ok := rawValue(item, "private_key").(string)
+		privVal, ok := base.RawValue(item, "private_key").(string)
 		if !ok || strings.TrimSpace(privVal) == "" {
 			return nil, fmt.Errorf("ech_keys[%d]: private_key must be a non-empty string", i)
 		}
@@ -70,7 +71,7 @@ func inboundECHKeys(raw map[string]any) ([]tls.EncryptedClientHelloKey, error) {
 		}
 
 		var sendAsRetry bool
-		if retryRaw := rawValue(item, "send_as_retry"); retryRaw != nil {
+		if retryRaw := base.RawValue(item, "send_as_retry"); retryRaw != nil {
 			b, ok := retryRaw.(bool)
 			if !ok {
 				return nil, fmt.Errorf("ech_keys[%d]: send_as_retry must be a boolean", i)

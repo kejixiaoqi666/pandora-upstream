@@ -591,3 +591,11 @@ func TestSS2022TCPTamperedEIHDrainsUntilPeerClose(t *testing.T) {
 		t.Fatalf("未篡改的首包应被接受并收到回包：n=%d err=%v", n, err)
 	}
 }
+
+// 与面板 service/chain_config_pg_test.go 的 TestSS2022UserPSKVector 同一条向量，改算法两边一起改。
+func TestSS2022UserPSKCrossVector(t *testing.T) {
+	got := fmt.Sprintf("%x", ss2022UserPSK("11111111-2222-3333-4444-555555555555", 32))
+	if got != "a595971806a242a3733a8bfc9b03f561f118a1d5a6bf420464549783751d1477" {
+		t.Fatalf("uPSK 向量变了：%s", got)
+	}
+}

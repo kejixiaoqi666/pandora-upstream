@@ -38,7 +38,7 @@ func TestSessionReenrollTrailerStopsReconnecting(t *testing.T) {
 			if afterWelcome {
 				_ = st.SendWelcome(1, 1)
 			}
-			st.grpc.SetTrailer(metadata.Pairs(trailerReenroll, "required"))
+			st.grpc.(interface{ SetTrailer(metadata.MD) }).SetTrailer(metadata.Pairs(trailerReenroll, "required"))
 			return status.Error(codes.PermissionDenied, "接入身份已失效")
 		})
 		s := newReenrollSession(t, fc)

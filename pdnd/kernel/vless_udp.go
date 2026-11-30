@@ -29,12 +29,14 @@ func (a *vlessAdapter) handleVLESSUDP(ctx context.Context, conn net.Conn, user c
 	target := M.ParseSocksaddrHostPort(destination.Host, destination.Port)
 	sourceIP, _ := netip.ParseAddr(remoteIPValue)
 	meta := route.Meta{
-		Domain:   destination.Domain,
-		IP:       destination.IP,
-		Port:     destination.Port,
-		Network:  "udp",
-		Protocol: "vless",
-		SourceIP: sourceIP,
+		Domain:    destination.Domain,
+		IP:        destination.IP,
+		Port:      destination.Port,
+		Network:   "udp",
+		Protocol:  "vless",
+		SourceIP:  sourceIP,
+		UserID:    user.ID,
+		ChainCode: user.ChainCode,
 	}
 	if realitySession != nil {
 		meta.Protocol = "vless-reality"

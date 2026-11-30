@@ -25,8 +25,9 @@ func (p *vlessUDPTestPlane) DialTCP(_ context.Context, _ route.Meta, destination
 	return nil, io.ErrUnexpectedEOF
 }
 
-func (p *vlessUDPTestPlane) ListenUDP(_ context.Context, _ route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
+func (p *vlessUDPTestPlane) ListenUDP(_ context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
 	p.recordListen(destination)
+	p.recordListenSource(meta.SourceIP)
 	return net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
 }
 

@@ -113,3 +113,29 @@ func TestShadowsocksStreamReadRejectsOversizedChunk(t *testing.T) {
 		}
 	}
 }
+
+// 空块（长度 0、只有认证标签）照收并跳过：sing-shadowsocks 的批量写遇到空缓冲会写，它自己的服务端照收
+// （sing-box 在 SS 上开 smux 时会出现）。标签被改过的空块仍要报错。
+func TestShadowsocksStreamReadSkipsEmptyChunk(t *testing.T) {
+	for _, tamper := range []bool{false, true} {
+		aead := testSSAEAD(t)
+		client, server := net.Pipe()
+		var nonce uint64
+		frame := sealSSFrame(aead, &nonce, 0)
+		if tamper {
+			frame[len(frame)-1] ^= 1
+		}
+		frame = append(frame, sealSSFrame(aead, &nonce, 5)...)
+		go func() { _, _ = client.Write(frame); _ = client.Close() }()
+		stream := &ssStream{conn: server, aead: aead}
+		got := make([]byte, 5)
+		_, err := io.ReadFull(stream, got)
+		_ = server.Close()
+		if !tamper && (err != nil || !bytes.Equal(got, make([]byte, 5))) {
+			t.Fatalf("空块之后的数据没读到：%v %x", err, got)
+		}
+		if tamper && err == nil {
+			t.Fatal("标签被改过的空块被收下了")
+		}
+	}
+}

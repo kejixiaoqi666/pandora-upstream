@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 
+	"github.com/aegispanel/nodeagent/access"
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
@@ -35,6 +38,8 @@ type NativeCore struct {
 	connErrors *connErrorLogSink
 	// certs 给 acme 入站取证书，经 SetCertSource 装配；nil 时 acme 入站报 cert_pending。
 	certs core.CertSource
+	// access 是访问留证记录器，经 SetAccessRecorder 装配；nil 表示关闭（缺省），数据面入口什么都不做。
+	access *access.Recorder
 	// ports 是进程级端口登记表：(端口, L4) → 占着它的入站 tag。tagPorts 是每个
 	// 入站当前名下的全部键。都由 mu 保护，见 port_claims.go。
 	ports    map[portKey]string
@@ -44,6 +49,9 @@ type NativeCore struct {
 	// retiredTraffic 是已退场入站（换代、删除、关停）还没交出去的流量，按 tag 记，
 	// 下一次 GetTraffic 一并取走。由 mu 保护。
 	retiredTraffic map[string][]core.UserTraffic
+	// limiters 按面板作用域（tag 前缀）共用的按用户限速桶：同一面板的各入站共用一份，
+	// 用户同时连多个入站也只有一个桶。由 mu 保护，见 limiter_scope.go。
+	limiters map[string]*core.SpeedLimiters
 }
 
 type nativeInbound struct {
@@ -59,6 +67,25 @@ type nativeInbound struct {
 type routedDataPlane struct {
 	mu      sync.RWMutex
 	current *Runtime
+	// tag 是这个入站的完整标签（多面板时带面板前缀），rec 是访问留证记录器（nil 为关闭）。
+	tag string
+	rec *access.Recorder
+}
+
+// recordAccess 在连接建立处记一笔访问：只做一次非阻塞入队，账号未知（UserID 为 0）不记。
+func (p *routedDataPlane) recordAccess(meta route.Meta, destination M.Socksaddr, failed bool) {
+	if p.rec == nil || meta.UserID <= 0 {
+		return
+	}
+	host := strings.ToLower(meta.Domain)
+	switch {
+	case host != "":
+	case meta.IP.IsValid():
+		host = meta.IP.String()
+	default:
+		host = strings.ToLower(destination.AddrString())
+	}
+	p.rec.Record(access.Key{UserID: meta.UserID, Src: meta.SourceIP, Inbound: p.tag, Host: host, Port: meta.Port, Network: meta.Network}, failed)
 }
 
 func (p *routedDataPlane) swap(next *Runtime) *Runtime {
@@ -88,7 +115,8 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
 	conn, err := r.DialTCP(ctx, meta, destination)
-	return conn, markConnError(connErrUpstream, err)
+	p.recordAccess(meta, destination, err != nil)
+	return conn, base.MarkConnError(base.ConnErrUpstream, err)
 }
 
 func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
@@ -99,7 +127,8 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
 	conn, err := r.ListenUDP(ctx, meta, destination)
-	return conn, markConnError(connErrUpstream, err)
+	p.recordAccess(meta, destination, err != nil)
+	return conn, base.MarkConnError(base.ConnErrUpstream, err)
 }
 
 // NewNativeCoreWithLogger 是生产入口：main.go 把 installLogger 装好的 logger 直接传进来，
@@ -133,6 +162,9 @@ func (c *NativeCore) adapterHooks(plane DataPlane) AdapterHooks {
 
 // SetCertSource 装配自动申请证书的来源（main 在装第一个入站之前调用一次，之后不再改）。
 func (c *NativeCore) SetCertSource(src core.CertSource) { c.certs = src }
+
+// SetAccessRecorder 装配访问留证记录器（main 在装第一个入站之前调用一次，之后不再改；传 nil 即关闭）。
+func (c *NativeCore) SetAccessRecorder(r *access.Recorder) { c.access = r }
 
 var _ core.Core = (*NativeCore)(nil)
 
@@ -248,6 +280,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 	if err != nil {
 		return &core.ConfigApplyError{Err: err, PreviousPreserved: previousExists}
 	}
+	c.shareLimiters(adapter, cfg)
 	// 名单装不上（某个用户凭据格式不对之类）不挡入站本身：与原先「装完入站再
 	// 同步用户」失败时一样，入站照起、名单留给下一轮同步，错误单独交回。
 	usersErr := preloadUsers(adapter, users)
@@ -305,7 +338,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		c.stashRetiredTraffic(cfg.Tag, previous)
 	}
 
-	plane := &routedDataPlane{current: runtime}
+	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access}
 	if err := adapter.Start(ctx, spec, c.adapterHooks(plane)); err != nil {
 		_ = runtime.Close()
 		_ = adapter.Close()
@@ -401,7 +434,7 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 		_ = adapter.Close()
 		return nil, err
 	}
-	plane := &routedDataPlane{current: runtime}
+	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access}
 	if err := adapter.Start(ctx, spec, c.adapterHooks(plane)); err != nil {
 		_ = runtime.Close()
 		_ = adapter.Close()

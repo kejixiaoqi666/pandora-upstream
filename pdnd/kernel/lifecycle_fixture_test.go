@@ -6,6 +6,7 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -159,7 +160,12 @@ func startLifecycleEcho(t testing.TB, holdAfterEOF bool) *lifecycleEcho {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
-				return
+				if errors.Is(err, net.ErrClosed) {
+					return
+				}
+				// fd 耗尽演练里 accept 会撞 EMFILE：像真实上游那样稍等再接，不退出。
+				time.Sleep(5 * time.Millisecond)
+				continue
 			}
 			e.active.Add(1)
 			e.mu.Lock()
@@ -315,9 +321,32 @@ func goroutines() int { return runtime.NumGoroutine() }
 func lifecycleAllowLoopback() *core.Routing { return nil }
 
 // allowLoopbackTargets 在本测试期间放开私网目标（outbound 默认拒绝回环）。
+//
+// 并行子测试会同时调它：各自记「之前的值」再各自还原时，后进来的会把别人已放开的 false 当成
+// 「之前」记下，最后一个还原的把全局永久留在 false，污染后面的串行用例（-tags interop 全量跑时
+// 表现为 TestHy2Guarded* 等「默认应拒绝私网目标」随机失败）。所以用引用计数：第一个放开的记原值，
+// 最后一个还原的才写回。
+var (
+	loopbackMu     sync.Mutex
+	loopbackUsers  int
+	loopbackOrigin bool
+)
+
 func allowLoopbackTargets(t testing.TB) {
 	t.Helper()
-	prev := outbound.BlockPrivateDestinations()
-	outbound.SetBlockPrivateDestinations(false)
-	t.Cleanup(func() { outbound.SetBlockPrivateDestinations(prev) })
+	loopbackMu.Lock()
+	if loopbackUsers == 0 {
+		loopbackOrigin = outbound.BlockPrivateDestinations()
+		outbound.SetBlockPrivateDestinations(false)
+	}
+	loopbackUsers++
+	loopbackMu.Unlock()
+	t.Cleanup(func() {
+		loopbackMu.Lock()
+		defer loopbackMu.Unlock()
+		loopbackUsers--
+		if loopbackUsers == 0 {
+			outbound.SetBlockPrivateDestinations(loopbackOrigin)
+		}
+	})
 }

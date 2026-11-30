@@ -2,6 +2,7 @@ package kernel
 
 // 入站证书的两种来源（配置文档 cert_mode，见 core/cert.go）：
 //   - file（缺省）：节点机上的 cert_path / key_path，入站启动时加载一次，换证书要重建入站；
+//   - self：面板生成的自签证书，配置文档内联 cert_pem / key_pem，入站启动时解析一次；
 //   - acme：节点端自己申请（pdnd/certs），按 cert_identifier 从 core.CertSource 取。每次握手都取当前那张，
 //     续期换新后新握手立刻用上，已建立的连接不受影响，入站不用重建。
 // 两种来源都经 tls.Config.GetCertificate 交给握手，各协议的 TLS 配置只认 inboundCertificate 给的取证书函数。
@@ -9,6 +10,7 @@ package kernel
 import (
 	"crypto/tls"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"strings"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -17,8 +19,17 @@ import (
 // checkInboundCertificate 只核证书配置的形状，不读文件、不取证书（各协议 Validate 用）：
 // file 要两个路径都有；acme 要有 cert_identifier，且不得同时给路径。
 func checkInboundCertificate(raw map[string]any) error {
-	certPath := strings.TrimSpace(rawString(raw, "cert_path"))
-	keyPath := strings.TrimSpace(rawString(raw, "key_path"))
+	certPath := strings.TrimSpace(base.RawString(raw, "cert_path"))
+	keyPath := strings.TrimSpace(base.RawString(raw, "key_path"))
+	if core.InboundCertMode(raw) == core.CertModeSelf {
+		if strings.TrimSpace(base.RawString(raw, "cert_pem")) == "" || strings.TrimSpace(base.RawString(raw, "key_pem")) == "" {
+			return fmt.Errorf("cert_mode self requires cert_pem and key_pem")
+		}
+		if certPath != "" || keyPath != "" {
+			return fmt.Errorf("cert_mode self must not set cert_path or key_path")
+		}
+		return nil
+	}
 	if core.InboundCertMode(raw) == core.CertModeACME {
 		if core.InboundCertIdentifier(raw) == "" {
 			return fmt.Errorf("cert_mode acme requires cert_identifier")
@@ -37,10 +48,10 @@ func checkInboundCertificate(raw map[string]any) error {
 // inboundHasCertificate 报告入站是否配了证书：acme，或 file 给了任一路径。
 // TLS 可选的协议（AnyTLS）用它决定要不要起 TLS；一边有一边没有的路径由 checkInboundCertificate 拦下。
 func inboundHasCertificate(raw map[string]any) bool {
-	if core.InboundCertMode(raw) == core.CertModeACME {
+	if mode := core.InboundCertMode(raw); mode == core.CertModeACME || mode == core.CertModeSelf {
 		return true
 	}
-	return strings.TrimSpace(rawString(raw, "cert_path")) != "" || strings.TrimSpace(rawString(raw, "key_path")) != ""
+	return strings.TrimSpace(base.RawString(raw, "cert_path")) != "" || strings.TrimSpace(base.RawString(raw, "key_path")) != ""
 }
 
 // inboundCertificate 返回给 tls.Config.GetCertificate 用的取证书函数（各协议 Start 用）。
@@ -67,7 +78,14 @@ func inboundCertificate(raw map[string]any, src core.CertSource) (func(*tls.Clie
 			return nil, fmt.Errorf("no certificate for %s", id)
 		}, nil
 	}
-	cert, err := tls.LoadX509KeyPair(strings.TrimSpace(rawString(raw, "cert_path")), strings.TrimSpace(rawString(raw, "key_path")))
+	if core.InboundCertMode(raw) == core.CertModeSelf {
+		cert, err := tls.X509KeyPair([]byte(base.RawString(raw, "cert_pem")), []byte(base.RawString(raw, "key_pem")))
+		if err != nil {
+			return nil, fmt.Errorf("TLS certificate: %w", err)
+		}
+		return func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &cert, nil }, nil
+	}
+	cert, err := tls.LoadX509KeyPair(strings.TrimSpace(base.RawString(raw, "cert_path")), strings.TrimSpace(base.RawString(raw, "key_path")))
 	if err != nil {
 		return nil, fmt.Errorf("TLS certificate: %w", err)
 	}

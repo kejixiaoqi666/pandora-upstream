@@ -15,7 +15,7 @@ trap 'rm -rf -- "$T"' EXIT
 TC_VERSION=1.26.5
 
 mkdir -p "$T/pdnd/release" "$T/pdnd/internal/reality" "$T/stub"
-cp "$REL/build.sh" "$REL/verify.sh" "$REL/check_native_stdout.sh" "$T/pdnd/release/"
+cp "$REL/build.sh" "$REL/verify.sh" "$REL/check_native_stdout.sh" "$REL"/pandora-native-defense.path "$REL"/pandora-native-defense.timer "$REL"/pandora-native-defense.service "$T/pdnd/release/"
 printf 'module example.test/pdnd\n\ngo %s\n' "$TC_VERSION" >"$T/pdnd/go.mod"
 
 cat >"$T/stub/go" <<'GO'
@@ -25,6 +25,7 @@ effective() {
   if [ "${FAKE_GO_IGNORE_TOOLCHAIN:-}" != 1 ] && [[ "${GOTOOLCHAIN:-}" == go1* ]]; then echo "$GOTOOLCHAIN"; else echo "$local_tc"; fi
 }
 printf '%s|GOTOOLCHAIN=%s\n' "$1" "${GOTOOLCHAIN-<unset>}" >>"$FAKE_GO_LOG"
+[ -z "${FAKE_GO_ARGS:-}" ] || printf '%s\n' "$*" >>"$FAKE_GO_ARGS"
 case "$1" in
   env) [ "${2:-}" = GOVERSION ] && effective ;;
   version)
@@ -93,5 +94,73 @@ grep -q 'was built with' "$T/stderr" || fail "binary mismatch message missing: $
 printf 'module example.test/pdnd\n\ngo 1.26\n' >"$T/pdnd/go.mod"
 if run_build; then fail 'a go directive without a patch version was accepted'; fi
 grep -q 'full x.y.z' "$T/stderr" || fail "directive message missing: $(cat "$T/stderr")"
+
+# --- 6. go.mod 很大：go 指令之后还有大量内容，读指令不能因提前退出而吃 SIGPIPE ---
+{
+  printf 'module example.test/pdnd\n\ngo %s\n\nrequire (\n' "$TC_VERSION"
+  for i in $(seq 1 3000); do printf '\texample.test/dep%s v1.0.0 // indirect\n' "$i"; done
+  printf ')\n'
+} >"$T/pdnd/go.mod"
+run_build || { cat "$T/stderr" >&2; fail 'build with a large go.mod failed'; }
+grep -q "\"go_toolchain\": \"go$TC_VERSION\"" "$T/out/manifest.json" || fail "large go.mod: wrong go_toolchain: $(cat "$T/out/manifest.json")"
+# verify.sh 读同一份 go.mod：同样的管道提前退出问题会让它以 141 静默退出（没有任何输出）
+if [ "$have_gnu_sed" = 1 ]; then run_verify || { cat "$T/vstderr" >&2; fail 'verify.sh failed with a large go.mod'; }; fi
+
+# --- 7. 只有一种构建：没有瘦身制品，也不认 PANDORA_BUILD_SLIM ---
+printf 'module example.test/pdnd\n\ngo %s\n' "$TC_VERSION" >"$T/pdnd/go.mod"
+: >"$T/go.args"
+run_build FAKE_GO_ARGS="$T/go.args" || { cat "$T/stderr" >&2; fail 'default build failed'; }
+[ "$(grep -c '^build|' "$T/go.log")" = 4 ] || fail 'build must run exactly four go builds'
+if grep -q 'slim' "$T/out/manifest.json" "$T/go.args"; then fail 'build or manifest mentions slim'; fi
+
+# --- 8. 内核层防御的 systemd 模板：随发布包出、manifest 记哈希、verify.sh 校验（三个要么都列要么都不列） ---
+printf 'module example.test/pdnd\n\ngo %s\n' "$TC_VERSION" >"$T/pdnd/go.mod"
+run_build || { cat "$T/stderr" >&2; fail 'build for the template checks failed'; }
+for n in path timer service; do
+  f="pandora-native-defense.$n"
+  [ -f "$T/out/$f" ] || fail "release lacks $f"
+  cmp -s "$REL/$f" "$T/out/$f" || fail "$f in the release differs from the source"
+  want="$(sha256sum "$T/out/$f" | awk '{print $1}')"
+  grep -q "\"$f\": \"$want\"" "$T/out/manifest.json" || fail "manifest lacks the hash of $f: $(cat "$T/out/manifest.json")"
+done
+[ "$(grep -c '"name":' "$T/out/manifest.json")" = 4 ] || fail 'templates must not appear as artifacts'
+if [ "$have_gnu_sed" = 1 ]; then
+  run_verify || { cat "$T/vstderr" >&2; fail 'verify.sh rejected a release with templates'; }
+  for n in path timer service; do grep -q "verified pandora-native-defense.$n" "$T/vstdout" || fail "verify.sh did not check $n"; done
+  # 篡改任何一个模板：失败
+  for n in path timer service; do
+    f="pandora-native-defense.$n"
+    cp "$T/out/$f" "$T/$f.good"
+    printf '# tampered\n' >>"$T/out/$f"
+    if run_verify; then fail "verify.sh accepted a tampered $f"; fi
+    grep -q "hash mismatch for $f" "$T/vstderr" || fail "tamper message for $f: $(cat "$T/vstderr")"
+    cp "$T/$f.good" "$T/out/$f"
+    run_verify || fail "verify.sh rejected the restored $f"
+  done
+  # 缺文件：失败
+  mv "$T/out/pandora-native-defense.timer" "$T/timer.bak"
+  if run_verify; then fail 'verify.sh accepted a release missing a listed template'; fi
+  grep -q 'missing template' "$T/vstderr" || fail "missing template message: $(cat "$T/vstderr")"
+  mv "$T/timer.bak" "$T/out/pandora-native-defense.timer"
+  # manifest 里少列一个：失败
+  cp "$T/out/manifest.json" "$T/manifest.good"
+  sed -i.bak '/"pandora-native-defense.timer"/d' "$T/out/manifest.json" && rm -f "$T/out/manifest.json.bak"
+  if run_verify; then fail 'verify.sh accepted a manifest listing only part of the templates'; fi
+  grep -q 'only part of the kernel defense templates' "$T/vstderr" || fail "partial message: $(cat "$T/vstderr")"
+  # 哈希写错：失败
+  cp "$T/manifest.good" "$T/out/manifest.json"
+  sed -i.bak 's/"pandora-native-defense.path": "[0-9a-f]*"/"pandora-native-defense.path": "'"$(printf '0%.0s' $(seq 1 64))"'"/' "$T/out/manifest.json" && rm -f "$T/out/manifest.json.bak"
+  if run_verify; then fail 'verify.sh accepted a wrong template hash in the manifest'; fi
+  # 哈希被删：失败
+  cp "$T/manifest.good" "$T/out/manifest.json"
+  sed -i.bak 's/"pandora-native-defense.path": "[0-9a-f]*"/"pandora-native-defense.path": ""/' "$T/out/manifest.json" && rm -f "$T/out/manifest.json.bak"
+  if run_verify; then fail 'verify.sh accepted an empty template hash'; fi
+  grep -q 'manifest hash missing for pandora-native-defense.path' "$T/vstderr" || fail "empty hash message: $(cat "$T/vstderr")"
+  # 旧版发布包没有 templates：通过，只提示
+  cp "$T/manifest.good" "$T/out/manifest.json"
+  sed -i.bak '/"templates": {/,/^  },$/d' "$T/out/manifest.json" && rm -f "$T/out/manifest.json.bak"
+  run_verify || { cat "$T/vstderr" >&2; fail 'verify.sh rejected an older release without templates'; }
+  grep -q 'lists no kernel defense templates' "$T/vstdout" || fail "older-release note missing: $(cat "$T/vstdout")"
+fi
 
 printf 'pdnd release toolchain mock: PASS\n'

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/http"
 	"strings"
@@ -49,7 +50,7 @@ func (r *connErrorRecorder) wait(t *testing.T, protocol, stage, category string)
 	for {
 		select {
 		case ev := <-r.ch:
-			got := classifyConnError(ev.Err)
+			got := base.ClassifyConnError(ev.Err)
 			if ev.Protocol == protocol && ev.Stage == stage && (category == "" || got == category) {
 				return ev
 			}
@@ -57,6 +58,20 @@ func (r *connErrorRecorder) wait(t *testing.T, protocol, stage, category string)
 		case <-timeout:
 			t.Fatalf("没等到 %s/%s/%s 的上报，收到过: %v", protocol, stage, category, seen)
 		}
+	}
+}
+
+// quiet 先清掉已收到的上报，再断言 d 内没有新的上报（正常结束的连接不得算失败）。
+func (r *connErrorRecorder) quiet(t *testing.T, d time.Duration, action func()) {
+	t.Helper()
+	for len(r.ch) > 0 {
+		<-r.ch
+	}
+	action()
+	select {
+	case ev := <-r.ch:
+		t.Fatalf("正常结束却上报了失败 %s/%s: %v", ev.Protocol, ev.Stage, ev.Err)
+	case <-time.After(d):
 	}
 }
 
@@ -114,7 +129,7 @@ func TestConnErrorHookVLESSUnknownUUID(t *testing.T) {
 	port := reserveTCPPort(t)
 	_, rec := startHookedAdapter(t, "vless", port, nil, refusePlane{}, hookUser)
 	sendRaw(t, port, append([]byte{vlessVersion}, junk16...))
-	ev := rec.wait(t, "vless", StageSession, connErrAuth)
+	ev := rec.wait(t, "vless", StageSession, base.ConnErrAuth)
 	if ev.Tag != "hook-vless" || ev.Remote == nil {
 		t.Fatalf("上报缺 tag 或对端地址: %+v", ev)
 	}
@@ -124,7 +139,7 @@ func TestConnErrorHookVMessUnknownAuthID(t *testing.T) {
 	port := reserveTCPPort(t)
 	_, rec := startHookedAdapter(t, "vmess", port, nil, refusePlane{}, hookUser)
 	sendRaw(t, port, append(append([]byte{}, junk16...), junk16...))
-	rec.wait(t, "vmess", StageSession, connErrAuth)
+	rec.wait(t, "vmess", StageSession, base.ConnErrAuth)
 }
 
 func TestConnErrorHookTrojanWrongPassword(t *testing.T) {
@@ -132,14 +147,14 @@ func TestConnErrorHookTrojanWrongPassword(t *testing.T) {
 	_, rec := startHookedAdapter(t, "trojan", port, nil, refusePlane{}, hookUser)
 	proof := sha256.Sum224([]byte("not-the-password"))
 	sendRaw(t, port, []byte(hex.EncodeToString(proof[:])+"\r\n"))
-	rec.wait(t, "trojan", StageSession, connErrAuth)
+	rec.wait(t, "trojan", StageSession, base.ConnErrAuth)
 }
 
 func TestConnErrorHookShadowsocksWrongKey(t *testing.T) {
 	port := reserveTCPPort(t)
 	_, rec := startHookedAdapter(t, "shadowsocks", port, map[string]any{"method": "aes-128-gcm"}, refusePlane{}, hookUser)
 	sendRaw(t, port, []byte(strings.Repeat(string(junk16), 4)))
-	rec.wait(t, "shadowsocks", StageSession, connErrAuth)
+	rec.wait(t, "shadowsocks", StageSession, base.ConnErrAuth)
 }
 
 func TestConnErrorHookShadowsocks2022WrongPSK(t *testing.T) {
@@ -147,7 +162,7 @@ func TestConnErrorHookShadowsocks2022WrongPSK(t *testing.T) {
 	psk := base64.StdEncoding.EncodeToString(junk16)
 	_, rec := startHookedAdapter(t, "shadowsocks", port, map[string]any{"method": "2022-blake3-aes-128-gcm", "password": psk}, refusePlane{})
 	sendRaw(t, port, []byte(strings.Repeat(string(junk16), 4)))
-	rec.wait(t, "shadowsocks", StageSession, connErrAuth)
+	rec.wait(t, "shadowsocks", StageSession, base.ConnErrAuth)
 }
 
 func TestConnErrorHookShadowTLSNotAClientHello(t *testing.T) {
@@ -173,7 +188,7 @@ func TestConnErrorHookSOCKS5WrongCredentials(t *testing.T) {
 	request := append([]byte{1, byte(len(name))}, name...)
 	request = append(append(request, byte(len(password))), password...)
 	mustWrite(t, conn, request)
-	rec.wait(t, "socks", StageSession, connErrAuth)
+	rec.wait(t, "socks", StageSession, base.ConnErrAuth)
 }
 
 func TestConnErrorHookHTTPProxyWrongCredentials(t *testing.T) {
@@ -181,7 +196,7 @@ func TestConnErrorHookHTTPProxyWrongCredentials(t *testing.T) {
 	_, rec := startHookedAdapter(t, "http", port, nil, refusePlane{}, hookUser)
 	credentials := base64.StdEncoding.EncodeToString([]byte("intruder:wrong"))
 	sendRaw(t, port, []byte("CONNECT target.test:80 HTTP/1.1\r\nHost: target.test:80\r\nProxy-Authorization: Basic "+credentials+"\r\n\r\n"))
-	rec.wait(t, "http", StageSession, connErrAuth)
+	rec.wait(t, "http", StageSession, base.ConnErrAuth)
 }
 
 func TestConnErrorHookSOCKSUpstreamRefusal(t *testing.T) {
@@ -222,7 +237,7 @@ func TestConnErrorHookNaiveNonConnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	rec.wait(t, "naive", StageSession, connErrProtocol)
+	rec.wait(t, "naive", StageSession, base.ConnErrProtocol)
 }
 
 func TestConnErrorHookAnyTLSUnknownPassword(t *testing.T) {

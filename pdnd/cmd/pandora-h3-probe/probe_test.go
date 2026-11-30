@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/kernel"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 )
 
 func TestVLESSTCPHeader(t *testing.T) {
@@ -77,11 +78,11 @@ func TestProcessProbeRoundTrip(t *testing.T) {
 	}
 	var shortID [8]byte
 	copy(shortID[:], []byte("probe001"))
-	xhttpConfig, err := kernel.ParseXHTTPConfig(map[string]any{"path": "/xhttp", "mode": "stream-one"})
+	xhttpConfig, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp", "mode": "stream-one"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	xhttp := kernel.XHTTPServer{Config: xhttpConfig, Handler: func(_ context.Context, session kernel.XHTTPSession) error {
+	xhttp := xhttp.Server{Config: xhttpConfig, Handler: func(_ context.Context, session xhttp.Session) error {
 		payload, readErr := io.ReadAll(session.Body)
 		if readErr != nil {
 			return readErr

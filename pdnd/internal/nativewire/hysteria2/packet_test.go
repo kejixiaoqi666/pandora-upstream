@@ -123,7 +123,7 @@ func TestUDPDefraggerBounded(t *testing.T) {
 }
 
 func newTestPacketConn(queue int) *udpPacketConn {
-	return newUDPPacketConn(context.Background(), nil, func() {}, queue)
+	return newUDPPacketConn(context.Background(), nil, nil, func() {}, queue)
 }
 
 // 队列满时丢弃并计数，不阻塞收包循环；TryReadPacket 不阻塞。

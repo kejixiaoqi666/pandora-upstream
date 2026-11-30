@@ -1,0 +1,11 @@
+# 内核层防御规则文件一变就触发助手（pandora-native-defense.service）。节点进程用「写临时文件再改名」的方式更新，
+# systemd 会监视目录里的改名事件。开机后的第一次应用与监听端口变化的跟进由 pandora-native-defense.timer 负责。
+[Unit]
+Description=Pandora NativeCore kernel defense rules trigger
+
+[Path]
+PathChanged=/var/lib/pandora-native/defense/rules.json
+Unit=pandora-native-defense.service
+
+[Install]
+WantedBy=multi-user.target

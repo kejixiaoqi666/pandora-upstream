@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"net/http"
@@ -146,7 +147,7 @@ func (a *naiveAdapter) serveHTTP(w http.ResponseWriter, req *http.Request) {
 		// 认证失败也交给回落，不回 407：407 加 Proxy-Authenticate 就是在
 		// 告诉探测方「这里是代理」（Caddy forwardproxy 的 probe_resistance
 		// 同样把它当普通请求交给下一个 handler）。
-		a.connErr.request(StageSession, req.RemoteAddr, markConnError(connErrAuth, fmt.Errorf("naive credentials rejected")))
+		a.connErr.request(StageSession, req.RemoteAddr, base.MarkAuthAttempt(fmt.Errorf("naive credentials rejected"), []byte(name+":"+password)))
 		a.fallback.ServeHTTP(w, req)
 		return
 	}
@@ -233,11 +234,11 @@ func (a *naiveAdapter) handleStream(ctx context.Context, conn net.Conn, user cor
 	defer sess.close()
 	ip := remoteIP(conn.RemoteAddr())
 	if !a.online.enter(user, ip) {
-		return deviceLimitError("naive")
+		return base.DeviceLimitError("naive")
 	}
 	defer a.online.leave(user, ip)
 	sourceIP, _ := netip.ParseAddr(ip)
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "naive", SourceIP: sourceIP}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "naive", SourceIP: sourceIP, UserID: user.ID}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		return err
@@ -501,3 +502,14 @@ type naiveAddr string
 
 func (a naiveAddr) Network() string { return "tcp" }
 func (a naiveAddr) String() string  { return string(a) }
+
+func (a *naiveAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *naiveAdapter) usersBeforeStart() {}
+
+func (a *naiveAdapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *naiveAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
+}

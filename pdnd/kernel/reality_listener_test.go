@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"net"
 	"testing"
 	"time"
@@ -82,7 +83,7 @@ func TestRealityListenerServeStopsOnContextCancel(t *testing.T) {
 func TestRealitySessionContextRoundTrip(t *testing.T) {
 	conn := &fakeRealityConn{}
 	session := RealitySession{Conn: conn, RemoteAddr: conn.RemoteAddr(), ClientVersion: [3]byte{1, 2, 3}}
-	ctx := withRealitySession(context.Background(), session)
+	ctx := reality.WithSession(context.Background(), session)
 	got, ok := RealitySessionFromContext(ctx)
 	if !ok || got.Conn != conn || got.ClientVersion != session.ClientVersion {
 		t.Fatalf("reality session context = %#v, %v", got, ok)

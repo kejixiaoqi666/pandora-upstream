@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"io"
 	"net"
 	"reflect"
@@ -290,8 +291,17 @@ func TestVMessAcceptLoopServesConnAfterEMFILE(t *testing.T) {
 // 入站永久停止接客；现在 EMFILE 之后照常 Accept，只有 Close 让它停。
 func TestRealityListenerSurvivesEMFILE(t *testing.T) {
 	inner := newScriptedListener(nil, acceptStep{err: emfileErr}, acceptStep{err: emfileErr}, acceptStep{err: emfileErr})
-	l := &RealityListener{inner: inner, conns: make(chan net.Conn), done: make(chan struct{})}
-	go l.acceptHandoff()
+	var key [32]byte
+	var shortID [8]byte
+	l, err := reality.ListenOn(inner, "tcp", RealityServerConfig{
+		Dest:        "127.0.0.1:1",
+		ServerNames: map[string]bool{"example.com": true},
+		PrivateKey:  key[:],
+		ShortIDs:    map[[8]byte]bool{shortID: true},
+	}, nil, realityHost{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	accepted := make(chan error, 1)
 	go func() {
 		_, err := l.Accept()

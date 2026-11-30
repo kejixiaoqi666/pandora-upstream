@@ -33,6 +33,8 @@ type onlineDevices struct {
 // enter 登记一条来自 ip 的连接。用户设了设备上限（DeviceLimit > 0）且这是一台
 // 新设备、不同设备数已到上限时拒绝，什么也不登记；已在线的设备再来连接一律放行。
 func (d *onlineDevices) enter(user core.User, ip string) bool {
+	// 认证已经通过（哪怕下面因设备数上限拒绝）：记成「认证成功过的来源」，探测降级对它免限。
+	defaultSourceGuard.markGood(ip)
 	ip = core.DeviceKey(ip)
 	d.mu.Lock()
 	defer d.mu.Unlock()

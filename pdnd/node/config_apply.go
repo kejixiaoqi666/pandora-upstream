@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,17 +60,44 @@ func (n *Node) applyConfigOnce(cfg map[string]any, nodeType string) error {
 	}
 	previous := n.activeConfig
 	previousType := n.nodeType
+	n.hotRouting = false
 	previousUsers := make([]core.User, 0, len(n.known))
 	for _, user := range n.known {
 		previousUsers = append(previousUsers, user)
 	}
+	nextChain, err := parseChain(cfg)
+	if err != nil {
+		return err
+	}
+	previousChain := n.chain
+
+	// 只有分流（outbounds、routes、final）变了、入站本身的参数一个字没变：只热换分流，不重建入站，
+	// 在线连接不断、用户表不动。Build 在换之前整份校验，分流被拒时旧分流原样保留。
+	if n.started && previous != nil && previousType == strings.TrimSpace(nodeType) && routingOnlyChange(previous, snapshot) {
+		routing, err := parseRouting(cfg)
+		if err != nil {
+			return err
+		}
+		if err := n.kernel.SetRouting(n.tag, routing); err != nil {
+			return err
+		}
+		// 链式成员有增减：只增删别名账号，本人与在线连接不动
+		if err := n.switchChain(nextChain, previousUsers); err != nil {
+			return err
+		}
+		n.activeConfig = snapshot
+		n.hotRouting = true
+		return nil
+	}
 
 	prepared := n.prepareInstallUsers()
+	n.chain = nextChain
 	if err := n.installConfig(cfg, nodeType, prepared); err != nil {
+		n.chain = previousChain
 		var applyErr *core.ConfigApplyError
 		if errors.As(err, &applyErr) && applyErr.PreviousPreserved {
 			if len(previousUsers) > 0 {
-				if restoreErr := n.kernel.AddUsers(n.tag, previousUsers); restoreErr != nil {
+				if restoreErr := n.kernel.AddUsers(n.tag, n.chain.expand(previousUsers)); restoreErr != nil {
 					n.markInboundLost()
 					return errors.Join(err, fmt.Errorf("restore previous users: %w", restoreErr))
 				}
@@ -84,7 +112,7 @@ func (n *Node) applyConfigOnce(cfg map[string]any, nodeType string) error {
 			return errors.Join(err, fmt.Errorf("restore previous config: %w", restoreErr))
 		}
 		if len(previousUsers) > 0 {
-			if restoreErr := n.kernel.AddUsers(n.tag, previousUsers); restoreErr != nil {
+			if restoreErr := n.kernel.AddUsers(n.tag, n.chain.expand(previousUsers)); restoreErr != nil {
 				n.markInboundLost()
 				return errors.Join(err, fmt.Errorf("restore previous users: %w", restoreErr))
 			}
@@ -128,7 +156,7 @@ func (n *Node) installConfig(cfg map[string]any, nodeType string, prepared *prep
 	}
 	n.registerInboundOwner()
 	if prepared != nil {
-		if err := n.kernel.ApplyInboundWithUsers(inbound, routing, prepared.users); err != nil {
+		if err := n.kernel.ApplyInboundWithUsers(inbound, routing, n.chain.expand(prepared.users)); err != nil {
 			if !isUsersPreloadError(err) {
 				return err
 			}
@@ -243,4 +271,25 @@ func errInvalidPort(port int) error {
 func intFrom(m map[string]any, key string) int {
 	n, _ := confnum.Int(m[key])
 	return n
+}
+
+// routingKeys 是配置里只属于分流的键（parseRouting 读的那三个）；其余键都属于入站本身。
+var routingKeys = map[string]bool{"outbounds": true, "routes": true, "final": true, "chain": true}
+
+// routingOnlyChange 报告 next 与 prev 是不是只在分流上不同。两份都是 cloneConfigMap 的结果（同一种数字类型），
+// 去掉分流键后按 JSON 规范序列化（键有序）比较。
+func routingOnlyChange(prev, next map[string]any) bool {
+	a, errA := inboundPart(prev)
+	b, errB := inboundPart(next)
+	return errA == nil && errB == nil && bytes.Equal(a, b)
+}
+
+func inboundPart(cfg map[string]any) ([]byte, error) {
+	m := make(map[string]any, len(cfg))
+	for k, v := range cfg {
+		if !routingKeys[k] {
+			m[k] = v
+		}
+	}
+	return json.Marshal(m)
 }

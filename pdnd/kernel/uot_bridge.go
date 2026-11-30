@@ -11,6 +11,7 @@ import (
 
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
+	"golang.org/x/time/rate"
 )
 
 // uotRoutedPacketConn is the UDP side of AnyTLS UoT. Each destination gets a
@@ -51,12 +52,14 @@ var errUOTTargetLimit = errors.New("uot target limit")
 
 // uotUDPLimits 是一条 UoT 流的资源约束。quota 为 nil 时不限目标数（只给测试）；
 // idle 为 0 时用 uotUpstreamIdleTimeout。onDrop 在一个上行包被丢掉时调用，参数是
-// 原因（名额用完时是 errUOTTargetLimit）。
+// 原因（名额用完时是 errUOTTargetLimit）。limiter 是用户限速桶（nil 不限）：上行在
+// WriteTo 里、下行在 ReadFrom 里按包等令牌；UoT 走可靠的流，等待即背压，不丢。
 type uotUDPLimits struct {
-	quota  *udpSessionQuota
-	userID int64
-	onDrop func(error)
-	idle   time.Duration
+	quota   *udpSessionQuota
+	userID  int64
+	onDrop  func(error)
+	idle    time.Duration
+	limiter *rate.Limiter
 }
 
 type uotUpstream struct {
@@ -231,6 +234,19 @@ func (c *uotRoutedPacketConn) readUpstream(key string, upstream *uotUpstream) {
 }
 
 func (c *uotRoutedPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	result, err := c.next()
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(p) < len(result.payload) {
+		return 0, nil, fmt.Errorf("uot packet exceeds read buffer")
+	}
+	return copy(p, result.payload), result.addr, nil
+}
+
+// next 取下一个回包（按读截止与 ctx 等待，下行按包过限速桶）。payload 是调用方独占的副本，
+// 不必再复制；不想给每个读者备一块 64KB 缓冲的调用方（vless mux 子流）直接用它。
+func (c *uotRoutedPacketConn) next() (uotDatagram, error) {
 	c.mu.Lock()
 	deadline := c.deadline
 	c.mu.Unlock()
@@ -239,7 +255,7 @@ func (c *uotRoutedPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	if !deadline.IsZero() {
 		d := time.Until(deadline)
 		if d <= 0 {
-			return 0, nil, netErrTimeout{}
+			return uotDatagram{}, netErrTimeout{}
 		}
 		timer = time.NewTimer(d)
 		timerC = timer.C
@@ -247,14 +263,14 @@ func (c *uotRoutedPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	}
 	select {
 	case <-c.ctx.Done():
-		return 0, nil, net.ErrClosed
+		return uotDatagram{}, net.ErrClosed
 	case <-timerC:
-		return 0, nil, netErrTimeout{}
+		return uotDatagram{}, netErrTimeout{}
 	case result := <-c.results:
-		if len(p) < len(result.payload) {
-			return 0, nil, fmt.Errorf("uot packet exceeds read buffer")
+		if !hy2WaitTokens(c.ctx, c.limits.limiter, len(result.payload)) {
+			return uotDatagram{}, net.ErrClosed
 		}
-		return copy(p, result.payload), result.addr, nil
+		return result, nil
 	}
 }
 
@@ -287,6 +303,9 @@ func (c *uotRoutedPacketConn) writeTo(p []byte, addr net.Addr) (int, error) {
 		return 0, err
 	}
 	upstream.touch()
+	if !hy2WaitTokens(c.ctx, c.limits.limiter, len(p)) {
+		return 0, net.ErrClosed
+	}
 	return upstream.conn.WriteTo(p, resolved)
 }
 

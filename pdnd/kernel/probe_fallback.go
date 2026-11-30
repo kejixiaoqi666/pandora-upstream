@@ -126,6 +126,9 @@ func relayProbeFallback(client net.Conn, prefix []byte, target net.Conn) {
 		// 上行：客户端 → 回落目标。
 		n, err := io.Copy(target, io.LimitReader(client, probeFallbackMaxUpload-int64(len(prefix))+1))
 		if err != nil || n > probeFallbackMaxUpload-int64(len(prefix)) {
+			if n > probeFallbackMaxUpload-int64(len(prefix)) {
+				noteFallbackAbuse(client.RemoteAddr())
+			}
 			_ = client.Close()
 			_ = target.Close()
 			return
@@ -138,6 +141,9 @@ func relayProbeFallback(client net.Conn, prefix []byte, target net.Conn) {
 	// 下行：回落目标 → 客户端。
 	n, err := io.Copy(client, io.LimitReader(target, probeFallbackMaxDownload+1))
 	if err != nil || n > probeFallbackMaxDownload {
+		if n > probeFallbackMaxDownload {
+			noteFallbackAbuse(client.RemoteAddr())
+		}
 		_ = client.Close()
 	} else if cw, ok := client.(interface{ CloseWrite() error }); ok {
 		_ = cw.CloseWrite()
@@ -247,6 +253,13 @@ func (l *singleConnListener) Accept() (net.Conn, error) {
 
 func (l *singleConnListener) Close() error   { return nil }
 func (l *singleConnListener) Addr() net.Addr { return l.conn.LocalAddr() }
+
+// noteFallbackAbuse 记一次「回落通道撞上字节上限」：正常探测不会往回落站点灌几十 MB。
+func noteFallbackAbuse(remote net.Addr) {
+	if remote != nil {
+		defaultSourceGuard.signal(remote, ScenarioFallbackAbuse, "")
+	}
+}
 
 // errProbeFallbackCapped 表示回落会话撞上了字节上限。
 var errProbeFallbackCapped = errors.New("probe fallback byte limit reached")

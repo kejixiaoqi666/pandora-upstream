@@ -18,19 +18,6 @@ type preStartUsers interface {
 	usersBeforeStart()
 }
 
-func (a *vlessAdapter) usersBeforeStart()       {}
-func (a *vmessAdapter) usersBeforeStart()       {}
-func (a *trojanAdapter) usersBeforeStart()      {}
-func (a *shadowsocksAdapter) usersBeforeStart() {}
-func (a *ss2022Adapter) usersBeforeStart()      {}
-func (a *proxyAdapter) usersBeforeStart()       {}
-func (a *naiveAdapter) usersBeforeStart()       {}
-func (a *anyTLSAdapter) usersBeforeStart()      {}
-func (a *hysteria2Adapter) usersBeforeStart()   {}
-func (a *tuicAdapter) usersBeforeStart()        {}
-func (a *juicityAdapter) usersBeforeStart()     {}
-func (a *shadowTLSAdapter) usersBeforeStart()   {}
-
 // preloadUsers 在 Start 之前装名单（适配器支持时）。
 func preloadUsers(a Adapter, users []core.User) error {
 	if len(users) == 0 {

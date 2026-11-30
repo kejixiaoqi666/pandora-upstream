@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"io"
 	"net"
 	"net/http"
@@ -42,7 +43,7 @@ func (c *vmessGRPCClientConn) Read(p []byte) (int, error) {
 		if _, err := io.ReadFull(c.reader, message); err != nil {
 			return 0, err
 		}
-		payload, err := decodeGunHunk(message)
+		payload, err := httpstream.DecodeGunHunk(message)
 		if err != nil {
 			return 0, err
 		}

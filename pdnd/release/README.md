@@ -68,13 +68,7 @@ MIHOMO_BIN=/path/to/mihomo MIHOMO_SHA256=<64位hex> go test -mod=readonly -tags 
 
 发布脚本会同时产出节点二进制和 `pandora-h3-probe-linux-{amd64,arm64}` 两个诊断客户端，并将四个文件的 SHA-256 写入同一份 manifest；`verify.sh` 会逐项校验，避免只验证文件存在。
 
-面板稳定 Schema、NativeCore 能力矩阵和 serving allowlist 由同一静态门禁校验，避免新增协议只更新一层：
-
-```bash
-python3 pdnd/release/check_native_panel_parity.py
-```
-
-该检查只读取源码，不启动 Go、监听端口或任何节点进程。
+协议名单、NativeCore 能力矩阵和面板 serving allowlist 读自同一份数据（`nodeapi/protocols/protocols.json`），面板稳定 Schema 与节点端 DNS 托管商表由各自的 Go 测试对照它，避免新增协议只更新一层。
 
 `build.sh` 生成不依赖 CGO 的 Linux x64 与 ARM64 产物，并写出包含 `runtime:pandora-native`、版本、提交、Go 工具链和 SHA-256 的 `manifest.json`；脚本会拒绝发布物依赖 sing-box。
 
@@ -116,7 +110,10 @@ CI 已覆盖的部分：`linux-race` job 在 x64 上跑全量 `go test -race` �
   - 冷启动两次：第一次要看到带 `metrics` 的心跳、`health_passed` 配置回执与 ok 的名单回执，且没有证书不对的会话、
     没有缺 `x-request-id` 的流；第二次节点先用落盘缓存装好入站，要看到 Hello 报出已应用的版本、面板不再重发。
 
-  两次冷启动之后停掉模拟面板，再冷启动一次：节点必须用落盘缓存（`cache_dir/nodes/` 下 0600 的 `config.json`
+  两次冷启动之后把配置里的 gRPC 地址指向一个没人听的端口（模拟 9443 被封）、`channels` 依次给 `ws=` 与
+  `https=`（模拟面板同时起了 WebSocket / HTTPS 通道监听），各冷启动一次：节点必须在退避两轮后经该通道接上，
+  面板侧 `transports` 里对应通道的 Hello 数增加、gRPC 的不变，心跳照常；然后停掉模拟面板，再冷启动一次：
+  节点必须用落盘缓存（`cache_dir/nodes/` 下 0600 的 `config.json`
   与 `users.json`，读回时按摘要核对）把入站起来，同样查 SIGTERM 与端口释放。
 
   每次都等端口就绪、面板侧看到上述上报后发 SIGTERM，确认进程退出且端口已释放；通过后输出一行
@@ -165,6 +162,12 @@ printf 'net.core.rmem_max = 16777216\nnet.core.wmem_max = 16777216\n' > /etc/sys
 sysctl -p /etc/sysctl.d/90-pandora-native.conf
 ```
 
+安装器同一段结束后会调用节点端的 `pandora-native net-tune` 补网络质量参数：只有机器还没有 BBR（拥塞控制还是缺省的 cubic / reno）才调，已经有 BBR
+或别的拥塞控制设置、或读不到（容器）就整段不动。调的内容：拥塞控制换成 BBR（会先 `modprobe tcp_bbr`），默认队列 pfifo_fast /
+fq_codel 等换成 `fq`，`tcp_slow_start_after_idle=0`，`tcp_mtu_probing` 至少 1，`tcp_fastopen` 至少 3，收发缓冲上限按内存分档（≥4GB 64MB、≥1GB 16MB）
+只调大不调小，监听与网卡队列只调大。只写 `net.*`，旧值存 `/var/lib/pandora-native/net-backup.json`，`pandora-native net-restore` 原样还原；
+`pandora-native net-tune --check` 只看不改，`--force` 已开 BBR 也重写。BBR 与 `fq` 只对本机发出的 TCP 有效（下行给客户端的方向），丢包线路上收益最明显。
+
 ```bash
 install -d -o pandora -g pandora -m 0750 /etc/pandora-native /var/lib/pandora-native /var/log/pandora-native
 install -o root -g root -m 0755 pandora-native-linux-amd64 /usr/local/bin/pandora-native
@@ -173,6 +176,27 @@ systemctl daemon-reload
 systemctl enable --now pandora-native
 systemctl show pandora-native -p ActiveState -p SubState
 ```
+
+## 多面板（一台机器接多个机场）
+
+一个 `pandora-native` 进程可以同时接多个面板，各面板的流量与在线人数独立、精确记账，互不串。主面板仍是安装器写的
+`config.json` 里的 `panel` 段；再接一个面板用 `add-panel`（以 root 运行，令牌只从文件或标准输入读）：
+
+```bash
+pandora-native add-panel --name airport-b --panel panel-b.example.com:9443 \
+  --ca-sha256 sha256:<指纹> --token-file /root/token-b
+systemctl restart pandora-native
+```
+
+它用一次性令牌接入出这个面板的身份（缺省放 `/var/lib/pandora-native/panels/<名>/identity`，属 `pandora` 用户），并在
+`/etc/pandora-native/panels.d/<名>.json` 写一份抽屉文件；也可以直接在 `config.json` 里写 `"panels": [{"name","address","identity_dir"}]`。
+接入顺序是主面板、`panels` 数组、抽屉文件（按文件名），同机端口先到先得，顺序决定冲突时谁占端口。不同面板各用各的端口；
+两个面板碰巧用了同一个节点 id 或用户 id 也不会串账。只有主面板声明在线升级（一个进程只有一个二进制可换）。
+
+## 构建信息
+
+`pandora-native --build-info` 打印 `{"version","dns_providers":[...]}`，可以确认手里二进制的版本和能用的 DNS-01 托管商（16 家；
+带云 SDK 的 Route 53、Azure DNS、Google Cloud DNS、华为云、Linode 已于 2026-11-03 去掉，二进制因此比以前小约 14 MB）。只有这一种构建。
 
 ## External XHTTP/REALITY boundary
 
@@ -253,3 +277,18 @@ chown -R pandora:pandora /var/lib/pandora-native  && chmod 0700 /var/lib/pandora
 会话要身份目录（配置里的 `panel.identity_dir`，缺省 `/var/lib/pandora-native/identity/`：
 `ca.pem cert.pem key.pem server_id`），由 `pandora-native enroll` 写入。缺了进程直接退出并提示先 enroll；若报的是
 `permission denied`，那是上面第二个问题，不是没接入。
+
+## 内核层防御（可选，需要 nft）
+
+节点的内核层防御（端口扫描判定与 L4/L5 丢弃规则落在内核 nft 表 `inet pandora_defense`，设计见 `docs/node-defense/ADR-001-port-scan-detection.md`）默认不装。安装器带 `--kernel-defense` 才装：
+
+```
+curl --proto '=https' -fsSL '<面板>/pdnd/install.sh' | sudo bash -s -- --panel '<host:port>' --ca-sha256 '<sha256:…>' --token '<令牌>' --kernel-defense
+```
+
+- 装什么：三个 systemd 单元（`pandora-native-defense.{path,timer,service}`，与本目录同名文件逐行一致，面板测试钉住）、规则目录 `/var/lib/pandora-native/defense`（pandora:pandora 0750）、`/etc/pandora-native/defense.json` 里的 `"kernel_fw":{"enabled":true}`。助手是 `pandora-native` 自己的 `defense-apply` 子命令，不另装二进制。没有 `nft` 时在接入面板（消耗令牌）之前就拒绝。
+- 重装：已经装过的机器重跑安装命令（不带参数也行）会刷新助手单元并保持原状；不碰 `defense.json`。管理员手写过 `kernel_fw` 的，安装器只提示不改。
+- 卸载：`--uninstall-kernel-defense`（不需要面板参数）：把 `kernel_fw` 关掉，等节点（最多 30 秒）把规则文件改成 `enabled:false` 让助手拆表，再停并删单元、兜底删表、清状态目录；节点服务不动。可重复执行。
+- 面板里的防御总开关与各级状态仍然优先：L4 / L5 是 off 时内核层不工作；monitor 时只标记不丢。
+- 发布物：`build.sh` 把三个模板复制进发布目录，manifest 的 `templates` 记哈希（不放进 `artifacts`），`verify.sh` 校验：三个都列才校验，一个都没列（旧版本）只提示，只列一部分算残缺。
+- 真 systemd 演练：`docs/node-defense/lab/installer-defense-e2e.sh`（一次性 Linux 机，root）。

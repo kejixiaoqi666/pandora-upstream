@@ -188,6 +188,10 @@ func (s *Server) tryInstall(n *Node, nc *nodev1.NodeConfig) {
 		s.syncCertWant()
 	}
 	s.sendConfigAck(n, sha, nodev1.ConfigPhase_CONFIG_PHASE_SWITCHED, "", "")
+	if n.hotRouting {
+		n.log.Info("分流已热更新，入站未重建，在线连接不受影响", "port", intFrom(n.activeConfig, "server_port"), "type", n.nodeType, "版本", sha)
+		return
+	}
 	n.log.Info("入站已就绪", "port", intFrom(n.activeConfig, "server_port"), "type", n.nodeType, "版本", sha)
 }
 

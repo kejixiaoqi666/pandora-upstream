@@ -16,6 +16,8 @@ type User struct {
 	UUID        string
 	SpeedLimit  int // kbps，0 表示不限
 	DeviceLimit int
+	// ChainCode 非 0 表示这是入口链式成员的别名凭据（UUID 是派生出的成员凭据，ID 仍是本人）；认到它的连接带着这个编号选落地出站。
+	ChainCode int
 }
 
 // UserTraffic 是一个用户在一个统计周期内的用量。
@@ -112,6 +114,10 @@ type Core interface {
 
 	// OnlineIPs 返回各用户当前的活跃来源 IP，用于设备数限制。
 	OnlineIPs(tag string) map[int64][]string
+
+	// SetRouting 只替换这个入站的分流（出站与规则），入站本身、在线连接与用户表都不动；整份校验通过才换，
+	// 被拒时旧分流原样保留。调用方只在入站参数没变时用它，否则走 ApplyInbound。
+	SetRouting(tag string, cfg *Routing) error
 
 	// InboundReady 只有 tag 是当前发布的那一代、且仍持有运行资源时返回 nil。
 	InboundReady(tag string) error

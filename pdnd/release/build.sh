@@ -22,7 +22,8 @@ fi
 # Go 工具链固定为 go.mod 的 go 指令（x.y.z），不写死版本号、不信构建机上恰好装着哪一版：
 # 本机 Go 比它新时 go 命令会直接用本机版本编，发布物里的标准库就取决于谁来打包。
 # 下面所有 go 调用（含 go list / go run 自检）继承这个 GOTOOLCHAIN，覆盖环境里已有的值（包括 local）。
-GO_DIRECTIVE="$(tr -d '\r' < "${ROOT_DIR}/go.mod" | awk '/^go[[:space:]]+[0-9]/ { print $2; exit }')"
+# awk 直接读文件：经管道喂给会提前 exit 的 awk，在 pipefail 下 go.mod 大到管道写不完时 tr 吃 SIGPIPE，脚本以 141 退出。
+GO_DIRECTIVE="$(awk '{ sub(/\r$/, "") } /^go[[:space:]]+[0-9]/ { print $2; exit }' "${ROOT_DIR}/go.mod")"
 if [[ ! "${GO_DIRECTIVE}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "go.mod: the go directive must be a full x.y.z version to pin the toolchain, got '${GO_DIRECTIVE:-none}'" >&2
   exit 1
@@ -94,6 +95,25 @@ for arch in amd64 arm64; do
   require_binary_toolchain "${target}"
 done
 
+ARTIFACTS=(
+  pandora-native-linux-amd64
+  pandora-native-linux-arm64
+  pandora-h3-probe-linux-amd64
+  pandora-h3-probe-linux-arm64
+)
+
+# 内核层防御的 systemd 模板（面板安装器里的 heredoc 与它们逐行一致，面板测试钉住）：随发布包一起出，manifest 记哈希，
+# verify.sh 校验。助手本身就是 pandora-native 的 defense-apply 子命令，哈希已含在上面的制品里。
+DEFENSE_TEMPLATES=(
+  pandora-native-defense.path
+  pandora-native-defense.timer
+  pandora-native-defense.service
+)
+for name in "${DEFENSE_TEMPLATES[@]}"; do
+  [[ -f "${ROOT_DIR}/release/${name}" ]] || { echo "missing kernel defense template: ${ROOT_DIR}/release/${name}" >&2; exit 1; }
+  install -m 0644 "${ROOT_DIR}/release/${name}" "${OUTPUT_DIR}/${name}"
+done
+
 {
   printf '{\n'
   printf '  "product": "pandora-native",\n'
@@ -103,11 +123,23 @@ done
   printf '  "go": "'; json_escape "${GO_VERSION}"; printf '",\n'
   printf '  "go_toolchain": "'; json_escape "${GO_TOOLCHAIN}"; printf '",\n'
   printf '  "cgo": false,\n'
+  printf '  "templates": {\n'
+  last=$(( ${#DEFENSE_TEMPLATES[@]} - 1 ))
+  for i in "${!DEFENSE_TEMPLATES[@]}"; do
+    name="${DEFENSE_TEMPLATES[$i]}"
+    sep=","
+    [[ "${i}" -eq "${last}" ]] && sep=""
+    printf '    "%s": "%s"%s\n' "${name}" "$(sha256sum "${OUTPUT_DIR}/${name}" | awk '{print $1}')" "${sep}"
+  done
+  printf '  },\n'
   printf '  "artifacts": [\n'
-  printf '    {"name":"pandora-native-linux-amd64","sha256":"%s"},\n' "$(sha256sum "${OUTPUT_DIR}/pandora-native-linux-amd64" | awk '{print $1}')"
-  printf '    {"name":"pandora-native-linux-arm64","sha256":"%s"},\n' "$(sha256sum "${OUTPUT_DIR}/pandora-native-linux-arm64" | awk '{print $1}')"
-  printf '    {"name":"pandora-h3-probe-linux-amd64","sha256":"%s"},\n' "$(sha256sum "${OUTPUT_DIR}/pandora-h3-probe-linux-amd64" | awk '{print $1}')"
-  printf '    {"name":"pandora-h3-probe-linux-arm64","sha256":"%s"}\n' "$(sha256sum "${OUTPUT_DIR}/pandora-h3-probe-linux-arm64" | awk '{print $1}')"
+  last=$(( ${#ARTIFACTS[@]} - 1 ))
+  for i in "${!ARTIFACTS[@]}"; do
+    name="${ARTIFACTS[$i]}"
+    sep=","
+    [[ "${i}" -eq "${last}" ]] && sep=""
+    printf '    {"name":"%s","sha256":"%s"}%s\n' "${name}" "$(sha256sum "${OUTPUT_DIR}/${name}" | awk '{print $1}')" "${sep}"
+  done
   printf '  ]\n}\n'
 } > "${OUTPUT_DIR}/manifest.json"
 

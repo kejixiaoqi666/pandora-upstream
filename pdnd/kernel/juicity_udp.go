@@ -18,6 +18,7 @@ import (
 	"github.com/aegispanel/nodeagent/route"
 	quic "github.com/apernet/quic-go"
 	M "github.com/sagernet/sing/common/metadata"
+	"golang.org/x/time/rate"
 )
 
 // Juicity 的 UDP 转发：客户端每个 UDP 关联一条双向流，流上每个包自带目标；
@@ -97,8 +98,11 @@ func (r *juicityUDPRoute) resolve(ctx context.Context) (*net.UDPAddr, error) {
 
 func (a *juicityAdapter) handleUDPStream(ctx context.Context, conn *quic.Conn, stream *quic.Stream, user core.User, ip string, initial juicityAddress) {
 	sourceIP, sourcePort := sourceFromAddr(conn.RemoteAddr())
-	baseMeta := route.Meta{Network: "udp", Protocol: "juicity", SourceIP: sourceIP, SourcePort: sourcePort}
+	baseMeta := route.Meta{Network: "udp", Protocol: "juicity", SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID}
 	routes := &juicityUDPRoutes{m: make(map[string]*juicityUDPRoute)}
+	// 用户限速桶（与该用户的 TCP、其他 UDP 流共用；nil 不限）。上行来自可靠的 QUIC 流，
+	// 阻塞等令牌即是对客户端的背压，不像 hy2 的不可靠会话那样要丢；下行逐包等。
+	limiter := a.limiters.For(user)
 	var writeMu sync.Mutex
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -148,10 +152,13 @@ func (a *juicityAdapter) handleUDPStream(ctx context.Context, conn *quic.Conn, s
 			routes.mu.Lock()
 			routes.m[key] = r
 			routes.mu.Unlock()
-			go a.juicityUDPReader(streamCtx, stream, &writeMu, routes, r, user)
+			go a.juicityUDPReader(streamCtx, stream, &writeMu, routes, r, user, limiter)
 		}
 		addr, err := r.resolve(streamCtx)
 		if err != nil {
+			return
+		}
+		if !hy2WaitTokens(streamCtx, limiter, len(payload)) {
 			return
 		}
 		n, err := r.pc.WriteTo(payload, addr)
@@ -190,7 +197,7 @@ func (a *juicityAdapter) reapJuicityUDPRoute(routes *juicityUDPRoutes, r *juicit
 	return true
 }
 
-func (a *juicityAdapter) juicityUDPReader(ctx context.Context, stream *quic.Stream, writeMu *sync.Mutex, routes *juicityUDPRoutes, r *juicityUDPRoute, user core.User) {
+func (a *juicityAdapter) juicityUDPReader(ctx context.Context, stream *quic.Stream, writeMu *sync.Mutex, routes *juicityUDPRoutes, r *juicityUDPRoute, user core.User, limiter *rate.Limiter) {
 	framer := newJuicityDownlinkFramer(r.target)
 	fast, _ := r.pc.(udpAddrPortReader)
 	_ = r.pc.SetReadDeadline(time.Unix(0, r.lastActive.Load()).Add(juicityUDPIdleTimeout))
@@ -223,6 +230,9 @@ func (a *juicityAdapter) juicityUDPReader(ctx context.Context, stream *quic.Stre
 		}
 		r.lastActive.Store(time.Now().UnixNano())
 		frame, n := framer.frame(n, source, other)
+		if !hy2WaitTokens(ctx, limiter, n) {
+			return
+		}
 		writeMu.Lock()
 		_, writeErr := stream.Write(frame)
 		writeMu.Unlock()
