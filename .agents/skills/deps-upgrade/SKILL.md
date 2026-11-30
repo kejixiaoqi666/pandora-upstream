@@ -181,6 +181,10 @@ dependabot 不管下面五个：登记处是 `.github/dependabot.yml` 两个 gom
 | `github.com/hibiken/asynq/x` | panel | asynq 仓库里的独立子模块（伪版本），dependabot 把它当主模块的子包解析 | 升 asynq 主模块时一起升到对应提交 |
 | `github.com/lionsoul2014/ip2region/binding/golang` | panel | ip2region 仓库里的子目录模块（伪版本），按主仓库的 v3 标签解析失败 | 人工看上游。读取库与数据文件配套：升伪版本时，`panel/deploy/build-release.sh` 的 `GEOIP_V4_URL_DEFAULT`（URL 里的提交号要与伪版本同一提交）和 `GEOIP_V4_SHA256_DEFAULT` 一起改；用在 `panel/internal/pkg/geoip` |
 
+这两条 quic-go 线上没修的公告（govulncheck 报不出：漏洞库只登记 `github.com/quic-go/quic-go`）：
+
+- GHSA-vvgj-x9jq-8cj9（HTTP/3 trailer 解码不限解码后大小，上游 v0.59.1 修）：`sagernet/quic-go` 的 mod.5 与 `apernet/quic-go` 的 `v0.59.0-mod-rename` 分支都没有这个修复。11-30 先在使用方挡住（XHTTP H3 的 `rejectH3RequestTrailers`、hy2 MASQUE 的 `masqueTrailerGuard`），`internal/realityquic` 摘了上游修复，细节见 `.agents/rules/pdnd-kernel.md` 的 XHTTP 一条与 `.agents/rules/pdnd-forks.md`。升到含 v0.59.1 修复的版本后，复核这两层还要不要留。
+
 ## 坑
 
 - `GOFLAGS=-mod=mod` 跑 tools 模块会改写它的 go.mod 和 go.sum。扫描时用脚本（会还原），要改就正式 `go mod tidy` 并提交。

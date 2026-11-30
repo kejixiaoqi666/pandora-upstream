@@ -285,7 +285,7 @@ func (s Server) ServeH3(packet net.PacketConn, tlsConfig *tls.Config) (*http3.Se
 	if tlsConfig == nil {
 		return nil, fmt.Errorf("xhttp h3 TLS 配置不能为空")
 	}
-	server := &http3.Server{Handler: s, TLSConfig: http3.ConfigureTLSConfig(tlsConfig), MaxHeaderBytes: s.Config.ServerMaxHeaderBytes}
+	server := &http3.Server{Handler: rejectH3RequestTrailers(s), TLSConfig: http3.ConfigureTLSConfig(tlsConfig), MaxHeaderBytes: s.Config.ServerMaxHeaderBytes}
 	go func() { _ = server.Serve(packet) }()
 	return server, nil
 }
@@ -319,10 +319,48 @@ func (s Server) ServeH3Reality(packet net.PacketConn, spec reality.ServerConfig,
 		Xver:        spec.Xver,
 	}
 	server := &realityhttp3.Server{
-		Handler:        s,
+		Handler:        rejectH3RequestTrailers(s),
 		TLSConfig:      realityhttp3.ConfigureTLSConfig(tlsConfig),
 		MaxHeaderBytes: s.Config.ServerMaxHeaderBytes,
 	}
 	go func() { _ = server.Serve(packet) }()
 	return server, nil
+}
+
+// errH3RequestTrailer：HTTP/3 请求在请求体之后带了 trailer。XHTTP 客户端不发请求
+// trailer，按请求出错收尾。
+var errH3RequestTrailer = errors.New("xhttp: http3 request trailers are not accepted")
+
+// rejectH3RequestTrailers 给 HTTP/3 入站挡请求 trailer（GHSA-vvgj-x9jq-8cj9）。
+// quic-go 的 http3 在请求体的 Read 里解 trailer，只按 HEADERS 帧的压缩长度
+// （MaxHeaderBytes）设限，QPACK 静态表引用一字节就能解出约百字节，8KB 的帧在
+// 内存里约 150KB；trailer 之后不发 FIN，处理器就一直卡在读请求体上、连着解出来
+// 的 trailer 一起占着。apernet/quic-go 模块（普通 TLS 的 xhttp-h3）在 v0.59 线上
+// 没有带修复的版本，REALITY 走的 realityquic fork 已移植上游 v0.59.1 的解码后
+// 上限，这里两条路都再挡一层：一读到 trailer（解码发生在 Read 里，同一个协程）
+// 就丢掉它、让 Read 报错，请求随之结束。解码那一下的峰值仍受 MaxHeaderBytes
+// 约束，彻底修要等 QUIC 依赖升级。
+//
+// 入口先把请求头里声明的 Trailer（extractAnnouncedTrailers 填的 nil 值表）清掉：
+// 之后 req.Trailer 非空就只能是 http3 解出了真的 trailer。
+func rejectH3RequestTrailers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		req.Trailer = nil
+		req.Body = &h3TrailerGuard{ReadCloser: req.Body, req: req}
+		next.ServeHTTP(w, req)
+	})
+}
+
+type h3TrailerGuard struct {
+	io.ReadCloser
+	req *http.Request
+}
+
+func (g *h3TrailerGuard) Read(p []byte) (int, error) {
+	n, err := g.ReadCloser.Read(p)
+	if g.req.Trailer != nil {
+		g.req.Trailer = nil
+		return n, errH3RequestTrailer
+	}
+	return n, err
 }

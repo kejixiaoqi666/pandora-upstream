@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/hy3wire"
+	"github.com/quic-go/qpack"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/http3"
+	"github.com/sagernet/quic-go/quicvarint"
 	"github.com/sagernet/sing/common/auth"
 	"github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
@@ -257,5 +259,86 @@ func TestMASQUECredential(t *testing.T) {
 		if got := masqueCredential(header); got != want {
 			t.Fatalf("%q：得到 %q，想要 %q", header, got, want)
 		}
+	}
+}
+
+// masqueEndHandler 记下会话建立与结束（ReadPacket 出错即会话已收尾）。
+type masqueEndHandler struct {
+	nopHandler
+	seen, done chan struct{}
+}
+
+func (h *masqueEndHandler) NewPacketConnectionEx(_ context.Context, conn N.PacketConn, _ M.Socksaddr, _ M.Socksaddr, _ N.CloseHandlerFunc) {
+	defer close(h.done)
+	defer conn.Close()
+	close(h.seen)
+	for {
+		b := buf.NewPacket()
+		_, err := conn.ReadPacket(b)
+		b.Release()
+		if err != nil {
+			return
+		}
+	}
+}
+
+// CONNECT-UDP 流上 DATA 之后的 HEADERS 会被 http3 当 trailer 解码，只按压缩长度
+// （缺省 1MB）设限，解出来随会话一直占着：1MB 的静态表引用每条流约 17MB
+// （GHSA-vvgj-x9jq-8cj9，sagernet/quic-go 的 v0.59 线没有修复）。CONNECT 之后
+// 只许 DATA（RFC 9114 4.4），读到 trailer 会话就要收尾。客户端手写帧才发得出。
+func TestMASQUETrailerEndsSession(t *testing.T) {
+	h := &masqueEndHandler{seen: make(chan struct{}), done: make(chan struct{})}
+	addr := startPreAuthTestService(t, preAuthTestOptions{handler: h, masqueMode: MASQUEAuto})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, err := quic.DialAddr(ctx, addr, &tls.Config{InsecureSkipVerify: true, NextProtos: []string{http3.NextProtoH3}}, &quic.Config{EnableDatagrams: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseWithError(0, "")
+	frame := func(typ uint64, payload []byte) []byte {
+		b := quicvarint.Append(nil, typ)
+		b = quicvarint.Append(b, uint64(len(payload)))
+		return append(b, payload...)
+	}
+	// 客户端 SETTINGS 声明 H3_DATAGRAM（0x33），服务端才接 CONNECT-UDP。
+	ctrl, err := conn.OpenUniStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctrl.Write(append([]byte{0x00}, frame(0x04, []byte{0x33, 0x01})...)); err != nil {
+		t.Fatal(err)
+	}
+	var block bytes.Buffer
+	enc := qpack.NewEncoder(&block)
+	for _, f := range []qpack.HeaderField{
+		{Name: ":method", Value: http.MethodConnect}, {Name: ":protocol", Value: hy3wire.ConnectUDPProtocol},
+		{Name: ":scheme", Value: "https"}, {Name: ":authority", Value: "hy2.test"},
+		{Name: ":path", Value: hy3wire.MasquePathPrefix + "dns.test/5353/"},
+		{Name: "capsule-protocol", Value: "?1"}, {Name: "proxy-authorization", Value: "Bearer " + testAuthPassword},
+	} {
+		_ = enc.WriteField(f)
+	}
+	str, err := conn.OpenStreamSync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := str.Write(frame(0x01, block.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.seen:
+	case <-ctx.Done():
+		t.Fatal("CONNECT-UDP 会话没建起来")
+	}
+	// 4096 个 1 字节的静态表引用（62 号，解出约 100 字节一个），不发 FIN。
+	trailer := append([]byte{0, 0}, bytes.Repeat([]byte{0xc0 | 62}, 4096)...)
+	if _, err := str.Write(frame(0x01, trailer)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.done:
+	case <-ctx.Done():
+		t.Fatal("读到 trailer 后会话没收尾")
 	}
 }

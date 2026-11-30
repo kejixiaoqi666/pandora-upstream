@@ -86,6 +86,7 @@ globs:
   - 会话型请求共用 `xhttp_session.go`：一个会话只许一种上行，第二条 stream-up 回 409。
   - 未认证会话（协议层还没清掉读截止）按 `xhttp_budget.go` 限会话数与待读字节，超出回 503。
   - 出错只回状态码，不写错误文本。
+  - HTTP/3（`ServeH3` 普通 TLS、`ServeH3Reality`）的处理器外面套 `rejectH3RequestTrailers`（`transport/xhttp/server.go`）：读请求体时读到请求 trailer 就丢掉并报 `errH3RequestTrailer`，请求结束。quic-go 的 http3 在请求体的 Read 里解 trailer，只按压缩长度（`server_max_header_bytes`，缺省 8KB）设限（GHSA-vvgj-x9jq-8cj9）：11-30 在 orb 里实测，VLESS 认证之前每条流 8KB 的 trailer 解出约 150KB、不发 FIN 就一直占着，16 条连接 1440 条流 +215MB，随连接数线性涨。普通 TLS 走的 apernet/quic-go 模块在 v0.59 线上没有修复，这层要留到升级 QUIC 依赖；REALITY 走的 fork 另移植了上游的解码后上限（pdnd-forks 规则文件）。XHTTP 客户端不发请求 trailer。守卫 `transport/xhttp/h3_trailer_test.go`。
 - Vision 直通（command=2）之后，读写都改走外层的底层连接，不再经外层加解密（`vision_direct.go`）。
   - 切读方向前要交出外层已缓冲的 input 与 rawInput：REALITY 经 fork 的 `TakeBufferedForDirect`，普通 TLS 经垫在 `tls.Server` 下的 `visionTLSTap`（`vision_tls_tap.go`），它在 Vision 会话期间按记录逐条交付。
   - 直通后 Close / CloseWrite 先作用于底层 TCP；踢人（`user_sessions.go` 的 `closeAbruptly`）先关底层 TCP 再关外层，避免外层 close_notify 卡 5 秒写截止或落进裸流。

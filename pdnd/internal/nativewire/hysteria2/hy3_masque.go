@@ -69,12 +69,36 @@ func (s *serverSession[U]) serveMASQUE(w http.ResponseWriter, r *http.Request) {
 	ctx := auth.ContextWithUser(s.ctx, user)
 	conn := newMASQUEConn(ctx, str, s.quicConn.LocalAddr(), M.ParseSocksaddrHostPort(target.Host, target.Port))
 	// 流上只有胶囊（本实现不用）；读到流结束或出错就收尾这个会话。
+	// 读这条流时 http3 会把 DATA 之后的 HEADERS 当 trailer 解码，解码只按压缩长度
+	// （缺省 1MB）设限，解出来挂在 r.Trailer 上、随会话一直占着（GHSA-vvgj-x9jq-8cj9，
+	// sagernet/quic-go 的 v0.59 线没有修复）。CONNECT 之后只许 DATA（RFC 9114 4.4），
+	// 读到 trailer 就丢掉它、收尾会话。先清掉请求头声明的 Trailer，之后非空只能是
+	// 真解出来的 trailer（解码在 Read 里，与这里同一个协程）。
+	r.Trailer = nil
 	go func() {
-		_, _ = io.Copy(io.Discard, str)
+		_, _ = io.Copy(io.Discard, &masqueTrailerGuard{str: str, req: r})
 		_ = conn.Close()
 	}()
 	newCtx, newConn := canceler.NewPacketConn(conn.ctx, conn, s.udpTimeout)
 	go s.handler.NewPacketConnectionEx(newCtx, newConn, M.SocksaddrFromNet(s.quicConn.RemoteAddr()).Unwrap(), conn.dest, nil)
+}
+
+// errMASQUETrailer：CONNECT-UDP 流上读到了 trailer（HEADERS 帧）。
+var errMASQUETrailer = errors.New("masque: HEADERS frame after CONNECT-UDP")
+
+// masqueTrailerGuard 读 CONNECT-UDP 的流，读到 trailer 时丢掉它并报错（Pandora 改动）。
+type masqueTrailerGuard struct {
+	str *http3.Stream
+	req *http.Request
+}
+
+func (g *masqueTrailerGuard) Read(p []byte) (int, error) {
+	n, err := g.str.Read(p)
+	if g.req.Trailer != nil {
+		g.req.Trailer = nil
+		return n, errMASQUETrailer
+	}
+	return n, err
 }
 
 // bindMASQUEUser 在 connAccess 内把连接认作 masque：未认证的连接记下用户；已是 masque
