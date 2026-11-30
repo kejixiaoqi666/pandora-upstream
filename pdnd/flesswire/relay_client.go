@@ -52,7 +52,8 @@ func (r *EntryRelay) Forward(request context.Context, source net.Conn) error {
 		return errRelay
 	}
 	r.mu.Lock()
-	if r.closed || len(r.active) >= 256 {
+	// 含已准入的会话；宿主的认证前名额（256）另算，这里留出余量给已准入的。
+	if r.closed || len(r.active) >= 1024 {
 		r.mu.Unlock()
 		_ = source.Close()
 		return errRelay

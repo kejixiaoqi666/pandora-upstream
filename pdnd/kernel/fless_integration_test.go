@@ -213,6 +213,13 @@ func TestFlessRealTCPUDP(t *testing.T) {
 						t.Fatalf("UDP n=%d err=%v source=%v", n, err, source)
 					}
 				}
+				// 认证过的连接不占认证前名额：名额满了只会踢认证前的连接
+				adapter.preauth.mu.Lock()
+				held := adapter.preauth.all.Len()
+				adapter.preauth.mu.Unlock()
+				if held != 0 {
+					t.Fatalf("会话建立后仍占 %d 个认证前名额", held)
+				}
 				if topology != "standard" {
 					verifyFlessFragmentRejectsInvalidSecurity(t, settings, dialer)
 					verifyFlessConcurrentEndpoints(t, ctx, adapter, settings, dialer)

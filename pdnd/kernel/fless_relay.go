@@ -39,7 +39,8 @@ func (a *flessAdapter) acceptFlessOwnerRelay() {
 	defer a.wg.Done()
 	runAcceptLoop(a.ctx.Done(), a.relayListener.Accept, func(conn net.Conn) {
 		a.mu.Lock()
-		if a.closed || len(a.active) >= 256 {
+		// 名额由 OwnerRelay 自己管（512），不占用户入口的认证前名额。
+		if a.closed {
 			a.mu.Unlock()
 			_ = conn.Close()
 			return

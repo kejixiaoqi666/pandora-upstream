@@ -57,6 +57,8 @@ func (a *flessAdapter) NewConnectionEx(ctx context.Context, raw net.Conn, source
 			return
 		}
 		_ = outer.SetReadDeadline(time.Time{})
+		slot, _ := ctx.Value(flessPreauthKey{}).(*slotEntry)
+		a.preauth.unregister(slot)
 		sess := a.sessions.open(user, epoch, raw, outer)
 		if sess == nil {
 			return

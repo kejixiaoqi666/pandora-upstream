@@ -46,13 +46,26 @@ type flessAdapter struct {
 
 	// relayDialer 是内部链入口拨 owner 用的；只连公网地址（见 core.PublicDialControl）。
 	relayDialer net.Dialer
+	// preauth 是认证完成之前的连接名额（全局与同源各有上限，满了踢最老的）；认证完成即归还。
+	// active 只用来在 Close 时关连接，不设上限：认证过的连接由用户会话表与设备数管。
+	preauth *sourceSlots
 }
+
+// 认证完成前的名额：一个入站 256 条，同一来源（IPv4 地址、IPv6 /64）16 条。
+const (
+	flessPreauthMax       = 256
+	flessPreauthPerSource = 16
+	// flessRelayAdmitWindow：内部链入口看不到认证结果。入口拨 owner 握手至多 10 秒，owner 对一条
+	// 路径的认证至多 10 秒，过了这段还连着的就是已准入的，到时归还名额。
+	flessRelayAdmitWindow = 20 * time.Second
+)
 
 var _ Adapter = (*flessAdapter)(nil)
 
 func newFlessAdapter(spec InboundSpec) (Adapter, error) {
 	return &flessAdapter{spec: spec, users: make(map[string]core.User), active: make(map[net.Conn]struct{}),
-		relayDialer: net.Dialer{ControlContext: core.PublicDialControl}}, nil
+		relayDialer: net.Dialer{ControlContext: core.PublicDialControl},
+		preauth:     newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil)}, nil
 }
 
 func (a *flessAdapter) Protocol() string { return "fless" }
@@ -291,7 +304,7 @@ func (a *flessAdapter) acceptLoop(endpoint flessListener) {
 	defer a.wg.Done()
 	runAcceptLoop(a.ctx.Done(), endpoint.listener.Accept, func(conn net.Conn) {
 		a.mu.Lock()
-		if a.closed || len(a.active) >= 256 {
+		if a.closed {
 			a.mu.Unlock()
 			_ = conn.Close()
 			return
@@ -299,14 +312,19 @@ func (a *flessAdapter) acceptLoop(endpoint flessListener) {
 		a.active[conn] = struct{}{}
 		a.wg.Add(1)
 		a.mu.Unlock()
-		goGuardedConn(conn, func() { a.handleAccepted(conn, endpoint.carrier) })
+		slot, _ := a.preauth.register(conn)
+		goGuardedConn(conn, func() { a.handleAccepted(conn, endpoint.carrier, slot) })
 	})
 }
 
-type flessOuterKey struct{}
+type (
+	flessOuterKey   struct{}
+	flessPreauthKey struct{}
+)
 
-func (a *flessAdapter) handleAccepted(raw net.Conn, carrier string) {
+func (a *flessAdapter) handleAccepted(raw net.Conn, carrier string, slot *slotEntry) {
 	defer a.wg.Done()
+	defer a.preauth.unregister(slot)
 	transferred := false
 	defer func() {
 		if !transferred {
@@ -320,6 +338,8 @@ func (a *flessAdapter) handleAccepted(raw net.Conn, carrier string) {
 		return
 	}
 	if a.entryRelay != nil {
+		admitted := time.AfterFunc(flessRelayAdmitWindow, func() { a.preauth.unregister(slot) })
+		defer admitted.Stop()
 		if err := a.entryRelay.Forward(a.ctx, conn); err != nil {
 			a.connErr.conn(StageSession, raw, err)
 		}
@@ -335,7 +355,7 @@ func (a *flessAdapter) handleAccepted(raw net.Conn, carrier string) {
 	}
 	// 首个目标子流建立后由 handler 清掉认证截止；空闲未认证连接不能永远占名额。
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	ctx := context.WithValue(a.ctx, flessOuterKey{}, conn)
+	ctx := context.WithValue(context.WithValue(a.ctx, flessOuterKey{}, conn), flessPreauthKey{}, slot)
 	if err := a.service.NewConnection(ctx, conn, M.SocksaddrFromNet(raw.RemoteAddr()).Unwrap(), nil); err != nil {
 		a.connErr.conn(StageSession, raw, err)
 	}

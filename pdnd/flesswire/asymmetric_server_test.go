@@ -2,6 +2,7 @@ package flesswire
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"sync/atomic"
@@ -119,5 +120,61 @@ func TestAsymmetricServerCloseInterruptsPendingHandshake(t *testing.T) {
 	}
 	if err := <-done; err == nil {
 		t.Fatal("未确认方向报告成功")
+	}
+}
+
+type sourcedConn struct {
+	net.Conn
+	source net.Addr
+}
+
+func (c sourcedConn) RemoteAddr() net.Addr { return c.source }
+
+// 协商名额按来源计：同一 /64 里的地址算一个来源，占满 16 个后再来的立即拒，别的来源照常进入协商。
+// 原来全局 32 个拒新的，两个来源就能把所有人挡在准入之外。
+func TestAsymmetricServerPendingPerSource(t *testing.T) {
+	claims := fixtureDirectionClaims()
+	server, err := NewAsymmetricServer(t.Context(), AsymmetricServerOptions{Scope: claims.Scope,
+		Lookup: func(int64) (string, bool) { return "public-direction-fixture", true },
+		Handle: func(_ context.Context, _ int64, conn net.Conn) { _ = conn.Close() }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	serve := func(ip string) chan error {
+		left, right := net.Pipe()
+		t.Cleanup(func() { _ = left.Close(); _ = right.Close() })
+		done := make(chan error, 1)
+		go func() {
+			done <- server.ServePath(t.Context(), sourcedConn{Conn: right, source: &net.TCPAddr{IP: net.ParseIP(ip), Port: 443}})
+		}()
+		return done
+	}
+	pending := func() int { server.mu.Lock(); defer server.mu.Unlock(); return len(server.pending) }
+	for i := range asymmetricPendingPerSource {
+		serve(fmt.Sprintf("2001:db8::%x", i+1))
+	}
+	for deadline := time.Now().Add(2 * time.Second); pending() != asymmetricPendingPerSource; {
+		if time.Now().After(deadline) {
+			t.Fatalf("协商中 %d 条", pending())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	select {
+	case err := <-serve("2001:db8::ffff"):
+		if err == nil {
+			t.Fatal("同源超出名额仍被接受")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("同源超出名额没有立即拒")
+	}
+	other := serve("2001:db8:1::1")
+	select {
+	case err := <-other:
+		t.Fatalf("别的来源被拒: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if pending() != asymmetricPendingPerSource+1 {
+		t.Fatalf("协商中 %d 条", pending())
 	}
 }

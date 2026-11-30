@@ -4,8 +4,18 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
+
+	"github.com/aegispanel/nodeagent/core"
+)
+
+// 认证（票据准入）完成前的并行协商：全局 1024，同一来源（IPv4 地址、IPv6 /64；经内部链转交的按
+// 原始来源）16。宿主在前面另有按来源踢最老的名额，这里是兜底：一个来源占不满全部协商名额。
+const (
+	asymmetricPendingMax       = 1024
+	asymmetricPendingPerSource = 16
 )
 
 // AsymmetricServer 由多个已认证REALITY入口共享同一个owner，不自行监听或拨号。
@@ -26,6 +36,7 @@ type AsymmetricServer struct {
 	mu      sync.Mutex
 	closed  bool
 	pending map[net.Conn]struct{}
+	sources map[string]int // 协商中的连接按来源计数
 	wg      sync.WaitGroup
 	once    sync.Once
 }
@@ -39,7 +50,8 @@ func NewAsymmetricServer(parent context.Context, opts AsymmetricServerOptions) (
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &AsymmetricServer{ctx: ctx, cancel: cancel, owner: owner, budget: newDirectionBudget(), opts: opts, pending: make(map[net.Conn]struct{})}
+	s := &AsymmetricServer{ctx: ctx, cancel: cancel, owner: owner, budget: newDirectionBudget(), opts: opts,
+		pending: make(map[net.Conn]struct{}), sources: make(map[string]int)}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -59,22 +71,31 @@ func NewAsymmetricServer(parent context.Context, opts AsymmetricServerOptions) (
 }
 
 // ServePath接收已解密且已完成carrier的连接。成功后路径归owner，不随请求ctx结束。
-// 请求ctx只管协商；未确认连接同时受服务取消控制，最多32个并行协商。
+// 请求ctx只管协商；未确认连接同时受服务取消控制，并行协商数见 asymmetricPendingMax。
 func (s *AsymmetricServer) ServePath(request context.Context, conn net.Conn) error {
 	if request == nil || conn == nil {
 		return errDirectionTicket
 	}
+	source := pathSource(conn.RemoteAddr())
 	s.mu.Lock()
-	if s.closed || len(s.pending) >= 32 {
+	if s.closed || len(s.pending) >= asymmetricPendingMax || s.sources[source] >= asymmetricPendingPerSource {
 		s.mu.Unlock()
 		_ = conn.Close()
 		return errDirectionTicket
 	}
 	s.pending[conn] = struct{}{}
+	s.sources[source]++
 	s.wg.Add(1)
 	s.mu.Unlock()
 	defer s.wg.Done()
-	defer func() { s.mu.Lock(); delete(s.pending, conn); s.mu.Unlock() }()
+	defer func() {
+		s.mu.Lock()
+		delete(s.pending, conn)
+		if s.sources[source]--; s.sources[source] == 0 {
+			delete(s.sources, source)
+		}
+		s.mu.Unlock()
+	}()
 	ctx, cancel := context.WithCancel(request)
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer func() { stop(); cancel() }()
@@ -151,4 +172,16 @@ func (s *AsymmetricServer) Close() error {
 	})
 	s.wg.Wait()
 	return nil
+}
+
+// pathSource 是协商名额按来源计数的键，口径同 core.DeviceKey；取不到地址的归到空键。
+func pathSource(addr net.Addr) string {
+	if addr == nil {
+		return ""
+	}
+	endpoint, err := netip.ParseAddrPort(addr.String())
+	if err != nil {
+		return ""
+	}
+	return core.DeviceKey(endpoint.Addr().String())
 }
