@@ -27,7 +27,7 @@ globs:
 - 这组测试依赖标准库的这批修复：Go 1.27.1 还没有（h1 服务端 CONNECT 后不关连接，会接着服务流水线请求），要用 go.mod 那个版本的 Go 跑（orb 与 CI 装的就是它）。
 - Shadowsocks（经典 AEAD 与 2022）与 VMess 认证失败（含 salt / authID 重放、SS2022 的身份头查不到用户与时间戳超窗、请求头没读全）不立刻关，返回 `drainAfterReport`，上报之后由 `drainUntilPeerClose`（`replay_filter.go`）读到对端关（排空），关闭发 FIN 而不是带着未读字节的 RST。约束：
   - 读满 `drainMaxBytes`（16MB）即关；读缓冲 2KB（`TestDrainMemoryPerConn`）。
-  - 全进程同时排空的上限 `drainMaxConcurrentDefault`（4096），名额满时踢最老的一条放新的进来，不拒新：拒新会让占满名额的一方把别的认证失败逼回 RST（`replay_filter_drain.go` 的 `drainRegistry`，守卫 `TestDrainFullEvictsOldestWithFIN`、`TestDrainRegistryCountUnderChurn`）。
+  - 全进程同时排空的上限 `drainMaxConcurrentDefault`（4096），名额满时踢最老的一条放新的进来，不拒新：拒新会让占满名额的一方把别的认证失败逼回 RST（`source_slots.go` 的 `drains`，一份 `sourceSlots`，守卫 `TestDrainFullEvictsOldestWithFIN`、`TestDrainRegistryCountUnderChurn`）。
   - 同一来源（IPv4 单个地址、IPv6 /64，`drainSource`）同时排空至多 `drainMaxPerSourceDefault`（16）条，同样踢本来源最老的；同源上限先于全局上限生效（`TestDrainPerSourceCap`、`TestDrainSourceKey`）。
   - 每条排空总时限在 [5, 10) 分钟里随机（`drainMaxDurationDefault` 加 `drainJitterDefault`），与对端行为无关，到点发 FIN 关（`TestDrainMaxDurationClosesWithFIN`）。
   - 各协议的排空用例：`TestShadowsocks*DrainsUntilPeerClose`、`TestSS2022TCP*DrainsUntilPeerClose`、`TestVMess*DrainsUntilPeerClose`。
