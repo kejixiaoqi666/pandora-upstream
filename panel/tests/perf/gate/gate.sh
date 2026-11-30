@@ -52,7 +52,7 @@ put() {
 bg() {
   local unit=$1 cmd=$2 n
   if is_local; then
-    n=$(nproc)
+    n=$(nproc --all)
     [ "$n" -ge 4 ] || die "本机模式要至少 4 个核（面板侧占 0-1）"
     sudo -n systemd-run --unit="$unit" --collect --quiet -p "AllowedCPUs=2-$((n - 1))" -p LimitNOFILE=1048576 \
       --setenv=GATE_LAYOUT=local bash -c "$cmd"
@@ -187,7 +187,8 @@ case ${1:-} in
       [ "$line" != "$last" ] && echo "$line" && last=$line
       sleep 30
     done
-    rsh "tail -n 5 $R/logs/seed.log" | mask ;;
+    rsh "tail -n 5 $R/logs/seed.log" | mask
+    rsh "tail -n 1 $R/logs/seed.log" | grep -q 'seed: 完成' || die "造数没有完成，见机上 $R/logs/seed.log" ;;
   build) shift; push; build "$@" ;;
   run) shift; run "$@" ;;
   wait) shift; wait_run "$@" ;;

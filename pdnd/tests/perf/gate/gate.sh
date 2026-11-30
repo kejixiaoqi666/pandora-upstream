@@ -285,7 +285,7 @@ cmd_run() {
     # 本机：编排放进临时单元，绑 0-1 以外的核；它用 setsid 起的 target、scalepanel、loadgen 都在这个单元里，
     # 与 pdnd（remote.sh 起的 nodegate-pdnd 单元，绑 0-1）不抢核
     local n
-    n=$(nproc)
+    n=$(nproc --all)
     [ "$n" -ge 4 ] || die "本机单机模式要至少 4 个核（pdnd 占 0-1）"
     remote="systemd-run --unit=nodegate-orch --collect --quiet -p AllowedCPUs=2-$((n - 1)) -p LimitNOFILE=1048576"
     remote+=" -p StandardOutput=append:$R/runs/$label.log -p StandardError=append:$R/runs/$label.log"

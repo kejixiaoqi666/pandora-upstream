@@ -200,7 +200,8 @@ ct_unit() { echo "docker-$(docker inspect -f '{{.Id}}' "$1").scope"; }
 
 check_local() {
   local n ct bad
-  n=$(nproc)
+  # --all：在绑了核的单元里（造数、每次运行）nproc 只数得到能用的核
+  n=$(nproc --all)
   [ "$n" -ge 4 ] || die "本机模式要至少 4 个核（面板侧占 $WANT_SYSTEM_CPUS）"
   for ct in "$PG_CT" "$REDIS_CT"; do
     [ "$(docker inspect -f '{{.State.Running}}' "$ct" 2>/dev/null)" = true ] || die "容器 $ct 没在跑：先 gate.sh setup"
