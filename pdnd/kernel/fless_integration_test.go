@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
-	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
@@ -62,7 +61,7 @@ func TestFlessRealTCPUDP(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				listener, err := reality.Listen("tcp", "127.0.0.1:0", cfg, nil, realityHost{})
+				listener, err := ListenReality("tcp", "127.0.0.1:0", cfg, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -82,7 +81,7 @@ func TestFlessRealTCPUDP(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					downListener, err := reality.Listen("tcp", "127.0.0.1:0", downCfg, nil, realityHost{})
+					downListener, err := ListenReality("tcp", "127.0.0.1:0", downCfg, nil)
 					if err != nil {
 						t.Fatal(err)
 					}

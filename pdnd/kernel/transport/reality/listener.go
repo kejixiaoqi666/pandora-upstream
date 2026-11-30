@@ -162,11 +162,6 @@ func Listen(network, address string, spec ServerConfig, dial DialContext, host H
 	return listener, nil
 }
 
-// DestDialControl 是缺省 dest 拨号器的 ControlContext。认证不过的连接都被原样双向转发到 dest，
-// dest 来自面板配置：指到回环或内网就等于给所有人开了一条通往节点本机与内网的 TCP 转发，所以只连公网
-// （面板本来就要求 dest 填公网域名）。变量只为测试换掉：测试里的 dest 都在回环上。
-var DestDialControl = core.PublicDialControl
-
 // ListenOn 在已有的底层监听器上起 REALITY 监听器（Listen 的后半；底层监听器的所有权交给返回值）。
 func ListenOn(inner net.Listener, network string, spec ServerConfig, dial DialContext, host Host) (*Listener, error) {
 	if host == nil {
@@ -176,8 +171,11 @@ func ListenOn(inner net.Listener, network string, spec ServerConfig, dial DialCo
 		return nil, err
 	}
 	if dial == nil {
+		// 缺省 dest 拨号器只连公网、不连本机（core.PublicDialControl）：认证不过的连接都被原样双向转发到 dest，
+		// dest 来自面板配置，指到回环、内网或节点自己就等于给所有人开了一条通往本机与内网的 TCP 转发
+		// （面板本来就要求 dest 填公网域名）。要连别处（测试里的 dest 在回环上）由调用方传 dial。
 		// dest 拨不通时别让握手 worker 挂在系统级 TCP 超时上。
-		dialer := &net.Dialer{Timeout: host.HandshakeTimeout(), ControlContext: DestDialControl}
+		dialer := &net.Dialer{Timeout: host.HandshakeTimeout(), ControlContext: core.PublicDialControl}
 		dial = dialer.DialContext
 	}
 	config := &ireality.Config{

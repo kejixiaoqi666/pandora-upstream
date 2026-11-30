@@ -136,7 +136,7 @@ func (a *flessAdapter) Start(ctx context.Context, spec InboundSpec, hooks Adapte
 		if host == "" {
 			host = "0.0.0.0"
 		}
-		return ListenReality("tcp", net.JoinHostPort(host, strconv.Itoa(endpoint.Config.Port)), cfg, nil)
+		return ListenReality("tcp", net.JoinHostPort(host, strconv.Itoa(endpoint.Config.Port)), cfg, realityDestDial(hooks))
 	})
 	if err != nil {
 		return err

@@ -8,7 +8,7 @@
 //  3. 非 REALITY 的 TLS 对本次自签证书放行（模拟运营方给 server_host 配了有效证书）：
 //     sing-box 是信任这张证书，mihomo 不能加 CA，用 skip-cert-verify: true；
 //     REALITY 的 dest、ShadowTLS 的握手站点都换成本地一个 TLS 站点（证书 www.example.com）；
-//     节点端 REALITY 的 dest 只连公网（reality.DestDialControl），这里放开回环。
+//     节点端 REALITY 的 dest 缺省只连公网、不连本机，这里经 NativeCore.SetRealityDestDial 放开回环。
 //
 // 第 3 条意味着：这里通了，不代表真实环境里自签证书、缺 SNI 的节点也能通。
 //
@@ -42,7 +42,6 @@ import (
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/kernel"
-	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"golang.org/x/net/proxy"
 )
 
@@ -149,6 +148,7 @@ func startNode(id, typ string, port int, kcfg map[string]any, kcfgErr string, en
 		rawCfg["server"] = env.dest
 	}
 	nc := kernel.NewNativeCoreWithLogger(nil, nil)
+	nc.SetRealityDestDial((&net.Dialer{}).DialContext) // 本地 TLS 站点在回环上，见文件头第 3 条
 	ctx, cancel := context.WithCancel(context.Background())
 	cleanup = append(cleanup, cancel)
 	must(nc.Start(ctx))
@@ -197,7 +197,6 @@ func runCase(id, typ string, port int, kcfg map[string]any, kcfgErr string, env 
 
 func main() {
 	flag.Parse()
-	reality.DestDialControl = nil // 本地 TLS 站点在回环上，见文件头第 3 条
 	if *outDir == "" || *workDir == "" || (*client != "singbox" && *client != "mihomo") {
 		fmt.Fprintln(os.Stderr, "用法: e2e -client singbox|mihomo -out <渲染输出目录> -work <临时目录> [-only id1,id2] [-log debug]")
 		os.Exit(2)

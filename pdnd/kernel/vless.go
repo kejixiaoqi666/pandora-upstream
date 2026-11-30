@@ -209,7 +209,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		var h3Server interface{ Close() error }
 		var serveErr error
 		if a.reality {
-			h3Server, serveErr = (xhttp.Server{Config: xhttpConfig, Handler: a.xhttpHandler()}).ServeH3Reality(packet, realitySpec, nil)
+			h3Server, serveErr = (xhttp.Server{Config: xhttpConfig, Handler: a.xhttpHandler()}).ServeH3Reality(packet, realitySpec, realityDestDial(hooks))
 		} else {
 			h3Server, serveErr = (xhttp.Server{Config: xhttpConfig, Handler: a.xhttpHandler()}).ServeH3(packet, &tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS13})
 		}
@@ -232,7 +232,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			a.mu.Unlock()
 			return parseErr
 		}
-		realityListener, realityErr := ListenReality("tcp", address, realitySpec, nil)
+		realityListener, realityErr := ListenReality("tcp", address, realitySpec, realityDestDial(hooks))
 		if realityListener != nil {
 			// REALITY 握手在 listener 内部完成，失败的连接根本到不了
 			// acceptLoop。不在这里接一道，adapter 上那个 OnConnError

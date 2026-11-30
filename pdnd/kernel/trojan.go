@@ -162,7 +162,7 @@ func (a *trojanAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 			return parseErr
 		}
 		var realityListener *RealityListener
-		realityListener, err = ListenReality("tcp", address, realitySpec, nil)
+		realityListener, err = ListenReality("tcp", address, realitySpec, realityDestDial(hooks))
 		if realityListener != nil {
 			realityListener.SetHandshakeErrorHandler(a.connErr.realityHandshake)
 			listener = realityListener

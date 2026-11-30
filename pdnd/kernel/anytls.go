@@ -191,7 +191,7 @@ func (a *anyTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 			cancel()
 			return fmt.Errorf("anytls %w", parseErr)
 		}
-		realityListener, realityErr := ListenReality("tcp", address, realitySpec, nil)
+		realityListener, realityErr := ListenReality("tcp", address, realitySpec, realityDestDial(hooks))
 		if realityErr != nil {
 			cancel()
 			return realityErr

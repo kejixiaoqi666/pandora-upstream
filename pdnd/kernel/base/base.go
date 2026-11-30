@@ -44,6 +44,10 @@ type AdapterHooks struct {
 	// Certs 给 cert_mode=acme 的入站按标识符取证书（pdnd/certs.Manager）。可以为 nil：
 	// 那时 acme 入站起不来（报 cert_pending），file 入站不受影响。
 	Certs core.CertSource
+
+	// RealityDestDial 换掉 REALITY 拨 dest 的拨号函数。nil（pandora-native 一律如此）时用传输包的缺省：
+	// 只连公网、不连本机。只有进程内嵌入 NativeCore 的测试工具会设（见 NativeCore.SetRealityDestDial）。
+	RealityDestDial func(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 // ConnError 是一条连接的失败现场。

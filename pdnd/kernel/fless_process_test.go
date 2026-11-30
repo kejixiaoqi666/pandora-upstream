@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
-	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"github.com/aegispanel/nodeagent/outbound"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -43,7 +42,7 @@ func TestFlessNativeOwnerProcessHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal("子进程REALITY配置无效")
 	}
-	listener, err := reality.Listen("tcp", "127.0.0.1:0", cfg, nil, realityHost{})
+	listener, err := ListenReality("tcp", "127.0.0.1:0", cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +163,7 @@ func verifyFlessNativeProcesses(t *testing.T, carrier string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entryListener, err := reality.Listen("tcp", "127.0.0.1:0", entryTLS, nil, realityHost{})
+	entryListener, err := ListenReality("tcp", "127.0.0.1:0", entryTLS, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

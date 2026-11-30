@@ -24,9 +24,25 @@ var (
 	RealitySessionFromContext = reality.SessionFromContext
 )
 
-// ListenReality 在 address 上起 REALITY 监听器，宿主能力由内核提供。
+// ListenReality 在 address 上起 REALITY 监听器，宿主能力由内核提供。dial 为 nil 时用传输包的缺省
+// （只连公网、不连本机；kernel 包的测试经 testRealityDestDial 放开回环）。
 func ListenReality(network, address string, spec RealityServerConfig, dial RealityDialContext) (*RealityListener, error) {
+	if dial == nil {
+		dial = testRealityDestDial
+	}
 	return reality.Listen(network, address, spec, dial, realityHost{})
+}
+
+// testRealityDestDial 只给 kernel 包自己的测试放开回环上的 dest（TestMain 设），生产里一直是 nil。
+var testRealityDestDial RealityDialContext
+
+// realityDestDial 是入站拨 REALITY dest 用的拨号函数：宿主经钩子给了就用它，否则是 nil，
+// 由传输包用缺省（只连公网、不连本机）。
+func realityDestDial(hooks AdapterHooks) RealityDialContext {
+	if hooks.RealityDestDial != nil {
+		return hooks.RealityDestDial
+	}
+	return testRealityDestDial
 }
 
 // realityHost 实现 reality.Host。

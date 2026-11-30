@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"io"
@@ -305,7 +306,7 @@ func (s Server) ServeH3Reality(packet net.PacketConn, spec reality.ServerConfig,
 		return nil, err
 	}
 	if dial == nil {
-		dialer := &net.Dialer{ControlContext: reality.DestDialControl} // dest 只连公网，见 reality.DestDialControl
+		dialer := &net.Dialer{ControlContext: core.PublicDialControl} // dest 只连公网、不连本机，同 reality.ListenOn 的缺省
 		dial = dialer.DialContext
 	}
 	tlsConfig := &realitytls.Config{

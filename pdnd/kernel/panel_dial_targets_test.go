@@ -7,12 +7,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
-	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -23,9 +21,13 @@ import (
 // REALITY 的 dest 配成回环：认证不过的连接不被转过去，dest 一个连接都收不到；
 // 对照组放开拨号检查，同样的配置能连到，证明测试本身看得见拨号。
 func TestRealityDestDialsOnlyPublic(t *testing.T) {
-	t.Cleanup(func() { reality.DestDialControl = nil }) // TestMain 给整个包放开了
-	for _, control := range []func(context.Context, string, string, syscall.RawConn) error{core.PublicDialControl, nil} {
-		reality.DestDialControl = control
+	plain := testRealityDestDial
+	t.Cleanup(func() { testRealityDestDial = plain }) // TestMain 给整个包放开了
+	for _, open := range []bool{false, true} {
+		testRealityDestDial = nil // 生产的样子：用传输包的缺省拨号器
+		if open {
+			testRealityDestDial = plain
+		}
 		dest, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -43,7 +45,7 @@ func TestRealityDestDialsOnlyPublic(t *testing.T) {
 			t.Fatal(err)
 		}
 		listener, err := ListenReality("tcp", "127.0.0.1:0", RealityServerConfig{Dest: dest.Addr().String(),
-			ServerNames: map[string]bool{"example.com": true}, PrivateKey: key.Bytes(), ShortIDs: map[[8]byte]bool{{1}: true}}, nil)
+			ServerNames: map[string]bool{"example.com": true}, PrivateKey: key.Bytes(), ShortIDs: map[[8]byte]bool{{1}: true}}, realityDestDial(AdapterHooks{}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,11 +61,11 @@ func TestRealityDestDialsOnlyPublic(t *testing.T) {
 		go func() { _ = probe.Handshake() }()
 		select {
 		case <-accepted:
-			if control != nil {
+			if !open {
 				t.Fatal("REALITY 把认证不过的连接转到了回环上的 dest")
 			}
 		case <-time.After(500 * time.Millisecond):
-			if control == nil {
+			if open {
 				t.Fatal("对照组 dest 没收到连接，测试看不见拨号")
 			}
 		}

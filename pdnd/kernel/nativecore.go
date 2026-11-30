@@ -38,6 +38,8 @@ type NativeCore struct {
 	connErrors *connErrorLogSink
 	// certs 给 acme 入站取证书，经 SetCertSource 装配；nil 时 acme 入站报 cert_pending。
 	certs core.CertSource
+	// realityDestDial 经 SetRealityDestDial 装配，nil 用缺省（只连公网、不连本机）。
+	realityDestDial RealityDialContext
 	// access 是访问留证记录器，经 SetAccessRecorder 装配；nil 表示关闭（缺省），数据面入口什么都不做。
 	access *access.Recorder
 	// ports 是进程级端口登记表：(端口, L4) → 占着它的入站 tag。tagPorts 是每个
@@ -157,11 +159,16 @@ func NewNativeCoreWithLogger(registry *AdapterRegistry, log *slog.Logger) *Nativ
 // adapterHooks 是两处 adapter.Start（新起与回滚恢复）共用的钩子装配，
 // 保证恢复出来的旧入站同样有失败观测，不会因为走了回滚分支就重新变哑。
 func (c *NativeCore) adapterHooks(plane DataPlane) AdapterHooks {
-	return AdapterHooks{DataPlane: plane, OnConnError: c.connErrors.Report, Certs: c.certs}
+	return AdapterHooks{DataPlane: plane, OnConnError: c.connErrors.Report, Certs: c.certs, RealityDestDial: c.realityDestDial}
 }
 
 // SetCertSource 装配自动申请证书的来源（main 在装第一个入站之前调用一次，之后不再改）。
 func (c *NativeCore) SetCertSource(src core.CertSource) { c.certs = src }
+
+// SetRealityDestDial 换掉 REALITY 拨 dest 的拨号函数（缺省只连公网、不连本机），在 Start 之前调用。
+// 只给进程内嵌入 NativeCore 的测试工具用（subscription-e2e 的本地 TLS 站点在回环上）；
+// pandora-native 不调用，面板配置也到不了这里。
+func (c *NativeCore) SetRealityDestDial(dial RealityDialContext) { c.realityDestDial = dial }
 
 // SetAccessRecorder 装配访问留证记录器（main 在装第一个入站之前调用一次，之后不再改；传 nil 即关闭）。
 func (c *NativeCore) SetAccessRecorder(r *access.Recorder) { c.access = r }
