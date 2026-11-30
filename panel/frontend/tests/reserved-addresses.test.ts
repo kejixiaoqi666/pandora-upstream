@@ -1,7 +1,8 @@
 // 仓库公开：story、Storybook 配置与说明页、假后端数据里的 IP 只用保留地址
 //（192.0.2.0/24、198.51.100.0/24、203.0.113.0/24、2001:db8::/32），出现别的公网地址就失败。
-// 另外放行回环与私有网段（10/8、172.16/12、192.168/16、fc00::/7、fe80::/10）：它们不指向任何真实部署，
-// 假后端的路由规则与表单占位（127.0.0.1:80）本来就要用。域名另由 seed-emails.test.ts 管邮箱。
+// 另外放行回环与私有网段（10/8、172.16/12、192.168/16、fc00::/7、fe80::/10）以及链路本地 169.254/16、
+// 组播与保留段 224/3（含广播 255.255.255.255）：它们不指向任何真实部署，假后端的路由规则、表单占位
+// （127.0.0.1:80）与「非公网地址」判定本来就要用。域名另由 seed-emails.test.ts 管邮箱。
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,6 +38,8 @@ function ipv4Allowed(a: number, b: number, c: number): boolean {
   if (a === 127 || a === 10 || a === 0) return true
   if (a === 172 && b >= 16 && b <= 31) return true
   if (a === 192 && b === 168) return true
+  if (a === 169 && b === 254) return true
+  if (a >= 224) return true
   return false
 }
 

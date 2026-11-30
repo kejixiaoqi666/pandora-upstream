@@ -851,7 +851,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         total_segs_out: 1_200_000,
         total_segs_retrans: 69_000,
         total_retrans_permille: 57,
-        peers: [row('198.51.0.0/16', 6, 90_000, 62_000, 898), row('203.0.0.0/16', 12, 160_000, 3_800, 55), row('2001:db8::/32', 3, 40_000, 1_100, 16)],
+        peers: [row('10.8.0.0/16', 6, 90_000, 62_000, 898), row('172.16.0.0/16', 12, 160_000, 3_800, 55), row('2001:db8::/32', 3, 40_000, 1_100, 16)],
         rest_retrans_permille: 3,
       })
     },

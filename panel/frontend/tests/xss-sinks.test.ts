@@ -39,6 +39,11 @@ const HTML_SINKS: Record<string, string> = {
   'portal/screens/common/Blocks.tsx': '通用插槽，同上',
 }
 
+/** 允许在 href / src 里用模板拼接的文件，与拼进去的值为什么安全 */
+const HREF_TEMPLATES: Record<string, string> = {
+  'ui/Region.tsx': '旗帜雪碧图：前半是打包的静态资源地址，片段是先校验过 /^[A-Z]{2}$/ 的地区代码',
+}
+
 describe('XSS · HTML 注入点', () => {
   const all = files(SRC)
 
@@ -65,9 +70,10 @@ describe('XSS · HTML 注入点', () => {
   })
 
   it('没有把服务端字符串拼进 href / src 的模板（javascript: 之类的入口）', () => {
-    // 只挡明显的拼接：href={`...${x}`} 与 src={'javascript:' + x}
+    // 只挡明显的拼接：href={`...${x}`} 与 src={'javascript:' + x}；HREF_TEMPLATES 里登记的不算
     const bad: string[] = []
     for (const p of all) {
+      if (rel(p) in HREF_TEMPLATES) continue
       for (const m of read(p).matchAll(/\b(?:href|src)=\{\s*[`'"][^`'"]*\$\{/g)) bad.push(`${rel(p)}: ${m[0]}`)
     }
     expect(bad).toEqual([])
