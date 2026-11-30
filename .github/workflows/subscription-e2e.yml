@@ -6,9 +6,7 @@ name: Subscription E2E
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - "dev"
+    branches-ignore: ["dependabot/**"]
     paths:
       - "panel/internal/module/subscription/render/**"
       - "panel/internal/module/node/protocol/**"
