@@ -57,18 +57,18 @@ func TestResellerOwnDiscount(t *testing.T) {
 		t.Fatalf("没设专属折扣应按统一 2000，got %d", got)
 	}
 
-	// 设 3000（7 折）：开、续、总览都按它；别的分销商不受影响
-	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(3000)}); err != nil {
+	// 设 1500（8.5 折，比统一少优惠）：开、续、总览都按它；别的分销商不受影响
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1500)}); err != nil {
 		t.Fatal(err)
 	}
-	if got := open(uctx); got != 3000 {
+	if got := open(uctx); got != 1500 {
 		t.Fatalf("专属折扣开通 got %d", got)
 	}
-	if got := renew(uctx); got != 3000 {
+	if got := renew(uctx); got != 1500 {
 		t.Fatalf("专属折扣续费 got %d", got)
 	}
-	if got := myDiscount(uctx); got != 3000 {
-		t.Fatalf("总览应显示生效折扣 3000，got %d", got)
+	if got := myDiscount(uctx); got != 1500 {
+		t.Fatalf("总览应显示生效折扣 1500，got %d", got)
 	}
 	if got := open(octx); got != 2000 {
 		t.Fatalf("别的分销商仍按统一折扣，got %d", got)
@@ -83,7 +83,7 @@ func TestResellerOwnDiscount(t *testing.T) {
 	for _, m := range page.Items {
 		switch m.UserID {
 		case user:
-			if m.DiscountBP == nil || *m.DiscountBP != 3000 {
+			if m.DiscountBP == nil || *m.DiscountBP != 1500 {
 				t.Fatalf("后台列表专属折扣 %v", m.DiscountBP)
 			}
 		case other:
@@ -93,27 +93,45 @@ func TestResellerOwnDiscount(t *testing.T) {
 		}
 	}
 
-	// 统一折扣改了：设了专属的不跟着变
-	e.settings.cfg.DiscountBP = 1000
-	if got := open(uctx); got != 3000 {
-		t.Fatalf("统一折扣改动不该影响专属折扣，got %d", got)
-	}
-
-	// 同值不写审计；超范围 422 且不改
+	// 手动改也不能比统一折扣更优惠（用户 11-30 定，后台样稿 Q11，与通过申请同一个校验）：2001、3000 都在库约束 0–9000 之内，
+	// 但比统一 2000 更优惠，422 且不改；-1、9001 同样 422；正好等于统一折扣可以
 	n := len(e.audit.actions)
-	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(3000)}); err != nil {
+	for _, bad := range []int{2001, 3000, -1, 9001} {
+		if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(bad)}); codeOf(err) != errs.ValidationFailed {
+			t.Fatalf("折扣 %d 应 422，got %v", bad, err)
+		}
+	}
+	if got := open(uctx); got != 1500 || len(e.audit.actions) != n {
+		t.Fatalf("422 后不该改也不该审计，got %d，审计 %d → %d", got, n, len(e.audit.actions))
+	}
+	if err := e.svc.AdminUpdateReseller(actx, other, ResellerUpdate{Discount: bp(2000)}); err != nil {
+		t.Fatalf("等于统一折扣应允许，got %v", err)
+	}
+	// 同值不写审计
+	n = len(e.audit.actions)
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1500)}); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.audit.actions) != n {
 		t.Fatal("同值不该写审计")
 	}
-	for _, bad := range []int{-1, 9001} {
-		if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(bad)}); codeOf(err) != errs.ValidationFailed {
-			t.Fatalf("折扣 %d 应 422，got %v", bad, err)
-		}
+
+	// 统一折扣调低到 1000：只在写入时校验，已设的 1500 照旧生效（不改存量），下次改时才要满足新的统一折扣
+	e.settings.cfg.DiscountBP = 1000
+	if got := open(uctx); got != 1500 {
+		t.Fatalf("统一折扣改动不该影响已设的专属折扣，got %d", got)
 	}
-	if got := open(uctx); got != 3000 {
-		t.Fatalf("422 后不该改，got %d", got)
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1200)}); codeOf(err) != errs.ValidationFailed {
+		t.Fatalf("统一调到 1000 后再设 1200 应 422，got %v", err)
+	}
+	// 只改备注不带折扣、或把现有的 1500 原样带回同时改上限（弹窗两项一起提交）：都不拦，只拦改动
+	note := "只改备注"
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Note: &note}); err != nil {
+		t.Fatalf("只改备注不该被折扣校验拦，got %v", err)
+	}
+	limit := 40
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1500), DailyLimit: &DailyLimitUpdate{N: &limit}}); err != nil {
+		t.Fatalf("原样带回存量折扣不该拦，got %v", err)
 	}
 
 	// 改回跟统一折扣：按现在的统一值 1000
@@ -129,8 +147,8 @@ func TestResellerOwnDiscount(t *testing.T) {
 			discountAudits++
 		}
 	}
-	if discountAudits != 2 {
-		t.Fatalf("设一次、清一次应各一条审计，got %d", discountAudits)
+	if discountAudits != 3 {
+		t.Fatalf("设两次（含另一位）、清一次应各一条审计，got %d", discountAudits)
 	}
 	// 用户端会话改不了
 	if err := e.svc.AdminUpdateReseller(uctx, user, ResellerUpdate{Discount: bp(9000)}); codeOf(err) != errs.Forbidden {

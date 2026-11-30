@@ -66,15 +66,22 @@ describe('mock api · admin reseller', () => {
 
   it('sets, keeps and clears a reseller own discount like Go', async () => {
     const m = (await members()).items[0]!
-    expect((await call('PATCH', `/v1/resellers/${m.user_id}`, { discount_bp: 3500 })).status).toBe(204)
-    expect((await members()).items.find((x) => x.user_id === m.user_id)!.discount_bp).toBe(3500)
+    // 种子里统一折扣 20%：正好等于可以
+    expect((await call('PATCH', `/v1/resellers/${m.user_id}`, { discount_bp: 2000 })).status).toBe(204)
+    expect((await members()).items.find((x) => x.user_id === m.user_id)!.discount_bp).toBe(2000)
     // 不传不改
     expect((await call('PATCH', `/v1/resellers/${m.user_id}`, { note: '只改备注' })).status).toBe(204)
-    expect((await members()).items.find((x) => x.user_id === m.user_id)!.discount_bp).toBe(3500)
-    const over = await call('PATCH', `/v1/resellers/${m.user_id}`, { discount_bp: 9500 })
+    expect((await members()).items.find((x) => x.user_id === m.user_id)!.discount_bp).toBe(2000)
+    // 比统一折扣更优惠：同通过申请，422
+    const over = await call('PATCH', `/v1/resellers/${m.user_id}`, { discount_bp: 2500 })
     expect(over.status).toBe(422)
-    expect(await over.json()).toMatchObject({ error: { fields: { discount_bp: '折扣要在 0 到 90% 之间' } } })
+    expect(await over.json()).toMatchObject({ error: { fields: { discount_bp: '折扣要在 0 到统一折扣 20% 之间，不能比统一折扣更优惠' } } })
     expect((await call('PATCH', `/v1/resellers/${m.user_id}`, { discount_bp: '30' })).status).toBe(422)
+    // 种子里存量的 30%（比统一更优惠）：原样带回同时改上限不拦，改成别的更优惠的值才拦
+    const legacy = (await members()).items.find((x) => x.brand_name === '星河加速')!
+    expect(legacy.discount_bp).toBe(3000)
+    expect((await call('PATCH', `/v1/resellers/${legacy.user_id}`, { discount_bp: 3000, daily_limit: 60 })).status).toBe(204)
+    expect((await call('PATCH', `/v1/resellers/${legacy.user_id}`, { discount_bp: 2900 })).status).toBe(422)
     // null 改回跟统一折扣
     expect((await call('PATCH', `/v1/resellers/${m.user_id}`, { discount_bp: null })).status).toBe(204)
     expect((await members()).items.find((x) => x.user_id === m.user_id)!.discount_bp).toBeNull()

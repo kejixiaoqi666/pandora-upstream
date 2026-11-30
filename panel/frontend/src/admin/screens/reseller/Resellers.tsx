@@ -226,7 +226,7 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
   const [limitText, setLimitText] = useState(reseller?.daily_limit == null ? '' : String(reseller.daily_limit))
   const [error, setError] = useState<string | undefined>()
   const [limitError, setLimitError] = useState<string | undefined>()
-  const built = ownDiscountBody(text)
+  const built = ownDiscountBody(text, unified?.discount_bp, reseller?.discount_bp ?? null)
   const save = useMutation({
     mutationFn: (body: { discount_bp: number | null; daily_limit: number | null }) =>
       api.request(`v1/resellers/${reseller!.user_id}`, z.undefined(), { method: 'PATCH', body }),
@@ -259,7 +259,9 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
     'body' in built
       ? built.body.discount_bp === null
         ? `留空：跟${unifiedText}，后台改统一折扣时跟着变`
-        : `优惠 ${bpToPercent(built.body.discount_bp)}%，即零售价${discountText(built.body.discount_bp)}；最多 90%`
+        : `优惠 ${bpToPercent(built.body.discount_bp)}%，即零售价${discountText(built.body.discount_bp)}；${
+            unified !== undefined && built.body.discount_bp > unified.discount_bp ? '以前设的，比统一折扣更优惠，原样保存可以，改的话' : ''
+          }不能比${unifiedText}更优惠`
       : '填优惠的百分数，如 30 = 打 7 折；留空跟统一折扣'
   return (
     <Modal

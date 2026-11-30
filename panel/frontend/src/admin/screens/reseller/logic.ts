@@ -63,12 +63,15 @@ export function memberDiscountText(own: number | null, unified: number | undefin
   return unified === undefined ? '跟统一折扣' : `${discountText(unified)}（统一）`
 }
 
-/** 专属折扣编辑框 → 请求体：留空是改回跟统一折扣（null），否则 0–90% */
-export function ownDiscountBody(text: string): { body: { discount_bp: number | null } } | { error: string } {
+/**
+ * 专属折扣编辑框 → 请求体（同 Go 的 AdminUpdateReseller）：留空是改回跟统一折扣（null），否则 0 到统一折扣，不能比统一折扣更优惠。
+ * current 是这位分销商现有的专属折扣：原样带回不拦（存量里可能比统一更优惠，只改上限时弹窗会一并带回），改成别的值才校验。
+ */
+export function ownDiscountBody(text: string, unified: number | undefined, current: number | null): { body: { discount_bp: number | null } } | { error: string } {
   if (text.trim() === '') return { body: { discount_bp: null } }
   const bp = percentToBp(text)
-  if (!Number.isFinite(bp) || bp < 0 || bp > DISCOUNT_BP_MAX) return { error: `折扣要在 0 到 ${DISCOUNT_BP_MAX / 100}% 之间，留空跟统一折扣` }
-  return { body: { discount_bp: bp } }
+  const problem = bp === current ? undefined : discountProblem(bp, unified)
+  return problem === undefined ? { body: { discount_bp: bp } } : { error: problem }
 }
 
 /** 专属每天上限编辑框 → 请求体：留空是改回跟统一上限（null），否则 1–2000 的整数 */
@@ -100,15 +103,20 @@ export function approveBody(discount: string, dailyLimit: string, unified: numbe
   let bp: number | null = null
   if (discount.trim() !== '') {
     bp = percentToBp(discount)
-    const max = unified ?? DISCOUNT_BP_MAX
-    if (!Number.isFinite(bp) || bp < 0 || bp > max) {
-      errors.discount_bp = unified === undefined ? `折扣要在 0 到 ${max / 100}% 之间` : `折扣要在 0 到统一折扣 ${max / 100}% 之间，不能比统一折扣更优惠`
-    }
+    const problem = discountProblem(bp, unified)
+    if (problem !== undefined) errors.discount_bp = problem
   }
   const limit = ownDailyLimitBody(dailyLimit)
   if ('error' in limit) errors.daily_limit = limit.error
   if (Object.keys(errors).length > 0 || 'error' in limit) return { errors }
   return { body: { discount_bp: bp, daily_limit: limit.body.daily_limit } }
+}
+
+/** 分销商自己的折扣（通过申请与后台手改同一口径，同 Go 的 ownDiscountProblem）：0 到统一折扣；统一折扣还没读到时只拦 90%，交给后端 */
+function discountProblem(bp: number, unified: number | undefined): string | undefined {
+  const max = unified ?? DISCOUNT_BP_MAX
+  if (Number.isFinite(bp) && bp >= 0 && bp <= max) return undefined
+  return unified === undefined ? `折扣要在 0 到 ${max / 100}% 之间` : `折扣要在 0 到统一折扣 ${max / 100}% 之间，不能比统一折扣更优惠`
 }
 
 /** 驳回原因：选填，最多 200 字（同 Go） */

@@ -38,12 +38,20 @@ describe('分销设置表单', () => {
 })
 
 describe('专属折扣', () => {
-  it('留空改回统一，百分数按万分比发，越界报错', () => {
-    expect(ownDiscountBody('  ')).toEqual({ body: { discount_bp: null } })
-    expect(ownDiscountBody('30')).toEqual({ body: { discount_bp: 3000 } })
-    expect(ownDiscountBody('12.5')).toEqual({ body: { discount_bp: 1250 } })
-    expect(ownDiscountBody('90.01')).toMatchObject({ error: expect.stringContaining('90%') })
-    expect(ownDiscountBody('七折')).toMatchObject({ error: expect.any(String) })
+  it('留空改回统一，百分数按万分比发；同通过申请，不能比统一折扣更优惠', () => {
+    expect(ownDiscountBody('  ', 2000, 1500)).toEqual({ body: { discount_bp: null } })
+    expect(ownDiscountBody('20', 2000, null)).toEqual({ body: { discount_bp: 2000 } })
+    expect(ownDiscountBody('12.5', 2000, null)).toEqual({ body: { discount_bp: 1250 } })
+    expect(ownDiscountBody('20.01', 2000, null)).toMatchObject({ error: expect.stringContaining('不能比统一折扣更优惠') })
+    expect(ownDiscountBody('七折', 2000, null)).toMatchObject({ error: expect.any(String) })
+    // 统一折扣没读到：只拦 90%
+    expect(ownDiscountBody('50', undefined, null)).toEqual({ body: { discount_bp: 5000 } })
+    expect(ownDiscountBody('90.01', undefined, null)).toMatchObject({ error: expect.stringContaining('90%') })
+  })
+
+  it('存量里比统一更优惠的专属折扣原样带回不拦，改成别的更优惠的值才拦', () => {
+    expect(ownDiscountBody('30', 2000, 3000)).toEqual({ body: { discount_bp: 3000 } })
+    expect(ownDiscountBody('25', 2000, 3000)).toMatchObject({ error: expect.stringContaining('不能比统一折扣更优惠') })
   })
 
   it('列表说法：专属优先，没设写跟的统一值', () => {

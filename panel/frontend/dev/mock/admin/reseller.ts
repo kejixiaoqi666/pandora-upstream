@@ -197,11 +197,12 @@ export const reseller: MockModule = {
       if (note !== undefined && (runeLen(note) > 200 || hasControl(note, true))) {
         return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { note: '备注最多 200 个字' })
       }
-      if (hasDiscount && typeof discount === 'number' && (discount < 0 || discount > DISCOUNT_BP_MAX)) {
-        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { discount_bp: '折扣要在 0 到 90% 之间' })
-      }
       const m = members.find((x) => x.user_id === ctx.params.id)
       if (!m) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      // 同通过申请：不能比统一折扣更优惠；只拦改动，存量比统一更优惠的原样带回不拦（同 Go 的 ownDiscountProblem）
+      if (hasDiscount && typeof discount === 'number' && discount !== m.discount_bp && (discount < 0 || discount > Math.min(settings.discount_bp, DISCOUNT_BP_MAX))) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { discount_bp: `折扣要在 0 到统一折扣 ${settings.discount_bp / 100}% 之间，不能比统一折扣更优惠` })
+      }
       // 同值不写、不审计（同 Go）
       if (hasDiscount && (discount ?? null) !== m.discount_bp) {
         m.discount_bp = (discount as number | null) ?? null
