@@ -1,6 +1,6 @@
 package service
 
-// 由 .agents/skills/subscription-e2e/scripts/run.sh 经 `go test -overlay` 注入 service 包，不落仓库。
+// 由 tests/subscription-e2e/scripts/run.sh 经 `go test -overlay` 注入 service 包，不落仓库。
 //
 // 读 E2E_OUT/fixtures_index.json，对每个夹具调用 buildNodeConfigDoc，写出 node_config.json 与
 // node_config_errors.json。这是面板经 gRPC 下发给节点的配置文档（协议字段经 KernelConfig 摊平，

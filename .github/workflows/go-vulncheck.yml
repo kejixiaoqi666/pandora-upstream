@@ -60,7 +60,7 @@ jobs:
           files: |
             panel/go.sum
             pdnd/go.sum
-            .agents/skills/subscription-e2e/tools/go.sum
+            tests/subscription-e2e/tools/go.sum
       - name: Scan called vulnerabilities
         env:
           # 锁死扫描器版本，结论可复现
@@ -104,5 +104,5 @@ jobs:
           scan pdnd pdnd full ./...
           scan pdnd pdnd release . ./cmd/pandora-h3-probe
           # 经 replace 跟随 pdnd；不 tidy 时这里会扫描出错，提示去该目录 go mod tidy
-          scan subscription-e2e-tools .agents/skills/subscription-e2e/tools full ./...
+          scan subscription-e2e-tools tests/subscription-e2e/tools full ./...
           exit 0

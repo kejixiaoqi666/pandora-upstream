@@ -1,22 +1,11 @@
-# 依赖更新提醒：只开 Go 模块与 GitHub Actions，每周一次。
-# - Go 只登记 panel 与 pdnd 两个独立 module。.agents/skills/subscription-e2e/tools 经 replace
-#   跟随 pdnd，不单独登记；pdnd 的依赖 PR 合入前要到那里 go mod tidy（见 deps-upgrade skill）。
-# - pdnd 内 fork 的目录（internal/reality、realityquic、nativewire 的 anytls、hysteria2、
-#   shadowtls、tuic）不是模块依赖，dependabot 看不到，上游出公告要人工合（rules/pdnd-forks.md）。
+# 依赖更新提醒：只开 Go 模块与 GitHub Actions，每周一次。PR 只当提醒，处理办法见 deps-upgrade skill 第 8 节。
+# - 生效的是默认分支 main 上的这份；PR 指向长期开发分支 dev（target-branch）。
+# - Go 只登记 panel 与 pdnd 两个 module。tests/subscription-e2e/tools 经 replace 跟随 pdnd，不单独登记。
 # - golang.org/x 一族互相要求最低版本，单独升一个常常装不上，所以并成一组。
-# - 升级 PR 指向长期开发分支 dev（target-branch），在 dev 上验证通过再随 dev 合进 main。
-# - sagernet/quic-go 停在 0.59.0-sing-box-mod.4，不升（#26、#42 已关）。
-# - 下面几个依赖 dependabot 解析不了（每周的更新任务会因此报错），设为 ignore、人工跟进：
-#   - pdnd 的 github.com/apernet/quic-go：钉在上游 v0.59.0-mod-rename 分支的提交上（伪版本），与
-#     internal/realityquic 这份 fork 一起人工合；上游仓库已改名为 HyNetworks/quic-go，dependabot 按旧路径
-#     解析会报 go_module_path_mismatch。
-#   - panel 的 github.com/hibiken/asynq/x：asynq 仓库里的独立子模块（伪版本），dependabot 把它当成 asynq
-#     主模块的子包去解析，报 dependency_file_not_resolvable。升 asynq 时人工一起升。
-#   - panel 的 github.com/lionsoul2014/ip2region/binding/golang：ip2region 仓库里的子目录模块（伪版本），
-#     dependabot 按主仓库的 v3 标签解析，报 dependency_file_not_resolvable。人工跟进。
-#   - pdnd 的 github.com/sagernet/sing-quic：新版去掉了 internal/nativewire/tuic 引用的 congestion_bbr1 /
-#     congestion_bbr2 包，单独升解析不了（dependency_file_not_resolvable）；要和 #19 的 sing 升级一起改代码、人工升。
-# - 升级 PR 要按 deps-upgrade skill 第 3 节先基线后对比，节点内核依赖等 CI 全绿。
+# - ignore 里的依赖 dependabot 解析不了或有意不升，要人工跟进：每个的原因与做法在 deps-upgrade skill
+#   第 9 节「需要人工跟进的依赖」，增减一项两边一起改。
+# - pdnd 内 fork 的目录不是模块依赖，dependabot 与 govulncheck 都看不到，上游出公告要人工合
+#   （.agents/rules/pdnd-forks.md）。
 version: 2
 updates:
   - package-ecosystem: gomod

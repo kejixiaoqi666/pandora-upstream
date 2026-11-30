@@ -10,7 +10,7 @@
 #   5. 拼矩阵（scripts/matrix.py），有 FAIL 退出码为 1
 #
 # 用法：run.sh [选项]
-#   --repo <目录>            被测的仓库根或 worktree（默认：本 skill 所在仓库）
+#   --repo <目录>            被测的仓库根或导出的快照（默认：本脚本所在仓库）
 #   --work <目录>            工作目录，放渲染输出、编译产物和结果（默认 $TMPDIR/pandora-subscription-e2e，可复用编译缓存）
 #   --extra <夹具.json|none> 额外夹具，格式 [{id,type,port,config}]（默认 fixtures/extra.json）
 #   --fixtures-file <文件>   用这个文件替换 node/protocol 包里的 kernel_config_parity_test.go（表单夹具所在），比修前修后时用
@@ -19,14 +19,14 @@
 #   --only <id,id>           E2E 只跑这些夹具（渲染与静态检查照常全跑）
 #   --no-e2e                 跳过第 4 步
 #   --no-naive               构建时不带 with_naive_outbound（cronet 链接不了时用，如 CI；矩阵把 naive 行的 sing-box 两列记为 -）
-#   --online                 联网取 Go 模块、用当前 PATH 里的 Go（GOTOOLCHAIN=local），只给 CI 用
 #   --log <级别>             E2E 里 sing-box 客户端的日志级别，排查时用 debug
 #
 # 环境变量：
 #   MIHOMO_BIN               官方 mihomo 可执行文件，不给就不跑 mihomo E2E
 #   MIHOMO_SHA256            可执行文件本身的 sha256，给了 MIHOMO_BIN 就必须给
 #
-# 默认只用本机 Go 模块缓存，不联网下载（--online 例外）；Go 版本取 go.mod 的（scripts/toolchain.sh）。
+# Go 用 PATH 里的那个（GOTOOLCHAIN=local），要与 go.mod 同版本：orb 由 .agents/setup 装，CI 由 setup-go 装。
+# 缺的 Go 模块联网取。
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,7 +39,6 @@ formats="clash,clash-premium,singbox,uri"
 ua=""
 do_e2e=1
 no_naive=0
-online=0
 tags="with_quic,with_utls,with_gvisor,with_naive_outbound"
 loglevel="panic"
 
@@ -54,7 +53,6 @@ while [ $# -gt 0 ]; do
     --ua) ua="$2"; shift 2 ;;
     --no-e2e) do_e2e=0; shift ;;
     --no-naive) no_naive=1; tags="with_quic,with_utls,with_gvisor"; shift ;;
-    --online) online=1; shift ;;
     --log) loglevel="$2"; shift 2 ;;
     -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 2 ;;
@@ -72,8 +70,8 @@ fi
 
 [ -d "$repo/panel/internal/module/subscription/render" ] && [ -d "$repo/panel/internal/module/node/protocol" ] && [ -d "$repo/pdnd/kernel" ] || { echo "不是 pandora 仓库: $repo" >&2; exit 2; }
 
-source "$here/scripts/toolchain.sh"
-pin_go_toolchain "$repo" "$online"
+# 不让 go 自己换工具链：比 go.mod 新的 Go 链接不了 tools 模块依赖的 sing-box
+export GOTOOLCHAIN=local
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
 out="$work/out"; res="$work/results"
@@ -134,12 +132,12 @@ fi
   go mod edit -replace "github.com/aegispanel/nodeagent=$repo/pdnd"
   # pdnd 经 replace 引用仓库里的 nodeapi；replace 不随依赖传递，这里同样指到被测仓库
   [ -d "$repo/nodeapi" ] && go mod edit -replace "github.com/aegispanel/nodeapi=$repo/nodeapi"
-  # -mod=mod：pdnd 依赖变了时从本机缓存离线补齐 go.mod，缓存里没有就直接报错（--online 时联网补齐）
+  # -mod=mod：pdnd 依赖变了时在工作副本里补齐 go.mod
   GOFLAGS=-mod=mod go build -tags "$tags" -o "$work/bin/" ./e2e ./sbcheck ./yamlcheck ./uricheck ./kp
 ) > "$res/build.log" 2>&1 || { grep -v 'duplicate libraries' "$res/build.log" | tail -30; echo "编译失败，日志: $res/build.log" >&2; exit 1; }
 if ! diff -q <(grep -v '^replace ' "$here/tools/go.mod") <(grep -v '^replace ' "$work/tools/go.mod") >/dev/null; then
-  echo "  提示：pdnd 的依赖与 skill 里的 tools/go.mod 不一致，已在工作副本里离线补齐。"
-  echo "        要更新 skill，就把 $work/tools/go.mod 与 go.sum 拷回去，两条 replace 行改回 ../../../../pdnd 与 ../../../../nodeapi。"
+  echo "  提示：pdnd 的依赖与仓库里的 tools/go.mod 不一致，已在工作副本里补齐。"
+  echo "        要更新仓库里那份，就把 $work/tools/go.mod 与 go.sum 拷回 $here/tools，两条 replace 行改回 ../../../pdnd 与 ../../../nodeapi。"
 fi
 
 # ---- 3. sing-box 离线校验、Clash 与 URI 静态检查 ----

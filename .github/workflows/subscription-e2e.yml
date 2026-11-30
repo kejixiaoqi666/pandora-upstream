@@ -1,6 +1,6 @@
 name: Subscription E2E
 
-# 订阅渲染端到端矩阵（.agents/skills/subscription-e2e）：面板真实渲染的订阅交给真客户端，
+# 订阅渲染端到端矩阵（tests/subscription-e2e，说明在 subscription-e2e skill）：面板真实渲染的订阅交给真客户端，
 # 经本地 pdnd NativeCore 拉到目标才算通。sing-box 用订阅里的出站（编进 e2e 工具），
 # mihomo 用官方二进制按 Clash 订阅连。矩阵有 FAIL 时 run.sh 退出 1，job 变红。
 on:
@@ -16,7 +16,7 @@ on:
       - "pdnd/kernel/**"
       - "pdnd/internal/**"
       - "pdnd/go.mod"
-      - ".agents/skills/subscription-e2e/**"
+      - "tests/subscription-e2e/**"
       - ".github/workflows/subscription-e2e.yml"
       - ".github/actions/go-cache/**"
       - "!**/*.md"
@@ -28,7 +28,7 @@ on:
       - "pdnd/kernel/**"
       - "pdnd/internal/**"
       - "pdnd/go.mod"
-      - ".agents/skills/subscription-e2e/**"
+      - "tests/subscription-e2e/**"
       - ".github/workflows/subscription-e2e.yml"
       - ".github/actions/go-cache/**"
       - "!**/*.md"
@@ -63,7 +63,7 @@ jobs:
           files: |
             panel/go.sum
             pdnd/go.sum
-            .agents/skills/subscription-e2e/tools/go.sum
+            tests/subscription-e2e/tools/go.sum
       - name: Download official mihomo
         # 版本与下载包 SHA-256 和 pandora-native.yml 的「External Mihomo interoperability」一步相同，
         # 升级时两处成对改（deps-upgrade skill）。SHA-256 取自 GitHub release 公布的 digest。
@@ -86,8 +86,8 @@ jobs:
           } >> "${GITHUB_ENV}"
       - name: Subscription E2E matrix
         # runner 的 ld 认不得 cronet 预编译库（skipping incompatible libcronet.a），只能不带 naive 出站构建；
-        # naive 行的 sing-box 两列在矩阵里记为 -，naive 仍由本机跑 run.sh 覆盖
-        run: bash .agents/skills/subscription-e2e/scripts/run.sh --online --no-naive --work "${RUNNER_TEMP}/sube2e"
+        # naive 行的 sing-box 两列在矩阵里记为 -，这时 naive 出站没有实连覆盖
+        run: bash tests/subscription-e2e/scripts/run.sh --no-naive --work "${RUNNER_TEMP}/sube2e"
       - name: Matrix to job summary
         if: always()
         run: |

@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 # govulncheck 扫 pandora 的三个 Go 模块，只报「被调用」的漏洞，并另出一份只含发布物的视图。
-# 用法（仓库根或 worktree 内任意目录）：bash .agents/skills/deps-upgrade/scripts/vulncheck.sh [输出目录]
+# 用法（仓库内任意目录）：bash .agents/skills/deps-upgrade/scripts/vulncheck.sh [输出目录]
 # 退出码：0 全部无被调用漏洞；3 有被调用漏洞；1 扫描本身出错。
 #
-# - 每个模块用它 go.mod 的 go 指令对应的工具链（GOTOOLCHAIN=go<版本>），与 CI 的 setup-go 同版本；
-#   本机默认 Go 比 CI 新时，不这样设会按本机版本报标准库漏洞，结论对不上 CI。
+# - 每个模块用它 go.mod 的 go 指令对应的工具链（GOTOOLCHAIN=go<版本>），与 CI 的 setup-go 同版本：
+#   标准库漏洞按工具链版本报，版本不同结论就对不上 CI。
 # - subscription-e2e/tools 经 replace 跟随 pdnd，pdnd 依赖一变它就不 tidy；这里用 -mod=mod 扫，
 #   扫前备份、扫后还原它的 go.mod / go.sum，不留改动。
 # - 发布物视图：GOOS=linux 下只扫 panel ./cmd/... 与 pdnd 的 . 、./cmd/pandora-h3-probe，
 #   去掉 tools/、测试辅助（xray-core 等互通参照客户端）等路径。
-# - 要联网（拉 govulncheck、漏洞库、缺的工具链）；沙箱里跑不通就关沙箱。
+# - 要联网（拉 govulncheck、漏洞库、缺的工具链）。
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 out="${1:-${TMPDIR:-/tmp}/vulncheck-$(git -C "$root" rev-parse --short HEAD)}"
 mkdir -p "$out/bin"
-tools="$root/.agents/skills/subscription-e2e/tools"
+tools="$root/tests/subscription-e2e/tools"
 
 gover() { awk '/^go /{print $2; exit}' "$1/go.mod"; }
 
-# govulncheck 本身用本机工具链装一次；GOOS=linux 时 `go run` 会产出跑不了的二进制，所以先装成文件。
+# govulncheck 本身用 PATH 里的工具链装一次；GOOS=linux 时 `go run` 会产出跑不了的二进制，所以先装成文件。
 # 版本与 .github/workflows/go-vulncheck.yml 的 GOVULNCHECK_VERSION 一致，结论才可对照。
 vuln_version="${GOVULNCHECK_VERSION:-v1.8.0}"
 if ! GOTOOLCHAIN=local GOBIN="$out/bin" go install "golang.org/x/vuln/cmd/govulncheck@${vuln_version}" > "$out/install.log" 2>&1; then

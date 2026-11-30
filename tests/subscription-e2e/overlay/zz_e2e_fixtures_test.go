@@ -1,6 +1,6 @@
 package protocol
 
-// 由 .agents/skills/subscription-e2e/scripts/run.sh 经 `go test -overlay` 注入 protocol 包，不落仓库。
+// 由 tests/subscription-e2e/scripts/run.sh 经 `go test -overlay` 注入 protocol 包，不落仓库。
 //
 // 从 parityFixtures() 的 form 组与可选 E2E_EXTRA 生成 fixtures_index.json：每项含 type、port、表单 config、
 // kernel（KernelConfig 输出）、source、admin_valid、admin_fields（Validate 结论）。依赖 parityFixtures、

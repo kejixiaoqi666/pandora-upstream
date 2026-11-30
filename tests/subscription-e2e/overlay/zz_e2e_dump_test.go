@@ -1,6 +1,6 @@
 package render
 
-// 由 .agents/skills/subscription-e2e/scripts/run.sh 经 `go test -overlay` 注入 render 包，不落仓库。
+// 由 tests/subscription-e2e/scripts/run.sh 经 `go test -overlay` 注入 render 包，不落仓库。
 //
 // 读 E2E_OUT/fixtures_index.json，逐个、再整份（ALL / EMPTY）渲染成 clash / clash-premium / singbox / uri，
 // 写到 E2E_OUT：<id>.<格式>、ALL.<格式>、EMPTY.<格式>、summary.json。
