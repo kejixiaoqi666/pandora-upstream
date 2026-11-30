@@ -13,11 +13,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
 // 彻底删除（00118）：真库逐表核对「该删的删、该留的留、记了指纹、再注册会标出」。
 func TestPGPurgeUser(t *testing.T) {
-	e, ctx := newEnv(t)
+	e, ctx, _ := adminEnv(t)
 	e.svc.UseAccountCloser(&fakeCloser{})
 	e.svc.UseOrderCanceller(&fakeCanceller{})
 	e.svc.UseCommissionVoider(&fakeVoider{})
@@ -302,4 +305,59 @@ func prefixCols(p, cols string) string {
 		parts[i] = p + parts[i]
 	}
 	return strings.Join(parts, ",")
+}
+
+// 生效中的订阅或余额挡住彻底删除（Q4，用户 11-30 定）：预览列出份数、余额与原因，删除同样拒、什么都不动；
+// 订阅只是过期（不生效）不挡；两样都清掉后能删。
+func TestPGPurgeBlockedByHoldings(t *testing.T) {
+	e, ctx, f := adminEnv(t)
+	e.svc.UseAccountCloser(&fakeCloser{})
+	e.svc.UseOrderCanceller(&fakeCanceller{})
+	e.svc.UseCommissionVoider(&fakeVoider{})
+	e.svc.UseTelegramUnbinder(&fakeUnbinder{})
+	actx := adminCtx(t, e, ctx)
+	target := e.mkUser(t, ctx, uniqEmail(t, "purge-hold"), "Passw0rdLong1")
+
+	f.subs.admin[target.ID] = AdminUserSubs{Subscriptions: []AdminSub{{ID: uuid.New(), Live: true}, {ID: uuid.New(), Live: false}}}
+	f.wallets.bal[target.ID] = decimal.RequireFromString("12.30")
+	info, err := e.svc.PurgePreview(actx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ActiveSubscriptions != 1 || !info.Balance.Equal(decimal.RequireFromString("12.3")) || len(info.Blockers) != 2 ||
+		!strings.Contains(info.Blockers[0], "1 份生效中的订阅") || !strings.Contains(info.Blockers[1], "12.30 元") {
+		t.Fatalf("预览 %+v", info)
+	}
+	if _, err := e.svc.PurgeUser(actx, target.ID, ""); errs.As(err) == nil || errs.As(err).Code != errs.Conflict {
+		t.Fatalf("有生效订阅与余额应 409，得 %v", err)
+	}
+	var status string
+	if err := e.row(ctx, `SELECT status FROM users WHERE id = ?`, target.ID).Scan(&status); err != nil || status == StatusDeleted {
+		t.Fatalf("拒了就不该注销：%s %v", status, err)
+	}
+
+	// 只剩余额：照样拒
+	f.subs.admin[target.ID] = AdminUserSubs{Subscriptions: []AdminSub{{ID: uuid.New(), Live: false}}}
+	if _, err := e.svc.PurgeUser(actx, target.ID, ""); errs.As(err) == nil || !strings.Contains(errs.As(err).Message, "余额") {
+		t.Fatalf("只剩余额也应拒，得 %v", err)
+	}
+	// 可用余额为 0、但待付订单冻结着钱：彻底删除会取消订单、钱回到余额，照样拒，预览也算进去
+	f.wallets.bal[target.ID] = decimal.Zero
+	f.wallets.held = map[uuid.UUID]decimal.Decimal{target.ID: decimal.RequireFromString("5")}
+	info, err = e.svc.PurgePreview(actx, target.ID)
+	if err != nil || !info.Balance.Equal(decimal.RequireFromString("5")) || len(info.Blockers) != 1 ||
+		!strings.Contains(info.Blockers[0], "5.00 元冻结在待付订单里") {
+		t.Fatalf("冻结的余额也要拦：%+v %v", info, err)
+	}
+	if _, err := e.svc.PurgeUser(actx, target.ID, ""); errs.As(err) == nil || !strings.Contains(errs.As(err).Message, "待付订单") {
+		t.Fatalf("冻结的余额也应拒，得 %v", err)
+	}
+	f.wallets.held = nil
+	info, err = e.svc.PurgePreview(actx, target.ID)
+	if err != nil || len(info.Blockers) != 0 {
+		t.Fatalf("清掉后不该再有阻挡：%+v %v", info, err)
+	}
+	if _, err := e.svc.PurgeUser(actx, target.ID, ""); err != nil {
+		t.Fatalf("清掉后应能删：%v", err)
+	}
 }

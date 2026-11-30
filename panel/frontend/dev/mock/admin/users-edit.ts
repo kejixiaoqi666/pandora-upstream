@@ -150,10 +150,13 @@ export function editRoutes(store: { users: User[] }): Record<string, MockRoute> 
     'GET /v1/users/:id/purge-preview': async (ctx) => {
       const u = findUser(users, ctx)
       if (!u) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
-      const blockers: string[] = []
+      const blockers = holdingBlockers(u)
       if (ctx.params.id === ctx.user.userId) blockers.push('不能删除自己的账号')
       if (u.is_admin) blockers.push('管理员账号不能删除，先在命令行取消管理员')
-      ctx.send(200, { email: u.email, status: u.status, counts: purgeCounts(u), blockers })
+      ctx.send(200, {
+        email: u.email, status: u.status, counts: purgeCounts(u),
+        active_subscriptions: liveSubs(u), balance: u.balance, blockers,
+      })
     },
 
     'POST /v1/users/:id/purge': async (ctx) => {
@@ -162,6 +165,9 @@ export function editRoutes(store: { users: User[] }): Record<string, MockRoute> 
       if (ctx.params.id === ctx.user.userId) return ctx.fail(409, 'conflict', '不能删除自己的账号')
       const u = findUser(users, ctx)
       if (!u) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      // 照 Go PurgeUser：锁住用户后先看生效订阅与余额（Q4，11-30），再走注销（管理员在那里拒）
+      const held = holdingBlockers(u)
+      if (held.length) return ctx.fail(409, 'conflict', held.join('；'))
       if (u.is_admin) return ctx.fail(409, 'conflict', '管理员账号不能注销，先在命令行取消管理员')
       // 11-10 起只收 {reason}（选填），不再要 confirm_email
       if (!reasonOk(body.reason)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: REASON_MSG })
@@ -179,6 +185,17 @@ export function editRoutes(store: { users: User[] }): Record<string, MockRoute> 
       ctx.send(200, { ok: true, short_id: u.id.slice(0, 8), counts })
     },
   }
+}
+
+const liveSubs = (u: User) => u.subs.filter((x) => x.status === 'active').length
+
+/** 生效订阅与余额挡住彻底删除，文案照 Go identity 的 holdingBlockers */
+function holdingBlockers(u: User): string[] {
+  const out: string[] = []
+  const live = liveSubs(u)
+  if (live > 0) out.push(`还有 ${live} 份生效中的订阅，先在用户详情的订阅里终止`)
+  if (u.balance !== 0) out.push(`余额还有 ${(u.balance / 100).toFixed(2)} 元，先在用户详情里把余额调整为 0`)
+  return out
 }
 
 /** 彻底删除前后端给的各类条数（假数据：按订阅数粗算，键与 Go 的 user_purge_counts 一一对应） */

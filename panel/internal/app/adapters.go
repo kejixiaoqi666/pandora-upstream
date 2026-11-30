@@ -128,6 +128,10 @@ func (a opsWalletAdapter) UserBalances(ctx context.Context, userIDs []uuid.UUID)
 	return a.l.Balances(ctx, userIDs)
 }
 
+func (a opsWalletAdapter) HeldBalances(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	return a.l.HeldBalances(ctx, userIDs)
+}
+
 func (a opsWalletAdapter) UserIDsByBalance(ctx context.Context, lo, hi *decimal.Decimal) ([]uuid.UUID, bool, error) {
 	return a.l.UserIDsByBalance(ctx, lo, hi)
 }

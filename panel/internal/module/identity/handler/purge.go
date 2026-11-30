@@ -6,13 +6,17 @@ import (
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
+	"github.com/aegispanel/aegis/internal/pkg/money"
 )
 
+// admPurgePreviewResponse：active_subscriptions 是生效中的订阅份数，balance 是余额（分，可用加上待付订单冻结的：彻底删除会取消待付单、冻结的回到余额）；任一不为 0 时 blockers 里有对应原因。
 type admPurgePreviewResponse struct {
-	Email    string           `json:"email"`
-	Status   string           `json:"status"`
-	Counts   map[string]int64 `json:"counts"`
-	Blockers []string         `json:"blockers"`
+	Email               string           `json:"email"`
+	Status              string           `json:"status"`
+	Counts              map[string]int64 `json:"counts"`
+	ActiveSubscriptions int              `json:"active_subscriptions"`
+	Balance             int64            `json:"balance"`
+	Blockers            []string         `json:"blockers"`
 }
 
 type admPurgeRequest struct {
@@ -37,7 +41,8 @@ func (h *Handler) purgePreview(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, admPurgePreviewResponse{Email: info.Email, Status: info.Status, Counts: info.Counts, Blockers: info.Blockers})
+	httpx.OK(c, admPurgePreviewResponse{Email: info.Email, Status: info.Status, Counts: info.Counts,
+		ActiveSubscriptions: info.ActiveSubscriptions, Balance: money.MustCents(info.Balance), Blockers: info.Blockers})
 }
 
 // purgeUser 对应 POST /v1/users/:id/purge

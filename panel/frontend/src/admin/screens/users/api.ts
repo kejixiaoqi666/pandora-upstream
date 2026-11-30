@@ -99,7 +99,11 @@ const insiderAccountsSchema = z.object({
 })
 export const userDeletedSchema = z.object({ ok: z.literal(true), short_id: z.string(), terminated_subscriptions: count })
 // GET v1/users/{id}/purge-preview：彻底删除前各类数据的条数与挡着的原因；POST v1/users/{id}/purge 回清掉的条数
-export const userPurgePreviewSchema = z.object({ email: z.string(), status: z.string(), counts: z.record(z.string(), count), blockers: z.array(z.string()) })
+// active_subscriptions 是生效中的订阅份数，balance 是可用余额（分）；任一不为 0 时 blockers 里有对应原因（Q4，11-30）
+export const userPurgePreviewSchema = z.object({
+  email: z.string(), status: z.string(), counts: z.record(z.string(), count),
+  active_subscriptions: count, balance: z.number().int(), blockers: z.array(z.string()),
+})
 export const userPurgedSchema = z.object({ ok: z.literal(true), short_id: z.string(), counts: z.record(z.string(), count) })
 // POST v1/users/bulk/ban：skipped 的键是 self / admin / already_banned / deleted，只列出现过的
 

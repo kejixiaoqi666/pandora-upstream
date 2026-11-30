@@ -100,6 +100,7 @@ func (f *fakeOpsSubs) AdminSubs(_ context.Context, userIDs []uuid.UUID) (map[uui
 // fakeWallets 是 OpsWallets 的测试替身。
 type fakeWallets struct {
 	bal   map[uuid.UUID]decimal.Decimal
+	held  map[uuid.UUID]decimal.Decimal
 	calls int
 }
 
@@ -127,6 +128,14 @@ func (f *fakeWallets) UserBalances(_ context.Context, userIDs []uuid.UUID) (map[
 		} else {
 			out[id] = decimal.Zero
 		}
+	}
+	return out, nil
+}
+
+func (f *fakeWallets) HeldBalances(_ context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	out := make(map[uuid.UUID]decimal.Decimal, len(userIDs))
+	for _, id := range userIDs {
+		out[id] = f.held[id]
 	}
 	return out, nil
 }
