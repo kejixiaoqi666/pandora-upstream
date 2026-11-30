@@ -32,7 +32,7 @@ func mkImportedSub(t *testing.T, e *env, ctx context.Context, user, plan, versio
 
 // 迁入的订阅没有订单、旧系统的付款不在本账本里：换套餐按原套餐在售价估算剩余价值（11-23 起），但只抵不退——
 // 估出的抵扣最多抵到新价，多出的不退进余额。
-// 历史：11-11 曾按旧套餐现价估剩余价值并把差价退成现金余额，平台白付了钱（11-16 一笔 398.84）；11-16 改成完全不抵，
+// 历史：11-11 曾按旧套餐现价估剩余价值并把差价退成现金余额，平台白付了钱（11-16 查出过一笔几百元的）；11-16 改成完全不抵，
 // 用户从迁入的 240G 换高级 100G 一分钱不抵（11-23），所以改成估算加封顶。
 func TestPlanChangeImportedSubscriptionEstimatedCreditNeverRefunds(t *testing.T) {
 	for _, tc := range []struct {
@@ -304,7 +304,7 @@ func mkLegacyOrder(t *testing.T, e *env, ctx context.Context, user uuid.UUID, ki
 }
 
 // 迁入的超长订阅换套餐按旧系统实付折算（用户 11-30 定，待拍板第 64 项）：到期日在 100 年后，按在售价估会估出几十年的钱
-// （生产上一例 470.84）；按实付折，抵扣最多折到当初实付。留档里只认这位用户最近一笔已完成的新购、续费或升级：
+// （一例几百元）；按实付折，抵扣最多折到当初实付。留档里只认这位用户最近一笔已完成的新购、续费或升级：
 // 更早的大额单、之后取消的单、流量重置单都不算。换到的新套餐比实付贵得多，抵扣不会被新价封顶，所以封顶挡不住错算。
 func TestPlanChangeImportedCreditNeverExceedsLegacyPaid(t *testing.T) {
 	e, ctx := newEnv(t)
@@ -314,8 +314,9 @@ func TestPlanChangeImportedCreditNeverExceedsLegacyPaid(t *testing.T) {
 	sub := mkImportedSub(t, e, ctx, user, planA, versionA)
 	e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`,
 		wall.Add(-10*day), wall.AddDate(100, 0, 0), sub.ID)
-	mkLegacyOrder(t, e, ctx, user, "new", "completed", 50000, wall.AddDate(-2, 0, 0))           // 更早的大额单：不是最近一笔
-	mkLegacyOrder(t, e, ctx, user, "upgrade", "completed", 10000, wall.AddDate(-1, 0, 0))       // 最近一笔实付：100.00
+	mkLegacyOrder(t, e, ctx, user, "new", "completed", 50000, wall.AddDate(-2, 0, 0))    // 更早的大额单：不是最近一笔
+	mkLegacyOrder(t, e, ctx, user, "upgrade", "completed", 6000, wall.AddDate(-1, 0, 0)) // 最近一笔实付：渠道 60.00 + 余额 40.00
+	e.mustExec(t, ctx, `UPDATE legacy_orders SET balance_amount = 40.00 WHERE user_id = ? AND kind = 'upgrade'`, user)
 	mkLegacyOrder(t, e, ctx, user, "renewal", "cancelled", 90000, wall.AddDate(0, -6, 0))       // 取消的：没付钱
 	mkLegacyOrder(t, e, ctx, user, "reset_traffic", "completed", 80000, wall.AddDate(0, -1, 0)) // 流量重置：不是这一份的时长
 	e.svc.now = func() time.Time { return wall }
@@ -344,6 +345,18 @@ func TestPlanChangeImportedCreditNeverExceedsLegacyPaid(t *testing.T) {
 	mustEq(t, "订单抵扣同报价", o.ProrationCreditAmount, q.Credit)
 	if !o.CreditEstimated {
 		t.Fatal("按旧系统实付的抵扣不是本站实付，订单仍要标 credit_estimated，免得下一次换套餐把它退进余额")
+	}
+
+	// 全额用旧系统余额付的单（总额 0、余额抵扣 30.00）也算实付，不跳过、不落到一期价
+	balUser := e.mkUser(t, ctx)
+	sub3 := mkImportedSub(t, e, ctx, balUser, planA, versionA)
+	e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`,
+		wall.Add(-10*day), wall.AddDate(100, 0, 0), sub3.ID)
+	mkLegacyOrder(t, e, ctx, balUser, "renewal", "completed", 0, wall.AddDate(0, -2, 0))
+	e.mustExec(t, ctx, `UPDATE legacy_orders SET balance_amount = 30.00 WHERE user_id = ?`, balUser)
+	q3, _ := e.changeQuote(t, ctx, balUser, sub3.ID, planB)
+	if d := q3.CreditDetail; d == nil || !d.LegacyPaid || !d.Paid.Equal(dec("30.00")) || q3.Credit.GreaterThan(dec("30.00")) {
+		t.Fatalf("全额余额付的旧单该按 30.00 实付折：credit=%s %+v", q3.Credit, q3.CreditDetail)
 	}
 
 	// 留档里只有取消的单与流量重置单：算没有实付记录，按原套餐一期在售价折算，明细不标实付
@@ -392,6 +405,57 @@ func TestPlanChangeImportedNoRecordCreditNeverExceedsOnePeriod(t *testing.T) {
 			if q.ExtendDays != 0 {
 				t.Fatalf("没被新价封顶，不该折天数：extend_days=%d", q.ExtendDays)
 			}
+		})
+	}
+}
+
+// PR #73 审查 B2 那一例：迁入订阅本期 100 年、原套餐只有月付 20.00、留档里没有实付。旧估法估出上万元的剩余价值，
+// 新价 1000 时整单全抵、应付 0，新价 20 时全抵还加一整档 30 天。按一期价当实付：worth 不超过 20，
+// 天数只从封顶后的 worth 超出新价的部分折，两种新价都不送天数。
+func TestPlanChangeImportedNoRecordHundredYearsMonthly20(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		newCents int64
+	}{
+		{"新价 1000", 100000},
+		{"新价 20", 2000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ctx := newEnv(t)
+			wall := time.Now().UTC().Truncate(time.Microsecond)
+			e.svc.now = func() time.Time { return wall }
+			user := e.mkUser(t, ctx)
+			planA, versionA, _ := e.mkPlan(t, ctx, 2000, "month")
+			sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+			e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`,
+				wall.Add(-10*day), wall.AddDate(100, 0, 0), sub.ID)
+			planB, _, priceB := e.mkPlan(t, ctx, tc.newCents, "month")
+			newPrice := money.FromCents(tc.newCents)
+
+			q, exp := e.changeQuote(t, ctx, user, sub.ID, planB)
+			one := dec("20.00")
+			d := q.CreditDetail
+			if d == nil || !d.Estimated || d.LegacyPaid || !d.Paid.Equal(one) {
+				t.Fatalf("明细该是按一期价 20.00 估：%+v", d)
+			}
+			if d.Worth.GreaterThan(one) || q.Credit.GreaterThan(one) {
+				t.Fatalf("worth %s、抵扣 %s，都不该超过一期价 %s", d.Worth, q.Credit, one)
+			}
+			if q.ExtendDays != 0 {
+				t.Fatalf("worth 没超过新价 %s，不该折天数：extend_days=%d", newPrice, q.ExtendDays)
+			}
+			if floor := newPrice.Sub(one); q.Total.LessThan(floor) {
+				t.Fatalf("应付 %s，至少该是新价减一期价 %s", q.Total, floor)
+			}
+
+			c, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
+				SubscriptionID: sub.ID, PlanID: planB, PriceID: priceB, Checkout: Checkout{Expect: exp},
+			})
+			if err != nil {
+				t.Fatalf("换套餐下单: %v", err)
+			}
+			o := e.order(t, ctx, c.OrderID)
+			mustEq(t, "订单抵扣同报价", o.ProrationCreditAmount, q.Credit)
 		})
 	}
 }
