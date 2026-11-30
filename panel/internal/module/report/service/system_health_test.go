@@ -200,7 +200,7 @@ func TestEvaluateSystemAlertsOffsite(t *testing.T) {
 	if len(e.ports.sysAlerts) != 0 {
 		t.Fatalf("没配异地不该告警：%+v", e.ports.sysAlerts)
 	}
-	if n := len(e.ports.resolved); n != 1 || !slices.Contains(e.ports.resolved[0], offsiteAlertKey) {
+	if n := len(e.ports.resolved); n != 1 || !slices.Contains(e.ports.resolved[0], "backup_offsite") {
 		t.Fatalf("没问题时异地告警应收口：%v", e.ports.resolved)
 	}
 
@@ -220,11 +220,27 @@ func TestEvaluateSystemAlertsOffsite(t *testing.T) {
 	}
 	e.ports.resolved = nil
 	e.svc.EvaluateSystemAlerts(context.Background())
-	if len(e.ports.sysAlerts) != 1 || e.ports.sysAlerts[0].Component != offsiteAlertKey || !strings.Contains(e.ports.sysAlerts[0].Message, "连续 4 天没传成") {
+	if len(e.ports.sysAlerts) != 1 || e.ports.sysAlerts[0].Component != "backup_offsite" || !strings.Contains(e.ports.sysAlerts[0].Message, "连续 4 天没传成") {
 		t.Fatalf("配了异地、连续几天没传成应告警：%+v", e.ports.sysAlerts)
 	}
-	if slices.Contains(e.ports.resolved[0], offsiteAlertKey) {
+	if slices.Contains(e.ports.resolved[0], "backup_offsite") {
 		t.Fatal("出问题时不该收口")
+	}
+
+	// 空间不足没开始：.space-short 比最新一份新就报 backup_space；其余两项照常收口
+	_ = os.Remove(cfg)
+	marker := filepath.Join(dir, spaceShortMarker)
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(marker, testNow, testNow)
+	e.ports.sysAlerts, e.ports.resolved = nil, nil
+	e.svc.EvaluateSystemAlerts(context.Background())
+	if len(e.ports.sysAlerts) != 1 || e.ports.sysAlerts[0].Component != "backup_space" {
+		t.Fatalf("空间不足没开始应告警：%+v", e.ports.sysAlerts)
+	}
+	if got := e.ports.resolved[0]; !slices.Contains(got, "backup_offsite") || !slices.Contains(got, "backup_size") || slices.Contains(got, "backup_space") {
+		t.Fatalf("收口列表：%v", got)
 	}
 }
 

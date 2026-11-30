@@ -180,7 +180,7 @@ pandora_ensure_backup_key() {
 # deploy.env 里备份脚本要的键（backup-postgres.sh 缺了就拒绝备份）。首装写进去，升级缺了才补，已有的值不动
 pandora_backup_env_lines() {
   printf '%s\n' \
-    "PANDORA_BACKUP_RETENTION_COUNT=3" \
+    "PANDORA_BACKUP_RETENTION_DAYS=14" \
     "PANDORA_BACKUP_AGE_RECIPIENT=$BACKUP_AGE_RECIPIENT" \
     "PANDORA_BACKUP_AGE_IDENTITY=$BACKUP_AGE_KEY_PATH"
 }
@@ -498,26 +498,55 @@ pandora_db_has_schema() {
   [ "$out" = 1 ]
 }
 
-# 升级前整库 pg_dump -Fc 到备份目录（0600 root），pg_restore --list 能读才算成功；库里还没有迁移表就跳过。
+# 升级前备份（合并待拍板第 53–55 项）：整库，和每天的备份同一套——pg_dump（zstd）→ age 加密 → 解开让 pg_restore --list
+# 读一遍 → 校验文件 → 用新版本的 pandora backup seal-local 写封条，放备份目录的 pre-upgrade/（root 0700，只在本机、不传异地），
+# 不再有明文 .dump 落盘。新的一份核过之后才清旧的：留最新 2 份，超过 7 天的也删；以前留下的明文 pre-upgrade-*.dump 一并删掉。
+# 恢复：restore-postgres.sh --archive <这份>（与每天的备份一样，verify-backup.sh 凭封条认它）。库里还没有迁移表就跳过。
 pandora_pre_upgrade_dump() {
-  local port="$1" f ts
+  local port="$1" dir f ts n=0 old cutoff stamp fail="升级前备份失败，什么都还没改（服务已停）"
   PANDORA_PRE_UPGRADE_DUMP=""
   pandora_db_has_schema "$port" || return 0
-  ts="$(date +%Y%m%d-%H%M%S)"
-  f="$BACKUP_DIR/pre-upgrade-$ts.dump"
+  pandora_ensure_backup_key
+  dir="$BACKUP_DIR/pre-upgrade"
   install -d -m 0750 "$BACKUP_DIR"
   pandora_own root:pandora "$BACKUP_DIR"
-  # 重定向放在 umask 077 的子 shell 里面：文件一出生就是 0600，备份目录对 pandora 组可读，不能有 0644 的窗口
-  if ! ( umask 077; cd / && runuser -u postgres -- pg_dump -Fc -p "$port" -d pandora >"$f" ); then
+  install -d -m 0700 "$dir"
+  pandora_own root:root "$dir"
+  # 名字精确到秒：同一秒里已有一份（连着升级两次）就等到下一秒，不覆盖它
+  ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  f="$dir/pandora-postgres-$ts.dump.age"
+  while [ -e "$f" ]; do
+    sleep 0.2
+    ts="$(date -u +%Y%m%dT%H%M%SZ)"
+    f="$dir/pandora-postgres-$ts.dump.age"
+  done
+  # 重定向放在 umask 077 的子 shell 里面：文件一出生就是 0600
+  if ! ( set -o pipefail; umask 077; cd / && runuser -u postgres -- pg_dump -Fc --compress=zstd -p "$port" -d pandora \
+      | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" >"$f" ); then
     rm -f -- "$f"
-    die "升级前备份失败，什么都还没改（服务已停）"
+    die "$fail"
   fi
-  if ! pg_restore --list <"$f" >/dev/null 2>&1; then
+  # pg_restore --list 读完目录就退出：把剩下的流读完，免得 age 被 SIGPIPE 打断当成失败
+  if ! ( set -o pipefail; age --decrypt --identity "$BACKUP_AGE_KEY" "$f" \
+      | { pg_restore --list >/dev/null 2>&1; rc=$?; cat >/dev/null; exit "$rc"; } ); then
     rm -f -- "$f"
-    die "升级前备份失败，什么都还没改（服务已停）"
+    die "$fail（解开后 pg_restore 读不了）"
   fi
-  chmod 0600 "$f"
-  pandora_own root:root "$f"
+  ( umask 077; cd "$dir" && sha256sum -- "$(basename "$f")" >"$f.sha256" ) || { rm -f -- "$f" "$f.sha256"; die "$fail"; }
+  if ! "$RELEASE_ROOT/bin/pandora" backup seal-local "$f" "$f.sha256" "$BACKUP_AGE_KEY" "$BACKUP_AGE_RECIPIENT" >/dev/null; then
+    rm -f -- "$f" "$f.sha256" "$f.seal"
+    die "$fail（写封条失败）"
+  fi
+  cutoff="$(date -u -d '-7 days' +%Y%m%dT%H%M%SZ)"
+  while IFS= read -r -d '' old; do
+    n=$((n + 1))
+    stamp="${old##*/pandora-postgres-}"
+    stamp="${stamp%.dump.age}"
+    if [ "$old" != "$f" ] && { [ "$n" -gt 2 ] || [[ "$stamp" < "$cutoff" ]]; }; then
+      rm -f -- "$old" "$old.sha256" "$old.seal"
+    fi
+  done < <(find "$dir" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0 | sort -z -r)
+  find "$BACKUP_DIR" -maxdepth 1 -type f -name 'pre-upgrade-*.dump' -delete
   PANDORA_PRE_UPGRADE_DUMP="$f"
 }
 
@@ -982,7 +1011,7 @@ pandora_print_summary() {
     printf '%s\n' "  现在可以做什么："
     printf '    %s\n' "面板已升级（${OLD_VERSION:-?} → ${NEW_VERSION:-?}），服务已重启并通过健康检查" \
       "管理后台地址没变（重看：$show_url）"
-    [ -z "${PANDORA_PRE_UPGRADE_DUMP:-}" ] || printf '    %s\n' "升级前的数据库备份：$PANDORA_PRE_UPGRADE_DUMP（确认升级没问题后自己删）"
+    [ -z "${PANDORA_PRE_UPGRADE_DUMP:-}" ] || printf '    %s\n' "升级前的数据库备份（加密）：$PANDORA_PRE_UPGRADE_DUMP（留最新 2 份、7 天，自动清理；恢复见 RUNBOOK 第 9 章）"
   fi
 
   printf '\n%s\n' "  还差什么："

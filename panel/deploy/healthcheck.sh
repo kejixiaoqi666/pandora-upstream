@@ -252,6 +252,12 @@ else
     sz=$(stat -c %s "$newest")
     [ "$sz" -gt 10240 ] || note "最新备份只有 ${sz} 字节，疑似空文件"
   fi
+  # 备份目录所在分区的水位（和 / 是同一个分区时上面已经看过）：备份前按上一份的大小估，空闲不到 1.5 倍就不备份
+  read -r bk_mount bk_use < <(df --output=target,pcent "$BK" 2>/dev/null | tail -1) || true
+  bk_use="$(tr -dc '0-9' <<<"${bk_use:-}")"
+  if [ -n "$bk_use" ] && [ "${bk_mount:-/}" != / ] && [ "$bk_use" -ge 85 ]; then
+    note "备份目录所在的 $bk_mount 已用 ${bk_use}%"
+  fi
 fi
 
 #--- 证书到期与续期（见上面 check_tls） ---

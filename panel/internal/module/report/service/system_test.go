@@ -544,3 +544,58 @@ func TestProbeOffsite(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// 归档突然变大：最新一份比上一份大三成以上、且涨了至少 8 MB 才报；空间不足的标记只在比最新一份新时算。
+func TestProbeBackupSizeJumpAndSpaceShort(t *testing.T) {
+	orig := saveOffsitePaths()
+	offsiteConfigPaths = nil
+	t.Cleanup(func() { offsiteConfigPaths = orig })
+	const mb = int64(1_000_000)
+	cases := []struct {
+		name         string
+		prev, latest int64
+		markerAgo    time.Duration // .space-short 是多久以前；0 = 没有
+		jump, short  bool
+	}{
+		{"涨 31%", 100 * mb, 131 * mb, 0, true, false},
+		{"涨 29% 不报", 100 * mb, 129 * mb, 0, false, false},
+		{"涨了三成但不到 8 MB 不报", 10 * mb, 15 * mb, 0, false, false},
+		{"变小不报", 500 * mb, 40 * mb, 0, false, false},
+		{"标记比最新一份旧：这之后已备份成功", 100 * mb, 100 * mb, 3 * time.Hour, false, false},
+		{"标记比最新一份新：空间不足没开始", 100 * mb, 100 * mb, 30 * time.Minute, false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			e := newTestEnv()
+			e.svc.opt.BackupDir = dir
+			put := func(name string, size int64, at time.Time) {
+				p := filepath.Join(dir, name)
+				for _, f := range []string{p, p + ".sha256", p + ".seal"} {
+					if err := os.WriteFile(f, nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Truncate(p, size); err != nil {
+					t.Fatal(err)
+				}
+				_ = os.Chtimes(p, at, at)
+			}
+			put("pandora-postgres-20261128T031700Z.dump.age", c.prev, testNow.Add(-25*time.Hour))
+			put("pandora-postgres-20261129T031700Z.dump.age", c.latest, testNow.Add(-time.Hour))
+			if c.markerAgo > 0 {
+				m := filepath.Join(dir, spaceShortMarker)
+				_ = os.WriteFile(m, nil, 0o600)
+				at := testNow.Add(-c.markerAgo)
+				_ = os.Chtimes(m, at, at)
+			}
+			st := e.svc.probeBackup(testNow)
+			if (st.SizeJump != "") != c.jump || (st.SpaceShort != "") != c.short {
+				t.Fatalf("SizeJump=%q SpaceShort=%q", st.SizeJump, st.SpaceShort)
+			}
+			if bk := backupComponent(st); (bk.State == StateWarn) != (c.jump || c.short) {
+				t.Fatalf("组件状态 %s", bk.State)
+			}
+		})
+	}
+}

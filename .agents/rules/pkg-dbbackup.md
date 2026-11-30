@@ -8,7 +8,8 @@ globs:
 
 ## 入口与配置
 
-- CLI 在 `panel/internal/app/backup.go`：`pandora backup` 子命令（`dir`、`seal-local`、`verify-local-seal`、`webdav-upload`、`init-signing-key`、`verify-manifest`）。除 `dir` 外都要求 root（`dbbackup.RequireRootRuntime`）。
+- CLI 在 `panel/internal/app/backup.go`：`pandora backup` 子命令（`dir`、`telemetry-tables`、`seal-local`、`verify-local-seal`、`webdav-upload`、`init-signing-key`、`verify-manifest`）。除 `dir`、`telemetry-tables` 外都要求 root（`dbbackup.RequireRootRuntime`）。
+- `telemetry-tables` 打印 `dbbackup.TelemetryTables`（`tables.go`）：每天的核心备份只带结构、不带数据的表（合并待拍板第 11 项），`backup-postgres.sh` 逐个给 `pg_dump --exclude-table-data`。用排除表而不是列核心表：新加的表缺省进备份。守卫 `db/migrations/backup_tables_test.go`（PG）：清单里每张表都存在；清单外的表没有外键指向清单里的表（否则只用核心备份恢复时外键建不上）。新加遥测类的表时考虑加进来，加之前核这条外键规则。
 - `webdav-upload` 总时限 `webdavUploadTimeout`（45 分钟）；失败只报阶段名，不带远端地址与凭据（`runWebDAVUpload`）。
 - `pandora backup dir` 经 `config.LoadBackupDir` 只读 `backup.dir`（配置文件 / `PANDORA_BACKUP_DIR`，缺省 `config.DefaultBackupDir`），**不走**完整 `config.Load`（那会要求数据库、Redis 与密钥）。
 - WebDAV 配置缺省路径 `dbbackup.DefaultWebDAVConfigPath`；`LoadWebDAVRuntimeConfig` 读 JSON 后校验签名密钥、检查点、Hook 均为绝对路径且互不相同（`config.go`）。
@@ -31,6 +32,8 @@ globs:
 - `VerifyLocalPair`：归档与 `归档.sha256` 同目录、命名符合 `backupObjectName`；校验文件内容 SHA256 后再读归档（`config.go`）。
 - `BeginManifestTransaction`：在检查点 `.lock` 上准备签名清单；`Commit` 原子写本地可信检查点；上传顺序见 `runWebDAVUpload`（探测 → 归档 → checksum → manifest → `Commit` → `ReplicateTrustedCheckpoint`）。
 - `WebDAVClient`：对象名只接受 `pandora-postgres-*.dump.age` / `.sha256` / `.manifest.json` 后缀；发布用临时 `.partial.<uuid>` 再 `MOVE`，`Overwrite: F`；上传后按摘要回读校验（`webdav.go`）。
+- 全量与升级前备份同名（`pandora-postgres-<时间>.dump.age`），放在备份目录的 `full/`、`pre-upgrade/` 子目录里，`VerifyLocalPair` 与封条照样认；只有顶层的核心备份上传异地。
+- 远端留存（`remote_retention.go`，合并待拍板第 13 项）：`webdav-upload` 在检查点复制之后调 `PruneRemote`——PROPFIND Depth 1 列目录，`RemoteRetention`（纯函数）按「每天的留 14 天、再往前每 ISO 周最新一份留 8 周、每月最新一份留 12 个月」挑出要删的，最新一份不管多旧都留；只认本工具的三种对象，别的文件不碰；一次最多删 `remoteDeleteMax`（200）份，先删最旧的，余下的下一次接着删。清理失败不算上传失败，结果行写 `prune=failed`（成功写 `pruned=N`）。
 
 ## 签名清单链
 

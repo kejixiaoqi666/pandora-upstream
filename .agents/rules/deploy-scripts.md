@@ -28,6 +28,12 @@ globs:
   - 执行顺序：`bootstrap.sh roles` → `pandora migrate up`（通过 `pandora_cli` 注入 `PANDORA_DATABASE_MIGRATION_URL`，仅运行在清理环境变量后的子 shell 中）→ `bootstrap.sh grants`（运行 `configure-app-role.sql` 收敛权限）。升级前必须先全量转储（`pandora_pre_upgrade_dump`）。守卫：`db-roles_pg18_test.sh`。
 - 加密备份与防篡改验证：
   - 备份三件套（`backup-postgres.sh`、`verify-backup.sh`、`restore-postgres.sh`）采用 age 私钥（`/etc/pandora/backup-age.key`）加密，备份包含由 HMAC 签名的本地封条（`.seal` 文件，`pandora backup seal-local`）。
+  - 备份分三种，都加密、校验、封条，没有明文 dump 落盘（合并待拍板第 11、12、14、53–55 项）：
+    - 每天的核心备份（`backup-postgres.sh`，顶层）：`--compress=zstd`，`pandora backup telemetry-tables` 列的遥测表 `--exclude-table-data`；留 `PANDORA_BACKUP_RETENTION_DAYS` 天（缺省 14，按归档名里的 UTC 时间），最新一份不删；只有它传异地（WebDAV 或 `PANDORA_BACKUP_REMOTE_HOOK`），结果 touch 备份目录的 `.offsite-ok` / `.offsite-failed`（面板只能列目录，据修改时间判断「配了异地却几天没传成」；没配异地两样都不写，不告警）。
+    - 全量（`--full`，或后台「数据保留」的 `retention.backup_weekly_full` 开着时最新一份全量满 6 天由每天那次顺带做，脚本以超级用户读 settings 那一行，读不到当成关）：放 `full/`（root 0700），只在本地，留最新 2 份。
+    - 升级前（`install-lib.sh` 的 `pandora_pre_upgrade_dump`，安装器 [4/8] 停服后）：整库，`runuser -u postgres` 出库 → age → 解开让 `pg_restore --list` 读一遍（读完剩余流防 SIGPIPE）→ `.sha256` → 发布包里新版本的 `pandora backup seal-local`；放 `pre-upgrade/`（root 0700），不传异地；新的一份核过之后才清旧的：留最新 2 份、超过 7 天的删，以前的明文 `pre-upgrade-*.dump` 一并删。同一秒里已有同名就等到下一秒，不覆盖。
+    - 开始前估大小：同目录上一份归档的大小（没有就按库大小的五分之一），备份目录空闲不到 1.5 倍就不开始，touch `.space-short`、以失败退出（失败 hook 照调），成功的核心备份删掉它；系统状态页据它告警「备份空间」，最新一份比上一份大三成且多 8 MB 以上告警「备份大小」。`healthcheck.sh` 另看备份目录所在分区的水位（与 / 同一分区时不重复报）。
+    - 守卫：`backup-provenance_mock_test.sh`（root 真跑：排除表、`--full`、空间不足不开始、异地标记、按天留存、每周全量）、`install_mock_test.sh`（升级前备份加密、封条、留存、明文删除）、`healthcheck_mock_test.sh`。
   - 运维连库函数 `pandora_pg` 在备份三件套中内联独立实现，以 postgres 超级用户直连回环 `127.0.0.1:POSTGRES_PORT`，口令通过 `PGPASSWORD` 传入，不依赖 `runuser`（以兼容 systemd 的 `SystemCallFilter=~@privileged` 限制）。守卫：`backup-scripts_mock_test.sh`、`backup-provenance_mock_test.sh`、`webdav-backup-hardening_mock_test.sh`。
 - PostgreSQL 与 Redis 服务加固与调参：
   - PostgreSQL 配置：`postgresql-pandora.conf` 安装至 `/etc/postgresql/18/main/conf.d/pandora.conf`，检查 `include_dir = 'conf.d'` 生效后再应用。

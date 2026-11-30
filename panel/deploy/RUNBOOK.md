@@ -11,7 +11,7 @@
 
 **先只读，后动手。** 每章的「怎么确认」只看状态、日志和库，不改任何东西。「处理」里会改状态的步骤标了 **【写】**：
 
-- 改库之前先备份：`sudo /opt/pandora/deploy/backup-postgres.sh --local-only`（只存本地、不传异地，几十秒；输出里有 `backup complete: <路径>`）。异地备份由每天一次的 `pandora-backup.timer` 负责，不要为了改库去手动起 `pandora-backup.service`（它会连异地一起传，慢得多）。
+- 改库之前先备份：`sudo /opt/pandora/deploy/backup-postgres.sh --local-only`（只存本地、不传异地，几十秒；输出里有 `backup complete: <路径>`）。它是核心备份：遥测明细（流量曲线、访问留证、拉取日志、风控与防御统计）只带表结构。要整库回退点（例如整理大表、动遥测表之前）用 `--full`，放在备份目录的 `full/` 里。异地备份由每天一次的 `pandora-backup.timer` 负责，不要为了改库去手动起 `pandora-backup.service`（它会连异地一起传，慢得多）。
 - 先想清楚影响面：重启 `pandora-serve` 会断开正在进行的请求、实时推送和全部节点的 gRPC 会话（节点几秒内自己重连）；重启 PostgreSQL 或 Redis 期间整个面板不可用。
 - 不手改订单、支付、账本、审计这几类表。它们有守卫触发器和只追加约束，绕过去会让账对不上。
 
@@ -90,6 +90,7 @@ sudo grep -h '<req_id>' /var/log/pandora/serve.log /var/log/pandora/worker.log
 | `数据库连不上` | [7](#7-数据库或-redis-连不上连接满慢)（库进程本身挂了也在这章） |
 | `/ 已用 N%`、`/tmp 已用 N%` | [8. 磁盘满](#8-磁盘满) |
 | `读不出备份目录`、`备份目录 … 里没有任何备份`、`最新备份已经是 N 小时前的`、`最新备份只有 N 字节，疑似空文件` | [9. 备份、校验与恢复](#9-备份校验与恢复) |
+| `备份目录所在的 … 已用 N%` | [8. 磁盘满](#8-磁盘满)（备份前空闲不到预估的 1.5 倍就不备份） |
 | `取不到 https://… 在用的证书`、`读不出 https://… 证书的有效期`、`https://… 的证书已过期`、`https://… 的证书还剩 N 小时到期`、`HTTPS 证书续期出错：…`、`证书续期 timer 超过 36 小时没跑` | [4. 面板 HTTPS 证书续期失败](#4-面板-https-证书续期失败) |
 | `有 N 条通知排队超过 30 分钟没发出去`、`最近六小时有 N 条通知发送失败` | [6. 通知积压](#6-通知积压) |
 | `过去 30 分钟没有任何节点上报心跳（7 天内曾有 N 个在报）` | [3. 节点离线或不上报心跳](#3-节点离线或不上报心跳) |
@@ -545,17 +546,18 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 
 ### 常见原因
 
-- **备份堆积。** `backup-postgres.sh` 只按 `deploy.env` 的 `PANDORA_BACKUP_RETENTION_COUNT`（默认 3）只留最新几份自己生成的 `pandora-postgres-*.dump.age`（连同 `.sha256`、`.seal`）；更早的回退点靠异地。手动 `--local-only` 备份也算一份，改库前连做几次会把前一天的定时备份挤掉，需要时先确认异地那份是新的。安装器升级前留的 `pre-upgrade-*.dump` 不会自动清。
+- **备份堆积。** 备份都会自己清：每天的核心备份留 `deploy.env` 的 `PANDORA_BACKUP_RETENTION_DAYS` 天（缺省 14），`full/` 里的全量留最新 2 份，`pre-upgrade/` 里的升级前备份留最新 2 份、超过 7 天的也删（安装器在新的一份核过之后删）。以前的版本留下的明文 `pre-upgrade-*.dump` 在下一次升级时删掉。还占得多就看是不是有人手工往备份目录里放了别的文件。
+- **库变大导致备份变大。** 后台系统状态页的「数据库备份」列着最近 14 份的大小；最新一份比上一份大三成以上会进告警中心（「备份大小」）。各类数据占多少在后台「设置 › 数据保留」。
 - **`/tmp` 满。** 它常是一块小的 tmpfs；根分区却还有空间。
 - **日志。** serve 与 worker 的日志由进程按 config 的 `log.*` 滚动；`health.log` 由 logrotate（`/etc/logrotate.d/pandora`）每周轮转；nginx、journal、PostgreSQL 与 Redis 的日志按发行版设置。
 - **库变大。** 节点上报的流量、指标、在线记录靠 worker 的保留期清理（每天凌晨）。worker 停了很久，这些表会一直涨。
 
 ### 处理
 
-1. **【写】** 删旧的升级前备份：先确认有一份更新的 `pandora-postgres-*.dump.age` 通过了校验（第 9 章），异地也有副本，再删 `pre-upgrade-*.dump`。
+1. **【写】** 备份目录不够：先调短 `PANDORA_BACKUP_RETENTION_DAYS`，或删 `full/` 里不要的全量（连同 `.sha256`、`.seal`）。不要删最新一份核心备份，也不要在没有更新的备份核过之前删 `pre-upgrade/`。备份前空闲不到预估的 1.5 倍时脚本不开始，后台告警中心报「备份空间」；腾出空间后手动跑一次 `backup-postgres.sh` 就收口。
 2. **【写】** `journalctl --vacuum-size=200M`。
 3. 不要手动删 PostgreSQL 数据目录里的任何文件，包括 `pg_wal`；也不要删 Redis 的 AOF 文件。
-4. 库本身太大：确认 worker 在跑、`worker.log` 里没有清理失败；积压会在之后几轮里分批清掉。
+4. 库本身太大：确认 worker 在跑、`worker.log` 里没有清理失败；积压会在之后几轮里分批清掉（连续 3 天删到批数上限，告警中心报「保留期清理跟不上：<任务>」）。保留期在后台「设置 › 数据保留」调。删掉的行不会把磁盘还给系统，要还就按第 22 章整理一次。
 
 ### 什么时候升级处理
 
@@ -567,13 +569,24 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 
 `pandora-backup.timer` 每天 03:17 UTC 附近（随机延后最多 45 分钟）以 root 跑 `deploy/backup-postgres.sh`：
 
-1. `pg_dump`（custom 格式，带属主与权限），边导出边让 `pg_restore --list` 核一遍目录；
+0. 按备份目录里上一份的大小估这一次（没有上一份按库大小的五分之一估），空闲不到估值的 1.5 倍就不开始：留 `.space-short`、记为失败，后台告警中心报「备份空间」；
+1. `pg_dump`（custom 格式，带属主与权限，zstd 压缩），边导出边让 `pg_restore --list` 核一遍目录。这是**核心备份**：账号、订阅、订单、账本、支付、套餐、节点与服务器配置、设置、审计、工单、流量余额、每订阅每天用量都带数据；遥测明细（清单是 `pandora backup telemetry-tables`：流量上报与小时汇总、机器指标、在线来源、访问留证、拉取日志、风控与防御统计、投递记录、IP 情报数据包）只带表结构；
 2. 用 `age` 加密成 `pandora-postgres-<时间>.dump.age`，先发布校验文件 `.sha256` 再发布归档（都不覆盖已有文件）；
 3. `pandora backup seal-local` 写本地封条 `.seal`（用这台安装的 age 私钥派生的签名），封不上就撤掉这一份、记为失败；
-4. `/etc/pandora/backup-webdav.json` 在时，`pandora backup webdav-upload` 把归档、校验文件和签名清单传到 WebDAV，再写可信检查点。传失败时本地这一份留着（已封条、可恢复），但这次备份记为失败；
-5. 可选的 `PANDORA_BACKUP_REMOTE_HOOK`；最后按 `PANDORA_BACKUP_RETENTION_COUNT` 只留最新几份本地备份（默认 3）。
+4. `/etc/pandora/backup-webdav.json` 在时，`pandora backup webdav-upload` 把归档、校验文件和签名清单传到 WebDAV，再写可信检查点；传完按「每天的留 14 天、每周的留 8 周、每月的留 12 个月，最新一份不删」清理远端（只删本工具上传的三种文件，一次最多删 200 份；清理失败不算上传失败，结果行写 `prune=failed`）。传失败时本地这一份留着（已封条、可恢复），但这次备份记为失败；
+5. 可选的 `PANDORA_BACKUP_REMOTE_HOOK`。异地（4 或 5）传成就 touch 备份目录里的 `.offsite-ok`，没传成 touch `.offsite-failed`；
+6. 本地核心备份留 `PANDORA_BACKUP_RETENTION_DAYS` 天（缺省 14），最新一份不删；
+7. 后台「设置 › 数据保留」开了「每周一份全量备份」（缺省关）时，最新一份全量满 6 天就再做一份全量，放 `full/`，只在本地，留最新 2 份。
 
-带 `--local-only` 跑（`backup-postgres.sh --local-only`，部署与改库前用）只做 1–3 与留存，不做 4、5：不传异地、不跑异地 hook。异地一天只传定时那一次。
+带 `--local-only` 跑（改库前用）只做 0–3 与 6：不传异地、不跑异地 hook、不做每周全量。异地一天只传定时那一次。带 `--full` 只做一份全量（0–3，放 `full/`）。
+
+**只用核心备份恢复的后果**：计费、余额、订阅、订单都完整；流量曲线、访问留证、拉取日志、风控评分、防御统计从空开始，在线设备数要重新攒。要整库回到某个时刻就用 `full/` 或 `pre-upgrade/` 里的全量。
+
+**升级前备份。** 安装器（`install.sh` 升级时的 [4/8]）停服后写一份整库备份到 `pre-upgrade/`，走同一套 zstd、age 加密、解开核目录、校验文件、封条，不传异地，没有明文落盘；新的一份核过之后才清旧的（留最新 2 份、超过 7 天的删），以前的明文 `pre-upgrade-*.dump` 一并删掉。恢复与校验同下面，`--archive` 指向 `pre-upgrade/` 里那份。
+
+**异地是可选的。** 没配异地（`/etc/pandora/backup-webdav.json` 不在、也没有远端 hook）是正常状态：系统状态页显示「未启用」，不告警。配了之后，从配上的时刻或最近一次传成起超过 3 天没有新的一次传成，告警中心报「异地备份」（停了，或连续几天没传成）。
+
+**往机器外面拿数据只拿加密的归档**（`.dump.age` 连同 `.sha256`），不要手工导出明文。
 
 只备份 PostgreSQL。Redis 不备份：会话丢了只需重新登录，任务丢了靠对账与定时任务补。
 
@@ -586,7 +599,7 @@ journalctl -u pandora-backup -n 100 --no-pager
 ls -lt "$(sudo /opt/pandora/bin/pandora backup dir)" | head
 ```
 
-后台仪表盘的系统状态卡片也会显示：最新一份的时间、缺校验文件的份数、异地备份有没有配。
+后台仪表盘的系统状态卡片也会显示：最新一份的时间、最近 14 份的大小、缺校验文件的份数、异地备份（未启用 / 最近一次传成的时间）。只列备份目录顶层的核心备份；`full/`、`pre-upgrade/` 是 root 独占的，面板看不到，用 `sudo ls -l` 看。
 
 ### 常见原因
 
@@ -594,7 +607,7 @@ ls -lt "$(sudo /opt/pandora/bin/pandora backup dir)" | head
 - `deploy.env` 的 `PANDORA_BACKUP_AGE_RECIPIENT` 还是占位符，或 `PANDORA_BACKUP_AGE_IDENTITY` 指的私钥不在、权限不是 root 0600、与收件人对不上：脚本拒绝生成明文备份或写不出封条，直接失败。
 - `postgresql@18-main` 没在跑，或 `deploy.env` 的 `POSTGRES_SUPER_PASSWORD` 与库里 `postgres` 的口令对不上（报 `password authentication failed`）。
 - 巡检报 `读不出备份目录`：`pandora backup dir` 失败，多半是 `config.yaml` 的 `backup.dir` 不是规范的绝对路径。改了 `backup.dir` 还要同步改 `pandora-backup.service` 的 `ReadWritePaths`。
-- 磁盘满（第 8 章）。
+- 磁盘满（第 8 章）；`not enough free space in …`：空闲不到预估的 1.5 倍，这次没开始，什么都没写。
 - `offsite WebDAV upload failed; the sealed local backup … is kept`：异地上传失败，原因只报阶段名（`probe_failed`、`archive_failed`、`manifest_failed`、`checkpoint_replication_failed` 等），看 `journalctl -u pandora-backup`。
 
 ### 处理
@@ -1685,3 +1698,61 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2
 
 - **装的是 P4 及以后的版本**：应显示「安装记录：有」。显示「安装中」多半是 HTTPS 边缘没配好（`install.sh` 输出里有「没写安装记录」），按第 4 章修好后再跑一次 install，之后才能用 `deploy.sh upgrade`。
 - **回到了 P4 之前的版本**：那一版的 `install.sh` 不写安装记录，显示「安装中（上一次 install 没完成，或回到了没有安装记录的旧版）」是正常的。下一次升级仍要走 install，`deploy.sh upgrade` 和 `rollback` 都会拒绝。
+
+---
+
+## 22. 数据保留与整理大表
+
+各类数据留多久在后台「设置 › 数据保留」：流量明细与汇总、机器指标、在线来源、设备与来源画像、拉取日志、访问留证、风控与防御统计、通知与投递、审计（登录登出另算）。每项有下限和上限，缺省值就是定下的保留期；页面上列着每类现在占多少。账本、订单、支付不在这里，不提供删除。清理由 worker 每天凌晨分批跑，连续 3 天删到批数上限时告警中心报「保留期清理跟不上：<任务>」：多半是刚把保留期调短、积压一次删不完，几天后自己收口；一直不收口带上表大小提给开发。
+
+### 删了行，磁盘不会变小
+
+`DELETE` 和清空原文都只让表里的空位能重用，表文件不缩。第一次大清理（升级到带「数据保留」的版本、或把保留期调短）之后，对最大的几张表整理一次，才能把空间还给系统。之后靠自动回收：高频更新的小表已经单独调了填充余量和回收阈值。
+
+### 怎么确认
+
+```bash
+pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS total, n_live_tup AS live, n_dead_tup AS dead,
+  GREATEST(last_vacuum, last_autovacuum)::timestamptz(0) AS last_vacuum
+  FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 15;"
+# 估算一张表整理后能腾出多少：总占用减去活行大致占的
+pg -c "SELECT pg_size_pretty(pg_total_relation_size('node_traffic_reports')) AS now,
+  pg_size_pretty((SELECT sum(pg_column_size(t.*)) FROM node_traffic_reports t)) AS live_rows;"
+```
+
+整理前后的数字记进运维记录。
+
+### 处理：VACUUM FULL（锁表，选低峰）
+
+`VACUUM FULL` 把表重写一遍，期间**整张表加排它锁**：对流量上报、访问留证这类表，节点上报会排队直到整理完（节点会重试，不丢数据，但实时曲线会停一会儿）；后台读这些表的页面会转圈。几十 MB 的表几秒，几百 MB 的表几十秒到几分钟。
+
+预检，三条都满足才做：
+
+1. 空闲磁盘够放下要整理的那张表（重写时新旧两份同时在）再加余量：`df -h /var/lib/postgresql`，与上面的 `total` 比。
+2. 有一份新的全量备份：`sudo /opt/pandora/deploy/backup-postgres.sh --full`，并用 `verify-backup.sh` 核过。
+3. 没有长事务卡着：`pg -c "SELECT pid, now() - xact_start AS age, state, left(query, 60) FROM pg_stat_activity WHERE xact_start < now() - interval '5 minutes';"` 为空。
+
+**【写】** 一次一张，从小到大，每张设锁等待上限，拿不到锁就放弃、不排在别人后面：
+
+```bash
+pg -c "SET lock_timeout = '5s'; SET statement_timeout = '30min'; VACUUM (FULL, ANALYZE, VERBOSE) subscription_usage_daily;"
+```
+
+先做更新膨胀的小表（`subscription_usage_daily`、`guard_rule_hits`、`server_instances`、`admin_alerts`、`node_defense_status`、`access_status`，每张锁几秒），再在低峰做大表（`node_traffic_reports`、`node_user_traffic_hourly`、`node_metrics`、`access_daily`、`access_windows`）。失败（`lock_timeout`、磁盘不够）时表保持原样，换个时间再来；`statement_timeout` 打断的同样回滚，不会留下半张表。
+
+索引比表还大（例如 `access_windows`）时只重建索引，不锁写：
+
+```bash
+pg -c "REINDEX TABLE CONCURRENTLY access_windows;"
+```
+
+`REINDEX CONCURRENTLY` 中途失败会留下名字带 `_ccnew` 的无效索引：`pg -c "SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;"` 查出来，`DROP INDEX CONCURRENTLY <名>;` 删掉再重来。
+
+### 不能停的机器：pg_repack
+
+要整理大表又不能锁几分钟时，用 pg_repack（只在重建结束时短暂加锁）。它是扩展，要装系统包 `postgresql-18-repack` 并 `CREATE EXTENSION pg_repack;`，需要的空闲磁盘与 VACUUM FULL 相同，被整理的表必须有主键。面板不自带它，装不装由你定；装了以后照它的文档逐表跑，预检同上。
+
+### 什么时候升级处理
+
+整理之后几天内表又涨回原来的大小：带上整理前后的表大小和 `n_dead_tup` 提给开发，多半是某张表的写法或回收阈值要改。
+

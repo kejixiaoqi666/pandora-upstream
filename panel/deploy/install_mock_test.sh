@@ -248,6 +248,22 @@ case "$1" in
   *) exit 2 ;;
 esac
 S
+  # age 桩：加密、解密都原样透传，记一行
+  cat >"$STUB/age" <<'S'
+#!/usr/bin/env bash
+T='__T__'
+printf '%s\n' "age $*" >>"$T/argv.log"
+in=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --recipient|--identity) shift 2 ;;
+    -*) shift ;;
+    *) in="$1"; shift ;;
+  esac
+done
+if [ -n "$in" ]; then exec cat -- "$in"; fi
+exec cat
+S
   for name in pg_createcluster pg_restore journalctl sleep useradd; do
     cat >"$STUB/$name" <<'S'
 #!/usr/bin/env bash
@@ -445,7 +461,7 @@ PANDORA_SECRETS_MASTER_KEY" ] || fail "secrets keys: $keys_sec"
 [ "$keys_dep" = "PANDORA_ADMIN_PATH
 PANDORA_BACKUP_AGE_IDENTITY
 PANDORA_BACKUP_AGE_RECIPIENT
-PANDORA_BACKUP_RETENTION_COUNT
+PANDORA_BACKUP_RETENTION_DAYS
 PANDORA_DATABASE_MIGRATION_URL
 PANDORA_SYSTEMD_HARDENING
 POSTGRES_DB
@@ -547,9 +563,29 @@ mig2_ln="$(lineno 'pandora migrate up')"
 
 # --- 用例 3：升级 ------------------------------------------------------------
 REL_ROOT2="$(make_release t2 '# build=t2')"
+# 旧的升级前备份：一份明文（以前的写法），三份加密的（昨天、前天、很久以前）
+mkdir -p "$SB/var/backups/pandora/pre-upgrade"
+printf 'OLD\n' >"$SB/var/backups/pandora/pre-upgrade-20000101-000000.dump"
+for d in '-1 day' '-2 days' '2000-01-01'; do
+  old="$SB/var/backups/pandora/pre-upgrade/pandora-postgres-$(date -u -d "$d" +%Y%m%dT%H%M%SZ).dump.age"
+  printf 'OLD\n' >"$old"; printf 'x\n' >"$old.sha256"; printf 'x\n' >"$old.seal"
+done
+day1="pandora-postgres-$(date -u -d '-1 day' +%Y%m%d)"
 run_install "$REL_ROOT2" '' || fail "case3 exit $?: $(tail -5 "$OUT")"
 grep -q 'pg_dump' "$EV" || fail 'case3 no pg_dump'
-ls "$SB/var/backups/pandora"/pre-upgrade-*.dump >/dev/null 2>&1 || fail 'no pre-upgrade dump'
+# 升级前备份加密、带校验文件与封条，放 pre-upgrade/；以前的明文 .dump 删掉，旧的加密备份只留最新 2 份、7 天内
+pre="$SB/var/backups/pandora/pre-upgrade"
+newpre="$(find "$pre" -maxdepth 1 -name 'pandora-postgres-*.dump.age' | sort | tail -1)"
+[ -n "$newpre" ] && [ -f "$newpre.sha256" ] || fail "no encrypted pre-upgrade backup: $(ls -la "$pre" 2>&1)"
+[ "$(stat -c %a "$pre")" = 700 ] && [ "$(stat -c %a "$newpre")" = 600 ] || fail 'pre-upgrade backup modes'
+grep -qx 'FAKEDUMP' "$newpre" || fail 'pre-upgrade backup is not the dump piped through age'
+grep -q "^age --encrypt --recipient age1mock" "$ARGV" || fail 'pre-upgrade backup was not encrypted'
+grep -q "^pandora backup seal-local $newpre $newpre.sha256 " "$ARGV" || fail 'pre-upgrade backup was not sealed'
+( cd "$pre" && sha256sum -c --quiet "$(basename "$newpre").sha256" ) || fail 'pre-upgrade checksum'
+ls "$SB/var/backups/pandora"/pre-upgrade-*.dump >/dev/null 2>&1 && fail 'plaintext pre-upgrade dump on disk'
+# 用例 2 也是升级、已留了一份：最新 2 份是这两次的，预先放的三份（昨天、前天、很久以前）连同校验文件与封条都删掉
+[ "$(find "$pre" -name '*.dump.age' | wc -l)" = 2 ] && ! ls "$pre/$day1"* >/dev/null 2>&1 \
+  && ! ls "$pre"/pandora-postgres-2000* >/dev/null 2>&1 || fail "pre-upgrade retention: $(ls "$pre")"
 grep -q '# build=t2' "$SB/opt/pandora/bin/pandora" || fail 'not t2'
 grep -q '# build=t1' "$SB/opt/pandora/bin/pandora.prev" || fail 'no prev t1'
 grep -q 'PANDORA_RELEASE_VERSION=t2' "$SB/opt/pandora/release.env" || fail 'release t2'

@@ -214,9 +214,15 @@ case "\$cmd" in
 esac
 STUB
 printf '#!/usr/bin/env bash\nshift\nexec "$@"\n' >"$MF/bin/timeout"
+# 备份目录（$MF/backups）按 bkdf.mount（缺省 /，和根分区同一个）与 bkdf.use（缺省 10）答
 cat >"$MF/bin/df" <<STUB
 #!/usr/bin/env bash
 u="\$(cat "$MF/k/df.use" 2>/dev/null)"
+if [ "\${@: -1}" = "$MF/backups" ]; then
+  m="\$(cat "$MF/k/bkdf.mount" 2>/dev/null)"
+  printf 'Mounted on Use%%\n%s %s%%\n' "\${m:-/}" "\$(cat "$MF/k/bkdf.use" 2>/dev/null || echo 10)"
+  exit 0
+fi
 printf 'Use%%\n %s%%\n' "\${u:-10}"
 STUB
 # stat：-c %%Y 给「现在 - bk.age_s」，-c %%s 给 bk.size（GNU 与 BSD 的 stat 选项不同，桩掉免得依赖本机）
@@ -281,6 +287,12 @@ knob schedulers err;          expect_alert 'scheduler heartbeat unreadable' '读
 # 磁盘与备份
 knob df.use 91;               expect_alert 'disk full' '/ 已用 91%'
 knob bkdir.fail;              expect_alert 'backup dir unreadable' '读不出备份目录'
+# 备份目录在单独的分区上：看它的水位；和 / 是同一个分区时不重复报
+knob bkdf.mount /var/backups; knob bkdf.use 90; expect_alert 'backup partition full' '备份目录所在的 /var/backups 已用 90%'
+knob bkdf.use 90
+main_flow ''
+[ "$rc" -eq 0 ] || fail "backup dir on / at 90% (root itself at 10%) should not alert twice: $out"
+knobs
 # 50.5 小时：healthcheck 先取 date 再取 stat，两次跨秒时整 50 小时会被除成 49（10-21 CI 偶发），留半小时余量
 knob bk.age_s 181800;         expect_alert 'stale backup' '最新备份已经是 50 小时前的'
 knob bk.size 512;             expect_alert 'tiny backup' '最新备份只有 512 字节，疑似空文件'

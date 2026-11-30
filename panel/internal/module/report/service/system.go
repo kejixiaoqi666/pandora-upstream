@@ -20,7 +20,7 @@ import (
 // 备份判定。
 const (
 	backupStaleAfter = 48 * time.Hour // 正常每天一次，超过 48 小时没有新备份多半是定时器坏了
-	backupRecent     = 5
+	backupRecent     = 14             // 本地核心备份留 14 天，系统状态页列出全部，看大小的走势
 	probeTimeout     = 5 * time.Second
 )
 
@@ -35,6 +35,11 @@ const (
 	offsiteFailedMarker = ".offsite-failed"
 	// offsiteStaleAfter 是配了异地以后多久没有一次传成就算出了问题（每天备份一次，即连续三天）
 	offsiteStaleAfter = 72 * time.Hour
+	// spaceShortMarker：备份脚本按上一份估这一次的大小，备份目录空闲不到估值的 1.5 倍就不开始、touch 它
+	spaceShortMarker = ".space-short"
+	// 最新一份比上一份大三成以上算突然变大；涨的量还要过 sizeJumpMinBytes，刚装好的小库每天涨几十 KB 不报
+	sizeJumpPercent  = 30
+	sizeJumpMinBytes = 8 << 20
 )
 
 // SystemStatus 逐项探测数据库、Redis、节点、支付回调、邮件与 Telegram 投递、实时推送、备份。
@@ -364,11 +369,16 @@ func (s *Service) probeBackup(now time.Time) BackupStatus {
 		st.MissingSeal = &missingSeal
 	}
 
-	// 「最近一份」只看每天的备份（核心、全量与改名前的整库）；升级前备份另有用途，不算
-	var latest *BackupFile
+	// 顶层只有每天的核心备份（全量在 full/、升级前备份在 pre-upgrade/，都是 root 独占的子目录，面板不列）
+	var latest, previous *BackupFile
 	for i := range files {
-		if files[i].HasChecksum && files[i].HasSeal && !strings.HasPrefix(files[i].Name, "pre-upgrade-") {
+		if !files[i].HasChecksum || !files[i].HasSeal {
+			continue
+		}
+		if latest == nil {
 			latest = &files[i]
+		} else {
+			previous = &files[i]
 			break
 		}
 	}
@@ -379,6 +389,15 @@ func (s *Service) probeBackup(now time.Time) BackupStatus {
 		st.Stale = now.Sub(latest.ModTime) > backupStaleAfter
 	} else {
 		st.Stale = true
+	}
+	if latest != nil && previous != nil && previous.Size > 0 &&
+		latest.Size-previous.Size >= sizeJumpMinBytes && latest.Size*100 > previous.Size*(100+sizeJumpPercent) {
+		st.SizeJump = fmt.Sprintf("最新一份备份比上一份大了 %d%%（%s → %s）。看看是不是哪张表突然变大了（后台「设置 › 数据保留」列出各类占用）",
+			(latest.Size-previous.Size)*100/previous.Size, mb(previous.Size), mb(latest.Size))
+	}
+	if fi, err := os.Stat(filepath.Join(dir, spaceShortMarker)); err == nil && (latest == nil || fi.ModTime().After(latest.ModTime)) {
+		st.SpaceShort = "最近一次备份没有开始：备份目录的空闲空间不到预估大小的 1.5 倍（" +
+			fi.ModTime().UTC().Format("2006-01-02 15:04") + " UTC）。腾出空间后手动跑一次 backup-postgres.sh"
 	}
 
 	st.Recent = files[:min(backupRecent, len(files))]
@@ -431,6 +450,8 @@ func probeOffsite(st *BackupStatus, dir string, now time.Time) {
 	st.OffsiteProblem = fmt.Sprintf("异地备份停了：配了异地，但 %d 天没有上传（%s）。看备份定时器与 deploy.env 里的远端设置", days, okText)
 }
 
+func mb(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }
+
 // backupComponent 由备份目录探测结果派生 backup 组件。
 func backupComponent(backup BackupStatus) Component {
 	bk := Component{Key: "backup", State: StateUnknown, Metrics: map[string]any{}}
@@ -460,9 +481,15 @@ func backupComponent(backup BackupStatus) Component {
 	}
 	bk.State = StateOK
 	// 没配异地不算问题（异地是可选的）；配了却停了或连续几天没传成才算，另外单独进告警中心（system_alerts.go）
-	if backup.Stale || backup.OffsiteProblem != "" || missing > 0 || unsealed > 0 {
+	if backup.Stale || missing > 0 || unsealed > 0 {
 		bk.State = StateWarn
-		bk.Message = backup.OffsiteProblem
+	}
+	for _, p := range backup.Problems() {
+		if p.Message != "" {
+			bk.State = StateWarn
+			bk.Message = p.Message
+			break
+		}
 	}
 	return bk
 }

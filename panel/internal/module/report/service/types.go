@@ -333,13 +333,33 @@ type BackupStatus struct {
 	Stale           bool
 	MissingChecksum *int
 	MissingSeal     *int
-	Recent          []BackupFile // 最新的至多 5 份
+	Recent          []BackupFile // 最新的至多 backupRecent 份
 	// OffsiteConfigured 表示配了异地备份（WebDAV 配置文件在不在）；只在 Readable 时有意义。异地是可选的：没配是正常状态
 	OffsiteConfigured bool
 	// OffsiteLastOK 是最近一次异地上传成功的时间（备份脚本在备份目录里留的 .offsite-ok 的修改时间）；没有为 nil
 	OffsiteLastOK *time.Time
 	// OffsiteProblem 只在配了异地时有值：异地停了（几天没有上传）或连续几天没传成；空 = 没问题或没配
 	OffsiteProblem string
+	// SpaceShort：最近一次备份因空闲空间不足没有开始（备份脚本留的 .space-short 比最新一份还新）；空 = 没有
+	SpaceShort string
+	// SizeJump：最新一份比上一份突然大了三成以上；空 = 没有
+	SizeJump string
+}
+
+// BackupProblem 是备份里单独进告警中心的一项（归在「数据库备份」这一行里，各自去重、各自收口）。
+type BackupProblem struct {
+	Key     string // 告警的组件代号
+	Name    string
+	Message string // 空 = 没问题
+}
+
+// Problems 列出备份的三项单独告警，Message 为空的是没问题（告警中心据此收口）；只在 Readable 时有意义。
+func (b BackupStatus) Problems() []BackupProblem {
+	return []BackupProblem{
+		{"backup_offsite", "异地备份", b.OffsiteProblem},
+		{"backup_space", "备份空间", b.SpaceShort},
+		{"backup_size", "备份大小", b.SizeJump},
+	}
 }
 
 // ---------------------------------------------------------------------------

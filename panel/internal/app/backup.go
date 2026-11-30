@@ -27,7 +27,7 @@ var (
 func newBackupCmd(configPath *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "backup",
-		Short: "数据库备份的本地工具（dir、seal-local、verify-local-seal、webdav-upload、init-signing-key、verify-manifest）",
+		Short: "数据库备份的本地工具（dir、telemetry-tables、seal-local、verify-local-seal、webdav-upload、init-signing-key、verify-manifest）",
 	}
 
 	cmd.AddCommand(&cobra.Command{
@@ -40,6 +40,19 @@ func newBackupCmd(configPath *string) *cobra.Command {
 				return err
 			}
 			fmt.Fprintln(c.OutOrStdout(), dir)
+			return nil
+		},
+	})
+
+	// 每天的核心备份只带结构、不带数据的表：backup-postgres.sh 逐个给 pg_dump --exclude-table-data
+	cmd.AddCommand(&cobra.Command{
+		Use:   "telemetry-tables",
+		Short: "打印核心备份不带数据的表（每行一个）",
+		Args:  backupArgs(0, "pandora backup telemetry-tables"),
+		RunE: func(c *cobra.Command, _ []string) error {
+			for _, t := range dbbackup.TelemetryTables {
+				fmt.Fprintln(c.OutOrStdout(), t)
+			}
 			return nil
 		},
 	})
