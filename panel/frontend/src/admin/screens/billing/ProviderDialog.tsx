@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, Checkbox, Input, Modal, Select, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { providerWrittenSchema, useInvalidateBilling, type Provider } from './api'
+import { providerWrittenSchema, useInvalidateBilling, useTestProvider, type Provider } from './api'
 import css from './Billing.module.css'
 import {
   PROVIDER_ADAPTERS,
@@ -14,6 +14,8 @@ import {
   providerBody,
   providerFormFrom,
   providerProblems,
+  providerTestText,
+  secretLine,
   switchAdapter,
   setMethodsText,
   type ProviderForm,
@@ -35,9 +37,27 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
   const [form, setForm] = useState<ProviderForm>(() => (editing ? providerFormFrom(editing) : emptyProviderForm()))
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const testProvider = useTestProvider()
+  const [testing, setTesting] = useState(false)
+  const [tested, setTested] = useState<ReturnType<typeof providerTestText> | null>(null)
   const set = <K extends keyof ProviderForm>(key: K, value: ProviderForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
     setErrors({})
+    setTested(null)
+  }
+
+  // 用表单里的值（含没保存的）测一次连通；只在编辑已有渠道时有，新建要先保存
+  const test = async () => {
+    if (!editing) return
+    setTesting(true)
+    setTested(null)
+    try {
+      setTested(providerTestText(await testProvider(editing.code, providerBody(form, 'edit'))))
+    } catch (e) {
+      fail(e, { fields: setErrors })
+    } finally {
+      setTesting(false)
+    }
   }
 
   const submit = async () => {
@@ -86,6 +106,11 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
       subtitle={editing ? '商户号与密钥按现值显示，改完保存即生效' : '保存后默认不收新单，确认无误再打开'}
       actions={
         <>
+          {editing && (
+            <Button size="dialog" variant="ghost" busy={testing} disabled={busy} onClick={() => void test()}>
+              测试连通
+            </Button>
+          )}
           <Button size="dialog" onClick={onClose} disabled={busy}>
             取消
           </Button>
@@ -183,7 +208,7 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
             type="password"
             autoComplete="new-password"
             placeholder={editing?.has_credentials ? '留空表示不改' : undefined}
-            hint={editing?.has_credentials ? '已配置，不回显；留空表示不改' : undefined}
+            hint={secretLine(editing?.key_info ?? null)}
             value={form.key}
             onChange={(e) => set('key', e.target.value)}
             error={errors.key}
@@ -196,7 +221,7 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
             type="password"
             autoComplete="new-password"
             placeholder={editing?.has_webhook_secret ? '留空表示不改' : undefined}
-            hint={editing?.has_webhook_secret ? '已配置，不回显；留空表示不改' : undefined}
+            hint={secretLine(editing?.webhook_secret_info ?? null)}
             value={form.webhook_secret}
             onChange={(e) => set('webhook_secret', e.target.value)}
             error={errors.webhook_secret}
@@ -222,7 +247,13 @@ function ProviderFormModal({ editing, onClose }: { editing: Provider | null; onC
           onChange={(e) => set('allow_private_host', e.target.checked)}
         />
         {errors.allow_private_host && <span className={`${css.small} ${css.tone_danger}`}>{errors.allow_private_host}</span>}
+        {tested && (
+          <p role="status" className={`${css.small} ${tested.tone === 'ok' ? css.tone_ok : css.tone_danger}`}>
+            {tested.text}
+          </p>
+        )}
         <p className={css.small}>
+          {editing ? '「测试连通」用表单里现在的值（含没保存的）向渠道发一个只读请求，不会保存。' : ''}
           保存前会按渠道规则试连一次地址（须为 https 公网地址）。凭据加密保存、不回显。改动在用户端结账页最多 5 分钟后生效（各网关的渠道缓存）。
           {editing ? '' : '新建的渠道先处于「暂停收新单」，核对无误后在卡片上打开。'}
         </p>

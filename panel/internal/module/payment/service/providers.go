@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aegispanel/aegis/internal/module/payment/model"
 	"github.com/aegispanel/aegis/internal/module/payment/provider"
@@ -20,10 +21,16 @@ import (
 )
 
 // credentials 是渠道凭据明文（封存前 JSON 编码）。
+// *ChangedAt / *ChangedBy 记密钥与 Webhook 密钥最近一次由谁、何时改的（后台显示用），和密钥一起封存；
+// 这几项加上之前写入的凭据没有它们，读出为 nil。
 type credentials struct {
-	MerchantID    string `json:"merchant_id,omitempty"`
-	Key           string `json:"key,omitempty"`
-	WebhookSecret string `json:"webhook_secret,omitempty"`
+	MerchantID             string     `json:"merchant_id,omitempty"`
+	Key                    string     `json:"key,omitempty"`
+	WebhookSecret          string     `json:"webhook_secret,omitempty"`
+	KeyChangedAt           *time.Time `json:"key_changed_at,omitempty"`
+	KeyChangedBy           *uuid.UUID `json:"key_changed_by,omitempty"`
+	WebhookSecretChangedAt *time.Time `json:"webhook_secret_changed_at,omitempty"`
+	WebhookSecretChangedBy *uuid.UUID `json:"webhook_secret_changed_by,omitempty"`
 }
 
 // providerRecord 是读出并解封后的一条渠道。

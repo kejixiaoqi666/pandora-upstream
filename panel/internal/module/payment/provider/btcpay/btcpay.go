@@ -159,7 +159,11 @@ func (p *Provider) do(ctx context.Context, method, path string, body any, out an
 
 	shortPath := shortPathLabel(path)
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("btcpay: %s %s 返回 HTTP %d", method, shortPath, resp.StatusCode)
+		body, _ := safehttp.ReadBody(resp.Body)
+		return &provider.HTTPError{
+			Text:   fmt.Sprintf("btcpay: %s %s 返回 HTTP %d", method, shortPath, resp.StatusCode),
+			Status: resp.StatusCode, Message: provider.GatewayMessage(body),
+		}
 	}
 
 	data, err := safehttp.ReadBody(resp.Body)
@@ -172,6 +176,12 @@ func (p *Provider) do(ctx context.Context, method, path string, body any, out an
 		}
 	}
 	return nil
+}
+
+// Ping 用当前 Store ID 与 API Key 列一张发票（与查单同一个接口、同一项权限），能列出来就算连通。
+func (p *Provider) Ping(ctx context.Context) (string, error) {
+	var list []invoice
+	return "", p.do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/stores/%s/invoices?take=1", url.PathEscape(p.cfg.StoreID)), nil, &list)
 }
 
 func shortPathLabel(path string) string {

@@ -3,7 +3,7 @@ import { periodLabel } from '../plans/model'
 import type { PlanRow } from '../plans/schemas'
 import { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat, parseYuan, REASON_MIN, type Tone } from '../users/model'
 import type { PlacementChoice } from './placement'
-import type { Adjustment, LateCase, LateKind, LateStatus, ManualCreated, OrderQueried, OrderDetail, OrderRow, OrderStatus, PaymentHistory, Placement, Provider, PurchaseLimits } from './schemas'
+import type { Adjustment, LateCase, LateKind, LateStatus, ManualCreated, OrderQueried, OrderDetail, OrderRow, OrderStatus, PaymentHistory, Placement, Provider, ProviderTest, PurchaseLimits, SecretInfo } from './schemas'
 
 export { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat }
 
@@ -610,6 +610,22 @@ export function providerTags(p: Provider): Array<{ label: string; tone: Tone }> 
   if (!p.has_credentials) tags.push({ label: '未配置凭据', tone: 'warn' })
   if ((p.adapter === 'btcpay' || p.adapter === 'coinbase') && !p.has_webhook_secret) tags.push({ label: '未配置 Webhook 密钥', tone: 'warn' })
   return tags
+}
+
+/** 密钥输入框下的说明：「已设置 · 末 4 位 1234 · 11-30 08:00 由 a@example.com 修改」；没设返回 undefined */
+export function secretLine(info: SecretInfo | null): string | undefined {
+  if (!info) return undefined
+  const parts = ['已设置']
+  if (info.last4) parts.push(`末 4 位 ${info.last4}`)
+  if (info.updated_at) parts.push(`${formatDateTime(info.updated_at)}${info.updated_by ? ` 由 ${info.updated_by}` : ''} 修改`)
+  return `${parts.join(' · ')}；留空表示不改`
+}
+
+/** 测试连通的结果一句话：通了写耗时，没通写原因，渠道原话放在后面 */
+export function providerTestText(r: ProviderTest): { text: string; tone: Tone } {
+  const said = r.gateway_message ? `；渠道返回「${r.gateway_message}」` : ''
+  if (r.ok) return { text: `连通，耗时 ${r.latency_ms} ms${said}`, tone: 'ok' }
+  return { text: `没连通：${r.reason || '原因未知'}（${r.latency_ms} ms）${said}`, tone: 'danger' }
 }
 
 export function providerNote(p: Provider, now: Date): { text: string; tone: Tone } {

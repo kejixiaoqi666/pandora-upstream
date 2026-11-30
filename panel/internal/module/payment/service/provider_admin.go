@@ -109,6 +109,9 @@ func (s *Service) ListProviders(ctx context.Context) ([]ProviderView, error) {
 		}
 		out = append(out, v)
 	}
+	if err := s.fillSecretEditors(ctx, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -138,14 +141,17 @@ func (s *Service) buildProviderView(
 			callbackURL = notifyURL(m.NotifyDomain, m.Code)
 		}
 	}
-	// 凭据只在这里解封一次，往外只带商户号与「有没有 Webhook 密钥」；密钥明文不进 ProviderView。
+	// 凭据只在这里解封一次，往外只带商户号、两项密钥的末 4 位与修改记录；密钥明文不进 ProviderView。
 	// 解不开（密钥轮换后遗留等）时当没有，不让整个列表读失败
 	var merchantID string
 	var hasWebhookSecret bool
+	var keyInfo, hookInfo *SecretInfo
 	if m.Adapter != AdapterOffline {
 		if c, err := s.openCredentials(m.ID, m.CredentialsSealed); err == nil {
 			merchantID = c.MerchantID
 			hasWebhookSecret = c.WebhookSecret != ""
+			keyInfo = secretInfo(c.Key, c.KeyChangedAt, c.KeyChangedBy)
+			hookInfo = secretInfo(c.WebhookSecret, c.WebhookSecretChangedAt, c.WebhookSecretChangedBy)
 		}
 	}
 	return ProviderView{
@@ -166,6 +172,8 @@ func (s *Service) buildProviderView(
 		FeeFixed:         m.FeeFixed,
 		FeePercent:       m.FeePercent,
 		HasWebhookSecret: hasWebhookSecret,
+		Key:              keyInfo,
+		WebhookSecret:    hookInfo,
 		MerchantID:       merchantID,
 		NotifyURL:        callbackURL,
 		NotifyDomain:     m.NotifyDomain,
@@ -205,6 +213,7 @@ func (s *Service) CreateProvider(ctx context.Context, in CreateProviderInput) (P
 	if err := trialBuildAdapter(s, recordFromNormalized(code, adapter, norm, creds, true, false, norm.minAmount, norm.feeFixed, norm.feePercent)); err != nil {
 		return ProviderWriteResult{}, err
 	}
+	stampChanged(ctx, &creds, credentials{}, s.now())
 	var out ProviderWriteResult
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		id := uuid.Must(uuid.NewV7())
@@ -294,22 +303,7 @@ func (s *Service) UpdateProvider(ctx context.Context, code string, in ProviderSe
 		if norm.webhookSecret != "" {
 			creds.WebhookSecret = norm.webhookSecret
 		}
-		missing := map[string]string{}
-		// 改了站点地址必须重填密钥（同 settings 改 SMTP 服务器须重填口令）：查单时密钥以明文出现在发往该地址的 URL 里，
-		// 不能让只改地址的人把现有密钥带去别的站点
-		if norm.baseURL != before.BaseURL && norm.key == "" {
-			missing["key"] = "改了站点地址，需要重新填写密钥"
-		}
-		if creds.MerchantID == "" && m.Adapter != AdapterCoinbase {
-			missing["merchant_id"] = "该渠道还没有商户号，需填写"
-		}
-		if creds.Key == "" {
-			missing["key"] = "该渠道还没有密钥，需填写"
-		}
-		if (m.Adapter == AdapterBTCPay || m.Adapter == AdapterCoinbase) && creds.WebhookSecret == "" {
-			missing["webhook_secret"] = "该渠道还没有 Webhook 密钥，需填写"
-		}
-		if len(missing) > 0 {
+		if missing := missingCredentials(m.Adapter, before.BaseURL, norm, creds); len(missing) > 0 {
 			return errs.Invalid(missing)
 		}
 		minAmt := before.MinAmount
@@ -344,6 +338,7 @@ func (s *Service) UpdateProvider(ctx context.Context, code string, in ProviderSe
 			"fee_percent":        feePercent,
 		}
 		if credsChanged {
+			stampChanged(ctx, &creds, before.Creds, s.now())
 			sealed, err := s.sealCredentials(m.ID, creds)
 			if err != nil {
 				return errs.Wrap(errs.Internal, err)

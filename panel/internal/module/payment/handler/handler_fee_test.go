@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aegispanel/aegis/internal/module/payment/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
@@ -235,5 +236,27 @@ func TestPaymentSettingsRoutes(t *testing.T) {
 		"/v1/payment-settings", `{"notify_base_url":"https://ok.example.test","unknown":1}`)
 	if w4.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field status %d", w4.Code)
+	}
+}
+
+// 测试连通：{} 用已保存的值（service 收到 nil）；带 settings 时按 PUT 的形状转给 service；连不上也回 200。
+func TestTestProviderRoute(t *testing.T) {
+	p := &authn.Principal{UserID: uuid.New(), SessionID: "s", Audience: authn.AudienceAdmin}
+	f := &fakeSvc{testRes: service.ProviderTestResult{OK: false, Latency: 1500 * time.Millisecond, GatewayMessage: "KEY校验失败", Reason: "商户查询未通过"}}
+	w := doJSON(newAdminEngine(f, p, nil), http.MethodPost, "/v1/payment-providers/ep1/test", `{}`)
+	if w.Code != http.StatusOK || f.testCode != "ep1" || f.testIn != nil {
+		t.Fatalf("status %d code=%q in=%v %s", w.Code, f.testCode, f.testIn, w.Body)
+	}
+	if got := w.Body.String(); got != `{"ok":false,"latency_ms":1500,"gateway_message":"KEY校验失败","reason":"商户查询未通过"}` {
+		t.Fatalf("响应 %s", got)
+	}
+	w = doJSON(newAdminEngine(f, p, nil), http.MethodPost, "/v1/payment-providers/ep1/test",
+		`{"settings":{"display_name":"E","base_url":"https://pay.example.com","key":"new-key","fee_fixed":5}}`)
+	if w.Code != http.StatusOK || f.testIn == nil || f.testIn.Key != "new-key" || f.testIn.FeeFixed == nil {
+		t.Fatalf("未保存的值没转给 service: %d %+v", w.Code, f.testIn)
+	}
+	w = doJSON(newAdminEngine(f, p, nil), http.MethodPost, "/v1/payment-providers/ep1/test", `{"key":"x"}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("顶层多余字段应 400: %d", w.Code)
 	}
 }

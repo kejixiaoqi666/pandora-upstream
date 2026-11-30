@@ -65,6 +65,32 @@ func (h *Handler) createProvider(c *gin.Context) {
 	httpx.Created(c, providerWriteFrom(res))
 }
 
+// testProvider 测试渠道连通：请求体 {} 用已保存的配置，{"settings": {...}} 用表单里还没保存的值（形状同 PUT）。
+func (h *Handler) testProvider(c *gin.Context) {
+	var req testProviderRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var in *service.ProviderSettings
+	if req.Settings != nil {
+		s, err := req.Settings.settings()
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		in = &s
+	}
+	res, err := h.svc.TestProvider(c.Request.Context(), c.Param("code"), in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, testProviderResponse{
+		OK: res.OK, LatencyMS: res.Latency.Milliseconds(), GatewayMessage: res.GatewayMessage, Reason: res.Reason,
+	})
+}
+
 // updateProvider 编辑支付渠道配置。
 func (h *Handler) updateProvider(c *gin.Context) {
 	var req providerSettingsRequest

@@ -224,6 +224,40 @@ type queryResponse struct {
 	Status     json.Number `json:"status"`
 }
 
+// Ping 用商户号与密钥调易支付的商户查询（act=query），code 为 1 算连通。
+// 响应里有商户资料，只取 msg 作原话，别的不往外带。
+func (p *Provider) Ping(ctx context.Context) (string, error) {
+	q := url.Values{}
+	q.Set("act", "query")
+	q.Set("pid", p.cfg.MerchantID)
+	q.Set("key", p.cfg.Key)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.cfg.BaseURL+p.cfg.APIPath+"?"+q.Encode(), nil)
+	if err != nil {
+		return "", fmt.Errorf("epay: 构造查询请求失败: %w", plog.StripURL(err))
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("epay: 查询请求失败: %w", plog.StripURL(err))
+	}
+	defer resp.Body.Close()
+	body, _ := safehttp.ReadBody(resp.Body)
+	msg := provider.GatewayMessage(body)
+	if resp.StatusCode != http.StatusOK {
+		return msg, &provider.HTTPError{Text: fmt.Sprintf("epay: 商户查询返回 HTTP %d", resp.StatusCode), Status: resp.StatusCode, Message: msg}
+	}
+	var r struct {
+		Code json.Number `json:"code"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return msg, errors.New("epay: 商户查询响应不是合法 JSON")
+	}
+	if r.Code.String() != "1" {
+		return msg, fmt.Errorf("epay: 商户查询未通过（code=%s）", r.Code.String())
+	}
+	return msg, nil
+}
+
 // QueryPayment 按商户单号向渠道查单。
 func (p *Provider) QueryPayment(ctx context.Context, outTradeNo string) (provider.QueryResult, error) {
 	q := url.Values{}

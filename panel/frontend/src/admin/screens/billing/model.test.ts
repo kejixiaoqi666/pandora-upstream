@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../../core/api'
 import { classifyFailure } from '../../actions'
 import type { PlanRow, PriceRow } from '../plans/schemas'
+import { formatDateTime } from '../../../core/format'
 import {
+  providerTestText,
+  secretLine,
   moveCode,
   LATE_KIND_LABELS,
   isOrderKindFilter,
@@ -420,6 +423,8 @@ describe('late payments, providers and adjustments', () => {
     fee_fixed: 0,
     fee_percent: '0.00',
     has_webhook_secret: false,
+    key_info: null,
+    webhook_secret_info: null,
     merchant_id: '1001',
     notify_url: 'https://pay.example.test/v1/webhooks/payments/epay',
     today: 0,
@@ -798,4 +803,21 @@ describe('moveCode', () => {
     expect(moveCode(rows, 'c', 1)).toBeNull()
     expect(moveCode(rows, 'x', 1)).toBeNull()
   })
+
+  it('密钥说明：末 4 位与修改人；短密钥不写末位；旧密钥没有修改记录', () => {
+    expect(secretLine(null)).toBeUndefined()
+    expect(secretLine({ last4: 'wxyz', updated_at: '2026-11-30T08:00:00Z', updated_by: 'ops@example.com' })).toBe(
+      `已设置 · 末 4 位 wxyz · ${formatDateTime('2026-11-30T08:00:00Z')} 由 ops@example.com 修改；留空表示不改`,
+    )
+    expect(secretLine({ last4: '', updated_at: null, updated_by: null })).toBe('已设置；留空表示不改')
+  })
+
+  it('测试连通的结果：通了写耗时，没通写原因，渠道原话放后面', () => {
+    expect(providerTestText({ ok: true, latency_ms: 120, gateway_message: '', reason: '' })).toEqual({ text: '连通，耗时 120 ms', tone: 'ok' })
+    expect(providerTestText({ ok: false, latency_ms: 80, gateway_message: 'KEY校验失败', reason: '商户查询未通过（code=-3）' })).toEqual({
+      text: '没连通：商户查询未通过（code=-3）（80 ms）；渠道返回「KEY校验失败」',
+      tone: 'danger',
+    })
+  })
+
 })

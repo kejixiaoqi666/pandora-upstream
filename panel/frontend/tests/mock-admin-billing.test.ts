@@ -14,6 +14,7 @@ import {
   ordersSchema,
   paymentHistorySchema,
   providersSchema,
+  providerTestSchema,
   paymentSettingsSchema,
   providerWrittenSchema,
 } from '../src/admin/screens/billing/schemas'
@@ -442,6 +443,30 @@ describe('mock api · admin billing', () => {
     expect(epay).toMatchObject({ enabled: true, accepting_new: false })
   })
 
+  it('密钥给末 4 位与修改记录；测试连通用已保存或没保存的值（同 Go TestProvider）', async () => {
+    const before = providersSchema.parse(await json(await get(admin, 'payment-providers'))).providers
+    const ep = before.find((p) => p.code === 'epay')!
+    expect(ep.key_info).toMatchObject({ last4: 'epay', updated_by: 'admin@example.test' })
+    expect(before.find((p) => p.code === 'epay_backup')!.key_info).toBeNull()
+    // 种子里 BTCPay 的两项早于修改记录：有末位、没有修改人
+    expect(before.find((p) => p.code === 'btcpay')!.key_info).toMatchObject({ updated_at: null, updated_by: null })
+    expect(before.find((p) => p.code === 'offline')!.key_info).toBeNull()
+
+    expect(providerTestSchema.parse(await json(await post(admin, 'payment-providers/epay/test', {})))).toMatchObject({ ok: true })
+    const settings = { display_name: '聚合收银台', base_url: 'https://pay.example.com', submit_path: '/submit.php', api_path: '/api.php', methods: ['alipay'], default_method: 'alipay', allow_private_host: false }
+    const wrong = providerTestSchema.parse(await json(await post(admin, 'payment-providers/epay/test', { settings: { ...settings, key: 'wrong-key' } })))
+    expect(wrong).toMatchObject({ ok: false, gateway_message: 'KEY校验失败' })
+    expect(await json(await post(admin, 'payment-providers/epay/test', { settings: { ...settings, base_url: 'https://pay9.example.com' } }))).toMatchObject({
+      error: { code: 'validation_failed', fields: { key: '改了站点地址，需要重新填写密钥' } },
+    })
+    expect((await post(admin, 'payment-providers/epay/test', { key: 'x' })).status).toBe(400)
+    expect((await post(admin, 'payment-providers/epay_backup/test', {})).status).toBe(422)
+    expect((await post(admin, 'payment-providers/offline/test', {})).status).toBe(409)
+    // 测试不保存：之后列表里的末 4 位不变
+    const after = providersSchema.parse(await json(await get(admin, 'payment-providers'))).providers.find((p) => p.code === 'epay')!
+    expect(after.key_info).toEqual(ep.key_info)
+  })
+
   it('creates and edits an epay provider; secrets are write-only', async () => {
     const settings = { display_name: '易支付 · 新', base_url: 'https://pay3.example.com', submit_path: '', api_path: '', methods: ['wxpay', 'alipay'], default_method: '', allow_private_host: false }
     expect(await json(await post(admin, 'payment-providers', { code: 'offline', adapter: 'paypal', ...settings, methods: ['paypal'], merchant_id: '', key: '' }, 'prov-0'))).toMatchObject({
@@ -464,6 +489,7 @@ describe('mock api · admin billing', () => {
     expect(raw).not.toContain('secret-2001')
     expect(epay3).not.toHaveProperty('key')
     expect(epay3).not.toHaveProperty('webhook_secret')
+    expect(epay3.key_info).toMatchObject({ last4: '2001', updated_by: MOCK_ACCOUNTS.admin.email })
 
     // 编辑：不收 code / adapter；凭据留空 = 不改
     expect((await put(admin, 'payment-providers/epay3', { code: 'other', ...settings, merchant_id: '', key: '' }, 'prov-3')).status).toBe(400)

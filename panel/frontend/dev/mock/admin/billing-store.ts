@@ -86,6 +86,22 @@ export const providerSecrets = new Map<string, { merchant_id: string; key: strin
   [providers[0]!.id, { merchant_id: '1001', key: 'mock-key-epay' }],
   [providers[2]!.id, { merchant_id: 'STORE1', key: 'mock-api-key', webhook_secret: 'mock-hook' }],
 ])
+/** 密钥与 Webhook 密钥最近一次由谁、何时改（Go 与凭据一起封存的 *_changed_at / *_changed_by）；种子里 BTCPay 的两项早于这项记录，没有 */
+export const providerSecretMeta = new Map<string, Partial<Record<'key' | 'webhook_secret', { at: string; by: string }>>>([
+  [providers[0]!.id, { key: { at: iso(3 * DAY), by: 'admin@example.test' } }],
+])
+/** 记一次密钥修改：只记真改了的那项 */
+export function stampSecrets(id: string, before: { key?: string; webhook_secret?: string }, after: { key?: string; webhook_secret?: string }, by: string) {
+  const meta = providerSecretMeta.get(id) ?? {}
+  const at = new Date().toISOString()
+  if (after.key !== before.key) meta.key = { at, by }
+  if (after.webhook_secret !== before.webhook_secret) meta.webhook_secret = { at, by }
+  providerSecretMeta.set(id, meta)
+}
+/** 同 Go crypto.SecretTail：不足 8 个字符不回末位 */
+const secretTail = (s: string) => ([...s].length < 8 ? '' : [...s].slice(-4).join(''))
+const secretInfo = (plain: string | undefined, meta: { at: string; by: string } | undefined) =>
+  plain ? { last4: secretTail(plain), updated_at: meta?.at ?? null, updated_by: meta?.by ?? null } : null
 const providerName = (code: string) => providers.find((p) => p.code === code)?.display_name ?? code
 
 // ===========================================================================
@@ -609,6 +625,8 @@ export function providerView(p: Provider) {
     ...p,
     fee_percent,
     has_webhook_secret,
+    key_info: p.adapter === 'offline' ? null : secretInfo(sec?.key, providerSecretMeta.get(p.id)?.key),
+    webhook_secret_info: has_webhook_secret ? secretInfo(sec?.webhook_secret, providerSecretMeta.get(p.id)?.webhook_secret) : null,
     merchant_id: sec?.merchant_id ?? '',
     notify_url: notifyUrlForProvider(p.code),
     today: todayTotal,

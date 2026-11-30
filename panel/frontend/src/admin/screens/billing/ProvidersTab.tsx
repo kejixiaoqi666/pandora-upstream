@@ -4,9 +4,9 @@ import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, Empty, QueryView, Switch, Table, Tag, Toolbar, useToast, type TableColumn } from '../../../ui'
 import { EmptyArt, PageActions } from '../../kit'
 import { useFailure } from '../../actions'
-import { toggledSchema, useInvalidateBilling, useProviders, type Provider } from './api'
+import { toggledSchema, useInvalidateBilling, useProviders, useTestProvider, type Provider } from './api'
 import css from './Billing.module.css'
-import { effectiveMethods, isEditableProvider, isOffline, methodLabel, providerKind, providerMode, providerNote, providerStats, providerTags, rateLabel, todayLabel, moveCode, toggleBody, type ProviderMode } from './model'
+import { effectiveMethods, isEditableProvider, isOffline, methodLabel, providerKind, providerMode, providerNote, providerStats, providerTags, providerTestText, rateLabel, todayLabel, moveCode, toggleBody, type ProviderMode } from './model'
 import { CallbackBaseCard } from './CallbackBaseCard'
 import { ProviderDialog } from './ProviderDialog'
 
@@ -18,6 +18,7 @@ interface Pending {
 export function ProvidersTab({ now }: { now: Date }) {
   const providers = useProviders()
   const move = useMoveProvider()
+  const test = useTestRow()
   const [pending, setPending] = useState<Pending | null>(null)
   // null = 关；'new' = 新建；Provider = 编辑这一条
   const [form, setForm] = useState<Provider | 'new' | null>(null)
@@ -54,6 +55,7 @@ export function ProvidersTab({ now }: { now: Date }) {
             onToggle={(target, p) => setPending({ p, target })}
             onEdit={setForm}
             onMove={(p, dir) => void move(rows, p, dir)}
+            onTest={(p) => void test(p)}
           />
         )}
       </QueryView>
@@ -71,12 +73,14 @@ function ProviderTable({
   onToggle,
   onEdit,
   onMove,
+  onTest,
 }: {
   rows: Provider[]
   now: Date
   onToggle: (target: ProviderMode, p: Provider) => void
   onEdit: (p: Provider) => void
   onMove: (p: Provider, dir: -1 | 1) => void
+  onTest: (p: Provider) => void
 }) {
   const columns: TableColumn<Provider>[] = [
     {
@@ -144,6 +148,11 @@ function ProviderTable({
             <button type="button" className={css.textAction} aria-label={`${p.display_name} 下移`} disabled={rows[rows.length - 1]?.id === p.id} onClick={() => onMove(p, 1)}>
               下移
             </button>
+            {isEditableProvider(p) && p.has_credentials && (
+              <button type="button" className={css.textAction} onClick={() => onTest(p)}>
+                测试连通
+              </button>
+            )}
             <Switch aria-label={`${p.display_name} 收新单`} checked={mode === 'on'} onChange={(e) => onToggle(e.target.checked ? 'on' : 'paused', p)} />
             {isEditableProvider(p) && (
               <Button variant="link" size="xs" onClick={() => onEdit(p)}>
@@ -162,6 +171,21 @@ function ProviderTable({
   ]
   // 整行点击打开编辑；系统内置的 offline 渠道只读，不响应
   return <Table label="支付渠道列表" columns={columns} rows={rows} rowKey={(p) => p.id} boxed onRowClick={(p) => isEditableProvider(p) && onEdit(p)} />
+}
+
+/** 行上「测试连通」：用已保存的配置测一次，结果用提示条说 */
+function useTestRow() {
+  const test = useTestProvider()
+  const toast = useToast()
+  const fail = useFailure()
+  return async (p: Provider) => {
+    try {
+      const r = providerTestText(await test(p.code))
+      toast(`${p.display_name}：${r.text}`, r.tone === 'ok' ? 'ok' : 'danger')
+    } catch (e) {
+      fail(e)
+    }
+  }
 }
 
 /** 上移 / 下移一位：POST v1/payment-providers/order，按新顺序传全部渠道代码；顺序同时决定用户端结账页的先后 */

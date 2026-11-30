@@ -22,6 +22,7 @@ import {
   providers,
   providerSecrets,
   providerView,
+  stampSecrets,
   paymentSettings,
   PUBLIC_BASE_URL,
   effectiveNotifyBase,
@@ -744,6 +745,7 @@ export const billing: MockModule = {
           fee_percent: parsed.ok.fee_percent,
         }
         providers.push(p)
+        stampSecrets(p.id, {}, { key: parsed.ok.key, webhook_secret: parsed.ok.webhook_secret || undefined }, ctx.user.email)
         providerSecrets.set(p.id, {
           merchant_id: parsed.ok.merchant_id,
           key: parsed.ok.key,
@@ -789,9 +791,51 @@ export const billing: MockModule = {
           fee_fixed,
           fee_percent,
         })
+        if (changed) stampSecrets(p.id, current, next, ctx.user.email)
         providerSecrets.set(p.id, next)
         return { status: 200, body: { id: p.id, code: p.code, credentials_changed: changed } }
       })
+    },
+
+    // 测试连通（Go TestProvider）：{} 用已保存的值，{ settings } 按 PUT 的形状用没保存的值；凭据检查与 PUT 同一套。
+    // 假后端不联网：密钥里带 wrong 的当作被网关拒绝（易支付回 KEY校验失败，其余回 HTTP 401），其余都算通
+    'POST /v1/payment-providers/:code/test': async (ctx) => {
+      const body = await ctx.body()
+      if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
+      const bad = unknownField(body, ['settings'])
+      if (bad) return ctx.send(bad.status, bad.body)
+      const p = providers.find((x) => x.code === ctx.params.code)
+      if (!p) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      if (!ONLINE_ADAPTERS.includes(p.adapter as (typeof ONLINE_ADAPTERS)[number])) return ctx.fail(409, 'conflict', '这个渠道没有可测试的接口')
+      const saved = providerSecrets.get(p.id) ?? { merchant_id: '', key: '' }
+      let creds: { merchant_id: string; key: string; webhook_secret?: string } = saved
+      let newKey = ''
+      let baseURL = p.base_url
+      if (body.settings !== undefined) {
+        const s = body.settings
+        if (typeof s !== 'object' || s === null || Array.isArray(s)) return ctx.send(BAD_JSON.status, BAD_JSON.body)
+        const badInner = unknownField(s as Json, PROVIDER_SETTINGS)
+        if (badInner) return ctx.send(badInner.status, badInner.body)
+        const parsed = providerSettings(s as Json, p.adapter)
+        if ('bad' in parsed) return ctx.send(parsed.bad.status, parsed.bad.body)
+        if ('fields' in parsed) return ctx.send(invalid(parsed.fields).status, invalid(parsed.fields).body)
+        newKey = parsed.ok.key
+        baseURL = parsed.ok.config.base_url
+        creds = {
+          merchant_id: parsed.ok.merchant_id || saved.merchant_id,
+          key: parsed.ok.key || saved.key,
+          webhook_secret: parsed.ok.webhook_secret || saved.webhook_secret,
+        }
+      }
+      const missing: Record<string, string> = {}
+      if (baseURL !== p.base_url && !newKey) missing.key = '改了站点地址，需要重新填写密钥'
+      if (!creds.merchant_id && p.adapter !== 'coinbase') missing.merchant_id = '该渠道还没有商户号，需填写'
+      if (!creds.key) missing.key = '该渠道还没有密钥，需填写'
+      if ((p.adapter === 'btcpay' || p.adapter === 'coinbase') && !creds.webhook_secret) missing.webhook_secret = '该渠道还没有 Webhook 密钥，需填写'
+      if (Object.keys(missing).length) return ctx.send(invalid(missing).status, invalid(missing).body)
+      if (!creds.key.includes('wrong')) return ctx.send(200, { ok: true, latency_ms: 140, gateway_message: '', reason: '' })
+      if (p.adapter === 'epay') return ctx.send(200, { ok: false, latency_ms: 90, gateway_message: 'KEY校验失败', reason: '商户查询未通过（code=-3）' })
+      ctx.send(200, { ok: false, latency_ms: 210, gateway_message: 'Authentication is required for accessing this endpoint', reason: 'GET /invoices 返回 HTTP 401' })
     },
 
     // ---- 收入调整（报表口径，只追加）---------------------------------------------

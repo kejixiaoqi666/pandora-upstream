@@ -49,6 +49,14 @@ type fakeSvc struct {
 	refundReason  string
 	applyRes      uuid.UUID
 	applyErr      error
+	testCode      string
+	testIn        *service.ProviderSettings
+	testRes       service.ProviderTestResult
+}
+
+func (f *fakeSvc) TestProvider(_ context.Context, code string, in *service.ProviderSettings) (service.ProviderTestResult, error) {
+	f.testCode, f.testIn = code, in
+	return f.testRes, nil
 }
 
 func (f *fakeSvc) PaymentMethods(_ context.Context, amount *decimal.Decimal) ([]service.PaymentMethod, error) {
@@ -288,12 +296,14 @@ func TestListProvidersShape(t *testing.T) {
 	}
 }
 
-// 渠道读接口的字段是白名单：只有 has_credentials、has_webhook_secret 两个标记，没有 key、webhook_secret 这类明文字段。
-// 往 providerResponse 加字段要改这张表，加的若是凭据就该在这里被拦下。
+// 渠道读接口的字段是白名单：只有 has_credentials、has_webhook_secret 两个标记与两项密钥的末 4 位和修改记录，
+// 没有 key、webhook_secret 这类明文字段。往 providerResponse 加字段要改这张表，加的若是凭据就该在这里被拦下。
 func TestListProvidersResponseHasNoSecretFields(t *testing.T) {
+	at := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
 	f := &fakeSvc{providers: []service.ProviderView{{
 		ID: uuid.MustParse("22222222-2222-4222-8222-222222222223"), Code: "ep", Adapter: "epay", DisplayName: "E",
 		HasCredentials: true, HasWebhookSecret: true, MerchantID: "1001",
+		Key: &service.SecretInfo{Last4: "wxyz", UpdatedAt: &at, UpdatedByEmail: "ops@example.com"},
 	}}}
 	p := &authn.Principal{UserID: uuid.New(), SessionID: "s", Audience: authn.AudienceAdmin}
 	w := doJSON(newAdminEngine(f, p, nil), http.MethodGet, "/v1/payment-providers", "")
@@ -312,8 +322,20 @@ func TestListProvidersResponseHasNoSecretFields(t *testing.T) {
 		"base_url": true, "submit_path": true, "api_path": true, "methods": true, "default_method": true,
 		"allow_private_host": true, "min_amount": true, "fee_fixed": true, "fee_percent": true,
 		"notify_url": true, "notify_domain": true, "today": true, "success_rate_24h": true, "last_callback_at": true,
+		"key_info": true, "webhook_secret_info": true,
 	}
 	got := res.Providers[0]
+	var keyInfo map[string]json.RawMessage
+	if err := json.Unmarshal(got["key_info"], &keyInfo); err != nil {
+		t.Fatalf("key_info %s: %v", got["key_info"], err)
+	}
+	if len(keyInfo) != 3 || string(keyInfo["last4"]) != `"wxyz"` || string(keyInfo["updated_by"]) != `"ops@example.com"` ||
+		string(keyInfo["updated_at"]) != `"2026-11-30T08:00:00Z"` {
+		t.Errorf("key_info 只应有 last4、updated_at、updated_by: %s", got["key_info"])
+	}
+	if string(got["webhook_secret_info"]) != "null" {
+		t.Errorf("没设的 Webhook 密钥应为 null: %s", got["webhook_secret_info"])
+	}
 	for k := range got {
 		if !allowed[k] {
 			t.Errorf("渠道响应多了字段 %q：凭据只写不读，不能加明文字段", k)

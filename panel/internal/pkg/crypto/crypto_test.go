@@ -105,3 +105,17 @@ func TestSealRandomized(t *testing.T) {
 		t.Fatal("two seals of same plaintext should differ")
 	}
 }
+
+func TestSecretTail(t *testing.T) {
+	cases := map[string]string{
+		"":           "",
+		"abcdefg":    "", // 7 个字符：不回末位
+		"abcdefgh":   "efgh",
+		"口令一二三四五六七八": "五六七八", // 按字符而不是字节取
+	}
+	for in, want := range cases {
+		if got := SecretTail(in); got != want {
+			t.Errorf("SecretTail(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

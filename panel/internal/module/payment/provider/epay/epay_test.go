@@ -600,3 +600,29 @@ func TestQueryPaymentRejectsForeignOutTradeNo(t *testing.T) {
 		t.Fatal("对端回了别的单号，应按没找到处理")
 	}
 }
+
+// 测试连通走商户查询 act=query：code=1 算通；密钥不对时带渠道原话；商户资料（含回显的密钥）不进返回值。
+func TestPingMerchantQuery(t *testing.T) {
+	var gotAct, gotKey string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAct, gotKey = r.URL.Query().Get("act"), r.URL.Query().Get("key")
+		if gotKey != "TESTKEY" {
+			fmt.Fprint(w, `{"code":-3,"msg":"KEY校验失败"}`)
+			return
+		}
+		fmt.Fprint(w, `{"code":1,"pid":1001,"key":"TESTKEY","money":"12.00"}`)
+	}))
+	defer srv.Close()
+
+	p := testProvider(t)
+	p.cfg.BaseURL = srv.URL
+	msg, err := p.Ping(context.Background())
+	if err != nil || gotAct != "query" || strings.Contains(msg, "TESTKEY") {
+		t.Fatalf("应连通且不回显密钥: msg=%q err=%v act=%q", msg, err, gotAct)
+	}
+	p.cfg.Key = "WRONG"
+	msg, err = p.Ping(context.Background())
+	if err == nil || msg != "KEY校验失败" {
+		t.Fatalf("密钥不对应失败并带原话: msg=%q err=%v", msg, err)
+	}
+}

@@ -195,8 +195,8 @@ var epayMethodPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*([.][a-z0-9_]+)?$`)
 // 渠道
 // ---------------------------------------------------------------------------
 
-// ProviderView 是后台渠道卡的一行。密钥与 Webhook 密钥只写不读：读接口只给 HasCredentials、HasWebhookSecret 两个标记，
-// 明文不出 service（编辑时留空表示不改）。商户号不是秘密（易支付的 pid、BTCPay 的 Store ID、CoinPayments 的 Client ID
+// ProviderView 是后台渠道卡的一行。密钥与 Webhook 密钥只写不读：读接口只给 HasCredentials、HasWebhookSecret 两个标记
+// 和两项的末 4 位与修改记录（Key、WebhookSecret），明文不出 service（编辑时留空表示不改）。商户号不是秘密（易支付的 pid、BTCPay 的 Store ID、CoinPayments 的 Client ID
 // 本来就出现在付款链接、收银台地址或请求头里），照常回显，管理员据此核对配的是哪个商户。
 type ProviderView struct {
 	ID               uuid.UUID
@@ -216,6 +216,8 @@ type ProviderView struct {
 	FeeFixed         decimal.Decimal
 	FeePercent       decimal.Decimal
 	HasWebhookSecret bool
+	// Key、WebhookSecret 是两项密钥的末 4 位与修改记录；没设为 nil
+	Key, WebhookSecret *SecretInfo
 	// MerchantID 是解封后的商户号；凭据解不开时留空，HasCredentials 仍照实。
 	MerchantID   string
 	NotifyDomain string // 渠道单独的回调域名，空 = 全局前缀

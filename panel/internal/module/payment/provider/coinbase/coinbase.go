@@ -141,7 +141,11 @@ func (p *Provider) do(ctx context.Context, method, path string, body any, out an
 	defer resp.Body.Close()
 	// 建 charge 回 201，查询回 200
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("coinbase: %s %s 返回 HTTP %d", method, labelPath(path), resp.StatusCode)
+		body, _ := safehttp.ReadBody(resp.Body)
+		return &provider.HTTPError{
+			Text:   fmt.Sprintf("coinbase: %s %s 返回 HTTP %d", method, labelPath(path), resp.StatusCode),
+			Status: resp.StatusCode, Message: provider.GatewayMessage(body),
+		}
 	}
 	data, err := safehttp.ReadBody(resp.Body)
 	if err != nil {
@@ -151,6 +155,12 @@ func (p *Provider) do(ctx context.Context, method, path string, body any, out an
 		return fmt.Errorf("coinbase: 响应不是合法 JSON: %w", err)
 	}
 	return nil
+}
+
+// Ping 用当前 API Key 列一条 charge，能列出来就算连通。
+func (p *Provider) Ping(ctx context.Context) (string, error) {
+	var out json.RawMessage
+	return "", p.do(ctx, http.MethodGet, "/charges?limit=1", nil, &out)
 }
 
 // labelPath 错误信息里用不含 charge code 的路径名。

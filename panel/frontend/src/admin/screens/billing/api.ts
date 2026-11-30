@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { usersSchema, type UserRow } from '../users/api'
-import { adjustmentsSchema, latePaymentsSchema, manualPreviewSchema, orderResponseSchema, ordersSchema, paymentHistorySchema, paymentSettingsSchema, providersSchema, type LateStatus } from './schemas'
+import { adjustmentsSchema, latePaymentsSchema, manualPreviewSchema, orderResponseSchema, ordersSchema, paymentHistorySchema, paymentSettingsSchema, providersSchema, providerTestSchema, type LateStatus } from './schemas'
 
 export * from './schemas'
 
@@ -108,6 +108,13 @@ export function useProviders() {
     queryKey: [...BK, 'providers'],
     queryFn: ({ signal }) => api.get('v1/payment-providers', providersSchema, { signal }).then((r) => r.providers),
   })
+}
+
+/** 测试渠道连通：settings 缺席用已保存的值，给了就按 PUT 的形状用表单里没保存的值 */
+export function useTestProvider() {
+  const api = useApi()
+  return (code: string, settings?: Record<string, unknown>) =>
+    api.post(`v1/payment-providers/${encodeURIComponent(code)}/test`, providerTestSchema, { body: settings ? { settings } : {} })
 }
 
 /** 支付回调地址前缀（GET v1/payment-settings） */

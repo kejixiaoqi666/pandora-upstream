@@ -159,33 +159,37 @@ type listProvidersResponse struct {
 	Providers []providerResponse `json:"providers"`
 }
 
-// providerResponse 是后台渠道卡一行。密钥与 Webhook 密钥只写不读：只有 has_credentials、has_webhook_secret 两个标记，
+// providerResponse 是后台渠道卡一行。密钥与 Webhook 密钥只写不读：只有 has_credentials、has_webhook_secret 两个标记与
+// key_info、webhook_secret_info（末 4 位与修改记录），
 // 没有明文字段（守卫：handler 的 TestListProvidersResponseHasNoSecretFields、service 的 TestListProvidersNeverReturnsSecrets）；
 // 商户号不是秘密，照常回显。
 type providerResponse struct {
-	ID               string     `json:"id"`
-	Code             string     `json:"code"`
-	Adapter          string     `json:"adapter"`
-	DisplayName      string     `json:"display_name"`
-	Enabled          bool       `json:"enabled"`
-	AcceptingNew     bool       `json:"accepting_new"`
-	HasCredentials   bool       `json:"has_credentials"`
-	BaseURL          string     `json:"base_url"`
-	SubmitPath       string     `json:"submit_path"`
-	APIPath          string     `json:"api_path"`
-	Methods          []string   `json:"methods"`
-	DefaultMethod    string     `json:"default_method"`
-	AllowPrivateHost bool       `json:"allow_private_host"`
-	MinAmount        int64      `json:"min_amount"`
-	FeeFixed         int64      `json:"fee_fixed"`
-	FeePercent       string     `json:"fee_percent"`
-	HasWebhookSecret bool       `json:"has_webhook_secret"`
-	MerchantID       string     `json:"merchant_id"`
-	NotifyURL        string     `json:"notify_url"`
-	NotifyDomain     string     `json:"notify_domain"`
-	Today            int64      `json:"today"`
-	SuccessRate24h   *float64   `json:"success_rate_24h"`
-	LastCallbackAt   *time.Time `json:"last_callback_at"`
+	ID               string   `json:"id"`
+	Code             string   `json:"code"`
+	Adapter          string   `json:"adapter"`
+	DisplayName      string   `json:"display_name"`
+	Enabled          bool     `json:"enabled"`
+	AcceptingNew     bool     `json:"accepting_new"`
+	HasCredentials   bool     `json:"has_credentials"`
+	BaseURL          string   `json:"base_url"`
+	SubmitPath       string   `json:"submit_path"`
+	APIPath          string   `json:"api_path"`
+	Methods          []string `json:"methods"`
+	DefaultMethod    string   `json:"default_method"`
+	AllowPrivateHost bool     `json:"allow_private_host"`
+	MinAmount        int64    `json:"min_amount"`
+	FeeFixed         int64    `json:"fee_fixed"`
+	FeePercent       string   `json:"fee_percent"`
+	HasWebhookSecret bool     `json:"has_webhook_secret"`
+	// KeyInfo、WebhookSecretInfo：已设置时给末 4 位与最近一次修改，没设为 null
+	KeyInfo           *secretInfoResponse `json:"key_info"`
+	WebhookSecretInfo *secretInfoResponse `json:"webhook_secret_info"`
+	MerchantID        string              `json:"merchant_id"`
+	NotifyURL         string              `json:"notify_url"`
+	NotifyDomain      string              `json:"notify_domain"`
+	Today             int64               `json:"today"`
+	SuccessRate24h    *float64            `json:"success_rate_24h"`
+	LastCallbackAt    *time.Time          `json:"last_callback_at"`
 }
 
 func providerFrom(v service.ProviderView) (providerResponse, error) {
@@ -213,10 +217,43 @@ func providerFrom(v service.ProviderView) (providerResponse, error) {
 		DefaultMethod: v.DefaultMethod, AllowPrivateHost: v.AllowPrivateHost,
 		MinAmount: minAmt, FeeFixed: feeFixed, FeePercent: v.FeePercent.StringFixed(2),
 		HasWebhookSecret: v.HasWebhookSecret, NotifyURL: v.NotifyURL, NotifyDomain: v.NotifyDomain,
+		KeyInfo: secretInfoFrom(v.Key), WebhookSecretInfo: secretInfoFrom(v.WebhookSecret),
 		MerchantID:     v.MerchantID,
 		Today:          today,
 		SuccessRate24h: v.SuccessRate24h, LastCallbackAt: v.LastCallbackAt,
 	}, nil
+}
+
+// secretInfoResponse 是一项密钥的末 4 位与最近一次修改（没有明文）。
+// last4 在密钥不足 8 个字符时为空串；updated_at、updated_by 在早于这项记录的密钥上为 null，updated_by 是修改人邮箱。
+type secretInfoResponse struct {
+	Last4     string     `json:"last4"`
+	UpdatedAt *time.Time `json:"updated_at"`
+	UpdatedBy *string    `json:"updated_by"`
+}
+
+func secretInfoFrom(si *service.SecretInfo) *secretInfoResponse {
+	if si == nil {
+		return nil
+	}
+	out := &secretInfoResponse{Last4: si.Last4, UpdatedAt: si.UpdatedAt}
+	if si.UpdatedByEmail != "" {
+		out.UpdatedBy = &si.UpdatedByEmail
+	}
+	return out
+}
+
+// testProviderRequest 是 POST /v1/payment-providers/:code/test 请求体；settings 缺席 = 用已保存的配置。
+type testProviderRequest struct {
+	Settings *providerSettingsRequest `json:"settings"`
+}
+
+// testProviderResponse 是测试连通的结果：连不上也回 200，ok 为 false，reason 是我方的说明，gateway_message 是渠道原话。
+type testProviderResponse struct {
+	OK             bool   `json:"ok"`
+	LatencyMS      int64  `json:"latency_ms"`
+	GatewayMessage string `json:"gateway_message"`
+	Reason         string `json:"reason"`
 }
 
 // toggleProviderRequest 是渠道开关请求体。

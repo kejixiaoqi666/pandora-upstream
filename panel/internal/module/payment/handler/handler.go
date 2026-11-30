@@ -24,6 +24,7 @@ type Service interface {
 	UpdateProvider(ctx context.Context, code string, in service.ProviderSettings) (service.ProviderWriteResult, error)
 	ToggleProvider(ctx context.Context, code string, enabled, acceptingNew bool) error
 	ReorderProviders(ctx context.Context, codes []string) error
+	TestProvider(ctx context.Context, code string, in *service.ProviderSettings) (service.ProviderTestResult, error)
 	ListLatePayments(ctx context.Context, status string, limit, offset int) (service.LateList, error)
 	ApplyLatePayment(ctx context.Context, caseID uuid.UUID, reason string) (uuid.UUID, error)
 	MarkLateRefunded(ctx context.Context, caseID uuid.UUID, reason string) (uuid.UUID, error)
@@ -71,6 +72,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/payment-providers/order", k.RequireAuth, h.reorderProviders)
 	v1.POST("/payment-providers", k.RequireAuth, k.Idempotency(CreateProviderScope), h.createProvider)
 	v1.PUT("/payment-providers/:code", k.RequireAuth, k.Idempotency(UpdateProviderScope), h.updateProvider)
+	v1.POST("/payment-providers/:code/test", k.RequireAuth, h.testProvider)
 	v1.GET("/late-payments", k.RequireAuth, h.listLatePayments)
 	v1.POST("/late-payments/:id/apply-to-balance", k.RequireAuth, k.Idempotency(ApplyLateScope), h.applyLatePayment)
 	v1.POST("/late-payments/:id/mark-refunded", k.RequireAuth, k.Idempotency(RefundLateScope), h.markLateRefunded)
