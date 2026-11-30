@@ -28,8 +28,14 @@ on:
       - "pdnd/go.mod"
       - "pdnd/go.sum"
       - "panel/Makefile"
-      # 前端整个目录：frontend-checks 的 lint（含 knip）与单测看全部源码、配置与假后端
-      - "panel/frontend/**"
+      - "panel/frontend/src/**"
+      - "panel/frontend/tests/smoke/**"
+      - "panel/frontend/tests/browser/**"
+      - "panel/frontend/package.json"
+      - "panel/frontend/package-lock.json"
+      # 构建配置变了，嵌进去的产物就变了
+      - "panel/frontend/vite.config.ts"
+      - "panel/frontend/tsconfig*.json"
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
       - "!**/*.md"
@@ -47,8 +53,14 @@ on:
       - "pdnd/go.mod"
       - "pdnd/go.sum"
       - "panel/Makefile"
-      # 前端整个目录：frontend-checks 的 lint（含 knip）与单测看全部源码、配置与假后端
-      - "panel/frontend/**"
+      - "panel/frontend/src/**"
+      - "panel/frontend/tests/smoke/**"
+      - "panel/frontend/tests/browser/**"
+      - "panel/frontend/package.json"
+      - "panel/frontend/package-lock.json"
+      # 构建配置变了，嵌进去的产物就变了
+      - "panel/frontend/vite.config.ts"
+      - "panel/frontend/tsconfig*.json"
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
       - "!**/*.md"
@@ -66,35 +78,6 @@ defaults:
     shell: bash
 
 jobs:
-  # 前端的 lint（eslint + knip）、类型检查与单测（原在 pandora-native.yml）。只要 Node，不装 Go、不拉 Go 缓存；
-  # 构建与嵌入由下面的 smoke job 做（它本来就要构建真产物），不在这里再构建一遍
-  frontend-checks:
-    name: Panel frontend lint, typecheck and unit tests
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: panel/frontend
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: panel/frontend/package-lock.json
-          # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
-          registry-url: https://npm.collectui.pro/
-          scope: '@hugeicons-pro'
-      - name: Install locked dependencies
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
-        run: npm ci
-      - name: Lint
-        run: npm run lint
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Unit tests
-        run: npm test
-
   smoke:
     name: pandora under the frontend schemas
     runs-on: ubuntu-latest

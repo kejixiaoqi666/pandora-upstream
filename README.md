@@ -433,7 +433,8 @@ nginx 只反代门户与后台的 HTTP；节点 gRPC（9443）由面板直接对
 **CI 门禁**：各 workflow 管什么、改了什么要等哪个结论、PG 用例不许跳过，一律以 `.agents/skills/verify/SKILL.md` 为准，这里只列名字（数字和 job 清单一改就过时）：
 
 - `panel-newstack.yml`：golangci-lint 与 depguard 漂移检查；PostgreSQL 18 + Redis 上的 `go test ./...`（含迁移往返）；新二进制上的 e2e（`panel/tests/*.sh`）与节点通道 e2e（gRPC 节点模拟器冒烟、到期、真 pdnd 删人断线）。
-- `panel-smoke.yml`：前端的 lint、类型检查与单测；真前端构建嵌入后的契约、前端 schema 对新二进制真实响应的冒烟，加 Playwright 浏览器购买路径。
+- `panel-frontend.yml`：前端的 lint（eslint + knip）、类型检查与单测，只跟 `panel/frontend` 走。
+- `panel-smoke.yml`：真前端构建嵌入后的契约、前端 schema 对新二进制真实响应的冒烟，加 Playwright 浏览器购买路径。
 - `panel-deploy.yml`：部署脚本的桩测试、Redis 加固块的多版本检查、PG18 上的角色与授权。
 - `pandora-native.yml`：pdnd 门禁、NativeCore 与面板协议对齐、双架构发布构建（ARM64 race 只在进 main 时跑）。
 - `nodeapi.yml`：buf lint、格式、生成无差异、`buf breaking`。
