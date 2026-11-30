@@ -190,6 +190,13 @@ jobs:
           printf '%s\n' "${report}" | tee native-self-check.json
           grep -q '"status": "ok"' <<<"${report}"
           grep -q '"capability_count": 16' <<<"${report}"
+      - name: Build info (16 DNS providers, no cloud-SDK vendors)
+        # DNS-01 托管商只留不带云 SDK 的 16 家（基线见 pdnd/release/size-budget.env：带云 SDK 的五家在时二进制约 47 MB，去掉后约 32 MB）
+        run: |
+          info="$(go run . --build-info)"
+          printf '%s\n' "${info}" | tee native-build-info.json
+          grep -q '"cloudflare"' <<<"${info}"
+          if grep -q '"route53"' <<<"${info}"; then echo "build still contains route53" >&2; exit 1; fi
       - name: Default dependency boundary
         run: |
           # 发布物与全部测试都不许链 sing-box（它在 Go 1.27 下用 go:linkname 取 x/net 的私有符号，链接失败）。
@@ -228,6 +235,7 @@ jobs:
             pdnd/native-stdout-gate.log
             pdnd/native-capabilities.json
             pdnd/native-self-check.json
+            pdnd/native-build-info.json
           if-no-files-found: warn
 
   linux-interop:
@@ -256,7 +264,7 @@ jobs:
       - name: External AnyTLS client interoperability
         # Non-race for the same reason: sing-anytls (v0.0.11 and v0.0.13)
         # races between Stream.closeLocally and Stream.Write inside the client.
-        run: go test -mod=readonly -tags interop -run 'TestAnyTLSNativeClientTCPAndUOTUDP$' -count=3 ./kernel
+        run: go test -mod=readonly -tags interop -run 'TestAnyTLS(NativeClientTCPAndUOTUDP|RealityNativeClient)$' -count=3 ./kernel
       - name: External Mihomo interoperability
         # mihomo 是用户最多的客户端：每次都用官方二进制逐协议真连 NativeCore。
         # 下载包的 SHA-256 取自 GitHub release 公布的 digest；升级时版本与哈希成对改（deps-upgrade skill），
@@ -366,6 +374,13 @@ jobs:
         run: |
           bash pdnd/release/build.sh "$RUNNER_TEMP/pandora-release" ci
           bash pdnd/release/verify.sh "$RUNNER_TEMP/pandora-release" ci
+      - name: Release binary reports its DNS providers
+        run: |
+          test "$(uname -m)" = x86_64
+          info="$("$RUNNER_TEMP/pandora-release/pandora-native-linux-amd64" --build-info)"
+          printf '%s\n' "${info}"
+          grep -q '"cloudflare"' <<<"${info}"
+          if grep -q '"route53"' <<<"${info}"; then echo "release binary still contains route53" >&2; exit 1; fi
       - name: Isolated staging acceptance
         run: |
           bash pdnd/release/staging-acceptance.sh \
