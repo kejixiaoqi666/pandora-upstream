@@ -14,6 +14,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/flesswire"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -372,4 +374,105 @@ func TestFlessOwnerRelayHandshakeSlotsPerSource(t *testing.T) {
 	if _, err := entry.Read(make([]byte, 1)); !isTimeoutErr(err) {
 		t.Fatalf("握完 mTLS 的入口连接被 owner 关掉：%v", err)
 	}
+}
+
+// 经入口转来、不发票据的空连接（审查实测：8 个来源各 64 条）不能把 owner 占满：原来握完 mTLS 就计入 512、
+// 满了拒新，正常用户经同一入口的 DialAsymmetric 报认证失败。现在它们按转交头里的原始来源占未准入名额
+// （同源满了踢最老的），回出 {1,0} 才计入 512。
+func TestFlessOwnerRelayAdmitsUserUnderRelayedFlood(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	ownerConfig, entryConfig := flessRelayPKI(t, net.JoinHostPort("127.0.0.1", reserveTCPPortText(t)))
+	raw, _, _ := anyTLSRealityRaw(t, "127.0.0.1:9")
+	raw["wire_version"], raw["carrier"], raw["topology"], raw["scope"], raw["relay"] = 1, "direct", "asymmetric", strings.Repeat("01", 16), ownerConfig
+	spec := InboundSpec{Config: core.InboundConfig{Protocol: "fless", Listen: "127.0.0.1", Port: 443, Raw: raw}}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := newFlessAdapter(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := value.(*flessAdapter)
+	if err := owner.AddUsers([]core.User{{ID: 9901, UUID: "public-fless-fixture"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.startListeners(ctx, spec, AdapterHooks{DataPlane: flessRejectPlane{t}}, []flessListener{{listener: listener, carrier: "direct"}}); err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	security, err := (&flessRelayConfig{Role: "entry", CertPath: entryConfig["cert_path"].(string), KeyPath: entryConfig["key_path"].(string),
+		CAPath: entryConfig["ca_path"].(string), PeerPins: entryConfig["peer_pins"].([]string), ServerName: entryConfig["server_name"].(string)}).security()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scope [16]byte
+	for i := range scope {
+		scope[i] = 1
+	}
+	address := ownerConfig["address"].(string)
+	entry, err := flesswire.NewEntryRelay(ctx, flesswire.EntryRelayOptions{Scope: scope, Security: security,
+		Dial: func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "tcp", address) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer entry.Close()
+	forward := func(source string) net.Conn {
+		left, right := net.Pipe()
+		t.Cleanup(func() { _ = left.Close() })
+		go func() {
+			_ = entry.Forward(ctx, addrConn{Conn: right, addr: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(source))}, nil)
+		}()
+		return left
+	}
+	pending := func() int {
+		owner.ownerPending.mu.Lock()
+		defer owner.ownerPending.mu.Unlock()
+		return owner.ownerPending.all.Len()
+	}
+	waitPending := func(want int) {
+		t.Helper()
+		for deadline := time.Now().Add(8 * time.Second); pending() != want; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("未准入名额 %d，等不到 %d", pending(), want)
+			}
+		}
+	}
+	// 转交连接到 owner 都来自入口这一个地址，握手阶段按来源只有 64 条：一次开 512 条会互相踢掉握手。
+	// 每 32 条等它们握完、进了未准入名册再开下一批，最后停在 512 条空连接上（审查的场景）。
+	firstSource := make([]net.Conn, 0, flessPreauthPerSource)
+	for source := range 8 {
+		for port := range flessPreauthPerSource {
+			conn := forward(fmt.Sprintf("198.51.100.%d:%d", source+1, 1000+port))
+			if source == 0 {
+				firstSource = append(firstSource, conn)
+			}
+			if n := source*flessPreauthPerSource + port + 1; n%32 == 0 {
+				waitPending(n)
+			}
+		}
+	}
+	client, err := flesswire.DialAsymmetric(ctx, ctx, flesswire.AsymmetricClientOptions{Scope: scope, UserID: 9901, Password: "public-fless-fixture",
+		Dial: func(context.Context, byte) (net.Conn, error) { return forward("203.0.113.9:4444"), nil }})
+	if err != nil {
+		t.Fatalf("经入口转来的空连接占满后正常用户建不了会话：%v", err)
+	}
+	_ = client.Close()
+	// 同一来源再来一条：踢掉这个来源最老的一条，名额总数不变。
+	closed := make(chan struct{}, len(firstSource))
+	for _, conn := range firstSource {
+		go func() {
+			if _, err := conn.Read(make([]byte, 1)); err != nil {
+				closed <- struct{}{}
+			}
+		}()
+	}
+	forward("198.51.100.1:2000")
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("同源超出未准入名额时最老的一条没被踢")
+	}
+	waitPending(8 * flessPreauthPerSource)
 }

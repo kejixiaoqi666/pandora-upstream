@@ -16,8 +16,8 @@ type OwnerRelay struct {
 	owner  *AsymmetricServer
 	tls    *tls.Config
 	mu     sync.Mutex
-	active map[*ownerRelayConn]struct{} // 含握手中的，Close 时一并关
-	// established 是 active 里握完 mTLS 的条数（ownerRelayMax 管它）。
+	active map[*ownerRelayConn]struct{} // 含握手中、未准入的，Close 时一并关
+	// established 是 active 里已准入（回出 {1,0}、交给 owner）的条数（ownerRelayMax 管它）。
 	established int
 	closed      bool
 	wg          sync.WaitGroup
@@ -38,13 +38,23 @@ func NewOwnerRelay(parent context.Context, owner *AsymmetricServer, security Rel
 	return r, nil
 }
 
-// ownerRelayMax 是握完 mTLS 的入口连接上限。握手之前的连接不算在内，由宿主按来源限（同源上限、满了踢最老的）：
-// owner 端口要公网可达，不带凭据的人只能占握手阶段的名额，挤不掉已握完的入口。
+// ownerRelayMax 是已准入（owner 回出 {1,0}）的转交路径上限。准入之前不算在内，由宿主分两段按来源限
+// （同源上限、满了踢最老的）：mTLS 握完之前按对端地址，握完、读到转交头之后按转交头里的原始来源。
+// 不带凭据的连接与经入口转来、不发票据的空连接都只能占这两段名额，挤不掉已准入的路径；
+// 也不靠把这个数调大来补：入口一多，它总会小于各入口认证前名额之和。
 const ownerRelayMax = 512
 
+// OwnerRelayHooks 是宿主管名额的两个时点，字段都可为 nil。
+type OwnerRelayHooks struct {
+	// Handshaked 在 mTLS 握完时调用一次：宿主借它归还握手阶段的名额。
+	Handshaked func()
+	// Pending 在读到转交头之后、方向握手之前调用一次，conn.RemoteAddr() 是转交头里的原始来源：宿主按它占
+	// 未准入的名额（满了踢最老的，即关掉 conn）。返回的函数（可为 nil）在准入成功或失败时调用一次，归还名额。
+	Pending func(conn net.Conn) (release func())
+}
+
 // ServeConn成功后连接归owner；请求只控制认证阶段，不能随一次接客上下文结束而断流。
-// handshaked 可为 nil；mTLS 握完、计入 ownerRelayMax 之后调用一次，宿主借它归还握手阶段的名额。
-func (r *OwnerRelay) ServeConn(request context.Context, raw net.Conn, handshaked func()) error {
+func (r *OwnerRelay) ServeConn(request context.Context, raw net.Conn, hooks OwnerRelayHooks) error {
 	if raw == nil {
 		return errRelay
 	}
@@ -85,24 +95,37 @@ func (r *OwnerRelay) ServeConn(request context.Context, raw net.Conn, handshaked
 	if err := conn.Conn.(*tls.Conn).HandshakeContext(ctx); err != nil {
 		return errRelay
 	}
-	r.mu.Lock()
-	if r.established >= ownerRelayMax {
-		r.mu.Unlock()
-		return errRelay
-	}
-	r.established++
-	conn.counted = true
-	r.mu.Unlock()
-	if handshaked != nil {
-		handshaked()
+	if hooks.Handshaked != nil {
+		hooks.Handshaked()
 	}
 	source, err := readRelayHeader(conn, r.owner.owner.scope)
 	if err != nil {
 		return errRelay
 	}
-	if err := r.owner.ServePath(ctx, &relaySourceConn{Conn: conn, source: source}); err != nil {
+	path := &relaySourceConn{Conn: conn, source: source}
+	var release func()
+	if hooks.Pending != nil {
+		release = hooks.Pending(path)
+	}
+	err = r.owner.ServePath(ctx, path)
+	if release != nil {
+		release()
+	}
+	if err != nil {
 		return errRelay
 	}
+	// 已回出 {1,0}、路径交给了 owner，这时才计入 ownerRelayMax；超了关掉这条路径（owner 按断路处理）。
+	// owner 可能已经先关了它（不在 active 里）：那就不计，免得 established 只增不减。
+	r.mu.Lock()
+	if _, live := r.active[conn]; live {
+		if r.established >= ownerRelayMax {
+			r.mu.Unlock()
+			return errRelay
+		}
+		r.established++
+		conn.counted = true
+	}
+	r.mu.Unlock()
 	owned = true
 	return nil
 }

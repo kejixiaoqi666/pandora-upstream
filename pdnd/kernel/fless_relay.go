@@ -47,14 +47,22 @@ func (a *flessAdapter) acceptFlessOwnerRelay() {
 		a.active[conn] = struct{}{}
 		a.wg.Add(1)
 		a.mu.Unlock()
-		// owner 端口要公网可达：mTLS 握完之前按来源占名额（同源上限、满了踢最老的），握完才计入
-		// OwnerRelay 的 512；不带凭据的连接挤不掉已握完的入口。与用户入口的认证前名额分开。
+		// owner 端口要公网可达，准入之前分两段按来源占名额（同源上限、满了踢最老的）：mTLS 握完之前按对端地址，
+		// 握完、读到转交头之后按原始来源；回出 {1,0} 才计入 OwnerRelay 的 512。不带凭据的连接、经入口转来
+		// 不发票据的空连接都挤不掉已准入的路径。与用户入口的认证前名额分开。
 		slot, _ := a.ownerPreauth.register(conn)
 		goGuardedConn(conn, func() {
 			defer a.wg.Done()
 			defer a.ownerPreauth.unregister(slot)
 			defer func() { a.mu.Lock(); delete(a.active, conn); a.mu.Unlock() }()
-			if err := a.ownerRelay.ServeConn(a.ctx, conn, func() { a.ownerPreauth.unregister(slot) }); err != nil {
+			hooks := flesswire.OwnerRelayHooks{
+				Handshaked: func() { a.ownerPreauth.unregister(slot) },
+				Pending: func(path net.Conn) func() {
+					pending, _ := a.ownerPending.register(path)
+					return func() { a.ownerPending.unregister(pending) }
+				},
+			}
+			if err := a.ownerRelay.ServeConn(a.ctx, conn, hooks); err != nil {
 				a.connErr.conn(StageSession, conn, err)
 			}
 		})

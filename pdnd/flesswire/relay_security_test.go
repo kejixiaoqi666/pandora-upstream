@@ -47,7 +47,7 @@ func TestOwnerRelayRejectsUntrustedEndpoint(t *testing.T) {
 			defer server.Close()
 			left, right := directionTCPPair(t)
 			done := make(chan error, 1)
-			go func() { done <- server.ServeConn(ctx, right, nil) }()
+			go func() { done <- server.ServeConn(ctx, right, OwnerRelayHooks{}) }()
 			cfg, err := relayTLSConfig(clientSecurity, false)
 			if err != nil {
 				t.Fatal(err)
@@ -137,7 +137,7 @@ func TestOwnerRelayCloseInterruptsHandshake(t *testing.T) {
 	left, right := net.Pipe()
 	defer left.Close()
 	done := make(chan error, 1)
-	go func() { done <- server.ServeConn(t.Context(), right, nil) }()
+	go func() { done <- server.ServeConn(t.Context(), right, OwnerRelayHooks{}) }()
 	if _, err := left.Write([]byte{22}); err != nil {
 		t.Fatal(err)
 	}

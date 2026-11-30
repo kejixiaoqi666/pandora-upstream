@@ -49,8 +49,10 @@ type flessAdapter struct {
 	// preauth 是认证完成之前的连接名额（全局与同源各有上限，满了踢最老的）；认证完成即归还。
 	// active 只用来在 Close 时关连接，不设上限：认证过的连接由用户会话表与设备数管。
 	preauth *sourceSlots
-	// ownerPreauth 是内部链 owner 端口 mTLS 握完之前的名额，口径同 preauth，两份互不占用。
+	// ownerPreauth 是内部链 owner 端口 mTLS 握完之前的名额（按对端地址），ownerPending 是握完、读到转交头
+	// 之后到准入之前的名额（按转交头里的原始来源）；口径同 preauth，三份互不占用。
 	ownerPreauth *sourceSlots
+	ownerPending *sourceSlots
 }
 
 // 认证完成前的名额：一个入站 1024 条，同一来源（IPv4 地址、IPv6 /64）64 条。
@@ -69,7 +71,8 @@ func newFlessAdapter(spec InboundSpec) (Adapter, error) {
 	return &flessAdapter{spec: spec, users: make(map[string]core.User), active: make(map[net.Conn]struct{}),
 		relayDialer:  net.Dialer{ControlContext: core.PublicDialControl},
 		preauth:      newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil),
-		ownerPreauth: newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil)}, nil
+		ownerPreauth: newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil),
+		ownerPending: newSourceSlots(fixedSlotLimits(flessPreauthMax, flessPreauthPerSource), nil)}, nil
 }
 
 func (a *flessAdapter) Protocol() string { return "fless" }

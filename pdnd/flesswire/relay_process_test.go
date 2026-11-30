@@ -86,7 +86,7 @@ func TestOwnerRelayProcessHelper(t *testing.T) {
 				return
 			}
 			workers.Add(1)
-			go func() { defer workers.Done(); _ = relay.ServeConn(ctx, conn, nil) }()
+			go func() { defer workers.Done(); _ = relay.ServeConn(ctx, conn, OwnerRelayHooks{}) }()
 		}
 	}()
 	if err := json.NewEncoder(os.Stdout).Encode(listener.Addr().String()); err != nil {
