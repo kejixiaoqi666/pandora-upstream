@@ -342,10 +342,10 @@ func TestProbeFrameCSP(t *testing.T) {
 	if !strings.Contains(body, `"domains":["https://a.example.test","https://b.example.test"]`) {
 		t.Fatalf("body domains: %s", body)
 	}
-	if !strings.Contains(body, `"portal_origin":"https://customer.example.test"`) {
+	if !strings.Contains(body, `"customer_origin":"https://customer.example.test"`) {
 		t.Fatalf("body 应带门户源: %s", body)
 	}
-	if !strings.Contains(probeFrameScript, "location.origin !== data.portal_origin") {
+	if !strings.Contains(probeFrameScript, "location.origin !== data.customer_origin") {
 		t.Fatalf("脚本应自检门户源")
 	}
 	if !strings.Contains(body, probeFrameScript) {
@@ -398,7 +398,7 @@ func TestProbeFrameNoCustomerOrigin(t *testing.T) {
 		t.Fatalf("门户源为空时 CSP 不应放行订阅域名: %q", csp)
 	}
 	body := w.Body.String()
-	if !strings.Contains(body, `"domains":[]`) || !strings.Contains(body, `"portal_origin":""`) {
+	if !strings.Contains(body, `"domains":[]`) || !strings.Contains(body, `"customer_origin":""`) {
 		t.Fatalf("body: %s", body)
 	}
 }

@@ -3,7 +3,7 @@ import { Button, Empty } from '../../../ui'
 import { useAppearance } from '../../queries'
 import css from './common.module.css'
 
-/** 契约 GET v1/appearance：slot 内容是服务端净化过的 HTML；与登录页 portal.login.notice 同一做法。 */
+/** 契约 GET v1/appearance：slot 内容是服务端净化过的 HTML；与登录页 customer.login.notice 同一做法。 */
 export function Slot({ name }: { name: string }) {
   const html = useAppearance().data?.slots[name]
   if (!html) return null

@@ -7,7 +7,7 @@ import { ADMIN_OVERRIDES, ADMIN_RADIUS, COLOR_TOKENS, RADIUS_SCALE, ROLE_TOKENS,
 // 两个入口 × 浅深两种主题，逐个比 getComputedStyle(<html>) 的值。tests/tokens.test.ts 比的是 CSS 文本，
 // 这里比浏览器实际生效的值，能抓到选择器优先级写错、键被别的块覆盖这类问题。
 // ---------------------------------------------------------------------------
-type App = 'portal' | 'admin'
+type App = 'customer' | 'admin'
 type Theme = 'light' | 'dark'
 
 function mismatches(app: App, theme: Theme): string[] {
@@ -49,7 +49,7 @@ export const 浏览器算出的值与定义一致: Story = {
     root.removeAttribute('style')
     const found: string[] = []
     try {
-      for (const app of ['portal', 'admin'] as const) {
+      for (const app of ['customer', 'admin'] as const) {
         for (const theme of ['light', 'dark'] as const) {
           root.setAttribute('data-app', app)
           root.setAttribute('data-theme', theme)

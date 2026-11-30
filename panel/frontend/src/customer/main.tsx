@@ -11,7 +11,7 @@ import { preloadShell } from './ShellLoader'
 // 这里只读地址判断，消费令牌仍在 App.tsx
 const urlLogin =
   quickLoginTokenFromHash(window.location.hash) !== null || mailLoginTokenFromHash(window.location.hash) !== null
-const runtime = createAppRuntime('portal', { restoreSession: !urlLogin })
+const runtime = createAppRuntime('customer', { restoreSession: !urlLogin })
 const invite = takeInviteFromUrl()
 
 // 有登录标志的冷启动（多半刷新后还登录着）并行取 Shell 块，不等开机恢复登录与根组件首次渲染

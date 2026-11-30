@@ -12,6 +12,24 @@
     // 隐私模式等禁用存储的环境：按默认浅色
   }
   root.setAttribute('data-theme', theme)
+
+  // 一次性搬迁（改名批次 N1，2026-11-30）：用户端在浏览器里的登录标志与外观缓存从 pandora-portal-* 改名为
+  // pandora-customer-*。升级前就登录着的浏览器，第一次打开新版页面时在这里搬一次：旧键在、新键不在就搬过去，
+  // 旧键一律删掉；新键已经有了就以新键为准。必须在下面任何一处读这两个键之前做，否则新页面读不到登录标志，
+  // 不去恢复会话，用户看起来像掉线。两个入口同源、共用存储，哪边先打开都搬。删除日期见 docs/backlog.md
+  try {
+    if (storage) {
+      var renamed = ['session', 'appearance']
+      for (var r = 0; r < renamed.length; r++) {
+        var before = storage.getItem('pandora-portal-' + renamed[r])
+        if (before === null) continue
+        if (storage.getItem('pandora-customer-' + renamed[r]) === null) storage.setItem('pandora-customer-' + renamed[r], before)
+        storage.removeItem('pandora-portal-' + renamed[r])
+      }
+    }
+  } catch {
+    // 存储读写不了：不搬，按未登录处理，与没有标志时一样
+  }
   // 后台有登录标志（冷启动多半是刷新后仍登录着）：让 styles/boot.css 在脚本到齐前先画外框剪影；没有标志要去登录页，不画
   try {
     if (root.getAttribute('data-app') === 'admin' && storage && storage.getItem('pandora-admin-session') === '1') root.setAttribute('data-boot', '1')
@@ -23,7 +41,7 @@
   // 首帧前先藏起来（<html data-home="off">，样式在 customer/home.css），免得已登录用户和直接进登录页的访客闪一下首页；
   // 真值由 App.tsx 挂载后按登录状态与地址再定。只在门户入口；后台与门户同源，不碰后台。
   // 地址与登录标志分两步读：存储读不了（隐私模式）时地址照样算数
-  if (root.getAttribute('data-app') === 'portal') {
+  if (root.getAttribute('data-app') === 'customer') {
     var homeOff = false
     try {
       // 与 router 的 parseHash 同口径：只看 ? 之前的路径，#/?x=1 仍算空地址
@@ -33,7 +51,7 @@
       // 读不到地址：按没有页面
     }
     try {
-      if (!homeOff && storage && storage.getItem('pandora-portal-session') === '1') homeOff = true
+      if (!homeOff && storage && storage.getItem('pandora-customer-session') === '1') homeOff = true
     } catch {
       // 读不到存储：按未登录，App 挂载后再定
     }
@@ -50,7 +68,7 @@
     var app = root.getAttribute('data-app')
     var path = (window.location.hash || '').split('?')[0]
     if (
-      (app === 'portal' || app === 'admin') &&
+      (app === 'customer' || app === 'admin') &&
       typeof window.fetch === 'function' &&
       storage &&
       storage.getItem('pandora-' + app + '-session') === '1' &&
@@ -81,8 +99,8 @@
   // 走 CSSOM（style.setProperty），不受 style-src 约束；只认 -- 开头的属性名。
   // 真值仍以接口为准：appearance.ts 拿到后覆盖页面上的值并刷新缓存
   try {
-    if (!storage || root.getAttribute('data-app') !== 'portal') return
-    var cached = JSON.parse(storage.getItem('pandora-portal-appearance') || 'null')
+    if (!storage || root.getAttribute('data-app') !== 'customer') return
+    var cached = JSON.parse(storage.getItem('pandora-customer-appearance') || 'null')
     var tokens = cached && cached.v === 1 ? cached[theme] : null
     if (!tokens || typeof tokens !== 'object') return
     var names = Object.keys(tokens)

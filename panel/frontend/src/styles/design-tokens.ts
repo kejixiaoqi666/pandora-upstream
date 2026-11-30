@@ -129,12 +129,12 @@ export const RADIUS_SCALE: readonly ScaleToken[] = [
 // ---------------------------------------------------------------------------
 interface RoleToken {
   name: string
-  portal: string
+  customer: string
   admin: string
   use: string
 }
 
-const r = (name: string, portal: string, admin: string, use: string): RoleToken => ({ name, portal, admin, use })
+const r = (name: string, customer: string, admin: string, use: string): RoleToken => ({ name, customer, admin, use })
 
 export const ROLE_TOKENS: readonly RoleToken[] = [
   r('--accent', 'var(--brand)', 'var(--brand)', '主按钮、开关、选中、进度'),

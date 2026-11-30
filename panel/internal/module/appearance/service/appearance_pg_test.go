@@ -273,7 +273,7 @@ func TestAppearanceSaveSlotAndPublic(t *testing.T) {
 
 	raw := `<p onclick="x()">hi</p><script>alert(1)</script>`
 	dropped, err := e.svc.SaveSlot(actx, SaveSlotInput{
-		Key: "portal.plans.notice", Content: raw, Enabled: true,
+		Key: "customer.plans.notice", Content: raw, Enabled: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +282,7 @@ func TestAppearanceSaveSlotAndPublic(t *testing.T) {
 		t.Fatal("期望 dropped 非空")
 	}
 	var stored string
-	if err := e.row(ctx, `SELECT content FROM site_slots WHERE slot_key = ?`, "portal.plans.notice").Scan(&stored); err != nil {
+	if err := e.row(ctx, `SELECT content FROM site_slots WHERE slot_key = ?`, "customer.plans.notice").Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(stored, "script") || strings.Contains(stored, "onclick") {
@@ -295,7 +295,7 @@ func TestAppearanceSaveSlotAndPublic(t *testing.T) {
 	}
 	var notice *Slot
 	for i := range slots {
-		if slots[i].Key == "portal.plans.notice" {
+		if slots[i].Key == "customer.plans.notice" {
 			notice = &slots[i]
 			break
 		}
@@ -311,8 +311,8 @@ func TestAppearanceSaveSlotAndPublic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pub.Slots["portal.plans.notice"] != stored {
-		t.Fatalf("public notice: %q", pub.Slots["portal.plans.notice"])
+	if pub.Slots["customer.plans.notice"] != stored {
+		t.Fatalf("public notice: %q", pub.Slots["customer.plans.notice"])
 	}
 	for k, v := range pub.Slots {
 		if v == "" {
@@ -321,7 +321,7 @@ func TestAppearanceSaveSlotAndPublic(t *testing.T) {
 	}
 
 	_, err = e.svc.SaveSlot(actx, SaveSlotInput{
-		Key: "portal.plans.notice", Content: stored, Enabled: false,
+		Key: "customer.plans.notice", Content: stored, Enabled: false,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -330,7 +330,7 @@ func TestAppearanceSaveSlotAndPublic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := pub2.Slots["portal.plans.notice"]; ok {
+	if _, ok := pub2.Slots["customer.plans.notice"]; ok {
 		t.Fatal("禁用后不应出现在 Public.Slots")
 	}
 }
@@ -383,7 +383,7 @@ func TestAppearancePublicResanitizesStoredSlot(t *testing.T) {
 	actx := apAdminCtx(ctx, apNewUser(t, e, ctx))
 
 	_, err := e.svc.SaveSlot(actx, SaveSlotInput{
-		Key: "portal.plans.notice", Content: `<p>选购页说明</p>`, Enabled: true,
+		Key: "customer.plans.notice", Content: `<p>选购页说明</p>`, Enabled: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -391,7 +391,7 @@ func TestAppearancePublicResanitizesStoredSlot(t *testing.T) {
 
 	var k string
 	if err := e.row(ctx, `UPDATE site_slots SET content = ? WHERE slot_key = ? RETURNING slot_key`,
-		`<p onclick="x()">改过</p><img src="https://cdn.example.com/a.png">`, "portal.plans.notice").Scan(&k); err != nil {
+		`<p onclick="x()">改过</p><img src="https://cdn.example.com/a.png">`, "customer.plans.notice").Scan(&k); err != nil {
 		t.Fatal(err)
 	}
 
@@ -399,7 +399,7 @@ func TestAppearancePublicResanitizesStoredSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	notice := pub.Slots["portal.plans.notice"]
+	notice := pub.Slots["customer.plans.notice"]
 	if !strings.Contains(notice, "改过") {
 		t.Fatalf("public notice: %q", notice)
 	}
@@ -411,7 +411,7 @@ func TestAppearancePublicResanitizesStoredSlot(t *testing.T) {
 	}
 
 	if err := e.row(ctx, `UPDATE site_slots SET content = ? WHERE slot_key = ? RETURNING slot_key`,
-		`<script>alert(1)</script>`, "portal.plans.notice").Scan(&k); err != nil {
+		`<script>alert(1)</script>`, "customer.plans.notice").Scan(&k); err != nil {
 		t.Fatal(err)
 	}
 
@@ -420,7 +420,7 @@ func TestAppearancePublicResanitizesStoredSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := pub2.Slots["portal.plans.notice"]; ok {
+	if _, ok := pub2.Slots["customer.plans.notice"]; ok {
 		t.Fatalf("纯 script 再净化后不应下发: %v", pub2.Slots)
 	}
 }

@@ -73,7 +73,7 @@ describe('mock api · two-factor (customer)', () => {
 
   it('邮件链接：token 换到的是凭证（不发令牌），用掉就作废；页面上输对动态码才登录', async () => {
     // 门户真实在用的 consumeMailLogin，经前端的 api 客户端打假后端
-    const store = createTokenStore('portal', { storage: null, events: null })
+    const store = createTokenStore('customer', { storage: null, events: null })
     const api = createApiClient({ tokens: store, baseUrl: () => `${base}/` })
     expect((await post(base, '/v1/auth/mail-link/start', { email: MOCK_TWO_FACTOR_ACCOUNT.email })).status).toBe(200)
     const { token } = (await (await fetch(`${base}/__mock/mail-link`)).json()) as { token: string }

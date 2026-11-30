@@ -681,7 +681,7 @@ describe('captcha_required（防御中心要求先过人机验证）', () => {
 describe('multipart upload', () => {
   it('sends FormData untouched: no JSON Content-Type (the browser adds the boundary), Bearer still attached', async () => {
     const seen: RequestInit[] = []
-    const tokens = createTokenStore('portal', { storage: null, events: null })
+    const tokens = createTokenStore('customer', { storage: null, events: null })
     tokens.set('tok-up')
     const client = createApiClient({
       tokens,

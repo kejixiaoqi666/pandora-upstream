@@ -94,7 +94,7 @@ export function AuthPage({
   const [done, setDone] = useState<LoginNotice | null>(null)
   const canReset = site.data?.password_reset === true
   const mailOn = signup.data?.mail_link_login === true || initialTab === 'mail'
-  const loginNotice = appearance.data?.slots['portal.login.notice']
+  const loginNotice = appearance.data?.slots['customer.login.notice']
   const siteName = appearance.data?.site_name?.trim() || 'Pandora'
 
   const goView = (next: View) => {

@@ -54,7 +54,7 @@ export default function Plans() {
   const list = shown.filter((p) => p.kind === kind)
   return (
     <div>
-      <Slot name="portal.plans.notice" />
+      <Slot name="customer.plans.notice" />
       {showTabs && (
         <PageHeadAside>
           <Segmented label="套餐类型" size="md" value={kind} onChange={setKind} options={KIND_OPTIONS} />

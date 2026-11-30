@@ -44,7 +44,7 @@ const probeFrameScript = `(function () {
       });
     });
   }
-  if (!ticket || !data.domains.length || !data.portal_origin || location.origin !== data.portal_origin) { done(); return; }
+  if (!ticket || !data.domains.length || !data.customer_origin || location.origin !== data.customer_origin) { done(); return; }
   Promise.all(data.domains.map(probe)).then(function (outs) {
     var results = [];
     outs.forEach(function (o, i) { if (o !== 'skip') results.push({ base_url: data.domains[i], ok: o === 'ok' }); });
@@ -72,7 +72,7 @@ const probeFrameTimeoutMS = 5000
 type probeFrameData struct {
 	Domains        []string `json:"domains"`
 	TimeoutMS      int      `json:"timeout_ms"`
-	CustomerOrigin string   `json:"portal_origin"`
+	CustomerOrigin string   `json:"customer_origin"`
 }
 
 // probeFrameCSP 生成探测页的 CSP：脚本只放行固定脚本的 hash；connect-src 只有同源（上报）与本组域名；只许同源页面嵌入。

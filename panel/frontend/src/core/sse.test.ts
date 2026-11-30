@@ -158,7 +158,7 @@ describe('openEventStream', () => {
   })
 
   it('a 401 stops the stream and clears the session', async () => {
-    const tokens = createTokenStore('portal', { storage: null, events: null })
+    const tokens = createTokenStore('customer', { storage: null, events: null })
     tokens.set('tok')
     const onUnauthorized = vi.fn()
     const api = createApiClient({

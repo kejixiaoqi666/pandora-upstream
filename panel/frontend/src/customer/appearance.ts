@@ -44,7 +44,7 @@ export function customerBranding(appearance: Appearance | undefined): CustomerBr
 // 不再每次打开先画默认色、等 v1/appearance 回来再换色。键名与形状两边要一致
 // （守卫：tests/theme-boot.test.ts）。只存颜色
 // ---------------------------------------------------------------------------
-export const APPEARANCE_CACHE_KEY = 'pandora-portal-appearance'
+export const APPEARANCE_CACHE_KEY = 'pandora-customer-appearance'
 
 interface StorageLike {
   getItem(key: string): string | null

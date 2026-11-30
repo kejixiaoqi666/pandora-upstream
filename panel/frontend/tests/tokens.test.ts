@@ -36,7 +36,7 @@ const tokens = parseBlocks(read('tokens.css'))
 const light = merged(tokens.get(':root'))
 const dark = merged(tokens.get(":root[data-theme='dark']"))
 const roles = parseBlocks(read('roles.css'))
-const portal = merged(roles.get(":root[data-app='portal']"))
+const customer = merged(roles.get(":root[data-app='customer']"))
 const admin = merged(roles.get(":root[data-app='admin']"))
 
 describe('colour tokens match the design spec', () => {
@@ -75,13 +75,13 @@ describe('role tokens', () => {
   })
 
   it.each(ROLE_TOKENS.map((t) => [t.name, t] as const))('%s', (name, token) => {
-    expect(portal.get(name)).toBe(token.portal)
+    expect(customer.get(name)).toBe(token.customer)
     expect(admin.get(name)).toBe(token.admin)
   })
 
   it('customer and admin declare the same role keys', () => {
-    expect([...admin.keys()].sort()).toEqual([...portal.keys()].sort())
-    expect([...portal.keys()].sort()).toEqual(ROLE_TOKENS.map((t) => t.name).sort())
+    expect([...admin.keys()].sort()).toEqual([...customer.keys()].sort())
+    expect([...customer.keys()].sort()).toEqual(ROLE_TOKENS.map((t) => t.name).sort())
   })
 })
 

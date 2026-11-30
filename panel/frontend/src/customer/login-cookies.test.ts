@@ -15,7 +15,7 @@ function setup() {
       headers: { 'Content-Type': 'application/json' },
     })
   }) as unknown as typeof globalThis.fetch
-  const tokens = createTokenStore('portal', { storage: null, events: null })
+  const tokens = createTokenStore('customer', { storage: null, events: null })
   const api = createApiClient({ tokens, fetch, baseUrl: () => 'https://portal.example/' })
   return { api, tokens, seen }
 }

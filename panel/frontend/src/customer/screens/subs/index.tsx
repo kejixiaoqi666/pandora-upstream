@@ -48,9 +48,9 @@ function MySubs() {
   if (h.subs.isPending) {
     return (
       <div className={css.page} aria-busy="true">
-        <Slot name="portal.home.banner" />
+        <Slot name="customer.home.banner" />
         <TopNotes />
-        <Slot name="portal.subscribe.notice" />
+        <Slot name="customer.subscribe.notice" />
         <Hero tone="empty">
           <Skeleton width={120} height={26} />
           <Skeleton height={48} />
@@ -60,22 +60,22 @@ function MySubs() {
         <Rows>
           <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />
         </Rows>
-        <Slot name="portal.home.aside" />
+        <Slot name="customer.home.aside" />
       </div>
     )
   }
   if (h.subs.isError) {
     return (
       <div className={css.page}>
-        <Slot name="portal.home.banner" />
+        <Slot name="customer.home.banner" />
         <TopNotes />
-        <Slot name="portal.subscribe.notice" />
+        <Slot name="customer.subscribe.notice" />
         <LoadError error={h.subs.error} onRetry={() => void h.subs.refetch()} what="套餐" />
         <SectionTitle as="h3" className={css.moreTitle}>更多</SectionTitle>
         <Rows>
           <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />
         </Rows>
-        <Slot name="portal.home.aside" />
+        <Slot name="customer.home.aside" />
       </div>
     )
   }
@@ -87,9 +87,9 @@ function MySubs() {
 
   return (
     <div className={css.page}>
-      <Slot name="portal.home.banner" />
+      <Slot name="customer.home.banner" />
       <TopNotes />
-      <Slot name="portal.subscribe.notice" />
+      <Slot name="customer.subscribe.notice" />
       {h.held.length === 0 ? (
         <Hero tone="empty">
           <Eyebrow>{h.site}</Eyebrow>
@@ -145,7 +145,7 @@ function MySubs() {
         )}
         <Row icon="card" title="有卡？去兑换" href={href('/wallet/redeem')} />
       </Rows>
-      <Slot name="portal.home.aside" />
+      <Slot name="customer.home.aside" />
       {sheets}
     </div>
   )

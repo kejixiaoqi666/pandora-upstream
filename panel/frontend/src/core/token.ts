@@ -8,7 +8,7 @@
 // 两个入口的标志键与频道名均按入口（admin / portal）严格区分。
 // ---------------------------------------------------------------------------
 
-export type AppName = 'admin' | 'portal'
+export type AppName = 'admin' | 'customer'
 
 /** 登录标志的 localStorage 键：值恒为 "1"，不含秘密；theme-boot.js 首帧前也读它。 */
 export function sessionHintKey(app: AppName): string {

@@ -2445,11 +2445,11 @@
   document.getElementById('thlist').innerHTML = TH.map(([n, id, cs, tag, builtin, on]) => `<div class="rw"><span class="sws">${cs.map((c) => `<i style="background:${c}"></i>`).join('')}</span><div class="rm"><b>${n} <span class="mono muted" style="font-weight:400">${id}</span>${builtin ? ' <span class="tg">内置</span>' : ''}${on ? ' <span class="tg green">使用中</span>' : ''}</b><small>${tag ? `标语「${tag}」` : '没有标语'}${on ? ' · 用户端所有用户看到的都是这一套' : ''}</small></div><span class="pact">${on ? '' : '<button class="link-b">激活</button>'}<button class="link-b">复制</button>${builtin ? '' : '<button class="link-b hide-m">编辑</button>'}${builtin || on ? '' : '<button class="link-d hide-m">删除</button>'}</span></div>`).join('')
   // 插槽
   const SL = [
-    ['登录页提示', 'portal.login.notice', true, '国庆活动：全场 8 折，优惠码 AUTUMN26'],
-    ['概览页横幅', 'portal.home.banner', false, ''],
-    ['概览页附加卡片', 'portal.home.aside', false, ''],
-    ['订阅页说明', 'portal.subscribe.notice', true, '导入失败时先更新客户端到最新版，再重新复制订阅链接。'],
-    ['选购页说明', 'portal.plans.notice', false, ''],
+    ['登录页提示', 'customer.login.notice', true, '国庆活动：全场 8 折，优惠码 AUTUMN26'],
+    ['概览页横幅', 'customer.home.banner', false, ''],
+    ['概览页附加卡片', 'customer.home.aside', false, ''],
+    ['订阅页说明', 'customer.subscribe.notice', true, '导入失败时先更新客户端到最新版，再重新复制订阅链接。'],
+    ['选购页说明', 'customer.plans.notice', false, ''],
   ]
   const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   document.getElementById('sllist').innerHTML = SL.map(([n, k, on, v]) => `<div class="sl"><div><b>${n}</b><small>${k}</small><label class="swl"><span class="sw ${on ? 'on' : ''}"><i></i></span>${on ? '已开启' : '已关闭'}</label></div><textarea class="inp ta" rows="2" placeholder="留空则不显示">${esc(v)}</textarea></div>`).join('')

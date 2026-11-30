@@ -10,11 +10,11 @@ import viteConfig, { themeBootFileName } from '../vite.config'
 const source = readFileSync(new URL('../src/core/theme-boot.js', import.meta.url), 'utf8')
 // appearance.ts 依赖 React 与运行时，这个（node 侧的）测试不 import 它，按源码文本核对键名
 const appearanceSource = readFileSync(new URL('../src/customer/appearance.ts', import.meta.url), 'utf8')
-const APPEARANCE_CACHE_KEY = 'pandora-portal-appearance'
+const APPEARANCE_CACHE_KEY = 'pandora-customer-appearance'
 
 function run(
   getItem: (key: string) => string | null,
-  app = 'portal',
+  app = 'customer',
   loc: { hash?: string; search?: string } = {},
 ) {
   const attrs: Record<string, string> = { 'data-app': app }
@@ -61,7 +61,7 @@ describe('theme-boot.js', () => {
   })
 })
 
-describe('theme-boot.js cached portal theme', () => {
+describe('theme-boot.js cached customer theme', () => {
   // 与 appearance.ts 的 themeCacheValue 同形：{ v: 1, light, dark }（那边的单测核对它写出的形状）
   const cache = JSON.stringify({ v: 1, light: { '--brand': '#b9442b', '--bg': '#fffaf0' }, dark: { '--brand': '#e46e52' } })
   const storage = (theme: string | null, appearance: string | null) => (key: string) =>
@@ -79,7 +79,7 @@ describe('theme-boot.js cached portal theme', () => {
     expect(dark).toEqual({ theme: 'dark', props: { '--brand': '#e46e52' }, home: undefined })
   })
 
-  it('never paints the portal colours onto the admin console (same origin, same storage)', () => {
+  it('never paints the customer colours onto the admin console (same origin, same storage)', () => {
     expect(run(storage(null, cache), 'admin').props).toEqual({})
   })
 
@@ -97,37 +97,37 @@ describe('theme-boot.js cached portal theme', () => {
   })
 })
 
-describe('theme-boot.js portal home', () => {
-  const customerKey = sessionHintKey('portal')
+describe('theme-boot.js customer home', () => {
+  const customerKey = sessionHintKey('customer')
   const withHint = (value: string | null) => (key: string) => (key === customerKey ? value : null)
 
-  it('reads the same portal session hint key as token.ts', () => {
+  it('reads the same customer session hint key as token.ts', () => {
     expect(source).toContain(`'${customerKey}'`)
   })
 
-  it.each(['', '#', '#/', '#/?x=1'] as const)('portal without token and empty hash %j leaves home unset', (hash) => {
-    expect(run(withHint(null), 'portal', { hash }).home).toBeUndefined()
+  it.each(['', '#', '#/', '#/?x=1'] as const)('customer without token and empty hash %j leaves home unset', (hash) => {
+    expect(run(withHint(null), 'customer', { hash }).home).toBeUndefined()
   })
 
-  it('portal with the session hint sets data-home off', () => {
-    expect(run(withHint('1'), 'portal').home).toBe('off')
+  it('customer with the session hint sets data-home off', () => {
+    expect(run(withHint('1'), 'customer').home).toBe('off')
   })
 
   it('a hint value other than "1" does not count', () => {
-    expect(run(withHint('x'), 'portal').home).toBeUndefined()
+    expect(run(withHint('x'), 'customer').home).toBeUndefined()
   })
 
   it('never reads the old token keys', () => {
-    expect(source).not.toContain('pandora-portal-token')
+    expect(source).not.toContain('pandora-customer-token')
     expect(source).not.toContain('pandora-admin-token')
   })
 
-  it.each(['#/login', '#/register', '#/subs'] as const)('portal with hash %s sets data-home off', (hash) => {
-    expect(run(withHint(null), 'portal', { hash }).home).toBe('off')
+  it.each(['#/login', '#/register', '#/subs'] as const)('customer with hash %s sets data-home off', (hash) => {
+    expect(run(withHint(null), 'customer', { hash }).home).toBe('off')
   })
 
-  it('portal with invite query sets data-home off', () => {
-    expect(run(withHint(null), 'portal', { search: '?invite=ABC' }).home).toBe('off')
+  it('customer with invite query sets data-home off', () => {
+    expect(run(withHint(null), 'customer', { search: '?invite=ABC' }).home).toBe('off')
   })
 
   it('admin entry does not set data-home even with the hint and hash', () => {
@@ -138,14 +138,14 @@ describe('theme-boot.js portal home', () => {
     const throwing = () => {
       throw new Error('SecurityError')
     }
-    expect(run(throwing, 'portal', { hash: '#/login' })).toMatchObject({ theme: 'light', home: 'off' })
-    expect(run(throwing, 'portal').home).toBeUndefined()
+    expect(run(throwing, 'customer', { hash: '#/login' })).toMatchObject({ theme: 'light', home: 'off' })
+    expect(run(throwing, 'customer').home).toBeUndefined()
   })
 })
 
 describe('theme-boot.js early refresh', () => {
   // 只跑脚本、记下发了什么：fetch 与 navigator.locks 都是替身
-  function boot(app: 'portal' | 'admin', opts: { hint?: string | null; hash?: string; locks?: boolean; fetch?: boolean } = {}) {
+  function boot(app: 'customer' | 'admin', opts: { hint?: string | null; hash?: string; locks?: boolean; fetch?: boolean } = {}) {
     const calls: { url: string; init: RequestInit }[] = []
     const lockNames: string[] = []
     const response = Promise.resolve('RESPONSE')
@@ -163,7 +163,7 @@ describe('theme-boot.js early refresh', () => {
     return { calls, lockNames, pending: win.__pandoraBootRefresh }
   }
 
-  it.each(['portal', 'admin'] as const)('%s with the session hint posts v1/auth/refresh under the same lock as api.ts', async (app) => {
+  it.each(['customer', 'admin'] as const)('%s with the session hint posts v1/auth/refresh under the same lock as api.ts', async (app) => {
     const { calls, lockNames, pending } = boot(app)
     expect(calls).toEqual([
       { url: 'v1/auth/refresh', init: { method: 'POST', headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' } },
@@ -173,21 +173,78 @@ describe('theme-boot.js early refresh', () => {
   })
 
   it('sends without navigator.locks too', () => {
-    expect(boot('portal', { locks: false }).calls).toHaveLength(1)
+    expect(boot('customer', { locks: false }).calls).toHaveLength(1)
   })
 
   it.each([null, 'x'])('does nothing without a real session hint (%j): anonymous visitors spend no refresh quota', (hint) => {
-    const { calls, pending } = boot('portal', { hint })
+    const { calls, pending } = boot('customer', { hint })
     expect(calls).toEqual([])
     expect(pending).toBeUndefined()
   })
 
   it.each(['#/quick-login/abc', '#/mail-login/abc?x=1'])('does nothing when the address carries a login token (%s)', (hash) => {
-    expect(boot('portal', { hash }).calls).toEqual([])
+    expect(boot('customer', { hash }).calls).toEqual([])
   })
 
   it('does nothing without fetch', () => {
-    expect(boot('portal', { fetch: false }).pending).toBeUndefined()
+    expect(boot('customer', { fetch: false }).pending).toBeUndefined()
+  })
+})
+
+// N1 改名前的旧键（改名前的版本写的）。搬迁代码与这组用例一起删，日期见 docs/backlog.md
+describe('theme-boot.js moves the pre-rename customer keys', () => {
+  const OLD_SESSION = 'pandora-portal-session'
+  const OLD_APPEARANCE = 'pandora-portal-appearance'
+  const cache = JSON.stringify({ v: 1, light: { '--brand': '#123456' }, dark: {} })
+
+  function boot(seed: Record<string, string>, app: 'customer' | 'admin' = 'customer') {
+    const store = new Map(Object.entries(seed))
+    const attrs: Record<string, string> = { 'data-app': app }
+    const props: Record<string, string> = {}
+    const calls: string[] = []
+    runInNewContext(source, {
+      window: {
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => void store.set(k, v),
+          removeItem: (k: string) => void store.delete(k),
+        },
+        location: { hash: '', search: '' },
+        fetch: (url: string) => (calls.push(url), Promise.resolve('RESPONSE')),
+      },
+      Object,
+      document: {
+        documentElement: {
+          setAttribute: (k: string, v: string) => (attrs[k] = v),
+          getAttribute: (k: string) => attrs[k] ?? null,
+          style: { setProperty: (k: string, v: string) => (props[k] = v) },
+        },
+      },
+    })
+    return { store: Object.fromEntries(store), home: attrs['data-home'], props, calls }
+  }
+
+  it('moves an old login flag and cache, then uses them in the same run (no logout, no flash of the home page)', () => {
+    const r = boot({ [OLD_SESSION]: '1', [OLD_APPEARANCE]: cache })
+    expect(r.store).toEqual({ [sessionHintKey('customer')]: '1', [APPEARANCE_CACHE_KEY]: cache })
+    expect(r.home).toBe('off')
+    expect(r.calls).toEqual(['v1/auth/refresh'])
+    expect(r.props).toEqual({ '--brand': '#123456' })
+  })
+
+  it('keeps the new value when both exist and still drops the old key', () => {
+    const r = boot({ [OLD_SESSION]: 'stale', [sessionHintKey('customer')]: '1', [OLD_APPEARANCE]: 'old', [APPEARANCE_CACHE_KEY]: cache })
+    expect(r.store).toEqual({ [sessionHintKey('customer')]: '1', [APPEARANCE_CACHE_KEY]: cache })
+  })
+
+  it('also moves when the admin console is opened first (same origin, same storage), without touching admin keys', () => {
+    const r = boot({ [OLD_SESSION]: '1', 'pandora-admin-session': '1' }, 'admin')
+    expect(r.store).toEqual({ [sessionHintKey('customer')]: '1', 'pandora-admin-session': '1' })
+  })
+
+  it('does nothing for visitors that never logged in', () => {
+    const r = boot({})
+    expect(r).toMatchObject({ store: {}, home: undefined, calls: [] })
   })
 })
 

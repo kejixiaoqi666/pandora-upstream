@@ -95,7 +95,7 @@ describe('后台首屏快照随登录状态删除', () => {
   })
 
   it('用户端不存也不删这份快照', () => {
-    const runtime = createAppRuntime('portal')
+    const runtime = createAppRuntime('customer')
     runtime.tokens.set('token-user')
     storage.setItem(SNAPSHOT_KEY, SNAPSHOT)
     runtime.tokens.clear()

@@ -396,7 +396,7 @@ export function mockApi(app: MockApp): Plugin {
       return send(res, 200, {
         site_name: readSharedSiteName() ?? MOCK_SITE,
         theme: shared ? shared.theme : { id: randomUUID(), code: 'paper', name: '默认 · 森林绿', is_builtin: true, is_active: true, tokens: { light: {}, dark: {} }, branding: {} },
-        slots: { 'portal.login.notice': '<p>国庆活动：全场 8 折，优惠码 AUTUMN26</p>' },
+        slots: { 'customer.login.notice': '<p>国庆活动：全场 8 折，优惠码 AUTUMN26</p>' },
       })
     }
     if (app === 'customer' && route === 'POST /v1/auth/register/start') {

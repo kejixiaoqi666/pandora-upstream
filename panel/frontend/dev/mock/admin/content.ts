@@ -494,16 +494,16 @@ async function saveTheme(ctx: MockContext): Promise<MockResult> {
 }
 
 const SLOT_CATALOG: ReadonlyArray<readonly [string, string, string]> = [
-  ['portal.login.notice', '登录页提示', '登录框上方，未登录访客可见'],
-  ['portal.home.banner', '我的套餐横幅', '我的套餐页最顶部，通栏'],
-  ['portal.home.aside', '我的套餐附加卡片', '我的套餐页内容下方'],
-  ['portal.subscribe.notice', '我的套餐说明', '「我的套餐」页顶部，横幅下方'],
-  ['portal.plans.notice', '选购页说明', '「选购套餐」页顶部，适合放退换与发票说明'],
+  ['customer.login.notice', '登录页提示', '登录框上方，未登录访客可见'],
+  ['customer.home.banner', '我的套餐横幅', '我的套餐页最顶部，通栏'],
+  ['customer.home.aside', '我的套餐附加卡片', '我的套餐页内容下方'],
+  ['customer.subscribe.notice', '我的套餐说明', '「我的套餐」页顶部，横幅下方'],
+  ['customer.plans.notice', '选购页说明', '「选购套餐」页顶部，适合放退换与发票说明'],
 ]
 const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
 const savedSlots = new Map<string, { content: string; enabled: boolean; updated_at: string }>([
-  ['portal.login.notice', { content: '国庆活动：全场 8 折，优惠码 AUTUMN26', enabled: true, updated_at: '2026-09-20 10:12' }],
-  ['portal.subscribe.notice', { content: '订阅地址请勿分享，泄露后可在本页一键更换。', enabled: true, updated_at: '2026-09-02 18:40' }],
+  ['customer.login.notice', { content: '国庆活动：全场 8 折，优惠码 AUTUMN26', enabled: true, updated_at: '2026-09-20 10:12' }],
+  ['customer.subscribe.notice', { content: '订阅地址请勿分享，泄露后可在本页一键更换。', enabled: true, updated_at: '2026-09-02 18:40' }],
 ])
 
 /** 净化的粗略模拟：去掉 script / style 元素与 on* 属性，逐条说明；空内容回 null（与 Go 的 nil 切片一致） */

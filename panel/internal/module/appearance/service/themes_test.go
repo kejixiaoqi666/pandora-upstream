@@ -86,11 +86,11 @@ func TestSaveSlotRejectsUnknownKeyAndNUL(t *testing.T) {
 	if !thIsValidationOn(err, "key") {
 		t.Fatalf("未知 key: %v", err)
 	}
-	_, err = s.SaveSlot(context.Background(), SaveSlotInput{Key: "portal.footer", Content: "hi"})
+	_, err = s.SaveSlot(context.Background(), SaveSlotInput{Key: "customer.footer", Content: "hi"})
 	if !thIsValidationOn(err, "key") {
-		t.Fatalf("未知 key (portal.footer): %v", err)
+		t.Fatalf("未知 key (customer.footer): %v", err)
 	}
-	_, err = s.SaveSlot(context.Background(), SaveSlotInput{Key: "portal.plans.notice", Content: "a\x00b"})
+	_, err = s.SaveSlot(context.Background(), SaveSlotInput{Key: "customer.plans.notice", Content: "a\x00b"})
 	if !thIsValidationOn(err, "content") {
 		t.Fatalf("NUL content: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestSaveSlotRejectsUnknownKeyAndNUL(t *testing.T) {
 
 // 插槽位以最新一次改 CHECK 的迁移为准，再改 CHECK 时把路径换成新迁移。
 func TestSlotCatalogMatchesMigration(t *testing.T) {
-	path := "../../../../db/migrations/00062_content_appearance_trim.sql"
+	path := "../../../../db/migrations/00185_customer_rename.sql"
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

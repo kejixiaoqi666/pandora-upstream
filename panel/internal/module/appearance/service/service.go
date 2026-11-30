@@ -118,11 +118,11 @@ type PublicAppearance struct {
 //
 // 放在代码里而不是库里：这些位置对应前端模板里的挂载点，两者必须同步改（迁移里的 CHECK 也是这五个，最新一次改在 00062）。
 var SlotCatalog = []struct{ Key, Label, Where string }{
-	{"portal.login.notice", "登录页提示", "登录框上方，未登录访客可见"},
-	{"portal.home.banner", "我的套餐横幅", "我的套餐页最顶部，通栏"},
-	{"portal.home.aside", "我的套餐附加卡片", "我的套餐页内容下方"},
-	{"portal.subscribe.notice", "我的套餐说明", "「我的套餐」页顶部，横幅下方"},
-	{"portal.plans.notice", "选购页说明", "「选购套餐」页顶部，适合放退换与发票说明"},
+	{"customer.login.notice", "登录页提示", "登录框上方，未登录访客可见"},
+	{"customer.home.banner", "我的套餐横幅", "我的套餐页最顶部，通栏"},
+	{"customer.home.aside", "我的套餐附加卡片", "我的套餐页内容下方"},
+	{"customer.subscribe.notice", "我的套餐说明", "「我的套餐」页顶部，横幅下方"},
+	{"customer.plans.notice", "选购页说明", "「选购套餐」页顶部，适合放退换与发票说明"},
 }
 
 // MaxSlotBytes 是净化后插槽内容的上限（与表上的 CHECK 一致）。

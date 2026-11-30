@@ -74,7 +74,7 @@ const preview: Preview = {
         title: '入口',
         icon: 'browser',
         items: [
-          { value: 'portal', title: '用户端' },
+          { value: 'customer', title: '用户端' },
           { value: 'admin', title: '管理后台' },
         ],
         dynamicTitle: true,

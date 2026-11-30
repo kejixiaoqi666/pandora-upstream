@@ -35,7 +35,7 @@ export function createAppRuntime(
 ): AppRuntime {
   const tokens = createTokenStore(app)
   const queryClient = createQueryClient()
-  const refreshLockName = app === 'portal' ? 'pandora-portal-refresh' : 'pandora-admin-refresh'
+  const refreshLockName = app === 'customer' ? 'pandora-customer-refresh' : 'pandora-admin-refresh'
   const interception = createInterceptionController()
   const challenge = createChallengeController()
   const api = createApiClient({

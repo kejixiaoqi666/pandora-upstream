@@ -16,7 +16,7 @@ import { Segmented } from '../ui'
 import { ComponentsDemo } from './ComponentsDemo'
 import css from './Showcase.module.css'
 
-type App = 'portal' | 'admin'
+type App = 'customer' | 'admin'
 
 interface Mismatch {
   name: string
@@ -105,7 +105,7 @@ const TAGS = [
 export function Showcase() {
   const theme = useTheme()
   const [app, setAppState] = useState<App>(() =>
-    document.documentElement.getAttribute('data-app') === 'admin' ? 'admin' : 'portal',
+    document.documentElement.getAttribute('data-app') === 'admin' ? 'admin' : 'customer',
   )
   const setApp = (next: App) => {
     document.documentElement.setAttribute('data-app', next)
@@ -136,7 +136,7 @@ export function Showcase() {
             value={app}
             onChange={setApp}
             options={[
-              { value: 'portal', label: '门户' },
+              { value: 'customer', label: '门户' },
               { value: 'admin', label: '后台' },
             ]}
           />
@@ -269,7 +269,7 @@ export function Showcase() {
         </div>
       </Section>
 
-      <Section no="05" title={`角色令牌 · 当前入口：${app === 'portal' ? '门户' : '后台'}`}>
+      <Section no="05" title={`角色令牌 · 当前入口：${app === 'customer' ? '门户' : '后台'}`}>
         <div className={css.roleDemo}>
           <span className={css.accentBlock} style={{ height: 'var(--h-control)' }}>
             主操作 · --h-control
@@ -293,7 +293,7 @@ export function Showcase() {
           {ROLE_TOKENS.map((t) => (
             <div key={t.name} className={css.roleRow}>
               <span className="mono">{t.name}</span>
-              <span className={`mono ${app === 'portal' ? '' : css.muted}`}>{t.portal}</span>
+              <span className={`mono ${app === 'customer' ? '' : css.muted}`}>{t.customer}</span>
               <span className={`mono ${app === 'admin' ? '' : css.muted}`}>{t.admin}</span>
               <span className={css.muted}>{t.use}</span>
             </div>
@@ -301,7 +301,7 @@ export function Showcase() {
         </div>
       </Section>
 
-      <Section no="06" title={`组件 · 当前入口：${app === 'portal' ? '门户' : '后台'}`}>
+      <Section no="06" title={`组件 · 当前入口：${app === 'customer' ? '门户' : '后台'}`}>
         <ComponentsDemo />
       </Section>
     </div>

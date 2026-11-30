@@ -35,7 +35,7 @@ const read = (p: string) => readFileSync(p, 'utf8')
 
 /** 允许出现 dangerouslySetInnerHTML 的文件，与它的内容为什么安全 */
 const HTML_SINKS: Record<string, string> = {
-  'customer/AuthPage.tsx': '登录页插槽 portal.login.notice，服务端 appearance 读写各净化一次',
+  'customer/AuthPage.tsx': '登录页插槽 customer.login.notice，服务端 appearance 读写各净化一次',
   'customer/screens/common/Blocks.tsx': '通用插槽，同上',
 }
 
