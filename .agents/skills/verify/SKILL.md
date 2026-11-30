@@ -83,7 +83,7 @@ CI 只以 GitHub Actions 为准。
 | nodeapi.yml | buf lint、格式、生成代码一致、对上一提交不破坏兼容 | 改了 `nodeapi/` |
 | go-vulncheck.yml | govulncheck 扫 panel、pdnd、`tests/subscription-e2e/tools`。**只报告、不挡合并**：结论在 job summary 与 warning 注解里 | 改了 go.mod / go.sum 后看 summary；怎么读见 deps-upgrade |
 | subscription-e2e.yml | 订阅渲染端到端矩阵（`tests/subscription-e2e/scripts/run.sh`）：面板渲染的订阅交给 sing-box 与官方 mihomo，经本地 NativeCore 实连；矩阵有 FAIL 就红 | 改了订阅渲染、协议 schema、节点配置文档、pdnd 的 kernel / internal / go.mod；怎么读矩阵见 subscription-e2e |
-| gitleaks.yml | 用 `.gitleaks.toml` 扫全部历史；先跑旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本的例外清单里，本地同一条命令）；每次推送与 PR 都跑，没有路径过滤 | 每次都看：gitleaks 红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气；旧名守卫红了按输出改成 `customer` /「用户端」 |
+| gitleaks.yml | 两个 job：用 `.gitleaks.toml` 扫全部历史；另一个 job 跑旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本的例外清单里，本地同一条命令）；每次推送与 PR 都跑，没有路径过滤 | 每次都看：gitleaks 红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气；旧名守卫红了按输出改成 `customer` /「用户端」 |
 | release.yml | 推 `v*` 标签时构建两个架构的包、出来源证明、建 Release；手动触发是演练，只出 artifact | 发版与演练，见 release |
 
 新加不需要数据库和 root 的部署桩测试，补进 panel-deploy.yml 里两处 `tests=(...)` 清单；新加 e2e 脚本，补进 panel-newstack.yml 对应步骤的 `for s in …`。

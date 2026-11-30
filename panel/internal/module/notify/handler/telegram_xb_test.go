@@ -204,7 +204,7 @@ func TestCustomerMeTelegramDiscussLink(t *testing.T) {
 				Bound:       true,
 				Username:    "ptl_user",
 				Enabled:     true,
-				DiscussLink: "https://t.me/portal_group",
+				DiscussLink: "https://t.me/example_group",
 			},
 		}}
 		e, _ := p6Engine(fake, uid)
@@ -216,8 +216,8 @@ func TestCustomerMeTelegramDiscussLink(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
-		if res.DiscussLink == nil || *res.DiscussLink != "https://t.me/portal_group" {
-			t.Fatalf("discuss_link want https://t.me/portal_group, got %v", res.DiscussLink)
+		if res.DiscussLink == nil || *res.DiscussLink != "https://t.me/example_group" {
+			t.Fatalf("discuss_link want https://t.me/example_group, got %v", res.DiscussLink)
 		}
 	}
 }

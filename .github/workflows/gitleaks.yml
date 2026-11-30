@@ -3,7 +3,8 @@ name: Gitleaks
 # 仓库公开的红线闸门：用 .gitleaks.toml（内置密钥格式 + 本项目专属格式）扫全部历史。
 # 提交前的 .githooks/pre-commit 只扫暂存区，而且只在装了钩子的环境里生效；这里对每次推送与 PR 兜底。
 # 不设路径过滤：密钥可能出现在任何文件里，文档也算。全历史扫一遍只要几秒。
-# 同一个 job 顺带跑旧名守卫（.github/scripts/legacy-names.sh）：它也要看全仓库的每次推送，单开一个 workflow 不值。
+# 同一个 workflow 另有一个 job 跑旧名守卫（.github/scripts/legacy-names.sh）：它也要看全仓库的每次推送，单开一个 workflow 不值；
+# 分成两个 job，守卫红了不影响密钥扫描照跑。
 on:
   workflow_dispatch:
   push:
@@ -33,9 +34,6 @@ jobs:
         with:
           # 扫全部历史，不是只扫最新提交
           fetch-depth: 0
-      - name: Legacy names
-        # 用户端的旧名只许出现在脚本里的例外清单里（改名批次 N1，docs/glossary.md）
-        run: bash .github/scripts/legacy-names.sh
       - name: Install gitleaks
         # 版本与摘要和 .agents/setup 成对改。摘要取自 GitHub release 公布的 checksums 文件
         env:
@@ -53,3 +51,13 @@ jobs:
       - name: Scan
         # --redact：命中的值不进日志（日志公开）
         run: gitleaks git --redact --no-banner --config .gitleaks.toml .
+
+  legacy-names:
+    name: Legacy names
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        # 用户端的旧名只许出现在脚本里的例外清单里（改名批次 N1，docs/glossary.md）
+        run: bash .github/scripts/legacy-names.sh
