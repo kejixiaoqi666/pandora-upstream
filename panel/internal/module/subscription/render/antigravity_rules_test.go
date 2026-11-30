@@ -13,7 +13,7 @@ func TestAntigravityTextProfiles(t *testing.T) {
 		t.Run(string(f), func(t *testing.T) {
 			nodes := []Node{nodeByName(t, "ss-aes128"), nodeByName(t, "ss-chacha")}
 			nodes[0].Name = antigravityGroup
-			body, _, count := RenderRequest(Request{Format: f, Nodes: nodes, ProxyUUID: fixtureUUID, InfoLines: []string{"info"}})
+			body, _, count := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: nodes, ProxyUUID: fixtureUUID, InfoLines: []string{"info"}})
 			s := string(body)
 			ini := f == FormatSurge || f == FormatSurfboard
 			group := `  - {name: Antigravity, type: select, proxies: ["Antigravity · 1", "ss-chacha"]}`
@@ -33,7 +33,7 @@ func TestAntigravityTextProfiles(t *testing.T) {
 				t.Fatalf("%s 的 wildcard 支持范围不符", f)
 			}
 
-			body, _, count = RenderRequest(Request{Format: f, Nodes: []Node{{Name: "bad", Type: "unsupported"}}, ProxyUUID: fixtureUUID})
+			body, _, count = RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{{Name: "bad", Type: "unsupported"}}, ProxyUUID: fixtureUUID})
 			s = string(body)
 			if count != 0 || strings.Contains(s, "Antigravity = select") || strings.Contains(s, "name: Antigravity") {
 				t.Fatal("无候选时不应生成悬空 Antigravity 组")
@@ -63,7 +63,7 @@ func TestAntigravityExcludesHongKong(t *testing.T) {
 	hk.CountryCode, jp.CountryCode = " hk ", "JP"
 	for _, f := range []Format{FormatClash, FormatClashPremium, FormatStash, FormatSurge, FormatSurfboard, FormatSingbox} {
 		t.Run(string(f), func(t *testing.T) {
-			body, _, count := RenderRequest(Request{Format: f, Nodes: []Node{hk, jp}, ProxyUUID: fixtureUUID})
+			body, _, count := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{hk, jp}, ProxyUUID: fixtureUUID})
 			s := string(body)
 			var members []string
 			switch f {
@@ -92,7 +92,7 @@ func TestAntigravityExcludesHongKong(t *testing.T) {
 				t.Fatalf("Antigravity 成员应只有非香港节点，得到 %v（节点数 %d）", members, count)
 			}
 
-			body, _, _ = RenderRequest(Request{Format: f, Nodes: []Node{hk}, ProxyUUID: fixtureUUID})
+			body, _, _ = RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{hk}, ProxyUUID: fixtureUUID})
 			s = string(body)
 			if strings.Contains(s, "Antigravity = select") || strings.Contains(s, "name: Antigravity") || strings.Contains(s, `"tag": "Antigravity"`) {
 				t.Fatal("只有香港节点时不应生成 Antigravity 组")
@@ -109,7 +109,7 @@ func TestAntigravityExcludesHongKong(t *testing.T) {
 
 func TestAntigravitySingboxProfiles(t *testing.T) {
 	nodes := []Node{nodeByName(t, "ss-aes128"), nodeByName(t, "ss-chacha")}
-	body, _, count := RenderRequest(Request{Format: FormatSingbox, Nodes: nodes, ProxyUUID: fixtureUUID, InfoLines: []string{"info"}})
+	body, _, count := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: FormatSingbox, Nodes: nodes, ProxyUUID: fixtureUUID, InfoLines: []string{"info"}})
 	var doc singboxTemplateDoc
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestAntigravitySingboxProfiles(t *testing.T) {
 
 func TestAntigravityNodeOnlyFormatsUnchanged(t *testing.T) {
 	for _, f := range []Format{FormatLoon, FormatQuantumultX, FormatURI, FormatShadowrocket, FormatSIP008} {
-		body, _, _ := RenderRequest(Request{Format: f, Nodes: sampleNodes()[:1], ProxyUUID: fixtureUUID})
+		body, _, _ := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: sampleNodes()[:1], ProxyUUID: fixtureUUID})
 		if strings.Contains(string(body), antigravityGroup) || strings.Contains(string(body), "cloudcode") {
 			t.Fatalf("%s 节点型订阅不应混入 Antigravity 策略", f)
 		}

@@ -22,6 +22,10 @@ type wiringExtras struct {
 	v settingssvc.SubscriptionExtras
 }
 
+func (f *wiringExtras) SubscriptionRuleGroups(context.Context) ([]settingssvc.SubscriptionRuleGroup, error) {
+	return nil, nil
+}
+
 func (f *wiringExtras) SubscriptionExtras(context.Context) (settingssvc.SubscriptionExtras, error) {
 	return f.v, nil
 }

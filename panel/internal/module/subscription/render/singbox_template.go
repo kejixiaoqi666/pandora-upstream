@@ -124,8 +124,9 @@ func leadingInt(s string) (int, string, bool) {
 
 // singboxFrame 在出站列表外面套上 log、dns、inbounds、route 与 experimental。proxy 是默认出站：
 // 有节点时是「节点选择」，一个节点都没有时是 direct（这时境外 DNS 与规则集下载也只能直连）。
-// ruleSetVia 是规则集下载出口：有节点时是「自动选择」，没有时为空（直连）。
-func singboxFrame(outbounds []map[string]any, proxy, ruleSetVia string, hasClaude bool, dialect singboxDialect, tmpl SingboxTemplate, cover *singboxCoverDNS) map[string]any {
+// ruleSetVia 是规则集下载出口：有节点时是「自动选择」，没有时为空（直连）。groupRules 是分流组的路由规则（ruleGroupSet.singboxRules），
+// 排在私有地址直连之后、广告与国内规则之前。
+func singboxFrame(outbounds []map[string]any, proxy, ruleSetVia string, groupRules []map[string]any, dialect singboxDialect, tmpl SingboxTemplate, cover *singboxCoverDNS) map[string]any {
 	t := tmpl.withDefaults()
 	viaProxy := func(m map[string]any, key string) map[string]any {
 		if proxy != "direct" {
@@ -148,8 +149,7 @@ func singboxFrame(outbounds []map[string]any, proxy, ruleSetVia string, hasClaud
 		{"ip_is_private": true, "action": "route", "outbound": "direct"},
 	}
 	ruleSets := []map[string]any{}
-	routeRules = append(routeRules, singboxClaudeRules(proxy, hasClaude)...)
-	routeRules = append(routeRules, singboxAntigravityRules(hasClaude)...)
+	routeRules = append(routeRules, groupRules...)
 	if t.BlockAds {
 		dnsRules = append(dnsRules, map[string]any{"rule_set": []string{singboxGeositeAds}, "action": "reject"})
 		routeRules = append(routeRules, map[string]any{"rule_set": []string{singboxGeositeAds}, "action": "reject"})

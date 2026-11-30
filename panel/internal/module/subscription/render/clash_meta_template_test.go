@@ -16,6 +16,8 @@ func clashMetaBody(t *testing.T) string {
 		Nodes:     sampleNodes(),
 		ProxyUUID: fixtureUUID,
 		InfoLines: []string{"剩余流量：1.00 GB"},
+		// 两组预置分流组开着（与升级上来的站点一致）
+		RuleGroups: PresetRuleGroups(),
 	})
 	return string(body)
 }

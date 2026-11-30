@@ -60,8 +60,8 @@ func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
 
 	realProxies := make([]map[string]any, 0, len(realNodes))
 	realNames := make([]string, 0, len(realNodes))
-	var candidates claudeCandidates
-	var exclusiveNames []string // 专属协议节点：不进自动选择与故障转移（clashMetaGroups）
+	groups := newRuleGroupSet(rc.ruleGroups) // 分流组（rule_groups.go）
+	var exclusiveNames []string              // 专属协议节点：不进自动选择与故障转移（clashMetaGroups）
 	for _, n := range realNodes {
 		p := convert(n)
 		if p == nil {
@@ -69,7 +69,7 @@ func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
 		}
 		realProxies = append(realProxies, p)
 		realNames = append(realNames, n.Name)
-		candidates.consider(n)
+		groups.consider(n)
 		if isPandoraType(n.Type) {
 			exclusiveNames = append(exclusiveNames, n.Name)
 		}
@@ -113,9 +113,9 @@ func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
 		body := fillTemplate(defaultClashMetaTemplate, map[string]string{
 			phDNSCore:     dnsCore,
 			phProxies:     proxiesVal,
-			phProxyGroups: clashMetaGroups(realNames, infoNames, exclusiveNames) + candidates.yamlGroup() + antigravityYAMLGroup(candidates),
+			phProxyGroups: clashMetaGroups(realNames, infoNames, exclusiveNames) + groups.yamlGroups(),
 			phDNSPolicy:   clashMetaDNSPolicy(covers, rc.coverNameservers(true)),
-			phRules:       clashMetaRules(candidates.textTarget(), antigravityTarget(len(candidates) > 0)),
+			phRules:       clashMetaRules(groups.textRules(FormatClash)),
 		})
 		return body, "text/yaml; charset=utf-8", len(realProxies)
 	}
@@ -139,10 +139,15 @@ func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
 	if kind == clashStash {
 		format = FormatStash
 	}
-	rules := claudeTextRules(format, candidates.textTarget()) + "\n" + antigravityTextRules(format, antigravityTarget(len(candidates) > 0))
-	body := fillTemplate(defaultClashTemplate, map[string]string{
+	tmpl := defaultClashTemplate
+	rules := groups.textRules(format)
+	if rules == "" {
+		// 没有开着的分流组：去掉规则占位那一行，不留空行
+		tmpl = dropLinesWith(tmpl, phRules)
+	}
+	body := fillTemplate(tmpl, map[string]string{
 		phProxies:     proxiesVal,
-		phProxyGroups: proxyGroupsVal + candidates.yamlGroup() + antigravityYAMLGroup(candidates),
+		phProxyGroups: proxyGroupsVal + groups.yamlGroups(),
 		phRules:       rules,
 	})
 

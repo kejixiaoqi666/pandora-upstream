@@ -67,6 +67,8 @@ type Request struct {
 	PandoraTypes []string
 	// NodeUID 是这份订阅的节点用户号（subscriptions.node_uid）：Fraw 的用户标识、非对称 Fless 的 user_id
 	NodeUID int64
+	// RuleGroups 是开着的分流组（rule_groups.go），按顺序写；空就没有分流组。只读
+	RuleGroups []RuleGroup
 }
 
 // renderCtx 是前处理之后交给各格式的输入。
@@ -85,6 +87,8 @@ type renderCtx struct {
 	pandoraTypes []string
 	nodeUID      int64
 	clashFakeIP  bool
+	// ruleGroups 是去掉坏组之后的分流组（newRuleGroupSet）
+	ruleGroups []RuleGroup
 }
 
 // clashKind 是 renderClash 要出的 Clash 系变体。
@@ -249,11 +253,12 @@ func prepare(r Request) renderCtx {
 			nodes[i].Name = lineSafeName(nodes[i].Name)
 		}
 	}
+	groups := newRuleGroupSet(r.RuleGroups)
 	switch r.Format {
 	case FormatClash:
-		nodes = uniqueNodeNames(nodes, claudeGroup, antigravityGroup, "故障转移", "流媒体", "专属协议", "GLOBAL", "PASS", "COMPATIBLE", "REJECT-DROP")
+		nodes = uniqueNodeNames(nodes, append(groups.names(), "故障转移", "流媒体", "专属协议", "GLOBAL", "PASS", "COMPATIBLE", "REJECT-DROP")...)
 	case FormatClashPremium, FormatStash, FormatSurge, FormatSurfboard, FormatSingbox:
-		nodes = uniqueNodeNames(nodes, claudeGroup, antigravityGroup)
+		nodes = uniqueNodeNames(nodes, groups.names()...)
 	default:
 		nodes = uniqueNodeNames(nodes)
 	}
@@ -271,6 +276,7 @@ func prepare(r Request) renderCtx {
 		pandoraTypes: r.PandoraTypes,
 		nodeUID:      r.NodeUID,
 		clashFakeIP:  r.ClashFakeIP,
+		ruleGroups:   groups.groups,
 	}
 }
 

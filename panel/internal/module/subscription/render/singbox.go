@@ -24,8 +24,11 @@ func renderSingbox(rc renderCtx) ([]byte, string, int) {
 	outs := []map[string]any{}
 	var helpers []map[string]any
 	var tags []string
-	var candidates claudeCandidates
-	used := map[string]bool{"direct": true, "节点选择": true, "自动选择": true, claudeGroup: true, antigravityGroup: true}
+	groupSet := newRuleGroupSet(rc.ruleGroups) // 分流组（rule_groups.go）
+	used := map[string]bool{"direct": true, "节点选择": true, "自动选择": true}
+	for _, name := range groupSet.names() {
+		used[name] = true
+	}
 	for _, n := range rc.nodes {
 		used[n.Name] = true
 	}
@@ -61,7 +64,7 @@ func renderSingbox(rc renderCtx) ([]byte, string, int) {
 		}
 		outs = append(outs, o)
 		tags = append(tags, n.Name)
-		candidates.consider(n)
+		groupSet.consider(n)
 	}
 
 	var infoOuts []map[string]any
@@ -93,12 +96,7 @@ func renderSingbox(rc renderCtx) ([]byte, string, int) {
 			"type": "urltest", "tag": "自动选择",
 			"outbounds": tags, "url": "http://www.gstatic.com/generate_204", "interval": "5m",
 		}
-		groups := []map[string]any{selector, urltest}
-		if len(candidates) > 0 {
-			groups = append(groups, map[string]any{"type": "selector", "tag": claudeGroup, "outbounds": []string(candidates)})
-			// Antigravity 与 Claude 用同一批候选：排除信息节点和香港出口
-			groups = append(groups, map[string]any{"type": "selector", "tag": antigravityGroup, "outbounds": append([]string(nil), candidates...)})
-		}
+		groups := append([]map[string]any{selector, urltest}, groupSet.singboxGroups()...)
 		all = append(groups, all...)
 		finalOutbound, ruleSetVia = "节点选择", "自动选择"
 	}
@@ -108,7 +106,7 @@ func renderSingbox(rc renderCtx) ([]byte, string, int) {
 	if !coverUsed {
 		cover = nil
 	}
-	body, err := json.MarshalIndent(singboxFrame(all, finalOutbound, ruleSetVia, len(candidates) > 0, dialect, rc.opt.Singbox, cover), "", "  ")
+	body, err := json.MarshalIndent(singboxFrame(all, finalOutbound, ruleSetVia, groupSet.singboxRules(finalOutbound), dialect, rc.opt.Singbox, cover), "", "  ")
 	if err != nil {
 		return []byte("{}"), "application/json; charset=utf-8", 0
 	}

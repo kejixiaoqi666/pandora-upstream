@@ -16,9 +16,14 @@ import (
 )
 
 type fakeExtrasSettings struct {
-	calls int
-	val   settingssvc.SubscriptionExtras
-	err   error
+	calls      int
+	val        settingssvc.SubscriptionExtras
+	ruleGroups []settingssvc.SubscriptionRuleGroup
+	err        error
+}
+
+func (f *fakeExtrasSettings) SubscriptionRuleGroups(context.Context) ([]settingssvc.SubscriptionRuleGroup, error) {
+	return f.ruleGroups, nil
 }
 
 func (f *fakeExtrasSettings) SubscriptionExtras(context.Context) (settingssvc.SubscriptionExtras, error) {
@@ -294,6 +299,10 @@ type invalidateOnFirstExtras struct {
 	p     *pullExtras
 }
 
+func (f *invalidateOnFirstExtras) SubscriptionRuleGroups(context.Context) ([]settingssvc.SubscriptionRuleGroup, error) {
+	return nil, nil
+}
+
 func (f *invalidateOnFirstExtras) SubscriptionExtras(context.Context) (settingssvc.SubscriptionExtras, error) {
 	f.calls++
 	if f.calls == 1 {
@@ -387,6 +396,10 @@ func TestSubscribeURLFor(t *testing.T) {
 }
 
 type countingExtras struct{ calls int }
+
+func (f *countingExtras) SubscriptionRuleGroups(context.Context) ([]settingssvc.SubscriptionRuleGroup, error) {
+	return nil, nil
+}
 
 func (f *countingExtras) SubscriptionExtras(context.Context) (settingssvc.SubscriptionExtras, error) {
 	f.calls++

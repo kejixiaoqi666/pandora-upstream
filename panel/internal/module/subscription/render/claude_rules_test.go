@@ -14,7 +14,7 @@ func TestClaudeTextProfiles(t *testing.T) {
 			n := sampleNodes()[0]
 			n.CountryCode = "JP"
 			n.Name = "Claude" // 节点与新策略重名时不能生成自引用。
-			r := Request{Format: f, Nodes: []Node{n}, ProxyUUID: fixtureUUID, InfoLines: []string{"info"}}
+			r := Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{n}, ProxyUUID: fixtureUUID, InfoLines: []string{"info"}}
 			body, _, count := RenderRequest(r)
 			s := string(body)
 			ini := f == FormatSurge || f == FormatSurfboard
@@ -88,7 +88,7 @@ func TestClaudeAnthropicGeosite(t *testing.T) {
 			n := sampleNodes()[0]
 			n.CountryCode = tc.country
 			for _, f := range []Format{FormatClash, FormatClashPremium, FormatStash, FormatSurge, FormatSurfboard, FormatLoon, FormatQuantumultX, FormatSingbox, FormatURI, FormatShadowrocket, FormatSIP008} {
-				body, _, _ := RenderRequest(Request{Format: f, Nodes: []Node{n}, ProxyUUID: fixtureUUID})
+				body, _, _ := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{n}, ProxyUUID: fixtureUUID})
 				s := string(body)
 				if f != FormatClash {
 					if strings.Contains(s, "GEOSITE,anthropic,") {
@@ -97,7 +97,7 @@ func TestClaudeAnthropicGeosite(t *testing.T) {
 					continue
 				}
 				before, after, ok := strings.Cut(s, "\n  - GEOSITE,anthropic,"+tc.target+"\n")
-				if !ok || strings.Count(s, "  - GEOSITE,") != 1 || !strings.HasSuffix(before, claudeTextRules(f, tc.target)) {
+				if !ok || strings.Count(s, "  - GEOSITE,") != 1 || !strings.HasSuffix(before+"\n  - GEOSITE,anthropic,"+tc.target, groupTextRules(f, PresetRuleGroups()[0], tc.target)) {
 					t.Fatal("唯一的 anthropic geosite 应紧跟显式 Claude 规则，并使用同一目标")
 				}
 				if !strings.Contains(before, "DOMAIN-SUFFIX,events.statsigapi.net,节点选择\n") || !strings.HasPrefix(after, "  - DOMAIN-KEYWORD,antigravity,") || !strings.Contains(after, "  - DOMAIN,browser-intake-datadoghq.com,节点选择\n") || !strings.Contains(after, "  - GEOIP,CN,DIRECT\n") {
@@ -113,7 +113,7 @@ func TestClaudeSingboxProfiles(t *testing.T) {
 		n := sampleNodes()[0]
 		n.Name = "real"
 		n.CountryCode = "JP"
-		r := Request{Format: FormatSingbox, UA: ua, Nodes: []Node{n}, ProxyUUID: fixtureUUID, InfoLines: []string{"info"}}
+		r := Request{RuleGroups: PresetRuleGroups(), Format: FormatSingbox, UA: ua, Nodes: []Node{n}, ProxyUUID: fixtureUUID, InfoLines: []string{"info"}}
 		body, _, _ := RenderRequest(r)
 		var doc singboxTemplateDoc
 		if err := json.Unmarshal(body, &doc); err != nil {
@@ -166,7 +166,7 @@ func TestClaudeNodeOnlyNameUnchanged(t *testing.T) {
 	n := sampleNodes()[0]
 	n.Name = "Claude"
 	for _, f := range []Format{FormatLoon, FormatQuantumultX, FormatURI, FormatShadowrocket, FormatSIP008} {
-		r := Request{Format: f, Nodes: []Node{n}, ProxyUUID: fixtureUUID}
+		r := Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{n}, ProxyUUID: fixtureUUID}
 		if got := prepare(r).nodes[0].Name; got != n.Name {
 			t.Fatalf("%s: 节点订阅不应预留组名，得到 %q", f, got)
 		}

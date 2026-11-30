@@ -1,6 +1,6 @@
 package service
 
-// 拉取时用到的订阅附加设置（信息节点、协议前缀，在 settings）与订阅域名分组（本模块的表），
+// 拉取时用到的订阅附加设置（信息节点、协议前缀、分流组，在 settings）与订阅域名分组（本模块的表），
 // 进程内快照 30 秒过期（serve 是单实例）；附加设置（经 settings 的监听）与订阅域名在本进程保存后立即作废，30 秒只是兜底。
 
 import (
@@ -20,9 +20,10 @@ import (
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
-// ExtrasSettings 是订阅附加设置的读取面；*settingssvc.Service 直接满足。
+// ExtrasSettings 是订阅附加设置与分流组的读取面；*settingssvc.Service 直接满足。
 type ExtrasSettings interface {
 	SubscriptionExtras(ctx context.Context) (settingssvc.SubscriptionExtras, error)
+	SubscriptionRuleGroups(ctx context.Context) ([]settingssvc.SubscriptionRuleGroup, error)
 }
 
 // extrasRepo 读订阅域名分组；*repo.Repo 直接满足。
@@ -39,9 +40,11 @@ const extrasRetry = 5 * time.Second
 // extrasSnapshot 是某一刻的附加设置与订阅域名分组。
 type extrasSnapshot struct {
 	settings settingssvc.SubscriptionExtras
-	domains  domainSet // 订阅域名分组（只读）
-	loadedAt time.Time
-	gen      uint64 // 开始读库前的失效代号；与 pullExtras.gen 不等即已作废（读时比对）
+	// ruleGroups 是开着的分流组，已换成渲染层的形状（rule_groups.go，只读）
+	ruleGroups []render.RuleGroup
+	domains    domainSet // 订阅域名分组（只读）
+	loadedAt   time.Time
+	gen        uint64 // 开始读库前的失效代号；与 pullExtras.gen 不等即已作废（读时比对）
 }
 
 // pullExtras 是快照的进程内缓存；零值可用。
@@ -81,7 +84,7 @@ func (p *pullExtras) get(ctx context.Context, src ExtrasSettings, tr extrasRepo,
 		return snap, nil
 	}
 	g := p.gen.Load()
-	settings, groups, err := readExtras(ctx, src, tr)
+	settings, ruleGroups, groups, err := readExtras(ctx, src, tr)
 	if err != nil {
 		if errs.IsCanceled(ctx, err) {
 			return nil, err
@@ -101,10 +104,11 @@ func (p *pullExtras) get(ctx context.Context, src ExtrasSettings, tr extrasRepo,
 		return &stale, nil
 	}
 	snap := &extrasSnapshot{
-		settings: settings,
-		domains:  newDomainSet(groups),
-		loadedAt: now,
-		gen:      g,
+		settings:   settings,
+		ruleGroups: ruleGroups,
+		domains:    newDomainSet(groups),
+		loadedAt:   now,
+		gen:        g,
 	}
 	if p.gen.Load() == g {
 		p.snap.Store(snap)
@@ -112,24 +116,30 @@ func (p *pullExtras) get(ctx context.Context, src ExtrasSettings, tr extrasRepo,
 	return snap, nil
 }
 
-// readExtras 读附加设置与订阅域名分组；src、tr 为 nil 的那一项取零值。
-func readExtras(ctx context.Context, src ExtrasSettings, tr extrasRepo) (settingssvc.SubscriptionExtras, []DomainGroup, error) {
+// readExtras 读附加设置、分流组与订阅域名分组；src、tr 为 nil 的那一项取零值（附加设置全关、没有分流组、没有分组）。
+func readExtras(ctx context.Context, src ExtrasSettings, tr extrasRepo) (settingssvc.SubscriptionExtras, []render.RuleGroup, []DomainGroup, error) {
 	var settings settingssvc.SubscriptionExtras
-	var err error
+	var ruleGroups []render.RuleGroup
 	if src != nil {
+		var err error
 		if settings, err = src.SubscriptionExtras(ctx); err != nil {
-			return settingssvc.SubscriptionExtras{}, nil, err
+			return settingssvc.SubscriptionExtras{}, nil, nil, err
 		}
+		rg, err := src.SubscriptionRuleGroups(ctx)
+		if err != nil {
+			return settingssvc.SubscriptionExtras{}, nil, nil, err
+		}
+		ruleGroups = renderRuleGroups(rg)
 	}
 	var groups []DomainGroup
 	if tr != nil {
 		rows, err := tr.DomainConfig(ctx)
 		if err != nil {
-			return settingssvc.SubscriptionExtras{}, nil, err
+			return settingssvc.SubscriptionExtras{}, nil, nil, err
 		}
 		groups = domainGroupsFromRows(rows)
 	}
-	return settings, groups, nil
+	return settings, ruleGroups, groups, nil
 }
 
 // liveInput 是组一次正常拉取的渲染请求要的材料。
@@ -189,10 +199,12 @@ func liveRequest(in liveInput) render.Request {
 	}
 	prefix, fakeIP := false, false
 	var rewrites map[string]string
+	var ruleGroups []render.RuleGroup
 	if in.Extras != nil {
 		prefix = in.Extras.settings.ProtocolPrefix
 		fakeIP = in.Extras.settings.ClashFakeIP
 		rewrites = hostRewritesFor(in.Format, in.Extras.settings.HostRewrites)
+		ruleGroups = in.Extras.ruleGroups
 	}
 	return render.Request{
 		Format:         in.Format,
@@ -214,6 +226,7 @@ func liveRequest(in liveInput) render.Request {
 		DNSBackups:     in.DNSBackups,
 		PandoraTypes:   render.ParsePandoraTypes(in.PandoraTypes),
 		NodeUID:        in.Row.NodeUID,
+		RuleGroups:     ruleGroups,
 	}
 }
 

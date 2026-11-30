@@ -1,67 +1,19 @@
 package render
 
-import "strings"
+// 预置分流组 Antigravity（rule_groups.go 的 Preset = PresetAntigravity）改不了的部分：组名常量、sing-box 的分条顺序与通配兜底。
+// 可编辑规则的缺省内容在 settings（settings/service/subscription_rule_groups.go）。
 
 const antigravityGroup = "Antigravity"
 
-var antigravityRuleData = []string{
-	"DOMAIN-KEYWORD,antigravity",
-	"DOMAIN,cloudcode-pa.googleapis.com",
-	"DOMAIN,daily-cloudcode-pa.googleapis.com",
-	"DOMAIN,aicode.googleapis.com",
-	"DOMAIN,cloudaicompanion.googleapis.com",
-	"DOMAIN,daily-cloudcode-pa.sandbox.googleapis.com",
-	"DOMAIN,autopush-cloudcode-pa.sandbox.googleapis.com",
-}
+// antigravityDomainRegex 是 sing-box 里与通配 *cloudcode*.googleapis.com 对应的写法。
+const antigravityDomainRegex = `(^|\.)[^.]*cloudcode[^.]*\.googleapis\.com$`
 
-func antigravityTarget(hasCandidates bool) string {
-	if !hasCandidates {
-		return "REJECT"
-	}
-	return antigravityGroup
-}
+// antigravitySingboxFieldOrder 是 sing-box 里这一组按字段分条的先后（关键字在前，与原来写死时的输出一致）。
+var antigravitySingboxFieldOrder = []string{"domain_keyword", "domain", "domain_suffix", "ip_cidr"}
 
-func antigravityYAMLGroup(candidates []string) string {
-	if len(candidates) == 0 {
-		return ""
-	}
-	return "\n  - {name: " + antigravityGroup + ", type: select, proxies: [" + joinQuoted(candidates) + "]}"
-}
-
-func antigravityTextRules(f Format, target string) string {
-	prefix := ""
-	if f == FormatClash || f == FormatClashPremium || f == FormatStash {
-		prefix = "  - "
-	}
-	rules := make([]string, 0, len(antigravityRuleData)+1)
-	for _, rule := range antigravityRuleData {
-		rules = append(rules, prefix+rule+","+target)
-	}
-	// 这条是用户给的新增接口兜底；只在已确认支持 DOMAIN-WILDCARD 的方言输出。
+// antigravityTrailingRules 是排在组规则后面的通配兜底（用户给的新增接口）；只在已确认支持 DOMAIN-WILDCARD 的方言输出。
+func antigravityTrailingRules(f Format, target string, add func(string)) {
 	if f == FormatClash || f == FormatSurge {
-		rules = append(rules, prefix+"DOMAIN-WILDCARD,*cloudcode*.googleapis.com,"+target)
+		add("DOMAIN-WILDCARD,*cloudcode*.googleapis.com," + target)
 	}
-	return strings.Join(rules, "\n")
-}
-
-func singboxAntigravityRules(hasCandidates bool) []map[string]any {
-	fields := map[string][]string{}
-	for _, line := range antigravityRuleData {
-		kind, value, _ := strings.Cut(line, ",")
-		field := map[string]string{"DOMAIN": "domain", "DOMAIN-KEYWORD": "domain_keyword"}[kind]
-		if field != "" {
-			fields[field] = append(fields[field], value)
-		}
-	}
-	fields["domain_regex"] = []string{`(^|\.)[^.]*cloudcode[^.]*\.googleapis\.com$`}
-
-	rules := make([]map[string]any, 0, len(fields))
-	for _, field := range []string{"domain_keyword", "domain", "domain_regex"} {
-		rule := map[string]any{field: fields[field], "action": "reject"}
-		if hasCandidates {
-			rule["action"], rule["outbound"] = "route", antigravityGroup
-		}
-		rules = append(rules, rule)
-	}
-	return rules
 }

@@ -25,10 +25,10 @@ func TestClaudeExitCountry(t *testing.T) {
 		{"info", Node{info: true, CountryCode: "JP"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var c claudeCandidates
+			c := newRuleGroupSet(PresetRuleGroups()[:1])
 			c.consider(tc.node)
-			if (len(c) != 0) != tc.want {
-				t.Fatalf("admitted=%v, want %v", len(c) != 0, tc.want)
+			if (len(c.cands[0]) != 0) != tc.want {
+				t.Fatalf("admitted=%v, want %v", len(c.cands[0]) != 0, tc.want)
 			}
 		})
 	}
@@ -76,7 +76,7 @@ func TestClaudeExitProfileMatrix(t *testing.T) {
 				label += "-fake-ip"
 			}
 			t.Run(tc.name+"/"+label, func(t *testing.T) {
-				profile.Nodes, profile.InfoLines, profile.ProxyUUID = tc.nodes, []string{"info"}, fixtureUUID
+				profile.Nodes, profile.InfoLines, profile.ProxyUUID, profile.RuleGroups = tc.nodes, []string{"info"}, fixtureUUID, PresetRuleGroups()
 				body, _, count := RenderRequest(profile)
 				if count != len(tc.nodes) {
 					t.Fatalf("ordinary node count=%d, want %d", count, len(tc.nodes))

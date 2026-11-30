@@ -28,6 +28,7 @@ import {
   serverSchema,
   serversResponse,
 } from '../../src/admin/screens/nodes/schemas'
+import { ruleGroupsResponseSchema } from '../../src/admin/screens/nodes/ruleGroups'
 import { planPoolsSchema, planResponseSchema, plansSchema, poolOptionsSchema } from '../../src/admin/screens/plans/schemas'
 import { accessResponse, auditResponse, clustersResponse, switchesResponse } from '../../src/admin/screens/security/schemas'
 import { traceAccountsResponse, traceIPsResponse, traceSubscribersResponse } from '../../src/admin/screens/security/trace'
@@ -101,6 +102,7 @@ const rows: Row[] = [
   { at: 'nodes/queries.ts', seed: 'nodesim 心跳', path: `v1/nodes/${s.node_id}/metrics`, query: { minutes: 1440 }, schema: metricsSchema },
   { at: 'nodes/queries.ts', seed: '后台 PUT nodes/{id}/routing', list: 'routes', path: `v1/nodes/${s.node_id}/routing`, schema: nodeRoutingSchema },
   { at: 'nodes/queries.ts', seed: '后台 PUT nodes/routing（幂等）', list: 'routes', path: 'v1/nodes/routing', schema: globalRoutingSchema },
+  { at: 'nodes/RuleGroups.tsx', path: 'v1/settings/subscription/rule-groups', schema: ruleGroupsResponseSchema },
 
   // ---- 内容与外观 ----
   { at: 'content/queries.ts', seed: '后台 POST announcements', path: 'v1/announcements', schema: announcementsResponse },

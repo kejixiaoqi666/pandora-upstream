@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// renderPlain 是不带过滤参数与信息节点的 RenderRequest，测试里按格式逐个渲染时用。
+// renderPlain 是不带过滤参数与信息节点、两组预置分流组开着且没改过的 RenderRequest，测试里按格式逐个渲染时用（golden 按它生成）。
 func renderPlain(f Format, nodes []Node, proxyUUID, ua string, opt Options) ([]byte, string, int) {
-	return RenderRequest(Request{Format: f, Nodes: nodes, ProxyUUID: proxyUUID, UA: ua, Options: opt})
+	return RenderRequest(Request{Format: f, Nodes: nodes, ProxyUUID: proxyUUID, UA: ua, Options: opt, RuleGroups: PresetRuleGroups()})
 }
 
 // 节点缓存里的 []Node 由所有命中者共享：RenderRequest 不能改它（包括协议配置 map 里嵌套的

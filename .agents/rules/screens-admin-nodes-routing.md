@@ -21,6 +21,7 @@ globs:
 
 ## 订阅下发
 - 三段：附加设置（两个开关 + 每小时拉取上限输入 + 段内保存；部分更新只发改了的键，上限前端校验 `fetchLimitError` 与后端同文案，422 标在输入框上；保存后下一次拉取就生效，不再是 30 秒）→ 订阅模板 → 订阅域名；页面级说明放 `PAGE_HELP['nodes:subscription']`。
+- 分流规则卡（`RuleGroups.tsx`，紧跟附加设置，11-30 无样稿、最朴素的一页）：`GET/POST v1/settings/subscription/rule-groups` 整份替换（`{rule_groups: [...]}`，没有重认证与幂等键），每组一块：组名、不进这组的落地国家（逗号分隔，缺省 HK）、开关、删除、规则文本框（一行一条），底栏「新加一组 / 还原 / 保存」；预置组标「预置」并说明改不了的特殊规则。纯函数与本地检查在 `ruleGroups.ts`（`checkDrafts` 的键 `rule_groups.<序号>.<字段>` 与文案同后端 `settings/service/subscription_rule_groups.go`），422 的 fields 落回对应组的输入框；假后端 `dev/mock/admin/subscription.ts` 同规则（两条 IP 段换成文档保留地址）。保存后下一次拉取生效，`PAGE_HELP['subscription']` 的「分流规则」一条
 - 订阅模板与订阅域名都是 Card 里带表头的 Table（模板：客户端 / UA 关键词 / 格式；域名：域名 / 作用范围 / 移除）。
 - 订阅模板只读：`subscription.ts` 的 `CLIENT_FORMATS` 列「客户端 → 格式」，与后端 `render.DetectFormat` 同口径（后端改判断顺序或关键词要同步）；不调模板接口，没有编辑、预览、恢复内置、设为默认，不出现 Surge。
 - 订阅域名平铺：接口仍是分组整份替换（`PUT v1/subscription-domains`），`domainGroups.ts` 的 `flattenDomains` 按组展开、作用范围取所在组的用户组；添加框旁有「作用范围」下拉（`domainScopeOptions`：每个现有组一项；没有缺省组时最前面是「缺省（新建）」；初值 `defaultScopeValue`），选了组就加进那个组（`addDomainBody` 的 `groupId`），否则加进缺省组（没有就新建「缺省」组），权重 1；移除组里最后一个域名时整组删除，先确认。其余组的名称、缺省、权重、用户组原样带回。不显示权重、分数、健康状态。

@@ -39,13 +39,13 @@ func renderManagedProfile(rc renderCtx, tmpl string, format Format, nodeLine fun
 	info, real := rc.splitInfo()
 	var realLines []string
 	var realNames []string
-	var candidates claudeCandidates
+	groups := newRuleGroupSet(rc.ruleGroups) // 分流组（rule_groups.go）
 	for _, n := range real {
 		line, _ := nodeLine(n, rc.uuid)
 		if line != "" {
 			realLines = append(realLines, line)
 			realNames = append(realNames, n.Name)
-			candidates.consider(n)
+			groups.consider(n)
 		}
 	}
 	lines := realLines
@@ -74,13 +74,12 @@ func renderManagedProfile(rc renderCtx, tmpl string, format Format, nodeLine fun
 		manual := "节点选择 = select, " + strings.Join(selectNames, ", ")
 		proxyGroups = auto + "\n" + manual
 	}
-	if len(candidates) > 0 {
-		proxyGroups += "\n" + claudeGroup + " = select, " + strings.Join(candidates, ", ")
+	proxyGroups += groups.lineGroups()
+	rules := groups.textRules(format)
+	if rules == "" {
+		// 没有开着的分流组：去掉规则占位那一行，不留空行
+		tmpl = dropLinesWith(tmpl, phRules)
 	}
-	if len(candidates) > 0 {
-		proxyGroups += "\n" + antigravityGroup + " = select, " + strings.Join(candidates, ", ")
-	}
-	rules := claudeTextRules(format, candidates.textTarget()) + "\n" + antigravityTextRules(format, antigravityTarget(len(candidates) > 0))
 	body := fillTemplate(tmpl, map[string]string{
 		phRules:        rules,
 		phProxies:      strings.Join(lines, "\n"),

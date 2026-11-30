@@ -30,6 +30,13 @@ globs:
 - 占位是纯文本替换（`fillTemplate`，`render/request.go`）：Clash 系与 Surfboard 的 `{{proxies}}`、`{{proxy_groups}}`，Surfboard 的 `{{subscribe_url}}`（订阅链接为空时 `dropLinesWith` 去掉那行），Loon 只有 `{{proxies}}`
 - 内置 Clash 模板必须与 golden 逐字节一致（`defaultClashTemplate`）
 
+## 分流组（用户 2026-11-30 定，待拍板清单第 57 项）
+- 原来写死、每份订阅都带的 Claude、Antigravity 两组改成后台可开关、可编辑的分流组：`Request.RuleGroups`（`render/rule_groups.go`）只放开着的组，空就不写任何分流组与规则（关着的组在任何格式里都不出现）。组配置存在 settings 的 `subscription.rule_groups`，经拉取快照换成 `render.RuleGroup` 传进来，渲染包不读设置
+- 每组：组名、规则（「类型,值」，类型 DOMAIN / DOMAIN-SUFFIX / DOMAIN-KEYWORD / IP-CIDR / IP-CIDR6 / IP-ASN；IP 类带 `no-resolve`，IP-ASN 只写进 Clash Meta 与 Surge，sing-box 按字段分条、不写 ASN）、排除的落地国家（按 `Node.CountryCode`；信息节点永不进组）。一个候选都没有时不写组、规则改指 `REJECT`（sing-box `reject`）。只有 Clash 系、sing-box、Surge、Surfboard 写分流
+- 预置组的特殊规则改不了，由 `RuleGroup.Preset` 带出：Claude（`claude_rules.go`）前置 downloads.claude.ai 与浏览器例外（Surge、Clash Meta 的进程名交集；sing-box 的 `process_path_regex`），后置 Clash Meta 的 `GEOSITE,anthropic`；Antigravity（`antigravity_rules.go`）后置 `DOMAIN-WILDCARD`（Clash Meta、Surge）与 sing-box 的 `domain_regex`，sing-box 里关键字一条排在最前
+- 组名进 `uniqueNodeNames` 的保留名（节点叫组名时加后缀）；保留组名表 `ReservedGroupNames` 与 settings 的 `SubscriptionRuleGroupReservedNames` 同一张（`subscription/service` 的 `TestRuleGroupContractMatchesRender` 对照）。库里坏组（撞保留名、重名、没名字）渲染时丢掉、认不出类型的规则跳过
+- 等价守卫：golden 按两组预置开着、内容没改（测试里的 `PresetRuleGroups()`，`shared_test.go` 的 `renderPlain`）渲染，与改动前逐字节相同；settings 的缺省内容开着渲染也与 golden 相同（`subscription/service` 的 `TestRuleGroupDefaultsMatchGolden`，tools/clashrulesgen 重新生成 claudeRuleData 后这里红，照着改 settings 的缺省）。都关着的输出在 `rule_groups_test.go`；没有组时 Clash Premium / Stash / Surge / Surfboard 去掉 `{{rules}}` 那一行（`dropLinesWith`），Clash Meta 的通用 AI 规则紧接前置规则
+
 ## sing-box 附带模板（用户 2026-10-07）
 - 只有 `FormatSingbox` 走 `singbox_template.go`：TUN、DNS 分流、`strategy: ipv4_only` + `default_domain_resolver` 的 `prefer_ipv4`、远程 rule-set
 - 规则集下载出口：`singboxDialectFor(ua)` — 认得出 sing-box ≥1.14 用 `http_clients` + `default_http_client`，否则 `download_detour`（`render/singbox_template.go`）

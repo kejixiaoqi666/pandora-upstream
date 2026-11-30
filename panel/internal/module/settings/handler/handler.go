@@ -31,6 +31,7 @@ type Settings interface {
 	SignupWithoutSecret(ctx context.Context) (service.Signup, error)
 	SetSignup(ctx context.Context, u service.SignupUpdate) error
 	SubscriptionExtrasSettings
+	SubscriptionRuleGroupsSettings
 	SupportRules(ctx context.Context) (service.SupportRules, error)
 	SetSupportRules(ctx context.Context, v service.SupportRules) error
 	PurchaseLimits(ctx context.Context) (service.PurchaseLimits, error)
@@ -77,6 +78,8 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/settings/signup", k.RequireAuth, h.setSignup)
 	v1.GET("/settings/subscription", k.RequireAuth, h.getSubscriptionExtras)
 	v1.POST("/settings/subscription", k.RequireAuth, h.setSubscriptionExtras)
+	v1.GET("/settings/subscription/rule-groups", k.RequireAuth, h.getRuleGroups)
+	v1.POST("/settings/subscription/rule-groups", k.RequireAuth, h.setRuleGroups)
 	v1.GET("/settings/support", k.RequireAuth, h.getSupportRules)
 	v1.POST("/settings/support", k.RequireAuth, h.setSupportRules)
 	v1.GET("/settings/purchase", k.RequireAuth, h.getPurchaseLimits)

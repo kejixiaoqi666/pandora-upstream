@@ -13,6 +13,7 @@ import { CoverHosts } from './CoverHosts'
 import { DohKeys } from './DohKeys'
 import { HostRewrites } from './HostRewrites'
 import { ImportStats } from './ImportStats'
+import { RuleGroups } from './RuleGroups'
 import { SubscriptionDomains } from './SubscriptionDomains'
 import { SubscriptionTemplates } from './SubscriptionTemplates'
 import css from './subscription.module.css'
@@ -21,6 +22,7 @@ export function SubscriptionTab() {
   return (
     <div className={css.stack}>
       <ExtrasSection />
+      <RuleGroups />
       <SubscriptionTemplates />
       <SubscriptionDomains />
       <ImportStats />
