@@ -26,6 +26,8 @@ globs:
 - 口令策略只有长度与「同时含字母和数字」，不加大写、符号组合规则。管理员（`StaffGuard.IsStaff`）至少 12 位：看账号不看入口，从用户端改密也一样（`validatePassword`）。
 - 改密：15 分钟错 5 次后一律 429；成功后用户端保留当前会话、吊销其余，后台连当前会话一起吊销（`ChangePassword`）。
 - 开启两步验证（`EnableTwoFactor`）在同一事务里吊销本人其余会话、保留当前会话（协调线程 11-30 定，与用户端改密同口径）：开启前被人拿到的会话不能长期绕开第二步。守卫 `two_factor_pg_test.go` 的 `TestPGTwoFactorEnableAndVerify`。
+- 重新生成恢复码 `POST /v1/me/two-factor/recovery-codes`（`{password, code}`，两端都有，进后台只读放行表）：口令与改密共用失败计数，`code` 收一次动态码或一个剩余的恢复码，在事务里核对后经 `repo.ReplaceRecoveryCodes` 整批换成 10 个新码（开启时也用它），回新码明文。**不吊销任何会话**：能答出口令和第二因素的就是本人，旧码随整批替换作废即可。审计 `user.two_factor_recovery_regenerated`（`left_before`、`recovery_codes` 条数，不带码）。剩余个数照旧由 `GET /me/two-factor` 的 `recovery_codes` 给，前端剩不到 3 个标黄。守卫 `TestPGTwoFactorRegenerate*`。
+- 登出其他设备 `POST /v1/me/sessions/revoke-others`（只在用户端）：经 `revokeUser(uid, 当前 sid, 只吊销用户端)` 删掉本人其余的用户端会话并推进凭据纪元，回 `{revoked: n}`；被吊销会话签发的快捷登录令牌随纪元一起失效。管理员会话不动（它们在下次刷新时读到新纪元照常续）。审计 `session.revoked_others_by_user`（资源 `user`，`data.revoked`）。守卫 auth `TestRevokeOtherSessions`。
 - 两步验证登录的待验证凭证（auth `store_two_factor.go`）：`tf:` 凭证 5 分钟，`tfa:` 次数用 `ratelimit.Counter`，一张凭证 5 次；作废凭证只删 `tf:`，`tfa:` 按 TTL 自然过期。不要在作废时连 `tfa:` 一起删：已读过凭证的并发请求会在新键上从 1 重数、越过 5 次。守卫 auth `TestSecondFactorAttemptsHoldUnderConcurrency`。
 
 ## 会话（Redis）

@@ -104,13 +104,19 @@ func TestClientErrorsDoNotRevealAddr(t *testing.T) {
 	addr := srv.Listener.Addr().String()
 	srv.Close() // 关掉后同一端口连不上
 	host, _, _ := strings.Cut(addr, ":")
+	get := func(c *http.Client, url string) error {
+		resp, err := c.Get(url)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		return err
+	}
 
-	_, err := Client(false).Get("http://localhost.test-safehttp.invalid/x")
-	if err == nil {
+	if err := get(Client(false), "http://localhost.test-safehttp.invalid/x"); err == nil {
 		t.Fatal("解析不到的域名应当报错")
 	}
 	for name, c := range map[string]*http.Client{"拦内网": Client(false), "连不上": Client(true)} {
-		_, err := c.Get("http://" + addr + "/x")
+		err := get(c, "http://"+addr+"/x")
 		if err == nil {
 			t.Fatalf("%s：应当报错", name)
 		}
@@ -120,7 +126,7 @@ func TestClientErrorsDoNotRevealAddr(t *testing.T) {
 		}
 	}
 	var be *BlockedError
-	if _, err := Client(false).Get("http://" + addr + "/x"); !errors.As(err, &be) || be.Addr != host {
+	if err := get(Client(false), "http://"+addr+"/x"); !errors.As(err, &be) || be.Addr != host {
 		t.Fatalf("拦内网时应当能取出 *BlockedError 与地址，得到 %v", err)
 	}
 }
