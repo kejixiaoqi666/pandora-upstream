@@ -2,7 +2,7 @@ package service
 
 // 本文件登记删节点退款的通知模板（用户 2026-11-30 定，待拍板清单第 33 项：管理员删节点时，没到期的独立节点授权
 // 按剩余天数退到余额，被退款的用户收到一条站内通知，写明节点名与退款金额）。只发站内信。
-// 默认内容必须与迁移 00191 的种子逐字一致（TestSeedTemplatesMatchRegistry 对照）。
+// 默认内容必须与迁移 00192 的种子逐字一致（TestSeedTemplatesMatchRegistry 对照）。
 
 import (
 	"context"

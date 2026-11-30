@@ -1,6 +1,6 @@
 package service
 
-// 删除套餐的 PG 集成测试：没用过的物理删除（purge_plan，00175），用过的软删（00186）。
+// 删除套餐的 PG 集成测试：没用过的物理删除（purge_plan，00175），用过的软删（00187）。
 
 import (
 	"context"

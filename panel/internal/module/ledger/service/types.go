@@ -89,7 +89,7 @@ const (
 	KindLatePaymentRefunded Kind = "late_payment_refunded" // 迟到付款挂账被渠道原路退回：冲销挂账分录（00132）
 	KindResellerRefund      Kind = "reseller_refund"       // 分销订阅销毁按剩余价值退回余额：借 平台收入 / 贷 用户余额，来源是订阅（00149）
 	KindNodePurchaseRefund  Kind = "node_purchase_refund"  // 单买节点付了款却没开通（已持有长期有效授权），订单金额退回余额：借 平台收入 / 贷 用户余额，来源是订单（00190）
-	KindNodeGrantRefund     Kind = "node_grant_refund"     // 删节点时没到期的独立节点授权按剩余天数退回余额：借 平台收入 / 贷 用户余额，来源是授权（00190）
+	KindNodeGrantRefund     Kind = "node_grant_refund"     // 删节点时没到期的独立节点授权按剩余天数退回余额：借 平台收入 / 贷 用户余额，来源是授权（00191）
 )
 
 // Valid 报告交易类型是否在库里登记的 19 种之一。
