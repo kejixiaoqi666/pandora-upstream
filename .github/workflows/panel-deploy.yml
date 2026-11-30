@@ -11,6 +11,8 @@ name: Panel deploy script contracts
 on:
   workflow_dispatch:
   push:
+    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
+    branches-ignore: ["dependabot/**"]
     paths:
       - "panel/deploy/**"
       - "panel/db/migrations/**"
@@ -18,6 +20,9 @@ on:
       - "panel/internal/pkg/dbbackup/**"
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
+      - "!**/*.md"
+      # RUNBOOK.md 在旧名检查的清单里，改它要跑
+      - "panel/deploy/RUNBOOK.md"
   pull_request:
     paths:
       - "panel/deploy/**"
@@ -26,6 +31,14 @@ on:
       - "panel/internal/pkg/dbbackup/**"
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
+      - "!**/*.md"
+      # RUNBOOK.md 在旧名检查的清单里，改它要跑
+      - "panel/deploy/RUNBOOK.md"
+
+# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -36,7 +49,7 @@ defaults:
 
 jobs:
   deploy-mock-tests:
-    name: Deploy script mock tests
+    name: Deploy script mock tests and Redis hardening block on supported versions
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -108,18 +121,9 @@ jobs:
             exit 1
           fi
           echo "deploy mock tests: ${#tests[@]} passed"
-
-  # install.sh 写进 Redis 配置的 pandora 块，在 Redis 6.0（Ubuntu 22.04）、7.0（Debian 12、Ubuntu 24.04）、
-  # 8.0（Debian 13）的官方镜像里真起一遍（要 Docker）。只在 GitHub 上跑：检查机没有 Docker，明说跳过
-  deploy-redis-versions:
-    name: Redis hardening block on supported versions
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        shell: bash
-        working-directory: panel/deploy
-    steps:
-      - uses: actions/checkout@v7
+      # install.sh 写进 Redis 配置的 pandora 块，在 Redis 6.0（Ubuntu 22.04）、7.0（Debian 12、Ubuntu 24.04）、
+      # 8.0（Debian 13）的官方镜像里真起一遍（要 Docker）。原先单独一个 job，与桩测试一样只要 checkout，并到这里省一台 runner。
+      # 只在 GitHub 上跑：检查机没有 Docker，明说跳过
       - name: Start each supported Redis with the pandora block
         run: |
           t=redis-hardening_versions_docker_test.sh
@@ -140,7 +144,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          cache-dependency-path: panel/go.sum
+          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）
+          cache-dependency-path: |
+            panel/go.sum
+            pdnd/go.sum
       - name: Build pandora
         working-directory: panel
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
@@ -215,7 +222,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          cache-dependency-path: panel/go.sum
+          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）
+          cache-dependency-path: |
+            panel/go.sum
+            pdnd/go.sum
       - name: Run the backup round trip and provenance checks (local seal, WebDAV upload, signed manifest) as root
         # 真跑 backup-postgres.sh → verify-backup.sh → restore-postgres.sh，封条与核验用真的 pandora backup，
         # WebDAV 上传的参数经包装脚本核对；三个脚本把 deploy.env 与可执行文件按属主和 /proc/self/fd 绑定，要 Linux root

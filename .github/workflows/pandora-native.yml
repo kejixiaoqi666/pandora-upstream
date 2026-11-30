@@ -3,6 +3,8 @@ name: Pandora NativeCore
 on:
   workflow_dispatch:
   push:
+    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
+    branches-ignore: ["dependabot/**"]
     paths:
       - "pdnd/**"
       - "nodeapi/**"
@@ -13,6 +15,7 @@ on:
       - "panel/Makefile"
       - ".github/workflows/pandora-native.yml"
       - ".github/scripts/deadcode.sh"
+      - "!**/*.md"
   pull_request:
     paths:
       - "pdnd/**"
@@ -24,6 +27,12 @@ on:
       - "panel/Makefile"
       - ".github/workflows/pandora-native.yml"
       - ".github/scripts/deadcode.sh"
+      - "!**/*.md"
+
+# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -36,29 +45,6 @@ defaults:
     shell: bash
 
 jobs:
-  panel-native-parity:
-    name: NativeCore and panel protocol parity
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Check capability/schema/serving parity
-        run: python3 pdnd/release/check_native_panel_parity.py
-
-  panel-web-contract:
-    name: Panel embedded UI contracts
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: panel
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: panel/go.mod
-          cache-dependency-path: panel/go.sum
-      - name: Embedded frontend contracts (placeholder entry)
-        run: go test -mod=readonly ./web/ ./internal/pkg/webapp/
-
   panel-frontend:
     name: Panel frontend lint, typecheck, tests, build and embed
     runs-on: ubuntu-latest
@@ -78,7 +64,14 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          cache-dependency-path: panel/go.sum
+          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）
+          cache-dependency-path: |
+            panel/go.sum
+            pdnd/go.sum
+      # 仓库里提交的是占位页：先按占位入口跑一遍内嵌契约，下面同步真产物后再跑一遍
+      - name: Embedded frontend contracts (placeholder entry)
+        working-directory: panel
+        run: go test -mod=readonly ./web/ ./internal/pkg/webapp/
       - name: Install locked dependencies
         env:
           NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
@@ -91,13 +84,10 @@ jobs:
         run: npm test
       - name: Build both entries
         run: npm run build
-      # frontend-embed 自己会 npm ci + build 一遍，再把 dist/{admin,portal} 同步进 web/；
-      # 上一步的独立构建让构建失败直接落在「Build」上，不和同步混在一起
+      # 只同步上一步的产物（frontend-embed 会再 npm ci + build 一遍）
       - name: Sync the real build into web/{admin,portal} for go:embed
         working-directory: panel
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
-        run: make frontend-embed
+        run: make frontend-sync
       - name: Real build is embeddable and served at the gateway root
         working-directory: panel
         run: |
@@ -110,7 +100,7 @@ jobs:
           go test -mod=readonly ./web/ ./internal/pkg/webapp/
 
   pdnd-lint:
-    name: pdnd lint (golangci-lint + deadcode)
+    name: pdnd lint (golangci-lint + deadcode) and protocol parity
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -121,12 +111,15 @@ jobs:
         with:
           go-version-file: pdnd/go.mod
           cache-dependency-path: pdnd/go.sum
+      # 原先单独一个 job，只要 checkout 与 python3，几秒钟，挂在这里省一台 runner
+      - name: NativeCore and panel protocol parity (capability/schema/serving)
+        working-directory: .
+        run: python3 pdnd/release/check_native_panel_parity.py
       - uses: golangci/golangci-lint-action@v9
         with:
-          # 与面板同一版本；配置在 pdnd/.golangci.yml（fork 来的目录整目录排除）
-          version: v2.5.0
-          # 官方预编译包用 Go 1.25 构建，读不了 go 1.26 的模块；用 setup-go 装的版本现编
-          install-mode: goinstall
+          # 与面板同一版本；配置在 pdnd/.golangci.yml（fork 来的目录整目录排除）。
+          # 下官方预编译包（action 核对校验和），不现编：v2.9.0 起用 Go 1.26 构建
+          version: v2.9.0
           # 配置校验要在线拉 JSON schema，偶发超时会把整个 lint 判红；配置写错 golangci-lint run 本身也会报错
           verify: false
           working-directory: pdnd
@@ -153,7 +146,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          cache-dependency-path: pdnd/go.sum
+          # -race 的编译产物与普通构建不通用：多算一份 go.mod 换一个单独的缓存键（两片共用）
+          cache-dependency-path: |
+            pdnd/go.sum
+            pdnd/go.mod
       - name: Race tests
         env:
           SHARD: ${{ matrix.shard }}
@@ -174,8 +170,40 @@ jobs:
           path: pdnd/amd64-race-${{ matrix.shard }}.log
           if-no-files-found: warn
 
+  # 跨平台 vet 原先在 linux-vet 里串着跑四个平台（约 4.5 分钟），拆成两片并行。
+  # 别的平台的编译产物对其他 job 没用，不开缓存，免得占 10 GB 的仓库缓存额度
+  cross-vet:
+    name: Cross-platform build and vet (${{ matrix.targets }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        targets: ["linux/386 linux/arm", "darwin/arm64 freebsd/amd64"]
+    defaults:
+      run:
+        working-directory: pdnd
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: pdnd/go.mod
+          cache: false
+      - name: Cross-platform build and vet
+        # 发布只出 linux/amd64、linux/arm64；这里钉住别的平台至少编得过、vet 过，防平台专属
+        # 代码回退（w12quic review-r6 J2：udprecv 用了 linux/386 没有的 SYS_RECVFROM）。
+        # 不含 windows：它要 linux 构建用不到的模块（sing-tun 的 winfw 引 go-ole），离线模块
+        # 缓存的检查机上取不到；kernel 测试在 windows 上本来也编不过（Getrusage，已登记不改）。
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          for target in ${TARGETS}; do
+            echo "== vet ${target}"
+            GOOS="${target%/*}" GOARCH="${target#*/}" go vet -mod=readonly -p 1 ./...
+          done
+
   linux-vet:
-    name: Linux vet, cross-platform build and native gates
+    # linux/amd64 的 go vet 由 pdnd-lint 里 golangci-lint 的 govet 覆盖（同一套缺省分析器，含测试文件），这里不再单跑
+    name: Linux native gates
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -186,19 +214,6 @@ jobs:
         with:
           go-version-file: pdnd/go.mod
           cache-dependency-path: pdnd/go.sum
-      - name: Vet
-        run: go vet -mod=readonly -p 1 ./... | tee amd64-vet.log
-      - name: Cross-platform build and vet
-        # 发布只出 linux/amd64、linux/arm64；这里钉住别的平台至少编得过、vet 过，防平台专属
-        # 代码回退（w12quic review-r6 J2：udprecv 用了 linux/386 没有的 SYS_RECVFROM）。
-        # 不含 windows：它要 linux 构建用不到的模块（sing-tun 的 winfw 引 go-ole），离线模块
-        # 缓存的检查机上取不到；kernel 测试在 windows 上本来也编不过（Getrusage，已登记不改）。
-        run: |
-          set -e
-          for target in linux/386 linux/arm darwin/arm64 freebsd/amd64; do
-            echo "== vet ${target}"
-            GOOS="${target%/*}" GOARCH="${target#*/}" go vet -mod=readonly -p 1 ./...
-          done
       - name: Native REALITY stdout gate
         run: bash release/check_native_stdout.sh | tee native-stdout-gate.log
       - name: Native capability smoke
@@ -249,7 +264,6 @@ jobs:
         with:
           name: pandora-native-linux-evidence
           path: |
-            pdnd/amd64-vet.log
             pdnd/native-stdout-gate.log
             pdnd/native-capabilities.json
             pdnd/native-self-check.json
@@ -318,7 +332,9 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: pdnd/go.mod
-          cache-dependency-path: pdnd/go.sum
+          cache-dependency-path: |
+            pdnd/go.sum
+            pdnd/go.mod
       - name: Confirm runner architecture
         run: test "$(uname -m)" = aarch64
       - name: Native ARM64 race tests
@@ -360,38 +376,9 @@ jobs:
             pdnd/pandora-native-linux-arm64
           if-no-files-found: warn
 
-  linux-release:
-    name: Linux ${{ matrix.arch }} release build
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-    defaults:
-      run:
-        working-directory: pdnd
-    # GOARCH 放在 job 级：产物名带着它，Verify 步骤也要用。原先只写在
-    # Build 步骤的 env 里，Verify 拿到的是空串，于是去找一个叫
-    # "pandora-native-linux-" 的文件，报 No such file or directory。
-    env:
-      CGO_ENABLED: "0"
-      GOOS: linux
-      GOARCH: ${{ matrix.arch }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: pdnd/go.mod
-          cache-dependency-path: pdnd/go.sum
-      - name: Build
-        run: go build -mod=readonly -trimpath -ldflags "-s -w" -o "pandora-native-linux-${GOARCH}" .
-      - name: Build REALITY H3 probe
-        run: go build -mod=readonly -trimpath -ldflags "-s -w" -o "pandora-h3-probe-linux-${GOARCH}" ./cmd/pandora-h3-probe
-      - name: Verify artifact
-        run: sha256sum "pandora-native-linux-${GOARCH}" "pandora-h3-probe-linux-${GOARCH}"
-
+  # 原先另有 linux-release（amd64、arm64 两个 job）单编这两个二进制：build.sh 在这里已用更严的参数编了同样的四个文件
   release-manifest:
-    name: Release manifest and hashes
+    name: Release manifest and hashes (builds linux amd64 and arm64)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

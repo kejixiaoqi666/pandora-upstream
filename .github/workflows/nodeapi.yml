@@ -6,15 +6,24 @@ name: Node API (proto)
 on:
   workflow_dispatch:
   push:
+    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
+    branches-ignore: ["dependabot/**"]
     paths:
       - "proto/**"
       - "nodeapi/**"
       - ".github/workflows/nodeapi.yml"
+      - "!**/*.md"
   pull_request:
     paths:
       - "proto/**"
       - "nodeapi/**"
       - ".github/workflows/nodeapi.yml"
+      - "!**/*.md"
+
+# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -23,8 +32,10 @@ defaults:
   run:
     shell: bash
 
+# buf 下官方预编译二进制并核对 SHA-256（取自 GitHub release 公布的 digest），不现编；升级时版本与哈希成对改
 env:
-  BUF: go run github.com/bufbuild/buf/cmd/buf@v1.71.0
+  BUF_VERSION: v1.71.0
+  BUF_SHA256: d3de2838c68a5759ca276884254bc70df4e4ad185d6ed5f65f327b6ce6363eab
 
 jobs:
   proto:
@@ -38,15 +49,24 @@ jobs:
         with:
           go-version-file: nodeapi/go.mod
           cache-dependency-path: nodeapi/go.sum
+      - name: Install buf
+        run: |
+          bin="${RUNNER_TEMP}/buf-bin"
+          mkdir -p "${bin}"
+          curl -fsSL --retry 3 -o "${bin}/buf" \
+            "https://github.com/bufbuild/buf/releases/download/${BUF_VERSION}/buf-Linux-x86_64"
+          echo "${BUF_SHA256}  ${bin}/buf" | sha256sum -c -
+          chmod +x "${bin}/buf"
+          echo "${bin}" >> "${GITHUB_PATH}"
       - name: lint and format
         working-directory: proto
         run: |
-          $BUF lint
-          $BUF format --diff --exit-code
+          buf lint
+          buf format --diff --exit-code
       - name: generated code is up to date
         working-directory: proto
         run: |
-          $BUF generate
+          buf generate
           git diff --exit-code -- ../nodeapi
           test -z "$(git status --porcelain -- ../nodeapi)"
       - name: no breaking change against the previous commit
@@ -57,7 +77,7 @@ jobs:
           # 上一次提交还没有 proto（首次引入）或拿不到时跳过
           if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
              && git cat-file -e "$BEFORE:proto/buf.yaml" 2>/dev/null; then
-            $BUF breaking --against "../.git#ref=$BEFORE,subdir=proto"
+            buf breaking --against "../.git#ref=$BEFORE,subdir=proto"
           else
             echo "上一次提交没有 proto，跳过 breaking 检查"
           fi

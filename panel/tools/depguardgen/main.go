@@ -300,6 +300,8 @@ linters:
       excludes:
         # G104 与 errcheck 重复
         - G104
+        # G602（切片越界）在 gosec 2.23 起对拒绝采样里的定长缓冲（buf[0]、out[i]）误报；越界在运行时照样 panic，不是安全漏洞
+        - G602
   exclusions:
     # 社区通用预设：不强制检查写终端、Close、Unsetenv 一类的错误
     presets:

@@ -18,6 +18,7 @@ on:
       - "pdnd/go.mod"
       - ".agents/skills/subscription-e2e/**"
       - ".github/workflows/subscription-e2e.yml"
+      - "!**/*.md"
   pull_request:
     paths:
       - "panel/internal/module/subscription/render/**"
@@ -28,12 +29,14 @@ on:
       - "pdnd/go.mod"
       - ".agents/skills/subscription-e2e/**"
       - ".github/workflows/subscription-e2e.yml"
+      - "!**/*.md"
 
 permissions:
   contents: read
 
+# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
 concurrency:
-  group: subscription-e2e-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 # 显式 shell: bash，让 run 步骤带 -eo pipefail（同 pandora-native.yml）

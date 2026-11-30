@@ -182,7 +182,7 @@ read -rsp '密码：' p && echo && printf '%s\n' "$p" | (set -a && . ./dev/.env 
 
 ```bash
 go run ./tools/depguardgen
-go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.5.0 run ./...
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0 run ./...
 ```
 
 本机没有 Docker 时，`make up` 与要数据库的测试都跑不了；跳过不等于通过，以 CI 为准。前端只看页面时可以不起后端：`cd frontend && npm run dev:admin`（或 `dev:portal`）用内置的假后端。

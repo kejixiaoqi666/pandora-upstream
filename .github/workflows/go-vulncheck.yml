@@ -15,6 +15,8 @@ on:
   schedule:
     - cron: "17 2 * * 1"
   push:
+    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
+    branches-ignore: ["dependabot/**"]
     paths:
       - "**.go"
       - "**/go.mod"
@@ -26,6 +28,11 @@ on:
       - "**/go.mod"
       - "**/go.sum"
       - ".github/workflows/go-vulncheck.yml"
+
+# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

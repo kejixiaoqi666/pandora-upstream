@@ -13,6 +13,8 @@ name: Panel frontend smoke
 on:
   workflow_dispatch:
   push:
+    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
+    branches-ignore: ["dependabot/**"]
     paths:
       - "panel/internal/**"
       - "panel/cmd/**"
@@ -33,6 +35,7 @@ on:
       - "panel/frontend/package-lock.json"
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
+      - "!**/*.md"
   pull_request:
     paths:
       - "panel/internal/**"
@@ -54,6 +57,12 @@ on:
       - "panel/frontend/package-lock.json"
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
+      - "!**/*.md"
+
+# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -72,6 +81,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
+          # 与面板其他非 race 构建共用一份缓存（panel-newstack.yml 同键）
           cache-dependency-path: |
             panel/go.sum
             pdnd/go.sum
@@ -83,7 +93,7 @@ jobs:
           # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
           registry-url: https://npm.collectui.pro/
           scope: '@hugeicons-pro'
-      # pandora serve 嵌入真前端产物（同 make frontend-embed，发布包也这么做）：门户在 public、后台在 admin 根上，
+      # pandora serve 嵌入真前端产物（frontend-embed 里的 npm ci 装好的 node_modules 下面的种子、vitest、Playwright 接着用）（同 make frontend-embed，发布包也这么做）：门户在 public、后台在 admin 根上，
       # 浏览器测试点的就是它。仓库里只有占位页，所以必须在起栈编译 pandora 之前构建
       - name: Embed the real frontend
         env:
@@ -95,11 +105,6 @@ jobs:
       # 种子经后台与门户接口造数；节点由种子拉起的 nodesim 走 gRPC 接入并上报
       - name: Seed through pandora
         run: node panel/frontend/tests/smoke/seed.ts "$RUNNER_TEMP/smoke"
-      - name: Install frontend dependencies
-        working-directory: panel/frontend
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.HUGEICONS_NPM_TOKEN }}
-        run: npm ci
       # 冒烟自己的 tsconfig：页面模块会连带 .tsx，node 侧那份没开 jsx
       - name: Typecheck the smoke tables
         working-directory: panel/frontend

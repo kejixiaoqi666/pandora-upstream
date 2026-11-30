@@ -6,6 +6,8 @@ name: Panel new stack
 on:
   workflow_dispatch:
   push:
+    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
+    branches-ignore: ["dependabot/**"]
     paths:
       # 面板 Go 代码、迁移、工具、内嵌前端产物与 e2e 脚本；前端源码归 panel-smoke，部署脚本归 panel-deploy
       - "panel/**"
@@ -22,6 +24,7 @@ on:
       - "pdnd/core/**"
       - "pdnd/node/**"
       - "pdnd/kernel/**"
+      - "!**/*.md"
   pull_request:
     paths:
       # 面板 Go 代码、迁移、工具、内嵌前端产物与 e2e 脚本；前端源码归 panel-smoke，部署脚本归 panel-deploy
@@ -39,6 +42,12 @@ on:
       - "pdnd/core/**"
       - "pdnd/node/**"
       - "pdnd/kernel/**"
+      - "!**/*.md"
+
+# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -57,14 +66,16 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          cache-dependency-path: panel/go.sum
+          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）：e2e 要编 pdnd 里的 nodesim
+          cache-dependency-path: |
+            panel/go.sum
+            pdnd/go.sum
       - name: depguard rules match module directories
         run: go run ./tools/depguardgen -check
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.5.0
-          # 官方预编译包用 Go 1.25 构建，读不了 go 1.26 的模块；用 setup-go 装的版本现编
-          install-mode: goinstall
+          # 下官方预编译包（action 核对校验和），不现编：v2.9.0 起用 Go 1.26 构建，读得了 go 1.26 的模块
+          version: v2.9.0
           # 配置校验要在线拉 JSON schema，偶发超时会把整个 lint 判红；配置写错 golangci-lint run 本身也会报错
           verify: false
           working-directory: panel
@@ -110,7 +121,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          cache-dependency-path: panel/go.sum
+          # -race 的编译产物与普通构建不通用：多算一份 go.mod 换一个单独的缓存键，免得被先跑完的 job 占了键
+          cache-dependency-path: |
+            panel/go.sum
+            panel/go.mod
       - name: Build pandora
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
       # 各包并行（-p 4，公开仓库的 runner 是 4 核）：testkit 给每个测试进程从模板库复制一个自己的库；
@@ -208,17 +222,17 @@ jobs:
       RISK_E2E_DISPOSABLE: YES_DELETE_FIXTURES
     steps:
       - uses: actions/checkout@v7
+      # panel 与 pdnd 的 go.mod 是同一个 Go 版本，一次 setup-go 两个模块都用
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          cache-dependency-path: panel/go.sum
+          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）：e2e 要编 pdnd 里的 nodesim
+          cache-dependency-path: |
+            panel/go.sum
+            pdnd/go.sum
       - name: Build pandora
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
-      # risk_e2e 的节点用模拟器接入（与 node-e2e 同法）：按 pdnd 的 go.mod 构建，只编它用到的几个依赖，不开缓存
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: pdnd/go.mod
-          cache: false
+      # risk_e2e 的节点用模拟器接入（与 node-e2e 同法）：在 pdnd 模块里构建
       - name: Build nodesim
         working-directory: pdnd
         run: go build -mod=readonly -o "$RUNNER_TEMP/nodesim" ./release/nodesim
@@ -319,17 +333,17 @@ jobs:
       NODE_KICK_E2E_DISPOSABLE: YES_DELETE_FIXTURES
     steps:
       - uses: actions/checkout@v7
+      # panel 与 pdnd 的 go.mod 是同一个 Go 版本，一次 setup-go 两个模块都用
       - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          cache-dependency-path: panel/go.sum
+          # 与面板其他非 race 构建共用一份缓存（键由这两份 go.sum 算出）：e2e 要编 pdnd 里的 nodesim
+          cache-dependency-path: |
+            panel/go.sum
+            pdnd/go.sum
       - name: Build pandora
         run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
-      # 模拟器在 pdnd 模块里（用真实的节点客户端 pdnd/panel），按 pdnd 的 go.mod 构建；只编它用到的几个依赖，不开缓存
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: pdnd/go.mod
-          cache: false
+      # 模拟器在 pdnd 模块里（用真实的节点客户端 pdnd/panel）
       - name: Build nodesim
         working-directory: pdnd
         run: go build -mod=readonly -o "$RUNNER_TEMP/nodesim" ./release/nodesim
