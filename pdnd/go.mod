@@ -110,7 +110,7 @@ require (
 	github.com/pires/go-proxyproto v0.15.0
 	github.com/quic-go/qpack v0.6.0
 	github.com/sagernet/quic-go v0.59.0-sing-box-mod.5
-	github.com/sagernet/sing-mux v0.3.5
+	github.com/sagernet/sing-mux v0.3.7
 	github.com/sagernet/smux v1.5.50-sing-box-mod.1 // indirect
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.202 // indirect
 	github.com/tjfoc/gmsm v1.4.1 // indirect
