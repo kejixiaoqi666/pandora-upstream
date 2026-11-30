@@ -136,6 +136,19 @@ func (f *fakeSvc) SystemStatus(context.Context) (service.SystemStatus, error) {
 	return f.system, nil
 }
 
+func (f *fakeSvc) TableSizes(context.Context) ([]service.TableSize, error) {
+	return []service.TableSize{{Name: "node_metrics", Bytes: 274726912}}, nil
+}
+
+// 各表占用：数组形状，名字与字节数（后台「设置 › 数据保留」按表名求和）。
+func TestTableSizesShape(t *testing.T) {
+	e := newAdminEngine(&fakeSvc{}, nil, nil)
+	w := do(e, http.MethodGet, "/v1/system/table-sizes", "")
+	if w.Code != http.StatusOK || w.Body.String() != `{"tables":[{"name":"node_metrics","bytes":274726912}]}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
 func (f *fakeSvc) ActivityTimeseries(_ context.Context, days int) ([]service.ActivityPoint, error) {
 	f.lastDays = days
 	return f.activityPts, f.activityErr
@@ -340,6 +353,7 @@ func TestRoutesRegistered(t *testing.T) {
 		"GET /v1/stats/timeseries",
 		"GET /v1/system/diagnostics",
 		"GET /v1/system/status",
+		"GET /v1/system/table-sizes",
 		"POST /v1/dashboard/integrity/:code/ack",
 		"POST /v1/revenue/adjustments",
 		"POST /v1/revenue/adjustments/:id/reverse",

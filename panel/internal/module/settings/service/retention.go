@@ -29,7 +29,7 @@ type RetentionItem struct {
 	Tables  []string
 }
 
-// RetentionItems 是全部保留期，后台页面按这个顺序显示（前端 dash/retention.ts 的 RETENTION_ITEMS 同序同限，见 retention_test.go）。
+// RetentionItems 是全部保留期，后台页面按这个顺序显示（前端 system/retention.ts 的 RETENTION_LABELS 同序，上下限由接口给）。
 var RetentionItems = []RetentionItem{
 	// 流量明细：上报留档（原文 3 天后已清空，剩下的行只用来去重与统计上报质量；有问题的上报库函数另留满 31 天）
 	{"retention.traffic_reports_days", "traffic_reports_days", 7, 3, 31, []string{"node_traffic_reports"}},
@@ -129,25 +129,26 @@ func decodeRetention(ctx context.Context, vals map[string]json.RawMessage) Reten
 	return r
 }
 
-// ValidateRetention 校验每项在上下限内，且「按小时」不长于「按天」、登录登出不长于审计。fields 的键是请求的字段名。
+// ValidateRetention 校验每项在上下限内，且「按小时」不长于「按天」、登录登出不长于审计。
+// fields 的键是请求里的位置 days.<字段名>（请求体是 {"days": {...}, "weekly_full_backup": …}）。
 func ValidateRetention(r Retention) error {
 	fields := map[string]string{}
 	for _, it := range RetentionItems {
 		v, ok := r.Days[it.Field]
 		if !ok {
-			fields[it.Field] = "必填"
+			fields["days."+it.Field] = "必填"
 			continue
 		}
 		if v < it.Min || v > it.Max {
-			fields[it.Field] = fmt.Sprintf("要在 %d 到 %d 天之间", it.Min, it.Max)
+			fields["days."+it.Field] = fmt.Sprintf("要在 %d 到 %d 天之间", it.Min, it.Max)
 		}
 	}
 	if len(fields) == 0 {
 		if r.Days[RetentionUserTrafficHourly] > r.Days[RetentionUserTrafficDaily] {
-			fields[RetentionUserTrafficHourly] = "按小时的不能比按天的留得久"
+			fields["days."+RetentionUserTrafficHourly] = "按小时的不能比按天的留得久"
 		}
 		if r.Days[RetentionAuditSession] > r.Days[RetentionAudit] {
-			fields[RetentionAuditSession] = "登录登出不能比其余审计留得久"
+			fields["days."+RetentionAuditSession] = "登录登出不能比其余审计留得久"
 		}
 	}
 	if len(fields) > 0 {

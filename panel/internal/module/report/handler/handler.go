@@ -28,6 +28,7 @@ type Service interface {
 	UnackIntegrity(ctx context.Context, code string) error
 	SetupChecklist(ctx context.Context) (service.SetupChecklist, error)
 	SystemStatus(ctx context.Context) (service.SystemStatus, error)
+	TableSizes(ctx context.Context) ([]service.TableSize, error)
 	Diagnostics(ctx context.Context) (service.Diagnostics, error)
 	ActivityTimeseries(ctx context.Context, days int) ([]service.ActivityPoint, error)
 	SalesInsight(ctx context.Context, days int) (service.SalesInsight, error)
@@ -68,6 +69,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/dashboard/setup", k.RequireAuth, h.setup)
 	v1.GET("/system/status", k.RequireAuth, h.systemStatus)
 	v1.GET("/system/diagnostics", k.RequireAuth, h.diagnostics)
+	v1.GET("/system/table-sizes", k.RequireAuth, h.tableSizes)
 	v1.GET("/stats/timeseries", k.RequireAuth, h.activityTimeseries)
 	v1.GET("/dashboard/sales", k.RequireAuth, h.salesInsight)
 }
@@ -253,6 +255,29 @@ func (h *Handler) systemStatus(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, systemStatusFrom(s))
+}
+
+// tableSizeResponse 是一张表的总占用（字节）。
+type tableSizeResponse struct {
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
+}
+
+type tableSizesResponse struct {
+	Tables []tableSizeResponse `json:"tables"`
+}
+
+func (h *Handler) tableSizes(c *gin.Context) {
+	rows, err := h.svc.TableSizes(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	out := tableSizesResponse{Tables: make([]tableSizeResponse, len(rows))}
+	for i, r := range rows {
+		out.Tables[i] = tableSizeResponse(r)
+	}
+	httpx.OK(c, out)
 }
 
 func (h *Handler) activityTimeseries(c *gin.Context) {

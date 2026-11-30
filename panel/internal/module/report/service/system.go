@@ -493,3 +493,22 @@ func backupComponent(backup BackupStatus) Component {
 	}
 	return bk
 }
+
+// TableSize 是一张表的总占用（含索引与 TOAST）。
+type TableSize struct {
+	Name  string
+	Bytes int64
+}
+
+// TableSizes 给后台「设置 › 数据保留」看各类数据占多少：只查系统目录，不读别人的表；现查，不缓存（只在打开那一页时读）。
+func (s *Service) TableSizes(ctx context.Context) ([]TableSize, error) {
+	rows, err := s.repo.TableSizes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TableSize, len(rows))
+	for i, r := range rows {
+		out[i] = TableSize(r)
+	}
+	return out, nil
+}

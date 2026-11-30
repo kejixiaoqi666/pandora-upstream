@@ -83,7 +83,7 @@ func TestRetentionRoutes(t *testing.T) {
 	for _, tc := range []struct{ body, field string }{
 		{`{"days":{}}`, "weekly_full_backup"},
 		{`{"days":{"nope_days":3},"weekly_full_backup":false}`, "days.nope_days"},
-		{`{"days":{"fetch_log_days":31},"weekly_full_backup":false}`, "traffic_reports_days"},
+		{`{"days":{"fetch_log_days":31},"weekly_full_backup":false}`, "days.traffic_reports_days"},
 	} {
 		rec = do(e, http.MethodPost, "/v1/settings/retention", tc.body, auth)
 		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"`+tc.field+`"`) {

@@ -44,21 +44,21 @@ func TestSetRetentionValidatesAndAudits(t *testing.T) {
 
 	bad := DefaultRetention()
 	bad.Days[RetentionTrafficReports] = 2 // 下限 3
-	assertFieldValidation(t, s.SetRetention(ctx, bad), RetentionTrafficReports)
+	assertFieldValidation(t, s.SetRetention(ctx, bad), "days."+RetentionTrafficReports)
 
 	bad = DefaultRetention()
 	bad.Days[RetentionUserTrafficHourly] = 40
 	bad.Days[RetentionUserTrafficDaily] = 30
-	assertFieldValidation(t, s.SetRetention(ctx, bad), RetentionUserTrafficHourly)
+	assertFieldValidation(t, s.SetRetention(ctx, bad), "days."+RetentionUserTrafficHourly)
 
 	bad = DefaultRetention()
 	bad.Days[RetentionAudit] = 180
 	bad.Days[RetentionAuditSession] = 200
-	assertFieldValidation(t, s.SetRetention(ctx, bad), RetentionAuditSession)
+	assertFieldValidation(t, s.SetRetention(ctx, bad), "days."+RetentionAuditSession)
 
 	bad = DefaultRetention()
 	delete(bad.Days, RetentionMetrics)
-	assertFieldValidation(t, s.SetRetention(ctx, bad), RetentionMetrics)
+	assertFieldValidation(t, s.SetRetention(ctx, bad), "days."+RetentionMetrics)
 	if len(al.entries) != 0 {
 		t.Fatalf("校验失败不该写审计: %d", len(al.entries))
 	}

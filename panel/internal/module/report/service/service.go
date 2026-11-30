@@ -81,6 +81,8 @@ type store interface {
 	Ping(ctx context.Context) error
 	// DatabaseStats 一条语句读库大小、当前连接数与连接上限。
 	DatabaseStats(ctx context.Context) (repo.DatabaseStatsRow, error)
+	// TableSizes 读每张表的总占用（系统目录），从大到小。
+	TableSizes(ctx context.Context) ([]repo.TableSizeRow, error)
 }
 
 var _ store = (*repo.Repo)(nil)
