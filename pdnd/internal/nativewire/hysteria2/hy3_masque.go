@@ -111,13 +111,15 @@ func (g *masqueTrailerGuard) Read(p []byte) (int, error) {
 // 的连接只认同一用户；hy2 认证过的连接拒绝（它的 loopMessages 在读数据报）。
 func (s *serverSession[U]) bindMASQUEUser(user U) bool {
 	s.connAccess.Lock()
-	defer s.connAccess.Unlock()
 	if s.authenticated.Load() {
+		defer s.connAccess.Unlock()
 		return s.masque && s.authUser == user
 	}
 	s.authUser = user
 	s.masque = true
 	s.authenticated.Store(true)
+	s.connAccess.Unlock()
+	s.notifyFallbackAuthenticated(user)
 	return true
 }
 

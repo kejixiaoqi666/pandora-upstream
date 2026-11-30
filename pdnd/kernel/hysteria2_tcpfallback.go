@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/aegispanel/nodeagent/hy3wire"
@@ -21,13 +22,81 @@ import (
 
 var errHY3TCPPreface = errors.New("hysteria2 tcp-fallback: not an hy3 client")
 
-// TCP 回落连接的名额：一个入站 1024 条，同一来源（IPv4 地址、IPv6 /64）16 条，满了拒新。
-// 前言是公开的固定串，TCP 这一层看不到 QUIC 里的认证结果，连接从 accept 起占名额到断开，所以不踢最老的
-// （会踢掉正常会话）。每条常驻约 100KB（64KB 读缓冲加 TLS），上限约 100MB。
+// TCP 回落连接分认证前、认证后两段计名额：
+//   - 认证前（accept 到 QUIC 之上的 Hysteria 认证成功）：一个入站 1024 条、同一来源（IPv4 地址、IPv6 /64）16 条，
+//     满了踢最老的。前言是公开的固定串、TLS 不要凭据，拒新的话不带凭据的人就能把入口占满；正常客户端握手、
+//     认证几个往返就完成，被踢之前早已挪出去。
+//   - 认证后：hysteria2 服务认证成功时回调（ServeTCPFallback 的 authenticated），这条连接挪出认证前名册，
+//     改按用户计，每用户至多 hy3TCPFallbackPerUser 条，多出的当场关掉。
+//
+// 每条常驻约 100KB（64KB 读缓冲加 TLS）。
 const (
 	hy3TCPFallbackMax       = 1024
 	hy3TCPFallbackPerSource = 16
+	hy3TCPFallbackPerUser   = 16
 )
+
+// hy3TCPFallbackConns 按对端地址记着在服务的回落连接，认证回调据此找到连接。
+type hy3TCPFallbackConns struct {
+	preauth *sourceSlots
+	mu      sync.Mutex
+	byAddr  map[string]*hy3TCPFallbackConn
+	perUser map[int]int
+}
+
+type hy3TCPFallbackConn struct {
+	conn   net.Conn
+	slot   *slotEntry
+	user   int
+	authed bool
+}
+
+func newHY3TCPFallbackConns() *hy3TCPFallbackConns {
+	return &hy3TCPFallbackConns{preauth: newSourceSlots(fixedSlotLimits(hy3TCPFallbackMax, hy3TCPFallbackPerSource), nil),
+		byAddr: make(map[string]*hy3TCPFallbackConn), perUser: make(map[int]int)}
+}
+
+// add 登记一条刚 accept 的连接，占认证前名额（满了踢最老的）；返回的 done 在连接结束时调用。
+func (c *hy3TCPFallbackConns) add(conn net.Conn) (done func()) {
+	slot, _ := c.preauth.register(conn)
+	entry := &hy3TCPFallbackConn{conn: conn, slot: slot}
+	key := conn.RemoteAddr().String()
+	c.mu.Lock()
+	c.byAddr[key] = entry
+	c.mu.Unlock()
+	return func() {
+		c.preauth.unregister(slot)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.byAddr[key] == entry {
+			delete(c.byAddr, key)
+		}
+		if entry.authed {
+			if c.perUser[entry.user]--; c.perUser[entry.user] <= 0 {
+				delete(c.perUser, entry.user)
+			}
+		}
+	}
+}
+
+// authenticated 是 hysteria2 服务的认证回调：把连接挪出认证前名册、按用户计；这个用户已满时关掉它。
+func (c *hy3TCPFallbackConns) authenticated(remote net.Addr, user int) {
+	c.mu.Lock()
+	entry := c.byAddr[remote.String()]
+	if entry == nil || entry.authed {
+		c.mu.Unlock()
+		return
+	}
+	if c.perUser[user] >= hy3TCPFallbackPerUser {
+		c.mu.Unlock()
+		_ = entry.conn.Close()
+		return
+	}
+	entry.authed, entry.user = true, user
+	c.perUser[user]++
+	c.mu.Unlock()
+	c.preauth.unregister(entry.slot)
+}
 
 // startTCPFallback 绑 TCP 端口、把汇聚连接交给服务端，起接客循环。失败时什么都不留。
 func (a *hysteria2Adapter) startTCPFallback(ctx context.Context, listen string, port int, stdTLS *tls.Config) error {
@@ -39,7 +108,8 @@ func (a *hysteria2Adapter) startTCPFallback(ctx context.Context, listen string, 
 	// h2 / http/1.1（inboundWebALPNConfig 补）。证书来源相同。
 	stdTLS = &tls.Config{GetCertificate: stdTLS.GetCertificate, MinVersion: tls.VersionTLS13}
 	mux := hy3wire.NewTCPPacketMux(ln.Addr())
-	if err := a.service.ServeTCPFallback(mux); err != nil {
+	conns := newHY3TCPFallbackConns()
+	if err := a.service.ServeTCPFallback(mux, conns.authenticated); err != nil {
 		_ = ln.Close()
 		_ = mux.Close()
 		return err
@@ -47,20 +117,15 @@ func (a *hysteria2Adapter) startTCPFallback(ctx context.Context, listen string, 
 	a.mu.Lock()
 	a.tcpListener, a.tcpMux = ln, mux
 	a.mu.Unlock()
-	slots := newSourceSlots(fixedSlotLimits(hy3TCPFallbackMax, hy3TCPFallbackPerSource), nil)
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
 		runAcceptLoop(ctx.Done(), ln.Accept, func(conn net.Conn) {
-			slot, ok := slots.tryRegister(conn)
-			if !ok {
-				_ = conn.Close()
-				return
-			}
+			done := conns.add(conn)
 			a.wg.Add(1)
 			goGuardedConn(conn, func() {
 				defer a.wg.Done()
-				defer slots.unregister(slot)
+				defer done()
 				a.serveTCPFallback(ctx, conn, mux, stdTLS)
 			})
 		})

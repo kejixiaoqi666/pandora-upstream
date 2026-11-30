@@ -191,9 +191,19 @@ func BenchmarkTCPPacketMuxWriteTo(b *testing.B) {
 	<-recv
 }
 
-// 空帧不算活动：只发空帧的连接到空闲期限就被关；带包的帧照常续期。
+// 收到的帧不续空闲期限：只发空帧、或只发服务端不回的垃圾帧的连接到点被关；服务端回包才续期。
 func TestTCPPacketMuxEmptyFramesDoNotExtendIdle(t *testing.T) {
-	for _, payload := range []int{0, 1} {
+	cases := []struct {
+		name    string
+		payload int
+		reply   bool // 服务端（QUIC）是否往这条连接回包
+		open    bool
+	}{
+		{"只发空帧", 0, false, false},
+		{"只发服务端不回的垃圾帧", 1, false, false},
+		{"服务端回包", 1, true, true},
+	}
+	for _, tc := range cases {
 		server, client := tlsLoopbackPair(t)
 		mux := NewTCPPacketMux(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 		mux.idle = 300 * time.Millisecond
@@ -201,8 +211,8 @@ func TestTCPPacketMuxEmptyFramesDoNotExtendIdle(t *testing.T) {
 		go mux.Serve(server, bufio.NewReader(server))
 		stop := make(chan struct{})
 		go func() {
-			frame := binary.BigEndian.AppendUint16(nil, uint16(payload))
-			frame = append(frame, make([]byte, payload)...)
+			frame := binary.BigEndian.AppendUint16(nil, uint16(tc.payload))
+			frame = append(frame, make([]byte, tc.payload)...)
 			for {
 				select {
 				case <-stop:
@@ -212,18 +222,22 @@ func TestTCPPacketMuxEmptyFramesDoNotExtendIdle(t *testing.T) {
 				if _, err := client.Write(frame); err != nil {
 					return
 				}
+				if tc.reply {
+					_, _ = mux.WriteTo([]byte{1}, server.RemoteAddr())
+				}
 			}
 		}()
-		_ = client.SetReadDeadline(time.Now().Add(900 * time.Millisecond))
-		_, err := client.Read(make([]byte, 1))
+		var err error
+		deadline := time.Now().Add(900 * time.Millisecond)
+		_ = client.SetReadDeadline(deadline)
+		for err == nil {
+			_, err = client.Read(make([]byte, 64))
+		}
 		close(stop)
 		ne, timeout := err.(net.Error)
-		closed := err != nil && !(timeout && ne.Timeout())
-		if payload == 0 && !closed {
-			t.Fatalf("只发空帧的连接没被关: %v", err)
-		}
-		if payload == 1 && closed {
-			t.Fatalf("带包的帧没续期，连接被关: %v", err)
+		closed := !(timeout && ne.Timeout())
+		if closed == tc.open {
+			t.Fatalf("%s：连接被关=%v，应为 %v（%v）", tc.name, closed, !tc.open, err)
 		}
 		_ = client.Close()
 	}

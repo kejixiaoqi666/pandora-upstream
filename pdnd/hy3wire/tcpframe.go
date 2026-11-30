@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,7 +24,9 @@ const (
 	TCPPreface = "HY3TCP/1"
 	// TCPFrameMax 是一帧的上限（够装任何 QUIC 包）。
 	TCPFrameMax = 1 << 14
-	// TCPIdleTimeout：一条回落连接这么久没有任何帧就关（QUIC 自己有保活，10 秒一次）。
+	// TCPIdleTimeout：服务端这么久没往一条回落连接回过 QUIC 包就关它（QUIC 自己有保活，10 秒一次，
+	// 服务端回 ACK）。看的是回包、不是收包：这一层解不开 QUIC，分不出收到的是合法的包还是垃圾；
+	// QUIC 服务端只给它认得的包（握手、已建连接上的包）回包，垃圾、空帧都不回，也就不续期。
 	TCPIdleTimeout = 90 * time.Second
 )
 
@@ -104,6 +107,17 @@ type TCPPacketMux struct {
 type muxConn struct {
 	conn   net.Conn
 	writer *frameWriter
+	// renewed 是上次续空闲期限的时刻（UnixNano）；回包时隔一阵才续一次，免得每个包都改一次期限。
+	renewed atomic.Int64
+}
+
+// renew 在服务端往这条连接回包后续空闲期限，距上次续期不到 idle/8 时跳过。
+func (mc *muxConn) renew(idle time.Duration) {
+	now := time.Now()
+	if last := mc.renewed.Load(); now.UnixNano()-last < int64(idle/8) || !mc.renewed.CompareAndSwap(last, now.UnixNano()) {
+		return
+	}
+	_ = mc.conn.SetReadDeadline(now.Add(idle))
 }
 
 type muxPacket struct {
@@ -139,7 +153,9 @@ func (m *TCPPacketMux) Serve(conn net.Conn, reader *bufio.Reader) {
 		mc.writer.close()
 		_ = conn.Close()
 	}()
-	// 只有带 QUIC 包的帧算活动、续空闲期限；空帧（及超长被丢的帧）不续，否则只发空帧就能把连接一直挂着。
+	// 收到的帧一概不续空闲期限（见 TCPIdleTimeout）：只有服务端回包（WriteTo）才续，
+	// 否则只发空帧或垃圾就能把连接一直挂着。
+	mc.renewed.Store(time.Now().UnixNano())
 	_ = conn.SetReadDeadline(time.Now().Add(m.idle))
 	for {
 		buf := m.pool.Get().(*[]byte)
@@ -152,7 +168,6 @@ func (m *TCPPacketMux) Serve(conn net.Conn, reader *bufio.Reader) {
 			m.pool.Put(buf)
 			continue
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(m.idle))
 		select {
 		case m.packets <- muxPacket{buf: buf, n: n, addr: conn.RemoteAddr()}:
 		case <-m.done:
@@ -185,6 +200,7 @@ func (m *TCPPacketMux) WriteTo(p []byte, addr net.Addr) (int, error) {
 		_ = mc.conn.Close()
 		return len(p), nil
 	}
+	mc.renew(m.idle)
 	return len(p), nil
 }
 

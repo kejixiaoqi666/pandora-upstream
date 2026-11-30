@@ -10,7 +10,7 @@ import (
 
 // sourceSlots 是一组「在占名额的连接」的名册，按登记先后排队，另按来源分队；
 // 全局与同源各有上限，满了踢最老的。现在两处用：认证失败后的排空（drains），
-// 以及 fless、HY3 tcp-fallback 认证完成之前的连接（各入站一份）。
+// 以及 fless 用户入口、fless 内部链 owner 端口（mTLS 握完之前）、HY3 tcp-fallback 认证完成之前的连接（各入站一份）。
 //
 // 名额满时踢最老的、而不是拒新的：拒新的话，名额被未认证的一方占满之后别人就
 // 进不来（排空这一路退回「读到固定字节数就关」、发 RST，正是排空要消掉的特征；
@@ -50,13 +50,7 @@ var drains = newSourceSlots(func() (int64, int64) {
 }, &drainActive)
 
 // register 登记一条连接。名额满（全局或同源）时先踢最老的，被踢的连接在锁外关闭。
-func (r *sourceSlots) register(conn net.Conn) (*slotEntry, bool) { return r.add(conn, true) }
-
-// tryRegister 同 register，但满了不踢、返回 false：给认证之后仍占着名额的连接用（看不到认证结果的
-// 承载层），踢最老的会踢掉正常会话。
-func (r *sourceSlots) tryRegister(conn net.Conn) (*slotEntry, bool) { return r.add(conn, false) }
-
-func (r *sourceSlots) add(conn net.Conn, evict bool) (*slotEntry, bool) {
+func (r *sourceSlots) register(conn net.Conn) (*slotEntry, bool) {
 	maxAll, maxSource := r.limits()
 	if maxAll <= 0 || maxSource <= 0 {
 		return nil, false
@@ -65,10 +59,6 @@ func (r *sourceSlots) add(conn net.Conn, evict bool) (*slotEntry, bool) {
 	var victims []net.Conn
 	r.mu.Lock()
 	queue := r.bySource[entry.source]
-	if !evict && (int64(r.all.Len()) >= maxAll || (queue != nil && int64(queue.Len()) >= maxSource)) {
-		r.mu.Unlock()
-		return nil, false
-	}
 	for queue != nil && int64(queue.Len()) >= maxSource {
 		victims = append(victims, r.evictLocked(queue.Front().Value.(*slotEntry)))
 		queue = r.bySource[entry.source] // 踢掉本来源最后一条时队列会被删掉

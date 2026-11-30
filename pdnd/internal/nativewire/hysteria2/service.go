@@ -122,6 +122,8 @@ type Service[U comparable] struct {
 	// HY3 tcp-fallback 那一路（hy3_tcpfallback.go），没开时为 nil。
 	fallbackListener  io.Closer
 	fallbackTransport io.Closer
+	// fallbackAuthenticated 见 ServeTCPFallback；只对那一路的连接调用（对端地址是 *net.TCPAddr）。
+	fallbackAuthenticated func(remote net.Addr, user U)
 }
 
 // ServerMaxIncomingStreams 是每条 QUIC 连接上对端可同时打开的双向流数（Pandora
@@ -588,6 +590,7 @@ func (s *serverSession[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.authUser = user
 		s.authenticated.Store(true)
 		s.connAccess.Unlock()
+		s.notifyFallbackAuthenticated(user)
 		var rxAuto bool
 		if s.receiveBPS > 0 && s.ignoreClientBandwidth && request.Rx == 0 {
 			s.logger.Debug("process connection from ", r.RemoteAddr, ": BBR disabled by server")

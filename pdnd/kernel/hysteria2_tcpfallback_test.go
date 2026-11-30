@@ -79,7 +79,8 @@ func TestHY3NoTCPWithoutFallback(t *testing.T) {
 	}
 }
 
-// TCP 回落入口同一来源至多 16 条连接，再来的立即关；别的来源照常握手；有一条断开后同源又能进来。
+// TCP 回落入口认证前同一来源至多 16 条，再来一条就踢掉这个来源最老的；别的来源照常握手。
+// 认证成功的连接挪出认证前名册：同源再开 16 条空连接也挤不掉它。原来满了拒新，不带凭据的人能把入口锁死。
 func TestHY3TCPFallbackPerSourceCap(t *testing.T) {
 	port := freeTCPUDPPort(t)
 	startHY3NodeOn(t, port, map[string]any{"hy3_caps": "tcp-fallback"})
@@ -99,22 +100,69 @@ func TestHY3TCPFallbackPerSourceCap(t *testing.T) {
 		_ = client.SetDeadline(time.Now().Add(time.Second))
 		return client.Handshake() == nil
 	}
+	// 认证过的客户端（从 127.0.0.1 连）不在认证前名册里。
+	viaTCP := dialHY3(t, port, hy3client.Options{Caps: hy3wire.CapTCPFallback, TCPFallback: true})
 	var held []net.Conn
 	for range hy3TCPFallbackPerSource {
-		held = append(held, dial("127.0.0.2"))
+		held = append(held, dial("127.0.0.1"))
 	}
 	time.Sleep(200 * time.Millisecond) // 等接客循环登记完
-	if handshakes(dial("127.0.0.2")) {
-		t.Fatal("同源超出名额仍能握手")
+	hy3EchoRoundTrip(t, viaTCP)
+	// 同源再来一条：最老的空连接被关，新来的照常握手。
+	if !handshakes(dial("127.0.0.1")) {
+		t.Fatal("同源超出名额时新来的握不了手")
+	}
+	_ = held[0].SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := held[0].Read(make([]byte, 1)); err == nil || isTimeoutErr(err) {
+		t.Fatalf("同源超出名额时最老的一条没被关：%v", err)
 	}
 	if !handshakes(dial("127.0.0.3")) {
 		t.Fatal("别的来源握手失败")
 	}
-	_ = held[0].Close()
-	for deadline := time.Now().Add(3 * time.Second); !handshakes(dial("127.0.0.2")); {
-		if time.Now().After(deadline) {
-			t.Fatal("同源有连接断开后仍进不来")
+}
+
+type fixedRemoteConn struct {
+	net.Conn
+	remote net.Addr
+}
+
+func (c fixedRemoteConn) RemoteAddr() net.Addr { return c.remote }
+
+// 认证后的回落连接按用户计：一个用户至多 hy3TCPFallbackPerUser 条，多出的当场关掉；别的用户不受影响。
+func TestHY3TCPFallbackPerUserCap(t *testing.T) {
+	conns := newHY3TCPFallbackConns()
+	open := func(i int) (net.Conn, net.Addr) {
+		server, client := net.Pipe()
+		t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
+		remote := &net.TCPAddr{IP: net.IPv4(192, 0, 2, byte(1+i/16)), Port: 40000 + i}
+		t.Cleanup(conns.add(fixedRemoteConn{Conn: server, remote: remote}))
+		return client, remote
+	}
+	closed := func(client net.Conn) bool {
+		_ = client.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+		_, err := client.Read(make([]byte, 1))
+		return err != nil && !isTimeoutErr(err)
+	}
+	for i := range hy3TCPFallbackPerUser {
+		client, remote := open(i)
+		conns.authenticated(remote, 7)
+		if closed(client) {
+			t.Fatalf("第 %d 条在用户名额内被关", i+1)
 		}
-		time.Sleep(50 * time.Millisecond)
+	}
+	client, remote := open(hy3TCPFallbackPerUser)
+	conns.authenticated(remote, 7)
+	if !closed(client) {
+		t.Fatal("用户名额满了，多出的连接没被关")
+	}
+	other, otherRemote := open(hy3TCPFallbackPerUser + 1)
+	conns.authenticated(otherRemote, 8)
+	if closed(other) {
+		t.Fatal("别的用户被关")
+	}
+	conns.preauth.mu.Lock()
+	defer conns.preauth.mu.Unlock()
+	if conns.preauth.all.Len() != 1 { // 只剩被关掉、还没走到 done 的那一条
+		t.Fatalf("认证过的连接还占着认证前名额：%d", conns.preauth.all.Len())
 	}
 }
