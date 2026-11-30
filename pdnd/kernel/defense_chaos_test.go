@@ -318,8 +318,6 @@ func TestChaosHelperCrashKeepsServing(t *testing.T) {
 
 // 本机配置被写坏：解析失败保留上一份有效配置，连接照常（配置文件是运维最常手工改的东西）。
 func TestChaosBrokenConfigKeepsLastGood(t *testing.T) {
-	c := localEnforceConfig()
-	c.Master = DefenseEnforce
 	if _, err := ParseDefenseConfig([]byte(`{"mode":"enforce","levels":{"L2":`)); err == nil {
 		t.Fatal("半截 JSON 应解析失败")
 	}
@@ -340,8 +338,9 @@ func TestChaosBrokenConfigKeepsLastGood(t *testing.T) {
 	if v != 5 {
 		t.Fatalf("应有 5 条被拒，实际 %d", v)
 	}
-	// 解析失败不会改动当前生效配置。
-	SetDefenseConfig(c)
+	// 解析失败不会改动当前生效配置。经 withDefense 装上，测试结束还原：直接 SetDefenseConfig 会把 enforce
+	// 留在进程里，同一进程后面的测试（如 TestFlessNativeSeparateProcesses）跟着在防御层 enforce 下跑。
+	withDefense(t, nil, func(cfg *DefenseConfig) { cfg.Master = DefenseEnforce })
 	if CurrentDefenseConfig().Master != DefenseEnforce {
 		t.Fatal("生效配置不该被坏文件影响")
 	}
