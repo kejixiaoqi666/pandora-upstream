@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/aegispanel/nodeagent/core"
 )
 
 // 连接错误的分类、脱敏与对端地址处理：纯函数，不依赖内核其他部分。
@@ -230,19 +232,7 @@ func MaskRemoteAddr(addr net.Addr) string {
 			ip = parsed
 		}
 	}
-	if !ip.IsValid() {
-		return ""
-	}
-	ip = ip.Unmap()
-	bits := 48
-	if ip.Is4() {
-		bits = 24
-	}
-	prefix, err := ip.WithZone("").Prefix(bits)
-	if err != nil {
-		return ""
-	}
-	return prefix.String()
+	return core.MaskIP(ip)
 }
 
 // RemoteAddr 取连接对端的 IP；不是 TCP 或取不到返回 false。

@@ -6,7 +6,6 @@ import (
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/netip"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -192,9 +191,9 @@ func TestRulesBreakerProtectsAuthenticatedSources(t *testing.T) {
 		if !errors.As(err, &be) || be.Hits != 4 || be.Sources != 300 {
 			t.Fatalf("应是断路器拒收：%v", err)
 		}
-		// 节点日志里写的就是这段文字：必须点出命中的来源（100.64.0.0–3 之一），维护者才知道是谁被规则覆盖
-		if !strings.Contains(err.Error(), "，例如 100.64.0.") {
-			t.Fatalf("拒收原因应带命中来源：%v", err)
+		// 错误要带上命中的来源（100.64.0.0–3 之一），node 记日志时截成网段，维护者才知道是哪一段被规则覆盖
+		if len(be.Sample) == 0 || !netip.MustParsePrefix("100.64.0.0/30").Contains(be.Sample[0]) {
+			t.Fatalf("拒收原因应带命中来源：%+v", be)
 		}
 	}
 	if ruleBreakerTrips.Load() != 1 || rulesRejected.Load() != 1 {

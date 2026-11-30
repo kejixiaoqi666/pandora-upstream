@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net/netip"
 	"slices"
 	"time"
 
@@ -207,14 +208,30 @@ func (s *Server) onDefenseRules(d *nodev1.DefenseRules) {
 	res, err := dc.ApplyPanelRules(s.serverID, core.PanelDefenseRules{
 		Bundle: d.GetBundle(), Signature: d.GetSignature(), KeyID: d.GetKeyId(), PublicKey: d.GetPublicKey(),
 	})
+	var breaker *defrules.BreakerError
 	switch {
 	case errors.Is(err, defrules.ErrStale):
 		s.log.Debug("规则包不比当前的新，已忽略", "key_id", d.GetKeyId())
 	case errors.Is(err, defrules.ErrNeedSnapshot):
 		s.log.Warn("规则增量与当前版本对不上，等面板发快照", "key_id", d.GetKeyId())
+	case errors.As(err, &breaker):
+		// 断路器的错误文本里带命中来源的完整 IP（都是近期认证成功的用户）。日志里只留网段，口径见 core.MaskIP。
+		s.log.Warn("面板下发的规则包被断路器拒收，旧规则保持不变", "key_id", d.GetKeyId(),
+			"命中来源数", breaker.Hits, "近期认证成功的来源数", breaker.Sources, "命中来源所在网段", maskedNetworks(breaker.Sample))
 	case err != nil:
 		s.log.Warn("面板下发的规则包被拒收，旧规则保持不变", "key_id", d.GetKeyId(), "err", err)
 	case len(d.GetBundle()) > 0:
 		s.log.Info("已应用面板的防御规则", "seq", res.Seq, "规则数", res.Rules, "新增", res.Added, "删除", res.Removed)
 	}
+}
+
+// maskedNetworks 把来源 IP 换成网段写法并去重，供日志用。
+func maskedNetworks(ips []netip.Addr) []string {
+	nets := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		if n := core.MaskIP(ip); n != "" && !slices.Contains(nets, n) {
+			nets = append(nets, n)
+		}
+	}
+	return nets
 }

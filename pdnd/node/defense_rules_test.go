@@ -1,7 +1,12 @@
 package node
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/aegispanel/nodeapi/defrules"
@@ -95,5 +100,31 @@ func TestStatsToProtoCarriesRuleFields(t *testing.T) {
 	p := statsToProto(core.DefenseStats{AppliedRulesSeq: 1, RulesActive: 2, RulesRejected: 3, BreakerTrips: 4, RuleDrops: 5, WouldRuleDrop: 6, GreyApplied: 7, WouldGrey: 8})
 	if p.AppliedRulesSeq != 1 || p.RulesActive != 2 || p.RulesRejected != 3 || p.BreakerTrips != 4 || p.RuleDrops != 5 || p.WouldRuleDrop != 6 || p.GreyApplied != 7 || p.WouldGrey != 8 {
 		t.Fatalf("%+v", p)
+	}
+}
+
+// 断路器拒收的日志只留命中来源的网段（IPv4 /24、IPv6 /48）：这些来源是近期认证成功的用户，完整 IP 不落本机日志。
+func TestDefenseRulesBreakerLogMasksSourceIPs(t *testing.T) {
+	ts, k := newRulesServer(t)
+	var buf bytes.Buffer
+	ts.log = slog.New(slog.NewTextHandler(&buf, nil))
+	welcomeWith(ts, panel.FeatureDefense)
+	k.failWith = fmt.Errorf("rules: %w", &defrules.BreakerError{Hits: 4, Sources: 300, Sample: []netip.Addr{
+		netip.MustParseAddr("203.0.113.57"), netip.MustParseAddr("203.0.113.58"), netip.MustParseAddr("2001:db8:12:3456::9"),
+	}})
+	ts.handleEvent(rulesEvent())
+	out := buf.String()
+	for _, full := range []string{"203.0.113.57", "203.0.113.58", "2001:db8:12:3456::9", "3456"} {
+		if strings.Contains(out, full) {
+			t.Fatalf("日志里不该有完整来源 IP %q：%s", full, out)
+		}
+	}
+	for _, want := range []string{"203.0.113.0/24", "2001:db8:12::/48", "命中来源数=4", "近期认证成功的来源数=300"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("日志应带 %q：%s", want, out)
+		}
+	}
+	if strings.Count(out, "203.0.113.0/24") != 1 {
+		t.Fatalf("同一网段只该出现一次：%s", out)
 	}
 }
