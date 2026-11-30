@@ -12,6 +12,10 @@
 # 只动面板自己的文件：/opt/pandora/bin/pandora、/opt/pandora/pdnd-dist/、/opt/pandora/release.env，以及
 # /opt/pandora/deploy/ 里已有的同名脚本（换成发布包里的版本，不新增）。不碰系统包、PostgreSQL / Redis / nginx 配置、
 # systemd 单元、geoip、防火墙：面板机可能和别的业务共用，这些变了走 install.sh 并先问用户。
+# 「变没变」按 install.sh 留下的安装记录 /opt/pandora/install.sha256（它最后一次装的发布包的 SHA256SUMS）判：新包里只有
+# install.sh 才装的文件（INSTALL_OWNED_RE：systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器）
+# 与记录有一处不同，或者没有这份记录（install.sh 还没写过它的旧安装），就在改任何东西之前拒绝，列出是哪些文件，提示改用
+# install.sh。手动回滚同理：快照之后用 install.sh 升过（记录变了）就拒绝，只换回程序会和新的单元、nginx 对不上。
 #
 # 环境变量：
 #   PANDORA_UPGRADE_TREE=<目录>      不下载，用这个已解好的发布目录（root 独占、带 SHA256SUMS）；这时版本参数可省
@@ -37,6 +41,9 @@ SERVICES=(pandora-serve pandora-worker)
 READYZ=(http://127.0.0.1:9000/readyz http://127.0.0.1:9001/readyz)
 # 每次都从发布包更新、回滚时一定要换回来的三样：建角色与收权限、运维进库
 REQUIRED_DEPLOY_FILES=(bootstrap.sh configure-app-role.sql psql.sh)
+# install.sh 的安装记录，与只有 install.sh 才装的发布包文件（SHA256SUMS 里的相对路径）
+INSTALL_RECORD="$INSTALL_DIR/install.sha256"
+INSTALL_OWNED_RE='^(deploy/systemd/[^/]+|geoip/[^/]+|deploy/(install\.sh|install-lib\.sh|platform\.sh|public-base-url\.sh|nginx-pandora\.conf|render-nginx\.sh|postgresql-pandora\.conf|logrotate-pandora))$'
 KEEP_SNAPSHOTS=3
 WATCH_SECONDS="${PANDORA_UPGRADE_WATCH_SECONDS:-180}"
 WATCH_INTERVAL="${PANDORA_UPGRADE_WATCH_INTERVAL:-10}"
@@ -189,6 +196,31 @@ verify_tree() {
   done
 }
 
+# 只有 install.sh 才装的文件里，新发布包与安装记录不同的（含只在一边有的），每行一个路径
+# （SHA256SUMS 每行「摘要  路径」，路径可带 ./ 或二进制标记 *）
+install_drift() {
+  awk -v re="$INSTALL_OWNED_RE" '
+    { p = $0; sub(/^[0-9a-f]+ [ *]/, "", p); sub(/^\.\//, "", p) }
+    p !~ re { next }
+    FILENAME == ARGV[1] { old[p] = $1; next }
+    { if (!(p in old) || old[p] != $1) print p; delete old[p] }
+    END { for (p in old) print p }
+  ' "$INSTALL_RECORD" "$1/SHA256SUMS" | sort
+}
+
+# 新包改了 install.sh 才装的东西就停下：upgrade.sh 只换程序，单元、nginx、geoip 会和新程序对不上
+require_no_install_drift() {
+  local tree="$1" drift
+  [ -f "$INSTALL_RECORD" ] || die "没有 install.sh 的安装记录 $INSTALL_RECORD（它由新版 install.sh 在装完时写）：这次请用发布包里的 install.sh 升级（先问用户），之后的升级 upgrade.sh 才判断得了要不要它。没有改任何东西"
+  drift="$(install_drift "$tree")"
+  [ -z "$drift" ] || die "这一版改了只有 install.sh 才装的东西（$(printf '%s' "$drift" | paste -sd ' ' -)），upgrade.sh 不碰它们：请改用发布包里的 install.sh 升级（先问用户）。没有改任何东西"
+}
+
+# 安装记录的摘要；没有记录写 none
+install_record_sum() {
+  if [ -f "$INSTALL_RECORD" ]; then sha256sum "$INSTALL_RECORD" | cut -c1-64; else printf 'none\n'; fi
+}
+
 fetch_tree() {
   local version="$1" out
   if [ -n "${PANDORA_UPGRADE_TREE:-}" ]; then
@@ -213,6 +245,7 @@ take_snapshot() {
     printf 'FROM=%s\n' "$FROM_LABEL"
     printf 'TO=%s\n' "$to"
     printf 'DB_VERSION=%s\n' "$db"
+    printf 'INSTALL_RECORD=%s\n' "$(install_record_sum)"
   } >"$snap/snapshot.env"
   printf '%s\n' "$snap"
 }
@@ -279,9 +312,13 @@ restore_snapshot() {
 
 # 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1
 rollback_to() {
-  local snap="$1" mode="$2" target db cur_max i
+  local snap="$1" mode="$2" target db cur_max i rec
   target="$(env_value "$snap/snapshot.env" DB_VERSION)"
   [[ "$target" =~ ^[0-9]+$ ]] || die "快照 $snap 缺 DB_VERSION"
+  rec="$(env_value "$snap/snapshot.env" INSTALL_RECORD)"
+  if [ -n "$rec" ] && [ "$rec" != "$(install_record_sum)" ]; then
+    die "快照 ${snap##*/} 之后用 install.sh 升过（systemd 单元、nginx 等跟着换了），只换回程序会和它们对不上：要回到那一版，用那一版发布包的 install.sh（先问用户）。什么都没改"
+  fi
   db="$(db_version)" || die "读不出库里的迁移版本（数据库连不上？）；什么都没改"
   if (( db > target )) && [ "$mode" != auto ] && [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; then
     die "回到快照要把迁移从 $db 退到 $target，会丢掉这些迁移加的列和表里的数据。确认后加 PANDORA_UPGRADE_CONFIRM_DOWN=1 重跑；什么都没改"
@@ -321,6 +358,7 @@ cmd_upgrade() {
   fi
   tree="$(fetch_tree "$version")"
   verify_tree "$tree"
+  require_no_install_drift "$tree"
   TO_LABEL="$(env_value "$tree/deploy/release-artifact.env" PANDORA_RELEASE_VERSION)"
   TO_LABEL="${TO_LABEL:-$version}(sha256:$(sha256sum "$tree/bin/pandora" | cut -c1-12))"
 

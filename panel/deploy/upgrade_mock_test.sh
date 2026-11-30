@@ -3,6 +3,8 @@
 # 假 pandora 按一个文本文件当 goose_db_version（每行一个已执行的版本），假 psql.sh 读同一个文件。
 # 覆盖：1 正常升级 2 迁移线不符拒绝 3 降级拒绝 4 备份失败不动程序 5 新版不健康自动回滚（退迁移、换回文件）
 #       （1、5 另核 pdnd-dist 收紧到 0755 / 0644）6 迁移中途失败自动回滚 7 观察窗口里崩溃重启自动回滚 8 手动回滚要确认才退迁移 9 升级前不健康拒绝 10 快照只留 3 个
+#       11 新包改了只有 install.sh 才装的文件（单元、geoip）拒绝 12 没有 install.sh 的安装记录拒绝
+#       13 快照之后用 install.sh 升过，手动回滚拒绝
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 UP="$HERE/upgrade.sh"
@@ -64,10 +66,11 @@ EOF
   chmod 0755 "$f"
 }
 
-# make_tree <目录> <版本> <最高迁移号> [标记…]
+# make_tree <目录> <版本> <最高迁移号> [标记…]：只有 install.sh 才装的文件（单元、安装器、geoip）缺省各版本相同；
+# 标记 UNIT2 换一份 pandora-serve.service，GEO6 多一份 geoip/ip2region_v6.xdb
 make_tree() {
   local d="$1" ver="$2" max="$3"; shift 3
-  rm -rf "$d"; mkdir -p "$d/deploy" "$d/pdnd-dist"
+  rm -rf "$d"; mkdir -p "$d/deploy/systemd" "$d/pdnd-dist" "$d/geoip"
   make_bin "$d/bin/pandora" "$max" "$@"
   echo "$ver" >"$d/pdnd-dist/manifest-$ver"
   printf '#!/usr/bin/env bash\necho "grants %s" >>"%s/order.log"\n' "$ver" "$T" >"$d/deploy/bootstrap.sh"
@@ -75,7 +78,12 @@ make_tree() {
   cp "$T/psql.sh" "$d/deploy/psql.sh"
   echo "# healthcheck $ver" >"$d/deploy/healthcheck.sh"
   printf 'PANDORA_RELEASE_VERSION=%s\n' "$ver" >"$d/deploy/release-artifact.env"
-  (cd "$d" && find bin deploy pdnd-dist -type f -print0 | xargs -0 sha256sum >SHA256SUMS)
+  echo '# install-lib' >"$d/deploy/install-lib.sh"
+  echo '[Service]' >"$d/deploy/systemd/pandora-serve.service"
+  echo 'xdb-v4' >"$d/geoip/ip2region_v4.xdb"
+  case " $* " in *" UNIT2 "*) echo 'SystemCallFilter=@chown' >>"$d/deploy/systemd/pandora-serve.service" ;; esac
+  case " $* " in *" GEO6 "*) echo 'xdb-v6' >"$d/geoip/ip2region_v6.xdb" ;; esac
+  (cd "$d" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
 }
 
 cat >"$T/psql.sh" <<EOF
@@ -106,6 +114,8 @@ reset() {
   chmod 0777 "$SB/opt/pandora/pdnd-dist"; chmod 0666 "$SB/opt/pandora/pdnd-dist/"*
   cp "$T/v1/deploy/release-artifact.env" "$SB/opt/pandora/release.env"
   printf '1\n2\n3\n' >"$T/db"
+  # install.sh 装 v1 时留下的安装记录
+  cp "$T/v1/SHA256SUMS" "$SB/opt/pandora/install.sha256"
   touch "$T/running"
 }
 run() {
@@ -226,5 +236,34 @@ done
 [ "$(ls "$SB/var/lib/pandora-upgrade/snapshots" | wc -l)" = 3 ] || fail "10: 快照个数 $(ls "$SB/var/lib/pandora-upgrade/snapshots" | wc -l)"
 run bash "$UP" status || fail '10: status 应成功'
 grep -q '迁移：7' "$T/out" || fail '10: status 应显示迁移 7'
+
+# 11. 新包改了 pandora-serve.service、多了一份 geoip：拒绝并列出这两个文件，什么都不动、不备份
+reset
+make_tree "$T/v2" v2.0.0 5 UNIT2 GEO6
+if upgrade_to "$T/v2"; then fail '11: 改了单元与 geoip 应拒绝'; fi
+grep -q 'deploy/systemd/pandora-serve.service geoip/ip2region_v6.xdb' "$T/out" || fail '11: 应列出变了的文件'
+grep -q '改用发布包里的 install.sh' "$T/out" || fail '11: 应提示改用 install.sh'
+unchanged 11
+! grep -qx backup "$T/order.log" 2>/dev/null || fail '11: 不该备份'
+[ ! -d "$SB/var/lib/pandora-upgrade/snapshots" ] || [ -z "$(ls "$SB/var/lib/pandora-upgrade/snapshots")" ] || fail '11: 不该留快照'
+
+# 12. 没有 install.sh 的安装记录（它写记录之前装的机器）：拒绝，提示这次用 install.sh
+reset
+rm -f "$SB/opt/pandora/install.sha256"
+make_tree "$T/v2" v2.0.0 5
+if upgrade_to "$T/v2"; then fail '12: 没有安装记录应拒绝'; fi
+grep -q '没有 install.sh 的安装记录' "$T/out" || fail '12: 应说明缺安装记录'
+unchanged 12
+
+# 13. 升到 v2 之后又用 install.sh 升过（安装记录变了）：回到 v2 之前的快照会和新单元对不上，拒绝，什么都不动
+reset
+make_tree "$T/v2" v2.0.0 5
+upgrade_to "$T/v2" || fail '13: 升级应成功'
+make_tree "$T/v3" v3.0.0 5 UNIT2
+cp "$T/v3/SHA256SUMS" "$SB/opt/pandora/install.sha256"
+: >"$T/order.log"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '13: install.sh 之后的手动回滚应拒绝'; fi
+grep -q '之后用 install.sh 升过' "$T/out" || fail '13: 应说明快照之后用 install.sh 升过'
+[ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] && [ -f "$T/running" ] && ! grep -qx stop "$T/order.log" || fail '13: 不该动'
 
 printf 'upgrade mock: PASS\n'

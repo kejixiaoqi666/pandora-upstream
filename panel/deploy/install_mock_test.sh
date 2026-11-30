@@ -82,7 +82,7 @@ EDGE
 }
 
 le32() { printf "$(printf '\\x%02x\\x%02x\\x%02x\\x%02x' $(($1 & 255)) $((($1 >> 8) & 255)) $((($1 >> 16) & 255)) $((($1 >> 24) & 255)))"; }
-# mk_xdb <文件> <生成时间> <内容标记>：16 字节头（4–7 字节小端生成时间）后接标记文本，够 install 读生成时间
+# mk_xdb <文件> <生成时间> <内容标记>：16 字节头（4–7 字节小端生成时间）后接标记文本
 mk_xdb() { { head -c 4 /dev/zero; le32 "$2"; head -c 8 /dev/zero; printf '%s\n' "$3"; } >"$1"; }
 
 make_release() {
@@ -525,6 +525,8 @@ fi
 grep -q 'ufw allow 9443/tcp' "$ARGV" || fail 'ufw 9443'
 grep -q 'ufw allow 9444/tcp' "$ARGV" || fail 'ufw 9444'
 grep -q 'ufw allow 443/tcp' "$ARGV" || fail 'ufw 443'
+cmp -s "$REL_ROOT/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'install record is not the release SHA256SUMS'
+[ "$(stat -c %a "$SB/opt/pandora/install.sha256")" = 644 ] || fail 'install record mode'
 assert_no_secret_leaks
 HASH_SEC="$(sha256sum <"$SB/etc/pandora/secrets.env" | awk '{print $1}')"
 HASH_CFG="$(sha256sum <"$SB/etc/pandora/config.yaml" | awk '{print $1}')"
@@ -562,21 +564,15 @@ start3="$(lineno_last 'systemctl restart pandora-serve pandora-worker')"
 [ "$(sha256sum <"$SB/etc/pandora/secrets.env" | awk '{print $1}')" = "$HASH_SEC" ] || fail 'case3 secrets'
 assert_no_secret_leaks
 
-# --- 用例 3b：月更换上的新 xdb 不被发布包里钉死的旧版覆盖 ----------------------------
-# 此刻装着 t2（生成时间 1000）。模拟月更：v4 换成生成时间 3000 的库；v6 保持包内的版本。
+# --- 用例 3b：ip2region 只随发布包换：装着的（哪怕更新）也换成包里钉住的那一版；安装记录跟着换 ------
 GEO="$SB/opt/pandora/geoip"
-mk_xdb "$GEO/ip2region_v4.xdb" 3000 monthly-v4
-# 发布包生成时间 2000：比月更的旧，比装着的 v6（1000）新
+mk_xdb "$GEO/ip2region_v4.xdb" 3000 newer-on-host
 REL_GEO="$(make_release t3-geo '# build=t3-geo' 2000)"
 run_install "$REL_GEO" '' || fail "case3b exit $?: $(tail -5 "$OUT")"
-grep -q 'monthly-v4' "$GEO/ip2region_v4.xdb" || fail 'case3b: 完整安装把月更的 v4 库覆盖回旧版'
-grep -q 'geoip6-t3-geo' "$GEO/ip2region_v6.xdb" || fail 'case3b: 包里更新的 v6 库没有装上'
-grep -q '保留现有 ip2region_v4.xdb' "$OUT" || fail 'case3b: 没有提示保留'
-# 包里的比装着的新：照常覆盖
-REL_GEO2="$(make_release t4-geo '# build=t4-geo' 4000)"
-run_install "$REL_GEO2" '' || fail "case3b2 exit $?: $(tail -5 "$OUT")"
-grep -q 'geoip-t4-geo' "$GEO/ip2region_v4.xdb" || fail 'case3b: 更新的发布包 v4 没有装上'
+grep -q 'geoip-t3-geo' "$GEO/ip2region_v4.xdb" || fail 'case3b: 包里钉住的 v4 库没有装上'
+grep -q 'geoip6-t3-geo' "$GEO/ip2region_v6.xdb" || fail 'case3b: 包里钉住的 v6 库没有装上'
 [ "$(stat -c %a "$GEO/ip2region_v4.xdb")" = 644 ] || fail 'case3b: xdb mode'
+cmp -s "$REL_GEO/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case3b: 安装记录没换成这次发布包的'
 
 # --- 用例 4：首装迁移失败 ----------------------------------------------------
 prepare_sandbox
@@ -591,6 +587,7 @@ if grep -qE 'systemctl (enable|start|restart) pandora-(serve|worker)' "$EV"; the
 fi
 grep -q 'pandora admin create' "$EV" && fail 'case4 admin create'
 grep -q 'edge-tls setup' "$EV" && fail 'case4 edge-tls'
+[ ! -e "$SB/opt/pandora/install.sha256" ] || fail 'case4 wrote an install record although install failed'
 
 # --- 用例 5：升级迁移失败 ----------------------------------------------------
 rm -f "$T/flags/migrate_fail"

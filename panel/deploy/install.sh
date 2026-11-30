@@ -203,6 +203,7 @@ pandora_setup_edge
 if [ "$HEALTH_OK" != 1 ]; then
   die "服务起来了但健康检查没通过（公开/管理 readyz 或 worker 未就绪）。看 journalctl -u pandora-serve -n 50 --no-pager 与 /var/log/pandora/serve.log；修好后重跑本脚本（按升级处理，幂等）"
 fi
+pandora_record_install "$RELEASE_ROOT"
 
 BACKUP_TIMER=disabled
 systemctl is-enabled --quiet pandora-backup.timer 2>/dev/null && BACKUP_TIMER=enabled

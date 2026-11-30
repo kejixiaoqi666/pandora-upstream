@@ -716,24 +716,6 @@ pandora_install_host_files() {
   pandora_own root:root "$INSTALL_DIR/deploy"/*
 }
 
-# xdb 头第 4–7 字节是生成时间（小端 u32，与 update-geoip.sh 同一读法）；读不出来输出空
-pandora_xdb_gen() { od -An -tu4 -j4 -N4 "$1" 2>/dev/null | tr -d ' \n'; }
-
-# 发布包里的 xdb 是构建时钉死的版本；月更（update-geoip.sh）可能已换上更新的库，
-# 装完整发布时不能拿旧的覆盖回去：目标已有且生成时间不早于包里的就保留。
-pandora_install_xdb() { # pandora_install_xdb <包内文件> <目标>
-  local src="$1" dst="$2" new cur
-  if [ -f "$dst" ]; then
-    new="$(pandora_xdb_gen "$src")"
-    cur="$(pandora_xdb_gen "$dst")"
-    if [ -n "$new" ] && [ -n "$cur" ] && [ "$cur" -ge "$new" ]; then
-      say "保留现有 $(basename "$dst")（生成时间不早于发布包里的）"
-      return 0
-    fi
-  fi
-  install -m 0644 "$src" "$dst"
-}
-
 pandora_install_program() {
   local root="$1" mode="$2" bin="$INSTALL_DIR/bin/pandora"
   [ -f "$root/bin/pandora" ] || die "发布目录缺少 bin/pandora"
@@ -752,9 +734,10 @@ pandora_install_program() {
   done
   chmod 0755 "$INSTALL_DIR/pdnd-dist"
   find "$INSTALL_DIR/pdnd-dist" -mindepth 1 -maxdepth 1 -type f -exec chmod 0644 {} +
+  # ip2region 只随发布包换：包里是 build-release.sh 钉住提交与摘要的那一版，与程序里的读取库配套
   for f in ip2region_v4.xdb ip2region_v6.xdb; do
     [ -f "$root/geoip/$f" ] || die "发布目录缺少 geoip/$f"
-    pandora_install_xdb "$root/geoip/$f" "$INSTALL_DIR/geoip/$f"
+    install -m 0644 "$root/geoip/$f" "$INSTALL_DIR/geoip/$f"
   done
   [ -f "$root/deploy/release-artifact.env" ] || die "发布目录缺少 deploy/release-artifact.env"
   install -m 0644 "$root/deploy/release-artifact.env" "$INSTALL_DIR/release.env"
@@ -1022,4 +1005,16 @@ pandora_print_summary() {
     "立刻备份      sudo $d/backup-postgres.sh" \
     "HTTPS 证书    $edge status" \
     "升级          新发布包放到 root 独占目录后：sudo <发布目录>/deploy/install.sh"
+}
+
+#---- 10. install.sh 的安装记录（给 upgrade.sh 判断要不要改走 install.sh）
+# 整套装完、服务健康之后，把这次发布包的 SHA256SUMS 原样存成 $INSTALL_DIR/install.sha256。upgrade.sh 拿新包里只有
+# install.sh 才会装的文件（systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器本身）与它比，
+# 有一处不同或没有这份记录，就拒绝升级、提示改用 install.sh。没走到这一步（中途失败）就不写，下一次仍要 install.sh。
+pandora_record_install() {
+  local root="$1" tmp
+  tmp="$(mktemp "$INSTALL_DIR/install.sha256.XXXXXX")" || die "写不了安装记录（$INSTALL_DIR）"
+  install -m 0644 "$root/SHA256SUMS" "$tmp" && mv -f -- "$tmp" "$INSTALL_DIR/install.sha256" \
+    || { rm -f -- "$tmp"; die "写不了安装记录 $INSTALL_DIR/install.sha256"; }
+  pandora_own root:root "$INSTALL_DIR/install.sha256"
 }
