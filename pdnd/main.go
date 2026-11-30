@@ -70,7 +70,7 @@ var buildVersion = "dev"
 func enrollCommand(args []string, stdin io.Reader) error {
 	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
 	panelAddr := fs.String("panel", "", "面板节点通道 host:port")
-	channels := fs.String("channel", "", "备用通道 ws=<host:port>,https=<host:port>（gRPC 接入不通时改走它们）")
+	channels := fs.String("channel", "", "备用通道 ws=<host:port>,https=<host:port>（gRPC 连不上时改走它们；面板明确拒绝时不换通道再试）")
 	caSHA := fs.String("ca-sha256", "", "面板 CA 指纹（sha256:<hex>，安装命令给的）")
 	tokenFile := fs.String("token-file", "", "从这个文件读一次性接入令牌")
 	tokenStdin := fs.Bool("token-stdin", false, "从标准输入读一次性接入令牌")

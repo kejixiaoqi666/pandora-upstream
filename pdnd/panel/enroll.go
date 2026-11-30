@@ -103,15 +103,15 @@ func Enroll(ctx context.Context, o EnrollOptions) (*Identity, error) {
 		timeout = 30 * time.Second
 	}
 	resp, err := enrollGRPC(ctx, o, hostport, host, fp, req, timeout)
+	last := err
 	for _, ch := range o.Channels {
-		if err == nil {
+		if last == nil || !enrollUnreachable(last) || ctx.Err() != nil {
 			break
 		}
-		// gRPC 接入失败再试备用通道；同一个 request_id，面板幂等
-		var cerr error
-		resp, cerr = enrollChannel(ctx, o, ch, fp, req, timeout)
-		if cerr != nil {
-			err = fmt.Errorf("%w；%s: %v", err, ch.Kind, cerr)
+		// 连不上再试备用通道；同一个 request_id，面板幂等
+		resp, last = enrollChannel(ctx, o, ch, fp, req, timeout)
+		if last != nil {
+			err = fmt.Errorf("%w；%s: %v", err, ch.Kind, last)
 		} else {
 			err = nil
 		}

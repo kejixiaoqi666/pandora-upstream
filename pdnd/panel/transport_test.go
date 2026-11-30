@@ -19,6 +19,8 @@ import (
 
 	"github.com/aegispanel/nodeapi/framing"
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestParseChannels(t *testing.T) {
@@ -430,6 +432,74 @@ func TestEnrollChannelRejectsWrongFingerprint(t *testing.T) {
 	}
 	if called {
 		t.Fatal("指纹不符不该把令牌发出去")
+	}
+}
+
+// codeEnroll 是只会回一种 gRPC 错误码的接入服务，记被调了几次。
+type codeEnroll struct {
+	nodev1.UnimplementedEnrollmentServiceServer
+	code  codes.Code
+	calls atomic.Int32
+}
+
+func (e *codeEnroll) Enroll(context.Context, *nodev1.EnrollRequest) (*nodev1.EnrollResponse, error) {
+	e.calls.Add(1)
+	return nil, status.Error(e.code, "模拟面板的回答")
+}
+
+// 接入只在连不上（拨号失败、Unavailable、超时）时换下一条通道。面板明确回答了（拒绝、限频、请求不合法），
+// 换条路问的还是同一个面板，后面的通道不再试，令牌不多发一遍。
+func TestEnrollFallsBackOnlyWhenUnreachable(t *testing.T) {
+	const grpcDown = codes.OK // 表里用它表示 gRPC 拨号直接失败
+	cases := []struct {
+		name      string
+		grpc      codes.Code
+		firstChan framing.Code // HTTPS 通道（第一条）回的状态帧；0 = 正常签发
+		wantChan  int32        // 两条备用通道一共收到几次接入请求
+	}{
+		{"gRPC 拒绝令牌", codes.PermissionDenied, 0, 0},
+		{"gRPC 限频", codes.ResourceExhausted, 0, 0},
+		{"gRPC 请求不合法", codes.InvalidArgument, 0, 0},
+		{"gRPC 不可用", codes.Unavailable, 0, 1},
+		{"gRPC 超时", codes.DeadlineExceeded, 0, 1},
+		{"gRPC 连不上、HTTPS 拒绝", grpcDown, framing.CodeEnrollDenied, 1},
+		{"gRPC 连不上、HTTPS 限频", grpcDown, framing.CodeRateLimited, 1},
+		{"gRPC 连不上、HTTPS 不可用", grpcDown, framing.CodeUnavailable, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pki := newTestPKI(t)
+			fake := &fakeEnroll{t: t, pki: pki, serverID: newServerID(), byReqID: map[string][]byte{}}
+			ch, addr := startFakeChannel(t, pki, newHandoffControl())
+			var chanCalls atomic.Int32
+			ch.enroll = func(req *nodev1.EnrollRequest) (*nodev1.EnrollResponse, *framing.Status) {
+				if chanCalls.Add(1) == 1 && tc.firstChan != 0 {
+					return nil, &framing.Status{Code: tc.firstChan, Reason: "模拟面板的回答"}
+				}
+				res, err := fake.Enroll(context.Background(), req)
+				if err != nil {
+					return nil, &framing.Status{Code: framing.CodeEnrollDenied, Reason: err.Error()}
+				}
+				return res, nil
+			}
+			rd := &routeDialer{channel: addr, grpcDown: tc.grpc == grpcDown}
+			grpcSrv := &codeEnroll{code: tc.grpc}
+			if tc.grpc != grpcDown {
+				rd.grpc = startFakeGRPC(t, pki.serverTLS(t, "127.0.0.1"), grpcSrv, nil)
+			}
+			opts := enrollOpts(t, pki, rd.dial, t.TempDir(), "tok-fallback-rule")
+			opts.Channels = []Channel{{Kind: TransportHTTPS, Address: testChannelAddr}, {Kind: TransportWebSocket, Address: testChannelAddr}}
+			_, err := Enroll(context.Background(), opts)
+			if got := chanCalls.Load(); got != tc.wantChan {
+				t.Fatalf("备用通道收到 %d 次接入请求，应为 %d（err=%v）", got, tc.wantChan, err)
+			}
+			if wantOK := tc.wantChan > 0 && (tc.firstChan == 0 || tc.firstChan == framing.CodeUnavailable); (err == nil) != wantOK {
+				t.Fatalf("接入结果 err=%v，应成功=%v", err, wantOK)
+			}
+			if tc.grpc != grpcDown && grpcSrv.calls.Load() != 1 {
+				t.Fatalf("gRPC 接入被调 %d 次，应为 1", grpcSrv.calls.Load())
+			}
+		})
 	}
 }
 

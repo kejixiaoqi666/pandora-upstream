@@ -15,7 +15,9 @@ import (
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"github.com/coder/websocket"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 )
 
 // 接入的三条路：gRPC（主）、HTTPS POST、WebSocket 内层 TLS。三条都按 CA 指纹钉住面板（pinnedTLSConfig），
@@ -71,6 +73,20 @@ func enrollChannel(ctx context.Context, o EnrollOptions, ch Channel, fp string, 
 	default:
 		return nil, fmt.Errorf("通道 %q 不能用来接入", ch.Kind)
 	}
+}
+
+// enrollUnreachable 报告一次接入失败是不是「连不上」：拨号或 TLS 握手失败、超时、面板答 Unavailable，或中间设备
+// 回了不带状态帧的 HTTP 错误。只有这种才换下一条通道再试；面板明确的回答（令牌无效、请求不合法、限频、内部错误）
+// 换条路问的还是同一个面板，结论不会变，再试只会把令牌多发一遍。
+func enrollUnreachable(err error) bool {
+	var st *framing.Status
+	if errors.As(err, &st) {
+		return st.Code == framing.CodeUnavailable || st.Code == framing.CodeDeadline
+	}
+	if s, ok := status.FromError(err); ok {
+		return s.Code() == codes.Unavailable || s.Code() == codes.DeadlineExceeded
+	}
+	return true
 }
 
 func enrollHTTPClient(dial Dialer, hostport string, cfg *tls.Config) *http.Client {
@@ -130,7 +146,7 @@ func readEnrollResponse(r io.Reader, httpStatus int) (*nodev1.EnrollResponse, er
 	var st *framing.Status
 	switch {
 	case errors.As(err, &st):
-		return nil, fmt.Errorf("面板拒绝接入（%d）: %s", st.Code, st.Reason)
+		return nil, fmt.Errorf("面板拒绝接入: %w", st)
 	case err != nil && httpStatus != http.StatusOK:
 		return nil, fmt.Errorf("HTTP %d", httpStatus)
 	case err != nil:
