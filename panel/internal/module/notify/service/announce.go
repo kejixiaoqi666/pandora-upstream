@@ -34,6 +34,7 @@ const (
 	annAuditActionSaved     = "announcement.saved"
 	annAuditActionWithdrawn = "announcement.withdrawn"
 	annAuditActionPublished = "announcement.published"
+	annAuditActionDeleted   = "announcement.deleted"
 	annResourceType         = "announcement"
 )
 

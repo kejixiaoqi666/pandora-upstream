@@ -462,3 +462,62 @@ func TestContentConcurrentPublishPG(t *testing.T) {
 		t.Fatalf("success=%d conflict=%d", success, conflict)
 	}
 }
+
+// 删一篇内容：用任一版本的 id，同 slug 的全部版本一起物理删除；预检的版本数、已发布数与实际一致，
+// 删后用户端看不到、slug 能从版本 1 重新发，别的 slug 不受影响；再删、预检不存在的回 404。
+func TestContentDeleteSlugPG(t *testing.T) {
+	e := newEnv(t)
+	ctx := e.txCtx()
+	actx := adminCtx(ctx, newUser(t, e, ctx))
+	user := newUser(t, e, ctx)
+
+	slug, other := "del-"+randHex(8), "keep-"+randHex(8)
+	in := PublishInput{Slug: slug, Kind: "kb_article", Title: "要删的", Body: longBody(""), Visibility: VisibilityAuthenticated, Status: StatusDraft}
+	v1, err := e.svc.PublishVersion(actx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.ExpectedLatestVersion, in.Status, in.Title = 1, StatusPublished, "要删的 v2"
+	if _, err := e.svc.PublishVersion(actx, in); err != nil {
+		t.Fatal(err)
+	}
+	keep := PublishInput{Slug: other, Kind: "kb_article", Title: "留着的", Body: longBody(""), Visibility: VisibilityAuthenticated, Status: StatusPublished}
+	if _, err := e.svc.PublishVersion(actx, keep); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.GetVisible(userCtx(ctx, user), user, slug, VisibleFilter{}); err != nil {
+		t.Fatalf("删前用户端看不到: %v", err)
+	}
+
+	pre, err := e.svc.PreviewDelete(actx, v1.ID)
+	if err != nil || pre != (DeletePreview{Slug: slug, Title: "要删的 v2", Versions: 2, Published: 1}) {
+		t.Fatalf("预检 %+v err=%v", pre, err)
+	}
+	got, err := e.svc.Delete(actx, v1.ID)
+	if err != nil || got != pre {
+		t.Fatalf("删除 %+v err=%v，期望与预检一致", got, err)
+	}
+	if n := countRows(t, e, ctx, `SELECT count(*) FROM content_pages WHERE slug = ?`, slug); n != 0 {
+		t.Fatalf("还剩 %d 个版本", n)
+	}
+	if n := countRows(t, e, ctx, `SELECT count(*) FROM content_pages WHERE slug = ?`, other); n != 1 {
+		t.Fatalf("别的 slug 被动了：%d", n)
+	}
+	if n := countRows(t, e, ctx, `SELECT count(*) FROM audit_events WHERE action = ? AND data->>'slug' = ? AND (data->'before'->>'versions')::int = 2`, ActionDeleted, slug); n != 1 {
+		t.Fatalf("审计 %d 条", n)
+	}
+	if _, err := e.svc.GetVisible(userCtx(ctx, user), user, slug, VisibleFilter{}); errs.As(err) == nil || errs.As(err).Code != errs.NotFound {
+		t.Fatalf("删后用户端 %v，期望 not_found", err)
+	}
+	if _, err := e.svc.Delete(actx, v1.ID); errs.As(err) == nil || errs.As(err).Code != errs.NotFound {
+		t.Fatalf("再删 %v", err)
+	}
+	if _, err := e.svc.PreviewDelete(actx, v1.ID); errs.As(err) == nil || errs.As(err).Code != errs.NotFound {
+		t.Fatalf("再预检 %v", err)
+	}
+
+	again := PublishInput{Slug: slug, Kind: "kb_article", Title: "重新写", Body: longBody(""), Visibility: VisibilityAuthenticated, Status: StatusDraft}
+	if r, err := e.svc.PublishVersion(actx, again); err != nil || r.Version != 1 {
+		t.Fatalf("slug 重新用 %+v err=%v", r, err)
+	}
+}

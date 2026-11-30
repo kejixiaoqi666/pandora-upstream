@@ -167,6 +167,8 @@ type p6Store interface {
 	UpdateAnnouncement(ctx context.Context, a repo.AnnouncementRow, expectedVersion int) (newVersion int, ok bool, err error)
 	// WithdrawAnnouncement 按版本 CAS 置 withdrawn（记撤回人与时间），version 加 1；版本不符或已撤回 ok 为 false。
 	WithdrawAnnouncement(ctx context.Context, id, by uuid.UUID, expectedVersion int) (newVersion int, ok bool, err error)
+	// DeleteAnnouncement 物理删除一条公告；不存在回 false。
+	DeleteAnnouncement(ctx context.Context, id uuid.UUID) (bool, error)
 	// PublishDueAnnouncements 把 publish_at <= now 的 scheduled 公告转为 published（published_at = now，version 加 1）。
 	PublishDueAnnouncements(ctx context.Context, now time.Time) ([]repo.PublishedAnnouncement, error)
 	// VisibleAnnouncements 用户端可见公告：已发布、在时间窗内、定向命中（groupID 为 nil 表示没有分组），

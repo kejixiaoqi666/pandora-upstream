@@ -73,6 +73,12 @@ func (f *p6Fake) WithdrawAnnouncement(_ context.Context, id uuid.UUID, expectedV
 	return f.withdrawnVer, f.err
 }
 
+func (f *p6Fake) DeleteAnnouncement(context.Context, uuid.UUID) error { return f.err }
+
+func (f *p6Fake) PreviewDeleteAnnouncement(context.Context, uuid.UUID) (service.AnnouncementDeletePreview, error) {
+	return service.AnnouncementDeletePreview{}, f.err
+}
+
 func (f *p6Fake) MyAnnouncements(context.Context, uuid.UUID) ([]service.CustomerAnnouncement, error) {
 	return f.customerAnns, f.err
 }

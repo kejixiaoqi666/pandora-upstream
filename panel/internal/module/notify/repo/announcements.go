@@ -262,3 +262,12 @@ func (r *Repo) VisibleAnnouncements(ctx context.Context, now time.Time, groupID 
 	}
 	return out, nil
 }
+
+// DeleteAnnouncement 物理删除一条公告（没有表引用公告：用户端不记已读，定向是公告指向套餐与用户组）；不存在回 false。
+func (r *Repo) DeleteAnnouncement(ctx context.Context, id uuid.UUID) (bool, error) {
+	res := r.d.Conn(ctx).Exec(`DELETE FROM announcements WHERE id = ?`, id)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected == 1, nil
+}

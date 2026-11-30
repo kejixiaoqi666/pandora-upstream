@@ -376,6 +376,8 @@ func TestAdminRoutesRequireAuth(t *testing.T) {
 		{http.MethodPost, "/v1/announcements", `{"title":"t","body":"b"}`},
 		{http.MethodPost, "/v1/announcements/018f0000-0000-7000-8000-000000000001", `{"title":"t","body":"b","expected_version":1}`},
 		{http.MethodPost, "/v1/announcements/018f0000-0000-7000-8000-000000000001/withdraw", `{"expected_version":1}`},
+		{http.MethodDelete, "/v1/announcements/018f0000-0000-7000-8000-000000000001", ""},
+		{http.MethodGet, "/v1/announcements/018f0000-0000-7000-8000-000000000001/delete-preview", ""},
 		{http.MethodPost, "/v1/users/bulk/mail", `{"subject":"s","body":"b"}`},
 		{http.MethodPost, "/v1/users/018f0000-0000-7000-8000-000000000003/mail", `{"subject":"s","body":"b"}`},
 		{http.MethodGet, "/v1/alerts", ""},

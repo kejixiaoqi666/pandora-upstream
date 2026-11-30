@@ -27,6 +27,8 @@ type Notify interface {
 	ListAnnouncements(ctx context.Context) (service.AdminAnnouncements, error)
 	SaveAnnouncement(ctx context.Context, in service.AnnouncementInput) (service.AnnouncementSaved, error)
 	WithdrawAnnouncement(ctx context.Context, id uuid.UUID, expectedVersion int) (int, error)
+	DeleteAnnouncement(ctx context.Context, id uuid.UUID) error
+	PreviewDeleteAnnouncement(ctx context.Context, id uuid.UUID) (service.AnnouncementDeletePreview, error)
 	MyAnnouncements(ctx context.Context, userID uuid.UUID) ([]service.CustomerAnnouncement, error)
 
 	// 群发邮件
@@ -122,6 +124,8 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/announcements", k.RequireAuth, k.Idempotency("announcement_save"), h.saveAnnouncement)
 	v1.POST("/announcements/:id", k.RequireAuth, k.Idempotency("announcement_save"), h.saveAnnouncement)
 	v1.POST("/announcements/:id/withdraw", k.RequireAuth, k.Idempotency("announcement_withdraw"), h.withdrawAnnouncement)
+	v1.DELETE("/announcements/:id", k.RequireAuth, k.Idempotency("announcement_delete"), h.deleteAnnouncement)
+	v1.GET("/announcements/:id/delete-preview", k.RequireAuth, h.announcementDeletePreview)
 
 	v1.POST("/users/bulk/mail", k.RequireAuth, k.Idempotency("user_bulk_mail"), h.sendBulkMail)
 	v1.POST("/users/:id/mail", k.RequireAuth, k.Idempotency("user_mail"), h.sendUserMail)
