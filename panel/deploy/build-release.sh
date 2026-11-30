@@ -56,11 +56,11 @@ fi
 PANEL_LDFLAGS="-s -w -buildid= -X $PANEL_MODULE/internal/app.buildVersion=$VERSION -X $PANEL_MODULE/internal/app.buildCommit=$COMMIT"
 
 # 与 panel/go.mod 里 github.com/lionsoul2014/ip2region/binding/golang 伪版本同一提交（xdb 与读取库配套），约 11 MB。
-GEOIP_V4_URL_DEFAULT='https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v4.xdb'
-GEOIP_V4_SHA256_DEFAULT='7ae88a996f8b464b68813609fe725f687bf484f5b1480c39f0f3eeb1c6c597be'
+GEOIP_V4_URL_DEFAULT='https://raw.githubusercontent.com/lionsoul2014/ip2region/f1781b7f9b7a17c96246433d83804404f0a22120/data/ip2region_v4.xdb'
+GEOIP_V4_SHA256_DEFAULT='a29fb3e8b204dfdf45b9bc082e12845b5eaac18cd467849d2888baa9fde383c8'
 # 同一提交的 IPv6 库，约 36 MB；读取用文件模式（不进内存），IPv6 来源的归属地靠它。
-GEOIP_V6_URL_DEFAULT='https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v6.xdb'
-GEOIP_V6_SHA256_DEFAULT='5b93da35ac28bc316dccc54a758381f7a874ae0461dd51ff5df5e34815586f11'
+GEOIP_V6_URL_DEFAULT='https://raw.githubusercontent.com/lionsoul2014/ip2region/f1781b7f9b7a17c96246433d83804404f0a22120/data/ip2region_v6.xdb'
+GEOIP_V6_SHA256_DEFAULT='1f0be1ffbbc3e4eeef10f354e01355f22f57ec649a496a17fd602539f3d384c1'
 
 # 发布包 deploy/：拷贝与归档共用同一组名单（勿在此处再写第二份列表）。
 release_scripts=(
