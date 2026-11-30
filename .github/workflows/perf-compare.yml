@@ -7,6 +7,10 @@ name: Perf compare
 #   panel-e2e   面板闸门本机模式（panel/tests/perf/gate，GATE_HOST=local），造数约 40 分钟、每次约 30 分钟
 # runner 是共享虚拟机，只看相对变化，不报绝对容量；判读口径见两份闸门 README 与 panel/tests/perf/README.md。
 on:
+  # 临时：让 GitHub 认得这个 workflow（只有 workflow_dispatch 的 workflow 要先出现在缺省分支上才能手动触发）。合并前删掉
+  push:
+    branches: [feat/fm-pf1a-perf-compare]
+    paths: [.github/workflows/perf-compare.yml]
   workflow_dispatch:
     inputs:
       base:
