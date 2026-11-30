@@ -18,7 +18,8 @@ import (
 	"github.com/pion/transport/v5/stdnet"
 )
 
-// Fraw 的动态 DataChannel 入站仍在开发，不在默认能力表或面板 stable 名单中。
+// Fraw 入站（动态 DataChannel）。2026-11-15 起在默认入站注册表（adapter_registry.go）与
+// 能力矩阵（nodeapi/protocols）里；面板按 proto_fraw_v1 能力决定投不投放。
 type frawAdapter struct {
 	mu        sync.RWMutex
 	usersMu   sync.Mutex

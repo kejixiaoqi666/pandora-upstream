@@ -189,7 +189,7 @@ jobs:
           report="$(go run . --self-check)"
           printf '%s\n' "${report}" | tee native-self-check.json
           grep -q '"status": "ok"' <<<"${report}"
-          grep -q '"capability_count": 13' <<<"${report}"
+          grep -q '"capability_count": 16' <<<"${report}"
       - name: Default dependency boundary
         run: |
           # 发布物与全部测试都不许链 sing-box（它在 Go 1.27 下用 go:linkname 取 x/net 的私有符号，链接失败）。

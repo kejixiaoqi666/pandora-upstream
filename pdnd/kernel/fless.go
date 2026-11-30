@@ -17,7 +17,8 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 )
 
-// Fless 仍是开发中适配器；未完成非对称/迁移前不进入默认入站注册表和面板稳定名单。
+// Fless 入站。2026-11-15 起在默认入站注册表（adapter_registry.go）与能力矩阵（nodeapi/protocols）里；
+// 面板按 proto_fless_v1 能力决定投不投放。
 type flessAdapter struct {
 	mu            sync.RWMutex
 	updateMu      sync.Mutex
