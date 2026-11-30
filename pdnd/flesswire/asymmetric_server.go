@@ -11,10 +11,12 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 )
 
-// 认证（票据准入）完成前的并行协商：全局 1024，同一来源（IPv4 地址、IPv6 /64；经内部链转交的按
+// 认证（票据准入）完成前的并行协商：全局 2048，同一来源（IPv4 地址、IPv6 /64；经内部链转交的按
 // 原始来源）64，与宿主的认证前名额同源上限一致。宿主在前面另有按来源踢最老的名额，这里是兜底：一个来源占不满全部协商名额。
+// 全局大于宿主两路名额之和（用户入口认证前 1024、owner 端口握完 mTLS 的 512）：拒新的兜底不能先于踢最老的名额生效，
+// 否则占满宿主名额的空连接会让新来的协商被拒。
 const (
-	asymmetricPendingMax       = 1024
+	asymmetricPendingMax       = 2048
 	asymmetricPendingPerSource = 64
 )
 
