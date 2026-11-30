@@ -77,8 +77,10 @@ async function saveRetention(ctx: MockContext): Promise<MockResult> {
     else if (v < it.min || v > it.max) fields[`days.${it.field}`] = `要在 ${it.min} 到 ${it.max} 天之间`
   }
   if (!Object.keys(fields).length) {
-    if (days.user_traffic_hourly_days > days.user_traffic_daily_days) fields['days.user_traffic_hourly_days'] = '按小时的不能比按天的留得久'
-    if (days.audit_session_days > days.audit_days) fields['days.audit_session_days'] = '登录登出不能比其余审计留得久'
+    // 走到这里每项都已在上下限内，取值不会是 undefined
+    const n = (k: string) => days[k] as number
+    if (n('user_traffic_hourly_days') > n('user_traffic_daily_days')) fields['days.user_traffic_hourly_days'] = '按小时的不能比按天的留得久'
+    if (n('audit_session_days') > n('audit_days')) fields['days.audit_session_days'] = '登录登出不能比其余审计留得久'
   }
   if (Object.keys(fields).length) return invalid(fields)
   retention.days = { ...days }

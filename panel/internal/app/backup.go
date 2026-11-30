@@ -199,10 +199,8 @@ func runWebDAVUpload(ctx context.Context, configPath, archive, checksum string) 
 		return "", fail("checkpoint_replication_failed")
 	}
 	// 远端留存（每天 14 天、每周 8 周、每月 12 个月，最新一份不删）：这一份已传好，删旧的失败不算上传失败，只在结果里写明
-	prune := "pruned=0"
-	if n, err := client.PruneRemote(ctx, time.Now().UTC()); err != nil {
-		prune = "prune=failed"
-	} else {
+	prune := "prune=failed"
+	if n, err := client.PruneRemote(ctx, time.Now().UTC()); err == nil {
 		prune = fmt.Sprintf("pruned=%d", n)
 	}
 	return fmt.Sprintf("webdav backup upload complete: archive=%s bytes=%d sha256=%s %s",
