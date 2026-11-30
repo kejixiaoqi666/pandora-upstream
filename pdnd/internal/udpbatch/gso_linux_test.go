@@ -5,6 +5,8 @@ package udpbatch
 import (
 	"bytes"
 	"net"
+	"runtime"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -155,8 +157,17 @@ func TestMicroBatchKeepsOrderAndContent(t *testing.T) {
 		t.Cleanup(func() { _ = rawB.Close() })
 		EnlargeBuffers(rawB)
 		const total = 2000
+		// UDP 没有反压：2000 个 1200 字节的报文一口气发完是 2.4 MB，接收缓冲受 net.core.rmem_max
+		// 限制放不到 4 MiB 的机器（缺省 212992，内核记账约装 170 个这样的报文）上会被内核丢在接收端，
+		// 丢的不是被测代码。所以在途的报文不超过 window 个：仍是连续入队（一批 64 个），只是不超过
+		// 最小的接收缓冲装得下的量。
+		const window = 64
+		var received atomic.Int64
 		go func() {
 			for i := 0; i < total; i++ {
+				for int64(i)-received.Load() >= window {
+					runtime.Gosched()
+				}
 				p := bytes.Repeat([]byte{byte(i)}, 1200)
 				p[0], p[1] = byte(i>>8), byte(i)
 				if _, err := a.WriteTo(p, rawB.LocalAddr()); err != nil {
@@ -174,6 +185,7 @@ func TestMicroBatchKeepsOrderAndContent(t *testing.T) {
 			if n != 1200 || int(buf[0])<<8|int(buf[1]) != i {
 				t.Fatalf("微合批=%v：第 %d 个报文错位（长度 %d）", on, i, n)
 			}
+			received.Add(1)
 		}
 	}
 }
