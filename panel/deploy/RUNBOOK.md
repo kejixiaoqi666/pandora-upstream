@@ -2,7 +2,7 @@
 
 面向自己部署 Pandora Panel 的运维。按症状分章，每章四段：怎么确认 → 常见原因 → 处理 → 什么时候升级处理。
 
-- 面板是一个二进制 `/opt/pandora/bin/pandora`，跑成两个服务：`pandora-serve`（用户端 127.0.0.1:9000、后台 127.0.0.1:9001、节点 gRPC :9443）与 `pandora-worker`（后台任务与定时任务，asynq 队列在 Redis 里）。
+- 面板是一个二进制 `/opt/pandora/bin/pandora`，跑成两个服务：`pandora-serve`（用户端 127.0.0.1:9000、后台 127.0.0.1:9001、节点 gRPC :9443 与备用通道 :9444，后两个对外）与 `pandora-worker`（后台任务与定时任务，asynq 队列在 Redis 里）。
 - 节点入站证书怎么放、怎么续期，见 [docs/node-certificates.md](../../docs/node-certificates.md)；节点端的部署，见 [pdnd/release/README.md](../../pdnd/release/README.md)；节点机自身的症状（端口被占、入站起不来、UDP 缓冲告警、接入装到一半）见第 11 章。
 - 文中的 `<面板地址>`、`<后台前缀>`、`<订单号>`、`example.test` 都是占位符，换成你自己的。
 - 章号固定，删章不顺延（脚本提示、开发规则与别的文档按章号引用），所以没有第 13 章。
@@ -1415,6 +1415,32 @@ sha256sum /usr/local/bin/pandora-native /usr/local/bin/pandora-native.prev  # �
 
 助手单元只由接入命令写，在线升级只换二进制：v2026.10.17 及更早装的节点，助手单元没有加固、被打断后续做也不交给 `.prev`。要换上新单元同样重跑接入命令，核对：`systemctl cat pandora-native-upgrade.service | grep pandora-native.prev` 有输出。
 
+### 17.5 节点认的是另一把钥时怎么迁过来
+
+适用：节点二进制里内置的公钥不是这个面板的发布包签名用的那把，而那把钥的私钥已经不在（没法按 17.2 先用旧钥签一次过渡版本）。常见于节点是从别的分支、别人的构建装的，或者轮换时没等节点升上来就换了私钥。现象：后台对这些服务器点「升级到 vX」，结局都是 `signature_invalid`，详情是 `未知的签名 key_id: <16 位十六进制>`。
+
+办法是**在这些节点机上重跑一次接入命令**：接入命令装的是面板发布包里的节点端，里面内置的就是这个面板认的公钥，之后照常在线升级。不要为了迁就旧节点把旧公钥加进 `pdnd/upgrade/keys/`：那样持有旧私钥的人也能给这个面板的全部节点推升级包。
+
+**怎么确认**（只读，面板机上）：
+
+```bash
+# 签名验不过的服务器：detail 里的 key_id 是发布包签名用的那把，节点不认它
+pg -c "SELECT s.name, u.detail, u.from_version, u.target_version, u.created_at FROM server_upgrades u JOIN servers s ON s.id = u.server_id WHERE u.reason_code = 'signature_invalid' ORDER BY u.created_at DESC LIMIT 50;"
+# 发布包签名用的 key_id（应与上面 detail 里的相同；也是仓库 pdnd/upgrade/keys/release-<key_id>.pub 的文件名）
+grep -o '"key_id": *"[0-9a-f]*"' /opt/pandora/pdnd-dist/pdnd-manifest.json.sig
+```
+
+节点机上没有打印内置公钥的命令：detail 里的 key_id 与发布包的相同、节点仍报「未知」，就是节点不认这把钥。
+
+**处理**（逐台，每台的令牌不同，命令其余部分一样，机器多时可以并行）：
+
+1. 先把面板升到想让节点装的那一版：接入命令装的是面板发布包里的节点端，不看版本新旧（只升不降只管在线升级），面板包里的比节点上的旧，重跑就会装回旧的。
+2. **【写】** 后台这台服务器的详情里重新签发安装令牌（一次性、有有效期，过期了再签）。
+3. **【写】** 在节点机上以 root 原样执行后台给出的接入命令。它先停升级助手、清掉进行中的升级状态，下载面板发布包里的节点端并核对摘要，用新令牌重新接入，重写单元，换上新二进制并重启 `pandora-native`（这台机器上的用户连接会断开几秒）。重新接入沿用后台原来那条服务器记录：新身份取代旧身份，名下节点、配置与流量记录都不动，节点地址与端口不变。
+4. 确认：节点机上 `journalctl -u pandora-native -n 50 --no-pager` 看到连上了面板；后台这台服务器重新在线，版本与面板发布包相同；之后再点「升级」不再报 `signature_invalid`。
+
+重跑失败按 11.4（接入装到一半）处理；令牌过期或已用过，重新签发再跑。
+
 ## 18. 节点防御告警
 
 `pandora-worker` 每分钟跑一轮定时任务 `node:defense_alerts`，读各节点最近一次上报的防御状态与每小时的事件汇总，把需要人看的情况发到 Telegram 管理员群组（模板 `admin.defense_alert`）。没开 Telegram、没配管理员群组、或后台「安全 → 开关」里的「防御告警发 Telegram」（`notify.defense_telegram`）关着时不发，只进后台告警中心；条件仍在的话恢复后下一轮照发。
@@ -1549,27 +1575,38 @@ sudo nginx -t && sudo systemctl reload nginx
 
 **已知限制。** 质询通过后，被拦下的那次操作不会自动重放，用户要刷新页面后自己再点一次（`docs/backlog.md` 第 5 条）。
 
-## 20. IP 归属地库（月度更新、回滚、日期）
+## 20. IP 归属地库（钉住的版本、回滚、日期）
 
 后台画像和访问明细里的归属地来自四份离线库，路径在 `config.yaml` 的 `geoip.*`（缺省都在 `/opt/pandora/geoip/`）：ip2region 的 IPv4 与 IPv6 xdb、DB-IP Lite 的城市库与 ASN 库（`dbip-city-lite.mmdb`、`dbip-asn-lite.mmdb`，外部兜底：IPv6、海外 IPv4 的国家、省、城市、运营商）、纯真 `qqwry.dat`（归属单位，手工放）。只用于展示，**不参与任何封禁判定**。库文件缺哪份，哪份对应的字段就留空，面板照常启动。
 
-**自动更新**：`pandora-geoip.timer` 每月 3 日 04:20（随机延迟最多 2 小时）跑 `deploy/update-geoip.sh`，更新 DB-IP 两份和 ip2region 两份（纯真没有免费自动来源，不更新）。每份先下到临时目录校验：gzip 完整、大小在合理范围、MMDB 带元数据标记且类型是 DBIP、xdb 头里的结束指针与文件大小吻合、xdb 生成时间不早于现有的；通过才原子替换（旧文件留作 `*.prev`）。**校验的边界**：两家上游都不发布签名或可独立核对的摘要，校验只证明「像一份好库」，不证明内容与上游发布的一致（传输靠 HTTPS）。任何一份失败都保留旧库、本单元记为 failed、推告警（`deploy.env` 的 `PANDORA_ALERT_TG_TOKEN` / `PANDORA_ALERT_TG_CHAT`，可选）。
+**都是钉住的版本，不追上游的最新**：
+
+- ip2region 两份随发布包走：`build-release.sh` 按钉住的提交下载、核 SHA-256，与程序里的 ip2region 读取库是同一个提交；`install.sh` 装上包里的这两份（装着的哪怕更新，也换回包里的）。`upgrade.sh` 不碰 geoip，包里的 xdb 变了它会拒绝、提示改用 `install.sh`。
+- DB-IP 两份由 `pandora-geoip.timer`（每天 04:20 起、随机延迟最多 1 小时；首装或开机启用后十几分钟到一小时内先跑一次）跑 `deploy/update-geoip.sh` 装：脚本里钉着月份和两个 `.mmdb.gz` 的 SHA-256。已是钉住的版本（库目录里 `.dbip-city.sha256`、`.dbip-asn.sha256` 记的摘要相同）就跳过、不联网；否则下到临时目录，摘要相同才原子替换（旧文件留作 `*.prev`）。发布包换了钉住的版本，`install.sh` 或 `upgrade.sh` 换上新脚本后一天内装上。
+- 下载到的文件摘要与钉的不一致：不装、保留旧库、本单元记为 failed、推告警（`deploy.env` 的 `PANDORA_ALERT_TG_TOKEN` / `PANDORA_ALERT_TG_CHAT`，可选）。这说明下载源给的不是钉住的那份文件，要人看。
+- 下载失败（网络，或 DB-IP 已经下架了这个月份）：保留旧库、本单元记为 failed、不告警，第二天再试。**DB-IP 的下载站只留最近两个月**，钉住的月份过了两个月就下不到：已经装上的机器照常用旧库，新装的机器没有 DB-IP 两份库（相应字段留空），要等升级到钉了新月份的版本。
 
 面板进程每 5 分钟看一次这些库文件（大小或修改时间变了就换新并清缓存），**不用重启服务**。新文件打不开会保留旧库并记 Warn。
 
 **手工跑 / 查看**
 
 ```bash
-sudo /opt/pandora/deploy/update-geoip.sh          # 立刻更新一次（多跑无害，已是最新的会跳过）
+sudo /opt/pandora/deploy/update-geoip.sh          # 立刻装一次钉住的 DB-IP（多跑无害，已是钉住的版本会跳过）
 systemctl list-timers pandora-geoip.timer         # 下次什么时候跑
 journalctl -u pandora-geoip.service -n 50 --no-pager
+grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip.sh   # 这一版钉的是什么
 ```
 
-**库日期**：后台「仪表盘 › 系统状态 › IP 归属地库」一行列出每份库的库日期，任一自动更新的库超过 90 天没更新就告警（纯真库只显示日期，不告警）。
+**库日期**：后台「仪表盘 › 系统状态 › IP 归属地库」一行列出每份库的库日期，任一份（纯真除外）超过 90 天就告警。库只随发版更新，所以这条告警的意思是「这一版钉的库旧了」：处理是出新版本时换钉（见下），不是在面板机上手工下载。
 
-**回滚**：把 `*.prev` 改回去，面板 5 分钟内自动换回，例如 `mv /opt/pandora/geoip/dbip-city-lite.mmdb.prev /opt/pandora/geoip/dbip-city-lite.mmdb`（DB-IP 回滚后把 `.dbip-city.month` 里的月份改成回滚到的月份，否则下个月才会重新下载本月的）。
+**换钉（开发侧，出新版本前做）**：
 
-**署名与授权**：DB-IP Lite 是 CC BY 4.0，署名写在 `docs/third-party-data.md`；用户端不放署名。其余库的授权见同一份文档。
+- DB-IP：到 `https://download.db-ip.com/free/` 取当月的 `dbip-city-lite-<年-月>.mmdb.gz` 与 `dbip-asn-lite-<年-月>.mmdb.gz`，`sha256sum` 两个文件，把月份与两个摘要一起改进 `panel/deploy/update-geoip.sh` 的 `DBIP_MONTH`、`DBIP_CITY_SHA256`、`DBIP_ASN_SHA256`。至少每两个月换一次，否则新装的机器下不到。
+- ip2region：提交号与摘要在 `panel/deploy/build-release.sh` 的 `GEOIP_V4_*`、`GEOIP_V6_*`，与 `panel/go.mod` 里 ip2region 读取库的伪版本同一个提交，三处一起改（deps-upgrade skill）。
+
+**回滚**：把 `*.prev` 改回去，面板 5 分钟内自动换回，例如 `mv /opt/pandora/geoip/dbip-city-lite.mmdb.prev /opt/pandora/geoip/dbip-city-lite.mmdb`。DB-IP 回滚后脚本仍按记号认为装的是钉住的版本、不会再换回去，直到发布包换了钉；要重新装钉住的版本，删掉对应的 `.dbip-city.sha256` 或 `.dbip-asn.sha256` 再跑一次脚本。ip2region 回滚到上一版要用上一版发布包的 `install.sh`。
+
+**署名与授权**：DB-IP Lite 是 CC BY 4.0，要求署名（`IP Geolocation by DB-IP`，链到 `https://db-ip.com`）。仓库里还没有第三方数据的署名文档，署名放在哪里待定；ip2region 是 Apache-2.0，纯真库按它自己的条款手工放。
 
 ### 批 3：node_retired_runtime 与诊断摘要
 
