@@ -17,6 +17,10 @@ func TestIsPublicAddr(t *testing.T) {
 		"0.0.0.0": false, "0.1.2.3": false, "::": false, "224.0.0.1": false, "ff02::1": false,
 		"255.255.255.255": false, "240.0.0.1": false, "198.18.0.1": false, "192.0.0.170": false,
 		"::ffff:127.0.0.1": false, "::ffff:10.0.0.1": false,
+		// 地址里嵌着 IPv4、经网关能到内网的 IPv6 段，与面板 safehttp 同一张表
+		"64:ff9b::a00:1": false, "64:ff9b::7f00:1": false, "64:ff9b:1::a00:1": false, "2002:a00:1::": false,
+		"2001:0:a00:1::": false, "::a00:1": false, "::7f00:1": false, "fec0::1": false,
+		"2001:db8::1": true, "2001:1::1": true, "2003::1": true, "64:ff9b:2::1": true,
 		// 边界两侧
 		"100.63.255.255": true, "100.128.0.0": true, "172.15.255.255": true, "172.32.0.0": true,
 	}

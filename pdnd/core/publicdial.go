@@ -11,12 +11,19 @@ import (
 var ErrNonPublicTarget = errors.New("拨号目标不是公网地址")
 
 // nonPublicPrefixes 是 netip 自带判断（回环、私网、链路本地、组播、未指定）之外，同样不该从面板配置拨到的网段。
+// 与面板 panel/internal/pkg/safehttp 的 blockedPrefixes 同一张表（两端各写一份，见 cross-module-contracts.md）。
 var nonPublicPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),     // 「本网络」
-	netip.MustParsePrefix("100.64.0.0/10"), // 运营商级 NAT 共享地址；有云厂商的元数据服务在这一段
-	netip.MustParsePrefix("192.0.0.0/24"),  // IETF 协议分配
-	netip.MustParsePrefix("198.18.0.0/15"), // 网络基准测试
-	netip.MustParsePrefix("240.0.0.0/4"),   // 保留
+	netip.MustParsePrefix("0.0.0.0/8"),      // 「本网络」
+	netip.MustParsePrefix("100.64.0.0/10"),  // 运营商级 NAT 共享地址；有云厂商的元数据服务在这一段
+	netip.MustParsePrefix("192.0.0.0/24"),   // IETF 协议分配
+	netip.MustParsePrefix("198.18.0.0/15"),  // 网络基准测试
+	netip.MustParsePrefix("240.0.0.0/4"),    // 保留
+	netip.MustParsePrefix("::/96"),          // IPv4 兼容地址（已废弃），地址里嵌着 IPv4
+	netip.MustParsePrefix("fec0::/10"),      // 站点本地（已废弃），有的内网还在用
+	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64，可映射到任意 IPv4（含内网与元数据地址）
+	netip.MustParsePrefix("64:ff9b:1::/48"), // 本地 NAT64（RFC 8215）
+	netip.MustParsePrefix("2002::/16"),      // 6to4，地址里嵌着 IPv4
+	netip.MustParsePrefix("2001::/32"),      // Teredo，地址里嵌着 IPv4
 }
 
 // IsPublicAddr 判断地址是不是公网单播地址（IPv4 映射的 IPv6 按 IPv4 判断）。

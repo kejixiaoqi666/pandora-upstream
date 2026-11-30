@@ -62,7 +62,8 @@ func newClient(allowPrivate bool) *http.Client {
 	}
 }
 
-// blockedPrefixes 是 netip 判断函数之外还要拦的网段。
+// blockedPrefixes 是 netip 判断函数之外还要拦的网段。与 pdnd core/publicdial.go 的 nonPublicPrefixes
+// 同一张表（两端各写一份，见 .agents/rules/cross-module-contracts.md）。
 var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),      // 「本网络」
 	netip.MustParsePrefix("100.64.0.0/10"),  // 运营商级 NAT，部分云的元数据地址在这里
@@ -73,6 +74,8 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b:1::/48"), // 本地 NAT64（RFC 8215）
 	netip.MustParsePrefix("2002::/16"),      // 6to4，地址里嵌着 IPv4
 	netip.MustParsePrefix("2001::/32"),      // Teredo，地址里嵌着 IPv4
+	netip.MustParsePrefix("::/96"),          // IPv4 兼容地址（已废弃），地址里嵌着 IPv4
+	netip.MustParsePrefix("fec0::/10"),      // 站点本地（已废弃），有的内网还在用
 }
 
 // CheckDialAddr 拒绝连向非公网地址：环回、私网（含 IPv6 ULA fc00::/7）、链路本地（含 169.254.169.254 元数据、fe80::/10）、
