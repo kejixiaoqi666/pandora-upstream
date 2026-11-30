@@ -312,6 +312,8 @@ REALITY 每次握手都要连 `dest`，认证不过的连接还会被原样转�
 | --- | --- |
 | fless 用户入口（认证前 1024 条，每条约 27KB） | 约 28MB |
 | fless 内部链的转交入口（每条约 70KB） | 约 70MB |
+| fless 内部链 owner 端口，mTLS 握完之前（`ownerPreauth`，1024 条，同源 256） | 未实测 |
+| fless 内部链 owner 端口，握完之后到准入之前（`ownerPending`，1024 条，同源 64） | 未实测 |
 | fraw 信令、预共享各一份（认证前 1024 条） | 2 × 约 43MB |
 | HY3 tcp-fallback（认证前 1024 条） | 约 100MB |
 
