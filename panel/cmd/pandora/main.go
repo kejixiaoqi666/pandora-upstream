@@ -1,4 +1,4 @@
-// pandora 面板的入口：serve、worker、migrate 等子命令都从这里分发。
+// pandora 面板的入口：serve、worker、migrate 等子命令都从这里分发（见 internal/app）。
 package main
 
 import (
