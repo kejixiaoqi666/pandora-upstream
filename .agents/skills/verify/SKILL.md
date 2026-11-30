@@ -5,15 +5,15 @@ description: pandora 改完代码后本地跑什么、推送后必须等哪个 C
 
 # 验证 pandora 的改动
 
-原则：本地轻、远端重。
+原则：本地轻、远端重。本地指 Amp 的 orb（Linux，环境由 `.agents/setup` 准备）。
 
-- 本地只跑秒级到几分钟、不起 Docker 的检查；改了 repo、service、迁移、SQL 的，推送前在本机 PG 上跑改到的包（见下「本机 PG」）。
-- 冒烟栈、Playwright、race 全量、Docker 类部署测试交给 GitHub。
+- 本地只跑秒级到几分钟的检查；改了 repo、service、迁移、SQL 的，推送前在开发数据基座上跑改到的包（见下「连库的测试」）。
+- 冒烟栈、Playwright、race 全量、要 root 的部署测试交给 GitHub。
 - **推送后 GitHub Actions 全绿，才算完成。**
 
 ## 本地层：改了什么 → 本地跑什么
 
-本机的 go 命令一律加 `GOTOOLCHAIN=go<go.mod 版本>`（现在是 `go1.26.11`；本机缺省 Go 更新，见根 CLAUDE.md「环境与工具坑」），结论才与 CI 同口径。下表的 panel 命令都在 `panel/` 下跑。
+orb 里的 Go 就是 `go.mod` 的版本，与 CI 同口径。下表的 panel 命令都在 `panel/` 下跑。
 
 | 改了什么 | 本地跑 |
 |---|---|
@@ -21,38 +21,38 @@ description: pandora 改完代码后本地跑什么、推送后必须等哪个 C
 | 加、删、改名了 `internal/module/<模块>` 或 `internal/pkg/<包>` | `go run ./tools/depguardgen` 重新生成 `.golangci.yml`（不手改），`go run ./tools/depguardgen -check` 确认不漂移，再跑 lint |
 | 新文件或大改的 .go 文件 | `go test ./tools/refactorcheck/`（单文件 ≤800 行） |
 | 迁移 `panel/db/migrations/` | 见 new-migration skill「自证」；外加读写这些表的模块包 |
-| `nodeapi/` 的 proto | 按 `.github/workflows/nodeapi.yml` 的 buf 步骤（本机没有 buf 就交给 CI），再 build 依赖它的 panel 与 pdnd |
+| `nodeapi/` 的 proto | buf 检查交给 CI 的 `nodeapi.yml`（orb 里没装 buf），再 build 依赖它的 panel 与 pdnd |
 | pdnd 的 Go 代码 | 在 `pdnd/` 对改到的文件 `gofmt -l`，对改到的包 `go vet` 和 `go test`；lint：`go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0 run ./...`（配置 `pdnd/.golangci.yml`，改了 linux 专属文件再加 `GOOS=linux` 跑一遍，改了带 build tag 的测试加 `--build-tags=<tag>`）；死代码：仓库根 `bash .github/scripts/deadcode.sh pdnd . ./cmd/... ./release/...` |
 | pdnd 的协议、能力矩阵，或面板的协议 schema（`internal/module/node/protocol`） | `python3 pdnd/release/check_native_panel_parity.py`；改了订阅渲染或字段翻译再跑 subscription-e2e |
-| 面板前端 | 在 `panel/frontend/` 跑 `npm run lint`（eslint 加 knip：没人用的文件、导出、依赖，配置 `knip.jsonc`）、`npm run typecheck`、`npm run test`（依赖变了先 `npm ci`）；`npm run check` 会再构建一遍，按需 |
+| 面板前端 | 在 `panel/frontend/` 跑 `npm run lint`（eslint 加 knip：没人用的文件、导出、依赖，配置 `knip.jsonc`）、`npm run typecheck`、`npm run test`（依赖变了先 `npm ci`）；`npm run check` 会再构建一遍，按需。`npm ci` 要项目 secret `HUGEICONS_NPM_TOKEN`，环境里没有它时这一行交给 CI，并在结论里写明。knip 报 `Array buffer allocation failed` 是 orb 内存小、没放开 overcommit：`sudo sysctl -w vm.overcommit_memory=1`（`.agents/setup` 已做，orb 重启后可能要再做一次） |
 | 部署脚本 `panel/deploy/` | 跑对应的 `*_mock_test.sh` / `*_static_test.sh` / `*_test.sh` |
 
-### 本机 PG（10-21 起）
+### 连库的测试
 
-本机用 Homebrew 装了 postgresql@18 与 redis（用户 10-21 同意），**不常驻**：用 `.agents/skills/verify/scripts/local-db.sh` 按需起停，只听 127.0.0.1:5433 / 6380（与 `panel/dev/.env` 同端口）。
+`*_pg_test.go` 与迁移往返要 PostgreSQL，没有库时全部跳过，跳过不等于通过。在 `panel/` 下：
 
 ```bash
-.agents/skills/verify/scripts/local-db.sh start
-cd panel && eval "$(../.agents/skills/verify/scripts/local-db.sh test-env)"   # PANDORA_TEST_DATABASE_URL 与 TZ=UTC
-GOTOOLCHAIN=go1.26.11 go test -p 4 -count=1 ./internal/module/order/... ./db/migrations/
-../.agents/skills/verify/scripts/local-db.sh stop                             # 用完就停
+make up                                                        # 起数据基座（docker compose：PG18 + Redis，约 15 秒）
+make test-pg PKG="./internal/module/order/... ./db/migrations/"   # 不给 PKG 就是 ./...
+make down                                                      # 用完就停，数据卷保留
 ```
 
-- 改到哪些包跑哪些；迁移改了带上 `./db/migrations/`（含 `TestRoundTrip` 往返）。全量 `./...` 本机 `-p 4` 约 40 秒（不带 race）：testkit 给每个测试进程从模板库复制一个自己的库（每个约 15MB，进程退出后下次自动删），包之间可以并行。
-- 必须带 `TZ=UTC`（test-env 已给）：有用例按本地时区算「一个月后」，本机时区跨夏令时会差一小时。
-- 占用：PG 约 60MB、Redis 约 3MB；为了少写盘关了 fsync，库里只有测试数据。本机是 16G 内存的笔记本，不要同时开多路全量；`-race` 留给 CI。
-- 起真面板：`local-db.sh dev-init`（按 `panel/dev/.env` 建库与 pandora_owner）后 `make migrate`、`make serve`，见 run-pandora。
+- `make test-pg` 在数据基座里建维护库 `pandora_test`（没有才建），以超级用户连、带 `TZ=UTC` 跑 `go test -p 4 -count=1`，与 CI 的 test job 同口径，只差 `-race`。
+- 改到哪些包跑哪些；迁移改了带上 `./db/migrations/`（含 `TestRoundTrip` 往返）。testkit 给每个测试进程从模板库复制一个自己的库，包之间可以并行。
+- `docker` 报 permission denied（当前会话还没拿到 docker 组）时，命令包一层：`sg docker -c 'make up'`。
+- 起真面板：`make up` 后 `make migrate`、`make serve`，见 run-pandora。
 
-本地仍跑不了的（本机没有 docker）：
+orb 里不跑的：
 
-- `panel/tests/*.sh` 与 `invariants.sql`：要先起真面板，按需；冒烟栈、Playwright 购买路径：只在 GitHub。
-- 部署脚本里 `db-roles_pg18_test.sh`（要 PG18）、`redis-hardening_versions_docker_test.sh`（要 Docker）、`backup-provenance_mock_test.sh`（要 Linux root）、`nginx-error-pages_real_test.sh`（要 Linux root 与系统 nginx）只在 GitHub 的对应 job 跑。
-- `build-release.sh` 要 GNU tar。
+- `panel/tests/*.sh` 与 `invariants.sql`：要先起真面板，按需；冒烟栈、Playwright 购买路径以 GitHub 为准。
+- 部署脚本里 `db-roles_pg18_test.sh`、`redis-hardening_versions_docker_test.sh`、`backup-provenance_mock_test.sh`（要 root）、`nginx-error-pages_real_test.sh`（要 root 与系统 nginx）在 GitHub 的 `panel-deploy.yml` 跑。
+- `-race` 全量、ARM64、真机客户端互通。
 
 ## 远端层：推送后等什么
 
 CI 只以 GitHub Actions 为准。
 
+- 推送后用 `amp.create_github_subscription`（`filter_kind: 'ci'`，`commit_sha` 填推上去的那个提交）订阅这次提交的 CI，结果会回到线程里，不轮询。红了按 ci-triage 查。
 - job 清单以 `.github/workflows/` 为准，下表只写看 yaml 看不出的：每个 job 管什么、什么改动之后要特别看它。
 
 | workflow / job | 管什么 | 什么时候要特别看它 |
@@ -66,16 +66,19 @@ CI 只以 GitHub Actions 为准。
 | pandora-native.yml | pdnd 的 lint（pdnd-lint：golangci-lint 与 deadcode，误报在 `pdnd/.deadcode-ignore`）、vet / race / 双架构构建、interop；面板与 pdnd 的协议对照。只跟 `pdnd/`、`nodeapi/`、`proto/` 与面板 `node/protocol` 走；ARM64 race 只在推 main、指向 main 的 PR 与手动触发时跑，dev 上只跑 x64 | 改了 pdnd 内核或协议 |
 | panel-deploy.yml | 部署脚本桩测试；Redis 加固块在各支持版本上起得来；PG18 上属主迁移、收权限、以 pandora_app 跑 serve；备份链（root）；真 nginx 上面板不可用时 API 路径回 502 JSON 信封（root） | 改了 `panel/deploy`（尤其 `nginx-pandora.conf`、`render-nginx.sh`）、`configure-app-role.sql`、迁移里的授权或 SECURITY DEFINER 函数 |
 | nodeapi.yml | buf lint、格式、生成代码一致、对上一提交不破坏兼容 | 改了 `nodeapi/` |
-| go-vulncheck.yml | govulncheck 扫 panel、pdnd、subscription-e2e/tools。**只报告、不挡合并**：结论在 job summary 与 warning 注解里 | 改了 go.mod / go.sum 后看 summary；怎么读见 deps-upgrade |
+| go-vulncheck.yml | govulncheck 扫 panel、pdnd、`tests/subscription-e2e/tools`。**只报告、不挡合并**：结论在 job summary 与 warning 注解里 | 改了 go.mod / go.sum 后看 summary；怎么读见 deps-upgrade |
+| subscription-e2e.yml | 订阅渲染端到端矩阵（`tests/subscription-e2e/scripts/run.sh`）：面板渲染的订阅交给 sing-box 与官方 mihomo，经本地 NativeCore 实连；矩阵有 FAIL 就红 | 改了订阅渲染、协议 schema、节点配置文档、pdnd 的 kernel / internal / go.mod；怎么读矩阵见 subscription-e2e |
+| gitleaks.yml | 用 `.gitleaks.toml` 扫全部历史；每次推送与 PR 都跑，没有路径过滤 | 每次都看：红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气 |
+| release.yml | 推 `v*` 标签时构建两个架构的包、出来源证明、建 Release；手动触发是演练，只出 artifact | 发版与演练，见 release |
 
 新加不需要数据库和 root 的部署桩测试，补进 panel-deploy.yml 里两处 `tests=(...)` 清单；新加 e2e 脚本，补进 panel-newstack.yml 对应步骤的 `for s in …`。
 
-路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）不触发 workflow；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。仓库没有必需检查（main 未开分支保护）；以后要设必需检查，被路径过滤跳过的 workflow 会让 PR 一直等，得另加一个总是运行的汇总 job 当必需检查。
+路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。仓库没有必需检查（main 未开分支保护）；以后要设必需检查，被路径过滤跳过的 workflow 会让 PR 一直等，得另加一个总是运行的汇总 job 当必需检查。
 
 取消旧 run：各 workflow 的 `concurrency` 让同一分支或 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；main 按提交分组，不取消。dependabot 分支只跑 PR 那份 run，不跑 push。
 
 ## 坑
 
-- `go build` / `go test` 不要和 `npm ci` 同时跑（见根 CLAUDE.md「环境与工具坑」）。
+- `go build` / `go test` 不要和 `npm ci` 同时跑（见根 AGENTS.md「开发环境」）。
 - 同一个包的 PG 用例共用一个库（包与包之间各用各的，CI `-p 4`）：夹具里的唯一值（邮箱、名字、代码）要带随机后缀，否则单个用例能过、一起跑撞。
 - 一次推多个提交只有最新那个有 run，等的时候传最新的 sha。

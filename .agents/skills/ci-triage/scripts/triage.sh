@@ -52,7 +52,7 @@ printf '%s\n' "$runs" | while IFS=$'\t' read -r id name state _; do
   grep -E 'Serialized Error|返回 [0-9]{3} ' "$clean" | sort -u | head -5 | sed 's/^/  /' || true
   echo "-- e2e 脚本与不变量"
   grep -E '\[FAIL\]|_e2e\.sh 失败|invariants\.sql 失败' "$clean" | head -12 | sed 's/^/  /' || true
-  # 浏览器购买路径（panel-smoke 的 Playwright 步骤，见 .claude/rules/frontend-browser-e2e.md）
+  # 浏览器购买路径（panel-smoke 的 Playwright 步骤，见 .agents/rules/frontend-browser-e2e.md）
   if grep -qE $'\tBrowser purchase paths' "$log"; then
     echo "-- 浏览器购买路径（Playwright）"
     grep -E '^ *[0-9]+\) (\[chromium\] › )?tests/browser/|^ *[0-9]+ (failed|flaky|skipped|passed|did not run)|Error in global setup' "$clean" \

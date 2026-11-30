@@ -7,8 +7,7 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 
 设置表 `settings`（一键一 JSON 值）与降级开关表 `feature_switches` 的属主是 `panel/internal/module/settings`。别的模块要设置值，调它的 service，不直接读表。
 
-动手前用 Read 打开下面几个文件，让按目录生效的规则加载（用 Bash 读不加载）：
-`panel/internal/module/settings/service/home.go`（最干净的设置组样板），以及 `.claude/rules/panel-architecture.md`、`panel-conventions.md`、`panel-http.md`、`frontend-mock.md`、`frontend-shells.md`、要放页面的那个 `screens-admin-<模块>.md`、消费方的 `module-<模块>.md`。
+动手前先读：`panel/internal/module/settings/service/home.go`（最干净的设置组样板）、`panel/AGENTS.md`，以及 `.agents/rules/` 下的 `panel-http.md`、`frontend-mock.md`、`frontend-shells.md`、要放页面的那个 `screens-admin-<模块>.md`、消费方的 `module-<模块>.md`。
 
 ## 一、先定是哪一类
 
@@ -54,7 +53,7 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
    - `SetX` 有改动时 `tx.AfterCommit(ctx, "settings:<组>_saved", …)` 里调监听方，回滚不调；
    - 消费方实现 `XChanged()` 清快照；快照重读要带失效代号，失效前开始的重读读完不写回（`subscription/service/pull_extras.go`）；
    - `panel/internal/app/wire.go` 里 `settingsSvc.UseXChangeListener(<消费方>)`；
-   - 同步 `.claude/rules/panel-architecture.md`「进程内快照的失效同样走注入」那条清单。
+   - 同步 `panel/AGENTS.md`「进程内快照的失效同样走注入」那条清单。
    - 不加 Redis 频道：serve 单实例、后台写都在 serve 里（降级开关的跨进程失效是已有的另一套，别照抄）。
 9. **消费方怎么拿值**：在消费方 service 里定义只含所需方法的窄接口和 `UseX` 注入（`order/service/limits.go` 的 `PurchaseLimits` 先例），`wire.go` 里接 `settingsSvc`；必需的进消费方的 `MissingPorts`。不跨模块读 `settings` 表，不在 handler、中间件里读设置做业务判断。
 
@@ -67,8 +66,8 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 
 ### 测试
 
-14. `service/<组>_test.go`（假 store，单测，本机能跑）：缺省值；规整与审计内容；没变不写不审计不通知；部分更新保留其它字段；每条校验的 `fields` 键与文案；有监听方时查 `MissingPorts` 列出它、回滚不通知。
-15. PG 用例（本机跳过，CI 真跑）：在 `settings_pg_test.go` 或 `<组>_pg_test.go` 做真库往返；密钥类照 `TestMailPasswordSealRoundTrip` 验封存往返且库里不是明文。`testkit.TxCtx` 下 `tx.AfterCommit` 的钩子不跑，验通知别用它。夹具里的唯一值带随机后缀。
+14. `service/<组>_test.go`（假 store，单测，不要数据库）：缺省值；规整与审计内容；没变不写不审计不通知；部分更新保留其它字段；每条校验的 `fields` 键与文案；有监听方时查 `MissingPorts` 列出它、回滚不通知。
+15. PG 用例（`make test-pg`，见 verify「连库的测试」）：在 `settings_pg_test.go` 或 `<组>_pg_test.go` 做真库往返；密钥类照 `TestMailPasswordSealRoundTrip` 验封存往返且库里不是明文。`testkit.TxCtx` 下 `tx.AfterCommit` 的钩子不跑，验通知别用它。夹具里的唯一值带随机后缀。
 16. `handler/<组>_test.go`：未登录 401；POST 未重新认证 403 `reauth_required`；部分更新；未知字段 400；响应形状（`home_test.go` 先例）。
 17. 消费方的行为用例（上限真的挡住、快照真的失效），放在消费方包里（`order/service/limits_pg_test.go` 先例）。
 
@@ -83,19 +82,19 @@ description: pandora 后台加一个设置项（站点设置、开关、限制�
 
 ## 四、文档与规则
 
-24. 页面规则 `.claude/rules/screens-admin-<模块>.md`、消费方规则 `module-<模块>.md` 写一句：这项设置的键、缺省、生效方式、谁读。
+24. 页面规则 `.agents/rules/screens-admin-<模块>.md`、消费方规则 `module-<模块>.md` 写一句：这项设置的键、缺省、生效方式、谁读。
 25. 运维要知道的（改了会影响链接、回调、节点、收钱）补进 `panel/deploy/RUNBOOK.md` 对应章节。
 26. 用到了新的提交后失效接口，记得第 8 条最后那句的规则同步。
 
 ## 五、自证
 
-本机（命令与 Go 版本口径见 verify skill）：
+本地（命令见 verify skill）：
 
-- `panel/` 下：`gofmt -l` 改到的文件；`GOTOOLCHAIN=go1.26.11 go vet` 与 `go test ./internal/module/settings/... ./internal/module/<消费方>/...`；`go test ./tools/refactorcheck/`；golangci-lint（含 depguard）。
+- `panel/` 下：`gofmt -l` 改到的文件；`go vet` 与 `make test-pg PKG="./internal/module/settings/... ./internal/module/<消费方>/..."`（先 `make up`）；`go test ./tools/refactorcheck/`；golangci-lint（含 depguard）。
 - `panel/frontend/` 下：`npm run lint`、`npm run typecheck`、`npm run test`。
 - flow-walk 在假后端上点一遍：打开页面看到缺省值 → 改值保存（先 `/__mock/expire-reauth` 验重新认证弹框）→ 错误输入看字段提示 → 刷新后值还在；密钥类再验「已设置」与清除。
 
-CI（本机跑不了，以 GitHub 为准）：panel-newstack 的 test（PG 用例）、panel-smoke（读表与写表）。
+CI：panel-newstack 的 test（`-race` 全量）、panel-smoke（读表与写表）。
 
 改动碰到密钥、认证、钱（支付渠道参数、佣金、价格类上限）或节点通道的设置，合入前走 pre-merge-review。
 
@@ -105,6 +104,6 @@ CI（本机跑不了，以 GitHub 为准）：panel-newstack 的 test（PG 用�
 - 「没变也写一条审计」：会把审计刷满，也会白白失效快照。比较后没变直接返回。
 - 只加了 TTL 不接提交后失效：后台保存后页面上看着「没生效」，运营会再点几次。高频读一律接监听方。
 - 在 `tx.Do` 里直接调监听方：回滚了快照也被清，而且别的请求会在提交前读到旧值再缓存回去。只用 `tx.AfterCommit`。
-- 改值之前先读了一次快照的 PG 用例：`TxCtx` 不跑提交钩子，快照不会失效，用例看到旧值（`panel-conventions.md` 主域名一节写过）。
+- 改值之前先读了一次快照的 PG 用例：`TxCtx` 不跑提交钩子，快照不会失效，用例看到旧值（`panel/AGENTS.md`「站点地址」一节写过）。
 - 前端上限与后端不一致：表单放行、后端回 422，运营看到的是两套说法。常量旁注明出处，改一处搜另一处。
 - 假后端忘了 `requireReauth`：页面在假后端上「不弹框也能保存」，flow-walk 测不出真实流程。

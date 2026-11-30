@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # 只读：打印下一个可用的迁移号（panel/db/migrations，goose 版本号即文件名前 5 位）。
-#   - 主线（默认 dev）最近 5 个迁移与最大号；
-#   - 当前工作区的最大号（在任务 worktree 里跑时可能比主线大）；
-#   - 各任务分支（<主线>-*）上有、主线还没有的迁移：在途号段，取号要跳过；
+#   - 主线（默认 origin/dev，先 git fetch）最近 5 个迁移与最大号；
+#   - 当前工作区的最大号（本线程已经加了迁移时比主线大）；
+#   - 远端别的分支上有、主线还没有的迁移：在途号段，取号要跳过；
 #   - 主线最大号以下的空号：不回填。
-# 用法：next-number.sh [主线分支]
+# 别的线程还没推送的迁移这里看不到：并行开工前由分工的一方把号段写进任务说明。
+# 用法：next-number.sh [主线分支名，默认 dev]
 set -euo pipefail
 
-MAIN="${1:-dev}"
+BASE="${1:-dev}"
 ROOT="$(git rev-parse --show-toplevel)"
+git -C "$ROOT" fetch --quiet origin || echo "git fetch 失败，按本地已有的远端引用算（可能不是最新）" >&2
+MAIN="origin/$BASE"
 DIR=panel/db/migrations
 
 # 列出某个 ref 上的迁移文件名（已排序）
@@ -32,7 +35,7 @@ local_max="${local_max:-00000}"
 echo "当前工作区最大号：$local_max（$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)）"
 
 inflight_max=00000
-echo "在途（任务分支上有、主线没有）："
+echo "在途（远端别的分支上有、主线没有）："
 found=0
 while IFS= read -r branch; do
   [ -n "$branch" ] || continue
@@ -42,7 +45,8 @@ while IFS= read -r branch; do
   echo "  $branch：$(printf '%s\n' "$extra" | tr '\n' ' ')"
   m="$(printf '%s\n' "$extra" | max_of)"
   if [ -n "$m" ] && [ "$((10#$m))" -gt "$((10#$inflight_max))" ]; then inflight_max="$m"; fi
-done < <(git -C "$ROOT" for-each-ref --format='%(refname:short)' "refs/heads/$MAIN-*")
+done < <(git -C "$ROOT" for-each-ref --format='%(refname:short)' refs/remotes/origin/ \
+  | grep -vxE "origin|origin/HEAD|origin/main|$MAIN|origin/dependabot/.*" || true)
 [ "$found" -eq 1 ] || echo "  （无）"
 
 # 主线最大号以下的空号
@@ -61,4 +65,4 @@ for m in "$local_max" "$inflight_max"; do
   if [ "$((10#$m))" -gt "$next" ]; then next=$((10#$m)); fi
 done
 printf '下一个可用号：%05d\n' "$((next + 1))"
-echo "在途分支可能已经废弃，也可能还要合：拿不准就问主 Agent（.claude/TASKS.md 记着各路号段）。"
+echo "在途分支可能已经废弃，也可能还要合：拿不准就问用户。"

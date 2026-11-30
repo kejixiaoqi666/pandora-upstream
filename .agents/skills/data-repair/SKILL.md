@@ -1,20 +1,20 @@
 ---
 name: data-repair
-description: pandora 数据巡检报警后怎么修脏数据：先确认是真问题还是巡检误报，再定位属主模块与根因，只用后台现成操作（属主 service 的入口，自带审计）、RUNBOOK 第 16 章给出的带旧值条件的 SQL 或补偿分录来修，不直接 UPDATE / DELETE 只追加的表；修复留审计或运维记录、可回查，修完重跑确认 SQL 并等下一轮巡检转绿，根因是代码缺陷时另开修复。生产库与测试机上的红线（只读先行、先备份、整段事务、口令只经 stdin 或 0600 文件、动手前问用户）都在这里。用户或告警说「巡检红了」「数据巡检发现异常」「integrity_checks 有违例」「仪表盘要处理里数据巡检标红」「余额对不上」「账本不平」「账本漂移」「冻结对不上」「付了钱没到账」「礼品卡兑换对不上」「修数据」「手工改库」时使用，即使只说「某个用户的钱不对」也先用它。
+description: pandora 数据巡检报警后怎么修脏数据：先确认是真问题还是巡检误报，再定位属主模块与根因，只用后台现成操作（属主 service 的入口，自带审计）、RUNBOOK 第 16 章给出的带旧值条件的 SQL 或补偿分录来修，不直接 UPDATE / DELETE 只追加的表；修复留审计或运维记录、可回查，修完重跑确认 SQL 并等下一轮巡检转绿，根因是代码缺陷时另开修复。生产库上的红线（只读先行、先备份、整段事务、口令只经 stdin 或 0600 文件、动手前问用户）都在这里。用户或告警说「巡检红了」「数据巡检发现异常」「integrity_checks 有违例」「仪表盘要处理里数据巡检标红」「余额对不上」「账本不平」「账本漂移」「冻结对不上」「付了钱没到账」「礼品卡兑换对不上」「修数据」「手工改库」时使用，即使只说「某个用户的钱不对」也先用它。
 ---
 
 # 数据巡检告警后修数据
 
-`pandora-worker` 每小时第 19、49 分跑一轮 `report:integrity`，九项跨表一致性检查的最新结果在 `integrity_checks`，变坏时发 Telegram 管理员群组、后台「仪表盘 › 要处理」出红格。实现口径见 `.claude/rules/module-report-audit.md`「数据巡检」。
+`pandora-worker` 每小时第 19、49 分跑一轮 `report:integrity`，九项跨表一致性检查的最新结果在 `integrity_checks`，变坏时发 Telegram 管理员群组、后台「仪表盘 › 要处理」出红格。实现口径见 `.agents/rules/module-report-audit.md`「数据巡检」。
 
 **每项检查是什么、怎么确认、怎么处理、修好之后看什么，`panel/deploy/RUNBOOK.md` 第 16 章逐节写了，本 skill 不重抄。** 这里给的是 agent 的做事顺序、红线，以及 RUNBOOK 之外要补的两步：判断是不是误报、根因是代码缺陷时怎么另开修复。
 
-## 红线（生产库与测试机）
+## 红线（生产库）
 
-先读 `~/ai/servers/README.md` 找到那台，再读它目录下的 `AGENTS.md`，按那里的流程登录；不凭 ssh 别名直接上去。
+orb 连不到任何部署。确认用的 SQL 由你给出、用户在服务器上跑、把结果贴回来；改库的语句同样交用户执行。只有用户在对话里明确给了登录方式，才自己上机器，下面的规矩照旧。
 
 - **只读先行。** 第一步、第二步只跑 `SELECT`。RUNBOOK 的确认 SQL 用 `pg <<'SQL' … SQL` 一次跑完没问题（`pg` 的定义见 RUNBOOK「约定」）。
-- **改库前停下问用户。** 改生产或测试机上的库是「修改本仓库以外的东西」，按根 CLAUDE.md 先把要执行的 SQL、影响的行、备份位置给用户看，等明确同意。后台操作（调余额、加时长、开单）同样先问。
+- **改库前停下问用户。** 改部署上的库是「修改本仓库以外的东西」，按根 AGENTS.md 先把要执行的 SQL、影响的行、备份位置给用户看，等明确同意。后台操作（调余额、加时长、开单）同样先问。
 - **先备份**：照 RUNBOOK「约定」`sudo systemctl start pandora-backup.service`，看到 `backup complete: <路径>` 再动手，路径记进运维记录。
 - **一个事务，带旧值条件，核对行数。** `BEGIN;` → `SET LOCAL lock_timeout = '5s';` → `SELECT … FOR UPDATE` 看清当前值 → 每条 `UPDATE` 的 `WHERE` 带上刚查到的旧值 → 回的行数不对就 `ROLLBACK`。改库的块不要整段灌给 psql：进交互会话（不带参数的 `pg`）逐条粘贴，看清每条输出再往下。
 - **只照 RUNBOOK 给的 SQL 改。** RUNBOOK 那一节写「升级处理」或没给 SQL 的，不自己写改库 SQL：带上确认结果交给用户，按第五步开修复。
@@ -22,8 +22,8 @@ description: pandora 数据巡检报警后怎么修脏数据：先确认是真�
   `pg -c "SELECT tgrelid::regclass AS tbl, p.proname FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE p.proname IN ('deny_mutation', 'deny_delete') ORDER BY 1;"`
   （`deny_mutation` 不许改也不许删，`deny_delete` 只许改状态不许删）。
   - **不许绕守卫**：不 `SET session_replication_role = replica`、不 `ALTER TABLE … DISABLE TRIGGER`、不为此换连接身份。那是测试夹具（`testkit`）和保留期清理函数的专用手段，生产上用了账就不可信。
-- **口令只经 stdin 或 0600 文件。** `psql.sh` 自己从 `deploy.env` 读口令交给 psql，不 `cat` `secrets.env` / `deploy.env`，不把口令写进命令参数或输出。不读 `ops-local/**/secrets/`。
-- **记录里不写现场值。** 样例 id、用户 id、订单号是现场数据：可以写进机器目录下的运维记录（`ops-local/<机器目录>/`，被 git 忽略），**不进仓库**、不进提交信息和 PR。仓库里只写检查代号与做法。
+- **口令只经 stdin 或 0600 文件。** `psql.sh` 自己从 `deploy.env` 读口令交给 psql，不 `cat` `secrets.env` / `deploy.env`，不把口令写进命令参数或输出。
+- **记录里不写现场值。** 样例 id、用户 id、订单号是现场数据：只留在对话和服务器上的运维记录里，**不进仓库**、不进提交信息和 PR。仓库里只写检查代号与做法。
 
 ## 第一步：确认是真问题还是巡检误报
 
@@ -82,7 +82,7 @@ description: pandora 数据巡检报警后怎么修脏数据：先确认是真�
 
 ## 第五步：根因是代码缺陷时另开修复
 
-修数据只是止血。只要根因不是「有人手改了库」，就要有一个代码修复，交主 Agent 或用户排期：
+修数据只是止血。只要根因不是「有人手改了库」，就要有一个代码修复，向用户说明并排期：
 
 - **复现**：在属主模块写 PG 用例，用产品路径造出这种半截状态，断言对应的检查方法计数 +1、样例里有它；正常路径计数不变（`module-report-audit.md`「加或改一项检查」那条的要求同样适用于修复）。
 - **修写路径**：让那一步回到同一事务里，或补上漏掉的状态转移；改动碰钱、订单、账本，合入前走 pre-merge-review。

@@ -7,22 +7,22 @@ description: pandora 新写或修改一个 goose 迁移（panel/db/migrations）
 
 迁移是 goose 版本化 SQL：`panel/db/migrations/NNNNN_<名>.sql`，经 `migrations.go` 的 `//go:embed *.sql` 打进二进制，由 `pandora migrate up | down | status` 执行（`internal/app/migrate.go`，连 `PANDORA_DATABASE_MIGRATION_URL`，即库属主 `pandora_owner`，不是超级用户）。不用 GORM AutoMigrate。
 
-- 现有迁移大多是各模块的基线（一个模块一个文件，在空库上建），夹着几个在基线上改的增量迁移（如 00016、00024、00033）。新写的都是增量迁移，按增量的规矩写：锁超时、预检、失败回滚。
-- 按路径的迁移规则在 `.claude/rules/` 里，改 `panel/db/migrations/**` 时自动加载；运维侧的升级与回退见 `panel/deploy/RUNBOOK.md` 的迁移一节。
+- 前 40 来个迁移主要是各模块的基线（一个模块一个文件，在空库上建），之后的基本都是在基线上改的增量迁移。新写的都是增量迁移，按增量的规矩写：锁超时、预检、失败回滚。
+- 迁移的规则在 `.agents/rules/panel-migrations.md` 与 `sql-performance.md`，动手前先读；运维侧的升级与回退见 `panel/deploy/RUNBOOK.md` 的迁移一节。
 
 脚本都只读，在仓库根目录跑：
 
 | 脚本 | 做什么 |
 |---|---|
-| `bash .agents/skills/new-migration/scripts/next-number.sh` | 主线最近 5 个迁移、当前工作区最大号、各任务分支上主线还没有的迁移、空号，以及下一个可用号 |
+| `bash .agents/skills/new-migration/scripts/next-number.sh` | `origin/dev` 最近 5 个迁移、当前工作区最大号、远端别的分支上主线还没有的迁移、空号，以及下一个可用号 |
 | `python3 .agents/skills/new-migration/scripts/find-def.py <对象名> [--body] [--before <号>]` | 哪些迁移的 Up 段对这个函数、表、约束做过 DDL；`--body` 打印最后一次 CREATE 的原文，写 Down 时逐字还原用 |
 
 ## 1. 取号
 
 - 跑 `next-number.sh`，用它给的号。主线最大号以下的空号不回填。
 - 文件名 `NNNNN_<模块>_<主题>.sql`（如 `00016_commission_review.sql`、`00024_node_alive_by_subscription.sql`）。一个迁移只动一个模块的表。
-- 几路并行：号段由主 Agent 派工时分好写进任务说明，只用自己那段；两路撞号时 goose 报重复版本，后合的那路改号。
-- 进了主线的迁移号不改、Up 不改（开发库、测试机的 `goose_db_version` 已经记着）；要改结构就再写一个迁移。
+- 几路并行（子代理或别的线程）：别人没推送的迁移脚本看不到，号段由分工的一方先分好写进任务说明，只用自己那段；两路撞号时 goose 报重复版本，后合的那路改号。
+- 进了主线的迁移号不改、Up 不改（已有部署的 `goose_db_version` 已经记着）；要改结构就再写一个迁移。
 
 ## 2. 套样板
 
@@ -35,7 +35,7 @@ description: pandora 新写或修改一个 goose 迁移（panel/db/migrations）
 | 只修数据、补数据，Down 无法还原 | `irreversible.sql` | （还没有） |
 | 已经很大的表上建索引 | `concurrent-index.sql` | 小表不用它，照 `00024_node_alive_by_subscription.sql` 在事务里普通建 |
 
-- **文件头**：`-- +goose Up` 下面先写注释：做什么、谁定的、属哪个模块；锁与耗时；预检；失败后怎么回滚（根 CLAUDE.md「架构规矩」第 3 条）。
+- **文件头**：`-- +goose Up` 下面先写注释：做什么、谁定的、属哪个模块；锁与耗时；预检；失败后怎么回滚（根 AGENTS.md「架构规矩」第 3 条）。
 - **超时**：增量迁移的 Up 和 Down 第一批语句就是 `SET LOCAL lock_timeout` 与 `SET LOCAL statement_timeout`。NO TRANSACTION 的文件里 SET LOCAL 无效，用会话级 SET 并在段尾 RESET。
 - **函数体、DO 块**里有分号，必须包 `-- +goose StatementBegin` / `-- +goose StatementEnd`。
 - **Down**：每个迁移都有。结构变化写真的逆操作；退回后放不下的数据用 DO 块守卫（有行就 RAISE，没有就照常退）。只修数据、确实不可逆的，Down 里只写一段注释说明为什么（goose 把空 Down 当空操作），**不要无条件 RAISE**：CI 会在测试库上 down 到底再 up。
@@ -65,23 +65,23 @@ description: pandora 新写或修改一个 goose 迁移（panel/db/migrations）
 
 ### 本地
 
-本机没有 PG（见根 CLAUDE.md「环境与工具坑」），迁移本身跑不了，只能静态核对：
+先静态核对：
 
 ```bash
 f=panel/db/migrations/<文件>.sql
 grep -cE '^-- \+goose (Up|Down)$' "$f"                                           # 应为 2
 echo "$(grep -c 'StatementBegin' "$f") $(grep -c 'StatementEnd' "$f")"             # 两数相等
-cd panel && GOTOOLCHAIN=go1.26.11 go build ./... && GOTOOLCHAIN=go1.26.11 go vet ./db/...
 ```
 
-再对读写这些表的模块包跑 `go test`（非 PG 用例）。PG 用例与往返在本机跳过，跳过不等于通过。
-
-有 Docker 的机器（开发机或测试机）上可以真跑一遍往返，在 `panel/` 下（先按 `dev/.env.example` 建好 `dev/.env`）：
+再在开发数据基座上真跑，都在 `panel/` 下（`docker` 报 permission denied 时见 verify「连库的测试」）：
 
 ```bash
-make up && make migrate
+make up
+make test-pg PKG="./db/migrations/ ./internal/module/<读写这些表的模块>/..."     # 含 TestRoundTrip：全部 down 再 up
+make migrate                                                                    # 开发库迁到最新
 set -a && . ./dev/.env && set +a
-go run ./cmd/pandora migrate down && go run ./cmd/pandora migrate up && go run ./cmd/pandora migrate status
+go run ./cmd/pandora migrate down && go run ./cmd/pandora migrate up && go run ./cmd/pandora migrate status   # 二进制往返：退最后一个再上
+make down
 ```
 
 ### 推送后（GitHub）
@@ -95,7 +95,7 @@ go run ./cmd/pandora migrate down && go run ./cmd/pandora migrate up && go run .
 
 ### 回填耗时
 
-有回填、修数据或大表 DDL 的，上线前在测试机的库副本上只套新迁移的 Up 量耗时，按两倍估。数字写进文件头注释和任务报告。
+有回填、修数据或大表 DDL 的，上线前在一份与生产同量级的库副本上只套新迁移的 Up 量耗时，按两倍估，数字写进文件头注释和交付说明。orb 里没有这样的数据：用 `panel/tools/perfseed` 造同量级的假数据来量，或者写明「没量过」交用户安排。
 
 ## 5. 往返红了
 
@@ -108,5 +108,5 @@ go run ./cmd/pandora migrate down && go run ./cmd/pandora migrate up && go run .
 
 - **二进制往返在全部测试之后跑**：test job 的「Migration round trip through the binary」与 Tests 共用一个库，库里有各包测试留下的数据，`migrate down` 只退最后一个迁移。最后一个迁移的 Down 若带数据守卫，会被测试数据触发；守卫只拦真正放不下的行，别写成「表里有行就拒绝」。
 - goose 默认每个文件一个事务。`-- +goose NO TRANSACTION` 的文件每条语句单独提交，中途失败会留下半成品（如 INVALID 索引），Up 要能重入。
-- `pandora migrate` 读 `PANDORA_DATABASE_MIGRATION_URL`；本机 `dev/.env` 里它和运行用的 URL 都是 `pandora_owner`，生产上运行角色是收窄过的 `pandora_app`，权限问题只在 deploy-db-roles-pg18 job 里看得到。
+- `pandora migrate` 读 `PANDORA_DATABASE_MIGRATION_URL`；开发用的 `dev/.env` 里它和运行用的 URL 都是 `pandora_owner`，生产上运行角色是收窄过的 `pandora_app`，权限问题只在 deploy-db-roles-pg18 job 里看得到。
 - 保留期清理函数靠定义上的 `SET session_replication_role = replica` 绕开追加写守卫，这要属主角色有 `SET ON PARAMETER` 权限（`bootstrap.sh roles` 授予）；新写这类函数照 `00023_node_retention.sql`。

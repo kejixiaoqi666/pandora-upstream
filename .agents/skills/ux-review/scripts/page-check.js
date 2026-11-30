@@ -1,12 +1,13 @@
-// 体验审查的逐页检查：ego-browser 里读进整个文件，作为字符串交给 page.evaluate(源码) 求值，返回 JSON；
+// 体验审查的逐页检查：整个文件交给页面求值，返回 JSON：
+//   agent-browser --session <名> eval "$(cat .agents/skills/ux-review/scripts/page-check.js)"
 // 只读，不点任何东西。查三件事：
 //   overflow   页面是否横向滚动，以及右边超出视口的元素（最多 10 个）
 //   words      禁用词命中：可见文字、打开着的 <dialog>、aria-label / title / placeholder / alt
 //   unnamed    没有可读名字的按钮和链接（键盘与读屏用户看不出它是干什么的）
-// 禁用词以原型 flow.md 第 7 节与 .claude/rules/screens-portal.md 的叫法一条为准，改了那两处就改这里。
+// 禁用词以 panel/frontend/tests/mock-portal-wording.test.ts 的 BANNED 与 BANNED_1016 为准，改了那里就改这里。
 // 只用于门户；后台不扫禁用词（把 WORDS 置空）。
 (() => {
-  const WORDS = ['订阅', '导入', '抵扣', '折算', '剩余价值', '降级', '客户端', '落点', '约付', '周期', '重置订阅', '重置链接']
+  const WORDS = ['订阅', '导入', '抵扣', '折算', '剩余价值', '降级', '客户端', '落点', '约付', '周期', '重置订阅', '重置链接', '门户', '流量包', '自动续费']
   // 「升级」只许出现在兑换不同款套餐卡的选项里：命中时列出来人工核
   const REVIEW = ['升级']
 
