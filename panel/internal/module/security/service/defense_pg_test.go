@@ -276,12 +276,12 @@ func TestPurgeDefenseRetentionPG(t *testing.T) {
 		t.Fatal("规则表不该在保留期清理里")
 	}
 
-	// 没过期的不动：2 天前的水位、364 天前的小时汇总。
+	// 没过期的不动：2 天前的水位、20 天前的小时汇总（小时统计缺省留 30 天，数据保留设置）。
 	if err := e.svc.IngestDefense(ctx, server, defReport(e, "boot-1", 2, defBucket(e, "203.0.113.9", 6, 5, "n1"))); err != nil {
 		t.Fatal(err)
 	}
 	e.mustExec(t, ctx, `UPDATE node_defense_watermarks SET updated_at = ? WHERE server_id = ?`, now.AddDate(0, 0, -2), server)
-	e.mustExec(t, ctx, `UPDATE node_defense_hourly SET hour_start = ? WHERE server_id = ?`, now.AddDate(0, 0, -364).Truncate(time.Hour), server)
+	e.mustExec(t, ctx, `UPDATE node_defense_hourly SET hour_start = ? WHERE server_id = ?`, now.AddDate(0, 0, -20).Truncate(time.Hour), server)
 	if purge("node_defense_watermarks") != 0 || purge("node_defense_hourly") != 0 {
 		t.Fatal("没过期的不该被清")
 	}

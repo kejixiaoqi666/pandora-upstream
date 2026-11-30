@@ -19,9 +19,8 @@ import (
 )
 
 const (
-	// DefenseOverviewDefaultHours 与 DefenseOverviewMaxHours 是总览窗口（小时）的缺省与上限（小时汇总保留一年）。
+	// DefenseOverviewDefaultHours 是总览窗口（小时）的缺省；上限是小时汇总现在的保留天数（后台「数据保留」设置）。
 	DefenseOverviewDefaultHours = 24
-	DefenseOverviewMaxHours     = DefenseHourlyRetentionDays * 24
 	// DefenseOverviewTopSources 是来源排行返回的条数；defenseOverviewRankPool 是参与排序的候选数：先按事件数取候选，
 	// 再给候选逐个画像、按风险分排，免得给窗口内全部来源画像。
 	DefenseOverviewTopSources = 50
@@ -123,11 +122,12 @@ type DefenseInboundView struct {
 
 // DefenseOverview 读最近 hours 小时的防御总览；hours 非法（≤0 或超限）取缺省 / 上限。
 func (s *Service) DefenseOverview(ctx context.Context, hours int) (DefenseOverviewView, error) {
+	maxHours := s.defenseHourlyDays(ctx) * 24
 	switch {
 	case hours <= 0:
 		hours = DefenseOverviewDefaultHours
-	case hours > DefenseOverviewMaxHours:
-		hours = DefenseOverviewMaxHours
+	case hours > maxHours:
+		hours = maxHours
 	}
 	now := s.clock().UTC()
 	since := now.Add(-time.Duration(hours) * time.Hour).Truncate(time.Hour)

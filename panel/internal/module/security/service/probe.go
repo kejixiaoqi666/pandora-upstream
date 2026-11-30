@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/aegispanel/aegis/internal/module/security/repo"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
@@ -31,7 +32,6 @@ const (
 	probeSegMax         = 40
 	probeSegCount       = 6
 	probePathMax        = 128
-	probeRetention      = 30 * 24 * time.Hour
 	probeKeyTTL         = 72 * time.Hour
 	probeReportLimit    = 100
 )
@@ -281,7 +281,12 @@ func parseClasses(s string) []Count {
 
 // purgeProbes 删保留期外的探测行。
 func (s *Service) purgeProbes(ctx context.Context) {
-	if _, err := s.repo.PurgeProbes(ctx, s.clock().Add(-probeRetention)); err != nil {
+	r, err := settingssvc.ReadRetention(ctx, s.retention)
+	if err != nil {
+		plog.From(ctx).Warn("读数据保留设置失败，这一轮不清理探测路径", zap.Error(err))
+		return
+	}
+	if _, err := s.repo.PurgeProbes(ctx, s.clock().AddDate(0, 0, -r.Get(settingssvc.RetentionGuardEvents))); err != nil {
 		plog.From(ctx).Warn("清理探测路径失败", zap.Error(err))
 	}
 }

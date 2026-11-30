@@ -14,6 +14,7 @@ import (
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/module/node/repo"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/geoip"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
@@ -36,6 +37,9 @@ type Service struct {
 	audit auditWriter
 	rdb   *redis.Client
 	now   func() time.Time
+
+	// retention 是后台「数据保留」设置（retention.go 的 UseRetention）
+	retention settingssvc.RetentionSource
 
 	// DDNS 域名的解析与缓存（ddns.go）；lookupIP 为空用系统解析器，测试里换成桩
 	ddns     ddnsCache
@@ -142,6 +146,7 @@ func (s *Service) MissingPorts() []string {
 		{"ECHSealer", s.echSealer != nil},
 		{"PSKDeriver", s.psk != nil},
 		{"TransportPolicy", s.transport != nil},
+		{"RetentionSource", s.retention != nil},
 	} {
 		if !p.ok {
 			out = append(out, p.name)

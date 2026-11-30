@@ -1,44 +1,48 @@
 package service
 
 // 用量表的保留期清理与分级压缩。定时任务仍是 node 的 retention:node 与 node:compact（任务名不变），由 node 按表委托到这里。
+// 保留天数取后台「数据保留」设置（settings 的 retention 组），每次现读。
 
 import (
 	"context"
 	"fmt"
 	"time"
+
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 )
 
 const (
-	// RawRetentionDays 是流量上报留档与在线来源的保留期。
-	RawRetentionDays = 31
-	// RollupRetentionDays 是两张流量小时汇总的保留期。
-	RollupRetentionDays = 400
+	// ProblemReportDays 是有问题的上报（有不合规或名单外条目）至少留的天数，库函数 purge_node_traffic_reports 守着同一个数。
+	ProblemReportDays = 31
 
-	// 压缩各层的年龄下限（用户 2026-11-10 定：保留期不变，越旧压得越狠）。留档的下限在库函数里另有一道
+	// 压缩各层的年龄下限（用户 2026-11-10 定：越旧压得越狠）。留档的下限在库函数里另有一道
 	// （迁移 00142 的 trim_node_traffic_reports），这里传得更早也只会被收回去；改这里的数要同时改库函数。
 
 	// ReportDetailDays 天以后，没有问题的流量上报清空条目原文。
 	ReportDetailDays = 3
-	// UserHourlyDetailDays 天以后，节点 × 订阅的小时汇总按北京时间并成每天一行。
-	// 按小时读它的最远是流量排行（30 天区间 + 快照最早 31 天前 = 61 天），再往前只有按北京时间分天的读取，合并后结果不变。
-	UserHourlyDetailDays = 63
 
 	compactTrimBatch = 5000
 )
 
 // PurgeRetention 按表的保留期删一批过期行（最多 batch 行），返回删除行数。table 只认本模块的五张表。
 func (s *Service) PurgeRetention(ctx context.Context, table string, now time.Time, batch int) (int64, error) {
+	r, err := settingssvc.ReadRetention(ctx, s.retention)
+	if err != nil {
+		return 0, err
+	}
+	days := func(field string) time.Time { return now.AddDate(0, 0, -r.Get(field)) }
 	switch table {
 	case "node_traffic_reports":
-		return s.repo.PurgeTrafficReports(ctx, now.AddDate(0, 0, -RawRetentionDays), batch)
+		// 没问题的上报按设置删；有问题的由库函数留满 ProblemReportDays
+		return s.repo.PurgeTrafficReports(ctx, days(settingssvc.RetentionTrafficReports), batch)
 	case "node_alive_ips":
-		return s.repo.PurgeAliveIPs(ctx, now.AddDate(0, 0, -RawRetentionDays), batch)
+		return s.repo.PurgeAliveIPs(ctx, days(settingssvc.RetentionProfile), batch)
 	case "node_traffic_hourly":
-		return s.repo.PurgeTrafficHourly(ctx, now.AddDate(0, 0, -RollupRetentionDays), batch)
+		return s.repo.PurgeTrafficHourly(ctx, days(settingssvc.RetentionTrafficRollup), batch)
 	case "node_user_traffic_hourly":
-		return s.repo.PurgeUserTrafficHourly(ctx, now.AddDate(0, 0, -RollupRetentionDays), batch)
+		return s.repo.PurgeUserTrafficHourly(ctx, days(settingssvc.RetentionUserTrafficDaily), batch)
 	case "node_usage_daily":
-		return s.repo.PurgeUsageDaily(ctx, now.AddDate(0, 0, -UsageRetentionDays), batch)
+		return s.repo.PurgeUsageDaily(ctx, days(settingssvc.RetentionProfile), batch)
 	default:
 		return 0, fmt.Errorf("未知的保留期清理表: %s", table)
 	}
@@ -46,13 +50,17 @@ func (s *Service) PurgeRetention(ctx context.Context, table string, now time.Tim
 
 // CompactTraffic 压缩保留期内的流量历史（now 是 UTC 时刻），返回清空了条目原文的上报数与并进日行的小时行数：
 //   - 上报留档：超过 ReportDetailDays 天、没有问题的上报清空条目原文（按天分段、每段分批）；
-//   - 节点 × 订阅小时汇总：超过 UserHourlyDetailDays 天的按北京时间一天并成零点那一行。
+//   - 节点 × 订阅小时汇总：超过设置里「按小时」天数的，按北京时间一天并成零点那一行。
 //
 // 每一步都可以重跑：已经压过的什么都不做。出错时返回已完成的计数。
 func (s *Service) CompactTraffic(ctx context.Context, now time.Time) (trimmed, merged int64, err error) {
-	// 流量留档：按天给时间段，每段分批清到清不出为止。
+	r, err := settingssvc.ReadRetention(ctx, s.retention)
+	if err != nil {
+		return 0, 0, err
+	}
+	// 流量留档：按天给时间段，每段分批清到清不出为止。从留得最久的一类（有问题的上报）往近处走。
 	trimTo := now.AddDate(0, 0, -ReportDetailDays)
-	for from := now.AddDate(0, 0, -RawRetentionDays); from.Before(trimTo); from = from.Add(24 * time.Hour) {
+	for from := now.AddDate(0, 0, -max(ProblemReportDays, r.Get(settingssvc.RetentionTrafficReports))); from.Before(trimTo); from = from.Add(24 * time.Hour) {
 		to := from.Add(24 * time.Hour)
 		if to.After(trimTo) {
 			to = trimTo
@@ -70,8 +78,9 @@ func (s *Service) CompactTraffic(ctx context.Context, now time.Time) (trimmed, m
 	}
 
 	// 节点 × 订阅小时汇总：整天都够年龄的北京日才合并（零点行落在 UTC 16:00）。
-	lastDay := usageDay(now.AddDate(0, 0, -UserHourlyDetailDays-1))
-	firstDay := usageDay(now.AddDate(0, 0, -RollupRetentionDays))
+	// 按小时读它的最远是流量排行；排行在设置的「按小时」天数以前只精确到天（待拍板第 2 项）。
+	lastDay := usageDay(now.AddDate(0, 0, -r.Get(settingssvc.RetentionUserTrafficHourly)-1))
+	firstDay := usageDay(now.AddDate(0, 0, -r.Get(settingssvc.RetentionUserTrafficDaily)))
 	for day := firstDay; !day.After(lastDay); day = day.AddDate(0, 0, 1) {
 		start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, usageLoc)
 		n, err := s.repo.RollupUserTrafficDay(ctx, start.UTC())

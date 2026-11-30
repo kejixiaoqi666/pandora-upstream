@@ -59,6 +59,8 @@ func (f *fakeSvc) PurgeFetchLogs(_ context.Context, _ int) (int64, error) {
 	return 0, nil
 }
 
+func (f *fakeSvc) PurgeUsageDaily(_ context.Context, _ int) (int64, error) { return 0, nil }
+
 func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Duration) {
 	retry = -1
 	for _, o := range p {

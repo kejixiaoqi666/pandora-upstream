@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/module/usage/repo"
 )
@@ -36,9 +37,14 @@ type Service struct {
 	charger TrafficCharger
 	keys    DeviceKeyHasher
 	now     func() time.Time
+	// retention 是后台「数据保留」设置（UseRetention）；没接上（单测）按缺省值
+	retention settingssvc.RetentionSource
 }
 
 // New 构造 usage service。charger 与 keys 都必填（装配时由 subscription service 与 *crypto.Keys 提供）。
 func New(r *repo.Repo, charger TrafficCharger, keys DeviceKeyHasher) *Service {
 	return &Service{repo: r, charger: charger, keys: keys, now: time.Now}
 }
+
+// UseRetention 接上数据保留设置（启动装配时调用，不并发安全）。
+func (s *Service) UseRetention(src settingssvc.RetentionSource) { s.retention = src }

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/model"
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
 	"github.com/aegispanel/aegis/internal/module/subscription/repo"
@@ -33,8 +34,6 @@ const (
 const FetchViaDoH render.Format = "doh"
 
 const (
-	// FetchLogRetention 是拉取日志的保留期（库函数 purge_subscription_fetch_log 也守着这个下限）。
-	FetchLogRetention = 31 * 24 * time.Hour
 
 	// failureSampleWindow 与 failureSamplesPerWindow：未认证失败每分钟最多落 60 行，同一来源每分钟最多 1 行。
 	// 后台仍能看到「有人在扫、从哪些来源扫」，写入量与扫描速度脱钩。
@@ -178,10 +177,31 @@ func (s *Service) recordRevoked(ctx context.Context, d *Delivery, row repo.PullR
 	}
 }
 
-// PurgeFetchLogs 删一批超过保留期（31 天）的拉取日志（最多 limit 行），返回删除行数。
-// 由保留期任务经 jobs.PurgeInBatches 分批调用。拉取日志只追加，删除只经库函数。
+// UseRetention 接上数据保留设置（启动装配时调用，不并发安全）。
+func (s *Service) UseRetention(src settingssvc.RetentionSource) { s.retention = src }
+
+// PurgeFetchLogs 删一批超过保留期（数据保留设置的 fetch_log_days，缺省 31 天）的拉取日志（最多 limit 行），返回删除行数。
+// 由保留期任务经 jobs.PurgeInBatches 分批调用。拉取日志只追加，删除只经库函数（库里另有 7 天的下限）。
 func (s *Service) PurgeFetchLogs(ctx context.Context, limit int) (int64, error) {
-	n, err := s.repo.PurgeFetchLogs(ctx, s.clock().Add(-FetchLogRetention), limit)
+	r, err := settingssvc.ReadRetention(ctx, s.retention)
+	if err != nil {
+		return 0, err
+	}
+	n, err := s.repo.PurgeFetchLogs(ctx, s.clock().AddDate(0, 0, -r.Get(settingssvc.RetentionFetchLog)), limit)
+	if err != nil {
+		return 0, subErr(err)
+	}
+	return n, nil
+}
+
+// PurgeUsageDaily 删一批超过保留期（数据保留设置的 traffic_rollup_days，缺省 400 天）的每订阅每天用量（最多 limit 行）。
+// 读它的最远是用户端流量历史与报表（都远短于 90 天，设置下限）；本周期已用量记在订阅配额上，不靠它。
+func (s *Service) PurgeUsageDaily(ctx context.Context, limit int) (int64, error) {
+	r, err := settingssvc.ReadRetention(ctx, s.retention)
+	if err != nil {
+		return 0, err
+	}
+	n, err := s.repo.PurgeUsageDaily(ctx, s.clock().AddDate(0, 0, -r.Get(settingssvc.RetentionTrafficRollup)), limit)
 	if err != nil {
 		return 0, subErr(err)
 	}

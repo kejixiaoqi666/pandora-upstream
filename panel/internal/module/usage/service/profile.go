@@ -20,8 +20,6 @@ import (
 )
 
 const (
-	// UsageRetentionDays 是在线设备每日历史的保留期。
-	UsageRetentionDays = 90
 	// UsageMaxWindowDays 是单次读取的最大回看天数。
 	UsageMaxWindowDays = 31
 	// ScannerLinkDays 是扫描关联的回看天数（不超过防御小时汇总的保留期）：node 按它取扫描类来源，这里按它反查在线历史。

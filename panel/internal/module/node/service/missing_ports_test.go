@@ -29,6 +29,7 @@ func TestMissingPortsZeroValueListsAllRequired(t *testing.T) {
 		"ECHSealer",
 		"PSKDeriver",
 		"TransportPolicy",
+		"RetentionSource",
 	}
 	got := s.MissingPorts()
 	if !reflect.DeepEqual(got, want) {

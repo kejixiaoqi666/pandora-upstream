@@ -243,7 +243,8 @@ func TestDefenseOverviewPG(t *testing.T) {
 	if v, _ = svc.DefenseOverview(ctx, 0); v.WindowHours != DefenseOverviewDefaultHours {
 		t.Fatalf("hours=0 应取缺省：%d", v.WindowHours)
 	}
-	if v, _ = svc.DefenseOverview(ctx, 1_000_000); v.WindowHours != DefenseOverviewMaxHours {
+	// 上限是小时汇总的保留天数（数据保留设置，没接上按缺省 30 天）
+	if v, _ = svc.DefenseOverview(ctx, 1_000_000); v.WindowHours != 30*24 {
 		t.Fatalf("超限应取上限：%d", v.WindowHours)
 	}
 }

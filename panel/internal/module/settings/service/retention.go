@@ -47,8 +47,8 @@ var RetentionItems = []RetentionItem{
 	{"retention.profile_days", "profile_days", 31, 7, 90, []string{"node_usage_daily", "node_alive_ips"}},
 	// 风控事件（拦截、探测）
 	{"retention.guard_events_days", "guard_events_days", 30, 7, 90, []string{"guard_events", "guard_probe_daily"}},
-	// 节点防御小时统计
-	{"retention.defense_hourly_days", "defense_hourly_days", 30, 7, 365, []string{"node_defense_hourly"}},
+	// 节点防御小时统计（下限 30：来源画像与回放按 30 天窗口读它）
+	{"retention.defense_hourly_days", "defense_hourly_days", 30, 30, 365, []string{"node_defense_hourly"}},
 	// 风控与防御的每天、每小时汇总，导入的网关历史
 	{"retention.guard_rollup_days", "guard_rollup_days", 400, 90, 800, []string{"guard_hourly", "guard_pull_daily", "node_defense_daily", "guard_gateway_history"}},
 	// 通知与投递（投递记录、站内信、Webhook 投递）
@@ -189,4 +189,17 @@ func retentionMap(r Retention) map[string]any {
 	}
 	m[KeyBackupWeeklyFull] = r.WeeklyFullBackup
 	return m
+}
+
+// RetentionSource 是保留期的读取面（*Service 实现它）；各模块在自己的 service 里经 UseRetention 注入。
+type RetentionSource interface {
+	Retention(ctx context.Context) (Retention, error)
+}
+
+// ReadRetention 读保留期；src 为 nil（单测里没装配）时给缺省值。读失败原样返回：保留期清理拿不到设置就不删，等下一轮。
+func ReadRetention(ctx context.Context, src RetentionSource) (Retention, error) {
+	if src == nil {
+		return DefaultRetention(), nil
+	}
+	return src.Retention(ctx)
 }

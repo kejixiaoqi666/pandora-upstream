@@ -5,13 +5,15 @@ package service
 import (
 	"context"
 	"time"
+
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 )
 
 // 指标各层的年龄下限（流量留档与小时汇总的在 usage 模块）。指标的下限在库函数里另有一道（迁移 00142 的 thin_node_metrics），
 // 这里传得更早也只会被收回去；改这里的数要同时改库函数。
 const (
-	// MetricsRawDays 天以内的指标点原样留着（产品读最近 24 小时），之后按 5 分钟一桶降采样。
-	MetricsRawDays = 2
+	// MetricsRawDays 天以内的指标点原样留着（产品读最近 24 小时，待拍板第 6 项），之后按 5 分钟一桶降采样。
+	MetricsRawDays = 1
 	// MetricsFineDays 天以后按 1 小时一桶。
 	MetricsFineDays = 7
 	// metricsThinStep 是一次降采样的时间段（库函数一次最多 1 天；取 6 小时让单条语句远低于 15 秒的语句超时）。
@@ -31,13 +33,17 @@ type CompactResult struct {
 // ctx 到期或出错就停在当前位置返回，已做的不回退，下一轮接着做。
 func (s *Service) CompactHistory(ctx context.Context) (CompactResult, error) {
 	var res CompactResult
+	r, err := settingssvc.ReadRetention(ctx, s.retention)
+	if err != nil {
+		return res, err
+	}
 	now := s.now().UTC()
 	hour := now.Truncate(time.Hour)
 
 	// 指标：从保留期最早的一端往近处走，7 天以前用 1 小时桶，2～7 天用 5 分钟桶。
 	fineFrom := hour.AddDate(0, 0, -MetricsFineDays)
 	rawFrom := hour.AddDate(0, 0, -MetricsRawDays)
-	for from := hour.AddDate(0, 0, -RawRetentionDays); from.Before(rawFrom); from = from.Add(metricsThinStep) {
+	for from := hour.AddDate(0, 0, -r.Get(settingssvc.RetentionMetrics)); from.Before(rawFrom); from = from.Add(metricsThinStep) {
 		tier, limit := 2, fineFrom
 		if !from.Before(fineFrom) {
 			tier, limit = 1, rawFrom

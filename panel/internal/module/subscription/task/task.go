@@ -36,6 +36,7 @@ type Service interface {
 	ExpireDue(ctx context.Context) (service.ExpireStats, error)
 	RollQuotas(ctx context.Context) (service.RollStats, error)
 	PurgeFetchLogs(ctx context.Context, limit int) (int64, error)
+	PurgeUsageDaily(ctx context.Context, limit int) (int64, error)
 	// ExpireNodeGrants：把到期的独立节点授权翻成 expired，翻了就推进名单纪元；返回翻了几条。
 	ExpireNodeGrants(ctx context.Context) (int64, error)
 }
@@ -152,6 +153,10 @@ func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
 	if err != nil {
 		return fmt.Errorf("拉取日志保留期清理: %w", err)
 	}
-	plog.From(ctx).Info("subscription fetch log retention done", zap.Int64("deleted", total))
+	usage, err := jobs.PurgeInBatches(ctx, purgeBatch, maxPurgeBatches, m.svc.PurgeUsageDaily)
+	if err != nil {
+		return fmt.Errorf("每订阅每天用量保留期清理: %w", err)
+	}
+	plog.From(ctx).Info("subscription fetch log retention done", zap.Int64("deleted", total), zap.Int64("usage_daily_deleted", usage))
 	return nil
 }

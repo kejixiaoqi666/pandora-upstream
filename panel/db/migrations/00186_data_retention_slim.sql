@@ -18,6 +18,7 @@
 --     node_defense_watermarks_updated_at_idx   只有保留期清理用（表每台服务器几行），删
 --     node_defense_auth_sources_last_seen_idx  只有保留期清理用；列表读最近 30 天，保留期也是 30 天，本来就是整表；删了以后更新能走同页更新（HOT）
 --     admin_alerts_last_idx                    列表按 last_at 排序取一页，表只有几千行；未处理那条部分索引留着
+--   新索引 chain_member_usage_hourly_hour_idx：这张表补上保留期清理，按时间删
 --   subscription_usage_daily：删掉 id 列与它的主键（没有外键指向它，读写都按（订阅, 日）），(subscription_id, day) 升为主键。
 --   高频更新的小表留出填充余量并单独调自动清理阈值（朋友生产库实测这几张表活行很少、文件被撑大，见规划「更新膨胀」）：
 --     fillfactor 只对之后写入的页生效；已有的空洞要按 RUNBOOK「数据库整理」一章整理一次才还给磁盘。
@@ -318,6 +319,8 @@ REVOKE ALL ON FUNCTION purge_guard_gateway_history(timestamptz, int) FROM PUBLIC
 DROP INDEX node_defense_watermarks_updated_at_idx;
 DROP INDEX node_defense_auth_sources_last_seen_idx;
 DROP INDEX admin_alerts_last_idx;
+-- 链式成员小时用量原来没有清理，补上保留期（待拍板第 7 项）；主键按组打头，按时间删要单独的索引
+CREATE INDEX chain_member_usage_hourly_hour_idx ON chain_member_usage_hourly (hour);
 
 ALTER TABLE subscription_usage_daily
   DROP CONSTRAINT subscription_usage_daily_pkey,
@@ -361,6 +364,7 @@ ALTER TABLE subscription_usage_daily
   ADD CONSTRAINT subscription_usage_daily_pkey PRIMARY KEY (id),
   ADD CONSTRAINT subscription_usage_daily_sub_day_key UNIQUE (subscription_id, day);
 
+DROP INDEX chain_member_usage_hourly_hour_idx;
 CREATE INDEX admin_alerts_last_idx ON admin_alerts (last_at DESC);
 CREATE INDEX node_defense_auth_sources_last_seen_idx ON node_defense_auth_sources (last_seen);
 CREATE INDEX node_defense_watermarks_updated_at_idx ON node_defense_watermarks (updated_at);

@@ -247,3 +247,20 @@ func (r *Repo) ListEventsByTokenPrefix(ctx context.Context, prefix string, limit
 		Order("at DESC, id DESC").Limit(limit).Find(&rows).Error
 	return rows, int64(len(rows)), err
 }
+
+// PurgePullDaily 删一批 day 早于 before 的每天拉取汇总（最多 limit 行）。
+func (r *Repo) PurgePullDaily(ctx context.Context, before time.Time, limit int) (int64, error) {
+	res := r.d.Conn(ctx).Exec(`
+		DELETE FROM guard_pull_daily p
+		 USING (SELECT user_id, day FROM guard_pull_daily WHERE day < ?::date ORDER BY day LIMIT ?) x
+		 WHERE p.user_id = x.user_id AND p.day = x.day`,
+		before.UTC().Format(time.DateOnly), limit)
+	return res.RowsAffected, res.Error
+}
+
+// PurgeGatewayHistory 调库函数 purge_guard_gateway_history(before, limit)（只追加表，迁移 00186），返回删除行数。
+func (r *Repo) PurgeGatewayHistory(ctx context.Context, before time.Time, limit int) (int64, error) {
+	var n int64
+	err := r.d.Conn(ctx).Raw("SELECT purge_guard_gateway_history(?, ?)", before, limit).Scan(&n).Error
+	return n, err
+}

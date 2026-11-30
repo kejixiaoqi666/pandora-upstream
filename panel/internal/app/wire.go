@@ -513,6 +513,11 @@ func buildServices(r *runtime) (*services, error) {
 	// 分销中心：分销商与申请归 reseller；开、续、退款走 order，订阅列表与换链接走 subscription，设置每次现查 settings；
 	// 分销订阅在 App 里的配置名取分销商的品牌名（subscription 的 ResellerBrands 端口）
 	subSvc.UseResellerBrands(resellerSvc)
+	// 数据保留：各模块的保留期清理每次现读后台「数据保留」设置（settings 的 retention 组）
+	usageSvc.UseRetention(settingsSvc)
+	nodeSvc.UseRetention(settingsSvc)
+	securitySvc.UseRetention(settingsSvc)
+	subSvc.UseRetention(settingsSvc)
 
 	// 装配自检：所有带 Use* 注入的 service 在这里统一检查必需端口（各自的 MissingPorts），缺了就拒绝启动
 	if err := checkPorts([]portCheck{

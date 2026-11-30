@@ -123,7 +123,7 @@ func TestCompactHistoryTrimsReportEntriesPG(t *testing.T) {
 	}
 }
 
-// 节点 × 订阅小时汇总：63 天以前的按北京时间并成每天一行（落在零点），按天的合计不变；近期的小时行不动。
+// 节点 × 订阅小时汇总：按小时留期（数据保留设置，缺省 8 天）以前的按北京时间并成每天一行（落在零点），按天的合计不变；近期的小时行不动。
 func TestCompactHistoryMergesOldUserHourlyPG(t *testing.T) {
 	e, ctx := newTrafficEnv(t)
 	f := newTrafficFixture(t, ctx, e)
@@ -136,7 +136,7 @@ func TestCompactHistoryMergesOldUserHourlyPG(t *testing.T) {
 		e.mustExec(t, ctx, `INSERT INTO node_user_traffic_hourly (hour_start, node_id, subscription_id, upload_bytes, download_bytes, billed_bytes)
 			VALUES (?, ?, ?, 1, 2, 3)`, at, node, f.subA)
 	}
-	old := dayStart(70)
+	old := dayStart(20)
 	for h := range 24 {
 		seed(old.Add(time.Duration(h)*time.Hour), f.n1)
 	}
@@ -146,7 +146,7 @@ func TestCompactHistoryMergesOldUserHourlyPG(t *testing.T) {
 	// 前一天最后一小时与后一天零点各一行：不能被并进这一天（前一天那行并到它自己那天的零点）
 	seed(old.Add(-time.Hour), f.n1)
 	seed(old.Add(24*time.Hour), f.n1)
-	near := dayStart(10)
+	near := dayStart(5)
 	for h := range 3 {
 		seed(near.Add(time.Duration(h)*time.Hour), f.n1)
 	}

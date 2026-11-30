@@ -99,6 +99,8 @@ type AdminDirectory interface {
 
 // Service 是 subscription 模块对外的唯一入口。
 type Service struct {
+	// retention 是后台「数据保留」设置（fetchlog.go 的 UseRetention）
+	retention    settingssvc.RetentionSource
 	repo         *repo.Repo
 	tx           txRunner
 	events       webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
@@ -319,6 +321,7 @@ func (s *Service) MissingPorts() []string {
 	}{
 		{"Delivery", s.deliveryReady()},
 		{"NodeSource", s.nodes != nil},
+		{"RetentionSource", s.retention != nil},
 		{"OnlineDeviceCounter", s.online != nil},
 		{"RosterNotifier", s.roster != nil},
 		{"AdminDirectory", s.admins != nil},

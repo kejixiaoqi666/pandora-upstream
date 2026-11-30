@@ -387,3 +387,13 @@ func (r *Repo) DefenseOverviewSince(ctx context.Context, since time.Time, topN, 
 	}
 	return out, nil
 }
+
+// PurgeDefenseDaily 删一批 day 早于 before（UTC 日）的按天汇总（最多 batch 行）。
+func (r *Repo) PurgeDefenseDaily(ctx context.Context, before time.Time, batch int) (int64, error) {
+	res := r.d.Conn(ctx).Exec(`
+		DELETE FROM node_defense_daily d
+		 USING (SELECT day, server_id, role FROM node_defense_daily WHERE day < ?::date ORDER BY day LIMIT ?) x
+		 WHERE d.day = x.day AND d.server_id = x.server_id AND d.role = x.role`,
+		before.UTC().Format(time.DateOnly), batch)
+	return res.RowsAffected, res.Error
+}

@@ -20,9 +20,11 @@ import (
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/module/security/model"
 	"github.com/aegispanel/aegis/internal/module/security/repo"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/ipintel"
+	"github.com/aegispanel/aegis/internal/pkg/jobs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
@@ -51,10 +53,8 @@ const (
 	ActionSettingsSave = "guard.settings.save"
 )
 
-// 保留期与批量参数。
+// 批量参数。保留期取后台「数据保留」设置：事件与探测按 guard_events_days，小时汇总、每天拉取、导入的网关历史按 guard_rollup_days。
 const (
-	eventRetention  = 30 * 24 * time.Hour
-	hourlyRetention = 400 * 24 * time.Hour
 	flushEvery      = 10 * time.Second
 	reloadEvery     = 30 * time.Second
 	purgeEvery      = time.Hour
@@ -71,6 +71,9 @@ type counterKey struct {
 
 // Service 是 security 模块对外的业务入口。
 type Service struct {
+	// retention 是后台「数据保留」设置（defense_retention.go 的 UseRetention）
+	retention settingssvc.RetentionSource
+
 	repo  *repo.Repo
 	audit auditWriter
 	lim   Limiter
@@ -320,18 +323,30 @@ func (s *Service) Run(ctx context.Context) {
 
 func (s *Service) purge(ctx context.Context) {
 	now := s.clock()
+	r, err := settingssvc.ReadRetention(ctx, s.retention)
+	if err != nil {
+		plog.From(ctx).Warn("读数据保留设置失败，这一轮不清理", zap.Error(err))
+		return
+	}
+	events := now.AddDate(0, 0, -r.Get(settingssvc.RetentionGuardEvents))
+	rollup := now.AddDate(0, 0, -r.Get(settingssvc.RetentionGuardRollup))
 	// 每轮最多 purgeMaxBatches 批：删不完的留给下一个小时，不让一次清理无限期占着后台循环
-	for i := 0; i < purgeMaxBatches; i++ {
-		n, err := s.repo.PurgeEvents(ctx, now.Add(-eventRetention), purgeBatch)
-		if err != nil {
-			plog.From(ctx).Warn("清理防御事件失败", zap.Error(err))
+	for _, p := range []struct {
+		what  string
+		purge func(ctx context.Context, limit int) (int64, error)
+	}{
+		{"防御事件", func(ctx context.Context, limit int) (int64, error) { return s.repo.PurgeEvents(ctx, events, limit) }},
+		{"每天拉取汇总", func(ctx context.Context, limit int) (int64, error) { return s.repo.PurgePullDaily(ctx, rollup, limit) }},
+		{"导入的网关历史", func(ctx context.Context, limit int) (int64, error) {
+			return s.repo.PurgeGatewayHistory(ctx, rollup, limit)
+		}},
+	} {
+		if _, err := jobs.PurgeInBatches(ctx, purgeBatch, purgeMaxBatches, p.purge); err != nil {
+			plog.From(ctx).Warn("清理"+p.what+"失败", zap.Error(err))
 			return
 		}
-		if n < purgeBatch {
-			break
-		}
 	}
-	if _, err := s.repo.PurgeHourly(ctx, now.Add(-hourlyRetention)); err != nil {
+	if _, err := s.repo.PurgeHourly(ctx, rollup); err != nil {
 		plog.From(ctx).Warn("清理防御汇总失败", zap.Error(err))
 	}
 	// 到期的名单早已不进快照（AllRules 按到期时间过滤），这里只是把行删掉
@@ -711,6 +726,9 @@ func (s *Service) MissingPorts() []string {
 	var missing []string
 	if s.class == nil {
 		missing = append(missing, "IPClassifier")
+	}
+	if s.retention == nil {
+		missing = append(missing, "RetentionSource")
 	}
 	if s.alerter == nil {
 		missing = append(missing, "Alerter")

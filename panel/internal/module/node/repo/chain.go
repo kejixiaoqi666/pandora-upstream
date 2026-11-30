@@ -367,3 +367,17 @@ func (r *Repo) ChainMemberUsage(ctx context.Context, groupID uuid.UUID, since ti
 	}
 	return out, nil
 }
+
+// PurgeChainMemberUsage 删一批 hour 早于 before 的链式成员小时用量（最多 batch 行）。
+func (r *Repo) PurgeChainMemberUsage(ctx context.Context, before time.Time, batch int) (int64, error) {
+	res := r.d.Conn(ctx).Exec(`
+		DELETE FROM chain_member_usage_hourly a
+		 USING (SELECT group_id, member_code, hour
+		          FROM chain_member_usage_hourly
+		         WHERE hour < ?
+		         ORDER BY hour
+		         LIMIT ?) d
+		 WHERE a.group_id = d.group_id AND a.member_code = d.member_code AND a.hour = d.hour`,
+		before, batch)
+	return res.RowsAffected, res.Error
+}

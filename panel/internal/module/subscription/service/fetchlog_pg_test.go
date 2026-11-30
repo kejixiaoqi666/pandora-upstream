@@ -62,18 +62,18 @@ func TestPurgeFunctionFloor(t *testing.T) {
 	de := newDeliveryEnv(t, true)
 	ctx := de.txCtx()
 	de.exec(t, ctx, `INSERT INTO subscription_fetch_log (ua_family, result, fetched_at)
-		VALUES ('purge-floor', 'not_found', now() - interval '10 days')`)
-	before := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_fetch_log WHERE fetched_at < now() - interval '31 days'`)
+		VALUES ('purge-floor', 'not_found', now() - interval '3 days')`)
+	before := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_fetch_log WHERE fetched_at < now() - interval '7 days'`)
 	var n int
-	// 截止时间传「现在」也只删 31 天以前的
+	// 截止时间传「现在」也只删 7 天以前的（库函数的闸，00186 起与设置的下限一致）
 	if err := de.row(ctx, `SELECT purge_subscription_fetch_log(now(), 10000)`).Scan(&n); err != nil {
 		t.Fatalf("调库函数: %v", err)
 	}
 	if n != before {
-		t.Fatalf("删了 %d 行，想要 %d（只该删 31 天以前的）", n, before)
+		t.Fatalf("删了 %d 行，想要 %d（只该删 7 天以前的）", n, before)
 	}
 	if kept := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_fetch_log WHERE ua_family = 'purge-floor'`); kept != 1 {
-		t.Fatalf("10 天前的行剩 %d，想要 1", kept)
+		t.Fatalf("3 天前的行剩 %d，想要 1", kept)
 	}
 
 	bad := de.txCtx()
