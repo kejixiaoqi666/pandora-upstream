@@ -37,6 +37,8 @@ type fakeUpstream struct {
 	maxBatch atomic.Int64
 	// armed 是设过非零读截止的次数（即进过热态）。
 	armed atomic.Int64
+	// waitGroup 是最近一次阻塞收包用的收包组：只有热态阻塞收，即热态持着的那个小组。
+	waitGroup atomic.Pointer[udprecv.Batch]
 }
 
 var errFakeUpstreamClosed = errors.New("fake upstream closed")
@@ -174,6 +176,7 @@ func (u *fakeUpstream) Recv(b *udprecv.Batch, size int, wait bool) (int, error) 
 	if !wait {
 		return u.take(b, size)
 	}
+	u.waitGroup.Store(b)
 	if err := u.expired(); err != nil {
 		return 0, err
 	}

@@ -44,22 +44,35 @@ func TestHy2DownlinkMediumRateTwoRecvsPerPacket(t *testing.T) {
 	}
 }
 
-// 热态一段时间没包就还缓冲、回冷态：空闲会话不占缓冲。
+// 热态一段时间没包就还缓冲、回冷态：空闲会话不占缓冲。先按约 3300 包/秒发 150ms
+// 让会话进热态（冷态满一段 hy2DownlinkWarmIdle 且够密），停发后热态一段收不到
+// hy2DownlinkWarmMinPackets 包就回冷态。
+//
+// 认的是热态持着的那一个小组回到了存货里，不比存货件数：存货是全进程共用的，前面的
+// 用例还回来的组闲置满 hy2DownlinkStockIdle 就会被后台回收（hy2StockJanitor 每 5 秒
+// 一轮），回收恰好落在这个用例里时件数会比开始时少，组明明还了也等不到。
 func TestHy2DownlinkWarmCoolsDown(t *testing.T) {
 	src := newFakeUpstream()
 	conn := &downlinkTestConn{memTestClientConn: newMemTestClientConn()}
 	wait := runTestDownlink(conn, src, 5001)
-	probeBefore := hy2DownlinkProbeStock.size()
-	for range 50 {
+	const packets = 500
+	start := time.Now()
+	for i := range packets {
+		// 每 300µs 一包：忙等，不靠计时器精度。
+		for time.Since(start) < time.Duration(i)*300*time.Microsecond {
+		}
 		src.push(make([]byte, 100))
-		time.Sleep(200 * time.Microsecond)
 	}
-	waitDownlink(t, "收完", func() bool { return conn.writes.Load() == 50 })
+	waitDownlink(t, "收完", func() bool { return conn.writes.Load() == packets })
+	if src.armed.Load() == 0 {
+		t.Fatal("会话没进热态")
+	}
+	group := src.waitGroup.Load()
 	waitDownlink(t, "热态还回小组、清掉读截止", func() bool {
 		src.mu.Lock()
 		cleared := src.deadline.IsZero()
 		src.mu.Unlock()
-		return cleared && hy2DownlinkProbeStock.size() >= probeBefore
+		return cleared && hy2DownlinkProbeStock.holds(group)
 	})
 	src.close()
 	wait()
@@ -499,6 +512,18 @@ func (s *hy2Stock[T]) size() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.items)
+}
+
+// holds 报告 item 是否在存货里（测试用）。
+func (s *hy2Stock[T]) holds(item *T) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, stocked := range s.items {
+		if stocked.item == item {
+			return true
+		}
+	}
+	return false
 }
 
 // inUse 返回当前占着的热态名额数。
