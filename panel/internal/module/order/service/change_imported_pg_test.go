@@ -423,10 +423,11 @@ func TestPlanChangeImportedLatestLegacyZeroPaid(t *testing.T) {
 	}
 }
 
-// 待拍板第 92 项（12-01 定）：最近一笔是 0 元升级单时，多半是旧系统把之前的单折抵（offset）换来的，顺着折抵追到被折抵的旧单，
-// 按它们的实付（总额 + 余额）折算；前面没有可认领的折抵单的（赠送、手工 0 元）才按 0。旧单之间没有关联字段，按时间认领：
+// 待拍板第 92 项（12-01 定）：最近一笔是升级单时，旧系统把之前的单折抵（offset）换进了这一单，顺着折抵追到被折抵的旧单，
+// 按「升级单自己的实付 + 被折抵旧单的实付（总额 + 余额）」折算（付过钱又用了折抵的也追，协调线程 12-01 定）；
+// 前面没有可认领的折抵单的 0 元升级单（赠送、手工 0 元）按 0。旧单之间没有关联字段，按时间认领：
 // 每张升级单收走它之前、上一张升级单之后的折抵单，被折抵的升级单再把自己的值交给下一张。
-func TestPlanChangeImportedZeroUpgradeFollowsOffset(t *testing.T) {
+func TestPlanChangeImportedUpgradeFollowsOffset(t *testing.T) {
 	type lo struct {
 		kind, status string
 		cents        int64 // 总额（分）
@@ -458,6 +459,16 @@ func TestPlanChangeImportedZeroUpgradeFollowsOffset(t *testing.T) {
 			{"renewal", "offset", 8000, "0", 18},
 			{"upgrade", "completed", 0, "0", 12},
 		}, "80.00"},
+		{"自己付了 10 又折抵了一笔 100 的升级单", []lo{
+			{"new", "offset", 10000, "0", 24},
+			{"upgrade", "completed", 1000, "0", 12},
+		}, "110.00"},
+		{"链式里中间那张升级单付过钱", []lo{
+			{"new", "offset", 10000, "0", 36},
+			{"upgrade", "offset", 2000, "0", 24}, // 自己付 20、折抵了 100 的新购，又被下一张折抵：交出 120
+			{"renewal", "offset", 5000, "0", 18},
+			{"upgrade", "completed", 0, "0", 12},
+		}, "170.00"},
 		{"同一时刻的折抵单也归这张升级单", []lo{
 			{"new", "offset", 4000, "0", 12},
 			{"upgrade", "completed", 0, "0", 12},
