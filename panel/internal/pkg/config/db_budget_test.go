@@ -82,15 +82,17 @@ func unitEnv(t *testing.T, path, key string) (int, bool) {
 }
 
 // unitEnvValue 按 systemd 的规则取单元文本里 Environment= 给 key 设的值：一行可以有多个赋值，以空白分开；
-// 单引号、双引号可以括住整个赋值或其中一段（括起来的空白不分词）；反斜杠转义下一个字符；后出现的胜；
-// 空的 Environment= 清空前面设过的全部。行尾反斜杠续行、\x 一类的数字转义单元里不用，不支持。
+// 单引号、双引号可以括住整个赋值或其中一段（括起来的空白不分词）；后出现的胜；空的 Environment= 清空前面设过的全部。
+// 转义只认 \a \b \f \n \r \t \v \s \\ \" \'；行尾反斜杠续行、\x 一类的数字转义与别的转义单元里不用，遇到就报错。
 func unitEnvValue(unit, key string) (string, bool, error) {
 	val, found := "", false
 	for _, line := range strings.Split(unit, "\n") {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Environment=")
-		if !ok {
+		// systemd 认 `Environment = A=1`：键名与第一个 = 两边的空白都去掉
+		name, rest, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.TrimSpace(name) != "Environment" {
 			continue
 		}
+		rest = strings.TrimSpace(rest)
 		words, err := systemdWords(rest)
 		if err != nil {
 			return "", false, fmt.Errorf("%q：%w", line, err)
@@ -117,13 +119,13 @@ func systemdWords(s string) ([]string, error) {
 	for _, r := range s {
 		switch {
 		case escaped:
-			switch r {
-			case 'n':
-				r = '\n'
-			case 't':
-				r = '\t'
+			// 只认 systemd cunescape_one 里不带数字的那几个；\x、\0..\7、\u、\U 与别的字符（含空白）不支持，
+			// 明确报错，不悄悄吞掉反斜杠（吞掉会读成与 systemd 不同的值，预算就核错了）
+			e, ok := map[rune]rune{'a': '\a', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v', 's': ' ', '\\': '\\', '"': '"', '\'': '\''}[r]
+			if !ok {
+				return nil, fmt.Errorf("不支持的转义 \\%c", r)
 			}
-			cur.WriteRune(r)
+			cur.WriteRune(e)
 			escaped = false
 		case r == '\\':
 			inWord, escaped = true, true
@@ -168,10 +170,13 @@ func TestUnitEnvValue(t *testing.T) {
 		{"一行多个不带引号的赋值", `Environment=A=1 PANDORA_DATABASE_MAX_CONNS=40 B=2`, "40", true},
 		{"引号括住值的一段", `Environment=PANDORA_DATABASE_MAX_CONNS='4'"0" A="x y"`, "40", true},
 		{"一对引号里的空白不分词", `Environment="A=1 PANDORA_DATABASE_MAX_CONNS=40"`, "", false},
-		{"反斜杠转义空白", `Environment=A=x\ PANDORA_DATABASE_MAX_CONNS=40`, "", false},
+		{"\\s 是空格、不分词", `Environment=A=x\sPANDORA_DATABASE_MAX_CONNS=40`, "", false},
+		{"转义的引号不括词", `Environment=A=\"x PANDORA_DATABASE_MAX_CONNS=40`, "40", true},
 		{"后出现的胜", "Environment=PANDORA_DATABASE_MAX_CONNS=10\nEnvironment=\"A=1\" \"PANDORA_DATABASE_MAX_CONNS=20\"", "20", true},
 		{"空赋值清空前面的", "Environment=PANDORA_DATABASE_MAX_CONNS=10\nEnvironment=\nEnvironment=A=1", "", false},
 		{"前缀相同的别的键不算", `Environment=PANDORA_DATABASE_MAX_CONNS_X=10`, "", false},
+		{"键名与等号两边带空白", `Environment = PANDORA_DATABASE_MAX_CONNS=40`, "40", true},
+		{"别的指令不算", `EnvironmentFile=/etc/x PANDORA_DATABASE_MAX_CONNS=40`, "", false},
 	} {
 		got, found, err := unitEnvValue("[Service]\n"+c.unit+"\n", key)
 		if err != nil {
@@ -181,8 +186,17 @@ func TestUnitEnvValue(t *testing.T) {
 			t.Errorf("%s：得 %q %v，要 %q %v", c.name, got, found, c.want, c.found)
 		}
 	}
-	if _, _, err := unitEnvValue(`Environment="PANDORA_DATABASE_MAX_CONNS=10`, key); err == nil {
-		t.Error("引号没配对应报错")
+	for name, unit := range map[string]string{
+		"引号没配对":      `Environment="PANDORA_DATABASE_MAX_CONNS=10`,
+		"行尾反斜杠":      `Environment=PANDORA_DATABASE_MAX_CONNS=10 \`,
+		"十六进制转义":     `Environment=PANDORA_DATABASE_MAX_CONNS=\x340`,
+		"八进制转义":      `Environment=PANDORA_DATABASE_MAX_CONNS=\0640`,
+		"Unicode 转义": `Environment=PANDORA_DATABASE_MAX_CONNS=\u00340`,
+		"反斜杠加空格":     `Environment=A=x\ PANDORA_DATABASE_MAX_CONNS=40`,
+	} {
+		if _, _, err := unitEnvValue(unit, key); err == nil {
+			t.Errorf("%s：应报错", name)
+		}
 	}
 }
 

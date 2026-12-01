@@ -19,7 +19,7 @@
 --
 -- 锁与耗时：只对 node_traffic_reports 拿 AccessShare 锁（只读，不挡别的读写），settings 只插一行（按 key 唯一约束），
 --   且是在服务都已停下的窗口里跑。EXISTS 读到第一行符合的就停。审查在约 150 万行的库上实测：有旧数据（要种的库）时
---   读 3 个页、约 0.17 毫秒；最坏是数据全在 7 天内、统计信息又过期，计划器走顺序扫描读完全表，约 90 毫秒。
+--   读 3 个页、约 0.17 毫秒；最坏是数据全在 7 天内、统计信息又过期，计划器走顺序扫描读完全表，约 187～281 毫秒（复审实测）。
 --   两种都在下面的 statement_timeout 之内很远，耗时与表的行数成正比。
 -- 预检（只读）：SELECT min(received_at) FROM node_traffic_reports WHERE invalid_count = 0 AND unlisted_count = 0;
 --   早于 7 天前、且 settings 里没有 retention.traffic_reports_days 这一行，升级后这一项就是 31。
