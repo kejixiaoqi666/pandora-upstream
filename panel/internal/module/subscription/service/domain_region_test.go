@@ -69,6 +69,12 @@ func TestRegionFromLocation(t *testing.T) {
 			domainRegion{Province: "北京", ISP: ispUnicom},
 		},
 		{
+			// IPv6 库有条目把城市名写在省的位置，要并回所在的省
+			"城市名写在省位",
+			geoip.Location{Country: "中国", Region: "武汉", ISP: "电信", Kind: geoip.KindResidential},
+			domainRegion{Province: "湖北省", ISP: ispTelecom},
+		},
+		{
 			"省名新旧同形不动",
 			geoip.Location{Country: "中国", Region: "广东省", ISP: "电信", Kind: geoip.KindResidential},
 			domainRegion{Province: "广东省", ISP: ispTelecom},
