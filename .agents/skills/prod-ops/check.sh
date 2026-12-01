@@ -81,7 +81,11 @@ if [ -n "$latest" ]; then
 else
   alert '超过 26 小时没有新备份（备份目录里没有加密备份）'
 fi
-printf '备份目录占用 %s；升级前明文转储 %s 份\n' "$(du -sh "$bk" | cut -f1)" "$(ls -1 "$bk"/pre-upgrade-*.dump 2>/dev/null | wc -l)"
+# 升级前备份（B1 起）：加密的 pandora-postgres-*.dump.age 放在 pre-upgrade/，install 只留最新 2 份、不超过 7 天
+printf '备份目录占用 %s；升级前备份 %s 份\n' "$(du -sh "$bk" | cut -f1)" "$(find "$bk/pre-upgrade" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' 2>/dev/null | wc -l)"
+# 旧版留下的明文 pre-upgrade-*.dump：新版第一次升级会删掉，还在说明这台没升过新版
+legacy="$(find "$bk" -maxdepth 1 -type f -name 'pre-upgrade-*.dump' | wc -l)"
+[ "$legacy" = 0 ] || printf '旧版留下的明文升级前转储 %s 份（升级到新版时自动删）\n' "$legacy"
 # 备份只报两件事：上次失败、超过 26 小时没有新的。不查异地（用户 2026-11-30 定：不用异地备份）。
 
 sec 磁盘
