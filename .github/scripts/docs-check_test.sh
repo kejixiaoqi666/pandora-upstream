@@ -7,6 +7,7 @@
 #   5 规则文件头的 glob 匹配不到文件、规则没有 globs              ./ ../ 相对规则文件、流式与带注释的写法、看不懂的项
 #   9 ALLOW 只放行登记的那份说明                               10 工作区里删了、还没 git rm 的文件
 #   11 git check-ignore 出错时判红，不当成没被忽略
+#   12 连生产的示例命令：缺防误执行头、heredoc 后面还有命令、一块两个 heredoc、写在行内代码里都判红（任意 .md）
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 SCRIPT="$HERE/docs-check.sh"
@@ -177,4 +178,23 @@ rc=0; (cd "$R" && PATH="$T/bin:$PATH" bash "$SCRIPT") >"$T/out" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] || fail '11: check-ignore 出错时应判红'
 grep -qF 'git check-ignore 出错' "$T/out" || fail '11: 应说明 check-ignore 出错'
 
-echo 'docs-check test: 28 cases passed'
+# 12 连生产的示例命令（任意 .md，不只说明文件）：代码块第一行是防误执行头，heredoc 至多一个且收在块尾，行内代码里不写
+ops() { printf '%s\n' "$@" >"$R/docs/ops.md"; }
+G='exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑'
+ops '# ops' '' '```bash' "$G" "ssh prod 'bash -s' <<'REMOTE'" 'systemctl status x' 'REMOTE' '```' '' \
+  '```bash' "$G" "ssh prod 'cat' <<< \"x\"" 'ssh prod "echo \$((1<<3))"' '```' '' '```bash' 'echo 只在本机' '```' \
+  '停服要先问用户；`ssh prod` 之后的是面板机上的操作。'
+expect_ok '12a 带头、heredoc 收在块尾、<<< 与 << 位移不算 heredoc、不连生产的块不要头、行内只提到 ssh prod'
+ops '```bash' "ssh prod 'systemctl stop x'" '```'
+expect_red 12b 'docs/ops.md:2: 连生产的代码块第一行要是防误执行头'
+ops '```bash' "$G" "ssh prod 'bash -s' <<'REMOTE'" 'true' 'REMOTE' "ssh prod 'systemctl stop x'" '```'
+expect_red 12c 'docs/ops.md:3: heredoc 的结束行 REMOTE 要是这个代码块的最后一行'
+ops '```bash' "$G" "ssh prod 'bash -s' <<'A'" 'A' "ssh prod 'bash -s' <<'B'" 'B' '```'
+expect_red 12d 'docs/ops.md:5: 连生产的代码块里只放一个 heredoc'
+ops "停服：\`ssh prod 'systemctl stop x'\`。"
+expect_red 12e 'docs/ops.md:1: 连生产的命令写在了行内代码里'
+ops '```bash' 'bash .agents/skills/prod-ops/deploy.sh status' '```'
+expect_red 12f 'docs/ops.md:2: 连生产的代码块第一行要是防误执行头'
+reset
+
+echo 'docs-check test: 34 cases passed'

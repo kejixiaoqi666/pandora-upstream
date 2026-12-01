@@ -1737,6 +1737,7 @@ grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip
 ### 怎么做
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh status                     # 有没有安装记录、每个快照能不能 rollback
 bash .agents/skills/prod-ops/deploy.sh install v2026.12.1          # 装改了单元的新版（只往上迁移）
 PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2026.11.30   # 回到上一版，要退迁移
@@ -1792,101 +1793,170 @@ PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   #
 
 ### 旧装法的面板机第一次 install：手动回滚
 
-适用于没有安装记录、装的是别的构建线（不是我们发过的 Release，`upgrade.sh install <旧版本>` 下载不到）的面板机第一次用 `deploy.sh install` 升上来。回不到旧版时 `upgrade.sh` 帮不上忙，只能照下面手动回；这次没有观察窗口、不自动回滚。命令都在 orb 里跑（先 `connect.sh`），`ssh prod` 之后的是面板机上的 root 操作；凡是改东西的都是 **【写】先问用户**。
+适用于没有安装记录、装的是别的构建线（不是我们发过的 Release，`upgrade.sh install <旧版本>` 下载不到）的面板机第一次用 `deploy.sh install` 升上来。回不到旧版时 `upgrade.sh` 帮不上忙，只能照下面手动回；这次没有观察窗口、不自动回滚。命令都在 orb 里跑（先 `connect.sh`），`ssh prod` 之后的是面板机上的 root 操作。每个代码块第一行是防误执行头：只把要跑的那一条（或那一整段远端脚本）单独拿出来、换掉 `<…>` 再跑；凡是改东西的都是 **【写】先问用户**。
 
-**升级前（同一次维护窗口里，【写】先问用户）**：记下回滚要用的三样，再升级。
+**升级前（同一次维护窗口里）**
+
+先在临时库里用同一份发布包演练一遍（`rehearse.sh`，见 prod-ops skill）：`migrate down --to` 升级前的号走得通、各迁移多久、升级后「流量上报留档」是 31。然后只读记下回滚要用的东西：
 
 ```bash
-# 1. 库里迁移最高号，记作 OLD_TOP；install 之后回滚要退到它
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+# 库里迁移最高号，记作 OLD_TOP：install 之后回滚要退到它
 ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
   -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'"
-# 2. 快照：程序、部署脚本、节点包、geoip、单元、配置、PG 与 Redis 的调参（只在本机，root 0700），记下打印出的目录 SNAP
-ssh prod 'bash -s' <<'EOF'
+# 旧部署脚本里有没有回滚收权限要用的两样（下面 (d) 用快照里的这两份）
+ssh prod 'ls -l /opt/pandora/deploy/bootstrap.sh /opt/pandora/deploy/configure-app-role.sql && grep -c grants /opt/pandora/deploy/bootstrap.sh'
+# install.sh 会删掉备份目录顶层以前留下的明文 pre-upgrade-*.dump（旧装法的升级前转储）：要留就先挪走（【写】）
+ssh prod 'ls -l /var/backups/pandora/pre-upgrade-*.dump'
+```
+
+**【写】快照**：只在备份目录里新建一个 root 0700 目录，拷进程序、部署脚本、节点包、geoip、单元、配置、PG 与 Redis 的调参。旧装法不一定样样都有：没有的记进 `MISSING`、跳过（回滚时把这次 install 新装的同名东西挪开）；快照里缺程序或角色脚本就停，不能用它回滚。每个文件的摘要记进 `SNAPSHOT.sha256`，最后才写 `COMPLETE`，回滚前凭这两样核快照完整。记下打印出的目录 SNAP 和程序摘要。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
 set -euo pipefail
 d=/var/backups/pandora/pre-install-$(date -u +%Y%m%dT%H%M%SZ)
 install -d -m 0700 "$d" "$d/units" "$d/etc"
-cp -a /opt/pandora/bin /opt/pandora/deploy /opt/pandora/pdnd-dist /opt/pandora/geoip /opt/pandora/release.env "$d/"
-cp -a /etc/systemd/system/pandora-*.service /etc/systemd/system/pandora-*.timer "$d/units/"
-cp -a /etc/pandora/config.yaml /etc/pandora/deploy.env /etc/pandora/secrets.env /etc/redis/redis.conf "$d/etc/"
-cp -a /etc/postgresql/18/main/conf.d "$d/etc/pg-conf.d"
+: >"$d/MISSING"
+for p in /opt/pandora/bin /opt/pandora/deploy /opt/pandora/pdnd-dist /opt/pandora/geoip /opt/pandora/release.env \
+  /etc/pandora/config.yaml /etc/pandora/deploy.env /etc/pandora/secrets.env /etc/redis/redis.conf; do
+  if [ ! -e "$p" ]; then echo "$p" >>"$d/MISSING"; elif [[ "$p" == /etc/* ]]; then cp -a "$p" "$d/etc/"; else cp -a "$p" "$d/"; fi
+done
+for f in /etc/systemd/system/pandora-*.service /etc/systemd/system/pandora-*.timer; do [ ! -e "$f" ] || cp -a "$f" "$d/units/"; done
+[ ! -d /etc/postgresql/18/main/conf.d ] || cp -a /etc/postgresql/18/main/conf.d "$d/etc/pg-conf.d"
 for u in postgresql@18-main redis-server; do [ ! -d "/etc/systemd/system/$u.service.d" ] || cp -a "/etc/systemd/system/$u.service.d" "$d/etc/$u.service.d"; done
-sha256sum /opt/pandora/bin/pandora; echo "SNAP=$d"
-EOF
-# 3. 升级前的加密备份（deploy.sh install 自己会先跑 pandora-backup.service，install.sh 再写一份到备份目录的 pre-upgrade/）
-PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <新版本>   # 80/443 归别的东西管的机器一律带 PANDORA_SKIP_NGINX=1
+[ -x "$d/bin/pandora" ] && [ -f "$d/deploy/bootstrap.sh" ] && [ -f "$d/deploy/configure-app-role.sql" ] \
+  || { echo "快照里缺程序或角色脚本：不能用它回滚，停下" >&2; exit 1; }
+(cd "$d" && find . -type f ! -name SNAPSHOT.sha256 ! -name COMPLETE -print0 | sort -z | xargs -0 -r sha256sum >SNAPSHOT.sha256)
+touch "$d/COMPLETE"
+echo "没有、已跳过：$(tr '\n' ' ' <"$d/MISSING")"; sha256sum /opt/pandora/bin/pandora; echo "SNAP=$d"
+REMOTE
 ```
 
-先在临时库里用同一份发布包演练一遍（`rehearse.sh`，见 prod-ops skill），确认 `migrate down --to OLD_TOP` 走得通、各迁移多久。`install.sh` 会删掉备份目录顶层以前留下的明文 `pre-upgrade-*.dump`（旧装法的升级前转储），要留着就先挪走；升级前只读看一眼它们还在不在（`ls /var/backups/pandora/pre-upgrade-*.dump`），写进升级前检查。
-
-**升级之后（只读）**：核「流量上报留档」。升级前这张表留 31 天的库，升级后应是 31（第 22 章「数据保留」）；不是 31 的话，worker 第一次清理（03:44 UTC）就会删掉 7～31 天前的上报。到 03:30 UTC 还不是 31，立即报告用户。
+**【写】升级**：`deploy.sh install` 先跑 `pandora-backup.service`（每日的核心备份），`install.sh` 停服后再写一份整库的到备份目录的 `pre-upgrade/`。80/443 归别的反向代理的机器带 `PANDORA_SKIP_NGINX=1`。
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <新版本>
+```
+
+**装完马上（只读）**：巡检，并核「流量上报留档」。升级前这张表留 31 天的库，升级后应是 31（第 22 章「数据保留」）；不是 31 的话，worker 第一次清理（每天 03:44 UTC）就会删掉 7～31 天前的上报。不是 31 **立即报告用户**；到 03:40 UTC 还没解决，停掉 `pandora-worker`（下一块；这一步在升级前的同意里一并问好）再报告：worker 停着时后台的定时与队列任务都不跑，`pandora-serve` 照常，改好设置后再起 worker。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
 ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
   -c \"SELECT value FROM settings WHERE key = 'retention.traffic_reports_days'\""   # 应为 31
 ```
 
-**先判断走哪种**：服务停着，看库里迁移最高号。
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'systemctl stop pandora-worker'   # 【写】只在 03:40 UTC 还不是 31 时
+```
+
+**要回滚：先判断走哪种**。【写】停服务，再只读看库里迁移最高号：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 ssh prod 'systemctl stop pandora-serve pandora-worker'
 ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
   -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'"
 ```
 
-- 等于 OLD_TOP（`install.sh` 在迁移前就停了，或迁移一个都没成）：**只换程序**，跳到 (a)。
-- 大于 OLD_TOP：**先退迁移 (b)，再换程序 (a)**。不能直接换回旧程序：旧程序遇到不认识的更高号不报错，会跑在新表结构上（上面「为什么要先退迁移」）。
-- 数据本身坏了（迁移把数据改错、退迁移也救不回）：**整库恢复 (c)**。
+- 等于 OLD_TOP（`install.sh` 在迁移前就停了，或迁移一个都没成）：**只换程序**，(a) → (d)。
+- 大于 OLD_TOP：**先退迁移**，(b) → (a) → (d)。不能直接换回旧程序：旧程序遇到不认识的更高号不报错，会跑在新表结构上（上面「为什么要先退迁移」）。
+- 数据本身坏了（迁移把数据改错、退迁移也救不回）：**整库恢复**，(c) → (a) → (d)。
 
-**(b) 退迁移**（换程序之前，用现在装着的新程序；退掉的迁移加的列和表里的数据会丢）：
+顺序不能换：(b)、(c) 要用还装着的新程序与新部署脚本；(a) 换回快照里的旧文件；(d) 用换回来的旧 `bootstrap.sh` 收权限、起服务。全程**不跑** `restore-postgres.sh` 收尾 NOTE 里的 `migrate up`：库已经是 OLD_TOP，那时装着新程序的话它会把库又升上去。
+
+**(b) 【写】退迁移**（用现在装着的新程序；退掉的迁移加的列和表里的数据会丢）：
 
 ```bash
-ssh prod 'bash -s' <<'EOF'
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
 set -euo pipefail
 OLD_TOP=<升级前记下的号>
-systemctl stop pandora-serve pandora-worker
-(
+mig() (
   while IFS= read -r l || [ -n "$l" ]; do if [[ "$l" =~ ^[A-Z][A-Z0-9_]*= ]]; then export "${l%%=*}=${l#*=}"; fi; done </etc/pandora/secrets.env
   PANDORA_DATABASE_MIGRATION_URL="$(awk -F= '$1 == "PANDORA_DATABASE_MIGRATION_URL" { sub(/^[^=]*=/, ""); print }' /etc/pandora/deploy.env)"
   export PANDORA_DATABASE_MIGRATION_URL PGOPTIONS='-c lock_timeout=10s'
-  cd /
-  runuser -u pandora -- /opt/pandora/bin/pandora --config /etc/pandora/config.yaml migrate verify
-  runuser -u pandora -- /opt/pandora/bin/pandora --config /etc/pandora/config.yaml migrate down --to "$OLD_TOP"
+  cd / && runuser -u pandora -- /opt/pandora/bin/pandora --config /etc/pandora/config.yaml "$@"
 )
+systemctl stop pandora-serve pandora-worker
+mig migrate verify
+mig migrate down --to "$OLD_TOP"
 /opt/pandora/deploy/psql.sh -X -qtA -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'   # 应等于 OLD_TOP
-EOF
+REMOTE
 ```
 
-退不下去时程序还没换、新程序还能用：`systemctl start pandora-serve pandora-worker` 先把服务起回来，再看原因。被迁移 00202 拒绝的按第 22 章「迁移 00202 退不回去」处理（「还没停服」那一种，等到报错里的时间或补空留档后重退）。**不要为这个恢复升级前的备份**：会丢掉升级之后的订单与扣量。
-
-**(a) 换回旧程序**（库里最高号已是 OLD_TOP）：
+**退不下去时**（上面中途报错）：服务保持停着，**不要直接起服务**，库可能停在新旧之间，新旧程序都不对。先只读看库里实际停在哪个号，再用还装着的新程序把迁移升回新版的最高号、收权限、起服务，回到「升级完成」的状态再查原因：
 
 ```bash
-ssh prod 'bash -s' <<'EOF'
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
+set -euo pipefail
+mig() (
+  while IFS= read -r l || [ -n "$l" ]; do if [[ "$l" =~ ^[A-Z][A-Z0-9_]*= ]]; then export "${l%%=*}=${l#*=}"; fi; done </etc/pandora/secrets.env
+  PANDORA_DATABASE_MIGRATION_URL="$(awk -F= '$1 == "PANDORA_DATABASE_MIGRATION_URL" { sub(/^[^=]*=/, ""); print }' /etc/pandora/deploy.env)"
+  export PANDORA_DATABASE_MIGRATION_URL PGOPTIONS='-c lock_timeout=10s'
+  cd / && runuser -u pandora -- /opt/pandora/bin/pandora --config /etc/pandora/config.yaml "$@"
+)
+echo "库里迁移停在 $(/opt/pandora/deploy/psql.sh -X -qtA -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied')"
+mig migrate verify
+mig migrate up
+PANDORA_ETC_DIR=/etc/pandora bash /opt/pandora/deploy/bootstrap.sh grants
+systemctl start pandora-serve pandora-worker
+sleep 5; systemctl is-active pandora-serve pandora-worker
+REMOTE
+```
+
+被迁移 00202 拒绝的按第 22 章「迁移 00202 退不回去」处理（「还没停服」那一种，等到报错里的时间或补空留档后重退）。**不要为这个恢复升级前的备份**：会丢掉升级之后的订单与扣量。
+
+**(a) 【写】换回快照里的旧文件**（库里最高号已是 OLD_TOP）。先核快照完整（`COMPLETE` 在、每个文件与 `SNAPSHOT.sha256` 对得上）和库的版本，不对什么都不动；再把要换上的东西全部先拷到目标旁边；第一处改动之前把安装记录作废成「安装中」（中途停在哪，下一次 `deploy.sh upgrade` / `rollback` 都会拒绝、要走 install）；最后逐样换。换下来的新文件与这次 install 新装、快照里没有（`MISSING`）的东西挪进快照的 `after-install/`，不删，这一步出错还能换回来。服务在 (d) 才起。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
 set -euo pipefail
 d=<快照目录 SNAP>
+OLD_TOP=<升级前记下的号>
+[ -f "$d/COMPLETE" ] && (cd "$d" && sha256sum --quiet --strict -c SNAPSHOT.sha256) || { echo "快照不完整或被改过：什么都没动" >&2; exit 1; }
+top="$(PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
+  -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied')"
+[ "$top" = "$OLD_TOP" ] || { echo "库里迁移是 $top，不是 $OLD_TOP：先 (b) 或 (c)，什么都没动" >&2; exit 1; }
 systemctl stop pandora-serve pandora-worker
-install -m 0755 "$d/bin/pandora" /opt/pandora/bin/pandora
-for x in deploy pdnd-dist geoip; do rm -rf "/opt/pandora/$x.rollback-tmp"; cp -a "$d/$x" "/opt/pandora/$x.rollback-tmp"; rm -rf "/opt/pandora/$x"; mv "/opt/pandora/$x.rollback-tmp" "/opt/pandora/$x"; done
-install -m 0644 "$d/release.env" /opt/pandora/release.env
-cp -a "$d"/units/* /etc/systemd/system/
-# 这次 install 新装、快照里没有的单元：停掉、删掉
+for x in bin deploy pdnd-dist geoip release.env; do
+  rm -rf "/opt/pandora/$x.rollback-new"
+  [ ! -e "$d/$x" ] || cp -a "$d/$x" "/opt/pandora/$x.rollback-new"
+done
+printf 'incomplete\n' >/opt/pandora/install.sha256.tmp && chmod 0644 /opt/pandora/install.sha256.tmp && mv -f /opt/pandora/install.sha256.tmp /opt/pandora/install.sha256
+install -d -m 0700 "$d/after-install"
+for x in bin deploy pdnd-dist geoip release.env; do
+  if [ -e "/opt/pandora/$x.rollback-new" ]; then
+    [ ! -e "/opt/pandora/$x" ] || mv "/opt/pandora/$x" "$d/after-install/$x"
+    mv "/opt/pandora/$x.rollback-new" "/opt/pandora/$x"
+  elif grep -qx "/opt/pandora/$x" "$d/MISSING" && [ -e "/opt/pandora/$x" ]; then
+    mv "/opt/pandora/$x" "$d/after-install/$x"
+  fi
+done
+for f in "$d"/units/*; do [ ! -e "$f" ] || cp -a "$f" /etc/systemd/system/; done
 for f in /etc/systemd/system/pandora-*.service /etc/systemd/system/pandora-*.timer; do
-  [ -e "$d/units/${f##*/}" ] || { systemctl disable --now "${f##*/}" || true; rm -f -- "$f"; }
+  [ -e "$f" ] && [ ! -e "$d/units/${f##*/}" ] || continue
+  systemctl disable --now "${f##*/}" || true
+  mv "$f" "$d/after-install/"
 done
 systemctl daemon-reload
-# 安装记录写成「安装中」：下一次升级仍走 install，deploy.sh upgrade / rollback 会拒绝
-printf 'incomplete\n' >/opt/pandora/install.sha256.tmp && chmod 0644 /opt/pandora/install.sha256.tmp && mv -f /opt/pandora/install.sha256.tmp /opt/pandora/install.sha256
-systemctl start pandora-serve pandora-worker
-sleep 5; systemctl is-active pandora-serve pandora-worker; sha256sum /opt/pandora/bin/pandora   # 应与升级前记下的一致
-EOF
-bash .agents/skills/prod-ops/check.sh
+sha256sum /opt/pandora/bin/pandora   # 应与升级前记下的一致
+REMOTE
 ```
 
 `install.sh` 改过的 PostgreSQL 调参（`conf.d/pandora.conf` 与 `postgresql@18-main` 的 drop-in）、Redis 配置块、`/etc/pandora` 里的配置、logrotate 一般不用退，旧程序照样能用；确认是它们出的问题（比如连接数不够、Redis 认证对不上）才从快照的 `etc/` 拷回，`systemctl daemon-reload` 后重启 `postgresql@18-main` 或 `redis-server`（PG 重启会断开面板所有连接，先停面板两个服务）。
 
-**(c) 最坏情况：整库恢复升级前的加密备份**（会丢掉备份之后的全部订单、支付、扣量与节点重新接入；**【写】先问用户**）。用 `install.sh` 写在 `/var/backups/pandora/pre-upgrade/` 的那份（最贴近升级的时刻；封条由新程序写），没有就用 `deploy.sh install` 先跑的那份每日备份。在**换回旧程序之前**跑，新程序与新部署脚本还在：
+**(c) 【写】最坏情况：整库恢复升级前的加密备份**（会丢掉备份之后的全部订单、支付、扣量与节点重新接入；**先问用户**）。在 (a) **之前**跑，新程序与新部署脚本还在（封条由新程序写，要新的 `restore-postgres.sh` 认）。用 `install.sh` 写在 `/var/backups/pandora/pre-upgrade/` 的那份：整库，最贴近升级的时刻。没有它才退而用 `deploy.sh install` 先跑的那份每日备份，那是**核心备份**：节点与客户端上报的遥测明细（访问留证、流量上报留档等，`dbbackup` 的 `TelemetryTables`）只有表结构，恢复后从空开始，升级前留着的 7～31 天上报一并没了；计费、余额、订阅与每订阅每天用量在核心里，不受影响。用它之前把这个后果告诉用户，等同意。
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 ssh prod 'ls -t /var/backups/pandora/pre-upgrade/*.dump.age | head -n 1'   # 记作 ARCHIVE
 ssh prod 'systemctl stop pandora-serve pandora-worker; env PANDORA_RESTORE_CONFIRM=RESTORE:pandora \
   PANDORA_RESTORE_EXISTING_CONFIRM=OVERWRITE_EXISTING:pandora \
@@ -1894,9 +1964,27 @@ ssh prod 'systemctl stop pandora-serve pandora-worker; env PANDORA_RESTORE_CONFI
   /opt/pandora/deploy/restore-postgres.sh --archive <ARCHIVE> --target-db pandora'
 ```
 
-恢复完按脚本最后的 NOTE 重新配置数据库角色（第 9 章），确认库里最高号是 OLD_TOP，然后照 (a) 换回旧程序、起服务。Redis 里的会话指着新数据，用户要重新登录；升级后重新接入过的节点身份随恢复退回去了，连不上的照「安装令牌」重新接入。恢复要多久看演练报告里「恢复」那一行。
+恢复完照「先判断走哪种」那一块的只读查询确认库里最高号是 OLD_TOP，**不跑** NOTE 里的 `migrate up`，接着 (a)、(d)（(d) 里 `roles` 那一行要跑）。Redis 里的会话指着新数据，用户要重新登录；升级后重新接入过的节点身份随恢复退回去了，连不上的照「安装令牌」重新接入。恢复要多久看演练报告里「恢复」那一行。
 
-**回滚之后**：照 prod-ops「发布后盯 30 分钟」盯着；记运维记录；快照目录和 `pre-upgrade/` 里的备份留到下一次升级成功之后再删。
+**(d) 【写】用换回来的旧部署脚本收权限、起服务**。走过 (c) 的先跑 `roles`（库级设置与运行角色的口令不在归档里），只走 (b) 或只换程序的删掉那一行：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
+set -euo pipefail
+PANDORA_ETC_DIR=/etc/pandora bash /opt/pandora/deploy/bootstrap.sh roles
+PANDORA_ETC_DIR=/etc/pandora bash /opt/pandora/deploy/bootstrap.sh grants
+systemctl start pandora-serve pandora-worker
+sleep 5; systemctl is-active pandora-serve pandora-worker
+REMOTE
+```
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
+```
+
+**回滚之后**：照 prod-ops「发布后盯 30 分钟」盯着；记运维记录；快照目录（连同 `after-install/`）和 `pre-upgrade/` 里的备份留到下一次升级成功之后再删。
 
 
 ### 版本相关：升级后关窗时链接已被吊销、还在用独立节点的订阅（C3，PR #87）
@@ -2068,6 +2156,7 @@ goose 在库里（`goose_db_version`）只记执行过哪些**版本号**，不�
 确认后加变量重跑，值必须等于输出里的 V（库里已执行的最高版本；不等于照样拒绝）：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 # 面板机上直接装
 sudo PANDORA_MIGRATIONS_VERIFIED=<V> bash <发布目录>/deploy/install.sh
 # agent 经 prod-ops（deploy.sh 把它原样交给 upgrade.sh，upgrade.sh 交给 pandora migrate 与 install.sh）

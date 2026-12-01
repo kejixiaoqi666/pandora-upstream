@@ -103,3 +103,9 @@
 - **出事**：PR #115 修了 `pdnd/node` 的 `freeTCPPort` 并行发重复端口（`2fe99d76`），两小时后 PR #125 在 `pdnd/kernel` 的 `reserveTCPAndUDPPort` 又因同一原因偶发红（`ffc6ce85`）。
 - **修复**：`2fe99d76`、`ffc6ce85`。
 - **Seen 1×**：2026-12-01
+
+### 改带 heredoc 的说明只用文件编辑工具，不用 shell 的 heredoc 包着说明文本跑
+
+- **出事**：PR #134 返工时用 shell 的 heredoc（`python3 - <<'EOF'`）包着 RUNBOOK 第 21 章的新文本去改文件，文本里远端脚本的 `EOF` 行提前截断了外层 heredoc，后面几行说明里的命令在 orb 里照跑了，其中经 SSH 到面板机的 `systemctl stop pandora-serve pandora-worker` 停了线上两个服务约 50 秒（随即起回，readyz、心跳、迁移版本都正常）。
+- **修复**：PR #134：文档里连生产的代码块第一行是防误执行头 `exit 1  # 示例，勿执行：…`，块里至多一个 heredoc 且收在块尾，行内代码里不写连生产的命令，由 `.github/scripts/docs-check.sh` 第 5 项守着（`docs-check_test.sh` 用例 12）；RUNBOOK 里的远端脚本改用 `REMOTE` 作结束符；prod-ops skill 红线写明。查不了的一半（改文件时用什么工具）留在这里。
+- **Seen 1×**：2026-12-01

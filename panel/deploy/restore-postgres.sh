@@ -342,5 +342,6 @@ commit_production_guard
 
 echo "restore complete: $archive -> database $target_db"
 # 库级的东西不在归档里（不带 --create 的导出）：运行角色在这个库上的设置（search_path 等）与收回 PUBLIC 的 TEMPORARY，
-# 新建的库上都没有；新建的运行角色还没有登录口令。由安装器的角色配置补上；备份比当前二进制旧时还要先迁移
-echo "restore-postgres: NOTE before starting the services: re-apply the database roles (deploy/bootstrap.sh), then run /opt/pandora/bin/pandora migrate up" >&2
+# 新建的库上都没有；新建的运行角色还没有登录口令。由要跑在这个库上的那一版的角色配置补上（roles 再 grants）；那一版比备份新时
+# 再用它迁移。回滚到写这份备份的旧版时（RUNBOOK 第 21 章）不能用新程序 migrate up：会把刚恢复的旧库又升上去
+echo "restore-postgres: NOTE before starting the services: re-apply the database roles with the deploy/bootstrap.sh of the program that will run on this database (roles, then grants); only if that program is newer than the archive, run its /opt/pandora/bin/pandora migrate up. Rolling back to an older program (RUNBOOK chapter 21): do not migrate up with the newer binary" >&2

@@ -12,6 +12,8 @@
 #   3 命令：`make <目标>` 要在某个已跟踪的 Makefile 里有这个目标；`npm run <脚本>` 要在某个已跟踪的
 #     package.json 的 scripts 里。
 #   4 「<名> skill」要是 .agents/skills/ 下的目录，或下面 GLOBAL_SKILLS 里登记的全局 skill。
+#   5 已跟踪的全部 .md：连生产的代码块（ssh prod、bash …/prod-ops/<脚本>.sh）第一行是防误执行头
+#     「exit 1  # 示例，勿执行：…」，块里至多一个 heredoc 且它结束在块的最后一行；行内代码里不写 `ssh prod '…'`。
 # 确实要写一个仓库里没有的路径（讲已删的东西、上游仓库里的文件），加进下面 ALLOW 并写明原因。
 # 已知查不到的（要靠评审）：反引号和代码块以外的路径与 Markdown 链接；不以顶层目录开头、又不带扩展名的
 # 相对目录（service/）；按结尾匹配偏宽，别处另有同样结尾的文件时，挪走被引用的那个不报（service/service.go），
@@ -266,6 +268,53 @@ for f in docs:
                     continue
                 if name not in skills and name not in GLOBAL_SKILLS:
                     report(f, n, f"没有叫 {name} 的 skill（仓库 .agents/skills/ 或登记的全局 skill）")
+
+
+# 5 连生产的示例命令（用户 12-01 定）：已跟踪的全部 .md 里，写着 ssh prod 或 bash …/prod-ops/<脚本>.sh 的代码块，
+#   第一行必须是防误执行头 GUARD（整块被当成脚本跑时在第一行就退出）；块里有 heredoc 的，只能有一个，且它的结束行
+#   是块的最后一行（12-01 事故：外层 heredoc 被说明里的 EOF 提前截断，后面的命令在 orb 里照跑了；头只拦得住下一个块的
+#   开头，拦不住同一块里剩下的行）。行内代码里不写连生产的命令（`ssh prod '…'`），要写就放进带头的代码块
+GUARD = "exit 1  # 示例，勿执行"
+PROD = re.compile(r"\bssh\s+prod\b|\bbash\s+\S*\.agents/skills/prod-ops/[\w-]+\.sh\b")
+INLINE_PROD = re.compile(r"`[^`\n]*\bssh\s+prod\s+['\"][^`\n]*`")
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+
+
+def check_prod_block(f, start, body):
+    if not any(PROD.search(x) for x in body):
+        return
+    if not body or not body[0].startswith(GUARD):
+        report(f, start + 1, f"连生产的代码块第一行要是防误执行头「{GUARD}：…」")
+    heredocs = [(i, m.group(2)) for i, x in enumerate(body) for m in HEREDOC.finditer(x)]
+    if len(heredocs) > 1:
+        report(f, start + 1 + heredocs[1][0], "连生产的代码块里只放一个 heredoc：拆成几个块，各带防误执行头")
+    elif heredocs:
+        i, tag = heredocs[0]
+        end = next((j for j in range(i + 1, len(body)) if body[j].strip() == tag), None)
+        last = max(j for j, x in enumerate(body) if x.strip())
+        if end != last:
+            report(f, start + 1 + i, f"heredoc 的结束行 {tag} 要是这个代码块的最后一行：后面的命令挪进下一个带防误执行头的块")
+
+
+md = sorted(t for t in tracked if t.endswith(".md") and "/node_modules/" not in "/" + t and os.path.isfile(t))
+for f in md:
+    with open(f, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().split("\n")
+    body, start = None, 0
+    for n, line in enumerate(lines, 1):
+        if line.lstrip().startswith("```"):
+            if body is None:
+                body, start = [], n
+            else:
+                check_prod_block(f, start, body)
+                body = None
+            continue
+        if body is not None:
+            body.append(line)
+        elif INLINE_PROD.search(line):
+            report(f, n, f"连生产的命令写在了行内代码里：放进第一行是防误执行头「{GUARD}：…」的代码块")
+    if body is not None:
+        check_prod_block(f, start, body)
 
 if problems:
     print("说明里写到的东西在仓库里找不到：改说明，或把东西放回去。", file=sys.stderr)
