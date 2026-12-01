@@ -196,6 +196,23 @@ func TestPurgeRetentionFloorPG(t *testing.T) {
 		t.Fatalf("10 天前正常的上报应删掉，剩 %d", left)
 	}
 
+	// 去重键的闸是 3 天（00202）：调用方传 now() 也只删 3 天以前的；71 小时的留下，4、5 天的删
+	for _, k := range []struct{ id, age string }{{"k-2d", "2 days"}, {"k-71h", "71 hours"}, {"k-4d", "4 days"}, {"k-5d", "5 days"}} {
+		e.mustExec(t, ctx, `INSERT INTO node_traffic_report_keys (server_id, report_id, received_at, content_sha256)
+			VALUES (?, ?, now() - interval '`+k.age+`', decode(?, 'hex'))`, f.server, k.id, zeroHash)
+	}
+	if err := e.row(ctx, `SELECT purge_node_traffic_report_keys(now(), 10000)`).Scan(&n); err != nil {
+		t.Fatalf("purge_node_traffic_report_keys: %v", err)
+	}
+	var left string
+	if err := e.row(ctx, `SELECT coalesce(string_agg(report_id, ',' ORDER BY report_id), '') FROM node_traffic_report_keys
+		WHERE server_id = ?`, f.server).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != "k-2d,k-71h" {
+		t.Fatalf("去重键应只剩 3 天内的 k-2d、k-71h，剩 %q", left)
+	}
+
 	badCtx := ctx
 	if err := e.row(badCtx, `SELECT purge_node_traffic_reports(now(), 0)`).Scan(&n); err == nil {
 		t.Fatal("purge_node_traffic_reports 每批 0 行应报错")
