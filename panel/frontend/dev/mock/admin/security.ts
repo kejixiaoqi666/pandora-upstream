@@ -1348,6 +1348,8 @@ const switches: Switch[] = [
   { code: 'security.access_evidence', enabled: false, reason: '缺省关闭：要留证时在后台打开' },
   { code: 'security.device_probe', enabled: false, reason: '缺省关闭：要收设备特征时在后台打开' },
   { code: 'security.ip_intel_fetch', enabled: false, reason: '缺省关闭：要下载外部 IP 情报时在后台打开' },
+  // 00204：种成开启（有规则用到域名分类时才下载）
+  { code: 'node.geosite_fetch', enabled: true, reason: null },
 ]
 /** admin.writes 缺行视为开启（R58）；外壳 mock-api.ts 的只读门按它把非豁免写请求回 503 */
 export const adminWritesEnabled = () => switches.find((s) => s.code === 'admin.writes')?.enabled ?? true

@@ -820,6 +820,12 @@ export const SWITCH_META: Readonly<Record<string, SwitchMeta>> = {
     note: '新装时这一项是暂停的，要下载再关掉。',
     whenMissing: true,
   },
+  'node.geosite_fetch': {
+    title: '暂停下载域名分类数据',
+    desc: '面板不再去 GitHub 下载 v2fly 域名表（路由条件「域名分类」用它）；已经下载的照常用。',
+    note: '缺省开着下载，但只在有启用的路由规则用到「域名分类」时才下载，有数据后每 6 小时比一次有没有新版。还没下载过时，只有用了域名分类的节点暂缓下发新配置（照旧跑现有配置），同一台服务器上别的节点照常下发；节点列表里显示「暂缓下发」和卡在哪。',
+    whenMissing: true,
+  },
   // 三个售卖入口的发布开关（迁移 00181）：升级时库里已经在用的种成不暂停，新装和没用过的种成暂停
   'release.billing.node_shop': { title: '暂停用户端购买独立节点', desc: '开着时，用户端的独立节点商品列表为空，报价与下单一律拒绝；已买下的节点授权照常可用，到期前不能续费。', note: '新装缺省开着。要卖独立节点时关掉；后台的节点商品照常可以建和改。', whenMissing: true },
   'release.billing.traffic_boost': { title: '暂停用户端购买流量加油包', desc: '开着时，用户端拿不到加油包报价，也不能下单；已买的加油包流量照常可用。', note: '新装缺省开着。要卖加油包时关掉；套餐里的加油包档位照常可以配。', whenMissing: true },

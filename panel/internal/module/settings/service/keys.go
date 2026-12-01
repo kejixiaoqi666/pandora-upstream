@@ -134,6 +134,9 @@ const (
 	SwitchSecurityDeviceProbe = "security.device_probe"
 	// SwitchSecurityIPIntelFetch 是外部 IP 情报下载（ASN 表、Tor 出口、云厂商地址段）：关闭时定时任务不出网，已有的数据照用。
 	SwitchSecurityIPIntelFetch = "security.ip_intel_fetch"
+	// SwitchNodeGeoSiteFetch 是分流「域名分类」条件要的 v2fly 域名表下载：关闭时定时任务不出网，已下载的照用（迁移种为开启）。
+	// 开着也只在有启用的规则用到域名分类时才下载（node 的 RefreshGeoSite）。
+	SwitchNodeGeoSiteFetch = "node.geosite_fetch"
 )
 
 // SeedSwitches 是迁移种下的全部开关（00002 种、00064 删去三个核心项后剩下的，加上之后各迁移补种的），按 code 升序；TestSeedSwitchesMatchMigration 对照。
@@ -142,6 +145,7 @@ var SeedSwitches = []string{
 	SwitchAuthRegistration,
 	SwitchBillingCheckout,
 	SwitchGiftCardRedeem,
+	SwitchNodeGeoSiteFetch,
 	SwitchNotifyDefenseTelegram,
 	SwitchNotifyEmail,
 	SwitchReleaseNodeShop,

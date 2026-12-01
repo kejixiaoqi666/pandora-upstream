@@ -50,7 +50,7 @@ const UsersDeltaMax = 5000
 
 // panelFeatures 是面板支持的可选能力。
 var panelFeatures = []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureDefenseV1, FeatureHy2Hop,
-	FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit}
+	FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit, FeatureRuleSets}
 
 // 会话结束的原因（传输层译成 gRPC 状态码）。
 var (
@@ -153,6 +153,12 @@ type Sessions struct {
 
 	// align 是建流对齐合批的排队状态（session_align.go）
 	align alignQueue
+
+	// docsMu 只护 lastDocs（叶子锁，持 Session.mu 时也可以拿）。lastDocs 是服务器 id → 节点 id → 节点（将）有的整份文档（最近一次配置计算排进下发或核对一致的），
+	// 换流不丢：暂缓的节点在节点端摘要对得上时照它保留上一份完整文档，别的节点照新的全量增删改（session_roster.go 的 heldDocsLocked）。
+	// Tombstone（删除、退役、整台吊销）时清掉；全部机器断线超过 lastDocsOfflineTTL 的在下一次有服务器断线时清掉。
+	docsMu   sync.Mutex
+	lastDocs map[uuid.UUID]serverDocs
 
 	// 纪元轮次的待办（session_epoch.go）
 	dirtyMu                 sync.Mutex
@@ -365,16 +371,20 @@ func (m *Sessions) OpenInstanceVerified(ctx context.Context, serverID, instanceI
 // unregister 把 s 移出登记（只移除自己，不动取代者）。
 func (m *Sessions) unregister(s *Session) {
 	m.mu.Lock()
-	hopChanged := false
+	hopChanged, offline := false, false
 	if inst := m.byServer[s.serverID]; inst[s.instanceID] == s {
 		hopBefore := sessionsGatedFeatures(inst)
 		delete(inst, s.instanceID)
 		hopChanged = hopBefore != sessionsGatedFeatures(inst)
 		if len(inst) == 0 {
 			delete(m.byServer, s.serverID)
+			offline = true
 		}
 	}
 	m.mu.Unlock()
+	if offline {
+		m.docsOffline(s.serverID)
+	}
 	if hopChanged {
 		m.markDirty(false, true)
 	}
@@ -382,6 +392,8 @@ func (m *Sessions) unregister(s *Session) {
 
 // Tombstone 给这台服务器全部机器的在途流发 Command.tombstone 再关闭；没有在途流时什么也不做。
 func (m *Sessions) Tombstone(serverID uuid.UUID, reason string) {
+	// 删除、退役、整台吊销：没有在途流也丢掉文档缓存（不再重连）
+	m.forgetDocs(serverID)
 	for _, s := range m.sessionsOf(serverID) {
 		s.terminate(Outbound{Kind: OutTombstone, Reason: reason}, ErrSessionTombstoned)
 	}

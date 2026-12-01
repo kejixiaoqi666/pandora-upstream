@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { Button, Empty, IconClose, Input, QueryView, Select, useToast } from '../../../ui'
-import { MATCH_KINDS, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './logic'
+import { MATCH_KINDS, MATCH_PLACEHOLDERS, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './logic'
 import { EffectivePreview, NodeGroupMembership } from './NodeRouteGroups'
 import css from './nodes.module.css'
 import { useEffectiveRouting, useFailure, useGlobalRouting, useInvalidateNodes, useNodeRouting } from './queries'
@@ -195,7 +195,7 @@ export function RuleRows({
           ) : (
             <>
               <Select aria-label="匹配类型" size="sm" fieldClassName={css.rKind} value={r.kind} disabled={disabled} onChange={(e) => update(i, { kind: e.target.value as MatchKind, value: e.target.value === 'fallback' ? '' : r.value })} options={MATCH_KINDS.map(([value, label]) => ({ value, label }))} />
-              <Input aria-label="匹配值" size="sm" mono fieldClassName={css.rValue} value={r.value} disabled={disabled || r.kind === 'fallback'} placeholder={r.kind === 'fallback' ? '全部流量' : '多个用逗号分隔'} onChange={(e) => update(i, { value: e.target.value })} />
+              <Input aria-label="匹配值" size="sm" mono fieldClassName={css.rValue} value={r.value} disabled={disabled || r.kind === 'fallback'} placeholder={r.kind === 'fallback' ? '全部流量' : (MATCH_PLACEHOLDERS[r.kind] ?? '多个用逗号分隔')} onChange={(e) => update(i, { value: e.target.value })} />
             </>
           )}
           <Select aria-label="出站" size="sm" fieldClassName={css.rOut} placeholder="选择出站" value={r.outbound} disabled={disabled} onChange={(e) => update(i, { outbound: e.target.value })} options={outbounds.map(([value, label]) => ({ value, label }))} />

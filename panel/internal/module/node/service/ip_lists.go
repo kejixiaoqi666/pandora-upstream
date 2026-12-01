@@ -395,7 +395,8 @@ func fetchConditional(ctx context.Context, c *http.Client, url string, prev repo
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return ipIntelFetched{}, err
+		// 跳转后的地址可能带签名查询串（GitHub 附件的 ?sig=…），错误要进 last_error 与日志：只留 scheme://host
+		return ipIntelFetched{}, plog.StripURL(err)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {

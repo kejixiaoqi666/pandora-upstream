@@ -59,8 +59,11 @@ export function runtimeReasonText(reason: string | null | undefined, holder?: st
 
 /**
  * 列表与详情显示的运行状态。没有心跳、已停用、已退役的节点不显示（null）：那些由在线状态说明。
- * 优先级：证书等待 / 过期 → 生效失败（回执失败或节点报端口被占、没起来、新配置装不上）→ 降级（用缓存服务）→ 待生效 → 运行中
+ * 优先级：证书等待 / 过期 → 生效失败（回执失败或节点报端口被占、没起来、新配置装不上）→ 降级（用缓存服务）→ 暂缓下发 → 待生效 → 运行中
  */
+/** 面板暂缓下发的标签；诊断据它不给「看服务器」（卡在面板这边的数据，服务器上没有可改的） */
+export const HELD_LABEL = '暂缓下发'
+
 export function runState(n: RuntimeFields): RunState | null {
   if (n.serving_status === 'retired' || !n.last_heartbeat_at) return null
   const reason = runtimeReasonText(n.runtime_reason, n.runtime_reason_node)
@@ -80,6 +83,10 @@ export function runState(n: RuntimeFields): RunState | null {
   if (n.effective_state === 'failed' || n.runtime_status === 'degraded') {
     const why = reason || n.last_apply_failure?.detail || '原因未知'
     return { label: `生效失败：${why}`, tone: 'danger', detail: why }
+  }
+  if (n.effective_state === 'pending' && n.last_apply_failure?.phase === 'held') {
+    // 面板暂缓下发（分流规则集要的数据还没备好）：只有这个节点等，照旧跑现有配置；详情是卡在哪
+    return { label: HELD_LABEL, tone: 'warn', detail: `${n.last_apply_failure.detail}。这期间照旧跑现有配置，数据备好后自动下发` }
   }
   if (n.effective_state === 'pending') return { label: '待生效', tone: 'info', detail: '新配置已下发，节点还没回执生效' }
   if (n.stale) return null

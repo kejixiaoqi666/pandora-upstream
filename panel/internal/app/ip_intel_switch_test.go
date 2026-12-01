@@ -11,7 +11,12 @@ import (
 
 type fakeIPIntelNode struct {
 	nodetask.Service
-	intel, lists, grey int
+	intel, lists, grey, geosite int
+}
+
+func (f *fakeIPIntelNode) RefreshGeoSite(context.Context) (bool, error) {
+	f.geosite++
+	return true, nil
 }
 
 func (f *fakeIPIntelNode) RefreshIPIntel(context.Context) (bool, error)  { f.intel++; return true, nil }
@@ -67,6 +72,31 @@ func TestIPIntelFetchOnlyWhenSwitchIsOn(t *testing.T) {
 		}
 		if len(sw.asked) != 2 {
 			t.Errorf("%s：两个任务各读一次开关，实际 %d 次", c.name, len(sw.asked))
+		}
+	}
+}
+
+// 域名分类数据的下载归开关 node.geosite_fetch：关着或读不到开关时不往下调（不出网），开着才交给 node；不读 IP 情报的开关。
+func TestGeoSiteFetchFollowsItsSwitch(t *testing.T) {
+	ctx := context.Background()
+	boom := errors.New("boom")
+	for _, c := range []struct {
+		name    string
+		sw      fakeSwitches
+		fetched int
+		wantErr error
+	}{
+		{"关着", fakeSwitches{on: false}, 0, nil},
+		{"读开关出错", fakeSwitches{on: true, err: boom}, 0, boom},
+		{"开着", fakeSwitches{on: true}, 1, nil},
+	} {
+		node, sw := &fakeIPIntelNode{}, c.sw
+		changed, err := ipIntelGate{Service: node, switches: &sw}.RefreshGeoSite(ctx)
+		if node.geosite != c.fetched || changed != (c.fetched == 1) || !errors.Is(err, c.wantErr) {
+			t.Errorf("%s：调了 %d 次、changed=%v、err=%v", c.name, node.geosite, changed, err)
+		}
+		if len(sw.asked) != 1 || sw.asked[0] != settingssvc.SwitchNodeGeoSiteFetch {
+			t.Errorf("%s：读的开关是 %v", c.name, sw.asked)
 		}
 	}
 }

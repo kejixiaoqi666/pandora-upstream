@@ -167,7 +167,13 @@ func TestExternalRealFiles(t *testing.T) {
 }
 
 func TestOpenExternalNoFilesIsErrNoDatabase(t *testing.T) {
-	if _, err := OpenExternal("", t.TempDir()+"/nope.mmdb", nil); err != ErrNoDatabase {
-		t.Fatalf("得到 %v", err)
+	if _, err := OpenExternal(" ", "", nil); err != ErrNoDatabase {
+		t.Fatalf("两份路径都没配应报 ErrNoDatabase，得到 %v", err)
 	}
+	// 配了路径、文件还没放：照样打开（空库），放上后 Reload 接上
+	e, err := OpenExternal("", t.TempDir()+"/nope.mmdb", nil)
+	if err != nil || e.Lookup(netip.MustParseAddr("192.0.2.1")) != (ExtLocation{}) {
+		t.Fatalf("文件不在应得到空库，得到 %v", err)
+	}
+	e.Close()
 }

@@ -66,6 +66,8 @@ func (f *fakeSvc) RefreshIPLists(_ context.Context) (int, error) {
 	return 0, f.listsErr
 }
 
+func (f *fakeSvc) RefreshGeoSite(context.Context) (bool, error) { return false, nil }
+
 func (f *fakeSvc) RefreshGreyLists(_ context.Context) (int, error) {
 	f.greyRefreshes++
 	return 0, f.greyErr
@@ -140,8 +142,8 @@ func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Dur
 func TestPeriodicSchedule(t *testing.T) {
 	ps := New(&fakeSvc{}).Periodic()
 	// 独立节点授权到期（node:grant_expire）2026-11-12 随授权迁到 subscription 的任务；节点防御的五个 2026-11-12 随防御迁到 security 的任务
-	if len(ps) != 8 {
-		t.Fatalf("periodic: got %d want 8", len(ps))
+	if len(ps) != 9 {
+		t.Fatalf("periodic: got %d want 9", len(ps))
 	}
 	e := ps[0]
 	if e.Type != TypeRetention || e.Cronspec != "44 3 * * *" {

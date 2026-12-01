@@ -234,8 +234,11 @@ func buildServices(r *runtime) (*services, error) {
 		switch ext, extErr := geoip.OpenExternal(cfg.GeoIP.CityDB, cfg.GeoIP.ASNDB, r.log); {
 		case extErr == nil:
 			g.UseExternal(ext)
+			if info := ext.Info(); info.CityBuilt.IsZero() || info.ASNBuilt.IsZero() {
+				r.log.Info("外部 IP 兜底库文件不全，放上后几分钟内自动接上", zap.String("city_db", cfg.GeoIP.CityDB), zap.String("asn_db", cfg.GeoIP.ASNDB))
+			}
 		case errors.Is(extErr, geoip.ErrNoDatabase):
-			r.log.Info("没有外部 IP 兜底库文件，海外与 IPv6 归属地只用 ip2region", zap.String("city_db", cfg.GeoIP.CityDB))
+			r.log.Info("没有配置外部 IP 兜底库，海外与 IPv6 归属地只用 ip2region")
 		default:
 			r.log.Warn("打开外部 IP 兜底库失败，只用 ip2region",
 				zap.String("city_db", cfg.GeoIP.CityDB), zap.String("asn_db", cfg.GeoIP.ASNDB), zap.Error(extErr))
@@ -243,6 +246,11 @@ func buildServices(r *runtime) (*services, error) {
 	}
 	identitySvc.UseGeo(geo)
 	nodeSvc.UseGeo(geo)
+	// 分流的「国家/地区」条件按国家从外部城市库导出网段（只算用到的国家、在后台算）；没有城市库时用了这个条件的节点跳过并写原因，
+	// 城市库之后才放上的，外部库接上后自动重算下发
+	if sets := geoip.NewCountrySets(geo.External(), r.log); sets != nil {
+		nodeSvc.UseGeoIPSets(sets)
+	}
 	subSvc.UseGeo(geo)
 	giftcardSvc := giftcardsvc.New(giftcardrepo.New(r.db), txm, auditSvc, idemSvc, catalogSvc, subSvc, ledgerSvc, identitySvc, keys, sealer)
 	// 防御中心：名单、模式、拦截事件与统计；判定在进程内，由订阅拉取等入口直接调 Check

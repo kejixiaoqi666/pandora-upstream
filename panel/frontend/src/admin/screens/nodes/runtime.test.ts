@@ -107,6 +107,18 @@ describe('runState', () => {
   it('shows the four states the design asks for', () => {
     expect(runState(base)).toEqual({ label: '运行中', tone: 'ok', detail: '' })
     expect(runState({ ...base, effective_state: 'pending' })?.label).toBe('待生效')
+    // 面板暂缓下发（phase=held）不是失败：黄色「暂缓下发」，详情给出卡在哪
+    expect(
+      runState({
+        ...base,
+        effective_state: 'pending',
+        last_apply_failure: { phase: 'held', detail: '域名表还没拿到；上次下载失败：数据源返回 HTTP 503', at: '2026-12-01T00:00:00Z' },
+      }),
+    ).toEqual({
+      label: '暂缓下发',
+      tone: 'warn',
+      detail: '域名表还没拿到；上次下载失败：数据源返回 HTTP 503。这期间照旧跑现有配置，数据备好后自动下发',
+    })
     expect(runState({ ...base, runtime_status: 'degraded', runtime_reason: 'serving_cached_config' })?.label).toBe('降级：用缓存服务')
     expect(runState({ ...base, runtime_status: 'degraded', runtime_reason: 'port_in_use:443/tcp:other' })).toEqual({
       label: '生效失败：端口 443/TCP 被本机其他服务占用',

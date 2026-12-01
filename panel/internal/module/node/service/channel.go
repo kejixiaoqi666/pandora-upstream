@@ -45,6 +45,11 @@ type NodeConfigDoc struct {
 	JSON []byte
 	// SHA256 是 JSON 的 SHA-256 小写 hex；节点按它判断是否已应用
 	SHA256 string
+	// RuleSets 是文档 rule_sets 引用到的规则集（按摘要去重、排序），会话只补发节点还没有的（rule_sets.go）
+	RuleSets []RuleSetData
+	// Hold 为真：这个节点的文档暂缓（规则集要的数据还没备好），会话沿用它上一份文档、别的节点照常，节点照旧跑现有配置；
+	// 只出现在 ServerConfigs 的结果里，JSON 为空
+	Hold bool
 }
 
 // TrafficReport 是节点的一份流量上报（这台服务器各节点的增量）。
@@ -112,6 +117,8 @@ type SessionControl interface {
 	TransportFacts(serverID uuid.UUID) map[uuid.UUID]SessionTransportFacts
 	// RenegotiateAccess 让访问留证的协商结果与新开关值对不上的在途会话重连（开关切换提交后调）。
 	RenegotiateAccess(enabled bool)
+	// ConfigChanged 让会话重算全部在线服务器的配置（进程内的数据源变了，如国家网段算好了）。
+	ConfigChanged()
 }
 
 // UseSessions 只在启动装配时调用（不并发安全）。没装配时吊销只改库，在途流要等下一次建流校验才断。

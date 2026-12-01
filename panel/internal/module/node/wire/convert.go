@@ -52,6 +52,9 @@ func HelloFromProto(h *nodev1.Hello) service.Hello {
 		}
 	}
 	out.BuildSerial = h.GetBuildSerial()
+	for _, sha := range h.GetRuleSetSha256() {
+		out.RuleSetSHA256 = append(out.RuleSetSHA256, strings.ToLower(sha))
+	}
 	for _, t := range h.GetConfiguredTransports() {
 		if name := transportName(t); name != "" && !slices.Contains(out.ConfiguredTransports, name) {
 			out.ConfiguredTransports = append(out.ConfiguredTransports, name)
@@ -326,6 +329,17 @@ func UsersFullChunks(r *service.NodeRoster) iter.Seq[*nodev1.SessionResponse] {
 }
 
 // outboundToProto 把全量名单以外的一条逻辑消息转成 proto 消息（全量名单见 UsersFullChunks）。
+// ruleSetsToProto 把规则集排成消息，每份一条。
+func ruleSetsToProto(sets []service.RuleSetData) []*nodev1.SessionResponse {
+	out := make([]*nodev1.SessionResponse, 0, len(sets)+1)
+	for _, rs := range sets {
+		out = append(out, &nodev1.SessionResponse{Body: &nodev1.SessionResponse_RuleSets{RuleSets: &nodev1.RuleSets{
+			Sets: []*nodev1.RuleSet{{Sha256: rs.SHA256, Content: rs.Content}},
+		}}})
+	}
+	return out
+}
+
 func outboundToProto(o service.Outbound) []*nodev1.SessionResponse {
 	switch o.Kind {
 	case service.OutWelcome:
@@ -364,9 +378,13 @@ func outboundToProto(o service.Outbound) []*nodev1.SessionResponse {
 				NodeId: d.NodeID.String(), NodeType: d.NodeType, ConfigJson: d.JSON, ContentSha256: d.SHA256,
 			})
 		}
-		return []*nodev1.SessionResponse{{Body: &nodev1.SessionResponse_Config{Config: &nodev1.ServerConfig{
+		// 引用到的规则集先发（每份一条，单份上限 3 MiB，合在一条里会超单帧上限），节点收到配置时已经有了
+		out := ruleSetsToProto(o.Config.RuleSets)
+		return append(out, &nodev1.SessionResponse{Body: &nodev1.SessionResponse_Config{Config: &nodev1.ServerConfig{
 			ReleaseId: o.Config.ReleaseID, Nodes: nodes,
-		}}}}
+		}}})
+	case service.OutRuleSets:
+		return ruleSetsToProto(o.RuleSets)
 	case service.OutUsersDelta:
 		return []*nodev1.SessionResponse{{Body: &nodev1.SessionResponse_UsersDelta{UsersDelta: &nodev1.UsersDelta{
 			NodeId: o.Roster.NodeID.String(), FromVersion: o.DeltaFrom, ToVersion: o.Roster.Version,

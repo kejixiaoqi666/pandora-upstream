@@ -68,6 +68,8 @@ describe('diagnose', () => {
   it('warns about a cert problem and a degraded run before soft warnings', () => {
     expect(diagnose(healthy, null, cert('warn', '证书 5 天后到期'))?.text).toBe('证书 5 天后到期')
     expect(diagnose(healthy, run('warn', '降级：用缓存服务'), null)?.text).toBe('降级：用缓存服务')
+    // 暂缓下发卡在面板这边的数据：不给「看服务器」
+    expect(diagnose(healthy, run('warn', '暂缓下发'), null)).toMatchObject({ tone: 'warn', text: '暂缓下发', action: null })
     expect(diagnose(healthy, run('info', '待生效'), null)).toMatchObject({ tone: 'info', text: '待生效', action: null })
   })
 

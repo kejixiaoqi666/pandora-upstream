@@ -110,7 +110,7 @@ func (s *Service) SetGroupRouting(ctx context.Context, id uuid.UUID, rowVersion 
 	if rowVersion <= 0 {
 		return RouteGroupWrite{}, errs.Invalid(map[string]string{"row_version": "必须提供正整数版本号"})
 	}
-	tags, err := validateRoutingInput(&in)
+	tags, err := s.validateRouting(ctx, &in)
 	if err != nil {
 		return RouteGroupWrite{}, err
 	}

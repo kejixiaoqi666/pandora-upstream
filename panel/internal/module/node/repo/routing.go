@@ -232,3 +232,16 @@ func (r *Repo) OnlineServedNodeCount(ctx context.Context, since time.Time) (int6
 	).Scan(&n).Error
 	return n, err
 }
+
+// RoutesUseGeoSite 报告有没有启用的规则用到 geosite（域名分类）条件：worker 据此决定要不要下载域名表。
+// 没有按 matcher 键的索引：node_routes 是后台配的规则（千行级），任务每 10 分钟查一次，顺扫可接受。
+// 软删节点的私有规则不算（它们不再下发）。
+func (r *Repo) RoutesUseGeoSite(ctx context.Context) (bool, error) {
+	var used bool
+	err := r.d.Conn(ctx).Raw(`
+		SELECT EXISTS (
+		  SELECT 1 FROM node_routes r
+		   WHERE r.enabled AND r.matcher -> 'geosite' IS NOT NULL
+		     AND (r.node_id IS NULL OR EXISTS (SELECT 1 FROM nodes n WHERE n.id = r.node_id AND n.deleted_at IS NULL)))`).Scan(&used).Error
+	return used, err
+}

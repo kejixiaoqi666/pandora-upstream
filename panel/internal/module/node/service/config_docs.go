@@ -3,7 +3,8 @@ package service
 // 节点配置文档。
 //
 // 文档形状：协议字段经 protocol.KernelConfig 摊平在顶层；必有 server_port、protocol（只进摘要）；
-// shadowsocks 2022 方法有 password（base64 服务端身份密钥）；入口链式组的入口节点有 chain 段（chain_config.go）；有生效路由时才有 outbounds、routes、final。JSON 用 json.Marshal(map) 确定性编码（键排序、无多余空白）。
+// shadowsocks 2022 方法有 password（base64 服务端身份密钥）；入口链式组的入口节点有 chain 段（chain_config.go）；有生效路由时才有 outbounds、routes、final；
+// 路由用了 geoip / geosite 条件时改写成 rule_set 引用并有 rule_sets（名字 → 摘要，rule_sets.go）。JSON 用 json.Marshal(map) 确定性编码（键排序、无多余空白）。
 
 import (
 	"context"
@@ -24,7 +25,7 @@ import (
 
 var configDocReservedKeys = []string{
 	"server_port", "protocol",
-	"outbounds", "routes", "final",
+	"outbounds", "routes", "final", "rule_sets",
 	"chain", "ech_keys", "cert_identifier", "cert_pem", "key_pem",
 }
 
@@ -38,6 +39,11 @@ func (s *Service) ServerConfigs(ctx context.Context, serverIDs []uuid.UUID) (map
 		return nil, err
 	}
 	for nodeID, sk := range skips {
+		if sk.Hold {
+			// 暂缓不是配置错误：带一条 Hold 文档，会话沿用这个节点上一份文档，别的节点照常（heldDocsLocked）
+			out[sk.ServerID] = append(out[sk.ServerID], NodeConfigDoc{NodeID: nodeID, Hold: true})
+			continue
+		}
 		plog.From(ctx).Error("节点配置文档生成失败，本次下发不含该节点，节点端将停掉其入站直到配置修好",
 			zap.String("server_id", sk.ServerID.String()),
 			zap.String("node_id", nodeID.String()),
@@ -47,9 +53,11 @@ func (s *Service) ServerConfigs(ctx context.Context, serverIDs []uuid.UUID) (map
 }
 
 // configSkip 是一个因文档生成失败被跳过的节点：所在服务器与错误摘要。
+// Hold 为真是暂缓（规则集要的数据还没备好）：只读路径显示「暂缓下发」与原因（configSkipState），下发路径给 Hold 文档，只冻住这个节点。
 type configSkip struct {
 	ServerID uuid.UUID
 	Reason   string
+	Hold     bool
 }
 
 // serverConfigsWithSkips 同 ServerConfigs，但不记日志，额外返回被跳过的节点（节点 id → 跳过原因）。
@@ -135,15 +143,16 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 			}
 		}
 	}
+	s.applyRuleSets(ctx, out, skips)
 	// 三协议的能力门：服务器不是每台在线机器都支持就不下发这类节点，记为跳过（后台显示原因），存储不变
 	for serverID, docs := range out {
 		kept := docs[:0]
 		for _, d := range docs {
-			if s.protoSupported(serverID, d.NodeType, d.JSON) {
-				kept = append(kept, d)
+			if !s.protoSupported(serverID, d.NodeType, d.JSON) {
+				skips[d.NodeID] = configSkip{ServerID: serverID, Reason: nodeProtoUnsupportedMsg}
 				continue
 			}
-			skips[d.NodeID] = configSkip{ServerID: serverID, Reason: nodeProtoUnsupportedMsg}
+			kept = append(kept, d)
 		}
 		out[serverID] = kept
 	}

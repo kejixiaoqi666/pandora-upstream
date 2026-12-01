@@ -298,3 +298,30 @@ func TestTrafficFromProtoKeepsChainMember(t *testing.T) {
 		t.Fatalf("转换结果 %+v %v", r, ok)
 	}
 }
+
+// 规则集：配置带的规则集每份一条 RuleSets 排在配置之前（合成一条会超单帧上限）；补发的规则集同样每份一条；
+// Hello 报的本机规则集摘要统一成小写。
+func TestRuleSetsToProto(t *testing.T) {
+	a := service.RuleSetData{SHA256: strings.Repeat("a", 64), Content: []byte(`{"domain":["a.example"]}`)}
+	b := service.RuleSetData{SHA256: strings.Repeat("b", 64), Content: []byte(`{"ip_cidr":["198.51.100.0/24"]}`)}
+	msgs := outboundToProto(service.Outbound{Kind: service.OutConfig, Config: service.ServerConfigOut{ReleaseID: "r1", RuleSets: []service.RuleSetData{a, b}}})
+	if len(msgs) != 3 || msgs[2].GetConfig().GetReleaseId() != "r1" {
+		t.Fatalf("应是两条规则集加一份配置：%v", msgs)
+	}
+	for i, want := range []service.RuleSetData{a, b} {
+		sets := msgs[i].GetRuleSets().GetSets()
+		if len(sets) != 1 || sets[0].GetSha256() != want.SHA256 || !bytes.Equal(sets[0].GetContent(), want.Content) {
+			t.Fatalf("第 %d 条：%v", i, sets)
+		}
+	}
+	if msgs := outboundToProto(service.Outbound{Kind: service.OutConfig}); len(msgs) != 1 || msgs[0].GetConfig() == nil {
+		t.Fatalf("没有规则集时只有配置：%v", msgs)
+	}
+	if msgs := outboundToProto(service.Outbound{Kind: service.OutRuleSets, RuleSets: []service.RuleSetData{b}}); len(msgs) != 1 || msgs[0].GetRuleSets().GetSets()[0].GetSha256() != b.SHA256 {
+		t.Fatalf("补发：%v", msgs)
+	}
+	h := HelloFromProto(&nodev1.Hello{RuleSetSha256: []string{strings.Repeat("A", 64)}})
+	if len(h.RuleSetSHA256) != 1 || h.RuleSetSHA256[0] != strings.Repeat("a", 64) {
+		t.Fatalf("Hello 规则集摘要：%v", h.RuleSetSHA256)
+	}
+}

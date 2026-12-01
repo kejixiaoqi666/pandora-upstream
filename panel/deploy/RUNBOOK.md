@@ -1704,6 +1704,12 @@ grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip
 
 **署名与授权**：DB-IP Lite 是 CC BY 4.0，要求署名：「IP Geolocation by DB-IP」，链到 `https://db-ip.com`。署名放在管理后台用到 IP 归属的地方（后台界面批次做）、本文档与仓库 README；用户端不放（用户 11-30 定）。ip2region 是 Apache-2.0；纯真库按它自己的条款手工放。
 
+**分流条件用到的两份数据**（路由规则的「国家/地区」「域名分类」，由面板展开成规则集下发给节点，节点不带库）：
+
+- 国家/地区（geoip）：用上面那份 DB-IP 城市库按国家导出网段（`panel/internal/pkg/geoip/countries.go`，serve 进程在后台算，整库遍历约十秒，只算规则里用到的国家；库换了自动重算）。没有城市库时用了这个条件的节点不下发并在后台写原因，库放上后几分钟内（serve 每 5 分钟看一次库文件）自动接上、重算下发，不用重启；还在算时用了这个条件的节点暂缓下发新配置（照旧跑现有配置，同一台服务器上别的节点照常下发；后台节点列表显示「暂缓下发」）。`private` 是固定的内网与保留网段，不读库。授权同上（CC BY 4.0）。
+- 域名分类（geosite）：v2fly 社区域名表 `dlc.dat`（`https://github.com/v2fly/domain-list-community`，MIT 许可），worker 只在有启用的路由规则用到域名分类时才从 GitHub Releases 下载（每 10 分钟看一次，有数据后每 6 小时比一次发布处的 `.sha256sum`，没变不下载），核校验和、完整解析、分类数不少于 500、条目缩水不超过三成才替换；存在库里 `ip_intel_datasets`（source = `geosite`，gzip 原文，留生效版与上一版），状态在 `ip_intel_status`。后台开关「暂停下载域名分类数据」（`node.geosite_fetch`，迁移 00204 种为开启）关掉后不出网，已下载的照用。发布处的校验和只证明下载完整，不证明来源可信：信任边界是 GitHub 上的 v2fly 仓库。还没下载到时，用了域名分类的节点暂缓下发新配置（照旧跑现有配置，同一台服务器上别的节点照常下发）；后台节点列表把它显示成「暂缓下发」，并带上次下载失败的原因（`ip_intel_status.last_error`，跳转地址的查询串已去掉）。拼错的分类名在有数据后保存规则时回 422。
+- 单个规则集展开后上限 3 MiB（节点端同值，一条消息一份，通道单帧 4 MiB），超了的条件让节点跳过并写原因，换更窄的分类或国家。
+
 ### 批 3：node_retired_runtime 与诊断摘要
 
 `node_retired_runtime` 是退役节点残留运行状态/原因/时间的只读报警。确认：`SELECT id, serving_status, runtime_status, runtime_reason, runtime_state_at FROM nodes WHERE id = '<节点 id>';`。不要手改业务数据，先核对最近退役及心跳路径、已部署版本和 00144；按正式修复流程处理，下一轮巡检为 0 才恢复。

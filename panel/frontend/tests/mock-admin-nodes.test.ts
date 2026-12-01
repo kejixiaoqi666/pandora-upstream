@@ -367,7 +367,7 @@ describe('mock api · admin nodes infra', () => {
     // 香港 01 的私有规则指向 US-LAX-01，删掉它要 409 并列出节点
     const dropped = await put({ expected_revision: g.revision, outbounds: g.outbounds.filter((o) => o.tag !== 'US-LAX-01'), routes: g.routes.filter((r) => r.outbound_tag !== 'US-LAX-01') }, 'g-2')
     expect(await dropped.json()).toMatchObject({ error: { code: 'conflict', message: '要删除的全局出站仍被规则引用：节点 香港 01 · 原生 → US-LAX-01' } })
-    const bad = await put({ expected_revision: g.revision, outbounds: [], routes: [{ matcher: { geosite: ['cn'] }, outbound_tag: 'direct', enabled: true }] }, 'g-3')
+    const bad = await put({ expected_revision: g.revision, outbounds: [], routes: [{ matcher: { process_name: ['curl'] }, outbound_tag: 'direct', enabled: true }] }, 'g-3')
     expect(await bad.json()).toMatchObject({ error: { fields: { routes: '第 1 条规则无法跨内核下发：不支持的匹配类型' } } })
     const ok = await put({ expected_revision: g.revision, outbounds: g.outbounds, routes: [{ priority: 10, matcher: { port: [25] }, outbound_tag: 'block', enabled: true, note: '' }] }, 'g-4')
     expect(ok.status).toBe(200)

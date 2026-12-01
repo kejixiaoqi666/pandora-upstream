@@ -3,6 +3,7 @@ package geoip
 import (
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,13 +19,16 @@ import (
 // 风控与封禁判定仍只认 ipintel，这里的结果不进任何处置。
 //
 // 两份库文件月更：外部的更新脚本原子替换文件，进程里每隔 reloadInterval 看一次
-// 文件的大小与修改时间，变了就换新库，不用重启。
+// 文件的大小与修改时间，变了就换新库，不用重启；启动时还没有的文件（配了路径）放上后同样自动接上。
 type External struct {
-	log *zap.Logger
+	log   *zap.Logger
+	paths [2]string // 城市库、ASN 库的配置路径（空串 = 没配）
 
 	mu   sync.RWMutex // 读锁保护查询，写锁换库；换掉的旧库在写锁内关闭，不会有查询落在已解除映射的文件上
 	city *extFile
 	asn  *extFile
+	// onCity 是城市库接上或换新后的回调（CountrySets 据此重算），在 Reload 里、不持锁执行
+	onCity []func()
 }
 
 type extFile struct {
@@ -69,13 +73,17 @@ type extASN struct {
 	Org    string `maxminddb:"autonomous_system_organization"`
 }
 
-// OpenExternal 打开两份库；任何一份路径为空或文件不在都当没有那份，两份都没有返回 ErrNoDatabase。
-// 文件在却打不开（损坏）返回错误。log 为 nil 时使用 zap.NewNop()。
+// OpenExternal 打开两份库；任何一份路径为空或文件不在都当没有那份（文件不在的，放上后 Reload 接上），
+// 两份路径都没配返回 ErrNoDatabase。文件在却打不开（损坏）返回错误。log 为 nil 时使用 zap.NewNop()。
 func OpenExternal(cityPath, asnPath string, log *zap.Logger) (*External, error) {
 	if log == nil {
 		log = zap.NewNop()
 	}
-	e := &External{log: log}
+	cityPath, asnPath = strings.TrimSpace(cityPath), strings.TrimSpace(asnPath)
+	if cityPath == "" && asnPath == "" {
+		return nil, ErrNoDatabase
+	}
+	e := &External{log: log, paths: [2]string{cityPath, asnPath}}
 	var err error
 	if e.city, err = openExtFile(cityPath); err != nil {
 		return nil, err
@@ -83,9 +91,6 @@ func OpenExternal(cityPath, asnPath string, log *zap.Logger) (*External, error) 
 	if e.asn, err = openExtFile(asnPath); err != nil {
 		e.Close()
 		return nil, err
-	}
-	if e.city == nil && e.asn == nil {
-		return nil, ErrNoDatabase
 	}
 	return e, nil
 }
@@ -183,7 +188,7 @@ func firstName(names map[string]string, langs ...string) string {
 	return ""
 }
 
-// Reload 看两份库文件有没有被替换（大小或修改时间变了），变了就打开新的换上，旧的关掉。
+// Reload 看两份库文件有没有被替换（大小或修改时间变了）或刚放上，是就打开新的换上，旧的关掉。
 // 新文件打不开（比如更新到一半、损坏）保留旧库，记警告，下一轮再试；返回是否换过。
 func (e *External) Reload() bool {
 	if e == nil {
@@ -195,16 +200,17 @@ func (e *External) Reload() bool {
 	e.mu.RUnlock()
 	var next [2]*extFile
 	for i, f := range cur {
-		if f == nil {
+		path := e.paths[i]
+		if path == "" {
 			continue
 		}
-		st, err := os.Stat(f.path)
-		if err != nil || (st.ModTime().Equal(f.mtime) && st.Size() == f.size) {
+		st, err := os.Stat(path)
+		if err != nil || (f != nil && st.ModTime().Equal(f.mtime) && st.Size() == f.size) {
 			continue
 		}
-		nf, err := openExtFile(f.path)
+		nf, err := openExtFile(path)
 		if err != nil || nf == nil {
-			e.log.Warn("外部 IP 库换新失败，继续用旧库", zap.String("path", f.path), zap.Error(err))
+			e.log.Warn("外部 IP 库换新失败，继续用旧库", zap.String("path", path), zap.Error(err))
 			continue
 		}
 		next[i] = nf
@@ -214,7 +220,15 @@ func (e *External) Reload() bool {
 		return false
 	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	fns := slices.Clone(e.onCity)
+	defer func() {
+		e.mu.Unlock()
+		if next[0] != nil {
+			for _, fn := range fns {
+				fn()
+			}
+		}
+	}()
 	for i, nf := range next {
 		if nf == nil {
 			continue

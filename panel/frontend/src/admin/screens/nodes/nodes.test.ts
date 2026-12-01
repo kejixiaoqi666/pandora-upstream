@@ -670,7 +670,27 @@ describe('routing rows', () => {
     expect(errors).toEqual({})
     expect(routes[0]).toEqual({ priority: 10, matcher: { ports: [25, 465] }, outbound_tag: 'block', enabled: false, note: '禁止发信' })
     expect(routes[1]!.matcher).toEqual({ domain_suffix: ['example.com'], network: 'udp' })
-    expect(MATCH_KINDS.map(([k]) => k)).toEqual(['domain_suffix', 'ip_cidr', 'fallback'])
+    expect(MATCH_KINDS.map(([k]) => k)).toEqual(['domain_suffix', 'ip_cidr', 'geoip', 'geosite', 'fallback'])
+  })
+
+  it('edits country and domain-category conditions with the same checks as the backend', () => {
+    expect(routeToRow({ priority: 10, matcher: { geoip: ['cn', 'private'] }, outbound_tag: 'direct', enabled: true, note: '' })).toMatchObject({ kind: 'geoip', value: 'cn, private' })
+    expect(routeToRow({ priority: 10, matcher: { geosite: ['google@cn'] }, outbound_tag: 'block', enabled: true, note: '' })).toMatchObject({ kind: 'geosite', value: 'google@cn' })
+    const ok = rowsToRoutes([
+      { kind: 'geoip', value: 'CN, us，Private', outbound: 'direct', enabled: true, note: '' },
+      { kind: 'geosite', value: 'Google@CN geolocation-!cn', outbound: 'block', enabled: true, note: '' },
+    ])
+    expect(ok.errors).toEqual({})
+    expect(ok.routes.map((r) => r.matcher)).toEqual([{ geoip: ['cn', 'us', 'private'] }, { geosite: ['google@cn', 'geolocation-!cn'] }])
+    const bad = rowsToRoutes([
+      { kind: 'geoip', value: 'CHN', outbound: 'direct', enabled: true, note: '' },
+      { kind: 'geoip', value: 'c1', outbound: 'direct', enabled: true, note: '' },
+      { kind: 'geosite', value: 'a@b@c', outbound: 'block', enabled: true, note: '' },
+      { kind: 'geosite', value: 'google@', outbound: 'block', enabled: true, note: '' },
+      { kind: 'geosite', value: 'x'.repeat(65), outbound: 'block', enabled: true, note: '' },
+    ])
+    expect(Object.keys(bad.errors)).toEqual(['0', '1', '2', '3', '4'])
+    expect(bad.errors[0]).toBe('国家/地区填两位代码（如 CN、US）或 private：chn')
   })
 
   it('builds matchers and enforces the fallback-last rule', () => {

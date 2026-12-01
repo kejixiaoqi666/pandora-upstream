@@ -750,17 +750,43 @@ export const clearedSecrets = (fields: readonly ProtocolField[], current: FormVa
 export const MATCH_KINDS = [
   ['domain_suffix', '域名后缀'],
   ['ip_cidr', 'IP 段'],
+  ['geoip', '国家/地区'],
+  ['geosite', '域名分类'],
   ['fallback', '兜底（全部）'],
 ] as const
 export type MatchKind = (typeof MATCH_KINDS)[number][0]
 
-/** matcher 的别名键归一到下拉值（只认可编辑的三种；其余走只读的旧类型） */
+/** matcher 的别名键归一到下拉值（只认可编辑的几种；其余走只读的旧类型） */
 const ALIASES: Readonly<Record<string, MatchKind>> = {
   domain_suffix: 'domain_suffix',
   domain_suffixes: 'domain_suffix',
   ip: 'ip_cidr',
   ip_cidr: 'ip_cidr',
   ip_cidrs: 'ip_cidr',
+  geoip: 'geoip',
+  geosite: 'geosite',
+}
+
+/** 匹配值输入框的提示：国家/地区与域名分类给例子 */
+export const MATCH_PLACEHOLDERS: Readonly<Partial<Record<MatchKind, string>>> = {
+  // 只按目标 IP 判断：目标写成域名的连接节点不先解析，不命中（pdnd-kernel 规则文件「UDP over TCP」一节）
+  geoip: '只看目标 IP：如 CN, US；内网填 private',
+  geosite: 'v2fly 分类名，如 google, cn',
+}
+
+const GEOSITE_TOKEN = /^[a-z0-9!._-]{1,64}$/
+
+/**
+ * 国家/地区与域名分类的值：存小写；格式与 Go validGeoIPValue / validGeoSiteValue 同口径
+ * （两位字母代码或 private；分类名可带一个 @属性，各 1–64 个字母、数字或 - ! . _）。不合格返回错误文案
+ */
+function geoValueError(kind: MatchKind, v: string): string {
+  if (kind === 'geoip') return v === 'private' || /^[a-z]{2}$/.test(v) ? '' : `国家/地区填两位代码（如 CN、US）或 private：${v}`
+  if (kind === 'geosite') {
+    const [name = '', attr, extra] = v.split('@')
+    return extra === undefined && GEOSITE_TOKEN.test(name) && (attr === undefined || GEOSITE_TOKEN.test(attr)) ? '' : `域名分类填 v2fly 域名表的分类名（如 google、cn），可带一个 @属性：${v}`
+  }
+  return ''
 }
 
 /** 不再提供新建的旧匹配类型：库里已有的规则只读显示、原样保存 */
@@ -820,11 +846,18 @@ export function rowsToRoutes(rows: readonly RuleRow[]): { routes: Array<Record<s
     let matcher: Record<string, unknown> = {}
     if (r.legacy) matcher = r.legacy.matcher
     else if (r.kind !== 'fallback') {
-      const parts = r.value
+      let parts = r.value
         .split(/[,，\s]+/)
         .map((s) => s.trim())
         .filter(Boolean)
       if (!parts.length) errors[i] = '填匹配值'
+      if (r.kind === 'geoip' || r.kind === 'geosite') {
+        parts = parts.map((p) => p.toLowerCase())
+        for (const p of parts) {
+          const bad = geoValueError(r.kind, p)
+          if (bad) errors[i] ??= bad
+        }
+      }
       matcher = { [r.kind]: parts }
     }
     if (!r.outbound) errors[i] ??= '选择出站'

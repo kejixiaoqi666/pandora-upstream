@@ -1,5 +1,5 @@
 import type { Tone } from './logic'
-import type { CertBadge, RunState } from './runtime'
+import { HELD_LABEL, type CertBadge, type RunState } from './runtime'
 import type { NodeRow } from './schemas'
 import { trafficPercent } from './xb'
 
@@ -71,7 +71,9 @@ export function diagnose(n: DiagnoseInput, run: RunState | null, cert: CertBadge
   if (cert && (cert.tone === 'danger' || cert.tone === 'warn')) {
     return { tone: cert.tone, text: cert.label, detail: cert.detail || cert.label, action: toServer('看服务器') }
   }
-  if (run && run.tone === 'warn') return { tone: 'warn', text: run.label, detail: run.detail || run.label, action: toServer('看服务器') }
+  if (run && run.tone === 'warn') {
+    return { tone: 'warn', text: run.label, detail: run.detail || run.label, action: run.label === HELD_LABEL ? null : toServer('看服务器') }
+  }
   if (!n.delivered_to_users) {
     return { tone: 'warn', text: noteHead(n.delivery_note) || '不下发', detail: n.delivery_note, action: toServer('看服务器') }
   }

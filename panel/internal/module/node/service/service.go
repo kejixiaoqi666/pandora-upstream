@@ -84,6 +84,11 @@ type Service struct {
 	devPlans    DevicePlans
 
 	geo *geoip.Resolver
+	// geoSets 按国家给网段（rule_sets.go 的 UseGeoIPSets）；没有配置外部库时为 nil
+	geoSets GeoIPSets
+	// ruleSets 缓存编码好的规则集，geoSite 是域名表的运行态与拉取配置（rule_sets.go、geosite.go），零值可用
+	ruleSets ruleSetCache
+	geoSite  geoSiteRT
 
 	// intel 是 IP 情报（ASN 表）的运行态与拉取配置（ip_intel.go），零值可用
 	intel ipIntelRT

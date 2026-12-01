@@ -85,6 +85,10 @@ interface Node {
   cert: CertSnapshot | null
   /** REALITY 目标站自测（心跳带上来）；null = 没报过 */
   reality_target: RealitySnapshot | null
+  /** 配置生效状态（Go NodeRow.EffectiveState）：假后端不推算，种子写定；缺省空串 */
+  effective_state: '' | 'applied' | 'pending' | 'failed'
+  /** 同 Go nodeApplyFailureResponse；phase=held 是面板暂缓下发（configSkipState），detail 是原因 */
+  last_apply_failure: { phase: string; detail: string; at: string } | null
 }
 
 /** 同 Go handler 的 nodeRealityResponse */
@@ -143,6 +147,8 @@ function node(p: Partial<Node> & Pick<Node, 'name' | 'node_type' | 'serving_stat
     xb: xbDefaults(),
     cert: null,
     reality_target: null,
+    effective_state: '',
+    last_apply_failure: null,
     ...p,
   }
 }
@@ -245,6 +251,15 @@ const store: Node[] = [
       },
       // 目标站只支持 X25519：页面给出「换一个支持 X25519MLKEM768 的目标站」
       reality_target: { checked_at: ago(5 * 3600), error_code: null, tls13: true, hybrid_ok: false, group: 29, h2: true, handshake_ms: 118 },
+      // 「暂缓下发」演示（诊断列里证书警告排在它前面，所以放在证书正常的这台）：私有路由用了域名分类，面板还没拿到域名表（上次下载 503）：只有这个节点等，照旧跑现有配置。
+      // 原因原话照 Go：geoSiteRuleSet 的说明 + ruleSetResolverFor 拼的上次失败，去掉开头的「暂缓下发：」（configSkipState）
+      routing: { outbounds: [], routes: [{ priority: 10, matcher: { geosite: ['google'] }, outbound_tag: 'direct', enabled: true, note: '谷歌直出' }] },
+      effective_state: 'pending',
+      last_apply_failure: {
+        phase: 'held',
+        detail: '域名表还没拿到（面板发现有启用的规则用到它后，10 分钟内会去下载 v2fly 域名表；后台开关「暂停下载域名分类数据」开着时不下载）；上次下载失败：取校验和: 数据源返回 HTTP 503',
+        at: ago(40),
+      },
     },
     1,
   ),
@@ -467,6 +482,8 @@ function listRow(n: Node) {
     granted_plans: [...new Set(own.flatMap((p) => p.plans))].sort(),
     cert: n.cert,
     reality_target: n.reality_target,
+    effective_state: n.effective_state,
+    last_apply_failure: n.last_apply_failure,
     ...xbRow(n.xb),
   }
 }

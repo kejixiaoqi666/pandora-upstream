@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/node/repo"
@@ -130,6 +131,12 @@ func nodeDegraded(r repo.NodeListRow) bool {
 
 // configSkipState 是面板生成配置文档失败、本次下发不含该节点时的生效状态：一律 failed，
 // 失败详情写明是面板这边的错（节点端没收到这份配置，会停掉其入站），时间取本次读的时刻。
+// 暂缓（Hold，规则集要的数据还没备好）不是失败：节点照旧跑现有配置，数据备好后自动下发，
+// 记成 pending、phase=held，后台显示「暂缓下发」并给出卡在哪（含域名表上次下载失败的原因）。
 func configSkipState(sk configSkip, now time.Time) (string, *ApplyFailure) {
+	if sk.Hold {
+		// 后台的标签就是「暂缓下发」，原因里不再重复这几个字
+		return "pending", &ApplyFailure{Phase: "held", Detail: strings.TrimPrefix(sk.Reason, errRuleSetPending.Error()+"："), At: now}
+	}
 	return "failed", &ApplyFailure{Phase: "failed", Detail: "面板生成配置失败：" + sk.Reason, At: now}
 }

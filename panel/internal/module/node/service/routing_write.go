@@ -194,7 +194,7 @@ func (s *Service) GetGlobalRouting(ctx context.Context) (GlobalRouting, error) {
 
 // SetGlobalRouting 全量替换全局出站与规则；提交后推进配置纪元，会话层现算配置文档并按摘要重发（不再使用 config_source_generation 与发布锁）。
 func (s *Service) SetGlobalRouting(ctx context.Context, expectedRevision string, in RoutingInput) (RoutingPublish, error) {
-	tags, err := validateRoutingInput(&in)
+	tags, err := s.validateRouting(ctx, &in)
 	if err != nil {
 		return RoutingPublish{}, err
 	}
@@ -295,7 +295,7 @@ func (s *Service) SetNodeRouting(ctx context.Context, nodeID uuid.UUID, rowVersi
 	if rowVersion <= 0 {
 		return 0, errs.Invalid(map[string]string{"row_version": "必须提供正整数版本号"})
 	}
-	tags, err := validateRoutingInput(&in)
+	tags, err := s.validateRouting(ctx, &in)
 	if err != nil {
 		return 0, err
 	}

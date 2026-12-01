@@ -38,6 +38,8 @@ type Hello struct {
 	// ConfiguredTransports 是节点本机已配置地址的通道种类，含 gRPC；不含地址。
 	// 旧节点为空，展示按只有 gRPC，不把它误当成多通道已配置。
 	ConfiguredTransports []string
+	// RuleSetSHA256 是节点本机已有的分流规则集摘要（小写 hex）；只在协商到 rule_sets_v1 时有意义
+	RuleSetSHA256 []string
 }
 
 // 节点通道的传输种类（Hello.Transport 与后台显示用）。
@@ -144,6 +146,8 @@ const (
 	OutDefenseRules
 	// OutAccessAck：访问留证入库确认（ReportID）
 	OutAccessAck
+	// OutRuleSets：补发分流规则集（RuleSets），节点回执 rule_set_missing 时用；随配置补发的挂在 Config.RuleSets 上
+	OutRuleSets
 )
 
 // Welcome 是对 Hello 的应答。TransportOrder 是节点通道的传输优先序（TransportGRPC 等的排列；空 = 面板不表态）。
@@ -160,6 +164,8 @@ type ServerConfigOut struct {
 	// ReleaseID 是这一份全量的内容哈希（日志与排障用）
 	ReleaseID string
 	Nodes     []NodeConfigDoc
+	// RuleSets 是节点还没有、要在这份配置之前补发的规则集（按摘要排序；传输层每份一条 RuleSets 消息，排在配置前）
+	RuleSets []RuleSetData
 }
 
 // Reconnect 让节点在 In 加上 [0, Jitter) 后重连。
@@ -192,6 +198,8 @@ type Outbound struct {
 	Defense securitysvc.DefenseSettings
 	// OutDefenseRules
 	Rules DefenseRulesOut
+	// OutRuleSets
+	RuleSets []RuleSetData
 }
 
 // DefenseRulesOut 是发给节点的签名规则包（整包快照）。公钥每次都带，节点第一次收到时钉住。

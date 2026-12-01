@@ -210,3 +210,6 @@ func (m *Sessions) round(ctx context.Context, users, config bool) (failUsers, fa
 	}
 	return failUsers, failConfig
 }
+
+// ConfigChanged 让重算循环对全部在线服务器重算一轮配置（进程内的数据源变了，如国家网段算好了；不经纪元）。
+func (m *Sessions) ConfigChanged() { m.markDirty(false, true) }

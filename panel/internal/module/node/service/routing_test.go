@@ -191,10 +191,30 @@ func TestValidateMatcherAllowedKeys(t *testing.T) {
 	}
 }
 
-func TestValidateMatcherGeoipRejected(t *testing.T) {
-	_, err := validateMatcher(json.RawMessage(`{"geoip":["CN"]}`))
-	if err == nil {
-		t.Fatal("expected geoip rejected")
+// 国家/地区与域名分类条件：两位代码或 private、分类名可带一个 @属性；其余格式拒收（节点端不认的值不能存进库）。
+func TestValidateMatcherGeoValues(t *testing.T) {
+	for _, tc := range []struct {
+		matcher string
+		ok      bool
+	}{
+		{`{"geoip":["CN","us"]}`, true},
+		{`{"geoip":"private"}`, true},
+		{`{"geoip":["CHN"]}`, false},
+		{`{"geoip":["c1"]}`, false},
+		{`{"geoip":[]}`, false},
+		{`{"geosite":["google","geolocation-!cn","category-ads-all@ads"]}`, true},
+		{`{"geosite":["Google@CN"]}`, true},
+		{`{"geosite":["a@b@c"]}`, false},
+		{`{"geosite":["goo gle"]}`, false},
+		{`{"geosite":["@cn"]}`, false},
+		{`{"geosite":["google@"]}`, false},
+		{`{"geosite":["` + strings.Repeat("a", 65) + `"]}`, false},
+		{`{"app_protocol":["tls"]}`, false},
+	} {
+		_, err := validateMatcher(json.RawMessage(tc.matcher))
+		if (err == nil) != tc.ok {
+			t.Errorf("%s：期望 ok=%v，得到 %v", tc.matcher, tc.ok, err)
+		}
 	}
 }
 

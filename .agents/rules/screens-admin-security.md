@@ -33,3 +33,4 @@ globs:
   - 排序都是降序、由后端排（`SUB_SORTS` / `ACC_SORTS`，列 key 与 sort 值一致）；订阅排行的「地区数」只在本页内排（`sortByRegions`）。
   - schema 与 `identity/handler/trace.go` 的 DTO 逐键一致、全部必有；假后端在 `dev/mock/admin/security-trace.ts`，由审计行与拉取日志现算（与访问日志、审计页对得上，口径与不同处见 frontend-mock），校验文案与 Go 相同。
 - 三个安全降级开关（`security.access_evidence`、`security.device_probe`、`security.ip_intel_fetch`，00180）的说明在 `SWITCH_META`：访问留证写清记录了什么、切换后节点自动重连一次；设备特征写明当前用户端没有上报入口。
+- `node.geosite_fetch`（00204，种为开）是分流「域名分类」要的 v2fly 域名表下载，说明写清只在有规则用到时才下载、没数据时只有用到它的节点暂缓下发（同一台服务器上别的节点照常）。

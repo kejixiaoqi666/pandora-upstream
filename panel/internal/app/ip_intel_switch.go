@@ -36,3 +36,13 @@ func (g ipIntelGate) RefreshIPLists(ctx context.Context) (int, error) {
 	}
 	return g.Service.RefreshIPLists(ctx)
 }
+
+// RefreshGeoSite 在开关 node.geosite_fetch（分流「域名分类」要的 v2fly 域名表，迁移种为开启）关着时什么都不做；
+// 开着时交给 node，node 再看有没有启用的规则用到域名分类。读开关出错原样返回，不在读不到开关时出网。
+func (g ipIntelGate) RefreshGeoSite(ctx context.Context) (bool, error) {
+	on, err := g.switches.SwitchEnabled(ctx, settingssvc.SwitchNodeGeoSiteFetch)
+	if err != nil || !on {
+		return false, err
+	}
+	return g.Service.RefreshGeoSite(ctx)
+}

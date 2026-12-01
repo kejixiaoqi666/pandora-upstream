@@ -40,6 +40,9 @@ func (s *Session) HandleConfigAck(ctx context.Context, a ConfigAck) {
 	if err := s.m.b.RecordConfigAck(ctx, s.serverID, a, s.m.now()); err != nil {
 		s.log(ctx).Error("记录配置回执失败", zap.String("node_id", a.NodeID.String()), zap.Error(err))
 	}
+	if a.Phase == ConfigFailed && a.ReasonCode == reasonRuleSetMissing {
+		s.resendRuleSets(a.NodeID)
+	}
 }
 
 // HandleTraffic 入账一份流量上报。成功、同 id 内容不同（usagesvc.ErrTrafficReportConflict）或上报不合规（usagesvc.ErrTrafficReportInvalid）

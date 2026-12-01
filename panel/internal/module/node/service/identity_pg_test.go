@@ -68,6 +68,7 @@ func (f *fakeTombstones) TransportFacts(uuid.UUID) map[uuid.UUID]SessionTranspor
 
 // RenegotiateAccess：fakeTombstones 只关心 Tombstone，空实现。
 func (f *fakeTombstones) RenegotiateAccess(bool) {}
+func (f *fakeTombstones) ConfigChanged()         {}
 
 func (f *fakeTombstones) list() []string {
 	f.mu.Lock()

@@ -174,7 +174,8 @@ func matcherKeyAllowed(key string) bool {
 		"port", "ports",
 		"network", "networks",
 		"source", "source_ip_cidr", "source_cidrs",
-		"source_port", "source_ports":
+		"source_port", "source_ports",
+		"geoip", "geosite":
 		return true
 	default:
 		return false
@@ -235,8 +236,41 @@ func validateMatcherValue(key string, val any) error {
 				return fmt.Errorf("network %q 无效", v)
 			}
 		}
+		if key == "geoip" && !validGeoIPValue(v) {
+			return fmt.Errorf("国家/地区填两位代码（如 CN、US）或 private：%s", v)
+		}
+		if key == "geosite" && !validGeoSiteValue(v) {
+			return fmt.Errorf("域名分类填 v2fly 域名表的分类名（如 google、cn），可带一个 @属性：%s", v)
+		}
 	}
 	return nil
+}
+
+// validGeoIPValue 报告 geoip 条件的值是否合法：两位字母的国家 / 地区代码（大小写不限）或 private。
+// 代码是否真有网段在组装配置时才知道（城市库里没有的国家跳过该节点并写原因）。
+func validGeoIPValue(v string) bool {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == geoIPPrivate {
+		return true
+	}
+	return len(v) == 2 && v[0] >= 'a' && v[0] <= 'z' && v[1] >= 'a' && v[1] <= 'z'
+}
+
+// validGeoSiteValue 报告 geosite 条件的值在格式上是否合法：分类名（字母、数字与 - ! . _，不超过 64 个字符），可带一个 @属性。
+func validGeoSiteValue(v string) bool {
+	name, attr, hasAttr := strings.Cut(strings.ToLower(strings.TrimSpace(v)), "@")
+	ok := func(s string) bool {
+		if s == "" || len(s) > 64 {
+			return false
+		}
+		for _, c := range s {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && !strings.ContainsRune("-!._", c) {
+				return false
+			}
+		}
+		return true
+	}
+	return ok(name) && (!hasAttr || ok(attr))
 }
 
 func validateIPOrCIDR(s string) error {
