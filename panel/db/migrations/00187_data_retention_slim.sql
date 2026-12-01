@@ -14,18 +14,21 @@
 --     purge_audit_session_events   只删登录、登出两种审计（user.login、user.logout），下限 30 天（第 8 项：这两种留 90 天，其余 400 天）
 --     purge_guard_gateway_history  导入的网关历史（只追加表），按「事件时间与导入时间都早于截止」删，下限 90 天（第 7 项：400 天）。
 --                                  看导入时间是为了不让升级后第一次清理把刚导入的多年历史一次清空。
---   索引（每次更新都要改它们，几乎没有读取在用）：
+--   索引（每次更新都要改它们，读取上可有可无）：
 --     node_defense_watermarks_updated_at_idx   只有保留期清理用（表每台服务器几行），删
 --     node_defense_auth_sources_last_seen_idx  只有保留期清理用；列表读最近 30 天，保留期也是 30 天，本来就是整表；删了以后更新能走同页更新（HOT）
---     admin_alerts_last_idx                    列表按 last_at 排序取一页，表只有几千行；未处理那条部分索引留着
+--     admin_alerts_last_idx                    告警列表（notify 的 ListAlerts，按 last_at DESC, id DESC 取一页）会用它，但表只有几千行，
+--                                              不用索引也只是排几千行；同一条告警每复发一次都要改它。未处理那条部分索引留着
 --   新索引 chain_member_usage_hourly_hour_idx：这张表补上保留期清理，按时间删
 --   subscription_usage_daily：删掉 id 列与它的主键（没有外键指向它，读写都按（订阅, 日）），(subscription_id, day) 升为主键。
 --   高频更新的小表留出填充余量并单独调自动清理阈值（朋友生产库实测这几张表活行很少、文件被撑大，见规划「更新膨胀」）：
 --     fillfactor 只对之后写入的页生效；已有的空洞要按 RUNBOOK「数据库整理」一章整理一次才还给磁盘。
 --
--- 锁与耗时：subscription_usage_daily 拿 ACCESS EXCLUSIVE 重建主键索引，耗时与行数成正比（十万行一秒内）；期间订阅用量入账等锁，
+-- 锁与耗时：subscription_usage_daily 拿 ACCESS EXCLUSIVE 重建主键索引，要扫整张表的堆，耗时看表文件大小而不只是行数
+--   （二十万行、没有膨胀时一秒内；更新膨胀严重的表文件可能是活数据的几十倍）；期间订阅用量入账等锁，
 --   等不到的批次失败、节点重发，不丢不重。其余是删索引、改存储参数、替换函数，瞬时。lock_timeout 5s 拿不到锁就失败，不排队。
--- 预检：SELECT count(*) FROM subscription_usage_daily; 百万行以上挑低峰。
+-- 预检：SELECT count(*), pg_size_pretty(pg_relation_size('subscription_usage_daily')) FROM subscription_usage_daily;
+--   百万行以上或文件过几百 MB 挑低峰；文件远大于行数该有的大小（膨胀）时，先按 RUNBOOK「数据保留与整理大表」一章整理这张表再升级。
 -- 失败回滚：整个迁移一个事务，失败即全部回滚，重跑即可。
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '5min';
