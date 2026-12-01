@@ -22,6 +22,7 @@ globs:
 - 面板地址：`pdndOrigin` 把 `public_base_url` 规范成能原样替换进 bash 双引号的串（`@@PANEL_ORIGIN@@`，只收 https、回环才收 http、字符限 `pdndOriginSafe`）。安装脚本（`PdndInstallScript`）与升级下载前缀（`pdndDownloadBase`）都优先用 node 给的 `InstallBaseURL`（设了通信域名就是它），两处同一口径，改一处要改另一处。
 - 安装模板 `service/pdnd_install.sh.tmpl`（embed）里内联的 systemd 单元与 `pdnd/release/` 下的同名文件逐行比对，改了一起改：主单元对 `pandora-native.service`（`TestInstallScriptUnitMatchesPackaged`），升级 path / 助手对 `pandora-native-upgrade.{path,service}`（`TestInstallScriptUpgradeUnitsMatchPackaged`、`TestPackagedUpgradeUnitsContract`），内核层防御对 `pandora-native-defense.{path,timer,service}`（`TestInstallScriptDefenseUnitsMatchPackaged`）。pdnd 侧的缺省路径由 `pdnd/main_test.go` 对同一份 unit 钉住。
 - 脚本契约见 `TestInstallScriptContract`：令牌只经 `--token-stdin` 传、用完 `unset TOKEN`；整段包在函数里，最后一行才调 `main`（`curl | bash` 时不会读到半截脚本）。网络参数交给节点端的 `net-tune` 子命令，脚本只调它，失败只告警。
+- 重装时配置在接入之前校验（`pandora_precheck_config`，`TestInstallScriptPrechecksConfigBeforeEnroll`）：接入会用掉令牌、作废原来的身份，所以先用新程序 `validate-install --config-only` 查改写后的 `config.json`（连同 `panels.d/`），这一版不认得的键在这一步停下、原有安装与令牌都不动。节点端的严格解析（`DisallowUnknownFields`）不放宽。
 
 ## 在线升级（`service/upgrades.go`、`service/pdnd_manifest.go`、`repo/upgrades.go`；设计见 `docs/architecture.md` 11.6）
 - 信任根在节点，面板不验签。`PdndTarget` 只查：清单与 `.sig` 都在（签名只看结构：key_id 是 16 位小写 hex，sig 解码后 64 字节）、schema 1、version 合法、serial 在 1..MaxInt64（库里是 bigint）、只认 linux-amd64 / arm64 和白名单文件名、托管二进制的摘要与清单一致。原因依次是 `manifest_missing` → `signature_missing` → `manifest_invalid` → `binary_mismatch`。清单与签名的原字节按（大小、修改时间）缓存，所有调用方共享，只读不改。

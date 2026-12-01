@@ -141,15 +141,21 @@ func validateInstallCommand(args []string) error {
 	configPath := fs.String("config", defaultConfigPath, "config file")
 	identityDir := fs.String("identity-dir", "", "身份目录（缺省取配置里的 panel.identity_dir）")
 	unitPath := fs.String("unit", "", "systemd unit file")
+	// 安装脚本在接入面板之前用：接入会用掉令牌、作废这台机器原来的身份，配置要在那之前就确认这一版认得
+	configOnly := fs.Bool("config-only", false, "只校验配置（不看身份与单元）")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *unitPath == "" {
+	if *unitPath == "" && !*configOnly {
 		return fmt.Errorf("unit is required")
 	}
 	cfg, err := loadConfig(*configPath)
 	if err != nil {
 		return fmt.Errorf("config validation failed: %w", err)
+	}
+	if *configOnly {
+		fmt.Println("install validation passed: config")
+		return nil
 	}
 	dir := *identityDir
 	if dir == "" {

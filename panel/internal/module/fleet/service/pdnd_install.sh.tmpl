@@ -556,6 +556,20 @@ pandora_set_kernel_fw() {
   mv -f "${f}.new" "$f"
 }
 
+# 重装时在接入面板之前，用这一版程序只校验改写后的配置：接入会用掉令牌、作废这台机器原来的身份，
+# 之后才发现配置里有这一版不认得的键，节点就掉线了。不合规就在这里停下（报出是哪个键），原有安装与令牌都没动。
+# 首装没有旧配置，渲染出来的是固定模板，不用查。
+pandora_precheck_config() {
+  [[ -f "${CONFIG_DIR}/config.json" ]] || return 0
+  say "校验已有配置"
+  pandora_render_config "${CONFIG_DIR}/config.json" "${CONFIG_DIR}/config.json.new"
+  chown root:pandora "${CONFIG_DIR}/config.json.new"
+  chmod 0640 "${CONFIG_DIR}/config.json.new"
+  if ! runuser -u pandora -- "${INSTALL_DIR}/${SERVICE}.new" validate-install --config-only --config "${CONFIG_DIR}/config.json.new"; then
+    die "已有配置 ${CONFIG_DIR}/config.json（含 panels.d/）里有这一版不认得或不合规的项（见上一行）。令牌还没用、原有安装没动，节点照常在线：删掉或改好那一项后重跑同一条命令"
+  fi
+}
+
 pandora_prepare_files() {
   install -d -o root -g pandora -m 0750 "$CONFIG_DIR"
   mkdir -p "$UNIT_DIR"
@@ -710,6 +724,7 @@ main() {
   pandora_download
   pandora_ensure_user
   pandora_stage_binary
+  pandora_precheck_config
   pandora_enroll
   pandora_prepare_files
   pandora_validate

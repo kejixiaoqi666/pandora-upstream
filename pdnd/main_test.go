@@ -164,3 +164,26 @@ func TestNewCertManagerCAFile(t *testing.T) {
 		t.Fatalf("acme 目录没建：%v", err)
 	}
 }
+
+// 安装脚本在接入之前跑 validate-install --config-only：不要单元与身份，配置里有这一版不认得的键就报出键名。
+func TestValidateInstallConfigOnly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	write := func(body string) {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(testConfig)
+	if err := validateInstallCommand([]string{"--config-only", "--config", path}); err != nil {
+		t.Fatalf("合规配置应通过（不要 --unit、没有身份目录）：%v", err)
+	}
+	if err := validateInstallCommand([]string{"--config", path}); err == nil {
+		t.Fatal("不带 --config-only 时仍要 --unit")
+	}
+	write(`{"panel":{"address":"panel.example.test:9443"},"runtime":{"sniff_timeout_ms":300}}`)
+	err := validateInstallCommand([]string{"--config-only", "--config", path})
+	if err == nil || !strings.Contains(err.Error(), "sniff_timeout_ms") {
+		t.Fatalf("不认得的键应拒绝并报出键名：%v", err)
+	}
+}

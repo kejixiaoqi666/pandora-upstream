@@ -512,3 +512,54 @@ func TestInstallScriptRejectsUnrewritableAddress(t *testing.T) {
 		t.Fatalf("已是新地址应通过：%d\n%s", code, out)
 	}
 }
+
+// 重装时配置在接入之前就由新程序校验：不合规停在用掉令牌之前（enroll 之后才发现，节点已经掉线）。
+func TestInstallScriptPrechecksConfigBeforeEnroll(t *testing.T) {
+	if i, j := strings.Index(pdndInstallTemplate, "\n  pandora_precheck_config\n"), strings.Index(pdndInstallTemplate, "\n  pandora_enroll\n"); i < 0 || j < 0 || i > j {
+		t.Fatalf("main 里 pandora_precheck_config 应在 pandora_enroll 之前：%d %d", i, j)
+	}
+	bash := bashOrSkip(t)
+	script := writeRenderedScript(t)
+	run := func(t *testing.T, config string, binRC int) (string, int, string) {
+		t.Helper()
+		root := t.TempDir()
+		cfgDir, binDir := filepath.Join(root, "etc"), filepath.Join(root, "bin")
+		for _, d := range []string{cfgDir, binDir} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if config != "" {
+			if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		argsLog := filepath.Join(root, "args")
+		fake := "#!/bin/sh\necho \"$*\" >\"" + argsLog + "\"\nexit " + strconv.Itoa(binRC) + "\n"
+		if err := os.WriteFile(filepath.Join(binDir, "pandora-native.new"), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out, code := runLib(t, bash, script, `chown() { :; }; runuser() { shift 3; "$@"; }; PANEL_ADDR=`+validPanel+`; pandora_precheck_config`,
+			[]string{"PANDORA_CONFIG_DIR=" + cfgDir, "PANDORA_INSTALL_DIR=" + binDir})
+		args, _ := os.ReadFile(argsLog)
+		return out, code, string(args)
+	}
+	old := `{"log_level":"info","panel":{"address":"` + validPanel + `"},"runtime":{"sniff_timeout_ms":300}}`
+	t.Run("首装没有旧配置：不查", func(t *testing.T) {
+		if out, code, args := run(t, "", 0); code != 0 || args != "" {
+			t.Fatalf("首装不该调程序：%d %q\n%s", code, args, out)
+		}
+	})
+	t.Run("新程序认得：通过，只校验配置", func(t *testing.T) {
+		out, code, args := run(t, old, 0)
+		if code != 0 || !strings.Contains(args, "validate-install --config-only --config ") || !strings.HasSuffix(strings.TrimSpace(args), "config.json.new") {
+			t.Fatalf("应以 --config-only 校验改写后的配置：%d %q\n%s", code, args, out)
+		}
+	})
+	t.Run("新程序不认得：在接入之前停下", func(t *testing.T) {
+		out, code, _ := run(t, old, 1)
+		if code == 0 || !strings.Contains(out, "令牌还没用") {
+			t.Fatalf("应拒绝并说明令牌没用：%d\n%s", code, out)
+		}
+	})
+}
