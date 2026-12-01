@@ -264,11 +264,14 @@ func TestPlanChangeImportedUpgradeSurplusCappedAtOnePeriod(t *testing.T) {
 
 // PR #89 第三轮补审应改 1（Opus 对照 Xboard buyByPeriod）：升级这一期用户真正投进去的钱 = 原套餐在「升级单自己那个 period」
 // 的价钱 − 这张单的优惠，上限按它取，不按订阅价格快照那一档、也不能不减优惠。那一档不在售时退回 onePeriodPrice（快照那档，
-// 没有就最便宜的一档）；全无正价时只认升级单自己的实付。都是一张已折抵的新购 + 一张已完成的升级单，期望值手算：
+// 没有就最便宜的一档），同样减优惠；全无正价时只认升级单自己的实付。都是一张已折抵的新购 300 + 一张
+// 已完成的升级单，本期剩 29/30（年付那例除外），期望值手算：
 //   - 全免券：月价 20、优惠 20，上限 0，实付 0（42eed497 按 20）；部分优惠：优惠 5，实付 15（42eed497 按 20）。
 //   - 年付升级、快照月付：月价 10、年价 100，本期从 30 天前到 330 天后（剩 330/360），实付 min(300, 100) = 100，
 //     抵 100 × 330/360 = 91.66（向下截到分；42eed497 按月价 10，抵 9.16）。
-//   - 年档已下架：退回快照那档月价 20，实付 20。全无正价（月档也下架）：只认自己付的 10。
+//   - 年档已下架：退回月价 20，实付 20。全无正价（月档也下架）：只认自己付的 10。
+//   - 退回的那档也减优惠：年付升级没有年档、优惠 5，实付 20 − 5 = 15、抵 14.50；优惠 30、自己付了 2，上限 0，仍按自己付的 2、
+//     抵 1.93（退回时不减优惠的话两例都会按 20 算）。
 func TestPlanChangeImportedUpgradeCapFollowsUpgradeTier(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -290,6 +293,8 @@ func TestPlanChangeImportedUpgradeCapFollowsUpgradeTier(t *testing.T) {
 		{"年档已下架：退回快照那档", 2000, "0", "yearly", "0", day, 29 * day, func(t *testing.T, c legacyChange) {
 			c.oldTier(t, 30000, "year", 1, true)
 		}, "20.00", "19.33"},
+		{"年档缺失、退回的月档也减优惠", 2000, "0", "yearly", "5.00", day, 29 * day, nil, "15.00", "14.50"},
+		{"优惠超过退回的一期价、自己付了 2：按自己付的", 2000, "2.00", "yearly", "30.00", day, 29 * day, nil, "2.00", "1.93"},
 		{"全无正价：只认自己付的", 2000, "10.00", "monthly", "0", day, 29 * day, func(t *testing.T, c legacyChange) {
 			c.archiveOldTier(t, "month", 1)
 		}, "10.00", "9.66"},
