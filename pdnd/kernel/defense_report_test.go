@@ -167,3 +167,30 @@ func TestDefenseBucketFieldsAreWhitelisted(t *testing.T) {
 		}
 	}
 }
+
+// 场景计数是测试等信号的栅栏：计数可见时，这条信号必须已经进了上报窗口与来源分数。
+// 拿住窗口的锁让信号卡在记窗口那一步，期间计数不许动；放开后计数加一、窗口里有这条。
+func TestSignalCountPublishedAfterEffects(t *testing.T) {
+	g, clk := newTestGuard(t)
+	g.drainWindow("a", clk.now())
+	before := ScenarioCounts()[ScenarioAuthFail]
+	g.agg.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		g.signalEx(tcpAddr("203.0.113.9"), ScenarioAuthFail, "in", signalExtra{})
+	}()
+	time.Sleep(200 * time.Millisecond)
+	early := ScenarioCounts()[ScenarioAuthFail] - before
+	g.agg.mu.Unlock()
+	<-done
+	if early != 0 {
+		t.Fatalf("信号还没进窗口，计数已经加了 %d", early)
+	}
+	if got := ScenarioCounts()[ScenarioAuthFail] - before; got < 1 {
+		t.Fatalf("信号处理完后计数应至少加 1，实际 %d", got)
+	}
+	if b := findBucket(g.drainWindow("a", clk.now()), "203.0.113.9", ScenarioAuthFail, "in"); b == nil || b.Count != 1 {
+		t.Fatalf("窗口里应有这条信号：%+v", b)
+	}
+}

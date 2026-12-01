@@ -435,7 +435,9 @@ func (g *sourceGuard) signalEx(addr net.Addr, sc Scenario, tag string, x signalE
 	if !valid {
 		return
 	}
-	scenarioCounts[sc].Add(1)
+	// 场景计数在这条信号的分数与上报窗口都落下之后才加：测试拿它当「信号已处理完」的栅栏，
+	// 先加会让等到计数的一方读到半条信号（窗口里少一条，TestSignalCountPublishedAfterEffects）。
+	defer scenarioCounts[sc].Add(1)
 	if p, ok := cfg.infrastructurePrefix(key); ok {
 		// 基础设施来源（中转入口、探针）：不计分、不进来源表，按网段折成一桶只供面板看。
 		// 入口背后的扫描不能让入口被限，也不该逐来源刷屏——真实客户端靠 PROXY protocol 分开（accept_proxyproto.go）。
@@ -468,7 +470,6 @@ func (g *sourceGuard) signalEx(addr net.Addr, sc Scenario, tag string, x signalE
 			e.tagN++
 			if e.tagN >= sourceMultiPortTags && now.Sub(e.multiHit) > sourceMultiPortWindow {
 				e.multiHit = now
-				scenarioCounts[ScenarioMultiPort].Add(1)
 				e.score += scenarioWeights[ScenarioMultiPort]
 				multiFired = true
 			}
@@ -486,6 +487,7 @@ func (g *sourceGuard) signalEx(addr net.Addr, sc Scenario, tag string, x signalE
 	if multiFired {
 		// 同一条连接触发的合成信号，端口已在上一行采样过，不重复算。
 		g.agg.record(key, ScenarioMultiPort, "", now, lvl, authenticated, false, 0, signalExtra{}, false)
+		scenarioCounts[ScenarioMultiPort].Add(1)
 	}
 	if changed && lvl >= 2 {
 		g.degradedEvents.Add(1)
