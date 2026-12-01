@@ -299,43 +299,6 @@ func TestNodeRemovedThenBack(t *testing.T) {
 	}
 }
 
-// 回归：节点从配置里拿掉（能力门跳过等）再加回来，名单没变时也要跟在配置后面补一份全量。
-// 节点端拿掉时连用户一起丢了，加回来是空名单、不会自己要；只靠名单比对就永远不发，全体用户认证失败。
-func TestConfigDropThenBackResendsFull(t *testing.T) {
-	b := newFakeBackend()
-	docA, docB := mkDoc(nodeA, 'a'), mkDoc(nodeB, 'b')
-	b.setConfigs(rosterServerID, []NodeConfigDoc{docA, docB})
-	b.setRosters(rosterServerID, []NodeRoster{mkRoster(nodeA, "v1", 1, 2), mkRoster(nodeB, "w1", 3)})
-	m, s := openRosterSession(t, b, Hello{
-		Features:       []string{FeatureUsersDelta},
-		AppliedConfigs: map[uuid.UUID]string{nodeA: docA.SHA256, nodeB: docB.SHA256},
-		AppliedUsers:   map[uuid.UUID]string{nodeA: "u1-v1", nodeB: "u1-w1"},
-	})
-	drainSession(t, s)
-
-	s.applyConfig(m.seq.Add(1), []NodeConfigDoc{docB})
-	msgs := pending(s)
-	if len(msgs) != 1 || msgs[0].Kind != OutConfig {
-		t.Fatalf("拿掉 nodeA 只应排一条 Config，得 %d 条", len(msgs))
-	}
-	// 迟到的旧回执不能让加回来时省掉全量
-	s.HandleUsersAck(UsersAck{NodeID: nodeA, Version: "u1-v1", OK: true})
-	drainSession(t, s)
-
-	s.applyConfig(m.seq.Add(1), []NodeConfigDoc{docA, docB})
-	cfg := nextNow(t, s, time.Second)
-	if cfg.Kind != OutConfig {
-		t.Fatalf("加回来第一条应是 Config，得 %v", cfg.Kind)
-	}
-	full := nextNow(t, s, time.Second)
-	if full.Kind != OutUsersFull || full.Roster == nil || full.Roster.NodeID != nodeA || full.Roster.Version != "u1-v1" {
-		t.Fatalf("加回来应跟一份 nodeA 全量 u1-v1，得 %v", full)
-	}
-	if rest := pending(s); len(rest) != 0 {
-		t.Fatalf("一直在的 nodeB 不应补发，多了 %d 条", len(rest))
-	}
-}
-
 func TestMembershipFollowsSentRoster(t *testing.T) {
 	b := newFakeBackend()
 	m, s := openRosterSession(t, b, Hello{Features: []string{FeatureUsersDelta}})

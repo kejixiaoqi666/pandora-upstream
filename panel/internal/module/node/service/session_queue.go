@@ -326,6 +326,11 @@ func (s *Session) onDequeueLocked(it *outItem) {
 		}
 		if st := s.nodes[id]; st != nil {
 			st.shiftSent(it.msg.Roster, s.m.now(), s.removedGrace())
+			// needFull 期间排的只会是全量（confirmed 为空）。节点已在发出的配置里时出队的全量才补得上丢掉的名单；
+			// 不在时它只落进节点端的占位节点，下一份不含它的配置会删掉
+			if _, inCfg := s.cfgSent[id]; st.needFull && inCfg {
+				st.needFull = false
+			}
 		}
 	}
 }

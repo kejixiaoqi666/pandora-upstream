@@ -30,7 +30,7 @@ globs:
 - 后台节点列表 `state=cert` 与仪表盘 `CertAttentionNodes` 共用 `repo.CertAttentionBaseCond` / `CertFailingCond` / `CertExpiringCond`（`repo/report_reads.go`，两个占位符依次是 IP 证书、域名证书的门槛，service 按 `CertExpiringIP` / `CertExpiringDomain` 算好传入）；别在别处另写一份证书门槛。
 - 「节点自己能不能下发」只有 `repo.DeliverableNodeCond`；「服务器上该跑哪些节点」只有 `repo.ServedOnServerCond`（`repo/repo.go`）。订阅拉取、后台列表「是否下发」都引用前者，不另写 SQL 变体。
 - 心跳超时不写进 `DeliverableNodeCond`；从没心跳过的服务器不满足条件。运行异常只降级：`repo.NodeDegradedCond`，`preferFresh` 先摘降级节点，全是降级时仍下发（`repo/delivery.go`、`service/delivery.go` 的 `HeartbeatFreshWindow`）。
-- 会话里的名单状态跟着配置里的节点集合走（`service/session_roster.go` 的 `realignRostersLocked`）：节点从下发配置里拿掉（能力门跳过、文档生成失败）时，节点端停掉入站、连内核用户表与本地镜像一起丢掉，这里同时作废它的确认版本；加回来时节点端是空名单、不会自己要，名单没变时 `applyRosters` 也不会再发，所以只要名单已算好就跟在配置后面排一份全量。不对齐的后果是全体用户认证失败、恢复配置也不自愈。守卫 `TestConfigDropThenBackResendsFull`（含拿掉期间迟到的旧回执）。
+- 会话里的名单状态跟着配置里的节点集合走（`service/session_roster.go` 的 `realignRostersLocked`、`rosterState.needFull`）：节点从下发配置里拿掉（能力门跳过、文档生成失败）时，节点端停掉入站、连内核用户表与本地镜像一起丢掉；加回来时节点端是空名单、不会自己要，名单没变时 `applyRosters` 也不会再发。所以拿掉和加回时都置 `needFull`（作废确认版本、撤掉没发出的名单），加回时先撤后排一份最新名单的全量，保证排在这次配置后面；名单还没算过就清掉 `latestVersion`，让下一次计算发全量。`needFull` 要等一份全量在节点已在已发配置（`cfgSent`）里时真正出队才清（拿掉期间发出的全量只落进节点端的占位节点，不算）；期间 ok 回执不写 `confirmed`，所以名单怎么变都只排全量，既不降成增量，也不因「回到已确认版本」被撤掉。不对齐的后果是全体用户认证失败、恢复配置也不自愈。守卫 `session_roster_realign_test.go`（`rosterPeer` 照节点端的做法收消息，增量开关两种会话各跑一遍，含迟到的旧回执、加回后名单又变或回退、占位节点）。
 - 名单版本 `rosterVersion` 前缀 `u1-`（`service/delivery.go`）；同池节点共用一份 `Users` 切片，不要改切片。
 - 账号须 `identity` 的 `ActiveUserGroups`（封禁即断）；可服务订阅来自 `subscription.ServingSubscriptions`。
 

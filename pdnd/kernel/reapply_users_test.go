@@ -12,7 +12,7 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 )
 
-// 回归：SS2022 入站在有活跃连接时，同 tag 带名单重建（改一个入站键、再改回来），每次重建后名单里的用户都要还能连上。
+// 回归：SS2022 入站在有活跃连接时，同 tag 带名单重建（改一个入站键、再改回来），每次重建后名单里的用户都要能建新连接。
 // 曾经的线上症状是改配置后全体用户认证失败、恢复配置也不自愈，最后查明根因在面板（会话名单没跟配置对齐），内核没问题；
 // 这条钉住内核这一侧。
 func TestSS2022ReapplyWithUsersKeepsAuth(t *testing.T) {
@@ -49,6 +49,7 @@ func TestSS2022ReapplyWithUsersKeepsAuth(t *testing.T) {
 		return conn
 	}
 	apply("首次", nil)
+	// held 只为让两次重建都发生在旧入站还有活跃连接时；它自己的去留不在这条用例的断言里（现在重建会关掉它）。
 	held := check("首次")
 	defer held.Close()
 	apply("加上限", map[string]any{"bandwidth_limit_mbps": float64(118)})

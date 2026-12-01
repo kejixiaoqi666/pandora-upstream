@@ -28,6 +28,9 @@ type rosterState struct {
 	removed map[int64]time.Time
 	// confirmed 是节点确认在用的版本（Hello 报告或 UsersAck ok）；增量只在 confirmed == sent.Version 时发
 	confirmed string
+	// needFull 为真：节点端的名单已丢（节点被配置拿掉，或加进配置时节点端还没有它），在一份全量于节点已在
+	// 已发配置里时真正出队之前，confirmed 一直为空、ok 回执不写它，名单怎么变都只排全量（见 realignRostersLocked）
+	needFull bool
 	// sentAt 只用于诊断：最近不同版本名单出队的时间；重发不清掉等待起点。
 	sentAt time.Time
 	// 因 UsersAck 失败而强制重发全量（forceFullLocked）的状态：
@@ -136,17 +139,18 @@ func (s *Session) applyConfig(seq uint64, docs []NodeConfigDoc) {
 }
 
 // realignRostersLocked 让名单状态跟着配置里的节点集合走。
-// 节点从配置里拿掉时（能力门跳过、文档生成失败等），节点端停掉入站、连同内核用户表和本地镜像一起丢掉，这里的确认版本随之作废；
-// 之后再加回来，节点端是带空名单新建的，不会自己发 resync，名单又没变时 applyRosters 也不会再发，全体用户认证失败。
-// 所以加回来时只要名单已算好，就跟在配置后面排一份全量。建流对齐时先配置后名单，那时 latest 还是空，不会多发。
+// 节点从配置里拿掉时（能力门跳过、文档生成失败等），节点端停掉入站、连同内核用户表和本地镜像一起丢掉；之后再加回来，
+// 节点端是带空名单新建的，不会自己发 resync，名单又没变时 applyRosters 也不会再发，全体用户认证失败。
+// 所以拿掉和加回时都置 needFull（作废确认版本、撤掉没发出的名单），加回时名单已算好就排一份全量；还没算好（只有 Hello
+// 报的版本）就清掉 latestVersion，让下一次名单计算按新版本发全量。needFull 期间迟到的 ok 回执不写 confirmed，
+// 否则全量会被当成「节点已有」撤掉、或降成增量。全量先撤后排，保证排在这次配置后面（节点端对先到的全量另有占位节点兜着）。
 func (s *Session) realignRostersLocked(previous, want map[uuid.UUID]string) {
 	for id := range previous {
 		if _, ok := want[id]; ok {
 			continue
 		}
 		if st := s.nodes[id]; st != nil {
-			st.confirmed = ""
-			st.forceWanted = false
+			st.awaitFull()
 			s.dropRosterLocked(id)
 		}
 	}
@@ -154,13 +158,25 @@ func (s *Session) realignRostersLocked(previous, want map[uuid.UUID]string) {
 		if _, ok := previous[id]; ok {
 			continue
 		}
-		// 拿掉期间迟到的回执可能又把 confirmed 写回旧版本，加回来一律当节点什么都没有
-		if st := s.nodes[id]; st != nil && st.latest != nil {
-			st.confirmed = ""
-			st.forceWanted = false
+		st := s.nodes[id]
+		if st == nil {
+			continue
+		}
+		st.awaitFull()
+		s.dropRosterLocked(id)
+		if st.latest != nil {
 			s.putRosterLocked(id, Outbound{Kind: OutUsersFull, Roster: st.latest})
+		} else {
+			st.latestVersion = ""
 		}
 	}
+}
+
+// awaitFull 记下节点端已没有名单：作废确认版本，等一份全量。
+func (st *rosterState) awaitFull() {
+	st.needFull = true
+	st.confirmed = ""
+	st.forceWanted = false
 }
 
 // applyRosters 收一次名单计算的结果（这台服务器每个该跑的节点一份）：逐节点比对，只发变了的。
@@ -261,6 +277,10 @@ func (s *Session) HandleUsersAck(a UsersAck) {
 		return
 	}
 	if a.OK {
+		if st.needFull {
+			// 节点端丢掉名单之前的回执：节点手里已没有这一版
+			return
+		}
 		if st.sent != nil && st.sent.Version == a.Version && st.confirmed != a.Version && !st.sentAt.IsZero() {
 			s.lastUsersAckAt = s.m.now()
 			s.lastUsersAck = s.lastUsersAckAt.Sub(st.sentAt)
