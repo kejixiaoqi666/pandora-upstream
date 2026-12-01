@@ -418,19 +418,30 @@ func TestSniffConnTimerRacesWrites(t *testing.T) {
 }
 
 // 首批字节写往上游时上游不读（背压）：截止时间与 Close 都要打断这次写，不能无期限挂着（#117 审查阻塞 1）。
+// Close 本身也限时：改坏时它会跟着挂住，不限时的话要等到 go test 的 10 分钟超时才红。
 func TestSniffConnFlushObeysDeadlineAndClose(t *testing.T) {
+	closeWithin := func(t *testing.T, c net.Conn) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() { _ = c.Close(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("Close 被写往上游的首批字节挂住")
+		}
+	}
 	for _, stop := range []string{"写截止时间", "Close"} {
 		t.Run(stop, func(t *testing.T) {
 			withSniffTimeout(t, 5*time.Second)
 			up, peer := net.Pipe() // peer 不读：写 up 一直挂着
 			t.Cleanup(func() { _ = peer.Close() })
 			c := newSniffConn(context.Background(), sniffTestMeta(), sniffTestDest, func(context.Context, route.Meta) (net.Conn, error) { return up, nil })
-			defer c.Close()
+			defer closeWithin(t, c)
 			wrote := make(chan error, 1)
 			go func() { _, err := c.Write(sniffClientHello(t, "a.example.com")); wrote <- err }()
 			time.Sleep(30 * time.Millisecond) // 让它进到写上游
 			if stop == "Close" {
-				_ = c.Close()
+				closeWithin(t, c)
 			} else {
 				_ = c.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
 			}

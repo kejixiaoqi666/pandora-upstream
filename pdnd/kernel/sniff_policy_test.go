@@ -5,6 +5,7 @@ package kernel
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
 	"testing"
@@ -88,31 +89,78 @@ func TestSniffedDomainCanStillBlock(t *testing.T) {
 	srv.accept(t)
 }
 
-// 嗅探期间分流热换：旧 runtime 已经关了（出站集合关掉后什么都拨不出去），拨号要用拨号这一刻的 runtime。
-func TestSniffDialsWithRuntimeAfterHotSwap(t *testing.T) {
+// 嗅探期间分流热换：旧 runtime 已经关了（出站集合关掉后什么都拨不出去），拨号要用拨号这一刻的 runtime；而且原始目标
+// 要在新规则上再判一次（GPT 审查阻塞）：旧规则放行，等 ClientHello 时换成「good.example → direct、目标端口 → block」，
+// 客户端报 good.example，改前按嗅探后的 meta 直接选路、拨通了本该按端口拦的连接。TCP、UDP 各一遍；新规则放行的一格
+// 守的是「用拨号这一刻的 runtime」（用嗅探开始时的旧 runtime 拨不出去）。
+func TestSniffHotSwapUsesNewRules(t *testing.T) {
 	allowLoopbackTargets(t)
 	withSniffTimeout(t, 5*time.Second)
-	srv := newSniffUpstreamServer(t)
-	addr := srv.ln.Addr().(*net.TCPAddr)
-	dest := M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), uint16(addr.Port))
-	routes := []core.Route{{Matcher: map[string]any{"domain_suffix": "bad.example"}, OutboundTag: BlockTag}}
-	plane := sniffTestPlane(t, routes...)
-	meta := route.Meta{IP: dest.Addr, Port: dest.Port, Network: "tcp", Protocol: "vless"}
-	conn, err := plane.DialTCP(context.Background(), meta, dest)
-	if err != nil {
-		t.Fatal(err)
+	old := []core.Route{{Matcher: map[string]any{"domain_suffix": "bad.example"}, OutboundTag: BlockTag}}
+	for _, network := range []string{"tcp", "udp"} {
+		for _, blocked := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/新规则按端口拦=%v", network, blocked), func(t *testing.T) {
+				var dest M.Socksaddr
+				var srv *sniffUpstreamServer
+				var dst *sniffUDPTarget
+				if network == "tcp" {
+					srv = newSniffUpstreamServer(t)
+					dest = M.SocksaddrFromNet(srv.ln.Addr())
+				} else {
+					dst = newSniffUDPTarget(t)
+					dest = M.SocksaddrFromNet(dst.target.LocalAddr())
+				}
+				routes := old
+				if blocked {
+					routes = []core.Route{
+						{Matcher: map[string]any{"domain_suffix": "good.example"}, OutboundTag: DirectTag},
+						{Matcher: map[string]any{"port": int(dest.Port)}, OutboundTag: BlockTag},
+					}
+				}
+				plane := sniffTestPlane(t, old...)
+				meta := route.Meta{IP: dest.Addr, Port: dest.Port, Network: network, Protocol: "vless"}
+				swap := func() {
+					next, err := Build(&core.Routing{Routes: routes})
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { _ = next.Close() })
+					_ = plane.swap(next).Close() // 同 nativecore 热换分流：换上新的、关掉旧的
+				}
+				if network == "tcp" {
+					conn, err := plane.DialTCP(context.Background(), meta, dest)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer conn.Close()
+					swap()
+					_, err = conn.Write(sniffClientHello(t, "www.good.example"))
+					if blocked {
+						expectNoAccept(t, srv, 300*time.Millisecond)
+						return
+					}
+					if err != nil {
+						t.Fatalf("热换之后拨号失败：%v", err)
+					}
+					srv.accept(t)
+					return
+				}
+				conn, err := plane.ListenUDP(context.Background(), meta, dest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer conn.Close()
+				swap()
+				for _, p := range sniffQUICInitials(t, "www.good.example") {
+					_, _ = conn.WriteTo(p, dest.UDPAddr())
+				}
+				pkts, _ := udpTargetReceived(dst.target, 300*time.Millisecond)
+				if blocked != (pkts == 0) {
+					t.Fatalf("新规则按端口拦=%v，目标收到 %d 个包", blocked, pkts)
+				}
+			})
+		}
 	}
-	defer conn.Close()
-	next, err := Build(&core.Routing{Routes: routes})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = next.Close() })
-	_ = plane.swap(next).Close() // 同 nativecore 热换分流：换上新的、关掉旧的
-	if _, err := conn.Write(sniffClientHello(t, "www.good.example")); err != nil {
-		t.Fatalf("热换之后拨号失败：%v", err)
-	}
-	srv.accept(t)
 }
 
 // hy2 / TUIC 真入站，「quic → block」：先发一个不是 QUIC 的包把会话定成直连，再往别的目标发 QUIC Initial，
@@ -279,5 +327,46 @@ func TestUDPNewDestinationSniffOnlyTightens(t *testing.T) {
 	meta.Port = 443
 	if !matches(meta, []byte("not-quic"), DirectTag) || matches(meta, pkts[0], DirectTag) {
 		t.Fatal("direct 的会话：不是 QUIC 的包该放，嗅出 quic 的不该放")
+	}
+}
+
+// 分流规则审计与嗅探：选出站、计审计都在嗅探定下来之后按补全后的 meta 做，一条连接只计一次。审计规则写在
+// app_protocol 上（「TLS 直连、审计」）时按嗅出的协议计，不再计嗅探前的 meta 会命中的那条；嗅探前已判成拦截的（端口拦截带审计）直接计那条拦截规则。
+func TestSniffedConnectionCountsAuditOnce(t *testing.T) {
+	allowLoopbackTargets(t)
+	withSniffTimeout(t, 5*time.Second)
+	srv := newSniffUpstreamServer(t)
+	dest := M.SocksaddrFromNet(srv.ln.Addr())
+	plane := sniffTestPlane(t,
+		core.Route{Matcher: map[string]any{"port": 9}, OutboundTag: BlockTag, Audit: 6},
+		core.Route{Matcher: map[string]any{"app_protocol": "tls"}, OutboundTag: DirectTag, Audit: 5},
+		// 嗅探前的 meta 命中的是这条：按嗅探前的计会多出一个 7
+		core.Route{Matcher: map[string]any{"network": "tcp"}, OutboundTag: DirectTag, Audit: 7})
+	var store auditStore
+	plane.tag, plane.audits = "in", &store
+	meta := route.Meta{IP: dest.Addr, Port: dest.Port, Network: "tcp", Protocol: "vless", UserID: 3}
+	conn, err := plane.DialTCP(context.Background(), meta, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if got := store.take("in"); len(got) != 0 {
+		t.Fatalf("嗅探定下来之前不该计审计：%+v", got)
+	}
+	if _, err := conn.Write(sniffClientHello(t, "www.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	srv.accept(t)
+	if got := store.take("in"); len(got) != 1 || got[0].AuditID != 5 || got[0].Hits != 1 {
+		t.Fatalf("应按嗅出的 tls 计审计 5 一次：%+v", got)
+	}
+
+	meta.Port = 9
+	if blocked, err := plane.DialTCP(context.Background(), meta, M.SocksaddrFrom(dest.Addr, 9)); err == nil {
+		_ = blocked.Close()
+		t.Fatal("端口 9 应被拦")
+	}
+	if got := store.take("in"); len(got) != 1 || got[0].AuditID != 6 || got[0].Hits != 1 {
+		t.Fatalf("嗅探前已拦的应计拦截规则 6 一次：%+v", got)
 	}
 }

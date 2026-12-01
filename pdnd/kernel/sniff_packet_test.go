@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"reflect"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	quic "github.com/apernet/quic-go"
 
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -295,5 +297,134 @@ func TestSniffPacketConnWriteToNeverBlocksOnListen(t *testing.T) {
 		if got, _ := dst.recv(t); !bytes.Equal(got, []byte{0x00, byte(i)}) {
 			t.Fatalf("排队的第 %d 个包：%v", i, got)
 		}
+	}
+}
+
+// resolvingUDPConn 是直连出站租约的替身：交出一个解析器（resolveUDPAddr 按它解析域名目标），包照常发到真 socket。
+type resolvingUDPConn struct {
+	net.PacketConn
+	resolve func(host string) ([]netip.Addr, error)
+}
+
+func (c resolvingUDPConn) DomainResolver() outbound.DomainResolver { return c }
+
+func (c resolvingUDPConn) ResolveDomain(_ context.Context, host string) ([]netip.Addr, error) {
+	return c.resolve(host)
+}
+
+// udpTargetReceived 数 target 在 wait 内收到的包数与字节数（每收到一个就重新等 wait）。
+func udpTargetReceived(target net.PacketConn, wait time.Duration) (pkts, size int) {
+	b := make([]byte, 65536)
+	for {
+		_ = target.SetReadDeadline(time.Now().Add(wait))
+		n, _, err := target.ReadFrom(b)
+		if err != nil {
+			return pkts, size
+		}
+		pkts, size = pkts+1, size+n
+	}
+}
+
+// 调用方按 WriteTo 的返回值计上行流量（SS、hy2 / TUIC 等）。攒着、排队、交给解析的包还没发出去，之后可能被丢
+// （队列满、建上游失败、解析失败），计费只能少不能多：返回值之和不超过上游真收到的字节（Opus 审查：改前建上游期间
+// 写 100 个 1000 字节计 100000、上游收到 16 个；建不起来时计 100000、收到 0 个）。排队有包数与字节两道上限。
+func TestSniffPacketConnBillsOnlyWrittenBytes(t *testing.T) {
+	withSniffTimeout(t, 5*time.Second)
+	for _, tc := range []struct {
+		name       string
+		size, want int // 每包字节；建上游期间写 100 个，建好后上游应收到 want 个
+	}{
+		{"包数上限", 1000, sniffQueueMax},
+		{"字节上限", 8000, sniffQueueBytes / 8000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dst := newSniffUDPTarget(t)
+			release := make(chan struct{})
+			c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(ctx context.Context, meta route.Meta) (net.PacketConn, error) {
+				<-release
+				return dst.listenFn(ctx, meta)
+			})
+			defer c.Close()
+			billed := 0
+			for range 100 {
+				n, err := c.WriteTo(bytes.Repeat([]byte{0}, tc.size), dst.target.LocalAddr())
+				if err != nil {
+					t.Fatal(err)
+				}
+				billed += n
+			}
+			close(release)
+			pkts, size := udpTargetReceived(dst.target, 500*time.Millisecond)
+			if pkts != tc.want || billed > size {
+				t.Fatalf("上游收到 %d 个包、%d 字节（期望 %d 个），计费 %d 字节", pkts, size, tc.want, billed)
+			}
+			// 定下来之后照常按真写出的计
+			if n, err := c.WriteTo([]byte("after"), dst.target.LocalAddr()); n != 5 || err != nil {
+				t.Fatalf("定下来之后 WriteTo = %d, %v", n, err)
+			}
+			if got, _ := dst.recv(t); string(got) != "after" {
+				t.Fatalf("定下来之后的包：%q", got)
+			}
+		})
+	}
+	t.Run("建上游失败", func(t *testing.T) {
+		c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) {
+			return nil, errors.New("建上游失败")
+		})
+		defer c.Close()
+		for range 100 {
+			if n, _ := c.WriteTo(bytes.Repeat([]byte{0}, 1000), &net.UDPAddr{}); n != 0 {
+				t.Fatalf("没发出去的包计了 %d 字节", n)
+			}
+		}
+	})
+	t.Run("解析失败", func(t *testing.T) {
+		raw, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		up := resolvingUDPConn{PacketConn: raw, resolve: func(string) ([]netip.Addr, error) { return nil, errors.New("NXDOMAIN") }}
+		c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) { return up, nil })
+		defer c.Close()
+		dead := M.Socksaddr{Fqdn: "nxdomain.example.test", Port: 9}
+		for range 3 {
+			if n, _ := c.WriteTo([]byte("x"), dead); n != 0 {
+				t.Fatalf("解析失败的包计了 %d 字节", n)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
+}
+
+// 定下来以后调用方还会把原样的域名目标交进来（SS 在没定下来时缓存的 lastAddr 有 30 秒）：包装要在真上游上按出站解析
+// 后发出去，不能丢（缓存没命中时另起 goroutine 解析）。定下来后 resolveUDPAddr 直接按真上游解析，返回能发的地址。
+func TestSniffPacketConnResolvesDomainAfterSettled(t *testing.T) {
+	withSniffTimeout(t, 5*time.Second)
+	dst := newSniffUDPTarget(t)
+	port := dst.target.LocalAddr().(*net.UDPAddr).Port
+	raw, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := resolvingUDPConn{PacketConn: raw, resolve: func(string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+	}}
+	c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) { return up, nil })
+	defer c.Close()
+	_, _ = c.WriteTo([]byte("first"), dst.target.LocalAddr())
+	if got, _ := dst.recv(t); string(got) != "first" {
+		t.Fatalf("首包：%q", got)
+	}
+	domain := M.Socksaddr{Fqdn: "cached.example.test", Port: uint16(port)}
+	_, _ = c.WriteTo([]byte("by-domain"), domain)
+	if got, _ := dst.recv(t); string(got) != "by-domain" {
+		t.Fatalf("定下来后按域名发的包：%q", got)
+	}
+	addr, err := resolveUDPAddr(context.Background(), c, domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, ok := addr.(*net.UDPAddr); !ok || u.Port != port || !u.IP.IsLoopback() {
+		t.Fatalf("定下来后 resolveUDPAddr 应按真上游解析成地址，得到 %T %v", addr, addr)
 	}
 }

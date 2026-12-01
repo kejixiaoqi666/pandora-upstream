@@ -164,7 +164,8 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 			if cur == nil {
 				return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 			}
-			return p.dialWith(ctx, cur, sniffed, sniffedDomain(meta, sniffed), destination)
+			m := dialMeta(cur, meta, sniffed)
+			return p.dialWith(ctx, cur, m, sniffedDomain(meta, m), destination)
 		}), nil
 	}
 	return p.dialWith(ctx, r, meta, "", destination)
@@ -196,6 +197,16 @@ func (p *routedDataPlane) sniffs(r *Runtime, meta route.Meta) bool {
 	return r.NeedsSniff(meta) && r.Select(meta) != BlockTag
 }
 
+// dialMeta 返回拨号这一刻按哪份 meta 选出站。嗅探开始时只在当时的 runtime 上判过原始目标，嗅探期间分流可能热换
+// 成新规则：原始目标在新规则下已经是 block 的照拦（按原始 meta 选，选出的就是 block），只能多拦、不能少拦，同 sniffs；
+// 否则按嗅探补全后的选。
+func dialMeta(cur *Runtime, orig, sniffed route.Meta) route.Meta {
+	if cur.Select(orig) == BlockTag {
+		return orig
+	}
+	return sniffed
+}
+
 // sniffedDomain 返回嗅探补进 meta 的域名（客户端给了域名时不补，返回空）。
 func sniffedDomain(orig, sniffed route.Meta) string {
 	if orig.Domain == "" {
@@ -219,7 +230,8 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 			if cur == nil {
 				return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 			}
-			return p.listenWith(ctx, cur, sniffed, sniffedDomain(meta, sniffed), destination)
+			m := dialMeta(cur, meta, sniffed)
+			return p.listenWith(ctx, cur, m, sniffedDomain(meta, m), destination)
 		}), nil
 	}
 	return p.listenWith(ctx, r, meta, "", destination)

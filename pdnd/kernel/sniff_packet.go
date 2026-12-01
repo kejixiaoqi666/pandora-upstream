@@ -159,6 +159,10 @@ func (c *sniffPacketConn) queue(p []byte, addr net.Addr) {
 }
 
 // WriteTo 不等建上游（见文件头）：攒数据、排队、丢包都在锁里当场办完。
+//
+// 返回值是这次真写给上游的字节数，调用方按它计上行流量。攒下、排队、交给解析 goroutine 的包这会儿都还没发出去，
+// 之后可能发出、也可能被丢（队列满、建上游失败、解析失败、连接关了），一律返回 0：宁少扣、不多扣（丢的不计费）。
+// 代价是嗅探会话开头那几个包（最多 sniffQueueMax 个、sniffQueueBytes 字节）不计上行。
 func (c *sniffPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	c.mu.Lock()
 	switch c.state {
@@ -170,13 +174,13 @@ func (c *sniffPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 			go c.connect(r)
 		}
 		c.mu.Unlock()
-		return len(p), nil
+		return 0, nil
 	case sniffDialing:
 		if len(c.pending) < sniffQueueMax && c.size+len(p) <= sniffQueueBytes {
 			c.queue(p, addr)
 		}
 		c.mu.Unlock()
-		return len(p), nil
+		return 0, nil
 	}
 	up, err := c.up, c.err
 	if dest, ok := pendingFqdn(addr); ok && err == nil {
@@ -188,7 +192,7 @@ func (c *sniffPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 				go c.resolveAndWrite(up, append([]byte(nil), p...), addr)
 			}
 			c.mu.Unlock()
-			return len(p), nil
+			return 0, nil
 		}
 		addr = cached
 	}
