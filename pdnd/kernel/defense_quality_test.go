@@ -505,9 +505,18 @@ func TestProxyProtocolPendingCapped(t *testing.T) {
 	newTestGuard(t, func(c *DefenseConfig) {
 		c.ProxyProtocolFrom = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 	})
-	// 先把计数顶到上限，模拟 proxyPendingMax 条连接都在等头。
-	proxyPending.Store(proxyPendingMax)
-	t.Cleanup(func() { proxyPending.Store(0) })
+	// proxyPending 是全进程的计数：前面用例的连接 goroutine 要等交出连接（或等头超时）后才减，可能晚于本用例开始。
+	// 先等它们收尾再接管计数，否则它们的 -1 会记到这里；收尾只减自己加的，不 Store(0) 抹掉别人的记账。
+	deadline := time.Now().Add(proxyHeaderTimeout + 2*time.Second)
+	for proxyPending.Load() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("前面用例留下的等头连接没有收尾：%d", proxyPending.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// 再把计数顶到上限，模拟 proxyPendingMax 条连接都在等头。
+	proxyPending.Add(proxyPendingMax)
+	t.Cleanup(func() { proxyPending.Add(-proxyPendingMax) })
 	addr, got := proxyLoop(t)
 	client, err := net.Dial("tcp", addr)
 	if err != nil {
