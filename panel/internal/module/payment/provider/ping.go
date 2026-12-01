@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Pinger 由能做连通测试的渠道实现：用当前凭据向渠道发一个只读请求（不建单、不改渠道侧任何东西）。
@@ -38,6 +39,26 @@ func GatewayMessage(body []byte) string {
 		return cleanMessage(messageFrom(arr[0]))
 	}
 	return ""
+}
+
+// logSnippetMax 是 LogSnippet 的长度上限（字节）。
+const logSnippetMax = 200
+
+// LogSnippet 是响应体的纯文本截短版，只用于日志（排查渠道回了什么）：前 200 字节（不切断 UTF-8 字符），
+// 控制字符（含换行）换成空格。不进接口响应：纯文本、HTML 错误页可能带对端地址与版本，回给后台与用户的只有 GatewayMessage。
+func LogSnippet(body []byte) string {
+	if len(body) > logSnippetMax {
+		body = body[:logSnippetMax]
+		for len(body) > 0 && !utf8.Valid(body) {
+			body = body[:len(body)-1]
+		}
+	}
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, string(body)))
 }
 
 func messageFrom(obj map[string]json.RawMessage) string {

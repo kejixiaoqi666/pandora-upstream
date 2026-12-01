@@ -19,6 +19,10 @@ func onChainServerExp(t *testing.T, status string, expMs int64) *httptest.Server
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/payments/epay/v1/order/create-transaction/submit.php", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("type") == "usdt.plain" {
+			http.Error(w, "upstream down\nretry later", http.StatusBadGateway)
+			return
+		}
 		if r.URL.Query().Get("type") != "usdt.polygon" {
 			http.Error(w, `{"status_code":10009,"message":"param parse error"}`, http.StatusBadRequest)
 			return
@@ -77,6 +81,11 @@ func TestOnChainGatewayRefusal(t *testing.T) {
 	_, err := p.CreatePayment(context.Background(), provider.CreateRequest{OutTradeNo: "AO1", Amount: decimal.RequireFromString("20.00"), Subject: "x", Method: "usdt.tron", NotifyURL: "https://a.example.com/n"})
 	if err == nil || !strings.Contains(err.Error(), "param parse error") {
 		t.Fatalf("渠道拒绝时应带渠道原话，得到 %v", err)
+	}
+	// 不是 JSON：原话为空，日志用的错误里仍有截短的响应体（换行折成空格）
+	_, err = p.CreatePayment(context.Background(), provider.CreateRequest{OutTradeNo: "AO2", Amount: decimal.RequireFromString("20.00"), Subject: "x", Method: "usdt.plain", NotifyURL: "https://a.example.com/n"})
+	if err == nil || !strings.Contains(err.Error(), `"upstream down retry later"`) {
+		t.Fatalf("非 JSON 的拒绝应在日志错误里带响应体，得到 %v", err)
 	}
 }
 

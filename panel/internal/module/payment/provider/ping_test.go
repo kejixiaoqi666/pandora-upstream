@@ -26,3 +26,17 @@ func TestGatewayMessage(t *testing.T) {
 		}
 	}
 }
+
+// LogSnippet 只进日志：非 JSON 也留，换行折成空格，截到 200 字节且不切断汉字。
+func TestLogSnippet(t *testing.T) {
+	if got := LogSnippet([]byte("<html>\r\n502 Bad Gateway\n</html>")); got != "<html>  502 Bad Gateway </html>" {
+		t.Errorf("换行应折成空格：%q", got)
+	}
+	// 「长」占 3 字节：200 字节里放得下 66 个，第 67 个只剩 2 字节，整个丢掉
+	if got := LogSnippet([]byte(strings.Repeat("长", 250))); got != strings.Repeat("长", 66) {
+		t.Errorf("应截到 66 个完整的字：%d 字节", len(got))
+	}
+	if got := LogSnippet([]byte(" ok ")); got != "ok" {
+		t.Errorf("短的原样（去首尾空白）：%q", got)
+	}
+}

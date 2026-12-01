@@ -55,7 +55,7 @@ func (p *Provider) createOnChain(ctx context.Context, submitURL string) (provide
 	switch resp.StatusCode {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
 	default:
-		return provider.CreateResponse{}, fmt.Errorf("epay: 链上建单被拒（HTTP %d）: %s", resp.StatusCode, provider.GatewayMessage(body))
+		return provider.CreateResponse{}, fmt.Errorf("epay: 链上建单被拒（HTTP %d）: %s（响应体 %q）", resp.StatusCode, provider.GatewayMessage(body), provider.LogSnippet(body))
 	}
 
 	checkout, _, err := p.checkoutURL(resp.Header.Get("Location"))
@@ -133,7 +133,7 @@ func (p *Provider) PaymentDisplay(ctx context.Context, redirectURL string) (prov
 		return provider.Display{}, fmt.Errorf("epay: 读取收银台数据失败: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return provider.Display{}, fmt.Errorf("epay: 收银台数据返回 HTTP %d: %s", resp.StatusCode, provider.GatewayMessage(body))
+		return provider.Display{}, fmt.Errorf("epay: 收银台数据返回 HTTP %d: %s（响应体 %q）", resp.StatusCode, provider.GatewayMessage(body), provider.LogSnippet(body))
 	}
 	var cr checkoutResp
 	if err := json.Unmarshal(body, &cr); err != nil {
