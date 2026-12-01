@@ -50,6 +50,11 @@ const (
 // 面板据此决定订阅里给不给 Shadowsocks 节点写客户端 udp-over-tcp；旧节点端不认，客户端开了 UoT 后 UDP 全断。
 const FeatureSSUoT = "ss_uot_v1"
 
+// FeatureBandwidthLimit 是 Hello 里「认配置文档顶层 bandwidth_limit_mbps（入站全部上游连接共用的总带宽）」的能力名。
+// 旧节点端非严格入站会忽略这个键、照旧不限，fless / fraw 这类严格入站会整份拒收，所以面板在服务器
+// 不是每台在线机器都声明了它时，下发前去掉这个键（kernel/node_bandwidth.go）。
+const FeatureBandwidthLimit = "bandwidth_limit_v1"
+
 // FeatureAccess 是 Hello / Welcome 里「能收发访问留证上报」的能力名（docs/pdnd-access-log.md）。
 const FeatureAccess = "access_v1"
 

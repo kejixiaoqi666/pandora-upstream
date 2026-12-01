@@ -15,6 +15,7 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
+	"golang.org/x/time/rate"
 )
 
 // NativeCore is the control/data-plane owner for Pandora's native protocol
@@ -75,6 +76,8 @@ type routedDataPlane struct {
 	// tag 是这个入站的完整标签（多面板时带面板前缀），rec 是访问留证记录器（nil 为关闭）。
 	tag string
 	rec *access.Recorder
+	// bw 是这个入站的总带宽令牌桶（node_bandwidth.go），nil = 不限。
+	bw *rate.Limiter
 }
 
 // recordAccess 在连接建立处记一笔访问：只做一次非阻塞入队，账号未知（UserID 为 0）不记。
@@ -121,7 +124,7 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	}
 	conn, err := r.DialTCP(ctx, meta, destination)
 	p.recordAccess(meta, destination, err != nil)
-	return conn, base.MarkConnError(base.ConnErrUpstream, err)
+	return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 }
 
 func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
@@ -133,7 +136,7 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	}
 	conn, err := r.ListenUDP(ctx, meta, destination)
 	p.recordAccess(meta, destination, err != nil)
-	return conn, base.MarkConnError(base.ConnErrUpstream, err)
+	return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 }
 
 // NewNativeCoreWithLogger 是生产入口：main.go 把 installLogger 装好的 logger 直接传进来，
@@ -366,7 +369,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		c.stashRetiredTraffic(cfg.Tag, previous)
 	}
 
-	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access}
+	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access, bw: newNodeBandwidth(cfg)}
 	certs := &base.FileCertSet{}
 	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()
@@ -463,7 +466,7 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 		_ = adapter.Close()
 		return nil, err
 	}
-	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access}
+	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access, bw: newNodeBandwidth(&spec.Config)}
 	certs := &base.FileCertSet{}
 	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()
