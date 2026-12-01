@@ -33,17 +33,17 @@ func (h *ssUDPHub) udpRouteMeta(dest vlessDestination, client netip.AddrPort) ro
 	}
 }
 
-// routeAllows 报告发往 dest 的包能否走本会话的上游。会话建立时数据面不支持查询
+// routeAllows 报告发往 dest 的包 payload 能否走本会话的上游。会话建立时数据面不支持查询
 // （routeOK 为 false）就不查。
 //
 // 读循环所有用户共用，不能等 DNS：域名目标比到 IP 类规则时只查缓存（ruleResolver.Peek）。缓存里没有就报
 // pending，这个包丢掉（同「解析期间到的包丢掉」）；Peek 已在后台发起解析（与这个包最后走哪个出站无关），
 // 缓存热了之后到的包照常复查。Peek 的后台解析有全局在途上限，满了不发起、照样报没命中：这时包也按 pending
 // 丢，不当「解析失败、IP 规则不命中」放行，否则刷满名额就能绕过「IP 段 → 拦截」。在 IP 类规则之前就命中的
-// 包不解析、不受影响。
+// 包不解析、不受影响。嗅探相关的几次查询（会话按嗅探定下来的出站、新目标首包的 QUIC 嗅探）同样只查缓存。
 //
 // routed 是发包要用的分流解析（没解析为 nil）：直连只发往分流判过的地址，不再另查 DNS。
-func (s *ssUDPSession) routeAllows(dest vlessDestination) (routed *outbound.Routed, allow, pending bool) {
+func (s *ssUDPSession) routeAllows(dest vlessDestination, payload []byte) (routed *outbound.Routed, allow, pending bool) {
 	if !s.routeOK {
 		return nil, true, false
 	}
@@ -83,11 +83,11 @@ func (s *ssUDPSession) routeAllows(dest vlessDestination) (routed *outbound.Rout
 	}
 	meta := s.hub.udpRouteMeta(dest, s.clientAddr())
 	meta.ResolveIP = peek
-	tag, routed, ok := selectUDPRoute(s.ctx, s.hub.udpPlane, meta)
+	routed, ok := udpRouteMatches(s.ctx, s.hub.udpPlane, meta, payload, routeTag)
 	if pending {
 		return nil, false, true
 	}
-	if !ok || tag != routeTag {
+	if !ok {
 		return nil, false, false
 	}
 	s.mu.Lock()

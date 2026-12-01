@@ -76,6 +76,8 @@ func hy2UplinkUDP(ctx context.Context, conn N.PacketConn, upstream hy2UDPUpstrea
 				settled := newHy2UDPUpstream(real)
 				writer = newHy2BatchWriter(settled.conn, settled.batch)
 				writer.guard = guard
+				// 嗅探期间缓存的是原样的域名（resolveUDPAddr），换成真上游后按它重新解析。
+				resolver = &hy2UDPResolver{ctx: ctx, upstream: real}
 				sniffing = nil
 			}
 		}

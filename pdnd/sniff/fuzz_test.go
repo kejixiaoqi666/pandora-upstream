@@ -34,6 +34,12 @@ func FuzzStream(f *testing.F) {
 		if done && (!fullDone || r != full) {
 			t.Fatalf("前 %d 字节的结论 %+v 与全部字节的 %+v（done=%v）不同", k, r, full, fullDone)
 		}
+		// 分两段喂同一个 StreamSniffer（增量解析）与一次喂完结论相同
+		var s StreamSniffer
+		s.Add(data[:k])
+		if r2, done2 := s.Add(data[k:]); r2 != full || done2 != fullDone {
+			t.Fatalf("在 %d 处切成两段喂：%+v done=%v，一次喂完：%+v done=%v", k, r2, done2, full, fullDone)
+		}
 	})
 }
 

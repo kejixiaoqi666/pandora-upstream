@@ -11,6 +11,7 @@ import (
 
 	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
+	"github.com/aegispanel/nodeagent/sniff"
 )
 
 // udpRouteSelector 是能报出 route.Meta 会走哪个出站的数据面（NativeCore 的 routedDataPlane 与测试替身实现它）；
@@ -54,9 +55,9 @@ func newUDPRouteGuard(ctx context.Context, plane DataPlane, meta route.Meta, fir
 // firstRouted 是首包目标分流时的解析（没解析为 nil）。
 func (g *udpRouteGuard) firstRouted() *outbound.Routed { return g.lastRouted }
 
-// allows 报告发往 destination 的包能否走会话的上游，并交回发包要用的分流解析（没解析为 nil）。nil 守卫与查不了
+// allows 报告发往 destination 的包 payload 能否走会话的上游，并交回发包要用的分流解析（没解析为 nil）。nil 守卫与查不了
 // 路由的数据面放行（与 SS 一致）。
-func (g *udpRouteGuard) allows(destination M.Socksaddr) (*outbound.Routed, bool) {
+func (g *udpRouteGuard) allows(destination M.Socksaddr, payload []byte) (*outbound.Routed, bool) {
 	if g == nil || !g.ok {
 		return nil, true
 	}
@@ -78,11 +79,46 @@ func (g *udpRouteGuard) allows(destination M.Socksaddr) (*outbound.Routed, bool)
 	}
 	meta := g.meta
 	meta.Domain, meta.IP, meta.Port = destination.Fqdn, destination.Addr, destination.Port
-	tag, routed, ok := selectUDPRoute(g.ctx, g.plane, meta)
-	if !ok || tag != g.tag {
+	routed, ok := udpRouteMatches(g.ctx, g.plane, meta, payload, g.tag)
+	if !ok {
 		return nil, false
 	}
 	g.last, g.lastRouted = destination, routed
+	return routed, true
+}
+
+// udpSniffSelector 是能报告「发往 meta 的包值不值得嗅探」的数据面（routedDataPlane）。
+type udpSniffSelector interface {
+	NeedsSniff(route.Meta) bool
+}
+
+// udpRouteMatches 报告会话换到新目标 meta 时，这个目标的第一个包 payload 能否走出站 tag 的会话上游。
+// 先按目标本身查；规则用得上嗅探时，这个包再单独过一次 QUIC 嗅探（认得出协议，ClientHello 在这一包里收全时也补域名），
+// 按补全后的 meta 再查一次，两次都要是 tag：不然「quic → block」能靠先发一个别的包把会话定成直连、再往别处发 QUIC 绕过
+// （#117 审查 Y3）。嗅探结果只能多拦、不能少拦：按目标本身已经不放的，嗅出什么都不放。
+// 只看每个新目标的第一个包，是尽力而为：发往同一目标的后续包不再嗅探（先往这个目标发一个别的包、再发 QUIC 仍然过得去），
+// ClientHello 跨包时域名类条件拿不到嗅出的域名。逐包嗅探要在全入站共用的读循环里给每个 Initial 解一次密，代价不划算。
+//
+// routed 是按目标本身分流时的解析（发包用它，嗅出的域名只用来比规则，不改发往哪里）。两次查询用同一个 meta.ResolveIP：
+// SS 的读循环装的只查缓存的那个，第二次没命中照样记成 pending（见 ssUDPSession.routeAllows）。
+func udpRouteMatches(ctx context.Context, plane DataPlane, meta route.Meta, payload []byte, tag string) (*outbound.Routed, bool) {
+	got, routed, ok := selectUDPRoute(ctx, plane, meta)
+	if !ok || got != tag {
+		return nil, false
+	}
+	s, ok := plane.(udpSniffSelector)
+	if !ok || len(payload) == 0 || !s.NeedsSniff(meta) {
+		return routed, true
+	}
+	var q sniff.QUICSniffer
+	r, _ := q.Add(payload)
+	if r.Protocol == "" {
+		return routed, true
+	}
+	got, _, ok = selectUDPRoute(ctx, plane, sniffedMeta(meta, r))
+	if !ok || got != tag {
+		return nil, false
+	}
 	return routed, true
 }
 

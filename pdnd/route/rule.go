@@ -527,10 +527,15 @@ func (r *Rule) newSniffProbe() *sniffProbe {
 	if r.appProtos == nil && !domainDep {
 		return nil
 	}
-	p := &sniffProbe{withDomain: *r, withoutDomain: *r}
+	p := &sniffProbe{needApp: r.appProtos != nil, withDomain: *r, withoutDomain: *r}
+	// 每个传输层记一个这条规则要、又能在那个传输层上嗅出的协议：取哪一个都行，判定时当作嗅出的就是它
 	for v := range r.appProtos {
-		p.app = v // 取哪一个都行：判定时当作嗅出的就是它
-		break
+		switch sniff.Transport(v) {
+		case "tcp":
+			p.appTCP = v
+		case "udp":
+			p.appUDP = v
+		}
 	}
 	w := &p.withoutDomain
 	w.domains, w.suffixes, w.keywords, w.regexps = nil, suffixSet{}, nil, nil
@@ -542,18 +547,28 @@ func (r *Rule) newSniffProbe() *sniffProbe {
 
 // sniffProbe 是一条规则补上嗅探信息之后的判定（newSniffProbe）。
 type sniffProbe struct {
-	app           string
-	withDomain    Rule // 目标已有域名：只有 app_protocol 待定
-	withoutDomain Rule // 目标没有域名：域名类条件与含域名的规则集也待定
+	needApp bool // 规则有 app_protocol 条件
+	// appTCP、appUDP 是规则要的协议里能在 TCP 流、UDP 包上嗅出的一个；为空表示那个传输层上嗅不出规则要的任何协议。
+	appTCP, appUDP string
+	withDomain     Rule // 目标已有域名：只有 app_protocol 待定
+	withoutDomain  Rule // 目标没有域名：域名类条件与含域名的规则集也待定
 }
 
 // couldMatch 报告补上嗅探信息后这条规则还可能命中（规则本身已判过不中）。
 func (p *sniffProbe) couldMatch(m *Meta, domain string) bool {
+	var app string
+	switch strings.ToLower(m.Network) {
+	case "tcp":
+		app = p.appTCP
+	case "udp":
+		app = p.appUDP
+	}
+	// app 为空（这个传输层上嗅不出规则要的协议，如 TCP 上的 quic）时，规则的 app_protocol 条件判不中
 	probe := *m
-	probe.AppProtocol = p.app
+	probe.AppProtocol = app
 	ips := targetIPs{domain: domain, assumeHit: true}
 	if domain != "" {
-		return p.app != "" && p.withDomain.match(&probe, domain, &ips)
+		return p.needApp && p.withDomain.match(&probe, domain, &ips)
 	}
 	return p.withoutDomain.match(&probe, "", &ips)
 }

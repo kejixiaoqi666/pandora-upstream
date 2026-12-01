@@ -190,6 +190,6 @@ func (p *countingRoutePlane) SelectRoute(ctx context.Context, meta route.Meta) (
 
 // guardAllows 只看 allows 放不放行。
 func guardAllows(g *udpRouteGuard, destination M.Socksaddr) bool {
-	_, ok := g.allows(destination)
+	_, ok := g.allows(destination, nil)
 	return ok
 }

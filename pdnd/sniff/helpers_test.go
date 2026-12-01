@@ -14,6 +14,12 @@ import (
 	quic "github.com/apernet/quic-go"
 )
 
+// Stream 把 b 一次喂给新的 StreamSniffer（测试里按「从开头算起的全部字节」下结论用）。
+func Stream(b []byte) (Result, bool) {
+	var s StreamSniffer
+	return s.Add(b)
+}
+
 // tlsClientHello 用标准库 TLS 客户端生成一份真实的 ClientHello，返回记录层原样字节。
 func tlsClientHello(t testing.TB, serverName string) []byte {
 	t.Helper()

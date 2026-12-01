@@ -16,7 +16,7 @@ type Key struct {
 	Src netip.Addr
 	// Inbound 是完整入站标签，多面板时带面板前缀（落盘时拆开）。
 	Inbound string
-	// Host 是目标域名（小写）；没有域名时是目标 IP 的文本。
+	// Host 是目标域名（小写）；没有域名时是目标 IP 的文本；域名是按需嗅探补的时是「真实地址 sniffed:域名」（kernel sniffedAccessHost）。
 	Host    string
 	Port    uint16
 	Network string

@@ -2,7 +2,9 @@ package sniff
 
 import (
 	"bytes"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestStreamTLS(t *testing.T) {
@@ -104,6 +106,8 @@ func TestStreamHTTP(t *testing.T) {
 		{"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n", Result{}, true},
 		{"SSH-2.0-OpenSSH_9.6\r\n", Result{}, true},
 		{"\x05\x01\x00", Result{}, true},
+		// 只解析前 MaxBytes：之后的 Host 不算，攒满即下结论
+		{"GET / HTTP/1.1\r\nX-Pad: " + strings.Repeat("a", MaxBytes) + "\r\nHost: late.example.com\r\n\r\n", Result{HTTP, ""}, true},
 	}
 	for _, c := range cases {
 		r, done := Stream([]byte(c.in))
@@ -198,5 +202,38 @@ func TestReaderBounds(t *testing.T) {
 	}
 	if r := (reader{b: []byte{0x40}}); r.varint() != 0 || !r.bad {
 		t.Error("截断的变长整数应置 bad")
+	}
+}
+
+// 慢滴（客户端每次只发 1 字节）的总开销随字节数线性增长，不能每来一个字节就把攒下的从头再解一遍（#117 审查阻塞 4）：
+// 喂 4 倍的字节，用时要明显少于 16 倍（平方）。取 5 次里最快的一次，压掉调度噪声。
+func TestStreamSnifferSlowDripIsLinear(t *testing.T) {
+	tlsDrip := func(n int) []byte { // 握手头声明 16KiB 的 ClientHello，之后每条记录只带 1 字节正文
+		b := []byte{0x16, 3, 1, 0, 4, 1, 0, 0x40, 0}
+		for len(b) < n {
+			b = append(b, 0x16, 3, 1, 0, 1, 'x')
+		}
+		return b
+	}
+	httpDrip := func(n int) []byte { // 一行很长、一直不换行的请求头
+		return []byte("GET / HTTP/1.1\r\nX-Pad: " + strings.Repeat("a", n))
+	}
+	feed := func(in []byte) time.Duration {
+		best := time.Duration(1 << 62)
+		for range 5 {
+			var s StreamSniffer
+			start := time.Now()
+			for i := range in {
+				s.Add(in[i : i+1])
+			}
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	for name, gen := range map[string]func(int) []byte{"tls": tlsDrip, "http": httpDrip} {
+		small, big := feed(gen((MaxBytes-64)/4)), feed(gen(MaxBytes-64))
+		if ratio := float64(big) / float64(small); ratio > 8 {
+			t.Errorf("%s：字节多 4 倍，用时多 %.1f 倍（%v → %v），不是线性的", name, ratio, small, big)
+		}
 	}
 }

@@ -89,12 +89,15 @@ type routedDataPlane struct {
 }
 
 // recordAccess 在连接建立处记一笔访问：只做一次非阻塞入队，账号未知（UserID 为 0）不记。
-func (p *routedDataPlane) recordAccess(meta route.Meta, destination M.Socksaddr, failed bool) {
+func (p *routedDataPlane) recordAccess(meta route.Meta, sniffed string, destination M.Socksaddr, failed bool) {
 	if p.rec == nil || meta.UserID <= 0 {
 		return
 	}
 	host := strings.ToLower(meta.Domain)
 	switch {
+	case sniffed != "":
+		// 嗅出的域名是客户端自己填的，可以伪造：留证以真实连的地址为主，嗅出的域名附在后面（目标筛选是包含匹配，两者都搜得到）
+		host = sniffedAccessHost(meta, destination, sniffed)
 	case host != "":
 	case meta.IP.IsValid():
 		host = meta.IP.String()
@@ -102,6 +105,22 @@ func (p *routedDataPlane) recordAccess(meta route.Meta, destination M.Socksaddr,
 		host = strings.ToLower(destination.AddrString())
 	}
 	p.rec.Record(access.Key{UserID: meta.UserID, Src: meta.SourceIP, Inbound: p.tag, Host: host, Port: meta.Port, Network: meta.Network}, failed)
+}
+
+// sniffedAccessHost 是嗅探补了域名的连接留证的目标：「真实地址 sniffed:域名」，不超过面板 dst 列的 255 字符。
+func sniffedAccessHost(meta route.Meta, destination M.Socksaddr, sniffed string) string {
+	addr := strings.ToLower(destination.AddrString())
+	if meta.IP.IsValid() {
+		addr = meta.IP.String()
+	}
+	host := addr + " sniffed:" + sniffed
+	return host[:min(len(host), 255)]
+}
+
+func (p *routedDataPlane) currentRuntime() *Runtime {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.current
 }
 
 func (p *routedDataPlane) swap(next *Runtime) *Runtime {
@@ -136,28 +155,53 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	dial := func(ctx context.Context, meta route.Meta) (net.Conn, error) {
-		release, ok := p.quota.acquire(meta.UserID)
-		if !ok {
-			return nil, errConnLimit
-		}
-		tag, audit, routed := r.route(ctx, meta)
-		p.countAudit(meta.UserID, audit)
-		ctx = outbound.WithRouted(ctx, routed)
-		// 名额随上游连接的出站租约归还（outbound.WithCloseHook），拨号失败当场还。
-		conn, err := r.dialTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
-		if err != nil && release != nil {
-			release()
-		}
-		p.recordAccess(meta, destination, err != nil)
-		return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
+	// 规则用得上嗅探信息时先嗅探再拨号（sniff_conn.go）：选出站、审计计数、访问留证、套总带宽都在拨号时按补全后的
+	// meta 做，总带宽套在真上游上，嗅探包装保持最外层（转发能看到 DirectStream）。
+	if p.sniffs(r, meta) {
+		return newSniffConn(ctx, meta, destination, func(ctx context.Context, sniffed route.Meta) (net.Conn, error) {
+			// 嗅探期间分流可能热换，旧的 runtime 已经关了（出站集合关掉后什么都拨不出去）：按拨号这一刻的 runtime 拨
+			cur := p.currentRuntime()
+			if cur == nil {
+				return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
+			}
+			return p.dialWith(ctx, cur, sniffed, sniffedDomain(meta, sniffed), destination)
+		}), nil
 	}
-	// 规则用得上嗅探信息时先嗅探再拨号（sniff_conn.go）：选出站（含按需解析）、审计计数、访问留证、套总带宽都在拨号时
-	// 按补全后的 meta 做，总带宽套在真上游上，嗅探包装保持最外层（转发能看到 DirectStream）。
-	if r.NeedsSniff(meta) {
-		return newSniffConn(ctx, meta, destination, dial), nil
+	return p.dialWith(ctx, r, meta, "", destination)
+}
+
+// dialWith 按 meta 在 r 上选出站（Runtime.route：同时拿到审计编号与按需解析的结果，解析随 ctx 交给出站）、计审计命中、拨号、访问留证，上游套节点总带宽。
+// sniffed 是嗅探补进 meta 的域名（没补时为空，见 recordAccess）。
+func (p *routedDataPlane) dialWith(ctx context.Context, r *Runtime, meta route.Meta, sniffed string, destination M.Socksaddr) (net.Conn, error) {
+	release, ok := p.quota.acquire(meta.UserID)
+	if !ok {
+		return nil, errConnLimit
 	}
-	return dial(ctx, meta)
+	tag, audit, routed := r.route(ctx, meta)
+	p.countAudit(meta.UserID, audit)
+	ctx = outbound.WithRouted(ctx, routed)
+	// 名额随上游连接的出站租约归还（outbound.WithCloseHook），建上游失败当场还。
+	conn, err := r.dialTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
+	if err != nil && release != nil {
+		release()
+	}
+	p.recordAccess(meta, sniffed, destination, err != nil)
+	return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
+}
+
+// sniffs 报告这条连接要不要先嗅探再选出站。嗅出的域名、协议只能多拦、不能少拦（#117 审查阻塞 1）：SNI、Host 由客户端
+// 自己填，「按域名放行」排在「按 IP / 端口拦截」前面时，伪造一个放行的域名就能连上本来被拦的目标。所以按嗅探前的信息
+// 已经判成 block 的直接拦，不嗅探；只有没被拦的才嗅探，嗅探后判成 block 照样拦。NeedsSniff 在前：不用嗅探的连接不多查一次。
+func (p *routedDataPlane) sniffs(r *Runtime, meta route.Meta) bool {
+	return r.NeedsSniff(meta) && r.Select(meta) != BlockTag
+}
+
+// sniffedDomain 返回嗅探补进 meta 的域名（客户端给了域名时不补，返回空）。
+func sniffedDomain(orig, sniffed route.Meta) string {
+	if orig.Domain == "" {
+		return sniffed.Domain
+	}
+	return ""
 }
 
 func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
@@ -167,27 +211,42 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	listen := func(ctx context.Context, meta route.Meta) (net.PacketConn, error) {
-		release, ok := p.quota.acquire(meta.UserID)
-		if !ok {
-			return nil, errConnLimit
-		}
-		tag, audit, routed := r.route(ctx, meta)
-		p.countAudit(meta.UserID, audit)
-		ctx = outbound.WithRouted(ctx, routed) // 租约记下它，会话之后发往同一个名字的包也用这份（outbound.Set.ListenUDP）
-		conn, err := r.listenTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
-		if err != nil && release != nil {
-			release()
-		}
-		p.recordAccess(meta, destination, err != nil)
-		return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
+	// UDP 同样按需嗅探 QUIC（sniff_packet.go，口径同 DialTCP 的 sniffs）；会话的逐包路由复查按嗅探后实际走的出站
+	// （udpRouteGuard.follow）。
+	if p.sniffs(r, meta) {
+		return newSniffPacketConn(ctx, meta, func(ctx context.Context, sniffed route.Meta) (net.PacketConn, error) {
+			cur := p.currentRuntime()
+			if cur == nil {
+				return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
+			}
+			return p.listenWith(ctx, cur, sniffed, sniffedDomain(meta, sniffed), destination)
+		}), nil
 	}
-	// UDP 同样按需嗅探 QUIC（sniff_packet.go）；会话的逐包路由复查按嗅探后实际走的出站（udpRouteGuard.follow）。
-	// 嗅探时建上游在包装自己的 goroutine 里，按需解析可以等 DNS。
-	if r.NeedsSniff(meta) {
-		return newSniffPacketConn(ctx, meta, listen), nil
+	return p.listenWith(ctx, r, meta, "", destination)
+}
+
+// listenWith 是 UDP 的 dialWith。
+func (p *routedDataPlane) listenWith(ctx context.Context, r *Runtime, meta route.Meta, sniffed string, destination M.Socksaddr) (net.PacketConn, error) {
+	release, ok := p.quota.acquire(meta.UserID)
+	if !ok {
+		return nil, errConnLimit
 	}
-	return listen(ctx, meta)
+	tag, audit, routed := r.route(ctx, meta)
+	p.countAudit(meta.UserID, audit)
+	ctx = outbound.WithRouted(ctx, routed) // 租约记下它，会话之后发往同一个名字的包也用这份（outbound.Set.ListenUDP）
+	// 名额随上游连接的出站租约归还（outbound.WithCloseHook），建上游失败当场还。
+	conn, err := r.listenTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
+	if err != nil && release != nil {
+		release()
+	}
+	p.recordAccess(meta, sniffed, destination, err != nil)
+	return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
+}
+
+// NeedsSniff 报告发往 meta 的 UDP 包值不值得嗅探（UDP 会话换目标时的逐包复查用，见 udp_route_guard.go）。
+func (p *routedDataPlane) NeedsSniff(meta route.Meta) bool {
+	r := p.currentRuntime()
+	return r != nil && r.NeedsSniff(meta)
 }
 
 // NewNativeCoreWithLogger 是生产入口：main.go 把 installLogger 装好的 logger 直接传进来，

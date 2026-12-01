@@ -14,6 +14,7 @@ import (
 	quic "github.com/apernet/quic-go"
 
 	"github.com/aegispanel/nodeagent/route"
+	M "github.com/sagernet/sing/common/metadata"
 )
 
 // sniffQUICInitials 用真 QUIC 客户端向一个只收不回的 UDP 口拨号，收下客户端的首批包
@@ -206,11 +207,15 @@ func TestSniffPacketConnListenFailureAndClose(t *testing.T) {
 	withSniffTimeout(t, 5*time.Second)
 	boom := errors.New("建上游失败")
 	c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) { return nil, boom })
-	if _, err := c.WriteTo([]byte{1}, &net.UDPAddr{}); !errors.Is(err, boom) {
+	// WriteTo 不等建上游（见 TestSniffPacketConnWriteToNeverBlocksOnListen）：失败由之后的读写报出来
+	if _, err := c.WriteTo([]byte{1}, &net.UDPAddr{}); err != nil {
 		t.Fatalf("WriteTo：%v", err)
 	}
 	if _, _, err := c.ReadFrom(make([]byte, 1)); !errors.Is(err, boom) {
 		t.Fatalf("ReadFrom：%v", err)
+	}
+	if _, err := c.WriteTo([]byte{1}, &net.UDPAddr{}); !errors.Is(err, boom) {
+		t.Fatalf("定下来之后的 WriteTo：%v", err)
 	}
 	_ = c.Close()
 
@@ -240,5 +245,55 @@ func TestSniffPacketConnListenFailureAndClose(t *testing.T) {
 	case m := <-dst.metas:
 		t.Fatalf("关了还建上游：%+v", m)
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// 建上游慢（如中转握手卡住）：WriteTo 不能跟着等。SS 的读循环是整个入站共用的，一个会话卡在建上游，
+// 别的会话照常收发（#117 审查阻塞 2）。建好之后，等待期间排队的包按顺序发出去。
+func TestSniffPacketConnWriteToNeverBlocksOnListen(t *testing.T) {
+	withSniffTimeout(t, 5*time.Second)
+	dst := newSniffUDPTarget(t)
+	release := make(chan struct{})
+	slow := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(ctx context.Context, meta route.Meta) (net.PacketConn, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return dst.listenFn(ctx, meta)
+	})
+	defer slow.Close()
+	fast, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fast.Close()
+	hub := &ssUDPHub{}
+	a := &ssUDPSession{hub: hub, upstream: slow}
+	b := &ssUDPSession{hub: hub, upstream: fast}
+	to := M.SocksaddrFromNet(dst.target.LocalAddr())
+	dest := vlessDestination{IP: to.Addr, Port: to.Port}
+
+	// 同一个读循环里依次处理两个会话的包：第一个不是 QUIC，立即下结论去建上游（卡住）
+	start := time.Now()
+	for i := range 3 {
+		if _, err := a.writeUplink(dest, []byte{0x00, byte(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.writeUplink(dest, []byte("b")); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 200*time.Millisecond {
+		t.Fatalf("建上游卡住时读循环被挂了 %v", d)
+	}
+	if got, _ := dst.recv(t); string(got) != "b" {
+		t.Fatalf("别的会话的包没照常发出：%q", got)
+	}
+	close(release)
+	for i := range 3 {
+		if got, _ := dst.recv(t); !bytes.Equal(got, []byte{0x00, byte(i)}) {
+			t.Fatalf("排队的第 %d 个包：%v", i, got)
+		}
 	}
 }

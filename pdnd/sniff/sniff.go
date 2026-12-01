@@ -2,7 +2,7 @@
 // app_protocol 条件、以及目标只有 IP 时的域名条件使用（按需嗅探，见 kernel/sniff_conn.go、
 // kernel/sniff_packet.go）。
 //
-// 只看连接开头：TCP 认 TLS ClientHello 的 SNI、HTTP/1 请求的 Host、BitTorrent 握手（Stream）；
+// 只看连接开头：TCP 认 TLS ClientHello 的 SNI、HTTP/1 请求的 Host、BitTorrent 握手（StreamSniffer）；
 // UDP 认 QUIC Initial 里 ClientHello 的 SNI（QUICSniffer，quic.go）。输入全是客户端可控的字节，
 // 每个长度都先核对再取（reader），越界一律当作认不出，不 panic。
 //
@@ -32,8 +32,20 @@ func Known(name string) bool {
 	return false
 }
 
-// MaxBytes 是 TCP 嗅探最多攒的字节数：一条最大的 TLS 明文记录（16 KiB 加 5 字节头）再留些余量。
-// 攒到这么多还认不全就放弃，按已知信息选出站。
+// Transport 返回能嗅出应用层协议 name 的传输层：TLS、HTTP、BitTorrent 从 TCP 流认（StreamSniffer），
+// QUIC 从 UDP 包认（QUICSniffer）；不认得的返回空串。
+func Transport(name string) string {
+	switch name {
+	case TLS, HTTP, BitTorrent:
+		return "tcp"
+	case QUIC:
+		return "udp"
+	}
+	return ""
+}
+
+// MaxBytes 是 TCP 嗅探最多解析的字节数：一条最大的 TLS 明文记录（16 KiB 加 5 字节头）再留些余量。
+// 攒到这么多还认不全就放弃，按已知信息选出站（StreamSniffer 截断）。
 const MaxBytes = 18 << 10
 
 // Result 是一次嗅探的结论。Protocol 为空表示没认出；Domain 为空表示没拿到域名
@@ -43,20 +55,49 @@ type Result struct {
 	Domain   string
 }
 
-// Stream 看 TCP 客户端最先发来的字节 b（从连接开头算起的全部已收字节）。done 为假表示还要更多
-// 数据才能下结论，调用方继续攒，攒到 MaxBytes 或超时就按当前结果办。done 为真之后再多给字节，
-// 结论不变。b 不会被修改或留用。
-func Stream(b []byte) (r Result, done bool) {
-	if len(b) == 0 {
+// StreamSniffer 逐段吃 TCP 客户端最先发来的字节，认 TLS ClientHello 的 SNI、HTTP/1 的 Host、BitTorrent 握手。
+// 解析状态跨 Add 保留，每个字节只看常数次：客户端每次只发一个字节（慢滴）也是线性的，一条连接不能按平方吃 CPU。
+// 只看前 MaxBytes 字节：攒到这么多即下结论，之后的字节不参与（结论与客户端怎么分块无关）。零值可用，不能并发使用。
+type StreamSniffer struct {
+	buf    []byte // 已收的前 MaxBytes 字节（自己的副本）
+	done   bool
+	result Result
+	pos    int    // TLS：下一条记录头的位置；HTTP：当前行的开头
+	scan   int    // HTTP：当前行里已经找过换行的位置
+	hs     []byte // TLS：已收全的记录正文拼起来的握手消息
+	method bool   // HTTP：请求方法已认出
+	line   bool   // HTTP：请求行已过
+}
+
+// Add 吃 p（接在之前给的字节后面）。done 为假表示还要更多数据才能下结论，调用方接着喂，超时就按 Result 办。
+// done 为真之后结论不再变。p 不会被修改或留用。
+func (s *StreamSniffer) Add(p []byte) (Result, bool) {
+	if s.done {
+		return s.result, true
+	}
+	s.buf = append(s.buf, p[:min(len(p), MaxBytes-len(s.buf))]...)
+	r, done := s.parse()
+	if done || len(s.buf) >= MaxBytes {
+		s.done, s.buf, s.hs = true, nil, nil
+	}
+	s.result = r
+	return r, s.done
+}
+
+// Result 返回目前的结论（超时、客户端半关时用）。
+func (s *StreamSniffer) Result() Result { return s.result }
+
+func (s *StreamSniffer) parse() (Result, bool) {
+	if len(s.buf) == 0 {
 		return Result{}, false
 	}
-	switch b[0] {
+	switch s.buf[0] {
 	case recordHandshake:
-		return streamTLS(b)
+		return s.tls()
 	case btHeader[0]:
-		return streamBitTorrent(b)
+		return streamBitTorrent(s.buf)
 	default:
-		return streamHTTP(b)
+		return s.http()
 	}
 }
 
@@ -82,9 +123,11 @@ const (
 	maxRecordLen = 1<<14 + 256
 )
 
-// streamTLS 认 TLS 记录里的 ClientHello。握手消息可能跨多条记录，按记录把正文拼起来；
-// ClientHello 收全即下结论，不看后面的字节（客户端可能紧跟着发 0-RTT 早期数据）。
-func streamTLS(b []byte) (Result, bool) {
+// tls 认 TLS 记录里的 ClientHello。握手消息可能跨多条记录，按记录把正文拼起来；ClientHello 收全即下结论，
+// 不看后面的字节（客户端可能紧跟着发 0-RTT 早期数据）。收全之前只看握手头 4 字节判断收没收全（helloComplete），
+// 不每次重拼、重解。
+func (s *StreamSniffer) tls() (Result, bool) {
+	b := s.buf
 	if len(b) < 2 {
 		return Result{}, false
 	}
@@ -93,66 +136,88 @@ func streamTLS(b []byte) (Result, bool) {
 		return Result{}, true
 	}
 	r := Result{Protocol: TLS}
-	var hs []byte
-	for len(b) > 0 {
-		if len(b) < recordHeaderLen {
+	for {
+		rec := b[s.pos:]
+		if len(rec) < recordHeaderLen {
 			return r, false
 		}
-		if b[0] != recordHandshake || b[1] != 3 {
+		if rec[0] != recordHandshake || rec[1] != 3 {
 			// 握手还没拼完就来了别的记录，不是正常的 ClientHello。
 			return r, true
 		}
-		n := int(b[3])<<8 | int(b[4])
+		n := int(rec[3])<<8 | int(rec[4])
 		if n == 0 || n > maxRecordLen {
 			return r, true
 		}
-		body := b[recordHeaderLen:min(len(b), recordHeaderLen+n)]
-		b = b[recordHeaderLen+len(body):]
-		if hs == nil {
-			hs = body
-		} else {
-			// 限住容量，append 只会复制，不会写进调用方的 b。
-			hs = append(hs[:len(hs):len(hs)], body...)
-		}
-		if domain, complete := clientHelloSNI(hs); complete {
-			r.Domain = domain
+		body := rec[recordHeaderLen:min(len(rec), recordHeaderLen+n)]
+		if helloComplete(s.hs, body) {
+			// 限住容量，append 只会复制，不会写进 s.hs 后面
+			r.Domain, _ = clientHelloSNI(append(s.hs[:len(s.hs):len(s.hs)], body...))
 			return r, true
 		}
+		if len(body) < n {
+			return r, false // 这条记录还没收全
+		}
+		s.hs = append(s.hs, body...)
+		s.pos += recordHeaderLen + n
 	}
-	return r, false
+}
+
+// helloComplete 报告握手消息 hs 接上 body 之后，clientHelloSNI 能不能下结论（与它开头的判断同口径）。只看头 4 字节，不拼接。
+func helloComplete(hs, body []byte) bool {
+	have := len(hs) + len(body)
+	if have < 4 {
+		return false
+	}
+	at := func(i int) int {
+		if i < len(hs) {
+			return int(hs[i])
+		}
+		return int(body[i-len(hs)])
+	}
+	if at(0) != handshakeClientHello {
+		return true
+	}
+	n := at(1)<<16 | at(2)<<8 | at(3)
+	return n > MaxBytes || have >= 4+n
 }
 
 // HTTP/1 请求行认得的方法，后面必须紧跟一个空格。
 var httpMethods = [...]string{"GET ", "POST ", "HEAD ", "PUT ", "DELETE ", "OPTIONS ", "CONNECT ", "PATCH ", "TRACE "}
 
-// streamHTTP 认 HTTP/1 请求：开头是已知方法，再在请求头里找 Host。
-func streamHTTP(b []byte) (Result, bool) {
-	matched := false
-	for _, m := range httpMethods {
-		k := min(len(b), len(m))
-		if string(b[:k]) != m[:k] {
-			continue
+// http 认 HTTP/1 请求：开头是已知方法，再在请求头里找 Host。已经看过的行不再看（pos、scan）。
+func (s *StreamSniffer) http() (Result, bool) {
+	b := s.buf
+	if !s.method {
+		matched := false
+		for _, m := range httpMethods {
+			k := min(len(b), len(m))
+			if string(b[:k]) != m[:k] {
+				continue
+			}
+			if k < len(m) {
+				return Result{}, false // 方法名还没收全
+			}
+			matched = true
+			break
 		}
-		if k < len(m) {
-			return Result{}, false // 方法名还没收全
+		if !matched {
+			return Result{}, true
 		}
-		matched = true
-		break
-	}
-	if !matched {
-		return Result{}, true
+		s.method = true
 	}
 	r := Result{Protocol: HTTP}
-	first := true
 	for {
-		i := bytes.IndexByte(b, '\n')
+		i := bytes.IndexByte(b[s.scan:], '\n')
 		if i < 0 {
+			s.scan = len(b)
 			return r, false // 这一行还没收全
 		}
-		line := bytes.TrimSuffix(b[:i], []byte{'\r'})
-		b = b[i+1:]
-		if first { // 请求行
-			first = false
+		end := s.scan + i
+		line := bytes.TrimSuffix(b[s.pos:end], []byte{'\r'})
+		s.pos, s.scan = end+1, end+1
+		if !s.line { // 请求行
+			s.line = true
 			continue
 		}
 		if len(line) == 0 {

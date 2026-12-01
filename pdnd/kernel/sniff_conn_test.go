@@ -371,23 +371,26 @@ func TestSniffConnDeadlinesBeforeUpstream(t *testing.T) {
 }
 
 // 客户端半关闭：没认全也立即拨号，攒的字节送到，半关闭传给上游。
+// 只写了 1 字节就半关也一样：那 1 字节照样转交（攒的字节只要非空就要写出去）。
 func TestSniffConnCloseWriteDialsAndHalfCloses(t *testing.T) {
-	withSniffTimeout(t, 5*time.Second)
-	srv := newSniffUpstreamServer(t)
-	c := newSniffConn(context.Background(), sniffTestMeta(), sniffTestDest, srv.dial)
-	defer c.Close()
-	_, _ = c.Write([]byte("GET / HTTP/1.1\r\n"))
-	if err := c.CloseWrite(); err != nil {
-		t.Fatal(err)
-	}
-	if m := srv.meta(t, time.Second); m.AppProtocol != "http" {
-		t.Fatalf("meta：%+v", m)
-	}
-	up := srv.accept(t)
-	_ = up.SetReadDeadline(time.Now().Add(3 * time.Second))
-	all, err := io.ReadAll(up)
-	if err != nil || string(all) != "GET / HTTP/1.1\r\n" {
-		t.Fatalf("上游读到 %q err=%v（应读完后见 EOF）", all, err)
+	for _, first := range []string{"GET / HTTP/1.1\r\n", "G"} {
+		withSniffTimeout(t, 5*time.Second)
+		srv := newSniffUpstreamServer(t)
+		c := newSniffConn(context.Background(), sniffTestMeta(), sniffTestDest, srv.dial)
+		_, _ = c.Write([]byte(first))
+		if err := c.CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		if m := srv.meta(t, time.Second); m.AppProtocol != map[bool]string{true: "http"}[len(first) > 1] {
+			t.Fatalf("%q：meta：%+v", first, m) // 只有一个 G 还认不出是 HTTP
+		}
+		up := srv.accept(t)
+		_ = up.SetReadDeadline(time.Now().Add(3 * time.Second))
+		all, err := io.ReadAll(up)
+		if err != nil || string(all) != first {
+			t.Fatalf("上游读到 %q err=%v（应读到 %q 后见 EOF）", all, err, first)
+		}
+		_ = c.Close()
 	}
 }
 
@@ -411,5 +414,104 @@ func TestSniffConnTimerRacesWrites(t *testing.T) {
 			t.Fatal("字节乱序或丢失")
 		}
 		_ = c.Close()
+	}
+}
+
+// 首批字节写往上游时上游不读（背压）：截止时间与 Close 都要打断这次写，不能无期限挂着（#117 审查阻塞 1）。
+func TestSniffConnFlushObeysDeadlineAndClose(t *testing.T) {
+	for _, stop := range []string{"写截止时间", "Close"} {
+		t.Run(stop, func(t *testing.T) {
+			withSniffTimeout(t, 5*time.Second)
+			up, peer := net.Pipe() // peer 不读：写 up 一直挂着
+			t.Cleanup(func() { _ = peer.Close() })
+			c := newSniffConn(context.Background(), sniffTestMeta(), sniffTestDest, func(context.Context, route.Meta) (net.Conn, error) { return up, nil })
+			defer c.Close()
+			wrote := make(chan error, 1)
+			go func() { _, err := c.Write(sniffClientHello(t, "a.example.com")); wrote <- err }()
+			time.Sleep(30 * time.Millisecond) // 让它进到写上游
+			if stop == "Close" {
+				_ = c.Close()
+			} else {
+				_ = c.SetWriteDeadline(time.Now().Add(20 * time.Millisecond))
+			}
+			select {
+			case err := <-wrote:
+				if err == nil {
+					t.Fatal("上游没读完首批，Write 却报成功")
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("%s 没有打断写往上游的首批字节", stop)
+			}
+		})
+	}
+}
+
+// 解析与攒包的上限是 MaxBytes：同一次写里 MaxBytes 之后的 Host 不拿去选路由，结果与分几次写无关；
+// 超出的字节照样按顺序转交上游（#117 审查应改 4）。
+func TestSniffConnIgnoresBytesBeyondMaxBytes(t *testing.T) {
+	payload := []byte("GET / HTTP/1.1\r\nX-Pad: " + strings.Repeat("a", 20<<10) + "\r\nHost: late.example.com\r\n\r\n")
+	for _, chunk := range []int{len(payload), 4096} {
+		withSniffTimeout(t, 5*time.Second)
+		srv := newSniffUpstreamServer(t)
+		c := newSniffConn(context.Background(), sniffTestMeta(), sniffTestDest, srv.dial)
+		done := make(chan error, 1)
+		go func() {
+			for b := payload; len(b) > 0; {
+				n := min(chunk, len(b))
+				if _, err := c.Write(b[:n]); err != nil {
+					done <- err
+					return
+				}
+				b = b[n:]
+			}
+			done <- nil
+		}()
+		if m := srv.meta(t, time.Second); m.AppProtocol != "http" || m.Domain != "" {
+			t.Fatalf("分块 %d：MaxBytes 之后的 Host 不该参与选路由：%+v", chunk, m)
+		}
+		up := srv.accept(t)
+		if got := readFull(t, up, len(payload)); !bytes.Equal(got, payload) {
+			t.Fatalf("分块 %d：上游收到的字节不对", chunk)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Close()
+	}
+}
+
+// 慢滴：客户端每次只写 1 字节，把嗅探额度（MaxBytes）一点点喂满。每个字节只该解析一次，整段喂完是线性的；
+// 每次 Write 从头重解（加上 TLS 每条记录把握手正文整份复制一遍）时，一条连接就能吃掉近一秒 CPU（#117 审查阻塞 4）。
+func TestSniffConnSlowDripIsLinear(t *testing.T) {
+	// TLS：握手头声明 16KiB 的 ClientHello，之后每条记录只带 1 字节正文
+	tlsDrip := []byte{0x16, 3, 1, 0, 4, 1, 0, 0x40, 0}
+	for len(tlsDrip) < 18<<10 {
+		tlsDrip = append(tlsDrip, 0x16, 3, 1, 0, 1, 'x')
+	}
+	// HTTP：请求头全是很短的行
+	httpDrip := []byte("GET / HTTP/1.1\r\n" + strings.Repeat("a:\r\n", (18<<10)/4))
+	for name, in := range map[string][]byte{"tls": tlsDrip, "http": httpDrip} {
+		t.Run(name, func(t *testing.T) {
+			withSniffTimeout(t, time.Minute)
+			srv := newSniffUpstreamServer(t)
+			c := newSniffConn(context.Background(), sniffTestMeta(), sniffTestDest, srv.dial)
+			defer c.Close()
+			done := make(chan time.Duration, 1)
+			go func() {
+				start := time.Now()
+				for i := range in {
+					if _, err := c.Write(in[i : i+1]); err != nil {
+						break
+					}
+				}
+				done <- time.Since(start)
+			}()
+			select {
+			case d := <-done:
+				t.Logf("逐字节写 %d 字节用了 %v", len(in), d)
+			case <-time.After(2 * time.Second):
+				t.Fatalf("逐字节写 %d 字节 2 秒还没写完：嗅探在重复解析", len(in))
+			}
+		})
 	}
 }

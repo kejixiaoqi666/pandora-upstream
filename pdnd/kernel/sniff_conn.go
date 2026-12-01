@@ -78,10 +78,13 @@ type sniffGate[U sniffUpstream] struct {
 	mu     sync.Mutex
 	state  int
 	closed bool
-	up     U // 有结果且 err 为 nil 时可用；ready 关闭后不再变
-	err    error
-	timer  *time.Timer
-	rd, wd time.Time // 上游定下来之前设的截止时间
+	// up 在建好、写首批数据之前就挂上（attach，flushing 为真），Close 与截止时间从那时起直接作用在它上面：
+	// 上游不读时首批写会挂住，不能等写完才让收尾够得着。有结果且 err 为 nil 时可用；ready 关闭后不再变。
+	up       U
+	flushing bool
+	err      error
+	timer    *time.Timer
+	rd, wd   time.Time // 上游定下来之前设的截止时间
 	// kick 在截止时间变化时关闭再换新，叫醒等结果的读写重新看截止时间。
 	kick chan struct{}
 }
@@ -106,25 +109,47 @@ func (g *sniffGate[U]) claim() bool {
 	return true
 }
 
-// settle 记下建上游的结果并返回最终的错误：建上游期间已经 Close 的，建好的上游当场关掉。
+// attach 在上游建好、写首批数据之前调：之前设的截止时间补到上游，之后的 Close 与截止时间直接作用在它上面。
+// 建上游期间已经 Close 的，当场关掉上游并返回 net.ErrClosed。
+func (g *sniffGate[U]) attach(up U) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		_ = up.Close()
+		return net.ErrClosed
+	}
+	if !g.rd.IsZero() {
+		_ = up.SetReadDeadline(g.rd)
+	}
+	if !g.wd.IsZero() {
+		_ = up.SetWriteDeadline(g.wd)
+	}
+	g.up, g.flushing = up, true
+	return nil
+}
+
+// settle 记下建上游的结果并返回最终的错误。
 func (g *sniffGate[U]) settle(up U, err error) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	return g.settleLocked(up, err)
+}
+
+// settleLocked 同 settle，调用方持有 mu。up 必须已经 attach 过（err 为 nil 时）；写首批期间已经 Close 的，
+// 上游已由 close 关掉，结果记为 net.ErrClosed。
+func (g *sniffGate[U]) settleLocked(up U, err error) error {
+	var zero U
 	if err == nil && g.closed {
 		_ = up.Close()
 		err = net.ErrClosed
 	}
 	if err == nil {
-		if !g.rd.IsZero() {
-			_ = up.SetReadDeadline(g.rd)
-		}
-		if !g.wd.IsZero() {
-			_ = up.SetWriteDeadline(g.wd)
-		}
 		g.up = up
 	} else {
+		g.up = zero
 		g.err = base.MarkConnError(base.ConnErrUpstream, err)
 	}
+	g.flushing = false
 	g.state = sniffSettled
 	close(g.ready)
 	return g.err
@@ -177,7 +202,7 @@ func (g *sniffGate[U]) settled() (U, bool) {
 }
 
 // close 关闭包装：还在攒数据就直接以「已关闭」定下结果（drop 在持有 mu 时丢掉攒的数据）；正在建上游的，
-// 取消 ctx 让它中止，建好的由 settle 关；已建好的关上游。
+// 取消 ctx 让它中止，建好的由 attach 关；正在写首批或已建好的关上游（打断挂着的首批写）。
 func (g *sniffGate[U]) close(drop func()) error {
 	g.cancel()
 	g.mu.Lock()
@@ -186,7 +211,7 @@ func (g *sniffGate[U]) close(drop func()) error {
 		return nil
 	}
 	g.closed = true
-	up, live := g.up, g.state == sniffSettled && g.err == nil
+	up, live := g.up, g.flushing || (g.state == sniffSettled && g.err == nil)
 	if g.state == sniffPending {
 		g.timer.Stop()
 		drop()
@@ -231,6 +256,13 @@ func (g *sniffGate[U]) setDeadline(t time.Time, write bool) error {
 	} else {
 		g.rd = t
 	}
+	if g.flushing { // 正在写首批：截止时间也要打断这次写
+		if write {
+			_ = g.up.SetWriteDeadline(t)
+		} else {
+			_ = g.up.SetReadDeadline(t)
+		}
+	}
 	close(g.kick)
 	g.kick = make(chan struct{})
 	g.mu.Unlock()
@@ -244,7 +276,9 @@ type sniffConn struct {
 	dest M.Socksaddr
 	// dial 按补全后的 meta 选出站、拨 dest（数据面传进来，访问留证也在里面记）。
 	dial func(context.Context, route.Meta) (net.Conn, error)
-	buf  []byte // 攒下的客户端字节，mu 保护
+	// buf 是攒下的客户端字节（全部，按序转交上游）；sniffer 只解析其中前 sniff.MaxBytes，增量地解（不每次重解）。都由 mu 保护。
+	buf     []byte
+	sniffer sniff.StreamSniffer
 }
 
 var _ net.Conn = (*sniffConn)(nil)
@@ -257,22 +291,21 @@ func newSniffConn(ctx context.Context, meta route.Meta, dest M.Socksaddr, dial f
 
 // onTimeout：客户端在超时内没发够数据，按已攒的字节能认出多少算多少，建上游。
 func (c *sniffConn) onTimeout() {
-	if buf, ok := c.claimBuf(); ok {
-		r, _ := sniff.Stream(buf)
+	if buf, r, ok := c.claimBuf(); ok {
 		_ = c.connect(r, buf)
 	}
 }
 
-// claimBuf 转为建上游并取走攒的字节；已经有人在建或已关闭时 ok 为假。
-func (c *sniffConn) claimBuf() ([]byte, bool) {
+// claimBuf 转为建上游，取走攒的字节与目前认出的结果；已经有人在建或已关闭时 ok 为假。
+func (c *sniffConn) claimBuf() ([]byte, sniff.Result, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.claim() {
-		return nil, false
+		return nil, sniff.Result{}, false
 	}
 	buf := c.buf
 	c.buf = nil
-	return buf, true
+	return buf, c.sniffer.Result(), true
 }
 
 // connect 按嗅探结果拨号，写出攒的字节，记下结果。
@@ -280,9 +313,12 @@ func (c *sniffConn) connect(r sniff.Result, buf []byte) error {
 	ctx, cancel := context.WithTimeout(c.ctx, sniffDialTimeout)
 	up, err := c.dial(ctx, sniffedMeta(c.meta, r))
 	cancel()
-	if err == nil && len(buf) > 0 {
-		if _, err = up.Write(buf); err != nil {
-			_ = up.Close()
+	if err == nil {
+		// 先挂上再写：上游不读时这次写会挂住，要靠截止时间与 Close 打断
+		if err = c.attach(up); err == nil && len(buf) > 0 {
+			if _, err = up.Write(buf); err != nil {
+				_ = up.Close()
+			}
 		}
 	}
 	return c.settle(up, err)
@@ -291,9 +327,10 @@ func (c *sniffConn) connect(r sniff.Result, buf []byte) error {
 func (c *sniffConn) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	if c.state == sniffPending {
+		// 全部字节都攒着按序转交，嗅探只看前 sniff.MaxBytes（StreamSniffer 自己截断，攒满即下结论）
 		c.buf = append(c.buf, p...)
-		r, done := sniff.Stream(c.buf)
-		if !done && len(c.buf) < sniff.MaxBytes {
+		r, done := c.sniffer.Add(p)
+		if !done {
 			c.mu.Unlock()
 			return len(p), nil
 		}
@@ -325,8 +362,7 @@ func (c *sniffConn) Read(p []byte) (int, error) {
 
 // CloseWrite：客户端说完了（如发完请求后半关闭），没认全也立即建上游，再把半关闭传给上游。
 func (c *sniffConn) CloseWrite() error {
-	if buf, ok := c.claimBuf(); ok {
-		r, _ := sniff.Stream(buf)
+	if buf, r, ok := c.claimBuf(); ok {
 		if err := c.connect(r, buf); err != nil {
 			return err
 		}

@@ -114,13 +114,13 @@ func TestUDPRouteGuardFollowsSniffedRoute(t *testing.T) {
 		guard := newUDPRouteGuard(context.Background(), plane, meta, first)
 		guard.follow(sp)
 
-		if _, ok := guard.allows(other); ok {
+		if _, ok := guard.allows(other, nil); ok {
 			t.Fatalf("%s：嗅探定下来之前发往别处的包应先丢", c.name)
 		}
-		if _, ok := guard.allows(first); !ok {
+		if _, ok := guard.allows(first, nil); !ok {
 			t.Fatalf("%s：首包目标应放行", c.name)
 		}
-		for _, p := range pkts[:2] { // WriteTo 下了结论就在当场建上游，返回时已定下来
+		for _, p := range pkts[:2] { // WriteTo 下了结论另起 goroutine 建上游，不等
 			if _, err := sp.WriteTo(p, dst.target.LocalAddr()); err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +128,10 @@ func TestUDPRouteGuardFollowsSniffedRoute(t *testing.T) {
 		if m := dst.meta(t, time.Second); m.AppProtocol != "quic" {
 			t.Fatalf("%s：没嗅出 quic：%+v", c.name, m)
 		}
-		if _, got := guard.allows(other); got != c.wantOther {
+		if ok, why := waitFor(time.Second, func() (bool, string) { return sp.settledUpstream() != nil, "上游没定下来" }); !ok {
+			t.Fatalf("%s：%s", c.name, why)
+		}
+		if _, got := guard.allows(other, nil); got != c.wantOther {
 			t.Fatalf("%s：发往别处的包 allows=%v，期望 %v", c.name, got, c.wantOther)
 		}
 	}
@@ -172,7 +175,7 @@ func TestShadowsocksUDPRouteFollowsSniffedRoute(t *testing.T) {
 	s.client.Store(&client)
 	other := vlessDestination{IP: netip.MustParseAddr("198.51.100.20"), Port: 443}
 
-	if _, ok, _ := s.routeAllows(other); ok {
+	if _, ok, _ := s.routeAllows(other, nil); ok {
 		t.Fatal("嗅探定下来之前发往别处的包应先丢")
 	}
 	for _, p := range pkts[:2] {
@@ -183,10 +186,13 @@ func TestShadowsocksUDPRouteFollowsSniffedRoute(t *testing.T) {
 	if m := dst.meta(t, time.Second); m.AppProtocol != "quic" {
 		t.Fatalf("没嗅出 quic：%+v", m)
 	}
-	if _, ok, _ := s.routeAllows(firstDest); !ok {
+	if ok, why := waitFor(time.Second, func() (bool, string) { return sp.settledUpstream() != nil, "上游没定下来" }); !ok {
+		t.Fatal(why)
+	}
+	if _, ok, _ := s.routeAllows(firstDest, nil); !ok {
 		t.Fatal("首包目标应放行")
 	}
-	if _, ok, _ := s.routeAllows(other); ok {
+	if _, ok, _ := s.routeAllows(other, nil); ok {
 		t.Fatal("会话走 direct、发往别处按规则是 block，不该放行")
 	}
 }

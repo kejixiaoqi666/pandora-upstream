@@ -160,7 +160,7 @@ func (s *ssUDPSession) writeUplink(dest vlessDestination, payload []byte) (int, 
 		s.hub.udpDrops.rate.Add(1)
 		return 0, nil
 	}
-	routed, allow, pending := s.routeAllows(dest)
+	routed, allow, pending := s.routeAllows(dest, payload)
 	if !allow {
 		if pending {
 			s.hub.udpDrops.resolve.Add(1) // 路由要等解析：与下面域名目标解析期间丢的包同一类
