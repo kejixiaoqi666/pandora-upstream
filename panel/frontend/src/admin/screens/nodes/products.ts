@@ -111,9 +111,10 @@ function priceBody(f: ProductForm) {
   return out
 }
 
-export function createProductBody(f: ProductForm, planId: string) {
+/** 不给 planId 就是不挂套餐的商品（节点页「独立节点商品」里新建）：不带 plan_id，后端按空处理 */
+export function createProductBody(f: ProductForm, planId?: string) {
   return {
-    plan_id: planId,
+    ...(planId ? { plan_id: planId } : {}),
     node_id: f.nodeId,
     name: f.name.trim(),
     description: f.description.trim(),
@@ -158,8 +159,9 @@ export function productState(p: Pick<Product, 'status' | 'node_live' | 'allow_ne
   return { label: '在售', tone: 'ok' }
 }
 
-/** 已被商品占着（在售）的节点不再给选；下架的不占 */
-export function sellableNodes<N extends { id: string; serving_status: string; allow_standalone_sale: boolean }>(nodes: readonly N[], products: readonly Product[]): N[] {
-  const taken = new Set(products.filter((p) => p.status === 'active').map((p) => p.node_id))
+/** 同一范围（同一套餐，或都不挂套餐）里已有在售商品的节点不再给选；下架的不占。与库里两条部分唯一索引同口径（迁移 00114） */
+export function sellableNodes<N extends { id: string; serving_status: string; allow_standalone_sale: boolean }>(nodes: readonly N[], products: readonly Product[], planId?: string): N[] {
+  const scope = planId ?? null
+  const taken = new Set(products.filter((p) => p.status === 'active' && p.plan_id === scope).map((p) => p.node_id))
   return nodes.filter((n) => n.allow_standalone_sale && n.serving_status !== 'retired' && !taken.has(n.id))
 }

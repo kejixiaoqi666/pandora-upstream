@@ -71,6 +71,24 @@ describe('sellableNodes', () => {
       { id: 'n4', serving_status: 'active', allow_standalone_sale: true },
     ]
     const products = [product({ node_id: 'n1' }), product({ id: 'p2', node_id: 'n4', status: 'archived' })]
-    expect(sellableNodes(nodes, products).map((n) => n.id)).toEqual(['n2', 'n4'])
+    expect(sellableNodes(nodes, products, 'plan1').map((n) => n.id)).toEqual(['n2', 'n4'])
+  })
+  it('只按同一范围算占用：套餐里在售不挡不挂套餐的上架，反过来也一样', () => {
+    const nodes = [
+      { id: 'n1', serving_status: 'active', allow_standalone_sale: true },
+      { id: 'n2', serving_status: 'active', allow_standalone_sale: true },
+    ]
+    const products = [product({ node_id: 'n1' }), product({ id: 'p2', node_id: 'n2', plan_id: null })]
+    expect(sellableNodes(nodes, products).map((n) => n.id)).toEqual(['n1'])
+    expect(sellableNodes(nodes, products, 'plan1').map((n) => n.id)).toEqual(['n2'])
+    expect(sellableNodes(nodes, products, 'plan2').map((n) => n.id)).toEqual(['n1', 'n2'])
+  })
+})
+
+describe('createProductBody 范围', () => {
+  it('不给套餐就不带 plan_id（不挂套餐的商品）', () => {
+    const f = productFormFrom(product())
+    expect(createProductBody(f)).not.toHaveProperty('plan_id')
+    expect(createProductBody(f, 'plan1').plan_id).toBe('plan1')
   })
 })

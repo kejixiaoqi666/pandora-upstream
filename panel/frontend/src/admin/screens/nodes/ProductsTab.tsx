@@ -7,6 +7,7 @@ import { useApi } from '../../../shell/runtime'
 import { Button, Checkbox, Empty, Input, QueryView, Select, Table, Tag, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { SectionTitle } from '../../kit'
+import { usePlans } from '../plans/api'
 import { TIERS } from '../plans/model'
 import { ActionModal } from '../users/dialogs'
 import css from './nodes.module.css'
@@ -29,14 +30,19 @@ import {
 } from './products'
 import { useNodes } from './queries'
 
-export function ProductsTab({ planId }: { planId: string }) {
+/** 给 planId：套餐详情里只管挂在这个套餐下的商品；不给：套餐列表的「独立节点」筛选（/plans?kind=nodes）列出全部商品，新建的不挂套餐 */
+export function ProductsTab({ planId }: { planId?: string }) {
   const q = useProducts(planId)
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [archiving, setArchiving] = useState<Product | null>(null)
   return (
     <div className={css.stack}>
       <SectionTitle action={<Button variant="primary" icon={PlusSignIcon} onClick={() => setEditing('new')}>上架节点商品</Button>}>独立节点商品</SectionTitle>
-      <div className={css.faint}>把节点单独卖给本套餐的用户：买家需持有本套餐且正在生效，付款后节点加进他自己的订阅，到期自动消失；不能赠送，不自动退款。</div>
+      <div className={css.faint}>
+        {planId
+          ? '把节点单独卖给本套餐的用户：买家需持有本套餐且正在生效，付款后节点加进他自己的订阅，到期自动消失；不能赠送，不自动退款。'
+          : '全部独立节点商品。在这里上架的不挂套餐：持有任一生效订阅套餐的用户都能买；买了之后订阅套餐过期，商品到期前仍能用。只卖给某个套餐的用户，请到该套餐详情里上架。'}
+      </div>
       <QueryView
         query={q}
         rows={4}
@@ -60,6 +66,17 @@ export function ProductsTab({ planId }: { planId: string }) {
                   </>
                 ),
               },
+              ...(planId
+                ? []
+                : [
+                    {
+                      key: 'plan',
+                      header: '卖给',
+                      width: '160px',
+                      hideOnMobile: true,
+                      render: (r: Product) => <PlanScope planId={r.plan_id} />,
+                    },
+                  ]),
               {
                 key: 'state',
                 header: '状态',
@@ -111,12 +128,20 @@ export function ProductsTab({ planId }: { planId: string }) {
   )
 }
 
+/** 「卖给」列：不挂套餐写「任一订阅用户」，挂了写套餐名（套餐列表与套餐页共用缓存，取不到时写「指定套餐」） */
+function PlanScope({ planId }: { planId: string | null }) {
+  const plans = usePlans()
+  if (planId === null) return <span className={css.faint}>任一订阅用户</span>
+  const name = plans.data?.find((p) => p.id === planId)?.name
+  return <span className={css.faint}>{name ? `「${name}」用户` : '指定套餐用户'}</span>
+}
+
 function useInvalidateProducts() {
   const client = useQueryClient()
   return () => client.invalidateQueries({ queryKey: PRODUCT_KEY })
 }
 
-function ProductModal({ planId, product, products, onClose }: { planId: string; product: Product | null; products: readonly Product[]; onClose: () => void }) {
+function ProductModal({ planId, product, products, onClose }: { planId?: string; product: Product | null; products: readonly Product[]; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
@@ -131,7 +156,7 @@ function ProductModal({ planId, product, products, onClose }: { planId: string; 
     setForm((f) => ({ ...f, ...patch }))
     if (clear.length) setErrors((e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, clear.includes(k) ? '' : v])))
   }
-  const choices = sellableNodes(nodes.data?.nodes ?? [], products)
+  const choices = sellableNodes(nodes.data?.nodes ?? [], products, planId)
 
   const close = () => {
     intent.reset()

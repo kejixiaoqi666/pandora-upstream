@@ -1,17 +1,17 @@
 import { useCallback } from 'react'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import type { AdminScreenProps } from '../index'
-import { isDetailTab, isKindFilter, isStatusFilter, type DetailTab } from './model'
+import { isDetailTab, isStatusFilter, type DetailTab } from './model'
 import { PlanDetailPage } from './PlanDetail'
-import { PlanList, type ListState } from './PlanList'
+import { isListKind, PlanList, type ListState } from './PlanList'
 
-/** 地址：/plans、/plans/<id>、/plans/<id>/nodes（旧的 prices、pools、versions 落回表单）；查询串 kind、status、q */
+/** 地址：/plans、/plans/<id>、/plans/<id>/nodes（旧的 prices、pools、versions 落回表单）；查询串 kind（nodes = 独立节点商品）、status、q */
 export default function Plans({ rest }: AdminScreenProps) {
   const location = useHashLocation()
   const kind = location.query.get('kind')
   const status = location.query.get('status')
   const state: ListState = {
-    kind: isKindFilter(kind) ? kind : 'all',
+    kind: isListKind(kind) ? kind : 'all',
     status: isStatusFilter(status) ? status : 'inuse',
     q: location.query.get('q') ?? '',
   }

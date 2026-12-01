@@ -18,16 +18,23 @@ import {
   PLAN_STATUS_VIEW,
   planListView,
   STATUS_FILTER_OPTIONS,
+  isKindFilter,
   isStatusFilter,
   type CreateForm,
   type DetailTab,
   type KindFilter,
   type StatusFilter,
 } from './model'
+import { ProductsTab } from '../nodes/ProductsTab'
 import css from './Plans.module.css'
 
+/** 类型筛选之外多一项「独立节点」：列出全部独立节点商品（不挂套餐的只在这里管），地址 /plans?kind=nodes */
+export type ListKind = KindFilter | 'nodes'
+
+export const isListKind = (v: string | null): v is ListKind => v === 'nodes' || isKindFilter(v)
+
 export interface ListState {
-  kind: KindFilter
+  kind: ListKind
   status: StatusFilter
   q: string
 }
@@ -60,7 +67,25 @@ export function PlanList(props: {
   const initialKind: PlanKind = state.kind === 'one_time' ? 'one_time' : 'subscription'
   const poolNames = new Map((pools.data ?? []).map((p) => [p.id, p.name]))
   // 表里看到的顺序与「上移 / 下移」找邻居用同一份，别各算各的
-  const shown = (rows: readonly PlanRow[]) => sortPlans(filterPlans(rows, state))
+  const planKind: KindFilter = state.kind === 'nodes' ? 'all' : state.kind
+  const shown = (rows: readonly PlanRow[]) => sortPlans(filterPlans(rows, { ...state, kind: planKind }))
+  const kindTabs = counts && (
+    <FilterTabs<ListKind>
+      label="按类型筛选"
+      value={state.kind}
+      onChange={(kind) => onChange({ kind })}
+      items={[{ value: 'all', label: '全部', count: counts.all }, ...KIND_TABS.map(([value, label]) => ({ value, label, count: counts[value] })), { value: 'nodes', label: '独立节点' }]}
+    />
+  )
+
+  if (state.kind === 'nodes') {
+    return (
+      <div className={css.page}>
+        <Toolbar>{kindTabs}</Toolbar>
+        <ProductsTab />
+      </div>
+    )
+  }
 
   const fetchDetail = (id: string): Promise<PlanDetail> =>
     api.get(`v1/plans/${encodeURIComponent(id)}`, planResponseSchema).then((r) => r.plan)
@@ -158,14 +183,7 @@ export function PlanList(props: {
           value={state.q}
           onChange={(e) => onChange({ q: e.target.value })}
         />
-        {counts && (
-          <FilterTabs<KindFilter>
-            label="按类型筛选"
-            value={state.kind}
-            onChange={(kind) => onChange({ kind })}
-            items={[{ value: 'all', label: '全部', count: counts.all }, ...KIND_TABS.map(([value, label]) => ({ value, label, count: counts[value] }))]}
-          />
-        )}
+        {kindTabs}
       </Toolbar>
 
       <QueryView

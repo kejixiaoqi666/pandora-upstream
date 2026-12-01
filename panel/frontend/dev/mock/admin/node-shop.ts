@@ -236,14 +236,13 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
         const name = String(body.name ?? '').trim()
         const desc = String(body.description ?? '').trim()
         if (!node || node.serving_status === 'retired') errors.node_id = '节点不存在或已退役'
-        if (!body.plan_id) errors.plan_id = '请选择所属套餐'
         if (node && !node.allow_standalone_sale) errors.node_id = '请先在节点列表打开独立售卖'
         if ([...name].length < 1 || [...name].length > NAME_MAX) errors.name = '名称是 1 到 120 个字'
         if ([...desc].length > DESC_MAX) errors.description = '说明最多 1000 个字'
         const prices = Array.isArray(body.prices) && body.prices.length > 0 ? body.prices : null
         if (!prices) errors.prices = '至少要开一档价格'
         if (Object.keys(errors).length) return { status: 422, body: { error: { code: 'validation_failed', message: '请检查填写的内容', fields: errors } } }
-        if (products.some((p) => p.node_id === nodeId && p.plan_id === body.plan_id && p.status === 'active')) {
+        if (products.some((p) => p.node_id === nodeId && p.plan_id === (String(body.plan_id ?? '') || null) && p.status === 'active')) {
           return { status: 409, body: { error: { code: 'conflict', message: '这个节点已经有在售的商品，先下架它再新建' } } }
         }
         const p: Product = {
