@@ -274,11 +274,11 @@ func TestNodeGrantBindPG(t *testing.T) {
 	// 再挂一个这个套餐的商品：这个套餐的订阅又能放了
 	sellNode(t, e, ctx, node, plan)
 
-	// sub2 停用（续费窗口已关）：名单与拉取都不放行，节点暂停等改放（C3 补审，与名单对齐），也不自动换到 sub1
+	// sub2 停用（续费窗口已关）：节点照常可用（买了独立节点，订阅关窗不影响它，第 97 项），也不自动换到 sub1
 	endSub(t, e, ctx, sub2.ID)
 	mine, _ = e.svc.MyNodeGrants(ctx, u)
-	if mine[0].State != MyNodeGrantPaused || mine[0].SubscriptionID == nil || *mine[0].SubscriptionID != sub2.ID || !mine[0].CanRebind {
-		t.Fatalf("放的那份停用后应暂停、可改放且不自动换：%+v", mine[0])
+	if mine[0].State != MyNodeGrantActive || mine[0].SubscriptionID == nil || *mine[0].SubscriptionID != sub2.ID {
+		t.Fatalf("放的那份停用后仍应可用且不换：%+v", mine[0])
 	}
 
 	// 后台改放：别人的那份、已停用的那份被拒；放到 sub1 成功；放到已在的那份原样返回

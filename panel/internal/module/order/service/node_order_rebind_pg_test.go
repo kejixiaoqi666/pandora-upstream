@@ -170,31 +170,78 @@ func TestNodeRenewalRebindsFromExhaustedPG(t *testing.T) {
 	}
 }
 
-// 原来那份续费窗口已关（StateEnded，ExpireDue 关窗不解绑授权）：不管冻住的流量还剩多少都用不上（凭据已吊销、名单不放行），
-// 续费照样改放到正在用的那份（C3 补审）。改前 Ended 的那份被当成「没有原来那份」，续费后授权仍绑在它上面。
-func TestNodeRenewalRebindsFromEndedPG(t *testing.T) {
+// 原来那份续费窗口已关（StateEnded）：买了独立节点，订阅关窗不影响它（待拍板第 97 项，Puck 代定 B），关窗本身不算用不上；
+// 续费回到第 90 项的判断：冻住的流量还有剩就照原样续在原来那份上，不提示、不改放；用完了才改放到正在用的那份。
+// 改前（C3 第二轮）关窗一律当用不上，有流量也改放走。
+func TestNodeRenewalWindowClosedPG(t *testing.T) {
 	e, ctx := newEnv(t)
 	sh := newRebindShop(t, e, ctx, "epay-node-end")
 	user := e.mkUser(t, ctx)
 	old := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
 	sh.buy(t, e, ctx, user, nil, "epay-node-end", "ref-end-1")
-	expireWithTraffic(t, e, ctx, old.ID, true, 10) // 窗口已关，流量还剩很多
-	if n := sh.notice(t, e, ctx, user); n != subsvc.RenewalNoLivePlan {
-		t.Fatalf("窗口已关、名下没有正在用的：报价应提示 no_live_plan，得 %q", n)
-	}
 	live := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+	expireWithTraffic(t, e, ctx, old.ID, true, 10) // 窗口已关，冻住的流量还剩很多
 	if n := sh.notice(t, e, ctx, user); n != subsvc.RenewalUsable {
-		t.Fatalf("名下有正在用的那份时不该提示：%q", n)
+		t.Fatalf("窗口已关但流量还有剩：续了照常能用，不该提示，得 %q", n)
 	}
 	o := sh.buy(t, e, ctx, user, nil, "epay-node-end", "ref-end-2")
+	if got := sh.boundTo(t, e, ctx, user); got != old.ID {
+		t.Fatalf("窗口已关但流量还有剩：应照原样续在原来那份 %s，实际 %s", old.ID, got)
+	}
+	if n := rebindAudits(t, e, ctx, "node.grant_rebind_renewal", user, old.ID, live.ID); n != 0 {
+		t.Fatalf("不该有改放审计：%d", n)
+	}
+	if got := orderSubscription(t, e, ctx, o); got != old.ID {
+		t.Fatalf("没改放时订单记原来那份：%s", got)
+	}
+
+	// 冻住的流量用完：改放到正在用的那份
+	if err := e.exec(ctx, `UPDATE quota_balances SET consumed = 1000 WHERE subscription_id = ?`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	o = sh.buy(t, e, ctx, user, nil, "epay-node-end", "ref-end-3")
 	if got := sh.boundTo(t, e, ctx, user); got != live.ID {
-		t.Fatalf("窗口已关的那份续费后应改放到正在用的那份 %s，实际 %s", live.ID, got)
+		t.Fatalf("窗口已关且用完：续费后应改放到正在用的那份 %s，实际 %s", live.ID, got)
 	}
 	if n := rebindAudits(t, e, ctx, "node.grant_rebind_renewal", user, old.ID, live.ID); n != 1 {
 		t.Fatalf("改放审计 %d 条，应为 1", n)
 	}
 	if got := orderSubscription(t, e, ctx, o); got != live.ID {
 		t.Fatalf("订单上记的应改成实际放进的 %s，得 %s", live.ID, got)
+	}
+}
+
+// 下单后、付款前用户自己把节点从原来那份改放到另一份：履约照用户的改放续（不覆盖），订单上记的改成授权实际放着的那份
+// （C3 第三轮补审）。改前续期按新那份走，订单仍记原来那份。
+func TestNodeRenewalAfterManualRebindRecordsActualPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	sh := newRebindShop(t, e, ctx, "epay-node-man")
+	user := e.mkUser(t, ctx)
+	a := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+	sh.buy(t, e, ctx, user, nil, "epay-node-man", "ref-man-1")
+	b := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+	c, err := e.svc.CreateNodeOrder(asUser(ctx, user), NodeOrderInput{PriceID: sh.price})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := orderSubscription(t, e, ctx, c.OrderID); got != a.ID {
+		t.Fatalf("续费单记原来那份：%s", got)
+	}
+	var grant uuid.UUID
+	if err := e.row(ctx, `SELECT id FROM node_grants WHERE node_id = ? AND user_id = ? AND status = 'active'`, sh.node, user).Scan(&grant); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.subs.BindMyNodeGrant(ctx, user, grant, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !ackOK(e.payAndNotify(t, ctx, user, c.OrderID, "epay-node-man", "ref-man-2")) {
+		t.Fatal("回调未确认")
+	}
+	if got := sh.boundTo(t, e, ctx, user); got != b.ID {
+		t.Fatalf("用户自己的改放不该被覆盖：应在 %s，实际 %s", b.ID, got)
+	}
+	if got := orderSubscription(t, e, ctx, c.OrderID); got != b.ID {
+		t.Fatalf("订单上记的应是授权实际放着的那份 %s，得 %s", b.ID, got)
 	}
 }
 

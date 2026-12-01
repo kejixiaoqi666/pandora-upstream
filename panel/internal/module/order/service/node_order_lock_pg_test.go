@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -147,15 +149,7 @@ func TestZeroPayRenewalRebindLockOrderPG(t *testing.T) {
 		_, err := e.svc.CreateNodeOrder(asUser(ctx, user), NodeOrderInput{PriceID: sh.price, Checkout: Checkout{UseBalance: dec("10")}})
 		created <- err
 	}()
-	// 等建单停在 Z 的锁上
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if e.count(t, ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`) > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("5 秒内建单没有停在锁上")
-		}
-	}
+	waitLockWaiter(t, e, ctx) // 等建单停在 Z 的锁上
 	close(release)
 	for _, r := range []struct {
 		name string
@@ -167,5 +161,75 @@ func TestZeroPayRenewalRebindLockOrderPG(t *testing.T) {
 	}
 	if n := e.count(t, ctx, `SELECT count(*) FROM node_grants WHERE id = ? AND subscription_id = ?`, g.ID, z.ID); n != 1 {
 		t.Fatal("续费履约后授权应改放到 Z")
+	}
+}
+
+// waitLockWaiter 等到库里有一个会话在等行锁（确定地排出交错用），5 秒内没等到就失败。
+func waitLockWaiter(t *testing.T, e *env, ctx context.Context) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if e.count(t, ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`) > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("5 秒内没有会话停在行锁上")
+		}
+	}
+}
+
+// pauseBeforeApply 包住 subscription 端口：零应付单在建单事务里履约（ApplyNodePurchase）之前停住，等放行，
+// 这时建单已经锁住订阅与授权行（LockNodePurchase）。
+type pauseBeforeApply struct {
+	Subscriptions
+	reached, proceed chan struct{}
+}
+
+func (p *pauseBeforeApply) ApplyNodePurchase(ctx context.Context, in subsvc.NodePurchase) (*uuid.UUID, error) {
+	close(p.reached)
+	<-p.proceed
+	return p.Subscriptions.ApplyNodePurchase(ctx, in)
+}
+
+// TestZeroPayNodeOrderNewSubDuringCreatePG：零应付续费建单锁住订阅与授权之后、同一事务里履约之前，用户新开了一份能放这个节点的
+// 订阅 C 并改放过去（先锁 C、再等授权行）：不许死锁（C3 第三轮补审，Opus 实测 40P01）。履约只从建单锁过的那组订阅里挑，
+// 不再去锁新读到的 C。改前履约重新枚举候选、去锁 C，而它已持有授权行。
+func TestZeroPayNodeOrderNewSubDuringCreatePG(t *testing.T) {
+	e, ctx := newCommitEnv(t)
+	t.Cleanup(func() { testkit.Truncate(t, testkit.DB(t), "node_products", "nodes", "servers") })
+	sh := newRebindShop(t, e, ctx, "epay-node-newsub")
+	admin := asAdmin(ctx, e.mkUser(t, ctx))
+	user := e.mkUser(t, ctx)
+	x := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+	e.giveBalance(t, ctx, user, 1000)
+	exp := time.Now().Add(72 * time.Hour)
+	g, err := e.subs.CreateNodeGrant(admin, subsvc.NodeGrantInput{NodeID: sh.node, UserID: user, SubscriptionID: &x.ID, ExpiresAt: &exp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pause := &pauseBeforeApply{Subscriptions: e.svc.subs, reached: make(chan struct{}), proceed: make(chan struct{})}
+	e.svc.subs = pause
+	t.Cleanup(func() { e.svc.subs = pause.Subscriptions })
+
+	created := make(chan error, 1)
+	go func() {
+		_, err := e.svc.CreateNodeOrder(asUser(ctx, user), NodeOrderInput{PriceID: sh.price, Checkout: Checkout{UseBalance: dec("10")}})
+		created <- err
+	}()
+	<-pause.reached
+	c := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000) // 另一事务开出并提交
+	rebind := make(chan error, 1)
+	go func() { rebind <- e.subs.BindMyNodeGrant(ctx, user, g.ID, c.ID) }()
+	waitLockWaiter(t, e, ctx) // 改放锁住 C、停在授权行上
+	close(pause.proceed)
+	for _, r := range []struct {
+		name string
+		err  error
+	}{{"零应付建单", <-created}, {"用户改放", <-rebind}} {
+		if r.err != nil {
+			t.Fatalf("%s 失败（死锁即履约锁了新订阅）：%v", r.name, r.err)
+		}
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_grants WHERE id = ? AND subscription_id = ?`, g.ID, c.ID); n != 1 {
+		t.Fatal("续费后用户的改放应生效，授权放在 C")
 	}
 }

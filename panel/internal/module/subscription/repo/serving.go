@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/module/subscription/model"
 )
 
 // ServingRow 是一份订阅侧可服务的订阅（节点名单用）。
@@ -35,34 +37,17 @@ type ServingRow struct {
 // 每行的配额走 quota_balances_sub_metric_period_key 前缀探测；不需要新索引。
 func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs []uuid.UUID) ([]ServingRow, error) {
 	var out []ServingRow
-	exhausted := `NOT EXISTS (SELECT 1 FROM quota_balances qb
-		                    WHERE qb.subscription_id = s.id AND ` + trafficQuotaSubCond + `
-		                      AND qb.remaining IS NOT NULL AND qb.remaining <= 0)`
-	cond, condArgs := exhausted, trafficQuotaSubArgs(now)
-	if len(adminIDs) > 0 {
-		cond = `(s.user_id IN ? OR ` + exhausted + `)`
-		condArgs = append([]any{adminIDs}, condArgs...)
-	}
-	// 订阅自己已过期（或已停用）但绑着有效独立节点授权的也进名单（用户 2026-11-21 定：买了独立节点，套餐过期不影响它），
-	// 带 grant_only 标记，名单只放行它的授权节点。流量与生效中的同一口径（cond）：过期后配额不再滚动，
-	// 按冻住的最后一期判，用完就出名单（用户 12-01 定，trafficQuotaSubCond）。
-	// 分销订阅不适用（NOT s.reseller），与订阅拉取同一口径（service/pull.go 的 pullGrantOnly）：链接已经拉不到，名单也不留。
-	// 续费窗口已关（renewal_closed_at，含后台终止）的也不留：关窗时凭据被吊销、拉取已拒，名单与拉取对齐（C3 补审，协调 12-01 定）；
-	// 关窗扫描提交后通知名单（expire.go 的 closeBatch）
+	cond, condArgs := notExhaustedCond(now, adminIDs)
+	grantOnly, grantOnlyArgs := grantOnlyCond(now, adminIDs)
 	args := append([]any{now, now}, condArgs...)
-	args = append(args, now, now)
-	args = append(args, condArgs...)
+	args = append(args, grantOnlyArgs...)
 	err := r.d.Conn(ctx).Raw(`
 		SELECT s.id, s.user_id, s.plan_id, s.plan_version_id, s.node_uid, s.proxy_uuid, s.device_limit, s.throttle_kbps_override,
 		       s.current_period_end AS period_end,
 		       NOT (s.status = 'active' AND s.current_period_end > ?) AS grant_only
 		  FROM subscriptions s
 		 WHERE NOT s.activation_pending
-		   AND ((s.status = 'active' AND s.current_period_end > ? AND `+cond+`)
-		        OR (NOT (s.status = 'active' AND s.current_period_end > ?) AND NOT s.reseller AND s.renewal_closed_at IS NULL
-		            AND EXISTS (SELECT 1 FROM node_grants g WHERE g.subscription_id = s.id AND g.status = 'active'
-		                           AND (g.expires_at IS NULL OR g.expires_at > ?))
-		            AND `+cond+`))
+		   AND ((s.status = 'active' AND s.current_period_end > ? AND `+cond+`) OR (`+grantOnly+`))
 		 ORDER BY s.node_uid`, args...).Scan(&out).Error
 	if err != nil {
 		return nil, mapErr(err)
@@ -71,6 +56,65 @@ func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs
 		return []ServingRow{}, nil
 	}
 	return out, nil
+}
+
+// notExhaustedCond 是「流量没耗尽」的条件（表别名 s）：算数的配额行（trafficQuotaSubCond）里没有一行 remaining <= 0；
+// adminIDs 里的用户不看流量（管理员不设配额，admin_nodes.go），为空时不带这一支。
+func notExhaustedCond(now time.Time, adminIDs []uuid.UUID) (string, []any) {
+	exhausted := `NOT EXISTS (SELECT 1 FROM quota_balances qb
+		                    WHERE qb.subscription_id = s.id AND ` + trafficQuotaSubCond + `
+		                      AND qb.remaining IS NOT NULL AND qb.remaining <= 0)`
+	if len(adminIDs) == 0 {
+		return exhausted, trafficQuotaSubArgs(now)
+	}
+	return `(s.user_id IN ? OR ` + exhausted + `)`, append([]any{adminIDs}, trafficQuotaSubArgs(now)...)
+}
+
+// grantOnlyCond 是「订阅本身不在生效期、只靠独立节点授权服务」的条件（表别名 s）：名单的 grant_only 一支与拉取的 pullGrantOnly
+// 只用它（ServesGrantOnly），名单里有它拉取就能拉，名单里没有拉取就拒。
+//   - 订阅过期或停用（含续费窗口已关：买了独立节点，订阅关窗不影响它，用户 2026-11-21 定、待拍板第 97 项 Puck 代定 B）；
+//   - 绑着有效（未收回、未到期）的独立节点授权；
+//   - 流量按冻住的最后一期判（notExhaustedCond：过期后配额不再滚动，用户 12-01 定），用完就不服务；
+//   - 分销订阅不适用（NOT s.reseller）。
+//
+// 待激活（activation_pending）由调用方另判：待激活的订阅算生效中，走不到这一支。
+func grantOnlyCond(now time.Time, adminIDs []uuid.UUID) (string, []any) {
+	cond, args := notExhaustedCond(now, adminIDs)
+	return `NOT (s.status = 'active' AND s.current_period_end > ?) AND NOT s.reseller
+		AND EXISTS (SELECT 1 FROM node_grants g WHERE g.subscription_id = s.id AND g.status = 'active'
+		               AND (g.expires_at IS NULL OR g.expires_at > ?))
+		AND ` + cond, append([]any{now, now}, args...)
+}
+
+// ServesGrantOnly 报告这份订阅此刻是不是只靠独立节点授权服务（grantOnlyCond，与名单 grant_only 一支同一个条件）。订阅拉取用。
+func (r *Repo) ServesGrantOnly(ctx context.Context, subID uuid.UUID, now time.Time, adminIDs []uuid.UUID) (bool, error) {
+	var out bool
+	cond, args := grantOnlyCond(now, adminIDs)
+	err := r.d.Conn(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM subscriptions s WHERE s.id = ? AND NOT s.activation_pending AND `+cond+`)`,
+		append([]any{subID}, args...)...).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// SubscriptionsWithActiveGrants 是 ids 里绑着有效（未收回、未到期）独立节点授权的订阅（关窗扫描据此不吊销它们的凭据）。
+func (r *Repo) SubscriptionsWithActiveGrants(ctx context.Context, ids []uuid.UUID, now time.Time) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return []uuid.UUID{}, nil
+	}
+	var out []uuid.UUID
+	err := r.d.Conn(ctx).Raw(`SELECT DISTINCT subscription_id FROM node_grants
+		 WHERE subscription_id IN ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)`, ids, now).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// LockUserSubscriptions 按 id 升序一条语句锁住 userID 名下的这些订阅（FOR NO KEY UPDATE，加锁顺序即输出顺序），
+// 返回锁住的行；不属于这个用户的不锁、不返回。节点购买的建单与履约用（service/node_grant_purchase.go）。
+func (r *Repo) LockUserSubscriptions(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) ([]model.Subscription, error) {
+	if len(ids) == 0 {
+		return []model.Subscription{}, nil
+	}
+	var out []model.Subscription
+	err := r.d.Conn(ctx).Raw(`SELECT * FROM subscriptions WHERE user_id = ? AND id IN ? ORDER BY id`+ForNoKeyUpdate.suffix(), userID, ids).Scan(&out).Error
+	return out, mapErr(err)
 }
 
 // TrafficExhaustion 是一份订阅此刻算数的流量配额行（trafficQuotaSubCond）的用尽情况。

@@ -10,10 +10,9 @@ import (
 )
 
 // TestNodePurchaseRebindServesNewSubPG：节点购买履约改放之后，线路、名单、扣量三处都落到实际放进的那份（C3 补审）。
-// 原来那份续费窗口已关（不管冻住的流量还剩多少都用不上），续费履约改放到正在用的那份：
+// 原来那份续费窗口已关、冻住的流量用完（关窗本身不算用不上，第 97 项；用完才算），续费履约改放到正在用的那份：
 //   - 线路：ActiveGrantNodeIDs（拉取拼线路读它）原来那份没有这个节点，新那份有；
-//   - 名单：节点上的授权只指向新那份（ActiveGrantsByNodes），新那份以生效中（非 GrantOnly）的 UID 在名单；原来那份不在
-//     （窗口已关的 grant_only 不再放行，与拉取对齐）；
+//   - 名单：节点上的授权只指向新那份（ActiveGrantsByNodes），新那份以生效中（非 GrantOnly）的 UID 在名单；原来那份不在；
 //   - 扣量：按新那份的 UID 送一笔流量，新那份配额恰好增加这么多，原来那份不变。
 func TestNodePurchaseRebindServesNewSubPG(t *testing.T) {
 	e, ctx, gn := newGrantEnv(t)
@@ -28,12 +27,12 @@ func TestNodePurchaseRebindServesNewSubPG(t *testing.T) {
 	if _, err := e.svc.CreateNodeGrant(admin, NodeGrantInput{NodeID: n, UserID: u, SubscriptionID: &old.ID, ExpiresAt: &exp}); err != nil {
 		t.Fatal(err)
 	}
-	// 原来那份过期 40 天、续费窗口已关，冻住的那一期只用了 1 GiB
+	// 原来那份过期 40 天、续费窗口已关，冻住的那一期用完
 	e.exec(t, ctx, `UPDATE subscriptions SET status = 'expired', current_period_start = now() - interval '70 days',
 		current_period_end = now() - interval '40 days', renewal_closed_at = now() - interval '10 days' WHERE id = ?`, old.ID)
 	e.exec(t, ctx, `UPDATE quota_balances SET period_start = now() - interval '70 days', period_end = now() - interval '40 days'
 		WHERE subscription_id = ?`, old.ID)
-	setConsumed(t, e, ctx, old.ID, MetricTraffic, PeriodCycle, gib)
+	setConsumed(t, e, ctx, old.ID, MetricTraffic, PeriodCycle, 100*gib)
 	servingNow := func() map[uuid.UUID]ServingSubscription {
 		t.Helper()
 		list, err := e.svc.ServingSubscriptions(ctx)
@@ -43,7 +42,7 @@ func TestNodePurchaseRebindServesNewSubPG(t *testing.T) {
 		return servingByID(list)
 	}
 	if _, ok := servingNow()[old.ID]; ok {
-		t.Fatal("续费窗口已关的那份不该再以 grant_only 留在名单（拉取已拒）")
+		t.Fatal("冻住的流量用完的那份不该以 grant_only 留在名单")
 	}
 
 	marks := gn.marks
@@ -55,7 +54,7 @@ func TestNodePurchaseRebindServesNewSubPG(t *testing.T) {
 		t.Fatal(err)
 	}
 	if moved == nil || *moved != live.ID {
-		t.Fatalf("应回报改放到正在用的那份 %s，得 %v", live.ID, moved)
+		t.Fatalf("应回报授权实际放着的那份（改放到的正在用的那份）%s，得 %v", live.ID, moved)
 	}
 	if gn.marks <= marks {
 		t.Fatal("改放后应推名单纪元")
@@ -194,8 +193,8 @@ func TestNodePurchaseRecheckRebindTargetAfterLockPG(t *testing.T) {
 	if err := e.row(ctx, `SELECT subscription_id FROM node_grants WHERE node_id = ? AND user_id = ? AND status = 'active'`, n, u).Scan(&bound); err != nil {
 		t.Fatal(err)
 	}
-	if r.moved != nil || bound != a.ID {
-		t.Fatalf("B 已换成不能放这个节点的套餐，不该改放过去：moved=%v 放在 %s（a=%s b=%s）", r.moved, bound, a.ID, b.ID)
+	if r.moved == nil || *r.moved != a.ID || bound != a.ID {
+		t.Fatalf("B 已换成不能放这个节点的套餐，不该改放过去：返回 %v 放在 %s（a=%s b=%s）", r.moved, bound, a.ID, b.ID)
 	}
 }
 

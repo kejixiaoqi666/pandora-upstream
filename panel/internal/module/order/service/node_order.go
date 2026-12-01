@@ -198,7 +198,8 @@ func (s *Service) CreateNodeOrder(ctx context.Context, in NodeOrderInput) (Creat
 		}
 		// 取价时的授权是不加锁读的。锁序先订阅、后授权行（与履约、终止、改绑一致）：锁住要放进的那份和授权后再核对一次，
 		// 零应付单接着在这个事务里当场履约，看到的就是取价时那个状态；变了（被改绑、收回、改成长期有效）让用户刷新重下
-		g, held, err := s.subs.LockNodePurchase(ctx, userID, offer.NodeID, *target)
+		// 之后（含零应付单当场履约）都用带着这组锁的 ctx
+		ctx, g, held, err := s.subs.LockNodePurchase(ctx, userID, offer.NodeID, *target)
 		if err != nil {
 			return err
 		}
@@ -238,8 +239,9 @@ func (s *Service) CreateNodeOrder(ctx context.Context, in NodeOrderInput) (Creat
 }
 
 // fulfilNode 节点购买单的履约：按商品找到节点，交给 subscription 落授权（新建授权或在原到期日上顺延一个周期，见 subsvc.ApplyNodePurchase）；
-// 什么也没开通时退回余额（refundEmptyNodePurchase）。返回履约改放到的那份（原来那份锁后用不上时），调用方把它写进订单的
-// subscription_id，订单与授权记的是同一份（审计 node.grant_rebind_* 记原来选的与实际放进的）；没改为 nil。
+// 什么也没开通时退回余额（refundEmptyNodePurchase）。返回授权履约后实际放着的那份（原来那份、改放到的那份，或下单后用户自己
+// 改放过去的那份），调用方把它写进订单的 subscription_id，订单与授权记的是同一份（改放的审计 node.grant_rebind_* 记原来选的与
+// 实际放进的）；没放进任何一份为 nil，订单照旧。
 func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (*uuid.UUID, error) {
 	it, err := s.onlyItem(ctx, o)
 	if err != nil {
@@ -252,7 +254,7 @@ func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (
 	if err != nil {
 		return nil, err
 	}
-	moved, err := s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
+	bound, err := s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
 		UserID:        o.UserID,
 		NodeID:        prod.NodeID,
 		OrderID:       o.ID,
@@ -268,5 +270,5 @@ func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (
 	}
 	// 买家已持有长期有效的授权时 ApplyNodePurchase 什么也不做：这单退回余额并告警（node_refund.go）
 	_, err = s.refundEmptyNodePurchase(ctx, o, prod.NodeID, prod.NodeName)
-	return moved, err
+	return bound, err
 }

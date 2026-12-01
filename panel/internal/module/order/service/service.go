@@ -115,9 +115,10 @@ type Subscriptions interface {
 	HeldNodeGrants(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]subsvc.HeldNodeGrant, error)
 	// NodeGrantHolding 是买家在这个节点上的有效授权（不加锁；到期未翻状态的当没有）：取价与报价用
 	NodeGrantHolding(ctx context.Context, nodeID, userID uuid.UUID) (subsvc.HeldNodeGrant, bool, error)
-	// LockNodePurchase 建节点购买单时先锁要放进的那份订阅、再锁这个节点上的授权，返回锁后的持有情况（锁到提交）
-	LockNodePurchase(ctx context.Context, userID, nodeID, subscriptionID uuid.UUID) (subsvc.HeldNodeGrant, bool, error)
-	// ApplyNodePurchase 是独立节点购买付款后的履约：新建或顺延授权；原来那份锁后用不上就改放到生效中的那份，返回改放到的那份（没改为 nil）
+	// LockNodePurchase 建节点购买单时按 id 顺序锁齐要放进的那份与能改放过去的各份订阅、再锁这个节点上的授权，返回锁后的持有情况
+	// （锁到提交）与带着这组锁的 ctx：同一事务里当场履约要用这个 ctx，履约只从这组里挑、不再锁新的订阅
+	LockNodePurchase(ctx context.Context, userID, nodeID, subscriptionID uuid.UUID) (context.Context, subsvc.HeldNodeGrant, bool, error)
+	// ApplyNodePurchase 是独立节点购买付款后的履约：新建或顺延授权；原来那份锁后用不上就改放到生效中的那份；返回授权实际放着的那份（没放为 nil）
 	ApplyNodePurchase(ctx context.Context, in subsvc.NodePurchase) (*uuid.UUID, error)
 	// NodeRenewalNotice 报告续费这个节点之后会不会用不上（不加锁）：报价据此提示
 	NodeRenewalNotice(ctx context.Context, userID, nodeID uuid.UUID, bound *uuid.UUID) (subsvc.RenewalNotice, error)

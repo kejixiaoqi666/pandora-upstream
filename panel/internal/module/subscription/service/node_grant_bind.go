@@ -3,8 +3,8 @@ package service
 // 独立节点绑订阅（用户 2026-11-11 定）：一条授权只绑用户的一份订阅，只有这一份的线路与名单里有这个节点，流量记在它上面。
 // 买的时候选一份（默认当前那份），之后用户可以自己改绑；只能绑同一个套餐的（节点挂在哪些套餐的商品下，就只能绑这些套餐的订阅；
 // 没有商品或有没挂套餐的旧商品时不限套餐），而且要是生效中的订阅套餐（一次性套餐不算）。
-// 绑的那份还生效但流量用完时节点暂停（名单里没有它）；绑的那份到期后、续费窗口关闭前节点照常用（node_grants.go 的 grant_only，
-// 按冻住的最后一期算流量）；窗口关闭后名单不再放行（与拉取对齐），节点暂停等改绑或续费；
+// 绑的那份还生效但流量用完时节点暂停（名单里没有它）；绑的那份到期后（续费窗口关闭也一样，第 97 项）节点照常用
+// （node_grants.go 的 grant_only，按冻住的最后一期算流量，用完就停；名单与拉取同一个判断）；
 // 绑的那份被后台终止或分销销毁时授权被解绑（terminate.go），节点暂停，等用户改绑。系统只在节点购买履约时改放（node_grant_purchase.go），别处不自动换绑。
 
 import (
@@ -74,13 +74,10 @@ func grantBindable(sum Summary, plans map[uuid.UUID]bool, open bool) bool {
 	return sum.State == StateLive && sum.PlanKind == catalogsvc.KindSubscription && (open || plans[sum.PlanID])
 }
 
-// grantServing 报告这份订阅此刻能不能用节点：生效中且流量没用完；订阅已过期、续费窗口还没关的授权照常用（GrantOnly，
-// 用户 2026-11-21 定）；窗口已关（停用）的不能用（名单与拉取都不放行，C3 补审）。零值（授权没绑，或绑的那份不在用户名下）不能用。
+// grantServing 报告这份订阅此刻能不能用节点：生效中且流量没用完；订阅已过期（含续费窗口已关）的授权照常用（GrantOnly，
+// 用户 2026-11-21 定，关窗不影响它，第 97 项）。零值（授权没绑，或绑的那份不在用户名下）不能用。
 // 与 ServingSubscriptions 进名单的口径一致，只有一处不同（已知，归界面批次）：过期且冻住的流量用完的这里仍算能用；管理员豁免这里不管。
 func grantServing(sum Summary) bool {
-	if sum.State == StateEnded {
-		return false
-	}
 	if sum.State != StateLive {
 		return sum.ID != uuid.Nil
 	}
@@ -278,8 +275,8 @@ func grantIDOrNil(id *uuid.UUID) any {
 // 不是这个用户的（含分销订阅）回 ok=false。绑授权的各条路径（用户端改绑、后台建授权与改绑、节点购买履约）都在写之前调它：
 // 终止在这把锁下关续费窗口并解绑授权，只有锁后再判断，才不会把授权绑回刚终止的订阅（绑回去它会以 grant_only 回到名单）。
 // 锁序：所有路径一律先锁订阅、后锁授权行（终止、分销销毁先锁订阅再解绑授权；节点购买的建单与履约经 lockNodePurchaseSubs
-// 按 id 顺序锁齐原来那份与能改放过去的各份，再锁授权；用户端与后台改绑先不加锁读出授权、调它、再 LockNodeGrant 复核；
-// 零应付单在建单事务里履约，只重入已持有的锁）。不许在已锁授权行之后再调它：与履约、终止交叉时会死锁。
+// 按 id 顺序一条语句锁齐原来那份与能改放过去的各份，再锁授权；用户端与后台改绑先不加锁读出授权、调它、再 LockNodeGrant 复核；
+// 零应付单在建单事务里履约，只重锁建单那一组，不锁新读到的订阅）。不许在已锁授权行之后再锁新的订阅：与履约、终止交叉时会死锁。
 func (s *Service) lockGrantTarget(ctx context.Context, userID, subID uuid.UUID) (State, bool, error) {
 	m, err := s.loadSub(ctx, subID, &userID, repo.ForNoKeyUpdate)
 	if errors.Is(err, ErrNotFound) {

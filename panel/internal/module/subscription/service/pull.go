@@ -57,8 +57,9 @@ const (
 	pullDenied pullVerdict = iota
 	pullLive
 	pullExpired
-	// pullGrantOnly：订阅本身已过期或停用，凭据还可用（有效或在宽限内），且绑着有效的独立节点授权：照常下发，只给授权的节点。
-	// 续费窗口关闭时凭据被吊销（expire.go），那之后旧链接走 pullDenied；分销订阅不适用
+	// pullGrantOnly：订阅本身已过期或停用（含续费窗口已关），凭据还可用（有效或在宽限内），且名单的 grant_only 一支放行它
+	// （repo.ServesGrantOnly，与名单同一个条件：绑着有效独立节点授权、冻住的流量没用完、不是分销订阅）：照常下发，只给授权的节点。
+	// 名单里没有它（授权到期、收回或流量用完）就拒；关窗时绑着有效授权的不吊销凭据（expire.go，待拍板第 97 项）
 	pullGrantOnly
 )
 
@@ -283,13 +284,17 @@ func (s *Service) authenticate(ctx context.Context, d *Delivery, prefix, rawToke
 	if found && hmac.Equal(row.TokenHash, sum[:]) {
 		st := StateAt(row.Status, row.PeriodEnd, row.RenewalClosedAt, row.ActivationPending, now)
 		verdict = verdictOf(row.CredentialStatus, row.GraceUntil, st, now)
-		if st != StateLive && !row.Reseller && (row.CredentialStatus == "active" || (row.GraceUntil != nil && row.GraceUntil.After(now))) {
-			// 套餐过期了，但买过的独立节点还没到期：链接照常能拉，只下发这些节点
-			ids, err := s.repo.ActiveGrantNodeIDs(ctx, row.SubscriptionID, now)
+		if st != StateLive && (row.CredentialStatus == "active" || (row.GraceUntil != nil && row.GraceUntil.After(now))) {
+			// 套餐过期了，但买过的独立节点还能用：名单里有它，链接就照常能拉，只下发这些节点（与名单同一个判断）
+			admins, err := s.adminIDs(ctx)
+			if err != nil {
+				return pullAuth{}, err
+			}
+			serves, err := s.repo.ServesGrantOnly(ctx, row.SubscriptionID, now, admins)
 			if err != nil {
 				return pullAuth{}, subErr(err)
 			}
-			if len(ids) > 0 {
+			if serves {
 				verdict = pullGrantOnly
 			}
 		}

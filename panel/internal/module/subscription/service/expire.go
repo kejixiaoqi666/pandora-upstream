@@ -5,7 +5,9 @@ package service
 //  1. 到期：到期的 active 改成 expired（带 WHERE status = 'active'），写 expired 事件与审计，提交后通知名单。
 //     只改状态、不动凭据：凭据一动，续费时链接就救不回来了。
 //  2. 关窗：过期满 RenewalWindow 的写 renewal_closed_at、吊销有效凭据（旧链接作废，之后只能新购），
-//     写 renewal_closed 事件与审计，提交后通知名单（只靠独立节点授权留在名单里的 grant_only 这时出名单）。
+//     写 renewal_closed 事件与审计，提交后通知名单。绑着有效独立节点授权的不吊销：买了独立节点，订阅关窗不影响它
+//     （待拍板第 97 项，Puck 代定 B），链接在授权到期或冻住的流量用完前照常能拉（与名单同一个判断，repo.grantOnlyCond），
+//     之后拉取自然被拒。
 //
 // 两步都分批、每批一个短事务、按到期时间 SKIP LOCKED：正被续费、延期锁着的这一轮跳过，下一轮再看。
 // 连跑两轮，第二轮零改动。到期的插件事件与到期通知归别的模块，这里不做。
@@ -145,7 +147,12 @@ func (s *Service) closeBatch(ctx context.Context) (selected, closed, revoked int
 		if err != nil {
 			return subErr(err)
 		}
-		revokedCreds, err := s.repo.RevokeCredentialsOnClose(ctx, closedIDs, now, RevokedRenewalClosed)
+		// 绑着有效独立节点授权的不吊销（第 97 项）：链接能不能拉，之后由拉取按名单的口径现判
+		keep, err := s.repo.SubscriptionsWithActiveGrants(ctx, closedIDs, now)
+		if err != nil {
+			return subErr(err)
+		}
+		revokedCreds, err := s.repo.RevokeCredentialsOnClose(ctx, without(closedIDs, keep), now, RevokedRenewalClosed)
 		if err != nil {
 			return subErr(err)
 		}
@@ -180,10 +187,25 @@ func (s *Service) closeBatch(ctx context.Context) (selected, closed, revoked int
 			}
 			revoked += counts[m.ID]
 		}
-		// 已过期的订阅只有绑着有效独立节点授权的（grant_only）还在名单里，关窗后名单不再放行它（repo/serving.go），提交后通知
+		// 关窗本身不改名单口径（grant_only 只看授权与冻住的流量），仍在提交后通知一次，让节点按现状重算
 		s.notifyRosterBatch(ctx, closedIDs)
 		closed = len(closedIDs)
 		return nil
 	})
 	return selected, closed, revoked, err
+}
+
+// without 返回 ids 里不在 drop 中的那些（保持原顺序）。
+func without(ids, drop []uuid.UUID) []uuid.UUID {
+	skip := make(map[uuid.UUID]bool, len(drop))
+	for _, id := range drop {
+		skip[id] = true
+	}
+	out := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if !skip[id] {
+			out = append(out, id)
+		}
+	}
+	return out
 }
