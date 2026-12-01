@@ -543,14 +543,16 @@ func (c *NativeCore) AddUsers(tag string, users []core.User) error {
 	if err != nil {
 		return err
 	}
+	quota := c.connQuotaFor(tag) // 在 in.mu 之外取：connQuotaFor 拿 c.mu
 	in.mu.RLock()
 	if in.retired {
 		in.mu.RUnlock()
 		return fmt.Errorf("入站 %q 已退役", tag)
 	}
+	// 先写上限再让适配器认人：反过来，认到用户与写上限之间连上来的连接不受限。
+	quota.setUsers(users)
 	err = in.adapter.AddUsers(users)
 	in.mu.RUnlock()
-	c.connQuotaFor(tag).setUsers(users)
 	if err != nil {
 		return err
 	}
@@ -562,14 +564,16 @@ func (c *NativeCore) UpsertUsers(tag string, users []core.User) error {
 	if err != nil {
 		return err
 	}
+	quota := c.connQuotaFor(tag) // 在 in.mu 之外取：connQuotaFor 拿 c.mu
 	in.mu.RLock()
 	if in.retired {
 		in.mu.RUnlock()
 		return fmt.Errorf("入站 %q 已退役", tag)
 	}
+	// 先写上限再让适配器认人：反过来，认到用户与写上限之间连上来的连接不受限。
+	quota.setUsers(users)
 	err = in.adapter.UpsertUsers(users)
 	in.mu.RUnlock()
-	c.connQuotaFor(tag).setUsers(users)
 	return err
 }
 

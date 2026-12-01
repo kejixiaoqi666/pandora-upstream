@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"errors"
+	"log/slog"
 	"math"
 	"sync"
 	"sync/atomic"
@@ -81,9 +82,24 @@ func (q *connQuota) acquire(uid int64) (release func(), ok bool) {
 	var done atomic.Bool
 	return func() {
 		if done.CompareAndSwap(false, true) {
-			e.open.Add(-1)
+			e.release(uid)
 		}
 	}, true
+}
+
+// release 还一个名额。计数已是 0 还要还，说明某条路径还了两次（或没占就还）：不减成负数（负数会多放行），
+// 记一条 Debug，免得重复归还被悄悄掩盖。
+func (e *userConnQuota) release(uid int64) {
+	for {
+		n := e.open.Load()
+		if n <= 0 {
+			slog.Debug("连接数名额归还时计数已为 0，忽略这次归还", "uid", uid)
+			return
+		}
+		if e.open.CompareAndSwap(n, n-1) {
+			return
+		}
+	}
 }
 
 // connQuotaFor 取入站 tag 所在面板作用域的共用名额表（tagScope 见 limiter_scope.go）。

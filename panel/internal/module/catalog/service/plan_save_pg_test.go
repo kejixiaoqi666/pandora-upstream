@@ -167,6 +167,43 @@ func TestSavePlanMaxConnsPublishesVersion(t *testing.T) {
 	}
 }
 
+// 没上架的套餐草稿：连接数上限能从 64 清回不限（草稿整份写，不是只写非空字段）。
+func TestSavePlanDraftClearsMaxConns(t *testing.T) {
+	e, ctx := newEnv(t)
+	ctx, _ = seedAdmin(t, ctx, e)
+	p := publishedPlan(t, ctx, e, publishedPlanOpts{Draft: true})
+	draftConns := func(d PlanDetail) *int {
+		t.Helper()
+		if d.CurrentVersionID != nil || d.DraftVersionID == nil {
+			t.Fatalf("应仍是没上架的草稿：current=%v draft=%v", d.CurrentVersionID, d.DraftVersionID)
+		}
+		vs, err := e.svc.VersionsByIDs(ctx, []uuid.UUID{*d.DraftVersionID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vs[*d.DraftVersionID].MaxConns
+	}
+	in := saveFrom(p)
+	n := 64
+	in.Usage.MaxConns = &n
+	res, err := e.svc.SavePlan(ctx, p.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := draftConns(res.Detail); got == nil || *got != 64 {
+		t.Fatalf("草稿的连接数上限 = %v，期望 64", got)
+	}
+	cleared := saveFrom(res.Detail)
+	cleared.Usage.MaxConns = nil
+	res, err = e.svc.SavePlan(ctx, p.ID, cleared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := draftConns(res.Detail); got != nil {
+		t.Fatalf("清空后草稿的连接数上限应为空（不限），得 %d", *got)
+	}
+}
+
 func TestSavePlanConflictAndRollback(t *testing.T) {
 	e, ctx := newEnv(t)
 	ctx, _ = seedAdmin(t, ctx, e)

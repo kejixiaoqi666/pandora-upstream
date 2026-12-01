@@ -21,7 +21,7 @@ globs:
 - 已发布版本及其权益、配额冻结不可变（触发器兜底，撞上转 `ErrSnapshotFrozen`）。
 - 连接数上限 `plan_versions.max_conns`（迁移 00179，朋友生产库已应用；X3-7 收编，协调线程 12-01 定规则卡）：每个用户在一台机器上同时打开的上游连接数上限，与设备数同属版本用量（`UsageInput.MaxConns`、`PlanUsage.MaxConns`），写进草稿、发布后冻结，套餐改了上限只对之后切到新版本的订阅生效。
   - 空 = 不限；填了必须 > 0（`validateUsage` 回 422 `max_conns`「必须为正整数；不限连接数请留空」，库里 CHECK 兜底）。没有按订阅的单独覆盖，用户端不显示。
-  - 草稿的用量整份由表单写（`UpdateVersionUsage` 连 `max_conns` 一起写）；后台表单从当前版本带出原值，所以发新版本不会把它弄丢。不带 `max_conns` 的请求按不限处理，与设备数一样。
+  - 草稿的用量整份由表单写（`UpdateVersionUsage` 连 `max_conns` 一起写，不用 COALESCE：没上架的草稿要能清回不限，守卫 `TestSavePlanDraftClearsMaxConns`；handler 映射守卫 `TestSavePlanMapping`）；后台表单从当前版本带出原值，所以发新版本不会把它弄丢。不带 `max_conns` 的请求按不限处理，与设备数一样。
   - 名单经 node 的 `roster.go` 按订阅当前版本读出、随 `User.conn_limit` 下发（管理员订阅不限），节点端的计数与超限做法见 `pdnd-kernel.md`「按用户的连接数上限」。
   - 已有这一列数据的库（朋友生产库）升级：收编之后这个值照朋友的口径照常生效，节点端版本不支持的机器上不生效（旧节点忽略、照旧不限）。RUNBOOK 第 10 章的 00179 预检只用于提示（列出设了上限的套餐版本，升级后告诉运营），不为 0 也不停下；只有升到还没收编这个功能的版本时才要停下问用户（那种版本不下发它，下次发布新版本会变空）。
 - 改线路（`SetPlanPools`）：只对新加的池检查存在、未停用，原来就绑着、后来停用的池照样保留；已发布过的套餐（`current_version_id` 非空）改完在同一事务里过 `PublishGate.CheckPublishable`，不能一步改成没有可服务节点（审查 1016-A1）。

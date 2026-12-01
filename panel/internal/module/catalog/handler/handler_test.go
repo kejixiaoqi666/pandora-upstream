@@ -366,7 +366,7 @@ func TestSavePlanMapping(t *testing.T) {
 	path := "/v1/plans/" + planID.String()
 
 	w := doJSON(e, http.MethodPut, path, `{"expected_row_version":3,"name":"月付","visibility":"public",
-		"allow_new_purchase":true,"allow_renewal":true,"max_devices":5,"traffic_bytes":null,
+		"allow_new_purchase":true,"allow_renewal":true,"max_devices":5,"max_conns":64,"traffic_bytes":null,
 		"prices":[{"billing_interval":"month","interval_count":1,"unit_amount":null},{"billing_interval":"year","interval_count":1,"unit_amount":9900}],
 		"reset":{"price":500,"limit":2},"boosts":[{"traffic_bytes":1073741824,"price":300}],
 		"pool_ids":["`+uuid.NewString()+`"],"update_existing":true}`)
@@ -379,6 +379,9 @@ func TestSavePlanMapping(t *testing.T) {
 	}
 	if in.Usage.TrafficBytes != nil || in.Usage.MaxDevices == nil || *in.Usage.MaxDevices != 5 {
 		t.Fatalf("usage %+v", in.Usage)
+	}
+	if in.Usage.MaxConns == nil || *in.Usage.MaxConns != 64 {
+		t.Fatalf("max_conns 没映射进 PlanSave：%v", in.Usage.MaxConns)
 	}
 	if len(in.Tiers) != 2 || in.Tiers[0].UnitAmount != nil || !in.Tiers[1].UnitAmount.Equal(decimal.RequireFromString("99")) {
 		t.Fatalf("tiers %+v", in.Tiers)
@@ -409,7 +412,7 @@ func TestSavePlanMapping(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("one_time status %d %s", w.Code, w.Body)
 	}
-	if f.saveIn.OneTime == nil || !f.saveIn.OneTime.UnitAmount.Equal(decimal.RequireFromString("8.80")) || f.saveIn.Reset != nil || f.saveIn.Boosts == nil || !f.saveIn.Publish {
+	if f.saveIn.OneTime == nil || !f.saveIn.OneTime.UnitAmount.Equal(decimal.RequireFromString("8.80")) || f.saveIn.Reset != nil || f.saveIn.Boosts == nil || !f.saveIn.Publish || f.saveIn.Usage.MaxConns != nil {
 		t.Fatalf("one_time %+v", f.saveIn)
 	}
 
