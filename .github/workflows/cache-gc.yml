@@ -1,0 +1,91 @@
+name: Cache GC
+
+# 每天清一次仓库的 Actions 缓存，让 10 GB 配额里只剩读得到、用得上的那几份。实现在 .github/scripts/cache-gc.sh（契约用例 cache-gc_test.sh）。
+#
+# 谁写缓存：只有 .github/actions/branch-cache/writers 里列的分支，各写它列出的种类（go、npm、playwright）。
+# 现在是 dev 写全套、feat/ui-redesign 只写 npm 与 playwright、main 不写，理由写在 writers 里。
+# Go 的缓存经 go-cache 存，其余经 branch-cache 存，两者用同一个判断脚本 is-writer.sh；golangci-lint-action 按 go-cache 的 write 输出设 skip-save-cache；
+# 别的分支（含 main）、PR 与标签只读。所以正常情况下表外的 ref 下、表里的分支上不归它写的种类都不该有缓存，有的都是以前留下的。本脚本也读同一张表。
+#
+# 删什么：
+#   1. 不在 writers 表里的 ref（main、PR 的 refs/pull/*、别的分支、标签）下的缓存全删。分支名逐字比较，不按前缀。
+#      表里的分支上，不归它写的种类也全删（种类按键认：go-*、gomod-*、golangci-lint.cache-* 是 go；npm-*、node-cache-* 是 npm；playwright-*）。
+#   2. 写缓存的分支上，按（ref, 前缀）分组，每组只留创建时间最新的一份，其余删掉。依赖文件一变（go.sum、锁文件、Go 版本），
+#      新的一份写出来以后旧的那份当天就清掉，不等 GitHub 七天后淘汰。
+#      不看 version（actions/cache 按缓存路径与压缩方式算的）：路径只在改缓存 action 时才变，最新写出来的就是现在的 workflow 读的那份；
+#      还没 rebase 的 PR 读旧路径的那份会落空，冷编一次。
+#      「最新」看创建时间：actions/cache 完整键没命中、按前缀恢复时，取的就是同前缀里最新创建的那份；
+#      完整键命中的那份，通常就是这个 ref 最近一次写的，也就是最新创建的。所以写缓存的分支上会被恢复的那份都在保留之列。
+#      唯一的例外是依赖文件改回了以前的样子：旧哈希那份不是最新创建的，会被删掉，下一次按前缀退回最新一份再写回来，只是少一次完整命中。
+#   3. 写缓存的分支上认不出前缀的键一律不动。新加缓存键要照下面的格式起名，否则这里不清它。
+#
+# 前缀 = 键去掉最后会变的那一段，和各处 restore-keys 用的前缀一致。认得的格式（大小写照写）：
+#   go-<OS>-<ARCH>-<名字>-go<Go 版本>-<依赖哈希>   前缀 go-<OS>-<ARCH>-<名字>-go（go-cache 的 restore-keys）。
+#       Go 版本也算会变的一段：升 Go 以后旧版本那份删掉。名字互为前缀的不混：
+#       go-Linux-X64-pdnd-go1.26.11-… 的前缀是 go-Linux-X64-pdnd-go，go-Linux-X64-pdnd-lint-go1.26.11-… 的是 go-Linux-X64-pdnd-lint-go。
+#   gomod-<OS>-<ARCH>-<模块组合>-<16 位 hex>         前缀去掉哈希，如 gomod-Linux-X64-panel_pdnd-（go-cache 的模块缓存，按模块组合各一份；
+#       组合互为前缀的不混：panel 与 panel_pdnd 的前缀分别是 gomod-Linux-X64-panel- 与 gomod-Linux-X64-panel_pdnd-）
+#   npm-<OS>-<ARCH>-<64 位 hex>                    前缀 npm-<OS>-<ARCH>-（branch-cache 存的 ~/.npm）
+#   playwright-<…>-<版本号>                        前缀去掉版本号，如 playwright-chromium-shell-Linux-（换版本后旧浏览器删掉）
+#   golangci-lint.cache-<OS>-<目录>-<周期号>-<hex>  前缀 golangci-lint.cache-<OS>-<目录>-。周期号每 7 天变一次，
+#       action 只按「同周期号」恢复，旧周期的那份已经没人读，删掉
+#   node-cache-<…>-<64 位 hex>                      setup-node 自带缓存的旧键（已不再写），同样留最新一份，7 天没人读后由 GitHub 淘汰
+#
+# 跑完把清理前后的总用量与各 ref 的大小写进 job summary；清理后仍超过 8 GB 时发一条 warning 注解。
+#
+# 触发：
+#   - schedule 与 workflow_dispatch 只认默认分支（main）上的这个文件：合进 dev 以后，要等进了 main 才会每天跑、才能在 Actions 页面手动触发。
+#     在那之前，正式清理在本地用有 actions 写权限的 gh 跑：bash .github/scripts/cache-gc.sh run（先加 --dry-run 看计划）；
+#     dry_run 的 Actions 记录由改了本文件或脚本的 PR 自己的运行给出。
+#   - 手动触发带 dry_run（缺省 true，只打印要删什么）；定时触发真删。
+#   - 改了本文件或脚本的 PR 跑一遍契约用例，再对仓库当前的真实缓存列表 dry_run，只读不删。
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 只打印要删什么，不删
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - ".github/workflows/cache-gc.yml"
+      - ".github/scripts/cache-gc.sh"
+      - ".github/scripts/cache-gc_test.sh"
+      - ".github/actions/branch-cache/writers"
+
+# 不取消：删到一半被取消没有坏处，但两次清理同时删同一批会互相报错；PR 的 dry_run 各跑各的
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'gc' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gc:
+    name: Delete stale caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Contract test
+        run: bash .github/scripts/cache-gc_test.sh
+      - name: Clean up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # 只有定时触发与 dry_run=false 的手动触发真删
+          DRY_RUN: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        run: |
+          if [ "${DRY_RUN}" = true ]; then
+            bash .github/scripts/cache-gc.sh run --dry-run
+          else
+            bash .github/scripts/cache-gc.sh run
+          fi

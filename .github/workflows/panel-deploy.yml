@@ -25,6 +25,7 @@ on:
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
       # RUNBOOK.md 在旧名检查的清单里，改它要跑
       - "panel/deploy/RUNBOOK.md"
@@ -39,6 +40,7 @@ on:
       - ".github/scripts/migrations-frozen.sh"
       - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
       # RUNBOOK.md 在旧名检查的清单里，改它要跑
       - "panel/deploy/RUNBOOK.md"

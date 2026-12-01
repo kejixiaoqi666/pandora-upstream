@@ -40,6 +40,7 @@ on:
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
   pull_request:
     paths:
@@ -66,6 +67,7 @@ on:
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
 
 # 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
@@ -102,11 +104,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: npm
-          cache-dependency-path: panel/frontend/package-lock.json
+          # v5 起有 packageManager 字段时会自动开缓存，这里显式关掉，缓存由下一步管
+          package-manager-cache: false
           # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
           registry-url: https://npm.collectui.pro/
           scope: '@hugeicons-pro'
+      # npm 的下载缓存走 branch-cache（只有 branch-cache/writers 里种类含 npm 的分支写）；setup-node 自带的缓存每个 PR 都会各写一份，所以关掉
+      - uses: ./.github/actions/branch-cache
+        with:
+          kind: npm
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('panel/frontend/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-${{ runner.arch }}-
       # pandora serve 嵌入真前端产物（同 make frontend-embed，发布包也这么做）：用户端在 public、后台在 admin 根上，
       # frontend-embed 里 npm ci 装好的 node_modules 下面的种子、vitest、Playwright 接着用。
       # 浏览器测试点的就是它。仓库里只有占位页，所以必须在起栈编译 pandora 之前构建
@@ -149,9 +158,10 @@ jobs:
         if: always() && steps.stack.outcome == 'success'
         working-directory: panel/frontend
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/branch-cache
         if: always() && steps.stack.outcome == 'success'
         with:
+          kind: playwright
           path: ~/.cache/ms-playwright
           key: playwright-chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Browser purchase paths (Playwright, headless Chromium)

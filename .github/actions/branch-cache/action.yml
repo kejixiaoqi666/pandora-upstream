@@ -1,0 +1,43 @@
+name: Cache written only by the listed branches
+description: >-
+  仓库里 Go 以外的 CI 缓存都走这里（Go 的在 go-cache，同一张名单、同一个判断脚本 is-writer.sh），规矩只有一条：只有同目录 writers 里列的分支
+  写它列出的那几类缓存，别的分支（含 main）、PR 与标签只读。PR 读得到自己、目标分支与默认分支（main）的缓存，PR 自己写的只有它自己读得到，
+  各 PR 各写一份只会把仓库 10 GB 的配额挤满、把写缓存的分支那份挤掉。写缓存的分支上同一前缀的旧缓存、
+  其余 ref 下的全部缓存由 cache-gc.yml 每天清掉；前缀的约定（键的最后一段才是会变的部分）写在那里，
+  新加缓存键要照那里的规则起名。
+
+inputs:
+  path:
+    description: 要缓存的路径，一行一个
+    required: true
+  key:
+    description: 完整键
+    required: true
+  restore-keys:
+    description: 没有完全命中时按前缀退回最近一份；不填就只认完整键
+    required: false
+    default: ''
+  kind:
+    description: 缓存种类（npm 或 playwright），writers 按种类决定哪些分支写
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - id: writer
+      shell: bash
+      env:
+        KIND: ${{ inputs.kind }}
+      run: bash "${GITHUB_ACTION_PATH}/is-writer.sh" "${KIND}" >> "${GITHUB_OUTPUT}"
+    - if: steps.writer.outputs.write != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+        restore-keys: ${{ inputs.restore-keys }}
+    - if: steps.writer.outputs.write == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+        restore-keys: ${{ inputs.restore-keys }}

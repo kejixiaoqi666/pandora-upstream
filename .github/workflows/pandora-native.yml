@@ -14,6 +14,7 @@ on:
       - "proto/**"
       - ".github/workflows/pandora-native.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - ".github/scripts/deadcode.sh"
       - ".github/scripts/pdnd-race-shard.sh"
       - "!**/*.md"
@@ -26,6 +27,7 @@ on:
       - "proto/**"
       - ".github/workflows/pandora-native.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - ".github/scripts/deadcode.sh"
       - ".github/scripts/pdnd-race-shard.sh"
       - "!**/*.md"
@@ -61,13 +63,16 @@ jobs:
           go-version-file: pdnd/go.mod
           cache: false
       # lint 只做类型检查，产物对构建与测试没用，单独一个名字
-      - uses: ./.github/actions/go-cache
+      - id: gocache
+        uses: ./.github/actions/go-cache
         with:
           name: pdnd-lint
           files: |
             pdnd/go.sum
       - uses: golangci/golangci-lint-action@v9
         with:
+          # 只有 branch-cache/writers 里的分支写缓存，PR 与别的分支只读（写不写看上面 go-cache 的输出）
+          skip-save-cache: ${{ steps.gocache.outputs.write != 'true' }}
           # 与面板同一版本；配置在 pdnd/.golangci.yml（fork 来的目录整目录排除）。
           # 下官方预编译包（action 核对校验和），不现编：v2.15.0 由 Go 1.27 构建，读得了 go 1.26 的模块
           version: v2.15.0

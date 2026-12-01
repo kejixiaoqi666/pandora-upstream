@@ -1,19 +1,26 @@
 name: Go build and module cache
 description: >-
-  缓存 GOCACHE 与 GOMODCACHE。替代 setup-go 自带的缓存（它只认完整键，go.sum 或 Go 版本一变就整份冷编）：
-  键是 名字 + Go 版本 + 依赖文件的哈希，没有完全命中时按名字前缀退回最近一份（Go 的构建缓存按内容寻址，
-  旧缓存里没变的依赖照样能用）。只有 dev 与 main 写缓存，功能分支与 PR 只读：PR 读得到自己、目标分支（dev）与
-  默认分支（main）的缓存，各分支各写一份会把仓库 10 GB 的配额挤满。dev 也写，是因为 main 只在发版时才往前走，
-  只靠 main 那份时 dev 的 go.sum 一变，PR 里的 Go 构建就几乎全部现编（12-01 量的：Build pandora 约 100 秒，热缓存 2～4 秒）。
+  缓存 GOCACHE 与 GOMODCACHE，各存一份。替代 setup-go 自带的缓存（它只认完整键，go.sum 或 Go 版本一变就整份冷编）：
+  构建缓存的键是 名字 + Go 版本 + 依赖文件的哈希，模块缓存的键是 依赖文件所在的模块 + 依赖文件的哈希，
+  没有完全命中时都按前缀退回最近一份（Go 的构建缓存按内容寻址，旧缓存里没变的依赖照样能用）。
+  模块源码与编译参数无关，按模块组合共用一份（同一组 files 的 job 读同一份），不再每个缓存名各带一份：
+  12-01 量的，pdnd 的模块源码压缩后约 260 MB，原来在 8 个缓存名里各存一遍。
+  写入的规矩（只有 branch-cache/writers 里种类含 go 的分支写，现在只有 dev；其余只读）与 branch-cache 同一个判断脚本；写缓存的分支上模块缓存没有完全命中时，
+  先 go mod download 补全再存，存进去的总是整份，不取决于哪个 job 先跑完。
   调用前先 setup-go 并设 cache: false。
 
 inputs:
   name:
-    description: 缓存名。产物不通用的构建（-race、lint、不同 GOOS）各用一个名字；同名的 job 编译参数要一致
+    description: 构建缓存名。产物不通用的构建（-race、lint、不同 GOOS）各用一个名字；同名的 job 编译参数要一致
     required: true
   files:
-    description: 参与算键的依赖文件，一行一个，相对仓库根
+    description: 参与算键的依赖文件（各模块的 go.sum），一行一个，相对仓库根；模块缓存按它们所在的目录分组
     required: true
+
+outputs:
+  write:
+    description: 当前 ref 是否写缓存（branch-cache/is-writer.sh 判断；golangci-lint-action 的 skip-save-cache 跟着它）
+    value: ${{ steps.writer.outputs.write }}
 
 runs:
   using: composite
@@ -29,25 +36,52 @@ runs:
         hash=$(cat "${files[@]}" | sha256sum | cut -c1-16)
         # 前缀以 -go 收尾：名字互为前缀时（pdnd 与 pdnd-race）不会退回到别人的缓存
         prefix="go-${RUNNER_OS}-${RUNNER_ARCH}-${NAME}-go"
+        # 模块组合：各 go.sum 所在目录，/ 换成 .，用 _ 连起来，如 panel_pdnd；以 - 收尾，组合互为前缀时不会退回到别人的
+        set_name=$(for f in "${files[@]}"; do dirname "$f"; done | tr '/' '.' | paste -sd_)
+        modprefix="gomod-${RUNNER_OS}-${RUNNER_ARCH}-${set_name}-"
         {
           echo "prefix=$prefix"
           echo "key=${prefix}$(go env GOVERSION | sed 's/^go//')-${hash}"
+          echo "modprefix=$modprefix"
+          echo "modkey=${modprefix}${hash}"
+          echo "dirs=$(for f in "${files[@]}"; do dirname "$f"; done | paste -sd' ')"
           echo "gocache=$(go env GOCACHE)"
           echo "gomodcache=$(go env GOMODCACHE)"
         } >> "$GITHUB_OUTPUT"
-    - if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev'
+    # 判断写不写与 branch-cache 同一个脚本、同一张名单；这里直接调 actions/cache，不经 branch-cache 套一层（原因见 is-writer.sh）
+    - id: writer
+      shell: bash
+      run: bash "${GITHUB_ACTION_PATH}/../branch-cache/is-writer.sh" go >> "${GITHUB_OUTPUT}"
+    - id: mod-restore
+      if: steps.writer.outputs.write != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        key: ${{ steps.key.outputs.modkey }}
+        restore-keys: ${{ steps.key.outputs.modprefix }}
+        path: ${{ steps.key.outputs.gomodcache }}
+    - id: mod-save
+      if: steps.writer.outputs.write == 'true'
+      uses: actions/cache@v6
+      with:
+        key: ${{ steps.key.outputs.modkey }}
+        restore-keys: ${{ steps.key.outputs.modprefix }}
+        path: ${{ steps.key.outputs.gomodcache }}
+    - if: steps.writer.outputs.write != 'true'
       uses: actions/cache/restore@v6
       with:
         key: ${{ steps.key.outputs.key }}
         restore-keys: ${{ steps.key.outputs.prefix }}
-        path: |
-          ${{ steps.key.outputs.gocache }}
-          ${{ steps.key.outputs.gomodcache }}
-    - if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
+        path: ${{ steps.key.outputs.gocache }}
+    - if: steps.writer.outputs.write == 'true'
       uses: actions/cache@v6
       with:
         key: ${{ steps.key.outputs.key }}
         restore-keys: ${{ steps.key.outputs.prefix }}
-        path: |
-          ${{ steps.key.outputs.gocache }}
-          ${{ steps.key.outputs.gomodcache }}
+        path: ${{ steps.key.outputs.gocache }}
+    # 写缓存的分支上模块缓存没有完全命中：补全这组模块的全部依赖再存（job 自己只下用到的那部分）
+    - if: steps.mod-save.outcome == 'success' && steps.mod-save.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        DIRS: ${{ steps.key.outputs.dirs }}
+      run: |
+        for d in ${DIRS}; do (cd "$d" && go mod download); done

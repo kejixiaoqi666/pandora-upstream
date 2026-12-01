@@ -14,6 +14,7 @@ on:
       - "nodeapi/**"
       - ".github/workflows/nodeapi.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
   pull_request:
     paths:
@@ -21,6 +22,7 @@ on:
       - "nodeapi/**"
       - ".github/workflows/nodeapi.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
 
 # 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
