@@ -614,7 +614,10 @@ func (c *NativeCore) SetRouting(tag string, cfg *core.Routing) error {
 		_ = next.Close()
 		return fmt.Errorf("入站 %q 已退役", tag)
 	}
+	// 当前这一代归入站所有：关入站（closeNativeInbound）关的是它，入站重建失败时按 routing 恢复的也是它。
+	// 只换 plane 的话，删除、重建、停机都只关最初那一代，热换上来的这一代连同出站组的检查循环一直留着。
 	old := in.plane.swap(next)
+	in.runtime, in.routing = next, cfg
 	in.mu.Unlock()
 	if old != nil {
 		return old.Close()

@@ -44,6 +44,7 @@ func (c *drainingCore) InboundReady(string) error                     { return n
 func (c *drainingCore) SetRouting(string, *core.Routing) error        { return nil }
 func (c *drainingCore) SetInboundOwner(string, string, string)        {}
 func (c *drainingCore) InboundCertNotAfter(string) (time.Time, bool)  { return time.Time{}, false }
+func (c *drainingCore) GroupHealth(string) []core.GroupMemberHealth   { return nil }
 func (c *drainingCore) OnlineIPs(string) map[int64][]string           { return nil }
 func (c *drainingCore) GetTraffic(string) ([]core.UserTraffic, error) { return nil, nil }
 

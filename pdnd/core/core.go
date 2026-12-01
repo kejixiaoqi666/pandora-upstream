@@ -144,6 +144,17 @@ type Core interface {
 	// InboundCertNotAfter 返回入站正在用的手填证书（cert_mode=file）的到期时间，心跳报它；内核按间隔热换证书，
 	// 这里和握手用的是同一张（到了检查间隔也会先查一次文件）。入站没发布或不用手填证书时返回 false。
 	InboundCertNotAfter(tag string) (time.Time, bool)
+
+	// GroupHealth 返回入站当前生效分流里出站组成员的健康，按组、成员在配置里的顺序；心跳报它。
+	// 入站没发布、已退场或没用出站组时返回 nil。
+	GroupHealth(tag string) []GroupMemberHealth
+}
+
+// GroupMemberHealth 是出站组里一个成员现在的健康：Up 为假是连续检查失败、正被跳过（kernel/outbound_group.go）。
+type GroupMemberHealth struct {
+	Group  string
+	Member string
+	Up     bool
 }
 
 // ConfigApplyError 报告整代更新失败时，上一代入站与分流是否仍可用。

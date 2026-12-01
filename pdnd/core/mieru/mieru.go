@@ -65,13 +65,15 @@ var (
 
 // Inbound 是一个 mieru 入站。
 type Inbound struct {
-	tag    string
-	port   int
-	proto  appctlpb.TransportProtocol
-	log    *slog.Logger
-	users  *counter.Table
-	stats  *counter.Registry
-	online *counter.OnlineTracker
+	tag  string
+	port int
+	// listenIP 是监听地址（配置文档的 listen_ip），空串即全部地址。
+	listenIP string
+	proto    appctlpb.TransportProtocol
+	log      *slog.Logger
+	users    *counter.Table
+	stats    *counter.Registry
+	online   *counter.OnlineTracker
 	// limiters 按用户限速。Mieru 的双向拷贝在上游库内部，插不进搬运层，
 	// 只能把连接包一层——和流量计数走的是同一条路子。
 	limiters core.SpeedLimiters
@@ -90,6 +92,13 @@ type Inbound struct {
 	onConnErr func(net.Addr, error)
 	cancel    context.CancelFunc
 	started   bool
+}
+
+// SetListenIP 设监听地址，要在 Start 之前调；空串即全部地址。
+func (h *Inbound) SetListenIP(ip string) {
+	h.mu.Lock()
+	h.listenIP = ip
+	h.mu.Unlock()
 }
 
 func (h *Inbound) SetTransport(transport Transport) {
@@ -270,8 +279,8 @@ func (h *Inbound) Start() error {
 	if err != nil {
 		return fmt.Errorf("构建流量模式: %w", err)
 	}
-	// 监听地址传空串即所有地址，与上游 apis/server.Start 相同（v3.37 起该函数多了监听 IP 参数）
-	endpoints, err := appctlcommon.AddrPortToUnderlayProperties("",
+	// 监听地址空串即所有地址，与上游 apis/server.Start 相同（v3.37 起该函数多了监听 IP 参数）
+	endpoints, err := appctlcommon.AddrPortToUnderlayProperties(h.listenIP,
 		[]*appctlpb.PortBinding{{
 			Port:     proto.Int32(int32(h.port)),
 			Protocol: h.proto.Enum(),

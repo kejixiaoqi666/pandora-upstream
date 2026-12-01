@@ -204,6 +204,8 @@ type fakeKernel struct {
 	preload [][]core.User
 	// certNotAfter 是各入站「正在用的手填证书」的到期时间（InboundCertNotAfter 答它，真内核由热换决定）。
 	certNotAfter map[string]time.Time
+	// groups 是各入站出站组成员的健康（GroupHealth 答它，只对已装上的入站）。
+	groups map[string][]core.GroupMemberHealth
 }
 
 func newFakeKernel() *fakeKernel {
@@ -362,6 +364,15 @@ func (k *fakeKernel) SetInboundOwner(tag, _ string, nodeID string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.owners[tag] = nodeID
+}
+
+func (k *fakeKernel) GroupHealth(tag string) []core.GroupMemberHealth {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.inbounds[tag] == nil {
+		return nil
+	}
+	return k.groups[tag]
 }
 
 func (k *fakeKernel) InboundCertNotAfter(tag string) (time.Time, bool) {

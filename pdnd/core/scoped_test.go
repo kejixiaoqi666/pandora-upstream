@@ -21,8 +21,10 @@ type recordingCore struct {
 	online   map[string]map[int64][]string
 	owners   map[string][2]string
 	certTags []string
-	closed   bool
-	started  bool
+	// groupTags 是 GroupHealth 被问到的 tag。
+	groupTags []string
+	closed    bool
+	started   bool
 }
 
 func newRecordingCore() *recordingCore {
@@ -119,6 +121,13 @@ func (c *recordingCore) InboundCertNotAfter(tag string) (time.Time, bool) {
 	defer c.mu.Unlock()
 	c.certTags = append(c.certTags, tag)
 	return time.Time{}, false
+}
+
+func (c *recordingCore) GroupHealth(tag string) []GroupMemberHealth {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.groupTags = append(c.groupTags, tag)
+	return nil
 }
 
 func (c *recordingCore) tags() []string {
@@ -232,6 +241,16 @@ func TestScopedCoreInboundCertNotAfterIsScoped(t *testing.T) {
 	a.InboundCertNotAfter("n1")
 	if len(shared.certTags) != 1 || shared.certTags[0] != a.Prefix()+"n1" {
 		t.Fatalf("证书到期查询没带前缀：%v", shared.certTags)
+	}
+}
+
+// 心跳问出站组健康同样按面板自己的节点 id 问，查询要换成带前缀的 tag，不能问到别的面板的入站。
+func TestScopedCoreGroupHealthIsScoped(t *testing.T) {
+	shared := newRecordingCore()
+	a := NewScopedCore(shared, TagScopePrefix("panel-a"))
+	a.GroupHealth("n1")
+	if len(shared.groupTags) != 1 || shared.groupTags[0] != a.Prefix()+"n1" {
+		t.Fatalf("出站组健康查询没带前缀：%v", shared.groupTags)
 	}
 }
 

@@ -29,7 +29,9 @@ func newMieruAdapter(spec InboundSpec) (Adapter, error) {
 	if transport == "" {
 		transport = "TCP"
 	}
-	return &mieruAdapter{spec: spec, inner: mieru.New(spec.Config.Tag, spec.Config.Port, transport, slog.Default())}, nil
+	inner := mieru.New(spec.Config.Tag, spec.Config.Port, transport, slog.Default())
+	inner.SetListenIP(spec.Config.Listen)
+	return &mieruAdapter{spec: spec, inner: inner}, nil
 }
 
 func (a *mieruAdapter) Protocol() string { return "mieru" }

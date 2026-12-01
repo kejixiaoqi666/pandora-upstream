@@ -237,3 +237,31 @@ func TestDefenseScenarioNumbersAreFrozen(t *testing.T) {
 		}
 	}
 }
+
+// 出站组健康的字段号写进线格式（X3-0 定、X3-6 起用）：只增不改，这张表任何一行变了都是破坏性改动。
+func TestOutboundGroupFieldNumbersAreFrozen(t *testing.T) {
+	for _, tc := range []struct {
+		msg    protoreflect.MessageDescriptor
+		field  protoreflect.Name
+		number protoreflect.FieldNumber
+		kind   protoreflect.Kind
+		list   bool
+	}{
+		{(&NodeRuntime{}).ProtoReflect().Descriptor(), "outbound_groups", 7, protoreflect.MessageKind, true},
+		{(&OutboundGroupMember{}).ProtoReflect().Descriptor(), "group", 1, protoreflect.StringKind, false},
+		{(&OutboundGroupMember{}).ProtoReflect().Descriptor(), "member", 2, protoreflect.StringKind, false},
+		{(&OutboundGroupMember{}).ProtoReflect().Descriptor(), "up", 3, protoreflect.BoolKind, false},
+	} {
+		f := tc.msg.Fields().ByName(tc.field)
+		if f == nil {
+			t.Errorf("%s.%s 不见了", tc.msg.Name(), tc.field)
+			continue
+		}
+		if f.Number() != tc.number || f.Kind() != tc.kind || f.IsList() != tc.list {
+			t.Errorf("%s.%s 变了：编号 %d 类型 %s 列表 %v", tc.msg.Name(), tc.field, f.Number(), f.Kind(), f.IsList())
+		}
+	}
+	if n := (&OutboundGroupMember{}).ProtoReflect().Descriptor().Fields().Len(); n != 3 {
+		t.Errorf("OutboundGroupMember 有 %d 个字段；新增字段要在这张表里登记", n)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -141,9 +142,14 @@ func (n *Node) installConfig(cfg map[string]any, nodeType string, prepared *prep
 		return errInvalidPort(port)
 	}
 
+	listen, err := listenIPFrom(cfg)
+	if err != nil {
+		return err
+	}
 	inbound := &core.InboundConfig{
 		Tag:      n.tag,
 		Protocol: protocol,
+		Listen:   listen,
 		Port:     port,
 		Raw:      cfg,
 	}
@@ -284,6 +290,32 @@ func routingOnlyChange(prev, next map[string]any) bool {
 	a, errA := inboundPart(prev)
 	b, errB := inboundPart(next)
 	return errA == nil && errB == nil && bytes.Equal(a, b)
+}
+
+// listenIPFrom 读入站监听地址 listen_ip：IP 字面量（IPv4 映射地址按 IPv4），不收组播与带 zone 的地址；
+// 不给、null、空串或 0.0.0.0 / :: 都是全部地址（返回空串）。它是入站键，改了要重建入站。
+func listenIPFrom(cfg map[string]any) (string, error) {
+	raw, present := cfg["listen_ip"]
+	if !present || raw == nil {
+		return "", nil
+	}
+	text, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("listen_ip 必须是字符串")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", nil
+	}
+	addr, err := netip.ParseAddr(text)
+	if err != nil || addr.Zone() != "" || addr.IsMulticast() {
+		return "", fmt.Errorf("listen_ip 不是可用的 IP 地址: %q", text)
+	}
+	addr = addr.Unmap()
+	if addr.IsUnspecified() {
+		return "", nil
+	}
+	return addr.String(), nil
 }
 
 func inboundPart(cfg map[string]any) ([]byte, error) {

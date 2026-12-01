@@ -333,7 +333,8 @@ func resolveUDPAddr(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr,
 
 // resolveUDPAddrFor 解析域名目标，挑本地 socket 发得出去的那一族：只绑了 IPv4 的 socket（直连出站对域名目标在
 // prefer_ipv4、ipv4_only 下绑 udp4）拿到 IPv6 地址会写失败（"non-IPv4 address"），而系统解析按 RFC 6724 常把
-// IPv6 排在前面（localhost 的 ::1 就是）。local 为 nil 或是双栈 socket 时取解析结果的第一个。
+// IPv6 排在前面（localhost 的 ::1 就是）。绑在具体 IPv6 地址上的 socket（直连出站设了 IPv6 的 send_through）
+// 同理只能发 IPv6。local 为 nil 或是双栈 socket 时取解析结果的第一个。
 func resolveUDPAddrFor(ctx context.Context, local net.Addr, destination M.Socksaddr) (*net.UDPAddr, error) {
 	if destination.IsIP() {
 		return destination.UDPAddr(), nil
@@ -348,13 +349,30 @@ func resolveUDPAddrFor(ctx context.Context, local net.Addr, destination M.Socksa
 	if err != nil {
 		return nil, err
 	}
-	pick := addrs[0]
-	if l, ok := local.(*net.UDPAddr); ok && l.IP.To4() != nil {
-		i := slices.IndexFunc(addrs, func(a netip.Addr) bool { return a.Unmap().Is4() })
-		if i < 0 {
-			return nil, fmt.Errorf("%s has no IPv4 address for an IPv4 socket", destination.Fqdn)
-		}
-		pick = addrs[i].Unmap()
+	pick, err := pickUDPAddrFor(local, addrs)
+	if err != nil {
+		return nil, fmt.Errorf("%s %w", destination.Fqdn, err)
 	}
 	return &net.UDPAddr{IP: net.IP(pick.AsSlice()), Port: int(destination.Port), Zone: pick.Zone()}, nil
+}
+
+// pickUDPAddrFor 从解析结果里挑 local 发得出去的地址：IPv4 socket 只挑 IPv4，绑在具体 IPv6 地址上的 socket
+// 只挑 IPv6；local 为 nil 或是 IPv6 通配（双栈）时取第一个。addrs 非空。
+func pickUDPAddrFor(local net.Addr, addrs []netip.Addr) (netip.Addr, error) {
+	l, ok := local.(*net.UDPAddr)
+	switch {
+	case ok && l.IP.To4() != nil:
+		i := slices.IndexFunc(addrs, func(a netip.Addr) bool { return a.Unmap().Is4() })
+		if i < 0 {
+			return netip.Addr{}, fmt.Errorf("has no IPv4 address for an IPv4 socket")
+		}
+		return addrs[i].Unmap(), nil
+	case ok && len(l.IP) == net.IPv6len && !l.IP.IsUnspecified():
+		i := slices.IndexFunc(addrs, func(a netip.Addr) bool { return !a.Unmap().Is4() })
+		if i < 0 {
+			return netip.Addr{}, fmt.Errorf("has no IPv6 address for a socket bound to %s", l.IP)
+		}
+		return addrs[i], nil
+	}
+	return addrs[0], nil
 }

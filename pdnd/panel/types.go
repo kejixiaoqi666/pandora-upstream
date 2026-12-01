@@ -61,6 +61,15 @@ const FeatureAccess = "access_v1"
 // FeatureRuleSets 是 Hello 里「能收分流规则集（RuleSets 消息、配置文档 rule_sets 与 rule_set 匹配器）」的能力名。
 const FeatureRuleSets = "rule_sets_v1"
 
+// FeatureOutboundGroup、FeatureSendThrough、FeatureListenIP 是 Hello 里「认出站组 type=group」「出站认 settings.send_through
+// （绑源 IP）」「认配置文档顶层 listen_ip（入站只听这个本机 IP）」的能力名。旧节点端不认这几样时要么整份分流拒收、
+// 要么静默照旧（从默认 IP 出、听全部地址），面板在服务器不是每台在线机器都声明时不下发用到它们的节点。
+const (
+	FeatureOutboundGroup = "outbound_group_v1"
+	FeatureSendThrough   = "send_through_v1"
+	FeatureListenIP      = "listen_ip_v1"
+)
+
 // FeatureCertACME 是 Hello 里「能自动申请入站证书（cert_mode=acme）」的能力名，面板可据此分辨节点端支不支持。
 const FeatureCertACME = "cert_acme_v1"
 

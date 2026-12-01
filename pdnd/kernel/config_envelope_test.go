@@ -11,7 +11,7 @@ import (
 // fless、fraw 的严格白名单必须放行这些编排键，同时仍拒绝订阅专用键与别的未知键。
 func TestStrictAdaptersAcceptPanelConfigEnvelope(t *testing.T) {
 	envelope := map[string]any{"server_port": 443, "protocol": "x", "outbounds": []any{}, "routes": []any{}, "final": "direct",
-		"speed_limit_kbps": json.Number("8000"), "bandwidth_limit_mbps": json.Number("300")}
+		"speed_limit_kbps": json.Number("8000"), "bandwidth_limit_mbps": json.Number("300"), "listen_ip": "192.0.2.10"}
 
 	fless, _, _ := anyTLSRealityRaw(t, "decoy.example.test:443")
 	fless["wire_version"] = 1

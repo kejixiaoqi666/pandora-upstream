@@ -100,7 +100,8 @@ func newUpgrader(cfg *config, env upgradeEnv, binarySHA string, log *slog.Logger
 // 最后附上本二进制能用的 DNS-01 托管商清单（瘦身构建里少五家），面板据此知道这台节点认不认某个托管商。
 func sessionFeatures(up node.Upgrader) []string {
 	features := []string{panel.FeatureUsersDelta, panel.FeatureCertACME, panel.FeatureDefense, panel.FeatureHy2Hop,
-		panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureFrawMedia, panel.FeatureSSUoT, panel.FeatureBandwidthLimit, panel.FeatureRuleSets}
+		panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureFrawMedia, panel.FeatureSSUoT, panel.FeatureBandwidthLimit, panel.FeatureRuleSets,
+		panel.FeatureOutboundGroup, panel.FeatureSendThrough, panel.FeatureListenIP}
 	if up != nil {
 		features = append(features, panel.FeatureUpgrade)
 	}

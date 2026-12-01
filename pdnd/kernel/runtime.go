@@ -32,11 +32,18 @@ type Runtime struct {
 	engine   *route.Engine
 	outbound *outbound.Set
 	once     sync.Once
+
+	// 出站组（outbound_group.go）：groups 按标签查，groupList 按配置顺序给健康上报。没有组时都为空，
+	// 拨号路径只多一次 map 查找。stopProbes 停掉成员的检查循环。
+	groups     map[string]*outboundGroup
+	groupList  []*outboundGroup
+	stopProbes context.CancelFunc
+	probeWG    sync.WaitGroup
 }
 
 // Build compiles one inbound's routing configuration with fail-closed rules.
 // An absent configuration means direct-only operation. Unknown outbound types,
-// unknown rule targets, malformed matchers, and missing rule sets are errors.
+// unknown rule targets, malformed matchers, missing rule sets, and bad outbound groups are errors.
 func Build(cfg *core.Routing) (*Runtime, error) {
 	set := outbound.NewSet()
 	closeOnError := true
@@ -62,6 +69,7 @@ func Build(cfg *core.Routing) (*Runtime, error) {
 
 	var rules []route.RawRule
 	var ruleSets map[string]*route.RuleSet
+	var groupItems []core.Outbound
 	final := DirectTag
 	if cfg != nil {
 		if strings.TrimSpace(cfg.Final) != "" {
@@ -74,11 +82,20 @@ func Build(cfg *core.Routing) (*Runtime, error) {
 			if _, exists := objects[item.Tag]; exists {
 				return nil, fmt.Errorf("出站标签 %q 重复或覆盖内建出站", item.Tag)
 			}
+			if strings.EqualFold(strings.TrimSpace(item.Type), GroupType) {
+				// 组的成员要等全部普通出站建好才能核对
+				groupItems = append(groupItems, item)
+				continue
+			}
+			upstream, settings, err := upstreamDialer(item, dialer)
+			if err != nil {
+				return nil, fmt.Errorf("创建出站 %q: %w", item.Tag, err)
+			}
 			o, err := outbound.New(outbound.Options{
 				Tag:      item.Tag,
 				Type:     item.Type,
-				Settings: item.Settings,
-				Dialer:   dialer,
+				Settings: settings,
+				Dialer:   upstream,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("创建出站 %q: %w", item.Tag, err)
@@ -94,16 +111,89 @@ func Build(cfg *core.Routing) (*Runtime, error) {
 		}
 	}
 
+	groups, groupList, health, err := buildGroups(groupItems, objects)
+	if err != nil {
+		return nil, err
+	}
 	if err := set.Replace(objects); len(err) > 0 {
 		return nil, fmt.Errorf("安装出站 generation: %v", err)
 	}
-	engine, err := route.CompileStrict(rules, set.Tags(), final, ruleSets)
+	tags := set.Tags()
+	for tag := range groups {
+		tags[tag] = true
+	}
+	engine, err := route.CompileStrict(rules, tags, final, ruleSets)
 	if err != nil {
 		_ = set.Close()
 		return nil, fmt.Errorf("严格编译路由: %w", err)
 	}
 	closeOnError = false
-	return &Runtime{engine: engine, outbound: set}, nil
+	rt := &Runtime{engine: engine, outbound: set, groups: groups, groupList: groupList}
+	rt.startProbes(health)
+	return rt, nil
+}
+
+// upstreamDialer 给出站挑连上游用的拨号器：settings 带非空的 send_through 时另建一个绑了这个 IP 的直连，
+// 并把这个键从交给出站构造的 settings 里去掉（严格解析键的出站不认它）。direct 自己读这个键，原样交下去。
+func upstreamDialer(item core.Outbound, shared outbound.Dialer) (outbound.Dialer, map[string]any, error) {
+	if _, present := item.Settings[outbound.SendThroughKey]; !present || strings.EqualFold(strings.TrimSpace(item.Type), DirectTag) {
+		return shared, item.Settings, nil
+	}
+	source, err := outbound.SendThrough(item.Settings)
+	if err != nil {
+		return nil, nil, err
+	}
+	settings := make(map[string]any, len(item.Settings))
+	for k, v := range item.Settings {
+		if k != outbound.SendThroughKey {
+			settings[k] = v
+		}
+	}
+	if !source.IsValid() {
+		return shared, settings, nil
+	}
+	bound, err := outbound.New(outbound.Options{Tag: item.Tag + "/upstream", Type: DirectTag,
+		Settings: map[string]any{outbound.SendThroughKey: source.String()}})
+	if err != nil {
+		return nil, nil, err
+	}
+	return bound.(outbound.Dialer), settings, nil
+}
+
+// buildGroups 解析全部 type=group 的出站：成员只能是普通出站（含内建 direct），不能是 block、组（组不嵌套）。
+// 返回按标签的组、按配置顺序的组，以及每个被引用成员的健康（一个成员一份、一个检查循环）。
+func buildGroups(items []core.Outbound, objects map[string]outbound.Outbound) (map[string]*outboundGroup, []*outboundGroup, []*memberHealth, error) {
+	if len(items) == 0 {
+		return nil, nil, nil, nil
+	}
+	groups := make(map[string]*outboundGroup, len(items))
+	list := make([]*outboundGroup, 0, len(items))
+	var health []*memberHealth
+	byTag := map[string]*memberHealth{}
+	healthOf := func(tag string) *memberHealth {
+		h, ok := byTag[tag]
+		if !ok {
+			h = &memberHealth{tag: tag, kick: make(chan struct{}, 1)}
+			byTag[tag] = h
+			health = append(health, h)
+		}
+		return h
+	}
+	isMember := func(tag string) bool { _, ok := objects[tag]; return ok && tag != BlockTag }
+	for _, item := range items {
+		// 组排在同名普通出站之前时，建普通出站那一轮看不到组（组留到这里才建），在这里补查；与面板同样整份拒绝
+		_, dupGroup := groups[item.Tag]
+		if _, dupOutbound := objects[item.Tag]; dupGroup || dupOutbound {
+			return nil, nil, nil, fmt.Errorf("出站标签 %q 重复", item.Tag)
+		}
+		g, err := parseGroup(item, isMember, healthOf)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		groups[item.Tag] = g
+		list = append(list, g)
+	}
+	return groups, list, health, nil
 }
 
 // Select reports the selected tag for diagnostics. Data-plane callers should
@@ -113,15 +203,34 @@ func (r *Runtime) Select(meta route.Meta) string {
 }
 
 func (r *Runtime) DialTCP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.Conn, error) {
-	return r.outbound.DialTCP(ctx, r.Select(meta), destination)
+	tag := r.Select(meta)
+	if g := r.groups[tag]; g != nil {
+		return groupDial(ctx, g, meta.UserID, func(member string) (net.Conn, error) {
+			return r.outbound.DialTCP(ctx, member, destination)
+		})
+	}
+	return r.outbound.DialTCP(ctx, tag, destination)
 }
 
 func (r *Runtime) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
-	return r.outbound.ListenUDP(ctx, r.Select(meta), destination)
+	tag := r.Select(meta)
+	if g := r.groups[tag]; g != nil {
+		return groupDial(ctx, g, meta.UserID, func(member string) (net.PacketConn, error) {
+			return r.outbound.ListenUDP(ctx, member, destination)
+		})
+	}
+	return r.outbound.ListenUDP(ctx, tag, destination)
 }
 
+// Close 先停成员的检查循环（检查经出站集合拨号，要在集合关之前停），再关出站集合。
 func (r *Runtime) Close() error {
 	var err error
-	r.once.Do(func() { err = r.outbound.Close() })
+	r.once.Do(func() {
+		if r.stopProbes != nil {
+			r.stopProbes()
+			r.probeWG.Wait()
+		}
+		err = r.outbound.Close()
+	})
 	return err
 }

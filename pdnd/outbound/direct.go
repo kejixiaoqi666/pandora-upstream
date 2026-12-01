@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/internal/udpbatch"
 
 	M "github.com/sagernet/sing/common/metadata"
@@ -40,6 +41,9 @@ type Direct struct {
 	strategy string
 	dialer   net.Dialer
 	resolver Resolver
+	// source 是绑定的源 IP（settings.send_through）；零值由系统选。绑了以后只按它的地址族拨：
+	// 域名只解析这一族，IP 目标族不同直接报错（errSourceFamily）。
+	source netip.Addr
 }
 
 // Resolver 解析域名。缺省是 SystemResolver（resolver.go：缓存、合并、超时、过期沿用）；
@@ -72,7 +76,67 @@ func newDirect(o Options) (Outbound, error) {
 	default:
 		return nil, fmt.Errorf("不认识的 domain_strategy %q", s)
 	}
-	return NewDirect(o.Tag, s, nil), nil
+	source, err := SendThrough(o.Settings)
+	if err != nil {
+		return nil, err
+	}
+	d := NewDirect(o.Tag, s, nil)
+	d.source = source
+	return d, nil
+}
+
+// SendThroughKey 是出站 settings 里绑定源 IP 的键。direct 绑自己的 socket；代理类出站由 kernel.Build
+// 另建一个带这个键的 direct 当连上游的拨号器（键在交给代理出站之前去掉）。
+const SendThroughKey = "send_through"
+
+// SendThrough 读 settings 的 send_through：IP 字面量（IPv4 映射地址按 IPv4），不收通配、组播、带 zone；
+// 没给、null 或空串返回零值（不绑）。口径与面板 normalizeSendThrough 一致。
+func SendThrough(settings map[string]any) (netip.Addr, error) {
+	raw, ok := settings[SendThroughKey]
+	if !ok || raw == nil {
+		return netip.Addr{}, nil
+	}
+	text, ok := raw.(string)
+	if !ok {
+		return netip.Addr{}, fmt.Errorf("send_through 必须是字符串")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return netip.Addr{}, nil
+	}
+	addr, err := netip.ParseAddr(text)
+	if err != nil || addr.Zone() != "" {
+		return netip.Addr{}, fmt.Errorf("send_through 不是 IP 地址: %q", text)
+	}
+	addr = addr.Unmap()
+	if addr.IsUnspecified() || addr.IsMulticast() {
+		return netip.Addr{}, fmt.Errorf("send_through 不能是通配或组播地址: %q", text)
+	}
+	return addr, nil
+}
+
+// errSourceFamily 是目标与绑定的源 IP 不是同一个地址族：这条连接从这个源 IP 拨不出去。
+func (d *Direct) errSourceFamily(dest netip.Addr) error {
+	return fmt.Errorf("源 IP %s 与目标 %s 的地址族不同", d.source, dest)
+}
+
+// sourceMismatch 报告目标与绑定的源 IP 地址族是否不同；没绑源 IP 恒为 false。
+func (d *Direct) sourceMismatch(dest netip.Addr) bool {
+	return d.source.IsValid() && d.source.Is4() != dest.Unmap().Is4()
+}
+
+// dialerFor 返回这次拨号用的拨号器：绑了源 IP 时按网络类型填 LocalAddr（TCP 与 UDP 的地址类型不同）。
+func (d *Direct) dialerFor(network string) *net.Dialer {
+	if !d.source.IsValid() {
+		return &d.dialer
+	}
+	dialer := d.dialer
+	if strings.HasPrefix(network, "udp") {
+		dialer.LocalAddr = net.UDPAddrFromAddrPort(netip.AddrPortFrom(d.source, 0))
+	} else {
+		dialer.LocalAddr = net.TCPAddrFromAddrPort(netip.AddrPortFrom(d.source, 0))
+	}
+	return &dialer
 }
 
 func (d *Direct) Tag() string  { return d.tag }
@@ -101,12 +165,32 @@ func (d *Direct) DialContext(ctx context.Context, network string, dest M.Socksad
 	return d.dial(ctx, network, dest, false)
 }
 
+// DialTCPPublic 是节点按面板配置自己发起的连接（出站组的检查）：口径同 core.DialPublic，解析出的每个 IP 预检只连公网、
+// 不连本机（DNS 指向内网、本机网卡地址、本地路由都拦），连上后再核对没连回本机。不看 allow_private_destinations
+// （那是给用户目标的开关）。源 IP 与地址族照旧。
+func (d *Direct) DialTCPPublic(ctx context.Context, dest M.Socksaddr) (net.Conn, error) {
+	return d.dialVia(ctx, "tcp", dest, false, func(ctx context.Context, dialer *net.Dialer, network, address string) (net.Conn, error) {
+		return core.DialPublic(ctx, *dialer, network, address)
+	})
+}
+
 func (d *Direct) dial(ctx context.Context, network string, dest M.Socksaddr, guard bool) (net.Conn, error) {
+	return d.dialVia(ctx, network, dest, guard, func(ctx context.Context, dialer *net.Dialer, network, address string) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, address)
+	})
+}
+
+// dialVia 解析并逐个地址拨号；connect 是对单个地址的拨号（普通拨号或 core.DialPublic）。
+func (d *Direct) dialVia(ctx context.Context, network string, dest M.Socksaddr, guard bool,
+	connect func(context.Context, *net.Dialer, string, string) (net.Conn, error)) (net.Conn, error) {
 	if dest.IsIP() {
 		if guard && destinationBlocked(dest.Addr) {
 			return nil, ErrPrivateDestination
 		}
-		return d.dialer.DialContext(ctx, network, dest.String())
+		if d.sourceMismatch(dest.Addr) {
+			return nil, d.errSourceFamily(dest.Addr)
+		}
+		return connect(ctx, d.dialerFor(network), network, dest.String())
 	}
 	addrs, err := d.resolve(ctx, dest.Fqdn)
 	if err != nil {
@@ -128,9 +212,9 @@ func (d *Direct) dial(ctx context.Context, network string, dest M.Socksaddr, gua
 	// 逐个尝试。只试第一个的话，一个 IP 不通就整体失败，
 	// 而多 A 记录站点里恰好有一个坏节点是常态。
 	var lastErr error
+	dialer := d.dialerFor(network)
 	for _, a := range addrs {
-		conn, err := d.dialer.DialContext(ctx, network,
-			net.JoinHostPort(a.String(), fmt.Sprint(dest.Port)))
+		conn, err := connect(ctx, dialer, network, net.JoinHostPort(a.String(), fmt.Sprint(dest.Port)))
 		if err == nil {
 			return conn, nil
 		}
@@ -148,6 +232,23 @@ func (d *Direct) dial(ctx context.Context, network string, dest M.Socksaddr, gua
 func (d *Direct) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
 	// UDP 绑本地任意地址。协议族跟着目标走：目标是 v4 就绑 v4，
 	// 绑错族的话第一个包就会以 "address family mismatch" 失败。
+	if d.source.IsValid() {
+		// 绑了源 IP：socket 绑在它上面，族跟着源 IP 走；IP 目标族不同直接报错
+		if dest.IsIP() && d.sourceMismatch(dest.Addr) {
+			return nil, d.errSourceFamily(dest.Addr)
+		}
+		network := "udp6"
+		if d.source.Is4() {
+			network = "udp4"
+		}
+		var lc net.ListenConfig
+		pc, err := lc.ListenPacket(ctx, network, netip.AddrPortFrom(d.source, 0).String())
+		if err != nil {
+			return nil, err
+		}
+		udpbatch.EnlargeBuffers(pc)
+		return pc, nil
+	}
 	network := "udp"
 	if dest.IsIP() {
 		if dest.Addr.Is4() || dest.Addr.Is4In6() {
@@ -170,10 +271,14 @@ func (d *Direct) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.Packet
 // resolve 按策略排序解析结果。
 func (d *Direct) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	network := "ip"
-	switch d.strategy {
-	case StrategyIPv4Only:
+	switch {
+	case d.source.IsValid() && d.source.Is4():
+		network = "ip4" // 绑了源 IP 只解析它那一族：另一族的地址从这个源 IP 拨不出去
+	case d.source.IsValid():
+		network = "ip6"
+	case d.strategy == StrategyIPv4Only:
 		network = "ip4"
-	case StrategyIPv6Only:
+	case d.strategy == StrategyIPv6Only:
 		network = "ip6"
 	}
 	addrs, err := d.resolver.LookupNetIP(ctx, network, host)
