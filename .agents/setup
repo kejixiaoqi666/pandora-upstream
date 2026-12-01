@@ -142,12 +142,29 @@ dev_compose_args
 step "数据基座"
 (cd panel && go build -tags dev -o bin/pandora-dev ./cmd/pandora)
 step "开发构建 panel/bin/pandora-dev"
-(cd panel && set -a && . ./dev/.env && set +a && export PANDORA_LOG_LEVEL=warn &&
-  ./bin/pandora-dev migrate up && ./bin/pandora-dev dev seed) || {
+migrate_and_seed() {
+  (cd panel && set -a && . ./dev/.env && set +a && export PANDORA_LOG_LEVEL=warn &&
+    ./bin/pandora-dev migrate up && ./bin/pandora-dev dev seed)
+}
+# 失败常见于项目快照里留着的旧开发库：迁移改过号（朋友生产库的迁移原样收编，我们的顺延），快照里的库还按旧号迁过，
+# migrate up 对账报 mismatch、什么都不执行。orb 里（协调线程 12-01 定）自动删卷重建、只重试一次：两个卷里只有虚构数据
+# （开发库、make test-pg 的维护库 pandora_test 在同一个 PG 卷里，跟着一起删，下次 make test-pg 自己重建；Redis 里的会话、队列也清空），
+# orb 是一次性的；不自动重建的话 setup 一直失败，快照也刷新不了。别的机器上只提示、不删：本机的库可能有自己造的数据。
+migrate_and_seed || {
   rc=$?
-  # 常见于 orb 里留着的旧开发库（比如迁移对账上线前迁的、没有账）。开发库只有虚构数据，删卷重建最省事；不自动删
-  echo "迁移或种子失败（见上）。开发库只有虚构数据，可以重建：(cd panel && sudo docker compose ${DEV_COMPOSE[*]} down -v)，再重跑 .agents/setup" >&2
-  exit "$rc"
+  if ! is_orb; then
+    echo "迁移或种子失败（见上）。开发库只有虚构数据，可以重建：(cd panel && sudo docker compose ${DEV_COMPOSE[*]} down -v)，再重跑 .agents/setup" >&2
+    exit "$rc"
+  fi
+  echo "setup: 迁移或种子失败（退出码 $rc，原因见上），orb 里自动删卷重建开发库（连同维护库 pandora_test 与 Redis），只重试一次" >&2
+  (cd panel && sudo docker compose "${DEV_COMPOSE[@]}" down -v &&
+    sudo docker compose "${DEV_COMPOSE[@]}" up -d --wait --quiet-pull)
+  step "删卷重建数据基座"
+  migrate_and_seed || {
+    rc=$?
+    echo "setup: 删卷重建后迁移或种子仍失败（退出码 $rc，见上），不再重试" >&2
+    exit "$rc"
+  }
 }
 step "迁移与种子"
 
@@ -168,7 +185,7 @@ cat >"$tmp/block.md" <<'MD'
 - 一键登录：浏览器打开 `http://127.0.0.1:<customer_web>/__dev/login`（用户端，缺省 user@example.test）或 `http://127.0.0.1:<admin_web>/__dev/login`（后台，缺省 admin@example.test）；换账号用 `/__dev/login/<邮箱>`，登录后去哪用 `?to=/#/...`。走真实会话，只有开发构建且 env=development 时才有。
 - 自检：`curl -s http://127.0.0.1:<public>/__dev/preflight | jq`，`ok=false` 时看 `checks[]` 里 `status=missing` 的 `fix`。接口清单：`/__dev`。
 - 日志：面板 serve、worker、vite 与浏览器控制台都追加进 `.amp/in/dev.log`，每行带 `[pandora-serve]`、`[pandora-worker]`、`[customer-web]`、`[admin-web]` 或 `[browser]`，直接 grep。
-- 数据基座在跑（docker，PG 18 + Redis）；进库、跑 PG 用例见 `.agents/skills/run-pandora`、`.agents/skills/verify`。库可以随时重建：删卷后重跑 `.agents/setup`。
+- 数据基座在跑（docker，PG 18 + Redis）；进库、跑 PG 用例见 `.agents/skills/run-pandora`、`.agents/skills/verify`。库可以随时重建：删卷后重跑 `.agents/setup`。setup 的迁移或种子失败时（常见于迁移改号后快照里的旧开发库），orb 里会自动删卷重建一次：开发库、`make test-pg` 的维护库 `pandora_test`（同一个 PG 卷，下次 `make test-pg` 自己重建）与 Redis 一起清空，都是虚构数据。
 <!-- pandora-dev:end -->
 MD
 # begin 之后先缓存，见到 end 才把缓存换成新段；到文件尾都没见到 end 就把缓存原样吐回去
@@ -182,4 +199,5 @@ awk -v blockfile="$tmp/block.md" '
   END { flush(); if (!done) { print ""; emit_block() } }
 ' "$amp_md" >"$tmp/amp.md"
 cat "$tmp/amp.md" >"$amp_md"
+# shellcheck disable=SC2088 # 步骤名里的字面路径，不是要展开的 ~
 step "~/.config/amp/AGENTS.md 的 pandora-dev 段"
