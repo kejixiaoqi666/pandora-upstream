@@ -58,6 +58,9 @@ const FeatureBandwidthLimit = "bandwidth_limit_v1"
 // FeatureAccess 是 Hello / Welcome 里「能收发访问留证上报」的能力名（docs/pdnd-access-log.md）。
 const FeatureAccess = "access_v1"
 
+// FeatureRuleSets 是 Hello 里「能收分流规则集（RuleSets 消息、配置文档 rule_sets 与 rule_set 匹配器）」的能力名。
+const FeatureRuleSets = "rule_sets_v1"
+
 // FeatureCertACME 是 Hello 里「能自动申请入站证书（cert_mode=acme）」的能力名，面板可据此分辨节点端支不支持。
 const FeatureCertACME = "cert_acme_v1"
 
@@ -140,6 +143,8 @@ const (
 	EventDefenseRules
 	// EventAccessAck：面板已入库某份访问留证上报（ReportID）；只有 Welcome 协商了 access_v1 的流才该收到。
 	EventAccessAck
+	// EventRuleSets：面板下发分流规则集内容（RuleSets）；只有 Hello 声明了 rule_sets_v1 的节点才会收到。
+	EventRuleSets
 )
 
 // Event 是会话交给编排层的一条消息，按 Kind 只有对应字段有值。
@@ -153,6 +158,8 @@ type Event struct {
 	Upgrade *nodev1.Upgrade
 	// DefenseSettings 是 EventDefenseSettings 的开关设置。
 	DefenseSettings *nodev1.DefenseSettings
+	// RuleSets 是 EventRuleSets 的规则集内容。
+	RuleSets *nodev1.RuleSets
 	// DefenseRules 是 EventDefenseRules 的规则包。
 	DefenseRules *nodev1.DefenseRules
 	// HelloUpgrade 是 EventWelcome 时这条流的 Hello 里带的 last_upgrade（没带就是 nil，编排层据此删结果文件）。

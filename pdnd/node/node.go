@@ -67,6 +67,8 @@ type Node struct {
 
 	// certs 是本机自动申请证书管理；nil 时 acme 入站一律 cert_pending。
 	certs CertManager
+	// ruleSets 是所属 Server 的规则集存储（共用），装分流时按配置文档的 rule_sets 取。
+	ruleSets *ruleSetStore
 }
 
 // stagedUsers 是入站起来之前收到的一版全量名单。
@@ -87,6 +89,7 @@ func (s *Server) newNode(id, nodeType string) *Node {
 		known:    make(map[int64]core.User),
 		acked:    make(map[string]bool),
 		certs:    s.certs,
+		ruleSets: s.ruleSets,
 	}
 	if s.cache != nil {
 		n.cache = s.cache.node(id)

@@ -3,10 +3,10 @@ package node
 import "testing"
 
 func TestParseRoutingPreservesAbsentAndExplicitEmpty(t *testing.T) {
-	if got, err := parseRouting(map[string]any{}); err != nil || got != nil {
+	if got, err := parseRouting(map[string]any{}, nil); err != nil || got != nil {
 		t.Fatalf("absent routing = %#v, %v", got, err)
 	}
-	got, err := parseRouting(map[string]any{"outbounds": []any{}, "routes": []any{}})
+	got, err := parseRouting(map[string]any{"outbounds": []any{}, "routes": []any{}}, nil)
 	if err != nil || got == nil {
 		t.Fatalf("explicit empty routing = %#v, %v", got, err)
 	}
@@ -20,7 +20,7 @@ func TestParseRoutingRejectsMalformedEntries(t *testing.T) {
 		{"routes": []any{map[string]any{"outbound": "x", "matcher": "not-object"}}},
 		{"final": 42},
 	} {
-		if _, err := parseRouting(cfg); err == nil {
+		if _, err := parseRouting(cfg, nil); err == nil {
 			t.Fatalf("malformed routing accepted: %#v", cfg)
 		}
 	}

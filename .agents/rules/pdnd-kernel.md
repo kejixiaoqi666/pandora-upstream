@@ -146,7 +146,7 @@ QUIC 栈是 sagernet/quic-go（经 sing-quic 与 `internal/nativewire` 的 hy2 /
 - 守卫：`ss_uot_test.go`（经典 v1、v2，2022 v2，端口 0 边界）、`uot_route_test.go`（经真实 NativeCore：按域名拦截、按域名选出站、私网拦截、解析失败只丢一个包、v1 与 v2 及 v2 的 connect 模式、空闲先让设备再关流，AnyTLS、Shadowsocks 经典与 2022 各一遍）、`uot_serve_test.go`（坏帧、截断、16385 字节的包、请求头超时、等令牌时空闲照样收回 `TestServeUOTIdleWhileWaitingTokens`、Fless / Fraw 子流的 connect 模式与无目标拒绝 `TestRelayStreamUOTConnect`）、`TestStreamDeviceReleaseIdleRechecks`（让出设备前复查）。
 
 ## 分流规则匹配（`pdnd/route`）
-- 规则编译一次（`CompileStrict`），每条连接都过一遍规则表，所以匹配不许随规则条数线性变慢。后缀超过 `smallSuffixMax`（16）条时查 map，次数等于域名的标签数；网段编译成排序合并的闭区间，按 v4、v6 分开二分（`index.go`）。小表照旧逐个比较，常见的几条规则不变慢。
+- 规则编译一次（`CompileStrict`），每条连接都过一遍规则表，所以匹配不许随规则条数线性变慢。后缀超过 `smallSuffixMax`（16）条时查 map，次数等于域名的标签数；网段编译成排序合并的闭区间，按 v4、v6 分开二分（`index.go`）。小表照旧逐个比较，常见的几条规则不变慢。面板下发的规则集（`ruleset.go`，国家网段与域名分类展开后动辄上万条）用同一套索引，守卫 `ruleset_test.go` 的 `TestRuleSetIndexMatchesNaive`。
 - 语义必须与逐个比较一致：后缀落在标签边界上，v4 映射的 v6 地址先还原成 v4 再查（Unmap 去掉 zone，所以带 zone 的映射地址照样按 v4 命中），之后仍带 zone 的地址不命中任何网段（同 `netip.Prefix.Contains`）；这个次序与改前的逐个比较一致，来源网段直接调 `contains`，不能先查 zone。守卫 `index_test.go` 的 `TestSuffixSetMatchesNaive`、`TestIPSetMatchesNaive`（随机网段逐条比对参考实现，另查每个网段的两个端点与端点外侧一个地址，含 v6 /63、/64、/65、/127 与 v4 映射，以及带 zone 的地址）与 `TestBigRuleSetMemory`（10 万后缀加 1 万网段，堆增量 ≤30 MB）。改了索引结构，用 `.github/scripts/bench-compare.sh -k route/match_bench_test.go` 比改前改后（`match_bench_test.go` 只用公开接口，能拷进基线）。
 
 ## 节点总带宽（`node_bandwidth.go`）

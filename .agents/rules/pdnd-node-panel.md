@@ -145,7 +145,8 @@ globs:
 |---|---|---|
 | `server_port` | 整数 1–65535，必填 | 入站端口。监听地址固定为全部地址（不读 listen_ip）。 |
 | `outbounds` | 数组，可选 | 每项 `tag`、`type`（字符串，必填）、`settings`（对象，可选，按出站类型解析）。 |
-| `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）。 |
+| `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）。matcher 的键见 `route/rule.go` 的 `compileOne`；没有 `geoip` / `geosite`：面板把它们展开成规则集，改写成 `rule_set: [名字…]`（见下一行）。 |
+| `rule_sets` | 对象，可选 | 名字 → 规则集摘要（64 位小写 hex），给 `rule_set` 匹配器引用；属分流键，只换它热换分流。规则集内容另走 `RuleSets` 消息（见下面「分流规则集」）。 |
 | `final` | 字符串，可选 | 没命中规则时走的出站。outbounds / routes / final 都不给 = 没配分流（直出）；给了空的 = 清空已有规则。 |
 | `speed_limit_kbps` | 整数 1–10000000，可选 | 节点级限速：每个用户在这个节点的速度上限（`kernel/limiter_scope.go`），与套餐限速取严。 |
 | `bandwidth_limit_mbps` | 整数 1–100000，可选 | 节点总带宽：这个入站全部用户合计的上限，上下行合计（`kernel/node_bandwidth.go`）。面板只给声明了 `bandwidth_limit_v1` 的服务器下发，见 module-node「降级门」。 |
@@ -190,6 +191,14 @@ globs:
 
 数字一律经 `internal/confnum` 解析（JSON 数字与数字串都认）：gRPC 下发与冷启动读落盘缓存（`node/startup.go` 经 `installNodeConfig`）都按 UseNumber 解码，数字是 `json.Number`；回滚重装的 `activeConfig` 快照（`cloneConfigMap` 普通解码）是 float64，只认 float64 的 type switch 线上永远读不到（`speed_limit_kbps` 曾因此设了不生效，守卫 `TestNodeSpeedCapKbps`、`TestNodeCapEnforcedEndToEnd`）。两个限速键（`kernel/limiter_scope.go` 的 `envelopeLimit`）例外地不认字符串，写错的配置当不限；时长类键（udp_timeout、auth_timeout、heartbeat、max_time_diff）
 接受秒数或 Go 时长串。改内核读的键要同步这张表与面板的配置组装。
+
+## 分流规则集（node/rule_sets.go、route/ruleset.go，能力 `rule_sets_v1`）
+
+- 面板把路由条件 geoip（国家网段）、geosite（域名分类）展开成规则集，按内容摘要经 `SessionResponse.rule_sets` 单独下发，排在引用它的 ServerConfig 之前；节点不带 geoip / geosite 库。内容是 JSON 对象，只认 `domain`、`domain_suffix`、`domain_keyword`、`ip_cidr` 四个字符串数组，未知键、空值、坏网段整份拒收；一份上限 `route.MaxRuleSetBytes`（3 MiB，面板 `maxRuleSetBytes` 同值，单帧 4 MiB 留余量）。`rule_set` 匹配器命中引用的任一规则集即可，规则集内是「域名命中任一域名类条目，或 IP 落在任一网段」，与同一条规则的其他条件仍是与。
+- 存储按摘要一份、编译一次，节点之间共用；落盘 `<cache_dir>/rulesets/<摘要>.json`（原字节，0600 / 0700），冷启动的缓存配置靠它装上。Hello 的 `rule_set_sha256` 报盘上有的（没落盘时报内存里的），面板只补发缺的。落盘失败（`errRuleSetNotPersisted`）照样留在内存里用，只记 Warn；盘上没有那份时每次收到都补写（Hello 不报它，下一条流面板会重发）。摘要拼进落盘路径（还会删坏文件），`ruleSetStore.get` 自己核 64 位小写 hex，不只靠 `parseRuleSets`。
+- 收不下（摘要对不上、超过上限、内容坏）只记 Warn、不存；引用了本机没有的、或盘上那份核对不过（删掉）的，配置报 `rule_set_missing`，旧配置照常服务。面板收到这个原因就把引用到的规则集当成节点没有、重发；规则集一到，因它失败的节点立即重装（`onRuleSets` 把重试点提到现在），不等退避。
+- 清理（只留在服务与待重试的配置引用的）只在流断开、冷启动与吊销时做：面板在一条流里认为节点已有的，节点不能在同一条流里删掉，否则面板不会再发。
+- 守卫：`node/rule_sets_test.go`（真 NativeCore、真 socks 入站：命中域名分类与国家网段被拦、只换规则集热换；摘要不符与超上限报缺、重发后立即重装；冷启动从盘上装、盘上坏的报缺；断流清理；`TestRuleSetStoreGuards`：`../` 摘要不碰别处的文件、落盘失败照用、恢复后补写）、`route/ruleset_test.go`。
 
 ## 多面板（一个进程接多个面板）
 

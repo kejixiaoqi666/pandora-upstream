@@ -54,7 +54,6 @@ type Rule struct {
 	keywords         []string
 	regexps          []*regexp.Regexp
 	cidrs            *ipSet // 网段区间表（index.go），二分查找
-	geoips           []string
 	ports            map[uint16]bool
 	portRanges       []portRange
 	sourceCIDRs      *ipSet
@@ -63,19 +62,11 @@ type Rule struct {
 	networks         map[string]bool
 	protos           map[string]bool
 	chainCodes       map[int]bool // 入口链式成员编号（面板下发的 chain_code）
+	ruleSets         []*RuleSet   // rule_set 匹配器引用的规则集，命中任一即可
 
 	// empty 表示这条规则没有任何条件，无条件命中。
 	// 面板用它表达兜底出口。
 	empty bool
-}
-
-// GeoIP 是国家码查询。
-//
-// 做成接口而不是内置一个库：geoip 数据库是几十 MB 的外部文件，
-// 不是每个部署都需要。没提供实现时带 geoip 的规则永远不命中，
-// Compile 会把这件事说出来，而不是让它静默失效。
-type GeoIP interface {
-	LookupCountry(netip.Addr) string
 }
 
 type portRange struct {
@@ -86,32 +77,32 @@ type portRange struct {
 // Engine 是编译后的规则表。
 type Engine struct {
 	rules []Rule
-	geoip GeoIP
 	// final 是所有规则都没命中时的去向。
 	final string
 }
 
-// CompileStrict is the production/runtime variant of Compile. It rejects a
-// configuration whose final outbound, rule target, or GeoIP dependency cannot
-// actually be executed. This prevents a bad control-plane update from silently
-// becoming direct traffic.
-func CompileStrict(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP) (*Engine, error) {
+// CompileStrict 是运行时用的编译：最终出站、规则指向的出站、rule_set 引用的规则集
+// 任一不存在都整表拒绝，免得一次坏下发悄悄变成直出。sets 是配置文档 rule_sets 里
+// 名字到已编译规则集的映射，没有规则集时可为 nil。
+//
+// geoip / geosite 由面板展开成规则集下发（节点不带库），规则里只剩 rule_set 引用。
+func CompileStrict(rules []RawRule, outbounds map[string]bool, final string, sets map[string]*RuleSet) (*Engine, error) {
 	if final == "" {
 		return nil, fmt.Errorf("缺少最终出站")
 	}
 	if !outbounds[final] {
 		return nil, fmt.Errorf("最终出站 %q 不存在", final)
 	}
-	e, _, err := compile(rules, outbounds, final, geo, true)
+	e, _, err := compile(rules, outbounds, final, sets, true)
 	return e, err
 }
 
-func compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP, strict bool) (*Engine, []string, error) {
-	e := &Engine{geoip: geo, final: final}
+func compile(rules []RawRule, outbounds map[string]bool, final string, sets map[string]*RuleSet, strict bool) (*Engine, []string, error) {
+	e := &Engine{final: final}
 	var warnings []string
 
 	for i, raw := range rules {
-		r, err := compileOne(raw)
+		r, err := compileOne(raw, sets)
 		if err != nil {
 			return nil, warnings, fmt.Errorf("第 %d 条规则: %w", i+1, err)
 		}
@@ -125,13 +116,6 @@ func compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP
 				fmt.Sprintf("第 %d 条规则指向不存在的出站 %q，已跳过", i+1, r.OutboundTag))
 			continue
 		}
-		if len(r.geoips) > 0 && geo == nil {
-			if strict {
-				return nil, warnings, fmt.Errorf("第 %d 条规则需要 GeoIP 数据库", i+1)
-			}
-			warnings = append(warnings,
-				fmt.Sprintf("第 %d 条规则用了 geoip 但没有加载数据库，这条永远不会命中", i+1))
-		}
 		e.rules = append(e.rules, r)
 	}
 	return e, warnings, nil
@@ -143,7 +127,7 @@ type RawRule struct {
 	OutboundTag string
 }
 
-func compileOne(raw RawRule) (Rule, error) {
+func compileOne(raw RawRule, sets map[string]*RuleSet) (Rule, error) {
 	r := Rule{OutboundTag: raw.OutboundTag}
 	if r.OutboundTag == "" {
 		return r, fmt.Errorf("缺少出站标签")
@@ -197,9 +181,13 @@ func compileOne(raw RawRule) (Rule, error) {
 				}
 				cidrs = append(cidrs, p)
 			}
-		case "geoip", "geoips":
-			for _, s := range list {
-				r.geoips = append(r.geoips, strings.ToUpper(s))
+		case "rule_set", "rule_sets":
+			for _, name := range list {
+				rs := sets[name]
+				if rs == nil {
+					return r, fmt.Errorf("引用的规则集 %q 不存在", name)
+				}
+				r.ruleSets = append(r.ruleSets, rs)
 			}
 		case "port", "ports":
 			if err := addPorts(list, &r.ports, &r.portRanges); err != nil {
@@ -307,14 +295,14 @@ func addPorts(list []string, exact *map[uint16]bool, ranges *[]portRange) error 
 func (e *Engine) Match(m Meta) string {
 	domain := strings.ToLower(strings.TrimSuffix(m.Domain, "."))
 	for i := range e.rules {
-		if e.rules[i].match(m, domain, e.geoip) {
+		if e.rules[i].match(m, domain) {
 			return e.rules[i].OutboundTag
 		}
 	}
 	return e.final
 }
 
-func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
+func (r *Rule) match(m Meta, domain string) bool {
 	if r.empty {
 		return true
 	}
@@ -342,8 +330,8 @@ func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
 			return false
 		}
 	}
-	if r.cidrs != nil || len(r.geoips) > 0 {
-		if !m.IP.IsValid() || !r.matchIP(m.IP, geo) {
+	if r.cidrs != nil {
+		if !m.IP.IsValid() || !r.cidrs.contains(m.IP) {
 			return false
 		}
 	}
@@ -352,7 +340,20 @@ func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
 			return false
 		}
 	}
+	if len(r.ruleSets) > 0 && !r.matchRuleSets(domain, m.IP) {
+		return false
+	}
 	return true
+}
+
+// matchRuleSets：命中引用的任一规则集即可（同一条件多个取值是或关系）。
+func (r *Rule) matchRuleSets(domain string, ip netip.Addr) bool {
+	for _, rs := range r.ruleSets {
+		if rs.match(domain, ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Rule) hasDomainCond() bool {
@@ -396,26 +397,6 @@ func (r *Rule) matchDomain(d string) bool {
 	for _, re := range r.regexps {
 		if re.MatchString(d) {
 			return true
-		}
-	}
-	return false
-}
-
-func (r *Rule) matchIP(ip netip.Addr, geo GeoIP) bool {
-	// v4-in-v6 要先还原。客户端给的目标可能是 ::ffff:1.2.3.4，
-	// 而规则里写的是 1.2.3.0/24 —— 不还原就永远匹配不上。
-	if ip.Is4In6() {
-		ip = ip.Unmap()
-	}
-	if r.cidrs != nil && r.cidrs.contains(ip) {
-		return true
-	}
-	if len(r.geoips) > 0 && geo != nil {
-		cc := geo.LookupCountry(ip)
-		for _, want := range r.geoips {
-			if cc == want {
-				return true
-			}
 		}
 	}
 	return false

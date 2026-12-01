@@ -409,7 +409,7 @@ func run(cfg *config, log *slog.Logger) error {
 			Address: t.spec.Address, Channels: t.spec.Channels, PolicyFile: t.spec.policyFile(),
 			Identity: t.identity, AgentVersion: buildVersion,
 			BinarySHA256: binSHA, BuildSerial: env.serial, LastUpgrade: t.srv.LastUpgrade,
-			Features: sessionFeatures(up), Applied: t.srv.Applied, Logger: t.log,
+			Features: sessionFeatures(up), Applied: t.srv.Applied, RuleSets: t.srv.RuleSetsHave, Logger: t.log,
 		})
 		if err != nil {
 			if !multi {

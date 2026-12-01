@@ -22,6 +22,7 @@ func (s *Server) Start() {
 	order, err := s.cache.loadOrder()
 	if err != nil {
 		s.log.Info("没有可用的落盘缓存，等面板下发配置", "err", err)
+		s.pruneRuleSets()
 		return
 	}
 	var cached []*nodev1.NodeConfig
@@ -63,6 +64,8 @@ func (s *Server) Start() {
 		n.healthPending = false
 		n.log.Warn("面板确认之前先用落盘缓存的配置起服务", "版本", n.appliedSHA, "名单版本", n.userVersion)
 	}
+	// 缓存的配置不再引用的规则集（上次运行留下的旧版本）在第一条 Hello 之前删掉
+	s.pruneRuleSets()
 	s.publishApplied()
 }
 

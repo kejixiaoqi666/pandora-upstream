@@ -36,7 +36,7 @@ type Runtime struct {
 
 // Build compiles one inbound's routing configuration with fail-closed rules.
 // An absent configuration means direct-only operation. Unknown outbound types,
-// unknown rule targets, malformed matchers, and missing GeoIP data are errors.
+// unknown rule targets, malformed matchers, and missing rule sets are errors.
 func Build(cfg *core.Routing) (*Runtime, error) {
 	set := outbound.NewSet()
 	closeOnError := true
@@ -61,6 +61,7 @@ func Build(cfg *core.Routing) (*Runtime, error) {
 	}
 
 	var rules []route.RawRule
+	var ruleSets map[string]*route.RuleSet
 	final := DirectTag
 	if cfg != nil {
 		if strings.TrimSpace(cfg.Final) != "" {
@@ -84,6 +85,7 @@ func Build(cfg *core.Routing) (*Runtime, error) {
 			}
 			objects[item.Tag] = o
 		}
+		ruleSets = cfg.RuleSets
 		for _, item := range cfg.Routes {
 			rules = append(rules, route.RawRule{
 				Matcher:     item.Matcher,
@@ -95,7 +97,7 @@ func Build(cfg *core.Routing) (*Runtime, error) {
 	if err := set.Replace(objects); len(err) > 0 {
 		return nil, fmt.Errorf("安装出站 generation: %v", err)
 	}
-	engine, err := route.CompileStrict(rules, set.Tags(), final, nil)
+	engine, err := route.CompileStrict(rules, set.Tags(), final, ruleSets)
 	if err != nil {
 		_ = set.Close()
 		return nil, fmt.Errorf("严格编译路由: %w", err)

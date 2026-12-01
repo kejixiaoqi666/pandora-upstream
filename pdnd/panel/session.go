@@ -77,7 +77,9 @@ type SessionOptions struct {
 	Host func() *nodev1.HostInfo
 	// Applied 返回已应用的配置与名单版本，必填，必须并发安全。
 	Applied AppliedFunc
-	Logger  *slog.Logger
+	// RuleSets 每次 Hello 取一次本机已有的规则集摘要；nil 不报。必须并发安全。
+	RuleSets func() []string
+	Logger   *slog.Logger
 	// Dialer 测试注入（bufconn）；nil 用系统拨号。
 	Dialer Dialer
 	// Channels 是除 gRPC 之外的备用通道（WebSocket / HTTPS），没有就只有 gRPC。
@@ -522,6 +524,9 @@ func (s *Session) hello(tr Transport) *nodev1.Hello {
 	if s.o.LastUpgrade != nil {
 		h.LastUpgrade = s.o.LastUpgrade()
 	}
+	if s.o.RuleSets != nil {
+		h.RuleSetSha256 = s.o.RuleSets()
+	}
 	return h
 }
 
@@ -714,6 +719,8 @@ func (s *Session) handle(ctx context.Context, m *nodev1.SessionResponse, users *
 		s.emit(ctx, Event{Kind: EventTrafficAck, ReportID: body.TrafficAck.GetReportId()})
 	case *nodev1.SessionResponse_AccessAck:
 		s.emit(ctx, Event{Kind: EventAccessAck, ReportID: body.AccessAck.GetReportId()})
+	case *nodev1.SessionResponse_RuleSets:
+		s.emit(ctx, Event{Kind: EventRuleSets, RuleSets: body.RuleSets})
 	case *nodev1.SessionResponse_DefenseSettings:
 		s.emit(ctx, Event{Kind: EventDefenseSettings, DefenseSettings: body.DefenseSettings})
 	case *nodev1.SessionResponse_DefenseRules:

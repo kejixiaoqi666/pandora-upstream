@@ -203,13 +203,8 @@ func (s *Server) installNodeConfig(n *Node, nc *nodev1.NodeConfig) error {
 		n.lastApplyErr = err
 		return err
 	}
-	var cfg map[string]any
-	dec := json.NewDecoder(bytes.NewReader(nc.GetConfigJson()))
-	dec.UseNumber()
-	if err := dec.Decode(&cfg); err != nil || cfg == nil {
-		if err == nil {
-			err = errors.New("不是 JSON 对象")
-		}
+	cfg, err := decodeConfigJSON(nc.GetConfigJson())
+	if err != nil {
 		e := &applyError{reason: reasonInvalidJSON, err: fmt.Errorf("配置不是合法的 JSON 对象: %w", err)}
 		n.lastApplyErr = e
 		return e
@@ -297,6 +292,20 @@ func (s *Server) flushUsersAck(n *Node) {
 	if s.connected && s.link != nil {
 		s.link.SendUsersAck(ack)
 	}
+}
+
+// decodeConfigJSON 把配置文档解成对象，数字保留为 json.Number（与内核读数口径一致）。
+func decodeConfigJSON(b []byte) (map[string]any, error) {
+	var cfg map[string]any
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&cfg); err != nil {
+		return nil, err
+	}
+	if cfg == nil {
+		return nil, errors.New("不是 JSON 对象")
+	}
+	return cfg, nil
 }
 
 // contentDigest 是配置文档的摘要：小写 hex(SHA-256(原字节))。

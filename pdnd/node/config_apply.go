@@ -71,7 +71,7 @@ func (n *Node) applyConfigOnce(cfg map[string]any, nodeType string) error {
 	// 只有分流（outbounds、routes、final）变了、入站本身的参数一个字没变：只热换分流，不重建入站，
 	// 在线连接不断、用户表不动。Build 在换之前整份校验，分流被拒时旧分流原样保留。
 	if n.started && previous != nil && previousType == strings.TrimSpace(nodeType) && routingOnlyChange(previous, snapshot) {
-		routing, err := parseRouting(cfg)
+		routing, err := parseRouting(cfg, n.ruleSets)
 		if err != nil {
 			return err
 		}
@@ -147,7 +147,7 @@ func (n *Node) installConfig(cfg map[string]any, nodeType string, prepared *prep
 		Port:     port,
 		Raw:      cfg,
 	}
-	routing, err := parseRouting(cfg)
+	routing, err := parseRouting(cfg, n.ruleSets)
 	if err != nil {
 		return err
 	}
@@ -183,7 +183,7 @@ func cloneConfigMap(cfg map[string]any) (map[string]any, error) {
 //
 // 面板不下发这两个键时返回 nil，表示「这个节点没配分流」，
 // 与「配了一份空的」不同：前者保持默认直出，后者会清掉已有规则。
-func parseRouting(cfg map[string]any) (*core.Routing, error) {
+func parseRouting(cfg map[string]any, sets *ruleSetStore) (*core.Routing, error) {
 	outsRaw, outsPresent := cfg["outbounds"]
 	routesRaw, routesPresent := cfg["routes"]
 	_, finalPresent := cfg["final"]
@@ -207,6 +207,11 @@ func parseRouting(cfg map[string]any) (*core.Routing, error) {
 	}
 
 	r := &core.Routing{}
+	ruleSets, err := parseRuleSets(cfg, sets)
+	if err != nil {
+		return nil, err
+	}
+	r.RuleSets = ruleSets
 	if finalValue, present := cfg["final"]; present {
 		final, ok := finalValue.(string)
 		if !ok {
@@ -270,8 +275,8 @@ func intFrom(m map[string]any, key string) int {
 	return n
 }
 
-// routingKeys 是配置里只属于分流的键（parseRouting 读的那三个）；其余键都属于入站本身。
-var routingKeys = map[string]bool{"outbounds": true, "routes": true, "final": true, "chain": true}
+// routingKeys 是配置里只属于分流的键（parseRouting 读的这些与链式组）；其余键都属于入站本身。
+var routingKeys = map[string]bool{"outbounds": true, "routes": true, "final": true, "chain": true, "rule_sets": true}
 
 // routingOnlyChange 报告 next 与 prev 是不是只在分流上不同。两份都是 cloneConfigMap 的结果（同一种数字类型），
 // 去掉分流键后按 JSON 规范序列化（键有序）比较。
