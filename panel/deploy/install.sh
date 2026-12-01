@@ -12,7 +12,7 @@
 #   PANDORA_ADMIN_EMAIL=邮箱            无人值守建第一个管理员（须从标准输入读一行口令），例如：
 #                                     printf '%s\n' "$pw" | sudo PANDORA_ADMIN_EMAIL=a@example.test \
 #                                       PANDORA_ASSUME_YES=1 PANDORA_PUBLIC_BASE_URL=https://panel.example.test bash install.sh
-#   PANDORA_SKIP_NGINX=1              不碰 nginx 与证书
+#   PANDORA_SKIP_NGINX=1              不装 nginx 包、不碰 nginx 配置与证书（80/443 由别的东西接的机器）
 #   PANDORA_ACME / PANDORA_ACME_EMAIL / PANDORA_ACME_SERVER  交给 edge-tls.sh
 #   PANDORA_SYSTEMD_HARDENING=0|1     PostgreSQL / Redis 的 systemd 隔离（缺省 1，记在 deploy.env）
 #   PANDORA_MIGRATIONS_VERIFIED=V     库里有没有账的已执行迁移时（P4b 之前的程序或别人的程序执行的），运维按 RUNBOOK

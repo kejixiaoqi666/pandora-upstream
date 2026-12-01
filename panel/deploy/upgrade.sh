@@ -38,6 +38,8 @@
 #                                    升级失败时的自动回滚不需要（新版刚上线几分钟，且升级前刚做过备份）
 #   PANDORA_MIGRATIONS_VERIFIED=V    库里有没有账的已执行迁移时（P4b 之前的程序或别人的程序执行的），运维按 RUNBOOK
 #                                    第 23 章只读核对后确认；V 必须等于库里已执行的最高版本。交给 pandora migrate 与 install.sh
+#   PANDORA_SKIP_NGINX=1             只对 install：原样交给这一版的 install.sh（不装 nginx 包、不碰 nginx 配置与证书），
+#                                    给 80/443 由别的东西接的面板机用
 #   PANDORA_UPGRADE_SANDBOX          只给桩测试：所有路径加这个前缀、不要求 root
 #
 # 记录：/var/lib/pandora-upgrade/history（每次升级、回滚一行），快照 /var/lib/pandora-upgrade/snapshots/<时间>/，留最近 3 个。

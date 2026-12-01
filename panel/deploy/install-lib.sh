@@ -242,7 +242,8 @@ pandora_install_packages() {
   fi
   command -v redis-server >/dev/null 2>&1 || need_apt=1
   command -v age-keygen >/dev/null 2>&1 || need_apt=1
-  command -v nginx >/dev/null 2>&1 || need_apt=1
+  # PANDORA_SKIP_NGINX=1：这台的 80/443 由别的东西接（共用机器上的容器 nginx 等），不装系统包 nginx，也不碰它的配置与证书
+  [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v nginx >/dev/null 2>&1 || need_apt=1
   [ "$need_apt" = 1 ] || return 0
   DEBIAN_FRONTEND=noninteractive apt-get update -qq || die "apt-get update 失败"
   if [ ! -x "$SB/usr/lib/postgresql/18/bin/postgres" ] && [ ! -x /usr/lib/postgresql/18/bin/postgres ]; then
@@ -251,8 +252,8 @@ pandora_install_packages() {
   fi
   command -v redis-server >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq redis-server \
     || die "安装 redis-server 失败"
-  command -v nginx >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx \
-    || die "安装 nginx 失败"
+  [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v nginx >/dev/null 2>&1 \
+    || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx || die "安装 nginx 失败"
   command -v age-keygen >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq age \
     || die "安装 age 失败（备份加密要用）"
 }

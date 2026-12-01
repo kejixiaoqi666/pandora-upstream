@@ -9,6 +9,7 @@ globs:
   - nginx 模板 `nginx-pandora.conf` 只含占位符 `__PANDORA_DOMAIN__`、`__PANDORA_ADMIN_PATH__`；`config.example.yaml` 与 `secrets.env.example` 只放示例值。守卫：`render-nginx_test.sh`。
   - 某台服务器专用的一次性脚本不进仓库。
 - 生产只有一种装法：裸机 `install.sh`（系统包 PostgreSQL 18 + Redis + nginx，安装至 `/opt/pandora`，备份在 `/var/backups/pandora`）。单二进制 `/opt/pandora/bin/pandora`，两个常驻服务 `pandora-serve`（Web :9000/:9001、节点 gRPC :9443 与 WebSocket / HTTPS 备用通道 :9444（`grpc.node.channel_addr`），后两个对外，安装器的防火墙一起放行）与 `pandora-worker`。守卫：`install_mock_test.sh`。
+  - `PANDORA_SKIP_NGINX=1`：`install.sh` 不装 nginx 系统包（`pandora_install_packages`）、不跑 `edge-tls.sh`，照写安装记录；给 80/443 已由别的东西接的机器用（朋友面板机是容器里的 nginx）。`deploy.sh install` 照 `PANDORA_MIGRATIONS_VERIFIED` 的方式透传，`upgrade.sh install` 原样交给 `install.sh`；不存进 `deploy.env`，每次 install 都要带。守卫：`install_mock_test.sh` 用例 9b。
   - 用户 10-21 定：不做 Docker / Compose / 1Panel 装法（10-21 已删 `panel/deploy/docker/`、`panel-docker.yml` 与 release 的镜像 job），面板独占机器，与 1Panel、宝塔、别的站点共机没有装法。不要再加容器版的分支、镜像或 compose 文件；部署脚本里也不写只为容器存在的开关。
 - 失败码在命令那一行取：`cmd || rc=$?`（或 `out=$(cmd) || rc=$?`）。写成 `if cmd; then …; fi; rc=$?` 时 `$?` 是 if 语句自己的退出码 0，会把失败当成功（10-13 安装器真 bug：`pandora_migrate`、`pandora_bootstrap_db`，见 `panel/deploy/install-lib.sh`）。
 - 破坏性脚本必须先验证全部前置输入，再做首次破坏动作（先例 `restore-postgres.sh`：三道确认环境变量 `PANDORA_RESTORE_CONFIRM`、`PANDORA_RESTORE_PRODUCTION_CONFIRM`、`PANDORA_RESTORE_EXISTING_CONFIRM`；校验归档来路与角色，在删除正式库前中止）。

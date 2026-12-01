@@ -759,6 +759,20 @@ rm -f "$T/flags/edge_rc"
 PANDORA_SKIP_NGINX=1 run_install "$REL_C9" '' || fail "case9 skip-nginx exit $?: $(tail -5 "$OUT")"
 cmp -s "$REL_C9/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case9 PANDORA_SKIP_NGINX=1 should still write the record'
 
+# --- 用例 9b：主机上没有 nginx（80/443 由别的东西接）：PANDORA_SKIP_NGINX=1 时不装 nginx 包、不跑 edge-tls，照写安装记录；
+# 不设时照旧装 nginx 包（PATH 是 $STUB:/usr/bin:/bin，拿掉桩就找不到 nginx）------------------------------------
+prepare_sandbox
+reset_flags
+REL_C9B="$(make_release t1-c9b '# build=t1-c9b')"
+mv "$STUB/nginx" "$T/nginx.stub"
+PANDORA_SKIP_NGINX=1 run_install "$REL_C9B" '' || fail "case9b skip-nginx exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get' "$EV" && fail "case9b PANDORA_SKIP_NGINX=1 still ran apt-get: $(grep '^apt-get' "$EV" | head -3)"
+grep -q 'edge-tls' "$EV" && fail 'case9b PANDORA_SKIP_NGINX=1 still ran edge-tls'
+cmp -s "$REL_C9B/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case9b PANDORA_SKIP_NGINX=1 should write the record'
+run_install "$REL_C9B" '' || fail "case9b without skip exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get install .*nginx' "$EV" || fail 'case9b without PANDORA_SKIP_NGINX should still install the nginx package'
+mv "$T/nginx.stub" "$STUB/nginx"
+
 # --- 迁移对账（RUNBOOK 第 23 章）------------------------------------------------
 # mm_setup：干净机器上装好一版（库里迁到 3），再造一版要升上去的包 MM_REL（清单 OURS4）
 mm_n=0

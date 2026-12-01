@@ -1742,6 +1742,8 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1          # 装改了�
 PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2026.11.30   # 回到上一版，要退迁移
 ```
 
+80/443 不归面板的 nginx 管的面板机（主机上没有 nginx，由别的东西接，比如容器里的 nginx）：每次 install 都加 `PANDORA_SKIP_NGINX=1`（`PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>`）。不加时 `install.sh` 会 `apt-get install nginx`，在端口被占的机器上装不起来、留下半配好的系统包。这个开关不存进 `deploy.env`，每次都要带。
+
 面板机上直接跑是 `bash /var/lib/pandora-upgrade/tool/upgrade.sh install <版本>`（`deploy.sh` 传上去的那份）。顺序：
 
 1. 下载这一版发布包（`get.sh` 只下载）并按 SHA256SUMS 核对。
