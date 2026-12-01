@@ -62,6 +62,11 @@ git push origin --delete <类型>/<短名>                         # 合完删�
 
 - **工作分支以 PR 上的 CI 为准**：各 workflow（release.yml 除外）的 `push` 只在 `dev`、`main` 与界面重做的集成分支 `feat/ui-redesign` 上触发，推工作分支不跑；开了 PR（可以是 draft）以后，每次推这条分支跑一份 `pull_request` 的 run，测的是分支合进 PR 目标分支（`dev`；界面重做的批次是 `feat/ui-redesign`）之后的样子，和 `dev` 上是同一套 job（ARM64 race 只在推 `main`、指向 `main` 的 PR 与手动触发时跑）。PR 的 run 挂在分支头提交上，`gh api repos/<owner>/<repo>/commits/<sha>/check-runs` 与按 sha 订阅照常能看到。
 - rebase 没有冲突、只是别人的提交垫到了下面：不必在分支上再等一轮，直接推 `dev`。手工解过冲突，或别人的提交动了同一块代码：强推工作分支，再等一轮全绿。
+- **审过的改动（pre-merge-review 管的那些）只合审过的那个提交**：
+  - 合之前在 PR 上留一条评论：审的是哪个头（sha）、谁审的、跑了什么（命令与结果）、没跑什么和原因。
+  - 推的时候写死那个 sha：`git push origin <审过的 sha>:dev`（走 GitHub 合并时用 `gh pr merge --match-head-commit <审过的 sha>`），不推 `HEAD`，审完之后又有人往分支上推，也不会顺带合进去。
+  - 审完又 rebase 过（sha 变了）：把 `git range-diff <旧基>..<审过的 sha> origin/dev..HEAD` 的输出交给原来那个审查者复核，它确认只是垫了底、没有别的变化后，按新 sha 再留一条记录、再合。
+- 迁移号在合入前最后一次 rebase 时定（new-migration skill「取号」），带迁移的 PR 一次只合一个。
 - 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
 - 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推；`--force`、`--force-with-lease` 只用在自己的工作分支上。
 
@@ -93,6 +98,14 @@ CI 只以 GitHub Actions 为准。
 路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。分支规则集 `protect-main-dev` 只管 `dev`、`main` 禁止强制推送和删除，不设必需检查：只有 gitleaks.yml 每次都跑，其余都按路径过滤，被跳过的必需检查会一直挂着，既卡 PR，也卡往 `main` 的快进推送（现在不走 PR）。以后要设，得先加一个总是运行的汇总 job 当必需检查。
 
 取消旧 run：各 workflow 的 `concurrency` 让同一 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；`main`、`dev`、`feat/ui-redesign` 按提交分组，每次推送的 run 都跑完、不被下一次推送取消，所以「等 `dev` 上这次推送的结论」总等得到。被取消的 run 不算通过。
+
+## 提交说明与 PR 描述
+
+除了改了什么、为什么，写清三样，夜审和以后查原因都看这个：
+
+- **跑了什么**：命令与关键结果（哪些包、几条用例、CI 的哪几个 workflow）。
+- **故意改坏的结果**：把修复退回去、或把被保护的代码改坏，新用例是不是红了；绿了就是没测到，补用例再写。
+- **没试的**：没跑的检查、没覆盖的场景和原因（如 orb 里跑不了、交给 CI 的哪个 job）。
 
 ## 坑
 
