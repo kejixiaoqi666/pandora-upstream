@@ -19,6 +19,7 @@ globs:
   - `UseNew`：在售、可见、接受新购；`UseStack`：同上且必须是一次性套餐；`UseChange`：在售、可见、允许变更（可跨类型）；`UseRenewal`：只许订阅套餐（一次性回 `ErrChangeNotAllowed`），关了续费回 `ErrRenewalNotAllowed`，已删除回 `ErrPlanDeletedRenewal`。已删除的套餐其余用途一律当不存在（后台开单也不行）。后台开单（Manual）跳过可见性。
   - 没有上架时间窗、价格时间窗、用户组专属价、库存、限购、排序、卖点；目录顺序是推荐在前、再按 created_at。
 - 已发布版本及其权益、配额冻结不可变（触发器兜底，撞上转 `ErrSnapshotFrozen`）。
+- `plan_versions.max_conns`（迁移 00179，朋友生产库已应用，pdnd 批 2a）：每个用户在一个节点上同时打开的上游连接数上限，可空（不限）、> 0，与设备数一样属版本用量、发布后冻结，设计上随名单下发给节点（`User.conn_limit`）。**功能代码待收编**：现在只有这一列，`model.PlanVersion` 不映射，没有代码读写，名单也不下发；`InsertNextVersion` 建的新草稿里它为空，所以在朋友生产库上，用本程序发布新版本后，那个版本的连接数上限就是空的。收编时补齐套餐「连接数」字段（建草稿时从当前版本复制、发布冻结）、名单下发与节点端，并在这里写明。
 - 改线路（`SetPlanPools`）：只对新加的池检查存在、未停用，原来就绑着、后来停用的池照样保留；已发布过的套餐（`current_version_id` 非空）改完在同一事务里过 `PublishGate.CheckPublishable`，不能一步改成没有可服务节点（审查 1016-A1）。
 - 审计对象可读名：`service/audit_labels.go` 的 `PlanLabels`（plan → 套餐名）与 `PlanVersionLabels`（plan_version → 「套餐名 · v版本号」，版本号是 `plan_versions.version`），各一条 SQL（`repo/audit_labels.go`），在 `wire.go` 经 audit 的 `UseResourceLabeler` 登记；查不到的 id 不放进返回值。守卫 `service/audit_labels_pg_test.go` 的 `TestAuditLabelsPG`。
 - 删套餐（`service/plan_delete.go`，`DELETE /plans/:id`、预检 `GET /plans/:id/delete-preview`；C2，用户 11-30 定，待拍板清单第 35、36 项）：
