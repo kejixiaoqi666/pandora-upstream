@@ -102,7 +102,7 @@ globs:
 - 面板侧的发布包检查、能不能升、任务状态机与 `server_upgrades` 在 fleet 模块（`module-fleet.md`）。node 只管会话那一侧：Hello 时记下 `build_serial` 与 arch（只在会话状态里，不落库）、经会话排 `Command.upgrade`、把 `UpgradeReport` 与 Hello 自报的结果交给 fleet（`service/session_upgrade.go`、`service/fleet_port.go`）；任务 `node:upgrade_watch` 仍挂在 node 的 `task/task.go`，调 fleet 标超时。
 
 ## 保留期
-- 任务 `retention:node`（`task/task.go`）按 `service/retention.go` 的 `RetentionTables` 逐表分批清，任务名不变但表分属三个模块：流量留档、在线来源、小时汇总、在线设备每日历史交给 usage 按它的保留期删（`module-usage.md`），三张防御上报表交给 security，node 自己只有指标（31 天，`RawRetentionDays`）与安装令牌（30 天）。
+- 任务 `retention:node`（`task/task.go`）按 `service/retention.go` 的 `RetentionTables` 逐表分批清，任务名不变但表分属三个模块：流量留档、在线来源、小时汇总、在线设备每日历史交给 usage 按它的保留期删（`module-usage.md`），三张防御上报表交给 security，node 自己只有指标（`metrics_days`，缺省 31 天）、链式成员小时用量（`traffic_rollup_days`，缺省 400 天）与安装令牌（30 天）；天数每次现读后台「数据保留」设置（B1 起）。
 - 安装令牌（`bootstrap_tokens`）只删没用过、且过期或作废满 30 天的（`repo/bootstrap_retention.go`，也排除被身份引用的）；用过的跟身份走，永远不删（`server_identities.enroll_token_id` 以 RESTRICT 引用）。
 - 库里 `bootstrap_tokens_guard`（迁移 00037）对 DELETE 只放行同一类行，30 天写死在函数体里：改保留期要同时改 `BootstrapTokenRetentionDays` 并另写迁移改函数。
 - 截止时刻在库里按 `now()` 算（`make_interval`），不用进程时钟，免得面板时钟快于库时被 guard 拒掉整批。

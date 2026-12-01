@@ -17,4 +17,4 @@ globs:
 - 拦截错误 `blockedAddrError` 的 `Error()` 不带地址，地址只经 `blocked_addr` 字段进日志；出站错误先过 `plog.StripURL`；审计只记 `endpoint_host`，不记完整地址与密钥。
 - 签名密钥只写不读：新建没填时生成 `whsec_…`，只在这次保存响应里显示一次，这次的幂等认领经 `CompleteUnreplayable` 完成，明文不进幂等表。
 - 有「发送测试」：`POST /v1/plugin-hooks/:code/test` → `TestHook` 同步发一条 `panel.test`，不落投递表，记审计 `notify.test_sent`（kind `plugin_hook`），非 2xx 回 422。
-- 保留期：`retention:plugin` 每天 03:56 UTC（`task/task.go`），删 90 天（`RetentionDays`）前的投递记录、不看状态，经 `jobs.PurgeInBatches` 分批。
+- 保留期：`retention:plugin` 每天 03:56 UTC（`task/task.go`），按后台「数据保留」的 `delivery_days`（缺省 90 天）删投递记录、不看状态，经 `jobs.PurgeInBatches` 分批。

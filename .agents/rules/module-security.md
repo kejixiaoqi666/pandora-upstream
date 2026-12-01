@@ -40,9 +40,10 @@ globs:
 - 场景编号与 REALITY 子原因只追加：`panel/internal/pkg/defprofile`（`Scenario*`、`RealityDetail*`）、`DefenseScenarioNames`（`service/defense_overview.go`，守卫 `node/wire/defense_scenarios_test.go`）、pdnd `kernel/defense_signal.go`、`internal/reality` 的 `RejectDetail` 四处一致。
 
 ## 保留期与清理
-- `Run` 每小时清（`service/service.go` 等）：`guard_events` 30 天、`guard_hourly` 400 天、`guard_probe_daily` 30 天、`guard_login_sources` 90 天、到期的 `guard_rules` 行；行为命中与判定 7 天没再命中就删（每轮 `RunBehavior` 末尾）。
-- 节点防御三张表由 node 的 `retention:node` 任务委托 `PurgeDefenseRetention`（`service/defense_retention.go`）：小时汇总 365 天、批次号水位 3 天、认证来源 30 天；`node_defense_daily`（每小时由 `node:defense_daily` 重算昨天与今天）与 `node_defense_rules` 永久保留（IP 情报页靠它们）。
-- `guard_pull_daily`、`guard_cases` 与快照、`guard_gateway_history` 没有定时清理，彻底清除用户时由 `purge_user_data` 删。
+- 保留天数每次现读后台「数据保留」设置（settings 的 `retention` 组，B1 起）。`Run` 每小时清（`service/service.go` 的 `purge`、`probe.go`）：`guard_events`、`guard_probe_daily` 按 `guard_events_days`（缺省 30），`guard_hourly`、`guard_pull_daily`、`guard_gateway_history` 按 `guard_rollup_days`（400），`guard_login_sources` 90 天，到期的 `guard_rules` 行；网关历史经 SECURITY DEFINER 函数 `purge_guard_gateway_history`（事件时间与导入时间都早于截止才删，00187）。读设置失败这一轮不清。
+- 行为命中与判定 7 天没再命中就删（每轮 `RunBehavior` 末尾）。`ReplaceRuleHits` 只写有变化的行（新命中插入、不再命中删除、分数或证据变了或 `last_seen` 旧过 `ruleHitRefresh` 才更新），不整批删了重插：整批重写让这张小表涨到几十 MB。
+- 节点防御的表由 node 的 `retention:node` 任务委托 `PurgeDefenseRetention`（`service/defense_retention.go`）：小时汇总按 `defense_hourly_days`（缺省 30，下限 30：来源画像与回放按 30 天窗口读；总览窗口上限跟着它），`node_defense_daily` 按 `guard_rollup_days`，批次号水位 3 天、认证来源 30 天；`node_defense_rules` 永久保留（IP 情报页靠它）。
+- `guard_cases` 与快照没有定时清理，彻底清除用户时由 `purge_user_data` 删。
 - 网关历史（`guard_gateway_history`，00155）只经 `pandora admin gateway-history` 离线导入：只追加，证据用 Sealer 封存（AAD `guard.gateway_history.v1:<source_id>`），导入与撤回共用咨询锁，撤回只按批次经 SECURITY DEFINER 函数 `rollback_guard_gateway_history`。
 
 ## 后台展示

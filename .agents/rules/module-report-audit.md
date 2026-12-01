@@ -41,7 +41,7 @@ globs:
 
 - **动作代号与前端中文名对照**：守卫 `service/actions_frontend_test.go` 的 `TestAuditActionsMatchFrontend`——`service/actions_scan_test.go` 用 go/ast 扫 `panel/internal` 全部非测试文件里写进 audit `Event.Action` 的代号（字面量、本包或别包常量、包装函数参数如 `nodeAudit(ctx, "node.create", …)`、局部变量、结构体字段如 order 的 `AuditAction`），与前端 `screens/security/logic.ts` 的 `ACTION_NAMES` 双向比对（前端多出的只许 `frontendOnlyActions` 里的：访问日志伪动作 `subscription.fetch`、防御中心的 `guard.site` / `guard.subscription`，以及已停写、只为显示存量行留着的历史动作）。**加、改名、删审计动作要同改前端表**；守卫解析不了的写法（多返回值赋给动作变量、从 map 或函数返回值取动作）直接判红，改成常量 / 字面量，或扩展扫描器。
 - 业务模块只经 `panel/internal/module/audit/service` 的 `Service.Write`（→ `repo.Insert`）写 `audit_events`；无哈希链（设计见 `docs/architecture.md` §1 决定 12）。
-- 表只追加：`panel/db/migrations/00003_audit.sql` 的 `audit_events_append_only`；清理只走 `purge_audit_events`，worker 任务 `retention:audit`（`audit/task/task.go`，保留 400 天）。
+- 表只追加：`panel/db/migrations/00003_audit.sql` 的 `audit_events_append_only`；清理只走 `purge_audit_events` 与只删登录、登出的 `purge_audit_session_events`（00187），worker 任务 `retention:audit`（`audit/task/task.go`）按后台「数据保留」的 `audit_days`（缺省 400 天）与 `audit_session_days`（缺省 90 天）各清一遍。
 - `Event.Data` 不放秘密；`ActorID` 与 ctx 登录主体不一致直接报错，操作对象放 `ResourceID` / `Data`（`service/service.go`）。
 - ctx 有主体时一律记主体；有会话 ID 时 `auth_context` 记 `session`（`actorFromPrincipal`）。迁移 00003 的 CHECK 还收另一个取值，那是后台取消重新验证身份之前写下的存量行，前端照旧显示，不要从 CHECK 和前端删掉。
 

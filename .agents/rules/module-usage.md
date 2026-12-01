@@ -26,6 +26,6 @@ globs:
 
 ## 保留期与压缩（`service/retention.go`）
 - 定时任务仍挂在 node：`retention:node` 按 node `service/retention.go` 的 `RetentionTables` 逐表委托到 `PurgeRetention`，`node:compact` 经 node 的 `CompactHistory` 调 `CompactTraffic`。本模块加表时，`RetentionTables` 和 node 的 `PurgeRetention` 分派都要加。
-- 保留期：留档与在线来源 31 天（`RawRetentionDays`），两张小时汇总 400 天，`node_usage_daily` 90 天。库函数里写死了两个值：`purge_node_traffic_reports` 的 31 天和 `trim_node_traffic_reports` 的 3 天（对应 `ReportDetailDays`）。改这两个常量要另写迁移改函数，否则函数会把传入的值收回去。
-- 压缩：没有问题的上报 3 天后清空条目原文；`node_user_traffic_hourly` 超过 63 天（`UserHourlyDetailDays`，按小时读的最远是 61 天）后，按北京日并进零点那一行（UTC 16:00）。每一步都可以重跑。
+- 保留期每次现读后台「数据保留」设置（settings 的 `retention` 组，`settingssvc.ReadRetention`，B1 起）：留档 `traffic_reports_days`（缺省 7）、`node_user_traffic_hourly` 整份 `user_traffic_daily_days`（90）、`node_traffic_hourly` `traffic_rollup_days`（400）、在线来源与 `node_usage_daily` `profile_days`（31）。库函数守着下限：`purge_node_traffic_reports` 不删 3 天内的，有问题的上报（`ProblemReportDays`）不删 31 天内的（00187）；`trim_node_traffic_reports` 的 3 天对应 `ReportDetailDays`。设置的下限不能低于库函数的下限（守卫 `db/migrations/retention_floors_test.go`），改一边要另写迁移改另一边。
+- 压缩：没有问题的上报 3 天后清空条目原文；`node_user_traffic_hourly` 超过 `user_traffic_hourly_days`（缺省 8 天）后，按北京日并进零点那一行（UTC 16:00）。每一步都可以重跑。
 - 注销账号时，库函数 `purge_user_data`（最新定义在迁移 00179）按订阅整批删掉 `node_user_traffic_hourly`、`node_usage_daily`、`node_alive_ips`。新加带 `subscription_id` 的表时，要在那里一起处理。
