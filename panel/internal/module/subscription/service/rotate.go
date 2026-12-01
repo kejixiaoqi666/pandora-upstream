@@ -84,7 +84,10 @@ func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error)
 	return linkURL(base, prefix, token), nil
 }
 
-// AdminRotate 是后台替用户换链接（不看状态）；reason 选填，去首尾空白后最多 200 字，不含 NUL。返回里没有令牌与链接。
+// AdminRotate 是后台替用户换链接；reason 选填，去首尾空白后最多 200 字，不含 NUL。返回里没有令牌与链接。
+// 生效中、过期还能续费的照常换；续费窗口已关的，只有此刻还靠独立节点服务（grantOnlyServing，与名单同一个判断）才换
+// （升级前关窗时链接已被吊销的靠这个恢复，RUNBOOK 第 21 章），不在服务的（后台终止过、授权已解绑等）回 ErrRotateWhileEnded：
+// 新签的有效凭据会让这份在节点续费改放时又算「能用」（bindingUsable 看有效凭据）。
 func (s *Service) AdminRotate(ctx context.Context, subID uuid.UUID, reason string) (AdminRotateResult, error) {
 	p, err := adminPrincipal(ctx)
 	if err != nil {
@@ -100,6 +103,15 @@ func (s *Service) AdminRotate(ctx context.Context, subID uuid.UUID, reason strin
 		sub, err := s.lockForAdmin(ctx, subID)
 		if err != nil {
 			return err
+		}
+		if now := s.clock(); StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, now) == StateEnded {
+			serves, err := s.grantOnlyServing(ctx, sub.UserID, []uuid.UUID{sub.ID}, now)
+			if err != nil {
+				return err
+			}
+			if !serves[sub.ID] {
+				return ErrRotateWhileEnded
+			}
 		}
 		emails, err := s.users.Emails(ctx, []uuid.UUID{sub.UserID})
 		if err != nil {

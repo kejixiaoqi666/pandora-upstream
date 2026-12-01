@@ -219,3 +219,41 @@ func TestNodePurchaseLockStatementCountPG(t *testing.T) {
 		t.Fatalf("名下 1 份 %d 条，4 份 %d 条：在逐份加锁", one, four)
 	}
 }
+
+// 后台换链接只给还用得上的那份：续费窗口已关、又不在服务的（后台终止过的，授权已解绑）拒绝，不签新凭据，
+// 免得新凭据让已终止的订阅在续费改放时又算「能用」（bindingUsable 看有效凭据）。
+// 对照：关窗、链接在升级前被吊销、但还靠独立节点服务的那份，后台照常换（RUNBOOK 第 21 章的补救路径）。
+// 改前 AdminRotate 不看状态，终止过的也换。
+func TestAdminRotateRejectsEndedNotServingPG(t *testing.T) {
+	de, ctx, user, sub, _ := setupPull(t)
+	admin := adminCtx(ctx, newUser(t, de.env, ctx))
+	activeCreds := func(id uuid.UUID) int {
+		t.Helper()
+		return countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_credentials WHERE subscription_id = ? AND status = 'active'`, id)
+	}
+
+	// 对照：关窗、链接已吊销、还在服务 → 能换
+	closeWithGrant(t, de, ctx, user, sub, gib)
+	if _, err := de.svc.repo.RevokeCredentialsOnClose(ctx, []uuid.UUID{sub.ID}, time.Now(), RevokedRenewalClosed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := de.svc.AdminRotate(admin, sub.ID, "升级后补发链接"); err != nil {
+		t.Fatalf("关窗但还在服务的那份应能换：%v", err)
+	}
+	if n := activeCreds(sub.ID); n != 1 {
+		t.Fatalf("换后应有 1 条有效凭据，得 %d", n)
+	}
+
+	// 后台终止过的（同一用户另一份）→ 拒绝，不签新凭据
+	planID, versionID := newPlan(t, de.env, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(10 * gib)})
+	ended := provision(t, de.env, ctx, user, planID, versionID, "")
+	if _, err := de.svc.AdminTerminate(admin, ended.ID, "终止"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := de.svc.AdminRotate(admin, ended.ID, "终止后再换"); !errors.Is(err, ErrRotateWhileEnded) {
+		t.Fatalf("终止过的应拒绝换链接，得 %v", err)
+	}
+	if n := activeCreds(ended.ID); n != 0 {
+		t.Fatalf("被拒后不该有有效凭据，得 %d", n)
+	}
+}

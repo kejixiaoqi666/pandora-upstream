@@ -67,7 +67,7 @@ globs:
 - 用户端换链按三种情况（C3 第四轮）：生效中（`StateLive`）照常换；过期还能续费（`StateRevivable`）回 `ErrRotateWhileExpired`（「续费后原链接会自动恢复」）；续费窗口已关（`StateEnded`）的，此刻只靠独立节点服务（名单同一个判断）就能换，升级前关窗时链接已被吊销的靠这个拿回链接，不在服务的回 `ErrRotateWhileEnded`（「这一份已停用，不能换新链接」，关窗后不能续费、不提续费）（`service/rotate.go`，守卫 `TestClosedGrantOnlyUserRotatesPG`）。用户端界面目前对过期、关窗的那份不给换链接按钮，入口归界面批次
 - 已知行为、不另加吊销：关窗时绑着有效授权的那份不吊销链接，之后授权到期、收回或冻住的流量用完时，凭据仍是 `active`，但每次拉取都按名单口径现判（`pullGrantOnly`），所以拉不到；授权续上或改绑回来就又能拉
 - `rotateLocked`：吊销凭据、签新凭据、`RotateProxyUUID`、事件 `link_rotated`、审计、`notifyRoster`（`service/rotate.go`）
-- 用户端限频：`handler/delivery.go` 的 `rotateRules`（间隔 10 分钟、每份 24h 5 次、账号 24h 20 次）；后台 `AdminRotate` 不限频、要原因进审计
+- 用户端限频：`handler/delivery.go` 的 `rotateRules`（间隔 10 分钟、每份 24h 5 次、账号 24h 20 次）；后台 `AdminRotate` 不限频、要原因进审计；它对生效中与过期还能续费的照常换，续费窗口已关的只有此刻还靠独立节点服务（`grantOnlyServing`，与名单、用户端换链接同一个判断）才换，不在服务的（后台终止过、授权已解绑等）回 `ErrRotateWhileEnded`：节点续费改放的 `bindingUsable` 对关窗的那份看有效凭据，后台给已终止的订阅签出新凭据会让它又算「能用」（C3 第四轮，协调 12-01 定，只留这一套口径，不看吊销原因；守卫 `TestAdminRotateRejectsEndedNotServingPG`，含关窗仍在服务的对照）
 - 后台换链接通知属主（用户 10-21 定）：`AdminRotate` 在同一事务里调 `LinkNotifier.LinkRotatedByAdmin`（`service/link_notify.go`，app 适配到 notify 的 `NotifyLinkRotated`，模板 `subscription.link_rotated`），返回错误时换链接一起回滚；用户端 `MyRotate` 不通知。加时长、加流量、重置流量不通知。`LinkNotifier` 在 `MissingPorts` 里
 - 备注名：`NormalizeLabel`（`service/label.go`），配置名 `render.ProfileName`（`render/profile.go`）；路由 `sub_rename` 每分钟 10 次（`handler/handler.go`）
 
