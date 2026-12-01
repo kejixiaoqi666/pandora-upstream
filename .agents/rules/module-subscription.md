@@ -15,7 +15,7 @@ globs:
 
 ## 谁能连、能拉哪些线（与 node 分工）
 - 节点名单：`Service.ServingSubscriptions` + `repo.ServingSubscriptions`（生效且未耗尽流量：本期窗口里没有 `remaining <= 0` 的限额行，remaining 含送的量；一次性套餐流量用完后订阅仍 active 但不进名单；账号、套餐绑池、池用户组不在这里判）（`service/serving.go`）；结果带 `PlanID`，node 按套餐取线路（catalog `PlanPools`）
-  - 订阅过期或停用、只靠独立节点授权保活（grant_only）时，流量按冻住的最后一期算（用户 12-01 定：用完就停，与普通订阅一样）：过期后配额不再滚动（`repo/quota_roll.go` 只滚生效中的），每种周期只有一行，这一行就是最后一期。口径只在 `repo/quota_window.go` 的 `trafficQuotaSubCond`：生效中的订阅等于本期窗口，不在生效期的算它已开始的每一行；名单资格（`repo/serving.go`，grant_only 一支与生效那一支同一个用尽条件；grant_only 一支不看续费窗口：买了独立节点，订阅关窗不影响它，用到授权到期或冻住的流量用完（待拍板第 97 项 Puck 12-01 代定 B）；条件只在 `grantOnlyCond`，拉取经 `ServesGrantOnly` 用同一个条件，名单里有它拉取就能拉；关窗扫描 `closeBatch` 提交后通知名单，守卫 `TestCloseBatchNotifiesRosterPG`；整链守卫 `TestGrantOnlyAfterWindowCloseServesUntilExhaustedPG`）、扣量（`repo/charge.go` 的 `LockTrafficQuotas`，`FOR UPDATE OF qb` 只锁配额行）、拉取展示（`repo/credentials.go`）都用它。用到 0 时扣量的 Exhausted 照常让名单秒级摘人；拉取不因用尽拒绝（与生效中用尽的订阅一样）。守卫 `service/grant_only_quota_pg_test.go`
+  - 订阅过期或停用、只靠独立节点授权保活（grant_only）时，流量按冻住的最后一期算（用户 12-01 定：用完就停，与普通订阅一样）：过期后配额不再滚动（`repo/quota_roll.go` 只滚生效中的），每种周期只有一行，这一行就是最后一期。口径只在 `repo/quota_window.go` 的 `trafficQuotaSubCond`：生效中的订阅等于本期窗口，不在生效期的算它已开始的每一行；名单资格（`repo/serving.go`，grant_only 一支与生效那一支同一个用尽条件；grant_only 一支不看续费窗口：买了独立节点，订阅关窗不影响它，用到授权到期或冻住的流量用完（待拍板第 97 项 Puck 12-01 代定 B）；条件只在 `grantOnlyCond`，拉取、用户端链接列表与换链接、「我的独立节点」经 `repo.GrantOnlyServing`（批量，一条 SQL）用同一个条件，名单里有它拉取就能拉；这几处经 service 的 `grantOnlyServing` 先不带管理员名单查，有查不到的再看主人是不是管理员、是就带上重查，普通用户的拉取不多读管理员名单（守卫 `TestPullGrantOnlyReadsAdminsOnlyWhenNeededPG`）；关窗扫描 `closeBatch` 提交后通知名单，守卫 `TestCloseBatchNotifiesRosterPG`；整链守卫 `TestGrantOnlyAfterWindowCloseServesUntilExhaustedPG`）、扣量（`repo/charge.go` 的 `LockTrafficQuotas`，`FOR UPDATE OF qb` 只锁配额行）、拉取展示（`repo/credentials.go`）都用它。用到 0 时扣量的 Exhausted 照常让名单秒级摘人；拉取不因用尽拒绝（与生效中用尽的订阅一样）。守卫 `service/grant_only_quota_pg_test.go`
     - 各周期的行怎么冻住：滚动只看生效中的订阅，过期那一刻每种周期的行都停在当时那一期，之后不再按日、按月重置。日行（`day`）冻的是过期那一天的日额度，月行（`month`）冻的是过期那个月的额度，整期行（`cycle`）冻的是最后一个计费周期的总额度；这几行同时算数、扣量每行都加，任一行用到 0 就停。所以带日限额的套餐过期后最多再用完过期那天剩下的日额度，即使月额度或总额度还剩很多也一样（用户 12-01 定的「冻住、用完就停」照字面执行，不另给日行续期）。
 - 订阅里的线路列表：`NodeSource.DeliverableNodes` 由 node 实现（`node/service/node_source.go`），`NodeQuery` 带 `PlanID`（线路池按套餐绑定），subscription 经 `UseNodeSource` 注入；没装配拉取/预览回 `ErrDeliveryUnavailable`（503）（`service/nodes.go`、`service/pull.go`）
 - `DeliverableNodes` 的结果按（套餐版本, 用户组）在 node 进程内缓存 5 秒、被所有命中者共享：拉取与预览只读不改返回的切片和 `Config`（`node/service/delivery_cache.go`）
@@ -63,8 +63,9 @@ globs:
 - 后台订阅模板接口（列表、详情、保存、恢复缺省、预览）与流量重置记录接口（`/traffic-resets`、`/traffic-resets/stats`、`/users/:id/traffic-resets`）10-21 删掉（前端不调，用户同意按对齐核对清理）。没有写入口之后，拉取侧读 `subscription_templates` 覆盖内置模板的路径与表一起删掉（迁移 00068），订阅一律用内置模板。重置日志 `traffic_reset_logs` 照写，`ResetsUsed` 照读；它只剩 `traffic_reset_logs_sub_idx` 一个索引（`PaidResetCounts` 用，00068 删了按用户、按原因、按时间的三个），以后加按别的列读的 SQL 要连索引一起加
 
 ## 链接、换链、备注
-- 用户端链接列表：`MyLinks` 列续费窗口没关的订阅（过期可救回仍列，`Expired` 只读）（`service/links.go`）
-- 用户端换链：仅 `StateLive`；过期回 `ErrRotateWhileExpired`（`service/rotate.go`）
+- 用户端链接列表：`MyLinks` 列续费窗口没关的订阅（过期可救回仍列，`Expired` 只读），与窗口已关、此刻只靠独立节点授权服务的（`repo.LinksByUser` 带 `grantOnlyCond`，`Expired` 同样为真）（`service/links.go`）
+- 用户端换链按三种情况（C3 第四轮）：生效中（`StateLive`）照常换；过期还能续费（`StateRevivable`）回 `ErrRotateWhileExpired`（「续费后原链接会自动恢复」）；续费窗口已关（`StateEnded`）的，此刻只靠独立节点服务（名单同一个判断）就能换，升级前关窗时链接已被吊销的靠这个拿回链接，不在服务的回 `ErrRotateWhileEnded`（「这一份已停用，不能换新链接」，关窗后不能续费、不提续费）（`service/rotate.go`，守卫 `TestClosedGrantOnlyUserRotatesPG`）。用户端界面目前对过期、关窗的那份不给换链接按钮，入口归界面批次
+- 已知行为、不另加吊销：关窗时绑着有效授权的那份不吊销链接，之后授权到期、收回或冻住的流量用完时，凭据仍是 `active`，但每次拉取都按名单口径现判（`pullGrantOnly`），所以拉不到；授权续上或改绑回来就又能拉
 - `rotateLocked`：吊销凭据、签新凭据、`RotateProxyUUID`、事件 `link_rotated`、审计、`notifyRoster`（`service/rotate.go`）
 - 用户端限频：`handler/delivery.go` 的 `rotateRules`（间隔 10 分钟、每份 24h 5 次、账号 24h 20 次）；后台 `AdminRotate` 不限频、要原因进审计
 - 后台换链接通知属主（用户 10-21 定）：`AdminRotate` 在同一事务里调 `LinkNotifier.LinkRotatedByAdmin`（`service/link_notify.go`，app 适配到 notify 的 `NotifyLinkRotated`，模板 `subscription.link_rotated`），返回错误时换链接一起回滚；用户端 `MyRotate` 不通知。加时长、加流量、重置流量不通知。`LinkNotifier` 在 `MissingPorts` 里
@@ -80,6 +81,7 @@ globs:
 - 延期 `Extend`：救回折算 cycle 上限、走过到期日重对齐 day/month（`service/extend.go`）
 - 开通 `Provision`：按套餐类型建 cycle 或 total 流量行（`service/provision.go`）；注册试用 `GrantSignupTrial` 与它共用 `provisionAt`（指定起止），不建订单、不计佣，每人终身一次（`subscription_trials` 主键，只追加），套餐不可用时记日志跳过（`service/trial.go`）
 - 试用标记（P13，用户 10-21 定）：用户端 `MySubscriptions` 按本人一次 `repo.TrialSubscriptionIDs`（按 `subscription_trials.user_id` 主键）填 `IsTrial`，DTO `is_trial`；不放进 `summarize`，免得 order、giftcard 的 `ByUser` 每次多一条 SQL（`service/customer.go`、`repo/trials.go`）。后台用户详情、用户列表经 `AdminSubs`（`service/admin_reads.go`）整页一次 `TrialSubscriptionIDs` 批量填 identity `AdminSub.IsTrial`（DTO `is_trial`，列表与详情同一入口）
+- 后台终止 `AdminTerminate`（`service/terminate.go`）：续费窗口已关的，还有有效凭据或绑着没收回的授权（`repo.HasTerminateLeftovers`）时照常终止（吊销、解绑、通知名单）：自然关窗时绑着有效授权的不吊销链接（第 97 项），还在服务，后台要能停掉它；都没有了才回 `ErrAlreadyTerminated`（C3 第四轮阻塞 1，守卫 `TestAdminTerminateAfterNaturalClosePG`）。分销销毁 `ResellerDestroy` 不受影响：分销订阅不走 grant_only、关窗时照常吊销
 - 注销账号 `CloseUserSubscriptions`：identity 在注销事务里调，生效中的改 expired（到期截到现在）、关续费窗口、吊销全部凭据，提交后通知名单（`service/close.go`）
 - 后台直接改：`AdminSetPeriodEnd` 只改生效中的到期时刻（晚于现在、10 年内，不折算流量），`AdminSetQuotaLimit` 按「指标 + 周期」改一行当期上限（0–10 TiB 或不限，下个周期滚动按套餐当前版本重设）；都要原因，各写一条订阅事件（`period_end_set` / `quota_limit_set`，状态不变）与审计，并推实时变更（`service/admin_edit.go`）
 - 后台改订阅（改到期、改上限、加时长、加流量、重置流量、改设备数、换链接）一律经 `lockForAdmin` / `rejectDeletedOwner`：先不加锁读出属主，经 identity 的 `IsDeleted`（给用户行加共享锁）拒已注销账号 409，再锁订阅行（`service/internal.go`）。给 order/giftcard 的写方法（Provision、Renew、Extend 等）不在这里判断：注销时待付订单已在同一事务里取消，order、giftcard 在各自事务开头判断。
@@ -108,7 +110,8 @@ globs:
   - `ApplyNodePurchase` 返回授权最终实际放着的那份（含下单后用户自己改放走的；长期有效的授权不动、返回 nil），order 把订单的 `subscription_id` 改成它（订单与授权记同一份，守卫 order 的 `TestNodeRenewalAfterManualRebindRecordsActualPG`）。只在锁后确认原来那份用不上才改放，不在锁之前改写。
   - 报价侧 `NodeRenewalNotice`（不加锁，口径与履约一致）：原来那份生效中、最后一期流量用完（`TrafficExhaustion.UntilEnd`：用尽的行没有期末或期末不早于订阅期末，不会再滚动，过期后冻住的也是这一期）回 `traffic_used_up`，履约不改放（第 91 项，Puck 12-01 定 A）；原来那份用不上、名下也没有生效中能放这个节点的那份回 `no_live_plan`（第 90 项）；其余能用。order 的续费报价据此带 `renewal_needs_plan` 与 `renewal_needs_plan_reason`。
   - 守卫（都走真实建单与付款回调，改前红、改后绿）：order 的 `TestNodeRenewalRebindsFromExhaustedPG`、`TestNodeRenewalWindowClosedPG`（关窗有流量留在原来那份、用完才改放）、`TestNodeFirstPurchaseRedirectPG`、`TestNodeRenewalLastPeriodUsedUpPG`；改放后线路、名单 UID、扣量都落到新那份的整链回归 `TestNodePurchaseRebindServesNewSubPG`。
-  - 已知不一致、没改（归后台与用户端界面批次）：用户端「我的独立节点」的状态（`grantServing`）对过期、窗口没关的那份仍按「过期照常用、不看流量」判，过期或关窗且用完时显示「在用」，与名单不一致；要改得把冻住那一行的用量带进 `Summary`。
+  - 用户端「我的独立节点」的状态（`grantServing`）：生效中的看本期流量；不在生效期的（过期或关窗）按名单 grant_only 一支同一个判断（`MyNodeGrants` 对绑着有效授权、不在生效期的那几份批量调一次 `grantOnlyServing`），冻住的流量用完显示暂停（C3 第四轮，守卫 `TestMyNodeGrantFrozenExhaustedPausedPG`）。
+  - 加锁的语句条数与名下订阅份数无关（`repo.LockUserSubscriptions` 一条语句锁齐，守卫 `TestNodePurchaseLockStatementCountPG`）。
 - 用户行与订阅行同在一个事务里时，一律先用户行、后订阅行：identity 先 `LockUser`（FOR NO KEY UPDATE）再调 `CloseUserSubscriptions`（注销）、`GrantSignupTrial`（注册）；subscription 自己从不显式锁 users 行（后台写入口经 `IsDeleted` 加的共享锁也排在锁订阅行之前），同一用户的多份订阅按 id 升序 `lockOwned`（`close.go`）。
 
 ## 数据巡检（2026-10-20）

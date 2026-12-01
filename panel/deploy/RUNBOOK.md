@@ -1700,6 +1700,27 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2
 - **装的是 P4 及以后的版本**：应显示「安装记录：有」。显示「安装中」多半是 HTTPS 边缘没配好（`install.sh` 输出里有「没写安装记录」），按第 4 章修好后再跑一次 install，之后才能用 `deploy.sh upgrade`。
 - **回到了 P4 之前的版本**：那一版的 `install.sh` 不写安装记录，显示「安装中（上一次 install 没完成，或回到了没有安装记录的旧版）」是正常的。下一次升级仍要走 install，`deploy.sh upgrade` 和 `rollback` 都会拒绝。
 
+
+### 版本相关：升级后关窗时链接已被吊销、还在用独立节点的订阅（C3，PR #87）
+
+从这一版起，订阅续费窗口关上（过期满 30 天）时，绑着有效独立节点授权的那份不再吊销链接，节点照常用到授权到期或冻住的流量用完。升级前已经关窗的这类订阅，链接当时已被吊销：节点名单照常下发，但订阅链接拉不到，用户端也看不到链接。升级后用只读查询找出它们（不改库）：
+
+```sql
+-- 只读：续费窗口已关、不是分销订阅、绑着有效独立节点授权、没有有效链接凭据的订阅
+SELECT s.id AS subscription_id, s.user_id, s.renewal_closed_at
+  FROM subscriptions s
+ WHERE s.renewal_closed_at IS NOT NULL
+   AND NOT s.reseller
+   AND EXISTS (SELECT 1 FROM node_grants g
+                WHERE g.subscription_id = s.id AND g.status = 'active'
+                  AND (g.expires_at IS NULL OR g.expires_at > now()))
+   AND NOT EXISTS (SELECT 1 FROM subscription_credentials c
+                    WHERE c.subscription_id = s.id AND c.status = 'active')
+ ORDER BY s.renewal_closed_at;
+```
+
+查到的每一份，要一条新链接才能继续用：后台用户详情里对这一份点「换链接」（会给用户发通知），或者由用户自己换。后端已允许用户自己给这类订阅换链接，但用户端界面目前对过期、关窗的那份不显示换链接按钮，界面补上之前先由后台换。冻住的流量已经用完的那份不在名单里，换了链接也拉不到，不用处理。
+
 ---
 
 ## 22. 数据保留与整理大表
