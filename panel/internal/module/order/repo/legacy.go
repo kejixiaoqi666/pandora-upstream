@@ -91,27 +91,28 @@ func (r *Repo) LegacySalesByPlan(ctx context.Context, from, to time.Time) ([]Leg
 	return out, nil
 }
 
-// LegacyLastPaidRow 是一个用户最近一笔历史新购或续费的实付。
+// LegacyLastPaidRow 是一个用户最近一笔历史新购或续费的总额与旧系统余额抵扣（两列分开取，金额在 service 里用 decimal 加）。
 type LegacyLastPaidRow struct {
-	UserID uuid.UUID       `gorm:"column:user_id"`
-	Amount decimal.Decimal `gorm:"column:amount"`
+	UserID  uuid.UUID       `gorm:"column:user_id"`
+	Total   decimal.Decimal `gorm:"column:total_amount"`
+	Balance decimal.Decimal `gorm:"column:balance_amount"`
 }
 
-// LegacyLastPaidByUser 一条 SQL 取每个用户最近一笔种类在 kinds 里的历史订单的金额（已完成、金额大于 0，走 legacy_orders_user_idx）；
-// 金额是总额（渠道实收），withBalance 时再加上旧系统的余额抵扣（全额用余额付的单也算）。ids 或 kinds 为空不查库。
+// LegacyLastPaidByUser 一条 SQL 取每个用户最近一笔种类在 kinds 里、已完成、付过钱的历史订单（走 legacy_orders_user_idx）。
+// 「付过钱」：withBalance 时总额（渠道实收）或旧系统余额抵扣大于 0（全额用余额付的单也算），否则只看总额。ids 或 kinds 为空不查库。
 func (r *Repo) LegacyLastPaidByUser(ctx context.Context, ids []uuid.UUID, kinds []string, withBalance bool) ([]LegacyLastPaidRow, error) {
 	if len(ids) == 0 || len(kinds) == 0 {
 		return nil, nil
 	}
-	amount := "total_amount"
+	paid := "total_amount > 0"
 	if withBalance {
-		amount = "(total_amount + balance_amount)"
+		paid = "(total_amount > 0 OR balance_amount > 0)"
 	}
 	var out []LegacyLastPaidRow
 	err := r.d.Conn(ctx).Raw(`
-		SELECT DISTINCT ON (user_id) user_id, `+amount+` AS amount
+		SELECT DISTINCT ON (user_id) user_id, total_amount, balance_amount
 		  FROM legacy_orders
-		 WHERE user_id IN ? AND kind IN ? AND status = 'completed' AND `+amount+` > 0
+		 WHERE user_id IN ? AND kind IN ? AND status = 'completed' AND `+paid+`
 		 ORDER BY user_id, paid_at DESC, source_order_id DESC`, ids, kinds).Scan(&out).Error
 	if err != nil {
 		return nil, mapErr(err)

@@ -12,7 +12,7 @@ package service
 //
 // 只用在换套餐（报价、建单、后台开单预览）。分销销毁退款、礼品卡换掉走 valuer / reseller，不估算：那两处是退钱，
 // 迁入订阅仍按 0。迁入后换过套餐、过期续回的订阅本周期已有本站订单，按真实付费算，不走这里。
-// Xboard 每个账号只有一份订阅，迁入工具每个用户至多开一份迁入订阅，所以按用户取实付不会被两份同时用。
+// 留档按用户记、不分订阅：名下有两份以上迁入订阅的用户不用实付，每份都按一期价兜底（singleImportUsers）。
 
 import (
 	"context"
@@ -25,8 +25,9 @@ import (
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 )
 
-// onePeriodPrice 是迁入订阅没有实付记录时当作实付的一期价：prices 里与价格快照同档（interval、interval_count）的在售价；
-// 没有同档的取在售里一期价最低的一档（宁少抵，不多抵）。没有正价的在售档时 ok 为 false。
+// onePeriodPrice 是迁入订阅没有实付记录时当作实付的一期价：prices 里与价格快照同档（interval、interval_count）的在售价
+// （同档在售只有一个，库里唯一索引 prices_one_active_offer 保证）；没有同档的取在售里一期价最低的一档（宁少抵，不多抵）。
+// 没有正价的在售档时 ok 为 false。
 func onePeriodPrice(prices []catalogsvc.Price, interval string, count int) (decimal.Decimal, bool) {
 	var cheapest decimal.Decimal
 	found := false
@@ -78,12 +79,18 @@ func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, base
 		return err
 	}
 	var users []uuid.UUID
+	seen := map[uuid.UUID]bool{}
 	for _, src := range srcs {
-		if imported[src.Sub.ID] {
+		if imported[src.Sub.ID] && !seen[src.Sub.UserID] {
+			seen[src.Sub.UserID] = true
 			users = append(users, src.Sub.UserID)
 		}
 	}
-	paid, err := s.legacyLastPaid(ctx, users, legacyPaidKinds, true)
+	single, err := s.singleImportUsers(ctx, users)
+	if err != nil {
+		return err
+	}
+	paid, err := s.legacyLastPaid(ctx, single, legacyPaidKinds, true)
 	if err != nil {
 		return err
 	}
@@ -110,6 +117,39 @@ func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, base
 		}
 	}
 	return nil
+}
+
+// singleImportUsers 从 users 里挑出名下只有一份迁入订阅（续费窗口没关的）的用户。旧系统留档按用户记、不分订阅，
+// 名下有两份以上迁入订阅时同一笔实付会被每份各抵一次（PR #73 补审 S4），这种用户谁也不用实付，每份都按一期价兜底。
+// 报价与后台开单预览每次只看一个用户，按用户读一次订阅列表。
+func (s *Service) singleImportUsers(ctx context.Context, users []uuid.UUID) ([]uuid.UUID, error) {
+	var out []uuid.UUID
+	for _, u := range users {
+		all, err := s.subs.ByUser(ctx, u)
+		if err != nil {
+			return nil, err
+		}
+		var ids []uuid.UUID
+		for _, sum := range all.Subscriptions {
+			if sum.RenewalClosedAt == nil {
+				ids = append(ids, sum.ID)
+			}
+		}
+		imported, err := s.subs.ImportedSubscriptions(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		n := 0
+		for _, ok := range imported {
+			if ok {
+				n++
+			}
+		}
+		if n <= 1 {
+			out = append(out, u)
+		}
+	}
+	return out, nil
 }
 
 // loadChangeBases 是换套餐用的 loadBases：迁入订阅在其上加估算。

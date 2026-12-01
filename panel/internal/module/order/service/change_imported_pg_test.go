@@ -459,3 +459,43 @@ func TestPlanChangeImportedNoRecordHundredYearsMonthly20(t *testing.T) {
 		})
 	}
 }
+
+// PR #73 补审 S4：旧系统留档按用户记、不分订阅。同一用户名下两份迁入订阅时，若都按同一笔 100.00 的旧单折，两份各抵约 97，
+// 第一份换完后第二份还能再抵一次，合计到实付的两倍。这种用户谁也不用实付，每份都按原套餐一期价（月付 20.00）兜底并封顶。
+func TestPlanChangeImportedTwoSubsShareNoLegacyPaid(t *testing.T) {
+	e, ctx := newEnv(t)
+	wall := time.Now().UTC().Truncate(time.Microsecond)
+	e.svc.now = func() time.Time { return wall }
+	user := e.mkUser(t, ctx)
+	planA, versionA, _ := e.mkPlan(t, ctx, 2000, "month")
+	planB, _, _ := e.mkPlan(t, ctx, 100000, "month") // 1000 元，远高于实付，封顶挡不住
+	mkLegacyOrder(t, e, ctx, user, "new", "completed", 10000, wall.AddDate(-1, 0, 0))
+	var subs []subsvc.Subscription
+	for range 2 {
+		sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+		e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`,
+			wall.Add(-10*day), wall.AddDate(100, 0, 0), sub.ID)
+		subs = append(subs, sub)
+	}
+	one := dec("20.00")
+	total := decimal.Zero
+	for i, sub := range subs {
+		q, _ := e.changeQuote(t, ctx, user, sub.ID, planB)
+		d := q.CreditDetail
+		if d == nil || !d.Estimated || d.LegacyPaid || !d.Paid.Equal(one) || q.Credit.GreaterThan(one) {
+			t.Fatalf("第 %d 份：两份迁入不该用那笔实付，该按一期价 20.00 封顶：credit=%s %+v", i+1, q.Credit, d)
+		}
+		total = total.Add(q.Credit)
+	}
+	if total.GreaterThan(one.Mul(decimal.NewFromInt(2))) {
+		t.Fatalf("两份合计抵 %s，不该超过两个一期价", total)
+	}
+
+	// 只剩一份迁入的（另一份关了续费窗口、不能再换）照常按实付
+	e.mustExec(t, ctx, `UPDATE subscriptions SET status = 'expired', current_period_start = ?, current_period_end = ?, renewal_closed_at = ? WHERE id = ?`,
+		wall.Add(-70*day), wall.Add(-40*day), wall.Add(-day), subs[1].ID)
+	q, _ := e.changeQuote(t, ctx, user, subs[0].ID, planB)
+	if d := q.CreditDetail; d == nil || !d.LegacyPaid || !d.Paid.Equal(dec("100.00")) {
+		t.Fatalf("另一份已关窗，剩下这份该按实付 100.00 折：credit=%s %+v", q.Credit, q.CreditDetail)
+	}
+}

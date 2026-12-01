@@ -158,7 +158,11 @@ func (s *Service) legacyLastPaid(ctx context.Context, userIDs []uuid.UUID, kinds
 	}
 	out := make(map[uuid.UUID]decimal.Decimal, len(rows))
 	for _, r := range rows {
-		out[r.UserID] = r.Amount
+		amount := r.Total
+		if withBalance {
+			amount = amount.Add(r.Balance)
+		}
+		out[r.UserID] = amount
 	}
 	return out, nil
 }
