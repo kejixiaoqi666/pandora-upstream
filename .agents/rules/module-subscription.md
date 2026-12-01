@@ -16,6 +16,7 @@ globs:
 ## 谁能连、能拉哪些线（与 node 分工）
 - 节点名单：`Service.ServingSubscriptions` + `repo.ServingSubscriptions`（生效且未耗尽流量：本期窗口里没有 `remaining <= 0` 的限额行，remaining 含送的量；一次性套餐流量用完后订阅仍 active 但不进名单；账号、套餐绑池、池用户组不在这里判）（`service/serving.go`）；结果带 `PlanID`，node 按套餐取线路（catalog `PlanPools`）
   - 订阅过期或停用、只靠独立节点授权保活（grant_only）时，流量按冻住的最后一期算（用户 12-01 定：用完就停，与普通订阅一样）：过期后配额不再滚动（`repo/quota_roll.go` 只滚生效中的），每种周期只有一行，这一行就是最后一期。口径只在 `repo/quota_window.go` 的 `trafficQuotaSubCond`：生效中的订阅等于本期窗口，不在生效期的算它已开始的每一行；名单资格（`repo/serving.go`，grant_only 一支与生效那一支同一个用尽条件）、扣量（`repo/charge.go` 的 `LockTrafficQuotas`，`FOR UPDATE OF qb` 只锁配额行）、拉取展示（`repo/credentials.go`）都用它。用到 0 时扣量的 Exhausted 照常让名单秒级摘人；拉取不因用尽拒绝（与生效中用尽的订阅一样）。守卫 `service/grant_only_quota_pg_test.go`
+    - 各周期的行怎么冻住：滚动只看生效中的订阅，过期那一刻每种周期的行都停在当时那一期，之后不再按日、按月重置。日行（`day`）冻的是过期那一天的日额度，月行（`month`）冻的是过期那个月的额度，整期行（`cycle`）冻的是最后一个计费周期的总额度；这几行同时算数、扣量每行都加，任一行用到 0 就停。所以带日限额的套餐过期后最多再用完过期那天剩下的日额度，即使月额度或总额度还剩很多也一样（用户 12-01 定的「冻住、用完就停」照字面执行，不另给日行续期）。
 - 订阅里的线路列表：`NodeSource.DeliverableNodes` 由 node 实现（`node/service/node_source.go`），`NodeQuery` 带 `PlanID`（线路池按套餐绑定），subscription 经 `UseNodeSource` 注入；没装配拉取/预览回 `ErrDeliveryUnavailable`（503）（`service/nodes.go`、`service/pull.go`）
 - `DeliverableNodes` 的结果按（套餐版本, 用户组）在 node 进程内缓存 5 秒、被所有命中者共享：拉取与预览只读不改返回的切片和 `Config`（`node/service/delivery_cache.go`）
 - 拉取路径先判主人 `identity` 账号 `active`、再调 `DeliverableNodes`，用户组取自同一次 `Owners.Get`（`identitysvc.User.UserGroupID`），不另读；用户端预览 `MyNodes` 还要求 `StateLive` + 有效凭据，只给名称、协议、倍率（节点标签只在后台用，用户端不显示，用户 2026-10-14 定）（`service/pull.go`、`service/nodes_preview.go`）

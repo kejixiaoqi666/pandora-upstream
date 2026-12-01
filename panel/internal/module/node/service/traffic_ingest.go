@@ -93,10 +93,21 @@ func (s *Service) ingestTrafficTx(ctx context.Context, serverID uuid.UUID, p usa
 		rates[id] = effectiveRate(rule.Rate, scheds[id], now, loc)
 	}
 
-	// 入口链式：走成员别名的条目按 入口倍率 × 成员倍率 计（与订阅里显示的倍率一致）；没有这类条目时不读库
-	factors, err := s.repo.ChainMemberFactors(ctx, p.ChainEntryNodeIDs())
+	// 入口链式：走成员别名的条目按 入口倍率 × 成员倍率 计（与订阅里显示的倍率一致）；没有这类条目时不读库。
+	// 成员按 (组, 编号) 认，挂在别的入口名下的组不认；查不到（组删了重建、迟到的上报）按 1
+	factorRows, err := s.repo.ChainMemberFactors(ctx, p.ChainGroups())
 	if err != nil {
 		return err
+	}
+	var factors usagesvc.ChainFactors
+	for _, row := range factorRows {
+		if factors == nil {
+			factors = usagesvc.ChainFactors{}
+		}
+		if factors[row.EntryNodeID] == nil {
+			factors[row.EntryNodeID] = map[usagesvc.ChainMember]decimal.Decimal{}
+		}
+		factors[row.EntryNodeID][usagesvc.ChainMember{Group: row.GroupID, Code: row.Code}] = row.Factor
 	}
 
 	res, err := s.usage.RecordTraffic(ctx, serverID, p, rates, factors, m, now)

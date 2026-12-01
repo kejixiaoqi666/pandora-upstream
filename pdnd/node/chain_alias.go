@@ -75,6 +75,7 @@ func parseChain(cfg map[string]any) (chainState, error) {
 func (c chainState) alias(u core.User, code int) core.User {
 	u.UUID = chainCredential(u.UUID, c.group, code)
 	u.ChainCode = code
+	u.ChainGroup = c.group
 	return u
 }
 

@@ -284,14 +284,17 @@ func TestOutboundUpgradeToProto(t *testing.T) {
 	}
 }
 
-// 流量条目的成员编号原样带进会话层（丢了就按入口倍率计费，成员倍率失效）；老节点不填即 0。
-func TestTrafficFromProtoKeepsChainCode(t *testing.T) {
-	id := uuid.New()
+// 流量条目的成员（组、编号）原样带进会话层（丢了就按入口倍率计费，成员倍率失效）；老节点不填即 0；
+// 编号 0 时组不算数，组解析不了按零值（查不到成员，按 1）。
+func TestTrafficFromProtoKeepsChainMember(t *testing.T) {
+	id, g := uuid.New(), uuid.New()
 	r, ok := TrafficFromProto(&nodev1.TrafficReport{ReportId: "r-1", Entries: []*nodev1.TrafficEntry{
-		{NodeId: id.String(), Uid: 7, ChainCode: 3, Upload: 1, Download: 2},
-		{NodeId: id.String(), Uid: 7, Upload: 5},
+		{NodeId: id.String(), Uid: 7, ChainCode: 3, ChainGroup: g.String(), Upload: 1, Download: 2},
+		{NodeId: id.String(), Uid: 7, ChainGroup: g.String(), Upload: 5},
+		{NodeId: id.String(), Uid: 7, ChainCode: 4, ChainGroup: "坏", Upload: 6},
 	}})
-	if !ok || len(r.Entries) != 2 || r.Entries[0].ChainCode != 3 || r.Entries[1].ChainCode != 0 || r.Entries[0].Download != 2 {
+	if !ok || len(r.Entries) != 3 || r.Entries[0].ChainCode != 3 || r.Entries[0].ChainGroup != g || r.Entries[0].Download != 2 ||
+		r.Entries[1].ChainCode != 0 || r.Entries[1].ChainGroup != uuid.Nil || r.Entries[2].ChainCode != 4 || r.Entries[2].ChainGroup != uuid.Nil {
 		t.Fatalf("转换结果 %+v %v", r, ok)
 	}
 }

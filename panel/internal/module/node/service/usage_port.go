@@ -18,7 +18,7 @@ import (
 type Usage interface {
 	// RecordTraffic 在调用方事务里留档、扣量、写小时汇总（IngestTraffic 用）
 	RecordTraffic(ctx context.Context, serverID uuid.UUID, p usagesvc.PreparedTraffic, rates map[uuid.UUID]decimal.Decimal,
-		factors map[uuid.UUID]map[int]decimal.Decimal, m usagesvc.Membership, now time.Time) (usagesvc.TrafficResult, error)
+		factors usagesvc.ChainFactors, m usagesvc.Membership, now time.Time) (usagesvc.TrafficResult, error)
 	// RecordOnline 记一批已过滤的在线来源（IngestOnline 用）
 	RecordOnline(ctx context.Context, entries []usagesvc.OnlineEntry, now time.Time) error
 	// NodeLiveStats 是节点列表的在线与流量读数

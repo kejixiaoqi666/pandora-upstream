@@ -16,13 +16,13 @@ import (
 //
 // 内核的 GetTraffic 取出即清零，取出来的流量在面板确认落库之前只在 trafficBuffer 里：
 //
-//   - 一份报告含这台服务器各节点的条目，按 (节点, uid) 合并。
+//   - 一份报告含这台服务器各节点的条目，按 (节点, uid, 入口链式成员) 合并。
 //   - inflight 是已经发出、还没收到 TrafficAck 的那一份，收到 ack 才丢。期间每个上报节拍、
 //     每次新流的 Welcome 都原样重发（同一 report_id、同样内容）：面板可能已经落库、只是 ack
 //     丢在断开的流上，原样重发才能让面板按 report_id 去重；把它和新流量合并成另一份，
 //     面板就分不出来，只能重复计费。
 //   - 一份至多 maxTrafficEntriesPerReport 条；多出来的留在 pending，上一份确认后再封下一份。
-//   - pending 是还没封的流量，按 (节点, uid) 累加（上行、下行分别累加），所以面板不可达多久
+//   - pending 是还没封的流量，按 (节点, uid, 成员) 累加（上行、下行分别累加），所以面板不可达多久
 //     内存都只随用户数增长、不随断线时长增长。inflight 确认之后，pending 立刻封成下一份发出。
 //   - 上限 maxBufferedTrafficUsers 条（inflight + pending）。超限时先丢最旧的 inflight；
 //     没有 inflight 时丢新出现的 key。丢弃都计数、记 Error。
@@ -46,11 +46,13 @@ const maxInflightAge = 48 * time.Hour
 // maxOnlineEntriesPerMessage 是一条 OnlineIPs 消息里的条目上限，超了分多条发。
 const maxOnlineEntriesPerMessage = 5000
 
-// trafficKey 是待报合并的键：节点、uid、入口链式成员编号（普通账号为 0；面板按成员倍率计费，不能合到一起）。
+// trafficKey 是待报合并的键：节点、uid、入口链式成员（组 ID 与编号，普通账号为空与 0；面板按成员倍率计费，不能合到一起）。
+// 成员取线格式的值（chainWire）：seal 按封好的条目删键，键与条目必须是同一个值，越界的编号才删得掉。
 type trafficKey struct {
 	node  string
 	uid   int64
-	chain int
+	group string
+	chain uint32
 }
 
 type sealedReport struct {
@@ -77,7 +79,7 @@ func (b *trafficBuffer) size() int {
 
 func (b *trafficBuffer) empty() bool { return b.size() == 0 }
 
-// add 把内核取出的增量按 (节点, uid, 成员编号) 合并进 pending，返回因超限丢掉的字节数。
+// add 把内核取出的增量按 (节点, uid, 成员) 合并进 pending，返回因超限丢掉的字节数。
 func (b *trafficBuffer) add(nodeID string, traffic []core.UserTraffic) (dropped int64) {
 	if b.pending == nil {
 		b.pending = make(map[trafficKey]*nodev1.TrafficEntry)
@@ -87,7 +89,8 @@ func (b *trafficBuffer) add(nodeID string, traffic []core.UserTraffic) (dropped 
 		if up == 0 && down == 0 {
 			continue
 		}
-		k := trafficKey{node: nodeID, uid: t.ID, chain: t.ChainCode}
+		group, code := chainWire(t)
+		k := trafficKey{node: nodeID, uid: t.ID, group: group, chain: code}
 		cur, exists := b.pending[k]
 		if !exists && b.size() >= maxBufferedTrafficUsers {
 			if b.inflight != nil {
@@ -99,7 +102,7 @@ func (b *trafficBuffer) add(nodeID string, traffic []core.UserTraffic) (dropped 
 			}
 		}
 		if !exists {
-			cur = &nodev1.TrafficEntry{NodeId: nodeID, Uid: t.ID, ChainCode: chainCodeWire(t.ChainCode)}
+			cur = &nodev1.TrafficEntry{NodeId: nodeID, Uid: t.ID, ChainCode: code, ChainGroup: group}
 			b.pending[k] = cur
 		}
 		cur.Upload += up
@@ -108,12 +111,12 @@ func (b *trafficBuffer) add(nodeID string, traffic []core.UserTraffic) (dropped 
 	return dropped
 }
 
-// chainCodeWire 把成员编号换成线格式（uint32）；非正数（普通账号）为 0。
-func chainCodeWire(code int) uint32 {
-	if code <= 0 || int64(code) > math.MaxUint32 {
-		return 0
+// chainWire 把流量的入口链式成员换成线格式：编号是 uint32，非正数（普通账号）或越界为 0，编号为 0 时不带组。
+func chainWire(t core.UserTraffic) (string, uint32) {
+	if t.ChainCode <= 0 || int64(t.ChainCode) > math.MaxUint32 {
+		return "", 0
 	}
-	return uint32(code)
+	return t.ChainGroup, uint32(t.ChainCode)
 }
 
 func nonNegative(v int64) uint64 {
@@ -136,7 +139,7 @@ func (b *trafficBuffer) dropInflight() int64 {
 }
 
 // seal 在没有 inflight 时把 pending 封成新的一份，带新的 report_id。
-// 条目按 (节点, uid, 成员编号) 排序，同一份重发时内容逐字节一致。一份至多 maxTrafficEntriesPerReport 条，
+// 条目按 (节点, uid, 成员组, 成员编号) 排序，同一份重发时内容逐字节一致。一份至多 maxTrafficEntriesPerReport 条，
 // 剩下的留在 pending，等这一份的 ack 之后再封下一份（一份太大会超过 gRPC 的接收上限被拒，
 // 原样重发就会死循环）。
 func (b *trafficBuffer) seal(now time.Time) {
@@ -154,11 +157,14 @@ func (b *trafficBuffer) seal(now time.Time) {
 		if all[i].Uid != all[j].Uid {
 			return all[i].Uid < all[j].Uid
 		}
+		if all[i].ChainGroup != all[j].ChainGroup {
+			return all[i].ChainGroup < all[j].ChainGroup
+		}
 		return all[i].ChainCode < all[j].ChainCode
 	})
 	out := all[:min(len(all), maxTrafficEntriesPerReport)]
 	for _, e := range out {
-		delete(b.pending, trafficKey{node: e.NodeId, uid: e.Uid, chain: int(e.ChainCode)})
+		delete(b.pending, trafficKey{node: e.NodeId, uid: e.Uid, group: e.ChainGroup, chain: e.ChainCode})
 	}
 	b.inflight = &sealedReport{id: uuid.NewString(), entries: out, sealedAt: now}
 }

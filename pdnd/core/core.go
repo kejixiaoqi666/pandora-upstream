@@ -18,6 +18,9 @@ type User struct {
 	DeviceLimit int
 	// ChainCode 非 0 表示这是入口链式成员的别名凭据（UUID 是派生出的成员凭据，ID 仍是本人）；认到它的连接带着这个编号选落地出站。
 	ChainCode int
+	// ChainGroup 是别名所属的链式组 ID（面板配置文档 chain.group_id），与 ChainCode 一起是成员的稳定身份：
+	// 编号只在组内单调、删组重建后会从 1 重来，面板按 (组, 编号) 查成员倍率。普通账号为空
+	ChainGroup string
 }
 
 // UserTraffic 是一个用户在一个统计周期内的用量。
@@ -27,8 +30,10 @@ type UserTraffic struct {
 	// ChainCode 是走入口链式成员别名凭据的那部分流量的成员编号（User.ChainCode），普通账号为 0。
 	// 同一用户按编号分开记、分开报，面板按成员倍率计费
 	ChainCode int
-	Upload    int64
-	Download  int64
+	// ChainGroup 是这部分流量的成员所属的链式组（User.ChainGroup），普通账号为空
+	ChainGroup string
+	Upload     int64
+	Download   int64
 }
 
 // InboundConfig 描述一个待启动的入站。

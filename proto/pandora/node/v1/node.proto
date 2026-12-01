@@ -263,8 +263,11 @@ message TrafficEntry {
   uint64 upload = 3;
   uint64 download = 4;
   // 入口链式成员编号：这部分流量走的是成员别名凭据（与 chain 段里 members[].code 相同），普通账号为 0。
-  // 同一 (node_id, uid) 按编号分开报，面板按入口倍率 × 成员倍率计费；旧版节点不带，按 0（只乘入口倍率）。
+  // 同一 (node_id, uid) 按成员分开报，面板按入口倍率 × 成员倍率计费；旧版节点不带，按 0（只乘入口倍率）。
   uint32 chain_code = 5;
+  // 成员所属的链式组 ID（chain 段的 group_id），只在 chain_code 非 0 时带。编号只在组内单调，删组重建后会从 1 重来，
+  // 所以成员的稳定身份是 (chain_group, chain_code)；面板按它查成员倍率，查不到（组已删、迟到的上报）按 1。
+  string chain_group = 6;
 }
 
 // OnlineIPs 是各节点当前在线的来源地址（设备键：IPv4 按地址，IPv6 按 /64）。

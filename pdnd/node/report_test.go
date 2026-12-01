@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -44,21 +45,33 @@ func TestTrafficMergedPerNodeAndUser(t *testing.T) {
 	assertStrings(t, "条目", entriesOf(reports[0]), "n1/1:10/20", "n1/2:4/5", "n2/1:5/6")
 }
 
-// 入口链式：同一 (节点, uid) 按成员编号分开报（面板按成员倍率计费），各自合并，编号写进 chain_code，按编号排序。
-func TestTrafficSplitByChainCode(t *testing.T) {
+// chainEntriesOf 把一份流量报告摊成 "<节点>/<uid>#<组>:<编号>:<上>/<下>"。
+func chainEntriesOf(r *nodev1.TrafficReport) []string {
+	var out []string
+	for _, e := range r.GetEntries() {
+		out = append(out, fmt.Sprintf("%s/%d#%s:%d:%d/%d", e.GetNodeId(), e.GetUid(), e.GetChainGroup(), e.GetChainCode(), e.GetUpload(), e.GetDownload()))
+	}
+	return out
+}
+
+// 入口链式：同一 (节点, uid) 按成员（组、编号）分开报（面板按成员倍率计费），各自合并；组写进 chain_group、编号写进 chain_code，
+// 同编号不同组（删组重建）不合；越界的编号按 0 报、不带组，封报后照样从 pending 删掉（不会每份重报一次）。
+func TestTrafficSplitByChainMember(t *testing.T) {
 	ts, k := twoNodes(t)
-	k.feed("n1", core.UserTraffic{ID: 1, ChainCode: 2, Upload: 7}, trafficOf(1, 10, 20),
-		core.UserTraffic{ID: 1, ChainCode: 2, Download: 3}, core.UserTraffic{ID: 1, ChainCode: 1, Upload: 1})
+	k.feed("n1", core.UserTraffic{ID: 1, ChainGroup: "g1", ChainCode: 2, Upload: 7}, trafficOf(1, 10, 20),
+		core.UserTraffic{ID: 1, ChainGroup: "g1", ChainCode: 2, Download: 3}, core.UserTraffic{ID: 1, ChainGroup: "g1", ChainCode: 1, Upload: 1},
+		core.UserTraffic{ID: 1, ChainGroup: "g0", ChainCode: 2, Upload: 4},
+		core.UserTraffic{ID: 1, ChainGroup: "g1", ChainCode: math.MaxUint32 + 2, Upload: 5})
 	ts.report()
 	reports := ts.link.trafficReports()
 	if len(reports) != 1 {
 		t.Fatalf("报告 = %v", reports)
 	}
-	var got []string
-	for _, e := range reports[0].GetEntries() {
-		got = append(got, fmt.Sprintf("%s/%d#%d:%d/%d", e.GetNodeId(), e.GetUid(), e.GetChainCode(), e.GetUpload(), e.GetDownload()))
+	assertStrings(t, "条目", chainEntriesOf(reports[0]), "n1/1#:0:15/20", "n1/1#g0:2:4/0", "n1/1#g1:1:1/0", "n1/1#g1:2:7/3")
+	ts.handleEvent(panel.Event{Kind: panel.EventTrafficAck, ReportID: reports[0].GetReportId()})
+	if n := len(ts.link.trafficReports()); n != 1 || !ts.traffic.empty() {
+		t.Fatalf("确认后不该再有残留：共发 %d 份，缓冲 %+v", n, ts.traffic.pending)
 	}
-	assertStrings(t, "条目", got, "n1/1#0:10/20", "n1/1#1:1/0", "n1/1#2:7/3")
 }
 
 // 没收到 TrafficAck 前每个节拍原样重发（同 report_id、同内容），新流量累进 pending；

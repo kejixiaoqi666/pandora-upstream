@@ -387,7 +387,7 @@ func (h *Inbound) handle(ctx context.Context, proxyConn net.Conn) {
 	}
 	// mieru 的 UDP 走 packet-over-stream，与 TCP 共用这条 proxyConn，
 	// 因此只要在这一层计数，两种流量就都算进去了
-	counted := counter.NewConn(proxyConn, h.stats.Get(u.ID, u.ChainCode))
+	counted := counter.NewConn(proxyConn, h.stats.Get(u))
 	// 限速套在计数之外：同一用户的所有连接、上下行共用一个令牌桶。
 	// UDP 走 packet-over-stream，与 TCP 共用这条连接，一并限住。
 	limited := core.NewSpeedLimitedConn(counted, h.limiters.For(u))

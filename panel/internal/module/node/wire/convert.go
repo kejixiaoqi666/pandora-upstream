@@ -146,9 +146,12 @@ func TrafficFromProto(r *nodev1.TrafficReport) (service.TrafficReport, bool) {
 		if !ok {
 			id = uuid.Nil
 		}
-		out.Entries = append(out.Entries, service.TrafficEntry{
-			NodeID: id, UID: e.GetUid(), ChainCode: int(e.GetChainCode()), Upload: e.GetUpload(), Download: e.GetDownload(),
-		})
+		te := service.TrafficEntry{NodeID: id, UID: e.GetUid(), ChainCode: int(e.GetChainCode()), Upload: e.GetUpload(), Download: e.GetDownload()}
+		if te.ChainCode != 0 {
+			// 组解析不了按零值：查不到成员，按入口倍率计（宁少扣不多扣）
+			te.ChainGroup, _ = parseID(e.GetChainGroup())
+		}
+		out.Entries = append(out.Entries, te)
 	}
 	return out, true
 }

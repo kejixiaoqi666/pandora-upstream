@@ -30,13 +30,24 @@ type TrafficReport struct {
 }
 
 // TrafficEntry 是一个节点上一个用户的增量字节数（实际字节，未乘倍率）。
-// ChainCode 是入口链式的成员编号：非 0 时按 节点倍率 × 该成员倍率 计费（见 RecordTraffic 的 factors）。
+// ChainCode 是入口链式的成员编号、ChainGroup 是它所属的组：编号非 0 时按 节点倍率 × 该成员倍率 计费（见 RecordTraffic 的 factors）。
+// 编号只在组内单调、删组重建会重用，成员的稳定身份是 (组, 编号)；编号为 0 时组不算数（规整成零值）。
 type TrafficEntry struct {
 	NodeID           uuid.UUID
 	UID              int64
+	ChainGroup       uuid.UUID
 	ChainCode        int
 	Upload, Download uint64
 }
+
+// ChainMember 是入口链式成员的稳定身份：组 ID 加组内编号。
+type ChainMember struct {
+	Group uuid.UUID
+	Code  int
+}
+
+// ChainFactors 是入口链式的成员倍率：入口节点 → 成员 → 倍率。成员要挂在上报的那个入口节点名下才认。
+type ChainFactors map[uuid.UUID]map[ChainMember]decimal.Decimal
 
 // Membership 回答「这台服务器最近真正收到的名单里，节点 nodeID 有没有 uid」，由 node 的会话层实现。
 // 流量只扣名单内的 uid、在线来源只收名单内的 uid；名单外的条目照样留档，不扣费。
@@ -78,15 +89,15 @@ func (p PreparedTraffic) NodeIDs() []uuid.UUID {
 	return ids
 }
 
-// ChainEntryNodeIDs 是这份上报里有成员编号非 0 条目的节点（入口链式的入口，去重），供调用方只在需要时读成员倍率；
+// ChainGroups 是这份上报里成员编号非 0 的条目带的链式组（去重，不含零值），供调用方只在需要时读成员倍率；
 // 没有这类条目（绝大多数上报）返回 nil。
-func (p PreparedTraffic) ChainEntryNodeIDs() []uuid.UUID {
+func (p PreparedTraffic) ChainGroups() []uuid.UUID {
 	var ids []uuid.UUID
 	seen := map[uuid.UUID]bool{}
 	for _, e := range p.entries {
-		if e.ChainCode != 0 && !seen[e.NodeID] {
-			seen[e.NodeID] = true
-			ids = append(ids, e.NodeID)
+		if e.ChainCode != 0 && e.ChainGroup != uuid.Nil && !seen[e.ChainGroup] {
+			seen[e.ChainGroup] = true
+			ids = append(ids, e.ChainGroup)
 		}
 	}
 	return ids
@@ -119,14 +130,14 @@ type TrafficResult struct {
 }
 
 // RecordTraffic 在调用方事务里入账一份上报：rates 是这台服务器上各节点此刻的计费倍率（不在里面的节点算不合规），
-// factors 是入口链式的成员倍率（入口节点 → 成员编号 → 倍率，可为 nil），编号非 0 的条目按 节点倍率 × 成员倍率 计费，
+// factors 是入口链式的成员倍率（入口节点 → (组, 编号) → 倍率，可为 nil），编号非 0 的条目按 节点倍率 × 成员倍率 计费，
 // now 是入账时刻（留档的 received_at，小时汇总按它的整点）。
 //
 // 顺序：留档（UNIQUE(server_id, report_id) 下 ON CONFLICT DO NOTHING）→ 扣量（subscription：配额行 → 流量包 → 按日用量）→
 // 两张小时汇总（一条语句）。同一 (服务器, report_id) 重复到达且摘要相同回 Replay；摘要不同回 ErrTrafficReportConflict。
-// 倍率 decimal 向零截断（每个节点上每个用户的每个成员编号一次）。名单外（m）与不合规的条目照样留档、计入留档的计数，不扣费。
+// 倍率 decimal 向零截断（每个节点上每个用户的每个成员一次）。名单外（m）与不合规的条目照样留档、计入留档的计数，不扣费。
 func (s *Service) RecordTraffic(ctx context.Context, serverID uuid.UUID, p PreparedTraffic, rates map[uuid.UUID]decimal.Decimal,
-	factors map[uuid.UUID]map[int]decimal.Decimal, m Membership, now time.Time) (TrafficResult, error) {
+	factors ChainFactors, m Membership, now time.Time) (TrafficResult, error) {
 	t := tallyTraffic(p.entries, rates, factors, m)
 
 	inserted, err := s.repo.InsertTrafficReport(ctx, repo.TrafficReportRow{

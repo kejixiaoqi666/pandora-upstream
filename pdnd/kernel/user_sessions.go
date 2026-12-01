@@ -35,11 +35,12 @@ import (
 // 之后客户端重连即可——宁可多断，不能漏断。
 type sessionKey = int64
 
-// trafficKey 是流量计数的键：用户 ID 加入口链式成员编号（普通账号为 0）。连接登记与撤销仍只按用户 ID（sessionKey），
-// 流量按编号分开记，面板按成员倍率计费。
+// trafficKey 是流量计数的键：用户 ID 加入口链式成员（组 ID、编号；普通账号为空与 0）。连接登记与撤销仍只按用户 ID（sessionKey），
+// 流量按成员分开记，面板按成员倍率计费。编号只在组内单调，删组重建后会重用，所以要带组 ID。
 type trafficKey struct {
-	id        int64
-	chainCode int
+	id         int64
+	chainGroup string
+	chainCode  int
 }
 
 type userSessions struct {
@@ -115,7 +116,7 @@ func (s *userSessions) counterLocked(user core.User) *userCounter {
 	if s.traffic == nil {
 		s.traffic = make(map[trafficKey]*userCounter)
 	}
-	k := trafficKey{id: user.ID, chainCode: user.ChainCode}
+	k := trafficKey{id: user.ID, chainGroup: user.ChainGroup, chainCode: user.ChainCode}
 	c := s.traffic[k]
 	if c == nil {
 		c = &userCounter{}
@@ -197,7 +198,7 @@ func (s *userSessions) snapshot() []core.UserTraffic {
 	for k, c := range s.traffic {
 		up, down := c.up.Swap(0), c.down.Swap(0)
 		if up != 0 || down != 0 {
-			out = append(out, core.UserTraffic{ID: k.id, ChainCode: k.chainCode, Upload: up, Download: down})
+			out = append(out, core.UserTraffic{ID: k.id, ChainCode: k.chainCode, ChainGroup: k.chainGroup, Upload: up, Download: down})
 		}
 		if c.refs == 0 {
 			// 没有连接在用了：这一刻之后不会再有人往里加（add 在锁内取计数器）。

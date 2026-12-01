@@ -1801,8 +1801,11 @@ type TrafficEntry struct {
 	Upload   uint64 `protobuf:"varint,3,opt,name=upload,proto3" json:"upload,omitempty"`
 	Download uint64 `protobuf:"varint,4,opt,name=download,proto3" json:"download,omitempty"`
 	// 入口链式成员编号：这部分流量走的是成员别名凭据（与 chain 段里 members[].code 相同），普通账号为 0。
-	// 同一 (node_id, uid) 按编号分开报，面板按入口倍率 × 成员倍率计费；旧版节点不带，按 0（只乘入口倍率）。
-	ChainCode     uint32 `protobuf:"varint,5,opt,name=chain_code,json=chainCode,proto3" json:"chain_code,omitempty"`
+	// 同一 (node_id, uid) 按成员分开报，面板按入口倍率 × 成员倍率计费；旧版节点不带，按 0（只乘入口倍率）。
+	ChainCode uint32 `protobuf:"varint,5,opt,name=chain_code,json=chainCode,proto3" json:"chain_code,omitempty"`
+	// 成员所属的链式组 ID（chain 段的 group_id），只在 chain_code 非 0 时带。编号只在组内单调，删组重建后会从 1 重来，
+	// 所以成员的稳定身份是 (chain_group, chain_code)；面板按它查成员倍率，查不到（组已删、迟到的上报）按 1。
+	ChainGroup    string `protobuf:"bytes,6,opt,name=chain_group,json=chainGroup,proto3" json:"chain_group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1870,6 +1873,13 @@ func (x *TrafficEntry) GetChainCode() uint32 {
 		return x.ChainCode
 	}
 	return 0
+}
+
+func (x *TrafficEntry) GetChainGroup() string {
+	if x != nil {
+		return x.ChainGroup
+	}
+	return ""
 }
 
 // OnlineIPs 是各节点当前在线的来源地址（设备键：IPv4 按地址，IPv6 按 /64）。
@@ -4831,14 +4841,16 @@ const file_pandora_node_v1_node_proto_rawDesc = "" +
 	"\x11next_attempt_unix\x18\x05 \x01(\x03R\x0fnextAttemptUnix\"e\n" +
 	"\rTrafficReport\x12\x1b\n" +
 	"\treport_id\x18\x01 \x01(\tR\breportId\x127\n" +
-	"\aentries\x18\x02 \x03(\v2\x1d.pandora.node.v1.TrafficEntryR\aentries\"\x8c\x01\n" +
+	"\aentries\x18\x02 \x03(\v2\x1d.pandora.node.v1.TrafficEntryR\aentries\"\xad\x01\n" +
 	"\fTrafficEntry\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x10\n" +
 	"\x03uid\x18\x02 \x01(\x03R\x03uid\x12\x16\n" +
 	"\x06upload\x18\x03 \x01(\x04R\x06upload\x12\x1a\n" +
 	"\bdownload\x18\x04 \x01(\x04R\bdownload\x12\x1d\n" +
 	"\n" +
-	"chain_code\x18\x05 \x01(\rR\tchainCode\"C\n" +
+	"chain_code\x18\x05 \x01(\rR\tchainCode\x12\x1f\n" +
+	"\vchain_group\x18\x06 \x01(\tR\n" +
+	"chainGroup\"C\n" +
 	"\tOnlineIPs\x126\n" +
 	"\aentries\x18\x01 \x03(\v2\x1c.pandora.node.v1.OnlineEntryR\aentries\"J\n" +
 	"\vOnlineEntry\x12\x17\n" +

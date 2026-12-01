@@ -284,34 +284,26 @@ func (r *Repo) ChainLinkRefs(ctx context.Context, serverID uuid.UUID, nodeIDs []
 	return out, err
 }
 
-// chainFactorRow 是一个入口节点上一个成员编号的倍率。
-type chainFactorRow struct {
+// ChainFactorRow 是一个链式组成员的倍率，连同组的入口节点。
+type ChainFactorRow struct {
 	EntryNodeID uuid.UUID       `gorm:"column:entry_node_id"`
+	GroupID     uuid.UUID       `gorm:"column:group_id"`
 	Code        int             `gorm:"column:code"`
 	Factor      decimal.Decimal `gorm:"column:traffic_rate_factor"`
 }
 
-// ChainMemberFactors 读这些入口节点的链式组成员倍率（入口节点 → 成员编号 → 倍率），流量计费用。
-// 不看组与成员的启停：已经走过的流量按它走的那个成员计；成员删了就查不到，调用方按 1 计。
-func (r *Repo) ChainMemberFactors(ctx context.Context, entryNodeIDs []uuid.UUID) (map[uuid.UUID]map[int]decimal.Decimal, error) {
-	if len(entryNodeIDs) == 0 {
+// ChainMemberFactors 读这些链式组的成员倍率（带组的入口节点，调用方据此只认挂在上报节点名下的组），流量计费用。
+// 按组 ID 查：编号只在组内单调，删组重建后会重用，旧组的迟到上报查不到新组的成员（调用方按 1 计）。
+// 不看组与成员的启停：已经走过的流量按它走的那个成员计；成员删了就查不到，同样按 1。
+func (r *Repo) ChainMemberFactors(ctx context.Context, groupIDs []uuid.UUID) ([]ChainFactorRow, error) {
+	if len(groupIDs) == 0 {
 		return nil, nil
 	}
-	var rows []chainFactorRow
-	err := r.d.Conn(ctx).Raw(`SELECT g.entry_node_id, cm.code, cm.traffic_rate_factor
+	var rows []ChainFactorRow
+	err := r.d.Conn(ctx).Raw(`SELECT g.entry_node_id, g.id AS group_id, cm.code, cm.traffic_rate_factor
 		FROM chain_groups g JOIN chain_members cm ON cm.group_id = g.id
-		WHERE g.entry_node_id IN ?`, entryNodeIDs).Scan(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[uuid.UUID]map[int]decimal.Decimal, len(entryNodeIDs))
-	for _, row := range rows {
-		if out[row.EntryNodeID] == nil {
-			out[row.EntryNodeID] = map[int]decimal.Decimal{}
-		}
-		out[row.EntryNodeID][row.Code] = row.Factor
-	}
-	return out, nil
+		WHERE g.id IN ?`, groupIDs).Scan(&rows).Error
+	return rows, err
 }
 
 // ChainLinkedMembersByLanding 列出以这个节点为落地、且已开通链路的成员。
