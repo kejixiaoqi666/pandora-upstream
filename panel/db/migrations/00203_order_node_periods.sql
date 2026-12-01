@@ -19,8 +19,9 @@
 --   审计里的到期只到秒，按天向上取整的剩余天数在跨秒那一刻会差一天，所以要恢复秒以下（C2f 审查应改 1）：Go 的 AddDate 推一期
 --   保留起点的秒以下，所以一条「链」（链头是新买或后台改到期，后面接着的续费）上各个到期的秒以下都与链头相同。链头是新买的，
 --   取订单履约时刻的秒以下；链一直接到授权现在的到期（截到秒对得上）的，取授权到期的秒以下；两样都取不到的（链头是后台改的到期、
---   之后又改过），补上界 999999 微秒，宁可晚、偏向用户：时刻上晚不到 1 秒，但剩余天数向上取整，删除时刻正好落在这不到 1 秒里时
---   单段会多退整整一天，仍以这一单的实付封顶。后台改到期（node.grant_update）哪怕只改了备注也开一条新链，链头就不是新买的了，
+--   之后又改过），补上界 999999 微秒，宁可晚、偏向用户：时刻上晚不到 1 秒，但剩余天数按天向上取整，删除时刻离段末正好是整数天、
+--   落在真实终点与补上的终点之间那不到 1 秒的边界附近时（离段末 1 天、2 天……都可能，不只最后一天），剩余天数会多算 1 天，
+--   单段多退一天的钱，仍以这一单的实付封顶（C2f 第三轮审查建议 5）。后台改到期（node.grant_update）哪怕只改了备注也开一条新链，链头就不是新买的了，
 --   后面续费的秒以下改从授权到期取或补上界（已知行为，规则见 module-order.md）。
 -- 恢复不了的单（审计缺失、对不上、更早的周期快照）没有行：只有这几张单按原来的重排估，逐单不超过它自己的实付；记了段的单照段算（规则见 module-order.md）。
 --
@@ -77,6 +78,8 @@ WITH ev AS (
          COALESCE(o.fulfilled_at - date_trunc('second', o.fulfilled_at),
                   g.expires_at - date_trunc('second', g.expires_at)) AS frac
     FROM heads h
+    -- head_action 这个条件去掉也一样（等价变异）：审计里只有新买与续费带 order_no，续费不当链头，别的链头 head_order 为 NULL、
+    -- 本来就连不上订单；留着只是把「只有新买的链头取履约时刻」写明（C2f 第三轮审查建议 7）
     LEFT JOIN orders o ON h.head_action = 'node.grant_purchase' AND o.order_no = h.head_order
     LEFT JOIN seq l ON l.grant_id = h.grant_id AND l.chain = h.chain AND l.from_last = 1
     LEFT JOIN node_grants g ON g.id = l.grant_id AND date_trunc('second', g.expires_at) = l.exp_sec

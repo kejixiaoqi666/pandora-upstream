@@ -637,3 +637,43 @@ func TestNodePeriodsBackfillSubsecondPG(t *testing.T) {
 		mustEq(t, name+"：回填的段与履约记的段退款相同", got, want[name])
 	}
 }
+
+// 链尾对不上授权现在的到期时补上界（C2f 第三轮审查应改 4，守 00199 的 date_trunc('second', g.expires_at) = l.exp_sec）：
+// 后台送 → 付费续月（链头是送的，续费的秒以下要从授权到期取）→ 授权到期又被改成秒与秒以下都不同的值、审计没留下（审计缺失）。
+// 这时链尾记的到期与授权现在的到期截到秒对不上，取不到秒以下，续费的段终点 = 审计里的到期 + 999999 微秒；
+// 去掉这个条件会拿新到期的秒以下（这里是 0.25 秒）。
+func TestNodePeriodsBackfillChainTailMismatchPG(t *testing.T) {
+	backfill := backfillSQL(t)
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "链尾对不上")
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	giftEnd := time.Now().AddDate(0, 1, 0)
+	g, err := e.subs.CreateNodeGrant(ctx, subsvc.NodeGrantInput{NodeID: f.node, UserID: u, ExpiresAt: &giftEnd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := e.buyNode(t, ctx, u, f.month, "tail-1").OrderID
+	renewEnd := e.grantEndOf(t, ctx, f.node, u)
+	e.setGrantEnd(t, ctx, f.node, u, renewEnd.Truncate(time.Second).Add(7*24*time.Hour+250*time.Millisecond))
+	e.mustExec(t, ctx, `SET LOCAL session_replication_role = replica`)
+	upd := `FROM audit_events WHERE action = 'node.grant_update' AND COALESCE(data->>'grant_id', data->'after'->>'grant_id') = ?`
+	if n := e.count(t, ctx, `SELECT count(*) `+upd, g.ID.String()); n != 1 {
+		t.Fatalf("夹具应有 1 条改到期的审计，得 %d", n)
+	}
+	e.mustExec(t, ctx, `DELETE `+upd, g.ID.String())
+	e.mustExec(t, ctx, `SET LOCAL session_replication_role = origin`)
+	e.dropPeriods(t, ctx, o)
+
+	e.mustExec(t, ctx, `CREATE TEMP TABLE backfilled_periods (LIKE order_node_periods INCLUDING DEFAULTS) ON COMMIT DROP`)
+	e.mustExec(t, ctx, backfill)
+	var end time.Time
+	if err := e.row(ctx, `SELECT ends_at FROM backfilled_periods WHERE order_id = ?`, o).Scan(&end); err != nil {
+		t.Fatal(err)
+	}
+	if want := renewEnd.Truncate(time.Second).Add(999999 * time.Microsecond); !end.Equal(want) {
+		t.Fatalf("链尾对不上授权到期时应补上界：得 %s，期望 %s", end.Format(time.RFC3339Nano), want.Format(time.RFC3339Nano))
+	}
+}
