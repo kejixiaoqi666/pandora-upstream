@@ -152,9 +152,10 @@ func serverAllHan(tokens []string) bool {
 // 认不出国家返回 ("", "")。步骤与迁移 00187 的回填相同：
 //  1. 空白（Unicode 空白，含不换行空格、全角空格）折成一个空格；第一个词是两位正式代码（UK 记 GB）→ 代码，后面是城市部分；
 //  2. 否则按国家 / 地区名取最长前缀（英文不分大小写、要落在词边界）；
-//  3. 城市部分去掉首尾分隔符；每段都含汉字且不止一段时只留最后一段（「广东省 深圳市」→ 深圳市），
-//     否则在国家是按名字认出来时去掉打头的州 / 省英文名（后面还有字时；「California Los Angeles」→ Los Angeles）；
-//     第一个词就是代码时后面照写的就是城市，不去州名（「US New York City」→ New York City）；
+//  3. 城市部分去掉首尾分隔符。第一个词就是代码时后面照写的整段就是城市，不再动
+//     （「US New York City」→ New York City，「CN 广东省 深圳市」→ 广东省 深圳市）；国家是按名字认出来的：
+//     每段都含汉字且不止一段时只留最后一段（「中国 广东省 深圳市」→ 深圳市），否则去掉打头的州 / 省英文名
+//     （后面还有字时；「California Los Angeles」→ Los Angeles）；
 //  4. 城市就是国家本身（「Hong Kong」「SG Singapore」）时不存；超过 64 字截断。
 func parseServerRegion(raw string) (string, string) {
 	words := strings.Fields(raw)
@@ -187,9 +188,12 @@ func parseServerRegion(raw string) (string, string) {
 		rest = string(rs[best:])
 	}
 	rest = strings.Trim(rest, serverRegionSeps)
-	if tokens := strings.Split(rest, " "); len(tokens) > 1 && serverAllHan(tokens) {
+	switch tokens := strings.Split(rest, " "); {
+	case codeGiven:
+		// 首词是代码：后面照写的整段就是城市，不去州名、不只留最后一段（Down 拼回的「代码 城市」再 Up 不丢字）
+	case len(tokens) > 1 && serverAllHan(tokens):
 		rest = tokens[len(tokens)-1]
-	} else if !codeGiven {
+	default:
 		rs := []rune(rest)
 		best := 0
 		for _, name := range serverSubdivisions[code] {

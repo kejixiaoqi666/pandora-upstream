@@ -10,10 +10,10 @@
 --     1. 空白（与 Go 的 strings.Fields 同一套 Unicode 空白，含不换行空格、全角空格）折成一个空格；
 --        第一个词是两位字母且是正式代码（UK 记 GB）→ 代码，后面的是城市部分；
 --     2. 否则按国家 / 地区名取最长前缀（英文不分大小写；英文名后面必须是词边界，India 不吃 Indiana）；
---     3. 城市部分去掉首尾分隔符；每段都含汉字且不止一段时只留最后一段（「广东省 深圳市」→ 深圳市），
---        否则在国家是按名字认出来时去掉打头的州 / 省英文名（后面还有词时；「California Los Angeles」→ Los Angeles）；
---        第一个词就是代码时后面照写的就是城市，不去州名（「US New York City」→ New York City，
---        Down 拼回的「代码 城市」再 Up 也不丢字）；
+--     3. 城市部分去掉首尾分隔符。第一个词就是代码时后面照写的整段就是城市，不再动（「US New York City」→
+--        New York City，「CN 广东省 深圳市」→ 广东省 深圳市；Down 拼回的「代码 城市」再 Up 也不丢字）；
+--        国家是按名字认出来的：每段都含汉字且不止一段时只留最后一段（「中国 广东省 深圳市」→ 深圳市），
+--        否则去掉打头的州 / 省英文名（后面还有词时；「California Los Angeles」→ Los Angeles）；
 --     4. 城市就是国家本身（「Hong Kong」「SG Singapore」）时不存；超过 64 字截断。
 --   认不出国家的行两列都留空，后台显示「—」，原文仍在 region 列里。
 --
@@ -193,10 +193,12 @@ BEGIN
     -- 3. 城市部分
     rest := btrim(rest, seps);
     tokens := string_to_array(rest, ' ');
-    IF array_length(tokens, 1) > 1
+    IF code_given THEN
+      NULL; -- 首词是代码：后面照写的整段就是城市
+    ELSIF array_length(tokens, 1) > 1
        AND NOT EXISTS (SELECT 1 FROM unnest(tokens) t WHERE t !~ '[\u4e00-\u9fff]') THEN
       rest := tokens[array_length(tokens, 1)];
-    ELSIF NOT code_given THEN
+    ELSE
       best := NULL;
       FOREACH entry IN ARRAY subdivisions LOOP
         CONTINUE WHEN split_part(entry, '=', 1) <> code;

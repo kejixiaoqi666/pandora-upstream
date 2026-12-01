@@ -44,6 +44,7 @@ var serverRegionCases = []struct{ in, code, city string }{
 	{"US New York City", "US", "New York City"}, // 第一个词是代码：后面照写的就是城市，不去州名
 	{"US Washington DC", "US", "Washington DC"},
 	{"US California Los Angeles", "US", "California Los Angeles"},
+	{"CN 广东省 深圳市", "CN", "广东省 深圳市"},         // 首词是代码：汉字多段也整段留下
 	{"Germany Berlin Mitte", "DE", "Mitte"}, // 按国家名认出来的仍去州名
 	{"NY", "", ""},                          // 两位字母但不是正式代码
 	{"火星 基地", "", ""},
