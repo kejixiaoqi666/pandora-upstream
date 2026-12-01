@@ -132,6 +132,8 @@ func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
 		total += deleted
 		fields = append(fields, zap.Int64(table, deleted))
 		if err != nil {
+			// 取消或到期就停在这里。不停也不会再动库（PurgeInBatches 每批开头先看 ctx），只是给后面每张表各添一条「已取消」，
+			// 所以「取消后停」的用例删掉这段也照样绿；留着让返回的错误只说一次取消。
 			if ctx.Err() != nil {
 				return errors.Join(append(errs, err)...)
 			}
