@@ -15,7 +15,9 @@ func TestGatewayMessage(t *testing.T) {
 		`[{"code":"x","message":"from array"}]`:                 "from array",
 		`{"code":1}`:                                            "",
 		"<html><body>502</body></html>":                         "",
-		"plain\ttext\nreply":                                    "plain text reply",
+		"plain\ttext\nreply from 192.0.2.10":                    "", // 不是 JSON 不回显
+		`"just a json string"`:                                  "",
+		`{"message":"tab\u0009here"}`:                           "tab here",
 		`{"message":"` + long + `"}`:                            strings.Repeat("长", 200) + "…",
 	}
 	for in, want := range cases {

@@ -26,7 +26,8 @@ func (e *HTTPError) Error() string { return e.Text }
 const gatewayMessageMax = 200
 
 // GatewayMessage 从渠道响应体里取一句原话：JSON 时依次找 message、msg、error（字符串或带 message 的对象）、
-// detail、title、errors[0].message；不是 JSON 时取纯文本（像 HTML 的不要）。去掉控制字符，超长截断；取不到返回空串。
+// detail、title、errors[0].message。不是 JSON 时返回空串：纯文本与 HTML 可能是错误页、代理页，原样回显会把对端
+// 页面里的地址、版本等带进后台，只取 JSON 里明确是说明的字段。去掉控制字符，超长截断；取不到返回空串。
 func GatewayMessage(body []byte) string {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(body, &obj) == nil {
@@ -36,11 +37,7 @@ func GatewayMessage(body []byte) string {
 	if json.Unmarshal(body, &arr) == nil && len(arr) > 0 {
 		return cleanMessage(messageFrom(arr[0]))
 	}
-	text := strings.TrimSpace(string(body))
-	if strings.HasPrefix(text, "<") {
-		return ""
-	}
-	return cleanMessage(text)
+	return ""
 }
 
 func messageFrom(obj map[string]json.RawMessage) string {
