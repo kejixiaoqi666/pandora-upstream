@@ -2,6 +2,7 @@ package node
 
 import (
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -24,6 +25,8 @@ import (
 //     内存都只随用户数增长、不随断线时长增长。inflight 确认之后，pending 立刻封成下一份发出。
 //   - 上限 maxBufferedTrafficUsers 条（inflight + pending）。超限时先丢最旧的 inflight；
 //     没有 inflight 时丢新出现的 key。丢弃都计数、记 Error。
+//   - inflight 封好超过 maxInflightAge（48 小时）还没确认也丢掉、计数、记 Error：面板的去重记录
+//     最少留 3 天，再晚重发可能被当成新的一份重复扣量（宁少扣不多扣）。
 //
 // 缓冲只在内存里：进程崩溃最多丢一个节拍的流量（是否落盘以后再评估）。
 
@@ -32,6 +35,12 @@ const maxBufferedTrafficUsers = 1 << 17
 
 // maxTrafficEntriesPerReport 是一份流量报告的条目上限（每条约 60 字节，5000 条远低于 gRPC 缺省 4MB 接收上限）。
 const maxTrafficEntriesPerReport = 5000
+
+// maxInflightAge 是一份流量报告封好之后最多重发多久。面板按 report_id 去重，去重行（node_traffic_reports）
+// 按后台「数据保留」清理，库函数 purge_node_traffic_reports 最少留 3 天；超过这个时长还没确认就丢掉、
+// 记 Error，不再重发：去重行可能已清，再发就是同一份流量扣第二次（宁少扣不多扣，用户 2026-12-01 定）。
+// 要低于面板的 3 天下限并留出余量，改它要对照面板的下限。
+const maxInflightAge = 48 * time.Hour
 
 // maxOnlineEntriesPerMessage 是一条 OnlineIPs 消息里的条目上限，超了分多条发。
 const maxOnlineEntriesPerMessage = 5000
@@ -42,8 +51,9 @@ type trafficKey struct {
 }
 
 type sealedReport struct {
-	id      string
-	entries []*nodev1.TrafficEntry
+	id       string
+	entries  []*nodev1.TrafficEntry
+	sealedAt time.Time
 }
 
 type trafficBuffer struct {
@@ -118,7 +128,7 @@ func (b *trafficBuffer) dropInflight() int64 {
 // 条目按 (节点, uid) 排序，同一份重发时内容逐字节一致。一份至多 maxTrafficEntriesPerReport 条，
 // 剩下的留在 pending，等这一份的 ack 之后再封下一份（一份太大会超过 gRPC 的接收上限被拒，
 // 原样重发就会死循环）。
-func (b *trafficBuffer) seal() {
+func (b *trafficBuffer) seal(now time.Time) {
 	if b.inflight != nil || len(b.pending) == 0 {
 		return
 	}
@@ -136,7 +146,7 @@ func (b *trafficBuffer) seal() {
 	for _, e := range out {
 		delete(b.pending, trafficKey{node: e.NodeId, uid: e.Uid})
 	}
-	b.inflight = &sealedReport{id: uuid.NewString(), entries: out}
+	b.inflight = &sealedReport{id: uuid.NewString(), entries: out, sealedAt: now}
 }
 
 // bytes 是缓冲里 inflight 与 pending 的字节合计（日志用）。
@@ -191,11 +201,20 @@ func (s *Server) bufferTraffic(nodeID string, traffic []core.UserTraffic) {
 
 // flushTraffic 把待报缓冲交给面板：有 inflight 就原样重发，没有就封一份新的发出。
 // 没连着或发送队列满就留在缓冲里，等下一个节拍或下一条流的 Welcome。
+// inflight 封好超过 maxInflightAge 还没确认就丢掉、记 Error，不再重发（见 maxInflightAge）。
 func (s *Server) flushTraffic() {
 	if !s.connected || s.link == nil {
 		return
 	}
-	s.traffic.seal()
+	now := s.clock()
+	if in := s.traffic.inflight; in != nil && now.Sub(in.sealedAt) >= maxInflightAge {
+		id, entries := in.id, len(in.entries)
+		bytes := s.traffic.dropInflight()
+		s.log.Error("流量报告封好超过时限仍未确认，已丢弃不再重发（面板的去重记录可能已清，重发会重复扣量）",
+			"report_id", id, "条目", entries, "字节", bytes, "时限", maxInflightAge,
+			"累计丢弃份数", s.traffic.droppedReports, "累计丢弃字节", s.traffic.droppedBytes)
+	}
+	s.traffic.seal(now)
 	sealed := s.traffic.inflight
 	if sealed == nil {
 		return

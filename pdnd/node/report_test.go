@@ -98,6 +98,41 @@ func TestTrafficBufferedWhileDisconnectedAndResentOnWelcome(t *testing.T) {
 	assertStrings(t, "断线期间累加", entriesOf(reports[len(reports)-1]), "n1/1:4/6")
 }
 
+// 封好超过 maxInflightAge 还没确认的一份不再重发：面板的去重行最少留 3 天，再晚重发可能去重行已清、
+// 同一份被扣第二次（宁少扣不多扣）。差一点到期的照样原样重发；丢掉之后断线期间的新流量另封一份发出。
+func TestTrafficInflightDroppedAfterMaxAge(t *testing.T) {
+	ts, k := twoNodes(t)
+	k.feed("n1", trafficOf(1, 10, 20))
+	ts.report()
+	first := ts.link.trafficReports()[0]
+
+	ts.disconnect()
+	ts.clock.advance(maxInflightAge - time.Second)
+	ts.welcome()
+	if reports := ts.link.trafficReports(); len(reports) != 2 || reports[1].GetReportId() != first.GetReportId() {
+		t.Fatalf("没到期应原样重发：%v", reports)
+	}
+
+	ts.disconnect()
+	k.feed("n1", trafficOf(2, 1, 2))
+	ts.report()
+	ts.clock.advance(time.Second)
+	ts.welcome()
+	reports := ts.link.trafficReports()
+	for _, r := range reports[2:] {
+		if r.GetReportId() == first.GetReportId() {
+			t.Fatalf("超过 %v 还在重发同一份 report_id：%v", maxInflightAge, reports)
+		}
+	}
+	if len(reports) != 3 {
+		t.Fatalf("丢掉旧的一份后应另封一份新流量发出：%v", reports)
+	}
+	assertStrings(t, "新封的一份", entriesOf(reports[2]), "n1/2:1/2")
+	if ts.traffic.droppedReports != 1 || ts.traffic.droppedBytes != 30 {
+		t.Fatalf("丢弃计数不对：份数 %d 字节 %d", ts.traffic.droppedReports, ts.traffic.droppedBytes)
+	}
+}
+
 // 发送队列满时同样留在缓冲里，下个节拍再发同一份。
 func TestTrafficKeptWhenSendFails(t *testing.T) {
 	ts, k := twoNodes(t)
@@ -131,7 +166,7 @@ func TestTrafficBufferCap(t *testing.T) {
 	if b.droppedBytes != 7 || b.droppedReports != 0 || b.size() != maxBufferedTrafficUsers {
 		t.Fatalf("计数不对：%+v size=%d", b.droppedBytes, b.size())
 	}
-	b.seal()
+	b.seal(time.Unix(1_800_000_000, 0))
 	if dropped := b.add("n2", []core.UserTraffic{trafficOf(1, 2, 3)}); dropped != maxTrafficEntriesPerReport+1 {
 		t.Fatalf("应丢掉整份 inflight（uid 1 两字节、其余各一字节），丢了 %d 字节", dropped)
 	}

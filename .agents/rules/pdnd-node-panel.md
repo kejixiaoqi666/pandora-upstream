@@ -76,7 +76,7 @@ globs:
   （名单来源依次是内核里现有的 `n.known`、`n.staged`、冷启动时的落盘缓存，都没有就带空名单）；入站起来了、名单没装上（`UsersPreloadFailed`）
   按内核用户表已空处理。只有回滚装回旧配置时走 `ApplyInbound`，随后 `AddUsers` 补回旧名单。
 - 流量不丢：按 (节点, uid) 合并；inflight 收到 TrafficAck 才丢，每个上报节拍与每次 Welcome 原样重发（同一 report_id）；
-  缓冲上限 2^17 条，超限先丢最旧的 inflight 并计数。退出时先关内核让在途连接入账，再报最后一轮并等 ack。
+  缓冲上限 2^17 条，超限先丢最旧的 inflight 并计数；inflight 封好超过 `maxInflightAge`（48 小时）还没确认也丢掉、计数、记 Error，不再重发（面板的去重行 `node_traffic_reports` 最少留 3 天，再晚重发会重复扣量；宁少扣不多扣，用户 2026-12-01 定；改时限要低于面板 `purge_node_traffic_reports` 的下限，守卫 `TestTrafficInflightDroppedAfterMaxAge`）。退出时先关内核让在途连接入账，再报最后一轮并等 ack。
 - 落盘缓存（`<cache_dir>/nodes/`）：`server.json` 记身份与节点顺序，每节点 `config.json`（原字节 base64 + 摘要）与 `users.json`，
   0600 / 0700。读回时核对摘要，换了身份的缓存整个丢弃。冷启动先装缓存再连面板，心跳报 `serving_cached_config` 直到 Welcome。
 

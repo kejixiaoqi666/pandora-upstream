@@ -5,7 +5,7 @@ import type { Retention, RetentionItem, TableSizes } from './schemas'
  * 后端多出一项时页面照样显示（名字退回字段名），system.test 核对这里的键与假后端的项一致。
  */
 export const RETENTION_LABELS: Record<string, { label: string; hint: string }> = {
-  traffic_reports_days: { label: '流量上报留档', hint: '每台服务器每分钟一行，3 天后原文已清空，只用来防重复入账和看上报质量；有问题的上报另留满 31 天' },
+  traffic_reports_days: { label: '流量上报留档', hint: '每台服务器每分钟一行，3 天后原文已清空，只用来防重复入账和看上报质量；有问题的上报另留满 31 天。节点断开超过 48 小时，最后一份没确认的上报不再重发，那段流量不计' },
   user_traffic_hourly_days: { label: '订阅在各节点的流量 · 按小时', hint: '更早的并成每天一行；流量排行在这之前只精确到天' },
   user_traffic_daily_days: { label: '订阅在各节点的流量 · 按天', hint: '更早的只剩每个订阅每天的总量和每个节点每小时的总量' },
   traffic_rollup_days: { label: '流量汇总', hint: '节点每小时、每个订阅每天、链式成员每小时的用量' },
