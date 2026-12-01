@@ -554,7 +554,9 @@ func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, tra
 				}
 				pc, err := transport.ListenUDP(loopCtx, meta, M.ParseSocksaddrHostPort(destination.IP.String(), uint16(destination.Port)))
 				if err != nil {
-					return err
+					// 只丢这一包、会话照旧：新目标被拒（连接数上限、拦截）不能连累同一会话里已开着的目标（已开的不踢）。
+					h.log.Debug("mieru UDP 新目标建上游失败，丢这一包", "uid", user.ID, "err", err)
+					continue
 				}
 				routeCtx, routeCancel := context.WithCancel(loopCtx)
 				r = &mieruUDPRoute{conn: pc, cancel: routeCancel}

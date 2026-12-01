@@ -33,22 +33,7 @@ func TestConnQuotaMieruRealClient(t *testing.T) {
 			q := newQuotaCore(t)
 			tag := "cq-mieru-" + network
 			port := q.add(tag, "mieru", map[string]any{"transport": "tcp"}, []core.User{user})
-			client := mieruclient.NewClient()
-			profile := &mierupb.ClientProfile{
-				ProfileName: proto.String("conn-quota"),
-				User:        &mierupb.User{Name: proto.String(user.UUID), Password: proto.String(user.UUID)},
-				Servers: []*mierupb.ServerEndpoint{{
-					IpAddress:    proto.String("127.0.0.1"),
-					PortBindings: []*mierupb.PortBinding{{Port: proto.Int32(int32(port)), Protocol: mierupb.TransportProtocol_TCP.Enum()}}, //nolint:gosec // 本机端口
-				}},
-			}
-			if err := client.Store(&mieruclient.ClientConfig{Profile: profile}); err != nil {
-				t.Fatal(err)
-			}
-			if err := client.Start(); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = client.Stop() })
+			client := startMieruQuotaClient(t, port, user)
 			tcpEcho := startLifecycleEcho(t, false)
 			udpEcho := startUDPWiringEcho(t)
 			open := func(label string) (net.Conn, error) {
@@ -94,6 +79,28 @@ func TestConnQuotaMieruRealClient(t *testing.T) {
 			_ = again.Close()
 		})
 	}
+}
+
+// startMieruQuotaClient 起一个连本机 port 的真 mieru 客户端（TCP 传输），测试结束停掉。
+func startMieruQuotaClient(t *testing.T, port int, user core.User) mieruclient.Client {
+	t.Helper()
+	client := mieruclient.NewClient()
+	profile := &mierupb.ClientProfile{
+		ProfileName: proto.String("conn-quota"),
+		User:        &mierupb.User{Name: proto.String(user.UUID), Password: proto.String(user.UUID)},
+		Servers: []*mierupb.ServerEndpoint{{
+			IpAddress:    proto.String("127.0.0.1"),
+			PortBindings: []*mierupb.PortBinding{{Port: proto.Int32(int32(port)), Protocol: mierupb.TransportProtocol_TCP.Enum()}}, //nolint:gosec // 本机端口
+		}},
+	}
+	if err := client.Store(&mieruclient.ClientConfig{Profile: profile}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Stop() })
+	return client
 }
 
 // 只改连接数上限（2 → 1）：Shadowsocks 不换用户记录，已开的 UDP 会话不取消、照用原来的上游，占着的名额不变。
@@ -226,5 +233,34 @@ func TestConnQuotaAddUsersNewUserLimited(t *testing.T) {
 	if c, err := openVLESS(port, added, echo.addr(), "add-2"); err == nil {
 		_ = c.Close()
 		t.Fatal("AddUsers 新加的用户上限 1，第 2 条应被拒")
+	}
+}
+
+// 被上限拒的连接不计审计命中：名额在分流之前占，拒掉的连接不过规则表（#118 Opus 增量复审应改 S1）。
+// 上限 1、一条带审计的规则：开 1 条、第 2 条被拒，命中只有 1 次。把 countAudit 挪到 acquire 之前，这里是 2 次。
+func TestConnQuotaRejectedNotCountedInAudit(t *testing.T) {
+	echo := startLifecycleEcho(t, false)
+	user := core.User{ID: 7200, UUID: "6a0d7e8c-4b1f-4f7a-9a51-0c1d2e3f7200", ConnLimit: 1}
+	q := newQuotaCore(t)
+	const tag = "cq-audit"
+	port := reserveTCPAndUDPPort(t)
+	routing := &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"network": []any{"tcp"}}, OutboundTag: DirectTag, Audit: 5}}}
+	cfg := &core.InboundConfig{Tag: tag, Protocol: "vless", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"network": "tcp"}}
+	if err := q.c.ApplyInboundWithUsers(cfg, routing, []core.User{user}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := openVLESS(port, user, echo.addr(), "audit-1")
+	if err != nil {
+		t.Fatalf("第 1 条应放行：%v", err)
+	}
+	defer func() { _ = first.Close() }()
+	q.waitOpen(tag, user.ID, 1)
+	if c, err := openVLESS(port, user, echo.addr(), "audit-2"); err == nil {
+		_ = c.Close()
+		t.Fatal("上限 1，第 2 条应被拒")
+	}
+	hits := q.c.TakeAuditHits(tag)
+	if len(hits) != 1 || hits[0].UserID != user.ID || hits[0].AuditID != 5 || hits[0].Hits != 1 {
+		t.Fatalf("审计命中应只有放行的那 1 次：%+v", hits)
 	}
 }
