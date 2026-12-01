@@ -97,3 +97,33 @@ func TestIPRulesResolveDomainOnDemand(t *testing.T) {
 		})
 	}
 }
+
+// ResolvesDomains 决定数据面装不装按需解析：手写的 ip_cidr、引用了带网段条目的规则集都算；只有域名类条件、
+// 规则集里只有域名条目都不算。漏算的话这些规则对域名目标又退回「不比」。
+func TestEngineResolvesDomains(t *testing.T) {
+	sets := map[string]*RuleSet{
+		"geoip-us":   mustRuleSet(t, `{"ip_cidr":["8.8.8.0/24"]}`),
+		"geosite-ad": mustRuleSet(t, `{"domain_suffix":["ads.test"]}`),
+	}
+	for _, tc := range []struct {
+		name    string
+		matcher map[string]any
+		want    bool
+	}{
+		{"ip_cidr", map[string]any{"ip_cidr": "10.0.0.0/8"}, true},
+		{"规则集有网段", map[string]any{"rule_set": "geoip-us"}, true},
+		{"规则集只有域名", map[string]any{"rule_set": "geosite-ad"}, false},
+		{"只有域名后缀", map[string]any{"domain_suffix": "safe.test"}, false},
+		{"端口", map[string]any{"port": 443}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _, err := Compile([]RawRule{{Matcher: tc.matcher, OutboundTag: "block"}}, map[string]bool{"direct": true, "block": true}, "direct", sets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := e.ResolvesDomains(); got != tc.want {
+				t.Fatalf("ResolvesDomains=%v，期望 %v", got, tc.want)
+			}
+		})
+	}
+}

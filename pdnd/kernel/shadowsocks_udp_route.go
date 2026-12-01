@@ -37,7 +37,9 @@ func (h *ssUDPHub) udpRouteMeta(dest vlessDestination, client netip.AddrPort) ro
 //
 // 读循环所有用户共用，不能等 DNS：域名目标比到 IP 类规则时只查缓存（ruleResolver.Peek）。缓存里没有就报
 // pending，这个包丢掉（同「解析期间到的包丢掉」）；Peek 已在后台发起解析（与这个包最后走哪个出站无关），
-// 缓存热了之后到的包照常复查。在 IP 类规则之前就命中的包不解析、不受影响。
+// 缓存热了之后到的包照常复查。Peek 的后台解析有全局在途上限，满了不发起、照样报没命中：这时包也按 pending
+// 丢，不当「解析失败、IP 规则不命中」放行，否则刷满名额就能绕过「IP 段 → 拦截」。在 IP 类规则之前就命中的
+// 包不解析、不受影响。
 func (s *ssUDPSession) routeAllows(dest vlessDestination) (allow, pending bool) {
 	if !s.routeOK {
 		return true, false

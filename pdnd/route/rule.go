@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -88,7 +89,14 @@ type Engine struct {
 	final string
 	// hasAudit 表示有规则带审计编号；没有时 MatchAudit 就是 Match。
 	hasAudit bool
+	// matchesIP：有规则要看目标 IP（ip_cidr，或引用的规则集里有网段条目）。没有时域名目标永远用不到
+	// Meta.ResolveIP，数据面就不必装（ResolvesDomains）。
+	matchesIP bool
 }
+
+// ResolvesDomains 报告这张表在目标只有域名时会不会用到 Meta.ResolveIP（有 IP 类条件）。数据面据此决定
+// 装不装按需解析：不装就不为每次匹配多构造一个闭包。
+func (e *Engine) ResolvesDomains() bool { return e.matchesIP }
 
 // CompileStrict 是运行时用的编译：最终出站、规则指向的出站、rule_set 引用的规则集
 // 任一不存在都整表拒绝，免得一次坏下发悄悄变成直出。sets 是配置文档 rule_sets 里
@@ -127,6 +135,7 @@ func compile(rules []RawRule, outbounds map[string]bool, final string, sets map[
 		}
 		e.rules = append(e.rules, r)
 		e.hasAudit = e.hasAudit || r.Audit > 0
+		e.matchesIP = e.matchesIP || r.cidrs != nil || slices.ContainsFunc(r.ruleSets, func(rs *RuleSet) bool { return rs.cidrs != nil })
 	}
 	return e, warnings, nil
 }

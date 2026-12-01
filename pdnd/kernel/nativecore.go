@@ -116,7 +116,7 @@ func (p *routedDataPlane) SelectRoute(meta route.Meta) (string, bool) {
 	if r == nil {
 		return "", false
 	}
-	return r.Select(withRuleResolve(context.Background(), meta)), true
+	return r.Select(r.withRuleResolve(context.Background(), meta)), true
 }
 
 func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.Conn, error) {
@@ -126,7 +126,7 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	tag, audit := r.engine.MatchAudit(withRuleResolve(ctx, meta))
+	tag, audit := r.engine.MatchAudit(r.withRuleResolve(ctx, meta))
 	p.countAudit(meta.UserID, audit)
 	conn, err := r.dialTag(ctx, tag, meta.UserID, destination)
 	p.recordAccess(meta, destination, err != nil)
@@ -140,7 +140,7 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	tag, audit := r.engine.MatchAudit(withRuleResolve(ctx, meta))
+	tag, audit := r.engine.MatchAudit(r.withRuleResolve(ctx, meta))
 	p.countAudit(meta.UserID, audit)
 	conn, err := r.listenTag(ctx, tag, meta.UserID, destination)
 	p.recordAccess(meta, destination, err != nil)

@@ -246,6 +246,60 @@ func TestSSUDPRuleResolveDoesNotBlockReadLoop(t *testing.T) {
 	}
 }
 
+// 一个 SS 用户发往一串不同的域名（随机子域名）、上游 DNS 卡住：后台解析只起在途上限（outbound 的
+// dnsMaxPeekInflight）那么多，不再每个名字一个；超出的包和在途的包一样还不知道结果，照样按 resolve 丢，不放行
+// （放行的话「IP 段 → 拦截」就能靠刷满名额绕过）。规则：192.0.2.0/24 → 拦截，兜底直连；会话按首包走直连。
+func TestSSUDPRuleResolveBoundedAcrossDomains(t *testing.T) {
+	echo := hy2EchoUDP(t).(*net.UDPAddr)
+	sink, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sink.Close() })
+	var leaked atomic.Int64
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			if _, _, err := sink.ReadFrom(buf); err != nil {
+				return
+			}
+			leaked.Add(1)
+		}
+	}()
+	up := &countingUpstream{gate: make(chan struct{})}
+	t.Cleanup(func() { close(up.gate) })
+	useRuleResolver(t, up)
+	origResolve := ssUDPResolve
+	ssUDPResolve = func(context.Context, net.PacketConn, M.Socksaddr) (net.Addr, error) { return sink.LocalAddr().(*net.UDPAddr), nil }
+	t.Cleanup(func() { ssUDPResolve = origResolve })
+	routing := &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"ip_cidr": "192.0.2.0/24"}, OutboundTag: BlockTag}}, Final: DirectTag}
+	user := core.User{ID: 6618, UUID: "ip-rule-ss-udp-many"}
+	c, _, tag := startUOTRouteCore(t, "shadowsocks", routing, true, user)
+	a := deviceWiringAdapter(t, c, tag).(*shadowsocksAdapter)
+	pc := lifecycleSSUDPClient(t, a, user.UUID)
+	if err := lifecycleSSUDPRoundTrip(pc, echo, "first", 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	const names = 300
+	resolveDrops := a.udpDrops.resolve.Load()
+	for i := range names {
+		_, _ = pc.WriteTo([]byte("x"), M.Socksaddr{Fqdn: fmt.Sprintf("n%d.many.test", i), Port: 53})
+	}
+	if ok, why := waitFor(3*time.Second, func() (bool, string) {
+		got := a.udpDrops.resolve.Load() - resolveDrops
+		return got == names, fmt.Sprintf("resolve 丢包 %d", got)
+	}); !ok {
+		t.Fatalf("%d 个还不知道结果的包应全部按 resolve 丢：%s", names, why)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := up.calls.Load(); n > 256 {
+		t.Fatalf("上游 DNS 被同时问了 %d 次，超过在途上限 256", n)
+	}
+	if n := leaked.Load(); n != 0 {
+		t.Fatalf("%d 个还不知道结果的包被放行了", n)
+	}
+}
+
 // hy2 / TUIC 的 UDP 逐包复查（udpRouteGuard）走 routedDataPlane.SelectRoute：域名目标比到 IP 类规则时阻塞解析
 // （在会话自己的上行 goroutine 里）。规则：192.0.2.0/24 → 拦截，兜底直连；会话按首包走直连。
 func TestUDPRouteGuardResolvesForIPRules(t *testing.T) {
@@ -290,5 +344,76 @@ func TestRuleResolveBoundedByContext(t *testing.T) {
 	}
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("解析卡住时拨号用了 %v", d)
+	}
+}
+
+// selectRoutePlane 建一个只有给定规则的 routedDataPlane（兜底直连），供 SelectRoute 的分配守卫与基准用。
+func selectRoutePlane(tb testing.TB, routes []core.Route) *routedDataPlane {
+	tb.Helper()
+	rt, err := Build(&core.Routing{Routes: routes, Final: DirectTag})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { _ = rt.Close() })
+	return &routedDataPlane{current: rt}
+}
+
+var (
+	domainOnlyRoutes = []core.Route{{Matcher: map[string]any{"domain_suffix": []any{"blocked.test", "ads.test"}}, OutboundTag: BlockTag}}
+	withIPRoutes     = []core.Route{
+		{Matcher: map[string]any{"domain_suffix": []any{"blocked.test", "ads.test"}}, OutboundTag: BlockTag},
+		{Matcher: map[string]any{"ip_cidr": "192.0.2.0/24"}, OutboundTag: BlockTag},
+	}
+	domainMeta = route.Meta{Domain: "www.example.test", Port: 443, Network: "udp", Protocol: "hysteria2"}
+	ipMeta     = route.Meta{IP: netip.MustParseAddr("198.51.100.7"), Port: 443, Network: "udp", Protocol: "hysteria2"}
+)
+
+// 实际注入入口（routedDataPlane.SelectRoute → Runtime.withRuleResolve）在用不到按需解析时不分配：表里没有 IP 类
+// 条件、或目标本身是 IP。改前无条件装一个捕获 ctx 的闭包，每次 1 次分配、24 B（逐包复查时每个换目标的包一次）。
+func TestSelectRouteNoAllocWithoutIPRules(t *testing.T) {
+	if raceEnabled {
+		t.Skip("-race 下分配计数不准")
+	}
+	for _, tc := range []struct {
+		name   string
+		routes []core.Route
+		meta   route.Meta
+	}{
+		{"没有 IP 类条件、域名目标", domainOnlyRoutes, domainMeta},
+		{"有 IP 类条件、IP 目标", withIPRoutes, ipMeta},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plane := selectRoutePlane(t, tc.routes)
+			if n := testing.AllocsPerRun(1000, func() { _, _ = plane.SelectRoute(tc.meta) }); n != 0 {
+				t.Fatalf("每次 SelectRoute 分配 %v 次，期望 0", n)
+			}
+		})
+	}
+}
+
+// BenchmarkSelectRoute 量实际注入入口的开销（含 RLock 与按需解析的注入）；「热缓存」格是有 IP 类条件、域名目标、
+// 解析结果已在缓存里。
+func BenchmarkSelectRoute(b *testing.B) {
+	up := &countingUpstream{table: map[string][]netip.Addr{"www.example.test": {netip.MustParseAddr("198.51.100.9")}}}
+	old := ruleResolver
+	ruleResolver = outbound.NewCachedResolver(up)
+	b.Cleanup(func() { ruleResolver = old })
+	for _, tc := range []struct {
+		name   string
+		routes []core.Route
+		meta   route.Meta
+	}{
+		{"无IP规则-域名", domainOnlyRoutes, domainMeta},
+		{"有IP规则-IP", withIPRoutes, ipMeta},
+		{"有IP规则-域名-热缓存", withIPRoutes, domainMeta},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			plane := selectRoutePlane(b, tc.routes)
+			_, _ = plane.SelectRoute(tc.meta) // 热缓存
+			b.ReportAllocs()
+			for b.Loop() {
+				_, _ = plane.SelectRoute(tc.meta)
+			}
+		})
 	}
 }

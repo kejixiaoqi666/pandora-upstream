@@ -230,13 +230,15 @@ var ruleResolver = outbound.SystemResolver()
 
 // withRuleResolve 给 meta 装上 IP 类规则的按需解析（route.Meta.ResolveIP）：阻塞解析，在会话自己的 goroutine
 // 里用；等多久受 ctx 与解析器自己的上限（outbound 的 dnsLookupTimeout，5 秒）约束，解析失败返回空，这些规则
-// 不命中。调用方已经装了（SS 的 UDP 读循环只查缓存）就不换。
-func withRuleResolve(ctx context.Context, meta route.Meta) route.Meta {
-	if meta.ResolveIP == nil {
-		meta.ResolveIP = func(host string) []netip.Addr {
-			addrs, _ := ruleResolver.LookupNetIP(ctx, "ip", host)
-			return addrs
-		}
+// 不命中。调用方已经装了（SS 的 UDP 读循环只查缓存）就不换。用不到时不装（目标是 IP、没有域名、表里没有
+// IP 类条件）：闭包捕获 ctx 要逃逸到堆上，每次匹配多一次分配（守卫 TestSelectRouteNoAllocWithoutIPRules）。
+func (r *Runtime) withRuleResolve(ctx context.Context, meta route.Meta) route.Meta {
+	if meta.ResolveIP != nil || meta.IP.IsValid() || meta.Domain == "" || !r.engine.ResolvesDomains() {
+		return meta
+	}
+	meta.ResolveIP = func(host string) []netip.Addr {
+		addrs, _ := ruleResolver.LookupNetIP(ctx, "ip", host)
+		return addrs
 	}
 	return meta
 }

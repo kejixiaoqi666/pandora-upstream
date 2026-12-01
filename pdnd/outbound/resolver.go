@@ -25,6 +25,10 @@ const (
 	dnsLookupTimeout = 5 * time.Second
 	// dnsMaxEntries 封住缓存大小：满了先清过期的，再随手淘汰一批。
 	dnsMaxEntries = 8192
+	// dnsMaxPeekInflight 封住 Peek 在后台同时发起的解析数（全进程，所有键合计）。Peek 的调用方不等结果，
+	// 一个包就能触发一次解析：不设上限的话，一个用户发往一串不同域名，上游 DNS 卡住时每个名字都占一个
+	// goroutine 和一个 socket 直到超时。dnsMaxEntries 只封住已经解析完的，dnsLookupTimeout 只封住存活时间。
+	dnsMaxPeekInflight = 256
 )
 
 type dnsEntry struct {
@@ -40,6 +44,8 @@ type dnsCall struct {
 	done  chan struct{}
 	addrs []netip.Addr
 	err   error
+	// peek 为真表示由 Peek 发起，占着 CachedResolver.peeking 的一个名额，解析结束时归还。
+	peek bool
 }
 
 // CachedResolver 给任意 Resolver 加上面说的缓存与合并。零值不可用，用 NewCachedResolver。
@@ -48,9 +54,13 @@ type CachedResolver struct {
 	timeout  time.Duration
 	now      func() time.Time
 
+	// maxPeek 是 Peek 后台解析的在途上限（dnsMaxPeekInflight；测试可调小）。
+	maxPeek int
+
 	mu       sync.Mutex
 	entries  map[string]*dnsEntry
 	inflight map[string]*dnsCall
+	peeking  int // Peek 发起、还没结束的解析数
 }
 
 // NewCachedResolver 包住 upstream（nil 即系统解析器）。
@@ -61,6 +71,7 @@ func NewCachedResolver(upstream Resolver) *CachedResolver {
 	return &CachedResolver{
 		upstream: upstream,
 		timeout:  dnsLookupTimeout,
+		maxPeek:  dnsMaxPeekInflight,
 		now:      time.Now,
 		entries:  make(map[string]*dnsEntry),
 		inflight: make(map[string]*dnsCall),
@@ -107,6 +118,9 @@ func (r *CachedResolver) LookupNetIP(ctx context.Context, network, host string) 
 // Peek 只查缓存、不等：有未过期的结果（含负向缓存：解析失败返回空）就返回它与 true；没有返回 false，并在
 // 后台发起一次解析（同一个键已在解析中就不再发起，与 LookupNetIP 合并），之后的 Peek 就能命中。给不能等
 // DNS 的调用方用（Shadowsocks 的 UDP 读循环是所有用户共用的）。后台解析受 r.timeout 约束。
+//
+// 后台解析有全局在途上限（maxPeek）：满了就不发起，照样返回 false。调用方必须把 false 当「还不知道」，
+// 不能当「解析失败」放行（SS 把这个包丢掉、计 resolve）；名额腾出来之后再到的包会重新发起。
 func (r *CachedResolver) Peek(network, host string) ([]netip.Addr, bool) {
 	key := network + "|" + host
 	now := r.now()
@@ -115,12 +129,13 @@ func (r *CachedResolver) Peek(network, host string) ([]netip.Addr, bool) {
 		r.mu.Unlock()
 		return cloneAddrs(e.addrs), true
 	}
-	if r.inflight[key] != nil {
+	if r.inflight[key] != nil || r.peeking >= r.maxPeek {
 		r.mu.Unlock()
 		return nil, false
 	}
-	call := &dnsCall{done: make(chan struct{})}
+	call := &dnsCall{done: make(chan struct{}), peek: true}
 	r.inflight[key] = call
+	r.peeking++
 	r.mu.Unlock()
 	go r.lookup(context.Background(), key, network, host, call)
 	return nil, false
@@ -139,6 +154,9 @@ func (r *CachedResolver) lookup(ctx context.Context, key, network, host string, 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.inflight, key)
+	if call.peek {
+		r.peeking--
+	}
 	if err != nil {
 		// 上游坏了而手里有不太旧的结果：先用着，并在 dnsNegativeTTL 内不再问上游（否则
 		// DNS 挂着的时候每条新连接都要先等满解析超时才拿到过期结果）。

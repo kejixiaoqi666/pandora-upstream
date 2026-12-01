@@ -3,7 +3,9 @@ package outbound
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -312,6 +314,63 @@ func TestCachedResolverPeek(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("后台解析 2 秒内没有记进缓存")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// Peek 后台解析有全局在途上限：上游 DNS 卡住时，一串不同的名字（一个用户发往随机子域名就是这样）只起
+// dnsMaxPeekInflight 个解析，不再每个名字一个 goroutine；满了的 Peek 照样返回没命中（调用方按「还不知道」
+// 丢包）。解析结束、名额归还后，新的名字照常发起。改前 10000 个名字留下 10000 个在途解析与 goroutine。
+func TestCachedResolverPeekBoundsInflight(t *testing.T) {
+	up := &scriptedUpstream{block: make(chan struct{})}
+	r, _ := newTestResolver(up)
+	before := runtime.NumGoroutine()
+	for i := range 10000 {
+		if _, ok := r.Peek("ip", fmt.Sprintf("n%d.example", i)); ok {
+			t.Fatalf("第 %d 个名字 Peek 命中了", i)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for up.calls.Load() < dnsMaxPeekInflight && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := up.calls.Load(); n != dnsMaxPeekInflight {
+		t.Fatalf("上游被问了 %d 次，期望正好 %d 次（在途上限）", n, dnsMaxPeekInflight)
+	}
+	if d := runtime.NumGoroutine() - before; d > dnsMaxPeekInflight+16 {
+		t.Fatalf("多了 %d 个 goroutine，上限 %d", d, dnsMaxPeekInflight)
+	}
+	r.mu.Lock()
+	inflight := len(r.inflight)
+	r.mu.Unlock()
+	if inflight != dnsMaxPeekInflight {
+		t.Fatalf("在途 %d 个，期望 %d", inflight, dnsMaxPeekInflight)
+	}
+
+	close(up.block)
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		r.mu.Lock()
+		peeking := r.peeking
+		r.mu.Unlock()
+		if peeking == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("解析结束后还占着 %d 个名额", peeking)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	calls := up.calls.Load()
+	if _, ok := r.Peek("ip", "after.example"); ok {
+		t.Fatal("新名字不该命中")
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for up.calls.Load() == calls {
+		if time.Now().After(deadline) {
+			t.Fatal("名额归还后新名字没有发起解析")
 		}
 		time.Sleep(time.Millisecond)
 	}
