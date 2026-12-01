@@ -195,12 +195,13 @@ func (s *directionStream) readUplink() {
 }
 
 // attachDownlink仅供宿主在票据和恢复offset通过准入检查后调用；代次严格递增。
+// 服务端可以跳代：某代准入后还没接上就被下一代替换（见 directionOwner.abandon），逐代+1由owner的准入保证。
 func (s *directionStream) attachDownlink(conn net.Conn, generation, offset uint64) error {
 	if conn == nil {
 		return errDirectionTicket
 	}
 	s.mu.Lock()
-	if s.closed || generation == 0 || s.generation == ^uint64(0) || generation != s.generation+1 {
+	if s.closed || generation <= s.generation {
 		s.mu.Unlock()
 		return errDirectionTicket
 	}

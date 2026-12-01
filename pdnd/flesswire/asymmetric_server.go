@@ -123,7 +123,7 @@ func (s *AsymmetricServer) ServePath(request context.Context, conn net.Conn) err
 		return newDirectionStream(s.ctx, up, true, s.budget)
 	})
 	if err != nil {
-		s.owner.end(pair)
+		s.owner.abandon(pair, gate)
 		return err
 	}
 	s.mu.Lock()
