@@ -1847,6 +1847,8 @@ PANDORA_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/deploy.sh install <
 
 放行时这些行补记进账表（`how = confirmed`），下一次就有账了，不用再设。
 
+开发库另有一种（不是生产的做法）：`.agents/rules/panel-migrations.md` 里旧 dev 00178 开发库的修法，第 ② 步手工往 `goose_db_version` 插了 199 那一行，它在账表里没有记录。那条修法第 ① 步设 `PANDORA_MIGRATIONS_VERIFIED=<当时库里已执行的最高号>`，第 ③ 步设 `PANDORA_MIGRATIONS_VERIFIED=199`，每一步都取 `migrate verify` 最后一行 `needs-confirmation` 后面的数；细节见那里。生产库照上面「不要做的」，不手工改 `goose_db_version`。
+
 ### 已知限制
 
 - 快照里的程序以 root 跑 `verify`，也没核它是不是本项目构建的：快照目录只有 root 能写，能篡改它的人已经有 root。
