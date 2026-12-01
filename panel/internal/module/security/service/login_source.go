@@ -137,13 +137,6 @@ func (s *Service) flushLoginSources(ctx context.Context) {
 	}
 }
 
-// purgeLoginSources 删保留期外的来源。
-func (s *Service) purgeLoginSources(ctx context.Context) {
-	if _, err := s.repo.PurgeLoginSources(ctx, s.clock().Add(-loginRetention)); err != nil {
-		plog.From(ctx).Warn("清理账号登录来源失败", zap.Error(err))
-	}
-}
-
 // LoginSourceView 是画像里的一个登录或注册来源（只有归类结果，没有 IP）。
 type LoginSourceView struct {
 	ASN        int64

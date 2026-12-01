@@ -7,6 +7,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"sync"
@@ -57,7 +59,6 @@ const (
 const (
 	flushEvery      = 10 * time.Second
 	reloadEvery     = 30 * time.Second
-	purgeEvery      = time.Hour
 	purgeBatch      = 5000
 	purgeMaxBatches = 200
 	eventQueueSize  = 4096
@@ -266,14 +267,13 @@ func (s *Service) flush(ctx context.Context) {
 	}
 }
 
-// Run 是后台循环：定时落库、重读快照、清保留期之外的数据；ctx 结束时再落库一次。
+// Run 是后台循环：定时落库、重读快照；ctx 结束时再落库一次。清保留期之外的数据是 worker 的 retention:security 任务（PurgeRetention）。
 func (s *Service) Run(ctx context.Context) {
 	if err := s.Reload(ctx); err != nil {
 		plog.From(ctx).Warn("防御名单首次载入失败，先按空名单、监控模式运行", zap.Error(err))
 	}
 	flushT := time.NewTicker(flushEvery)
 	reloadT := time.NewTicker(reloadEvery)
-	purgeT := time.NewTicker(purgeEvery)
 	behaviorT := time.NewTicker(behaviorEvery)
 	dailyT := time.NewTicker(pullDailyEvery)
 	defer behaviorT.Stop()
@@ -288,7 +288,6 @@ func (s *Service) Run(ctx context.Context) {
 	}()
 	defer flushT.Stop()
 	defer reloadT.Stop()
-	defer purgeT.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -309,10 +308,6 @@ func (s *Service) Run(ctx context.Context) {
 			if err := s.Reload(ctx); err != nil {
 				plog.From(ctx).Warn("防御名单重读失败，沿用旧快照", zap.Error(err))
 			}
-		case <-purgeT.C:
-			s.purge(ctx)
-			s.purgeProbes(ctx)
-			s.purgeLoginSources(ctx)
 		case <-behaviorT.C:
 			s.startJob(ctx, &s.behaviorBusy, "behavior", behaviorTimeout, s.RunBehavior)
 		case <-dailyT.C:
@@ -321,16 +316,19 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-func (s *Service) purge(ctx context.Context) {
+// PurgeRetention 清保留期之外的风控数据（worker 的 retention:security 任务每小时调一次）：事件、探测路径按
+// guard_events_days，每天拉取、网关历史、小时汇总按 guard_rollup_days，登录来源按 loginRetention，再删到期名单。
+// 前三张分批删，每轮最多 purgeMaxBatches 批，删不完的留给下一轮；删到上限由 jobs 的积压中间件记账，连续几天进告警中心。
+// 读设置失败这一轮不清；某一步失败接着做别的，最后一起返回。
+func (s *Service) PurgeRetention(ctx context.Context) error {
 	now := s.clock()
 	r, err := settingssvc.ReadRetention(ctx, s.retention)
 	if err != nil {
-		plog.From(ctx).Warn("读数据保留设置失败，这一轮不清理", zap.Error(err))
-		return
+		return fmt.Errorf("读数据保留设置: %w", err)
 	}
 	events := now.AddDate(0, 0, -r.Get(settingssvc.RetentionGuardEvents))
 	rollup := now.AddDate(0, 0, -r.Get(settingssvc.RetentionGuardRollup))
-	// 每轮最多 purgeMaxBatches 批：删不完的留给下一个小时，不让一次清理无限期占着后台循环
+	var failed []error
 	for _, p := range []struct {
 		what  string
 		purge func(ctx context.Context, limit int) (int64, error)
@@ -341,18 +339,30 @@ func (s *Service) purge(ctx context.Context) {
 			return s.repo.PurgeGatewayHistory(ctx, rollup, limit)
 		}},
 	} {
-		if _, err := jobs.PurgeInBatches(ctx, purgeBatch, purgeMaxBatches, p.purge); err != nil {
-			plog.From(ctx).Warn("清理"+p.what+"失败", zap.Error(err))
-			return
+		n, err := jobs.PurgeInBatches(ctx, purgeBatch, purgeMaxBatches, p.purge)
+		if err != nil {
+			failed = append(failed, fmt.Errorf("清理%s: %w", p.what, err))
+			continue
+		}
+		if n > 0 {
+			plog.From(ctx).Info("清理"+p.what, zap.Int64("rows", n))
 		}
 	}
-	if _, err := s.repo.PurgeHourly(ctx, rollup); err != nil {
-		plog.From(ctx).Warn("清理防御汇总失败", zap.Error(err))
+	for _, p := range []struct {
+		what  string
+		purge func() (int64, error)
+	}{
+		{"防御汇总", func() (int64, error) { return s.repo.PurgeHourly(ctx, rollup) }},
+		{"探测路径", func() (int64, error) { return s.repo.PurgeProbes(ctx, events) }},
+		{"账号登录来源", func() (int64, error) { return s.repo.PurgeLoginSources(ctx, now.Add(-loginRetention)) }},
+		// 到期的名单早已不进快照（AllRules 按到期时间过滤），这里只是把行删掉
+		{"到期名单", func() (int64, error) { return s.repo.PurgeExpiredRules(ctx, now) }},
+	} {
+		if _, err := p.purge(); err != nil {
+			failed = append(failed, fmt.Errorf("清理%s: %w", p.what, err))
+		}
 	}
-	// 到期的名单早已不进快照（AllRules 按到期时间过滤），这里只是把行删掉
-	if _, err := s.repo.PurgeExpiredRules(ctx, now); err != nil {
-		plog.From(ctx).Warn("清理到期名单失败", zap.Error(err))
-	}
+	return errors.Join(failed...)
 }
 
 // ---------------------------------------------------------------------------

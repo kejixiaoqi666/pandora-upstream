@@ -287,6 +287,25 @@ func TestPurgeDefenseRetentionPG(t *testing.T) {
 	}
 }
 
+// 风控保留期（worker 的 retention:security，B1 起从 serve 的循环挪来）：缺省 30 天，31 天前的事件删掉、29 天前的留着。
+func TestPurgeRetentionGuardEventsPG(t *testing.T) {
+	e, ctx := newTrafficEnv(t)
+	now := e.svc.now()
+	for _, days := range []int{31, 29} {
+		e.mustExec(t, ctx, `INSERT INTO guard_events (at, scope, verdict, reason, ip) VALUES (?, 'site', 'blocked', 'rate', '203.0.113.7')`,
+			now.AddDate(0, 0, -days))
+	}
+	if err := e.svc.PurgeRetention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM guard_events WHERE ip = '203.0.113.7'`); n != 1 {
+		t.Fatalf("应只剩 29 天前的一条，得 %d", n)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM guard_events WHERE ip = '203.0.113.7' AND at < ?`, now.AddDate(0, 0, -30)); n != 0 {
+		t.Fatal("31 天前的事件没删")
+	}
+}
+
 // 防御统计只保留最新的一份；同一进程的丢桶数累加，换进程重新计。
 func TestUpsertDefenseStatusKeepsNewestPG(t *testing.T) {
 	e, ctx := newTrafficEnv(t)

@@ -1,4 +1,5 @@
-// Package task 是 security 模块的 asynq 任务：节点防御的规则包编译签发、决策引擎、CrowdSec 同步、告警评估与按天汇总。
+// Package task 是 security 模块的 asynq 任务：节点防御的规则包编译签发、决策引擎、CrowdSec 同步、告警评估与按天汇总，
+// 以及站点风控的保留期清理。
 // 2026-11-12（批 4.5b）随节点防御从 node 迁入，任务类型名（node:defense_* 等，已在队列与调度里）与排期不变。
 package task
 
@@ -30,6 +31,9 @@ const TypeDefenseAlerts = "node:defense_alerts"
 // TypeDefenseDaily 是防御按天汇总任务类型：从小时汇总重算昨天与今天的按天汇总（永久保留的长期数据）。
 const TypeDefenseDaily = "node:defense_daily"
 
+// TypeRetention 是站点风控的保留期清理任务类型（B1 起从 serve 的后台循环挪来：走 asynq 才有 jobs 的积压告警）。
+const TypeRetention = "retention:security"
+
 // Service 是任务要的 security service 方法。
 type Service interface {
 	// PublishDefenseRules：编译并（需要时）签发规则包。签名密钥不可用、读豁免失败都返回错误，旧包不动。
@@ -42,6 +46,8 @@ type Service interface {
 	EvaluateDefenseAlerts(ctx context.Context) (service.DefenseAlertResult, error)
 	// RollupDefenseDaily：从小时汇总重算昨天与今天的防御按天汇总，返回写了几行。
 	RollupDefenseDaily(ctx context.Context) (int64, error)
+	// PurgeRetention：清保留期之外的风控事件、汇总、网关历史、登录来源与到期名单。
+	PurgeRetention(ctx context.Context) error
 }
 
 var _ Service = (*service.Service)(nil)
@@ -59,9 +65,10 @@ func (m *Module) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TypeCrowdSecSync, m.crowdsecSync)
 	mux.HandleFunc(TypeDefenseAlerts, m.defenseAlerts)
 	mux.HandleFunc(TypeDefenseDaily, m.defenseDaily)
+	mux.HandleFunc(TypeRetention, m.retention)
 }
 
-// Periodic 声明规则包签发（每分钟）、决策引擎（每 5 分钟）、CrowdSec 同步与告警评估（每分钟）、按天汇总（每小时）。
+// Periodic 声明规则包签发（每分钟）、决策引擎（每 5 分钟）、CrowdSec 同步与告警评估（每分钟）、按天汇总与保留期清理（每小时）。
 func (m *Module) Periodic() []jobs.Periodic {
 	return []jobs.Periodic{
 		{
@@ -111,6 +118,17 @@ func (m *Module) Periodic() []jobs.Periodic {
 				asynq.Queue("low"),
 				asynq.MaxRetry(0),
 				asynq.Timeout(2 * time.Minute),
+				asynq.Unique(50 * time.Minute),
+			},
+		},
+		{
+			// 每小时一轮：每轮至多删 purgeMaxBatches 批，删不完的留给下一轮；一天里有一轮删到上限就记当天一笔
+			Cronspec: "@every 1h",
+			Type:     TypeRetention,
+			Opts: []asynq.Option{
+				asynq.Queue("low"),
+				asynq.MaxRetry(0),
+				asynq.Timeout(10 * time.Minute),
 				asynq.Unique(50 * time.Minute),
 			},
 		},
@@ -165,6 +183,14 @@ func (m *Module) defenseAlerts(ctx context.Context, _ *asynq.Task) error {
 func (m *Module) defenseDaily(ctx context.Context, _ *asynq.Task) error {
 	if _, err := m.svc.RollupDefenseDaily(ctx); err != nil {
 		return fmt.Errorf("防御按天汇总: %w", err)
+	}
+	return nil
+}
+
+// retention 清一轮保留期之外的风控数据；出错包装返回（MaxRetry 0，下一小时再来）。
+func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
+	if err := m.svc.PurgeRetention(ctx); err != nil {
+		return fmt.Errorf("风控保留期清理: %w", err)
 	}
 	return nil
 }

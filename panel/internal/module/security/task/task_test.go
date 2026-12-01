@@ -32,6 +32,14 @@ type fakeSvc struct {
 
 	dailyRuns int
 	dailyErr  error
+
+	purges   int
+	purgeErr error
+}
+
+func (f *fakeSvc) PurgeRetention(_ context.Context) error {
+	f.purges++
+	return f.purgeErr
 }
 
 func (f *fakeSvc) RollupDefenseDaily(_ context.Context) (int64, error) {
@@ -74,7 +82,7 @@ func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Dur
 // 五个任务都在，类型名与迁入前相同（已在队列与调度里，不能改）。
 func TestPeriodicTypes(t *testing.T) {
 	ps := New(&fakeSvc{}).Periodic()
-	want := []string{"node:defense_publish", "node:defense_decide", "node:crowdsec_sync", "node:defense_alerts", "node:defense_daily"}
+	want := []string{"node:defense_publish", "node:defense_decide", "node:crowdsec_sync", "node:defense_alerts", "node:defense_daily", "retention:security"}
 	if len(ps) != len(want) {
 		t.Fatalf("periodic: got %d want %d", len(ps), len(want))
 	}
@@ -122,6 +130,25 @@ func TestDefensePeriodicsAndHandlers(t *testing.T) {
 	}
 	if err := New(fp).defenseDecide(context.Background(), asynq.NewTask(TypeDefenseDecide, nil)); !errors.Is(err, sentinel) {
 		t.Fatalf("decide 错误应原样包装返回：%v", err)
+	}
+}
+
+// 风控保留期清理走 asynq（才有 jobs 的积压告警）：每小时、低优先级、不重试，错误原样包装返回。
+func TestRetentionPeriodicAndHandler(t *testing.T) {
+	var p jobs.Periodic
+	for _, x := range New(&fakeSvc{}).Periodic() {
+		if x.Type == TypeRetention {
+			p = x
+		}
+	}
+	queue, retry, unique, timeout := optsOf(p.Opts)
+	if p.Cronspec != "@every 1h" || queue != "low" || retry != 0 || unique <= timeout || unique >= time.Hour {
+		t.Fatalf("retention: cron=%q queue=%q retry=%d unique=%v timeout=%v", p.Cronspec, queue, retry, unique, timeout)
+	}
+	sentinel := errors.New("boom")
+	fp := &fakeSvc{purgeErr: sentinel}
+	if err := New(fp).retention(context.Background(), asynq.NewTask(TypeRetention, nil)); !errors.Is(err, sentinel) || fp.purges != 1 {
+		t.Fatalf("retention 错误应原样包装返回：%v calls=%d", err, fp.purges)
 	}
 }
 
