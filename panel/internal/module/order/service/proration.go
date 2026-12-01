@@ -47,6 +47,9 @@ type trafficAllowance struct {
 // prorationBasis 是折算的全部输入。
 type prorationBasis struct {
 	Value decimal.Decimal // 本周期付费合计（元）；本周期没有付费单时为 0
+	// ValueDiv 大于 1 时本周期价钱是 Value ÷ ValueDiv 元（迁入订阅按月折算的上限，不是整分；change_estimate.go 的
+	// legacyPaid.cap），抵扣按比例折算时连同它一起只截一次分；0 与 1 都是不除
+	ValueDiv int64
 	// OneTime 为 true 表示原订阅是一次性套餐；Permanent 为一次性且期末是永久哨兵
 	OneTime   bool
 	Permanent bool
@@ -76,7 +79,7 @@ type trafficWindow struct {
 // CreditDetail 是剩余价值「怎么算的」（报价的 credit_detail）：本期付费合计、剩余与总的付费整天数、
 // 起决定作用的那条流量配额的剩余与总量、取到的比例（百万分之一，向下取整，只用于展示）。
 type CreditDetail struct {
-	Paid         decimal.Decimal
+	Paid         decimal.Decimal // 迁入订阅按月折算的上限不是整分时截到分，只给展示，抵扣不从它算
 	DaysLeft     int
 	DaysTotal    int
 	TrafficLeft  int64
@@ -95,7 +98,10 @@ type CreditDetail struct {
 // prorationCredit 算 now 时刻的剩余价值与明细。全程整数（分）与有理数比较，不经浮点；
 // 钱的取整只发生一次，而且只向下。
 func prorationCredit(b prorationBasis, now time.Time) (decimal.Decimal, CreditDetail) {
-	d := CreditDetail{Paid: decimal.Max(b.Value, decimal.Zero)}
+	div := max(b.ValueDiv, 1)
+	// 明细只显示：不是整分的价钱截到分（抵扣不从它算）
+	paid, _ := decimal.Max(b.Value, decimal.Zero).QuoRem(decimal.NewFromInt(div), money.Scale)
+	d := CreditDetail{Paid: paid}
 	if b.OneTime {
 		for _, t := range b.Traffic {
 			d.TrafficTotal += max(t.Cap, 0)
@@ -142,7 +148,7 @@ func prorationCredit(b prorationBasis, now time.Time) (decimal.Decimal, CreditDe
 	d.RatioPPM = ppm.Quo(ppm, den).Int64()
 	cents := b.Value.Shift(money.Scale).BigInt()
 	credit := new(big.Int).Mul(cents, num)
-	credit.Quo(credit, den)
+	credit.Quo(credit, new(big.Int).Mul(den, big.NewInt(div)))
 	return decimal.NewFromBigInt(credit, -money.Scale), d
 }
 

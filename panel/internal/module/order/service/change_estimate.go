@@ -71,9 +71,9 @@ func tierMonths(interval string, count int) (int64, bool) {
 	return 0, false
 }
 
-// perMonthPrice 按月折算出 months 个月的价钱：在售各档「整档价 ÷ 月数」取最低（交叉相乘比，不先除），乘 months，
-// 向下截到分（宁少抵）。没有带月数的在售正价时 ok 为 false。
-func perMonthPrice(prices []catalogsvc.Price, months int64) (decimal.Decimal, bool) {
+// perMonthPrice 按月折算出 months 个月的价钱 num ÷ den 元：在售各档「整档价 ÷ 月数」取最低（交叉相乘比，不先除），
+// 乘 months。不截分，留成分数，只在按比例折算抵扣时截一次（PR #89 第五轮补审）。没有带月数的在售正价时 ok 为 false。
+func perMonthPrice(prices []catalogsvc.Price, months int64) (num decimal.Decimal, den int64, ok bool) {
 	var best catalogsvc.Price
 	var bestMonths int64
 	for _, p := range prices {
@@ -86,9 +86,9 @@ func perMonthPrice(prices []catalogsvc.Price, months int64) (decimal.Decimal, bo
 		}
 	}
 	if bestMonths == 0 {
-		return decimal.Zero, false
+		return decimal.Zero, 1, false
 	}
-	return best.UnitAmount.Mul(decimal.NewFromInt(months)).Div(decimal.NewFromInt(bestMonths)).Truncate(2), true
+	return best.UnitAmount.Mul(decimal.NewFromInt(months)), bestMonths, true
 }
 
 // legacyPeriodTiers 把旧系统订单的 period 换成本站的价格档（迁移 00098 的取值；onetime、reset_traffic 没有对应档）。
@@ -104,10 +104,11 @@ var legacyPeriodTiers = map[string]struct {
 	"three_yearly": {catalogsvc.IntervalYear, 3},
 }
 
-// importedPaidBasis 给迁入订阅定本期价钱：Value = paid（旧系统实付，或没有实付记录时的一期价），PaidSpan = 本期总时长，
+// importedPaidBasis 给迁入订阅定本期价钱：Value ÷ ValueDiv = paid ÷ div（旧系统实付，或没有实付记录时的一期价；只有按月
+// 折算的上限 div 大于 1），PaidSpan = 本期总时长，
 // 之后照付费订阅同一个比例折算，所以抵扣不超过 paid。legacy 标明 paid 取自旧系统留档。本期没有时长或 paid 不为正时不估：
 // 基数原样（抵扣为 0，建单不标 credit_estimated）；旧系统留档实付为 0 的只标上 LegacyPaid，确认页据此说明为什么没有抵扣。
-func importedPaidBasis(b prorationBasis, paid decimal.Decimal, legacy bool) prorationBasis {
+func importedPaidBasis(b prorationBasis, paid decimal.Decimal, div int64, legacy bool) prorationBasis {
 	if !paid.IsPositive() {
 		b.LegacyPaid = legacy
 		return b
@@ -117,6 +118,7 @@ func importedPaidBasis(b prorationBasis, paid decimal.Decimal, legacy bool) pror
 		return b
 	}
 	b.Value = paid
+	b.ValueDiv = div
 	b.PaidSpan = span
 	b.Estimated = true
 	b.LegacyPaid = legacy
@@ -135,36 +137,43 @@ type legacyPaid struct {
 	Discount     decimal.Decimal
 }
 
-// cap 是估算的升级这一期用户投进去的钱，追到的折抵单以它为上限（待拍板第 95 项，PR #89 第三轮补审应改 1）。这是估值：
-// 留档里没有旧系统实际抵进去多少。Xboard buyByPeriod 把升级单的到期日重置成「现在 + 这张单的时长」，所以按「套餐在升级单
-// 那一档的价钱 − 这张单的优惠」估。价钱取原套餐现在那一档的在售价；那一档不在售时按月折算出那一档的价钱（perMonthPrice，
-// 第 95 项补定：只用在售价，与「上限用现价」同口径；不看订阅快照那档、也不取最便宜的整档，那两种在只剩更长更贵的档时会多抵，
-// PR #89 第四轮补审）；period 没有对应档（onetime、reset_traffic）时取在售各档里最便宜的整档价。同样减优惠，不低于 0。
+// cap 是估算的升级这一期用户投进去的钱 num ÷ den 元，追到的折抵单以它为上限（待拍板第 95 项，PR #89 第三轮补审应改 1）。
+// 这是估值：留档里没有旧系统实际抵进去多少。Xboard buyByPeriod 把升级单的到期日重置成「现在 + 这张单的时长」，所以按「套餐在
+// 升级单那一档的价钱 − 这张单的优惠」估。价钱取原套餐现在那一档的在售价；那一档不在售时按月折算出那一档的价钱
+// （perMonthPrice）：只用在售价，与「上限用现价」同口径；不看订阅快照那档、也不取最便宜的整档（只剩更长更贵的档时会多抵），
+// 宁少抵（第 95 项补定，PR #89 第四轮补审）。period 没有对应档（onetime、reset_traffic）时取在售各档里
+// 最便宜的整档价。同样减优惠，不低于 0。按月折算的不是整分，留成分数（den 是月数，其余为 1），只在按比例折算抵扣时截一次分。
 // 都没有正价时 ok 为假。
-func (p legacyPaid) cap(prices []catalogsvc.Price) (decimal.Decimal, bool) {
-	var price decimal.Decimal
-	var ok bool
+func (p legacyPaid) cap(prices []catalogsvc.Price) (num decimal.Decimal, den int64, ok bool) {
+	den = 1
 	if t, known := legacyPeriodTiers[p.Period]; known {
-		if price, ok = tierPrice(prices, t.interval, t.count); !ok {
+		if num, ok = tierPrice(prices, t.interval, t.count); !ok {
 			months, _ := tierMonths(t.interval, t.count)
-			price, ok = perMonthPrice(prices, months)
+			num, den, ok = perMonthPrice(prices, months)
 		}
 	} else {
-		price, ok = cheapestPrice(prices)
+		num, ok = cheapestPrice(prices)
 	}
-	return decimal.Max(price.Sub(p.Discount), decimal.Zero), ok
+	return decimal.Max(num.Sub(p.Discount.Mul(decimal.NewFromInt(den))), decimal.Zero), den, ok
 }
 
 // value 是这一期当作实付的钱（估值）与它是不是追出来的（待拍板第 95 项，12-01 定）：max(Own, min(Own + Claimed, 上限))。
 // 旧系统换套餐时把用户全部已完成的单记成已折抵，只把「合计 × 剩余比例」抵进新单、多出的退回旧余额（Xboard
 // OrderService::getSurplusValue / open，PR #89 补审阻塞 1），留档里没有抵进去多少，追到的全额里含用掉的与退走的钱，
-// 所以以 cap 为上限；升级单自己付的钱不因上限少算。没有可用的上限（hasCap 为假）时不用追到的，只按 Own。
-func (p legacyPaid) value(limit decimal.Decimal, hasCap bool) (decimal.Decimal, bool) {
+// 所以以 cap 为上限；升级单自己付的钱不因上限少算。上限是 limit ÷ den 元，结果也是 v ÷ vden 元（取到上限时 vden = den，
+// 否则为 1），交叉相乘比较、不先除。没有可用的上限（hasCap 为假）时不用追到的，只按 Own。
+func (p legacyPaid) value(limit decimal.Decimal, den int64, hasCap bool) (v decimal.Decimal, vden int64, chain bool) {
 	if !p.Claimed.IsPositive() || !hasCap {
-		return p.Own, false
+		return p.Own, 1, false
 	}
-	v := decimal.Max(p.Own, decimal.Min(p.Own.Add(p.Claimed), limit))
-	return v, v.GreaterThan(p.Own)
+	v, vden = limit, den
+	if total := p.Own.Add(p.Claimed); total.Mul(decimal.NewFromInt(den)).LessThan(limit) {
+		v, vden = total, 1
+	}
+	if !v.GreaterThan(p.Own.Mul(decimal.NewFromInt(vden))) {
+		return p.Own, 1, false
+	}
+	return v, vden, true
 }
 
 // legacyPaidByUser 取 users 各自留档里最近一笔已完成的新购、续费或升级单的实付。
@@ -296,7 +305,7 @@ func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, base
 		}
 		p, recorded := paid[src.Sub.UserID]
 		if recorded && !p.Claimed.IsPositive() {
-			bases[src.Sub.ID] = importedPaidBasis(bases[src.Sub.ID], p.Own, true)
+			bases[src.Sub.ID] = importedPaidBasis(bases[src.Sub.ID], p.Own, 1, true)
 			continue
 		}
 		ps, err := planPrices(src)
@@ -304,14 +313,14 @@ func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, base
 			return err
 		}
 		if recorded {
-			v, chain := p.value(p.cap(ps))
-			b := importedPaidBasis(bases[src.Sub.ID], v, true)
+			v, div, chain := p.value(p.cap(ps))
+			b := importedPaidBasis(bases[src.Sub.ID], v, div, true)
 			b.LegacyChain = chain
 			bases[src.Sub.ID] = b
 			continue
 		}
 		if price, ok := onePeriodPrice(ps, src.Sub.Price.Interval, src.Sub.Price.IntervalCount); ok {
-			bases[src.Sub.ID] = importedPaidBasis(bases[src.Sub.ID], price, false)
+			bases[src.Sub.ID] = importedPaidBasis(bases[src.Sub.ID], price, 1, false)
 		}
 	}
 	return nil

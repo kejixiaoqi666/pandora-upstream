@@ -1,6 +1,7 @@
 package service
 
 import (
+	"math/big"
 	"testing"
 	"time"
 
@@ -36,14 +37,14 @@ func TestOnePeriodPrice(t *testing.T) {
 func TestImportedPaidBasis(t *testing.T) {
 	start := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
 	b := prorationBasis{PeriodStart: start, PeriodEnd: start.AddDate(100, 0, 0)}
-	got := importedPaidBasis(b, dec("20.00"), false)
+	got := importedPaidBasis(b, dec("20.00"), 1, false)
 	if !got.Estimated || got.LegacyPaid || !got.Value.Equal(dec("20.00")) || got.PaidSpan != b.PeriodEnd.Sub(start) {
 		t.Fatalf("一期价基数不对：%+v", got)
 	}
-	if got := importedPaidBasis(prorationBasis{PeriodStart: start, PeriodEnd: start}, dec("20.00"), false); got.Estimated {
+	if got := importedPaidBasis(prorationBasis{PeriodStart: start, PeriodEnd: start}, dec("20.00"), 1, false); got.Estimated {
 		t.Fatal("本期没有时长不该估")
 	}
-	if got := importedPaidBasis(b, decimal.Zero, true); got.Estimated || !got.LegacyPaid || !got.Value.IsZero() {
+	if got := importedPaidBasis(b, decimal.Zero, 1, true); got.Estimated || !got.LegacyPaid || !got.Value.IsZero() {
 		t.Fatalf("留档实付为 0 不该估，只标出取自留档：%+v", got)
 	}
 }
@@ -82,9 +83,22 @@ func TestCapEstimatedCredit(t *testing.T) {
 	mustEq(t, "非估算不动", capEstimatedCredit(prorationBasis{}, dec("30"), dec("10"), decimal.Zero), dec("30"))
 }
 
+// capIs 断言上限 num ÷ den 恰好等于 want（"38.00"、"200/12" 这类有理数，分数的分子分母写整数；不截分）。
+func capIs(t *testing.T, name string, p legacyPaid, prices []catalogsvc.Price, want string) {
+	t.Helper()
+	num, den, ok := p.cap(prices)
+	got := new(big.Rat).SetFrac(num.Shift(2).BigInt(), big.NewInt(100*den))
+	w, valid := new(big.Rat).SetString(want)
+	if !valid {
+		t.Fatalf("%s：期望值 %q 写错了", name, want)
+	}
+	if !ok || got.Cmp(w) != 0 {
+		t.Errorf("%s：上限 %s ÷ %d（%v），期望 %s", name, num, den, ok, want)
+	}
+}
+
 // 升级单 period 换价格档（迁移 00098 的六种，legacyPeriodTiers）：每档价钱各不相同，换错档、漏一档都会取到别的价。
-// 那一档不在售时按月折算（在售各档「整档价 ÷ 月数」取最低，乘升级单那一档的月数，向下截到分）；onetime、reset_traffic
-// 没有月数，退回在售各档里最便宜的整档价。上限都减升级单的优惠、不低于 0。
+// 那一档不在售时按月折算：在售各档「整档价 ÷ 月数」取最低、乘升级单那一档的月数，不截分；onetime、reset_traffic 没有月数，取在售各档里最便宜的整档价。上限都减升级单的优惠、不低于 0。
 func TestLegacyPaidCapPeriodTier(t *testing.T) {
 	prices := []catalogsvc.Price{
 		estPrice("20.00", "month", 1, catalogsvc.PriceActive),
@@ -93,31 +107,27 @@ func TestLegacyPaidCapPeriodTier(t *testing.T) {
 		estPrice("150.00", "year", 1, catalogsvc.PriceActive),
 		estPrice("280.00", "year", 2, catalogsvc.PriceActive),
 		estPrice("400.00", "year", 3, catalogsvc.PriceActive),
-		estPrice("5.00", "month", 1, "archived"), // 已下架的不看
+		estPrice("5.00", "month", 1, "archived"), // 同档在售时不看下架的
 	}
 	for _, tc := range []struct {
 		period, discount, want string
 	}{
-		{"monthly", "0", "20.00"},
-		{"quarterly", "0", "50.00"},
-		{"half_yearly", "0", "90.00"},
-		{"yearly", "0", "150.00"},
-		{"two_yearly", "0", "280.00"},
-		{"three_yearly", "0", "400.00"},
-		{"onetime", "0", "20.00"},
-		{"reset_traffic", "0", "20.00"},
-		{"quarterly", "12.00", "38.00"},
+		{"monthly", "0", "20"},
+		{"quarterly", "0", "50"},
+		{"half_yearly", "0", "90"},
+		{"yearly", "0", "150"},
+		{"two_yearly", "0", "280"},
+		{"three_yearly", "0", "400"},
+		{"onetime", "0", "20"},
+		{"reset_traffic", "0", "20"},
+		{"quarterly", "12.00", "38"},
 		{"monthly", "30.00", "0"},
 	} {
-		got, ok := legacyPaid{Period: tc.period, Discount: dec(tc.discount)}.cap(prices)
-		if !ok || !got.Equal(dec(tc.want)) {
-			t.Errorf("%s 优惠 %s：上限 %s %v，期望 %s", tc.period, tc.discount, got, ok, tc.want)
-		}
+		capIs(t, tc.period+" 优惠 "+tc.discount, legacyPaid{Period: tc.period, Discount: dec(tc.discount)}, prices, tc.want)
 	}
 	// 那一档不在售：按月折算，整档价最便宜的不一定月价最低（第四轮补审 E1，第 95 项补定）。
 	// sparse 在售季档 45（每月 15）、年档 120（每月 10），最便宜整档是 45，月价最低的是年档。
 	sparse := []catalogsvc.Price{
-		estPrice("5.00", "month", 1, "archived"),
 		estPrice("45.00", "month", 3, catalogsvc.PriceActive),
 		estPrice("120.00", "year", 1, catalogsvc.PriceActive),
 	}
@@ -128,24 +138,32 @@ func TestLegacyPaidCapPeriodTier(t *testing.T) {
 		period, discount string
 		want             string
 	}{
-		{"月付：10 × 1", sparse, "monthly", "0", "10.00"},
-		{"半年付：10 × 6", sparse, "half_yearly", "0", "60.00"},
-		{"两年付：10 × 24", sparse, "two_yearly", "0", "240.00"},
-		{"三年付：10 × 36", sparse, "three_yearly", "0", "360.00"},
-		{"季档在售就用季档，不折", sparse, "quarterly", "0", "45.00"},
-		{"年档在售就用年档", sparse, "yearly", "0", "120.00"},
-		{"折出来的减优惠", sparse, "monthly", "3.00", "7.00"},
-		{"没有月数的 period 取最便宜整档", sparse, "onetime", "0", "45.00"},
-		{"E1：200 ÷ 12 向下截到分", onlyYear200, "monthly", "0", "16.66"},
-		{"季付只剩年档：200 ÷ 12 × 3", onlyYear200, "quarterly", "0", "50.00"},
-		{"只剩年档以上：三年档月价最低", prices[3:], "quarterly", "0", "33.33"},
+		{"月付：10 × 1", sparse, "monthly", "0", "10"},
+		{"半年付：10 × 6", sparse, "half_yearly", "0", "60"},
+		{"两年付：10 × 24", sparse, "two_yearly", "0", "240"},
+		{"三年付：10 × 36", sparse, "three_yearly", "0", "360"},
+		{"季档在售就用季档，不折", sparse, "quarterly", "0", "45"},
+		{"年档在售就用年档", sparse, "yearly", "0", "120"},
+		{"折出来的减优惠", sparse, "monthly", "3.00", "7"},
+		{"没有月数的 period 取最便宜整档", sparse, "onetime", "0", "45"},
+		{"E1：200 ÷ 12，不截分", onlyYear200, "monthly", "0", "200/12"},
+		{"季付只剩年档：200 ÷ 12 × 3", onlyYear200, "quarterly", "0", "50"},
+		{"只剩年档以上：三年档月价最低，400 ÷ 36 × 3", prices[3:6], "quarterly", "0", "400/12"},
+		{"不截分再减优惠：200 ÷ 12 − 0.01", onlyYear200, "monthly", "0.01", "19988/1200"},
 	} {
-		got, ok := legacyPaid{Period: tc.period, Discount: dec(tc.discount)}.cap(tc.prices)
-		if !ok || !got.Equal(dec(tc.want)) {
-			t.Errorf("%s：上限 %s %v，期望 %s", tc.name, got, ok, tc.want)
-		}
+		capIs(t, tc.name, legacyPaid{Period: tc.period, Discount: dec(tc.discount)}, tc.prices, tc.want)
 	}
-	if _, ok := (legacyPaid{Period: "monthly"}).cap(prices[6:]); ok {
+	if _, _, ok := (legacyPaid{Period: "monthly"}).cap([]catalogsvc.Price{estPrice("200.00", "year", 1, "archived")}); ok {
 		t.Error("没有在售正价时不该有上限")
 	}
+}
+
+// 价钱不是整分（迁入订阅按月折算的上限 200 ÷ 12）时，抵扣按比例只截一次分：16.666… × 29/30 = 16.111… → 16.11
+// （先截成 16.66 再折是 16.10）；明细的 paid 截到分只给展示。
+func TestProrationCreditValueDivTruncatesOnce(t *testing.T) {
+	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	b := importedPaidBasis(prorationBasis{PeriodStart: start, PeriodEnd: start.Add(30 * day)}, dec("200.00"), 12, true)
+	credit, d := prorationCredit(b, start.Add(day))
+	mustEq(t, "抵扣", credit, dec("16.11"))
+	mustEq(t, "明细 paid", d.Paid, dec("16.66"))
 }
