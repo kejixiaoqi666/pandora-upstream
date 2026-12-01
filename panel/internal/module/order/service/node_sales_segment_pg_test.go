@@ -193,22 +193,22 @@ func (e *env) serverDeleter(t *testing.T, ctx context.Context, node uuid.UUID) (
 	return ns, server
 }
 
-// backfillSQL 截出 00199 里「回填开始 / 回填结束」之间的语句，改成写进临时表 backfilled_periods。
+// backfillSQL 截出 00202 里「回填开始 / 回填结束」之间的语句，改成写进临时表 backfilled_periods。
 func backfillSQL(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile("../../../../db/migrations/00199_order_node_periods.sql")
+	raw, err := os.ReadFile("../../../../db/migrations/00203_order_node_periods.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, rest, ok1 := strings.Cut(string(raw), "-- 回填开始")
 	backfill, _, ok2 := strings.Cut(rest, "-- 回填结束")
 	if !ok1 || !ok2 || !strings.Contains(backfill, "INSERT INTO order_node_periods ") {
-		t.Fatal("00199 里找不到回填开始、回填结束两行注释或回填的 INSERT")
+		t.Fatal("00202 里找不到回填开始、回填结束两行注释或回填的 INSERT")
 	}
 	return strings.Replace(backfill, "INSERT INTO order_node_periods ", "INSERT INTO backfilled_periods ", 1)
 }
 
-// 00199 的回填从订单与授权变更审计恢复存量单的付费段：用真 service 走出三种交错（延长后续费、赠送后续费再延长、连续续费）
+// 00202 的回填从订单与授权变更审计恢复存量单的付费段：用真 service 走出三种交错（延长后续费、赠送后续费再延长、连续续费）
 // 与一种恢复不了的（新买那条审计没了），把履约时记下的段当标准答案，截出迁移文件里「回填开始 / 回填结束」之间的语句
 // 写进临时表比对（审计时刻只到秒，起止差不到 1 秒）；恢复不了的没有行，退款走兼容口径，逐单不超过实付。
 func TestNodePeriodsBackfillFromAuditPG(t *testing.T) {
@@ -349,7 +349,7 @@ func (e *env) setGrantEnd(t *testing.T, ctx context.Context, node, user uuid.UUI
 	}
 }
 
-// dropPeriods 删掉这些单记下的段，模拟 00199 之前履约、回填恢复不了的存量单。
+// dropPeriods 删掉这些单记下的段，模拟 00202 之前履约、回填恢复不了的存量单。
 func (e *env) dropPeriods(t *testing.T, ctx context.Context, orders ...uuid.UUID) {
 	t.Helper()
 	e.mustExec(t, ctx, `SET LOCAL session_replication_role = replica`)
@@ -550,7 +550,7 @@ func TestNodePeriodsBackfillSubsecondPG(t *testing.T) {
 	}
 }
 
-// 链尾对不上授权现在的到期时补上界（C2f 第三轮审查应改 4，守 00199 的 date_trunc('second', g.expires_at) = l.exp_sec）：
+// 链尾对不上授权现在的到期时补上界（C2f 第三轮审查应改 4，守 00202 的 date_trunc('second', g.expires_at) = l.exp_sec）：
 // 后台送 → 付费续月（链头是送的，续费的秒以下要从授权到期取）→ 授权到期又被改成秒与秒以下都不同的值、审计没留下（审计缺失）。
 // 这时链尾记的到期与授权现在的到期截到秒对不上，取不到秒以下，续费的段终点 = 审计里的到期 + 999999 微秒；
 // 去掉这个条件会拿新到期的秒以下（这里是 0.25 秒）。

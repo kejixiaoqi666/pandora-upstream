@@ -20,7 +20,7 @@ type NodePurchase struct {
 	FulfilledAt           time.Time       `gorm:"column:fulfilled_at"`
 	SnapshotInterval      string          `gorm:"column:snapshot_interval"`
 	SnapshotIntervalCount int             `gorm:"column:snapshot_interval_count"`
-	// PeriodGrantID、PeriodStart、PeriodEnd 是记下的那一段；没记（00199 之前履约、回填恢复不了的）为 nil
+	// PeriodGrantID、PeriodStart、PeriodEnd 是记下的那一段；没记（00202 之前履约、回填恢复不了的）为 nil
 	PeriodGrantID *uuid.UUID `gorm:"column:period_grant_id"`
 	PeriodStart   *time.Time `gorm:"column:period_start"`
 	PeriodEnd     *time.Time `gorm:"column:period_end"`
