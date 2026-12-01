@@ -86,3 +86,9 @@ func (r *Repo) ProviderRefCounts(ctx context.Context, id uuid.UUID) (ProviderRef
 		map[string]any{"id": id}).Scan(&out).Error
 	return out, mapErr(err)
 }
+
+// KeyShareProvider 给渠道行加 FOR KEY SHARE 并持到提交：与删渠道的 FOR UPDATE 互斥（删除提交后再读就是已删除、停收新单），
+// 与后台改渠道的 FOR NO KEY UPDATE 相容，不让发起支付等后台编辑。
+func (r *Repo) KeyShareProvider(ctx context.Context, code string) error {
+	return r.d.Conn(ctx).Exec("SELECT 1 FROM payment_providers WHERE code = ? FOR KEY SHARE", code).Error
+}

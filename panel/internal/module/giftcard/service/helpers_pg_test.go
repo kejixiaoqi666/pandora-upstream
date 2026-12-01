@@ -115,6 +115,7 @@ type env struct {
 	idem   *idemsvc.Service
 	users  *fakeUsers
 	admin  uuid.UUID
+	txm    *tx.Manager
 	row    func(ctx context.Context, q string, args ...any) *sql.Row
 	exec   func(ctx context.Context, q string, args ...any) error
 }
@@ -176,6 +177,7 @@ func setupEnv(t *testing.T, commit bool) (*env, context.Context) {
 		ledger: ledgerSvc,
 		idem:   idemSvc,
 		users:  users,
+		txm:    txm,
 		row: func(ctx context.Context, q string, args ...any) *sql.Row {
 			return d.Conn(ctx).Raw(q, args...).Row()
 		},

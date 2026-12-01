@@ -56,6 +56,10 @@ func (s *Service) GenerateCodes(ctx context.Context, in GenerateInput) (Generate
 
 	var out Generated
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		// 共享锁与删模板互斥：删除提交后读到的是已归档，不会给已删除的模板生码
+		if err := s.repo.ShareLockTemplate(ctx, in.TemplateID); err != nil {
+			return gcErr(err)
+		}
 		t, found, err := s.repo.TemplateByID(ctx, in.TemplateID, false)
 		if err != nil {
 			return gcErr(err)

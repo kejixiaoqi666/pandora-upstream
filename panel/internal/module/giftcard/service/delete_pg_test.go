@@ -1,9 +1,11 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
@@ -155,5 +157,56 @@ func TestPlanCardOnDeletedPlanPG(t *testing.T) {
 	_, err := e.svc.SaveTemplate(e.asAdmin(ctx), TemplateInput{Name: "引用已删套餐", Type: TypePlan, Rewards: Rewards{PlanID: &planID, PriceID: &priceID}})
 	if ae := errs.As(err); ae == nil || ae.Code != errs.ValidationFailed || !strings.Contains(ae.Fields["rewards"], "已删除") {
 		t.Fatalf("新建模板引用已删除的套餐应 422，得 %v", err)
+	}
+}
+
+// 删模板的事务还没提交时来兑换、生码：都等它提交，再按已删除拒绝（PR #79 审查建议：兑换与生码给模板加共享锁）。
+// 没有共享锁时兑换读到的是删除前的「在用」，等外键检查放行后照样兑出余额。
+func TestRedeemAndGenerateWaitForTemplateDeletePG(t *testing.T) {
+	e, ctx := newCommitEnv(t)
+	tpl := e.mkTemplate(t, ctx, TemplateInput{Type: TypeGeneral, Rewards: Rewards{Balance: dec("3")}})
+	code := e.mkCodes(t, ctx, tpl.ID, 2, nil)[0]
+	user := e.mkUser(t, ctx)
+
+	locked, release, deleted := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		deleted <- e.txm.Do(ctx, func(ctx context.Context) error {
+			if err := e.exec(ctx, `SELECT 1 FROM gift_card_templates WHERE id = ? FOR UPDATE`, tpl.ID); err != nil {
+				return err
+			}
+			if err := e.exec(ctx, `UPDATE gift_card_templates SET deleted_at = now(), deleted_by = ?, status = 'archived' WHERE id = ?`, e.admin, tpl.ID); err != nil {
+				return err
+			}
+			close(locked)
+			<-release
+			return nil
+		})
+	}()
+	<-locked
+	redeemed, generated := make(chan error, 1), make(chan error, 1)
+	go func() {
+		_, err := e.redeem(ctx, user, code, nil)
+		redeemed <- err
+	}()
+	go func() {
+		_, err := e.svc.GenerateCodes(e.asAdmin(ctx), GenerateInput{TemplateID: tpl.ID, Count: 1, Prefix: "W"})
+		generated <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	close(release)
+	if err := <-deleted; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-redeemed; err == nil {
+		t.Fatal("删除提交后兑换应被拒，实际兑出了")
+	}
+	if err := <-generated; errs.As(err) == nil || errs.As(err).Code != errs.Conflict {
+		t.Fatalf("删除提交后生码应 409，得 %v", err)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM gift_card_redemptions`); n != 0 {
+		t.Fatalf("兑换流水 %d 条，期望 0", n)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM gift_card_codes WHERE template_id = ?`, tpl.ID); n != 2 {
+		t.Fatalf("卡密 %d 张，删除后不该再生出码", n)
 	}
 }

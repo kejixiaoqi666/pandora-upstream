@@ -65,6 +65,10 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (RedeemResult, err
 			expired = true
 			return nil
 		}
+		// 共享锁与删模板互斥：删除提交后这里读到的是已归档，不会在已删除的模板上兑出东西
+		if err := s.repo.ShareLockTemplate(ctx, c.TemplateID); err != nil {
+			return gcErr(err)
+		}
 		t, err := s.loadTemplate(ctx, c.TemplateID, false)
 		if err != nil {
 			return err

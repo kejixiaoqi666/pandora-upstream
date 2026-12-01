@@ -70,6 +70,10 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 		// 没有对外地址就拼不出回调与回跳地址（回跳前缀还会退化成 "/"，放过 //evil.example）
 		return IntentDraft{}, errs.Wrap(errs.Internal, errors.New("payment: 没有站点地址（public_base_url）"))
 	}
+	// 与删渠道互斥：删除提交后这里读到的是已删除（停收新单），不会在删掉的渠道上新开意图
+	if err := s.repo.KeyShareProvider(ctx, in.ProviderCode); err != nil {
+		return IntentDraft{}, err
+	}
 	p, ad, err := s.adapterFor(ctx, in.ProviderCode, true)
 	if err != nil {
 		return IntentDraft{}, err

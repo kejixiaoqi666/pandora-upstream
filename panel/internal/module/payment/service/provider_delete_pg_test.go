@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -140,5 +141,49 @@ func TestDeleteOfflineProviderBlockedPG(t *testing.T) {
 	}
 	if n := e.count(t, ctx, `SELECT count(*) FROM payment_providers WHERE code = ? AND deleted_at IS NULL`, OfflineProviderCode); n != 1 {
 		t.Fatal("线下渠道被动了")
+	}
+}
+
+// 删渠道的事务还没提交时来发起支付：等它提交，再按已删除（停收新单）拒绝，不在删掉的渠道上新开意图（PR #79 审查建议）。
+// 没有这把锁时发起支付读到的是删除前的「收新单」，等外键检查放行后照样插进意图。
+func TestBeginIntentWaitsForProviderDeletePG(t *testing.T) {
+	e, ctx := newCommitEnv(t)
+	user := e.mkUser(t, ctx)
+	code := "fake-del-" + uuid.New().String()[:8]
+	_ = e.mkFakeProvider(t, ctx, code)
+	orderID, orderNo := e.mkOrder(t, ctx, user)
+
+	locked, release, deleted := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		deleted <- e.txm.Do(ctx, func(ctx context.Context) error {
+			if err := e.exec(ctx, `SELECT 1 FROM payment_providers WHERE code = ? FOR UPDATE`, code); err != nil {
+				return err
+			}
+			if err := e.exec(ctx, `UPDATE payment_providers SET deleted_at = now(), accepting_new = false WHERE code = ?`, code); err != nil {
+				return err
+			}
+			close(locked)
+			<-release
+			return nil
+		})
+	}()
+	<-locked
+	begun := make(chan error, 1)
+	go func() {
+		begun <- e.txm.Do(ctx, func(ctx context.Context) error {
+			_, err := e.svc.BeginIntent(ctx, e.intentInput(code, orderID, orderNo, user))
+			return err
+		})
+	}()
+	time.Sleep(300 * time.Millisecond)
+	close(release)
+	if err := <-deleted; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-begun; !errors.Is(err, ErrProviderPaused) {
+		t.Fatalf("删除提交后发起支付应回停收新单，得 %v", err)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM payment_intents WHERE order_id = ?`, orderID); n != 0 {
+		t.Fatalf("删掉的渠道上新开了 %d 条意图", n)
 	}
 }

@@ -88,6 +88,12 @@ func (r *Repo) TemplateByID(ctx context.Context, id uuid.UUID, forUpdate bool) (
 	return t, true, nil
 }
 
+// ShareLockTemplate 给模板行加共享锁（FOR SHARE）并持到提交：兑换与生码用它，与删模板（FOR UPDATE）互斥，
+// 删除提交后再读就是新状态，不会在已删除的模板上兑出或生出码。
+func (r *Repo) ShareLockTemplate(ctx context.Context, id uuid.UUID) error {
+	return mapErr(r.d.Conn(ctx).Exec("SELECT 1 FROM gift_card_templates WHERE id = ? FOR SHARE", id).Error)
+}
+
 // ListTemplates 列出模板：deleted 为真只列已删除（软删）的，否则列未归档的（已删除的一定已归档，不在其中）。
 func (r *Repo) ListTemplates(ctx context.Context, deleted bool) ([]model.Template, error) {
 	var out []model.Template
