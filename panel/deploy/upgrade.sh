@@ -27,7 +27,8 @@
 # 迁移对账：goose 只记号不记内容，别人的程序在库里跑过同号不同内容的迁移时，号对得上也不是同一批。pandora migrate up / down
 # 每次执行都把执行的迁移记进库里的账表、执行前先对账，对不上什么都不执行（RUNBOOK 第 23 章）。本脚本在停服之前先用
 # pandora migrate verify 问一次，拒绝时服务还在跑：upgrade 问新程序；要退迁移的 rollback 与 install 问当前程序（它来退），
-# 再问要换上的程序（--upto 它的最高号，P4b 之前的程序答不了，要确认变量）。只认 verify 打印的最后一行 verify-result。
+# 再问要换上的程序（--upto 它的最高号，P4b 之前的程序答不了，要确认变量）；手动 rollback 不退迁移也问快照里的程序。
+# 结论只从 verify 的 stdout 最后一行 verify-result 读，退出码 3、4 一律拒绝。
 #
 # 环境变量：
 #   PANDORA_UPGRADE_TREE=<目录>      不下载，用这个已解好的发布目录（root 独占、带 SHA256SUMS）；这时版本参数可省
@@ -139,41 +140,69 @@ binary_migrations() {
   awk 'NR > 1 && $1 ~ /^[0-9]+$/ { max = $1; if ($3 == "是") n++ } END { if (max == "") exit 1; print max, n + 0 }' <<<"$out"
 }
 
-# ---- 迁移对账（RUNBOOK 第 23 章）。verify_migrations <程序> <谁> [号 N] [用户，缺省 pandora]：只读地问这个程序库里已执行的迁移（给了 N 时只看号
-# 不大于 N 的）是不是它的同一批。只认最后一行 verify-result：不认识 verify 的旧程序打印帮助、退 0，没有这一行。
-# 返回 0 通过；1 对不上或要确认（原因已打印）；2 给不出结论（P4b 之前的程序）
-verify_migrations() {
-  local bin="$1" who="$2" upto="${3:-}" user="${4:-pandora}" out rc=0 last
-  out="$(pandora_run_as "$user" "$bin" migrate verify ${upto:+--upto "$upto"} 2>&1)" || rc=$?
-  last="$(printf '%s\n' "$out" | tail -n 1)"
-  case "$rc:$last" in
-    '0:verify-result: ok') return 0 ;;
-    [34]':verify-result: '*)
-      log "$who与库里已执行的迁移对账没过（${last#verify-result: }）："
-      printf '%s\n' "$out" | sed '$d' | sed 's/^/    /' >&2
-      return 1 ;;
-  esac
-  return 2
+# ---- 迁移对账（RUNBOOK 第 23 章）
+# knows_verify <程序> <用户>：程序的 migrate 子命令里有 verify（P4b 及以后）。只看帮助、不连库。P4b 之前的程序不认识
+# verify：不带参数时打印帮助、退 0，带 --upto 时报 unknown flag、退 1，两种都不是对账结论，所以先按帮助认出它们
+knows_verify() {
+  local help
+  help="$(pandora_run_as "$2" "$1" migrate --help 2>/dev/null)" || return 1
+  grep -qE '^  verify( |$)' <<<"$help"
 }
-# require_verified <程序> <谁> [号 N] [用户]：对账没过就拒绝（什么都没改）；给不出结论的旧程序要运维按第 23 章核对后设确认变量
+# verify_migrations <程序> <谁> [号 N] [用户，缺省 pandora]：只读地问这个程序库里已执行的迁移（给了 N 时只看号不大于 N 的）
+# 是不是它的同一批。结论只从 stdout 的最后一行读（VERIFY_RESULT）：程序非零退出后还会往 stderr 打一行错误，stderr 另收，
+# 原样转给运维。返回 0 通过；1 对账没过（退出码 3、4，不看输出）；2 P4b 之前的程序（不认识 verify）；3 出错（别的退出码，
+# 或退 0 却没有结论），没有结论，确认变量放不过
+verify_migrations() {
+  local bin="$1" who="$2" upto="${3:-}" user="${4:-pandora}" out err rc=0
+  VERIFY_RESULT=""
+  knows_verify "$bin" "$user" || return 2
+  err="$(mktemp)"
+  out="$(pandora_run_as "$user" "$bin" migrate verify ${upto:+--upto "$upto"} 2>"$err")" || rc=$?
+  VERIFY_RESULT="$(printf '%s\n' "$out" | tail -n 1)"
+  if [ "$rc" = 0 ] && [ "$VERIFY_RESULT" = 'verify-result: ok' ]; then rm -f -- "$err"; return 0; fi
+  printf '%s\n' "$out" | sed '/^$/d; s/^/    /' >&2
+  sed 's/^/    /' "$err" >&2
+  rm -f -- "$err"
+  case "$rc" in
+    3 | 4) log "$who与库里已执行的迁移对账没过（${VERIFY_RESULT#verify-result: }，退出码 $rc，见上）"; return 1 ;;
+  esac
+  log "$who对账出错（pandora migrate verify 退出码 $rc，没有对账结论，见上）"
+  return 3
+}
+# require_verified <confirm|refuse> <程序> <谁> [号 N] [用户]：对账没过、出错都拒绝（什么都没改）。P4b 之前的程序给不出结论：
+# confirm 时要运维按第 23 章核对后设确认变量（等于库里的版本）才放行；refuse 时直接拒绝（要用它跑迁移、退迁移的程序必须答得出）
 require_verified() {
-  local rc=0 db
+  local old="$1" rc=0 db
+  shift
   verify_migrations "$@" || rc=$?
   case "$rc" in
     0) return 0 ;;
-    1) die "$2与库里已执行的迁移对账没过（见上，RUNBOOK 第 23 章）：没有账的迁移按第 23 章只读核对后设 PANDORA_MIGRATIONS_VERIFIED=<库里的版本> 重跑；对不上的（mismatch）确认变量放不过，先查 goose_db_version 与对方的迁移原文，由维护者决定顺延还是收编，不要手工改 goose_db_version。没有改任何东西" ;;
+    1)
+      case "$VERIFY_RESULT" in
+        'verify-result: needs-confirmation '*)
+          die "$2与库里已执行的迁移对账没过：有没有账的已执行迁移（见上）。按 RUNBOOK 第 23 章「拒绝二」只读核对，确认是同一批后设 PANDORA_MIGRATIONS_VERIFIED=${VERIFY_RESULT##* } 重跑。没有改任何东西" ;;
+        *)
+          die "$2与库里已执行的迁移对不上（见上）：确认变量放不过。先查 goose_db_version、账表与对方的迁移原文，由维护者决定顺延还是收编，不要手工改 goose_db_version（RUNBOOK 第 23 章「拒绝一」）。没有改任何东西" ;;
+      esac ;;
+    3) die "$2对账出错，没有结论（见上）：确认变量放不过，先查清原因（RUNBOOK 第 23 章）。没有改任何东西" ;;
   esac
+  [ "$old" = confirm ] \
+    || die "$2给不出对账结论（不认识 pandora migrate verify：P4b 之前的版本或不是本项目构建的），这一步要用它跑迁移，不用它（RUNBOOK 第 23 章）。没有改任何东西"
   db="$(db_version)" || die "读不出库里的迁移版本；没有改任何东西"
   if [ "${PANDORA_MIGRATIONS_VERIFIED:-}" = "$db" ]; then
     log "注意：$2给不出对账结论（P4b 之前的版本），按 PANDORA_MIGRATIONS_VERIFIED=$db 放行（运维已按 RUNBOOK 第 23 章核对）"
     return 0
   fi
-  die "$2给不出对账结论（pandora migrate verify；P4b 之前的版本或不是本项目构建的），没法确认它与库里已执行的迁移是同一批。按 RUNBOOK 第 23 章只读核对后设 PANDORA_MIGRATIONS_VERIFIED=$db 重跑${PANDORA_MIGRATIONS_VERIFIED:+（现在设的是 $PANDORA_MIGRATIONS_VERIFIED，不等于库里的 $db）}；没有改任何东西"
+  die "$2给不出对账结论（不认识 pandora migrate verify：P4b 之前的版本或不是本项目构建的），没法确认它与库里已执行的迁移是同一批。按 RUNBOOK 第 23 章只读核对后设 PANDORA_MIGRATIONS_VERIFIED=$db 重跑${PANDORA_MIGRATIONS_VERIFIED:+（现在设的是 $PANDORA_MIGRATIONS_VERIFIED，不等于库里的 $db）}；没有改任何东西"
 }
-# 发布包里有 deploy/MIGRATE-MANIFEST 时，要与包里程序给出的清单逐字相同（P4b 之前的包没有这份文件）
+# 发布包里的 deploy/MIGRATE-MANIFEST 要与包里程序给出的清单逐字相同。只有 P4b 之前的包（程序不认识 verify）可以没有这份文件
 check_tree_manifest() {
   local tree="$1" out
-  [ -f "$tree/deploy/MIGRATE-MANIFEST" ] || return 0
+  if [ ! -f "$tree/deploy/MIGRATE-MANIFEST" ]; then
+    ! knows_verify "$tree/bin/pandora" pandora \
+      || die "发布包缺 deploy/MIGRATE-MANIFEST，包里的程序却认识 migrate verify（P4b 及以后的都带这份清单）：发布包不对。没有改任何东西"
+    return 0
+  fi
   out="$(pandora_run "$tree/bin/pandora" migrate manifest 2>/dev/null)" || out=""
   [ -n "$out" ] && [ "$out" = "$(cat -- "$tree/deploy/MIGRATE-MANIFEST")" ] \
     || die "发布包里的 deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单不一致，发布包不对。没有改任何东西"
@@ -399,7 +428,7 @@ restore_snapshot() {
 
 # 回到快照。mode=auto 是升级失败时的自动回滚；manual 时退迁移要 PANDORA_UPGRADE_CONFIRM_DOWN=1
 rollback_to() {
-  local snap="$1" mode="$2" target db cur_max rec from rc
+  local snap="$1" mode="$2" target db cur_max rec from
   target="$(env_value "$snap/snapshot.env" DB_VERSION)"
   [[ "$target" =~ ^[0-9]+$ ]] || die "快照 $snap 缺 DB_VERSION"
   # 没记 INSTALL_RECORD 的旧格式快照按 none 比：快照之后才有了记录，说明 install.sh 升过
@@ -415,16 +444,12 @@ rollback_to() {
   if (( db > target )) && [ "$mode" != auto ] && [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; then
     die "回到快照要把迁移从 $db 退到 $target，会丢掉这些迁移加的列和表里的数据。确认后加 PANDORA_UPGRADE_CONFIRM_DOWN=1 重跑；什么都没改"
   fi
-  if (( db > target )); then
-    # 退迁移跑的是当前程序的 Down：先问它（migrate down 自己还会再对一次账）
-    rc=0; verify_migrations "$INSTALL_DIR/bin/pandora" 当前程序 || rc=$?
-    case "$rc" in
-      1) die "当前程序与库里已执行的迁移对账没过（见上），不用它退迁移（RUNBOOK 第 23 章）；什么都没改" ;;
-      2) die "当前程序给不出对账结论（P4b 之前的版本或不是本项目构建的），不用它退迁移（RUNBOOK 第 23 章）；什么都没改" ;;
-    esac
-    # 换回的程序要认识退完之后库里的迁移。自动回滚换回的是几分钟前正在跑的程序，升级前库就在它下面跑着，不再问
-    [ "$mode" = auto ] || require_verified "$snap/bin/pandora" 快照里的程序 "$target" -
-  fi
+  # 退迁移跑的是当前程序的 Down：先问它（migrate down 自己还会持锁再对一次账）
+  (( db == target )) || require_verified refuse "$INSTALL_DIR/bin/pandora" 当前程序
+  # 换回的程序要认识（退完之后的）库里的迁移，退不退迁移都问；快照目录 root 独占，以 root 跑。
+  # 豁免只有一种：同一次 upgrade 运行里失败后的自动回滚（mode=auto），快照就是这次运行开始时拍的、换回的是几分钟前
+  # 正在跑的程序，当前程序的 down 又持锁对过全部 goose 行，快照之后有人动过库它就拒绝（RUNBOOK 第 23 章）
+  [ "$mode" = auto ] || require_verified confirm "$snap/bin/pandora" 快照里的程序 "$target" -
   log "回滚到快照 ${snap##*/}（$(env_value "$snap/snapshot.env" FROM)，迁移 $target）"
   stop_services || die "停服务失败"
   if (( db > target )); then
@@ -471,9 +496,7 @@ cmd_upgrade() {
     || die "库里执行过 $applied 个迁移，新程序只认识其中 $new_applied 个：库与这个版本不是同一条迁移线。没有改任何东西"
   # 号对上了还要内容对上：库里已执行的每个号，新程序里都是同一份迁移（新程序的 migrate up 自己还会再对一次账）
   check_tree_manifest "$tree"
-  rc=0; verify_migrations "$tree/bin/pandora" 这一版 || rc=$?
-  [ "$rc" != 2 ] || die "这一版程序给不出对账结论（pandora migrate verify；P4b 之前的版本或不是本项目构建的），upgrade 不装它。没有改任何东西"
-  [ "$rc" = 0 ] || die "这一版与库里已执行的迁移对账没过（见上，RUNBOOK 第 23 章）：没有账的迁移按第 23 章只读核对后设 PANDORA_MIGRATIONS_VERIFIED=<库里的版本> 重跑；对不上的（mismatch）确认变量放不过，先查 goose_db_version 与对方的迁移原文，由维护者决定顺延还是收编，不要手工改 goose_db_version。没有改任何东西"
+  require_verified refuse "$tree/bin/pandora" 这一版
   log "升级 $FROM_LABEL → $TO_LABEL；迁移 $db → $new_max"
 
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -553,16 +576,12 @@ cmd_install() {
     read -r cur_max _ < <(binary_migrations "$INSTALL_DIR/bin/pandora") || die "当前程序读不出迁移状态；没有改任何东西"
     cur_ver="$(env_value "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)"
     (( cur_max >= db )) || die "当前程序只认识到迁移 $cur_max，库里是 $db，没法退；没有改任何东西。要用户决定是否恢复备份"
-    # 退迁移跑的是当前程序的 Down：先问它（migrate down 自己还会再对一次账）
-    rc=0; verify_migrations "$INSTALL_DIR/bin/pandora" 当前程序 || rc=$?
-    case "$rc" in
-      1) die "当前程序与库里已执行的迁移对账没过（见上），不用它退迁移（RUNBOOK 第 23 章）；没有改任何东西" ;;
-      2) die "当前程序给不出对账结论（P4b 之前的版本或不是本项目构建的），不用它退迁移（RUNBOOK 第 23 章）；没有改任何东西" ;;
-    esac
+    # 退迁移跑的是当前程序的 Down：先问它（migrate down 自己还会持锁再对一次账）
+    require_verified refuse "$INSTALL_DIR/bin/pandora" 当前程序
   fi
   # 这一版的迁移里号不大于它最高号的，要与库里已执行的是同一批。P4b 之前的发布包给不出结论：要确认变量
   check_tree_manifest "$tree"
-  require_verified "$tree/bin/pandora" 这一版 "$new_max"
+  require_verified confirm "$tree/bin/pandora" 这一版 "$new_max"
   log "走 install：$FROM_LABEL → $TO_LABEL；库里迁移 $db，这一版最高 $new_max"
 
   log "加密备份（pandora-backup.service，含配置了的异地上传）"

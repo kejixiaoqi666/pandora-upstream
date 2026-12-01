@@ -1793,14 +1793,15 @@ goose 在库里（`goose_db_version`）只记执行过哪些**版本号**，不�
 
 ### 账表与什么时候对账
 
-- **账表** `pandora_migration_ledger`：`pandora migrate up / down` 每次执行完，把 goose 这次真正执行的行（`goose_db_version` 的 `id`、`version_id`、`tstamp` 三样当键）连同这一版迁移的文件名与 sha256 记进去（`how = applied`）。它和 `goose_db_version` 一样由迁移程序自己维护、属主是迁移角色，运行角色读不到，随核心备份走。别的程序（P4b 之前的版本、别人构建的）执行或退迁移不记账，它们新加的 goose 行就没有账；一个号被退掉再重跑，`id` 和 `tstamp` 都变了，旧账不再作证。
+- **账表** `pandora_migrations.ledger`：`pandora migrate up / down` 每次执行完，把 goose 这次真正执行的行（`goose_db_version` 的 `id`、`version_id`、`tstamp` 三样当键）连同这一版迁移的文件名与 sha256 记进去（`how = applied`）。它和 `goose_db_version` 一样由迁移程序自己维护，schema 与表的属主都是迁移角色（不是的话 `verify` 与 `up` / `down` 直接报错）。放在专用 schema 里，运行角色没有这个 schema 的权限，回滚时换回的旧版 `configure-app-role.sql` 只给 `public` 下的表授权，碰不到它。它随核心备份走（整库导出），恢复后照样对得上。别的程序（P4b 之前的版本、别人构建的）执行或退迁移不记账，它们新加的 goose 行就没有账；一个号被退掉再重跑，`id` 和 `tstamp` 都变了，旧账不再作证。
 - **对账**：库里每一条已执行的 goose 行都要有账，且账上的文件名、sha256 与要跑迁移的这一版相同。三种结果：
   - `ok`；
   - `mismatch`：库里有这一版没有的号，或账上记的是另一份迁移。确认变量放不过（见「拒绝一」）；
   - `needs-confirmation <V>`：有的行没有账（V 是库里已执行的最高版本）。运维按下面「拒绝二」核对后设 `PANDORA_MIGRATIONS_VERIFIED=<V>` 才放行，放行的行补记为 `how = confirmed`，日志（stderr，经脚本进 journal）记下是哪几行、谁连的库。
-- **谁对账**：程序本身——`pandora migrate up`、`pandora migrate down [--to N]` 持 goose 的会话锁先对账再执行，对不上退出码 3（要确认）或 4（对不上），什么都不执行。部署脚本在停服之前先用只读的 `pandora migrate verify` 问一次：`install.sh` 升级时问这一版；`upgrade.sh upgrade` 问新版；要退迁移的 `upgrade.sh rollback` 与 `upgrade.sh install <旧版本>` 先问当前程序（Down 是它的，给不出结论或对不上都拒绝），再问要换上的程序（只看号不大于它最高号的，`--upto`）。自动回滚换回的是几分钟前正在跑的程序，不再问它。
+- **谁对账**：程序本身——`pandora migrate up`、`pandora migrate down [--to N]` 持 goose 的会话锁先对账再执行，对不上退出码 3（要确认）或 4（对不上），什么都不执行。等锁有上限（up / down 5 分钟，verify 30 秒），等不到报错，不算通过。部署脚本在停服之前先用只读的 `pandora migrate verify` 问一次：`install.sh` 升级时问这一版；`upgrade.sh upgrade` 问新版；要退迁移的 `upgrade.sh rollback` 与 `upgrade.sh install <旧版本>` 先问当前程序（Down 是它的，给不出结论或对不上都拒绝），再问要换上的程序（只看号不大于它最高号的，`--upto`）。手动 `rollback` 不退迁移也问快照里的程序。
+- **唯一的豁免**：同一次 `upgrade.sh upgrade` 运行里失败后的**自动回滚**不问快照里的程序。快照就是这次运行开始时拍的，换回的是几分钟前正在跑的那个程序；退迁移的是当前程序的 `down`，它持锁对过全部 goose 行，快照之后有人动过库它就拒绝。手动 `rollback`、`install` 回旧版都照样问。
 
-拒绝时输出逐行列出对不上的 goose 行（版本、goose 行 id、执行时间、这一版的文件名），最后一行是 `verify-result: …`，并写「RUNBOOK 第 23 章」。服务没停，程序、库都没动。
+拒绝时输出逐行列出对不上的 goose 行（版本、goose 行 id、执行时间、这一版的文件名），`verify` 的 stdout 最后一行是 `verify-result: …`（程序非零退出后还会往 stderr 打一行错误，脚本只认 stdout），并写「RUNBOOK 第 23 章」。服务没停，程序、库都没动。脚本见到退出码 3、4 一律拒绝；别的非零退出码（连不上库、等锁超时、账表属主不对）或没有结论，算出错拒绝，确认变量放不过，先查清原因。不认识 `verify` 的 P4b 之前的程序（`pandora migrate --help` 里没有 verify）才算「给不出结论」，见拒绝二。
 
 ### 拒绝一：`mismatch`（同号不同内容，或库里有这一版没有的号）
 
@@ -1810,7 +1811,7 @@ goose 在库里（`goose_db_version`）只记执行过哪些**版本号**，不�
 
    ```bash
    pg -c "SELECT g.id, g.version_id, g.tstamp, l.file, l.sha256, l.how FROM goose_db_version g
-          LEFT JOIN pandora_migration_ledger l ON l.goose_id = g.id AND l.version_id = g.version_id AND l.tstamp = g.tstamp
+          LEFT JOIN pandora_migrations.ledger l ON l.goose_id = g.id AND l.version_id = g.version_id AND l.tstamp = g.tstamp
           WHERE g.is_applied ORDER BY g.id"
    ```
 
@@ -1821,11 +1822,13 @@ goose 在库里（`goose_db_version`）只记执行过哪些**版本号**，不�
 
 库里的号比这一版还高（输出写「库里的迁移已到 X，这一版只到 Y」）时不是内容问题：回到旧版走 `upgrade.sh install <旧版本>`（第 21 章），它先用认识这些迁移的当前程序退。
 
-不要做的：手工 `UPDATE` / `DELETE` / `INSERT` `goose_db_version` 或 `pandora_migration_ledger`；手工补表结构「凑成」本项目的样子；删账表（删了只是丢掉账，掉进拒绝二，再设确认变量就等于把对不上的迁移放过去了）。
+不要做的：手工 `UPDATE` / `DELETE` / `INSERT` `goose_db_version` 或 `pandora_migrations.ledger`；手工补表结构「凑成」本项目的样子；删账表（删了只是丢掉账，掉进拒绝二，再设确认变量就等于把对不上的迁移放过去了）。
 
 ### 拒绝二：`needs-confirmation <V>`（没有账，要设确认变量）
 
 常见于：从 P4b 之前的版本第一次升级（那时还没有账表）；面板机上的程序被人换过、在库上执行过迁移；某个号被别的程序退掉又重跑过；回到 P4b 之前的发布包（它给不出对账结论）。
+
+还有一种：上一次 `pandora migrate up / down` 在 goose 执行完、记账之前被杀掉（断电、OOM、`kill -9`）。goose 每个迁移自己一个事务，记账在它之后，中间被杀的那几行有 goose 行、没有账。这时下一次 `verify`、`up`、`down` 都判没有账；升级失败后的自动回滚，它的 `down` 同样拒绝，停在服务已停（输出写 `needs-confirmation`）。处理：没有账的只会是被杀的那一次运行执行的号，按下面第 1 步看它们的 `tstamp` 落在那次升级的时间里（`/var/lib/pandora-upgrade/history`、journal），按第 2 步核表结构，对上就设确认变量重跑：要回滚就 `PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=<V> … rollback`，要继续就重跑升级。
 
 设之前对输出列出的每一行逐项只读核对，**每一项都对上**才设；有一项说不清就当成拒绝一处理：
 
@@ -1843,6 +1846,11 @@ PANDORA_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/deploy.sh install <
 ```
 
 放行时这些行补记进账表（`how = confirmed`），下一次就有账了，不用再设。
+
+### 已知限制
+
+- 快照里的程序以 root 跑 `verify`，也没核它是不是本项目构建的：快照目录只有 root 能写，能篡改它的人已经有 root。
+- 确认变量只绑库里的最高版本 V，不绑具体哪几行：停服前核对之后、`up` 之前又有人往库里加了没有账的行，也会一起补记成 confirmed。这要有人在同一时间拿着属主权限动库；设变量之前、之后都不要让别人动库。
 
 ### 什么时候升级处理
 

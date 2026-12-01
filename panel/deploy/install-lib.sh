@@ -1089,19 +1089,28 @@ pandora_check_release_manifest() {
   rm -f -- "$w"
 }
 
-# 这一版程序只读对账（pandora migrate verify），只认最后一行 verify-result；对不上时把程序逐行列出的原样转给运维
+# 这一版程序只读对账（pandora migrate verify）。结论只从 stdout 的最后一行 verify-result 读：程序非零退出后还会往 stderr
+# 打一行错误，stderr 另收、原样转给运维。退出码 3、4 一律拒绝；别的非零退出码、或退 0 却没有结论，都算出错拒绝
+# （这一版来自核过 MIGRATE-MANIFEST 的发布包，一定认识 verify）
 pandora_verify_migrations() {
-  local root="$1" out rc=0 last
-  out="$(pandora_cli_as - "$root/bin/pandora" yes migrate verify 2>&1)" || rc=$?
+  local root="$1" out err rc=0 last
+  err="$(mktemp)"
+  out="$(pandora_cli_as - "$root/bin/pandora" yes migrate verify 2>"$err")" || rc=$?
   last="$(printf '%s\n' "$out" | tail -n 1)"
   if [ "$rc" = 0 ] && [ "$last" = 'verify-result: ok' ]; then
-    printf '%s\n' "$out" | sed '$d' | sed 's/^/    /'
+    printf '%s\n' "$out" | sed '$d; /^$/d; s/^/    /'
+    rm -f -- "$err"
     return 0
   fi
-  printf '%s\n' "$out" | sed 's/^/    /' >&2
-  case "$last" in
-    'verify-result: '*) printf '%s\n' "库里已执行的迁移与这一版对账没过（${last#verify-result: }，见上，RUNBOOK 第 23 章）" >&2 ;;
-    *) printf '%s\n' "这一版程序对账没给出结论（pandora migrate verify 退出码 $rc，见上）" >&2 ;;
+  printf '%s\n' "$out" | sed '/^$/d; s/^/    /' >&2
+  sed 's/^/    /' "$err" >&2
+  rm -f -- "$err"
+  case "$rc:$last" in
+    '3:verify-result: needs-confirmation '*)
+      printf '%s\n' "库里有没有账的已执行迁移（见上）：按 RUNBOOK 第 23 章「拒绝二」只读核对，确认是同一批后设 PANDORA_MIGRATIONS_VERIFIED=${last##* } 重跑" >&2 ;;
+    3:* | 4:*)
+      printf '%s\n' "库里已执行的迁移与这一版对不上（见上，退出码 $rc）：确认变量放不过。先查 goose_db_version、账表与对方的迁移原文，由维护者决定顺延还是收编，不要手工改 goose_db_version（RUNBOOK 第 23 章「拒绝一」）" >&2 ;;
+    *) printf '%s\n' "这一版程序对账出错，没有结论（pandora migrate verify 退出码 $rc，见上）：确认变量放不过，先查清原因（RUNBOOK 第 23 章）" >&2 ;;
   esac
   return 1
 }

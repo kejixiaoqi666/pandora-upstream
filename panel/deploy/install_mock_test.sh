@@ -133,6 +133,7 @@ verdict() {
   v="\$(cat "\$T/state/verdict" 2>/dev/null || echo ok)"
   top=\$( [ -f "\$g" ] && awk '\$2 > m { m = \$2 } END { print m + 0 }' "\$g" || echo 0)
   case "\$v" in
+    broken) printf 'mock: 连不上库\\\\n' >&2; return 1 ;;
     mismatch) printf '  版本 3（goose 行 id 4，执行于 2026-01-01 00:00:00）：账上记的是 00003_x.sql，这一版是 00003_three.sql\\nverify-result: mismatch\\n'; return 4 ;;
     unrecorded)
       if [ "\${PANDORA_MIGRATIONS_VERIFIED:-}" != "\$top" ]; then
@@ -799,14 +800,14 @@ grep -q '^pandora-env migrate db=1 mig=1 canary= verified=$' "$EV" || fail 'case
 # --- 用例 11：mismatch：拒绝、逐行列出、指向第 23 章，确认变量也放不过 ----------------------------------
 mm_setup
 echo mismatch >"$T/state/verdict"
-refused case11 "$MM_REL" '版本 3（goose 行 id 4' 'verify-result: mismatch' '迁移对账没过' '第 23 章'
+refused case11 "$MM_REL" '版本 3（goose 行 id 4' 'verify-result: mismatch' '确认变量放不过' '不要手工改 goose_db_version' '第 23 章'
 PANDORA_MIGRATIONS_VERIFIED=3 refused case11-verified "$MM_REL" 'verify-result: mismatch'
 
 # --- 用例 12：没有账（P4b 之前迁的库）：拒绝并提示确认变量；设错拒绝；设对放行，确认变量交给 verify 与 migrate up，
 #     其它子命令拿不到 ------------------------------------------------------------------------------------
 mm_setup
 echo unrecorded >"$T/state/verdict"
-refused case12 "$MM_REL" 'verify-result: needs-confirmation 3'
+refused case12 "$MM_REL" 'verify-result: needs-confirmation 3' 'PANDORA_MIGRATIONS_VERIFIED=3 重跑'
 PANDORA_MIGRATIONS_VERIFIED=2 refused case12-wrong "$MM_REL" 'needs-confirmation 3'
 PANDORA_MIGRATIONS_VERIFIED=3 run_install "$MM_REL" '' || fail "case12 verified exit: $(tail -5 "$OUT")"
 [ "$(db_top)" = 4 ] && [ ! -f "$T/state/verdict" ] || fail 'case12 should migrate and record'
@@ -818,7 +819,11 @@ run_install "$MM_REL" '' || fail 'case12 rerun after the confirmed install shoul
 mm_setup 1
 printf '%s\n' 'Usage:' '  pandora migrate [command]' >"$MM_REL/deploy/MIGRATE-MANIFEST"
 ( cd "$MM_REL" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
-refused case13 "$MM_REL" '对账没给出结论'
+refused case13 "$MM_REL" '对账出错，没有结论'
+# --- 用例 13b：verify 非零退出却没有结论（比如连不上库）：算出错拒绝，确认变量放不过 ------------------------
+mm_setup
+echo broken >"$T/state/verdict"
+PANDORA_MIGRATIONS_VERIFIED=3 refused case13b "$MM_REL" '对账出错，没有结论' 'pandora migrate verify 退出码 1' 'mock: 连不上库'
 
 # --- 用例 14：包里的清单文件与程序对不上：拒绝 --------------------------------------------------------------
 mm_setup
@@ -826,4 +831,4 @@ printf '%s\n' "$OURS3" >"$MM_REL/deploy/MIGRATE-MANIFEST"
 ( cd "$MM_REL" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
 refused case14 "$MM_REL" 'deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单（pandora migrate manifest）不一致'
 
-printf 'install mock: 14 cases passed\n'
+printf 'install mock: 15 cases passed\n'

@@ -61,8 +61,9 @@ chmod 0755 "$T/bin"/*
 # $T/db.seq 是用过的最大 id；$T/ledger 是账表，每行「id 版本 sha」。
 # 假 pandora 的逻辑在 $T/fakepandora.sh，make_bin 只写一个带标记的外壳：
 #   MAX=n 程序里的最高迁移号；FAILAT=n migrate up 到 n 失败（之前的照常执行、记账）；SKIP=n 程序里没有迁移 n；
-#   THEIRS=n 迁移 n 是另一份（别人的同号迁移，内容不同）；NOVERIFY 像 P4b 之前或别人构建的程序：不认识 verify 与
-#   manifest（打印帮助、退 0），执行迁移不记账、不对账，down 不认 --to
+#   THEIRS=n 迁移 n 是另一份（别人的同号迁移，内容不同）；NOVERIFY 像 P4b 之前或别人构建的程序（同实测的旧程序）：
+#   migrate --help 里没有 verify，verify 与 manifest 打印帮助、退 0，verify --upto 报 unknown flag、退 1，
+#   执行迁移不记账、不对账，down 不认 --to。verify 同真程序：结论打在 stdout，非零退出时再往 stderr 打一行错误
 cat >"$T/fakepandora.sh" <<'FAKE'
 self="$1"; shift
 T='__T__'
@@ -105,11 +106,17 @@ gate() {
 }
 prune() { awk 'NR == FNR { k[$1 " " $2] = 1; next } ($1 " " $2) in k' "$db" "$led" >"$led.t"; mv "$led.t" "$led"; }
 case "$1 $2" in
+  "migrate --help")
+    printf 'Available Commands:\n  down        回退\n  status      状态\n  up          执行\n'
+    [ "$old" = 1 ] || printf '  manifest    清单\n  verify      只读对账\n' ;;
   "migrate manifest")
     if [ "$old" = 1 ]; then echo 'Usage: pandora migrate [command]'; exit 0; fi
     for ((v = 1; v <= max; v++)); do has "$v" || continue; printf '%d %05d_%s.sql %s\n' "$v" "$v" "$(name "$v")" "$(sha "$v")"; done ;;
   "migrate verify")
-    if [ "$old" = 1 ]; then echo 'Usage: pandora migrate [command]'; exit 0; fi
+    if [ "$old" = 1 ]; then
+      if [ "${3:-}" = --upto ]; then echo 'Error: unknown flag: --upto' >&2; exit 1; fi
+      echo 'Usage: pandora migrate [command]'; exit 0
+    fi
     upto=0; [ "${3:-}" != --upto ] || upto="$4"
     echo "verify $upto ${PANDORA_MIGRATIONS_VERIFIED:-} $(basename "$(dirname "$(dirname "$self")")")" >>"$T/verify.log"
     # 同真程序：结论打在 stdout，非零退出时 root.Execute 再往 stderr 打一行错误
@@ -486,7 +493,7 @@ reset
 : >"$T/ledger"
 make_tree "$T/v2" v2.0.0 5
 if upgrade_to "$T/v2"; then fail '20: 没有账应拒绝'; fi
-grep -q 'needs-confirmation 3' "$T/out" && grep -q 'PANDORA_MIGRATIONS_VERIFIED=<库里的版本>' "$T/out" || fail '20: 应提示确认变量'
+grep -q 'needs-confirmation 3' "$T/out" && grep -q 'PANDORA_MIGRATIONS_VERIFIED=3 重跑' "$T/out" || fail '20: 应提示确认变量'
 unchanged 20; nothing_done 20
 if upgrade_to "$T/v2" PANDORA_MIGRATIONS_VERIFIED=2; then fail '20: 确认变量设错应拒绝'; fi
 unchanged 20b
@@ -520,7 +527,7 @@ snapbin="$(ls -d "$SB"/var/lib/pandora-upgrade/snapshots/*)/bin/pandora"
 make_bin "$SB/opt/pandora/bin/pandora" 5 THEIRS=5
 : >"$T/order.log"
 if run PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" rollback; then fail '22: 当前程序的 5 不同应拒绝回滚'; fi
-grep -q '版本 5（goose 行 id 5）：账上的内容不同' "$T/out" && grep -q '不用它退迁移' "$T/out" || fail '22: 应列出 5'
+grep -q '版本 5（goose 行 id 5）：账上的内容不同' "$T/out" && grep -q '当前程序与库里已执行的迁移对不上' "$T/out" || fail '22: 应列出 5'
 [ "$(db_top)" = 5 ] || fail '22: 不该退迁移'; nothing_done 22
 make_bin "$SB/opt/pandora/bin/pandora" 5 NOVERIFY
 if run PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" rollback; then fail '22b: 当前程序给不出结论应拒绝回滚'; fi
@@ -529,7 +536,7 @@ grep -q '当前程序给不出对账结论' "$T/out" || fail '22b: 应说明当�
 make_bin "$SB/opt/pandora/bin/pandora" 5
 make_bin "$snapbin" 3 THEIRS=2
 if run PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" rollback; then fail '22c: 快照里程序的 2 不同应拒绝'; fi
-grep -q '版本 2（goose 行 id 2）：账上的内容不同' "$T/out" && grep -q '快照里的程序与库里已执行的迁移对账没过' "$T/out" || fail '22c: 应列出 2'
+grep -q '版本 2（goose 行 id 2）：账上的内容不同' "$T/out" && grep -q '快照里的程序与库里已执行的迁移对不上' "$T/out" || fail '22c: 应列出 2'
 grep -q '^verify 3 5 ' "$T/verify.log" || fail "22c: 快照里的程序应按 --upto 3 对账：$(cat "$T/verify.log")"
 [ "$(db_top)" = 5 ] || fail '22c: 不该退迁移'; nothing_done 22c
 make_bin "$snapbin" 3 NOVERIFY
@@ -558,14 +565,32 @@ if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '22e: 库�
 grep -q '比快照时的 3 还低' "$T/out" || fail '22e: 应说明库比快照低'
 nothing_done 22e
 
+# 22g 从 P4b 之前的版本（库里没有账）第一次升级，设对确认变量后新版起不来：同一次运行里的自动回滚不问快照里的旧程序
+#     （问了它就停在服务已停：旧程序给不出结论，确认值 3 又不等于那时库里的 5），能把服务带回来；当前程序照样对账
 reset
-make_tree "$T/v2" v2.0.0 5
-upgrade_to "$T/v2" || fail '22e: 升级应成功'
-foreign_down 5; foreign_down 4; foreign_down 3
+: >"$T/ledger"
+make_bin "$SB/opt/pandora/bin/pandora" 3 NOVERIFY
+make_tree "$T/v2" v2.0.0 5 BROKEN
+rc=0; upgrade_to "$T/v2" PANDORA_MIGRATIONS_VERIFIED=3 || rc=$?
+[ "$rc" = 2 ] || fail "22g: 应自动回滚、退出码 2，得到 $rc"
+[ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] || fail "22g: 服务没回到旧版 bin=$(bin_max) db=$(db_top)"
+grep -q '^verify 0 3 pandora$' "$T/verify.log" && ! grep -q '^verify 3 ' "$T/verify.log" \
+  || fail "22g: 自动回滚应只问当前程序、不问快照程序：$(cat "$T/verify.log")"
+# 22h 手动 rollback 到同一个快照（库已在快照的版本，不用退迁移）仍要问快照里的程序：旧程序给不出结论，没设确认变量拒绝
 : >"$T/order.log"
-if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '22e: 库比快照低应拒绝'; fi
-grep -q '比快照时的 3 还低' "$T/out" || fail '22e: 应说明库比快照低'
-nothing_done 22e
+if run bash "$UP" rollback; then fail '22h: 手动回滚不退迁移也应问快照程序'; fi
+grep -q '快照里的程序给不出对账结论' "$T/out" && grep -q 'PANDORA_MIGRATIONS_VERIFIED=3' "$T/out" || fail '22h: 应要求确认变量'
+nothing_done 22h
+run PANDORA_MIGRATIONS_VERIFIED=3 bash "$UP" rollback || fail '22h: 设对确认变量应能回滚'
+# 22i 不退迁移的手动回滚，快照里的 P4b+ 程序 2 对不上：拒绝，确认变量放不过
+reset
+make_tree "$T/v2" v2.0.0 3
+upgrade_to "$T/v2" || fail '22i: 升级应成功'
+make_bin "$(ls -d "$SB"/var/lib/pandora-upgrade/snapshots/*)/bin/pandora" 3 THEIRS=2
+: >"$T/order.log"
+if run PANDORA_MIGRATIONS_VERIFIED=3 bash "$UP" rollback; then fail '22i: 快照程序对不上应拒绝'; fi
+grep -q '版本 2（goose 行 id 2）：账上的内容不同' "$T/out" && grep -q '确认变量放不过' "$T/out" || fail '22i: 应列出 2'
+nothing_done 22i
 
 # 23. install 回到旧版要退迁移：当前程序的 5 不同拒绝；目标版本的 2 不同也拒绝；包里的清单与程序不一致拒绝；
 #     都不备份、不退迁移；全对上时一次 down --to 退到 3
@@ -593,6 +618,12 @@ printf '1 00001_m1.sql %064d\n' 0 >"$T/v1y/deploy/MIGRATE-MANIFEST"
 if run PANDORA_UPGRADE_TREE="$T/v1y" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '23c: 包里的清单与程序不一致应拒绝'; fi
 grep -q 'deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单不一致' "$T/out" || fail '23c: 应说明清单不一致'
 [ "$(db_top)" = 5 ] || fail '23c: 不该退迁移'; nothing_done 23c
+# 23f 包里的程序认识 verify，却没带 MIGRATE-MANIFEST：拒绝（只有 P4b 之前的包可以没有）
+rm -f "$T/v1y/deploy/MIGRATE-MANIFEST"
+(cd "$T/v1y" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+if run PANDORA_UPGRADE_TREE="$T/v1y" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '23f: 缺清单的 P4b+ 包应拒绝'; fi
+grep -q '发布包缺 deploy/MIGRATE-MANIFEST' "$T/out" || fail '23f: 应说明缺清单'
+[ "$(db_top)" = 5 ] || fail '23f: 不该退迁移'; nothing_done 23f
 : >"$T/ops.log"
 run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '23d: 都对上的 install 回 v1 应成功'
 [ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail '23d: 没回到 v1'
