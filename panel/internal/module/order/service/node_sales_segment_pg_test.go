@@ -14,6 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	noderepo "github.com/aegispanel/aegis/internal/module/node/repo"
 	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
@@ -126,8 +127,6 @@ func TestServerDeleteBlockedByZeroCentPaidGrantPG(t *testing.T) {
 
 // 授权上只有没记段的单（C2f 第二轮审查应改 5）：有没有付费授权按估出的段算，和记了段的同一个判断（spansRefund 的「还没用完」）。
 // 0.01 元的月单没记段、商品已下架，两天后退款截成 0：仍是有效的付费授权，删服务器 409 nodes_sold。
-// 后台再把到期延长 3 个月、两个月后：估出的付费段已用完，只剩后台延长的时间，不算付费授权（照第 32 项只作废）；
-// 修之前没记段的单只要实付为正就一律算付费授权，这里得 1。
 func TestServerDeleteUnrecordedPaidGrantPG(t *testing.T) {
 	e, ctx := newEnv(t)
 	cat := nodeShopEnv(t, e)
@@ -155,12 +154,117 @@ func TestServerDeleteUnrecordedPaidGrantPG(t *testing.T) {
 	if ee := errs.As(err); ee == nil || ee.Code != errs.Conflict || ee.Fields["reason"] != "nodes_sold" {
 		t.Fatalf("删服务器应 409 nodes_sold，得 %v", err)
 	}
+}
 
-	e.setGrantEnd(t, ctx, f.node, u, e.grantEndOf(t, ctx, f.node, u).AddDate(0, 3, 0))
-	e.svc.now = func() time.Time { return paid.AddDate(0, 2, 0) }
-	if _, p := e.refundOf(t, ctx, f.node, u); p.PaidGrants != 0 || p.VoidOnly != 1 {
-		t.Fatalf("估出的付费段用完、只剩后台延长的时间，不算付费授权：%+v", p)
+// mustServerDeleteSold 下架 f 的商品后删 f 节点所在的服务器，断言 409 nodes_sold（还有有效的付费授权，第 86 项）。
+func (e *env) mustServerDeleteSold(t *testing.T, ctx context.Context, cat *catalogsvc.Service, f nodeSaleFixture) {
+	t.Helper()
+	if _, err := cat.ArchiveNodeProduct(ctx, f.product, 1); err != nil {
+		t.Fatal(err)
 	}
+	ns, server := e.serverDeleter(t, ctx, f.node)
+	p, err := ns.PreviewServerDelete(ctx, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = ns.DeleteServer(ctx, server, p.RowVersion)
+	if ee := errs.As(err); ee == nil || ee.Code != errs.Conflict || ee.Fields["reason"] != "nodes_sold" {
+		t.Fatalf("删服务器应 409 nodes_sold，得 %v", err)
+	}
+}
+
+// setMonthPrice 把月价改成 amount（下一张月单按它付）。
+func (e *env) setMonthPrice(t *testing.T, ctx context.Context, f nodeSaleFixture, amount string) {
+	t.Helper()
+	e.mustExec(t, ctx, `UPDATE node_product_prices SET unit_amount = ? WHERE id = ?`, dec(amount), f.month)
+}
+
+// 估出的段不截别的段（C2f 第三轮审查阻塞 1）：没记段的单估出的位置可能是错的，不能拿它去截记了段的真实付费段。
+// 估法：订单开的授权往后接，每张没记段的单从前一段（记没记段都算）的终点接上；后台送的授权往前排，锚在第一张没记段的单之后、
+// 最早一段记了段的起点（没有就是授权到期）。三个反例都还没用完，按真实发生的应全退；修之前被估出的段截掉。
+func TestNodeSalesEstimateDoesNotCutRecordedPG(t *testing.T) {
+	cases := []struct {
+		name string
+		run  func(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture, u uuid.UUID) (now time.Time, want decimal.Decimal)
+	}{
+		// GPT：月 10（没记段）→ 后台延长 4 个月 → 月 37（记了段，从延长后的到期起）→ 再延长到 8 个月 → 月 91（没记段）。
+		// 在 37 那段开始前 1 小时删：37 一天没用、91 实际在最后也没开始，应退 128；修之前 91 估在第一张之后、截空了 37，退 0。
+		{"延长后买记段再延长买没记段", func(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture, u uuid.UUID) (time.Time, decimal.Decimal) {
+			o1 := e.buyNode(t, ctx, u, f.month, "gpt-1").OrderID
+			start := e.fulfilledAt(t, ctx, o1)
+			e.setGrantEnd(t, ctx, f.node, u, start.AddDate(0, 4, 0))
+			e.setMonthPrice(t, ctx, f, "37")
+			e.buyNode(t, ctx, u, f.month, "gpt-2")
+			e.setGrantEnd(t, ctx, f.node, u, start.AddDate(0, 8, 0))
+			e.setMonthPrice(t, ctx, f, "91")
+			o3 := e.buyNode(t, ctx, u, f.month, "gpt-3").OrderID
+			e.dropPeriods(t, ctx, o1, o3)
+			return start.AddDate(0, 4, 0).Add(-time.Hour), dec("128")
+		}},
+		// Opus P1：月 A 10（记了段）→ 续月 B 10（没记段）→ B 付款后 1 小时删：两段都没开始用，应退 20；修之前 B 估在付款时刻、截空了 A，退 10。
+		{"记段之后续没记段", func(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture, u uuid.UUID) (time.Time, decimal.Decimal) {
+			e.buyNode(t, ctx, u, f.month, "p1-1")
+			b := e.buyNode(t, ctx, u, f.month, "p1-2").OrderID
+			e.dropPeriods(t, ctx, b)
+			return e.fulfilledAt(t, ctx, b).Add(time.Hour), dec("20")
+		}},
+		// Opus P2：后台送一个月 → 买 A 10（没记段）→ 买 B 10（记了段）：都还没开始用，应退 20；修之前 A 从授权到期往前排、与 B 重叠，退 10.96。
+		{"送之后没记段再记段", func(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture, u uuid.UUID) (time.Time, decimal.Decimal) {
+			giftEnd := time.Now().AddDate(0, 1, 0)
+			if _, err := e.subs.CreateNodeGrant(ctx, subsvc.NodeGrantInput{NodeID: f.node, UserID: u, ExpiresAt: &giftEnd}); err != nil {
+				t.Fatal(err)
+			}
+			a := e.buyNode(t, ctx, u, f.month, "p2-1").OrderID
+			b := e.buyNode(t, ctx, u, f.month, "p2-2").OrderID
+			e.dropPeriods(t, ctx, a)
+			return e.fulfilledAt(t, ctx, b).Add(time.Hour), dec("20")
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e, ctx := newEnv(t)
+			cat := nodeShopEnv(t, e)
+			e.mkPayProvider(t, ctx, "epay-ns")
+			f := mkNodeSale(t, e, ctx, cat, "估算不截"+c.name)
+			u := e.mkUser(t, ctx)
+			e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+			now, want := c.run(t, e, ctx, f, u)
+			e.svc.now = func() time.Time { return now }
+			got, p := e.refundOf(t, ctx, f.node, u)
+			mustEq(t, c.name, got, want)
+			if p.PaidGrants != 1 {
+				t.Fatalf("还有没用完的付费段，应算有效的付费授权：%+v", p)
+			}
+			e.mustServerDeleteSold(t, ctx, cat, f)
+		})
+	}
+}
+
+// 没记段、实付为正的单，估出的段终点在授权现在的到期之前，仍算有效的付费授权（C2f 第三轮审查应改 2，协调线程定保守挡）：
+// 估出的位置可能是错的，到期之前那段时间分不清是送的还是付费的。Opus P4：月 A（没记段）→ 后台延长 3 个月 → 续月 B（没记段，
+// 估在 A 之后）→ 在估出的 B 段用完后 1 天删：退 0，但 PaidGrants = 1、删服务器 409。修之前估出的段用完就不算，删服务器被放行。
+func TestServerDeleteUnrecordedUsedUpEstimatePG(t *testing.T) {
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "估出的段用完")
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	a := e.buyNode(t, ctx, u, f.month, "p4-1").OrderID
+	start := e.fulfilledAt(t, ctx, a)
+	e.setGrantEnd(t, ctx, f.node, u, e.grantEndOf(t, ctx, f.node, u).AddDate(0, 3, 0))
+	b := e.buyNode(t, ctx, u, f.month, "p4-2").OrderID
+	e.dropPeriods(t, ctx, a, b)
+	// 估法：A 从履约时刻起一个月，B 从 A 的终点接一个月
+	aEnd := subsvc.PeriodEndFor(start, subsvc.PriceSnapshot{Interval: "month", IntervalCount: 1})
+	bEnd := subsvc.PeriodEndFor(aEnd, subsvc.PriceSnapshot{Interval: "month", IntervalCount: 1})
+	e.svc.now = func() time.Time { return bEnd.Add(24 * time.Hour) }
+	got, p := e.refundOf(t, ctx, f.node, u)
+	mustEq(t, "估出的段都用完了", got, dec("0"))
+	if p.PaidGrants != 1 {
+		t.Fatalf("估出的段终点在授权到期之前，应保守算作有效的付费授权：%+v", p)
+	}
+	e.mustServerDeleteSold(t, ctx, cat, f)
 }
 
 // serverDeleter 是能删 node 所在服务器的 node service（节点收尾经 raceSales 调这个 env 的 order service）与那台服务器。
