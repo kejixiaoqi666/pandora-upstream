@@ -3,7 +3,7 @@ package protocol
 // 节点总带宽上限：所有协议通用的可选字段，存 protocol_config（不加列，和已部署面板写下的数据同形）。
 // 原样进节点配置文档顶层 bandwidth_limit_mbps，节点端（pdnd kernel/node_bandwidth.go）给这个入站的
 // 全部上游连接共用一个令牌桶，上下行合计；和按用户的限速（套餐限速、节点级 speed_limit_kbps）叠加，取最严的。
-// 服务器上不是每台在线机器都支持时，下发前去掉这个键（node/service/bandwidth_gate.go）。
+// 服务器上不是每台在线机器都支持时，下发前去掉这个键（node/service/config_docs.go 的去键降级门，能力 bandwidth_limit_v1）。
 
 // BandwidthLimitKey 是协议配置与节点配置文档里的节点总带宽键（Mbps）。
 const BandwidthLimitKey = "bandwidth_limit_mbps"

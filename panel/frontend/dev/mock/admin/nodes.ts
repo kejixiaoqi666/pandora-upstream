@@ -624,6 +624,11 @@ function validateProtocol(nodeType: string, config: unknown): Record<string, str
       if (!flat.get(`reality_settings.${key}`)) fields[`protocol_config.reality_settings.${key}`] = msg
     }
   }
+  // 照 Go takeBandwidthLimit：节点总带宽 1–100000 的整数，null 算没填
+  const bandwidth = flat.get('bandwidth_limit_mbps')
+  if (bandwidth !== undefined && bandwidth !== null && !(typeof bandwidth === 'number' && Number.isInteger(bandwidth) && bandwidth >= 1 && bandwidth <= 100000)) {
+    fields['protocol_config.bandwidth_limit_mbps'] = '必须是 1 到 100000 之间的整数（Mbps）；不限请留空'
+  }
   if (nodeType === 'trojan' && (tlsVal === undefined || tlsVal === 0 || tlsVal === '0')) {
     fields['protocol_config.tls'] = 'Trojan 普通传输必须启用 tls'
   }

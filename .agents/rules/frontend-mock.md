@@ -56,6 +56,7 @@ globs:
 - `admin/node-schemas.ts` 是 `GET /v1/node-protocol-schemas` 响应（Go `protocol.Schemas()` 经 handler 的 DTO）的原样导出，守卫是 `panel/internal/module/node/handler/schemas_mock_test.go` 的 `TestMockNodeSchemasMatchGo`（逐字节比对）
   - Go 的协议 schema 或 DTO 一变，在 `panel/` 下跑 `go test ./internal/module/node/handler/ -run TestMockNodeSchemasMatchGo -update` 重导，再用 `git diff` 看变化、跑页面单测
   - 页面单测 `src/admin/screens/nodes/nodes.test.ts` 也在用它
+- `admin/node-capabilities.ts` 是 Go `node/service/capabilities.go` 的 `nodeCapabilities`（机器能力清单的代号、中文名、缺失说明）原样导出，`nodes-infra.ts` 的机器能力从它出。守卫 `TestMockCapabilitiesMatchGo`（逐字节比对）；改了能力表在 `panel/` 下跑 `go test ./internal/module/node/service/ -run TestMockCapabilitiesMatchGo -update` 重导
 - `dev:admin` 与 `dev:customer` 是两个 vite 进程，生效主题经 `appearance-share.ts` 写到 `node_modules/.cache/pandora-mock/appearance.json` 互通
 - 内容与外观（`admin/content.ts`、`customer/help.ts`）照 Go：插槽目录 `SLOT_CATALOG` 与 `SlotCatalog` 逐字一致（5 个）；branding 只收标语；知识库没有语言、平台、客户端版本与反馈（10-21 删）。种子主题的深色品牌色系用 `src/styles/brand-palette.ts` 的 `darkBrandTokens` 推，不手写
 - 用户端场景（`customer/scenario.ts` 的 `SCENARIOS`，`POST /v1/__mock/customer-scenario` 一切换就重建全部状态）：

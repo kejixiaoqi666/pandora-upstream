@@ -199,6 +199,12 @@ describe('mock api · admin nodes', () => {
     const bad = await call('PATCH', `/v1/nodes/${n!.id}`, { row_version: n!.row_version, node_type: 'shadowsocks', protocol_config: {} })
     expect(bad.status).toBe(422)
     expect(await bad.json()).toMatchObject({ error: { fields: { 'protocol_config.cipher': '必填' } } })
+    // 节点总带宽照 Go takeBandwidthLimit：1–100000 的整数
+    for (const mbps of [0, 1.5, 100001, '300']) {
+      const res = await call('PATCH', `/v1/nodes/${n!.id}`, { row_version: n!.row_version, node_type: 'shadowsocks', protocol_config: { cipher: 'aes-128-gcm', bandwidth_limit_mbps: mbps } })
+      expect(res.status, String(mbps)).toBe(422)
+      expect(await res.json()).toMatchObject({ error: { fields: { 'protocol_config.bandwidth_limit_mbps': '必须是 1 到 100000 之间的整数（Mbps）；不限请留空' } } })
+    }
     expect((await call('PATCH', `/v1/nodes/${n!.id}`, { row_version: n!.row_version, sort_order: 1 })).status).toBe(400)
     const stale = await call('PATCH', `/v1/nodes/${n!.id}`, { row_version: n!.row_version - 1, name: 'x' })
     expect(stale.status).toBe(409)

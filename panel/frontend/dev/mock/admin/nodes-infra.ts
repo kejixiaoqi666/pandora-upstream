@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
+import { NODE_CAPABILITIES } from './node-capabilities.ts'
 import { GROUPS, setPoolSource } from './users.ts'
 
 // ---------------------------------------------------------------------------
@@ -305,18 +306,11 @@ function upgradeOf(s: MockServer, online: boolean): { available: boolean; target
  * 机器列表每台的节点汇总（照 Go 的 instanceNodesResponse）：期望 = 这台服务器的在役节点；
  * 假后端里在线机器的节点都在跑、配置都跟上，离线的没报过，全算落后
  */
-/** 同 Go node/service/capabilities.go 的 nodeCapabilities 与 capabilitiesOf（文案逐字一致）；假后端当访问留证已开 */
-const CAPABILITIES: readonly (readonly [code: string, label: string, missing: string])[] = [
-  ['defense_v1', '防御层', '节点端版本不支持：防御开关与规则包不会下发到这台机器，防御中心对它不生效'],
-  ['upgrade_v1', '在线升级', '节点端版本过旧，或机器上没装 root 侧升级助手：后台不能在线升级这台，要用安装命令手动升级'],
-  ['hy2_hop', '端口跳跃（hysteria2）', '节点端版本不支持：这台服务器的 hysteria2 节点不能设跳跃端口（要求服务器上所有在线机器都支持）'],
-  ['users_delta', '名单增量', '节点端版本不支持：名单每次整份重发，功能正常，只是流量与内存多一些'],
-  ['access_v1', '访问留证', '节点端版本不支持：这台机器不上报访问留证，溯源里看不到经它的连接'],
-]
-const CAPABILITY_CODES = CAPABILITIES.map(([code]) => code)
+/** 能力表是 Go node/service/capabilities.go 的 nodeCapabilities 导出（node-capabilities.ts，守卫 TestMockCapabilitiesMatchGo）；假后端当访问留证已开 */
+const CAPABILITY_CODES = NODE_CAPABILITIES.map(([code]) => code)
 
 function capabilitiesOut(features: readonly string[], dnsKnown: boolean) {
-  const out = CAPABILITIES.map(([code, label, missing]) => {
+  const out: Array<{ code: string; label: string; supported: boolean; reason: string }> = NODE_CAPABILITIES.map(([code, label, missing]) => {
     const supported = features.includes(code)
     return { code, label, supported, reason: supported ? '' : missing }
   })
