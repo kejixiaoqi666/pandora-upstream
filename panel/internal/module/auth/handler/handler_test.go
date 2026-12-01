@@ -48,8 +48,8 @@ type fakeAuth struct {
 	listSessionsErr error
 
 	revokeOthersN int
-	revokeID  string
-	revokeErr error
+	revokeID      string
+	revokeErr     error
 
 	issueQuickOut service.QuickLoginLink
 	issueQuickErr error

@@ -29,12 +29,16 @@ var (
 
 // RevokeUser 吊销该用户全部域的会话（exceptSessionID 非空时保留），供 identity 在改密等事务里调用。
 func (s *Service) RevokeUser(ctx context.Context, userID uuid.UUID, exceptSessionID string) error {
-	return s.revokeSessions(ctx, userID, exceptSessionID, revokeAll)
+	_, err := s.revokeSessions(ctx, userID, exceptSessionID, revokeAll)
+	return err
 }
 
-func (s *Service) revokeSessions(ctx context.Context, uid uuid.UUID, except, aud string) error {
-	if _, err := s.sessions.revokeUser(ctx, uid, except, aud); err != nil {
-		return errs.Wrap(errs.Unavailable, err)
+// revokeSessions 在事务里吊销用户 aud 域的会话（保留 except）并推进纪元，提交后再补扫一遍（挡住事务期间新登录的会话）；
+// 返回事务里这一遍删掉的条数。
+func (s *Service) revokeSessions(ctx context.Context, uid uuid.UUID, except, aud string) (int, error) {
+	n, err := s.sessions.revokeUser(ctx, uid, except, aud)
+	if err != nil {
+		return 0, errs.Wrap(errs.Unavailable, err)
 	}
 	tx.AfterCommit(ctx, "auth:revoke:"+uid.String()+":"+aud, func(ctx context.Context) {
 		if _, err := s.sessions.revokeUser(ctx, uid, except, aud); err != nil {
@@ -43,7 +47,7 @@ func (s *Service) revokeSessions(ctx context.Context, uid uuid.UUID, except, aud
 				zap.String("user_id", uid.String()), zap.Error(err))
 		}
 	})
-	return nil
+	return n, nil
 }
 
 // IsStaff 报告用户是否在管理员名单里（不看账号状态）；identity 用它定 12 位口令规则、拦用户端找回密码。实现 identity.StaffGuard。
@@ -145,7 +149,8 @@ func (s *Service) GrantAdmin(ctx context.Context, userID uuid.UUID) error {
 		}
 		// 管理员的订阅从此进每个权限组的名单，提交后推进名单纪元
 		s.users.NotifyRosterChanged(ctx, userID)
-		return s.revokeSessions(ctx, userID, "", revokePublic)
+		_, err = s.revokeSessions(ctx, userID, "", revokePublic)
+		return err
 	})
 }
 
@@ -182,7 +187,8 @@ func (s *Service) RevokeAdmin(ctx context.Context, userID uuid.UUID) error {
 		}
 		// 取消后他的订阅回到只看套餐的名单，提交后推进名单纪元，权限不拖到下一轮全量比对
 		s.users.NotifyRosterChanged(ctx, userID)
-		return s.revokeSessions(ctx, userID, "", revokeAdmin)
+		_, err = s.revokeSessions(ctx, userID, "", revokeAdmin)
+		return err
 	})
 }
 
