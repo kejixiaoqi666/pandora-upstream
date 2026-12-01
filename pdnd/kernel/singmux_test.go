@@ -303,7 +303,7 @@ func TestSingMuxSubStreamCountedAfterOuterClose(t *testing.T) {
 	outer := sessions.open(user, sessions.epoch())
 	upstreamEnd, upstream := net.Pipe()
 	clientEnd, sub := net.Pipe()
-	h := &singMuxHandler{env: singMuxEnv{protocol: "vless", plane: singMuxPipePlane{upstream: upstream}}, user: user, sess: outer}
+	h := &singMuxHandler{env: singMuxEnv{protocol: "vless", plane: singMuxPipePlane{upstream: upstream}, track: untrackedSingMux}, user: user, sess: outer}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -402,7 +402,7 @@ func TestSingMuxUDPSubStreamCountedAfterOuterClose(t *testing.T) {
 	user := core.User{ID: 7303, UUID: "singmux-udp-tail-fixture"}
 	outer := sessions.open(user, sessions.epoch())
 	conn := newSingMuxFakePacketConn()
-	h := &singMuxHandler{env: singMuxEnv{protocol: "vless", plane: &hysteriaEchoPlane{}, udpQuota: &udpSessionQuota{}}, user: user, sess: outer}
+	h := &singMuxHandler{env: singMuxEnv{protocol: "vless", plane: &hysteriaEchoPlane{}, udpQuota: &udpSessionQuota{}, track: untrackedSingMux}, user: user, sess: outer}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -459,13 +459,14 @@ func (singMuxEchoPlane) ListenUDP(context.Context, route.Meta, M.Socksaddr) (net
 }
 
 // BenchmarkSingMuxSubStream 是一条复用子流的完整一生（建流、1KB 回显、关流），同一用户并发跑：
-// 量每条子流的固定开销，包括它取用、归还用户计数器时争的那把锁。
+// 量每条子流的固定开销，包括它取用、归还用户计数器时争的那把锁，以及进出入站 wg。
 func BenchmarkSingMuxSubStream(b *testing.B) {
+	var in singMuxTestInbound
 	var sessions userSessions
 	user := core.User{ID: 7302, UUID: "singmux-bench-fixture"}
 	outer := sessions.open(user, sessions.epoch())
 	defer outer.close()
-	h := &singMuxHandler{env: singMuxEnv{protocol: "vless", plane: singMuxEchoPlane{}}, user: user, sess: outer}
+	h := &singMuxHandler{env: singMuxEnv{protocol: "vless", plane: singMuxEchoPlane{}, track: singMuxTrack(&in.mu, &in.closed, &in.wg)}, user: user, sess: outer}
 	payload := make([]byte, 1024)
 	dest := M.ParseSocksaddr("192.0.2.1:80")
 	b.ReportAllocs()

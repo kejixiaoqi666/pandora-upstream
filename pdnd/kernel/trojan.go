@@ -497,7 +497,7 @@ func (a *trojanAdapter) serveConn(ctx context.Context, conn net.Conn, realitySes
 		protocol = "trojan-reality"
 	}
 	if isSingMuxDestination(destination.Host, destination.Port) {
-		return serveSingMux(ctx, conn, nil, user, sess, singMuxEnv{protocol: protocol, plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
+		return serveSingMux(ctx, conn, nil, user, sess, singMuxEnv{protocol: protocol, plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr, track: singMuxTrack(&a.mu, &a.closed, &a.wg)})
 	}
 	sourceIP, _ := netip.ParseAddr(ip)
 	var sourcePort uint16

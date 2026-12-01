@@ -15,12 +15,16 @@ package kernel
 //     外层会话随之注销，所以每条子流转发期间自己 retain 计数器、结束再 release，
 //     外层注销后快照也不会把还在用的计数器删掉（删了，后面的字节就加在没人上报的计数器上）。
 //   - UDP 子流按包路由，每个目标占一个上游 socket，计入本入站该用户的 UDP 会话名额。
+//   - sing-mux 用裸 go 起子流（v0.3.7 server.go），不经适配器的连接 goroutine：两个回调入口
+//     自己进入站的 wg（singMuxTrack，入站关停与换代等它们收尾，退场流量才记全），自己 recover
+//     （路由、拨号里的 panic 只断这一条子流，不带崩进程）。
 
 import (
 	"context"
 	"errors"
 	"io"
 	"net"
+	"sync"
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/route"
@@ -48,6 +52,24 @@ type singMuxEnv struct {
 	limiter  *rate.Limiter
 	udpQuota *udpSessionQuota
 	connErr  connErrorReporter
+	// track 把一条子流记进入站的 wg，返回这个 wg（收尾时 Done）；入站已关时返回 nil。
+	// 必填（见 singMuxTrack）：漏接的入站一跑子流就会 panic，接线用例 TestSingMuxServesProxyProtocols 当场抓到。
+	// 返回 wg 而不是 wg.Done：方法值会逃逸，每条子流多一次分配。
+	track func() *sync.WaitGroup
+}
+
+// singMuxTrack 给 singMuxEnv.track：入站没关就 wg.Add(1)。与适配器 Close 用同一把锁、同一个
+// closed，Close 置 closed 之后不会再有 Add，它的 wg.Wait 不会漏等也不会和 Add 赛跑。
+func singMuxTrack(mu *sync.RWMutex, closed *bool, wg *sync.WaitGroup) func() *sync.WaitGroup {
+	return func() *sync.WaitGroup {
+		mu.RLock()
+		defer mu.RUnlock()
+		if *closed {
+			return nil
+		}
+		wg.Add(1)
+		return wg
+	}
 }
 
 // serveSingMux 在已认证的连接上跑复用会话，直到客户端关闭或会话出错。
@@ -96,6 +118,13 @@ func (h *singMuxHandler) meta(network string, source, destination M.Socksaddr) r
 }
 
 func (h *singMuxHandler) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+	wg := h.env.track()
+	if wg == nil {
+		_ = N.CloseOnHandshakeFailure(conn, onClose, net.ErrClosed)
+		return
+	}
+	defer wg.Done()
+	defer recoverConnPanic(conn)
 	upstream, err := h.env.plane.DialTCP(ctx, h.meta("tcp", source, destination), destination)
 	if err != nil {
 		h.env.connErr.addr(StageSession, h.remote, err)
@@ -113,6 +142,16 @@ func (h *singMuxHandler) NewConnectionEx(ctx context.Context, conn net.Conn, sou
 }
 
 func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, source M.Socksaddr, _ M.Socksaddr, onClose N.CloseHandlerFunc) {
+	wg := h.env.track()
+	if wg == nil {
+		_ = conn.Close()
+		if onClose != nil {
+			onClose(net.ErrClosed)
+		}
+		return
+	}
+	defer wg.Done()
+	defer recoverConnPanic(conn)
 	defer func() {
 		_ = conn.Close()
 		if onClose != nil {
@@ -133,7 +172,7 @@ func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 	defer h.sess.owner.release(counter)
 	up, down := &counter.up, &counter.down
 	feedDone := make(chan struct{})
-	go func() {
+	goGuarded(conn, func() {
 		defer close(feedDone)
 		// 客户端关了这条子流就结束整个 UDP 会话：关掉 routed，下面读上游的循环随之返回。
 		defer routed.Close()
@@ -150,7 +189,7 @@ func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 				up.Add(int64(n))
 			}
 		}
-	}()
+	})
 	writer := bufio.NewNetPacketWriter(conn)
 	packet := make([]byte, singMuxUDPMaxPacket)
 	for {

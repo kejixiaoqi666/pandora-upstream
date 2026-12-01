@@ -534,7 +534,7 @@ func (a *vmessAdapter) serveConn(ctx context.Context, conn net.Conn) error {
 			return err
 		}
 		stream := &core.SplitStream{R: body, W: bodyState.responseWriter(conn), C: conn}
-		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "vmess", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
+		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "vmess", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr, track: singMuxTrack(&a.mu, &a.closed, &a.wg)})
 	}
 	sourceIP, _ := netip.ParseAddr(ip)
 	var sourcePort uint16

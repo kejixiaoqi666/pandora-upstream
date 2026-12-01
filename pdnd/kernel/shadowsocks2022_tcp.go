@@ -67,7 +67,7 @@ func (a *ss2022Adapter) serveConn(ctx context.Context, conn net.Conn) error {
 	device := newStreamDevice(&a.online, user, ip)
 	defer device.release()
 	if isSingMuxDestination(destination.Host, destination.Port) {
-		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "shadowsocks-2022", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
+		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "shadowsocks-2022", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr, track: singMuxTrack(&a.mu, &a.closed, &a.wg)})
 	}
 	sourceIP, _ := netip.ParseAddr(ip)
 	var sourcePort uint16

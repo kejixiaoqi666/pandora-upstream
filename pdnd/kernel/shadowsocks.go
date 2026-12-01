@@ -262,7 +262,7 @@ func (a *shadowsocksAdapter) serveConn(ctx context.Context, conn net.Conn) error
 	device := newStreamDevice(&a.online, user, ip)
 	defer device.release()
 	if isSingMuxDestination(destination.Host, destination.Port) {
-		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "shadowsocks", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
+		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "shadowsocks", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr, track: singMuxTrack(&a.mu, &a.closed, &a.wg)})
 	}
 	sourceIP, _ := netip.ParseAddr(ip)
 	if isUOTDestination(destination.Host) {
