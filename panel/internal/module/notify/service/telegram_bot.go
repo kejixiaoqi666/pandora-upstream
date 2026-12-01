@@ -25,12 +25,14 @@ const (
 	tgUnbound       = "🔓 已解除绑定，以后不会再在这里收到通知。"
 	tgTryLater      = "⏳ 暂时没办法处理，请稍后再试。"
 	tgTicketReplied = "✅ 已回复工单。"
-	tgSubHeader     = "🔗 你的订阅链接\n⚠️ 相当于账号密码，请勿转发给他人："
-	tgInactive      = "⛔ 账号已停用，暂时不能使用这个命令。"
-	tgTestMessage   = "✅ 配置测试\n\n收到这条消息说明面板的 Telegram 通知已经通了。"
-	tgBindInvalid   = "❌ 绑定码无效或已过期，请回到面板重新获取。"
-	tgBindConflict  = "⚠️ 这个 Telegram 账号已经绑定了其它用户，或你的账号已经绑定过了。"
-	tgBindOK        = "🎉 绑定成功，以后会在这里收到通知。"
+	// 私聊里回复工单提醒、核对时读库出错：这条回复没进工单，请管理员再发一次
+	tgAdminReplyRetry = "⏳ 回复没送达，请稍后再试。"
+	tgSubHeader       = "🔗 你的订阅链接\n⚠️ 相当于账号密码，请勿转发给他人："
+	tgInactive        = "⛔ 账号已停用，暂时不能使用这个命令。"
+	tgTestMessage     = "✅ 配置测试\n\n收到这条消息说明面板的 Telegram 通知已经通了。"
+	tgBindInvalid     = "❌ 绑定码无效或已过期，请回到面板重新获取。"
+	tgBindConflict    = "⚠️ 这个 Telegram 账号已经绑定了其它用户，或你的账号已经绑定过了。"
+	tgBindOK          = "🎉 绑定成功，以后会在这里收到通知。"
 )
 
 // tgAdminReplyEvent 是 TG 回复工单去重键（tg-admin-reply:<chat_id>:<message_id>）在 notification_events 里的标签。
@@ -318,7 +320,21 @@ func (s *Service) handleJoinRequest(ctx context.Context, cfg settingssvc.Telegra
 	}
 }
 
-// handleAdminReply：依次核对，任何一步不过就返回 false（不回消息、不记内容），调用方照常处理这条消息；
+// adminReplyReadFailed 是核对管理员回复时读库出错的收尾（已记 Warn）。私聊里这条可能就是对工单提醒的回复，
+// 不能再当绑定码处理（会回「请发送绑定码」、回复也丢了）：回一句请稍后再试，并告诉调用方已处理。群组里照旧静默。
+func (s *Service) adminReplyReadFailed(ctx context.Context, cfg settingssvc.Telegram, msg *tgWebhookMessage) bool {
+	if msg.Chat.Type != "private" {
+		return false
+	}
+	if cfg.BotToken != "" {
+		if _, err := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, 0, tgAdminReplyRetry); err != nil {
+			plog.From(ctx).Warn("notify: 回复工单重试提示失败", zap.Error(err))
+		}
+	}
+	return true
+}
+
+// handleAdminReply：依次核对，任何一步不过就返回 false（不回消息、不记内容），调用方照常处理这条消息（读库出错除外，见末行）；
 // 对上工单后返回 true（不论回复成败、是不是重推），调用方不再处理。管理员提醒可以发到群组，也可以发到管理员和 bot 的私聊：
 //
 //	cfg.AdminChatID 非 nil 且等于 msg.Chat.ID；msg.From 非 nil 且不是 bot；正文去空白后非空；
@@ -328,7 +344,7 @@ func (s *Service) handleJoinRequest(ctx context.Context, cfg settingssvc.Telegra
 // 然后在一个事务里先插去重键 tg-admin-reply:<chat_id>:<message_id>（撞键 = Telegram 重推，直接返回），
 // 再 s.replier.ReplyAsAdmin(ctx, adminID, ticketID, 正文)：成功往原会话（群组或私聊）回 tgTicketReplied；
 // 失败时 errs.As(err) 不为 nil 且 Code 不是 errs.Internal → 回「回复没有成功：」+ e.Message；否则记 Warn 回「回复没有成功，请到后台重试。」。
-// 读库出错只记 Warn、不回消息。
+// 读库出错记 Warn；群组里不回消息，私聊里见 adminReplyReadFailed。
 func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram, msg *tgWebhookMessage) bool {
 	if cfg.AdminChatID == nil || msg == nil || msg.Chat == nil || msg.Chat.ID != *cfg.AdminChatID {
 		return false
@@ -350,7 +366,7 @@ func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram
 	b, ok, err := s.store.BindingByChatID(ctx, msg.From.ID)
 	if err != nil {
 		plog.From(ctx).Warn("notify: 查询管理员 Telegram 绑定失败", zap.Error(err))
-		return false
+		return s.adminReplyReadFailed(ctx, cfg, msg)
 	}
 	if !ok {
 		return false
@@ -359,7 +375,7 @@ func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram
 	isAdmin, err := s.admins.IsActiveAdmin(ctx, b.UserID)
 	if err != nil {
 		plog.From(ctx).Warn("notify: 校验管理员身份失败", zap.Error(err))
-		return false
+		return s.adminReplyReadFailed(ctx, cfg, msg)
 	}
 	if !isAdmin {
 		return false
@@ -368,7 +384,7 @@ func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram
 	ticketID, ok, err := s.store.TicketForMessage(ctx, msg.Chat.ID, msg.ReplyToMessage.MessageID)
 	if err != nil {
 		plog.From(ctx).Warn("notify: 查询工单消息映射失败", zap.Error(err))
-		return false
+		return s.adminReplyReadFailed(ctx, cfg, msg)
 	}
 	if !ok {
 		return false

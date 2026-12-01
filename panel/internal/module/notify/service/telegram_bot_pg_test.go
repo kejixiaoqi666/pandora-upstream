@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -444,10 +445,44 @@ func TestBotAdminReplyPrivateChat(t *testing.T) {
 		t.Fatalf("对不上工单应按私聊回 %q，实际 %q", tgDefaultStart, txt)
 	}
 
-	// 4. 不再是管理员 → 同样按私聊处理，不进工单
+	// 每一步之后私聊里应正好多一条回话，且是 want
+	expectOneReply := func(step, want string) {
+		t.Helper()
+		if len(tg.sent) != sent+1 || tgbLastSentText(t, tg) != want {
+			t.Fatalf("%s：应只多回一句 %q，实际 sent=%d→%d last=%q", step, want, sent, len(tg.sent), tgbLastSentText(t, tg))
+		}
+		sent = len(tg.sent)
+	}
+	sent = len(tg.sent)
+
+	// 4. 不再是管理员 → 同样按私聊处理（回绑定提示），不进工单
 	fakeA.active[adminUID] = false
 	send(privateReply(9103, targetMsgID, "再补一句"))
-	if len(fakeR.replies) != 1 || tgbLastSentText(t, tg) != tgDefaultStart {
-		t.Fatalf("不是管理员不该进工单：replies=%d last=%q", len(fakeR.replies), tgbLastSentText(t, tg))
+	if len(fakeR.replies) != 1 {
+		t.Fatalf("不是管理员不该进工单：%d", len(fakeR.replies))
 	}
+	expectOneReply("不是管理员", tgDefaultStart)
+	fakeA.active[adminUID] = true
+
+	// 5. 以 / 开头的是命令：回复在工单提醒上也照常按命令处理，不进工单
+	send(privateReply(9104, targetMsgID, "/start"))
+	if len(fakeR.replies) != 1 {
+		t.Fatalf("命令不该进工单：%d", len(fakeR.replies))
+	}
+	expectOneReply("命令", tgDefaultStart)
+
+	// 6. 回复工单失败 → 私聊里说明原因，不掉进绑定码
+	fakeR.err = errs.Newf(errs.Conflict, "工单已关闭")
+	send(privateReply(9105, targetMsgID, "继续回复"))
+	expectOneReply("回复失败", "❌ 回复没有成功：工单已关闭")
+	fakeR.err = nil
+
+	// 7. 核对时读库出错（这里是查管理员身份）→ 私聊里请管理员稍后再试，不掉进绑定码，也不进工单
+	fakeA.err = errors.New("db down")
+	replies := len(fakeR.replies)
+	send(privateReply(9106, targetMsgID, "读库出错时的回复"))
+	if len(fakeR.replies) != replies {
+		t.Fatalf("读库出错不该进工单：%d", len(fakeR.replies))
+	}
+	expectOneReply("读库出错", tgAdminReplyRetry)
 }

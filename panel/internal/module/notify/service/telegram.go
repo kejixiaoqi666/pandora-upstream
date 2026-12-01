@@ -187,8 +187,9 @@ func (s *Service) HandleTelegramUpdate(ctx context.Context, secret string, body 
 			if text == "" {
 				return nil
 			}
-			// 管理员提醒发到私聊（admin_chat_id 是管理员自己的 TG id）时，回复工单提醒照群组一样进工单；对不上的照常处理
-			if upd.Message.ReplyToMessage != nil && s.handleAdminReply(ctx, cfg, upd.Message) {
+			// 管理员提醒发到私聊（admin_chat_id 是管理员自己的 TG id）时，回复工单提醒照群组一样进工单；对不上的照常处理。
+			// 以 / 开头的是命令，回复在工单提醒上也照常按命令处理
+			if upd.Message.ReplyToMessage != nil && !strings.HasPrefix(text, "/") && s.handleAdminReply(ctx, cfg, upd.Message) {
 				return nil
 			}
 			chatID := upd.Message.Chat.ID
