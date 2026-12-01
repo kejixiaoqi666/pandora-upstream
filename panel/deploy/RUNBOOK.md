@@ -688,10 +688,33 @@ sudo systemd-run --pipe --quiet --uid=pandora -p EnvironmentFile=/etc/pandora/se
 - 先按报错修好原因（约束不满足、锁等待超时、磁盘满），再重跑安装器。
 - 每个迁移都有 Down：**【写】** 确需回退一步时用 `pandora migrate down`（同上的包法），一次只退一个版本；回退之前先备份，回退之后用旧版本的发布包。
 - 迁移半途失败、库的状态说不清时，从升级前的备份恢复（第 9 章），不要手工改 goose 的版本表。
+- 往回退过 00179（`00179_plan_max_conns`）时：这个迁移是原样收编的、文件冻结，它的 Down 没有设锁超时，`DROP COLUMN` 会排在长事务（包括正在跑的 `pg_dump`）后面、等的时候堵住所有读写 `plan_versions` 的请求。退这一步时用环境变量 `PGOPTIONS` 给迁移连接设锁超时（口令照旧只在 EnvironmentFile 里），不要手工执行 Down、改 `goose_db_version`（迁移账表按 goose 的行对账，第 23 章）：
+
+  ```bash
+  sudo systemd-run --pipe --quiet --uid=pandora -E PGOPTIONS='-c lock_timeout=5s' \
+    -p EnvironmentFile=/etc/pandora/secrets.env -p EnvironmentFile=/etc/pandora/deploy.env \
+    /opt/pandora/bin/pandora migrate down
+  ```
+
+  拿不到锁时 5 秒后报 `canceling statement due to lock timeout (SQLSTATE 55P03)`，什么都没改（库停在 179、`migrate verify` 仍是 `ok`），查 `pg_stat_activity` 里 `xact_start` 很早的会话，等它结束或换个时间再来。不设的话 `migrate down` 会一直等到对方事务结束（12-01 在 orb 里两种都实测）。`upgrade.sh rollback` 退迁移时不设锁超时，退过 00179 的回滚先停服务、确认没有备份在跑。
 
 ### 什么时候升级处理
 
 迁移本身报错（约束不满足、守卫拒绝），或 Down 被拒：带上完整输出和 `migrate status`，提给开发。
+
+### 收编过朋友迁移的库（00178、00179）升级之前
+
+库里已执行过朋友那边的 00178（分流规则审计）、00179（套餐版本连接数上限）时，升级到收编了它们的版本之前先做两条预检（只读），任一不为 0 就停下，不按这个方案升级，先问用户；从预检到升级期间停写：
+
+```sql
+-- 分流规则审计（00178）：功能代码还没收编，面板不读不写这三张表；彻底删除用户由 00201 清 audit_daily
+SELECT (SELECT count(*) FROM audit_names), (SELECT count(*) FROM audit_reports), (SELECT count(*) FROM audit_daily),
+       (SELECT count(*) FROM node_routes WHERE audit_id IS NOT NULL);
+-- 连接数上限（00179）：面板不再下发，节点不再限制连接数，下次发布新版本时这个值会变空
+SELECT count(*) FROM plan_versions WHERE max_conns IS NOT NULL;
+```
+
+审计表不为 0 时，先查朋友那边的彻底删除有没有清过 `audit_daily`；能直接删的只有找不到订阅的孤儿行（`node_uid` 在 `subscriptions` 里查不到的）。
 
 ### 升级到带套餐软删（迁移 00192）的版本之前
 
