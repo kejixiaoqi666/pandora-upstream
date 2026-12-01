@@ -50,6 +50,8 @@ func TestVersionsUniqueAndContiguous(t *testing.T) {
 var frozenFiles = map[string]string{
 	// 朋友生产库已应用的分流规则审计（11-30 收编，原样放入）
 	"00178_route_audit.sql": "1607b2e02be0044c63bdd27d15f74f4648aa6bf06303fa8cf6e513c3f210e4f3",
+	// 朋友生产库已应用的套餐版本连接数上限（12-01 收编，原样放入；原来的 00179_purge_fill_gaps 顺延到 00200）
+	"00179_plan_max_conns.sql": "19dbf681c2357e9198842546052c37ac85fb173caf22038311b3ced2a5a9a2f8",
 }
 
 func TestFrozenFilesUnchanged(t *testing.T) {

@@ -1,6 +1,8 @@
 -- +goose Up
 -- 彻底删除用户与删除套餐的两个库函数补漏（P3.4 合并审查 B2、S4，2026-11-30）。属 identity（purge_user_data、user_purge_counts）、
 -- catalog（purge_plan）、access（删掉 access_relay_backfill）。
+-- 原号 00179，12-01 让给朋友生产库已应用的 00179_plan_max_conns.sql，顺延到 00200（M3）；内容只改了这行与函数体里注释的迁移号。
+--   00180–00199 没有改过本迁移碰到的函数、触发器，也没有删改它引用的表与列（00198 删的 subscription_usage_daily.id 不在其中），挪后照常执行。
 --
 -- purge_user_data 在 session_replication_role = replica 下删行，外键级联不跑，漏删的表会留下悬空行：
 --   - guard_sub_rule_hits、guard_sub_verdicts（00161）指着删掉的订阅：pg_restore --exit-on-error 在它们的外键上失败，备份恢复不了；
@@ -185,7 +187,7 @@ BEGIN
   -- 提现收款账号：只留占位（列有非空与长度检查）
   UPDATE withdrawals SET payout_sealed = '\x00'::bytea WHERE user_id = p_user;
 
-  -- replica 期间外键不跑：核对没有任何外键还指着删掉的订阅、工单、工单消息（00179 起按 pg_constraint 逐条查，
+  -- replica 期间外键不跑：核对没有任何外键还指着删掉的订阅、工单、工单消息（00200 起按 pg_constraint 逐条查，
   -- 以后新加的表不用再改这里；表名经 regclass 输出、列名经 %I，都取自系统目录，值经 USING 传）
   FOR v_fk IN
     SELECT c.conrelid::regclass AS tbl, c.confrelid::regclass AS ref, a.attname AS col
