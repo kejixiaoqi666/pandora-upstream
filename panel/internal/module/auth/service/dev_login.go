@@ -12,7 +12,9 @@ import (
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 const amrDevLogin = "dev_login"
@@ -23,7 +25,17 @@ func (s *Service) DevLogin(ctx context.Context, audience, email string) (Tokens,
 	if s.issuer(audience) == nil {
 		return Tokens{}, errs.Newf(errs.BadRequest, "未知的登录域")
 	}
-	u, err := s.users.FindByEmail(ctx, normalizeEmail(email))
+	found, err := s.users.FindByEmail(ctx, normalizeEmail(email))
+	if err != nil {
+		return Tokens{}, err
+	}
+	// 纪元在看状态与身份之前读（与口令登录同序）：之后插进来的停用、改密、吊销会推进纪元，建会话时被拒
+	now := s.now()
+	epoch, err := s.sessions.epoch(ctx, found.ID)
+	if err != nil {
+		return Tokens{}, errs.Wrap(errs.Unavailable, err)
+	}
+	u, err := s.users.Get(ctx, found.ID)
 	if err != nil {
 		return Tokens{}, err
 	}
@@ -41,11 +53,6 @@ func (s *Service) DevLogin(ctx context.Context, audience, email string) (Tokens,
 		return Tokens{}, errs.Newf(errs.Conflict, u.Email+" 是管理员，用户端不让管理账号登录")
 	}
 
-	now := s.now()
-	epoch, err := s.sessions.epoch(ctx, u.ID)
-	if err != nil {
-		return Tokens{}, errs.Wrap(errs.Unavailable, err)
-	}
 	rec, refresh, err := s.newSession(ctx, u.ID, audience, []string{amrDevLogin}, epoch, now)
 	if err != nil {
 		return Tokens{}, err
@@ -75,6 +82,13 @@ func (s *Service) DevLogin(ctx context.Context, audience, email string) (Tokens,
 		return nil
 	}); err != nil {
 		return Tokens{}, err
+	}
+	// 与口令登录一致：记最后登录时间（失败只记日志）；用户端登录通知防御中心记来源
+	if err := s.users.TouchLastLogin(ctx, u.ID); err != nil {
+		plog.From(ctx).Warn("更新最后登录时间失败", zap.Error(err))
+	}
+	if audience == authn.AudiencePublic && s.observer != nil {
+		s.observer.NoteLogin(ctx, u.ID)
 	}
 	return Tokens{
 		AccessToken:    access,

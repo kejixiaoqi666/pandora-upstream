@@ -44,13 +44,23 @@ func devGet(e *gin.Engine, target string) *httptest.ResponseRecorder {
 func TestDevLoginRejectsOffsiteRedirect(t *testing.T) {
 	f := &fakeDevAuth{}
 	e := devLoginEngine(f, authn.AudiencePublic)
-	for _, to := range []string{"//evil.example", `/\evil.example`, "https://evil.example/", "evil", "javascript:alert(1)"} {
+	for _, to := range []string{
+		"//evil.example", `/\evil.example`, "https://evil.example/", "evil", "javascript:alert(1)",
+		// 浏览器解析 URL 前会删掉制表符与换行：/\t/x 变成 //x（审查 O1 第 4 条实测跳到站外）
+		"/\t/example.org/", "/\n/example.org/", "/\r/example.org/", "/ /example.org/", "/#/a\\b", "/\x00/x",
+	} {
 		if w := devGet(e, "/__dev/login?to="+url.QueryEscape(to)); w.Code < 400 || w.Code >= 500 {
-			t.Errorf("to=%s 得到 %d，应被拒（4xx）", to, w.Code)
+			t.Errorf("to=%q 得到 %d，应被拒（4xx）", to, w.Code)
 		}
 	}
 	if len(f.calls) != 0 {
 		t.Fatalf("站外去向不该建会话：%v", f.calls)
+	}
+	// 对照：站内的 hash 路由照常放行
+	for _, to := range []string{"/", "/#/subs", "/#/users/list?q=a"} {
+		if w := devGet(e, "/__dev/login?to="+url.QueryEscape(to)); w.Code != http.StatusOK {
+			t.Errorf("站内去向 %q 得到 %d，应放行", to, w.Code)
+		}
 	}
 }
 

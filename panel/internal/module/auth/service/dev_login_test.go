@@ -3,10 +3,13 @@
 package service
 
 import (
+	"context"
+	"slices"
 	"testing"
 
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/google/uuid"
 )
 
 // 一键登录与口令登录同口径分端：后台只给管理员、用户端不给管理员、停用账号谁都不给；
@@ -49,5 +52,57 @@ func TestDevLoginAudienceRulesAndRealSession(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("auth.dev_login 审计 %d 条，应为 2", n)
+	}
+}
+
+// 停用加吊销插在「查到账号」与「建会话」之间：纪元要在看状态之前读，这一次一键登录必须失败、不留会话
+// （审查 O1 第 3 条：先看状态后读纪元时，会拿着吊销后的新纪元给已停用的账号签出有效会话）。
+func TestDevLoginEpochRace(t *testing.T) {
+	h := newTestService(t)
+	ctx := testCtx("203.0.113.41")
+	uid := h.Users.addUser("race@example.test", "pass", UserStatusActive)
+	h.Users.onFind = func() {
+		h.Users.mu.Lock()
+		u := h.Users.users[uid]
+		u.Status = "disabled"
+		h.Users.users[uid] = u
+		h.Users.mu.Unlock()
+		if err := h.S.RevokeUser(ctx, uid, ""); err != nil {
+			t.Errorf("RevokeUser: %v", err)
+		}
+	}
+	tok, err := h.S.DevLogin(ctx, authn.AudiencePublic, "race@example.test")
+	if err == nil {
+		t.Fatalf("停用并吊销后仍签出了会话：%+v", tok)
+	}
+	if n := userSessCount(ctx, h, uid); n != 0 {
+		t.Fatalf("不该留下会话，得 %d", n)
+	}
+}
+
+type noteRecorder struct{ ids []uuid.UUID }
+
+func (r *noteRecorder) NoteLogin(_ context.Context, id uuid.UUID) { r.ids = append(r.ids, id) }
+
+// 与口令登录一致：成功后记最后登录时间；用户端登录还通知防御中心记来源，后台不通知。
+func TestDevLoginTouchesLastLoginAndNotes(t *testing.T) {
+	h := newTestService(t)
+	ctx := testCtx("203.0.113.42")
+	obs := &noteRecorder{}
+	h.S.UseLoginObserver(obs)
+	user := h.Users.addUser("user@example.test", "pass", UserStatusActive)
+	staff := h.Users.addUser("admin@example.test", "pass", UserStatusActive)
+	h.Store.addAdmin(staff)
+	if _, err := h.S.DevLogin(ctx, authn.AudiencePublic, "user@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.S.DevLogin(ctx, authn.AudienceAdmin, "admin@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(h.Users.touched, []uuid.UUID{user, staff}) {
+		t.Fatalf("TouchLastLogin = %v，应为用户端、后台各一次", h.Users.touched)
+	}
+	if !slices.Equal(obs.ids, []uuid.UUID{user}) {
+		t.Fatalf("NoteLogin = %v，应只有用户端那次", obs.ids)
 	}
 }

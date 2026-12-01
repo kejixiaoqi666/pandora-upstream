@@ -37,6 +37,8 @@ type fakeUsers struct {
 	authErr   error
 	// onAuth 在 Authenticate 校验通过后、返回前调用（测纪元竞态）。
 	onAuth func()
+	// onFind 在 FindByEmail 取到用户之后、返回之前调用（测开发登录的纪元竞态）。
+	onFind func()
 	// touched 记录 TouchLastLogin 的调用。
 	touched []uuid.UUID
 	// rosterChanged 记录 NotifyRosterChanged 的调用。
@@ -107,12 +109,17 @@ func (f *fakeUsers) Authenticate(ctx context.Context, audience, email, password 
 
 func (f *fakeUsers) FindByEmail(ctx context.Context, email string) (identitysvc.User, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	id, ok := f.byEmail[normalizeEmail(email)]
 	if !ok {
+		f.mu.Unlock()
 		return identitysvc.User{}, errs.New(errs.NotFound)
 	}
-	return f.users[id], nil
+	u, hook := f.users[id], f.onFind
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return u, nil
 }
 
 func (f *fakeUsers) Get(ctx context.Context, id uuid.UUID) (identitysvc.User, error) {
