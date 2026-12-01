@@ -200,7 +200,8 @@ func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, dest M.Socksaddr
 		return err
 	}
 	// 与 VLESS 的 XUDP 同口径：按 UDP 负载计，上行记写出上游的，下行记写回客户端的。
-	// 经 addTraffic 现取计数器，不依赖外层会话还在不在。
+	// 经 addTraffic → sessions.add 按用户取计数器，不靠外层会话的计数器：主循环的几处
+	// 提前返回不等在途的子流，外层会话可能已先注销（这要求 userSessions.add 在取计数器的同一临界区里累加）。
 	s.adapter.addTraffic(s.user, int64(written), 0)
 	_ = upstream.SetReadDeadline(time.Now().Add(2 * time.Second))
 	response := make([]byte, 64<<10)
