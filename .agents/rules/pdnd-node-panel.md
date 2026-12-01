@@ -71,7 +71,7 @@ globs:
   Hello 对齐兜底。health_passed 要切换后稳定 5 秒且内核 `InboundReady`。
 - 用户镜像：`n.known` 与 `n.userVersion` 说的是同一件事「内核里已是这一版」，内核用户表被清空（入站重建失败、回滚失败、名单预装失败）
   时只能经 `resetUserMirror` 一起作废，并回 `UsersAck{ok:false, reason:resync}`。
-- 名单增量只在本地确是 from_version 时打，否则回 `version_mismatch`；装不进内核回 `apply_failed`。面板对任何 ok=false 都应发全量。
+- 名单增量只在本地确是 from_version 时打，否则回 `version_mismatch`；装不进内核回 `apply_failed`。面板对任何 ok=false 都应发全量。节点被面板从 ServerConfig 里拿掉时（`removeNode`）连用户表与缓存一起丢掉，再加回来时是空名单、不会主动要；补全量是面板的事（`module-node.md`「名单与线路资格」）。
 - 先有名单、再开 accept：入站起来之前收到的全量存在 `n.staged`，装入站时经 `ApplyInboundWithUsers` 一起交给内核
   （名单来源依次是内核里现有的 `n.known`、`n.staged`、冷启动时的落盘缓存，都没有就带空名单）；入站起来了、名单没装上（`UsersPreloadFailed`）
   按内核用户表已空处理。只有回滚装回旧配置时走 `ApplyInbound`，随后 `AddUsers` 补回旧名单。

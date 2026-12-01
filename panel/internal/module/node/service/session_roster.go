@@ -126,11 +126,41 @@ func (s *Session) applyConfig(seq uint64, docs []NodeConfigDoc) {
 	if maps.Equal(want, s.cfgWant) {
 		return
 	}
+	previous := s.cfgWant
 	s.cfgWant = want
 	sorted := slices.Clone(docs)
 	slices.SortFunc(sorted, func(a, b NodeConfigDoc) int { return sessionCmpID(a.NodeID, b.NodeID) })
 	s.putConfigLocked(Outbound{Kind: OutConfig, Config: ServerConfigOut{ReleaseID: configReleaseID(sorted), Nodes: sorted}},
 		maps.Clone(want))
+	s.realignRostersLocked(previous, want)
+}
+
+// realignRostersLocked 让名单状态跟着配置里的节点集合走。
+// 节点从配置里拿掉时（能力门跳过、文档生成失败等），节点端停掉入站、连同内核用户表和本地镜像一起丢掉，这里的确认版本随之作废；
+// 之后再加回来，节点端是带空名单新建的，不会自己发 resync，名单又没变时 applyRosters 也不会再发，全体用户认证失败。
+// 所以加回来时只要名单已算好，就跟在配置后面排一份全量。建流对齐时先配置后名单，那时 latest 还是空，不会多发。
+func (s *Session) realignRostersLocked(previous, want map[uuid.UUID]string) {
+	for id := range previous {
+		if _, ok := want[id]; ok {
+			continue
+		}
+		if st := s.nodes[id]; st != nil {
+			st.confirmed = ""
+			st.forceWanted = false
+			s.dropRosterLocked(id)
+		}
+	}
+	for id := range want {
+		if _, ok := previous[id]; ok {
+			continue
+		}
+		// 拿掉期间迟到的回执可能又把 confirmed 写回旧版本，加回来一律当节点什么都没有
+		if st := s.nodes[id]; st != nil && st.latest != nil {
+			st.confirmed = ""
+			st.forceWanted = false
+			s.putRosterLocked(id, Outbound{Kind: OutUsersFull, Roster: st.latest})
+		}
+	}
 }
 
 // applyRosters 收一次名单计算的结果（这台服务器每个该跑的节点一份）：逐节点比对，只发变了的。
