@@ -19,9 +19,9 @@
 
 | 界面叫法 | 代码 | 容易混在哪 |
 | --- | --- | --- |
-| 套餐 | catalog 模块的 `plans`（加 `plan_versions`、`prices`） | 用户端说「套餐」既指商品，也指自己买下的那一份（见下一行）。只分订阅套餐（按时间）和一次性套餐（按流量）两类 |
-| 订阅（后台）／套餐、「一份」（用户端） | subscription 模块的 `subscriptions` | 用户买下的一份服务。后台叫「订阅」，用户端不许出现「订阅」二字，说「套餐」「一份」。代码里的「订阅套餐」又是套餐的一种类型（按时间），不是订阅本身 |
-| 链接（用户端）／订阅链接（后台） | `subscription_credentials`；拉取入口 `panel/internal/module/subscription/handler/subscribe.go` | 用户端只叫「链接」；换新链接就是换一枚凭据 |
+| 套餐 | catalog 模块的 `plans`（加 `plan_versions`、`prices`） | 店里卖的商品。用户端说「选购套餐」「套餐价格」「换套餐」；用户买下的那份叫「订阅」（见下一行），不叫「套餐」。只分订阅套餐（按时间）和一次性套餐（按流量）两类 |
+| 订阅（后台与用户端） | subscription 模块的 `subscriptions` | 用户买下、手里持有的那一份服务。用户端说「我的订阅」「订阅到期」「续费这份订阅」（2026-12-01 用户定，推翻了原先「用户端不许出现「订阅」二字」）。「一份」可作口语量词，不作正式叫法。代码里的「订阅套餐」又是套餐的一种类型（按时间），不是订阅本身 |
+| 链接、订阅链接 | `subscription_credentials`；拉取入口 `panel/internal/module/subscription/handler/subscribe.go` | 订阅地址。用户端与后台都可以说「链接」或「订阅链接」，两种都允许；换新链接就是换一枚凭据 |
 | 订阅域名 | subscription 模块的 `subscription_domains`、`subscription_domain_groups` | 订阅链接用的域名，和后台的站点主域名（settings 的 `site.url`）是两样东西 |
 | 节点 | node 模块的 `nodes` | 一个入站（协议 + 端口），不是一台机器。一台服务器上可以有多个节点 |
 | 服务器 | node 模块的 `servers`（身份在 `server_identities`） | 跑节点端 pdnd 的那台机器，一台一个身份、一条会话 |
