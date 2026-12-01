@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # 说明体检（W1，2026-12-01）：说明文件里写到的东西必须还在。扫已跟踪的 AGENTS.md（任意目录）、
 # .agents/rules/*.md、.agents/skills/**/*.md，查四样，任一不过就失败并列出「文件:行」：
-#   1 规则文件头的 globs：每个规则都要有，每条都要匹配到至少一个已跟踪的文件（git 的 :(glob) 语义）。
+#   1 规则文件头的 globs：每个规则都要有，每条都要匹配到至少一个已跟踪的文件。按 Amp 加载规则的语义匹配：
+#     不以 ./ 或 ../ 开头的前面隐含 **/（panel/** 也匹配 pdnd/panel/x）；以 ./ 或 ../ 开头的相对于规则文件；
+#     拿去比的是文件路径，所以只写目录（不带 /**）的匹配不到东西。支持 * ? ** [...] {a,b}，块列表与
+#     ["…"] 两种写法，引号可有可无，行尾可带 # 注释。
 #   2 路径：行内代码（`…`）与代码块里像路径的词——以仓库顶层目录或文件开头的（panel/…、.agents/…），
 #     或带常见扩展名的相对路径（service/foo.go），或单独的文件名（module-order.md、customer_csp.go）——
 #     要能在仓库里找到：从仓库根、从说明所在目录，或作为某个已跟踪路径的结尾。
@@ -10,6 +13,9 @@
 #     package.json 的 scripts 里。
 #   4 「<名> skill」要是 .agents/skills/ 下的目录，或下面 GLOBAL_SKILLS 里登记的全局 skill。
 # 确实要写一个仓库里没有的路径（讲已删的东西、上游仓库里的文件），加进下面 ALLOW 并写明原因。
+# 已知查不到的（要靠评审）：反引号和代码块以外的路径与 Markdown 链接；不以顶层目录开头、又不带扩展名的
+# 相对目录（service/）；按结尾匹配偏宽，别处另有同样结尾的文件时，挪走被引用的那个不报（service/service.go），
+# 所以样板之类要人照着找的路径写完整路径；skill 名只查「<名> skill」紧挨着写、前面不是英文单词的。
 # 用法：bash .github/scripts/docs-check.sh（在仓库任意目录跑都行）。契约用例：docs-check_test.sh。
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -47,7 +53,9 @@ BARE_EXTS = (".go", ".ts", ".tsx", ".js", ".mjs", ".sql", ".sh", ".md", ".yml", 
 
 
 def git(*args):
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+    # 非 UTF-8 的文件名不崩：原样留着，比不上就是找不到
+    return subprocess.run(["git", *args], check=True, capture_output=True,
+                          encoding="utf-8", errors="surrogateescape").stdout
 
 
 # 按工作区算：已跟踪的加上还没 add 的新文件（不含被忽略的），减去工作区里已经删掉的
@@ -74,9 +82,10 @@ for t in tracked:
     if base in ("Makefile", "GNUmakefile"):
         with open(t, encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                m = re.match(r"^([A-Za-z0-9_.-]+)\s*:(?!=)", line)
+                # 规则行：「目标…:」，可以一行多个目标；排除 := ::= 赋值
+                m = re.match(r"^([A-Za-z0-9_.%/-][A-Za-z0-9_.%/ \t-]*?)\s*::?(?!=)", line)
                 if m:
-                    make_targets.add(m.group(1))
+                    make_targets.update(m.group(1).split())
     elif base == "package.json" and "/node_modules/" not in "/" + t:
         try:
             with open(t, encoding="utf-8") as fh:
@@ -98,24 +107,80 @@ def report(f, line, msg):
 
 
 # 1 globs
+def glob_re(g):
+    """把一条 glob 翻成正则（Amp 的写法：* 不跨目录，** 跨目录，**/ 可以是零层）。"""
+    out, i = "", 0
+    while i < len(g):
+        if g.startswith("**/", i):
+            out, i = out + "(?:[^/]*/)*", i + 3
+        elif g.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif g[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif g[i] == "?":
+            out, i = out + "[^/]", i + 1
+        elif g[i] == "[" and "]" in g[i + 2:]:
+            j = g.index("]", i + 2)
+            cls = g[i + 1:j]
+            out, i = out + "[" + ("^" + cls[1:] if cls.startswith("!") else cls) + "]", j + 1
+        elif g[i] == "{" and "}" in g[i:] and "," in g[i:g.index("}", i)]:
+            j = g.index("}", i)
+            out, i = out + "(?:" + "|".join(glob_re(a) for a in g[i + 1:j].split(",")) + ")", j + 1
+        else:
+            out, i = out + re.escape(g[i]), i + 1
+    return out
+
+
+def parse_globs(lines, end):
+    """frontmatter 里的 globs：块列表（- "x"、- 'x'、- x，可带 # 注释）或 globs: ["x", 'y']。返回 [(行号, glob 或 None：看不懂的列表项)]。"""
+    item = r"""\s*(?:"([^"]*)"|'([^']*)'|([^\s#,\[\]"']+))"""
+    globs, in_list = [], False
+    for n, line in enumerate(lines[1:end], 2):
+        m = re.match(r"globs:\s*(.*?)\s*$", line)
+        if m:
+            rest = m.group(1)
+            if rest.startswith("["):
+                for q in re.finditer(item, rest[1:rest.find("]") if "]" in rest else None]):
+                    globs.append((n, next(v for v in q.groups() if v is not None)))
+            elif rest and not rest.startswith("#"):
+                q = re.match(item, rest)
+                globs.append((n, next(v for v in q.groups() if v is not None)))
+            in_list = not rest or rest.startswith("#")
+            continue
+        if in_list:
+            q = re.match(r"""\s+-\s*(?:"([^"]*)"|'([^']*)'|([^\s#"']+))\s*(?:#.*)?$""", line)
+            if q:
+                globs.append((n, next(v for v in q.groups() if v is not None)))
+            elif re.match(r"\s+-", line):
+                globs.append((n, None))  # 列表项写得看不懂
+            elif line.strip() and not line.lstrip().startswith("#"):
+                in_list = False
+    return globs
+
+
 for r in rules:
     with open(r, encoding="utf-8") as fh:
         lines = fh.read().split("\n")
     if not lines or lines[0] != "---" or "---" not in lines[1:]:
         report(r, 1, "规则文件头缺少 --- 包起来的 globs")
         continue
-    end = lines.index("---", 1)
-    globs = []
-    for i, line in enumerate(lines[1:end], 2):
-        m = re.fullmatch(r'\s+-\s+"([^"]+)"\s*', line) or re.fullmatch(r"\s+-\s+'?([^'\s]+)'?\s*", line)
-        if m:
-            globs.append((i, m.group(1)))
+    globs = parse_globs(lines, lines.index("---", 1))
     if not globs:
         report(r, 1, "规则文件头没有 globs")
-    for i, g in globs:
-        hit = subprocess.run(["git", "ls-files", "--", f":(glob){g}"], check=True, capture_output=True, text=True).stdout
-        if not hit:
-            report(r, i, f"globs 里的 {g} 匹配不到任何已跟踪的文件")
+    for n, g in globs:
+        if g is None:
+            report(r, n, "globs 的这一项看不懂（写成 - \"<glob>\"）")
+            continue
+        if g.startswith(("./", "../")):
+            base = os.path.normpath(os.path.join(os.path.dirname(r), g))
+            if base == ".." or base.startswith("../"):
+                report(r, n, f"globs 里的 {g} 指到了仓库外面")
+                continue
+            pat = re.compile(glob_re(base))
+        else:
+            pat = re.compile("(?:[^/]*/)*" + glob_re(g))
+        if not any(pat.fullmatch(t) for t in tracked):
+            report(r, n, f"globs 里的 {g} 匹配不到任何已跟踪的文件")
 
 
 # 2 路径 / 3 命令 / 4 skill
@@ -131,7 +196,8 @@ def expand(word):
 
 def ignored(cands):
     # 退出码 0：至少一个被忽略；1：都没被忽略；别的是出错，不能当成没被忽略放过去
-    res = subprocess.run(["git", "check-ignore", "--no-index", "--", *cands], capture_output=True, text=True)
+    res = subprocess.run(["git", "check-ignore", "--no-index", "--", *cands], capture_output=True,
+                         encoding="utf-8", errors="surrogateescape")
     if res.returncode not in (0, 1):
         sys.exit(f"docs-check: git check-ignore 出错：{res.stderr.strip()}")
     return res.returncode == 0
@@ -139,7 +205,7 @@ def ignored(cands):
 
 def check_word(f, n, raw):
     w = raw.split("#", 1)[0]
-    w = re.sub(r":\d+(-\d+)?$", "", w).rstrip(":.,/")
+    w = re.sub(r":\d+(-\d+)?$", "", w).rstrip(":.,/：，、。；")
     if w.startswith("./"):
         w = w[2:]
     if not w or w.startswith(("/", "+", "../", "-")) or "://" in w or re.search(r"[<>*$|?@\[\]~{}`\\]", w):
@@ -151,8 +217,7 @@ def check_word(f, n, raw):
             return  # 接口路由、import 路径之类
     elif not (w.endswith(BARE_EXTS) and re.fullmatch(r"[A-Za-z0-9][\w.-]*", w)):
         return
-    rel = os.path.normpath(os.path.join(os.path.dirname(f), w))
-    if w in paths or rel in paths or w in suffixes:
+    if w in suffixes:  # 含从根写的完整路径与相对说明所在目录的路径（它们都是某个已跟踪路径的结尾）
         return
     if any(re.fullmatch(pf, f) and w == tok for pf, tok in ALLOW):
         return
@@ -167,7 +232,10 @@ def check_commands(f, n, text):
         args = m.group(1).split()
         i = 0
         while i < len(args) and args[i].startswith("-"):
-            i += 2 if args[i] in ("-C", "-f") else 1
+            # 带单独参数的选项跳两格；-j、-l 的参数可省，后面是数字才算它的
+            takes = args[i] in ("-C", "-f", "-I", "-o", "-W", "--directory", "--file", "--makefile")
+            num = args[i] in ("-j", "-l") and i + 1 < len(args) and args[i + 1].isdigit()
+            i += 2 if takes or num else 1
         targets = [a for a in args[i:] if "=" not in a]
         if targets and re.fullmatch(r"[A-Za-z0-9_.-]+", targets[0]) and targets[0] not in make_targets:
             report(f, n, f"Makefile 里没有目标 {targets[0]}（make {targets[0]}）")
@@ -188,11 +256,14 @@ for f in docs:
         for chunk in chunks:
             check_commands(f, n, chunk)
             for text in expand(chunk):
-                for w in re.split(r"[\s\"'(),=;]+", text):
+                for w in re.split(r"[\s\"'(),=;：，、（）；。「」『』]+", text):
                     check_word(f, n, w)
         if not fence:
             for m in re.finditer(r"(?<![\w-])([a-z][a-z0-9-]+) skill\b", line):
                 name = m.group(1)
+                # 前面紧挨着英文单词的（this skill、an official skill）是英文句子，不是 skill 名
+                if re.search(r"[A-Za-z0-9]\s*$", line[:m.start()]):
+                    continue
                 if name not in skills and name not in GLOBAL_SKILLS:
                     report(f, n, f"没有叫 {name} 的 skill（仓库 .agents/skills/ 或登记的全局 skill）")
 
