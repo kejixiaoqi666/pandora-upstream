@@ -359,32 +359,38 @@ func TestLedgerRowWithoutMatchingKey(t *testing.T) {
 }
 
 // 账表或它的 schema 不是跑迁移的角色建的：verify 就报错（不等停服之后的 up 才发现），up 同样不执行。
+// schema 与表的属主分开核：只核其中一个，另一个被别的角色占着的用例会变绿。
 func TestLedgerForeignOwnerRejected(t *testing.T) {
-	useSource(t, ours())
-	db := schemaDB(t)
-	ctx := context.Background()
-	role := ledgerSchema + "_r"
-	for _, q := range []string{
-		"CREATE ROLE " + role + " NOLOGIN",
-		"CREATE SCHEMA " + ledgerSchema + " AUTHORIZATION " + role,
-		"GRANT " + role + " TO current_user",
+	for _, c := range []struct {
+		name  string
+		setup string // {S} 换成账表的 schema，{R} 换成别的角色
+	}{
+		{"schema 与表都属于别的角色", "CREATE SCHEMA {S} AUTHORIZATION {R}; SET ROLE {R}; CREATE TABLE {L} (goose_id bigint); RESET ROLE"},
+		{"只有 schema 属于别的角色", "CREATE SCHEMA {S} AUTHORIZATION {R}; CREATE TABLE {L} (goose_id bigint)"},
+		{"只有表属于别的角色", "CREATE SCHEMA {S}; GRANT CREATE ON SCHEMA {S} TO {R}; SET ROLE {R}; CREATE TABLE {L} (goose_id bigint); RESET ROLE"},
 	} {
-		if _, err := db.ExecContext(ctx, q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(func() {
-		_, _ = db.ExecContext(context.Background(), "DROP SCHEMA IF EXISTS "+ledgerSchema+" CASCADE")
-		_, _ = db.ExecContext(context.Background(), "DROP ROLE IF EXISTS "+role)
-	})
-	if _, err := db.ExecContext(ctx, ledgerSQL("SET ROLE "+role+"; CREATE TABLE {L} (goose_id bigint); RESET ROLE")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Verify(ctx, db, 0); err == nil || !strings.Contains(err.Error(), "属主不是跑迁移的角色") {
-		t.Fatalf("verify 应因属主报错，得到 %v", err)
-	}
-	if err := Up(ctx, db, 0); err == nil || tableExists(t, db, "t_alpha") {
-		t.Fatalf("up 应拒绝且什么都不执行，得到 %v", err)
+		t.Run(c.name, func(t *testing.T) {
+			useSource(t, ours())
+			db := schemaDB(t)
+			ctx := context.Background()
+			role := ledgerSchema + "_r"
+			t.Cleanup(func() {
+				_, _ = db.ExecContext(context.Background(), "DROP SCHEMA IF EXISTS "+ledgerSchema+" CASCADE")
+				_, _ = db.ExecContext(context.Background(), "DROP ROLE IF EXISTS "+role)
+			})
+			setup := strings.NewReplacer("{R}", role, "{S}", ledgerSchema).Replace(c.setup)
+			for _, q := range []string{"CREATE ROLE " + role + " NOLOGIN", "GRANT " + role + " TO current_user", ledgerSQL(setup)} {
+				if _, err := db.ExecContext(ctx, q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := Verify(ctx, db, 0); err == nil || !strings.Contains(err.Error(), "属主不是跑迁移的角色") {
+				t.Fatalf("verify 应因属主报错，得到 %v", err)
+			}
+			if err := Up(ctx, db, 0); err == nil || tableExists(t, db, "t_alpha") {
+				t.Fatalf("up 应拒绝且什么都不执行，得到 %v", err)
+			}
+		})
 	}
 }
 
