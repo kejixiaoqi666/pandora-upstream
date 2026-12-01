@@ -81,3 +81,43 @@ func TestCapEstimatedCredit(t *testing.T) {
 	mustEq(t, "没到顶不动", capEstimatedCredit(est, dec("3"), dec("10"), decimal.Zero), dec("3"))
 	mustEq(t, "非估算不动", capEstimatedCredit(prorationBasis{}, dec("30"), dec("10"), decimal.Zero), dec("30"))
 }
+
+// 升级单 period 换价格档（迁移 00098 的六种，legacyPeriodTiers）：每档价钱各不相同，换错档、漏一档都会取到别的价。
+// onetime、reset_traffic 没有对应档，与对应档已下架一样退回在售各档里最便宜的整档价；上限都减升级单的优惠。
+func TestLegacyPaidCapPeriodTier(t *testing.T) {
+	prices := []catalogsvc.Price{
+		estPrice("20.00", "month", 1, catalogsvc.PriceActive),
+		estPrice("50.00", "month", 3, catalogsvc.PriceActive),
+		estPrice("90.00", "month", 6, catalogsvc.PriceActive),
+		estPrice("150.00", "year", 1, catalogsvc.PriceActive),
+		estPrice("280.00", "year", 2, catalogsvc.PriceActive),
+		estPrice("400.00", "year", 3, catalogsvc.PriceActive),
+		estPrice("5.00", "month", 1, "archived"), // 已下架的不看
+	}
+	for _, tc := range []struct {
+		period, discount, want string
+	}{
+		{"monthly", "0", "20.00"},
+		{"quarterly", "0", "50.00"},
+		{"half_yearly", "0", "90.00"},
+		{"yearly", "0", "150.00"},
+		{"two_yearly", "0", "280.00"},
+		{"three_yearly", "0", "400.00"},
+		{"onetime", "0", "20.00"},
+		{"reset_traffic", "0", "20.00"},
+		{"quarterly", "12.00", "38.00"},
+		{"monthly", "30.00", "0"},
+	} {
+		got, ok := legacyPaid{Period: tc.period, Discount: dec(tc.discount)}.cap(prices)
+		if !ok || !got.Equal(dec(tc.want)) {
+			t.Errorf("%s 优惠 %s：上限 %s %v，期望 %s", tc.period, tc.discount, got, ok, tc.want)
+		}
+	}
+	// 季档不在售：退回在售里最便宜的整档价（这里只剩年档以上，取 150），不按月折算
+	if got, ok := (legacyPaid{Period: "quarterly"}).cap(prices[3:]); !ok || !got.Equal(dec("150.00")) {
+		t.Errorf("季档下架只剩年档以上：上限 %s %v，期望 150.00", got, ok)
+	}
+	if _, ok := (legacyPaid{Period: "monthly"}).cap(prices[6:]); ok {
+		t.Error("没有在售正价时不该有上限")
+	}
+}
