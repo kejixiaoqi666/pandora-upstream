@@ -4,19 +4,24 @@
 # 遥测表造与线上同量级的数据 → 用新发布包里的程序 migrate verify、migrate up（记每个迁移的耗时）→ 两项账本巡检、
 # 关键表行数与余额合计、表结构与新建库对照 → migrate down 退回升级前的版本、再 up 一次 → 停掉临时库、删掉临时目录与解密出来的备份。
 #
-#   rehearse.sh run <本地发布包.tar.gz>   在 orb 里跑：先只读查线上遥测表的行数，在面板机上占锁（已有一轮在跑就停，什么都不传），
+#   rehearse.sh run <本地发布包.tar.gz>   在 orb 里跑：先只读查线上遥测表的行数，再在面板机上 prepare（已有一轮在跑、
+#                                         或演练目录没过保护检查就停，什么都不建、不删、不传），
 #                                         再把本脚本传到 /var/lib/pandora-rehearse-tool/、发布包（连同同目录的 <包>.sha256）传到
 #                                         /var/lib/pandora-rehearse/in/，经 systemd-run 起临时单元（SSH 断了也会跑完，CPU、IO 权重压低），
 #                                         跟着日志到结束。退出码 0 演练通过，其余为没通过
+#   rehearse.sh prepare <单元名>          面板机上（run 经 ssh 'bash -s' 把本脚本从 stdin 传过去跑）：占锁、核目录，过了才建目录与标记
 #   rehearse.sh host                      面板机上（由上面的单元以 root 跑，REHEARSE_ROUND 是本轮的单元名）：做演练本身
 #   rehearse.sh cleanup                   面板机上：停掉临时库、删掉临时目录（幂等；单元的 ExecStopPost 也调它，只清本轮的）
 #
-# 演练目录的保护（host 与 cleanup 停库、删目录之前都核）：路径规范、路径上没有软链接、上级目录属 root 且别人写不了、
+# 演练目录的保护（prepare 建目录、删 in/ 之前，host 与 cleanup 停库、删目录之前都核）：路径规范、路径上没有软链接、上级目录属 root 且别人写不了、
 # 与线上数据和配置目录（PG 数据目录、备份目录、/opt/pandora、/etc/pandora 等）互不包含、目录里有本脚本写的标记文件。
 # 一轮一把锁（/run/pandora-rehearse.lock，里面记着本轮的单元名与 host 的 pid）：cleanup 只清锁属于自己这一轮的，
 # 手工跑 cleanup 时有 host 在跑就拒绝。
 # 空间：开始前分区空闲不少于线上库体积的 3 倍；解密、恢复、新建对照库、migrate up 之后再核绝对剩余，低于「线上库体积 + 1 GiB」就停。
-# 有 7 天前流量上报的库，升级后与再次升级后「流量上报留档」不是 31 就判失败（不看发布包带不带那个迁移）。
+# 「流量上报留档」：升级后与再次升级后，生效的天数（有行取行，没有取缺省 7）内装不下库里所有干净的上报就判失败，
+# 报出会被删掉的行数（不看发布包带不带那个迁移）。
+# 退回后的关键表与 settings 要与升级前完全相同（严格比较）。约定：种设置的迁移（如 00209 种留档 31），Down 必须删掉
+# 自己种的那一行（00209 按 value = 31、updated_by 为空删），否则退回演练在这里判红。
 # 被停（TERM）时脚本自己清理；中途要停用 systemctl stop <单元>（信号给整个 cgroup）：只给 bash 发 TERM 时，它要等手上的
 # pg_restore、migrate 跑完才处理信号；主进程被 kill -9 时 shell 的 trap 不会跑，靠单元的 ExecStopPost（systemd 在主进程以任何方式
 # 退出后都会跑它）。断电、重启时什么都跑不了：锁在 /run 里随重启消失，临时目录还在，下一轮 host 开始前会先清掉，
@@ -76,30 +81,13 @@ cmd_run() {
   done
   unit="pandora-rehearse-$(date -u +%Y%m%dT%H%M%SZ)"
   envs+=(-E "REHEARSE_ROUND=$unit")
-  # 先占锁再动任何文件：锁是 /run 下的目录（mkdir 原子），里面记本轮的单元名。已有一轮的单元还在跑，
-  # 或锁是 15 分钟内占的（那一轮还在上传）就停下，什么都不删、不传。
-  ssh prod "bash -s -- $unit $LOCKD $REMOTE_ROOT $MARK_NAME" <<'LOCK' || { echo "rehearse: 面板机上已有一轮演练（见上），这次什么都没做" >&2; exit 1; }
-set -eu
-unit="$1" lockd="$2" root="$3" mark="$4"
-if ! mkdir -m 0700 "$lockd" 2>/dev/null; then
-  held="$(cat "$lockd/round" 2>/dev/null || true)"
-  age=$(( $(date +%s) - $(stat -c %Y "$lockd/round" 2>/dev/null || stat -c %Y "$lockd") ))
-  if { [ -n "$held" ] && systemctl is-active --quiet "$held"; } || [ "$age" -lt 900 ]; then
-    echo "rehearse: 锁被 ${held:-（未知）} 占着（${age} 秒前）" >&2; exit 3
-  fi
-  echo "rehearse: 上一轮 ${held:-（未知）} 留下的锁已过期（单元不在跑），接手" >&2
-  rm -rf -- "$lockd"; mkdir -m 0700 "$lockd"
-fi
-printf '%s\n' "$unit" >"$lockd/round"
-install -d -m 0711 "$root"
-[ -e "$root/$mark" ] || printf 'pandora-rehearse-root\n' >"$root/$mark"
-rm -rf -- "$root/in"; install -d -m 0700 "$root/in"
-LOCK
+  # 先在面板机上 prepare（本脚本经 stdin 传过去跑，这时还没往面板机写任何文件）：占锁、核演练目录与工具目录，
+  # 都过了才建目录、删旧的 in/。没过就停下，什么都不删、不传
+  ssh prod "bash -s -- prepare $unit" <"$0" || { echo "rehearse: 面板机上的准备没过（见上），这次什么都没建、没删、没传" >&2; exit 1; }
   # 没起单元就失败：放掉本轮的锁
   # shellcheck disable=SC2064 # 单元名与锁路径要在这里定下来
   trap "ssh prod '[ \"\$(cat $LOCKD/round 2>/dev/null)\" != $unit ] || rm -rf -- $LOCKD' || true" EXIT
-  # 脚本放在演练目录之外：cleanup 删 in/ 之后，单元的 ExecStopPost 还要用它
-  ssh prod "install -d -m 0700 $REMOTE_TOOL"
+  # 脚本放在演练目录之外（prepare 已核过、建好）：cleanup 删 in/ 之后，单元的 ExecStopPost 还要用它
   scp -q "$0" "prod:$REMOTE_TOOL/rehearse.sh"
   scp -q "$pkg" "$pkg.sha256" "prod:$REMOTE_ROOT/in/"
   ssh prod "chmod 0700 $REMOTE_TOOL/rehearse.sh"
@@ -157,6 +145,44 @@ guard_root() {
   done
 }
 
+# run 往面板机写任何文件之前的准备（root，经 ssh 'bash -s -- prepare <单元名>' 跑）：
+# 先占锁：锁是 /run 下的目录（mkdir 原子），里面记本轮的单元名。已有一轮的单元还在跑，或锁是 15 分钟内占的
+#   （那一轮还在上传）就停下，什么都不动。
+# 再核演练目录（guard_root：已有的目录必须带着本脚本的标记，不给陌生目录补标记）与工具目录（规范路径、
+#   已有的是 root 的目录、不是软链接）。没过就放掉本轮的锁停下，什么都不建、不删。
+# 都过了：演练目录不在就建上并写标记，删掉旧的 in/ 重建；工具目录不在就建上
+cmd_prepare() {
+  local unit="${1:-}" held age
+  [ "$(id -u)" = 0 ] || die "请用 root 跑"
+  [[ "$unit" =~ ^[A-Za-z0-9._-]+$ ]] || die "单元名不合规：$unit"
+  if ! mkdir -m 0700 "$LOCKD" 2>/dev/null; then
+    held="$(cat "$LOCKD/round" 2>/dev/null || true)"
+    age=$(( $(date +%s) - $(stat -c %Y "$LOCKD/round" 2>/dev/null || stat -c %Y "$LOCKD") ))
+    if { [ -n "$held" ] && systemctl is-active --quiet "$held" 2>/dev/null; } || [ "$age" -lt 900 ]; then
+      echo "rehearse: 锁被 ${held:-（未知）} 占着（${age} 秒前），面板机上已有一轮演练" >&2; exit 3
+    fi
+    echo "rehearse: 上一轮 ${held:-（未知）} 留下的锁已过期（单元不在跑），接手" >&2
+    rm -rf -- "$LOCKD"; mkdir -m 0700 "$LOCKD"
+  fi
+  printf '%s\n' "$unit" >"$LOCKD/round"
+  if ! guard_root || ! guard_tool; then
+    rm -rf -- "$LOCKD"
+    die "演练目录或工具目录没过检查（见上），什么都没建、没删"
+  fi
+  if [ ! -e "$ROOT" ]; then
+    install -d -m 0711 "$ROOT"
+    printf 'pandora-rehearse-root\n' >"$ROOT/$MARK_NAME"
+  fi
+  rm -rf --one-file-system -- "$IN"; install -d -m 0700 "$IN"
+  [ -d "$REMOTE_TOOL" ] || install -d -m 0700 "$REMOTE_TOOL"
+}
+guard_tool() {
+  [ "$(realpath -m -- "$REMOTE_TOOL")" = "$REMOTE_TOOL" ] || { echo "rehearse: 工具目录 $REMOTE_TOOL 的路径上有软链接" >&2; return 1; }
+  [ ! -e "$REMOTE_TOOL" ] && [ ! -L "$REMOTE_TOOL" ] && return 0
+  [ -d "$REMOTE_TOOL" ] && [ ! -L "$REMOTE_TOOL" ] && [ "$(stat -c %u "$REMOTE_TOOL")" = 0 ] \
+    || { echo "rehearse: 工具目录 $REMOTE_TOOL 不是 root 的目录" >&2; return 1; }
+}
+
 # 锁里记的 host 还活着
 lock_holder_alive() {
   local pid
@@ -174,6 +200,11 @@ cmd_cleanup() {
     fi
     if [ -z "${REHEARSE_ROUND:-}" ] && lock_holder_alive; then
       echo "rehearse: 有一轮演练正在跑（$held，pid $(cat "$LOCKD/pid")），不清理" >&2; return 1
+    fi
+    # 锁里还没有 pid（host 没起来）：prepare 之后 run 可能正在上传、起单元；20 分钟内的不当成残留
+    if [ -z "${REHEARSE_ROUND:-}" ] && [ ! -e "$LOCKD/pid" ] \
+       && (( $(date +%s) - $(stat -c %Y "$LOCKD/round" 2>/dev/null || stat -c %Y "$LOCKD") < 1200 )); then
+      echo "rehearse: 锁是 ${held:-（未知）} 的、还没有 host 的 pid，不到 20 分钟：可能正在上传，不清理（过会儿再试）" >&2; return 1
     fi
   fi
   guard_root || return 1
@@ -320,16 +351,18 @@ disk_ok() {
   f="$(df -B1 --output=avail "$ROOT" | tail -n 1 | tr -d ' ')"
   (( f >= FLOOR )) || die "$1之后分区只剩 $((f / 1048576)) MB，低于底线 $((FLOOR / 1048576)) MB（线上库体积 + 1 GiB）：停下，临时库与解密文件在退出时清掉"
 }
-# 有 7 天前上报的库上，「流量上报留档」必须是 31（升级前的保留期），否则 worker 第一次清理（每天 03:44 UTC）
-# 就删掉 7～31 天前的上报。不看发布包带没带那个迁移：不管哪一版，结果不是 31 都不能上线
+# 「流量上报留档」：升级后生效的天数（settings 有这一行就取它，没有取代码缺省 7）比库里最老的、没有问题的上报
+# （invalid_count、unlisted_count 都是 0，与迁移 00209 同一口径；有问题的上报不管设置都至少留 31 天）还短，就判失败，
+# 并报出 worker 第一次清理（每天 03:44 UTC）会删掉的行数。不看发布包带没带那个迁移：不管哪一版，会删上报就不能上线
 retention_ok() {
-  local v
+  local v days n
   v="$(q "SELECT value::text FROM settings WHERE key = 'retention.traffic_reports_days'")"
-  log "$1「流量上报留档」：${v:-（没有行，取代码缺省 7）}"
-  if [ "$(q "SELECT EXISTS (SELECT 1 FROM node_traffic_reports WHERE received_at < now() - interval '7 days')")" = t ] \
-     && [ "$v" != 31 ]; then
-    bad+=("$1有 7 天前的上报，「流量上报留档」却不是 31（是 ${v:-缺省 7}）：上线后第一次清理会删掉 7～31 天前的上报")
-  fi
+  days="${v:-7}"
+  [[ "$days" =~ ^[0-9]+$ ]] || { bad+=("$1「流量上报留档」的值不是整数：$v"); return; }
+  n="$(q "SELECT count(*) FROM node_traffic_reports WHERE received_at < now() - interval '$days days'
+            AND invalid_count = 0 AND unlisted_count = 0")"
+  log "$1「流量上报留档」：${v:-（没有行，取代码缺省 7）}；比 $days 天老的干净上报 $n 行"
+  (( n == 0 )) || bad+=("$1「流量上报留档」生效 $days 天，有 $n 行比它老的干净上报：上线后第一次清理会删掉它们")
 }
 now_s() { date +%s.%N; }
 since() { awk -v a="$1" -v b="$(now_s)" 'BEGIN { printf "%.1f", b - a }'; }
@@ -523,7 +556,8 @@ cmd_host() {
 
 case "${1:-}" in
   run) shift; cmd_run "$@" ;;
+  prepare) shift; cmd_prepare "$@" ;;
   host) cmd_host ;;
   cleanup) cmd_cleanup ;;
-  *) sed -n '2,25p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,30p' "$0" >&2; exit 64 ;;
 esac

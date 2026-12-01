@@ -8,6 +8,8 @@
 #   9 ALLOW 只放行登记的那份说明                               10 工作区里删了、还没 git rm 的文件
 #   11 git check-ignore 出错时判红，不当成没被忽略
 #   12 连生产的示例命令：缺防误执行头、heredoc 后面还有命令、一块两个 heredoc、写在行内代码里都判红（任意 .md）；
+#      ~~~、缩进代码块、列表里的块一样查，ssh 带选项、scp / rsync 到 prod:、prod-ops 的脚本、代码块外的 $(ssh prod …)
+#      都认；通过的说明包进外层 heredoc 跑时不调到 ssh，12-01 复审的截断反例真能调到、且判红；
 #      RUNBOOK 里会改状态的本机命令块缺头判红（sql 块要 \quit 头），只读块与别的说明不管
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
@@ -184,8 +186,23 @@ ops() { printf '%s\n' "$@" >"$R/docs/ops.md"; }
 G='exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑'
 ops '# ops' '' '```bash' "$G" "ssh prod 'bash -s' <<'REMOTE'" 'systemctl status x' 'REMOTE' '```' '' \
   '```bash' "$G" "ssh prod 'cat' <<< \"x\"" 'ssh prod "echo \$((1<<3))"' '```' '' '```bash' 'echo 只在本机' '```' \
-  '停服要先问用户；`ssh prod` 之后的是面板机上的操作。'
-expect_ok '12a 带头、heredoc 收在块尾、<<< 与 << 位移不算 heredoc、不连生产的块不要头、行内只提到 ssh prod'
+  '停服要先问用户；ssh 到 prod 之后的是面板机上的操作，`connect.sh` 先跑。' '' \
+  '1. 列表里的块，头带缩进：' '' '   ```bash' "   $G" "   ssh -t prod 'bash -s' <<'EOF'" '   true' '   EOF' '   ```'
+expect_ok '12a 带头、heredoc 收在块尾、<<< 与 << 位移不算 heredoc、不连生产的块不要头、说明里不写成代码的 ssh prod、列表里缩进的头'
+# 通过的说明整份包进外层 heredoc 当一条命令跑（12-01 事故的样子：agent 的 shell 工具 bash -c 一整串，stdin 是空的；
+# 各种结束符），假 ssh、scp 一次都不该被调到
+mkdir -p "$T/fake"
+printf '#!/bin/sh\necho "ssh $*" >>"%s/calls"\n' "$T" >"$T/fake/ssh"; sed 's/"ssh /"scp /' "$T/fake/ssh" >"$T/fake/scp"
+chmod +x "$T/fake/ssh" "$T/fake/scp"
+wrapped() {
+  local tag
+  for tag in REMOTE EOF; do
+    (cd "$T" && PATH="$T/fake:$PATH" bash -c "cat >/dev/null <<'$tag'
+$(cat "$R/docs/ops.md")" </dev/null) >/dev/null 2>&1 || true
+  done
+}
+rm -f "$T/calls"; wrapped
+[ ! -s "$T/calls" ] || fail "12a: 通过的说明被当脚本跑时调到了 ssh：$(cat "$T/calls")"
 ops '```bash' "ssh prod 'systemctl stop x'" '```'
 expect_red 12b 'docs/ops.md:2: 连生产的代码块第一行要是防误执行头'
 ops '```bash' "$G" "ssh prod 'bash -s' <<'REMOTE'" 'true' 'REMOTE' "ssh prod 'systemctl stop x'" '```'
@@ -196,6 +213,33 @@ ops "停服：\`ssh prod 'systemctl stop x'\`。"
 expect_red 12e 'docs/ops.md:1: 连生产的命令写在了行内代码里'
 ops '```bash' 'bash .agents/skills/prod-ops/deploy.sh status' '```'
 expect_red 12f 'docs/ops.md:2: 连生产的代码块第一行要是防误执行头'
+# 12-01 复审的反例：第一块带头、heredoc 收在块尾，说明里的行内代码不带引号。整份包进外层 heredoc 跑时在第一块的
+# REMOTE 处截断，闭合的 ``` 与行内反引号拼成命令替换，假 ssh 真的收到了 systemctl stop。docs-check 要判红
+ops '```bash' "$G" "ssh prod 'bash -s' <<'REMOTE'" 'true' 'REMOTE' '```' '' \
+  '停服务：`ssh prod systemctl stop pandora-serve pandora-worker`' '' '```bash' "$G" 'true' '```'
+rm -f "$T/calls"; wrapped
+grep -q 'ssh prod systemctl stop pandora-serve pandora-workerbash' "$T/calls" 2>/dev/null || fail '12k: 反例没有复现（假 ssh 没被调到），用例本身不对'
+expect_red 12k 'docs/ops.md:8: 连生产的命令写在了行内代码里'
+for inl in "\`ssh -t prod 'x'\`" "\`ssh -o ConnectTimeout=5 root@prod x\`" "\`scp a.tgz prod:/tmp/\`" "\`rsync -a d/ prod:/var/x/\`" \
+  "\`bash .agents/skills/prod-ops/deploy.sh rollback\`" "\`.agents/skills/prod-ops/check.sh\`" "\`\$(ssh prod cat /x)\`"; do
+  ops "说明 $inl 结束"
+  expect_red "12l $inl" 'docs/ops.md:1: 连生产的命令写在了行内代码里'
+done
+ops '说明 $(ssh prod cat /etc/x) 不在反引号里'
+expect_red 12m 'docs/ops.md:1: 代码块外写了 $(ssh … prod …)'
+ops '~~~bash' "ssh prod 'systemctl stop x'" '~~~'
+expect_red 12n 'docs/ops.md:2: 连生产的代码块第一行要是防误执行头'
+ops '说明：' '' "    ssh prod 'systemctl stop x'" '' '后文'
+expect_red 12o 'docs/ops.md:3: 连生产的代码块第一行要是防误执行头'
+ops '```bash' 'ssh -o ConnectTimeout=5 prod true' '```'
+expect_red 12p 'docs/ops.md:2: 连生产的代码块第一行要是防误执行头'
+ops '~~~bash' "$G" "ssh prod 'bash -s' <<'EOF'" 'true' 'EOF' "ssh prod 'systemctl stop x'" '~~~'
+expect_red 12q 'docs/ops.md:3: heredoc 的结束行 EOF 要是这个代码块的最后一行'
+ops '- 列表项：' '' '   ```bash' "   ssh prod 'systemctl stop x'" '   ```'
+expect_red 12r 'docs/ops.md:4: 连生产的代码块第一行要是防误执行头'
+# 四个反引号的围栏里可以有 ```，不提前收尾
+ops '````markdown' '```bash' "ssh prod 'systemctl stop x'" '```' '````'
+expect_red 12s 'docs/ops.md:2: 连生产的代码块第一行要是防误执行头'
 # 面板机运维手册里会改状态的本机命令块也要带头；只读的不要；sql 块的头是 \quit；占位符里的 > 不算重定向；别的说明不管
 mkdir -p "$R/panel/deploy"
 rb() { printf '%s\n' "$@" >"$R/panel/deploy/RUNBOOK.md"; }
@@ -212,4 +256,4 @@ rb '```bash' "pg -c \"SELECT pg_terminate_backend(<pid>);\"" 'sudo /opt/pandora/
 expect_red 12j 'panel/deploy/RUNBOOK.md:2: 会改状态的本机命令块'
 reset
 
-echo 'docs-check test: 38 cases passed'
+echo 'docs-check test: 54 cases passed'

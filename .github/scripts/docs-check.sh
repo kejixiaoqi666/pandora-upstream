@@ -274,15 +274,25 @@ for f in docs:
 # 5 连生产的示例命令（用户 12-01 定）：已跟踪的全部 .md 里，写着 ssh prod 或 bash …/prod-ops/<脚本>.sh 的代码块，
 #   第一行必须是防误执行头 GUARD（整块被当成脚本跑时在第一行就退出）；块里有 heredoc 的，只能有一个，且它的结束行
 #   是块的最后一行（12-01 事故：外层 heredoc 被说明里的 EOF 提前截断，后面的命令在 orb 里照跑了；头只拦得住下一个块的
-#   开头，拦不住同一块里剩下的行）。行内代码里不写连生产的命令（`ssh prod '…'`），要写就放进带头的代码块。
+#   开头，拦不住同一块里剩下的行）。``` 与 ~~~ 围起来的块、缩进代码块（列表里带缩进的也算）一样查。
+#   连生产的写法（PROD）：ssh 加 prod（ssh 可以带 -t、-o … 等选项，prod 可以带 user@）、scp / rsync 到 prod:、
+#   prod-ops 的脚本（.agents/skills/prod-ops/<脚本>.sh）。行内代码里出现任何一种都判红，要写就放进带头的代码块；
+#   代码块外 $(ssh … prod …) 不管在不在反引号里都判红（12-01 复审的反例：整份说明被外层 heredoc 提前截断后当脚本跑，
+#   闭合的 ``` 与说明里的反引号拼成命令替换，行内代码照样执行；$( ) 不要反引号也会执行）。
 #   面板机运维手册（HOST_DOCS）里给已登录面板机的人看的本机命令，会改状态的块同样要带头（协调线程 12-01 定）：
 #   停起服务、恢复备份、迁移、psql 写、删、挪、换文件、改配置等，按 HOST_WRITE 认；只读的不用。```sql 块的头是
 #   SQL_GUARD（psql 读到 \quit 就退出；exit 1 在 psql 里只是一句语法错，后面照跑）。HOST_WRITE 是按写法认的，
 #   认不出的写法（新的脚本名、少见的命令）靠评审，加新写法时把它补进 HOST_WRITE
 GUARD = "exit 1  # 示例，勿执行"
 SQL_GUARD = "\\quit  -- 示例，勿执行"
-PROD = re.compile(r"\bssh\s+prod\b|\bbash\s+\S*\.agents/skills/prod-ops/[\w-]+\.sh\b")
-INLINE_PROD = re.compile(r"`[^`\n]*\bssh\s+prod\s+['\"][^`\n]*`")
+PROD = re.compile(r"""(?x)
+    \bssh\b[^|;&\n]*?(?<![\w@./-])(?:[\w.-]+@)?prod(?![\w./-])
+  | \b(?:scp|rsync)\b[^|;&\n]*?(?<![\w@./-])(?:[\w.-]+@)?prod:
+  | \bprod-ops/[\w-]+\.sh\b
+""")
+CODE_SPAN = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)")
+SUBST_PROD = re.compile(r"\$\(\s*ssh\b[^)\n]*?(?<![\w@./-])(?:[\w.-]+@)?prod(?![\w./-])")
+FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})(.*)$")
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 HOST_DOCS = {"panel/deploy/RUNBOOK.md"}
 HOST_WRITE = re.compile(r"""(?x)
@@ -323,25 +333,56 @@ def check_block(f, start, lang, body):
             report(f, start + 1 + i, f"heredoc 的结束行 {tag} 要是这个代码块的最后一行：后面的命令挪进下一个带防误执行头的块")
 
 
+def indented(line):
+    return line.startswith(("    ", "\t"))
+
+
 md = sorted(t for t in tracked if t.endswith(".md") and "/node_modules/" not in "/" + t and os.path.isfile(t))
 for f in md:
     with open(f, encoding="utf-8", errors="replace") as fh:
         lines = fh.read().split("\n")
-    body, start, lang = None, 0, ""
+    body, start, lang, fence = None, 0, "", ""
+    ind, ind_start, prev_blank = None, 0, True
     for n, line in enumerate(lines, 1):
-        if line.lstrip().startswith("```"):
-            if body is None:
-                body, start, lang = [], n, line.strip()[3:].split(" ")[0]
-            else:
+        if body is not None:
+            m = FENCE.match(line)
+            # 收尾的围栏：同一种字符，不短于开头那个，后面只有空白
+            if m and m.group(2)[0] == fence[0] and len(m.group(2)) >= len(fence) and not m.group(3).strip():
                 check_block(f, start, lang, body)
                 body = None
+            else:
+                body.append(line)
             continue
-        if body is not None:
-            body.append(line)
-        elif INLINE_PROD.search(line):
+        # 缩进代码块：空行之后起头的一段缩进行（中间的空行算块里的），遇到不缩进的非空行结束
+        if ind is not None:
+            if indented(line) or not line.strip():
+                ind.append(line)
+                continue
+            while ind and not ind[-1].strip():
+                ind.pop()
+            check_block(f, ind_start, "", ind)
+            ind = None
+        m = FENCE.match(line)
+        if m and not (m.group(2)[0] == "`" and "`" in m.group(3)):
+            body, start, fence = [], n, m.group(2)
+            lang = m.group(3).strip().split(" ")[0]
+            prev_blank = False
+            continue
+        if prev_blank and indented(line) and line.strip():
+            ind, ind_start = [line], n - 1
+            prev_blank = False
+            continue
+        prev_blank = not line.strip()
+        if any(PROD.search(s.group(2)) for s in CODE_SPAN.finditer(line)):
             report(f, n, f"连生产的命令写在了行内代码里：放进第一行是防误执行头「{GUARD}：…」的代码块")
+        elif SUBST_PROD.search(line):
+            report(f, n, "代码块外写了 $(ssh … prod …)：这一行被当成脚本跑时会执行，放进带防误执行头的代码块")
     if body is not None:
         check_block(f, start, lang, body)
+    if ind is not None:
+        while ind and not ind[-1].strip():
+            ind.pop()
+        check_block(f, ind_start, "", ind)
 
 if problems:
     print("说明里写到的东西在仓库里找不到：改说明，或把东西放回去。", file=sys.stderr)
