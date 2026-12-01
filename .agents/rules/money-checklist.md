@@ -119,7 +119,8 @@ globs:
 
 - **去重表只备结构，恢复后重发再扣一次**（PR #76 的 `panel/internal/pkg/dbbackup/tables.go` 把 `node_traffic_reports` 列进只备结构的遥测表，`quota_balances` 在核心备份）。真跑 `pg_dump` 按正式名单排除 → `pg_restore`：去重表 0 行、已扣 300 字节；经真实的 node → usage → subscription 重放同一个 report_id，变成 600。源库上重放仍是 300。
 - **节点墙钟回拨，过了去重期的报告被重发**（PR #76 的 `pdnd/node/report.go` `flushTraffic` 用 `now.Round(0).Sub(sealedAt.Round(0)) >= maxInflightAge`，去掉了单调读数；面板 `purge_node_traffic_reports` 去重下限 3 天，迁移 00198）。节点实际过了 80 小时、墙钟回拨 40 小时 → 当成 40 小时、重连后照发；面板已删掉 80 小时前的去重行 → 扣量 300 → 600。
-- 两条在 PR #91（B1f）修：去重记录随核心备份，节点端同时看单调钟与墙钟。
+- 去重表只备结构那条：已在 PR #91 修，提交 3031805b。去重键另建瘦表 `node_traffic_report_keys`（键、收到时间、摘要）归核心备份，入账先写它、键是新的才留档，按它判重放；留档表照旧只备结构；迁移回填 3 天内的已有上报。
+- 墙钟回拨那条：已在 PR #91 修，提交 48809d72。节点端封好时同时记墙钟与单调钟，任一个满 48 小时就丢（`sealedReport.expired`）。
 
 测试必须怎么覆盖：
 
@@ -179,7 +180,7 @@ globs:
 
 出过的事：
 
-- **清理任务部分失败时丢掉 capped 标记**（PR #76 的 `panel/internal/pkg/jobs/backlog.go` `BacklogMiddleware`：`if err != nil || !m.capped.Load() { return err }`）。security 的 `PurgeRetention` 逐表提交、错误用 `errors.Join` 合并：一张表删满一批（capped）、另一张表超时，capped 不记。真实 middleware 加 miniredis 连跑三天，积压告警 0 次。在 PR #91（B1f）修：已满批就照记，最后仍返回原错误。
+- **清理任务部分失败时丢掉 capped 标记**（PR #76 的 `panel/internal/pkg/jobs/backlog.go` `BacklogMiddleware`：`if err != nil || !m.capped.Load() { return err }`）。security 的 `PurgeRetention` 逐表提交、错误用 `errors.Join` 合并：一张表删满一批（capped）、另一张表超时，capped 不记。真实 middleware 加 miniredis 连跑三天，积压告警 0 次。已在 PR #91 修，提交 8f0b714d：有满批标记就照记，最后仍返回原错误；任务 ctx 已取消时用独立的 5 秒 ctx 记。
 
 测试必须怎么覆盖：
 
