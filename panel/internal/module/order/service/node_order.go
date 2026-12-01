@@ -115,6 +115,15 @@ func quoteNodeLines(ctx context.Context, s *Service, userID uuid.UUID, in QuoteI
 		msg := ErrCouponNotForNode.Message
 		couponErr = &msg
 	}
+	// 续费：原来放的那一份用不上、名下也没有正在用的，续了也用不上，每档都提示（只读一次，各档同一个节点）
+	needsPlan := false
+	if len(offers) > 0 && offers[0].Renewal {
+		usable, err := s.subs.NodeRenewalUsable(ctx, userID, offers[0].NodeID, offers[0].BoundSubscription)
+		if err != nil {
+			return nil, err
+		}
+		needsPlan = !usable
+	}
 	out := make([]Quote, 0, len(offers))
 	for _, o := range offers {
 		base := now
@@ -139,6 +148,7 @@ func quoteNodeLines(ctx context.Context, s *Service, userID uuid.UUID, in QuoteI
 		}
 		if o.Renewal {
 			q.PreviousEnd = o.CurrentEnd
+			q.RenewalNeedsPlan = needsPlan
 		}
 		q.Total = OrderTotal(q.Subtotal, q.Discount, decimal.Zero)
 		out = append(out, q)

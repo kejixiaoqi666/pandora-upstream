@@ -318,6 +318,9 @@ func TestQuoteShape(t *testing.T) {
 	}
 	q0 := quotes[0].(map[string]any)
 	mustNull(t, q0, "credit_detail", "coupon", "coupon_error", "subscription_id", "validity_days", "previous_end")
+	if v, ok := q0["renewal_needs_plan"].(bool); !ok || v {
+		t.Fatalf("renewal_needs_plan 应恒在、不是续费时为 false：%v", q0["renewal_needs_plan"])
+	}
 	mustAbsent(t, q0, "pack_id", "member_discount", "member_percent", "currency")
 	if num(t, q0, "subtotal") != 3000 || num(t, sub(t, q0, "with_balance"), "applied") != 800 || num(t, sub(t, q0, "with_balance"), "payable") != 2200 {
 		t.Fatalf("第一条报价 %v", q0)

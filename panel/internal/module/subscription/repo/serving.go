@@ -70,3 +70,15 @@ func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs
 	}
 	return out, nil
 }
+
+// TrafficExhausted 报告这份订阅此刻算数的流量配额行（trafficQuotaSubCond，与名单、扣量、拉取同一口径）里有没有用尽的一行。
+// 过期只靠独立节点授权保活的订阅按冻住的最后一期判；不限量的行不算。独立节点续费改绑用（service/node_grant_purchase.go）。
+func (r *Repo) TrafficExhausted(ctx context.Context, subID uuid.UUID, now time.Time) (bool, error) {
+	var out bool
+	args := append([]any{subID}, trafficQuotaSubArgs(now)...)
+	err := r.d.Conn(ctx).Raw(`
+		SELECT EXISTS (SELECT 1 FROM quota_balances qb JOIN subscriptions s ON s.id = qb.subscription_id
+		                WHERE qb.subscription_id = ? AND `+trafficQuotaSubCond+`
+		                  AND qb.remaining IS NOT NULL AND qb.remaining <= 0)`, args...).Scan(&out).Error
+	return out, mapErr(err)
+}

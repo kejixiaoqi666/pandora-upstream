@@ -117,8 +117,10 @@ type Subscriptions interface {
 	NodeGrantHolding(ctx context.Context, nodeID, userID uuid.UUID) (subsvc.HeldNodeGrant, bool, error)
 	// LockNodePurchase 建节点购买单时先锁要放进的那份订阅、再锁这个节点上的授权，返回锁后的持有情况（锁到提交）
 	LockNodePurchase(ctx context.Context, userID, nodeID, subscriptionID uuid.UUID) (subsvc.HeldNodeGrant, bool, error)
-	// ApplyNodePurchase 是独立节点购买付款后的履约：新建或顺延授权
+	// ApplyNodePurchase 是独立节点购买付款后的履约：新建或顺延授权（续费时原来那份过期且用完就改绑到生效中的那份）
 	ApplyNodePurchase(ctx context.Context, in subsvc.NodePurchase) error
+	// NodeRenewalUsable 报告续费这个节点之后能不能用（不加锁）：报价据此提示先续套餐
+	NodeRenewalUsable(ctx context.Context, userID, nodeID uuid.UUID, bound *uuid.UUID) (bool, error)
 	// LockReseller 锁住 owner 名下的一份分销订阅（分销续费、销毁退款先锁它；零售的 Lock 碰不到分销订阅）
 	LockReseller(ctx context.Context, id, owner uuid.UUID) (subsvc.Subscription, error)
 	// ResellerDestroy 停掉 owner 名下的一份分销订阅（退款由 order 在同一事务里记）

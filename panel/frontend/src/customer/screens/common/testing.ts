@@ -122,6 +122,7 @@ export function row(over: Partial<QuoteRow> = {}): QuoteRow {
     period_start: '2026-10-19T12:00:00Z',
     period_end: '2026-11-19T12:00:00Z',
     previous_end: '2026-10-19T12:00:00Z',
+    renewal_needs_plan: false,
     ...over,
   }
 }

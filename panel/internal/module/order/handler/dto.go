@@ -314,6 +314,8 @@ type quoteRowResponse struct {
 	PeriodStart    *time.Time           `json:"period_start"`
 	PeriodEnd      *time.Time           `json:"period_end"`
 	PreviousEnd    *time.Time           `json:"previous_end"`
+	// RenewalNeedsPlan 只在独立节点续费报价上可能为真：续了也用不上，结算处提示「先续套餐，否则续了也用不上」
+	RenewalNeedsPlan bool `json:"renewal_needs_plan"`
 }
 
 // quoteResponse 是报价响应。
@@ -346,26 +348,27 @@ func quoteFrom(q service.QuoteResult) (quoteResponse, error) {
 	}
 	for _, r := range q.Quotes {
 		row := quoteRowResponse{
-			SubscriptionID: idStr(r.SubscriptionID),
-			PlanID:         idStr(r.PlanID),
-			NodeProductID:  idStr(r.NodeProductID),
-			PriceID:        idStr(r.PriceID),
-			BoostBytes:     r.BoostBytes,
-			Interval:       r.Interval,
-			IntervalCount:  r.IntervalCount,
-			ValidityDays:   r.ValidityDays,
-			Subtotal:       cc.of(r.Subtotal),
-			Discount:       cc.of(r.Discount),
-			CouponError:    r.CouponError,
-			Credit:         cc.of(r.Credit),
-			ExtendDays:     r.ExtendDays,
-			Total:          cc.of(r.Total),
-			Refund:         cc.of(r.Refund),
-			WithBalance:    balanceSplitFrom(&cc, r.WithBalance),
-			WithoutBalance: balanceSplitFrom(&cc, r.WithoutBalance),
-			PeriodStart:    r.PeriodStart,
-			PeriodEnd:      r.PeriodEnd,
-			PreviousEnd:    r.PreviousEnd,
+			SubscriptionID:   idStr(r.SubscriptionID),
+			PlanID:           idStr(r.PlanID),
+			NodeProductID:    idStr(r.NodeProductID),
+			PriceID:          idStr(r.PriceID),
+			BoostBytes:       r.BoostBytes,
+			Interval:         r.Interval,
+			IntervalCount:    r.IntervalCount,
+			ValidityDays:     r.ValidityDays,
+			Subtotal:         cc.of(r.Subtotal),
+			Discount:         cc.of(r.Discount),
+			CouponError:      r.CouponError,
+			Credit:           cc.of(r.Credit),
+			ExtendDays:       r.ExtendDays,
+			Total:            cc.of(r.Total),
+			Refund:           cc.of(r.Refund),
+			WithBalance:      balanceSplitFrom(&cc, r.WithBalance),
+			WithoutBalance:   balanceSplitFrom(&cc, r.WithoutBalance),
+			PeriodStart:      r.PeriodStart,
+			PeriodEnd:        r.PeriodEnd,
+			PreviousEnd:      r.PreviousEnd,
+			RenewalNeedsPlan: r.RenewalNeedsPlan,
 		}
 		if r.CouponCode != nil {
 			row.Coupon = &quoteCouponResponse{Code: *r.CouponCode}

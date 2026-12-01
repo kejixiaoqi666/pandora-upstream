@@ -366,6 +366,9 @@ type Quote struct {
 	PeriodStart    *time.Time
 	PeriodEnd      *time.Time
 	PreviousEnd    *time.Time
+	// RenewalNeedsPlan 只在独立节点续费报价上可能为真：原来放的那一份已到期、流量也用完，名下又没有正在用的那份，
+	// 续了也用不上，付款前提示先续套餐（待拍板第 90 项）
+	RenewalNeedsPlan bool
 }
 
 // PayInput 是用户端发起支付（POST /v1/orders/{id}/pay）。

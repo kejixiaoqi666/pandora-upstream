@@ -62,6 +62,8 @@ const quoteRowSchema = z.object({
   period_start: z.string().nullable(),
   period_end: z.string().nullable(),
   previous_end: z.string().nullable(),
+  /** 只在独立节点续费上可能为真：原来放的那一份到期且流量用完、又没有正在用的那份，结算处提示「先续套餐，否则续了也用不上」 */
+  renewal_needs_plan: z.boolean(),
 })
 export type QuoteRow = z.output<typeof quoteRowSchema>
 
