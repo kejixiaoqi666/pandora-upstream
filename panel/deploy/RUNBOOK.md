@@ -1626,7 +1626,8 @@ grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip
 
 平时升级、回滚用 prod-ops 的 `deploy.sh upgrade` / `rollback`（`upgrade.sh`：快照、观察窗口、不健康自动回滚）。下面两种情况 `upgrade.sh` 会拒绝、什么都不改，要走 install：
 
-- **新版改了只有 `install.sh` 才装的东西**（systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器本身），或者面板机上没有安装记录 `/opt/pandora/install.sha256`（P4 之前的安装、上一次 `install.sh` 中途失败、HTTPS 边缘没配好时都没有）。现有的面板机下一次升级都属于这种。
+- **新版改了只有 `install.sh` 才装的东西**（systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器本身），或者面板机上的安装记录 `/opt/pandora/install.sha256` 不能用：没有（P4 之前的安装），或者是一行 `incomplete`，即「安装中」（上一次 `install.sh` 中途失败、HTTPS 边缘没配好、用 install 回到了 P4 之前的版本）。现有的面板机下一次升级都属于这种。
+- **安装记录是「安装中」时，`upgrade.sh rollback` 对所有快照都拒绝**：单元、nginx、geoip 是哪一版说不准，只换回程序可能对不上。要回到哪一版就 install 哪一版。
 - **用 `install.sh` 升上来之后要回到上一版**：`upgrade.sh rollback` 对这次 `install.sh` 之前留的快照一律拒绝（只换回程序会和新的单元、nginx 对不上）。
 
 ### 为什么要先退迁移
@@ -1647,9 +1648,12 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2
 2. 迁移线：库里号不大于这一版最高号的已执行迁移，这一版程序都要认识，否则拒绝（不是同一条代码线，交用户定）。
 3. 库比这一版新：没有 `PANDORA_UPGRADE_CONFIRM_DOWN=1` 就拒绝，什么都不改。**【写】要退迁移先问用户**：退迁移会丢掉这些迁移加的列和表里的数据。
 4. `pandora-backup.service` 加密备份，失败就停。
-5. 要退迁移时：停服务，用现在装着的程序逐个 `migrate down` 到这一版的最高号。中途失败服务停着、程序没换，修好后重跑 install，或从刚做的备份恢复（第 9 章）。
-6. `PANDORA_ASSUME_YES=1` 跑这一版发布包里的 `install.sh`（按升级处理：停服、它自己的升级前转储、换程序与单元、`migrate up`、收权限、起服务、健康检查、HTTPS 边缘、写安装记录）。
+5. 要退迁移时：停服务，用现在装着的程序逐个 `migrate down` 到这一版的最高号。中途失败服务停着、程序没换，修好后重跑 install，或从刚做的备份恢复（第 9 章）；想回到原来的版本，就 install 原来的版本（迁移只会往上走，不用确认）。
+6. 先把安装记录换成「安装中」，再用 `PANDORA_ASSUME_YES=1` 跑这一版发布包里的 `install.sh`（按升级处理：停服、它自己的升级前转储、换程序与单元、`migrate up`、收权限、起服务、健康检查、HTTPS 边缘、写安装记录）。
 
 **没有观察窗口、不自动回滚**：`install.sh` 只在装完时查一次健康。装完按 prod-ops「发布后盯 30 分钟」盯着；要再回去，同样走 install。`install.sh` 失败时按它的提示处理（第 10 章迁移失败、第 1 章服务起不来），修好后重跑 install。
 
-装完 `deploy.sh status` 应显示「安装记录：有」；显示「没有」多半是 HTTPS 边缘没配好（`install.sh` 输出里有「没写安装记录」），按第 4 章修好后再跑一次 install，之后才能用 `deploy.sh upgrade`。
+装完 `deploy.sh status` 显示什么：
+
+- **装的是 P4 及以后的版本**：应显示「安装记录：有」。显示「安装中」多半是 HTTPS 边缘没配好（`install.sh` 输出里有「没写安装记录」），按第 4 章修好后再跑一次 install，之后才能用 `deploy.sh upgrade`。
+- **回到了 P4 之前的版本**：那一版的 `install.sh` 不写安装记录，显示「安装中（上一次 install 没完成，或回到了没有安装记录的旧版）」是正常的。下一次升级仍要走 install，`deploy.sh upgrade` 和 `rollback` 都会拒绝。

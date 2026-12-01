@@ -119,17 +119,19 @@ jobs:
           )
           # 目录里有、清单里漏了的测试直接判红（M1 时 update-geoip_mock_test.sh 就这样漏过）：*_test.sh 全算
           # （桩、静态、真 nginx、docker、PG18、render-nginx_test.sh）。不在这一步跑的写进 elsewhere，
-          # 并且必须在本 workflow 里另有一处跑它（`bash …<名字>`，或 root job 那样先 `t=<名字>` 再 `bash "$t"`）
+          # 并且必须在本 workflow 里另有一处跑它（`bash …<名字>`，或 root job 那样先 `t=<名字>` 再 `bash "$t"`）；
+          # 注释行（# 开头）不算，被注释掉的 `# run: bash …` 不能让它过
+          # 两处 grep 都不用 -q：CI 的 bash 带 pipefail，-q 匹配到就退出，前一段偶尔挨 SIGPIPE，整条判失败
           elsewhere=(backup-provenance_mock_test.sh nginx-error-pages_real_test.sh
             redis-hardening_versions_docker_test.sh db-roles_pg18_test.sh)
           wf=../../.github/workflows/panel-deploy.yml
           for f in *_test.sh; do
-            printf '%s\n' "${tests[@]}" "${elsewhere[@]}" | grep -qxF -- "$f" \
+            printf '%s\n' "${tests[@]}" "${elsewhere[@]}" | grep -xF -- "$f" >/dev/null \
               || { echo "$f is not listed in panel-deploy.yml" >&2; exit 1; }
           done
           for f in "${elsewhere[@]}"; do
             [ -f "$f" ] || { echo "elsewhere lists $f, which does not exist" >&2; exit 1; }
-            grep -qE "(bash( [^ ]*)? ([^ ]*/)?|^ *t=)${f//./\\.}([ \"]|\$)" "$wf" \
+            grep -vE '^[[:space:]]*#' "$wf" | grep -E "(bash( [^ ]*)? ([^ ]*/)?|^ *t=)${f//./\\.}([ \"]|\$)" >/dev/null \
               || { echo "$f is in elsewhere but no job runs it" >&2; exit 1; }
           done
           failed=()

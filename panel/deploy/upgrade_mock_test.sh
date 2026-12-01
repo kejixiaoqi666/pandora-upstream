@@ -8,6 +8,8 @@
 #       14 旧格式快照（没记 INSTALL_RECORD）之后用 install.sh 升过：同样拒绝；从没有过记录的照常回滚
 #       15 install 回到旧版：没确认不退迁移、什么都不动；确认后备份 → 停服 → 当前程序退迁移 → 旧版 install.sh，记录换成旧版的
 #       16 install 装改了单元的新版：不退迁移、跑新版 install.sh；之后同一组单元的版本 upgrade.sh 照常升
+#       17 install 回到不写记录的旧版（P4 之前的发布包）：记录留在「安装中」，下一次 upgrade 拒绝；install 新版后恢复
+#       18 P4 之前装的机器（没有记录、旧格式快照）第一次 install 中途失败：status 标「安装中」，rollback 拒绝
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 UP="$HERE/upgrade.sh"
@@ -326,5 +328,48 @@ run PANDORA_UPGRADE_TREE="$T/v3" bash "$UP" install || fail '16: install 新版�
 [ "$(tr '\n' ' ' <"$T/order.log")" = 'backup install v3.0.0 ' ] || fail "16: 顺序不对：$(tr '\n' ' ' <"$T/order.log")"
 make_tree "$T/v4" v4.0.0 6 UNIT2
 upgrade_to "$T/v4" || fail '16: 单元没再变，upgrade.sh 应照常升'
+
+# 17. install 回到 P4 之前的发布包（它的 install.sh 既不作废也不写记录）：upgrade.sh install 自己先写「安装中」，
+#     不然记录停在 v3，之后单元与 v3 相同的 v4 会被 upgrade.sh 放过、新程序跑在 v1 的单元上
+reset
+sed -i '/install.sha256/d' "$T/v1/deploy/install.sh"
+(cd "$T/v1" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+make_tree "$T/v3" v3.0.0 5 UNIT2
+run PANDORA_UPGRADE_TREE="$T/v3" bash "$UP" install || fail '17: install v3 应成功'
+cmp -s "$T/v3/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail '17: 安装记录应是 v3 的'
+run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '17: install 回 v1 应成功'
+[ "$(bin_max)" = 3 ] && [ "$(db_top)" = 3 ] || fail "17: 没回到 v1 bin=$(bin_max) db=$(db_top)"
+[ "$(cat "$SB/opt/pandora/install.sha256")" = incomplete ] || fail '17: 回到不写记录的旧版后，记录应是「安装中」'
+grep -q '记录留在「安装中」' "$T/out" || fail '17: 应提示记录留在「安装中」'
+run bash "$UP" status || fail '17: status 应成功'
+grep -q '安装记录：安装中' "$T/out" || fail '17: status 应显示安装中'
+make_tree "$T/v4" v4.0.0 6 UNIT2
+: >"$T/order.log"
+if upgrade_to "$T/v4"; then fail '17: 记录是「安装中」时 upgrade 应拒绝'; fi
+grep -q '安装记录是「安装中」' "$T/out" && grep -q '请走 install：面板机上 upgrade.sh install' "$T/out" || fail '17: 应说明安装中并给出 install 命令'
+unchanged 17
+run PANDORA_UPGRADE_TREE="$T/v4" bash "$UP" install || fail '17: install v4 应成功'
+cmp -s "$T/v4/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail '17: install v4 后记录应是 v4 的'
+
+# 18. P4 之前装的机器：没有记录、快照是旧格式（none 对 none）。第一次 install v3 换了程序、单元、迁移后失败：
+#     只删记录的话还是 none，会判成能 rollback（v1 的程序配 v3 的单元）；「安装中」让 status 标出、rollback 拒绝
+reset
+make_tree "$T/v2" v2.0.0 4
+upgrade_to "$T/v2" || fail '18: 升级应成功'
+sed -i '/^INSTALL_RECORD=/d' "$SB"/var/lib/pandora-upgrade/snapshots/*/snapshot.env
+rm -f "$SB/opt/pandora/install.sha256"
+make_tree "$T/v3" v3.0.0 5 UNIT2
+sed -i 's#^cp "\$root/SHA256SUMS".*#exit 1#' "$T/v3/deploy/install.sh"
+(cd "$T/v3" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
+if run PANDORA_UPGRADE_TREE="$T/v3" bash "$UP" install; then fail '18: v3 的 install.sh 退 1，install 应失败'; fi
+[ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] || fail "18: 场景前提不对 bin=$(bin_max) db=$(db_top)"
+[ "$(cat "$SB/opt/pandora/install.sha256")" = incomplete ] || fail '18: install 失败后记录应是「安装中」'
+run bash "$UP" status || fail '18: status 应成功'
+grep -q '安装记录：安装中' "$T/out" || fail '18: status 应显示安装中'
+! grep -q '能 rollback' "$T/out" && grep -q '回去要走 install' "$T/out" || fail '18: status 不该把快照标成能 rollback'
+: >"$T/order.log"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '18: 安装中时 rollback 应拒绝'; fi
+grep -q '安装记录是「安装中」' "$T/out" && grep -q 'upgrade.sh install v1.0.0' "$T/out" || fail '18: 应说明安装中并给出回到 v1 的 install 命令'
+[ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] && [ -f "$T/running" ] && ! grep -qx stop "$T/order.log" || fail '18: 不该动'
 
 printf 'upgrade mock: PASS\n'

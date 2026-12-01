@@ -62,7 +62,7 @@ bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序�
 bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
 ```
 
-`upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录；P4 之后现有机器的第一次升级就是这样），改用：
+`upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录、记录是「安装中」；P4 之后现有机器的第一次升级、用 install 回到 P4 之前的版本之后的下一次升级都是这样），改用：
 
 ```bash
 bash .agents/skills/prod-ops/deploy.sh install v2026.12.1

@@ -1019,8 +1019,13 @@ pandora_record_install() {
   pandora_own root:root "$INSTALL_DIR/install.sha256"
 }
 
-# 升级时停服之后、动任何主机文件之前先删掉旧记录：这次中途失败，单元、nginx 可能已换了一半，
-# 留着旧记录 upgrade.sh 会当成「没变」照常升级或回滚。成功后由 pandora_record_install 重写
+# 升级时停服之后、动任何主机文件之前先把记录原子地换成一行 incomplete（「安装中」）：这次中途失败，单元、nginx
+# 可能已换了一半，留着旧记录 upgrade.sh 会当成「没变」照常升级或回滚。只删文件不够：P4 之前装的机器本来就没有记录，
+# 旧格式快照按「没有」比，删了还是「没有」，会判成能 rollback。upgrade.sh 见到 incomplete 就拒绝升级、拒绝所有快照的
+# rollback（upgrade.sh install 跑目标版本的 install.sh 之前也写同一行）。成功后由 pandora_record_install 重写
 pandora_forget_install() {
-  rm -f -- "$INSTALL_DIR/install.sha256" || die "删不掉旧的安装记录 $INSTALL_DIR/install.sha256"
+  local tmp
+  tmp="$(mktemp "$INSTALL_DIR/install.sha256.XXXXXX")" || die "写不了安装记录（$INSTALL_DIR）"
+  { printf 'incomplete\n' >"$tmp" && chmod 0644 "$tmp" && mv -f -- "$tmp" "$INSTALL_DIR/install.sha256"; } \
+    || { rm -f -- "$tmp"; die "作废不了旧的安装记录 $INSTALL_DIR/install.sha256"; }
 }

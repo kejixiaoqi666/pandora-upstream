@@ -600,8 +600,11 @@ stop5="$(lineno 'systemctl stop pandora-serve pandora-worker')"
 if tail -n +"$((stop5 + 1))" "$EV" | grep -qE 'systemctl (enable|start|restart) pandora-(serve|worker)'; then
   fail 'case5 started services after stop'
 fi
-# 停服之后就删了旧记录：单元、nginx 可能已换了一半，upgrade.sh 不能再按旧记录判「没变」
-[ ! -e "$SB/opt/pandora/install.sha256" ] || fail 'case5 kept the old install record after a failed upgrade'
+# 停服之后就把记录换成「安装中」：单元、nginx 可能已换了一半，upgrade.sh 不能再按旧记录判「没变」，
+# 也不能当成「没有记录」（P4 之前装的机器的旧格式快照按没有比，会判成能 rollback）
+[ "$(cat "$SB/opt/pandora/install.sha256" 2>/dev/null)" = incomplete ] || fail 'case5 install record is not "incomplete" after a failed upgrade'
+[ "$(stat -c %a "$SB/opt/pandora/install.sha256")" = 644 ] || fail 'case5 install record mode'
+[ -z "$(find "$SB/opt/pandora" -maxdepth 1 -name 'install.sha256.*')" ] || fail 'case5 left a temp record file'
 
 # --- 用例 6：无管理员信息的首装 ------------------------------------------------
 prepare_sandbox
