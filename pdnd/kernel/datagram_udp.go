@@ -336,7 +336,9 @@ func (w *hy2BatchWriter) flushBatch(from int) (int64, error) {
 //     远端解析得了的域名发不出去，两地 DNS 不同时还会发错目标；
 //   - 不经出站租约的裸 socket（测试替身）：系统解析，取第一个。
 //
-// 节点总带宽的包装（bandwidthPacketConn）先剥掉再看：它只限速，不改上游是哪一种。
+// 节点总带宽的包装（bandwidthPacketConn）先剥掉再看：它只限速，不改上游是哪一种。这里只认得这一种内核包装：
+// 以后在出站租约外面再套别的包装（不实现 DomainResolverProvider），中转租约会落到最后一种、退回本机解析，
+// 直连租约也不再按 domain_strategy 挑族。加包装的人要在这里一并剥掉，并在 udp_domain_family_test.go 里套上它再跑一遍。
 func resolveUDPAddr(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (net.Addr, error) {
 	if destination.IsIP() {
 		return destination.UDPAddr(), nil

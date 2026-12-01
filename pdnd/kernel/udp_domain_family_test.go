@@ -7,6 +7,9 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -463,4 +466,104 @@ func juicityUDPClient(t *testing.T, port int, user core.User, dest M.Socksaddr) 
 			return payload, err
 		},
 	}
+}
+
+// SOCKS5 的 UDP 先分流、再解析：拦截规则按域名命中的包不去查 DNS。假 DNS 服务器接管进程默认解析器
+// （net.DefaultResolver：系统解析器、net.ResolveUDPAddr 都经它），记下被问到的名字。同一个关联先发一包给被拦的
+// 域名，再发一包给回显（IP 目标、直连）：上行逐包顺序处理，回显到了，前一包就已经处理完。改前（先解析再分流）
+// 被拦的域名照样被问一次。
+func TestSOCKSUDPBlockedDomainNotResolved(t *testing.T) {
+	const blocked = "blocked-by-rule.test"
+	queries := fakeDNSQueries(t)
+	echo := startUDPWiringEcho(t)
+	user := core.User{ID: 7312, UUID: "socks-udp-blocked-domain"}
+	routing := &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"domain": blocked}, OutboundTag: BlockTag}}}
+	_, inPort, _ := startLifecycleCore(t, lifecycleProto{name: "socks", raw: map[string]any{}, routing: routing}, []core.User{user})
+	pc := socksClientPacketConn(t, inPort, user, M.Socksaddr{Fqdn: blocked, Port: 9})
+	if _, err := pc.WriteTo([]byte("x"), M.Socksaddr{Fqdn: blocked, Port: 9}); err != nil {
+		t.Fatal(err)
+	}
+	if err := deviceWiringUDPEcho(pc, echo.addr(), echo.nextPayload()); err != nil {
+		t.Fatalf("回显没回来：%v", err)
+	}
+	for _, name := range queries() {
+		if strings.HasPrefix(name, blocked) {
+			t.Fatalf("被拦的域名去查了 DNS：%v", queries())
+		}
+	}
+	// 对照：假 DNS 确实接住了默认解析器，上面的「没问到」不是因为没接上。
+	_, _ = net.DefaultResolver.LookupNetIP(context.Background(), "ip", "probe.test")
+	if !slices.ContainsFunc(queries(), func(n string) bool { return strings.HasPrefix(n, "probe.test") }) {
+		t.Fatalf("假 DNS 没接住默认解析器：%v", queries())
+	}
+}
+
+// fakeDNSQueries 起一个假 DNS 服务器并把 net.DefaultResolver 指过去（测试结束还原），一律回 NXDOMAIN；
+// 返回到目前为止被问到的名字。只改 DefaultResolver 的字段：系统解析器缓存的是同一个指针。
+func fakeDNSQueries(t *testing.T) func() []string {
+	t.Helper()
+	srv, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var names []string
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := srv.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			name, end := dnsQuestionName(buf[:n])
+			if end < 0 {
+				continue
+			}
+			mu.Lock()
+			names = append(names, name)
+			mu.Unlock()
+			resp := slices.Clone(buf[:end])
+			resp[2], resp[3] = 0x81, 0x83 // 应答、递归可用、NXDOMAIN
+			clear(resp[6:12])             // 没有回答、授权、附加记录（问题里的 EDNS 不带回）
+			_, _ = srv.WriteTo(resp, from)
+		}
+	}()
+	r := net.DefaultResolver
+	preferGo, dial := r.PreferGo, r.Dial
+	r.PreferGo = true
+	r.Dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "udp4", srv.LocalAddr().String())
+	}
+	t.Cleanup(func() {
+		r.PreferGo, r.Dial = preferGo, dial
+		_ = srv.Close()
+	})
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(names)
+	}
+}
+
+// dnsQuestionName 取 DNS 查询里第一个问题的名字，返回名字与问题段（含类型、类）结束的位置；格式不对返回 -1。
+func dnsQuestionName(b []byte) (string, int) {
+	var labels []string
+	off := 12
+	for off < len(b) {
+		l := int(b[off])
+		off++
+		if l == 0 {
+			if off+4 > len(b) {
+				return "", -1
+			}
+			return strings.Join(labels, "."), off + 4
+		}
+		if l > 63 || off+l > len(b) {
+			return "", -1
+		}
+		labels = append(labels, string(b[off:off+l]))
+		off += l
+	}
+	return "", -1
 }

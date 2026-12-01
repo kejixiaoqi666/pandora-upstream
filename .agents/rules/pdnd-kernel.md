@@ -139,7 +139,7 @@ QUIC 栈是 sagernet/quic-go（经 sing-quic 与 `internal/nativewire` 的 hy2 /
 - 包装 quic-go 的监听 socket 时必须保留批量与 GSO：任何只实现 `net.PacketConn` 的包装都会让 quic-go 退回逐包 ReadFrom / WriteTo（每 Gbps 多约一核）。生产默认拦私网时走 outbound 的带检查批量接口，GSO 消息同样逐条过 guard。
 
 ## UDP 域名目标的解析（`resolveUDPAddr`）
-- 所有 UDP 路径的域名目标都经 `resolveUDPAddr(ctx, upstream, destination)`：hy2、TUIC、Juicity、VLESS、Trojan、Shadowsocks（经典与 2022）、UoT、SOCKS5 UDP ASSOCIATE、VMess UDP 与 VMess mux（XUDP）。必须传这个包要走的上游 socket，不传 nil，也不在别处另调 `net.ResolveUDPAddr`（它总是先 IPv4、不看出站策略）。SOCKS5 先分流、再解析：被拦的目标不先去查一次 DNS。总带宽的 `bandwidthPacketConn` 先剥掉再看（它只限速，不改上游是哪一种）。上游分三种：
+- 所有 UDP 路径的域名目标都经 `resolveUDPAddr(ctx, upstream, destination)`：hy2、TUIC、Juicity、VLESS、Trojan、Shadowsocks（经典与 2022）、UoT、SOCKS5 UDP ASSOCIATE、VMess UDP 与 VMess mux（XUDP）。例外是 Mieru：`core/mieru/mieru.go` 的 UDP 还自己调 `net.DefaultResolver.LookupNetIP(ctx, "udp", …)`（网络名不对，域名目标一直解析失败），而且先解析后分流、meta 不带域名，待 #118 合入后另开 PR 修。必须传这个包要走的上游 socket，不传 nil，也不在别处另调 `net.ResolveUDPAddr`（它总是先 IPv4、不看出站策略）。SOCKS5 先分流、再解析：被拦的目标不先去查一次 DNS（守卫 `TestSOCKSUDPBlockedDomainNotResolved`：假 DNS 接管 `net.DefaultResolver`，按域名拦截的包一次都不问）。总带宽的 `bandwidthPacketConn` 先剥掉再看（它只限速，不改上游是哪一种）；`resolveUDPAddr` 只认得这一种内核包装，在租约外面再套别的包装要在那里一并剥掉，否则中转退回本机解析、直连不再按策略挑族。上游分三种：
   - 直连出站的租约（`outbound.DomainResolverProvider` 交出非 nil 的 `Direct`）：按它的 `domain_strategy` 解析（`Direct.ResolveDomain`，与它的 TCP 同口径：only 系只留那一族，prefer 系稳定排序），再挑本机 socket 发得出去的第一个（`pickUDPAddrFor`：只绑了 IPv4 的 socket 只挑 IPv4，[::] 当双栈），交 `*net.UDPAddr`。
   - 中转出站的租约（交出 nil：SS、SOCKS5、hy3、Fless、Fraw 这些，目标由远端去解析、去发）：域名原样交给远端（交带 Fqdn 的 `M.Socksaddr`），与 TCP 把域名交给中转同一个口径。本机不解析：只有远端解析得了的域名（内网域名、远端的 hosts、两地 DNS 结果不同）否则发不出去或发错目标。批量发包只走直连的 IPv4 `*net.UDPAddr`（`hy2BatchWriter.add`），中转的域名目标逐包 `WriteTo`。
   - 不经出站租约的裸 socket（只有测试替身）：系统解析取第一个。
