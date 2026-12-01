@@ -19,12 +19,16 @@
 --   审计里的到期只到秒，按天向上取整的剩余天数在跨秒那一刻会差一天，所以要恢复秒以下（C2f 审查应改 1）：Go 的 AddDate 推一期
 --   保留起点的秒以下，所以一条「链」（链头是新买或后台改到期，后面接着的续费）上各个到期的秒以下都与链头相同。链头是新买的，
 --   取订单履约时刻的秒以下；链一直接到授权现在的到期（截到秒对得上）的，取授权到期的秒以下；两样都取不到的（链头是后台改的到期、
---   之后又改过），补上界 999999 微秒，宁可晚、偏向用户（多算的不到一天，且以实付封顶）。
+--   之后又改过），补上界 999999 微秒，宁可晚、偏向用户：时刻上晚不到 1 秒，但剩余天数向上取整，删除时刻正好落在这不到 1 秒里时
+--   单段会多退整整一天，仍以这一单的实付封顶。后台改到期（node.grant_update）哪怕只改了备注也开一条新链，链头就不是新买的了，
+--   后面续费的秒以下改从授权到期取或补上界（已知行为，规则见 module-order.md）。
 -- 恢复不了的单（审计缺失、对不上、更早的周期快照）没有行：只有这几张单按原来的重排估，逐单不超过它自己的实付；记了段的单照段算（规则见 module-order.md）。
 --
 -- 锁与耗时（整个迁移在一个事务里，锁持到提交）：建一张新表与一个索引；外键 REFERENCES orders 在建表时给 orders 加 SHARE ROW EXCLUSIVE 锁、
 --   一直持到回填结束提交（挡住这段时间里订单的写：建单、改状态都等它，读不受影响）；回填只读 audit_events（按 action 前缀索引取四种动作）、
---   orders、order_items、node_grants、node_products，行数与节点授权审计条数成正比（独立节点是 V-84 新功能，线上几十到几百条），秒级以内。
+--   orders、order_items、node_grants、node_products；链头的秒以下用三个 LEFT JOIN 取（不用相关子查询），耗时随审计条数线性增长。
+--   实测（orb 里 PG 18，1.6 万条后台送的授权各续费一次，3.2 万条审计、1.6 万张单）：0.4 秒（4000、8000 条 0.10、0.19 秒），结果与改之前逐行相同；改之前的相关子查询 4000 条 18.5 秒、
+--   8000 条 84 秒、1.6 万条 441 秒，超过下面的 statement_timeout 整笔回滚（C2f 第二轮审查应改 3）。线上独立节点是 V-84 新功能，几十到几百条。
 --   预检：SELECT count(*) FROM audit_events WHERE action IN ('node.grant_purchase', 'node.grant_renew');
 --   失败回滚：任一步失败（含 lock_timeout 超时）整笔回滚，库保持原样，退款仍按旧算法；换低峰重试。
 SET LOCAL lock_timeout = '5s';
@@ -66,15 +70,16 @@ WITH ev AS (
    ORDER BY grant_id, chain, id
 ), chain_frac AS (
   -- 链头的秒以下：链头是新买的，取履约时刻的（终点 = 履约时刻推一期）；链一直接到授权现在的到期、截到秒对得上的，取授权到期的；
-  -- 都取不到（链头是后台改的到期、后面又改过）为 NULL，下面按偏向用户的上界补
+  -- 都取不到（链头是后台改的到期、后面又改过）为 NULL，下面按偏向用户的上界补。
+  -- 三个 LEFT JOIN 各至多对上一行（order_no 唯一、每条授权只有一个 from_last = 1、node_grants 按主键），不用相关子查询：
+  -- 那样每个链头都要重扫一遍 seq，耗时随审计条数平方增长（C2f 第二轮审查应改 3）
   SELECT h.grant_id, h.chain,
-         COALESCE(
-           (SELECT o.fulfilled_at - date_trunc('second', o.fulfilled_at) FROM orders o
-             WHERE h.head_action = 'node.grant_purchase' AND o.order_no = h.head_order),
-           (SELECT g.expires_at - date_trunc('second', g.expires_at) FROM node_grants g JOIN seq l ON l.grant_id = g.id
-             WHERE g.id = h.grant_id AND l.chain = h.chain AND l.from_last = 1 AND date_trunc('second', g.expires_at) = l.exp_sec)
-         ) AS frac
+         COALESCE(o.fulfilled_at - date_trunc('second', o.fulfilled_at),
+                  g.expires_at - date_trunc('second', g.expires_at)) AS frac
     FROM heads h
+    LEFT JOIN orders o ON h.head_action = 'node.grant_purchase' AND o.order_no = h.head_order
+    LEFT JOIN seq l ON l.grant_id = h.grant_id AND l.chain = h.chain AND l.from_last = 1
+    LEFT JOIN node_grants g ON g.id = l.grant_id AND date_trunc('second', g.expires_at) = l.exp_sec
 ), cand AS (
   SELECT o.id AS order_id, s.grant_id,
          CASE s.action WHEN 'node.grant_purchase' THEN o.fulfilled_at
