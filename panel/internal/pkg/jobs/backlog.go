@@ -40,8 +40,13 @@ func backlogDayKey(typ string, day time.Time) string {
 	return "jobs:purge_capped:" + typ + ":" + day.UTC().Format("20060102")
 }
 
-// BacklogMiddleware 给每个任务的 ctx 放一个标记；任务成功结束且这一轮删到过上限时记当天一笔（留 BacklogStreakDays+1 天），
-// 连续 BacklogStreakDays 天都有就告警。Redis 与告警出错只记 Warn，不改任务结果。now 为 nil 用 time.Now。
+// backlogRecordTimeout 是任务 ctx 已取消（超时、停机）时记账用的独立时限。
+const backlogRecordTimeout = 5 * time.Second
+
+// BacklogMiddleware 给每个任务的 ctx 放一个标记；这一轮删到过上限就记当天一笔（留 BacklogStreakDays+1 天），
+// 连续 BacklogStreakDays 天都有就告警。任务失败也照记：一张表删满了批、另一张表出错时，删满的那张照样在堆积，
+// 不记的话天天有一张表出错就永远不告警。任务 ctx 已取消时换一个独立的短时限 ctx 记账。
+// Redis 与告警出错只记 Warn，任务照样返回自己的结果。now 为 nil 用 time.Now。
 func BacklogMiddleware(rdb *redis.Client, alerts BacklogAlerter, now func() time.Time) asynq.MiddlewareFunc {
 	if now == nil {
 		now = time.Now
@@ -50,13 +55,19 @@ func BacklogMiddleware(rdb *redis.Client, alerts BacklogAlerter, now func() time
 		return asynq.HandlerFunc(func(ctx context.Context, t *asynq.Task) error {
 			m := &backlogMark{}
 			err := next.ProcessTask(context.WithValue(ctx, backlogKey{}, m), t)
-			if err != nil || !m.capped.Load() {
+			if !m.capped.Load() {
 				return err
 			}
-			if aerr := recordCapped(ctx, rdb, alerts, t.Type(), now().UTC()); aerr != nil {
+			rctx := ctx
+			if ctx.Err() != nil {
+				var cancel context.CancelFunc
+				rctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), backlogRecordTimeout)
+				defer cancel()
+			}
+			if aerr := recordCapped(rctx, rdb, alerts, t.Type(), now().UTC()); aerr != nil {
 				plog.From(ctx).Warn("记录保留期清理删到上限失败", zap.Error(aerr))
 			}
-			return nil
+			return err
 		})
 	}
 }

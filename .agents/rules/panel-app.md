@@ -29,7 +29,7 @@ globs:
 ## 后台任务（asynq）
 - 约定在 `panel/internal/pkg/jobs`：载荷外层带 `req_id`（`NewTask` 从 ctx 取），处理器经 `Middleware` 把 req_id 放进 ctx 与日志；模块经 `Register` 挂任务与周期。
 - 定时任务的载荷不带 req_id、字节固定（`newPeriodicTask`），由 `Middleware` 每次运行生成新的：一次运行一个 req_id，`asynq.Unique`（键是载荷的 md5）在重启前后也能去重。不要给周期任务载荷加随机或时间字段。
-- 保留期清理的分批循环用 `jobs.PurgeInBatches(ctx, batch, maxBatches, purge)`（不满一批或到批数上限停，ctx 取消即停），各 task 包只留自己的批大小与批数常量，不再手写循环；service 的清理方法收 `limit` 参数，批大小由 task 定。
+- 保留期清理的分批循环用 `jobs.PurgeInBatches(ctx, batch, maxBatches, purge)`（不满一批或到批数上限停，ctx 取消即停），各 task 包只留自己的批大小与批数常量，不再手写循环；service 的清理方法收 `limit` 参数，批大小由 task 定。删到批数上限时由 `jobs.BacklogMiddleware` 记当天一笔、连续 3 天进告警中心；任务失败（别的表出错、ctx 被取消）也照记，ctx 已取消时用独立的短时限 ctx 记，任务照样返回原来的错误（B1f，守卫 `TestBacklogMiddlewareRecordsCappedOnError`）。
 - 周期任务带 `asynq.Unique`、`MaxRetry(0)`（下一个周期就是重试）；队列 critical / default / low，分配见 `docs/architecture.md` 第 12 节。库里的 `SKIP LOCKED`、租约、状态条件仍是第二道保险，不要因为有 Unique 就删掉。
 
 ## 每日任务分钟表（Scheduler 用 UTC）

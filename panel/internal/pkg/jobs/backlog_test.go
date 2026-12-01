@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -50,5 +51,46 @@ func TestBacklogMiddlewareAlertsAfterStreak(t *testing.T) {
 	runDay(base.AddDate(0, 0, 5), full)
 	if len(alerts.calls) != 1 || alerts.calls[0] != "retention:demo@20261106" {
 		t.Fatalf("连续 3 天删到上限应告警一次：%v", alerts.calls)
+	}
+}
+
+// 一轮里一张表删满了批、另一张表出错（或任务 ctx 被取消）时照样记当天一笔，任务仍返回原来的错误：
+// 否则天天有一张表出错，删满的那张就永远不告警。第 3 天是 ctx 已取消的情形，记账要换独立的 ctx。
+func TestBacklogMiddlewareRecordsCappedOnError(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	alerts := &fakeBacklogAlerts{}
+	day := time.Date(2026, 11, 1, 3, 0, 0, 0, time.UTC)
+	mw := BacklogMiddleware(rdb, alerts, func() time.Time { return day })
+	boom := errors.New("清理另一张表失败")
+	full := func(context.Context, int) (int64, error) { return 10, nil }
+	for i := range 3 {
+		day = time.Date(2026, 11, 1+i, 3, 0, 0, 0, time.UTC)
+		mr.FastForward(24 * time.Hour)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancelled := i == 2
+		h := mw(asynq.HandlerFunc(func(ctx context.Context, _ *asynq.Task) error {
+			if _, err := PurgeInBatches(ctx, 10, 2, full); err != nil {
+				return err
+			}
+			if cancelled {
+				cancel()
+				return ctx.Err()
+			}
+			_, err := PurgeInBatches(ctx, 10, 2, func(context.Context, int) (int64, error) { return 0, boom })
+			return err
+		}))
+		err := h.ProcessTask(ctx, asynq.NewTask("retention:demo", nil))
+		cancel()
+		want := boom
+		if cancelled {
+			want = context.Canceled
+		}
+		if !errors.Is(err, want) {
+			t.Fatalf("第 %d 天应返回任务自己的错误 %v：%v", i+1, want, err)
+		}
+	}
+	if len(alerts.calls) != 1 || alerts.calls[0] != "retention:demo@20261103" {
+		t.Fatalf("连续 3 天有表删到上限（另一张表出错）应告警一次：%v", alerts.calls)
 	}
 }
