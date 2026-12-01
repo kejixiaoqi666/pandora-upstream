@@ -335,7 +335,8 @@ func (s *Service) resolvePurchase(ctx context.Context, in NodePurchase, pl *purc
 //   - 过期的看冻住的最后一期流量用完没有（repo.TrafficExhausted）；
 //   - 续费窗口已关的同样只看冻住的流量（买了独立节点，订阅关窗不影响它，第 97 项），但要链接还算数（repo.ClosedLinkUsable）：
 //     有有效凭据（关窗时绑着有效授权的不吊销链接，之后授权到期或收回也不吊销），且没有明确终止过（没有一条凭据因后台终止、
-//     分销销毁被吊销；d721aa2f 之前后台能给终止过的订阅换链接，留下的有效凭据不算）。关窗时没有授权的，链接已吊销，不能用。
+//     分销销毁被吊销；d721aa2f 之前后台能给终止过的订阅换链接，留下的有效凭据不算；注销账号吊销的一并算上，防御用）。
+//     自然关窗（renewal_window_closed）与换链接（rotated）吊销的不算终止。关窗时没有授权的，链接已吊销，不能用。
 //     不看它此刻还有没有有效授权：续费单待付期间授权到期，付款时原来那份照样能用。
 func (s *Service) bindingUsable(ctx context.Context, userID, subID uuid.UUID) (bool, error) {
 	m, err := s.loadSub(ctx, subID, &userID, repo.NoLock)
@@ -349,7 +350,7 @@ func (s *Service) bindingUsable(ctx context.Context, userID, subID uuid.UUID) (b
 	case StateLive:
 		return true, nil
 	case StateEnded:
-		ok, err := s.repo.ClosedLinkUsable(ctx, subID, []string{RevokedAdminTerminated, RevokedResellerDestroyed})
+		ok, err := s.repo.ClosedLinkUsable(ctx, subID, []string{RevokedAdminTerminated, RevokedResellerDestroyed, RevokedAccountDeleted})
 		if err != nil || !ok {
 			return false, subErr(err)
 		}

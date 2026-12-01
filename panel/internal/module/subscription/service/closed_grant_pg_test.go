@@ -336,3 +336,34 @@ func TestAdminTerminateEachLeftoverPG(t *testing.T) {
 		}
 	})
 }
+
+// 别误伤自然关窗（C3 第六轮补审）：关窗时链接已以 renewal_window_closed 吊销、还靠授权服务的那份，后台换一次、用户再换一次，
+// 吊销原因各一条 renewal_window_closed 与 rotated，都不是终止；bindingUsable 应判能用，独立节点续费照放回这份。
+// 守着 ClosedLinkUsable 的终止原因表：把它放宽成「除 rotated 以外都算终止」这类写法时这条会红。
+func TestBindingUsableKeepsNaturalCloseAfterRotationsPG(t *testing.T) {
+	de, ctx, user, sub, _ := setupPull(t)
+	closeWithGrant(t, de, ctx, user, sub, gib)
+	if _, err := de.svc.repo.RevokeCredentialsOnClose(ctx, []uuid.UUID{sub.ID}, time.Now(), RevokedRenewalClosed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := de.svc.AdminRotate(adminCtx(ctx, newUser(t, de.env, ctx)), sub.ID, "升级后补发链接"); err != nil {
+		t.Fatalf("后台换链接：%v", err)
+	}
+	if _, err := de.svc.MyRotate(userCtx(ctx, user), sub.ID); err != nil {
+		t.Fatalf("用户换链接：%v", err)
+	}
+	// 后台换时已没有有效凭据（关窗时吊销了），只签新的；用户换时吊销后台签的那条
+	for _, reason := range []string{RevokedRenewalClosed, rotateReason} {
+		if n := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_credentials WHERE subscription_id = ? AND status = 'revoked'
+			AND revoked_reason = ?`, sub.ID, reason); n != 1 {
+			t.Fatalf("前提：以 %s 吊销的凭据应有 1 条，得 %d", reason, n)
+		}
+	}
+	usable, err := de.svc.bindingUsable(ctx, user, sub.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !usable {
+		t.Fatal("自然关窗、换过链接、还在服务的那份应算能用")
+	}
+}

@@ -100,7 +100,7 @@ func (r *Repo) GrantOnlyServing(ctx context.Context, ids []uuid.UUID, now time.T
 }
 
 // ClosedLinkUsable 报告续费窗口已关的这份订阅，链接此刻还算不算数：有有效凭据，且没有一条凭据是因为明确终止
-// （terminatedReasons：后台终止、分销销毁）被吊销的。自然关窗时绑着授权的不吊销链接，算数；终止过的，即使后来又签出
+// （terminatedReasons：后台终止、分销销毁、注销账号）被吊销的。自然关窗时绑着授权的不吊销链接，算数；终止过的，即使后来又签出
 // 有效凭据（d721aa2f 之前后台能给终止过的订阅换链接），也不算。节点购买履约判原来那份能不能用（bindingUsable）用。
 func (r *Repo) ClosedLinkUsable(ctx context.Context, subID uuid.UUID, terminatedReasons []string) (bool, error) {
 	var out bool
