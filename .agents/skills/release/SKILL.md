@@ -82,7 +82,7 @@ gh release view <版本>
 
 - **workflow 失败、Release 没建出来**：修好后删掉远端标签再打（`git push origin :refs/tags/<版本>`，先问用户），同一个版本号可以重打，因为还没有人拿到过它。
 - **Release 已建出来但包有问题**：不覆盖附件、不重用版本号（部署者可能已经装了，`get.sh` 遇到同版本目录内容不同会停下）。发一个新的补丁版本；问题严重时把坏版本改成 prerelease 或删掉（先问用户），并在新版本说明里写明。
-- **部署者要回退**：`get.sh` 不能用来回退到旧版本（新迁移已经跑过，旧二进制的 goose 遇到不认识的更高号迁移不报错，会跑在新 schema 上）。要先用现在装着的程序 `pandora migrate down` 逐个退到旧版本的最高号，再装旧版本的包；`upgrade.sh install <旧版本>`（prod-ops 的 `deploy.sh install`）按这个顺序做，见 `panel/deploy/RUNBOOK.md` 第 21 章。
+- **部署者要回退**：`get.sh` 不能用来回退到旧版本（新迁移已经跑过，旧二进制的 goose 遇到不认识的更高号迁移不报错，会跑在新 schema 上）。要先用现在装着的程序 `pandora migrate down` 逐个退到旧版本的最高号，再装旧版本的包；`upgrade.sh install <旧版本>`（prod-ops 的 `deploy.sh install`）按这个顺序做，见 `panel/deploy/RUNBOOK.md` 第 21 章。回到旧版只用 `upgrade.sh install`，不要直接跑旧发布包的 `install.sh` 或 `get.sh`，否则迁移不会先退，P4 之前的版本也不碰安装记录，版本记录会停在新版。
 
 ## 仓库设置（在本仓库以外，交给用户）
 

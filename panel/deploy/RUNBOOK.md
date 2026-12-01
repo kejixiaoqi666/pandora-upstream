@@ -1653,6 +1653,8 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2
 
 **没有观察窗口、不自动回滚**：`install.sh` 只在装完时查一次健康。装完按 prod-ops「发布后盯 30 分钟」盯着；要再回去，同样走 install。`install.sh` 失败时按它的提示处理（第 10 章迁移失败、第 1 章服务起不来），修好后重跑 install。
 
+**回到旧版只用 `upgrade.sh install`**（agent 用 `deploy.sh install`），不要直接跑旧发布包的 `install.sh` 或 `get.sh`：它们不会先用现在的程序退迁移（旧程序跑在新表结构上，见上），P4 之前的版本也不碰安装记录，记录会停在新版，下一次 `upgrade.sh` 就会漏掉单元、nginx、geoip 的变化。
+
 装完 `deploy.sh status` 显示什么：
 
 - **装的是 P4 及以后的版本**：应显示「安装记录：有」。显示「安装中」多半是 HTTPS 边缘没配好（`install.sh` 输出里有「没写安装记录」），按第 4 章修好后再跑一次 install，之后才能用 `deploy.sh upgrade`。
