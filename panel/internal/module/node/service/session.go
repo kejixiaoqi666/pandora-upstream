@@ -40,7 +40,7 @@ const FeatureUsersDelta = "users_delta"
 const FeatureUpgradeV1 = "upgrade_v1"
 
 // UsersChunkSize 是 UsersFull 每块的人数。一人编码后最多约 70 字节（含连接数上限），450 人一块不到 32 KB
-// （加连接数上限之前是约 60 字节、500 人；各字段都取最长编码时 500 人涨到 34624 字节，落进 1 MB 档）：
+// （加连接数上限之前是约 60 字节、500 人；各字段都取最长编码时 500 人一块最坏 34634 字节、落进 1 MB 档，450 人最坏 31184）：
 // gRPC 的发送缓冲按档取（256 B、4 KB、16 KB、32 KB、1 MB），32 KB 到 1 MB 之间的消息一律占一块 1 MB 的缓冲，
 // 面板重启后几百条流同时发全量时，块大就是几百 MB 的瞬时内存（同机闸门 10-14 量到）。
 // 守卫是 grpc 包的 TestUsersFullChunkFitsSendBuffer。

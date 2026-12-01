@@ -299,6 +299,9 @@ func (a *ss2022Adapter) UpsertUsers(users []core.User) error {
 	}
 	for _, entry := range validated {
 		if prev, exists := a.users[entry.key]; exists {
+			if prev.sameRecord(entry.user) {
+				continue // 只改了连接数上限这类不存在记录里的字段：留着原记录，已开的 UDP 会话不动（见 ssUser.sameRecord）
+			}
 			a.limiters.Remove(prev.ID)
 			prev.retired.Store(true)
 		}

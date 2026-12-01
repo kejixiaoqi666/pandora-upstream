@@ -403,16 +403,18 @@ func (h *Inbound) handle(ctx context.Context, proxyConn net.Conn) {
 
 	switch req.Command {
 	case constant.Socks5ConnectCmd:
-		h.handleTCP(ctx, limited, req, u.ChainCode)
+		h.handleTCP(ctx, limited, req, u)
 	case constant.Socks5UDPAssociateCmd:
-		h.handleUDP(ctx, limited, u.ChainCode)
+		h.handleUDP(ctx, limited, u)
 	default:
 		h.log.Warn("不支持的 socks5 命令", "cmd", req.Command)
 		h.reportConnError(proxyConn.RemoteAddr(), fmt.Errorf("mieru socks5 command %d unsupported", req.Command))
 	}
 }
 
-func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Request, chainCode int) {
+// handleTCP 与 handleUDP 拿认证过的用户：上游的路由元数据要带用户 ID（按用户的连接数上限、访问留证都按它算，
+// 不带就是匿名流量）与入口链式编号。
+func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Request, user core.User) {
 	destination := M.ParseSocksaddr(req.DstAddr.String())
 	h.mu.Lock()
 	transport := h.transport
@@ -429,7 +431,7 @@ func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Reque
 			sourcePort = uint16(parsed)
 		}
 	}
-	meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "mieru", SourceIP: sourceIP, SourcePort: sourcePort, ChainCode: chainCode}
+	meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "mieru", SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID, ChainCode: user.ChainCode}
 	target, err := transport.DialTCP(ctx, meta, destination)
 	if err != nil {
 		h.log.Debug("连接目标失败", "dst", req.DstAddr.String(), "err", err)
@@ -449,7 +451,7 @@ func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Reque
 	_ = mcommon.BidiCopy(conn, target)
 }
 
-func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, chainCode int) {
+func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, user core.User) {
 	h.mu.Lock()
 	transport := h.transport
 	h.mu.Unlock()
@@ -468,7 +470,7 @@ func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, chainCode int) {
 	if err := resp.WriteToSocks5(conn); err != nil {
 		return
 	}
-	if err := h.runNativeUDPLoop(ctx, conn, transport, chainCode); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
+	if err := h.runNativeUDPLoop(ctx, conn, transport, user); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
 		h.log.Debug("mieru 原生 UDP 会话结束", "err", err)
 	}
 }
@@ -491,7 +493,7 @@ type mieruUDPRoute struct {
 
 // runNativeUDPLoop 刻意留在 mieru 适配器内，不调用上游只认 *net.UDPConn 的辅助函数；
 // 那样会强制直连 socket，绕过 NativeCore 的路由选择与计量。
-func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, transport Transport, chainCode int) error {
+func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, transport Transport, user core.User) error {
 	tunnel := apicommon.NewPacketOverStreamTunnel(streamConn)
 	inCh := make(chan mieruUDPInbound)
 	outCh := make(chan mieruUDPOutbound, 16)
@@ -546,7 +548,7 @@ func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, tra
 				r = value.(*mieruUDPRoute)
 			} else {
 				metaIP, _ := netip.ParseAddr(destination.IP.String())
-				meta := route.Meta{Network: "udp", Protocol: "mieru", IP: metaIP, Port: uint16(destination.Port), ChainCode: chainCode}
+				meta := route.Meta{Network: "udp", Protocol: "mieru", IP: metaIP, Port: uint16(destination.Port), UserID: user.ID, ChainCode: user.ChainCode}
 				if item.dst.FQDN != "" {
 					meta.Domain = item.dst.FQDN
 				}

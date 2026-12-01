@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"errors"
+	"math"
 	"sync"
 	"sync/atomic"
 
@@ -14,74 +15,75 @@ import (
 // 上游关掉时还：归还挂在出站租约的关闭钩子上（outbound.WithCloseHook），不再包一层连接，
 // splice 与 UDP 批量收发照旧。同一面板的各入站共用一份（与按用户限速同一作用域，tagScope），
 // 用户同时连同机的几个入站也只有一份名额。上限来自名单 core.User.ConnLimit，0 = 不限；
-// 超限拒绝新连接，已开着的不踢（上限调低后要等开着的降到上限以下才放行）。
+// 超限拒绝新连接，已开着的不踢（上限调低、或由不限改成有限后，要等开着的降到上限以下才放行）。
 
 // errConnLimit：用户同时打开的上游连接已达上限，新连接被拒。分类是 limit：不是敌意行为，防御层不计。
 var errConnLimit = base.MarkConnError(base.ConnErrLimit, errors.New("已达连接数上限"))
 
 // connQuota 是一个面板作用域内按用户的上游连接名额。零值可用。
+//
+// 每个用户不论有没有上限都一直计数：上限由「不限」改成有限时，开着的连接也算在里面，
+// 不会在旧连接之外再放行一整份（规则卡「开着的降到上限以下才放行」）。计数与上限都是挂在用户条目上的原子量，
+// 不加全局锁；上限只决定放不放行。条目只给配了上限或真连过的用户建，建了不删（每个约百字节，1 万个用户约 1 MB，
+// 节点端重启或升级时清空）：计数归零时删条目，会与同时到来的 acquire 竞争，丢掉开着的连接的计数（协调线程 12-01 定）。
 type connQuota struct {
-	// limited 是有上限的用户数：为 0 时 acquire 不加锁直接放行，没有用户配上限的节点零开销。
-	limited atomic.Int32
-	mu      sync.Mutex
-	limits  map[int64]int
-	open    map[int64]int
+	users sync.Map // int64 → *userConnQuota
 }
 
-// setUsers 按名单更新这些用户的上限；不在 users 里的用户不动。
-// 被移出名单的用户留着旧上限也无害：认证不过，用不到名额；再加回来时按新名单改。
+type userConnQuota struct {
+	open  atomic.Int32
+	limit atomic.Int32 // 0 = 不限
+}
+
+// entry 取用户的条目，没有就建。
+func (q *connQuota) entry(uid int64) *userConnQuota {
+	if v, ok := q.users.Load(uid); ok {
+		return v.(*userConnQuota)
+	}
+	v, _ := q.users.LoadOrStore(uid, &userConnQuota{})
+	return v.(*userConnQuota)
+}
+
+// setUsers 按名单更新这些用户的上限；不在 users 里的用户不动。不限的用户还没有条目时不建（连上来时 acquire 再建），
+// 条目只给配了上限或真连过的用户。被移出名单的用户留着旧上限也无害：认证不过，用不到名额；再加回来时按新名单改。
 func (q *connQuota) setUsers(users []core.User) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
 	for _, u := range users {
 		if u.ID <= 0 {
 			continue
 		}
-		if u.ConnLimit > 0 {
-			if q.limits == nil {
-				q.limits = make(map[int64]int)
+		limit := int32(min(max(u.ConnLimit, 0), math.MaxInt32)) //nolint:gosec // 已夹到 int32 范围
+		if limit == 0 {
+			if v, ok := q.users.Load(u.ID); ok {
+				v.(*userConnQuota).limit.Store(0)
 			}
-			q.limits[u.ID] = u.ConnLimit
-		} else {
-			delete(q.limits, u.ID)
+			continue
 		}
+		q.entry(u.ID).limit.Store(limit)
 	}
-	q.limited.Store(int32(len(q.limits))) //nolint:gosec // 用户数远小于 int32 上限
 }
 
-// acquire 给用户占一个名额。ok=false 表示已满；release 为 nil 表示这个用户不限、无须归还。
+// acquire 给用户占一个名额。ok=false 表示已达上限；匿名（uid <= 0）不计、release 为 nil。
 // release 可重复调用，只还一次。
 func (q *connQuota) acquire(uid int64) (release func(), ok bool) {
-	if q == nil || uid <= 0 || q.limited.Load() == 0 {
+	if q == nil || uid <= 0 {
 		return nil, true
 	}
-	q.mu.Lock()
-	limit := q.limits[uid]
-	if limit <= 0 {
-		q.mu.Unlock()
-		return nil, true
+	e := q.entry(uid)
+	for {
+		n, limit := e.open.Load(), e.limit.Load()
+		if limit > 0 && n >= limit {
+			return nil, false
+		}
+		if e.open.CompareAndSwap(n, n+1) {
+			break
+		}
 	}
-	if q.open[uid] >= limit {
-		q.mu.Unlock()
-		return nil, false
-	}
-	if q.open == nil {
-		q.open = make(map[int64]int)
-	}
-	q.open[uid]++
-	q.mu.Unlock()
-	var once sync.Once
-	return func() { once.Do(func() { q.release(uid) }) }, true
-}
-
-func (q *connQuota) release(uid int64) {
-	q.mu.Lock()
-	if n := q.open[uid] - 1; n > 0 {
-		q.open[uid] = n
-	} else {
-		delete(q.open, uid)
-	}
-	q.mu.Unlock()
+	var done atomic.Bool
+	return func() {
+		if done.CompareAndSwap(false, true) {
+			e.open.Add(-1)
+		}
+	}, true
 }
 
 // connQuotaFor 取入站 tag 所在面板作用域的共用名额表（tagScope 见 limiter_scope.go）。

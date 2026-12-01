@@ -25,15 +25,17 @@ import (
 
 // openFor 是用户此刻占着的名额数。
 func (q *connQuota) openFor(uid int64) int {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.open[uid]
+	v, ok := q.users.Load(uid)
+	if !ok {
+		return 0
+	}
+	return int(v.(*userConnQuota).open.Load())
 }
 
 func TestConnQuotaTable(t *testing.T) {
 	var q connQuota
-	if rel, ok := q.acquire(7); !ok || rel != nil {
-		t.Fatal("没配上限时应直接放行、无须归还")
+	if rel, ok := q.acquire(0); !ok || rel != nil {
+		t.Fatal("匿名连接不计数、直接放行")
 	}
 	q.setUsers([]core.User{{ID: 7, ConnLimit: 2}, {ID: 8}})
 	r1, ok1 := q.acquire(7)
@@ -44,9 +46,11 @@ func TestConnQuotaTable(t *testing.T) {
 	if _, ok := q.acquire(7); ok {
 		t.Fatal("第三条应被拒")
 	}
-	if rel, ok := q.acquire(8); !ok || rel != nil {
-		t.Fatal("上限 0 的用户不限、不占名额")
+	r8, ok := q.acquire(8)
+	if !ok || r8 == nil || q.openFor(8) != 1 {
+		t.Fatal("上限 0 的用户不限，但照样计数")
 	}
+	r8()
 	r1()
 	r1() // 重复归还只算一次
 	r3, ok := q.acquire(7)
@@ -67,11 +71,34 @@ func TestConnQuotaTable(t *testing.T) {
 		t.Fatal("开着的降到 0 条应放行")
 	}
 	q.setUsers([]core.User{{ID: 7}})
-	if rel, ok := q.acquire(7); !ok || rel != nil {
-		t.Fatal("上限改成 0 后应不限")
+	for i := 0; i < 5; i++ {
+		if _, ok := q.acquire(7); !ok {
+			t.Fatal("上限改成 0 后应不限")
+		}
 	}
-	if q.limited.Load() != 0 {
-		t.Fatalf("limited = %d，应 0", q.limited.Load())
+}
+
+// 不限期间开着的连接照样计数：改成有上限后，要等开着的降到上限以下才放行（GPT 审查阻塞 1）。
+func TestConnQuotaUnlimitedThenLimitedCountsOpen(t *testing.T) {
+	var q connQuota
+	q.setUsers([]core.User{{ID: 7}})
+	var rels []func()
+	for i := 0; i < 3; i++ {
+		rel, ok := q.acquire(7)
+		if !ok {
+			t.Fatal("不限时应放行")
+		}
+		rels = append(rels, rel)
+	}
+	q.setUsers([]core.User{{ID: 7, ConnLimit: 1}})
+	for i, rel := range rels {
+		if _, ok := q.acquire(7); ok {
+			t.Fatalf("改成上限 1、开着 %d 条，应拒", 3-i)
+		}
+		rel()
+	}
+	if _, ok := q.acquire(7); !ok {
+		t.Fatal("开着的降到 0 条应放行")
 	}
 }
 
@@ -502,6 +529,77 @@ func TestConnQuotaExampleDLoweringKeepsOpenConns(t *testing.T) {
 	if c, err := openVLESS(port, user, echo.addr(), "d-33"); err == nil {
 		_ = c.Close()
 		t.Fatal("又到 32 条，应拒")
+	}
+}
+
+// 套餐由不限改成上限 1（名单推到节点）时，不限期间开着的 3 条照样算数：一条不踢，第 4 条被拒，
+// 关到 0 条才放行（GPT 审查阻塞 1）。
+func TestConnQuotaNativeCoreUnlimitedThenLimited(t *testing.T) {
+	echo := startLifecycleEcho(t, false)
+	user := core.User{ID: 6600, UUID: "6a0d7e8c-4b1f-4f7a-9a51-0c1d2e3f6600"}
+	q := newQuotaCore(t)
+	port := q.add("cq-u2l", "vless", map[string]any{"network": "tcp"}, []core.User{user})
+	var conns []net.Conn
+	defer func() { closeAll(conns) }()
+	for i := 0; i < 3; i++ {
+		c, err := openVLESS(port, user, echo.addr(), fmt.Sprintf("u-%d", i))
+		if err != nil {
+			t.Fatalf("不限时第 %d 条：%v", i+1, err)
+		}
+		conns = append(conns, c)
+	}
+	limited := user
+	limited.ConnLimit = 1
+	if err := q.c.UpsertUsers("cq-u2l", []core.User{limited}); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range conns {
+		if err := echoOnce(c, fmt.Sprintf("u-still-%d", i)); err != nil {
+			t.Fatalf("改成有上限后第 %d 条被踢了：%v", i+1, err)
+		}
+	}
+	for left := 3; left > 0; left-- {
+		if c, err := openVLESS(port, user, echo.addr(), fmt.Sprintf("u-over-%d", left)); err == nil {
+			_ = c.Close()
+			t.Fatalf("开着 %d 条、上限 1，新连接应被拒", left)
+		}
+		_ = conns[0].Close()
+		conns = conns[1:]
+		q.waitOpen("cq-u2l", user.ID, left-1)
+	}
+	c, err := openVLESS(port, user, echo.addr(), "u-at-0")
+	if err != nil {
+		t.Fatalf("开着的降到 0 条应放行：%v", err)
+	}
+	conns = append(conns, c)
+}
+
+// 入站同时开了节点总带宽（node_bandwidth.go 的连接包在出站租约外面）：名额照样随关闭归还，跑几轮不漂移。
+func TestConnQuotaWithNodeBandwidth(t *testing.T) {
+	echo := startLifecycleEcho(t, false)
+	user := core.User{ID: 6900, UUID: "6a0d7e8c-4b1f-4f7a-9a51-0c1d2e3f6900", ConnLimit: 3}
+	q := newQuotaCore(t)
+	port := q.add("cq-bw", "vless", map[string]any{"network": "tcp", "bandwidth_limit_mbps": 100}, []core.User{user})
+	if in := q.c.inbounds["cq-bw"]; in == nil || in.plane == nil || in.plane.bw == nil {
+		t.Fatal("这个入站应开着总带宽")
+	}
+	for round := 0; round < 5; round++ {
+		var conns []net.Conn
+		for i := 0; i < 3; i++ {
+			c, err := openVLESS(port, user, echo.addr(), fmt.Sprintf("bw-%d-%d", round, i))
+			if err != nil {
+				closeAll(conns)
+				t.Fatalf("第 %d 轮第 %d 条应放行：%v", round+1, i+1, err)
+			}
+			conns = append(conns, c)
+		}
+		if c, err := openVLESS(port, user, echo.addr(), "bw-over"); err == nil {
+			_ = c.Close()
+			closeAll(conns)
+			t.Fatalf("第 %d 轮第 4 条应被拒", round+1)
+		}
+		closeAll(conns)
+		q.waitOpen("cq-bw", user.ID, 0)
 	}
 }
 

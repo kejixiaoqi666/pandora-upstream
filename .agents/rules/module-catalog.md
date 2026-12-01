@@ -23,6 +23,7 @@ globs:
   - 空 = 不限；填了必须 > 0（`validateUsage` 回 422 `max_conns`「必须为正整数；不限连接数请留空」，库里 CHECK 兜底）。没有按订阅的单独覆盖，用户端不显示。
   - 草稿的用量整份由表单写（`UpdateVersionUsage` 连 `max_conns` 一起写）；后台表单从当前版本带出原值，所以发新版本不会把它弄丢。不带 `max_conns` 的请求按不限处理，与设备数一样。
   - 名单经 node 的 `roster.go` 按订阅当前版本读出、随 `User.conn_limit` 下发（管理员订阅不限），节点端的计数与超限做法见 `pdnd-kernel.md`「按用户的连接数上限」。
+  - 已有这一列数据的库（朋友生产库）升级：收编之后这个值照朋友的口径照常生效，节点端版本不支持的机器上不生效（旧节点忽略、照旧不限）。RUNBOOK 第 10 章的 00179 预检只用于提示（列出设了上限的套餐版本，升级后告诉运营），不为 0 也不停下；只有升到还没收编这个功能的版本时才要停下问用户（那种版本不下发它，下次发布新版本会变空）。
 - 改线路（`SetPlanPools`）：只对新加的池检查存在、未停用，原来就绑着、后来停用的池照样保留；已发布过的套餐（`current_version_id` 非空）改完在同一事务里过 `PublishGate.CheckPublishable`，不能一步改成没有可服务节点（审查 1016-A1）。
 - 审计对象可读名：`service/audit_labels.go` 的 `PlanLabels`（plan → 套餐名）与 `PlanVersionLabels`（plan_version → 「套餐名 · v版本号」，版本号是 `plan_versions.version`），各一条 SQL（`repo/audit_labels.go`），在 `wire.go` 经 audit 的 `UseResourceLabeler` 登记；查不到的 id 不放进返回值。守卫 `service/audit_labels_pg_test.go` 的 `TestAuditLabelsPG`。
 - 删套餐（`service/plan_delete.go`，`DELETE /plans/:id`、预检 `GET /plans/:id/delete-preview`；C2，用户 11-30 定，待拍板清单第 35、36 项）：
