@@ -65,11 +65,18 @@ printf '%s|%s|GOTOOLCHAIN=%s\n' "$1" "$PWD" "${GOTOOLCHAIN-<unset>}" >>"$FAKE_GO
 case "$1" in
   env) [ "${2:-}" = GOVERSION ] && effective ;;
   version)
-    if [ -n "${2:-}" ]; then printf '%s: %s\n' "$2" "$(sed -n 's/^gobuild://p' "$2")"; else echo "go version $(effective) linux/amd64"; fi ;;
+    # go version [-m] <文件>：-m 时照真 go 多打 buildinfo，带过构建标签的有一行「\tbuild\t-tags=…」
+    if [ "${2:-}" = -m ]; then
+      printf '%s: %s\n\tpath\texample.test/cmd\n' "$3" "$(sed -n 's/^gobuild://p' "$3")"
+      tags="$(sed -n 's/^gotags://p' "$3")"
+      [ -z "$tags" ] || printf '\tbuild\t-tags=%s\n' "$tags"
+    elif [ -n "${2:-}" ]; then printf '%s: %s\n' "$2" "$(sed -n 's/^gobuild://p' "$2")"; else echo "go version $(effective) linux/amd64"; fi ;;
   build)
     out=""; prev=""
     for a in "$@"; do [ "$prev" = -o ] && out="$a"; prev="$a"; done
-    printf 'gobuild:%s\n' "${FAKE_GO_BUILD_TC:-$(effective)}" >"$out" ;;
+    printf 'gobuild:%s\n' "${FAKE_GO_BUILD_TC:-$(effective)}" >"$out"
+    # FAKE_GO_BUILD_TAGS 模拟 go env 文件里的 GOFLAGS=-tags=…：GOFLAGS='' 等于没设，go 会回落到它
+    [ -z "${FAKE_GO_BUILD_TAGS:-}" ] || printf 'gotags:%s\n' "$FAKE_GO_BUILD_TAGS" >>"$out" ;;
   run)
     # 只有 go run ./cmd/pandora migrate manifest：FAKE_GO_RUN_HELP=1 时像不认识子命令的程序那样打印帮助、退 0
     if [ "${FAKE_GO_RUN_HELP:-}" = 1 ]; then printf 'Usage:\n  pandora migrate [command]\n'
@@ -241,6 +248,10 @@ grep -q 'Go toolchain mismatch' "$T/stderr" || fail "mismatch message missing: $
 
 if run_build FAKE_GO_BUILD_TC=go1.20.0 "${GEOIP_ENV[@]}"; then fail 'wrong binary Go version was accepted'; fi
 grep -q 'was built with' "$T/stderr" || fail "binary mismatch message missing: $(cat "$T/stderr")"
+
+# 发布包不许带构建标签：GOFLAGS='' 在 Go 看来等于没设，会回落到 go env 文件里的 GOFLAGS（如 -tags=dev，带上就把 /__dev 发出去了）
+if run_build FAKE_GO_BUILD_TAGS=dev "${GEOIP_ENV[@]}"; then fail 'binary built with -tags=dev was accepted'; fi
+grep -q 'build tags' "$T/stderr" || fail "build tags message missing: $(cat "$T/stderr")"
 
 printf 'module example.test/panel\ngo 1.26\n' >"$T/tree/panel/go.mod"
 if run_build "${GEOIP_ENV[@]}"; then fail 'go directive without patch was accepted'; fi

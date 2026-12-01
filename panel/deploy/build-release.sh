@@ -111,14 +111,25 @@ require_toolchain() {
   }
 }
 
+# require_binary_toolchain 核产物：工具链是钉住的那个，buildinfo 里没有构建标签。
+# 发布构建一个标签都不带（带 dev 就把 /__dev 一键登录发出去了）；GOFLAGS='' 在 Go 看来等于没设，
+# 会回落到 go env 文件（go env -w）里的 GOFLAGS，所以只能事后按 buildinfo 核，不能只靠命令行。
 require_binary_toolchain() {
-  local toolchain="$1" file="$2" out built
+  local toolchain="$1" file="$2" out built info
   out="$(GOTOOLCHAIN=local GOFLAGS='' go version "$file" 2>/dev/null)" || out=""
   built="${out##*: }"
   [ "$built" = "$toolchain" ] || {
     echo "binary ${file#"$OUT"/} was built with '${built:-unknown}', expected $toolchain" >&2
     exit 1
   }
+  info="$(GOTOOLCHAIN=local GOFLAGS='' go version -m "$file" 2>/dev/null)" || {
+    echo "binary ${file#"$OUT"/}: go version -m failed, cannot check its build tags" >&2
+    exit 1
+  }
+  if printf '%s\n' "$info" | grep -Eq '^[[:space:]]+build[[:space:]]+-tags='; then
+    echo "binary ${file#"$OUT"/} was built with build tags ($(printf '%s\n' "$info" | grep -Eo -- '-tags=[^[:space:]]*' | head -n1)); release builds take none (check GOFLAGS in 'go env')" >&2
+    exit 1
+  fi
 }
 
 command -v go >/dev/null 2>&1 || {

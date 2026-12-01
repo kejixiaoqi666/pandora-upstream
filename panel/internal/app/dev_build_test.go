@@ -47,8 +47,8 @@ func TestReleaseBinaryHasNoDevTools(t *testing.T) {
 		return b
 	}
 	marks := []string{
-		// 字符串：路由、审计动作、种子口令
-		"/__dev/preflight", "auth.dev_login", "pandora-dev-pass1",
+		// 字符串：路由、种子口令（审计动作 auth.dev_login 不算：后台安全页的动作中文名表里本来就有，嵌了真前端就会误报）
+		"/__dev/preflight", "pandora-dev-pass1",
 		// 函数名：只在 dev 文件里定义
 		"auth/service.(*Service).DevLogin", "auth/handler.DevLogin", "internal/app.devSeed", "internal/app.(*devPreflight).run",
 	}
