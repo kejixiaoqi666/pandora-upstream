@@ -79,6 +79,27 @@ REVOKE ALL ON FUNCTION purge_node_traffic_report_keys(timestamptz, int) FROM PUB
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '5min';
 
--- 退回后去重只靠留档表（它在 Up 之后照常写入，行没少）；去重键表整张删掉
+-- 退回后去重只靠留档表。正常库里留档在 Up 之后照常写入，3 天内的键都有对应留档，删掉键表不丢去重；
+-- 只用核心备份恢复过的库，留档表是空的（只备结构）而键还在，这时删掉键表，节点 48 小时内重发的同一份
+-- 会被旧版本当成第一次再扣一遍。所以有「3 天内、却没有对应留档」的键就拒绝回退（处理见 RUNBOOK「数据保留与整理大表」一章）。
+-- +goose StatementBegin
+DO $$
+DECLARE
+  v_orphans bigint;
+  v_newest  timestamptz;
+BEGIN
+  SELECT count(*), max(k.received_at) INTO v_orphans, v_newest
+    FROM node_traffic_report_keys k
+   WHERE k.received_at >= now() - interval '3 days'
+     AND NOT EXISTS (SELECT 1 FROM node_traffic_reports a
+                      WHERE a.server_id = k.server_id AND a.report_id = k.report_id);
+  IF v_orphans > 0 THEN
+    RAISE EXCEPTION '拒绝回退 00202：node_traffic_report_keys 有 % 条 3 天内的去重键没有对应留档（只恢复过核心备份），退回后节点重发会重复扣量', v_orphans
+      USING ERRCODE = 'object_in_use',
+            HINT = format('等到 %s 之后（最新一条满 3 天）再回退，或不回退；见 RUNBOOK「数据保留与整理大表」一章', v_newest + interval '3 days');
+  END IF;
+END $$;
+-- +goose StatementEnd
+
 DROP FUNCTION purge_node_traffic_report_keys(timestamptz, int);
 DROP TABLE node_traffic_report_keys;
