@@ -65,7 +65,7 @@ jobs:
       - name: Scan called vulnerabilities
         env:
           # 锁死扫描器版本，结论可复现
-          GOVULNCHECK_VERSION: v1.8.0
+          GOVULNCHECK_VERSION: v1.10.0
         run: |
           set +e
           summary="${GITHUB_STEP_SUMMARY:-/dev/null}"

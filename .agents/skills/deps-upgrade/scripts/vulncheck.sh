@@ -21,7 +21,7 @@ gover() { awk '/^go /{print $2; exit}' "$1/go.mod"; }
 
 # govulncheck 本身用 PATH 里的工具链装一次；GOOS=linux 时 `go run` 会产出跑不了的二进制，所以先装成文件。
 # 版本与 .github/workflows/go-vulncheck.yml 的 GOVULNCHECK_VERSION 一致，结论才可对照。
-vuln_version="${GOVULNCHECK_VERSION:-v1.8.0}"
+vuln_version="${GOVULNCHECK_VERSION:-v1.10.0}"
 if ! GOTOOLCHAIN=local GOBIN="$out/bin" go install "golang.org/x/vuln/cmd/govulncheck@${vuln_version}" > "$out/install.log" 2>&1; then
   echo "安装 govulncheck 失败，见 $out/install.log" >&2
   exit 1
