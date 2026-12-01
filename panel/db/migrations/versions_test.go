@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -66,6 +68,56 @@ func TestFrozenFilesUnchanged(t *testing.T) {
 		if got := fmt.Sprintf("%x", sha256.Sum256(b)); got != want {
 			t.Errorf("%s 的内容变了（sha256 %s，应为 %s）：这个迁移已在别处的生产库执行过，文件一个字节都不能改", name, got, want)
 		}
+	}
+}
+
+// manifestGolden 是全部迁移的「版本 文件名 sha256」清单，格式同 pandora migrate manifest 的输出。
+// frozenFiles 只核对表里列出的文件，在同一个改动里删掉一条、再改那个文件，它就不报；金样逐条核对每个文件，
+// 所以新增、删除、改名、改内容（含冻结的文件）都要同时改金样，改动在 diff 里看得见。
+// 新增或改了迁移后在 panel/ 下重新生成：go run ./cmd/pandora migrate manifest > db/migrations/testdata/manifest.golden
+const manifestGolden = "testdata/manifest.golden"
+
+func TestManifestMatchesGolden(t *testing.T) {
+	raw, err := os.ReadFile(manifestGolden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := map[string]string{} // 文件名 → sha256
+	for i, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 3 || migrationName.FindStringSubmatch(f[1]) == nil {
+			t.Fatalf("%s 第 %d 行不是「版本 文件名 sha256」：%q", manifestGolden, i+1, line)
+		}
+		if v, _ := strconv.Atoi(f[1][:5]); strconv.Itoa(v) != f[0] {
+			t.Errorf("%s 第 %d 行的版本 %s 与文件名 %s 对不上", manifestGolden, i+1, f[0], f[1])
+		}
+		if _, dup := golden[f[1]]; dup {
+			t.Errorf("%s 里 %s 出现了两次", manifestGolden, f[1])
+		}
+		golden[f[1]] = f[2]
+	}
+	names, err := fs.Glob(files, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const regen = "（在 panel/ 下 go run ./cmd/pandora migrate manifest > db/migrations/" + manifestGolden + "）"
+	for _, name := range names {
+		b, err := files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := fmt.Sprintf("%x", sha256.Sum256(b))
+		want, ok := golden[name]
+		switch {
+		case !ok:
+			t.Errorf("%s 不在金样里：新增或改名的迁移要重新生成金样%s", name, regen)
+		case got != want:
+			t.Errorf("%s 的内容与金样不同（sha256 %s，金样 %s）：确实要改的（还没发布、不是 frozenFiles 里的）重新生成金样%s", name, got, want, regen)
+		}
+		delete(golden, name)
+	}
+	for name := range golden {
+		t.Errorf("金样里有 %s，迁移目录里没有：删掉或改名了迁移，重新生成金样%s", name, regen)
 	}
 }
 

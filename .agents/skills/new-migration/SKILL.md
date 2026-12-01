@@ -21,7 +21,7 @@ description: pandora 新写或修改一个 goose 迁移（panel/db/migrations）
 
 - 开发时跑 `next-number.sh`，用它给的「下一个可用号」当占位号（已跳过别的分支上在途的号）。主线最大号以下的空号不回填。
 - **定号**：轮到自己合入、做最后一次 rebase 时，由写这个迁移的线程自己取 `dev` 最大号加一，一次加几个迁移就依次往后排（`next-number.sh` 的「合入用的号」）。不等别人分配号段。
-  - 改号不只改文件名：全仓 `rg` 旧号，五位写法（`00203`）和测试里的整数写法（`migrations_test.go` 的 `DownTo(ctx, db, 180, 0)` 这类）都搜，测试、Go 注释、规则、RUNBOOK 里写着的一起改；再跑一遍往返（下面「自证」）。
+  - 改号不只改文件名：全仓 `rg` 旧号，五位写法（`00203`）和测试里的整数写法（`migrations_test.go` 的 `DownTo(ctx, db, 180, 0)` 这类）都搜，测试、Go 注释、规则、RUNBOOK 里写着的一起改；重新生成迁移清单金样（下面「自证」第一条）；再跑一遍往返（下面「自证」）。
   - 改号后推上去要再等一轮 PR 上的 CI。审过的改动，只改号的 range-diff 交原审查确认即可，不用重审（verify skill「从工作分支到 dev」）。
   - 带迁移的 PR 一次只合一个：合之前 `dev` 又进了迁移，就再 rebase、再取号。
 - 文件名 `NNNNN_<模块>_<主题>.sql`（如 `00016_commission_review.sql`、`00024_node_alive_by_subscription.sql`）。一个迁移只动一个模块的表。
@@ -68,9 +68,10 @@ description: pandora 新写或修改一个 goose 迁移（panel/db/migrations）
 
 ### 本地
 
-先静态核对：
+先静态核对（新增、改号、改内容之后都先重新生成迁移清单金样，`TestManifestMatchesGolden` 逐条比，见 `panel-migrations.md`）：
 
 ```bash
+(cd panel && go run ./cmd/pandora migrate manifest > db/migrations/testdata/manifest.golden)
 f=panel/db/migrations/<文件>.sql
 grep -cE '^-- \+goose (Up|Down)$' "$f"                                           # 应为 2
 echo "$(grep -c 'StatementBegin' "$f") $(grep -c 'StatementEnd' "$f")"             # 两数相等
