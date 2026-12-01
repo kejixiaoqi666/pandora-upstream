@@ -147,6 +147,8 @@ globs:
 | `outbounds` | 数组，可选 | 每项 `tag`、`type`（字符串，必填）、`settings`（对象，可选，按出站类型解析）。 |
 | `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）。 |
 | `final` | 字符串，可选 | 没命中规则时走的出站。outbounds / routes / final 都不给 = 没配分流（直出）；给了空的 = 清空已有规则。 |
+| `speed_limit_kbps` | 整数 1–10000000，可选 | 节点级限速：每个用户在这个节点的速度上限（`kernel/limiter_scope.go`），与套餐限速取严。 |
+| `bandwidth_limit_mbps` | 整数 1–100000，可选 | 节点总带宽：这个入站全部用户合计的上限，上下行合计（`kernel/node_bandwidth.go`）。面板只给声明了 `bandwidth_limit_v1` 的服务器下发，见 module-node「降级门」。 |
 | `cert_mode` | 字符串，可选 | `acme`（节点端自动申请）/ `file`（缺省）。只对带证书的协议有意义（见下「TLS 证书」）。 |
 | `cert_identifier` | 字符串，acme 时必填 | 证书名字：SNI，没有就用节点地址（面板 `config_docs.go` 写入，协议配置里夹带的会被删掉）。 |
 | `ech_keys` | 数组，可选，≤8 项 | ECH 服务端密钥（迁移 00045）：每项 `config`（base64，单个 ECHConfig，版本 0xfe0d）、`private_key`（base64，32 字节 X25519）、`send_as_retry`（布尔，只有当前钥为 true）。面板只给能用 Go 标准库 TLS 的入站下发（vless/vmess/trojan 普通 TLS、AnyTLS、naive 等，不含 REALITY 与 QUIC 类）；节点端在 `loadInboundTLSConfig` 与 AnyTLS 的 TLS 配置上装 `EncryptedClientHelloKeys`，开了即只收 TLS 1.3（`kernel/inbound_tls_ech.go`）。轮换后旧钥在过渡期内仍下发，供拿着旧订阅的客户端解密。 |
@@ -186,7 +188,7 @@ globs:
 | shadowtls | network（只 tcp）、`password`、`version`（缺省 3）、`strict`、`server` 或 `handshake_server`（必须写成 host:port：配置文档摊平后 `server_port` 永远是入站端口）、`wildcard_sni`、`method`（内层 shadowsocks 方法） |
 | mieru | `transport`（tcp / udp） |
 
-数字一律经 `internal/confnum` 解析（JSON 数字与数字串都认）；时长类键（udp_timeout、auth_timeout、heartbeat、max_time_diff）
+数字一律经 `internal/confnum` 解析（JSON 数字与数字串都认）：gRPC 下发的文档按 UseNumber 解码，数字是 `json.Number`，落盘缓存读回是 float64，只认 float64 的 type switch 线上永远读不到（`speed_limit_kbps` 曾因此设了不生效，守卫 `TestNodeSpeedCapKbps`、`TestNodeCapEnforcedEndToEnd`）。两个限速键（`kernel/limiter_scope.go` 的 `envelopeLimit`）例外地不认字符串，写错的配置当不限；时长类键（udp_timeout、auth_timeout、heartbeat、max_time_diff）
 接受秒数或 Go 时长串。改内核读的键要同步这张表与面板的配置组装。
 
 ## 多面板（一个进程接多个面板）

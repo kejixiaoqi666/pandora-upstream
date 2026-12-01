@@ -147,35 +147,59 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 		}
 		out[serverID] = kept
 	}
+	// 降级门（端口跳跃、节点总带宽）：服务器不是每台在线机器都支持时，去掉这些键照常下发，存储不变。
+	// 不记为跳过：跳过会让这台服务器的全部机器停掉这个入站，降级只是少了这项功能。
 	for serverID, docs := range out {
-		if s.hy2HopSupported(serverID) {
-			continue
-		}
+		hop := s.hy2HopSupported(serverID)
+		bandwidth := s.featureSupported(serverID, FeatureBandwidthLimit)
 		for i := range docs {
-			if docs[i].NodeType != "hysteria2" && docs[i].NodeType != "hy3" {
-				continue
+			var drop []string
+			if !hop && (docs[i].NodeType == "hysteria2" || docs[i].NodeType == "hy3") {
+				drop = append(drop, "hop_ports", "hop_interval")
 			}
-			var cfg map[string]json.RawMessage
-			if err := json.Unmarshal(docs[i].JSON, &cfg); err != nil {
+			if !bandwidth {
+				drop = append(drop, protocol.BandwidthLimitKey)
+			}
+			if err := dropDocKeys(&docs[i], drop...); err != nil {
 				return nil, nil, err
 			}
-			_, hasPorts := cfg["hop_ports"]
-			_, hasInterval := cfg["hop_interval"]
-			if !hasPorts && !hasInterval {
-				continue
-			}
-			delete(cfg, "hop_ports")
-			delete(cfg, "hop_interval")
-			b, err := json.Marshal(cfg)
-			if err != nil {
-				return nil, nil, err
-			}
-			docs[i].JSON = b
-			sum := sha256.Sum256(b)
-			docs[i].SHA256 = hex.EncodeToString(sum[:])
 		}
 	}
 	return out, skips, nil
+}
+
+// FeatureBandwidthLimit 是节点端认配置文档顶层 bandwidth_limit_mbps（节点总带宽）的能力名，与 pdnd `panel/types.go` 同值。
+// 旧节点端非严格入站会忽略它（照旧不限），fless / fraw 严格入站会整份拒收，所以服务器不是每台在线机器都支持时下发前去掉。
+const FeatureBandwidthLimit = "bandwidth_limit_v1"
+
+// dropDocKeys 去掉文档顶层的这些键，有键被去掉时摘要按实际发出的字节重算。文档是 json.Marshal(map) 的确定性编码，
+// 没动的键重新编码后字节不变。
+func dropDocKeys(d *NodeConfigDoc, keys ...string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	var cfg map[string]json.RawMessage
+	if err := json.Unmarshal(d.JSON, &cfg); err != nil {
+		return err
+	}
+	dropped := false
+	for _, k := range keys {
+		if _, ok := cfg[k]; ok {
+			delete(cfg, k)
+			dropped = true
+		}
+	}
+	if !dropped {
+		return nil
+	}
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	d.JSON = b
+	sum := sha256.Sum256(b)
+	d.SHA256 = hex.EncodeToString(sum[:])
+	return nil
 }
 
 // assembleServerConfigs 按读到的行组装每台服务器的配置文档（按节点 id 升序）。一个节点的文档生成失败只跳过这个节点，

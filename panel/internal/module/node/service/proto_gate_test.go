@@ -80,4 +80,9 @@ func TestSessionsGatedFeatures(t *testing.T) {
 	if got := sessionsGatedFeatures(uot); got != FeatureSSUoT {
 		t.Fatalf("Shadowsocks UoT 应参与门禁签名：%q", got)
 	}
+	// 节点总带宽也是降级门：旧机器上线、下线要重算下发（去键或加回）
+	bw := map[uuid.UUID]*Session{uuid.New(): {features: []string{FeatureBandwidthLimit}}}
+	if got := sessionsGatedFeatures(bw); got != FeatureBandwidthLimit {
+		t.Fatalf("节点总带宽应参与门禁签名：%q", got)
+	}
 }

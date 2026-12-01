@@ -46,6 +46,7 @@ globs:
 - 内置出站 `direct` / `block` 保存时经 `canonicalRouteTag` 规范成小写；自定义 tag 大小写敏感。
 - 写路由用 `refuseNewDangling`：只拒本次新造成的悬空引用（`service/routing_write.go`）。
 - `node_routes.audit_id`（迁移 00178，朋友生产库已应用的分流规则审计，pdnd 批 1e）归 node：规则引用的审计编号，可空，外键指 access 的 `audit_names`（ON DELETE RESTRICT）。**功能代码待收编**：现在只有迁移、没有代码读写，repo 的 INSERT / SELECT 都写明列名、不带这一列，保存规则整组替换时它照旧为空。收编时由 node 经 access 的服务把审计名换成编号再写，不直接读写 `audit_names`。
+- 降级门（`serverConfigsWithSkips` 末尾、`dropDocKeys`）：端口跳跃（`hop_ports` / `hop_interval`，只 hysteria2、hy3）与节点总带宽（`bandwidth_limit_mbps`，所有协议）在服务器不是每台在线机器都声明对应能力（`hy2_hop`、`bandwidth_limit_v1`，判定同 `featureSupported`）时，下发前去掉这些键照常下发，摘要按实发字节重算，存储不变。不要改成跳过节点：跳过会让这台服务器的全部机器停掉这个入站（朋友那边一台新机六台旧机、加上总带宽后整个节点下线就是这样）。这两个能力都在 `gatedFeatures` 里，旧机器上线、下线时重算下发。守卫 `TestHy2HopConfigDowngradeAndAckPG`、`TestBandwidthLimitDowngradeNotSkipPG`（含没设上限的节点下发字节不随能力变）。
 - 单个节点的文档生成失败只跳过该节点（`assembleServerConfigs` 返回跳过集合），同批其余服务器与节点照发；不要改回整批失败。被跳过的节点不在下发的文档里，节点端会停掉它的入站直到配置修好。ERROR 只在下发路径记（`ServerConfigs`，供配置纪元与建流对齐）；只读路径（节点列表、`ConfigLaggingCount`）调 `serverConfigsWithSkips` 不记日志：列表把这些节点显示为 failed（「面板生成配置失败：…」），落后计数算上它们。
 
 ## 节点补齐 Xboard（迁移 00045）

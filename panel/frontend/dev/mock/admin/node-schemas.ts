@@ -32,7 +32,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env",
         "client_idle_session_check_interval",
         "client_idle_session_timeout",
-        "client_min_idle_session"
+        "client_min_idle_session",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -81,6 +82,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "client_idle_session_check_interval": "number",
         "client_idle_session_timeout": "number",
         "client_min_idle_session": "number",
@@ -96,6 +98,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -358,6 +361,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "最少保留空闲会话数",
           "advanced": true,
           "placeholder": "留空用客户端默认"
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -382,7 +391,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "reality_settings.short_id",
         "carrier",
         "topology",
-        "additional_listeners"
+        "additional_listeners",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "carrier": [
@@ -400,6 +410,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
       },
       "property_types": {
         "additional_listeners": "json",
+        "bandwidth_limit_mbps": "number",
         "reality_settings.server_name": "list",
         "reality_settings.short_id": "list"
       },
@@ -408,6 +419,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
       ],
       "hints": {
         "additional_listeners": "只在上下行分离时填：1 到 3 个本机独立公网 IP，例如 [{\"listen\":\"203.0.113.9\",\"carrier\":\"webdav\"}]；REALITY 参数沿用上面这组，下行用第一个。",
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "carrier": "REALITY 里面的业务外壳：ftps 模拟 FTPS 文件传输，webdav 模拟网盘，direct 不加外壳、最快。",
         "network": "Fless 固定走 TCP，端口必须是 443。",
         "reality_settings.dest": "借用握手的真实公网站点，域名:端口，例如 www.apple.com:443；dest 需支持 TLS 1.3 + X25519。不能填 IP、localhost 或内网域名。要让客户端用上后量子（X25519MLKEM768），dest 也得支持它；节点会自测，结果在节点详情「协议参数」页。",
@@ -477,6 +489,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
             ]
           },
           "placeholder": "[{\"listen\":\"203.0.113.9\",\"carrier\":\"webdav\"}]"
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -500,7 +518,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "tls_settings.server_name",
         "cert_challenge",
         "dns_provider",
-        "dns_env"
+        "dns_env",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -539,6 +558,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "candidate_ips": "list",
         "dns_env": "json"
       },
@@ -546,6 +566,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "candidate_ips": "这台机器网卡上的公网 IP（可填多个，逗号分隔），客户端只连这些地址；不能填通配、回环、组播或链路本地地址。机器在 1:1 NAT 后面（网卡上没有公网 IP）暂不支持。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
@@ -671,6 +692,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "客户端 SNI",
           "advanced": true,
           "placeholder": "example.com"
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -690,7 +717,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "security",
         "cert_challenge",
         "dns_provider",
-        "dns_env"
+        "dns_env",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -728,6 +756,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "dns_env": "json",
         "tls": "boolean"
       },
@@ -735,6 +764,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -871,6 +901,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "security",
           "advanced": true,
           "default": "none"
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -904,7 +940,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "hy3_mode",
         "cert_challenge",
         "dns_provider",
-        "dns_env"
+        "dns_env",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -952,6 +989,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "bandwidth.down": "number",
         "bandwidth.up": "number",
         "bandwidth_cap_mbps": "number",
+        "bandwidth_limit_mbps": "number",
         "dns_env": "json",
         "ignore_client_bandwidth": "boolean",
         "tls_settings.allow_insecure": "boolean"
@@ -965,6 +1003,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "bandwidth.down": "下行带宽上限（Mbps），留空不限；不懂就留空。",
         "bandwidth.up": "上行带宽上限（Mbps），留空不限；不懂就留空。",
         "bandwidth_cap_mbps": "每个用户的带宽总上限（Mbps）：客户端填得再高也按这个值发，同一用户开多条连接时按连接数平分，防止虚报挤占节点。留空按节点上行带宽。",
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -1192,6 +1231,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
               "file"
             ]
           }
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -1225,7 +1270,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "cert_challenge",
         "dns_provider",
         "dns_env",
-        "client_bbr_profile"
+        "client_bbr_profile",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -1273,6 +1319,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "bandwidth.down": "number",
         "bandwidth.up": "number",
         "bandwidth_cap_mbps": "number",
+        "bandwidth_limit_mbps": "number",
         "dns_env": "json",
         "ignore_client_bandwidth": "boolean",
         "tls_settings.allow_insecure": "boolean"
@@ -1286,6 +1333,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "bandwidth.down": "下行带宽上限（Mbps），留空不限；不懂就留空。",
         "bandwidth.up": "上行带宽上限（Mbps），留空不限；不懂就留空。",
         "bandwidth_cap_mbps": "每个用户的带宽总上限（Mbps）：客户端填得再高也按这个值发，同一用户开多条连接时按连接数平分，防止虚报挤占节点。留空按节点上行带宽。",
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -1511,6 +1559,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "option_labels": {
             "": "留空（standard）"
           }
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -1531,7 +1585,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "congestion_control",
         "cert_challenge",
         "dns_provider",
-        "dns_env"
+        "dns_env",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -1571,12 +1626,14 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "dns_env": "json"
       },
       "sensitive_properties": [
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -1688,6 +1745,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "option_labels": {
             "": "默认"
           }
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -1699,7 +1762,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
       "allowed_properties": [
         "transport",
         "client_multiplexing",
-        "client_handshake_mode"
+        "client_handshake_mode",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "client_handshake_mode": [
@@ -1717,7 +1781,11 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "UDP"
         ]
       },
+      "property_types": {
+        "bandwidth_limit_mbps": "number"
+      },
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "client_handshake_mode": "只进订阅。NO_WAIT 是 0-RTT 握手，更快但重放风险更高；不懂就留空。",
         "client_multiplexing": "只进订阅，客户端把多少连接合并进一条底层连接；不懂就留空。",
         "transport": "TCP 或 UDP，缺省 TCP；客户端要选同一种。"
@@ -1744,6 +1812,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "option_labels": {
             "": "留空（STANDARD）"
           }
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -1769,7 +1843,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "fallback",
         "cert_challenge",
         "dns_provider",
-        "dns_env"
+        "dns_env",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -1807,6 +1882,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "dns_env": "json",
         "tls": "boolean",
         "tls_settings.allow_insecure": "boolean"
@@ -1815,6 +1891,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -1953,6 +2030,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "path": "fallback",
           "label": "回落地址",
           "placeholder": "127.0.0.1:80"
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -1968,7 +2051,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "client_mux_protocol",
         "client_mux_max_connections",
         "client_mux_padding",
-        "client_udp_over_tcp"
+        "client_udp_over_tcp",
+        "bandwidth_limit_mbps"
       ],
       "methods": [
         "aes-128-gcm",
@@ -1985,11 +2069,13 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "client_mux_max_connections": "number",
         "client_mux_padding": "boolean",
         "client_udp_over_tcp": "boolean"
       },
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cipher": "2022 开头的是 Shadowsocks 2022：服务端密钥由面板按节点生成，用户密钥跟随各自的订阅链接，不用填密码；Clash Premium、Surfboard、Loon、Stash 不支持，这几种订阅里会略过该节点。",
         "client_mux_max_connections": "客户端最多建几条物理 TCP，流平摊在上面；h2mux 实测 12–16 最好。留空用客户端默认。",
         "client_mux_padding": "开了客户端给开头几帧加随机填充，让流量特征不那么好认，多一点流量；不开也能连。",
@@ -2041,6 +2127,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "path": "client_udp_over_tcp",
           "label": "UDP over TCP（客户端）",
           "advanced": true
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -2060,7 +2152,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "server_port",
         "method",
         "strict",
-        "wildcard_sni"
+        "wildcard_sni",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "method": [
@@ -2078,6 +2171,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "server_port": "number",
         "strict": "boolean",
         "version": "number"
@@ -2086,6 +2180,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "password"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "handshake_server": "被借用握手的真实站点。",
         "method": "内层 Shadowsocks 的加密方式，客户端要选一样的。",
         "network": "传输方式，一般保持默认，不用改。",
@@ -2140,6 +2235,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "path": "wildcard_sni",
           "label": "通配 SNI",
           "default": "off"
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -2159,7 +2260,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "security",
         "cert_challenge",
         "dns_provider",
-        "dns_env"
+        "dns_env",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -2198,6 +2300,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "dns_env": "json",
         "tls": "boolean"
       },
@@ -2205,6 +2308,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -2340,6 +2444,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "security",
           "advanced": true,
           "default": "none"
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -2386,7 +2496,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env",
         "client_mux_protocol",
         "client_mux_max_connections",
-        "client_mux_padding"
+        "client_mux_padding",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -2446,6 +2557,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "client_mux_max_connections": "number",
         "client_mux_padding": "boolean",
         "congestion": "boolean",
@@ -2467,6 +2579,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -2900,6 +3013,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
               "yamux"
             ]
           }
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -2928,7 +3047,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_provider",
         "dns_env",
         "client_udp_relay_mode",
-        "client_reduce_rtt"
+        "client_reduce_rtt",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -2972,6 +3092,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "client_reduce_rtt": "boolean",
         "dns_env": "json",
         "tls_settings.allow_insecure": "boolean",
@@ -2981,6 +3102,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -3146,6 +3268,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "path": "client_reduce_rtt",
           "label": "0-RTT（客户端）",
           "advanced": true
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -3204,7 +3332,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env",
         "client_mux_protocol",
         "client_mux_max_connections",
-        "client_mux_padding"
+        "client_mux_padding",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -3300,6 +3429,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "client_mux_max_connections": "number",
         "client_mux_padding": "boolean",
         "congestion": "boolean",
@@ -3328,6 +3458,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -3951,6 +4082,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
               "yamux"
             ]
           }
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     },
@@ -4003,7 +4140,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env",
         "client_mux_protocol",
         "client_mux_max_connections",
-        "client_mux_padding"
+        "client_mux_padding",
+        "bandwidth_limit_mbps"
       ],
       "enums": {
         "cert_challenge": [
@@ -4101,6 +4239,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         ]
       },
       "property_types": {
+        "bandwidth_limit_mbps": "number",
         "client_mux_max_connections": "number",
         "client_mux_padding": "boolean",
         "congestion": "boolean",
@@ -4125,6 +4264,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env"
       ],
       "hints": {
+        "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "cert_challenge": "HTTP-01：节点机 80 端口必须能从公网访问，域名要解析到节点机，IP 也能申请。DNS-01：节点端通过 DNS 托管商的 API 写验证用的 TXT 记录，不占用 80 端口，节点在 NAT 或 CDN 后面也行；只能给域名申请，不能给 IP。",
         "cert_mode": "自签（缺省）：面板自动生成长期自签证书，订阅带指纹，客户端只认这一张，全程不用填。自动申请：节点向 Let's Encrypt 申请并续期（缺省 HTTP-01，要 80 端口通公网；证书名用客户端 SNI，没填用节点地址），选它即同意其订户协议（https://letsencrypt.org/repository/）。手填：自己把证书放到节点机，填路径。",
         "cert_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/fullchain.pem（见 docs/node-certificates.md）。",
@@ -4667,6 +4807,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
               "yamux"
             ]
           }
+        },
+        {
+          "path": "bandwidth_limit_mbps",
+          "label": "节点总带宽上限（Mbps）",
+          "advanced": true,
+          "placeholder": "留空不限，如 300"
         }
       ]
     }

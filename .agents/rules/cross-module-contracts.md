@@ -26,6 +26,7 @@ panel 与 pdnd 是两个独立的 Go module。两端之间的契约分两类：�
 
 - 端口占用的 L4：面板 `panel/internal/module/node/protocol/port_l4.go` 的 `listenL4` 与 pdnd `kernel/port_claims.go` 的 `inboundPortKey` 同一套规则。面板的 `TestListenL4MatchesPdndPortClaims` 直接读 pdnd 的 `TestInboundPortKeyDerivation` 用例表，pdnd 加用例面板自动跟上。
 - Shadowsocks UoT：能力名 `ss_uot_v1` 两端各一份常量（面板 `service.FeatureSSUoT`、pdnd `panel.FeatureSSUoT`）；订阅写的 UoT 版本 2 与 pdnd 认的 sing UoT 版本一致。
+- 节点总带宽与节点级限速的取值范围：面板 `protocol.BandwidthLimitMax`（100000 Mbps）、`NodeSpeedLimitMaxKbps`（10000000 kbps）与 pdnd `kernel/node_bandwidth.go` 的 `nodeBandwidthMaxMbps`、`limiter_scope.go` 的上限同值；能力名 `bandwidth_limit_v1` 两端各一份常量（面板 `service.FeatureBandwidthLimit`、pdnd `panel.FeatureBandwidthLimit`）。
 - 设备键：面板 `panel/internal/module/usage/service/online.go` 的 `DeviceKey` 与 pdnd `core.DeviceKey`（IPv4 按地址、IPv6 按 /64）。两边各有一张 `TestDeviceKey` 用例表，不互相读，改口径要两张表一起改。
 - 「只连公网」的地址表：面板 `panel/internal/pkg/safehttp` 的 `blockedPrefixes` 加 `CheckDialAddr` 里的 netip 判断，与 pdnd `core/publicdial.go` 的 `nonPublicPrefixes` 加 `IsPublicAddr` 同一套（回环、私网含 ULA、链路本地、组播、未指定，另加 0/8、100.64/10、192.0.0/24、198.18/15、240/4、`::/96`、`fec0::/10`、NAT64 两段、6to4、Teredo）。两边各有用例表（`TestCheckDialAddr`、`TestIsPublicAddr`），不互相读，加网段两张表一起改。节点另拒连到本机的目标（`core.DialPublic`：预检拒本机地址，即网卡地址加 Linux 本地路由表里 local 路由的前缀；连上后本端是回环或等于对端也关掉；面板出网不在节点上，没有这一条），这一条不在地址表里。
 - 协议名单：只有一份 `nodeapi/protocols/protocols.json`，pdnd `kernel/capabilities.go`（`protocols.All()`）与面板 `panel/internal/module/node/protocol/schema.go`（`protocols.Names()`）都读它，不再两端各写一份；面板的 schema 与名单逐项对应由 `schema_test.go` 核对（`module-node-protocol.md`）。

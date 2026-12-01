@@ -29,7 +29,7 @@ const (
 var protoFeatures = map[string]string{"hy3": FeatureProtoHY3, "fless": FeatureProtoFless, "fraw": FeatureProtoFraw}
 
 // gatedFeatures 是按「服务器全部在线实例都报了」判定的能力；集合翻转时要重算下发（session.go）。
-var gatedFeatures = []string{FeatureHy2Hop, FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT}
+var gatedFeatures = []string{FeatureHy2Hop, FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit}
 
 // nodeProtoUnsupportedMsg 是服务器不支持该协议时给后台看的原因。
 const nodeProtoUnsupportedMsg = "这台服务器的节点端版本不支持这个协议（要求服务器上所有在线机器都升级到支持它的版本）"

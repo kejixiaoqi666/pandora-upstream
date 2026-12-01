@@ -149,6 +149,11 @@ QUIC 栈是 sagernet/quic-go（经 sing-quic 与 `internal/nativewire` 的 hy2 /
 - 规则编译一次（`CompileStrict`），每条连接都过一遍规则表，所以匹配不许随规则条数线性变慢。后缀超过 `smallSuffixMax`（16）条时查 map，次数等于域名的标签数；网段编译成排序合并的闭区间，按 v4、v6 分开二分（`index.go`）。小表照旧逐个比较，常见的几条规则不变慢。
 - 语义必须与逐个比较一致：后缀落在标签边界上，v4 映射的 v6 地址先还原成 v4 再查（Unmap 去掉 zone，所以带 zone 的映射地址照样按 v4 命中），之后仍带 zone 的地址不命中任何网段（同 `netip.Prefix.Contains`）；这个次序与改前的逐个比较一致，来源网段直接调 `contains`，不能先查 zone。守卫 `index_test.go` 的 `TestSuffixSetMatchesNaive`、`TestIPSetMatchesNaive`（随机网段逐条比对参考实现，另查每个网段的两个端点与端点外侧一个地址，含 v6 /63、/64、/65、/127 与 v4 映射，以及带 zone 的地址）与 `TestBigRuleSetMemory`（10 万后缀加 1 万网段，堆增量 ≤30 MB）。改了索引结构，用 `.github/scripts/bench-compare.sh -k route/match_bench_test.go` 比改前改后（`match_bench_test.go` 只用公开接口，能拷进基线）。
 
+## 节点总带宽（`node_bandwidth.go`）
+- 配置文档顶层 `bandwidth_limit_mbps` 在 `routedDataPlane`（统一出口）上给这个入站拨出的上游 TCP 连接与 UDP 会话套一个共用令牌桶，上下行合计；与按用户限速叠加。桶在装入站时建（`applyInbound`、回滚的 `restoreInbound` 各一处），热换分流不换桶。
+- 没配时 `limitTCP` / `limitUDP` 原样返回。包装故意不实现 `core.TransparentConn` 与 `RawUDPConn`：实现了 splice 和批量收发就会绕过桶。代价只落在配了上限的入站上（不 splice、UDP 逐包）。半关闭经 `closeWriteOf` 转给底层。
+- `fless`、`fraw` 的严格白名单经 `base.IsConfigEnvelopeKey` 放行这个键（`TestStrictAdaptersAcceptPanelConfigEnvelope`）；旧节点端会整份拒收，所以面板对没声明 `bandwidth_limit_v1` 的服务器去掉这个键。守卫 `TestNodeBandwidthEndToEnd`（经真实 `ApplyInbound` 的 Trojan，配与不配两种）。
+
 ## 传输与订阅的对口
 
 - gRPC 的 gun Hunk 帧（`transport/httpstream/grpc.go`）与 Host / `:authority` 比较不比端口（`base/host_match.go` 的 `RequestHostMatches`）都要和订阅渲染保持同一口径：写法与守卫测试见 subscription-render 规则文件。改了这两处，跑 subscription-e2e skill 实连一遍。
