@@ -2,6 +2,7 @@ package flesswire
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -136,8 +137,10 @@ func TestAsymmetricServerSupersededDownlinkKeepsSession(t *testing.T) {
 	claims.Generation, claims.Nonce[0] = 3, 4
 	down3 := connectAsymmetricFixture(t, s, claims, 0)
 	defer down3.Close()
-	if err := <-served; err == nil {
-		t.Fatal("被替换的第 2 代不该接上")
+	// 被替换是正常结局：返回 net.ErrClosed，kernel 上报连接失败时跳过它（TestReportAdapterConnErrorSkipsNormalEndings），
+	// 不在正常用户的来源上记 protocol_garbage、不打 WARN。
+	if err := <-served; !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("被替换的第 2 代应以 net.ErrClosed 结束，实际 %v", err)
 	}
 	select {
 	case <-finished:

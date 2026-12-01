@@ -188,12 +188,13 @@ func (o *directionOwner) detach(pair *directionPair, direction byte, conn net.Co
 }
 
 // abandon 处理一条已准入却没能接上的路径（准入应答没写出去、收尾或 confirm 失败），并关掉它。
-// 它仍是本会话该方向的当前路径时，客户端可能已当它接好了，结束整个会话、不留半配对；
-// 已被更新的代次替换时，客户端已经在新代次上续接，这时结束会话会杀掉正常续接的逻辑流，只关它自己。
-func (o *directionOwner) abandon(pair *directionPair, conn net.Conn) {
+// 它仍是本会话该方向的当前路径时，客户端可能已当它接好了，结束整个会话、不留半配对，返回 true；
+// 已被更新的代次替换时，客户端已经在新代次上续接，这时结束会话会杀掉正常续接的逻辑流，只关它自己，返回 false。
+func (o *directionOwner) abandon(pair *directionPair, conn net.Conn) (current bool) {
 	o.mu.Lock()
 	var conns []net.Conn
-	if pair.up == conn || pair.down == conn {
+	current = pair.up == conn || pair.down == conn
+	if current {
 		conns = o.removeLocked(pair)
 	}
 	o.mu.Unlock()
@@ -201,6 +202,7 @@ func (o *directionOwner) abandon(pair *directionPair, conn net.Conn) {
 	for _, c := range conns {
 		_ = c.Close()
 	}
+	return current
 }
 
 func (o *directionOwner) end(pair *directionPair) {

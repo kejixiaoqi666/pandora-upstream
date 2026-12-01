@@ -286,3 +286,30 @@ func TestDirectionStreamCloseUnblocksReaders(t *testing.T) {
 		}
 	}
 }
+
+// 代次规则：服务端允许跳代（被替换的代次没接上就有下一代，见 directionOwner.abandon），只要求递增；
+// 客户端每次迁移只接下一代，跳代即拒，这条不变量不随服务端放宽。
+func TestDirectionStreamGenerationRules(t *testing.T) {
+	client, server := directionStreamFixture(t)
+	offset := client.receiver.position()
+	skipped, other := net.Pipe()
+	defer other.Close()
+	if err := client.attachDownlink(skipped, 3, offset); !errors.Is(err, errDirectionTicket) {
+		_ = skipped.Close()
+		t.Fatalf("客户端从第 1 代跳到第 3 代应被拒，实际 %v", err)
+	}
+	_ = skipped.Close()
+	next, peer := net.Pipe()
+	defer peer.Close()
+	if err := server.attachDownlink(next, 3, offset); err != nil {
+		t.Fatalf("服务端应允许从第 1 代跳到第 3 代：%v", err)
+	}
+	for _, generation := range []uint64{3, 2} {
+		stale, stalePeer := net.Pipe()
+		if err := server.attachDownlink(stale, generation, offset); !errors.Is(err, errDirectionTicket) {
+			t.Fatalf("服务端已在第 3 代，第 %d 代应被拒，实际 %v", generation, err)
+		}
+		_ = stale.Close()
+		_ = stalePeer.Close()
+	}
+}

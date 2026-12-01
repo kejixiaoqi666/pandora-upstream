@@ -97,9 +97,10 @@ func acceptOwnedDirectionLocked(ctx context.Context, owner *directionOwner, conn
 		return err
 	})
 	if err != nil {
-		if pair != nil {
-			// 已经提交过的方向不能因响应丢失重新使用：仍是当前路径就终止整个会话而非留半配对（见 abandon）。
-			owner.abandon(pair, gate)
+		// 已经提交过的方向不能因响应丢失重新使用：仍是当前路径就终止整个会话而非留半配对（见 abandon）。
+		// 已被新代次替换是正常结局，返回 net.ErrClosed：宿主上报连接失败时跳过，不记到正常用户的来源上。
+		if pair != nil && !owner.abandon(pair, gate) {
+			err = net.ErrClosed
 		}
 		_ = gate.Close()
 		return nil, DirectionClaims{}, nil, err

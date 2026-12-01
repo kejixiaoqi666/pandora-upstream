@@ -123,7 +123,9 @@ func (s *AsymmetricServer) ServePath(request context.Context, conn net.Conn) err
 		return newDirectionStream(s.ctx, up, true, s.budget)
 	})
 	if err != nil {
-		s.owner.abandon(pair, gate)
+		if !s.owner.abandon(pair, gate) {
+			return net.ErrClosed // 已被新代次替换，正常结局（见 acceptOwnedDirectionLocked）
+		}
 		return err
 	}
 	s.mu.Lock()
