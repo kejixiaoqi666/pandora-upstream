@@ -37,18 +37,8 @@ func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error)
 		if err != nil {
 			return err
 		}
-		now := s.clock()
-		switch StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, now) {
-		case StateLive:
-		case StateEnded:
-			serves, err := s.grantOnlyServing(ctx, sub.UserID, []uuid.UUID{sub.ID}, now)
-			if err != nil {
-				return err
-			}
-			if !serves[sub.ID] {
-				return ErrRotateWhileEnded
-			}
-		default:
+		// 窗口已关的在不在服务由 rotateLocked 统一判（不在服务回 ErrRotateWhileEnded）
+		if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, s.clock()) == StateRevivable {
 			return ErrRotateWhileExpired
 		}
 		if err := s.rotateLocked(ctx, sub, actorFrom(p), "user"); err != nil {
@@ -85,7 +75,7 @@ func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error)
 }
 
 // AdminRotate 是后台替用户换链接；reason 选填，去首尾空白后最多 200 字，不含 NUL。返回里没有令牌与链接。
-// 生效中、过期还能续费的照常换；续费窗口已关的，只有此刻还靠独立节点服务（grantOnlyServing，与名单同一个判断）才换
+// 生效中、过期还能续费的照常换；续费窗口已关的，只有此刻还靠独立节点服务（rotateLocked 统一判，与名单同一个判断）才换
 // （升级前关窗时链接已被吊销的靠这个恢复，RUNBOOK 第 21 章），不在服务的（后台终止过、授权已解绑等）回 ErrRotateWhileEnded：
 // 新签的有效凭据会让这份在节点续费改放时又算「能用」（bindingUsable 看有效凭据）。
 func (s *Service) AdminRotate(ctx context.Context, subID uuid.UUID, reason string) (AdminRotateResult, error) {
@@ -103,15 +93,6 @@ func (s *Service) AdminRotate(ctx context.Context, subID uuid.UUID, reason strin
 		sub, err := s.lockForAdmin(ctx, subID)
 		if err != nil {
 			return err
-		}
-		if now := s.clock(); StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, now) == StateEnded {
-			serves, err := s.grantOnlyServing(ctx, sub.UserID, []uuid.UUID{sub.ID}, now)
-			if err != nil {
-				return err
-			}
-			if !serves[sub.ID] {
-				return ErrRotateWhileEnded
-			}
 		}
 		emails, err := s.users.Emails(ctx, []uuid.UUID{sub.UserID})
 		if err != nil {
@@ -215,6 +196,17 @@ func (s *Service) AdminReveal(ctx context.Context, subID uuid.UUID, reason strin
 // 换 proxy_uuid、写 link_rotated 事件，并登记提交后的名单通知。
 func (s *Service) rotateLocked(ctx context.Context, sub model.Subscription, actor Actor, source string) error {
 	now := s.clock()
+	// 凡是签出凭据的入口都过这一关：续费窗口已关的，只有此刻还靠独立节点服务（grantOnlyServing，与名单同一个判断）才签。
+	// 不在服务的（后台终止过、授权已解绑等）签出新凭据会让它在节点续费改放时又算「能用」（bindingUsable）
+	if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, now) == StateEnded {
+		serves, err := s.grantOnlyServing(ctx, sub.UserID, []uuid.UUID{sub.ID}, now)
+		if err != nil {
+			return err
+		}
+		if !serves[sub.ID] {
+			return ErrRotateWhileEnded
+		}
+	}
 	// 节点身份（proxy_uuid）会一起换，宽限期内旧链接仍能把新的节点身份交给泄露方，故 grace 传 nil、立即失效。
 	revoked, err := s.repo.RevokeActiveCredentials(ctx, sub.ID, rotateReason, now, nil)
 	if err != nil {

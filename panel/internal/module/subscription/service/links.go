@@ -29,16 +29,23 @@ func (s *Service) MyLinks(ctx context.Context) ([]Link, error) {
 		return nil, err
 	}
 	now := s.clock()
-	// 窗口已关、只靠独立节点服务的也列（第 97 项）；管理员不看流量，与名单同口径
-	var admins []uuid.UUID
-	if admin, err := s.isAdmin(ctx, p.UserID); err != nil {
-		return nil, err
-	} else if admin {
-		admins = []uuid.UUID{p.UserID}
-	}
-	rows, err := s.repo.LinksByUser(ctx, p.UserID, now.Add(-linkSourceWindow), now, admins)
+	rows, err := s.repo.LinksByUser(ctx, p.UserID, now.Add(-linkSourceWindow), now)
 	if err != nil {
 		return nil, subErr(err)
+	}
+	// 窗口已关的候选（还绑着有效授权）按名单口径筛：此刻只靠独立节点服务的才列（第 97 项）。
+	// grantOnlyServing 先不带管理员名单查，普通用户不多读管理员名单；没有关窗的候选就不查
+	var closed []uuid.UUID
+	for _, row := range rows {
+		if row.RenewalClosedAt != nil {
+			closed = append(closed, row.SubscriptionID)
+		}
+	}
+	serving := map[uuid.UUID]bool{}
+	if len(closed) > 0 {
+		if serving, err = s.grantOnlyServing(ctx, p.UserID, closed, now); err != nil {
+			return nil, err
+		}
 	}
 	base, err := s.linkBase(ctx, d, p.UserID)
 	if err != nil {
@@ -46,6 +53,9 @@ func (s *Service) MyLinks(ctx context.Context) ([]Link, error) {
 	}
 	out := make([]Link, 0, len(rows))
 	for _, row := range rows {
+		if row.RenewalClosedAt != nil && !serving[row.SubscriptionID] {
+			continue
+		}
 		plain, err := s.sealer.Open(row.TokenEncrypted, CredentialAAD(row.SubscriptionID))
 		if err != nil {
 			plog.From(ctx).Warn("订阅链接解封失败，跳过", zap.String("subscription_id", row.SubscriptionID.String()))

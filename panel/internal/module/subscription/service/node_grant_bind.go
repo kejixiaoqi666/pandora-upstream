@@ -154,7 +154,7 @@ func (s *Service) MyNodeGrants(ctx context.Context, userID uuid.UUID) ([]MyNodeG
 	var notLive []uuid.UUID
 	for _, g := range rows {
 		if g.Status == NodeGrantActive && (g.ExpiresAt == nil || g.ExpiresAt.After(now)) && g.SubscriptionID != nil {
-			if sum, ok := byID[*g.SubscriptionID]; ok && sum.State != StateLive {
+			if sum, ok := byID[*g.SubscriptionID]; ok && sum.State != StateLive && !slices.Contains(notLive, sum.ID) {
 				notLive = append(notLive, sum.ID)
 			}
 		}

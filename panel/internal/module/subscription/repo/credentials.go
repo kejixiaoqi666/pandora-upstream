@@ -109,11 +109,9 @@ type LinkRow struct {
 }
 
 // LinksByUser 读用户每份不是分销的订阅上 status='active' 的凭据，按凭据创建时间倒序：续费窗口没关的，
-// 与窗口已关、此刻只靠独立节点授权服务的（grantOnlyCond，与名单、拉取同一个条件，第 97 项）。
-func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since, now time.Time, adminIDs []uuid.UUID) ([]LinkRow, error) {
+// 与窗口已关、还绑着有效独立节点授权的（候选；此刻在不在服务由 service 的 grantOnlyServing 按名单口径再筛，第 97 项）。
+func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since, now time.Time) ([]LinkRow, error) {
 	var out []LinkRow
-	grantOnly, grantOnlyArgs := grantOnlyCond(now, adminIDs)
-	args := append([]any{since, userID}, grantOnlyArgs...)
 	err := r.d.Conn(ctx).Raw(`
 		SELECT sc.id AS credential_id,
 		       sc.subscription_id,
@@ -132,8 +130,9 @@ func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since, now tim
 		 WHERE s.user_id = ?
 		   AND NOT s.reseller
 		   AND sc.status = 'active'
-		   AND (s.renewal_closed_at IS NULL OR (NOT s.activation_pending AND `+grantOnly+`))
-		 ORDER BY sc.created_at DESC, sc.id DESC`, args...).Scan(&out).Error
+		   AND (s.renewal_closed_at IS NULL OR EXISTS (SELECT 1 FROM node_grants g WHERE g.subscription_id = s.id
+		          AND g.status = 'active' AND (g.expires_at IS NULL OR g.expires_at > ?)))
+		 ORDER BY sc.created_at DESC, sc.id DESC`, since, userID, now).Scan(&out).Error
 	if err != nil {
 		return nil, mapErr(err)
 	}

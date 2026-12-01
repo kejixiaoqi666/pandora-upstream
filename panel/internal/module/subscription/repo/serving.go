@@ -99,6 +99,17 @@ func (r *Repo) GrantOnlyServing(ctx context.Context, ids []uuid.UUID, now time.T
 	return out, mapErr(err)
 }
 
+// ClosedLinkUsable 报告续费窗口已关的这份订阅，链接此刻还算不算数：有有效凭据，且没有一条凭据是因为明确终止
+// （terminatedReasons：后台终止、分销销毁）被吊销的。自然关窗时绑着授权的不吊销链接，算数；终止过的，即使后来又签出
+// 有效凭据（d721aa2f 之前后台能给终止过的订阅换链接），也不算。节点购买履约判原来那份能不能用（bindingUsable）用。
+func (r *Repo) ClosedLinkUsable(ctx context.Context, subID uuid.UUID, terminatedReasons []string) (bool, error) {
+	var out bool
+	err := r.d.Conn(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM subscription_credentials WHERE subscription_id = ? AND status = 'active')
+		AND NOT EXISTS (SELECT 1 FROM subscription_credentials WHERE subscription_id = ? AND status = 'revoked' AND revoked_reason IN ?)`,
+		subID, subID, terminatedReasons).Scan(&out).Error
+	return out, mapErr(err)
+}
+
 // HasTerminateLeftovers 报告一份订阅还有没有终止要清的东西：有效凭据，或绑在它上面、没收回的独立节点授权（不看到期）。
 // 后台终止据此区分「自然关窗、还在服务」与「已终止过」（终止会吊销全部凭据、解绑全部授权）。
 func (r *Repo) HasTerminateLeftovers(ctx context.Context, subID uuid.UUID) (bool, error) {

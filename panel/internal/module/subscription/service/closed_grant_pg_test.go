@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 	"github.com/aegispanel/aegis/internal/pkg/reqstats"
 )
 
@@ -108,7 +109,13 @@ func TestClosedGrantOnlyUserRotatesPG(t *testing.T) {
 	if !listed() {
 		t.Fatal("换链接后用户端应看得到这份的链接")
 	}
-	// 后台换链接（不看状态，RUNBOOK 升级说明让管理员这样处理）：新链接同样能拉
+	// 冻住的流量用完：不在服务，列表里也不列（候选按名单口径筛）
+	setConsumed(t, de.env, ctx, sub.ID, MetricTraffic, PeriodCycle, 10*gib)
+	if listed() {
+		t.Fatal("关窗、冻住的流量用完的那份不在服务，列表里不该有它")
+	}
+	setConsumed(t, de.env, ctx, sub.ID, MetricTraffic, PeriodCycle, gib)
+	// 后台换链接（还在服务的照常换，RUNBOOK 升级说明让管理员这样处理）：新链接同样能拉
 	if _, err := de.svc.AdminRotate(adminCtx(ctx, newUser(t, de.env, ctx)), sub.ID, "升级后补发链接"); err != nil {
 		t.Fatalf("后台换链接：%v", err)
 	}
@@ -256,4 +263,76 @@ func TestAdminRotateRejectsEndedNotServingPG(t *testing.T) {
 	if n := activeCreds(ended.ID); n != 0 {
 		t.Fatalf("被拒后不该有有效凭据，得 %d", n)
 	}
+}
+
+// 历史数据（d721aa2f 之前后台能给终止过的订阅换链接）：终止之后又有一条有效凭据。这份订阅明确终止过，
+// 节点购买履约的 bindingUsable 不能因为有效凭据就把它当「能用」、把授权放回去；后台还能再终止一次把凭据清掉。
+// 改前 bindingUsable 只看有效凭据，判成能用。
+func TestBindingUsableRejectsTerminatedWithLegacyCredentialPG(t *testing.T) {
+	de, ctx, user, sub, _ := setupPull(t)
+	admin := adminCtx(ctx, newUser(t, de.env, ctx))
+	if _, err := de.svc.AdminTerminate(admin, sub.ID, "终止"); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟旧版后台换链接：直接签一条有效凭据
+	m, err := de.svc.loadSub(ctx, sub.ID, nil, repo.NoLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := de.svc.issueCredential(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_credentials WHERE subscription_id = ? AND status = 'active'`, sub.ID); n != 1 {
+		t.Fatalf("前提：终止后又有 1 条有效凭据，得 %d", n)
+	}
+	usable, err := de.svc.bindingUsable(ctx, user, sub.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usable {
+		t.Fatal("明确终止过的订阅即使有有效凭据也不能算「能用」")
+	}
+	if _, err := de.svc.AdminTerminate(admin, sub.ID, "再终止一次清掉凭据"); err != nil {
+		t.Fatalf("还有有效凭据的终止过的订阅应能再终止：%v", err)
+	}
+	if n := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_credentials WHERE subscription_id = ? AND status = 'active'`, sub.ID); n != 0 {
+		t.Fatalf("再终止后应没有有效凭据，得 %d", n)
+	}
+}
+
+// 后台终止的两种残留各一例（HasTerminateLeftovers 两半各自守着）：
+//   - 关窗、授权还在、凭据已吊销（升级前关窗）：能终止，授权解绑，出名单；
+//   - 关窗、授权已收回、凭据有效：能终止，凭据清零。
+func TestAdminTerminateEachLeftoverPG(t *testing.T) {
+	t.Run("只剩授权", func(t *testing.T) {
+		de, ctx, user, sub, _ := setupPull(t)
+		closeWithGrant(t, de, ctx, user, sub, gib)
+		if _, err := de.svc.repo.RevokeCredentialsOnClose(ctx, []uuid.UUID{sub.ID}, time.Now(), RevokedRenewalClosed); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := de.svc.AdminTerminate(adminCtx(ctx, newUser(t, de.env, ctx)), sub.ID, "终止"); err != nil {
+			t.Fatalf("还绑着授权的应能终止：%v", err)
+		}
+		if n := countRows(t, de.env, ctx, `SELECT count(*) FROM node_grants WHERE subscription_id = ? AND status = 'active'`, sub.ID); n != 0 {
+			t.Fatalf("终止后还有 %d 条授权绑在它上面", n)
+		}
+		if inServing(t, de.env, ctx, sub.ID) {
+			t.Fatal("终止后不该在名单")
+		}
+	})
+	t.Run("只剩凭据", func(t *testing.T) {
+		de, ctx, user, sub, _ := setupPull(t)
+		closeWithGrant(t, de, ctx, user, sub, gib)
+		admin := adminCtx(ctx, newUser(t, de.env, ctx))
+		de.exec(t, ctx, `UPDATE node_grants SET status = 'revoked', revoked_at = now() WHERE subscription_id = ? AND status = 'active'`, sub.ID)
+		if n := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_credentials WHERE subscription_id = ? AND status = 'active'`, sub.ID); n != 1 {
+			t.Fatalf("前提：关窗时有授权，链接没吊销，得 %d 条", n)
+		}
+		if _, err := de.svc.AdminTerminate(admin, sub.ID, "终止"); err != nil {
+			t.Fatalf("还有有效凭据的应能终止：%v", err)
+		}
+		if n := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_credentials WHERE subscription_id = ? AND status = 'active'`, sub.ID); n != 0 {
+			t.Fatalf("终止后还有 %d 条有效凭据", n)
+		}
+	})
 }
