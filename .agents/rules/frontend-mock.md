@@ -9,7 +9,7 @@ globs:
 
 - 假后端只在 `vite serve` 时挂上，永不进产物（守卫：`tests/theme-boot.test.ts` 的 "mounts the dev mock API only while serving…"）
   - 设了 `PANDORA_API` 时 `/v1` 与开发构建的 `/__dev` 改为代理到真实网关，假后端不挂（dev-server skill 的 `customer-web`、`admin-web` 就是这样起的）
-- 浏览器控制台转发 `dev/browser-log.ts` 同样只在 `vite serve` 时挂：注入 `/@pandora-dev/console.js`，把 `console.*`、未捕获错误与未处理的 Promise 拒绝 POST 到 `/@pandora-dev/log`，追加写进 `PANDORA_DEV_LOG`（缺省仓库根 `.amp/in/dev.log`），每行 `时间 [browser] <入口> <级别> <页面> <内容>`。守卫：`tests/theme-boot.test.ts`（build 时不挂）、`tests/browser-log.test.ts`（行格式）、`panel/web/app_test.go`（嵌入的真产物里没有 `/@pandora-dev/`）
+- 浏览器控制台转发 `dev/browser-log.ts` 同样只在 `vite serve` 时挂：注入 `/@pandora-dev/console.js`，把 `console.*`、未捕获错误与未处理的 Promise 拒绝 POST 到 `/@pandora-dev/log`，追加写进 `PANDORA_DEV_LOG`（缺省仓库根 `.amp/in/dev.log`），每行 `时间 [browser] <入口> <级别> <页面> <内容>`。凭据不落盘：页面脚本序列化时按键名打码（`sensitiveKey`）、整条再按文本打码（`redactText`：登录链接 `#/mail-login/`、`#/quick-login/` 后的令牌段，凭据键的值，Bearer，JWT），服务端落盘前再打一遍（打码是幂等的）。端点只收同源（`Sec-Fetch-Site: same-origin`，或 Origin 的主机等于 Host）的 `application/json` POST（`checkLogRequest`）；每个字段去掉换行与控制字符、`level` 只收 log / info / warn / error / debug，一条上报写不出第二行、冒充不了 `[pandora-serve]`。守卫：`tests/theme-boot.test.ts`（build 时不挂）、`tests/browser-log.test.ts`（行格式、打码、伪造、同源）、`panel/web/app_test.go`（嵌入的真产物里没有 `/@pandora-dev/`）
 - 假后端的价值在于「页面在它上面走通 = 按契约走通」
   - 形状、错误码、`fields` 键名、中文文案都照 `panel/internal/module/*/handler` 的 Go 处理器与 DTO 写
   - 只有 Go 带 omitempty 的字段才可以缺席
