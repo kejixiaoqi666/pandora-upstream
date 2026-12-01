@@ -31,7 +31,7 @@ type rosterState struct {
 	// needFull 为真：节点端的名单已丢（节点被配置拿掉，或加进配置时节点端还没有它），在一份全量于节点已在
 	// 已发配置里时真正出队之前，confirmed 一直为空、ok 回执不写它，名单怎么变都只排全量（见 realignRostersLocked）
 	needFull bool
-	// sentAt 只用于诊断：最近不同版本名单出队的时间；重发不清掉等待起点。
+	// sentAt 只用于诊断：最近不同版本名单出队的时间；重发不清掉等待起点（节点端丢了名单时由 awaitFull 清掉）。
 	sentAt time.Time
 	// 因 UsersAck 失败而强制重发全量（forceFullLocked）的状态：
 	// forceWanted：有一次失败还没用全量回应；排上这个节点的任何一份全量（强制的或新版本的）都清掉它
@@ -47,7 +47,7 @@ type rosterState struct {
 // shiftSent 记下真正发出去的一版名单（全量或增量都算）：版本变了才把当前的挪成上一版，并把这次移出的 uid
 // 记进 removed（重新加回的删掉，过了 grace 的清掉）；同一版重发（如回执失败后的全量）不挪，免得把真正的上一版挤掉。
 func (st *rosterState) shiftSent(r *NodeRoster, now time.Time, grace time.Duration) {
-	if st.sent == nil || st.sent.Version != r.Version {
+	if st.sent == nil || st.sent.Version != r.Version || st.sentAt.IsZero() {
 		st.sentAt = now
 	}
 	if st.sent != nil && st.sent.Version != r.Version {
@@ -172,11 +172,12 @@ func (s *Session) realignRostersLocked(previous, want map[uuid.UUID]string) {
 	}
 }
 
-// awaitFull 记下节点端已没有名单：作废确认版本，等一份全量。
+// awaitFull 记下节点端已没有名单：作废确认版本，等一份全量；等待起点也清掉，补发的全量出队时重新记（同版本也记）。
 func (st *rosterState) awaitFull() {
 	st.needFull = true
 	st.confirmed = ""
 	st.forceWanted = false
+	st.sentAt = time.Time{}
 }
 
 // applyRosters 收一次名单计算的结果（这台服务器每个该跑的节点一份）：逐节点比对，只发变了的。

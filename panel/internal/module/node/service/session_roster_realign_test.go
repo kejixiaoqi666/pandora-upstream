@@ -356,3 +356,45 @@ func TestDropBackStateCreatedWhileAbsent(t *testing.T) {
 	}
 	c.settled(realignV2)
 }
+
+// 名单状态在节点被拿掉期间才建（只经过加回、没经过拿掉）：加回之后、全量出队之前，占位节点那份全量的迟到 ok 回执
+// 不能写回确认版本；否则名单 v1→v2→v1 时加回排的全量被当成「节点已有」撤掉，节点端又是空名单。
+func TestDropBackStateCreatedWhileAbsentLateAck(t *testing.T) {
+	for _, delta := range []bool{true, false} {
+		t.Run(fmt.Sprintf("delta=%v", delta), func(t *testing.T) {
+			b := newFakeBackend()
+			b.setConfigs(rosterServerID, []NodeConfigDoc{realignA, realignB})
+			b.setRosters(rosterServerID, []NodeRoster{realignW1})
+			h := Hello{
+				AppliedConfigs: map[uuid.UUID]string{nodeA: realignA.SHA256, nodeB: realignB.SHA256},
+				AppliedUsers:   map[uuid.UUID]string{nodeB: realignW1.Version},
+			}
+			if delta {
+				h.Features = []string{FeatureUsersDelta}
+			}
+			m, s := openRosterSession(t, b, h)
+			peer := &rosterPeer{users: map[uuid.UUID]string{nodeB: realignW1.Version}}
+			c := &realignCase{t: t, m: m, s: s, peer: peer, delta: delta}
+			peer.sync(t, s)
+
+			c.config(realignB)
+			peer.sync(t, s)
+			c.rosters(realignV1)
+			msgs, acks := peer.deliver(s)
+			wantKinds(t, "拿掉期间第一次算到 nodeA", msgs, "full:u1-v1")
+
+			c.config(realignA, realignB)
+			for _, a := range acks {
+				s.HandleUsersAck(a) // 占位节点那份全量的回执，到得晚
+			}
+			c.rosters(realignV2)
+			c.rosters(realignV1)
+			msgs, acks = peer.deliver(s)
+			wantKinds(t, "加回后 v1→v2→v1", msgs, "config", "full:u1-v1")
+			for _, a := range acks {
+				s.HandleUsersAck(a)
+			}
+			c.settled(realignV1)
+		})
+	}
+}

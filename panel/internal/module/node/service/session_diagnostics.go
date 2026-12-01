@@ -44,7 +44,11 @@ func (m *Sessions) Diagnostics() SessionDiagnostics {
 		if s.usersSeq > out.UsersSeq {
 			out.UsersSeq = s.usersSeq
 		}
-		for _, st := range s.nodes {
+		for id, st := range s.nodes {
+			// 不在配置里的节点（能力门跳过等）没有入站，等不到回执，不算在等
+			if _, ok := s.cfgWant[id]; !ok {
+				continue
+			}
 			if st.latest != nil && !st.sentAt.IsZero() && st.sent != nil && st.confirmed != st.sent.Version {
 				out.PendingUsers++
 				if d := now.Sub(st.sentAt); d > out.OldestUsersWait {

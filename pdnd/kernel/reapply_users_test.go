@@ -49,7 +49,7 @@ func TestSS2022ReapplyWithUsersKeepsAuth(t *testing.T) {
 		return conn
 	}
 	apply("首次", nil)
-	// held 只为让两次重建都发生在旧入站还有活跃连接时；它自己的去留不在这条用例的断言里（现在重建会关掉它）。
+	// held 只为让第一次重建发生在旧入站还有活跃连接时；重建会关掉它（第二次重建前它已 EOF），它的去留不在这条用例的断言里。
 	held := check("首次")
 	defer held.Close()
 	apply("加上限", map[string]any{"bandwidth_limit_mbps": float64(118)})
