@@ -29,16 +29,20 @@ func TestLongConnectionTrafficIsReportedEachPeriod(t *testing.T) {
 			}
 			defer conn.Close()
 			// 握手本身的字节先清掉，后面每个周期只看这一周期发的那段。
+			// 上下行都要等齐：上行在写给上游之后才累加，回显先到、下行先记上的时候，
+			// 只等下行就会把预热的 6 字节上行留到第 1 个周期（上行 1006）。
 			if err := echoOnce(conn, "warmup"); err != nil {
 				t.Fatal(err)
 			}
-			var warm int64
+			var warm core.UserTraffic
 			if ok, why := waitFor(trafficPeriodWait, func() (bool, string) {
 				traffic, _ := c.GetTraffic(tag)
 				for _, x := range traffic {
-					warm += x.Download
+					warm.Upload += x.Upload
+					warm.Download += x.Download
 				}
-				return warm == int64(len("warmup")), fmt.Sprintf("预热下行 %d", warm)
+				n := int64(len("warmup"))
+				return warm.Upload == n && warm.Download == n, fmt.Sprintf("预热上行 %d 下行 %d", warm.Upload, warm.Download)
 			}); !ok {
 				t.Fatal(why)
 			}
