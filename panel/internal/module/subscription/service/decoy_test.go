@@ -40,8 +40,19 @@ func TestDecoyCarriesRuleGroups(t *testing.T) {
 	for i := range on {
 		on[i].Enabled = true
 	}
-	if body := render(t, on); !strings.Contains(body, "name: Claude") {
+	body := render(t, on)
+	claude := ""
+	for line := range strings.Lines(body) {
+		if strings.Contains(line, "{name: Claude,") {
+			claude = line
+		}
+	}
+	if claude == "" {
 		t.Fatalf("开着分流组时假订阅应带 Claude 组：\n%s", body)
+	}
+	// Claude 组排除香港：与真订阅一样不收香港假节点，其余三条照收
+	if strings.Contains(claude, "香港") || !strings.Contains(claude, "日本 东京 02") || !strings.Contains(claude, "美国 洛杉矶 04") {
+		t.Errorf("Claude 组应排除香港假节点、保留其余：%s", claude)
 	}
 	if body := render(t, settingssvc.DefaultSubscriptionRuleGroups()); strings.Contains(body, "name: Claude") {
 		t.Fatal("分流组关着时假订阅不该带 Claude 组")

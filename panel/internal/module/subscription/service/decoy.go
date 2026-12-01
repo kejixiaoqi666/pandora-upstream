@@ -13,11 +13,12 @@ import (
 // 蜜罐假订阅：防御中心判定为可疑、且处置是「给假订阅」时，用它代替真实订阅。
 // 格式与真订阅同形（按客户端标识挑，分流组取拉取快照里开着的那几组，与真订阅一样），节点是几条看着正常、实际指向文档保留地址（RFC 5737 的 TEST-NET）的占位线路，
 // 连上去不通；不读库里的订阅与节点，所以不会泄露任何真实入口，也不认令牌、不计流量。
+// 落地国家照名字填，排除香港的分流组（Claude、Antigravity）与真订阅一样不收「香港」那条。
 var decoyNodes = []render.Node{
-	{Name: "香港 IEPL 01", Type: "shadowsocks", Host: "192.0.2.17", Port: 18443, Config: map[string]any{"method": "aes-256-gcm"}, TrafficRate: 1},
-	{Name: "日本 东京 02", Type: "shadowsocks", Host: "198.51.100.23", Port: 28443, Config: map[string]any{"method": "aes-256-gcm"}, TrafficRate: 1},
-	{Name: "新加坡 03", Type: "shadowsocks", Host: "203.0.113.41", Port: 38443, Config: map[string]any{"method": "aes-256-gcm"}, TrafficRate: 1},
-	{Name: "美国 洛杉矶 04", Type: "shadowsocks", Host: "192.0.2.88", Port: 48443, Config: map[string]any{"method": "aes-256-gcm"}, TrafficRate: 1.5},
+	{Name: "香港 IEPL 01", Type: "shadowsocks", Host: "192.0.2.17", CountryCode: "HK", Port: 18443, Config: map[string]any{"method": "aes-256-gcm"}, TrafficRate: 1},
+	{Name: "日本 东京 02", Type: "shadowsocks", Host: "198.51.100.23", CountryCode: "JP", Port: 28443, Config: map[string]any{"method": "aes-256-gcm"}, TrafficRate: 1},
+	{Name: "新加坡 03", Type: "shadowsocks", Host: "203.0.113.41", CountryCode: "SG", Port: 38443, Config: map[string]any{"method": "aes-256-gcm"}, TrafficRate: 1},
+	{Name: "美国 洛杉矶 04", Type: "shadowsocks", Host: "192.0.2.88", CountryCode: "US", Port: 48443, Config: map[string]any{"method": "aes-256-gcm"}, TrafficRate: 1.5},
 }
 
 // DecoyRequest 是假订阅的入参。
