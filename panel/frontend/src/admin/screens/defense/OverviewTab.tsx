@@ -39,12 +39,15 @@ import type { DefenseAttention, DefenseInbound, DefenseOverview, DefenseScenario
 import css from './defense.module.css'
 
 export function OverviewTab() {
-  const [picked, setHours] = useState(24)
-  const overview = useOverview(picked)
+  const [hours, setHours] = useState(24)
+  const overview = useOverview(hours)
   const settings = useDefenseSettings()
-  // 窗口上限跟着小时统计的保留期走（后台「数据保留」）：超过的那几档不给选；已选的被调短了（后端已按上限夹过）就显示成最长的一档
+  // 窗口上限跟着小时统计的保留期走（后台「数据保留」）：超过的那几档不给选。已选的一档被调短了，先把选中值落到
+  // 不超过上限的最长一档，查询和按钮都用它；只在显示上夹的话，查询仍带原来的档位，后端按精确的保留小时数夹
+  // （如 45 天），按钮却显示 30 天
   const cap = overview.data?.max_window_hours ?? MIN_WINDOW_CAP_HOURS
-  const hours = clampWindow(picked, cap)
+  const settled = clampWindow(hours, cap)
+  if (overview.data && settled !== hours) setHours(settled)
   return (
     <div className={css.stack}>
       <div className={css.toolbar}>

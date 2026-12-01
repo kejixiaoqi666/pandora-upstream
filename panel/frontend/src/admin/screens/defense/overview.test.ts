@@ -103,4 +103,15 @@ describe('统计窗口跟着小时统计的保留期', () => {
     expect(clampWindow(168, 720)).toBe(168)
     expect(clampWindow(2160, 2160)).toBe(2160)
   })
+
+  it('落到的一档总在能选的几档里（页面拿它同时查询和显示）', () => {
+    // 保留期从 90 天调到 45 天：原来选的 90 天落到 30 天，不是后端夹出来的 45 天（没有这一档）
+    expect(clampWindow(2160, 1080)).toBe(720)
+    for (const cap of [720, 744, 1080, 2159, 2160, 8760]) {
+      const values = windowOptions(cap).map((o) => Number(o.value))
+      for (const picked of [24, 72, 168, 720, 2160]) {
+        expect(values).toContain(clampWindow(picked, cap))
+      }
+    }
+  })
 })
