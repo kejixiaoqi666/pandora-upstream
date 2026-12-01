@@ -166,10 +166,7 @@ func groupTextRules(f Format, g RuleGroup, target string) string {
 		}
 		add(line + tail)
 	}
-	switch g.Preset {
-	case PresetClaude:
-		claudeTrailingRules(f, target, add)
-	case PresetAntigravity:
+	if g.Preset == PresetAntigravity {
 		antigravityTrailingRules(f, target, add)
 	}
 	return strings.Join(rules, "\n")

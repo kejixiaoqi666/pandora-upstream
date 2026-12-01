@@ -73,15 +73,21 @@ func TestClashMetaDNSFollowLegacyTemplate(t *testing.T) {
 		"enhanced-mode: redir-host",
 		`proxy-server-nameserver: ["https://223.5.5.5/dns-query#DIRECT", "https://doh.pub/dns-query#DIRECT"]`,
 		"default-nameserver:",
+		// 显式写 nameserver：不写时部分安卓客户端自己塞明文的境外 DNS，国内 App 解析出错或超时
+		`
+  nameserver: ["https://223.5.5.5/dns-query#DIRECT", "https://doh.pub/dns-query#DIRECT"]
+`,
+		// 美团系 App 被嗅探改写目标后连不上
+		`skip-domain: ['Mijia Cloud', dlg.io.mi.com, '+.meituan.com', '+.meituan.net', '+.dianping.com', '+.sankuai.com']`,
+		"DOMAIN-SUFFIX,dpfile.com,DIRECT\n",
+		"DOMAIN-SUFFIX,maoyan.com,DIRECT\n",
+		"DOMAIN-SUFFIX,sankuai.com,DIRECT\n",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("DNS 缺 %q", want)
+			t.Fatalf("模板 A 缺 %q", want)
 		}
 	}
-	// 不再有 nameserver 列表和 nameserver-policy（普通域名走系统 DNS，不干预）
-	if strings.Contains(body, "\n  nameserver:") {
-		t.Fatal("不该再有 nameserver 列表")
-	}
+	// 模板 A 不写 nameserver-policy（只有模板 B fake-ip 用）
 	if strings.Contains(body, "nameserver-policy:") && !strings.Contains(body, "proxy-server-nameserver-policy:") {
 		t.Fatal("不该再有 nameserver-policy")
 	}

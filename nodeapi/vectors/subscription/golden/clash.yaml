@@ -17,7 +17,7 @@ sniffer:
     TLS: {ports: [443, 8443], override-destination: true}
     HTTP: {ports: [80, 8080-8880], override-destination: true}
     QUIC: {ports: [443]}
-  skip-domain: ['Mijia Cloud', dlg.io.mi.com]
+  skip-domain: ['Mijia Cloud', dlg.io.mi.com, '+.meituan.com', '+.meituan.net', '+.dianping.com', '+.sankuai.com']
 
 dns:
   enable: true
@@ -27,6 +27,7 @@ dns:
   use-system-hosts: false
   cache-algorithm: arc
   default-nameserver: [223.5.5.5, 119.29.29.29, 180.76.76.76, 182.254.118.118, 180.184.2.2]
+  nameserver: ["https://223.5.5.5/dns-query#DIRECT", "https://doh.pub/dns-query#DIRECT"]
   proxy-server-nameserver: ["https://223.5.5.5/dns-query#DIRECT", "https://doh.pub/dns-query#DIRECT"]
 
 proxies:
@@ -147,7 +148,6 @@ rules:
   - DOMAIN-SUFFIX,withpersona.com,Claude
   - DOMAIN-SUFFIX,frompersona.com,Claude
   - DOMAIN,maps.googleapis.com,Claude
-  - GEOSITE,anthropic,Claude
   - DOMAIN-KEYWORD,antigravity,Antigravity
   - DOMAIN,cloudcode-pa.googleapis.com,Antigravity
   - DOMAIN,daily-cloudcode-pa.googleapis.com,Antigravity
@@ -155,7 +155,7 @@ rules:
   - DOMAIN,cloudaicompanion.googleapis.com,Antigravity
   - DOMAIN,daily-cloudcode-pa.sandbox.googleapis.com,Antigravity
   - DOMAIN,autopush-cloudcode-pa.sandbox.googleapis.com,Antigravity
-  - DOMAIN-WILDCARD,*cloudcode*.googleapis.com,Antigravity
+  - DOMAIN-KEYWORD,cloudcode,Antigravity
   - DOMAIN,browser-intake-datadoghq.com,节点选择
   - DOMAIN,chat.openai.com.cdn.cloudflare.net,节点选择
   - DOMAIN,openai-api.arkoselabs.com,节点选择
@@ -775,6 +775,7 @@ rules:
   - DOMAIN-SUFFIX,douyin.com,DIRECT
   - DOMAIN-SUFFIX,douyincdn.com,DIRECT
   - DOMAIN-SUFFIX,douyinpic.com,DIRECT
+  - DOMAIN-SUFFIX,dpfile.com,DIRECT
   - DOMAIN-SUFFIX,ele.me,DIRECT
   - DOMAIN-SUFFIX,gtimg.com,DIRECT
   - DOMAIN-SUFFIX,huawei.com,DIRECT
@@ -784,6 +785,7 @@ rules:
   - DOMAIN-SUFFIX,jd.com,DIRECT
   - DOMAIN-SUFFIX,jianshu.com,DIRECT
   - DOMAIN-SUFFIX,kuaishou.com,DIRECT
+  - DOMAIN-SUFFIX,maoyan.com,DIRECT
   - DOMAIN-SUFFIX,meituan.com,DIRECT
   - DOMAIN-SUFFIX,meituan.net,DIRECT
   - DOMAIN-SUFFIX,mi.com,DIRECT
@@ -795,6 +797,7 @@ rules:
   - DOMAIN-SUFFIX,qiniu.com,DIRECT
   - DOMAIN-SUFFIX,qq.com,DIRECT
   - DOMAIN-SUFFIX,qpic.cn,DIRECT
+  - DOMAIN-SUFFIX,sankuai.com,DIRECT
   - DOMAIN-SUFFIX,smzdm.com,DIRECT
   - DOMAIN-SUFFIX,snssdk.com,DIRECT
   - DOMAIN-SUFFIX,sogou.com,DIRECT

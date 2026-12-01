@@ -132,7 +132,7 @@ func TestRuleGroupsCustomRulesAndCountries(t *testing.T) {
 			if asn != (f == FormatClash || f == FormatSurge) {
 				t.Fatalf("IP-ASN 只给 Clash Meta 与 Surge：有=%v", asn)
 			}
-			if strings.Contains(s, "PROCESS-NAME") || strings.Contains(s, "GEOSITE") || strings.Contains(s, "DOMAIN-WILDCARD") {
+			if strings.Contains(s, "PROCESS-NAME") || strings.Contains(s, "GEOSITE") || strings.Contains(s, "DOMAIN-WILDCARD") || strings.Contains(s, "cloudcode") {
 				t.Fatal("自建组不带预置组的特殊规则")
 			}
 		})
@@ -194,7 +194,7 @@ func TestRuleGroupsOneOff(t *testing.T) {
 	if strings.Contains(s, "Claude") || strings.Contains(s, "claude") || strings.Contains(s, "GEOSITE,anthropic") {
 		t.Fatal("关掉的 Claude 组不该出现")
 	}
-	if !strings.Contains(s, "{name: Antigravity, type: select") || !strings.Contains(s, "DOMAIN-WILDCARD,*cloudcode*.googleapis.com,Antigravity\n") {
+	if !strings.Contains(s, "{name: Antigravity, type: select") || !strings.Contains(s, "DOMAIN-KEYWORD,cloudcode,Antigravity\n") {
 		t.Fatal("开着的 Antigravity 组应照旧")
 	}
 }

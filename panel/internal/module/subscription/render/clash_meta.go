@@ -7,7 +7,7 @@ package render
 //   - dns 里设了 proxy-server-nameserver 时，节点域名只按它与 proxy-server-nameserver-policy 解析，nameserver-policy 对节点域名不生效；
 //   - default-nameserver 只能写 IP，用来解析 DoH 服务器自己的域名；
 //   - unified-delay 去掉握手差异，延迟数字在不同协议之间可比；
-//   - 为避免移动端启动时下载失败，不用外部规则集；geosite 只用用户授权的 anthropic 分类。
+//   - 不用外部规则集，也不写 GEOSITE：移动端（如关了远程 Geo 下载的 iOS Nextin）没有离线分类包时内核起不来。
 
 import (
 	"slices"
@@ -28,6 +28,7 @@ const clashMetaDNSCore = `  enhanced-mode: redir-host
   use-system-hosts: false
   cache-algorithm: arc
   default-nameserver: ` + clashMetaDefaultNameserver + `
+  nameserver: ` + clashMetaDoH + `
   proxy-server-nameserver: ` + clashMetaDoH
 
 // 国内 DoH：用 IP 写地址，免去先解析 DoH 域名；节点域名也用它们解析（不用 system，避免被本地网络污染）。
@@ -53,7 +54,7 @@ sniffer:
     TLS: {ports: [443, 8443], override-destination: true}
     HTTP: {ports: [80, 8080-8880], override-destination: true}
     QUIC: {ports: [443]}
-  skip-domain: ['Mijia Cloud', dlg.io.mi.com]
+  skip-domain: ['Mijia Cloud', dlg.io.mi.com, '+.meituan.com', '+.meituan.net', '+.dianping.com', '+.sankuai.com']
 
 dns:
   enable: true
@@ -158,6 +159,7 @@ const clashMetaRulesTail = `  - DOMAIN-SUFFIX,apple.com,DIRECT
   - DOMAIN-SUFFIX,douyin.com,DIRECT
   - DOMAIN-SUFFIX,douyincdn.com,DIRECT
   - DOMAIN-SUFFIX,douyinpic.com,DIRECT
+  - DOMAIN-SUFFIX,dpfile.com,DIRECT
   - DOMAIN-SUFFIX,ele.me,DIRECT
   - DOMAIN-SUFFIX,gtimg.com,DIRECT
   - DOMAIN-SUFFIX,huawei.com,DIRECT
@@ -167,6 +169,7 @@ const clashMetaRulesTail = `  - DOMAIN-SUFFIX,apple.com,DIRECT
   - DOMAIN-SUFFIX,jd.com,DIRECT
   - DOMAIN-SUFFIX,jianshu.com,DIRECT
   - DOMAIN-SUFFIX,kuaishou.com,DIRECT
+  - DOMAIN-SUFFIX,maoyan.com,DIRECT
   - DOMAIN-SUFFIX,meituan.com,DIRECT
   - DOMAIN-SUFFIX,meituan.net,DIRECT
   - DOMAIN-SUFFIX,mi.com,DIRECT
@@ -178,6 +181,7 @@ const clashMetaRulesTail = `  - DOMAIN-SUFFIX,apple.com,DIRECT
   - DOMAIN-SUFFIX,qiniu.com,DIRECT
   - DOMAIN-SUFFIX,qq.com,DIRECT
   - DOMAIN-SUFFIX,qpic.cn,DIRECT
+  - DOMAIN-SUFFIX,sankuai.com,DIRECT
   - DOMAIN-SUFFIX,smzdm.com,DIRECT
   - DOMAIN-SUFFIX,snssdk.com,DIRECT
   - DOMAIN-SUFFIX,sogou.com,DIRECT

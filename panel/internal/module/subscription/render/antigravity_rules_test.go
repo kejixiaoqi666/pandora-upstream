@@ -28,9 +28,18 @@ func TestAntigravityTextProfiles(t *testing.T) {
 					t.Fatalf("规则缺失或重复: %s", rule)
 				}
 			}
+			// DOMAIN-WILDCARD 只给 Surge；Clash Meta 换成关键字兜底（Clash Verge Rev 等内核不认 DOMAIN-WILDCARD，整份配置报错）
 			wildcard := "DOMAIN-WILDCARD,*cloudcode*.googleapis.com," + antigravityGroup
-			if strings.Contains(s, wildcard) != (f == FormatClash || f == FormatSurge) {
+			if strings.Contains(s, wildcard) != (f == FormatSurge) {
 				t.Fatalf("%s 的 wildcard 支持范围不符", f)
+			}
+			keyword := "DOMAIN-KEYWORD,cloudcode," + antigravityGroup + "\n"
+			wantKeyword := 0
+			if f == FormatClash {
+				wantKeyword = 1
+			}
+			if strings.Count(s, keyword) != wantKeyword {
+				t.Fatalf("%s 的 cloudcode 关键字兜底范围不符", f)
 			}
 
 			body, _, count = RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{{Name: "bad", Type: "unsupported"}}, ProxyUUID: fixtureUUID})

@@ -26,13 +26,6 @@ func claudeLeadingRules(f Format, add func(string)) {
 	}
 }
 
-// claudeTrailingRules 是排在组规则后面的：Clash Meta 用 anthropic 的 geosite 兜底（只用这一个用户授权的分类）。
-func claudeTrailingRules(f Format, target string, add func(string)) {
-	if f == FormatClash {
-		add("GEOSITE,anthropic," + target)
-	}
-}
-
 // singboxClaudeLeadingRules 是 sing-box 里的同一组前置规则。
 func singboxClaudeLeadingRules(proxy string) []map[string]any {
 	// process_path_regex 匹配完整路径，只在最后一个分隔符之后匹配进程名。

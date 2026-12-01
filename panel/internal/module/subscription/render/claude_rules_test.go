@@ -82,7 +82,9 @@ func TestClaudeTextProfiles(t *testing.T) {
 	}
 }
 
-func TestClaudeAnthropicGeosite(t *testing.T) {
+// 任何格式都不写 GEOSITE：没有离线 GeoSite 包的客户端（如 iOS 的 Nextin）遇到它内核起不来。
+// Clash Meta 里显式 Claude 规则之后紧接 Antigravity。
+func TestClaudeNoGeosite(t *testing.T) {
 	for _, tc := range []struct{ country, target string }{{"JP", "Claude"}, {"HK", "REJECT"}} {
 		t.Run(tc.target, func(t *testing.T) {
 			n := sampleNodes()[0]
@@ -90,15 +92,15 @@ func TestClaudeAnthropicGeosite(t *testing.T) {
 			for _, f := range []Format{FormatClash, FormatClashPremium, FormatStash, FormatSurge, FormatSurfboard, FormatLoon, FormatQuantumultX, FormatSingbox, FormatURI, FormatShadowrocket, FormatSIP008} {
 				body, _, _ := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{n}, ProxyUUID: fixtureUUID})
 				s := string(body)
+				if strings.Contains(strings.ToUpper(s), "GEOSITE,") {
+					t.Errorf("%s 不应输出 GEOSITE 规则", f)
+				}
 				if f != FormatClash {
-					if strings.Contains(s, "GEOSITE,anthropic,") {
-						t.Errorf("%s 不应输出 anthropic geosite", f)
-					}
 					continue
 				}
-				before, after, ok := strings.Cut(s, "\n  - GEOSITE,anthropic,"+tc.target+"\n")
-				if !ok || strings.Count(s, "  - GEOSITE,") != 1 || !strings.HasSuffix(before+"\n  - GEOSITE,anthropic,"+tc.target, groupTextRules(f, PresetRuleGroups()[0], tc.target)) {
-					t.Fatal("唯一的 anthropic geosite 应紧跟显式 Claude 规则，并使用同一目标")
+				before, after, ok := strings.Cut(s, groupTextRules(f, PresetRuleGroups()[0], tc.target)+"\n")
+				if !ok {
+					t.Fatal("显式 Claude 规则缺失")
 				}
 				if !strings.Contains(before, "DOMAIN-SUFFIX,events.statsigapi.net,节点选择\n") || !strings.HasPrefix(after, "  - DOMAIN-KEYWORD,antigravity,") || !strings.Contains(after, "  - DOMAIN,browser-intake-datadoghq.com,节点选择\n") || !strings.Contains(after, "  - GEOIP,CN,DIRECT\n") {
 					t.Fatal("Statsig 例外应在前，Antigravity、通用 AI 和国内直连规则应依次在后")
