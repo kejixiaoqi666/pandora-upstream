@@ -121,9 +121,17 @@ func TestSaltBloomIdleReleasesBlocks(t *testing.T) {
 	}
 }
 
-// 常驻内存随流量走：每秒 10 / 100 个新连接持续 1 小时，以及洪泛（同一时刻 300 万
-// 条），与改前的精确表（1 分钟 × 3 代、每代至多 65536 条）比堆增量。低负载两档
-// 不得高于改前，洪泛封顶 8MB。
+// replayEntryFloorBytes 是改前精确表（map[string]struct{}，键是 32 字节 salt）每条常驻内存的下界：键的字节 32
+// （string(key) 另分配一份）加上 map 槽位里的字符串头 16。没算控制字、装载因子留的空槽与分配的尺寸取整，实际只会更多，
+// 所以拿它比只会让改后更难过关。
+const replayEntryFloorBytes = 32 + 16
+
+// 常驻内存随流量走：每秒 1 / 10 / 100 / 1000 个新连接持续一段时间，与改前的精确表（1 分钟 × 3 代、每代至多
+// 65536 条）比；每秒 1 那档每代不到 ssSaltBloomMinCapacity 条，钉住最小块不比改前大（块按上一代条数的 1.25 倍定，
+// 每秒 10 以上最小块不起作用）。低负载各档：改后的位图（residentBytes，确定的数）不得高于改前常驻量的下界。下界按跑完时改前表里
+// 留存的条数算，每条至少 replayEntryFloorBytes。不拿两边的堆差值比：两次 runtime.GC 之间同一进程里别的用例留下的
+// 后台分配也在释放，差值会偏小甚至为负（CI 的 race 分片换了邻居后，改前「每秒 10」量出 7944 字节，表里实有 1800
+// 条，见 run 46698710325 第 1、2 次）。堆差值只记日志。洪泛封顶 8MB。
 func TestSaltBloomMemoryTracksLoad(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short")
@@ -150,17 +158,23 @@ func TestSaltBloomMemoryTracksLoad(t *testing.T) {
 		}
 		return int64(measure()) - int64(before)
 	}
-	for _, l := range []load{{"每秒 10", 10, time.Hour}, {"每秒 100", 100, time.Hour}, {"每秒 1000", 1000, 20 * time.Minute}} {
+	for _, l := range []load{{"每秒 1", 1, time.Hour}, {"每秒 10", 10, time.Hour}, {"每秒 100", 100, time.Hour}, {"每秒 1000", 1000, 20 * time.Minute}} {
 		bloom := newSaltBloom(ssSaltGenPeriod, ssSaltBloomMinCapacity, ssSaltBloomMaxCapacity, ssSaltBloomFPRate)
-		newBytes := run(l, bloom.check)
+		newHeap := run(l, bloom.check)
 		legacy := newReplayFilter(time.Minute, 3, replayFilterMaxPerGen)
-		oldBytes := run(l, legacy.check)
+		oldHeap := run(l, legacy.check)
+		entries := 0
+		for _, gen := range legacy.gens {
+			entries += len(gen)
+		}
+		oldFloor := entries * replayEntryFloorBytes
+		resident := bloom.residentBytes()
 		runtime.KeepAlive(bloom)
 		runtime.KeepAlive(legacy)
-		t.Logf("%s：改前 %.3f MB（保留 2–3 分钟），改后 %.3f MB（位图 %.3f MB，保留 15–30 分钟）",
-			l.name, float64(oldBytes)/(1<<20), float64(newBytes)/(1<<20), float64(bloom.residentBytes())/(1<<20))
-		if newBytes > oldBytes || int64(bloom.residentBytes()) > oldBytes {
-			t.Errorf("%s：改后 %d 字节高于改前 %d", l.name, newBytes, oldBytes)
+		t.Logf("%s：改前留存 %d 条、下界 %.3f MB（堆差值 %.3f MB，保留 2–3 分钟），改后位图 %.3f MB（堆差值 %.3f MB，保留 15–30 分钟）",
+			l.name, entries, float64(oldFloor)/(1<<20), float64(oldHeap)/(1<<20), float64(resident)/(1<<20), float64(newHeap)/(1<<20))
+		if resident > oldFloor {
+			t.Errorf("%s：改后位图 %d 字节高于改前下界 %d（%d 条 × %d）", l.name, resident, oldFloor, entries, replayEntryFloorBytes)
 		}
 	}
 	before := measure()
