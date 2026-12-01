@@ -87,7 +87,7 @@ func (s *Service) Preview(ctx context.Context, rawCode string) (CardPreview, err
 
 // previewPlan 给套餐卡补上套餐名、类型与周期。套餐或价格后来被删掉时不报错：卡面照样能看，兑换那一步给出明确原因。
 func (s *Service) previewPlan(ctx context.Context, t Template, out *CardPreview) (catalogsvc.Plan, error) {
-	plan, err := s.cardPlan(ctx, t)
+	plan, err := s.cardPlan(ctx, t, false)
 	if errors.Is(err, errPlanUnavailable) {
 		return catalogsvc.Plan{}, nil
 	}

@@ -92,7 +92,7 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (RedeemResult, err
 		planKind := ""
 		if t.Type == TypePlan {
 			var err error
-			plan, err = s.cardPlan(ctx, t)
+			plan, err = s.cardPlan(ctx, t, true)
 			if err != nil {
 				return err
 			}

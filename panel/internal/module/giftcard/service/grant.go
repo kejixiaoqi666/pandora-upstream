@@ -147,11 +147,22 @@ func (s *Service) grant(ctx context.Context, in grantInput) (granted, error) {
 
 // cardPlan 查套餐卡绑定的套餐。套餐已删除（软删）的一律当下架：不能新开，也不能续期、叠加
 // （删了的套餐老用户跑到到期、不能续费，用户 11-30 定；PR #79 审查阻塞 3），码不被用掉。
-func (s *Service) cardPlan(ctx context.Context, t Template) (catalogsvc.Plan, error) {
+// lock 为真（兑换事务里）先经 catalog 的 PlanDeleted 给套餐行加共享锁并持到发放提交，与删套餐（FOR UPDATE）串行：
+// 删除先提交的这里读到已删除，兑换先拿到锁的删除等它提交（PR #79 补审应改 1）。锁序与订单结算一致：套餐在订阅之前。
+func (s *Service) cardPlan(ctx context.Context, t Template, lock bool) (catalogsvc.Plan, error) {
 	if t.Rewards.PlanID == nil {
 		return catalogsvc.Plan{}, errPlanUnavailable
 	}
 	planID := *t.Rewards.PlanID
+	if lock {
+		deleted, err := s.catalog.PlanDeleted(ctx, planID)
+		if err != nil {
+			return catalogsvc.Plan{}, err
+		}
+		if deleted {
+			return catalogsvc.Plan{}, errPlanUnavailable
+		}
+	}
 	plans, err := s.catalog.PlansByIDs(ctx, []uuid.UUID{planID})
 	if err != nil {
 		return catalogsvc.Plan{}, err

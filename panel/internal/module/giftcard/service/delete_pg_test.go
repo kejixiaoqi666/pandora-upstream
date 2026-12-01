@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
@@ -208,5 +211,95 @@ func TestRedeemAndGenerateWaitForTemplateDeletePG(t *testing.T) {
 	}
 	if n := e.count(t, ctx, `SELECT count(*) FROM gift_card_codes WHERE template_id = ?`, tpl.ID); n != 2 {
 		t.Fatalf("卡密 %d 张，删除后不该再生出码", n)
+	}
+}
+
+// planGate 包住真 catalog，让兑换停在读套餐的前后：beforeLock 为真停在给套餐行加共享锁之前，否则停在读完套餐之后。
+type planGate struct {
+	Catalog
+	beforeLock       bool
+	paused, released chan struct{}
+}
+
+func (g *planGate) PlanDeleted(ctx context.Context, id uuid.UUID) (bool, error) {
+	if g.beforeLock {
+		close(g.paused)
+		<-g.released
+	}
+	return g.Catalog.PlanDeleted(ctx, id)
+}
+
+func (g *planGate) PlansByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Plan, error) {
+	p, err := g.Catalog.PlansByIDs(ctx, ids)
+	if !g.beforeLock {
+		close(g.paused)
+		<-g.released
+	}
+	return p, err
+}
+
+// 兑换套餐卡与删套餐并发（PR #79 补审应改 1）：兑换给套餐行加共享锁并持到发放提交，与删套餐串行。
+//   - 兑换已读到套餐：删套餐等兑换提交后才软删，兑换照常开出（先到先得，开出时套餐还没删）；
+//   - 删套餐先提交：兑换读到已删除，拒绝，码仍是 unused。
+//
+// 修之前兑换读套餐不加锁，前一种删套餐立即提交，兑换随后照样把码用掉、开出一份已删除的套餐。
+func TestRedeemPlanCardVsPlanDeletePG(t *testing.T) {
+	for _, beforeLock := range []bool{false, true} {
+		e, ctx := newCommitEnv(t)
+		user := e.mkUser(t, ctx)
+		planID, _, priceID := e.mkPlan(t, ctx, 3000)
+		tpl := e.mkTemplate(t, ctx, TemplateInput{Type: TypePlan, Rewards: Rewards{PlanID: &planID, PriceID: &priceID}})
+		code := e.mkCodes(t, ctx, tpl.ID, 1, nil)[0]
+		cat := e.svc.catalog.(*catalogsvc.Service)
+		gate := &planGate{Catalog: cat, beforeLock: beforeLock, paused: make(chan struct{}), released: make(chan struct{})}
+		e.svc.catalog = gate
+
+		redeemed := make(chan error, 1)
+		go func() {
+			_, err := e.redeem(ctx, user, code, nil)
+			redeemed <- err
+		}()
+		<-gate.paused
+		deleted := make(chan error, 1)
+		var mode string
+		go func() {
+			var err error
+			mode, err = cat.DeletePlan(e.asAdmin(ctx), planID)
+			deleted <- err
+		}()
+		if beforeLock {
+			// 兑换还没碰套餐行：删除直接提交，之后兑换读到已删除
+			if err := <-deleted; err != nil {
+				t.Fatal(err)
+			}
+			close(gate.released)
+			if err := <-redeemed; errs.As(err) == nil || errs.As(err).Code != errs.ValidationFailed {
+				t.Fatalf("删套餐提交后兑换应被拒，得 %v", err)
+			}
+			if st := e.codeStatus(t, ctx, code); st != "unused" {
+				t.Fatalf("被拒的码应仍是 unused，得 %s", st)
+			}
+			continue
+		}
+		// 兑换持着套餐行的共享锁：删除卡在锁上，兑换提交后才轮到它
+		select {
+		case err := <-deleted:
+			close(gate.released)
+			t.Fatalf("兑换持锁期间删套餐不该提交（%s，%v；兑换 %v）", mode, err, <-redeemed)
+		case <-time.After(300 * time.Millisecond):
+		}
+		close(gate.released)
+		if err := <-redeemed; err != nil {
+			t.Fatalf("先拿到锁的兑换应照常开出，得 %v", err)
+		}
+		if err := <-deleted; err != nil || mode != catalogsvc.DeleteSoft {
+			t.Fatalf("兑换提交后删套餐应软删（已有订阅引用），得 %s %v", mode, err)
+		}
+		if st := e.codeStatus(t, ctx, code); st != "used" {
+			t.Fatalf("码应已用，得 %s", st)
+		}
+		if n := e.count(t, ctx, `SELECT count(*) FROM subscriptions WHERE user_id = ? AND plan_id = ?`, user, planID); n != 1 {
+			t.Fatalf("应开出 1 份，得 %d", n)
+		}
 	}
 }

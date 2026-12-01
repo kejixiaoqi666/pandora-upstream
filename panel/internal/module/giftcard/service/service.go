@@ -50,6 +50,8 @@ type idempotency interface {
 // Catalog 是 giftcard 要的目录读取面；*catalogsvc.Service 直接满足。
 type Catalog interface {
 	PlansByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Plan, error)
+	// PlanDeleted 报告套餐是否已删除（不存在也算），读时给套餐行加共享锁并持有到事务提交：兑换与删套餐串行
+	PlanDeleted(ctx context.Context, planID uuid.UUID) (bool, error)
 	PricesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Price, error)
 }
 
