@@ -2,8 +2,9 @@ name: Go build and module cache
 description: >-
   缓存 GOCACHE 与 GOMODCACHE。替代 setup-go 自带的缓存（它只认完整键，go.sum 或 Go 版本一变就整份冷编）：
   键是 名字 + Go 版本 + 依赖文件的哈希，没有完全命中时按名字前缀退回最近一份（Go 的构建缓存按内容寻址，
-  旧缓存里没变的依赖照样能用）。只有 main 写缓存，dev、功能分支与 PR 只读：别的引用写的缓存只有它自己读得到，
-  main 的缓存所有分支都读得到；各分支各写一份会把仓库 10 GB 的配额挤满、把 main 的缓存挤掉。
+  旧缓存里没变的依赖照样能用）。只有 dev 与 main 写缓存，功能分支与 PR 只读：PR 读得到自己、目标分支（dev）与
+  默认分支（main）的缓存，各分支各写一份会把仓库 10 GB 的配额挤满。dev 也写，是因为 main 只在发版时才往前走，
+  只靠 main 那份时 dev 的 go.sum 一变，PR 里的 Go 构建就几乎全部现编（12-01 量的：Build pandora 约 100 秒，热缓存 2～4 秒）。
   调用前先 setup-go 并设 cache: false。
 
 inputs:
@@ -34,7 +35,7 @@ runs:
           echo "gocache=$(go env GOCACHE)"
           echo "gomodcache=$(go env GOMODCACHE)"
         } >> "$GITHUB_OUTPUT"
-    - if: github.ref != 'refs/heads/main'
+    - if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev'
       uses: actions/cache/restore@v6
       with:
         key: ${{ steps.key.outputs.key }}
@@ -42,7 +43,7 @@ runs:
         path: |
           ${{ steps.key.outputs.gocache }}
           ${{ steps.key.outputs.gomodcache }}
-    - if: github.ref == 'refs/heads/main'
+    - if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
       uses: actions/cache@v6
       with:
         key: ${{ steps.key.outputs.key }}
