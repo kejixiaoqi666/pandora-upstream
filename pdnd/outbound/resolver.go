@@ -69,9 +69,9 @@ func NewCachedResolver(upstream Resolver) *CachedResolver {
 
 var systemResolver = NewCachedResolver(nil)
 
-// SystemResolver 是全进程共用的带缓存系统解析器：直连出站与 UDP 中继的域名目标都走它，
-// 缓存才共享。
-func SystemResolver() Resolver { return systemResolver }
+// SystemResolver 是全进程共用的带缓存系统解析器：直连出站、UDP 中继的域名目标与分流的 IP 类规则
+// （kernel 的按需解析）都走它，缓存才共享。
+func SystemResolver() *CachedResolver { return systemResolver }
 
 // LookupNetIP 实现 Resolver。ctx 只管调用方自己等多久；上游解析用独立的超时，
 // 一个客户端中途离开不会让同名等待的其他连接跟着失败。
@@ -89,7 +89,9 @@ func (r *CachedResolver) LookupNetIP(ctx context.Context, network, host string) 
 		call = &dnsCall{done: make(chan struct{})}
 		r.inflight[key] = call
 		r.mu.Unlock()
-		r.lookup(ctx, key, network, host, call)
+		// 另起 goroutine 解析：发起者与后来合并进来的等待者一样，只按自己的 ctx 等（同步调的话发起者要等满
+		// r.timeout，它的 ctx 管不住）；解析照常做完、进缓存。
+		go r.lookup(ctx, key, network, host, call)
 	} else {
 		r.mu.Unlock()
 	}
@@ -100,6 +102,28 @@ func (r *CachedResolver) LookupNetIP(ctx context.Context, network, host string) 
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// Peek 只查缓存、不等：有未过期的结果（含负向缓存：解析失败返回空）就返回它与 true；没有返回 false，并在
+// 后台发起一次解析（同一个键已在解析中就不再发起，与 LookupNetIP 合并），之后的 Peek 就能命中。给不能等
+// DNS 的调用方用（Shadowsocks 的 UDP 读循环是所有用户共用的）。后台解析受 r.timeout 约束。
+func (r *CachedResolver) Peek(network, host string) ([]netip.Addr, bool) {
+	key := network + "|" + host
+	now := r.now()
+	r.mu.Lock()
+	if e := r.entries[key]; e != nil && now.Before(e.expires) {
+		r.mu.Unlock()
+		return cloneAddrs(e.addrs), true
+	}
+	if r.inflight[key] != nil {
+		r.mu.Unlock()
+		return nil, false
+	}
+	call := &dnsCall{done: make(chan struct{})}
+	r.inflight[key] = call
+	r.mu.Unlock()
+	go r.lookup(context.Background(), key, network, host, call)
+	return nil, false
 }
 
 // lookup 做一次上游解析并记进缓存，结束时唤醒等待者。

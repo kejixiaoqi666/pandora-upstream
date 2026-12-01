@@ -34,23 +34,36 @@ func (h *ssUDPHub) udpRouteMeta(dest vlessDestination, client netip.AddrPort) ro
 
 // routeAllows 报告发往 dest 的包能否走本会话的上游。会话建立时数据面不支持查询
 // （routeOK 为 false）就不查。
-func (s *ssUDPSession) routeAllows(dest vlessDestination) bool {
+//
+// 读循环所有用户共用，不能等 DNS：域名目标比到 IP 类规则时只查缓存（ruleResolver.Peek）。缓存里没有就报
+// pending，这个包丢掉（同「解析期间到的包丢掉」）；Peek 已在后台发起解析（与这个包最后走哪个出站无关），
+// 缓存热了之后到的包照常复查。在 IP 类规则之前就命中的包不解析、不受影响。
+func (s *ssUDPSession) routeAllows(dest vlessDestination) (allow, pending bool) {
 	if !s.routeOK {
-		return true
+		return true, false
 	}
 	target := ssUDPTarget(dest)
 	s.mu.Lock()
 	same := target == s.routedDest
 	s.mu.Unlock()
 	if same {
-		return true
+		return true, false
 	}
-	tag, ok := selectUDPRoute(s.hub.udpPlane, s.hub.udpRouteMeta(dest, s.clientAddr()))
+	meta := s.hub.udpRouteMeta(dest, s.clientAddr())
+	meta.ResolveIP = func(host string) []netip.Addr {
+		addrs, ok := ruleResolver.Peek("ip", host)
+		pending = !ok
+		return addrs
+	}
+	tag, ok := selectUDPRoute(s.hub.udpPlane, meta)
+	if pending {
+		return false, true
+	}
 	if !ok || tag != s.routeTag {
-		return false
+		return false, false
 	}
 	s.mu.Lock()
 	s.routedDest = target
 	s.mu.Unlock()
-	return true
+	return true, false
 }

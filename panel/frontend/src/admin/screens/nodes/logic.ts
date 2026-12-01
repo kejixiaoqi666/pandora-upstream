@@ -769,8 +769,8 @@ const ALIASES: Readonly<Record<string, MatchKind>> = {
 
 /** 匹配值输入框的提示：国家/地区与域名分类给例子 */
 export const MATCH_PLACEHOLDERS: Readonly<Partial<Record<MatchKind, string>>> = {
-  // 只按目标 IP 判断：目标写成域名的连接节点不先解析，不命中（pdnd-kernel 规则文件「UDP over TCP」一节）
-  geoip: '只看目标 IP：如 CN, US；内网填 private',
+  // 按目标 IP 判断；目标是域名时新版节点按需解析后再比（pdnd-kernel 规则文件「分流规则匹配」一节）
+  geoip: '按目标 IP：如 CN, US；内网填 private',
   geosite: 'v2fly 分类名，如 google, cn',
 }
 

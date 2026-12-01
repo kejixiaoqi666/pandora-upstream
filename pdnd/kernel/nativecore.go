@@ -107,7 +107,8 @@ func (p *routedDataPlane) swap(next *Runtime) *Runtime {
 	return old
 }
 
-// SelectRoute 报告 meta 按当前路由会走哪个出站；还没有生效的运行时就 ok=false（SS UDP 按目标复查路由用）。
+// SelectRoute 报告 meta 按当前路由会走哪个出站；还没有生效的运行时就 ok=false（UDP 按目标复查路由用）。
+// meta 没装 ResolveIP 时装阻塞的按需解析（hy2 / TUIC 的复查在会话自己的上行 goroutine 里）；SS 的读循环自己装只查缓存的。
 func (p *routedDataPlane) SelectRoute(meta route.Meta) (string, bool) {
 	p.mu.RLock()
 	r := p.current
@@ -115,7 +116,7 @@ func (p *routedDataPlane) SelectRoute(meta route.Meta) (string, bool) {
 	if r == nil {
 		return "", false
 	}
-	return r.Select(meta), true
+	return r.Select(withRuleResolve(context.Background(), meta)), true
 }
 
 func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.Conn, error) {
@@ -125,7 +126,7 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	tag, audit := r.engine.MatchAudit(meta)
+	tag, audit := r.engine.MatchAudit(withRuleResolve(ctx, meta))
 	p.countAudit(meta.UserID, audit)
 	conn, err := r.dialTag(ctx, tag, meta.UserID, destination)
 	p.recordAccess(meta, destination, err != nil)
@@ -139,7 +140,7 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	tag, audit := r.engine.MatchAudit(meta)
+	tag, audit := r.engine.MatchAudit(withRuleResolve(ctx, meta))
 	p.countAudit(meta.UserID, audit)
 	conn, err := r.listenTag(ctx, tag, meta.UserID, destination)
 	p.recordAccess(meta, destination, err != nil)

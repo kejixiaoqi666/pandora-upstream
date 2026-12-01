@@ -39,6 +39,11 @@ type Meta struct {
 	UserID int64
 	// ChainCode 是入口链式成员编号：账号用的是成员别名凭据时 > 0，只供 chain_code 匹配器选落地出站；0 表示普通账号。
 	ChainCode int
+	// ResolveIP 是 IP 类条件（ip_cidr，以及规则集里的网段条目，如 geoip 展开出来的）遇到域名目标时的按需解析：
+	// 一次 Match 里最多调一次，只在按顺序比到第一个要看 IP 的条件、目标又只有域名时才调，任一地址命中即算命中；
+	// 解析失败返回空，这些条件不命中、接着往下比。nil 时域名目标不比 IP 类规则。数据面（kernel）注入：会话自己的 goroutine 里阻塞解析，SS 共用的
+	// 读循环里只查缓存。
+	ResolveIP func(host string) []netip.Addr
 }
 
 // Rule 是一条编译好的规则。
@@ -304,15 +309,42 @@ func addPorts(list []string, exact *map[uint16]bool, ranges *[]portRange) error 
 // 这与 sing-box 和 xray 的语义一致。
 func (e *Engine) Match(m Meta) string {
 	domain := strings.ToLower(strings.TrimSuffix(m.Domain, "."))
+	ips := targetIPs{domain: domain, resolve: m.ResolveIP} // 不取 &m：取了 m 就逃逸到堆上，每次 Match 多一次分配
 	for i := range e.rules {
-		if e.rules[i].match(m, domain) {
+		if e.rules[i].match(&m, domain, &ips) {
 			return e.rules[i].OutboundTag
 		}
 	}
 	return e.final
 }
 
-func (r *Rule) match(m Meta, domain string) bool {
+// targetIPs 是一次 Match 里只有域名的目标给 IP 类规则比的地址：第一次用到才经 Meta.ResolveIP 解析，
+// 同一次 Match 里后面的 IP 类规则复用结果。目标本身是 IP 时用不到它（Rule.match 直接比 Meta.IP）。
+type targetIPs struct {
+	domain   string
+	resolve  func(host string) []netip.Addr
+	resolved bool
+	addrs    []netip.Addr
+}
+
+// matchResolved 是目标只有域名时网段（规则自己的 ip_cidr，或规则集里的网段条目）的比法：任一解析出的地址落在
+// set 里即算命中。
+func (t *targetIPs) matchResolved(set *ipSet) bool {
+	if !t.resolved {
+		t.resolved = true
+		if t.domain != "" && t.resolve != nil {
+			t.addrs = t.resolve(t.domain)
+		}
+	}
+	for _, a := range t.addrs {
+		if set.contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Rule) match(m *Meta, domain string, ips *targetIPs) bool {
 	if r.empty {
 		return true
 	}
@@ -341,7 +373,11 @@ func (r *Rule) match(m Meta, domain string) bool {
 		}
 	}
 	if r.cidrs != nil {
-		if !m.IP.IsValid() || !r.cidrs.contains(m.IP) {
+		if m.IP.IsValid() {
+			if !r.cidrs.contains(m.IP) {
+				return false
+			}
+		} else if !ips.matchResolved(r.cidrs) {
 			return false
 		}
 	}
@@ -350,16 +386,26 @@ func (r *Rule) match(m Meta, domain string) bool {
 			return false
 		}
 	}
-	if len(r.ruleSets) > 0 && !r.matchRuleSets(domain, m.IP) {
+	if len(r.ruleSets) > 0 && !r.matchRuleSets(domain, m.IP, ips) {
 		return false
 	}
 	return true
 }
 
-// matchRuleSets：命中引用的任一规则集即可（同一条件多个取值是或关系）。
-func (r *Rule) matchRuleSets(domain string, ip netip.Addr) bool {
+// matchRuleSets：命中引用的任一规则集即可（同一条件多个取值是或关系）。目标只有域名、各规则集的域名类条目都
+// 没命中时，再按需解析（ips，与 ip_cidr 共用同一次解析）比各规则集的网段条目：geoip 展开出来的网段与手写的
+// ip_cidr 同一个口径。先比完域名类条目再解析，域名分类命中的连接不查 DNS。
+func (r *Rule) matchRuleSets(domain string, ip netip.Addr, ips *targetIPs) bool {
 	for _, rs := range r.ruleSets {
 		if rs.match(domain, ip) {
+			return true
+		}
+	}
+	if ip.IsValid() {
+		return false
+	}
+	for _, rs := range r.ruleSets {
+		if rs.cidrs != nil && ips.matchResolved(rs.cidrs) {
 			return true
 		}
 	}

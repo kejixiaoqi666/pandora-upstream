@@ -10,8 +10,9 @@ func (e *Engine) MatchAudit(m Meta) (string, int64) {
 		return e.Match(m), 0
 	}
 	domain := strings.ToLower(strings.TrimSuffix(m.Domain, "."))
+	ips := targetIPs{domain: domain, resolve: m.ResolveIP} // 与 Match 同：IP 类规则对域名目标按需解析
 	for i := range e.rules {
-		if e.rules[i].match(m, domain) {
+		if e.rules[i].match(&m, domain, &ips) {
 			return e.rules[i].OutboundTag, e.rules[i].Audit
 		}
 	}

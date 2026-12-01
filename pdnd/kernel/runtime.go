@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 	"sync"
 
@@ -221,6 +222,23 @@ func (r *Runtime) listenTag(ctx context.Context, tag string, uid int64, destinat
 		})
 	}
 	return r.outbound.ListenUDP(ctx, tag, destination)
+}
+
+// ruleResolver 是 IP 类规则按需解析域名目标用的解析器：全进程共用的那一份（与直连拨号同一份缓存，key 同为
+// ip|域名，按 prefer 系策略拨号时不再多解析一次）。做成变量只为测试换成计数的。
+var ruleResolver = outbound.SystemResolver()
+
+// withRuleResolve 给 meta 装上 IP 类规则的按需解析（route.Meta.ResolveIP）：阻塞解析，在会话自己的 goroutine
+// 里用；等多久受 ctx 与解析器自己的上限（outbound 的 dnsLookupTimeout，5 秒）约束，解析失败返回空，这些规则
+// 不命中。调用方已经装了（SS 的 UDP 读循环只查缓存）就不换。
+func withRuleResolve(ctx context.Context, meta route.Meta) route.Meta {
+	if meta.ResolveIP == nil {
+		meta.ResolveIP = func(host string) []netip.Addr {
+			addrs, _ := ruleResolver.LookupNetIP(ctx, "ip", host)
+			return addrs
+		}
+	}
+	return meta
 }
 
 // Close 先停成员的检查循环（检查经出站集合拨号，要在集合关之前停），再关出站集合。

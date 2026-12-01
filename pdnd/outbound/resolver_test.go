@@ -163,6 +163,30 @@ func TestCachedResolverTimesOutFast(t *testing.T) {
 	}
 }
 
+// 发起解析的调用方同样只按自己的 ctx 等：上游不应答时随 ctx 返回，解析在后台照常完成并进缓存（改前发起者
+// 同步解析，要等满 r.timeout）。分流的 IP 类规则按需解析靠它让拨号的 ctx 管得住等待。
+func TestCachedResolverInitiatorHonorsContext(t *testing.T) {
+	up := &scriptedUpstream{answers: map[string][]netip.Addr{"slow.example": {addrA}}, block: make(chan struct{})}
+	r, _ := newTestResolver(up)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := r.LookupNetIP(ctx, "ip", "slow.example"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("应随 ctx 超时，得到 %v", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("发起者等了 %v，ctx 只给了 50ms", took)
+	}
+	close(up.block)
+	got, err := r.LookupNetIP(context.Background(), "ip", "slow.example")
+	if err != nil || len(got) != 1 || got[0] != addrA {
+		t.Fatalf("后台解析应完成：%v %v", got, err)
+	}
+	if n := up.calls.Load(); n != 1 {
+		t.Fatalf("应只解析一次，实际 %d", n)
+	}
+}
+
 // 上游挂了：TTL 内的老结果照用，且 dnsNegativeTTL 内不再问上游；过了 dnsStaleFor 才真失败。
 func TestCachedResolverServesStaleWhileUpstreamDown(t *testing.T) {
 	up := &scriptedUpstream{answers: map[string][]netip.Addr{"a.example": {addrA}}}
@@ -242,5 +266,53 @@ func TestCachedResolverBounded(t *testing.T) {
 	r.mu.Unlock()
 	if n > dnsMaxEntries {
 		t.Fatalf("缓存条数 %d 超过上限 %d", n, dnsMaxEntries)
+	}
+}
+
+// Peek 只查缓存、不等：没命中时在后台发起一次解析（并发的 Peek 与 LookupNetIP 合并成一次），解析完的结果与
+// 失败（负向缓存）之后都能 Peek 到。没命中不发起解析的话，只查缓存的调用方（SS 的 UDP 读循环）永远拿不到结果。
+func TestCachedResolverPeek(t *testing.T) {
+	up := &scriptedUpstream{answers: map[string][]netip.Addr{"a.example": {addrA}}, block: make(chan struct{})}
+	r, _ := newTestResolver(up)
+	for range 20 {
+		if got, ok := r.Peek("ip", "a.example"); ok || got != nil {
+			t.Fatalf("解析还没完成，Peek 得到 %v %v", got, ok)
+		}
+	}
+	waited := make(chan []netip.Addr, 1)
+	go func() {
+		got, _ := r.LookupNetIP(context.Background(), "ip", "a.example")
+		waited <- got
+	}()
+	close(up.block)
+	if got := <-waited; len(got) != 1 || got[0] != addrA {
+		t.Fatalf("与 Peek 发起的解析合并的 LookupNetIP 得到 %v", got)
+	}
+	if got, ok := r.Peek("ip", "a.example"); !ok || len(got) != 1 || got[0] != addrA {
+		t.Fatalf("解析完 Peek 得到 %v %v", got, ok)
+	}
+	if n := up.calls.Load(); n != 1 {
+		t.Fatalf("20 次 Peek 加 1 次 LookupNetIP 应合并成 1 次上游解析，实际 %d", n)
+	}
+
+	up.mu.Lock()
+	up.fail = errors.New("nxdomain")
+	up.mu.Unlock()
+	if _, ok := r.Peek("ip", "nx.example"); ok {
+		t.Fatal("没解析过的名字 Peek 应没命中")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		got, ok := r.Peek("ip", "nx.example")
+		if ok {
+			if got != nil {
+				t.Fatalf("解析失败后 Peek 得到 %v，期望空", got)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("后台解析 2 秒内没有记进缓存")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
