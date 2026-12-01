@@ -259,7 +259,8 @@ func (a *shadowsocksAdapter) serveConn(ctx context.Context, conn net.Conn) error
 	if !a.online.enter(user, ip) {
 		return base.DeviceLimitError("shadowsocks")
 	}
-	defer a.online.leave(user, ip)
+	device := newStreamDevice(&a.online, user, ip)
+	defer device.release()
 	if isSingMuxDestination(destination.Host, destination.Port) {
 		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "shadowsocks", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
 	}
@@ -267,7 +268,7 @@ func (a *shadowsocksAdapter) serveConn(ctx context.Context, conn net.Conn) error
 	if isUOTDestination(destination.Host) {
 		// UDP over TCP：客户端把 UDP 包在这条 TCP 里发，名额与 sing-mux 里的 UDP 子流共用一份。
 		return serveUOT(ctx, stream, destination.Host == uot.MagicAddress, route.Meta{Protocol: "shadowsocks", SourceIP: sourceIP, UserID: user.ID}, user, sess, uotStreamEnv{
-			protocol: "shadowsocks", plane: a.plane, quota: &a.muxUDP, limiters: &a.limiters,
+			protocol: "shadowsocks", plane: a.plane, quota: &a.muxUDP, limiters: &a.limiters, device: device,
 			report: func(err error) { a.connErr.conn(StageSession, conn, err) },
 		})
 	}

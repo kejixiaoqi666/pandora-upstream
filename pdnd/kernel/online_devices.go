@@ -93,3 +93,62 @@ func (d *onlineDevices) snapshot() map[int64][]string {
 	}
 	return out
 }
+
+// streamDevice 是一条长连接占着的在线设备，用法：enter 成功后 newStreamDevice，defer release。
+// 承载 UDP 的长连接（UoT）上行空闲时经 releaseIdle 先让出设备（同原生 SS UDP），再有上行时 hold 重新占，
+// 占不到返回 false。release 之后 hold 一律返回 false。方法对 nil 都是空操作（hold 返回 true）。
+type streamDevice struct {
+	online *onlineDevices
+	user   core.User
+	ip     string
+
+	mu   sync.Mutex
+	held bool
+	done bool
+}
+
+func newStreamDevice(online *onlineDevices, user core.User, ip string) *streamDevice {
+	return &streamDevice{online: online, user: user, ip: ip, held: true}
+}
+
+func (d *streamDevice) hold() bool {
+	if d == nil {
+		return true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch {
+	case d.done:
+		return false
+	case d.held:
+		return true
+	case !d.online.enter(d.user, d.ip):
+		return false
+	}
+	d.held = true
+	return true
+}
+
+func (d *streamDevice) releaseIdle() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.held {
+		d.online.leave(d.user, d.ip)
+		d.held = false
+	}
+}
+
+func (d *streamDevice) release() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.held {
+		d.online.leave(d.user, d.ip)
+	}
+	d.held, d.done = false, true
+}

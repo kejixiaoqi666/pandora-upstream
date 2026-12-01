@@ -64,7 +64,8 @@ func (a *ss2022Adapter) serveConn(ctx context.Context, conn net.Conn) error {
 	if !a.online.enter(user, ip) {
 		return base.DeviceLimitError("shadowsocks 2022")
 	}
-	defer a.online.leave(user, ip)
+	device := newStreamDevice(&a.online, user, ip)
+	defer device.release()
 	if isSingMuxDestination(destination.Host, destination.Port) {
 		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "shadowsocks-2022", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
 	}
@@ -78,7 +79,7 @@ func (a *ss2022Adapter) serveConn(ctx context.Context, conn net.Conn) error {
 	if isUOTDestination(destination.Host) {
 		// UDP over TCP，同经典 Shadowsocks（shadowsocks.go）。
 		return serveUOT(ctx, stream, destination.Host == uot.MagicAddress, route.Meta{Protocol: "shadowsocks-2022", SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID}, user, sess, uotStreamEnv{
-			protocol: "shadowsocks-2022", plane: a.plane, quota: &a.muxUDP, limiters: &a.limiters,
+			protocol: "shadowsocks-2022", plane: a.plane, quota: &a.muxUDP, limiters: &a.limiters, device: device,
 			report: func(err error) { a.connErr.conn(StageSession, conn, err) },
 		})
 	}

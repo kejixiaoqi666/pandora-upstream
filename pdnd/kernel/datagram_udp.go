@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -326,6 +328,13 @@ func (w *hy2BatchWriter) flushBatch(from int) (int64, error) {
 }
 
 func resolveUDPAddr(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr, error) {
+	return resolveUDPAddrFor(ctx, nil, destination)
+}
+
+// resolveUDPAddrFor 解析域名目标，挑本地 socket 发得出去的那一族：只绑了 IPv4 的 socket（直连出站对域名目标在
+// prefer_ipv4、ipv4_only 下绑 udp4）拿到 IPv6 地址会写失败（"non-IPv4 address"），而系统解析按 RFC 6724 常把
+// IPv6 排在前面（localhost 的 ::1 就是）。local 为 nil 或是双栈 socket 时取解析结果的第一个。
+func resolveUDPAddrFor(ctx context.Context, local net.Addr, destination M.Socksaddr) (*net.UDPAddr, error) {
 	if destination.IsIP() {
 		return destination.UDPAddr(), nil
 	}
@@ -333,11 +342,19 @@ func resolveUDPAddr(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr,
 		return nil, fmt.Errorf("invalid UDP destination")
 	}
 	addrs, err := outbound.SystemResolver().LookupNetIP(ctx, "ip", destination.Fqdn)
-	if err != nil || len(addrs) == 0 {
-		if err == nil {
-			err = fmt.Errorf("no address")
-		}
+	if err == nil && len(addrs) == 0 {
+		err = fmt.Errorf("no address")
+	}
+	if err != nil {
 		return nil, err
 	}
-	return &net.UDPAddr{IP: net.IP(addrs[0].AsSlice()), Port: int(destination.Port), Zone: addrs[0].Zone()}, nil
+	pick := addrs[0]
+	if l, ok := local.(*net.UDPAddr); ok && l.IP.To4() != nil {
+		i := slices.IndexFunc(addrs, func(a netip.Addr) bool { return a.Unmap().Is4() })
+		if i < 0 {
+			return nil, fmt.Errorf("%s has no IPv4 address for an IPv4 socket", destination.Fqdn)
+		}
+		pick = addrs[i].Unmap()
+	}
+	return &net.UDPAddr{IP: net.IP(pick.AsSlice()), Port: int(destination.Port), Zone: pick.Zone()}, nil
 }

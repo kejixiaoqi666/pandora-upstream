@@ -463,7 +463,8 @@ func (a *anyTLSAdapter) NewConnectionEx(ctx context.Context, conn net.Conn, sour
 			a.connErr.addr(StageSession, remote, base.DeviceLimitError("anytls"))
 			return
 		}
-		defer a.online.leave(user, source.AddrString())
+		device := newStreamDevice(&a.online, user, source.AddrString())
+		defer device.release()
 		if destination.Fqdn == uot.MagicAddress || destination.Fqdn == uot.LegacyMagicAddress {
 			// UoT 不拨上游（出站 socket 按包懒建），进入前就回成功。
 			replied = true
@@ -471,7 +472,7 @@ func (a *anyTLSAdapter) NewConnectionEx(ctx context.Context, conn net.Conn, sour
 				a.connErr.addr(StageSession, remote, err)
 				return
 			}
-			if err := a.handleUOT(ctx, conn, source, destination.Fqdn == uot.MagicAddress, user, sess); err != nil {
+			if err := a.handleUOT(ctx, conn, source, destination.Fqdn == uot.MagicAddress, user, sess, device); err != nil {
 				a.connErr.addr(StageSession, remote, err)
 			}
 			return
@@ -494,11 +495,11 @@ func (a *anyTLSAdapter) NewConnectionEx(ctx context.Context, conn net.Conn, sour
 }
 
 // handleUOT 把一条 AnyTLS UoT 子流交给共用的 serveUOT（uot_serve.go）；子流没有半关闭，客户端关流即结束 UDP 会话。
-func (a *anyTLSAdapter) handleUOT(ctx context.Context, conn net.Conn, source M.Socksaddr, version2 bool, user core.User, sess *userSession) error {
+func (a *anyTLSAdapter) handleUOT(ctx context.Context, conn net.Conn, source M.Socksaddr, version2 bool, user core.User, sess *userSession, device *streamDevice) error {
 	meta := route.Meta{Protocol: "anytls", SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID, ChainCode: user.ChainCode}
 	remote := source.TCPAddr()
 	return serveUOT(ctx, conn, version2, meta, user, sess, uotStreamEnv{
-		protocol: "anytls", plane: a.plane, quota: &a.udpQuota, limiters: &a.limiters,
+		protocol: "anytls", plane: a.plane, quota: &a.udpQuota, limiters: &a.limiters, device: device,
 		// 丢包原因进观测链（按入站、阶段、分类限频，不会刷屏）。
 		report: func(err error) { a.connErr.addr(StageSession, remote, err) },
 	})
