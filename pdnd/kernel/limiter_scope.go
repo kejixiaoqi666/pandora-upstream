@@ -55,8 +55,8 @@ func nodeSpeedCapKbps(cfg *core.InboundConfig) int {
 }
 
 // envelopeLimit 读配置文档顶层的限速类整数（1 到 max），其余一律当不限（0）。
-// gRPC 下发的文档按 UseNumber 解码（node/server_config.go），数字是 json.Number；落盘缓存读回是 float64；
-// 测试里是 int，都经 confnum 归一。面板只下发数字，字符串不认，免得把写错的配置当成生效。
+// gRPC 下发与冷启动读落盘缓存都按 UseNumber 解码，数字是 json.Number；装新配置失败、回滚重装的是
+// activeConfig 快照（node/config_apply.go 的 cloneConfigMap 普通解码），数字是 float64；测试里是 int，都经 confnum 归一。面板只下发数字，字符串不认，免得把写错的配置当成生效。
 func envelopeLimit(raw any, max int) int {
 	if _, text := raw.(string); text {
 		return 0

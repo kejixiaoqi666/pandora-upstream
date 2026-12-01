@@ -188,7 +188,7 @@ globs:
 | shadowtls | network（只 tcp）、`password`、`version`（缺省 3）、`strict`、`server` 或 `handshake_server`（必须写成 host:port：配置文档摊平后 `server_port` 永远是入站端口）、`wildcard_sni`、`method`（内层 shadowsocks 方法） |
 | mieru | `transport`（tcp / udp） |
 
-数字一律经 `internal/confnum` 解析（JSON 数字与数字串都认）：gRPC 下发的文档按 UseNumber 解码，数字是 `json.Number`，落盘缓存读回是 float64，只认 float64 的 type switch 线上永远读不到（`speed_limit_kbps` 曾因此设了不生效，守卫 `TestNodeSpeedCapKbps`、`TestNodeCapEnforcedEndToEnd`）。两个限速键（`kernel/limiter_scope.go` 的 `envelopeLimit`）例外地不认字符串，写错的配置当不限；时长类键（udp_timeout、auth_timeout、heartbeat、max_time_diff）
+数字一律经 `internal/confnum` 解析（JSON 数字与数字串都认）：gRPC 下发与冷启动读落盘缓存（`node/startup.go` 经 `installNodeConfig`）都按 UseNumber 解码，数字是 `json.Number`；回滚重装的 `activeConfig` 快照（`cloneConfigMap` 普通解码）是 float64，只认 float64 的 type switch 线上永远读不到（`speed_limit_kbps` 曾因此设了不生效，守卫 `TestNodeSpeedCapKbps`、`TestNodeCapEnforcedEndToEnd`）。两个限速键（`kernel/limiter_scope.go` 的 `envelopeLimit`）例外地不认字符串，写错的配置当不限；时长类键（udp_timeout、auth_timeout、heartbeat、max_time_diff）
 接受秒数或 Go 时长串。改内核读的键要同步这张表与面板的配置组装。
 
 ## 多面板（一个进程接多个面板）

@@ -150,9 +150,13 @@ QUIC 栈是 sagernet/quic-go（经 sing-quic 与 `internal/nativewire` 的 hy2 /
 - 语义必须与逐个比较一致：后缀落在标签边界上，v4 映射的 v6 地址先还原成 v4 再查（Unmap 去掉 zone，所以带 zone 的映射地址照样按 v4 命中），之后仍带 zone 的地址不命中任何网段（同 `netip.Prefix.Contains`）；这个次序与改前的逐个比较一致，来源网段直接调 `contains`，不能先查 zone。守卫 `index_test.go` 的 `TestSuffixSetMatchesNaive`、`TestIPSetMatchesNaive`（随机网段逐条比对参考实现，另查每个网段的两个端点与端点外侧一个地址，含 v6 /63、/64、/65、/127 与 v4 映射，以及带 zone 的地址）与 `TestBigRuleSetMemory`（10 万后缀加 1 万网段，堆增量 ≤30 MB）。改了索引结构，用 `.github/scripts/bench-compare.sh -k route/match_bench_test.go` 比改前改后（`match_bench_test.go` 只用公开接口，能拷进基线）。
 
 ## 节点总带宽（`node_bandwidth.go`）
-- 配置文档顶层 `bandwidth_limit_mbps` 在 `routedDataPlane`（统一出口）上给这个入站拨出的上游 TCP 连接与 UDP 会话套一个共用令牌桶，上下行合计；与按用户限速叠加。桶在装入站时建（`applyInbound`、回滚的 `restoreInbound` 各一处），热换分流不换桶。
-- 没配时 `limitTCP` / `limitUDP` 原样返回。包装故意不实现 `core.TransparentConn` 与 `RawUDPConn`：实现了 splice 和批量收发就会绕过桶。代价只落在配了上限的入站上（不 splice、UDP 逐包）。半关闭经 `closeWriteOf` 转给底层。
-- `fless`、`fraw` 的严格白名单经 `base.IsConfigEnvelopeKey` 放行这个键（`TestStrictAdaptersAcceptPanelConfigEnvelope`）；旧节点端会整份拒收，所以面板对没声明 `bandwidth_limit_v1` 的服务器去掉这个键。守卫 `TestNodeBandwidthEndToEnd`（经真实 `ApplyInbound` 的 Trojan，配与不配两种）。
+- 配置文档顶层 `bandwidth_limit_mbps` 在 `routedDataPlane`（统一出口）上给这个入站拨出的上游 TCP 连接与 UDP 会话套一个共用令牌桶（`nodeBandwidth`），上下行合计；与按用户限速叠加。桶在装入站时建（`applyInbound`、回滚的 `restoreInbound` 各一处），热换分流不换桶；`closeNativeInbound` 先 `bw.close()` 叫醒所有在等令牌的读写。
+- 桶容量是 50 ms 的量（至少 16 KiB），低速率下也不攒出秒级突发。任意时长 T 内放出的字节不超过 rate·T + 2·容量 + 一个最大 UDP 包。
+- UDP 从不等令牌：SS 经典与 2022 的 UDP 上行在全入站共用的读循环里同步写（`shadowsocks_udp_uplink.go`），在那里睡会卡住所有人的 UDP（改前实测：16 条 TCP 压满 8 Mbps 时 SS UDP 往返 p50 18 秒、SS2022 一个都回不来）。令牌不够时最多欠一个容量，再欠就丢包，`WriteTo` 对调用方照常返回、`ReadFrom` 丢掉接着收。
+- TCP 只从正余额取，一次最多 容量/4（上限 256 KiB），取不到就睡；睡可被连接 `Close`、读写截止时间（含进行中改截止时间）、入站关闭打断。TCP 不欠账，所以 TCP 压满时 UDP 的小包仍能扣到（欠账额度就是留给 UDP 的余地）。有 TCP 在睡着等时，UDP 另受一个按 rate/2 回填的份额约束，单个用户灌 UDP 不能把整入站的 TCP 饿死。
+- 没配时 `limitTCP` / `limitUDP` 原样返回。包装故意不实现 `core.TransparentConn` 与 `RawUDPConn`：实现了 splice 和批量收发就会绕过桶。代价只落在配了上限的入站上：TCP 不 splice；hy2、TUIC 的上游不再是 `*net.UDPConn`，下行退回逐包 ReadFrom、没有 `udprecv` 的批量收包，每个 UDP 会话常驻一块 64 KiB 收包缓冲。实测（本机回环，200 个会话）：hy2 每会话堆 16 KiB → 79 KiB，TUIC 5 KiB → 35–68 KiB；单会话回显吞吐 hy2 约 710 → 720 Mbps（不变）、TUIC 约 645 → 555 Mbps（约 -15%）。
+- `fless`、`fraw` 的严格白名单经 `base.IsConfigEnvelopeKey` 放行这个键（`TestStrictAdaptersAcceptPanelConfigEnvelope`）；旧节点端会整份拒收，所以面板对没声明 `bandwidth_limit_v1` 的服务器去掉这个键。
+- 守卫：`TestNodeBandwidthSharedAcrossConnections`（经真实 `ApplyInbound` 的 Trojan，两条连接合计受限，配与不配两种）、`TestNodeBandwidthSurvivesRestore`（回滚恢复的入站照样限速）、`TestNodeBandwidthWaitInterrupted`、`TestNodeBandwidthDelInboundNotStuck`（等令牌能被打断）、`TestNodeBandwidthPacketConnNeverBlocks`、`TestNodeBandwidthSSUDPUnderTCPLoad`（经典与 2022：TCP 压满时 UDP 送达 ≥ 80%、p90 ≤ 200 ms、TCP 不超上限）、`TestNodeBandwidthSharedByTCPAndUDP`（TCP 与 UDP 同一个桶、TCP 不被饿死）。
 
 ## 传输与订阅的对口
 

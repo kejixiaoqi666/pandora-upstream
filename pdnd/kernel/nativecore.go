@@ -15,7 +15,6 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
-	"golang.org/x/time/rate"
 )
 
 // NativeCore is the control/data-plane owner for Pandora's native protocol
@@ -77,7 +76,7 @@ type routedDataPlane struct {
 	tag string
 	rec *access.Recorder
 	// bw 是这个入站的总带宽令牌桶（node_bandwidth.go），nil = 不限。
-	bw *rate.Limiter
+	bw *nodeBandwidth
 }
 
 // recordAccess 在连接建立处记一笔访问：只做一次非阻塞入队，账号未知（UserID 为 0）不记。
@@ -633,6 +632,10 @@ func closeNativeInbound(in *nativeInbound) error {
 		return nil
 	}
 	in.retired = true
+	// 先叫醒在等总带宽令牌的读写，免得它们拖住下面限时关闭适配器。
+	if in.plane != nil {
+		in.plane.bw.close()
+	}
 	var first error
 	// 限时：转发挂住的连接不能让换配置、停机卡死在旧适配器的 WaitGroup 上。
 	if err := closeAdapterBounded(in.adapter); err != nil {
