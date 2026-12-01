@@ -60,14 +60,17 @@ func TestTrafficReportKeysDownGuard(t *testing.T) {
 	}
 	exec(`ROLLBACK TO SAVEPOINT normal`)
 
-	// 只恢复了核心备份：47 小时前的键有、留档没有。节点还在 48 小时的重发时限里，窗口缩短到 1 天、2 天都该在这里红
-	key("k-restored-47h", "47 hours")
-	exec(`SAVEPOINT restored47`)
-	_, err = tx.ExecContext(ctx, down)
-	if err == nil || !strings.Contains(err.Error(), "node_traffic_report_keys") {
-		t.Fatalf("恢复核心备份后（47 小时前的键没有留档）应拒绝退回，得 %v", err)
+	// 只恢复了核心备份：键有、留档没有，就该拒绝。60 小时前的那条把 3 天的窗口钉住（缩到 2 天就红）；
+	// 47 小时前的那条还在节点 48 小时的重发时限里。各在自己的保存点里插、测完撤掉，互不遮挡
+	for _, c := range []struct{ id, age string }{{"k-restored-60h", "60 hours"}, {"k-restored-47h", "47 hours"}} {
+		exec(`SAVEPOINT orphan`)
+		key(c.id, c.age)
+		_, err = tx.ExecContext(ctx, down)
+		if err == nil || !strings.Contains(err.Error(), "node_traffic_report_keys") {
+			t.Fatalf("恢复核心备份后（%s 前的键没有留档）应拒绝退回，得 %v", c.age, err)
+		}
+		exec(`ROLLBACK TO SAVEPOINT orphan`)
 	}
-	exec(`ROLLBACK TO SAVEPOINT restored47`)
 
 	// 再来一条 2 小时前的：最早能退的时间按最新一条算（满 3 天，向上取整到分钟、UTC），写在错误正文里。
 	// pandora migrate down 只打印正文和 SQLSTATE、不打印 HINT，时间放在 HINT 里运维看不到。
@@ -75,10 +78,11 @@ func TestTrafficReportKeysDownGuard(t *testing.T) {
 	exec(`INSERT INTO node_traffic_report_keys (server_id, report_id, received_at, content_sha256)
 		VALUES ($1, 'k-restored-2h', $2, decode(repeat('ab', 32), 'hex'))`, server, newest)
 	exec(`SAVEPOINT restored`)
+	exec(`SET LOCAL TimeZone = 'Asia/Shanghai'`) // 会话时区不是 UTC 时也按 UTC 写
 	_, err = tx.ExecContext(ctx, down)
 	want := newest.Add(72*time.Hour).Truncate(time.Minute).Add(time.Minute).Format("2006-01-02 15:04") + " UTC"
-	if err == nil || !strings.Contains(err.Error(), "2 条") || !strings.Contains(err.Error(), want) {
-		t.Fatalf("应拒绝退回，正文写明 2 条与最早能退的时间 %s，得 %v", want, err)
+	if err == nil || !strings.Contains(err.Error(), "1 条") || !strings.Contains(err.Error(), want) {
+		t.Fatalf("应拒绝退回，正文写明 1 条与最早能退的时间 %s，得 %v", want, err)
 	}
 	exec(`ROLLBACK TO SAVEPOINT restored`)
 
