@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// 00187：00113 把已归档的套餐改成了「草稿 + 带当前版本」，这里把它们转成已删除（待拍板清单第 36 项），
+// 00192：00113 把已归档的套餐改成了「草稿 + 带当前版本」，这里把它们转成已删除（待拍板清单第 36 项），
 // 关掉新购、续费、换入并隐藏；从没发布过的普通草稿与在售套餐不动。
 func TestPlanSoftDeleteConvertsArchivedDrafts(t *testing.T) {
 	ctx := context.Background()
@@ -14,7 +14,7 @@ func TestPlanSoftDeleteConvertsArchivedDrafts(t *testing.T) {
 	if err := Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	source, err := files.ReadFile("00187_catalog_plan_soft_delete.sql")
+	source, err := files.ReadFile("00192_catalog_plan_soft_delete.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
