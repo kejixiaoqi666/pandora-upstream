@@ -48,9 +48,9 @@ func TestNativeRealityXHTTPXrayClientInterop(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || len(body) != len(payload)+2 || body[0] != vlessVersion || body[1] != 0 || string(body[2:]) != string(payload) {
 		t.Fatalf("status=%d body=%q", resp.StatusCode, body)
 	}
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) != 1 || traffic[0].ID != 941 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("traffic=%+v err=%v", traffic, err)
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(941))
+	if len(traffic) != 1 || traffic[0].ID != 941 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
+		t.Fatalf("traffic=%+v", traffic)
 	}
 
 	// REALITY clients select HTTP/2 for XHTTP. The same Pandora listener must

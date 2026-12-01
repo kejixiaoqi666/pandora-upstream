@@ -220,9 +220,11 @@ func runFrawRealTCPUDP(t *testing.T, mode string) {
 		}
 		_ = extra.Close()
 	})
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) != 1 || traffic[0].Upload < 4264 || traffic[0].Download < 4264 {
-		t.Fatalf("流量=%v err=%v", traffic, err)
+	enough := func(tr []core.UserTraffic) bool {
+		return len(tr) == 1 && tr[0].Upload >= 4264 && tr[0].Download >= 4264
+	}
+	if traffic := waitTraffic(t, adapter.SnapshotTraffic, enough); !enough(traffic) {
+		t.Fatalf("流量=%v", traffic)
 	}
 	if len(adapter.OnlineIPs()[9911]) != 1 {
 		t.Fatal("设备计数未归并")

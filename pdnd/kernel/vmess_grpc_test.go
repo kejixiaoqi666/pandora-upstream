@@ -192,10 +192,9 @@ func TestVMessNativeGRPCH2CLoopback(t *testing.T) {
 	case <-upstreamDone:
 	case <-time.After(time.Second):
 	}
-	time.Sleep(50 * time.Millisecond)
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) != 1 || traffic[0].ID != 94 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("traffic=%+v err=%v", traffic, err)
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(94))
+	if len(traffic) != 1 || traffic[0].ID != 94 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
+		t.Fatalf("traffic=%+v", traffic)
 	}
 }
 
@@ -306,9 +305,8 @@ func TestVMessNativeGRPCTLSLoopback(t *testing.T) {
 	case <-upstreamDone:
 	case <-time.After(time.Second):
 	}
-	time.Sleep(50 * time.Millisecond)
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) != 1 || traffic[0].ID != 95 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("tls traffic=%+v err=%v", traffic, err)
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(95))
+	if len(traffic) != 1 || traffic[0].ID != 95 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
+		t.Fatalf("tls traffic=%+v", traffic)
 	}
 }

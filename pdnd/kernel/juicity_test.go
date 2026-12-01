@@ -116,8 +116,8 @@ func TestNativeJuicityQUICStreamAndPacketLoopback(t *testing.T) {
 	}
 	_ = udp.Close()
 
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) == 0 || traffic[0].ID != 91 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("traffic=%+v err=%v", traffic, err)
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(91))
+	if len(traffic) == 0 || traffic[0].ID != 91 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
+		t.Fatalf("traffic=%+v", traffic)
 	}
 }

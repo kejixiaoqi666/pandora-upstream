@@ -76,9 +76,9 @@ func TestAnyTLSRealityNativeClient(t *testing.T) {
 	if err != nil || string(buf[:n]) != "anytls-reality-uot" {
 		t.Fatalf("UoT UDP echo=%q err=%v", buf[:n], err)
 	}
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) == 0 || traffic[0].ID != 88 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("traffic=%+v err=%v", traffic, err)
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(88))
+	if len(traffic) == 0 || traffic[0].ID != 88 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
+		t.Fatalf("traffic=%+v", traffic)
 	}
 
 	wrong, err := anytls.NewClient(ctx, anytls.ClientConfig{Password: "wrong-secret", DialOut: util.DialOutFunc(dialOut), Logger: logger.NOP()})

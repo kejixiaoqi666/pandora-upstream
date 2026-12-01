@@ -123,11 +123,13 @@ func TestMieruEntryChainsToLandingsByAlias(t *testing.T) {
 	}
 
 	// 三条连接的用量都记在同一个 ID 名下，按成员编号分开（本人 0、别名 1、2；面板按成员倍率计费）；落地只记服务账号（不计入人）。
-	time.Sleep(300 * time.Millisecond)
-	traffic, err := entry.GetTraffic("entry")
-	if err != nil {
-		t.Fatal(err)
-	}
+	traffic := waitTraffic(t, func() ([]core.UserTraffic, error) { return entry.GetTraffic("entry") }, func(sum []core.UserTraffic) bool {
+		seen := map[int]bool{}
+		for _, u := range sum {
+			seen[u.ChainCode] = seen[u.ChainCode] || u.Upload+u.Download > 0
+		}
+		return seen[0] && seen[1] && seen[2]
+	})
 	byCode := map[int]int64{}
 	for _, u := range traffic {
 		if u.ID != person {

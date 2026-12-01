@@ -156,17 +156,22 @@ func TestSingMuxServesProxyProtocols(t *testing.T) {
 					})
 				}
 			}
-			traffic, err := c.GetTraffic(tag)
-			if err != nil {
-				t.Fatal(err)
+			// 每轮 3 条 TCP 各回显 15 字节以上、两种 UDP 各至少一包，共 6 轮。
+			enough := func(sum []core.UserTraffic) bool {
+				for _, tr := range sum {
+					if tr.ID == user.ID {
+						return tr.Upload >= 6*3*15 && tr.Download >= 6*3*15
+					}
+				}
+				return false
 			}
+			traffic := waitTraffic(t, func() ([]core.UserTraffic, error) { return c.GetTraffic(tag) }, enough)
 			var got core.UserTraffic
 			for _, tr := range traffic {
 				if tr.ID == user.ID {
 					got = tr
 				}
 			}
-			// 每轮 3 条 TCP 各回显 15 字节以上、两种 UDP 各至少一包，共 6 轮。
 			if got.Upload < 6*3*15 || got.Download < 6*3*15 {
 				t.Fatalf("复用里的流量没记到用户上：%+v", got)
 			}

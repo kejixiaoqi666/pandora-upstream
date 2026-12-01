@@ -76,3 +76,50 @@ func TestLongConnectionTrafficIsReportedEachPeriod(t *testing.T) {
 		})
 	}
 }
+
+// waitTraffic 累加 snap 的快照（每次快照取走即清零），按用户与链式成员合并，直到 done 为真或
+// 3 秒到期，返回累计结果。上下行都是写出去之后才记账（core/relay.go 的 emit；UDP 在
+// WritePacket / flush 之后），客户端收到回显时最后一笔可能还没记上：连接还开着时，不能
+// 只取一次快照就断言。入站已经 Close 的不用它（Close 等所有连接收尾）。
+func waitTraffic(t testing.TB, snap func() ([]core.UserTraffic, error), done func([]core.UserTraffic) bool) []core.UserTraffic {
+	t.Helper()
+	var sum []core.UserTraffic
+	at := map[core.UserTraffic]int{}
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(time.Millisecond) {
+		traffic, err := snap()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tr := range traffic {
+			key := core.UserTraffic{ID: tr.ID, ChainCode: tr.ChainCode, ChainGroup: tr.ChainGroup}
+			i, ok := at[key]
+			if !ok {
+				i, at[key] = len(sum), len(sum)
+				sum = append(sum, key)
+			}
+			sum[i].Upload += tr.Upload
+			sum[i].Download += tr.Download
+		}
+		if done(sum) || time.Now().After(deadline) {
+			return sum
+		}
+	}
+}
+
+// bothWays 是 waitTraffic 最常用的条件：ids 里每个用户的上下行都记上了。
+func bothWays(ids ...int64) func([]core.UserTraffic) bool {
+	return func(sum []core.UserTraffic) bool {
+		for _, id := range ids {
+			var up, down int64
+			for _, tr := range sum {
+				if tr.ID == id {
+					up, down = up+tr.Upload, down+tr.Download
+				}
+			}
+			if up == 0 || down == 0 {
+				return false
+			}
+		}
+		return true
+	}
+}

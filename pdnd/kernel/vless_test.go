@@ -302,10 +302,7 @@ func TestVLESSAdapterXHTTPH3Bridge(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("upstream echo did not finish")
 	}
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil {
-		t.Fatal(err)
-	}
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(902))
 	if len(traffic) != 1 || traffic[0].ID != 902 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
 		t.Fatalf("traffic=%+v", traffic)
 	}
@@ -428,10 +425,7 @@ func TestVLESSAdapterRealityXHTTPH3Bridge(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("reality vless h3 upstream echo did not finish")
 	}
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil {
-		t.Fatal(err)
-	}
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(907))
 	if len(traffic) != 1 || traffic[0].ID != 907 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
 		t.Fatalf("traffic=%+v", traffic)
 	}

@@ -244,10 +244,7 @@ func TestSS2022MultiUserTCPInterop(t *testing.T) {
 			}
 			wg.Wait()
 			assertDialedTarget(t, plane, upstream.Addr().String())
-			traffic, err := a.SnapshotTraffic()
-			if err != nil {
-				t.Fatal(err)
-			}
+			traffic := waitTraffic(t, a.SnapshotTraffic, bothWays(301, 302))
 			byID := map[int64]core.UserTraffic{}
 			for _, tr := range traffic {
 				byID[tr.ID] = tr

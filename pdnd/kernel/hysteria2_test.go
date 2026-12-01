@@ -214,9 +214,9 @@ func TestHysteria2NativeClientTCPUDPAndAuth(t *testing.T) {
 	if err != nil || string(got[:n]) != "hysteria2-udp" {
 		t.Fatalf("UDP echo=%q err=%v", got[:n], err)
 	}
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) == 0 || traffic[0].ID != 42 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("traffic=%+v err=%v", traffic, err)
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(42))
+	if len(traffic) == 0 || traffic[0].ID != 42 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
+		t.Fatalf("traffic=%+v", traffic)
 	}
 
 	wrong, err := hy2.NewClient(hy2.ClientOptions{

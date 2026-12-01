@@ -155,10 +155,18 @@ func TestDelUsersEndsQUICUDPSessions(t *testing.T) {
 			if err := udpEchoOnce(keepUDP, echo, "still-here"); err != nil {
 				t.Fatalf("其他用户受到影响：%v", err)
 			}
-			traffic, err := adapter.SnapshotTraffic()
-			if err != nil {
-				t.Fatal(err)
-			}
+			traffic := waitTraffic(t, adapter.SnapshotTraffic, func(sum []core.UserTraffic) bool {
+				var v, b core.UserTraffic
+				for _, item := range sum {
+					switch item.ID {
+					case victim.ID:
+						v = item
+					case bystander.ID:
+						b = item
+					}
+				}
+				return v.Upload == 5 && v.Download == 5 && b.Upload == 15 && b.Download == 15
+			})
 			byID := map[int64]core.UserTraffic{}
 			for _, item := range traffic {
 				byID[item.ID] = item

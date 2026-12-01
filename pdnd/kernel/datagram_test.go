@@ -122,8 +122,10 @@ func TestHysteria2UDPRelayEndToEnd(t *testing.T) {
 				}
 				total += int64(size)
 			}
-			traffic, err := adapter.SnapshotTraffic()
-			if err != nil || len(traffic) != 1 || traffic[0].ID != 9 || traffic[0].Upload != total || traffic[0].Download != total {
+			exact := func(tr []core.UserTraffic) bool {
+				return len(tr) == 1 && tr[0].ID == 9 && tr[0].Upload == total && tr[0].Download == total
+			}
+			if traffic := waitTraffic(t, adapter.SnapshotTraffic, exact); !exact(traffic) {
 				t.Fatalf("流量 %+v，期望上下行各 %d", traffic, total)
 			}
 		})
