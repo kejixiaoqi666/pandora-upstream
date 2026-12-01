@@ -13,7 +13,7 @@ import (
 func TestSecurityDefaultsSeededByUsage(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	// 按名字找文件：迁移号与别的步骤撞号时会改，名字不变

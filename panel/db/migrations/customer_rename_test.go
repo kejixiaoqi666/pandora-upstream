@@ -11,7 +11,7 @@ import (
 func TestCustomerRenameKeepsSlotContent(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	transaction, err := db.BeginTx(ctx, nil)

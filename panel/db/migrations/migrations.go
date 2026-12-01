@@ -1,6 +1,7 @@
 // Package migrations 是新栈的 goose 迁移，SQL 文件嵌入二进制，由 pandora migrate 执行。
 //
 // 每个迁移都必须有 Down；确实不可逆的在 Down 里写明原因。CI 跑 up → down 到底 → up。
+// 执行入口（Up、DownOne）先按账表核库里已执行的迁移是不是这一版的同一批，见 ledger.go。
 package migrations
 
 import (
@@ -22,6 +23,9 @@ import (
 //go:embed *.sql
 var files embed.FS
 
+// source 是迁移来源：生产是内嵌的 files；账表的测试换成自己造的迁移（ledger_test.go），清单与 goose 跟着一起换。
+var source fs.FS = files
+
 // Version 是一个迁移的状态。
 type Version struct {
 	Version int64
@@ -30,27 +34,7 @@ type Version struct {
 }
 
 func provider(db *sql.DB) (*goose.Provider, error) {
-	return goose.NewProvider(goose.DialectPostgres, db, files)
-}
-
-// Up 执行全部未执行的迁移。
-func Up(ctx context.Context, db *sql.DB) error {
-	p, err := provider(db)
-	if err != nil {
-		return err
-	}
-	_, err = p.Up(ctx)
-	return err
-}
-
-// DownOne 回退一个版本。
-func DownOne(ctx context.Context, db *sql.DB) error {
-	p, err := provider(db)
-	if err != nil {
-		return err
-	}
-	_, err = p.Down(ctx)
-	return err
+	return goose.NewProvider(goose.DialectPostgres, db, source)
 }
 
 // Status 返回每个迁移是否已执行。
@@ -81,10 +65,10 @@ type ManifestEntry struct {
 	SHA256  string
 }
 
-// Manifest 返回本二进制内嵌的全部迁移，按版本号升序。部署脚本拿它与面板机上存档的清单逐条比，
-// 防止同一个版本号在库里其实是另一份迁移（goose 只记版本号，不记内容）。
+// Manifest 返回本二进制内嵌的全部迁移，按版本号升序。对账（ledger.go）拿它与账表逐条比，发布包随附一份
+// deploy/MIGRATE-MANIFEST（pandora migrate manifest 的输出）。
 func Manifest() ([]ManifestEntry, error) {
-	names, err := fs.Glob(files, "*.sql")
+	names, err := fs.Glob(source, "*.sql")
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +78,7 @@ func Manifest() ([]ManifestEntry, error) {
 		if err != nil || v <= 0 {
 			return nil, fmt.Errorf("迁移文件名没有版本号：%s", name)
 		}
-		b, err := files.ReadFile(name)
+		b, err := fs.ReadFile(source, name)
 		if err != nil {
 			return nil, err
 		}
@@ -107,7 +91,7 @@ func Manifest() ([]ManifestEntry, error) {
 
 // MaxVersion 返回本二进制内嵌的最大迁移号，不代表运行库已经执行到这里。
 func MaxVersion() int64 {
-	entries, _ := files.ReadDir(".")
+	entries, _ := fs.ReadDir(source, ".")
 	var max int64
 	for _, e := range entries {
 		n, err := strconv.ParseInt(strings.SplitN(e.Name(), "_", 2)[0], 10, 64)

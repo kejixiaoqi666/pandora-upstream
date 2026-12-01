@@ -12,9 +12,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	migrations "github.com/aegispanel/aegis/db/migrations"
 )
 
-// manifestLine 与 install-lib.sh、upgrade.sh 校验清单行的正则同口径
+// manifestLine 与 build-release.sh 校验清单行的正则同口径
 var manifestLine = regexp.MustCompile(`^[1-9][0-9]* [0-9]+_[A-Za-z0-9_.-]+\.sql [0-9a-f]{64}$`)
 
 // TestMigrateManifest 钉住部署脚本依赖的契约：不读配置、不连库也能跑；每行「版本 文件名 sha256」，
@@ -70,5 +72,63 @@ func TestMigrateManifest(t *testing.T) {
 	}
 	if !strings.HasPrefix(got[0], "1 00001_") {
 		t.Errorf("版本号应去掉前导零、从 1 开始：%q", got[0])
+	}
+}
+
+// TestMigrateVerifyOutput 钉住部署脚本认的契约：最后一行 verify-result 与退出码 0 / 3 / 4；
+// 只有没有账的行时，确认值等于库里最高版本才 ok，设错仍是 needs-confirmation；有对不上的行时确认值放不过。
+func TestMigrateVerifyOutput(t *testing.T) {
+	unrecorded := migrations.Problem{Kind: migrations.ProblemUnrecorded, GooseID: 11, Version: 7, Tstamp: "2026-01-02 03:04:05", File: "00007_x.sql"}
+	differs := migrations.Problem{Kind: migrations.ProblemDiffers, GooseID: 5, Version: 4, Tstamp: "2026-01-01 00:00:00",
+		File: "00004_y.sql", SHA256: strings.Repeat("a", 64), LedgerFile: "00004_y.sql", LedgerSHA256: strings.Repeat("b", 64)}
+	cases := []struct {
+		name      string
+		rep       migrations.Report
+		confirmed int64
+		last      string
+		code      int
+	}{
+		{"clean", migrations.Report{DBVersion: 9}, 0, "verify-result: ok", 0},
+		{"unrecorded", migrations.Report{DBVersion: 9, Problems: []migrations.Problem{unrecorded}}, 0, "verify-result: needs-confirmation 9", 3},
+		{"wrong confirmation", migrations.Report{DBVersion: 9, Problems: []migrations.Problem{unrecorded}}, 7, "verify-result: needs-confirmation 9", 3},
+		{"confirmed", migrations.Report{DBVersion: 9, Problems: []migrations.Problem{unrecorded}}, 9, "verify-result: ok", 0},
+		{"mismatch", migrations.Report{DBVersion: 9, Problems: []migrations.Problem{differs, unrecorded}}, 9, "verify-result: mismatch", 4},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := verifyOutput(&c.rep, c.confirmed)
+			lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+			if got := lines[len(lines)-1]; got != c.last {
+				t.Fatalf("最后一行 = %q，期望 %q\n%s", got, c.last, out)
+			}
+			code := 0
+			if err != nil {
+				code = exitCode(err)
+			}
+			if code != c.code {
+				t.Fatalf("退出码 = %d，期望 %d", code, c.code)
+			}
+			for _, p := range c.rep.Problems {
+				if !strings.Contains(out, fmt.Sprintf("版本 %d（goose 行 id %d", p.Version, p.GooseID)) {
+					t.Errorf("没逐行列出版本 %d：\n%s", p.Version, out)
+				}
+			}
+		})
+	}
+}
+
+// PANDORA_MIGRATIONS_VERIFIED 只认正整数：写错的值不能被当成「没设」悄悄继续，也不能被当成某个版本
+func TestMigrationsVerifiedParse(t *testing.T) {
+	for raw, want := range map[string]int64{"": 0, "42": 42} {
+		t.Setenv("PANDORA_MIGRATIONS_VERIFIED", raw)
+		if got, err := migrationsVerified(); err != nil || got != want {
+			t.Fatalf("%q → %d, %v", raw, got, err)
+		}
+	}
+	for _, raw := range []string{"0", "-3", "4x", " 42"} {
+		t.Setenv("PANDORA_MIGRATIONS_VERIFIED", raw)
+		if _, err := migrationsVerified(); err == nil {
+			t.Fatalf("%q 应当报错", raw)
+		}
 	}
 }

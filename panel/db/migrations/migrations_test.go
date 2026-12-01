@@ -26,26 +26,21 @@ func openTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
-// downAll 回退到 0，只给往返测试用（二进制只提供逐个回退的 migrate down）。
+// downAll 回退到 0，只给往返测试用。
 func downAll(ctx context.Context, db *sql.DB) error {
-	p, err := provider(db)
-	if err != nil {
-		return err
-	}
-	_, err = p.DownTo(ctx, 0)
-	return err
+	return DownTo(ctx, db, 0, 0)
 }
 
 func TestRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	if err := downAll(ctx, db); err != nil {
 		t.Fatalf("down all: %v", err)
 	}
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 	st, err := Status(ctx, db)
@@ -65,7 +60,7 @@ func TestRoundTrip(t *testing.T) {
 func TestTopnavBrandMigration(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	transaction, err := db.BeginTx(ctx, nil)
@@ -125,7 +120,7 @@ func TestTopnavBrandMigration(t *testing.T) {
 func TestTicketTwoStatesMigration(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	transaction, err := db.BeginTx(ctx, nil)
@@ -217,7 +212,7 @@ func TestTicketTwoStatesMigration(t *testing.T) {
 func TestTicketInternalNoteDropMigration(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	transaction, err := db.BeginTx(ctx, nil)
@@ -304,7 +299,7 @@ func TestTicketInternalNoteDropMigration(t *testing.T) {
 func TestDenyMutation(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	stmts := []string{
@@ -333,19 +328,15 @@ func TestDenyMutation(t *testing.T) {
 func TestServerInstancesBackfill(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
-	p, err := provider(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.DownTo(ctx, 115); err != nil {
+	if err := DownTo(ctx, db, 115, 0); err != nil {
 		t.Fatalf("down to 115: %v", err)
 	}
 	t.Cleanup(func() {
 		if err := downAll(ctx, db); err == nil {
-			_ = Up(ctx, db)
+			_ = Up(ctx, db, 0)
 		}
 	})
 	var withID, bareID string
@@ -360,7 +351,7 @@ func TestServerInstancesBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	for round := 0; round < 2; round++ {
-		if err := Up(ctx, db); err != nil {
+		if err := Up(ctx, db, 0); err != nil {
 			t.Fatalf("up (round %d): %v", round, err)
 		}
 		var inst string
@@ -375,7 +366,7 @@ func TestServerInstancesBackfill(t *testing.T) {
 			t.Fatalf("round %d: 没有身份的服务器不应建实例，得到 %d（%v）", round, n, err)
 		}
 		if round == 0 {
-			if _, err := p.DownTo(ctx, 115); err != nil {
+			if err := DownTo(ctx, db, 115, 0); err != nil {
 				t.Fatalf("down to 115 again: %v", err)
 			}
 		}
@@ -386,7 +377,7 @@ func TestServerInstancesBackfill(t *testing.T) {
 func TestNodeSpeedLimitMigration(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	source, err := files.ReadFile("00164_node_speed_limit.sql")
@@ -444,11 +435,7 @@ func TestNodeSpeedLimitMigration(t *testing.T) {
 func TestReleaseBillingSwitchesSeed(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	p, err := provider(db)
-	if err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	// 00107、00108、00119 的 Down 在表里有数据时拒绝回退：收尾先删掉这几张表里的行，再整库退到底重建
@@ -462,7 +449,7 @@ func TestReleaseBillingSwitchesSeed(t *testing.T) {
 			t.Errorf("收尾 down all: %v", err)
 			return
 		}
-		if err := Up(ctx, db); err != nil {
+		if err := Up(ctx, db, 0); err != nil {
 			t.Errorf("收尾 up: %v", err)
 		}
 	})
@@ -483,10 +470,10 @@ func TestReleaseBillingSwitchesSeed(t *testing.T) {
 	// reseed 退回 180 再升级，返回三个开关种成了什么
 	reseed := func() map[string]bool {
 		t.Helper()
-		if _, err := p.DownTo(ctx, 180); err != nil {
+		if err := DownTo(ctx, db, 180, 0); err != nil {
 			t.Fatalf("down to 180: %v", err)
 		}
-		if err := Up(ctx, db); err != nil {
+		if err := Up(ctx, db, 0); err != nil {
 			t.Fatalf("up: %v", err)
 		}
 		rows, err := db.QueryContext(ctx, `SELECT code, enabled FROM feature_switches WHERE code LIKE 'release.billing.%'`)
@@ -563,7 +550,7 @@ func TestReleaseBillingSwitchesSeed(t *testing.T) {
 func TestLegacyLinkSwitchSeededByXboardData(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	source, err := files.ReadFile("00184_subscription_legacy_link_switch.sql")

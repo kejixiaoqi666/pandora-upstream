@@ -18,7 +18,7 @@ import (
 func TestRetentionFloorsMatchCode(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	minOf := func(field string) int {

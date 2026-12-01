@@ -11,7 +11,7 @@ import (
 func TestPlanSoftDeleteConvertsArchivedDrafts(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	source, err := files.ReadFile("00192_catalog_plan_soft_delete.sql")

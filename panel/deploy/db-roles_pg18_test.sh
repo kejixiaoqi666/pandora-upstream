@@ -105,6 +105,7 @@ must_deny 'create a temp table' 'CREATE TEMP TABLE ci_probe (i int)'
 must_deny 'update an append-only table' 'UPDATE ledger_entries SET id = id WHERE false'
 must_deny 'delete from an append-only table' 'DELETE FROM ledger_entries WHERE false'
 must_deny 'read the migration version table' 'SELECT count(*) FROM goose_db_version'
+must_deny 'read the migration ledger' 'SELECT count(*) FROM pandora_migration_ledger'
 as_app -c 'SELECT count(*) FROM orders' >/dev/null || fail 'pandora_app cannot read orders'
 for fn in purge_audit_events purge_unverified_payment_events purge_subscription_fetch_log \
   purge_node_traffic_reports purge_node_metrics; do

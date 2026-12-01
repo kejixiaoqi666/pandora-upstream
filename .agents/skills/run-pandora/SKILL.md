@@ -5,7 +5,7 @@ description: 在 Amp orb 里把 pandora 跑起来看：起面板前端的假后�
 
 # 运行与驱动 pandora
 
-路径都相对仓库根。面板是一个二进制 `pandora`（`panel/cmd/pandora`），子命令 `serve`（用户端 :9000、管理后台 :9001、节点 gRPC :9443，配了 `grpc.node.public_host` 才监听）、`worker`（队列与定时任务）、`migrate up|down|status|manifest`、`admin …`。它要 PostgreSQL 18 与 Redis。
+路径都相对仓库根。面板是一个二进制 `pandora`（`panel/cmd/pandora`），子命令 `serve`（用户端 :9000、管理后台 :9001、节点 gRPC :9443，配了 `grpc.node.public_host` 才监听）、`worker`（队列与定时任务）、`migrate up|down|status|manifest|verify`、`admin …`。它要 PostgreSQL 18 与 Redis。
 
 | 要看什么 | 起什么 |
 |---|---|

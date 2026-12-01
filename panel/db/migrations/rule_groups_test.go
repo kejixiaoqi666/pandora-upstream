@@ -15,7 +15,7 @@ import (
 func TestRuleGroupsSeededOnExistingSites(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
 	source, err := files.ReadFile("00188_subscription_rule_groups.sql")

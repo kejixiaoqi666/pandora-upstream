@@ -28,7 +28,7 @@ var coreTables = []string{
 	"node_pool_user_groups", "node_pools", "node_product_prices", "node_products", "node_relays", "node_routes",
 	"node_self_certs", "nodes", "notification_events", "notification_inbox", "notification_preferences",
 	"notification_templates", "notify_scan_cursors", "order_items", "order_reservation_events",
-	"order_reservations", "orders", "payment_events", "payment_intents", "payment_providers", "payments",
+	"order_reservations", "orders", "pandora_migration_ledger", "payment_events", "payment_intents", "payment_providers", "payments",
 	"plan_boosts", "plan_node_pools", "plan_versions", "plan_visible_groups", "plans", "plugin_hooks", "prices",
 	"purged_identities", "quota_balances", "quota_definitions", "referral_changes", "referrals",
 	"registration_sessions", "reseller_applications", "resellers", "revenue_report_adjustments",
@@ -49,7 +49,7 @@ var coreTables = []string{
 func TestBackupTelemetryTables(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
-	if err := Up(ctx, db); err != nil {
+	if err := Up(ctx, db, 0); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	tables, err := db.QueryContext(ctx, `SELECT relname FROM pg_class

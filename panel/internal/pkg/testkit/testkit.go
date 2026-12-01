@@ -225,7 +225,7 @@ func migrateUp(dsn string) error {
 		return err
 	}
 	defer sqlDB.Close()
-	return migrations.Up(context.Background(), sqlDB)
+	return migrations.Up(context.Background(), sqlDB, 0)
 }
 
 // TxCtx 开一个事务放进 ctx，测试结束回滚。service 的 tx.Manager.Do 会加入这个事务，

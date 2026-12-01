@@ -47,6 +47,7 @@ public HTTP     admin HTTP                          |
 | `pandora worker` | asynq Server 与 Scheduler：到期、配额滚动、查单、佣金结算、通知派发、保留期清理等 |
 | `pandora migrate up / down / status` | goose 迁移，用属主角色的连接串（`database.migration_url`） |
 | `pandora migrate manifest` | 打印内嵌迁移的清单（版本 文件名 sha256），不连库 |
+| `pandora migrate verify` | 只读对账：库里已执行的迁移是不是本程序的同一批（RUNBOOK 第 23 章） |
 | `pandora admin …` | create、reset-password、grant、revoke、list、has-admin；口令只从标准输入读 |
 | `pandora backup …` | 备份脚本用的本地工具：封条、核验、WebDAV 异地上传与签名清单 |
 
