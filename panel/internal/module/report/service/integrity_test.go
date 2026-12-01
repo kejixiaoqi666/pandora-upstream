@@ -372,3 +372,7 @@ func (f *fakePorts) CheckRetiredRuntime(context.Context) (integrity.Result, erro
 func (f *fakePorts) CheckLongOfflineServers(context.Context, time.Time) (integrity.Result, error) {
 	return f.check("CheckLongOfflineServers")
 }
+
+func (f *fakePorts) CheckZeroTrafficNodes(context.Context, time.Time) (integrity.Result, error) {
+	return f.check("CheckZeroTrafficNodes")
+}

@@ -78,3 +78,82 @@ func TestCheckRetiredRuntimePG(t *testing.T) {
 		t.Fatalf("清理后不应报警：%+v %v", got, err)
 	}
 }
+
+// 在役节点长时间零流量：能下发、在启用的权限组里、服务器 30 分钟内有心跳、建满 48 小时、近 48 小时上下行合计为 0 才算。
+// 各条件都取边界两侧：建了 48 小时算、47 小时不算；心跳 29 分钟前算、31 分钟前不算；草稿节点、只在停用权限组里的不算；
+// 48 小时以前的流量不算数，窗口里有一个字节就不算。
+func TestCheckZeroTrafficNodesPG(t *testing.T) {
+	e, ctx := newTrafficEnv(t)
+	now := time.Now().UTC() // 建时与心跳写的是库的 now()（事务开始的时刻），比它早一点：边界两侧各留出余量
+	before, err := e.svc.CheckZeroTrafficNodes(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := func(status string) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		code := poolRandName(t, "zp")
+		if err := e.row(ctx, `INSERT INTO node_pools (code, name, status) VALUES (?, ?, ?) RETURNING id`, code, "池 "+code, status).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	on, off := pool("active"), pool("disabled")
+	port := 32000
+	node := func(beat, created string, active bool, pools ...uuid.UUID) uuid.UUID {
+		t.Helper()
+		srv := seedTrafficServer(t, ctx, e)
+		e.mustExec(t, ctx, `UPDATE servers SET status = 'ready', last_heartbeat_at = `+beat+` WHERE id = ?`, srv)
+		n := seedTrafficNode(t, ctx, e, &srv, "1.00")
+		port++
+		state := "draft"
+		if active {
+			state = "active"
+		}
+		e.mustExec(t, ctx, `UPDATE nodes SET serving_status = ?, node_type = 'vless', server_host = 'node.example.test',
+		server_port = ?, listen_l4 = 'tcp', protocol_schema_version = 1, created_at = `+created+` WHERE id = ?`, state, port, n)
+		for _, p := range pools {
+			e.mustExec(t, ctx, `INSERT INTO node_pool_members (node_id, pool_id) VALUES (?, ?)`, n, p)
+		}
+		return n
+	}
+	const (
+		beatFresh = "now() - interval '29 minutes'"
+		beatStale = "now() - interval '31 minutes'"
+		age48     = "now() - interval '48 hours'"
+		age47     = "now() - interval '47 hours'"
+	)
+	silent := node(beatFresh, age48, true, on)          // 算
+	silentBoth := node(beatFresh, age48, true, off, on) // 停用池之外还在启用池里：算
+	busy := node(beatFresh, age48, true, on)
+	young := node(beatFresh, age47, true, on)
+	staleBeat := node(beatStale, age48, true, on)
+	draft := node(beatFresh, age48, false, on)
+	offOnly := node(beatFresh, age48, true, off)
+	unpooled := node(beatFresh, age48, true)
+	hourly := `INSERT INTO node_traffic_hourly (node_id, hour_start, upload_bytes, download_bytes) VALUES (?, ?, ?, ?)`
+	e.mustExec(t, ctx, hourly, busy, now.Truncate(time.Hour), 0, 1)
+	e.mustExec(t, ctx, hourly, silent, now.Add(-ZeroTrafficAlertAfter-2*time.Hour).Truncate(time.Hour), 10, 20) // 窗口以前的不算数
+
+	got, err := e.svc.CheckZeroTrafficNodes(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Count != before.Count+2 {
+		t.Fatalf("应只多出 2 个（两个零流量的老节点）：%+v，之前 %d", got, before.Count)
+	}
+	for _, id := range []uuid.UUID{busy, young, staleBeat, draft, offOnly, unpooled} {
+		if slices.Contains(got.Sample, id.String()) {
+			t.Fatalf("%s 不该算：%+v", id, got)
+		}
+	}
+	if before.Count == 0 && !slices.Equal(got.Sample, []string{silentBoth.String(), silent.String()}) {
+		t.Fatalf("样例应是两个零流量节点、新的在前：%+v", got)
+	}
+
+	// 窗口最早的那个小时桶里有流量也算有流量（窗口按整点往前放，宁可少报）
+	e.mustExec(t, ctx, hourly, silent, now.Add(-ZeroTrafficAlertAfter).Truncate(time.Hour), 1, 0)
+	if got, err = e.svc.CheckZeroTrafficNodes(ctx, now); err != nil || got.Count != before.Count+1 || slices.Contains(got.Sample, silent.String()) {
+		t.Fatalf("有了流量后不该再算：%+v %v", got, err)
+	}
+}

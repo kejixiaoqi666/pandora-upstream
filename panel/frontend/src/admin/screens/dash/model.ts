@@ -178,6 +178,7 @@ const INTEGRITY_CHECKS: ReadonlyArray<{ code: string; label: string; target: Tar
   { code: 'subscription_close_overdue', label: '过期订阅没关续费窗口', target: { module: 'users', tab: 'list' } },
   { code: 'node_retired_runtime', label: '已退役节点还有运行状态', target: { module: 'nodes', tab: 'nodes' } },
   { code: 'server_offline_long', label: '服务器长时间离线', target: { module: 'servers', tab: null } },
+  { code: 'node_zero_traffic', label: '在役节点长时间零流量', target: { module: 'nodes', tab: 'nodes' } },
   { code: 'subscription_no_serving_node', label: '有效订阅的线路里没有可服务节点', target: { module: 'plans', tab: null } },
   { code: 'plan_name_traffic_mismatch', label: '套餐名里的流量与额度不符', target: { module: 'plans', tab: null } },
 ]

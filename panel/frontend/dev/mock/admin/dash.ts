@@ -112,12 +112,13 @@ const INTEGRITY_CODES = [
   'subscription_close_overdue',
   'node_retired_runtime',
   'server_offline_long',
+  'node_zero_traffic',
   'subscription_no_serving_node',
   'plan_name_traffic_mismatch',
 ]
 
-// 巡检结果（照 report/service/integrity.go）：两台服务器长时间离线在报，其余为 0；已确认的记 acked_at
-const INTEGRITY_FAILING: Record<string, number> = { server_offline_long: 2 }
+// 巡检结果（照 report/service/integrity.go）：两台服务器长时间离线、一个在役节点长时间零流量在报，其余为 0；已确认的记 acked_at
+const INTEGRITY_FAILING: Record<string, number> = { server_offline_long: 2, node_zero_traffic: 1 }
 const integrityFailingSince = new Date(Date.now() - 2 * 86400_000).toISOString()
 const integrityAcked = new Map<string, string>()
 
@@ -143,7 +144,7 @@ export const dash: MockModule = {
         // 与订单假后端同一份数据：待支付筛选里能看到这几张
         { kind: 'orders_pending_stale', count: stalePendingCount(1800 * 1000), threshold_seconds: 1800 },
         { kind: 'notifications_backlog', queued: BACKLOG.counts.ready + BACKLOG.counts.scheduled, failed_total: BACKLOG.counts.failed_total, backlog_state: BACKLOG.backlog_state },
-        // 数据巡检：服务器长时间离线 2 台在报，其余为 0（有没确认的违例时总览待办才出第四格「数据巡检」）
+        // 数据巡检：服务器长时间离线 2 台、在役节点长时间零流量 1 个在报，其余为 0（有没确认的违例时总览待办才出第四格「数据巡检」）
         { kind: 'integrity', checks: INTEGRITY_CODES.map((code) => integrityCheck(code, checkedAt)) },
       ]
       ctx.send(200, { as_of: new Date().toISOString(), items })

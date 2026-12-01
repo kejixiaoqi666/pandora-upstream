@@ -1299,6 +1299,24 @@ pg -c "SELECT id, name, status, last_heartbeat_at FROM servers WHERE id = '<服�
 
 **修好之后。** 心跳恢复，或节点停用、服务器转维护后，下一轮巡检回到 0。
 
+### node_zero_traffic 在役节点长时间零流量
+
+**是什么。** 节点能下发（在役、没超流量、服务器就绪）、在启用的权限组里、服务器 30 分钟内有心跳（`ServerOfflineAlertAfter`；更久没心跳的归上一节）、建满 48 小时（`ZeroTrafficAlertAfter`），但最近 48 小时上下行合计为 0。心跳只说明机器连得出来，不说明用户连得进去：入站端口被封、证书或 SNI 坏了、端口被别的程序占了，后台都还显示「运行中」。没人用的冷门线路两天没流量也会算进来，以确认后的结论为准。草稿、已停用的节点，只在停用的权限组里的节点不算。样例是节点 id（新的在前）。只报警，不改状态。告警只在个数变多时发。
+
+**确认。**
+
+```bash
+pg -c "SELECT n.name, n.serving_status, s.name AS server, s.last_heartbeat_at, n.created_at,
+  (SELECT max(h.hour_start) FROM node_traffic_hourly h WHERE h.node_id = n.id AND h.upload_bytes + h.download_bytes > 0) AS last_traffic_hour
+  FROM nodes n JOIN servers s ON s.id = n.server_id WHERE n.id = '<节点 id>';"
+```
+
+`last_traffic_hour` 为空或早于 48 小时前，就是这一项说的情况。再用真实客户端按订阅里的这条线路连一次，并从面板机以外的网络测一下节点的入站端口通不通。
+
+**处理。** 不改库。连不上就修节点（入站、证书、端口占用、机器的防火墙或云厂商的安全组）；机器不要了或暂时不用，就在后台把节点停用。确实是没人用的冷门线路，在「巡检明细」里点「确认」，个数不涨就不再提醒。
+
+**修好之后。** 节点有了流量，或节点停用后，下一轮巡检回到 0。
+
 ### subscription_no_serving_node 有效订阅的线路里没有可服务节点
 
 **是什么。** 订阅是 active 且没到期，但它的套餐绑的权限组里没有一个可服务节点（在役、没超流量、服务器就绪且见过心跳，与套餐列表的「可服务节点」同口径）。用户拉到的订阅里没有线路。管理员的订阅不算（管理员拿全部节点）；只按套餐绑的池算，不看池的用户组限定和单独授权的节点。样例是订阅 id。只报警，不改数据。

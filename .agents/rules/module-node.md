@@ -100,6 +100,10 @@ globs:
 - 改设备策略（`SetDevicePolicy`）只在 settings 报告值真的变了时 `MarkUsersChanged`；在线设备总览 `OnlineDevices` 只统计 active 订阅。
 - 在线统计窗口只读 `settings` 的 `DevicePolicy` / `ValidDeviceWindow`（`service/devices.go`）；strict 超限集合只由任务 `RecheckStrictDevices` 写 Redis `node:devices_strict_set`，`poolRosters` 只读，不在会话里按在线表现算。
 
+## 数据巡检（`service/integrity.go`、`repo/integrity.go`）
+- 给 report 的三项只读检查，都只报警、不改状态：`CheckRetiredRuntime`（退役节点还有运行状态）、`CheckLongOfflineServers`（ready 且有在役节点的服务器超过 `ServerOfflineAlertAfter` 30 分钟没心跳）、`CheckZeroTrafficNodes`（在役节点长时间零流量，12-01 起）。
+- 零流量的口径：候选是 `repo.ZeroTrafficCandidates`（`DeliverableNodeCond`、至少在一个 status = 'active' 的权限组里、服务器心跳晚于 now − `ServerOfflineAlertAfter`、`created_at` ≤ now − `ZeroTrafficAlertAfter`（48 小时）），流量经 usage 的 `NodeLiveStats` 只按候选读（小时桶起点 ≥ 窗口起点取整到整点，含窗口起点那个桶，宁可少报）；合计为 0 的算违例，样例是节点 id、新的在前。按创建时刻算，不看上线或改绑的时刻；冷门线路两天没人用也会报，由管理员「确认」。用例 `integrity_pg_test.go` 的 `TestCheckZeroTrafficNodesPG`（建满 48 / 47 小时、心跳 29 / 31 分钟、草稿、只在停用池、窗口外的旧流量与窗口第一个桶的流量）。
+
 ## 并发与单进程假设
 - `Sessions` 的纪元轮次、`MinRoundGap`（缺省 1s）合并推送；发送队列满则 `ErrSessionOverflow` 断流重连。心跳合写、PG LISTEN 纪元、多实例分流尚未做：会话状态在进程内，按单 `serve` 实例设计。
 - 全量名单按 `UsersChunkSize`（500 人，一块编码后不到 32 KB）分块，发送循环逐块现转现发（`wire/convert.go` 的 `UsersFullChunks`），不要改回先转整份再发：gRPC 发送缓冲 32 KB 以上直接占 1 MB 一档，合批对齐后几百条流同时发全量，块大或整份先转就是几百 MB 的瞬时内存（10-14 闸门量到，守卫 `TestUsersFullChunkFitsSendBuffer`）。增量上限是另一个常量 `UsersDeltaMax`（5000），增量不分块。
