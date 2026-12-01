@@ -24,14 +24,20 @@ import (
 // 桶的规矩（TCP 与 UDP 不对称，是故意的）：
 //   - UDP 从不等：SS 的 UDP 上行在全入站共用的读循环里同步写，等令牌会卡住所有人的 UDP。令牌够就扣，
 //     不够时允许欠到 debt，再欠就丢包（与链路拥塞丢包同语义，QUIC 等自带拥塞控制的会退让）。
-//   - TCP 只从正余额里取，一次最多 step，取不到就睡到够为止；睡可被连接关闭、读写截止时间、入站关闭打断。
-//     TCP 不欠账，于是 UDP 的欠账额度就是留给它的余地：TCP 压满时余额在 0 附近，UDP 包到了照样能扣，
-//     探测、语音、游戏这类小包不排在 TCP 后面。
+//     丢掉的上行包 WriteTo 返回 0（与按用户限速丢包同一个口径），调用方按返回值记流量，丢的不计费。
+//   - TCP 只在余额 ≥ 0 时取，一次整块扣 step 以内（可以扣成负数），之后别的 TCP 读写都要等余额回到 0。
+//     所以 TCP 最多让余额欠一个 step，与连接数无关。谁先醒谁先取，每条连接每轮取一块，一次取得多的
+//     不会被取得少的挤掉（同 rate.Limiter 的先来先得）。取到之前睡，睡可被连接关闭、读写截止时间、入站关闭打断。
+//     写：先取后写，被打断时这一段既没写出去也没扣。
+//     读：先从底层读（最多一个 step：数据已在内核缓冲里，拖着不读只会让对端重传），再取；被打断时这次 Read
+//     返回 0 与错误，读到的数据留在连接里（held），下次 Read 先取额度再按顺序交出，不丢不重复。连接关掉时
+//     留下的数据直接丢：没扣过额度，也没交给调用方，不计费。
 //   - 有 TCP 在等时 UDP 最多拿一半：另记一个按 rate/2 回填的 UDP 份额，份额用完且有 TCP 在等就丢 UDP 包。
 //     否则一个用户灌 UDP 就能把全入站的 TCP 饿死（实测 TCP 掉到 0）。没有 TCP 在等时不看份额，UDP 可以用满。
+//     份额上下行共用：同一个用户把上行灌满时，回包也被份额挡掉大半（实测下行只剩约 0.01 Mbps）。
 //   - 容量按速率缩放：burst 取 burstWindow 的量（至少 nodeBandwidthMinBurst），低速率下交互延迟不被大突发拖慢。
 //
-// 任意一段时间 T 内放出的字节不超过 rate·T + burst + debt + 一个最大 UDP 包。
+// 任意一段时间 T 内放出的字节不超过 rate·T + burst + max(step, debt + 一个最大 UDP 包)。
 
 const (
 	// nodeBandwidthMaxMbps 是总带宽上限的最大取值（100 Gbps），与面板 protocol.BandwidthLimitMax 同值。
@@ -56,8 +62,8 @@ func nodeBandwidthMbps(cfg *core.InboundConfig) int {
 type nodeBandwidth struct {
 	rate  float64 // 每秒字节
 	burst float64 // 余额上限
-	debt  float64 // UDP 最多欠多少；TCP 不欠
-	step  int     // TCP 一次取多少
+	debt  float64 // UDP 最多欠多少
+	step  int     // TCP 一次最多取多少（也最多欠这么多）
 
 	done      chan struct{} // 入站关闭时关上，叫醒所有在等令牌的 TCP 读写
 	closeOnce sync.Once
@@ -121,17 +127,17 @@ func (b *nodeBandwidth) allowPacket(n int) bool {
 	return true
 }
 
-// takeStream 给 TCP 取 n（≤ step）字节：余额够就扣下返回 0，否则返回还要等多久（不扣）。
+// takeStream 给 TCP 取 n（≤ step）字节：余额 ≥ 0 就整块扣下（可扣成负数）返回 0，否则返回要等多久（不扣）。
 func (b *nodeBandwidth) takeStream(n int) time.Duration {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.refillLocked(time.Now())
-	if b.tokens >= float64(n) {
+	if b.tokens >= 0 {
 		b.tokens -= float64(n)
 		return 0
 	}
 	// 至少睡 1ms：差得极少时别空转。
-	return max(time.Duration((float64(n)-b.tokens)/b.rate*float64(time.Second)), time.Millisecond)
+	return max(time.Duration(-b.tokens/b.rate*float64(time.Second)), time.Millisecond)
 }
 
 // limitTCP 给上游 TCP 连接套上总带宽；b 为 nil 或连接为 nil 时原样返回。
@@ -161,15 +167,35 @@ type bandwidthConn struct {
 	writeDeadline time.Time
 	closed        bool
 	wake          chan struct{} // 改截止时间或关闭时关上并换新
+
+	// held 是被打断的那次 Read 从底层读到、还没交出的数据，heldErr 是底层那次 Read 一起返回的错误
+	// （交完 held 再给）。只有 Read 碰它们（Read 不并发调用，同 io.Reader 惯例）。
+	held    []byte
+	heldErr error
 }
 
 func (c *bandwidthConn) Read(p []byte) (int, error) {
-	n, err := c.Conn.Read(p)
-	if n > 0 {
-		// 先收下再等：数据已在内核缓冲里，拖着不读只会让对端重传。等被打断时数据照样交出去。
-		if waitErr := c.wait(n, false); waitErr != nil && err == nil {
-			err = waitErr
+	if len(c.held) > 0 {
+		n := min(len(p), len(c.held))
+		if err := c.wait(n, false); err != nil {
+			return 0, err
 		}
+		copy(p, c.held[:n])
+		if c.held = c.held[n:]; len(c.held) > 0 {
+			return n, nil
+		}
+		err := c.heldErr
+		c.held, c.heldErr = nil, nil
+		return n, err
+	}
+	n, err := c.Conn.Read(p[:min(len(p), c.bw.step)])
+	if n == 0 {
+		return 0, err
+	}
+	if waitErr := c.wait(n, false); waitErr != nil {
+		// 没取到额度就不交出：留到下次，免得被打断的读无账放行。
+		c.held, c.heldErr = append([]byte(nil), p[:n]...), err
+		return 0, waitErr
 	}
 	return n, err
 }
@@ -190,39 +216,34 @@ func (c *bandwidthConn) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-// wait 按 step 分段取 n 字节的令牌，直到取够、连接关闭、入站关闭或截止时间到。
+// wait 取 n（≤ step）字节的额度，直到取到、连接关闭、入站关闭或截止时间到。
 func (c *bandwidthConn) wait(n int, write bool) error {
-	for n > 0 {
-		step := min(n, c.bw.step)
-		for {
-			d := c.bw.takeStream(step)
-			if d == 0 {
-				break
-			}
-			c.mu.Lock()
-			closed, wake := c.closed, c.wake
-			deadline := c.readDeadline
-			if write {
-				deadline = c.writeDeadline
-			}
-			c.mu.Unlock()
-			if closed {
-				return net.ErrClosed
-			}
-			if !deadline.IsZero() {
-				left := time.Until(deadline)
-				if left <= 0 {
-					return os.ErrDeadlineExceeded
-				}
-				d = min(d, left)
-			}
-			if !c.sleep(d, wake) {
-				return net.ErrClosed
-			}
+	for {
+		d := c.bw.takeStream(n)
+		if d == 0 {
+			return nil
 		}
-		n -= step
+		c.mu.Lock()
+		closed, wake := c.closed, c.wake
+		deadline := c.readDeadline
+		if write {
+			deadline = c.writeDeadline
+		}
+		c.mu.Unlock()
+		if closed {
+			return net.ErrClosed
+		}
+		if !deadline.IsZero() {
+			left := time.Until(deadline)
+			if left <= 0 {
+				return os.ErrDeadlineExceeded
+			}
+			d = min(d, left)
+		}
+		if !c.sleep(d, wake) {
+			return net.ErrClosed
+		}
 	}
-	return nil
 }
 
 // sleep 睡 d，或被 wake 提前叫醒；入站关闭时返回 false。睡着期间计入 tcpWaiting。
@@ -301,7 +322,7 @@ func (c *bandwidthPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 
 func (c *bandwidthPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	if !c.bw.allowPacket(len(p)) {
-		return len(p), nil // 超额丢包，对调用方与链路上丢包一样
+		return 0, nil // 超额丢包：返回 0，调用方按返回值记流量，丢的不计费
 	}
 	return c.PacketConn.WriteTo(p, addr)
 }

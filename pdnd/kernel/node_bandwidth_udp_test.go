@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net"
 	"slices"
 	"sync"
@@ -276,5 +277,63 @@ func TestNodeBandwidthSharedByTCPAndUDP(t *testing.T) {
 	// 有 TCP 在等时 UDP 最多拿一半：TCP 至少应有上限的四分之一（留出测量余量）。
 	if float64(2*tcp) < bandwidthTestRate*elapsed.Seconds()/4 {
 		t.Fatalf("TCP 被 UDP 灌包饿死：只有 %.2f Mbps", mbps(float64(2*tcp)))
+	}
+}
+
+// 被总带宽丢掉的 UDP 上行包不计流量：经真实 ApplyInbound 起的 SS 入站，约 4.8 Mbps 灌 1 秒，记下的上行
+// 等于上游实际收到的；不配上限的对照同样相等。改前丢包时 WriteTo 返回 len(p)，1 Mbps 下记了约 4 倍。
+func TestNodeBandwidthDroppedUDPNotBilled(t *testing.T) {
+	if testing.Short() {
+		t.Skip("限速测试需要真实等待")
+	}
+	for _, limited := range []bool{false, true} {
+		t.Run(fmt.Sprintf("limited=%v", limited), func(t *testing.T) {
+			raw := map[string]any{"method": "aes-128-gcm"}
+			if limited {
+				raw["bandwidth_limit_mbps"] = json.Number("1")
+			}
+			SetShutdownDrain(0)
+			t.Cleanup(func() { SetShutdownDrain(DefaultShutdownDrain) })
+			user := core.User{ID: 7104, UUID: "bandwidth-billing"}
+			c, port, tag := startLifecycleCore(t, lifecycleProto{name: "shadowsocks", raw: raw}, []core.User{user})
+			sink, err := net.ListenPacket("udp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = sink.Close() })
+			var received atomic.Int64
+			go func() {
+				buf := make([]byte, 2048)
+				for {
+					n, _, err := sink.ReadFrom(buf)
+					if err != nil {
+						return
+					}
+					received.Add(int64(n))
+				}
+			}()
+			pc, _ := ssUDPTestClient(t, port, user.UUID)
+			payload := make([]byte, 1200)
+			for end := time.Now().Add(time.Second); time.Now().Before(end); {
+				_, _ = pc.WriteTo(payload, sink.LocalAddr())
+				time.Sleep(2 * time.Millisecond)
+			}
+			time.Sleep(300 * time.Millisecond)
+			traffic, err := c.GetTraffic(tag)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var billed int64
+			for _, tr := range traffic {
+				if tr.ID == user.ID {
+					billed += tr.Upload
+				}
+			}
+			got := received.Load()
+			t.Logf("上游收到 %d 字节，记上行 %d 字节", got, billed)
+			if got == 0 || billed < got-2400 || billed > got+2400 {
+				t.Fatalf("记上行 %d 字节，上游实际收到 %d 字节", billed, got)
+			}
+		})
 	}
 }

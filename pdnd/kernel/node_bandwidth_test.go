@@ -1,11 +1,14 @@
 package kernel
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,10 +66,11 @@ func TestNodeBandwidthNilPassThrough(t *testing.T) {
 	}
 }
 
-// drainedBandwidth 建一个 1 Mbps（125000 B/s）的桶并取空，之后再要 125000 字节约等 1 秒。
+// drainedBandwidth 建一个 1 Mbps（125000 B/s）的桶、欠着 1 秒的量：TCP 要一次睡约 1 秒才取得到，
+// 不被叫醒就打断不了（守改截止时间、关连接时的唤醒）。
 func drainedBandwidth() *nodeBandwidth {
 	b := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("1")}})
-	b.allowPacket(int(b.burst))
+	b.tokens = -b.rate
 	return b
 }
 
@@ -81,8 +85,8 @@ func TestNodeBandwidthWaitInterrupted(t *testing.T) {
 	read := func(c, peer net.Conn) error {
 		go func() { _, _ = peer.Write(make([]byte, size)) }()
 		n, err := c.Read(make([]byte, size))
-		if n == 0 {
-			t.Error("读到的数据应照样交出")
+		if n != 0 {
+			t.Errorf("被打断的这次 Read 交出了 %d 字节，应返回 0、数据留到下次", n)
 		}
 		return err
 	}
@@ -133,9 +137,11 @@ func TestNodeBandwidthWaitInterrupted(t *testing.T) {
 	}
 }
 
-// UDP 从不等令牌：桶空、欠到上限后照样立刻返回（超额的包丢掉），不会卡住 SS 共用的读循环。
+// UDP 从不等令牌：桶空、欠到上限后照样立刻返回（超额的包丢掉、返回 0），不会卡住 SS 共用的读循环。
 func TestNodeBandwidthPacketConnNeverBlocks(t *testing.T) {
-	b := drainedBandwidth()
+	b := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("1")}})
+	for b.allowPacket(1000) { // 欠到上限（16 KiB），约 130 ms 还清
+	}
 	server, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -148,9 +154,9 @@ func TestNodeBandwidthPacketConnNeverBlocks(t *testing.T) {
 	conn := limitUDP(raw, b)
 	defer conn.Close()
 	start := time.Now()
-	for range 200 { // 200 KB：远超欠账额度（16 KiB）
-		if n, err := conn.WriteTo(make([]byte, 1000), server.LocalAddr()); err != nil || n != 1000 {
-			t.Fatalf("超额丢包对调用方应当像发出去了：n=%d err=%v", n, err)
+	for range 200 { // 200 KB：远超欠账额度
+		if n, err := conn.WriteTo(make([]byte, 1000), server.LocalAddr()); err != nil || n != 0 {
+			t.Fatalf("超额丢包应返回 0 且不报错（丢的不计费）：n=%d err=%v", n, err)
 		}
 	}
 	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
@@ -297,5 +303,145 @@ func TestNodeBandwidthDelInboundNotStuck(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("删入站用了 %v，被等令牌的读写拖住", elapsed)
+	}
+}
+
+// readHookConn 在底层每次 Read 之后调 after（模拟读完立刻被设了截止时间、被关）。
+type readHookConn struct {
+	net.Conn
+	after func()
+}
+
+func (c *readHookConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.after()
+	return n, err
+}
+
+// 等额度时被打断的 Read 不交出数据：32 条连接各读一次，底层一读完就把截止时间设成现在。交出的字节不超过
+// 桶里原有的、一个 step 与这段时间的回填（改前被打断照样交出全部读到的，32 × 32 KiB）。
+func TestNodeBandwidthCanceledReadsStayInBudget(t *testing.T) {
+	b := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("1")}})
+	const conns, size = 32, 32 << 10
+	start := time.Now()
+	delivered := 0
+	for range conns {
+		raw, peer := net.Pipe()
+		defer raw.Close()
+		defer peer.Close()
+		go func() { _, _ = peer.Write(make([]byte, size)) }()
+		var c net.Conn
+		c = limitTCP(&readHookConn{Conn: raw, after: func() { _ = c.SetReadDeadline(time.Now()) }}, b)
+		n, _ := c.Read(make([]byte, size))
+		delivered += n
+	}
+	limit := b.burst + float64(b.step) + b.rate*time.Since(start).Seconds()
+	t.Logf("交出 %d 字节，上界 %.0f", delivered, limit)
+	if float64(delivered) > limit {
+		t.Fatalf("被打断的读交出了 %d 字节，超过额度上界 %.0f", delivered, limit)
+	}
+}
+
+// 被打断的 Read 返回 0 与错误，读到的数据留在连接里，之后的 Read 按顺序交出，不丢不重复，EOF 跟在最后。
+func TestNodeBandwidthCanceledReadDeliveredLater(t *testing.T) {
+	b := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("1")}})
+	raw, peer := net.Pipe()
+	defer raw.Close()
+	want := make([]byte, 40_000)
+	for i := range want {
+		want[i] = byte(i * 7)
+	}
+	go func() {
+		_, _ = peer.Write(want)
+		_ = peer.Close()
+	}()
+	c := limitTCP(raw, b)
+	var got []byte
+	buf := make([]byte, 8192)
+	timeouts := 0
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Millisecond))
+		n, err := c.Read(buf)
+		got = append(got, buf[:n]...)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			if n != 0 {
+				t.Fatalf("被打断的 Read 交出了 %d 字节", n)
+			}
+			timeouts++
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if timeouts == 0 {
+		t.Fatal("一次都没被打断，用例不成立")
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("交出 %d 字节，期望 %d 字节且逐字节一致", len(got), len(want))
+	}
+}
+
+// 一次写得多的连接不被写得少的挤掉：8 Mbps，16 条每次写 1460 字节、1 条每次写 12500 字节，2 秒。
+// 改前取额度要求余额够整块，写得少的总在余额刚回到几 KB 时先取走，写得多的只剩前者的约 1/3。
+func TestNodeBandwidthLargeWritesNotStarved(t *testing.T) {
+	if testing.Short() {
+		t.Skip("限速测试需要真实等待")
+	}
+	b := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("8")}})
+	const smalls, small, large = 16, 1460, 12500
+	var counts [smalls + 1]atomic.Int64
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range smalls + 1 {
+		size := small
+		if i == smalls {
+			size = large
+		}
+		raw, peer := net.Pipe()
+		defer raw.Close()
+		defer peer.Close()
+		go func() { _, _ = io.Copy(io.Discard, peer) }()
+		c := limitTCP(raw, b)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			buf := make([]byte, size)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				n, err := c.Write(buf)
+				counts[i].Add(int64(n))
+				if err != nil {
+					return
+				}
+			}
+		}()
+	}
+	start := time.Now()
+	time.Sleep(2 * time.Second)
+	elapsed := time.Since(start)
+	var got [smalls + 1]int64
+	var total int64
+	for i := range counts {
+		got[i] = counts[i].Load()
+		total += got[i]
+	}
+	close(stop)
+	wg.Wait()
+	mbps := func(n int64) float64 { return float64(n) * 8 / elapsed.Seconds() / 1e6 }
+	smallAvg := (total - got[smalls]) / smalls
+	t.Logf("写得少的平均 %.3f Mbps，写得多的 %.3f Mbps，合计 %.2f Mbps", mbps(smallAvg), mbps(got[smalls]), mbps(total))
+	if limit := b.rate*elapsed.Seconds() + b.burst + float64(b.step); float64(total) > limit {
+		t.Fatalf("合计 %d 字节超过上界 %.0f", total, limit)
+	}
+	if got[smalls] < smallAvg*8/10 {
+		t.Fatalf("写得多的连接被挤掉：%.3f Mbps，写得少的平均 %.3f Mbps", mbps(got[smalls]), mbps(smallAvg))
 	}
 }
