@@ -3,6 +3,7 @@ package task
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -117,23 +118,26 @@ func (m *Module) pack(ctx context.Context, _ *asynq.Task) error {
 	return nil
 }
 
+// retention 逐表清过了保留期的行。一张表出错接着清后面的（删到批数上限的照样记积压），错误最后 errors.Join 一起返回；
+// 只有 ctx 取消或到期才停。
 func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
 	now := m.now()
 	fields := make([]zap.Field, 0, len(service.RetentionTables)+1)
 	var total int64
+	var errs []error
 	for _, table := range service.RetentionTables {
 		deleted, err := jobs.PurgeInBatches(ctx, purgeBatch, maxBatches, func(ctx context.Context, limit int) (int64, error) {
 			return m.svc.PurgeRetention(ctx, table, now, limit)
 		})
-		if err != nil {
-			if ctx.Err() != nil {
-				return err
-			}
-			return fmt.Errorf("访问留证保留期清理 %s: %w", table, err)
-		}
 		total += deleted
 		fields = append(fields, zap.Int64(table, deleted))
+		if err != nil {
+			if ctx.Err() != nil {
+				return errors.Join(append(errs, err)...)
+			}
+			errs = append(errs, fmt.Errorf("访问留证保留期清理 %s: %w", table, err))
+		}
 	}
 	plog.From(ctx).Info("access retention done", append([]zap.Field{zap.Int64("total", total)}, fields...)...)
-	return nil
+	return errors.Join(errs...) // 没出错时是 nil
 }

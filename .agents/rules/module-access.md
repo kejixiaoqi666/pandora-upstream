@@ -20,5 +20,5 @@ globs:
 
 ## 打包与保留期
 - 旧日打包（`PackOld`，任务 `access:pack` 每天 04:12，`service/pack.go`、`pack_run.go`）：最近 `PackHotDays`（3 天，UTC，含今天）保持逐行，更早的按（账号, 日）每单元一个事务：`TakeDaily` 删出原行 → 与已有块合并 → 编码 → `verifyPack` 逐字段比对 → 写块，任一步失败整单元回滚。块格式带版本字节、无损；分钟列表的合并与库函数 `access_minutes_union`（00141）同口径，改一边要改另一边。迟到的旧窗口先落热表，下一轮并进块。
-- 保留期（`service/retention.go`，任务 `retention:access` 每天 03:52，每表每轮最多 200 批 × 5000 行）：窗口登记 7 天（`WindowRetentionDays`，合并待拍板第 5 项；登记只为去重，没有页面读它），日汇总、打包块、中转日汇总、缺口按后台「数据保留」的 `access_days`（缺省 90 天）。`access_origins`、`access_status` 不清。彻底清除用户时由 `purge_user_data` 按他的 `node_uid` 删日汇总与打包块（00200，原号 00179），分流规则审计的 `audit_daily` 同样（00201）。
+- 保留期（`service/retention.go`，任务 `retention:access` 每天 03:52，每表每轮最多 200 批 × 5000 行；一张表出错接着清后面的，删到上限的照样记积压，错误最后 `errors.Join` 返回，只有 ctx 取消或到期才停，守卫 `task` 的 `TestRetentionContinuesAfterTableError`）：窗口登记 7 天（`WindowRetentionDays`，合并待拍板第 5 项；登记只为去重，没有页面读它），日汇总、打包块、中转日汇总、缺口按后台「数据保留」的 `access_days`（缺省 90 天）。`access_origins`、`access_status` 不清。彻底清除用户时由 `purge_user_data` 按他的 `node_uid` 删日汇总与打包块（00200，原号 00179），分流规则审计的 `audit_daily` 同样（00201）。
 - 健康告警（`EvaluateHealth`，任务 `access:health` 每 10 分钟）：只看 `access_status`，某台服务器 6 小时没上报或记不全就提醒，超过 7 天没上报当作已下线不再提醒；告警键在同一次事件里稳定，重复评估不重发。
