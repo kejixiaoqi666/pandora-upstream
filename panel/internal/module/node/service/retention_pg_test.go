@@ -161,7 +161,7 @@ func TestPurgeRetentionFloorPG(t *testing.T) {
 		 load1_cp, load5_cp, load15_cp, net_rx_bytes, net_tx_bytes, tcp_conns, uptime_sec)
 	VALUES (?, now() - interval '3 days', 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0)`, f.server)
 
-	// 库函数的最后一道闸是 7 天（00187，与设置的下限一致）：调用方传 now() 也只删 7 天以前的
+	// 库函数的最后一道闸是 7 天（00192，与设置的下限一致）：调用方传 now() 也只删 7 天以前的
 	before := e.count(t, ctx, `SELECT count(*) FROM node_metrics WHERE recorded_at < now() - interval '7 days'`)
 	var n int
 	if err := e.row(ctx, `SELECT purge_node_metrics(now(), 10000)`).Scan(&n); err != nil {
