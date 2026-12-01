@@ -22,21 +22,26 @@ func AddInterval(from time.Time, interval string, count int) time.Time {
 	if count <= 0 {
 		count = 1
 	}
+	return shiftInterval(from, interval, count)
+}
+
+// shiftInterval 按计费周期推进 n 期，n 为负往回推。
+func shiftInterval(from time.Time, interval string, n int) time.Time {
 	switch interval {
 	case "day":
-		return from.AddDate(0, 0, count)
+		return from.AddDate(0, 0, n)
 	case "week":
-		return from.AddDate(0, 0, 7*count)
+		return from.AddDate(0, 0, 7*n)
 	case "month":
-		return from.AddDate(0, count, 0)
+		return from.AddDate(0, n, 0)
 	case "quarter":
-		return from.AddDate(0, 3*count, 0)
+		return from.AddDate(0, 3*n, 0)
 	case "year":
-		return from.AddDate(count, 0, 0)
+		return from.AddDate(n, 0, 0)
 	case "one_time":
-		return from.AddDate(100, 0, 0)
+		return from.AddDate(100*n, 0, 0)
 	default:
-		return from.AddDate(0, count, 0)
+		return from.AddDate(0, n, 0)
 	}
 }
 
@@ -53,6 +58,19 @@ func PeriodEndFor(start time.Time, p PriceSnapshot) time.Time {
 		return start.AddDate(0, 0, *p.ValidityDays).Truncate(time.Microsecond)
 	}
 	return AddInterval(start, p.Interval, p.IntervalCount).Truncate(time.Microsecond)
+}
+
+// PeriodStartFor 是 PeriodEndFor 的反推：期末为 end 的一整期从哪天起（往回推一期）。月末进位时（1 月 31 日 + 1 月 = 3 月 3 日）
+// 反推不回原处，只给估算用。
+func PeriodStartFor(end time.Time, p PriceSnapshot) time.Time {
+	if p.Interval == "one_time" && p.ValidityDays != nil && *p.ValidityDays > 0 {
+		return end.AddDate(0, 0, -*p.ValidityDays).Truncate(time.Microsecond)
+	}
+	count := p.IntervalCount
+	if count <= 0 {
+		count = 1
+	}
+	return shiftInterval(end, p.Interval, -count).Truncate(time.Microsecond)
 }
 
 // StackEnd 是一次性套餐叠加后的期末：原来已永久或新价永久 → 永久哨兵（原来已永久保持原期末，否则从 now 起）；

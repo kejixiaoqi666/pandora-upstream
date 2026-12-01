@@ -31,7 +31,6 @@ package service
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"time"
 
@@ -277,70 +276,54 @@ func purchasePaid(p repo.NodePurchase) decimal.Decimal {
 // 真实起止；上一条授权结束（priorEnd）之后履约、没记段的单按兼容口径估（estimateSpans），留在它在购买先后里的位置。
 func grantSpans(g subsvc.NodeGrant, purchases []repo.NodePurchase, priorEnd time.Time) []paidSpan {
 	var spans []paidSpan
-	var unrecorded []repo.NodePurchase // 与 spans 里 estimated 的段按先后一一对应
+	var from []repo.NodePurchase // 与 spans 一一对应，估算时取没记段那几张的履约时刻与周期
 	for _, p := range purchases {
 		switch {
 		case p.PeriodGrantID != nil:
 			if *p.PeriodGrantID == g.ID {
 				spans = append(spans, paidSpan{start: *p.PeriodStart, end: *p.PeriodEnd, until: *p.PeriodEnd, paid: purchasePaid(p)})
+				from = append(from, p)
 			}
 		case !p.FulfilledAt.Before(priorEnd):
-			unrecorded = append(unrecorded, p)
 			spans = append(spans, paidSpan{paid: purchasePaid(p), estimated: true})
+			from = append(from, p)
 		}
 	}
-	estimateSpans(spans, unrecorded, *g.ExpiresAt, g.Source != subsvc.NodeGrantSourceOrder)
+	estimateSpans(spans, from, *g.ExpiresAt, g.Source != subsvc.NodeGrantSourceOrder)
 	return spans
 }
 
-// estimateSpans 给没记段的单估位置（兼容口径，C2f 第三轮审查阻塞 1）。afterGift 为假（订单开的授权）往后接：每张从前一段（记没记段都算）
-// 的终点接上，不早于它的履约时刻，长度是从起点算的一个周期。为真（后台送的授权上续的）往前排：锚在第一张没记段的单之后、
-// 最早一段记了段的起点（没有就是授权到期），从锚往前首尾相接，每张的长度按它履约时刻起算的一个周期。
-func estimateSpans(spans []paidSpan, unrecorded []repo.NodePurchase, expires time.Time, afterGift bool) {
-	if len(unrecorded) == 0 {
-		return
-	}
-	if !afterGift {
-		var prevEnd time.Time
-		k := 0
-		for i := range spans {
-			if spans[i].estimated {
-				p := unrecorded[k]
-				k++
-				start := p.FulfilledAt
-				if prevEnd.After(start) {
-					start = prevEnd
-				}
-				end := purchaseEnd(p, start)
-				spans[i].start, spans[i].end, spans[i].until = start, end, end
-			}
-			prevEnd = spans[i].end
-		}
-		return
-	}
-	anchor, first := expires, slices.IndexFunc(spans, func(sp paidSpan) bool { return sp.estimated })
-	for _, sp := range spans[first:] {
-		if !sp.estimated && sp.start.Before(anchor) {
-			anchor = sp.start
-		}
-	}
-	k := len(unrecorded) - 1
+// estimateSpans 给没记段的单估位置（兼容口径，C2f 第三、四轮审查）。分不清时往晚了放、宁可多退（协调线程 12-01 定）：
+// 订单开的授权上的第一张单从履约时刻起往后推一个周期（授权就是它开的）；其余每一串连着的没记段的单，从紧跟在后面那段记了段的
+// 起点（后面没有记了段的就是授权现在的到期）往回首尾相接，每张往回推一个周期（真实的段是一期一期往后推的，往回推才对得上日历，
+// 按履约时刻起算的长度会差一两天，第四轮 Q4）。
+//
+// 往后接会把后台延长之后才买的单放早、算成用完，少退（第三轮 P4、第四轮 Q1，以及「记了段 → 延长 → 没记段 → 记了段」）；
+// 所有没记段的单共用一个锚会把排在记了段之后才买的单挪到前面，少退（第四轮阻塞）。往回排在后台改短或在这张单之后延长时会放晚，多退，
+// 逐单不超过实付。
+func estimateSpans(spans []paidSpan, from []repo.NodePurchase, expires time.Time, afterGift bool) {
+	anchor := expires
 	for i := len(spans) - 1; i >= 0; i-- {
-		if !spans[i].estimated {
-			continue
+		p := from[i]
+		switch {
+		case !spans[i].estimated:
+			anchor = spans[i].start
+		case i == 0 && !afterGift:
+			end := purchaseEnd(p, p.FulfilledAt)
+			spans[i].start, spans[i].end, spans[i].until = p.FulfilledAt, end, end
+		default:
+			start := subsvc.PeriodStartFor(anchor, subsvc.PriceSnapshot{Interval: p.SnapshotInterval, IntervalCount: p.SnapshotIntervalCount})
+			spans[i].start, spans[i].end, spans[i].until = start, anchor, anchor
+			anchor = start
 		}
-		p := unrecorded[k]
-		k--
-		start := anchor.Add(-purchaseEnd(p, p.FulfilledAt).Sub(p.FulfilledAt))
-		spans[i].start, spans[i].end, spans[i].until = start, anchor, anchor
-		anchor = start
 	}
 }
 
 // cutOverlaps 按购买先后截重叠：每张后买、记了段的单把之前各段最多能数到的地方截到它的起点。后台改短到期后再买，新段从改短后的
 // 到期起，与之前的段重叠的那几天只算在新段上；被改短拿走、整段落在新段之后的，截空。不能按起点排：被拿走的那段起点晚，
-// 排到新段后面会反过来截新段（C2f 第二轮审查阻塞 1）。估出的段不截别的段：它的位置可能是错的，拿它截会把真实付过钱的段截掉
-// （第三轮审查阻塞 1）；它自己照样被后买的记了段的单截。
+// 排到新段后面会反过来截新段（C2f 第二轮审查阻塞 1）。估出的段不截别的段：它的位置可能是错的，从到期往回排时可能落进前面
+// 记了段的段里，拿它截会把真实付过钱的段截掉、少退（第四轮应改 3，「记段 → 续没记段 → 后台改短」截了只退 17.12、应退 100.16）；
+// 代价是真被改短过的会多退前一段剩下的部分（第四轮 Q1 多退 0.97），按「分不清时宁可多退」保留。它自己照样被后买的记了段的单截。
 func cutOverlaps(spans []paidSpan) []paidSpan {
 	for j := 1; j < len(spans); j++ {
 		if spans[j].estimated {
