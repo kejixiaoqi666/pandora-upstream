@@ -350,6 +350,14 @@ func TestDefenseUDPAdapterSignalsAreObservationOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 首包认证后只登记会话，上游在会话自己的 goroutine 里建好才把它从建立期小队列发出去；三个重放包在那之前
+	// 就在 acceptUDPSalt 同步判掉、各报一条 replay_hit。所以 replay_hit 出现不代表首包已到 sink：
+	// 等本适配器判完三个重放、首包也到了 sink 再数（重放包被错放行时判不满三个，照样红）。
+	if ok, why := waitFor(3*time.Second, func() (bool, string) {
+		return a.udpDrops.replay.Load() == 3 && recvCount() >= 1, fmt.Sprintf("replay=%d sink=%d", a.udpDrops.replay.Load(), recvCount())
+	}); !ok {
+		t.Fatalf("重放没判完或首包没到 sink：%s", why)
+	}
 	scenarioWait(t, ScenarioReplayHit, before, 3*time.Second)
 	if recvCount() != 1 {
 		t.Fatalf("重放包只应放行首包，sink 收到 %d", recvCount())
