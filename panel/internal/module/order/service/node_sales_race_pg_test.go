@@ -13,14 +13,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
-	"gorm.io/gorm"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	noderepo "github.com/aegispanel/aegis/internal/module/node/repo"
 	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
-	"github.com/aegispanel/aegis/internal/pkg/db"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/money"
 	"github.com/aegispanel/aegis/internal/pkg/testkit"
@@ -94,15 +92,14 @@ func waitLocked(t *testing.T, e *env, ctx context.Context, frag string, blocker 
 	t.Fatalf("没等到卡在 %q 上的会话（阻塞方 %d）", frag, blocker)
 }
 
-// beginPID 开一个事务，返回它和它的后端进程号。
-func beginPID(t *testing.T, d *db.DB) (*gorm.DB, int) {
+// backendPID 是 row（事务里 SELECT pg_backend_pid() 的结果）里的后端进程号。只接 Scan：service 包不直接用 GORM 与连接（depguard）。
+func backendPID(t *testing.T, row interface{ Scan(...any) error }) int {
 	t.Helper()
-	tx := d.Conn(context.Background()).Begin()
 	var pid int
-	if err := tx.Raw(`SELECT pg_backend_pid()`).Row().Scan(&pid); err != nil {
+	if err := row.Scan(&pid); err != nil {
 		t.Fatal(err)
 	}
-	return tx, pid
+	return pid
 }
 
 func deadlocked(err error) bool { return err != nil && strings.Contains(err.Error(), "40P01") }
@@ -463,7 +460,8 @@ func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc
 	t.Helper()
 	server, rv, lo, hi := twoNodeServer(t, e, ctx, f)
 	pg := testkit.DB(t)
-	hold, holdPID := beginPID(t, pg)
+	hold := pg.Conn(context.Background()).Begin()
+	holdPID := backendPID(t, hold.Raw(`SELECT pg_backend_pid()`).Row())
 	if err := hold.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE /* c2f-hold-node */`, hi).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -479,11 +477,13 @@ func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc
 			hold.Rollback()
 			break
 		}
-		gate, gatePID := beginPID(t, pg)
+		gate := pg.Conn(context.Background()).Begin()
+		gatePID := backendPID(t, gate.Raw(`SELECT pg_backend_pid()`).Row())
 		if err := gate.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE /* c2f-gate */`, lo).Error; err != nil {
 			t.Fatal(err)
 		}
-		next, nextPID := beginPID(t, pg)
+		next := pg.Conn(context.Background()).Begin()
+		nextPID := backendPID(t, next.Raw(`SELECT pg_backend_pid()`).Row())
 		nextErr := make(chan error, 1)
 		go func() {
 			nextErr <- next.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE /* c2f-hold-node */`, hi).Error
