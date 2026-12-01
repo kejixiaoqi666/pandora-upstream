@@ -8,15 +8,18 @@ package service
 // 续过几次就加几次，每张单向零截断到分。实付 = max(小计 − 折扣 − 免掉的零头, 0)（与换套餐的付费基数同口径，余额抵的也算实付）。
 // 付费段是履约时记下的真实起止（order_node_periods：subsvc.ApplyNodePurchase 实际加上的那一段，新开从付款时刻起，
 // 续费从当时的到期日起）；后台之后改到期、再送都不挪动它（PR #79 补审阻塞 1）。剩余天数不超过授权现在的到期
-// （后台改短过就按改后的算，改长的部分是送的，不退）。
-// 兼容口径（00199 之前履约、回填恢复不了的单没有记下的段）：这条授权上只要有一张这样的单，整条授权按原来的重排算法算——
-// 只看上一条授权结束之后履约的单；订单开的授权从第一张的履约时刻往后首尾相接，后台送的授权上续的从授权现在的到期时间往前排；
-// 每张单的剩余天数不超过它那一段的总天数，所以逐单不超过实付、合计不超过这些单的实付合计。
+// （后台改短过就按改后的算，改长的部分是送的，不退）。后台改短之后再续费，新的一段从改短后的到期起，会与前一段重叠：
+// 同一授权上记下的段按起点排，每段只数到下一段的起点（分母仍是原段长），重叠的那几天只算在后一段上（C2f 审查阻塞 2）。
+// 兼容口径（00199 之前履约、回填恢复不了的单没有记下的段）：记了段的单永远按记下的段算；只有没段的那几张单按原来的重排估——
+// 只看上一条授权结束之后履约、没记段的单，订单开的授权从第一张的履约时刻往后首尾相接，后台送的授权上续的从授权现在的到期时间往前排；
+// 每张单的剩余天数不超过它那一段的总天数，所以逐单不超过它自己的实付（C2f 审查阻塞 1）。估算的段不与记下的段互相截，
+// 可能与真实的段重叠而多退，上限是这些单的实付（已知限制，协调线程 12-01 定可以接受：偏向用户）。
 // 剩余天数向上取整（用过的不满一天也按没用算），所以当天买当天删全退，最后一天退一天；只按天算，
 // 预检看到的合计在同一天里一般不会变，删除时带回来对得上。
 //
-// 有效的付费授权（PaidGrants）：还生效、有到期、上面有实付为正且还没用完的付费段。删服务器按它挡（第 86 项），
-// 不看退款是否为正：实付很小时按分向零截断会退 0 元，但它仍是付费的（PR #79 补审应改 2）。
+// 有效的付费授权（PaidGrants）：还生效、有到期、上面有实付为正且还没用完的记下的付费段，或者有实付为正、没记段的单
+// （存量估不准，宁可算作付费的，让退款走删节点那条路）。删服务器按它挡（第 86 项），不看退款是否为正：实付很小时
+// 按分向零截断会退 0 元，但它仍是付费的（PR #79 补审应改 2）。付费部分已用完、只剩赠送时间的不算，照第 32 项作废（协调线程 12-01 定）。
 //
 // 记账：每条授权一笔 node_grant_refund（借 平台收入 / 贷 用户余额，来源是授权，同一条授权只退一次）。
 // 佣金不冲回：与换套餐退差价（plan_change_refund）、分销销毁（reseller_refund）一致，退款不动已计提的佣金。
@@ -27,6 +30,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
@@ -241,8 +245,13 @@ func (s *Service) nodeSales(ctx context.Context, nodeID uuid.UUID, products []ca
 		}
 		amount, paidLive := decimal.Zero, false
 		if g.ExpiresAt != nil {
-			spans := grantSpans(g, purchases[g.UserID], priorEnds[g.UserID])
-			amount, paidLive = spansRefund(spans, *g.ExpiresAt, now)
+			recorded, legacy := grantSpans(g, purchases[g.UserID], priorEnds[g.UserID])
+			amount, paidLive = spansRefund(cutOverlaps(recorded), *g.ExpiresAt, now)
+			estimated, _ := spansRefund(legacy, *g.ExpiresAt, now)
+			amount = amount.Add(estimated)
+			for _, sp := range legacy {
+				paidLive = paidLive || sp.paid.IsPositive()
+			}
 		}
 		if paidLive {
 			out.PaidGrants++
@@ -257,40 +266,50 @@ func (s *Service) nodeSales(ctx context.Context, nodeID uuid.UUID, products []ca
 	return out, grants, nil
 }
 
-// paidSpan 是一张购买单买下的一段时间与它的实付。
+// paidSpan 是一张购买单买下的一段时间与它的实付；until 是这一段最多数到哪儿（被后一段截过时早于 end，分母仍按 end − start）。
 type paidSpan struct {
-	start, end time.Time
-	paid       decimal.Decimal
+	start, end, until time.Time
+	paid              decimal.Decimal
 }
 
 func purchasePaid(p repo.NodePurchase) decimal.Decimal {
 	return decimal.Max(p.SubtotalAmount.Sub(p.DiscountAmount).Sub(p.WaivedAmount), decimal.Zero)
 }
 
-// grantSpans 是一条有到期的有效授权上的付费段：上一条授权结束（priorEnd）之后履约的这个用户的购买单都记下了段，就用记下的
-// （只取记在这条授权上的）；有一张没记，整条授权按文件头的兼容口径重排。purchases 已按履约时刻排好。
-func grantSpans(g subsvc.NodeGrant, purchases []repo.NodePurchase, priorEnd time.Time) []paidSpan {
-	cur := make([]repo.NodePurchase, 0, len(purchases))
-	recorded := true
+// grantSpans 是一条有到期的有效授权上的付费段：recorded 是记在这条授权上的段（记下的真实起止）；
+// legacy 是上一条授权结束（priorEnd）之后履约、没记段的单按兼容口径估的段。purchases 已按履约时刻排好。
+func grantSpans(g subsvc.NodeGrant, purchases []repo.NodePurchase, priorEnd time.Time) (recorded, legacy []paidSpan) {
+	var unrecorded []repo.NodePurchase
 	for _, p := range purchases {
-		if !p.FulfilledAt.Before(priorEnd) {
-			cur = append(cur, p)
-			recorded = recorded && p.PeriodGrantID != nil
+		switch {
+		case p.PeriodGrantID != nil:
+			if *p.PeriodGrantID == g.ID {
+				recorded = append(recorded, paidSpan{start: *p.PeriodStart, end: *p.PeriodEnd, until: *p.PeriodEnd, paid: purchasePaid(p)})
+			}
+		case !p.FulfilledAt.Before(priorEnd):
+			unrecorded = append(unrecorded, p)
 		}
 	}
-	if !recorded {
-		return legacySpans(cur, *g.ExpiresAt, g.Source != subsvc.NodeGrantSourceOrder)
-	}
-	var spans []paidSpan
-	for _, p := range purchases {
-		if p.PeriodGrantID != nil && *p.PeriodGrantID == g.ID {
-			spans = append(spans, paidSpan{start: *p.PeriodStart, end: *p.PeriodEnd, paid: purchasePaid(p)})
+	return recorded, legacySpans(unrecorded, *g.ExpiresAt, g.Source != subsvc.NodeGrantSourceOrder)
+}
+
+// cutOverlaps 把记下的段按起点排，每段最多数到后面各段起点里最早的那个：后台改短到期后再续费，新段从改短后的到期起，
+// 与前一段重叠的那几天只算在新段上，不两段都退。
+func cutOverlaps(spans []paidSpan) []paidSpan {
+	slices.SortStableFunc(spans, func(a, b paidSpan) int { return a.start.Compare(b.start) })
+	for i := len(spans) - 2; i >= 0; i-- {
+		next := spans[i+1].start
+		if spans[i+1].until.Before(next) {
+			next = spans[i+1].until
+		}
+		if next.Before(spans[i].until) {
+			spans[i].until = next
 		}
 	}
 	return spans
 }
 
-// legacySpans 是没记下付费段时原来的重排（兼容口径）：afterGift 为假（订单开的授权）从第一张的履约时刻往后接，
+// legacySpans 是没记下付费段的单按原来的重排估的段（兼容口径）：afterGift 为假（订单开的授权）从第一张的履约时刻往后接，
 // 为真（后台送的授权上续的）从 expires 往前排（每张的时长按它履约时刻起算的一个周期量）。
 func legacySpans(cur []repo.NodePurchase, expires time.Time, afterGift bool) []paidSpan {
 	spans := make([]paidSpan, len(cur))
@@ -298,7 +317,7 @@ func legacySpans(cur []repo.NodePurchase, expires time.Time, afterGift bool) []p
 		end := expires
 		for i := len(cur) - 1; i >= 0; i-- {
 			span := purchaseEnd(cur[i], cur[i].FulfilledAt).Sub(cur[i].FulfilledAt)
-			spans[i] = paidSpan{start: end.Add(-span), end: end, paid: purchasePaid(cur[i])}
+			spans[i] = paidSpan{start: end.Add(-span), end: end, until: end, paid: purchasePaid(cur[i])}
 			end = spans[i].start
 		}
 		return spans
@@ -309,13 +328,15 @@ func legacySpans(cur []repo.NodePurchase, expires time.Time, afterGift bool) []p
 		if prevEnd.After(start) {
 			start = prevEnd
 		}
-		spans[i] = paidSpan{start: start, end: purchaseEnd(p, start), paid: purchasePaid(p)}
-		prevEnd = spans[i].end
+		end := purchaseEnd(p, start)
+		spans[i] = paidSpan{start: start, end: end, until: end, paid: purchasePaid(p)}
+		prevEnd = end
 	}
 	return spans
 }
 
 // spansRefund 是这些付费段在 now 时要退的钱（逐段 实付 × 剩余天数 ÷ 总天数，向零截到分），以及有没有实付为正、还没用完的段。
+// 总天数按 end − start，剩余天数数到 until 与授权到期里早的那个。
 func spansRefund(spans []paidSpan, expires, now time.Time) (decimal.Decimal, bool) {
 	total, live := decimal.Zero, false
 	for _, sp := range spans {
@@ -323,7 +344,7 @@ func spansRefund(spans []paidSpan, expires, now time.Time) (decimal.Decimal, boo
 		if days <= 0 || !sp.paid.IsPositive() {
 			continue
 		}
-		left := min(daysLeft(sp.start, sp.end, expires, now), days)
+		left := min(daysLeft(sp.start, sp.until, expires, now), days)
 		if left > 0 {
 			live = true
 		}

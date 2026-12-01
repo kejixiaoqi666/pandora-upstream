@@ -4,12 +4,14 @@ package service
 // 不能从购买单与授权现在的到期日重排付费段。
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	noderepo "github.com/aegispanel/aegis/internal/module/node/repo"
@@ -18,6 +20,7 @@ import (
 	usagerepo "github.com/aegispanel/aegis/internal/module/usage/repo"
 	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/money"
 	"github.com/aegispanel/aegis/internal/pkg/testkit"
 )
 
@@ -245,4 +248,134 @@ func TestNodePeriodsBackfillFromAuditPG(t *testing.T) {
 		}
 	}
 	t.Fatalf("恢复不了的那位应按兼容口径退款：%+v", p)
+}
+
+// grantID 是 user 在 node 上那条有效授权。
+func (e *env) grantID(t *testing.T, ctx context.Context, node, user uuid.UUID) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := e.row(ctx, `SELECT id FROM node_grants WHERE node_id = ? AND user_id = ? AND status = 'active'`, node, user).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// setGrantEnd 以后台修改的方式把授权到期改成 to（延长或改短）。
+func (e *env) setGrantEnd(t *testing.T, ctx context.Context, node, user uuid.UUID, to time.Time) {
+	t.Helper()
+	if _, err := e.subs.UpdateNodeGrant(ctx, e.grantID(t, ctx, node, user), subsvc.NodeGrantPatch{ExpiresAt: &to}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// dropPeriods 删掉这些单记下的段，模拟 00199 之前履约、回填恢复不了的存量单。
+func (e *env) dropPeriods(t *testing.T, ctx context.Context, orders ...uuid.UUID) {
+	t.Helper()
+	e.mustExec(t, ctx, `SET LOCAL session_replication_role = replica`)
+	e.mustExec(t, ctx, `DELETE FROM order_node_periods WHERE order_id IN ?`, orders)
+	e.mustExec(t, ctx, `SET LOCAL session_replication_role = origin`)
+}
+
+func (e *env) refundOf(t *testing.T, ctx context.Context, node, user uuid.UUID) (decimal.Decimal, NodeSales) {
+	t.Helper()
+	p, err := e.svc.PreviewNodeSales(ctx, node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range p.Refunds {
+		if r.UserID == user {
+			return r.Amount, p
+		}
+	}
+	return decimal.Zero, p
+}
+
+// spanDays 是 [start, end) 按天四舍五入的天数（与退款的分母同口径，独立算一遍）。
+func spanDays(start, end time.Time) int64 {
+	return int64((end.Sub(start) + 12*time.Hour) / (24 * time.Hour))
+}
+
+// 新旧混在一起（C2f 审查阻塞 1）：旧月单没记段 → 后台延长 3 个月 → 付 10 元续月（记了段）。在续的那段开始前 1 小时删：
+// 记了段的单照记下的段算，不因为旧单缺记录被推翻，应退 10；授权上有没记段的已付款单，算有效的付费授权。
+// 修之前整条授权退回旧算法，续的那段被排到旧单后面、已用完，退 0，PaidGrants 也是 0、删服务器被放行。
+func TestNodeSalesRefundLegacyThenRecordedPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "混合续费")
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	old := e.buyNode(t, ctx, u, f.month, "mix-1").OrderID
+	e.dropPeriods(t, ctx, old)
+	extended := e.grantEndOf(t, ctx, f.node, u).AddDate(0, 3, 0)
+	e.setGrantEnd(t, ctx, f.node, u, extended)
+	e.buyNode(t, ctx, u, f.month, "mix-2")
+
+	e.svc.now = func() time.Time { return extended.Add(-time.Hour) }
+	got, p := e.refundOf(t, ctx, f.node, u)
+	mustEq(t, "记了段的续费全退，旧单已用完", got, dec("10"))
+	if p.PaidGrants != 1 {
+		t.Fatalf("有没记段的已付款单，应算有效的付费授权：%+v", p)
+	}
+}
+
+// 旧单没记段、新单记了段，退款 = 新单按记下的段 + 旧单按旧算法的估算（各自不超过实付）：旧月单 → 后台改短到 10 天后 → 续月（记了段，
+// 从改短后的到期日起）。第 5 天删：旧单按旧算法从履约时刻往后排一个月、剩 d1 − 5 天；续的那段一天没用，全退 10。
+// 修之前整条授权按旧算法，续的那段被排到旧单一个月之后、被授权到期截掉大半。
+func TestNodeSalesRefundLegacyEstimatePlusRecordedPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "旧估新记")
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	old := e.buyNode(t, ctx, u, f.month, "est-1").OrderID
+	start := e.fulfilledAt(t, ctx, old)
+	d1 := spanDays(start, e.grantEndOf(t, ctx, f.node, u))
+	e.dropPeriods(t, ctx, old)
+	e.setGrantEnd(t, ctx, f.node, u, start.Add(10*24*time.Hour))
+	e.buyNode(t, ctx, u, f.month, "est-2")
+
+	e.svc.now = func() time.Time { return start.Add(5*24*time.Hour + time.Hour) }
+	got, _ := e.refundOf(t, ctx, f.node, u)
+	mustEq(t, "新单的段 + 旧单的估算", got, money.MulRatio(dec("10"), d1-5, d1).Add(dec("10")))
+}
+
+// 后台把付费授权改短后用户再续费，两段重叠（C2f 审查阻塞 2）：买月 10 元 → 后台改短到付款后 2 天 → 再付 10 元续月（从改短后的到期起）。
+// 付款后 1 小时删：第一段截到第二段的起点、还剩 2 天，退 10 × 2 ÷ d1；第二段全退 10。修之前第一段按自己的终点算、全退，合计 20。
+func TestNodeSalesRefundShortenThenRenewPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "改短后续费")
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	first := e.buyNode(t, ctx, u, f.month, "short-1").OrderID
+	start := e.fulfilledAt(t, ctx, first)
+	d1 := spanDays(start, e.grantEndOf(t, ctx, f.node, u))
+	e.setGrantEnd(t, ctx, f.node, u, start.Add(2*24*time.Hour))
+	second := e.buyNode(t, ctx, u, f.month, "short-2").OrderID
+
+	e.svc.now = func() time.Time { return e.fulfilledAt(t, ctx, second).Add(time.Hour) }
+	got, _ := e.refundOf(t, ctx, f.node, u)
+	mustEq(t, "改短后续费", got, money.MulRatio(dec("10"), 2, d1).Add(dec("10")))
+}
+
+// 续费之后再改短（对照）：买月 → 续月 → 后台改短到付款后 2 天。第一段剩 2 天，续的那段在到期之后，一天也用不上，退 0。
+func TestNodeSalesRefundRenewThenShortenPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "续费后改短")
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	first := e.buyNode(t, ctx, u, f.month, "rs-1").OrderID
+	start := e.fulfilledAt(t, ctx, first)
+	d1 := spanDays(start, e.grantEndOf(t, ctx, f.node, u))
+	second := e.buyNode(t, ctx, u, f.month, "rs-2").OrderID
+	e.setGrantEnd(t, ctx, f.node, u, start.Add(2*24*time.Hour))
+
+	e.svc.now = func() time.Time { return e.fulfilledAt(t, ctx, second).Add(time.Hour) }
+	got, _ := e.refundOf(t, ctx, f.node, u)
+	mustEq(t, "续费后改短", got, money.MulRatio(dec("10"), 2, d1))
 }
