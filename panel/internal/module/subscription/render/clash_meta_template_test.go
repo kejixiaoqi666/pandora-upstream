@@ -1,6 +1,7 @@
 package render
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -116,5 +117,59 @@ func TestClashMetaEnablesIPv6(t *testing.T) {
 	}
 	if strings.Contains(body, "ipv6: false") {
 		t.Fatalf("不该再有 ipv6: false:\n%s", body)
+	}
+}
+
+// clashFirstDomainRule 按 Clash 的规则顺序找域名第一条命中的域名规则，返回它的策略。
+// 走到 GEOIP 或 MATCH 还没命中时返回空串：靠解析出的 IP 判定，不算域名规则管住了。
+// AND（只用来配 PROCESS-NAME）与 IP 规则不看域名，跳过。
+func clashFirstDomainRule(t *testing.T, body, domain string) string {
+	t.Helper()
+	_, rules, ok := strings.Cut(body, "\nrules:\n")
+	if !ok {
+		t.Fatal("没有 rules 段")
+	}
+	for _, line := range strings.Split(rules, "\n") {
+		line = strings.TrimPrefix(strings.TrimSpace(line), "- ")
+		kind, rest, _ := strings.Cut(line, ",")
+		value, target, _ := strings.Cut(rest, ",")
+		hit := false
+		switch kind {
+		case "DOMAIN":
+			hit = domain == value
+		case "DOMAIN-SUFFIX":
+			hit = domain == value || strings.HasSuffix(domain, "."+value)
+		case "DOMAIN-KEYWORD":
+			hit = strings.Contains(domain, value)
+		case "DOMAIN-REGEX":
+			hit = regexp.MustCompile(value).MatchString(domain)
+		case "GEOIP", "MATCH":
+			return ""
+		case "AND", "IP-CIDR", "IP-CIDR6", "IP-ASN", "":
+		default:
+			t.Fatalf("未覆盖的规则类型 %s", kind)
+		}
+		if hit {
+			return target
+		}
+	}
+	return ""
+}
+
+// 国内 App 的域名要由域名规则直连：只靠 GEOIP,CN 时，境外 CDN 或经代理解析出的地址会让它们绕道节点，
+// 短剧、小说、游戏等 App 变慢或被风控。也不能被排在前面的 AI、流媒体、分流组规则（如 Antigravity 的 DOMAIN-REGEX）先抢走。
+func TestClashMetaDomesticAppsDirectByDomain(t *testing.T) {
+	body := clashMetaBody(t)
+	for _, d := range []string{
+		"163yun.com", "aki-game.com", "bhsr.com", "byteimg.com", "changdunovel.com", "ecombdapi.com",
+		"fqnovel.com", "fqnovelpic.com", "fqnovelvod.com", "heytapmobi.com", "honor.com", "hunantv.com",
+		"kurogames.com", "mgtv.com", "mihoyo.com", "miyoushe.com", "tiebapic.com", "udache.com",
+		"vivo.com", "wegame.com", "xiaojukeji.com", "yuanshen.com", "zijieapi.com",
+	} {
+		for _, host := range []string{d, "api." + d} {
+			if got := clashFirstDomainRule(t, body, host); got != "DIRECT" {
+				t.Errorf("%s 第一条命中的域名规则应为 DIRECT，实际 %q", host, got)
+			}
+		}
 	}
 }

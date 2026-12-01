@@ -131,9 +131,11 @@ const clashMetaRulesTail = `  - DOMAIN-SUFFIX,apple.com,DIRECT
   - DOMAIN-SUFFIX,126.net,DIRECT
   - DOMAIN-SUFFIX,127.net,DIRECT
   - DOMAIN-SUFFIX,163.com,DIRECT
+  - DOMAIN-SUFFIX,163yun.com,DIRECT
   - DOMAIN-SUFFIX,360buyimg.com,DIRECT
   - DOMAIN-SUFFIX,36kr.com,DIRECT
   - DOMAIN-SUFFIX,acfun.tv,DIRECT
+  - DOMAIN-SUFFIX,aki-game.com,DIRECT
   - DOMAIN-SUFFIX,alicdn.com,DIRECT
   - DOMAIN-SUFFIX,alipay.com,DIRECT
   - DOMAIN-SUFFIX,alipayobjects.com,DIRECT
@@ -146,11 +148,14 @@ const clashMetaRulesTail = `  - DOMAIN-SUFFIX,apple.com,DIRECT
   - DOMAIN-SUFFIX,bcebos.com,DIRECT
   - DOMAIN-SUFFIX,bdimg.com,DIRECT
   - DOMAIN-SUFFIX,bdstatic.com,DIRECT
+  - DOMAIN-SUFFIX,bhsr.com,DIRECT
   - DOMAIN-SUFFIX,bilibili.com,DIRECT
   - DOMAIN-SUFFIX,bilivideo.com,DIRECT
   - DOMAIN-SUFFIX,hdslb.com,DIRECT
   - DOMAIN-SUFFIX,bytedance.com,DIRECT
   - DOMAIN-SUFFIX,bytedns.net,DIRECT
+  - DOMAIN-SUFFIX,byteimg.com,DIRECT
+  - DOMAIN-SUFFIX,changdunovel.com,DIRECT
   - DOMAIN-SUFFIX,csdn.net,DIRECT
   - DOMAIN-SUFFIX,ctrip.com,DIRECT
   - DOMAIN-SUFFIX,dianping.com,DIRECT
@@ -160,20 +165,31 @@ const clashMetaRulesTail = `  - DOMAIN-SUFFIX,apple.com,DIRECT
   - DOMAIN-SUFFIX,douyincdn.com,DIRECT
   - DOMAIN-SUFFIX,douyinpic.com,DIRECT
   - DOMAIN-SUFFIX,dpfile.com,DIRECT
+  - DOMAIN-SUFFIX,ecombdapi.com,DIRECT
   - DOMAIN-SUFFIX,ele.me,DIRECT
+  - DOMAIN-SUFFIX,fqnovel.com,DIRECT
+  - DOMAIN-SUFFIX,fqnovelpic.com,DIRECT
+  - DOMAIN-SUFFIX,fqnovelvod.com,DIRECT
   - DOMAIN-SUFFIX,gtimg.com,DIRECT
+  - DOMAIN-SUFFIX,heytapmobi.com,DIRECT
+  - DOMAIN-SUFFIX,honor.com,DIRECT
   - DOMAIN-SUFFIX,huawei.com,DIRECT
   - DOMAIN-SUFFIX,hicloud.com,DIRECT
+  - DOMAIN-SUFFIX,hunantv.com,DIRECT
   - DOMAIN-SUFFIX,iqiyi.com,DIRECT
   - DOMAIN-SUFFIX,ixigua.com,DIRECT
   - DOMAIN-SUFFIX,jd.com,DIRECT
   - DOMAIN-SUFFIX,jianshu.com,DIRECT
   - DOMAIN-SUFFIX,kuaishou.com,DIRECT
+  - DOMAIN-SUFFIX,kurogames.com,DIRECT
   - DOMAIN-SUFFIX,maoyan.com,DIRECT
   - DOMAIN-SUFFIX,meituan.com,DIRECT
   - DOMAIN-SUFFIX,meituan.net,DIRECT
+  - DOMAIN-SUFFIX,mgtv.com,DIRECT
   - DOMAIN-SUFFIX,mi.com,DIRECT
+  - DOMAIN-SUFFIX,mihoyo.com,DIRECT
   - DOMAIN-SUFFIX,miui.com,DIRECT
+  - DOMAIN-SUFFIX,miyoushe.com,DIRECT
   - DOMAIN-SUFFIX,netease.com,DIRECT
   - DOMAIN-SUFFIX,pinduoduo.com,DIRECT
   - DOMAIN-SUFFIX,pstatp.com,DIRECT
@@ -191,17 +207,24 @@ const clashMetaRulesTail = `  - DOMAIN-SUFFIX,apple.com,DIRECT
   - DOMAIN-SUFFIX,taobao.com,DIRECT
   - DOMAIN-SUFFIX,tencent.com,DIRECT
   - DOMAIN-SUFFIX,tenpay.com,DIRECT
+  - DOMAIN-SUFFIX,tiebapic.com,DIRECT
   - DOMAIN-SUFFIX,tmall.com,DIRECT
   - DOMAIN-SUFFIX,toutiao.com,DIRECT
+  - DOMAIN-SUFFIX,udache.com,DIRECT
+  - DOMAIN-SUFFIX,vivo.com,DIRECT
   - DOMAIN-SUFFIX,wechat.com,DIRECT
+  - DOMAIN-SUFFIX,wegame.com,DIRECT
   - DOMAIN-SUFFIX,weibo.com,DIRECT
   - DOMAIN-SUFFIX,xiaohongshu.com,DIRECT
+  - DOMAIN-SUFFIX,xiaojukeji.com,DIRECT
   - DOMAIN-SUFFIX,xhscdn.com,DIRECT
   - DOMAIN-SUFFIX,ximalaya.com,DIRECT
   - DOMAIN-SUFFIX,xunlei.com,DIRECT
   - DOMAIN-SUFFIX,youku.com,DIRECT
+  - DOMAIN-SUFFIX,yuanshen.com,DIRECT
   - DOMAIN-SUFFIX,zhihu.com,DIRECT
   - DOMAIN-SUFFIX,zhimg.com,DIRECT
+  - DOMAIN-SUFFIX,zijieapi.com,DIRECT
   - GEOIP,CN,DIRECT
   - MATCH,节点选择`
 

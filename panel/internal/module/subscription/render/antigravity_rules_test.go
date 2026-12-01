@@ -164,43 +164,10 @@ func TestAntigravityNodeOnlyFormatsUnchanged(t *testing.T) {
 }
 
 // Clash Meta 的 Antigravity 组只收 googleapis.com 下名字带 cloudcode 的域名：别的名字里带 cloudcode 的域名（如 cloudcode.cn）
-// 不能进组（组里没有节点时整组规则是 REJECT，会把这些站点拒掉）。按渲染出的规则逐条匹配，不看写法。
+// 不能进组（组里没有节点时整组规则是 REJECT，会把这些站点拒掉）。按渲染出的规则顺序找第一条命中的，不看写法。
 func TestAntigravityClashFallbackStaysOnGoogleapis(t *testing.T) {
 	body, _, _ := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: FormatClash, Nodes: []Node{nodeByName(t, "ss-aes128")}, ProxyUUID: fixtureUUID})
-	var rules [][2]string // 类型、值
-	for _, line := range strings.Split(string(body), "\n") {
-		line = strings.TrimPrefix(strings.TrimSpace(line), "- ")
-		kind, rest, ok := strings.Cut(line, ",")
-		value, target, ok2 := strings.Cut(rest, ",")
-		if ok && ok2 && target == antigravityGroup {
-			rules = append(rules, [2]string{kind, value})
-		}
-	}
-	matches := func(domain string) bool {
-		for _, r := range rules {
-			switch r[0] {
-			case "DOMAIN":
-				if domain == r[1] {
-					return true
-				}
-			case "DOMAIN-SUFFIX":
-				if domain == r[1] || strings.HasSuffix(domain, "."+r[1]) {
-					return true
-				}
-			case "DOMAIN-KEYWORD":
-				if strings.Contains(domain, r[1]) {
-					return true
-				}
-			case "DOMAIN-REGEX":
-				if regexp.MustCompile(r[1]).MatchString(domain) {
-					return true
-				}
-			default:
-				t.Fatalf("未覆盖的规则类型 %s", r[0])
-			}
-		}
-		return false
-	}
+	matches := func(domain string) bool { return clashFirstDomainRule(t, string(body), domain) == antigravityGroup }
 	for _, d := range []string{"cloudcode.cn", "www.cloudcode.cn", "mycloudcode.example.com", "cloudcode.googleapis.com.example.com"} {
 		if matches(d) {
 			t.Errorf("%s 不该进 Antigravity 组", d)
