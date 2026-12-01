@@ -266,8 +266,8 @@ jobs:
         # 并与 subscription-e2e.yml 里同名的 MIHOMO_VERSION / MIHOMO_GZ_SHA256 一起改。
         # 非 race：外部客户端是独立进程，race 只会拖慢。
         env:
-          MIHOMO_VERSION: v1.19.32
-          MIHOMO_GZ_SHA256: 8451100836c9eda194331c2babfad490b2faf30cebc1a04b0e76fd8ac2d35d10
+          MIHOMO_VERSION: v1.19.34
+          MIHOMO_GZ_SHA256: 223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc
         run: |
           set -euo pipefail
           dir="${RUNNER_TEMP}/mihomo"
