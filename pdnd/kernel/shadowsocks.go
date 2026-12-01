@@ -19,6 +19,7 @@ import (
 	"time"
 
 	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/sing/common/uot"
 	"golang.org/x/crypto/chacha20poly1305"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -263,6 +264,13 @@ func (a *shadowsocksAdapter) serveConn(ctx context.Context, conn net.Conn) error
 		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "shadowsocks", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr})
 	}
 	sourceIP, _ := netip.ParseAddr(ip)
+	if isUOTDestination(destination.Host) {
+		// UDP over TCP：客户端把 UDP 包在这条 TCP 里发，名额与 sing-mux 里的 UDP 子流共用一份。
+		return serveUOT(ctx, stream, destination.Host == uot.MagicAddress, route.Meta{Protocol: "shadowsocks", SourceIP: sourceIP, UserID: user.ID}, user, sess, uotStreamEnv{
+			protocol: "shadowsocks", plane: a.plane, quota: &a.muxUDP, limiters: &a.limiters,
+			report: func(err error) { a.connErr.conn(StageSession, conn, err) },
+		})
+	}
 	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "shadowsocks", SourceIP: sourceIP, UserID: user.ID}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
@@ -333,7 +341,7 @@ func (a *shadowsocksAdapter) readRequest(conn net.Conn) (core.User, *ssStream, v
 
 // parseSSDestination 解 SOCKS 地址并填好 Host（TCP 按 Host 拨号用）。
 func parseSSDestination(buf []byte, destination *vlessDestination) (int, error) {
-	n, err := parseSSAddr(buf, destination)
+	n, err := parseSSAddrOpt(buf, destination, true)
 	if err == nil && destination.IP.IsValid() {
 		destination.Host = destination.IP.String()
 	}
@@ -342,6 +350,12 @@ func parseSSDestination(buf []byte, destination *vlessDestination) (int, error) 
 
 // parseSSAddr 解 SOCKS 地址；IP 目标不填 Host（UDP 每包省一次 IP.String() 分配，UDP 路径经 ssUDPTarget 取目标）。
 func parseSSAddr(buf []byte, destination *vlessDestination) (int, error) {
+	return parseSSAddrOpt(buf, destination, false)
+}
+
+// parseSSAddrOpt 同 parseSSAddr；uotPort0 为真时（只有 TCP 请求头）放行端口 0 的 UoT 魔术地址：
+// sing / mihomo 的 UoT 客户端请求 sp.v2.udp-over-tcp.arpa 时端口写 0。UDP 包里的目标照旧不许端口 0。
+func parseSSAddrOpt(buf []byte, destination *vlessDestination, uotPort0 bool) (int, error) {
 	if len(buf) < 1 {
 		return 0, io.ErrUnexpectedEOF
 	}
@@ -381,7 +395,7 @@ func parseSSAddr(buf []byte, destination *vlessDestination) (int, error) {
 		return 0, io.ErrUnexpectedEOF
 	}
 	destination.Port = binary.BigEndian.Uint16(buf[offset : offset+2])
-	if destination.Port == 0 {
+	if destination.Port == 0 && !(uotPort0 && isUOTDestination(destination.Domain)) {
 		return 0, fmt.Errorf("shadowsocks destination port invalid")
 	}
 	return offset + 2, nil

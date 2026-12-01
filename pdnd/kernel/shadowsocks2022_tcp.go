@@ -15,6 +15,7 @@ import (
 	"time"
 
 	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/sing/common/uot"
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/route"
@@ -73,6 +74,13 @@ func (a *ss2022Adapter) serveConn(ctx context.Context, conn net.Conn) error {
 		if n, e := strconv.ParseUint(p, 10, 16); e == nil {
 			sourcePort = uint16(n)
 		}
+	}
+	if isUOTDestination(destination.Host) {
+		// UDP over TCP，同经典 Shadowsocks（shadowsocks.go）。
+		return serveUOT(ctx, stream, destination.Host == uot.MagicAddress, route.Meta{Protocol: "shadowsocks-2022", SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID}, user, sess, uotStreamEnv{
+			protocol: "shadowsocks-2022", plane: a.plane, quota: &a.muxUDP, limiters: &a.limiters,
+			report: func(err error) { a.connErr.conn(StageSession, conn, err) },
+		})
 	}
 	meta := route.Meta{
 		Domain: destination.Domain, IP: destination.IP, Port: destination.Port,

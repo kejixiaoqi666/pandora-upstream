@@ -10,7 +10,6 @@ import (
 	"net"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/aegispanel/nodeagent/core"
 	anytls "github.com/aegispanel/nodeagent/internal/nativewire/anytls"
@@ -494,81 +493,15 @@ func (a *anyTLSAdapter) NewConnectionEx(ctx context.Context, conn net.Conn, sour
 	})
 }
 
-// handleUOT 把一条 UoT 子流桥到按包路由的 UDP。流量记在调用方登记的会话 sess
-// 上（它占着该用户的计数器，与 TCP 的 relay 同一份），按 UDP 负载字节随收随记，
-// 口径与 hysteria2 / TUIC 的 UDP 一致。
+// handleUOT 把一条 AnyTLS UoT 子流交给共用的 serveUOT（uot_serve.go）；子流没有半关闭，客户端关流即结束 UDP 会话。
 func (a *anyTLSAdapter) handleUOT(ctx context.Context, conn net.Conn, source M.Socksaddr, version2 bool, user core.User, sess *userSession) error {
-	meta := route.Meta{Network: "udp", Protocol: "anytls", SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID, ChainCode: user.ChainCode}
+	meta := route.Meta{Protocol: "anytls", SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID, ChainCode: user.ChainCode}
 	remote := source.TCPAddr()
-	routed := newUOTRoutedPacketConn(ctx, a.plane, meta, uotUDPLimits{
-		quota: &a.udpQuota, userID: user.ID, limiter: a.limiters.For(user),
+	return serveUOT(ctx, conn, version2, meta, user, sess, uotStreamEnv{
+		protocol: "anytls", plane: a.plane, quota: &a.udpQuota, limiters: &a.limiters,
 		// 丢包原因进观测链（按入站、阶段、分类限频，不会刷屏）。
-		onDrop: func(err error) {
-			if errors.Is(err, errUOTTargetLimit) {
-				err = udpSessionLimitError("anytls")
-			}
-			a.connErr.addr(StageSession, remote, err)
-		},
+		report: func(err error) { a.connErr.addr(StageSession, remote, err) },
 	})
-	defer routed.Close()
-	packetConn := &anyTLSCountedPacketConn{PacketConn: routed, up: sess.up(), down: sess.down()}
-	version := 1
-	var request *uot.Request
-	if version2 {
-		version = uot.Version
-		var err error
-		request, err = uot.ReadRequest(conn)
-		if err != nil || request == nil || !request.Destination.IsValid() || request.Destination.Port == 0 {
-			return fmt.Errorf("invalid AnyTLS UoT request")
-		}
-	}
-	uotConn := uot.NewServerConn(packetConn, version)
-	defer uotConn.Close()
-	feedDone := make(chan struct{})
-	go func() {
-		defer close(feedDone)
-		// 客户端关了这条 UoT 流（子流没有半关闭）就结束整个 UDP 会话：关掉 uotConn，
-		// 下面阻塞在读上游 UDP 的那一侧随之返回。不关的话它要等到下一个回包、
-		// 或整个入站关闭才返回，期间一直占着 goroutine、上游 socket 与在线设备名额。
-		defer uotConn.Close()
-		if request != nil {
-			encoded, err := uot.EncodeRequest(*request)
-			if err != nil {
-				return
-			}
-			_, _ = uotConn.Write(encoded.Bytes())
-			encoded.Release()
-		}
-		_, _ = io.Copy(uotConn, conn)
-	}()
-	_, _ = io.Copy(conn, uotConn)
-	_ = conn.Close()
-	_ = uotConn.Close()
-	<-feedDone
-	return nil
-}
-
-// anyTLSCountedPacketConn 给 UoT 的上游 UDP 记流量：WriteTo 成功发往上游的负载
-// 记上行，ReadFrom 从上游收到的负载记下行；UoT 帧头（地址、长度）不算。
-type anyTLSCountedPacketConn struct {
-	net.PacketConn
-	up, down *atomic.Int64
-}
-
-func (c *anyTLSCountedPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
-	n, addr, err := c.PacketConn.ReadFrom(p)
-	if n > 0 {
-		c.down.Add(int64(n))
-	}
-	return n, addr, err
-}
-
-func (c *anyTLSCountedPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
-	n, err := c.PacketConn.WriteTo(p, addr)
-	if n > 0 {
-		c.up.Add(int64(n))
-	}
-	return n, err
 }
 
 func (a *anyTLSAdapter) lookupUser(name string) (core.User, bool) {

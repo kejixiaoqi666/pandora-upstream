@@ -46,6 +46,10 @@ const (
 	FeatureFrawMedia = "fraw_media_v1"
 )
 
+// FeatureSSUoT 是 Hello 里「Shadowsocks（经典与 2022）认 sing UoT 魔术地址」的能力名。
+// 面板据此决定订阅里给不给 Shadowsocks 节点写客户端 udp-over-tcp；旧节点端不认，客户端开了 UoT 后 UDP 全断。
+const FeatureSSUoT = "ss_uot_v1"
+
 // FeatureAccess 是 Hello / Welcome 里「能收发访问留证上报」的能力名（docs/pdnd-access-log.md）。
 const FeatureAccess = "access_v1"
 
