@@ -559,7 +559,9 @@ pandora_set_kernel_fw() {
 # 改写后的配置只在这里渲染一次（接入之前）：预检、validate-install 与最后换上用的都是这同一份 config.json.new，
 # 两处各渲染一次就可能对不上。首装时配置目录在这一步建；之后哪步失败，清理会删掉 .new，最多留下一个空目录。
 pandora_stage_config() {
-  install -d -o root -g pandora -m 0750 "$CONFIG_DIR"
+  # 已有的配置目录这里不动属主与权限（install -d 会改已有目录）：预检失败时原有安装要原样不动，收齐在接入之后的
+  # pandora_prepare_files 里做；这里只给首装建目录
+  [[ -d "$CONFIG_DIR" ]] || install -d -o root -g pandora -m 0750 "$CONFIG_DIR"
   pandora_render_config "${CONFIG_DIR}/config.json" "${CONFIG_DIR}/config.json.new"
   # 服务以 pandora 运行需读配置；配置内无秘密。
   chown root:pandora "${CONFIG_DIR}/config.json.new"
@@ -580,6 +582,8 @@ pandora_precheck_config() {
 
 # 配置已由 pandora_stage_config 渲染好（config.json.new），这里只写各个 unit。
 pandora_prepare_files() {
+  # 接入之后再收齐配置目录的属主与权限（已有目录也收，同改动之前）
+  install -d -o root -g pandora -m 0750 "$CONFIG_DIR"
   mkdir -p "$UNIT_DIR"
   pandora_write_unit "${UNIT_DIR}/${SERVICE}.service.new"
   chmod 0644 "${UNIT_DIR}/${SERVICE}.service.new"

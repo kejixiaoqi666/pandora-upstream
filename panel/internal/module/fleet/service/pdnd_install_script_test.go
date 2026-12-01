@@ -525,7 +525,9 @@ func TestInstallScriptPrechecksConfigBeforeEnroll(t *testing.T) {
 	}
 	bash := bashOrSkip(t)
 	script := writeRenderedScript(t)
-	run := func(t *testing.T, config string, dropins map[string]string, binRC int) (string, int, string) {
+	// 已有的配置目录先设成与安装缺省（0750）不同的权限，跑完返回它的权限与属主，看接入之前有没有被改
+	const oldMode = 0o711
+	run := func(t *testing.T, config string, dropins map[string]string, binRC int) (string, int, string, string) {
 		t.Helper()
 		root := t.TempDir()
 		cfgDir, binDir := filepath.Join(root, "etc"), filepath.Join(root, "bin")
@@ -533,6 +535,9 @@ func TestInstallScriptPrechecksConfigBeforeEnroll(t *testing.T) {
 			if err := os.MkdirAll(d, 0o755); err != nil {
 				t.Fatal(err)
 			}
+		}
+		if err := os.Chmod(cfgDir, oldMode); err != nil {
+			t.Fatal(err)
 		}
 		if config != "" {
 			if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(config), 0o600); err != nil {
@@ -552,33 +557,50 @@ func TestInstallScriptPrechecksConfigBeforeEnroll(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(binDir, "pandora-native.new"), []byte(fake), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		// 目录已建好，install -d（要 root 才能 -o root）换成空操作
-		out, code := runLib(t, bash, script, `install() { :; }; chown() { :; }; runuser() { shift 3; "$@"; }; PANEL_ADDR=`+validPanel+`; pandora_stage_config && pandora_precheck_config`,
+		// install 记一笔再照真的跑（-o、-g 要 root，去掉）：已有的配置目录在接入之前不该被它改属主与权限
+		instLog := filepath.Join(root, "install")
+		stub := `install() { echo "$*" >>"` + instLog + `"; local a=(); while (($#)); do case $1 in -o|-g) shift 2 ;; *) a+=("$1"); shift ;; esac; done; command install "${a[@]}"; }; chown() { :; }; runuser() { shift 3; "$@"; }`
+		out, code := runLib(t, bash, script, stub+`; PANEL_ADDR=`+validPanel+`; pandora_stage_config && pandora_precheck_config`,
 			[]string{"PANDORA_CONFIG_DIR=" + cfgDir, "PANDORA_INSTALL_DIR=" + binDir})
 		args, _ := os.ReadFile(argsLog)
-		return out, code, string(args)
+		if inst, _ := os.ReadFile(instLog); strings.Contains(string(inst), cfgDir) {
+			t.Fatalf("接入之前不该对已有的配置目录跑 install：%q", inst)
+		}
+		st, err := exec.Command("stat", "-c", "%a %u", cfgDir).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out, code, string(args), strings.TrimSpace(string(st))
 	}
+	self := strconv.Itoa(os.Getuid())
 	old := `{"log_level":"info","panel":{"address":"` + validPanel + `"},"runtime":{"sniff_timeout_ms":300}}`
 	t.Run("首装没有旧配置：不查", func(t *testing.T) {
-		if out, code, args := run(t, "", nil, 0); code != 0 || args != "" {
+		if out, code, args, _ := run(t, "", nil, 0); code != 0 || args != "" {
 			t.Fatalf("首装不该调程序：%d %q\n%s", code, args, out)
 		}
 	})
 	t.Run("新程序认得：通过，只校验配置", func(t *testing.T) {
-		out, code, args := run(t, old, nil, 0)
+		out, code, args, _ := run(t, old, nil, 0)
 		if code != 0 || !strings.Contains(args, "validate-install --config-only --config ") || !strings.HasSuffix(strings.TrimSpace(args), "config.json.new") {
 			t.Fatalf("应以 --config-only 校验改写后的配置：%d %q\n%s", code, args, out)
 		}
 	})
 	t.Run("新程序不认得：在接入之前停下", func(t *testing.T) {
-		out, code, _ := run(t, old, nil, 1)
+		out, code, _, _ := run(t, old, nil, 1)
 		if code == 0 || !strings.Contains(out, "令牌还没用") {
 			t.Fatalf("应拒绝并说明令牌没用：%d\n%s", code, out)
 		}
 	})
+	// 预检失败时原有安装原样不动：已有配置目录的权限与属主不被 install -d 收成 0750
+	t.Run("预检失败：已有配置目录的权限与属主不变", func(t *testing.T) {
+		out, code, _, st := run(t, old, nil, 1)
+		if want := strconv.FormatInt(oldMode, 8) + " " + self; code == 0 || st != want {
+			t.Fatalf("预检失败后配置目录应仍是 %q，实际 %q（退出码 %d）\n%s", want, st, code, out)
+		}
+	})
 	// 节点端连同 panels.d/ 一起加载：没有 config.json、只有 panels.d/ 时也要查，抽屉里坏了就在接入之前停下
 	t.Run("只有 panels.d：照样查，坏了在接入之前停下", func(t *testing.T) {
-		out, code, args := run(t, "", map[string]string{"b.json": `{"address":"b.example.test","identity":"/x"}`}, 1)
+		out, code, args, _ := run(t, "", map[string]string{"b.json": `{"address":"b.example.test","identity":"/x"}`}, 1)
 		if code == 0 || !strings.Contains(args, "validate-install --config-only --config ") || !strings.Contains(out, "令牌还没用") {
 			t.Fatalf("panels.d 在时应调程序校验并拒绝：%d %q\n%s", code, args, out)
 		}
