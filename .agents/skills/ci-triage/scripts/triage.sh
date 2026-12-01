@@ -90,9 +90,4 @@ if by.get("未执行"):
   if grep -qE 'recent account payments have failed|spending limit needs to be increased' "$log"; then
     echo "  Actions 没启动（付款问题）：gh run rerun $id -R $repo"
   fi
-  for t in TestAsymmetricMigrationDuringContinuousDuplex TestExternalMihomoVLESSXUDPInterop; do
-    if grep -q -- "--- FAIL: $t " "$log"; then
-      echo "  $t（pdnd 已登记的偶发，见 SKILL.md）：改动不碰 pdnd 时重跑失败的 job：gh run rerun $id -R $repo --failed"
-    fi
-  done
 done

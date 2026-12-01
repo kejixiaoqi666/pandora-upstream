@@ -23,9 +23,6 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
 1. **已知偶发**，不改代码，重跑：
    - Actions 因付款失败没启动 → `gh run rerun <id>`；
    - 同一提交有时先绿、再出一组新运行 → 以最新一组为准；
-   - 下面两个 pdnd 测试偶发红过、重跑失败的 job 即绿（`gh run rerun <id> --failed`），根因没查。改动不碰 pdnd 时按偶发处理；重跑还红，或改动碰了对应的包，就当真缺陷查：
-     - flesswire 的 `TestAsymmetricMigrationDuringContinuousDuplex`（pandora-native 的「Linux race (rest)」）：`asymmetric_concurrent_test.go:106: 持续传输期间迁移失败：`，后面是 `use of closed network connection` 或 `context canceled`。12-01 红过两次（run 46552999047、46569300651）。
-     - kernel 的 `TestExternalMihomoVLESSXUDPInterop`（pandora-native 的「Linux interoperability」）：`vless_mux_udp_mihomo_interop_test.go:125: 目标 0 第 0 轮第 1 个回包没收到：… i/o timeout`。12-01 红过一次（run 46570736966）。
    - 别的红都不算已知偶发：重跑一次还红就当真缺陷查；重跑变绿的，在结论里写明测试名与两次的 run id，交用户决定要不要立项查。
 2. **一处报错连带一片**：先看「SQL 报错」和 e2e 首个失败。同一条 SQLSTATE 出现在几个测试里，通常是一条共享查询坏了，修一处全好（旧栈 10-07 的例子：一条查询漏逗号 → 用户端链接 500、几个 PG 用例、expiry/risk e2e、两个前端冒烟一起红）。
 3. **整合问题**（几路并行合并后才出现）：
