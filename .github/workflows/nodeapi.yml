@@ -37,8 +37,8 @@ defaults:
 
 # buf 下官方预编译二进制并核对 SHA-256（取自 GitHub release 公布的 digest），不现编；升级时版本与哈希成对改
 env:
-  BUF_VERSION: v1.71.0
-  BUF_SHA256: d3de2838c68a5759ca276884254bc70df4e4ad185d6ed5f65f327b6ce6363eab
+  BUF_VERSION: v1.75.0
+  BUF_SHA256: fad1e38d6909bbb583a4da81d8c02a01046e2cd663bde7e337dd24277393764b
 
 jobs:
   proto:
