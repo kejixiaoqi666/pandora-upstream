@@ -12,7 +12,7 @@ globs:
 
 - 迁移在 `panel/db/migrations/*.sql`，`//go:embed *.sql` 嵌进二进制（`panel/db/migrations/migrations.go`），由 `pandora migrate up|down|status` 执行（`panel/internal/app/migrate.go`）。不用 GORM AutoMigrate。
 - 迁移清单与账表：`pandora migrate manifest`（`migrations.Manifest`）打印每个迁移「版本 文件名 sha256」，构建时写进发布包 `deploy/MIGRATE-MANIFEST`。`pandora migrate up / down` 每次执行都把执行的迁移的 sha256 记进账表、执行前先对账（`db/migrations/ledger.go`，RUNBOOK 第 23 章），所以**已发布的迁移只能新增更高的号，不能改（一个字节都不行，含注释）、不能删、不能改名、不能补比已发布最高号低的号**：改了就和库里的账对不上，之后的升级被拒，确认变量也放不过。要改行为另写新迁移；还没发布的（在 `dev` 上、没进带清单的 `v*` 标签）照常可以改。
-  - 守卫：`panel-deploy.yml` 的 `released-migrations-frozen` 跑 `.github/scripts/migrations-frozen.sh`，与被检查的提交之前、带迁移清单（标签里的 `build-release.sh` 生成 `MIGRATE-MANIFEST`）的最近一个 `v*` 标签按 blob 逐个比（打在被检查的提交自己身上的标签不算）；还没有这样的标签时打印「还没有带清单的发布，跳过」并通过；浅克隆直接判红。红了就撤回那次改动，不改守卫。
+  - 守卫：`panel-deploy.yml` 的 `released-migrations-frozen` 跑 `.github/scripts/migrations-frozen.sh`，与带迁移清单（标签里的 `build-release.sh` 生成 `MIGRATE-MANIFEST`）的最近一个 `v*` 标签按 blob 逐个比（不要求标签是祖先：main 上 `--no-ff` 合并后打的标签从 dev 看不是；打在被检查的提交自己身上的标签不算）；还没有这样的标签时打印「还没有带清单的发布，跳过」并通过；浅克隆直接判红。红了就撤回那次改动，不改守卫。
 - 唯一的例外：账表 `pandora_migrations.ledger` 不走 goose 迁移，也不是 AutoMigrate。它和 `goose_db_version` 一样是迁移执行器自己的元数据，由 `ledger.go` 的 `ensureLedger` 在 `pandora migrate up / down` 持 goose 会话锁时、同一个事务里幂等地建 schema 与表、收回 PUBLIC 与 `pandora_app` 的权限；schema 与表的属主必须是跑迁移的角色，`check`（`verify` 与 up / down 都过）核；`verify` 与运行角色从不建它。以后改它的结构同样在 `ensureLedger` 里幂等地做（`IF NOT EXISTS` 一类），不写进 goose 迁移（退迁移会把账连表删掉）。别的表照旧只能走 goose 迁移。
   - 放专用 schema 是为了权限：运行角色没有它的 USAGE，`configure-app-role.sql`（含回滚时换回的旧版）只给 `public` 下的表授权，碰不到它，所以那份文件里不提它。守卫：`db-roles_pg18_test.sh` 在 grants 之后、再补一次 public 全表授权之后都核运行角色读不到。
   - 它随核心备份走（`backup-postgres.sh` 整库导出）；`backup_tables_test.go` 钉住 public 之外只有这一张表。

@@ -3,9 +3,10 @@
 #
 #   bash .github/scripts/migrations-frozen.sh [要检查的提交，缺省 HEAD]
 #
-# 基准是被检查的提交之前、带迁移清单（build-release.sh 生成 deploy/MIGRATE-MANIFEST）的最近一个 v* 标签：从这一版起，
-# pandora migrate 每次执行都把迁移的 sha256 记进账表、下一次先对账，改过的已发布迁移会让之后的升级被拒（确认变量也放不过）。
-# 打在被检查的提交自己身上的标签不算基准（那样永远和自己比），取它前面的一个。还没有这样的标签就跳过。
+# 基准是带迁移清单（build-release.sh 生成 deploy/MIGRATE-MANIFEST）的最近一个 v* 标签：从这一版起，pandora migrate 每次执行
+# 都把迁移的 sha256 记进账表、下一次先对账，改过的已发布迁移会让之后的升级被拒（确认变量也放不过）。已发布的迁移永远不许改，
+# 所以不要求标签是被检查的提交的祖先（main 上 --no-ff 合并后打的标签，从 dev 看就不是）。打在被检查的提交自己身上的标签
+# 不算基准（那样永远和自己比），取下一个。还没有这样的标签就跳过。
 # 要完整历史与标签（actions/checkout 的 fetch-depth: 0）：浅克隆找不到基准会悄悄跳过，所以直接判红。
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -25,7 +26,7 @@ while IFS= read -r t; do
   case "$(git show "$t:panel/deploy/build-release.sh" 2>/dev/null || true)" in
     *MIGRATE-MANIFEST*) base="$t"; break ;;
   esac
-done < <(git tag -l 'v*' --merged "$head_commit" --sort=-creatordate)
+done < <(git tag -l 'v*' --sort=-creatordate)
 if [ -z "$base" ]; then
   echo "还没有带清单的发布，跳过"
   exit 0
