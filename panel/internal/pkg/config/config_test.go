@@ -62,6 +62,9 @@ func TestSecretFromFileOK(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PANDORA_SECRETS_MASTER_KEY_FILE", mkPath)
+	// 环境变量优先于 *_FILE（resolveSecret）：导进了 dev/.env 的 shell 里带着另一把主密钥，先清掉，结束时由 t.Setenv 还原。
+	t.Setenv("PANDORA_SECRETS_MASTER_KEY", "")
+	_ = os.Unsetenv("PANDORA_SECRETS_MASTER_KEY")
 	t.Setenv("PANDORA_ENV", "development")
 	t.Setenv("PANDORA_DATABASE_URL", "postgres://u:p@127.0.0.1/db")
 	t.Setenv("PANDORA_REDIS_URL", "redis://127.0.0.1/0")
