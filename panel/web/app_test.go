@@ -81,6 +81,23 @@ func checkBuiltEntry(t *testing.T, domain string, app fs.FS, index string) {
 	if _, err := fs.Stat(app, ".vite"); err == nil {
 		t.Fatalf("%s: .vite build metadata must not be embedded", domain)
 	}
+	// 浏览器控制台转发（frontend/dev/browser-log.ts 的 BROWSER_LOG_MARKER）只在 vite serve 时注入，产物里一个字节都不能有
+	err := fs.WalkDir(app, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(app, path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(b), "/@pandora-dev/") {
+			t.Errorf("%s: %s contains the dev-only browser log forwarder (/@pandora-dev/)", domain, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("%s: walk embedded app: %v", domain, err)
+	}
 }
 
 func TestEmbeddedEntryFirstScreenBudget(t *testing.T) {

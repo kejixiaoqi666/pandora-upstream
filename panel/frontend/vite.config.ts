@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { minifySync } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { browserLog } from './dev/browser-log.ts'
 import { mockApi } from './dev/mock-api.ts'
 
 // ---------------------------------------------------------------------------
@@ -62,8 +63,9 @@ function themeBoot(): Plugin {
 
 // ---------------------------------------------------------------------------
 // 版本号：后台登录页与侧栏的「r55」由构建时注入，发布链设 PANDORA_RELEASE，本地为 dev。
-// 开发期后端：设了 PANDORA_API（如 http://127.0.0.1:8081）就把 /v1 代理过去，
+// 开发期后端：设了 PANDORA_API（如 http://127.0.0.1:9000）就把 /v1 与开发接口 /__dev 代理过去，
 // 否则挂 dev/mock-api.ts 的假后端（只在 serve 时加入插件列表，构建产物里没有它）。
+// 浏览器控制台转发（dev/browser-log.ts）同样只在 serve 时挂，日志写进 PANDORA_DEV_LOG（缺省 .amp/in/dev.log）。
 // ---------------------------------------------------------------------------
 export default defineConfig(({ mode, command }) => {
   if (mode === 'test') {
@@ -88,8 +90,20 @@ export default defineConfig(({ mode, command }) => {
     // 后台挂在 nginx 高熵前缀后面，入口与资源一律相对引用
     base: './',
     publicDir: false,
-    plugins: [react(), themeBoot(), ...(command === 'serve' && isApp(entry) && !apiTarget ? [mockApi(entry)] : [])],
-    server: apiTarget ? { proxy: { '/v1': { target: apiTarget, changeOrigin: true } } } : undefined,
+    plugins: [
+      react(),
+      themeBoot(),
+      ...(command === 'serve' ? [browserLog(entry)] : []),
+      ...(command === 'serve' && isApp(entry) && !apiTarget ? [mockApi(entry)] : []),
+    ],
+    server: apiTarget
+      ? {
+          proxy: {
+            '/v1': { target: apiTarget, changeOrigin: true },
+            '/__dev': { target: apiTarget, changeOrigin: true },
+          },
+        }
+      : undefined,
     build: {
       outDir: here(`./dist/${entry}`),
       emptyOutDir: true,

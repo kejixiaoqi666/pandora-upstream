@@ -8,7 +8,8 @@ globs:
 # 面板前端：开发期假后端（dev/）
 
 - 假后端只在 `vite serve` 时挂上，永不进产物（守卫：`tests/theme-boot.test.ts` 的 "mounts the dev mock API only while serving…"）
-  - 设了 `PANDORA_API` 时 `/v1` 改为代理到真实网关，假后端不挂
+  - 设了 `PANDORA_API` 时 `/v1` 与开发构建的 `/__dev` 改为代理到真实网关，假后端不挂（dev-server skill 的 `customer-web`、`admin-web` 就是这样起的）
+- 浏览器控制台转发 `dev/browser-log.ts` 同样只在 `vite serve` 时挂：注入 `/@pandora-dev/console.js`，把 `console.*`、未捕获错误与未处理的 Promise 拒绝 POST 到 `/@pandora-dev/log`，追加写进 `PANDORA_DEV_LOG`（缺省仓库根 `.amp/in/dev.log`），每行 `时间 [browser] <入口> <级别> <页面> <内容>`。守卫：`tests/theme-boot.test.ts`（build 时不挂）、`tests/browser-log.test.ts`（行格式）、`panel/web/app_test.go`（嵌入的真产物里没有 `/@pandora-dev/`）
 - 假后端的价值在于「页面在它上面走通 = 按契约走通」
   - 形状、错误码、`fields` 键名、中文文案都照 `panel/internal/module/*/handler` 的 Go 处理器与 DTO 写
   - 只有 Go 带 omitempty 的字段才可以缺席

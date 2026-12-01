@@ -304,4 +304,12 @@ describe('vite config', () => {
     expect(names({ mode: 'admin', command: 'build' })).not.toContain('pandora-mock-api')
     expect(names({ mode: 'customer', command: 'build' })).not.toContain('pandora-mock-api')
   })
+
+  it('forwards browser console logs only while serving, never in a build', () => {
+    const names = (env: ConfigEnv) => (config(env).plugins ?? []).flat().map((p) => (p && typeof p === 'object' && 'name' in p ? p.name : null))
+    for (const mode of ['admin', 'customer'] as const) {
+      expect(names({ mode, command: 'serve' })).toContain('pandora-browser-log')
+      expect(names({ mode, command: 'build' })).not.toContain('pandora-browser-log')
+    }
+  })
 })
