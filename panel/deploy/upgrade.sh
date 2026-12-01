@@ -474,7 +474,7 @@ rollback_to() {
     (( cur_max >= db )) || die "当前程序只认识到迁移 $cur_max，库里是 $db，没法自动退；服务已停。要用户决定是否恢复升级前的备份"
     log "migrate down --to $target（从 $db）"
     pandora_run "$INSTALL_DIR/bin/pandora" migrate down --to "$target" \
-      || die "migrate down --to $target 失败（输出见上）；服务已停。要用户决定：修好后重跑 rollback，或恢复升级前的备份（RUNBOOK 第 9 章）"
+      || die "migrate down --to $target 失败（输出见上）；服务已停，程序和文件都还没换。不要为这个恢复升级前的备份（会丢掉之后的数据）：当前这一版能用就先用 install 当前版本把服务起回来（$(install_hint "$(env_value "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)")），健康后再处理退不下去的原因（被迁移守卫拒绝的见 RUNBOOK 第 22 章），再重跑 rollback；当前这一版也不能用就保持停服交开发"
     db="$(db_version)" || die "读不出迁移版本；服务已停"
     (( db == target )) || die "迁移退到了 $db，没到 $target；服务已停"
   fi
@@ -609,7 +609,7 @@ cmd_install() {
     stop_services || die "停服务失败"
     log "migrate down --to $new_max（从 $db）"
     pandora_run "$INSTALL_DIR/bin/pandora" migrate down --to "$new_max" \
-      || die "migrate down --to $new_max 失败（输出见上）；服务已停、程序没换。要用户决定：修好后重跑 install，或恢复刚做的备份（RUNBOOK 第 9 章）；想回到原来的版本，用 install 当前版本：$(install_hint "${cur_ver:-<当前版本>}")"
+      || die "migrate down --to $new_max 失败（输出见上）；服务已停、程序没换。当前这一版能用就先用 install 当前版本把服务起回来：$(install_hint "${cur_ver:-<当前版本>}")，健康后再处理退不下去的原因（被迁移守卫拒绝的见 RUNBOOK 第 22 章），修好后重跑 install；当前这一版也不能用就保持停服交开发，或经用户同意恢复刚做的备份（RUNBOOK 第 9 章）"
     db="$(db_version)" || die "读不出迁移版本；服务已停、程序没换"
     (( db <= new_max )) || die "迁移退到了 $db，没到 $new_max；服务已停、程序没换"
   fi
