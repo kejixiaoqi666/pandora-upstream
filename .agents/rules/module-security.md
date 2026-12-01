@@ -13,6 +13,7 @@ globs:
 
 ## 站点风控与订阅拉取判定（guard）
 - 热路径 `Check` / `CheckPull`（`service/check.go`）只读进程内快照与内存计数（外加 Redis 里的不同来源 HLL 与每日额度计数，出错不挡请求），不查库、不写库：快照由 `Run` 每 30 秒重读（`SaveSettings` 后立即换），事件、小时计数、探测路径、登录来源在后台循环里每 10 秒批量落库。`Run` 只在 serve 里跑（`app/serve.go`）。带对运维令牌的请求（`reqmeta.Ops`）不判不计。
+- 看板窗口「最近 N 小时」（`Overview`，`GET /v1/guard/overview?hours=`）与防御总览（`DefenseOverview`）同一个口径 `windowStart`：起点 = (现在 − N 小时) 落到整点，盖住最近 N×60 分钟；趋势从起点那一小时排到当前小时共 N+1 根，首尾两根是不满一小时的部分。旧口径从当前整点往回数 N−1 小时，整点刚过时 `hours=1` 只剩几秒、看不到上一小时末尾的请求（12-01，guard_e2e 第 2 段时红时绿）。守卫 `service/overview_pg_test.go`；假后端 `dev/mock/admin/guard.ts` 同口径。
 - 判定顺序：任一 allow 命中放行 → 令牌、IP、UA 的 deny → 按来源网络 → 按来源 IP 每分钟上限 → （只订阅）风险评分。空 UA、链接预览这类只对拉取（`CheckPull`）生效，私有 DoH 走 `Check` 不看 UA。
 - 模式缺省 monitor（只记「本应拦」），拦了自己人时在服务器上 `pandora admin guard-reset` 回到监控模式（`ResetToMonitor`）。网站入口命中按量与按来源网络的几类、开了 `site_challenge` 且人机验证配好时回 `captcha_required`，名单命中照样直接拦（`service/challenge.go`）。
 - 人机验证交令牌 `POST /v1/guard/challenge` 除了按来源 IP 每分钟限次，还按来源网段（IPv4 /24、IPv6 /48）每 10 分钟 60 次（严格模式）：同一网段的所有人共用这份额度，是为了 IPv6 换地址换不出新额度而有意接受的取舍，不按单个地址放宽。

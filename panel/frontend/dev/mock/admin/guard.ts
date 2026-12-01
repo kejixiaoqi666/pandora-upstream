@@ -161,10 +161,11 @@ function topHits(hours: number) {
 
 function overview(hours: number) {
   const now = Date.now()
-  const start = Math.floor(now / HOUR) * HOUR - (hours - 1) * HOUR
+  // 与后端同口径：起点 = (现在 − hours 小时) 落到整点，排到当前小时，共 hours+1 根
+  const start = Math.floor((now - hours * HOUR) / HOUR) * HOUR
   const zero = () => ({ pass: 0, would_block: 0, blocked: 0, observe: 0, would_honeypot: 0, honeypot: 0, challenged: 0 })
   const sub = { totals: zero(), trend: [] as unknown[], reasons: {} as Record<string, number> }
-  for (let i = 0; i < hours; i++) {
+  for (let i = 0; i <= hours; i++) {
     const h = start + i * HOUR
     const day = new Date(h).getUTCHours()
     const pass = 40 + ((i * 17) % 55) + (day >= 12 && day <= 22 ? 60 : 0)
@@ -184,7 +185,7 @@ function overview(hours: number) {
     sub.trend.push({ hour: new Date(h).toISOString(), ...zero(), pass, would_block: would, would_honeypot: hp, observe: obs })
   }
   const site = { totals: zero(), trend: [] as unknown[], reasons: {} as Record<string, number> }
-  for (let i = 0; i < hours; i++) {
+  for (let i = 0; i <= hours; i++) {
     const h = start + i * HOUR
     const pass = 6 + ((i * 5) % 14)
     const would = i % 9 === 0 ? 1 : 0

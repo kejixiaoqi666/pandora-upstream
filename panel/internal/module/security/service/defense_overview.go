@@ -132,7 +132,7 @@ func (s *Service) DefenseOverview(ctx context.Context, hours int) (DefenseOvervi
 		hours = maxHours
 	}
 	now := s.clock().UTC()
-	since := now.Add(-time.Duration(hours) * time.Hour).Truncate(time.Hour)
+	since := windowStart(now, hours)
 	o, err := s.repo.DefenseOverviewSince(ctx, since, defenseOverviewRankPool, DefenseOverviewTopInbounds)
 	if err != nil {
 		return DefenseOverviewView{}, err

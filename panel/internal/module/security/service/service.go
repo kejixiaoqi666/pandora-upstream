@@ -646,7 +646,13 @@ type Overview struct {
 	Scope map[string]ScopeStats
 }
 
-// Overview 读最近 hours 小时的统计（含当前尚未落库的内存计数）。
+// windowStart 是「最近 hours 小时」窗口的起点：往回推满 hours 小时再落到整点，
+// 窗口一定盖住最近 hours×60 分钟（整点刚过时也看得到上一小时末尾）。两个总览共用这一个口径。
+func windowStart(now time.Time, hours int) time.Time {
+	return now.Add(-time.Duration(hours) * time.Hour).Truncate(time.Hour)
+}
+
+// Overview 读最近 hours 小时的统计（含当前尚未落库的内存计数），口径见 windowStart。
 func (s *Service) Overview(ctx context.Context, hours int) (Overview, error) {
 	if hours < 1 || hours > 24*30 {
 		return Overview{}, errs.Invalid(map[string]string{"hours": "填 1 到 720"})
@@ -655,7 +661,8 @@ func (s *Service) Overview(ctx context.Context, hours int) (Overview, error) {
 	if err != nil {
 		return Overview{}, err
 	}
-	since := s.clock().Truncate(time.Hour).Add(-time.Duration(hours-1) * time.Hour)
+	now := s.clock()
+	since := windowStart(now, hours)
 	rows, err := s.repo.HourlySince(ctx, since)
 	if err != nil {
 		return Overview{}, err
@@ -716,9 +723,8 @@ func (s *Service) Overview(ctx context.Context, hours int) (Overview, error) {
 		out.Scope[r.Scope] = ss
 	}
 	for sc, ss := range out.Scope {
-		// 趋势按整点补零，图上没有断档
-		for i := 0; i < hours; i++ {
-			h := since.Add(time.Duration(i) * time.Hour)
+		// 趋势按整点补零，图上没有断档：从起点那一小时排到当前小时，共 hours+1 根，首尾两根是不满一小时的部分
+		for h := since; !h.After(now.Truncate(time.Hour)); h = h.Add(time.Hour) {
 			if pt := byHour[sc][h.Unix()]; pt != nil {
 				ss.Trend = append(ss.Trend, *pt)
 			} else {
