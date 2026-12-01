@@ -69,7 +69,7 @@ globs:
     - `POST /v1/__mock/purchase-limits` `{max_subscriptions}`：要登录，设本人的每人份数上限（`CustomerState.maxSubscriptions`，缺席或 0 = 不限，缺省不限；切场景复原）；测试里也可直接改 `customerState(userId).maxSubscriptions`
   - 付款方式各带 `min_amount`（`catalog.ts` 的 `PAY_METHODS`：易支付三种（支付宝、微信支付、链上 USDT `usdt.tron`）与 QQ 钱包 ¥1、BTCPay ¥20）；`usdt.*` 发起支付照 Go 多回 `display`（`checkout.ts` 的 `onChainDisplay`，地址是占位串），跳转仍是假收银台；`MIN_PAYMENT` 是其中最小的（Go `MinAcceptingAmount` 取最小，不是最大），报价的 `min_payment` 与建单按它判；发起支付按所选方式自己的 `min_amount` 判，低于回 409 `below_method_minimum`（原话同 Go）。`proto-s3` 里 ¥15 的基础版选 BTCPay 就能走到这条
   - 每人份数上限照 Go `subscriptionCap` 计数（手里的份：生效的加过期但还能续费的，再加全部待付新购单），`quote.ts` 的 `subscriptionCapRefusal` 一份给三处用：落点新开那项带 `disabled_reason`，报价 `action: 'new'` 与新购建单回 409 `subscription_limit_reached`
-  - 查单（`orders.ts` 的 `POST /v1/orders/:id/query`）：在假收银台点「模拟支付成功但回调丢失」后订单被取消或超时（`expire-orders` 后查单会先扫超时），第一次查照 Go 回 `quarantine_kind: released_order` 并把应付转进余额（`late_payment_applied`），再查是 `already_recorded`、不带 kind；关单 1 分钟内的自动重买不模拟
+  - 查单（`orders.ts` 的 `POST /v1/orders/:id/query`）：在假收银台点「模拟支付成功但回调丢失」后订单被取消或超时（`expire-orders` 后查单会先扫超时），第一次查照 Go 回 `quarantine_kind: released_order` 并把应付转进余额（`late_payment_applied`），再查是 `already_recorded`、同样带 `released_order`（同 Go 读那笔收款的挂账案）；关单 1 分钟内的自动重买不模拟
   - 后端会原样显示给用户端用户的错误原话（同款再买、续费窗口关了、过期换链接等），假后端里的副本跟 Go 逐字同步
   - 发起支付：渠道是 `btcpay` 且这张单还没有它的意图时，第一次 `POST /v1/orders/{id}/pay` 回 409 `payment_in_progress`（模拟真后端 30 秒建单窗口），紧接着再发就建好（`checkout.ts` 的 `creatingByState`，按 CustomerState 挂在 WeakMap 上）
   - 新增响应字段时照 Go 有没有 omitempty，决定 `legacy` 场景里它是否缺席

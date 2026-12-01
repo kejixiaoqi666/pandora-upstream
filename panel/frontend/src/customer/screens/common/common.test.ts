@@ -449,6 +449,10 @@ describe('order query (我已支付，刷新状态)', () => {
     const r = orderQuerySchema.parse(base)
     expect(queryOutcome(r).kind).toBe('settled')
     expect(queryOutcome({ ...r, reconciled: false, already_recorded: true, order_status: 'paid' }).kind).toBe('settled')
+    // 「已入账」也带 quarantine_kind（回调先到、进了挂账，再点刷新）：照样按种类说，不只说已到账
+    const again = queryOutcome({ ...r, reconciled: false, already_recorded: true, quarantine_kind: 'released_order', order_status: 'cancelled' })
+    expect(again.wallet).toBe(true)
+    expect(again.text).toContain('订单已关闭')
     // 订单关闭后才到的款（11-10 起）：后端自动转入余额、手续费不退，关单 1 分钟内的还会自动重买；不再让用户提工单，给去钱包的按钮
     const late = queryOutcome({ ...r, quarantine_kind: 'released_order', order_status: 'cancelled' })
     expect(late).toEqual({

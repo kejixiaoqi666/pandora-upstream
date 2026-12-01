@@ -85,8 +85,8 @@ describe('mock api · customer order query', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ channel_status: 'paid', reconciled: true, already_recorded: false, quarantine_kind: 'released_order', order_status: 'cancelled' })
     expect(await balance()).toBe(before + 2300)
-    // 再查是此前已入账：不再带 quarantine_kind，也不再加一次余额
-    expect(await queried(await query(order_id))).toMatchObject({ reconciled: false, already_recorded: true, order_status: 'cancelled' })
+    // 再查是此前已入账：照 Go 同样带 quarantine_kind（读那笔收款的挂账案），不再加一次余额
+    expect(await (await query(order_id)).json()).toMatchObject({ reconciled: false, already_recorded: true, quarantine_kind: 'released_order', order_status: 'cancelled' })
     expect(await balance()).toBe(before + 2300)
   })
 

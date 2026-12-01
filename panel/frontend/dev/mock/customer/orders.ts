@@ -93,13 +93,13 @@ export const orders: MockModule = {
         return view('paid', true, false)
       }
       // 订单取消或超时后才到的款（Go payment afterSettleQuarantine）：挂账后同一事务自动转入余额（手续费不退），
-      // 回 released_order；再查是此前已入账（Go 此时不带 quarantine_kind）。关单 1 分钟内自动重买这里不模拟
+      // 回 released_order；再查是此前已入账，同样带 released_order（Go 读那笔收款的挂账案）。关单 1 分钟内自动重买这里不模拟
       if ((order.status === 'cancelled' || order.status === 'expired') && !intent.lateRecorded) {
         intent.lateRecorded = true
         moveBalance(state, 'late_payment_applied', order.payable_amount, `订单 ${order.order_no} 关闭后到账，转入余额`)
         return view('paid', true, false, 'released_order')
       }
-      view('paid', false, true)
+      view('paid', false, true, intent.lateRecorded ? 'released_order' : undefined)
     },
   },
 }

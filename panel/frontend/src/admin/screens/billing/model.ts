@@ -143,6 +143,11 @@ export function queriedView(r: OrderQueried): { tone: Tone; text: string } {
   const status = ORDER_STATUS_VIEW[r.order_status].label
   if (r.channel_status === 'not_found') return { tone: 'neutral', text: `渠道 ${r.provider_code} 没有这笔订单的付款记录，订单未变（${status}）。` }
   if (r.channel_status === 'unpaid') return { tone: 'neutral', text: `渠道 ${r.provider_code} 显示尚未付款，订单未变（${status}）。` }
+  if (r.already_recorded && r.quarantine_kind)
+    return {
+      tone: 'warn',
+      text: `渠道确认已付款；这笔钱此前已经入账（回调或之前的查单），当时进了待处理到账（${LATE_KIND_LABELS[r.quarantine_kind]}），没有重复记账。订单：${status}。`,
+    }
   if (r.already_recorded) return { tone: 'info', text: `渠道确认已付款；这笔钱此前已经入账（回调或之前的查单），没有重复记账。订单：${status}。` }
   if (r.quarantine_kind)
     return {

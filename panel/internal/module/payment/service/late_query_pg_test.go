@@ -187,8 +187,8 @@ func TestQueryReconcilesMissedCallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res2.AlreadyRecorded {
-		t.Fatal("第二次应 AlreadyRecorded")
+	if !res2.AlreadyRecorded || res2.QuarantineKind != "" {
+		t.Fatalf("第二次应 AlreadyRecorded、正常结清的不带挂账种类：%+v", res2)
 	}
 	if e.ledgerTxnCount(t, ctx, ledgersvc.KindOrderPaid) != 1 {
 		t.Fatal("仍应 1 笔 order_paid")
@@ -208,6 +208,47 @@ func TestQueryReconcilesMissedCallback(t *testing.T) {
 	}
 	if e.ledgerTxnCount(t, ctx, ledgersvc.KindOrderPaid) != 1 {
 		t.Fatal("回调后仍 1 笔")
+	}
+}
+
+// 回调先到、进了挂账，用户再点「我已支付，刷新状态」：查单回「此前已入账」，也要带那笔收款的挂账种类，
+// 用户端据此说「订单已关闭，钱已转余额 / 等后台处理」，而不是只说已入账（C1b 转 C1a）。
+func TestQueryAlreadyRecordedCarriesQuarantineKind(t *testing.T) {
+	e, ctx := newEnv(t)
+	user := e.mkUser(t, ctx)
+	code := "fake-qk-" + uuid.New().String()[:8]
+	_ = e.mkFakeProvider(t, ctx, code)
+	orderID, orderNo := e.mkOrder(t, ctx, user)
+	e.settler.mu.Lock()
+	e.settler.notPayable[orderID] = NotPayable(CaseExcessCapture, "paid")
+	e.settler.mu.Unlock()
+	intent := e.createIntent(t, ctx, code, orderID, orderNo, user, "9.90")
+	payRef := "pay-qk-" + uuid.New().String()[:8]
+	in := fakeInbound("evt-qk-"+uuid.New().String()[:8], "payment.succeeded", payRef, intent.OutTradeNo, 990)
+	if ack, err := e.svc.HandleWebhook(ctx, code, in); err != nil || ack.HTTPStatus != http.StatusOK {
+		t.Fatalf("开挂账回调: %v %s", err, string(ack.Body))
+	}
+
+	e.useQueryStub(t, func(_ context.Context, _ string) (provider.QueryResult, error) {
+		return succeededQuery(payRef), nil
+	})
+	res, err := e.svc.Query(ctx, orderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.AlreadyRecorded || res.Reconciled || res.QuarantineKind != CaseExcessCapture {
+		t.Fatalf("此前已挂账的收款，查单应 AlreadyRecorded 且带 %s：%+v", CaseExcessCapture, res)
+	}
+	// 再查一次（这回撞的是查单自己的事件号）同样带
+	res2, err := e.svc.Query(ctx, orderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res2.AlreadyRecorded || res2.QuarantineKind != CaseExcessCapture {
+		t.Fatalf("重复查单也应带挂账种类：%+v", res2)
+	}
+	if n := e.ledgerTxnCount(t, ctx, ledgersvc.KindLatePaymentSuspense); n != 1 {
+		t.Fatalf("挂账分录应只 1 笔，得 %d", n)
 	}
 }
 

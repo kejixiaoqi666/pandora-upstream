@@ -692,6 +692,11 @@ describe('channel query (PAY-009)', () => {
     expect(queriedView(r)).toMatchObject({ tone: 'ok' })
     expect(queriedView(r).text).toContain('补记')
     expect(queriedView({ ...r, reconciled: false, already_recorded: true }).tone).toBe('info')
+    // 此前已入账、当时进了挂账（后端「已入账」也带 quarantine_kind）：说清进了待处理到账
+    const earlier = queriedView({ ...r, reconciled: false, already_recorded: true, quarantine_kind: 'excess_capture', order_status: 'fulfilled' })
+    expect(earlier.tone).toBe('warn')
+    expect(earlier.text).toContain('此前已经入账')
+    expect(earlier.text).toContain('待处理到账')
     const late = orderQueriedSchema.parse({ ...base, quarantine_kind: 'released_order', order_status: 'cancelled' })
     expect(queriedView(late)).toMatchObject({ tone: 'warn' })
     expect(queriedView(late).text).toContain('待处理到账')

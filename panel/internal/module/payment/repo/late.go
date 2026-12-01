@@ -122,6 +122,19 @@ func (r *Repo) LateAppliedForNotify(ctx context.Context, afterAt time.Time, afte
 	return out, nil
 }
 
+// LateCaseKindOf 读一笔收款的挂账案种类（不加锁）；没有挂账案时 ok 为 false。查单回「此前已入账」时用。
+func (r *Repo) LateCaseKindOf(ctx context.Context, paymentID uuid.UUID) (string, bool, error) {
+	var kinds []string
+	if err := r.d.Conn(ctx).Model(&model.LateCase{}).Where("payment_id = ?", paymentID).
+		Limit(1).Pluck("case_kind", &kinds).Error; err != nil {
+		return "", false, err
+	}
+	if len(kinds) == 0 {
+		return "", false, nil
+	}
+	return kinds[0], true, nil
+}
+
 // LateCaseByPayment 按收款读挂账案并 FOR UPDATE（每笔收款至多一个案）；渠道退款回调自动收口用。
 func (r *Repo) LateCaseByPayment(ctx context.Context, paymentID uuid.UUID) (model.LateCase, bool, error) {
 	var rows []model.LateCase
