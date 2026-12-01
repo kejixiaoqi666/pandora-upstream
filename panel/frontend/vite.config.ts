@@ -96,14 +96,19 @@ export default defineConfig(({ mode, command }) => {
       ...(command === 'serve' ? [browserLog(entry)] : []),
       ...(command === 'serve' && isApp(entry) && !apiTarget ? [mockApi(entry)] : []),
     ],
-    server: apiTarget
-      ? {
-          proxy: {
-            '/v1': { target: apiTarget, changeOrigin: true },
-            '/__dev': { target: apiTarget, changeOrigin: true },
-          },
-        }
-      : undefined,
+    server: {
+      // vite 8 在环境里有 AI_AGENT 时会把浏览器 console.error / warn 原样打进它自己的输出（不经打码）；
+      // 浏览器日志一律走 dev/browser-log.ts（打码后进 .amp/in/dev.log），这一路关掉
+      forwardConsole: false,
+      ...(apiTarget
+        ? {
+            proxy: {
+              '/v1': { target: apiTarget, changeOrigin: true },
+              '/__dev': { target: apiTarget, changeOrigin: true },
+            },
+          }
+        : {}),
+    },
     build: {
       outDir: here(`./dist/${entry}`),
       emptyOutDir: true,

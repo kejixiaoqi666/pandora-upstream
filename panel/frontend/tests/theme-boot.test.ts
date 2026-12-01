@@ -312,4 +312,21 @@ describe('vite config', () => {
       expect(names({ mode, command: 'build' })).not.toContain('pandora-browser-log')
     }
   })
+
+  // vite 8 在环境里有 AI_AGENT 时自己也把浏览器 console.error / warn 原样打进它的输出（不经打码）；有了上面的转发就关掉它
+  it('turns off vite\'s own unredacted console forwarding, with and without the real panel', () => {
+    const saved = process.env.PANDORA_API
+    try {
+      for (const api of [undefined, 'http://127.0.0.1:1']) {
+        if (api === undefined) delete process.env.PANDORA_API
+        else process.env.PANDORA_API = api
+        for (const mode of ['admin', 'customer'] as const) {
+          expect(config({ mode, command: 'serve' }).server?.forwardConsole, `${mode} PANDORA_API=${api}`).toBe(false)
+        }
+      }
+    } finally {
+      if (saved === undefined) delete process.env.PANDORA_API
+      else process.env.PANDORA_API = saved
+    }
+  })
 })

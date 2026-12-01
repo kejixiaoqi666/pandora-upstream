@@ -77,7 +77,7 @@ curl -s "http://127.0.0.1:$(jq -r .public .amp/dev-ports.json)/__dev/preflight" 
 
 - `[pandora-serve]`、`[pandora-worker]`：面板的 zap 日志（去掉了颜色码），含每个请求的 `access` 行与 `req_id`；
 - `[customer-web]`、`[admin-web]`：vite 自己的输出；
-- `[browser]`：浏览器控制台（`console.*`、未捕获错误、未处理的 Promise 拒绝），格式 `时间 [browser] <入口> <级别> <页面> <内容>`。登录链接里的令牌、令牌 / 口令 / cookie 一类的值打成 `[redacted]`；端点只收本页同源上报，一条只能写一行 `[browser]`，所以 `[pandora-serve]` 等前缀的行只可能来自面板进程本身。由 `panel/frontend/dev/browser-log.ts` 只在 `vite serve` 时注入，生产产物里没有（守卫：`tests/theme-boot.test.ts`、`panel/web/app_test.go`）。
+- `[browser]`：浏览器控制台（`console.*`、未捕获错误、未处理的 Promise 拒绝），格式 `时间 [browser] <入口> <级别> <页面> <内容>`。登录链接与订阅链接里的令牌、令牌 / 口令 / cookie / 恢复码 / 两步验证一类的值打成 `[redacted]`（尽力打码，覆盖的写法见 `.agents/rules/frontend-mock.md`，别往控制台打真凭据）；vite 自己的控制台转发已关（`server.forwardConsole: false`），vite 的输出里不会再有一份没打码的；端点只收本页同源上报，一条只能写一行 `[browser]`，所以 `[pandora-serve]` 等前缀的行只可能来自面板进程本身。由 `panel/frontend/dev/browser-log.ts` 只在 `vite serve` 时注入，生产产物里没有（守卫：`tests/theme-boot.test.ts`、`panel/web/app_test.go`）。
 
 ```bash
 grep -F '[browser]' .amp/in/dev.log | tail

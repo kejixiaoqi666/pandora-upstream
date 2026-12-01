@@ -84,6 +84,85 @@ describe('browser log redaction', () => {
   })
 })
 
+// 审查 O1 第二轮阻塞项：打码的缺口，每种写法一条
+describe('browser log redaction gaps', () => {
+  const S = 'S3CR3TVALUE'
+  const written = (msg: string) => formatBrowserLine('customer', { msg }, at)
+
+  it('masks a secret inside a JSON string value (escaped quotes after stringify)', () => {
+    const body = JSON.stringify({ email: 'user@example.test', password: S, totp: '123456' })
+    const line = written(JSON.stringify({ url: '/v1/auth/login', body }))
+    expect(line).not.toContain(S)
+    expect(line).not.toContain('123456')
+    expect(line).toContain('user@example.test')
+  })
+
+  it('masks recovery codes, 2FA codes, the 2FA QR and session ids by key', () => {
+    for (const msg of [
+      `{"recovery_codes":["abcde-${S}","fghjk-${S}"]}`,
+      `{"code":"${S}"}`,
+      `{"qr":"data:image/png;base64,${S}"}`,
+      `sessionid=${S}`,
+    ]) {
+      expect(written(msg), msg).not.toContain(S)
+    }
+    // 错误响应里的 code 照留：排查要看它
+    expect(written('{"code":"validation_failed","message":"x"}')).toContain('validation_failed')
+  })
+
+  it('masks the value after a full-width colon', () => {
+    expect(written(`password：${S}`)).not.toContain(S)
+  })
+
+  it('masks the token of a subscription link /<12 hex>/<token>', () => {
+    const line = written(`GET http://127.0.0.1:9000/0123456789ab/${S}abcdefghijkl?target=clash failed`)
+    expect(line).not.toContain(S)
+    expect(line).toContain('/0123456789ab/[redacted]')
+  })
+
+  it('page script masks the argument after a credential label: console.log("token", v)', () => {
+    const entries = runClient('', (c) => {
+      c.log('token', S)
+      c.log('refresh_token:', S, 'tail-kept')
+      c.log('code', 'validation_failed')
+    })
+    const all = JSON.stringify(entries)
+    expect(all).not.toContain(S)
+    expect(all).toContain('tail-kept')
+    expect(all).toContain('validation_failed')
+  })
+})
+
+// 审查 O1 第二轮应改第 1 条：长输入不能让打码反复回溯；先截断再打码，页面端也截。
+// 后两个是嵌套最深的写法：打码对值递归，要有上限，页面端也不能因此抛错
+describe('browser log redaction cost', () => {
+  const inputs = [
+    'x'.repeat(64_000),
+    `${'a-'.repeat(32_000)}token`,
+    `"${'k'.repeat(64_000)}`,
+    `${'a:['.repeat(1300)}]`,
+    'a='.repeat(2000),
+  ]
+
+  it('formats a huge line quickly and still caps it', () => {
+    for (const msg of inputs) {
+      const start = performance.now()
+      const line = formatBrowserLine('customer', { msg }, at)
+      expect(performance.now() - start).toBeLessThan(50)
+      expect(line.length).toBeLessThan(4200)
+    }
+  })
+
+  it('page script truncates before redacting', () => {
+    for (const msg of inputs) {
+      const start = performance.now()
+      const entries = runClient('', (c) => c.log(msg))
+      expect(performance.now() - start).toBeLessThan(50)
+      expect(entries[0]?.msg.length).toBeLessThan(4200)
+    }
+  })
+})
+
 // 审查 O1 第 2 条：上报端点只收同源的 JSON，字段不能拆出新行、level 只收固定几种
 describe('browser log endpoint', () => {
   it('keeps a forged entry on one line and pins the level', () => {
