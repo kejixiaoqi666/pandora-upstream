@@ -34,7 +34,10 @@ type Meta struct {
 	SourceIP   netip.Addr
 	SourcePort uint16
 	Network    string // tcp / udp
-	Protocol   string // 探测出的应用层协议，可能为空
+	// Protocol 是入站协议名（如 vless、mieru），protocol 匹配器读它。
+	Protocol string
+	// AppProtocol 是嗅探出的应用层协议（tls / http / quic / bittorrent，见 sniff 包），没嗅探或没认出为空。
+	AppProtocol string
 	// UserID 是发起这条连接的账号（面板下发的整数用户号）；0 表示账号未知（回落、握手拨号、没有账号的入站）。
 	// 路由规则不读它，只供访问留证（access 包）在数据面入口记账用。
 	UserID int64

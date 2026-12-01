@@ -9,3 +9,8 @@
 # 客户端导入器 clientinput 只被 Pandora 内核（mihomo 分支）引用，本模块没有 main 入口到达它（11-16 删了 pandora-core）；
 # 它调的出站预检因此在这里不可达，实际调用方在内核分支
 ^outbound/(hy3_config|fless|fraw)\.go:.*unreachable func: Validate(HY3|Fless|Fraw)Settings$
+
+# 临时：按需嗅探分两步合（X3-10）。嗅探器与内核包装先合，路由判定与 DialTCP / ListenUDP 的接线等
+# route 索引、节点总带宽两批合进 dev 后再接；接线那个提交删掉这两条
+^sniff/
+^kernel/sniff_(conn|packet)\.go:

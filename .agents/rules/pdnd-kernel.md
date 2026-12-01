@@ -3,6 +3,7 @@ globs:
   - "pdnd/kernel/**"
   - "pdnd/core/mieru/**"
   - "pdnd/route/**"
+  - "pdnd/sniff/**"
 ---
 
 # NativeCore 数据面（pdnd/kernel）
@@ -177,6 +178,17 @@ QUIC 栈是 sagernet/quic-go（经 sing-quic 与 `internal/nativewire` 的 hy2 /
   - 分流的解析一路带到拨号与发包（`outbound.Routed`，经 ctx，2026-12-01 协调线程定）：`Engine.Route` 交回这次匹配的 `route.Resolution`（`All` 解析出的全部；`Use` 是直连能连的：命中的规则靠解析出的地址满足 IP 类条件时只留同时满足它的 ip_cidr 与规则集网段的那部分，规则不看 IP、规则集靠域名条目命中、走兜底时同 `All`），`Runtime.route` 包成 `outbound.Routed` 放进拨号的 ctx。直连的用户目标（`Direct.dialVia` 的 guard 路径、`Direct.ResolveDomain`）见到同名的 `Routed` 就不再查 DNS，从 `Use` 里按 domain_strategy 与绑定的源 IP 取舍、排序，取舍后为空即失败（如「::1 → 直连」配 ipv4_only）；中转连自己的上游、出站组的检查不看它。UDP 的租约（`outbound.Set.ListenUDP`）见到它就把交出的解析换成带着它的 `routedResolver`，所以经租约走 `resolveUDPAddr` 的路径（SOCKS5、VMess 与 XUDP、Trojan、VLESS、Juicity、UoT，及 hy2 / TUIC / SS 的首包目标）发往这个名字时都用分流那份；hy2 / TUIC 的逐包复查由 `udpRouteGuard.allows` 交回该目标的 `Routed`（同一目标连续发包交回同一份，会话解析缓存过期重解时也用它），SS 的复查记在 `routedVia`。会话的地址缓存（`hy2UDPResolver`、SS 的 `lastAddr`）连同它是按哪一份 `Routed` 解析的一起记，只在同一个目标、同一份 `Routed` 时命中：目标换走再换回来会重新分流、交回新的一份，DNS 结果或热换后的规则可能让能发的地址变了（审查探针：A 解析出 .1 与 .2，换到 B 挑地址失败，规则热换成只许 .2 再发 A，改前 hy2、TUIC、SS 都照旧发往 .1；守卫 `TestUDPAddrCacheBoundToRouted`）。UDP 会话先复查、再建上游时，`ruleResolveFunc` 见到 ctx 里同名的 `Routed` 就拿它的 `All` 当解析结果，判出同一个出站、不再问 DNS：首包是域名时分流只解析一次（守卫 `TestUDPFirstDomainRoutesOnce`，数 `ruleResolver` 被问的次数，hy2、TUIC 建上游不带首包的结果、SS 建上游不带 `routedVia` 都会变成 2 次）。中转出站照旧把域名交给远端。改前规则按「任一地址」判过之后，直连再按策略自己解析一次：「::1 → 直连、兜底拦截」配 prefer_ipv4 连的是 127.0.0.1，两次解析之间 DNS 换了答案（TTL 到期、重绑定）连的就是没判过的地址。守卫 `route/resolve_test.go` 的 `TestRouteResolutionUseMatchedAddrs`；`kernel/route_resolved_dial_test.go`：`TestTCPDialUsesRoutedAddrs`（经 SS2022 连双栈端点，断言连进来的族）、`TestTCPDialNoSecondLookup`（规则解析器答得出、系统解析答不出的名字照样连上，规则解析器只问一次）、`TestUDPSendUsesRoutedAddrs`（九种 UDP 路径都只发往 ::1）、`TestUDPLaterTargetUsesRoutedAddrs`（hy2、TUIC、SS 会话里换目标，SS 的会话解析缓存设 0 再发同一目标）；`TestUDPRouteGuardResolvesForIPRules` 钉住守卫交回同一份。
   - 残余风险（接受，2026-12-01 定）：直连连的一定是分流判过的地址（上一条）；剩下的是中转出站在远端另行解析，远端连的地址本节点管不着。分流时没解析（目标是 IP、表里没有 IP 类条件、比到 IP 类条件之前就命中了）的连接照旧由直连自己解析。私网目标另有出站层的拦截兜底（`outbound.isPrivateDestination` 先去 zone 再比私网清单，`::1%lo`、`[::1%lo]`、`::1%1`、`::%lo` 绕不过，守卫 `TestDirectBlocksZonedIPv6Loopback`；UDP 逐包与批量把关遇到 IP 为空的 `*net.UDPAddr` 按私网丢掉，交给内核会发到本机，守卫 `TestGuardedUDPDropsEmptyIPDestination`）。不做按规则关掉解析的开关（mihomo 的 `no-resolve`）。
   - 守卫：`route/resolve_test.go`（按需、一次、任一地址、失败往下比、域名或端口规则先命中不解析、目标是 IP 不解析、名字规范化；规则集的网段条目同样按需解析，规则集的域名条目先命中不解析，与 ip_cidr 共用一次解析）；`kernel/route_ip_resolve_test.go`（真实 NativeCore：TCP 经 SS2022、UoT 三种协议发往 localhost 被 IP 段拦下；SS 的 UDP 复查第一个包按 resolve 丢、后台解析一次、之后按 IP 规则判，域名规则在前不解析，A 的解析卡住时 B 照常，一个用户发往 300 个不同域名时解析不超过在途上限、包全按 resolve 丢不放行 `TestSSUDPRuleResolveBoundedAcrossDomains`；hy2 / TUIC 的复查按解析结果拦；拨号随 ctx 返回；用不到时不分配）；`route/resolve_test.go` 的 `TestEngineResolvesDomains`；`outbound/resolver_test.go` 的 `TestCachedResolverPeek`、`TestCachedResolverPeekBoundsInflight`。
+## 按需嗅探（应用层协议）
+
+- 嗅探器在 `pdnd/sniff`，不 import sing-box：`Stream` 认 TLS ClientHello 的 SNI（可跨多条记录拼）、HTTP/1 的 Host、BitTorrent 握手；`QUICSniffer` 认 QUIC v1 / v2 Initial 里 ClientHello 的 SNI（按偏移拼 CRYPTO 帧，可跨多个包）。取值常量 `tls` / `http` / `quic` / `bittorrent` 就是面板 `app_protocol` 条件的取值（面板 `appProtocols`），加一种协议两边一起加。
+  - 只读不改：输入是客户端的首段数据，所有长度先过 `reader` 的越界检查（`bytesN` 按 uint64 比），读不全回「没下结论」，格式不对回「不是」。看的字节有上限：流 `MaxBytes`（18KiB），QUIC 的 CRYPTO 16KiB。ClientHello 收全即下结论，后面的 0-RTT、早期数据不再看。
+  - 域名只收规整后的小写 ASCII（`normalizeDomain`），是 IP 字面量的丢掉。
+  - 守卫：`sniff_test.go`、`quic_test.go`（RFC 9001 / 9369 的 Initial 向量，加 quic-go 真客户端 v1 / v2 采包）、`fuzz_test.go`（`FuzzStream`、`FuzzQUICPackets`、`FuzzQUICPlaintext`，找到的崩溃输入收在 `testdata/fuzz/`）。改了解析跑 `go test -run '^$' -fuzz '^FuzzStream$' -fuzztime 5m ./sniff`（另两个同样），新崩溃输入留在 testdata。
+- 内核包装（`kernel/sniff_conn.go`、`kernel/sniff_packet.go`）：先不建上游，攒客户端的首段数据交嗅探器，下了结论、攒满或到 `runtime.sniff_timeout_ms`（缺省 300ms，1–5000，`SetSniffTimeout`）就按嗅出的结果建上游，再把攒下的数据原样先发。
+  - TCP 的 `sniffConn` 与 UDP 的 `sniffPacketConn` 共用 `sniffGate`：状态 pending → dialing → settled，建上游在锁外做；超时经 kick 叫醒在等的读写；拨号 ctx 与入站 ctx 脱开（`context.WithoutCancel` 加 `sniffDialTimeout` 15 秒），Close 立刻中止等待。UDP 最多攒 `sniffMaxPackets`（8）个包，第一个包不是 QUIC 就立刻建上游。
+  - 嗅出的只用来匹配规则（`sniffedMeta` 填 `route.Meta.AppProtocol`，目标没有域名时补 `Domain`；客户端给了域名就不覆盖），拨的始终是客户端给的目标。
+  - 只对用得上的连接嗅探：规则里有 `app_protocol` 条件，或目标是 IP 而规则有域名条件时才包这一层。现在包装与嗅探器已就位，路由判定（`route` 的 `NeedsSniff`、`app_protocol` 匹配器）与 `DialTCP` / `ListenUDP` 的接线还没合进来，节点端也还没声明能力 `sniff_v1`；接上时补这里的守卫说明。
+  - 守卫：`sniff_conn_test.go`（超时生效、截止时间叫醒、拨号不随入站取消、Close 中止、客户端域名不被覆盖）、`sniff_packet_test.go`。
 
 ## 节点总带宽（`node_bandwidth.go`）
 - 配置文档顶层 `bandwidth_limit_mbps` 在 `routedDataPlane`（统一出口）上给这个入站拨出的上游 TCP 连接与 UDP 会话套一个共用令牌桶（`nodeBandwidth`），上下行合计；与按用户限速叠加。桶在装入站时建（`applyInbound`、回滚的 `restoreInbound` 各一处），热换分流不换桶；`closeNativeInbound` 先 `bw.close()` 叫醒所有在等令牌的读写。

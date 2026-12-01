@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	nativekernel "github.com/aegispanel/nodeagent/kernel"
 	"github.com/aegispanel/nodeagent/outbound"
 )
 
@@ -90,6 +93,11 @@ func TestRuntimeTuningValidateAndApply(t *testing.T) {
 	if err := (runtimeTuning{MemoryLimitPercent: &bad}).validate(); err == nil {
 		t.Fatal("memory_limit_percent=101 应被拒")
 	}
+	for _, ms := range []int{0, 5001} {
+		if err := (runtimeTuning{SniffTimeoutMS: &ms}).validate(); err == nil {
+			t.Fatalf("sniff_timeout_ms=%d 应被拒", ms)
+		}
+	}
 	idle, half, off := 120, 2, 0
 	defer core.SetRelayTimeouts(core.DefaultRelayIdleTimeout, core.DefaultRelayHalfCloseTimeout)
 	prev := debug.SetMemoryLimit(-1)
@@ -102,7 +110,13 @@ func TestRuntimeTuningValidateAndApply(t *testing.T) {
 	if !outbound.BlockPrivateDestinations() {
 		t.Fatal("默认应拒绝私网目标")
 	}
-	runtimeTuning{AllowPrivateDestinations: true, MemoryLimitPercent: &off}.apply(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var logged bytes.Buffer
+	sniffMS := 50
+	defer nativekernel.SetSniffTimeout(nativekernel.DefaultSniffTimeout)
+	runtimeTuning{AllowPrivateDestinations: true, MemoryLimitPercent: &off, SniffTimeoutMS: &sniffMS}.apply(slog.New(slog.NewTextHandler(&logged, nil)))
+	if !strings.Contains(logged.String(), "嗅探等待=50ms") {
+		t.Fatalf("嗅探等待没生效：%s", logged.String())
+	}
 	if outbound.BlockPrivateDestinations() {
 		t.Fatal("allow_private_destinations=true 应放开")
 	}
