@@ -107,7 +107,8 @@ func heldConn(t *testing.T) (net.Conn, *nodeBandwidth) {
 	return c, b
 }
 
-// 连接关了、截止时间已过时不再交出留着的数据，即使桶里有额度（改前先取额度、取到就交，不看这两样）。
+// 连接关了、入站关了、截止时间已过时不再交出留着的数据，即使桶里有额度（改前先取额度、取到就交，不看这几样；
+// 入站关闭原来只在等过一轮之后才查，余额够时走不到）。入站关了以后的写同样不写出去。
 func TestNodeBandwidthHeldNotDeliveredAfterStop(t *testing.T) {
 	refill := func(b *nodeBandwidth) {
 		b.mu.Lock()
@@ -120,6 +121,32 @@ func TestNodeBandwidthHeldNotDeliveredAfterStop(t *testing.T) {
 		_ = c.Close()
 		if n, err := c.Read(make([]byte, 6)); n != 0 || !errors.Is(err, net.ErrClosed) {
 			t.Fatalf("关闭后 Read 得到 n=%d err=%v，期望 0 与 ErrClosed", n, err)
+		}
+	})
+	t.Run("关入站", func(t *testing.T) {
+		c, b := heldConn(t)
+		refill(b)
+		_ = c.SetReadDeadline(time.Time{}) // 只留入站关闭这一个理由
+		b.close()
+		if n, err := c.Read(make([]byte, 6)); n != 0 || !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("入站关闭后 Read 得到 n=%d err=%v，期望 0 与 ErrClosed", n, err)
+		}
+	})
+	t.Run("关入站后写", func(t *testing.T) {
+		b := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("100")}})
+		raw, peer := net.Pipe()
+		t.Cleanup(func() { _ = raw.Close(); _ = peer.Close() })
+		got := make(chan int, 1)
+		go func() {
+			n, _ := peer.Read(make([]byte, 6))
+			got <- n
+		}()
+		c := limitTCP(raw, b)
+		b.close()
+		n, err := c.Write([]byte("abcdef"))
+		_ = raw.Close()
+		if m := <-got; n != 0 || m != 0 || !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("入站关闭后 Write 得到 n=%d err=%v、对端收到 %d 字节，期望全是 0 与 ErrClosed", n, err, m)
 		}
 	})
 	t.Run("截止时间已过", func(t *testing.T) {

@@ -278,7 +278,7 @@ func (c *bandwidthConn) Write(p []byte) (int, error) {
 }
 
 // wait 取 n（≤ step）字节的额度，直到取到、连接关闭、入站关闭或截止时间到。每一轮先看连接是否已终止
-// （关了、截止时间过了）再取，已终止就不取；被打断时出队。
+// （连接或入站关了、截止时间过了）再取，已终止就不取；被打断时出队。
 func (c *bandwidthConn) wait(n int, write bool) error {
 	var t *bwTicket
 	for {
@@ -292,6 +292,11 @@ func (c *bandwidthConn) wait(n int, write bool) error {
 		left := time.Duration(-1) // 没设截止时间
 		if !deadline.IsZero() {
 			left = max(time.Until(deadline), 0)
+		}
+		select {
+		case <-c.bw.done:
+			closed = true
+		default:
 		}
 		if closed || left == 0 {
 			if t != nil {
@@ -332,12 +337,6 @@ func (c *bandwidthConn) wait(n int, write bool) error {
 		}
 		if timer != nil {
 			timer.Stop()
-		}
-		select {
-		case <-c.bw.done:
-			c.bw.leave(t)
-			return net.ErrClosed
-		default:
 		}
 	}
 }
