@@ -64,6 +64,13 @@ func TestServerRegionBackfill(t *testing.T) {
 		{"SG Singapore", "SG", ""},
 		{"Germany Hesse Frankfurt am Main", "DE", "Frankfurt am Main"},
 		{"Austria Vienna", "AT", "Vienna"},
+		{"日本\u00a0东京", "JP", "东京"},
+		{"US\u00a0Los Angeles", "US", "Los Angeles"},
+		{"中国\u3000广东省\u3000深圳市", "CN", "深圳市"},
+		{"US New York City", "US", "New York City"},
+		{"US Washington DC", "US", "Washington DC"},
+		{"US California Los Angeles", "US", "California Los Angeles"},
+		{"Germany Berlin Mitte", "DE", "Mitte"},
 		{"NY", "", ""},
 		{"火星 基地", "", ""},
 	}
@@ -99,7 +106,8 @@ func TestServerRegionBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 升级后新写的行：代码只写新列，region 留空
-	exec("new row", `INSERT INTO servers (name, region_code, city) VALUES ('mig-region-new', 'JP', '大阪'), ('mig-region-new2', 'SG', '')`)
+	exec("new row", `INSERT INTO servers (name, region_code, city) VALUES ('mig-region-new', 'JP', '大阪'), ('mig-region-new2', 'SG', ''),
+		('mig-region-new3', 'US', 'New York City')`)
 
 	exec("down again", down)
 	for i, c := range cases {
@@ -111,7 +119,7 @@ func TestServerRegionBackfill(t *testing.T) {
 			t.Errorf("Down 后原文应原样回来：%q，得到 %q", c.in, region)
 		}
 	}
-	for name, want := range map[string]string{"mig-region-new": "JP 大阪", "mig-region-new2": "SG"} {
+	for name, want := range map[string]string{"mig-region-new": "JP 大阪", "mig-region-new2": "SG", "mig-region-new3": "US New York City"} {
 		var region sql.NullString
 		if err := transaction.QueryRowContext(ctx, `SELECT region FROM servers WHERE name = $1`, name).Scan(&region); err != nil {
 			t.Fatal(err)
@@ -125,4 +133,14 @@ func TestServerRegionBackfill(t *testing.T) {
 		t.Fatalf("没有地区的行 Down 后应仍为 NULL：%v %v", stillNull, err)
 	}
 	exec("up again", up)
+	// 升级后新写的行 Down 拼成「代码 城市」，再 Up 应得回同样的代码与城市（城市里有州名也不去掉）
+	for name, want := range map[string][2]string{"mig-region-new": {"JP", "大阪"}, "mig-region-new2": {"SG", ""}, "mig-region-new3": {"US", "New York City"}} {
+		var code, city string
+		if err := transaction.QueryRowContext(ctx, `SELECT region_code, city FROM servers WHERE name = $1`, name).Scan(&code, &city); err != nil {
+			t.Fatal(err)
+		}
+		if code != want[0] || city != want[1] {
+			t.Errorf("%s Down 再 Up 应仍是 %q %q，得到 %q %q", name, want[0], want[1], code, city)
+		}
+	}
 }

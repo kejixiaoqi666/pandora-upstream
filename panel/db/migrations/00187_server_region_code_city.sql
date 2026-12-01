@@ -7,10 +7,13 @@
 --     由 Go 的同一套口径规整（node/service/server_region.go，三张表与这里逐条一致，
 --     TestServerRegionTablesMatchMigration 钉住：这里的每一条 Go 里都要有）。
 --   识别口径（与 Go 的 parseServerRegion 相同）：
---     1. 空白折成一个空格；第一个词是两位字母且是正式代码（UK 记 GB）→ 代码，后面的是城市部分；
+--     1. 空白（与 Go 的 strings.Fields 同一套 Unicode 空白，含不换行空格、全角空格）折成一个空格；
+--        第一个词是两位字母且是正式代码（UK 记 GB）→ 代码，后面的是城市部分；
 --     2. 否则按国家 / 地区名取最长前缀（英文不分大小写；英文名后面必须是词边界，India 不吃 Indiana）；
 --     3. 城市部分去掉首尾分隔符；每段都含汉字且不止一段时只留最后一段（「广东省 深圳市」→ 深圳市），
---        否则去掉打头的州 / 省英文名（后面还有词时；「California Los Angeles」→ Los Angeles）；
+--        否则在国家是按名字认出来时去掉打头的州 / 省英文名（后面还有词时；「California Los Angeles」→ Los Angeles）；
+--        第一个词就是代码时后面照写的就是城市，不去州名（「US New York City」→ New York City，
+--        Down 拼回的「代码 城市」再 Up 也不丢字）；
 --     4. 城市就是国家本身（「Hong Kong」「SG Singapore」）时不存；超过 64 字截断。
 --   认不出国家的行两列都留空，后台显示「—」，原文仍在 region 列里。
 --
@@ -148,10 +151,13 @@ DECLARE
   entry text;
   nm text;
   tokens text[];
+  code_given boolean;
 BEGIN
   FOR r IN SELECT id, region FROM servers WHERE btrim(coalesce(region, '')) <> '' LOOP
-    s := btrim(regexp_replace(r.region, '\s+', ' ', 'g'));
+    -- Go 的 unicode.IsSpace 全集：ASCII 空白、U+0085、U+00A0、U+1680、U+2000–U+200A、U+2028、U+2029、U+202F、U+205F、U+3000
+    s := btrim(regexp_replace(r.region, '[\s\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+', ' ', 'g'));
     code := NULL;
+    code_given := false;
     rest := '';
     -- 1. 第一个词是两位代码
     tokens := string_to_array(s, ' ');
@@ -162,6 +168,7 @@ BEGIN
       END IF;
       IF code = ANY (iso) THEN
         rest := substr(s, 4);
+        code_given := true;
       ELSE
         code := NULL;
       END IF;
@@ -189,7 +196,7 @@ BEGIN
     IF array_length(tokens, 1) > 1
        AND NOT EXISTS (SELECT 1 FROM unnest(tokens) t WHERE t !~ '[\u4e00-\u9fff]') THEN
       rest := tokens[array_length(tokens, 1)];
-    ELSE
+    ELSIF NOT code_given THEN
       best := NULL;
       FOREACH entry IN ARRAY subdivisions LOOP
         CONTINUE WHEN split_part(entry, '=', 1) <> code;

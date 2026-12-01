@@ -38,7 +38,14 @@ var serverRegionCases = []struct{ in, code, city string }{
 	{"SG Singapore", "SG", ""},
 	{"Germany Hesse Frankfurt am Main", "DE", "Frankfurt am Main"},
 	{"Austria Vienna", "AT", "Vienna"},
-	{"NY", "", ""}, // 两位字母但不是正式代码
+	{"日本\u00a0东京", "JP", "东京"}, // 不换行空格与 strings.Fields 同样算空白
+	{"US\u00a0Los Angeles", "US", "Los Angeles"},
+	{"中国\u3000广东省\u3000深圳市", "CN", "深圳市"},       // 全角空格
+	{"US New York City", "US", "New York City"}, // 第一个词是代码：后面照写的就是城市，不去州名
+	{"US Washington DC", "US", "Washington DC"},
+	{"US California Los Angeles", "US", "California Los Angeles"},
+	{"Germany Berlin Mitte", "DE", "Mitte"}, // 按国家名认出来的仍去州名
+	{"NY", "", ""},                          // 两位字母但不是正式代码
 	{"火星 基地", "", ""},
 	{"", "", ""},
 }

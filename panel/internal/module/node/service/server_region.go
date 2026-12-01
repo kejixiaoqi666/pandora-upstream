@@ -150,10 +150,11 @@ func serverAllHan(tokens []string) bool {
 
 // parseServerRegion 把一段地区文本（两位代码、中文名、英文名，或「国家 州 城市」）规整成 (代码, 城市)；
 // 认不出国家返回 ("", "")。步骤与迁移 00187 的回填相同：
-//  1. 空白折成一个空格；第一个词是两位正式代码（UK 记 GB）→ 代码，后面是城市部分；
+//  1. 空白（Unicode 空白，含不换行空格、全角空格）折成一个空格；第一个词是两位正式代码（UK 记 GB）→ 代码，后面是城市部分；
 //  2. 否则按国家 / 地区名取最长前缀（英文不分大小写、要落在词边界）；
 //  3. 城市部分去掉首尾分隔符；每段都含汉字且不止一段时只留最后一段（「广东省 深圳市」→ 深圳市），
-//     否则去掉打头的州 / 省英文名（后面还有字时；「California Los Angeles」→ Los Angeles）；
+//     否则在国家是按名字认出来时去掉打头的州 / 省英文名（后面还有字时；「California Los Angeles」→ Los Angeles）；
+//     第一个词就是代码时后面照写的就是城市，不去州名（「US New York City」→ New York City）；
 //  4. 城市就是国家本身（「Hong Kong」「SG Singapore」）时不存；超过 64 字截断。
 func parseServerRegion(raw string) (string, string) {
 	words := strings.Fields(raw)
@@ -162,13 +163,14 @@ func parseServerRegion(raw string) (string, string) {
 	}
 	s := strings.Join(words, " ")
 	var code, rest string
+	codeGiven := false
 	if first := strings.ToUpper(words[0]); len(first) == 2 && first[0] >= 'A' && first[0] <= 'Z' && first[1] >= 'A' && first[1] <= 'Z' {
 		c := first
 		if c == "UK" {
 			c = "GB"
 		}
 		if serverValidRegionCode(c) {
-			code, rest = c, strings.Join(words[1:], " ")
+			code, rest, codeGiven = c, strings.Join(words[1:], " "), true
 		}
 	}
 	if code == "" {
@@ -187,7 +189,7 @@ func parseServerRegion(raw string) (string, string) {
 	rest = strings.Trim(rest, serverRegionSeps)
 	if tokens := strings.Split(rest, " "); len(tokens) > 1 && serverAllHan(tokens) {
 		rest = tokens[len(tokens)-1]
-	} else {
+	} else if !codeGiven {
 		rs := []rune(rest)
 		best := 0
 		for _, name := range serverSubdivisions[code] {
