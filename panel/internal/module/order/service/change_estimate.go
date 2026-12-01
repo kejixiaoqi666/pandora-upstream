@@ -45,6 +45,11 @@ func onePeriodPrice(prices []catalogsvc.Price, interval string, count int) (deci
 	if p, ok := tierPrice(prices, interval, count); ok {
 		return p, true
 	}
+	return cheapestPrice(prices)
+}
+
+// cheapestPrice 是在售各档里最便宜的整档正价（不按月折算）；没有在售正价时 ok 为 false。
+func cheapestPrice(prices []catalogsvc.Price) (decimal.Decimal, bool) {
 	var cheapest decimal.Decimal
 	found := false
 	for _, p := range prices {
@@ -99,22 +104,22 @@ type legacyPaid struct {
 	Discount     decimal.Decimal
 }
 
-// cap 是升级这一期用户真正投进去的钱，追到的折抵单以它为上限（待拍板第 95 项，PR #89 第三轮补审应改 1）：Xboard
-// buyByPeriod 把升级单的到期日重置成「现在 + 这张单的时长」，所以投进去的 = 套餐在升级单那一档的价钱 − 这张单的优惠。
-// 价钱取原套餐现在那一档的在售价；那一档不在售（或 period 没有对应档）时退回 onePeriodPrice（快照那档，没有就最便宜的一档），
-// 同样减优惠，不低于 0。都没有正价时 ok 为假。
-func (p legacyPaid) cap(prices []catalogsvc.Price, snap subsvc.PriceSnapshot) (decimal.Decimal, bool) {
+// cap 是估算的升级这一期用户投进去的钱，追到的折抵单以它为上限（待拍板第 95 项，PR #89 第三轮补审应改 1）。这是估值：
+// 留档里没有旧系统实际抵进去多少。Xboard buyByPeriod 把升级单的到期日重置成「现在 + 这张单的时长」，所以按「套餐在升级单
+// 那一档的价钱 − 这张单的优惠」估。价钱取原套餐现在那一档的在售价；那一档不在售（或 period 没有对应档）时退回在售各档里
+// 最便宜的整档价（不看订阅快照那档，快照那档更贵时会多抵；宁少抵，第四轮补审应改），同样减优惠，不低于 0。都没有正价时 ok 为假。
+func (p legacyPaid) cap(prices []catalogsvc.Price) (decimal.Decimal, bool) {
 	price, ok := decimal.Zero, false
 	if t, known := legacyPeriodTiers[p.Period]; known {
 		price, ok = tierPrice(prices, t.interval, t.count)
 	}
 	if !ok {
-		price, ok = onePeriodPrice(prices, snap.Interval, snap.IntervalCount)
+		price, ok = cheapestPrice(prices)
 	}
 	return decimal.Max(price.Sub(p.Discount), decimal.Zero), ok
 }
 
-// value 是这一期当作实付的钱与它是不是追出来的（待拍板第 95 项，12-01 定）：max(Own, min(Own + Claimed, 上限))。
+// value 是这一期当作实付的钱（估值）与它是不是追出来的（待拍板第 95 项，12-01 定）：max(Own, min(Own + Claimed, 上限))。
 // 旧系统换套餐时把用户全部已完成的单记成已折抵，只把「合计 × 剩余比例」抵进新单、多出的退回旧余额（Xboard
 // OrderService::getSurplusValue / open，PR #89 补审阻塞 1），留档里没有抵进去多少，追到的全额里含用掉的与退走的钱，
 // 所以以 cap 为上限；升级单自己付的钱不因上限少算。没有可用的上限（hasCap 为假）时不用追到的，只按 Own。
@@ -263,7 +268,7 @@ func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, base
 			return err
 		}
 		if recorded {
-			v, chain := p.value(p.cap(ps, src.Sub.Price))
+			v, chain := p.value(p.cap(ps))
 			b := importedPaidBasis(bases[src.Sub.ID], v, true)
 			b.LegacyChain = chain
 			bases[src.Sub.ID] = b
