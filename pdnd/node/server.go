@@ -49,6 +49,9 @@ type Options struct {
 	CacheDir string
 	// Now 只给测试替换，nil 即 time.Now。
 	Now func() time.Time
+	// Mono 是单调时钟读数（从任一固定起点算的时长），只给测试替换，nil 即进程内 time.Since(启动时刻)：
+	// 流量报告的重发时限要同时量墙上时间与单调时钟（report.go 的 expired），测试要能让两者各走各的。
+	Mono func() time.Duration
 	// HostMetrics 只给测试替换，nil 即 panel.CollectHostMetrics。
 	HostMetrics func() *nodev1.HostMetrics
 	// Upgrader 在线升级助手；nil 表示本机不支持在线升级，收到指令一律忽略。
@@ -73,6 +76,7 @@ type Server struct {
 	log        *slog.Logger
 	cache      *serverCache
 	now        func() time.Time
+	mono       func() time.Duration
 	metric     func() *nodev1.HostMetrics
 
 	// link 在 Run 里设上；Start（冷启动）时还没有会话。
@@ -123,6 +127,11 @@ func New(o Options) *Server {
 	if now == nil {
 		now = time.Now
 	}
+	mono := o.Mono
+	if mono == nil {
+		start := time.Now()
+		mono = func() time.Duration { return time.Since(start) } // 两边都带单调钟读数，按单调钟算
+	}
 	metric := o.HostMetrics
 	if metric == nil {
 		metric = panel.CollectHostMetrics
@@ -134,6 +143,7 @@ func New(o Options) *Server {
 		kernel:            o.Kernel,
 		log:               o.Logger.With("server", o.ServerID),
 		now:               now,
+		mono:              mono,
 		metric:            metric,
 		certs:             o.Certs,
 		nodes:             make(map[string]*Node),

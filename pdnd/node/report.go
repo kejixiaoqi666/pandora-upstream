@@ -27,7 +27,8 @@ import (
 //   - 上限 maxBufferedTrafficUsers 条（inflight + pending）。超限时先丢最旧的 inflight；
 //     没有 inflight 时丢新出现的 key。丢弃都计数、记 Error。
 //   - inflight 封好超过 maxInflightAge（48 小时）还没确认也丢掉、计数、记 Error：面板的去重记录
-//     最少留 3 天，再晚重发可能被当成新的一份重复扣量（宁少扣不多扣）。
+//     最少留 3 天，再晚重发可能被当成新的一份重复扣量（宁少扣不多扣）。封好的时长按墙上时间与
+//     单调时钟各量一遍，任一个到时限就丢（见 expired）。
 //
 // 缓冲只在内存里：进程崩溃最多丢一个节拍的流量（是否落盘以后再评估）。
 
@@ -56,9 +57,11 @@ type trafficKey struct {
 }
 
 type sealedReport struct {
-	id       string
-	entries  []*nodev1.TrafficEntry
-	sealedAt time.Time
+	id      string
+	entries []*nodev1.TrafficEntry
+	// sealedWall 是封好时的墙上时间（已去掉单调钟读数），sealedMono 是封好时的单调时钟读数，见 expired。
+	sealedWall time.Time
+	sealedMono time.Duration
 }
 
 type trafficBuffer struct {
@@ -142,7 +145,7 @@ func (b *trafficBuffer) dropInflight() int64 {
 // 条目按 (节点, uid, 成员组, 成员编号) 排序，同一份重发时内容逐字节一致。一份至多 maxTrafficEntriesPerReport 条，
 // 剩下的留在 pending，等这一份的 ack 之后再封下一份（一份太大会超过 gRPC 的接收上限被拒，
 // 原样重发就会死循环）。
-func (b *trafficBuffer) seal(now time.Time) {
+func (b *trafficBuffer) seal(wall time.Time, mono time.Duration) {
 	if b.inflight != nil || len(b.pending) == 0 {
 		return
 	}
@@ -166,7 +169,20 @@ func (b *trafficBuffer) seal(now time.Time) {
 	for _, e := range out {
 		delete(b.pending, trafficKey{node: e.NodeId, uid: e.Uid, group: e.ChainGroup, chain: e.ChainCode})
 	}
-	b.inflight = &sealedReport{id: uuid.NewString(), entries: out, sealedAt: now}
+	b.inflight = &sealedReport{id: uuid.NewString(), entries: out, sealedWall: wall.Round(0), sealedMono: mono}
+}
+
+// expired 判断 inflight 封好是否已满 maxInflightAge：墙上时间与单调时钟各量一遍，任一个到了就算到期。
+// 两把尺子各防一种情况，少一把都会让早该丢的报告接着重发、在面板去重行清掉之后被扣第二次：
+//   - 单调时钟在 VM 挂起期间不走（Linux 的 CLOCK_MONOTONIC），挂起几天再恢复只量得出挂起前后的几分钟，
+//     墙上时间才量得出来；面板的去重行也按墙上时间清。
+//   - 墙上时间会被回拨（手工改时间、NTP 大步校正）：封好 80 小时后墙钟回拨 40 小时，墙上时间只量出 40 小时，
+//     单调时钟不受影响。
+//
+// 两把尺子都量不出的（墙钟先往回拨、单调时钟又停过；面板时钟往前跳，两边时钟任意错乱）靠有限的去重期兜不住，
+// 是已知边界，见 .agents/rules/module-usage.md。
+func (in *sealedReport) expired(wall time.Time, mono time.Duration) bool {
+	return wall.Round(0).Sub(in.sealedWall) >= maxInflightAge || mono-in.sealedMono >= maxInflightAge
 }
 
 // bytes 是缓冲里 inflight 与 pending 的字节合计（日志用）。
@@ -221,22 +237,20 @@ func (s *Server) bufferTraffic(nodeID string, traffic []core.UserTraffic) {
 
 // flushTraffic 把待报缓冲交给面板：有 inflight 就原样重发，没有就封一份新的发出。
 // 没连着或发送队列满就留在缓冲里，等下一个节拍或下一条流的 Welcome。
-// inflight 封好超过 maxInflightAge 还没确认就丢掉、记 Error，不再重发（见 maxInflightAge）。
+// inflight 封好超过 maxInflightAge 还没确认就丢掉、记 Error，不再重发（见 maxInflightAge 与 expired）。
 func (s *Server) flushTraffic() {
 	if !s.connected || s.link == nil {
 		return
 	}
-	now := s.clock()
-	// 按墙上时间比：两边都带单调钟读数时 Sub 用单调钟，VM 挂起期间单调钟不走，挂起几天再恢复会算短；
-	// 面板的去重行按墙上时间清，这里要和它同一把尺子，所以先用 Round(0) 去掉单调钟读数
-	if in := s.traffic.inflight; in != nil && now.Round(0).Sub(in.sealedAt.Round(0)) >= maxInflightAge {
+	wall, mono := s.clock(), s.mono()
+	if in := s.traffic.inflight; in != nil && in.expired(wall, mono) {
 		id, entries := in.id, len(in.entries)
 		bytes := s.traffic.dropInflight()
 		s.log.Error("流量报告封好超过时限仍未确认，已丢弃不再重发（面板的去重记录可能已清，重发会重复扣量）",
 			"report_id", id, "条目", entries, "字节", bytes, "时限", maxInflightAge,
 			"累计丢弃份数", s.traffic.droppedReports, "累计丢弃字节", s.traffic.droppedBytes)
 	}
-	s.traffic.seal(now)
+	s.traffic.seal(wall, mono)
 	sealed := s.traffic.inflight
 	if sealed == nil {
 		return

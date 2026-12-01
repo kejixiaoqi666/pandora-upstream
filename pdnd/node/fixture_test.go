@@ -33,11 +33,18 @@ func testLogger() *slog.Logger {
 }
 
 // testClock 是可拨动的时钟。
-type testClock struct{ t time.Time }
+// testClock 是假时钟：t 是墙上时间，m 是单调时钟读数。advance 两个一起走；jumpWall 只动墙上时间，
+// 模拟墙钟回拨（负数）或 VM 挂起期间单调时钟不走（正数）。
+type testClock struct {
+	t time.Time
+	m time.Duration
+}
 
-func (c *testClock) now() time.Time          { return c.t }
-func (c *testClock) advance(d time.Duration) { c.t = c.t.Add(d) }
-func newTestClock() *testClock               { return &testClock{t: time.Unix(1_800_000_000, 0)} }
+func (c *testClock) now() time.Time           { return c.t }
+func (c *testClock) mono() time.Duration      { return c.m }
+func (c *testClock) advance(d time.Duration)  { c.t, c.m = c.t.Add(d), c.m+d }
+func (c *testClock) jumpWall(d time.Duration) { c.t = c.t.Add(d) }
+func newTestClock() *testClock                { return &testClock{t: time.Unix(1_800_000_000, 0)} }
 func testMetrics() *nodev1.HostMetrics {
 	return &nodev1.HostMetrics{CpuBp: 1234, MemTotalBytes: 1 << 30}
 }
@@ -448,7 +455,7 @@ func newTestServer(t *testing.T, kernel core.Core, cacheDir string) *testServer 
 	clock := newTestClock()
 	s := New(Options{
 		ServerID: testServerID, Kernel: kernel, Logger: testLogger(), CacheDir: cacheDir,
-		Now: clock.now, HostMetrics: testMetrics,
+		Now: clock.now, Mono: clock.mono, HostMetrics: testMetrics,
 	})
 	link := newFakeLink()
 	s.link = link

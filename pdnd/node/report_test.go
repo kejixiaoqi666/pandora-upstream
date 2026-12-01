@@ -169,6 +169,43 @@ func TestTrafficInflightDroppedAfterMaxAge(t *testing.T) {
 	}
 }
 
+// 封好的时长按墙上时间与单调时钟各量一遍，任一个满 maxInflightAge 就丢：
+//   - 墙钟回拨：实际过了 80 小时、墙钟回拨 40 小时，只看墙上时间只有 40 小时，会在面板去重行清掉之后重发；
+//   - VM 挂起：单调时钟不走、墙上时间过了 48 小时，只看单调时钟会接着重发。
+//
+// 对照：两把尺子都差一秒到期时照样原样重发。
+func TestTrafficInflightDroppedByEitherClock(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		step func(c *testClock)
+		drop bool
+	}{
+		{"墙钟回拨", func(c *testClock) { c.advance(80 * time.Hour); c.jumpWall(-40 * time.Hour) }, true},
+		{"VM 挂起", func(c *testClock) { c.advance(time.Minute); c.jumpWall(maxInflightAge) }, true},
+		{"回拨但没到期", func(c *testClock) { c.advance(maxInflightAge - time.Second); c.jumpWall(-40 * time.Hour) }, false},
+		{"挂起但没到期", func(c *testClock) { c.jumpWall(maxInflightAge - time.Second) }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts, k := twoNodes(t)
+			k.feed("n1", trafficOf(1, 10, 20))
+			ts.report()
+			first := ts.link.trafficReports()[0]
+
+			ts.disconnect()
+			tc.step(ts.clock)
+			ts.welcome()
+			reports := ts.link.trafficReports()
+			resent := len(reports) == 2 && reports[1].GetReportId() == first.GetReportId()
+			if tc.drop && (len(reports) != 1 || ts.traffic.droppedReports != 1 || ts.traffic.inflight != nil) {
+				t.Fatalf("应丢弃不再重发：上报 %v，丢弃份数 %d", reports, ts.traffic.droppedReports)
+			}
+			if !tc.drop && (!resent || ts.traffic.droppedReports != 0) {
+				t.Fatalf("没到期应原样重发：上报 %v，丢弃份数 %d", reports, ts.traffic.droppedReports)
+			}
+		})
+	}
+}
+
 // 发送队列满时同样留在缓冲里，下个节拍再发同一份。
 func TestTrafficKeptWhenSendFails(t *testing.T) {
 	ts, k := twoNodes(t)
@@ -202,7 +239,7 @@ func TestTrafficBufferCap(t *testing.T) {
 	if b.droppedBytes != 7 || b.droppedReports != 0 || b.size() != maxBufferedTrafficUsers {
 		t.Fatalf("计数不对：%+v size=%d", b.droppedBytes, b.size())
 	}
-	b.seal(time.Unix(1_800_000_000, 0))
+	b.seal(time.Unix(1_800_000_000, 0), 0)
 	if dropped := b.add("n2", []core.UserTraffic{trafficOf(1, 2, 3)}); dropped != maxTrafficEntriesPerReport+1 {
 		t.Fatalf("应丢掉整份 inflight（uid 1 两字节、其余各一字节），丢了 %d 字节", dropped)
 	}
