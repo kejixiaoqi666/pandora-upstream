@@ -429,6 +429,12 @@ func TestFileCertNotAfterFollowsReplacedFiles(t *testing.T) {
 	if rt := beat(); rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING || rt.GetCert().GetNotAfterUnix() != renewed.Unix() {
 		t.Fatalf("文件不在时应保留 %d，得到 %v %d", renewed.Unix(), rt.Status, rt.GetCert().GetNotAfterUnix())
 	}
+
+	// 换成一对已过期的：内核继续用还有效的那张，心跳也照报它、不报 cert_expired
+	writeCertPair(t, certPath, keyPath, expired)
+	if rt := beat(); rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING || rt.GetCert().GetNotAfterUnix() != renewed.Unix() {
+		t.Fatalf("新的一对已过期时应保留还有效的 %d，得到 %v %q %d", renewed.Unix(), rt.Status, rt.Reason, rt.GetCert().GetNotAfterUnix())
+	}
 }
 
 func TestTombstonePurgesCerts(t *testing.T) {

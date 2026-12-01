@@ -213,14 +213,20 @@ func fileCertNotAfter(cfg map[string]any) (time.Time, bool) {
 
 // refreshFileCertNotAfter 在每次心跳前重读在服务配置的手填证书：内核在文件换了以后会热换证书
 // （kernel/inbound_cert_reload.go），只在装配置时读一次的话，心跳会一直报旧证书的到期时间、到点误报 cert_expired。
-// 读不出或证书与私钥对不上时内核也保留旧证书，这里同样保留上一次的值。
-func (n *Node) refreshFileCertNotAfter() {
+// 跟内核换不换同一个口径：读不出、证书与私钥对不上时保留上一次的值；新的一对已过期、而上一次的还有效时也保留
+// （内核这时继续用还有效的旧证书）。内核最多每 60 秒查一次文件，心跳可能比内核早一个间隔报新证书。
+func (n *Node) refreshFileCertNotAfter(now time.Time) {
 	if !n.started || n.activeConfig == nil {
 		return
 	}
-	if notAfter, ok := fileCertNotAfter(n.activeConfig); ok {
-		n.fileCertNotAfter = notAfter
+	notAfter, ok := fileCertNotAfter(n.activeConfig)
+	if !ok {
+		return
 	}
+	if !now.Before(notAfter) && !n.fileCertNotAfter.IsZero() && now.Before(n.fileCertNotAfter) {
+		return
+	}
+	n.fileCertNotAfter = notAfter
 }
 
 // certStatusProto 把证书管理报的状态转成心跳字段：零值时间转 0，其余 Unix 秒；标识符以配置文档里的为准。
