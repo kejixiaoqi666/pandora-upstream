@@ -3,7 +3,7 @@ import { formatDateTime } from '../../../core/format'
 import { Button, ConfirmModal, QueryView } from '../../../ui'
 import { Row, RowList, SectionTitle, StatusDot } from '../../kit'
 import { InstallModal } from './InstallModal'
-import { instanceNodesLabel, missingCapabilities, transportLabel } from './infra'
+import { groupHealthLines, instanceNodesLabel, missingCapabilities, transportLabel, type GroupHealthLine } from './infra'
 import { heartbeatLabel } from './logic'
 import css from './nodes.module.css'
 import { useServerInstances } from './queries'
@@ -46,7 +46,25 @@ function InstanceCapabilities({ missing }: { missing: ServerInstance['capabiliti
   )
 }
 
-/** 机器行的附加行：节点汇总与证书到期一行，下面是能力清单；离线或没有会话的机器不写能力 */
+/** 出站组健康：全部正常只写一句；有成员不通时展开写明哪个组的哪个成员被跳过（流量改走组里别的成员） */
+function InstanceGroups({ lines }: { lines: GroupHealthLine[] }) {
+  const down = lines.reduce((n, l) => n + l.down, 0)
+  if (down === 0) return <div>出站组 {lines.length} 个，成员全部正常</div>
+  return (
+    <details className={css.caps} open>
+      <summary>出站组有 {down} 个成员不通，正被跳过</summary>
+      <ul>
+        {lines.map((l) => (
+          <li key={l.group}>
+            <b>{l.group}</b>：{l.members.map((m) => (m.up ? m.member : `${m.member}（不通）`)).join('、')}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+/** 机器行的附加行：节点汇总与证书到期一行，下面是能力清单与出站组健康；离线或没有会话的机器不写这两样 */
 function instanceExtra(i: ServerInstance) {
   const info = [
     i.online ? instanceNodesLabel(i.nodes) : '',
@@ -55,11 +73,13 @@ function instanceExtra(i: ServerInstance) {
     .filter(Boolean)
     .join(' · ')
   const missing = missingCapabilities(i)
-  if (!info && missing === null) return undefined
+  const groups = groupHealthLines(i)
+  if (!info && missing === null && groups.length === 0) return undefined
   return (
     <>
       {info ? <div>{info}</div> : null}
       {missing !== null ? <InstanceCapabilities missing={missing} /> : null}
+      {groups.length > 0 ? <InstanceGroups lines={groups} /> : null}
     </>
   )
 }

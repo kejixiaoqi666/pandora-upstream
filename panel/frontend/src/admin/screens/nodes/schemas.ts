@@ -427,6 +427,8 @@ export const serverInstance = z.object({
   }),
   /** 在途会话协商到的可选能力（Go node/service/capabilities.go）；reason 只在不支持时有：原因与影响。没有在途会话为空 */
   capabilities: list(z.object({ code: z.string(), label: z.string(), supported: z.boolean(), reason: z.string() })),
+  /** 最近一拍心跳报的出站组成员健康（只在面板内存）：up=false 表示节点连续检查失败、正跳过它。离线或没用出站组为空 */
+  outbound_groups: list(z.object({ node_id: z.string(), group: z.string(), member: z.string(), up: z.boolean() })),
 })
 export const serverInstancesResponse = z.object({ instances: list(serverInstance) })
 export type ServerInstance = z.infer<typeof serverInstance>

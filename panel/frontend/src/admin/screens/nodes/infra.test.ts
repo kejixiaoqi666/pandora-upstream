@@ -53,6 +53,7 @@ import {
   serverCoverageMatches,
   serverTransportCoverage,
   instanceNodesLabel,
+  groupHealthLines,
   missingCapabilities,
 } from './infra'
 import { nodeRowSchema, poolsResponse, serverSchema, serversResponse, UPGRADE_STATUSES, type NodeRow, type Server } from './schemas'
@@ -675,5 +676,22 @@ describe('服务器列表筛选与搜索', () => {
     expect(ids('all', '新加坡')).toEqual(['c'])
     expect(ids('all', '192.0.2 日本')).toEqual(['b'])
     expect(ids('all', 'zzz')).toEqual([])
+  })
+})
+
+describe('groupHealthLines', () => {
+  const g = (node_id: string, group: string, member: string, up: boolean) => ({ node_id, group, member, up })
+  it('离线不显示', () => {
+    expect(groupHealthLines({ online: false, outbound_groups: [g('a', 'best', 'jp', false)] })).toEqual([])
+  })
+  it('按组汇总，任一节点报不通就算被跳过，保持先后', () => {
+    const got = groupHealthLines({
+      online: true,
+      outbound_groups: [g('a', 'best', 'jp', false), g('a', 'best', 'direct', true), g('b', 'best', 'jp', true), g('b', 'cn', 'hk', true)],
+    })
+    expect(got).toEqual([
+      { group: 'best', members: [{ member: 'jp', up: false }, { member: 'direct', up: true }], down: 1 },
+      { group: 'cn', members: [{ member: 'hk', up: true }], down: 0 },
+    ])
   })
 })

@@ -39,4 +39,27 @@ describe('OutboundFields', () => {
     expect(out).toContain('role="alert"')
     expect(out).toContain('请填服务器地址')
   })
+
+  it('direct shows only the source IP, with the JSON box folded', () => {
+    const out = html('direct', { send_through: '203.0.113.9' })
+    expect(out).toContain('源 IP（选填）')
+    expect(out).toContain('value="203.0.113.9"')
+    expect(out).not.toContain('>服务器</label>')
+    expect(out).not.toContain('settings（JSON）')
+    expect(out).toContain('监听 IP')
+  })
+
+  it('proxies and Shadowsocks also offer the source IP and flag a bad one', () => {
+    expect(html('socks', { server: 'p.example.com', server_port: 1080 })).toContain('源 IP（选填）')
+    expect(html('shadowsocks', { server: 's', server_port: 8388, send_through: '224.0.0.1' })).toContain('通配或组播')
+  })
+
+  it('group shows members in order and the strategy, no source IP', () => {
+    const out = html('group', { members: ['HK-01', 'direct'], strategy: 'hash' })
+    expect(out).toContain('成员（按顺序，逗号分隔）')
+    expect(out).toContain('value="HK-01, direct"')
+    expect(out).toContain('怎么选成员')
+    expect(out).toContain('连续 3 次失败')
+    expect(out).not.toContain('源 IP')
+  })
 })

@@ -879,8 +879,8 @@ export function insertRule(rows: readonly RuleRow[], row: RuleRow): RuleRow[] {
 // ---------------------------------------------------------------------------
 // 出站行（单节点私有出站与全局出站共用；校验与 Go validateRoutingPayload 一致）
 // ---------------------------------------------------------------------------
-/** 可选的出站类型：只列节点端（pdnd/outbound）真能拨出去的，与 Go routingOutboundTypes 同口径；socks 即 SOCKS5，http 带 tls 即 HTTPS */
-export const OUTBOUND_TYPES = ['socks', 'http', 'shadowsocks'] as const
+/** 可选的出站类型：只列节点端（pdnd/outbound）真能拨出去的，与 Go routingOutboundTypes 同口径；socks 即 SOCKS5，http 带 tls 即 HTTPS，group 是出站组 */
+export const OUTBOUND_TYPES = ['socks', 'http', 'shadowsocks', 'direct', 'group'] as const
 
 export interface OutboundRow {
   tag: string
@@ -909,7 +909,7 @@ export function rowsToOutbounds(rows: readonly OutboundRow[]): { outbounds: Arra
       errors[i] ??= 'settings 不是合法的 JSON'
     }
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) errors[i] ??= 'settings 必须是 JSON 对象'
-    else if (!(OUTBOUND_TYPES as readonly string[]).includes(o.type)) errors[i] ??= `节点端不支持 ${o.type}，只能用 socks、http、shadowsocks`
+    else if (!(OUTBOUND_TYPES as readonly string[]).includes(o.type)) errors[i] ??= `节点端不支持 ${o.type}，只能用 socks、http、shadowsocks、direct、group`
     else {
       const bad = proxySettingsError(o.type, settings as Record<string, unknown>)
       if (bad) errors[i] ??= bad

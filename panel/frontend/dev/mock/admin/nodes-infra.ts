@@ -323,6 +323,16 @@ function capabilitiesOut(features: readonly string[], dnsKnown: boolean) {
   return out
 }
 
+/** 主机器的出站组健康：服务器上第一个节点有个组 best，US-LAX-01 不通、正被跳过，示范展开写法 */
+function groupHealthOut(s: { id: string }, list: readonly { id: string; server_id: string | null }[]) {
+  const n = list.find((x) => x.server_id === s.id)
+  if (!n) return []
+  return [
+    { node_id: n.id, group: 'best', member: 'US-LAX-01', up: false },
+    { node_id: n.id, group: 'best', member: 'direct', up: true },
+  ]
+}
+
 function instanceNodesOut(s: MockServer, nodes: readonly InfraNode[], online: boolean) {
   const expected = nodes.filter((n) => n.server_id === s.id && n.serving_status === 'active').length
   return online
@@ -500,6 +510,8 @@ function slugify(name: string): string {
 export const globalRouting: { outbounds: Array<{ tag: string; type: string; settings: unknown }>; routes: Json[] } = {
   outbounds: [
     { tag: 'US-LAX-01', type: 'socks', settings: { server: 'us1.example.test', server_port: 1080, username: 'demo', password: 'demo-pass' } },
+    { tag: 'IP-B', type: 'direct', settings: { send_through: '203.0.113.20' } },
+    { tag: 'best', type: 'group', settings: { members: ['US-LAX-01', 'direct'], strategy: 'fallback' } },
     { tag: 'HK-RELAY', type: 'shadowsocks', settings: { server: 'hk-relay.example.test', server_port: 8388 } },
   ],
   routes: [
@@ -514,7 +526,7 @@ export const globalRouting: { outbounds: Array<{ tag: string; type: string; sett
 }
 
 // 与 Go routingOutboundTypes 同口径：只放节点端真能拨出去的类型
-const OUTBOUND_TYPES = ['direct', 'block', 'socks', 'http', 'shadowsocks']
+const OUTBOUND_TYPES = ['direct', 'block', 'socks', 'http', 'shadowsocks', 'group']
 const MATCHER_KEYS = ['domain', 'domains', 'domain_suffix', 'domain_suffixes', 'ip', 'ip_cidr', 'ip_cidrs', 'port', 'ports', 'network', 'networks', 'source', 'source_ip_cidr', 'source_cidrs', 'source_port', 'source_ports', 'geoip', 'geosite']
 
 /**
@@ -880,6 +892,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
             identity_expires_at: s.identity.status === 'active' ? s.identity.expires_at : null, created_at: s.identity.issued_at,
             nodes: instanceNodesOut(s, nodes, s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at)),
             capabilities: s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at) ? capabilitiesOut(CAPABILITY_CODES, true) : [],
+            outbound_groups: s.identity.status === 'active' && !heartbeatStale(s.last_heartbeat_at) ? groupHealthOut(s, nodes) : [],
           }]
         : []
       const extra = (s.instances ?? []).map((i) => ({
@@ -890,6 +903,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         identity_expires_at: i.revoked ? null : new Date(Date.now() + 90 * 86400 * 1000).toISOString(), created_at: i.created_at,
         nodes: instanceNodesOut(s, nodes, !i.revoked && !heartbeatStale(i.last_heartbeat_at)),
         capabilities: !i.revoked && !heartbeatStale(i.last_heartbeat_at) ? capabilitiesOut(['users_delta'], false) : [],
+        outbound_groups: [],
       }))
       ctx.send(200, { instances: [...main, ...extra] })
     },

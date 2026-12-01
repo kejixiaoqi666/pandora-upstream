@@ -674,3 +674,28 @@ export function upgradeResultToast(r: ServerUpgradeResponse, names: ReadonlyMap<
   if (n === 0) return { text: `没有发起升级：${listPart(failed)}`, tone: 'danger' }
   return { text: `已向 ${n} 台下发升级，${m} 台没有发起：${listPart(failed)}`, tone: 'ok' }
 }
+
+/** 出站组一行：组名与它的成员，down 是正被跳过的成员数 */
+export interface GroupHealthLine {
+  group: string
+  members: { member: string; up: boolean }[]
+  down: number
+}
+
+/**
+ * 一台机器的出站组健康（后端 instance.outbound_groups，按节点逐条）按组名汇总：每个节点各查各的，
+ * 同名组在几个节点上都有时，任一节点报某成员不通就算它被跳过；组与成员保持后端给的先后。离线不显示（面板内存里没有）。
+ */
+export function groupHealthLines(i: Pick<ServerInstance, 'online' | 'outbound_groups'>): GroupHealthLine[] {
+  if (!i.online) return []
+  const byGroup = new Map<string, Map<string, boolean>>()
+  for (const g of i.outbound_groups) {
+    let members = byGroup.get(g.group)
+    if (!members) byGroup.set(g.group, (members = new Map()))
+    members.set(g.member, (members.get(g.member) ?? true) && g.up)
+  }
+  return [...byGroup].map(([group, members]) => {
+    const list = [...members].map(([member, up]) => ({ member, up }))
+    return { group, members: list, down: list.filter((m) => !m.up).length }
+  })
+}

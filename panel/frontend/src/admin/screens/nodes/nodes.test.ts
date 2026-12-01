@@ -756,8 +756,8 @@ describe('routing rows', () => {
       { tag: 'e', type: 'http', settings: '{"server":"h.example.com","server_port":443,"tls":true}' },
     ])
     expect(r.errors).toEqual({
-      0: '节点端不支持 vless，只能用 socks、http、shadowsocks',
-      1: '节点端不支持 wireguard，只能用 socks、http、shadowsocks',
+      0: '节点端不支持 vless，只能用 socks、http、shadowsocks、direct、group',
+      1: '节点端不支持 wireguard，只能用 socks、http、shadowsocks、direct、group',
       2: '请填服务器地址',
       3: '端口为 1–65535 的整数',
     })
