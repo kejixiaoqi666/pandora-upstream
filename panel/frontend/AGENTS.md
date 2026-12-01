@@ -9,7 +9,7 @@
   - 不引入运行时要 `eval` / `new Function` 的库；zod 必须保持 `z.config({ jitless: true })`（在 `src/core/api.ts`），守卫是 `src/core/api.test.ts` 的 "turns off zod JIT…"
   - 资源一律不内联成 `data:`（`assetsInlineLimit: 0`）。字体随包自带，样式不引外部来源。守卫：`tests/theme-boot.test.ts` 与 `tests/tokens.test.ts` 的 "stylesheets stay self-contained"
   - 产物里要带新的资源类型（如 wasm）时，`panel/internal/pkg/webapp/webapp.go` 的 `contentTypes` 与 `indexCSP` 要一起改
-  - 唯一的第三方例外是用户端的人机验证（`src/customer/Captcha.tsx` 按需加外链脚本）：后台开了人机验证时，用户端入口页 CSP 只为所选那一家追加固定来源——reCAPTCHA 是 script-src `https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/`、frame-src `https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/`（只到路径，不放行整个 google 域名），Turnstile 是 script-src 与 frame-src 都 `https://challenges.cloudflare.com`（取值照两家官方 CSP 文档，出处写在 `customer_csp.go`）；没开时只比 `indexCSP` 多一个 `frame-src 'self'`（见下一条），后台入口页永远不追加。来源表在 `panel/internal/app/customer_csp.go`，前端不改 CSP，也不引别的第三方来源
+  - 唯一的第三方例外是用户端的人机验证（`src/ui/Captcha.tsx` 按需加外链脚本）：后台开了人机验证时，用户端入口页 CSP 只为所选那一家追加固定来源——reCAPTCHA 是 script-src `https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/`、frame-src `https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/`（只到路径，不放行整个 google 域名），Turnstile 是 script-src 与 frame-src 都 `https://challenges.cloudflare.com`（取值照两家官方 CSP 文档，出处写在 `customer_csp.go`）；没开时只比 `indexCSP` 多一个 `frame-src 'self'`（见下一条），后台入口页永远不追加。来源表在 `panel/internal/app/customer_csp.go`，前端不改 CSP，也不引别的第三方来源
   - 用户端入口页的 frame-src 固定带 `'self'`：订阅域名探测在面板下发的同源探测页（`/v1/sub-probe/frame`）里做，用户端只开隐藏 iframe（`src/customer/screens/subs/probe.ts`）。订阅域名不进入口页 CSP（会对匿名访客公开），只进探测页按请求生成的 CSP；不许为探测给入口页加 connect-src
 - 地址一律相对：后台挂在反向代理的高熵前缀后面，前缀剥掉以后才转发
   - Vite 的 `base` 保持 `'./'`

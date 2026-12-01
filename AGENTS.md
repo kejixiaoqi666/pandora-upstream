@@ -3,7 +3,7 @@
 Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd/`）。项目全貌与部署看 `README.md`，设计依据看 `docs/architecture.md`。
 
 - 面板前端在 `panel/frontend`（React + TypeScript + Vite），构建产物嵌入 `panel/web`，由面板在根 `/` 下发。
-- 项目代码是根本，这份说明、`.agents/rules/` 与 skill 都为做成项目服务：说明和代码对不上时以代码为准，并当场把说明改对。
+- 项目代码是根本，这份说明、`.agents/rules/` 与 skill 都为做成项目服务：说明和代码对不上时以代码为准，并当场把说明改对。说明里写到的路径、`make` 目标、`npm run` 脚本、skill 名与规则的 globs 由 CI 的说明体检（`.github/scripts/docs-check.sh`）守着。
 
 ## 技术栈
 
