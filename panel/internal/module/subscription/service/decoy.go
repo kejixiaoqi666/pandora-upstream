@@ -11,7 +11,7 @@ import (
 )
 
 // 蜜罐假订阅：防御中心判定为可疑、且处置是「给假订阅」时，用它代替真实订阅。
-// 格式与真订阅同形（按客户端标识挑），节点是几条看着正常、实际指向文档保留地址（RFC 5737 的 TEST-NET）的占位线路，
+// 格式与真订阅同形（按客户端标识挑，分流组取拉取快照里开着的那几组，与真订阅一样），节点是几条看着正常、实际指向文档保留地址（RFC 5737 的 TEST-NET）的占位线路，
 // 连上去不通；不读库里的订阅与节点，所以不会泄露任何真实入口，也不认令牌、不计流量。
 var decoyNodes = []render.Node{
 	{Name: "香港 IEPL 01", Type: "shadowsocks", Host: "192.0.2.17", Port: 18443, Config: map[string]any{"method": "aes-256-gcm"}, TrafficRate: 1},
@@ -35,12 +35,22 @@ func (s *Service) Decoy(ctx context.Context, req DecoyRequest) (PullResult, erro
 		return PullResult{}, err
 	}
 	now := s.clock()
+	// 分流组与真订阅同一份快照：站点开着分流组而假订阅没有，客户端一比就知道自己拿的是假的
+	var ruleGroups []render.RuleGroup
+	if s.delivery != nil {
+		ex, err := s.extras.get(ctx, s.delivery.Extras, extrasSource{s}, now)
+		if err != nil {
+			return PullResult{}, err
+		}
+		ruleGroups = ex.ruleGroups
+	}
 	body, ctype, _ := render.RenderRequest(render.Request{
-		Format:    format,
-		Nodes:     decoyNodes,
-		ProxyUUID: uuid.NewString(),
-		UA:        ua,
-		Status:    render.Status{Total: 200 << 30, Expire: now.Add(90 * 24 * time.Hour), Loc: siteLocation(site.Timezone)},
+		Format:     format,
+		Nodes:      decoyNodes,
+		ProxyUUID:  uuid.NewString(),
+		UA:         ua,
+		Status:     render.Status{Total: 200 << 30, Expire: now.Add(90 * 24 * time.Hour), Loc: siteLocation(site.Timezone)},
+		RuleGroups: ruleGroups,
 	})
 	return PullResult{
 		Body:                body,
