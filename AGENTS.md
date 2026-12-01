@@ -53,7 +53,22 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
   - `panel/**` 与 `pdnd/**` 都带上 `redesign-2026-10-16.md`（后台设计稿还原与套餐改造的跨模块口径）。
   - 动钱的代码另加 `money-checklist.md`（动钱代码自查清单，动手前逐条对照）：order、ledger、commission、promo、giftcard、payment、usage，subscription 的计费部分（续费、叠加、换套餐、配额、送流量、重置、节点授权），node 的授权、删除退款预检、流量入账与链式倍率，`dbbackup`，pdnd 的流量上报（`node/report*.go`）。
 - 写法与叫法：Go 写法见 `docs/style/go.md`，前端写法与显示规范见 `docs/style/frontend.md`、`docs/style/display.md`，界面词与代码名对照见 `docs/glossary.md`。
-- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，看生产、发布到生产与回滚用 prod-ops，合入前独立审查用 pre-merge-review，发版用 release，修脏数据用 data-repair。
+- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，orb 里起真面板用 dev-server，看生产、发布到生产与回滚用 prod-ops，合入前独立审查用 pre-merge-review，发版用 release，修脏数据用 data-repair。
+
+## 照样板做
+
+重复的改动照一个已经做好的样板来，先读样板和它的规则文件，再动手；有 skill 的按 skill 走。
+
+| 要做什么 | 照什么做 |
+|---|---|
+| 新迁移 | new-migration skill（取号、样板、往返自证） |
+| 后台设置项 | add-setting skill |
+| 新模块的 handler / service / repo | `panel/internal/module/reseller/`：`model/model.go`、`repo/repo.go`（唯一用 GORM）、`service/service.go`（`New` 与 `Deps` 端口）、`handler/handler.go`（DTO 与路由）；装配在 `panel/internal/app/wire.go`；加完跑 `go run ./tools/depguardgen` |
+| PG 用例 | `panel/internal/module/reseller/service/service_pg_test.go`，规矩见 `.agents/rules/panel-pg-tests.md` |
+| 后台页面 | `panel/frontend/src/admin/screens/marketing/`：`Coupons.tsx` 加同目录的 `queries.ts`、`schemas.ts`、`logic.ts` 与 `*.test.ts`；假后端 `panel/frontend/dev/mock/admin/marketing.ts` |
+| 用户端页面 | `panel/frontend/src/customer/screens/referral/`：`index.tsx` 加 `api.ts`、`schemas.ts`、`model.ts`、`referral.test.ts` |
+| 改订阅渲染 | subscription-e2e skill |
+| 在 orb 里起真面板、一键登录、看日志 | dev-server skill |
 
 ## 生产环境
 
@@ -90,8 +105,9 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 ## 开发环境（Amp orb）
 
-- 环境由 `.agents/setup` 准备：按 `panel/go.mod` 的 go 指令装同版本的 Go（与 CI 同口径，不用加 `GOTOOLCHAIN`）、gitleaks、`core.hooksPath=.githooks`、docker compose 插件、`panel/dev/.env`、Go 模块缓存。缺工具时先重跑它；要加工具就改它并提交。
-- 数据基座是 `panel/dev/docker-compose.yml`（PostgreSQL 18 与 Redis 8，只绑 `127.0.0.1:5433` / `6380`），变量在 `panel/dev/.env`（被 git 忽略）。用时在 `panel/` 下 `make up`，用完 `make down`；怎么跑 PG 用例与迁移往返见 verify skill。
+- 环境由 `.agents/setup` 准备（可重复执行）：按 `panel/go.mod` 的 go 指令装同版本的 Go（与 CI 同口径，不用加 `GOTOOLCHAIN`）、与 CI 同一大版本的 Node、gitleaks、`core.hooksPath=.githooks`、docker compose 插件、`panel/dev/.env`、Go 模块缓存、前端依赖；再起数据基座、迁移开发库、灌种子数据，并在 `~/.config/amp/AGENTS.md` 写一段 orb 内的用法。缺工具时先重跑它；要加工具就改它并提交。orb 睡醒时 `.agents/resume` 把数据基座拉起来。
+- 数据基座是 `panel/dev/docker-compose.yml`（PostgreSQL 18 与 Redis 8，只绑 `127.0.0.1:5433` / `6380`），变量在 `panel/dev/.env`（被 git 忽略）；orb 里另叠 `panel/dev/docker-compose.orb.yml`（fsync=off 等，只求快）。本机用时在 `panel/` 下 `make up`，用完 `make down`；怎么跑 PG 用例与迁移往返见 verify skill。
+- 真面板（serve、worker 加两个前端 vite）、一键登录 `/__dev/login`、自检 `/__dev/preflight`、端口文件 `.amp/dev-ports.json`、统一日志 `.amp/in/dev.log`：见 dev-server skill。`/__dev` 只编进 `-tags dev` 的开发构建，正式构建里没有。
 - 前端依赖里的 `@hugeicons-pro` 走私有源，令牌是 Amp 项目 secret `HUGEICONS_NPM_TOKEN`。没有它 `npm ci` 会失败，前端的 lint、typecheck、vitest、构建只能以 CI 为准。
 - 前端假后端（不要数据库）由 `.amp/services.yaml` 声明：`amp orb services ensure` 起用户端与后台两个，给出可分享的地址。页面验证用 orb 自带的 `agent-browser`。
 - `go build` / `go test` / `go vet` 不与 `npm ci` 并发：`node_modules` 里的 flatted 带 Go 包，并发时 go 假失败。
