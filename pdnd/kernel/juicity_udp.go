@@ -78,13 +78,13 @@ type juicityUDPRoute struct {
 	pc         net.PacketConn
 	target     juicityAddress
 	dest       M.Socksaddr
-	addr       *net.UDPAddr
+	addr       net.Addr
 	resolved   time.Time
 	lastActive atomic.Int64
 	key        string
 }
 
-func (r *juicityUDPRoute) resolve(ctx context.Context) (*net.UDPAddr, error) {
+func (r *juicityUDPRoute) resolve(ctx context.Context) (net.Addr, error) {
 	if r.addr != nil && (r.dest.IsIP() || time.Since(r.resolved) < juicityUDPResolveTTL) {
 		return r.addr, nil
 	}

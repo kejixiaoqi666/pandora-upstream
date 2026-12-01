@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
-	"github.com/aegispanel/nodeagent/outbound"
 )
 
 // 节点总带宽上限。
@@ -406,13 +405,4 @@ func (c *bandwidthPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 		return 0, nil // 超额丢包：返回 0，调用方按返回值记流量，丢的不计费
 	}
 	return c.PacketConn.WriteTo(p, addr)
-}
-
-// DomainResolver 转交底层（出站租约）的解析策略（outbound.DomainResolverProvider）：不转交时配了总带宽的入站，
-// UDP 域名目标退回系统解析、不按 domain_strategy 挑族（resolveUDPAddr）。只交解析，不交 socket，不绕过桶。
-func (c *bandwidthPacketConn) DomainResolver() outbound.DomainResolver {
-	if p, ok := c.PacketConn.(outbound.DomainResolverProvider); ok {
-		return p.DomainResolver()
-	}
-	return nil
 }

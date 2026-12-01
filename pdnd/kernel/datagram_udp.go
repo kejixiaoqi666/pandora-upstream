@@ -155,11 +155,11 @@ type hy2UDPResolver struct {
 	ctx      context.Context
 	upstream net.PacketConn // 解析按它所属出站的策略、挑它发得出去的那一族（resolveUDPAddr）
 	last     M.Socksaddr
-	addr     *net.UDPAddr
+	addr     net.Addr // 直连是 *net.UDPAddr，中转是带域名的 M.Socksaddr（resolveUDPAddr）
 	resolved time.Time
 }
 
-func (r *hy2UDPResolver) resolve(destination M.Socksaddr) (*net.UDPAddr, error) {
+func (r *hy2UDPResolver) resolve(destination M.Socksaddr) (net.Addr, error) {
 	if r.addr != nil && destination == r.last && (destination.IsIP() || time.Since(r.resolved) < hy2UDPResolveTTL) {
 		return r.addr, nil
 	}
@@ -215,7 +215,7 @@ type hy2BatchWriter struct {
 	batch    hy2UDPBatchIO
 	messages []ipv4.Message
 	buffers  [][1][]byte
-	addrs    []*net.UDPAddr
+	addrs    []net.Addr
 	payloads [][]byte
 	v4Only   bool
 	// gso 为真时同目标的连续包合成一条 UDP_SEGMENT 消息；内核或网卡不支持时
@@ -277,7 +277,8 @@ func (w *hy2BatchWriter) add(resolver *hy2UDPResolver, payload []byte, destinati
 		// 解析失败的包照旧丢弃，不影响同批其它包。
 		return
 	}
-	if addr.IP.To4() == nil {
+	// 批量只发 IPv4 的 *net.UDPAddr（直连的裸 socket）；中转的域名目标不批量（中转出站也没有批量接口）。
+	if udp, ok := addr.(*net.UDPAddr); !ok || udp.IP.To4() == nil {
 		w.v4Only = false
 	}
 	w.addrs = append(w.addrs, addr)
@@ -328,40 +329,51 @@ func (w *hy2BatchWriter) flushBatch(from int) (int64, error) {
 	return written, nil
 }
 
-// resolveUDPAddr 把目标解析成 upstream 发得出去的地址。upstream 交出所属出站的解析策略时（直连，经租约的
-// outbound.DomainResolverProvider）按它解析：domain_strategy 定先后与取舍，与这个出站的 TCP 同口径；再按本机
-// socket 挑同族（pickUDPAddrFor）。否则（中转类出站，目标由远端去发；测试里的裸 socket）用系统解析器，取第一个。
-func resolveUDPAddr(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (*net.UDPAddr, error) {
+// resolveUDPAddr 把目标变成 upstream 能发的地址。目标是 IP 时原样；域名按上游分三种：
+//   - 直连（出站租约经 outbound.DomainResolverProvider 交出非 nil 的解析）：本机按这个出站的 domain_strategy 解析
+//     （与它的 TCP 同口径），再挑本机 socket 发得出去的那一族（pickUDPAddrFor），返回 *net.UDPAddr；
+//   - 中转（租约交出 nil：出站不在本机解析）：域名原样交给远端（返回 M.Socksaddr），同 TCP。本机解析的话，只有
+//     远端解析得了的域名发不出去，两地 DNS 不同时还会发错目标；
+//   - 不经出站租约的裸 socket（测试替身）：系统解析，取第一个。
+//
+// 节点总带宽的包装（bandwidthPacketConn）先剥掉再看：它只限速，不改上游是哪一种。
+func resolveUDPAddr(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (net.Addr, error) {
 	if destination.IsIP() {
 		return destination.UDPAddr(), nil
 	}
 	if strings.TrimSpace(destination.Fqdn) == "" {
 		return nil, fmt.Errorf("invalid UDP destination")
 	}
-	var resolver outbound.DomainResolver
-	if p, ok := upstream.(outbound.DomainResolverProvider); ok {
-		resolver = p.DomainResolver()
+	if b, ok := upstream.(*bandwidthPacketConn); ok {
+		upstream = b.PacketConn
 	}
-	var addrs []netip.Addr
-	var err error
-	if resolver != nil {
-		addrs, err = resolver.ResolveDomain(ctx, destination.Fqdn)
-	} else {
-		addrs, err = outbound.SystemResolver().LookupNetIP(ctx, "ip", destination.Fqdn)
+	if lease, ok := upstream.(outbound.DomainResolverProvider); ok {
+		resolver := lease.DomainResolver()
+		if resolver == nil {
+			return destination, nil
+		}
+		addrs, err := resolver.ResolveDomain(ctx, destination.Fqdn)
+		if err != nil {
+			return nil, err
+		}
+		pick, err := pickUDPAddrFor(upstream.LocalAddr(), addrs)
+		if err != nil {
+			return nil, fmt.Errorf("%s %w", destination.Fqdn, err)
+		}
+		return udpAddrOf(pick, destination.Port), nil
 	}
+	addrs, err := outbound.SystemResolver().LookupNetIP(ctx, "ip", destination.Fqdn)
 	if err == nil && len(addrs) == 0 {
 		err = fmt.Errorf("no address")
 	}
 	if err != nil {
 		return nil, err
 	}
-	pick := addrs[0]
-	if resolver != nil {
-		if pick, err = pickUDPAddrFor(upstream.LocalAddr(), addrs); err != nil {
-			return nil, fmt.Errorf("%s %w", destination.Fqdn, err)
-		}
-	}
-	return &net.UDPAddr{IP: net.IP(pick.AsSlice()), Port: int(destination.Port), Zone: pick.Zone()}, nil
+	return udpAddrOf(addrs[0], destination.Port), nil
+}
+
+func udpAddrOf(a netip.Addr, port uint16) *net.UDPAddr {
+	return &net.UDPAddr{IP: net.IP(a.AsSlice()), Port: int(port), Zone: a.Zone()}
 }
 
 // pickUDPAddrFor 从按策略排好的 addrs 里挑本机 socket local 发得出去的第一个：只绑了 IPv4 的 socket（直连出站

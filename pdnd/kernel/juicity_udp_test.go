@@ -85,6 +85,14 @@ func startJuicityLoopbackUser(t *testing.T, user core.User) (*juicityAdapter, *q
 	if err := adapter.AddUsers([]core.User{user}); err != nil {
 		t.Fatal(err)
 	}
+	return adapter, dialJuicityClient(t, port, userID)
+}
+
+// dialJuicityClient 连上本机端口 port 的 Juicity 入站并以 userID 认证，返回 QUIC 连接。
+func dialJuicityClient(t *testing.T, port int, userID string) *quic.Conn {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 	client, err := quic.DialAddr(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), &tls.Config{
 		InsecureSkipVerify: true, MinVersion: tls.VersionTLS13, NextProtos: []string{"h3"}, ServerName: "localhost",
 	}, &quic.Config{HandshakeIdleTimeout: 5 * time.Second})
@@ -106,7 +114,7 @@ func startJuicityLoopbackUser(t *testing.T, user core.User) (*juicityAdapter, *q
 		t.Fatal(err)
 	}
 	_ = auth.Close()
-	return adapter, client
+	return client
 }
 
 func openJuicityUDPStream(t *testing.T, client *quic.Conn) *quic.Stream {
@@ -126,7 +134,7 @@ func openJuicityUDPStream(t *testing.T, client *quic.Conn) *quic.Stream {
 func TestJuicityUDPResolveCachedPerRoute(t *testing.T) {
 	var resolves atomic.Int32
 	old := juicityResolveUDP
-	juicityResolveUDP = func(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (*net.UDPAddr, error) {
+	juicityResolveUDP = func(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (net.Addr, error) {
 		resolves.Add(1)
 		if destination.IsDomain() {
 			return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(destination.Port)}, nil
@@ -287,7 +295,7 @@ func TestJuicityUDPRouteIdleReclaim(t *testing.T) {
 	setJuicityUDPIdleTimeout(t, 300*time.Millisecond)
 	var resolves atomic.Int32
 	old := juicityResolveUDP
-	juicityResolveUDP = func(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (*net.UDPAddr, error) {
+	juicityResolveUDP = func(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (net.Addr, error) {
 		resolves.Add(1)
 		return resolveUDPAddr(ctx, upstream, destination)
 	}

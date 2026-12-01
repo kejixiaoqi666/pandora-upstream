@@ -70,7 +70,7 @@ func (w *hy2BatchWriter) gsoRunEnd(i int) int {
 	total, end := segment, i+1
 	for end < len(w.payloads) {
 		size := len(w.payloads[end])
-		if size == 0 || size > segment || total+size > hy2GSOMaxBytes || !sameUDPAddr(w.addrs[end], w.addrs[i]) {
+		if size == 0 || size > segment || total+size > hy2GSOMaxBytes || !sameUDPAddr(w.addrs[end].(*net.UDPAddr), w.addrs[i].(*net.UDPAddr)) {
 			break
 		}
 		total += size
@@ -83,7 +83,7 @@ func (w *hy2BatchWriter) gsoRunEnd(i int) int {
 	return end
 }
 
-// sameUDPAddr 比较两个目标；解析缓存命中时是同一个指针。
+// sameUDPAddr 比较两个目标；解析缓存命中时是同一个指针。批量路径上的目标都是 *net.UDPAddr（v4Only，见 add）。
 func sameUDPAddr(a, b *net.UDPAddr) bool {
 	return a == b || (a.Port == b.Port && a.IP.Equal(b.IP) && a.Zone == b.Zone)
 }

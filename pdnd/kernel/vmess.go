@@ -573,7 +573,7 @@ func (a *vmessAdapter) handleUDP(ctx context.Context, conn net.Conn, user core.U
 		return err
 	}
 	writer := body.responseWriter(conn)
-	destinationAddr, err := vmessDestinationUDPAddr(destination)
+	destinationAddr, err := resolveUDPAddr(ctx, upstream, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		return err
 	}

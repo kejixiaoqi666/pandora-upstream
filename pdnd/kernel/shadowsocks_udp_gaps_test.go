@@ -252,7 +252,7 @@ func TestShadowsocksUDPPrivateTargetDroppedAfterPublicFirst(t *testing.T) {
 	// 包级解析钩子必须在起适配器之前换、在适配器 Close（等完解析 goroutine）之后才换回：
 	// 起之后再换，读它的 goroutine 与这里的写没有先后关系（-race 报 DATA RACE）。Cleanup 后进先出，先登记的后执行
 	origResolve := ssUDPResolve
-	ssUDPResolve = func(ctx context.Context, _ net.PacketConn, destination M.Socksaddr) (*net.UDPAddr, error) {
+	ssUDPResolve = func(ctx context.Context, _ net.PacketConn, destination M.Socksaddr) (net.Addr, error) {
 		return nil, net.UnknownNetworkError("test public lookup drop")
 	}
 	t.Cleanup(func() { ssUDPResolve = origResolve })
@@ -323,7 +323,7 @@ func TestShadowsocksUDPDomainResolve(t *testing.T) {
 	origResolve := ssUDPResolve
 	origTTL := ssUDPResolveTTL
 
-	ssUDPResolve = func(ctx context.Context, _ net.PacketConn, d M.Socksaddr) (*net.UDPAddr, error) {
+	ssUDPResolve = func(ctx context.Context, _ net.PacketConn, d M.Socksaddr) (net.Addr, error) {
 		n := calls.Add(1)
 		if n == 1 {
 			select {

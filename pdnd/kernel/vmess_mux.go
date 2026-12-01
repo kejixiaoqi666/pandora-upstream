@@ -191,7 +191,7 @@ func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, dest M.Socksaddr
 		return err
 	}
 	defer upstream.Close()
-	destinationAddr, err := vmessDestinationUDPAddr(vmessDestination{Host: dest.AddrString(), Domain: dest.Fqdn, IP: dest.Addr, Port: dest.Port})
+	destinationAddr, err := resolveUDPAddr(s.ctx, upstream, dest)
 	if err != nil {
 		return err
 	}

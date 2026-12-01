@@ -230,8 +230,6 @@ func (d *Direct) dialVia(ctx context.Context, network string, dest M.Socksaddr, 
 }
 
 func (d *Direct) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
-	// UDP 绑本地任意地址。协议族跟着目标走：目标是 v4 就绑 v4，
-	// 绑错族的话第一个包就会以 "address family mismatch" 失败。
 	if d.source.IsValid() {
 		// 绑了源 IP：socket 绑在它上面，族跟着源 IP 走；IP 目标族不同直接报错
 		if dest.IsIP() && d.sourceMismatch(dest.Addr) {
@@ -249,12 +247,14 @@ func (d *Direct) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.Packet
 		udpbatch.EnlargeBuffers(pc)
 		return pc, nil
 	}
+	// UDP 绑本地任意地址。目标是 v4 就绑 v4（hy2 的批量发只走 IPv4 socket），绑错族的话第一个包就会以
+	// "address family mismatch" 失败。目标是 v6 字面量绑双栈 "udp"，不绑 "udp6"：udp6 会设 IPV6_V6ONLY，
+	// 同一会话后面发往域名时按策略挑到的 IPv4 发不出去（network is unreachable），而内核挑族时把 [::] 当双栈
+	// （kernel 的 pickUDPAddrFor）。
 	network := "udp"
 	if dest.IsIP() {
 		if dest.Addr.Is4() || dest.Addr.Is4In6() {
 			network = "udp4"
-		} else {
-			network = "udp6"
 		}
 	} else if d.strategy == StrategyIPv4Only {
 		network = "udp4"

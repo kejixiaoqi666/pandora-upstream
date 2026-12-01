@@ -78,7 +78,7 @@ type ssUDPSession struct {
 	// 域名目标的解析缓存（只缓存最近一个目标），mu 保护；resolving 为真时有一次解析在途。
 	mu        sync.Mutex
 	lastDest  M.Socksaddr
-	lastAddr  *net.UDPAddr
+	lastAddr  net.Addr
 	resolved  time.Time
 	resolving bool
 }

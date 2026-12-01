@@ -92,12 +92,12 @@ func (s *socksUDPAssociation) uplink(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		target, err := resolveProxyUDPAddr(ctx, destination)
-		if err != nil {
-			continue
-		}
 		r := s.route(ctx, destination)
 		if r == nil {
+			continue
+		}
+		target, err := resolveUDPAddr(ctx, r.conn, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
+		if err != nil {
 			continue
 		}
 		if _, err := r.conn.WriteTo(payload, target); err != nil {
@@ -220,13 +220,6 @@ func parseSOCKSUDPDatagram(packet []byte) (vlessDestination, []byte, error) {
 	}
 	offset += 2
 	return destination, packet[offset:], nil
-}
-
-func resolveProxyUDPAddr(ctx context.Context, destination vlessDestination) (*net.UDPAddr, error) {
-	if destination.IP.IsValid() {
-		return &net.UDPAddr{IP: destination.IP.AsSlice(), Port: int(destination.Port)}, nil
-	}
-	return net.ResolveUDPAddr("udp", net.JoinHostPort(destination.Domain, strconv.Itoa(int(destination.Port))))
 }
 
 func marshalSOCKSUDPDatagram(addr net.Addr, payload []byte) ([]byte, error) {
