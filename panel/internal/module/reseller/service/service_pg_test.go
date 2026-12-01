@@ -25,10 +25,14 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/tx"
 )
 
-type fakeAudit struct{ actions []string }
+type fakeAudit struct {
+	actions []string
+	events  []auditsvc.Event
+}
 
 func (f *fakeAudit) Write(_ context.Context, e auditsvc.Event) error {
 	f.actions = append(f.actions, e.Action)
+	f.events = append(f.events, e)
 	return nil
 }
 
@@ -36,10 +40,6 @@ type fakeSettings struct{ cfg settingssvc.ResellerSettings }
 
 func (f *fakeSettings) ResellerSettings(context.Context) (settingssvc.ResellerSettings, error) {
 	return f.cfg, nil
-}
-
-func (f *fakeSettings) ResellerSettingsLocked(ctx context.Context) (settingssvc.ResellerSettings, error) {
-	return f.ResellerSettings(ctx)
 }
 
 func (f *fakeSettings) Site(context.Context) (settingssvc.Site, error) {

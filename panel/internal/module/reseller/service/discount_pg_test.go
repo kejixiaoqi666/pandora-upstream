@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
@@ -93,53 +94,68 @@ func TestResellerOwnDiscount(t *testing.T) {
 		}
 	}
 
-	// 手动改也不能比统一折扣更优惠（用户 11-30 定，后台样稿 Q11，与通过申请同一个校验）：2001、3000 都在库约束 0–9000 之内，
-	// 但比统一 2000 更优惠，422 且不改；-1、9001 同样 422；正好等于统一折扣可以
+	// 范围仍是 0–9000（00150 的 CHECK）：-1、9001 都 422、不改不审计
 	n := len(e.audit.actions)
-	for _, bad := range []int{2001, 3000, -1, 9001} {
+	for _, bad := range []int{-1, 9001} {
 		if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(bad)}); codeOf(err) != errs.ValidationFailed {
 			t.Fatalf("折扣 %d 应 422，got %v", bad, err)
 		}
 	}
+	// 比统一 2000 更优惠的 3000（用户 12-01 改第 71 项：可以，但要确认）：没确认回 409，fields 带当时的统一折扣，不改不审计
+	err = e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(3000)})
+	mustAboveUnified(t, err, "2000")
 	if got := open(uctx); got != 1500 || len(e.audit.actions) != n {
-		t.Fatalf("422 后不该改也不该审计，got %d，审计 %d → %d", got, n, len(e.audit.actions))
+		t.Fatalf("409 后不该改也不该审计，got %d，审计 %d → %d", got, n, len(e.audit.actions))
 	}
+	// 确认后保存：开、续、总览都按专属 3000；审计带专属折扣、当时的统一折扣与「比统一更优惠、已确认」
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(3000), ConfirmAboveUnified: true}); err != nil {
+		t.Fatal(err)
+	}
+	mustAboveUnifiedAudit(t, e.audit.events[len(e.audit.events)-1], ActionDiscountChanged, 3000, 2000)
+	if got := open(uctx); got != 3000 {
+		t.Fatalf("确认后开通应按专属 3000，got %d", got)
+	}
+	if got := renew(uctx); got != 3000 {
+		t.Fatalf("确认后续费应按专属 3000，got %d", got)
+	}
+	if got := myDiscount(uctx); got != 3000 {
+		t.Fatalf("总览应显示 3000，got %d", got)
+	}
+	// 等于统一折扣不用确认，审计不带确认标记
 	if err := e.svc.AdminUpdateReseller(actx, other, ResellerUpdate{Discount: bp(2000)}); err != nil {
-		t.Fatalf("等于统一折扣应允许，got %v", err)
+		t.Fatalf("等于统一折扣不用确认，got %v", err)
+	}
+	if d := e.audit.events[len(e.audit.events)-1].Data; d["above_unified_confirmed"] != nil {
+		t.Fatalf("不比统一更优惠的不该记确认，got %v", d)
 	}
 	// 同值不写审计
 	n = len(e.audit.actions)
-	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1500)}); err != nil {
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(3000)}); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.audit.actions) != n {
 		t.Fatal("同值不该写审计")
 	}
 
-	// 统一折扣调低到 1000：库里的 1500 不改，但结算取专属与统一里不那么优惠的一个，按 1000（审查 S1）；
-	// 下次改专属折扣时要满足新的统一折扣
+	// 统一折扣调低到 1000：专属 3000 照样生效（不再取不那么优惠的一个）
 	e.settings.cfg.DiscountBP = 1000
-	if got := open(uctx); got != 1000 {
-		t.Fatalf("专属 1500 比统一 1000 更优惠，应按统一 1000 算，got %d", got)
+	if got := open(uctx); got != 3000 {
+		t.Fatalf("统一调低后专属 3000 照样生效，got %d", got)
 	}
-	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1200)}); codeOf(err) != errs.ValidationFailed {
-		t.Fatalf("统一调到 1000 后再设 1200 应 422，got %v", err)
+	if got := renew(uctx); got != 3000 {
+		t.Fatalf("统一调低后续费仍按专属 3000，got %d", got)
 	}
-	// 只改备注不带折扣、或把现有的 1500 原样带回同时改上限（弹窗两项一起提交）：都不拦，只拦改动
+	// 只改备注、或把现有的 3000 原样带回同时改上限（弹窗两项一起提交）：不用确认，只问改动
 	note := "只改备注"
 	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Note: &note}); err != nil {
-		t.Fatalf("只改备注不该被折扣校验拦，got %v", err)
+		t.Fatalf("只改备注不该要确认，got %v", err)
 	}
 	limit := 40
-	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1500), DailyLimit: &DailyLimitUpdate{N: &limit}}); err != nil {
-		t.Fatalf("原样带回存量折扣不该拦，got %v", err)
+	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(3000), DailyLimit: &DailyLimitUpdate{N: &limit}}); err != nil {
+		t.Fatalf("原样带回存量折扣不该要确认，got %v", err)
 	}
-	// 统一折扣又调回 1800：专属 1500 不比它优惠，专属重新生效
-	e.settings.cfg.DiscountBP = 1800
-	if got := open(uctx); got != 1500 {
-		t.Fatalf("统一 1800 时应按专属 1500，got %d", got)
-	}
-	e.settings.cfg.DiscountBP = 1000
+	// 改成 1200（比新的统一 1000 更优惠）没确认：409 带新的统一折扣
+	mustAboveUnified(t, e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: bp(1200)}), "1000")
 
 	// 改回跟统一折扣：按现在的统一值 1000
 	if err := e.svc.AdminUpdateReseller(actx, user, ResellerUpdate{Discount: &DiscountUpdate{}}); err != nil {
@@ -154,8 +170,8 @@ func TestResellerOwnDiscount(t *testing.T) {
 			discountAudits++
 		}
 	}
-	if discountAudits != 3 {
-		t.Fatalf("设两次（含另一位）、清一次应各一条审计，got %d", discountAudits)
+	if discountAudits != 4 {
+		t.Fatalf("设 1500、确认 3000、另一位设 2000、清一次应各一条审计，got %d", discountAudits)
 	}
 	// 用户端会话改不了
 	if err := e.svc.AdminUpdateReseller(uctx, user, ResellerUpdate{Discount: bp(9000)}); codeOf(err) != errs.Forbidden {
@@ -163,8 +179,8 @@ func TestResellerOwnDiscount(t *testing.T) {
 	}
 }
 
-// 通过申请时同时定专属折扣与每天上限（用户 11-30 定）：折扣 0 到统一折扣，不能比统一折扣更优惠；上限 1–2000。
-// 超范围 422，申请仍待审、不建分销商；合法的写进分销商，开通、总览、后台列表都按它；之后能单独改上限、改回跟统一。
+// 通过申请时同时定专属折扣与每天上限（用户 11-30 定）：折扣 0–9000，比统一折扣更优惠的要确认（用户 12-01 改第 71 项）；上限 1–2000。
+// 超范围 422、没确认 409，申请仍待审、不建分销商；合法的写进分销商，开通、总览、后台列表都按它；之后能单独改上限、改回跟统一。
 func TestApproveWithOwnTerms(t *testing.T) {
 	e := newEnv(t) // 统一折扣 2000（8 折），统一上限 200
 	user, admin := e.newUser(), e.newUser()
@@ -175,12 +191,14 @@ func TestApproveWithOwnTerms(t *testing.T) {
 	}
 	n := func(v int) *int { return &v }
 
-	// 2001、3000 都在 00150 的 0–9000 之内，但比统一折扣 2000 更优惠，必须拒；-1 低于下限
-	for _, bad := range []ApproveInput{{DiscountBP: n(2001)}, {DiscountBP: n(3000)}, {DiscountBP: n(-1)}, {DailyLimit: n(0)}, {DailyLimit: n(2001)}} {
+	// 超范围 422：折扣 -1、9001，上限 0、2001
+	for _, bad := range []ApproveInput{{DiscountBP: n(-1)}, {DiscountBP: n(9001)}, {DailyLimit: n(0)}, {DailyLimit: n(2001)}} {
 		if err := e.svc.Approve(actx, app.ID, bad); codeOf(err) != errs.ValidationFailed {
 			t.Fatalf("%+v 应 422，got %v", bad, err)
 		}
 	}
+	// 比统一折扣 2000 更优惠的 2001 没确认：409 带统一折扣，申请仍待审
+	mustAboveUnified(t, e.svc.Approve(actx, app.ID, ApproveInput{DiscountBP: n(2001)}), "2000")
 	if _, err := e.svc.MyReseller(uctx); err != nil {
 		t.Fatal(err)
 	}
@@ -269,5 +287,50 @@ func TestApproveDefaultsFollowUnified(t *testing.T) {
 	}
 	if got := e.orders.opened[len(e.orders.opened)-1]; got.DiscountBP != 1500 || got.DailyLimit != 50 {
 		t.Fatalf("带了折扣的按专属 1500、上限跟统一 50，got %d / %d", got.DiscountBP, got.DailyLimit)
+	}
+}
+
+// 通过申请时带比统一更优惠的专属折扣并确认：建分销商、开通按专属算，通过的审计带当时的统一折扣与确认标记。
+func TestApproveAboveUnifiedConfirmed(t *testing.T) {
+	e := newEnv(t) // 统一折扣 2000
+	user, admin := e.newUser(), e.newUser()
+	uctx, actx := asUser(e.ctx, user), asAdmin(e.ctx, admin)
+	app, err := e.svc.Apply(uctx, ApplyInput{Contact: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := 3000
+	if err := e.svc.Approve(actx, app.ID, ApproveInput{DiscountBP: &own, ConfirmAboveUnified: true}); err != nil {
+		t.Fatal(err)
+	}
+	mustAboveUnifiedAudit(t, e.audit.events[len(e.audit.events)-1], ActionApproved, 3000, 2000)
+	if _, err := e.svc.Open(uctx, OpenInput{PlanID: uuid.New(), PriceID: uuid.New(), Count: 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.orders.opened[len(e.orders.opened)-1].DiscountBP; got != 3000 {
+		t.Fatalf("开通应按专属 3000，got %d", got)
+	}
+}
+
+// mustAboveUnified 断言是「比统一折扣更优惠、没确认」的 409，fields 带 reason 与当时的统一折扣。
+func mustAboveUnified(t *testing.T, err error, unified string) {
+	t.Helper()
+	e := errs.As(err)
+	if e == nil || e.Code != errs.Conflict || e.Fields["reason"] != "discount_above_unified" || e.Fields["unified_discount_bp"] != unified {
+		t.Fatalf("应 409 discount_above_unified、统一折扣 %s，got %v", unified, err)
+	}
+}
+
+// mustAboveUnifiedAudit 断言这条审计记了专属折扣、当时的统一折扣与「比统一更优惠、已确认」。
+func mustAboveUnifiedAudit(t *testing.T, ev auditsvc.Event, action string, own, unified int) {
+	t.Helper()
+	d := ev.Data
+	ownKey := "after"
+	if action == ActionApproved {
+		ownKey = "discount_bp"
+	}
+	got, _ := d[ownKey].(*int)
+	if ev.Action != action || got == nil || *got != own || d["unified_discount_bp"] != unified || d["above_unified_confirmed"] != true {
+		t.Fatalf("审计应为 %s、专属 %d、统一 %d、已确认，got %s %v", action, own, unified, ev.Action, d)
 	}
 }

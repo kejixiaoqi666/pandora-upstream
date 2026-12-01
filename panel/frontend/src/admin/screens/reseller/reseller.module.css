@@ -38,6 +38,16 @@
   justify-content: flex-end;
 }
 
+/* 专属折扣比统一更优惠时的确认提示 */
+.confirm {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-control);
+  background: var(--warn-soft);
+  color: var(--text);
+}
+
 .empty {
   padding: 24px 0;
   color: var(--text-3);

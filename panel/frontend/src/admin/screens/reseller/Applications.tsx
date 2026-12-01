@@ -3,11 +3,11 @@ import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
+import { Button, FilterTabs, HoldButton, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
 import { PageCount } from '../../kit'
 import { formatDateTime } from '../marketing/logic'
 import { PAGE, useApplications, useFailure, useInvalidateReseller, useResellerSettings, type Application } from './api'
-import { APPLICATION_STATUS, DAILY_LIMIT_MAX, approveBody, bpToPercent, discountText, parseFilter, rejectReasonProblem, type ApproveBody } from './logic'
+import { APPLICATION_STATUS, DAILY_LIMIT_MAX, aboveUnified, aboveUnifiedText, approveBody, discountText, parseFilter, rejectReasonProblem, unifiedFromConflict, type ApproveBody } from './logic'
 import css from './reseller.module.css'
 
 const STATUSES = ['pending', 'approved', 'rejected'] as const
@@ -114,7 +114,8 @@ export function Applications() {
   )
 }
 
-// 通过时可以一并定专属折扣与每天上限（留空跟统一值）；折扣不能比统一折扣更优惠，后端同样校验
+// 通过时可以一并定专属折扣与每天上限（留空跟统一值）；专属折扣比统一折扣更优惠时要长按确认（用户 12-01 定），
+// 后端没收到确认回 409、带当时的统一折扣，同样进确认
 function ApproveDialog({ application, onClose }: { application: Application | null; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
@@ -124,32 +125,40 @@ function ApproveDialog({ application, onClose }: { application: Application | nu
   const [discount, setDiscount] = useState('')
   const [dailyLimit, setDailyLimit] = useState('')
   const [errors, setErrors] = useState<Record<string, string | undefined>>({})
+  // 要确认时是当时的统一折扣（万分比），否则 null
+  const [confirming, setConfirming] = useState<number | null>(null)
   const close = () => {
     setDiscount('')
     setDailyLimit('')
     setErrors({})
+    setConfirming(null)
     onClose()
   }
   const approve = useMutation({
-    mutationFn: (body: ApproveBody) => api.post(`v1/reseller/applications/${application!.id}/approve`, z.undefined(), { body }),
+    mutationFn: (body: ApproveBody & { confirm_above_unified?: true }) => api.post(`v1/reseller/applications/${application!.id}/approve`, z.undefined(), { body }),
     onSuccess: () => {
       toast(`已通过 ${application!.email}，对方刷新分销中心就能开订阅`)
       void invalidate()
       close()
     },
     onError: (e) => {
+      const u = unifiedFromConflict(e)
+      if (u !== undefined) return setConfirming(u)
       if (!fail(e, (f) => setErrors({ discount_bp: f.discount_bp, daily_limit: f.daily_limit }))) close()
       void invalidate()
     },
   })
+  const built = approveBody(discount, dailyLimit)
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const built = approveBody(discount, dailyLimit, unified?.discount_bp)
     if ('errors' in built) return setErrors(built.errors)
+    if (aboveUnified(built.body.discount_bp, unified?.discount_bp)) return setConfirming(unified!.discount_bp)
     approve.mutate(built.body)
   }
+  const confirm = () => ('body' in built ? approve.mutateAsync({ ...built.body, confirm_above_unified: true }).then(() => undefined) : undefined)
   const unifiedDiscount = unified ? `统一折扣（${discountText(unified.discount_bp)}）` : '统一折扣'
   const unifiedLimit = unified ? `统一上限（每天 ${unified.daily_limit} 份）` : '统一上限'
+  const ownBp = 'body' in built ? built.body.discount_bp : null
   return (
     <Modal
       open={application !== null}
@@ -158,14 +167,25 @@ function ApproveDialog({ application, onClose }: { application: Application | nu
       title="通过这条分销申请？"
       subtitle={application?.email}
       actions={
-        <>
-          <Button size="dialog" onClick={close} disabled={approve.isPending}>
-            取消
-          </Button>
-          <Button size="dialog" variant="primary" type="submit" form="reseller-approve" busy={approve.isPending}>
-            通过
-          </Button>
-        </>
+        confirming !== null ? (
+          <>
+            <Button size="dialog" onClick={() => setConfirming(null)} disabled={approve.isPending}>
+              返回修改
+            </Button>
+            <HoldButton size="dialog" variant="primary" confirmAgainLabel="再点一次确认通过" doneLabel="已通过" onConfirm={() => confirm()}>
+              按住确认通过
+            </HoldButton>
+          </>
+        ) : (
+          <>
+            <Button size="dialog" onClick={close} disabled={approve.isPending}>
+              取消
+            </Button>
+            <Button size="dialog" variant="primary" type="submit" form="reseller-approve" busy={approve.isPending}>
+              通过
+            </Button>
+          </>
+        )
       }
     >
       {application && (
@@ -178,11 +198,12 @@ function ApproveDialog({ application, onClose }: { application: Application | nu
             onChange={(e) => {
               setDiscount(e.target.value)
               setErrors((x) => ({ ...x, discount_bp: undefined }))
+              setConfirming(null)
             }}
             placeholder={`留空跟${unifiedDiscount}`}
             error={errors.discount_bp}
             data-autofocus=""
-            hint={unified ? `0 到 ${bpToPercent(unified.discount_bp)}，不能比统一折扣更优惠；0 = 按零售价` : '不能比统一折扣更优惠'}
+            hint={`0 到 90；0 = 按零售价${unified ? `；比${unifiedDiscount}更优惠的要确认` : ''}`}
           />
           <Input
             label="每天最多新开（份，选填）"
@@ -196,6 +217,11 @@ function ApproveDialog({ application, onClose }: { application: Application | nu
             error={errors.daily_limit}
             hint={`1 到 ${DAILY_LIMIT_MAX} 份`}
           />
+          {confirming !== null && ownBp !== null && (
+            <p className={css.confirm} role="alert">
+              {aboveUnifiedText(ownBp, confirming)}。开通与续费照专属折扣算，按住下面的按钮确认通过。
+            </p>
+          )}
         </form>
       )}
     </Modal>

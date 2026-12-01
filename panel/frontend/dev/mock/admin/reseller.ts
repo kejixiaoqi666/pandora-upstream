@@ -57,6 +57,27 @@ let members: Member[] = [
 ]
 const settings = { enabled: true, discount_bp: 2000, daily_limit: 200 }
 
+// 专属折扣的范围（同 Go 的 ownDiscountProblem）
+const OWN_DISCOUNT_RANGE = `折扣要在 0 到 ${DISCOUNT_BP_MAX / 100}% 之间`
+
+// confirm_above_unified 是 bool（同 Go 的 approveRequest / updateResellerRequest），别的类型 400
+function confirmFlagOk(ctx: MockContext, body: Record<string, unknown>): boolean {
+  const v = body.confirm_above_unified
+  if (v === undefined || v === null || typeof v === 'boolean') return true
+  ctx.fail(400, 'bad_request', '字段 "confirm_above_unified" 类型不正确')
+  return false
+}
+
+// 比当时的统一折扣更优惠又没确认：409，fields 带 reason 与统一折扣（同 Go 的 aboveUnified）
+function aboveUnifiedOk(ctx: MockContext, bp: number, confirmed: boolean): boolean {
+  if (bp <= settings.discount_bp || confirmed) return true
+  ctx.fail(409, 'conflict', `专属折扣比统一折扣（${settings.discount_bp / 100}%）更优惠，确认后再保存`, {
+    reason: 'discount_above_unified',
+    unified_discount_bp: String(settings.discount_bp),
+  })
+  return false
+}
+
 const emailOf = (id: string) => userStore.find((x) => x.id === id)?.email ?? ''
 const runeLen = (s: string) => [...s].length
 const hasControl = (s: string, allowNewline = false) => [...s].some((c) => (c.charCodeAt(0) < 0x20 && !(allowNewline && c === '\n')) || c.charCodeAt(0) === 0x7f)
@@ -114,19 +135,19 @@ export const reseller: MockModule = {
     'POST /v1/reseller/applications/:id/approve': async (ctx) => {
       // 请求体可省；discount_bp、daily_limit 省掉或 null 跟统一值（同 Go 的 approveRequest）
       const body = (await ctx.body()) ?? {}
-      if (!strictBody(ctx, body, ['discount_bp', 'daily_limit'])) return
+      if (!strictBody(ctx, body, ['discount_bp', 'daily_limit', 'confirm_above_unified'])) return
       for (const k of ['discount_bp', 'daily_limit'] as const) {
         const v = body[k]
         if (v !== undefined && v !== null && (typeof v !== 'number' || !Number.isInteger(v))) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       }
+      if (!confirmFlagOk(ctx, body)) return
       const discount = typeof body.discount_bp === 'number' ? body.discount_bp : null
       const limit = typeof body.daily_limit === 'number' ? body.daily_limit : null
       const fields: Record<string, string> = {}
-      if (discount !== null && (discount < 0 || discount > settings.discount_bp)) {
-        fields.discount_bp = `折扣要在 0 到统一折扣 ${settings.discount_bp / 100}% 之间，不能比统一折扣更优惠`
-      }
+      if (discount !== null && (discount < 0 || discount > DISCOUNT_BP_MAX)) fields.discount_bp = OWN_DISCOUNT_RANGE
       if (limit !== null && (limit < 1 || limit > DAILY_LIMIT_MAX)) fields.daily_limit = `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间，留空跟统一上限`
       if (Object.keys(fields).length > 0) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
+      if (discount !== null && !aboveUnifiedOk(ctx, discount, body.confirm_above_unified === true)) return
       const a = lockPending(ctx)
       if (!a) return
       const now = new Date().toISOString()
@@ -170,12 +191,16 @@ export const reseller: MockModule = {
     },
     'PATCH /v1/resellers/:id': async (ctx) => {
       const body = await ctx.body()
-      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp', 'daily_limit'])) return
+      if (!strictBody(ctx, body, ['status', 'note', 'discount_bp', 'daily_limit', 'confirm_above_unified'])) return
+      if (!confirmFlagOk(ctx, body)) return
       // discount_bp：不传不改、null 改回统一折扣、整数是专属折扣（同 Go 的 updateResellerRequest）
       const hasDiscount = Object.prototype.hasOwnProperty.call(body, 'discount_bp')
       const discount = body.discount_bp
       if (hasDiscount && discount !== null && (typeof discount !== 'number' || !Number.isInteger(discount))) {
         return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { discount_bp: '折扣要填整数（万分比）或留空跟统一折扣' })
+      }
+      if (hasDiscount && typeof discount === 'number' && (discount < 0 || discount > DISCOUNT_BP_MAX)) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { discount_bp: OWN_DISCOUNT_RANGE })
       }
       // daily_limit 同理：不传不改、null 改回统一上限、整数是专属上限
       const hasLimit = Object.prototype.hasOwnProperty.call(body, 'daily_limit')
@@ -199,10 +224,8 @@ export const reseller: MockModule = {
       }
       const m = members.find((x) => x.user_id === ctx.params.id)
       if (!m) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
-      // 同通过申请：不能比统一折扣更优惠；只拦改动，存量比统一更优惠的原样带回不拦（同 Go 的 ownDiscountProblem）
-      if (hasDiscount && typeof discount === 'number' && discount !== m.discount_bp && (discount < 0 || discount > Math.min(settings.discount_bp, DISCOUNT_BP_MAX))) {
-        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { discount_bp: `折扣要在 0 到统一折扣 ${settings.discount_bp / 100}% 之间，不能比统一折扣更优惠` })
-      }
+      // 同通过申请：比统一折扣更优惠的要确认；只问改动，存量原样带回不用确认（同 Go 的 aboveUnified）
+      if (hasDiscount && typeof discount === 'number' && discount !== m.discount_bp && !aboveUnifiedOk(ctx, discount, body.confirm_above_unified === true)) return
       // 同值不写、不审计（同 Go）
       if (hasDiscount && (discount ?? null) !== m.discount_bp) {
         m.discount_bp = (discount as number | null) ?? null

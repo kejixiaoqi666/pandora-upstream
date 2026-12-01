@@ -46,8 +46,11 @@ func TestUpdateResellerOptionalShapes(t *testing.T) {
 	if u := decode(`{"discount_bp":null,"daily_limit":null}`); u.Discount == nil || u.Discount.BP != nil || u.DailyLimit == nil || u.DailyLimit.N != nil {
 		t.Fatalf("null 应为改回统一，got %+v", u)
 	}
-	if u := decode(`{"discount_bp":3000}`); u.Discount == nil || u.Discount.BP == nil || *u.Discount.BP != 3000 || u.DailyLimit != nil {
-		t.Fatalf("整数应为专属折扣、上限不动，got %+v", u)
+	if u := decode(`{"discount_bp":3000}`); u.Discount == nil || u.Discount.BP == nil || *u.Discount.BP != 3000 || u.DailyLimit != nil || u.ConfirmAboveUnified {
+		t.Fatalf("整数应为专属折扣、上限不动、没确认，got %+v", u)
+	}
+	if u := decode(`{"discount_bp":3000,"confirm_above_unified":true}`); !u.ConfirmAboveUnified {
+		t.Fatalf("确认字段要传给 service，got %+v", u)
 	}
 	if u := decode(`{"daily_limit":50}`); u.DailyLimit == nil || u.DailyLimit.N == nil || *u.DailyLimit.N != 50 || u.Discount != nil {
 		t.Fatalf("整数应为专属上限、折扣不动，got %+v", u)
@@ -208,6 +211,9 @@ func TestApproveBodyOptional(t *testing.T) {
 	}
 	if code := post(`{"discount_bp":1500,"daily_limit":50}`); code != http.StatusNoContent || got.DiscountBP == nil || *got.DiscountBP != 1500 || got.DailyLimit == nil || *got.DailyLimit != 50 {
 		t.Fatalf("带体应按带的传，got %d %+v", code, got)
+	}
+	if code := post(`{"discount_bp":3000,"confirm_above_unified":true}`); code != http.StatusNoContent || !got.ConfirmAboveUnified {
+		t.Fatalf("确认字段要传给 service，got %d %+v", code, got)
 	}
 	if code := post(`{"discount_bp":"15"}`); code != http.StatusBadRequest {
 		t.Fatalf("类型不对应 400，got %d", code)

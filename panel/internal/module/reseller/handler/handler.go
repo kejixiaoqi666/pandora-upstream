@@ -501,10 +501,12 @@ func (h *Handler) adminApplications(c *gin.Context) {
 
 // approveRequest 是通过申请时一并定的条件，请求体可省：省掉或某项为 null 都是跟统一值。
 type approveRequest struct {
-	// DiscountBP 是专属折扣（万分比），0 到统一折扣
+	// DiscountBP 是专属折扣（万分比），0 到 9000
 	DiscountBP *int `json:"discount_bp"`
 	// DailyLimit 是专属每天上限（份）
 	DailyLimit *int `json:"daily_limit"`
+	// ConfirmAboveUnified 确认专属折扣比统一折扣更优惠；没确认时这种折扣回 409（fields.reason = discount_above_unified）
+	ConfirmAboveUnified bool `json:"confirm_above_unified"`
 }
 
 func (h *Handler) approve(c *gin.Context) {
@@ -519,7 +521,7 @@ func (h *Handler) approve(c *gin.Context) {
 			return
 		}
 	}
-	if err := h.svc.Approve(c.Request.Context(), id, service.ApproveInput{DiscountBP: req.DiscountBP, DailyLimit: req.DailyLimit}); err != nil {
+	if err := h.svc.Approve(c.Request.Context(), id, service.ApproveInput{DiscountBP: req.DiscountBP, DailyLimit: req.DailyLimit, ConfirmAboveUnified: req.ConfirmAboveUnified}); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
@@ -592,6 +594,8 @@ type updateResellerRequest struct {
 	Note       *string         `json:"note"`
 	DiscountBP json.RawMessage `json:"discount_bp"`
 	DailyLimit json.RawMessage `json:"daily_limit"`
+	// ConfirmAboveUnified 同 approveRequest
+	ConfirmAboveUnified bool `json:"confirm_above_unified"`
 }
 
 // optionalInt 把三态字段的原文解开：set 为 false 是没传；set 为 true 时 v 为 nil 是 null。
@@ -611,7 +615,7 @@ func optionalInt(raw json.RawMessage, field, problem string) (v *int, set bool, 
 
 // update 把请求解成 service 的改动；没传的项为 nil。
 func (r updateResellerRequest) update() (service.ResellerUpdate, error) {
-	out := service.ResellerUpdate{Status: r.Status, Note: r.Note}
+	out := service.ResellerUpdate{Status: r.Status, Note: r.Note, ConfirmAboveUnified: r.ConfirmAboveUnified}
 	bp, set, err := optionalInt(r.DiscountBP, "discount_bp", "折扣要填整数（万分比）或留空跟统一折扣")
 	if err != nil {
 		return out, err

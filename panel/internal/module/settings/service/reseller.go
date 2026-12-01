@@ -43,17 +43,6 @@ func (s *Service) ResellerSettings(ctx context.Context) (ResellerSettings, error
 	return decodeResellerSettings(ctx, vals), nil
 }
 
-// ResellerSettingsLocked 同 ResellerSettings，并在调用方的事务里对已存在的分销设置行加 FOR UPDATE（与 SetResellerSettings 同锁），
-// 挡住「刚读到统一折扣、提交前被后台调低」的窗口：reseller 通过申请、手改专属折扣时按它校验（PR #73 审查 S1）。
-// 必须在事务里调；从没保存过的键没有行可锁，按缺省值。
-func (s *Service) ResellerSettingsLocked(ctx context.Context) (ResellerSettings, error) {
-	vals, err := s.store.LockValues(ctx, resellerKeys)
-	if err != nil {
-		return ResellerSettings{}, err
-	}
-	return decodeResellerSettings(ctx, vals), nil
-}
-
 // ValidateResellerSettings 校验折扣与每日上限的范围。
 func ValidateResellerSettings(v ResellerSettings) error {
 	fields := map[string]string{}

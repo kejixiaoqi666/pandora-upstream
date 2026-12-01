@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { approveBody, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownIgnoredText, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, settingsBody, settingsToForm } from './logic'
+import { ApiError } from '../../../core/api'
+import { aboveUnified, aboveUnifiedText, approveBody, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, rejectReasonProblem, settingsBody, settingsToForm, unifiedFromConflict } from './logic'
 
 describe('分销设置表单', () => {
   it('万分比与百分数互转；折扣说法', () => {
@@ -38,52 +39,57 @@ describe('分销设置表单', () => {
 })
 
 describe('专属折扣', () => {
-  it('留空改回统一，百分数按万分比发；同通过申请，不能比统一折扣更优惠', () => {
-    expect(ownDiscountBody('  ', 2000, 1500)).toEqual({ body: { discount_bp: null } })
-    expect(ownDiscountBody('20', 2000, null)).toEqual({ body: { discount_bp: 2000 } })
-    expect(ownDiscountBody('12.5', 2000, null)).toEqual({ body: { discount_bp: 1250 } })
-    expect(ownDiscountBody('20.01', 2000, null)).toMatchObject({ error: expect.stringContaining('不能比统一折扣更优惠') })
-    expect(ownDiscountBody('七折', 2000, null)).toMatchObject({ error: expect.any(String) })
-    // 统一折扣没读到：只拦 90%
-    expect(ownDiscountBody('50', undefined, null)).toEqual({ body: { discount_bp: 5000 } })
-    expect(ownDiscountBody('90.01', undefined, null)).toMatchObject({ error: expect.stringContaining('90%') })
+  it('留空改回统一，百分数按万分比发；范围 0–90%，比统一更优惠也能发（页面另行确认）', () => {
+    expect(ownDiscountBody('  ')).toEqual({ body: { discount_bp: null } })
+    expect(ownDiscountBody('20')).toEqual({ body: { discount_bp: 2000 } })
+    expect(ownDiscountBody('12.5')).toEqual({ body: { discount_bp: 1250 } })
+    expect(ownDiscountBody('30')).toEqual({ body: { discount_bp: 3000 } })
+    expect(ownDiscountBody('90.01')).toEqual({ error: '折扣要在 0 到 90% 之间' })
+    expect(ownDiscountBody('七折')).toMatchObject({ error: expect.any(String) })
   })
 
-  it('存量里比统一更优惠的专属折扣原样带回不拦，改成别的更优惠的值才拦', () => {
-    expect(ownDiscountBody('30', 2000, 3000)).toEqual({ body: { discount_bp: 3000 } })
-    expect(ownDiscountBody('25', 2000, 3000)).toMatchObject({ error: expect.stringContaining('不能比统一折扣更优惠') })
-  })
-
-  it('列表说法：专属优先，没设写跟的统一值', () => {
+  it('列表说法：专属照专属算，比统一更优惠的另加提示；等于统一或统一没读到不提示', () => {
     expect(memberDiscountText(1500, 2000)).toBe('打 8.5 折（专属）')
+    expect(memberDiscountText(3000, 2000)).toBe('打 7 折（专属）')
     expect(memberDiscountText(null, 2000)).toBe('打 8 折（统一）')
     expect(memberDiscountText(null, undefined)).toBe('跟统一折扣')
-    // 专属比统一更优惠：按统一算（同 Go 的 discountOf），另标「未生效」；等于统一不算
-    expect(memberDiscountText(3000, 2000)).toBe('打 8 折（按统一）')
-    expect(ownIgnoredText(3000, 2000)).toBe('专属打 7 折未生效')
-    expect(memberDiscountText(2000, 2000)).toBe('打 8 折（专属）')
-    expect(ownIgnoredText(2000, 2000)).toBe('')
-    expect(ownIgnoredText(3000, undefined)).toBe('')
+    // 统一折扣调低到 1000 后，原来不比统一优惠的 1500 也出现提示
+    expect(aboveUnified(1500, 2000)).toBe(false)
+    expect(aboveUnified(1500, 1000)).toBe(true)
+    expect(aboveUnified(2000, 2000)).toBe(false)
+    expect(aboveUnified(3000, undefined)).toBe(false)
+    expect(aboveUnified(null, 0)).toBe(false)
+  })
+
+  it('确认的话按统一价算少收多少：(专属 − 统一) ÷ (10000 − 统一)', () => {
+    // 统一 8 折、专属 7 折：1000 ÷ 8000 = 12.5%（错按零售价算会是 10%）
+    expect(aboveUnifiedText(3000, 2000)).toBe('比统一折扣（8 折）更优惠，每单少收约 12.5%')
+    expect(aboveUnifiedText(2500, 2000)).toBe('比统一折扣（8 折）更优惠，每单少收约 6.3%')
+    expect(aboveUnifiedText(1000, 0)).toBe('比统一折扣（不打折）更优惠，每单少收约 10%')
+    expect(aboveUnifiedText(2000, 1250)).toBe('比统一折扣（8.75 折）更优惠，每单少收约 8.6%')
+  })
+
+  it('认出后端「比统一更优惠、没确认」的 409，取当时的统一折扣', () => {
+    const conflict = (fields: Record<string, string>) => new ApiError({ status: 409, code: 'conflict', message: 'x', fields, retryable: false })
+    expect(unifiedFromConflict(conflict({ reason: 'discount_above_unified', unified_discount_bp: '1000' }))).toBe(1000)
+    expect(unifiedFromConflict(conflict({ reason: 'other' }))).toBeUndefined()
+    expect(unifiedFromConflict(new Error('x'))).toBeUndefined()
   })
 })
 
 describe('通过申请时的条件', () => {
-  it('留空跟统一；折扣不能比统一折扣更优惠，正好等于可以', () => {
-    expect(approveBody('', ' ', 2000)).toEqual({ body: { discount_bp: null, daily_limit: null } })
-    expect(approveBody('15', '30', 2000)).toEqual({ body: { discount_bp: 1500, daily_limit: 30 } })
-    expect(approveBody('20', '', 2000)).toEqual({ body: { discount_bp: 2000, daily_limit: null } })
-    expect(approveBody('0', '', 2000)).toEqual({ body: { discount_bp: 0, daily_limit: null } })
-    // 20.01% 在 0–90% 之内，但比统一 20% 更优惠
-    expect(approveBody('20.01', '', 2000)).toMatchObject({ errors: { discount_bp: expect.stringContaining('不能比统一折扣更优惠') } })
-    expect(approveBody('5', '', 0)).toMatchObject({ errors: { discount_bp: expect.any(String) } })
+  it('留空跟统一；折扣 0–90%，比统一更优惠也能发', () => {
+    expect(approveBody('', ' ')).toEqual({ body: { discount_bp: null, daily_limit: null } })
+    expect(approveBody('15', '30')).toEqual({ body: { discount_bp: 1500, daily_limit: 30 } })
+    expect(approveBody('0', '')).toEqual({ body: { discount_bp: 0, daily_limit: null } })
+    expect(approveBody('30', '')).toEqual({ body: { discount_bp: 3000, daily_limit: null } })
+    expect(approveBody('91', '')).toMatchObject({ errors: { discount_bp: expect.stringContaining('90%') } })
   })
 
-  it('每天上限 1–2000 的整数；统一折扣没读到时只拦 90%', () => {
-    expect(approveBody('', '0', 2000)).toMatchObject({ errors: { daily_limit: expect.stringContaining('1 到 2000') } })
-    expect(approveBody('', '2001', 2000)).toMatchObject({ errors: { daily_limit: expect.any(String) } })
-    expect(approveBody('', '1.5', 2000)).toMatchObject({ errors: { daily_limit: expect.any(String) } })
-    expect(approveBody('50', '', undefined)).toEqual({ body: { discount_bp: 5000, daily_limit: null } })
-    expect(approveBody('91', '', undefined)).toMatchObject({ errors: { discount_bp: expect.stringContaining('90%') } })
+  it('每天上限 1–2000 的整数', () => {
+    expect(approveBody('', '0')).toMatchObject({ errors: { daily_limit: expect.stringContaining('1 到 2000') } })
+    expect(approveBody('', '2001')).toMatchObject({ errors: { daily_limit: expect.any(String) } })
+    expect(approveBody('', '1.5')).toMatchObject({ errors: { daily_limit: expect.any(String) } })
   })
 
   it('专属上限编辑框与列表说法', () => {

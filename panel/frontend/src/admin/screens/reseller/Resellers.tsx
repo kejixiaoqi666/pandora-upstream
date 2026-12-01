@@ -3,10 +3,10 @@ import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, FilterTabs, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
+import { Button, FilterTabs, HoldButton, Input, Modal, Pager, QueryView, Table, Tag, TextArea, useToast } from '../../../ui'
 import { formatDateTime } from '../marketing/logic'
 import { PAGE, useFailure, useInvalidateReseller, useResellerSettings, useResellers, type Reseller, type ResellerSettings } from './api'
-import { DAILY_LIMIT_MAX, RESELLER_STATUS, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, ownIgnoredText, parseFilter } from './logic'
+import { DAILY_LIMIT_MAX, RESELLER_STATUS, aboveUnified, aboveUnifiedText, bpToPercent, discountText, memberDailyLimitText, memberDiscountText, noteProblem, ownDailyLimitBody, ownDiscountBody, parseFilter, unifiedFromConflict } from './logic'
 import css from './reseller.module.css'
 
 const matches = z.array(z.object({id:z.string(),owner:z.string(),plan:z.string(),label:z.string()}))
@@ -72,7 +72,7 @@ export function Resellers() {
                     <span className={`${css.sub} m-only`}>品牌名：{m.brand_name || '没设（用套餐名）'}</span>
                     <span className={`${css.sub} m-only`}>
                       折扣：{memberDiscountText(m.discount_bp, unified)}
-                      {ownIgnoredText(m.discount_bp, unified) && `，${ownIgnoredText(m.discount_bp, unified)}`}
+                      {aboveUnified(m.discount_bp, unified) && '，比统一更优惠'}
                     </span>
                   </span>
                 ),
@@ -91,9 +91,9 @@ export function Resellers() {
                 render: (m) => (
                   <span className={css.cell}>
                     <span className={m.discount_bp === null ? css.sub : css.main}>{memberDiscountText(m.discount_bp, unified)}</span>
-                    {ownIgnoredText(m.discount_bp, unified) && (
-                      <Tag tone="warn" title="专属折扣比统一折扣更优惠，开通与续费按统一折扣算；改专属折扣或改回跟统一后标记消失">
-                        {ownIgnoredText(m.discount_bp, unified)}
+                    {aboveUnified(m.discount_bp, unified) && (
+                      <Tag tone="warn" title="专属折扣比统一折扣更优惠，开通与续费照专属折扣算；只是提示，方便查看">
+                        比统一更优惠
                       </Tag>
                     )}
                     <span className={css.sub}>{memberDailyLimitText(m.daily_limit, unifiedSettings?.daily_limit)}</span>
@@ -224,7 +224,8 @@ function NoteDialog({ reseller, onClose }: { reseller: Reseller | null; onClose:
   )
 }
 
-// 专属折扣与每天上限：留空 = 跟统一值；只影响之后的开通与续费，已卖出的不动。动钱，填完点保存
+// 专属折扣与每天上限：留空 = 跟统一值；只影响之后的开通与续费，已卖出的不动。动钱，填完点保存。
+// 专属折扣比统一折扣更优惠时要长按确认（用户 12-01 定）；后端没收到确认回 409，带当时的统一折扣，同样进确认。
 function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | null; unified: ResellerSettings | undefined; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
@@ -234,9 +235,11 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
   const [limitText, setLimitText] = useState(reseller?.daily_limit == null ? '' : String(reseller.daily_limit))
   const [error, setError] = useState<string | undefined>()
   const [limitError, setLimitError] = useState<string | undefined>()
-  const built = ownDiscountBody(text, unified?.discount_bp, reseller?.discount_bp ?? null)
+  // 要确认时是当时的统一折扣（万分比），否则 null
+  const [confirming, setConfirming] = useState<number | null>(null)
+  const built = ownDiscountBody(text)
   const save = useMutation({
-    mutationFn: (body: { discount_bp: number | null; daily_limit: number | null }) =>
+    mutationFn: (body: { discount_bp: number | null; daily_limit: number | null; confirm_above_unified?: true }) =>
       api.request(`v1/resellers/${reseller!.user_id}`, z.undefined(), { method: 'PATCH', body }),
     onSuccess: () => {
       toast('已保存折扣与每天上限')
@@ -244,6 +247,8 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
       onClose()
     },
     onError: (e) => {
+      const u = unifiedFromConflict(e)
+      if (u !== undefined) return setConfirming(u)
       if (
         !fail(e, (f) => {
           setError(f.discount_bp)
@@ -253,13 +258,25 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
         onClose()
     },
   })
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const body = () => {
     const limit = ownDailyLimitBody(limitText)
     if ('error' in built) setError(built.error)
     if ('error' in limit) setLimitError(limit.error)
-    if ('error' in built || 'error' in limit) return
-    save.mutate({ ...built.body, ...limit.body })
+    if ('error' in built || 'error' in limit) return undefined
+    return { ...built.body, ...limit.body }
+  }
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const b = body()
+    if (b === undefined) return
+    // 只问改动：原样带回的存量折扣不用确认（同 Go）
+    const own = b.discount_bp
+    if (own !== null && own !== reseller?.discount_bp && aboveUnified(own, unified?.discount_bp)) return setConfirming(unified!.discount_bp)
+    save.mutate(b)
+  }
+  const confirm = () => {
+    const b = body()
+    return b === undefined ? undefined : save.mutateAsync({ ...b, confirm_above_unified: true }).then(() => undefined)
   }
   const unifiedText = unified === undefined ? '统一折扣' : `统一折扣（${discountText(unified.discount_bp)}）`
   const unifiedLimit = unified === undefined ? '统一上限' : `统一上限（每天 ${unified.daily_limit} 份）`
@@ -267,10 +284,9 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
     'body' in built
       ? built.body.discount_bp === null
         ? `留空：跟${unifiedText}，后台改统一折扣时跟着变`
-        : `优惠 ${bpToPercent(built.body.discount_bp)}%，即零售价${discountText(built.body.discount_bp)}；${
-            unified !== undefined && built.body.discount_bp > unified.discount_bp ? '比统一折扣更优惠，现在按统一折扣算、原样保存可以；改的话' : ''
-          }不能比${unifiedText}更优惠`
+        : `优惠 ${bpToPercent(built.body.discount_bp)}%，即零售价${discountText(built.body.discount_bp)}${aboveUnified(built.body.discount_bp, unified?.discount_bp) ? `，比${unifiedText}更优惠` : ''}`
       : '填优惠的百分数，如 30 = 打 7 折；留空跟统一折扣'
+  const ownBp = 'body' in built ? built.body.discount_bp : null
   return (
     <Modal
       open={reseller !== null}
@@ -279,27 +295,38 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
       title="专属折扣与每天上限"
       subtitle={reseller?.email}
       actions={
-        <>
-          {(text.trim() !== '' || limitText.trim() !== '') && (
-            <Button
-              size="dialog"
-              variant="link"
-              onClick={() => {
-                setText('')
-                setLimitText('')
-              }}
-              disabled={save.isPending}
-            >
-              改回统一
+        confirming !== null ? (
+          <>
+            <Button size="dialog" onClick={() => setConfirming(null)} disabled={save.isPending}>
+              返回修改
             </Button>
-          )}
-          <Button size="dialog" onClick={onClose} disabled={save.isPending}>
-            取消
-          </Button>
-          <Button size="dialog" variant="primary" type="submit" form="reseller-discount" busy={save.isPending}>
-            保存
-          </Button>
-        </>
+            <HoldButton size="dialog" variant="primary" confirmAgainLabel="再点一次确认保存" doneLabel="已保存" onConfirm={() => confirm()}>
+              按住确认保存
+            </HoldButton>
+          </>
+        ) : (
+          <>
+            {(text.trim() !== '' || limitText.trim() !== '') && (
+              <Button
+                size="dialog"
+                variant="link"
+                onClick={() => {
+                  setText('')
+                  setLimitText('')
+                }}
+                disabled={save.isPending}
+              >
+                改回统一
+              </Button>
+            )}
+            <Button size="dialog" onClick={onClose} disabled={save.isPending}>
+              取消
+            </Button>
+            <Button size="dialog" variant="primary" type="submit" form="reseller-discount" busy={save.isPending}>
+              保存
+            </Button>
+          </>
+        )
       }
     >
       <form id="reseller-discount" className={css.stack} onSubmit={submit} noValidate>
@@ -310,6 +337,7 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
           onChange={(e) => {
             setText(e.target.value)
             setError(undefined)
+            setConfirming(null)
           }}
           placeholder={`留空跟${unifiedText}`}
           error={error}
@@ -328,6 +356,11 @@ function DiscountDialog({ reseller, unified, onClose }: { reseller: Reseller | n
           error={limitError}
           hint={`1 到 ${DAILY_LIMIT_MAX} 份；留空跟统一上限`}
         />
+        {confirming !== null && ownBp !== null && (
+          <p className={css.confirm} role="alert">
+            {aboveUnifiedText(ownBp, confirming)}。开通与续费照专属折扣算，按住下面的按钮确认保存。
+          </p>
+        )}
         <p className={css.sub}>只影响这位分销商之后的开通与续费；已经卖出去的订阅不动，销毁退款仍按当时实付算。</p>
       </form>
     </Modal>

@@ -67,10 +67,12 @@ func (s *Service) AdminApplications(ctx context.Context, status string, limit, o
 
 // ApproveInput 是通过申请时一并定的条件：nil 的项跟后台统一值（统一值以后改了跟着变）。
 type ApproveInput struct {
-	// DiscountBP 是专属折扣（万分比），校验见 ownDiscountProblem
+	// DiscountBP 是专属折扣（万分比），范围见 ownDiscountProblem；比当时的统一折扣更优惠时要 ConfirmAboveUnified
 	DiscountBP *int
 	// DailyLimit 是专属每天上限（份）：1 到 settings 的 ResellerDailyLimitMax，与统一上限同口径
 	DailyLimit *int
+	// ConfirmAboveUnified 是管理员确认了「专属折扣比统一折扣更优惠」（见 aboveUnified）
+	ConfirmAboveUnified bool
 }
 
 // Approve 通过一条待审申请：申请改 approved，建（或恢复）分销商，专属折扣与每天上限按 in 写。
@@ -79,24 +81,25 @@ func (s *Service) Approve(ctx context.Context, id uuid.UUID, in ApproveInput) er
 	if err != nil {
 		return err
 	}
+	fields := map[string]string{}
+	if in.DiscountBP != nil {
+		if problem := ownDiscountProblem(*in.DiscountBP); problem != "" {
+			fields["discount_bp"] = problem
+		}
+	}
+	if in.DailyLimit != nil && (*in.DailyLimit < 1 || *in.DailyLimit > settingssvc.ResellerDailyLimitMax) {
+		fields["daily_limit"] = dailyLimitProblem
+	}
+	if len(fields) > 0 {
+		return errs.Invalid(fields)
+	}
+	audit := map[string]any{}
+	if in.DiscountBP != nil {
+		if err := s.aboveUnified(ctx, *in.DiscountBP, in.ConfirmAboveUnified, audit); err != nil {
+			return err
+		}
+	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		// 锁序：分销设置行（带专属折扣时）→ 申请行 → 分销商行；与 AdminUpdateReseller 同序
-		fields := map[string]string{}
-		if in.DiscountBP != nil {
-			cfg, err := s.settings.ResellerSettingsLocked(ctx)
-			if err != nil {
-				return err
-			}
-			if problem := ownDiscountProblem(*in.DiscountBP, cfg); problem != "" {
-				fields["discount_bp"] = problem
-			}
-		}
-		if in.DailyLimit != nil && (*in.DailyLimit < 1 || *in.DailyLimit > settingssvc.ResellerDailyLimitMax) {
-			fields["daily_limit"] = dailyLimitProblem
-		}
-		if len(fields) > 0 {
-			return errs.Invalid(fields)
-		}
 		a, err := s.lockPending(ctx, id)
 		if err != nil {
 			return err
@@ -115,9 +118,8 @@ func (s *Service) Approve(ctx context.Context, id uuid.UUID, in ApproveInput) er
 		if err := s.repo.UpsertReseller(ctx, a.UserID, p.UserID, now, in.DiscountBP, in.DailyLimit); err != nil {
 			return err
 		}
-		return s.writeAudit(ctx, ActionApproved, resourceApplication, a.ID, map[string]any{
-			"user_id": a.UserID.String(), "discount_bp": in.DiscountBP, "daily_limit": in.DailyLimit,
-		})
+		audit["user_id"], audit["discount_bp"], audit["daily_limit"] = a.UserID.String(), in.DiscountBP, in.DailyLimit
+		return s.writeAudit(ctx, ActionApproved, resourceApplication, a.ID, audit)
 	})
 }
 
@@ -229,15 +231,40 @@ type DailyLimitUpdate struct {
 // dailyLimitProblem 是专属每天上限超范围时的字段错误，与统一上限同口径。
 var dailyLimitProblem = "每天上限要在 1 到 " + strconv.Itoa(settingssvc.ResellerDailyLimitMax) + " 份之间，留空跟统一上限"
 
-// ownDiscountProblem 校验专属折扣（万分比），通过申请与后台手动改同一个口径（用户 11-30 定，后台样稿 Q11）：
-// 0（不打折，按零售价）到当时的统一折扣，不能比统一折扣更优惠；统一折扣本身不超过 ResellerDiscountBPMax（与 00150 的 CHECK 同值）。
-// 下限 0：库约束与统一折扣的下限都是 0，负数等于让分销商比零售价多付。只在值变了时校验：统一折扣之后调低了、
-// 或 Q11 之前设的比统一更优惠的，照旧生效、原样提交也不拦，改成别的值时才要满足当时的统一折扣。合法回空串。
-func ownDiscountProblem(bp int, cfg settingssvc.ResellerSettings) string {
-	if bp < 0 || bp > cfg.DiscountBP || bp > settingssvc.ResellerDiscountBPMax {
-		return "折扣要在 0 到统一折扣 " + bpPercent(cfg.DiscountBP) + "% 之间，不能比统一折扣更优惠"
+// ownDiscountProblem 校验专属折扣的范围（万分比），通过申请与后台手动改同一个口径：0（不打折，按零售价）到 ResellerDiscountBPMax
+// （与 00150 的 CHECK、统一折扣的上限同值）。下限 0：负数等于让分销商比零售价多付。合法回空串。
+// 可以比统一折扣更优惠（用户 12-01 改第 71 项），但要管理员确认，见 aboveUnified。
+func ownDiscountProblem(bp int) string {
+	if bp < 0 || bp > settingssvc.ResellerDiscountBPMax {
+		return "折扣要在 0 到 " + bpPercent(settingssvc.ResellerDiscountBPMax) + "% 之间"
 	}
 	return ""
+}
+
+// errAboveUnifiedReason 是「比统一折扣更优惠、还没确认」的 409 的 fields.reason；前端据此弹确认框。
+const errAboveUnifiedReason = "discount_above_unified"
+
+// aboveUnified 比当时的统一折扣：专属折扣 bp 比它更优惠又没确认，回 409（fields 带 reason 与当时的统一折扣 unified_discount_bp，
+// 前端拿它弹窗）；确认了往 audit 里记当时的统一折扣与「比统一更优惠、已确认」。不比统一更优惠时什么也不记。
+// 统一折扣现读不加锁（用户 12-01 定）：校验与写入之间被改，最多让提示里的统一折扣旧一点，保存的专属折扣照样生效。
+func (s *Service) aboveUnified(ctx context.Context, bp int, confirmed bool, audit map[string]any) error {
+	cfg, err := s.settings.ResellerSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if bp <= cfg.DiscountBP {
+		return nil
+	}
+	if !confirmed {
+		return &errs.Error{
+			Code:    errs.Conflict,
+			Message: "专属折扣比统一折扣（" + bpPercent(cfg.DiscountBP) + "%）更优惠，确认后再保存",
+			Fields:  map[string]string{"reason": errAboveUnifiedReason, "unified_discount_bp": strconv.Itoa(cfg.DiscountBP)},
+		}
+	}
+	audit["unified_discount_bp"] = cfg.DiscountBP
+	audit["above_unified_confirmed"] = true
+	return nil
 }
 
 // bpPercent 把万分比写成百分数（2000 → "20"，1250 → "12.5"），给错误提示用。
@@ -251,16 +278,23 @@ type ResellerUpdate struct {
 	Note       *string
 	Discount   *DiscountUpdate
 	DailyLimit *DailyLimitUpdate
+	// ConfirmAboveUnified 是管理员确认了「专属折扣比统一折扣更优惠」（见 aboveUnified）
+	ConfirmAboveUnified bool
 }
 
 // AdminUpdateReseller 暂停 / 恢复分销商、改后台备注、设专属折扣与每天上限；同值不写不审计。暂停后不能再开、续、换链接、销毁，已卖出的订阅照常能用。
-// 专属折扣只影响之后的开通与续费，已付的单不动（销毁退款按当时实付算）；不能比统一折扣更优惠（ownDiscountProblem）。
+// 专属折扣只影响之后的开通与续费，已付的单不动（销毁退款按当时实付算）；改成比统一折扣更优惠的要确认（aboveUnified）。
 func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in ResellerUpdate) error {
 	if _, err := adminPrincipal(ctx); err != nil {
 		return err
 	}
 	if in.Status != nil && *in.Status != StatusActive && *in.Status != StatusSuspended {
 		return errs.Invalid(map[string]string{"status": "状态只能是 active、suspended"})
+	}
+	if in.Discount != nil && in.Discount.BP != nil {
+		if problem := ownDiscountProblem(*in.Discount.BP); problem != "" {
+			return errs.Invalid(map[string]string{"discount_bp": problem})
+		}
 	}
 	if in.DailyLimit != nil && in.DailyLimit.N != nil && (*in.DailyLimit.N < 1 || *in.DailyLimit.N > settingssvc.ResellerDailyLimitMax) {
 		return errs.Invalid(map[string]string{"daily_limit": dailyLimitProblem})
@@ -273,14 +307,6 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 		in.Note = &n
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		// 带专属折扣时先锁分销设置行再锁分销商行（与 Approve 同序），校验与写入之间统一折扣改不了
-		var cfg settingssvc.ResellerSettings
-		if in.Discount != nil && in.Discount.BP != nil {
-			var err error
-			if cfg, err = s.settings.ResellerSettingsLocked(ctx); err != nil {
-				return err
-			}
-		}
 		m, ok, err := s.repo.Reseller(ctx, userID, true)
 		if err != nil {
 			return err
@@ -302,14 +328,15 @@ func (s *Service) AdminUpdateReseller(ctx context.Context, userID uuid.UUID, in 
 			}
 		}
 		if in.Discount != nil && !sameOptional(m.DiscountBP, in.Discount.BP) {
-			// 只拦改动：存量里比统一折扣更优惠的专属折扣原样提交（如只改每天上限时弹窗一并带回）不拦，改成别的值才要满足
+			// 只问改动：存量里比统一折扣更优惠的专属折扣原样提交（如只改每天上限时弹窗一并带回）不再要确认
+			audit := map[string]any{"before": m.DiscountBP, "after": in.Discount.BP}
 			if in.Discount.BP != nil {
-				if problem := ownDiscountProblem(*in.Discount.BP, cfg); problem != "" {
-					return errs.Invalid(map[string]string{"discount_bp": problem})
+				if err := s.aboveUnified(ctx, *in.Discount.BP, in.ConfirmAboveUnified, audit); err != nil {
+					return err
 				}
 			}
 			cols["discount_bp"] = in.Discount.BP
-			if err := s.writeAudit(ctx, ActionDiscountChanged, resourceUser, userID, map[string]any{"before": m.DiscountBP, "after": in.Discount.BP}); err != nil {
+			if err := s.writeAudit(ctx, ActionDiscountChanged, resourceUser, userID, audit); err != nil {
 				return err
 			}
 		}

@@ -1,3 +1,4 @@
+import { isApiError } from '../../../core/api'
 import type { Application, Reseller, ResellerSettings } from './api'
 
 // 校验口径与 settings/service/reseller.go 同字：折扣 0–9000 万分比（最多打一折），每日上限 1–2000 份。
@@ -57,29 +58,42 @@ function percentToBp(text: string): number {
   return /^\d+(\.\d{1,2})?$/.test(pct) ? Math.round(Number(pct) * 100) : NaN
 }
 
-/**
- * 专属折扣比统一折扣更优惠（统一后来调低了，或 Q11 之前设的）时，结算按统一算（同 Go 的 discountOf），
- * 列表要标出来：回标签文字「专属打 7 折未生效」；不是这种情况回空串。
- */
-export function ownIgnoredText(own: number | null, unified: number | undefined): string {
-  return own !== null && unified !== undefined && own > unified ? `专属${discountText(own)}未生效` : ''
+/** 专属折扣比统一折扣更优惠（设的时候确认过，或统一折扣后来调低了）：照样按专属算（同 Go 的 discountOf），列表上只加个提示 */
+export function aboveUnified(own: number | null, unified: number | undefined): boolean {
+  return own !== null && unified !== undefined && own > unified
 }
 
-/** 列表里一位分销商的折扣（生效值）：设了专属折扣写「专属」，比统一更优惠的写「按统一」；没设写跟的统一值 */
+/** 列表里一位分销商的折扣（生效值）：设了专属折扣写「专属」，没设写跟的统一值 */
 export function memberDiscountText(own: number | null, unified: number | undefined): string {
-  if (ownIgnoredText(own, unified)) return `${discountText(unified!)}（按统一）`
   if (own !== null) return `${discountText(own)}（专属）`
   return unified === undefined ? '跟统一折扣' : `${discountText(unified)}（统一）`
 }
 
 /**
- * 专属折扣编辑框 → 请求体（同 Go 的 AdminUpdateReseller）：留空是改回跟统一折扣（null），否则 0 到统一折扣，不能比统一折扣更优惠。
- * current 是这位分销商现有的专属折扣：原样带回不拦（存量里可能比统一更优惠，只改上限时弹窗会一并带回），改成别的值才校验。
+ * 确认弹窗的话：「比统一折扣（8 折）更优惠，每单少收约 12.5%」。少收按统一价算：(专属 − 统一) ÷ (10000 − 统一)，
+ * 一位小数、去掉末尾的 0（用户 12-01 定）。
  */
-export function ownDiscountBody(text: string, unified: number | undefined, current: number | null): { body: { discount_bp: number | null } } | { error: string } {
+export function aboveUnifiedText(own: number, unified: number): string {
+  const zhe = unified <= 0 ? '不打折' : `${Number(((10000 - unified) / 1000).toFixed(2))} 折`
+  const less = Number((((own - unified) / (10000 - unified)) * 100).toFixed(1))
+  return `比统一折扣（${zhe}）更优惠，每单少收约 ${less}%`
+}
+
+/** 后端「比统一折扣更优惠、没确认」的 409（fields.reason = discount_above_unified）带回的当时的统一折扣；不是这种错误回 undefined */
+export function unifiedFromConflict(error: unknown): number | undefined {
+  if (!isApiError(error, 'conflict') || error.fields.reason !== 'discount_above_unified') return undefined
+  const bp = Number(error.fields.unified_discount_bp)
+  return Number.isInteger(bp) ? bp : undefined
+}
+
+/**
+ * 专属折扣编辑框 → 请求体（同 Go 的 AdminUpdateReseller）：留空是改回跟统一折扣（null），否则 0–90%。
+ * 可以比统一折扣更优惠，但要确认（页面按 aboveUnified 弹窗，后端没确认时回 409）。
+ */
+export function ownDiscountBody(text: string): { body: { discount_bp: number | null } } | { error: string } {
   if (text.trim() === '') return { body: { discount_bp: null } }
   const bp = percentToBp(text)
-  const problem = bp === current ? undefined : discountProblem(bp, unified)
+  const problem = discountProblem(bp)
   return problem === undefined ? { body: { discount_bp: bp } } : { error: problem }
 }
 
@@ -103,16 +117,13 @@ export interface ApproveBody {
   daily_limit: number | null
 }
 
-/**
- * 通过申请时的条件 → 请求体（同 Go 的 Approve）：留空跟统一值；折扣 0 到统一折扣，不能比统一折扣更优惠；上限 1–2000。
- * unified 是当前统一折扣（万分比），还没读到时不在前端拦上界，交给后端。
- */
-export function approveBody(discount: string, dailyLimit: string, unified: number | undefined): { body: ApproveBody } | { errors: Record<string, string> } {
+/** 通过申请时的条件 → 请求体（同 Go 的 Approve）：留空跟统一值；折扣 0–90%（比统一更优惠的要确认）；上限 1–2000。 */
+export function approveBody(discount: string, dailyLimit: string): { body: ApproveBody } | { errors: Record<string, string> } {
   const errors: Record<string, string> = {}
   let bp: number | null = null
   if (discount.trim() !== '') {
     bp = percentToBp(discount)
-    const problem = discountProblem(bp, unified)
+    const problem = discountProblem(bp)
     if (problem !== undefined) errors.discount_bp = problem
   }
   const limit = ownDailyLimitBody(dailyLimit)
@@ -121,11 +132,9 @@ export function approveBody(discount: string, dailyLimit: string, unified: numbe
   return { body: { discount_bp: bp, daily_limit: limit.body.daily_limit } }
 }
 
-/** 分销商自己的折扣（通过申请与后台手改同一口径，同 Go 的 ownDiscountProblem）：0 到统一折扣；统一折扣还没读到时只拦 90%，交给后端 */
-function discountProblem(bp: number, unified: number | undefined): string | undefined {
-  const max = unified ?? DISCOUNT_BP_MAX
-  if (Number.isFinite(bp) && bp >= 0 && bp <= max) return undefined
-  return unified === undefined ? `折扣要在 0 到 ${max / 100}% 之间` : `折扣要在 0 到统一折扣 ${max / 100}% 之间，不能比统一折扣更优惠`
+/** 分销商自己的折扣（通过申请与后台手改同一口径，同 Go 的 ownDiscountProblem）：0–90% */
+function discountProblem(bp: number): string | undefined {
+  return Number.isFinite(bp) && bp >= 0 && bp <= DISCOUNT_BP_MAX ? undefined : `折扣要在 0 到 ${DISCOUNT_BP_MAX / 100}% 之间`
 }
 
 /** 驳回原因：选填，最多 200 字（同 Go） */
