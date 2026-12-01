@@ -27,7 +27,7 @@ interface Member {
   note: string
   /** 专属折扣（万分比）；null = 跟统一折扣（同 Go 00150） */
   discount_bp: number | null
-  /** 专属每天上限（份）；null = 跟统一上限（同 Go 00188） */
+  /** 专属每天上限（份）；null = 跟统一上限（同 Go 00191） */
   daily_limit: number | null
   approved_at: string
 }

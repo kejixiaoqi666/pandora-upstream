@@ -32,7 +32,7 @@ type Reseller struct {
 	Note      string    `gorm:"column:note"`
 	// DiscountBP 是专属折扣（万分比，00150）；nil = 跟后台统一折扣
 	DiscountBP *int `gorm:"column:discount_bp"`
-	// DailyLimit 是专属每天上限（份，00188）；nil = 跟后台统一上限
+	// DailyLimit 是专属每天上限（份，00191）；nil = 跟后台统一上限
 	DailyLimit *int       `gorm:"column:daily_limit"`
 	ApprovedBy *uuid.UUID `gorm:"column:approved_by;type:uuid"`
 	ApprovedAt time.Time  `gorm:"column:approved_at"`
