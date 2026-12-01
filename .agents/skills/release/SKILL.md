@@ -57,7 +57,7 @@ gh release view <版本>
 
 核对：
 
-- 附件齐全：两个架构的 `pandora-panel_<版本>_linux_<arch>.tar.gz`，各自的 `.sha256` 与 `.manifest.sha256`，`SHA256SUMS`，`get.sh`。
+- 附件齐全：两个架构的 `pandora-panel_<版本>_linux_<arch>.tar.gz`，各自的 `.sha256` 与 `.manifest.sha256`，`SHA256SUMS`，`get.sh`。包里的 `deploy/MIGRATE-MANIFEST` 是迁移清单（部署脚本迁移前拿它核库，RUNBOOK 第 23 章）：已发布的迁移文件不能改，改了生产升级会被拒。
 - 来源证明能过（下载到临时目录再核）：
   ```bash
   gh attestation verify pandora-panel_<版本>_linux_amd64.tar.gz --repo shiheishan/pandora \

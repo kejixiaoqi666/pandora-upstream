@@ -15,9 +15,11 @@
 #   PANDORA_SKIP_NGINX=1              不碰 nginx 与证书
 #   PANDORA_ACME / PANDORA_ACME_EMAIL / PANDORA_ACME_SERVER  交给 edge-tls.sh
 #   PANDORA_SYSTEMD_HARDENING=0|1     PostgreSQL / Redis 的 systemd 隔离（缺省 1，记在 deploy.env）
+#   PANDORA_MIGRATIONS_VERIFIED=V     库里已执行的迁移没有清单凭据时（没有存档清单、正在跑的程序给不出清单），
+#                                     运维按 RUNBOOK 第 23 章只读核对后确认；V 必须等于库里已执行的最高版本
 #
 # 设计要点：幂等（已有 secrets.env 按升级，三个配置文件首装生成、升级不改）；密钥现生成只写文件；
-# 迁移失败不起服务；升级 = 停服 → 升级前备份 → 换程序 → migrate up → 收敛权限 → 起服务。
+# 迁移失败不起服务；升级 = 核对迁移清单 → 停服 → 升级前备份 → 换程序 → 存清单 → migrate up → 收敛权限 → 起服务。
 set -euo pipefail
 umask 022
 
@@ -134,6 +136,10 @@ if [ "$MODE" = upgrade ]; then
   deploy_pg_port="$(pandora_env_value "$DEPLOY_ENV" POSTGRES_PORT)"
   [[ "$deploy_pg_port" == "$PG_PORT" ]] || die "deploy.env 的 POSTGRES_PORT=$deploy_pg_port 与 PG${PG_MAJOR}/main 端口 $PG_PORT 不一致，什么都还没改"
 fi
+# 迁移线：库里已执行的迁移要与这一版是同一批（核内容，不只核号），停服之前核（RUNBOOK 第 23 章）
+say "  核对迁移清单"
+pandora_check_migrate_line "$RELEASE_ROOT" "$PG_PORT" \
+  || die "迁移清单核对没过（原因见上）：服务没停，程序、配置与库都没动"
 
 # ── [4/8] 停服与备份 ──────────────────────────────────
 say "[4/8] 停服与升级前备份"
@@ -169,9 +175,12 @@ pandora_redis_ping "$redis_pw" || die "Redis 连不上（口令或配置有误�
 say "[6/8] 程序与数据库"
 pandora_bootstrap_db roles || die "建库角色失败，服务没有启动"
 pandora_install_program "$RELEASE_ROOT" "$MODE"
+pandora_record_migrate_manifest "$PG_PORT"
 if ! pandora_migrate; then
+  pandora_mark_migrate_record "$PG_PORT" || true
   die "迁移失败（输出见上），服务没有启动。升级时上一版程序在 $INSTALL_DIR/bin/pandora.prev；升级前备份在 ${PANDORA_PRE_UPGRADE_DUMP:-（无）}。修好后重跑本脚本（按升级处理，幂等）"
 fi
+pandora_mark_migrate_record "$PG_PORT" || say "  ! 没记上迁移清单存档的水位（读不出 goose_db_version）：下一次升级会要求按 RUNBOOK 第 23 章核对"
 pandora_bootstrap_db grants || die "收敛运行角色权限失败，服务没有启动。修好后重跑本脚本（按升级处理，幂等）"
 
 # ── [7/8] systemd 与服务 ─────────────────────────────

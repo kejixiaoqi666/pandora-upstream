@@ -9,13 +9,14 @@
 #                                       升上来之后回到上一版（要退迁移时同样另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
 #   deploy.sh status                    当前程序、迁移版本、安装记录、快照（能不能 rollback）与历史
 #
-# 先跑 connect.sh。传给 upgrade.sh 的环境变量只认 PANDORA_UPGRADE_*（见 upgrade.sh 头注释）。
+# 先跑 connect.sh。传给 upgrade.sh 的环境变量只认 PANDORA_UPGRADE_* 与 PANDORA_MIGRATIONS_VERIFIED（迁移清单没有凭据时的
+# 确认，只在按 RUNBOOK 第 23 章核对完、用户同意后设；见 upgrade.sh 头注释）。
 # install 跑的是发布包里的 install.sh：它只要 PANDORA_ASSUME_YES=1（upgrade.sh 给），用的是面板机上已有的配置。
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
-case "${1:-}" in upgrade | rollback | install | status) ;; *) sed -n '2,12p' "$0" >&2; exit 64 ;; esac
+case "${1:-}" in upgrade | rollback | install | status) ;; *) sed -n '2,13p' "$0" >&2; exit 64 ;; esac
 
 tool=/var/lib/pandora-upgrade/tool
 ssh prod "install -d -m 0700 /var/lib/pandora-upgrade $tool"
@@ -29,7 +30,7 @@ fi
 
 envs=()
 while IFS='=' read -r k _; do
-  case "$k" in PANDORA_UPGRADE_*)
+  case "$k" in PANDORA_UPGRADE_* | PANDORA_MIGRATIONS_VERIFIED)
     [[ "${!k}" =~ ^[A-Za-z0-9._/-]*$ ]] || { echo "deploy: $k 的值不合规" >&2; exit 64; }
     envs+=("-E" "$k=${!k}") ;;
   esac

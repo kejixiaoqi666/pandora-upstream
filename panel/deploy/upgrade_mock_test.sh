@@ -8,8 +8,11 @@
 #       14 旧格式快照（没记 INSTALL_RECORD）之后用 install.sh 升过：同样拒绝；从没有过记录的照常回滚
 #       15 install 回到旧版：没确认不退迁移、什么都不动；确认后备份 → 停服 → 当前程序退迁移 → 旧版 install.sh，记录换成旧版的
 #       16 install 装改了单元的新版：不退迁移、跑新版 install.sh；之后同一组单元的版本 upgrade.sh 照常升
-#       17 install 回到不写记录的旧版（P4 之前的发布包）：记录留在「安装中」，下一次 upgrade 拒绝；install 新版后恢复
+#       17 install 回到不写记录的旧版（P4 之前的发布包）：给不出迁移清单要确认变量；记录留在「安装中」，下一次 upgrade
+#          拒绝；install 新版后恢复
 #       18 P4 之前装的机器（没有记录、旧格式快照）第一次 install 中途失败：status 标「安装中」，rollback 拒绝
+#       19–23 迁移清单核对（RUNBOOK 第 23 章）：19 同号不同内容拒绝 20 没有存档时问正在跑的程序、给不出就要确认变量
+#       （设错拒绝、设对放行）21 存档比库旧 22 手动回滚退迁移前核当前程序 23 install 回旧版退迁移前核当前程序与目标版本
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 UP="$HERE/upgrade.sh"
@@ -52,7 +55,9 @@ shift 3; exec "$@"
 EOF
 chmod 0755 "$T/bin"/*
 
-# make_bin <文件> <最高迁移号> [标记…]：假 pandora。FAILAT=n 时 migrate up 到 n 就失败；SKIP=n 时程序里没有迁移 n
+# make_bin <文件> <最高迁移号> [标记…]：假 pandora。FAILAT=n 时 migrate up 到 n 就失败；SKIP=n 时程序里没有迁移 n；
+# THEIRS=n 时迁移 n 是另一份（别人的同号迁移：文件名、内容都不同）；NOMANI 时像 P4b 之前或别人构建的程序，
+# migrate manifest 打印帮助、退 0
 make_bin() {
   local f="$1" max="$2"; shift 2
   mkdir -p "$(dirname "$f")"
@@ -60,8 +65,13 @@ make_bin() {
 #!/usr/bin/env bash
 # MAX=$max $*
 db="$T/db"; max=$max; failat=\$(sed -n 's/.*FAILAT=\([0-9]*\).*/\1/p' "\$0" | head -n 1); skip=\$(sed -n 's/.*SKIP=\([0-9]*\).*/\1/p' "\$0" | head -n 1)
+theirs=\$(sed -n 's/.*THEIRS=\([0-9]*\).*/\1/p' "\$0" | head -n 1)
 [ "\$1" = --config ] && shift 2
 case "\$1 \$2" in
+  "migrate manifest")
+    if head -n 2 "\$0" | grep -q NOMANI; then echo 'Usage: pandora migrate [command]'; exit 0; fi
+    for ((v = 1; v <= max; v++)); do [ "\$v" != "\$skip" ] || continue; n=m\$v; [ "\$v" != "\$theirs" ] || n=their\$v
+      printf '%d %05d_%s.sql %s\\n' \$v \$v \$n "\$(printf '%s' \$n | sha256sum | cut -c1-64)"; done ;;
   "migrate status") echo "版本 名字 已执行"; for ((v = 1; v <= max; v++)); do [ "\$v" != "\$skip" ] || continue; grep -qx "\$v" "\$db" && a=是 || a=否; echo "\$v m\$v \$a"; done ;;
   "migrate up") for ((v = 1; v <= max; v++)); do [ "\$v" != "\$skip" ] || continue; grep -qx "\$v" "\$db" && continue; [ "\$v" != "\$failat" ] || exit 1; echo "\$v" >>"\$db"; done ;;
   "migrate down") top=\$(sort -n "\$db" | tail -n 1); [ "\$top" -le "\$max" ] || exit 1; grep -vx "\$top" "\$db" >"\$db.t" || true; mv "\$db.t" "\$db" ;;
@@ -94,12 +104,19 @@ cp "\$root/bin/pandora" "$T/sb/opt/pandora/bin/pandora"
 "$T/sb/opt/pandora/bin/pandora" migrate up
 cp "\$root/deploy/release-artifact.env" "$T/sb/opt/pandora/release.env"
 cp "\$root/SHA256SUMS" "$T/sb/opt/pandora/install.sha256"
+# P4b 及以后的 install.sh 迁移时存清单与水位（核对本身由 install_mock_test.sh 测）
+if [ -f "\$root/deploy/MIGRATE-MANIFEST" ]; then
+  mkdir -p "$T/sb/opt/pandora/migrate-record"
+  cp "\$root/deploy/MIGRATE-MANIFEST" "$T/sb/opt/pandora/migrate-record/manifest"
+  grep -c . "$T/db" >"$T/sb/opt/pandora/migrate-record/goose-mark"
+fi
 touch "$T/running"
 FAKEINSTALL
   echo '[Service]' >"$d/deploy/systemd/pandora-serve.service"
   echo 'xdb-v4' >"$d/geoip/ip2region_v4.xdb"
   case " $* " in *" UNIT2 "*) echo 'SystemCallFilter=@chown' >>"$d/deploy/systemd/pandora-serve.service" ;; esac
   case " $* " in *" GEO6 "*) echo 'xdb-v6' >"$d/geoip/ip2region_v6.xdb" ;; esac
+  case " $* " in *" NOMANI "*) ;; *) "$d/bin/pandora" migrate manifest >"$d/deploy/MIGRATE-MANIFEST" ;; esac
   (cd "$d" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
 }
 
@@ -111,6 +128,9 @@ case "\$*" in
   *"max(version_id)"*) sort -n "$T/db" | tail -n 1 | grep . || echo 0 ;;
   *"version_id <= "*) n=\$(printf '%s' "\$*" | sed -n 's/.*version_id <= \([0-9]*\).*/\1/p'); awk -v n="\$n" '\$1 <= n' "$T/db" | grep -c . || true ;;
   *"count(DISTINCT"*) grep -c . "$T/db" || true ;;
+  # goose_db_version 的 id：这里按行号算（追加的行号大）；水位的检测逻辑由 install_mock_test.sh 按真 id 测
+  *"max(id)"*) grep -c . "$T/db" || true ;;
+  *"min(version_id)"*) n=\$(printf '%s' "\$*" | sed -n 's/.*WHERE id > \([0-9]*\) AND.*/\1/p'); awk -v n="\$n" 'NR > n && \$1 > 0 && (m == "" || \$1 < m) { m = \$1 } END { print m + 0 }' "$T/db" ;;
   *) exit 9 ;;
 esac
 EOF
@@ -134,6 +154,10 @@ reset() {
   printf '1\n2\n3\n' >"$T/db"
   # install.sh 装 v1 时留下的安装记录
   cp "$T/v1/SHA256SUMS" "$SB/opt/pandora/install.sha256"
+  # 以及它存的迁移清单与水位
+  mkdir -p "$SB/opt/pandora/migrate-record"
+  cp "$T/v1/deploy/MIGRATE-MANIFEST" "$SB/opt/pandora/migrate-record/manifest"
+  echo 3 >"$SB/opt/pandora/migrate-record/goose-mark"
   touch "$T/running"
 }
 run() {
@@ -169,6 +193,9 @@ grep -qx 'PANDORA_RELEASE_VERSION=v2.0.0' "$SB/opt/pandora/release.env" || fail 
 hist_has $'upgrade\tv1.0.0' && hist_has $'\tok' || fail '1: 历史没记成功'
 ls "$SB/var/lib/pandora-upgrade/snapshots/"*/snapshot.env >/dev/null || fail '1: 没留快照'
 grep -qx 'DB_VERSION=3' "$SB"/var/lib/pandora-upgrade/snapshots/*/snapshot.env || fail '1: 快照没记升级前的迁移版本'
+cmp -s "$T/v2/deploy/MIGRATE-MANIFEST" "$SB/opt/pandora/migrate-record/manifest" || fail '1: 迁移清单存档没换成 v2 的'
+[ "$(cat "$SB/opt/pandora/migrate-record/goose-mark")" = 5 ] || fail '1: 水位没推到迁移之后'
+[ "$(stat -c %a "$SB/opt/pandora/migrate-record/manifest")" = 600 ] || fail '1: 存档权限'
 
 # 2. 库里有新程序不认识的迁移（另一条代码线）：拒绝，什么都不动，也不备份
 reset
@@ -331,13 +358,19 @@ upgrade_to "$T/v4" || fail '16: 单元没再变，upgrade.sh 应照常升'
 
 # 17. install 回到 P4 之前的发布包（它的 install.sh 既不作废也不写记录）：upgrade.sh install 自己先写「安装中」，
 #     不然记录停在 v3，之后单元与 v3 相同的 v4 会被 upgrade.sh 放过、新程序跑在 v1 的单元上
+#     P4 之前的程序也给不出迁移清单：没有 PANDORA_MIGRATIONS_VERIFIED=<库里的版本> 拒绝
 reset
+make_tree "$T/v1" v1.0.0 3 NOMANI
 sed -i '/install.sha256/d' "$T/v1/deploy/install.sh"
 (cd "$T/v1" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)
 make_tree "$T/v3" v3.0.0 5 UNIT2
 run PANDORA_UPGRADE_TREE="$T/v3" bash "$UP" install || fail '17: install v3 应成功'
 cmp -s "$T/v3/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail '17: 安装记录应是 v3 的'
-run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '17: install 回 v1 应成功'
+: >"$T/order.log"
+if run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '17: 旧版给不出迁移清单、没确认应拒绝'; fi
+grep -q 'PANDORA_MIGRATIONS_VERIFIED=5' "$T/out" || fail '17: 应提示确认变量'
+[ "$(db_top)" = 5 ] && [ ! -s "$T/order.log" ] || fail '17: 拒绝时不该动、不该备份'
+run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" install || fail '17: install 回 v1 应成功'
 [ "$(bin_max)" = 3 ] && [ "$(db_top)" = 3 ] || fail "17: 没回到 v1 bin=$(bin_max) db=$(db_top)"
 [ "$(cat "$SB/opt/pandora/install.sha256")" = incomplete ] || fail '17: 回到不写记录的旧版后，记录应是「安装中」'
 grep -q '记录留在「安装中」' "$T/out" || fail '17: 应提示记录留在「安装中」'
@@ -371,5 +404,86 @@ grep -q '安装记录：安装中' "$T/out" || fail '18: status 应显示安装�
 if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '18: 安装中时 rollback 应拒绝'; fi
 grep -q '安装记录是「安装中」' "$T/out" && grep -q 'upgrade.sh install v1.0.0' "$T/out" || fail '18: 应说明安装中并给出回到 v1 的 install 命令'
 [ "$(bin_max)" = 5 ] && [ "$(db_top)" = 5 ] && [ -f "$T/running" ] && ! grep -qx stop "$T/order.log" || fail '18: 不该动'
+
+# 19–23 迁移清单核对（RUNBOOK 第 23 章）。nothing_done <用例>：没停服、没备份、没留快照
+nothing_done() {
+  [ -f "$T/running" ] && ! grep -qxE 'stop|backup' "$T/order.log" 2>/dev/null || fail "$1: 不该停服务、不该备份"
+}
+mr="$SB/opt/pandora/migrate-record/manifest"
+
+# 19. 新版的迁移 3 与库里那一份（存档）不同：拒绝、列出 3，确认变量也放不过
+reset
+make_tree "$T/v2" v2.0.0 5 THEIRS=3
+if upgrade_to "$T/v2"; then fail '19: 同号不同内容应拒绝'; fi
+grep -q '3：这一版 00003_their3.sql sha256:' "$T/out" && grep -q '存档清单 00003_m3.sql sha256:' "$T/out" \
+  && grep -q 'RUNBOOK 第 23 章' "$T/out" || fail '19: 应列出不一致的版本并指向 RUNBOOK'
+unchanged 19; nothing_done 19
+cmp -s "$T/v1/deploy/MIGRATE-MANIFEST" "$mr" || fail '19: 存档不该动'
+if upgrade_to "$T/v2" PANDORA_MIGRATIONS_VERIFIED=3; then fail '19: 确认变量放不过同号不同内容'; fi
+unchanged 19b
+
+# 20. 没有存档、正在跑的程序给不出清单：拒绝；确认变量设错拒绝、设对放行；正在跑的程序给得出但 3 不同：拒绝
+reset
+rm -rf "$SB/opt/pandora/migrate-record"
+make_bin "$SB/opt/pandora/bin/pandora" 3 NOMANI
+make_tree "$T/v2" v2.0.0 5
+if upgrade_to "$T/v2"; then fail '20: 没有凭据应拒绝'; fi
+grep -q '1–3 没有清单凭据' "$T/out" && grep -q 'PANDORA_MIGRATIONS_VERIFIED=3' "$T/out" || fail '20: 应提示确认变量'
+unchanged 20; nothing_done 20
+if upgrade_to "$T/v2" PANDORA_MIGRATIONS_VERIFIED=2; then fail '20: 确认变量设错应拒绝'; fi
+grep -q '现在设的是 2，不等于库里的 3' "$T/out" || fail '20: 应说明确认变量不等于库里的版本'
+unchanged 20b
+upgrade_to "$T/v2" PANDORA_MIGRATIONS_VERIFIED=3 || fail '20: 设对确认变量应放行'
+[ "$(db_top)" = 5 ] && cmp -s "$T/v2/deploy/MIGRATE-MANIFEST" "$mr" || fail '20: 放行后应升到 5、存 v2 的清单'
+reset
+rm -rf "$SB/opt/pandora/migrate-record"
+make_bin "$SB/opt/pandora/bin/pandora" 3 THEIRS=3
+if upgrade_to "$T/v2" PANDORA_MIGRATIONS_VERIFIED=3; then fail '20c: 正在跑的程序的 3 不同应拒绝'; fi
+grep -q '3：这一版 00003_m3.sql sha256:' "$T/out" && grep -q '正在跑的程序 00003_their3.sql' "$T/out" || fail '20c: 应列出 3'
+unchanged 20c; nothing_done 20c
+reset
+rm -rf "$SB/opt/pandora/migrate-record"
+upgrade_to "$T/v2" || fail '20d: 没有存档、正在跑的程序清单一致应放行'
+
+# 21. 存档比库旧：存档到 3，别人换上自己的程序（给不出清单）又跑了他的 4。存档证明不了 4：拒绝，设对确认变量才放行
+reset
+make_bin "$SB/opt/pandora/bin/pandora" 4 NOMANI THEIRS=4
+echo 4 >>"$T/db"
+make_tree "$T/v2" v2.0.0 5
+if upgrade_to "$T/v2"; then fail '21: 存档比库旧应拒绝'; fi
+grep -q '4–4 没有清单凭据' "$T/out" && grep -q '存档只证明到 3' "$T/out" || fail '21: 应说明存档只证明到 3'
+[ "$(db_top)" = 4 ] && [ "$(bin_max)" = 4 ] || fail '21: 不该动'; nothing_done 21
+upgrade_to "$T/v2" PANDORA_MIGRATIONS_VERIFIED=4 || fail '21: 设对确认变量应放行'
+
+# 22. 手动回滚要退迁移：当前程序（别人换上的）的 5 与存档不同、或给不出清单，都拒绝，什么都不动
+reset
+make_tree "$T/v2" v2.0.0 5
+upgrade_to "$T/v2" || fail '22: 升级应成功'
+make_bin "$SB/opt/pandora/bin/pandora" 5 THEIRS=5
+: >"$T/order.log"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" rollback; then fail '22: 当前程序的 5 不同应拒绝回滚'; fi
+grep -q '5：当前程序 00005_their5.sql' "$T/out" && grep -q '存档清单 00005_m5.sql' "$T/out" || fail '22: 应列出 5'
+[ "$(db_top)" = 5 ] || fail '22: 不该退迁移'; nothing_done 22
+make_bin "$SB/opt/pandora/bin/pandora" 5 NOMANI
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" rollback; then fail '22b: 当前程序给不出清单应拒绝回滚'; fi
+grep -q '当前程序给不出迁移清单' "$T/out" || fail '22b: 应说明当前程序给不出清单'
+[ "$(db_top)" = 5 ] || fail '22b: 不该退迁移'; nothing_done 22b
+
+# 23. install 回到旧版要退迁移：当前程序的 5 不同拒绝；目标版本的 2 与库里不同也拒绝；都不备份、不退迁移
+reset
+make_tree "$T/v2" v2.0.0 5
+upgrade_to "$T/v2" || fail '23: 升级应成功'
+make_bin "$SB/opt/pandora/bin/pandora" 5 THEIRS=5
+: >"$T/order.log"
+if run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '23: 当前程序的 5 不同应拒绝'; fi
+grep -q '5：当前程序 00005_their5.sql' "$T/out" || fail '23: 应列出 5'
+[ "$(db_top)" = 5 ] || fail '23: 不该退迁移'; nothing_done 23
+make_bin "$SB/opt/pandora/bin/pandora" 5
+make_tree "$T/v1x" v1.0.1 3 THEIRS=2
+if run PANDORA_UPGRADE_TREE="$T/v1x" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '23b: 目标版本的 2 不同应拒绝'; fi
+grep -q '2：这一版 00002_their2.sql' "$T/out" && grep -q '存档清单 00002_m2.sql' "$T/out" || fail '23b: 应列出 2'
+[ "$(db_top)" = 5 ] || fail '23b: 不该退迁移'; nothing_done 23b
+run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '23c: 清单一致的 install 回 v1 应成功'
+[ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail '23c: 没回到 v1'
 
 printf 'upgrade mock: PASS\n'

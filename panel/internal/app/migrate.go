@@ -20,7 +20,32 @@ func newMigrateCmd(configPath *string) *cobra.Command {
 	cmd.AddCommand(newMigrateUpCmd(configPath))
 	cmd.AddCommand(newMigrateDownCmd(configPath))
 	cmd.AddCommand(newMigrateStatusCmd(configPath))
+	cmd.AddCommand(newMigrateManifestCmd())
 	return cmd
+}
+
+// migrate manifest 打印内嵌迁移的清单，每行「版本 文件名 sha256」、按版本升序。只读：不读配置、不连库。
+// install.sh 与 upgrade.sh 迁移前拿它与面板机上存档的清单逐条比（见 RUNBOOK 第 23 章）；
+// 行格式是脚本的契约，改了要同步 install-lib.sh 与 upgrade.sh 里的解析。
+func newMigrateManifestCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "manifest",
+		Short: "打印内嵌迁移的清单（版本 文件名 sha256），不连库",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			entries, err := migrations.Manifest()
+			if err != nil {
+				return fmt.Errorf("读迁移清单: %w", err)
+			}
+			w := cmd.OutOrStdout()
+			for _, e := range entries {
+				if _, err := fmt.Fprintf(w, "%d %s %s\n", e.Version, e.File, e.SHA256); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
 }
 
 func newMigrateUpCmd(configPath *string) *cobra.Command {

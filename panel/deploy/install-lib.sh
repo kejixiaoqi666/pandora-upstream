@@ -33,6 +33,11 @@ HOST_SCRIPTS=(admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verif
   healthcheck.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh)
 HOST_DATA=(configure-app-role.sql nginx-pandora.conf backup-webdav.example.json RUNBOOK.md)
 DROPIN=pandora.conf
+# 迁移清单存档：每次 migrate up 之前写进这一版程序的 pandora migrate manifest 与水位（root 0700 目录、0600 文件、
+# 原子替换），下一次迁移前拿它核对库里已执行的迁移是不是同一批（第 11 节、RUNBOOK 第 23 章）。upgrade.sh 读写同一组文件
+MIGRATE_RECORD_DIR="$INSTALL_DIR/migrate-record"
+MIGRATE_RECORD="$MIGRATE_RECORD_DIR/manifest"
+MIGRATE_MARK="$MIGRATE_RECORD_DIR/goose-mark"
 
 say() { printf '\033[1;32m%s\033[0m\n' "$*"; }
 die() { printf '\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
@@ -1057,4 +1062,136 @@ pandora_forget_install() {
   tmp="$(mktemp "$INSTALL_DIR/install.sha256.XXXXXX")" || die "写不了安装记录（$INSTALL_DIR）"
   { printf 'incomplete\n' >"$tmp" && chmod 0644 "$tmp" && mv -f -- "$tmp" "$INSTALL_DIR/install.sha256"; } \
     || { rm -f -- "$tmp"; die "作废不了旧的安装记录 $INSTALL_DIR/install.sha256"; }
+}
+
+#---- 11. 迁移清单核对（goose 只记版本号、不记内容：同一个号在库里可能是别人的另一份迁移；RUNBOOK 第 23 章）
+# 清单是 pandora migrate manifest 的输出：每行「版本 文件名 sha256」，按版本升序（契约见 internal/app/migrate.go）。
+# 存档 = 清单 + 水位（存档时 goose_db_version 的最大 id）。goose 退迁移删行、执行迁移加新行，id 只增不减：
+# 存档只证明「号不大于它的最高号、且水位之后没再被执行过」的那些迁移。upgrade.sh 里有同口径的一份（它不 source
+# 本文件），改了两边一起改。
+
+# 合规：非空；每行三段；版本等于文件名的数字前缀、严格递增。不认识 manifest 子命令的旧程序会打印 migrate 的帮助、
+# 退出码 0，只能靠格式认出来
+pandora_manifest_ok() {
+  awk '
+    !/^[1-9][0-9]* [0-9]+_[A-Za-z0-9_.-]+\.sql [0-9a-f]{64}$/ { bad = 1; exit }
+    { p = $2; sub(/_.*/, "", p); if (p + 0 != $1 + 0 || $1 + 0 <= last) { bad = 1; exit } last = $1 + 0 }
+    END { exit (bad || NR == 0) }' "$1"
+}
+pandora_manifest_max() { awk 'END { print $1 + 0 }' "$1"; }
+# 两份清单在 (lo, hi] 里不一致的版本（内容不同或只有一边有），每行「版本<TAB>第一份<TAB>第二份」，摘要截到 12 位
+pandora_manifest_diff() {
+  awk -v lo="$3" -v hi="$4" '
+    function short(s) { return s == "" ? "（没有这个版本）" : substr(s, 1, length(s) - 52) }
+    { v = $1 + 0 } v <= lo || v > hi { next }
+    FILENAME == ARGV[1] { a[v] = $2 " sha256:" $3; next }
+    { b[v] = $2 " sha256:" $3 }
+    END {
+      for (v in a) if (!(v in b) || a[v] != b[v]) d[v] = 1
+      for (v in b) if (!(v in a)) d[v] = 1
+      for (v in d) printf "%d\t%s\t%s\n", v, short(a[v]), short(b[v])
+    }' "$1" "$2" | sort -n
+}
+
+# 对 goose_db_version 查一个整数；还没有库或还没有迁移表时是 0。查不出来返回非零（不能当 0，否则核对被跳过）
+pandora_goose_value() {
+  local port="$1" sql="$2" out
+  out="$(pandora_pg_peer -p "$port" -d postgres -Atc "SELECT 1 FROM pg_catalog.pg_database WHERE datname = '$DB_NAME'")" || return 1
+  [ "$out" = 1 ] || { printf '0\n'; return 0; }
+  out="$(pandora_pg_peer -p "$port" -d "$DB_NAME" -Atc "SELECT 1 WHERE to_regclass('public.goose_db_version') IS NOT NULL")" || return 1
+  [ "$out" = 1 ] || { printf '0\n'; return 0; }
+  out="$(pandora_pg_peer -p "$port" -d "$DB_NAME" -Atc "$sql")" || return 1
+  [[ "$out" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$out"
+}
+
+# 迁移前核对（停服之前调用）：库里已执行到 V，这一版程序的清单里号不大于 V 的每一条都要有凭据且相同。凭据依次是：
+# 存档（只到 min(它的最高号, 水位之后第一个被改过的号 - 1)）→ 正在跑的程序自己的 migrate manifest（以 pandora 用户跑：
+# 它可能是别人换上去的程序）→ 都覆盖不到 V 时，运维按 RUNBOOK 第 23 章只读核对后设 PANDORA_MIGRATIONS_VERIFIED=<V>。
+# 凭据与新清单在同一个号上不同就拒绝，确认变量也放不过。通过后新清单留在 PANDORA_NEW_MANIFEST，迁移前写成存档
+pandora_check_migrate_line() {
+  local root="$1" port="$2" w db top cover=0 hi mark changed diff rc=0
+  w="$(mktemp -d)"
+  # 新程序是这次要装的、已按 SHA256SUMS 核过的发布包里的，与包里的 install.sh 同样可信；发布目录只要求 root 独占
+  # （可能在 pandora 用户进不去的 /root 下），所以以 root 跑，只清空环境
+  (cd / && env -i PATH="$PATH" HOME=/nonexistent LANG=C.UTF-8 "$root/bin/pandora" migrate manifest) >"$w/new" 2>/dev/null || rc=$?
+  if [ "$rc" != 0 ] || ! pandora_manifest_ok "$w/new"; then
+    rm -rf -- "$w"; printf '%s\n' "这一版程序给不出迁移清单（pandora migrate manifest），发布包不对" >&2; return 1
+  fi
+  if ! cmp -s "$w/new" "$root/deploy/MIGRATE-MANIFEST"; then
+    rm -rf -- "$w"; printf '%s\n' "发布包里的 deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单不一致，发布包不对" >&2; return 1
+  fi
+  PANDORA_NEW_MANIFEST="$(cat -- "$w/new")"
+  db="$(pandora_goose_value "$port" 'SELECT COALESCE(max(version_id), 0) FROM goose_db_version WHERE is_applied')" \
+    || { rm -rf -- "$w"; printf '%s\n' "读不出库里的迁移版本（goose_db_version）" >&2; return 1; }
+  top="$(pandora_manifest_max "$w/new")"
+  if (( db > top )); then
+    rm -rf -- "$w"
+    printf '%s\n' "库里的迁移已到 $db，这一版只到 $top：直接装旧版，旧程序会跑在新表结构上。回到旧版用 upgrade.sh install（RUNBOOK 第 21 章）" >&2
+    return 1
+  fi
+  if [ -f "$MIGRATE_RECORD" ]; then
+    pandora_manifest_ok "$MIGRATE_RECORD" \
+      || { rm -rf -- "$w"; printf '%s\n' "迁移清单存档 $MIGRATE_RECORD 格式不对，没法核对（RUNBOOK 第 23 章）" >&2; return 1; }
+    mark="$(cat -- "$MIGRATE_MARK" 2>/dev/null || true)"
+    [[ "$mark" =~ ^[0-9]+$ ]] || mark=0
+    changed="$(pandora_goose_value "$port" "SELECT COALESCE(min(version_id), 0) FROM goose_db_version WHERE id > $mark AND version_id > 0")" \
+      || { rm -rf -- "$w"; printf '%s\n' "读不出库里的迁移记录（goose_db_version）" >&2; return 1; }
+    hi="$(pandora_manifest_max "$MIGRATE_RECORD")"
+    (( hi < db )) || hi="$db"
+    (( changed == 0 || changed > hi )) || hi=$((changed - 1))
+    diff="$(pandora_manifest_diff "$w/new" "$MIGRATE_RECORD" 0 "$hi")"
+    if [ -n "$diff" ]; then rm -rf -- "$w"; pandora_migrate_line_refuse 存档清单 "$diff"; return 1; fi
+    cover="$hi"
+  fi
+  if (( cover < db )) && [ -f "$INSTALL_DIR/bin/pandora" ]; then
+    rc=0
+    (cd / && env -i PATH="$PATH" HOME=/nonexistent LANG=C.UTF-8 runuser -u "$PANDORA_USER" -- "$INSTALL_DIR/bin/pandora" migrate manifest) \
+      >"$w/cur" 2>/dev/null || rc=$?
+    if [ "$rc" = 0 ] && pandora_manifest_ok "$w/cur"; then
+      hi="$(pandora_manifest_max "$w/cur")"
+      (( hi < db )) || hi="$db"
+      if (( hi > cover )); then
+        diff="$(pandora_manifest_diff "$w/new" "$w/cur" "$cover" "$hi")"
+        if [ -n "$diff" ]; then rm -rf -- "$w"; pandora_migrate_line_refuse 正在跑的程序 "$diff"; return 1; fi
+        cover="$hi"
+      fi
+    fi
+  fi
+  rm -rf -- "$w"
+  (( cover < db )) || return 0
+  if [ "${PANDORA_MIGRATIONS_VERIFIED:-}" = "$db" ]; then
+    say "  ! 迁移 $((cover + 1))–$db 没有清单凭据，按 PANDORA_MIGRATIONS_VERIFIED=$db 放行（运维已按 RUNBOOK 第 23 章核对）"
+    return 0
+  fi
+  printf '%s\n' "库里已执行到迁移 $db，其中 $((cover + 1))–$db 没有清单凭据（面板机上的存档只证明到 $cover；正在跑的程序给不出清单：P4b 之前的版本或别人构建的程序）。goose 只看版本号：这些号若是另一份迁移，会被当成已执行跳过。先按 RUNBOOK 第 23 章只读核对，确认是同一批后设 PANDORA_MIGRATIONS_VERIFIED=$db 重跑${PANDORA_MIGRATIONS_VERIFIED:+（现在设的是 $PANDORA_MIGRATIONS_VERIFIED，不等于库里的 $db）}" >&2
+  return 1
+}
+
+pandora_migrate_line_refuse() {
+  printf '%s\n' "库里已执行的迁移与这一版不是同一批：下面这些版本号，这一版的迁移与$1对不上（goose 只看号，会把库里的那一份当成这一版的跳过）：" >&2
+  printf '%s\n' "$2" | awk -F '\t' -v k="$1" '{ printf "    %s：这一版 %s；%s %s\n", $1, $2, k, $3 }' >&2
+  printf '%s\n' "  先查 goose_db_version 与对方的迁移原文，由维护者决定顺延还是收编；不要手工改 goose_db_version（RUNBOOK 第 23 章）。确认变量放不过这种情况" >&2
+}
+
+# 核对通过之后、migrate up 之前把这一版的清单原子地写成存档，水位记成现在的最大 id（核对刚证明了它之前的都对）。
+# 不放在迁移成功之后：中途失败时库里已有这一版的一部分，存档要能证明它们
+pandora_record_migrate_manifest() {
+  local port="$1" tmp
+  { install -d -m 0700 "$MIGRATE_RECORD_DIR" && chmod 0700 "$MIGRATE_RECORD_DIR"; } || die "建不了 $MIGRATE_RECORD_DIR"
+  pandora_own root:root "$MIGRATE_RECORD_DIR"
+  tmp="$(mktemp "$MIGRATE_RECORD_DIR/manifest.XXXXXX")" || die "写不了迁移清单存档（$MIGRATE_RECORD_DIR）"
+  { printf '%s\n' "$PANDORA_NEW_MANIFEST" >"$tmp" && chmod 0600 "$tmp" && mv -f -- "$tmp" "$MIGRATE_RECORD"; } \
+    || { rm -f -- "$tmp"; die "写不了迁移清单存档 $MIGRATE_RECORD"; }
+  pandora_own root:root "$MIGRATE_RECORD"
+  pandora_mark_migrate_record "$port" || die "读不出 goose_db_version 的最大 id，没法记迁移清单存档的水位"
+}
+
+# 本机程序跑完 migrate（成功或失败）后把水位推到现在的最大 id：这之间新加的行都是存档里这份清单执行的
+pandora_mark_migrate_record() {
+  local port="$1" id tmp
+  id="$(pandora_goose_value "$port" 'SELECT COALESCE(max(id), 0) FROM goose_db_version')" || return 1
+  tmp="$(mktemp "$MIGRATE_RECORD_DIR/goose-mark.XXXXXX")" || return 1
+  { printf '%s\n' "$id" >"$tmp" && chmod 0600 "$tmp" && mv -f -- "$tmp" "$MIGRATE_MARK"; } || { rm -f -- "$tmp"; return 1; }
+  pandora_own root:root "$MIGRATE_MARK"
 }

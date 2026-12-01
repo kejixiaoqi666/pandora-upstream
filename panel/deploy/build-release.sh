@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 发布包构建：产出 dist/pandora-panel_<版本>_linux_{amd64,arm64}/
-#   bin/pandora、pdnd-dist 下两架构节点端、geoip/ip2region_v4.xdb 与 ip2region_v6.xdb、deploy/ 与 SHA256SUMS，
+#   bin/pandora、pdnd-dist 下两架构节点端、geoip/ip2region_v4.xdb 与 ip2region_v6.xdb、deploy/（含迁移清单
+#   MIGRATE-MANIFEST）与 SHA256SUMS，
 #   再打成 .tar.gz 并写 .sha256 / .manifest.sha256 旁路校验文件。
 #
 # Go 工具链：panel 与 pdnd 各读自己 go.mod 的 go 指令（须为完整 x.y.z），
@@ -282,6 +283,17 @@ for app in admin customer; do
   fi
 done
 
+# 迁移清单：用本机工具链跑一次 pandora migrate manifest（与二进制里内嵌的 SQL 同源、同一段代码，两架构相同），
+# 随包放成 deploy/MIGRATE-MANIFEST。install.sh 核对它与 bin/pandora 的输出一致，再拿来核库里已执行的迁移（RUNBOOK 第 23 章）
+echo "generating deploy/MIGRATE-MANIFEST"
+MIGRATE_MANIFEST="$(cd "$ROOT" && GOTOOLCHAIN="$PANEL_TOOLCHAIN" GOFLAGS='' CGO_ENABLED=0 \
+  go run -buildvcs=false -trimpath ./cmd/pandora migrate manifest)"
+if [ -z "$MIGRATE_MANIFEST" ] \
+  || grep -Evq '^[1-9][0-9]* [0-9]+_[A-Za-z0-9_.-]+\.sql [0-9a-f]{64}$' <<<"$MIGRATE_MANIFEST"; then
+  echo "pandora migrate manifest printed no manifest or a malformed one" >&2
+  exit 1
+fi
+
 for arch in amd64 arm64; do
   target="$OUT/pandora-panel_${VERSION}_linux_${arch}"
   rm -rf "$target"
@@ -336,6 +348,8 @@ for arch in amd64 arm64; do
     printf 'GEOIP_V6_URL=%s\n' "$GEOIP_V6_URL"
   } > "$target/deploy/BUILD-INFO"
   chmod 0644 "$target/deploy/BUILD-INFO"
+  printf '%s\n' "$MIGRATE_MANIFEST" > "$target/deploy/MIGRATE-MANIFEST"
+  chmod 0644 "$target/deploy/MIGRATE-MANIFEST"
 
   chmod 0755 "$target/bin/pandora" "$target/pdnd-dist/pandora-native-linux-amd64" "$target/pdnd-dist/pandora-native-linux-arm64"
   chmod 0644 "$target/pdnd-dist/pdnd-manifest.json"
@@ -384,6 +398,7 @@ for arch in amd64 arm64; do
   tar_release_data+=(
     "$target_base/deploy/release-artifact.env"
     "$target_base/deploy/BUILD-INFO"
+    "$target_base/deploy/MIGRATE-MANIFEST"
   )
   tar_release_units=()
   for unit in "${release_units[@]}"; do

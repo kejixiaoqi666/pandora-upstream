@@ -6,7 +6,8 @@
 #   3. curl 每个库只调一次，缓存命中后不再下载；
 #   4–6. 摘要/只给 URL/工具链三种失败；
 #   7. 脚本静态禁词；
-#   8. pdnd 发布清单（摘要与二进制一致、serial 编进 pdnd）、只构建节点端、带外签名的复现核对。
+#   8. pdnd 发布清单（摘要与二进制一致、serial 编进 pdnd）、只构建节点端、带外签名的复现核对；
+#   1、2a 迁移清单 deploy/MIGRATE-MANIFEST（go run 生成、进 SHA256SUMS，格式不对拒绝出包）。
 set -euo pipefail
 
 DEPLOY="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -69,6 +70,10 @@ case "$1" in
     out=""; prev=""
     for a in "$@"; do [ "$prev" = -o ] && out="$a"; prev="$a"; done
     printf 'gobuild:%s\n' "${FAKE_GO_BUILD_TC:-$(effective)}" >"$out" ;;
+  run)
+    # 只有 go run ./cmd/pandora migrate manifest：FAKE_GO_RUN_HELP=1 时像不认识子命令的程序那样打印帮助、退 0
+    if [ "${FAKE_GO_RUN_HELP:-}" = 1 ]; then printf 'Usage:\n  pandora migrate [command]\n'
+    else printf '1 00001_base.sql %064d\n2 00002_next.sql %s\n' 0 "$(printf '%064d' 2 | tr 0 a)"; fi ;;
 esac
 exit 0
 GO
@@ -160,6 +165,10 @@ assert_release_tree() {
   grep -Fq '"version": "toolchain-test",' "$root/pdnd-dist/pdnd-manifest.json" || fail "manifest version ($arch)"
   grep -Fq '"schema": 1,' "$root/pdnd-dist/pdnd-manifest.json" || fail "manifest schema ($arch)"
   grep -q 'pdnd-dist/pdnd-manifest.json' "$root/SHA256SUMS" || fail "SHA256SUMS missing manifest ($arch)"
+  # 迁移清单：go run 出来的原样进包、进 SHA256SUMS
+  [ "$(cat "$root/deploy/MIGRATE-MANIFEST")" = "$(printf '1 00001_base.sql %064d\n2 00002_next.sql %s' 0 "$(printf '%064d' 2 | tr 0 a)")" ] \
+    || fail "deploy/MIGRATE-MANIFEST content ($arch): $(cat "$root/deploy/MIGRATE-MANIFEST")"
+  grep -q ' deploy/MIGRATE-MANIFEST$' "$root/SHA256SUMS" || fail "SHA256SUMS missing MIGRATE-MANIFEST ($arch)"
 }
 
 # --- 1. 正常构建 ---
@@ -169,7 +178,7 @@ assert_release_tree arm64
 
 panel_tc="go$PANEL_TC_VERSION"
 pdnd_tc="go$PDND_TC_VERSION"
-mutating="$(grep -E '^build\|' "$T/go.log")"
+mutating="$(grep -E '^(build|run)\|' "$T/go.log")"
 [ -n "$mutating" ] || fail 'the stub go was never asked to build'
 bad="$(grep -Ev "GOTOOLCHAIN=(${panel_tc}|${pdnd_tc})\$" <<<"$mutating" || true)"
 [ -z "$bad" ] || fail "go invoked without a pinned toolchain:\n$bad"
@@ -177,6 +186,8 @@ grep -E '^build\|.*/tree/pdnd\|' "$T/go.log" | grep -vq "GOTOOLCHAIN=${pdnd_tc}\
 grep -qE '^build\|.*/tree/pdnd\|' "$T/go.log" || fail 'pdnd was never built'
 grep -E '^build\|' "$T/go.log" | grep -v '/tree/pdnd|' | grep -vq "GOTOOLCHAIN=${panel_tc}\$" && fail 'a panel build did not use the panel go.mod toolchain'
 [ "$(grep -c '^build|.*/tree/panel|' "$T/go.log")" -eq 2 ] || fail 'expected two panel pandora builds (amd64+arm64)'
+[ "$(grep -c '^run|.*/tree/panel|' "$T/go.log")" -eq 1 ] || fail 'expected one go run for the migrate manifest'
+grep -q '/tree/panel|run -buildvcs=false -trimpath ./cmd/pandora migrate manifest$' "$T/goargs.log" || fail 'migrate manifest not generated from ./cmd/pandora'
 info="$T/out/pandora-panel_toolchain-test_linux_amd64/deploy/BUILD-INFO"
 grep -qx "PANEL_GO_TOOLCHAIN=$panel_tc" "$info" && grep -qx "PDND_GO_TOOLCHAIN=$pdnd_tc" "$info" || fail "BUILD-INFO content: $(cat "$info")"
 
@@ -195,6 +206,11 @@ panel_builds="$(grep -E '/tree/panel\|build .*cmd/pandora' "$T/goargs.log" || tr
 [ "$(grep -c . <<<"$panel_builds")" = 2 ] || fail "expected two panel builds in goargs.log, got: $panel_builds"
 grep -vq -- '-X example.test/panel/internal/app.buildVersion=toolchain-test' <<<"$panel_builds" && fail 'panel build missing buildVersion ldflag'
 grep -vq -- '-X example.test/panel/internal/app.buildCommit=0123456789abcdef0123456789abcdef01234567' <<<"$panel_builds" && fail 'panel build missing buildCommit ldflag'
+
+# --- 2a. 迁移清单生成不出来（程序不认识 manifest 子命令、打印帮助退 0）：拒绝出包 ---
+if run_build FAKE_GO_RUN_HELP=1 "${GEOIP_ENV[@]}"; then fail 'a malformed migrate manifest was accepted'; fi
+grep -q 'malformed' "$T/stderr" || fail "manifest message missing: $(cat "$T/stderr")"
+run_build "${GEOIP_ENV[@]}" || { cat "$T/stderr" >&2; fail 'rebuild after 2a failed'; }
 
 # --- 3. curl 每个库一次（v4、v6 共两次）；再构建命中缓存 ---
 curl_calls="$(wc -l <"$T/curl.log" | tr -d ' ')"

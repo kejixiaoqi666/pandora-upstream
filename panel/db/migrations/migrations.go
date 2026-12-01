@@ -5,9 +5,14 @@ package migrations
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -66,6 +71,37 @@ func Status(ctx context.Context, db *sql.DB) ([]Version, error) {
 			Applied: s.State == goose.StateApplied,
 		})
 	}
+	return out, nil
+}
+
+// ManifestEntry 是迁移清单的一行：版本号、文件名与文件内容的 SHA-256（小写十六进制）。
+type ManifestEntry struct {
+	Version int64
+	File    string
+	SHA256  string
+}
+
+// Manifest 返回本二进制内嵌的全部迁移，按版本号升序。部署脚本拿它与面板机上存档的清单逐条比，
+// 防止同一个版本号在库里其实是另一份迁移（goose 只记版本号，不记内容）。
+func Manifest() ([]ManifestEntry, error) {
+	names, err := fs.Glob(files, "*.sql")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ManifestEntry, 0, len(names))
+	for _, name := range names {
+		v, err := strconv.ParseInt(strings.SplitN(name, "_", 2)[0], 10, 64)
+		if err != nil || v <= 0 {
+			return nil, fmt.Errorf("迁移文件名没有版本号：%s", name)
+		}
+		b, err := files.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(b)
+		out = append(out, ManifestEntry{Version: v, File: name, SHA256: hex.EncodeToString(sum[:])})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })
 	return out, nil
 }
 

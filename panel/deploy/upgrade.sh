@@ -24,6 +24,9 @@
 # 为什么 install 要先退迁移：旧版程序遇到库里有它不认识的更高号迁移时，goose 的 up 什么也不做、不报错（只核对低于库里
 # 最高号却没执行的），旧程序就会跑在新表结构上；它的 down 又找不到库里最高的那个迁移（version not found）。所以只能在
 # 换程序之前，用认识这些迁移的当前程序退。
+# 迁移清单：goose 只记号不记内容，别人的程序在库里跑过同号不同内容的迁移时，号对得上也不是同一批。upgrade、要退迁移的
+# rollback 与 install 在改任何东西之前，拿要跑迁移的程序的 migrate manifest 与凭据（存档、正在跑的程序、确认变量）逐条核
+# （check_line，RUNBOOK 第 23 章）；upgrade 核过后把新清单存档，迁移跑完推水位。
 #
 # 环境变量：
 #   PANDORA_UPGRADE_TREE=<目录>      不下载，用这个已解好的发布目录（root 独占、带 SHA256SUMS）；这时版本参数可省
@@ -31,6 +34,8 @@
 #   PANDORA_UPGRADE_FORCE=1          升级前就不健康也照样升级（缺省拒绝：本来就坏着，观察窗口判断不了新版好坏）
 #   PANDORA_UPGRADE_CONFIRM_DOWN=1   手动回滚需要退迁移时的确认（退迁移会丢掉新列、新表里的数据）；
 #                                    升级失败时的自动回滚不需要（新版刚上线几分钟，且升级前刚做过备份）
+#   PANDORA_MIGRATIONS_VERIFIED=V    库里已执行的迁移没有清单凭据时（没有存档、正在跑的程序给不出清单），运维按 RUNBOOK
+#                                    第 23 章只读核对后确认；V 必须等于库里已执行的最高版本。也原样交给 install.sh
 #   PANDORA_UPGRADE_SANDBOX          只给桩测试：所有路径加这个前缀、不要求 root
 #
 # 记录：/var/lib/pandora-upgrade/history（每次升级、回滚一行），快照 /var/lib/pandora-upgrade/snapshots/<时间>/，留最近 3 个。
@@ -52,6 +57,11 @@ REQUIRED_DEPLOY_FILES=(bootstrap.sh configure-app-role.sql psql.sh)
 # install.sh 的安装记录，与只有 install.sh 才装的发布包文件（SHA256SUMS 里的相对路径）
 INSTALL_RECORD="$INSTALL_DIR/install.sha256"
 INSTALL_OWNED_RE='^(deploy/systemd/[^/]+|geoip/[^/]+|deploy/(install\.sh|install-lib\.sh|platform\.sh|public-base-url\.sh|nginx-pandora\.conf|render-nginx\.sh|postgresql-pandora\.conf|logrotate-pandora))$'
+# 迁移清单存档（install.sh 与本脚本共用，见 install-lib.sh 第 11 节）：最后一次由本机工具迁移的那一版的
+# pandora migrate manifest，与水位（那时 goose_db_version 的最大 id）
+MIGRATE_RECORD_DIR="$INSTALL_DIR/migrate-record"
+MIGRATE_RECORD="$MIGRATE_RECORD_DIR/manifest"
+MIGRATE_MARK="$MIGRATE_RECORD_DIR/goose-mark"
 KEEP_SNAPSHOTS=3
 WATCH_SECONDS="${PANDORA_UPGRADE_WATCH_SECONDS:-180}"
 WATCH_INTERVAL="${PANDORA_UPGRADE_WATCH_INTERVAL:-10}"
@@ -125,6 +135,95 @@ binary_migrations() {
   out="$(pandora_run "$1" migrate status)" || return 1
   awk 'NR > 1 && $1 ~ /^[0-9]+$/ { max = $1; if ($3 == "是") n++ } END { if (max == "") exit 1; print max, n + 0 }' <<<"$out"
 }
+
+# ---- 迁移清单核对：goose 只记版本号、不记内容，同一个号在库里可能是别人的另一份迁移（RUNBOOK 第 23 章）。
+# 与 install-lib.sh 第 11 节同口径（本脚本不 source 它），改了两边一起改。
+# 清单合规：非空、每行「版本 文件名 sha256」、版本等于文件名前缀且严格递增。不认识 manifest 子命令的旧程序打印帮助、退 0
+manifest_ok() {
+  awk '
+    !/^[1-9][0-9]* [0-9]+_[A-Za-z0-9_.-]+\.sql [0-9a-f]{64}$/ { bad = 1; exit }
+    { p = $2; sub(/_.*/, "", p); if (p + 0 != $1 + 0 || $1 + 0 <= last) { bad = 1; exit } last = $1 + 0 }
+    END { exit (bad || NR == 0) }' "$1"
+}
+manifest_max() { awk 'END { print $1 + 0 }' "$1"; }
+# 两份清单在 (lo, hi] 里不一致的版本，每行「版本<TAB>第一份<TAB>第二份」，摘要截到 12 位
+manifest_diff() {
+  awk -v lo="$3" -v hi="$4" '
+    function short(s) { return s == "" ? "（没有这个版本）" : substr(s, 1, length(s) - 52) }
+    { v = $1 + 0 } v <= lo || v > hi { next }
+    FILENAME == ARGV[1] { a[v] = $2 " sha256:" $3; next }
+    { b[v] = $2 " sha256:" $3 }
+    END {
+      for (v in a) if (!(v in b) || a[v] != b[v]) d[v] = 1
+      for (v in b) if (!(v in a)) d[v] = 1
+      for (v in d) printf "%d\t%s\t%s\n", v, short(a[v]), short(b[v])
+    }' "$1" "$2" | sort -n
+}
+# 某个程序的迁移清单写进 $2（以 pandora 用户跑，它可能是别人换上去的程序）；给不出合规清单返回非零
+binary_manifest() { pandora_run "$1" migrate manifest >"$2" 2>/dev/null && manifest_ok "$2"; }
+goose_int() {
+  local v
+  v="$(db_query "$1")" || return 1
+  [[ "$v" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$v"
+}
+
+# check_line <清单> <核到的号 L> <库里的版本 V> <谁的清单> <yes|no：拿正在跑的程序作凭据>
+# 清单里号不大于 L 的每一条都要有凭据且相同。凭据依次是：存档（只到 min(它的最高号, 水位之后第一个被改过的号 - 1)）
+# → 正在跑的程序的 migrate manifest（被核的就是正在跑的程序时不算，自己证明不了自己）→ 运维按 RUNBOOK 第 23 章
+# 只读核对后设的 PANDORA_MIGRATIONS_VERIFIED=<V>。凭据在某个号上对不上就拒绝，确认变量放不过。拒绝时什么都没改
+check_line() {
+  local new="$1" lim="$2" db="$3" who="$4" use_cur="$5" cover=0 hi mark changed diff cur="$STATE_DIR/manifest.cur"
+  if [ -f "$MIGRATE_RECORD" ]; then
+    manifest_ok "$MIGRATE_RECORD" || die "迁移清单存档 $MIGRATE_RECORD 格式不对，没法核对（RUNBOOK 第 23 章）；没有改任何东西"
+    mark="$(cat -- "$MIGRATE_MARK" 2>/dev/null || true)"
+    [[ "$mark" =~ ^[0-9]+$ ]] || mark=0
+    changed="$(goose_int "SELECT COALESCE(min(version_id), 0) FROM goose_db_version WHERE id > $mark AND version_id > 0")" \
+      || die "读不出库里的迁移记录（goose_db_version）；没有改任何东西"
+    hi="$(manifest_max "$MIGRATE_RECORD")"
+    (( hi < lim )) || hi="$lim"
+    (( changed == 0 || changed > hi )) || hi=$((changed - 1))
+    diff="$(manifest_diff "$new" "$MIGRATE_RECORD" 0 "$hi")"
+    [ -z "$diff" ] || refuse_line "$who" 存档清单 "$diff"
+    cover="$hi"
+  fi
+  if (( cover < lim )) && [ "$use_cur" = yes ] && binary_manifest "$INSTALL_DIR/bin/pandora" "$cur"; then
+    hi="$(manifest_max "$cur")"
+    (( hi < lim )) || hi="$lim"
+    if (( hi > cover )); then
+      diff="$(manifest_diff "$new" "$cur" "$cover" "$hi")"
+      [ -z "$diff" ] || refuse_line "$who" 正在跑的程序 "$diff"
+      cover="$hi"
+    fi
+  fi
+  (( cover < lim )) || return 0
+  if [ "${PANDORA_MIGRATIONS_VERIFIED:-}" = "$db" ]; then
+    log "注意：迁移 $((cover + 1))–$lim 没有清单凭据，按 PANDORA_MIGRATIONS_VERIFIED=$db 放行（运维已按 RUNBOOK 第 23 章核对）"
+    return 0
+  fi
+  die "库里已执行到迁移 $db，$who的迁移里 $((cover + 1))–$lim 没有清单凭据（存档只证明到 $cover；正在跑的程序给不出清单，或被核的就是它自己）。goose 只看版本号：这些号若是另一份迁移，会被跳过或退错。先按 RUNBOOK 第 23 章只读核对，确认是同一批后设 PANDORA_MIGRATIONS_VERIFIED=$db 重跑${PANDORA_MIGRATIONS_VERIFIED:+（现在设的是 $PANDORA_MIGRATIONS_VERIFIED，不等于库里的 $db）}；没有改任何东西"
+}
+refuse_line() {
+  log "库里已执行的迁移与$1不是同一批：下面这些版本号，$1的迁移与$2对不上（goose 只看号，会把库里的那一份当成$1的跳过或退掉）："
+  printf '%s\n' "$3" | awk -F '\t' -v a="$1" -v k="$2" '{ printf "    %s：%s %s；%s %s\n", $1, a, $2, k, $3 }' >&2
+  die "迁移清单对不上（版本 $(printf '%s\n' "$3" | cut -f1 | paste -sd ' ' -)）：先查 goose_db_version 与对方的迁移原文，由维护者决定顺延还是收编；不要手工改 goose_db_version（RUNBOOK 第 23 章）。确认变量放不过这种情况；没有改任何东西"
+}
+# 核对通过后把要跑迁移的那一版清单原子地存成存档并记水位；迁移（up 或 down）跑完后再推水位
+save_manifest() {
+  local tmp
+  { install -d -m 0700 "$MIGRATE_RECORD_DIR" && chmod 0700 "$MIGRATE_RECORD_DIR"; } || return 1
+  tmp="$(mktemp "$MIGRATE_RECORD_DIR/manifest.XXXXXX")" || return 1
+  { cp -- "$1" "$tmp" && chmod 0600 "$tmp" && mv -f -- "$tmp" "$MIGRATE_RECORD"; } || { rm -f -- "$tmp"; return 1; }
+  save_mark
+}
+save_mark() {
+  local id tmp
+  [ -f "$MIGRATE_RECORD" ] || return 0
+  id="$(goose_int 'SELECT COALESCE(max(id), 0) FROM goose_db_version')" || return 1
+  tmp="$(mktemp "$MIGRATE_RECORD_DIR/goose-mark.XXXXXX")" || return 1
+  { printf '%s\n' "$id" >"$tmp" && chmod 0600 "$tmp" && mv -f -- "$tmp" "$MIGRATE_MARK"; } || { rm -f -- "$tmp"; return 1; }
+}
+MARK_WARN='注意：没记上迁移清单存档的水位（读不出 goose_db_version）；下一次升级会要求按 RUNBOOK 第 23 章核对'
 
 readyz_code() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$1" 2>/dev/null || true; }
 healthy_now() {
@@ -361,6 +460,12 @@ rollback_to() {
   if (( db > target )) && [ "$mode" != auto ] && [ "${PANDORA_UPGRADE_CONFIRM_DOWN:-}" != 1 ]; then
     die "回到快照要把迁移从 $db 退到 $target，会丢掉这些迁移加的列和表里的数据。确认后加 PANDORA_UPGRADE_CONFIRM_DOWN=1 重跑；什么都没改"
   fi
+  if (( db > target )) && [ "$mode" != auto ]; then
+    # 退迁移跑的是当前程序的 Down：它的清单要与库里已执行的对上（自动回滚不再核：升级前刚核过、刚存的档）
+    binary_manifest "$INSTALL_DIR/bin/pandora" "$STATE_DIR/manifest.down" \
+      || die "当前程序给不出迁移清单（pandora migrate manifest），没法确认它要退的迁移与库里的是同一批（RUNBOOK 第 23 章）。什么都没改"
+    check_line "$STATE_DIR/manifest.down" "$db" "$db" 当前程序 no
+  fi
   log "回滚到快照 ${snap##*/}（$(env_value "$snap/snapshot.env" FROM)，迁移 $target）"
   stop_services || die "停服务失败"
   if (( db > target )); then
@@ -374,6 +479,7 @@ rollback_to() {
         || die "migrate down 在 $db 失败；服务已停。要用户决定：修好后重跑 rollback，或恢复升级前的备份（RUNBOOK 第 9 章）"
       db="$(db_version)" || die "读不出迁移版本；服务已停"
     done
+    save_mark || log "$MARK_WARN"
     (( db == target )) || die "迁移退到了 $db，没到 $target；服务已停"
   fi
   restore_snapshot "$snap" || die "换回快照里的文件失败；服务已停"
@@ -407,6 +513,11 @@ cmd_upgrade() {
   (( new_max >= db )) || die "新程序的迁移只到 $new_max，库里已是 $db：这是降级，或者不是同一条代码线。没有改任何东西"
   (( new_applied == applied )) \
     || die "库里执行过 $applied 个迁移，新程序只认识其中 $new_applied 个：库与这个版本不是同一条迁移线。没有改任何东西"
+  # 号对上了还要内容对上：库里已执行的每个号，新程序里都是同一份迁移
+  binary_manifest "$tree/bin/pandora" "$STATE_DIR/manifest.new" \
+    || die "这一版程序给不出迁移清单（pandora migrate manifest；P4b 之前的版本或不是本项目构建的），upgrade 不装它。没有改任何东西"
+  check_line "$STATE_DIR/manifest.new" "$db" "$db" 这一版 yes
+  save_manifest "$STATE_DIR/manifest.new" || die "写不了迁移清单存档 $MIGRATE_RECORD；没有改程序"
   log "升级 $FROM_LABEL → $TO_LABEL；迁移 $db → $new_max"
 
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -426,6 +537,7 @@ cmd_upgrade() {
   if [ "$rc" = 0 ]; then
     log "migrate up"
     pandora_run "$INSTALL_DIR/bin/pandora" migrate up || rc=3
+    save_mark || log "$MARK_WARN"
   fi
   if [ "$rc" = 0 ]; then grants || rc=4; fi
   if [ "$rc" = 0 ]; then start_services || rc=5; fi
@@ -486,6 +598,18 @@ cmd_install() {
     read -r cur_max _ < <(binary_migrations "$INSTALL_DIR/bin/pandora") || die "当前程序读不出迁移状态；没有改任何东西"
     cur_ver="$(env_value "$INSTALL_DIR/release.env" PANDORA_RELEASE_VERSION)"
     (( cur_max >= db )) || die "当前程序只认识到迁移 $cur_max，库里是 $db，没法退；没有改任何东西。要用户决定是否恢复备份"
+    # 退迁移跑的是当前程序的 Down：它的清单要与库里已执行的对上
+    binary_manifest "$INSTALL_DIR/bin/pandora" "$STATE_DIR/manifest.down" \
+      || die "当前程序给不出迁移清单（pandora migrate manifest），没法确认它要退的迁移与库里的是同一批（RUNBOOK 第 23 章）；没有改任何东西"
+    check_line "$STATE_DIR/manifest.down" "$db" "$db" 当前程序 no
+  fi
+  # 这一版的迁移里号不大于 min(库, 这一版最高号) 的，要与库里已执行的是同一批。P4b 之前的发布包给不出清单：要确认变量
+  if binary_manifest "$tree/bin/pandora" "$STATE_DIR/manifest.new"; then
+    check_line "$STATE_DIR/manifest.new" "$(( db < new_max ? db : new_max ))" "$db" 这一版 yes
+  elif [ "${PANDORA_MIGRATIONS_VERIFIED:-}" = "$db" ]; then
+    log "注意：这一版程序给不出迁移清单（P4b 之前的版本），按 PANDORA_MIGRATIONS_VERIFIED=$db 放行（运维已按 RUNBOOK 第 23 章核对）"
+  else
+    die "这一版程序给不出迁移清单（P4b 之前的版本或不是本项目构建的），没法核对它与库里已执行的迁移是同一批。按 RUNBOOK 第 23 章核对后设 PANDORA_MIGRATIONS_VERIFIED=$db 重跑${PANDORA_MIGRATIONS_VERIFIED:+（现在设的是 $PANDORA_MIGRATIONS_VERIFIED，不等于库里的 $db）}；没有改任何东西"
   fi
   log "走 install：$FROM_LABEL → $TO_LABEL；库里迁移 $db，这一版最高 $new_max"
 
@@ -503,6 +627,7 @@ cmd_install() {
         || die "migrate down 在 $db 失败；服务已停、程序没换。要用户决定：修好后重跑 install，或恢复刚做的备份（RUNBOOK 第 9 章）；想回到原来的版本，用 install 当前版本：$(install_hint "${cur_ver:-<当前版本>}")"
       db="$(db_version)" || die "读不出迁移版本；服务已停、程序没换"
     done
+    save_mark || log "$MARK_WARN"
     (( db <= new_max )) || die "迁移退到了 $db，没到 $new_max；服务已停、程序没换"
   fi
 
@@ -529,6 +654,11 @@ cmd_status() {
     printf '安装记录：有（sha256:%s）\n' "$(install_record_sum | cut -c1-12)"
   else
     printf '安装记录：没有（下一次升级要走 install）\n'
+  fi
+  if [ -f "$MIGRATE_RECORD" ]; then
+    printf '迁移清单存档：有（到迁移 %s，水位 id %s）\n' "$(manifest_max "$MIGRATE_RECORD")" "$(cat -- "$MIGRATE_MARK" 2>/dev/null || echo '?')"
+  else
+    printf '迁移清单存档：没有（下一次迁移前问正在跑的程序要清单，给不出就要按 RUNBOOK 第 23 章确认）\n'
   fi
   printf '快照：\n'
   if [ -d "$SNAP_ROOT" ]; then
