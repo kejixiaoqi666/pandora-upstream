@@ -346,3 +346,57 @@ func TestServerDeleteVsCreateNodeProductPG(t *testing.T) {
 		t.Fatalf("退役的节点上不该有在售商品，有 %d 个", n)
 	}
 }
+
+// 删服务器与心跳交错（C2f 第二轮审查应改 4）：心跳一条语句先改 servers 再改 nodes，删服务器要与它同序，先锁服务器、再按 id 锁名下节点。
+// 强制交错：另一个事务占着 id 较大的节点 → 删服务器开始，卡在它上面 → 心跳进来、卡在删服务器手里的节点上 → 放开。
+// 修之前删服务器先锁节点：手里有 id 较小的节点时心跳已改了 servers，放开后删服务器去锁服务器、心跳等节点，40P01。
+func TestServerDeleteVsHeartbeatNoDeadlockPG(t *testing.T) {
+	e, ctx, ns, f := raceEnv(t)
+	if _, err := e.svc.catalog.(*catalogsvc.Service).ArchiveNodeProduct(ctx, f.product, 1); err != nil {
+		t.Fatal(err)
+	}
+	var server uuid.UUID
+	var rv int64
+	if err := e.row(ctx, `SELECT s.id, s.row_version FROM servers s JOIN nodes n ON n.server_id = s.id WHERE n.id = ?`, f.node).Scan(&server, &rv); err != nil {
+		t.Fatal(err)
+	}
+	var other uuid.UUID
+	if err := e.row(ctx, `INSERT INTO nodes (name, display_name, server_id, serving_status, node_type, server_host, server_port, listen_l4,
+		protocol_schema_version, protocol_config) VALUES (?, '同机第二个', ?, 'active', 'vless', 'node.example.test', 24002, 'tcp', 1, '{}'::jsonb) RETURNING id`,
+		"同机-"+randHex(6), server).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	lo, hi := f.node, other
+	if hi.String() < lo.String() {
+		lo, hi = hi, lo
+	}
+
+	hold := testkit.DB(t).Conn(context.Background()).Begin()
+	if err := hold.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE`, hi).Error; err != nil {
+		t.Fatal(err)
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- ns.DeleteServer(ctx, server, rv) }()
+	waitLockedOn(t, e, ctx, "FOR NO KEY UPDATE")
+	beat := make(chan error, 1)
+	go func() {
+		at := time.Now()
+		_, err := noderepo.New(testkit.DB(t)).RecordBeat(context.Background(), noderepo.BeatWrite{
+			ServerID: server, At: at, InstanceStaleBefore: at, Rows: []noderepo.NodeRuntimeRow{{NodeID: lo, Status: "running"}},
+		})
+		beat <- err
+	}()
+	waitLockedOn(t, e, ctx, "jsonb_to_recordset")
+	hold.Rollback()
+
+	derr, berr := <-deleted, <-beat
+	if deadlocked(derr) || deadlocked(berr) {
+		t.Fatalf("删服务器与心跳死锁：删服务器 %v；心跳 %v", derr, berr)
+	}
+	if derr != nil || berr != nil {
+		t.Fatalf("删服务器 %v；心跳 %v", derr, berr)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM nodes WHERE id IN ? AND serving_status = 'retired'`, []uuid.UUID{lo, hi}); n != 2 {
+		t.Fatalf("两个在役节点都该退役，得 %d", n)
+	}
+}

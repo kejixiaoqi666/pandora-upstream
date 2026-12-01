@@ -90,15 +90,13 @@ func (r *Repo) LockNodeNoKey(ctx context.Context, id uuid.UUID) (model.Node, boo
 	return n, n.ID != uuid.Nil, nil
 }
 
-// LockServerLiveNodes 按 id 升序给服务器名下没删除、没退役的节点加 FOR NO KEY UPDATE（删服务器用，范围同 ServerLiveNodes），
-// 返回锁住的 id。锁序节点 → 服务器（同 PatchNode、BindNode、换机），调用方锁完再锁服务器行；NO KEY 的理由同 LockNodeNoKey。
-func (r *Repo) LockServerLiveNodes(ctx context.Context, serverID uuid.UUID) ([]uuid.UUID, error) {
-	var out []uuid.UUID
-	err := r.d.Conn(ctx).Raw(`
+// LockServerLiveNodes 按 id 升序给服务器名下没删除、没退役的节点加 FOR NO KEY UPDATE（删服务器用，范围同 ServerLiveNodes）。
+// 锁序服务器 → 节点（同心跳 RecordBeat），调用方先锁服务器行；NO KEY 的理由同 LockNodeNoKey。
+func (r *Repo) LockServerLiveNodes(ctx context.Context, serverID uuid.UUID) error {
+	return r.d.Conn(ctx).Exec(`
 		SELECT id FROM nodes
 		 WHERE server_id = ? AND deleted_at IS NULL AND serving_status IN ('draft', 'active', 'disabled')
-		 ORDER BY id FOR NO KEY UPDATE`, serverID).Scan(&out).Error
-	return out, err
+		 ORDER BY id FOR NO KEY UPDATE`, serverID).Error
 }
 
 // NodeNameTaken 报告这个名字是否已被未删除的节点占用（与 nodes_name_live_key 同口径：区分大小写、不含已删除的）。
