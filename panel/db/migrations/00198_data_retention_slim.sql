@@ -52,7 +52,7 @@ BEGIN
   IF p_batch_limit IS NULL OR p_batch_limit < 1 OR p_batch_limit > 10000 THEN
     RAISE EXCEPTION '每批删除行数必须在 1 到 10000 之间' USING ERRCODE = 'invalid_parameter_value';
   END IF;
-  -- （00192）下限 31 天改成 3 天；有问题的上报（原文留着查问题）不早于 31 天不删
+  -- （00198）下限 31 天改成 3 天；有问题的上报（原文留着查问题）不早于 31 天不删
   v_cutoff := least(p_before, now() - interval '3 days');
   v_problem := least(v_cutoff, now() - interval '31 days');
 
@@ -87,7 +87,7 @@ BEGIN
   IF p_batch_limit IS NULL OR p_batch_limit < 1 OR p_batch_limit > 10000 THEN
     RAISE EXCEPTION '每批删除行数必须在 1 到 10000 之间' USING ERRCODE = 'invalid_parameter_value';
   END IF;
-  -- （00192）下限 31 天改成 7 天
+  -- （00198）下限 31 天改成 7 天
   v_cutoff := least(p_before, now() - interval '7 days');
 
   -- 不排序：过期的点删哪一批都一样，主键跳扫每台服务器从最早的一端取
@@ -127,7 +127,7 @@ BEGIN
   END IF;
   IF p_tier = 1 THEN
     v_bucket := 300;  v_keep := 3; v_cpu := 1000; v_pct := 500;  v_load := 100; v_conn_pct := 0.25; v_conn_abs := 50;
-    -- （00192）原样留的下限 2 天改成 1 天
+    -- （00198）原样留的下限 2 天改成 1 天
     v_to := least(p_to, to_timestamp(floor(extract(epoch FROM now() - interval '1 day') / 3600) * 3600));
   ELSIF p_tier = 2 THEN
     v_bucket := 3600; v_keep := 6; v_cpu := 2000; v_pct := 1000; v_load := 200; v_conn_pct := 0.5;  v_conn_abs := 100;
@@ -201,7 +201,7 @@ BEGIN
   IF p_batch_limit IS NULL OR p_batch_limit < 1 OR p_batch_limit > 10000 THEN
     RAISE EXCEPTION '每批删除行数必须在 1 到 10000 之间' USING ERRCODE = 'invalid_parameter_value';
   END IF;
-  -- （00192）下限 31 天改成 7 天
+  -- （00198）下限 31 天改成 7 天
   v_cutoff := least(p_before, now() - interval '7 days');
 
   DELETE FROM public.subscription_fetch_log f
@@ -234,7 +234,7 @@ BEGIN
   IF p_batch_limit IS NULL OR p_batch_limit < 1 OR p_batch_limit > 10000 THEN
     RAISE EXCEPTION '每批删除行数必须在 1 到 10000 之间' USING ERRCODE = 'invalid_parameter_value';
   END IF;
-  -- （00192）下限 400 天改成 180 天
+  -- （00198）下限 400 天改成 180 天
   v_cutoff := least(p_before, now() - interval '180 days');
 
   DELETE FROM public.audit_events a
