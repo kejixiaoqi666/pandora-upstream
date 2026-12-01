@@ -21,14 +21,23 @@ import (
 
 func scenarioWait(t *testing.T, sc Scenario, before [numScenarios]int64, timeout time.Duration) {
 	t.Helper()
+	scenarioWaitN(t, sc, before, 1, timeout)
+}
+
+// scenarioWaitN 等 sc 比 before 至少多 n 条。连发 n 次再等「增加了」不够：服务端在关掉连接
+// 之后才记信号（trojan 的 serveConn 先 defer Close，返回后才上报），客户端那一侧收尾时
+// 最后几条可能还没记，要等的是条数。计数在分数与上报窗口落下之后才加（signalEx），
+// 等到 n 条也就等到了这 n 条的分数。
+func scenarioWaitN(t *testing.T, sc Scenario, before [numScenarios]int64, n int64, timeout time.Duration) {
+	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if ScenarioCounts()[sc] > before[sc] {
+		if ScenarioCounts()[sc]-before[sc] >= n {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("%s 没有在 %v 内增加；各场景变化：%v", sc, timeout, scenarioDiff(before, ScenarioCounts()))
+	t.Fatalf("%s 没有在 %v 内增加到 %d 条；各场景变化：%v", sc, timeout, n, scenarioDiff(before, ScenarioCounts()))
 }
 
 func scenarioDiff(a, b [numScenarios]int64) map[string]int64 {

@@ -211,10 +211,7 @@ func TestAdversarialUUIDBruteForceClimbsToTarpit(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		trojanBadPassword(t, addr)
 	}
-	scenarioWait(t, ScenarioAuthFail, before, 15*time.Second)
-	if got := ScenarioCounts()[ScenarioAuthFail] - before[ScenarioAuthFail]; got < 20 {
-		t.Fatalf("20 次爆破应至少 20 条 auth_fail，实际 %d（各场景变化 %v）", got, scenarioDiff(before, ScenarioCounts()))
-	}
+	scenarioWaitN(t, ScenarioAuthFail, before, 20, 15*time.Second) // 20 次爆破应至少 20 条 auth_fail
 	if lvl := levelOfSource(g, ip); lvl != 2 {
 		t.Fatalf("40 分应到 L2（降级），实际 L%d", lvl)
 	}
@@ -223,7 +220,7 @@ func TestAdversarialUUIDBruteForceClimbsToTarpit(t *testing.T) {
 	for i := 0; i < 30; i++ {
 		trojanBadPassword(t, addr)
 	}
-	scenarioWait(t, ScenarioAuthFail, before, 20*time.Second)
+	scenarioWaitN(t, ScenarioAuthFail, before, 30, 20*time.Second)
 	if lvl := levelOfSource(g, ip); lvl != 3 {
 		t.Fatalf("累计 100 分应到 L3（拖延），实际 L%d", lvl)
 	}
