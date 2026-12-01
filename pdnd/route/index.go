@@ -185,12 +185,13 @@ func merge6(in []span6) []span6 {
 
 // contains 判断地址是否落在任一网段内；v4 映射的 v6 地址按 v4 查。
 func (s *ipSet) contains(ip netip.Addr) bool {
-	// 与 netip.Prefix.Contains 一致：带 zone 的地址不命中任何网段。
-	if ip.Zone() != "" {
-		return false
-	}
+	// 先还原 v4 映射地址（Unmap 去掉 zone），再按 netip.Prefix.Contains 的口径让带 zone 的地址不命中，
+	// 次序与改前的逐个比较一致：带 zone 的 v4 映射地址按 v4 命中。
 	if ip.Is4In6() {
 		ip = ip.Unmap()
+	}
+	if ip.Zone() != "" {
+		return false
 	}
 	if ip.Is4() {
 		x := addr4(ip)

@@ -147,7 +147,7 @@ QUIC 栈是 sagernet/quic-go（经 sing-quic 与 `internal/nativewire` 的 hy2 /
 
 ## 分流规则匹配（`pdnd/route`）
 - 规则编译一次（`CompileStrict`），每条连接都过一遍规则表，所以匹配不许随规则条数线性变慢。后缀超过 `smallSuffixMax`（16）条时查 map，次数等于域名的标签数；网段编译成排序合并的闭区间，按 v4、v6 分开二分（`index.go`）。小表照旧逐个比较，常见的几条规则不变慢。
-- 语义必须与逐个比较一致：后缀落在标签边界上，v4 映射的 v6 地址按 v4 查，带 zone 的地址不命中任何网段（同 `netip.Prefix.Contains`）。守卫 `index_test.go` 的 `TestSuffixSetMatchesNaive`、`TestIPSetMatchesNaive`（随机网段逐条比对参考实现）与 `TestBigRuleSetMemory`（10 万后缀加 1 万网段，堆增量 ≤30 MB）。改了索引结构，用 `.github/scripts/bench-compare.sh -k route/match_bench_test.go` 比改前改后（`match_bench_test.go` 只用公开接口，能拷进基线）。
+- 语义必须与逐个比较一致：后缀落在标签边界上，v4 映射的 v6 地址先还原成 v4 再查（Unmap 去掉 zone，所以带 zone 的映射地址照样按 v4 命中），之后仍带 zone 的地址不命中任何网段（同 `netip.Prefix.Contains`）；这个次序与改前的逐个比较一致，来源网段直接调 `contains`，不能先查 zone。守卫 `index_test.go` 的 `TestSuffixSetMatchesNaive`、`TestIPSetMatchesNaive`（随机网段逐条比对参考实现，另查每个网段的两个端点与端点外侧一个地址，含 v6 /63、/64、/65、/127 与 v4 映射，以及带 zone 的地址）与 `TestBigRuleSetMemory`（10 万后缀加 1 万网段，堆增量 ≤30 MB）。改了索引结构，用 `.github/scripts/bench-compare.sh -k route/match_bench_test.go` 比改前改后（`match_bench_test.go` 只用公开接口，能拷进基线）。
 
 ## 传输与订阅的对口
 

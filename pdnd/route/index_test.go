@@ -100,6 +100,33 @@ func TestIPSetMatchesNaive(t *testing.T) {
 			}
 		}
 	}
+	// 每个网段的两个端点与端点外侧一个地址：区间上下界算错一位、二分比较写成严格小于，
+	// 随机地址几乎碰不到，端点一查就出来。/63、/64、/65、/127 是 v6 高低两半交界附近的位数。
+	for _, s := range []string{"2001:db8:0:2::/63", "2001:db8:0:4::/64", "2001:db8:0:6:8000::/65", "2001:db8::a/127", "2001:db8::c/128", "192.0.2.4/31", "198.51.100.0/23", "203.0.113.128/25"} {
+		list = append(list, netip.MustParsePrefix(s))
+	}
+	for n := 0; n < len(list); n += 97 {
+		sub := list[n:min(len(list), n+300)]
+		if n+300 < len(list) {
+			sub = append(append([]netip.Prefix(nil), sub...), list[len(list)-8:]...)
+		}
+		set := newIPSet(append([]netip.Prefix(nil), sub...))
+		for _, p := range sub {
+			lo, hi := p.Masked().Addr(), lastAddr(p)
+			probes := []netip.Addr{lo, hi, lo.Prev(), hi.Next()}
+			if lo.Is4() {
+				probes = append(probes, netip.AddrFrom16(lo.As16()), netip.AddrFrom16(hi.As16()))
+			}
+			for _, ip := range probes {
+				if !ip.IsValid() {
+					continue
+				}
+				if got, want := set.contains(ip), naiveIP(sub, ip); got != want {
+					t.Fatalf("网段 %s 端点附近 %s：索引 %v，逐个比较 %v", p, ip, got, want)
+				}
+			}
+		}
+	}
 	// 全 0、全 1 两端。
 	set := newIPSet(list[:4])
 	for _, s := range []string{"0.0.0.0", "255.255.255.255", "::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"} {
@@ -107,9 +134,24 @@ func TestIPSetMatchesNaive(t *testing.T) {
 			t.Errorf("%s 应命中", s)
 		}
 	}
-	if set.contains(netip.MustParseAddr("fe80::1%eth0")) {
-		t.Error("带 zone 的地址不应命中（与 netip.Prefix.Contains 一致）")
+	// zone：与改前的逐个比较一致，先把 v4 映射地址还原成 v4（zone 随之去掉）再比，纯 v6 带 zone 不命中任何网段。
+	zoned := newIPSet([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fe80::/10")})
+	for _, s := range []string{"fe80::1%eth0", "::ffff:10.0.0.1%eth0", "::ffff:11.0.0.1%eth0"} {
+		ip := netip.MustParseAddr(s)
+		if got, want := zoned.contains(ip), naiveIP([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fe80::/10")}, ip); got != want {
+			t.Errorf("%s：索引 %v，逐个比较 %v", s, got, want)
+		}
 	}
+}
+
+// lastAddr 是网段里最后一个地址。
+func lastAddr(p netip.Prefix) netip.Addr {
+	b := p.Masked().Addr().AsSlice()
+	for i := p.Bits(); i < len(b)*8; i++ {
+		b[i/8] |= 0x80 >> (i % 8)
+	}
+	a, _ := netip.AddrFromSlice(b)
+	return a
 }
 
 // 内存上限：大规则集编译后的堆增量（验收 ≤30MB）。
