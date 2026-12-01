@@ -123,16 +123,13 @@ BEGIN
   END LOOP;
 END $$;
 
--- 6. 表：先收回再授予 DML；迁移版本表与迁移账表（pandora migrate 自己建，RUNBOOK 第 23 章）不给运行角色
+-- 6. 表：先收回再授予 DML；迁移版本表不给运行角色
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM pandora_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO pandora_app;
 DO $$
 BEGIN
   IF to_regclass('public.goose_db_version') IS NOT NULL THEN
     REVOKE ALL ON public.goose_db_version FROM pandora_app;
-  END IF;
-  IF to_regclass('public.pandora_migration_ledger') IS NOT NULL THEN
-    REVOKE ALL ON public.pandora_migration_ledger FROM pandora_app;
   END IF;
 END $$;
 

@@ -28,7 +28,7 @@ var coreTables = []string{
 	"node_pool_user_groups", "node_pools", "node_product_prices", "node_products", "node_relays", "node_routes",
 	"node_self_certs", "nodes", "notification_events", "notification_inbox", "notification_preferences",
 	"notification_templates", "notify_scan_cursors", "order_items", "order_reservation_events",
-	"order_reservations", "orders", "pandora_migration_ledger", "payment_events", "payment_intents", "payment_providers", "payments",
+	"order_reservations", "orders", "payment_events", "payment_intents", "payment_providers", "payments",
 	"plan_boosts", "plan_node_pools", "plan_versions", "plan_visible_groups", "plans", "plugin_hooks", "prices",
 	"purged_identities", "quota_balances", "quota_definitions", "referral_changes", "referrals",
 	"registration_sessions", "reseller_applications", "resellers", "revenue_report_adjustments",
@@ -80,6 +80,30 @@ func TestBackupTelemetryTables(t *testing.T) {
 		if !existing[name] {
 			t.Errorf("名单里的表 %s 不存在（改名或删表后要同步名单）", name)
 		}
+	}
+	// public 之外只许有迁移账表：backup-postgres.sh 整库导出（只排除 public 下遥测表的数据），账表随核心备份走，
+	// 恢复后 pandora migrate verify 照样对得上；别的 schema 冒出新表就要先想清楚它进不进备份
+	others, err := db.QueryContext(ctx, `SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+		  AND n.nspname NOT IN ('public', 'pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+		  AND n.nspname NOT LIKE 'ledger_t_%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer others.Close()
+	var outside []string
+	for others.Next() {
+		var name string
+		if err := others.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		outside = append(outside, name)
+	}
+	if err := others.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(outside, []string{ledgerSchema + ".ledger"}) {
+		t.Errorf("public 之外的表 = %v，只应有迁移账表 %s.ledger", outside, ledgerSchema)
 	}
 	rows, err := db.QueryContext(ctx, `SELECT conrelid::regclass::text, confrelid::regclass::text FROM pg_constraint
 		WHERE contype = 'f' AND connamespace = 'public'::regnamespace`)

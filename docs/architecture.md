@@ -41,7 +41,7 @@
 | `worker` | asynq Server 和 Scheduler，跑第 12 节的全部任务 |
 | `migrate up / down / status` | goose；使用迁移专用 DSN（表属主角色）；`down` 回退一个版本 |
 | `migrate manifest` | 打印内嵌迁移的清单（版本、文件名、sha256），不连库；随发布包附一份 `deploy/MIGRATE-MANIFEST` |
-| `migrate verify` | 只读对账：库里已执行的每个迁移都要在账表 `pandora_migration_ledger` 上、且与本程序的同一份；`up` / `down` 执行前同样对账（RUNBOOK 第 23 章） |
+| `migrate verify` | 只读对账：库里已执行的每个迁移都要在账表 `pandora_migrations.ledger` 上、且与本程序的同一份；`up` / `down` 执行前同样对账（RUNBOOK 第 23 章） |
 | `admin …` | 原 adminctl：create、reset-password、grant、revoke、list、has-admin；口令只从 stdin 读 |
 | `backup …` | 原 backup-webdav：dir、seal-local、verify-local-seal、webdav-upload、init-signing-key、verify-manifest，供备份脚本调用；使用自己的最小配置加载器，不读完整的 viper 配置、不连库 |
 

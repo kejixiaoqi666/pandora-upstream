@@ -10,14 +10,16 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/pressly/goose/v3"
 )
 
-// 账表的用例在真 PG 上跑，迁移来源换成这里造的假迁移；每个用例在 DSN 那个库里用自己的 schema（search_path），
-// 不碰别的用例迁好的表。
+// 账表的用例在真 PG 上跑，迁移来源换成这里造的假迁移；每个用例在 DSN 那个库里用自己的 schema（search_path）
+// 与自己的账表 schema，不碰别的用例迁好的表与账。
 
 func fakeMigration(table string) *fstest.MapFile {
 	return &fstest.MapFile{Data: []byte("-- +goose Up\nCREATE TABLE " + table + " (id int);\n\n-- +goose Down\nDROP TABLE IF EXISTS " + table + ";\n")}
@@ -57,7 +59,13 @@ func schemaDB(t *testing.T) *sql.DB {
 	if _, err := base.ExecContext(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = base.ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE") })
+	prevLedger := ledgerSchema
+	ledgerSchema = schema + "_ledger"
+	t.Cleanup(func() {
+		ledgerSchema = prevLedger
+		_, _ = base.ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE")
+		_, _ = base.ExecContext(context.Background(), "DROP SCHEMA IF EXISTS "+schema+"_ledger CASCADE")
+	})
 	u, err := url.Parse(os.Getenv("PANDORA_TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +125,7 @@ func wantRefused(t *testing.T, err error, wantResult string) {
 func ledgerRows(t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	rows, err := db.QueryContext(context.Background(),
-		`SELECT version_id, how FROM pandora_migration_ledger ORDER BY version_id, goose_id`)
+		ledgerSQL(`SELECT version_id, how FROM {L} ORDER BY version_id, goose_id`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +156,7 @@ func TestLedgerFreshUpDown(t *testing.T) {
 	useSource(t, ours())
 	db := schemaDB(t)
 	ctx := context.Background()
-	if rep := verify(t, db, 0); rep.DBVersion != 0 || rep.Result(0) != ResultOK || tableExists(t, db, "pandora_migration_ledger") {
+	if rep := verify(t, db, 0); rep.DBVersion != 0 || rep.Result(0) != ResultOK || tableExists(t, db, ledgerSchema+".ledger") {
 		t.Fatalf("空库：%+v；verify 不应建账表", rep)
 	}
 	if err := Up(ctx, db, 0); err != nil {
@@ -169,7 +177,7 @@ func TestLedgerFreshUpDown(t *testing.T) {
 	if err := DownOne(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !tableExists(t, db, "pandora_migration_ledger") || len(ledgerRows(t, db)) != 0 {
+	if !tableExists(t, db, ledgerSchema+".ledger") || len(ledgerRows(t, db)) != 0 {
 		t.Fatal("退到底后账表应还在、账应清空")
 	}
 	if err := Up(ctx, db, 0); err != nil {
@@ -319,5 +327,94 @@ func TestLedgerPartialFailureRerun(t *testing.T) {
 	}
 	if rep := verify(t, db, 0); rep.Result(0) != ResultOK || rep.DBVersion != 3 {
 		t.Fatalf("重跑之后：%v", problems(rep))
+	}
+}
+
+// 键里有 goose 行 id：goose 行换了 id、tstamp 照抄（别的程序删行重插、或从别处搬来的行），旧账行不作证。
+// 也钉住「goose 已执行、账没记上」（进程在 goose 与记账之间被杀）：verify 判没有账，down 拒绝、什么都不退。
+func TestLedgerRowWithoutMatchingKey(t *testing.T) {
+	useSource(t, ours())
+	db := schemaDB(t)
+	ctx := context.Background()
+	if err := Up(ctx, db, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE goose_db_version SET id = id + 1000 WHERE version_id = 3`); err != nil {
+		t.Fatal(err)
+	}
+	if rep := verify(t, db, 0); !slices.Equal(problems(rep), []string{"3:unrecorded"}) {
+		t.Fatalf("goose 行 id 换了：%v", problems(rep))
+	}
+	if _, err := db.ExecContext(ctx, ledgerSQL(`DELETE FROM {L} WHERE version_id = 2`)); err != nil {
+		t.Fatal(err)
+	}
+	rep := verify(t, db, 0)
+	if !slices.Equal(problems(rep), []string{"2:unrecorded", "3:unrecorded"}) || rep.Result(0) != ResultNeedsConfirmation {
+		t.Fatalf("账没记上：%v / %s", problems(rep), rep.Result(0))
+	}
+	wantRefused(t, DownOne(ctx, db, 0), ResultNeedsConfirmation)
+	if !tableExists(t, db, "t_gamma") {
+		t.Fatal("拒绝的 down 不该退迁移")
+	}
+}
+
+// 账表或它的 schema 不是跑迁移的角色建的：verify 就报错（不等停服之后的 up 才发现），up 同样不执行。
+func TestLedgerForeignOwnerRejected(t *testing.T) {
+	useSource(t, ours())
+	db := schemaDB(t)
+	ctx := context.Background()
+	role := ledgerSchema + "_r"
+	for _, q := range []string{
+		"CREATE ROLE " + role + " NOLOGIN",
+		"CREATE SCHEMA " + ledgerSchema + " AUTHORIZATION " + role,
+		"GRANT " + role + " TO current_user",
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(context.Background(), "DROP SCHEMA IF EXISTS "+ledgerSchema+" CASCADE")
+		_, _ = db.ExecContext(context.Background(), "DROP ROLE IF EXISTS "+role)
+	})
+	if _, err := db.ExecContext(ctx, ledgerSQL("SET ROLE "+role+"; CREATE TABLE {L} (goose_id bigint); RESET ROLE")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(ctx, db, 0); err == nil || !strings.Contains(err.Error(), "属主不是跑迁移的角色") {
+		t.Fatalf("verify 应因属主报错，得到 %v", err)
+	}
+	if err := Up(ctx, db, 0); err == nil || tableExists(t, db, "t_alpha") {
+		t.Fatalf("up 应拒绝且什么都不执行，得到 %v", err)
+	}
+}
+
+// 迁移锁被别的会话占着：verify 等到上限就报错，不算通过，也不无限等。
+func TestLedgerVerifyLockTimeout(t *testing.T) {
+	useSource(t, ours())
+	db := schemaDB(t)
+	ctx := context.Background()
+	holder, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Close() }()
+	if _, err := holder.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, lockID); err != nil {
+		t.Fatal(err)
+	}
+	prev := verifyLockWait
+	verifyLockWait = 300 * time.Millisecond
+	t.Cleanup(func() { verifyLockWait = prev })
+	start := time.Now()
+	if _, err := Verify(ctx, db, 0); err == nil || !strings.Contains(err.Error(), "没拿到迁移锁") {
+		t.Fatalf("应因等锁超时报错，得到 %v", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("等了 %s，没按上限放弃", d)
+	}
+	if _, err := holder.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, lockID); err != nil {
+		t.Fatal(err)
+	}
+	if rep := verify(t, db, 0); rep.Result(0) != ResultOK {
+		t.Fatalf("锁放了之后：%v", problems(rep))
 	}
 }
