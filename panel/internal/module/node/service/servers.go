@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -362,6 +363,12 @@ func (s *Service) DeleteServer(ctx context.Context, id uuid.UUID, rowVersion int
 		return inventoryInvalid("row_version", serverRowVersionNeeded)
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
+		// 锁序节点 → 服务器（同 PatchNode、BindNode、换机）：先锁名下节点，核对、收尾、退役都在这把锁下，
+		// 期间上架商品（LockSaleNode 的 FOR UPDATE）等到提交后读到节点已退役（C2f 审查应改 2）
+		locked, err := s.repo.LockServerLiveNodes(ctx, id)
+		if err != nil {
+			return err
+		}
 		m, err := s.serverLockForWrite(ctx, id, rowVersion)
 		if err != nil {
 			return err
@@ -378,6 +385,10 @@ func (s *Service) DeleteServer(ctx context.Context, id uuid.UUID, rowVersion int
 		live, err := s.refuseSoldNodes(ctx, id)
 		if err != nil {
 			return err
+		}
+		// 锁节点与锁服务器之间有节点绑了进来（绑定要服务器行锁，拿到服务器锁之后名单不会再多），这个节点没锁住，整笔回滚
+		if !sameNodeSet(locked, live) {
+			return inventoryConflict("服务器名下的节点刚有变动，请刷新后重试")
 		}
 		// 会退役的节点（退役是终态，同删节点）在同一事务里收尾：还卖着的上面已经挡住了，剩下的只有后台送的授权
 		// （或付费段已用完的），照删节点的口径只作废、不退款（第 32 项），退款合计必然是 0。收尾时重算的结果再按同一个
@@ -481,6 +492,19 @@ func (s *Service) refuseSoldNodes(ctx context.Context, serverID uuid.UUID) ([]re
 		return rows, nil
 	}
 	return nil, soldNodesError(names)
+}
+
+// sameNodeSet 报告锁住的节点与锁服务器之后重读的名下节点是不是同一批。
+func sameNodeSet(locked []uuid.UUID, live []repo.ServerNodeRow) bool {
+	if len(locked) != len(live) {
+		return false
+	}
+	for _, r := range live {
+		if !slices.Contains(locked, r.ID) {
+			return false
+		}
+	}
+	return true
 }
 
 func soldNodesError(names []string) error {

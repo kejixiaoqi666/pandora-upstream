@@ -15,6 +15,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	noderepo "github.com/aegispanel/aegis/internal/module/node/repo"
 	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
@@ -284,5 +285,64 @@ func TestNodeSalesSkipsRefundedEmptyPurchasePG(t *testing.T) {
 	}
 	if !p.RefundTotal.IsZero() || len(p.Refunds) != 0 || p.VoidOnly != 1 {
 		t.Fatalf("已整单退回的单不该再退：%+v", p)
+	}
+}
+
+// pauseAfterWindDown 让删服务器在节点收尾返回之后停住，放行前不往下走（退役、提交）。
+type pauseAfterWindDown struct {
+	raceSales
+	paused, released chan struct{}
+}
+
+func (p pauseAfterWindDown) WindDownNodeSales(ctx context.Context, nodeID uuid.UUID, name string, exp decimal.Decimal) (nodesvc.NodeSalesImpact, error) {
+	n, err := p.raceSales.WindDownNodeSales(ctx, nodeID, name, exp)
+	close(p.paused)
+	<-p.released
+	return n, err
+}
+
+// 删服务器收尾之后、退役之前有人给这个节点上架新商品（C2f 审查应改 2）：删服务器先按节点 → 服务器的锁序锁住名下节点，
+// 核对、收尾、退役都在这把锁下，上架（锁节点行 FOR UPDATE）等它提交后读到节点已退役、拒绝，不会留下挂在退役节点上的在售商品。
+// 修之前删服务器不锁节点，上架在收尾之后提交，删除照样把节点退役，在售商品留在退役节点上，没有按第 86 项挡。
+func TestServerDeleteVsCreateNodeProductPG(t *testing.T) {
+	e, ctx, ns, f := raceEnv(t)
+	cat := e.svc.catalog.(*catalogsvc.Service)
+	if _, err := cat.ArchiveNodeProduct(ctx, f.product, 1); err != nil {
+		t.Fatal(err)
+	}
+	var server uuid.UUID
+	var rv int64
+	if err := e.row(ctx, `SELECT s.id, s.row_version FROM servers s JOIN nodes n ON n.server_id = s.id WHERE n.id = ?`, f.node).Scan(&server, &rv); err != nil {
+		t.Fatal(err)
+	}
+	gate := pauseAfterWindDown{raceSales: raceSales{o: e.svc}, paused: make(chan struct{}), released: make(chan struct{})}
+	ns.UseNodeSales(gate)
+
+	deleted := make(chan error, 1)
+	go func() { deleted <- ns.DeleteServer(ctx, server, rv) }()
+	<-gate.paused
+	created := make(chan error, 1)
+	go func() {
+		_, err := cat.CreateNodeProduct(ctx, catalogsvc.NodeProductInput{
+			PlanID: f.planID, NodeID: f.node, Name: "收尾后上架", AllowNew: true, AllowRenewal: true,
+			Prices: []catalogsvc.NodePriceInput{{Interval: "month", IntervalCount: 1, Amount: dec("10")}},
+		})
+		created <- err
+	}()
+	select {
+	case err := <-created:
+		close(gate.released)
+		t.Fatalf("删服务器持着节点锁时上架不该提交（%v；删服务器 %v）", err, <-deleted)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(gate.released)
+	if err := <-deleted; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-created; errs.As(err) == nil || errs.As(err).Code != errs.ValidationFailed {
+		t.Fatalf("节点退役后上架应 422，得 %v", err)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_products WHERE node_id = ? AND status = 'active'`, f.node); n != 0 {
+		t.Fatalf("退役的节点上不该有在售商品，有 %d 个", n)
 	}
 }
