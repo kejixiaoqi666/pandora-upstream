@@ -125,9 +125,18 @@ func TestNodeDeletePreviewPG(t *testing.T) {
 	}
 
 	// 名下节点还在单独卖（b 有在售商品、草稿节点有要退款的付费授权）：预检标出、删服务器 409 列出节点名，服务器和节点都不动
+	// 已停用的节点也算（只解绑、留作配置的节点上的付费授权与在售商品同样挡删服务器）
+	disabled := e.ssNode(t, ctx, srvB.ID, "disabled", 24004)
+	if err := e.exec(ctx, `UPDATE nodes SET serving_status = 'disabled' WHERE id = ?`, disabled.ID); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := invServingOf(t, e, ctx, disabled.ID); st != NodeDisabled {
+		t.Fatalf("夹具该是已停用：%s", st)
+	}
 	sales.byNode = map[uuid.UUID]NodeSalesImpact{
-		b.ID:     {ActiveProducts: []string{"b 专线"}},
-		draft.ID: {RefundUsers: 1, RefundTotal: decimal.RequireFromString("1.00")},
+		b.ID:        {ActiveProducts: []string{"b 专线"}},
+		draft.ID:    {RefundUsers: 1, RefundTotal: decimal.RequireFromString("1.00")},
+		disabled.ID: {ActiveProducts: []string{"停用专线"}},
 	}
 	sp, err = e.svc.PreviewServerDelete(ctx, srvB.ID)
 	if err != nil {
@@ -140,7 +149,8 @@ func TestNodeDeletePreviewPG(t *testing.T) {
 	}
 	err = e.svc.DeleteServer(ctx, srvB.ID, sp.RowVersion)
 	ee := invWantCode(t, err, errs.Conflict)
-	if ee.Fields["reason"] != "nodes_sold" || !strings.Contains(ee.Fields["nodes"], b.Name) || !strings.Contains(ee.Fields["nodes"], draft.Name) {
+	if ee.Fields["reason"] != "nodes_sold" || !strings.Contains(ee.Fields["nodes"], b.Name) || !strings.Contains(ee.Fields["nodes"], draft.Name) ||
+		!strings.Contains(ee.Fields["nodes"], disabled.Name) {
 		t.Fatalf("删服务器该列出还在卖的节点：%+v", ee)
 	}
 	if st, _ := invServingOf(t, e, ctx, b.ID); st != NodeActive {
