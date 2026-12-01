@@ -9,7 +9,7 @@ globs:
 ## 入口与配置
 
 - CLI 在 `panel/internal/app/backup.go`：`pandora backup` 子命令（`dir`、`telemetry-tables`、`seal-local`、`verify-local-seal`、`webdav-upload`、`init-signing-key`、`verify-manifest`）。除 `dir`、`telemetry-tables` 外都要求 root（`dbbackup.RequireRootRuntime`）。
-- `telemetry-tables` 打印 `dbbackup.TelemetryTables`（`tables.go`）：每天的核心备份只带结构、不带数据的表（合并待拍板第 11 项），`backup-postgres.sh` 逐个给 `pg_dump --exclude-table-data`。用排除表而不是列核心表：新加的表缺省进备份。守卫 `db/migrations/backup_tables_test.go`（PG）：清单里每张表都存在；清单外的表没有外键指向清单里的表（否则只用核心备份恢复时外键建不上）。新加遥测类的表时考虑加进来，加之前核这条外键规则。
+- `telemetry-tables` 打印 `dbbackup.TelemetryTables`（`tables.go`）：每天的核心备份只带结构、不带数据的表（合并待拍板第 11 项），`backup-postgres.sh` 逐个给 `pg_dump --exclude-table-data`。备份命令用排除表而不是列核心表（漏列只是备份大一点）。守卫 `db/migrations/backup_tables_test.go`（PG）：public 下每张表恰好归在用例里的核心名单 `coreTables` 或这份清单其中一边（新加表没归类、两边都列、名单里的表不存在都红）；清单外的表没有外键指向清单里的表（否则只用核心备份恢复时外键建不上）。归类口径：能重新上报、重新算出、重新下载的遥测与统计进清单；业务数据和人工维护的配置与结论（如带管理员复核结论的 `guard_verdicts`、`guard_sub_verdicts`）进核心。
 - `webdav-upload` 总时限 `webdavUploadTimeout`（45 分钟）；失败只报阶段名，不带远端地址与凭据（`runWebDAVUpload`）。
 - `pandora backup dir` 经 `config.LoadBackupDir` 只读 `backup.dir`（配置文件 / `PANDORA_BACKUP_DIR`，缺省 `config.DefaultBackupDir`），**不走**完整 `config.Load`（那会要求数据库、Redis 与密钥）。
 - WebDAV 配置缺省路径 `dbbackup.DefaultWebDAVConfigPath`；`LoadWebDAVRuntimeConfig` 读 JSON 后校验签名密钥、检查点、Hook 均为绝对路径且互不相同（`config.go`）。

@@ -4,8 +4,10 @@ package dbbackup
 // 都是节点与客户端上报的遥测明细、由它们算出的统计，或能重新下载的数据：只用核心备份恢复后从空开始，
 // 计费、余额、订阅与每订阅每天用量（subscription_usage_daily）都在核心里，不受影响。
 //
-// 用排除表而不是只列核心表：以后新加的表缺省进备份，漏列的代价是备份大一点，而不是恢复后少一张业务表。
-// 约束（db/migrations 的 PG 用例钉住）：每张都真实存在；不在这里的表没有外键指向这里的表（否则恢复时建外键失败）。
+// 备份命令用排除表而不是只列核心表：万一漏列，代价是备份大一点，而不是恢复后少一张业务表。
+// 约束（db/migrations/backup_tables_test.go 的 PG 用例钉住）：每张都真实存在；public 下每张表要么在这里、
+// 要么在用例里的核心表名单 coreTables，两边都没有或两边都有就红（新加表时要决定它归哪边）；
+// 不在这里的表没有外键指向这里的表（否则恢复时建外键失败）。
 var TelemetryTables = []string{
 	// 访问留证（节点上报的连接记录、上报窗口、在线状态之外的明细）
 	"access_daily",
@@ -26,7 +28,8 @@ var TelemetryTables = []string{
 	"server_peer_loss_hourly",
 	// 订阅拉取日志
 	"subscription_fetch_log",
-	// 站点风控：事件、评分、命中、统计（规则、案件、内部账号这些人工维护的不在这里）
+	// 站点风控：事件、命中、统计（规则、案件、内部账号，以及带管理员复核结论的评分 guard_verdicts、
+	// guard_sub_verdicts 这些人工维护的不在这里：只用核心备份恢复后误报标记还在，不会重新进待处理）
 	"guard_events",
 	"guard_hourly",
 	"guard_login_sources",
@@ -34,8 +37,6 @@ var TelemetryTables = []string{
 	"guard_pull_daily",
 	"guard_rule_hits",
 	"guard_sub_rule_hits",
-	"guard_sub_verdicts",
-	"guard_verdicts",
 	// 节点防御的统计与上报去重（策略、豁免、规则这些配置不在这里）
 	"node_defense_auth_sources",
 	"node_defense_daily",
