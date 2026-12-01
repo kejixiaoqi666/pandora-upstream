@@ -104,6 +104,8 @@ must_deny 'create a table' 'CREATE TABLE ci_probe (i int)'
 must_deny 'create a temp table' 'CREATE TEMP TABLE ci_probe (i int)'
 must_deny 'update an append-only table' 'UPDATE ledger_entries SET id = id WHERE false'
 must_deny 'delete from an append-only table' 'DELETE FROM ledger_entries WHERE false'
+must_deny 'delete from the route audit day rollup' 'DELETE FROM audit_daily WHERE false'
+must_deny 'update the route audit report log' 'UPDATE audit_reports SET hits = hits WHERE false'
 must_deny 'read the migration version table' 'SELECT count(*) FROM goose_db_version'
 must_deny 'read the migration ledger' 'SELECT count(*) FROM pandora_migrations.ledger'
 # 账表在专用 schema 里：回滚时换回的旧版 configure-app-role.sql 只给 public 下的表授权（本版的同一份文件与 P4b 之前的逐字相同，
@@ -115,7 +117,7 @@ must_deny 'read the migration ledger after a public-wide grant' 'SELECT count(*)
 sudo env PANDORA_ETC_DIR="$etc" bash "$DEPLOY/bootstrap.sh" grants >/dev/null || fail 'bootstrap grants after the replay'
 as_app -c 'SELECT count(*) FROM orders' >/dev/null || fail 'pandora_app cannot read orders'
 for fn in purge_audit_events purge_unverified_payment_events purge_subscription_fetch_log \
-  purge_node_traffic_reports purge_node_traffic_report_keys purge_node_metrics; do
+  purge_node_traffic_reports purge_node_traffic_report_keys purge_node_metrics purge_audit_reports purge_audit_daily; do
   as_app -c "SELECT $fn(now(), 1)" >/dev/null || fail "pandora_app cannot run $fn"
 done
 as_app -c "SELECT thin_node_metrics(date_trunc('hour', now()) - interval '40 days', date_trunc('hour', now()) - interval '40 days' + interval '1 hour', 2)" >/dev/null || fail 'pandora_app cannot run thin_node_metrics'

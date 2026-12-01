@@ -305,9 +305,12 @@ func routingDocPart(nodeID uuid.UUID, layers []routingLayer) (map[string]any, er
 		if err := json.Unmarshal(r.Matcher, &matcher); err != nil {
 			return nil, fmt.Errorf("节点 %s 规则 matcher 解码失败: %w", nodeID, err)
 		}
-		rtAny = append(rtAny, map[string]any{
-			"outbound": r.Outbound, "matcher": matcher,
-		})
+		item := map[string]any{"outbound": r.Outbound, "matcher": matcher}
+		// 审计编号旧版节点端会忽略，所以不按 audit_v1 分文档；只有协商了 audit_v1 的流会上报命中
+		if r.AuditID > 0 {
+			item["audit"] = r.AuditID
+		}
+		rtAny = append(rtAny, item)
 	}
 	// 后台没有单独的最终出站设置，没命中规则走内置直连；兜底请用空匹配规则。
 	return map[string]any{"outbounds": obAny, "routes": rtAny, "final": "direct"}, nil

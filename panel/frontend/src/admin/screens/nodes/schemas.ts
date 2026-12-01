@@ -349,6 +349,8 @@ const routeSchema = z.object({
   outbound_tag: z.string(),
   enabled: z.boolean(),
   note: z.string(),
+  /** 审计名（分流规则审计），空 = 不审计 */
+  audit: z.string(),
 })
 export type Outbound = z.output<typeof outboundSchema>
 export type Route = z.output<typeof routeSchema>
@@ -385,7 +387,7 @@ export type RoutingSource = z.output<typeof routingSourceSchema>
 export const effectiveRoutingSchema = z.object({
   groups: z.array(routeGroupRefSchema),
   outbounds: z.array(z.object({ tag: z.string(), type: z.string(), settings: z.unknown(), source: routingSourceSchema })),
-  routes: z.array(z.object({ matcher: z.record(z.string(), z.unknown()), outbound: z.string(), source: routingSourceSchema })),
+  routes: z.array(z.object({ matcher: z.record(z.string(), z.unknown()), outbound: z.string(), source: routingSourceSchema, audit: z.string() })),
 })
 
 // ---------------------------------------------------------------------------

@@ -401,6 +401,10 @@ func outboundToProto(o service.Outbound) []*nodev1.SessionResponse {
 		return []*nodev1.SessionResponse{{Body: &nodev1.SessionResponse_AccessAck{AccessAck: &nodev1.AccessAck{
 			ReportId: o.ReportID,
 		}}}}
+	case service.OutAuditAck:
+		return []*nodev1.SessionResponse{{Body: &nodev1.SessionResponse_AuditAck{AuditAck: &nodev1.AuditAck{
+			ReportId: o.ReportID,
+		}}}}
 	case service.OutCertificate:
 		return []*nodev1.SessionResponse{{Body: &nodev1.SessionResponse_Certificate{Certificate: &nodev1.Certificate{
 			CertChainPem: o.CertChainPEM, CaBundlePem: o.CAPEM,
@@ -436,6 +440,16 @@ var (
 	certUnixMin = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
 	certUnixMax = time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
 )
+
+// AuditFromProto 转分流规则审计上报；条数上限与单条合规在 access 的 IngestAudit 判（超限整份不合规，单条坏的跳过计数），
+// 这里只搬字段。node_id 不用：命中按（服务器, 订阅, 审计编号）汇总，不分节点。
+func AuditFromProto(a *nodev1.AuditReport) []accesssvc.AuditHit {
+	out := make([]accesssvc.AuditHit, 0, len(a.GetHits()))
+	for _, h := range a.GetHits() {
+		out = append(out, accesssvc.AuditHit{NodeUID: h.GetUid(), AuditID: h.GetAuditId(), Hits: h.GetHits()})
+	}
+	return out
+}
 
 // AccessFromProto 转访问留证上报；来源地址解析不了的桶带零值地址过去，由 access 模块按不合规桶计数跳过（不在这里静默丢）。
 func AccessFromProto(a *nodev1.AccessReport) accesssvc.Report {

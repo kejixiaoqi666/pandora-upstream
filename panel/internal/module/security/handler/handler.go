@@ -35,6 +35,7 @@ type Service interface {
 	ListEvents(ctx context.Context, f service.EventFilter) ([]service.Event, int64, error)
 	Overview(ctx context.Context, hours int) (service.Overview, error)
 	TopHits(ctx context.Context, hours int) (service.TopHits, error)
+	AuditRules(ctx context.Context, days int) ([]service.AuditRuleFacts, error)
 	Analyze(ctx context.Context, days int) (service.Analysis, error)
 	ChallengeConfig(ctx context.Context) (provider, siteKey string, ok bool, err error)
 	SolveChallenge(ctx context.Context, ip, token string) error
@@ -66,6 +67,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	h.registerInsiderAccounts(v1, k)
 	v1.GET("/guard/overview", k.RequireAuth, h.overview)
 	v1.GET("/guard/top", k.RequireAuth, h.topHits)
+	v1.GET("/guard/audit-rules", k.RequireAuth, h.auditRules)
 	v1.GET("/guard/settings", k.RequireAuth, h.getSettings)
 	v1.PUT("/guard/settings", k.RequireAuth, k.Idempotency("guard_settings_save"), h.putSettings)
 	v1.GET("/guard/rules", k.RequireAuth, h.listRules)

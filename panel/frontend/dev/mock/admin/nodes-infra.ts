@@ -19,6 +19,33 @@ const tooLong = (v: string, n: number) => [...v.trim()].length > n
 export const isBuiltin = (v: unknown) => ['direct', 'block'].includes(text(v).trim().toLowerCase())
 /** 内置出站引用的规范小写，自定义出站原样（routing_merge.go 的 canonicalRouteTag）：后端只在保存时用（routing_admin.go），下发原样用已规范的值 */
 export const canonicalTag = (v: unknown) => (isBuiltin(v) ? text(v).trim().toLowerCase() : text(v))
+/** 审计名最长字符数（Go accesssvc.MaxAuditNameLen） */
+export const MAX_AUDIT_NAME = 32
+/** 审计名登记（access 的 audit_names）：不分大小写唯一，沿用先登记的写法 */
+const auditNames: string[] = []
+/** 保存时把规则上的审计名换成登记的写法（Go resolveAudit）：去首尾空白，空串为不审计 */
+function registerAudit(v: unknown): string {
+  const name = text(v).trim()
+  if (!name) return ''
+  const hit = auditNames.find((n) => n.toLowerCase() === name.toLowerCase())
+  if (hit) return hit
+  auditNames.push(name)
+  return name
+}
+/** 存一条规则（全局、节点私有、路由组共用）：内置出站规范成小写，审计名经登记 */
+export const storedRoute = (r: Json, i: number): Json => ({
+  priority: Number(r.priority) || (i + 1) * 10,
+  matcher: (r.matcher as Json) ?? {},
+  outbound_tag: canonicalTag(r.outbound_tag),
+  enabled: r.enabled === true,
+  note: text(r.note),
+  audit: registerAudit(r.audit),
+})
+/** 审计名不合规（超长、控制字符；Go accesssvc.CleanAuditName） */
+const badAudit = (v: unknown) => {
+  const name = text(v).trim()
+  return [...name].length > MAX_AUDIT_NAME || [...name].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)
+}
 /** 请求没带体（DELETE 空体）：httpx.DecodeJSON 对空体回 400，而 ctx.body() 把空体读成 {}，只能看头 */
 export const emptyBody = (ctx: MockContext) => {
   const h = ctx.req.headers
@@ -515,13 +542,13 @@ export const globalRouting: { outbounds: Array<{ tag: string; type: string; sett
     { tag: 'HK-RELAY', type: 'shadowsocks', settings: { server: 'hk-relay.example.test', server_port: 8388 } },
   ],
   routes: [
-    { priority: 10, matcher: { domain_suffix: ['doubleclick.net', 'googlesyndication.com'] }, outbound_tag: 'block', enabled: true, note: '广告' },
-    { priority: 20, matcher: { geosite: ['cn'] }, outbound_tag: 'direct', enabled: true, note: '国内直连' },
-    { priority: 25, matcher: { geoip: ['cn', 'private'] }, outbound_tag: 'direct', enabled: true, note: '国内与内网 IP' },
-    { priority: 30, matcher: { ip_cidr: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'] }, outbound_tag: 'direct', enabled: true, note: '私有地址' },
-    { priority: 40, matcher: { domain_suffix: ['netflix.com', 'nflxvideo.net'] }, outbound_tag: 'US-LAX-01', enabled: true, note: '流媒体' },
-    { priority: 50, matcher: { port: [25, 465, 587] }, outbound_tag: 'block', enabled: true, note: '禁止发信' },
-    { priority: 60, matcher: {}, outbound_tag: 'HK-RELAY', enabled: true, note: '兜底' },
+    { priority: 10, matcher: { domain_suffix: ['doubleclick.net', 'googlesyndication.com'] }, outbound_tag: 'block', enabled: true, note: '广告', audit: '' },
+    { priority: 20, matcher: { geosite: ['cn'] }, outbound_tag: 'direct', enabled: true, note: '国内直连', audit: '' },
+    { priority: 25, matcher: { geoip: ['cn', 'private'] }, outbound_tag: 'direct', enabled: true, note: '国内与内网 IP', audit: '' },
+    { priority: 30, matcher: { ip_cidr: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'] }, outbound_tag: 'direct', enabled: true, note: '私有地址', audit: '' },
+    { priority: 40, matcher: { domain_suffix: ['netflix.com', 'nflxvideo.net'] }, outbound_tag: 'US-LAX-01', enabled: true, note: '流媒体', audit: '' },
+    { priority: 50, matcher: { port: [25, 465, 587] }, outbound_tag: 'block', enabled: true, note: '禁止发信', audit: 'SMTP 外发' },
+    { priority: 60, matcher: {}, outbound_tag: 'HK-RELAY', enabled: true, note: '兜底', audit: '' },
   ],
 }
 
@@ -549,6 +576,7 @@ export function validateRouting(outbounds: ReadonlyArray<{ tag?: unknown; type?:
     const m = (r.matcher ?? {}) as Json
     if (typeof m !== 'object' || Array.isArray(m) || Object.keys(m).some((k) => !MATCHER_KEYS.includes(k))) return invalid({ routes: `第 ${i + 1} 条规则无法跨内核下发：不支持的匹配类型` })
     if (Object.keys(m).length === 0 && r.enabled && i !== lastEnabled) return invalid({ routes: `第 ${i + 1} 条空匹配兜底规则必须放在最后` })
+    if (badAudit(r.audit)) return invalid({ routes: `第 ${i + 1} 条规则的审计名最多 ${MAX_AUDIT_NAME} 个字符，不能含控制字符` })
   }
   // 引用按 tag 原样精确比较（与 Go 的 checkRouteRefs、下发和 pdnd 查表一致），内置 direct / block 不分大小写
   const exact = new Set([...outbounds.map((o) => text(o.tag).trim()), ...extraTags])
@@ -612,7 +640,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
         const before = danglingOf(nodes)
         const prev = { outbounds: globalRouting.outbounds, routes: globalRouting.routes }
         globalRouting.outbounds = outbounds.map((o) => ({ tag: o.tag.trim(), type: o.type.trim().toLowerCase(), settings: o.settings ?? {} }))
-        globalRouting.routes = routes.map((r, i) => ({ priority: Number(r.priority) || (i + 1) * 10, matcher: (r.matcher as Json) ?? {}, outbound_tag: canonicalTag(r.outbound_tag), enabled: r.enabled === true, note: text(r.note) }))
+        globalRouting.routes = routes.map(storedRoute)
         const fresh = [...danglingOf(nodes)].filter((d) => !before.has(d)).sort()
         if (fresh.length) {
           Object.assign(globalRouting, prev)

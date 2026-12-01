@@ -8,6 +8,7 @@ globs:
 - 生效顺序：规则 节点私有 → 所在各路由组（按 sort_order）→ 全局；出站同名时更具体的范围覆盖（节点 > 组 > 全局）。节点私有或组里的兜底规则会遮住全部全局规则，提示文案要按此写。
 - 全局路由在本地编辑，「发布到全部节点」一次 PUT 带 `expected_revision`（全局配置没有行版本，revision 由后端给），带幂等键；revision 冲突时刷新。
 - 全局与路由组共用 `ScopeRouting.tsx` 的 `ScopeRoutingEditor`，规则行编辑复用 `NodeRouting.tsx` 导出的 `RuleRows`，不要另写一套编辑器。
+- 规则行的「审计名」列（`RuleRow.audit`，占位「不审计」，`maxLength` = `MAX_AUDIT_NAME` 32）：填了节点就按订阅统计命中这条规则的次数，在「安全 › 日志 › 高级 › 规则审计」与用户详情「节点访问」里看。`rowsToRoutes` 去首尾空白并按 `auditNameError` 校验（与 Go `CleanAuditName` 同口径）；后端不分大小写登记，回显的是先登记的写法。生效预览里带审计名的规则加一个「审计 <名>」标签。手机上审计名单独占一行。
 - 出站引用按 tag 原样精确比较（区分大小写，与后端和 pdnd 同口径）：删出站前先拦仍被规则引用的；仍被节点私有规则引用的全局出站只有后端知道，靠 409 原文就地提示。
 - 路由页（10-16 设计稿）：顶部范围页签（FilterTabs：全局 + 各组「名称 · 成员数」），「新建路由组」在页头 PageActions；下面上下两段，先「出站」（标签｜类型｜地址｜删除，地址由 `routing.ts` 的 `outboundAddress` 取 settings 的 server 与 server_port；出站组写成员「a → b」，直连写「源 IP x」，在 `ScopeRouting.tsx` 的 `addressOf` 里分支）再「规则」，底部发布行。页面级说明（生效顺序等）只放 `PAGE_HELP['nodes:routing']`。
 - 出站只能添加（就地表单：标签、类型、settings JSON）和删除，没有编辑弹窗、不能改名；内置 direct / block 只读。

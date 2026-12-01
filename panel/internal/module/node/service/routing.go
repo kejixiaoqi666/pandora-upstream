@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	accesssvc "github.com/aegispanel/aegis/internal/module/access/service"
 	"github.com/aegispanel/aegis/internal/module/node/model"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
@@ -45,6 +46,9 @@ type RoutingRule struct {
 	OutboundTag string
 	Enabled     bool
 	Note        string
+	// Audit 是审计名（空 = 不审计）；AuditID 是它在 access 登记的编号，保存时由 resolveAudit 填、读出时由 fillAuditNames 补名字。
+	Audit   string
+	AuditID int64
 }
 
 // RoutingInput 是一个范围（全局、节点私有或路由组）整体替换的出站与规则。
@@ -78,6 +82,9 @@ type EffectiveRoute struct {
 	Matcher  json.RawMessage
 	Outbound string
 	Source   RoutingSource
+	// AuditID 非零时下发给节点（routes[].audit），节点按它计命中次数；Audit 是它的名字，只在后台预览时补
+	AuditID int64
+	Audit   string
 }
 
 // routingOutboundTypes 只放节点端（pdnd/outbound 的注册表）真能拨出去的类型：socks 即 SOCKS5，
@@ -416,6 +423,12 @@ func validateRoutingInput(in *RoutingInput) (map[string]bool, error) {
 		if !noteOK(r.Note) {
 			return nil, errs.Invalid(map[string]string{"routes": fmt.Sprintf("第 %d 条规则的备注最多 500 个字符", i+1)})
 		}
+		audit, ok := accesssvc.CleanAuditName(r.Audit)
+		if !ok {
+			return nil, errs.Invalid(map[string]string{"routes": fmt.Sprintf("第 %d 条规则的审计名最多 %d 个字符，不能含控制字符", i+1, accesssvc.MaxAuditNameLen)})
+		}
+		// 编号只认 resolveAudit 按名字登记出来的，不信调用方带进来的
+		r.Audit, r.AuditID = audit, 0
 		_ = empty
 	}
 
@@ -490,6 +503,7 @@ func mergeRouting(layers []routingLayer) ([]EffectiveOutbound, []EffectiveRoute)
 				Matcher:  r.Matcher,
 				Outbound: r.OutboundTag,
 				Source:   layer.source,
+				AuditID:  r.AuditID,
 			})
 		}
 	}
@@ -505,13 +519,17 @@ func outboundFromModel(m model.NodeOutbound) RoutingOutbound {
 }
 
 func ruleFromModel(m model.NodeRoute) RoutingRule {
-	return RoutingRule{
+	r := RoutingRule{
 		Priority:    m.Priority,
 		Matcher:     json.RawMessage(m.Matcher),
 		OutboundTag: m.OutboundTag,
 		Enabled:     m.Enabled,
 		Note:        m.Note,
 	}
+	if m.AuditID != nil {
+		r.AuditID = *m.AuditID
+	}
+	return r
 }
 
 func outboundsToModel(outs []RoutingOutbound) []model.NodeOutbound {
@@ -537,6 +555,10 @@ func rulesToModel(routes []RoutingRule) []model.NodeRoute {
 			OutboundTag: r.OutboundTag,
 			Enabled:     r.Enabled,
 			Note:        r.Note,
+		}
+		if r.AuditID > 0 {
+			id := r.AuditID
+			out[i].AuditID = &id
 		}
 	}
 	return out

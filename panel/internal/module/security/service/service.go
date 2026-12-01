@@ -105,6 +105,8 @@ type Service struct {
 	behavior   BehaviorSource
 	enum       *enumTracker
 	dir        UserDirectory
+	// auditRules 是规则审计汇总的端口（audit_rules.go）
+	auditRules AuditRuleSource
 	actions    AccountActions
 	marks      MarkTracer
 	tx         *tx.Manager
@@ -760,6 +762,9 @@ func (s *Service) MissingPorts() []string {
 	}
 	if s.dir == nil {
 		missing = append(missing, "UserDirectory")
+	}
+	if s.auditRules == nil {
+		missing = append(missing, "AuditRuleSource")
 	}
 	if s.actions == nil {
 		missing = append(missing, "AccountActions")

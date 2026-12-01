@@ -2,7 +2,6 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 import {
   activeIdentitySeq,
-  canonicalTag,
   emptyBody,
   heartbeatStale,
   identityView,
@@ -14,6 +13,7 @@ import {
   serverMetricsLatest,
   SERVER_STATUS_LABEL,
   servers,
+  storedRoute,
   validateRouting,
 } from './nodes-infra.ts'
 import { NODE_PROTOCOL_SCHEMAS } from './node-schemas.ts'
@@ -253,7 +253,7 @@ const store: Node[] = [
       reality_target: { checked_at: ago(5 * 3600), error_code: null, tls13: true, hybrid_ok: false, group: 29, h2: true, handshake_ms: 118 },
       // 「暂缓下发」演示（诊断列里证书警告排在它前面，所以放在证书正常的这台）：私有路由用了域名分类，面板还没拿到域名表（上次下载 503）：只有这个节点等，照旧跑现有配置。
       // 原因原话照 Go：geoSiteRuleSet 的说明 + ruleSetResolverFor 拼的上次失败，去掉开头的「暂缓下发：」（configSkipState）
-      routing: { outbounds: [], routes: [{ priority: 10, matcher: { geosite: ['google'] }, outbound_tag: 'direct', enabled: true, note: '谷歌直出' }] },
+      routing: { outbounds: [], routes: [{ priority: 10, matcher: { geosite: ['google'] }, outbound_tag: 'direct', enabled: true, note: '谷歌直出', audit: '' }] },
       effective_state: 'pending',
       last_apply_failure: {
         phase: 'held',
@@ -336,7 +336,7 @@ const store: Node[] = [
   // 没绑服务器的草稿：节点先作为配置存着（不占端口、不下发），详情「身份与操作」里绑定后才能上线
   node({ name: '伦敦 01', node_type: 'trojan', serving_status: 'draft', server_id: null, country_code: 'GB', protocol_config: { network: 'tcp', tls: 1, cert_mode: 'acme' } }),
 ]
-store[0]!.routing = { outbounds: [], routes: [{ priority: 10, matcher: { domain_suffix: ['openai.com'] }, outbound_tag: 'US-LAX-01', enabled: true, note: '' }] }
+store[0]!.routing = { outbounds: [], routes: [{ priority: 10, matcher: { domain_suffix: ['openai.com'] }, outbound_tag: 'US-LAX-01', enabled: true, note: '', audit: '' }] }
 
 const NO_POOL_NOTE = '未划入权限组，不服务任何用户'
 
@@ -1123,7 +1123,7 @@ export const nodes: MockModule = {
       // 规则可以指向全局与所在路由组的出站（routing_refs.go 的 visibleOutboundTagsTx）
       const bad = validateRouting(outbounds, routes, visibleTagsForNode(n.id))
       if (bad) return reply(ctx, bad)
-      n.routing = { outbounds: outbounds.map((o) => ({ tag: o.tag, type: o.type, settings: o.settings ?? {} })), routes: routes.map((r, i) => ({ priority: int(r.priority) || (i + 1) * 10, matcher: r.matcher as Json, outbound_tag: canonicalTag(r.outbound_tag), enabled: r.enabled === true, note: text(r.note) })) }
+      n.routing = { outbounds: outbounds.map((o) => ({ tag: o.tag, type: o.type, settings: o.settings ?? {} })), routes: routes.map(storedRoute) }
       touch(n)
       ctx.send(200, { ok: true, row_version: n.row_version })
     },

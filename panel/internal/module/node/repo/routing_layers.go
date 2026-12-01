@@ -82,7 +82,7 @@ func (r *Repo) VisibleEnabledRoutes(ctx context.Context, nodeIDs []uuid.UUID) ([
 	if len(nodeIDs) == 0 {
 		err := r.d.Conn(ctx).Raw(`
 			SELECT id, node_id, group_id, priority, sort_order, matcher::text AS matcher,
-			       outbound_tag, enabled, note, created_at
+			       outbound_tag, enabled, note, audit_id, created_at
 			  FROM node_routes
 			 WHERE enabled AND node_id IS NULL AND group_id IS NULL
 			 ORDER BY priority, sort_order`).Scan(&routes).Error
@@ -92,7 +92,7 @@ func (r *Repo) VisibleEnabledRoutes(ctx context.Context, nodeIDs []uuid.UUID) ([
 	} else {
 		err := r.d.Conn(ctx).Raw(`
 			SELECT id, node_id, group_id, priority, sort_order, matcher::text AS matcher,
-			       outbound_tag, enabled, note, created_at
+			       outbound_tag, enabled, note, audit_id, created_at
 			  FROM node_routes
 			 WHERE enabled
 			   AND ((node_id IS NULL AND group_id IS NULL)

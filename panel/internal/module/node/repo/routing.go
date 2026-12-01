@@ -63,7 +63,7 @@ func (r *Repo) ScopeRouting(ctx context.Context, sc RoutingScope) ([]model.NodeO
 	}
 	var routes []model.NodeRoute
 	if err := r.d.Conn(ctx).Raw(
-		`SELECT id, node_id, group_id, priority, sort_order, matcher::text AS matcher, outbound_tag, enabled, note, created_at
+		`SELECT id, node_id, group_id, priority, sort_order, matcher::text AS matcher, outbound_tag, enabled, note, audit_id, created_at
 		 FROM node_routes WHERE `+cond+` ORDER BY priority, sort_order`, args...,
 	).Scan(&routes).Error; err != nil {
 		return nil, nil, err
@@ -118,14 +118,14 @@ func (r *Repo) insertScopeOutbounds(ctx context.Context, sc RoutingScope, outs [
 
 func (r *Repo) insertScopeRoutes(ctx context.Context, sc RoutingScope, routes []model.NodeRoute) error {
 	var b strings.Builder
-	b.WriteString("INSERT INTO node_routes (node_id, group_id, priority, sort_order, matcher, outbound_tag, enabled, note) VALUES ")
-	args := make([]any, 0, len(routes)*8)
+	b.WriteString("INSERT INTO node_routes (node_id, group_id, priority, sort_order, matcher, outbound_tag, enabled, note, audit_id) VALUES ")
+	args := make([]any, 0, len(routes)*9)
 	for i, rt := range routes {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		b.WriteString("(?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?)")
-		args = append(args, sc.NodeID, sc.GroupID, rt.Priority, rt.SortOrder, rt.Matcher, rt.OutboundTag, rt.Enabled, rt.Note)
+		b.WriteString("(?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?)")
+		args = append(args, sc.NodeID, sc.GroupID, rt.Priority, rt.SortOrder, rt.Matcher, rt.OutboundTag, rt.Enabled, rt.Note, rt.AuditID)
 	}
 	if err := r.d.Conn(ctx).Exec(b.String(), args...).Error; err != nil {
 		return routingErr(err)

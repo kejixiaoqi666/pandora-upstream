@@ -7,7 +7,7 @@ import (
 
 // 面板会协商的每项能力在后台都有说明（新加能力忘了登记就红）。
 func TestCapabilitiesCoverPanelFeatures(t *testing.T) {
-	want := append(slices.Clone(panelFeatures), FeatureAccessV1)
+	want := append(slices.Clone(panelFeatures), FeatureAccessV1, FeatureAudit)
 	var have []string
 	for _, d := range nodeCapabilities {
 		if d.label == "" || d.missing == "" {
@@ -37,7 +37,7 @@ func TestCapabilitiesOf(t *testing.T) {
 	full := byCode(capabilitiesOf(SessionTransportFacts{
 		Features: []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureDefenseV1, FeatureHy2Hop, FeatureAccessV1,
 			FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit, FeatureRuleSets,
-			FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP}, DNSKnown: true,
+			FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureAudit}, DNSKnown: true,
 	}))
 	for code, v := range full {
 		if !v.Supported || v.Reason != "" {

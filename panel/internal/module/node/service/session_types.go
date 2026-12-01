@@ -148,6 +148,8 @@ const (
 	OutDefenseRules
 	// OutAccessAck：访问留证入库确认（ReportID）
 	OutAccessAck
+	// OutAuditAck：分流规则审计入库确认（ReportID）
+	OutAuditAck
 	// OutRuleSets：补发分流规则集（RuleSets），节点回执 rule_set_missing 时用；随配置补发的挂在 Config.RuleSets 上
 	OutRuleSets
 )

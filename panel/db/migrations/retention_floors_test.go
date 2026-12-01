@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"testing"
 
+	accesssvc "github.com/aegispanel/aegis/internal/module/access/service"
 	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
@@ -40,6 +41,8 @@ func TestRetentionFloorsMatchCode(t *testing.T) {
 		"purge_audit_events":             {minOf(settingssvc.RetentionAudit)},
 		"purge_audit_session_events":     {minOf(settingssvc.RetentionAuditSession)},
 		"purge_guard_gateway_history":    {minOf(settingssvc.RetentionGuardRollup)},
+		"purge_audit_reports":            {accesssvc.AuditReportRetentionDays},
+		"purge_audit_daily":              {accesssvc.AuditDailyRetentionDays},
 	}
 	days := regexp.MustCompile(`now\(\) - interval '(\d+) days?'`)
 	for fn, w := range want {

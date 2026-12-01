@@ -236,6 +236,8 @@ func recvLoop(ctx context.Context, stream Stream, sess *service.Session, serial 
 			sess.HandleOnline(ctx, OnlineFromProto(body.Online))
 		case *nodev1.SessionRequest_AccessReport:
 			sess.HandleAccess(ctx, body.AccessReport.GetReportId(), AccessFromProto(body.AccessReport))
+		case *nodev1.SessionRequest_AuditReport:
+			sess.HandleAudit(ctx, body.AuditReport.GetReportId(), AuditFromProto(body.AuditReport))
 		case *nodev1.SessionRequest_DefenseReport:
 			sess.HandleDefense(ctx, DefenseFromProto(body.DefenseReport))
 		case *nodev1.SessionRequest_ConfigAck:

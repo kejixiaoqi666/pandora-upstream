@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
-import { canonicalTag, emptyBody, globalRouting, isBuiltin, setDanglingSource, validateRouting, type RoutedNode } from './nodes-infra.ts'
+import { canonicalTag, emptyBody, globalRouting, isBuiltin, setDanglingSource, storedRoute, validateRouting, type RoutedNode } from './nodes-infra.ts'
 
 const err = (status: number, code: string, message: string, fields?: Record<string, string>): MockResult => ({ status, body: { error: { code, message, ...(fields ? { fields } : {}) } } })
 const invalid = (fields: Record<string, string>) => err(422, 'validation_failed', '请求参数校验未通过', fields)
@@ -32,10 +32,10 @@ function group(name: string, description: string, sort_order: number, outbounds:
 
 export const routeGroups: RouteGroup[] = [
   group('香港 · 流媒体解锁', '香港节点的 Netflix / Disney+ 走解锁出口', 10, [{ tag: 'HK-UNLOCK', type: 'http', settings: { server: 'unlock-hk.example.invalid', server_port: 443, tls: true } }], [
-    { priority: 10, matcher: { domain_suffix: ['netflix.com', 'nflxvideo.net', 'disneyplus.com'] }, outbound_tag: 'HK-UNLOCK', enabled: true, note: '流媒体解锁' },
+    { priority: 10, matcher: { domain_suffix: ['netflix.com', 'nflxvideo.net', 'disneyplus.com'] }, outbound_tag: 'HK-UNLOCK', enabled: true, note: '流媒体解锁', audit: '流媒体' },
   ]),
   group('日本 · 中转', '日本节点回程走中转', 20, [{ tag: 'JP-RELAY', type: 'shadowsocks', settings: { server: 'relay-jp.example.invalid', server_port: 8388 } }], [
-    { priority: 10, matcher: { domain_suffix: ['jp', 'nicovideo.jp'] }, outbound_tag: 'JP-RELAY', enabled: true, note: '日本站点' },
+    { priority: 10, matcher: { domain_suffix: ['jp', 'nicovideo.jp'] }, outbound_tag: 'JP-RELAY', enabled: true, note: '日本站点', audit: '' },
   ]),
 ]
 
@@ -116,7 +116,7 @@ function normalizeIds(raw: unknown, field: string): string[] | MockResult {
   return [...new Set((ids as string[]).map((x) => x.toLowerCase()))].sort()
 }
 
-const parseRoutes = (routes: readonly Json[]) => routes.map((r, i) => ({ priority: Number(r.priority) || (i + 1) * 10, matcher: (r.matcher as Json) ?? {}, outbound_tag: canonicalTag(r.outbound_tag), enabled: r.enabled === true, note: text(r.note) }))
+const parseRoutes = (routes: readonly Json[]) => routes.map(storedRoute)
 const parseOutbounds = (outbounds: ReadonlyArray<{ tag: string; type: string; settings?: unknown }>) => outbounds.map((o) => ({ tag: o.tag.trim(), type: o.type.trim().toLowerCase(), settings: o.settings ?? {} }))
 
 /** 节点生效路由（routing_merge.go）：层 = 节点 → 所在各组 → 全局，带来源 */
@@ -136,7 +136,7 @@ function effective(n: RoutedNode) {
       else outbounds.push(row)
     }
   }
-  const routes = layers.flatMap((l) => l.routes.filter((r) => r.enabled).map((r) => ({ matcher: r.matcher, outbound: canonicalTag(r.outbound_tag), source: l.source })))
+  const routes = layers.flatMap((l) => l.routes.filter((r) => r.enabled).map((r) => ({ matcher: r.matcher, outbound: canonicalTag(r.outbound_tag), source: l.source, audit: text(r.audit) })))
   return { groups: groups.map(groupRef), outbounds, routes }
 }
 

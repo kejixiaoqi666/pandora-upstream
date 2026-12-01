@@ -91,6 +91,8 @@ type Service struct {
 	defense    OpsDefense
 	// nodeAccess 是节点访问留证的读端口（node_access.go），装配时注入；没装配时「节点访问」回 503
 	nodeAccess OpsNodeAccess
+	// auditHits 是分流规则审计命中的读端口（audit_hits.go），装配时注入；没装配时回 503
+	auditHits OpsAuditHits
 
 	geo *geoip.Resolver
 
@@ -257,6 +259,7 @@ func (s *Service) MissingPorts() []string {
 		{"OpsGroupUsage", s.groupUsage != nil},
 		{"OpsDefense", s.defense != nil},
 		{"OpsNodeAccess", s.nodeAccess != nil},
+		{"OpsAuditHits", s.auditHits != nil},
 		{"JobQueue", s.queue != nil},
 		{"WebhookEvents", s.events != nil},
 		{"TrialGranter", s.trials != nil},

@@ -215,6 +215,8 @@ func buildServices(r *runtime) (*services, error) {
 	// 缺省关：后台开关 security.access_evidence 打开以后才向节点声明 access_v1、才入账
 	accessSvc.UseSwitches(settingsSvc)
 	nodeSvc.UseAccess(accessSvc)
+	// 分流规则审计（audit_v1）：审计名登记与命中入账也在 access，没有单独开关（规则带了审计名才计数）
+	nodeSvc.UseAudit(accessSvc)
 	// IP 归属地（ip2region 离线库）：没放数据文件只记一条 Info、归属地留空；文件在却打不开才 Warn。启动都不受影响
 	// IPv6 库同理：缺省路径指向发布包装好的文件，没有这个文件（开发机、旧发布包）只记 Info，IPv6 来源不标归属地
 	var geo *geoip.Resolver
@@ -285,6 +287,8 @@ func buildServices(r *runtime) (*services, error) {
 	securitySvc.UseAlerter(guardAlerts{n: notifySvc})
 	securitySvc.UseBlockedSubs(guardBlockedSubs{s: subSvc})
 	securitySvc.UseFetchSource(guardFetches{s: subSvc})
+	// 防御中心「规则审计」：access 的按订阅汇总经 subscription 换成账号
+	securitySvc.UseAuditRules(guardAudit{a: accessSvc, s: subSvc})
 	securitySvc.UseBehavior(guardFetches{s: subSvc}, identitySvc, guardAccounts{id: identitySvc})
 	// 订阅水印：开关在防御设置里，订阅拉取读开关；溯源按标记查回凭据
 	securitySvc.UseMarkTracer(guardMarks{s: subSvc})
@@ -362,6 +366,7 @@ func buildServices(r *runtime) (*services, error) {
 	// 分别经 ledger、notify、catalog/promo/node 取。
 	identitySvc.UseOpsSubscriptions(subSvc)
 	identitySvc.UseOpsNodeAccess(accessSvc)
+	identitySvc.UseOpsAuditHits(accessSvc)
 	identitySvc.UseOpsOrders(opsOrderAdapter{s: orderSvc})
 	identitySvc.UseOpsWallets(opsWalletAdapter{l: ledgerSvc})
 	identitySvc.UseOpsTelegram(notifySvc)

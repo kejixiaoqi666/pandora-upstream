@@ -46,8 +46,8 @@ describe('route group references and sources', () => {
 
   it('counts and renames references exactly, like the backend and pdnd', () => {
     const rows = [
-      { kind: 'domain_suffix' as const, value: '1', outbound: 'HK', enabled: true, note: '' },
-      { kind: 'domain_suffix' as const, value: '2', outbound: 'hk', enabled: true, note: '' },
+      { kind: 'domain_suffix' as const, value: '1', outbound: 'HK', enabled: true, note: '', audit: '' },
+      { kind: 'domain_suffix' as const, value: '2', outbound: 'hk', enabled: true, note: '', audit: '' },
     ]
     expect(rulesUsing(rows, ' HK ')).toBe(1)
     expect(renameOutbound(rows, 'HK', 'HK-2').map((r) => r.outbound)).toEqual(['HK-2', 'hk'])
@@ -70,10 +70,11 @@ describe('route group schemas', () => {
     const eff = effectiveRoutingSchema.parse({
       groups: [{ id: G.id, name: '香港', sort_order: 10 }],
       outbounds: [{ tag: 'pub', type: 'http', settings: {}, source: { scope: 'group', group_id: G.id, group_name: '香港' } }],
-      routes: [{ matcher: { port: ['443'] }, outbound: 'pub', source: { scope: 'global' } }],
+      routes: [{ matcher: { port: ['443'] }, outbound: 'pub', source: { scope: 'global' }, audit: 'SMTP 外发' }],
     })
     expect(eff.routes[0]!.source.group_name).toBeUndefined()
-    expect(() => effectiveRoutingSchema.parse({ groups: [], outbounds: [], routes: [{ matcher: {}, outbound: 'x', source: { scope: 'pool' } }] })).toThrow()
+    expect(eff.routes[0]!.audit).toBe('SMTP 外发')
+    expect(() => effectiveRoutingSchema.parse({ groups: [], outbounds: [], routes: [{ matcher: {}, outbound: 'x', source: { scope: 'pool' }, audit: '' }] })).toThrow()
   })
 })
 

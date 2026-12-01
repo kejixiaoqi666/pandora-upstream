@@ -227,7 +227,10 @@ export const ADVANCED_PANES: Readonly<Record<string, ReadonlyArray<readonly [str
     ['geo', 'IP 归属'],
     ['probes', '探测路径'],
   ],
-  'security:logs': [['ranking', '来源排行']],
+  'security:logs': [
+    ['ranking', '来源排行'],
+    ['audit-rules', '规则审计'],
+  ],
 }
 
 /** 当前页签的子页：地址里第一个路径段认得就用它，否则取默认子页；这个页签没有子页时为 null */
@@ -286,7 +289,7 @@ const PALETTE_EXTRAS: ReadonlyArray<readonly [ModuleKey, string | null, string]>
   ['subscription', null, '订阅模板 / 订阅域名'],
   ['system', 'templates', '实发测试信'],
   ['security', 'todo', '共享 IP 聚类 / 设备策略'],
-  ['security', 'logs', 'IP 访问排行 / 订阅更新排行 / 账号综合排行'],
+  ['security', 'logs', 'IP 访问排行 / 订阅更新排行 / 账号综合排行 / 分流规则审计'],
 ]
 
 const isModule = (value: string): value is ModuleKey => Object.hasOwn(MODULES, value)

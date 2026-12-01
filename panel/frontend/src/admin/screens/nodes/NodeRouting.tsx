@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { Button, Empty, IconClose, Input, QueryView, Select, useToast } from '../../../ui'
-import { MATCH_KINDS, MATCH_PLACEHOLDERS, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './logic'
+import { MATCH_KINDS, MATCH_PLACEHOLDERS, MAX_AUDIT_NAME, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './logic'
 import { EffectivePreview, NodeGroupMembership } from './NodeRouteGroups'
 import css from './nodes.module.css'
 import { useEffectiveRouting, useFailure, useGlobalRouting, useInvalidateNodes, useNodeRouting } from './queries'
@@ -142,7 +142,7 @@ export function AddRuleButton({ rows, disabled, onChange }: { rows: RuleRow[]; d
 }
 
 /**
- * 规则行编辑器：匹配类型 + 值 + 出站，上下移与删除。启用与备注不在界面上编辑，保存时原样带回。
+ * 规则行编辑器：匹配类型 + 值 + 出站 + 审计名，上下移与删除。启用与备注不在界面上编辑，保存时原样带回。
  * 旧匹配类型（域名、端口、网络、来源）的规则只读显示匹配条件、原样保存；出站仍可改，也可移动或删除。
  * inlineAdd 为 false 时由调用方把 AddRuleButton 放在段头
  */
@@ -180,6 +180,9 @@ export function RuleRows({
           <span className={css.rKind}>匹配类型</span>
           <span className={css.rValue}>内容</span>
           <span className={css.rOut}>出站</span>
+          <span className={css.rAudit} title="填了节点就按订阅统计命中这条规则的次数，不记访问内容；在「安全 › 日志 › 规则审计」里看">
+            审计名
+          </span>
           <span className={css.rNote}>备注</span>
           <span className={`${css.ruleTools} ${css.rTools}`}>顺序</span>
         </div>
@@ -199,6 +202,7 @@ export function RuleRows({
             </>
           )}
           <Select aria-label="出站" size="sm" fieldClassName={css.rOut} placeholder="选择出站" value={r.outbound} disabled={disabled} onChange={(e) => update(i, { outbound: e.target.value })} options={outbounds.map(([value, label]) => ({ value, label }))} />
+          <Input aria-label={`第 ${i + 1} 条审计名`} size="sm" fieldClassName={css.rAudit} value={r.audit} disabled={disabled} placeholder="不审计" maxLength={MAX_AUDIT_NAME} onChange={(e) => update(i, { audit: e.target.value })} />
           <span className={`${css.rNote} ${css.faint} ${css.ellipsis}`} title={r.note || undefined}>{r.note || '—'}</span>
           <span className={`${css.ruleTools} ${css.rTools}`}>
             <Button size="xs" variant="ghost" aria-label={`第 ${i + 1} 条上移`} disabled={disabled || i === 0} onClick={() => move(i, -1)}>

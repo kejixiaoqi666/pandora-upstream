@@ -301,9 +301,9 @@
 .ruleRow {
   display: grid;
   grid-template-areas:
-    'no kind value out note tools'
-    '. err err err err err';
-  grid-template-columns: 20px 120px minmax(0, 1fr) 160px minmax(0, 120px) auto;
+    'no kind value out audit note tools'
+    '. err err err err err err';
+  grid-template-columns: 20px 120px minmax(0, 1fr) 160px 110px minmax(0, 120px) auto;
   gap: 4px 8px;
   align-items: center;
   padding: 8px 10px;
@@ -339,6 +339,10 @@
 
 .rOut {
   grid-area: out;
+}
+
+.rAudit {
+  grid-area: audit;
 }
 
 .rNote {
@@ -380,6 +384,7 @@
       'no kind tools'
       '. value value'
       '. out out'
+      '. audit audit'
       '. err err';
     grid-template-columns: 20px minmax(0, 1fr) auto;
   }

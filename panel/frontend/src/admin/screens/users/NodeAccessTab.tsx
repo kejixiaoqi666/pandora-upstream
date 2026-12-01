@@ -1,11 +1,11 @@
-// 用户详情「节点访问」页签：账号在节点上访问了哪些目标（按 UTC 日汇总）。来源 IP 默认打码，「显示」走溯源同一套令牌并写审计。
+// 用户详情「节点访问」页签：账号在节点上访问了哪些目标（按 UTC 日汇总），以及命中带审计名的分流规则的次数。来源 IP 默认打码，「显示」走溯源同一套令牌并写审计。
 import { useEffect, useState } from 'react'
 import { formatCount, formatDateTime } from '../../../core/format'
 import { Button, Empty, Pager, QueryView, SearchField, Segmented, Table } from '../../../ui'
 import { useFailure } from '../../actions'
 import { Callout, SectionTitle } from '../../kit'
 import { useTraceReveal } from '../security/queries'
-import { NODE_ACCESS_PAGE, useNodeAccess, type UserDetail } from './api'
+import { NODE_ACCESS_PAGE, useNodeAccess, useUserAuditHits, type UserDetail } from './api'
 import css from './Detail.module.css'
 import { ACCESS_RANGES, accessRange, activeText, accessSourceText, accessTarget, gapLines, type AccessRange } from './nodeAccess'
 
@@ -16,6 +16,7 @@ export function NodeAccessTab({ d, now }: { d: UserDetail; now: Date }) {
   const [offset, setOffset] = useState(0)
   const range = accessRange(days, now)
   const q = useNodeAccess(d.id, { ...range, dst, offset })
+  const audit = useUserAuditHits(d.id, Number(days))
 
   useEffect(() => {
     if (dstText === dst) return
@@ -134,6 +135,22 @@ export function NodeAccessTab({ d, now }: { d: UserDetail; now: Date }) {
             </>
           )
         }}
+      </QueryView>
+      <SectionTitle hint="分流规则填了审计名才统计 · 只有次数，不记访问内容">规则审计</SectionTitle>
+      <QueryView query={audit} rows={2} isEmpty={(p) => p.items.length === 0} empty={<Empty bare title="这段时间没有命中" description="这个账号没有命中带审计名的分流规则。" />}>
+        {(p) => (
+          <Table
+            boxed
+            label="规则审计"
+            rowKey={(r) => `${r.day}|${r.name}`}
+            rows={p.items}
+            columns={[
+              { key: 'day', header: '日期', width: '110px', render: (r) => <span className={css.muted}>{r.day}</span> },
+              { key: 'name', header: '审计名', render: (r) => r.name },
+              { key: 'hits', header: '命中次数', width: '110px', align: 'right', render: (r) => formatCount(r.hits) },
+            ]}
+          />
+        )}
       </QueryView>
     </section>
   )

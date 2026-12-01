@@ -48,6 +48,8 @@ type Session struct {
 	// accessV1 是建流时协商出的 access_v1（会话期间不变；面板没装配入账端口就不会协商）；
 	// accessOffered 是节点在 Hello 里声明了 access_v1（开关切换后据此判断这条流要不要重连重新协商）。
 	accessV1, accessOffered bool
+	// auditV1 是建流时协商出的 audit_v1（会话期间不变；面板没装配审计端口就不会协商）
+	auditV1 bool
 	// accessGen 是建流读开关前记下的 Sessions.accessGen（会话期间不变）。
 	accessGen   uint64
 	defenseSent int64
@@ -117,6 +119,10 @@ func newSession(ctx context.Context, m *Sessions, serverID uuid.UUID, id string,
 	if ab, ok := m.b.(AccessBackend); ok && s.accessOffered && ab.AccessEnabled(ctx) {
 		s.features = append(s.features, FeatureAccessV1)
 		s.accessV1 = true
+	}
+	if ab, ok := m.b.(AuditBackend); ok && slices.Contains(h.Features, FeatureAudit) && ab.AuditEnabled() {
+		s.features = append(s.features, FeatureAudit)
+		s.auditV1 = true
 	}
 	s.dnsProviders, s.dnsKnown = parseDNSProviders(h.Features)
 	s.upgrade = fleetsvc.SessionUpgradeInfo{

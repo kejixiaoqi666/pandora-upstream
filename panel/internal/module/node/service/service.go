@@ -47,6 +47,8 @@ type Service struct {
 
 	// access 是访问留证的入账端口（access.go 的 UseAccess）；可选，没装配就不声明 access_v1
 	access AccessSink
+	// audits 是分流规则审计的端口（audit.go 的 UseAudit）；可选，没装配就不声明 audit_v1、规则不能带审计名
+	audits AuditSink
 
 	// 目录与用户组的读写面（pools_ports.go 的 UseCatalog、UseUserGroups、UseVersionsInUse）
 	// grants 是名单与订阅线路读的有效独立节点授权（grant_nodes.go 的 UseNodeGrants）

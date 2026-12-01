@@ -398,6 +398,22 @@ export function useNodeAccess(id: string, query: { from: string; to: string; dst
   })
 }
 
+/** 账号的分流规则审计命中：每天每个审计名的次数，只有名字与次数 */
+const userAuditHitsSchema = z.object({
+  days: z.number(),
+  items: z.array(z.object({ day: z.string(), name: z.string(), hits: z.number() })),
+})
+
+export function useUserAuditHits(id: string, days: number) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...UK, 'audit-hits', id, days],
+    queryFn: ({ signal }) => api.get(`v1/users/${encodeURIComponent(id)}/audit-hits`, userAuditHitsSchema, { signal, query: { days } }),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  })
+}
+
 export function useUserPurgePreview(id: string, enabled: boolean) {
   const api = useApi()
   return useQuery({

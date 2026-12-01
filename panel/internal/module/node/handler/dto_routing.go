@@ -26,6 +26,8 @@ type routeDTO struct {
 	OutboundTag string          `json:"outbound_tag"`
 	Enabled     bool            `json:"enabled"`
 	Note        string          `json:"note"`
+	// Audit 是审计名，空 = 不审计（分流规则审计，audit_v1）
+	Audit string `json:"audit"`
 }
 
 type routeGroupRefDTO struct {
@@ -51,6 +53,7 @@ type effectiveRouteDTO struct {
 	Matcher  json.RawMessage  `json:"matcher"`
 	Outbound string           `json:"outbound"`
 	Source   routingSourceDTO `json:"source"`
+	Audit    string           `json:"audit"`
 }
 
 // ---- 请求 ----
@@ -202,7 +205,7 @@ func routesFromService(in []service.RoutingRule) []routeDTO {
 	for _, r := range in {
 		out = append(out, routeDTO{
 			Priority: r.Priority, Matcher: rawOrEmpty(r.Matcher), OutboundTag: r.OutboundTag,
-			Enabled: r.Enabled, Note: r.Note,
+			Enabled: r.Enabled, Note: r.Note, Audit: r.Audit,
 		})
 	}
 	return out
@@ -238,7 +241,7 @@ func effectiveFromService(in service.EffectiveRouting) effectiveRoutingResponse 
 	}
 	for _, r := range in.Routes {
 		out.Routes = append(out.Routes, effectiveRouteDTO{
-			Matcher: rawOrEmpty(r.Matcher), Outbound: r.Outbound, Source: sourceFromService(r.Source),
+			Matcher: rawOrEmpty(r.Matcher), Outbound: r.Outbound, Source: sourceFromService(r.Source), Audit: r.Audit,
 		})
 	}
 	return out
@@ -267,6 +270,7 @@ func routingInputFromDTO(outs []outboundDTO, routes []routeDTO) service.RoutingI
 	for _, r := range routes {
 		in.Routes = append(in.Routes, service.RoutingRule{
 			Priority: r.Priority, Matcher: r.Matcher, OutboundTag: r.OutboundTag, Enabled: r.Enabled, Note: r.Note,
+			Audit: r.Audit,
 		})
 	}
 	return in

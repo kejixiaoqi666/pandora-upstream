@@ -25,6 +25,7 @@ import { IPIntelTab } from '../ipintel/IPIntelTab'
 import { AccessTab } from './AccessTab'
 import { AlertsTab } from './AlertsTab'
 import { AuditTab } from './AuditTab'
+import { AuditRulesView } from './AuditRulesView'
 import { HomeOverview } from './HomeOverview'
 import { GatewayHistoryTab } from './GatewayHistoryTab'
 import { RiskTab } from './RiskTab'
@@ -90,6 +91,8 @@ function advanced(tab: string, pane: string) {
       return <ProbesTab />
     case 'logs/ranking':
       return <RankingTab />
+    case 'logs/audit-rules':
+      return <AuditRulesView />
     default:
       return null
   }
@@ -97,7 +100,7 @@ function advanced(tab: string, pane: string) {
 
 const ADVANCED_HINT: Record<string, string> = {
   'security:lists': '按来源网络看占比、看扫描器在撞什么路径',
-  'security:logs': 'IP 访问、订阅更新、账号综合三张排行',
+  'security:logs': 'IP 访问、订阅更新、账号综合三张排行；分流规则审计的命中次数',
 }
 
 // 面板自己的判定与防御（待处理、防御）顶上放待处理条；名单、日志不放。

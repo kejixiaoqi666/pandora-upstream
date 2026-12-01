@@ -34,7 +34,9 @@ type NodeRoute struct {
 	OutboundTag string     `gorm:"column:outbound_tag"`
 	Enabled     bool       `gorm:"column:enabled"`
 	Note        string     `gorm:"column:note"`
-	CreatedAt   time.Time  `gorm:"column:created_at;autoCreateTime"`
+	// AuditID 指向 access 模块的 audit_names.id（迁移 00178），NULL 表示不审计。
+	AuditID   *int64    `gorm:"column:audit_id"`
+	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime"`
 }
 
 // TableName 固定表名。

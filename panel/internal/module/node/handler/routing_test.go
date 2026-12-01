@@ -190,7 +190,7 @@ func TestRoutingDTOShapes(t *testing.T) {
 		t.Fatalf("groups 应为 []：%v", m["groups"])
 	}
 	keys, _ = routingKeys(t, eff.Routes[0])
-	routingWantKeys(t, keys, "matcher", "outbound", "source")
+	routingWantKeys(t, keys, "matcher", "outbound", "source", "audit")
 	keys, om := routingKeys(t, eff.Outbounds[0])
 	routingWantKeys(t, keys, "tag", "type", "settings", "source")
 	if s, ok := om["settings"].(map[string]any); !ok || len(s) != 0 {
@@ -198,7 +198,7 @@ func TestRoutingDTOShapes(t *testing.T) {
 	}
 
 	keys, _ = routingKeys(t, routesFromService([]service.RoutingRule{{Priority: 10, OutboundTag: "direct"}})[0])
-	routingWantKeys(t, keys, "priority", "matcher", "outbound_tag", "enabled", "note")
+	routingWantKeys(t, keys, "priority", "matcher", "outbound_tag", "enabled", "note", "audit")
 	keys, _ = routingKeys(t, globalRoutingResponse{})
 	routingWantKeys(t, keys, "revision", "outbounds", "routes", "online_nodes")
 	keys, _ = routingKeys(t, globalRoutingSavedResponse{OK: true})

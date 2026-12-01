@@ -811,6 +811,8 @@ export interface RuleRow {
   /** 界面不编辑启用与备注，保存时原样带回 */
   enabled: boolean
   note: string
+  /** 审计名：填了节点就按订阅统计命中这条规则的次数（不记访问内容），空 = 不审计 */
+  audit: string
   /** 旧匹配类型（或多个匹配键）：matcher 原样保存，界面只读显示 label 与 value */
   legacy?: { label: string; value: string; matcher: Record<string, unknown> }
 }
@@ -819,7 +821,7 @@ const listText = (raw: unknown) => (Array.isArray(raw) ? raw : [raw]).map(String
 
 export function routeToRow(r: Route): RuleRow {
   const entries = Object.entries(r.matcher)
-  const base = { outbound: r.outbound_tag, enabled: r.enabled, note: r.note }
+  const base = { outbound: r.outbound_tag, enabled: r.enabled, note: r.note, audit: r.audit }
   if (entries.length === 0) return { ...base, kind: 'fallback', value: '' }
   const [key, raw] = entries[0]!
   const kind = ALIASES[key]
@@ -837,7 +839,18 @@ export function routeToRow(r: Route): RuleRow {
 }
 
 /** 新加的一条规则：域名后缀走直连 */
-export const newRule = (): RuleRow => ({ kind: 'domain_suffix', value: '', outbound: 'direct', enabled: true, note: '' })
+export const newRule = (): RuleRow => ({ kind: 'domain_suffix', value: '', outbound: 'direct', enabled: true, note: '', audit: '' })
+
+/** 审计名最长字符数，与 Go accesssvc.MaxAuditNameLen 一致 */
+export const MAX_AUDIT_NAME = 32
+
+/** 审计名的错误（与 Go accesssvc.CleanAuditName 一致：去首尾空白后不超过 32 个字符、不含控制字符），没错为 null */
+export function auditNameError(raw: string): string | null {
+  const name = raw.trim()
+  if ([...name].length > MAX_AUDIT_NAME) return `审计名最多 ${MAX_AUDIT_NAME} 个字符`
+  if ([...name].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) return '审计名不能含控制字符'
+  return null
+}
 
 /** 规则行 → PUT 的 routes；优先级按序号 ×10；错误以序号为键。旧类型的 matcher 原样带回 */
 export function rowsToRoutes(rows: readonly RuleRow[]): { routes: Array<Record<string, unknown>>; errors: Record<number, string> } {
@@ -861,7 +874,9 @@ export function rowsToRoutes(rows: readonly RuleRow[]): { routes: Array<Record<s
       matcher = { [r.kind]: parts }
     }
     if (!r.outbound) errors[i] ??= '选择出站'
-    return { priority: (i + 1) * 10, matcher, outbound_tag: r.outbound, enabled: r.enabled, note: r.note.trim() }
+    const auditErr = auditNameError(r.audit)
+    if (auditErr) errors[i] ??= auditErr
+    return { priority: (i + 1) * 10, matcher, outbound_tag: r.outbound, enabled: r.enabled, note: r.note.trim(), audit: r.audit.trim() }
   })
   const lastEnabled = rows.map((r, i) => (r.enabled ? i : -1)).filter((i) => i >= 0)
   rows.forEach((r, i) => {

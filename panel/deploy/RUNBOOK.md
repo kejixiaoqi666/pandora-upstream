@@ -704,17 +704,17 @@ sudo systemd-run --pipe --quiet --uid=pandora -p EnvironmentFile=/etc/pandora/se
 
 ### 收编过朋友迁移的库（00178、00179）升级之前
 
-库里已执行过朋友那边的 00178（分流规则审计）、00179（套餐版本连接数上限）时，升级到收编了它们的版本之前先做两条预检（只读），任一不为 0 就停下，不按这个方案升级，先问用户；从预检到升级期间停写：
+库里已执行过朋友那边的 00178（分流规则审计）、00179（套餐版本连接数上限）时，升级到收编了它们的版本之前先做两条预检（只读）。连接数上限那条不为 0 就停下，不按这个方案升级，先问用户；审计那条只是记下来对账：00206 起面板读写这三张表，表结构与朋友那边相同，已有的审计名、编号与命中照常沿用；从预检到升级期间停写：
 
 ```sql
--- 分流规则审计（00178）：功能代码还没收编，面板不读不写这三张表；彻底删除用户由 00201 清 audit_daily
+-- 分流规则审计（00178）：00206 起面板读写（审计名、命中入账、保留期清理）；彻底删除用户由 00201 清 audit_daily
 SELECT (SELECT count(*) FROM audit_names), (SELECT count(*) FROM audit_reports), (SELECT count(*) FROM audit_daily),
        (SELECT count(*) FROM node_routes WHERE audit_id IS NOT NULL);
 -- 连接数上限（00179）：面板不再下发，节点不再限制连接数，下次发布新版本时这个值会变空
 SELECT count(*) FROM plan_versions WHERE max_conns IS NOT NULL;
 ```
 
-审计表不为 0 时，先查朋友那边的彻底删除有没有清过 `audit_daily`；能直接删的只有找不到订阅的孤儿行（`node_uid` 在 `subscriptions` 里查不到的）。
+升级后对账：`node_routes` 里带 `audit_id` 的规则在后台路由页的「审计名」列显示原名字，安全「日志 › 高级 › 规则审计」能看到升级前的命中（保留 90 天）。00206 之后 `audit_reports` 只能插入、`audit_daily` 不能删，过期行由每天的保留期清理经 `purge_audit_reports`（35 天）、`purge_audit_daily`（90 天）删；找不到订阅的孤儿行（`node_uid` 在 `subscriptions` 里查不到的）不影响读，等它过期。
 
 ### 升级到带套餐软删（迁移 00192）的版本之前
 

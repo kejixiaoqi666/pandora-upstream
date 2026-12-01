@@ -4,7 +4,7 @@ import "slices"
 
 // 机器的可选能力清单（批 5.3）：后台服务器详情的「机器」列表按这张表逐项说明这台在线机器与面板协商到了什么，
 // 没协商到的写清原因与影响，免得「端口跳跃没下发」「防御没生效」只能翻日志。能力名、中文名与说明只在这里。
-// 协商口径不在这里：见 session_queue.go 的 newSession（Hello.features ∩ panelFeatures，访问留证另看建流时的面板开关）。
+// 协商口径不在这里：见 session_queue.go 的 newSession（Hello.features ∩ panelFeatures，访问留证另看建流时的面板开关，分流规则审计看装没装审计端口）。
 
 // CapabilityView 是一台在线机器的一项可选能力。Reason 只在不支持时有：为什么没有、缺了会怎样。
 type CapabilityView struct {
@@ -36,6 +36,7 @@ var nodeCapabilities = []capabilityDef{
 	{FeatureListenIP, "监听 IP", "节点端版本不支持：这台服务器上设了「监听 IP」的节点不下发（要求服务器上所有在线机器都支持）"},
 	{FeatureUsersDelta, "名单增量", "节点端版本不支持：名单每次整份重发，功能正常，只是流量与内存多一些"},
 	{FeatureAccessV1, "访问留证", "节点端版本不支持：这台机器不上报访问留证，溯源里看不到经它的连接"},
+	{FeatureAudit, "分流规则审计", "节点端版本不支持：这台机器不上报分流规则的命中次数，后台「安全 › 日志」的规则审计里不含经它的连接"},
 }
 
 // capabilityDNSList 是「DNS 托管商清单」这一项的代号（Hello.features 里 dns_providers_v1 标记加 dns: 前缀的那组，见 session_dns.go，不进 panelFeatures）。

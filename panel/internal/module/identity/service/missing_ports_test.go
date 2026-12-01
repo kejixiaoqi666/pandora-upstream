@@ -20,6 +20,7 @@ func TestMissingPortsZeroValueListsAllRequired(t *testing.T) {
 		"OpsGroupUsage",
 		"OpsDefense",
 		"OpsNodeAccess",
+		"OpsAuditHits",
 		"JobQueue",
 		"WebhookEvents",
 		"TrialGranter",
