@@ -26,8 +26,9 @@ func (f *fakeSales) PreviewNodeSales(_ context.Context, id uuid.UUID) (NodeSales
 	return f.impact, nil
 }
 
-func (f *fakeSales) WindDownNodeSales(_ context.Context, _ uuid.UUID, name string, expected decimal.Decimal) (NodeSalesImpact, error) {
-	if !expected.Equal(f.impact.RefundTotal) {
+func (f *fakeSales) WindDownNodeSales(ctx context.Context, id uuid.UUID, name string, expected decimal.Decimal) (NodeSalesImpact, error) {
+	want, _ := f.PreviewNodeSales(ctx, id)
+	if !expected.Equal(want.RefundTotal) {
 		return NodeSalesImpact{}, errs.Newf(errs.Conflict, "退款金额变了")
 	}
 	f.gotNames = append(f.gotNames, name)
@@ -145,10 +146,15 @@ func TestNodeDeletePreviewPG(t *testing.T) {
 	if st, _ := invServingOf(t, e, ctx, b.ID); st != NodeActive {
 		t.Fatalf("挡住时节点不该动：%s", st)
 	}
-	// 只作废、不退款的（后台送的）不挡：节点逐个删掉商品与付费授权之后，服务器能删
+	// 只作废、不退款的（后台送的）不挡：节点逐个删掉商品与付费授权之后，服务器能删；
+	// 会退役的 b 照删节点收尾（作废授权、退款 0），只解绑的草稿节点不动
 	sales.byNode = map[uuid.UUID]NodeSalesImpact{b.ID: {VoidOnlyUsers: 3}}
+	sales.gotNames = nil
 	if err := e.svc.DeleteServer(ctx, srvB.ID, sp.RowVersion); err != nil {
 		t.Fatal(err)
+	}
+	if len(sales.gotNames) != 1 || sales.gotNames[0] != b.Name {
+		t.Fatalf("删服务器只该收尾会退役的节点，收尾了 %v", sales.gotNames)
 	}
 	if st, _ := invServingOf(t, e, ctx, b.ID); st != NodeRetired {
 		t.Fatalf("删服务器后在役节点该退役：%s", st)

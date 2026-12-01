@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
@@ -374,8 +375,21 @@ func (s *Service) DeleteServer(ctx context.Context, id uuid.UUID, rowVersion int
 		if !CanNodeTransition(NodeActive, NodeRetired) {
 			return errs.Wrap(errs.Internal, fmt.Errorf("节点状态机不允许 %s -> %s", NodeActive, NodeRetired))
 		}
-		if err := s.refuseSoldNodes(ctx, id); err != nil {
+		live, err := s.refuseSoldNodes(ctx, id)
+		if err != nil {
 			return err
+		}
+		// 会退役的节点（退役是终态，同删节点）在同一事务里收尾：还卖着的上面已经挡住了，剩下的只有后台送的授权，
+		// 照删节点的口径只作废、不退款（第 32 项），退款合计必然是 0。只解绑的草稿与已停用节点留作配置，授权不动。
+		if s.sales != nil {
+			for _, r := range live {
+				if r.ServingStatus != NodeActive {
+					continue
+				}
+				if _, err := s.sales.WindDownNodeSales(ctx, r.ID, r.Name, decimal.Zero); err != nil {
+					return err
+				}
+			}
 		}
 		if err := s.releaseChainLinksOfServer(ctx, id); err != nil {
 			return err
@@ -441,15 +455,16 @@ func (s *Service) lockServerRow(ctx context.Context, id uuid.UUID) (model.Server
 // serverSoldNodesMsg 是删服务器时名下还有单独在卖的节点（PR #79 审查应改 3）。
 const serverSoldNodesMsg = "这台服务器上有节点还在单独卖或有人付费买着，先到「节点」页逐个删除这些节点（会下架商品、按剩余天数退款），再删服务器"
 
-// refuseSoldNodes 在删服务器的事务里挡住名下还在单独卖的节点（口径同预检的 Sold），fields.nodes 列出节点名。
-func (s *Service) refuseSoldNodes(ctx context.Context, serverID uuid.UUID) error {
+// refuseSoldNodes 在删服务器的事务里挡住名下还在单独卖的节点（口径同预检的 Sold），fields.nodes 列出节点名；
+// 没挡住时返回名下没删、没退役的节点。
+func (s *Service) refuseSoldNodes(ctx context.Context, serverID uuid.UUID) ([]repo.ServerNodeRow, error) {
 	rows, err := s.repo.ServerLiveNodes(ctx, serverID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	sold, err := s.soldNodes(ctx, rows)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var names []string
 	for _, r := range rows {
@@ -458,8 +473,8 @@ func (s *Service) refuseSoldNodes(ctx context.Context, serverID uuid.UUID) error
 		}
 	}
 	if len(names) == 0 {
-		return nil
+		return rows, nil
 	}
-	return &errs.Error{Code: errs.Conflict, Message: serverSoldNodesMsg,
+	return nil, &errs.Error{Code: errs.Conflict, Message: serverSoldNodesMsg,
 		Fields: map[string]string{"reason": "nodes_sold", "nodes": strings.Join(names, "、")}}
 }
