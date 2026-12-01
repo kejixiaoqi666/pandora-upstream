@@ -8,6 +8,7 @@ globs:
 
 - 页面只改自己模块目录。`admin/screens/index.ts` 的 `SCREENS` 登记表：新建模块在这里登记，其余情况不动；后台权限只分有和没有，页面不按权限隐藏入口或按钮，新模块只在 `admin/modules.ts` 的 `MODULES` 登记（见 frontend-shells.md）。
 - 页面内接口回 404 统一显示「不存在或已删除」（`ui/QueryView`），不提权限。
+- 不可撤销的操作（删除、彻底删除、终止这类撤不回的）统一用 `ui` 的 `DangerConfirm`，底部的 `HoldButton` 按满 `HOLD_CONFIRM_MS`（1200 毫秒，`styles/design-tokens.ts`）才执行，不另做输入名称、二次弹窗之类的确认。后台没有重认证（操作前再输一次口令），不加回来。
 - 选中项、筛选、搜索、分页、抽屉标签都放在地址上（`rest` 路径段 + 查询串），刷新、分享、前进后退要落在同一处；改地址用 `core/router` 的 `navigate` / `href`，筛选类回写用 `replace`。
 - 「打开某一条」的地址被外框引用，改路径时同步改外框：`/users/list/<用户id>`、`/billing/orders/<订单id>`、`/nodes/nodes/<节点id>`、`/security/todo/trace?…`（⌘K 实体搜索，`admin/entity-search.ts`）
 - 模块内分层沿用：schemas（zod）→ queries / api（查询键前缀，写后按前缀整体失效）→ logic / model（纯函数，配单测）→ 组件；新逻辑放进纯函数层并补测试，组件只负责摆放。
