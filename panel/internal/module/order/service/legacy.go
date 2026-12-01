@@ -144,25 +144,15 @@ func (s *Service) legacyPage(ctx context.Context, p repo.LegacyListParams, withU
 	return out, nil
 }
 
-// LegacyLastPaidByUser 取每个用户最近一笔历史新购或续费的总额，给仪表盘到期前瞻在没有面板订单时估续费额。
+// LegacyLastPaidByUser 取每个用户最近一笔总额大于 0 的历史新购或续费的总额，给仪表盘到期前瞻在没有面板订单时估续费额。
 func (s *Service) LegacyLastPaidByUser(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
-	return s.legacyLastPaid(ctx, userIDs, []string{"new", "renewal"}, false)
-}
-
-// legacyLastPaid 取每个用户最近一笔种类在 kinds 里、已完成且金额大于 0 的历史订单的金额（用户 id → 元）：
-// 总额（渠道实收），withBalance 时加上旧系统的余额抵扣。
-func (s *Service) legacyLastPaid(ctx context.Context, userIDs []uuid.UUID, kinds []string, withBalance bool) (map[uuid.UUID]decimal.Decimal, error) {
-	rows, err := s.repo.LegacyLastPaidByUser(ctx, userIDs, kinds, withBalance)
+	rows, err := s.repo.LegacyLastPaidByUser(ctx, userIDs, []string{"new", "renewal"}, true)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[uuid.UUID]decimal.Decimal, len(rows))
 	for _, r := range rows {
-		amount := r.Total
-		if withBalance {
-			amount = amount.Add(r.Balance)
-		}
-		out[r.UserID] = amount
+		out[r.UserID] = r.Total
 	}
 	return out, nil
 }

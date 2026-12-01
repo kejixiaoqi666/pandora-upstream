@@ -371,6 +371,54 @@ func TestPlanChangeImportedCreditNeverExceedsLegacyPaid(t *testing.T) {
 	}
 }
 
+// PR #73 补审 B1：留档里最近一笔已完成的单实付为 0（渠道与余额都是 0，如全免券续的一期）是「付了 0」，不是「没有记录」。
+// 原来先滤掉 0 元单：只有这一笔时落到一期价（抵 19.99、应付 980.01），更早还有一笔 500 元单时错拿那一笔（抵 499.86、
+// 应付 500.14）。两种都该抵 0、应付新价 1000。
+func TestPlanChangeImportedLatestLegacyZeroPaid(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		olderPositive bool
+	}{
+		{"只有零元单", false},
+		{"更早还有一笔 500 元单", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ctx := newEnv(t)
+			wall := time.Now().UTC().Truncate(time.Microsecond)
+			e.svc.now = func() time.Time { return wall }
+			user := e.mkUser(t, ctx)
+			planA, versionA, _ := e.mkPlan(t, ctx, 2000, "month")
+			sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+			e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`,
+				wall.Add(-10*day), wall.AddDate(100, 0, 0), sub.ID)
+			if tc.olderPositive {
+				mkLegacyOrder(t, e, ctx, user, "new", "completed", 50000, wall.AddDate(-2, 0, 0))
+			}
+			mkLegacyOrder(t, e, ctx, user, "renewal", "completed", 0, wall.AddDate(-1, 0, 0)) // 余额抵扣缺省 0
+			planB, _, priceB := e.mkPlan(t, ctx, 100000, "month")
+
+			q, exp := e.changeQuote(t, ctx, user, sub.ID, planB)
+			if !q.Credit.IsZero() || !q.Total.Equal(dec("1000.00")) {
+				t.Fatalf("最近一笔实付 0：抵扣 %s、应付 %s，期望 0 与 1000.00：%+v", q.Credit, q.Total, q.CreditDetail)
+			}
+			if d := q.CreditDetail; d != nil && !d.Paid.IsZero() {
+				t.Fatalf("明细的本期付费该是 0：%+v", d)
+			}
+
+			c, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
+				SubscriptionID: sub.ID, PlanID: planB, PriceID: priceB, Checkout: Checkout{Expect: exp},
+			})
+			if err != nil {
+				t.Fatalf("换套餐下单: %v", err)
+			}
+			o := e.order(t, ctx, c.OrderID)
+			mustEq(t, "订单抵扣", o.ProrationCreditAmount, decimal.Zero)
+			mustEq(t, "订单总额", o.TotalAmount, dec("1000.00"))
+			mustEq(t, "订单应付", o.PayableAmount, dec("1000.00"))
+		})
+	}
+}
+
 // 没有旧系统实付记录的迁入订阅（用户 11-30 定）：把原套餐一期在售价当作实付，同一个比例折算，抵扣不超过这一期价。
 // 到期日在 100 年后：旧的「本期总时长 × 日价」会估出上万元，新价也远高于一期价，封顶挡不住错算。
 // 有同档的取同档（季付 50.00，不取更便宜的月付 20.00），没有同档的取单价最低的一档。

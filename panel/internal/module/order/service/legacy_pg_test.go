@@ -65,7 +65,10 @@ func TestLegacyOrders(t *testing.T) {
 		t.Fatalf("销售合计 %s", total)
 	}
 
-	last, err := e.svc.LegacyLastPaidByUser(ctx, []uuid.UUID{a, b})
+	// 仪表盘估续费额只认总额大于 0 的单（与换套餐取实付不同，那边 0 元单也算最近一笔）：只有 0 元单的 c 不估
+	c := e.mkUser(t, ctx)
+	mk(5, c, "renewal", "completed", "0.00")
+	last, err := e.svc.LegacyLastPaidByUser(ctx, []uuid.UUID{a, b, c})
 	if err != nil || !last[a].Equal(decimal.RequireFromString("20.00")) || len(last) != 1 {
 		t.Fatalf("最近一笔 %v err=%v", last, err)
 	}

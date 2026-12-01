@@ -5,8 +5,9 @@ package service
 //	实付   旧系统留档（legacy_orders，迁入工具导入的 Xboard 订单）里这位用户最近一笔已完成的新购、续费或升级单的
 //	       总额 + 余额抵扣（渠道实收加旧系统余额付的部分，不含手续费；全额用余额付的单也算），当作本期付的钱，本期整段当付费时长，再走与付费订阅同一套「剩余时间与剩余流量取少」的比例；
 //	       比例不超过 1，所以抵扣最多折到当初实付（用户 2026-11-30 定，待拍板第 64 项：到期日在 100 年后的迁入订阅
-//	       按旧的「本期总时长 × 日价」估出的钱远超当初实付，一例几百元）。
-//	一期价 留档里找不到实付的：把原套餐「现在在售」的一期价当作实付（与这一份价格快照同周期的那一档，没有同周期的取在售里
+//	       按旧的「本期总时长 × 日价」估出的钱远超当初实付，一例几百元）。最近一笔实付为 0（全免券等）就按 0，抵扣为 0，
+//	       不跳过它去找更早的单、也不落到一期价（PR #73 补审 B1）。
+//	一期价 留档里一笔这几种已完成的单都没有的：把原套餐「现在在售」的一期价当作实付（与这一份价格快照同周期的那一档，没有同周期的取在售里
 //	       一期价最低的一档），同样本期整段当付费时长、同一个比例，抵扣最多折到这一期价（用户 2026-11-30 定）。
 //	上限   两种的抵扣都最多抵到新价（优惠后）：只抵不退，不会像 11-11 那样退进现金余额（11-16 查出过一笔几百元的）
 //
@@ -62,7 +63,23 @@ func importedPaidBasis(b prorationBasis, paid decimal.Decimal, legacy bool) pror
 // legacyPaidKinds 是算迁入订阅实付的旧订单种类：升级单也是这一份当前套餐付的钱（旧系统升级后把之前的单记成「已折抵」）。
 var legacyPaidKinds = []string{"new", "renewal", "upgrade"}
 
-// estimateImported 把 bases 里「订阅套餐、本周期没有付费订单、迁入」的几份换成估算基数：留档里有实付的按实付，没有的按一期在售价。
+// legacyPaidByUser 取 users 各自留档里最近一笔已完成的新购、续费或升级单的实付（总额 + 余额抵扣，两列在这里用 decimal 加）。
+// 不按金额过滤：最近一笔实付为 0（如全免券续的一期）照样是这个人的记录，值为 0；只有留档里一笔也没有的才不在结果里，
+// 由调用方按一期价兜底。不能先滤掉 0 元单，否则会落到一期价、或错拿更早的一笔正价单（PR #73 补审 B1）。
+func (s *Service) legacyPaidByUser(ctx context.Context, users []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	rows, err := s.repo.LegacyLastPaidByUser(ctx, users, legacyPaidKinds, false)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]decimal.Decimal, len(rows))
+	for _, r := range rows {
+		out[r.UserID] = r.Total.Add(r.Balance)
+	}
+	return out, nil
+}
+
+// estimateImported 把 bases 里「订阅套餐、本周期没有付费订单、迁入」的几份换成估算基数：留档里有记录的按实付（实付为 0 的
+// 基数不变，抵扣为 0），一笔记录也没有的按一期在售价。
 func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, bases map[uuid.UUID]prorationBasis) error {
 	var ids []uuid.UUID
 	for _, src := range srcs {
@@ -90,7 +107,7 @@ func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, base
 	if err != nil {
 		return err
 	}
-	paid, err := s.legacyLastPaid(ctx, single, legacyPaidKinds, true)
+	paid, err := s.legacyPaidByUser(ctx, single)
 	if err != nil {
 		return err
 	}
