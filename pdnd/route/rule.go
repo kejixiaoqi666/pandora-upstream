@@ -50,14 +50,14 @@ type Rule struct {
 	OutboundTag string
 
 	domains          map[string]bool // 精确匹配
-	suffixes         []string
+	suffixes         *suffixSet      // 后缀集合（index.go），条数多时查找次数只与域名标签数有关
 	keywords         []string
 	regexps          []*regexp.Regexp
-	cidrs            []netip.Prefix
+	cidrs            *ipSet // 网段区间表（index.go），二分查找
 	geoips           []string
 	ports            map[uint16]bool
 	portRanges       []portRange
-	sourceCIDRs      []netip.Prefix
+	sourceCIDRs      *ipSet
 	sourcePorts      map[uint16]bool
 	sourcePortRanges []portRange
 	networks         map[string]bool
@@ -153,6 +153,8 @@ func compileOne(raw RawRule) (Rule, error) {
 		return r, nil
 	}
 
+	var suffixes []string
+	var cidrs, sourceCIDRs []netip.Prefix
 	for key, val := range raw.Matcher {
 		list, err := toStrings(val)
 		if err != nil {
@@ -173,7 +175,7 @@ func compileOne(raw RawRule) (Rule, error) {
 			for _, s := range list {
 				// 统一成不带前导点的形式。面板上两种写法都有人用，
 				// 不归一化的话 ".example.com" 和 "example.com" 会是两条不同的规则。
-				r.suffixes = append(r.suffixes, strings.ToLower(strings.TrimPrefix(s, ".")))
+				suffixes = append(suffixes, strings.ToLower(strings.TrimPrefix(s, ".")))
 			}
 		case "domain_keyword", "domain_keywords":
 			for _, s := range list {
@@ -193,7 +195,7 @@ func compileOne(raw RawRule) (Rule, error) {
 				if err != nil {
 					return r, err
 				}
-				r.cidrs = append(r.cidrs, p)
+				cidrs = append(cidrs, p)
 			}
 		case "geoip", "geoips":
 			for _, s := range list {
@@ -209,7 +211,7 @@ func compileOne(raw RawRule) (Rule, error) {
 				if err != nil {
 					return r, fmt.Errorf("来源 %w", err)
 				}
-				r.sourceCIDRs = append(r.sourceCIDRs, p)
+				sourceCIDRs = append(sourceCIDRs, p)
 			}
 		case "source_port", "source_ports":
 			if err := addPorts(list, &r.sourcePorts, &r.sourcePortRanges); err != nil {
@@ -244,6 +246,9 @@ func compileOne(raw RawRule) (Rule, error) {
 			return r, fmt.Errorf("不认识的匹配器 %q", key)
 		}
 	}
+	r.suffixes = newSuffixSet(suffixes)
+	r.cidrs = newIPSet(cidrs)
+	r.sourceCIDRs = newIPSet(sourceCIDRs)
 	return r, nil
 }
 
@@ -337,13 +342,13 @@ func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
 			return false
 		}
 	}
-	if len(r.cidrs) > 0 || len(r.geoips) > 0 {
+	if r.cidrs != nil || len(r.geoips) > 0 {
 		if !m.IP.IsValid() || !r.matchIP(m.IP, geo) {
 			return false
 		}
 	}
-	if len(r.sourceCIDRs) > 0 {
-		if !m.SourceIP.IsValid() || !containsIP(r.sourceCIDRs, m.SourceIP) {
+	if r.sourceCIDRs != nil {
+		if !m.SourceIP.IsValid() || !r.sourceCIDRs.contains(m.SourceIP) {
 			return false
 		}
 	}
@@ -351,7 +356,7 @@ func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
 }
 
 func (r *Rule) hasDomainCond() bool {
-	return len(r.domains) > 0 || len(r.suffixes) > 0 ||
+	return len(r.domains) > 0 || r.suffixes != nil ||
 		len(r.keywords) > 0 || len(r.regexps) > 0
 }
 
@@ -371,14 +376,11 @@ func (r *Rule) matchDomain(d string) bool {
 	if r.domains[d] {
 		return true
 	}
-	for _, s := range r.suffixes {
-		// 后缀必须落在标签边界上：suffix "example.com" 应当命中
-		// "a.example.com" 和 "example.com" 本身，但不能命中
-		// "notexample.com" —— 那是两个完全不同的域名。
-		if d == s || (len(d) > len(s) && strings.HasSuffix(d, s) &&
-			d[len(d)-len(s)-1] == '.') {
-			return true
-		}
+	// 后缀必须落在标签边界上：suffix "example.com" 应当命中
+	// "a.example.com" 和 "example.com" 本身，但不能命中
+	// "notexample.com" —— 那是两个完全不同的域名。suffixSet 两种结构都按这个语义比较。
+	if r.suffixes != nil && r.suffixes.match(d) {
+		return true
 	}
 	for _, k := range r.keywords {
 		if strings.Contains(d, k) {
@@ -399,7 +401,7 @@ func (r *Rule) matchIP(ip netip.Addr, geo GeoIP) bool {
 	if ip.Is4In6() {
 		ip = ip.Unmap()
 	}
-	if containsIP(r.cidrs, ip) {
+	if r.cidrs != nil && r.cidrs.contains(ip) {
 		return true
 	}
 	if len(r.geoips) > 0 && geo != nil {
@@ -408,18 +410,6 @@ func (r *Rule) matchIP(ip netip.Addr, geo GeoIP) bool {
 			if cc == want {
 				return true
 			}
-		}
-	}
-	return false
-}
-
-func containsIP(prefixes []netip.Prefix, ip netip.Addr) bool {
-	if ip.Is4In6() {
-		ip = ip.Unmap()
-	}
-	for _, prefix := range prefixes {
-		if prefix.Contains(ip) {
-			return true
 		}
 	}
 	return false
