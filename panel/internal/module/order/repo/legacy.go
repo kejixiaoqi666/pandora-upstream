@@ -92,8 +92,8 @@ func (r *Repo) LegacySalesByPlan(ctx context.Context, from, to time.Time) ([]Leg
 }
 
 // LegacyLastPaidRow 是 LegacyLastPaidByUser 与 LegacyOffsetChains 读出的一笔历史订单：总额（渠道实收）与旧系统余额抵扣
-// 两列分开取，金额在 service 里用 decimal 加（SQL 里不做金额加法）；种类、状态、created_at 与旧系统订单号只给换套餐
-// 顺着折抵追实付用（仪表盘只读 Total）。
+// 两列分开取，金额在 service 里用 decimal 加（SQL 里不做金额加法）；种类、状态、created_at 与旧系统订单号给换套餐
+// 顺着折抵追实付用，period 与优惠给它定上限用（仪表盘只读 Total）。
 type LegacyLastPaidRow struct {
 	UserID        uuid.UUID       `gorm:"column:user_id"`
 	SourceOrderID int64           `gorm:"column:source_order_id"`
@@ -101,10 +101,12 @@ type LegacyLastPaidRow struct {
 	Status        string          `gorm:"column:status"`
 	Total         decimal.Decimal `gorm:"column:total_amount"`
 	Balance       decimal.Decimal `gorm:"column:balance_amount"`
+	Discount      decimal.Decimal `gorm:"column:discount_amount"`
+	Period        string          `gorm:"column:period"`
 	CreatedAt     time.Time       `gorm:"column:created_at"`
 }
 
-const legacyPaidCols = `user_id, source_order_id, kind, status, total_amount, balance_amount, created_at`
+const legacyPaidCols = `user_id, source_order_id, kind, status, total_amount, balance_amount, discount_amount, period, created_at`
 
 // LegacyOffsetChains 一条 SQL 取 ids 这些用户种类在 kinds 里、已完成或已折抵（offset）的全部历史订单，
 // 每人按 created_at、旧系统订单号从早到晚。按 user_id 走 legacy_orders_user_idx 取这几个人的行（每人几十笔的量级），

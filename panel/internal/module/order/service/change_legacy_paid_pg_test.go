@@ -14,6 +14,7 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/order/model"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	"github.com/aegispanel/aegis/internal/pkg/money"
 )
 
 // legacyRow 是一笔迁入的旧单：id 是相对编号（加上每个用例的随机基数），同一秒里的先后靠它；ago 是距现在多久，
@@ -31,8 +32,33 @@ type legacyChange struct {
 	ctx    context.Context
 	user   uuid.UUID
 	sub    subsvc.Subscription
+	planA  uuid.UUID
 	planB  uuid.UUID
 	priceB uuid.UUID
+}
+
+// upgradeTerms 把这个用户留档里已完成的升级单改成 period 那一档、优惠 discount 元（夹具默认 monthly、优惠 0）。
+func (c legacyChange) upgradeTerms(t *testing.T, period, discount string) {
+	t.Helper()
+	c.e.mustExec(t, c.ctx, `UPDATE legacy_orders SET period = ?, discount_amount = ? WHERE user_id = ? AND kind = 'upgrade' AND status = 'completed'`,
+		period, discount, c.user)
+}
+
+// oldTier 给原套餐加一档在售价（月价那档由 newLegacyChange 建）；archived 时随即下架。
+func (c legacyChange) oldTier(t *testing.T, cents int64, interval string, count int, archived bool) {
+	t.Helper()
+	c.e.mustExec(t, c.ctx, `INSERT INTO prices (plan_id, plan_kind, unit_amount, billing_interval, interval_count) VALUES (?, 'subscription', ?, ?, ?)`,
+		c.planA, money.FromCents(cents), interval, count)
+	if archived {
+		c.archiveOldTier(t, interval, count)
+	}
+}
+
+// archiveOldTier 下架原套餐 (interval, count) 那一档在售价。
+func (c legacyChange) archiveOldTier(t *testing.T, interval string, count int) {
+	t.Helper()
+	c.e.mustExec(t, c.ctx, `UPDATE prices SET status = 'archived', row_version = row_version + 1
+		WHERE plan_id = ? AND billing_interval = ? AND interval_count = ? AND status = 'active'`, c.planA, interval, count)
 }
 
 func newLegacyChange(t *testing.T, oldCents int64, start, end time.Duration, rows []legacyRow, newCents int64) legacyChange {
@@ -57,7 +83,7 @@ func newLegacyChange(t *testing.T, oldCents int64, start, end time.Duration, row
 			base+r.id, "T"+randHex(16), user, r.kind, r.status, r.amount, balance, at, at)
 	}
 	planB, _, priceB := e.mkPlan(t, ctx, newCents, "month")
-	return legacyChange{e: e, ctx: ctx, user: user, sub: sub, planB: planB, priceB: priceB}
+	return legacyChange{e: e, ctx: ctx, user: user, sub: sub, planA: planA, planB: planB, priceB: priceB}
 }
 
 func (c legacyChange) quote(t *testing.T) (Quote, *Expect) {
@@ -232,6 +258,61 @@ func TestPlanChangeImportedUpgradeSurplusCappedAtOnePeriod(t *testing.T) {
 			mustEq(t, "订单抵扣", o.ProrationCreditAmount, dec(tc.credit))
 			mustEq(t, "订单总额", o.TotalAmount, dec(tc.due))
 			mustEq(t, "订单应付", o.PayableAmount, dec(tc.due))
+		})
+	}
+}
+
+// PR #89 第三轮补审应改 1（Opus 对照 Xboard buyByPeriod）：升级这一期用户真正投进去的钱 = 原套餐在「升级单自己那个 period」
+// 的价钱 − 这张单的优惠，上限按它取，不按订阅价格快照那一档、也不能不减优惠。那一档不在售时退回 onePeriodPrice（快照那档，
+// 没有就最便宜的一档）；全无正价时只认升级单自己的实付。都是一张已折抵的新购 + 一张已完成的升级单，期望值手算：
+//   - 全免券：月价 20、优惠 20，上限 0，实付 0（42eed497 按 20）；部分优惠：优惠 5，实付 15（42eed497 按 20）。
+//   - 年付升级、快照月付：月价 10、年价 100，本期从 30 天前到 330 天后（剩 330/360），实付 min(300, 100) = 100，
+//     抵 100 × 330/360 = 91.66（向下截到分；42eed497 按月价 10，抵 9.16）。
+//   - 年档已下架：退回快照那档月价 20，实付 20。全无正价（月档也下架）：只认自己付的 10。
+func TestPlanChangeImportedUpgradeCapFollowsUpgradeTier(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		oldCents int64
+		own      string // 升级单自己的实付
+		period   string // 升级单的 period
+		discount string
+		start    time.Duration // 本期从 start 前到 end 后
+		end      time.Duration
+		setup    func(t *testing.T, c legacyChange)
+		paid     string
+		credit   string
+	}{
+		{"全免券升级：上限为 0", 2000, "0", "monthly", "20.00", day, 29 * day, nil, "0", "0"},
+		{"部分优惠：一期价减优惠", 2000, "0", "monthly", "5.00", day, 29 * day, nil, "15.00", "14.50"},
+		{"年付升级、快照月付：按年档", 1000, "0", "yearly", "0", 30 * day, 330 * day, func(t *testing.T, c legacyChange) {
+			c.oldTier(t, 10000, "year", 1, false)
+		}, "100.00", "91.66"},
+		{"年档已下架：退回快照那档", 2000, "0", "yearly", "0", day, 29 * day, func(t *testing.T, c legacyChange) {
+			c.oldTier(t, 30000, "year", 1, true)
+		}, "20.00", "19.33"},
+		{"全无正价：只认自己付的", 2000, "10.00", "monthly", "0", day, 29 * day, func(t *testing.T, c legacyChange) {
+			c.archiveOldTier(t, "month", 1)
+		}, "10.00", "9.66"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newLegacyChange(t, tc.oldCents, tc.start, tc.end, []legacyRow{
+				{1, "new", "offset", "300.00", "", 730 * day},
+				{2, "upgrade", "completed", tc.own, "", 365 * day},
+			}, 100000)
+			c.upgradeTerms(t, tc.period, tc.discount)
+			if tc.setup != nil {
+				tc.setup(t, c)
+			}
+			q, exp := c.quote(t)
+			paid := dec(tc.paid)
+			chain := paid.GreaterThan(dec(tc.own))
+			if d := q.CreditDetail; d == nil || !d.LegacyPaid || !d.Paid.Equal(paid) || d.Estimated != paid.IsPositive() || d.LegacyChain != chain {
+				t.Fatalf("实付该是 %s（追出来的 %v）：credit=%s %+v", paid, chain, q.Credit, d)
+			}
+			mustEq(t, "报价抵扣", q.Credit, dec(tc.credit))
+			o := c.place(t, exp)
+			mustEq(t, "订单抵扣", o.ProrationCreditAmount, dec(tc.credit))
+			mustEq(t, "订单应付", o.PayableAmount, dec("1000.00").Sub(dec(tc.credit)))
 		})
 	}
 }
