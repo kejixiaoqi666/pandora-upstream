@@ -101,7 +101,8 @@ func startShadowTLSDecoy(t *testing.T) string {
 
 // 真适配器、真 sing-mux 客户端（smux）：上游写入要睡 400ms，子流的最后一次 Add 落在 Close
 // 开始之后。Close 返回后的快照里要有这笔：五个带 sing-mux 的入站各自把子流接进了自己会等的
-// wg（ShadowTLS 接的是内层 SS，它的 Close 要关内层）。接错 wg、接错 closed，或 Close 不等，都是上行 0。
+// wg（ShadowTLS 接的是内层 SS，它的 Close 要关内层）。接错 wg 或 Close 不等，都是上行 0。
+// 只接错 closed 或 mu（wg 对）抓不到：这里的子流都在 Close 之前起来，只影响 Close 之后才来的子流能不能被拒。
 func TestSingMuxCloseWaitsInFlightSubStream(t *testing.T) {
 	cases := singMuxTestProtos()
 	decoy := startShadowTLSDecoy(t)

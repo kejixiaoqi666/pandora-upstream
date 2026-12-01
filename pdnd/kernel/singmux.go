@@ -193,7 +193,9 @@ func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 		}
 	})
 	// 任何退出（含下行写 panic）都先关两端、等喂包协程收尾，才轮到上面的 release 与 wg.Done
-	// （defer 后进先出）：喂包协程可能正卡在写上游，返回后还要 Add。
+	// （defer 后进先出）：喂包协程可能正卡在写上游，返回后还要 Add。关 conn 让它的 ReadPacket
+	// 返回；关 routed 取消 routed 的 ctx，卡在限速令牌（hy2WaitTokens）或域名解析上的喂包协程
+	// 随之立刻返回，否则这里要等令牌到账、解析超时才能收尾。
 	defer func() {
 		_ = conn.Close()
 		_ = routed.Close()
