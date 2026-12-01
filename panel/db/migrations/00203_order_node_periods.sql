@@ -13,13 +13,17 @@
 -- 写在履约或后台改动的同一事务里，只追加，保留 400 天以上）。恢复规则：
 --   - 新开授权的单（node.grant_purchase，data.order_no 对上）：起点 = 订单履约时刻（= ApplyNodePurchase 的付款时刻），终点 = 审计里的 expires_at；
 --   - 续费的单（node.grant_renew）：起点 = 同一条授权上紧挨着的上一个改到期的事件（创建、后台修改的 after、购买、续费）记下的到期时间，
---     终点 = 这条审计的 expires_at；事件按 id 排（uuidv7，插入时生成，插入在拿到授权行锁之后，排序即真实先后）。
+--     终点 = 这条审计的 expires_at；事件按 id 排（库里 DEFAULT uuidv7() 在插入时生成，audit 的 Go 模型不填 id；插入在拿到授权行锁之后，排序即真实先后）。
 --   - 核对：授权属于下单人、在买的那个节点上；一张单只对上一个事件；终点晚于起点，且与「起点 + 订单行的周期」相差不超过 4 天
 --     （Go 的 AddDate 在月末进位与 PG 的 interval 截断最多差 3 天，进程时区不同也落在这个范围内）。对不上的一律不恢复。
---   审计里的时刻只到秒，恢复出的起止最多比真实值早 1 秒，按天算的退款不受影响。
--- 恢复不了的单（审计缺失、对不上、更早的周期快照）没有行，退款按原来的重排算法兜底，逐单不超过实付（规则见 module-order.md）。
+--   审计里的到期只到秒，按天向上取整的剩余天数在跨秒那一刻会差一天，所以要恢复秒以下（C2f 审查应改 1）：Go 的 AddDate 推一期
+--   保留起点的秒以下，所以一条「链」（链头是新买或后台改到期，后面接着的续费）上各个到期的秒以下都与链头相同。链头是新买的，
+--   取订单履约时刻的秒以下；链一直接到授权现在的到期（截到秒对得上）的，取授权到期的秒以下；两样都取不到的（链头是后台改的到期、
+--   之后又改过），补上界 999999 微秒，宁可晚、偏向用户（多算的不到一天，且以实付封顶）。
+-- 恢复不了的单（审计缺失、对不上、更早的周期快照）没有行：只有这几张单按原来的重排估，逐单不超过它自己的实付；记了段的单照段算（规则见 module-order.md）。
 --
--- 锁与耗时（整个迁移在一个事务里，锁持到提交）：建一张新表与一个索引；回填只读 audit_events（按 action 前缀索引取四种动作）、
+-- 锁与耗时（整个迁移在一个事务里，锁持到提交）：建一张新表与一个索引；外键 REFERENCES orders 在建表时给 orders 加 SHARE ROW EXCLUSIVE 锁、
+--   一直持到回填结束提交（挡住这段时间里订单的写：建单、改状态都等它，读不受影响）；回填只读 audit_events（按 action 前缀索引取四种动作）、
 --   orders、order_items、node_grants、node_products，行数与节点授权审计条数成正比（独立节点是 V-84 新功能，线上几十到几百条），秒级以内。
 --   预检：SELECT count(*) FROM audit_events WHERE action IN ('node.grant_purchase', 'node.grant_renew');
 --   失败回滚：任一步失败（含 lock_timeout 超时）整笔回滚，库保持原样，退款仍按旧算法；换低峰重试。
@@ -43,18 +47,39 @@ WITH ev AS (
   SELECT a.id, a.action,
          COALESCE(a.data->>'grant_id', a.data->'after'->>'grant_id')::uuid AS grant_id,
          a.data->>'order_no' AS order_no,
-         CASE WHEN a.action = 'node.grant_update' THEN a.data->'after'->>'expires_at' ELSE a.data->>'expires_at' END AS exp_text
+         (CASE WHEN a.action = 'node.grant_update' THEN a.data->'after'->>'expires_at' ELSE a.data->>'expires_at' END)::timestamptz AS exp_sec
     FROM audit_events a
    WHERE a.action IN ('node.grant_create', 'node.grant_update', 'node.grant_purchase', 'node.grant_renew')
 ), seq AS (
-  SELECT ev.*, lag(exp_text) OVER (PARTITION BY grant_id ORDER BY id) AS prev_exp,
+  SELECT ev.*,
+         lag(exp_sec) OVER w AS prev_sec,
+         -- 链：每个不是续费的事件开一条，续费接在链上；续费的终点 = 前一个到期 + 一期，秒以下与链头相同
+         sum(CASE WHEN action = 'node.grant_renew' THEN 0 ELSE 1 END) OVER w AS chain,
+         row_number() OVER (PARTITION BY grant_id ORDER BY id DESC) AS from_last,
          count(*) OVER (PARTITION BY order_no) AS same_order
     FROM ev
    WHERE grant_id IS NOT NULL
+  WINDOW w AS (PARTITION BY grant_id ORDER BY id)
+), heads AS (
+  SELECT DISTINCT ON (grant_id, chain) grant_id, chain, action AS head_action, order_no AS head_order
+    FROM seq
+   ORDER BY grant_id, chain, id
+), chain_frac AS (
+  -- 链头的秒以下：链头是新买的，取履约时刻的（终点 = 履约时刻推一期）；链一直接到授权现在的到期、截到秒对得上的，取授权到期的；
+  -- 都取不到（链头是后台改的到期、后面又改过）为 NULL，下面按偏向用户的上界补
+  SELECT h.grant_id, h.chain,
+         COALESCE(
+           (SELECT o.fulfilled_at - date_trunc('second', o.fulfilled_at) FROM orders o
+             WHERE h.head_action = 'node.grant_purchase' AND o.order_no = h.head_order),
+           (SELECT g.expires_at - date_trunc('second', g.expires_at) FROM node_grants g JOIN seq l ON l.grant_id = g.id
+             WHERE g.id = h.grant_id AND l.chain = h.chain AND l.from_last = 1 AND date_trunc('second', g.expires_at) = l.exp_sec)
+         ) AS frac
+    FROM heads h
 ), cand AS (
   SELECT o.id AS order_id, s.grant_id,
-         CASE s.action WHEN 'node.grant_purchase' THEN o.fulfilled_at ELSE s.prev_exp::timestamptz END AS starts_at,
-         s.exp_text::timestamptz AS ends_at,
+         CASE s.action WHEN 'node.grant_purchase' THEN o.fulfilled_at
+                       ELSE s.prev_sec + COALESCE(f.frac, interval '999999 microseconds') END AS starts_at,
+         s.exp_sec + COALESCE(f.frac, interval '999999 microseconds') AS ends_at,
          CASE i.snapshot_interval
            WHEN 'day' THEN make_interval(days => i.snapshot_interval_count)
            WHEN 'week' THEN make_interval(days => 7 * i.snapshot_interval_count)
@@ -63,11 +88,12 @@ WITH ev AS (
            WHEN 'year' THEN make_interval(years => i.snapshot_interval_count)
          END AS span
     FROM seq s
+    JOIN chain_frac f ON f.grant_id = s.grant_id AND f.chain = s.chain
     JOIN orders o ON o.order_no = s.order_no AND o.kind = 'node' AND o.status = 'fulfilled' AND o.fulfilled_at IS NOT NULL
     JOIN order_items i ON i.order_id = o.id
     JOIN node_products np ON np.id = i.node_product_id
     JOIN node_grants g ON g.id = s.grant_id AND g.user_id = o.user_id AND g.node_id = np.node_id
-   WHERE s.action IN ('node.grant_purchase', 'node.grant_renew') AND s.same_order = 1 AND s.exp_text IS NOT NULL
+   WHERE s.action IN ('node.grant_purchase', 'node.grant_renew') AND s.same_order = 1 AND s.exp_sec IS NOT NULL
 )
 INSERT INTO order_node_periods (order_id, grant_id, starts_at, ends_at)
 SELECT order_id, grant_id, starts_at, ends_at

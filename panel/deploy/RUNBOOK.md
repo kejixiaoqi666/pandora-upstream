@@ -742,6 +742,13 @@ SELECT pnp.pool_id, p.name
  WHERE p.status = 'draft' AND p.current_version_id IS NOT NULL;
 ```
 
+### 带节点付费段记录（迁移 00199）的版本，只回滚程序、不退迁移时
+
+00199 建 `order_node_periods`：新版程序在节点单履约时记下这单实际加上的那一段，删节点退款按它算；升级时从订单与授权变更审计回填存量。旧版程序不认识这张表，回滚期间履约的节点单**不会记段**，回到新版后也不会自动补上：这些单只能按兼容口径估（逐单不超过它自己的实付，可能多退，见 `.agents/rules/module-order.md`「删节点时的节点授权退款」）。二选一：
+
+- 回滚时连迁移一起退（`upgrade.sh` 自动回滚就是这样；手动 `rollback` 带 `PANDORA_UPGRADE_CONFIRM_DOWN=1`）。之后再升级时 00199 重新跑一遍回填，回滚期间的单只要审计对得上就能恢复。
+- 只回滚程序、迁移留着：接受回滚期间的节点单按兼容口径退。回到新版后要补，可以（00199 还是最高号时）先 `pandora migrate down` 退掉它、再 `migrate up` 重新回填（同样先备份；Down 会删掉表里已记的段，Up 从审计重算，审计对不上的那几单同样走兼容口径）。
+
 ---
 
 ## 11. 节点机侧（pdnd）

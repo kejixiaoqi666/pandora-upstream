@@ -131,10 +131,9 @@ func TestServerDeleteBlockedByZeroCentPaidGrantPG(t *testing.T) {
 	}
 }
 
-// 00199 的回填从订单与授权变更审计恢复存量单的付费段：用真 service 走出三种交错（延长后续费、赠送后续费再延长、连续续费）
-// 与一种恢复不了的（新买那条审计没了），把履约时记下的段当标准答案，截出迁移文件里「回填开始 / 回填结束」之间的语句
-// 写进临时表比对（审计时刻只到秒，起止差不到 1 秒）；恢复不了的没有行，退款走兼容口径，逐单不超过实付。
-func TestNodePeriodsBackfillFromAuditPG(t *testing.T) {
+// backfillSQL 截出 00199 里「回填开始 / 回填结束」之间的语句，改成写进临时表 backfilled_periods。
+func backfillSQL(t *testing.T) string {
+	t.Helper()
 	raw, err := os.ReadFile("../../../../db/migrations/00199_order_node_periods.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -144,9 +143,19 @@ func TestNodePeriodsBackfillFromAuditPG(t *testing.T) {
 	if !ok1 || !ok2 || !strings.Contains(backfill, "INSERT INTO order_node_periods ") {
 		t.Fatal("00199 里找不到回填开始、回填结束两行注释或回填的 INSERT")
 	}
-	backfill = strings.Replace(backfill, "INSERT INTO order_node_periods ", "INSERT INTO backfilled_periods ", 1)
+	return strings.Replace(backfill, "INSERT INTO order_node_periods ", "INSERT INTO backfilled_periods ", 1)
+}
 
+// 00199 的回填从订单与授权变更审计恢复存量单的付费段：用真 service 走出三种交错（延长后续费、赠送后续费再延长、连续续费）
+// 与一种恢复不了的（新买那条审计没了），把履约时记下的段当标准答案，截出迁移文件里「回填开始 / 回填结束」之间的语句
+// 写进临时表比对（审计时刻只到秒，起止差不到 1 秒）；恢复不了的没有行，退款走兼容口径，逐单不超过实付。
+func TestNodePeriodsBackfillFromAuditPG(t *testing.T) {
+	backfill := backfillSQL(t)
 	e, ctx := newEnv(t)
+	// 回填按审计 id 排先后，靠的是 id 由库在插入时生成（插入在拿到授权行锁之后）；audit 的 Go 模型不填 id
+	if d := e.strCol(t, ctx, `SELECT column_default FROM information_schema.columns WHERE table_name = 'audit_events' AND column_name = 'id'`); d != "uuidv7()" {
+		t.Fatalf("audit_events.id 的缺省是 %q，回填按 id 排先后的前提不成立", d)
+	}
 	cat := nodeShopEnv(t, e)
 	e.mkPayProvider(t, ctx, "epay-ns")
 	f := mkNodeSale(t, e, ctx, cat, "回填专线")
@@ -173,17 +182,18 @@ func TestNodePeriodsBackfillFromAuditPG(t *testing.T) {
 		orders = append(orders, id)
 		return id
 	}
-	buy(ext, f.month, "bf-ext-1")
+	exact := map[uuid.UUID]bool{}
+	exact[buy(ext, f.month, "bf-ext-1")] = true
 	extend(ext)
-	buy(ext, f.month, "bf-ext-2")
+	exact[buy(ext, f.month, "bf-ext-2")] = true
 	giftEnd := time.Now().AddDate(0, 1, 0)
 	if _, err := e.subs.CreateNodeGrant(ctx, subsvc.NodeGrantInput{NodeID: f.node, UserID: gift, ExpiresAt: &giftEnd}); err != nil {
 		t.Fatal(err)
 	}
 	buy(gift, f.month, "bf-gift-1")
 	extend(gift)
-	buy(chain, f.month, "bf-chain-1")
-	buy(chain, f.quarter, "bf-chain-2")
+	exact[buy(chain, f.month, "bf-chain-1")] = true
+	exact[buy(chain, f.quarter, "bf-chain-2")] = true
 	lost1 := buy(lost, f.month, "bf-lost-1")
 	lost2 := buy(lost, f.month, "bf-lost-2")
 
@@ -227,8 +237,17 @@ func TestNodePeriodsBackfillFromAuditPG(t *testing.T) {
 			continue
 		}
 		w := want[id]
-		if !recovered || g.GrantID != w.GrantID || w.StartsAt.Sub(g.StartsAt).Abs() >= time.Second || w.EndsAt.Sub(g.EndsAt).Abs() >= time.Second {
+		if !recovered || g.GrantID != w.GrantID {
 			t.Fatalf("单 %s 回填 %+v（恢复 %v），履约记的是 %+v", id, g, recovered, w)
+		}
+		// 秒以下恢复得出来的（新买的单与接在它后面的续费、接在授权现在到期上的续费）逐微秒相同；
+		// 接在后台改过的到期上、又不是最后一次改的（赠送那位），只能偏向用户：不早于真实值、晚不到 1 秒
+		if exact[id] {
+			if !g.StartsAt.Equal(w.StartsAt) || !g.EndsAt.Equal(w.EndsAt) {
+				t.Fatalf("单 %s 应逐微秒恢复：回填 %+v，履约记的是 %+v", id, g, w)
+			}
+		} else if d := g.EndsAt.Sub(w.EndsAt); d < 0 || d >= time.Second || g.StartsAt.Before(w.StartsAt) {
+			t.Fatalf("单 %s 应偏向用户（不早于、晚不到 1 秒）：回填 %+v，履约记的是 %+v", id, g, w)
 		}
 	}
 
@@ -378,4 +397,47 @@ func TestNodeSalesRefundRenewThenShortenPG(t *testing.T) {
 	e.svc.now = func() time.Time { return e.fulfilledAt(t, ctx, second).Add(time.Hour) }
 	got, _ := e.refundOf(t, ctx, f.node, u)
 	mustEq(t, "续费后改短", got, money.MulRatio(dec("10"), 2, d1))
+}
+
+// 回填恢复到微秒（C2f 审查应改 1）：审计里的到期只到秒。新买的段终点 = 履约时刻按同一套周期推一期，秒以下与履约时刻相同；
+// 续费的段接着前一段的精确终点。按回填的段算出的退款，在跨秒（预检时刻 = 终点截到秒）与整日（预检时刻 = 终点 − 整天）两种边界上
+// 都与履约时记下的段一样。修之前回填的终点截到秒，跨秒那一刻少算一天。
+func TestNodePeriodsBackfillSubsecondPG(t *testing.T) {
+	backfill := backfillSQL(t)
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "回填精度")
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	o1 := e.buyNode(t, ctx, u, f.month, "sub-1").OrderID
+	end1 := e.grantEndOf(t, ctx, f.node, u)
+	o2 := e.buyNode(t, ctx, u, f.month, "sub-2").OrderID
+	end2 := e.grantEndOf(t, ctx, f.node, u)
+	if end1.Truncate(time.Second).Equal(end1) {
+		t.Fatal("夹具的到期时刻正好落在整秒上，测不出截断")
+	}
+	moments := map[string]time.Time{
+		"第一段跨秒": end1.Truncate(time.Second).Add(-24 * time.Hour), "第一段整日": end1.Add(-24 * time.Hour),
+		"第二段跨秒": end2.Truncate(time.Second).Add(-24 * time.Hour), "第二段整日": end2.Add(-24 * time.Hour),
+	}
+	want := map[string]decimal.Decimal{}
+	for name, at := range moments {
+		e.svc.now = func() time.Time { return at }
+		want[name], _ = e.refundOf(t, ctx, f.node, u)
+	}
+
+	e.dropPeriods(t, ctx, o1, o2)
+	e.mustExec(t, ctx, `CREATE TEMP TABLE backfilled_periods (LIKE order_node_periods INCLUDING DEFAULTS) ON COMMIT DROP`)
+	e.mustExec(t, ctx, backfill)
+	e.mustExec(t, ctx, `INSERT INTO order_node_periods (order_id, grant_id, starts_at, ends_at)
+		SELECT order_id, grant_id, starts_at, ends_at FROM backfilled_periods WHERE order_id IN ?`, []uuid.UUID{o1, o2})
+	if n := e.count(t, ctx, `SELECT count(*) FROM order_node_periods WHERE order_id IN ?`, []uuid.UUID{o1, o2}); n != 2 {
+		t.Fatalf("两张单都该回填出段，得 %d", n)
+	}
+	for name, at := range moments {
+		e.svc.now = func() time.Time { return at }
+		got, _ := e.refundOf(t, ctx, f.node, u)
+		mustEq(t, name+"：回填的段与履约记的段退款相同", got, want[name])
+	}
 }
