@@ -164,7 +164,7 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 			if cur == nil {
 				return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 			}
-			m := dialMeta(cur, meta, sniffed)
+			m, ctx := dialMeta(ctx, cur, meta, sniffed)
 			return p.dialWith(ctx, cur, m, sniffedDomain(meta, m), destination)
 		}), nil
 	}
@@ -200,11 +200,17 @@ func (p *routedDataPlane) sniffs(r *Runtime, meta route.Meta) bool {
 // dialMeta 返回拨号这一刻按哪份 meta 选出站。嗅探开始时只在当时的 runtime 上判过原始目标，嗅探期间分流可能热换
 // 成新规则：原始目标在新规则下已经是 block 的照拦（按原始 meta 选，选出的就是 block），只能多拦、不能少拦，同 sniffs；
 // 否则按嗅探补全后的选。
-func dialMeta(cur *Runtime, orig, sniffed route.Meta) route.Meta {
-	if cur.Select(orig) == BlockTag {
-		return orig
+//
+// 这里按原始 meta 判要带按需解析（Runtime.route），sniffs 那次不带：域名目标要解析了才比得上 IP 类规则，不带的话
+// 「app_protocol → 直连」排在「IP 段 → 拦截」前面时，解析到段内的域名嗅出协议就放行了。sniffs 在入站的调用方里，
+// 不为它等 DNS；这里已在嗅探包装自己的 goroutine 里。解析结果放进交回的 ctx，按嗅探后的 meta 再分流时复用，不问第二次。
+func dialMeta(ctx context.Context, cur *Runtime, orig, sniffed route.Meta) (route.Meta, context.Context) {
+	tag, _, routed := cur.route(ctx, orig)
+	ctx = outbound.WithRouted(ctx, routed)
+	if tag == BlockTag {
+		return orig, ctx
 	}
-	return sniffed
+	return sniffed, ctx
 }
 
 // sniffedDomain 返回嗅探补进 meta 的域名（客户端给了域名时不补，返回空）。
@@ -225,23 +231,28 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	// UDP 同样按需嗅探 QUIC（sniff_packet.go，口径同 DialTCP 的 sniffs）；会话的逐包路由复查按嗅探后实际走的出站
 	// （udpRouteGuard.follow）。
 	if p.sniffs(r, meta) {
-		return newSniffPacketConn(ctx, meta, func(ctx context.Context, sniffed route.Meta) (net.PacketConn, error) {
+		// 调用方 ctx 里的分流解析（hy2 / TUIC、SS 建会话时按嗅探前的 meta 判的）只在建上游时给分流复用，免得再问一次
+		// DNS；包装自己发包按租约记下的那份（嗅探后那次分流的，也交回给包装，见 routedMeta）。嗅探后命中的规则可能
+		// 不同（「quic + IP 段 → 直连」），带着嗅探前那份发，会发往段外的地址。
+		first := outbound.RoutedFrom(ctx, meta.Domain)
+		return newSniffPacketConn(outbound.WithoutRouted(ctx), meta, func(ctx context.Context, sniffed route.Meta) (net.PacketConn, *outbound.Routed, error) {
 			cur := p.currentRuntime()
 			if cur == nil {
-				return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
+				return nil, nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 			}
-			m := dialMeta(cur, meta, sniffed)
+			m, ctx := dialMeta(outbound.WithRouted(ctx, first), cur, meta, sniffed)
 			return p.listenWith(ctx, cur, m, sniffedDomain(meta, m), destination)
 		}), nil
 	}
-	return p.listenWith(ctx, r, meta, "", destination)
+	conn, _, err := p.listenWith(ctx, r, meta, "", destination)
+	return conn, err
 }
 
-// listenWith 是 UDP 的 dialWith。
-func (p *routedDataPlane) listenWith(ctx context.Context, r *Runtime, meta route.Meta, sniffed string, destination M.Socksaddr) (net.PacketConn, error) {
+// listenWith 是 UDP 的 dialWith，另外交回分流的解析（嗅探包装记下它，见 sniffPacketConn.routedMeta）。
+func (p *routedDataPlane) listenWith(ctx context.Context, r *Runtime, meta route.Meta, sniffed string, destination M.Socksaddr) (net.PacketConn, *outbound.Routed, error) {
 	release, ok := p.quota.acquire(meta.UserID)
 	if !ok {
-		return nil, errConnLimit
+		return nil, nil, errConnLimit
 	}
 	tag, audit, routed := r.route(ctx, meta)
 	p.countAudit(meta.UserID, audit)
@@ -252,7 +263,7 @@ func (p *routedDataPlane) listenWith(ctx context.Context, r *Runtime, meta route
 		release()
 	}
 	p.recordAccess(meta, sniffed, destination, err != nil)
-	return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
+	return limitUDP(conn, p.bw), routed, base.MarkConnError(base.ConnErrUpstream, err)
 }
 
 // NeedsSniff 报告发往 meta 的 UDP 包值不值得嗅探（UDP 会话换目标时的逐包复查用，见 udp_route_guard.go）。

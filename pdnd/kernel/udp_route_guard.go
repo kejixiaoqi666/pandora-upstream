@@ -61,21 +61,23 @@ func (g *udpRouteGuard) allows(destination M.Socksaddr, payload []byte) (*outbou
 	if g == nil || !g.ok {
 		return nil, true
 	}
-	if destination == g.last {
-		return g.lastRouted, true
-	}
 	if g.sniff != nil {
 		// 嗅探定下来之前不知道会话走哪个出站：发往别的目标的包先丢（UDP 允许丢包）。不能按首包 meta 的 tag 放：
 		// 「quic → direct、其余 udp → block」时首包嗅出 quic 走 direct，按未嗅探的 tag（block）放行发往别处的包，
-		// 等于让被拦的流量跟着 QUIC 会话出去。
-		meta, settled := g.sniff.routedMeta()
+		// 等于让被拦的流量跟着 QUIC 会话出去。首包目标照常交给包装，不带解析：包装按租约记下的、嗅探后那次分流的
+		// 解析发；首包分流时那份（lastRouted）是按嗅探前的 meta 判的，定下来后换成包装交回的那份（同 nativecore 的
+		// ListenUDP）。复算会话的出站也带着它，不再问一次 DNS。
+		meta, via, settled := g.sniff.routedMeta()
 		if !settled {
+			return nil, destination == g.last
+		}
+		if g.tag, _, g.ok = selectUDPRoute(outbound.WithRouted(g.ctx, via), g.plane, meta); !g.ok {
 			return nil, false
 		}
-		if g.tag, _, g.ok = selectUDPRoute(g.ctx, g.plane, meta); !g.ok {
-			return nil, false
-		}
-		g.sniff = nil
+		g.sniff, g.lastRouted = nil, via
+	}
+	if destination == g.last {
+		return g.lastRouted, true
 	}
 	meta := g.meta
 	meta.Domain, meta.IP, meta.Port = destination.Fqdn, destination.Addr, destination.Port

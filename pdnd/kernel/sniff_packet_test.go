@@ -71,9 +71,10 @@ func newSniffUDPTarget(t *testing.T) *sniffUDPTarget {
 	return &sniffUDPTarget{target: target, metas: make(chan route.Meta, 4)}
 }
 
-func (s *sniffUDPTarget) listenFn(ctx context.Context, meta route.Meta) (net.PacketConn, error) {
+func (s *sniffUDPTarget) listenFn(ctx context.Context, meta route.Meta) (net.PacketConn, *outbound.Routed, error) {
 	s.metas <- meta
-	return net.ListenPacket("udp", "127.0.0.1:0")
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	return pc, nil, err
 }
 
 func (s *sniffUDPTarget) meta(t *testing.T, within time.Duration) route.Meta {
@@ -211,7 +212,7 @@ func TestSniffPacketConnPacketCap(t *testing.T) {
 func TestSniffPacketConnListenFailureAndClose(t *testing.T) {
 	withSniffTimeout(t, 5*time.Second)
 	boom := errors.New("建上游失败")
-	c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) { return nil, boom })
+	c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error) { return nil, nil, boom })
 	// WriteTo 不等建上游（见 TestSniffPacketConnWriteToNeverBlocksOnListen）：失败由之后的读写报出来
 	if _, err := c.WriteTo([]byte{1}, &net.UDPAddr{}); err != nil {
 		t.Fatalf("WriteTo：%v", err)
@@ -259,11 +260,11 @@ func TestSniffPacketConnWriteToNeverBlocksOnListen(t *testing.T) {
 	withSniffTimeout(t, 5*time.Second)
 	dst := newSniffUDPTarget(t)
 	release := make(chan struct{})
-	slow := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(ctx context.Context, meta route.Meta) (net.PacketConn, error) {
+	slow := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(ctx context.Context, meta route.Meta) (net.PacketConn, *outbound.Routed, error) {
 		select {
 		case <-release:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 		return dst.listenFn(ctx, meta)
 	})
@@ -345,7 +346,7 @@ func (u *bytesCountingUpstream) WriteTo(p []byte, addr net.Addr) (int, error) {
 }
 
 // billedSniffConn 建一个登记了补记回调的嗅探包装；返回它与「已计上行」（WriteTo 返回值之和另算）。
-func billedSniffConn(t *testing.T, listen func(context.Context, route.Meta) (net.PacketConn, error)) (*sniffPacketConn, *atomic.Int64) {
+func billedSniffConn(t *testing.T, listen func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error)) (*sniffPacketConn, *atomic.Int64) {
 	t.Helper()
 	var billed atomic.Int64
 	c := newSniffPacketConn(context.Background(), sniffUDPMeta(), listen)
@@ -388,9 +389,9 @@ func TestSniffPacketConnBillsExactlyWhatWasSent(t *testing.T) {
 			dst := sink(t)
 			release := make(chan struct{})
 			up := &bytesCountingUpstream{PacketConn: sink(t)}
-			c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, error) {
+			c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error) {
 				<-release
-				return up, nil
+				return up, nil, nil
 			})
 			defer c.Close()
 			var returned int64
@@ -417,7 +418,7 @@ func TestSniffPacketConnBillsExactlyWhatWasSent(t *testing.T) {
 	t.Run("客户端比上游快", func(t *testing.T) {
 		dst := sink(t)
 		up := &bytesCountingUpstream{PacketConn: sink(t), delay: 20 * time.Microsecond}
-		c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, error) { return up, nil })
+		c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error) { return up, nil, nil })
 		defer c.Close()
 		var returned int64
 		for deadline := time.Now().Add(300 * time.Millisecond); time.Now().Before(deadline); {
@@ -437,8 +438,8 @@ func TestSniffPacketConnBillsExactlyWhatWasSent(t *testing.T) {
 		var returned int64
 		var billed atomic.Int64
 		for range 50 {
-			c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) {
-				return nopClosePacketConn{up}, nil
+			c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error) {
+				return nopClosePacketConn{up}, nil, nil
 			})
 			billUplink(c, func(n int64) { billed.Add(n) })
 			for range sniffQueueMax {
@@ -456,8 +457,8 @@ func TestSniffPacketConnBillsExactlyWhatWasSent(t *testing.T) {
 		check(t, returned, &billed, up)
 	})
 	t.Run("建上游失败", func(t *testing.T) {
-		c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, error) {
-			return nil, errors.New("建上游失败")
+		c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error) {
+			return nil, nil, errors.New("建上游失败")
 		})
 		defer c.Close()
 		for range 100 {
@@ -472,7 +473,7 @@ func TestSniffPacketConnBillsExactlyWhatWasSent(t *testing.T) {
 	})
 	t.Run("解析失败", func(t *testing.T) {
 		up := resolvingUDPConn{PacketConn: sink(t), resolve: func(string) ([]netip.Addr, error) { return nil, errors.New("NXDOMAIN") }}
-		c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, error) { return up, nil })
+		c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error) { return up, nil, nil })
 		defer c.Close()
 		dead := M.Socksaddr{Fqdn: "nxdomain.example.test", Port: 9}
 		for range 3 {
@@ -505,7 +506,7 @@ func TestSniffPacketConnResolvesDomainAfterSettled(t *testing.T) {
 	up := resolvingUDPConn{PacketConn: raw, resolve: func(string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 	}}
-	c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) { return up, nil })
+	c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error) { return up, nil, nil })
 	defer c.Close()
 	_, _ = c.WriteTo([]byte("first"), dst.target.LocalAddr())
 	if got, _ := dst.recv(t); string(got) != "first" {

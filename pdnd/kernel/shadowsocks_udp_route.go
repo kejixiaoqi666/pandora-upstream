@@ -53,9 +53,6 @@ func (s *ssUDPSession) routeAllows(dest vlessDestination, payload []byte) (route
 	sniffing := s.routeSniff
 	routeTag := s.routeTag
 	s.mu.Unlock()
-	if same {
-		return via, true, false
-	}
 	peek := func(host string) []netip.Addr {
 		addrs, ok := ruleResolver.Peek("ip", host, s.coreUser.ID)
 		pending = pending || !ok
@@ -63,23 +60,30 @@ func (s *ssUDPSession) routeAllows(dest vlessDestination, payload []byte) (route
 	}
 	if sniffing != nil {
 		// 上游按需嗅探：定下来之前发往别的目标的包先丢，定下来后按实际走的出站比（理由见 udpRouteGuard.allows）。
-		// 按嗅探后的 meta 复算会话的出站同样在共用读循环里，只查缓存（peek），没命中按 pending 丢。
-		smeta, settled := sniffing.routedMeta()
-		if !settled {
-			return nil, false, false
+		// 按嗅探后的 meta 复算会话的出站同样在共用读循环里，只查缓存（peek），没命中按 pending 丢。首包目标照常
+		// 交给包装、不带解析，定下来后 routedVia 换成包装交回的那份：包装按嗅探后那次分流的解析发。有那份时复算
+		// 会话的出站直接用它（不 Peek），没有（那次没解析）才只查缓存。
+		if smeta, smVia, settled := sniffing.routedMeta(); settled {
+			if smVia == nil {
+				smeta.ResolveIP = peek
+			}
+			tag, _, ok := selectUDPRoute(outbound.WithRouted(s.ctx, smVia), s.hub.udpPlane, smeta)
+			if ok && !pending {
+				s.mu.Lock()
+				s.routeTag, s.routeSniff, s.routedVia = tag, nil, smVia
+				s.mu.Unlock()
+				sniffing, routeTag, via = nil, tag, smVia
+			}
 		}
-		smeta.ResolveIP = peek
-		var ok bool
-		routeTag, _, ok = selectUDPRoute(s.ctx, s.hub.udpPlane, smeta)
-		if pending {
-			return nil, false, true
+		if sniffing != nil { // 还在嗅探，或会话的出站还定不下来
+			if same {
+				return nil, true, false
+			}
+			return nil, false, pending
 		}
-		if !ok {
-			return nil, false, false
-		}
-		s.mu.Lock()
-		s.routeTag, s.routeSniff = routeTag, nil
-		s.mu.Unlock()
+	}
+	if same {
+		return via, true, false
 	}
 	meta := s.hub.udpRouteMeta(dest, s.clientAddr())
 	meta.ResolveIP = peek

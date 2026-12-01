@@ -7,6 +7,7 @@ import (
 
 	M "github.com/sagernet/sing/common/metadata"
 
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	"github.com/aegispanel/nodeagent/sniff"
 )
@@ -48,8 +49,8 @@ type sniffPacket struct {
 type sniffPacketConn struct {
 	sniffGate[net.PacketConn]
 	meta route.Meta
-	// listen 按补全后的 meta 选出站、建 UDP 上游（数据面传进来，访问留证也在里面记）。
-	listen func(context.Context, route.Meta) (net.PacketConn, error)
+	// listen 按补全后的 meta 选出站、建 UDP 上游（数据面传进来，访问留证也在里面记），交回那次分流的解析（没解析为 nil）。
+	listen func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error)
 	// 以下由 mu 保护。sniffer 只在攒数据时用；pending 是攒下与建上游期间排队的包，建好后发出。
 	sniffer sniff.QUICSniffer
 	pending []sniffPacket
@@ -57,8 +58,9 @@ type sniffPacketConn struct {
 	queued, queuedBytes int
 	// bill 把攒下、排队的包真写出去的字节记到调用方的上行计数（billUplink）；nil 表示调用方不按返回值计。
 	bill func(int64)
-	// routed 是建上游时用的（嗅探补全后的）meta，mu 保护，建上游前写好。
+	// routed 是建上游时用的（嗅探补全后的）meta，mu 保护，建上游前写好；via 是 listen 交回的那次分流的解析，建好后写。
 	routed route.Meta
+	via    *outbound.Routed
 	// 域名目标在真上游上的解析结果（见文件头），mu 保护：rlast 解析成 raddr，在 rat 时解析；resolving 表示正在解。
 	rlast     M.Socksaddr
 	raddr     net.Addr
@@ -66,7 +68,7 @@ type sniffPacketConn struct {
 	resolving bool
 }
 
-func newSniffPacketConn(ctx context.Context, meta route.Meta, listen func(context.Context, route.Meta) (net.PacketConn, error)) *sniffPacketConn {
+func newSniffPacketConn(ctx context.Context, meta route.Meta, listen func(context.Context, route.Meta) (net.PacketConn, *outbound.Routed, error)) *sniffPacketConn {
 	c := &sniffPacketConn{meta: meta, listen: listen}
 	c.start(ctx, c.onTimeout)
 	return c
@@ -98,8 +100,11 @@ func (c *sniffPacketConn) connect(r sniff.Result) {
 	c.routed = meta
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(c.ctx, sniffDialTimeout)
-	up, err := c.listen(ctx, meta)
+	up, via, err := c.listen(ctx, meta)
 	cancel()
+	c.mu.Lock()
+	c.via = via
+	c.mu.Unlock()
 	if err == nil {
 		err = c.attach(up) // 挂上之后 Close 能打断发排队的包
 	}
@@ -253,11 +258,12 @@ func (c *sniffPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 	return up.ReadFrom(p)
 }
 
-// routedMeta 返回建上游时用的 meta；上游还没定下来或没建成时 ok 为假。会话的逐包路由复查按它查会话的出站。
-func (c *sniffPacketConn) routedMeta() (route.Meta, bool) {
+// routedMeta 返回建上游时用的 meta 与那次分流的解析；上游还没定下来或没建成时 ok 为假。会话的逐包路由复查按它们
+// 查会话的出站（带着 via 不再问 DNS），之后发往首包目标的包也带 via（嗅探前那份是按没嗅探的 meta 判的）。
+func (c *sniffPacketConn) routedMeta() (route.Meta, *outbound.Routed, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.routed, c.state == sniffSettled && c.err == nil
+	return c.routed, c.via, c.state == sniffSettled && c.err == nil
 }
 
 // settledUpstream 返回定下来的上游；还在嗅探时返回 nil（hy2 / TUIC 上行据此换成真上游的批量发送）。

@@ -157,7 +157,10 @@ func TestResolveUDPAddrRelayKeepsDomain(t *testing.T) {
 			var err error
 			switch wrap {
 			case "嗅探":
-				upstream = newSniffPacketConn(context.Background(), sniffUDPMeta(), listen)
+				upstream = newSniffPacketConn(context.Background(), sniffUDPMeta(), func(ctx context.Context, m route.Meta) (net.PacketConn, *outbound.Routed, error) {
+					pc, err := listen(ctx, m)
+					return pc, nil, err
+				})
 			default:
 				if upstream, err = listen(context.Background(), route.Meta{}); err != nil {
 					t.Fatal(err)
