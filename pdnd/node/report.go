@@ -31,10 +31,10 @@ import (
 //
 // 缓冲只在内存里：进程崩溃最多丢一个节拍的流量（是否落盘以后再评估）。
 
-// maxBufferedTrafficUsers 是待报缓冲的条目上限（约每条 60 字节，13 万条约 8MB）。
+// maxBufferedTrafficUsers 是待报缓冲的条目上限（普通条目约 60 字节，带入口链式成员的组 ID 后约 120 字节，13 万条至多约 16MB）。
 const maxBufferedTrafficUsers = 1 << 17
 
-// maxTrafficEntriesPerReport 是一份流量报告的条目上限（每条约 60 字节，5000 条远低于 gRPC 缺省 4MB 接收上限）。
+// maxTrafficEntriesPerReport 是一份流量报告的条目上限（每条至多约 120 字节，含 chain_group，5000 条约 600KB，远低于 gRPC 缺省 4MB 接收上限）。
 const maxTrafficEntriesPerReport = 5000
 
 // maxInflightAge 是一份流量报告封好之后最多重发多久。面板按 report_id 去重，去重行（node_traffic_reports）
