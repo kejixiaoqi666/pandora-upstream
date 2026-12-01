@@ -14,7 +14,8 @@
 #       19–23 迁移对账（RUNBOOK 第 23 章；对账本身的判定由 db/migrations 的 Go 用例在真 PG 上测，这里测脚本怎么调
 #       migrate verify、怎么认结论）：19 同号不同内容拒绝、确认变量放不过 20 没有账（P4b 之前迁的库）要确认变量（设错拒绝、
 #       设对放行，之后不再要）21 别的程序在库上执行过迁移（换回我们的程序后）、或退掉重跑过 22 手动回滚：当前程序对不上、
-#       给不出结论、快照里的程序对不上或给不出结论、库比快照还低 23 install 回旧版：当前程序与目标版本都要对上，包里的清单要与程序一致
+#       给不出结论、快照里的程序对不上或给不出结论、库比快照还低、程序的 migrate --help 执行出错 23 install 回旧版：当前程序与
+#       目标版本都要对上（帮助执行出错不算旧程序），包里的清单要与程序逐字节一致，带清单的程序必须认识 verify
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 UP="$HERE/upgrade.sh"
@@ -63,7 +64,8 @@ chmod 0755 "$T/bin"/*
 #   MAX=n 程序里的最高迁移号；FAILAT=n migrate up 到 n 失败（之前的照常执行、记账）；SKIP=n 程序里没有迁移 n；
 #   THEIRS=n 迁移 n 是另一份（别人的同号迁移，内容不同）；NOVERIFY 像 P4b 之前或别人构建的程序（同实测的旧程序）：
 #   migrate --help 里没有 verify，verify 与 manifest 打印帮助、退 0，verify --upto 报 unknown flag、退 1，
-#   执行迁移不记账、不对账，down 不认 --to。verify 同真程序：结论打在 stdout，非零退出时再往 stderr 打一行错误
+#   执行迁移不记账、不对账，down 不认 --to；HELPFAIL 别的子命令照常，只有 migrate --help 执行失败（退 126，同没有执行权限）。
+#   verify 同真程序：结论打在 stdout，非零退出时再往 stderr 打一行错误
 cat >"$T/fakepandora.sh" <<'FAKE'
 self="$1"; shift
 T='__T__'
@@ -71,6 +73,7 @@ hdr="$(head -n 2 "$self")"
 max=$(sed -n 's/.*MAX=\([0-9]*\).*/\1/p' <<<"$hdr"); failat=$(sed -n 's/.*FAILAT=\([0-9]*\).*/\1/p' <<<"$hdr")
 skip=$(sed -n 's/.*SKIP=\([0-9]*\).*/\1/p' <<<"$hdr"); theirs=$(sed -n 's/.*THEIRS=\([0-9]*\).*/\1/p' <<<"$hdr")
 old=0; grep -q NOVERIFY <<<"$hdr" && old=1
+helpfail=0; grep -q HELPFAIL <<<"$hdr" && helpfail=1
 db="$T/db"; led="$T/ledger"; touch "$db" "$led"
 [ "$1" = --config ] && shift 2
 has() { [ "$1" != "$skip" ] && [ "$1" -ge 1 ] && [ "$1" -le "$max" ]; }
@@ -107,6 +110,7 @@ gate() {
 prune() { awk 'NR == FNR { k[$1 " " $2] = 1; next } ($1 " " $2) in k' "$db" "$led" >"$led.t"; mv "$led.t" "$led"; }
 case "$1 $2" in
   "migrate --help")
+    [ "$helpfail" = 0 ] || { echo "bash: $self: Permission denied" >&2; exit 126; }
     printf 'Available Commands:\n  down        回退\n  status      状态\n  up          执行\n'
     [ "$old" = 1 ] || printf '  manifest    清单\n  verify      只读对账\n' ;;
   "migrate manifest")
@@ -591,6 +595,15 @@ make_bin "$(ls -d "$SB"/var/lib/pandora-upgrade/snapshots/*)/bin/pandora" 3 THEI
 if run PANDORA_MIGRATIONS_VERIFIED=3 bash "$UP" rollback; then fail '22i: 快照程序对不上应拒绝'; fi
 grep -q '版本 2（goose 行 id 2）：账上的内容不同' "$T/out" && grep -q '确认变量放不过' "$T/out" || fail '22i: 应列出 2'
 nothing_done 22i
+# 22j 快照里的程序 migrate --help 执行出错（退 126）：探测出错不等于「P4b 之前的程序」，拒绝，确认变量放不过
+reset
+make_tree "$T/v2" v2.0.0 3
+upgrade_to "$T/v2" || fail '22j: 升级应成功'
+make_bin "$(ls -d "$SB"/var/lib/pandora-upgrade/snapshots/*)/bin/pandora" 3 HELPFAIL
+: >"$T/order.log"
+if run PANDORA_MIGRATIONS_VERIFIED=3 bash "$UP" rollback; then fail '22j: 快照程序的帮助执行出错应拒绝'; fi
+grep -q '快照里的程序的 pandora migrate --help 执行出错' "$T/out" && grep -q '确认变量放不过' "$T/out" || fail '22j: 应说明探测出错'
+nothing_done 22j
 
 # 23. install 回到旧版要退迁移：当前程序的 5 不同拒绝；目标版本的 2 不同也拒绝；包里的清单与程序不一致拒绝；
 #     都不备份、不退迁移；全对上时一次 down --to 退到 3
@@ -624,6 +637,30 @@ rm -f "$T/v1y/deploy/MIGRATE-MANIFEST"
 if run PANDORA_UPGRADE_TREE="$T/v1y" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '23f: 缺清单的 P4b+ 包应拒绝'; fi
 grep -q '发布包缺 deploy/MIGRATE-MANIFEST' "$T/out" || fail '23f: 应说明缺清单'
 [ "$(db_top)" = 5 ] || fail '23f: 不该退迁移'; nothing_done 23f
+resum() { (cd "$1" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS); }
+# 23g 目标版本的程序 migrate --help 执行出错：不当成 P4b 之前的程序，带不带清单都拒绝，确认变量放不过
+make_tree "$T/v1z" v1.0.3 3 HELPFAIL
+for c in 23g 23g-nomanifest; do
+  [ "$c" = 23g ] || { rm -f "$T/v1z/deploy/MIGRATE-MANIFEST"; resum "$T/v1z"; }
+  : >"$T/order.log"
+  if run PANDORA_UPGRADE_TREE="$T/v1z" PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" install; then fail "$c: 帮助执行出错应拒绝"; fi
+  grep -q 'pandora migrate --help 执行出错' "$T/out" && grep -q '确认变量放不过' "$T/out" || fail "$c: 应说明探测出错"
+  [ "$(db_top)" = 5 ] || fail "$c: 不该退迁移"; nothing_done "$c"
+done
+# 23h 包里的清单比程序给出的多一个末尾空行：逐字节比、拒绝（命令替换会吞掉末尾换行，内层 install.sh 用 cmp 比，等退了库才拒）
+make_tree "$T/v1n" v1.0.4 3
+echo >>"$T/v1n/deploy/MIGRATE-MANIFEST"; resum "$T/v1n"
+: >"$T/order.log"
+if run PANDORA_UPGRADE_TREE="$T/v1n" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '23h: 清单多一个末尾空行应拒绝'; fi
+grep -q 'deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单不一致' "$T/out" || fail '23h: 应说明清单不一致'
+[ "$(db_top)" = 5 ] || fail '23h: 不该退迁移'; nothing_done 23h
+# 23i 包里带 MIGRATE-MANIFEST，程序却不认识 verify（清单恰好与它的输出相同）：发布包不对，拒绝，不走确认变量
+make_tree "$T/v1o" v1.0.5 3 NOVERIFY
+"$T/v1o/bin/pandora" migrate manifest >"$T/v1o/deploy/MIGRATE-MANIFEST"; resum "$T/v1o"
+: >"$T/order.log"
+if run PANDORA_UPGRADE_TREE="$T/v1o" PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" install; then fail '23i: 带清单却不认识 verify 应拒绝'; fi
+grep -q '发布包带 deploy/MIGRATE-MANIFEST，包里的程序却不认识 pandora migrate verify' "$T/out" || fail '23i: 应说明发布包不对'
+[ "$(db_top)" = 5 ] || fail '23i: 不该退迁移'; nothing_done 23i
 : >"$T/ops.log"
 run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '23d: 都对上的 install 回 v1 应成功'
 [ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail '23d: 没回到 v1'
