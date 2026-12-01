@@ -22,6 +22,7 @@ import (
 	ss2022ref "github.com/sagernet/sing-shadowsocks/shadowaead_2022"
 	SS "github.com/sagernet/sing-shadowsocks2"
 	vmessref "github.com/sagernet/sing-vmess"
+	"github.com/sagernet/sing/common/buf"
 	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -335,6 +336,109 @@ func TestSingMuxSubStreamCountedAfterOuterClose(t *testing.T) {
 	up2, down2 := sumTraffic(sessions.snapshot())
 	if up, down := up1+up2, down1+down2; up != int64(len("tail-up")) || down != int64(len("head-down")+len("tail-down-last-chunk")) {
 		t.Fatalf("外层注销后子流的流量没记全：上行 %d 下行 %d（第一次快照 %+v）", up, down, first)
+	}
+	// 子流结束时把计数器还回去：漏掉 release 时 refs 一直不归 0，快照删不掉。
+	if n := trafficCounters(&sessions); n != 0 {
+		t.Fatalf("子流结束后计数器还留着 %d 个", n)
+	}
+}
+
+// singMuxFakePacketConn 是 sing-mux 交给 NewPacketConnectionEx 的客户端一侧：用例经 in 喂包，
+// 回给客户端的包落进 out。
+type singMuxFakePacketConn struct {
+	in     chan singMuxFakePacket
+	out    chan []byte
+	closed chan struct{}
+	once   sync.Once
+}
+
+type singMuxFakePacket struct {
+	dest M.Socksaddr
+	data []byte
+}
+
+func newSingMuxFakePacketConn() *singMuxFakePacketConn {
+	return &singMuxFakePacketConn{in: make(chan singMuxFakePacket), out: make(chan []byte, 8), closed: make(chan struct{})}
+}
+
+func (c *singMuxFakePacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error) {
+	select {
+	case p := <-c.in:
+		_, _ = buffer.Write(p.data)
+		return p.dest, nil
+	case <-c.closed:
+		return M.Socksaddr{}, net.ErrClosed
+	}
+}
+
+func (c *singMuxFakePacketConn) WritePacket(buffer *buf.Buffer, _ M.Socksaddr) error {
+	defer buffer.Release()
+	_, err := c.WriteTo(buffer.Bytes(), nil)
+	return err
+}
+
+func (c *singMuxFakePacketConn) WriteTo(p []byte, _ net.Addr) (int, error) {
+	select {
+	case c.out <- append([]byte(nil), p...):
+		return len(p), nil
+	case <-c.closed:
+		return 0, net.ErrClosed
+	}
+}
+
+func (c *singMuxFakePacketConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return nil
+}
+
+func (c *singMuxFakePacketConn) LocalAddr() net.Addr              { return &net.UDPAddr{} }
+func (c *singMuxFakePacketConn) SetDeadline(time.Time) error      { return nil }
+func (c *singMuxFakePacketConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *singMuxFakePacketConn) SetWriteDeadline(time.Time) error { return nil }
+
+// UDP 子流同理：外层会话注销并快照之后，子流再转发的包照样记到用户名下。
+func TestSingMuxUDPSubStreamCountedAfterOuterClose(t *testing.T) {
+	var sessions userSessions
+	user := core.User{ID: 7303, UUID: "singmux-udp-tail-fixture"}
+	outer := sessions.open(user, sessions.epoch())
+	conn := newSingMuxFakePacketConn()
+	h := &singMuxHandler{env: singMuxEnv{protocol: "vless", plane: &hysteriaEchoPlane{}, udpQuota: &udpSessionQuota{}}, user: user, sess: outer}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.NewPacketConnectionEx(context.Background(), conn, M.Socksaddr{}, M.Socksaddr{}, nil)
+	}()
+	dest := M.ParseSocksaddr("127.0.0.1:53")
+	echo := func(payload string) {
+		t.Helper()
+		conn.in <- singMuxFakePacket{dest: dest, data: []byte(payload)}
+		select {
+		case got := <-conn.out:
+			if string(got) != payload {
+				t.Fatalf("回显 %q，期望 %q", got, payload)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%q 3 秒内没有回显", payload)
+		}
+	}
+	echo("head-packet")
+	outer.close()
+	first := sessions.snapshot()
+	echo("tail-packet-after-outer-close")
+	_ = conn.Close()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("UDP 子流 3 秒内没有结束")
+	}
+	want := int64(len("head-packet") + len("tail-packet-after-outer-close"))
+	up1, down1 := sumTraffic(first)
+	up2, down2 := sumTraffic(sessions.snapshot())
+	if up, down := up1+up2, down1+down2; up != want || down != want {
+		t.Fatalf("外层注销后 UDP 子流的流量没记全：上行 %d 下行 %d，期望各 %d", up, down, want)
+	}
+	if n := trafficCounters(&sessions); n != 0 {
+		t.Fatalf("UDP 子流结束后计数器还留着 %d 个", n)
 	}
 }
 
