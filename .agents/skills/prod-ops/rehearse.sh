@@ -333,6 +333,15 @@ cmd_host() {
   log "migrate up：$before_top → $(db_top)，共 $(since "$t0") 秒；逐个耗时："
   timings "$before_id" "$(date +%s.%N)"
   unset PANDORA_MIGRATIONS_VERIFIED
+  # 「流量上报留档」：带 retention_keep_traffic_reports 迁移的包，在有 7 天前上报的库上升级后应是 31（升级前的保留期），
+  # 否则 worker 第一次清理（03:44 UTC）就删掉 7～31 天前的上报
+  v="$(q "SELECT value::text FROM settings WHERE key = 'retention.traffic_reports_days'")"
+  log "升级后「流量上报留档」：${v:-（没有行，取代码缺省 7）}"
+  if grep -q '_retention_keep_traffic_reports\.sql ' "$OUT/manifest" \
+     && [ "$(q "SELECT EXISTS (SELECT 1 FROM node_traffic_reports WHERE received_at < now() - interval '7 days')")" = t ] \
+     && [ "$v" != 31 ]; then
+    die "有 7 天前的上报，升级后「流量上报留档」却不是 31（是 ${v:-缺省 7}）：上线后第一次清理会删掉 7～31 天前的上报"
+  fi
   verify_line || die "升级后 verify 不是 ok：$VERIFY"
   [ "$VERIFY" = 'verify-result: ok' ] || die "升级后 verify 不是 ok：$VERIFY"
   snapshot >"$OUT/snap.after"; integrity >"$OUT/integ.after"; schema_dump pandora "$OUT/schema.after"

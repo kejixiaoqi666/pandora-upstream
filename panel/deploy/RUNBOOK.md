@@ -1816,7 +1816,14 @@ EOF
 PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <新版本>   # 80/443 归别的东西管的机器一律带 PANDORA_SKIP_NGINX=1
 ```
 
-先在临时库里用同一份发布包演练一遍（`rehearse.sh`，见 prod-ops skill），确认 `migrate down --to OLD_TOP` 走得通、各迁移多久。`install.sh` 会删掉备份目录顶层以前留下的明文 `pre-upgrade-*.dump`（旧装法的升级前转储），要留着就先挪走。
+先在临时库里用同一份发布包演练一遍（`rehearse.sh`，见 prod-ops skill），确认 `migrate down --to OLD_TOP` 走得通、各迁移多久。`install.sh` 会删掉备份目录顶层以前留下的明文 `pre-upgrade-*.dump`（旧装法的升级前转储），要留着就先挪走；升级前只读看一眼它们还在不在（`ls /var/backups/pandora/pre-upgrade-*.dump`），写进升级前检查。
+
+**升级之后（只读）**：核「流量上报留档」。升级前这张表留 31 天的库，升级后应是 31（第 22 章「数据保留」）；不是 31 的话，worker 第一次清理（03:44 UTC）就会删掉 7～31 天前的上报。到 03:30 UTC 还不是 31，立即报告用户。
+
+```bash
+ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
+  -c \"SELECT value FROM settings WHERE key = 'retention.traffic_reports_days'\""   # 应为 31
+```
 
 **先判断走哪种**：服务停着，看库里迁移最高号。
 
