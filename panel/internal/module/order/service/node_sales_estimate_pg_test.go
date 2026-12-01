@@ -87,17 +87,20 @@ func TestNodeSalesEstimatePlacementPG(t *testing.T) {
 			return now, money.MulRatio(dec("37"), ceilDays(eB.Sub(now)), spanDays(eA, eB)).Add(dec("91"))
 		}},
 		// Opus Q4：送到 G → A 10、B 37（都没记段）→ C 91（记了段）。A 的真实段 [G, G+1 月) 第 10 天删。
-		// e1a15028 上往回排的长度按履约时刻起算、与日历差一两天，退 133.8（少 0.97）。真实应退 10 × (dA − 10)/dA + 128；
-		// A、B 这一串按贪心分时总天数多加 1（单数 − 1，防取整少退，见 runDays），37 元那张先分满，A 多分 1 天，按多退口径多退 10/dA。
+		// e1a15028 上往回排的长度按履约时刻起算、与日历差一两天，退 133.8（少 0.97）。真实应退 10 × (dA − 10)/dA + 128。
+		// A、B 这一串按贪心分（见 runDays）：总天数 = 到 C 的起点剩的天数 + 1（单数 − 1），分母都取月最短 28 天，37 元那张先分满
+		// 28 天、退 37，A 分剩下的（不超过 28 天），按多退口径（2026-12 跑时 135.85，a8302511 上分母按往回推出的那一期，135.09）。
 		{"送后两旧一新_按多退口径", func(t *testing.T, s estScene) (time.Time, decimal.Decimal) {
 			g := time.Now().AddDate(0, 1, 0)
 			s.gift(t, g)
-			a, _, eA := s.buy(t, "10", "a")
-			b, _, _ := s.buy(t, "37", "b")
+			a, _, _ := s.buy(t, "10", "a")
+			b, _, eB := s.buy(t, "37", "b")
 			s.buy(t, "91", "c")
 			s.e.dropPeriods(t, s.ctx, a, b)
 			now := g.Add(10 * 24 * time.Hour)
-			return now, money.MulRatio(dec("10"), ceilDays(eA.Sub(now))+1, spanDays(g, eA)).Add(dec("128"))
+			budget := ceilDays(eB.Sub(now)) + 1
+			gB := min(28, budget)
+			return now, money.MulRatio(dec("37"), gB, 28).Add(money.MulRatio(dec("10"), min(28, budget-gB), 28)).Add(dec("91"))
 		}},
 		// Opus P4：月 A → 后台延长 3 个月 → 月 B（都没记段）。B 真实从延长后的到期起，在 A 末 + 1 月 + 1 天删：B 一天没用，退 10。
 		// 改前 B 接在 A 后面、算成用完，退 0。
@@ -242,12 +245,12 @@ func TestServerDeleteUnrecordedUsedUpEstimatePG(t *testing.T) {
 
 // 一串连着、往回排的没记段的单按贪心分剩余时间（C2f 第五轮审查阻塞，协调线程 12-01 定，照 Opus 的原型）：后台改短改进了后面那张，
 // 它按整一期往回推的起点比真实的早，前面那张再跟着往回推，整串落进已经过去的时间里、算成用完，少退。现在这串的总剩余天数 =
-// 从现在到这串的锚（与到期里早的）的天数向上取整，再加「这串里实付为正的单数 − 1」（每张单的剩余天数各自向上取整，合起来最多比
-// 总时长多这么多），按每天单价从高到低分给各单，每张不超过它自己的一期。
+// 从现在到这串的终点（与到期里早的）的天数向上取整，再加「这串里实付为正的单数 − 1」（每张单的剩余天数各自向上取整，合起来最多比
+// 总时长多这么多），按每天单价从高到低分给各单；分母取这个周期在日历上最短的长度（月 28 天，第六轮双审阻塞 1），每张不超过它。
 //
-// 日期固定在明年 5 月起（5 月 31 天、6 月 30 天、4 月 30 天、3 月 31 天，与闰年无关）。每例先拿完整记录核对手算的真实应退，
+// 日期固定在明年 5 月起（5 月 31 天、6 月 30 天，与闰年无关）。每例先拿完整记录核对手算的真实应退，
 // 再删掉段、按估算退，期望值是贪心的结果（按多退口径），且不少于真实应退；删节点后账本里退的就是它、账本不漂移。
-// 0ab8334c 上整串往回排，各例的实退写在注释里。
+// 0ab8334c 上整串往回排、a8302511 上分母按往回推出的那一期，两处的实退写在注释里。
 func TestNodeSalesEstimateRunGreedyPG(t *testing.T) {
 	g := time.Date(time.Now().Year()+1, 5, 1, 12, 0, 0, 0, time.UTC)
 	may := func(d int) time.Time { return g.AddDate(0, 0, d-1) }
@@ -262,17 +265,17 @@ func TestNodeSalesEstimateRunGreedyPG(t *testing.T) {
 		run  func(t *testing.T, s estScene) out
 	}{
 		// GPT：送到 5/1 → 月 100 [5/1, 6/1) → 月 1 [6/1, 7/1) → 改短到 6/6，5/1 后 1 小时删。真实：100 全退、1 元剩 5 天，100.16。
-		// 估算：1 元 [5/6, 6/6) 31 天、100 元 [4/6, 5/6) 30 天；总剩余 36 + 1 = 37 天，100 元先分 30 天、1 元分 7 天，100 + 0.22。
-		// 改前 100 元只剩 5 天，退 16.66 + 1 = 17.66。
+		// 估算：总剩余 36 + 1 = 37 天，分母都是 28，100 元先分 28 天、1 元分 9 天，100 + 0.32。
+		// 0ab8334c 上 100 元只剩 5 天，退 16.66 + 1 = 17.66；a8302511 上分母 30、31，100.22。
 		{"送后两旧改短进第二张_GPT_按多退口径", func(t *testing.T, s estScene) out {
 			s.gift(t, g)
 			a, _, _ := s.buy(t, "100", "a")
 			b, _, _ := s.buy(t, "1", "b")
 			s.e.setGrantEnd(t, s.ctx, s.f.node, s.u, jun(6))
-			return out{g.Add(time.Hour), dec("100.16"), dec("100.22"), []uuid.UUID{a, b}}
+			return out{g.Add(time.Hour), dec("100.16"), dec("100.32"), []uuid.UUID{a, b}}
 		}},
 		// GPT：同上，但 100 元那单之后到期改成 8/1 → 7/1 → 9/1，再买 1 元 [9/1, 10/1)，之后改成 6/6 → 6/11 → 6/6。
-		// 真实：1 元那段整段在到期之后，退 100。估算与上一例相同，100.22。改前 17.66。
+		// 真实：1 元那段整段在到期之后，退 100。估算与上一例相同，100.32。0ab8334c 上 17.66，a8302511 上 100.22。
 		{"多次延长改短交错_GPT_按多退口径", func(t *testing.T, s estScene) out {
 			s.gift(t, g)
 			a, _, _ := s.buy(t, "100", "a")
@@ -283,20 +286,20 @@ func TestNodeSalesEstimateRunGreedyPG(t *testing.T) {
 			for _, to := range []time.Time{jun(6), jun(11), jun(6)} {
 				s.e.setGrantEnd(t, s.ctx, s.f.node, s.u, to)
 			}
-			return out{g.Add(time.Hour), dec("100"), dec("100.22"), []uuid.UUID{a, b}}
+			return out{g.Add(time.Hour), dec("100"), dec("100.32"), []uuid.UUID{a, b}}
 		}},
 		// Opus S1：送到 5/1 → 91 [5/1, 6/1) → 1 [6/1, 7/1) → 改短到 6/6，5/11 删。真实：91 × 21/31 = 61.64，1 × 5/30 = 0.16，61.80。
-		// 估算：总剩余 26 + 1 = 27 天，91 元那张（[4/6, 5/6) 30 天）先分 27 天，91 × 27/30 = 81.90。改前 0.83。
+		// 估算：总剩余 26 + 1 = 27 天，91 元那张先分 27 天，91 × 27/28 = 87.75。0ab8334c 上 0.83，a8302511 上分母 30，81.90。
 		{"S1_送后两旧改短进第二张_按多退口径", func(t *testing.T, s estScene) out {
 			s.gift(t, g)
 			a, _, _ := s.buy(t, "91", "a")
 			b, _, _ := s.buy(t, "1", "b")
 			s.e.setGrantEnd(t, s.ctx, s.f.node, s.u, jun(6))
-			return out{may(11), dec("61.80"), dec("81.90"), []uuid.UUID{a, b}}
+			return out{may(11), dec("61.80"), dec("87.75"), []uuid.UUID{a, b}}
 		}},
 		// Opus S3：送到 5/1 → 91 [5/1, 6/1) → 改短到 5/11 → 1 [5/11, 6/11) → 改短到 5/16 → 10（记了段）[5/16, 6/16)，5/2 删。
 		// 真实：91 × 9/31 = 26.41，1 × 5/31 = 0.16，10 全退，36.57。估算：这串锚在 5/16，总剩余 14 + 1 = 15 天，
-		// 91 元那张（[3/16, 4/16) 31 天）分 15 天，91 × 15/31 = 44.03，加 10，54.03。改前 10.46。
+		// 91 元那张分 15 天，91 × 15/28 = 48.75，加 10，58.75。0ab8334c 上 10.46，a8302511 上分母 31，54.03。
 		{"S3_两次改短后记段_按多退口径", func(t *testing.T, s estScene) out {
 			s.gift(t, g)
 			a, _, _ := s.buy(t, "91", "a")
@@ -304,31 +307,32 @@ func TestNodeSalesEstimateRunGreedyPG(t *testing.T) {
 			b, _, _ := s.buy(t, "1", "b")
 			s.e.setGrantEnd(t, s.ctx, s.f.node, s.u, may(16))
 			s.buy(t, "10", "c")
-			return out{may(2), dec("36.57"), dec("54.03"), []uuid.UUID{a, b}}
+			return out{may(2), dec("36.57"), dec("58.75"), []uuid.UUID{a, b}}
 		}},
 		// Opus S4：送到 5/1 → 91 [5/1, 6/1) → 延长到 6/11 → 1 [6/11, 7/11) → 改短到 6/16，5/21 删。
-		// 真实：91 × 11/31 = 32.29，1 × 5/30 = 0.16，32.45。估算：总剩余 26 + 1 = 27 天，91 × 27/30 = 81.90。改前 0.83。
+		// 真实：91 × 11/31 = 32.29，1 × 5/30 = 0.16，32.45。估算：总剩余 26 + 1 = 27 天，91 × 27/28 = 87.75。
+		// 0ab8334c 上 0.83，a8302511 上 81.90。
 		{"S4_延长后改短_按多退口径", func(t *testing.T, s estScene) out {
 			s.gift(t, g)
 			a, _, _ := s.buy(t, "91", "a")
 			s.e.setGrantEnd(t, s.ctx, s.f.node, s.u, jun(11))
 			b, _, _ := s.buy(t, "1", "b")
 			s.e.setGrantEnd(t, s.ctx, s.f.node, s.u, jun(16))
-			return out{may(21), dec("32.45"), dec("81.90"), []uuid.UUID{a, b}}
+			return out{may(21), dec("32.45"), dec("87.75"), []uuid.UUID{a, b}}
 		}},
 		// 改短落在一天中间（取整边界）：送到 5/1 → 10 [5/1, 6/1) → 20 [6/1, 7/1) → 改短到 6/1 18:00，6/1 6:00 删。
 		// 真实：两张各剩 6 小时、各按 1 天，10 × 1/31 = 0.32，20 × 1/30 = 0.66，0.98。这串总共只剩 12 小时、向上取整 1 天，
-		// 不加「单数 − 1」只能分给每天单价高的 20 元那张（[5/1 18:00, 6/1 18:00) 31 天）1 天，0.64，少退；加上是 2 天，20 × 2/31 = 1.29。
+		// 不加「单数 − 1」只能分给每天单价高的 20 元那张 1 天，20 × 1/28 = 0.71，少退；加上是 2 天，20 × 2/28 = 1.42。
 		{"改短落在一天中间_按多退口径", func(t *testing.T, s estScene) out {
 			s.gift(t, g)
 			a, _, _ := s.buy(t, "10", "a")
 			b, _, _ := s.buy(t, "20", "b")
 			s.e.setGrantEnd(t, s.ctx, s.f.node, s.u, jun(1).Add(6*time.Hour))
-			return out{jun(1).Add(-6 * time.Hour), dec("0.98"), dec("1.29"), []uuid.UUID{a, b}}
+			return out{jun(1).Add(-6 * time.Hour), dec("0.98"), dec("1.42"), []uuid.UUID{a, b}}
 		}},
 		// Opus S2（订单开的授权，0ab8334c 新引入）：X0 10 → X1 91 → X2 1（都没记段）→ 改短到 X1 末 + 5 天，X1 的真实段第 10 天删。
 		// 真实：91 × (d1 − 10)/d1 + 1 × 5/d2。估算：X0 从履约时刻起、已用完；X1、X2 从改短后的到期往回排，总剩余 (d1 − 5) + 1 天，
-		// 91 元那张先分。日期跟着今天走，期望按日历算。改前 0.83 左右。
+		// 91 元那张先分，分母都是月最短 28 天。日期跟着今天走，期望按日历算。0ab8334c 上 0.83 左右。
 		{"S2_订单开的三旧改短进第三张_按多退口径", func(t *testing.T, s estScene) out {
 			x0, _, e0 := s.buy(t, "10", "x0")
 			x1, _, e1 := s.buy(t, "91", "x1")
@@ -338,13 +342,10 @@ func TestNodeSalesEstimateRunGreedyPG(t *testing.T) {
 			now := e0.Add(10 * 24 * time.Hour)
 			d1, d2 := spanDays(e0, e1), spanDays(e1, e2)
 			truth := money.MulRatio(dec("91"), d1-10, d1).Add(money.MulRatio(dec("1"), 5, d2))
-			a2 := end.AddDate(0, -1, 0)
-			a1 := a2.AddDate(0, -1, 0)
-			dA1, dA2 := spanDays(a1, a2), spanDays(a2, end)
 			budget := d1 - 5 + 1
-			g1 := min(dA1, budget)
-			g2 := min(dA2, budget-g1)
-			want := money.MulRatio(dec("91"), g1, dA1).Add(money.MulRatio(dec("1"), g2, dA2))
+			g1 := min(28, budget)
+			g2 := min(28, budget-g1)
+			want := money.MulRatio(dec("91"), g1, 28).Add(money.MulRatio(dec("1"), g2, 28))
 			return out{now, truth, want, []uuid.UUID{x0, x1, x2}}
 		}},
 	}

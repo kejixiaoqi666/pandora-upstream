@@ -12,7 +12,7 @@ package service
 // 按购买先后，每张后买的单把之前各段截到它的起点（分母仍是原段长），重叠的那几天只算在后买的段上（C2f 审查阻塞 2，第二轮阻塞 1）。
 // 兼容口径（00202 之前履约、回填恢复不了的单没有记下的段）：记了段的单永远按记下的段算；只有没段的那几张单估——
 // 只看上一条授权结束之后履约、没记段的单，留在它在购买先后里的位置（estimateSpans）：订单开的授权上的第一张从履约时刻起，
-// 其余每一串连着的没记段的单从后面那段记了段的起点（没有就是授权到期）往回排，整串的剩余天数按每天单价从高到低分（runDays）。
+// 其余每一串连着的没记段的单从后面那段记了段的起点（没有就是授权到期）往回排，整串的剩余天数按每天单价从高到低分、分母取周期在日历上最短的长度（runDays）。
 // 估出的段不截别的段（位置可能是错的，C2f 第三、四轮审查），只被后买的记了段的单截（第二轮阻塞 2）。只接受多退、不接受少退，
 // 每张单的剩余天数不超过它那一段的总天数，所以逐单不超过它自己的实付（协调线程 12-01 定）。
 // 剩余天数向上取整（用过的不满一天也按没用算），所以当天买当天删全退，最后一天退一天；只按天算，
@@ -269,10 +269,34 @@ type paidSpan struct {
 	estimated         bool
 	// run 是往回排的那一串没记段的单的编号（同一串同号，从 1 起）；记了段的、订单开的授权上按履约时刻估的第一张为 0
 	run int
+	// minDays 非 0 时是往回排的段的分母：这个周期在日历上最短的长度（shortestPeriodDays）。往回推出的那一期可能比真实的长
+	// （落进 31 天的月、真实是 28 天的二月），每天单价被算低会少退（C2f 第六轮双审阻塞 1）
+	minDays int64
 }
 
-// days 是这一段的总天数（段长按天四舍五入），退款的分母。
-func (sp paidSpan) days() int64 { return int64((sp.end.Sub(sp.start) + day/2) / day) }
+// days 是这一段的总天数（段长按天四舍五入），退款的分母；往回排的段取周期最短的长度。
+func (sp paidSpan) days() int64 {
+	if sp.minDays > 0 {
+		return sp.minDays
+	}
+	return int64((sp.end.Sub(sp.start) + day/2) / day)
+}
+
+// shortestPeriodDays 是这个价格一整期在日历上最短的天数（月 28、季 89、半年 181、年 365，天、周和带天数的一次性价是定数）。
+// PeriodEndFor 用 AddDate：从某月任一天起推一个月的长度就是起始那个月的天数，所以枚举 2027–2030（含一个闰年）每月 1 日起算
+// 就覆盖了所有可能的长度。
+func shortestPeriodDays(p subsvc.PriceSnapshot) int64 {
+	best := int64(-1)
+	for y := 2027; y <= 2030; y++ {
+		for m := time.January; m <= time.December; m++ {
+			st := time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
+			if d := int64((subsvc.PeriodEndFor(st, p).Sub(st) + day/2) / day); best < 0 || d < best {
+				best = d
+			}
+		}
+	}
+	return best
+}
 
 func purchasePaid(p repo.NodePurchase) decimal.Decimal {
 	return decimal.Max(p.SubtotalAmount.Sub(p.DiscountAmount).Sub(p.WaivedAmount), decimal.Zero)
@@ -302,8 +326,9 @@ func grantSpans(g subsvc.NodeGrant, purchases []repo.NodePurchase, priorEnd time
 // estimateSpans 给没记段的单估位置（兼容口径，C2f 第三到第五轮审查）。只接受多退、逐单不超过实付（协调线程 12-01 定）：
 // 订单开的授权上的第一张单从履约时刻起推一个周期（授权就是它开的）；其余每一串连着的没记段的单，从紧跟在后面那段记了段的
 // 起点（后面没有记了段的就是授权现在的到期）往回首尾相接，每张按日历往回推一个周期，同一串记同一个 run。
-// 往回排只定这串在哪儿结束、每张的分母；每张剩多少天不按它自己估出的位置算，由 runDays 按整串分（第五轮审查阻塞：改短改进了后面
-// 那张时，它按整一期往回推的起点比真实的早，前面那张跟着落进已经过去的时间里，少退）。
+// 往回排只定这串在哪儿结束；分母取周期最短的长度（minDays，第六轮双审阻塞 1），每张剩多少天不按它自己估出的位置算，
+// 由 runDays 按整串分（第五轮审查阻塞：改短改进了后面那张时，它按整一期往回推的起点比真实的早，前面那张跟着落进已经过去的
+// 时间里，少退）。
 //
 // 往后接会把后台延长之后才买的单放早、算成用完（第三轮 P4、第四轮 Q1）；所有没记段的单共用一个锚会把排在记了段之后才买的单
 // 挪到前面（第四轮阻塞）。
@@ -319,8 +344,10 @@ func estimateSpans(spans []paidSpan, from []repo.NodePurchase, expires time.Time
 			end := purchaseEnd(p, p.FulfilledAt)
 			spans[i].start, spans[i].end, spans[i].until = p.FulfilledAt, end, end
 		default:
-			start := subsvc.PeriodStartFor(anchor, subsvc.PriceSnapshot{Interval: p.SnapshotInterval, IntervalCount: p.SnapshotIntervalCount})
+			price := subsvc.PriceSnapshot{Interval: p.SnapshotInterval, IntervalCount: p.SnapshotIntervalCount}
+			start := subsvc.PeriodStartFor(anchor, price)
 			spans[i].start, spans[i].end, spans[i].until, spans[i].run = start, anchor, anchor, run
+			spans[i].minDays = shortestPeriodDays(price)
 			anchor = start
 		}
 	}
@@ -368,29 +395,33 @@ func spansRefund(spans []paidSpan, expires, now time.Time) (decimal.Decimal, boo
 	return total, live
 }
 
-// runDays 给往回排的每一串没记段、实付为正的单分剩余天数（C2f 第五轮审查阻塞，协调线程定用 Opus 的贪心）。这串真实的段互不重叠、
-// 都在这串最晚能数到的地方（各段 until 里最晚的，与授权到期取早）之前，所以真实的剩余时间合起来不超过从 now 到那里的时长 T。
-// 每张单的剩余天数各自向上取整，k 张合起来最多比 ceil(T) 多 k − 1 天，所以总天数取 ceil(T) + (k − 1)（T 不为正时是 0）：
-// 不能改成按精确时长分，两张各剩 0.1 天的单真实各退 1 天，精确时长 0.2 天只够分 1 天（用例「改短落在一天中间」）。
-// 再按每天单价（实付 ÷ 总天数）从高到低分，每张不超过它自己的总天数，单价相同时后买的先分（与往回排的结果一致）。
-// 真实的剩余天数是这么多天的一种分法，按单价从高到低是退得最多的分法，所以不少退；逐单仍不超过它的实付。
-// 每张单向零截到分各自截，与真实分法相比最多差几分钱（每张不到 1 分）。返回 spans 的下标 → 剩余天数。
+// runDays 给往回排的每一串没记段、实付为正的单分剩余天数（C2f 第五轮审查阻塞，协调线程定用 Opus 的贪心；第六轮双审阻塞 1、2 改了
+// 分母与终点）。前提两条：
+//   - 终点：这串最晚能数到的地方 last 取这串所有段的 until 里最晚的，0 元的单也算（这串在哪儿结束与付没付钱无关；只从实付为正的
+//     单里取，最后一张是 0 元时终点被提前，前面付过钱的单算成用完）。真实的段互不重叠，算数的部分都在 min(last, 授权到期) 之前，
+//     所以实付为正的 k 张单真实的剩余时间合起来不超过从 now 到那里的时长 T，各自向上取整后合起来不超过 B = ceil(T) + (k − 1)
+//     （T 不为正时 B = 0）。不能按精确时长分：两张各剩 0.1 天的单真实各退 1 天，精确时长 0.2 天只够分 1 天（用例「改短落在一天中间」）。
+//   - 分母：每张取这个周期在日历上最短的长度 Lmin（minDays），不用往回推出的那一期（可能比真实长度 L 长）。
+//
+// 证明不少退：一张单真实剩 r 天（r ≤ L）退 实付 × r/L ≤ f(r) = 实付 × min(r, Lmin)/Lmin（r ≤ Lmin 时分母变小，r > Lmin 时右边是实付）。
+// f 是凹函数（斜率 实付/Lmin，到 Lmin 封顶），在 Σd ≤ B 的整数分法里按 实付/Lmin 从高到低分（每张不超过 Lmin）取到 Σf 的最大值；
+// 真实的剩余天数（截到 Lmin）是其中一种分法，所以 Σ 估算 ≥ Σ f(真实) ≥ Σ 真实。单价相同时后买的先分（与往回排的结果一致，不影响最大值）。
+// 每张不超过 Lmin 天，逐单不超过它的实付。每张向零截到分各自截：一串 k 张最多比真实分法少 k − 1 分，每条授权只退一次、不累积。
+// 返回 spans 的下标 → 剩余天数（分母是 days()，即 Lmin）。
 func runDays(spans []paidSpan, expires, now time.Time) map[int]int64 {
 	runs := map[int][]int{}
+	lasts := map[int]time.Time{}
 	for k, sp := range spans {
+		if sp.run > 0 && sp.until.After(lasts[sp.run]) {
+			lasts[sp.run] = sp.until
+		}
 		if sp.run > 0 && sp.paid.IsPositive() && sp.days() > 0 {
 			runs[sp.run] = append(runs[sp.run], k)
 		}
 	}
 	out := make(map[int]int64, len(spans))
-	for _, ks := range runs {
-		var last time.Time
-		for _, k := range ks {
-			if spans[k].until.After(last) {
-				last = spans[k].until
-			}
-		}
-		budget := daysLeft(now, last, expires, now)
+	for r, ks := range runs {
+		budget := daysLeft(now, lasts[r], expires, now)
 		if budget > 0 {
 			budget += int64(len(ks) - 1)
 		}
