@@ -160,7 +160,7 @@ jobs:
           cache: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           # v5 起有 packageManager 字段时会自动开缓存；发版构建显式关掉
           package-manager-cache: false
           # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
