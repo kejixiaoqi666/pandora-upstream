@@ -53,7 +53,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
   - `panel/**` 与 `pdnd/**` 都带上 `redesign-2026-10-16.md`（后台设计稿还原与套餐改造的跨模块口径）。
   - 动钱的代码另加 `money-checklist.md`（动钱代码自查清单，动手前逐条对照）：order、ledger、commission、promo、giftcard、payment、usage，subscription 的计费部分（续费、叠加、换套餐、配额、送流量、重置、节点授权），node 的授权、删除退款预检、流量入账与链式倍率，`dbbackup`，pdnd 的流量上报（`node/report*.go`）。
 - 写法与叫法：Go 写法见 `docs/style/go.md`，前端写法与显示规范见 `docs/style/frontend.md`、`docs/style/display.md`，界面词与代码名对照见 `docs/glossary.md`。
-- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，orb 里起真面板用 dev-server，看生产、发布到生产与回滚用 prod-ops，合入前独立审查用 pre-merge-review，发版用 release，修脏数据用 data-repair。
+- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，orb 里起真面板用 dev-server，看生产、发布到生产与回滚用 prod-ops，合入前独立审查用 pre-merge-review，发版用 release，修脏数据用 data-repair，协调线程开批次线程写任务说明用 batch-brief。
 
 ## 照样板做
 
