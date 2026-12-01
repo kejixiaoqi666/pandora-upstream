@@ -67,8 +67,8 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           # 与面板同一版本；配置在 pdnd/.golangci.yml（fork 来的目录整目录排除）。
-          # 下官方预编译包（action 核对校验和），不现编：v2.9.0 起用 Go 1.26 构建
-          version: v2.9.0
+          # 下官方预编译包（action 核对校验和），不现编：v2.15.0 由 Go 1.27 构建，读得了 go 1.26 的模块
+          version: v2.15.0
           # 配置校验要在线拉 JSON schema，偶发超时会把整个 lint 判红；配置写错 golangci-lint run 本身也会报错
           verify: false
           working-directory: pdnd
