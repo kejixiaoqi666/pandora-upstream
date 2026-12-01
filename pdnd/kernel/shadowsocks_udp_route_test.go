@@ -3,6 +3,7 @@ package kernel
 // Shadowsocks 经典 UDP 按目标复查路由：目标变化时 Select 与会话出站 tag 不一致则丢包。
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 )
 
@@ -21,14 +23,14 @@ type ssRoutePlane struct {
 	blocked map[uint16]bool
 }
 
-func (p *ssRoutePlane) SelectRoute(meta route.Meta) (string, bool) {
+func (p *ssRoutePlane) SelectRoute(_ context.Context, meta route.Meta) (string, *outbound.Routed, bool) {
 	p.mu.Lock()
 	blocked := p.blocked[meta.Port]
 	p.mu.Unlock()
 	if blocked {
-		return BlockTag, true
+		return BlockTag, nil, true
 	}
-	return DirectTag, true
+	return DirectTag, nil, true
 }
 
 // startSSRouteSink 起一个只收不回的 UDP 端点，返回地址与当前收到的包数。
@@ -123,22 +125,22 @@ func TestSelectUDPRoute(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = rt.Close() })
 
-	tag, ok := selectUDPRoute(&routedDataPlane{current: rt}, route.Meta{Network: "udp", Port: 53})
+	tag, _, ok := selectUDPRoute(context.Background(), &routedDataPlane{current: rt}, route.Meta{Network: "udp", Port: 53})
 	if !ok || tag != DirectTag {
 		t.Fatalf("routedDataPlane+runtime: ok=%v tag=%q，期望 ok=true tag=%q", ok, tag, DirectTag)
 	}
 
-	_, ok = selectUDPRoute(&routedDataPlane{}, route.Meta{})
+	_, _, ok = selectUDPRoute(context.Background(), &routedDataPlane{}, route.Meta{})
 	if ok {
 		t.Fatal("空 routedDataPlane 应 ok=false")
 	}
 
-	_, ok = selectUDPRoute(&udpRelayTestPlane{}, route.Meta{})
+	_, _, ok = selectUDPRoute(context.Background(), &udpRelayTestPlane{}, route.Meta{})
 	if ok {
 		t.Fatal("udpRelayTestPlane 应 ok=false")
 	}
 
-	tag, ok = selectUDPRoute(&ssRoutePlane{blocked: map[uint16]bool{9: true}}, route.Meta{Port: 9})
+	tag, _, ok = selectUDPRoute(context.Background(), &ssRoutePlane{blocked: map[uint16]bool{9: true}}, route.Meta{Port: 9})
 	if !ok || tag != BlockTag {
 		t.Fatalf("ssRoutePlane 端口 9: ok=%v tag=%q，期望 ok=true tag=%q", ok, tag, BlockTag)
 	}

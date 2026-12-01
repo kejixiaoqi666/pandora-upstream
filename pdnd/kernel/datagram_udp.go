@@ -159,11 +159,13 @@ type hy2UDPResolver struct {
 	resolved time.Time
 }
 
-func (r *hy2UDPResolver) resolve(destination M.Socksaddr) (net.Addr, error) {
+// routed 是守卫交回的分流解析（udpRouteGuard.allows，没有为 nil）：直连只发往分流判过的地址。缓存过期后重解时
+// 守卫交回的仍是同一份（同一目标连续发包不再分流），所以会话里发往同一目标的包一直用分流时的地址。
+func (r *hy2UDPResolver) resolve(destination M.Socksaddr, routed *outbound.Routed) (net.Addr, error) {
 	if r.addr != nil && destination == r.last && (destination.IsIP() || time.Since(r.resolved) < hy2UDPResolveTTL) {
 		return r.addr, nil
 	}
-	addr, err := resolveUDPAddr(r.ctx, r.upstream, destination)
+	addr, err := resolveUDPAddr(outbound.WithRouted(r.ctx, routed), r.upstream, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -269,10 +271,11 @@ func (w *hy2BatchWriter) add(resolver *hy2UDPResolver, payload []byte, destinati
 	if !destination.IsValid() {
 		destination = fallback
 	}
-	if !w.guard.allows(destination) {
+	routed, ok := w.guard.allows(destination)
+	if !ok {
 		return
 	}
-	addr, err := resolver.resolve(destination)
+	addr, err := resolver.resolve(destination, routed)
 	if err != nil {
 		// 解析失败的包照旧丢弃，不影响同批其它包。
 		return

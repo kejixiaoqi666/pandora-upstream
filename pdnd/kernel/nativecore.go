@@ -13,6 +13,7 @@ import (
 
 	"github.com/aegispanel/nodeagent/access"
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -107,16 +108,18 @@ func (p *routedDataPlane) swap(next *Runtime) *Runtime {
 	return old
 }
 
-// SelectRoute 报告 meta 按当前路由会走哪个出站；还没有生效的运行时就 ok=false（UDP 按目标复查路由用）。
-// meta 没装 ResolveIP 时装阻塞的按需解析（hy2 / TUIC 的复查在会话自己的上行 goroutine 里）；SS 的读循环自己装只查缓存的。
-func (p *routedDataPlane) SelectRoute(meta route.Meta) (string, bool) {
+// SelectRoute 报告 meta 按当前路由会走哪个出站，以及分流为域名目标做过的解析；还没有生效的运行时就 ok=false
+// （UDP 按目标复查路由用）。meta 没装 ResolveIP 时装阻塞的按需解析，等多久随 ctx（hy2 / TUIC 的复查在会话自己的
+// 上行 goroutine 里，传会话的 ctx）；SS 的读循环自己装只查缓存的。
+func (p *routedDataPlane) SelectRoute(ctx context.Context, meta route.Meta) (string, *outbound.Routed, bool) {
 	p.mu.RLock()
 	r := p.current
 	p.mu.RUnlock()
 	if r == nil {
-		return "", false
+		return "", nil, false
 	}
-	return r.Select(r.withRuleResolve(context.Background(), meta)), true
+	tag, _, routed := r.route(ctx, meta)
+	return tag, routed, true
 }
 
 func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.Conn, error) {
@@ -126,8 +129,9 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	tag, audit := r.engine.MatchAudit(r.withRuleResolve(ctx, meta))
+	tag, audit, routed := r.route(ctx, meta)
 	p.countAudit(meta.UserID, audit)
+	ctx = outbound.WithRouted(ctx, routed)
 	conn, err := r.dialTag(ctx, tag, meta.UserID, destination)
 	p.recordAccess(meta, destination, err != nil)
 	return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
@@ -140,8 +144,9 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	tag, audit := r.engine.MatchAudit(r.withRuleResolve(ctx, meta))
+	tag, audit, routed := r.route(ctx, meta)
 	p.countAudit(meta.UserID, audit)
+	ctx = outbound.WithRouted(ctx, routed) // 租约记下它，会话之后发往同一个名字的包也用这份（outbound.Set.ListenUDP）
 	conn, err := r.listenTag(ctx, tag, meta.UserID, destination)
 	p.recordAccess(meta, destination, err != nil)
 	return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)

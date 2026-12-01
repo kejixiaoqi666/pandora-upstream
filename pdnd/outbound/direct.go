@@ -192,7 +192,13 @@ func (d *Direct) dialVia(ctx context.Context, network string, dest M.Socksaddr, 
 		}
 		return connect(ctx, d.dialerFor(network), network, dest.String())
 	}
-	addrs, err := d.ResolveDomain(ctx, dest.Fqdn)
+	// 用户目标（guard）按分流时的解析结果连（ctx 里的 Routed）；中转连自己的上游、出站组的检查是节点按配置
+	// 发起的，与这条连接的分流无关，照常解析。
+	var routed *Routed
+	if guard {
+		routed = RoutedFrom(ctx, dest.Fqdn)
+	}
+	addrs, err := d.resolveDomain(ctx, dest.Fqdn, routed)
 	if err != nil {
 		return nil, err
 	}
@@ -276,8 +282,13 @@ func (d *Direct) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.Packet
 }
 
 // ResolveDomain 按 domain_strategy 解析（DomainResolver）：only 系只留那一族，prefer 系把那一族稳定地排在前面；
-// 结果非空。TCP 拨号与内核给 UDP 域名目标挑地址都用它。
+// 结果非空。TCP 拨号与内核给 UDP 域名目标挑地址都用它，都是用户目标：ctx 里有分流为这个名字做过的解析（Routed）
+// 时不再查 DNS，从它的 Use 里按同样的策略取舍、排序，取舍后为空就报错。
 func (d *Direct) ResolveDomain(ctx context.Context, host string) ([]netip.Addr, error) {
+	return d.resolveDomain(ctx, host, RoutedFrom(ctx, host))
+}
+
+func (d *Direct) resolveDomain(ctx context.Context, host string, routed *Routed) ([]netip.Addr, error) {
 	network := "ip"
 	switch {
 	case d.source.IsValid() && d.source.Is4():
@@ -289,12 +300,24 @@ func (d *Direct) ResolveDomain(ctx context.Context, host string) ([]netip.Addr, 
 	case d.strategy == StrategyIPv6Only:
 		network = "ip6"
 	}
-	addrs, err := d.resolver.LookupNetIP(ctx, network, host)
-	if err != nil {
-		return nil, err
-	}
-	if len(addrs) == 0 {
-		return nil, fmt.Errorf("解析 %s 得到空结果", host)
+	var addrs []netip.Addr
+	if routed != nil {
+		for _, a := range routed.Use {
+			if network == "ip" || (network == "ip4") == (a.Is4() || a.Is4In6()) {
+				addrs = append(addrs, a)
+			}
+		}
+		if len(addrs) == 0 {
+			return nil, fmt.Errorf("连接 %s：分流按解析结果判定后没有本出站能连的地址", host)
+		}
+	} else {
+		var err error
+		if addrs, err = d.resolver.LookupNetIP(ctx, network, host); err != nil {
+			return nil, err
+		}
+		if len(addrs) == 0 {
+			return nil, fmt.Errorf("解析 %s 得到空结果", host)
+		}
 	}
 
 	if d.strategy == StrategyPreferIPv4 || d.strategy == StrategyPreferIPv6 {

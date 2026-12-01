@@ -17,6 +17,7 @@ import (
 	"github.com/aegispanel/nodeagent/hy3wire"
 	"github.com/aegispanel/nodeagent/internal/confnum"
 	hy2 "github.com/aegispanel/nodeagent/internal/nativewire/hysteria2"
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	"github.com/sagernet/sing-quic/hysteria"
 	"github.com/sagernet/sing/common/auth"
@@ -671,8 +672,8 @@ func (a *hysteria2Adapter) NewPacketConnectionEx(ctx context.Context, conn N.Pac
 		}
 		defer a.udpQuota.release(user.ID)
 		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "udp", Protocol: a.Protocol(), SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID}
-		guard := newUDPRouteGuard(a.plane, meta, destination)
-		upstream, err := a.plane.ListenUDP(ctx, meta, destination)
+		guard := newUDPRouteGuard(ctx, a.plane, meta, destination)
+		upstream, err := a.plane.ListenUDP(outbound.WithRouted(ctx, guard.firstRouted()), meta, destination)
 		if err != nil {
 			a.connErr.addr(StageSession, source.UDPAddr(), err)
 			return

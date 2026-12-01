@@ -204,6 +204,17 @@ func (r *Runtime) Select(meta route.Meta) string {
 	return r.engine.Match(meta)
 }
 
+// route 按 meta 选出站，同一次匹配交回首条命中规则的审计编号（route.Engine.Route），分流为域名目标解析过时把结果
+// 一并交回（outbound.Routed），调用方放进拨号的 ctx：直连只连分流判过的地址，不再查第二次 DNS。
+func (r *Runtime) route(ctx context.Context, meta route.Meta) (string, int64, *outbound.Routed) {
+	meta = r.withRuleResolve(ctx, meta)
+	tag, audit, res := r.engine.Route(meta)
+	if !res.Done {
+		return tag, audit, nil
+	}
+	return tag, audit, outbound.NewRouted(meta.Domain, res.All, res.Use)
+}
+
 // dialTag 经选好的出站 tag 拨上游：tag 是出站组时按组成员依次试（uid 定 hash 策略的成员），否则直接经出站集合拨，
 // 出站租约跟着返回的 socket 走。选 tag 由调用方做（routedDataPlane 一次 MatchAudit 同时拿到审计编号）。
 func (r *Runtime) dialTag(ctx context.Context, tag string, uid int64, destination M.Socksaddr) (net.Conn, error) {
@@ -224,8 +235,8 @@ func (r *Runtime) listenTag(ctx context.Context, tag string, uid int64, destinat
 	return r.outbound.ListenUDP(ctx, tag, destination)
 }
 
-// ruleResolver 是 IP 类规则按需解析域名目标用的解析器：全进程共用的那一份（与直连拨号同一份缓存，key 同为
-// ip|域名，按 prefer 系策略拨号时不再多解析一次）。做成变量只为测试换成计数的。
+// ruleResolver 是 IP 类规则按需解析域名目标用的解析器：全进程共用的那一份。解析结果经 ctx 带进拨号与发包
+// （Runtime.route），直连不再自己解析这个名字。做成变量只为测试换成计数的。
 var ruleResolver = outbound.SystemResolver()
 
 // withRuleResolve 给 meta 装上 IP 类规则的按需解析（route.Meta.ResolveIP）：阻塞解析，在会话自己的 goroutine
@@ -234,6 +245,11 @@ var ruleResolver = outbound.SystemResolver()
 // IP 类条件）：闭包捕获 ctx 要逃逸到堆上，每次匹配多一次分配（守卫 TestSelectRouteNoAllocWithoutIPRules）。
 func (r *Runtime) withRuleResolve(ctx context.Context, meta route.Meta) route.Meta {
 	if meta.ResolveIP != nil || meta.IP.IsValid() || meta.Domain == "" || !r.engine.ResolvesDomains() {
+		return meta
+	}
+	if routed := outbound.RoutedFrom(ctx, meta.Domain); routed != nil {
+		// 同一个名字已经分流过一次（UDP 会话先按首包复查、再建上游）：用那次的结果，不再解析，判出同一个出站。
+		meta.ResolveIP = func(string) []netip.Addr { return routed.All }
 		return meta
 	}
 	meta.ResolveIP = func(host string) []netip.Addr {

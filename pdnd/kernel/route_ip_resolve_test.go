@@ -270,7 +270,9 @@ func TestSSUDPRuleResolveBoundedAcrossDomains(t *testing.T) {
 	t.Cleanup(func() { close(up.gate) })
 	useRuleResolver(t, up)
 	origResolve := ssUDPResolve
-	ssUDPResolve = func(context.Context, net.PacketConn, M.Socksaddr) (net.Addr, error) { return sink.LocalAddr().(*net.UDPAddr), nil }
+	ssUDPResolve = func(context.Context, net.PacketConn, M.Socksaddr) (net.Addr, error) {
+		return sink.LocalAddr().(*net.UDPAddr), nil
+	}
 	t.Cleanup(func() { ssUDPResolve = origResolve })
 	routing := &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"ip_cidr": "192.0.2.0/24"}, OutboundTag: BlockTag}}, Final: DirectTag}
 	user := core.User{ID: 6618, UUID: "ip-rule-ss-udp-many"}
@@ -300,6 +302,40 @@ func TestSSUDPRuleResolveBoundedAcrossDomains(t *testing.T) {
 	}
 }
 
+// SS 的 UDP 上行先过用户限速、再复查路由：超速的包不复查、不为它发起解析，限速的用户刷不同域名占不到 Peek 的
+// 全进程在途名额。用户 8 kbps（桶 64 KiB），发 300 个 1200 字节、各发往不同域名的包：桶只放得下约 54 个。改前
+// 先复查，300 个包都去 Peek，上游被问到在途上限 256 次。
+func TestSSUDPRateLimitBeforeRuleResolve(t *testing.T) {
+	echo := hy2EchoUDP(t).(*net.UDPAddr)
+	up := &countingUpstream{gate: make(chan struct{})}
+	t.Cleanup(func() { close(up.gate) })
+	useRuleResolver(t, up)
+	routing := &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"ip_cidr": "192.0.2.0/24"}, OutboundTag: BlockTag}}, Final: DirectTag}
+	user := core.User{ID: 6619, UUID: "ip-rule-ss-udp-rate", SpeedLimit: 8}
+	c, _, tag := startUOTRouteCore(t, "shadowsocks", routing, true, user)
+	a := deviceWiringAdapter(t, c, tag).(*shadowsocksAdapter)
+	pc := lifecycleSSUDPClient(t, a, user.UUID)
+	if err := lifecycleSSUDPRoundTrip(pc, echo, "first", 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	const names = 300
+	payload := make([]byte, 1200)
+	rateDrops, resolveDrops := a.udpDrops.rate.Load(), a.udpDrops.resolve.Load()
+	for i := range names {
+		_, _ = pc.WriteTo(payload, M.Socksaddr{Fqdn: fmt.Sprintf("n%d.rate.test", i), Port: 53})
+	}
+	if ok, why := waitFor(3*time.Second, func() (bool, string) {
+		rate, resolve := a.udpDrops.rate.Load()-rateDrops, a.udpDrops.resolve.Load()-resolveDrops
+		return rate+resolve >= 250, fmt.Sprintf("rate 丢 %d、resolve 丢 %d", rate, resolve) // 本机 socket 缓冲也会丢几个
+	}); !ok {
+		t.Fatalf("%d 个包应几乎全按 rate 或 resolve 丢：%s", names, why)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := up.calls.Load(); n > 80 {
+		t.Fatalf("上游 DNS 被问了 %d 次：超速的包也去复查、发起了解析（桶只放得下约 54 个包）", n)
+	}
+}
+
 // hy2 / TUIC 的 UDP 逐包复查（udpRouteGuard）走 routedDataPlane.SelectRoute：域名目标比到 IP 类规则时阻塞解析
 // （在会话自己的上行 goroutine 里）。规则：192.0.2.0/24 → 拦截，兜底直连；会话按首包走直连。
 func TestUDPRouteGuardResolvesForIPRules(t *testing.T) {
@@ -312,12 +348,21 @@ func TestUDPRouteGuardResolvesForIPRules(t *testing.T) {
 	t.Cleanup(func() { _ = rt.Close() })
 	plane := &routedDataPlane{current: rt}
 	first := M.ParseSocksaddrHostPort("198.51.100.1", 53)
-	g := newUDPRouteGuard(plane, route.Meta{Network: "udp", IP: first.Addr, Port: first.Port}, first)
-	if g.allows(M.Socksaddr{Fqdn: "bad.test", Port: 53}) {
+	g := newUDPRouteGuard(context.Background(), plane, route.Meta{Network: "udp", IP: first.Addr, Port: first.Port}, first)
+	if guardAllows(g, M.Socksaddr{Fqdn: "bad.test", Port: 53}) {
 		t.Fatal("bad.test 解析到 192.0.2.7，应按拦截规则丢")
 	}
-	if !g.allows(M.Socksaddr{Fqdn: "good.test", Port: 53}) {
+	good := M.Socksaddr{Fqdn: "good.test", Port: 53}
+	routed, ok := g.allows(good)
+	if !ok {
 		t.Fatal("good.test 不在网段，应放行")
+	}
+	// 交回分流时的解析，发包只发往它；同一目标再发不再复查，交回的仍是这一份（会话的解析缓存过期重解时用）。
+	if routed == nil || fmt.Sprint(routed.Use) != "[198.51.100.7]" || outbound.RoutedFrom(outbound.WithRouted(context.Background(), routed), "GOOD.test.") != routed {
+		t.Fatalf("交回的分流解析 %+v，应是 good.test 的 [198.51.100.7]", routed)
+	}
+	if again, ok := g.allows(good); !ok || again != routed {
+		t.Fatalf("同一目标再发交回 %+v ok=%v，应是同一份", again, ok)
 	}
 	if n := up.calls.Load(); n != 2 {
 		t.Fatalf("应各解析一次，实际 %d 次", n)
@@ -344,6 +389,24 @@ func TestRuleResolveBoundedByContext(t *testing.T) {
 	}
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("解析卡住时拨号用了 %v", d)
+	}
+}
+
+// hy2 / TUIC 的逐包复查等解析随会话的 ctx（udpRouteGuard 带着它，传给 SelectRoute）：DNS 不应答、会话已结束时，
+// 复查立即返回，不等解析器自己的 5 秒上限。改前复查用 context.Background()，上行 goroutine 卡满 5 秒才退。
+func TestUDPRouteGuardResolveFollowsSessionCtx(t *testing.T) {
+	up := &countingUpstream{gate: make(chan struct{})}
+	t.Cleanup(func() { close(up.gate) })
+	useRuleResolver(t, up)
+	plane := selectRoutePlane(t, []core.Route{{Matcher: map[string]any{"ip_cidr": "192.0.2.0/24"}, OutboundTag: BlockTag}})
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	first := M.ParseSocksaddrHostPort("198.51.100.1", 53)
+	g := newUDPRouteGuard(ctx, plane, route.Meta{Network: "udp", IP: first.Addr, Port: first.Port}, first)
+	start := time.Now()
+	g.allows(M.Socksaddr{Fqdn: "slow.test", Port: 53})
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("会话结束后复查还等了 %v", d)
 	}
 }
 
@@ -384,7 +447,7 @@ func TestSelectRouteNoAllocWithoutIPRules(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plane := selectRoutePlane(t, tc.routes)
-			if n := testing.AllocsPerRun(1000, func() { _, _ = plane.SelectRoute(tc.meta) }); n != 0 {
+			if n := testing.AllocsPerRun(1000, func() { _, _, _ = plane.SelectRoute(context.Background(), tc.meta) }); n != 0 {
 				t.Fatalf("每次 SelectRoute 分配 %v 次，期望 0", n)
 			}
 		})
@@ -409,10 +472,10 @@ func BenchmarkSelectRoute(b *testing.B) {
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			plane := selectRoutePlane(b, tc.routes)
-			_, _ = plane.SelectRoute(tc.meta) // 热缓存
+			_, _, _ = plane.SelectRoute(context.Background(), tc.meta) // 热缓存
 			b.ReportAllocs()
 			for b.Loop() {
-				_, _ = plane.SelectRoute(tc.meta)
+				_, _, _ = plane.SelectRoute(context.Background(), tc.meta)
 			}
 		})
 	}

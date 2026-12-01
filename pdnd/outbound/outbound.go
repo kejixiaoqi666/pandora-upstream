@@ -322,6 +322,9 @@ func (s *Set) ListenUDP(ctx context.Context, tag string, destination M.Socksaddr
 		return nil, err
 	}
 	resolver, _ := o.(DomainResolver)
+	if r := RoutedFrom(ctx, destination.Fqdn); r != nil && resolver != nil {
+		resolver = routedResolver{DomainResolver: resolver, routed: r}
+	}
 	return &leasedPacketConn{PacketConn: conn, release: release, resolver: resolver}, nil
 }
 

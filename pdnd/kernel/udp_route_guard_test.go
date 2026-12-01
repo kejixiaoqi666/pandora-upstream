@@ -143,19 +143,19 @@ func TestQUICUDPRouteCheckedPerDestination(t *testing.T) {
 func TestUDPRouteGuardAllows(t *testing.T) {
 	plane := &countingRoutePlane{ssRoutePlane: ssRoutePlane{blocked: map[uint16]bool{9: true}}}
 	first := M.ParseSocksaddr("192.0.2.1:53")
-	g := newUDPRouteGuard(plane, route.Meta{Network: "udp", Protocol: "hysteria2", Domain: first.Fqdn, IP: first.Addr, Port: first.Port}, first)
+	g := newUDPRouteGuard(context.Background(), plane, route.Meta{Network: "udp", Protocol: "hysteria2", Domain: first.Fqdn, IP: first.Addr, Port: first.Port}, first)
 	if !g.ok || g.tag != DirectTag || plane.calls != 1 {
 		t.Fatalf("初始 tag=%q ok=%v calls=%d", g.tag, g.ok, plane.calls)
 	}
-	if !g.allows(first) || plane.calls != 1 {
+	if !guardAllows(g, first) || plane.calls != 1 {
 		t.Fatalf("首包目标不该复查，calls=%d", plane.calls)
 	}
-	if g.allows(M.ParseSocksaddr("192.0.2.2:9")) {
+	if guardAllows(g, M.ParseSocksaddr("192.0.2.2:9")) {
 		t.Fatal("block 目标被放行")
 	}
 	other := M.ParseSocksaddr("example.test:443")
 	for i := 0; i < 3; i++ {
-		if !g.allows(other) {
+		if !guardAllows(g, other) {
 			t.Fatal("允许的域名目标被拦")
 		}
 	}
@@ -167,11 +167,11 @@ func TestUDPRouteGuardAllows(t *testing.T) {
 	}
 
 	var nilGuard *udpRouteGuard
-	if !nilGuard.allows(M.ParseSocksaddr("192.0.2.2:9")) {
+	if !guardAllows(nilGuard, M.ParseSocksaddr("192.0.2.2:9")) {
 		t.Fatal("nil 守卫应放行")
 	}
-	open := newUDPRouteGuard(&udpRelayTestPlane{}, route.Meta{}, M.Socksaddr{})
-	if !open.allows(M.ParseSocksaddr("192.0.2.2:9")) {
+	open := newUDPRouteGuard(context.Background(), &udpRelayTestPlane{}, route.Meta{}, M.Socksaddr{})
+	if !guardAllows(open, M.ParseSocksaddr("192.0.2.2:9")) {
 		t.Fatal("数据面不能查询时应放行")
 	}
 }
@@ -182,8 +182,14 @@ type countingRoutePlane struct {
 	lastMeta route.Meta
 }
 
-func (p *countingRoutePlane) SelectRoute(meta route.Meta) (string, bool) {
+func (p *countingRoutePlane) SelectRoute(ctx context.Context, meta route.Meta) (string, *outbound.Routed, bool) {
 	p.calls++
 	p.lastMeta = meta
-	return p.ssRoutePlane.SelectRoute(meta)
+	return p.ssRoutePlane.SelectRoute(ctx, meta)
+}
+
+// guardAllows 只看 allows 放不放行。
+func guardAllows(g *udpRouteGuard, destination M.Socksaddr) bool {
+	_, ok := g.allows(destination)
+	return ok
 }

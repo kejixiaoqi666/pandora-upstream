@@ -182,14 +182,39 @@ func TestResolveUDPAddrRelayKeepsDomain(t *testing.T) {
 // XUDP）用 net.ResolveUDPAddr，总是先 IPv4：prefer_ipv6、ipv6_only 照样走 IPv4。Trojan、VLESS、SS、Juicity 这几格
 // 守的是「解析时传上游」：传 nil 就退回系统解析取第一个，与上游 socket 的族、出站的策略都对不上。
 func TestUDPDomainFollowsDomainStrategy(t *testing.T) {
-	echo, err := net.ListenPacket("udp", ":0") // 双栈：同一个端口收两族
+	port := familyEchoUDP(t)
+	strategies := map[string]string{
+		outbound.StrategyPreferIPv4: "4", outbound.StrategyIPv4Only: "4",
+		outbound.StrategyPreferIPv6: "6", outbound.StrategyIPv6Only: "6",
+	}
+	target := M.Socksaddr{Fqdn: "localhost", Port: port}
+	for _, proto := range udpFamilyProtos(target) {
+		for strategy, want := range strategies {
+			t.Run(proto.name+"/"+strategy, func(t *testing.T) {
+				user := core.User{ID: 7311, UUID: "6b1f6f2e-2a43-4c38-9f36-6f7f3c0a7411"}
+				routing := &core.Routing{Final: "d", Outbounds: []core.Outbound{{Tag: "d", Type: "direct", Settings: map[string]any{"domain_strategy": strategy}}}}
+				_, inPort, _ := startLifecycleCore(t, lifecycleProto{name: proto.inbound, raw: proto.raw(t), routing: routing}, []core.User{user})
+				pc := proto.open(t, proto.inbound, inPort, user)
+				if got := familyEcho(pc, target, 3); got != "x"+want {
+					t.Fatalf("回显 %q，期望 %q（从 IPv%s 送到）", got, "x"+want, want)
+				}
+			})
+		}
+	}
+}
+
+// familyEchoUDP 起一个双栈 UDP 回显（同一个端口收两族），回显后面补上来包的地址族 "4" / "6"；返回端口。localhost
+// 解析不出 IPv4 与 IPv6 各一个时跳过。
+func familyEchoUDP(t *testing.T) uint16 {
+	t.Helper()
+	if addrs, _ := net.DefaultResolver.LookupNetIP(context.Background(), "ip", "localhost"); len(addrs) < 2 {
+		t.Skipf("localhost 只解析出 %v，需要 IPv4 与 IPv6 各一个", addrs)
+	}
+	echo, err := net.ListenPacket("udp", ":0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = echo.Close() })
-	if addrs, _ := net.DefaultResolver.LookupNetIP(context.Background(), "ip", "localhost"); len(addrs) < 2 {
-		t.Skipf("localhost 只解析出 %v，需要 IPv4 与 IPv6 各一个", addrs)
-	}
 	go func() {
 		buf := make([]byte, 2048)
 		for {
@@ -204,21 +229,37 @@ func TestUDPDomainFollowsDomainStrategy(t *testing.T) {
 			_, _ = echo.WriteTo(append(buf[:n:n], family...), from)
 		}
 	}()
-	port := uint16(echo.LocalAddr().(*net.UDPAddr).Port)
-	strategies := map[string]string{
-		outbound.StrategyPreferIPv4: "4", outbound.StrategyIPv4Only: "4",
-		outbound.StrategyPreferIPv6: "6", outbound.StrategyIPv6Only: "6",
+	return uint16(echo.LocalAddr().(*net.UDPAddr).Port)
+}
+
+// familyEcho 发 "x" 到 target，返回收到的回显（"x4" / "x6"）；最多发 tries 次（UDP 丢一个包重发），都没收到返回空。
+func familyEcho(pc udpClient, target M.Socksaddr, tries int) string {
+	for range tries {
+		_, _ = pc.WriteTo([]byte("x"), target)
+		_ = pc.SetReadDeadline(time.Now().Add(time.Second))
+		buf := make([]byte, 2048) // SOCKS5 的 IPv6 包头、VMess 的分块都比回显本身长
+		if n, _, err := pc.ReadFrom(buf); err == nil {
+			return string(buf[:n])
+		}
 	}
-	target := M.Socksaddr{Fqdn: "localhost", Port: port}
+	return ""
+}
+
+// udpFamilyProto 是一种经 NativeCore 发 UDP 的入站与它的真实客户端。
+type udpFamilyProto struct {
+	name, inbound string
+	raw           func(t *testing.T) map[string]any
+	open          func(t *testing.T, proto string, inPort int, user core.User) udpClient
+}
+
+// udpFamilyProtos 是全部走 resolveUDPAddr 的 UDP 路径；流式封装的协议（Trojan、VLESS、Juicity）与 VMess 在建会话时
+// 就定了目标 target。
+func udpFamilyProtos(target M.Socksaddr) []udpFamilyProto {
 	quicRaw := func(t *testing.T) map[string]any { return deviceWiringTLSRaw(map[string]any{"network": "udp"})(t) }
 	quic := func(t *testing.T, proto string, inPort int, user core.User) udpClient {
 		return quicClientPacketConn(t, proto, inPort, user)
 	}
-	protos := []struct {
-		name, inbound string
-		raw           func(t *testing.T) map[string]any
-		open          func(t *testing.T, proto string, inPort int, user core.User) udpClient
-	}{
+	return []udpFamilyProto{
 		{"hysteria2", "hysteria2", quicRaw, quic},
 		{"tuic", "tuic", quicRaw, quic},
 		{"socks", "socks", noRaw, func(t *testing.T, _ string, inPort int, user core.User) udpClient {
@@ -242,29 +283,6 @@ func TestUDPDomainFollowsDomainStrategy(t *testing.T) {
 		{"juicity", "juicity", juicityFamilyRaw, func(t *testing.T, _ string, inPort int, user core.User) udpClient {
 			return juicityUDPClient(t, inPort, user, target)
 		}},
-	}
-	for _, proto := range protos {
-		for strategy, want := range strategies {
-			t.Run(proto.name+"/"+strategy, func(t *testing.T) {
-				user := core.User{ID: 7311, UUID: "6b1f6f2e-2a43-4c38-9f36-6f7f3c0a7411"}
-				routing := &core.Routing{Final: "d", Outbounds: []core.Outbound{{Tag: "d", Type: "direct", Settings: map[string]any{"domain_strategy": strategy}}}}
-				_, inPort, _ := startLifecycleCore(t, lifecycleProto{name: proto.inbound, raw: proto.raw(t), routing: routing}, []core.User{user})
-				pc := proto.open(t, proto.inbound, inPort, user)
-				var got string
-				for range 3 { // UDP：丢一个包重发
-					_, _ = pc.WriteTo([]byte("x"), target)
-					_ = pc.SetReadDeadline(time.Now().Add(time.Second))
-					buf := make([]byte, 2048) // SOCKS5 的 IPv6 包头、VMess 的分块都比回显本身长
-					if n, _, err := pc.ReadFrom(buf); err == nil {
-						got = string(buf[:n])
-						break
-					}
-				}
-				if got != "x"+want {
-					t.Fatalf("回显 %q，期望 %q（从 IPv%s 送到）", got, "x"+want, want)
-				}
-			})
-		}
 	}
 }
 

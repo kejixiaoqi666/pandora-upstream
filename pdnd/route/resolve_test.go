@@ -1,6 +1,7 @@
 package route
 
 import (
+	"fmt"
 	"net/netip"
 	"testing"
 )
@@ -125,5 +126,88 @@ func TestEngineResolvesDomains(t *testing.T) {
 				t.Fatalf("ResolvesDomains=%v，期望 %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// Route 交回这次匹配的解析（Resolution），数据面据此只连分流判过的地址：命中的规则靠 IP 类条件满足时 Use 只留
+// 满足它全部 IP 类条件的地址（规则自己的 ip_cidr 与规则集网段都要满足）；规则不看 IP、规则集靠域名条目命中、
+// 走兜底时 Use 是全部；没解析时 Done 为假，出站照常自己解析。Use 错放成全部的话，「IP 段 → 直连」的白名单
+// 会连到不在白名单里的地址。
+func TestRouteResolutionUseMatchedAddrs(t *testing.T) {
+	sets := map[string]*RuleSet{
+		"geoip-us": mustRuleSet(t, `{"ip_cidr":["8.8.8.0/24","10.0.0.0/8"]}`),
+		"mixed":    mustRuleSet(t, `{"domain_suffix":["safe.test"],"ip_cidr":["8.8.8.0/24"]}`),
+	}
+	table := map[string][]string{
+		"multi.test":  {"203.0.113.9", "10.1.2.3", "2001:db8::7", "8.8.8.8"},
+		"x.safe.test": {"203.0.113.9", "8.8.8.8"},
+		"out.test":    {"203.0.113.9", "198.51.100.1"},
+	}
+	cidr := RawRule{Matcher: map[string]any{"ip_cidr": []any{"10.0.0.0/8", "2001:db8::/32"}}, OutboundTag: "relay"}
+	cidrAndSet := RawRule{Matcher: map[string]any{"ip_cidr": "10.0.0.0/8", "rule_set": "geoip-us"}, OutboundTag: "relay"}
+	geo := RawRule{Matcher: map[string]any{"rule_set": "geoip-us"}, OutboundTag: "relay"}
+	mixed := RawRule{Matcher: map[string]any{"rule_set": "mixed"}, OutboundTag: "relay"}
+	blockOut := RawRule{Matcher: map[string]any{"ip_cidr": "192.0.2.0/24"}, OutboundTag: "block"}
+	port := RawRule{Matcher: map[string]any{"port": 8443}, OutboundTag: "relay"}
+	cases := []struct {
+		name string
+		rule []RawRule
+		meta Meta
+		tag  string
+		done bool
+		use  []string
+	}{
+		{"ip_cidr：只留命中的", []RawRule{cidr}, Meta{Domain: "multi.test"}, "relay", true, []string{"10.1.2.3", "2001:db8::7"}},
+		{"ip_cidr 与规则集：两样都满足的", []RawRule{cidrAndSet}, Meta{Domain: "multi.test"}, "relay", true, []string{"10.1.2.3"}},
+		{"规则集网段：只留命中的", []RawRule{geo}, Meta{Domain: "multi.test"}, "relay", true, []string{"10.1.2.3", "8.8.8.8"}},
+		{"规则集靠域名条目命中：全部", []RawRule{mixed}, Meta{Domain: "x.safe.test"}, "relay", false, nil},
+		{"比过 IP 规则后落到兜底：全部", []RawRule{blockOut}, Meta{Domain: "out.test"}, "direct", true, []string{"203.0.113.9", "198.51.100.1"}},
+		{"比过 IP 规则后命中端口规则：全部", []RawRule{blockOut, port}, Meta{Domain: "out.test", Port: 8443}, "relay", true, []string{"203.0.113.9", "198.51.100.1"}},
+		{"没比到 IP 规则：没解析", []RawRule{port, cidr}, Meta{Domain: "multi.test", Port: 8443}, "relay", false, nil},
+		{"目标是 IP：没解析", []RawRule{cidr}, Meta{IP: netip.MustParseAddr("10.0.0.1"), Domain: "multi.test"}, "relay", false, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _, err := Compile(tc.rule, map[string]bool{"direct": true, "block": true, "relay": true}, "direct", sets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := tc.meta
+			m.ResolveIP = (&countingResolve{table: table}).fn
+			tag, _, res := e.Route(m)
+			if tag != tc.tag || res.Done != tc.done {
+				t.Fatalf("tag=%s done=%v，期望 %s %v", tag, res.Done, tc.tag, tc.done)
+			}
+			var use []string
+			for _, a := range res.Use {
+				use = append(use, a.String())
+			}
+			if fmt.Sprint(use) != fmt.Sprint(tc.use) {
+				t.Fatalf("Use=%v，期望 %v", use, tc.use)
+			}
+			if tc.done && len(res.All) != len(table[tc.meta.Domain]) {
+				t.Fatalf("All=%v，应是解析出的全部", res.All)
+			}
+		})
+	}
+}
+
+// 「域名」字段里写的是 IP 字面量（带或不带方括号）时按 IP 比：否则 [::1]、127.0.0.1 写进域名字段就绕过「IP 段 →
+// 拦截」（出站拨号时 sing 的地址解析会去掉方括号、照样连到这个 IP）。不用解析器。
+func TestIPLiteralInDomainMatchesIPRules(t *testing.T) {
+	e, _, err := Compile([]RawRule{{Matcher: map[string]any{"ip_cidr": []any{"127.0.0.0/8", "::1/128"}}, OutboundTag: "block"}},
+		map[string]bool{"direct": true, "block": true}, "direct", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"[::1]", "::1", "127.0.0.1", "[127.0.0.1]", "127.0.0.1."} {
+		if got := e.Match(Meta{Domain: d}); got != "block" {
+			t.Fatalf("域名字段 %q 得到 %s，应按 IP 命中拦截", d, got)
+		}
+	}
+	for _, d := range []string{"127.0.0.1.test", "localhost", "a1", "1"} {
+		if got := e.Match(Meta{Domain: d}); got != "direct" {
+			t.Fatalf("域名 %q 得到 %s，不该当 IP", d, got)
+		}
 	}
 }

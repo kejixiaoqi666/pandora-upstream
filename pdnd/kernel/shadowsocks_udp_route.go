@@ -11,6 +11,7 @@ import (
 
 	M "github.com/sagernet/sing/common/metadata"
 
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 )
 
@@ -40,16 +41,18 @@ func (h *ssUDPHub) udpRouteMeta(dest vlessDestination, client netip.AddrPort) ro
 // 缓存热了之后到的包照常复查。Peek 的后台解析有全局在途上限，满了不发起、照样报没命中：这时包也按 pending
 // 丢，不当「解析失败、IP 规则不命中」放行，否则刷满名额就能绕过「IP 段 → 拦截」。在 IP 类规则之前就命中的
 // 包不解析、不受影响。
-func (s *ssUDPSession) routeAllows(dest vlessDestination) (allow, pending bool) {
+//
+// routed 是发包要用的分流解析（没解析为 nil）：直连只发往分流判过的地址，不再另查 DNS。
+func (s *ssUDPSession) routeAllows(dest vlessDestination) (routed *outbound.Routed, allow, pending bool) {
 	if !s.routeOK {
-		return true, false
+		return nil, true, false
 	}
 	target := ssUDPTarget(dest)
 	s.mu.Lock()
-	same := target == s.routedDest
+	same, via := target == s.routedDest, s.routedVia
 	s.mu.Unlock()
 	if same {
-		return true, false
+		return via, true, false
 	}
 	meta := s.hub.udpRouteMeta(dest, s.clientAddr())
 	meta.ResolveIP = func(host string) []netip.Addr {
@@ -57,15 +60,15 @@ func (s *ssUDPSession) routeAllows(dest vlessDestination) (allow, pending bool) 
 		pending = !ok
 		return addrs
 	}
-	tag, ok := selectUDPRoute(s.hub.udpPlane, meta)
+	tag, routed, ok := selectUDPRoute(s.ctx, s.hub.udpPlane, meta)
 	if pending {
-		return false, true
+		return nil, false, true
 	}
 	if !ok || tag != s.routeTag {
-		return false, false
+		return nil, false, false
 	}
 	s.mu.Lock()
-	s.routedDest = target
+	s.routedDest, s.routedVia = target, routed
 	s.mu.Unlock()
-	return true, false
+	return routed, true, false
 }
