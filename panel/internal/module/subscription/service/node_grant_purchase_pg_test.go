@@ -46,13 +46,14 @@ func TestNodePurchaseRebindServesNewSubPG(t *testing.T) {
 	}
 
 	marks := gn.marks
-	moved, err := e.svc.ApplyNodePurchase(ctx, NodePurchase{
+	ap, _, err := e.svc.ApplyNodePurchase(ctx, NodePurchase{
 		UserID: u, NodeID: n, OrderID: newOrder(t, e, ctx, u, "new", nil), OrderNo: "T-RB-SERVE",
 		Interval: "month", IntervalCount: 1, PaidAt: time.Now().UTC().Truncate(time.Second), SubscriptionID: &old.ID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	moved := ap.SubscriptionID
 	if moved == nil || *moved != live.ID {
 		t.Fatalf("应回报授权实际放着的那份（改放到的正在用的那份）%s，得 %v", live.ID, moved)
 	}
@@ -174,11 +175,11 @@ func TestNodePurchaseRecheckRebindTargetAfterLockPG(t *testing.T) {
 	}
 	applied := make(chan result, 1)
 	go func() {
-		moved, err := e.svc.ApplyNodePurchase(ctx, NodePurchase{
+		ap, _, err := e.svc.ApplyNodePurchase(ctx, NodePurchase{
 			UserID: u, NodeID: n, OrderID: newOrder(t, e, ctx, u, "new", nil), OrderNo: "T-RECHECK",
 			Interval: "month", IntervalCount: 1, PaidAt: time.Now().UTC().Truncate(time.Second), SubscriptionID: &a.ID,
 		})
-		applied <- result{moved, err}
+		applied <- result{ap.SubscriptionID, err}
 	}()
 	waitLockWait(t, e, ctx)
 	close(release)
@@ -219,13 +220,14 @@ func TestLegacyNodePurchaseRedirectsPG(t *testing.T) {
 	e.exec(t, ctx, `UPDATE node_grants SET expires_at = now() - interval '1 hour' WHERE id = ?`, g.ID)
 	expireExhausted(t, e, ctx, a.ID)
 
-	moved, err := e.svc.ApplyNodePurchase(ctx, NodePurchase{
+	ap, _, err := e.svc.ApplyNodePurchase(ctx, NodePurchase{
 		UserID: u, NodeID: n, OrderID: newOrder(t, e, ctx, u, "new", nil), OrderNo: "T-LEGACY",
 		Interval: "month", IntervalCount: 1, PaidAt: time.Now().UTC().Truncate(time.Second),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	moved := ap.SubscriptionID
 	var bound *uuid.UUID
 	if err := e.row(ctx, `SELECT subscription_id FROM node_grants WHERE node_id = ? AND user_id = ? AND status = 'active'`, n, u).Scan(&bound); err != nil {
 		t.Fatal(err)

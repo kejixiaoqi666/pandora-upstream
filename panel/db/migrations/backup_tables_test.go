@@ -27,7 +27,7 @@ var coreTables = []string{
 	"node_defense_status", "node_ech_keys", "node_grants", "node_outbounds", "node_pool_members",
 	"node_pool_user_groups", "node_pools", "node_product_prices", "node_products", "node_relays", "node_routes",
 	"node_self_certs", "node_traffic_report_keys", "nodes", "notification_events", "notification_inbox", "notification_preferences",
-	"notification_templates", "notify_scan_cursors", "order_items", "order_reservation_events",
+	"notification_templates", "notify_scan_cursors", "order_items", "order_node_periods", "order_reservation_events",
 	"order_reservations", "orders", "payment_events", "payment_intents", "payment_providers", "payments",
 	"plan_boosts", "plan_node_pools", "plan_versions", "plan_visible_groups", "plans", "plugin_hooks", "prices",
 	"purged_identities", "quota_balances", "quota_definitions", "referral_changes", "referrals",

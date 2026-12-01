@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -184,7 +182,7 @@ type pauseBeforeApply struct {
 	reached, proceed chan struct{}
 }
 
-func (p *pauseBeforeApply) ApplyNodePurchase(ctx context.Context, in subsvc.NodePurchase) (*uuid.UUID, error) {
+func (p *pauseBeforeApply) ApplyNodePurchase(ctx context.Context, in subsvc.NodePurchase) (subsvc.NodePurchaseApplied, bool, error) {
 	close(p.reached)
 	<-p.proceed
 	return p.Subscriptions.ApplyNodePurchase(ctx, in)

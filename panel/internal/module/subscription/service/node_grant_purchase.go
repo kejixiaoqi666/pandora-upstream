@@ -100,21 +100,32 @@ type NodePurchase struct {
 	SubscriptionID *uuid.UUID
 }
 
+// NodePurchaseApplied 是一次节点购买履约实际给授权加上的那一段：哪条授权、从 Start 到 End（End 即履约后授权的到期时间）。
+// order 把它记成这张单的付费段（order_node_periods），删节点退款按它算，后台之后改到期不挪动它。
+// SubscriptionID 是授权履约后实际放着的那份（没放进任何一份为 nil）。
+type NodePurchaseApplied struct {
+	GrantID        uuid.UUID
+	Start, End     time.Time
+	SubscriptionID *uuid.UUID
+}
+
 // ApplyNodePurchase 履约：买家在这个节点上没有有效授权就新建一条（来源 order，到期 = 付款时间 + 一个周期）；
 // 已有且未过期就在原到期日上顺延一个周期；已过期但周期任务还没翻状态的当没有。
 // 长期有效的授权不动（下单时就拒了，这里只是兜底）。加入调用方（order 履约）的事务。
 // 放进哪一份按 purchaseLocks.target：原来那份锁后能用就放它；用不上时改放到生效中的那份并写审计。生效中的一份都没有时，
 // 没停用的照放原来那份，停用的不放（节点暂停等改绑）。下单后用户自己改放走的不覆盖。
-// 返回授权履约后实际放着的那份（order 把订单上记的那份改成它，订单与授权一致）；没放进任何一份、或长期有效的授权没动时回 nil。
-func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) (*uuid.UUID, error) {
+// 返回实际加上的那一段与授权履约后实际放着的那份（order 记成这张单的付费段，并把订单上记的那份改成它）；
+// 授权是长期有效的、什么也没做时第二个返回值为假。
+func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) (NodePurchaseApplied, bool, error) {
 	gn, err := s.grantNodesPort()
 	if err != nil {
-		return nil, err
+		return NodePurchaseApplied{}, false, err
 	}
 	price := PriceSnapshot{Interval: in.Interval, IntervalCount: in.IntervalCount}
-	var bound *uuid.UUID
+	var applied NodePurchaseApplied
+	var did bool
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
-		bound = nil
+		did = false
 		origin, err := s.purchaseOrigin(ctx, in)
 		if err != nil {
 			return err
@@ -133,11 +144,13 @@ func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) (*uuid
 		}
 		now := s.now()
 		var g model.NodeGrant
+		var start time.Time
 		switch {
 		case held && cur.ExpiresAt == nil:
 			return nil
 		case held && cur.ExpiresAt.After(now):
-			end := PeriodEndFor(*cur.ExpiresAt, price)
+			start = *cur.ExpiresAt
+			end := PeriodEndFor(start, price)
 			if err := s.repo.UpdateNodeGrantFields(ctx, cur.ID, map[string]any{"expires_at": end, "order_id": in.OrderID}); err != nil {
 				return nodeGrantDBErr(err)
 			}
@@ -176,7 +189,8 @@ func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) (*uuid
 			if in.SubscriptionID == nil && (!held || cur.SubscriptionID == nil || pl.requested == nil || *cur.SubscriptionID != *pl.requested) {
 				subID, redirected = nil, false
 			}
-			end := PeriodEndFor(in.PaidAt, price)
+			start = in.PaidAt
+			end := PeriodEndFor(start, price)
 			orderID := in.OrderID
 			g = model.NodeGrant{
 				NodeID: in.NodeID, UserID: in.UserID, SubscriptionID: subID, Source: NodeGrantSourceOrder, Status: NodeGrantActive,
@@ -202,14 +216,14 @@ func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) (*uuid
 				}
 			}
 		}
-		bound = g.SubscriptionID
 		gn.MarkUsersChanged(ctx)
+		applied, did = NodePurchaseApplied{GrantID: g.ID, Start: start, End: *g.ExpiresAt, SubscriptionID: g.SubscriptionID}, true
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return NodePurchaseApplied{}, false, err
 	}
-	return bound, nil
+	return applied, did, nil
 }
 
 // purchaseLocks 是节点购买履约前锁住的订阅（lockNodePurchaseSubs）与锁后的判断（resolvePurchase）。

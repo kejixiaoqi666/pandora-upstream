@@ -254,7 +254,7 @@ func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (
 	if err != nil {
 		return nil, false, err
 	}
-	bound, err = s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
+	seg, applied, err := s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
 		UserID:        o.UserID,
 		NodeID:        prod.NodeID,
 		OrderID:       o.ID,
@@ -267,6 +267,13 @@ func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (
 	})
 	if err != nil {
 		return nil, false, err
+	}
+	// 记下这单实际买下的那一段：删节点退款按它算，后台之后改到期、再送都不挪动它（node_sales.go）
+	if applied {
+		bound = seg.SubscriptionID
+		if err := s.repo.InsertNodePeriod(ctx, o.ID, seg.GrantID, seg.Start, seg.End); err != nil {
+			return nil, false, err
+		}
 	}
 	// 买家已持有长期有效的授权时 ApplyNodePurchase 什么也不做：这单退回余额并告警（node_refund.go）
 	refunded, err = s.refundEmptyNodePurchase(ctx, o, prod.NodeID, prod.NodeName)

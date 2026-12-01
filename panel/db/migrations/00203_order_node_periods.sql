@@ -1,0 +1,89 @@
+-- +goose Up
+-- order 模块：节点购买单实际买下的那一段（C2f，PR #79 补审阻塞 1，协调线程 12-01 定）。属 order 模块（docs/architecture.md 4.1）。
+--
+-- 删节点时按「付费段没用完的部分」退款。原来从购买单与授权现在的到期日重排付费段，后台改到期、赠送与付费续期交错时
+-- 排错（买月 → 后台延长 → 续月，续的那段被排到前面、少退；赠月 → 续月 → 后台再延长，付费段被挪到末尾、多退）。
+-- 现在履约时把 subscription 的 ApplyNodePurchase 实际加上的那一段（哪条授权、起止时刻）记下来，退款按它算；
+-- 后台之后改到期、再送都不挪动已记的段。一张单最多一段；长期有效的授权上什么也没加的单（整单退回余额那种）没有行。
+-- 只有 order 的 repo 读写（fulfilNode 插入，删节点退款读）；只插不改（deny_mutation）。
+-- grant_id 不建外键：node_grants 属 subscription，彻底删除用户（purge_user_data）在 session_replication_role = replica 下
+-- 删授权，外键级联不跑，会留下悬空外键、备份恢复不了（00179 文件头）；订单与这张表照常保留（账务留档），段指着的授权不在了也只是不再参与退款。
+--
+-- 存量回填：只从可信的事件恢复——订单（履约时刻、周期快照）与授权变更审计（audit_events 的 node.grant_create / _update / _purchase / _renew，
+-- 写在履约或后台改动的同一事务里，只追加，保留 400 天以上）。恢复规则：
+--   - 新开授权的单（node.grant_purchase，data.order_no 对上）：起点 = 订单履约时刻（= ApplyNodePurchase 的付款时刻），终点 = 审计里的 expires_at；
+--   - 续费的单（node.grant_renew）：起点 = 同一条授权上紧挨着的上一个改到期的事件（创建、后台修改的 after、购买、续费）记下的到期时间，
+--     终点 = 这条审计的 expires_at；事件按 id 排（uuidv7，插入时生成，插入在拿到授权行锁之后，排序即真实先后）。
+--   - 核对：授权属于下单人、在买的那个节点上；一张单只对上一个事件；终点晚于起点，且与「起点 + 订单行的周期」相差不超过 4 天
+--     （Go 的 AddDate 在月末进位与 PG 的 interval 截断最多差 3 天，进程时区不同也落在这个范围内）。对不上的一律不恢复。
+--   审计里的时刻只到秒，恢复出的起止最多比真实值早 1 秒，按天算的退款不受影响。
+-- 恢复不了的单（审计缺失、对不上、更早的周期快照）没有行，退款按原来的重排算法兜底，逐单不超过实付（规则见 module-order.md）。
+--
+-- 锁与耗时（整个迁移在一个事务里，锁持到提交）：建一张新表与一个索引；回填只读 audit_events（按 action 前缀索引取四种动作）、
+--   orders、order_items、node_grants、node_products，行数与节点授权审计条数成正比（独立节点是 V-84 新功能，线上几十到几百条），秒级以内。
+--   预检：SELECT count(*) FROM audit_events WHERE action IN ('node.grant_purchase', 'node.grant_renew');
+--   失败回滚：任一步失败（含 lock_timeout 超时）整笔回滚，库保持原样，退款仍按旧算法；换低峰重试。
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '2min';
+
+CREATE TABLE order_node_periods (
+  order_id   uuid PRIMARY KEY REFERENCES orders(id) ON DELETE RESTRICT,
+  grant_id   uuid NOT NULL,
+  starts_at  timestamptz NOT NULL,
+  ends_at    timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT order_node_periods_span CHECK (ends_at > starts_at)
+);
+
+-- 删节点退款按授权取它的付费段（repo.NodePeriodsOfGrants）
+CREATE INDEX order_node_periods_grant_idx ON order_node_periods (grant_id, starts_at);
+
+-- 回填开始
+WITH ev AS (
+  SELECT a.id, a.action,
+         COALESCE(a.data->>'grant_id', a.data->'after'->>'grant_id')::uuid AS grant_id,
+         a.data->>'order_no' AS order_no,
+         CASE WHEN a.action = 'node.grant_update' THEN a.data->'after'->>'expires_at' ELSE a.data->>'expires_at' END AS exp_text
+    FROM audit_events a
+   WHERE a.action IN ('node.grant_create', 'node.grant_update', 'node.grant_purchase', 'node.grant_renew')
+), seq AS (
+  SELECT ev.*, lag(exp_text) OVER (PARTITION BY grant_id ORDER BY id) AS prev_exp,
+         count(*) OVER (PARTITION BY order_no) AS same_order
+    FROM ev
+   WHERE grant_id IS NOT NULL
+), cand AS (
+  SELECT o.id AS order_id, s.grant_id,
+         CASE s.action WHEN 'node.grant_purchase' THEN o.fulfilled_at ELSE s.prev_exp::timestamptz END AS starts_at,
+         s.exp_text::timestamptz AS ends_at,
+         CASE i.snapshot_interval
+           WHEN 'day' THEN make_interval(days => i.snapshot_interval_count)
+           WHEN 'week' THEN make_interval(days => 7 * i.snapshot_interval_count)
+           WHEN 'month' THEN make_interval(months => i.snapshot_interval_count)
+           WHEN 'quarter' THEN make_interval(months => 3 * i.snapshot_interval_count)
+           WHEN 'year' THEN make_interval(years => i.snapshot_interval_count)
+         END AS span
+    FROM seq s
+    JOIN orders o ON o.order_no = s.order_no AND o.kind = 'node' AND o.status = 'fulfilled' AND o.fulfilled_at IS NOT NULL
+    JOIN order_items i ON i.order_id = o.id
+    JOIN node_products np ON np.id = i.node_product_id
+    JOIN node_grants g ON g.id = s.grant_id AND g.user_id = o.user_id AND g.node_id = np.node_id
+   WHERE s.action IN ('node.grant_purchase', 'node.grant_renew') AND s.same_order = 1 AND s.exp_text IS NOT NULL
+)
+INSERT INTO order_node_periods (order_id, grant_id, starts_at, ends_at)
+SELECT order_id, grant_id, starts_at, ends_at
+  FROM cand
+ WHERE starts_at IS NOT NULL AND span IS NOT NULL AND ends_at > starts_at
+   AND ends_at BETWEEN starts_at + span - interval '4 days' AND starts_at + span + interval '4 days';
+-- 回填结束
+
+-- 只插不改：退款的依据，与订单行一样是留档
+CREATE TRIGGER order_node_periods_append_only
+  BEFORE UPDATE OR DELETE OR TRUNCATE ON order_node_periods
+  FOR EACH STATEMENT EXECUTE FUNCTION deny_mutation();
+
+-- +goose Down
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '2min';
+
+-- 退回后退款回到按购买单重排的旧算法；表里的段丢掉，再 Up 时从审计重新回填（之后新履约的单审计照写，能恢复）。
+DROP TABLE order_node_periods;

@@ -368,8 +368,9 @@ func TestNodePurchaseGrantPG(t *testing.T) {
 	order := newOrder(t, e, ctx, u, "new", nil)
 	paid := time.Now().UTC().Truncate(time.Second)
 	buy := NodePurchase{UserID: u, NodeID: node, OrderID: order, OrderNo: "T-1", Interval: "month", IntervalCount: 1, PaidAt: paid, SubscriptionID: &sub.ID}
-	if _, err := e.svc.ApplyNodePurchase(ctx, buy); err != nil {
-		t.Fatal(err)
+	seg, did, err := e.svc.ApplyNodePurchase(ctx, buy)
+	if err != nil || !did {
+		t.Fatal(did, err)
 	}
 	held, ok, err := e.svc.NodeGrantHolding(ctx, node, u)
 	if err != nil || !ok || held.ExpiresAt == nil || held.Source != NodeGrantSourceOrder || held.SubscriptionID == nil || *held.SubscriptionID != sub.ID {
@@ -379,10 +380,17 @@ func TestNodePurchaseGrantPG(t *testing.T) {
 	if !first.Equal(PeriodEndFor(paid, PriceSnapshot{Interval: "month", IntervalCount: 1})) {
 		t.Fatalf("到期应是付款时间 + 一个月：%v", first)
 	}
+	if !seg.Start.Equal(paid) || !seg.End.Equal(first) {
+		t.Fatalf("新买的那一段应是 [付款时间, 到期)：%+v", seg)
+	}
 
-	// 续费：在原到期日上顺延；同一节点只有一条有效
-	if _, err := e.svc.ApplyNodePurchase(ctx, buy); err != nil {
-		t.Fatal(err)
+	// 续费：在原到期日上顺延；同一节点只有一条有效；加上的那一段从原到期日起
+	renew, did, err := e.svc.ApplyNodePurchase(ctx, buy)
+	if err != nil || !did {
+		t.Fatal(did, err)
+	}
+	if renew.GrantID != seg.GrantID || !renew.Start.Equal(first) || !renew.End.Equal(PeriodEndFor(first, PriceSnapshot{Interval: "month", IntervalCount: 1})) {
+		t.Fatalf("续费的那一段应接在原到期日后：%+v", renew)
 	}
 	all, _ := e.svc.HeldNodeGrants(ctx, u)
 	if h := all[node]; h.ExpiresAt == nil || !h.ExpiresAt.Equal(PeriodEndFor(first, PriceSnapshot{Interval: "month", IntervalCount: 1})) || len(all) != 1 {
@@ -395,7 +403,7 @@ func TestNodePurchaseGrantPG(t *testing.T) {
 		t.Fatal("过期未翻状态的应当没有")
 	}
 	buy.SubscriptionID = nil
-	if _, err := e.svc.ApplyNodePurchase(ctx, buy); err != nil {
+	if _, _, err := e.svc.ApplyNodePurchase(ctx, buy); err != nil {
 		t.Fatal(err)
 	}
 	held, ok, _ = e.svc.NodeGrantHolding(ctx, node, u)
@@ -409,8 +417,8 @@ func TestNodePurchaseGrantPG(t *testing.T) {
 
 	// 长期有效的不动
 	e.exec(t, ctx, `UPDATE node_grants SET expires_at = NULL WHERE node_id = ? AND user_id = ? AND status = 'active'`, node, u)
-	if _, err := e.svc.ApplyNodePurchase(ctx, buy); err != nil {
-		t.Fatal(err)
+	if _, did, err := e.svc.ApplyNodePurchase(ctx, buy); err != nil || did {
+		t.Fatalf("长期有效的授权上什么也不该加：%v %v", did, err)
 	}
 	if held, _, _ := e.svc.NodeGrantHolding(ctx, node, u); held.ExpiresAt != nil {
 		t.Fatalf("长期有效的授权不该被改：%+v", held)
@@ -434,14 +442,14 @@ func TestNodePurchaseAfterTerminatePG(t *testing.T) {
 			Interval: "month", IntervalCount: 1, PaidAt: paid, SubscriptionID: &sub.ID}
 	}
 	// 续买那个节点先买一次、绑在 sub 上；终止会把它解绑
-	if _, err := e.svc.ApplyNodePurchase(ctx, buy(renewed, "T-R1")); err != nil {
+	if _, _, err := e.svc.ApplyNodePurchase(ctx, buy(renewed, "T-R1")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.svc.AdminTerminate(actx, sub.ID, "下单后、付款前终止"); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []NodePurchase{buy(fresh, "T-N"), buy(renewed, "T-R2")} {
-		if _, err := e.svc.ApplyNodePurchase(ctx, p); err != nil {
+		if _, _, err := e.svc.ApplyNodePurchase(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 		held, ok, err := e.svc.NodeGrantHolding(ctx, p.NodeID, u)
