@@ -140,6 +140,8 @@ func portOf(addr string) int {
 	return port
 }
 
+// Database 的连接串交给 pgx 解析：pgx 还会自己读 PG* 环境变量补连接串里没写的参数，
+// 其中 PGSSLCERTMODE 登记在 db.WarnDriverEnv（设了就告警）；连接串里写了 sslcertmode 时以连接串为准。
 type Database struct {
 	URL Secret `mapstructure:"url"`
 	// MigrationURL 只在 migrate 子命令里使用（表属主角色）。

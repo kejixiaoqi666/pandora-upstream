@@ -67,6 +67,7 @@ func loadBase(path string) (*config.Config, *zap.Logger, error) {
 		return nil, nil, fmt.Errorf("初始化日志: %w", err)
 	}
 	zap.ReplaceGlobals(l)
+	db.WarnDriverEnv(l)
 	return cfg, l, nil
 }
 

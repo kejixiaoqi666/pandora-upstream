@@ -21,6 +21,7 @@ globs:
 
 ## 配置
 - viper：`/etc/pandora/config.yaml` 加 `PANDORA_` 前缀环境变量覆盖。秘密（`panel/internal/pkg/config/load.go` 的 `secretKeys`：JWT 密钥、主密钥等）只能来自环境变量或 `*_FILE`，写在配置文件里启动失败。
+- 第三方库自己读、绕过 `PANDORA_` 的环境变量登记在用它的包里，启动时经 `loadBase`（连库的 serve、worker、migrate、admin 共用）对已设置的打告警，只记变量名：pgx 的登记在 `panel/internal/pkg/db/driver_env.go`（`PGSSLCERTMODE`，pgx 5.13 起读；连接串里的 sslcertmode 优先）。
 - 校验集中在 `panel/internal/pkg/config/validate.go`：production 下 HTTP 监听必须绑回环、`public_base_url` 必须 https、pprof 地址只能是回环。新加的校验写在这里，不散到各模块。
 - `env` 缺省 production（失败即关）；本地开发与 CI 显式设 `PANDORA_ENV=development`。
 - pprof 只开在独立回环地址（`startPprofServer` 用自己的 mux，不用 `DefaultServeMux`），不挂到业务路由：堆里有明文密钥。
