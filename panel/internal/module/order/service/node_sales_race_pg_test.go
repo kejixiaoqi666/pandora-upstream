@@ -255,3 +255,34 @@ func TestNodeSalesRefundPaidRenewalOnAdminGrantPG(t *testing.T) {
 	}
 	mustEq(t, "付费段第 10 天", n.RefundTotal, money.MulRatio(dec("27"), total-9, total))
 }
+
+// 节点单履约为空、已整单退回余额（C1a 的 node_purchase_refund）之后，管理员又把长期授权改回有到期日：删节点时这张单不算
+// 一段已付时长，不再退第二次（只作废）。没有这道排除时，它会被当成授权末尾的付费段按剩余天数再退一遍。
+func TestNodeSalesSkipsRefundedEmptyPurchasePG(t *testing.T) {
+	e, ctx := newEnv(t)
+	e.svc.UseAlerts(&spyAlerts{})
+	e.mkPayProvider(t, ctx, "epay-nskip")
+	node, price, planID, versionID, planPrice := nodeRefundFixture(t, e, ctx)
+	user, orderID := pendingRenewalThenLongTerm(t, e, ctx, node, price, planID, versionID, planPrice, true)
+	if !ackOK(e.payAndNotify(t, ctx, user, orderID, "epay-nskip", "ref-nskip-1")) {
+		t.Fatal("回调未确认")
+	}
+	if n := e.nodeRefunds(t, ctx, orderID); n != 1 {
+		t.Fatalf("履约为空该整单退回 1 笔，实际 %d", n)
+	}
+	grants, err := e.subs.NodeGrantsOnNode(ctx, node)
+	if err != nil || len(grants) != 1 {
+		t.Fatalf("授权 %v %v", grants, err)
+	}
+	exp := time.Now().Add(20 * 24 * time.Hour)
+	if _, err := e.subs.UpdateNodeGrant(asAdmin(ctx, e.mkUser(t, ctx)), grants[0].ID, subsvc.NodeGrantPatch{ExpiresAt: &exp}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.svc.PreviewNodeSales(ctx, node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.RefundTotal.IsZero() || len(p.Refunds) != 0 || p.VoidOnly != 1 {
+		t.Fatalf("已整单退回的单不该再退：%+v", p)
+	}
+}

@@ -38,3 +38,16 @@ func (r *Repo) TransactionExists(ctx context.Context, kind, sourceType string, s
 	).Row().Scan(&exists)
 	return exists, mapErr(err)
 }
+
+// SourcesWithTransaction 在 sourceIDs 里挑出已有这种 kind 交易的来源（一条 SQL，走 ledger_transactions_source_once_key）。
+func (r *Repo) SourcesWithTransaction(ctx context.Context, kind, sourceType string, sourceIDs []uuid.UUID) ([]uuid.UUID, error) {
+	out := []uuid.UUID{}
+	if len(sourceIDs) == 0 {
+		return out, nil
+	}
+	err := r.d.Conn(ctx).Raw(
+		"SELECT DISTINCT source_id FROM ledger_transactions WHERE kind = ? AND source_type = ? AND source_id IN ?",
+		kind, sourceType, sourceIDs,
+	).Scan(&out).Error
+	return out, mapErr(err)
+}

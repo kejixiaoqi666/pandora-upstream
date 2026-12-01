@@ -70,6 +70,8 @@ type Ledger interface {
 	CaptureFromBalance(ctx context.Context, in ledgersvc.HoldInput) (ledgersvc.Hold, uuid.UUID, error)
 	PostOrderPaid(ctx context.Context, p ledgersvc.OrderPaid) (uuid.UUID, error)
 	Post(ctx context.Context, p ledgersvc.Posting) (uuid.UUID, error)
+	// SourcesPosted 报告这些来源里哪些已记过这种交易（删节点算退款时排除已整单退回的节点单）
+	SourcesPosted(ctx context.Context, kind ledgersvc.Kind, sourceType string, sourceIDs []uuid.UUID) (map[uuid.UUID]bool, error)
 }
 
 // Promo 是 promo service 用到的面。

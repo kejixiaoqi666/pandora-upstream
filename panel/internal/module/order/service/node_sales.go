@@ -210,8 +210,19 @@ func (s *Service) nodeSales(ctx context.Context, nodeID uuid.UUID, products []ca
 		if err != nil {
 			return NodeSales{}, nil, err
 		}
+		// 履约为空、已整单退回余额的节点单（C1a 的 node_purchase_refund）没给授权加过时长，不算一段已付时长，否则会退两次
+		ids := make([]uuid.UUID, 0, len(rows))
 		for _, p := range rows {
-			purchases[p.UserID] = append(purchases[p.UserID], p)
+			ids = append(ids, p.OrderID)
+		}
+		refunded, err := s.ledger.SourcesPosted(ctx, ledgersvc.KindNodePurchaseRefund, ledgersvc.SourceOrder, ids)
+		if err != nil {
+			return NodeSales{}, nil, err
+		}
+		for _, p := range rows {
+			if !refunded[p.OrderID] {
+				purchases[p.UserID] = append(purchases[p.UserID], p)
+			}
 		}
 		if priorEnds, err = s.subs.NodeGrantPriorEnds(ctx, nodeID); err != nil {
 			return NodeSales{}, nil, err
