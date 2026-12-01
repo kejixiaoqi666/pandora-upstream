@@ -245,9 +245,11 @@ newest_archive() {
 }
 
 # 备份前按同一目录里上一份归档的大小估这一次（没有上一份时按库大小的五分之一估：实测整库归档约为库的 15%），
-# 备份目录的空闲空间不到估值的 1.5 倍就不开始：touch .space-short（系统状态页据它告警），以失败退出
+# 备份目录的空闲空间不到估值的 1.5 倍就不开始：touch 第二个参数给的标记（系统状态页据它告警），以失败退出。
+# 核心备份用 .space-short，全量用 .full-space-short（都在备份目录顶层：面板读不了 root 0700 的 full/），
+# 免得全量没空间时状态页说核心备份没开始
 check_space() {
-  local dir="$1" prev estimate avail
+  local dir="$1" marker="$2" prev estimate avail
   prev="$(newest_archive "$dir")"
   if [ -n "$prev" ]; then
     estimate="$(stat -c %s -- "$prev")"
@@ -258,7 +260,7 @@ check_space() {
   avail="$(df -PB1 -- "$dir" | awk 'NR == 2 { print $4 }')"
   [[ "$avail" =~ ^[0-9]+$ ]] || die "cannot read the free space of $dir"
   if (( avail * 2 < estimate * 3 )); then
-    touch -- "$backup_dir/.space-short"
+    touch -- "$backup_dir/$marker"
     die "not enough free space in $dir: $avail bytes free, estimated archive $estimate bytes (needs 1.5x); nothing was written"
   fi
 }
@@ -344,9 +346,10 @@ drop_archive() { rm -f -- "$1" "$1.sha256" "$1.seal"; }
 make_full() {
   local kept=0 old
   [ -e "$full_dir" ] || install -d -m 0700 -- "$full_dir"
-  check_space "$full_dir"
+  check_space "$full_dir" .full-space-short
   make_archive "$full_dir"
   full_archive="$archive"
+  rm -f -- "$backup_dir/.full-space-short"
   while IFS= read -r -d '' old; do
     kept=$((kept + 1))
     if [ "$kept" -gt "$full_keep" ]; then drop_archive "$old"; fi
@@ -360,7 +363,7 @@ if [ "$mode" = full ]; then
   exit 0
 fi
 
-check_space "$backup_dir"
+check_space "$backup_dir" .space-short
 make_archive "$backup_dir" "${exclude_args[@]}"
 rm -f -- "$backup_dir/.space-short"
 
@@ -400,6 +403,9 @@ if [ "$local_only" = 0 ] && [ "$weekly" = true ]; then
     echo "weekly full backup complete: $full_archive"
     archive="$core_archive"
   fi
+elif [ "$weekly" != true ]; then
+  # 开关关了：以前全量没空间留下的标记不再有意义（手动 --full 成功时也会清）
+  rm -f -- "$backup_dir/.full-space-short"
 fi
 
 trap - EXIT INT TERM

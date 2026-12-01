@@ -37,6 +37,9 @@ const (
 	offsiteStaleAfter = 72 * time.Hour
 	// spaceShortMarker：备份脚本按上一份估这一次的大小，备份目录空闲不到估值的 1.5 倍就不开始、touch 它
 	spaceShortMarker = ".space-short"
+	// fullSpaceShortMarker：全量（full/）空间不足没做时 touch 的标记，下一次全量做成或每周全量的开关关掉时删掉。
+	// 和核心备份的分开，免得全量没空间时说成核心备份没开始
+	fullSpaceShortMarker = ".full-space-short"
 	// 最新一份比上一份大三成以上算突然变大；涨的量还要过 sizeJumpMinBytes，刚装好的小库每天涨几十 KB 不报
 	sizeJumpPercent  = 30
 	sizeJumpMinBytes = 8 << 20
@@ -395,10 +398,16 @@ func (s *Service) probeBackup(now time.Time) BackupStatus {
 		st.SizeJump = fmt.Sprintf("最新一份备份比上一份大了 %d%%（%s → %s）。看看是不是哪张表突然变大了（后台「设置 › 数据保留」列出各类占用）",
 			(latest.Size-previous.Size)*100/previous.Size, mb(previous.Size), mb(latest.Size))
 	}
+	var short []string
 	if fi, err := os.Stat(filepath.Join(dir, spaceShortMarker)); err == nil && (latest == nil || fi.ModTime().After(latest.ModTime)) {
-		st.SpaceShort = "最近一次备份没有开始：备份目录的空闲空间不到预估大小的 1.5 倍（" +
-			fi.ModTime().UTC().Format("2006-01-02 15:04") + " UTC）。腾出空间后手动跑一次 backup-postgres.sh"
+		short = append(short, "最近一次备份没有开始：备份目录的空闲空间不到预估大小的 1.5 倍（"+
+			fi.ModTime().UTC().Format("2006-01-02 15:04")+" UTC）。腾出空间后手动跑一次 backup-postgres.sh")
 	}
+	if fi, err := os.Stat(filepath.Join(dir, fullSpaceShortMarker)); err == nil {
+		short = append(short, "每周全量备份没有做：full/ 的空闲空间不到预估大小的 1.5 倍（"+
+			fi.ModTime().UTC().Format("2006-01-02 15:04")+" UTC），每天的核心备份不受影响。腾出空间后手动跑一次 backup-postgres.sh --full")
+	}
+	st.SpaceShort = strings.Join(short, "；")
 
 	st.Recent = files[:min(backupRecent, len(files))]
 

@@ -554,7 +554,7 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 
 ### 处理
 
-1. **【写】** 备份目录不够：先调短 `PANDORA_BACKUP_RETENTION_DAYS`，或删 `full/` 里不要的全量（连同 `.sha256`、`.seal`）。不要删最新一份核心备份，也不要在没有更新的备份核过之前删 `pre-upgrade/`。备份前空闲不到预估的 1.5 倍时脚本不开始，后台告警中心报「备份空间」；腾出空间后手动跑一次 `backup-postgres.sh` 就收口。
+1. **【写】** 备份目录不够：先调短 `PANDORA_BACKUP_RETENTION_DAYS`，或删 `full/` 里不要的全量（连同 `.sha256`、`.seal`）。不要删最新一份核心备份，也不要在没有更新的备份核过之前删 `pre-upgrade/`。备份前空闲不到预估的 1.5 倍时脚本不开始，后台告警中心报「备份空间」；腾出空间后手动跑一次 `backup-postgres.sh` 就收口。只是每周全量（`full/`）没空间时告警写的是「每周全量备份没有做」，每天的核心备份照常；腾出空间后跑 `backup-postgres.sh --full`，或在「设置 › 数据保留」关掉每周全量，都会收口。
 2. **【写】** `journalctl --vacuum-size=200M`。
 3. 不要手动删 PostgreSQL 数据目录里的任何文件，包括 `pg_wal`；也不要删 Redis 的 AOF 文件。
 4. 库本身太大：确认 worker 在跑、`worker.log` 里没有清理失败；积压会在之后几轮里分批清掉（连续 3 天删到批数上限，告警中心报「保留期清理跟不上：<任务>」）。保留期在后台「设置 › 数据保留」调。删掉的行不会把磁盘还给系统，要还就按第 22 章整理一次。
@@ -569,7 +569,7 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 
 `pandora-backup.timer` 每天 03:17 UTC 附近（随机延后最多 45 分钟）以 root 跑 `deploy/backup-postgres.sh`：
 
-0. 按备份目录里上一份的大小估这一次（没有上一份按库大小的五分之一估），空闲不到估值的 1.5 倍就不开始：留 `.space-short`、记为失败，后台告警中心报「备份空间」；
+0. 按备份目录里上一份的大小估这一次（没有上一份按库大小的五分之一估），空闲不到估值的 1.5 倍就不开始：留 `.space-short`（全量留 `.full-space-short`，告警说的是全量没做）、记为失败，后台告警中心报「备份空间」；
 1. `pg_dump`（custom 格式，带属主与权限，zstd 压缩），边导出边让 `pg_restore --list` 核一遍目录。这是**核心备份**：账号、订阅、订单、账本、支付、套餐、节点与服务器配置、设置、审计、工单、流量余额、每订阅每天用量都带数据；遥测明细（清单是 `pandora backup telemetry-tables`：流量上报与小时汇总、机器指标、在线来源、访问留证、拉取日志、风控与防御统计、投递记录、IP 情报数据包）只带表结构；
 2. 用 `age` 加密成 `pandora-postgres-<时间>.dump.age`，先发布校验文件 `.sha256` 再发布归档（都不覆盖已有文件）；
 3. `pandora backup seal-local` 写本地封条 `.seal`（用这台安装的 age 私钥派生的签名），封不上就撤掉这一份、记为失败；

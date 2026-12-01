@@ -340,7 +340,8 @@ type BackupStatus struct {
 	OffsiteLastOK *time.Time
 	// OffsiteProblem 只在配了异地时有值：异地停了（几天没有上传）或连续几天没传成；空 = 没问题或没配
 	OffsiteProblem string
-	// SpaceShort：最近一次备份因空闲空间不足没有开始（备份脚本留的 .space-short 比最新一份还新）；空 = 没有
+	// SpaceShort：最近一次核心备份因空闲空间不足没有开始（备份脚本留的 .space-short 比最新一份还新），
+	// 或全量因空间不足没做（.full-space-short 还在）；两样分开说，空 = 都没有
 	SpaceShort string
 	// SizeJump：最新一份比上一份突然大了三成以上；空 = 没有
 	SizeJump string

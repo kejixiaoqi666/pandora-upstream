@@ -120,8 +120,8 @@ case "\$*" in
 esac
 exit 0
 STUB
-# df 桩：$WORK/df.low 在时报备份目录只剩 1 KiB，否则交给真的 df
-printf '#!/usr/bin/env bash\nif [ -f "%s/df.low" ]; then printf "Filesystem 1-blocks Used Available Capacity Mounted\\nstub 1000000 999000 1024 99%%%% /\\n"; exit 0; fi\nexec /usr/bin/df "$@"\n' "$WORK" >"$WORK/stub/df"
+# df 桩：$WORK/df.low 在时报备份目录只剩 1 KiB；$WORK/df.low.full 在时只对 full/ 这样报；否则交给真的 df
+printf '#!/usr/bin/env bash\nlast="${!#}"\nif [ -f "%s/df.low" ] || { [ -f "%s/df.low.full" ] && [ "${last##*/}" = full ]; }; then printf "Filesystem 1-blocks Used Available Capacity Mounted\\nstub 1000000 999000 1024 99%%%% /\\n"; exit 0; fi\nexec /usr/bin/df "$@"\n' "$WORK" "$WORK" >"$WORK/stub/df"
 for c in createdb dropdb; do
   printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"%s/db.calls"\n' "$c" "$WORK" >"$WORK/stub/$c"
 done
@@ -263,6 +263,14 @@ grep -q '^backup_failed 1$' "$WORK/failure.calls" || fail "failure hook: $(cat "
 rm -f "$WORK/df.low"
 run ./backup-postgres.sh >/dev/null 2>&1 || fail 'backup after freeing space failed'
 [ ! -e "$WORK/backups/.space-short" ] || fail '.space-short not cleared after a successful backup'
+# 全量没空间：留单独的 .full-space-short（状态页不说核心备份没开始），全量做成后清掉
+: >"$WORK/df.low.full"
+if run ./backup-postgres.sh --full >/dev/null 2>"$WORK/fsp.err"; then fail 'a full backup started without enough free space'; fi
+grep -Fq 'not enough free space' "$WORK/fsp.err" || fail "unexpected full space failure: $(cat "$WORK/fsp.err")"
+[ -f "$WORK/backups/.full-space-short" ] && [ ! -e "$WORK/backups/.space-short" ] || fail "full space failure marked the wrong thing: $(ls -A "$WORK/backups")"
+rm -f "$WORK/df.low.full"
+run ./backup-postgres.sh --full >/dev/null 2>&1 || fail 'full backup after freeing space failed'
+[ ! -e "$WORK/backups/.full-space-short" ] || fail '.full-space-short not cleared after a successful full backup'
 
 # --- ⑧ 异地结果标记：没配异地不留任何标记（系统状态页不告警）；配了传成 .offsite-ok、没传成 .offsite-failed ---
 rm -f "$WORK/backups/.offsite-ok" "$WORK/backups/.offsite-failed"
@@ -296,6 +304,17 @@ grep -q '^weekly full backup complete: ' "$WORK/wk.out" || fail "no weekly full:
 grep -q "^backup complete: $WORK/backups/pandora-postgres-" "$WORK/wk.out" || fail 'the reported archive is not the core one'
 run ./backup-postgres.sh >"$WORK/wk2.out" 2>&1 || fail 'second run failed'
 grep -q '^weekly full' "$WORK/wk2.out" && fail 'a weekly full was made again within 6 days'
+# 每周全量没空间：核心备份照常写出、不留 .space-short，全量留 .full-space-short，整次以失败退出；开关关掉后标记清掉
+# 留一份 8 天前的全量（100 KB）：该做新的一份，且按它估大小（full/ 空着时按库大小估，桩库估出 0）
+find "$WORK/backups/full" -name 'pandora-postgres-*' -delete
+head -c 100000 /dev/zero >"$WORK/backups/full/pandora-postgres-$(date -u -d '-8 days' +%Y%m%dT%H%M%SZ).dump.age"
+: >"$WORK/df.low.full"
+core_before="$(find "$WORK/backups" -maxdepth 1 -name 'pandora-postgres-*.dump.age' | wc -l)"
+if run ./backup-postgres.sh >"$WORK/wk4.out" 2>&1; then fail "weekly full without space reported success: $(cat "$WORK/wk4.out")"; fi
+[ "$(find "$WORK/backups" -maxdepth 1 -name 'pandora-postgres-*.dump.age' | wc -l)" -gt "$core_before" ] || fail 'the core backup was not written when only full/ was short'
+[ -f "$WORK/backups/.full-space-short" ] && [ ! -e "$WORK/backups/.space-short" ] || fail "weekly full space failure marked the wrong thing: $(ls -A "$WORK/backups")"
+rm -f "$WORK/df.low.full"
 rm -f "$WORK/weekly.on"
 run ./backup-postgres.sh >"$WORK/wk3.out" 2>&1 || fail 'run with weekly off failed'
+[ ! -e "$WORK/backups/.full-space-short" ] || fail '.full-space-short kept after the weekly switch was turned off'
 echo "backup provenance mock: PASS"

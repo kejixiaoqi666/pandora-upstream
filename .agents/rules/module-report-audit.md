@@ -74,5 +74,5 @@ globs:
 
 ## 系统状态里的备份与表占用（B1，11-30）
 
-- 备份目录探测（`service/system.go` 的 `probeBackup`）只列顶层的核心备份（全量在 `full/`、升级前在 `pre-upgrade/`，root 独占，面板不列），`Recent` 给最近 `backupRecent`（14）份看大小走势。三项单独进告警中心、各自去重与收口（`BackupStatus.Problems`，组件代号 `backup_offsite`、`backup_space`、`backup_size`），都归在「数据库备份」那一行里：异地只在配了时判（配上或上次传成起 72 小时没有新的一次传成，读备份脚本留的 `.offsite-ok` / `.offsite-failed` 的修改时间），没配异地是正常状态、不告警；`.space-short` 比最新一份新 = 最近一次备份因空间不足没开始；最新一份比上一份大三成以上且多 8 MB 以上 = 突然变大。守卫 `system_test.go` 的 `TestProbeOffsite`、`TestProbeBackupSizeJumpAndSpaceShort`，`system_health_test.go` 的 `TestEvaluateSystemAlertsOffsite`。
+- 备份目录探测（`service/system.go` 的 `probeBackup`）只列顶层的核心备份（全量在 `full/`、升级前在 `pre-upgrade/`，root 独占，面板不列），`Recent` 给最近 `backupRecent`（14）份看大小走势。三项单独进告警中心、各自去重与收口（`BackupStatus.Problems`，组件代号 `backup_offsite`、`backup_space`、`backup_size`），都归在「数据库备份」那一行里：异地只在配了时判（配上或上次传成起 72 小时没有新的一次传成，读备份脚本留的 `.offsite-ok` / `.offsite-failed` 的修改时间），没配异地是正常状态、不告警；`.space-short` 比最新一份新 = 最近一次核心备份因空间不足没开始，`.full-space-short` 在 = 全量没空间没做（核心备份不受影响，两样各说各的，都归 `backup_space`）；最新一份比上一份大三成以上且多 8 MB 以上 = 突然变大。守卫 `system_test.go` 的 `TestProbeOffsite`、`TestProbeBackupSizeJumpAndSpaceShort`，`system_health_test.go` 的 `TestEvaluateSystemAlertsOffsite`。
 - `GET v1/system/table-sizes`：public 下每张表的总占用（`pg_total_relation_size`，只查 `pg_class`，不读业务行），后台「设置 › 数据保留」按表名求和；现查不缓存，只在打开那一页时读。
