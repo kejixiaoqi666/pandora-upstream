@@ -84,6 +84,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['appearance.theme.delete', '删除主题'],
   ['appearance.theme.save', '保存主题'],
   ['audit.export', '导出审计日志'],
+  ['auth.dev_login', '开发构建一键登录'],
   ['auth.mail_link_login', '邮件链接登录'],
   ['auth.quick_login', '快捷登录'],
   ['balance.adjusted', '调整余额'],

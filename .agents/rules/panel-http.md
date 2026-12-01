@@ -27,6 +27,7 @@ globs:
 - IP、UA 由 `RequestID` 中间件写进 ctx（`reqmeta.With`），审计、限流、登录记录用 `reqmeta.From(ctx)` 取，不沿调用链传参。
 
 ## handler 与 DTO
+- 开发构建专用的路由（`/__dev`，`//go:build dev`）由 `internal/app/dev_routes.go` 挂到引擎根下，不进 `/v1`、不进路由表的鉴权清单；正式构建里不存在（见 `panel-app.md`）。
 - handler 只做绑定、校验、调 service、写响应。每个接口在 handler 包里单独定义请求与响应 DTO，不把 model 或 service 结构直接序列化，不把请求体直接解码进 service 输入。JSON 键名就是前端契约。
 - 请求体经 `httpx.BindJSON`（1 MiB、`DisallowUnknownFields`），校验失败 422 `validation_failed`，`fields` 写中文；业务校验在 service。
 - 成功响应不包信封：直接回 DTO，状态码表达结果，经 `httpx.OK` / `Created` / `Accepted` / `NoContent` 写；要录进幂等表的经 `idemsvc.JSON`。handler 里不直接调 `c.JSON`。

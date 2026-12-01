@@ -324,6 +324,8 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 			rm.RegisterRoot(publicEng)
 		}
 	}
+	// 开发构建（-tags dev）且 env=development 时挂 /__dev；正式构建里是空函数（dev_off.go）
+	mountDev(r, svc, publicEng, adminEng)
 	return publicEng, adminEng
 }
 

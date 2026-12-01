@@ -86,6 +86,14 @@ jobs:
           verify: false
           working-directory: panel
           args: ./internal/pkg/... ./internal/app/... ./internal/module/... ./cmd/pandora/... ./db/...
+      # 开发工具（/__dev、pandora dev）只编进 -tags dev，上一步不带标签看不到这些文件，单独再 lint 一遍
+      - name: golangci-lint (dev build tag)
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          verify: false
+          working-directory: panel
+          args: --build-tags=dev ./internal/app/... ./internal/module/auth/... ./cmd/pandora/...
       # 从 cmd/pandora 与 tools/ 下的各个 main 出发，只剩测试在调的函数也算死代码；误报写进 panel/.deadcode-ignore
       - name: Dead code
         working-directory: .
@@ -140,6 +148,9 @@ jobs:
       # 迁移往返与 tx 包的测试直接用 DSN 那个库，两者不碰同一批表
       - name: Tests
         run: go test -mod=readonly -race -p 4 -count=1 ./...
+      # 开发构建专用的测试（/__dev 只在 env=development 挂、一键登录的分端与站内跳转）只在 -tags dev 下编译
+      - name: Tests (dev build tag)
+        run: go test -mod=readonly -tags dev -count=1 -run 'TestDev' ./internal/app/ ./internal/module/auth/...
       - name: Migration round trip through the binary
         env:
           PANDORA_DATABASE_MIGRATION_URL: ${{ env.PANDORA_TEST_DATABASE_URL }}

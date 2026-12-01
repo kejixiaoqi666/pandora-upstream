@@ -359,4 +359,8 @@ linters:
       - path: internal/module/support/handler/image\.go$
         linters:
           - forbidigo
+      # 开发构建的一键登录页（-tags dev，正式构建里没有这个文件）：写会话标志后跳转的小 HTML
+      - path: internal/module/auth/handler/dev_login\.go$
+        linters:
+          - forbidigo
 `))
