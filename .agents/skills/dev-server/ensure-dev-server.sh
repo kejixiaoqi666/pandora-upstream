@@ -59,8 +59,10 @@ health_url() {
   case "$1" in
     pandora-serve) echo "http://127.0.0.1:$public/healthz http://127.0.0.1:$admin/healthz" ;;
     pandora-worker) echo "http://127.0.0.1:$worker_metrics/metrics" ;;
-    customer-web) echo "http://127.0.0.1:$customer_web/" ;;
-    admin-web) echo "http://127.0.0.1:$admin_web/" ;;
+    # 前端除了页面能开，/__dev 还要经代理到真面板：vite 在跑但代理没挂上（比如 rebase 时它按半途的配置自行重启了）时，
+    # /__dev 会落到 vite 自己的页面回落上，一键登录拿到的是空页面
+    customer-web) echo "http://127.0.0.1:$customer_web/ http://127.0.0.1:$customer_web/__dev" ;;
+    admin-web) echo "http://127.0.0.1:$admin_web/ http://127.0.0.1:$admin_web/__dev" ;;
   esac
 }
 main_port() {
@@ -90,7 +92,11 @@ listening() { [ -n "$(ss -ltnH "sport = :$1" 2>/dev/null)" ]; }
 healthy() {
   local u
   for u in $(health_url "$1"); do
-    curl -fsS -o /dev/null -m 3 "$u" 2>/dev/null || return 1
+    # /__dev 要 JSON：vite 只对要 HTML 的请求做页面回落，要 JSON 时没代理就是 404
+    case "$u" in
+      */__dev) curl -fsS -o /dev/null -m 3 -H 'Accept: application/json' "$u" 2>/dev/null || return 1 ;;
+      *) curl -fsS -o /dev/null -m 3 "$u" 2>/dev/null || return 1 ;;
+    esac
   done
 }
 listener_pids() { ss -ltnpH "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u; }
@@ -185,7 +191,7 @@ for name in "${names[@]}"; do
   case "$st" in
     healthy) echo "$name：健康，复用" ;;
     down) echo "$name：没起，启动" ;;
-    stuck) echo "$name：端口 :$(main_port "$name") 在监听但不响应，杀掉重起" ;;
+    stuck) echo "$name：端口 :$(main_port "$name") 在监听但不健康（不响应，或前端的 /__dev 没代理到真面板），杀掉重起" ;;
     rebuilt) echo "$name：开发构建换了，重起" ;;
   esac
   if [ "$st" != healthy ]; then

@@ -8,7 +8,6 @@
 # 这里装的版本改了，等提交进 dev（Amp 项目的基准分支）后新 orb 才用上。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-repo=$(pwd)
 # shellcheck source=lib/orb.sh
 . .agents/lib/orb.sh
 
@@ -144,7 +143,12 @@ step "数据基座"
 (cd panel && go build -tags dev -o bin/pandora-dev ./cmd/pandora)
 step "开发构建 panel/bin/pandora-dev"
 (cd panel && set -a && . ./dev/.env && set +a && export PANDORA_LOG_LEVEL=warn &&
-  ./bin/pandora-dev migrate up && ./bin/pandora-dev dev seed)
+  ./bin/pandora-dev migrate up && ./bin/pandora-dev dev seed) || {
+  rc=$?
+  # 常见于 orb 里留着的旧开发库（比如迁移对账上线前迁的、没有账）。开发库只有虚构数据，删卷重建最省事；不自动删
+  echo "迁移或种子失败（见上）。开发库只有虚构数据，可以重建：(cd panel && sudo docker compose ${DEV_COMPOSE[*]} down -v)，再重跑 .agents/setup" >&2
+  exit "$rc"
+}
 step "迁移与种子"
 
 # 9. orb 内的用法写进 ~/.config/amp/AGENTS.md（Amp 每个线程都读）。文件里已有 Amp 自己写的内容：

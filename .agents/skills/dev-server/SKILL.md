@@ -16,7 +16,7 @@ bash .agents/skills/dev-server/ensure-dev-server.sh stop     # 全停（数据�
 - 必须在仓库根跑，在别的目录跑会直接报错并给出该 cd 到哪。只在 Amp orb 里跑（`.agents/lib/orb.sh` 的 `is_orb`：`AMP_ORB=1` 或有 orb 的工作负载启动器 `/usr/local/bin/amp-run-workload`；光有 `amp` 命令不算），本机开发用 `make up`、`make serve`；`.agents/setup`、`.agents/resume` 同样只在 orb 里叠 `docker-compose.orb.yml`。
 - 每次 ensure 都做：拉起数据基座 → `go build -tags dev -o panel/bin/pandora-dev` → `migrate up` → `dev seed`（种子已在就跳过）→ 逐个服务判断：
   - 健康（健康检查地址 2xx）→ 复用；
-  - 端口在监听但健康检查 3 秒超时，隔 2 秒再试仍不行 → 卡死，杀掉重起（含被 SIGSTOP 冻住的进程）。只杀这个受管服务自己的进程（cgroup 是 `amp-svc-<名>.service`）；端口被别的进程占着就报冲突退出、不动它，停掉那个进程或换端口再跑；
+  - 端口在监听但健康检查不过（3 秒超时或非 2xx），隔 2 秒再试仍不行 → 卡死，杀掉重起（前端在跑但 `/__dev` 没代理到真面板也算：rebase、切分支时 vite 会按半途的配置自行重启）（含被 SIGSTOP 冻住的进程）。只杀这个受管服务自己的进程（cgroup 是 `amp-svc-<名>.service`）；端口被别的进程占着就报冲突退出、不动它，停掉那个进程或换端口再跑；
   - 没在监听 → 起；
   - serve、worker 健康但开发构建的二进制变了 → 重起（改了 Go 代码重跑 ensure 就生效）。
 - 四个服务都是 orb 受管服务（`amp orb service list`），orb 睡醒后由 Amp 拉起；`.agents/resume` 只负责数据基座。
@@ -25,8 +25,8 @@ bash .agents/skills/dev-server/ensure-dev-server.sh stop     # 全停（数据�
 |---|---|---|
 | `pandora-serve` | `bin/pandora-dev serve`：用户端 `public`、后台 `admin` 两个 HTTP 端口与节点 gRPC | 两个端口的 `/healthz` |
 | `pandora-worker` | `bin/pandora-dev worker`：队列与定时任务 | `worker_metrics` 端口的 `/metrics` |
-| `customer-web` | vite 用户端，`PANDORA_API` 指向 `public`：`/v1`、`/__dev` 代理到真面板；有 Amp portal | `/` |
-| `admin-web` | vite 后台，`PANDORA_API` 指向 `admin`；有 Amp portal | `/` |
+| `customer-web` | vite 用户端，`PANDORA_API` 指向 `public`：`/v1`、`/__dev` 代理到真面板；有 Amp portal | `/`，加上要 JSON 的 `/__dev`（经代理到真面板） |
+| `admin-web` | vite 后台，`PANDORA_API` 指向 `admin`；有 Amp portal | 同上 |
 
 ## 端口
 
