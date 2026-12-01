@@ -81,7 +81,7 @@ type Engine struct {
 	rules []Rule
 	// final 是所有规则都没命中时的去向。
 	final string
-	// hasAudit 表示有规则带审计编号；没有时 AuditOf 不过规则表。
+	// hasAudit 表示有规则带审计编号；没有时 MatchAudit 就是 Match。
 	hasAudit bool
 }
 

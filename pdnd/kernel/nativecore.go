@@ -125,8 +125,9 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	p.countAudit(r, meta)
-	conn, err := r.DialTCP(ctx, meta, destination)
+	tag, audit := r.engine.MatchAudit(meta)
+	p.countAudit(meta.UserID, audit)
+	conn, err := r.dialTag(ctx, tag, meta.UserID, destination)
 	p.recordAccess(meta, destination, err != nil)
 	return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 }
@@ -138,8 +139,9 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	p.countAudit(r, meta)
-	conn, err := r.ListenUDP(ctx, meta, destination)
+	tag, audit := r.engine.MatchAudit(meta)
+	p.countAudit(meta.UserID, audit)
+	conn, err := r.listenTag(ctx, tag, meta.UserID, destination)
 	p.recordAccess(meta, destination, err != nil)
 	return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 }

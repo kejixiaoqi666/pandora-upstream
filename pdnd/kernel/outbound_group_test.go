@@ -470,3 +470,12 @@ func TestNativeCoreGroupHealthFollowsRouting(t *testing.T) {
 		t.Fatalf("入站删了应为 nil：%+v", got)
 	}
 }
+
+// DialTCP、ListenUDP 只给测试用：按 meta 选出站再经 dialTag / listenTag 拨，与 routedDataPlane 同一条拨号路径（不计审计）。
+func (r *Runtime) DialTCP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.Conn, error) {
+	return r.dialTag(ctx, r.Select(meta), meta.UserID, destination)
+}
+
+func (r *Runtime) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
+	return r.listenTag(ctx, r.Select(meta), meta.UserID, destination)
+}

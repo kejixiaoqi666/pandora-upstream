@@ -151,6 +151,55 @@ func TestAuditHitsReportedThroughRealKernel(t *testing.T) {
 	}
 }
 
+// 在途的一份跨过面板去重行的清理期限（purge_audit_reports 下限 35 天）就不能再发：去重行已清，面板会再记一遍。
+// 墙钟、单调钟任一个量到 35 天都不重发、下一份换新 report_id；只差一点到 30 天时照常原样重发（对照）。
+// 35 天是面板迁移里写死的下限，这里写死，不读节点端的常量。
+func TestAuditInflightNotResentPastPanelDedupe(t *testing.T) {
+	const panelDedupe = 35 * 24 * time.Hour
+	for _, tc := range []struct {
+		name   string
+		step   func(c *testClock)
+		resend bool
+	}{
+		{"两把钟都过了 35 天", func(c *testClock) { c.advance(panelDedupe + time.Hour) }, false},
+		{"VM 挂起：只有墙钟过了 35 天", func(c *testClock) { c.advance(time.Minute); c.jumpWall(panelDedupe) }, false},
+		{"墙钟回拨：只有单调钟过了 35 天", func(c *testClock) { c.advance(panelDedupe); c.jumpWall(-20 * 24 * time.Hour) }, false},
+		{"29 天：照常重发", func(c *testClock) { c.advance(29 * 24 * time.Hour) }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts, al, port, echo := newAuditKernelServer(t, panel.FeatureAudit)
+			hitAudits(t, port, echo)
+			ts.report()
+			first := al.got()[0].ReportId
+
+			ts.disconnect() // 回执丢在断开的流上
+			tc.step(ts.clock)
+			welcomeWith(ts, panel.FeatureAudit)
+			ts.report()
+			got := al.got()
+			resent := 0
+			for _, r := range got[1:] {
+				if r.ReportId == first {
+					resent++
+				}
+			}
+			if tc.resend != (resent > 0) {
+				t.Fatalf("应重发=%v，实际重发 %d 次（共 %d 份）", tc.resend, resent, len(got))
+			}
+			if tc.resend {
+				return
+			}
+			// 丢掉之后新的命中封成新的一份（新 report_id）照常发出。
+			hitAudits(t, port, echo)
+			ts.report()
+			got = al.got()
+			if last := got[len(got)-1]; last.ReportId == first || hitsOf(last)[[2]int64{1, 7}] != 2 {
+				t.Fatalf("丢弃超龄的一份后，新命中应另封一份发出：%+v", last)
+			}
+		})
+	}
+}
+
 // 面板没声明 audit_v1（旧面板）：计数取出即丢，不发，也不越积越多；之后换成新面板只报换流以后的命中。
 func TestAuditHitsDroppedWithoutPanelFeature(t *testing.T) {
 	ts, al, port, echo := newAuditKernelServer(t)
@@ -202,11 +251,44 @@ func TestAuditReportSplitsLargeBatches(t *testing.T) {
 	for i := range limit + 3 {
 		a.pending[auditHitKey{node: "n", uid: int64(i + 1), id: 1}] = 1
 	}
-	a.seal()
+	a.seal(time.Time{}, 0)
 	if a.inflight == nil || len(a.inflight.Hits) != limit || len(a.pending) != 3 {
 		t.Fatalf("一份至多 %d 条：在途 %v，待报 %d", limit, a.inflight != nil, len(a.pending))
 	}
 	if a.inflight.Hits[0].Uid != 1 || a.inflight.Hits[limit-1].Uid != limit {
 		t.Fatal("应按账号顺序封前面的条目")
 	}
+}
+
+// 待报层上限：(节点, 账号, 编号) 组合满 65536 后新组合丢弃、计数，已有组合照常累加。写死 65536 不引常量。
+func TestAuditPendingCapped(t *testing.T) {
+	const limit = 1 << 16
+	k := &auditFakeKernel{fakeKernel: newFakeKernel()}
+	ts := newTestServer(t, k, "")
+	welcomeWith(ts, panel.FeatureAudit)
+	ts.config(nodeConfig(t, "n1", "vless", map[string]any{"server_port": 18095}))
+	n := ts.node(t, "n1")
+	hits := make([]core.AuditHit, 0, limit+2)
+	for i := range limit {
+		hits = append(hits, core.AuditHit{UserID: int64(i + 1), AuditID: 1, Hits: 1})
+	}
+	hits = append(hits, core.AuditHit{UserID: 1, AuditID: 1, Hits: 4}, core.AuditHit{UserID: limit + 1, AuditID: 1, Hits: 3})
+	k.hits = hits
+	ts.collectNodeAudit(n)
+	a := ts.audit
+	if len(a.pending) != limit || a.dropped != 3 || a.pending[auditHitKey{node: "n1", uid: 1, id: 1}] != 5 {
+		t.Fatalf("待报上限不对：%d 条，丢弃 %d 次，账号 1 累计 %d", len(a.pending), a.dropped, a.pending[auditHitKey{node: "n1", uid: 1, id: 1}])
+	}
+}
+
+// auditFakeKernel 是假内核加上审计计数来源：TakeAuditHits 交出预先放好的一批。
+type auditFakeKernel struct {
+	*fakeKernel
+	hits []core.AuditHit
+}
+
+func (k *auditFakeKernel) TakeAuditHits(string) []core.AuditHit {
+	h := k.hits
+	k.hits = nil
+	return h
 }

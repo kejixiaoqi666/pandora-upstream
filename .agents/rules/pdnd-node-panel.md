@@ -204,8 +204,8 @@ globs:
 
 ## 分流规则审计（kernel/audit_hits.go、node/audit_report.go、route/audit.go，能力 `audit_v1`）
 
-- 规则带 `audit` 编号时，内核在建上游处（与访问留证同一个点）按 `Engine.AuditOf` 取这条连接首条命中规则的编号，给（入站, 账号, 编号）计一次；排在前面的规则先命中了就不算。规则表里没有审计规则时 `AuditOf` 直接返回 0，不多过一遍规则。只记编号和次数，不记目标与来源；计数只在内存，全部入站合计至多 65536 个组合，超了新组合不计；进程重启丢掉没取走的。
-- 上报节拍取走计数，按（节点, 账号, 编号）并进待报（至多 65536 条，超了丢新的并计数）。一次只有一份在途（至多 5000 条，多的等这份确认再封）：收到 `AuditAck` 才丢，2 分钟没回执或换了新流原样重发（同一 report_id、同样内容）。面板 Welcome 没声明 `audit_v1`（旧面板）时取出即丢，免得越积越多；断线期间照常累加。
+- 规则带 `audit` 编号时，内核在建上游处（与访问留证同一个点）用选出站的同一次匹配 `Engine.MatchAudit` 同时拿出站与首条命中规则的编号（`routedDataPlane.DialTCP` / `ListenUDP` 各一处，不另过一遍规则表），再经 `Runtime.dialTag` / `listenTag` 拨号（出站是组时照样按成员试，守卫 TCP `TestAuditedRuleToGroupDialsMember`、UDP `TestRuleToGroupListensViaMemberUDP`），给（入站, 账号, 编号）计一次；排在前面的规则先命中了就不算。规则表里没有审计规则时 `MatchAudit` 就是 `Match`，计数直接返回，没有额外开销（基准 `kernel/audit_dial_bench_test.go` 的 `BenchmarkRoutedDialAudit`）。只记编号和次数，不记目标与来源；计数只在内存，全部入站合计至多 65536 个组合，超了新组合不计、丢掉的次数在下次取走时记一条 Warn；进程重启丢掉没取走的。守卫：TCP 与 UDP 各一条经真内核的上报用例（`TestAuditHitsReportedThroughRealKernel`、`TestAuditHitsCountUDPThroughRealKernel`）。
+- 上报节拍取走计数，按（节点, 账号, 编号）并进待报（至多 65536 条，超了丢新的并计数）。一次只有一份在途（至多 5000 条，多的等这份确认再封）：收到 `AuditAck` 才丢，2 分钟没回执或换了新流原样重发（同一 report_id、同样内容）；封好超过 30 天（`auditMaxInflightAge`，墙钟与单调钟各量一遍，同流量报告的 `expired`）还没确认就丢掉、记 Warn、不再重发：面板的去重行 `purge_audit_reports` 留 35 天，过了再发就是同一份命中记第二次（守卫 `TestAuditInflightNotResentPastPanelDedupe`，写死 35 天）。面板 Welcome 没声明 `audit_v1`（旧面板）时取出即丢，免得越积越多；断线期间照常累加。
 - 守卫：`node/audit_report_test.go`（真 Runtime：命中计数、上报、ack 后清、超时与新流重发、旧面板丢弃、条数上限分份）、`kernel/audit_hits_test.go`、`route/audit_test.go`（首条命中口径、无审计规则不过表）、`panel/session_audit_test.go`。
 
 ## 多面板（一个进程接多个面板）

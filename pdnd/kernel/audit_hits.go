@@ -2,11 +2,11 @@ package kernel
 
 import (
 	"cmp"
+	"log/slog"
 	"slices"
 	"sync"
 
 	"github.com/aegispanel/nodeagent/core"
-	"github.com/aegispanel/nodeagent/route"
 )
 
 // 分流规则审计计数（audit_v1）：规则带审计编号（配置文档 routes[].audit）时，连接的首条命中规则是它就给
@@ -14,7 +14,8 @@ import (
 // 出站照常由规则决定（多半是 block）。计数只在内存里，按入站 tag 分开，上报节拍经 TakeAuditHits 取走并清零；
 // 进程重启丢掉还没取走的计数。
 
-// maxAuditKeys 是全部入站合计的 (入站, 账号, 审计编号) 条目上限；超了新出现的组合不计（已有的照常累加）。
+// maxAuditKeys 是全部入站合计的 (入站, 账号, 审计编号) 条目上限；超了新出现的组合不计（已有的照常累加），
+// 丢掉的次数记在 dropped，下次取走时记一条 Warn（同上报层 node/audit_report.go 的 dropped）。
 const maxAuditKeys = 1 << 16
 
 type auditKey struct {
@@ -23,9 +24,10 @@ type auditKey struct {
 }
 
 type auditStore struct {
-	mu    sync.Mutex
-	byTag map[string]map[auditKey]uint64
-	n     int
+	mu      sync.Mutex
+	byTag   map[string]map[auditKey]uint64
+	n       int
+	dropped uint64
 }
 
 func (s *auditStore) add(tag string, uid, id int64) {
@@ -35,6 +37,7 @@ func (s *auditStore) add(tag string, uid, id int64) {
 	k := auditKey{uid: uid, id: id}
 	if _, ok := m[k]; !ok {
 		if s.n >= maxAuditKeys {
+			s.dropped++
 			return
 		}
 		if m == nil {
@@ -55,7 +58,12 @@ func (s *auditStore) take(tag string) []core.AuditHit {
 	m := s.byTag[tag]
 	delete(s.byTag, tag)
 	s.n -= len(m)
+	dropped := s.dropped
+	s.dropped = 0
 	s.mu.Unlock()
+	if dropped > 0 {
+		slog.Warn("审计计数条目超过上限，部分命中次数已丢弃", "次数", dropped, "上限", maxAuditKeys)
+	}
 	if len(m) == 0 {
 		return nil
 	}
@@ -69,14 +77,13 @@ func (s *auditStore) take(tag string) []core.AuditHit {
 	return out
 }
 
-// countAudit 在建上游处调用：账号已知、首条命中规则带审计编号时计一次。
-func (p *routedDataPlane) countAudit(r *Runtime, meta route.Meta) {
-	if p.audits == nil || meta.UserID <= 0 {
+// countAudit 在建上游处调用：audit 是选出站那一次匹配（route.MatchAudit）给的首条命中规则的编号，
+// 账号已知、编号非零时计一次。
+func (p *routedDataPlane) countAudit(uid, audit int64) {
+	if audit <= 0 || uid <= 0 || p.audits == nil {
 		return
 	}
-	if id := r.engine.AuditOf(meta); id > 0 {
-		p.audits.add(p.tag, meta.UserID, id)
-	}
+	p.audits.add(p.tag, uid, audit)
 }
 
 // TakeAuditHits 取出并清零 tag 的审计命中计数（core.AuditSource）。

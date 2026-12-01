@@ -197,26 +197,26 @@ func buildGroups(items []core.Outbound, objects map[string]outbound.Outbound) (m
 	return groups, list, health, nil
 }
 
-// Select reports the selected tag for diagnostics. Data-plane callers should
-// use DialTCP or ListenUDP so the outbound lease follows the returned socket.
+// Select 只报告会选哪个出站（诊断、SS UDP 按目标复查路由用）。数据面建上游走 routedDataPlane 的
+// DialTCP / ListenUDP：一次 MatchAudit 同时给出出站与审计编号，再经 dialTag / listenTag 拨号。
 func (r *Runtime) Select(meta route.Meta) string {
 	return r.engine.Match(meta)
 }
 
-func (r *Runtime) DialTCP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.Conn, error) {
-	tag := r.Select(meta)
+// dialTag 经选好的出站 tag 拨上游：tag 是出站组时按组成员依次试（uid 定 hash 策略的成员），否则直接经出站集合拨，
+// 出站租约跟着返回的 socket 走。选 tag 由调用方做（routedDataPlane 一次 MatchAudit 同时拿到审计编号）。
+func (r *Runtime) dialTag(ctx context.Context, tag string, uid int64, destination M.Socksaddr) (net.Conn, error) {
 	if g := r.groups[tag]; g != nil {
-		return groupDial(ctx, g, meta.UserID, func(member string) (net.Conn, error) {
+		return groupDial(ctx, g, uid, func(member string) (net.Conn, error) {
 			return r.outbound.DialTCP(ctx, member, destination)
 		})
 	}
 	return r.outbound.DialTCP(ctx, tag, destination)
 }
 
-func (r *Runtime) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
-	tag := r.Select(meta)
+func (r *Runtime) listenTag(ctx context.Context, tag string, uid int64, destination M.Socksaddr) (net.PacketConn, error) {
 	if g := r.groups[tag]; g != nil {
-		return groupDial(ctx, g, meta.UserID, func(member string) (net.PacketConn, error) {
+		return groupDial(ctx, g, uid, func(member string) (net.PacketConn, error) {
 			return r.outbound.ListenUDP(ctx, member, destination)
 		})
 	}

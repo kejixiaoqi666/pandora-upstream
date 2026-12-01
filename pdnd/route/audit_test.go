@@ -2,8 +2,8 @@ package route
 
 import "testing"
 
-// AuditOf 与 Match 同一口径取首条命中的规则：排在前面的不审计规则先命中就是 0，走 final 也是 0。
-func TestAuditOf(t *testing.T) {
+// MatchAudit 与 Match 同一次匹配：出站与 Match 相同，编号取首条命中的规则；排在前面的不审计规则先命中就是 0，走 final 也是 0。
+func TestMatchAudit(t *testing.T) {
 	outs := map[string]bool{"block": true, "direct": true}
 	e, err := CompileStrict([]RawRule{
 		{Matcher: map[string]any{"domain": "a.test"}, OutboundTag: "direct"},
@@ -27,12 +27,13 @@ func TestAuditOf(t *testing.T) {
 	}
 	for _, c := range cases {
 		m := Meta{Domain: c.domain, Port: c.port, Network: "tcp"}
-		if got := e.AuditOf(m); got != c.want {
-			t.Errorf("%s:%d：AuditOf=%d，应为 %d（Match=%s）", c.domain, c.port, got, c.want, e.Match(m))
+		tag, got := e.MatchAudit(m)
+		if got != c.want || tag != e.Match(m) {
+			t.Errorf("%s:%d：MatchAudit=(%s, %d)，应为 (%s, %d)", c.domain, c.port, tag, got, e.Match(m), c.want)
 		}
 	}
 	plain, err := CompileStrict([]RawRule{{Matcher: map[string]any{"domain": "a.test"}, OutboundTag: "block"}}, outs, "direct", nil)
-	if err != nil || plain.hasAudit || plain.AuditOf(Meta{Domain: "a.test"}) != 0 {
+	if tag, id := plain.MatchAudit(Meta{Domain: "a.test"}); err != nil || plain.hasAudit || tag != "block" || id != 0 {
 		t.Fatalf("没有审计规则时应直接返回 0：err=%v", err)
 	}
 	if _, err := CompileStrict([]RawRule{{OutboundTag: "block", Audit: -1}}, outs, "direct", nil); err == nil {

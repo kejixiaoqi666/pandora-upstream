@@ -172,7 +172,7 @@ func (b *trafficBuffer) seal(wall time.Time, mono time.Duration) {
 	b.inflight = &sealedReport{id: uuid.NewString(), entries: out, sealedWall: wall.Round(0), sealedMono: mono}
 }
 
-// expired 判断 inflight 封好是否已满 maxInflightAge：墙上时间与单调时钟各量一遍，任一个到了就算到期。
+// expired 判断 inflight 封好是否已满时限 age：墙上时间与单调时钟各量一遍，任一个到了就算到期。
 // 两把尺子各防一种情况，少一把都会让早该丢的报告接着重发、在面板去重行清掉之后被扣第二次：
 //   - 单调时钟在 VM 挂起期间不走（Linux 的 CLOCK_MONOTONIC），挂起几天再恢复只量得出挂起前后的几分钟，
 //     墙上时间才量得出来；面板的去重行也按墙上时间清。
@@ -181,8 +181,9 @@ func (b *trafficBuffer) seal(wall time.Time, mono time.Duration) {
 //
 // 两把尺子都量不出的（墙钟先往回拨、单调时钟又停过；面板时钟往前跳，两边时钟任意错乱）靠有限的去重期兜不住，
 // 是已知边界，见 .agents/rules/module-usage.md。
-func (in *sealedReport) expired(wall time.Time, mono time.Duration) bool {
-	return wall.Round(0).Sub(in.sealedWall) >= maxInflightAge || mono-in.sealedMono >= maxInflightAge
+// 时限 age 由调用方给：流量报告是 maxInflightAge，审计上报（audit_report.go）是 auditMaxInflightAge。
+func (in *sealedReport) expired(wall time.Time, mono, age time.Duration) bool {
+	return wall.Round(0).Sub(in.sealedWall) >= age || mono-in.sealedMono >= age
 }
 
 // bytes 是缓冲里 inflight 与 pending 的字节合计（日志用）。
@@ -245,7 +246,7 @@ func (s *Server) flushTraffic() {
 		return
 	}
 	wall, mono := s.clock(), s.mono()
-	if in := s.traffic.inflight; in != nil && in.expired(wall, mono) {
+	if in := s.traffic.inflight; in != nil && in.expired(wall, mono, maxInflightAge) {
 		id, entries := in.id, len(in.entries)
 		bytes := s.traffic.dropInflight()
 		s.log.Error("流量报告封好超过时限仍未确认，已丢弃不再重发（面板的去重记录可能已清，重发会重复扣量）",
