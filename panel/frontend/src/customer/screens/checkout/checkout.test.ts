@@ -237,6 +237,17 @@ describe('确认页的文字', () => {
     expect(calc).toContain('= ¥99.99。')
   })
 
+  it('换套餐：转过来的套餐原来实付 0 时，说明为什么没有抵的', () => {
+    const detail = { ...credit, paid: 0, days_left: 0, days_total: 0, ratio_ppm: 0, estimated: false, legacy_paid: true, worth: 0 }
+    const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 1500, credit: 0, credit_detail: detail, total: 1500, refund: 0, period_end: '2026-12-01T12:00:00Z', previous_end: '2126-11-01T12:00:00Z' })
+    const c = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan: STD, row: r, naming, held: [s4], now: NOW })
+    expect(c.rows.some((x) => x.k === '原套餐没用完的部分')).toBe(false)
+    expect(c.notes).toContainEqual({ b: '标准版这一期实付 ¥0.00，没有可抵的钱', rest: '，按基础版的价钱付。' })
+    // 本站付费的 0 元（不是转过来的）不说这句
+    const local = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan: STD, row: { ...r, credit_detail: { ...detail, legacy_paid: false } }, naming, held: [s4], now: NOW })
+    expect(local.notes.some((n) => typeof n !== 'string' && n.b.includes('没有可抵的钱'))).toBe(false)
+  })
+
   it('换套餐：转过来的套餐抵扣封顶又折不成天数（换去一次性）时，写明多出的不退', () => {
     const detail = { ...credit, paid: 8208, estimated: true, worth: 8208 }
     const r = row({ plan_id: 'once', price_id: 'once1', subtotal: 2000, credit: 2000, credit_detail: detail, extend_days: 0, total: 0, refund: 0 })

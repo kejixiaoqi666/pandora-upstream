@@ -49,10 +49,15 @@ func onePeriodPrice(prices []catalogsvc.Price, interval string, count int) (deci
 }
 
 // importedPaidBasis 给迁入订阅定本期价钱：Value = paid（旧系统实付，或没有实付记录时的一期价），PaidSpan = 本期总时长，
-// 之后照付费订阅同一个比例折算，所以抵扣不超过 paid。legacy 标明 paid 取自旧系统留档。本期没有时长或 paid 不为正时原样返回。
+// 之后照付费订阅同一个比例折算，所以抵扣不超过 paid。legacy 标明 paid 取自旧系统留档。本期没有时长或 paid 不为正时不估：
+// 基数原样（抵扣为 0，建单不标 credit_estimated）；旧系统留档实付为 0 的只标上 LegacyPaid，确认页据此说明为什么没有抵扣。
 func importedPaidBasis(b prorationBasis, paid decimal.Decimal, legacy bool) prorationBasis {
+	if !paid.IsPositive() {
+		b.LegacyPaid = legacy
+		return b
+	}
 	span := b.PeriodEnd.Sub(b.PeriodStart)
-	if span <= 0 || !paid.IsPositive() {
+	if span <= 0 {
 		return b
 	}
 	b.Value = paid

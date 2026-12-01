@@ -401,8 +401,9 @@ func TestPlanChangeImportedLatestLegacyZeroPaid(t *testing.T) {
 			if !q.Credit.IsZero() || !q.Total.Equal(dec("1000.00")) {
 				t.Fatalf("最近一笔实付 0：抵扣 %s、应付 %s，期望 0 与 1000.00：%+v", q.Credit, q.Total, q.CreditDetail)
 			}
-			if d := q.CreditDetail; d != nil && (!d.Paid.IsZero() || d.Estimated) {
-				t.Fatalf("明细的本期付费该是 0、不是估算：%+v", d)
+			// 不估算，但标出取自旧系统留档（确认页据此说明为什么没有抵扣）
+			if d := q.CreditDetail; d == nil || !d.Paid.IsZero() || d.Estimated || !d.LegacyPaid {
+				t.Fatalf("明细该是留档实付 0、不是估算：%+v", d)
 			}
 
 			c, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
@@ -481,7 +482,7 @@ func TestPlanChangeImportedZeroUpgradeFollowsOffset(t *testing.T) {
 			q, exp := e.changeQuote(t, ctx, user, sub.ID, planB)
 			want := dec(tc.want)
 			if want.IsZero() {
-				if !q.Credit.IsZero() || !q.Total.Equal(dec("1000.00")) || (q.CreditDetail != nil && q.CreditDetail.Estimated) {
+				if d := q.CreditDetail; !q.Credit.IsZero() || !q.Total.Equal(dec("1000.00")) || d == nil || d.Estimated || !d.LegacyPaid {
 					t.Fatalf("抵扣 %s、应付 %s，期望 0 与 1000.00、不是估算：%+v", q.Credit, q.Total, q.CreditDetail)
 				}
 			} else {
@@ -506,6 +507,69 @@ func TestPlanChangeImportedZeroUpgradeFollowsOffset(t *testing.T) {
 				t.Fatalf("credit_estimated=%v：按旧单实付折的要标，实付 0 的不标", o.CreditEstimated)
 			}
 		})
+	}
+}
+
+// PR #73 Opus 审查应改 1 的实测那一例（按待拍板第 92 项改）：一张已折抵的新购单 100 元，最近一笔是已完成、总额与余额都为 0 的
+// 升级单（旧系统用剩余价值全额换的套餐）；原套餐月价 20、还剩 20/30 天，换到 1000 元。dev 上落到一期价抵 13.33，
+// 32301422 上当成实付 0 抵 0；应以被折抵那笔的 100 元为实付：100 × 20/30 = 66.66（向下截到分）。
+func TestPlanChangeImportedOffsetFundedUpgradeTwentyOfThirty(t *testing.T) {
+	e, ctx := newEnv(t)
+	wall := time.Now().UTC().Truncate(time.Microsecond)
+	e.svc.now = func() time.Time { return wall }
+	user := e.mkUser(t, ctx)
+	planA, versionA, _ := e.mkPlan(t, ctx, 2000, "month")
+	sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+	e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`,
+		wall.Add(-10*day), wall.Add(20*day), sub.ID)
+	mkLegacyOrder(t, e, ctx, user, "new", "offset", 10000, wall.AddDate(0, -3, 0))
+	mkLegacyOrder(t, e, ctx, user, "upgrade", "completed", 0, wall.Add(-10*day))
+	planB, _, priceB := e.mkPlan(t, ctx, 100000, "month")
+
+	q, exp := e.changeQuote(t, ctx, user, sub.ID, planB)
+	if d := q.CreditDetail; d == nil || !d.Estimated || !d.LegacyPaid || !d.Paid.Equal(dec("100.00")) {
+		t.Fatalf("该以被折抵的 100.00 为实付：credit=%s %+v", q.Credit, d)
+	}
+	mustEq(t, "报价抵扣", q.Credit, dec("66.66"))
+	mustEq(t, "报价应付", q.Total, dec("933.34"))
+	c, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
+		SubscriptionID: sub.ID, PlanID: planB, PriceID: priceB, Checkout: Checkout{Expect: exp},
+	})
+	if err != nil {
+		t.Fatalf("换套餐下单: %v", err)
+	}
+	o := e.order(t, ctx, c.OrderID)
+	mustEq(t, "订单抵扣", o.ProrationCreditAmount, dec("66.66"))
+	if !o.CreditEstimated {
+		t.Fatal("按旧单实付折的抵扣要标 credit_estimated")
+	}
+}
+
+// 换套餐取「最近一笔」的口径（Opus 审查建议 2）：按 paid_at，同一时刻取旧系统订单号大的那笔；已折抵（offset）的单哪怕更晚
+// 也不当最近一笔（它的钱已经算进了折抵它的那张升级单）。
+func TestPlanChangeImportedLatestLegacyPick(t *testing.T) {
+	e, ctx := newEnv(t)
+	wall := time.Now().UTC().Truncate(time.Microsecond)
+	e.svc.now = func() time.Time { return wall }
+	user := e.mkUser(t, ctx)
+	planA, versionA, _ := e.mkPlan(t, ctx, 2000, "month")
+	sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+	e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`,
+		wall.Add(-10*day), wall.AddDate(100, 0, 0), sub.ID)
+	at := wall.AddDate(0, -2, 0)
+	base := mrand.Int64N(1<<40) + 1
+	ins := func(id int64, kind, status, total string, paidAt time.Time) {
+		e.mustExec(t, ctx, `INSERT INTO legacy_orders (source, source_order_id, trade_no, user_id, kind, status, period, total_amount, created_at, paid_at)
+			VALUES ('xboard', ?, ?, ?, ?, ?, 'monthly', ?, ?, ?)`, id, "T"+randHex(16), user, kind, status, total, paidAt, paidAt)
+	}
+	ins(base+1, "renewal", "completed", "50.00", at) // 同一时刻订单号大的：这一笔
+	ins(base, "renewal", "completed", "30.00", at)
+	ins(base+2, "new", "offset", "900.00", wall.AddDate(0, -1, 0)) // 更晚但已折抵
+	planB, _, _ := e.mkPlan(t, ctx, 100000, "month")
+
+	q, _ := e.changeQuote(t, ctx, user, sub.ID, planB)
+	if d := q.CreditDetail; d == nil || !d.LegacyPaid || !d.Paid.Equal(dec("50.00")) {
+		t.Fatalf("最近一笔该是同一时刻订单号大的 50.00：credit=%s %+v", q.Credit, d)
 	}
 }
 

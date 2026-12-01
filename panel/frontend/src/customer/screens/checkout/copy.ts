@@ -232,6 +232,10 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
             ? `${paidIs}。${trafficPart}，${money(d.paid)} × ${ratio} = ${got}。按下单那一刻算；送的流量不算钱。`
             : `${paidIs}。${daysPart}，${trafficPart}，按少的那项算：${money(d.paid)} × ${ratio} = ${got}。按下单那一刻算；送的天数和流量不算钱。`
     const notes: Note[] = []
+    // 转过来的套餐原来最近一次实付为 0（全免优惠码、赠送开通的）：明细里没有「没用完的部分」这一行，在这里说明为什么
+    if (row.credit === 0 && d?.legacy_paid && !d.estimated) {
+      notes.push({ b: `${op}这一期实付 ${money(d.paid)}，没有可抵的钱`, rest: `，按${np}的价钱付。` })
+    }
     if (row.credit > 0 && d) {
       const unused = !oldOnce ? `${op}这期没用完的 ${d.days_left} 天${subTraffic ? `和${monthly ? '本月' : ''}剩下的 ${gb(d.traffic_left)}` : ''}` : oldPermanent ? `${op}没用完的 ${gb(d.traffic_left)}` : `${op}没用完的 ${gb(d.traffic_left)} 和 ${d.days_left} 天`
       notes.push({

@@ -283,7 +283,7 @@ type creditDetailResponse struct {
 	RatioPPM     int64 `json:"ratio_ppm"`
 	// Estimated 为真：本期付费合计不是本站实付（迁入的套餐）：按在售价估的，或 legacy_paid 时取自旧系统的实付
 	Estimated bool `json:"estimated"`
-	// LegacyPaid 为真：paid 是旧系统留档里最近一笔实付（只在 estimated 时可能为真）
+	// LegacyPaid 为真：paid 是旧系统留档里最近一笔实付；estimated 为假时就是实付为 0（paid 为 0，没有可抵的钱）
 	LegacyPaid bool `json:"legacy_paid"`
 	// Worth 是估算时按比例算出的抵扣（封顶前），非估算为 0；实际抵的是报价的 credit
 	Worth int64 `json:"worth"`

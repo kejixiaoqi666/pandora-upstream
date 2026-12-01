@@ -43,8 +43,8 @@ func TestImportedPaidBasis(t *testing.T) {
 	if got := importedPaidBasis(prorationBasis{PeriodStart: start, PeriodEnd: start}, dec("20.00"), false); got.Estimated {
 		t.Fatal("本期没有时长不该估")
 	}
-	if got := importedPaidBasis(b, decimal.Zero, true); got.Estimated {
-		t.Fatal("价钱为 0 不该估")
+	if got := importedPaidBasis(b, decimal.Zero, true); got.Estimated || !got.LegacyPaid || !got.Value.IsZero() {
+		t.Fatalf("留档实付为 0 不该估，只标出取自留档：%+v", got)
 	}
 }
 
