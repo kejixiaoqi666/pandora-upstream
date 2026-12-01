@@ -95,10 +95,12 @@ type Server struct {
 	// accessNegotiated 为真表示当前流的 Welcome.features 含 access_v1；access 是留证上报的在途状态（见 access_report.go）。
 	accessNegotiated bool
 	access           *accessReporter
-	upgradeBusy      bool // 有一次暂存在后台跑
-	upgradeDone      chan upgradeOutcome
-	pendingUpgrade   *nodev1.UpgradeReport // 没发出去的 STAGED/FAILED 回报
-	runCtx           context.Context       // Run 的 ctx，后台暂存与 REALITY 自测用
+	// audit 是审计命中上报的待报与在途状态（见 audit_report.go）。
+	audit          *auditReporter
+	upgradeBusy    bool // 有一次暂存在后台跑
+	upgradeDone    chan upgradeOutcome
+	pendingUpgrade *nodev1.UpgradeReport // 没发出去的 STAGED/FAILED 回报
+	runCtx         context.Context       // Run 的 ctx，后台暂存与 REALITY 自测用
 	// reality 是 REALITY 目标站自测的调度与结果，见 reality_probe.go。
 	reality *realityProber
 
@@ -155,6 +157,7 @@ func New(o Options) *Server {
 		upgradeDone:       make(chan upgradeOutcome, 1),
 		defense:           newDefenseReporter(),
 		access:            newAccessReporter(),
+		audit:             &auditReporter{},
 		reality:           newRealityProber(o.RealityProbe),
 		ruleSets:          newRuleSetStore(o.CacheDir),
 	}
@@ -258,6 +261,7 @@ func (s *Server) handleEvent(ev panel.Event) {
 		s.onWelcomeUpgrade(ev.Welcome, ev.HelloUpgrade)
 		s.onWelcomeDefense(ev.Welcome)
 		s.onWelcomeAccess(ev.Welcome)
+		s.onWelcomeAudit(ev.Welcome)
 	case panel.EventUpgrade:
 		s.onUpgrade(ev.Upgrade)
 	case panel.EventConfig:
@@ -270,6 +274,8 @@ func (s *Server) handleEvent(ev panel.Event) {
 		s.onTrafficAck(ev.ReportID)
 	case panel.EventAccessAck:
 		s.onAccessAck(ev.ReportID)
+	case panel.EventAuditAck:
+		s.onAuditAck(ev.ReportID)
 	case panel.EventDefenseSettings:
 		s.onDefenseSettings(ev.DefenseSettings)
 	case panel.EventDefenseRules:

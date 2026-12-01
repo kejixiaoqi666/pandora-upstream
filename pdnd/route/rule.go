@@ -48,6 +48,8 @@ type Meta struct {
 // 每条都重新编译正则是不可接受的。
 type Rule struct {
 	OutboundTag string
+	// Audit 是面板下发的审计编号（routes[].audit），0 表示不审计，见 audit.go。
+	Audit int64
 
 	domains          map[string]bool // 精确匹配
 	suffixes         suffixSet       // 后缀集合（index.go），条数多时查找次数只与域名标签数有关
@@ -79,6 +81,8 @@ type Engine struct {
 	rules []Rule
 	// final 是所有规则都没命中时的去向。
 	final string
+	// hasAudit 表示有规则带审计编号；没有时 AuditOf 不过规则表。
+	hasAudit bool
 }
 
 // CompileStrict 是运行时用的编译：最终出站、规则指向的出站、rule_set 引用的规则集
@@ -117,6 +121,7 @@ func compile(rules []RawRule, outbounds map[string]bool, final string, sets map[
 			continue
 		}
 		e.rules = append(e.rules, r)
+		e.hasAudit = e.hasAudit || r.Audit > 0
 	}
 	return e, warnings, nil
 }
@@ -125,12 +130,17 @@ func compile(rules []RawRule, outbounds map[string]bool, final string, sets map[
 type RawRule struct {
 	Matcher     map[string]any
 	OutboundTag string
+	// Audit 是审计编号，0 表示不审计；负数整表拒绝。
+	Audit int64
 }
 
 func compileOne(raw RawRule, sets map[string]*RuleSet) (Rule, error) {
-	r := Rule{OutboundTag: raw.OutboundTag}
+	r := Rule{OutboundTag: raw.OutboundTag, Audit: raw.Audit}
 	if r.OutboundTag == "" {
 		return r, fmt.Errorf("缺少出站标签")
+	}
+	if r.Audit < 0 {
+		return r, fmt.Errorf("审计编号 %d 无效", r.Audit)
 	}
 	if len(raw.Matcher) == 0 {
 		r.empty = true

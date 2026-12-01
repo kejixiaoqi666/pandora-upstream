@@ -209,12 +209,14 @@ func (s *Server) report() {
 	for _, id := range s.order {
 		if n := s.nodes[id]; n != nil && n.started {
 			s.collectNodeTraffic(n)
+			s.collectNodeAudit(n)
 		}
 	}
 	s.flushTraffic()
 	s.reportOnline()
 	s.reportDefense()
 	s.reportAccess()
+	s.reportAudit()
 	s.flushUsersCache()
 }
 

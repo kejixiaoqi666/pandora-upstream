@@ -43,6 +43,8 @@ type NativeCore struct {
 	realityDestDial RealityDialContext
 	// access 是访问留证记录器，经 SetAccessRecorder 装配；nil 表示关闭（缺省），数据面入口什么都不做。
 	access *access.Recorder
+	// audits 是审计规则命中计数（audit_hits.go），各入站的数据面共用。
+	audits auditStore
 	// ports 是进程级端口登记表：(端口, L4) → 占着它的入站 tag。tagPorts 是每个
 	// 入站当前名下的全部键。都由 mu 保护，见 port_claims.go。
 	ports    map[portKey]string
@@ -77,6 +79,8 @@ type routedDataPlane struct {
 	rec *access.Recorder
 	// bw 是这个入站的总带宽令牌桶（node_bandwidth.go），nil = 不限。
 	bw *nodeBandwidth
+	// audits 是内核的审计计数（nil 为不计，只有不经 NativeCore 建的测试数据面）。
+	audits *auditStore
 }
 
 // recordAccess 在连接建立处记一笔访问：只做一次非阻塞入队，账号未知（UserID 为 0）不记。
@@ -121,6 +125,7 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
+	p.countAudit(r, meta)
 	conn, err := r.DialTCP(ctx, meta, destination)
 	p.recordAccess(meta, destination, err != nil)
 	return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
@@ -133,6 +138,7 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
+	p.countAudit(r, meta)
 	conn, err := r.ListenUDP(ctx, meta, destination)
 	p.recordAccess(meta, destination, err != nil)
 	return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
@@ -368,7 +374,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		c.stashRetiredTraffic(cfg.Tag, previous)
 	}
 
-	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access, bw: newNodeBandwidth(cfg)}
+	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access, bw: newNodeBandwidth(cfg), audits: &c.audits}
 	certs := &base.FileCertSet{}
 	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()
@@ -465,7 +471,7 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 		_ = adapter.Close()
 		return nil, err
 	}
-	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access, bw: newNodeBandwidth(&spec.Config)}
+	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access, bw: newNodeBandwidth(&spec.Config), audits: &c.audits}
 	certs := &base.FileCertSet{}
 	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()

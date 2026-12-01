@@ -353,11 +353,6 @@ func (s *Session) SendUpgradeReport(m *nodev1.UpgradeReport) bool {
 	return s.send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_UpgradeReport{UpgradeReport: m}})
 }
 
-// SendAccessReport 发访问留证的一份上报（若干个已封存窗口）。
-func (s *Session) SendAccessReport(m *nodev1.AccessReport) bool {
-	return s.send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_AccessReport{AccessReport: m}})
-}
-
 // SendDefenseReport 发防御层的一份窗口汇总。
 func (s *Session) SendDefenseReport(m *nodev1.DefenseReport) bool {
 	return s.send(&nodev1.SessionRequest{Body: &nodev1.SessionRequest_DefenseReport{DefenseReport: m}})
@@ -719,6 +714,8 @@ func (s *Session) handle(ctx context.Context, m *nodev1.SessionResponse, users *
 		s.emit(ctx, Event{Kind: EventTrafficAck, ReportID: body.TrafficAck.GetReportId()})
 	case *nodev1.SessionResponse_AccessAck:
 		s.emit(ctx, Event{Kind: EventAccessAck, ReportID: body.AccessAck.GetReportId()})
+	case *nodev1.SessionResponse_AuditAck:
+		s.emit(ctx, Event{Kind: EventAuditAck, ReportID: body.AuditAck.GetReportId()})
 	case *nodev1.SessionResponse_RuleSets:
 		s.emit(ctx, Event{Kind: EventRuleSets, RuleSets: body.RuleSets})
 	case *nodev1.SessionResponse_DefenseSettings:

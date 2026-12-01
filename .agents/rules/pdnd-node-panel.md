@@ -147,7 +147,7 @@ globs:
 | `server_port` | 整数 1–65535，必填 | 入站端口。 |
 | `listen_ip` | 字符串，可选 | 入站监听地址（`node/config_apply.go` 的 `listenIPFrom` 填进 `InboundConfig.Listen`）：IP 字面量，映射地址按 IPv4，拒组播与 zone；没给、空串、0.0.0.0、:: 都是全部地址。不在 `routingKeys` 里，改了重建入站。mieru 经 `SetListenIP` 传给上游，SOCKS 的 UDP ASSOCIATE 关联套接字也绑在它上面。面板只给声明了 `listen_ip_v1` 的服务器下发（module-node「跳过门」）。 |
 | `outbounds` | 数组，可选 | 每项 `tag`、`type`（字符串，必填）、`settings`（对象，可选，按出站类型解析）。`type=group` 是出站组、`settings.send_through` 是出站源 IP，见 pdnd-kernel「出站组与出站源 IP」；面板分别要 `outbound_group_v1`、`send_through_v1`。 |
-| `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）。matcher 的键见 `route/rule.go` 的 `compileOne`；没有 `geoip` / `geosite`：面板把它们展开成规则集，改写成 `rule_set: [名字…]`（见下一行）。 |
+| `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）、`audit`（正整数，可选：分流规则审计编号，见下面「分流规则审计」；不是正整数整份拒收）。matcher 的键见 `route/rule.go` 的 `compileOne`；没有 `geoip` / `geosite`：面板把它们展开成规则集，改写成 `rule_set: [名字…]`（见下一行）。 |
 | `rule_sets` | 对象，可选 | 名字 → 规则集摘要（64 位小写 hex），给 `rule_set` 匹配器引用；属分流键，只换它热换分流。规则集内容另走 `RuleSets` 消息（见下面「分流规则集」）。 |
 | `final` | 字符串，可选 | 没命中规则时走的出站。outbounds / routes / final 都不给 = 没配分流（直出）；给了空的 = 清空已有规则。 |
 | `speed_limit_kbps` | 整数 1–10000000，可选 | 节点级限速：每个用户在这个节点的速度上限（`kernel/limiter_scope.go`），与套餐限速取严。 |
@@ -201,6 +201,12 @@ globs:
 - 收不下（摘要对不上、超过上限、内容坏）只记 Warn、不存；引用了本机没有的、或盘上那份核对不过（删掉）的，配置报 `rule_set_missing`，旧配置照常服务。面板收到这个原因就把引用到的规则集当成节点没有、重发；规则集一到，因它失败的节点立即重装（`onRuleSets` 把重试点提到现在），不等退避。
 - 清理（只留在服务与待重试的配置引用的）只在流断开、冷启动与吊销时做：面板在一条流里认为节点已有的，节点不能在同一条流里删掉，否则面板不会再发。
 - 守卫：`node/rule_sets_test.go`（真 NativeCore、真 socks 入站：命中域名分类与国家网段被拦、只换规则集热换；摘要不符与超上限报缺、重发后立即重装；冷启动从盘上装、盘上坏的报缺；断流清理；`TestRuleSetStoreGuards`：`../` 摘要不碰别处的文件、落盘失败照用、恢复后补写）、`route/ruleset_test.go`。
+
+## 分流规则审计（kernel/audit_hits.go、node/audit_report.go、route/audit.go，能力 `audit_v1`）
+
+- 规则带 `audit` 编号时，内核在建上游处（与访问留证同一个点）按 `Engine.AuditOf` 取这条连接首条命中规则的编号，给（入站, 账号, 编号）计一次；排在前面的规则先命中了就不算。规则表里没有审计规则时 `AuditOf` 直接返回 0，不多过一遍规则。只记编号和次数，不记目标与来源；计数只在内存，全部入站合计至多 65536 个组合，超了新组合不计；进程重启丢掉没取走的。
+- 上报节拍取走计数，按（节点, 账号, 编号）并进待报（至多 65536 条，超了丢新的并计数）。一次只有一份在途（至多 5000 条，多的等这份确认再封）：收到 `AuditAck` 才丢，2 分钟没回执或换了新流原样重发（同一 report_id、同样内容）。面板 Welcome 没声明 `audit_v1`（旧面板）时取出即丢，免得越积越多；断线期间照常累加。
+- 守卫：`node/audit_report_test.go`（真 Runtime：命中计数、上报、ack 后清、超时与新流重发、旧面板丢弃、条数上限分份）、`kernel/audit_hits_test.go`、`route/audit_test.go`（首条命中口径、无审计规则不过表）、`panel/session_audit_test.go`。
 
 ## 多面板（一个进程接多个面板）
 

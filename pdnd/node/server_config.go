@@ -228,6 +228,7 @@ func (s *Server) installNodeConfig(n *Node, nc *nodev1.NodeConfig) error {
 func (s *Server) removeNode(n *Node) {
 	if n.started {
 		s.collectNodeTraffic(n)
+		s.collectNodeAudit(n)
 		if err := s.kernel.DelInbound(n.tag); err != nil {
 			n.log.Warn("删除入站失败", "err", err)
 		}

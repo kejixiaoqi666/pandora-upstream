@@ -73,6 +73,8 @@ type Outbound struct {
 type Route struct {
 	Matcher     map[string]any
 	OutboundTag string
+	// Audit 是审计编号（配置文档 routes[].audit），0 表示不审计。
+	Audit int64
 }
 
 // Routing 是一个节点完整的出站与分流配置。
