@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -495,5 +496,40 @@ func TestFileCertLeafWithoutStdlibLeaf(t *testing.T) {
 	writeCertFiles(t, certPath, keyPath, testCertNotAfter(t, 2, time.Now().Add(48*time.Hour)), 0)
 	if got := serialOf(t, fc.get); got != 2 {
 		t.Fatalf("换文件后应换成第二张，得到 %d", got)
+	}
+}
+
+// 新配置起不来（新端口被占）、回滚恢复旧入站之后，恢复出来的那一代也要登记证书：不然心跳问不到到期，过期也不报 cert_expired。
+func TestRollbackKeepsCertRegistered(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	a := testCertNotAfter(t, 1, time.Now().Add(10*24*time.Hour))
+	writeCertFiles(t, certPath, keyPath, a, -time.Hour)
+	c := NewNativeCore(nil)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	const tag = "cert-rollback"
+	raw := map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}
+	if err := c.ApplyInbound(&core.InboundConfig{Tag: tag, Protocol: "trojan", Listen: "127.0.0.1", Port: reserveTCPPort(t), Raw: raw}, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, ok := c.InboundCertNotAfter(tag)
+	if !ok {
+		t.Fatal("装上后应问得到证书到期")
+	}
+	occupied, err := net.Listen("tcp", "127.0.0.1:0") // 新端口被别的进程占着：Start 时 bind 失败，走 restoreInbound
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = occupied.Close() })
+	bad := &core.InboundConfig{Tag: tag, Protocol: "trojan", Listen: "127.0.0.1", Port: occupied.Addr().(*net.TCPAddr).Port, Raw: raw}
+	var applyErr *core.ConfigApplyError
+	if err := c.ApplyInbound(bad, nil); !errors.As(err, &applyErr) || !applyErr.PreviousPreserved {
+		t.Fatalf("新端口被占应失败并恢复旧入站，得到 %v", err)
+	}
+	if after, ok := c.InboundCertNotAfter(tag); !ok || !after.Equal(before) {
+		t.Fatalf("回滚恢复的旧入站问不到证书到期：%v %v，期望 %v", after, ok, before)
 	}
 }
