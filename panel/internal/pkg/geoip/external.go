@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oschwald/maxminddb-golang"
+	"github.com/oschwald/maxminddb-golang/v2"
 	"go.uber.org/zap"
 )
 
@@ -150,12 +150,11 @@ func (e *External) Lookup(addr netip.Addr) ExtLocation {
 	if e == nil {
 		return out
 	}
-	ip := addr.AsSlice()
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.city != nil {
 		var c extCity
-		if err := e.city.r.Lookup(ip, &c); err == nil {
+		if err := e.city.r.Lookup(addr).Decode(&c); err == nil {
 			out.CountryCode = strings.ToUpper(c.Country.ISO)
 			out.Country = firstName(c.Country.Names, "zh-CN", "en")
 			if len(c.Subdivisions) > 0 {
@@ -166,7 +165,7 @@ func (e *External) Lookup(addr netip.Addr) ExtLocation {
 	}
 	if e.asn != nil {
 		var a extASN
-		if err := e.asn.r.Lookup(ip, &a); err == nil {
+		if err := e.asn.r.Lookup(addr).Decode(&a); err == nil {
 			out.ASN, out.Org = a.Number, strings.TrimSpace(a.Org)
 		}
 	}
