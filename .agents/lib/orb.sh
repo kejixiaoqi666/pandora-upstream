@@ -2,8 +2,8 @@
 # .agents/setup、.agents/resume 与 .agents/skills/dev-server/ensure-dev-server.sh 共用（source）：
 # 判断是不是 Amp orb，以及开发数据基座的 docker compose 参数。工作目录要是 panel/。
 
-# is_orb：是不是 Amp orb。AMP_ORB=1 只在 agent 的 shell 里有，受管服务里看不到，所以再认 orb 才有的
-# Amp 工作负载启动器（amp-run-workload）。只看有没有 amp 命令不行：本机装了 Amp CLI 也有。
+# is_orb：是不是 Amp orb。认 AMP_ORB=1（agent 的 shell 与受管服务里都有），再认 orb 才有的 Amp 工作负载启动器
+# （amp-run-workload），免得哪种启动方式没带上这个变量。只看有没有 amp 命令不行：本机装了 Amp CLI 也有。
 orb_marker=/usr/local/bin/amp-run-workload
 is_orb() { [ "${AMP_ORB:-}" = 1 ] || [ -x "$orb_marker" ]; }
 
