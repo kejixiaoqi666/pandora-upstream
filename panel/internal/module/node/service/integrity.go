@@ -37,7 +37,7 @@ const ZeroTrafficAlertAfter = 48 * time.Hour
 
 // CheckZeroTrafficNodes 检查能下发、在启用的权限组里、服务器 ServerOfflineAlertAfter 内有心跳、建满 ZeroTrafficAlertAfter，
 // 但最近 ZeroTrafficAlertAfter 上下行合计为 0 的节点，只报警不改状态。心跳只说明机器连得出来，不说明用户连得进去，流量是唯一的旁证。
-// 候选由本模块给，流量经 usage 只按候选节点读（一条 SQL）。样例是节点 id（新的在前）。
+// 候选由本模块给，流量经 usage 的 NodeTrafficSince 只按候选节点读小时汇总（一条 SQL，不碰在线来源表）。样例是节点 id（新的在前）。
 func (s *Service) CheckZeroTrafficNodes(ctx context.Context, now time.Time) (integrity.Result, error) {
 	if s.usage == nil {
 		return integrity.Result{}, errUsageMissing
@@ -52,12 +52,12 @@ func (s *Service) CheckZeroTrafficNodes(ctx context.Context, now time.Time) (int
 		return out, nil
 	}
 	// 小时桶按起点算：窗口起点往前取整到整点，含 since 的那个桶也算，宁可少报
-	live, err := s.usage.NodeLiveStats(ctx, ids, since, since.Truncate(time.Hour))
+	traffic, err := s.usage.NodeTrafficSince(ctx, ids, since.Truncate(time.Hour))
 	if err != nil {
 		return integrity.Result{}, err
 	}
 	for _, id := range ids {
-		if live[id].TrafficBytes > 0 {
+		if traffic[id] > 0 {
 			continue
 		}
 		out.Count++

@@ -92,3 +92,18 @@ SELECT count(*) FILTER (WHERE invalid_count > 0) AS invalid_reports,
 	}
 	return out, nil
 }
+
+// NodeTrafficRow 是一个节点在窗口内的上下行合计。
+type NodeTrafficRow struct {
+	NodeID uuid.UUID `gorm:"column:node_id"`
+	Bytes  int64     `gorm:"column:bytes"`
+}
+
+// NodeTrafficSince 一条 SQL 取这些节点桶起点不早于 since 的上下行合计，只读 node_traffic_hourly（走主键 (node_id, hour_start)）；
+// 没有行的节点不在结果里。合计饱和到 int64 上限。
+func (r *Repo) NodeTrafficSince(ctx context.Context, nodeIDs []uuid.UUID, since time.Time) ([]NodeTrafficRow, error) {
+	var out []NodeTrafficRow
+	err := r.d.Conn(ctx).Raw(`SELECT node_id, LEAST(sum(upload_bytes::numeric + download_bytes), 9223372036854775807)::bigint AS bytes
+  FROM node_traffic_hourly WHERE node_id IN ? AND hour_start >= ? GROUP BY node_id`, nodeIDs, since).Scan(&out).Error
+	return out, err
+}

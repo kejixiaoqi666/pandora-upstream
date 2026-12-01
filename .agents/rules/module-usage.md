@@ -12,7 +12,7 @@ globs:
 ## 属主与端口
 - 表：`node_traffic_reports`、`node_traffic_hourly`、`node_user_traffic_hourly`、`node_alive_ips`、`node_usage_daily`，表名沿用 `node_` 前缀（`repo/repo.go`）。别的模块不读写这五张表，要数据就调本模块 service 的批量读方法（一条 SQL）。
 - 要的外部能力只有两个，都在 `service/service.go`：`TrafficCharger`（subscription 的 `ChargeTraffic`、`SubscriptionIDsByNodeUIDs`）和 `DeviceKeyHasher`（`*crypto.Keys`）。名单成员关系 `Membership` 由 node 的会话层实现，作为参数传进来。
-- 调用方：node 经 `node/service/usage_port.go` 的 `Usage` 接口调（入账、节点列表读数、设备计数、看板、保留期与压缩、数据巡检「在役节点长时间零流量」按候选节点读 `NodeLiveStats`）；report 直接调 `TrafficBySubscription` / `TrafficQuality`；security 经 `app/guard_node.go` 调，并用 `DeviceKey`、`ScannerSource`、`ScannerLinkDays`。改公开方法的签名时，这三处一起看。
+- 调用方：node 经 `node/service/usage_port.go` 的 `Usage` 接口调（入账、节点列表读数、设备计数、看板、保留期与压缩、数据巡检「在役节点长时间零流量」按候选节点读 `NodeTrafficSince`，只读 `node_traffic_hourly`）；report 直接调 `TrafficBySubscription` / `TrafficQuality`；security 经 `app/guard_node.go` 调，并用 `DeviceKey`、`ScannerSource`、`ScannerLinkDays`。改公开方法的签名时，这三处一起看。
 
 ## 流量入账（`service/traffic.go`、`service/tally.go`、`repo/traffic.go`）
 - `RecordTraffic` 只在 node `IngestTraffic`（`node/service/traffic_ingest.go`）的事务里调。事务、死锁重试、节点倍率（含时段倍率）、节点本周期用量 `AddNodeUsage` 和超限推纪元都由 node 负责，这里不开事务，也不重试。`PrepareTraffic` 在事务外调一次，重试时复用结果。

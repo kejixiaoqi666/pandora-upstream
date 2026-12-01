@@ -75,3 +75,20 @@ func (s *Service) TrafficQuality(ctx context.Context, from, to time.Time) (Traff
 	}
 	return TrafficQuality{InvalidReports: row.InvalidReports, InvalidEntries: row.InvalidEntries}, nil
 }
+
+// NodeTrafficSince 按节点取小时桶起点不早于 since 的上下行合计（实际字节，含名单外；一条 SQL，只读小时汇总）；
+// 没有流量记录的节点不在结果里（调用方按 0 处理）。
+func (s *Service) NodeTrafficSince(ctx context.Context, nodeIDs []uuid.UUID, since time.Time) (map[uuid.UUID]int64, error) {
+	out := make(map[uuid.UUID]int64, len(nodeIDs))
+	if len(nodeIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.repo.NodeTrafficSince(ctx, nodeIDs, since)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.NodeID] = r.Bytes
+	}
+	return out, nil
+}
