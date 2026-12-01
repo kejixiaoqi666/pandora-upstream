@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# orb 每次睡醒（以及第一次启动）时 Amp 执行，最多等 10 秒：只把数据基座拉起来，不装东西、不构建。
+# 两个容器带 restart: unless-stopped（panel/dev/docker-compose.orb.yml），docker 守护进程起来它们就起来；
+# 这里补的是守护进程没起、容器被手动停掉这两种情况。真面板的受管服务（pandora-serve 等）由 Amp 自己拉起，
+# 起得比库早时会按失败重启；仍不对就在仓库根跑 bash .agents/skills/dev-server/ensure-dev-server.sh。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[ -f panel/dev/.env ] || exit 0 # setup 还没跑完（或跳过了），没有数据基座可拉
+sudo systemctl start docker
+(cd panel && timeout 8 sudo docker compose -f dev/docker-compose.yml -f dev/docker-compose.orb.yml --env-file dev/.env up -d --quiet-pull >/dev/null 2>&1) ||
+  echo "resume: 数据基座没在 8 秒内拉起来，稍后在仓库根跑 bash .agents/skills/dev-server/ensure-dev-server.sh" >&2

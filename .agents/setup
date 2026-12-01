@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
 # Amp orb 的环境准备：新 orb 起来前由 Amp 在仓库根执行，结果存进项目快照
 # （https://ampcode.com/docs/orbs/customizing）。可重复执行：每一步先看装没装。
-# 不在这里起长驻进程：数据基座用时再 make up，前端假后端由 .amp/services.yaml 管。
-# 这里装的版本改了，等提交进默认分支后新 orb 才用上。
+# 做完时：Go、Node、前端依赖就位；数据基座（PG 18 + Redis，orb 覆盖配置求快）在跑，开发库已迁移到最新、灌好种子；
+# ~/.config/amp/AGENTS.md 里有一段 orb 内的用法（带标记，重跑只替换这一段）。
+# 不在这里起长驻进程（setup 结束时会被停掉）：真面板由 .agents/skills/dev-server/ensure-dev-server.sh 起，
+# 前端假后端由 .amp/services.yaml 管；orb 睡醒后由 .agents/resume 把数据基座拉起来。
+# 这里装的版本改了，等提交进 dev（Amp 项目的基准分支）后新 orb 才用上。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+repo=$(pwd)
+
+# 每步打印耗时，慢在哪一步看 ~/.cache/amp/logs/setup.log
+step_start=$SECONDS
+step() {
+  echo "setup: [$((SECONDS - step_start))s] $*"
+  step_start=$SECONDS
+}
 
 arch=$(dpkg --print-architecture) # amd64 | arm64
 tmp=$(mktemp -d)
@@ -24,6 +35,23 @@ if [ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null || true)" != "go$go_want"
   sudo tar -C /usr/local -xzf "$tmp/$file"
 fi
 sudo ln -sf /usr/local/go/bin/go /usr/local/go/bin/gofmt /usr/local/bin/
+step "Go $(go env GOVERSION)"
+
+# 1b. Node：与 CI 同一个大版本（panel-frontend.yml 的 setup-node node-version，三个 workflow 一致），
+#     orb 自带的大版本不对时装这个大版本当前最新的一版，按官方 SHASUMS256 校验。
+node_want=$(awk '$1 == "node-version:" {print $2; exit}' .github/workflows/panel-frontend.yml)
+[ -n "$node_want" ] || { echo "setup: panel-frontend.yml 里找不到 node-version" >&2; exit 1; }
+if [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)" != "$node_want" ]; then
+  case "$arch" in amd64) n_arch=x64 ;; arm64) n_arch=arm64 ;; *) echo "setup: 不认识的架构 $arch" >&2; exit 1 ;; esac
+  base="https://nodejs.org/dist/latest-v$node_want.x"
+  curl -fsSL "$base/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
+  file=$(awk -v a="linux-$n_arch.tar.xz" '$2 ~ a"$" {print $2; exit}' "$tmp/SHASUMS256.txt")
+  [ -n "$file" ] || { echo "setup: nodejs.org 上没有 v$node_want 的 linux-$n_arch 包" >&2; exit 1; }
+  curl -fsSL "$base/$file" -o "$tmp/$file"
+  (cd "$tmp" && grep " $file\$" SHASUMS256.txt | sha256sum -c --quiet -)
+  sudo tar -C /usr/local --strip-components=1 -xJf "$tmp/$file" --exclude='*/CHANGELOG.md' --exclude='*/LICENSE' --exclude='*/README.md'
+fi
+step "Node $(node -v)"
 
 # 2. gitleaks：提交前闸门 .githooks/pre-commit 要它；版本与摘要和 .github/workflows/gitleaks.yml 成对改
 gitleaks_want=8.30.1
@@ -52,6 +80,7 @@ if ! sudo docker compose version >/dev/null 2>&1; then
 fi
 sudo systemctl enable --now docker
 sudo usermod -aG docker "$(id -un)"
+step "docker、gitleaks、hooksPath"
 
 # 5. 开发环境变量 panel/dev/.env（被 git 忽略）：只有本机数据基座用的随机值，不是任何部署的密钥
 if [ ! -f panel/dev/.env ]; then
@@ -77,6 +106,7 @@ fi
 # 6. Go 依赖：先拉进模块缓存，之后的 build / test 不用再等下载
 (cd panel && go mod download)
 (cd pdnd && go mod download)
+step "go mod download"
 
 # 7. 前端依赖：@hugeicons-pro 走私有源 npm.collectui.pro，令牌是 Amp 项目 secret HUGEICONS_NPM_TOKEN
 #    （与 CI 的仓库密钥同名）。~/.npmrc 里只写变量引用，令牌本身不落盘，npm 读配置时从环境里取
@@ -89,8 +119,54 @@ done
 # 启发式 overcommit 下会拒绝这次分配（Array buffer allocation failed）。放开 overcommit，CI 的 runner 内存大，不受影响
 echo 'vm.overcommit_memory = 1' | sudo tee /etc/sysctl.d/60-pandora-overcommit.conf >/dev/null
 sudo sysctl -q -w vm.overcommit_memory=1
-if [ -n "${HUGEICONS_NPM_TOKEN:-}" ]; then
+# npm ci 每次都删掉 node_modules 重装：锁文件与 Node 版本都没变时跳过（记号在 node_modules 里，重装时随之消失）
+stamp=panel/frontend/node_modules/.pandora-setup-stamp
+want_stamp="$(node -v) $(sha256sum panel/frontend/package-lock.json | cut -d' ' -f1)"
+if [ "$(cat "$stamp" 2>/dev/null || true)" = "$want_stamp" ]; then
+  echo "setup: 前端依赖与 package-lock.json 一致，不重装"
+elif [ -n "${HUGEICONS_NPM_TOKEN:-}" ]; then
   (cd panel/frontend && npm ci --no-audit --no-fund)
+  printf '%s\n' "$want_stamp" >"$stamp"
 else
   echo "setup: 没有 HUGEICONS_NPM_TOKEN（Amp 项目 secret），跳过 panel/frontend 的 npm ci；前端检查以 CI 为准" >&2
 fi
+step "前端依赖"
+
+# 8. 数据基座、开发构建、迁移与种子（都可重复执行：库已到最新时 migrate 不动，种子账号已在时 seed 跳过）。
+#    覆盖配置 panel/dev/docker-compose.orb.yml：fsync=off 等求快不求持久，容器随 docker 自启。
+#    usermod 对这个已在跑的进程不生效，docker 用 sudo。npm ci 已结束，这里的 go build 不与它并发。
+(cd panel && sudo docker compose -f dev/docker-compose.yml -f dev/docker-compose.orb.yml --env-file dev/.env up -d --wait --quiet-pull)
+step "数据基座"
+(cd panel && go build -tags dev -o bin/pandora-dev ./cmd/pandora)
+step "开发构建 panel/bin/pandora-dev"
+(cd panel && set -a && . ./dev/.env && set +a && export PANDORA_LOG_LEVEL=warn &&
+  ./bin/pandora-dev migrate up && ./bin/pandora-dev dev seed)
+step "迁移与种子"
+
+# 9. orb 内的用法写进 ~/.config/amp/AGENTS.md（Amp 每个线程都读）。文件里已有 Amp 自己写的内容：
+#    只动两行标记之间的这一段，已有就原地替换、没有就追加，别的内容一个字不碰。
+amp_md="$HOME/.config/amp/AGENTS.md"
+mkdir -p "$(dirname "$amp_md")"
+touch "$amp_md"
+cat >"$tmp/block.md" <<'MD'
+<!-- pandora-dev:begin（.agents/setup 生成，重跑 setup 会整段替换，改内容去改 setup） -->
+# pandora：orb 里的开发环境
+
+- 真面板（serve、worker、两个前端 vite，/v1 与 /__dev 代理到真面板）：在仓库根跑 `bash .agents/skills/dev-server/ensure-dev-server.sh`。健康就复用、卡死就重起、没起就起；`… status` 看状态，`… stop` 全停。说明见 `.agents/skills/dev-server/SKILL.md`。
+- 前端假后端（不要数据库）照旧 `amp orb services ensure`（`.amp/services.yaml`）。两套互不干扰，端口不同。
+- 端口一律读 `.amp/dev-ports.json`（ensure 写，如 `jq -r .customer_web .amp/dev-ports.json`），不要猜、不要写死。
+- 种子账号（开发库，虚构数据，口令都是 `pandora-dev-pass1`）：`admin@example.test`（管理员）、`user@example.test`（普通用户，有生效、过期、一次性、待付几种订阅，余额 20 元）、`reseller@example.test`（分销商，已审核）。
+- 一键登录：浏览器打开 `http://127.0.0.1:<customer_web>/__dev/login`（用户端，缺省 user@example.test）或 `http://127.0.0.1:<admin_web>/__dev/login`（后台，缺省 admin@example.test）；换账号用 `/__dev/login/<邮箱>`，登录后去哪用 `?to=/#/...`。走真实会话，只有开发构建且 env=development 时才有。
+- 自检：`curl -s http://127.0.0.1:<public>/__dev/preflight | jq`，`ok=false` 时看 `checks[]` 里 `status=missing` 的 `fix`。接口清单：`/__dev`。
+- 日志：面板 serve、worker、vite 与浏览器控制台都追加进 `.amp/in/dev.log`，每行带 `[pandora-serve]`、`[pandora-worker]`、`[customer-web]`、`[admin-web]` 或 `[browser]`，直接 grep。
+- 数据基座在跑（docker，PG 18 + Redis）；进库、跑 PG 用例见 `.agents/skills/run-pandora`、`.agents/skills/verify`。库可以随时重建：删卷后重跑 `.agents/setup`。
+<!-- pandora-dev:end -->
+MD
+awk -v blockfile="$tmp/block.md" '
+  /^<!-- pandora-dev:begin/ { while ((getline l < blockfile) > 0) print l; skip = 1; done = 1; next }
+  /^<!-- pandora-dev:end -->/ { skip = 0; next }
+  !skip { print }
+  END { if (!done) { print ""; while ((getline l < blockfile) > 0) print l } }
+' "$amp_md" >"$tmp/amp.md"
+cat "$tmp/amp.md" >"$amp_md"
+step "~/.config/amp/AGENTS.md 的 pandora-dev 段"

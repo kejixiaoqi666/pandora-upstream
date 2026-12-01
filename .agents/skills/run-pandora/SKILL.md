@@ -10,7 +10,7 @@ description: 在 Amp orb 里把 pandora 跑起来看：起面板前端的假后�
 | 要看什么 | 起什么 |
 |---|---|
 | 页面长什么样、交互与文案 | 假后端（`panel/frontend/dev/mock-api.ts`，状态在内存） |
-| 接口与页面一起、真数据流 | 真面板 + docker 数据基座 |
+| 接口与页面一起、真数据流 | 真面板 + docker 数据基座：orb 里用 dev-server skill 的 `ensure-dev-server.sh` 一条起全，带种子账号与一键登录 |
 | 生产方式安装（systemd、nginx、证书） | orb 里不做：要一台用户提供的 Linux 机器，按 `panel/deploy/install.sh` 与 README「部署」 |
 
 真栈上的自动化（PG 用例、e2e、冒烟栈、Playwright 购买路径）走 CI，见 verify skill。
@@ -50,6 +50,8 @@ amp orb services ensure      # 起 .amp/services.yaml 声明的 customer-mock（
 ```
 
 ## 起真面板
+
+orb 里首选 dev-server skill：`bash .agents/skills/dev-server/ensure-dev-server.sh`（数据基座、开发构建、迁移、种子、serve、worker、两个前端 vite，端口在 `.amp/dev-ports.json`，日志在 `.amp/in/dev.log`，`/__dev/login` 一键登录）。种子数据里已有可服务的节点与上架的套餐，下面「让套餐能上架」只在自己新建线路时才要。以下是手动的做法（本机开发、或要一步步来时）。
 
 `panel/dev/.env` 由 `.agents/setup` 照 `panel/dev/.env.example` 生成（随机口令，只给这个 orb 的数据基座用）。样例里没有 `PANDORA_GRPC_NODE_PUBLIC_HOST`（`grpc.node.public_host`，节点连面板用的主机名或 IP）：不设时 serve 照常起，但节点 gRPC 通道不启动，后台加服务器、签安装令牌都报「节点通道未配置（grpc.node.public_host），不能签发安装令牌」。要走加服务器、拿安装命令的流程，起 serve 之前补上（orb 里没有真节点来连，填本机回环地址就够）。在 `panel/` 下：
 

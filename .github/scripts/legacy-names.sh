@@ -40,7 +40,7 @@ allow '.*' "disney-portal\\.my\\.onetrust\\.com${end}"
 allow '.*' "\\.amp/portals${end}"
 allow '.*' "orbs/portals${end}"
 allow '\.amp/services\.yaml' '^[[:space:]]*portal:[[:space:]]*$'
-allow '\.agents/skills/(run-pandora|flow-walk)/SKILL\.md' "(amp orb portal|--portal|Amp portal)${end}"
+allow '\.agents/skills/(run-pandora|flow-walk|dev-server)/SKILL\.md|\.agents/skills/dev-server/ensure-dev-server\.sh' "(amp orb portal|--portal|Amp portal)${end}"
 # 浏览器里旧 localStorage 键的一次性搬迁、它的用例与删除登记（docs/backlog.md 第 3 条，到期一起删）。
 # 只放行实际出现的几种写法：两个旧键名、通配写法 pandora-portal-*、拼键名与按前缀找旧键的 'pandora-portal-'
 migration_files='panel/frontend/src/core/theme-boot\.js|panel/frontend/tests/theme-boot\.test\.ts|panel/frontend/tests/browser/customer-session\.spec\.ts|docs/backlog\.md'

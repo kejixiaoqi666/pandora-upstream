@@ -40,5 +40,7 @@ id_ed25519*
 
 # Amp：orb 里按线程生成的 .amp/portals 清单，以及草稿、截图等线程产物（.amp/services.yaml 入库）
 /.amp/portals/
+# 真面板开发服务的端口表（.agents/skills/dev-server/ensure-dev-server.sh 每次重写）
+/.amp/dev-ports.json
 /.amp/in/
 __pycache__/
