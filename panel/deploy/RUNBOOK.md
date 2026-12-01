@@ -14,6 +14,7 @@
 - 改库之前先备份：`sudo /opt/pandora/deploy/backup-postgres.sh --local-only`（只存本地、不传异地，几十秒；输出里有 `backup complete: <路径>`）。它是核心备份：遥测明细（流量曲线、访问留证、拉取日志、风控与防御统计）只带表结构。要整库回退点（例如整理大表、动遥测表之前）用 `--full`，放在备份目录的 `full/` 里。异地备份由每天一次的 `pandora-backup.timer` 负责，不要为了改库去手动起 `pandora-backup.service`（它会连异地一起传，慢得多）。
 - 先想清楚影响面：重启 `pandora-serve` 会断开正在进行的请求、实时推送和全部节点的 gRPC 会话（节点几秒内自己重连）；重启 PostgreSQL 或 Redis 期间整个面板不可用。
 - 不手改订单、支付、账本、审计这几类表。它们有守卫触发器和只追加约束，绕过去会让账对不上。
+- 会改状态的命令块第一行是防误执行头：shell 块是 `exit 1  # 示例，勿执行：…`，SQL 块是 `\quit  -- 示例，勿执行：…`（psql 读到 `\quit` 就退出；`exit 1` 在 psql 里只是一句语法错，后面照跑）。整块被误当成脚本跑时在第一行就停下。照着做时把要跑的那一条单独拿出来、换掉 `<…>`；只读的块不带头。从 orb 经 `ssh prod` 连面板机的块不论读写都带头（prod-ops skill）。守卫：`.github/scripts/docs-check.sh` 第 5 项，按写法认（停起服务、恢复备份、迁移、写库、删、挪、换文件、改配置等），认不出的新写法靠评审，并补进它的 `HOST_WRITE`。
 
 **口令不进命令行。** `/etc/pandora/secrets.env`（服务的连接串、主密钥、JWT 密钥）与 `/etc/pandora/deploy.env`（部署脚本用的超级用户口令、迁移连接串、告警与备份设置）都只给 root 读，不要 `cat` 它们；口令只经标准输入或 0600 文件传，不要写成命令参数（会进 `ps` 和 shell 历史）。
 
@@ -199,6 +200,7 @@ pg -c "SELECT occurred_at, data->>'reason' AS reason FROM audit_events WHERE act
 - **【写】** 重置口令。会吊销这个账号的全部会话，并清掉登录失败暂停。口令只经标准输入：
 
   ```bash
+  exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
   read -rsp '新密码：' p && echo && printf '%s\n' "$p" | sudo systemd-run --pipe --quiet --uid=pandora \
     -p EnvironmentFile=/etc/pandora/secrets.env /opt/pandora/bin/pandora admin reset-password --email <管理员邮箱> --password-stdin; unset p
   ```
@@ -347,6 +349,7 @@ echo | openssl s_client -connect <面板地址>:443 -servername <面板域名> 2
 2. **【写】** 修好之后立即续一次。证书没换就不 reload：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo systemctl start pandora-tls-renew.service      # 等价于 edge-tls.sh renew
    sudo /opt/pandora/deploy/edge-tls.sh status
    ```
@@ -517,6 +520,7 @@ echo | openssl s_client -connect <面板地址>:443 -servername <面板域名> 2
 1. **【写】** 先取消、再终止。取消只停当前语句，终止会断开连接、回滚它的事务：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    pg -c "SELECT pg_cancel_backend(<pid>);"
    pg -c "SELECT pg_terminate_backend(<pid>);"   # 取消不管用时
    ```
@@ -621,6 +625,7 @@ ls -lt "$(sudo /opt/pandora/bin/pandora backup dir)" | head
 4. 校验最新一份（以 root 跑，读 `/etc/pandora/deploy.env`）：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo /opt/pandora/deploy/verify-backup.sh /var/backups/pandora/pandora-postgres-<时间>.dump.age
    ```
 
@@ -639,6 +644,7 @@ ls -lt "$(sudo /opt/pandora/bin/pandora backup dir)" | head
 先恢复到一个新库核对（不碰线上）：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 sudo env PANDORA_RESTORE_CONFIRM=RESTORE:pandora_recovery /opt/pandora/deploy/restore-postgres.sh \
   --archive /var/backups/pandora/pandora-postgres-<时间>.dump.age --target-db pandora_recovery
 ```
@@ -646,6 +652,7 @@ sudo env PANDORA_RESTORE_CONFIRM=RESTORE:pandora_recovery /opt/pandora/deploy/re
 **【写】** 覆盖线上库（`config.yaml` 指向的那个库）要多两道确认，脚本会先停住并屏蔽 `pandora-serve`、`pandora-worker`、`pandora-backup`、`pandora-health`，关上库的连接闸门，恢复成功才放开；中途失败保持停服与闸门关闭，提示照实说（旧库已删时会说它没了）：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 sudo env PANDORA_RESTORE_CONFIRM=RESTORE:pandora \
   PANDORA_RESTORE_EXISTING_CONFIRM=OVERWRITE_EXISTING:pandora \
   PANDORA_RESTORE_PRODUCTION_CONFIRM=OVERWRITE_CONFIGURED_DATABASE:pandora \
@@ -691,6 +698,7 @@ sudo systemd-run --pipe --quiet --uid=pandora -p EnvironmentFile=/etc/pandora/se
 - 往回退过 00179（`00179_plan_max_conns`）时：这个迁移是原样收编的、文件冻结，它的 Down 没有设锁超时，`DROP COLUMN` 会排在长事务（包括正在跑的 `pg_dump`）后面、等的时候堵住所有读写 `plan_versions` 的请求。退这一步时用环境变量 `PGOPTIONS` 给迁移连接设锁超时（口令照旧只在 EnvironmentFile 里），不要手工执行 Down、改 `goose_db_version`（迁移账表按 goose 的行对账，第 23 章）：
 
   ```bash
+  exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
   sudo systemd-run --pipe --quiet --uid=pandora -E PGOPTIONS='-c lock_timeout=5s' \
     -p EnvironmentFile=/etc/pandora/secrets.env -p EnvironmentFile=/etc/pandora/deploy.env \
     /opt/pandora/bin/pandora migrate down
@@ -881,6 +889,7 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 ### 怎么确认
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 # 根路径应回 404（说明 443 块已生效、证书可用）
 curl -s -o /dev/null -w '%{http_code}\n' https://<订阅域名>/
 # 用自己的一条订阅链接（换成订阅域名）应回 200
@@ -915,24 +924,28 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
    ```
 3. **【写】先渲染出 80**（供 ACME HTTP-01 校验）：
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo /opt/pandora/deploy/edge-tls.sh apply
    ```
    此时该域名仅有 80 端口，且已配置 `/.well-known/acme-challenge/` 目录指向 `/var/www/pandora-acme`。
 4. **【写】申请并放置证书**：
    - 方式一（使用 certbot webroot 申请并软链接）：
      ```bash
+     exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
      sudo certbot certonly --webroot -w /var/www/pandora-acme -d sub-a.example.com --deploy-hook 'systemctl reload nginx'
      sudo install -d -m 0755 /etc/pandora/tls/sub
      sudo ln -sfn /etc/letsencrypt/live/sub-a.example.com /etc/pandora/tls/sub/sub-a.example.com
      ```
    - 方式二（自备证书）：
      ```bash
+     exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
      sudo install -d -m 0755 /etc/pandora/tls/sub/sub-a.example.com
      # 将 fullchain.pem 与 privkey.pem 放入该目录，私钥权限收紧
      sudo chmod 0600 /etc/pandora/tls/sub/sub-a.example.com/privkey.pem
      ```
 5. **【写】重新渲染生效**：
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo /opt/pandora/deploy/edge-tls.sh apply
    ```
    此时检测到证书存在，将同时渲染 443 块并重载 nginx。
@@ -959,6 +972,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 2. **【写】nginx 先放出 80**（给 Let's Encrypt 的 HTTP-01 校验用；没有这一步，新域名的 80 会落到默认 server 回 444）。新建一个 `render-nginx.sh` 不管的文件 `pandora.site-domain.conf`（文件名必须排在 `pandora.conf` 之后：`conf.d/*.conf` 按文件名顺序加载，复制过去的 443 块引用 `pandora.conf` 顶部定义的 `log_format pandora_safe`，排在前面 `nginx -t` 会报 unknown log format，而且新域名会顶替成 443 的缺省 server），内容照 `/etc/nginx/conf.d/pandora.conf` 里面板地址那个 80 的 server 块原样复制，只把 `server_name` 换成新域名：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo grep -n 'server_name' /etc/nginx/conf.d/pandora.conf     # 找到面板地址的 80 与 443 两个块
    sudoedit /etc/nginx/conf.d/pandora.site-domain.conf             # 粘进 80 块，server_name 改成新域名
    sudo nginx -t && sudo systemctl reload nginx
@@ -968,6 +982,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 3. **【写】证书**：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo certbot certonly --webroot -w /var/www/pandora-acme -d <新域名> --deploy-hook 'systemctl reload nginx'
    ```
 
@@ -975,6 +990,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 4. **【写】nginx 再放出 443**：把 `pandora.conf` 里面板地址那个 443 的 server 块也复制进 `pandora.site-domain.conf`，改三处：`server_name` 换成新域名；删掉 `listen 127.0.0.1:9080;` 那一行（本机运维入口只留一个）；`ssl_certificate` / `ssl_certificate_key` 换成 `/etc/letsencrypt/live/<新域名>/fullchain.pem` 与 `privkey.pem`。后台前缀等其余内容不动。
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo nginx -t && sudo systemctl reload nginx
    curl -s https://<新域名>/v1/site-config                          # 应回 {"registration_mode":…} 这样的 JSON
    ```
@@ -1065,6 +1081,7 @@ SQL
 - 确认分录是对的、只是缓存坏了，就**【写】**按分录校准缓存。校准不留审计，先把科目 id、`cached`、`from_entries` 和原因记进运维记录。用户类科目（`user_balance`、`user_commission_available` 等）`from_entries` 比 `cached` 小时，往下校准等于扣用户能用的钱，万一是分录缺了就扣错了：这种情况不自己校准，升级处理。行锁挡住同时记账。用户类科目算出来是负数时，`ledger_accounts_user_nonnegative` 会拒绝，说明分录本身有问题，这时升级处理。
 
 ```sql
+\quit  -- 示例，勿执行：替换 <…> 后进 pg 交互会话逐条粘贴，看清每条的输出再往下
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT id, account_type, balance FROM ledger_accounts WHERE id = '<科目 id>' FOR UPDATE;
@@ -1204,6 +1221,7 @@ SQL
 - 条目是 `pending` 但还没待复核：先**【写】**把它转成待复核，再到同一页去作废。
 
 ```sql
+\quit  -- 示例，勿执行：替换 <…> 后进 pg 交互会话逐条粘贴，看清每条的输出再往下
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT id, status, review_required FROM commission_entries WHERE id = '<条目 id>' FOR UPDATE;
@@ -1252,6 +1270,7 @@ SQL
 - 有兑换流水，码上的状态或兑换人不对：**【写】**按流水把码改回来。
 
 ```sql
+\quit  -- 示例，勿执行：替换 <…> 后进 pg 交互会话逐条粘贴，看清每条的输出再往下
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT c.id, c.status, c.used_by, r.user_id, r.redeemed_at
@@ -1269,6 +1288,7 @@ COMMIT;
 - 码标了 `used`、没有兑换流水，而且上面第二、三、四条**都**查不到：用户没拿到东西，**【写】**把码放回未使用，让用户重新兑换。只要有一条查得到，奖励可能已经发了（加时长、加流量、重置流量和套餐卡不记账本），放回去会让用户再拿一份：码保持 `used`，升级处理。
 
 ```sql
+\quit  -- 示例，勿执行：替换 <…> 后进 pg 交互会话逐条粘贴，看清每条的输出再往下
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT id, status, used_by, used_at FROM gift_card_codes WHERE id = '<码 id>' FOR UPDATE;
@@ -1474,6 +1494,7 @@ go run ./release/signmanifest -gen /tmp/pdnd-signing   # 写出 /tmp/pdnd-signin
 助手报 `rollback_failed`，或升级成功后才发现新版有问题，在节点机上以 root：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 systemctl stop pandora-native-upgrade.path pandora-native-upgrade.service   # 先停助手，免得它同时在动
 sha256sum /usr/local/bin/pandora-native /usr/local/bin/pandora-native.prev  # 记下两者，确认 .prev 是想要的旧版
 ```
@@ -1481,6 +1502,7 @@ sha256sum /usr/local/bin/pandora-native /usr/local/bin/pandora-native.prev  # �
 1. **【写】** 装回 `.prev`（会断开这台节点上的用户连接）：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    install -m 0755 -o root -g root /usr/local/bin/pandora-native.prev /usr/local/bin/pandora-native.new
    mv -f /usr/local/bin/pandora-native.new /usr/local/bin/pandora-native
    systemctl reset-failed pandora-native; systemctl restart pandora-native
@@ -1490,6 +1512,7 @@ sha256sum /usr/local/bin/pandora-native /usr/local/bin/pandora-native.prev  # �
 2. **【写】** 清掉半截的升级状态，再把助手打开：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    rm -f /var/lib/pandora-native-upgrade/*
    rm -f /var/lib/pandora-native/upgrade/{request,next,next.tmp,manifest.json,manifest.json.sig,applying,healthy}
    systemctl reset-failed pandora-native-upgrade.path pandora-native-upgrade.service   # 撞过触发上限的 path 单元不清掉就起不来
@@ -1628,6 +1651,7 @@ sudo grep '人机验证' /var/log/pandora/serve.log | tail -n 20
 **处理。** **【写】** 管理员进不去后台时，在面板机上关掉人机验证（注册、找回、登录一起关；站点密钥和 secret 保留）：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 pandora-as-service admin disable-captcha   # 包装写法见「约定」
 ```
 
@@ -1642,6 +1666,7 @@ pandora-as-service admin disable-captcha   # 包装写法见「约定」
 **1. 先让面板看到真实来源地址。** 在面板机上：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 sudo /opt/pandora/deploy/update-cloudflare-realip.sh
 sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -1685,6 +1710,7 @@ sudo nginx -t && sudo systemctl reload nginx
 **手工跑 / 查看**
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 sudo /opt/pandora/deploy/update-geoip.sh          # 立刻装一次钉住的 DB-IP（多跑无害，已是钉住的版本会跳过）
 systemctl list-timers pandora-geoip.timer         # 下次什么时候跑
 journalctl -u pandora-geoip.service -n 50 --no-pager
@@ -2038,6 +2064,7 @@ SELECT s.id AS subscription_id, s.user_id, s.renewal_closed_at
 **补空留档**（马上要退时用；**【写】先问用户、先备份**）：给每条 3 天内没有留档的去重键补一条空留档（条目为空、计数为 0、摘要照抄去重键）。退回旧版后，旧版本按留档认出这些编号，重发判重放、不再扣；以后再升回来，去重键从留档回填。代价只是这几份上报在留档里没有明细（只用核心备份恢复后，流量明细本来就是空的）。
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 pg <<'SQL'
 INSERT INTO node_traffic_reports (server_id, report_id, received_at, entries, content_sha256,
        entry_count, upload_bytes, download_bytes, invalid_count, unlisted_count)
@@ -2081,6 +2108,7 @@ pg -c "SELECT pg_size_pretty(pg_total_relation_size('node_traffic_reports')) AS 
 **【写】** 一次一张，从小到大，每张设锁等待上限，拿不到锁就放弃、不排在别人后面：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 pg -c "SET lock_timeout = '5s'; SET statement_timeout = '30min'; VACUUM (FULL, ANALYZE, VERBOSE) subscription_usage_daily;"
 ```
 
@@ -2089,6 +2117,7 @@ pg -c "SET lock_timeout = '5s'; SET statement_timeout = '30min'; VACUUM (FULL, A
 索引比表还大（例如 `access_windows`）时只重建索引，不锁写：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 pg -c "REINDEX TABLE CONCURRENTLY access_windows;"
 ```
 

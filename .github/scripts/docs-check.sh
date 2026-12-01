@@ -14,6 +14,7 @@
 #   4 「<名> skill」要是 .agents/skills/ 下的目录，或下面 GLOBAL_SKILLS 里登记的全局 skill。
 #   5 已跟踪的全部 .md：连生产的代码块（ssh prod、bash …/prod-ops/<脚本>.sh）第一行是防误执行头
 #     「exit 1  # 示例，勿执行：…」，块里至多一个 heredoc 且它结束在块的最后一行；行内代码里不写 `ssh prod '…'`。
+#     RUNBOOK 里会改状态的本机命令块同样要头（按写法认，sql 块的头是「\quit  -- 示例，勿执行：…」），只读块不要。
 # 确实要写一个仓库里没有的路径（讲已删的东西、上游仓库里的文件），加进下面 ALLOW 并写明原因。
 # 已知查不到的（要靠评审）：反引号和代码块以外的路径与 Markdown 链接；不以顶层目录开头、又不带扩展名的
 # 相对目录（service/）；按结尾匹配偏宽，别处另有同样结尾的文件时，挪走被引用的那个不报（service/service.go），
@@ -273,21 +274,47 @@ for f in docs:
 # 5 连生产的示例命令（用户 12-01 定）：已跟踪的全部 .md 里，写着 ssh prod 或 bash …/prod-ops/<脚本>.sh 的代码块，
 #   第一行必须是防误执行头 GUARD（整块被当成脚本跑时在第一行就退出）；块里有 heredoc 的，只能有一个，且它的结束行
 #   是块的最后一行（12-01 事故：外层 heredoc 被说明里的 EOF 提前截断，后面的命令在 orb 里照跑了；头只拦得住下一个块的
-#   开头，拦不住同一块里剩下的行）。行内代码里不写连生产的命令（`ssh prod '…'`），要写就放进带头的代码块
+#   开头，拦不住同一块里剩下的行）。行内代码里不写连生产的命令（`ssh prod '…'`），要写就放进带头的代码块。
+#   面板机运维手册（HOST_DOCS）里给已登录面板机的人看的本机命令，会改状态的块同样要带头（协调线程 12-01 定）：
+#   停起服务、恢复备份、迁移、psql 写、删、挪、换文件、改配置等，按 HOST_WRITE 认；只读的不用。```sql 块的头是
+#   SQL_GUARD（psql 读到 \quit 就退出；exit 1 在 psql 里只是一句语法错，后面照跑）。HOST_WRITE 是按写法认的，
+#   认不出的写法（新的脚本名、少见的命令）靠评审，加新写法时把它补进 HOST_WRITE
 GUARD = "exit 1  # 示例，勿执行"
+SQL_GUARD = "\\quit  -- 示例，勿执行"
 PROD = re.compile(r"\bssh\s+prod\b|\bbash\s+\S*\.agents/skills/prod-ops/[\w-]+\.sh\b")
 INLINE_PROD = re.compile(r"`[^`\n]*\bssh\s+prod\s+['\"][^`\n]*`")
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+HOST_DOCS = {"panel/deploy/RUNBOOK.md"}
+HOST_WRITE = re.compile(r"""(?x)
+    \bsystemctl\s+(?:--\S+\s+)*(?:start|stop|restart|reload|try-restart|reload-or-restart|enable|disable|mask|unmask
+                                   |kill|daemon-reload|reset-failed|edit|set-property)\b
+  | \bmigrate\s+(?:up|down|redo|reset)\b
+  | \b(?:restore-postgres|verify-backup|install|upgrade|bootstrap|get|update-geoip|update-cloudflare-realip)\.sh\b
+  | \bedge-tls\.sh\s+(?!status\b)\w
+  | \bpandora(?:-as-service)?\s+admin\s+(?!list\b)[\w-]+
+  | (?:^|[\s;&|(])(?:sudo\s+)?(?:rm|mv|cp|ln|chown|chmod|chattr|truncate|shred|install|tee|sudoedit|dropdb|createdb
+                                 |pg_restore|pg_ctl|pg_ctlcluster|pg_dropcluster|pg_upgradecluster|apt-get|apt|dpkg|ufw
+                                 |firewall-cmd|nft|iptables|useradd|userdel|kill|pkill|crontab|certbot)\b
+  | \bnginx\s+-s\b | \bsed\s+-i\b
+  | \b(?:INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE|GRANT|REVOKE|REINDEX|VACUUM|CLUSTER)\b
+  | \bpg_(?:cancel|terminate)_backend\b
+  | (?<![<>&0-9=-])>>?\s*/(?!dev/)
+""")
 
 
-def check_prod_block(f, start, body):
-    if not any(PROD.search(x) for x in body):
+def check_block(f, start, lang, body):
+    # 注释行不算；占位符 <…> 先去掉（<面板主机>/9443 里的 > 不是重定向）
+    code = [re.sub(r"<[^<>\s][^<>]*>", "X", x) for x in body if not x.lstrip().startswith(("#", "--"))]
+    prod = any(PROD.search(x) for x in body)
+    if not prod and not (f in HOST_DOCS and any(HOST_WRITE.search(x) for x in code)):
         return
-    if not body or not body[0].startswith(GUARD):
-        report(f, start + 1, f"连生产的代码块第一行要是防误执行头「{GUARD}：…」")
+    what = "连生产的代码块" if prod else "会改状态的本机命令块"
+    guard = SQL_GUARD if lang == "sql" else GUARD
+    if not body or not body[0].lstrip().startswith(guard):
+        report(f, start + 1, f"{what}第一行要是防误执行头「{guard}：…」")
     heredocs = [(i, m.group(2)) for i, x in enumerate(body) for m in HEREDOC.finditer(x)]
     if len(heredocs) > 1:
-        report(f, start + 1 + heredocs[1][0], "连生产的代码块里只放一个 heredoc：拆成几个块，各带防误执行头")
+        report(f, start + 1 + heredocs[1][0], f"{what}里只放一个 heredoc：拆成几个块，各带防误执行头")
     elif heredocs:
         i, tag = heredocs[0]
         end = next((j for j in range(i + 1, len(body)) if body[j].strip() == tag), None)
@@ -300,13 +327,13 @@ md = sorted(t for t in tracked if t.endswith(".md") and "/node_modules/" not in 
 for f in md:
     with open(f, encoding="utf-8", errors="replace") as fh:
         lines = fh.read().split("\n")
-    body, start = None, 0
+    body, start, lang = None, 0, ""
     for n, line in enumerate(lines, 1):
         if line.lstrip().startswith("```"):
             if body is None:
-                body, start = [], n
+                body, start, lang = [], n, line.strip()[3:].split(" ")[0]
             else:
-                check_prod_block(f, start, body)
+                check_block(f, start, lang, body)
                 body = None
             continue
         if body is not None:
@@ -314,7 +341,7 @@ for f in md:
         elif INLINE_PROD.search(line):
             report(f, n, f"连生产的命令写在了行内代码里：放进第一行是防误执行头「{GUARD}：…」的代码块")
     if body is not None:
-        check_prod_block(f, start, body)
+        check_block(f, start, lang, body)
 
 if problems:
     print("说明里写到的东西在仓库里找不到：改说明，或把东西放回去。", file=sys.stderr)

@@ -7,7 +7,8 @@
 #   5 规则文件头的 glob 匹配不到文件、规则没有 globs              ./ ../ 相对规则文件、流式与带注释的写法、看不懂的项
 #   9 ALLOW 只放行登记的那份说明                               10 工作区里删了、还没 git rm 的文件
 #   11 git check-ignore 出错时判红，不当成没被忽略
-#   12 连生产的示例命令：缺防误执行头、heredoc 后面还有命令、一块两个 heredoc、写在行内代码里都判红（任意 .md）
+#   12 连生产的示例命令：缺防误执行头、heredoc 后面还有命令、一块两个 heredoc、写在行内代码里都判红（任意 .md）；
+#      RUNBOOK 里会改状态的本机命令块缺头判红（sql 块要 \quit 头），只读块与别的说明不管
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 SCRIPT="$HERE/docs-check.sh"
@@ -195,6 +196,20 @@ ops "停服：\`ssh prod 'systemctl stop x'\`。"
 expect_red 12e 'docs/ops.md:1: 连生产的命令写在了行内代码里'
 ops '```bash' 'bash .agents/skills/prod-ops/deploy.sh status' '```'
 expect_red 12f 'docs/ops.md:2: 连生产的代码块第一行要是防误执行头'
+# 面板机运维手册里会改状态的本机命令块也要带头；只读的不要；sql 块的头是 \quit；占位符里的 > 不算重定向；别的说明不管
+mkdir -p "$R/panel/deploy"
+rb() { printf '%s\n' "$@" >"$R/panel/deploy/RUNBOOK.md"; }
+rb '```bash' 'systemctl status pandora-serve' "timeout 5 bash -c '</dev/tcp/<面板主机>/9443'" 'sudo edge-tls.sh status' '```' '' \
+  '```bash' "$G" 'sudo systemctl restart pandora-serve' '```' '' '```sql' '\quit  -- 示例，勿执行：x' 'UPDATE t SET a = 1;' '```' '' \
+  '```sql' '-- 只读' 'SELECT 1;' '```'
+ops '```bash' 'sudo systemctl restart nginx' '```'
+expect_ok '12g 只读块不要头、带头的写块、sql 块用 \quit、别的说明里的本机命令不管'
+rb '```bash' '  sudo systemctl stop pandora-serve pandora-worker' '```'
+expect_red 12h 'panel/deploy/RUNBOOK.md:2: 会改状态的本机命令块第一行要是防误执行头「exit 1'
+rb '```sql' "$G" 'BEGIN;' "UPDATE t SET a = 1 WHERE id = '<id>';" 'COMMIT;' '```'
+expect_red 12i 'panel/deploy/RUNBOOK.md:2: 会改状态的本机命令块第一行要是防误执行头「\quit'
+rb '```bash' "pg -c \"SELECT pg_terminate_backend(<pid>);\"" 'sudo /opt/pandora/deploy/restore-postgres.sh --archive x' '```'
+expect_red 12j 'panel/deploy/RUNBOOK.md:2: 会改状态的本机命令块'
 reset
 
-echo 'docs-check test: 34 cases passed'
+echo 'docs-check test: 38 cases passed'
