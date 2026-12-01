@@ -155,7 +155,7 @@ export function editRoutes(store: { users: User[] }): Record<string, MockRoute> 
       if (u.is_admin) blockers.push('管理员账号不能删除，先在命令行取消管理员')
       ctx.send(200, {
         email: u.email, status: u.status, counts: purgeCounts(u),
-        active_subscriptions: liveSubs(u), balance: u.balance, blockers,
+        active_subscriptions: liveSubs(u), balance: u.balance, reseller_subscriptions: 0, paid_node_grants: 0, blockers,
       })
     },
 

@@ -175,6 +175,12 @@ func (s *Service) AdminSetNote(ctx context.Context, userID uuid.UUID, displayNam
 // DeleteUser 注销并匿名化用户：取消全部待付订单（经 order，作废在途支付意图）、停掉全部订阅、作废名下未打款的佣金并驳回申请中的提现（经 commission；有已批准未打款的提现时 409 拒绝、整笔回滚）、解绑 Telegram、吊销全部会话，邮箱换成不可登录的占位值、清掉显示名与备注、删口令、停用他的邀请码、作废找回密码验证码。
 // 不可撤销；订单、账本、佣金与提现记录、审计、邀请关系原样保留（作废是追加冲回分录、改状态，不删行）。同事务发插件事件 user.deleted（只带用户 id 与时间）。返回停掉的订阅份数。
 func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason string) (DeleteUserResult, error) {
+	return s.deleteUser(ctx, userID, reason, nil)
+}
+
+// deleteUser 是 DeleteUser 的本体；beforeClose 非空时在取消完待付单之后、停订阅之前调（彻底删除在这里再核一遍持有：
+// 并发结算抢先提交的单此刻已开出订阅、转好余额，停订阅之后就看不到了），返回错误整笔回滚。
+func (s *Service) deleteUser(ctx context.Context, userID uuid.UUID, reason string, beforeClose func(ctx context.Context, userID uuid.UUID) error) (DeleteUserResult, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return DeleteUserResult{}, err
@@ -231,6 +237,11 @@ func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason strin
 		cancelled, err := canceller.CancelUserPending(ctx, userID)
 		if err != nil {
 			return err
+		}
+		if beforeClose != nil {
+			if err := beforeClose(ctx, userID); err != nil {
+				return err
+			}
 		}
 
 		closer, err := s.needCloser()

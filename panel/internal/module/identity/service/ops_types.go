@@ -393,6 +393,15 @@ type OpsSubscriptions interface {
 	AdminSubs(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]AdminUserSubs, error)
 	// NodeUIDsByUser 是用户全部订阅（含已到期、停用的）的节点用户号，节点访问留证按它对应到账号。
 	NodeUIDsByUser(ctx context.Context, userID uuid.UUID) ([]int64, error)
+	// PurgeHoldings 是 AdminSubs 不含、但挡着彻底删除的持有：他名下还在生效的分销订阅（卖给客户的）份数，
+	// 与还有效的付费节点授权（有购买单的）条数。
+	PurgeHoldings(ctx context.Context, userID uuid.UUID) (PurgeHoldings, error)
+}
+
+// PurgeHoldings 见 OpsSubscriptions.PurgeHoldings。
+type PurgeHoldings struct {
+	ResellerSubscriptions int
+	PaidNodeGrants        int
 }
 
 // OrderStat 是一个用户的订单总数与实付金额汇总。

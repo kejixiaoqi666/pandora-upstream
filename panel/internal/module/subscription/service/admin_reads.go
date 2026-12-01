@@ -109,3 +109,13 @@ func adminSubFrom(sm Summary, online int) identitysvc.AdminSub {
 		OnlineDevices:        online,
 	}
 }
+
+// PurgeHoldings 是挡着彻底删除、但 AdminSubs 不含的持有：还在生效的分销订阅（卖给客户的）与还有效的付费节点授权。
+// 彻底删除不替分销商终止客户的订阅，也不删掉付费授权而不退钱（Q4 口径，协调线程 12-01 定）。
+func (s *Service) PurgeHoldings(ctx context.Context, userID uuid.UUID) (identitysvc.PurgeHoldings, error) {
+	resellerLive, paidGrants, err := s.repo.PurgeHoldingCounts(ctx, userID, s.clock())
+	if err != nil {
+		return identitysvc.PurgeHoldings{}, subErr(err)
+	}
+	return identitysvc.PurgeHoldings{ResellerSubscriptions: int(resellerLive), PaidNodeGrants: int(paidGrants)}, nil
+}

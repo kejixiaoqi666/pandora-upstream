@@ -361,3 +361,77 @@ func TestPGPurgeBlockedByHoldings(t *testing.T) {
 		t.Fatalf("清掉后应能删：%v", err)
 	}
 }
+
+// purgeRaceCanceller 模拟：取消待付单时，这张单刚被并发结算付掉、开出了一份生效订阅（真实的取消要等结算提交才读得到）。
+type purgeRaceCanceller struct {
+	f      *opsFakes
+	target uuid.UUID
+}
+
+func (c *purgeRaceCanceller) CancelUserPending(context.Context, uuid.UUID) (int, error) {
+	c.f.subs.admin[c.target] = AdminUserSubs{Subscriptions: []AdminSub{{ID: uuid.New(), Live: true}}}
+	return 0, nil
+}
+
+// purgeRaceCloser 照真实的 CloseUserSubscriptions 把生效订阅停掉。
+type purgeRaceCloser struct {
+	f      *opsFakes
+	target uuid.UUID
+}
+
+func (c *purgeRaceCloser) CloseUserSubscriptions(context.Context, uuid.UUID, string) (int, error) {
+	c.f.subs.admin[c.target] = AdminUserSubs{Subscriptions: []AdminSub{{ID: uuid.New(), Live: false}}}
+	return 1, nil
+}
+
+// TestPGPurgeRechecksAfterCancellingPending：第二次核对持有排在取消待付单之后、停订阅之前（PR #79 审查阻塞 2）。
+// 修之前排在整个注销之后，那时订阅已被停掉，核对恒过，并发结算开出的订阅被停掉、物理删除，钱不退。
+func TestPGPurgeRechecksAfterCancellingPending(t *testing.T) {
+	e, ctx, f := adminEnv(t)
+	actx := adminCtx(t, e, ctx)
+	target := e.mkUser(t, ctx, uniqEmail(t, "purge-race"), "Passw0rdLong1")
+	e.svc.UseAccountCloser(&purgeRaceCloser{f: f, target: target.ID})
+	e.svc.UseOrderCanceller(&purgeRaceCanceller{f: f, target: target.ID})
+	e.svc.UseCommissionVoider(&fakeVoider{})
+	e.svc.UseTelegramUnbinder(&fakeUnbinder{})
+	f.subs.admin[target.ID] = AdminUserSubs{}
+	_, err := e.svc.PurgeUser(actx, target.ID, "")
+	if errs.As(err) == nil || errs.As(err).Code != errs.Conflict || !strings.Contains(errs.As(err).Message, "生效中的订阅") {
+		t.Fatalf("注销途中冒出一份生效订阅，应 409，得 %v", err)
+	}
+	var status string
+	if err := e.row(ctx, `SELECT status FROM users WHERE id = ?`, target.ID).Scan(&status); err != nil || status == StatusDeleted {
+		t.Fatalf("拒了就整笔回滚、不该注销：%s %v", status, err)
+	}
+}
+
+// TestPGPurgeBlockedByResellerAndPaidGrants：他卖出的分销订阅还在生效、或还有有效的付费节点授权，也挡着彻底删除（协调线程 12-01 定）。
+func TestPGPurgeBlockedByResellerAndPaidGrants(t *testing.T) {
+	e, ctx, f := adminEnv(t)
+	e.svc.UseAccountCloser(&fakeCloser{})
+	e.svc.UseOrderCanceller(&fakeCanceller{})
+	e.svc.UseCommissionVoider(&fakeVoider{})
+	e.svc.UseTelegramUnbinder(&fakeUnbinder{})
+	actx := adminCtx(t, e, ctx)
+	target := e.mkUser(t, ctx, uniqEmail(t, "purge-sold"), "Passw0rdLong1")
+	f.subs.holdings = map[uuid.UUID]PurgeHoldings{target.ID: {ResellerSubscriptions: 3, PaidNodeGrants: 2}}
+	info, err := e.svc.PurgePreview(actx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.ResellerSubscriptions != 3 || info.PaidNodeGrants != 2 || len(info.Blockers) != 2 ||
+		!strings.Contains(info.Blockers[0], "卖出的 3 份订阅") || !strings.Contains(info.Blockers[1], "2 条付费买的节点授权") {
+		t.Fatalf("预览 %+v", info)
+	}
+	if _, err := e.svc.PurgeUser(actx, target.ID, ""); errs.As(err) == nil || errs.As(err).Code != errs.Conflict {
+		t.Fatalf("应 409，得 %v", err)
+	}
+	f.subs.holdings = map[uuid.UUID]PurgeHoldings{target.ID: {PaidNodeGrants: 1}}
+	if _, err := e.svc.PurgeUser(actx, target.ID, ""); errs.As(err) == nil || !strings.Contains(errs.As(err).Message, "节点授权") {
+		t.Fatalf("只剩付费授权也应拒，得 %v", err)
+	}
+	f.subs.holdings = nil
+	if _, err := e.svc.PurgeUser(actx, target.ID, ""); err != nil {
+		t.Fatalf("都清掉后应能删：%v", err)
+	}
+}

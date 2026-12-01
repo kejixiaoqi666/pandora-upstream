@@ -230,3 +230,21 @@ func (r *Repo) HasLiveNonTrialSubscription(ctx context.Context, userID uuid.UUID
 	).Scan(&ok).Error
 	return ok, mapErr(err)
 }
+
+// PurgeHoldingCounts 是这个用户名下还在生效的分销订阅份数（与 service.StateAt 的 live 同口径：没关续费窗口、active，
+// 待激活或期末在 now 之后），与还有效的付费节点授权条数（有购买单 order_id、active、长期或没到期）。一条 SQL。
+func (r *Repo) PurgeHoldingCounts(ctx context.Context, userID uuid.UUID, now time.Time) (resellerLive, paidGrants int64, err error) {
+	var row struct {
+		ResellerLive int64 `gorm:"column:reseller_live"`
+		PaidGrants   int64 `gorm:"column:paid_grants"`
+	}
+	err = r.d.Conn(ctx).Raw(`
+		SELECT (SELECT count(*) FROM subscriptions
+		         WHERE user_id = ? AND reseller AND renewal_closed_at IS NULL AND status = 'active'
+		           AND (activation_pending OR current_period_end > ?)) AS reseller_live,
+		       (SELECT count(*) FROM node_grants
+		         WHERE user_id = ? AND status = 'active' AND order_id IS NOT NULL
+		           AND (expires_at IS NULL OR expires_at > ?)) AS paid_grants`,
+		userID, now, userID, now).Scan(&row).Error
+	return row.ResellerLive, row.PaidGrants, mapErr(err)
+}
