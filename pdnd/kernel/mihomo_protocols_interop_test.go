@@ -431,23 +431,8 @@ func TestExternalMihomoProtocolsInterop(t *testing.T) {
 func runMihomoProtoCase(t *testing.T, bin string, tc mihomoProtoCase) {
 	t.Helper()
 
-	upstream, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer upstream.Close()
-	go func() {
-		for {
-			conn, acceptErr := upstream.Accept()
-			if acceptErr != nil {
-				return
-			}
-			go func() {
-				defer conn.Close()
-				_, _ = io.Copy(conn, conn)
-			}()
-		}
-	}()
+	upstream := startEchoUpstream(t)
+	readyProbe := startEchoUpstream(t)
 
 	serverPort := reserveTCPPort(t)
 	mixedPort := reserveTCPPort(t)
@@ -519,8 +504,9 @@ proxy-groups:
     proxies:
       - pandora
 rules:
+  - DST-PORT,%d,DIRECT
   - MATCH,pandora-group
-`, mixedPort, tc.proxy(serverPort, secret))
+`, mixedPort, tc.proxy(serverPort, secret), readyProbe.Port)
 
 	configPath := filepath.Join(t.TempDir(), "mihomo.yaml")
 	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
@@ -544,48 +530,15 @@ rules:
 		_ = cmd.Wait()
 	}()
 
-	var conn net.Conn
-	deadline := time.Now().Add(8 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, err = net.DialTimeout("tcp",
-			net.JoinHostPort("127.0.0.1", itoa(mixedPort)), 250*time.Millisecond)
-		if err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if conn == nil {
-		t.Fatalf("连不上 Mihomo 的 mixed 端口：%v", err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
-
-	// Mihomo 刚起来时代理组可能还没就绪，第一次拨号偶尔会被拒。
-	// 失败就重来，别把启动竞态记成协议不通。
-	destination := upstream.Addr().(*net.TCPAddr)
-	socksConnect := func(c net.Conn) error {
-		if _, err := c.Write([]byte{0x05, 0x01, 0x00}); err != nil {
-			return err
-		}
-		greeting := make([]byte, 2)
-		if _, err := io.ReadFull(c, greeting); err != nil {
-			return err
-		}
-		req := []byte{0x05, 0x01, 0x00, 0x01}
-		req = append(req, destination.IP.To4()...)
-		req = append(req, byte(destination.Port>>8), byte(destination.Port))
-		if _, err := c.Write(req); err != nil {
-			return err
-		}
-		reply := make([]byte, 10)
-		_, err := io.ReadFull(c, reply)
-		return err
-	}
-	if err := socksConnect(conn); err != nil {
+	waitMihomoReady(t, mixedPort, readyProbe, logFile.Name())
+	conn, err := mihomoSOCKSConnect(mixedPort, upstream)
+	if err != nil {
 		contents, _ := os.ReadFile(logFile.Name())
 		t.Fatalf("SOCKS 握手失败：%v\n服务端错误:\n  %s\n客户端日志=%s",
 			err, dumpServerErrs(), contents)
 	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 
 	payload := []byte(strings.Repeat("pandora-"+tc.name+"-interop-", 200))
 	if _, err := conn.Write(payload); err != nil {
