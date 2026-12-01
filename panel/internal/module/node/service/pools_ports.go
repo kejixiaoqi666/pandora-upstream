@@ -21,6 +21,8 @@ type Catalog interface {
 	PoolUsage(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.UUID]catalogsvc.PoolUsage, error)
 	// PlansByIDs 批量取套餐（一条 SQL）；不存在的 id 不在返回的 map 里。
 	PlansByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Plan, error)
+	// ReleaseDeletedPoolBindings 在删池的事务里删掉已删除套餐对这个池的绑定，返回涉及的套餐 id。
+	ReleaseDeletedPoolBindings(ctx context.Context, poolID uuid.UUID) ([]uuid.UUID, error)
 }
 
 // UserGroups 是 node 要的用户组读取面，由 identity service 实现（组很少，取全量）。

@@ -383,7 +383,7 @@ func validatePoolNameRegion(name, region string, create bool) map[string]string 
 	return fields
 }
 
-// DeletePool 删除空池（无在役节点、无未归档套餐绑定）；已归档套餐的绑定不挡，在同一事务里一起删掉（用户 2026-10-16 定）。
+// DeletePool 删除空池（没有节点、没有未删除套餐的绑定）；已删除套餐的绑定不挡，在同一事务里一起删掉（用户 2026-10-16 定）。
 func (s *Service) DeletePool(ctx context.Context, id uuid.UUID) error {
 	if s.catalog == nil {
 		return errPoolPortMissing
@@ -410,6 +410,10 @@ func (s *Service) DeletePool(ctx context.Context, id uuid.UUID) error {
 		if usage[id].Plans > 0 {
 			return errs.Newf(errs.Conflict, "还有套餐绑定着这个权限组，先在套餐的线路里去掉它再删")
 		}
+		released, err := s.catalog.ReleaseDeletedPoolBindings(ctx, id)
+		if err != nil {
+			return err
+		}
 		if err := s.repo.DetachDeletedPoolNodes(ctx, id); err != nil {
 			return err
 		}
@@ -424,7 +428,7 @@ func (s *Service) DeletePool(ctx context.Context, id uuid.UUID) error {
 			return errs.New(errs.NotFound)
 		}
 		return s.auditPool(ctx, ActionPoolDeleted, id, map[string]any{
-			"code": cur.Code, "name": cur.Name,
+			"code": cur.Code, "name": cur.Name, "released_deleted_plans": len(released),
 		})
 	})
 }

@@ -79,6 +79,10 @@ func (f *fakePoolCatalog) PlansByIDs(_ context.Context, ids []uuid.UUID) (map[uu
 	return out, nil
 }
 
+func (f *fakePoolCatalog) ReleaseDeletedPoolBindings(context.Context, uuid.UUID) ([]uuid.UUID, error) {
+	return []uuid.UUID{}, nil
+}
+
 // fakeVersionsInUse 是 VersionsInUse 端口的假实现：默认返回空 map。
 type fakeVersionsInUse struct {
 	inUse map[uuid.UUID]bool

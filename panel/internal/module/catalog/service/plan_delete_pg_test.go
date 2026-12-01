@@ -222,3 +222,45 @@ func TestDeletePlanTrialPG(t *testing.T) {
 		t.Fatalf("试用套餐不应被软删：%v %v", deleted, err)
 	}
 }
+
+// 已删除套餐的绑定不算「被 N 个套餐使用」、不挡删池；删池时 ReleaseDeletedPoolBindings 只删已删除套餐的绑定（PR #79 审查应改 7）。
+func TestDeletedPlanPoolBindingsPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	ctx, _ = seedAdmin(t, ctx, e)
+	e.svc.UsePoolGuard(&fakePoolGuard{})
+	pool := seedPool(t, ctx, e, "active")
+	gone := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "删掉的套餐", PoolIDs: []uuid.UUID{pool}})
+	if err := e.exec(ctx, `CREATE TABLE t_ref_plan (x uuid REFERENCES plans(id))`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.exec(ctx, `INSERT INTO t_ref_plan VALUES (?)`, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if mode, err := e.svc.DeletePlan(ctx, gone.ID); err != nil || mode != DeleteSoft {
+		t.Fatalf("删除 %q %v，期望 soft", mode, err)
+	}
+	usage, err := e.svc.PoolUsage(ctx, []uuid.UUID{pool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := usage[pool]; u.Plans != 0 || len(u.PlanNames) != 0 || len(u.Bindings) != 1 || u.Bindings[0].PlanID != gone.ID || u.Bindings[0].OnSale {
+		t.Fatalf("只剩已删除套餐绑着时 Plans 应为 0、Bindings 仍列出它：%+v", u)
+	}
+
+	live := publishedPlan(t, ctx, e, publishedPlanOpts{Name: "在售套餐", PoolIDs: []uuid.UUID{pool}})
+	if usage, err = e.svc.PoolUsage(ctx, []uuid.UUID{pool}); err != nil || usage[pool].Plans != 1 || usage[pool].PlanNames[0] != "在售套餐" {
+		t.Fatalf("在售套餐照算：%+v %v", usage[pool], err)
+	}
+	released, err := e.svc.ReleaseDeletedPoolBindings(ctx, pool)
+	if err != nil || len(released) != 1 || released[0] != gone.ID {
+		t.Fatalf("应只放掉已删除套餐的绑定：%v %v", released, err)
+	}
+	var n int
+	var left uuid.UUID
+	if err := e.row(ctx, `SELECT count(*), min(plan_id::text)::uuid FROM plan_node_pools WHERE pool_id = ?`, pool).Scan(&n, &left); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || left != live.ID {
+		t.Fatalf("在售套餐的绑定该留着：%d %v", n, left)
+	}
+}

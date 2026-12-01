@@ -35,7 +35,8 @@ type PoolBinding struct {
 }
 
 // PoolUsage 是一个权限组被套餐引用的情况。
-// Plans 是绑定了这个池的套餐数（草稿与在售；挡删池、后台「被 N 个套餐使用」都用它）。
+// Plans 是绑定了这个池的没删除的套餐数（草稿与在售；挡删池、后台「被 N 个套餐使用」都用它）；
+// 已删除套餐的绑定只在 Bindings 里（老用户到期前照常用），不挡删池，删池时由 ReleaseDeletedPoolBindings 一起删掉。
 // PlanNames 同口径（名字，去重升序，永不为 nil）。
 // Bindings 是全部绑定，给 node 判断有没有人在用，永不为 nil。
 type PoolUsage struct {
@@ -78,8 +79,10 @@ func (s *Service) PoolUsage(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.
 	out := make(map[uuid.UUID]PoolUsage)
 	for _, row := range rows {
 		u := out[row.PoolID]
-		u.Plans++
-		u.PlanNames = append(u.PlanNames, row.PlanName)
+		if !row.Deleted {
+			u.Plans++
+			u.PlanNames = append(u.PlanNames, row.PlanName)
+		}
 		vids := verByPlan[row.PlanID]
 		if vids == nil {
 			vids = []uuid.UUID{}
@@ -214,4 +217,11 @@ func (s *Service) poolsTx(ctx context.Context, cur model.Plan, expected int64, p
 		"before": map[string]any{"row_version": expected, "pool_ids": before},
 		"after":  map[string]any{"row_version": next, "pool_ids": poolIDs},
 	})
+}
+
+// ReleaseDeletedPoolBindings 在调用方（node 的删池）事务里删掉已删除套餐对这个池的绑定，返回涉及的套餐 id。
+// 能删的池已没有节点，删掉这些绑定不改变谁能连什么，所以不推名单纪元。
+func (s *Service) ReleaseDeletedPoolBindings(ctx context.Context, poolID uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := s.repo.ReleaseDeletedPlanBindings(ctx, poolID)
+	return ids, catalogErr(err)
 }
