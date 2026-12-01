@@ -12,7 +12,9 @@
 #   PANDORA_ADMIN_EMAIL=邮箱            无人值守建第一个管理员（须从标准输入读一行口令），例如：
 #                                     printf '%s\n' "$pw" | sudo PANDORA_ADMIN_EMAIL=a@example.test \
 #                                       PANDORA_ASSUME_YES=1 PANDORA_PUBLIC_BASE_URL=https://panel.example.test bash install.sh
-#   PANDORA_SKIP_NGINX=1              不装 nginx 包、不碰 nginx 配置与证书（80/443 由别的东西接的机器）
+#   PANDORA_SKIP_NGINX=1|0            1：80/443 归别的反向代理，不装 nginx 包、不碰 nginx 配置与证书、防火墙不放行 80/443；
+#                                     0：装并配置 nginx（不设时同 0）。设了就记在 deploy.env，以后不带也照办（同下面的
+#                                     PANDORA_SYSTEMD_HARDENING）；外部反向代理要做的事见 RUNBOOK 第 21 章
 #   PANDORA_ACME / PANDORA_ACME_EMAIL / PANDORA_ACME_SERVER  交给 edge-tls.sh
 #   PANDORA_SYSTEMD_HARDENING=0|1     PostgreSQL / Redis 的 systemd 隔离（缺省 1，记在 deploy.env）
 #   PANDORA_MIGRATIONS_VERIFIED=V     库里有没有账的已执行迁移时（P4b 之前的程序或别人的程序执行的），运维按 RUNBOOK
@@ -117,6 +119,9 @@ else
   say "升级 ${OLD_VERSION:-?} → $NEW_VERSION"
 fi
 
+# 80/443 归不归面板的 nginx（PANDORA_SKIP_NGINX，环境变量优先，没设读 deploy.env）：装不装 nginx 包要看它，先读先校验
+pandora_load_skip_nginx_switch
+
 # ── [1/8] 系统包 ──────────────────────────────────────
 say "[1/8] 安装系统依赖"
 pandora_install_packages
@@ -164,6 +169,7 @@ else
   pandora_ensure_backup_env
 fi
 pandora_load_hardening_switch
+pandora_record_skip_nginx_switch
 HARDEN_FAILED=""
 pandora_apply_pg_config "$PG_MAJOR" "$PG_PORT" "$SCRIPT_DIR/postgresql-pandora.conf" || HARDEN_FAILED+=" PostgreSQL"
 systemctl start "$REDIS_UNIT" 2>/dev/null || true

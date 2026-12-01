@@ -242,7 +242,8 @@ pandora_install_packages() {
   fi
   command -v redis-server >/dev/null 2>&1 || need_apt=1
   command -v age-keygen >/dev/null 2>&1 || need_apt=1
-  # PANDORA_SKIP_NGINX=1：这台的 80/443 由别的东西接（共用机器上的容器 nginx 等），不装系统包 nginx，也不碰它的配置与证书
+  # PANDORA_SKIP_NGINX=1（pandora_load_skip_nginx_switch 定）：这台的 80/443 归别的反向代理，不装系统包 nginx，
+  # 也不碰它的配置与证书。下面真装时同样要判：别的包缺了照样跑 apt，不能顺带把 nginx 装上
   [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v nginx >/dev/null 2>&1 || need_apt=1
   [ "$need_apt" = 1 ] || return 0
   DEBIAN_FRONTEND=noninteractive apt-get update -qq || die "apt-get update 失败"
@@ -464,8 +465,21 @@ pandora_swap_accounting_note() {
   say "  ! 本机 cgroup 不是 v2 或没开 swap 记账：MemorySwapMax=0 被 systemd 忽略，PostgreSQL、Redis 与面板服务仍可能被换出到交换区（不影响安装）"
 }
 
+# pandora_env_set <文件> <键> <值>：把 deploy.env 里这个键改成这个值（有就原地改那一行，没有就补在末尾），其余行不动
+pandora_env_set() {
+  local env_file="$1" key="$2" v="$3" tmp
+  if grep -q "^$key=" "$env_file"; then
+    tmp="$(mktemp "$env_file.tmp.XXXXXX")"
+    chmod 0600 "$tmp"
+    PANDORA_KEY="$key" PANDORA_SWITCH="$v" awk 'index($0, ENVIRON["PANDORA_KEY"] "=") == 1 { print ENVIRON["PANDORA_KEY"] "=" ENVIRON["PANDORA_SWITCH"]; next } { print }' \
+      "$env_file" >"$tmp" && mv -f -- "$tmp" "$env_file" || { rm -f -- "$tmp"; die "改 $env_file 的 $key 失败"; }
+  else
+    pandora_env_append_missing "$env_file" "$key=$v"
+  fi
+}
+
 pandora_load_hardening_switch() {
-  local env_file="$DEPLOY_ENV" v="${PANDORA_SYSTEMD_HARDENING:-}" from_env=1 tmp
+  local env_file="$DEPLOY_ENV" v="${PANDORA_SYSTEMD_HARDENING:-}" from_env=1
   if [ -z "$v" ]; then
     from_env=0
     v="$(pandora_env_value "$env_file" PANDORA_SYSTEMD_HARDENING)"
@@ -477,17 +491,37 @@ pandora_load_hardening_switch() {
   esac
   if [ "$from_env" = 1 ] && [ -f "$env_file" ] \
       && [ "$(pandora_env_value "$env_file" PANDORA_SYSTEMD_HARDENING)" != "$v" ]; then
-    if grep -q '^PANDORA_SYSTEMD_HARDENING=' "$env_file"; then
-      tmp="$(mktemp "$env_file.tmp.XXXXXX")"
-      chmod 0600 "$tmp"
-      PANDORA_SWITCH="$v" awk '/^PANDORA_SYSTEMD_HARDENING=/ { print "PANDORA_SYSTEMD_HARDENING=" ENVIRON["PANDORA_SWITCH"]; next } { print }' \
-        "$env_file" >"$tmp" && mv -f -- "$tmp" "$env_file" || { rm -f -- "$tmp"; die "改 $env_file 的 PANDORA_SYSTEMD_HARDENING 失败"; }
-    else
-      pandora_env_append_missing "$env_file" "PANDORA_SYSTEMD_HARDENING=$v"
-    fi
+    pandora_env_set "$env_file" PANDORA_SYSTEMD_HARDENING "$v"
   fi
   PANDORA_HARDENING="$v"
   [ "$v" = 1 ] || say "  ! systemd 加固已按 PANDORA_SYSTEMD_HARDENING=0 关闭（记在 deploy.env）：PostgreSQL 与 Redis 没有挂载、进程、网络隔离（RUNBOOK）"
+}
+
+# PANDORA_SKIP_NGINX：这台的 80/443 归不归面板的 nginx。1 = 归别的反向代理，不装 nginx 包、不碰 nginx 配置与证书、
+# 防火墙不放行 80/443；0 = install.sh 装并配置 nginx；空 = 没定（按 0 装）。同 PANDORA_SYSTEMD_HARDENING：环境变量优先
+# 并记进 deploy.env，没设就读 deploy.env（逐键读，不 source）；别的值拒绝。读与校验在 [1/8] 之前（装不装 nginx 包要看它，
+# 值不对时什么都还没改）；记进 deploy.env 在 [5/8] 与 PANDORA_SYSTEMD_HARDENING 一起（pandora_record_skip_nginx_switch：
+# 首装时 deploy.env 那时才有，升级时停服之前不动配置）
+pandora_load_skip_nginx_switch() {
+  local v="${PANDORA_SKIP_NGINX:-}" from="环境变量"
+  PANDORA_SKIP_NGINX_FROM_ENV=1
+  if [ -z "$v" ]; then
+    PANDORA_SKIP_NGINX_FROM_ENV=0
+    from="$DEPLOY_ENV"
+    v="$(pandora_env_value "$DEPLOY_ENV" PANDORA_SKIP_NGINX)"
+  fi
+  case "$v" in
+    ''|0|1) ;;
+    *) die "PANDORA_SKIP_NGINX 只认 1（80/443 归别的反向代理，不装不碰 nginx）或 0（install.sh 装并配置 nginx）：$v（来自$from）。什么都还没改" ;;
+  esac
+  PANDORA_SKIP_NGINX="$v"
+}
+
+pandora_record_skip_nginx_switch() {
+  [ "${PANDORA_SKIP_NGINX_FROM_ENV:-0}" = 1 ] && [ -f "$DEPLOY_ENV" ] || return 0
+  [ "$(pandora_env_value "$DEPLOY_ENV" PANDORA_SKIP_NGINX)" != "$PANDORA_SKIP_NGINX" ] || return 0
+  pandora_env_set "$DEPLOY_ENV" PANDORA_SKIP_NGINX "$PANDORA_SKIP_NGINX"
+  say "  PANDORA_SKIP_NGINX=$PANDORA_SKIP_NGINX 已记进 deploy.env，以后的 install 不用再带"
 }
 
 pandora_db_has_schema() {
@@ -872,23 +906,25 @@ pandora_services_healthy() {
   return 1
 }
 
+# 放行节点 gRPC 9443 与备用通道 9444，面板的 nginx 接 80/443 时连同它们；PANDORA_SKIP_NGINX=1 时 80/443 归别的反向代理，
+# 防火墙上它们的规则归那边管，不动
 pandora_open_firewall() {
+  local ports=(9443 9444) p
+  [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || ports=(80 443 9443 9444)
   if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
-    ufw allow 80/tcp >/dev/null 2>&1 || true
-    ufw allow 443/tcp >/dev/null 2>&1 || true
-    ufw allow 9443/tcp >/dev/null 2>&1 || true
-    ufw allow 9444/tcp >/dev/null 2>&1 || true
+    for p in "${ports[@]}"; do ufw allow "$p/tcp" >/dev/null 2>&1 || true; done
     return 0
   fi
   if command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
-    firewall-cmd --permanent --add-port=80/tcp >/dev/null 2>&1 || true
-    firewall-cmd --permanent --add-port=443/tcp >/dev/null 2>&1 || true
-    firewall-cmd --permanent --add-port=9443/tcp >/dev/null 2>&1 || true
-    firewall-cmd --permanent --add-port=9444/tcp >/dev/null 2>&1 || true
+    for p in "${ports[@]}"; do firewall-cmd --permanent --add-port="$p/tcp" >/dev/null 2>&1 || true; done
     firewall-cmd --reload >/dev/null 2>&1 || true
     return 0
   fi
-  say "  没检测到 ufw / firewalld：云厂商安全组要放行 80、443、9443、9444/tcp"
+  if [ "${PANDORA_SKIP_NGINX:-}" = 1 ]; then
+    say "  没检测到 ufw / firewalld：云厂商安全组要放行 9443、9444/tcp（80、443 归接管它们的反向代理，按那边的需要放行）"
+  else
+    say "  没检测到 ufw / firewalld：云厂商安全组要放行 80、443、9443、9444/tcp"
+  fi
 }
 
 #---- 9. 管理员与收尾
@@ -989,7 +1025,7 @@ pandora_print_summary() {
     trusted|selfsigned) ;;
     no-nginx) todo+=("装 nginx 才能从公网打开面板：apt-get install -y nginx 后 $edge setup") ;;
     failed) todo+=("HTTPS 边缘没配好（原因见上，nginx 保持原配置）：修好后 $edge setup") ;;
-    skipped) todo+=("这次按 PANDORA_SKIP_NGINX=1 没碰 nginx；要从公网用 HTTPS 打开面板：$edge setup") ;;
+    skipped) todo+=("按 PANDORA_SKIP_NGINX=1 没装、没碰 nginx：在接 80/443 的反向代理里把用户端转到 127.0.0.1:9000、后台（$admin_path 前缀）转到 127.0.0.1:9001，并补齐 RUNBOOK 第 21 章「80/443 交给外部反向代理」列的边缘职责") ;;
     *) todo+=("切到 HTTPS：$edge setup") ;;
   esac
   if [ "${EDGE_STATE:-}" = selfsigned ]; then

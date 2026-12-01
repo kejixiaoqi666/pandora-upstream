@@ -7,7 +7,8 @@
 #                                 停服之后任何一步失败，自动回滚到刚留的快照
 #   upgrade.sh rollback [快照名]   回到快照（缺省最近一个）：当前程序把迁移退回快照时的版本 → 换回快照里的文件
 #                                 → 收敛权限 → 起服务 → 观察窗口
-#   upgrade.sh install <vX.Y.Z>   用这一版发布包自己的 install.sh 装它（升或回都行）：预检 → 下载并核对发布包 → 核对迁移线
+#   upgrade.sh install <vX.Y.Z>   用这一版发布包自己的 install.sh 装它（升或回都行）：预检（含 80/443 归谁，见下面的
+#                                 PANDORA_SKIP_NGINX）→ 下载并核对发布包 → 核对迁移线
 #                                 → 加密备份 → 库比这一版新就先用当前程序退迁移（要 PANDORA_UPGRADE_CONFIRM_DOWN=1）
 #                                 → PANDORA_ASSUME_YES=1 跑包里的 install.sh。新版改了单元、nginx、geoip 时的升级，和用
 #                                 install.sh 升上来之后的回滚，都走这一条。没有观察窗口、不自动回滚：装完按 prod-ops 盯着
@@ -38,8 +39,10 @@
 #                                    升级失败时的自动回滚不需要（新版刚上线几分钟，且升级前刚做过备份）
 #   PANDORA_MIGRATIONS_VERIFIED=V    库里有没有账的已执行迁移时（P4b 之前的程序或别人的程序执行的），运维按 RUNBOOK
 #                                    第 23 章只读核对后确认；V 必须等于库里已执行的最高版本。交给 pandora migrate 与 install.sh
-#   PANDORA_SKIP_NGINX=1             只对 install：原样交给这一版的 install.sh（不装 nginx 包、不碰 nginx 配置与证书），
-#                                    给 80/443 由别的东西接的面板机用
+#   PANDORA_SKIP_NGINX=1|0           只对 install：这台的 80/443 归不归面板的 nginx。1 = 归别的反向代理（install.sh 不装 nginx
+#                                    包、不碰 nginx 配置与证书），0 = install.sh 装并配置 nginx。不设就读 deploy.env 里的同名键
+#                                    （install.sh 带过一次就记在那里）；定了的值交给这一版的 install.sh。主机上没有 nginx 命令、
+#                                    两处都没定时，install 在改任何东西之前拒绝（不然 install.sh 会 apt-get install nginx）
 #   PANDORA_UPGRADE_SANDBOX          只给桩测试：所有路径加这个前缀、不要求 root
 #
 # 记录：/var/lib/pandora-upgrade/history（每次升级、回滚一行），快照 /var/lib/pandora-upgrade/snapshots/<时间>/，留最近 3 个。
@@ -567,6 +570,22 @@ cmd_rollback() {
   record rollback "$FROM_LABEL" "$TO_LABEL" ok
 }
 
+# install 之前先定 80/443 归谁（PANDORA_SKIP_NGINX：环境变量优先，没设读 deploy.env，逐键读；与 install.sh 同口径，只认 1、0、
+# 空）。主机上没有 nginx 命令又两处都没定时拒绝：install.sh 会 apt-get install nginx，80/443 已归别的反向代理的机器上
+# postinst 起不来，留下半配好的包和失败的 nginx.service，缺省站点还可能占上 [::]:80。只在已装好的面板机上（本脚本）把关；
+# 新机器首装直接跑 install.sh，装上 nginx 是正常路径。定了的值经 SKIP_NGINX 交给目标版本的 install.sh
+resolve_skip_nginx() {
+  local v="${PANDORA_SKIP_NGINX:-}" from=环境变量
+  if [ -z "$v" ]; then from="$ETC_DIR/deploy.env"; v="$(env_value "$ETC_DIR/deploy.env" PANDORA_SKIP_NGINX)"; fi
+  case "$v" in
+    0 | 1) ;;
+    '') command -v nginx >/dev/null 2>&1 \
+      || die "这台主机上没有 nginx 命令，也没定 80/443 归谁（环境变量与 deploy.env 都没有 PANDORA_SKIP_NGINX）：80/443 归别的反向代理就设 PANDORA_SKIP_NGINX=1（install.sh 不装、不碰 nginx，记进 deploy.env，以后不用再带）；要 install.sh 装上并配置 nginx 就设 PANDORA_SKIP_NGINX=0。没有改任何东西" ;;
+    *) die "PANDORA_SKIP_NGINX 只认 1 或 0：$v（来自$from）。没有改任何东西" ;;
+  esac
+  SKIP_NGINX="$v"
+}
+
 # 用发布包自己的 install.sh 装这一版：install.sh 升上来之后的回滚（旧版），或改了单元、nginx、geoip 的新版
 cmd_install() {
   local version="${1:-}" tree db new_max new_applied known cur_max cur_ver rc=0
@@ -575,6 +594,7 @@ cmd_install() {
   TO_LABEL="${version:-$PANDORA_UPGRADE_TREE}"
   preflight
   FROM_LABEL="$(current_label)"
+  resolve_skip_nginx
   tree="$(fetch_tree "$version")"
   verify_tree "$tree"
   [ -f "$tree/deploy/install.sh" ] || die "发布包缺 deploy/install.sh"
@@ -618,7 +638,7 @@ cmd_install() {
 
   log "跑这一版的 install.sh（没有观察窗口、不自动回滚）"
   mark_install_pending || die "作废不了旧的安装记录 $INSTALL_RECORD；还没跑 install.sh"
-  PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || rc=$?
+  PANDORA_SKIP_NGINX="$SKIP_NGINX" PANDORA_ASSUME_YES=1 bash "$tree/deploy/install.sh" </dev/null || rc=$?
   [ "$rc" = 0 ] || die "install.sh 退出码 $rc（输出见上）。它自己的提示照做后重跑 install；升级前的备份见上"
   if ! cmp -s "$INSTALL_RECORD" "$tree/SHA256SUMS"; then
     log "注意：install.sh 没写这一版的安装记录（P4 之前的版本不写；或 HTTPS 边缘没配好，见上），记录留在「安装中」，下一次升级仍要走 install"

@@ -11,13 +11,14 @@
 #
 # 先跑 connect.sh。传给 upgrade.sh 的环境变量只认 PANDORA_UPGRADE_*、PANDORA_MIGRATIONS_VERIFIED（库里有没有账的迁移时的
 # 确认，只在按 RUNBOOK 第 23 章核对完、用户同意后设；见 upgrade.sh 头注释）与 PANDORA_SKIP_NGINX（install 用：这台的 80/443
-# 不归面板的 nginx 管时设 1，install.sh 就不装 nginx 包、不碰 nginx 配置与证书；每次 install 都要带，见 RUNBOOK 第 21 章）。
+# 归别的反向代理时设 1，install.sh 就不装 nginx 包、不碰 nginx 配置与证书；要它装 nginx 设 0。带过一次 install.sh 就记进面板机的
+# /etc/pandora/deploy.env，以后不用再带；主机上没有 nginx、两处都没定时 upgrade.sh install 拒绝。见 RUNBOOK 第 21 章）。
 # install 跑的是发布包里的 install.sh：它要 PANDORA_ASSUME_YES=1（upgrade.sh 给），用的是面板机上已有的配置。
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 repo="$(cd "$here/../../.." && pwd -P)"
 export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
-case "${1:-}" in upgrade | rollback | install | status) ;; *) sed -n '2,15p' "$0" >&2; exit 64 ;; esac
+case "${1:-}" in upgrade | rollback | install | status) ;; *) sed -n '2,16p' "$0" >&2; exit 64 ;; esac
 
 tool=/var/lib/pandora-upgrade/tool
 ssh prod "install -d -m 0700 /var/lib/pandora-upgrade $tool"

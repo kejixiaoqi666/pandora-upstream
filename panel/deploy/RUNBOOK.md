@@ -1742,7 +1742,7 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1          # 装改了�
 PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2026.11.30   # 回到上一版，要退迁移
 ```
 
-80/443 不归面板的 nginx 管的面板机（主机上没有 nginx，由别的东西接，比如容器里的 nginx）：每次 install 都加 `PANDORA_SKIP_NGINX=1`（`PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>`）。不加时 `install.sh` 会 `apt-get install nginx`，在端口被占的机器上装不起来、留下半配好的系统包。这个开关不存进 `deploy.env`，每次都要带。
+80/443 归别的反向代理的面板机：第一次 install 带上 `PANDORA_SKIP_NGINX=1`（`PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>`），之后记在 `deploy.env` 里，不用再带；见下面「80/443 交给外部反向代理」。
 
 面板机上直接跑是 `bash /var/lib/pandora-upgrade/tool/upgrade.sh install <版本>`（`deploy.sh` 传上去的那份）。顺序：
 
@@ -1762,6 +1762,27 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2
 - **装的是 P4 及以后的版本**：应显示「安装记录：有」。显示「安装中」多半是 HTTPS 边缘没配好（`install.sh` 输出里有「没写安装记录」），按第 4 章修好后再跑一次 install，之后才能用 `deploy.sh upgrade`。
 - **回到了 P4 之前的版本**：那一版的 `install.sh` 不写安装记录，显示「安装中（上一次 install 没完成，或回到了没有安装记录的旧版）」是正常的。下一次升级仍要走 install，`deploy.sh upgrade` 和 `rollback` 都会拒绝。
 
+### 80/443 交给外部反向代理（`PANDORA_SKIP_NGINX`）
+
+面板机的 80/443 归别的反向代理（不是 `install.sh` 装的那套 nginx）时设 `PANDORA_SKIP_NGINX=1`：`install.sh` 不装 nginx 系统包、不渲染 nginx 配置、不跑 `edge-tls.sh`（不签证书），防火墙（ufw / firewalld）只放行 9443、9444，不动 80/443 的规则，照写安装记录。要 `install.sh` 装上并配置 nginx 就设 `PANDORA_SKIP_NGINX=0`。PostgreSQL 18、Redis 与面板的服务照旧独占这台机器。
+
+- **记在 `deploy.env`**：带过一次（直接跑 `install.sh`、`upgrade.sh install` 或 `deploy.sh install` 都行），`install.sh` 就把它写进 `/etc/pandora/deploy.env`（同 `PANDORA_SYSTEMD_HARDENING`），以后不带也照办；带了就以带的为准并改记。只认 `1`、`0`，别的值在动手之前拒绝。
+- **忘了也不会装上 nginx**：主机上没有 `nginx` 命令、环境变量与 `deploy.env` 都没定时，`upgrade.sh install`（`deploy.sh install`）在下载、备份、停服之前拒绝，提示设 1 或 0。不拦的话 `install.sh` 会 `apt-get install nginx`：80/443 被占，postinst 起不来，留下半配好的包和失败的 `nginx.service`，缺省站点还可能占上 `[::]:80`。直接跑 `install.sh` 不拦：新机器首装时装上 nginx 是正常路径。
+- **不要 install 回不认这个开关的版本**：`upgrade.sh install` 把定了的值作为环境变量交给目标版本的 `install.sh`，但 `pandora_install_packages` 还不看 `PANDORA_SKIP_NGINX` 的版本（那时它只管证书）照样 `apt-get install nginx`。
+
+外部反向代理要做的事（`install.sh` 装的那套由 `nginx-pandora.conf` 与 `render-nginx.sh` 做，换成别的反向代理就要它来做，缺一样就少一道防线）：
+
+1. **转发与后台前缀隔离**：用户端（`/` 下全部）转到 `127.0.0.1:9000`；后台只在 `/<后台前缀>/` 下（`deploy.env` 的 `PANDORA_ADMIN_PATH`，`admin-url.sh` 打出完整地址）转到 `127.0.0.1:9001`，转发前去掉前缀（`/<前缀>/v1/…` 到面板是 `/v1/…`），响应 `Set-Cookie` 的 `Path=/v1/auth` 改回 `/<前缀>/v1/auth`（nginx 的 `proxy_cookie_path`），不带斜杠的 `/<前缀>` 301 到 `/<前缀>/`，后台响应加 `X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。前缀以外的路径一律不进 9001。
+2. **来源地址**：面板只信 `X-Real-IP`（`panel/internal/app/serve.go`），反向代理必须用它看到的客户端地址覆写这个头，不能透传客户端自填的，否则按 IP 的限流与审计都会错、还能被伪造。前面还有 Cloudflare 时，只对 Cloudflare 的网段采信 `CF-Connecting-IP`：模板 include 的 `/etc/pandora/cloudflare-realip.conf` 由 `update-cloudflare-realip.sh` 按官方网段生成，写的是 nginx 语法，别的反向代理要自己维护同一份信任表；不在 Cloudflare 后面就一个都不信。
+3. **限速**（都按客户端地址，超限回 429，与面板的 `rate_limited` 同码）：`limit_req_zone` 五个——`pandora_auth` 12r/m（用户端 `/v1/auth/`，burst 8）、`pandora_api` 240r/m（用户端其余路径，`/v1/events`、`/` burst 60，`/v1/webhooks/` burst 120，工单图片上传 burst 20）、`pandora_adm_auth` 12r/m（`/<前缀>/v1/auth/login`，burst 5）、`pandora_adm` 300r/m（后台其余，burst 60，后台工单图片上传 burst 20）、`pandora_refresh` 60r/m（两边的 `/v1/auth/refresh`，burst 20）；`limit_conn_zone` 一个——`pandora_conn`，每地址 64 条。后台构建产物 `/<前缀>/assets/` 不限速（冷启动约 90 个请求），只放 GET / HEAD。
+4. **80 端口**：Host 不是面板域名的请求直接断开（nginx 的 `return 444`）；面板域名除 `/.well-known/acme-challenge/` 外 308 跳到 https（308 保留方法与请求体）。
+5. **边缘挡住 `/readyz`、`/healthz`**（回 403）：它们只给本机巡检用，从 `127.0.0.1:9000` / `9001` 直接查。
+6. **JSON 错误页**：反向代理自己产生的 413、429、502、504，在 API 路径（`/v1/…`、`/<前缀>/v1/…`）上回与面板同形的信封 `{"error":{"code":…,"message":…,"request_id":…}}`（`payload_too_large`、`rate_limited`、`service_unavailable`、`timeout`；`Content-Type: application/json`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`），前端按 `error.code` 处理；面板自己回的错误原样透传，不拦截。
+7. **请求体与长连接**：请求体缺省上限 2m，两边的工单图片上传路径 12m（只放 POST）；SSE（`/v1/events`、`/<前缀>/v1/events`）关缓冲、读写超时 1 小时。
+8. **访问日志不记请求路径**：订阅地址与支付回调的参数带凭据或签名，后台前缀也不能落进日志（模板的 `log_format pandora_safe` 只记方法、状态码、Host、耗时等）。
+9. **证书自己管**：`edge-tls.sh` 与 `pandora-tls-renew.timer` 不管这台的证书。节点不经反向代理：9443、9444 由 `pandora-serve` 直接对外。
+
+**网络**：`pandora-serve` 缺省只绑 `127.0.0.1:9000` / `127.0.0.1:9001`（production 下配置校验也要求绑回环，`panel/internal/pkg/config/validate.go`：面板只信 `X-Real-IP`，绑到别的地址谁都能伪造来源）。跑在容器里、接在 bridge 网络上的反向代理连不到主机的回环，要用 host 网络或同等办法，让它从本机回环连到面板；不要为此把面板改绑到非回环地址。
 
 ### 版本相关：升级后关窗时链接已被吊销、还在用独立节点的订阅（C3，PR #87）
 
