@@ -11,14 +11,16 @@ import (
 )
 
 type fakeAdmins struct {
-	mu  sync.Mutex
-	ids map[uuid.UUID]bool
-	err error
+	mu    sync.Mutex
+	ids   map[uuid.UUID]bool
+	err   error
+	calls int
 }
 
 func (f *fakeAdmins) AdminIDs(context.Context) ([]uuid.UUID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.calls++
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -27,6 +29,13 @@ func (f *fakeAdmins) AdminIDs(context.Context) ([]uuid.UUID, error) {
 		out = append(out, id)
 	}
 	return out, nil
+}
+
+// callCount 是读过几次管理员名单。
+func (f *fakeAdmins) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
 }
 
 func (f *fakeAdmins) set(id uuid.UUID, admin bool) {

@@ -136,12 +136,18 @@ func (s *Service) fulfil(ctx context.Context, o model.Order, at time.Time, actor
 			return model.Order{}, err
 		}
 	case KindNode:
-		bound, err := s.fulfilNode(ctx, o, at)
+		bound, refunded, err := s.fulfilNode(ctx, o, at)
 		if err != nil {
 			return model.Order{}, err
 		}
-		if bound != nil {
+		switch {
+		case refunded:
+			// 什么也没开、已退回余额：订单照原样记下单时那份
+		case bound != nil:
 			cols["subscription_id"] = *bound
+		default:
+			// 履约了但授权没放进任何一份（例如待付时选的那份被终止、名下没有别的能放的）：订单与授权一致，明确写空
+			cols["subscription_id"] = nil
 		}
 	case KindTrafficReset:
 		if o.SubscriptionID == nil {

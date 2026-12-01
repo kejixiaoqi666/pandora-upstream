@@ -310,3 +310,41 @@ func TestNodeRenewalLastPeriodUsedUpPG(t *testing.T) {
 		t.Fatalf("没改放时订单记原来那份：%s", got)
 	}
 }
+
+// 节点单待付时选的那份被后台终止（授权被解绑、名下没有别的能放的）：付款照常履约，授权哪份都不放，订单上记的也写成空，
+// 与授权一致（C3 第四轮补审）；新买与续费各一遍。改前 ApplyNodePurchase 返回 nil 时订单不写，仍记着被终止的那份。
+func TestNodeOrderTargetTerminatedRecordsNoSubscriptionPG(t *testing.T) {
+	for _, renewal := range []bool{false, true} {
+		t.Run(map[bool]string{false: "新买", true: "续费"}[renewal], func(t *testing.T) {
+			e, ctx := newEnv(t)
+			sh := newRebindShop(t, e, ctx, "epay-node-term")
+			user := e.mkUser(t, ctx)
+			admin := asAdmin(ctx, e.mkUser(t, ctx))
+			a := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+			if renewal {
+				sh.buy(t, e, ctx, user, nil, "epay-node-term", "ref-term-0")
+			}
+			c, err := e.svc.CreateNodeOrder(asUser(ctx, user), NodeOrderInput{PriceID: sh.price, SubscriptionID: &a.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.subs.AdminTerminate(admin, a.ID, "待付时终止"); err != nil {
+				t.Fatal(err)
+			}
+			if !ackOK(e.payAndNotify(t, ctx, user, c.OrderID, "epay-node-term", "ref-term-1")) {
+				t.Fatal("回调未确认")
+			}
+			var status string
+			var orderSub, grantSub *uuid.UUID
+			if err := e.row(ctx, `SELECT status, subscription_id FROM orders WHERE id = ?`, c.OrderID).Scan(&status, &orderSub); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.row(ctx, `SELECT subscription_id FROM node_grants WHERE node_id = ? AND user_id = ? AND status = 'active'`, sh.node, user).Scan(&grantSub); err != nil {
+				t.Fatal(err)
+			}
+			if status != "fulfilled" || grantSub != nil || orderSub != nil {
+				t.Fatalf("续费=%v：应已履约、授权与订单都不记哪一份，得 status=%s 授权=%v 订单=%v", renewal, status, grantSub, orderSub)
+			}
+		})
+	}
+}

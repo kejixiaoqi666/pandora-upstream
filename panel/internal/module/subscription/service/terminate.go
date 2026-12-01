@@ -19,12 +19,13 @@ const (
 	terminateReasonMsg = "原因最多 200 个字"
 )
 
-// ErrAlreadyTerminated 是这份订阅已经终止（已过期、续费窗口已关）后又来终止。
+// ErrAlreadyTerminated 是这份订阅已经终止过（续费窗口已关、没有有效凭据、没有绑着的授权）后又来终止。
 var ErrAlreadyTerminated = errs.Newf(errs.Conflict, "这份订阅已经终止过了")
 
 // AdminTerminate 是后台终止一份订阅（用户账号不动）：生效中的改 expired（到期截到现在），续费窗口关上（之后只能新购），
 // 吊销全部有效链接凭据，解绑绑在它上面的独立节点授权，提交后通知名单把它移出节点。记录与账本都留着，不退款。reason 选填，去首尾空白后最多 200 字，不含 NUL。
-// 已终止（expired 且续费窗口已关）回 ErrAlreadyTerminated；已注销账号的订阅照 lockForAdmin 的口径拒绝。
+// 续费窗口已关的：还有有效凭据或绑着授权（自然关窗时绑着有效授权的不吊销链接，第 97 项，还在服务）照常终止、清掉它们；
+// 都没有了（终止过，或关窗时已吊销、也没有授权）回 ErrAlreadyTerminated。已注销账号的订阅照 lockForAdmin 的口径拒绝。
 func (s *Service) AdminTerminate(ctx context.Context, subID uuid.UUID, reason string) (AdminRotateResult, error) {
 	p, err := adminPrincipal(ctx)
 	if err != nil {
@@ -42,7 +43,13 @@ func (s *Service) AdminTerminate(ctx context.Context, subID uuid.UUID, reason st
 			return err
 		}
 		if sub.Status == StatusExpired && sub.RenewalClosedAt != nil {
-			return ErrAlreadyTerminated
+			left, err := s.repo.HasTerminateLeftovers(ctx, sub.ID)
+			if err != nil {
+				return subErr(err)
+			}
+			if !left {
+				return ErrAlreadyTerminated
+			}
 		}
 		emails, err := s.users.Emails(ctx, []uuid.UUID{sub.UserID})
 		if err != nil {

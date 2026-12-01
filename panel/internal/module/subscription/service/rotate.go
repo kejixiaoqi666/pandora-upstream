@@ -15,7 +15,9 @@ import (
 // rotateReason 是换链接时写在旧凭据上的吊销原因。
 const rotateReason = "rotated"
 
-// MyRotate 是用户端换链接：只给生效中的本人订阅做（不生效回 ErrRotateWhileExpired），旧链接立即失效、节点身份一起换，返回新链接。
+// MyRotate 是用户端换链接：给生效中的本人订阅做，旧链接立即失效、节点身份一起换，返回新链接。
+// 续费窗口已关、只靠独立节点授权服务的也能换（第 97 项；升级前关窗时链接已被吊销的，靠这个拿回链接）。
+// 过期还能续费的回 ErrRotateWhileExpired（续费后原链接自动恢复）；关窗不在服务的回 ErrRotateWhileEnded。
 func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error) {
 	p, err := principal(ctx)
 	if err != nil {
@@ -35,7 +37,18 @@ func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error)
 		if err != nil {
 			return err
 		}
-		if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, s.clock()) != StateLive {
+		now := s.clock()
+		switch StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, now) {
+		case StateLive:
+		case StateEnded:
+			serves, err := s.grantOnlyServing(ctx, sub.UserID, []uuid.UUID{sub.ID}, now)
+			if err != nil {
+				return err
+			}
+			if !serves[sub.ID] {
+				return ErrRotateWhileEnded
+			}
+		default:
 			return ErrRotateWhileExpired
 		}
 		if err := s.rotateLocked(ctx, sub, actorFrom(p), "user"); err != nil {

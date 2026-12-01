@@ -71,7 +71,7 @@ func notExhaustedCond(now time.Time, adminIDs []uuid.UUID) (string, []any) {
 }
 
 // grantOnlyCond 是「订阅本身不在生效期、只靠独立节点授权服务」的条件（表别名 s）：名单的 grant_only 一支与拉取的 pullGrantOnly
-// 只用它（ServesGrantOnly），名单里有它拉取就能拉，名单里没有拉取就拒。
+// 只用它（GrantOnlyServing），名单里有它拉取就能拉，名单里没有拉取就拒；用户端链接列表、换链接、「我的独立节点」也用它。
 //   - 订阅过期或停用（含续费窗口已关：买了独立节点，订阅关窗不影响它，用户 2026-11-21 定、待拍板第 97 项 Puck 代定 B）；
 //   - 绑着有效（未收回、未到期）的独立节点授权；
 //   - 流量按冻住的最后一期判（notExhaustedCond：过期后配额不再滚动，用户 12-01 定），用完就不服务；
@@ -86,12 +86,25 @@ func grantOnlyCond(now time.Time, adminIDs []uuid.UUID) (string, []any) {
 		AND ` + cond, append([]any{now, now}, args...)
 }
 
-// ServesGrantOnly 报告这份订阅此刻是不是只靠独立节点授权服务（grantOnlyCond，与名单 grant_only 一支同一个条件）。订阅拉取用。
-func (r *Repo) ServesGrantOnly(ctx context.Context, subID uuid.UUID, now time.Time, adminIDs []uuid.UUID) (bool, error) {
-	var out bool
+// GrantOnlyServing 是 ids 里此刻只靠独立节点授权服务的订阅（grantOnlyCond，与名单 grant_only 一支同一个条件），一条 SQL。
+// 订阅拉取、用户端换链接、「我的独立节点」用。
+func (r *Repo) GrantOnlyServing(ctx context.Context, ids []uuid.UUID, now time.Time, adminIDs []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return []uuid.UUID{}, nil
+	}
+	var out []uuid.UUID
 	cond, args := grantOnlyCond(now, adminIDs)
-	err := r.d.Conn(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM subscriptions s WHERE s.id = ? AND NOT s.activation_pending AND `+cond+`)`,
-		append([]any{subID}, args...)...).Scan(&out).Error
+	err := r.d.Conn(ctx).Raw(`SELECT s.id FROM subscriptions s WHERE s.id IN ? AND NOT s.activation_pending AND `+cond,
+		append([]any{ids}, args...)...).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// HasTerminateLeftovers 报告一份订阅还有没有终止要清的东西：有效凭据，或绑在它上面、没收回的独立节点授权（不看到期）。
+// 后台终止据此区分「自然关窗、还在服务」与「已终止过」（终止会吊销全部凭据、解绑全部授权）。
+func (r *Repo) HasTerminateLeftovers(ctx context.Context, subID uuid.UUID) (bool, error) {
+	var out bool
+	err := r.d.Conn(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM subscription_credentials WHERE subscription_id = ? AND status = 'active')
+		OR EXISTS (SELECT 1 FROM node_grants WHERE subscription_id = ? AND status = 'active')`, subID, subID).Scan(&out).Error
 	return out, mapErr(err)
 }
 

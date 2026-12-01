@@ -108,9 +108,12 @@ type LinkRow struct {
 	RenewalClosedAt *time.Time `gorm:"column:renewal_closed_at"`
 }
 
-// LinksByUser 读用户每份续费窗口没关、不是分销的订阅上 status='active' 的凭据，按凭据创建时间倒序。
-func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since time.Time) ([]LinkRow, error) {
+// LinksByUser 读用户每份不是分销的订阅上 status='active' 的凭据，按凭据创建时间倒序：续费窗口没关的，
+// 与窗口已关、此刻只靠独立节点授权服务的（grantOnlyCond，与名单、拉取同一个条件，第 97 项）。
+func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since, now time.Time, adminIDs []uuid.UUID) ([]LinkRow, error) {
 	var out []LinkRow
+	grantOnly, grantOnlyArgs := grantOnlyCond(now, adminIDs)
+	args := append([]any{since, userID}, grantOnlyArgs...)
 	err := r.d.Conn(ctx).Raw(`
 		SELECT sc.id AS credential_id,
 		       sc.subscription_id,
@@ -129,8 +132,8 @@ func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since time.Tim
 		 WHERE s.user_id = ?
 		   AND NOT s.reseller
 		   AND sc.status = 'active'
-		   AND s.renewal_closed_at IS NULL
-		 ORDER BY sc.created_at DESC, sc.id DESC`, since, userID).Scan(&out).Error
+		   AND (s.renewal_closed_at IS NULL OR (NOT s.activation_pending AND `+grantOnly+`))
+		 ORDER BY sc.created_at DESC, sc.id DESC`, args...).Scan(&out).Error
 	if err != nil {
 		return nil, mapErr(err)
 	}

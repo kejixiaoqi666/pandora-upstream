@@ -7,6 +7,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -40,4 +41,30 @@ func (s *Service) isAdmin(ctx context.Context, userID uuid.UUID) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// grantOnlyServing 是 userID 名下 ids 这几份订阅里此刻只靠独立节点授权服务的（repo.GrantOnlyServing，与名单同一个条件）。
+// 先不带管理员名单查（管理员只在流量用完时有差别）；有查不到的，再看主人是不是管理员，是就带上他重查一次：
+// 普通用户的拉取不因此多读一次管理员名单。
+func (s *Service) grantOnlyServing(ctx context.Context, userID uuid.UUID, ids []uuid.UUID, now time.Time) (map[uuid.UUID]bool, error) {
+	rows, err := s.repo.GrantOnlyServing(ctx, ids, now, nil)
+	if err != nil {
+		return nil, subErr(err)
+	}
+	if len(rows) < len(ids) {
+		admin, err := s.isAdmin(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if admin {
+			if rows, err = s.repo.GrantOnlyServing(ctx, ids, now, []uuid.UUID{userID}); err != nil {
+				return nil, subErr(err)
+			}
+		}
+	}
+	out := make(map[uuid.UUID]bool, len(rows))
+	for _, id := range rows {
+		out[id] = true
+	}
+	return out, nil
 }

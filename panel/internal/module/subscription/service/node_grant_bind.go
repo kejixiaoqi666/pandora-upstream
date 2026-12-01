@@ -74,12 +74,15 @@ func grantBindable(sum Summary, plans map[uuid.UUID]bool, open bool) bool {
 	return sum.State == StateLive && sum.PlanKind == catalogsvc.KindSubscription && (open || plans[sum.PlanID])
 }
 
-// grantServing 报告这份订阅此刻能不能用节点：生效中且流量没用完；订阅已过期（含续费窗口已关）的授权照常用（GrantOnly，
-// 用户 2026-11-21 定，关窗不影响它，第 97 项）。零值（授权没绑，或绑的那份不在用户名下）不能用。
-// 与 ServingSubscriptions 进名单的口径一致，只有一处不同（已知，归界面批次）：过期且冻住的流量用完的这里仍算能用；管理员豁免这里不管。
-func grantServing(sum Summary) bool {
+// grantServing 报告这份订阅此刻能不能用节点：生效中且流量没用完；不在生效期的（过期，含续费窗口已关，第 97 项）看 grantOnly，
+// 即名单 grant_only 一支的判断（grantOnlyServing：绑着有效授权、冻住的流量没用完）。零值（授权没绑，或绑的那份不在用户名下）不能用。
+// 生效中的管理员豁免这里不管（管理员不设配额）。
+func grantServing(sum Summary, grantOnly map[uuid.UUID]bool) bool {
+	if sum.ID == uuid.Nil {
+		return false
+	}
 	if sum.State != StateLive {
-		return sum.ID != uuid.Nil
+		return grantOnly[sum.ID]
 	}
 	return sum.TrafficLimit == nil || sum.TrafficUsed < *sum.TrafficLimit+sum.TrafficBonus
 }
@@ -147,6 +150,19 @@ func (s *Service) MyNodeGrants(ctx context.Context, userID uuid.UUID) ([]MyNodeG
 		byID[sum.ID] = sum
 	}
 	now := s.now()
+	// 绑着有效授权、不在生效期的那几份，一条 SQL 判名单资格
+	var notLive []uuid.UUID
+	for _, g := range rows {
+		if g.Status == NodeGrantActive && (g.ExpiresAt == nil || g.ExpiresAt.After(now)) && g.SubscriptionID != nil {
+			if sum, ok := byID[*g.SubscriptionID]; ok && sum.State != StateLive {
+				notLive = append(notLive, sum.ID)
+			}
+		}
+	}
+	grantOnly, err := s.grantOnlyServing(ctx, userID, notLive, now)
+	if err != nil {
+		return nil, err
+	}
 	out := []MyNodeGrant{}
 	seen := map[uuid.UUID]bool{}
 	for _, g := range rows {
@@ -166,7 +182,7 @@ func (s *Service) MyNodeGrants(ctx context.Context, userID uuid.UUID) ([]MyNodeG
 		switch {
 		case !live:
 			it.State = MyNodeGrantEnded
-		case g.SubscriptionID != nil && grantServing(byID[*g.SubscriptionID]):
+		case g.SubscriptionID != nil && grantServing(byID[*g.SubscriptionID], grantOnly):
 			it.State = MyNodeGrantActive
 		default:
 			it.State = MyNodeGrantPaused

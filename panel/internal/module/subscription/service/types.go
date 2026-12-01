@@ -122,6 +122,8 @@ var (
 	ErrStateChanged = errs.Newf(errs.Conflict, "这一份的状态刚变了，请刷新后重试")
 	// ErrRotateWhileExpired 是用户端在订阅不生效时换链接：续费后原链接自动恢复，过期期间换掉会让所有设备上的旧链接在续费后失效。
 	ErrRotateWhileExpired = errs.Newf(errs.Conflict, "这一份已过期，续费后原链接会自动恢复；过期期间不能换新链接")
+	// ErrRotateWhileEnded 是用户端给已停用（续费窗口已关）、也没有独立节点在用的那份换链接：关窗后不能续费，不提续费。
+	ErrRotateWhileEnded = errs.Newf(errs.Conflict, "这一份已停用，不能换新链接")
 	// ErrPullDenied 是订阅拉取认证不通过（前缀或令牌不对、凭据失效、订阅已停用、主人账号停用）：
 	// handler 一律回伪装 404，不区分原因。
 	ErrPullDenied = errs.New(errs.NotFound)

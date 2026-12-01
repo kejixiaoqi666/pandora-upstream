@@ -241,20 +241,20 @@ func (s *Service) CreateNodeOrder(ctx context.Context, in NodeOrderInput) (Creat
 // fulfilNode 节点购买单的履约：按商品找到节点，交给 subscription 落授权（新建授权或在原到期日上顺延一个周期，见 subsvc.ApplyNodePurchase）；
 // 什么也没开通时退回余额（refundEmptyNodePurchase）。返回授权履约后实际放着的那份（原来那份、改放到的那份，或下单后用户自己
 // 改放过去的那份），调用方把它写进订单的 subscription_id，订单与授权记的是同一份（改放的审计 node.grant_rebind_* 记原来选的与
-// 实际放进的）；没放进任何一份为 nil，订单照旧。
-func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (*uuid.UUID, error) {
+// 实际放进的）；没放进任何一份为 nil，订单写空（与授权一致）。refunded 为真表示什么也没开、已退回余额，订单照旧。
+func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (bound *uuid.UUID, refunded bool, err error) {
 	it, err := s.onlyItem(ctx, o)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if it.NodeProductID == nil || it.SnapshotInterval == nil || it.SnapshotIntervalCount == nil {
-		return nil, fmt.Errorf("order: 节点购买订单行缺商品或周期 %s", o.ID)
+		return nil, false, fmt.Errorf("order: 节点购买订单行缺商品或周期 %s", o.ID)
 	}
 	prod, err := s.catalog.NodeProduct(ctx, *it.NodeProductID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	bound, err := s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
+	bound, err = s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
 		UserID:        o.UserID,
 		NodeID:        prod.NodeID,
 		OrderID:       o.ID,
@@ -266,9 +266,9 @@ func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (
 		SubscriptionID: o.SubscriptionID,
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// 买家已持有长期有效的授权时 ApplyNodePurchase 什么也不做：这单退回余额并告警（node_refund.go）
-	_, err = s.refundEmptyNodePurchase(ctx, o, prod.NodeID, prod.NodeName)
-	return bound, err
+	refunded, err = s.refundEmptyNodePurchase(ctx, o, prod.NodeID, prod.NodeName)
+	return bound, refunded, err
 }
