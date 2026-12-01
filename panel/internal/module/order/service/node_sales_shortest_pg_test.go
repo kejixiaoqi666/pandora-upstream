@@ -101,7 +101,7 @@ func TestNodeSalesEstimateShortestPeriodPG(t *testing.T) {
 			s.gift(t, at(time.January, 1))
 			a, _, _ := s.buy(t, "91", "a")
 			b, _, _ := s.buy(t, "1", "b")
-			// 0 元的单：整单折扣到 0（节点单不能用券，这里直接改单，等同于 0 元履约的存量单）
+			// 产品路径造不出 0 元节点单（不能用券、价格 CHECK > 0、waived 只给升级单），这里直接改单，是防御用
 			s.e.mustExec(t, s.ctx, `UPDATE orders SET discount_amount = subtotal_amount, total_amount = 0, balance_applied = 0, payable_amount = 0, paid_amount = 0 WHERE id = ?`, b)
 			s.e.setGrantEnd(t, s.ctx, s.f.node, s.u, at(time.February, 6))
 			return out{at(time.January, 11), dec("61.64"), dec("84.50"), dec("91"), []uuid.UUID{a, b}}

@@ -282,9 +282,10 @@ func (sp paidSpan) days() int64 {
 	return int64((sp.end.Sub(sp.start) + day/2) / day)
 }
 
-// shortestPeriodDays 是这个价格一整期在日历上最短的天数（月 28、季 89、半年 181、年 365，天、周和带天数的一次性价是定数）。
-// PeriodEndFor 用 AddDate：从某月任一天起推一个月的长度就是起始那个月的天数，所以枚举 2027–2030（含一个闰年）每月 1 日起算
-// 就覆盖了所有可能的长度。
+// shortestPeriodDays 是这个价格一整期在日历上最短的天数（月 28、季 89、半年 181、年 365、两年 730、三年 1095）。
+// PeriodEndFor 用 AddDate（日子溢出顺延）：从某月任一天起推 n 个月的长度只取决于起始月，所以枚举 2027–2030（含一个闰年）
+// 每月 1 日起算就覆盖了所有可能的长度；站点时区的夏令时只差一小时，被 days() 的按天四舍五入吸收。节点价加档要重新核
+// （node_sales_period_test.go 的 nodeTierShortest）。
 func shortestPeriodDays(p subsvc.PriceSnapshot) int64 {
 	best := int64(-1)
 	for y := 2027; y <= 2030; y++ {
