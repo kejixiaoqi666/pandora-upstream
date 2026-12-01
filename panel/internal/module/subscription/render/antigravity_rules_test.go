@@ -28,18 +28,14 @@ func TestAntigravityTextProfiles(t *testing.T) {
 					t.Fatalf("规则缺失或重复: %s", rule)
 				}
 			}
-			// DOMAIN-WILDCARD 只给 Surge；Clash Meta 换成关键字兜底（Clash Verge Rev 等内核不认 DOMAIN-WILDCARD，整份配置报错）
+			// DOMAIN-WILDCARD 只给 Surge；Clash Meta 换成同义的 DOMAIN-REGEX（Clash Verge Rev 等内核不认 DOMAIN-WILDCARD，整份配置报错）
 			wildcard := "DOMAIN-WILDCARD,*cloudcode*.googleapis.com," + antigravityGroup
 			if strings.Contains(s, wildcard) != (f == FormatSurge) {
 				t.Fatalf("%s 的 wildcard 支持范围不符", f)
 			}
-			keyword := "DOMAIN-KEYWORD,cloudcode," + antigravityGroup + "\n"
-			wantKeyword := 0
-			if f == FormatClash {
-				wantKeyword = 1
-			}
-			if strings.Count(s, keyword) != wantKeyword {
-				t.Fatalf("%s 的 cloudcode 关键字兜底范围不符", f)
+			regex := "DOMAIN-REGEX," + antigravityDomainRegex + "," + antigravityGroup + "\n"
+			if strings.Contains(s, regex) != (f == FormatClash) {
+				t.Fatalf("%s 的 cloudcode 正则兜底范围不符", f)
 			}
 
 			body, _, count = RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: []Node{{Name: "bad", Type: "unsupported"}}, ProxyUUID: fixtureUUID})
@@ -163,6 +159,56 @@ func TestAntigravityNodeOnlyFormatsUnchanged(t *testing.T) {
 		body, _, _ := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: f, Nodes: sampleNodes()[:1], ProxyUUID: fixtureUUID})
 		if strings.Contains(string(body), antigravityGroup) || strings.Contains(string(body), "cloudcode") {
 			t.Fatalf("%s 节点型订阅不应混入 Antigravity 策略", f)
+		}
+	}
+}
+
+// Clash Meta 的 Antigravity 组只收 googleapis.com 下名字带 cloudcode 的域名：别的名字里带 cloudcode 的域名（如 cloudcode.cn）
+// 不能进组（组里没有节点时整组规则是 REJECT，会把这些站点拒掉）。按渲染出的规则逐条匹配，不看写法。
+func TestAntigravityClashFallbackStaysOnGoogleapis(t *testing.T) {
+	body, _, _ := RenderRequest(Request{RuleGroups: PresetRuleGroups(), Format: FormatClash, Nodes: []Node{nodeByName(t, "ss-aes128")}, ProxyUUID: fixtureUUID})
+	var rules [][2]string // 类型、值
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimPrefix(strings.TrimSpace(line), "- ")
+		kind, rest, ok := strings.Cut(line, ",")
+		value, target, ok2 := strings.Cut(rest, ",")
+		if ok && ok2 && target == antigravityGroup {
+			rules = append(rules, [2]string{kind, value})
+		}
+	}
+	matches := func(domain string) bool {
+		for _, r := range rules {
+			switch r[0] {
+			case "DOMAIN":
+				if domain == r[1] {
+					return true
+				}
+			case "DOMAIN-SUFFIX":
+				if domain == r[1] || strings.HasSuffix(domain, "."+r[1]) {
+					return true
+				}
+			case "DOMAIN-KEYWORD":
+				if strings.Contains(domain, r[1]) {
+					return true
+				}
+			case "DOMAIN-REGEX":
+				if regexp.MustCompile(r[1]).MatchString(domain) {
+					return true
+				}
+			default:
+				t.Fatalf("未覆盖的规则类型 %s", r[0])
+			}
+		}
+		return false
+	}
+	for _, d := range []string{"cloudcode.cn", "www.cloudcode.cn", "mycloudcode.example.com", "cloudcode.googleapis.com.example.com"} {
+		if matches(d) {
+			t.Errorf("%s 不该进 Antigravity 组", d)
+		}
+	}
+	for _, d := range []string{"cloudcode-pa.googleapis.com", "staging-cloudcode-pa.googleapis.com", "x.newcloudcode.googleapis.com"} {
+		if !matches(d) {
+			t.Errorf("%s 应进 Antigravity 组", d)
 		}
 	}
 }

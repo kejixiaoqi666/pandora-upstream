@@ -91,7 +91,7 @@ rules:
   - DOMAIN,cloudaicompanion.googleapis.com,REJECT
   - DOMAIN,daily-cloudcode-pa.sandbox.googleapis.com,REJECT
   - DOMAIN,autopush-cloudcode-pa.sandbox.googleapis.com,REJECT
-  - DOMAIN-KEYWORD,cloudcode,REJECT
+  - DOMAIN-REGEX,(^|\.)[^.]*cloudcode[^.]*\.googleapis\.com$,REJECT
   - DOMAIN,browser-intake-datadoghq.com,节点选择
   - DOMAIN,chat.openai.com.cdn.cloudflare.net,节点选择
   - DOMAIN,openai-api.arkoselabs.com,节点选择

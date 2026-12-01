@@ -194,7 +194,7 @@ func TestRuleGroupsOneOff(t *testing.T) {
 	if strings.Contains(s, "Claude") || strings.Contains(s, "claude") || strings.Contains(s, "GEOSITE,anthropic") {
 		t.Fatal("关掉的 Claude 组不该出现")
 	}
-	if !strings.Contains(s, "{name: Antigravity, type: select") || !strings.Contains(s, "DOMAIN-KEYWORD,cloudcode,Antigravity\n") {
+	if !strings.Contains(s, "{name: Antigravity, type: select") || !strings.Contains(s, "DOMAIN-REGEX,"+antigravityDomainRegex+",Antigravity\n") {
 		t.Fatal("开着的 Antigravity 组应照旧")
 	}
 }

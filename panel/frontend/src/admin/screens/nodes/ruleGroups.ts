@@ -93,6 +93,6 @@ export function draftsChanged(drafts: readonly RuleGroupDraft[], saved: readonly
 /** 预置组的说明：它们另带改不了的特殊规则 */
 export function presetNote(preset: string): string | null {
   if (preset === 'claude') return '预置组：另带改不了的浏览器例外（Chrome、Safari 打开 claude.com 走节点选择）。'
-  if (preset === 'antigravity') return '预置组：另带改不了的兜底规则 *cloudcode*.googleapis.com（Clash Meta 里按关键字 cloudcode 匹配）。'
+  if (preset === 'antigravity') return '预置组：另带改不了的兜底规则 *cloudcode*.googleapis.com。'
   return null
 }
