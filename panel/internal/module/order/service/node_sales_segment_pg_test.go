@@ -107,14 +107,7 @@ func TestServerDeleteBlockedByZeroCentPaidGrantPG(t *testing.T) {
 		t.Fatalf("夹具应是退 0 元的有效付费授权：%+v", sales)
 	}
 
-	_, rdb := testkit.Redis(t)
-	ns := nodesvc.New(noderepo.New(testkit.DB(t)), e.txm, e.svc.audit.(*auditsvc.Service), rdb)
-	ns.UseNodeSales(raceSales{o: e.svc})
-	ns.UseUsage(usagesvc.New(usagerepo.New(testkit.DB(t)), e.subs, nil))
-	var server uuid.UUID
-	if err := e.row(ctx, `SELECT server_id FROM nodes WHERE id = ?`, f.node).Scan(&server); err != nil {
-		t.Fatal(err)
-	}
+	ns, server := e.serverDeleter(t, ctx, f.node)
 	p, err := ns.PreviewServerDelete(ctx, server)
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +122,59 @@ func TestServerDeleteBlockedByZeroCentPaidGrantPG(t *testing.T) {
 	if st := e.strCol(t, ctx, `SELECT status FROM node_grants WHERE node_id = ? AND user_id = ?`, f.node, u); st != subsvc.NodeGrantActive {
 		t.Fatalf("挡住时授权不该动：%s", st)
 	}
+}
+
+// 授权上只有没记段的单（C2f 第二轮审查应改 5）：有没有付费授权按估出的段算，和记了段的同一个判断（spansRefund 的「还没用完」）。
+// 0.01 元的月单没记段、商品已下架，两天后退款截成 0：仍是有效的付费授权，删服务器 409 nodes_sold。
+// 后台再把到期延长 3 个月、两个月后：估出的付费段已用完，只剩后台延长的时间，不算付费授权（照第 32 项只作废）；
+// 修之前没记段的单只要实付为正就一律算付费授权，这里得 1。
+func TestServerDeleteUnrecordedPaidGrantPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "没记段一分钱")
+	e.mustExec(t, ctx, `UPDATE node_product_prices SET unit_amount = 0.01 WHERE id = ?`, f.month)
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	o := e.buyNode(t, ctx, u, f.month, "legacy-cent").OrderID
+	e.dropPeriods(t, ctx, o)
+	if _, err := cat.ArchiveNodeProduct(ctx, f.product, 1); err != nil {
+		t.Fatal(err)
+	}
+	paid := e.fulfilledAt(t, ctx, o)
+	e.svc.now = func() time.Time { return paid.Add(48 * time.Hour) }
+	if _, p := e.refundOf(t, ctx, f.node, u); !p.RefundTotal.IsZero() || p.PaidGrants != 1 {
+		t.Fatalf("没记段、退 0 元的付费授权应算有效的付费授权：%+v", p)
+	}
+	ns, server := e.serverDeleter(t, ctx, f.node)
+	p, err := ns.PreviewServerDelete(ctx, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = ns.DeleteServer(ctx, server, p.RowVersion)
+	if ee := errs.As(err); ee == nil || ee.Code != errs.Conflict || ee.Fields["reason"] != "nodes_sold" {
+		t.Fatalf("删服务器应 409 nodes_sold，得 %v", err)
+	}
+
+	e.setGrantEnd(t, ctx, f.node, u, e.grantEndOf(t, ctx, f.node, u).AddDate(0, 3, 0))
+	e.svc.now = func() time.Time { return paid.AddDate(0, 2, 0) }
+	if _, p := e.refundOf(t, ctx, f.node, u); p.PaidGrants != 0 || p.VoidOnly != 1 {
+		t.Fatalf("估出的付费段用完、只剩后台延长的时间，不算付费授权：%+v", p)
+	}
+}
+
+// serverDeleter 是能删 node 所在服务器的 node service（节点收尾经 raceSales 调这个 env 的 order service）与那台服务器。
+func (e *env) serverDeleter(t *testing.T, ctx context.Context, node uuid.UUID) (*nodesvc.Service, uuid.UUID) {
+	t.Helper()
+	_, rdb := testkit.Redis(t)
+	ns := nodesvc.New(noderepo.New(testkit.DB(t)), e.txm, e.svc.audit.(*auditsvc.Service), rdb)
+	ns.UseNodeSales(raceSales{o: e.svc})
+	ns.UseUsage(usagesvc.New(usagerepo.New(testkit.DB(t)), e.subs, nil))
+	var server uuid.UUID
+	if err := e.row(ctx, `SELECT server_id FROM nodes WHERE id = ?`, node).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	return ns, server
 }
 
 // backfillSQL 截出 00199 里「回填开始 / 回填结束」之间的语句，改成写进临时表 backfilled_periods。
@@ -338,9 +384,10 @@ func TestNodeSalesRefundLegacyThenRecordedPG(t *testing.T) {
 	}
 }
 
-// 旧单没记段、新单记了段，退款 = 新单按记下的段 + 旧单按旧算法的估算（各自不超过实付）：旧月单 → 后台改短到 10 天后 → 续月（记了段，
-// 从改短后的到期日起）。第 5 天删：旧单按旧算法从履约时刻往后排一个月、剩 d1 − 5 天；续的那段一天没用，全退 10。
-// 修之前整条授权按旧算法，续的那段被排到旧单一个月之后、被授权到期截掉大半。
+// 旧单没记段、新单记了段：旧月单 → 后台改短到 10 天后 → 续月（记了段，从改短后的到期日起）。第 5 天删：
+// 旧单按旧算法估成从履约时刻起的一个月，再和记了段的单按购买先后一起截（C2f 第二轮审查阻塞 2）：截到续的那段的起点，
+// 剩 5 天，退 10 × 5 ÷ d1；续的那段一天没用，全退 10，合计 11.61（d1 = 31）。
+// 上一轮的期望 18.38 是错的：估出的段不截，按一个月剩 d1 − 5 天退，把后台改短拿走、又被续费重新买下的那几天退了两次。
 func TestNodeSalesRefundLegacyEstimatePlusRecordedPG(t *testing.T) {
 	e, ctx := newEnv(t)
 	cat := nodeShopEnv(t, e)
@@ -357,7 +404,7 @@ func TestNodeSalesRefundLegacyEstimatePlusRecordedPG(t *testing.T) {
 
 	e.svc.now = func() time.Time { return start.Add(5*24*time.Hour + time.Hour) }
 	got, _ := e.refundOf(t, ctx, f.node, u)
-	mustEq(t, "新单的段 + 旧单的估算", got, money.MulRatio(dec("10"), d1-5, d1).Add(dec("10")))
+	mustEq(t, "新单的段 + 旧单截到新段起点的估算", got, money.MulRatio(dec("10"), 5, d1).Add(dec("10")))
 }
 
 // 后台把付费授权改短后用户再续费，两段重叠（C2f 审查阻塞 2）：买月 10 元 → 后台改短到付款后 2 天 → 再付 10 元续月（从改短后的到期起）。
@@ -379,6 +426,51 @@ func TestNodeSalesRefundShortenThenRenewPG(t *testing.T) {
 	got, _ := e.refundOf(t, ctx, f.node, u)
 	mustEq(t, "改短后续费", got, money.MulRatio(dec("10"), 2, d1).Add(dec("10")))
 }
+
+// 改短拿走的段排在后买的段之后（C2f 第二轮审查阻塞 1）：月 A 10 元 → 第二张单续上 → 后台改短到 A 付款后 2 天 → 第三张单从改短后的到期起，
+// 第三张单付款后 1 小时删。按购买先后截：A 截到第三段的起点、剩 2 天，退 10 × 2 ÷ d1；第二段整段在改短之后，被第三段截空，退 0；
+// 第三段一天没用，全退。修之前按起点排，第二段（起点最晚）排在第三段之后，反过来截了第三段、自己按授权到期退。
+func TestNodeSalesRefundCutInPurchaseOrderPG(t *testing.T) {
+	cases := []struct {
+		name          string
+		second, third func(nodeSaleFixture) uuid.UUID
+		thirdPaid     string
+		extend        bool // 删之前后台再把到期延长 6 个月
+	}{
+		// GPT：月 → 提前续季 → 改短 → 再买月：应退 10.64，修之前 15.99 那一类
+		{"月续季改短再买月", quarterPrice, monthPrice, "10", false},
+		// Opus：月 → 续季 → 改短 → 续月 → 后台延长 6 个月：应退 10.64，修之前把整个季度也退了（36.99 那一类）
+		{"月续季改短续月再延长", quarterPrice, monthPrice, "10", true},
+		// Opus：月 → 续月 → 改短 → 续季：应退 27.64，修之前季度被第二段截掉一大块（19.34 那一类）
+		{"月续月改短续季", monthPrice, quarterPrice, "27", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e, ctx := newEnv(t)
+			cat := nodeShopEnv(t, e)
+			e.mkPayProvider(t, ctx, "epay-ns")
+			f := mkNodeSale(t, e, ctx, cat, "购买先后"+c.name)
+			u := e.mkUser(t, ctx)
+			e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+			first := e.buyNode(t, ctx, u, f.month, "ord-1").OrderID
+			start := e.fulfilledAt(t, ctx, first)
+			d1 := spanDays(start, e.grantEndOf(t, ctx, f.node, u))
+			e.buyNode(t, ctx, u, c.second(f), "ord-2")
+			e.setGrantEnd(t, ctx, f.node, u, start.Add(2*24*time.Hour))
+			third := e.buyNode(t, ctx, u, c.third(f), "ord-3").OrderID
+			if c.extend {
+				e.setGrantEnd(t, ctx, f.node, u, e.grantEndOf(t, ctx, f.node, u).AddDate(0, 6, 0))
+			}
+
+			e.svc.now = func() time.Time { return e.fulfilledAt(t, ctx, third).Add(time.Hour) }
+			got, _ := e.refundOf(t, ctx, f.node, u)
+			mustEq(t, c.name, got, money.MulRatio(dec("10"), 2, d1).Add(dec(c.thirdPaid)))
+		})
+	}
+}
+
+func monthPrice(f nodeSaleFixture) uuid.UUID   { return f.month }
+func quarterPrice(f nodeSaleFixture) uuid.UUID { return f.quarter }
 
 // 续费之后再改短（对照）：买月 → 续月 → 后台改短到付款后 2 天。第一段剩 2 天，续的那段在到期之后，一天也用不上，退 0。
 func TestNodeSalesRefundRenewThenShortenPG(t *testing.T) {
