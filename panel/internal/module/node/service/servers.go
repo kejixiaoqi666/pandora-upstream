@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -357,82 +358,106 @@ func (s *Service) SetServerStatus(ctx context.Context, id uuid.UUID, rowVersion 
 // DeleteServer 一键删除服务器（用户 2026-11-28 定，照 Xboard：不用先退役、不用先挪走节点）：
 // 名下在役节点退役（从订阅与名单消失），草稿与已停用的解绑留作配置，落地在这台上的链式成员撤掉链路；
 // 服务器记为 retired 并软删。同一事务里吊销身份、作废未用令牌，提交后让会话层发 Tombstone 断流。历史流量与账本不动。
+//
+// 遇 40P01 / 40001 整笔重试，最多 serverDeleteAttempts 次，还不行回 409（C2f 第三轮审查应改 3）：锁序服务器 → 节点同心跳，
+// 与改节点端口、绑定、换机（节点 → 服务器）反序，同时操作同一台时可能死锁；整笔已回滚，重来是安全的。不要在已有事务里调。
 func (s *Service) DeleteServer(ctx context.Context, id uuid.UUID, rowVersion int64) error {
 	if rowVersion <= 0 {
 		return inventoryInvalid("row_version", serverRowVersionNeeded)
 	}
-	return s.tx.Do(ctx, func(ctx context.Context) error {
-		// 锁序服务器 → 节点，同心跳（RecordBeat 一条语句先改 servers 再改 nodes；反过来 40P01，C2f 第二轮审查应改 4）。
-		// 锁住服务器后绑定、改绑（要服务器行锁）进不来，名下节点不会再多；再按 id 锁住它们，核对、收尾、退役都在这把锁下，
-		// 期间上架商品（LockSaleNode 的 FOR UPDATE）等到提交后读到节点已退役（C2f 审查应改 2）
-		m, err := s.serverLockForWrite(ctx, id, rowVersion)
-		if err != nil {
+	for attempt := 1; ; attempt++ {
+		err := s.tx.Do(ctx, func(ctx context.Context) error { return s.deleteServerTx(ctx, id, rowVersion) })
+		if err == nil || !repo.IsRetryable(err) || ctx.Err() != nil {
 			return err
 		}
-		if err := s.repo.LockServerLiveNodes(ctx, id); err != nil {
-			return err
+		if attempt >= serverDeleteAttempts {
+			return inventoryConflict(serverDeleteBusyMsg)
 		}
-		// 软删把服务器记为 retired、名下在役节点退役（repo 的 SQL 里写死了这两种转换），先过转换表；
-		// 在役（ready）没有直达 retired 的边，删除按「先排空再退役」两步走，两条边都得在表里
-		viaDraining := CanServerTransition(m.Status, ServerDraining) && CanServerTransition(ServerDraining, ServerRetired)
-		if m.Status != ServerRetired && !CanServerTransition(m.Status, ServerRetired) && !viaDraining {
-			return errs.Wrap(errs.Internal, fmt.Errorf("服务器状态机不允许 %s -> %s", m.Status, ServerRetired))
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt*attempt) * 5 * time.Millisecond):
 		}
-		if !CanNodeTransition(NodeActive, NodeRetired) {
-			return errs.Wrap(errs.Internal, fmt.Errorf("节点状态机不允许 %s -> %s", NodeActive, NodeRetired))
-		}
-		live, err := s.refuseSoldNodes(ctx, id)
-		if err != nil {
-			return err
-		}
-		// 会退役的节点（退役是终态，同删节点）在同一事务里收尾：还卖着的上面已经挡住了，剩下的只有后台送的授权
-		// （或付费段已用完的），照删节点的口径只作废、不退款（第 32 项），退款合计必然是 0。收尾时重算的结果再按同一个
-		// sold 判一次：预检不加锁，期间有人买了、商品又上架了，就整笔回滚、同样回 409。只解绑的草稿与已停用节点留作配置，授权不动。
-		if s.sales != nil {
-			for _, r := range live {
-				if r.ServingStatus != NodeActive {
-					continue
-				}
-				impact, err := s.sales.WindDownNodeSales(ctx, r.ID, r.Name, decimal.Zero)
-				if err != nil {
-					return err
-				}
-				if impact.sold() {
-					return soldNodesError([]string{r.Name})
-				}
+	}
+}
+
+// serverDeleteAttempts 是删服务器遇到死锁或序列化失败时的总尝试次数。
+const serverDeleteAttempts = 3
+
+// serverDeleteBusyMsg 是删服务器重试用完仍死锁时回的 409 文案。
+const serverDeleteBusyMsg = "服务器或名下节点正在被修改，请稍后再试"
+
+func (s *Service) deleteServerTx(ctx context.Context, id uuid.UUID, rowVersion int64) error {
+	// 锁序服务器 → 节点，同心跳（RecordBeat 一条语句先改 servers 再改 nodes；反过来 40P01，C2f 第二轮审查应改 4）。
+	// 锁住服务器后绑定、改绑（要服务器行锁）进不来，名下节点不会再多；再按 id 锁住它们，核对、收尾、退役都在这把锁下，
+	// 期间上架商品（LockSaleNode 的 FOR UPDATE）等到提交后读到节点已退役（C2f 审查应改 2）
+	m, err := s.serverLockForWrite(ctx, id, rowVersion)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.LockServerLiveNodes(ctx, id); err != nil {
+		return err
+	}
+	// 软删把服务器记为 retired、名下在役节点退役（repo 的 SQL 里写死了这两种转换），先过转换表；
+	// 在役（ready）没有直达 retired 的边，删除按「先排空再退役」两步走，两条边都得在表里
+	viaDraining := CanServerTransition(m.Status, ServerDraining) && CanServerTransition(ServerDraining, ServerRetired)
+	if m.Status != ServerRetired && !CanServerTransition(m.Status, ServerRetired) && !viaDraining {
+		return errs.Wrap(errs.Internal, fmt.Errorf("服务器状态机不允许 %s -> %s", m.Status, ServerRetired))
+	}
+	if !CanNodeTransition(NodeActive, NodeRetired) {
+		return errs.Wrap(errs.Internal, fmt.Errorf("节点状态机不允许 %s -> %s", NodeActive, NodeRetired))
+	}
+	live, err := s.refuseSoldNodes(ctx, id)
+	if err != nil {
+		return err
+	}
+	// 会退役的节点（退役是终态，同删节点）在同一事务里收尾：还卖着的上面已经挡住了，剩下的只有后台送的授权
+	// （或付费段已用完的），照删节点的口径只作废、不退款（第 32 项），退款合计必然是 0。收尾时重算的结果再按同一个
+	// sold 判一次：预检不加锁，期间有人买了、商品又上架了，就整笔回滚、同样回 409。只解绑的草稿与已停用节点留作配置，授权不动。
+	if s.sales != nil {
+		for _, r := range live {
+			if r.ServingStatus != NodeActive {
+				continue
+			}
+			impact, err := s.sales.WindDownNodeSales(ctx, r.ID, r.Name, decimal.Zero)
+			if err != nil {
+				return err
+			}
+			if impact.sold() {
+				return soldNodesError([]string{r.Name})
 			}
 		}
-		if err := s.releaseChainLinksOfServer(ctx, id); err != nil {
-			return err
-		}
-		silenced, unbound, nodeIDs, err := s.repo.DetachServerNodes(ctx, id)
-		if err != nil {
-			return serverWriteErr(err)
-		}
-		ok, err := s.repo.SoftDeleteServer(ctx, id, rowVersion)
-		if err != nil {
-			return serverWriteErr(err)
-		}
-		if !ok {
-			return serverVersionConflict(m.RowVersion)
-		}
-		s.serverChanged(ctx, realtime.OpDelete, id)
-		s.nodesChanged(ctx, nodeIDs)
-		revoked, voided, err := s.revokeServerIdentities(ctx, id, identityRevokeReasonDeleted, TombstoneServerDeleted)
-		if err != nil {
-			return err
-		}
-		if err := s.serverAudit(ctx, "server.delete", id, map[string]any{
-			"status": m.Status, "silenced_nodes": silenced, "unbound_nodes": unbound,
-			"revoked_identity_ids": identityIDStrings(revoked),
-			"voided_tokens":        voided,
-		}); err != nil {
-			return err
-		}
-		s.MarkUsersChanged(ctx)
-		s.MarkConfigChanged(ctx)
-		return nil
-	})
+	}
+	if err := s.releaseChainLinksOfServer(ctx, id); err != nil {
+		return err
+	}
+	silenced, unbound, nodeIDs, err := s.repo.DetachServerNodes(ctx, id)
+	if err != nil {
+		return serverWriteErr(err)
+	}
+	ok, err := s.repo.SoftDeleteServer(ctx, id, rowVersion)
+	if err != nil {
+		return serverWriteErr(err)
+	}
+	if !ok {
+		return serverVersionConflict(m.RowVersion)
+	}
+	s.serverChanged(ctx, realtime.OpDelete, id)
+	s.nodesChanged(ctx, nodeIDs)
+	revoked, voided, err := s.revokeServerIdentities(ctx, id, identityRevokeReasonDeleted, TombstoneServerDeleted)
+	if err != nil {
+		return err
+	}
+	if err := s.serverAudit(ctx, "server.delete", id, map[string]any{
+		"status": m.Status, "silenced_nodes": silenced, "unbound_nodes": unbound,
+		"revoked_identity_ids": identityIDStrings(revoked),
+		"voided_tokens":        voided,
+	}); err != nil {
+		return err
+	}
+	s.MarkUsersChanged(ctx)
+	s.MarkConfigChanged(ctx)
+	return nil
 }
 
 // lockServerForNodes 锁服务器行（FOR UPDATE）并检查能不能再放一个节点：不存在 422、已退役 409、容量满 409。

@@ -320,7 +320,13 @@ func TestServerDeleteVsCreateNodeProductPG(t *testing.T) {
 
 	deleted := make(chan error, 1)
 	go func() { deleted <- ns.DeleteServer(ctx, server, rv) }()
-	<-gate.paused
+	select {
+	case <-gate.paused:
+	case err := <-deleted:
+		t.Fatalf("删服务器没走到节点收尾就返回：%v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("删服务器 10 秒没走到节点收尾")
+	}
 	created := make(chan error, 1)
 	go func() {
 		_, err := cat.CreateNodeProduct(ctx, catalogsvc.NodeProductInput{
@@ -332,14 +338,14 @@ func TestServerDeleteVsCreateNodeProductPG(t *testing.T) {
 	select {
 	case err := <-created:
 		close(gate.released)
-		t.Fatalf("删服务器持着节点锁时上架不该提交（%v；删服务器 %v）", err, <-deleted)
+		t.Fatalf("删服务器持着节点锁时上架不该提交（%v；删服务器 %v）", err, within(t, deleted, "删服务器"))
 	case <-time.After(300 * time.Millisecond):
 	}
 	close(gate.released)
-	if err := <-deleted; err != nil {
+	if err := within(t, deleted, "删服务器"); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-created; errs.As(err) == nil || errs.As(err).Code != errs.ValidationFailed {
+	if err := within(t, created, "上架"); errs.As(err) == nil || errs.As(err).Code != errs.ValidationFailed {
 		t.Fatalf("节点退役后上架应 422，得 %v", err)
 	}
 	if n := e.count(t, ctx, `SELECT count(*) FROM node_products WHERE node_id = ? AND status = 'active'`, f.node); n != 0 {
@@ -352,24 +358,7 @@ func TestServerDeleteVsCreateNodeProductPG(t *testing.T) {
 // 修之前删服务器先锁节点：手里有 id 较小的节点时心跳已改了 servers，放开后删服务器去锁服务器、心跳等节点，40P01。
 func TestServerDeleteVsHeartbeatNoDeadlockPG(t *testing.T) {
 	e, ctx, ns, f := raceEnv(t)
-	if _, err := e.svc.catalog.(*catalogsvc.Service).ArchiveNodeProduct(ctx, f.product, 1); err != nil {
-		t.Fatal(err)
-	}
-	var server uuid.UUID
-	var rv int64
-	if err := e.row(ctx, `SELECT s.id, s.row_version FROM servers s JOIN nodes n ON n.server_id = s.id WHERE n.id = ?`, f.node).Scan(&server, &rv); err != nil {
-		t.Fatal(err)
-	}
-	var other uuid.UUID
-	if err := e.row(ctx, `INSERT INTO nodes (name, display_name, server_id, serving_status, node_type, server_host, server_port, listen_l4,
-		protocol_schema_version, protocol_config) VALUES (?, '同机第二个', ?, 'active', 'vless', 'node.example.test', 24002, 'tcp', 1, '{}'::jsonb) RETURNING id`,
-		"同机-"+randHex(6), server).Scan(&other); err != nil {
-		t.Fatal(err)
-	}
-	lo, hi := f.node, other
-	if hi.String() < lo.String() {
-		lo, hi = hi, lo
-	}
+	server, rv, lo, hi := twoNodeServer(t, e, ctx, f)
 
 	hold := testkit.DB(t).Conn(context.Background()).Begin()
 	if err := hold.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE`, hi).Error; err != nil {
@@ -389,7 +378,7 @@ func TestServerDeleteVsHeartbeatNoDeadlockPG(t *testing.T) {
 	waitLockedOn(t, e, ctx, "jsonb_to_recordset")
 	hold.Rollback()
 
-	derr, berr := <-deleted, <-beat
+	derr, berr := within(t, deleted, "删服务器"), within(t, beat, "心跳")
 	if deadlocked(derr) || deadlocked(berr) {
 		t.Fatalf("删服务器与心跳死锁：删服务器 %v；心跳 %v", derr, berr)
 	}
@@ -398,5 +387,102 @@ func TestServerDeleteVsHeartbeatNoDeadlockPG(t *testing.T) {
 	}
 	if n := e.count(t, ctx, `SELECT count(*) FROM nodes WHERE id IN ? AND serving_status = 'retired'`, []uuid.UUID{lo, hi}); n != 2 {
 		t.Fatalf("两个在役节点都该退役，得 %d", n)
+	}
+}
+
+// within 等 ch 的一个值，10 秒没等到就判失败，免得卡住的并发用例挂到 go test 超时。
+func within[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s 10 秒没返回", what)
+		panic("unreachable")
+	}
+}
+
+// twoNodeServer 下架 f 的商品，在 f 节点所在的服务器上再建一个在役节点；返回服务器、它的版本，以及两个节点按 id 的小与大。
+func twoNodeServer(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture) (server uuid.UUID, rv int64, lo, hi uuid.UUID) {
+	t.Helper()
+	if _, err := e.svc.catalog.(*catalogsvc.Service).ArchiveNodeProduct(ctx, f.product, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.row(ctx, `SELECT s.id, s.row_version FROM servers s JOIN nodes n ON n.server_id = s.id WHERE n.id = ?`, f.node).Scan(&server, &rv); err != nil {
+		t.Fatal(err)
+	}
+	var other uuid.UUID
+	if err := e.row(ctx, `INSERT INTO nodes (name, display_name, server_id, serving_status, node_type, server_host, server_port, listen_l4,
+		protocol_schema_version, protocol_config) VALUES (?, '同机第二个', ?, 'active', 'vless', 'node.example.test', 24002, 'tcp', 1, '{}'::jsonb) RETURNING id`,
+		"同机-"+randHex(6), server).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	lo, hi = f.node, other
+	if hi.String() < lo.String() {
+		lo, hi = hi, lo
+	}
+	return server, rv, lo, hi
+}
+
+// deleteServerAsVictim 让删服务器连续 rounds 次成为死锁的牺牲方，返回 DeleteServer 的结果。每一轮：一个事务占着 id 较大的节点，
+// 删服务器锁住服务器后卡在它上面；这个事务再去锁服务器，成环。删服务器等得早，先跑死锁检测，被选为牺牲方（40P01），
+// 这个事务拿到服务器锁。还要下一轮时，先让下一个事务排上那个节点、删服务器的重试排上服务器，再放开这一个。
+func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc.Service, f nodeSaleFixture, rounds int) error {
+	t.Helper()
+	server, rv, _, hi := twoNodeServer(t, e, ctx, f)
+	db := testkit.DB(t)
+	hold := db.Conn(context.Background()).Begin()
+	if err := hold.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE /* c2f-hold-node */`, hi).Error; err != nil {
+		t.Fatal(err)
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- ns.DeleteServer(ctx, server, rv) }()
+	for r := 1; ; r++ {
+		waitLockedOn(t, e, ctx, "FOR NO KEY UPDATE")
+		if err := hold.Exec(`SELECT id FROM servers WHERE id = ? FOR UPDATE /* c2f-hold-server */`, server).Error; err != nil {
+			hold.Rollback()
+			t.Fatalf("第 %d 轮持锁的事务成了死锁的牺牲方（应是删服务器）：%v", r, err)
+		}
+		if r == rounds {
+			hold.Rollback()
+			break
+		}
+		next := db.Conn(context.Background()).Begin()
+		nextErr := make(chan error, 1)
+		go func() {
+			nextErr <- next.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE /* c2f-hold-node */`, hi).Error
+		}()
+		waitLockedOn(t, e, ctx, "c2f-hold-node")
+		waitLockedOn(t, e, ctx, "FROM servers s WHERE")
+		hold.Rollback()
+		if err := within(t, nextErr, "下一轮持锁"); err != nil {
+			t.Fatal(err)
+		}
+		hold = next
+	}
+	return within(t, deleted, "删服务器")
+}
+
+// 删服务器成了死锁的牺牲方，整笔重试后成功（C2f 第三轮审查应改 3）：锁序是对的（服务器 → 节点，同心跳），与改节点端口、绑定
+// （节点 → 服务器）反序时仍可能 40P01。修之前死锁原样往上抛，后台拿到 500「服务暂时不可用」。
+func TestServerDeleteRetriesDeadlockPG(t *testing.T) {
+	e, ctx, ns, f := raceEnv(t)
+	if err := deleteServerAsVictim(t, e, ctx, ns, f, 1); err != nil {
+		t.Fatalf("死锁一次后重试应成功，得 %v", err)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM nodes WHERE id = ? AND serving_status = 'retired'`, f.node); n != 1 {
+		t.Fatal("重试成功后节点应已退役")
+	}
+}
+
+// 三次都成了死锁的牺牲方：回 409「服务器或名下节点正在被修改，请稍后再试」，什么都不改。修之前是 500。
+func TestServerDeleteRetryExhaustedConflictPG(t *testing.T) {
+	e, ctx, ns, f := raceEnv(t)
+	err := deleteServerAsVictim(t, e, ctx, ns, f, 3)
+	if ee := errs.As(err); ee == nil || ee.Code != errs.Conflict || ee.Message != "服务器或名下节点正在被修改，请稍后再试" {
+		t.Fatalf("重试用完应 409，得 %v", err)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM nodes WHERE id = ? AND serving_status = 'active'`, f.node); n != 1 {
+		t.Fatal("没删成，节点应仍在役")
 	}
 }
