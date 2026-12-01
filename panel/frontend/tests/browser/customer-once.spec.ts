@@ -47,9 +47,11 @@ test('D：一次性新购、叠加、换成按时间的套餐', async ({ browser
     await planCard(page, once.name).getByRole('link', { name: '再买一份' }).click()
     await expect(page.getByRole('heading', { level: 1, name: `买${once.name}` })).toBeVisible()
     const choices = page.getByRole('radiogroup', { name: `${once.name}放到哪里` })
+    // 落点选项要等 /v1/me/checkout/landings 回来才渲染（之前是骨架屏，h1 已经在了）。radiogroup 还没出来时
+    // 「选中的 0 个」立刻成立、allInnerTexts 也不等待，会读到空表：先等到「另开一份」，再看预选、读全部选项。
+    await expect(choices.getByRole('radio', { name: /^另开一份/ })).toBeVisible()
     await expect(choices.getByRole('radio', { checked: true })).toHaveCount(0)
     const options = (await choices.getByRole('radio').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
-    expect(options.some((o) => o.startsWith('另开一份')), `选项里要有另开一份：${options.join(' / ')}`).toBe(true)
     await narrowShot(page, 'D2-landing')
     await choices.getByRole('radio', { name: new RegExp(`^叠加到你的${once.name}`) }).click()
     await expect(page.getByRole('heading', { level: 1, name: '叠加' })).toBeVisible()
