@@ -199,24 +199,44 @@ func buildGroups(items []core.Outbound, objects map[string]outbound.Outbound) (m
 }
 
 // Select 只报告会选哪个出站（诊断、SS UDP 按目标复查路由用）。数据面建上游走 routedDataPlane 的
-// DialTCP / ListenUDP：一次 MatchAudit 同时给出出站与审计编号，再经 dialTag / listenTag 拨号。
+// DialTCP / ListenUDP：经 route 一次匹配同时给出出站、审计编号与解析，再经 dialTag / listenTag 拨号。
 func (r *Runtime) Select(meta route.Meta) string {
 	return r.engine.Match(meta)
 }
 
-// route 按 meta 选出站，同一次匹配交回首条命中规则的审计编号（route.Engine.Route），分流为域名目标解析过时把结果
-// 一并交回（outbound.Routed），调用方放进拨号的 ctx：直连只连分流判过的地址，不再查第二次 DNS。
+// route 按 meta 选出站，同一次匹配交回首条命中规则的审计编号（route.Engine.MatchAudit / Route），分流为域名目标
+// 解析过时把结果一并交回（outbound.Routed），调用方放进拨号的 ctx：直连只连分流判过的地址，不再查第二次 DNS。
+// 用不到按需解析时（目标是 IP、没有域名、表里没有 IP 类条件）直接 MatchAudit，与改前同一条路：不装解析闭包（它
+// 捕获 ctx，要逃逸到堆上），也不构造 Resolution、不多拷 Meta（守卫 TestSelectRouteNoAllocWithoutIPRules，同机
+// 对比见 PR #126）。拨号与建上游每条连接走一次，用它；UDP 逐包复查的 SelectRoute 只要出站，手工展开了同一个判断
+// （多一层不能内联的调用就多拷一次一百多字节的 Meta，同机实测每次约 9 ns）。
 func (r *Runtime) route(ctx context.Context, meta route.Meta) (string, int64, *outbound.Routed) {
-	meta = r.withRuleResolve(ctx, meta)
-	tag, audit, res := r.engine.Route(meta)
+	if r.plainMatch(&meta) {
+		tag, audit := r.engine.MatchAudit(meta)
+		return tag, audit, nil
+	}
+	return r.routeResolving(ctx, meta)
+}
+
+// plainMatch 报告 meta 用不到按需解析：目标是 IP、没有域名，或表里没有 IP 类条件。
+func (r *Runtime) plainMatch(meta *route.Meta) bool {
+	return meta.IP.IsValid() || meta.Domain == "" || !r.engine.ResolvesDomains()
+}
+
+// routeResolving 是 route 用得到按需解析的那一段：目标只有域名、表里有 IP 类条件。
+func (r *Runtime) routeResolving(ctx context.Context, m route.Meta) (string, int64, *outbound.Routed) {
+	if m.ResolveIP == nil { // 调用方已经装了（SS 的 UDP 读循环只查缓存）就不换
+		m.ResolveIP = ruleResolveFunc(ctx, m.Domain)
+	}
+	tag, audit, res := r.engine.Route(m)
 	if !res.Done {
 		return tag, audit, nil
 	}
-	return tag, audit, outbound.NewRouted(meta.Domain, res.All, res.Use)
+	return tag, audit, outbound.NewRouted(m.Domain, res.All, res.Use)
 }
 
 // dialTag 经选好的出站 tag 拨上游：tag 是出站组时按组成员依次试（uid 定 hash 策略的成员），否则直接经出站集合拨，
-// 出站租约跟着返回的 socket 走。选 tag 由调用方做（routedDataPlane 一次 MatchAudit 同时拿到审计编号）。
+// 出站租约跟着返回的 socket 走。选 tag 由调用方做（routedDataPlane 经 route 一次匹配同时拿到审计编号与解析）。
 func (r *Runtime) dialTag(ctx context.Context, tag string, uid int64, destination M.Socksaddr) (net.Conn, error) {
 	if g := r.groups[tag]; g != nil {
 		return groupDial(ctx, g, uid, func(member string) (net.Conn, error) {
@@ -235,28 +255,28 @@ func (r *Runtime) listenTag(ctx context.Context, tag string, uid int64, destinat
 	return r.outbound.ListenUDP(ctx, tag, destination)
 }
 
+// ruleLookup 是分流按需解析用的解析器：阻塞解析（LookupNetIP）与只查缓存（Peek，SS 的 UDP 读循环用）。
+// 生产用 *outbound.CachedResolver；做成接口只为测试数每个名字被问了几次（缓存之上的调用次数）。
+type ruleLookup interface {
+	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+	Peek(network, host string, owner int64) ([]netip.Addr, bool)
+}
+
 // ruleResolver 是 IP 类规则按需解析域名目标用的解析器：全进程共用的那一份。解析结果经 ctx 带进拨号与发包
 // （Runtime.route），直连不再自己解析这个名字。做成变量只为测试换成计数的。
-var ruleResolver = outbound.SystemResolver()
+var ruleResolver ruleLookup = outbound.SystemResolver()
 
-// withRuleResolve 给 meta 装上 IP 类规则的按需解析（route.Meta.ResolveIP）：阻塞解析，在会话自己的 goroutine
-// 里用；等多久受 ctx 与解析器自己的上限（outbound 的 dnsLookupTimeout，5 秒）约束，解析失败返回空，这些规则
-// 不命中。调用方已经装了（SS 的 UDP 读循环只查缓存）就不换。用不到时不装（目标是 IP、没有域名、表里没有
-// IP 类条件）：闭包捕获 ctx 要逃逸到堆上，每次匹配多一次分配（守卫 TestSelectRouteNoAllocWithoutIPRules）。
-func (r *Runtime) withRuleResolve(ctx context.Context, meta route.Meta) route.Meta {
-	if meta.ResolveIP != nil || meta.IP.IsValid() || meta.Domain == "" || !r.engine.ResolvesDomains() {
-		return meta
+// ruleResolveFunc 是 IP 类规则对域名目标的按需解析（route.Meta.ResolveIP）：阻塞解析，在会话自己的 goroutine 里用；
+// 等多久受 ctx 与解析器自己的上限（outbound 的 dnsLookupTimeout，5 秒）约束，解析失败返回空，这些规则不命中。
+// ctx 里已经有这个名字的分流结果（UDP 会话先按首包复查、再建上游）就用那次的，不再解析，判出同一个出站。
+func ruleResolveFunc(ctx context.Context, domain string) func(string) []netip.Addr {
+	if routed := outbound.RoutedFrom(ctx, domain); routed != nil {
+		return func(string) []netip.Addr { return routed.All }
 	}
-	if routed := outbound.RoutedFrom(ctx, meta.Domain); routed != nil {
-		// 同一个名字已经分流过一次（UDP 会话先按首包复查、再建上游）：用那次的结果，不再解析，判出同一个出站。
-		meta.ResolveIP = func(string) []netip.Addr { return routed.All }
-		return meta
-	}
-	meta.ResolveIP = func(host string) []netip.Addr {
+	return func(host string) []netip.Addr {
 		addrs, _ := ruleResolver.LookupNetIP(ctx, "ip", host)
 		return addrs
 	}
-	return meta
 }
 
 // Close 先停成员的检查循环（检查经出站集合拨号，要在集合关之前停），再关出站集合。

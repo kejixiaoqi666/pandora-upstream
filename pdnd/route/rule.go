@@ -318,8 +318,12 @@ func addPorts(list []string, exact *map[uint16]bool, ranges *[]portRange) error 
 // 同一条件的多个取值是**或**关系（列表里任一命中即可）。
 // 这与 sing-box 和 xray 的语义一致。
 func (e *Engine) Match(m Meta) string {
-	tag, _, _ := e.Route(m)
-	return tag
+	domain := e.target(&m)
+	ips := targetIPs{domain: domain, resolve: m.ResolveIP} // 不取 &m：取了 m 就逃逸到堆上，每次 Match 多一次分配
+	if i := e.first(&m, domain, &ips); i >= 0 {
+		return e.rules[i].OutboundTag
+	}
+	return e.final
 }
 
 // Resolution 是一次匹配为只有域名的目标做过的按需解析（Meta.ResolveIP）。数据面把它带到拨号与发包：路由按哪些
@@ -336,32 +340,57 @@ type Resolution struct {
 	Use []netip.Addr
 }
 
-// Route 同 MatchAudit，另报告这次匹配为域名目标做过的解析（Resolution）。
+// Route 同 MatchAudit，另报告这次匹配为域名目标做过的解析（Resolution）。Match、MatchAudit 不经过它：用不到
+// 解析结果的调用方（诊断、目标用不到按需解析的数据面）不付构造它的开销。
 func (e *Engine) Route(m Meta) (string, int64, Resolution) {
-	domain := strings.ToLower(strings.TrimSuffix(m.Domain, "."))
-	if !m.IP.IsValid() && looksLikeIP(domain) {
-		// 「域名」其实是 IP 字面量（可能带方括号，如 [::1]）：按 IP 比，否则 IP 类规则比不到它；域名类条件照旧比字符串。
-		if ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(domain, "["), "]")); err == nil {
-			m.IP = ip
-		}
+	domain := e.target(&m)
+	ips := targetIPs{domain: domain, resolve: m.ResolveIP}
+	i := e.first(&m, domain, &ips)
+	tag, audit, matched := e.final, int64(0), (*Rule)(nil)
+	if i >= 0 {
+		tag, audit, matched = e.rules[i].OutboundTag, e.rules[i].Audit, &e.rules[i]
 	}
-	ips := targetIPs{domain: domain, resolve: m.ResolveIP} // 不取 &m：取了 m 就逃逸到堆上，每次 Match 多一次分配
-	for i := range e.rules {
-		if e.rules[i].match(&m, domain, &ips) {
-			return e.rules[i].OutboundTag, e.rules[i].Audit, ips.resolution(&e.rules[i], domain)
-		}
+	if !ips.known {
+		return tag, audit, Resolution{}
 	}
-	return e.final, 0, ips.resolution(nil, domain)
+	return tag, audit, ips.resolution(matched, domain)
 }
 
-// looksLikeIP 粗筛可能是 IP 字面量的「域名」：带方括号或冒号（IPv6），或以数字结尾（IPv4；真域名的顶级域不是纯数字）。
-// 普通域名不调 netip.ParseAddr：它的错误值要装箱，每次匹配多一次分配。
-func looksLikeIP(domain string) bool {
-	if domain == "" {
-		return false
+// first 按顺序比，返回第一条命中的规则的下标，都不中返回 -1。
+func (e *Engine) first(m *Meta, domain string, ips *targetIPs) int {
+	for i := range e.rules {
+		if e.rules[i].match(m, domain, ips) {
+			return i
+		}
 	}
-	last := domain[len(domain)-1]
-	return domain[0] == '[' || strings.IndexByte(domain, ':') >= 0 || (last >= '0' && last <= '9')
+	return -1
+}
+
+// target 规范化 m 的目标，返回比域名类条件用的域名（小写、去结尾点）。目标 IP 带 zone（::1%lo、fe80::1%eth0，协议把
+// 带 zone 的字面量解析成了地址）时去掉 zone 再比：ipSet 对带 zone 的地址一律不命中（同 netip.Prefix.Contains），不去掉
+// 的话写成 ::1%lo 就绕过「::1/128 → 拦截」，拨号照样连到 ::1。zone 只选网卡、地址不变，所以按地址判；拨号仍用原目标，
+// 不在这里拒绝。「域名」字段里写的 IP 字面量在 targetIPs.lookup 里认（比到 IP 类条件时才认，域名目标的热路径不多开销）。
+func (e *Engine) target(m *Meta) string {
+	if m.IP.Is6() && m.IP.Zone() != "" { // Is6 先挡掉 IPv4：Zone() 要解一次 unique 句柄
+		m.IP = m.IP.WithZone("")
+	}
+	return strings.ToLower(strings.TrimSuffix(m.Domain, "."))
+}
+
+// literalIP 认「域名」字段里写的 IP 字面量（可能带方括号与 zone，如 [::1%lo]），返回去掉 zone 的地址。先粗筛（带方括号
+// 或冒号是 IPv6，以数字结尾是 IPv4：真域名的顶级域不是纯数字），普通域名不调 netip.ParseAddr：它的错误值要装箱，多一次分配。
+func literalIP(domain string) (netip.Addr, bool) {
+	if domain == "" {
+		return netip.Addr{}, false
+	}
+	if last := domain[len(domain)-1]; domain[0] != '[' && strings.IndexByte(domain, ':') < 0 && (last < '0' || last > '9') {
+		return netip.Addr{}, false
+	}
+	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(domain, "["), "]"))
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return ip.WithZone(""), true
 }
 
 // targetIPs 是一次 Match 里只有域名的目标给 IP 类规则比的地址：第一次用到才经 Meta.ResolveIP 解析，
@@ -369,15 +398,32 @@ func looksLikeIP(domain string) bool {
 type targetIPs struct {
 	domain   string
 	resolve  func(host string) []netip.Addr
-	resolved bool
+	resolved bool // 已经取过地址（lookup）
+	known    bool // 取到了：域名是 IP 字面量，或经 resolve 解析过（失败也算，addrs 为空）
 	addrs    []netip.Addr
 }
 
-// resolution 是这次匹配的解析结果；matched 是命中的规则，走兜底时为 nil。
-func (t *targetIPs) resolution(matched *Rule, domain string) Resolution {
-	if !t.resolved || t.domain == "" || t.resolve == nil {
-		return Resolution{}
+// lookup 第一次用到时取地址：没有 resolve 时为空（同改前，域名目标不比 IP 类规则；数据面在表里有 IP 类条件时总会装）；
+// 「域名」是 IP 字面量（[::1]、127.0.0.1、::1%lo）就是它自己、不解析，否则写进域名字段就绕过 IP 段规则；其余经
+// resolve 解析。
+func (t *targetIPs) lookup() {
+	if t.resolved {
+		return
 	}
+	t.resolved = true
+	if t.domain == "" || t.resolve == nil {
+		return
+	}
+	t.known = true
+	if ip, ok := literalIP(t.domain); ok {
+		t.addrs = []netip.Addr{ip}
+	} else {
+		t.addrs = t.resolve(t.domain)
+	}
+}
+
+// resolution 是这次匹配的解析结果（调用方已确认 known）；matched 是命中的规则，走兜底时为 nil。
+func (t *targetIPs) resolution(matched *Rule, domain string) Resolution {
 	res := Resolution{Done: true, All: t.addrs, Use: t.addrs}
 	if matched == nil {
 		return res
@@ -409,12 +455,7 @@ func (t *targetIPs) resolution(matched *Rule, domain string) Resolution {
 // matchResolved 是目标只有域名时网段（规则自己的 ip_cidr，或规则集里的网段条目）的比法：任一解析出的地址落在
 // set 里即算命中。
 func (t *targetIPs) matchResolved(set *ipSet) bool {
-	if !t.resolved {
-		t.resolved = true
-		if t.domain != "" && t.resolve != nil {
-			t.addrs = t.resolve(t.domain)
-		}
-	}
+	t.lookup()
 	for _, a := range t.addrs {
 		if set.contains(a) {
 			return true

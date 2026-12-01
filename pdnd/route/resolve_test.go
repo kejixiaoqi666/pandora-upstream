@@ -163,6 +163,7 @@ func TestRouteResolutionUseMatchedAddrs(t *testing.T) {
 		{"规则集靠域名条目命中：全部", []RawRule{mixed}, Meta{Domain: "x.safe.test"}, "relay", false, nil},
 		{"比过 IP 规则后落到兜底：全部", []RawRule{blockOut}, Meta{Domain: "out.test"}, "direct", true, []string{"203.0.113.9", "198.51.100.1"}},
 		{"比过 IP 规则后命中端口规则：全部", []RawRule{blockOut, port}, Meta{Domain: "out.test", Port: 8443}, "relay", true, []string{"203.0.113.9", "198.51.100.1"}},
+		{"前面的 IP 规则解析过没中，后面靠规则集域名条目命中：全部", []RawRule{blockOut, mixed}, Meta{Domain: "x.safe.test"}, "relay", true, []string{"203.0.113.9", "8.8.8.8"}},
 		{"没比到 IP 规则：没解析", []RawRule{port, cidr}, Meta{Domain: "multi.test", Port: 8443}, "relay", false, nil},
 		{"目标是 IP：没解析", []RawRule{cidr}, Meta{IP: netip.MustParseAddr("10.0.0.1"), Domain: "multi.test"}, "relay", false, nil},
 	}
@@ -192,21 +193,39 @@ func TestRouteResolutionUseMatchedAddrs(t *testing.T) {
 	}
 }
 
-// 「域名」字段里写的是 IP 字面量（带或不带方括号）时按 IP 比：否则 [::1]、127.0.0.1 写进域名字段就绕过「IP 段 →
-// 拦截」（出站拨号时 sing 的地址解析会去掉方括号、照样连到这个 IP）。不用解析器。
+// 「域名」字段里写的是 IP 字面量（带或不带方括号、带 zone）时按 IP 比：否则 [::1]、::1%lo 写进域名字段就绕过「IP 段 →
+// 拦截」（出站拨号时 sing 的地址解析会去掉方括号、照样连到这个 IP）。字面量就是它自己的地址，不问解析器。
 func TestIPLiteralInDomainMatchesIPRules(t *testing.T) {
 	e, _, err := Compile([]RawRule{{Matcher: map[string]any{"ip_cidr": []any{"127.0.0.0/8", "::1/128"}}, OutboundTag: "block"}},
 		map[string]bool{"direct": true, "block": true}, "direct", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range []string{"[::1]", "::1", "127.0.0.1", "[127.0.0.1]", "127.0.0.1."} {
-		if got := e.Match(Meta{Domain: d}); got != "block" {
+	r := &countingResolve{}
+	for _, d := range []string{"[::1]", "::1", "127.0.0.1", "[127.0.0.1]", "127.0.0.1.", "::1%lo", "[::1%lo]", "::1%0"} {
+		if got := e.Match(Meta{Domain: d, ResolveIP: r.fn}); got != "block" {
 			t.Fatalf("域名字段 %q 得到 %s，应按 IP 命中拦截", d, got)
 		}
 	}
+	if r.calls != 0 {
+		t.Fatalf("IP 字面量问了解析器 %d 次（%v），应为 0", r.calls, r.hosts)
+	}
+	// 目标本身就是带 zone 的 IP（协议把 IP 字面量解析成了地址）：去掉 zone 再比，绕不过网段。
+	for _, ip := range []string{"::1%lo", "::1%0"} {
+		if got := e.Match(Meta{IP: netip.MustParseAddr(ip)}); got != "block" {
+			t.Fatalf("目标 IP %s 得到 %s，应按地址命中拦截", ip, got)
+		}
+	}
+	pub, _, err := Compile([]RawRule{{Matcher: map[string]any{"ip_cidr": "2001:db8::/32"}, OutboundTag: "block"}},
+		map[string]bool{"direct": true, "block": true}, "direct", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pub.Match(Meta{Domain: "2001:db8::1%eth0", ResolveIP: r.fn}); got != "block" {
+		t.Fatalf("2001:db8::1%%eth0 得到 %s，应命中 2001:db8::/32", got)
+	}
 	for _, d := range []string{"127.0.0.1.test", "localhost", "a1", "1"} {
-		if got := e.Match(Meta{Domain: d}); got != "direct" {
+		if got := e.Match(Meta{Domain: d, ResolveIP: r.fn}); got != "direct" {
 			t.Fatalf("域名 %q 得到 %s，不该当 IP", d, got)
 		}
 	}

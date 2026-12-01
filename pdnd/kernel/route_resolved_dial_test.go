@@ -89,6 +89,9 @@ func TestTCPDialUsesRoutedAddrs(t *testing.T) {
 	byName := M.Socksaddr{Fqdn: "localhost", Port: port}
 	only6 := core.Route{Matcher: map[string]any{"ip_cidr": "::1/128"}, OutboundTag: "d"}
 	only4 := core.Route{Matcher: map[string]any{"ip_cidr": "127.0.0.0/8"}, OutboundTag: "d"}
+	blockV6 := core.Route{Matcher: map[string]any{"ip_cidr": "::1/128"}, OutboundTag: BlockTag}
+	audited6, audited4 := only6, only4 // 带审计编号：选出站走同一次匹配（route.Engine.Route），解析照样带到拨号
+	audited6.Audit, audited4.Audit = 21, 22
 	for _, tc := range []struct {
 		name    string
 		routing *core.Routing
@@ -97,9 +100,14 @@ func TestTCPDialUsesRoutedAddrs(t *testing.T) {
 	}{
 		{"::1 → 直连，兜底拦截，prefer_ipv4：只连 ::1", routedRouting(outbound.StrategyPreferIPv4, BlockTag, only6), byName, "6"},
 		{"127/8 → 直连，兜底拦截，prefer_ipv6：只连 127.0.0.1", routedRouting(outbound.StrategyPreferIPv6, BlockTag, only4), byName, "4"},
+		{"带审计的 ::1 → 直连，兜底拦截，prefer_ipv4：只连 ::1", routedRouting(outbound.StrategyPreferIPv4, BlockTag, audited6), byName, "6"},
+		{"带审计的 127/8 → 直连，兜底拦截，prefer_ipv6：只连 127.0.0.1", routedRouting(outbound.StrategyPreferIPv6, BlockTag, audited4), byName, "4"},
 		{"::1 → 直连，ipv4_only：取舍后没有地址，连不上", routedRouting(outbound.StrategyIPv4Only, BlockTag, only6), byName, ""},
 		{"比过拦截规则落到兜底：全部地址照策略", routedRouting(outbound.StrategyPreferIPv6, "d", core.Route{Matcher: map[string]any{"ip_cidr": "192.0.2.0/24"}, OutboundTag: BlockTag}), byName, "6"},
 		{"对照：目标是 IP，不受影响", routedRouting(outbound.StrategyPreferIPv6, BlockTag, only4), M.ParseSocksaddrHostPort("127.0.0.1", port), "4"},
+		{"::1 拦截、兜底直连：::1%lo 绕不过", routedRouting(outbound.StrategyPreferIPv4, "d", blockV6), M.Socksaddr{Fqdn: "::1%lo", Port: port}, ""},
+		{"::1 拦截、兜底直连：[::1%lo] 绕不过", routedRouting(outbound.StrategyPreferIPv4, "d", blockV6), M.Socksaddr{Fqdn: "[::1%lo]", Port: port}, ""},
+		{"对照：::1 拦截、兜底直连，127.0.0.1 照常", routedRouting(outbound.StrategyPreferIPv4, "d", blockV6), M.ParseSocksaddrHostPort("127.0.0.1", port), "4"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := dialFamilyViaSS2022(t, tc.routing, tc.target); got != tc.want {
@@ -115,13 +123,13 @@ func TestTCPDialUsesRoutedAddrs(t *testing.T) {
 func TestTCPDialNoSecondLookup(t *testing.T) {
 	port := familyEchoTCP(t)
 	up := &countingUpstream{table: map[string][]netip.Addr{"rebind.test": {netip.MustParseAddr("127.0.0.1")}}}
-	useRuleResolver(t, up)
+	rl := useRuleResolver(t, up)
 	routing := routedRouting(outbound.StrategyPreferIPv4, BlockTag, core.Route{Matcher: map[string]any{"ip_cidr": "127.0.0.0/8"}, OutboundTag: "d"})
 	if got := dialFamilyViaSS2022(t, routing, M.Socksaddr{Fqdn: "rebind.test", Port: port}); got != "4" {
 		t.Fatalf("连进端点的族 %q，期望按分流时的 127.0.0.1 连上", got)
 	}
-	if n := up.calls.Load(); n != 1 {
-		t.Fatalf("规则解析器被问了 %d 次，期望 1 次", n)
+	if n := rl.asked("rebind.test"); n != 1 {
+		t.Fatalf("分流解析了 %d 次，期望 1 次", n)
 	}
 }
 
@@ -172,6 +180,106 @@ func TestUDPLaterTargetUsesRoutedAddrs(t *testing.T) {
 			}
 			if got := familyEcho(pc, later, 3); got != "x6" {
 				t.Fatalf("同一目标再发（不再复查）回显 %q，期望 \"x6\"", got)
+			}
+		})
+	}
+}
+
+// twoAddrEchoUDP 在 127.0.0.1 与 127.0.0.2 的同一个端口上各起一个 UDP 回显，回显后面补上收包的是哪一个（"1" / "2"）。
+func twoAddrEchoUDP(t *testing.T) uint16 {
+	t.Helper()
+	for range 20 {
+		a, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := a.LocalAddr().(*net.UDPAddr).Port
+		b, err := net.ListenPacket("udp4", fmt.Sprintf("127.0.0.2:%d", port))
+		if err != nil {
+			_ = a.Close()
+			continue
+		}
+		for pc, tag := range map[net.PacketConn]string{a: "1", b: "2"} {
+			t.Cleanup(func() { _ = pc.Close() })
+			go func() {
+				buf := make([]byte, 2048)
+				for {
+					n, from, err := pc.ReadFrom(buf)
+					if err != nil {
+						return
+					}
+					_, _ = pc.WriteTo(append(buf[:n:n], tag...), from)
+				}
+			}()
+		}
+		return uint16(port)
+	}
+	t.Fatal("找不到 127.0.0.1 与 127.0.0.2 同时空着的端口")
+	return 0
+}
+
+// 会话的地址缓存只在同一次分流时命中：A 发通（缓存 A 的地址 127.0.0.1）；换到 B，分流放行但挑不到地址（B 只有 ::1，
+// 上游是 udp4），地址缓存仍是 A；规则热换成只许 127.0.0.2，再发 A：重新分流交回的 Use 是 [127.0.0.2]，包要发往 .2。
+// 改前缓存只比目标名，照旧发往 .1（审查探针复现：hy2、TUIC 与 SS 都是）。
+func TestUDPAddrCacheBoundToRouted(t *testing.T) {
+	port := twoAddrEchoUDP(t)
+	up := &countingUpstream{table: map[string][]netip.Addr{
+		"a.test": {netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.2")},
+		"b.test": {netip.MustParseAddr("::1")},
+	}}
+	useRuleResolver(t, up)
+	routes := func(v4 string) *core.Routing {
+		return routedRouting(outbound.StrategyPreferIPv4, BlockTag,
+			core.Route{Matcher: map[string]any{"ip_cidr": v4}, OutboundTag: "d"},
+			core.Route{Matcher: map[string]any{"ip_cidr": "::1/128"}, OutboundTag: "d"})
+	}
+	a, b := M.Socksaddr{Fqdn: "a.test", Port: port}, M.Socksaddr{Fqdn: "b.test", Port: port}
+	for _, proto := range udpFamilyProtos(a) {
+		if proto.name != "hysteria2" && proto.name != "tuic" && proto.name != "shadowsocks" {
+			continue
+		}
+		t.Run(proto.name, func(t *testing.T) {
+			user := core.User{ID: 7314, UUID: "6b1f6f2e-2a43-4c38-9f36-6f7f3c0a7414"}
+			c, inPort, tag := startLifecycleCore(t, lifecycleProto{name: proto.inbound, raw: proto.raw(t), routing: routes("127.0.0.0/8")}, []core.User{user})
+			pc := proto.open(t, proto.inbound, inPort, user)
+			if got := familyEcho(pc, a, 3); got != "x1" {
+				t.Fatalf("A 回显 %q，期望 \"x1\"", got)
+			}
+			if got := familyEcho(pc, b, 3); got != "" { // udp4 上游发不出 ::1：分流放行、挑地址失败
+				t.Fatalf("B 回显 %q，应发不出去", got)
+			}
+			if err := c.SetRouting(tag, routes("127.0.0.2/32")); err != nil {
+				t.Fatal(err)
+			}
+			if got := familyEcho(pc, a, 5); got != "x2" {
+				t.Fatalf("换回 A 回显 %q，期望 \"x2\"（重新分流后只许 127.0.0.2）", got)
+			}
+		})
+	}
+}
+
+// UDP 会话首包就发往域名：建会话时先复查（hy2 / TUIC 的 newUDPRouteGuard、SS 的 establishUDPSession）再建上游
+// （ListenUDP 又分流一次），第二次要用第一次的结果（ctx 里的 Routed），分流只解析这个名字一次；首包发出时也不再解析。
+// 不带的话建上游时再问一次（缓存命中也算一次）：两次之间 DNS 换了答案，会话的出站与第一个包的地址就各按一份判。
+func TestUDPFirstDomainRoutesOnce(t *testing.T) {
+	port := twoAddrEchoUDP(t)
+	up := &countingUpstream{table: map[string][]netip.Addr{"first.test": {netip.MustParseAddr("127.0.0.1")}}}
+	routing := routedRouting(outbound.StrategyPreferIPv4, BlockTag, core.Route{Matcher: map[string]any{"ip_cidr": "127.0.0.0/8"}, OutboundTag: "d"})
+	target := M.Socksaddr{Fqdn: "first.test", Port: port}
+	for _, proto := range udpFamilyProtos(target) {
+		if proto.name != "hysteria2" && proto.name != "tuic" && proto.name != "shadowsocks" {
+			continue // 其余协议建上游时只分流一次（Runtime.ListenUDP）
+		}
+		t.Run(proto.name, func(t *testing.T) {
+			rl := useRuleResolver(t, up)
+			user := core.User{ID: 7315, UUID: "6b1f6f2e-2a43-4c38-9f36-6f7f3c0a7415"}
+			_, inPort, _ := startLifecycleCore(t, lifecycleProto{name: proto.inbound, raw: proto.raw(t), routing: routing}, []core.User{user})
+			pc := proto.open(t, proto.inbound, inPort, user)
+			if got := familyEcho(pc, target, 3); got != "x1" {
+				t.Fatalf("回显 %q，期望 \"x1\"", got)
+			}
+			if n := rl.asked("first.test"); n != 1 {
+				t.Fatalf("分流解析了 first.test %d 次，期望 1 次", n)
 			}
 		})
 	}

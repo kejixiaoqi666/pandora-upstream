@@ -29,6 +29,10 @@ const (
 	// 一个包就能触发一次解析：不设上限的话，一个用户发往一串不同域名，上游 DNS 卡住时每个名字都占一个
 	// goroutine 和一个 socket 直到超时。dnsMaxEntries 只封住已经解析完的，dnsLookupTimeout 只封住存活时间。
 	dnsMaxPeekInflight = 256
+	// dnsPeekPerOwnerDiv：一个发起者（Peek 的 owner，SS 传用户号）至多占全进程名额的 1/4（同 hy2 下行批量名额的
+	// 每用户份额 hy2DownlinkBatchPerUser）。不分份额时一个用户发往一串不同域名、上游卡住，就能把 256 个名额全占满，
+	// 别的用户发往新域名的包在这几秒里一次解析都发不起来；分了之后占满全局要 4 个用户一起。
+	dnsPeekPerOwnerDiv = 4
 )
 
 type dnsEntry struct {
@@ -44,8 +48,9 @@ type dnsCall struct {
 	done  chan struct{}
 	addrs []netip.Addr
 	err   error
-	// peek 为真表示由 Peek 发起，占着 CachedResolver.peeking 的一个名额，解析结束时归还。
-	peek bool
+	// peek 为真表示由 Peek 发起，占着 CachedResolver.peeking 与 owner 份额（peekingBy）的各一个名额，解析结束时归还。
+	peek  bool
+	owner int64
 }
 
 // CachedResolver 给任意 Resolver 加上面说的缓存与合并。零值不可用，用 NewCachedResolver。
@@ -57,10 +62,11 @@ type CachedResolver struct {
 	// maxPeek 是 Peek 后台解析的在途上限（dnsMaxPeekInflight；测试可调小）。
 	maxPeek int
 
-	mu       sync.Mutex
-	entries  map[string]*dnsEntry
-	inflight map[string]*dnsCall
-	peeking  int // Peek 发起、还没结束的解析数
+	mu        sync.Mutex
+	entries   map[string]*dnsEntry
+	inflight  map[string]*dnsCall
+	peeking   int           // Peek 发起、还没结束的解析数
+	peekingBy map[int64]int // 同上，按 owner 分；归零即删
 }
 
 // NewCachedResolver 包住 upstream（nil 即系统解析器）。
@@ -69,12 +75,13 @@ func NewCachedResolver(upstream Resolver) *CachedResolver {
 		upstream = net.DefaultResolver
 	}
 	return &CachedResolver{
-		upstream: upstream,
-		timeout:  dnsLookupTimeout,
-		maxPeek:  dnsMaxPeekInflight,
-		now:      time.Now,
-		entries:  make(map[string]*dnsEntry),
-		inflight: make(map[string]*dnsCall),
+		upstream:  upstream,
+		timeout:   dnsLookupTimeout,
+		maxPeek:   dnsMaxPeekInflight,
+		now:       time.Now,
+		entries:   make(map[string]*dnsEntry),
+		inflight:  make(map[string]*dnsCall),
+		peekingBy: make(map[int64]int),
 	}
 }
 
@@ -121,7 +128,9 @@ func (r *CachedResolver) LookupNetIP(ctx context.Context, network, host string) 
 //
 // 后台解析有全局在途上限（maxPeek）：满了就不发起，照样返回 false。调用方必须把 false 当「还不知道」，
 // 不能当「解析失败」放行（SS 把这个包丢掉、计 resolve）；名额腾出来之后再到的包会重新发起。
-func (r *CachedResolver) Peek(network, host string) ([]netip.Addr, bool) {
+//
+// owner 是发起者（SS 传用户号）：一个发起者至多占全进程名额的 1/dnsPeekPerOwnerDiv，用满时只有它发不起新的解析。
+func (r *CachedResolver) Peek(network, host string, owner int64) ([]netip.Addr, bool) {
 	key := network + "|" + host
 	now := r.now()
 	r.mu.Lock()
@@ -129,13 +138,14 @@ func (r *CachedResolver) Peek(network, host string) ([]netip.Addr, bool) {
 		r.mu.Unlock()
 		return cloneAddrs(e.addrs), true
 	}
-	if r.inflight[key] != nil || r.peeking >= r.maxPeek {
+	if r.inflight[key] != nil || r.peeking >= r.maxPeek || r.peekingBy[owner] >= max(1, r.maxPeek/dnsPeekPerOwnerDiv) {
 		r.mu.Unlock()
 		return nil, false
 	}
-	call := &dnsCall{done: make(chan struct{}), peek: true}
+	call := &dnsCall{done: make(chan struct{}), peek: true, owner: owner}
 	r.inflight[key] = call
 	r.peeking++
+	r.peekingBy[owner]++
 	r.mu.Unlock()
 	go r.lookup(context.Background(), key, network, host, call)
 	return nil, false
@@ -156,6 +166,9 @@ func (r *CachedResolver) lookup(ctx context.Context, key, network, host string, 
 	delete(r.inflight, key)
 	if call.peek {
 		r.peeking--
+		if r.peekingBy[call.owner]--; r.peekingBy[call.owner] <= 0 {
+			delete(r.peekingBy, call.owner)
+		}
 	}
 	if err != nil {
 		// 上游坏了而手里有不太旧的结果：先用着，并在 dnsNegativeTTL 内不再问上游（否则

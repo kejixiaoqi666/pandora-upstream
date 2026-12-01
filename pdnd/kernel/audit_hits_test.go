@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -100,5 +101,31 @@ func TestRuleToGroupListensViaMemberUDP(t *testing.T) {
 		_ = pc.Close()
 		cancel()
 		_ = rt.Close()
+	}
+}
+
+// 审计规则带 IP 类条件时，域名目标按分流解析出的地址命中并计数（与选出站同一次匹配、同一次解析）；目标本身是 IP
+// 的走 MatchAudit 快路径，同样计数。只比域名字符串的话，域名目标永远计不到这条审计。拨号只连 Use 见
+// TestTCPDialUsesRoutedAddrs 带审计的两格。
+func TestAuditedIPRuleCountsDomainTarget(t *testing.T) {
+	lookups := useRuleResolver(t, outbound.SystemResolver())
+	rt, err := Build(&core.Routing{Routes: []core.Route{{Matcher: map[string]any{"ip_cidr": loopbackCIDRs}, OutboundTag: BlockTag, Audit: 9}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	var store auditStore
+	p := &routedDataPlane{current: rt, tag: "in", audits: &store}
+	for _, dest := range []M.Socksaddr{{Fqdn: "localhost", Port: 80}, M.ParseSocksaddrHostPort("127.0.0.1", 80)} {
+		if conn, err := p.DialTCP(context.Background(), route.Meta{UserID: 4, Network: "tcp", Domain: dest.Fqdn, IP: dest.Addr, Port: 80}, dest); err == nil {
+			_ = conn.Close()
+			t.Fatalf("%s：应被 IP 段规则拦下", dest)
+		}
+		if got := store.take("in"); len(got) != 1 || got[0].UserID != 4 || got[0].AuditID != 9 || got[0].Hits != 1 {
+			t.Fatalf("%s：审计应计一次：%+v", dest, got)
+		}
+	}
+	if n := lookups.asked("localhost"); n != 1 {
+		t.Fatalf("localhost 应只解析一次，实际 %d 次", n)
 	}
 }

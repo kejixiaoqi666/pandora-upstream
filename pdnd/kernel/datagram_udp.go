@@ -150,26 +150,28 @@ type hy2PacketTryReader interface {
 	TryReadPacket(*buf.Buffer) (M.Socksaddr, bool)
 }
 
-// hy2UDPResolver 缓存上一包目标的解析结果。
+// hy2UDPResolver 缓存上一包目标的解析结果，连同它是按哪一次分流解析的（lastRouted）。
 type hy2UDPResolver struct {
-	ctx      context.Context
-	upstream net.PacketConn // 解析按它所属出站的策略、挑它发得出去的那一族（resolveUDPAddr）
-	last     M.Socksaddr
-	addr     net.Addr // 直连是 *net.UDPAddr，中转是带域名的 M.Socksaddr（resolveUDPAddr）
-	resolved time.Time
+	ctx        context.Context
+	upstream   net.PacketConn // 解析按它所属出站的策略、挑它发得出去的那一族（resolveUDPAddr）
+	last       M.Socksaddr
+	lastRouted *outbound.Routed
+	addr       net.Addr // 直连是 *net.UDPAddr，中转是带域名的 M.Socksaddr（resolveUDPAddr）
+	resolved   time.Time
 }
 
-// routed 是守卫交回的分流解析（udpRouteGuard.allows，没有为 nil）：直连只发往分流判过的地址。缓存过期后重解时
-// 守卫交回的仍是同一份（同一目标连续发包不再分流），所以会话里发往同一目标的包一直用分流时的地址。
+// routed 是守卫交回的分流解析（udpRouteGuard.allows，没有为 nil）：直连只发往分流判过的地址。缓存只在同一个目标、
+// 同一次分流（同一个 Routed）时命中：守卫对同一目标连续发包交回同一份；目标换走再换回来会重新分流、交回新的一份，
+// 这时 DNS 结果或热换后的规则可能让能发的地址变了，旧地址不能再用（守卫 TestUDPAddrCacheBoundToRouted）。
 func (r *hy2UDPResolver) resolve(destination M.Socksaddr, routed *outbound.Routed) (net.Addr, error) {
-	if r.addr != nil && destination == r.last && (destination.IsIP() || time.Since(r.resolved) < hy2UDPResolveTTL) {
+	if r.addr != nil && destination == r.last && routed == r.lastRouted && (destination.IsIP() || time.Since(r.resolved) < hy2UDPResolveTTL) {
 		return r.addr, nil
 	}
 	addr, err := resolveUDPAddr(outbound.WithRouted(r.ctx, routed), r.upstream, destination)
 	if err != nil {
 		return nil, err
 	}
-	r.last, r.addr, r.resolved = destination, addr, time.Now()
+	r.last, r.lastRouted, r.addr, r.resolved = destination, routed, addr, time.Now()
 	return addr, nil
 }
 
@@ -337,7 +339,7 @@ func (w *hy2BatchWriter) flushBatch(from int) (int64, error) {
 //     （与它的 TCP 同口径），再挑本机 socket 发得出去的那一族（pickUDPAddrFor），返回 *net.UDPAddr；
 //   - 中转（租约交出 nil：出站不在本机解析）：域名原样交给远端（返回 M.Socksaddr），同 TCP。本机解析的话，只有
 //     远端解析得了的域名发不出去，两地 DNS 不同时还会发错目标；
-//   - 不经出站租约的裸 socket（测试替身）：系统解析，取第一个。
+//   - 不经出站租约的裸 socket（测试替身）：ctx 里有分流结果（outbound.Routed）就取它的 Use 的第一个，否则系统解析取第一个。
 //
 // 节点总带宽的包装（bandwidthPacketConn）先剥掉再看：它只限速，不改上游是哪一种。这里只认得这一种内核包装：
 // 以后在出站租约外面再套别的包装（不实现 DomainResolverProvider），中转租约会落到最后一种、退回本机解析，
@@ -367,7 +369,14 @@ func resolveUDPAddr(ctx context.Context, upstream net.PacketConn, destination M.
 		}
 		return udpAddrOf(pick, destination.Port), nil
 	}
-	addrs, err := outbound.SystemResolver().LookupNetIP(ctx, "ip", destination.Fqdn)
+	// 裸 socket 只有测试替身；分流为这个名字解析过时照样只用分流判过的地址（兜底，与租约那一路同口径）。
+	var addrs []netip.Addr
+	var err error
+	if routed := outbound.RoutedFrom(ctx, destination.Fqdn); routed != nil {
+		addrs = routed.Use
+	} else {
+		addrs, err = outbound.SystemResolver().LookupNetIP(ctx, "ip", destination.Fqdn)
+	}
 	if err == nil && len(addrs) == 0 {
 		err = fmt.Errorf("no address")
 	}

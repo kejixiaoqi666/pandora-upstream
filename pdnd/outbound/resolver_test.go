@@ -277,7 +277,7 @@ func TestCachedResolverPeek(t *testing.T) {
 	up := &scriptedUpstream{answers: map[string][]netip.Addr{"a.example": {addrA}}, block: make(chan struct{})}
 	r, _ := newTestResolver(up)
 	for range 20 {
-		if got, ok := r.Peek("ip", "a.example"); ok || got != nil {
+		if got, ok := r.Peek("ip", "a.example", 1); ok || got != nil {
 			t.Fatalf("解析还没完成，Peek 得到 %v %v", got, ok)
 		}
 	}
@@ -290,7 +290,7 @@ func TestCachedResolverPeek(t *testing.T) {
 	if got := <-waited; len(got) != 1 || got[0] != addrA {
 		t.Fatalf("与 Peek 发起的解析合并的 LookupNetIP 得到 %v", got)
 	}
-	if got, ok := r.Peek("ip", "a.example"); !ok || len(got) != 1 || got[0] != addrA {
+	if got, ok := r.Peek("ip", "a.example", 1); !ok || len(got) != 1 || got[0] != addrA {
 		t.Fatalf("解析完 Peek 得到 %v %v", got, ok)
 	}
 	if n := up.calls.Load(); n != 1 {
@@ -300,12 +300,12 @@ func TestCachedResolverPeek(t *testing.T) {
 	up.mu.Lock()
 	up.fail = errors.New("nxdomain")
 	up.mu.Unlock()
-	if _, ok := r.Peek("ip", "nx.example"); ok {
+	if _, ok := r.Peek("ip", "nx.example", 1); ok {
 		t.Fatal("没解析过的名字 Peek 应没命中")
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		got, ok := r.Peek("ip", "nx.example")
+		got, ok := r.Peek("ip", "nx.example", 1)
 		if ok {
 			if got != nil {
 				t.Fatalf("解析失败后 Peek 得到 %v，期望空", got)
@@ -322,12 +322,13 @@ func TestCachedResolverPeek(t *testing.T) {
 // Peek 后台解析有全局在途上限：上游 DNS 卡住时，一串不同的名字（一个用户发往随机子域名就是这样）只起
 // dnsMaxPeekInflight 个解析，不再每个名字一个 goroutine；满了的 Peek 照样返回没命中（调用方按「还不知道」
 // 丢包）。解析结束、名额归还后，新的名字照常发起。改前 10000 个名字留下 10000 个在途解析与 goroutine。
+// 这里用 16 个发起者，单个发起者的份额见 TestCachedResolverPeekPerOwnerShare。
 func TestCachedResolverPeekBoundsInflight(t *testing.T) {
 	up := &scriptedUpstream{block: make(chan struct{})}
 	r, _ := newTestResolver(up)
 	before := runtime.NumGoroutine()
 	for i := range 10000 {
-		if _, ok := r.Peek("ip", fmt.Sprintf("n%d.example", i)); ok {
+		if _, ok := r.Peek("ip", fmt.Sprintf("n%d.example", i), int64(i%16)); ok { // 16 个发起者，各自份额之和超过全局上限
 			t.Fatalf("第 %d 个名字 Peek 命中了", i)
 		}
 	}
@@ -364,13 +365,57 @@ func TestCachedResolverPeekBoundsInflight(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	calls := up.calls.Load()
-	if _, ok := r.Peek("ip", "after.example"); ok {
+	if _, ok := r.Peek("ip", "after.example", 1); ok {
 		t.Fatal("新名字不该命中")
 	}
 	deadline = time.Now().Add(2 * time.Second)
 	for up.calls.Load() == calls {
 		if time.Now().After(deadline) {
 			t.Fatal("名额归还后新名字没有发起解析")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// Peek 的名额按发起者分份额（全局的 1/dnsPeekPerOwnerDiv）：上游卡住时发起者 1 发 400 个不同名字只占得到自己那一份，
+// 发起者 2 发往新名字照常发起解析；1 的份额满了只有 1 发不起新的。改前一个发起者就能占满全局 256 个，别人一次都发不起。
+func TestCachedResolverPeekPerOwnerShare(t *testing.T) {
+	up := &scriptedUpstream{block: make(chan struct{})}
+	r, _ := newTestResolver(up)
+	share := int64(dnsMaxPeekInflight / dnsPeekPerOwnerDiv)
+	waitCalls := func(want int64) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for up.calls.Load() < want && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if n := up.calls.Load(); n != want {
+			t.Fatalf("上游被问了 %d 次，期望 %d 次", n, want)
+		}
+	}
+	for i := range 400 {
+		r.Peek("ip", fmt.Sprintf("a%d.example", i), 1)
+	}
+	waitCalls(share)
+	for i := range 10 {
+		r.Peek("ip", fmt.Sprintf("b%d.example", i), 2)
+	}
+	waitCalls(share + 10)
+	r.Peek("ip", "a-more.example", 1)
+	waitCalls(share + 10)
+
+	close(up.block)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		r.mu.Lock()
+		left := len(r.peekingBy)
+		r.mu.Unlock()
+		if left == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("解析结束后还有 %d 个发起者占着份额", left)
 		}
 		time.Sleep(time.Millisecond)
 	}

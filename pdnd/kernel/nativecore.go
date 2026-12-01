@@ -118,7 +118,10 @@ func (p *routedDataPlane) SelectRoute(ctx context.Context, meta route.Meta) (str
 	if r == nil {
 		return "", nil, false
 	}
-	tag, _, routed := r.route(ctx, meta)
+	if r.plainMatch(&meta) { // 同 Runtime.route，展开在这里：逐包复查的热路径少一层调用、少拷一次 Meta
+		return r.engine.Match(meta), nil, true
+	}
+	tag, _, routed := r.routeResolving(ctx, meta)
 	return tag, routed, true
 }
 

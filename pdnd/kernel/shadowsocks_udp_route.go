@@ -56,7 +56,7 @@ func (s *ssUDPSession) routeAllows(dest vlessDestination) (routed *outbound.Rout
 	}
 	meta := s.hub.udpRouteMeta(dest, s.clientAddr())
 	meta.ResolveIP = func(host string) []netip.Addr {
-		addrs, ok := ruleResolver.Peek("ip", host)
+		addrs, ok := ruleResolver.Peek("ip", host, s.coreUser.ID)
 		pending = !ok
 		return addrs
 	}

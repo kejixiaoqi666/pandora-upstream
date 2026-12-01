@@ -1,6 +1,6 @@
 package kernel
 
-// 分流的 IP 类规则（ip_cidr、geoip）按需解析域名目标（route.Meta.ResolveIP，runtime.go 的 withRuleResolve）：
+// 分流的 IP 类规则（ip_cidr、geoip）按需解析域名目标（route.Meta.ResolveIP，runtime.go 的 Runtime.route）：
 // 经真实 NativeCore，TCP、UoT、SS 的 UDP 复查、hy2 / TUIC 的 UDP 复查各走一遍。
 
 import (
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -42,12 +43,44 @@ func (u *countingUpstream) LookupNetIP(ctx context.Context, _ string, host strin
 	return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 }
 
-// useRuleResolver 在本测试期间把规则用的解析器换成 up 上的新缓存（冷缓存，不受别的测试影响）。
-func useRuleResolver(t *testing.T, up outbound.Resolver) {
+// useRuleResolver 在本测试期间把规则用的解析器换成 up 上的新缓存（冷缓存，不受别的测试影响），并数缓存之上的调用：
+// 返回的计数器报每个名字被分流解析（LookupNetIP 或 Peek）了几次，缓存命中也算。
+func useRuleResolver(t *testing.T, up outbound.Resolver) *ruleLookupCounter {
 	t.Helper()
 	old := ruleResolver
-	ruleResolver = outbound.NewCachedResolver(up)
+	c := &ruleLookupCounter{inner: outbound.NewCachedResolver(up), calls: map[string]int{}}
+	ruleResolver = c
 	t.Cleanup(func() { ruleResolver = old })
+	return c
+}
+
+type ruleLookupCounter struct {
+	inner *outbound.CachedResolver
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+func (c *ruleLookupCounter) count(host string) {
+	c.mu.Lock()
+	c.calls[host]++
+	c.mu.Unlock()
+}
+
+// asked 报 host 被分流解析了几次。
+func (c *ruleLookupCounter) asked(host string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls[host]
+}
+
+func (c *ruleLookupCounter) LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
+	c.count(host)
+	return c.inner.LookupNetIP(ctx, network, host)
+}
+
+func (c *ruleLookupCounter) Peek(network, host string, owner int64) ([]netip.Addr, bool) {
+	c.count(host)
+	return c.inner.Peek(network, host, owner)
 }
 
 var loopbackCIDRs = []any{"127.0.0.0/8", "::1/128"}
@@ -246,19 +279,44 @@ func TestSSUDPRuleResolveDoesNotBlockReadLoop(t *testing.T) {
 	}
 }
 
-// 一个 SS 用户发往一串不同的域名（随机子域名）、上游 DNS 卡住：后台解析只起在途上限（outbound 的
-// dnsMaxPeekInflight）那么多，不再每个名字一个；超出的包和在途的包一样还不知道结果，照样按 resolve 丢，不放行
-// （放行的话「IP 段 → 拦截」就能靠刷满名额绕过）。规则：192.0.2.0/24 → 拦截，兜底直连；会话按首包走直连。
-func TestSSUDPRuleResolveBoundedAcrossDomains(t *testing.T) {
+// ssUDPFlood 经 pc 发 n 个负载 size 字节、各发往不同域名（prefix 加序号）的包，每 20 个停 5 ms：一次猛发几百个会
+// 有一部分丢在本机 socket 层，计数对不上（审查实测 6 次红 3 次）。
+func ssUDPFlood(pc net.PacketConn, n, size int, prefix string) {
+	payload := make([]byte, size)
+	for i := range n {
+		_, _ = pc.WriteTo(payload, M.Socksaddr{Fqdn: fmt.Sprintf("%s%d.test", prefix, i), Port: 53})
+		if i%20 == 19 {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+}
+
+// settled 等 count 连续 200 ms 不再变（发出的包处理完），最多 3 秒，返回最后的值。
+func settled(count func() uint64) uint64 {
+	last, since := count(), time.Now()
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if now := count(); now != last {
+			last, since = now, time.Now()
+		} else if time.Since(since) > 200*time.Millisecond {
+			break
+		}
+	}
+	return last
+}
+
+// ssUDPDomainFloodCore 起一个 SS 经典入站（192.0.2.0/24 → 拦截，兜底直连），上游 DNS 卡住（up.gate 到测试结束才放），
+// 发往域名的包写到 sink（被放行就记一次），返回入站、各用户的客户端（首包已往返）与放行计数。
+func ssUDPDomainFloodCore(t *testing.T, users ...core.User) (*shadowsocksAdapter, []net.PacketConn, *countingUpstream, *atomic.Int64) {
+	t.Helper()
 	echo := hy2EchoUDP(t).(*net.UDPAddr)
 	sink, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sink.Close() })
-	var leaked atomic.Int64
+	leaked := new(atomic.Int64)
 	go func() {
-		buf := make([]byte, 2048)
+		buf := make([]byte, 65536)
 		for {
 			if _, _, err := sink.ReadFrom(buf); err != nil {
 				return
@@ -275,64 +333,74 @@ func TestSSUDPRuleResolveBoundedAcrossDomains(t *testing.T) {
 	}
 	t.Cleanup(func() { ssUDPResolve = origResolve })
 	routing := &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"ip_cidr": "192.0.2.0/24"}, OutboundTag: BlockTag}}, Final: DirectTag}
-	user := core.User{ID: 6618, UUID: "ip-rule-ss-udp-many"}
-	c, _, tag := startUOTRouteCore(t, "shadowsocks", routing, true, user)
+	c, _, tag := startUOTRouteCore(t, "shadowsocks", routing, true, users[0])
+	if len(users) > 1 {
+		if err := c.AddUsers(tag, users[1:]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a := deviceWiringAdapter(t, c, tag).(*shadowsocksAdapter)
-	pc := lifecycleSSUDPClient(t, a, user.UUID)
-	if err := lifecycleSSUDPRoundTrip(pc, echo, "first", 2*time.Second); err != nil {
-		t.Fatal(err)
+	var pcs []net.PacketConn
+	for _, u := range users {
+		pc := lifecycleSSUDPClient(t, a, u.UUID)
+		if err := lifecycleSSUDPRoundTrip(pc, echo, "first", 2*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		pcs = append(pcs, pc)
 	}
-	const names = 300
+	return a, pcs, up, leaked
+}
+
+// 一个 SS 用户发往一串不同的域名（随机子域名）、上游 DNS 卡住：后台解析只起这个用户的份额（outbound 的
+// dnsMaxPeekInflight / dnsPeekPerOwnerDiv，64 个）那么多，不再每个名字一个；超出的包和在途的包一样还不知道结果，照样
+// 按 resolve 丢，一个都不放行（放行的话「IP 段 → 拦截」就能靠刷满名额绕过）。
+func TestSSUDPRuleResolveBoundedAcrossDomains(t *testing.T) {
+	user := core.User{ID: 6618, UUID: "ip-rule-ss-udp-many"}
+	a, pcs, up, leaked := ssUDPDomainFloodCore(t, user)
 	resolveDrops := a.udpDrops.resolve.Load()
-	for i := range names {
-		_, _ = pc.WriteTo([]byte("x"), M.Socksaddr{Fqdn: fmt.Sprintf("n%d.many.test", i), Port: 53})
+	ssUDPFlood(pcs[0], 300, 1, "n")
+	if got := settled(func() uint64 { return a.udpDrops.resolve.Load() - resolveDrops }); got < 200 {
+		t.Fatalf("只有 %d 个包按 resolve 丢，包没送到，用例没测到东西", got)
 	}
-	if ok, why := waitFor(3*time.Second, func() (bool, string) {
-		got := a.udpDrops.resolve.Load() - resolveDrops
-		return got == names, fmt.Sprintf("resolve 丢包 %d", got)
-	}); !ok {
-		t.Fatalf("%d 个还不知道结果的包应全部按 resolve 丢：%s", names, why)
-	}
-	time.Sleep(100 * time.Millisecond)
-	if n := up.calls.Load(); n > 256 {
-		t.Fatalf("上游 DNS 被同时问了 %d 次，超过在途上限 256", n)
+	if n := up.calls.Load(); n > 64 {
+		t.Fatalf("上游 DNS 被同时问了 %d 次，超过一个用户的份额 64", n)
 	}
 	if n := leaked.Load(); n != 0 {
 		t.Fatalf("%d 个还不知道结果的包被放行了", n)
 	}
 }
 
-// SS 的 UDP 上行先过用户限速、再复查路由：超速的包不复查、不为它发起解析，限速的用户刷不同域名占不到 Peek 的
-// 全进程在途名额。用户 8 kbps（桶 64 KiB），发 300 个 1200 字节、各发往不同域名的包：桶只放得下约 54 个。改前
-// 先复查，300 个包都去 Peek，上游被问到在途上限 256 次。
+// Peek 的名额按用户分份额：DNS 卡住时用户 A 发往 400 个不同域名，只占得到自己那一份；用户 B 发往新域名的包照常发起
+// 解析。改前 A 一个人就占满全进程 256 个名额，B 的 10 个包上游一次都没被问到（审查实测）。
+func TestSSUDPRuleResolveSharePerUser(t *testing.T) {
+	ua, ub := core.User{ID: 6620, UUID: "ip-rule-ss-udp-a"}, core.User{ID: 6621, UUID: "ip-rule-ss-udp-b"}
+	a, pcs, up, leaked := ssUDPDomainFloodCore(t, ua, ub)
+	ssUDPFlood(pcs[0], 400, 1, "a")
+	settled(func() uint64 { return a.udpDrops.resolve.Load() })
+	before := up.calls.Load()
+	ssUDPFlood(pcs[1], 10, 1, "b")
+	settled(func() uint64 { return a.udpDrops.resolve.Load() })
+	if n := up.calls.Load() - before; n < 5 {
+		t.Fatalf("A 占着名额时 B 的 10 个新域名只发起了 %d 次解析", n)
+	}
+	if n := leaked.Load(); n != 0 {
+		t.Fatalf("%d 个包被放行了", n)
+	}
+}
+
+// SS 的 UDP 上行先过用户限速、再复查路由：超速的包不复查、不为它发起解析。用户 8 kbps（桶 64 KiB），发 300 个
+// 8000 字节、各发往不同域名的包：桶只放得下约 8 个。改前先复查，每个包都去 Peek，上游被问满这个用户的份额 64 次。
 func TestSSUDPRateLimitBeforeRuleResolve(t *testing.T) {
-	echo := hy2EchoUDP(t).(*net.UDPAddr)
-	up := &countingUpstream{gate: make(chan struct{})}
-	t.Cleanup(func() { close(up.gate) })
-	useRuleResolver(t, up)
-	routing := &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"ip_cidr": "192.0.2.0/24"}, OutboundTag: BlockTag}}, Final: DirectTag}
 	user := core.User{ID: 6619, UUID: "ip-rule-ss-udp-rate", SpeedLimit: 8}
-	c, _, tag := startUOTRouteCore(t, "shadowsocks", routing, true, user)
-	a := deviceWiringAdapter(t, c, tag).(*shadowsocksAdapter)
-	pc := lifecycleSSUDPClient(t, a, user.UUID)
-	if err := lifecycleSSUDPRoundTrip(pc, echo, "first", 2*time.Second); err != nil {
-		t.Fatal(err)
+	a, pcs, up, _ := ssUDPDomainFloodCore(t, user)
+	rateDrops := a.udpDrops.rate.Load()
+	ssUDPFlood(pcs[0], 300, 8000, "r")
+	rate := settled(func() uint64 { return a.udpDrops.rate.Load() + a.udpDrops.resolve.Load() }) // 两样都停了才算处理完
+	if n := up.calls.Load(); n > 20 {
+		t.Fatalf("上游 DNS 被问了 %d 次：超速的包也去复查、发起了解析（桶只放得下约 8 个包）", n)
 	}
-	const names = 300
-	payload := make([]byte, 1200)
-	rateDrops, resolveDrops := a.udpDrops.rate.Load(), a.udpDrops.resolve.Load()
-	for i := range names {
-		_, _ = pc.WriteTo(payload, M.Socksaddr{Fqdn: fmt.Sprintf("n%d.rate.test", i), Port: 53})
-	}
-	if ok, why := waitFor(3*time.Second, func() (bool, string) {
-		rate, resolve := a.udpDrops.rate.Load()-rateDrops, a.udpDrops.resolve.Load()-resolveDrops
-		return rate+resolve >= 250, fmt.Sprintf("rate 丢 %d、resolve 丢 %d", rate, resolve) // 本机 socket 缓冲也会丢几个
-	}); !ok {
-		t.Fatalf("%d 个包应几乎全按 rate 或 resolve 丢：%s", names, why)
-	}
-	time.Sleep(100 * time.Millisecond)
-	if n := up.calls.Load(); n > 80 {
-		t.Fatalf("上游 DNS 被问了 %d 次：超速的包也去复查、发起了解析（桶只放得下约 54 个包）", n)
+	if got := a.udpDrops.rate.Load() - rateDrops; got < 150 {
+		t.Fatalf("只有 %d 个包按 rate 丢（rate+resolve 计数 %d），包没送到或限速没生效", got, rate)
 	}
 }
 
@@ -431,7 +499,7 @@ var (
 	ipMeta     = route.Meta{IP: netip.MustParseAddr("198.51.100.7"), Port: 443, Network: "udp", Protocol: "hysteria2"}
 )
 
-// 实际注入入口（routedDataPlane.SelectRoute → Runtime.withRuleResolve）在用不到按需解析时不分配：表里没有 IP 类
+// 实际注入入口（routedDataPlane.SelectRoute → Runtime.route）在用不到按需解析时不分配：表里没有 IP 类
 // 条件、或目标本身是 IP。改前无条件装一个捕获 ctx 的闭包，每次 1 次分配、24 B（逐包复查时每个换目标的包一次）。
 func TestSelectRouteNoAllocWithoutIPRules(t *testing.T) {
 	if raceEnabled {

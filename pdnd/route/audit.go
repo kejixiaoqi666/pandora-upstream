@@ -7,6 +7,10 @@ func (e *Engine) MatchAudit(m Meta) (string, int64) {
 	if !e.hasAudit {
 		return e.Match(m), 0
 	}
-	tag, audit, _ := e.Route(m) // 同一条比法：域名目标按需解析、IP 字面量按 IP 比
-	return tag, audit
+	domain := e.target(&m)
+	ips := targetIPs{domain: domain, resolve: m.ResolveIP} // 同 Match：不取 &m，免得逃逸到堆上
+	if i := e.first(&m, domain, &ips); i >= 0 {
+		return e.rules[i].OutboundTag, e.rules[i].Audit
+	}
+	return e.final, 0
 }

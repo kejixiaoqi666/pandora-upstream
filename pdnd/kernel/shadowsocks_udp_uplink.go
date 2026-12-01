@@ -177,7 +177,8 @@ func (s *ssUDPSession) writeUplink(dest vlessDestination, payload []byte) (int, 
 	}
 	target := ssUDPTarget(dest)
 	s.mu.Lock()
-	if s.lastAddr != nil && s.lastDest == target && time.Since(s.resolved) < ssUDPResolveTTL {
+	// 缓存只在同一个目标、同一次分流（同一个 Routed）时命中，理由同 hy2UDPResolver.resolve。
+	if s.lastAddr != nil && s.lastDest == target && s.lastVia == routed && time.Since(s.resolved) < ssUDPResolveTTL {
 		addr := s.lastAddr
 		s.mu.Unlock()
 		n, err := s.upstream.WriteTo(payload, addr)
@@ -202,7 +203,7 @@ func (s *ssUDPSession) writeUplink(dest vlessDestination, payload []byte) (int, 
 		s.mu.Lock()
 		s.resolving = false
 		if err == nil {
-			s.lastDest, s.lastAddr, s.resolved = target, addr, time.Now()
+			s.lastDest, s.lastVia, s.lastAddr, s.resolved = target, routed, addr, time.Now()
 		}
 		s.mu.Unlock()
 		if err != nil {
