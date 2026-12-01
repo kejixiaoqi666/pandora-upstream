@@ -19,7 +19,8 @@
 #       24、25 rollback / install 旧版本时迁移守卫拒绝退：提示 install 当前版本起服务、不提恢复升级前的备份；照做服务起回来，
 #       守卫放行后 install 旧版本（确认退迁移）回到 v1
 #       26 install 前定 80/443 归谁（PANDORA_SKIP_NGINX）：主机上没有 nginx、环境变量与 deploy.env 都没定时拒绝且什么都不动；
-#       环境变量或 deploy.env 定了照常 install 并把值交给 install.sh；不认的值拒绝；主机上有 nginx 时不定也照常
+#       环境变量或 deploy.env 定了照常 install 并把值交给 install.sh；不认的值拒绝；主机上有 nginx 时不定也照常；
+#       26c 定了 1、目标版本的 install.sh 不认这个开关（会装 nginx、开 80/443）时拒绝且什么都不动，定了 0 或没定时照常
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 UP="$HERE/upgrade.sh"
@@ -183,7 +184,11 @@ make_tree() {
   cp "$T/psql.sh" "$d/deploy/psql.sh"
   echo "# healthcheck $ver" >"$d/deploy/healthcheck.sh"
   printf 'PANDORA_RELEASE_VERSION=%s\n' "$ver" >"$d/deploy/release-artifact.env"
-  echo '# install-lib' >"$d/deploy/install-lib.sh"
+  # 认得 PANDORA_SKIP_NGINX 的版本 install-lib.sh 里有 pandora_load_skip_nginx_switch；标记 OLDNGINX 是不认的旧版
+  case " $* " in
+    *" OLDNGINX "*) echo '# install-lib' >"$d/deploy/install-lib.sh" ;;
+    *) printf '# install-lib\npandora_load_skip_nginx_switch() { :; }\n' >"$d/deploy/install-lib.sh" ;;
+  esac
   # 假 install.sh（各版本内容相同，否则每一版都算「install.sh 变了」）：换程序、迁移 up、写安装记录、起服务
   cat >"$d/deploy/install.sh" <<FAKEINSTALL
 #!/usr/bin/env bash
@@ -747,5 +752,27 @@ grep -q 'PANDORA_SKIP_NGINX 只认 1 或 0' "$T/out" || fail '26: deploy.env 里
 sed -i '/^PANDORA_SKIP_NGINX=/d' "$SB/etc/pandora/deploy.env"
 run PANDORA_UPGRADE_TREE="$T/v1" bash "$UP" install || fail '26: 主机上有 nginx 时不定也应照常 install'
 [ "$(tail -n 1 "$T/install-env.log")" = skip= ] || fail "26: 没定时交给 install.sh 的应是空：$(tail -n 1 "$T/install-env.log")"
+# 26c. 定了 1、目标版本的 install.sh 不认这个开关（v2026.10.21～10.23 那样，会装 nginx、开 80/443）：拒绝，什么都不动；
+#      定了 0 或没定（有 nginx）时旧版照常
+make_tree "$T/v1old" v1.0.0 3 OLDNGINX
+rec_before="$(sha256sum <"$SB/opt/pandora/install.sha256")"; lines_before="$(wc -l <"$T/install-env.log")"
+: >"$T/order.log"
+for how in env deployenv; do
+  if [ "$how" = env ]; then
+    if run "$NONGINX" PANDORA_SKIP_NGINX=1 PANDORA_UPGRADE_TREE="$T/v1old" bash "$UP" install; then fail '26c: 环境变量 1 + 不认开关的旧版应拒绝'; fi
+  else
+    printf 'PANDORA_SKIP_NGINX=1\n' >>"$SB/etc/pandora/deploy.env"
+    if run "$NONGINX" PANDORA_UPGRADE_TREE="$T/v1old" bash "$UP" install; then fail '26c: deploy.env 1 + 不认开关的旧版应拒绝'; fi
+    sed -i '/^PANDORA_SKIP_NGINX=/d' "$SB/etc/pandora/deploy.env"
+  fi
+  grep -q '这一版的 install.sh 不认这个开关' "$T/out" && grep -q '没有改任何东西' "$T/out" || fail "26c（$how）: 拒绝时应说这一版不认开关、没有改任何东西"
+  unchanged "26c-$how"
+  [ ! -s "$T/order.log" ] || fail "26c（$how）: 拒绝前不该备份或跑 install.sh：$(tr '\n' ' ' <"$T/order.log")"
+  [ "$(sha256sum <"$SB/opt/pandora/install.sha256")" = "$rec_before" ] || fail "26c（$how）: 拒绝时不该动安装记录"
+  [ "$(wc -l <"$T/install-env.log")" = "$lines_before" ] || fail "26c（$how）: 拒绝时不该跑 install.sh"
+done
+run "$NONGINX" PANDORA_SKIP_NGINX=0 PANDORA_UPGRADE_TREE="$T/v1old" bash "$UP" install || fail '26c: 定了 0 时不认开关的旧版应照常 install'
+[ "$(tail -n 1 "$T/install-env.log")" = skip=0 ] || fail "26c: 应把 0 交给旧版 install.sh：$(tail -n 1 "$T/install-env.log")"
+run PANDORA_UPGRADE_TREE="$T/v1old" bash "$UP" install || fail '26c: 有 nginx、没定时不认开关的旧版应照常 install'
 
 printf 'upgrade mock: PASS\n'

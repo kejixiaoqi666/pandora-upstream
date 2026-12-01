@@ -1742,7 +1742,12 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1          # 装改了�
 PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2026.11.30   # 回到上一版，要退迁移
 ```
 
-80/443 归别的反向代理的面板机：第一次 install 带上 `PANDORA_SKIP_NGINX=1`（`PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>`），之后记在 `deploy.env` 里，不用再带；见下面「80/443 交给外部反向代理」。
+80/443 归别的反向代理的面板机：第一次 install 带上 `PANDORA_SKIP_NGINX=1`（下面这条），之后记在 `deploy.env` 里，不用再带；见下面「80/443 交给外部反向代理」。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   # 【写】先问用户
+```
 
 面板机上直接跑是 `bash /var/lib/pandora-upgrade/tool/upgrade.sh install <版本>`（`deploy.sh` 传上去的那份）。顺序：
 
@@ -1768,7 +1773,8 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2
 
 - **记在 `deploy.env`**：带过一次（直接跑 `install.sh`、`upgrade.sh install` 或 `deploy.sh install` 都行），`install.sh` 就把它写进 `/etc/pandora/deploy.env`（同 `PANDORA_SYSTEMD_HARDENING`），以后不带也照办；带了就以带的为准并改记。只认 `1`、`0`，别的值在动手之前拒绝。
 - **忘了也不会装上 nginx**：主机上没有 `nginx` 命令、环境变量与 `deploy.env` 都没定时，`upgrade.sh install`（`deploy.sh install`）在下载、备份、停服之前拒绝，提示设 1 或 0。不拦的话 `install.sh` 会 `apt-get install nginx`：80/443 被占，postinst 起不来，留下半配好的包和失败的 `nginx.service`，缺省站点还可能占上 `[::]:80`。直接跑 `install.sh` 不拦：新机器首装时装上 nginx 是正常路径。
-- **不要 install 回不认这个开关的版本**：`upgrade.sh install` 把定了的值作为环境变量交给目标版本的 `install.sh`，但 `pandora_install_packages` 还不看 `PANDORA_SKIP_NGINX` 的版本（那时它只管证书）照样 `apt-get install nginx`。
+- **不会 install 回不认这个开关的版本**：`upgrade.sh install` 把定了的值作为环境变量交给目标版本的 `install.sh`，但 `pandora_install_packages` 还不看 `PANDORA_SKIP_NGINX` 的版本（v2026.10.21～10.23 等，那时它只管证书）照样 `apt-get install nginx`、防火墙开 80/443。所以定了 1 时，目标版本的 `install-lib.sh` 里没有 `pandora_load_skip_nginx_switch`，`upgrade.sh install` 在下载核对之后、备份之前拒绝，什么都不改；要回到那样的版本，先交用户定 80/443 怎么办。
+- **原来由面板的 nginx 接 80/443、改设 1 的机器**：`install.sh` 不再碰 nginx，旧的东西留在原处——`/etc/nginx` 里的 pandora 站点照旧占着 80/443，`pandora-tls-renew.timer` 照旧续那张证书、续完重载 nginx。外部反向代理接手之前要手工下线它们：禁用 pandora 站点并重载 nginx、`systemctl disable --now pandora-tls-renew.timer`（不再用面板的 nginx 就停掉 nginx 本身）。都是 **【写】先问用户**，并且先确认外部反向代理已经能接住流量，不然面板会在中间断开。
 
 外部反向代理要做的事（`install.sh` 装的那套由 `nginx-pandora.conf` 与 `render-nginx.sh` 做，换成别的反向代理就要它来做，缺一样就少一道防线）：
 
@@ -1780,7 +1786,7 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2
 6. **JSON 错误页**：反向代理自己产生的 413、429、502、504，在 API 路径（`/v1/…`、`/<前缀>/v1/…`）上回与面板同形的信封 `{"error":{"code":…,"message":…,"request_id":…}}`（`payload_too_large`、`rate_limited`、`service_unavailable`、`timeout`；`Content-Type: application/json`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`），前端按 `error.code` 处理；面板自己回的错误原样透传，不拦截。
 7. **请求体与长连接**：请求体缺省上限 2m，两边的工单图片上传路径 12m（只放 POST）；SSE（`/v1/events`、`/<前缀>/v1/events`）关缓冲、读写超时 1 小时。
 8. **访问日志不记请求路径**：订阅地址与支付回调的参数带凭据或签名，后台前缀也不能落进日志（模板的 `log_format pandora_safe` 只记方法、状态码、Host、耗时等）。
-9. **证书自己管**：`edge-tls.sh` 与 `pandora-tls-renew.timer` 不管这台的证书。节点不经反向代理：9443、9444 由 `pandora-serve` 直接对外。
+9. **证书自己管**：`edge-tls.sh` 与 `pandora-tls-renew.timer` 不签、不续这台的证书，续期和续期失败的提醒要反向代理那边自己做。面板这边：`healthcheck.sh` 只查 `install.sh` 装的那套 nginx 的证书与续期结论（没有 `/etc/nginx/conf.d/pandora.conf` 就不查），不会报外部反向代理续期失败；后台系统状态的「域名与证书」仍从外面连各面板域名的 443，看剩余天数（不到 14 天或握手失败进告警中心），这是唯一一道兜底，提醒来时离到期已不到两周，不能代替反向代理自己的续期监控。节点不经反向代理：9443、9444 由 `pandora-serve` 直接对外。
 
 **网络**：`pandora-serve` 缺省只绑 `127.0.0.1:9000` / `127.0.0.1:9001`（production 下配置校验也要求绑回环，`panel/internal/pkg/config/validate.go`：面板只信 `X-Real-IP`，绑到别的地址谁都能伪造来源）。跑在容器里、接在 bridge 网络上的反向代理连不到主机的回环，要用 host 网络或同等办法，让它从本机回环连到面板；不要为此把面板改绑到非回环地址。
 

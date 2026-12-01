@@ -598,6 +598,11 @@ cmd_install() {
   tree="$(fetch_tree "$version")"
   verify_tree "$tree"
   [ -f "$tree/deploy/install.sh" ] || die "发布包缺 deploy/install.sh"
+  # PANDORA_SKIP_NGINX=1 只交给认得它的 install.sh：不认的旧版（v2026.10.21～10.23 等，install-lib.sh 里没有
+  # pandora_load_skip_nginx_switch）只是不改 nginx 配置，照样 apt 装 nginx 系统包、防火墙开 80/443，占掉别的反向代理
+  if [ "$SKIP_NGINX" = 1 ] && ! grep -q '^pandora_load_skip_nginx_switch()' "$tree/deploy/install-lib.sh" 2>/dev/null; then
+    die "定了 PANDORA_SKIP_NGINX=1，但这一版的 install.sh 不认这个开关（install-lib.sh 里没有 pandora_load_skip_nginx_switch）：它会装 nginx 系统包、防火墙开 80/443，占掉这台别的反向代理的端口。换一个认这个开关的版本；没有改任何东西"
+  fi
   TO_LABEL="$(env_value "$tree/deploy/release-artifact.env" PANDORA_RELEASE_VERSION)"
   TO_LABEL="${TO_LABEL:-$version}(sha256:$(sha256sum "$tree/bin/pandora" | cut -c1-12))"
 
