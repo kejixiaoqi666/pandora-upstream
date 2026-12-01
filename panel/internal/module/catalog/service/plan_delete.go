@@ -147,3 +147,14 @@ func (s *Service) fillDeletedBy(ctx context.Context, plans []Plan) error {
 	}
 	return nil
 }
+
+// PlanDeleted 报告套餐此刻是否已删除（软删）；不存在也当已删除。order 结算与发起付款用：删套餐前下的待付单
+// 到账后不开通、钱转余额（与节点商品下架同一条路）。共享锁持到调用方提交，与 DeletePlan 的 FOR UPDATE 互斥：
+// 结算先到，删套餐等它提交（那时已有订阅引用，软删）；删套餐先到，结算读到已删除。
+func (s *Service) PlanDeleted(ctx context.Context, planID uuid.UUID) (bool, error) {
+	p, ok, err := s.repo.PlanByID(ctx, planID, repo.ForShare)
+	if err != nil {
+		return false, catalogErr(err)
+	}
+	return !ok || p.DeletedAt != nil, nil
+}

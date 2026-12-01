@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -121,4 +122,38 @@ func TestDeleteUsedTemplateSoftDeletesPG(t *testing.T) {
 	}
 	_, err = e.svc.GenerateCodes(admin, GenerateInput{TemplateID: tpl.ID, Count: 1})
 	mustCode(t, err, errs.Conflict)
+}
+
+// 套餐软删之后，套餐卡既不能新开、也不能续期（PR #79 审查阻塞 3），码仍是 unused；新建模板也不能再引用它。
+// 修之前新用户兑换新开了一份，老用户兑换续了一期。
+func TestPlanCardOnDeletedPlanPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	newUser, oldUser := e.mkUser(t, ctx), e.mkUser(t, ctx)
+	planID, versionID, priceID := e.mkPlan(t, ctx, 3000)
+	sub := e.mkSub(t, ctx, oldUser, planID, versionID, priceID)
+	tpl := e.mkTemplate(t, ctx, TemplateInput{Type: TypePlan, Rewards: Rewards{PlanID: &planID, PriceID: &priceID}})
+	codes := e.mkCodes(t, ctx, tpl.ID, 2, nil)
+	// 与 catalog repo.SoftDeletePlan 同样的写法
+	e.mustExec(t, ctx, `UPDATE plans SET deleted_at = now(), visibility = 'hidden', recommended = false,
+		allow_new_purchase = false, allow_renewal = false, allow_upgrade = false, row_version = row_version + 1 WHERE id = ?`, planID)
+
+	if _, err := e.redeem(ctx, newUser, codes[0], nil); errs.As(err) == nil || errs.As(err).Code != errs.ValidationFailed {
+		t.Fatalf("已删除的套餐经套餐卡新开应拒，得 %v", err)
+	}
+	before := e.subOf(t, ctx, sub.ID).PeriodEnd
+	if _, err := e.redeem(ctx, oldUser, codes[1], nil); err == nil {
+		t.Fatalf("已删除的套餐经套餐卡续了期：%s → %s", before, e.subOf(t, ctx, sub.ID).PeriodEnd)
+	}
+	if got := e.subOf(t, ctx, sub.ID).PeriodEnd; !got.Equal(before) {
+		t.Fatalf("到期被改了：%s → %s", before, got)
+	}
+	for _, c := range codes {
+		if st := e.codeStatus(t, ctx, c); st != "unused" {
+			t.Fatalf("被拒的码应仍是 unused，得 %s", st)
+		}
+	}
+	_, err := e.svc.SaveTemplate(e.asAdmin(ctx), TemplateInput{Name: "引用已删套餐", Type: TypePlan, Rewards: Rewards{PlanID: &planID, PriceID: &priceID}})
+	if ae := errs.As(err); ae == nil || ae.Code != errs.ValidationFailed || !strings.Contains(ae.Fields["rewards"], "已删除") {
+		t.Fatalf("新建模板引用已删除的套餐应 422，得 %v", err)
+	}
 }

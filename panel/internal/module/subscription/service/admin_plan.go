@@ -53,6 +53,9 @@ func (s *Service) AdminChangePlan(ctx context.Context, subID, planID uuid.UUID) 
 		}
 		return AdminPlanChangeResult{}, err
 	}
+	if target.DeletedAt != nil {
+		return AdminPlanChangeResult{}, errs.Invalid(map[string]string{"plan_id": "这个套餐已删除，不能换过去"})
+	}
 	if target.CurrentVersionID == nil {
 		return AdminPlanChangeResult{}, errs.Invalid(map[string]string{"plan_id": "这个套餐还没有发布过版本，不能换过去"})
 	}

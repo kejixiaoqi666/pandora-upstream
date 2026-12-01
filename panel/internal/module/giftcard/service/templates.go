@@ -111,7 +111,7 @@ func (s *Service) SaveTemplate(ctx context.Context, in TemplateInput) (Template,
 	return out, nil
 }
 
-// checkCatalogRefs 经 catalog 校验套餐卡引用的套餐与价格档都存在、价格档在售且属于该套餐。
+// checkCatalogRefs 经 catalog 校验套餐卡引用的套餐与价格档都存在、套餐没删除、价格档在售且属于该套餐。
 func (s *Service) checkCatalogRefs(ctx context.Context, in TemplateInput) error {
 	if in.Type != TypePlan {
 		return nil
@@ -120,8 +120,10 @@ func (s *Service) checkCatalogRefs(ctx context.Context, in TemplateInput) error 
 	if err != nil {
 		return err
 	}
-	if _, ok := plans[*in.Rewards.PlanID]; !ok {
+	if p, ok := plans[*in.Rewards.PlanID]; !ok {
 		return errs.Invalid(map[string]string{"rewards": "套餐不存在"})
+	} else if p.DeletedAt != nil {
+		return errs.Invalid(map[string]string{"rewards": "套餐已删除，换一个套餐"})
 	}
 	prices, err := s.catalog.PricesByIDs(ctx, []uuid.UUID{*in.Rewards.PriceID})
 	if err != nil {

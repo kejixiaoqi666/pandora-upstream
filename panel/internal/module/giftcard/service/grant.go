@@ -145,7 +145,8 @@ func (s *Service) grant(ctx context.Context, in grantInput) (granted, error) {
 	return g, nil
 }
 
-// cardPlan 查套餐卡绑定的套餐。
+// cardPlan 查套餐卡绑定的套餐。套餐已删除（软删）的一律当下架：不能新开，也不能续期、叠加
+// （删了的套餐老用户跑到到期、不能续费，用户 11-30 定；PR #79 审查阻塞 3），码不被用掉。
 func (s *Service) cardPlan(ctx context.Context, t Template) (catalogsvc.Plan, error) {
 	if t.Rewards.PlanID == nil {
 		return catalogsvc.Plan{}, errPlanUnavailable
@@ -156,7 +157,7 @@ func (s *Service) cardPlan(ctx context.Context, t Template) (catalogsvc.Plan, er
 		return catalogsvc.Plan{}, err
 	}
 	p, ok := plans[planID]
-	if !ok {
+	if !ok || p.DeletedAt != nil {
 		return catalogsvc.Plan{}, errPlanUnavailable
 	}
 	return p, nil
@@ -377,9 +378,9 @@ func (s *Service) grantPlanChange(ctx context.Context, in grantInput, price subs
 	return nil
 }
 
-// planFor 校验套餐卡绑定的套餐：必须在售且有发布版本。
+// planFor 校验套餐卡绑定的套餐：必须在售、有发布版本、没删除。
 func (s *Service) planFor(_ context.Context, plan catalogsvc.Plan) (catalogsvc.Plan, error) {
-	if plan.Status != catalogsvc.PlanActive || plan.CurrentVersionID == nil {
+	if plan.Status != catalogsvc.PlanActive || plan.CurrentVersionID == nil || plan.DeletedAt != nil {
 		return catalogsvc.Plan{}, errPlanUnavailable
 	}
 	return plan, nil

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -156,5 +157,13 @@ func TestPGAdminChangePlan(t *testing.T) {
 	e.exec(t, ctx, `UPDATE plans SET status = 'active', current_version_id = ? WHERE id = ?`, fromVersion, fromPlan)
 	if _, err := e.svc.AdminChangePlan(actx, sub2.ID, fromPlan); errs.As(err).Code != errs.Conflict {
 		t.Fatalf("已停用: %v", err)
+	}
+
+	// 目标套餐已删除（软删）：不能换过去（PR #79 审查应改 6）
+	sub3 := provision(t, e, ctx, user, fromPlan, fromVersion, "第三份")
+	e.exec(t, ctx, `UPDATE plans SET deleted_at = now(), visibility = 'hidden', recommended = false,
+		allow_new_purchase = false, allow_renewal = false, allow_upgrade = false, row_version = row_version + 1 WHERE id = ?`, toPlan)
+	if _, err := e.svc.AdminChangePlan(actx, sub3.ID, toPlan); errs.As(err) == nil || !strings.Contains(errs.As(err).Fields["plan_id"], "已删除") {
+		t.Fatalf("换进已删除的套餐应 422，得 %v", err)
 	}
 }

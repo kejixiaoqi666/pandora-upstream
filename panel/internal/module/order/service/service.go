@@ -55,6 +55,8 @@ type Catalog interface {
 	NodeProduct(ctx context.Context, id uuid.UUID) (catalogsvc.NodeProduct, error)
 	NodeProductOffer(ctx context.Context, priceID uuid.UUID, lock bool) (catalogsvc.NodeOffer, error)
 	NodeProductArchived(ctx context.Context, productID uuid.UUID) (bool, error)
+	// PlanDeleted 报告订单行的套餐此刻是否已删除（共享锁，付款与结算时判）
+	PlanDeleted(ctx context.Context, planID uuid.UUID) (bool, error)
 	// 删节点（node_sales.go）：这个节点的商品，删除事务里把在售的一次下架
 	NodeProductsOfNode(ctx context.Context, nodeID uuid.UUID) ([]catalogsvc.NodeProductRef, error)
 	ArchiveNodeProductsOfNode(ctx context.Context, nodeID uuid.UUID) (int, error)

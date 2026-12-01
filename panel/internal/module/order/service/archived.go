@@ -1,6 +1,7 @@
 package service
 
-// 节点商品下架后才到账（用户 2026-10-16 定「给他推到余额里面」）：下架前下的节点购买单，下架时不取消；
+// 商品停售后才到账（用户 2026-10-16 定「给他推到余额里面」）：节点商品下架、套餐删除（C2，PR #79 审查应改 4）前下的单，
+// 下架或删除时不取消；
 // 付款到了由 SettlePayment 按订单行商品此刻的状态拒收（NotPayable archived_plan），payment 回滚保存点后调 CloseArchivedOrder：
 // 不开通、不计佣、不记收入，订单关成 cancelled（cancel_reason = plan_archived），实付经挂账自动转入用户余额。
 
@@ -24,12 +25,16 @@ func planOrder(kind string) bool {
 	}
 }
 
-// productArchivedFor 读订单行的节点商品此刻是否已下架（套餐没有归档，只有节点商品有）。订单行不是节点商品时回 false。
+// productArchivedFor 读订单行的商品此刻是否已停售：节点商品看下架，套餐看是否已删除（软删）。两者都加共享锁持到提交，
+// 与下架、删除互斥。订单行两者都没有时回 false。
 func (s *Service) productArchivedFor(ctx context.Context, it model.Item) (bool, error) {
-	if it.NodeProductID == nil {
-		return false, nil
+	if it.NodeProductID != nil {
+		return s.catalog.NodeProductArchived(ctx, *it.NodeProductID)
 	}
-	return s.catalog.NodeProductArchived(ctx, *it.NodeProductID)
+	if it.PlanID != nil {
+		return s.catalog.PlanDeleted(ctx, *it.PlanID)
+	}
+	return false, nil
 }
 
 // CloseArchivedOrder 实现 paymentsvc.Settler：SettlePayment 回 archived_plan 后，payment 在同一事务里调它关单并把钱转余额。
