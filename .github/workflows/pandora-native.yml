@@ -41,6 +41,7 @@ permissions:
 # 显式 shell: bash 让 GitHub 用 `bash --noprofile --norc -eo pipefail {0}`，
 # 于是 `go test ... | tee x.log` 按 go test 的状态退出。缺省 shell 没有
 # pipefail，tee 永远成功，首跑时 race 测试的 FAIL 与 DATA RACE 被它吞成绿灯。
+# job 里的 defaults.run 会整个盖掉这里（只写 working-directory 时 shell 退回 bash -e {0}），所以那些 job 再写一遍 shell: bash
 defaults:
   run:
     shell: bash
@@ -51,6 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -92,6 +94,7 @@ jobs:
         shard: [kernel-1of3, kernel-2of3, kernel-3of3, rest-1of2, rest-2of2]
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -128,6 +131,7 @@ jobs:
         targets: ["linux/386 linux/arm", "darwin/arm64 freebsd/amd64"]
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -160,6 +164,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -240,6 +245,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -303,6 +309,7 @@ jobs:
         shard: [kernel-1of2, kernel-2of2, rest-1of1]
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7

@@ -55,6 +55,12 @@ on:
 permissions:
   contents: read
 
+# 显式 shell: bash 才带 pipefail（缺省是 bash -e {0}）：bench-compare.sh、gate.sh 的输出经 tee 进 job summary，
+# 没有 pipefail 时它们失败了步骤照样是绿的
+defaults:
+  run:
+    shell: bash
+
 jobs:
   bench:
     if: inputs.bench

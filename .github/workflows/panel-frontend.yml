@@ -39,6 +39,8 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        # job 级 defaults.run 整个盖掉 workflow 级的，shell 要再写一遍，否则管道没有 pipefail
+        shell: bash
         working-directory: panel/frontend
     steps:
       - uses: actions/checkout@v7
