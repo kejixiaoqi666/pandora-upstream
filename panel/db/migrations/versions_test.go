@@ -1,6 +1,8 @@
 package migrations
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"io/fs"
 	"regexp"
 	"strconv"
@@ -38,6 +40,25 @@ func TestVersionsUniqueAndContiguous(t *testing.T) {
 	for v := 1; v <= maxV; v++ {
 		if _, ok := seen[v]; !ok && !historicalGaps[v] {
 			t.Errorf("迁移号 %05d 空缺：新迁移要紧接当前最大号，不跳号", v)
+		}
+	}
+}
+
+// frozenFiles 是别处的生产库已经执行过、文件内容必须与那边二进制里嵌的逐字节相同的迁移（升级时按内容哈希核对）。
+// 连注释、空白都不能改：全仓删注释一类的批量提交也会让它变红。要改结构就另写一个迁移。
+var frozenFiles = map[string]string{
+	// 朋友生产库已应用的分流规则审计（11-30 收编，原样放入）
+	"00178_route_audit.sql": "1607b2e02be0044c63bdd27d15f74f4648aa6bf06303fa8cf6e513c3f210e4f3",
+}
+
+func TestFrozenFilesUnchanged(t *testing.T) {
+	for name, want := range frozenFiles {
+		b, err := files.ReadFile(name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256(b)); got != want {
+			t.Errorf("%s 的内容变了（sha256 %s，应为 %s）：这个迁移已在别处的生产库执行过，文件一个字节都不能改", name, got, want)
 		}
 	}
 }

@@ -42,6 +42,7 @@ globs:
 - 合并只有 `mergeRouting`（`service/routing.go`）：层序节点私有 → 各路由组（`sort_order, id`）→ 全局；规则按层拼接，出站从低到高同 tag 覆盖且保留首次位置。读层用 `nodeRoutingLayers`（`service/routing_layers.go`）。下发配置用 `ServerConfigs`（`service/config_docs.go`），不要另写合并。
 - 内置出站 `direct` / `block` 保存时经 `canonicalRouteTag` 规范成小写；自定义 tag 大小写敏感。
 - 写路由用 `refuseNewDangling`：只拒本次新造成的悬空引用（`service/routing_write.go`）。
+- `node_routes.audit_id`（迁移 00178，朋友生产库已应用的分流规则审计，pdnd 批 1e）归 node：规则引用的审计编号，可空，外键指 access 的 `audit_names`（ON DELETE RESTRICT）。**功能代码待收编**：现在只有迁移、没有代码读写，repo 的 INSERT / SELECT 都写明列名、不带这一列，保存规则整组替换时它照旧为空。收编时由 node 经 access 的服务把审计名换成编号再写，不直接读写 `audit_names`。
 - 单个节点的文档生成失败只跳过该节点（`assembleServerConfigs` 返回跳过集合），同批其余服务器与节点照发；不要改回整批失败。被跳过的节点不在下发的文档里，节点端会停掉它的入站直到配置修好。ERROR 只在下发路径记（`ServerConfigs`，供配置纪元与建流对齐）；只读路径（节点列表、`ConfigLaggingCount`）调 `serverConfigsWithSkips` 不记日志：列表把这些节点显示为 failed（「面板生成配置失败：…」），落后计数算上它们。
 
 ## 节点补齐 Xboard（迁移 00045）

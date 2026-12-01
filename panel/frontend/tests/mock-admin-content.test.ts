@@ -224,7 +224,7 @@ describe('mock api · admin content', () => {
     expect((await list()).map((t) => t.code)).toEqual(['paper', 'topnav', 'night-sea'])
   })
 
-  // 迁移 00178 删了 site_themes.skin：响应里没有这个字段，请求再带它按未知字段回 400（同 Go 的 DisallowUnknownFields）
+  // 迁移 00199 删了 site_themes.skin：响应里没有这个字段，请求再带它按未知字段回 400（同 Go 的 DisallowUnknownFields）
   it('has no skin on themes and rejects it as an unknown field', async () => {
     const raw = (await (await call('GET', '/v1/themes')).json()) as { themes: Array<Record<string, unknown>> }
     expect(raw.themes.length).toBeGreaterThan(0)
