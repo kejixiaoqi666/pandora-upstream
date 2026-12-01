@@ -19,7 +19,9 @@ var TelemetryTables = []string{
 	// 分流规则审计的上报去重与命中日汇总（00178；审计名登记 audit_names 是人工维护的配置、node_routes 有外键指向它，归核心）
 	"audit_daily",
 	"audit_reports",
-	// 流量：上报留档、节点与订阅的小时和天汇总、链式成员的小时用量（流量曲线从空开始）
+	// 流量：上报留档、节点与订阅的小时和天汇总、链式成员的小时用量（流量曲线从空开始）。
+	// 防重复扣量的去重键 node_traffic_report_keys 不在这里：扣掉的配额在核心里，去重键也要在，
+	// 否则恢复后节点重发确认丢失的上报会再扣一次（B1f）
 	"node_traffic_reports",
 	"node_traffic_hourly",
 	"node_user_traffic_hourly",

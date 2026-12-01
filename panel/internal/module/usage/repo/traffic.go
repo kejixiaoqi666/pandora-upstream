@@ -40,15 +40,24 @@ type UserHourAdd struct {
 	Billed         int64     `json:"billed"`
 }
 
-// InsertTrafficReport 留档一份上报；同一 (服务器, 编号) 已有就什么都不做，返回 inserted=false。
+// InsertTrafficReport 记下一份上报的去重键并留档，返回 inserted=true 表示这是第一次见到这个 (服务器, 编号)。
+// 去重以 node_traffic_report_keys 为准（它随每天的核心备份走，留档表只备结构）：键已有就什么都不写；
+// 键是新的才留档，留档表里万一已有同号的旧行（去重键清得比留档早，只有节点超时限重发才会碰到）也算不是第一次，不扣。
 // 同一编号的第一份还在别的事务里没提交时，这条语句等它结束再判冲突：并发的两份只有一份入账，对方回滚则本条插入成功。
 func (r *Repo) InsertTrafficReport(ctx context.Context, row TrafficReportRow) (bool, error) {
 	res := r.d.Conn(ctx).Exec(`
+		WITH k AS (
+		  INSERT INTO node_traffic_report_keys (server_id, report_id, received_at, content_sha256)
+		  VALUES (?, ?, ?, decode(?, 'hex'))
+		  ON CONFLICT (server_id, report_id) DO NOTHING
+		  RETURNING 1)
 		INSERT INTO node_traffic_reports
 		  (server_id, report_id, received_at, entries, content_sha256, entry_count,
 		   upload_bytes, download_bytes, invalid_count, unlisted_count)
-		VALUES (?, ?, ?, ?::jsonb, decode(?, 'hex'), ?, ?, ?, ?, ?)
+		SELECT ?, ?, ?, ?::jsonb, decode(?, 'hex'), ?, ?, ?, ?, ?
+		 WHERE EXISTS (SELECT 1 FROM k)
 		ON CONFLICT (server_id, report_id) DO NOTHING`,
+		row.ServerID, row.ReportID, row.ReceivedAt, row.ContentSHA256,
 		row.ServerID, row.ReportID, row.ReceivedAt, row.EntriesJSON, row.ContentSHA256, row.EntryCount,
 		row.UploadBytes, row.DownloadBytes, row.InvalidCount, row.UnlistedCount)
 	if res.Error != nil {
@@ -57,13 +66,13 @@ func (r *Repo) InsertTrafficReport(ctx context.Context, row TrafficReportRow) (b
 	return res.RowsAffected == 1, nil
 }
 
-// TrafficReportDigest 取已留档的那一份的内容摘要（小写 hex）。
+// TrafficReportDigest 取去重键里这个编号的内容摘要（小写 hex）。
 func (r *Repo) TrafficReportDigest(ctx context.Context, serverID uuid.UUID, reportID string) (string, bool, error) {
 	var rows []struct {
 		Digest string `gorm:"column:digest"`
 	}
 	err := r.d.Conn(ctx).Raw(`SELECT encode(content_sha256, 'hex') AS digest
-		FROM node_traffic_reports WHERE server_id = ? AND report_id = ?`, serverID, reportID).Scan(&rows).Error
+		FROM node_traffic_report_keys WHERE server_id = ? AND report_id = ?`, serverID, reportID).Scan(&rows).Error
 	if err != nil {
 		return "", false, err
 	}

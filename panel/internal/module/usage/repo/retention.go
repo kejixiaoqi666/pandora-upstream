@@ -12,6 +12,13 @@ func (r *Repo) PurgeTrafficReports(ctx context.Context, before time.Time, batch 
 	return n, err
 }
 
+// PurgeTrafficReportKeys 调库函数 purge_node_traffic_report_keys(before, batch)（下限 3 天），返回删除行数。
+func (r *Repo) PurgeTrafficReportKeys(ctx context.Context, before time.Time, batch int) (int64, error) {
+	var n int64
+	err := r.d.Conn(ctx).Raw("SELECT purge_node_traffic_report_keys(?, ?)", before, batch).Scan(&n).Error
+	return n, err
+}
+
 // PurgeAliveIPs 删一批 last_seen_at 早于 before 的在线设备行（最多 batch 行）。
 func (r *Repo) PurgeAliveIPs(ctx context.Context, before time.Time, batch int) (int64, error) {
 	res := r.d.Conn(ctx).Exec(`

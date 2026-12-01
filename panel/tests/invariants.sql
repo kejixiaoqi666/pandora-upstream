@@ -201,6 +201,8 @@ INSERT INTO node_traffic_reports (server_id, report_id, entries, content_sha256,
                                   entry_count, upload_bytes, download_bytes, invalid_count, unlisted_count)
 VALUES ('00000000-0000-7000-8000-000000000811', 'inv-report-1', '[]'::jsonb,
         decode(repeat('aa', 32), 'hex'), 0, 0, 0, 0, 0);
+INSERT INTO node_traffic_report_keys (server_id, report_id, content_sha256)
+VALUES ('00000000-0000-7000-8000-000000000811', 'inv-report-1', decode(repeat('aa', 32), 'hex'));
 
 SET CONSTRAINTS ALL DEFERRED;
 
@@ -851,7 +853,8 @@ SELECT _reject('OPS-005', '营销类没有 Telegram 偏好', $sql$
 $sql$, 'notification_preferences_marketing_email_only');
 
 --------------------------------------------------------------------------------
--- USE-002 用量上报去重（00022_node_traffic.sql：node_traffic_reports (server_id, report_id) 唯一）
+-- USE-002 用量上报去重（00022_node_traffic.sql：node_traffic_reports (server_id, report_id) 唯一；
+--   00202：去重以 node_traffic_report_keys 为准，它随核心备份走）
 --------------------------------------------------------------------------------
 
 -- node_traffic_reports_server_report_key
@@ -864,6 +867,17 @@ $sql$);
 
 SELECT _reject('USE-002', '流量上报不可改', $sql$
   UPDATE node_traffic_reports SET upload_bytes = 1
+   WHERE server_id = '00000000-0000-7000-8000-000000000811' AND report_id = 'inv-report-1';
+$sql$);
+
+-- node_traffic_report_keys_pkey
+SELECT _reject('USE-002', '去重键同一服务器同一上报编号重复必须拒绝', $sql$
+  INSERT INTO node_traffic_report_keys (server_id, report_id, content_sha256)
+  VALUES ('00000000-0000-7000-8000-000000000811', 'inv-report-1', decode(repeat('bb', 32), 'hex'));
+$sql$);
+
+SELECT _reject('USE-002', '去重键不可改', $sql$
+  UPDATE node_traffic_report_keys SET content_sha256 = decode(repeat('bb', 32), 'hex')
    WHERE server_id = '00000000-0000-7000-8000-000000000811' AND report_id = 'inv-report-1';
 $sql$);
 

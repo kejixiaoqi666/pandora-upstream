@@ -21,10 +21,14 @@ const (
 	// ReportDetailDays 天以后，没有问题的流量上报清空条目原文。
 	ReportDetailDays = 3
 
+	// ReportKeyDays 是流量上报去重键（node_traffic_report_keys）留的天数，库函数 purge_node_traffic_report_keys 守着同一个数。
+	// 要长于节点端重发的时限（pdnd maxInflightAge，48 小时）；不跟后台设置走，去重键进核心备份，留得越短备份越小。
+	ReportKeyDays = 3
+
 	compactTrimBatch = 5000
 )
 
-// PurgeRetention 按表的保留期删一批过期行（最多 batch 行），返回删除行数。table 只认本模块的五张表。
+// PurgeRetention 按表的保留期删一批过期行（最多 batch 行），返回删除行数。table 只认本模块的六张表。
 func (s *Service) PurgeRetention(ctx context.Context, table string, now time.Time, batch int) (int64, error) {
 	r, err := settingssvc.ReadRetention(ctx, s.retention)
 	if err != nil {
@@ -35,6 +39,8 @@ func (s *Service) PurgeRetention(ctx context.Context, table string, now time.Tim
 	case "node_traffic_reports":
 		// 没问题的上报按设置删；有问题的由库函数留满 ProblemReportDays
 		return s.repo.PurgeTrafficReports(ctx, days(settingssvc.RetentionTrafficReports), batch)
+	case "node_traffic_report_keys":
+		return s.repo.PurgeTrafficReportKeys(ctx, now.AddDate(0, 0, -ReportKeyDays), batch)
 	case "node_alive_ips":
 		return s.repo.PurgeAliveIPs(ctx, days(settingssvc.RetentionProfile), batch)
 	case "node_traffic_hourly":

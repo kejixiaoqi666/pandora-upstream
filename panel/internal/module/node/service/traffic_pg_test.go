@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
+	"github.com/aegispanel/aegis/internal/pkg/dbbackup"
 )
 
 // trafficFixture 是一台服务器 S 上的 N1（倍率 1.00）、N2（倍率 1.50），另一台服务器上的 NX，两份订阅 A、B。
@@ -140,6 +141,51 @@ func TestIngestTrafficChargesAndArchivesPG(t *testing.T) {
 	}
 	if e.charger.callCount() != 1 {
 		t.Fatal("冲突不该扣量")
+	}
+}
+
+// 只用每天的核心备份恢复后，节点重发确认丢失的上报不能再扣一次（B1f 阻塞 1，宁少扣不多扣）。
+// 恢复的效果按备份的真实口径模拟：dbbackup.TelemetryTables 里的表只备结构，恢复后是空的，所以把这些表里
+// 属于这台服务器（server_id）或它的节点（node_id）的行都删掉；扣量记在假扣量器里，代表核心里已扣的配额。
+// 去重记录要是只在只备结构的表里，这里就会扣第二次。
+func TestIngestTrafficReplayAfterCoreRestorePG(t *testing.T) {
+	e, ctx := newTrafficEnv(t)
+	f := newTrafficFixture(t, ctx, e)
+	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("r-restore"), f.members); err != nil {
+		t.Fatalf("首报: %v", err)
+	}
+	if e.charger.callCount() != 1 {
+		t.Fatalf("首报应扣量 1 次，得 %d", e.charger.callCount())
+	}
+
+	// 「恢复核心备份」：清空只备结构的表里与这台服务器有关的行（绕开只追加表的守卫，用完复原）
+	e.mustExec(t, ctx, `SET LOCAL session_replication_role = replica`)
+	cleared := 0
+	for _, table := range dbbackup.TelemetryTables {
+		for _, col := range []string{"server_id", "node_id"} {
+			if e.count(t, ctx, `SELECT count(*) FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = ? AND column_name = ?`, table, col) == 0 {
+				continue
+			}
+			e.mustExec(t, ctx, `DELETE FROM `+table+` WHERE `+col+` = ? OR `+col+` IN (SELECT id FROM nodes WHERE server_id = ?)`,
+				f.server, f.server)
+			cleared++
+		}
+	}
+	e.mustExec(t, ctx, `SET LOCAL session_replication_role = origin`)
+	if cleared == 0 {
+		t.Fatal("没清到任何只备结构的表，模拟不成立")
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_traffic_reports WHERE server_id = ?`, f.server); n != 0 {
+		t.Fatalf("留档表只备结构，恢复后应是空的，得 %d", n)
+	}
+
+	// 节点重发同一份（同一 report_id、同样内容）：重放，不再扣
+	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("r-restore"), f.members); err != nil {
+		t.Fatalf("恢复后重放: %v", err)
+	}
+	if e.charger.callCount() != 1 {
+		t.Fatalf("恢复核心备份后重放同一份上报又扣了量：共扣 %d 次", e.charger.callCount())
 	}
 }
 

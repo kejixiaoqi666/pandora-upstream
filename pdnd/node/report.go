@@ -38,8 +38,8 @@ const maxBufferedTrafficUsers = 1 << 17
 // maxTrafficEntriesPerReport 是一份流量报告的条目上限（每条至多约 120 字节，含 chain_group，5000 条约 600KB，远低于 gRPC 缺省 4MB 接收上限）。
 const maxTrafficEntriesPerReport = 5000
 
-// maxInflightAge 是一份流量报告封好之后最多重发多久。面板按 report_id 去重，去重行（node_traffic_reports）
-// 按后台「数据保留」清理，库函数 purge_node_traffic_reports 最少留 3 天；超过这个时长还没确认就丢掉、
+// maxInflightAge 是一份流量报告封好之后最多重发多久。面板按 report_id 去重，去重行（node_traffic_report_keys）
+// 留 3 天（库函数 purge_node_traffic_report_keys 写死）；超过这个时长还没确认就丢掉、
 // 记 Error，不再重发：去重行可能已清，再发就是同一份流量扣第二次（宁少扣不多扣，用户 2026-12-01 定）。
 // 要低于面板的 3 天下限并留出余量，改它要对照面板的下限。
 const maxInflightAge = 48 * time.Hour

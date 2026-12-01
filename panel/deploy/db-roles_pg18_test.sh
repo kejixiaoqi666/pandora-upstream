@@ -115,7 +115,7 @@ must_deny 'read the migration ledger after a public-wide grant' 'SELECT count(*)
 sudo env PANDORA_ETC_DIR="$etc" bash "$DEPLOY/bootstrap.sh" grants >/dev/null || fail 'bootstrap grants after the replay'
 as_app -c 'SELECT count(*) FROM orders' >/dev/null || fail 'pandora_app cannot read orders'
 for fn in purge_audit_events purge_unverified_payment_events purge_subscription_fetch_log \
-  purge_node_traffic_reports purge_node_metrics; do
+  purge_node_traffic_reports purge_node_traffic_report_keys purge_node_metrics; do
   as_app -c "SELECT $fn(now(), 1)" >/dev/null || fail "pandora_app cannot run $fn"
 done
 as_app -c "SELECT thin_node_metrics(date_trunc('hour', now()) - interval '40 days', date_trunc('hour', now()) - interval '40 days' + interval '1 hour', 2)" >/dev/null || fail 'pandora_app cannot run thin_node_metrics'

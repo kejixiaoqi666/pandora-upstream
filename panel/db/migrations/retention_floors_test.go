@@ -31,14 +31,15 @@ func TestRetentionFloorsMatchCode(t *testing.T) {
 		return 0
 	}
 	want := map[string][]int{
-		"purge_node_traffic_reports":   {minOf(settingssvc.RetentionTrafficReports), usagesvc.ProblemReportDays},
-		"trim_node_traffic_reports":    {usagesvc.ReportDetailDays},
-		"purge_node_metrics":           {minOf(settingssvc.RetentionMetrics)},
-		"thin_node_metrics":            {nodesvc.MetricsRawDays, nodesvc.MetricsFineDays},
-		"purge_subscription_fetch_log": {minOf(settingssvc.RetentionFetchLog)},
-		"purge_audit_events":           {minOf(settingssvc.RetentionAudit)},
-		"purge_audit_session_events":   {minOf(settingssvc.RetentionAuditSession)},
-		"purge_guard_gateway_history":  {minOf(settingssvc.RetentionGuardRollup)},
+		"purge_node_traffic_reports":     {minOf(settingssvc.RetentionTrafficReports), usagesvc.ProblemReportDays},
+		"trim_node_traffic_reports":      {usagesvc.ReportDetailDays},
+		"purge_node_traffic_report_keys": {usagesvc.ReportKeyDays},
+		"purge_node_metrics":             {minOf(settingssvc.RetentionMetrics)},
+		"thin_node_metrics":              {nodesvc.MetricsRawDays, nodesvc.MetricsFineDays},
+		"purge_subscription_fetch_log":   {minOf(settingssvc.RetentionFetchLog)},
+		"purge_audit_events":             {minOf(settingssvc.RetentionAudit)},
+		"purge_audit_session_events":     {minOf(settingssvc.RetentionAuditSession)},
+		"purge_guard_gateway_history":    {minOf(settingssvc.RetentionGuardRollup)},
 	}
 	days := regexp.MustCompile(`now\(\) - interval '(\d+) days?'`)
 	for fn, w := range want {
