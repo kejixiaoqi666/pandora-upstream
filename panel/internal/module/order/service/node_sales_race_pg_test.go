@@ -13,12 +13,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	noderepo "github.com/aegispanel/aegis/internal/module/node/repo"
 	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	"github.com/aegispanel/aegis/internal/pkg/db"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/money"
 	"github.com/aegispanel/aegis/internal/pkg/testkit"
@@ -64,17 +66,43 @@ func holdRevenue(t *testing.T) func() {
 	return func() { h.Rollback() }
 }
 
-// waitLockedOn 等到有会话卡在锁上、语句含 frag。
+// waitLockedOn 等到本库有会话卡在锁上、语句含 frag。只看本库：同一台 PG 上别的包的测试库里也有卡在锁上的
+// FOR NO KEY UPDATE 之类，不限库会提前放行。
 func waitLockedOn(t *testing.T, e *env, ctx context.Context, frag string) {
+	t.Helper()
+	waitLocked(t, e, ctx, frag, 0)
+}
+
+// waitBlockedBy 等到本库有会话卡在 blocker 这个后端持有的锁上、语句含 frag。
+func waitBlockedBy(t *testing.T, e *env, ctx context.Context, frag string, blocker int) {
+	t.Helper()
+	waitLocked(t, e, ctx, frag, blocker)
+}
+
+func waitLocked(t *testing.T, e *env, ctx context.Context, frag string, blocker int) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		var n int64
-		_ = e.row(ctx, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE ?`, "%"+frag+"%").Scan(&n)
+		if err := e.row(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
+			AND query ILIKE ? AND (? = 0 OR ? = ANY (pg_blocking_pids(pid)))`, "%"+frag+"%", blocker, blocker).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
 		if n > 0 {
 			return
 		}
 	}
-	t.Fatalf("没等到卡在 %q 上的会话", frag)
+	t.Fatalf("没等到卡在 %q 上的会话（阻塞方 %d）", frag, blocker)
+}
+
+// beginPID 开一个事务，返回它和它的后端进程号。
+func beginPID(t *testing.T, d *db.DB) (*gorm.DB, int) {
+	t.Helper()
+	tx := d.Conn(context.Background()).Begin()
+	var pid int
+	if err := tx.Raw(`SELECT pg_backend_pid()`).Row().Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	return tx, pid
 }
 
 func deadlocked(err error) bool { return err != nil && strings.Contains(err.Error(), "40P01") }
@@ -427,18 +455,22 @@ func twoNodeServer(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture)
 // deleteServerAsVictim 让删服务器连续 rounds 次成为死锁的牺牲方，返回那台服务器与 DeleteServer 的结果。每一轮：一个事务占着 id 较大的节点，
 // 删服务器锁住服务器后卡在它上面；这个事务再去锁服务器，成环。删服务器等得早，先跑死锁检测，被选为牺牲方（40P01），
 // 这个事务拿到服务器锁。还要下一轮时，先让下一个事务排上那个节点、删服务器的重试排上服务器，再放开这一个。
+// 放开时两边同时醒：节点行的锁随回滚立刻空出来，排队的优先权管不到已回滚事务锁过的行，next 的后端被调度得晚，
+// 删服务器的重试就会先锁住服务器与两个节点、整笔成功，下一轮等不到它卡在节点上。所以交接时另用 gate 占住 id
+// 较小的节点（删服务器按 id 升序锁节点，先到它），删服务器的重试拿到服务器锁后卡在 gate 上，next 先拿到大的那个，再放开 gate。
+// 每一步都按阻塞方的后端进程号核对，不只看语句片段。
 func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc.Service, f nodeSaleFixture, rounds int) (uuid.UUID, error) {
 	t.Helper()
-	server, rv, _, hi := twoNodeServer(t, e, ctx, f)
-	db := testkit.DB(t)
-	hold := db.Conn(context.Background()).Begin()
+	server, rv, lo, hi := twoNodeServer(t, e, ctx, f)
+	pg := testkit.DB(t)
+	hold, holdPID := beginPID(t, pg)
 	if err := hold.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE /* c2f-hold-node */`, hi).Error; err != nil {
 		t.Fatal(err)
 	}
 	deleted := make(chan error, 1)
 	go func() { deleted <- ns.DeleteServer(ctx, server, rv) }()
 	for r := 1; ; r++ {
-		waitLockedOn(t, e, ctx, "FOR NO KEY UPDATE")
+		waitBlockedBy(t, e, ctx, "FOR NO KEY UPDATE", holdPID)
 		if err := hold.Exec(`SELECT id FROM servers WHERE id = ? FOR UPDATE /* c2f-hold-server */`, server).Error; err != nil {
 			hold.Rollback()
 			t.Fatalf("第 %d 轮持锁的事务成了死锁的牺牲方（应是删服务器）：%v", r, err)
@@ -447,18 +479,24 @@ func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc
 			hold.Rollback()
 			break
 		}
-		next := db.Conn(context.Background()).Begin()
+		gate, gatePID := beginPID(t, pg)
+		if err := gate.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE /* c2f-gate */`, lo).Error; err != nil {
+			t.Fatal(err)
+		}
+		next, nextPID := beginPID(t, pg)
 		nextErr := make(chan error, 1)
 		go func() {
 			nextErr <- next.Exec(`SELECT id FROM nodes WHERE id = ? FOR UPDATE /* c2f-hold-node */`, hi).Error
 		}()
-		waitLockedOn(t, e, ctx, "c2f-hold-node")
-		waitLockedOn(t, e, ctx, "FROM servers s WHERE")
+		waitBlockedBy(t, e, ctx, "c2f-hold-node", holdPID)
+		waitBlockedBy(t, e, ctx, "FROM servers s WHERE", holdPID)
 		hold.Rollback()
 		if err := within(t, nextErr, "下一轮持锁"); err != nil {
 			t.Fatal(err)
 		}
-		hold = next
+		waitBlockedBy(t, e, ctx, "FOR NO KEY UPDATE", gatePID)
+		gate.Rollback()
+		hold, holdPID = next, nextPID
 	}
 	return server, within(t, deleted, "删服务器")
 }
