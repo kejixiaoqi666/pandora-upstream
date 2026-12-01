@@ -30,9 +30,11 @@ type TrafficReport struct {
 }
 
 // TrafficEntry 是一个节点上一个用户的增量字节数（实际字节，未乘倍率）。
+// ChainCode 是入口链式的成员编号：非 0 时按 节点倍率 × 该成员倍率 计费（见 RecordTraffic 的 factors）。
 type TrafficEntry struct {
 	NodeID           uuid.UUID
 	UID              int64
+	ChainCode        int
 	Upload, Download uint64
 }
 
@@ -76,6 +78,20 @@ func (p PreparedTraffic) NodeIDs() []uuid.UUID {
 	return ids
 }
 
+// ChainEntryNodeIDs 是这份上报里有成员编号非 0 条目的节点（入口链式的入口，去重），供调用方只在需要时读成员倍率；
+// 没有这类条目（绝大多数上报）返回 nil。
+func (p PreparedTraffic) ChainEntryNodeIDs() []uuid.UUID {
+	var ids []uuid.UUID
+	seen := map[uuid.UUID]bool{}
+	for _, e := range p.entries {
+		if e.ChainCode != 0 && !seen[e.NodeID] {
+			seen[e.NodeID] = true
+			ids = append(ids, e.NodeID)
+		}
+	}
+	return ids
+}
+
 // ServiceBytes 是这份上报里 uid <= 0 的条目（服务账号，如入口链式的内部链路节点）按节点合计的字节，
 // 供调用方另记（这些条目在 RecordTraffic 里算不合规、只留档不扣费）。单条超过上限的不算；没有这类条目返回 nil。
 func (p PreparedTraffic) ServiceBytes() map[uuid.UUID][2]int64 {
@@ -103,14 +119,15 @@ type TrafficResult struct {
 }
 
 // RecordTraffic 在调用方事务里入账一份上报：rates 是这台服务器上各节点此刻的计费倍率（不在里面的节点算不合规），
+// factors 是入口链式的成员倍率（入口节点 → 成员编号 → 倍率，可为 nil），编号非 0 的条目按 节点倍率 × 成员倍率 计费，
 // now 是入账时刻（留档的 received_at，小时汇总按它的整点）。
 //
 // 顺序：留档（UNIQUE(server_id, report_id) 下 ON CONFLICT DO NOTHING）→ 扣量（subscription：配额行 → 流量包 → 按日用量）→
 // 两张小时汇总（一条语句）。同一 (服务器, report_id) 重复到达且摘要相同回 Replay；摘要不同回 ErrTrafficReportConflict。
-// 倍率 decimal 向零截断（每个节点上每个用户一次）。名单外（m）与不合规的条目照样留档、计入留档的计数，不扣费。
+// 倍率 decimal 向零截断（每个节点上每个用户的每个成员编号一次）。名单外（m）与不合规的条目照样留档、计入留档的计数，不扣费。
 func (s *Service) RecordTraffic(ctx context.Context, serverID uuid.UUID, p PreparedTraffic, rates map[uuid.UUID]decimal.Decimal,
-	m Membership, now time.Time) (TrafficResult, error) {
-	t := tallyTraffic(p.entries, rates, m)
+	factors map[uuid.UUID]map[int]decimal.Decimal, m Membership, now time.Time) (TrafficResult, error) {
+	t := tallyTraffic(p.entries, rates, factors, m)
 
 	inserted, err := s.repo.InsertTrafficReport(ctx, repo.TrafficReportRow{
 		ServerID: serverID, ReportID: p.reportID, ReceivedAt: now,

@@ -55,9 +55,11 @@ type TrafficReport struct {
 }
 
 // TrafficEntry 是一个节点上一个用户的增量字节数（实际字节，未乘倍率）。
+// ChainCode 是入口链式的成员编号（走成员别名凭据的流量），0 是走入口本身或老节点不分编号。
 type TrafficEntry struct {
 	NodeID           uuid.UUID
 	UID              int64
+	ChainCode        int
 	Upload, Download uint64
 }
 

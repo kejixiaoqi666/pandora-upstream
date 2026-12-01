@@ -44,6 +44,23 @@ func TestTrafficMergedPerNodeAndUser(t *testing.T) {
 	assertStrings(t, "条目", entriesOf(reports[0]), "n1/1:10/20", "n1/2:4/5", "n2/1:5/6")
 }
 
+// 入口链式：同一 (节点, uid) 按成员编号分开报（面板按成员倍率计费），各自合并，编号写进 chain_code，按编号排序。
+func TestTrafficSplitByChainCode(t *testing.T) {
+	ts, k := twoNodes(t)
+	k.feed("n1", core.UserTraffic{ID: 1, ChainCode: 2, Upload: 7}, trafficOf(1, 10, 20),
+		core.UserTraffic{ID: 1, ChainCode: 2, Download: 3}, core.UserTraffic{ID: 1, ChainCode: 1, Upload: 1})
+	ts.report()
+	reports := ts.link.trafficReports()
+	if len(reports) != 1 {
+		t.Fatalf("报告 = %v", reports)
+	}
+	var got []string
+	for _, e := range reports[0].GetEntries() {
+		got = append(got, fmt.Sprintf("%s/%d#%d:%d/%d", e.GetNodeId(), e.GetUid(), e.GetChainCode(), e.GetUpload(), e.GetDownload()))
+	}
+	assertStrings(t, "条目", got, "n1/1#0:10/20", "n1/1#1:1/0", "n1/1#2:7/3")
+}
+
 // 没收到 TrafficAck 前每个节拍原样重发（同 report_id、同内容），新流量累进 pending；
 // 收到 ack 后 pending 立刻封成下一份发出。
 func TestTrafficResentUntilAckedThenNextSealed(t *testing.T) {

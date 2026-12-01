@@ -27,7 +27,7 @@ const trafficRetryAttempts = 3
 
 // IngestTraffic 入账一份流量上报：读节点倍率，经 usage 留档、扣量、写小时汇总，再累加节点本周期实际用量，同一事务。
 //
-// 顺序：读节点倍率（按入账时刻在站点时区取时段倍率，没命中用 traffic_rate）→ usage.RecordTraffic（留档 → 扣量 → 两张小时汇总）→
+// 顺序：读节点倍率（按入账时刻在站点时区取时段倍率，没命中用 traffic_rate；带成员编号的条目再读入口链式的成员倍率）→ usage.RecordTraffic（留档 → 扣量 → 两张小时汇总）→
 // 累加节点本周期实际用量（新超限推配置与名单纪元）。回滚则都不留，提交则都在。
 // 同一 (服务器, report_id) 重复到达且内容摘要相同：什么都不做，返回 nil（会话层照样回 TrafficAck）；内容不同返回
 // usagesvc.ErrTrafficReportConflict，编号不合规或条目过多返回 usagesvc.ErrTrafficReportInvalid。
@@ -93,7 +93,13 @@ func (s *Service) ingestTrafficTx(ctx context.Context, serverID uuid.UUID, p usa
 		rates[id] = effectiveRate(rule.Rate, scheds[id], now, loc)
 	}
 
-	res, err := s.usage.RecordTraffic(ctx, serverID, p, rates, m, now)
+	// 入口链式：走成员别名的条目按 入口倍率 × 成员倍率 计（与订阅里显示的倍率一致）；没有这类条目时不读库
+	factors, err := s.repo.ChainMemberFactors(ctx, p.ChainEntryNodeIDs())
+	if err != nil {
+		return err
+	}
+
+	res, err := s.usage.RecordTraffic(ctx, serverID, p, rates, factors, m, now)
 	if err != nil || res.Replay {
 		return err
 	}

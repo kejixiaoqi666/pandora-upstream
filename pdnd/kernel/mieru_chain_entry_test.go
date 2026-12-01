@@ -122,19 +122,20 @@ func TestMieruEntryChainsToLandingsByAlias(t *testing.T) {
 		}
 	}
 
-	// 三条连接的用量都记在同一个 ID 名下；落地只记服务账号（不计入人）。
+	// 三条连接的用量都记在同一个 ID 名下，按成员编号分开（本人 0、别名 1、2；面板按成员倍率计费）；落地只记服务账号（不计入人）。
 	time.Sleep(300 * time.Millisecond)
 	traffic, err := entry.GetTraffic("entry")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got int64
+	byCode := map[int]int64{}
 	for _, u := range traffic {
-		if u.ID == person {
-			got += u.Upload + u.Download
+		if u.ID != person {
+			t.Fatalf("用量应只记在 ID %d 名下：%+v", person, traffic)
 		}
+		byCode[u.ChainCode] += u.Upload + u.Download
 	}
-	if got == 0 || len(traffic) != 1 {
-		t.Fatalf("用量应只记在 ID %d 名下：%+v", person, traffic)
+	if len(traffic) != 3 || byCode[0] == 0 || byCode[1] == 0 || byCode[2] == 0 {
+		t.Fatalf("应按成员编号 0、1、2 各一条：%+v", traffic)
 	}
 }

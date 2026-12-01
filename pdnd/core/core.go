@@ -23,9 +23,12 @@ type User struct {
 // UserTraffic 是一个用户在一个统计周期内的用量。
 // 上报后计数器清零，因此这里的值是增量而非累计。
 type UserTraffic struct {
-	ID       int64
-	Upload   int64
-	Download int64
+	ID int64
+	// ChainCode 是走入口链式成员别名凭据的那部分流量的成员编号（User.ChainCode），普通账号为 0。
+	// 同一用户按编号分开记、分开报，面板按成员倍率计费
+	ChainCode int
+	Upload    int64
+	Download  int64
 }
 
 // InboundConfig 描述一个待启动的入站。

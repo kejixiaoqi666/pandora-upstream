@@ -222,7 +222,7 @@ func deliverableFromRows(rows []repo.DeliveryNodeRow, userGroupID *uuid.UUID, no
 		}
 
 		// 入口链式组：入口节点只出成员线路，一个落地一条，凭据在渲染时按（用户、组、编号）派生；
-		// Config 与父节点共享（只读），倍率 = 入口倍率 × 成员倍率（仅展示）
+		// Config 与父节点共享（只读），倍率 = 入口倍率 × 成员倍率（这里只作展示；计费在流量入账时按同一乘法，见 traffic_ingest.go）
 		if row.Chain != nil && len(row.Chain.Members) > 0 {
 			for _, m := range row.Chain.Members {
 				n := parentNode

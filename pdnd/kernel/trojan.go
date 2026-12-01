@@ -688,7 +688,7 @@ func (a *trojanAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 func (a *trojanAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 
 func (a *trojanAdapter) addTraffic(user core.User, upload, download int64) {
-	a.sessions.add(user.ID, upload, download)
+	a.sessions.add(user, upload, download)
 }
 
 func (a *trojanAdapter) Close() error {

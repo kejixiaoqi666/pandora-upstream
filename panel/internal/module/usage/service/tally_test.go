@@ -1,6 +1,8 @@
 package service
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"math"
 	"strings"
 	"testing"
@@ -79,6 +81,89 @@ func TestCanonicalTraffic(t *testing.T) {
 	}
 }
 
+// 带成员编号的条目：摘要与不带编号时不同、编号进摘要；整份都不带编号时摘要与加编号前的算法逐字节一致
+// （升级前收过的上报升级后重发仍认作重放）；留档只在编号非 0 时写 chain_code。
+func TestCanonicalTrafficChainCode(t *testing.T) {
+	plain := []TrafficEntry{{NodeID: tid(1), UID: 3, Upload: 7, Download: 1}, {NodeID: tid(1), UID: 3, Upload: 2}}
+	_, got := canonicalTraffic(plain)
+	h := sha256.New()
+	for _, e := range []TrafficEntry{plain[1], plain[0]} { // 规范顺序：同节点同 uid 按上行
+		var b [40]byte
+		copy(b[:16], e.NodeID[:])
+		binary.BigEndian.PutUint64(b[16:24], uint64(e.UID))
+		binary.BigEndian.PutUint64(b[24:32], e.Upload)
+		binary.BigEndian.PutUint64(b[32:40], e.Download)
+		h.Write(b[:])
+	}
+	if want := h.Sum(nil); string(got[:]) != string(want) {
+		t.Fatal("不带编号的上报摘要应与旧算法一致")
+	}
+
+	coded := append([]TrafficEntry(nil), plain...)
+	coded[0].ChainCode = 2
+	sorted, d2 := canonicalTraffic(coded)
+	coded[0].ChainCode = 5
+	_, d5 := canonicalTraffic(coded)
+	if d2 == got || d2 == d5 {
+		t.Fatal("成员编号应进摘要")
+	}
+	if sorted[0].ChainCode != 0 || sorted[1].ChainCode != 2 {
+		t.Fatalf("同 (节点, uid) 应按编号排在上下行之前：%+v", sorted)
+	}
+	j, err := archiveJSON(sorted)
+	if err != nil || strings.Count(j, `"chain_code":2`) != 1 || strings.Count(j, "chain_code") != 1 {
+		t.Fatalf("留档只在编号非 0 时带 chain_code：%s %v", j, err)
+	}
+}
+
+// 成员倍率：编号非 0 的键按 节点倍率 × factors[节点][编号] 折算，每键截断一次；编号 0 不乘；
+// 编号查不到按 1；同编号在别的节点的倍率不串；同一 (节点, 订阅) 的各编号在小时汇总里合成一行。
+func TestTallyTrafficChainFactors(t *testing.T) {
+	n1, n2 := tid(1), tid(2)
+	rates := map[uuid.UUID]decimal.Decimal{n1: decimal.RequireFromString("1.5"), n2: decimal.RequireFromString("1")}
+	factors := map[uuid.UUID]map[int]decimal.Decimal{
+		n1: {2: decimal.RequireFromString("0.5")},
+		n2: {2: decimal.RequireFromString("3"), 0: decimal.RequireFromString("9")},
+	}
+	m := fakeMembers{{NodeID: n1, UID: 10}: true, {NodeID: n2, UID: 10}: true}
+	tl := tallyTraffic([]TrafficEntry{
+		{NodeID: n1, UID: 10, Upload: 100},               // 100 × 1.5 = 150
+		{NodeID: n1, UID: 10, ChainCode: 2, Upload: 3},   // 3 × 0.75 = 2.25 → 2
+		{NodeID: n1, UID: 10, ChainCode: 2, Download: 3}, // 同键合并：6 × 0.75 = 4.5 → 4
+		{NodeID: n1, UID: 10, ChainCode: 7, Upload: 10},  // 查不到：10 × 1.5 = 15
+		{NodeID: n2, UID: 10, Upload: 10},                // 编号 0 不乘（哪怕 factors 里有 0）：10
+		{NodeID: n2, UID: 10, ChainCode: 2, Upload: 10},  // n2 的成员倍率 3：30
+	}, rates, factors, m)
+	want := map[trafficKey]int64{
+		{NodeID: n1, UID: 10}: 150, {NodeID: n1, UID: 10, Code: 2}: 4, {NodeID: n1, UID: 10, Code: 7}: 15,
+		{NodeID: n2, UID: 10}: 10, {NodeID: n2, UID: 10, Code: 2}: 30,
+	}
+	if len(tl.Users) != len(want) {
+		t.Fatalf("Users %v", tl.Users)
+	}
+	for k, b := range want {
+		if u := tl.Users[k]; u == nil || u.Billed != b {
+			t.Fatalf("%+v 计费 %+v，应为 %d", k, u, b)
+		}
+	}
+	var charged int64
+	for _, c := range tl.charges() {
+		charged += c.Bytes
+	}
+	if charged != 209 {
+		t.Fatalf("扣量合计 %d，应为 209", charged)
+	}
+	sub := tid(100)
+	nodes, users := tl.hourlyRows(map[int64]uuid.UUID{10: sub})
+	if len(users) != 2 || users[0].NodeID != n1 || users[0].Billed != 169 || users[0].Upload != 113 || users[0].Download != 3 ||
+		users[1].NodeID != n2 || users[1].Billed != 40 {
+		t.Fatalf("用户行应每 (节点, 订阅) 一行：%+v", users)
+	}
+	if len(nodes) != 2 || nodes[0].Billed != 169 || nodes[1].Billed != 40 {
+		t.Fatalf("节点行 %+v", nodes)
+	}
+}
+
 func TestBilledBytes(t *testing.T) {
 	for _, c := range []struct {
 		bytes int64
@@ -103,7 +188,7 @@ func TestBilledBytes(t *testing.T) {
 func TestTallyTraffic(t *testing.T) {
 	n1, n2, nx := tid(1), tid(2), tid(9)
 	rates := map[uuid.UUID]decimal.Decimal{n1: decimal.RequireFromString("1"), n2: decimal.RequireFromString("1.5")}
-	m := fakeMembers{{n1, 10}: true, {n2, 10}: true, {n1, 11}: true}
+	m := fakeMembers{{NodeID: n1, UID: 10}: true, {NodeID: n2, UID: 10}: true, {NodeID: n1, UID: 11}: true}
 	entries := []TrafficEntry{
 		{NodeID: n1, UID: 10, Upload: 100, Download: 200},
 		{NodeID: n2, UID: 10, Upload: 1, Download: 0},
@@ -115,7 +200,7 @@ func TestTallyTraffic(t *testing.T) {
 		{NodeID: n1, UID: 11, Upload: maxTrafficEntryBytes + 1}, // 超上限
 		{NodeID: n1, UID: 11, Upload: 0, Download: 0},           // 名单内但没有字节
 	}
-	tl := tallyTraffic(entries, rates, m)
+	tl := tallyTraffic(entries, rates, nil, m)
 	if tl.Invalid != 4 || tl.Unlisted != 1 {
 		t.Fatalf("Invalid=%d Unlisted=%d", tl.Invalid, tl.Unlisted)
 	}
@@ -131,10 +216,10 @@ func TestTallyTraffic(t *testing.T) {
 	if len(tl.Users) != 2 {
 		t.Fatalf("Users %v", tl.Users)
 	}
-	if u := tl.Users[trafficKey{n2, 10}]; u == nil || u.Billed != 3 {
+	if u := tl.Users[trafficKey{NodeID: n2, UID: 10}]; u == nil || u.Billed != 3 {
 		t.Fatalf("(n2,10) 应合并后折算一次得 3：%+v", u)
 	}
-	if u := tl.Users[trafficKey{n1, 10}]; u == nil || u.Billed != 300 {
+	if u := tl.Users[trafficKey{NodeID: n1, UID: 10}]; u == nil || u.Billed != 300 {
 		t.Fatalf("(n1,10) %+v", u)
 	}
 
@@ -157,7 +242,7 @@ func TestTallyTraffic(t *testing.T) {
 	if len(users) != 0 || nodes[0].Billed != 0 || nodes[0].Upload != 100 {
 		t.Fatalf("没有订阅时 %v %v", nodes, users)
 	}
-	empty := tallyTraffic([]TrafficEntry{{NodeID: n1, UID: 10}}, rates, m)
+	empty := tallyTraffic([]TrafficEntry{{NodeID: n1, UID: 10}}, rates, nil, m)
 	if nodes, _ := empty.hourlyRows(nil); len(nodes) != 0 {
 		t.Fatalf("全 0 的节点不该出行：%v", nodes)
 	}
@@ -173,13 +258,13 @@ func TestSatAdd(t *testing.T) {
 func TestTallyTrafficMergedCap(t *testing.T) {
 	n1 := tid(1)
 	rates := map[uuid.UUID]decimal.Decimal{n1: decimal.RequireFromString("1")}
-	m := fakeMembers{{n1, 10}: true, {n1, 11}: true}
+	m := fakeMembers{{NodeID: n1, UID: 10}: true, {NodeID: n1, UID: 11}: true}
 	half := maxTrafficEntryBytes/2 + 1
 	tl := tallyTraffic([]TrafficEntry{
 		{NodeID: n1, UID: 10, Upload: half},
 		{NodeID: n1, UID: 10, Upload: half},
 		{NodeID: n1, UID: 11, Download: 5},
-	}, rates, m)
+	}, rates, nil, m)
 	if tl.Invalid != 1 {
 		t.Fatalf("Invalid=%d，应为 1", tl.Invalid)
 	}

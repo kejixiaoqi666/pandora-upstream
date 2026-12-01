@@ -283,3 +283,15 @@ func TestOutboundUpgradeToProto(t *testing.T) {
 		t.Fatalf("url/sec 不符 url=%q sec=%d", u.GetBinaryUrl(), u.GetConfirmWithinSec())
 	}
 }
+
+// 流量条目的成员编号原样带进会话层（丢了就按入口倍率计费，成员倍率失效）；老节点不填即 0。
+func TestTrafficFromProtoKeepsChainCode(t *testing.T) {
+	id := uuid.New()
+	r, ok := TrafficFromProto(&nodev1.TrafficReport{ReportId: "r-1", Entries: []*nodev1.TrafficEntry{
+		{NodeId: id.String(), Uid: 7, ChainCode: 3, Upload: 1, Download: 2},
+		{NodeId: id.String(), Uid: 7, Upload: 5},
+	}})
+	if !ok || len(r.Entries) != 2 || r.Entries[0].ChainCode != 3 || r.Entries[1].ChainCode != 0 || r.Entries[0].Download != 2 {
+		t.Fatalf("转换结果 %+v %v", r, ok)
+	}
+}

@@ -81,7 +81,7 @@ func quicUDPKickCases() []quicUDPKickCase {
 func userCounterRefs(s *userSessions, id int64) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c := s.traffic[id]; c != nil {
+	if c := s.traffic[trafficKey{id: id}]; c != nil {
 		return c.refs
 	}
 	return 0

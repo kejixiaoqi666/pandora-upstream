@@ -1797,9 +1797,12 @@ type TrafficEntry struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	NodeId string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
 	// 订阅的整数用户号（名单里的 User.uid）。
-	Uid           int64  `protobuf:"varint,2,opt,name=uid,proto3" json:"uid,omitempty"`
-	Upload        uint64 `protobuf:"varint,3,opt,name=upload,proto3" json:"upload,omitempty"`
-	Download      uint64 `protobuf:"varint,4,opt,name=download,proto3" json:"download,omitempty"`
+	Uid      int64  `protobuf:"varint,2,opt,name=uid,proto3" json:"uid,omitempty"`
+	Upload   uint64 `protobuf:"varint,3,opt,name=upload,proto3" json:"upload,omitempty"`
+	Download uint64 `protobuf:"varint,4,opt,name=download,proto3" json:"download,omitempty"`
+	// 入口链式成员编号：这部分流量走的是成员别名凭据（与 chain 段里 members[].code 相同），普通账号为 0。
+	// 同一 (node_id, uid) 按编号分开报，面板按入口倍率 × 成员倍率计费；旧版节点不带，按 0（只乘入口倍率）。
+	ChainCode     uint32 `protobuf:"varint,5,opt,name=chain_code,json=chainCode,proto3" json:"chain_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1858,6 +1861,13 @@ func (x *TrafficEntry) GetUpload() uint64 {
 func (x *TrafficEntry) GetDownload() uint64 {
 	if x != nil {
 		return x.Download
+	}
+	return 0
+}
+
+func (x *TrafficEntry) GetChainCode() uint32 {
+	if x != nil {
+		return x.ChainCode
 	}
 	return 0
 }
@@ -4821,12 +4831,14 @@ const file_pandora_node_v1_node_proto_rawDesc = "" +
 	"\x11next_attempt_unix\x18\x05 \x01(\x03R\x0fnextAttemptUnix\"e\n" +
 	"\rTrafficReport\x12\x1b\n" +
 	"\treport_id\x18\x01 \x01(\tR\breportId\x127\n" +
-	"\aentries\x18\x02 \x03(\v2\x1d.pandora.node.v1.TrafficEntryR\aentries\"m\n" +
+	"\aentries\x18\x02 \x03(\v2\x1d.pandora.node.v1.TrafficEntryR\aentries\"\x8c\x01\n" +
 	"\fTrafficEntry\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x10\n" +
 	"\x03uid\x18\x02 \x01(\x03R\x03uid\x12\x16\n" +
 	"\x06upload\x18\x03 \x01(\x04R\x06upload\x12\x1a\n" +
-	"\bdownload\x18\x04 \x01(\x04R\bdownload\"C\n" +
+	"\bdownload\x18\x04 \x01(\x04R\bdownload\x12\x1d\n" +
+	"\n" +
+	"chain_code\x18\x05 \x01(\rR\tchainCode\"C\n" +
 	"\tOnlineIPs\x126\n" +
 	"\aentries\x18\x01 \x03(\v2\x1c.pandora.node.v1.OnlineEntryR\aentries\"J\n" +
 	"\vOnlineEntry\x12\x17\n" +

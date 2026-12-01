@@ -549,7 +549,7 @@ func cloneTrafficReport(r *nodev1.TrafficReport) *nodev1.TrafficReport {
 	cp := &nodev1.TrafficReport{ReportId: r.GetReportId()}
 	for _, e := range r.GetEntries() {
 		cp.Entries = append(cp.Entries, &nodev1.TrafficEntry{
-			NodeId: e.GetNodeId(), Uid: e.GetUid(), Upload: e.GetUpload(), Download: e.GetDownload(),
+			NodeId: e.GetNodeId(), Uid: e.GetUid(), ChainCode: e.GetChainCode(), Upload: e.GetUpload(), Download: e.GetDownload(),
 		})
 	}
 	return cp

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"github.com/aegispanel/aegis/internal/module/node/model"
 	"github.com/aegispanel/aegis/internal/pkg/db"
@@ -281,6 +282,36 @@ func (r *Repo) ChainLinkRefs(ctx context.Context, serverID uuid.UUID, nodeIDs []
 		FROM chain_members cm JOIN nodes n ON n.id = cm.link_node_id
 		WHERE cm.link_node_id IN ? AND n.server_id = ?`, nodeIDs, serverID).Scan(&out).Error
 	return out, err
+}
+
+// chainFactorRow 是一个入口节点上一个成员编号的倍率。
+type chainFactorRow struct {
+	EntryNodeID uuid.UUID       `gorm:"column:entry_node_id"`
+	Code        int             `gorm:"column:code"`
+	Factor      decimal.Decimal `gorm:"column:traffic_rate_factor"`
+}
+
+// ChainMemberFactors 读这些入口节点的链式组成员倍率（入口节点 → 成员编号 → 倍率），流量计费用。
+// 不看组与成员的启停：已经走过的流量按它走的那个成员计；成员删了就查不到，调用方按 1 计。
+func (r *Repo) ChainMemberFactors(ctx context.Context, entryNodeIDs []uuid.UUID) (map[uuid.UUID]map[int]decimal.Decimal, error) {
+	if len(entryNodeIDs) == 0 {
+		return nil, nil
+	}
+	var rows []chainFactorRow
+	err := r.d.Conn(ctx).Raw(`SELECT g.entry_node_id, cm.code, cm.traffic_rate_factor
+		FROM chain_groups g JOIN chain_members cm ON cm.group_id = g.id
+		WHERE g.entry_node_id IN ?`, entryNodeIDs).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]map[int]decimal.Decimal, len(entryNodeIDs))
+	for _, row := range rows {
+		if out[row.EntryNodeID] == nil {
+			out[row.EntryNodeID] = map[int]decimal.Decimal{}
+		}
+		out[row.EntryNodeID][row.Code] = row.Factor
+	}
+	return out, nil
 }
 
 // ChainLinkedMembersByLanding 列出以这个节点为落地、且已开通链路的成员。

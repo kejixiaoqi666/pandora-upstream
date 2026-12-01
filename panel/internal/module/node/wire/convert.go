@@ -147,7 +147,7 @@ func TrafficFromProto(r *nodev1.TrafficReport) (service.TrafficReport, bool) {
 			id = uuid.Nil
 		}
 		out.Entries = append(out.Entries, service.TrafficEntry{
-			NodeID: id, UID: e.GetUid(), Upload: e.GetUpload(), Download: e.GetDownload(),
+			NodeID: id, UID: e.GetUid(), ChainCode: int(e.GetChainCode()), Upload: e.GetUpload(), Download: e.GetDownload(),
 		})
 	}
 	return out, true

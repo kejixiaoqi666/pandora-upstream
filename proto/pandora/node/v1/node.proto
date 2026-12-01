@@ -262,6 +262,9 @@ message TrafficEntry {
   int64 uid = 2;
   uint64 upload = 3;
   uint64 download = 4;
+  // 入口链式成员编号：这部分流量走的是成员别名凭据（与 chain 段里 members[].code 相同），普通账号为 0。
+  // 同一 (node_id, uid) 按编号分开报，面板按入口倍率 × 成员倍率计费；旧版节点不带，按 0（只乘入口倍率）。
+  uint32 chain_code = 5;
 }
 
 // OnlineIPs 是各节点当前在线的来源地址（设备键：IPv4 按地址，IPv6 按 /64）。

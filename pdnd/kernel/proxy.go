@@ -588,7 +588,7 @@ func (a *proxyAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 func (a *proxyAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 
 func (a *proxyAdapter) addTraffic(user core.User, upload, download int64) {
-	a.sessions.add(user.ID, upload, download)
+	a.sessions.add(user, upload, download)
 }
 
 func (a *proxyAdapter) Close() error {

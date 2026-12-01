@@ -19,6 +19,7 @@ panel 与 pdnd 是两个独立的 Go module。两端之间的契约分两类：�
 - 破坏性改动（删字段、改编号、改类型）会被 CI 拦下；确实要改，新开字段编号，旧字段保留到两端都不再读。
 - 分流规则集、分流规则审计、出站组健康、连接数上限这几样字段（`Hello.rule_set_sha256 = 11`、`NodeRuntime.outbound_groups = 7`、`SessionRequest.audit_report = 20`、`SessionResponse.rule_sets = 20` / `audit_ack = 21`、`User.conn_limit = 5`）的编号和朋友那边已部署的节点端、面板一致，不能改。新 oneof 只发给声明了对应能力（`rule_sets_v1`、`audit_v1`）的对端；旧对端收到也只当未知字段，守卫 `nodeapi/pandora/node/v1/compat_test.go` 的 `TestRoutingMessagesIgnoredByLegacyPeer`、`TestNewFieldsInExistingMessagesKeepOldFields`。两端的读写随各功能的 PR 补上，在那之前两端都不读不写。
 - `DefenseRules`：带 `public_key` 时必须带 `key_id`，且等于 `nodeapi/defrules.KeyID(public_key)`，不带或对不上节点都拒收（pdnd `kernel/defense_rules.go`，守卫 `TestRulesPinKeyOnFirstUseAndRejectChanges`）；之后不带公钥的包用钉住的那把验签，`key_id` 可空。面板实现下发时照此填。
+- 入口链式的流量计费（C3 #79）：`TrafficEntry.chain_code` 是成员编号，pdnd 按 (节点, uid, 编号) 分开计数和上报（`core.UserTraffic.ChainCode`，来源是成员别名凭据的 `core.User.ChainCode`），面板按 入口倍率 × 成员倍率 扣（`node/service/traffic_ingest.go` 读 `ChainMemberFactors`，`usage/service/tally.go` 折算）。老节点不填即 0，只按入口倍率；编号查不到（成员已删）按 1。
 - 语义改动两端一起改：pdnd 侧的约定见 `pdnd-node-panel.md`，面板侧在 `panel/internal/module/node/grpc/` 与 `panel/internal/module/node/service/session*.go`。
 
 ## 两端各写一份的口径（改一边必须改另一边）

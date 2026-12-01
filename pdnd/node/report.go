@@ -1,6 +1,7 @@
 package node
 
 import (
+	"math"
 	"sort"
 	"time"
 
@@ -45,9 +46,11 @@ const maxInflightAge = 48 * time.Hour
 // maxOnlineEntriesPerMessage 是一条 OnlineIPs 消息里的条目上限，超了分多条发。
 const maxOnlineEntriesPerMessage = 5000
 
+// trafficKey 是待报合并的键：节点、uid、入口链式成员编号（普通账号为 0；面板按成员倍率计费，不能合到一起）。
 type trafficKey struct {
-	node string
-	uid  int64
+	node  string
+	uid   int64
+	chain int
 }
 
 type sealedReport struct {
@@ -74,7 +77,7 @@ func (b *trafficBuffer) size() int {
 
 func (b *trafficBuffer) empty() bool { return b.size() == 0 }
 
-// add 把内核取出的增量按 (节点, uid) 合并进 pending，返回因超限丢掉的字节数。
+// add 把内核取出的增量按 (节点, uid, 成员编号) 合并进 pending，返回因超限丢掉的字节数。
 func (b *trafficBuffer) add(nodeID string, traffic []core.UserTraffic) (dropped int64) {
 	if b.pending == nil {
 		b.pending = make(map[trafficKey]*nodev1.TrafficEntry)
@@ -84,7 +87,7 @@ func (b *trafficBuffer) add(nodeID string, traffic []core.UserTraffic) (dropped 
 		if up == 0 && down == 0 {
 			continue
 		}
-		k := trafficKey{node: nodeID, uid: t.ID}
+		k := trafficKey{node: nodeID, uid: t.ID, chain: t.ChainCode}
 		cur, exists := b.pending[k]
 		if !exists && b.size() >= maxBufferedTrafficUsers {
 			if b.inflight != nil {
@@ -96,13 +99,21 @@ func (b *trafficBuffer) add(nodeID string, traffic []core.UserTraffic) (dropped 
 			}
 		}
 		if !exists {
-			cur = &nodev1.TrafficEntry{NodeId: nodeID, Uid: t.ID}
+			cur = &nodev1.TrafficEntry{NodeId: nodeID, Uid: t.ID, ChainCode: chainCodeWire(t.ChainCode)}
 			b.pending[k] = cur
 		}
 		cur.Upload += up
 		cur.Download += down
 	}
 	return dropped
+}
+
+// chainCodeWire 把成员编号换成线格式（uint32）；非正数（普通账号）为 0。
+func chainCodeWire(code int) uint32 {
+	if code <= 0 || int64(code) > math.MaxUint32 {
+		return 0
+	}
+	return uint32(code)
 }
 
 func nonNegative(v int64) uint64 {
@@ -125,7 +136,7 @@ func (b *trafficBuffer) dropInflight() int64 {
 }
 
 // seal 在没有 inflight 时把 pending 封成新的一份，带新的 report_id。
-// 条目按 (节点, uid) 排序，同一份重发时内容逐字节一致。一份至多 maxTrafficEntriesPerReport 条，
+// 条目按 (节点, uid, 成员编号) 排序，同一份重发时内容逐字节一致。一份至多 maxTrafficEntriesPerReport 条，
 // 剩下的留在 pending，等这一份的 ack 之后再封下一份（一份太大会超过 gRPC 的接收上限被拒，
 // 原样重发就会死循环）。
 func (b *trafficBuffer) seal(now time.Time) {
@@ -140,11 +151,14 @@ func (b *trafficBuffer) seal(now time.Time) {
 		if all[i].NodeId != all[j].NodeId {
 			return all[i].NodeId < all[j].NodeId
 		}
-		return all[i].Uid < all[j].Uid
+		if all[i].Uid != all[j].Uid {
+			return all[i].Uid < all[j].Uid
+		}
+		return all[i].ChainCode < all[j].ChainCode
 	})
 	out := all[:min(len(all), maxTrafficEntriesPerReport)]
 	for _, e := range out {
-		delete(b.pending, trafficKey{node: e.NodeId, uid: e.Uid})
+		delete(b.pending, trafficKey{node: e.NodeId, uid: e.Uid, chain: int(e.ChainCode)})
 	}
 	b.inflight = &sealedReport{id: uuid.NewString(), entries: out, sealedAt: now}
 }

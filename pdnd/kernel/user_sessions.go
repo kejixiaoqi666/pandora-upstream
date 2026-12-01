@@ -20,7 +20,7 @@ import (
 //     只删用户表，已有连接、mux / QUIC 会话照常可用——用户到期、被封后长连接
 //     能一直用下去。现在认证通过后按 (用户 ID, 凭据) 登记，被移出名单时在锁外
 //     关掉他的全部连接。
-//  2. 流量按周期计入。原先 TCP 要到连接结束才把字节数加进 traffic 表，长连接
+//  2. 流量按周期计入（按用户 ID 与入口链式成员编号分开记，见 trafficKey）。原先 TCP 要到连接结束才把字节数加进 traffic 表，长连接
 //     跨多少个上报周期都不计，进程被强杀就丢。现在转发每搬一块就原子累加到
 //     用户的计数器上，SnapshotTraffic 随时取走增量。
 //
@@ -35,11 +35,18 @@ import (
 // 之后客户端重连即可——宁可多断，不能漏断。
 type sessionKey = int64
 
+// trafficKey 是流量计数的键：用户 ID 加入口链式成员编号（普通账号为 0）。连接登记与撤销仍只按用户 ID（sessionKey），
+// 流量按编号分开记，面板按成员倍率计费。
+type trafficKey struct {
+	id        int64
+	chainCode int
+}
+
 type userSessions struct {
 	mu      sync.Mutex
 	seq     uint64
 	conns   map[sessionKey]map[*userSession]struct{}
-	traffic map[int64]*userCounter
+	traffic map[trafficKey]*userCounter
 	revoked map[sessionKey]revocation
 	live    int
 }
@@ -96,7 +103,7 @@ func (s *userSessions) open(user core.User, epoch uint64, closers ...io.Closer) 
 		set = make(map[*userSession]struct{})
 		s.conns[key] = set
 	}
-	sess := &userSession{owner: s, key: key, counter: s.counterLocked(user.ID), closers: closers}
+	sess := &userSession{owner: s, key: key, counter: s.counterLocked(user), closers: closers}
 	sess.counter.refs++
 	set[sess] = struct{}{}
 	s.live++
@@ -104,14 +111,15 @@ func (s *userSessions) open(user core.User, epoch uint64, closers ...io.Closer) 
 	return sess
 }
 
-func (s *userSessions) counterLocked(id int64) *userCounter {
+func (s *userSessions) counterLocked(user core.User) *userCounter {
 	if s.traffic == nil {
-		s.traffic = make(map[int64]*userCounter)
+		s.traffic = make(map[trafficKey]*userCounter)
 	}
-	c := s.traffic[id]
+	k := trafficKey{id: user.ID, chainCode: user.ChainCode}
+	c := s.traffic[k]
 	if c == nil {
 		c = &userCounter{}
-		s.traffic[id] = c
+		s.traffic[k] = c
 	}
 	return c
 }
@@ -151,10 +159,10 @@ func (sess *userSession) relay(client, upstream core.RelayStream, opt core.Relay
 
 // retain 取一个用户的计数器并占住它（快照不会删正在用的计数器），用完 release。
 // 给 mux 子流这类不单独登记会话、但要随搬随计的转发。
-func (s *userSessions) retain(id int64) *userCounter {
+func (s *userSessions) retain(user core.User) *userCounter {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c := s.counterLocked(id)
+	c := s.counterLocked(user)
 	c.refs++
 	return c
 }
@@ -166,12 +174,12 @@ func (s *userSessions) release(c *userCounter) {
 }
 
 // add 记一笔不走 Relay 的流量（UDP 逐包、mux 子流）。
-func (s *userSessions) add(id int64, up, down int64) {
+func (s *userSessions) add(user core.User, up, down int64) {
 	if up == 0 && down == 0 {
 		return
 	}
 	s.mu.Lock()
-	c := s.counterLocked(id)
+	c := s.counterLocked(user)
 	s.mu.Unlock()
 	if up != 0 {
 		c.up.Add(up)
@@ -186,14 +194,14 @@ func (s *userSessions) snapshot() []core.UserTraffic {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]core.UserTraffic, 0, len(s.traffic))
-	for id, c := range s.traffic {
+	for k, c := range s.traffic {
 		up, down := c.up.Swap(0), c.down.Swap(0)
 		if up != 0 || down != 0 {
-			out = append(out, core.UserTraffic{ID: id, Upload: up, Download: down})
+			out = append(out, core.UserTraffic{ID: k.id, ChainCode: k.chainCode, Upload: up, Download: down})
 		}
 		if c.refs == 0 {
 			// 没有连接在用了：这一刻之后不会再有人往里加（add 在锁内取计数器）。
-			delete(s.traffic, id)
+			delete(s.traffic, k)
 		}
 	}
 	return out

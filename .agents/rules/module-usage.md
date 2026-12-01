@@ -17,8 +17,8 @@ globs:
 ## 流量入账（`service/traffic.go`、`service/tally.go`、`repo/traffic.go`）
 - `RecordTraffic` 只在 node `IngestTraffic`（`node/service/traffic_ingest.go`）的事务里调。事务、死锁重试、节点倍率（含时段倍率）、节点本周期用量 `AddNodeUsage` 和超限推纪元都由 node 负责，这里不开事务，也不重试。`PrepareTraffic` 在事务外调一次，重试时复用结果。
 - 顺序固定：先留档（主键 `(server_id, report_id)`，`ON CONFLICT DO NOTHING`），再经 subscription 扣量，最后用一条语句写两张小时汇总。编号已存在时：摘要相同回 `Replay`，什么都不写；摘要不同回 `ErrTrafficReportConflict`。编号不合规或条目超过 5000 条回 `ErrTrafficReportInvalid`。这两种错误由会话层照样回 ack、不入账，否则节点会无限重发。
-- 分类在 `tallyTraffic`。下面几种算不合规：节点不在 `rates` 里（不属于这台服务器）、uid ≤ 0、单个方向超过 `maxTrafficEntryBytes`。名单外的条目算 `Unlisted`。这两类都照样留档、计入合计，但不扣费。计费字节按 (节点, uid) 合并后乘倍率，用 decimal 向零截断，只截一次；字节合计一律用饱和加法。uid ≤ 0 的服务账号流量（链式内部链路）经 `ServiceBytes` 交给 node 另外记。
-- 加锁顺序：扣量按 (uid, 节点) 排序（`charges`）；两张小时汇总分别按 `node_id`、(`node_id`, `subscription_id`) 排序插入（`hourlyRows` 和 SQL 里的 `ORDER BY`）；在线行按 (节点, 订阅, 哈希) 排序。同一服务器的两份上报并发时靠这些顺序避免死锁，排序不能去掉。
+- 分类在 `tallyTraffic`。下面几种算不合规：节点不在 `rates` 里（不属于这台服务器）、uid ≤ 0、单个方向超过 `maxTrafficEntryBytes`。名单外的条目算 `Unlisted`。这两类都照样留档、计入合计，但不扣费。计费字节按 (节点, uid, 成员编号) 合并后乘倍率，用 decimal 向零截断，每键只截一次；倍率是节点倍率，编号非 0 时再乘 `factors[节点][编号]`（入口链式的成员倍率，node 只在上报里有带编号的条目时读一次库，见 `PreparedTraffic.ChainEntryNodeIDs`），查不到按 1。同一 (节点, 订阅) 的各编号在 `hourlyRows` 里合成一行（同一语句的 ON CONFLICT 不能改同一行两次）。摘要只在这份里有编号非 0 的条目时才把编号算进去，不带编号的上报摘要与加编号前一致（升级前后重放仍认作同一份）；留档的 `chain_code` 只在非 0 时写。字节合计一律用饱和加法。uid ≤ 0 的服务账号流量（链式内部链路）经 `ServiceBytes` 交给 node 另外记。
+- 加锁顺序：扣量按 (uid, 节点, 编号) 排序（`charges`，同一 uid 由 `ChargeTraffic` 合并）；两张小时汇总分别按 `node_id`、(`node_id`, `subscription_id`) 排序插入（`hourlyRows` 和 SQL 里的 `ORDER BY`）；在线行按 (节点, 订阅, 哈希) 排序。同一服务器的两份上报并发时靠这些顺序避免死锁，排序不能去掉。
 - `node_traffic_reports` 挂了 `deny_mutation`，应用层不能 UPDATE / DELETE。清理和压缩只能经 SECURITY DEFINER 函数 `purge_node_traffic_reports`、`trim_node_traffic_reports`（迁移 00142）。
 
 ## 在线与设备键（`service/online.go`、`service/profile.go`）
