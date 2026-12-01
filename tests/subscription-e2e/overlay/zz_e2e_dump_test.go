@@ -6,6 +6,7 @@ package render
 // 写到 E2E_OUT：<id>.<格式>、ALL.<格式>、EMPTY.<格式>、summary.json。
 // 依赖 RenderRequest、Request、Node、fixtureUUID、fixtureHost（RenderRequest 自 10-14 起有，更早的修前基点要临时改回旧的 Render）。2022 方法的 password 由 e2eSS2022Password 照面板补上。格式名用字符串转 Format，不用包内常量（修前基点可能还没有某格式）。
 // E2E_UA 只影响 sing-box 的版本写法，空即兼容写法。
+// 分流组按两组预置开着渲染（PresetRuleGroups，与 golden 和已在运行的站点升级后一致）；11-30 之前的修前基点没有 RuleGroups，要临时去掉。
 
 import (
 	"encoding/base64"
@@ -62,7 +63,7 @@ func TestE2EDump(t *testing.T) {
 		n := Node{Name: id, Type: f.Type, Host: fixtureHost, Port: f.Port, Config: f.Kernel, TrafficRate: 1}
 		summary[id] = map[string]int{}
 		for _, format := range formats {
-			body, _, cnt := RenderRequest(Request{Format: format, Nodes: []Node{n}, ProxyUUID: fixtureUUID, UA: ua})
+			body, _, cnt := RenderRequest(Request{Format: format, Nodes: []Node{n}, ProxyUUID: fixtureUUID, UA: ua, RuleGroups: PresetRuleGroups()})
 			summary[id][string(format)] = cnt
 			e2eWrite(t, filepath.Join(out, fmt.Sprintf("%s.%s", id, format)), body)
 		}
@@ -71,10 +72,10 @@ func TestE2EDump(t *testing.T) {
 
 	summary["ALL"], summary["EMPTY"] = map[string]int{}, map[string]int{}
 	for _, format := range formats {
-		body, _, cnt := RenderRequest(Request{Format: format, Nodes: all, ProxyUUID: fixtureUUID, UA: ua})
+		body, _, cnt := RenderRequest(Request{Format: format, Nodes: all, ProxyUUID: fixtureUUID, UA: ua, RuleGroups: PresetRuleGroups()})
 		summary["ALL"][string(format)] = cnt
 		e2eWrite(t, filepath.Join(out, "ALL."+string(format)), body)
-		body, _, cnt = RenderRequest(Request{Format: format, ProxyUUID: fixtureUUID, UA: ua})
+		body, _, cnt = RenderRequest(Request{Format: format, ProxyUUID: fixtureUUID, UA: ua, RuleGroups: PresetRuleGroups()})
 		summary["EMPTY"][string(format)] = cnt
 		e2eWrite(t, filepath.Join(out, "EMPTY."+string(format)), body)
 	}
