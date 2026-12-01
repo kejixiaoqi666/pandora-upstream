@@ -1764,7 +1764,7 @@ SELECT s.id AS subscription_id, s.user_id, s.renewal_closed_at
 
 - **还没停服**（手工跑 `pandora migrate down` 被拒）：什么都没变，服务照常。等到报错里的时间之后再退；马上要退就先「补空留档」（下面）。
 - **已被脚本停服**（`upgrade.sh rollback`、`upgrade.sh install <旧版本>` 都是先停服务、再退迁移，被拒后以「服务已停」退出，程序还没换）：
-  - 当前版本（停服前跑着的那一版）能用：按第 21 章 install 当前版本把服务起回来，**【写】先问用户**：`upgrade.sh install <当前版本>`（agent 用 `deploy.sh install <当前版本>`）。迁移只往上走、不用确认，之前已经退掉的更高号迁移会重新执行。健康检查通过后，再等到报错里的时间，或补空留档，然后重跑回退。**不要为这个恢复升级前的备份**：那份比这次恢复和之后的数据都早，恢复会丢掉这段时间的订单与扣量。
+  - 当前版本（停服前跑着的那一版）能用：按第 21 章 install 当前版本把服务起回来，**【写】先问用户**：`upgrade.sh install <当前版本>`（agent 用 `deploy.sh install <当前版本>`）。迁移只往上走、不用确认，之前已经退掉的更高号迁移会重新执行。健康检查通过后，再等到报错里的时间，或补空留档，然后用 install 回到旧版本：`PANDORA_UPGRADE_CONFIRM_DOWN=1 upgrade.sh install <旧版本>`（agent 用 `deploy.sh install`）。不要再跑 `upgrade.sh rollback`：install 当前版本之后它会以「快照之后用 install.sh 升过」拒绝。**不要为这个恢复升级前的备份**：那份比这次恢复和之后的数据都早，恢复会丢掉这段时间的订单与扣量。
   - 当前版本本身不能用（升级失败后的自动回滚被拒，当前装着的就是不健康的那一版）：保持停服，带上完整输出和 `migrate status` 交开发做兼容修复；或者经用户授权，从备份恢复（第 9 章）。
 
 **补空留档**（马上要退时用；**【写】先问用户、先备份**）：给每条 3 天内没有留档的去重键补一条空留档（条目为空、计数为 0、摘要照抄去重键）。退回旧版后，旧版本按留档认出这些编号，重发判重放、不再扣；以后再升回来，去重键从留档回填。代价只是这几份上报在留档里没有明细（只用核心备份恢复后，流量明细本来就是空的）。
@@ -1781,7 +1781,7 @@ SELECT k.server_id, k.report_id, k.received_at, '[]', k.content_sha256, 0, 0, 0,
 SQL
 ```
 
-输出 `INSERT 0 N`（N 与报错里的条数相同）之后，重跑刚才的回退。
+输出 `INSERT 0 N`（N 与报错里的条数相同）之后再回退：手工被拒的重跑 `pandora migrate down`；脚本被拒、已按上面 install 当前版本起回服务的，用 `PANDORA_UPGRADE_CONFIRM_DOWN=1 upgrade.sh install <旧版本>`。
 
 ### 删了行，磁盘不会变小
 

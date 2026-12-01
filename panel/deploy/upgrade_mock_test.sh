@@ -16,6 +16,8 @@
 #       设对放行，之后不再要）21 别的程序在库上执行过迁移（换回我们的程序后）、或退掉重跑过 22 手动回滚：当前程序对不上、
 #       给不出结论、快照里的程序对不上或给不出结论、库比快照还低、程序的 migrate --help 执行出错 23 install 回旧版：当前程序与
 #       目标版本都要对上（帮助执行出错不算旧程序），包里的清单要与程序逐字节一致，带清单的程序必须认识 verify
+#       24、25 rollback / install 旧版本时迁移守卫拒绝退：提示 install 当前版本起服务、不提恢复升级前的备份；照做服务起回来，
+#       守卫放行后 install 旧版本（确认退迁移）回到 v1
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 UP="$HERE/upgrade.sh"
@@ -64,7 +66,8 @@ chmod 0755 "$T/bin"/*
 #   MAX=n 程序里的最高迁移号；FAILAT=n migrate up 到 n 失败（之前的照常执行、记账）；SKIP=n 程序里没有迁移 n；
 #   THEIRS=n 迁移 n 是另一份（别人的同号迁移，内容不同）；NOVERIFY 像 P4b 之前或别人构建的程序（同实测的旧程序）：
 #   migrate --help 里没有 verify，verify 与 manifest 打印帮助、退 0，verify --upto 报 unknown flag、退 1，
-#   执行迁移不记账、不对账，down 不认 --to；HELPFAIL 别的子命令照常，只有 migrate --help 执行失败（退 126，同没有执行权限）。
+#   执行迁移不记账、不对账，down 不认 --to；HELPFAIL 别的子命令照常，只有 migrate --help 执行失败（退 126，同没有执行权限）；
+#   DOWNGUARD=n 时 $T/guard 在就拒绝退迁移 n（像 00202 的 Down 守卫：已退掉的照常记账，停在 n）。
 #   verify 同真程序：结论打在 stdout，非零退出时再往 stderr 打一行错误
 cat >"$T/fakepandora.sh" <<'FAKE'
 self="$1"; shift
@@ -72,6 +75,7 @@ T='__T__'
 hdr="$(head -n 2 "$self")"
 max=$(sed -n 's/.*MAX=\([0-9]*\).*/\1/p' <<<"$hdr"); failat=$(sed -n 's/.*FAILAT=\([0-9]*\).*/\1/p' <<<"$hdr")
 skip=$(sed -n 's/.*SKIP=\([0-9]*\).*/\1/p' <<<"$hdr"); theirs=$(sed -n 's/.*THEIRS=\([0-9]*\).*/\1/p' <<<"$hdr")
+guard=$(sed -n 's/.*DOWNGUARD=\([0-9]*\).*/\1/p' <<<"$hdr")
 old=0; grep -q NOVERIFY <<<"$hdr" && old=1
 helpfail=0; grep -q HELPFAIL <<<"$hdr" && helpfail=1
 db="$T/db"; led="$T/ledger"; touch "$db" "$led"
@@ -144,6 +148,9 @@ case "$1 $2" in
       has "$t" || exit 1
       [ "$to" -ge 0 ] || to=$((t - 1))
       [ "$t" -gt "$to" ] || break
+      if [ "$t" = "$guard" ] && [ -f "$T/guard" ]; then
+        [ "$old" = 1 ] || prune; echo "拒绝回退 $t：迁移守卫" >&2; exit 1
+      fi
       awk -v v="$t" '$2 != v' "$db" >"$db.t"; mv "$db.t" "$db"
     done
     [ "$old" = 1 ] || prune ;;
@@ -208,7 +215,7 @@ chmod 0755 "$T/psql.sh"
 
 SB="$T/sb"
 reset() {
-  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,backup_fail,order.log,ops.log,out}
+  rm -rf "$SB" "$T"/{db,db.seq,ledger,verify.log,running,restarts,backup_fail,guard,order.log,ops.log,out}
   mkdir -p "$SB/etc/pandora" "$SB/opt/pandora/deploy" "$SB/opt/pandora/pdnd-dist"
   : >"$SB/etc/pandora/config.yaml"
   printf 'PANDORA_DATABASE_URL=postgres://pandora_app:x@127.0.0.1/pandora\n' >"$SB/etc/pandora/secrets.env"
@@ -665,5 +672,38 @@ grep -q '发布包带 deploy/MIGRATE-MANIFEST，包里的程序却不认识 pand
 run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '23d: 都对上的 install 回 v1 应成功'
 [ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail '23d: 没回到 v1'
 grep -q 'migrate down --to 3（从 5）' "$T/out" || fail '23d: 应一次 down --to 3'
+
+# 24. 手动 rollback 退迁移时被守卫拒绝（像只恢复过核心备份后 3 天内退 00202）：服务已停、程序没换，
+#     提示要给出 install 当前版本把服务起回来的命令、之后回到 v1 走 install，不能叫人恢复升级前的备份
+reset
+make_tree "$T/v2" v2.0.0 5 DOWNGUARD=4
+upgrade_to "$T/v2" || fail '24: 升级应成功'
+touch "$T/guard"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '24: 守卫拒绝时 rollback 应失败'; fi
+[ "$(db_top)" = 4 ] && [ "$(bin_max)" = 5 ] && [ ! -f "$T/running" ] || fail "24: 场景前提不对 bin=$(bin_max) db=$(db_top)"
+grep -q 'upgrade.sh install v2.0.0' "$T/out" || fail '24: 应给出 install 当前版本（v2.0.0）把服务起回来的命令'
+grep -q 'upgrade.sh install v1.0.0' "$T/out" || fail '24: 应给出之后回到 v1.0.0 的 install 命令（rollback 会拒绝）'
+! grep -q '或恢复升级前的备份' "$T/out" || fail '24: 不该叫人恢复升级前的备份'
+run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" install || fail '24: install 当前版本应把服务起回来'
+[ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] || fail "24: install 当前版本后 bin=$(bin_max) db=$(db_top)"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '24: install 之后 rollback 应拒绝'; fi
+grep -q '之后用 install.sh 升过' "$T/out" || fail '24: 应说明快照之后用 install.sh 升过'
+rm -f "$T/guard"
+run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '24: 守卫放行后 install 回 v1 应成功'
+[ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] || fail "24: 没回到 v1 bin=$(bin_max) db=$(db_top)"
+
+# 25. install 回到旧版时被守卫拒绝：同样提示 install 当前版本起服务；照做起来，守卫放行后再 install 回 v1
+reset
+make_tree "$T/v2" v2.0.0 5 DOWNGUARD=4
+upgrade_to "$T/v2" || fail '25: 升级应成功'
+touch "$T/guard"
+if run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install; then fail '25: 守卫拒绝时 install 回 v1 应失败'; fi
+[ "$(db_top)" = 4 ] && [ "$(bin_max)" = 5 ] && [ ! -f "$T/running" ] || fail "25: 场景前提不对 bin=$(bin_max) db=$(db_top)"
+grep -q 'upgrade.sh install v2.0.0' "$T/out" || fail '25: 应给出 install 当前版本（v2.0.0）把服务起回来的命令'
+run PANDORA_UPGRADE_TREE="$T/v2" bash "$UP" install || fail '25: install 当前版本应把服务起回来'
+[ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] && [ -f "$T/running" ] || fail "25: install 当前版本后 bin=$(bin_max) db=$(db_top)"
+rm -f "$T/guard"
+run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" install || fail '25: 守卫放行后 install 回 v1 应成功'
+[ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] && [ -f "$T/running" ] || fail "25: 没回到 v1 bin=$(bin_max) db=$(db_top)"
 
 printf 'upgrade mock: PASS\n'
