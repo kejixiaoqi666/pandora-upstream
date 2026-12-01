@@ -556,27 +556,31 @@ pandora_set_kernel_fw() {
   mv -f "${f}.new" "$f"
 }
 
-# 重装时在接入面板之前，用这一版程序只校验改写后的配置：接入会用掉令牌、作废这台机器原来的身份，
-# 之后才发现配置里有这一版不认得的键，节点就掉线了。不合规就在这里停下（报出是哪个键），原有安装与令牌都没动。
-# 首装没有旧配置，渲染出来的是固定模板，不用查。
-pandora_precheck_config() {
-  [[ -f "${CONFIG_DIR}/config.json" ]] || return 0
-  say "校验已有配置"
+# 改写后的配置只在这里渲染一次（接入之前）：预检、validate-install 与最后换上用的都是这同一份 config.json.new，
+# 两处各渲染一次就可能对不上。首装时配置目录在这一步建；之后哪步失败，清理会删掉 .new，最多留下一个空目录。
+pandora_stage_config() {
+  install -d -o root -g pandora -m 0750 "$CONFIG_DIR"
   pandora_render_config "${CONFIG_DIR}/config.json" "${CONFIG_DIR}/config.json.new"
+  # 服务以 pandora 运行需读配置；配置内无秘密。
   chown root:pandora "${CONFIG_DIR}/config.json.new"
   chmod 0640 "${CONFIG_DIR}/config.json.new"
+}
+
+# 重装时在接入面板之前，用这一版程序只校验改写后的配置：接入会用掉令牌、作废这台机器原来的身份，
+# 之后才发现配置里有这一版不认得的键，节点就掉线了。不合规就在这里停下（报出是哪个键），原有安装与令牌都没动。
+# 节点端加载配置时连同目录里的 panels.d/ 一起读，所以 config.json 与 panels.d/ 有一个在就要查；
+# 两个都没有才是干净的首装，渲染出来的是固定模板，不用查。
+pandora_precheck_config() {
+  [[ -f "${CONFIG_DIR}/config.json" || -d "${CONFIG_DIR}/panels.d" ]] || return 0
+  say "校验已有配置"
   if ! runuser -u pandora -- "${INSTALL_DIR}/${SERVICE}.new" validate-install --config-only --config "${CONFIG_DIR}/config.json.new"; then
     die "已有配置 ${CONFIG_DIR}/config.json（含 panels.d/）里有这一版不认得或不合规的项（见上一行）。令牌还没用、原有安装没动，节点照常在线：删掉或改好那一项后重跑同一条命令"
   fi
 }
 
+# 配置已由 pandora_stage_config 渲染好（config.json.new），这里只写各个 unit。
 pandora_prepare_files() {
-  install -d -o root -g pandora -m 0750 "$CONFIG_DIR"
   mkdir -p "$UNIT_DIR"
-  pandora_render_config "${CONFIG_DIR}/config.json" "${CONFIG_DIR}/config.json.new"
-  # 服务以 pandora 运行需读配置；配置内无秘密。
-  chown root:pandora "${CONFIG_DIR}/config.json.new"
-  chmod 0640 "${CONFIG_DIR}/config.json.new"
   pandora_write_unit "${UNIT_DIR}/${SERVICE}.service.new"
   chmod 0644 "${UNIT_DIR}/${SERVICE}.service.new"
   pandora_write_upgrade_units "${UNIT_DIR}/${UPGRADE_UNIT}.path.new" "${UNIT_DIR}/${UPGRADE_UNIT}.service.new"
@@ -724,6 +728,7 @@ main() {
   pandora_download
   pandora_ensure_user
   pandora_stage_binary
+  pandora_stage_config
   pandora_precheck_config
   pandora_enroll
   pandora_prepare_files

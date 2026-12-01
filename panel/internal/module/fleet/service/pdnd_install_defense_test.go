@@ -259,6 +259,7 @@ chown() { :; }
 PANEL_ADDR=` + validPanel + `
 pandora_defense_wanted
 echo "wanted=$DEFENSE_WANTED"
+pandora_stage_config
 pandora_prepare_files
 touch "${INSTALL_DIR}/${SERVICE}.new"
 pandora_commit_files

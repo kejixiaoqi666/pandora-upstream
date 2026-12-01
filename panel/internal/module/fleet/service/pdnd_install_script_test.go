@@ -515,12 +515,17 @@ func TestInstallScriptRejectsUnrewritableAddress(t *testing.T) {
 
 // 重装时配置在接入之前就由新程序校验：不合规停在用掉令牌之前（enroll 之后才发现，节点已经掉线）。
 func TestInstallScriptPrechecksConfigBeforeEnroll(t *testing.T) {
-	if i, j := strings.Index(pdndInstallTemplate, "\n  pandora_precheck_config\n"), strings.Index(pdndInstallTemplate, "\n  pandora_enroll\n"); i < 0 || j < 0 || i > j {
-		t.Fatalf("main 里 pandora_precheck_config 应在 pandora_enroll 之前：%d %d", i, j)
+	s, p, e := strings.Index(pdndInstallTemplate, "\n  pandora_stage_config\n"), strings.Index(pdndInstallTemplate, "\n  pandora_precheck_config\n"), strings.Index(pdndInstallTemplate, "\n  pandora_enroll\n")
+	if s < 0 || p < 0 || e < 0 || s > p || p > e {
+		t.Fatalf("main 里应依次是 pandora_stage_config、pandora_precheck_config、pandora_enroll：%d %d %d", s, p, e)
+	}
+	// 配置只渲染一次：预检查的与最后换上的是同一份 config.json.new，不会各渲染一份而对不上
+	if n := strings.Count(pdndInstallTemplate, `pandora_render_config "${CONFIG_DIR}/config.json"`); n != 1 {
+		t.Fatalf("配置应只在 pandora_stage_config 里渲染一次，实际 %d 处", n)
 	}
 	bash := bashOrSkip(t)
 	script := writeRenderedScript(t)
-	run := func(t *testing.T, config string, binRC int) (string, int, string) {
+	run := func(t *testing.T, config string, dropins map[string]string, binRC int) (string, int, string) {
 		t.Helper()
 		root := t.TempDir()
 		cfgDir, binDir := filepath.Join(root, "etc"), filepath.Join(root, "bin")
@@ -534,32 +539,48 @@ func TestInstallScriptPrechecksConfigBeforeEnroll(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		for name, body := range dropins {
+			if err := os.MkdirAll(filepath.Join(cfgDir, "panels.d"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(cfgDir, "panels.d", name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		argsLog := filepath.Join(root, "args")
 		fake := "#!/bin/sh\necho \"$*\" >\"" + argsLog + "\"\nexit " + strconv.Itoa(binRC) + "\n"
 		if err := os.WriteFile(filepath.Join(binDir, "pandora-native.new"), []byte(fake), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		out, code := runLib(t, bash, script, `chown() { :; }; runuser() { shift 3; "$@"; }; PANEL_ADDR=`+validPanel+`; pandora_precheck_config`,
+		// 目录已建好，install -d（要 root 才能 -o root）换成空操作
+		out, code := runLib(t, bash, script, `install() { :; }; chown() { :; }; runuser() { shift 3; "$@"; }; PANEL_ADDR=`+validPanel+`; pandora_stage_config && pandora_precheck_config`,
 			[]string{"PANDORA_CONFIG_DIR=" + cfgDir, "PANDORA_INSTALL_DIR=" + binDir})
 		args, _ := os.ReadFile(argsLog)
 		return out, code, string(args)
 	}
 	old := `{"log_level":"info","panel":{"address":"` + validPanel + `"},"runtime":{"sniff_timeout_ms":300}}`
 	t.Run("首装没有旧配置：不查", func(t *testing.T) {
-		if out, code, args := run(t, "", 0); code != 0 || args != "" {
+		if out, code, args := run(t, "", nil, 0); code != 0 || args != "" {
 			t.Fatalf("首装不该调程序：%d %q\n%s", code, args, out)
 		}
 	})
 	t.Run("新程序认得：通过，只校验配置", func(t *testing.T) {
-		out, code, args := run(t, old, 0)
+		out, code, args := run(t, old, nil, 0)
 		if code != 0 || !strings.Contains(args, "validate-install --config-only --config ") || !strings.HasSuffix(strings.TrimSpace(args), "config.json.new") {
 			t.Fatalf("应以 --config-only 校验改写后的配置：%d %q\n%s", code, args, out)
 		}
 	})
 	t.Run("新程序不认得：在接入之前停下", func(t *testing.T) {
-		out, code, _ := run(t, old, 1)
+		out, code, _ := run(t, old, nil, 1)
 		if code == 0 || !strings.Contains(out, "令牌还没用") {
 			t.Fatalf("应拒绝并说明令牌没用：%d\n%s", code, out)
+		}
+	})
+	// 节点端连同 panels.d/ 一起加载：没有 config.json、只有 panels.d/ 时也要查，抽屉里坏了就在接入之前停下
+	t.Run("只有 panels.d：照样查，坏了在接入之前停下", func(t *testing.T) {
+		out, code, args := run(t, "", map[string]string{"b.json": `{"address":"b.example.test","identity":"/x"}`}, 1)
+		if code == 0 || !strings.Contains(args, "validate-install --config-only --config ") || !strings.Contains(out, "令牌还没用") {
+			t.Fatalf("panels.d 在时应调程序校验并拒绝：%d %q\n%s", code, args, out)
 		}
 	})
 }

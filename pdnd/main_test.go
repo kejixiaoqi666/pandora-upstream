@@ -186,4 +186,16 @@ func TestValidateInstallConfigOnly(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "sniff_timeout_ms") {
 		t.Fatalf("不认得的键应拒绝并报出键名：%v", err)
 	}
+	// 主配置合规、同目录 panels.d/ 里的抽屉坏了：--config-only 同样要拒绝（安装脚本靠它在接入前查出抽屉）
+	write(testConfig)
+	if err := os.MkdirAll(filepath.Join(dir, panelDropinDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, panelDropinDir, "b.json"), []byte(`{"address":"b.example.test","identity":"/x"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = validateInstallCommand([]string{"--config-only", "--config", path})
+	if err == nil || !strings.Contains(err.Error(), "b.json") {
+		t.Fatalf("panels.d 里坏了的抽屉应拒绝并报出文件名：%v", err)
+	}
 }
