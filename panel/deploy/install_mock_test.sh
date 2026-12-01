@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # install.sh 端到端桩测试：不需要 root、数据库、Redis、nginx、网络（CI：GNU coreutils）。
-# 用例 10–15 是迁移清单核对（RUNBOOK 第 23 章）：一致放行、同号不同内容拒绝、没有存档时问正在跑的程序或要确认变量、
-# 存档比库旧（含水位之后被重跑过的号）、包里的清单与程序不符、库比这一版新。
+# 用例 10–14 是迁移对账（RUNBOOK 第 23 章）：install.sh 怎么调 pandora migrate verify、怎么认结论（对账本身的判定由
+# db/migrations 的 Go 用例在真 PG 上测）：通过放行、mismatch 拒绝且确认变量放不过、没有账时要确认变量（设错拒绝、设对放行
+# 并交给 migrate up）、不认识 verify 的程序不算通过、包里的清单与程序不符拒绝。
 set -euo pipefail
 
 DEPLOY="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -97,14 +98,13 @@ man() {
 }
 OURS3="$(man 1:base 2:next 3:three)"
 OURS4="$(man 1:base 2:next 3:three 4:later)"
-OURS5="$(man 1:base 2:next 3:three 4:later 5:last)"
-THEIRS3="$(man 1:base 2:next 3:other_three)"
-THEIRS4="$(man 1:base 2:next 3:three 4:their_four)"
 
-# make_release <版本> <标记> [geoip 时间]：假 pandora 内嵌迁移清单 MANIFEST（缺省 OURS3）；NO_MANIFEST=1 时像
-# P4b 之前或别人构建的程序：migrate manifest 打印帮助、退 0。migrate up 按清单往 $T/state/goose（「id 版本」）里加行
+# make_release <版本> <标记> [geoip 时间]：假 pandora 内嵌迁移清单 MANIFEST（缺省 OURS3）；OLD_PROGRAM=1 时像
+# P4b 之前或别人构建的程序：migrate manifest 与 verify 打印帮助、退 0。migrate up 按清单往 $T/state/goose（「id 版本」）
+# 里加行。对账结论由 $T/state/verdict 定：没有这个文件是 ok；mismatch；unrecorded（没有账，确认变量等于库里最高版本才过，
+# migrate up 放行后补记，文件删掉）。verify 与 up 用同一个判定（真程序的 up 也先对账）
 make_release() {
-  local ver="$1" marker="$2" gen="${3:-1000}" manifest="${MANIFEST:-$OURS3}" nomani="${NO_MANIFEST:-0}"
+  local ver="$1" marker="$2" gen="${3:-1000}" manifest="${MANIFEST:-$OURS3}" old="${OLD_PROGRAM:-0}"
   local root="$REL/pandora-panel_${ver}_linux_amd64"
   rm -rf "$root"
   mkdir -p "$root/bin" "$root/pdnd-dist" "$root/geoip" "$root/deploy/systemd"
@@ -124,15 +124,36 @@ event "pandora \$*"
 db=0; mig=0; canary="\${LEAK_CANARY:-}"
 [ -n "\${PANDORA_DATABASE_URL:-}" ] && db=1
 [ -n "\${PANDORA_DATABASE_MIGRATION_URL:-}" ] && mig=1
-event "pandora-env \$1 db=\$db mig=\$mig canary=\$canary"
+event "pandora-env \$1 db=\$db mig=\$mig canary=\$canary verified=\${PANDORA_MIGRATIONS_VERIFIED:-}"
 MANIFEST='$manifest'
+g="\$T/state/goose"
+# verdict：打印对账结论，退 0 / 3 / 4
+verdict() {
+  local v top
+  v="\$(cat "\$T/state/verdict" 2>/dev/null || echo ok)"
+  top=\$( [ -f "\$g" ] && awk '\$2 > m { m = \$2 } END { print m + 0 }' "\$g" || echo 0)
+  case "\$v" in
+    mismatch) printf '  版本 3（goose 行 id 4，执行于 2026-01-01 00:00:00）：账上记的是 00003_x.sql，这一版是 00003_three.sql\\nverify-result: mismatch\\n'; return 4 ;;
+    unrecorded)
+      if [ "\${PANDORA_MIGRATIONS_VERIFIED:-}" != "\$top" ]; then
+        printf '  版本 1（goose 行 id 2，执行于 2026-01-01 00:00:00）：没有账\\nverify-result: needs-confirmation %s\\n' "\$top"; return 3
+      fi ;;
+  esac
+  printf 'verify-result: ok\\n'
+}
 case "\${1:-}" in
   migrate)
     case "\${2:-}" in
-      manifest)
-        if [ $nomani = 1 ]; then printf 'Usage:\\n  pandora migrate [command]\\n'; else printf '%s\\n' "\$MANIFEST"; fi
-        exit 0 ;;
-      up) ;;
+      manifest|verify)
+        if [ $old = 1 ]; then printf 'Usage:\\n  pandora migrate [command]\\n'; exit 0; fi
+        if [ "\$2" = manifest ]; then printf '%s\\n' "\$MANIFEST"; exit 0; fi
+        verdict; exit \$? ;;
+      up)
+        if [ $old = 0 ]; then
+          rc=0; out="\$(verdict)" || rc=\$?
+          if [ "\$rc" != 0 ]; then printf '迁移对账没过，什么都没执行：\\n%s\\n' "\$out" >&2; exit "\$rc"; fi
+          rm -f "\$T/state/verdict"
+        fi ;;
       *) exit 2 ;;
     esac
     if [ -f "\$T/flags/migrate_fail" ]; then
@@ -141,7 +162,6 @@ case "\${1:-}" in
     fi
     mkdir -p "\$T/flags" "\$T/state"
     touch "\$T/flags/has_schema"
-    g="\$T/state/goose"
     [ -s "\$g" ] || echo '1 0' >"\$g"
     cur=\$(awk '\$2 > m { m = \$2 } END { print m + 0 }' "\$g"); id=\$(awk '\$1 > m { m = \$1 } END { print m + 0 }' "\$g")
     while read -r v _; do
@@ -592,13 +612,9 @@ grep -q 'ufw allow 9444/tcp' "$ARGV" || fail 'ufw 9444'
 grep -q 'ufw allow 443/tcp' "$ARGV" || fail 'ufw 443'
 cmp -s "$REL_ROOT/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'install record is not the release SHA256SUMS'
 [ "$(stat -c %a "$SB/opt/pandora/install.sha256")" = 644 ] || fail 'install record mode'
-# 迁移清单存档：这一版的清单原样存下，root 0700 目录、0600 文件；水位是迁移后 goose_db_version 的最大 id（1 是 goose 自己的 0 号行）
-MR="$SB/opt/pandora/migrate-record"
-[ "$(cat "$MR/manifest")" = "$OURS3" ] || fail "migrate record content: $(cat "$MR/manifest")"
-[ "$(stat -c %a "$MR")" = 700 ] && [ "$(stat -c %a "$MR/manifest")" = 600 ] && [ "$(stat -c %a "$MR/goose-mark")" = 600 ] || fail 'migrate record modes'
-[ "$(cat "$MR/goose-mark")" = 4 ] || fail "migrate record mark: $(cat "$MR/goose-mark")"
-grep -q "chown root:root $MR/manifest" "$EV" || fail 'chown migrate record'
-[ -z "$(find "$MR" -name '*.??????')" ] || fail 'migrate record temp files left'
+# 首装：核了包里的清单（以 root 跑包里的程序，环境清空），没有库可对、不跑 verify；真正的关卡在 migrate up 里
+grep -q '^pandora migrate manifest$' "$EV" && ! grep -q 'runuser pandora .*migrate manifest' "$EV" || fail 'case1 release manifest check'
+! grep -q '^pandora migrate verify' "$EV" || fail 'case1 should not verify on a fresh install'
 assert_no_secret_leaks
 HASH_SEC="$(sha256sum <"$SB/etc/pandora/secrets.env" | awk '{print $1}')"
 HASH_CFG="$(sha256sum <"$SB/etc/pandora/config.yaml" | awk '{print $1}')"
@@ -739,8 +755,8 @@ rm -f "$T/flags/edge_rc"
 PANDORA_SKIP_NGINX=1 run_install "$REL_C9" '' || fail "case9 skip-nginx exit $?: $(tail -5 "$OUT")"
 cmp -s "$REL_C9/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case9 PANDORA_SKIP_NGINX=1 should still write the record'
 
-# --- 迁移清单核对（RUNBOOK 第 23 章）------------------------------------------
-# mm_setup <清单>：干净机器上装一版带这份清单的包（存档、水位、库里的迁移都按它）
+# --- 迁移对账（RUNBOOK 第 23 章）------------------------------------------------
+# mm_setup：干净机器上装好一版（库里迁到 3），再造一版要升上去的包 MM_REL（清单 OURS4）
 mm_n=0
 mm_setup() {
   prepare_sandbox
@@ -748,23 +764,16 @@ mm_setup() {
   rm -f "$T/expected_admin_pw"
   mm_n=$((mm_n + 1))
   local r
-  r="$(MANIFEST="$1" make_release "mm$mm_n-base" '# build=mm-base')"
+  r="$(make_release "mm$mm_n-base" '# build=mm-base')"
   run_install "$r" '' || fail "mm setup $mm_n exit: $(tail -5 "$OUT")"
-}
-# 换上一个别人的程序（不经 install.sh）：NO_MANIFEST=1 时它给不出清单
-swap_binary() {
-  mm_n=$((mm_n + 1))
-  local r
-  r="$(MANIFEST="$1" NO_MANIFEST="${2:-0}" make_release "mm$mm_n-swap" '# build=swapped')"
-  cp "$r/bin/pandora" "$SB/opt/pandora/bin/pandora"
+  MM_REL="$(MANIFEST="$OURS4" OLD_PROGRAM="${1:-0}" make_release "mm$mm_n-new" '# build=mm-new')"
 }
 db_top() { awk '$2 > m { m = $2 } END { print m + 0 }' "$T/state/goose"; }
-# refused <用例> <发布目录> <输出里要有的文案>…：退非零，服务没停，程序与存档没动，库里的迁移没动
+# refused <用例> <发布目录> <输出里要有的文案>…：退非零，服务没停，程序没换，库里的迁移没动
 refused() {
-  local c="$1" r="$2" rc=0 bin rec top w
+  local c="$1" r="$2" rc=0 bin top w
   shift 2
   bin="$(sha256sum <"$SB/opt/pandora/bin/pandora")"
-  rec="$(cat "$SB/opt/pandora/migrate-record/manifest" 2>/dev/null || true)"
   top="$(db_top)"
   run_install "$r" '' || rc=$?
   [ "$rc" -ne 0 ] || fail "$c: 应拒绝"
@@ -772,77 +781,46 @@ refused() {
   ! grep -q 'systemctl stop pandora-serve pandora-worker' "$EV" || fail "$c: 拒绝前停了服务"
   ! grep -q 'pandora migrate up' "$EV" || fail "$c: 拒绝前跑了迁移"
   [ "$(sha256sum <"$SB/opt/pandora/bin/pandora")" = "$bin" ] || fail "$c: 程序被换了"
-  [ "$(cat "$SB/opt/pandora/migrate-record/manifest" 2>/dev/null || true)" = "$rec" ] || fail "$c: 存档被改了"
   [ "$(db_top)" = "$top" ] || fail "$c: 库里的迁移变了"
 }
 
-# --- 用例 10：存档与新版清单一致：放行，存档换成新版的、水位跟到迁移后 --------------
-mm_setup "$OURS3"
-R10="$(MANIFEST="$OURS4" make_release t10 '# build=t10')"
-run_install "$R10" '' || fail "case10 exit: $(tail -5 "$OUT")"
-[ "$(db_top)" = 4 ] && [ "$(cat "$MR/manifest")" = "$OURS4" ] && [ "$(cat "$MR/goose-mark")" = 5 ] || fail 'case10 record/db'
-! grep -q '没有清单凭据' "$OUT" || fail 'case10 should not need the confirmation'
-# 10b 存档比库新（4 被退掉了，goose 退迁移删行）：存档只核到库里的 3，新版另一份 4 照常放行
-awk '$2 != 4' "$T/state/goose" >"$T/state/goose.t" && mv "$T/state/goose.t" "$T/state/goose"
-R10b="$(MANIFEST="$(man 1:base 2:next 3:three 4:another_four)" make_release t10b '# build=t10b')"
-run_install "$R10b" '' || fail "case10b exit: $(tail -5 "$OUT")"
-grep -q '00004_another_four.sql' "$MR/manifest" || fail 'case10b record'
+# --- 用例 10：对账通过：停服之前以 root 跑这一版的 migrate verify（带迁移连接串、清空了环境），放行并迁到 4 ------
+mm_setup
+run_install "$MM_REL" '' || fail "case10 exit: $(tail -5 "$OUT")"
+[ "$(db_top)" = 4 ] || fail 'case10 db'
+ver10="$(lineno '^pandora migrate verify' || true)"; stop10="$(lineno 'systemctl stop pandora-serve pandora-worker' || true)"
+[ -n "$ver10" ] && [ -n "$stop10" ] && [ "$ver10" -lt "$stop10" ] || fail 'case10 verify should run before stopping services'
+grep -q '^pandora-env migrate db=1 mig=1 canary= verified=$' "$EV" || fail 'case10 verify env'
+! grep -q 'runuser pandora .*migrate verify' "$EV" || fail 'case10 release program should run as root'
 
-# --- 用例 11：同号不同内容（存档里的 3 是另一份）：拒绝、列出 3、确认变量也放不过 ----------
-mm_setup "$THEIRS3"
-R11="$(MANIFEST="$OURS4" make_release t11 '# build=t11')"
-refused case11 "$R11" '3：这一版 00003_three.sql sha256:' '存档清单 00003_other_three.sql sha256:' '第 23 章' '不要手工改 goose_db_version'
-PANDORA_MIGRATIONS_VERIFIED=3 refused case11-verified "$R11" '确认变量放不过'
+# --- 用例 11：mismatch：拒绝、逐行列出、指向第 23 章，确认变量也放不过 ----------------------------------
+mm_setup
+echo mismatch >"$T/state/verdict"
+refused case11 "$MM_REL" '版本 3（goose 行 id 4' 'verify-result: mismatch' '迁移对账没过' '第 23 章'
+PANDORA_MIGRATIONS_VERIFIED=3 refused case11-verified "$MM_REL" 'verify-result: mismatch'
 
-# --- 用例 12：没有存档、正在跑的程序给不出清单：拒绝；确认变量设错拒绝；设对放行并存档 ------
-mm_setup "$OURS3"
-rm -rf "$MR"
-swap_binary "$OURS3" 1
-R12="$(MANIFEST="$OURS4" make_release t12 '# build=t12')"
-refused case12 "$R12" '其中 1–3 没有清单凭据' 'PANDORA_MIGRATIONS_VERIFIED=3'
-PANDORA_MIGRATIONS_VERIFIED=2 refused case12-wrong "$R12" '现在设的是 2，不等于库里的 3'
-PANDORA_MIGRATIONS_VERIFIED=3 run_install "$R12" '' || fail "case12 verified exit: $(tail -5 "$OUT")"
-grep -q '按 PANDORA_MIGRATIONS_VERIFIED=3 放行' "$OUT" || fail 'case12 no verified note'
-[ "$(db_top)" = 4 ] && [ "$(cat "$MR/manifest")" = "$OURS4" ] || fail 'case12 record/db after verified install'
-run_install "$R12" '' || fail 'case12 rerun after verified install should pass on the new record'
+# --- 用例 12：没有账（P4b 之前迁的库）：拒绝并提示确认变量；设错拒绝；设对放行，确认变量交给 verify 与 migrate up，
+#     其它子命令拿不到 ------------------------------------------------------------------------------------
+mm_setup
+echo unrecorded >"$T/state/verdict"
+refused case12 "$MM_REL" 'verify-result: needs-confirmation 3'
+PANDORA_MIGRATIONS_VERIFIED=2 refused case12-wrong "$MM_REL" 'needs-confirmation 3'
+PANDORA_MIGRATIONS_VERIFIED=3 run_install "$MM_REL" '' || fail "case12 verified exit: $(tail -5 "$OUT")"
+[ "$(db_top)" = 4 ] && [ ! -f "$T/state/verdict" ] || fail 'case12 should migrate and record'
+[ "$(grep -c '^pandora-env migrate .*verified=3$' "$EV")" = 2 ] || fail "case12 verified should reach verify and up: $(grep pandora-env "$EV")"
+! grep -q '^pandora-env admin .*verified=3' "$EV" || fail 'case12 verified leaked to admin'
+run_install "$MM_REL" '' || fail 'case12 rerun after the confirmed install should pass without confirmation'
 
-# --- 用例 13：没有存档，正在跑的程序给得出清单：一致放行；不一致拒绝（确认变量也放不过） -----
-mm_setup "$OURS3"
-rm -rf "$MR"
-R13="$(MANIFEST="$OURS4" make_release t13 '# build=t13')"
-run_install "$R13" '' || fail "case13 same exit: $(tail -5 "$OUT")"
-[ "$(cat "$MR/manifest")" = "$OURS4" ] || fail 'case13 record'
-mm_setup "$THEIRS3"
-rm -rf "$MR"
-PANDORA_MIGRATIONS_VERIFIED=3 refused case13-diff "$R13" '3：这一版 00003_three.sql' '正在跑的程序 00003_other_three.sql'
+# --- 用例 13：这一版程序不认识 verify（打印帮助、退 0）：不算通过 ------------------------------------------
+mm_setup 1
+printf '%s\n' 'Usage:' '  pandora migrate [command]' >"$MM_REL/deploy/MIGRATE-MANIFEST"
+( cd "$MM_REL" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
+refused case13 "$MM_REL" '对账没给出结论'
 
-# --- 用例 14：存档比库旧（别人绕开 install.sh 换了程序、多跑了 4）：存档只证明到 3 ----------
-#     14a 别人的程序给不出清单：拒绝，设对确认变量才放行；14b 给得出、4 不同：拒绝并列出 4；
-#     14c 号没涨但 3 被先退再重跑过（水位之后的行）：存档只证明到 2，拒绝
-mm_setup "$OURS3"
-swap_binary "$THEIRS4" 1
-"$SB/opt/pandora/bin/pandora" migrate up >/dev/null
-[ "$(db_top)" = 4 ] || fail 'case14 setup'
-R14="$(MANIFEST="$OURS5" make_release t14 '# build=t14')"
-refused case14a "$R14" '其中 4–4 没有清单凭据' '存档只证明到 3' 'PANDORA_MIGRATIONS_VERIFIED=4'
-PANDORA_MIGRATIONS_VERIFIED=4 run_install "$R14" '' || fail "case14a verified exit: $(tail -5 "$OUT")"
-mm_setup "$OURS3"
-swap_binary "$THEIRS4" 0
-"$SB/opt/pandora/bin/pandora" migrate up >/dev/null
-refused case14b "$R14" '4：这一版 00004_later.sql' '正在跑的程序 00004_their_four.sql'
-mm_setup "$OURS3"
-swap_binary "$THEIRS3" 1
-awk '$2 != 3' "$T/state/goose" >"$T/state/goose.t" && mv "$T/state/goose.t" "$T/state/goose" && echo '9 3' >>"$T/state/goose"
-refused case14c "$R14" '其中 3–3 没有清单凭据' '存档只证明到 2'
+# --- 用例 14：包里的清单文件与程序对不上：拒绝 --------------------------------------------------------------
+mm_setup
+printf '%s\n' "$OURS3" >"$MM_REL/deploy/MIGRATE-MANIFEST"
+( cd "$MM_REL" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
+refused case14 "$MM_REL" 'deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单（pandora migrate manifest）不一致'
 
-# --- 用例 15：包里的清单文件与程序对不上，或库比这一版新：拒绝 --------------------------
-mm_setup "$OURS3"
-R15="$(MANIFEST="$OURS4" make_release t15 '# build=t15')"
-printf '%s\n' "$OURS3" >"$R15/deploy/MIGRATE-MANIFEST"
-( cd "$R15" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
-refused case15 "$R15" 'deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单不一致'
-mm_setup "$OURS4"
-R15b="$(MANIFEST="$OURS3" make_release t15b '# build=t15b')"
-refused case15b "$R15b" '库里的迁移已到 4，这一版只到 3' 'upgrade.sh install'
-
-printf 'install mock: 15 cases passed\n'
+printf 'install mock: 14 cases passed\n'

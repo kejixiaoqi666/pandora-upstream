@@ -9,7 +9,7 @@
 #                                       升上来之后回到上一版（要退迁移时同样另加 PANDORA_UPGRADE_CONFIRM_DOWN=1，先问用户）
 #   deploy.sh status                    当前程序、迁移版本、安装记录、快照（能不能 rollback）与历史
 #
-# 先跑 connect.sh。传给 upgrade.sh 的环境变量只认 PANDORA_UPGRADE_* 与 PANDORA_MIGRATIONS_VERIFIED（迁移清单没有凭据时的
+# 先跑 connect.sh。传给 upgrade.sh 的环境变量只认 PANDORA_UPGRADE_* 与 PANDORA_MIGRATIONS_VERIFIED（库里有没有账的迁移时的
 # 确认，只在按 RUNBOOK 第 23 章核对完、用户同意后设；见 upgrade.sh 头注释）。
 # install 跑的是发布包里的 install.sh：它只要 PANDORA_ASSUME_YES=1（upgrade.sh 给），用的是面板机上已有的配置。
 set -euo pipefail

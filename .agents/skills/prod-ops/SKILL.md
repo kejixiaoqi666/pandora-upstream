@@ -79,7 +79,7 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 5. 停服务 → 换程序与 pdnd-dist、更新已有的 deploy 脚本 → `migrate up`（属主角色）→ `bootstrap.sh grants` → 起服务 → 90 秒内两个 readyz 200 → 观察窗口（缺省 180 秒）。
 6. 第 5 步任何一步失败、或观察窗口里服务被重启过、readyz 连续两次不是 200：**自动回滚**到快照（新版程序退迁移到快照时的版本、换回文件、收权限、起服务、再观察），退出码 2。
 
-**迁移清单核对**：`upgrade`、要退迁移的 `rollback`、`install` 在改任何东西之前按内容核库里已执行的迁移（goose 只记号）。拒绝时输出里列出版本号或写「没有清单凭据」，都指向 RUNBOOK 第 23 章：列出版本号的（同号不同内容）交用户与维护者定，不设任何变量；「没有清单凭据」的按第 23 章只读核对、把结果报告用户，用户同意后才加 `PANDORA_MIGRATIONS_VERIFIED=<库里的版本>` 重跑。
+**迁移对账**：`upgrade`、要退迁移的 `rollback`、`install` 在改任何东西之前用 `pandora migrate verify` 按库里的账表核已执行的迁移（goose 只记号）。拒绝时输出逐行列出 goose 行（版本、id、执行时间），结论是 `verify-result: mismatch` 或 `needs-confirmation <V>`，都指向 RUNBOOK 第 23 章：`mismatch`（同号不同内容、库里有这一版没有的号）交用户与维护者定，不设任何变量；`needs-confirmation`（没有账）的按第 23 章只读核对、把结果报告用户，用户同意后才加 `PANDORA_MIGRATIONS_VERIFIED=<V>` 重跑。
 
 `upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了要走 `install.sh`，先问用户。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
 

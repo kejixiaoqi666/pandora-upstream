@@ -1787,71 +1787,62 @@ pg -c "REINDEX TABLE CONCURRENTLY access_windows;"
 
 ---
 
-## 23. 迁移清单对不上（同号不同内容）
+## 23. 迁移对账没过（同号不同内容、没有账）
 
-goose 在库里（`goose_db_version`）只记执行过哪些**版本号**，不记内容。别人自己构建的程序在这个库上跑过同号、内容不同的迁移后，`install.sh`、`upgrade.sh` 和 `pandora migrate up` 都会把那个号当成本项目的迁移「已执行」跳过，之后的迁移跑在错的表结构上；退迁移时又会用本项目的 Down 去退别人的迁移。所以每次迁移之前都按内容核一遍，对不上就在改任何东西之前拒绝。
+goose 在库里（`goose_db_version`）只记执行过哪些**版本号**，不记内容。别人自己构建的程序在这个库上跑过同号、内容不同的迁移后，号对得上，表结构却不是本项目的：goose 会把那个号当成本项目的迁移「已执行」跳过，之后的迁移跑在错的表结构上；退迁移时又会用本项目的 Down 去退别人的迁移。所以 `pandora migrate` 每次执行前都按内容对一次账，对不上什么都不执行。
 
-### 清单、存档与什么时候核
+### 账表与什么时候对账
 
-- **清单**：`pandora migrate manifest` 打印程序里内嵌的每个迁移「版本 文件名 sha256」（只读，不读配置、不连库）。发布包里另有一份 `deploy/MIGRATE-MANIFEST`，`install.sh` 先核它与 `bin/pandora` 的输出一致。
-- **存档**：`/opt/pandora/migrate-record/manifest`（root 0700 目录、0600 文件）是最后一次由 `install.sh` / `upgrade.sh` 迁移的那一版的清单，`goose-mark` 是当时 `goose_db_version` 的最大 id（水位）。goose 退迁移删行、执行迁移加新行，id 只增不减：存档只证明**号不大于它的最高号、且水位之后没再被执行过**的那些迁移。存档之后有人绕开脚本换了程序、多跑了迁移，或把某个号退掉再重跑，那些号就不算有凭据。
-- **谁核**：`install.sh`（首装与升级，停服之前）、`upgrade.sh upgrade`、要退迁移的 `upgrade.sh rollback`（核当前程序，Down 是它的）、`upgrade.sh install <版本>`（要退迁移时核当前程序，另核目标版本）。自动回滚不再核（升级前刚核过、刚存的档）。
-- **凭据的顺序**：库里已执行到 V，要跑迁移的程序的清单里号不大于 V 的每一条，依次拿 ① 存档 ② 正在跑的程序自己的 `migrate manifest`（被核的就是它自己时不算）③ 运维核对后的确认变量 `PANDORA_MIGRATIONS_VERIFIED=<V>` 证明。
+- **账表** `pandora_migration_ledger`：`pandora migrate up / down` 每次执行完，把 goose 这次真正执行的行（`goose_db_version` 的 `id`、`version_id`、`tstamp` 三样当键）连同这一版迁移的文件名与 sha256 记进去（`how = applied`）。它和 `goose_db_version` 一样由迁移程序自己维护、属主是迁移角色，运行角色读不到，随核心备份走。别的程序（P4b 之前的版本、别人构建的）执行或退迁移不记账，它们新加的 goose 行就没有账；一个号被退掉再重跑，`id` 和 `tstamp` 都变了，旧账不再作证。
+- **对账**：库里每一条已执行的 goose 行都要有账，且账上的文件名、sha256 与要跑迁移的这一版相同。三种结果：
+  - `ok`；
+  - `mismatch`：库里有这一版没有的号，或账上记的是另一份迁移。确认变量放不过（见「拒绝一」）；
+  - `needs-confirmation <V>`：有的行没有账（V 是库里已执行的最高版本）。运维按下面「拒绝二」核对后设 `PANDORA_MIGRATIONS_VERIFIED=<V>` 才放行，放行的行补记为 `how = confirmed`，日志（stderr，经脚本进 journal）记下是哪几行、谁连的库。
+- **谁对账**：程序本身——`pandora migrate up`、`pandora migrate down [--to N]` 持 goose 的会话锁先对账再执行，对不上退出码 3（要确认）或 4（对不上），什么都不执行。部署脚本在停服之前先用只读的 `pandora migrate verify` 问一次：`install.sh` 升级时问这一版；`upgrade.sh upgrade` 问新版；要退迁移的 `upgrade.sh rollback` 与 `upgrade.sh install <旧版本>` 先问当前程序（Down 是它的，给不出结论或对不上都拒绝），再问要换上的程序（只看号不大于它最高号的，`--upto`）。自动回滚换回的是几分钟前正在跑的程序，不再问它。
 
-拒绝有两种，输出都会写「RUNBOOK 第 23 章」，服务没停，程序、存档、库都没动。
+拒绝时输出逐行列出对不上的 goose 行（版本、goose 行 id、执行时间、这一版的文件名），最后一行是 `verify-result: …`，并写「RUNBOOK 第 23 章」。服务没停，程序、库都没动。
 
-### 拒绝一：「不是同一批」（列出了版本号）
+### 拒绝一：`mismatch`（同号不同内容，或库里有这一版没有的号）
 
-输出形如：
+确认变量放不过这种情况，也不要设。先只读查清楚，再交维护者：
 
-```text
-库里已执行的迁移与这一版不是同一批：下面这些版本号，这一版的迁移与存档清单对不上……
-    <版本>：这一版 <版本>_<本项目的名字>.sql sha256:…；存档清单 <版本>_<库里那一份的名字>.sql sha256:…
-```
-
-意思是存档或正在跑的程序明确说库里那个号是**另一份**迁移。确认变量放不过这种情况，也不要设。
-
-两边**文件名相同、只有摘要不同**时，多半不是别人的迁移，而是本项目后来改了已经发布、已经执行过的迁移文件：交维护者把那次改动撤回、出新版本（执行过的迁移不能改，要改行为另写新迁移）。
-
-1. 只读看库里这些号是什么时候、按什么顺序执行的（`id` 大的是后来跑的）：
+1. 库里这些号是什么时候、按什么顺序执行的，账上记的是什么（`id` 大的是后来跑的）：
 
    ```bash
-   pg -c "SELECT id, version_id, is_applied, tstamp FROM goose_db_version ORDER BY id"
+   pg -c "SELECT g.id, g.version_id, g.tstamp, l.file, l.sha256, l.how FROM goose_db_version g
+          LEFT JOIN pandora_migration_ledger l ON l.goose_id = g.id AND l.version_id = g.version_id AND l.tstamp = g.tstamp
+          WHERE g.is_applied ORDER BY g.id"
    ```
 
-2. 拿到对方那一份迁移的原文：对方的源码仓库或他构建程序用的提交；只有程序时，`migrate status` 至少给出名字：
+2. 拿到对方那一份迁移的原文：对方的源码仓库或他构建程序用的提交。只有程序时不要拿它的 `migrate status` 当证据（只有名字，名字相同不说明内容相同）。
+3. 对照库里的实际表结构：对方迁移与本项目同号迁移（`panel/db/migrations/<文件名>`）各自加减了哪些表、列、约束、索引，用 `\d <表名>` 看库里现在是哪一种，按 `tstamp` 对照是哪次升级留下的。
+4. 账上的**文件名相同、只有 sha256 不同**时，多半不是别人的迁移，而是本项目后来改了已经发布、已经执行过的迁移文件：交维护者撤回那次改动、出新版本（执行过的迁移不能改，要改行为另写新迁移）。
+5. 交维护者决定：**顺延**（本项目的迁移改号排到对方之后，对方那份照留或另写迁移收尾）还是**收编**（把对方的迁移按原号原文纳进本仓库的迁移线，本项目的同号迁移改号）。两种都是代码改动、出新版本，再按新版本升级。
 
-   ```bash
-   sudo systemd-run --pipe --quiet --uid=pandora -p EnvironmentFile=/etc/pandora/secrets.env \
-     -p EnvironmentFile=/etc/pandora/deploy.env /opt/pandora/bin/pandora migrate status
-   ```
+库里的号比这一版还高（输出写「库里的迁移已到 X，这一版只到 Y」）时不是内容问题：回到旧版走 `upgrade.sh install <旧版本>`（第 21 章），它先用认识这些迁移的当前程序退。
 
-3. 用 `\d <表名>` 对照对方迁移与本项目同号迁移（`panel/db/migrations/<文件名>`）各自改了什么，记下库里现在的实际表结构。
-4. 交维护者决定：**顺延**（本项目的迁移改号排到对方之后，对方那份照留或另写迁移收尾）还是**收编**（把对方的迁移按原号原文纳进本仓库的迁移线，本项目的同号迁移改号）。两种都是代码改动、出新版本，再按新版本升级。
+不要做的：手工 `UPDATE` / `DELETE` / `INSERT` `goose_db_version` 或 `pandora_migration_ledger`；手工补表结构「凑成」本项目的样子；删账表（删了只是丢掉账，掉进拒绝二，再设确认变量就等于把对不上的迁移放过去了）。
 
-不要做的：手工 `UPDATE` / `DELETE` / `INSERT` `goose_db_version`；手工补表结构「凑成」本项目的样子；删或改 `/opt/pandora/migrate-record/` 下的文件（删了存档只是丢掉凭据，掉进下面那一种，再设确认变量就等于把对不上的迁移放过去了）。
+### 拒绝二：`needs-confirmation <V>`（没有账，要设确认变量）
 
-### 拒绝二：「没有清单凭据」（要设确认变量）
+常见于：从 P4b 之前的版本第一次升级（那时还没有账表）；面板机上的程序被人换过、在库上执行过迁移；某个号被别的程序退掉又重跑过；回到 P4b 之前的发布包（它给不出对账结论）。
 
-输出形如「库里已执行到迁移 V，其中 A–V 没有清单凭据……设 PANDORA_MIGRATIONS_VERIFIED=V 重跑」。常见于：从 P4b 之前的版本第一次升级（还没有存档、旧程序不认识 `migrate manifest`）、面板机上的程序被人换过（安装记录 `release.env`、`BUILD-INFO` 停在很久以前的版本，程序却比它新）、回到 P4b 之前的发布包。
+设之前对输出列出的每一行逐项只读核对，**每一项都对上**才设；有一项说不清就当成拒绝一处理：
 
-设之前逐项只读核对，**每一项都对上**才设；有一项说不清就当成拒绝一处理：
+1. 用上面拒绝一第 1 步的查询，看没有账的那几行的 `tstamp`：与升级历史（`/var/lib/pandora-upgrade/history`、`deploy.sh status`）、安装记录对得上——那个时间这台机器确实在用本项目的某一版迁移，而不是有人另外换过程序。对不上的（历史里没有那次升级、或那段时间装的不是本项目的发布包）当成拒绝一。
+2. 那几个迁移在库里的效果都在：按本仓库 `panel/db/migrations/` 里同号文件的 Up，用 `\d <表名>` 看它加的表、列、约束、索引都在、类型相同，删掉的确实没了；有数据回填的，抽查几行。对的是**表结构**，不是名字。
+3. 正在跑的程序是不是本项目发布的那一份：`sha256sum /opt/pandora/bin/pandora`，与 `/opt/pandora/release.env` 写的那一版官方 Release 包里 `SHA256SUMS` 的 `bin/pandora` 一行比（从 GitHub Release 下载到临时目录再看）。不同说明有人绕开安装脚本换过程序：这时第 1、2 步要逐行做完，不能只看结论。
 
-1. 正在跑的程序是不是本项目发布的那一份：`sha256sum /opt/pandora/bin/pandora`，与 `/opt/pandora/release.env` 写的那一版官方 Release 包里 `SHA256SUMS` 的 `bin/pandora` 一行比（从 GitHub Release 下载到临时目录再看）。相同就说明库里的迁移是本项目那一版跑的；不同、或那一版对不上 `release.env`，说明有人绕开安装脚本换过程序。
-2. `migrate status`（上面的命令）列出的 A–V 每个号的名字，与这一版发布包的 `deploy/MIGRATE-MANIFEST` 里同号的文件名逐个相同。
-3. `goose_db_version` 里 A–V 各行的 `tstamp` 与升级历史对得上（`/var/lib/pandora-upgrade/history`、`deploy.sh status`）。
-4. A–V 里每个迁移在库里的效果都在：按本仓库 `panel/db/migrations/` 里同号文件的 Up，用 `\d <表名>` 看加的列、表、约束、索引都在，删掉的确实没了。
-
-确认后加变量重跑，值必须等于库里已执行的最高版本 V（不等于照样拒绝）：
+确认后加变量重跑，值必须等于输出里的 V（库里已执行的最高版本；不等于照样拒绝）：
 
 ```bash
 # 面板机上直接装
 sudo PANDORA_MIGRATIONS_VERIFIED=<V> bash <发布目录>/deploy/install.sh
-# agent 经 prod-ops（deploy.sh 把它原样交给 upgrade.sh，upgrade.sh install 再交给 install.sh）
+# agent 经 prod-ops（deploy.sh 把它原样交给 upgrade.sh，upgrade.sh 交给 pandora migrate 与 install.sh）
 PANDORA_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/deploy.sh install <版本>
 ```
 
-放行后这一版的清单写成存档，下一次就有凭据了，不用再设。
+放行时这些行补记进账表（`how = confirmed`），下一次就有账了，不用再设。
 
 ### 什么时候升级处理
 
