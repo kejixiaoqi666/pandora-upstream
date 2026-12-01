@@ -164,7 +164,7 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		a.xhttpSessions = make(map[string]*xhttp.SessionConn)
 	}
 	var tlsErr error
-	a.tlsConfig, _, tlsErr = loadInboundTLSConfig(spec.Config.Raw, hooks.Certs)
+	a.tlsConfig, _, tlsErr = loadInboundTLSConfig(spec.Config.Raw, hooks)
 	if tlsErr != nil {
 		a.cancel()
 		a.mu.Unlock()
@@ -205,7 +205,7 @@ func (a *vmessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			a.cancel()
 			return parseErr
 		}
-		getCert, certErr := inboundCertificate(spec.Config.Raw, hooks.Certs)
+		getCert, certErr := inboundCertificate(spec.Config.Raw, hooks)
 		if certErr != nil {
 			a.cancel()
 			return fmt.Errorf("vmess xhttp-h3 %w", certErr)

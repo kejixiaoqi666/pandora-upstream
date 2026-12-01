@@ -145,7 +145,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 	var tlsEnabled bool
 	if !a.reality {
 		var err error
-		a.tlsConfig, tlsEnabled, err = loadInboundTLSConfig(spec.Config.Raw, hooks.Certs)
+		a.tlsConfig, tlsEnabled, err = loadInboundTLSConfig(spec.Config.Raw, hooks)
 		if err != nil {
 			a.mu.Unlock()
 			return err
@@ -183,7 +183,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 			}
 		} else {
 			var certErr error
-			getCert, certErr = inboundCertificate(spec.Config.Raw, hooks.Certs)
+			getCert, certErr = inboundCertificate(spec.Config.Raw, hooks)
 			if certErr != nil {
 				a.cancel()
 				a.mu.Unlock()

@@ -145,7 +145,7 @@ func (a *anyTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 	reality := strings.EqualFold(base.RawString(spec.Config.Raw, "security"), "reality")
 	var tlsConfig *hysteria2TLSConfig
 	if !reality && inboundHasCertificate(spec.Config.Raw) {
-		getCert, err := inboundCertificate(spec.Config.Raw, hooks.Certs)
+		getCert, err := inboundCertificate(spec.Config.Raw, hooks)
 		if err != nil {
 			cancel()
 			return fmt.Errorf("anytls %w", err)

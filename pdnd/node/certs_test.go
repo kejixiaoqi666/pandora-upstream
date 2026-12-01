@@ -381,6 +381,7 @@ func TestCertStatusForFileNode(t *testing.T) {
 		"key_path":    keyPath,
 	})
 	ts.config(nc)
+	k.setCertNotAfter("n1", notAfter) // 内核装上了这张
 	ts.sendHeartbeat()
 	rt := runtimeInHeartbeat(ts, "n1")
 	if rt.Cert == nil || rt.Cert.Identifier != "" || rt.Cert.NotAfterUnix != notAfter.Unix() {
@@ -388,53 +389,39 @@ func TestCertStatusForFileNode(t *testing.T) {
 	}
 }
 
-// 手填证书在节点机上换了（内核会热换），心跳要报换上去的那张的到期时间：旧证书过期后不能再报 cert_expired。
-// 只换了证书、私钥还是旧的（内核加载失败、继续用旧证书），以及文件暂时不在时，保留上一次的值。
-func TestFileCertNotAfterFollowsReplacedFiles(t *testing.T) {
+// 回归：心跳报内核正在用的那张证书的到期时间，不另读文件。以前心跳自己读文件、拿新证书和自己上次报的值比，
+// 内核拿新证书和它正在用的那张比，两边会分叉任意久：A（10 天）在服务 → 放上有效的 B（心跳报 B，内核还没查）→
+// 又换成过期的 E（心跳保留 B，内核保留 A）→ 11 天后 A 过期、内核换上 E，心跳仍报 B、RUNNING，后台不报 cert_expired。
+// 这里的假内核照真内核的决定答（真内核的这条时间线由 kernel 包的 TestFileCertKernelTimeline 钉住）。
+func TestFileCertNotAfterFollowsKernel(t *testing.T) {
 	dir := t.TempDir()
 	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
 	k := newFakeKernel()
 	ts := newTestServer(t, k, "")
-	expired := ts.clock.now().Add(-time.Hour).UTC().Truncate(time.Second)
-	renewed := ts.clock.now().Add(90 * 24 * time.Hour).UTC().Truncate(time.Second)
-	writeCertPair(t, certPath, keyPath, expired)
+	t0 := ts.clock.now().UTC().Truncate(time.Second)
+	a, b, e := t0.Add(10*24*time.Hour), t0.Add(90*24*time.Hour), t0.Add(-time.Hour)
+	writeCertPair(t, certPath, keyPath, a)
 	ts.welcome()
 	ts.config(nodeConfig(t, "n1", "trojan", map[string]any{"server_port": 445, "cert_path": certPath, "key_path": keyPath}))
+	k.setCertNotAfter("n1", a)
 
-	beat := func() *nodev1.NodeRuntime {
+	beat := func(step string, status nodev1.RuntimeStatus, reason string, notAfter time.Time) {
 		t.Helper()
 		ts.sendHeartbeat()
-		return runtimeInHeartbeat(ts, "n1")
+		rt := runtimeInHeartbeat(ts, "n1")
+		if rt.Status != status || rt.Reason != reason || rt.GetCert().GetNotAfterUnix() != notAfter.Unix() {
+			t.Fatalf("%s：心跳 %v %q 到期 %d，期望 %v %q %d", step, rt.Status, rt.Reason, rt.GetCert().GetNotAfterUnix(), status, reason, notAfter.Unix())
+		}
 	}
-	if rt := beat(); rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_DEGRADED || rt.Reason != core.ReasonCertExpired || rt.GetCert().GetNotAfterUnix() != expired.Unix() {
-		t.Fatalf("旧证书已过期：状态 = %v %q，到期 %d", rt.Status, rt.Reason, rt.GetCert().GetNotAfterUnix())
-	}
-
-	// certbot 续期：证书与私钥一起换成新的一对
-	writeCertPair(t, certPath, keyPath, renewed)
-	if rt := beat(); rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING || rt.GetCert().GetNotAfterUnix() != renewed.Unix() {
-		t.Fatalf("换证书后：状态 = %v %q，到期 %d，期望 RUNNING 与 %d", rt.Status, rt.Reason, rt.GetCert().GetNotAfterUnix(), renewed.Unix())
-	}
-
-	// 只换了证书（私钥还是上一对的）：对不上，保留上一次的到期时间
-	otherKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	must(t, err)
-	writeCertFor(t, certPath, otherKey, renewed.Add(365*24*time.Hour))
-	if rt := beat(); rt.GetCert().GetNotAfterUnix() != renewed.Unix() {
-		t.Fatalf("证书与私钥对不上时应保留 %d，得到 %d", renewed.Unix(), rt.GetCert().GetNotAfterUnix())
-	}
-
-	// 文件暂时不在（正在替换）：同样保留
-	must(t, os.Remove(certPath))
-	if rt := beat(); rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING || rt.GetCert().GetNotAfterUnix() != renewed.Unix() {
-		t.Fatalf("文件不在时应保留 %d，得到 %v %d", renewed.Unix(), rt.Status, rt.GetCert().GetNotAfterUnix())
-	}
-
-	// 换成一对已过期的：内核继续用还有效的那张，心跳也照报它、不报 cert_expired
-	writeCertPair(t, certPath, keyPath, expired)
-	if rt := beat(); rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING || rt.GetCert().GetNotAfterUnix() != renewed.Unix() {
-		t.Fatalf("新的一对已过期时应保留还有效的 %d，得到 %v %q %d", renewed.Unix(), rt.Status, rt.Reason, rt.GetCert().GetNotAfterUnix())
-	}
+	running := nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING
+	beat("A 在服务", running, "", a)
+	writeCertPair(t, certPath, keyPath, b) // 内核还没到检查点，仍是 A
+	beat("文件换成 B", running, "", a)
+	writeCertPair(t, certPath, keyPath, e) // 内核查到过期的 E、保留还有效的 A
+	beat("文件又换成过期的 E", running, "", a)
+	ts.clock.advance(11 * 24 * time.Hour)
+	k.setCertNotAfter("n1", e) // A 也过期了，内核换上文件里的 E
+	beat("A 过期后", nodev1.RuntimeStatus_RUNTIME_STATUS_DEGRADED, core.ReasonCertExpired, e)
 }
 
 func TestTombstonePurgesCerts(t *testing.T) {

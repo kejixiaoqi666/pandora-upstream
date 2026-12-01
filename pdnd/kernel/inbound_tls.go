@@ -20,12 +20,12 @@ import (
 //
 // 证书经 GetCertificate 取（inboundCertificate）：file 读 cert_path / key_path，acme 向 src 取；
 // acme 的证书还没申请到时返回 *core.CertPendingError。各协议 Start 用，Validate 用 validateInboundTLSConfig。
-func loadInboundTLSConfig(raw map[string]any, src core.CertSource) (*tls.Config, bool, error) {
+func loadInboundTLSConfig(raw map[string]any, hooks AdapterHooks) (*tls.Config, bool, error) {
 	enabled, ok := raw["tls"].(bool)
 	if !ok || !enabled {
 		return nil, false, nil
 	}
-	getCert, err := inboundCertificate(raw, src)
+	getCert, err := inboundCertificate(raw, hooks)
 	if err != nil {
 		return nil, false, fmt.Errorf("native TLS %w", err)
 	}
@@ -45,7 +45,7 @@ func validateInboundTLSConfig(raw map[string]any) error {
 		return nil
 	}
 	if core.InboundCertMode(raw) != core.CertModeACME {
-		_, _, err := loadInboundTLSConfig(raw, nil)
+		_, _, err := loadInboundTLSConfig(raw, AdapterHooks{})
 		return err
 	}
 	if err := checkInboundCertificate(raw); err != nil {

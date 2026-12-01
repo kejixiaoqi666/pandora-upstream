@@ -95,6 +95,7 @@ func (c *rollbackCore) DelUsers(string, []string) error               { return n
 func (c *rollbackCore) GetTraffic(string) ([]core.UserTraffic, error) { return nil, nil }
 func (c *rollbackCore) OnlineIPs(string) map[int64][]string           { return nil }
 func (c *rollbackCore) SetInboundOwner(string, string, string)        {}
+func (c *rollbackCore) InboundCertNotAfter(string) (time.Time, bool)  { return time.Time{}, false }
 
 func (c *rollbackCore) AddInbound(cfg *core.InboundConfig) error {
 	copyCfg := *cfg

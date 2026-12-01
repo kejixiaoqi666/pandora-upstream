@@ -209,7 +209,7 @@ func TestInboundCertificateACMEPending(t *testing.T) {
 	}
 
 	// 1. src == nil
-	_, err := inboundCertificate(raw, nil)
+	_, err := inboundCertificate(raw, AdapterHooks{})
 	if err == nil {
 		t.Fatal("src == nil 时应返回错误")
 	}
@@ -226,7 +226,7 @@ func TestInboundCertificateACMEPending(t *testing.T) {
 
 	// 2. 空的 fakeCertSource
 	emptySrc := newFakeCertSource()
-	_, err = inboundCertificate(raw, emptySrc)
+	_, err = inboundCertificate(raw, AdapterHooks{Certs: emptySrc})
 	if err == nil {
 		t.Fatal("空源时应返回错误")
 	}
@@ -247,7 +247,7 @@ func TestInboundCertificateACMEPending(t *testing.T) {
 		"cert_mode":       "acme",
 		"cert_identifier": "Node1.Example.com.",
 	}
-	_, _, err = loadInboundTLSConfig(rawWithTLS, emptySrc)
+	_, _, err = loadInboundTLSConfig(rawWithTLS, AdapterHooks{Certs: emptySrc})
 	if err == nil {
 		t.Fatal("loadInboundTLSConfig 应返回错误")
 	}
@@ -271,7 +271,7 @@ func TestInboundCertificateFile(t *testing.T) {
 		"cert_path": certPath,
 		"key_path":  keyPath,
 	}
-	getCert, err := inboundCertificate(raw, nil)
+	getCert, err := inboundCertificate(raw, AdapterHooks{})
 	if err != nil {
 		t.Fatalf("inboundCertificate 返回错误: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestInboundCertificateFile(t *testing.T) {
 		"cert_path": "/nonexistent/cert.pem",
 		"key_path":  "/nonexistent/key.pem",
 	}
-	_, err = inboundCertificate(badRaw, nil)
+	_, err = inboundCertificate(badRaw, AdapterHooks{})
 	if err == nil {
 		t.Fatal("不存在的文件路径应返回错误")
 	}
@@ -317,7 +317,7 @@ func TestACMECertificateSwapKeepsExistingConnections(t *testing.T) {
 		"cert_mode":       "acme",
 		"cert_identifier": "127.0.0.1",
 	}
-	cfg, ok, err := loadInboundTLSConfig(raw, src)
+	cfg, ok, err := loadInboundTLSConfig(raw, AdapterHooks{Certs: src})
 	if err != nil || !ok || cfg == nil {
 		t.Fatalf("loadInboundTLSConfig 失败: %v, ok=%v", err, ok)
 	}

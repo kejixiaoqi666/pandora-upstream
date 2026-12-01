@@ -4,7 +4,10 @@
 // 「同步用户、上报流量、装入站」与数据面实现解耦，测试里也能换成假内核。
 package core
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // User 是从面板下发的一个用户。
 //
@@ -133,6 +136,10 @@ type Core interface {
 	// SetInboundOwner 登记入站属于哪台服务器（scope 是服务器身份的不透明哈希）的哪个节点；
 	// 只影响端口冲突原因里能不能写出占用者节点 id。
 	SetInboundOwner(tag, scope, nodeID string)
+
+	// InboundCertNotAfter 返回入站正在用的手填证书（cert_mode=file）的到期时间，心跳报它；内核按间隔热换证书，
+	// 这里和握手用的是同一张（到了检查间隔也会先查一次文件）。入站没发布或不用手填证书时返回 false。
+	InboundCertNotAfter(tag string) (time.Time, bool)
 }
 
 // ConfigApplyError 报告整代更新失败时，上一代入站与分流是否仍可用。

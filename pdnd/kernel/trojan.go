@@ -141,7 +141,7 @@ func (a *trojanAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 	a.fallback = newProbeFallback(fallbackAddr)
 	if !a.reality {
 		var tlsEnabled bool
-		a.tlsConfig, tlsEnabled, err = loadInboundTLSConfig(spec.Config.Raw, hooks.Certs)
+		a.tlsConfig, tlsEnabled, err = loadInboundTLSConfig(spec.Config.Raw, hooks)
 		_ = tlsEnabled
 		if err != nil {
 			a.mu.Unlock()

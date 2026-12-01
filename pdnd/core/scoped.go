@@ -120,6 +120,10 @@ func (s *ScopedCore) SetInboundOwner(tag, scope, nodeID string) {
 	s.inner.SetInboundOwner(s.scoped(tag), scope, nodeID)
 }
 
+func (s *ScopedCore) InboundCertNotAfter(tag string) (time.Time, bool) {
+	return s.inner.InboundCertNotAfter(s.scoped(tag))
+}
+
 var _ DefenseReporter = (*ScopedCore)(nil)
 
 // DrainDefenseWindow 取这个面板的防御窗口：只带属于本面板入站的桶（tag 还原成面板自己的节点 id），

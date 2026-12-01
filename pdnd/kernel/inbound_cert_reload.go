@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"log/slog"
 	"os"
@@ -17,9 +18,16 @@ import (
 // 加载失败（只换了一半、私钥不配对、暂时读不了：权限还没改好、fd 用尽）保留旧证书继续服务，下一个间隔再试，
 // 直到加载成功；所以权限修好（chmod 只改 ctime）之后也会换上。新的一对已过期、而当前证书还有效时同样保留旧证书，
 // 当前的也过期了才换上。同一版文件的同一种问题只记一次告警。
+//
+// 这些判断只在同一个入站的生命周期里有效：面板推配置重建入站、pdnd 重启时，入站直接装上文件里那一对，哪怕已过期。
+// 心跳报的到期时间来自 NotAfter（NativeCore.InboundCertNotAfter），和握手用的是同一张：没有连接的空闲入站也按间隔查文件，
+// 两边不会分叉。
 
-// certReloadEvery 是两次查文件之间的最短间隔（测试里调小）。
-var certReloadEvery = 60 * time.Second
+// certReloadEvery 是两次查文件之间的最短间隔（测试里调小）；certNow 是它用的时钟（测试里拨快）。
+var (
+	certReloadEvery = 60 * time.Second
+	certNow         = time.Now
+)
 
 // fileStamp 是一个文件的修改时间与大小；任一变了就当换过。
 type fileStamp struct {
@@ -61,26 +69,47 @@ func loadFileCert(certPath, keyPath string) (*fileCert, error) {
 	// 先记文件状态再加载：加载期间文件被换，下一次查时状态对不上会再加载一次，不会漏。
 	c.loaded.cert, _ = stampOf(certPath)
 	c.loaded.key, _ = stampOf(keyPath)
-	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	cert, err := loadKeyPair(certPath, keyPath)
 	if err != nil {
 		return nil, fmt.Errorf("TLS certificate: %w", err)
 	}
 	c.cur.Store(&cert)
-	c.next.Store(time.Now().Add(certReloadEvery).UnixNano())
+	c.next.Store(certNow().Add(certReloadEvery).UnixNano())
 	return c, nil
 }
 
-// get 是给 tls.Config.GetCertificate 的取证书函数。
-func (c *fileCert) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	now := time.Now().UnixNano()
+// loadKeyPair 加载密钥对并保证 Leaf 有值（GODEBUG=x509keypairleaf=0 时标准库不填）。
+func loadKeyPair(certPath, keyPath string) (tls.Certificate, error) {
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil || cert.Leaf != nil {
+		return cert, err
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	cert.Leaf = leaf
+	return cert, nil
+}
+
+// current 返回此刻在服务的证书；到了检查间隔先查一次文件（握手与 NotAfter 共用）。
+func (c *fileCert) current() *tls.Certificate {
+	at := certNow()
+	now := at.UnixNano()
 	if next := c.next.Load(); now >= next && c.next.CompareAndSwap(next, now+int64(certReloadEvery)) {
 		if c.busy.CompareAndSwap(false, true) {
-			c.reload(time.Now())
+			c.reload(at)
 			c.busy.Store(false)
 		}
 	}
-	return c.cur.Load(), nil
+	return c.cur.Load()
 }
+
+// get 是给 tls.Config.GetCertificate 的取证书函数。
+func (c *fileCert) get(*tls.ClientHelloInfo) (*tls.Certificate, error) { return c.current(), nil }
+
+// NotAfter 是此刻在服务的那张的到期时间（实现 base.CertExpiry，心跳读它）。
+func (c *fileCert) NotAfter() time.Time { return c.current().Leaf.NotAfter }
 
 // reload 在文件状态和当前证书加载时的不一样时重新加载；换不上就保留旧证书，下一次再试。
 func (c *fileCert) reload(now time.Time) {
@@ -96,7 +125,7 @@ func (c *fileCert) reload(now time.Time) {
 	if st == c.loaded {
 		return
 	}
-	cert, err := tls.LoadX509KeyPair(c.certPath, c.keyPath)
+	cert, err := loadKeyPair(c.certPath, c.keyPath)
 	if err != nil {
 		c.warnOnce(st, "入站证书文件已变但加载失败，继续用旧证书，下一轮再试", "err", err)
 		return

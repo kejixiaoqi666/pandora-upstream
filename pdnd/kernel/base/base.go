@@ -7,6 +7,8 @@ package base
 import (
 	"context"
 	"net"
+	"sync"
+	"time"
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/route"
@@ -44,6 +46,10 @@ type AdapterHooks struct {
 	// Certs 给 cert_mode=acme 的入站按标识符取证书（pdnd/certs.Manager）。可以为 nil：
 	// 那时 acme 入站起不来（报 cert_pending），file 入站不受影响。
 	Certs core.CertSource
+
+	// FileCerts 登记这个入站用到的手填证书（cert_mode=file），内核经它答「这个入站正在用的证书哪天到期」
+	// （NativeCore.InboundCertNotAfter，心跳报的就是它）。可以为 nil（校验、测试）：那时不登记。
+	FileCerts *FileCertSet
 
 	// RealityDestDial 换掉 REALITY 拨 dest 的拨号函数。nil（pandora-native 一律如此）时用传输包的缺省：
 	// 只连公网、不连本机。只有进程内嵌入 NativeCore 的测试工具会设（见 NativeCore.SetRealityDestDial）。
@@ -93,3 +99,35 @@ type Adapter interface {
 }
 
 type AdapterFactory func(InboundSpec) (Adapter, error)
+
+// CertExpiry 是一张会热换的证书：NotAfter 返回此刻在服务的那张的到期时间（到了检查间隔会先查一次文件）。
+type CertExpiry interface {
+	NotAfter() time.Time
+}
+
+// FileCertSet 是一个入站登记的手填证书（通常一张）。并发安全。
+type FileCertSet struct {
+	mu    sync.Mutex
+	certs []CertExpiry
+}
+
+// Add 登记一张。
+func (s *FileCertSet) Add(c CertExpiry) {
+	s.mu.Lock()
+	s.certs = append(s.certs, c)
+	s.mu.Unlock()
+}
+
+// NotAfter 返回登记的证书里最早的到期时间；没有登记时返回 false。
+func (s *FileCertSet) NotAfter() (time.Time, bool) {
+	s.mu.Lock()
+	certs := s.certs
+	s.mu.Unlock()
+	var out time.Time
+	for _, c := range certs {
+		if t := c.NotAfter(); out.IsZero() || t.Before(out) {
+			out = t
+		}
+	}
+	return out, len(certs) > 0
+}

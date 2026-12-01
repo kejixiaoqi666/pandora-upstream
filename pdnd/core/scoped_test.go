@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aegispanel/nodeagent/access"
 )
@@ -19,6 +20,7 @@ type recordingCore struct {
 	traffic  map[string][]UserTraffic
 	online   map[string]map[int64][]string
 	owners   map[string][2]string
+	certTags []string
 	closed   bool
 	started  bool
 }
@@ -110,6 +112,13 @@ func (c *recordingCore) SetInboundOwner(tag, scope, nodeID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.owners[tag] = [2]string{scope, nodeID}
+}
+
+func (c *recordingCore) InboundCertNotAfter(tag string) (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.certTags = append(c.certTags, tag)
+	return time.Time{}, false
 }
 
 func (c *recordingCore) tags() []string {
@@ -213,6 +222,16 @@ func TestScopedCoreSetInboundOwnerIsScoped(t *testing.T) {
 	a.SetInboundOwner("n1", "scope-a", "n1")
 	if got := shared.owners[a.Prefix()+"n1"]; got != [2]string{"scope-a", "n1"} {
 		t.Fatalf("归属登记没带前缀：%v", shared.owners)
+	}
+}
+
+// 心跳查证书到期按面板自己的节点 id 问，内核里的入站带面板前缀：查询要换成带前缀的 tag。
+func TestScopedCoreInboundCertNotAfterIsScoped(t *testing.T) {
+	shared := newRecordingCore()
+	a := NewScopedCore(shared, TagScopePrefix("panel-a"))
+	a.InboundCertNotAfter("n1")
+	if len(shared.certTags) != 1 || shared.certTags[0] != a.Prefix()+"n1" {
+		t.Fatalf("证书到期查询没带前缀：%v", shared.certTags)
 	}
 }
 

@@ -195,6 +195,8 @@ type fakeKernel struct {
 	addInboundCalls int
 	// preload 是每次随入站装的名单，按调用顺序。
 	preload [][]core.User
+	// certNotAfter 是各入站「正在用的手填证书」的到期时间（InboundCertNotAfter 答它，真内核由热换决定）。
+	certNotAfter map[string]time.Time
 }
 
 func newFakeKernel() *fakeKernel {
@@ -353,6 +355,26 @@ func (k *fakeKernel) SetInboundOwner(tag, _ string, nodeID string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.owners[tag] = nodeID
+}
+
+func (k *fakeKernel) InboundCertNotAfter(tag string) (time.Time, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.inbounds[tag] == nil {
+		return time.Time{}, false
+	}
+	t, ok := k.certNotAfter[tag]
+	return t, ok
+}
+
+// setCertNotAfter 设入站 tag 正在用的证书的到期时间（模拟内核装上或热换了一张）。
+func (k *fakeKernel) setCertNotAfter(tag string, t time.Time) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.certNotAfter == nil {
+		k.certNotAfter = map[string]time.Time{}
+	}
+	k.certNotAfter[tag] = t
 }
 
 // feed 给某入站记一笔流量（下次 GetTraffic 取走）。

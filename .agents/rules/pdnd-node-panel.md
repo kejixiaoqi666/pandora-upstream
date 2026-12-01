@@ -109,7 +109,7 @@ globs:
   DOWN（入站没起来：`not_started` 或内核原因）。证书：`cert_pending`（acme 证书还没到：没在服务就 DOWN，旧配置在服务就 DEGRADED）、
   `cert_expired`（DEGRADED：在服务的证书过期了，继续服务、只如实上报，用户 10-20 定）。
 - `NodeRuntime.cert`（`CertStatus`）：acme 节点报证书管理器的状态（标识符、到期、最近失败的原因码与详情、下次尝试），
-  因 cert_pending 装不上时报新配置的标识符；file 节点报在服务的那张的到期时间：装上时读，每拍心跳前按内核热换的同一规则重读（`node/certs.go` 的 `refreshFileCertNotAfter`：`tls.LoadX509KeyPair` 成功才更新，对不上或文件暂时不在保留上一次的值，新的一对已过期而上一次的还有效也保留，同内核；守卫 `TestFileCertNotAfterFollowsReplacedFiles`）。内核最多每 60 秒查一次文件，心跳最多比内核早一个间隔报新证书；让心跳读内核正在用的那张不做；不用证书的不带。
+  因 cert_pending 装不上时报新配置的标识符；file 节点报内核正在用的那张的到期时间：每拍问 `core.Core.InboundCertNotAfter(tag)`（`node/certs.go` 的 `fileCertNotAfter`），不另读文件。心跳和握手用同一个状态：问的时候到了检查间隔，内核先查一次文件（同握手），没有连接的空闲入站也按间隔换证书，两边不会分叉（自己读文件、和自己上次报的值比，会在「先放有效的、又换成过期的」时分叉任意久，守卫 `TestFileCertNotAfterFollowsKernel`、kernel 的 `TestFileCertKernelTimeline`）。不用证书的不带。
 - 内核端口冲突原因 `port_in_use:<端口>/<tcp|udp>:<占用者节点 id 或 other>` 上报时拆成 `reason=port_in_use:<端口>/<L4>`
   与 `reason_node_id`（同一台服务器的节点才写得出 id：入站归属按服务器身份哈希登记）。
 - 在线地址按 (节点, uid) 上报，设备键口径由内核保证（IPv4 按地址、IPv6 按 /64，`core.DeviceKey`）；一条消息至多 5000 条。
@@ -163,7 +163,7 @@ globs:
   - mkcp：`kcp_settings` 对象（`mtu`、`tti`、`uplink_capacity`、`downlink_capacity`、`congestion`、`read_buffer_size`、
     `write_buffer_size`、`seed`、`header.type`、`mask` / `mask_password`，或 mask 数组每项的 `type` 与 `settings.password`）。
 - TLS 证书：`cert_mode` 为 `acme` 时要 `cert_identifier`（面板算好的证书名字，域名或 IP，已规整），不许带 `cert_path` / `key_path`；
-  否则（`file` 或缺省）`tls`（布尔）为真时要 `cert_path`、`key_path`（节点机上的文件路径）。file 证书在握手时每 60 秒最多查一次两个文件的修改时间与大小，和当前证书加载时的不一样就重新加载；加载失败保留旧证书，且不把这版记成已看过，每个间隔再试到成功为止（修权限只改 ctime，记成已看过就永远换不上）；新的一对已过期而当前的还有效时保留当前的，当前的也过期才换；告警带 `cert_path`，同一版文件的同一种问题只记一次（`kernel/inbound_cert_reload.go`，守卫 `TestFileCertificateReload`、`TestFileCertificateReloadConcurrent`、`TestFileCertificateRetriesAfterLoadFailure`、`TestFileCertificateKeepsValidOverExpired`、`TestFileCertificateReloadOverTLS`）；入站不重建。检查与取证书在 `kernel/inbound_cert.go`，规整口径
+  否则（`file` 或缺省）`tls`（布尔）为真时要 `cert_path`、`key_path`（节点机上的文件路径）。file 证书在握手时每 60 秒最多查一次两个文件的修改时间与大小，和当前证书加载时的不一样就重新加载；加载失败保留旧证书，且不把这版记成已看过，每个间隔再试到成功为止（修权限只改 ctime，记成已看过就永远换不上）；新的一对已过期而当前的还有效时保留当前的，当前的也过期才换；告警带 `cert_path`，同一版文件的同一种问题只记一次（`kernel/inbound_cert_reload.go`，守卫 `TestFileCertificateReload`、`TestFileCertificateReloadConcurrent`、`TestFileCertificateRetriesAfterLoadFailure`、`TestFileCertificateKeepsValidOverExpired`、`TestFileCertificateReloadOverTLS`）；入站不重建。「保留还有效的旧证书」只在同一个入站的生命周期内有效：面板推配置重建入站或 pdnd 重启时，直接装上文件里那一对，哪怕已过期。各入站用到的手填证书经 `AdapterHooks.FileCerts`（`base.FileCertSet`）登记在 `nativeInbound.certs`，`NativeCore.InboundCertNotAfter` 读它；加载时保证 `Leaf` 有值（`loadKeyPair`，`GODEBUG=x509keypairleaf=0` 时标准库不填，守卫 `TestFileCertLeafWithoutStdlibLeaf`）。检查与取证书在 `kernel/inbound_cert.go`，规整口径
   `core.NormalizeCertIdentifier` 与面板 `protocol.NormalizeCertIdentifier` 必须一致。vless / vmess 的 acme 由面板不开放（普通 TLS 未开放，xhttp-h3 只手填）；内核 `checkInboundCertificate` 本身接受，口径以面板 schema 为准。
 - `security`：vless 是 none / reality（TLS 用 `tls` 键）；trojan 是 tls / reality；vmess 里是加密方式。
 - REALITY（`security: reality`）：`dest`、`server_names`、`private_key`、`short_ids`、`max_time_diff`、`xver`。

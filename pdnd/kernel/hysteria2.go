@@ -329,7 +329,7 @@ func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks
 	if err := a.Validate(spec); err != nil {
 		return err
 	}
-	getCert, err := inboundCertificate(spec.Config.Raw, hooks.Certs)
+	getCert, err := inboundCertificate(spec.Config.Raw, hooks)
 	if err != nil {
 		return fmt.Errorf("hysteria2 %w", err)
 	}

@@ -1,10 +1,8 @@
 package node
 
 import (
-	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
@@ -144,8 +142,8 @@ func (s *Server) onCertReady(id string) {
 	s.publishApplied()
 }
 
-// certStatus 是心跳里这个节点的 NodeRuntime.cert。
-func (n *Node) certStatus() *nodev1.CertStatus {
+// certStatus 是心跳里这个节点的 NodeRuntime.cert；fileNotAfter 是 fileCertNotAfter 的结果（零值 = 没有手填证书）。
+func (n *Node) certStatus(fileNotAfter time.Time) *nodev1.CertStatus {
 	var pending *core.CertPendingError
 	if n.failed != nil && n.failed.cfg != nil && errors.As(n.lastApplyErr, &pending) {
 		id := configACMEIdentifier(n.failed.cfg)
@@ -164,15 +162,15 @@ func (n *Node) certStatus() *nodev1.CertStatus {
 			}
 			return certStatusProto(id, n.certs.Status(id))
 		}
-		if !n.fileCertNotAfter.IsZero() {
-			return &nodev1.CertStatus{NotAfterUnix: n.fileCertNotAfter.Unix()}
+		if !fileNotAfter.IsZero() {
+			return &nodev1.CertStatus{NotAfterUnix: fileNotAfter.Unix()}
 		}
 	}
 	return nil
 }
 
 // certExpired 报告节点在服务的证书是否已过期。
-func (n *Node) certExpired(now time.Time) bool {
+func (n *Node) certExpired(now, fileNotAfter time.Time) bool {
 	if !n.started || n.activeConfig == nil {
 		return false
 	}
@@ -186,47 +184,20 @@ func (n *Node) certExpired(now time.Time) bool {
 		}
 		return !now.Before(st.NotAfter)
 	}
-	if n.fileCertNotAfter.IsZero() {
+	if fileNotAfter.IsZero() {
 		return false
 	}
-	return !now.Before(n.fileCertNotAfter)
+	return !now.Before(fileNotAfter)
 }
 
-// fileCertNotAfter 按内核同样的规则读 file 模式配置的证书对（tls.LoadX509KeyPair，内核热换证书也是它加载成功才换），
-// 取叶子证书的 NotAfter；不是 file 模式、没有路径或加载失败时返回 false。
-func fileCertNotAfter(cfg map[string]any) (time.Time, bool) {
-	if core.InboundCertMode(cfg) == core.CertModeACME {
-		return time.Time{}, false
+// fileCertNotAfter 问内核这个节点的入站正在用的手填证书哪天到期：内核按间隔热换证书（kernel/inbound_cert_reload.go），
+// 心跳报的就是握手用的那张，不另读文件（两边各读各的会分叉）。入站没起或不用手填证书时返回零值。
+func (n *Node) fileCertNotAfter() time.Time {
+	if !n.started || n.activeConfig == nil || acmeIdentifier(n.activeConfig) != "" {
+		return time.Time{}
 	}
-	certPath, _ := cfg["cert_path"].(string)
-	keyPath, _ := cfg["key_path"].(string)
-	certPath, keyPath = strings.TrimSpace(certPath), strings.TrimSpace(keyPath)
-	if certPath == "" || keyPath == "" {
-		return time.Time{}, false
-	}
-	pair, err := tls.LoadX509KeyPair(certPath, keyPath)
-	if err != nil || pair.Leaf == nil {
-		return time.Time{}, false
-	}
-	return pair.Leaf.NotAfter, true
-}
-
-// refreshFileCertNotAfter 在每次心跳前重读在服务配置的手填证书：内核在文件换了以后会热换证书
-// （kernel/inbound_cert_reload.go），只在装配置时读一次的话，心跳会一直报旧证书的到期时间、到点误报 cert_expired。
-// 跟内核换不换同一个口径：读不出、证书与私钥对不上时保留上一次的值；新的一对已过期、而上一次的还有效时也保留
-// （内核这时继续用还有效的旧证书）。内核最多每 60 秒查一次文件，心跳可能比内核早一个间隔报新证书。
-func (n *Node) refreshFileCertNotAfter(now time.Time) {
-	if !n.started || n.activeConfig == nil {
-		return
-	}
-	notAfter, ok := fileCertNotAfter(n.activeConfig)
-	if !ok {
-		return
-	}
-	if !now.Before(notAfter) && !n.fileCertNotAfter.IsZero() && now.Before(n.fileCertNotAfter) {
-		return
-	}
-	n.fileCertNotAfter = notAfter
+	t, _ := n.kernel.InboundCertNotAfter(n.tag)
+	return t
 }
 
 // certStatusProto 把证书管理报的状态转成心跳字段：零值时间转 0，其余 Unix 秒；标识符以配置文档里的为准。

@@ -13,12 +13,16 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aegispanel/nodeagent/core"
 )
 
 // writeCertFiles 把一张测试证书写成 PEM 文件对；修改时间往后拨 offset，保证与上一版不同。
@@ -65,7 +69,7 @@ func TestFileCertificateReload(t *testing.T) {
 
 	// 间隔很长：换了文件也不查，照旧给第一张。
 	certReloadEvery = time.Hour
-	get, err := inboundCertificate(map[string]any{"cert_path": certPath, "key_path": keyPath}, nil)
+	get, err := inboundCertificate(map[string]any{"cert_path": certPath, "key_path": keyPath}, AdapterHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +80,7 @@ func TestFileCertificateReload(t *testing.T) {
 
 	// 间隔为 0：每次握手都查，文件变了就换上。
 	certReloadEvery = 0
-	get, err = inboundCertificate(map[string]any{"cert_path": certPath, "key_path": keyPath}, nil)
+	get, err = inboundCertificate(map[string]any{"cert_path": certPath, "key_path": keyPath}, AdapterHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +135,7 @@ func TestFileCertificateReloadConcurrent(t *testing.T) {
 	c1, _ := testCertFor(t, 1, "node.example.test")
 	c2, _ := testCertFor(t, 2, "node.example.test")
 	writeCertFiles(t, certPath, keyPath, c1, -time.Hour)
-	get, err := inboundCertificate(map[string]any{"cert_path": certPath, "key_path": keyPath}, nil)
+	get, err := inboundCertificate(map[string]any{"cert_path": certPath, "key_path": keyPath}, AdapterHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +324,7 @@ func TestFileCertificateReloadOverTLS(t *testing.T) {
 	c1, _ := testCertFor(t, 1, "node.example.test")
 	c2, _ := testCertFor(t, 2, "node.example.test")
 	writeCertFiles(t, certPath, keyPath, c1, -time.Hour)
-	get, err := inboundCertificate(map[string]any{"cert_path": certPath, "key_path": keyPath}, nil)
+	get, err := inboundCertificate(map[string]any{"cert_path": certPath, "key_path": keyPath}, AdapterHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,5 +381,119 @@ func TestFileCertificateReloadOverTLS(t *testing.T) {
 	echo(held, "after")
 	if got := held.ConnectionState().PeerCertificates[0].SerialNumber.Int64(); got != 1 {
 		t.Fatalf("已建立的连接证书不应变，得到 %d", got)
+	}
+}
+
+// 回归：心跳读的 InboundCertNotAfter 与握手给出的证书始终是同一张，空闲入站（没有握手）也按间隔查文件。
+// 审查的时间线：A（10 天）在服务 → 放上有效的 B、没到检查点 → 又换成过期的 E → 检查点：E 过期、A 有效，保留 A →
+// 11 天后 A 也过期，换上文件里的 E（当前的也过期了才换）。每一步先问到期（不握手），再握手核对是同一张。
+func TestFileCertKernelTimeline(t *testing.T) {
+	oldEvery, oldNow := certReloadEvery, certNow
+	t.Cleanup(func() { certReloadEvery, certNow = oldEvery, oldNow })
+	var mu sync.Mutex
+	clock := time.Now()
+	certNow = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+	advance := func(d time.Duration) { mu.Lock(); clock = clock.Add(d); mu.Unlock() }
+	certReloadEvery = time.Minute
+
+	dir := t.TempDir()
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	start := certNow()
+	a := testCertNotAfter(t, 1, start.Add(10*24*time.Hour))
+	b := testCertNotAfter(t, 2, start.Add(90*24*time.Hour))
+	e := testCertNotAfter(t, 3, start.Add(-time.Hour))
+	writeCertFiles(t, certPath, keyPath, a, -3*time.Hour)
+
+	c := NewNativeCore(nil)
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	const tag = "cert-timeline"
+	port := reserveTCPPort(t)
+	cfg := &core.InboundConfig{Tag: tag, Protocol: "trojan", Listen: "127.0.0.1", Port: port,
+		Raw: map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}}
+	if err := c.ApplyInbound(cfg, nil); err != nil {
+		t.Fatal(err)
+	}
+	served := func() int64 {
+		t.Helper()
+		conn, err := tls.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), &tls.Config{InsecureSkipVerify: true}) //nolint:gosec // 只看对端给的是哪张
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		return conn.ConnectionState().PeerCertificates[0].SerialNumber.Int64()
+	}
+	step := func(name string, want *tls.Certificate, serial int64) {
+		t.Helper()
+		got, ok := c.InboundCertNotAfter(tag)
+		if !ok || !got.Equal(want.Leaf.NotAfter) {
+			t.Fatalf("%s：InboundCertNotAfter = %v %v，期望 %v", name, got, ok, want.Leaf.NotAfter)
+		}
+		if s := served(); s != serial {
+			t.Fatalf("%s：握手拿到第 %d 张，期望第 %d 张（心跳与握手不是同一张）", name, s, serial)
+		}
+	}
+	for _, x := range []*tls.Certificate{a, b, e} {
+		leaf, err := x509.ParseCertificate(x.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		x.Leaf = leaf
+	}
+
+	step("A 在服务", a, 1)
+	writeCertFiles(t, certPath, keyPath, b, -2*time.Hour)
+	writeCertFiles(t, certPath, keyPath, e, -time.Hour)
+	step("没到检查点，B、E 先后放上", a, 1)
+	advance(2 * time.Minute)
+	step("检查点：E 已过期、A 还有效", a, 1)
+	advance(11 * 24 * time.Hour)
+	step("A 也过期了，换上 E", e, 3)
+
+	// 空闲入站：只问到期、不握手，到了检查点也换上新文件
+	writeCertFiles(t, certPath, keyPath, b, 0)
+	advance(2 * time.Minute)
+	if got, ok := c.InboundCertNotAfter(tag); !ok || !got.Equal(b.Leaf.NotAfter) {
+		t.Fatalf("空闲入站：InboundCertNotAfter = %v %v，期望 B %v", got, ok, b.Leaf.NotAfter)
+	}
+	if s := served(); s != 2 {
+		t.Fatalf("空闲入站换上 B 后握手拿到第 %d 张", s)
+	}
+
+	if err := c.DelInbound(tag); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.InboundCertNotAfter(tag); ok {
+		t.Fatal("入站删掉后不应再报证书到期")
+	}
+}
+
+// GODEBUG=x509keypairleaf=0 时标准库不填 Leaf：加载要自己解析，查到期与比较新旧证书不能空指针。
+func TestFileCertLeafWithoutStdlibLeaf(t *testing.T) {
+	t.Setenv("GODEBUG", "x509keypairleaf=0")
+	dir := t.TempDir()
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	valid := testCertNotAfter(t, 1, time.Now().Add(24*time.Hour))
+	writeCertFiles(t, certPath, keyPath, valid, -time.Hour)
+	if pair, err := tls.LoadX509KeyPair(certPath, keyPath); err != nil || pair.Leaf != nil {
+		t.Skipf("这个 Go 版本的 GODEBUG 不再关 Leaf（err=%v）", err)
+	}
+	old := certReloadEvery
+	t.Cleanup(func() { certReloadEvery = old })
+	certReloadEvery = 0
+	fc, err := loadFileCert(certPath, keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := valid.Certificate[0]
+	leaf, _ := x509.ParseCertificate(want)
+	if got := fc.NotAfter(); !got.Equal(leaf.NotAfter) {
+		t.Fatalf("到期 %v，期望 %v", got, leaf.NotAfter)
+	}
+	writeCertFiles(t, certPath, keyPath, testCertNotAfter(t, 2, time.Now().Add(48*time.Hour)), 0)
+	if got := serialOf(t, fc.get); got != 2 {
+		t.Fatalf("换文件后应换成第二张，得到 %d", got)
 	}
 }

@@ -91,7 +91,7 @@ func (a *proxyAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		a.mu.Unlock()
 		return fmt.Errorf("native %s adapter already started or closed", a.protocol)
 	}
-	tlsConfig, _, err := loadInboundTLSConfig(spec.Config.Raw, hooks.Certs)
+	tlsConfig, _, err := loadInboundTLSConfig(spec.Config.Raw, hooks)
 	if err != nil {
 		a.mu.Unlock()
 		return err

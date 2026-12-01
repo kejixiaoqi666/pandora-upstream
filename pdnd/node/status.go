@@ -36,7 +36,7 @@ const (
 
 // runtime 是这个节点要上报的运行状态。
 func (n *Node) runtime(now time.Time) *nodev1.NodeRuntime {
-	n.refreshFileCertNotAfter(now)
+	fileNotAfter := n.fileCertNotAfter()
 	rt := &nodev1.NodeRuntime{NodeId: n.id}
 	var reason string
 	switch {
@@ -49,14 +49,14 @@ func (n *Node) runtime(now time.Time) *nodev1.NodeRuntime {
 	case n.fromCache:
 		rt.Status = nodev1.RuntimeStatus_RUNTIME_STATUS_DEGRADED
 		reason = reasonServingCached
-	case n.certExpired(now):
+	case n.certExpired(now, fileNotAfter):
 		rt.Status = nodev1.RuntimeStatus_RUNTIME_STATUS_DEGRADED
 		reason = core.ReasonCertExpired
 	default:
 		rt.Status = nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING
 	}
 	rt.Reason, rt.ReasonNodeId = splitPortReason(reason)
-	rt.Cert = n.certStatus()
+	rt.Cert = n.certStatus(fileNotAfter)
 	return rt
 }
 

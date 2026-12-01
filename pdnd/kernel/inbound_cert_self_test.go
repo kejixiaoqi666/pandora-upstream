@@ -33,17 +33,17 @@ func TestInboundCertificateSelf(t *testing.T) {
 	if !inboundHasCertificate(raw) {
 		t.Fatal("self 应算有证书")
 	}
-	get, err := inboundCertificate(raw, nil)
+	get, err := inboundCertificate(raw, AdapterHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cert, err := get(nil); err != nil || cert == nil {
 		t.Fatalf("取证书失败: %v", err)
 	}
-	if _, err := inboundCertificate(map[string]any{"cert_mode": "self"}, nil); err == nil {
+	if _, err := inboundCertificate(map[string]any{"cert_mode": "self"}, AdapterHooks{}); err == nil {
 		t.Fatal("缺 PEM 应报错")
 	}
-	if _, err := inboundCertificate(map[string]any{"cert_mode": "self", "cert_pem": c, "key_pem": k, "cert_path": "/x"}, nil); err == nil {
+	if _, err := inboundCertificate(map[string]any{"cert_mode": "self", "cert_pem": c, "key_pem": k, "cert_path": "/x"}, AdapterHooks{}); err == nil {
 		t.Fatal("self 带路径应报错")
 	}
 }

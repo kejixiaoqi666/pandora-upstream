@@ -9,6 +9,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aegispanel/nodeagent/access"
 	"github.com/aegispanel/nodeagent/core"
@@ -63,6 +64,8 @@ type nativeInbound struct {
 	adapter Adapter
 	plane   *routedDataPlane
 	runtime *Runtime
+	// certs 是这一代登记的手填证书（InboundCertNotAfter 读）。
+	certs   *base.FileCertSet
 	retired bool
 }
 
@@ -158,8 +161,26 @@ func NewNativeCoreWithLogger(registry *AdapterRegistry, log *slog.Logger) *Nativ
 
 // adapterHooks 是两处 adapter.Start（新起与回滚恢复）共用的钩子装配，
 // 保证恢复出来的旧入站同样有失败观测，不会因为走了回滚分支就重新变哑。
-func (c *NativeCore) adapterHooks(plane DataPlane) AdapterHooks {
-	return AdapterHooks{DataPlane: plane, OnConnError: c.connErrors.Report, Certs: c.certs, RealityDestDial: c.realityDestDial}
+func (c *NativeCore) adapterHooks(plane DataPlane, certs *base.FileCertSet) AdapterHooks {
+	return AdapterHooks{DataPlane: plane, OnConnError: c.connErrors.Report, Certs: c.certs, FileCerts: certs, RealityDestDial: c.realityDestDial}
+}
+
+// InboundCertNotAfter 返回入站 tag 正在用的手填证书的到期时间（到了检查间隔先查一次文件，同握手）；
+// 入站没发布、已退场或不用手填证书时返回 false。
+func (c *NativeCore) InboundCertNotAfter(tag string) (time.Time, bool) {
+	c.mu.RLock()
+	in := c.inbounds[tag]
+	c.mu.RUnlock()
+	if in == nil {
+		return time.Time{}, false
+	}
+	in.mu.RLock()
+	retired, certs := in.retired, in.certs
+	in.mu.RUnlock()
+	if retired || certs == nil {
+		return time.Time{}, false
+	}
+	return certs.NotAfter()
 }
 
 // SetCertSource 装配自动申请证书的来源（main 在装第一个入站之前调用一次，之后不再改）。
@@ -346,7 +367,8 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 	}
 
 	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access}
-	if err := adapter.Start(ctx, spec, c.adapterHooks(plane)); err != nil {
+	certs := &base.FileCertSet{}
+	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()
 		_ = adapter.Close()
 		startErr := fmt.Errorf("启动原生协议 %s: %w", cfg.Protocol, asExternalPortInUse(keys, err))
@@ -390,7 +412,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		usersErr = postloadUsers(adapter, users)
 	}
 	newInbound := &nativeInbound{
-		spec: spec, routing: routing, adapter: adapter, plane: plane, runtime: runtime,
+		spec: spec, routing: routing, adapter: adapter, plane: plane, runtime: runtime, certs: certs,
 	}
 	c.mu.Lock()
 	if c.closed || c.desired[cfg.Tag] != spec.Generation {
@@ -442,13 +464,14 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 		return nil, err
 	}
 	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access}
-	if err := adapter.Start(ctx, spec, c.adapterHooks(plane)); err != nil {
+	certs := &base.FileCertSet{}
+	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()
 		_ = adapter.Close()
 		return nil, err
 	}
 	return &nativeInbound{
-		spec: spec, routing: previous.routing, adapter: adapter, plane: plane, runtime: runtime,
+		spec: spec, routing: previous.routing, adapter: adapter, plane: plane, runtime: runtime, certs: certs,
 	}, nil
 }
 

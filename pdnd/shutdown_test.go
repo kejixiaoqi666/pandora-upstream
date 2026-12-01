@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 
@@ -42,6 +43,7 @@ func (c *drainingCore) DelUsers(string, []string) error               { return n
 func (c *drainingCore) InboundReady(string) error                     { return nil }
 func (c *drainingCore) SetRouting(string, *core.Routing) error        { return nil }
 func (c *drainingCore) SetInboundOwner(string, string, string)        {}
+func (c *drainingCore) InboundCertNotAfter(string) (time.Time, bool)  { return time.Time{}, false }
 func (c *drainingCore) OnlineIPs(string) map[int64][]string           { return nil }
 func (c *drainingCore) GetTraffic(string) ([]core.UserTraffic, error) { return nil, nil }
 

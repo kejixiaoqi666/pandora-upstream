@@ -92,7 +92,7 @@ func (a *frawAdapter) Start(parent context.Context, spec InboundSpec, hooks Adap
 	if parent == nil || hooks.DataPlane == nil {
 		return errors.New("fraw 缺少上下文或数据面")
 	}
-	certificate, err := inboundCertificate(spec.Config.Raw, hooks.Certs)
+	certificate, err := inboundCertificate(spec.Config.Raw, hooks)
 	if err != nil {
 		return err
 	}

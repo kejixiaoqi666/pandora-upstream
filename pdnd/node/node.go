@@ -67,8 +67,6 @@ type Node struct {
 
 	// certs 是本机自动申请证书管理；nil 时 acme 入站一律 cert_pending。
 	certs CertManager
-	// fileCertNotAfter 是手填证书（file 模式）的到期时间，装上时解析、每次心跳前重读（证书会热换），只给心跳。
-	fileCertNotAfter time.Time
 }
 
 // stagedUsers 是入站起来之前收到的一版全量名单。

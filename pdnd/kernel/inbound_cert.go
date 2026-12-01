@@ -56,15 +56,16 @@ func inboundHasCertificate(raw map[string]any) bool {
 }
 
 // inboundCertificate 返回给 tls.Config.GetCertificate 用的取证书函数（各协议 Start 用）。
-//   - file：现在就加载密钥对，读不出来返回错误；之后每次握手给同一张。
+//   - file：现在就加载密钥对，读不出来返回错误；之后按间隔热换（inbound_cert_reload.go），并登记进 hooks.FileCerts。
 //   - acme：src 里还没有这张证书时返回 *core.CertPendingError，入站不起（编排层报 cert_pending，旧配置在就继续服务）；
 //     有的话之后每次握手都向 src 取当前那张。
-func inboundCertificate(raw map[string]any, src core.CertSource) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), error) {
+func inboundCertificate(raw map[string]any, hooks AdapterHooks) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), error) {
 	if err := checkInboundCertificate(raw); err != nil {
 		return nil, err
 	}
 	if core.InboundCertMode(raw) == core.CertModeACME {
 		id := core.InboundCertIdentifier(raw)
+		src := hooks.Certs
 		if src == nil {
 			return nil, &core.CertPendingError{Identifier: id}
 		}
@@ -89,6 +90,9 @@ func inboundCertificate(raw map[string]any, src core.CertSource) (func(*tls.Clie
 	fc, err := loadFileCert(strings.TrimSpace(base.RawString(raw, "cert_path")), strings.TrimSpace(base.RawString(raw, "key_path")))
 	if err != nil {
 		return nil, err
+	}
+	if hooks.FileCerts != nil {
+		hooks.FileCerts.Add(fc)
 	}
 	return fc.get, nil
 }
