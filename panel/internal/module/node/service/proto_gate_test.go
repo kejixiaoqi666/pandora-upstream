@@ -85,4 +85,9 @@ func TestSessionsGatedFeatures(t *testing.T) {
 	if got := sessionsGatedFeatures(bw); got != FeatureBandwidthLimit {
 		t.Fatalf("节点总带宽应参与门禁签名：%q", got)
 	}
+	// 出站组、出站源 IP、监听 IP 也是下发门：旧机器上线、下线要重算下发（跳过或恢复这些节点）
+	x36 := map[uuid.UUID]*Session{uuid.New(): {features: []string{FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP}}}
+	if got := sessionsGatedFeatures(x36); got != FeatureListenIP+","+FeatureOutboundGroup+","+FeatureSendThrough {
+		t.Fatalf("出站组、源 IP、监听 IP 应参与门禁签名：%q", got)
+	}
 }

@@ -166,6 +166,11 @@ func (s *Service) deliverableFromRowsLoc(ctx context.Context, rows []repo.Delive
 	rows = slices.DeleteFunc(rows, func(r repo.DeliveryNodeRow) bool {
 		return !s.protoSupported(r.ServerID, r.NodeType, []byte(r.ProtocolConfig))
 	})
+	// 出站组、源 IP、监听 IP 的能力门：同样不进订阅（routing_send_through.go）
+	rows, err := s.dropFeatureSkipped(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
 	if err := gateHy2Hop(rows, s.hy2HopSupported); err != nil {
 		return nil, err
 	}

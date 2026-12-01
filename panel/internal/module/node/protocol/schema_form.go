@@ -410,7 +410,7 @@ func withForms(in []Schema) []Schema {
 			continue
 		}
 		out[i].Note = spec.note
-		out[i].Fields = pruneShowIf(s, appendAll(cloneFields(spec.fields), clientParamFields(s.NodeType), bandwidthLimitFields()))
+		out[i].Fields = pruneShowIf(s, appendAll(cloneFields(spec.fields), clientParamFields(s.NodeType), bandwidthLimitFields(), listenIPFields()))
 		hints := cloneStringMap(out[i].Hints)
 		for k, v := range spec.hints {
 			if _, exists := hints[k]; !exists {

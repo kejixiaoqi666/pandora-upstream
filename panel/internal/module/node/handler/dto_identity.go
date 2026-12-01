@@ -96,6 +96,16 @@ type instanceResponse struct {
 	Nodes instanceNodesResponse `json:"nodes"`
 	// Capabilities：在途会话协商到的可选能力，不支持的带原因；没有在途会话为空数组
 	Capabilities []capabilityResponse `json:"capabilities"`
+	// OutboundGroups：这台机器最近一拍心跳报的出站组成员健康（只在内存）；离线或没用组为空数组
+	OutboundGroups []outboundGroupMemberResponse `json:"outbound_groups"`
+}
+
+// outboundGroupMemberResponse 是某节点某出站组里一个成员的状态；up=false 表示节点连续检查失败、正跳过它。
+type outboundGroupMemberResponse struct {
+	NodeID string `json:"node_id"`
+	Group  string `json:"group"`
+	Member string `json:"member"`
+	Up     bool   `json:"up"`
 }
 
 // capabilityResponse 是一台机器的一项可选能力；reason 只在不支持时非空（原因与影响，给管理员看）。
@@ -133,10 +143,14 @@ func instancesResponseFrom(in []service.InstanceView) instancesResponse {
 				Expected: v.Nodes.Expected, Running: v.Nodes.Running, Degraded: v.Nodes.Degraded, Down: v.Nodes.Down,
 				ConfigCurrent: v.Nodes.ConfigCurrent, ConfigLagging: v.Nodes.ConfigLagging, ConfigFailed: v.Nodes.ConfigFailed,
 			},
-			Capabilities: make([]capabilityResponse, len(v.Capabilities)),
+			Capabilities:   make([]capabilityResponse, len(v.Capabilities)),
+			OutboundGroups: make([]outboundGroupMemberResponse, len(v.OutboundGroups)),
 		}
 		for j, c := range v.Capabilities {
 			out.Instances[i].Capabilities[j] = capabilityResponse{Code: c.Code, Label: c.Label, Supported: c.Supported, Reason: c.Reason}
+		}
+		for j, g := range v.OutboundGroups {
+			out.Instances[i].OutboundGroups[j] = outboundGroupMemberResponse{NodeID: g.NodeID.String(), Group: g.Group, Member: g.Member, Up: g.Up}
 		}
 	}
 	return out

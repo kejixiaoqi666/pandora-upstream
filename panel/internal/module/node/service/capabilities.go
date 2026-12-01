@@ -31,6 +31,9 @@ var nodeCapabilities = []capabilityDef{
 	{FeatureSSUoT, "Shadowsocks UDP over TCP", "节点端版本不支持：这台服务器上 Shadowsocks 节点的「UDP over TCP（客户端）」不进订阅，客户端照常走原生 UDP（要求服务器上所有在线机器都支持）"},
 	{FeatureBandwidthLimit, "节点总带宽上限", "节点端版本不支持：这台服务器上节点的「节点总带宽上限」不生效，节点照常下发、不限速（要求服务器上所有在线机器都支持才生效）"},
 	{FeatureRuleSets, "国家/地区与域名分类分流", "节点端版本不支持：这台服务器上用了「国家/地区」「域名分类」分流条件的节点不下发（要求服务器上所有在线机器都支持）"},
+	{FeatureOutboundGroup, "出站组", "节点端版本不支持：这台服务器上用了出站组的节点不下发（要求服务器上所有在线机器都支持）"},
+	{FeatureSendThrough, "出站源 IP", "节点端版本不支持：这台服务器上有出站设了「源 IP」的节点不下发（要求服务器上所有在线机器都支持）"},
+	{FeatureListenIP, "监听 IP", "节点端版本不支持：这台服务器上设了「监听 IP」的节点不下发（要求服务器上所有在线机器都支持）"},
 	{FeatureUsersDelta, "名单增量", "节点端版本不支持：名单每次整份重发，功能正常，只是流量与内存多一些"},
 	{FeatureAccessV1, "访问留证", "节点端版本不支持：这台机器不上报访问留证，溯源里看不到经它的连接"},
 }

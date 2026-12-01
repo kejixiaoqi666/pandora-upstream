@@ -27,6 +27,7 @@ func (s *Session) HandleHeartbeat(ctx context.Context, hb Heartbeat) {
 	if err := s.m.b.RecordHeartbeat(ctx, s.serverID, hb.Nodes, hb.Metrics, at); err != nil {
 		s.log(ctx).Error("记录心跳失败", zap.Error(err))
 	}
+	s.keepGroupHealth(hb.Nodes)
 }
 
 // HandleConfigAck 记配置回执。摘要不是这个节点最近下发（或 Hello 时已一致）的那份，记 WARN 忽略。

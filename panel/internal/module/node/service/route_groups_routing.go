@@ -134,7 +134,7 @@ func (s *Service) SetGroupRouting(ctx context.Context, id uuid.UUID, rowVersion 
 		if err != nil {
 			return err
 		}
-		if err := checkRouteRefs(in.Routes, tags, global); err != nil {
+		if err := checkRoutingRefs(&in, tags, global); err != nil {
 			return err
 		}
 		before, err := s.repo.DanglingRefs(ctx)

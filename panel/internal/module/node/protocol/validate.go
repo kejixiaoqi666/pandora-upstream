@@ -67,6 +67,10 @@ func validateForm(nodeType string, port int, raw json.RawMessage) (int, map[stri
 	for key, msg := range takeBandwidthLimit(kernelShape) {
 		challengeFields[key] = msg
 	}
+	// 监听 IP 是所有协议通用的编排层参数，节点端编排层读，不归各协议的严格解码。
+	for key, msg := range takeListenIP(kernelShape) {
+		challengeFields[key] = msg
+	}
 	for key, msg := range formFields {
 		challengeFields[key] = msg
 	}

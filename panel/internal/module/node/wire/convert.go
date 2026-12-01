@@ -132,6 +132,9 @@ func HeartbeatFromProto(hb *nodev1.Heartbeat) service.Heartbeat {
 				}
 			}
 		}
+		for _, g := range n.GetOutboundGroups() {
+			rt.OutboundGroups = append(rt.OutboundGroups, service.OutboundGroupMember{Group: g.GetGroup(), Member: g.GetMember(), Up: g.GetUp()})
+		}
 		out.Nodes = append(out.Nodes, rt)
 	}
 	return out

@@ -61,6 +61,8 @@ type SessionTransportFacts struct {
 	DNSKnown bool
 	// AccessOffered：节点在 Hello 里声明了 access_v1（Features 里没有它时，据此区分「节点不支持」与「建流时面板没开」）
 	AccessOffered bool
+	// OutboundGroups 是这台机器最近一拍心跳报的出站组成员健康
+	OutboundGroups []NodeGroupMember
 }
 
 // TransportFacts 实现 SessionControl：按实例返回当前与配置的通道；在结束中的不算。
@@ -68,7 +70,7 @@ func (m *Sessions) TransportFacts(serverID uuid.UUID) map[uuid.UUID]SessionTrans
 	out := map[uuid.UUID]SessionTransportFacts{}
 	for _, s := range m.sessionsOf(serverID) {
 		if !s.Ending() {
-			out[s.instanceID] = SessionTransportFacts{Current: s.transport, Configured: slices.Clone(s.configuredTransports), Features: slices.Clone(s.features), DNSKnown: s.dnsKnown, AccessOffered: s.accessOffered}
+			out[s.instanceID] = SessionTransportFacts{Current: s.transport, Configured: slices.Clone(s.configuredTransports), Features: slices.Clone(s.features), DNSKnown: s.dnsKnown, AccessOffered: s.accessOffered, OutboundGroups: s.groupHealth()}
 		}
 	}
 	return out

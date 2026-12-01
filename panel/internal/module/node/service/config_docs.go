@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -144,15 +145,22 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 		}
 	}
 	s.applyRuleSets(ctx, out, skips)
-	// 三协议的能力门：服务器不是每台在线机器都支持就不下发这类节点，记为跳过（后台显示原因），存储不变
+	// 能力门：三协议，以及出站组、出站源 IP、监听 IP（routing_send_through.go 的 docFeatureProblem）。
+	// 服务器不是每台在线机器都支持就不下发这个节点，记为跳过（后台显示原因），存储不变
 	for serverID, docs := range out {
 		kept := docs[:0]
 		for _, d := range docs {
+			reason := ""
 			if !s.protoSupported(serverID, d.NodeType, d.JSON) {
-				skips[d.NodeID] = configSkip{ServerID: serverID, Reason: nodeProtoUnsupportedMsg}
+				reason = nodeProtoUnsupportedMsg
+			} else {
+				reason = s.docFeatureProblem(serverID, d.JSON)
+			}
+			if reason == "" {
+				kept = append(kept, d)
 				continue
 			}
-			kept = append(kept, d)
+			skips[d.NodeID] = configSkip{ServerID: serverID, Reason: reason}
 		}
 		out[serverID] = kept
 	}
@@ -274,6 +282,37 @@ func assembleServerConfigs(rows []repo.ConfigNodeRow, layersByNode map[uuid.UUID
 
 // buildNodeConfigDoc 组装一个节点的配置文档：协议字段经 protocol.KernelConfig 翻译后摊平在顶层，
 // 加 server_port（入站端口），shadowsocks 2022 方法加 password（服务端身份密钥，ss2022.go）；acme 证书的节点加 cert_identifier（SNI，没有就用节点地址；节点端按它申请与取证书）；有路由时加 outbounds / routes / final；协议支持且提供了密钥时加 ech_keys。
+// routingDocPart 把节点合并后的分流写成配置文档里的 outbounds、routes、final 三个键；没有分流时返回空表。
+// 下发（buildNodeConfigDoc）与订阅的能力门（dropFeatureSkipped）共用，两处判断的是同一份分流。
+func routingDocPart(nodeID uuid.UUID, layers []routingLayer) (map[string]any, error) {
+	outs, routes := mergeRouting(layers)
+	if len(outs) == 0 && len(routes) == 0 {
+		return map[string]any{}, nil
+	}
+	obAny := make([]any, 0, len(outs))
+	for _, o := range outs {
+		var settings any
+		if err := json.Unmarshal(o.Settings, &settings); err != nil {
+			return nil, fmt.Errorf("节点 %s 出站 %s settings 解码失败: %w", nodeID, o.Tag, err)
+		}
+		obAny = append(obAny, map[string]any{
+			"tag": o.Tag, "type": o.Type, "settings": settings,
+		})
+	}
+	rtAny := make([]any, 0, len(routes))
+	for _, r := range routes {
+		var matcher any
+		if err := json.Unmarshal(r.Matcher, &matcher); err != nil {
+			return nil, fmt.Errorf("节点 %s 规则 matcher 解码失败: %w", nodeID, err)
+		}
+		rtAny = append(rtAny, map[string]any{
+			"outbound": r.Outbound, "matcher": matcher,
+		})
+	}
+	// 后台没有单独的最终出站设置，没命中规则走内置直连；兜底请用空匹配规则。
+	return map[string]any{"outbounds": obAny, "routes": rtAny, "final": "direct"}, nil
+}
+
 func buildNodeConfigDoc(nodeID uuid.UUID, nodeType string, port int, host string, protocolConfig string, layers []routingLayer, ech []echDocKey, psk PSKDeriver, self *selfCertDoc) (NodeConfigDoc, error) {
 	storedText := protocolConfig
 	if strings.TrimSpace(protocolConfig) == "" {
@@ -340,6 +379,9 @@ func buildNodeConfigDoc(nodeID uuid.UUID, nodeType string, port int, host string
 		delete(doc, "dns_provider")
 		delete(doc, "dns_env")
 	}
+	if err := protocol.NormalizeListenIP(doc); err != nil {
+		return NodeConfigDoc{}, fmt.Errorf("节点 %s：%w", nodeID, err)
+	}
 	if err := applySS2022ServerPSK(psk, nodeID, nodeType, doc); err != nil {
 		return NodeConfigDoc{}, fmt.Errorf("节点 %s: %w", nodeID, err)
 	}
@@ -360,33 +402,11 @@ func buildNodeConfigDoc(nodeID uuid.UUID, nodeType string, port int, host string
 		doc["ech_keys"] = echAny
 	}
 
-	outs, routes := mergeRouting(layers)
-	if len(outs) > 0 || len(routes) > 0 {
-		obAny := make([]any, 0, len(outs))
-		for _, o := range outs {
-			var settings any
-			if err := json.Unmarshal(o.Settings, &settings); err != nil {
-				return NodeConfigDoc{}, fmt.Errorf("节点 %s 出站 %s settings 解码失败: %w", nodeID, o.Tag, err)
-			}
-			obAny = append(obAny, map[string]any{
-				"tag": o.Tag, "type": o.Type, "settings": settings,
-			})
-		}
-		rtAny := make([]any, 0, len(routes))
-		for _, r := range routes {
-			var matcher any
-			if err := json.Unmarshal(r.Matcher, &matcher); err != nil {
-				return NodeConfigDoc{}, fmt.Errorf("节点 %s 规则 matcher 解码失败: %w", nodeID, err)
-			}
-			rtAny = append(rtAny, map[string]any{
-				"outbound": r.Outbound, "matcher": matcher,
-			})
-		}
-		doc["outbounds"] = obAny
-		doc["routes"] = rtAny
-		// 后台没有单独的最终出站设置，没命中规则走内置直连；兜底请用空匹配规则。
-		doc["final"] = "direct"
+	part, err := routingDocPart(nodeID, layers)
+	if err != nil {
+		return NodeConfigDoc{}, err
 	}
+	maps.Copy(doc, part)
 
 	body, err := json.Marshal(doc)
 	if err != nil {

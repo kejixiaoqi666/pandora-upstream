@@ -325,3 +325,19 @@ func TestRuleSetsToProto(t *testing.T) {
 		t.Fatalf("Hello 规则集摘要：%v", h.RuleSetSHA256)
 	}
 }
+
+// 心跳里的出站组健康按原顺序转成服务层的类型；没带的节点为空。
+func TestHeartbeatFromProtoOutboundGroups(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	hb := HeartbeatFromProto(&nodev1.Heartbeat{Nodes: []*nodev1.NodeRuntime{
+		{NodeId: a.String(), Status: nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING, OutboundGroups: []*nodev1.OutboundGroupMember{{Group: "g", Member: "m2", Up: false}, {Group: "g", Member: "m1", Up: true}}},
+		{NodeId: b.String(), Status: nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING},
+	}})
+	if len(hb.Nodes) != 2 {
+		t.Fatalf("节点数 %d", len(hb.Nodes))
+	}
+	want := []service.OutboundGroupMember{{Group: "g", Member: "m2"}, {Group: "g", Member: "m1", Up: true}}
+	if !slices.Equal(hb.Nodes[0].OutboundGroups, want) || hb.Nodes[1].OutboundGroups != nil {
+		t.Fatalf("组健康 = %+v / %+v", hb.Nodes[0].OutboundGroups, hb.Nodes[1].OutboundGroups)
+	}
+}

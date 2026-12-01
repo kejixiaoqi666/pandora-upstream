@@ -47,6 +47,8 @@ type InstanceView struct {
 	Nodes InstanceNodeSummary
 	// Capabilities 是这台机器在途会话协商到的可选能力（capabilities.go）；没有在途会话为空，不猜
 	Capabilities []CapabilityView
+	// OutboundGroups 是这台机器最近一拍心跳报的出站组成员健康（只在内存）；没有在途会话或没用组为空
+	OutboundGroups []NodeGroupMember
 }
 
 // InstanceNodeSummary 是一台机器上节点的汇总：运行状态按这台机器最近一拍心跳，配置按这台机器的回执。
@@ -96,6 +98,7 @@ func (s *Service) ServerInstances(ctx context.Context, serverID uuid.UUID) ([]In
 		}
 		if f, ok := transports[r.ID]; ok {
 			v.Capabilities = capabilitiesOf(f)
+			v.OutboundGroups = f.OutboundGroups
 		}
 		if r.RemoteIP != nil {
 			// inet 列读出来可能带 /32 之类的掩码，只留地址

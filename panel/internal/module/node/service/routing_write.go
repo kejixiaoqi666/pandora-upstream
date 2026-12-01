@@ -198,7 +198,7 @@ func (s *Service) SetGlobalRouting(ctx context.Context, expectedRevision string,
 	if err != nil {
 		return RoutingPublish{}, err
 	}
-	if err := checkRouteRefs(in.Routes, tags); err != nil {
+	if err := checkRoutingRefs(&in, tags); err != nil {
 		return RoutingPublish{}, err
 	}
 
@@ -319,7 +319,7 @@ func (s *Service) SetNodeRouting(ctx context.Context, nodeID uuid.UUID, rowVersi
 		if err != nil {
 			return err
 		}
-		if err := checkRouteRefs(in.Routes, tags, visible); err != nil {
+		if err := checkRoutingRefs(&in, tags, visible); err != nil {
 			return err
 		}
 		before, err := s.repo.DanglingRefs(ctx)

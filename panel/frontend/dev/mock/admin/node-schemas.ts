@@ -33,7 +33,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "client_idle_session_check_interval",
         "client_idle_session_timeout",
         "client_min_idle_session",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -109,6 +110,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_provider": "域名的 DNS 解析托管在哪家。需要下面「托管商凭据」里的 API 密钥有改这个域名解析记录的权限。",
         "fallback": "选填，host:port。回落目标是一个明文 HTTP 站点，认证失败的探测会被转过去，让节点看起来像个普通网站；可以填本机（如 127.0.0.1:80 的本机 nginx），不能填内网地址。留空时回一个中性的 404 页面。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "network": "传输方式，一般保持默认，不用改。",
         "reality_settings.dest": "借用握手的真实公网站点，域名:端口，例如 www.apple.com:443；dest 需支持 TLS 1.3 + X25519。不能填 IP、localhost 或内网域名。要让客户端用上后量子（X25519MLKEM768），dest 也得支持它；节点会自测，结果在节点详情「协议参数」页。",
         "reality_settings.private_key": "REALITY 私钥：只保存在面板和节点上，读接口不再回显，不要外传。点「生成密钥对」会自动生成；编辑时留空表示不改。",
@@ -367,6 +369,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -392,7 +400,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "carrier",
         "topology",
         "additional_listeners",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "carrier": [
@@ -421,6 +430,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "additional_listeners": "只在上下行分离时填：1 到 3 个本机独立公网 IP，例如 [{\"listen\":\"203.0.113.9\",\"carrier\":\"webdav\"}]；REALITY 参数沿用上面这组，下行用第一个。",
         "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "carrier": "REALITY 里面的业务外壳：ftps 模拟 FTPS 文件传输，webdav 模拟网盘，direct 不加外壳、最快。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "network": "Fless 固定走 TCP，端口必须是 443。",
         "reality_settings.dest": "借用握手的真实公网站点，域名:端口，例如 www.apple.com:443；dest 需支持 TLS 1.3 + X25519。不能填 IP、localhost 或内网域名。要让客户端用上后量子（X25519MLKEM768），dest 也得支持它；节点会自测，结果在节点详情「协议参数」页。",
         "reality_settings.private_key": "REALITY 私钥：只保存在面板和节点上，读接口不再回显，不要外传。点「生成密钥对」会自动生成；编辑时留空表示不改。",
@@ -495,6 +505,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -519,7 +535,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "cert_challenge",
         "dns_provider",
         "dns_env",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -574,6 +591,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env": "JSON 对象，键是托管商的环境变量名，值是密钥，例如 Cloudflare：{\"CLOUDFLARE_DNS_API_TOKEN\":\"…\"}；阿里云：ALICLOUD_ACCESS_KEY + ALICLOUD_SECRET_KEY；腾讯云：TENCENTCLOUD_SECRET_ID + TENCENTCLOUD_SECRET_KEY。凭据只会下发到这个节点所在的服务器、只保存在节点进程内存里，保存后读接口不再回显；编辑时留空表示不改。",
         "dns_provider": "域名的 DNS 解析托管在哪家。需要下面「托管商凭据」里的 API 密钥有改这个域名解析记录的权限。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "mode": "datachannel：用 WebRTC 数据通道代理 TCP/UDP；media：同样代理 TCP/UDP，但外面看是一路 VP8 视频通话（SRTP 加密的视频包），不是可播放的视频。media 要求服务器上所有在线机器的节点端都支持，客户端也要支持才连得上。",
         "network": "端口是 HTTPS 信令（TCP）；数据走 WebRTC，UDP 端口由系统分配，不占这个端口。"
       },
@@ -698,6 +716,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -718,7 +742,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "cert_challenge",
         "dns_provider",
         "dns_env",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -771,6 +796,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env": "JSON 对象，键是托管商的环境变量名，值是密钥，例如 Cloudflare：{\"CLOUDFLARE_DNS_API_TOKEN\":\"…\"}；阿里云：ALICLOUD_ACCESS_KEY + ALICLOUD_SECRET_KEY；腾讯云：TENCENTCLOUD_SECRET_ID + TENCENTCLOUD_SECRET_KEY。凭据只会下发到这个节点所在的服务器、只保存在节点进程内存里，保存后读接口不再回显；编辑时留空表示不改。",
         "dns_provider": "域名的 DNS 解析托管在哪家。需要下面「托管商凭据」里的 API 密钥有改这个域名解析记录的权限。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "network": "传输方式，一般保持默认，不用改。",
         "security": "加密层，不懂就保持默认。",
         "tls": "打开后节点用证书做 TLS 加密，下面要配证书（可以自动申请）。不懂就保持默认。"
@@ -907,6 +933,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -941,7 +973,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "cert_challenge",
         "dns_provider",
         "dns_env",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -1015,6 +1048,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "hy3_mode": "turbo：HY3 能力协商（缺省，我们的客户端用这个）；masque：只接标准 RFC 9298 CONNECT-UDP，可过 CDN 与企业 HTTP/3 网关，我们的客户端暂不支持，订阅不出；auto：两种都接。masque 与 auto 不能配混淆。",
         "ignore_client_bandwidth": "开了以后服务端不按客户端填的带宽硬发（Brutal），一律用 BBR 拥塞控制，客户端也跟着走 BBR。客户端带宽填高于线路实际时会持续丢包、吞吐忽高忽低，开这个更稳；代价是跑不满线路时提速慢一点。开了就不能再填上下行带宽；套餐与用户的限速照常生效，与此无关。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "network": "这个协议固定走 UDP，不用改。",
         "obfs.password": "混淆密码，客户端要填同一个。",
         "obfs.type": "salamander 会把 UDP 包混淆成随机字节，抗识别；选了要填混淆密码。obfs2 是 HY3 的加密混淆，校验不过的包一律不回、防重放，但只有我们的专属客户端能连，订阅里不会给第三方客户端下发这个节点。留空表示不混淆。",
@@ -1237,6 +1271,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -1271,7 +1311,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_provider",
         "dns_env",
         "client_bbr_profile",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -1345,6 +1386,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "hy3_caps": "HY3 能力（逗号分隔，只对我们的专属客户端生效，第三方客户端照常按 HY2 连）：fec 给 UDP 加纠错、丢包时当场恢复；mp 多条线路合成一个会话，切网络不断；portpool 给每个用户下发自己的一组跳跃端口（要先填端口跳跃范围）；tcp-fallback 同端口再听 TCP，UDP 被封时走 TCP；adaptive-cc 自适应 Brutal。obfs2 在「混淆类型」里选。留空保持纯 HY2。",
         "ignore_client_bandwidth": "开了以后服务端不按客户端填的带宽硬发（Brutal），一律用 BBR 拥塞控制，客户端也跟着走 BBR。客户端带宽填高于线路实际时会持续丢包、吞吐忽高忽低，开这个更稳；代价是跑不满线路时提速慢一点。开了就不能再填上下行带宽；套餐与用户的限速照常生效，与此无关。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "network": "这个协议固定走 UDP，不用改。",
         "obfs.password": "混淆密码，客户端要填同一个。",
         "obfs.type": "salamander 会把 UDP 包混淆成随机字节，抗识别；选了要填混淆密码。obfs2 是 HY3 的加密混淆，校验不过的包一律不回、防重放，但只有我们的专属客户端能连，订阅里不会给第三方客户端下发这个节点。留空表示不混淆。",
@@ -1565,6 +1607,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -1586,7 +1634,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "cert_challenge",
         "dns_provider",
         "dns_env",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -1641,6 +1690,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env": "JSON 对象，键是托管商的环境变量名，值是密钥，例如 Cloudflare：{\"CLOUDFLARE_DNS_API_TOKEN\":\"…\"}；阿里云：ALICLOUD_ACCESS_KEY + ALICLOUD_SECRET_KEY；腾讯云：TENCENTCLOUD_SECRET_ID + TENCENTCLOUD_SECRET_KEY。凭据只会下发到这个节点所在的服务器、只保存在节点进程内存里，保存后读接口不再回显；编辑时留空表示不改。",
         "dns_provider": "域名的 DNS 解析托管在哪家。需要下面「托管商凭据」里的 API 密钥有改这个域名解析记录的权限。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "network": "这个协议固定走 UDP，不用改。"
       },
       "note": "走 UDP；证书默认自动申请（HTTP-01 要 80 端口，也可改用 DNS-01），也可以手填路径。",
@@ -1751,6 +1801,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -1763,7 +1819,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "transport",
         "client_multiplexing",
         "client_handshake_mode",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "client_handshake_mode": [
@@ -1788,6 +1845,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "client_handshake_mode": "只进订阅。NO_WAIT 是 0-RTT 握手，更快但重放风险更高；不懂就留空。",
         "client_multiplexing": "只进订阅，客户端把多少连接合并进一条底层连接；不懂就留空。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "transport": "TCP 或 UDP，缺省 TCP；客户端要选同一种。"
       },
       "note": "只有传输方式一项。",
@@ -1818,6 +1876,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -1844,7 +1908,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "cert_challenge",
         "dns_provider",
         "dns_env",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -1899,6 +1964,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_provider": "域名的 DNS 解析托管在哪家。需要下面「托管商凭据」里的 API 密钥有改这个域名解析记录的权限。",
         "fallback": "选填，host:port。回落目标是一个明文 HTTP 站点，认证失败的探测会被转过去，让节点看起来像个普通网站；可以填本机（如 127.0.0.1:80 的本机 nginx），不能填内网地址。留空时回一个中性的 404 页面。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "network": "传输方式，一般保持默认，不用改。",
         "security": "加密层，不懂就保持默认。",
         "tls": "打开后节点用证书做 TLS 加密，下面要配证书（可以自动申请）。不懂就保持默认。",
@@ -2036,6 +2102,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -2052,7 +2124,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "client_mux_max_connections",
         "client_mux_padding",
         "client_udp_over_tcp",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "methods": [
         "aes-128-gcm",
@@ -2080,7 +2153,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "client_mux_max_connections": "客户端最多建几条物理 TCP，流平摊在上面；h2mux 实测 12–16 最好。留空用客户端默认。",
         "client_mux_padding": "开了客户端给开头几帧加随机填充，让流量特征不那么好认，多一点流量；不开也能连。",
         "client_mux_protocol": "只进订阅：Clash Meta、sing-box 客户端把多条连接合进少数几条 TCP，省掉每次握手。节点端自动识别，不用改节点。VLESS 开了流控（Vision）时不能开。",
-        "client_udp_over_tcp": "只进订阅：Clash Meta、sing-box 客户端把 UDP 包在 TCP 里发，适合运营商限 UDP 的网络；代价是游戏、语音延迟略高。不能和多路复用同开。节点端版本不支持时自动不下发。"
+        "client_udp_over_tcp": "只进订阅：Clash Meta、sing-box 客户端把 UDP 包在 TCP 里发，适合运营商限 UDP 的网络；代价是游戏、语音延迟略高。不能和多路复用同开。节点端版本不支持时自动不下发。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。"
       },
       "note": "只有加密方式一项；用户密钥由面板按订阅生成。",
       "fields": [
@@ -2133,6 +2207,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -2153,7 +2233,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "method",
         "strict",
         "wildcard_sni",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "method": [
@@ -2182,6 +2263,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
       "hints": {
         "bandwidth_limit_mbps": "这个节点上全部用户合计的速度上限（上下行合计，Mbps，1000 = 1 Gbps），给共享带宽的机器用。和套餐限速叠加，取最严的。留空不限。",
         "handshake_server": "被借用握手的真实站点。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "method": "内层 Shadowsocks 的加密方式，客户端要选一样的。",
         "network": "传输方式，一般保持默认，不用改。",
         "password": "客户端连这个节点用的密码，请用足够长的随机串。",
@@ -2241,6 +2323,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -2261,7 +2349,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "cert_challenge",
         "dns_provider",
         "dns_env",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -2315,6 +2404,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env": "JSON 对象，键是托管商的环境变量名，值是密钥，例如 Cloudflare：{\"CLOUDFLARE_DNS_API_TOKEN\":\"…\"}；阿里云：ALICLOUD_ACCESS_KEY + ALICLOUD_SECRET_KEY；腾讯云：TENCENTCLOUD_SECRET_ID + TENCENTCLOUD_SECRET_KEY。凭据只会下发到这个节点所在的服务器、只保存在节点进程内存里，保存后读接口不再回显；编辑时留空表示不改。",
         "dns_provider": "域名的 DNS 解析托管在哪家。需要下面「托管商凭据」里的 API 密钥有改这个域名解析记录的权限。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "network": "传输方式，一般保持默认，不用改。",
         "security": "加密层，不懂就保持默认。",
         "tls": "打开后节点用证书做 TLS 加密，下面要配证书（可以自动申请）。不懂就保持默认。"
@@ -2450,6 +2540,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -2497,7 +2593,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "client_mux_protocol",
         "client_mux_max_connections",
         "client_mux_padding",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -2591,6 +2688,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "fallback": "选填，host:port。回落目标是一个明文 HTTP 站点，认证失败的探测会被转过去，让节点看起来像个普通网站；可以填本机（如 127.0.0.1:80 的本机 nginx），不能填内网地址。留空时回一个中性的 404 页面。只在 tcp 传输上生效。",
         "grpc_path": "旧字段名，与 serviceName 二选一即可。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "mask": "把 UDP 包变成随机字节，盖掉 mKCP 自身的特征。",
         "mask_password": "mKCP 掩码选 mkcp-aes128gcm 时用的密码，客户端要填同一个。",
         "network": "数据在网络上的传输方式，不懂就保持默认。改成 ws、httpupgrade、grpc、xhttp 通常是为了套 CDN；客户端会从订阅里自动拿到同样的设置。",
@@ -3019,6 +3117,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -3048,7 +3152,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env",
         "client_udp_relay_mode",
         "client_reduce_rtt",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -3112,6 +3217,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_env": "JSON 对象，键是托管商的环境变量名，值是密钥，例如 Cloudflare：{\"CLOUDFLARE_DNS_API_TOKEN\":\"…\"}；阿里云：ALICLOUD_ACCESS_KEY + ALICLOUD_SECRET_KEY；腾讯云：TENCENTCLOUD_SECRET_ID + TENCENTCLOUD_SECRET_KEY。凭据只会下发到这个节点所在的服务器、只保存在节点进程内存里，保存后读接口不再回显；编辑时留空表示不改。",
         "dns_provider": "域名的 DNS 解析托管在哪家。需要下面「托管商凭据」里的 API 密钥有改这个域名解析记录的权限。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "network": "这个协议固定走 UDP，不用改。",
         "tls_settings.allow_insecure": "只进订阅；手填自签证书时才打开，自动申请的证书不需要。",
         "tls_settings.server_name": "只进订阅，告诉客户端握手用的域名。",
@@ -3274,6 +3380,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -3333,7 +3445,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "client_mux_protocol",
         "client_mux_max_connections",
         "client_mux_padding",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -3471,6 +3584,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "flow": "REALITY + tcp 时用 xtls-rprx-vision（默认）；普通 TLS + tcp 也可用；其它传输必须留空。",
         "grpc_path": "旧字段名，与 serviceName 二选一即可。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "mask": "把 UDP 包变成随机字节，盖掉 mKCP 自身的特征。",
         "mask_password": "mKCP 掩码选 mkcp-aes128gcm 时用的密码，客户端要填同一个。",
         "network": "数据在网络上的传输方式，不懂就保持默认。改成 ws、httpupgrade、grpc、xhttp 通常是为了套 CDN；客户端会从订阅里自动拿到同样的设置。",
@@ -4088,6 +4202,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     },
@@ -4141,7 +4261,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "client_mux_protocol",
         "client_mux_max_connections",
         "client_mux_padding",
-        "bandwidth_limit_mbps"
+        "bandwidth_limit_mbps",
+        "listen_ip"
       ],
       "enums": {
         "cert_challenge": [
@@ -4275,6 +4396,7 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "dns_provider": "域名的 DNS 解析托管在哪家。需要下面「托管商凭据」里的 API 密钥有改这个域名解析记录的权限。",
         "grpc_path": "旧字段名，与 serviceName 二选一即可。",
         "key_path": "绝对路径，放在 /etc/pandora-native/certs/ 下，例如 /etc/pandora-native/certs/example.com/privkey.pem。",
+        "listen_ip": "多 IP 机器上只在这个本机 IP 上收连接（回包也从它发出），配合出站的「源 IP」做到哪个 IP 进、哪个 IP 出。填本机网卡上的 IPv4 或 IPv6 地址；留空监听本机全部地址。同一台服务器的端口照旧不能重复。",
         "mask": "把 UDP 包变成随机字节，盖掉 mKCP 自身的特征。",
         "mask_password": "mKCP 掩码选 mkcp-aes128gcm 时用的密码，客户端要填同一个。",
         "network": "VMess 不开 TLS 时：建议用 ws / httpupgrade / grpc / xhttp 并套 CDN 或 TLS 反代；裸 tcp 能保存，但特征明显、容易被识别封锁。选 1 · 普通 TLS 后由节点自己带证书。",
@@ -4813,6 +4935,12 @@ export const NODE_PROTOCOL_SCHEMAS = {
           "label": "节点总带宽上限（Mbps）",
           "advanced": true,
           "placeholder": "留空不限，如 300"
+        },
+        {
+          "path": "listen_ip",
+          "label": "监听 IP",
+          "advanced": true,
+          "placeholder": "留空监听全部地址，如 203.0.113.9"
         }
       ]
     }

@@ -82,6 +82,8 @@ type Session struct {
 	// cfgSentSets 是已发出的配置里各节点文档引用的规则集（rule_set_missing 时按它重发）
 	cfgSentSets map[uuid.UUID][]RuleSetData
 	nodes       map[uuid.UUID]*rosterState
+	// groups 是最近一拍心跳报的出站组成员健康（session_groups.go）
+	groups []NodeGroupMember
 }
 
 func newSession(ctx context.Context, m *Sessions, serverID uuid.UUID, id string, h Hello) *Session {
