@@ -46,7 +46,9 @@ func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs
 	// 订阅自己已过期（或已停用）但绑着有效独立节点授权的也进名单（用户 2026-11-21 定：买了独立节点，套餐过期不影响它），
 	// 带 grant_only 标记，名单只放行它的授权节点。流量与生效中的同一口径（cond）：过期后配额不再滚动，
 	// 按冻住的最后一期判，用完就出名单（用户 12-01 定，trafficQuotaSubCond）。
-	// 分销订阅不适用（NOT s.reseller），与订阅拉取同一口径（service/pull.go 的 pullGrantOnly）：链接已经拉不到，名单也不留
+	// 分销订阅不适用（NOT s.reseller），与订阅拉取同一口径（service/pull.go 的 pullGrantOnly）：链接已经拉不到，名单也不留。
+	// 续费窗口已关（renewal_closed_at，含后台终止）的也不留：关窗时凭据被吊销、拉取已拒，名单与拉取对齐（C3 补审，协调 12-01 定）；
+	// 关窗扫描提交后通知名单（expire.go 的 closeBatch）
 	args := append([]any{now, now}, condArgs...)
 	args = append(args, now, now)
 	args = append(args, condArgs...)
@@ -57,7 +59,7 @@ func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs
 		  FROM subscriptions s
 		 WHERE NOT s.activation_pending
 		   AND ((s.status = 'active' AND s.current_period_end > ? AND `+cond+`)
-		        OR (NOT (s.status = 'active' AND s.current_period_end > ?) AND NOT s.reseller
+		        OR (NOT (s.status = 'active' AND s.current_period_end > ?) AND NOT s.reseller AND s.renewal_closed_at IS NULL
 		            AND EXISTS (SELECT 1 FROM node_grants g WHERE g.subscription_id = s.id AND g.status = 'active'
 		                           AND (g.expires_at IS NULL OR g.expires_at > ?))
 		            AND `+cond+`))
@@ -71,14 +73,25 @@ func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs
 	return out, nil
 }
 
-// TrafficExhausted 报告这份订阅此刻算数的流量配额行（trafficQuotaSubCond，与名单、扣量、拉取同一口径）里有没有用尽的一行。
-// 过期只靠独立节点授权保活的订阅按冻住的最后一期判；不限量的行不算。独立节点续费改绑用（service/node_grant_purchase.go）。
-func (r *Repo) TrafficExhausted(ctx context.Context, subID uuid.UUID, now time.Time) (bool, error) {
-	var out bool
+// TrafficExhaustion 是一份订阅此刻算数的流量配额行（trafficQuotaSubCond）的用尽情况。
+type TrafficExhaustion struct {
+	// Any 为真表示有一行用尽（与名单、扣量、拉取同一口径）
+	Any bool `gorm:"column:any_row"`
+	// UntilEnd 为真表示用尽的行里有一行到订阅期末都不会再滚动（没有期末，或期末不早于订阅的 current_period_end）：
+	// 生效中的订阅已在最后一期用完，过期后冻住的也是这一期
+	UntilEnd bool `gorm:"column:until_end"`
+}
+
+// TrafficExhausted 报告这份订阅此刻算数的流量配额行（trafficQuotaSubCond，与名单、扣量、拉取同一口径）的用尽情况。
+// 过期只靠独立节点授权保活的订阅按冻住的最后一期判；不限量的行不算。独立节点续费改绑与报价提示用（service/node_grant_purchase.go）。
+func (r *Repo) TrafficExhausted(ctx context.Context, subID uuid.UUID, now time.Time) (TrafficExhaustion, error) {
+	var out TrafficExhaustion
 	args := append([]any{subID}, trafficQuotaSubArgs(now)...)
 	err := r.d.Conn(ctx).Raw(`
-		SELECT EXISTS (SELECT 1 FROM quota_balances qb JOIN subscriptions s ON s.id = qb.subscription_id
-		                WHERE qb.subscription_id = ? AND `+trafficQuotaSubCond+`
-		                  AND qb.remaining IS NOT NULL AND qb.remaining <= 0)`, args...).Scan(&out).Error
+		SELECT COALESCE(bool_or(true), false) AS any_row,
+		       COALESCE(bool_or(qb.period_end IS NULL OR qb.period_end >= s.current_period_end), false) AS until_end
+		  FROM quota_balances qb JOIN subscriptions s ON s.id = qb.subscription_id
+		 WHERE qb.subscription_id = ? AND `+trafficQuotaSubCond+`
+		   AND qb.remaining IS NOT NULL AND qb.remaining <= 0`, args...).Scan(&out).Error
 	return out, mapErr(err)
 }

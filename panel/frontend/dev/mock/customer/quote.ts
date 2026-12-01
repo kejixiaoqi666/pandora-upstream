@@ -51,6 +51,8 @@ export interface QuoteRow {
   previous_end: string | null
   /** 只在独立节点续费上可能为真；mock 不卖独立节点，恒 false */
   renewal_needs_plan: boolean
+  /** renewal_needs_plan 为真时的原因；mock 恒 null */
+  renewal_needs_plan_reason: 'no_live_plan' | 'traffic_used_up' | null
 }
 
 export function creditOf(sub: SubFixture, at: number): { credit: number; detail: CreditDetail } {
@@ -159,6 +161,7 @@ function row(state: CustomerState, spec: RowSpec, coupon: unknown, strictCoupon:
     period_end: periodEnd,
     previous_end: spec.sub ? spec.sub.current_period_end : null,
     renewal_needs_plan: false,
+    renewal_needs_plan_reason: null,
   }
 }
 

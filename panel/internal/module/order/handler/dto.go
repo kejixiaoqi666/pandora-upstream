@@ -314,8 +314,10 @@ type quoteRowResponse struct {
 	PeriodStart    *time.Time           `json:"period_start"`
 	PeriodEnd      *time.Time           `json:"period_end"`
 	PreviousEnd    *time.Time           `json:"previous_end"`
-	// RenewalNeedsPlan 只在独立节点续费报价上可能为真：续了也用不上，结算处提示「先续套餐，否则续了也用不上」
+	// RenewalNeedsPlan 只在独立节点续费报价上可能为真：续了节点也用不上，结算处按 RenewalNeedsPlanReason 提示（文案在前端 quote-schema.ts）
 	RenewalNeedsPlan bool `json:"renewal_needs_plan"`
+	// RenewalNeedsPlanReason 为 no_live_plan（名下没有能用的那份，第 90 项）或 traffic_used_up（原来那份最后一期流量用完，第 91 项）；不提示时为 null
+	RenewalNeedsPlanReason *string `json:"renewal_needs_plan_reason"`
 }
 
 // quoteResponse 是报价响应。
@@ -368,7 +370,11 @@ func quoteFrom(q service.QuoteResult) (quoteResponse, error) {
 			PeriodStart:      r.PeriodStart,
 			PeriodEnd:        r.PeriodEnd,
 			PreviousEnd:      r.PreviousEnd,
-			RenewalNeedsPlan: r.RenewalNeedsPlan,
+			RenewalNeedsPlan: r.RenewalNotice != "",
+		}
+		if r.RenewalNotice != "" {
+			reason := string(r.RenewalNotice)
+			row.RenewalNeedsPlanReason = &reason
 		}
 		if r.CouponCode != nil {
 			row.Coupon = &quoteCouponResponse{Code: *r.CouponCode}

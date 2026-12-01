@@ -4,6 +4,7 @@ package service
 // 原来取价时就对授权加 FOR UPDATE、履约时才锁订阅：P3.5 补审实测对终止 20 轮 20 轮死锁、对改绑 20 轮 19 轮。
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"testing"
@@ -105,4 +106,66 @@ func raceZeroPay(fs ...func() error) []error {
 	close(start)
 	wg.Wait()
 	return out
+}
+
+// TestZeroPayRenewalRebindLockOrderPG：零应付续费在建单事务里当场履约并改放（原来那份过期且用完，改放到 Z）时，
+// 与用户改放到 Z（先锁 Z、后锁授权行）交错不许死锁（C3 补审）。用一个手动事务按用户改放的锁序确定地排出交错：
+// 先锁住 Z，等建单停在 Z 的锁上，再去锁授权行。改前建单先锁 X 与授权、履约才锁 Z：建单拿着授权等 Z，
+// 手动事务拿着 Z 等授权，库判死锁（40P01）。
+func TestZeroPayRenewalRebindLockOrderPG(t *testing.T) {
+	e, ctx := newCommitEnv(t)
+	t.Cleanup(func() { testkit.Truncate(t, testkit.DB(t), "node_products", "nodes", "servers") })
+	sh := newRebindShop(t, e, ctx, "epay-node-lock")
+	admin := asAdmin(ctx, e.mkUser(t, ctx))
+	user := e.mkUser(t, ctx)
+	x := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+	z := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+	e.giveBalance(t, ctx, user, 1000)
+	exp := time.Now().Add(72 * time.Hour)
+	g, err := e.subs.CreateNodeGrant(admin, subsvc.NodeGrantInput{NodeID: sh.node, UserID: user, SubscriptionID: &x.ID, ExpiresAt: &exp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expireWithTraffic(t, e, ctx, x.ID, false, 1000)
+
+	held, release := make(chan struct{}), make(chan struct{})
+	manual := make(chan error, 1)
+	go func() {
+		manual <- e.txm.Do(ctx, func(ctx context.Context) error {
+			err := e.exec(ctx, `SELECT 1 FROM subscriptions WHERE id = ? FOR NO KEY UPDATE`, z.ID)
+			close(held)
+			if err != nil {
+				return err
+			}
+			<-release
+			return e.exec(ctx, `SELECT 1 FROM node_grants WHERE id = ? FOR UPDATE`, g.ID)
+		})
+	}()
+	<-held
+	created := make(chan error, 1)
+	go func() {
+		_, err := e.svc.CreateNodeOrder(asUser(ctx, user), NodeOrderInput{PriceID: sh.price, Checkout: Checkout{UseBalance: dec("10")}})
+		created <- err
+	}()
+	// 等建单停在 Z 的锁上
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if e.count(t, ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("5 秒内建单没有停在锁上")
+		}
+	}
+	close(release)
+	for _, r := range []struct {
+		name string
+		err  error
+	}{{"手动改放", <-manual}, {"零应付建单", <-created}} {
+		if r.err != nil {
+			t.Fatalf("%s 失败（死锁即锁序反了）：%v", r.name, r.err)
+		}
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_grants WHERE id = ? AND subscription_id = ?`, g.ID, z.ID); n != 1 {
+		t.Fatal("续费履约后授权应改放到 Z")
+	}
 }

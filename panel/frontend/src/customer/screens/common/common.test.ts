@@ -11,7 +11,8 @@ import { orderQuerySchema, queryFailure, queryOutcome } from './order-query'
 import { archivedRefundText, expiryNote, intervalLabel, isPayable, isPlanArchivedRefund, orderRowSchema, orderTitle } from './orders'
 import { pickPrimary } from '../../queries'
 import { subscriptionSchema, usageReportSchema, type Subscription } from './subscriptions'
-import { sub as subFixture } from './testing'
+import { row as quoteRowFixture, sub as subFixture } from './testing'
+import { quoteSchema, RENEWAL_NEEDS_PLAN_TEXT } from './quote-schema'
 import { buildUsageBars, bytesParts, pickTrafficQuota, projectUsage, resetAtOf, trafficSummary } from './traffic'
 
 const NOW = new Date('2026-09-24T12:00:00Z')
@@ -544,5 +545,28 @@ describe('付款与建单被拒', () => {
     expect(purchaseRefusal(new ApiError({ status: 409, code: 'conflict', message: '所选价格已下架，请重新选择' }))).toBeNull()
     expect(purchaseRefusal(new ApiError({ status: 422, code: 'validation_failed', message: 'x', fields: { reason: 'price_gone' } }))).toBeNull()
     expect(purchaseRefusal(new ApiError({ status: 409, code: 'quote_changed', message: 'x' }))).toBe('quote_changed')
+  })
+})
+
+// 独立节点续费报价：续了节点也用不上时带原因，两种原因各有一句原话（第 90 / 91 项，文案用户 12-01 定）
+describe('独立节点续费报价提示', () => {
+  const parse = (over: Parameters<typeof quoteRowFixture>[0]) => {
+    const q = quoteSchema.parse({ as_of: NOW.toISOString(), balance: 0, min_payment: 1, quotes: [quoteRowFixture(over)] }).quotes[0]
+    if (!q) throw new Error('没有报价行')
+    return q
+  }
+  it('两种原因都能解析，各取各的原话', () => {
+    expect(parse({}).renewal_needs_plan_reason).toBeNull()
+    const exhausted = parse({ renewal_needs_plan: true, renewal_needs_plan_reason: 'traffic_used_up' })
+    const none = parse({ renewal_needs_plan: true, renewal_needs_plan_reason: 'no_live_plan' })
+    expect(exhausted.renewal_needs_plan_reason === null ? '' : RENEWAL_NEEDS_PLAN_TEXT[exhausted.renewal_needs_plan_reason]).toBe(
+      '这份订阅的流量已用完，请先续费这份订阅或购买新套餐，否则续了节点也用不上',
+    )
+    expect(none.renewal_needs_plan_reason === null ? '' : RENEWAL_NEEDS_PLAN_TEXT[none.renewal_needs_plan_reason]).toBe(
+      '你还没有能用的订阅，请先续费订阅或购买新套餐，否则续了节点也用不上',
+    )
+  })
+  it('不认识的原因不放过', () => {
+    expect(() => quoteSchema.parse({ as_of: NOW.toISOString(), balance: 0, min_payment: 1, quotes: [{ ...quoteRowFixture(), renewal_needs_plan_reason: 'other' }] })).toThrow()
   })
 })

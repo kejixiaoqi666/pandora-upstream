@@ -19,6 +19,18 @@ const balanceSplitSchema = z.object({
 })
 export type BalanceSplit = z.output<typeof balanceSplitSchema>
 
+/** 独立节点续费报价里「续了节点也用不上」的原因：no_live_plan 是名下没有能用的那份（待拍板第 90 项），
+ *  traffic_used_up 是原来那份还在有效期内、最后一期流量用完、不会自动续（第 91 项） */
+const renewalNeedsPlanReasonSchema = z.enum(['no_live_plan', 'traffic_used_up'])
+export type RenewalNeedsPlanReason = z.output<typeof renewalNeedsPlanReasonSchema>
+
+/** 两种原因的提示原话（用户 12-01 定，待拍板第 93 项：用户手里持有的那一份叫「订阅」，店里卖的叫「套餐」）；
+ *  付款前看得到的结算页归 U 批次，按 renewal_needs_plan_reason 取这里的文字 */
+export const RENEWAL_NEEDS_PLAN_TEXT: Readonly<Record<RenewalNeedsPlanReason, string>> = {
+  no_live_plan: '你还没有能用的订阅，请先续费订阅或购买新套餐，否则续了节点也用不上',
+  traffic_used_up: '这份订阅的流量已用完，请先续费这份订阅或购买新套餐，否则续了节点也用不上',
+}
+
 const creditDetailSchema = z.object({
   paid: z.number().int(),
   days_left: z.number().int(),
@@ -62,8 +74,10 @@ const quoteRowSchema = z.object({
   period_start: z.string().nullable(),
   period_end: z.string().nullable(),
   previous_end: z.string().nullable(),
-  /** 只在独立节点续费上可能为真：原来放的那一份到期且流量用完、又没有正在用的那份，结算处提示「先续套餐，否则续了也用不上」 */
+  /** 只在独立节点续费上可能为真：续了节点也用不上，结算处按 renewal_needs_plan_reason 提示（RENEWAL_NEEDS_PLAN_TEXT） */
   renewal_needs_plan: z.boolean(),
+  /** 为真时的原因；不提示时为 null */
+  renewal_needs_plan_reason: renewalNeedsPlanReasonSchema.nullable(),
 })
 export type QuoteRow = z.output<typeof quoteRowSchema>
 

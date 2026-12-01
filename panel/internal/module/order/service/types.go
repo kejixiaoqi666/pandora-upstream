@@ -8,6 +8,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
+	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
@@ -366,9 +367,9 @@ type Quote struct {
 	PeriodStart    *time.Time
 	PeriodEnd      *time.Time
 	PreviousEnd    *time.Time
-	// RenewalNeedsPlan 只在独立节点续费报价上可能为真：原来放的那一份已到期、流量也用完，名下又没有正在用的那份，
-	// 续了也用不上，付款前提示先续套餐（待拍板第 90 项）
-	RenewalNeedsPlan bool
+	// RenewalNotice 只在独立节点续费报价上可能非空：续了节点也用不上，付款前提示（subsvc.NodeRenewalNotice：
+	// 名下没有能用的那份是第 90 项，原来那份最后一期流量用完是第 91 项）
+	RenewalNotice subsvc.RenewalNotice
 }
 
 // PayInput 是用户端发起支付（POST /v1/orders/{id}/pay）。

@@ -5,7 +5,7 @@ package service
 //  1. 到期：到期的 active 改成 expired（带 WHERE status = 'active'），写 expired 事件与审计，提交后通知名单。
 //     只改状态、不动凭据：凭据一动，续费时链接就救不回来了。
 //  2. 关窗：过期满 RenewalWindow 的写 renewal_closed_at、吊销有效凭据（旧链接作废，之后只能新购），
-//     写 renewal_closed 事件与审计。
+//     写 renewal_closed 事件与审计，提交后通知名单（只靠独立节点授权留在名单里的 grant_only 这时出名单）。
 //
 // 两步都分批、每批一个短事务、按到期时间 SKIP LOCKED：正被续费、延期锁着的这一轮跳过，下一轮再看。
 // 连跑两轮，第二轮零改动。到期的插件事件与到期通知归别的模块，这里不做。
@@ -180,7 +180,8 @@ func (s *Service) closeBatch(ctx context.Context) (selected, closed, revoked int
 			}
 			revoked += counts[m.ID]
 		}
-		// 关窗不调 notifyRoster：已过期的订阅本来就不在名单里。
+		// 已过期的订阅只有绑着有效独立节点授权的（grant_only）还在名单里，关窗后名单不再放行它（repo/serving.go），提交后通知
+		s.notifyRosterBatch(ctx, closedIDs)
 		closed = len(closedIDs)
 		return nil
 	})

@@ -2,12 +2,16 @@ package service
 
 // 独立节点购买落授权（V-84 二期）：商品、价格、能不能买由 node 判断，付款后的履约与持有情况的读在这里（node_grants 属本模块）。
 // 没有有效授权就新建（来源 order），已有就在原到期日上顺延一个周期；审计动作沿用 node.grant_purchase / node.grant_renew。
-// 续费时原来绑的那份已过期、冻住的流量也用完了（第 80 项的口径），付了钱也用不上：履约时改绑到这个用户生效中的那份
-// （待拍板第 90 项，Puck 12-01 定 A），审计 node.grant_rebind_renewal；一份生效中的都没有时，报价先提示（NodeRenewalUsable）。
+// 履约时原来那份（续费时授权绑的那份、新买时订单上选的那份）锁后用不上（已停用含续费窗口已关，或过期且冻住的流量用完，
+// 第 80 项的口径），付了钱也用不上：改放到这个用户生效中、能放这个节点的那份（待拍板第 90 项，Puck 12-01 定 A；新买的同一口径，
+// C3 补审），审计 node.grant_rebind_renewal / node.grant_rebind_purchase，订单上记的那份由 order 改成实际放进的。
+// 一份生效中的都没有时照旧，报价先提示（NodeRenewalNotice）。原来那份还在生效中、只是最后一期流量用完的不改（第 91 项），报价另提示。
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,13 +52,14 @@ func (s *Service) NodeGrantHolding(ctx context.Context, nodeID, userID uuid.UUID
 	return s.nodeGrantHolding(ctx, nodeID, userID, false)
 }
 
-// LockNodePurchase 建节点购买单时按锁序加锁：先锁要放进的那份订阅（lockGrantTarget），再锁买家在这个节点上的有效授权，
-// 返回锁后的持有情况（口径同 NodeGrantHolding），由 order 与取价时的比对。零应付单在建单事务里当场履约（ApplyNodePurchase），
-// 锁到提交，履约看到的就是取价时那个状态。原来取价时就对授权加 FOR UPDATE、履约时才锁订阅，与终止、改绑反序会死锁（P3.5 补审）。
-// 这里有意不看 lockGrantTarget 返回的订阅状态（含找不到）：只为按锁序先锁住它。新买时目标订阅如果刚被终止或已不属于买家，
-// 由履约时的 purchaseBindTarget 在同一把锁下再判（不绑），建单这里不因此拒单。
+// LockNodePurchase 建节点购买单时按锁序加锁：先按 id 顺序锁齐履约可能用到的订阅（lockNodePurchaseSubs：要放进的那份与
+// 能改放过去的各份），再锁买家在这个节点上的有效授权，返回锁后的持有情况（口径同 NodeGrantHolding），由 order 与取价时的比对。
+// 零应付、全余额单在建单事务里当场履约（ApplyNodePurchase），锁到提交，履约看到的就是取价时那个状态，也不会在锁授权之后
+// 再去锁订阅（C3 补审：原来履约改绑时才锁生效中的那份，与手工改绑先锁订阅后锁授权反序）。
+// 这里有意不看锁后的订阅状态（含找不到）：只为按锁序先锁住。要放进的那份如果刚停用或已不属于买家，由履约在同一把锁下再判，
+// 建单这里不因此拒单。
 func (s *Service) LockNodePurchase(ctx context.Context, userID, nodeID, subscriptionID uuid.UUID) (HeldNodeGrant, bool, error) {
-	if _, _, err := s.lockGrantTarget(ctx, userID, subscriptionID); err != nil {
+	if _, err := s.lockNodePurchaseSubs(ctx, userID, nodeID, &subscriptionID); err != nil {
 		return HeldNodeGrant{}, false, err
 	}
 	return s.nodeGrantHolding(ctx, nodeID, userID, true)
@@ -80,32 +85,35 @@ type NodePurchase struct {
 	Interval      string
 	IntervalCount int
 	PaidAt        time.Time
-	// SubscriptionID 是下单时选的那份订阅：新建授权绑它；续费时原授权还没绑才绑它，已绑的不动
+	// SubscriptionID 是下单时选的那份订阅：新建授权绑它；续费时原授权还没绑才绑它，已绑的不动（用不上时见 ApplyNodePurchase 的改放）
 	SubscriptionID *uuid.UUID
 }
 
 // ApplyNodePurchase 履约：买家在这个节点上没有有效授权就新建一条（来源 order，到期 = 付款时间 + 一个周期）；
 // 已有且未过期就在原到期日上顺延一个周期；已过期但周期任务还没翻状态的当没有。
 // 长期有效的授权不动（下单时就拒了，这里只是兜底）。加入调用方（order 履约）的事务。
-// 要绑的那份在付款前已停用（终止、分销销毁、续费窗口已关）就不绑：授权照建，节点暂停等改绑（purchaseBindTarget）。
-func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) error {
+// 放进哪一份按 purchaseLocks.target：原来那份锁后能用就放它；用不上时改放到生效中的那份并写审计，返回改放到的那份
+// （order 把订单上记的那份改成它）；没改放回 nil。生效中的一份都没有时，没停用的照放原来那份，停用的不放（节点暂停等改绑）。
+func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) (*uuid.UUID, error) {
 	gn, err := s.grantNodesPort()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	price := PriceSnapshot{Interval: in.Interval, IntervalCount: in.IntervalCount}
-	return s.tx.Do(ctx, func(ctx context.Context) error {
-		bindTo, err := s.purchaseBindTarget(ctx, in)
+	var moved *uuid.UUID
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		moved = nil
+		origin, err := s.purchaseOrigin(ctx, in)
 		if err != nil {
 			return err
 		}
-		// 先锁订阅、后锁授权：要改绑去的那份也在锁授权之前锁住
-		stale, err := s.staleRenewalTarget(ctx, in, bindTo)
+		// 锁序：订阅按 id 顺序锁齐，最后锁授权（与终止、手工改绑、建单一致）
+		pl, err := s.lockNodePurchaseSubs(ctx, in.UserID, in.NodeID, origin)
 		if err != nil {
 			return err
 		}
-		if stale != nil {
-			bindTo = stale.to
+		if err := s.resolvePurchase(ctx, in, &pl); err != nil {
+			return err
 		}
 		cur, held, err := s.repo.ActiveNodeGrantFor(ctx, in.NodeID, in.UserID, true)
 		if err != nil {
@@ -118,20 +126,24 @@ func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) error 
 			return nil
 		case held && cur.ExpiresAt.After(now):
 			end := PeriodEndFor(*cur.ExpiresAt, price)
-			fields := map[string]any{"expires_at": end, "order_id": in.OrderID}
-			if cur.SubscriptionID == nil && in.SubscriptionID != nil && bindTo != nil {
-				fields["subscription_id"] = *bindTo
-				cur.SubscriptionID = bindTo
-			}
-			if err := s.repo.UpdateNodeGrantFields(ctx, cur.ID, fields); err != nil {
+			if err := s.repo.UpdateNodeGrantFields(ctx, cur.ID, map[string]any{"expires_at": end, "order_id": in.OrderID}); err != nil {
 				return nodeGrantDBErr(err)
 			}
-			// 还绑在那份用不上的上面（下单后没被用户自己改绑走）才改绑
-			if stale != nil && cur.SubscriptionID != nil && *cur.SubscriptionID == stale.from {
-				if err := s.rebindNodeGrantLocked(ctx, cur, *stale.to, "node.grant_rebind_renewal"); err != nil {
-					return err
+			// 原授权还没放进任何一份（且订单上选了），或还放在原来那份上（下单后没被用户自己改绑走）：按 target 放
+			if (cur.SubscriptionID == nil && in.SubscriptionID != nil) || (cur.SubscriptionID != nil && pl.from != nil && *cur.SubscriptionID == *pl.from) {
+				to, redirected := pl.target()
+				switch {
+				case redirected:
+					if err := s.rebindNodeGrantLocked(ctx, cur, *to, "node.grant_rebind_renewal"); err != nil {
+						return err
+					}
+					cur.SubscriptionID, moved = to, to
+				case to != nil && cur.SubscriptionID == nil:
+					if err := s.repo.UpdateNodeGrantFields(ctx, cur.ID, map[string]any{"subscription_id": *to}); err != nil {
+						return nodeGrantDBErr(err)
+					}
+					cur.SubscriptionID = to
 				}
-				cur.SubscriptionID = stale.to
 			}
 			g = cur
 			g.ExpiresAt = &end
@@ -147,12 +159,13 @@ func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) error 
 					return err
 				}
 			}
+			subID, redirected := pl.target()
+			// 没选的单（00143 之前下的）只沿用过期未翻状态的旧授权放的那份（purchaseOrigin 读出的就是它）；锁前锁后对不上就先不放
+			if in.SubscriptionID == nil && (!held || cur.SubscriptionID == nil || pl.requested == nil || *cur.SubscriptionID != *pl.requested) {
+				subID, redirected = nil, false
+			}
 			end := PeriodEndFor(in.PaidAt, price)
 			orderID := in.OrderID
-			subID := bindTo
-			if in.SubscriptionID == nil && (!held || cur.SubscriptionID == nil || bindTo == nil || *cur.SubscriptionID != *bindTo) {
-				subID = nil // 没选的单只沿用过期未翻状态的旧授权绑的那份；锁前锁后对不上就先不绑
-			}
 			g = model.NodeGrant{
 				NodeID: in.NodeID, UserID: in.UserID, SubscriptionID: subID, Source: NodeGrantSourceOrder, Status: NodeGrantActive,
 				ExpiresAt: &end, Note: "节点购买 " + in.OrderNo, OrderID: &orderID,
@@ -165,48 +178,141 @@ func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) error 
 			}); err != nil {
 				return err
 			}
+			if redirected {
+				// 新授权直接放进改放到的那份：审计记原来选的与实际放进的（from 是原来选的那份）
+				data := purchaseAuditData(g, in.NodeID, in.OrderNo)
+				data["from_subscription_id"] = grantIDOrNil(pl.requested)
+				data["to_subscription_id"] = subID.String()
+				if err := s.audit.Write(ctx, auditsvc.Event{
+					Action: "node.grant_rebind_purchase", ResourceType: "user", ResourceID: &in.UserID, Data: data,
+				}); err != nil {
+					return err
+				}
+				moved = subID
+			}
 		}
 		gn.MarkUsersChanged(ctx)
 		return nil
 	})
-}
-
-// renewalRebind 是续费履约的改绑：from 是原来绑的那份（已过期、冻住的流量用完），to 是改绑去的生效中的那份（已锁）。
-type renewalRebind struct {
-	from uuid.UUID
-	to   *uuid.UUID
-}
-
-// staleRenewalTarget 在锁授权之前看要绑的那份（bindTo，已由 purchaseBindTarget 锁住）还能不能用：生效中、或过期但冻住的流量
-// 还没用完的照用，回 nil；过期且用完的，找这个用户生效中、能放这个节点的那份（到期最晚的在前，与新买不选时的缺省同一口径），
-// 锁住后仍生效就改绑过去；一份都没有回 nil（照旧绑着，报价已先提示过）。
-func (s *Service) staleRenewalTarget(ctx context.Context, in NodePurchase, bindTo *uuid.UUID) (*renewalRebind, error) {
-	if bindTo == nil {
-		return nil, nil
-	}
-	usable, err := s.bindingUsable(ctx, in.UserID, *bindTo)
-	if err != nil || usable {
-		return nil, err
-	}
-	targets, err := s.grantBindTargets(ctx, in.UserID, in.NodeID)
 	if err != nil {
 		return nil, err
 	}
-	for _, sum := range targets {
-		st, ok, err := s.lockGrantTarget(ctx, in.UserID, sum.ID)
-		if err != nil {
-			return nil, err
-		}
-		if ok && st == StateLive {
-			id := sum.ID
-			return &renewalRebind{from: *bindTo, to: &id}, nil
+	return moved, nil
+}
+
+// purchaseLocks 是节点购买履约前锁住的订阅（lockNodePurchaseSubs）与锁后的判断（resolvePurchase）。
+type purchaseLocks struct {
+	// requested 是原来那份（锁前定的：订单上选的；没选的遗留单沿用这个节点上旧授权放的那份），为空表示没有
+	requested *uuid.UUID
+	// from 是锁后仍属于买家的原来那份（不属于了为 nil），fromState 是它锁后的状态
+	from      *uuid.UUID
+	fromState State
+	// locked 是锁住的、属于买家的订阅
+	locked map[uuid.UUID]bool
+	// fromUsable 为真表示原来那份锁后能用（bindingUsable）；alt 是它用不上时改放过去的那份（锁后仍生效、能放这个节点，到期最晚的）
+	fromUsable bool
+	alt        *uuid.UUID
+}
+
+// target 定这次放进哪一份：原来那份能用就是它；用不上而有 alt 改放到 alt（redirected）；都没有时没停用的照放原来那份
+// （过期且用完，与改前一样等用户续套餐或改绑），停用的或已不属于买家的不放。没有原来那份（requested 为空）不放。
+func (p purchaseLocks) target() (to *uuid.UUID, redirected bool) {
+	switch {
+	case p.requested == nil:
+		return nil, false
+	case p.from != nil && p.fromUsable:
+		return p.from, false
+	case p.alt != nil:
+		return p.alt, true
+	case p.from != nil && p.fromState != StateEnded:
+		return p.from, false
+	}
+	return nil, false
+}
+
+// purchaseOrigin 是履约的原来那份（不加锁读）：下单时选的那份；没选的（00143 之前下的单）沿用这个节点上旧授权放的那份。
+func (s *Service) purchaseOrigin(ctx context.Context, in NodePurchase) (*uuid.UUID, error) {
+	if in.SubscriptionID != nil {
+		return in.SubscriptionID, nil
+	}
+	rows, err := s.repo.NodeGrantsByUser(ctx, in.UserID)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range rows {
+		if g.NodeID == in.NodeID && g.Status == NodeGrantActive {
+			return g.SubscriptionID, nil
 		}
 	}
 	return nil, nil
 }
 
-// bindingUsable 报告绑在这份上的独立节点此刻能不能用：生效中的能（生效中流量用完只是暂停，下期恢复），
-// 已停用的不能，过期的看冻住的最后一期流量用完没有（与名单、扣量同一口径，repo.TrafficExhausted）。
+// lockNodePurchaseSubs 按 id 顺序锁住节点购买可能用到的订阅（lockGrantTarget）：原来那份，与这个用户名下能放这个节点的各份
+// （grantBindTargets，不加锁读出的候选）。锁序：所有订阅按 id 升序（与注销账号同向），再由调用方锁授权行；建单（LockNodePurchase）
+// 与履约同一套，零应付单在建单事务里履约时只是重入已持有的锁。不属于买家的跳过。
+func (s *Service) lockNodePurchaseSubs(ctx context.Context, userID, nodeID uuid.UUID, origin *uuid.UUID) (purchaseLocks, error) {
+	pl := purchaseLocks{requested: origin, locked: map[uuid.UUID]bool{}}
+	targets, err := s.grantBindTargets(ctx, userID, nodeID)
+	if err != nil {
+		return pl, err
+	}
+	ids := make([]uuid.UUID, 0, len(targets)+1)
+	if origin != nil {
+		ids = append(ids, *origin)
+	}
+	for _, t := range targets {
+		ids = append(ids, t.ID)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	for _, id := range slices.Compact(ids) {
+		st, ok, err := s.lockGrantTarget(ctx, userID, id)
+		if err != nil {
+			return pl, err
+		}
+		if !ok {
+			continue
+		}
+		pl.locked[id] = true
+		if origin != nil && id == *origin {
+			from := id
+			pl.from, pl.fromState = &from, st
+		}
+	}
+	return pl, nil
+}
+
+// resolvePurchase 在订阅都锁住之后判断原来那份能不能用，用不上时定 alt：重读一遍候选（状态与套餐资格都按锁住的行，
+// 等锁期间换了不合格套餐、停用的不选），只取锁住了的、不是原来那份的第一份（到期最晚的在前，与新买不选时的缺省同口径）。
+func (s *Service) resolvePurchase(ctx context.Context, in NodePurchase, pl *purchaseLocks) error {
+	if pl.requested == nil {
+		return nil
+	}
+	if pl.from != nil {
+		usable, err := s.bindingUsable(ctx, in.UserID, *pl.from)
+		if err != nil {
+			return err
+		}
+		if pl.fromUsable = usable; usable {
+			return nil
+		}
+	}
+	targets, err := s.grantBindTargets(ctx, in.UserID, in.NodeID)
+	if err != nil {
+		return err
+	}
+	for _, sum := range targets {
+		if pl.locked[sum.ID] && sum.ID != *pl.requested {
+			id := sum.ID
+			pl.alt = &id
+			return nil
+		}
+	}
+	return nil
+}
+
+// bindingUsable 报告放在这份上的独立节点此刻能不能用：生效中的能（生效中流量用完只是暂停，下期恢复；最后一期用完的
+// 也照放、不改，第 91 项，报价另提示），已停用的（含续费窗口已关，不管还剩多少流量）不能，过期的看冻住的最后一期
+// 流量用完没有（与名单、扣量同一口径，repo.TrafficExhausted）。
 func (s *Service) bindingUsable(ctx context.Context, userID, subID uuid.UUID) (bool, error) {
 	m, err := s.loadSub(ctx, subID, &userID, repo.NoLock)
 	if errors.Is(err, ErrNotFound) {
@@ -221,49 +327,53 @@ func (s *Service) bindingUsable(ctx context.Context, userID, subID uuid.UUID) (b
 	case StateEnded:
 		return false, nil
 	}
-	exhausted, err := s.repo.TrafficExhausted(ctx, subID, s.clock())
-	return !exhausted, err
+	ex, err := s.repo.TrafficExhausted(ctx, subID, s.clock())
+	return !ex.Any, err
 }
 
-// NodeRenewalUsable 报告续费这个节点之后能不能用（不加锁，报价用）：原来绑的那份能用（bindingUsable），
-// 或者名下有生效中、能放这个节点的那份（履约时会改绑过去）就能；都不行时报价提示先续套餐。bound 为空（还没绑）只看后者。
-func (s *Service) NodeRenewalUsable(ctx context.Context, userID, nodeID uuid.UUID, bound *uuid.UUID) (bool, error) {
+// RenewalNotice 是独立节点续费报价的提示：续了节点也用不上，付款前先提示（用户端文案见前端 quote-schema.ts）。
+type RenewalNotice string
+
+const (
+	// RenewalUsable 续了能用，不提示
+	RenewalUsable RenewalNotice = ""
+	// RenewalNoLivePlan 原来放的那份用不上（已停用，或过期且冻住的流量用完）、名下也没有生效中能放这个节点的那份（第 90 项）
+	RenewalNoLivePlan RenewalNotice = "no_live_plan"
+	// RenewalTrafficUsedUp 原来放的那份还在生效中，但已是到期前最后一期、流量用完（不会再滚动，过期后冻住的也是这一期）：
+	// 履约不改放（第 91 项，Puck 12-01 定 A）
+	RenewalTrafficUsedUp RenewalNotice = "traffic_used_up"
+)
+
+// NodeRenewalNotice 报告续费这个节点之后会不会用不上（不加锁，报价用），口径与履约的 purchaseLocks.target 一致：
+// 原来那份生效中，最后一期流量用完回 RenewalTrafficUsedUp，否则能用；过期且冻住的流量没用完能用；用不上（已停用、过期且用完，
+// 或 bound 为空、不属于买家）时名下有生效中能放这个节点的那份就能用（履约会改放过去），没有回 RenewalNoLivePlan。
+func (s *Service) NodeRenewalNotice(ctx context.Context, userID, nodeID uuid.UUID, bound *uuid.UUID) (RenewalNotice, error) {
 	if bound != nil {
-		usable, err := s.bindingUsable(ctx, userID, *bound)
-		if err != nil || usable {
-			return usable, err
+		m, err := s.loadSub(ctx, *bound, &userID, repo.NoLock)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return RenewalUsable, err
 		}
-	}
-	targets, err := s.grantBindTargets(ctx, userID, nodeID)
-	return len(targets) > 0, err
-}
-
-// purchaseBindTarget 定节点购买履约绑哪一份并锁住它：下单时选的那份；没选的（00143 之前下的单）沿用这个节点上
-// 过期未翻状态的旧授权绑的那份。锁后已停用（终止、分销销毁或续费窗口已关）或不再属于买家的回 nil（不绑）。
-// 付款前自然到期、还能续回的照绑：绑着的授权在订阅过期后照常用（grant_only，用户 2026-11-21 定），与先买后到期一样。
-// 先锁订阅、再锁授权（ActiveNodeGrantFor），与终止的锁序一致；所以沿用旧绑定时先不加锁读出授权。
-func (s *Service) purchaseBindTarget(ctx context.Context, in NodePurchase) (*uuid.UUID, error) {
-	target := in.SubscriptionID
-	if target == nil {
-		rows, err := s.repo.NodeGrantsByUser(ctx, in.UserID)
-		if err != nil {
-			return nil, err
-		}
-		for _, g := range rows {
-			if g.NodeID == in.NodeID && g.Status == NodeGrantActive {
-				target = g.SubscriptionID
-				break
+		if err == nil {
+			st := StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, s.clock())
+			if st != StateEnded {
+				ex, err := s.repo.TrafficExhausted(ctx, *bound, s.clock())
+				if err != nil {
+					return RenewalUsable, err
+				}
+				switch {
+				case st == StateLive && ex.Any && ex.UntilEnd:
+					return RenewalTrafficUsedUp, nil
+				case st == StateLive || !ex.Any:
+					return RenewalUsable, nil
+				}
 			}
 		}
 	}
-	if target == nil {
-		return nil, nil
+	targets, err := s.grantBindTargets(ctx, userID, nodeID)
+	if err != nil || len(targets) > 0 {
+		return RenewalUsable, err
 	}
-	st, ok, err := s.lockGrantTarget(ctx, in.UserID, *target)
-	if err != nil || !ok || st == StateEnded {
-		return nil, err
-	}
-	return target, nil
+	return RenewalNoLivePlan, nil
 }
 
 func purchaseAuditData(g model.NodeGrant, nodeID uuid.UUID, orderNo string) map[string]any {

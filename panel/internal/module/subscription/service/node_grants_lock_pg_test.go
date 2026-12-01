@@ -66,7 +66,7 @@ func TestNodeGrantRebindRacesPurchaseWithoutDeadlockPG(t *testing.T) {
 				return err
 			}
 		}
-		res := raceAll(rebind, func() error { return e.svc.ApplyNodePurchase(ctx, in) })
+		res := raceAll(rebind, func() error { _, err := e.svc.ApplyNodePurchase(ctx, in); return err })
 		for k, name := range []string{"改绑", "履约"} {
 			if res[k] != nil {
 				t.Fatalf("第 %d 轮%s失败（死锁=%v）：%v", i, name, isDeadlock(res[k]), res[k])

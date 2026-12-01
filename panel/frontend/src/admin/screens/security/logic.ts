@@ -169,6 +169,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['node.grant_create', '独立节点授权'],
   ['node.grant_purchase', '购买独立节点'],
   ['node.grant_rebind', '换独立节点放的那一份'],
+  ['node.grant_rebind_purchase', '买独立节点时选的那一份用不上，换到正在用的那一份'],
   ['node.grant_rebind_renewal', '续费时把独立节点换到正在用的那一份'],
   ['node.grant_renew', '续费独立节点'],
   ['node.grant_revoke', '收回独立节点'],

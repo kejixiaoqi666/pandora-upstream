@@ -115,14 +115,12 @@ func quoteNodeLines(ctx context.Context, s *Service, userID uuid.UUID, in QuoteI
 		msg := ErrCouponNotForNode.Message
 		couponErr = &msg
 	}
-	// 续费：原来放的那一份用不上、名下也没有正在用的，续了也用不上，每档都提示（只读一次，各档同一个节点）
-	needsPlan := false
+	// 续费：续了节点也用不上时每档都提示（只读一次，各档同一个节点）
+	notice := subsvc.RenewalUsable
 	if len(offers) > 0 && offers[0].Renewal {
-		usable, err := s.subs.NodeRenewalUsable(ctx, userID, offers[0].NodeID, offers[0].BoundSubscription)
-		if err != nil {
+		if notice, err = s.subs.NodeRenewalNotice(ctx, userID, offers[0].NodeID, offers[0].BoundSubscription); err != nil {
 			return nil, err
 		}
-		needsPlan = !usable
 	}
 	out := make([]Quote, 0, len(offers))
 	for _, o := range offers {
@@ -148,7 +146,7 @@ func quoteNodeLines(ctx context.Context, s *Service, userID uuid.UUID, in QuoteI
 		}
 		if o.Renewal {
 			q.PreviousEnd = o.CurrentEnd
-			q.RenewalNeedsPlan = needsPlan
+			q.RenewalNotice = notice
 		}
 		q.Total = OrderTotal(q.Subtotal, q.Discount, decimal.Zero)
 		out = append(out, q)
@@ -240,20 +238,21 @@ func (s *Service) CreateNodeOrder(ctx context.Context, in NodeOrderInput) (Creat
 }
 
 // fulfilNode 节点购买单的履约：按商品找到节点，交给 subscription 落授权（新建授权或在原到期日上顺延一个周期，见 subsvc.ApplyNodePurchase）；
-// 什么也没开通时退回余额（refundEmptyNodePurchase）。
-func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) error {
+// 什么也没开通时退回余额（refundEmptyNodePurchase）。返回履约改放到的那份（原来那份锁后用不上时），调用方把它写进订单的
+// subscription_id，订单与授权记的是同一份（审计 node.grant_rebind_* 记原来选的与实际放进的）；没改为 nil。
+func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (*uuid.UUID, error) {
 	it, err := s.onlyItem(ctx, o)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if it.NodeProductID == nil || it.SnapshotInterval == nil || it.SnapshotIntervalCount == nil {
-		return fmt.Errorf("order: 节点购买订单行缺商品或周期 %s", o.ID)
+		return nil, fmt.Errorf("order: 节点购买订单行缺商品或周期 %s", o.ID)
 	}
 	prod, err := s.catalog.NodeProduct(ctx, *it.NodeProductID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
+	moved, err := s.subs.ApplyNodePurchase(ctx, subsvc.NodePurchase{
 		UserID:        o.UserID,
 		NodeID:        prod.NodeID,
 		OrderID:       o.ID,
@@ -263,10 +262,11 @@ func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) e
 		PaidAt:        at,
 		// 订单上记的是下单时选的那份；迁移 00143 之前下的单为空，履约时续费不动绑定、新建授权先不绑
 		SubscriptionID: o.SubscriptionID,
-	}); err != nil {
-		return err
+	})
+	if err != nil {
+		return nil, err
 	}
 	// 买家已持有长期有效的授权时 ApplyNodePurchase 什么也不做：这单退回余额并告警（node_refund.go）
 	_, err = s.refundEmptyNodePurchase(ctx, o, prod.NodeID, prod.NodeName)
-	return err
+	return moved, err
 }

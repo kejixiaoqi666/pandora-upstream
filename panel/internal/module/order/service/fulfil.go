@@ -136,8 +136,12 @@ func (s *Service) fulfil(ctx context.Context, o model.Order, at time.Time, actor
 			return model.Order{}, err
 		}
 	case KindNode:
-		if err := s.fulfilNode(ctx, o, at); err != nil {
+		moved, err := s.fulfilNode(ctx, o, at)
+		if err != nil {
 			return model.Order{}, err
+		}
+		if moved != nil {
+			cols["subscription_id"] = *moved
 		}
 	case KindTrafficReset:
 		if o.SubscriptionID == nil {
