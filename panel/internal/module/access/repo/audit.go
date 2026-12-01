@@ -30,19 +30,14 @@ type AuditDayRead struct {
 	Hits int64     `gorm:"column:hits"`
 }
 
-// AuditRuleRead 是一个审计名在一段日子里的总命中与涉及的订阅数。
-type AuditRuleRead struct {
+// AuditSummaryRead 是汇总的一行：审计名、它的总命中与涉及订阅数（同一审计名的各行相同），加上它命中最多的订阅之一。
+type AuditSummaryRead struct {
 	AuditID int64  `gorm:"column:audit_id"`
 	Name    string `gorm:"column:name"`
-	Hits    int64  `gorm:"column:hits"`
+	Total   int64  `gorm:"column:total"`
 	UIDs    int64  `gorm:"column:uids"`
-}
-
-// AuditTopRead 是某审计名下命中最多的订阅。
-type AuditTopRead struct {
-	AuditID int64 `gorm:"column:audit_id"`
-	NodeUID int64 `gorm:"column:node_uid"`
-	Hits    int64 `gorm:"column:hits"`
+	NodeUID int64  `gorm:"column:node_uid"`
+	Hits    int64  `gorm:"column:hits"`
 }
 
 // InsertAuditReport 登记一份上报；同一服务器同一 report_id 已登记过返回 false（节点重发），调用方不再计数。
@@ -116,30 +111,28 @@ func (r *Repo) AuditDaysForUIDs(ctx context.Context, uids []int64, from, to stri
 	return out, err
 }
 
-// AuditRules 读 [from, to] 每个审计名的总命中与涉及订阅数，命中多的在前。
-func (r *Repo) AuditRules(ctx context.Context, from, to string) ([]AuditRuleRead, error) {
-	var out []AuditRuleRead
+// AuditSummary 读 [from, to] 每个审计名的总命中、涉及订阅数与命中最多的 limit 个订阅：先按 (审计名, 订阅) 分组一次，
+// 总数、订阅数、排名都从这一份分组结果上用窗口函数算（不另做 count(DISTINCT)，90 天的量不在磁盘上外排）。
+// 每个审计名至少一行（有命中才有分组），按总命中多的在前、同名内按命中多的在前。
+func (r *Repo) AuditSummary(ctx context.Context, from, to string, limit int) ([]AuditSummaryRead, error) {
+	var out []AuditSummaryRead
 	err := r.d.Conn(ctx).Raw(`
-		SELECT d.audit_id, n.name, sum(d.hits)::bigint AS hits, count(DISTINCT d.node_uid) AS uids
-		  FROM audit_daily d JOIN audit_names n ON n.id = d.audit_id
-		 WHERE d.day BETWEEN ?::date AND ?::date
-		 GROUP BY d.audit_id, n.name
-		 ORDER BY hits DESC, n.name`, from, to).Scan(&out).Error
-	return out, err
-}
-
-// AuditTop 读 [from, to] 每个审计名下命中最多的 limit 个订阅。
-func (r *Repo) AuditTop(ctx context.Context, from, to string, limit int) ([]AuditTopRead, error) {
-	var out []AuditTopRead
-	err := r.d.Conn(ctx).Raw(`
-		SELECT audit_id, node_uid, hits FROM (
-		  SELECT audit_id, node_uid, sum(hits)::bigint AS hits,
-		         row_number() OVER (PARTITION BY audit_id ORDER BY sum(hits) DESC, node_uid) AS rn
+		WITH g AS (
+		  SELECT audit_id, node_uid, sum(hits)::bigint AS hits
 		    FROM audit_daily
 		   WHERE day BETWEEN ?::date AND ?::date
 		   GROUP BY audit_id, node_uid
-		) t WHERE rn <= ?
-		 ORDER BY audit_id, hits DESC, node_uid`, from, to, limit).Scan(&out).Error
+		), r AS (
+		  SELECT audit_id, node_uid, hits,
+		         sum(hits) OVER (PARTITION BY audit_id)::bigint AS total,
+		         count(*) OVER (PARTITION BY audit_id) AS uids,
+		         row_number() OVER (PARTITION BY audit_id ORDER BY hits DESC, node_uid) AS rn
+		    FROM g
+		)
+		SELECT r.audit_id, n.name, r.total, r.uids, r.node_uid, r.hits
+		  FROM r JOIN audit_names n ON n.id = r.audit_id
+		 WHERE r.rn <= ?
+		 ORDER BY r.total DESC, n.name, r.audit_id, r.hits DESC, r.node_uid`, from, to, limit).Scan(&out).Error
 	return out, err
 }
 

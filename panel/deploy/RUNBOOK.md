@@ -714,7 +714,7 @@ SELECT (SELECT count(*) FROM audit_names), (SELECT count(*) FROM audit_reports),
 SELECT count(*) FROM plan_versions WHERE max_conns IS NOT NULL;
 ```
 
-升级后对账：`node_routes` 里带 `audit_id` 的规则在后台路由页的「审计名」列显示原名字，安全「日志 › 高级 › 规则审计」能看到升级前的命中（保留 90 天）。00206 之后 `audit_reports` 只能插入、`audit_daily` 不能删，过期行由每天的保留期清理经 `purge_audit_reports`（35 天）、`purge_audit_daily`（90 天）删；找不到订阅的孤儿行（`node_uid` 在 `subscriptions` 里查不到的）不影响读，等它过期。
+升级后对账：`node_routes` 里带 `audit_id` 的规则在后台路由页的「审计名」列显示原名字，安全「日志 › 高级 › 规则审计」能看到升级前的命中（保留 90 天）。00206 之后 `audit_reports` 只能插入、`audit_daily` 不能删，过期行由每天的保留期清理经 `purge_audit_reports`（35 天）、`purge_audit_daily`（90 天）删；00206 在挂守卫之前自动删掉已彻底删除用户（`purged_identities` 有记录）名下保留订阅的 `audit_daily` 行：朋友那边 00201 之前彻底删过的人，订阅因订单或礼品卡引用还留着时，这些行能经 `node_uid` → 订阅 → 账号对回他，不能等 90 天过期；没删过人的库什么也不删，不用人工清。找不到订阅的孤儿行（`node_uid` 在 `subscriptions` 里查不到的）对不回人，不影响读，等它过期。
 
 ### 升级到带套餐软删（迁移 00192）的版本之前
 

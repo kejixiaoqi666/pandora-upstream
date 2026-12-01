@@ -1,4 +1,4 @@
-// 分流规则审计：GET v1/guard/audit-rules。只有审计名、命中次数与账号，没有访问目标。
+// 分流规则审计：GET v1/guard/audit-rules。只有审计名、命中次数与命中最多的订阅（带主人账号），没有访问目标。
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { useApi } from '../../../shell/runtime'
@@ -11,7 +11,7 @@ export const auditRulesResponse = z.object({
       name: z.string(),
       hits: z.number(),
       subs: z.number(),
-      top: z.array(z.object({ user_id: z.string(), email: z.string(), hits: z.number() })),
+      top: z.array(z.object({ subscription_id: z.string(), label: z.string(), user_id: z.string(), email: z.string(), hits: z.number() })),
     }),
   ),
 })

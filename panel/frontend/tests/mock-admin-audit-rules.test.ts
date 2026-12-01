@@ -17,7 +17,7 @@ describe('mock api · 分流规则审计', () => {
 
   const call = (method: string, path: string, body?: unknown, key?: string) => mockFetch(base, auth, method, path, body, key)
 
-  it('安全中心：每个审计名的总数等于各账号相加，命中多的在前；天数越界回 422', async () => {
+  it('安全中心：每个审计名的总数等于各订阅相加，命中多的在前；天数越界回 422', async () => {
     const d = auditRulesResponse.parse(await (await call('GET', '/v1/guard/audit-rules?days=7')).json())
     expect(d.days).toBe(7)
     expect(d.rules.length).toBe(2)

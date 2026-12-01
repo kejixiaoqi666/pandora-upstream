@@ -122,6 +122,22 @@ func TestRoutingAuditNamesPG(t *testing.T) {
 	if len(nr.Routes) != 1 || nr.Routes[0].Audit != "smtp" || nr.Routes[0].AuditID <= 0 {
 		t.Fatalf("节点私有规则应带审计名：%+v", nr.Routes)
 	}
+	grp := rtGroup(t, ctx, e, "审计组", 0)
+	gr, err := e.svc.GetGroupRouting(ctx, grp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SetGroupRouting(ctx, grp.ID, gr.RowVersion, RoutingInput{Routes: []RoutingRule{
+		auditRule(`{"port":[465]}`, "block", "SMTP"),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if gr, err = e.svc.GetGroupRouting(ctx, grp.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(gr.Routes) != 1 || gr.Routes[0].Audit != "smtp" || gr.Routes[0].AuditID != nr.Routes[0].AuditID {
+		t.Fatalf("路由组规则应登记审计名（不分大小写沿用节点私有登记的 smtp）：%+v", gr.Routes)
+	}
 
 	// 超长与控制字符回 422，不登记
 	for _, bad := range []string{strings.Repeat("审", accesssvc.MaxAuditNameLen+1), "a\x01b"} {

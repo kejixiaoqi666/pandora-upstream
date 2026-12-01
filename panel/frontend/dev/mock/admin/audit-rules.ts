@@ -44,7 +44,8 @@ export const auditRulesModule: MockModule = {
           .map((u, ui) => {
             let hits = 0
             for (let d = 0; d < days; d++) hits += hitsFor(ui, ni, today - d)
-            return { user_id: u.id, email: u.email, hits }
+            const sub = u.subs[0]
+            return { subscription_id: sub?.id ?? u.id, label: sub?.label ?? '', user_id: u.id, email: u.email, hits }
           })
           .filter((t) => t.hits > 0)
           .sort((a, b) => b.hits - a.hits)

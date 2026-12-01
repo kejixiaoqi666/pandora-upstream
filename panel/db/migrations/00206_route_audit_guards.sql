@@ -6,12 +6,25 @@
 -- 彻底删除用户（purge_user_data，00201）定义上带 session_replication_role = replica，删 audit_daily 不受 deny_delete 影响。
 -- 生产删服务器是软删（只写 deleted_at），两张表指向 servers 的 RESTRICT 外键在生产路径上不触发；留下的行由保留期清理。
 --
--- 锁与耗时：建触发器要两张表的 SHARE ROW EXCLUSIVE，瞬时（升级前两张表应为空，见 00201 的预检）；建函数只改目录。
--- 预检：无需。
+-- 先清残留：00201 之前彻底删除过的用户（purged_identities 里有记录，00118 起每次彻底删除都在同一事务里写），
+--   名下因订单、礼品卡引用而保留的订阅还在，它们的 audit_daily 行能经 node_uid → 订阅 → 账号对回这个人（00201 要堵的口子），
+--   要在挂 deny_delete 之前删掉，否则只能等 90 天过期，期间规则审计页还会列出他。没删过人的库什么也不删，重跑结果一样。
+--   只删已彻底删除用户的订阅对应的行；找不到订阅的孤儿行不在这里删（对不回人，等保留期清理）。
+-- 锁与耗时：清残留删的是这些订阅全部的（日, 审计名, 服务器）汇总行，不是订阅数；没彻底删过人的库删 0 行。
+--   要清的订阅占比低时走 audit_daily 的主键（node_uid 打头）与 subscriptions 的 user_id 索引，占比高时 PG 会改成全表扫 audit_daily。
+--   实测量级（虚构数据）：audit_daily 180 万行、一半订阅要清约 0.7 秒；5000 个已彻底删除的用户约 360 ms，离下面 30 秒的语句超时很远。
+--   DELETE 只锁被删的行；建触发器要两张表的 SHARE ROW EXCLUSIVE，瞬时；建函数只改目录。
+-- 预检：可选。想先估量就用同一个子查询数一下要删的行（SELECT count(*) FROM audit_daily WHERE node_uid IN (...)）；
+--   升级前的审计表行数照记下来对账，见 RUNBOOK「收编过朋友迁移的库」。超时或别的失败都会让整个迁移事务回滚，什么也没改，可以安全重试。
 -- 失败回滚：整个迁移一个事务，失败即全部回滚，重跑即可。
 -- 部署后照常重跑 panel/deploy/configure-app-role.sql：两个新函数已登记，并按触发器收回运行角色对两张表的 DELETE（audit_reports 另收 UPDATE）。
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
+
+DELETE FROM audit_daily
+ WHERE node_uid IN (SELECT s.node_uid
+                      FROM subscriptions s
+                      JOIN purged_identities p ON p.purged_user_id = s.user_id);
 
 CREATE TRIGGER audit_reports_append_only
   BEFORE UPDATE OR DELETE OR TRUNCATE ON audit_reports
@@ -94,7 +107,7 @@ END $$;
 REVOKE ALL ON FUNCTION purge_audit_daily(timestamptz, int) FROM PUBLIC;
 
 -- +goose Down
--- 撤掉守卫与清理函数，表和行原样留着（00178 管表）。回滚程序前先回滚本迁移，再按旧版 configure-app-role.sql 收敛授权。
+-- 撤掉守卫与清理函数，表和行原样留着（00178 管表）。Up 清掉的已彻底删除用户的命中回不来（本就该删）。回滚程序前先回滚本迁移，再按旧版 configure-app-role.sql 收敛授权。
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 

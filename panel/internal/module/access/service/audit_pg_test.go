@@ -8,7 +8,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
 )
 
 // execRow 执行一条语句；不返回行的语句按成功处理。
@@ -101,6 +100,33 @@ func TestAuditIngestIdempotentAndReadsPG(t *testing.T) {
 	if btRule == nil || btRule.Hits != 13 || btRule.UIDs != 1 || len(btRule.Top) != 1 || btRule.Top[0].NodeUID != 7 || btRule.Top[0].Hits != 13 {
 		t.Fatalf("防御中心汇总不对：%+v", rules)
 	}
+
+	// 一个审计名下 12 份订阅（订阅 100+i 命中 i 次）：总数与订阅数按全部 12 份算，Top 只给命中最多的 10 份、多的在前
+	many := make([]AuditHit, 0, 12)
+	for i := 1; i <= 12; i++ {
+		many = append(many, AuditHit{NodeUID: int64(100 + i), AuditID: ad, Hits: uint64(i)})
+	}
+	if _, err := e.svc.IngestAudit(ctx, server, "r-many", many); err != nil {
+		t.Fatal(err)
+	}
+	if rules, err = e.svc.AuditRules(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	var adRule *AuditRule
+	for i := range rules {
+		if rules[i].Name == "广告PG" {
+			adRule = &rules[i]
+		}
+	}
+	if adRule == nil || adRule.Hits != 4+78 || adRule.UIDs != 13 || len(adRule.Top) != AuditTopN {
+		t.Fatalf("多订阅的汇总不对：%+v", adRule)
+	}
+	if adRule.Top[0].NodeUID != 112 || adRule.Top[0].Hits != 12 || adRule.Top[8].NodeUID != 8 || adRule.Top[9].NodeUID != 104 || adRule.Top[9].Hits != 4 {
+		t.Fatalf("Top 应是命中最多的 10 份、多的在前、同次数按订阅号：%+v", adRule.Top)
+	}
+	if rules[0].Name != "广告PG" {
+		t.Fatalf("命中多的审计名应在前：%+v", rules)
+	}
 }
 
 // 追加写守卫（00206）：上报登记不许改不许删，日汇总可以累加、不许删；清理只能走库函数。
@@ -156,7 +182,10 @@ func TestAuditRetentionPG(t *testing.T) {
 		{`INSERT INTO audit_reports (server_id, report_id, hits, received_at) VALUES (?, 'new', 1, ?)`, []any{server, e.now}},
 		{`INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits) VALUES (7, ?::date, ?, ?, 1)`, []any{day(92), id, server}},
 		{`INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits) VALUES (8, ?::date, ?, ?, 1)`, []any{day(92), id, server}},
-		{`INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits) VALUES (7, ?::date, ?, ?, 1)`, []any{day(88), id, server}},
+		// 边界：90 天前那天是第 90 天，留着（改成 <= 就会删掉）；91 天前删、89 天前留
+		{`INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits) VALUES (7, ?::date, ?, ?, 1)`, []any{day(91), id, server}},
+		{`INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits) VALUES (7, ?::date, ?, ?, 1)`, []any{day(90), id, server}},
+		{`INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits) VALUES (7, ?::date, ?, ?, 1)`, []any{day(89), id, server}},
 		{`INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits) VALUES (7, ?::date, ?, ?, 1)`, []any{day(0), id, server}},
 	} {
 		if err := e.execRow(t, ctx, q.sql, q.args...); err != nil {
@@ -175,8 +204,11 @@ func TestAuditRetentionPG(t *testing.T) {
 	if got := e.count(t, ctx, `SELECT count(*) FROM audit_reports WHERE server_id = ?`, server); got != 2 {
 		t.Fatalf("上报登记剩 %d，期望 2（35 天内的留着）", got)
 	}
-	if got := e.count(t, ctx, `SELECT count(*) FROM audit_daily WHERE server_id = ?`, server); got != 2 {
-		t.Fatalf("日汇总剩 %d，期望 2（90 天内的留着）", got)
+	if got := e.count(t, ctx, `SELECT count(*) FROM audit_daily WHERE server_id = ?`, server); got != 3 {
+		t.Fatalf("日汇总剩 %d，期望 3（第 90、89 天与今天留着）", got)
+	}
+	if got := e.count(t, ctx, `SELECT count(*) FROM audit_daily WHERE server_id = ? AND day IN (?::date, ?::date)`, server, day(90), day(89)); got != 2 {
+		t.Fatalf("第 90、89 天应留着，剩 %d 行", got)
 	}
 	// 直接调库函数传「现在」作截止：下限把它收回到 35 / 90 天前，近期的一行也不删
 	for _, fn := range []string{"purge_audit_reports", "purge_audit_daily"} {

@@ -10,17 +10,19 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 )
 
-type auditAccountDTO struct {
-	UserID uuid.UUID `json:"user_id"`
-	Email  string    `json:"email"`
-	Hits   int64     `json:"hits"`
+type auditSubDTO struct {
+	SubscriptionID uuid.UUID `json:"subscription_id"`
+	Label          string    `json:"label"`
+	UserID         uuid.UUID `json:"user_id"`
+	Email          string    `json:"email"`
+	Hits           int64     `json:"hits"`
 }
 
 type auditRuleDTO struct {
-	Name string            `json:"name"`
-	Hits int64             `json:"hits"`
-	Subs int64             `json:"subs"`
-	Top  []auditAccountDTO `json:"top"`
+	Name string        `json:"name"`
+	Hits int64         `json:"hits"`
+	Subs int64         `json:"subs"`
+	Top  []auditSubDTO `json:"top"`
 }
 
 type auditRulesDTO struct {
@@ -46,9 +48,9 @@ func (h *Handler) auditRules(c *gin.Context) {
 	}
 	out := auditRulesDTO{Days: days, Rules: make([]auditRuleDTO, 0, len(rules))}
 	for _, r := range rules {
-		top := make([]auditAccountDTO, 0, len(r.Top))
+		top := make([]auditSubDTO, 0, len(r.Top))
 		for _, t := range r.Top {
-			top = append(top, auditAccountDTO(t))
+			top = append(top, auditSubDTO(t))
 		}
 		out.Rules = append(out.Rules, auditRuleDTO{Name: r.Name, Hits: r.Hits, Subs: r.Subs, Top: top})
 	}

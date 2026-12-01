@@ -1,9 +1,7 @@
 package app
 
 import (
-	"cmp"
 	"context"
-	"slices"
 
 	"github.com/google/uuid"
 
@@ -12,8 +10,9 @@ import (
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 )
 
-// guardAudit 把 access 的审计汇总（按订阅号）换成安全中心「规则审计」要的按账号汇总：订阅号 → 订阅 → 账号经 subscription，
-// 同一账号的几份订阅次数相加；找不到主人的订阅（已删）不列。Top 只来自每个审计名命中最多的 AuditTopN 个订阅。
+// guardAudit 把 access 的审计汇总（按订阅号）换成安全中心「规则审计」要的样子：每个审计名命中最多的 AuditTopN 份订阅，
+// 逐份带上订阅的称呼与主人（订阅号 → 订阅 → 账号经 subscription）。不按账号合并：只拿到前 N 份订阅，按账号合并出来的
+// 不是账号的全量排行（订阅多、每份都没进前 N 的账号会整个漏掉），所以页面按订阅列。找不到的订阅（已删）不列。
 type guardAudit struct {
 	a *accesssvc.Service
 	s *subsvc.Service
@@ -30,36 +29,33 @@ func (g guardAudit) AuditRules(ctx context.Context, days int) ([]securitysvc.Aud
 			uids = append(uids, t.NodeUID)
 		}
 	}
-	subs, owners := map[int64]uuid.UUID{}, map[uuid.UUID]uuid.UUID{}
+	ids, subs := map[int64]uuid.UUID{}, map[uuid.UUID]subsvc.Subscription{}
 	if len(uids) > 0 {
-		if subs, err = g.s.SubscriptionIDsByNodeUIDs(ctx, uids); err != nil {
+		if ids, err = g.s.SubscriptionIDsByNodeUIDs(ctx, uids); err != nil {
 			return nil, err
 		}
-		ids := make([]uuid.UUID, 0, len(subs))
-		for _, id := range subs {
-			ids = append(ids, id)
+		list := make([]uuid.UUID, 0, len(ids))
+		for _, id := range ids {
+			list = append(list, id)
 		}
-		if owners, err = g.s.OwnersBySubscription(ctx, ids); err != nil {
+		if subs, err = g.s.SubscriptionsByIDs(ctx, list); err != nil {
 			return nil, err
 		}
 	}
 	out := make([]securitysvc.AuditRuleFacts, 0, len(rules))
 	for _, r := range rules {
-		byUser := map[uuid.UUID]int64{}
+		top := make([]securitysvc.AuditSubHits, 0, len(r.Top))
 		for _, t := range r.Top {
-			if sub, ok := subs[t.NodeUID]; ok {
-				if owner, ok := owners[sub]; ok {
-					byUser[owner] += t.Hits
-				}
+			sub, ok := subs[ids[t.NodeUID]]
+			if !ok {
+				continue
 			}
+			label := ""
+			if sub.Label != nil {
+				label = *sub.Label
+			}
+			top = append(top, securitysvc.AuditSubHits{SubscriptionID: sub.ID, Label: label, UserID: sub.UserID, Hits: t.Hits})
 		}
-		top := make([]securitysvc.AuditAccountHits, 0, len(byUser))
-		for id, n := range byUser {
-			top = append(top, securitysvc.AuditAccountHits{UserID: id, Hits: n})
-		}
-		slices.SortFunc(top, func(a, b securitysvc.AuditAccountHits) int {
-			return cmp.Or(cmp.Compare(b.Hits, a.Hits), cmp.Compare(a.UserID.String(), b.UserID.String()))
-		})
 		out = append(out, securitysvc.AuditRuleFacts{Name: r.Name, Hits: r.Hits, Subs: r.UIDs, Top: top})
 	}
 	return out, nil

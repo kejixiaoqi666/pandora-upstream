@@ -1,4 +1,5 @@
-// 安全「日志 › 高级 › 规则审计」：每个审计名的命中次数、涉及订阅数与命中最多的账号。只有次数，不记访问内容。
+// 安全「日志 › 高级 › 规则审计」：每个审计名的命中次数、涉及订阅数与命中最多的订阅（按订阅列，带主人账号）。只有次数，不记访问内容。
+// 不按账号合并：后端只给前 10 份订阅，合并出来的不是账号的全量排行（订阅多、每份都没进前 10 的账号会漏掉）。
 import { useState } from 'react'
 import { formatCount } from '../../../core/format'
 import { href } from '../../../core/router'
@@ -31,16 +32,17 @@ export function AuditRulesView() {
               { key: 'subs', header: '涉及订阅数', width: '100px', align: 'right', hideOnMobile: true, render: (r) => formatCount(r.subs) },
               {
                 key: 'top',
-                header: '命中最多的账号',
-                // 单行，放不下截断；悬停看全文（几个账号连在一起，没法用只收纯文字的 Truncate）
+                header: '命中最多的订阅',
+                // 单行，放不下截断；悬停看全文（几份订阅连在一起，没法用只收纯文字的 Truncate）
                 render: (r) =>
                   r.top.length === 0 ? (
                     '—'
                   ) : (
-                    <div className={css.ellipsis} title={r.top.map((t) => `${accountLabel(t.email)}（${formatCount(t.hits)}）`).join('，')}>
+                    <div className={css.ellipsis} title={r.top.map((t) => `${subText(t)} · ${accountLabel(t.email)}（${formatCount(t.hits)}）`).join('，')}>
                       {r.top.map((t, i) => (
-                        <span key={t.user_id}>
+                        <span key={t.subscription_id}>
                           {i > 0 && '，'}
+                          {subText(t)} ·{' '}
                           <a className={css.logLink} href={href(`/users/list/${encodeURIComponent(t.user_id)}`)}>
                             {accountLabel(t.email)}
                           </a>
@@ -59,3 +61,5 @@ export function AuditRulesView() {
 }
 
 const accountLabel = (email: string) => email || '已删除的账号'
+/** 订阅的称呼；没起称呼的用订阅号末 8 位区分同一账号的几份 */
+const subText = (t: { label: string; subscription_id: string }) => (t.label ? `「${t.label}」` : `订阅 …${t.subscription_id.slice(-8)}`)

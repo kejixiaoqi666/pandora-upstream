@@ -190,25 +190,17 @@ func (s *Service) AuditRules(ctx context.Context, days int) ([]AuditRule, error)
 	if err != nil {
 		return nil, err
 	}
-	rules, err := s.repo.AuditRules(ctx, from, to)
+	rows, err := s.repo.AuditSummary(ctx, from, to, AuditTopN)
 	if err != nil {
 		return nil, err
 	}
-	top, err := s.repo.AuditTop(ctx, from, to, AuditTopN)
-	if err != nil {
-		return nil, err
-	}
-	byID := map[int64][]AuditUIDHits{}
-	for _, t := range top {
-		byID[t.AuditID] = append(byID[t.AuditID], AuditUIDHits{NodeUID: t.NodeUID, Hits: t.Hits})
-	}
-	out := make([]AuditRule, 0, len(rules))
-	for _, r := range rules {
-		tops := byID[r.AuditID]
-		if tops == nil {
-			tops = []AuditUIDHits{}
+	out := []AuditRule{}
+	for i, r := range rows {
+		if i == 0 || rows[i-1].AuditID != r.AuditID {
+			out = append(out, AuditRule{Name: r.Name, Hits: r.Total, UIDs: r.UIDs, Top: []AuditUIDHits{}})
 		}
-		out = append(out, AuditRule{Name: r.Name, Hits: r.Hits, UIDs: r.UIDs, Top: tops})
+		last := &out[len(out)-1]
+		last.Top = append(last.Top, AuditUIDHits{NodeUID: r.NodeUID, Hits: r.Hits})
 	}
 	return out, nil
 }
