@@ -141,21 +141,28 @@ binary_migrations() {
 }
 
 # ---- 迁移对账（RUNBOOK 第 23 章）
-# knows_verify <程序> <用户>：程序的 migrate 子命令里有 verify（P4b 及以后）。只看帮助、不连库。P4b 之前的程序不认识
-# verify：不带参数时打印帮助、退 0，带 --upto 时报 unknown flag、退 1，两种都不是对账结论，所以先按帮助认出它们
-knows_verify() {
+# verify_support <程序> <用户>：按 migrate 的帮助认程序，只看帮助、不连库。返回 0 认识 verify（P4b 及以后）；2 认出是
+# P4b 之前的程序（帮助正常列出 up、status，没有 verify）；1 探测出错（帮助执行失败或认不出来），确认变量放不过。
+# P4b 之前的程序不认识 verify：不带参数时打印帮助、退 0，带 --upto 时报 unknown flag、退 1，都不是对账结论，所以先认出它们
+verify_support() {
   local help
   help="$(pandora_run_as "$2" "$1" migrate --help 2>/dev/null)" || return 1
-  grep -qE '^  verify( |$)' <<<"$help"
+  grep -qE '^  verify( |$)' <<<"$help" && return 0
+  grep -qE '^  up( |$)' <<<"$help" && grep -qE '^  status( |$)' <<<"$help" && return 2
+  return 1
 }
 # verify_migrations <程序> <谁> [号 N] [用户，缺省 pandora]：只读地问这个程序库里已执行的迁移（给了 N 时只看号不大于 N 的）
 # 是不是它的同一批。结论只从 stdout 的最后一行读（VERIFY_RESULT）：程序非零退出后还会往 stderr 打一行错误，stderr 另收，
-# 原样转给运维。返回 0 通过；1 对账没过（退出码 3、4，不看输出）；2 P4b 之前的程序（不认识 verify）；3 出错（别的退出码，
-# 或退 0 却没有结论），没有结论，确认变量放不过
+# 原样转给运维。返回 0 通过；1 对账没过（退出码 3、4，不看输出）；2 P4b 之前的程序（不认识 verify）；3 出错（探测出错、
+# 别的退出码，或退 0 却没有结论），没有结论，确认变量放不过
 verify_migrations() {
   local bin="$1" who="$2" upto="${3:-}" user="${4:-pandora}" out err rc=0
   VERIFY_RESULT=""
-  knows_verify "$bin" "$user" || return 2
+  verify_support "$bin" "$user" || rc=$?
+  case "$rc" in
+    1) log "$who的 pandora migrate --help 执行出错或认不出来，不知道它认不认识 pandora migrate verify"; return 3 ;;
+    2) return 2 ;;
+  esac
   err="$(mktemp)"
   out="$(pandora_run_as "$user" "$bin" migrate verify ${upto:+--upto "$upto"} 2>"$err")" || rc=$?
   VERIFY_RESULT="$(printf '%s\n' "$out" | tail -n 1)"
@@ -195,17 +202,25 @@ require_verified() {
   fi
   die "$2给不出对账结论（不认识 pandora migrate verify：P4b 之前的版本或不是本项目构建的），没法确认它与库里已执行的迁移是同一批。按 RUNBOOK 第 23 章只读核对后设 PANDORA_MIGRATIONS_VERIFIED=$db 重跑${PANDORA_MIGRATIONS_VERIFIED:+（现在设的是 $PANDORA_MIGRATIONS_VERIFIED，不等于库里的 $db）}；没有改任何东西"
 }
-# 发布包里的 deploy/MIGRATE-MANIFEST 要与包里程序给出的清单逐字相同。只有 P4b 之前的包（程序不认识 verify）可以没有这份文件
+# 发布包带不带 deploy/MIGRATE-MANIFEST 要与包里的程序对得上：认识 verify 的（P4b 及以后）必须带，且与它给出的清单逐字节相同
+# （与目标版本 install.sh 的 cmp 同一个比法，不用命令替换：它吞掉末尾换行）；P4b 之前的程序必须不带（带了就不是那一版的包，
+# 不让它走确认变量）；认不出程序就拒绝
 check_tree_manifest() {
-  local tree="$1" out
+  local tree="$1" w s=0 rc=0
+  verify_support "$tree/bin/pandora" pandora || s=$?
+  (( s != 1 )) || die "包里程序的 pandora migrate --help 执行出错或认不出来，不知道它认不认识 pandora migrate verify：确认变量放不过，先查清原因（RUNBOOK 第 23 章）。没有改任何东西"
   if [ ! -f "$tree/deploy/MIGRATE-MANIFEST" ]; then
-    ! knows_verify "$tree/bin/pandora" pandora \
-      || die "发布包缺 deploy/MIGRATE-MANIFEST，包里的程序却认识 migrate verify（P4b 及以后的都带这份清单）：发布包不对。没有改任何东西"
+    (( s == 2 )) || die "发布包缺 deploy/MIGRATE-MANIFEST，包里的程序却认识 migrate verify（P4b 及以后的都带这份清单）：发布包不对。没有改任何东西"
     return 0
   fi
-  out="$(pandora_run "$tree/bin/pandora" migrate manifest 2>/dev/null)" || out=""
-  [ -n "$out" ] && [ "$out" = "$(cat -- "$tree/deploy/MIGRATE-MANIFEST")" ] \
-    || die "发布包里的 deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单不一致，发布包不对。没有改任何东西"
+  (( s == 0 )) || die "发布包带 deploy/MIGRATE-MANIFEST，包里的程序却不认识 pandora migrate verify：发布包不对，不走确认变量。没有改任何东西"
+  w="$(mktemp)"
+  pandora_run "$tree/bin/pandora" migrate manifest >"$w" 2>/dev/null || rc=$?
+  if [ "$rc" != 0 ] || [ ! -s "$w" ] || ! cmp -s -- "$w" "$tree/deploy/MIGRATE-MANIFEST"; then
+    rm -f -- "$w"
+    die "发布包里的 deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单不一致，发布包不对。没有改任何东西"
+  fi
+  rm -f -- "$w"
 }
 
 readyz_code() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$1" 2>/dev/null || true; }
@@ -448,7 +463,7 @@ rollback_to() {
   (( db == target )) || require_verified refuse "$INSTALL_DIR/bin/pandora" 当前程序
   # 换回的程序要认识（退完之后的）库里的迁移，退不退迁移都问；快照目录 root 独占，以 root 跑。
   # 豁免只有一种：同一次 upgrade 运行里失败后的自动回滚（mode=auto），快照就是这次运行开始时拍的、换回的是几分钟前
-  # 正在跑的程序，当前程序的 down 又持锁对过全部 goose 行，快照之后有人动过库它就拒绝（RUNBOOK 第 23 章）
+  # 正在跑的程序。要退迁移时当前程序的 down 持锁先对账；库已在快照的版本时不跑 down，不做任何对账（RUNBOOK 第 23 章）
   [ "$mode" = auto ] || require_verified confirm "$snap/bin/pandora" 快照里的程序 "$target" -
   log "回滚到快照 ${snap##*/}（$(env_value "$snap/snapshot.env" FROM)，迁移 $target）"
   stop_services || die "停服务失败"
