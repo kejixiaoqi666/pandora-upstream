@@ -23,7 +23,7 @@ on:
       - ".github/actions/go-cache/**"
       - "!**/*.md"
 
-# 同一 PR 或工作分支连续推送只跑最新一次；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
+# 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/feat/ui-redesign') && github.sha || github.ref }}
   cancel-in-progress: true
