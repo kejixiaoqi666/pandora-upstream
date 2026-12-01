@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -190,44 +191,58 @@ func TestIngestTrafficReplayAfterCoreRestorePG(t *testing.T) {
 }
 
 // 去重键过了 3 天被清、留档行还在时（第 4 天）同一编号再来：判定按留档里原件的摘要，不按这一次刚写进去的键。
-// 同内容判重放、不扣，也不能因为留档表撞号报 SQL 错；不同内容判冲突、不扣（整笔回滚，刚写的键一起撤掉）；
-// 之后原内容再来仍判重放。原先按刚插进去的键比摘要，永远相等：不同内容也被当成重放，之后原内容反而成了冲突。
+// 同内容判重放、不扣，也不能因为留档表撞号报 SQL 错；不同内容判冲突、不扣，整笔回滚，刚写的键一起撤掉；
+// 之后原内容再来仍判重放。留档不在时才按键的摘要判。原先按刚插进去的键比摘要，永远相等：不同内容也被当成重放。
+// 真提交：整例回滚的事务里看不出「冲突后新键还留着」（之后的原件仍能借留档优先判成重放），事务边界改坏也照样绿。
 func TestIngestTrafficAfterKeyExpiredPG(t *testing.T) {
-	e, ctx := newTrafficEnv(t)
+	e, ctx := newTrafficCommitEnv(t)
 	f := newTrafficFixture(t, ctx, e)
-	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("r-d4"), f.members); err != nil {
+	const id = "r-d4"
+	// 绕开只追加表的守卫删一行（多条语句一次发出是一个隐式事务，SET LOCAL 只在里面生效）
+	purge := func(table string) {
+		e.mustExec(t, ctx, fmt.Sprintf(`SET LOCAL session_replication_role = replica;
+			DELETE FROM %s WHERE server_id = '%s' AND report_id = '%s'`, table, f.server, id))
+	}
+	keys := func() int64 {
+		return e.count(t, ctx, `SELECT count(*) FROM node_traffic_report_keys WHERE server_id = ? AND report_id = ?`, f.server, id)
+	}
+	ingest := func(r TrafficReport) error { return e.svc.IngestTraffic(ctx, f.server, r, f.members) }
+	changed := f.mixedReport(id)
+	changed.Entries[0].Download++
+
+	if err := ingest(f.mixedReport(id)); err != nil {
 		t.Fatalf("首报: %v", err)
 	}
-	// 去重键过期被清（绕开只追加表的守卫，用完复原）
-	expireKey := func() {
-		e.mustExec(t, ctx, `SET LOCAL session_replication_role = replica`)
-		e.mustExec(t, ctx, `DELETE FROM node_traffic_report_keys WHERE server_id = ? AND report_id = 'r-d4'`, f.server)
-		e.mustExec(t, ctx, `SET LOCAL session_replication_role = origin`)
-	}
 
-	expireKey()
-	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("r-d4"), f.members); err != nil {
+	purge("node_traffic_report_keys") // 去重键过期被清
+	if err := ingest(f.mixedReport(id)); err != nil {
 		t.Fatalf("第 4 天同内容应判重放：%v", err)
 	}
-	if e.charger.callCount() != 1 {
-		t.Fatalf("第 4 天同内容重放又扣了量：共扣 %d 次", e.charger.callCount())
+	if keys() != 1 {
+		t.Fatal("第 4 天同内容判重放后应留下去重键（之后的重发靠它认）")
 	}
 
-	expireKey()
-	changed := f.mixedReport("r-d4")
-	changed.Entries[0].Download++
-	if err := e.svc.IngestTraffic(ctx, f.server, changed, f.members); !errors.Is(err, usagesvc.ErrTrafficReportConflict) {
+	purge("node_traffic_report_keys")
+	if err := ingest(changed); !errors.Is(err, usagesvc.ErrTrafficReportConflict) {
 		t.Fatalf("第 4 天不同内容应判冲突，得 %v", err)
 	}
-	if e.charger.callCount() != 1 {
-		t.Fatalf("第 4 天不同内容扣了量：共扣 %d 次", e.charger.callCount())
+	if n := keys(); n != 0 {
+		t.Fatalf("冲突应整笔回滚，刚写的去重键不该留下，得 %d 条", n)
+	}
+	if err := ingest(f.mixedReport(id)); err != nil {
+		t.Fatalf("冲突之后原内容再来应判重放：%v", err)
 	}
 
-	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("r-d4"), f.members); err != nil {
-		t.Fatalf("之后原内容再来应判重放：%v", err)
+	// 留档不在（只恢复过核心备份）：按去重键里的摘要判
+	purge("node_traffic_reports")
+	if err := ingest(changed); !errors.Is(err, usagesvc.ErrTrafficReportConflict) {
+		t.Fatalf("留档不在时不同内容应按键的摘要判冲突，得 %v", err)
 	}
-	if e.charger.callCount() != 1 {
-		t.Fatalf("之后原内容再来扣了量：共扣 %d 次", e.charger.callCount())
+	if err := ingest(f.mixedReport(id)); err != nil {
+		t.Fatalf("留档不在时原内容应按键的摘要判重放：%v", err)
+	}
+	if n := e.charger.callCount(); n != 1 {
+		t.Fatalf("只有首报该扣量，共扣 %d 次", n)
 	}
 }
 

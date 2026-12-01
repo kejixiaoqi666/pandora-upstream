@@ -83,7 +83,7 @@ func withUsage(svc *Service, r *usagerepo.Repo) {
 	svc.UseUsage(usagesvc.New(r, &fakeCharger{subs: map[int64]uuid.UUID{}}, testDeviceKeys{}))
 }
 
-// trafficEnv 是跑在回滚事务里的环境（提交后钩子不执行）。服务的时钟钉在当前整点后 30 分钟，hour 是那个整点，
+// trafficEnv 是入账测试的环境，缺省跑在回滚事务里（提交后钩子不执行），newTrafficCommitEnv 的真提交。服务的时钟钉在当前整点后 30 分钟，hour 是那个整点，
 // 免得测试跨整点时小时汇总落到两行。
 type trafficEnv struct {
 	svc     *Service
@@ -96,7 +96,19 @@ type trafficEnv struct {
 	row     func(ctx context.Context, q string, args ...any) *sql.Row
 }
 
+// newTrafficEnv 的用例整例回滚（testkit.TxCtx）。
 func newTrafficEnv(t *testing.T) (*trafficEnv, context.Context) {
+	t.Helper()
+	return setupTrafficEnv(t, false)
+}
+
+// newTrafficCommitEnv 的用例真提交（查事务边界：冲突回滚后什么都没留下）。数据留在本进程的测试库里，按自己建的 id 查。
+func newTrafficCommitEnv(t *testing.T) (*trafficEnv, context.Context) {
+	t.Helper()
+	return setupTrafficEnv(t, true)
+}
+
+func setupTrafficEnv(t *testing.T, commit bool) (*trafficEnv, context.Context) {
 	t.Helper()
 	d := testkit.DB(t)
 	svc := New(repo.New(d), tx.NewManager(d), nil, nil)
@@ -113,7 +125,11 @@ func newTrafficEnv(t *testing.T) (*trafficEnv, context.Context) {
 		exec: func(ctx context.Context, q string, args ...any) error { return d.Conn(ctx).Exec(q, args...).Error },
 		row:  func(ctx context.Context, q string, args ...any) *sql.Row { return d.Conn(ctx).Raw(q, args...).Row() },
 	}
-	return e, reqid.With(testkit.TxCtx(t, d), reqid.New())
+	ctx := context.Background()
+	if !commit {
+		ctx = testkit.TxCtx(t, d)
+	}
+	return e, reqid.With(ctx, reqid.New())
 }
 
 func (e *trafficEnv) mustExec(t *testing.T, ctx context.Context, q string, args ...any) {
