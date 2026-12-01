@@ -29,7 +29,8 @@ type ServingSubscription struct {
 	// Admin 为真表示订阅主人是管理员：节点名单把他放进每个池，不看套餐与池的用户组（admin_nodes.go）；
 	// 流量用尽也不移出名单
 	Admin bool
-	// GrantOnly 为真表示订阅本身已过期，只因绑着有效的独立节点授权才在这里：名单只把它并进授权节点，不进任何池
+	// GrantOnly 为真表示订阅本身已过期，只因绑着有效的独立节点授权才在这里：名单只把它并进授权节点，不进任何池；
+	// 流量按冻住的最后一期判，用完就不在这里（repo 的 trafficQuotaSubCond）
 	GrantOnly bool
 }
 

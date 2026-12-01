@@ -54,19 +54,21 @@ func (r *Repo) SubscriptionIDsByNodeUIDs(ctx context.Context, uids []int64) (map
 	return out, nil
 }
 
-// LockTrafficQuotas 锁住本批订阅在本期窗口内的 traffic.bytes 配额行（按 id 排序）。
-// 窗口与名单资格同一口径（quota_window.go 的 trafficQuotaWindowCond）：本周期与滚动空窗那一行。
+// LockTrafficQuotas 锁住本批订阅此刻算数的 traffic.bytes 配额行（按 id 排序）。
+// 与名单资格同一口径（quota_window.go 的 trafficQuotaSubCond）：生效中的是本周期与滚动空窗那一行，
+// 不在生效期的（只靠独立节点授权保活）是冻住的最后一期。只锁配额行（FOR UPDATE OF qb），不锁订阅行。
 func (r *Repo) LockTrafficQuotas(ctx context.Context, subIDs []uuid.UUID, now time.Time) ([]TrafficQuotaRow, error) {
 	if len(subIDs) == 0 {
 		return nil, nil
 	}
 	var out []TrafficQuotaRow
-	wNow, wGrace := trafficQuotaWindow(now)
+	args := append([]any{subIDs}, trafficQuotaSubArgs(now)...)
 	err := r.d.Conn(ctx).Raw(`
 		SELECT qb.id, qb.subscription_id, qb.period, qb.remaining AS room
 		  FROM quota_balances qb
-		 WHERE qb.subscription_id IN ? AND `+trafficQuotaWindowCond+`
-		 ORDER BY qb.id FOR UPDATE`, subIDs, wNow, wGrace).Scan(&out).Error
+		  JOIN subscriptions s ON s.id = qb.subscription_id
+		 WHERE qb.subscription_id IN ? AND `+trafficQuotaSubCond+`
+		 ORDER BY qb.id FOR UPDATE OF qb`, args...).Scan(&out).Error
 	return out, mapErr(err)
 }
 

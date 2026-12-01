@@ -44,7 +44,6 @@ type PullRow struct {
 // 同一行的周期末顺带取出（信息节点的「距下次重置」），不另查一次。
 func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) (PullRow, bool, error) {
 	var row PullRow
-	wNow, wGrace := trafficQuotaWindow(now)
 	err := r.d.Conn(ctx).Raw(`
 		SELECT sc.id AS credential_id,
 		       sc.token_hash,
@@ -72,11 +71,11 @@ func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) 
 		  LEFT JOIN LATERAL (
 			SELECT qb.limit_value, qb.bonus_value, qb.consumed, qb.period_end
 			  FROM quota_balances qb
-			 WHERE qb.subscription_id = s.id AND `+trafficQuotaWindowCond+`
+			 WHERE qb.subscription_id = s.id AND `+trafficQuotaSubCond+`
 			 ORDER BY (qb.limit_value IS NULL), (qb.limit_value + qb.bonus_value - qb.consumed), qb.period_end DESC NULLS LAST
 			 LIMIT 1
 		  ) q ON true
-		 WHERE sc.token_hash = ?`, wNow, wGrace, hash).Scan(&row).Error
+		 WHERE sc.token_hash = ?`, append(trafficQuotaSubArgs(now), hash)...).Scan(&row).Error
 	if err != nil {
 		return PullRow{}, false, mapErr(err)
 	}

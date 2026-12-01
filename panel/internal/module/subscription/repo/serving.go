@@ -23,7 +23,7 @@ type ServingRow struct {
 }
 
 // ServingSubscriptions 一条 SQL 取全部订阅侧可服务的订阅，按 node_uid 升序：
-// status = 'active' 且到期时间晚于 now、不是待激活（分销订阅客户第一次拉取才激活，激活时通知名单）；流量没耗尽——本期窗口（trafficQuotaWindowCond）里没有任何一行
+// status = 'active' 且到期时间晚于 now、不是待激活（分销订阅客户第一次拉取才激活，激活时通知名单）；流量没耗尽——本期窗口（trafficQuotaSubCond）里没有任何一行
 // remaining <= 0（remaining 是生成列 = limit + bonus − consumed，含本期送的量；不限量行为 NULL 不算）。
 // 一个指标可以有多个周期（如 total + day），任一限量行用满都算耗尽，与扣量取「最紧的那行」同一口径；
 // 一次性套餐流量用完后订阅仍 active，但不进名单，直到期末。
@@ -35,20 +35,21 @@ type ServingRow struct {
 // 每行的配额走 quota_balances_sub_metric_period_key 前缀探测；不需要新索引。
 func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs []uuid.UUID) ([]ServingRow, error) {
 	var out []ServingRow
-	wNow, wGrace := trafficQuotaWindow(now)
 	exhausted := `NOT EXISTS (SELECT 1 FROM quota_balances qb
-		                    WHERE qb.subscription_id = s.id AND ` + trafficQuotaWindowCond + `
+		                    WHERE qb.subscription_id = s.id AND ` + trafficQuotaSubCond + `
 		                      AND qb.remaining IS NOT NULL AND qb.remaining <= 0)`
-	args := []any{now, wNow, wGrace}
-	cond := exhausted
+	cond, condArgs := exhausted, trafficQuotaSubArgs(now)
 	if len(adminIDs) > 0 {
 		cond = `(s.user_id IN ? OR ` + exhausted + `)`
-		args = []any{now, adminIDs, wNow, wGrace}
+		condArgs = append([]any{adminIDs}, condArgs...)
 	}
 	// 订阅自己已过期（或已停用）但绑着有效独立节点授权的也进名单（用户 2026-11-21 定：买了独立节点，套餐过期不影响它），
-	// 带 grant_only 标记，名单只放行它的授权节点；这类行不看流量窗口（过期订阅的配额窗口已不再滚动）。
+	// 带 grant_only 标记，名单只放行它的授权节点。流量与生效中的同一口径（cond）：过期后配额不再滚动，
+	// 按冻住的最后一期判，用完就出名单（用户 12-01 定，trafficQuotaSubCond）。
 	// 分销订阅不适用（NOT s.reseller），与订阅拉取同一口径（service/pull.go 的 pullGrantOnly）：链接已经拉不到，名单也不留
-	args = append([]any{now}, append(args, now, now)...)
+	args := append([]any{now, now}, condArgs...)
+	args = append(args, now, now)
+	args = append(args, condArgs...)
 	err := r.d.Conn(ctx).Raw(`
 		SELECT s.id, s.user_id, s.plan_id, s.plan_version_id, s.node_uid, s.proxy_uuid, s.device_limit, s.throttle_kbps_override,
 		       s.current_period_end AS period_end,
@@ -58,7 +59,8 @@ func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs
 		   AND ((s.status = 'active' AND s.current_period_end > ? AND `+cond+`)
 		        OR (NOT (s.status = 'active' AND s.current_period_end > ?) AND NOT s.reseller
 		            AND EXISTS (SELECT 1 FROM node_grants g WHERE g.subscription_id = s.id AND g.status = 'active'
-		                           AND (g.expires_at IS NULL OR g.expires_at > ?))))
+		                           AND (g.expires_at IS NULL OR g.expires_at > ?))
+		            AND `+cond+`))
 		 ORDER BY s.node_uid`, args...).Scan(&out).Error
 	if err != nil {
 		return nil, mapErr(err)
