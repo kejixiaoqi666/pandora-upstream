@@ -75,8 +75,14 @@ case "$1" in
     out=""; prev=""
     for a in "$@"; do [ "$prev" = -o ] && out="$a"; prev="$a"; done
     printf 'gobuild:%s\n' "${FAKE_GO_BUILD_TC:-$(effective)}" >"$out"
-    # FAKE_GO_BUILD_TAGS 模拟 go env 文件里的 GOFLAGS=-tags=…：GOFLAGS='' 等于没设，go 会回落到它
-    [ -z "${FAKE_GO_BUILD_TAGS:-}" ] || printf 'gotags:%s\n' "$FAKE_GO_BUILD_TAGS" >>"$out" ;;
+    # FAKE_GO_BUILD_TAGS 模拟 go env 文件里的 GOFLAGS=-tags=…：GOFLAGS='' 等于没设，go 会回落到它。
+    # FAKE_GO_TAGGED=panel|pdnd 只污染一种产物（面板是 bin/pandora，其余是节点端），两种各自都要被拒
+    case "${FAKE_GO_TAGGED:-all}:$out" in
+      all:* | panel:*/bin/pandora) tagged=1 ;;
+      pdnd:*/bin/pandora | panel:*) tagged=0 ;;
+      *) tagged=1 ;;
+    esac
+    [ -z "${FAKE_GO_BUILD_TAGS:-}" ] || [ "$tagged" = 0 ] || printf 'gotags:%s\n' "$FAKE_GO_BUILD_TAGS" >>"$out" ;;
   run)
     # 只有 go run ./cmd/pandora migrate manifest：FAKE_GO_RUN_HELP=1 时像不认识子命令的程序那样打印帮助、退 0
     if [ "${FAKE_GO_RUN_HELP:-}" = 1 ]; then printf 'Usage:\n  pandora migrate [command]\n'
@@ -250,8 +256,11 @@ if run_build FAKE_GO_BUILD_TC=go1.20.0 "${GEOIP_ENV[@]}"; then fail 'wrong binar
 grep -q 'was built with' "$T/stderr" || fail "binary mismatch message missing: $(cat "$T/stderr")"
 
 # 发布包不许带构建标签：GOFLAGS='' 在 Go 看来等于没设，会回落到 go env 文件里的 GOFLAGS（如 -tags=dev，带上就把 /__dev 发出去了）
-if run_build FAKE_GO_BUILD_TAGS=dev "${GEOIP_ENV[@]}"; then fail 'binary built with -tags=dev was accepted'; fi
-grep -q 'build tags' "$T/stderr" || fail "build tags message missing: $(cat "$T/stderr")"
+# 面板、节点端分别单独受污染，各自都要被拒（只测两种一起污染时，先构建的节点端先失败，掩盖面板没被核）
+if run_build FAKE_GO_BUILD_TAGS=dev FAKE_GO_TAGGED=panel "${GEOIP_ENV[@]}"; then fail 'panel binary built with -tags=dev was accepted'; fi
+grep -q 'bin/pandora was built with build tags' "$T/stderr" || fail "panel build tags message missing: $(cat "$T/stderr")"
+if run_build FAKE_GO_BUILD_TAGS=dev FAKE_GO_TAGGED=pdnd "${GEOIP_ENV[@]}"; then fail 'pdnd binary built with -tags=dev was accepted'; fi
+grep -q 'pdnd-dist/pandora-native-linux-[a-z0-9]* was built with build tags' "$T/stderr" || fail "pdnd build tags message missing: $(cat "$T/stderr")"
 
 printf 'module example.test/panel\ngo 1.26\n' >"$T/tree/panel/go.mod"
 if run_build "${GEOIP_ENV[@]}"; then fail 'go directive without patch was accepted'; fi
