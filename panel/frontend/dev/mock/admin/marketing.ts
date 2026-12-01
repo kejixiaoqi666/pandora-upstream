@@ -474,7 +474,7 @@ export const marketing: MockModule = {
       if (extra) return ctx.fail(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
       const norm = normalizeCoupon(body, true)
       if ('status' in norm) return reply(ctx, norm)
-      if (coupons.some((c) => c.code === norm.code)) return ctx.fail(409, 'conflict', '这个优惠码已经存在')
+      if (coupons.some((c) => c.code === norm.code)) return ctx.fail(409, 'conflict', '这个优惠码已经存在（可能是已删除的券），换一个')
       const c: Coupon = { ...norm, id: randomUUID(), redeemed_count: 0, status: 'active', created_at: new Date().toISOString() }
       coupons.unshift(c)
       ctx.send(200, { id: c.id, code: c.code })
@@ -632,7 +632,7 @@ export const marketing: MockModule = {
       if (maxUse < 0 || maxUse > 10000) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { limits: '每人限兑次数在 0 到 10000 之间' })
       if (c.new_user_only && c.paid_user_only) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { conditions: '「仅新用户」和「仅付费用户」互斥，同时勾选等于谁都不能兑' })
       const id = text(body.id)
-      if (templates.some((t) => t.name === name && t.id !== id)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { name: '已经有同名的礼品卡了' })
+      if (templates.some((t) => t.name === name && t.id !== id)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { name: '已经有同名的礼品卡了（可能是已删除的），换一个名字' })
       const fields = { name, status, rewards: r, conditions: c, limits: l }
       if (id) {
         const t = templates.find((x) => x.id === id)

@@ -255,7 +255,7 @@ func (s *Service) CreateProvider(ctx context.Context, in CreateProviderInput) (P
 		}
 		if err := s.repo.InsertProvider(ctx, p); err != nil {
 			if errors.Is(err, repo.ErrDuplicate) {
-				return errs.Newf(errs.Conflict, "渠道编码已存在，请换一个")
+				return errs.Newf(errs.Conflict, "渠道编码已存在（可能是已删除的渠道），请换一个")
 			}
 			return err
 		}

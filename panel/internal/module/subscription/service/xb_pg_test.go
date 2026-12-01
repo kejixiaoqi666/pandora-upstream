@@ -85,6 +85,18 @@ func TestPGSignupTrialSkips(t *testing.T) {
 	if n := countRows(t, e, ctx, `SELECT count(*) FROM subscriptions WHERE user_id = ?`, user3); n != 0 {
 		t.Fatal("无 current_version_id 的 draft 套餐不应开通")
 	}
+
+	// 已删除（软删）的套餐：注册设置里还指着它也不开通（PR #79 审查建议）
+	user4 := newUser(t, e, ctx)
+	gone, goneVersion := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(gib)})
+	e.exec(t, ctx, `UPDATE plans SET current_version_id = ?, status = 'active', deleted_at = now(), visibility = 'hidden', recommended = false,
+		allow_new_purchase = false, allow_renewal = false, allow_upgrade = false WHERE id = ?`, goneVersion, gone)
+	if err := e.svc.GrantSignupTrial(ctx, user4, gone, 24); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, e, ctx, `SELECT count(*) FROM subscriptions WHERE user_id = ?`, user4); n != 0 {
+		t.Fatal("已删除的套餐不应开通注册试用")
+	}
 }
 
 func TestPGSignupTrialUniqueByUser(t *testing.T) {

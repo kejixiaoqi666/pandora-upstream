@@ -47,9 +47,12 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) (DeletePreview, erro
 			return err
 		}
 		out = previewOf(rows)
-		if _, err := s.repo.DeleteSlug(ctx, out.Slug); err != nil {
+		// 版本数以真删掉的行数为准：锁住之后才插进来的新版本也一起删了，审计与回包要算上它
+		n, err := s.repo.DeleteSlug(ctx, out.Slug)
+		if err != nil {
 			return err
 		}
+		out.Versions = int(n)
 		return s.audit.Write(ctx, auditsvc.Event{
 			Action:       ActionDeleted,
 			ResourceType: ResourcePage,

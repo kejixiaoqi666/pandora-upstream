@@ -677,6 +677,32 @@ sudo systemd-run --pipe --quiet --uid=pandora -p EnvironmentFile=/etc/pandora/se
 
 迁移本身报错（约束不满足、守卫拒绝），或 Down 被拒：带上完整输出和 `migrate status`，提给开发。
 
+### 升级到带套餐软删（迁移 00187）的版本之前
+
+00187 把「带当前版本的草稿套餐」（00113 把原来的归档套餐改成了这种草稿）一律转成已删除：从后台默认列表消失、不能再编辑，老用户用到到期、不能续费。升级前先只读看一眼会转哪些，有拿不准的（比如 00113 之后有人把某个套餐手动改回草稿准备再卖）先问开发，不要等迁移跑完再补救。都是只读查询，用 `pandora_owner` 或 postgres 在面板库里跑：
+
+```sql
+-- 会被转成已删除的套餐，以及每个还有多少生效订阅（这些用户到期后不能续费）
+SELECT p.id, p.name, p.updated_at,
+       (SELECT count(*) FROM subscriptions s WHERE s.plan_id = p.id AND s.status = 'active') AS live_subs
+  FROM plans p
+ WHERE p.status = 'draft' AND p.current_version_id IS NOT NULL;
+
+-- 其中 00113 之后才改动过的（不是 00113 转出来的、可能是有人后来手动改的），重点核对
+SELECT p.id, p.name, p.updated_at
+  FROM plans p, goose_db_version g
+ WHERE g.version_id = 113 AND g.is_applied
+   AND p.status = 'draft' AND p.current_version_id IS NOT NULL AND p.updated_at > g.tstamp;
+
+-- 注册试用套餐：如果它在上面的名单里，转成已删除后注册试用会跳过开通（日志有 Warn），升级后到注册设置换一个
+SELECT value FROM settings WHERE key = 'signup.trial_plan_id';
+
+-- 这些套餐绑着的权限组：转成已删除后绑定不再挡删组，删组时一起放掉
+SELECT pnp.pool_id, p.name
+  FROM plan_node_pools pnp JOIN plans p ON p.id = pnp.plan_id
+ WHERE p.status = 'draft' AND p.current_version_id IS NOT NULL;
+```
+
 ---
 
 ## 11. 节点机侧（pdnd）

@@ -15,7 +15,7 @@ import (
 )
 
 // errTemplateNameTaken 是模板重名。
-var errTemplateNameTaken = errs.Invalid(map[string]string{"name": "已经有同名的礼品卡了"})
+var errTemplateNameTaken = errs.Invalid(map[string]string{"name": "已经有同名的礼品卡了（可能是已删除的），换一个名字"})
 
 // ListTemplates 后台模板列表，带每个模板的码数与已兑换数：deleted 为假列未归档的，为真只列已删除的（带删除人与时间）。
 // SQL 条数与模板数无关。

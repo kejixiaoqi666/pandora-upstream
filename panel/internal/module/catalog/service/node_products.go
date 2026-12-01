@@ -132,6 +132,9 @@ func (s *Service) CreateNodeProduct(ctx context.Context, in NodeProductInput) (N
 		if !ok {
 			return NodeProduct{}, nodeProductInvalid("plan_id", "套餐不存在")
 		}
+		if plan.DeletedAt != nil {
+			return NodeProduct{}, nodeProductInvalid("plan_id", "套餐已删除，换一个套餐")
+		}
 		if plan.Kind != KindSubscription {
 			return NodeProduct{}, nodeProductInvalid("plan_id", "独立节点只能挂在订阅套餐下，一次性套餐不能买")
 		}

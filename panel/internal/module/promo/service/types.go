@@ -168,7 +168,7 @@ var (
 // 后台与下单链路的其它错误。
 var (
 	// ErrCodeExists 是新建时券码已存在。
-	ErrCodeExists = errs.Newf(errs.Conflict, "这个优惠码已经存在")
+	ErrCodeExists = errs.Newf(errs.Conflict, "这个优惠码已经存在（可能是已删除的券），换一个")
 	// ErrOrderHasCoupon 是这张订单已经占用过一张券。
 	ErrOrderHasCoupon = errs.Newf(errs.Conflict, "这张订单已经用过优惠码")
 	// ErrNotHeld 是释放或确认时这张订单没有占用中的券（已释放、已确认或从未占用）。

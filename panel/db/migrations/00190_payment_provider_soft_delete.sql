@@ -6,6 +6,8 @@
 -- 不因删除丢钱（停用会让回调被拒）。只有 payment 的 repo 读写这两列。
 --   payment_providers_deleted_closed：已删除的一定不收新单，库里钉住。
 -- 锁与耗时（一个事务）：渠道表是十行量级的小表，加可空列只改目录，CHECK 扫一遍全表，毫秒级。
+--   deleted_by 的外键要在 users 上拿 SHARE ROW EXCLUSIVE 锁并持到提交：这期间 users 不能写（注册、登录记时间、改资料会等），读不受影响；
+--   新列全是空值，外键校验扫一遍这张小表就过，整笔毫秒级。users 上有长事务时拿不到锁，5 秒 lock_timeout 后整笔回滚。
 --   预检：无需。
 --   失败回滚：任一步失败整笔回滚，库停在上一版，重试即可。
 SET LOCAL lock_timeout = '5s';

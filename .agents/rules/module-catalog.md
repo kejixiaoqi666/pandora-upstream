@@ -25,4 +25,5 @@ globs:
   - 没用过的由 `purge_plan`（00175，按外键逐条核对，以后新加引用套餐的表自动算进去）物理删除连同子表；用过的软删：`deleted_at` / `deleted_by`（迁移 00187），关掉新购、续费、换入并隐藏（CHECK `plans_deleted_closed` 钉住），老用户跑到到期、不能续费；订单与账本照常显示原名。注册试用套餐两种都不行（`ErrPlanIsTrial`，`Fix` 指向注册设置）。`PlanDeleted(ctx, planID)`（`service/plan_delete.go`）FOR SHARE 读删除状态，给 order 结算与付款前判停售用，与删套餐互斥。
   - 预检在事务里用同一个 `purge_plan` 试删再撤回，口径与真删一致；返回删除方式，删不掉时给原因与 `Fix`。
   - 列表 `deleted=1` 只列已删除的，带 `deleted_at` 与删除人邮箱（`fillDeletedBy`，一条 SQL）；默认列表、排序（`ReorderPlans`）、在售判定都不含已删除的。00187 把 00113 留下的「带 current_version_id 的草稿」（原来的归档套餐）转成已删除（第 36 项）。
+  - 已删除的套餐不能再挂新的独立节点商品（`CreateNodeProduct` 回 422 `plan_id`「套餐已删除，换一个套餐」）；注册试用指着已删除的套餐时 subscription 的 `GrantSignupTrial` 跳过开通（注册设置不校验试用套餐还在不在）。套餐码、券码、渠道编码、礼品卡名在库里的唯一约束含已删除的行，撞上时文案写「可能是已删除的」。
   - 独立节点商品：`NodeProductsOfNode(nodeID)` 给 node 删除预检列出，`ArchiveNodeProductsOfNode(ctx, nodeID)` 在删节点的事务里（经 order 的 `WindDownNodeSales`）把这个节点的商品下架（`service/node_products_delete.go`）。

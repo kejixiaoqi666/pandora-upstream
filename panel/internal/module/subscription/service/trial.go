@@ -40,8 +40,9 @@ func (s *Service) GrantSignupTrial(ctx context.Context, userID, planID uuid.UUID
 			return err
 		}
 		plan, ok := plans[planID]
-		if !ok || plan.CurrentVersionID == nil {
-			plog.From(ctx).Warn("注册试用套餐不存在或未配置当前版本，跳过开通",
+		// 已删除的套餐不能新开（注册设置不校验试用套餐还在不在，删套餐只挡「正是试用套餐」的那一刻）
+		if !ok || plan.CurrentVersionID == nil || plan.DeletedAt != nil {
+			plog.From(ctx).Warn("注册试用套餐不存在、已删除或未配置当前版本，跳过开通",
 				zap.String("user_id", userID.String()),
 				zap.String("plan_id", planID.String()))
 			return nil

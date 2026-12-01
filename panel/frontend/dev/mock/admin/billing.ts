@@ -731,7 +731,7 @@ export const billing: MockModule = {
         if (!str(body.key).trim()) f.key = '必填'
         if ((adapter === 'btcpay' || adapter === 'coinbase') && !str(body.webhook_secret).trim()) f.webhook_secret = '必填'
         if (Object.keys(f).length || !('ok' in parsed)) return invalid(f)
-        if (providers.some((p) => p.code === code)) return err(409, 'conflict', '渠道编码已存在，请换一个')
+        if (providers.some((p) => p.code === code)) return err(409, 'conflict', '渠道编码已存在（可能是已删除的渠道），请换一个')
         const p: Provider = {
           id: randomUUID(),
           code,

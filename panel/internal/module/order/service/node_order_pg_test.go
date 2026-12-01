@@ -85,6 +85,16 @@ func TestNodeOrderLifecyclePG(t *testing.T) {
 	if _, err := cat.CreateNodeProduct(ctx, catalogsvc.NodeProductInput{NodeID: node}); codeOf(err) != errs.ValidationFailed {
 		t.Fatalf("新商品缺套餐应拒绝，得 %v", err)
 	}
+	// 挂已删除的套餐也拒（PR #79 审查建议）
+	gonePlan, _, _ := e.mkPlan(t, ctx, 3000, "month")
+	if err := e.exec(ctx, `UPDATE plans SET deleted_at = now(), visibility = 'hidden', recommended = false, allow_new_purchase = false,
+		allow_renewal = false, allow_upgrade = false WHERE id = ?`, gonePlan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cat.CreateNodeProduct(ctx, catalogsvc.NodeProductInput{PlanID: gonePlan, NodeID: node, Name: "挂已删套餐",
+		Prices: []catalogsvc.NodePriceInput{{Interval: "month", IntervalCount: 1, Amount: dec("10")}}}); codeOf(err) != errs.ValidationFailed {
+		t.Fatalf("挂已删除的套餐应 422，得 %v", err)
+	}
 	var monthPrice, quarterPrice uuid.UUID
 	for _, p := range prod.Prices {
 		if p.IntervalCount == 1 {

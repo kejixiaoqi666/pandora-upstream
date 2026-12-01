@@ -12,4 +12,4 @@ globs:
   - `<!--access start-->…<!--access end-->` 区块：没有生效订阅时整块换成 `AccessDeniedNotice`；起始标记没闭合时到文末都算区块（宁可多藏）。
   - 列表搜索：SQL 先按原文粗筛；没有在用套餐的用户再取正文、用 `SearchHit` 剔掉区块（连内容，切分与渲染同一个 `processAccessBlocks`）复核，搜不到区块里的字；列表照旧不返回正文。
 - 每次保存是一个新版本（同一 slug 版本号递增，乐观锁 `ExpectedLatestVersion`）；发布时只归档「同一受众」（限定套餐与可见性都相同）里已发布的旧版本，受众不同的旧版本照常可见。
-- 删内容页（C2，`service/delete.go`，`DELETE /content-pages/:id`、预检 `GET /content-pages/:id/delete-preview`，id 是这篇任一版本的 id）：没有表引用内容页，同一 slug 的全部版本一起物理删除，删后用户端帮助中心立刻没有、slug 可以重新用；预检只读，返回 slug、最新标题、版本数与其中已发布的数。删了没有「已删除」列表，删除人与时间以审计 `content.deleted` 为准。
+- 删内容页（C2，`service/delete.go`，`DELETE /content-pages/:id`、预检 `GET /content-pages/:id/delete-preview`，id 是这篇任一版本的 id）：没有表引用内容页，同一 slug 的全部版本一起物理删除，删后用户端帮助中心立刻没有、slug 可以重新用；预检只读，返回 slug、最新标题、版本数与其中已发布的数；真删时回包与审计的版本数取 DELETE 实际删掉的行数（锁住之后才插进来的新版本也算上）。删了没有「已删除」列表，删除人与时间以审计 `content.deleted` 为准。
