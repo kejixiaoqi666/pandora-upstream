@@ -119,6 +119,103 @@ func TestLegacyNodeTalksToNewPanel(t *testing.T) {
 	}
 }
 
+// preRoutingFile 返回删掉分流规则集、审计、出站组健康、连接数上限这几样字段与消息的 node.proto 描述，
+// 代表还没升级的节点端与面板。
+func preRoutingFile(t *testing.T) protoreflect.FileDescriptor {
+	t.Helper()
+	fdp := protodesc.ToFileDescriptorProto(File_pandora_node_v1_node_proto)
+	newMessages := map[string]bool{"RuleSets": true, "RuleSet": true, "AuditReport": true, "AuditHit": true, "AuditAck": true, "OutboundGroupMember": true}
+	newFields := map[string]map[int32]bool{
+		"SessionRequest":  {20: true},
+		"SessionResponse": {20: true, 21: true},
+		"Hello":           {11: true},
+		"NodeRuntime":     {7: true},
+		"User":            {5: true},
+	}
+	var msgs []*descriptorpb.DescriptorProto
+	for _, m := range fdp.MessageType {
+		if newMessages[m.GetName()] {
+			continue
+		}
+		if drop := newFields[m.GetName()]; drop != nil {
+			var fields []*descriptorpb.FieldDescriptorProto
+			for _, f := range m.Field {
+				if !drop[f.GetNumber()] {
+					fields = append(fields, f)
+				}
+			}
+			m.Field = fields
+		}
+		msgs = append(msgs, m)
+	}
+	fdp.MessageType = msgs
+	fd, err := protodesc.NewFile(fdp, nil)
+	if err != nil {
+		t.Fatalf("构造旧版描述失败：%v", err)
+	}
+	return fd
+}
+
+// decodeLegacy 用旧版描述解析新代码编出的消息：解析不能失败，新字段只进未知字段。
+func decodeLegacy(t *testing.T, legacy protoreflect.FileDescriptor, name protoreflect.Name, m proto.Message) *dynamicpb.Message {
+	t.Helper()
+	wire, err := proto.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := dynamicpb.NewMessage(legacy.Messages().ByName(name))
+	if err := proto.Unmarshal(wire, old); err != nil {
+		t.Fatalf("旧版解析 %s 失败：%v", name, err)
+	}
+	return old
+}
+
+// 新面板下发的 rule_sets、audit_ack 旧节点认不出、照常往下走；新节点发的 audit_report 旧面板同样忽略。
+func TestRoutingMessagesIgnoredByLegacyPeer(t *testing.T) {
+	legacy := preRoutingFile(t)
+	for _, tc := range []struct {
+		name protoreflect.Name
+		msg  proto.Message
+	}{
+		{"SessionResponse", &SessionResponse{Seq: 3, Body: &SessionResponse_RuleSets{RuleSets: &RuleSets{Sets: []*RuleSet{{Sha256: "ab", Content: []byte(`{"domain":["example.com"]}`)}}}}}},
+		{"SessionResponse", &SessionResponse{Seq: 3, Body: &SessionResponse_AuditAck{AuditAck: &AuditAck{ReportId: "r1"}}}},
+		{"SessionRequest", &SessionRequest{Seq: 3, Body: &SessionRequest_AuditReport{AuditReport: &AuditReport{ReportId: "r1", Hits: []*AuditHit{{NodeId: "n", Uid: 7, AuditId: 2, Hits: 9}}}}}},
+	} {
+		old := decodeLegacy(t, legacy, tc.name, tc.msg)
+		if got := old.Get(old.Descriptor().Fields().ByName("seq")).Uint(); got != 3 {
+			t.Fatalf("%s 的 seq 应保留，实际 %d", tc.name, got)
+		}
+		if which := old.WhichOneof(old.Descriptor().Oneofs().ByName("body")); which != nil {
+			t.Fatalf("旧版不该认出新消息，却解成了 %s", which.Name())
+		}
+		if len(old.GetUnknown()) == 0 {
+			t.Fatal("未知字段应原样保留")
+		}
+	}
+}
+
+// 已有消息里新加的字段（Hello.rule_set_sha256、NodeRuntime.outbound_groups、User.conn_limit）旧版只当未知字段，
+// 原有字段照常解出：旧节点收到带 conn_limit 的名单，uid、限速、设备数不变。
+func TestNewFieldsInExistingMessagesKeepOldFields(t *testing.T) {
+	legacy := preRoutingFile(t)
+	u := decodeLegacy(t, legacy, "User", &User{Uid: 42, Uuid: "u", SpeedLimitKbps: 1000, DeviceLimit: 3, ConnLimit: 64})
+	fs := u.Descriptor().Fields()
+	if u.Get(fs.ByName("uid")).Int() != 42 || u.Get(fs.ByName("speed_limit_kbps")).Uint() != 1000 || u.Get(fs.ByName("device_limit")).Uint() != 3 {
+		t.Fatalf("旧节点解出的名单字段不对：%v", u)
+	}
+	if len(u.GetUnknown()) == 0 {
+		t.Fatal("conn_limit 应进未知字段")
+	}
+	h := decodeLegacy(t, legacy, "Hello", &Hello{AgentVersion: "new", Features: []string{"rule_sets_v1"}, RuleSetSha256: []string{"ab"}})
+	if h.Get(h.Descriptor().Fields().ByName("agent_version")).String() != "new" {
+		t.Fatal("旧面板解出的 Hello 不对")
+	}
+	rt := decodeLegacy(t, legacy, "NodeRuntime", &NodeRuntime{NodeId: "n", Reason: "x", OutboundGroups: []*OutboundGroupMember{{Group: "g", Member: "m", Up: true}}})
+	if rt.Get(rt.Descriptor().Fields().ByName("node_id")).String() != "n" || rt.Get(rt.Descriptor().Fields().ByName("reason")).String() != "x" {
+		t.Fatal("旧面板解出的 NodeRuntime 不对")
+	}
+}
+
 // 场景编号写进线格式，只增不改：这张表任何一行变了都是破坏性改动。
 func TestDefenseScenarioNumbersAreFrozen(t *testing.T) {
 	want := map[DefenseScenario]int32{
