@@ -16,8 +16,10 @@ package kernel
 //     外层注销后快照也不会把还在用的计数器删掉（删了，后面的字节就加在没人上报的计数器上）。
 //   - UDP 子流按包路由，每个目标占一个上游 socket，计入本入站该用户的 UDP 会话名额。
 //   - sing-mux 用裸 go 起子流（v0.3.7 server.go），不经适配器的连接 goroutine：两个回调入口
-//     自己进入站的 wg（singMuxTrack，入站关停与换代等它们收尾，退场流量才记全），自己 recover
-//     （路由、拨号里的 panic 只断这一条子流，不带崩进程）。
+//     自己进入站的 wg（singMuxTrack；ShadowTLS 接的是内层 SS 的，它的 Close 末尾关内层），
+//     适配器 Close 等完 wg 才返回，所以 Close 正常等完时最终快照晚于子流的计数。关停、换代经
+//     closeAdapterBounded 最多等 adapterCloseTimeout（缺省 3 秒），超时就不再等，那时仍在
+//     转发的子流记不全。两个入口自己 recover（路由、拨号、回写里的 panic 只断这一条子流）。
 
 import (
 	"context"
@@ -190,6 +192,13 @@ func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 			}
 		}
 	})
+	// 任何退出（含下行写 panic）都先关两端、等喂包协程收尾，才轮到上面的 release 与 wg.Done
+	// （defer 后进先出）：喂包协程可能正卡在写上游，返回后还要 Add。
+	defer func() {
+		_ = conn.Close()
+		_ = routed.Close()
+		<-feedDone
+	}()
 	writer := bufio.NewNetPacketWriter(conn)
 	packet := make([]byte, singMuxUDPMaxPacket)
 	for {
@@ -202,6 +211,4 @@ func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 			break
 		}
 	}
-	_ = conn.Close()
-	<-feedDone
 }

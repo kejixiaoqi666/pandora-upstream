@@ -267,8 +267,11 @@ func (a *shadowTLSAdapter) Close() error {
 		_ = conn.Close()
 	}
 	a.wg.Wait()
-	return nil
+	// 内层 SS 从不 Start，但 sing-mux 子流进的是它的 wg（singMuxTrack 接的是 inner），
+	// 外层连接都收尾之后再关它、等子流转发完。
+	return a.inner.Close()
 }
+
 func (a *shadowTLSAdapter) removeActive(conn net.Conn) {
 	a.mu.Lock()
 	delete(a.active, conn)

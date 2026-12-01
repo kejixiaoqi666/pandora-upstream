@@ -117,11 +117,18 @@ func (c *uotRoutedPacketConn) ensureUpstream(destination M.Socksaddr) (*uotUpstr
 	if q := c.limits.quota; q != nil && !q.acquire(c.limits.userID) {
 		return nil, errUOTTargetLimit
 	}
+	// 名额入表之前归这里：没入表就退出（出错、已关、撞上并发建好的同一目标、ListenUDP 里 panic）
+	// 都在这里还；入表之后交给表，由 drop / Close 还。
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			c.releaseQuota()
+		}
+	}()
 	meta := c.baseMeta
 	meta.Domain, meta.IP, meta.Port = destination.Fqdn, destination.Addr, destination.Port
 	conn, err := c.plane.ListenUDP(c.ctx, meta, destination)
 	if err != nil {
-		c.releaseQuota()
 		return nil, err
 	}
 	upstream := newUOTUpstream(conn)
@@ -129,17 +136,16 @@ func (c *uotRoutedPacketConn) ensureUpstream(destination M.Socksaddr) (*uotUpstr
 	if c.closed {
 		c.mu.Unlock()
 		_ = conn.Close()
-		c.releaseQuota()
 		return nil, net.ErrClosed
 	}
 	if existing := c.upstreams[key]; existing != nil {
 		existing.touch()
 		c.mu.Unlock()
 		_ = conn.Close()
-		c.releaseQuota()
 		return existing, nil
 	}
 	c.upstreams[key] = upstream
+	handedOff = true
 	c.mu.Unlock()
 	c.janitorOnce.Do(func() { go c.reapIdle() })
 	go c.readUpstream(key, upstream)
