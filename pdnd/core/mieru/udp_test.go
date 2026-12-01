@@ -85,7 +85,10 @@ func TestNativeMieruUDPRoutedPacketLoop(t *testing.T) {
 	}
 	client.Close()
 	select {
-	case <-finished:
+	case err := <-finished:
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("客户端关闭后 UDP 循环应以 EOF 结束，实际 %v", err)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("native Mieru UDP loop did not stop")
 	}

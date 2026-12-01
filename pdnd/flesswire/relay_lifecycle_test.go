@@ -3,6 +3,8 @@ package flesswire
 import (
 	"context"
 	"crypto/tls"
+	"errors"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -135,5 +137,8 @@ func TestOwnerRelayCloseInterruptsTLSWrite(t *testing.T) {
 		<-closed
 		t.Fatal("中继关闭被TLS写锁阻塞")
 	}
-	<-done
+	// 写端先看到 tls.Conn 已关（net.ErrClosed）还是底层 pipe 已关（io.ErrClosedPipe）取决于调度，两者都是「连接已关」
+	if err := <-done; !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("中继关闭后挂起的写应以连接已关结束，实际 %v", err)
+	}
 }

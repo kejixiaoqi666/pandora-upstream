@@ -52,7 +52,10 @@ func TestTLSInboundSilentConnDoesNotBlockAccept(t *testing.T) {
 			closed := make(chan error, 1)
 			go func() { closed <- adapter.Close() }()
 			select {
-			case <-closed:
+			case err := <-closed:
+				if err != nil {
+					t.Fatalf("Close 返回错误：%v", err)
+				}
 			case <-time.After(2 * time.Second):
 				t.Fatal("Close 被握手中的静默连接拖住")
 			}

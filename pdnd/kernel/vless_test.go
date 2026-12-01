@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
@@ -413,7 +414,10 @@ func TestVLESSAdapterRealityXHTTPH3Bridge(t *testing.T) {
 		t.Fatalf("proto=%s code=%d body=%q", resp.Proto, resp.StatusCode, body)
 	}
 	select {
-	case <-targetHandshake:
+	case err := <-targetHandshake:
+		if err != nil && !errors.Is(err, io.EOF) {
+			t.Fatalf("reality target handshake: %v", err)
+		}
 		// The REALITY handoff intentionally consumes the target server flight
 		// without completing the target-side TLS session; EOF here is expected.
 	case <-time.After(2 * time.Second):

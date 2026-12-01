@@ -361,7 +361,10 @@ func newSessionFixture(t *testing.T, pki *testPKI, id *Identity, fc *fakeControl
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-errc:
+		case err := <-errc:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Errorf("Run 退出时报错：%v", err)
+			}
 		case <-time.After(5 * time.Second):
 			t.Error("Run 未在 5s 内结束")
 		}

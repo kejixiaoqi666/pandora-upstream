@@ -278,7 +278,10 @@ func TestVMessAcceptLoopServesConnAfterEMFILE(t *testing.T) {
 		t.Fatalf("Close 应关掉会话连接，实际 %v", err)
 	}
 	select {
-	case <-closed:
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("Close 返回错误：%v", err)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Close 没有返回")
 	}
@@ -346,7 +349,10 @@ func TestVMessMKCPStartsAndCloses(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { closed <- adapter.Close() }()
 	select {
-	case <-closed:
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("vmess mKCP 入站 Close 返回错误：%v", err)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("vmess mKCP 入站 Close 没有返回")
 	}

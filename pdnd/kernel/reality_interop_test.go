@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -98,7 +99,10 @@ func TestPandoraRealityListenerXrayClientInterop(t *testing.T) {
 	_ = client.Close()
 	cancel()
 	select {
-	case <-serverDone:
+	case err := <-serverDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("reality listener stopped with %v, want context.Canceled", err)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("reality listener did not stop")
 	}

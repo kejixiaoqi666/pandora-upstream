@@ -38,7 +38,7 @@ func relayUDPDirections(ctx context.Context, interrupt <-chan error, stop func()
 	cancel()
 	stop()
 	for ; pending > 0; pending-- {
-		<-results
+		<-results //nolint:errcheck // 另一个方向是被 cancel / stop 打断的，它的返回只是打断的结果，不覆盖 result；写成 _ = 又会被 staticcheck S1005 判多余
 	}
 	return result
 }

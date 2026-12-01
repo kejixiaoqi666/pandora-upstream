@@ -42,8 +42,7 @@ func TestAsymmetricMigrationQueuedCancellation(t *testing.T) {
 			case <-time.After(time.Second):
 				cancel()
 				<-client.migrateGate
-				<-done
-				t.Fatal("等待上一轮迁移时不响应取消或关闭")
+				t.Fatalf("等待上一轮迁移时不响应取消或关闭（取消后返回 %v）", <-done)
 			}
 			if mode != "close" && client.ctx.Err() != nil {
 				t.Fatal("排队请求取消关闭了原逻辑会话")

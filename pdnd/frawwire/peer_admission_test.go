@@ -113,8 +113,7 @@ func TestPeerCloseWaitsForChannelConstruction(t *testing.T) {
 	select {
 	case <-closed:
 		close(release)
-		<-done
-		t.Fatal("Close在DataChannel构造仍在途时提前返回")
+		t.Fatalf("Close在DataChannel构造仍在途时提前返回（Open 返回 %v）", <-done)
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)

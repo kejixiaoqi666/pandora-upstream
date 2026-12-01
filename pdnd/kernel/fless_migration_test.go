@@ -99,8 +99,7 @@ func verifyFlessTCPMigrationMode(t *testing.T, ctx context.Context, client outbo
 		for range 4 {
 			if err := client.(interface{ MigrateDownlink(context.Context) error }).MigrateDownlink(ctx); err != nil {
 				_ = conn.Close()
-				<-readDone
-				t.Fatal("连续下载迁移失败：", err)
+				t.Fatalf("连续下载迁移失败：%v（读端：%v）", err, <-readDone)
 			}
 		}
 		if err := <-readDone; err != nil {

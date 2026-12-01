@@ -228,7 +228,10 @@ func TestVLESSMuxUDPEndAndDisconnectReleaseUpstreams(t *testing.T) {
 	_ = h.client.Close()
 	muxWaitUntil(t, "外层断开后全部上游被关", func() bool { return h.plane.closed.Load() == 2 })
 	select {
-	case <-h.done:
+	case err := <-h.done:
+		if err != nil {
+			t.Fatalf("handleVLESSMux 在外层断开后返回错误：%v", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("handleVLESSMux 没有在外层断开后退出")
 	}

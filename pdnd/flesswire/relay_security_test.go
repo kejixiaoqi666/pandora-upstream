@@ -71,8 +71,7 @@ func TestOwnerRelayRejectsUntrustedEndpoint(t *testing.T) {
 				}
 			case <-time.After(500 * time.Millisecond):
 				_ = left.Close()
-				<-done
-				t.Fatal("错误中继只等到客户端关闭，没有主动拒绝")
+				t.Fatalf("错误中继只等到客户端关闭，没有主动拒绝（关闭后返回 %v）", <-done)
 			}
 			_ = left.Close()
 			owner.owner.mu.Lock()
