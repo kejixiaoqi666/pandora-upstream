@@ -7,6 +7,7 @@ import {
   asnLine,
   ATTENTION_PATH,
   calmLine,
+  clampWindow,
   classTitle,
   dispositionOf,
   evidenceLine,
@@ -30,22 +31,24 @@ import {
   sortedEvidence,
   sourceReason,
   verdictLabel,
-  WINDOWS,
+  MIN_WINDOW_CAP_HOURS,
+  windowOptions,
 } from './logic'
 import { useDefenseSettings, useOverview } from './queries'
 import type { DefenseAttention, DefenseInbound, DefenseOverview, DefenseScenario, DefenseServer, DefenseSettings, DefenseSource } from './schemas'
 import css from './defense.module.css'
 
-const WINDOW_OPTIONS = WINDOWS.map(([hours, label]) => ({ value: String(hours), label }))
-
 export function OverviewTab() {
-  const [hours, setHours] = useState(24)
-  const overview = useOverview(hours)
+  const [picked, setHours] = useState(24)
+  const overview = useOverview(picked)
   const settings = useDefenseSettings()
+  // 窗口上限跟着小时统计的保留期走（后台「数据保留」）：超过的那几档不给选；已选的被调短了（后端已按上限夹过）就显示成最长的一档
+  const cap = overview.data?.max_window_hours ?? MIN_WINDOW_CAP_HOURS
+  const hours = clampWindow(picked, cap)
   return (
     <div className={css.stack}>
       <div className={css.toolbar}>
-        <Segmented label="统计窗口" options={WINDOW_OPTIONS} value={String(hours)} onChange={(v) => setHours(Number(v))} />
+        <Segmented label="统计窗口" options={windowOptions(cap)} value={String(hours)} onChange={(v) => setHours(Number(v))} />
         <span className={css.spacer} />
         {overview.data && <span className={css.faint}>更新于 {formatDateTime(overview.data.generated_at)}</span>}
       </div>

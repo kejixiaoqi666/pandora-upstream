@@ -4,6 +4,7 @@ import { activeRuleFor, defenseRulesRoutes, nodeRuleStats, ruleCounts } from './
 import { pools, servers } from './nodes-infra.ts'
 import { nodeTrafficRows, poolIDsOfServer } from './nodes.ts'
 import { ipIntelFetchPaused, recordAdminAudit } from './security.ts'
+import { defenseHourlyDays } from './system.ts'
 
 // ---------------------------------------------------------------------------
 // 节点防御（镜像 node/handler/defense.go + service/defense_settings.go）
@@ -199,7 +200,7 @@ const RISKS: Record<string, MockRisk | null> = {
   '203.0.113.201': { score: 90, band: 'severe', evidence: [ev('syn_scan', 80, '内核层判定为端口扫描：对没有监听的端口发 SYN 超过阈值'), ev('net_overseas_datacenter', 10, '海外机房 / 云网络（把握高）')] },
 }
 
-function overview(hours: number) {
+function overview(hours: number, maxHours: number) {
   const now = Date.now()
   const top = new Date(now)
   top.setMinutes(0, 0, 0)
@@ -237,6 +238,7 @@ function overview(hours: number) {
   const serverList = serverRows(now)
   return {
     window_hours: hours,
+    max_window_hours: maxHours,
     generated_at: new Date(now).toISOString(),
     attention: attentionOf(serverList, sources, now),
     totals: {
@@ -397,9 +399,10 @@ export const defense: MockModule = {
   routes: {
     'GET /v1/node-defense/overview': (ctx) => {
       const n = Number(ctx.query.get('hours'))
-      // 同 service.DefenseOverview：缺省 24，上限一年（小时汇总保留期）
-      const hours = !Number.isInteger(n) || n <= 0 ? 24 : Math.min(n, 365 * 24)
-      ctx.send(200, overview(hours))
+      // 同 service.DefenseOverview：缺省 24，上限是小时汇总的保留期（后台「数据保留」）
+      const max = defenseHourlyDays() * 24
+      const hours = !Number.isInteger(n) || n <= 0 ? 24 : Math.min(n, max)
+      ctx.send(200, overview(hours, max))
     },
     'GET /v1/node-defense/settings': (ctx) => ctx.send(200, { ...settings } as Json),
     'PUT /v1/node-defense/settings': async (ctx) => {

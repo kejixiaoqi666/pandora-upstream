@@ -47,4 +47,5 @@ globs:
 - 网关历史（`guard_gateway_history`，00155）只经 `pandora admin gateway-history` 离线导入：只追加，证据用 Sealer 封存（AAD `guard.gateway_history.v1:<source_id>`），导入与撤回共用咨询锁，撤回只按批次经 SECURITY DEFINER 函数 `rollback_guard_gateway_history`。
 
 ## 后台展示
+- 防御总览的窗口夹在小时统计的保留期以内（`DefenseOverview`：上限 = `defense_hourly_days` × 24），响应带 `max_window_hours`；前端 `screens/defense/logic.ts` 的 `windowOptions` 只给不超过它的几档，已选的被调短了由 `clampWindow` 落到最长的一档。
 - 防御总览带 `ip_intel_fetch_paused`（开关 `security.ip_intel_fetch` 关着为真，读开关失败按没暂停）：前端把 ASN 表与 Tor / 云名单写成「已暂停更新」而不是过期或失败；灰名单不归这个开关，照常判。

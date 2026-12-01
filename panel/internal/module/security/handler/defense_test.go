@@ -106,7 +106,7 @@ func TestDefenseOverviewEmptyShape(t *testing.T) {
 		}
 	}
 	keys := poolSortedKeys(m)
-	poolExpectKeys(t, keys, "window_hours", "generated_at", "attention", "totals", "scenarios", "hours", "top_sources", "inbounds", "servers", "ip_intel", "ip_lists", "ip_intel_fetch_paused")
+	poolExpectKeys(t, keys, "window_hours", "max_window_hours", "generated_at", "attention", "totals", "scenarios", "hours", "top_sources", "inbounds", "servers", "ip_intel", "ip_lists", "ip_intel_fetch_paused")
 	if m["ip_intel"] != nil {
 		t.Fatalf("数据集状态读不到时 ip_intel 应是 null：%v", m["ip_intel"])
 	}

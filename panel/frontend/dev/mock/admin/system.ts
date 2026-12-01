@@ -53,6 +53,9 @@ const RETENTION_ITEMS: { field: string; default: number; min: number; max: numbe
   { field: 'audit_session_days', default: 90, min: 30, max: 400, tables: [] },
 ]
 const retention = { days: Object.fromEntries(RETENTION_ITEMS.map((it) => [it.field, it.default])) as Record<string, number>, weekly: false }
+
+/** 节点防御小时统计现在留几天（防御总览的窗口上限照它，同 Go 的 defenseHourlyDays） */
+export const defenseHourlyDays = (): number => retention.days.defense_hourly_days ?? 30
 const retentionJson = () => ({
   items: RETENTION_ITEMS.map((it) => ({ field: it.field, days: retention.days[it.field], default: it.default, min: it.min, max: it.max, tables: it.tables })),
   weekly_full_backup: retention.weekly,

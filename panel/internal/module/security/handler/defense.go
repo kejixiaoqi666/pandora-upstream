@@ -207,15 +207,17 @@ type defenseServerDTO struct {
 // defenseOverviewResponse 是 GET /v1/node-defense/overview 的响应；列表没有数据时是 []，不是 null。
 // top_sources 只含陌生来源（窗口内没认证成功过、也不是基础设施网段），按风险分降序；其余两类只以 totals 的计数出现。
 type defenseOverviewResponse struct {
-	WindowHours int                  `json:"window_hours"`
-	GeneratedAt time.Time            `json:"generated_at"`
-	Attention   defenseAttentionDTO  `json:"attention"`
-	Totals      defenseTotalsDTO     `json:"totals"`
-	Scenarios   []defenseScenarioDTO `json:"scenarios"`
-	Hours       []defenseHourDTO     `json:"hours"`
-	TopSources  []defenseSourceDTO   `json:"top_sources"`
-	Inbounds    []defenseInboundDTO  `json:"inbounds"`
-	Servers     []defenseServerDTO   `json:"servers"`
+	WindowHours int `json:"window_hours"`
+	// max_window_hours 是窗口能选的上限（小时汇总的保留天数 × 24）；前端的窗口选项不超过它。
+	MaxWindowHours int                  `json:"max_window_hours"`
+	GeneratedAt    time.Time            `json:"generated_at"`
+	Attention      defenseAttentionDTO  `json:"attention"`
+	Totals         defenseTotalsDTO     `json:"totals"`
+	Scenarios      []defenseScenarioDTO `json:"scenarios"`
+	Hours          []defenseHourDTO     `json:"hours"`
+	TopSources     []defenseSourceDTO   `json:"top_sources"`
+	Inbounds       []defenseInboundDTO  `json:"inbounds"`
+	Servers        []defenseServerDTO   `json:"servers"`
 	// ip_intel 是 ASN 数据集的状态；读不到时为 null（前端不显示这一块）。
 	IPIntel *defenseIntelDTO `json:"ip_intel"`
 	// ip_lists 是前缀名单的状态，没有数据时是 []。
@@ -224,7 +226,7 @@ type defenseOverviewResponse struct {
 	IPIntelFetchPaused bool `json:"ip_intel_fetch_paused"`
 }
 
-// defenseOverview 返回最近 hours 小时的防御总览（GET /v1/node-defense/overview?hours=，缺省 24，上限一年）。
+// defenseOverview 返回最近 hours 小时的防御总览（GET /v1/node-defense/overview?hours=，缺省 24，上限是小时汇总的保留期）。
 func (h *Handler) defenseOverview(c *gin.Context) {
 	hours, err := strconv.Atoi(c.Query("hours"))
 	if err != nil {
@@ -248,8 +250,9 @@ func utcPtr(t *time.Time) *time.Time {
 
 func defenseOverviewFrom(v service.DefenseOverviewView) defenseOverviewResponse {
 	out := defenseOverviewResponse{
-		WindowHours: v.WindowHours,
-		GeneratedAt: v.GeneratedAt.UTC(),
+		WindowHours:    v.WindowHours,
+		MaxWindowHours: v.MaxWindowHours,
+		GeneratedAt:    v.GeneratedAt.UTC(),
 		Attention: defenseAttentionDTO{
 			Items: make([]defenseAttentionItemDTO, 0, len(v.Attention.Items)), Verdicts: make([]defenseVerdictDTO, 0, len(v.Attention.Servers)),
 			PendingL5: v.Attention.PendingL5, AutoRules24h: v.Attention.AutoRules24h, ActiveRules: v.Attention.ActiveRules, HighRiskOpen: v.Attention.HighRiskOpen,

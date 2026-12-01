@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/ipintel"
@@ -244,10 +245,22 @@ func TestDefenseOverviewPG(t *testing.T) {
 		t.Fatalf("hours=0 应取缺省：%d", v.WindowHours)
 	}
 	// 上限是小时汇总的保留天数（数据保留设置，没接上按缺省 30 天）
-	if v, _ = svc.DefenseOverview(ctx, 1_000_000); v.WindowHours != 30*24 {
-		t.Fatalf("超限应取上限：%d", v.WindowHours)
+	if v, _ = svc.DefenseOverview(ctx, 1_000_000); v.WindowHours != 30*24 || v.MaxWindowHours != 30*24 {
+		t.Fatalf("超限应取上限：窗口 %d，上限 %d", v.WindowHours, v.MaxWindowHours)
+	}
+	// 后台把小时统计改成留 90 天：上限跟着变，90 天窗口不再被夹到 30 天
+	ret := settingssvc.DefaultRetention()
+	ret.Days[settingssvc.RetentionDefenseHourly] = 90
+	svc.UseRetention(overviewRetention{ret})
+	if v, _ = svc.DefenseOverview(ctx, 90*24); v.WindowHours != 90*24 || v.MaxWindowHours != 90*24 {
+		t.Fatalf("留 90 天时窗口 %d、上限 %d，应都是 2160", v.WindowHours, v.MaxWindowHours)
 	}
 }
+
+// overviewRetention 是固定的数据保留设置（总览窗口上限的用例用）。
+type overviewRetention struct{ r settingssvc.Retention }
+
+func (f overviewRetention) Retention(context.Context) (settingssvc.Retention, error) { return f.r, nil }
 
 // 没有任何数据时：列表是空切片而不是 nil（前端依赖），状态为空。
 func TestDefenseOverviewEmptyPG(t *testing.T) {

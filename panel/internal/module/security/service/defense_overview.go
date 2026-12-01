@@ -53,10 +53,12 @@ type DefenseServerView = repo.DefenseServerRow
 // DefenseOverviewView 是总览页要的读数。
 type DefenseOverviewView struct {
 	WindowHours int
-	GeneratedAt time.Time
-	Totals      repo.DefenseTotalsRow
-	Scenarios   []DefenseScenarioView
-	Hours       []repo.DefenseHourRow
+	// MaxWindowHours 是窗口能选的上限：小时汇总现在的保留天数 × 24（后台「数据保留」的 defense_hourly_days）。
+	MaxWindowHours int
+	GeneratedAt    time.Time
+	Totals         repo.DefenseTotalsRow
+	Scenarios      []DefenseScenarioView
+	Hours          []repo.DefenseHourRow
 	// Sources 是陌生来源排行：按风险分降序（分数相同按事件数），最多 DefenseOverviewTopSources 条。
 	Sources  []DefenseSourceView
 	Inbounds []DefenseInboundView
@@ -141,7 +143,7 @@ func (s *Service) DefenseOverview(ctx context.Context, hours int) (DefenseOvervi
 	if err := s.withNodeNames(ctx, o.Inbounds); err != nil {
 		return DefenseOverviewView{}, err
 	}
-	v := DefenseOverviewView{WindowHours: hours, GeneratedAt: now, Totals: o.Totals, Hours: o.Hours, Servers: o.Servers}
+	v := DefenseOverviewView{WindowHours: hours, MaxWindowHours: maxHours, GeneratedAt: now, Totals: o.Totals, Hours: o.Hours, Servers: o.Servers}
 	for _, sc := range o.Scenarios {
 		v.Scenarios = append(v.Scenarios, DefenseScenarioView{
 			Code: int(sc.Scenario), Name: DefenseScenarioName(int(sc.Scenario)), Events: sc.Events, Sources: sc.Sources,

@@ -263,6 +263,19 @@ export const WINDOWS: ReadonlyArray<readonly [number, string]> = [
   [2160, '90 天'],
 ]
 
+/** 后台「数据保留」里小时统计最少留 30 天：总览还没回来时窗口上限按它算 */
+export const MIN_WINDOW_CAP_HOURS = 720
+
+/** 能选的窗口：不超过小时统计现在的保留期（总览的 max_window_hours），超过的数据早已清掉 */
+export const windowOptions = (maxHours: number): Array<{ value: string; label: string }> =>
+  WINDOWS.filter(([h]) => h <= maxHours).map(([h, label]) => ({ value: String(h), label }))
+
+/** 选中的窗口超过上限（后台调短了保留期）时，落到不超过上限的最长一档 */
+export function clampWindow(hours: number, maxHours: number): number {
+  if (hours <= maxHours) return hours
+  return WINDOWS.reduce((best, [h]) => (h <= maxHours && h > best ? h : best), WINDOWS[0]![0])
+}
+
 const SCENARIO_LABEL: Readonly<Record<string, string>> = {
   reality_reject: 'Reality 校验失败',
   tls_garbage: 'TLS 乱码',

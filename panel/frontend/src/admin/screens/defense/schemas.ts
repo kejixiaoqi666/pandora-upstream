@@ -190,6 +190,8 @@ export type DefenseServer = z.output<typeof serverSchema>
 
 export const overviewResponse = z.object({
   window_hours: z.number().int(),
+  /** 窗口能选的上限：小时统计的保留天数 × 24（后台「数据保留」） */
+  max_window_hours: z.number().int(),
   generated_at: z.string(),
   attention: attentionSchema,
   totals: totalsSchema,

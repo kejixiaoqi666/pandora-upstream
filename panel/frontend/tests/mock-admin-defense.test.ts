@@ -70,12 +70,21 @@ describe('mock api · admin node defense', () => {
     expect(ranks).toEqual([...ranks].sort((x, y) => x - y))
   })
 
-  it('clamps the window like the Go handler: missing or non-positive is 24, over a year is a year', async () => {
-    const hours = async (q: string) => overviewResponse.parse(await json(await call('GET', `/v1/node-defense/overview${q}`))).window_hours
-    expect(await hours('?hours=0')).toBe(24)
-    expect(await hours('?hours=abc')).toBe(24)
-    expect(await hours('?hours=72')).toBe(72)
-    expect(await hours('?hours=100000')).toBe(8760)
+  it('clamps the window like the Go handler: missing or non-positive is 24, the cap follows the hourly retention', async () => {
+    const get = async (q: string) => overviewResponse.parse(await json(await call('GET', `/v1/node-defense/overview${q}`)))
+    expect((await get('?hours=0')).window_hours).toBe(24)
+    expect((await get('?hours=abc')).window_hours).toBe(24)
+    expect((await get('?hours=72')).window_hours).toBe(72)
+    // 小时统计缺省留 30 天：90 天的窗口夹到 30 天，上限照实回
+    expect(await get('?hours=2160')).toMatchObject({ window_hours: 720, max_window_hours: 720 })
+    // 后台「数据保留」改成留 90 天：90 天窗口不再被夹
+    const r = (await json(await call('GET', '/v1/settings/retention'))) as { items: Array<{ field: string; days: number }> }
+    const days = Object.fromEntries(r.items.map((it) => [it.field, it.days]))
+    const save = (d: Record<string, number>) => call('POST', '/v1/settings/retention', { days: d, weekly_full_backup: false })
+    expect((await save({ ...days, defense_hourly_days: 90 })).status).toBe(200)
+    expect(await get('?hours=2160')).toMatchObject({ window_hours: 2160, max_window_hours: 2160 })
+    expect((await get('?hours=100000')).window_hours).toBe(2160)
+    expect((await save(days)).status).toBe(200)
   })
 
   it('replaces settings whole, validates every field, and only bumps the revision on a real change', async () => {
