@@ -281,7 +281,8 @@ func (c *uotRoutedPacketConn) next() (uotDatagram, error) {
 func (c *uotRoutedPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	n, err := c.writeTo(p, addr)
 	if err != nil {
-		if c.limits.onDrop != nil {
+		// 整条流已在收尾（Close 取消了 ctx）时发不出去不算丢包，不上报。
+		if c.limits.onDrop != nil && c.ctx.Err() == nil {
 			c.limits.onDrop(err)
 		}
 		return 0, nil

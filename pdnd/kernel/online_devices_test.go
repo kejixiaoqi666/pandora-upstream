@@ -98,3 +98,34 @@ func TestOnlineDevicesConcurrentNoLeak(t *testing.T) {
 		t.Fatalf("全部离开后仍有在线记录：%v", got)
 	}
 }
+
+// UoT 的空闲回收先看空闲、再调 releaseIdle；两步之间来了上行时 releaseIdle 在锁里复查失败，不让出正在用的设备，
+// 设备数满时也不会被别的地址趁机占走。真实时序里这个窗口造不稳，这里按交错的结果直接走一遍。
+func TestStreamDeviceReleaseIdleRechecks(t *testing.T) {
+	var online onlineDevices
+	user := core.User{ID: 43, DeviceLimit: 1}
+	const mine, other = "203.0.113.1", "203.0.113.2"
+	if !online.enter(user, mine) {
+		t.Fatal("第一个设备应放行")
+	}
+	d := newStreamDevice(&online, user, mine)
+	d.releaseIdle(func() bool { return false }) // 复查时已有上行
+	if online.enter(user, other) {
+		t.Fatal("复查失败时让出了设备：别的地址占走了名额")
+	}
+	d.releaseIdle(func() bool { return true }) // 真空闲
+	if !online.enter(user, other) {
+		t.Fatal("空闲时应让出设备")
+	}
+	if d.hold() {
+		t.Fatal("名额已被别的地址占走，重新占应失败")
+	}
+	online.leave(user, other)
+	if !d.hold() {
+		t.Fatal("名额空出后应能重新占上")
+	}
+	d.release()
+	if got := online.snapshot(); len(got) != 0 {
+		t.Fatalf("释放后仍有在线记录：%v", got)
+	}
+}

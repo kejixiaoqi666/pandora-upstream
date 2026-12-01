@@ -139,10 +139,10 @@ QUIC 栈是 sagernet/quic-go（经 sing-quic 与 `internal/nativewire` 的 hy2 /
 
 ## UDP over TCP（`uot_serve.go`）
 - AnyTLS 子流与 Shadowsocks（经典、2022）TCP 连接请求 sing UoT 魔术地址（v2 `sp.v2.udp-over-tcp.arpa`、v1 `sp.udp-over-tcp.arpa`）时，共用 `serveUOT` 桥到按包路由的 UDP（`uot_bridge.go`）；Fless / Fraw 的 UDP 子流（`relayStreamUOT`）读完自己的请求头后走同一个 `relayUOT`。流量按 UDP 负载记在这条连接的会话上，UDP 目标名额与 sing-mux 的 UDP 子流共用，限速用这个用户的桶，客户端关流即结束会话。Shadowsocks 的 TCP 请求头里魔术地址可带端口 0（sing、mihomo 都这么发），UDP 包里的目标照旧不许端口 0（`parseSSAddrOpt`）。Hello 声明 `ss_uot_v1`，面板据此决定订阅写不写客户端 UoT。
-- 帧自己读，不用 sing 的 `uot.NewServerConn`：它先用 `net.ResolveUDPAddr` 把域名解析成 IP 再交出去，分流层拿不到域名（按域名拦截、按域名选出站都不生效，AnyTLS 原来就是这样）；域名解析失败时跳过还没读的长度与负载，整条流错帧断开；16 KiB 缓冲装不下的包让流悄悄结束。现在目标原样（保留 Fqdn）交给 `uotRoutedPacketConn`，Network 是 udp，先分流、再解析、再过私网拦截，与普通 TCP、UDP 一致；一帧整个读完才决定丢不丢，坏目标只丢这一个包；负载最长 65535。解析域名时挑上游 socket 发得出去的那一族（`resolveUDPAddrFor`：直连出站对域名目标绑 udp4，系统解析常把 ::1、AAAA 排在前面）。
-- 期限与回收：v2 请求头最多等 `uotRequestTimeout`（10 秒，到点关连接）；上行空闲 `uotDeviceIdleTimeout`（60 秒）先让出在线设备（`streamDevice`，再有上行重新占，占不到关流），空闲 `uotIdleTimeout`（5 分钟）关整条流，同原生 SS UDP。在线设备由调用方 enter 后建 `streamDevice`、defer `release`。
+- 帧自己读，不用 sing 的 `uot.NewServerConn`：它先用 `net.ResolveUDPAddr` 把域名解析成 IP 再交出去，分流层拿不到域名（按域名拦截、按域名选出站都不生效，AnyTLS 原来就是这样）；域名解析失败时跳过还没读的长度与负载，整条流错帧断开；16 KiB 缓冲装不下的包让流悄悄结束。现在目标原样（保留 Fqdn）交给 `uotRoutedPacketConn`，Network 是 udp，先分流、再解析、再过私网拦截，与普通 TCP、UDP 一致；一帧整个读完才决定丢不丢，坏目标只丢这一个包；负载最长 65535。按 IP 写的规则（`ip_cidr`、`geoip`）只看本身是 IP 的目标，域名目标不先解析，同 TCP（UoT 发 localhost 不命中 127.0.0.0/8 的拦截规则，发 127.0.0.1 命中）；要不要改成解析后再匹配，是 TCP、UDP 一起动的事。解析域名时挑上游 socket 发得出去的那一族（`resolveUDPAddrFor`：直连出站对域名目标绑 udp4，系统解析常把 ::1、AAAA 排在前面）。
+- 期限与回收：v2 请求头最多等 `uotRequestTimeout`（10 秒，到点关连接）；上行空闲 `uotDeviceIdleTimeout`（60 秒）先让出在线设备（`streamDevice`，再有上行重新占，占不到关流），空闲 `uotIdleTimeout`（5 分钟）关整条流，同原生 SS UDP。关流时同时关 `uotRoutedPacketConn`：取消上行在等的用户限速令牌与域名解析、关掉各目标的上游，否则上行卡在等令牌时 `relayUOT` 等它等完才返回；收尾时发不出去的包不当丢包上报。让出设备前在 `streamDevice` 的锁里按 lastUp 再查一次（上行先记 lastUp 再 `hold`），中间来了上行就不让，设备数满时正在用的流不会被别的地址挤掉。在线设备由调用方 enter 后建 `streamDevice`、defer `release`。
 - 返回值：帧开头（一个字节都没读到）结束是正常收尾，返回 nil（Fraw 的承载流此时报 ErrUnexpectedEOF，同样算正常）；帧读到一半断开是 truncated，不认识的地址族是 protocol，请求头超时是 timeout，都交给 connErr；空闲回收与这边自己关连接不报。
-- 守卫：`ss_uot_test.go`（经典 v1、v2，2022 v2，端口 0 边界）、`uot_route_test.go`（经真实 NativeCore：按域名拦截、按域名选出站、私网拦截、解析失败只丢一个包、v1 与 v2、空闲先让设备再关流，AnyTLS 与 Shadowsocks 各一遍）、`uot_serve_test.go`（坏帧、截断、16385 字节的包、请求头超时）。
+- 守卫：`ss_uot_test.go`（经典 v1、v2，2022 v2，端口 0 边界）、`uot_route_test.go`（经真实 NativeCore：按域名拦截、按域名选出站、私网拦截、解析失败只丢一个包、v1 与 v2 及 v2 的 connect 模式、空闲先让设备再关流，AnyTLS、Shadowsocks 经典与 2022 各一遍）、`uot_serve_test.go`（坏帧、截断、16385 字节的包、请求头超时、等令牌时空闲照样收回 `TestServeUOTIdleWhileWaitingTokens`、Fless / Fraw 子流的 connect 模式与无目标拒绝 `TestRelayStreamUOTConnect`）、`TestStreamDeviceReleaseIdleRechecks`（让出设备前复查）。
 
 ## 传输与订阅的对口
 

@@ -129,13 +129,15 @@ func (d *streamDevice) hold() bool {
 	return true
 }
 
-func (d *streamDevice) releaseIdle() {
+// releaseIdle 在锁里调 stillIdle 复查，仍然空闲才让出：调用方先看空闲、再调这里，中间来的上行
+// （先记活跃时间、再 hold）会让复查失败，正在用的设备不被让出。
+func (d *streamDevice) releaseIdle(stillIdle func() bool) {
 	if d == nil {
 		return
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.held {
+	if d.held && stillIdle() {
 		d.online.leave(d.user, d.ip)
 		d.held = false
 	}

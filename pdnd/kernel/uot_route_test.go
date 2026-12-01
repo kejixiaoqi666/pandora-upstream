@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -21,8 +22,11 @@ import (
 // 解析成 IP 再交给分流，按域名拦截与按域名选出站都不生效。
 
 // uotRouteProtos 是走 serveUOT 的入站：AnyTLS 直接把一条已认证的子流交给适配器（参考客户端自带
-// 数据竞争，只在 interop 门里用），Shadowsocks 走真 TCP。
-var uotRouteProtos = []string{"anytls", "shadowsocks"}
+// 数据竞争，只在 interop 门里用），Shadowsocks 经典与 2022 走真 TCP。
+var uotRouteProtos = []string{"anytls", "shadowsocks", "shadowsocks-2022"}
+
+// uotRouteSS2022Method 是 shadowsocks-2022 那一项的加密方法。
+const uotRouteSS2022Method = "2022-blake3-aes-128-gcm"
 
 func startUOTRouteCore(t *testing.T, proto string, routing *core.Routing, allowPrivate bool, user core.User) (*NativeCore, int, string) {
 	t.Helper()
@@ -35,12 +39,17 @@ func startUOTRouteCore(t *testing.T, proto string, routing *core.Routing, allowP
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
-	raw := map[string]any{}
-	if proto == "shadowsocks" {
+	raw, protocol := map[string]any{}, proto
+	switch proto {
+	case "shadowsocks":
 		raw["method"] = "aes-128-gcm"
+	case "shadowsocks-2022":
+		protocol = "shadowsocks"
+		raw["method"] = uotRouteSS2022Method
+		raw["password"] = base64.StdEncoding.EncodeToString(ss2022TestIPSK(ss2022TestKeyLen(uotRouteSS2022Method)))
 	}
 	tag := "uot-route-" + proto
-	if err := c.ApplyInbound(&core.InboundConfig{Tag: tag, Protocol: proto, Listen: "127.0.0.1", Port: port, Raw: raw}, routing); err != nil {
+	if err := c.ApplyInbound(&core.InboundConfig{Tag: tag, Protocol: protocol, Listen: "127.0.0.1", Port: port, Raw: raw}, routing); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.AddUsers(tag, []core.User{user}); err != nil {
@@ -68,6 +77,14 @@ func openUOTStreamTo(t *testing.T, c *NativeCore, proto string, port int, tag st
 		ctx := auth.ContextWithUser(context.Background(), user.UUID)
 		a.NewConnectionEx(ctx, server, M.ParseSocksaddrHostPort("127.0.0.1", 40001), M.Socksaddr{Fqdn: magic}, nil)
 		return client
+	case "shadowsocks-2022":
+		a, ok := deviceWiringAdapter(t, c, tag).(*ss2022Adapter)
+		if !ok {
+			t.Fatal("不是 SS2022 适配器")
+		}
+		stream := ss2022DialClient(t, uotRouteSS2022Method, ss2022TestClientPSKs(a, user.UUID), fmt.Sprintf("127.0.0.1:%d", port), M.Socksaddr{Fqdn: magic}, nil)
+		t.Cleanup(func() { _ = stream.Close() })
+		return stream
 	default:
 		raw, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err != nil {
@@ -174,19 +191,22 @@ func TestUOTUnresolvableDomainDropsOnePacket(t *testing.T) {
 }
 
 // v2 与旧版 v1 都按各自的帧格式收发：适配器把魔术地址认错版本（v1 当 v2 读请求头，或反过来）时这里回不来。
+// v2 另有 connect 模式（请求头带固定目标，之后帧里不带地址），sing 的 uot.Client.DialContext 走它。
 func TestUOTBothVersions(t *testing.T) {
 	echo := hy2EchoUDP(t).(*net.UDPAddr)
 	target := M.ParseSocksaddrHostPort("127.0.0.1", uint16(echo.Port))
 	for _, proto := range uotRouteProtos {
 		for _, v := range []struct {
+			name    string
 			magic   string
 			version uint8
-		}{{uot.MagicAddress, uot.Version}, {uot.LegacyMagicAddress, uot.LegacyVersion}} {
-			t.Run(fmt.Sprintf("%s/v%d", proto, v.version), func(t *testing.T) {
+			connect bool
+		}{{"v2", uot.MagicAddress, uot.Version, false}, {"v2-connect", uot.MagicAddress, uot.Version, true}, {"v1", uot.LegacyMagicAddress, uot.LegacyVersion, false}} {
+			t.Run(proto+"/"+v.name, func(t *testing.T) {
 				user := core.User{ID: 6503, UUID: "uot-version-" + proto}
 				c, port, tag := startUOTRouteCore(t, proto, nil, true, user)
 				stream := openUOTStreamTo(t, c, proto, port, tag, user, v.magic)
-				pc, err := (&uot.Client{Version: v.version}).DialConn(stream, false, target)
+				pc, err := (&uot.Client{Version: v.version}).DialConn(stream, v.connect, target)
 				if err != nil {
 					t.Fatal(err)
 				}

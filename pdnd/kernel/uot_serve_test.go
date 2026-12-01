@@ -17,12 +17,16 @@ import (
 	"github.com/aegispanel/nodeagent/route"
 )
 
-// runServeUOT 在 net.Pipe 上起一条 v1 UoT 流（回显数据面），返回客户端一侧与 serveUOT 的返回值。
+// runServeUOT 在 net.Pipe 上起一条 UoT 流（回显数据面），返回客户端一侧与 serveUOT 的返回值。
 func runServeUOT(t *testing.T, version2 bool) (net.Conn, <-chan error) {
+	return runServeUOTFor(t, version2, core.User{ID: 6601, UUID: "uot-serve"})
+}
+
+// runServeUOTFor 同 runServeUOT，用户由调用方给（如带 SpeedLimit）。
+func runServeUOTFor(t *testing.T, version2 bool, user core.User) (net.Conn, <-chan error) {
 	t.Helper()
 	client, server := net.Pipe()
 	t.Cleanup(func() { _ = client.Close() })
-	user := core.User{ID: 6601, UUID: "uot-serve"}
 	var sessions userSessions
 	sess := sessions.open(user, sessions.epoch(), server)
 	done := make(chan error, 1)
@@ -122,4 +126,85 @@ func TestServeUOTRequestHeaderTimeout(t *testing.T) {
 	if _, err := client.Read(make([]byte, 1)); err == nil {
 		t.Fatal("服务端应已关掉连接")
 	}
+}
+
+// 上行卡在等用户限速令牌时，空闲期限照样收回整条流：关流的同时关 routed，取消等令牌、关掉上游
+// （改前只关流，relayUOT 要等上行返回，上行一直等到令牌够，goroutine、上游 socket 与设备名额都留着）。
+func TestServeUOTIdleWhileWaitingTokens(t *testing.T) {
+	oldIdle, oldDev := uotIdleTimeout.Load(), uotDeviceIdleTimeout.Load()
+	uotIdleTimeout.Store(int64(100 * time.Millisecond))
+	uotDeviceIdleTimeout.Store(int64(100 * time.Millisecond))
+	t.Cleanup(func() { uotIdleTimeout.Store(oldIdle); uotDeviceIdleTimeout.Store(oldDev) })
+	// 1 kbps：桶容量 64 KiB（65536），每秒回填 125 字节。先发 65000 字节（一帧最长 65535），再发 1000 字节要等约 4 秒。
+	user := core.User{ID: 6602, UUID: "uot-idle-tokens", SpeedLimit: 1}
+	client, done := runServeUOTFor(t, false, user)
+	go func() { _, _ = io.Copy(io.Discard, client) }()
+	target := M.ParseSocksaddr("127.0.0.1:53")
+	go func() {
+		_, _ = client.Write(uotFrame(target, make([]byte, 65000)))
+		_, _ = client.Write(uotFrame(target, make([]byte, 1000)))
+	}()
+	start := time.Now()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("空闲回收应返回 nil：%v", err)
+		}
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Fatalf("用了 %v 才收回", elapsed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("等令牌时空闲期限到了，流没有收回")
+	}
+}
+
+// Fless / Fraw 的 UDP 子流（relayStreamUOT）认 v2 的 connect 模式：请求头带固定目标，之后每帧只有长度与负载，
+// 回包同样不带地址。sing 的 uot.Client.DialContext 走这个模式（如 sing-box 经出站发 DNS）；我们自己的
+// flesswire、frawwire 客户端只发非 connect，所以这里直接驱动服务端。connect 模式没有目标的请求拒掉。
+func TestRelayStreamUOTConnect(t *testing.T) {
+	run := func(t *testing.T) (net.Conn, <-chan error) {
+		client, server := net.Pipe()
+		t.Cleanup(func() { _ = client.Close() })
+		user := core.User{ID: 6603, UUID: "uot-stream-connect"}
+		var sessions userSessions
+		sess := sessions.open(user, sessions.epoch(), server)
+		done := make(chan error, 1)
+		go func() {
+			done <- relayStreamUOT(context.Background(), server, &hysteriaEchoPlane{}, route.Meta{Protocol: "fless", UserID: user.ID}, user, sess, nil, &core.SpeedLimiters{}, func(error) {})
+		}()
+		return client, done
+	}
+	t.Run("固定目标收发", func(t *testing.T) {
+		client, done := run(t)
+		target := M.ParseSocksaddr("127.0.0.1:53")
+		pc, err := (&uot.Client{Version: uot.Version}).DialConn(client, true, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 3 {
+			payload := []byte{byte(i), 1, 2, 3}
+			if _, err := pc.WriteTo(payload, target); err != nil {
+				t.Fatal(err)
+			}
+			_ = pc.SetReadDeadline(time.Now().Add(2 * time.Second))
+			buf := make([]byte, 64)
+			n, _, err := pc.ReadFrom(buf)
+			if err != nil || !bytes.Equal(buf[:n], payload) {
+				t.Fatalf("第 %d 包回显 %x，err=%v", i, buf[:n], err)
+			}
+		}
+		_ = pc.Close()
+		if err := waitServeUOT(t, done); err != nil {
+			t.Fatalf("正常关流应返回 nil：%v", err)
+		}
+	})
+	t.Run("没有目标拒掉", func(t *testing.T) {
+		client, done := run(t)
+		go func() {
+			_ = uot.WriteRequest(client, uot.Request{IsConnect: true, Destination: M.ParseSocksaddr("0.0.0.0:0")})
+		}()
+		if err := waitServeUOT(t, done); err == nil {
+			t.Fatal("connect 模式没有目标应拒掉")
+		}
+	})
 }
