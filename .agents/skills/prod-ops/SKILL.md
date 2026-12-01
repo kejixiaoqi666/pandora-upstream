@@ -83,6 +83,14 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 
 `upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了要走 `install.sh`，先问用户。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
 
+### 升级前在临时库里演练（install 前，尤其是没有安装记录的旧装法）
+
+```bash
+REHEARSE_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/rehearse.sh run <发布包.tar.gz>   # 同目录要有 <包>.sha256
+```
+
+`rehearse.sh` 在面板机上起一个只有 unix 套接字的临时 PostgreSQL 18（`/var/lib/pandora-rehearse`，发布包里的调参），把最新一份加密备份核封条、解密、恢复进去，给遥测表造与线上同量级的数据，再用发布包里的程序 `migrate verify` → `migrate up`（逐个迁移耗时）→ 账本巡检、关键表行数与余额合计、表结构与新建库对照 → `migrate down --to` 升级前的号 → 再 up。经 systemd-run 跑（SSH 断了照样跑完，CPU、IO 权重压低），成功、失败、被停都清掉临时库和解密出来的备份；`rehearse.sh cleanup` 可重复跑。不连线上库（只读查一次遥测行数与迁移最高号）、不停服务、不改配置。备份里的迁移最高号与线上不同（备份之后又跑过迁移）时拒绝，要先做一份新备份（【写】先问用户）。`REHEARSE_MIGRATIONS_VERIFIED` 只给临时库用，含义同 RUNBOOK 第 23 章。**在面板机上跑演练先问用户**（它占 CPU、磁盘与一份解密的备份）。这一次 install 回不到旧版时的手动回滚见 RUNBOOK 第 21 章「旧装法的面板机第一次 install：手动回滚」。
+
 ## 发布后盯 30 分钟
 
 脚本的观察窗口只有几分钟。脚本成功后每 5 分钟跑一次 `check.sh`，共 30 分钟（用 building-schedules 或在本轮里间隔跑），对比发布前那一次。

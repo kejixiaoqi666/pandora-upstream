@@ -1790,6 +1790,108 @@ PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   #
 
 **网络**：`pandora-serve` 缺省只绑 `127.0.0.1:9000` / `127.0.0.1:9001`（production 下配置校验也要求绑回环，`panel/internal/pkg/config/validate.go`：面板只信 `X-Real-IP`，绑到别的地址谁都能伪造来源）。跑在容器里、接在 bridge 网络上的反向代理连不到主机的回环，要用 host 网络或同等办法，让它从本机回环连到面板；不要为此把面板改绑到非回环地址。
 
+### 旧装法的面板机第一次 install：手动回滚
+
+适用于没有安装记录、装的是别的构建线（不是我们发过的 Release，`upgrade.sh install <旧版本>` 下载不到）的面板机第一次用 `deploy.sh install` 升上来。回不到旧版时 `upgrade.sh` 帮不上忙，只能照下面手动回；这次没有观察窗口、不自动回滚。命令都在 orb 里跑（先 `connect.sh`），`ssh prod` 之后的是面板机上的 root 操作；凡是改东西的都是 **【写】先问用户**。
+
+**升级前（同一次维护窗口里，【写】先问用户）**：记下回滚要用的三样，再升级。
+
+```bash
+# 1. 库里迁移最高号，记作 OLD_TOP；install 之后回滚要退到它
+ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
+  -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'"
+# 2. 快照：程序、部署脚本、节点包、geoip、单元、配置、PG 与 Redis 的调参（只在本机，root 0700），记下打印出的目录 SNAP
+ssh prod 'bash -s' <<'EOF'
+set -euo pipefail
+d=/var/backups/pandora/pre-install-$(date -u +%Y%m%dT%H%M%SZ)
+install -d -m 0700 "$d" "$d/units" "$d/etc"
+cp -a /opt/pandora/bin /opt/pandora/deploy /opt/pandora/pdnd-dist /opt/pandora/geoip /opt/pandora/release.env "$d/"
+cp -a /etc/systemd/system/pandora-*.service /etc/systemd/system/pandora-*.timer "$d/units/"
+cp -a /etc/pandora/config.yaml /etc/pandora/deploy.env /etc/pandora/secrets.env /etc/redis/redis.conf "$d/etc/"
+cp -a /etc/postgresql/18/main/conf.d "$d/etc/pg-conf.d"
+for u in postgresql@18-main redis-server; do [ ! -d "/etc/systemd/system/$u.service.d" ] || cp -a "/etc/systemd/system/$u.service.d" "$d/etc/$u.service.d"; done
+sha256sum /opt/pandora/bin/pandora; echo "SNAP=$d"
+EOF
+# 3. 升级前的加密备份（deploy.sh install 自己会先跑 pandora-backup.service，install.sh 再写一份到备份目录的 pre-upgrade/）
+PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <新版本>   # 80/443 归别的东西管的机器一律带 PANDORA_SKIP_NGINX=1
+```
+
+先在临时库里用同一份发布包演练一遍（`rehearse.sh`，见 prod-ops skill），确认 `migrate down --to OLD_TOP` 走得通、各迁移多久。`install.sh` 会删掉备份目录顶层以前留下的明文 `pre-upgrade-*.dump`（旧装法的升级前转储），要留着就先挪走。
+
+**先判断走哪种**：服务停着，看库里迁移最高号。
+
+```bash
+ssh prod 'systemctl stop pandora-serve pandora-worker'
+ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
+  -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'"
+```
+
+- 等于 OLD_TOP（`install.sh` 在迁移前就停了，或迁移一个都没成）：**只换程序**，跳到 (a)。
+- 大于 OLD_TOP：**先退迁移 (b)，再换程序 (a)**。不能直接换回旧程序：旧程序遇到不认识的更高号不报错，会跑在新表结构上（上面「为什么要先退迁移」）。
+- 数据本身坏了（迁移把数据改错、退迁移也救不回）：**整库恢复 (c)**。
+
+**(b) 退迁移**（换程序之前，用现在装着的新程序；退掉的迁移加的列和表里的数据会丢）：
+
+```bash
+ssh prod 'bash -s' <<'EOF'
+set -euo pipefail
+OLD_TOP=<升级前记下的号>
+systemctl stop pandora-serve pandora-worker
+(
+  while IFS= read -r l || [ -n "$l" ]; do if [[ "$l" =~ ^[A-Z][A-Z0-9_]*= ]]; then export "${l%%=*}=${l#*=}"; fi; done </etc/pandora/secrets.env
+  PANDORA_DATABASE_MIGRATION_URL="$(awk -F= '$1 == "PANDORA_DATABASE_MIGRATION_URL" { sub(/^[^=]*=/, ""); print }' /etc/pandora/deploy.env)"
+  export PANDORA_DATABASE_MIGRATION_URL PGOPTIONS='-c lock_timeout=10s'
+  cd /
+  runuser -u pandora -- /opt/pandora/bin/pandora --config /etc/pandora/config.yaml migrate verify
+  runuser -u pandora -- /opt/pandora/bin/pandora --config /etc/pandora/config.yaml migrate down --to "$OLD_TOP"
+)
+/opt/pandora/deploy/psql.sh -X -qtA -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'   # 应等于 OLD_TOP
+EOF
+```
+
+退不下去时程序还没换、新程序还能用：`systemctl start pandora-serve pandora-worker` 先把服务起回来，再看原因。被迁移 00202 拒绝的按第 22 章「迁移 00202 退不回去」处理（「还没停服」那一种，等到报错里的时间或补空留档后重退）。**不要为这个恢复升级前的备份**：会丢掉升级之后的订单与扣量。
+
+**(a) 换回旧程序**（库里最高号已是 OLD_TOP）：
+
+```bash
+ssh prod 'bash -s' <<'EOF'
+set -euo pipefail
+d=<快照目录 SNAP>
+systemctl stop pandora-serve pandora-worker
+install -m 0755 "$d/bin/pandora" /opt/pandora/bin/pandora
+for x in deploy pdnd-dist geoip; do rm -rf "/opt/pandora/$x.rollback-tmp"; cp -a "$d/$x" "/opt/pandora/$x.rollback-tmp"; rm -rf "/opt/pandora/$x"; mv "/opt/pandora/$x.rollback-tmp" "/opt/pandora/$x"; done
+install -m 0644 "$d/release.env" /opt/pandora/release.env
+cp -a "$d"/units/* /etc/systemd/system/
+# 这次 install 新装、快照里没有的单元：停掉、删掉
+for f in /etc/systemd/system/pandora-*.service /etc/systemd/system/pandora-*.timer; do
+  [ -e "$d/units/${f##*/}" ] || { systemctl disable --now "${f##*/}" || true; rm -f -- "$f"; }
+done
+systemctl daemon-reload
+# 安装记录写成「安装中」：下一次升级仍走 install，deploy.sh upgrade / rollback 会拒绝
+printf 'incomplete\n' >/opt/pandora/install.sha256.tmp && chmod 0644 /opt/pandora/install.sha256.tmp && mv -f /opt/pandora/install.sha256.tmp /opt/pandora/install.sha256
+systemctl start pandora-serve pandora-worker
+sleep 5; systemctl is-active pandora-serve pandora-worker; sha256sum /opt/pandora/bin/pandora   # 应与升级前记下的一致
+EOF
+bash .agents/skills/prod-ops/check.sh
+```
+
+`install.sh` 改过的 PostgreSQL 调参（`conf.d/pandora.conf` 与 `postgresql@18-main` 的 drop-in）、Redis 配置块、`/etc/pandora` 里的配置、logrotate 一般不用退，旧程序照样能用；确认是它们出的问题（比如连接数不够、Redis 认证对不上）才从快照的 `etc/` 拷回，`systemctl daemon-reload` 后重启 `postgresql@18-main` 或 `redis-server`（PG 重启会断开面板所有连接，先停面板两个服务）。
+
+**(c) 最坏情况：整库恢复升级前的加密备份**（会丢掉备份之后的全部订单、支付、扣量与节点重新接入；**【写】先问用户**）。用 `install.sh` 写在 `/var/backups/pandora/pre-upgrade/` 的那份（最贴近升级的时刻；封条由新程序写），没有就用 `deploy.sh install` 先跑的那份每日备份。在**换回旧程序之前**跑，新程序与新部署脚本还在：
+
+```bash
+ssh prod 'ls -t /var/backups/pandora/pre-upgrade/*.dump.age | head -n 1'   # 记作 ARCHIVE
+ssh prod 'systemctl stop pandora-serve pandora-worker; env PANDORA_RESTORE_CONFIRM=RESTORE:pandora \
+  PANDORA_RESTORE_EXISTING_CONFIRM=OVERWRITE_EXISTING:pandora \
+  PANDORA_RESTORE_PRODUCTION_CONFIRM=OVERWRITE_CONFIGURED_DATABASE:pandora \
+  /opt/pandora/deploy/restore-postgres.sh --archive <ARCHIVE> --target-db pandora'
+```
+
+恢复完按脚本最后的 NOTE 重新配置数据库角色（第 9 章），确认库里最高号是 OLD_TOP，然后照 (a) 换回旧程序、起服务。Redis 里的会话指着新数据，用户要重新登录；升级后重新接入过的节点身份随恢复退回去了，连不上的照「安装令牌」重新接入。恢复要多久看演练报告里「恢复」那一行。
+
+**回滚之后**：照 prod-ops「发布后盯 30 分钟」盯着；记运维记录；快照目录和 `pre-upgrade/` 里的备份留到下一次升级成功之后再删。
+
+
 ### 版本相关：升级后关窗时链接已被吊销、还在用独立节点的订阅（C3，PR #87）
 
 从这一版起，订阅续费窗口关上（过期满 30 天）时，绑着有效独立节点授权的那份不再吊销链接，节点照常用到授权到期或冻住的流量用完。升级前已经关窗的这类订阅，链接当时已被吊销：节点名单照常下发，但订阅链接拉不到，用户端也看不到链接。升级后用只读查询列出**候选清单**（不改库），再按下面跳过两类：
