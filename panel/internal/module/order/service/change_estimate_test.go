@@ -98,7 +98,8 @@ func capIs(t *testing.T, name string, p legacyPaid, prices []catalogsvc.Price, w
 }
 
 // 升级单 period 换价格档（迁移 00098 的六种，legacyPeriodTiers）：每档价钱各不相同，换错档、漏一档都会取到别的价。
-// 那一档不在售时按月折算：在售各档「整档价 ÷ 月数」取最低、乘升级单那一档的月数，不截分；onetime、reset_traffic 没有月数，取在售各档里最便宜的整档价。上限都减升级单的优惠、不低于 0。
+// 那一档不在售时取 min(按月折算, 同一档最近一次的价)：按月折算是在售各档「整档价 ÷ 月数」取最低、乘升级单那一档的月数，
+// 不截分；onetime、reset_traffic 没有月数，取在售各档里最便宜的整档价。上限都减升级单的优惠、不低于 0。
 func TestLegacyPaidCapPeriodTier(t *testing.T) {
 	prices := []catalogsvc.Price{
 		estPrice("20.00", "month", 1, catalogsvc.PriceActive),
@@ -125,13 +126,22 @@ func TestLegacyPaidCapPeriodTier(t *testing.T) {
 	} {
 		capIs(t, tc.period+" 优惠 "+tc.discount, legacyPaid{Period: tc.period, Discount: dec(tc.discount)}, prices, tc.want)
 	}
-	// 那一档不在售：按月折算，整档价最便宜的不一定月价最低（第四轮补审 E1，第 95 项补定）。
+	// 那一档不在售、也从来没有过价：按月折算，整档价最便宜的不一定月价最低（第四轮补审 E1，第 95 项补定）。
 	// sparse 在售季档 45（每月 15）、年档 120（每月 10），最便宜整档是 45，月价最低的是年档。
 	sparse := []catalogsvc.Price{
 		estPrice("45.00", "month", 3, catalogsvc.PriceActive),
 		estPrice("120.00", "year", 1, catalogsvc.PriceActive),
 	}
 	onlyYear200 := []catalogsvc.Price{estPrice("200.00", "year", 1, catalogsvc.PriceActive)}
+	// 同一档下过几次架：取最近建的那个（不按价钱大小挑）。月档在售 20（一年按月折 240）。
+	at := func(p catalogsvc.Price, d int) catalogsvc.Price {
+		p.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, d)
+		return p
+	}
+	month20 := estPrice("20.00", "month", 1, catalogsvc.PriceActive)
+	newer210 := []catalogsvc.Price{month20, at(estPrice("210.00", "year", 1, "archived"), 30), at(estPrice("180.00", "year", 1, "archived"), 1)}
+	newer260 := []catalogsvc.Price{month20, at(estPrice("180.00", "year", 1, "archived"), 1), at(estPrice("260.00", "year", 1, "archived"), 30)}
+	newer190 := []catalogsvc.Price{month20, at(estPrice("230.00", "year", 1, "archived"), 1), at(estPrice("190.00", "year", 1, "archived"), 30)}
 	for _, tc := range []struct {
 		name             string
 		prices           []catalogsvc.Price
@@ -150,11 +160,19 @@ func TestLegacyPaidCapPeriodTier(t *testing.T) {
 		{"季付只剩年档：200 ÷ 12 × 3", onlyYear200, "quarterly", "0", "50"},
 		{"只剩年档以上：三年档月价最低，400 ÷ 36 × 3", prices[3:6], "quarterly", "0", "400/12"},
 		{"不截分再减优惠：200 ÷ 12 − 0.01", onlyYear200, "monthly", "0.01", "19988/1200"},
+		// 第五轮补审：长档原价比按月折算便宜时取原价
+		{"年档下架过 200、只剩月档 20：min(240, 200)", []catalogsvc.Price{month20, estPrice("200.00", "year", 1, "archived")}, "yearly", "0", "200"},
+		{"年档下架过 300：min(240, 300)", []catalogsvc.Price{month20, estPrice("300.00", "year", 1, "archived")}, "yearly", "0", "240"},
+		{"下架过的减优惠：200 − 15", []catalogsvc.Price{month20, estPrice("200.00", "year", 1, "archived")}, "yearly", "15.00", "185"},
+		{"下架过几次，最近的是 210：min(240, 210)", newer210, "yearly", "0", "210"},
+		{"下架过几次，最近的是 260：min(240, 260)", newer260, "yearly", "0", "240"},
+		{"下架过几次，最近的 190 比早先的 230 便宜：min(240, 190)", newer190, "yearly", "0", "190"},
+		{"别的档下架过不算：季档 10 下架、只剩年档 200", []catalogsvc.Price{estPrice("10.00", "month", 3, "archived"), estPrice("200.00", "year", 1, catalogsvc.PriceActive)}, "monthly", "0", "200/12"},
 	} {
 		capIs(t, tc.name, legacyPaid{Period: tc.period, Discount: dec(tc.discount)}, tc.prices, tc.want)
 	}
 	if _, _, ok := (legacyPaid{Period: "monthly"}).cap([]catalogsvc.Price{estPrice("200.00", "year", 1, "archived")}); ok {
-		t.Error("没有在售正价时不该有上限")
+		t.Error("没有在售正价时不该有上限（下架过的价不单独算）")
 	}
 }
 

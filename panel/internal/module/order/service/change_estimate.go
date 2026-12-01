@@ -91,6 +91,18 @@ func perMonthPrice(prices []catalogsvc.Price, months int64) (num decimal.Decimal
 	return best.UnitAmount.Mul(decimal.NewFromInt(months)), bestMonths, true
 }
 
+// lastTierPrice 是 prices 里 (interval, count) 那一档最近建的正价（按 created_at，不论在不在售）；从来没有过价时 ok 为 false。
+func lastTierPrice(prices []catalogsvc.Price, interval string, count int) (decimal.Decimal, bool) {
+	var last catalogsvc.Price
+	found := false
+	for _, p := range prices {
+		if p.BillingInterval == interval && p.IntervalCount == count && p.UnitAmount.IsPositive() && (!found || p.CreatedAt.After(last.CreatedAt)) {
+			last, found = p, true
+		}
+	}
+	return last.UnitAmount, found
+}
+
 // legacyPeriodTiers 把旧系统订单的 period 换成本站的价格档（迁移 00098 的取值；onetime、reset_traffic 没有对应档）。
 var legacyPeriodTiers = map[string]struct {
 	interval string
@@ -139,9 +151,10 @@ type legacyPaid struct {
 
 // cap 是估算的升级这一期用户投进去的钱 num ÷ den 元，追到的折抵单以它为上限（待拍板第 95 项，PR #89 第三轮补审应改 1）。
 // 这是估值：留档里没有旧系统实际抵进去多少。Xboard buyByPeriod 把升级单的到期日重置成「现在 + 这张单的时长」，所以按「套餐在
-// 升级单那一档的价钱 − 这张单的优惠」估。价钱取原套餐现在那一档的在售价；那一档不在售时按月折算出那一档的价钱
-// （perMonthPrice）：只用在售价，与「上限用现价」同口径；不看订阅快照那档、也不取最便宜的整档（只剩更长更贵的档时会多抵），
-// 宁少抵（第 95 项补定，PR #89 第四轮补审）。period 没有对应档（onetime、reset_traffic）时取在售各档里
+// 升级单那一档的价钱 − 这张单的优惠」估。价钱取原套餐现在那一档的在售价；那一档不在售时取 min(按月折算出那一档的价钱
+// （perMonthPrice）, 同一档最近一次的价（lastTierPrice，下架的；从来没有过价就只按月折算）)：只用在售价，与「上限用现价」
+// 同口径；不看订阅快照那档、也不取最便宜的整档（只剩更长更贵的档时会多抵），长档原价比按月折算便宜时取原价（只剩短档时按月
+// 折算会多抵）；都是宁少抵（第 95 项补定，PR #89 第四、五轮补审）。period 没有对应档（onetime、reset_traffic）时取在售各档里
 // 最便宜的整档价。同样减优惠，不低于 0。按月折算的不是整分，留成分数（den 是月数，其余为 1），只在按比例折算抵扣时截一次分。
 // 都没有正价时 ok 为假。
 func (p legacyPaid) cap(prices []catalogsvc.Price) (num decimal.Decimal, den int64, ok bool) {
@@ -149,7 +162,11 @@ func (p legacyPaid) cap(prices []catalogsvc.Price) (num decimal.Decimal, den int
 	if t, known := legacyPeriodTiers[p.Period]; known {
 		if num, ok = tierPrice(prices, t.interval, t.count); !ok {
 			months, _ := tierMonths(t.interval, t.count)
-			num, den, ok = perMonthPrice(prices, months)
+			if num, den, ok = perMonthPrice(prices, months); ok {
+				if last, had := lastTierPrice(prices, t.interval, t.count); had && last.Mul(decimal.NewFromInt(den)).LessThan(num) {
+					num, den = last, 1
+				}
+			}
 		}
 	} else {
 		num, ok = cheapestPrice(prices)
