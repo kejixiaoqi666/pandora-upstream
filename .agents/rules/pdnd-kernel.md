@@ -180,14 +180,18 @@ QUIC 栈是 sagernet/quic-go（经 sing-quic 与 `internal/nativewire` 的 hy2 /
   - 守卫：`route/resolve_test.go`（按需、一次、任一地址、失败往下比、域名或端口规则先命中不解析、目标是 IP 不解析、名字规范化；规则集的网段条目同样按需解析，规则集的域名条目先命中不解析，与 ip_cidr 共用一次解析）；`kernel/route_ip_resolve_test.go`（真实 NativeCore：TCP 经 SS2022、UoT 三种协议发往 localhost 被 IP 段拦下；SS 的 UDP 复查第一个包按 resolve 丢、后台解析一次、之后按 IP 规则判，域名规则在前不解析，A 的解析卡住时 B 照常，一个用户发往 300 个不同域名时解析不超过在途上限、包全按 resolve 丢不放行 `TestSSUDPRuleResolveBoundedAcrossDomains`；hy2 / TUIC 的复查按解析结果拦；拨号随 ctx 返回；用不到时不分配）；`route/resolve_test.go` 的 `TestEngineResolvesDomains`；`outbound/resolver_test.go` 的 `TestCachedResolverPeek`、`TestCachedResolverPeekBoundsInflight`。
 ## 按需嗅探（应用层协议）
 
-- 嗅探器在 `pdnd/sniff`，不 import sing-box：`Stream` 认 TLS ClientHello 的 SNI（可跨多条记录拼）、HTTP/1 的 Host、BitTorrent 握手；`QUICSniffer` 认 QUIC v1 / v2 Initial 里 ClientHello 的 SNI（按偏移拼 CRYPTO 帧，可跨多个包）。取值常量 `tls` / `http` / `quic` / `bittorrent` 就是面板 `app_protocol` 条件的取值（面板 `appProtocols`），加一种协议两边一起加。
+- 嗅探器在 `pdnd/sniff`，不 import sing-box：`Stream` 认 TLS ClientHello 的 SNI（可跨多条记录拼）、HTTP/1 的 Host、BitTorrent 握手；`QUICSniffer` 认 QUIC v1 / v2 Initial 里 ClientHello 的 SNI（按偏移拼 CRYPTO 帧，可跨多个包）。取值常量 `tls` / `http` / `quic` / `bittorrent` 就是 `app_protocol` 条件的取值：route 编译时用 `sniff.Known` 校验，面板 `appProtocols` 与后台各一份，加一种协议三处一起加。
   - 只读不改：输入是客户端的首段数据，所有长度先过 `reader` 的越界检查（`bytesN` 按 uint64 比），读不全回「没下结论」，格式不对回「不是」。看的字节有上限：流 `MaxBytes`（18KiB），QUIC 的 CRYPTO 16KiB。ClientHello 收全即下结论，后面的 0-RTT、早期数据不再看。
   - 域名只收规整后的小写 ASCII（`normalizeDomain`），是 IP 字面量的丢掉。
   - 守卫：`sniff_test.go`、`quic_test.go`（RFC 9001 / 9369 的 Initial 向量，加 quic-go 真客户端 v1 / v2 采包）、`fuzz_test.go`（`FuzzStream`、`FuzzQUICPackets`、`FuzzQUICPlaintext`，找到的崩溃输入收在 `testdata/fuzz/`）。改了解析跑 `go test -run '^$' -fuzz '^FuzzStream$' -fuzztime 5m ./sniff`（另两个同样），新崩溃输入留在 testdata。
 - 内核包装（`kernel/sniff_conn.go`、`kernel/sniff_packet.go`）：先不建上游，攒客户端的首段数据交嗅探器，下了结论、攒满或到 `runtime.sniff_timeout_ms`（缺省 300ms，1–5000，`SetSniffTimeout`）就按嗅出的结果建上游，再把攒下的数据原样先发。
   - TCP 的 `sniffConn` 与 UDP 的 `sniffPacketConn` 共用 `sniffGate`：状态 pending → dialing → settled，建上游在锁外做；超时经 kick 叫醒在等的读写；拨号 ctx 与入站 ctx 脱开（`context.WithoutCancel` 加 `sniffDialTimeout` 15 秒），Close 立刻中止等待。UDP 最多攒 `sniffMaxPackets`（8）个包，第一个包不是 QUIC 就立刻建上游。
   - 嗅出的只用来匹配规则（`sniffedMeta` 填 `route.Meta.AppProtocol`，目标没有域名时补 `Domain`；客户端给了域名就不覆盖），拨的始终是客户端给的目标。
-  - 只对用得上的连接嗅探：规则里有 `app_protocol` 条件，或目标是 IP 而规则有域名条件时才包这一层。现在包装与嗅探器已就位，路由判定（`route` 的 `NeedsSniff`、`app_protocol` 匹配器）与 `DialTCP` / `ListenUDP` 的接线还没合进来，节点端也还没声明能力 `sniff_v1`；接上时补这里的守卫说明。
+  - 只对用得上的连接嗅探（`route.Engine.NeedsSniff`）：按规则顺序，第一条「现在不中、补上嗅探信息才可能命中」的规则排在任何一条已经命中的规则之前才嗅探；已有 `AppProtocol` 的不再嗅探。「可能命中」用编译期生成的 `sniffProbe` 判：`app_protocol` 当作嗅出的是其中之一，目标没有域名时再去掉域名类条件与含域名的规则集。已经命中的规则补上嗅探信息也不会变（客户端给的域名不被覆盖）。`Engine.sniffable` 记着有没有这类规则，没有时 NeedsSniff 只是一次布尔判断。`Match` 的 `match` 与改前只差末尾一次 `appProtos` 判空，不要为嗅探把它改成三值判定：那样每条带域名条件的规则多约 2 ns（同机基准 +3%–7%，PR #117）。守卫 `route/sniff_rule_test.go`（`TestNeedsSniff`：NeedsSniff 恒真、去掉「已命中就不嗅探」、域名已给时不再看域名条件、含域名的规则集不当作待定，都红）。
+  - 接线在 `routedDataPlane.DialTCP` / `ListenUDP`（`nativecore.go`）：要嗅探时返回 `sniffConn` / `sniffPacketConn`，选出站、访问留证、节点总带宽都在真正拨号的闭包里按补全后的 meta 做；总带宽套在真上游上，嗅探包装在最外层（`DirectRead` 交出的是带宽包装，限速不被 splice 绕过）。嗅探出的域名补进 `Meta.Domain`，与客户端给的域名走同一条 `Match` 路径（规则集、以后按需解析目标 IP 的改动都在这条路径上）。守卫 `kernel/sniff_wiring_test.go` 的 `TestRoutedPlaneSniffsOnlyWhenRulesNeedIt`。
+  - UDP 会话的逐包路由复查（hy2 / TUIC 的 `udpRouteGuard`，SS 的 `routeAllows`）要按嗅探后会话实际走的出站比，不能用首包未嗅探的 tag：「quic → direct、其余 udp → block」时首包嗅出 quic 走 direct，未嗅探的 tag 是 block，拿它比会让发往被拦目标的包跟着 QUIC 会话出去。所以上游是 `sniffPacketConn` 时（`udpRouteGuard.follow`、`ssUDPSession.routeSniff`），嗅探定下来之前发往别的目标的包先丢，定下来后按 `routedMeta` 查出实际的 tag 再比。守卫 `TestUDPRouteGuardFollowsSniffedRoute`、`TestShadowsocksUDPRouteFollowsSniffedRoute`（去掉 follow 或 SS 那一支都红）。
+  - hy2 / TUIC 的收发（`datagram_downlink.go`、`datagram_relay.go`）：下行先 `await` 嗅探定下来，换成真上游再走收包器（批量收包照常）；上行定下来之前逐包写给包装，定下来后换成真上游的批量发送。SS 的下行同样经 `hy2DownlinkUDP`。守卫 `TestQUICUDPRelayThroughSniffedUpstream`。
+  - 节点端在 Hello 里声明 `sniff_v1`（`panel.FeatureSniff`），面板据此下发用了 `app_protocol` 的节点。
   - 守卫：`sniff_conn_test.go`（超时生效、截止时间叫醒、拨号不随入站取消、Close 中止、客户端域名不被覆盖）、`sniff_packet_test.go`。
 
 ## 节点总带宽（`node_bandwidth.go`）

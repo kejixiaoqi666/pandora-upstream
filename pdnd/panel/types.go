@@ -78,6 +78,10 @@ const (
 // Welcome 里表示面板收 AuditReport（回 AuditAck）。
 const FeatureAudit = "audit_v1"
 
+// FeatureSniff 是 Hello 里「能按需嗅探、认 app_protocol 匹配器」的能力名（kernel/sniff_conn.go、sniff_packet.go）。
+// 旧节点端见到 app_protocol 会整表拒收分流，所以面板只给服务器全部在线机器都报了它的服务器下发用了这个条件的节点。
+const FeatureSniff = "sniff_v1"
+
 // FeatureCertACME 是 Hello 里「能自动申请入站证书（cert_mode=acme）」的能力名，面板可据此分辨节点端支不支持。
 const FeatureCertACME = "cert_acme_v1"
 

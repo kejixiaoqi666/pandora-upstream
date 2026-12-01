@@ -53,13 +53,16 @@ type ssUDPSession struct {
 	ip        string           // 在线设备的设备 IP（clientAddr().Addr().String()，由 devMu 保护）
 	firstDest vlessDestination // 首包目标：会话 goroutine 按它选出站、建上游
 	// 出站：routeTag 是建上游时按首包目标查到的出站，routeOK 为假表示数据面不支持查询（不做
-	// 按目标复查）。两者在会话 goroutine 里、ready 置位前写好，之后只读。routedDest 是最近一个
-	// 通过复查的目标，routedVia 是它分流时的解析（没解析为 nil，发包时带上：直连只发往分流判过的地址），
-	// 由 mu 保护（与域名缓存同一把锁）。
+	// 按目标复查）。两者在会话 goroutine 里、ready 置位前写好；之后 routeOK 只读，routeTag 只在
+	// 嗅探定下来时由 routeAllows 在 mu 下换一次。routedDest 是最近一个通过复查的目标，routedVia 是它分流时的
+	// 解析（没解析为 nil，发包时带上：直连只发往分流判过的地址），由 mu 保护（与域名缓存同一把锁）。
 	routeTag   string
 	routeOK    bool
 	routedDest M.Socksaddr
 	routedVia  *outbound.Routed
+	// routeSniff 非 nil 时上游是按需嗅探的包装：会话实际走的出站等嗅探定下来才知道，由 mu 保护，
+	// 定下来后 routeAllows 换掉 routeTag 并清掉它（同 udpRouteGuard.sniff）。
+	routeSniff *sniffPacketConn
 	// 建立期：upstream 为 nil 时到达的包进 pending（至多 ssUDPPendingMax 个，负载已复制）。
 	// estMu 保护 upstream 的写入与 pending；ready 置位之后 upstream 不再变，读方不加锁直接用。
 	estMu      sync.Mutex
@@ -171,6 +174,11 @@ func (h *ssUDPHub) establishUDPSession(s *ssUDPSession) (net.PacketConn, error) 
 	upstream, err := h.udpPlane.ListenUDP(outbound.WithRouted(s.ctx, s.routedVia), meta, s.routedDest)
 	if err != nil {
 		return nil, err
+	}
+	if sniffing, ok := upstream.(*sniffPacketConn); ok {
+		s.mu.Lock()
+		s.routeSniff = sniffing
+		s.mu.Unlock()
 	}
 	s.estMu.Lock()
 	if s.ctx.Err() != nil {

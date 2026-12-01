@@ -235,6 +235,11 @@ func (r *Runtime) routeResolving(ctx context.Context, m route.Meta) (string, int
 	return tag, audit, outbound.NewRouted(m.Domain, res.All, res.Use)
 }
 
+// NeedsSniff 报告这条连接要不要先嗅探再选出站（route.Engine.NeedsSniff）。
+func (r *Runtime) NeedsSniff(meta route.Meta) bool {
+	return r.engine.NeedsSniff(meta)
+}
+
 // dialTag 经选好的出站 tag 拨上游：tag 是出站组时按组成员依次试（uid 定 hash 策略的成员），否则直接经出站集合拨，
 // 出站租约跟着返回的 socket 走。选 tag 由调用方做（routedDataPlane 经 route 一次匹配同时拿到审计编号与解析）。
 func (r *Runtime) dialTag(ctx context.Context, tag string, uid int64, destination M.Socksaddr) (net.Conn, error) {

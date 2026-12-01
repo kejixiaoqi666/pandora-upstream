@@ -103,7 +103,7 @@ func TestNewUpgraderAndFeatures(t *testing.T) {
 	dnsFeatures := panel.DNSProviderFeatures(certs.DNSProviderNames())
 	if got := sessionFeatures(up); !slices.Equal(got, append([]string{panel.FeatureUsersDelta, panel.FeatureCertACME, panel.FeatureDefense, panel.FeatureHy2Hop,
 		panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureFrawMedia, panel.FeatureSSUoT, panel.FeatureBandwidthLimit, panel.FeatureRuleSets,
-		panel.FeatureOutboundGroup, panel.FeatureSendThrough, panel.FeatureListenIP, panel.FeatureAudit, panel.FeatureConnLimit}, dnsFeatures...)) {
+		panel.FeatureOutboundGroup, panel.FeatureSendThrough, panel.FeatureListenIP, panel.FeatureAudit, panel.FeatureConnLimit, panel.FeatureSniff}, dnsFeatures...)) {
 		t.Fatalf("features = %v", got)
 	}
 
@@ -118,7 +118,7 @@ func TestNewUpgraderAndFeatures(t *testing.T) {
 	}
 	if got := sessionFeatures(up); !slices.Equal(got, append([]string{panel.FeatureUsersDelta, panel.FeatureCertACME, panel.FeatureDefense, panel.FeatureHy2Hop,
 		panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureFrawMedia, panel.FeatureSSUoT, panel.FeatureBandwidthLimit, panel.FeatureRuleSets,
-		panel.FeatureOutboundGroup, panel.FeatureSendThrough, panel.FeatureListenIP, panel.FeatureAudit, panel.FeatureConnLimit, panel.FeatureUpgrade}, dnsFeatures...)) {
+		panel.FeatureOutboundGroup, panel.FeatureSendThrough, panel.FeatureListenIP, panel.FeatureAudit, panel.FeatureConnLimit, panel.FeatureSniff, panel.FeatureUpgrade}, dnsFeatures...)) {
 		t.Fatalf("features = %v", got)
 	}
 }

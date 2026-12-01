@@ -50,21 +50,44 @@ func (s *ssUDPSession) routeAllows(dest vlessDestination) (routed *outbound.Rout
 	target := ssUDPTarget(dest)
 	s.mu.Lock()
 	same, via := target == s.routedDest, s.routedVia
+	sniffing := s.routeSniff
+	routeTag := s.routeTag
 	s.mu.Unlock()
 	if same {
 		return via, true, false
 	}
-	meta := s.hub.udpRouteMeta(dest, s.clientAddr())
-	meta.ResolveIP = func(host string) []netip.Addr {
+	peek := func(host string) []netip.Addr {
 		addrs, ok := ruleResolver.Peek("ip", host, s.coreUser.ID)
-		pending = !ok
+		pending = pending || !ok
 		return addrs
 	}
+	if sniffing != nil {
+		// 上游按需嗅探：定下来之前发往别的目标的包先丢，定下来后按实际走的出站比（理由见 udpRouteGuard.allows）。
+		// 按嗅探后的 meta 复算会话的出站同样在共用读循环里，只查缓存（peek），没命中按 pending 丢。
+		smeta, settled := sniffing.routedMeta()
+		if !settled {
+			return nil, false, false
+		}
+		smeta.ResolveIP = peek
+		var ok bool
+		routeTag, _, ok = selectUDPRoute(s.ctx, s.hub.udpPlane, smeta)
+		if pending {
+			return nil, false, true
+		}
+		if !ok {
+			return nil, false, false
+		}
+		s.mu.Lock()
+		s.routeTag, s.routeSniff = routeTag, nil
+		s.mu.Unlock()
+	}
+	meta := s.hub.udpRouteMeta(dest, s.clientAddr())
+	meta.ResolveIP = peek
 	tag, routed, ok := selectUDPRoute(s.ctx, s.hub.udpPlane, meta)
 	if pending {
 		return nil, false, true
 	}
-	if !ok || tag != s.routeTag {
+	if !ok || tag != routeTag {
 		return nil, false, false
 	}
 	s.mu.Lock()

@@ -136,20 +136,28 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	release, ok := p.quota.acquire(meta.UserID)
-	if !ok {
-		return nil, errConnLimit
+	dial := func(ctx context.Context, meta route.Meta) (net.Conn, error) {
+		release, ok := p.quota.acquire(meta.UserID)
+		if !ok {
+			return nil, errConnLimit
+		}
+		tag, audit, routed := r.route(ctx, meta)
+		p.countAudit(meta.UserID, audit)
+		ctx = outbound.WithRouted(ctx, routed)
+		// 名额随上游连接的出站租约归还（outbound.WithCloseHook），拨号失败当场还。
+		conn, err := r.dialTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
+		if err != nil && release != nil {
+			release()
+		}
+		p.recordAccess(meta, destination, err != nil)
+		return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 	}
-	tag, audit, routed := r.route(ctx, meta)
-	p.countAudit(meta.UserID, audit)
-	ctx = outbound.WithRouted(ctx, routed)
-	// 名额随上游连接的出站租约归还（outbound.WithCloseHook），拨号失败当场还。
-	conn, err := r.dialTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
-	if err != nil && release != nil {
-		release()
+	// 规则用得上嗅探信息时先嗅探再拨号（sniff_conn.go）：选出站（含按需解析）、审计计数、访问留证、套总带宽都在拨号时
+	// 按补全后的 meta 做，总带宽套在真上游上，嗅探包装保持最外层（转发能看到 DirectStream）。
+	if r.NeedsSniff(meta) {
+		return newSniffConn(ctx, meta, destination, dial), nil
 	}
-	p.recordAccess(meta, destination, err != nil)
-	return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
+	return dial(ctx, meta)
 }
 
 func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
@@ -159,19 +167,27 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	release, ok := p.quota.acquire(meta.UserID)
-	if !ok {
-		return nil, errConnLimit
+	listen := func(ctx context.Context, meta route.Meta) (net.PacketConn, error) {
+		release, ok := p.quota.acquire(meta.UserID)
+		if !ok {
+			return nil, errConnLimit
+		}
+		tag, audit, routed := r.route(ctx, meta)
+		p.countAudit(meta.UserID, audit)
+		ctx = outbound.WithRouted(ctx, routed) // 租约记下它，会话之后发往同一个名字的包也用这份（outbound.Set.ListenUDP）
+		conn, err := r.listenTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
+		if err != nil && release != nil {
+			release()
+		}
+		p.recordAccess(meta, destination, err != nil)
+		return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 	}
-	tag, audit, routed := r.route(ctx, meta)
-	p.countAudit(meta.UserID, audit)
-	ctx = outbound.WithRouted(ctx, routed) // 租约记下它，会话之后发往同一个名字的包也用这份（outbound.Set.ListenUDP）
-	conn, err := r.listenTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
-	if err != nil && release != nil {
-		release()
+	// UDP 同样按需嗅探 QUIC（sniff_packet.go）；会话的逐包路由复查按嗅探后实际走的出站（udpRouteGuard.follow）。
+	// 嗅探时建上游在包装自己的 goroutine 里，按需解析可以等 DNS。
+	if r.NeedsSniff(meta) {
+		return newSniffPacketConn(ctx, meta, listen), nil
 	}
-	p.recordAccess(meta, destination, err != nil)
-	return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
+	return listen(ctx, meta)
 }
 
 // NewNativeCoreWithLogger 是生产入口：main.go 把 installLogger 装好的 logger 直接传进来，

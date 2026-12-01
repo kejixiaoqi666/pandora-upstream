@@ -31,6 +31,8 @@ type sniffPacketConn struct {
 	sniffer sniff.QUICSniffer
 	pending []sniffPacket
 	size    int
+	// routed 是建上游时用的（嗅探补全后的）meta，mu 保护，建上游前写好。
+	routed route.Meta
 }
 
 func newSniffPacketConn(ctx context.Context, meta route.Meta, listen func(context.Context, route.Meta) (net.PacketConn, error)) *sniffPacketConn {
@@ -60,8 +62,12 @@ func (c *sniffPacketConn) takePending() []sniffPacket {
 // connect 按嗅探结果建上游，把攒的包按原目标发出去，记下结果。单包发送失败（目标不可达、私网拦截等）
 // 不影响会话，与直接转发时一样只丢那个包。
 func (c *sniffPacketConn) connect(r sniff.Result, pkts []sniffPacket) error {
+	meta := sniffedMeta(c.meta, r)
+	c.mu.Lock()
+	c.routed = meta
+	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(c.ctx, sniffDialTimeout)
-	up, err := c.listen(ctx, sniffedMeta(c.meta, r))
+	up, err := c.listen(ctx, meta)
 	cancel()
 	if err == nil {
 		for _, p := range pkts {
@@ -104,6 +110,21 @@ func (c *sniffPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 		return 0, nil, err
 	}
 	return up.ReadFrom(p)
+}
+
+// routedMeta 返回建上游时用的 meta；上游还没定下来或没建成时 ok 为假。会话的逐包路由复查按它查会话的出站。
+func (c *sniffPacketConn) routedMeta() (route.Meta, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.routed, c.state == sniffSettled && c.err == nil
+}
+
+// settledUpstream 返回定下来的上游；还在嗅探时返回 nil（hy2 / TUIC 上行据此换成真上游的批量发送）。
+func (c *sniffPacketConn) settledUpstream() net.PacketConn {
+	if up, ok := c.settled(); ok {
+		return up
+	}
+	return nil
 }
 
 func (c *sniffPacketConn) Close() error {

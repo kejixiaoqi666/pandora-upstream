@@ -5,6 +5,7 @@ package kernel
 
 import (
 	"context"
+	"net"
 
 	M "github.com/sagernet/sing/common/metadata"
 
@@ -38,6 +39,9 @@ type udpRouteGuard struct {
 	ok         bool
 	last       M.Socksaddr
 	lastRouted *outbound.Routed
+	// sniff 非 nil 时会话的上游是按需嗅探的包装（sniff_packet.go）：会话实际走的出站要等嗅探定下来、
+	// 按嗅探补全后的 meta 才知道，可能与按首包 meta 查出的 tag 不同。定下来之后换成实际的 tag、清掉 sniff。
+	sniff *sniffPacketConn
 }
 
 // newUDPRouteGuard 在建上游之前按首包的 meta 查出会话的出站 tag；first 是首包目标，不再复查。建上游时把
@@ -59,6 +63,19 @@ func (g *udpRouteGuard) allows(destination M.Socksaddr) (*outbound.Routed, bool)
 	if destination == g.last {
 		return g.lastRouted, true
 	}
+	if g.sniff != nil {
+		// 嗅探定下来之前不知道会话走哪个出站：发往别的目标的包先丢（UDP 允许丢包）。不能按首包 meta 的 tag 放：
+		// 「quic → direct、其余 udp → block」时首包嗅出 quic 走 direct，按未嗅探的 tag（block）放行发往别处的包，
+		// 等于让被拦的流量跟着 QUIC 会话出去。
+		meta, settled := g.sniff.routedMeta()
+		if !settled {
+			return nil, false
+		}
+		if g.tag, _, g.ok = selectUDPRoute(g.ctx, g.plane, meta); !g.ok {
+			return nil, false
+		}
+		g.sniff = nil
+	}
 	meta := g.meta
 	meta.Domain, meta.IP, meta.Port = destination.Fqdn, destination.Addr, destination.Port
 	tag, routed, ok := selectUDPRoute(g.ctx, g.plane, meta)
@@ -67,4 +84,11 @@ func (g *udpRouteGuard) allows(destination M.Socksaddr) (*outbound.Routed, bool)
 	}
 	g.last, g.lastRouted = destination, routed
 	return routed, true
+}
+
+// follow 让守卫按会话上游实际走的出站复查（见 sniff 字段）；上游不是嗅探包装时什么都不做。
+func (g *udpRouteGuard) follow(upstream net.PacketConn) {
+	if g != nil {
+		g.sniff, _ = upstream.(*sniffPacketConn)
+	}
 }

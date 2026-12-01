@@ -187,6 +187,7 @@ func (r *hy2UDPResolver) resolve(destination M.Socksaddr, routed *outbound.Route
 // limiter 是该用户的限速桶（core.SpeedLimiters.For，不限速为 nil），上下行都套；
 // 与同一用户的 TCP 子流共用，限的是用户带宽而不是单个会话。
 func relayHy2UDP(ctx context.Context, conn N.PacketConn, upstream net.PacketConn, destination M.Socksaddr, guard *udpRouteGuard, userID int64, limiter *rate.Limiter, up, down *atomic.Int64) {
+	guard.follow(upstream)
 	u := newHy2UDPUpstream(upstream)
 	share := hy2DownlinkBatchShares.join(userID)
 	defer hy2DownlinkBatchShares.leave(userID)
