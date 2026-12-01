@@ -56,19 +56,19 @@ git fetch origin && git checkout -b <类型>/<短名> origin/dev   # 开工：�
 git push -u origin HEAD                                       # 推工作分支（只推不跑 CI）
 gh pr create --base dev --draft --fill                        # 开 PR 才跑 CI：base 必须写 dev（默认分支是 main）；订阅并等 PR 头提交的 CI
 git fetch origin && git rebase origin/dev                     # 全绿后：垫到最新的 dev 上（自己的分支，可以改写历史）
-git push origin HEAD:dev                                      # 快进进 dev；被拒说明 dev 又往前走了，回到上一行
+git push origin HEAD:dev                                      # 快进进 dev（审过的改动除外：推审过的 sha，见下）；被拒说明 dev 又往前走了，回到上一行
 git push origin --delete <类型>/<短名>                         # 合完删掉工作分支（PR 的提交进了 dev，GitHub 自动把 PR 标成已合并）
 ```
 
 - **工作分支以 PR 上的 CI 为准**：各 workflow（release.yml 除外）的 `push` 只在 `dev`、`main` 与界面重做的集成分支 `feat/ui-redesign` 上触发，推工作分支不跑；开了 PR（可以是 draft）以后，每次推这条分支跑一份 `pull_request` 的 run，测的是分支合进 PR 目标分支（`dev`；界面重做的批次是 `feat/ui-redesign`）之后的样子，和 `dev` 上是同一套 job（ARM64 race 只在推 `main`、指向 `main` 的 PR 与手动触发时跑）。PR 的 run 挂在分支头提交上，`gh api repos/<owner>/<repo>/commits/<sha>/check-runs` 与按 sha 订阅照常能看到。
-- rebase 没有冲突、只是别人的提交垫到了下面：不必在分支上再等一轮，直接推 `dev`。手工解过冲突，或别人的提交动了同一块代码：强推工作分支，再等一轮全绿。
+- 没审过的改动：rebase 没有冲突、只是别人的提交垫到了下面时，不必在分支上再等一轮，直接推 `dev`。审过的改动 rebase 后不直接推，照下一条先交 range-diff 复核。手工解过冲突，或别人的提交动了同一块代码：强推工作分支，再等一轮全绿。
 - **审过的改动（pre-merge-review 管的那些）只合审过的那个提交**：
   - 合之前在 PR 上留一条评论：审的是哪个头（sha）、谁审的、跑了什么（命令与结果）、没跑什么和原因。
-  - 推的时候写死那个 sha：`git push origin <审过的 sha>:dev`（走 GitHub 合并时用 `gh pr merge --match-head-commit <审过的 sha>`），不推 `HEAD`，审完之后又有人往分支上推，也不会顺带合进去。
+  - 推的时候写死那个 sha：`git push origin <审过的 sha>:dev`（走 GitHub 合并时用 `gh pr merge --merge --match-head-commit <审过的 sha>`；不用 squash、rebase 合并，它们会生成新的提交，合进去的就不是审过的那个），不推 `HEAD`，审完之后又有人往分支上推，也不会顺带合进去。
   - 审完又 rebase 过（sha 变了）：把 `git range-diff <旧基>..<审过的 sha> origin/dev..HEAD` 的输出交给原来那个审查者复核，它确认只是垫了底、没有别的变化后，按新 sha 再留一条记录、再合。
 - 迁移号在合入前最后一次 rebase 时定（new-migration skill「取号」），带迁移的 PR 一次只合一个。
 - 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
-- 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推；`--force`、`--force-with-lease` 只用在自己的工作分支上。
+- 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推（审过的改动 rebase 后照上面先复核再推）；`--force`、`--force-with-lease` 只用在自己的工作分支上。
 
 ## 远端层：推送后等什么
 
@@ -101,7 +101,7 @@ CI 只以 GitHub Actions 为准。
 
 ## 提交说明与 PR 描述
 
-除了改了什么、为什么，写清三样，夜审和以后查原因都看这个：
+除了改了什么、为什么，适用时写清三样（只改说明的写「不适用」），夜审和以后查原因都看这个：
 
 - **跑了什么**：命令与关键结果（哪些包、几条用例、CI 的哪几个 workflow）。
 - **故意改坏的结果**：把修复退回去、或把被保护的代码改坏，新用例是不是红了；绿了就是没测到，补用例再写。
