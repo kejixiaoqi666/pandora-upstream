@@ -6,9 +6,11 @@
 -- audit_reports 只有（服务器, report_id, 次数），不带账号，不用清；audit_names 是审计名配置，与用户无关。
 -- 函数其余部分与 00179 逐字相同（00180–00199 没有再改这两个函数）。
 -- 不回填：现在没有任何代码写 audit_daily，在朋友生产库升级前另有预检要求三张审计表为 0 行，不存在以前漏清的行。
+--   预检任一结果不为 0（三张审计表的行数、node_routes 里 audit_id 非空的行数）：停下，不按这个方案升级，先问再升；从预检到升级期间停写。
+--   那时先查朋友那边的彻底删除有没有清过 audit_daily；能直接删的只有找不到订阅的孤儿行（node_uid 在 subscriptions 里查不到的）。
 --
 -- 锁与耗时：CREATE OR REPLACE FUNCTION 只改目录，瞬间完成。
--- 预检：无需。
+-- 预检：本迁移自身无需；朋友生产库升级前的审计表预检见上一段与 PR #85 的升级说明。
 -- 失败回滚：整个迁移一个事务，失败整笔回滚，函数仍是 00179 版；排查后重试。
 -- 部署后照常重跑 panel/deploy/configure-app-role.sql（函数名与签名没变，登记不用改；CREATE OR REPLACE 保留原有授权）。
 SET LOCAL lock_timeout = '5s';
