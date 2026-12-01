@@ -48,6 +48,8 @@ func TestDevLoginRejectsOffsiteRedirect(t *testing.T) {
 		"//evil.example", `/\evil.example`, "https://evil.example/", "evil", "javascript:alert(1)",
 		// 浏览器解析 URL 前会删掉制表符与换行：/\t/x 变成 //x（审查 O1 第 4 条实测跳到站外）
 		"/\t/example.org/", "/\n/example.org/", "/\r/example.org/", "/ /example.org/", "/#/a\\b", "/\x00/x",
+		// 三条以上斜杠：url.Parse 当成主机为空的路径放过，浏览器却跳到 evil.example（第二轮审查：只靠单斜杠约束挡，要有用例钉住）
+		"///evil.example/", "////evil.example",
 	} {
 		if w := devGet(e, "/__dev/login?to="+url.QueryEscape(to)); w.Code < 400 || w.Code >= 500 {
 			t.Errorf("to=%q 得到 %d，应被拒（4xx）", to, w.Code)

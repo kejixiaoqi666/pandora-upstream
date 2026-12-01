@@ -39,6 +39,8 @@ type fakeUsers struct {
 	onAuth func()
 	// onFind 在 FindByEmail 取到用户之后、返回之前调用（测开发登录的纪元竞态）。
 	onFind func()
+	// onGet 在 Get 取到用户之后、返回之前调用（测开发登录「重读状态之后、读纪元之前」的窗口）。
+	onGet func()
 	// touched 记录 TouchLastLogin 的调用。
 	touched []uuid.UUID
 	// rosterChanged 记录 NotifyRosterChanged 的调用。
@@ -124,10 +126,14 @@ func (f *fakeUsers) FindByEmail(ctx context.Context, email string) (identitysvc.
 
 func (f *fakeUsers) Get(ctx context.Context, id uuid.UUID) (identitysvc.User, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	u, ok := f.users[id]
+	hook := f.onGet
+	f.mu.Unlock()
 	if !ok {
 		return identitysvc.User{}, errs.New(errs.NotFound)
+	}
+	if hook != nil {
+		hook()
 	}
 	return u, nil
 }

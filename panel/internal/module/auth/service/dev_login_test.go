@@ -57,26 +57,44 @@ func TestDevLoginAudienceRulesAndRealSession(t *testing.T) {
 
 // 停用加吊销插在「查到账号」与「建会话」之间：纪元要在看状态之前读，这一次一键登录必须失败、不留会话
 // （审查 O1 第 3 条：先看状态后读纪元时，会拿着吊销后的新纪元给已停用的账号签出有效会话）。
+// 两个窗口都测：查到账号之后（onFind），和重读状态之后（onGet，第二轮审查：只测前一个时把读纪元挪到重读之后照样全绿）。
 func TestDevLoginEpochRace(t *testing.T) {
-	h := newTestService(t)
-	ctx := testCtx("203.0.113.41")
-	uid := h.Users.addUser("race@example.test", "pass", UserStatusActive)
-	h.Users.onFind = func() {
-		h.Users.mu.Lock()
-		u := h.Users.users[uid]
-		u.Status = "disabled"
-		h.Users.users[uid] = u
-		h.Users.mu.Unlock()
-		if err := h.S.RevokeUser(ctx, uid, ""); err != nil {
-			t.Errorf("RevokeUser: %v", err)
-		}
-	}
-	tok, err := h.S.DevLogin(ctx, authn.AudiencePublic, "race@example.test")
-	if err == nil {
-		t.Fatalf("停用并吊销后仍签出了会话：%+v", tok)
-	}
-	if n := userSessCount(ctx, h, uid); n != 0 {
-		t.Fatalf("不该留下会话，得 %d", n)
+	for _, window := range []string{"onFind", "onGet"} {
+		t.Run(window, func(t *testing.T) {
+			h := newTestService(t)
+			ctx := testCtx("203.0.113.41")
+			uid := h.Users.addUser("race@example.test", "pass", UserStatusActive)
+			fired := false
+			hook := func() {
+				if fired {
+					return
+				}
+				fired = true
+				h.Users.mu.Lock()
+				u := h.Users.users[uid]
+				u.Status = "disabled"
+				h.Users.users[uid] = u
+				h.Users.mu.Unlock()
+				if err := h.S.RevokeUser(ctx, uid, ""); err != nil {
+					t.Errorf("RevokeUser: %v", err)
+				}
+			}
+			if window == "onFind" {
+				h.Users.onFind = hook
+			} else {
+				h.Users.onGet = hook
+			}
+			tok, err := h.S.DevLogin(ctx, authn.AudiencePublic, "race@example.test")
+			if !fired {
+				t.Fatalf("%s 钩子没被调用，测不到这个窗口", window)
+			}
+			if err == nil {
+				t.Fatalf("停用并吊销后仍签出了会话：%+v", tok)
+			}
+			if n := userSessCount(ctx, h, uid); n != 0 {
+				t.Fatalf("不该留下会话，得 %d", n)
+			}
+		})
 	}
 }
 
