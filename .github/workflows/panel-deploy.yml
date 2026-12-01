@@ -133,7 +133,6 @@ jobs:
             webdav-backup-hardening_mock_test.sh
             pg-revive_mock_test.sh
             get_mock_test.sh
-            upgrade_mock_test.sh
             update-geoip_mock_test.sh
           )
           # 目录里有、清单里漏了的测试直接判红（M1 时 update-geoip_mock_test.sh 就这样漏过）：*_test.sh 全算
@@ -142,7 +141,7 @@ jobs:
           # 注释行（# 开头）不算，被注释掉的 `# run: bash …` 不能让它过
           # 两处 grep 都不用 -q：CI 的 bash 带 pipefail，-q 匹配到就退出，前一段偶尔挨 SIGPIPE，整条判失败
           elsewhere=(backup-provenance_mock_test.sh nginx-error-pages_real_test.sh
-            redis-hardening_versions_docker_test.sh db-roles_pg18_test.sh)
+            redis-hardening_versions_docker_test.sh db-roles_pg18_test.sh upgrade_mock_test.sh)
           wf=../../.github/workflows/panel-deploy.yml
           for f in *_test.sh; do
             printf '%s\n' "${tests[@]}" "${elsewhere[@]}" | grep -xF -- "$f" >/dev/null \
@@ -168,6 +167,19 @@ jobs:
       # 8.0（Debian 13）的官方镜像里真起一遍（要 Docker）。原先单独一个 job，与桩测试一样只要 checkout，并到这里省一台 runner。
       - name: Start each supported Redis with the pandora block
         run: bash redis-hardening_versions_docker_test.sh
+
+  # upgrade.sh 的桩测试一个就要 4.7 分钟（12-01 量的，其余桩测试合起来不到 30 秒），单独一台并行跑，不拖长上一个 job
+  deploy-upgrade-mock-test:
+    name: Upgrade script mock test (upgrade, rollback, migration reconciliation)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: panel/deploy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run upgrade_mock_test.sh
+        run: bash upgrade_mock_test.sh
 
   # 真 PG18（apt.postgresql.org 的 postgresql-18，与 install.sh 装的同源）上走一遍安装器的数据库三步，
   # 再以运行角色起 production 的 pandora：证明迁移不需要超级用户、configure-app-role.sql 收敛后
