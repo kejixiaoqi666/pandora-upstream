@@ -424,10 +424,10 @@ func twoNodeServer(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture)
 	return server, rv, lo, hi
 }
 
-// deleteServerAsVictim 让删服务器连续 rounds 次成为死锁的牺牲方，返回 DeleteServer 的结果。每一轮：一个事务占着 id 较大的节点，
+// deleteServerAsVictim 让删服务器连续 rounds 次成为死锁的牺牲方，返回那台服务器与 DeleteServer 的结果。每一轮：一个事务占着 id 较大的节点，
 // 删服务器锁住服务器后卡在它上面；这个事务再去锁服务器，成环。删服务器等得早，先跑死锁检测，被选为牺牲方（40P01），
 // 这个事务拿到服务器锁。还要下一轮时，先让下一个事务排上那个节点、删服务器的重试排上服务器，再放开这一个。
-func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc.Service, f nodeSaleFixture, rounds int) error {
+func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc.Service, f nodeSaleFixture, rounds int) (uuid.UUID, error) {
 	t.Helper()
 	server, rv, _, hi := twoNodeServer(t, e, ctx, f)
 	db := testkit.DB(t)
@@ -460,15 +460,20 @@ func deleteServerAsVictim(t *testing.T, e *env, ctx context.Context, ns *nodesvc
 		}
 		hold = next
 	}
-	return within(t, deleted, "删服务器")
+	return server, within(t, deleted, "删服务器")
 }
 
 // 删服务器成了死锁的牺牲方，整笔重试后成功（C2f 第三轮审查应改 3）：锁序是对的（服务器 → 节点，同心跳），与改节点端口、绑定
 // （节点 → 服务器）反序时仍可能 40P01。修之前死锁原样往上抛，后台拿到 500「服务暂时不可用」。
 func TestServerDeleteRetriesDeadlockPG(t *testing.T) {
 	e, ctx, ns, f := raceEnv(t)
-	if err := deleteServerAsVictim(t, e, ctx, ns, f, 1); err != nil {
+	server, err := deleteServerAsVictim(t, e, ctx, ns, f, 1)
+	if err != nil {
 		t.Fatalf("死锁一次后重试应成功，得 %v", err)
+	}
+	// 第一次已整笔回滚，只留第二次的那一条
+	if n := e.count(t, ctx, `SELECT count(*) FROM audit_events WHERE action = 'server.delete' AND resource_id = ?`, server); n != 1 {
+		t.Fatalf("server.delete 审计应只有 1 条，得 %d", n)
 	}
 	if n := e.count(t, ctx, `SELECT count(*) FROM nodes WHERE id = ? AND serving_status = 'retired'`, f.node); n != 1 {
 		t.Fatal("重试成功后节点应已退役")
@@ -478,7 +483,7 @@ func TestServerDeleteRetriesDeadlockPG(t *testing.T) {
 // 三次都成了死锁的牺牲方：回 409「服务器或名下节点正在被修改，请稍后再试」，什么都不改。修之前是 500。
 func TestServerDeleteRetryExhaustedConflictPG(t *testing.T) {
 	e, ctx, ns, f := raceEnv(t)
-	err := deleteServerAsVictim(t, e, ctx, ns, f, 3)
+	_, err := deleteServerAsVictim(t, e, ctx, ns, f, 3)
 	if ee := errs.As(err); ee == nil || ee.Code != errs.Conflict || ee.Message != "服务器或名下节点正在被修改，请稍后再试" {
 		t.Fatalf("重试用完应 409，得 %v", err)
 	}

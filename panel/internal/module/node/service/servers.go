@@ -19,6 +19,7 @@ import (
 	"github.com/aegispanel/aegis/internal/module/node/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
+	"github.com/aegispanel/aegis/internal/pkg/tx"
 )
 
 // serverNameTaken 是服务器重名的 409。
@@ -360,10 +361,14 @@ func (s *Service) SetServerStatus(ctx context.Context, id uuid.UUID, rowVersion 
 // 服务器记为 retired 并软删。同一事务里吊销身份、作废未用令牌，提交后让会话层发 Tombstone 断流。历史流量与账本不动。
 //
 // 遇 40P01 / 40001 整笔重试，最多 serverDeleteAttempts 次，还不行回 409（C2f 第三轮审查应改 3）：锁序服务器 → 节点同心跳，
-// 与改节点端口、绑定、换机（节点 → 服务器）反序，同时操作同一台时可能死锁；整笔已回滚，重来是安全的。不要在已有事务里调。
+// 与改节点端口、绑定、换机（节点 → 服务器）反序，同时操作同一台时可能死锁；整笔已回滚，重来是安全的。
+// 在已有事务里调时只试一次、把原始错误交给外层（第四轮审查建议）：那时出错的是外层事务，它已中止，重试只会拿到 25P02。
 func (s *Service) DeleteServer(ctx context.Context, id uuid.UUID, rowVersion int64) error {
 	if rowVersion <= 0 {
 		return inventoryInvalid("row_version", serverRowVersionNeeded)
+	}
+	if tx.InTx(ctx) {
+		return s.tx.Do(ctx, func(ctx context.Context) error { return s.deleteServerTx(ctx, id, rowVersion) })
 	}
 	for attempt := 1; ; attempt++ {
 		err := s.tx.Do(ctx, func(ctx context.Context) error { return s.deleteServerTx(ctx, id, rowVersion) })
@@ -489,7 +494,7 @@ func (s *Service) lockServerRow(ctx context.Context, id uuid.UUID) (model.Server
 }
 
 // serverSoldNodesMsg 是删服务器时名下还有单独在卖的节点（PR #79 审查应改 3）。
-const serverSoldNodesMsg = "这台服务器上有节点还在单独卖或有人付费买着，先到「节点」页逐个删除这些节点（会下架商品、按剩余天数退款），再删服务器"
+const serverSoldNodesMsg = "这台服务器上有节点还在单独卖，或有人付费买的时长还没用完（升级前买的分不清用没用完，也按没用完算），先到「节点」页逐个删除这些节点（会下架商品、按剩余天数退款），再删服务器"
 
 // refuseSoldNodes 在删服务器的事务里挡住名下还在单独卖的节点（口径同预检的 Sold），fields.nodes 列出节点名；
 // 没挡住时返回名下没删、没退役的节点。
