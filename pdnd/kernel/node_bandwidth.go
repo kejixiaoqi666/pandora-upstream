@@ -1,10 +1,11 @@
 package kernel
 
 import (
+	"container/list"
+	"errors"
 	"net"
 	"os"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -25,13 +26,16 @@ import (
 //   - UDP 从不等：SS 的 UDP 上行在全入站共用的读循环里同步写，等令牌会卡住所有人的 UDP。令牌够就扣，
 //     不够时允许欠到 debt，再欠就丢包（与链路拥塞丢包同语义，QUIC 等自带拥塞控制的会退让）。
 //     丢掉的上行包 WriteTo 返回 0（与按用户限速丢包同一个口径），调用方按返回值记流量，丢的不计费。
-//   - TCP 只在余额 ≥ 0 时取，一次整块扣 step 以内（可以扣成负数），之后别的 TCP 读写都要等余额回到 0。
-//     所以 TCP 最多让余额欠一个 step，与连接数无关。谁先醒谁先取，每条连接每轮取一块，一次取得多的
-//     不会被取得少的挤掉（同 rate.Limiter 的先来先得）。取到之前睡，睡可被连接关闭、读写截止时间、入站关闭打断。
+//   - TCP 按到达顺序排队（queue）：只有队首在等余额，余额 ≥ 0 就整块扣下 step 以内（可以扣成负数）、出队、
+//     把下一个叫成队首；其余的等「轮到自己」，不睡定时器。所以 TCP 最多让余额欠一个 step，与连接数无关；
+//     先来先得，一次取得多的不会被取得少的挤掉，最长等待是队里各块之和除以速率。队列空且余额 ≥ 0 时直接取。
+//     排队可被连接关闭、读写截止时间、入站关闭打断，被打断的出队；取额度之前先看这三样，已终止就不取。
 //     写：先取后写，被打断时这一段既没写出去也没扣。
 //     读：先从底层读（最多一个 step：数据已在内核缓冲里，拖着不读只会让对端重传），再取；被打断时这次 Read
-//     返回 0 与错误，读到的数据留在连接里（held），下次 Read 先取额度再按顺序交出，不丢不重复。连接关掉时
-//     留下的数据直接丢：没扣过额度，也没交给调用方，不计费。
+//     返回 0 与错误，读到的数据留在连接里（held），下次 Read 先取额度再按顺序交出，不丢不重复。连接关掉、
+//     入站关闭时留下的数据直接丢：没扣过额度，也没交给调用方，不计费。并发的 Read 由 readMu 串行。
+//   - 不用 x/time/rate：它的预约把 TCP 排到未来，UDP 要么跟着排（16 条 TCP 排队时 UDP 包几乎全丢），
+//     要么不排却仍按原定时间放行已排好的 TCP（超出上界）。
 //   - 有 TCP 在等时 UDP 最多拿一半：另记一个按 rate/2 回填的 UDP 份额，份额用完且有 TCP 在等就丢 UDP 包。
 //     否则一个用户灌 UDP 就能把全入站的 TCP 饿死（实测 TCP 掉到 0）。没有 TCP 在等时不看份额，UDP 可以用满。
 //     份额上下行共用：同一个用户把上行灌满时，回包也被份额挡掉大半（实测下行只剩约 0.01 Mbps）。
@@ -67,11 +71,11 @@ type nodeBandwidth struct {
 
 	done      chan struct{} // 入站关闭时关上，叫醒所有在等令牌的 TCP 读写
 	closeOnce sync.Once
-	// tcpWaiting 是正在睡着等令牌的 TCP 读写数；大于 0 时 UDP 受 udpTokens 约束。
-	tcpWaiting atomic.Int32
 
 	mu     sync.Mutex
 	tokens float64
+	// queue 是按到达顺序排队等额度的 TCP 读写（*bwTicket）；不空时 UDP 受 udpTokens 约束。
+	queue list.List
 	// udpTokens 是 UDP 的份额：按 rate/2 回填，夹在 ±burst/2 之间（下限让份额用超后很快恢复）。
 	udpTokens float64
 	last      time.Time
@@ -119,7 +123,7 @@ func (b *nodeBandwidth) allowPacket(n int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.refillLocked(time.Now())
-	if b.tokens <= -b.debt || (b.udpTokens <= 0 && b.tcpWaiting.Load() > 0) {
+	if b.tokens <= -b.debt || (b.udpTokens <= 0 && b.queue.Len() > 0) {
 		return false
 	}
 	b.tokens -= float64(n)
@@ -127,17 +131,65 @@ func (b *nodeBandwidth) allowPacket(n int) bool {
 	return true
 }
 
-// takeStream 给 TCP 取 n（≤ step）字节：余额 ≥ 0 就整块扣下（可扣成负数）返回 0，否则返回要等多久（不扣）。
-func (b *nodeBandwidth) takeStream(n int) time.Duration {
+// bwTicket 是排队等额度的一次 TCP 读写（n ≤ step）。turn 在它排到队首时关上；elem 出队后为 nil。
+type bwTicket struct {
+	n    int
+	elem *list.Element
+	turn chan struct{}
+}
+
+// enqueue 取 n 字节：队列空且余额 ≥ 0 就直接扣下返回 nil；否则排到队尾，返回票。
+func (b *nodeBandwidth) enqueue(n int) *bwTicket {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.refillLocked(time.Now())
-	if b.tokens >= 0 {
+	if b.queue.Len() == 0 && b.tokens >= 0 {
 		b.tokens -= float64(n)
-		return 0
+		return nil
+	}
+	t := &bwTicket{n: n, turn: make(chan struct{})}
+	if t.elem = b.queue.PushBack(t); b.queue.Front() == t.elem {
+		close(t.turn)
+	}
+	return t
+}
+
+// poll 看票能不能取：在队首且余额 ≥ 0 就整块扣下（可扣成负数）、出队，返回 (true, 0)；在队首但余额不够返回
+// 要等多久；不在队首返回 (false, 0)，等 turn。
+func (b *nodeBandwidth) poll(t *bwTicket) (bool, time.Duration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.queue.Front() != t.elem {
+		return false, 0
+	}
+	b.refillLocked(time.Now())
+	if b.tokens >= 0 {
+		b.tokens -= float64(t.n)
+		b.removeLocked(t)
+		return true, 0
 	}
 	// 至少睡 1ms：差得极少时别空转。
-	return max(time.Duration(-b.tokens/b.rate*float64(time.Second)), time.Millisecond)
+	return false, max(time.Duration(-b.tokens/b.rate*float64(time.Second)), time.Millisecond)
+}
+
+// leave 把被打断的票移出队列。
+func (b *nodeBandwidth) leave(t *bwTicket) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.removeLocked(t)
+}
+
+// removeLocked 出队；出队的是队首时把下一个叫成队首。每张票只在成为队首时关一次 turn（队首只往后移）。
+func (b *nodeBandwidth) removeLocked(t *bwTicket) {
+	if t.elem == nil {
+		return
+	}
+	head := b.queue.Front() == t.elem
+	b.queue.Remove(t.elem)
+	t.elem = nil
+	if next := b.queue.Front(); head && next != nil {
+		close(next.Value.(*bwTicket).turn)
+	}
 }
 
 // limitTCP 给上游 TCP 连接套上总带宽；b 为 nil 或连接为 nil 时原样返回。
@@ -168,16 +220,23 @@ type bandwidthConn struct {
 	closed        bool
 	wake          chan struct{} // 改截止时间或关闭时关上并换新
 
-	// held 是被打断的那次 Read 从底层读到、还没交出的数据，heldErr 是底层那次 Read 一起返回的错误
-	// （交完 held 再给）。只有 Read 碰它们（Read 不并发调用，同 io.Reader 惯例）。
+	// readMu 串行化 Read（net.Conn 允许并发调用 Read，同 crypto/tls 的 Conn）。只有 Read 拿它：改截止时间、
+	// Close 不拿，照样叫得醒在等额度的 Read。held 是被打断的那次 Read 从底层读到、还没交出的数据，heldErr 是
+	// 底层那次 Read 一起返回的错误（交完 held 再给），都由 readMu 保护。
+	readMu  sync.Mutex
 	held    []byte
 	heldErr error
 }
 
 func (c *bandwidthConn) Read(p []byte) (int, error) {
+	c.readMu.Lock()
+	defer c.readMu.Unlock()
 	if len(c.held) > 0 {
 		n := min(len(p), len(c.held))
 		if err := c.wait(n, false); err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				c.held, c.heldErr = nil, nil // 连接或入站关了：留着的直接丢，不计费
+			}
 			return 0, err
 		}
 		copy(p, c.held[:n])
@@ -193,8 +252,10 @@ func (c *bandwidthConn) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	if waitErr := c.wait(n, false); waitErr != nil {
-		// 没取到额度就不交出：留到下次，免得被打断的读无账放行。
-		c.held, c.heldErr = append([]byte(nil), p[:n]...), err
+		// 没取到额度就不交出：留到下次，免得被打断的读无账放行；关了就不留。
+		if !errors.Is(waitErr, net.ErrClosed) {
+			c.held, c.heldErr = append([]byte(nil), p[:n]...), err
+		}
 		return 0, waitErr
 	}
 	return n, err
@@ -216,13 +277,11 @@ func (c *bandwidthConn) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-// wait 取 n（≤ step）字节的额度，直到取到、连接关闭、入站关闭或截止时间到。
+// wait 取 n（≤ step）字节的额度，直到取到、连接关闭、入站关闭或截止时间到。每一轮先看连接是否已终止
+// （关了、截止时间过了）再取，已终止就不取；被打断时出队。
 func (c *bandwidthConn) wait(n int, write bool) error {
+	var t *bwTicket
 	for {
-		d := c.bw.takeStream(n)
-		if d == 0 {
-			return nil
-		}
 		c.mu.Lock()
 		closed, wake := c.closed, c.wake
 		deadline := c.readDeadline
@@ -230,35 +289,57 @@ func (c *bandwidthConn) wait(n int, write bool) error {
 			deadline = c.writeDeadline
 		}
 		c.mu.Unlock()
-		if closed {
-			return net.ErrClosed
-		}
+		left := time.Duration(-1) // 没设截止时间
 		if !deadline.IsZero() {
-			left := time.Until(deadline)
-			if left <= 0 {
-				return os.ErrDeadlineExceeded
+			left = max(time.Until(deadline), 0)
+		}
+		if closed || left == 0 {
+			if t != nil {
+				c.bw.leave(t)
 			}
-			d = min(d, left)
+			if closed {
+				return net.ErrClosed
+			}
+			return os.ErrDeadlineExceeded
 		}
-		if !c.sleep(d, wake) {
+		if t == nil {
+			if t = c.bw.enqueue(n); t == nil {
+				return nil
+			}
+		}
+		granted, d := c.bw.poll(t)
+		if granted {
+			return nil
+		}
+		var turn <-chan struct{}
+		if d == 0 {
+			turn = t.turn // 不在队首：等轮到自己
+		}
+		if left > 0 && (d == 0 || left < d) {
+			d = left
+		}
+		var timer *time.Timer
+		var timerC <-chan time.Time
+		if d > 0 {
+			timer = time.NewTimer(d)
+			timerC = timer.C
+		}
+		select {
+		case <-timerC:
+		case <-turn:
+		case <-wake:
+		case <-c.bw.done:
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		select {
+		case <-c.bw.done:
+			c.bw.leave(t)
 			return net.ErrClosed
+		default:
 		}
 	}
-}
-
-// sleep 睡 d，或被 wake 提前叫醒；入站关闭时返回 false。睡着期间计入 tcpWaiting。
-func (c *bandwidthConn) sleep(d time.Duration, wake <-chan struct{}) bool {
-	c.bw.tcpWaiting.Add(1)
-	defer c.bw.tcpWaiting.Add(-1)
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-wake:
-	case <-c.bw.done:
-		return false
-	}
-	return true
 }
 
 // kickLocked 叫醒正在等令牌的读写，让它们重新看截止时间与关闭状态。

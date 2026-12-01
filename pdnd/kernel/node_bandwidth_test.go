@@ -140,7 +140,10 @@ func TestNodeBandwidthWaitInterrupted(t *testing.T) {
 // UDP 从不等令牌：桶空、欠到上限后照样立刻返回（超额的包丢掉、返回 0），不会卡住 SS 共用的读循环。
 func TestNodeBandwidthPacketConnNeverBlocks(t *testing.T) {
 	b := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("1")}})
-	for b.allowPacket(1000) { // 欠到上限（16 KiB），约 130 ms 还清
+	for i := 0; b.allowPacket(1000); i++ { // 欠到上限（16 KiB），约 130 ms 还清
+		if i > 100 { // 容量加欠账约 33 个包
+			t.Fatal("UDP 欠账没有上限")
+		}
 	}
 	server, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -343,6 +346,7 @@ func TestNodeBandwidthCanceledReadsStayInBudget(t *testing.T) {
 }
 
 // 被打断的 Read 返回 0 与错误，读到的数据留在连接里，之后的 Read 按顺序交出，不丢不重复，EOF 跟在最后。
+// 每次 Read 换一个缓冲长度：留着的数据比缓冲长时分几次交出，每次都要往前移（不移就会重复交出同一段）。
 func TestNodeBandwidthCanceledReadDeliveredLater(t *testing.T) {
 	b := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("1")}})
 	raw, peer := net.Pipe()
@@ -358,10 +362,11 @@ func TestNodeBandwidthCanceledReadDeliveredLater(t *testing.T) {
 	c := limitTCP(raw, b)
 	var got []byte
 	buf := make([]byte, 8192)
+	sizes := []int{8192, 100, 3000, 1, 4096, 777}
 	timeouts := 0
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+	for i, deadline := 0, time.Now().Add(5*time.Second); time.Now().Before(deadline); i++ {
 		_ = c.SetReadDeadline(time.Now().Add(3 * time.Millisecond))
-		n, err := c.Read(buf)
+		n, err := c.Read(buf[:sizes[i%len(sizes)]])
 		got = append(got, buf[:n]...)
 		if errors.Is(err, os.ErrDeadlineExceeded) {
 			if n != 0 {
