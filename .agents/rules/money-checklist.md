@@ -73,8 +73,8 @@ globs:
 - **删节点退款按购买单倒推付费段**（PR #79 合入时的 `panel/internal/module/order/service/node_sales.go` `grantRefund`）。订单开的授权从第一张购买单的履约时刻往后接，后台送的授权上续的从授权当前到期往前排；后台延长不留记录，排出来的段与真实履约区间对不上。
   - 买一个月 10 元 → 后台把到期延长 3 个月 → 再付 10 元续一个月 → 在续的那段开始前 1 小时预检：应退 10，实退 0（少退）。
   - 后台送一个月 → 用户付 10 元续一个月 → 后台再延长 3 个月 → 付费段结束后 1 天预检：应退 0，实退 10（多退，从延长后的到期往前排，把后送的时间当成了付费段）。
-  - 修法方向：履约时记下每张单对应的授权与实际起止，退款按记下的付费段算；后台赠送不移动已履约的付费段。截至 12-01 未修（C2 补审阻塞 1）。
-- **礼品卡兑换读套餐不加锁**（`panel/internal/module/giftcard/service/grant.go` `cardPlan` → catalog `PlansByIDs`，一条普通 SELECT）。兑换读到套餐未删除后停住 → `DeletePlan` 软删并提交 → 兑换继续：成功、卡变 `used`、开出已删除的套餐。模板行有 FOR SHARE（`ShareLockTemplate`），套餐行没有。截至 12-01 未修（C2 补审应改 1）。
+  - 修法方向：履约时记下每张单对应的授权与实际起止，退款按记下的付费段算；后台赠送不移动已履约的付费段。已在 PR #94 修（C2 补审阻塞 1）：履约时把 `ApplyNodePurchase` 实际加上的那一段记进 `order_node_periods`（迁移 00199），退款按记下的段算；存量从订单与授权变更审计回填，恢复不了的整条授权走旧算法、逐单不超过实付。
+- **礼品卡兑换读套餐不加锁**（`panel/internal/module/giftcard/service/grant.go` `cardPlan` → catalog `PlansByIDs`，一条普通 SELECT）。兑换读到套餐未删除后停住 → `DeletePlan` 软删并提交 → 兑换继续：成功、卡变 `used`、开出已删除的套餐。模板行有 FOR SHARE（`ShareLockTemplate`），套餐行没有。已在 PR #94 修（C2 补审应改 1）：兑换事务里经 catalog 的 `PlanDeleted` 给套餐行加 FOR SHARE、持到发放提交，与删套餐串行。
 - **已结束的原绑定被当成「没有绑定」**（PR #87 的 `panel/internal/module/subscription/service/node_grant_purchase.go`：`purchaseBindTarget` 遇到 `StateEnded` 返回 nil，`staleRenewalTarget` 见 nil 直接返回、不改绑）。原订阅已关续费窗口、冻住的流量用完，用户另有一份生效订阅：报价 `renewal_needs_plan=false` 不提示，付款回调成功，授权仍绑在已结束的那份上，名单里没有，付了钱用不上。已在 PR #87 修，提交 `fc380733`：原来那份的身份与「能不能当改放目标」分开，锁住后照样交给履约当原来那份，原来那份用不上才改放。C3 第三轮按第 97 项（Puck 12-01 代定 B）改口径：关窗不算用不上，只看冻住的流量（还要链接算数：有有效凭据、且没有明确终止过；C3 第四轮把「还绑着有效授权」改成看凭据，续费单待付期间授权到期的原来被判用不上，守卫 `TestNodeRenewalGrantExpiredAfterClosePG`；第五轮补上「终止过的不算」，旧版后台给终止过的订阅换出的有效凭据曾让它被判能用，守卫 `TestBindingUsableRejectsTerminatedWithLegacyCredentialPG`）；关窗时有有效授权的订阅不吊销链接，名单与拉取同用 `grantOnlyCond`。守卫 `TestNodeRenewalWindowClosedPG`、`TestGrantOnlyAfterWindowCloseServesUntilExhaustedPG`、`TestNodePurchaseRebindServesNewSubPG`。
 - **订单记的订阅与授权实际放着的不是同一份**（PR #87 第三轮）：续费前用户自己把授权改放到另一份，履约照旧不动它，但 `ApplyNodePurchase` 只在本次改放时才返回新那份，订单仍记下单时那份。已修：返回授权最终实际放着的那份。守卫 `TestNodeRenewalAfterManualRebindRecordsActualPG`。第四轮又发现「没放进任何一份」时返回 nil 被 order 当成「不改」，订单仍记被终止的那份（同一类：「没有目标」与「有但不能用」合成一个返回值）；已修：只有为空退款时不改，其余没放进的写空。守卫 `TestNodeOrderTargetTerminatedRecordsNoSubscriptionPG`。
 - **零应付单履约重新枚举候选、锁到建单后才开的订阅**（PR #87 第三轮）：建单已锁授权行，履约再锁新读到的订阅即反序，确定性 40P01。已修：建单的锁集经 ctx 交给同一事务里的履约。守卫 `TestZeroPayNodeOrderNewSubDuringCreatePG`。
@@ -172,7 +172,7 @@ globs:
 
 出过的事：
 
-- **删服务器预检用「退款人数 > 0」代替「有付费授权」**（PR #79 的 `panel/internal/module/node/service/delete_preview.go` `soldNodes`：`len(impact.ActiveProducts) > 0 || impact.RefundUsers > 0`）。0.01 元的月授权、商品已下架、购买后两天：`money.MulRatio` 逐单向零截分得 0.00 → 退款人数 0 → `Sold=false` → `DeleteServer` 成功，把付费授权收回成 `revoked`，应按第 86 项回 409。截至 12-01 未修（C2 补审应改 2）。
+- **删服务器预检用「退款人数 > 0」代替「有付费授权」**（PR #79 的 `panel/internal/module/node/service/delete_preview.go` `soldNodes`：`len(impact.ActiveProducts) > 0 || impact.RefundUsers > 0`）。0.01 元的月授权、商品已下架、购买后两天：`money.MulRatio` 逐单向零截分得 0.00 → 退款人数 0 → `Sold=false` → `DeleteServer` 成功，把付费授权收回成 `revoked`，应按第 86 项回 409。已在 PR #94 修，提交 `bb0a6283`（C2 补审应改 2）：单独统计有效的付费授权（`PaidGrants`：付费段还没用完，不看退款是否为正），预检、事务内拦截与收尾重算都用同一个 `sold()`。
 
 测试必须怎么覆盖：
 
