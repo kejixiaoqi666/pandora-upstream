@@ -150,6 +150,8 @@ func (e *External) Lookup(addr netip.Addr) ExtLocation {
 	if e == nil {
 		return out
 	}
+	// maxminddb v2 不自动拆 IPv4 映射地址（::ffff:a.b.c.d）：只含 IPv4 的库会查空，统一先拆回 IPv4
+	addr = addr.Unmap()
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.city != nil {
