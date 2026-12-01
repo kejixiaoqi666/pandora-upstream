@@ -120,6 +120,11 @@ func heapAfterGC() uint64 {
 // memTestSessions 起 n 个 hy2 / TUIC UDP 会话（relayHy2UDP），上游是真实的回环
 // UDP socket（裸 socket，与私网放开时的直连同一条批量路径），每个会话先完成
 // 一来一回。返回收尾函数。
+//
+// 逐个起：等上一个会话收到回包再起下一个。所有会话共用一个回声 socket，一齐发首包时
+// 几百个包同时涌进它的收包缓冲（默认 rmem_default 约 208KB，装两三百个小包），回声
+// goroutine 没来得及收就被内核丢掉（RcvbufErrors 计数），那个会话永远等不到回包。
+// 丢的是测试自己的回声服务器，不是被测的转发。
 func memTestSessions(t *testing.T, n int, echo net.Addr, block chan struct{}) ([]*memTestClientConn, func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -143,8 +148,6 @@ func memTestSessions(t *testing.T, n int, echo net.Addr, block chan struct{}) ([
 			relayHy2UDP(ctx, conn, upstream, target, nil, int64(i), nil, &up, &down)
 		}()
 		conn.send([]byte("ping"), target)
-	}
-	for i, conn := range conns {
 		select {
 		case <-conn.replied:
 		case <-time.After(10 * time.Second):
