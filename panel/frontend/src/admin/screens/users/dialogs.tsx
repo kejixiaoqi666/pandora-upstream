@@ -288,7 +288,9 @@ export function BalanceForm({ user, onClose, onDone }: { user: UserDetail; onClo
   const toast = useToast()
   const fail = useFailure()
   const intent = useIntentKey()
-  const [direction, setDirection] = useState<BalanceDirection>('plus')
+  // 已注销的账号后端只许扣减（线下退款后冲账、彻底删除前清零），不给「增加」
+  const deductOnly = user.status === 'deleted'
+  const [direction, setDirection] = useState<BalanceDirection>(deductOnly ? 'minus' : 'plus')
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -327,16 +329,20 @@ export function BalanceForm({ user, onClose, onDone }: { user: UserDetail; onClo
 
   return (
     <div className={subsCss.balanceForm}>
-      <Segmented
-        size="sm"
-        label="调整方向"
-        options={[
-          { value: 'plus', label: '增加' },
-          { value: 'minus', label: '扣减' },
-        ]}
-        value={direction}
-        onChange={setDirection}
-      />
+      {deductOnly ? (
+        <span className={subsCss.balanceFormNote}>账号已注销，只能扣减</span>
+      ) : (
+        <Segmented
+          size="sm"
+          label="调整方向"
+          options={[
+            { value: 'plus', label: '增加' },
+            { value: 'minus', label: '扣减' },
+          ]}
+          value={direction}
+          onChange={setDirection}
+        />
+      )}
       <Input
         aria-label="调整金额（元）"
         placeholder="金额（元）"

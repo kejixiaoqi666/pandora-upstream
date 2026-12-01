@@ -231,18 +231,21 @@ export function OrdersTab({
             <span className={css.balanceLabel}>账户余额</span>
             <span className={css.balanceAmount}>{formatMoney(d.balance)}</span>
           </div>
-          {notDeleted && (
+          {/* 已注销的账号只留「调整余额」（只能扣减）：彻底删除前要把余额清零 */}
+          {(notDeleted || d.balance > 0) && (
             <div className={css.topActions}>
               <Button size="sm" aria-expanded={balanceOpen} onClick={() => onBalanceOpen(!balanceOpen)}>
                 调整余额
               </Button>
-              <Button size="sm" onClick={() => navigate('/billing/orders', { query: { new: d.id } })}>
-                新开订单
-              </Button>
+              {notDeleted && (
+                <Button size="sm" onClick={() => navigate('/billing/orders', { query: { new: d.id } })}>
+                  新开订单
+                </Button>
+              )}
             </div>
           )}
         </div>
-        {balanceOpen && notDeleted && (
+        {balanceOpen && (notDeleted || d.balance > 0) && (
           <BalanceForm user={d} onClose={() => onBalanceOpen(false)} onDone={() => void invalidate()} />
         )}
       </section>

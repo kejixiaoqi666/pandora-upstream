@@ -77,8 +77,8 @@ export const planRowSchema = z.object({
 export const plansSchema = z.object({ plans: z.array(planRowSchema) })
 /** PUT v1/plans/order 的响应 */
 export const planOrderSchema = z.object({ ok: z.boolean(), updated: count })
-/** DELETE v1/plans/:id 的响应（只有从没用过的套餐能删，用过的回 409） */
-export const planDeletedSchema = z.object({ deleted: z.literal(true) })
+/** DELETE v1/plans/:id 的响应：mode 是 purge（没用过，物理删除）或 soft（用过的转为已删除，老用户用到到期、不能续费） */
+export const planDeletedSchema = z.object({ deleted: z.literal(true), mode: z.enum(['purge', 'soft']) })
 export type PlanRow = z.output<typeof planRowSchema>
 
 // ---------------------------------------------------------------------------

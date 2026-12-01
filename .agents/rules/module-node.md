@@ -109,7 +109,7 @@ globs:
 - 删掉之后再拿这枚令牌来登记，拒绝原因从 `token_expired` 变成 `token_unknown`（行已不在）；面板与节点端都不该依赖这两个原因的区别。
 
 ## 删节点、删服务器（C2，规划第 5 节）
-- 后台只有「删除」，没有单独的退役动作（`POST /nodes/:id/retire` 与 `RetireNode` 已删，审计动作 `node.retire` 不再写）。`DeleteNode`（`service/nodes_lifecycle.go`，路由挂幂等 `node_delete`）任何状态都能删，节点行只拿 `FOR NO KEY UPDATE`（`repo.LockNodeNoKey`，锁序见 `module-order.md`「删节点时的节点授权退款」）：没退役的在同一事务里先转 retired（撤链路、推名单与配置纪元），再软删（库里 `nodes_deleted_shape` 要求删的是 retired）。
+- 后台只有「删除」，没有单独的退役动作（`POST /nodes/:id/retire` 与 `RetireNode` 已删，审计动作 `node.retire` 不再写，前端 `ACTION_NAMES` 留着中文名显示存量行，登记在 audit 的 `frontendOnlyActions`）。`DeleteNode`（`service/nodes_lifecycle.go`，路由挂幂等 `node_delete`）任何状态都能删，节点行只拿 `FOR NO KEY UPDATE`（`repo.LockNodeNoKey`，锁序见 `module-order.md`「删节点时的节点授权退款」）：没退役的在同一事务里先转 retired（撤链路、推名单与配置纪元），再软删（库里 `nodes_deleted_shape` 要求删的是 retired）。
 - 预检（`service/delete_preview.go`，只读）：
   - `GET /nodes/:id/delete-preview`：在线人数（只提示，不挡删，第 37 项）；删后会没有在役节点、且绑着在用套餐的权限组与套餐名；会断的链式组（`entry` 整组断、`landing` 某个成员断）；会下架的在售节点商品、会退款的人数与合计（整数分）、只作废不退的人数。
   - `GET /servers/:id/delete-preview`：名下每个节点的名称、协议、去向（`retire` 在役的下线、`unbind` 草稿与已停用的解绑留作配置）、`sold`（还在单独卖，挡着删服务器），以及这些节点在线人数之和。

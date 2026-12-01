@@ -180,6 +180,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['node.relay_create', '新建中转'],
   ['node.relay_delete', '删除中转'],
   ['node.relay_update', '改中转'],
+  ['node.retire', '退役节点'],
   ['node.route_groups_update', '改节点路由组'],
   ['node.routing.global_publish', '发布全局路由'],
   ['node.routing.group_publish', '发布路由组路由'],

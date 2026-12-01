@@ -668,6 +668,8 @@ const users_: MockModule = {
         if (!reasonOk(body.reason)) return { status: 422, body: envelope('validation_failed', '请求参数校验未通过', { reason: '调整原因至少 5 个字' }) }
         const u = findUser(ctx)
         if (!u) return { status: 404, body: envelope('not_found', '资源不存在或无权访问') }
+        // 照 Go ledger AdjustBalance：已注销账号只拒加钱，扣减照常
+        if (amount > 0 && u.status === 'deleted') return { status: 409, body: envelope('conflict', '账号已注销') }
         if (u.balance + amount < 0) return { status: 409, body: envelope('conflict', '余额不足，无法扣减') }
         recordAdjust(u, ledgerDeps, amount, String(body.reason))
         u.balance += amount

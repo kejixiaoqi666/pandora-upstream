@@ -119,7 +119,7 @@ export interface RowMenuItem {
   separator?: boolean
 }
 
-/** 行末「⋯」菜单：编辑（价格、权限组都在详情的一张表单里）、复制成新套餐、删除（只有从没用过的能删，后端判） */
+/** 行末「⋯」菜单：编辑（价格、权限组都在详情的一张表单里）、复制成新套餐、删除（没用过的物理删除、用过的转为已删除，后端判） */
 export function rowMenu(): RowMenuItem[] {
   return [
     { key: 'edit', label: '查看与编辑' },

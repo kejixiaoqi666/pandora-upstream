@@ -171,19 +171,18 @@ const routes: Record<string, MockRoute> = {
     })
   },
 
-  // DELETE /v1/plans/:id：只删从没用过的套餐。假后端没有订阅、订单的引用关系，简化成只有草稿或隐藏的套餐能删，其余回后端同样的 409
+  // DELETE /v1/plans/:id：没用过的物理删除（purge），用过的转为已删除（soft）。假后端没有订阅、订单的引用关系，
+  // 简化成草稿或隐藏的算没用过；也没有「已删除」筛选（页面批次补），两种都从列表里拿掉
   'DELETE /v1/plans/:id': async (ctx) => {
     const id = ctx.params.id ?? ''
     if (!UUID.test(id)) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
     await ctx.idempotent('catalog_plan_delete', () => {
       const p = find(id)
       if (!p) return err(404, 'not_found', '资源不存在或无权访问')
-      if (p.status !== 'draft' && p.visibility !== 'hidden') {
-        return err(409, 'conflict', '这个套餐已经被订阅、订单、礼品卡、试用、独立节点或优惠券用过，不能删除；可以在「销售」里停售并隐藏')
-      }
+      const mode = p.status === 'draft' || p.visibility === 'hidden' ? 'purge' : 'soft'
       plans.splice(plans.indexOf(p), 1)
       recordAdminAudit(ctx, { action: 'plan.delete', resource_type: 'plan', resource_id: id })
-      return { status: 200, body: { deleted: true } }
+      return { status: 200, body: { deleted: true, mode } }
     })
   },
 

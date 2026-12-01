@@ -54,7 +54,7 @@ export function PlanList(props: {
   const [creating, setCreating] = useState<{ kind: PlanKind; initial: CreateForm | null } | null>(null)
   // 正在写的行（开关、复制取详情）：同一行同时只做一件事
   const [busyId, setBusyId] = useState<string | null>(null)
-  // 待确认删除的套餐；能不能删由后端判（只有从没用过的能删）
+  // 待确认删除的套餐；没用过的物理删除、用过的转为已删除，由后端判
   const [deleting, setDeleting] = useState<PlanRow | null>(null)
   const counts = plans.data ? kindCounts(plans.data, state.status) : null
   const initialKind: PlanKind = state.kind === 'one_time' ? 'one_time' : 'subscription'
@@ -111,11 +111,11 @@ export function PlanList(props: {
 
   const remove = async (row: PlanRow) => {
     try {
-      await api.delete(`v1/plans/${encodeURIComponent(row.id)}`, planDeletedSchema, { idempotencyKey: intent.keyFor(['plans/delete', row.id]) })
+      const res = await api.delete(`v1/plans/${encodeURIComponent(row.id)}`, planDeletedSchema, { idempotencyKey: intent.keyFor(['plans/delete', row.id]) })
       intent.reset()
       setDeleting(null)
       await invalidate()
-      toast(`已删除「${row.name}」`)
+      toast(res.mode === 'soft' ? `已删除「${row.name}」，已买的用户用到到期` : `已删除「${row.name}」`)
     } catch (e) {
       setDeleting(null)
       fail(e, { intent })
@@ -198,7 +198,7 @@ export function PlanList(props: {
       <ConfirmModal
         open={deleting !== null}
         title={`删除「${deleting?.name ?? ''}」？`}
-        body="删除后不能恢复。只有从没被订阅、下单、礼品卡、试用、独立节点或优惠券用过的套餐能删；用过的请在「销售」里停售并隐藏。"
+        body="删除后不能恢复。已经买了的用户照常用到到期，但不能续费。只想暂时不卖，请改用「销售」开关。"
         confirmLabel="删除套餐"
         tone="danger"
         onCancel={() => setDeleting(null)}

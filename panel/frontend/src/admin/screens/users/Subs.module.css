@@ -110,6 +110,13 @@
   gap: 12px;
 }
 
+/* 已注销账号只能扣减时代替方向分段的一句说明，与分段控件同高 */
+.balanceFormNote {
+  align-self: center;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
 .balanceFormActions {
   display: flex;
   align-items: center;
