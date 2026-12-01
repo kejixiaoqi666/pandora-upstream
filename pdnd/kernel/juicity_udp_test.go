@@ -126,12 +126,12 @@ func openJuicityUDPStream(t *testing.T, client *quic.Conn) *quic.Stream {
 func TestJuicityUDPResolveCachedPerRoute(t *testing.T) {
 	var resolves atomic.Int32
 	old := juicityResolveUDP
-	juicityResolveUDP = func(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr, error) {
+	juicityResolveUDP = func(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (*net.UDPAddr, error) {
 		resolves.Add(1)
 		if destination.IsDomain() {
 			return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(destination.Port)}, nil
 		}
-		return resolveUDPAddr(ctx, destination)
+		return resolveUDPAddr(ctx, upstream, destination)
 	}
 	t.Cleanup(func() { juicityResolveUDP = old })
 	_, client := startJuicityLoopback(t, "0d6c5a8e-3a7b-4f1e-9c2d-5b8a7e6f4d31", 9201)
@@ -287,9 +287,9 @@ func TestJuicityUDPRouteIdleReclaim(t *testing.T) {
 	setJuicityUDPIdleTimeout(t, 300*time.Millisecond)
 	var resolves atomic.Int32
 	old := juicityResolveUDP
-	juicityResolveUDP = func(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr, error) {
+	juicityResolveUDP = func(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (*net.UDPAddr, error) {
 		resolves.Add(1)
-		return resolveUDPAddr(ctx, destination)
+		return resolveUDPAddr(ctx, upstream, destination)
 	}
 	t.Cleanup(func() { juicityResolveUDP = old })
 	const userID = 9203

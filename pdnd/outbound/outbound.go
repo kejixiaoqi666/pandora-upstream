@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"sort"
 	"strings"
 	"sync"
@@ -103,6 +104,18 @@ type Options struct {
 // Warmer 由需要「先建好长会话」的出站实现（目前只有 fraw）。宿主在节点被选中等
 // 即将有流量的时刻调用 Warm，把建会话的耗时挪出首个连接的等待。Warm 不阻塞，可重复调用。
 type Warmer interface{ Warm() }
+
+// DomainResolver 由按自己的策略解析域名的出站实现（目前只有 direct：按 domain_strategy 过滤、排序）。
+// 内核给 UDP 的域名目标挑地址时经租约拿到它，与这个出站的 TCP 同一个口径。
+type DomainResolver interface {
+	ResolveDomain(ctx context.Context, host string) ([]netip.Addr, error)
+}
+
+// DomainResolverProvider 由能交出所属出站的 DomainResolver 的 UDP 连接实现（租约 leasedPacketConn）；
+// 出站不自己解析（中转类，目标由远端去解析、去发）时返回 nil。
+type DomainResolverProvider interface {
+	DomainResolver() DomainResolver
+}
 
 // Dialer 是底层拨号能力。direct 出站实现它，中转出站消费它。
 type Dialer interface {
@@ -308,7 +321,8 @@ func (s *Set) ListenUDP(ctx context.Context, tag string, destination M.Socksaddr
 		release()
 		return nil, err
 	}
-	return &leasedPacketConn{PacketConn: conn, release: release}, nil
+	resolver, _ := o.(DomainResolver)
+	return &leasedPacketConn{PacketConn: conn, release: release, resolver: resolver}, nil
 }
 
 type leasedConn struct {
@@ -372,8 +386,9 @@ type readerOnly struct{ io.Reader }
 
 type leasedPacketConn struct {
 	net.PacketConn
-	once    sync.Once
-	release func()
+	once     sync.Once
+	release  func()
+	resolver DomainResolver // 出站不实现 DomainResolver 时为 nil
 }
 
 func (c *leasedPacketConn) Close() error {
@@ -404,6 +419,9 @@ func (c *leasedPacketConn) UDPBatch() UDPBatchConn {
 	}
 	return nil
 }
+
+// DomainResolver 交出租约所属出站的解析策略（DomainResolverProvider）；出站不自己解析时返回 nil。
+func (c *leasedPacketConn) DomainResolver() DomainResolver { return c.resolver }
 
 // Tags 返回当前所有出站标签，供分流引擎校验规则引用。
 func (s *Set) Tags() map[string]bool {

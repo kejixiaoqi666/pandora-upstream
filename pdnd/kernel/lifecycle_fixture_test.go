@@ -30,6 +30,8 @@ import (
 type lifecycleProto struct {
 	name string
 	raw  map[string]any
+	// routing 是入站的出站与分流；nil 直出。
+	routing *core.Routing
 	// user 生成第 i 个虚构用户。
 	user func(i int) core.User
 	// dial 建一条到 target 的代理连接，返回可读写的应用层流。
@@ -227,7 +229,7 @@ func startLifecycleCore(t testing.TB, p lifecycleProto, users []core.User) (*Nat
 	}
 	tag := "lc-" + p.name
 	cfg := &core.InboundConfig{Tag: tag, Protocol: p.name, Listen: "127.0.0.1", Port: port, Raw: raw}
-	if err := c.ApplyInbound(cfg, lifecycleAllowLoopback()); err != nil {
+	if err := c.ApplyInbound(cfg, p.routing); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.AddUsers(tag, users); err != nil {

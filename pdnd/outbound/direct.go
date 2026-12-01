@@ -192,7 +192,7 @@ func (d *Direct) dialVia(ctx context.Context, network string, dest M.Socksaddr, 
 		}
 		return connect(ctx, d.dialerFor(network), network, dest.String())
 	}
-	addrs, err := d.resolve(ctx, dest.Fqdn)
+	addrs, err := d.ResolveDomain(ctx, dest.Fqdn)
 	if err != nil {
 		return nil, err
 	}
@@ -256,8 +256,15 @@ func (d *Direct) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.Packet
 		} else {
 			network = "udp6"
 		}
-	} else if d.strategy == StrategyIPv4Only || d.strategy == StrategyPreferIPv4 {
+	} else if d.strategy == StrategyIPv4Only {
 		network = "udp4"
+	} else if d.strategy == StrategyPreferIPv4 {
+		// 有 IPv4 地址才绑 udp4（hy2 的批量发只走 IPv4 socket）；只有 IPv6 的域名绑双栈，与 TCP 一样回落到
+		// IPv6，否则 udp4 socket 一个包也发不出去。解析走带缓存的解析器，内核随后按同一策略挑地址时命中缓存；
+		// 解析失败照旧绑 udp4，由发包时的解析报错。
+		if addrs, err := d.ResolveDomain(ctx, dest.Fqdn); err != nil || addrs[0].Unmap().Is4() {
+			network = "udp4"
+		}
 	}
 	var lc net.ListenConfig
 	pc, err := lc.ListenPacket(ctx, network, ":0")
@@ -268,8 +275,9 @@ func (d *Direct) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.Packet
 	return pc, nil
 }
 
-// resolve 按策略排序解析结果。
-func (d *Direct) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
+// ResolveDomain 按 domain_strategy 解析（DomainResolver）：only 系只留那一族，prefer 系把那一族稳定地排在前面；
+// 结果非空。TCP 拨号与内核给 UDP 域名目标挑地址都用它。
+func (d *Direct) ResolveDomain(ctx context.Context, host string) ([]netip.Addr, error) {
 	network := "ip"
 	switch {
 	case d.source.IsValid() && d.source.Is4():

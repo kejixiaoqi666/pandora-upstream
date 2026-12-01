@@ -165,7 +165,7 @@ func TestDirectSendThroughFamily(t *testing.T) {
 	}
 	var asked []string
 	d.resolver = recordingResolver{stub: stubResolver{"dual.test": {netip.MustParseAddr("2001:db8::2"), netip.MustParseAddr("192.0.2.20")}}, asked: &asked}
-	addrs, err := d.resolve(ctx, "dual.test")
+	addrs, err := d.ResolveDomain(ctx, "dual.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestDirectSendThroughFamily(t *testing.T) {
 	v6.strategy = StrategyIPv4Only // 源 IP 的族压过 domain_strategy：IPv4 的地址从这个源 IP 拨不出去
 	asked = nil
 	v6.resolver = recordingResolver{stub: stubResolver{"dual.test": {netip.MustParseAddr("2001:db8::2"), netip.MustParseAddr("192.0.2.20")}}, asked: &asked}
-	if addrs, err := v6.resolve(ctx, "dual.test"); err != nil || len(addrs) != 1 || !addrs[0].Is6() || asked[0] != "ip6" {
+	if addrs, err := v6.ResolveDomain(ctx, "dual.test"); err != nil || len(addrs) != 1 || !addrs[0].Is6() || asked[0] != "ip6" {
 		t.Fatalf("绑 IPv6 源只该解析 IPv6：问了 %v，得 %v %v", asked, addrs, err)
 	}
 }

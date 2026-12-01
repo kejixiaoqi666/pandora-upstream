@@ -153,6 +153,7 @@ type hy2PacketTryReader interface {
 // hy2UDPResolver 缓存上一包目标的解析结果。
 type hy2UDPResolver struct {
 	ctx      context.Context
+	upstream net.PacketConn // 解析按它所属出站的策略、挑它发得出去的那一族（resolveUDPAddr）
 	last     M.Socksaddr
 	addr     *net.UDPAddr
 	resolved time.Time
@@ -162,7 +163,7 @@ func (r *hy2UDPResolver) resolve(destination M.Socksaddr) (*net.UDPAddr, error) 
 	if r.addr != nil && destination == r.last && (destination.IsIP() || time.Since(r.resolved) < hy2UDPResolveTTL) {
 		return r.addr, nil
 	}
-	addr, err := resolveUDPAddr(r.ctx, destination)
+	addr, err := resolveUDPAddr(r.ctx, r.upstream, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -327,37 +328,46 @@ func (w *hy2BatchWriter) flushBatch(from int) (int64, error) {
 	return written, nil
 }
 
-func resolveUDPAddr(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr, error) {
-	return resolveUDPAddrFor(ctx, nil, destination)
-}
-
-// resolveUDPAddrFor 解析域名目标，挑本地 socket 发得出去的那一族：只绑了 IPv4 的 socket（直连出站对域名目标在
-// prefer_ipv4、ipv4_only 下绑 udp4）拿到 IPv6 地址会写失败（"non-IPv4 address"），而系统解析按 RFC 6724 常把
-// IPv6 排在前面（localhost 的 ::1 就是）。绑在具体 IPv6 地址上的 socket（直连出站设了 IPv6 的 send_through）
-// 同理只能发 IPv6。local 为 nil 或是双栈 socket 时取解析结果的第一个。
-func resolveUDPAddrFor(ctx context.Context, local net.Addr, destination M.Socksaddr) (*net.UDPAddr, error) {
+// resolveUDPAddr 把目标解析成 upstream 发得出去的地址。upstream 交出所属出站的解析策略时（直连，经租约的
+// outbound.DomainResolverProvider）按它解析：domain_strategy 定先后与取舍，与这个出站的 TCP 同口径；再按本机
+// socket 挑同族（pickUDPAddrFor）。否则（中转类出站，目标由远端去发；测试里的裸 socket）用系统解析器，取第一个。
+func resolveUDPAddr(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (*net.UDPAddr, error) {
 	if destination.IsIP() {
 		return destination.UDPAddr(), nil
 	}
 	if strings.TrimSpace(destination.Fqdn) == "" {
 		return nil, fmt.Errorf("invalid UDP destination")
 	}
-	addrs, err := outbound.SystemResolver().LookupNetIP(ctx, "ip", destination.Fqdn)
+	var resolver outbound.DomainResolver
+	if p, ok := upstream.(outbound.DomainResolverProvider); ok {
+		resolver = p.DomainResolver()
+	}
+	var addrs []netip.Addr
+	var err error
+	if resolver != nil {
+		addrs, err = resolver.ResolveDomain(ctx, destination.Fqdn)
+	} else {
+		addrs, err = outbound.SystemResolver().LookupNetIP(ctx, "ip", destination.Fqdn)
+	}
 	if err == nil && len(addrs) == 0 {
 		err = fmt.Errorf("no address")
 	}
 	if err != nil {
 		return nil, err
 	}
-	pick, err := pickUDPAddrFor(local, addrs)
-	if err != nil {
-		return nil, fmt.Errorf("%s %w", destination.Fqdn, err)
+	pick := addrs[0]
+	if resolver != nil {
+		if pick, err = pickUDPAddrFor(upstream.LocalAddr(), addrs); err != nil {
+			return nil, fmt.Errorf("%s %w", destination.Fqdn, err)
+		}
 	}
 	return &net.UDPAddr{IP: net.IP(pick.AsSlice()), Port: int(destination.Port), Zone: pick.Zone()}, nil
 }
 
-// pickUDPAddrFor 从解析结果里挑 local 发得出去的地址：IPv4 socket 只挑 IPv4，绑在具体 IPv6 地址上的 socket
-// 只挑 IPv6；local 为 nil 或是 IPv6 通配（双栈）时取第一个。addrs 非空。
+// pickUDPAddrFor 从按策略排好的 addrs 里挑本机 socket local 发得出去的第一个：只绑了 IPv4 的 socket（直连出站
+// 对域名目标在 ipv4_only、prefer_ipv4 且有 A 记录时绑 udp4）拿到 IPv6 地址会写失败（"non-IPv4 address"）；绑在
+// 具体 IPv6 地址上的 socket（直连出站设了 IPv6 的 send_through）同理只能发 IPv6；local 为 nil 或是 IPv6 通配
+// （双栈）时取第一个。addrs 非空。
 func pickUDPAddrFor(local net.Addr, addrs []netip.Addr) (netip.Addr, error) {
 	l, ok := local.(*net.UDPAddr)
 	switch {

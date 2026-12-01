@@ -88,7 +88,7 @@ func (r *juicityUDPRoute) resolve(ctx context.Context) (*net.UDPAddr, error) {
 	if r.addr != nil && (r.dest.IsIP() || time.Since(r.resolved) < juicityUDPResolveTTL) {
 		return r.addr, nil
 	}
-	addr, err := juicityResolveUDP(ctx, r.dest)
+	addr, err := juicityResolveUDP(ctx, r.pc, r.dest)
 	if err != nil {
 		return nil, err
 	}

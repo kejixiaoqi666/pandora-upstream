@@ -63,7 +63,7 @@ func hy2UplinkUDP(ctx context.Context, conn N.PacketConn, upstream hy2UDPUpstrea
 	}
 	writer := newHy2BatchWriter(upstream.conn, upstream.batch)
 	writer.guard = guard
-	resolver := &hy2UDPResolver{ctx: ctx}
+	resolver := &hy2UDPResolver{ctx: ctx, upstream: upstream.conn}
 	for {
 		first, destination, err := hy2ReadUplinkPacket(conn, waiter)
 		if err != nil {

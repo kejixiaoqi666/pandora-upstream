@@ -70,7 +70,7 @@ func (s *trojanUDPSession) uplink(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		addr, resolveErr := resolveUDPAddr(ctx, target)
+		addr, resolveErr := resolveUDPAddr(ctx, r.conn, target)
 		if resolveErr != nil {
 			continue
 		}

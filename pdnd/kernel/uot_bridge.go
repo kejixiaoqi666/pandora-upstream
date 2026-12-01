@@ -299,7 +299,7 @@ func (c *uotRoutedPacketConn) writeTo(p []byte, addr net.Addr) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	resolved, err := resolveUDPAddrFor(c.ctx, upstream.conn.LocalAddr(), destination)
+	resolved, err := resolveUDPAddr(c.ctx, upstream.conn, destination)
 	if err != nil {
 		return 0, err
 	}

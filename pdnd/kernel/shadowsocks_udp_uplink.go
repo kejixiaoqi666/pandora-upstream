@@ -191,7 +191,7 @@ func (s *ssUDPSession) writeUplink(dest vlessDestination, payload []byte) (int, 
 		defer s.hub.udpWG.Done()
 		ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
 		defer cancel()
-		addr, err := ssUDPResolve(ctx, target)
+		addr, err := ssUDPResolve(ctx, s.upstream, target)
 		s.mu.Lock()
 		s.resolving = false
 		if err == nil {
