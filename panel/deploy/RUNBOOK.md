@@ -488,7 +488,7 @@ echo | openssl s_client -connect <面板地址>:443 -servername <面板域名> 2
   pg -c "SELECT pid, pg_blocking_pids(pid) AS blocked_by, left(query, 80) AS query FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0;"
   ```
 
-  serve 与 worker 以 `pandora_app` 连，迁移以 `pandora_owner` 连。连接预算：`max_connections`（`/etc/postgresql/18/main/conf.d/pandora.conf`）要放得下 serve 的池（config `database.max_conns`，缺省 30）、worker 的池、超级用户保留与维护余量。
+  serve 与 worker 以 `pandora_app` 连，迁移以 `pandora_owner` 连。连接预算：`max_connections`（`/etc/postgresql/18/main/conf.d/pandora.conf`）要放得下 serve 的池（config `database.max_conns`，缺省 30）、worker 的池、超级用户保留与维护余量。三者之和由 `panel/internal/pkg/config/db_budget_test.go` 对着发布包里的 `postgresql-pandora.conf` 与 worker 单元核（余量 10 条，为什么是 10 写在那里）；改其中一处时它会提醒另外两处。
 
 - Redis：
 
@@ -1791,6 +1791,8 @@ SELECT s.id AS subscription_id, s.user_id, s.renewal_closed_at
 ## 22. 数据保留与整理大表
 
 各类数据留多久在后台「设置 › 数据保留」：流量明细与汇总、机器指标、在线来源、设备与来源画像、拉取日志、访问留证、风控与防御统计、通知与投递、审计（登录登出另算）。每项有下限和上限，缺省值就是定下的保留期；页面上列着每类现在占多少。账本、订单、支付不在这里，不提供删除。清理由 worker 每天凌晨分批跑，连续 3 天删到批数上限时告警中心报「保留期清理跟不上：<任务>」：多半是刚把保留期调短、积压一次删不完，几天后自己收口；一直不收口带上表大小提给开发。
+
+**升级上来的库，「流量上报留档」是 31 天**（迁移 00207）：升级前这张表固定留 31 天，升级时库里有 7 天前的上报、后台又没存过这一项，就种成 31，保持升级前的样子（站长按 31 天做的删前归档、对账照常）；新装和没有旧数据的库取缺省 7 天。以后可以在后台自己调低（下限 3 天）。迁移在升级的停服窗口里跑完，赶在 worker 第一次清理（03:44 UTC）之前。升级后核一下（只读）：`SELECT value FROM settings WHERE key = 'retention.traffic_reports_days'` 应为 `31`。
 
 防重复扣量以去重键 `node_traffic_report_keys` 为准，固定留 3 天，不跟「数据保留」的设置走（「流量上报留档」只是留档，按设置清）：节点按上报编号重发没收到回执的那一份，面板认出编号就不再扣。去重键留 3 天，所以节点端（这一版起）只重发 48 小时：节点与面板断开超过 48 小时，断开前最后一份没确认的上报就丢掉不再重发，节点日志记 Error「流量报告封好超过时限仍未确认，已丢弃不再重发」。面板要是没收到那一份，那段流量不计（宁少扣不多扣）；断开期间的新流量照常攒着、连上后上报。老版本节点没有这个时限，断开超过保留期再连回可能重复扣量，节点要升到这一版。
 
