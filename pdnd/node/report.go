@@ -207,7 +207,9 @@ func (s *Server) flushTraffic() {
 		return
 	}
 	now := s.clock()
-	if in := s.traffic.inflight; in != nil && now.Sub(in.sealedAt) >= maxInflightAge {
+	// 按墙上时间比：两边都带单调钟读数时 Sub 用单调钟，VM 挂起期间单调钟不走，挂起几天再恢复会算短；
+	// 面板的去重行按墙上时间清，这里要和它同一把尺子，所以先用 Round(0) 去掉单调钟读数
+	if in := s.traffic.inflight; in != nil && now.Round(0).Sub(in.sealedAt.Round(0)) >= maxInflightAge {
 		id, entries := in.id, len(in.entries)
 		bytes := s.traffic.dropInflight()
 		s.log.Error("流量报告封好超过时限仍未确认，已丢弃不再重发（面板的去重记录可能已清，重发会重复扣量）",
