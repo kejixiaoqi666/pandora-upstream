@@ -10,9 +10,9 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 )
 
-// 00188：从 Xboard 迁入的库种「两组预置开着」，内容与 settings 的缺省（除开关外）逐项相同；新装库不写行（代码缺省两组关着）。
-// 判定口径同 00184（TestLegacyLinkSwitchSeededByXboardData）。每个子用例在回滚事务里先 Down 再摆数据再 Up。
-func TestRuleGroupsSeededByXboardData(t *testing.T) {
+// 00188：不是新装的库（users 或 subscriptions 有行）种「两组预置开着」，内容与 settings 的缺省（除开关外）逐项相同；
+// 新装库不写行（代码缺省两组关着）。不只 Xboard 迁入站：升级前每个站的订阅都写死带这两组。每个子用例在回滚事务里先 Down 再摆数据再 Up。
+func TestRuleGroupsSeededOnExistingSites(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	if err := Up(ctx, db); err != nil {
@@ -37,6 +37,7 @@ func TestRuleGroupsSeededByXboardData(t *testing.T) {
 		want bool   // 是否种行
 	}{
 		{name: "新装：不写行"},
+		{name: "已在跑、不是 Xboard 迁入、只有用户：种成开着", seed: `SELECT $1::uuid`, want: true},
 		{
 			name: "有迁入的旧订单：种成开着",
 			seed: `INSERT INTO legacy_orders (source, source_order_id, trade_no, user_id, kind, status, period, total_amount, created_at, paid_at)
@@ -71,9 +72,9 @@ func TestRuleGroupsSeededByXboardData(t *testing.T) {
 					t.Fatalf("清 %s: %v", table, err)
 				}
 			}
-			var openings int
-			if err := transaction.QueryRowContext(ctx, `SELECT count(*) FROM commission_openings`).Scan(&openings); err != nil || openings != 0 {
-				t.Fatalf("维护库的 commission_openings 应为空：%d 行，%v", openings, err)
+			var users, subs int
+			if err := transaction.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM subscriptions)`).Scan(&users, &subs); err != nil || users != 0 || subs != 0 {
+				t.Fatalf("维护库的 users、subscriptions 应为空：%d、%d 行，%v", users, subs, err)
 			}
 			if tc.seed != "" {
 				var userID string

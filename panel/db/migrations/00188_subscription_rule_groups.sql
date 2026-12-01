@@ -3,16 +3,15 @@
 -- 每份订阅都带的 Claude、Antigravity 两组，改成后台「订阅下发 → 分流规则」里可开关、可编辑的两组预置。
 -- 新装缺省关：settings 缺行时取代码缺省（两组预置、都关着，settings/service/subscription_rule_groups.go），本迁移在新装库上不写行。
 --
--- 只在从 Xboard 迁入的库上种「两组开着、内容与原来相同」（用户 11-30：在用的功能升级后不能被关）。判定沿用 00184 的口径：
---   legacy_orders（order 模块，迁入的旧订单）、user_legacy_passwords（identity 模块，迁入账号的旧口令哈希）、
---   commission_openings（commission 模块，迁入的期初佣金，只追加、不会被清）任一有行，就是从 Xboard 迁入的那个站，
---   Claude 组是它在用的功能。三张表都属别的模块，这里只在迁移当下读一次有没有行，不写、不建依赖；它们由 00093、00098、00099 建，早于本迁移。
---   升级之后才导入 Xboard 数据的站点，这一行不会补种，要在后台手动打开。
+-- 只要不是新装库就种「两组开着、内容与原来相同」（用户 11-30：在用的功能升级后不能被关；协调线程 12-01 定口径）：
+--   升级前每个站点的每份订阅都写死带这两组，不论是不是从 Xboard 迁来，所以凡是已经在跑的站都要保持开着。
+--   「不是新装」= users（identity 模块）或 subscriptions（subscription 模块）有行。两张表都属别的模块，这里只在迁移当下
+--   读一次有没有行，不写、不建依赖；它们由 00001 建，早于本迁移。新装库这时两张表都是空的（管理员在迁移之后才建）。
 -- 种的值与代码缺省除 enabled 外逐项相同（守卫：settings/service 的 TestRuleGroupsMigrationSeedMatchesDefaults）；
 --   预置组的特殊规则（浏览器例外、通配）不在这里，由渲染器按 preset 带出。
 -- 已经有这一行（不该有：键是本迁移引入的）就不动它（ON CONFLICT DO NOTHING）。
 --
--- 锁与耗时：三个 EXISTS 各读到第一行就停；settings 只插一行（按 key 唯一约束），瞬间完成，不锁别的行。
+-- 锁与耗时：两个 EXISTS 各读到第一行就停；settings 只插一行（按 key 唯一约束），瞬间完成，不锁别的行。
 -- 预检：无需。
 -- 失败回滚：整个迁移一个事务，失败即全部回滚，重跑即可。
 SET LOCAL lock_timeout = '5s';
@@ -58,9 +57,8 @@ SELECT 'subscription.rule_groups', $json$
    ]}
 ]
 $json$::jsonb
- WHERE EXISTS (SELECT 1 FROM legacy_orders)
-    OR EXISTS (SELECT 1 FROM user_legacy_passwords)
-    OR EXISTS (SELECT 1 FROM commission_openings)
+ WHERE EXISTS (SELECT 1 FROM users)
+    OR EXISTS (SELECT 1 FROM subscriptions)
 ON CONFLICT (key) DO NOTHING;
 
 -- +goose Down
