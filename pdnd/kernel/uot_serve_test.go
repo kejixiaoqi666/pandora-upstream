@@ -208,3 +208,17 @@ func TestRelayStreamUOTConnect(t *testing.T) {
 		}
 	})
 }
+
+// 让出设备前的复查按 lastUp 现查：刚有上行就不算空闲，空闲满了才算。复查恒为真时，空闲判定与刷新 lastUp
+// 之间来的上行挡不住让出（TestStreamDeviceReleaseIdleRechecks 只测设备一侧拿到 false 时不让）。
+func TestUOTRelayStillIdle(t *testing.T) {
+	var r uotRelay
+	r.lastUp.Store(time.Now().UnixNano())
+	if r.stillIdle(time.Minute) {
+		t.Fatal("lastUp 刚刷新，不该算空闲")
+	}
+	r.lastUp.Store(time.Now().Add(-61 * time.Second).UnixNano())
+	if !r.stillIdle(time.Minute) {
+		t.Fatal("上行已空闲 61 秒，应算空闲满 1 分钟")
+	}
+}

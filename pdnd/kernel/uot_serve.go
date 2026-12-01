@@ -240,6 +240,11 @@ func (r *uotRelay) downlink() error {
 	}
 }
 
+// stillIdle 是上行是否已空闲满 d（按 lastUp 现查）；让出设备前在设备的锁里再问一次。
+func (r *uotRelay) stillIdle(d time.Duration) bool {
+	return time.Since(time.Unix(0, r.lastUp.Load())) >= d
+}
+
 // reapIdle 按上行空闲回收：满 uotDeviceIdleTimeout 先让出在线设备，满 uotIdleTimeout 关整条流。关流打断两个方向
 // 在流上的读写；同时关 routed，取消上行在等的用户限速令牌与域名解析、关掉各目标的上游 socket，否则上行卡在
 // 等令牌时 relayUOT 要等它等完才返回，goroutine、上游与设备名额都留着。
@@ -255,7 +260,7 @@ func (r *uotRelay) reapIdle(stop <-chan struct{}) {
 			idle := now.Sub(time.Unix(0, r.lastUp.Load()))
 			if idle >= deviceIdle {
 				// 在设备的锁里按 lastUp 再查一次：两步之间来了上行（它先记 lastUp 再 hold），就不让出正在用的设备。
-				r.device.releaseIdle(func() bool { return time.Since(time.Unix(0, r.lastUp.Load())) >= deviceIdle })
+				r.device.releaseIdle(func() bool { return r.stillIdle(deviceIdle) })
 			}
 			if idle >= idleTimeout {
 				r.idled.Store(true)
