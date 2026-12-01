@@ -55,6 +55,10 @@ const FeatureSSUoT = "ss_uot_v1"
 // 不是每台在线机器都声明了它时，下发前去掉这个键（kernel/node_bandwidth.go）。
 const FeatureBandwidthLimit = "bandwidth_limit_v1"
 
+// FeatureConnLimit 是 Hello 里「按名单 User.conn_limit 限制每个用户同时打开的上游连接数」的能力名（kernel/conn_quota.go）。
+// 面板只在后台机器详情里说明、不设门：旧节点端忽略这个字段，照旧不限。
+const FeatureConnLimit = "conn_limit_v1"
+
 // FeatureAccess 是 Hello / Welcome 里「能收发访问留证上报」的能力名（docs/pdnd-access-log.md）。
 const FeatureAccess = "access_v1"
 

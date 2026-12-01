@@ -58,6 +58,8 @@ type NativeCore struct {
 	// limiters 按面板作用域（tag 前缀）共用的按用户限速桶：同一面板的各入站共用一份，
 	// 用户同时连多个入站也只有一个桶。由 mu 保护，见 limiter_scope.go。
 	limiters map[string]*core.SpeedLimiters
+	// quotas 按面板作用域共用的按用户连接数名额，见 conn_quota.go。由 mu 保护。
+	quotas map[string]*connQuota
 }
 
 type nativeInbound struct {
@@ -82,6 +84,8 @@ type routedDataPlane struct {
 	bw *nodeBandwidth
 	// audits 是内核的审计计数（nil 为不计，只有不经 NativeCore 建的测试数据面）。
 	audits *auditStore
+	// quota 是本面板作用域的按用户连接数名额（conn_quota.go）。
+	quota *connQuota
 }
 
 // recordAccess 在连接建立处记一笔访问：只做一次非阻塞入队，账号未知（UserID 为 0）不记。
@@ -132,10 +136,18 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
+	release, ok := p.quota.acquire(meta.UserID)
+	if !ok {
+		return nil, errConnLimit
+	}
 	tag, audit, routed := r.route(ctx, meta)
 	p.countAudit(meta.UserID, audit)
 	ctx = outbound.WithRouted(ctx, routed)
-	conn, err := r.dialTag(ctx, tag, meta.UserID, destination)
+	// 名额随上游连接的出站租约归还（outbound.WithCloseHook），拨号失败当场还。
+	conn, err := r.dialTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
+	if err != nil && release != nil {
+		release()
+	}
 	p.recordAccess(meta, destination, err != nil)
 	return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 }
@@ -147,10 +159,17 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
+	release, ok := p.quota.acquire(meta.UserID)
+	if !ok {
+		return nil, errConnLimit
+	}
 	tag, audit, routed := r.route(ctx, meta)
 	p.countAudit(meta.UserID, audit)
 	ctx = outbound.WithRouted(ctx, routed) // 租约记下它，会话之后发往同一个名字的包也用这份（outbound.Set.ListenUDP）
-	conn, err := r.listenTag(ctx, tag, meta.UserID, destination)
+	conn, err := r.listenTag(outbound.WithCloseHook(ctx, release), tag, meta.UserID, destination)
+	if err != nil && release != nil {
+		release()
+	}
 	p.recordAccess(meta, destination, err != nil)
 	return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 }
@@ -331,6 +350,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 	// 名单装不上（某个用户凭据格式不对之类）不挡入站本身：与原先「装完入站再
 	// 同步用户」失败时一样，入站照起、名单留给下一轮同步，错误单独交回。
 	usersErr := preloadUsers(adapter, users)
+	c.connQuotaFor(cfg.Tag).setUsers(users)
 	// Compile the complete routing generation before touching the old listener.
 	// A malformed route must not turn a configuration update into an outage.
 	runtime, err := Build(routing)
@@ -385,7 +405,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		c.stashRetiredTraffic(cfg.Tag, previous)
 	}
 
-	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access, bw: newNodeBandwidth(cfg), audits: &c.audits}
+	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access, bw: newNodeBandwidth(cfg), audits: &c.audits, quota: c.connQuotaFor(cfg.Tag)}
 	certs := &base.FileCertSet{}
 	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()
@@ -482,7 +502,7 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 		_ = adapter.Close()
 		return nil, err
 	}
-	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access, bw: newNodeBandwidth(&spec.Config), audits: &c.audits}
+	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access, bw: newNodeBandwidth(&spec.Config), audits: &c.audits, quota: c.connQuotaFor(spec.Config.Tag)}
 	certs := &base.FileCertSet{}
 	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()
@@ -530,6 +550,7 @@ func (c *NativeCore) AddUsers(tag string, users []core.User) error {
 	}
 	err = in.adapter.AddUsers(users)
 	in.mu.RUnlock()
+	c.connQuotaFor(tag).setUsers(users)
 	if err != nil {
 		return err
 	}
@@ -548,6 +569,7 @@ func (c *NativeCore) UpsertUsers(tag string, users []core.User) error {
 	}
 	err = in.adapter.UpsertUsers(users)
 	in.mu.RUnlock()
+	c.connQuotaFor(tag).setUsers(users)
 	return err
 }
 

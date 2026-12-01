@@ -21,6 +21,8 @@ type User struct {
 	UUID        string
 	SpeedLimit  int // kbps，0 表示不限
 	DeviceLimit int
+	// ConnLimit 是同时打开的上游连接数上限（TCP 连接与 UDP 会话合计，同一面板的各入站共用），0 表示不限。
+	ConnLimit int
 	// ChainCode 非 0 表示这是入口链式成员的别名凭据（UUID 是派生出的成员凭据，ID 仍是本人）；认到它的连接带着这个编号选落地出站。
 	ChainCode int
 	// ChainGroup 是别名所属的链式组 ID（面板配置文档 chain.group_id），与 ChainCode 一起是成员的稳定身份：

@@ -50,10 +50,11 @@ type tierRequest struct {
 	UnitAmount      *int64 `json:"unit_amount"`
 }
 
-// usageInput 是用量三项，空 = 不限；嵌入请求体，字段平铺在顶层。
+// usageInput 是用量四项，空 = 不限；嵌入请求体，字段平铺在顶层。
 type usageInput struct {
 	TrafficBytes *int64 `json:"traffic_bytes"`
 	MaxDevices   *int   `json:"max_devices"`
+	MaxConns     *int   `json:"max_conns"`
 	ThrottleKbps *int   `json:"throttle_kbps"`
 }
 
@@ -138,6 +139,7 @@ func planCreateFrom(req createPlanRequest) (service.PlanCreate, error) {
 	usage := service.UsageInput{
 		TrafficBytes: req.TrafficBytes,
 		MaxDevices:   req.MaxDevices,
+		MaxConns:     req.MaxConns,
 		ThrottleKbps: req.ThrottleKbps,
 	}
 	out := service.PlanCreate{
@@ -239,6 +241,7 @@ func planSaveFrom(req savePlanRequest) (service.PlanSave, error) {
 		Usage: service.UsageInput{
 			TrafficBytes: req.TrafficBytes,
 			MaxDevices:   req.MaxDevices,
+			MaxConns:     req.MaxConns,
 			ThrottleKbps: req.ThrottleKbps,
 		},
 		PoolIDs:        pools,
@@ -303,6 +306,7 @@ type versionRow struct {
 	PublishedAt    *time.Time `json:"published_at"`
 	TrafficBytes   *int64     `json:"traffic_bytes"`
 	MaxDevices     *int       `json:"max_devices"`
+	MaxConns       *int       `json:"max_conns"`
 	ThrottleKbps   *int       `json:"throttle_kbps"`
 	CreatedByEmail *string    `json:"created_by_email"`
 	CreatedAt      time.Time  `json:"created_at"`
@@ -326,6 +330,7 @@ type planRow struct {
 	Prices              []priceRow   `json:"prices"`
 	TrafficBytes        *int64       `json:"traffic_bytes"`
 	MaxDevices          *int         `json:"max_devices"`
+	MaxConns            *int         `json:"max_conns"`
 	ThrottleKbps        *int         `json:"throttle_kbps"`
 	Version             *int         `json:"version"`
 	DraftVersion        *int         `json:"draft_version"`
@@ -397,6 +402,7 @@ func versionRowFrom(v service.Version) versionRow {
 		PublishedAt:    v.FrozenAt,
 		TrafficBytes:   v.TrafficLimit(),
 		MaxDevices:     v.MaxDevices,
+		MaxConns:       v.MaxConns,
 		ThrottleKbps:   v.ThrottleKbps,
 		CreatedByEmail: v.CreatedByEmail,
 		CreatedAt:      v.CreatedAt,
@@ -450,6 +456,7 @@ func planRowFrom(s service.PlanSummary, activeSubs, nodeCount int64) planRow {
 		Prices:              priceRowsFrom(s.Prices),
 		TrafficBytes:        s.TrafficBytes,
 		MaxDevices:          s.MaxDevices,
+		MaxConns:            s.MaxConns,
 		ThrottleKbps:        s.ThrottleKbps,
 		Version:             s.Version,
 		DraftVersion:        s.DraftVersion,

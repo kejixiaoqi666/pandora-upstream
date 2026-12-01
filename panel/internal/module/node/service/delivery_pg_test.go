@@ -125,6 +125,46 @@ func TestRosterThrottleOverridePG(t *testing.T) {
 	}
 }
 
+// TestRosterConnLimitPG 连接数上限只来自套餐版本的 max_conns（没有订阅级覆盖），随名单下发；没配为 0（不限），
+// 没配时名单版本与不认这个字段的面板算的一样。
+func TestRosterConnLimitPG(t *testing.T) {
+	e, ctx := newDeliveryEnv(t)
+	f := seedDeliveryFixture(t, ctx, e)
+	roster := func() NodeRoster {
+		t.Helper()
+		rosters, err := e.svc.Rosters(ctx, []uuid.UUID{f.s1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, ok := rosterOf(rosters, f.s1, f.n1)
+		if !ok {
+			t.Fatal("n1 不在名单里")
+		}
+		return r
+	}
+	before := roster()
+	legacy := slices.Clone(before.Users)
+	for i := range legacy {
+		if legacy[i].ConnLimit != 0 {
+			t.Fatalf("没配连接数上限应为 0，得 %+v", legacy[i])
+		}
+	}
+	if before.Version != rosterVersion(legacy) {
+		t.Fatal("名单版本应只由内容决定")
+	}
+	e.mustExec(t, ctx, `UPDATE plan_versions SET max_conns = 64 WHERE id = ?`, f.v)
+	after := roster()
+	// uOverride 在订阅上覆盖了设备数（0 = 不限），连接数照样取版本的 64
+	for _, s := range []fixtureSub{f.uA, f.uD, f.uOverride} {
+		if u, ok := hasUID(after, s.UID); !ok || u.ConnLimit != 64 {
+			t.Fatalf("uid %d 连接数上限 %+v，期望 64", s.UID, u)
+		}
+	}
+	if after.Version == before.Version {
+		t.Fatal("连接数上限变了，名单版本应变")
+	}
+}
+
 func TestRostersPG(t *testing.T) {
 	e, ctx := newDeliveryEnv(t)
 	f := seedDeliveryFixture(t, ctx, e)

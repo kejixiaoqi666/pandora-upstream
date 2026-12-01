@@ -21,6 +21,8 @@ func TestAdminRosterCoversAllPoolsPG(t *testing.T) {
 	// 流量已用尽：普通用户会被移出名单，管理员不会
 	admin := e.dSub(t, ctx, adminUser, f.v, subOpts{QuotaLimit: &gib, QuotaConsumed: gib})
 	e.admins.set(adminUser, true)
+	// 套餐版本配了连接数上限：管理员的订阅同样不套（同限速）
+	e.mustExec(t, ctx, `UPDATE plan_versions SET max_conns = 64 WHERE id = ?`, f.v)
 
 	rosters, err := e.svc.Rosters(ctx, []uuid.UUID{f.s1, f.s2, f.s3, f.s4})
 	if err != nil {
@@ -39,8 +41,8 @@ func TestAdminRosterCoversAllPoolsPG(t *testing.T) {
 		if !in {
 			t.Fatalf("管理员应在 %s 的名单里: %v", name, rosterUIDs(r))
 		}
-		if u.SpeedLimitKbps != 0 || u.DeviceLimit != 0 || u.UUID != admin.Proxy {
-			t.Fatalf("管理员不套用套餐版本的限速与设备数，得 %+v", u)
+		if u.SpeedLimitKbps != 0 || u.DeviceLimit != 0 || u.ConnLimit != 0 || u.UUID != admin.Proxy {
+			t.Fatalf("管理员不套用套餐版本的限速、设备数与连接数上限，得 %+v", u)
 		}
 	}
 	// 没有池的节点（n5）没有名单可进

@@ -27,7 +27,7 @@ import (
 const (
 	// ConnErrAuth：凭据不对——UUID、密码、PSK、token 校验不过。
 	ConnErrAuth = "auth"
-	// ConnErrLimit：凭据对，但用户的设备数（或 hy2 / TUIC 的 UDP 会话数）到上限了。
+	// ConnErrLimit：凭据对，但用户的设备数、连接数（或 hy2 / TUIC 的 UDP 会话数）到上限了。
 	ConnErrLimit = "limit"
 	// ConnErrUpstream：鉴权已过，经 DataPlane 拨目标或开 UDP 失败（含路由拒绝）。
 	ConnErrUpstream = "upstream"

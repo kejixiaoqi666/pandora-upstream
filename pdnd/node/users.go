@@ -206,6 +206,7 @@ func usersFromProto(in []*nodev1.User) []core.User {
 		out = append(out, core.User{
 			ID: u.GetUid(), UUID: u.GetUuid(),
 			SpeedLimit: int(u.GetSpeedLimitKbps()), DeviceLimit: int(u.GetDeviceLimit()),
+			ConnLimit: int(u.GetConnLimit()),
 		})
 	}
 	return out

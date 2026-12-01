@@ -357,19 +357,22 @@ export function basicProblems(f: BasicForm): Fields {
   return out
 }
 
-// --- 用量（流量、设备、限速） ---
+// --- 用量（流量、设备、连接数、限速） ---
 export interface UsageForm {
   gb: string
   devices: string
+  /** 同时连接数上限：一份订阅在一台节点机上同时打开的上游连接（TCP 与 UDP 合计），留空为不限 */
+  conns: string
   mbps: string
 }
 
-/** 有草稿（还没上架，或旧流程留下的待发布改动）取草稿版本的值，否则取套餐当前的三项；保存即生效 */
+/** 有草稿（还没上架，或旧流程留下的待发布改动）取草稿版本的值，否则取套餐当前的四项；保存即生效 */
 export function usageForm(p: PlanDetail): UsageForm {
   const draft = draftVersion(p)
   return {
     gb: bytesToGb(draft ? draft.traffic_bytes : p.traffic_bytes),
     devices: strOrNull(draft ? draft.max_devices : p.max_devices),
+    conns: strOrNull(draft ? draft.max_conns : p.max_conns),
     mbps: kbpsToMbps(draft ? draft.throttle_kbps : p.throttle_kbps),
   }
 }
@@ -378,6 +381,7 @@ export function usageProblems(f: UsageForm): Fields {
   const out: Fields = {}
   if (parseOptionalInt(f.gb, 1048576) === 'bad') out.traffic_bytes = '填正整数，或留空为不限'
   if (parseOptionalInt(f.devices, 2147483647) === 'bad') out.max_devices = '填正整数，或留空为不限'
+  if (parseOptionalInt(f.conns, 2147483647) === 'bad') out.max_conns = '填正整数，或留空为不限'
   if (parseOptionalInt(f.mbps, 2147483) === 'bad') out.throttle_kbps = '填正整数，或留空为不限速'
   return out
 }
@@ -565,6 +569,7 @@ export function editProblems(f: EditForm, kind: PlanKind): Fields {
 export function editBody(f: EditForm, p: PlanDetail) {
   const gb = parseOptionalInt(f.usage.gb, 1048576)
   const devices = parseOptionalInt(f.usage.devices, 2147483647)
+  const conns = parseOptionalInt(f.usage.conns, 2147483647)
   const mbps = parseOptionalInt(f.usage.mbps, 2147483)
   const resetLimit = parseOptionalInt(f.reset.limit, 1000)
   const sales = salesBody(f.sales, p.kind, p.row_version)
@@ -575,6 +580,7 @@ export function editBody(f: EditForm, p: PlanDetail) {
     reset: f.reset.on ? { price: parseAmount(f.reset.price) ?? 0, limit: typeof resetLimit === 'number' ? resetLimit : null } : null,
     traffic_bytes: typeof gb === 'number' ? gb * GiB : null,
     max_devices: typeof devices === 'number' ? devices : null,
+    max_conns: typeof conns === 'number' ? conns : null,
     throttle_kbps: typeof mbps === 'number' ? mbps * 1000 : null,
     pool_ids: [...f.poolIds],
     boosts: p.kind === 'subscription' ? f.boosts.map((r) => ({ traffic_bytes: Number(r.gb.trim()) * GiB, price: parseAmount(r.price) ?? 0 })) : [],
@@ -618,6 +624,7 @@ export interface CreateForm {
   days: string
   gb: string
   devices: string
+  conns: string
   poolIds: string[]
   resetOn: boolean
   resetPrice: string
@@ -636,6 +643,7 @@ export function emptyCreate(kind: PlanKind = 'subscription'): CreateForm {
     days: '',
     gb: '',
     devices: '',
+    conns: '',
     poolIds: [],
     resetOn: false,
     resetPrice: '',
@@ -664,6 +672,7 @@ export function createProblems(f: CreateForm): Fields {
   }
   if (parseOptionalInt(f.gb, 1048576) === 'bad') out.traffic_bytes = '填正整数，或留空为不限'
   if (parseOptionalInt(f.devices, 2147483647) === 'bad') out.max_devices = '填正整数，或留空为不限'
+  if (parseOptionalInt(f.conns, 2147483647) === 'bad') out.max_conns = '填正整数，或留空为不限'
   if (f.resetOn) {
     const price = parseAmount(f.resetPrice)
     if (price === null || price <= 0) out['reset.price'] = '填每次价格，大于 0、最多两位小数'
@@ -677,6 +686,7 @@ export function createProblems(f: CreateForm): Fields {
 export function createBody(f: CreateForm) {
   const gb = parseOptionalInt(f.gb, 1048576)
   const devices = parseOptionalInt(f.devices, 2147483647)
+  const conns = parseOptionalInt(f.conns, 2147483647)
   const resetLimit = f.resetOn ? parseOptionalInt(f.resetLimit, 1000) : null
   const base = {
     kind: f.kind,
@@ -685,6 +695,7 @@ export function createBody(f: CreateForm) {
     description: f.description.trim() || null,
     traffic_bytes: typeof gb === 'number' ? gb * GiB : null,
     max_devices: typeof devices === 'number' ? devices : null,
+    max_conns: typeof conns === 'number' ? conns : null,
     throttle_kbps: null,
     pool_ids: [...f.poolIds],
     reset: f.resetOn ? { price: parseAmount(f.resetPrice) ?? 0, limit: typeof resetLimit === 'number' ? resetLimit : null } : null,

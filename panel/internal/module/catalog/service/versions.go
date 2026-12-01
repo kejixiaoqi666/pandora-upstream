@@ -1,6 +1,6 @@
 package service
 
-// 版本承载用量（流量配额、设备数、限速）；改用量写进草稿（没有就新建，权益从当前版本复制），
+// 版本承载用量（流量配额、设备数、连接数上限、限速）；改用量写进草稿（没有就新建，权益从当前版本复制），
 // 发布即冻结并成为当前版本：新购用新版本，订阅老用户在下个周期切换（subscription 的周期滚动做），
 // 保存时勾了「同时更新老用户」就当场切（plan_save.go）；一次性老用户不受影响。
 
@@ -19,7 +19,7 @@ import (
 
 // writeUsageTx 把用量写入草稿版本（权益与流量配额一并替换）。
 func (s *Service) writeUsageTx(ctx context.Context, kind, reset string, versionID uuid.UUID, usage UsageInput, ents []model.Entitlement) error {
-	ok, err := s.repo.UpdateVersionUsage(ctx, versionID, usage.MaxDevices, usage.ThrottleKbps)
+	ok, err := s.repo.UpdateVersionUsage(ctx, versionID, usage.MaxDevices, usage.MaxConns, usage.ThrottleKbps)
 	if err != nil {
 		return err
 	}
@@ -92,6 +92,7 @@ func (s *Service) usageTx(ctx context.Context, cur model.Plan, expected int64, u
 			"version_id":    vid,
 			"traffic_bytes": usage.TrafficBytes,
 			"max_devices":   usage.MaxDevices,
+			"max_conns":     usage.MaxConns,
 			"throttle_kbps": usage.ThrottleKbps,
 		},
 	})
@@ -99,7 +100,7 @@ func (s *Service) usageTx(ctx context.Context, cur model.Plan, expected int64, u
 
 // usageChanged 判断表单里的用量与套餐现在生效的用量（当前版本，没发布过取草稿）是否不同。
 func usageChanged(cur PlanUsage, in UsageInput) bool {
-	return !samePtr(cur.TrafficBytes, in.TrafficBytes) || !samePtr(cur.MaxDevices, in.MaxDevices) || !samePtr(cur.ThrottleKbps, in.ThrottleKbps)
+	return !samePtr(cur.TrafficBytes, in.TrafficBytes) || !samePtr(cur.MaxDevices, in.MaxDevices) || !samePtr(cur.MaxConns, in.MaxConns) || !samePtr(cur.ThrottleKbps, in.ThrottleKbps)
 }
 
 // publishTx 发布草稿版本并设为套餐当前版本（新建即发布与一次保存共用）。

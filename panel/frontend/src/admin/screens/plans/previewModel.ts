@@ -128,6 +128,7 @@ const previewRowBase: Omit<PlanRow, 'kind' | 'traffic_reset' | 'traffic_bytes' |
   allow_new_purchase: true,
   allow_renewal: true,
   prices: [],
+  max_conns: null,
   throttle_kbps: null,
   version: null,
   draft_version: null,

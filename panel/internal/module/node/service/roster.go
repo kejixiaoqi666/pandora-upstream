@@ -172,7 +172,7 @@ func (s *Service) poolRosters(ctx context.Context, pools []uuid.UUID, withEntrie
 			continue
 		}
 		if sub.Admin {
-			// 管理员的订阅进每一个池：不看套餐绑池、池的用户组限定，也不套用套餐版本的限速与设备数（只认订阅上的设备数覆盖）
+			// 管理员的订阅进每一个池：不看套餐绑池、池的用户组限定，也不套用套餐版本的限速、设备数与连接数上限（只认订阅上的设备数覆盖）
 			u := RosterUser{UID: sub.NodeUID, UUID: sub.ProxyUUID, DeviceLimit: adminDeviceLimit(sub.DeviceLimit)}
 			entries[sub.ID] = u
 			for _, p := range pools {
@@ -190,6 +190,10 @@ func (s *Service) poolRosters(ctx context.Context, pools []uuid.UUID, withEntrie
 			speed = clampUint32(*sub.ThrottleOverride)
 		}
 		u := RosterUser{UID: sub.NodeUID, UUID: sub.ProxyUUID, SpeedLimitKbps: speed, DeviceLimit: devices}
+		if v.MaxConns != nil {
+			// 连接数上限只来自套餐版本（没有订阅级覆盖），管理员订阅不套（同限速）
+			u.ConnLimit = clampUint32(*v.MaxConns)
+		}
 		entries[sub.ID] = u
 		if sub.GrantOnly {
 			// 订阅已过期、只因独立节点授权在名单里：只并进授权节点（withGrantedUsers），不进套餐绑的池

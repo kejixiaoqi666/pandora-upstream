@@ -119,14 +119,16 @@ type Quota struct {
 	Period string
 }
 
-// Version 是套餐版本（用量：流量、设备、限速）与它的权益、配额。
+// Version 是套餐版本（用量：流量、设备、连接数、限速）与它的权益、配额。
 type Version struct {
-	ID           uuid.UUID
-	PlanID       uuid.UUID
-	Version      int
-	Status       string
-	FrozenAt     *time.Time
-	MaxDevices   *int
+	ID         uuid.UUID
+	PlanID     uuid.UUID
+	Version    int
+	Status     string
+	FrozenAt   *time.Time
+	MaxDevices *int
+	// MaxConns 是一份订阅在一台节点机上同时打开的上游连接数上限（TCP 连接与 UDP 会话合计），nil = 不限。
+	MaxConns     *int
 	ThrottleKbps *int
 	RowVersion   int64
 	CreatedBy    *uuid.UUID
@@ -172,9 +174,10 @@ type PlanUsage struct {
 	// DraftVersionID、DraftVersion 是未发布的草稿版本（每个套餐至多一个）；没有为 nil。
 	DraftVersionID *uuid.UUID
 	DraftVersion   *int
-	// TrafficBytes、MaxDevices、ThrottleKbps 取当前版本，还没发布过取草稿版本；nil = 不限。
+	// TrafficBytes、MaxDevices、MaxConns、ThrottleKbps 取当前版本，还没发布过取草稿版本；nil = 不限。
 	TrafficBytes *int64
 	MaxDevices   *int
+	MaxConns     *int
 	ThrottleKbps *int
 	// PoolIDs 是套餐绑定的权限组（按 id 升序），永不为 nil。
 	PoolIDs []uuid.UUID
@@ -233,10 +236,11 @@ type ResetInput struct {
 	Limit *int
 }
 
-// UsageInput 是套餐用量：nil 表示不限（流量字节、设备数、限速 kbps）。
+// UsageInput 是套餐用量：nil 表示不限（流量字节、设备数、连接数上限、限速 kbps）。
 type UsageInput struct {
 	TrafficBytes *int64
 	MaxDevices   *int
+	MaxConns     *int
 	ThrottleKbps *int
 }
 

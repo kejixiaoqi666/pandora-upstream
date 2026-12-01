@@ -149,6 +149,7 @@ func TestRosterVersion(t *testing.T) {
 			{UID: 10, UUID: uA, SpeedLimitKbps: 101, DeviceLimit: 2},
 			{UID: 10, UUID: uA, SpeedLimitKbps: 100, DeviceLimit: 3},
 			{UID: 10, UUID: uB, SpeedLimitKbps: 100, DeviceLimit: 2},
+			{UID: 10, UUID: uA, SpeedLimitKbps: 100, DeviceLimit: 2, ConnLimit: 64},
 		}
 		for i, m := range mutations {
 			if rosterVersion([]RosterUser{m}) == vBase {
@@ -181,6 +182,12 @@ func TestRosterVersion(t *testing.T) {
 		want := rosterVersionPrefix + hex.EncodeToString(sum[:])
 		if got := rosterVersion(users); got != want {
 			t.Fatalf("rosterVersion() = %q, want %q", got, want)
+		}
+		// 连接数上限只在大于 0 时追加第五段：没配时编码与加这个字段之前相同（上面那条），升级面板不触发全量重发。
+		users[0].ConnLimit = 32
+		sum = sha256.Sum256([]byte("1,00000000-0000-0000-0000-000000000001,0,0,32\n"))
+		if got := rosterVersion(users); got != rosterVersionPrefix+hex.EncodeToString(sum[:]) {
+			t.Fatalf("带连接数上限的 rosterVersion() = %q", got)
 		}
 	})
 }

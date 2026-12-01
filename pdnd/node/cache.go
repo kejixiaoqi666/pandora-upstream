@@ -66,6 +66,7 @@ type cachedUser struct {
 	UUID        string `json:"uuid"`
 	SpeedLimit  int    `json:"speed_limit"`
 	DeviceLimit int    `json:"device_limit"`
+	ConnLimit   int    `json:"conn_limit,omitempty"`
 }
 
 type cachedUsersFile struct {
@@ -73,7 +74,10 @@ type cachedUsersFile struct {
 	NodeID  string       `json:"node_id"`
 	Version string       `json:"version"`
 	Users   []cachedUser `json:"users"`
-	SavedAt time.Time    `json:"saved_at"`
+	// ConnLimits 标明这份缓存带着连接数上限（cachedUser.ConnLimit）。没有它的是认这个字段之前的版本写的，
+	// 读回时名单照用、版本不认（见 loadUsers）。
+	ConnLimits bool      `json:"conn_limits,omitempty"`
+	SavedAt    time.Time `json:"saved_at"`
 }
 
 func newServerCache(root, serverID string) *serverCache {
@@ -137,10 +141,10 @@ func (c *nodeCache) loadConfig() (*nodev1.NodeConfig, error) {
 func (c *nodeCache) saveUsers(version string, users map[int64]core.User) error {
 	out := make([]cachedUser, 0, len(users))
 	for _, u := range users {
-		out = append(out, cachedUser{ID: u.ID, UUID: u.UUID, SpeedLimit: u.SpeedLimit, DeviceLimit: u.DeviceLimit})
+		out = append(out, cachedUser{ID: u.ID, UUID: u.UUID, SpeedLimit: u.SpeedLimit, DeviceLimit: u.DeviceLimit, ConnLimit: u.ConnLimit})
 	}
 	return writeJSON(c.dir, c.usersPath(), cachedUsersFile{
-		Format: cacheFormat, NodeID: c.nodeID, Version: version, Users: out, SavedAt: time.Now().UTC(),
+		Format: cacheFormat, NodeID: c.nodeID, Version: version, Users: out, ConnLimits: true, SavedAt: time.Now().UTC(),
 	})
 }
 
@@ -155,7 +159,12 @@ func (c *nodeCache) loadUsers() (version string, users []core.User, err error) {
 	}
 	users = make([]core.User, 0, len(f.Users))
 	for _, u := range f.Users {
-		users = append(users, core.User{ID: u.ID, UUID: u.UUID, SpeedLimit: u.SpeedLimit, DeviceLimit: u.DeviceLimit})
+		users = append(users, core.User{ID: u.ID, UUID: u.UUID, SpeedLimit: u.SpeedLimit, DeviceLimit: u.DeviceLimit, ConnLimit: u.ConnLimit})
+	}
+	if !f.ConnLimits {
+		// 旧版节点端写的缓存丢了名单里的连接数上限，版本却和面板算的一样：认了这个版本，
+		// 面板就不再发名单，升级后直到名单变动都不限连接数。名单照用（先服务），版本报空，面板补发全量。
+		return "", users, nil
 	}
 	return f.Version, users, nil
 }

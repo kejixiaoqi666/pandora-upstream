@@ -38,7 +38,7 @@ func saveFrom(d PlanDetail) PlanSave {
 			AllowUpgrade:     d.AllowUpgrade,
 			Recommended:      d.Recommended,
 		},
-		Usage:   UsageInput{TrafficBytes: d.TrafficBytes, MaxDevices: d.MaxDevices, ThrottleKbps: d.ThrottleKbps},
+		Usage:   UsageInput{TrafficBytes: d.TrafficBytes, MaxDevices: d.MaxDevices, MaxConns: d.MaxConns, ThrottleKbps: d.ThrottleKbps},
 		PoolIDs: d.PoolIDs,
 		Boosts:  d.Boosts,
 	}
@@ -108,6 +108,62 @@ func TestSavePlanWritesChangedBlocksAndPublishesUsage(t *testing.T) {
 	// 基本信息、价格、用量、发布各加一
 	if d.RowVersion != p.RowVersion+4 {
 		t.Fatalf("row_version %d → %d", p.RowVersion, d.RowVersion)
+	}
+}
+
+// 只改连接数上限也是改用量：发新版本并设为当前，旧版本冻结不变；再存一次不变不发版；清空即发一个不限的版本。
+func TestSavePlanMaxConnsPublishesVersion(t *testing.T) {
+	e, ctx := newEnv(t)
+	ctx, _ = seedAdmin(t, ctx, e)
+	p := publishedPlan(t, ctx, e, publishedPlanOpts{})
+	v1 := *p.CurrentVersionID
+	conns := func(id uuid.UUID) *int {
+		t.Helper()
+		vs, err := e.svc.VersionsByIDs(ctx, []uuid.UUID{id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vs[id].MaxConns
+	}
+
+	in := saveFrom(p)
+	n := 128
+	in.Usage.MaxConns = &n
+	res, err := e.svc.SavePlan(ctx, p.ID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := res.Detail
+	if d.CurrentVersionID == nil || *d.CurrentVersionID == v1 || d.MaxConns == nil || *d.MaxConns != 128 {
+		t.Fatalf("只改连接数上限应发新版本：current=%v conns=%v", d.CurrentVersionID, d.MaxConns)
+	}
+	v2 := *d.CurrentVersionID
+	if got := conns(v2); got == nil || *got != 128 {
+		t.Fatalf("新版本的连接数上限 = %v，期望 128", got)
+	}
+	if got := conns(v1); got != nil {
+		t.Fatalf("旧版本冻结，连接数上限应仍为空，得 %v", *got)
+	}
+
+	res, err = e.svc.SavePlan(ctx, p.ID, saveFrom(d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *res.Detail.CurrentVersionID != v2 || res.Detail.RowVersion != d.RowVersion {
+		t.Fatalf("用量没变不该发版：current=%v row_version %d → %d", res.Detail.CurrentVersionID, d.RowVersion, res.Detail.RowVersion)
+	}
+
+	cleared := saveFrom(res.Detail)
+	cleared.Usage.MaxConns = nil
+	res, err = e.svc.SavePlan(ctx, p.ID, cleared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v3 := *res.Detail.CurrentVersionID; v3 == v2 || conns(v3) != nil || res.Detail.MaxConns != nil {
+		t.Fatalf("清空连接数上限应发一个不限的版本：current=%v conns=%v", v3, res.Detail.MaxConns)
+	}
+	if got := conns(v2); got == nil || *got != 128 {
+		t.Fatalf("v2 冻结，应仍是 128，得 %v", got)
 	}
 }
 

@@ -334,6 +334,11 @@ func TestValidateUsage(t *testing.T) {
 		{"设备负数", func(in *UsageInput) { in.MaxDevices = rulesIntPtr(-1) }, true},
 		{"设备超 int4", func(in *UsageInput) { in.MaxDevices = rulesIntPtr(maxInt4 + 1) }, true},
 		{"设备 int4 合法", func(in *UsageInput) { in.MaxDevices = rulesIntPtr(maxInt4) }, false},
+		{"连接数 0", func(in *UsageInput) { in.MaxConns = rulesIntPtr(0) }, true},
+		{"连接数负数", func(in *UsageInput) { in.MaxConns = rulesIntPtr(-1) }, true},
+		{"连接数超 int4", func(in *UsageInput) { in.MaxConns = rulesIntPtr(maxInt4 + 1) }, true},
+		{"连接数 1 合法", func(in *UsageInput) { in.MaxConns = rulesIntPtr(1) }, false},
+		{"连接数 int4 合法", func(in *UsageInput) { in.MaxConns = rulesIntPtr(maxInt4) }, false},
 		{"限速 0", func(in *UsageInput) { in.ThrottleKbps = rulesIntPtr(0) }, true},
 		{"限速负数", func(in *UsageInput) { in.ThrottleKbps = rulesIntPtr(-1) }, true},
 		{"限速超 int4", func(in *UsageInput) { in.ThrottleKbps = rulesIntPtr(maxInt4 + 1) }, true},
@@ -347,6 +352,10 @@ func TestValidateUsage(t *testing.T) {
 				t.Fatalf("fields=%v", f)
 			}
 		})
+	}
+	// 后台表单按字段名标错：0 回 max_conns，不落到别的字段上
+	if f := fields(func(in *UsageInput) { in.MaxConns = rulesIntPtr(0) }); f["max_conns"] != "必须为正整数；不限连接数请留空" || len(f) != 1 {
+		t.Fatalf("连接数 0：fields=%v", f)
 	}
 }
 

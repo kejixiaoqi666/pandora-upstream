@@ -26,7 +26,13 @@ type RosterUser struct {
 	SpeedLimitKbps uint32
 	// DeviceLimit 为 0 表示不限设备数
 	DeviceLimit uint32
+	// ConnLimit 是这份订阅在一台节点机上同时打开的上游连接数上限（TCP 连接与 UDP 会话合计，同一面板的各入站共用），0 = 不限
+	ConnLimit uint32
 }
+
+// FeatureConnLimit 是节点端认名单里 conn_limit 的能力名，与 pdnd `panel/types.go` 同值。
+// 只在后台机器详情里说明、不设门：旧节点端忽略这个字段，照旧不限连接数。
+const FeatureConnLimit = "conn_limit_v1"
 
 // NodeRoster 是一个节点的完整名单。
 type NodeRoster struct {

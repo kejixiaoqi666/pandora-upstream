@@ -79,6 +79,7 @@ globs:
   缓冲上限 2^17 条，超限先丢最旧的 inflight 并计数；inflight 封好超过 `maxInflightAge`（48 小时）还没确认也丢掉、计数、记 Error，不再重发（面板的去重行最少留 3 天，再晚重发会重复扣量；宁少扣不多扣，用户 2026-12-01 定；改时限要低于面板去重行的清理下限，守卫 `TestTrafficInflightDroppedAfterMaxAge`）。封好的时长按墙上时间（`Round(0)` 去掉单调钟读数）与单调时钟（`Options.Mono`）各量一遍，任一个到时限就丢（`sealedReport.expired`）：VM 挂起期间单调钟不走，只能靠墙上时间；墙钟回拨时只能靠单调钟，两把都要（B1f，守卫 `TestTrafficInflightDroppedByEitherClock`）。退出时先关内核让在途连接入账，再报最后一轮并等 ack。
 - 落盘缓存（`<cache_dir>/nodes/`）：`server.json` 记身份与节点顺序，每节点 `config.json`（原字节 base64 + 摘要）与 `users.json`，
   0600 / 0700。读回时核对摘要，换了身份的缓存整个丢弃。冷启动先装缓存再连面板，心跳报 `serving_cached_config` 直到 Welcome。
+  `users.json` 带每个用户的 `conn_limit` 和文件级的 `conn_limits: true`；没有这个标记的是认连接数上限之前的版本写的（丢了上限、版本却和面板算的一样），读回时名单照用、版本报空，让面板补发全量（守卫 `TestCachedUsersWithoutConnLimitsDropVersion`）。名单里的 `User.conn_limit` 由 `node/users.go` 读进 `core.User.ConnLimit`；Hello 声明 `conn_limit_v1`（`panel.FeatureConnLimit`），面板只拿它写能力说明，不设门。
 
 ## 在线升级（pdnd/upgrade、upgrade_cmd.go、node/upgrade.go）
 

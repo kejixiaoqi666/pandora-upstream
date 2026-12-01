@@ -50,8 +50,6 @@ type PlanVisibleGroup struct {
 func (PlanVisibleGroup) TableName() string { return "plan_visible_groups" }
 
 // PlanVersion 是 plan_versions 表的一行。
-// 库里还有一列 max_conns（迁移 00179，朋友生产库已应用的连接数上限，可空、> 0）：功能代码待收编，现在没有代码读写它，
-// 这里也不映射；新建的草稿版本里它为空。收编时在这里加字段，并按规则文件 module-catalog.md 补齐读写与下发。
 type PlanVersion struct {
 	ID           uuid.UUID  `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
 	PlanID       uuid.UUID  `gorm:"column:plan_id;type:uuid"`
@@ -59,6 +57,7 @@ type PlanVersion struct {
 	Status       string     `gorm:"column:status"`
 	FrozenAt     *time.Time `gorm:"column:frozen_at"`
 	MaxDevices   *int       `gorm:"column:max_devices"`
+	MaxConns     *int       `gorm:"column:max_conns"`
 	ThrottleKbps *int       `gorm:"column:throttle_kbps"`
 	RowVersion   int64      `gorm:"column:row_version;default:1"`
 	CreatedBy    *uuid.UUID `gorm:"column:created_by;type:uuid"`

@@ -135,13 +135,16 @@ func validateReset(price decimal.Decimal, limit *int, fields map[string]string) 
 	}
 }
 
-// validateUsage 校验用量：都可为空（不限）；流量 1 字节到 1 PiB，设备数与限速为正整数。
+// validateUsage 校验用量：都可为空（不限）；流量 1 字节到 1 PiB，设备数、连接数上限与限速为正整数。
 func validateUsage(in UsageInput, fields map[string]string) {
 	if in.TrafficBytes != nil && (*in.TrafficBytes <= 0 || *in.TrafficBytes > maxTrafficBytes) {
 		fields["traffic_bytes"] = "必须大于 0 且不超过 1 PiB；不限流量请留空"
 	}
 	if in.MaxDevices != nil && (*in.MaxDevices <= 0 || *in.MaxDevices > maxInt4) {
 		fields["max_devices"] = "必须为正整数；不限设备请留空"
+	}
+	if in.MaxConns != nil && (*in.MaxConns <= 0 || *in.MaxConns > maxInt4) {
+		fields["max_conns"] = "必须为正整数；不限连接数请留空"
 	}
 	if in.ThrottleKbps != nil && (*in.ThrottleKbps <= 0 || *in.ThrottleKbps > maxInt4) {
 		fields["throttle_kbps"] = "必须为正整数；不限速请留空"

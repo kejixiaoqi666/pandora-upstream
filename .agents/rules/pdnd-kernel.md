@@ -61,6 +61,14 @@ globs:
 - 写法固定为 `if !a.online.enter(user, ip) { 拒绝 }` 紧跟 `defer a.online.leave(user, ip)`，异常退出也经 defer 撤销。新增协议要进接线用例：TCP 进 `online_devices_wiring_test.go`（同 IP 两条关一条仍在线、全关才离线、别的设备占满名额时被拒），有 UDP 路径的再进 `online_devices_wiring_udp_test.go`。
 - 例外：mieru 用 `core/counter.OnlineTracker`（最后活跃时间 + 5 分钟 TTL，不按连接计数）；ShadowTLS 委托内层适配器。
 
+## 按用户的连接数上限
+
+- `kernel/conn_quota.go`（X3-7，规则卡由协调线程 12-01 定）：数的是一个用户同时打开的上游连接，每条 TCP、每个 UDP 会话各算一条，mux / QUIC 里的每个请求也各算一条，不按设备。同一面板的各入站共用一份名额（作用域同按用户限速，`connQuotaFor(tag)`），另一台机器各算各的。上限来自名单 `core.User.ConnLimit`，0 = 不限。
+- 超限拒新连接（`errConnLimit`，分类 `ConnErrLimit`，防御层不计），已开着的不踢；上限调低后要等开着的降到上限以下才放行。
+- 名额在 `routedDataPlane` 的 `DialTCP` / `ListenUDP` 拨号前占，拨号失败当场还；拨号成功后「还名额」经 `outbound.WithCloseHook` 挂在 ctx 上，由 `Set.DialTCP` / `ListenUDP` 并进出站租约，连接关掉时随租约只调一次。不另包一层连接，splice 与 UDP 批量收发不受影响。新加的出站拨号路径要经过租约，否则名额还不回来。
+- 名单同步：`applyInbound`（预装名单之后）、`AddUsers`、`UpsertUsers` 都把用户的上限写进名额表。没有任何用户配上限时 `acquire` 不加锁直接放行。
+- 守卫 `kernel/conn_quota_test.go`：经真 Runtime 跑规则卡的例子 A（TCP + hy2 UDP 共用 64）、B（mux 子流各算）、D（调低不踢），并发不超限、反复连断不漂移、拨号失败归还。
+
 ## 协议实现约定
 
 - UDP 中继的上下行必须解耦，各一个 goroutine 阻塞读，收尾走 `udp_relay.go` 的 `relayUDPDirections`（SOCKS5、Trojan、VMess command=UDP 共用）。下行不能与上行在同一循环轮询，否则回程被限成几包每秒（`*DownlinkBurstWithoutUplink` 系列测试）。
