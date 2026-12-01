@@ -26,7 +26,7 @@ func TestPrivateDestinationList(t *testing.T) {
 			t.Fatalf("%s 应算私网目标", s)
 		}
 	}
-	for _, s := range []string{"1.1.1.1", "8.8.8.8", "172.32.0.1", "2001:4860:4860::8888"} {
+	for _, s := range []string{"1.1.1.1", "8.8.8.8", "172.32.0.1", "2001:4860:4860::8888", "2001:4860:4860::8888%eth0"} {
 		if isPrivateDestination(netip.MustParseAddr(s)) {
 			t.Fatalf("%s 不该算私网目标", s)
 		}
