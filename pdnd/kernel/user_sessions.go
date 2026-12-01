@@ -58,10 +58,18 @@ type revocation struct {
 }
 
 // userCounter 是一个用户的流量增量，转发直接对它原子累加。refs 是在用它的
-// 连接数（mu 保护），为 0 且增量为 0 时快照顺手删掉，map 不会只增不减。
+// 连接数（mu 保护）。refs 为 0 的计数器要连续两次快照都没人碰过才删（idle，mu 保护），
+// map 不会只增不减。
+//
+// 不在 refs 归 0 的那次快照就删：SS / SS2022 的 UDP 会话关了，上行还可能在 hub 共用的
+// 读循环、慢路径 worker 里收尾（取的是已关会话的计数器，在锁外累加），快照落在中间时，
+// 字节就加在已被删的计数器上、永远不上报。现在锁内每次取用或交还都清掉 idle，删之前
+// 隔着一整个上报周期，这类间隙不用在每包的路径上多拿锁或引用。能拿锁的路径不靠它：
+// add 在同一临界区里累加，活得比外层会话久的子流自己 retain。
 type userCounter struct {
 	up, down atomic.Int64
 	refs     int
+	idle     bool
 }
 
 // userSession 是一条已登记的连接（或一个 mux / QUIC 会话）。
@@ -122,6 +130,7 @@ func (s *userSessions) counterLocked(user core.User) *userCounter {
 		c = &userCounter{}
 		s.traffic[k] = c
 	}
+	c.idle = false
 	return c
 }
 
@@ -143,6 +152,7 @@ func (sess *userSession) close() {
 			}
 		}
 		sess.counter.refs--
+		sess.counter.idle = false
 		s.mu.Unlock()
 	})
 }
@@ -171,6 +181,7 @@ func (s *userSessions) retain(user core.User) *userCounter {
 func (s *userSessions) release(c *userCounter) {
 	s.mu.Lock()
 	c.refs--
+	c.idle = false
 	s.mu.Unlock()
 }
 
@@ -202,9 +213,12 @@ func (s *userSessions) snapshot() []core.UserTraffic {
 			out = append(out, core.UserTraffic{ID: k.id, ChainCode: k.chainCode, ChainGroup: k.chainGroup, Upload: up, Download: down})
 		}
 		if c.refs == 0 {
-			// 没有连接在用了：add 在锁内取计数器并累加，在锁外累加的转发都占着 refs，
-			// 这一刻之后不会再有人往里加。
-			delete(s.traffic, k)
+			// 上一次快照以来没人在锁内取用或交还过它，才删；否则这一轮只记下空闲（见 userCounter）。
+			if c.idle {
+				delete(s.traffic, k)
+			} else {
+				c.idle = true
+			}
 		}
 	}
 	return out

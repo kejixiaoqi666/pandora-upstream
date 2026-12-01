@@ -1,6 +1,6 @@
 package kernel
 
-// SS2022 UDP 多用户会话：互通、未知用户、超窗、重放与换地址、删人、名额、灌垃圾、空闲堆。
+// SS2022 UDP 多用户会话：互通、未知用户、超窗、重放与换地址、删人（含删人时在途的上行计费）、名额、灌垃圾、空闲堆。
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"os"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -634,5 +635,98 @@ func TestSS2022UDPTamperedEIHDropped(t *testing.T) {
 		return recvCount() == 1, fmt.Sprintf("recv=%d", recvCount())
 	}); !ok {
 		t.Fatalf("未篡改的包应被转发：%s", why)
+	}
+}
+
+// gatedUDPPlane 的上游 socket：armed 之后的下一次 WriteTo 先关 entered 报到，等 release 关了
+// 再返回「写出成功」，模拟读循环停在 WriteTo 返回与 Add 之间。
+type gatedUDPPlane struct {
+	ss2022TCPUDPPlane
+	armed            atomic.Bool
+	entered, release chan struct{}
+}
+
+func (p *gatedUDPPlane) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
+	pc, err := p.ss2022TCPUDPPlane.ListenUDP(ctx, meta, destination)
+	if err != nil {
+		return nil, err
+	}
+	return gatedPacketConn{PacketConn: pc, p: p}, nil
+}
+
+type gatedPacketConn struct {
+	net.PacketConn
+	p *gatedUDPPlane
+}
+
+func (c gatedPacketConn) WriteTo(b []byte, addr net.Addr) (int, error) {
+	if c.p.armed.CompareAndSwap(true, false) {
+		close(c.p.entered)
+		<-c.p.release
+		return len(b), nil
+	}
+	return c.PacketConn.WriteTo(b, addr)
+}
+
+// SS2022 的 UDP 上行在入站共用的读循环里执行，会话收尾（finishUDPSession）不等它：删人时
+// 正在写上游的那一包，Add 落在注销用户会话之后。原先 refs 归 0 的那次快照当场删掉计数器，
+// 这一包就加在没人上报的计数器上；现在计数器空闲一轮才删，这一包照样上报。
+func TestSS2022UDPUplinkInFlightCountedAfterDelUser(t *testing.T) {
+	method := "2022-blake3-aes-128-gcm"
+	gone := core.User{ID: 8941, UUID: "ss2022-udp-inflight-gone"}
+	other := core.User{ID: 8942, UUID: "ss2022-udp-inflight-other"}
+	plane := &gatedUDPPlane{entered: make(chan struct{}), release: make(chan struct{})}
+	a := startSS2022Adapter(t, method, plane, nil, gone, other)
+	echoUDP := hy2EchoUDP(t)
+	pc := ss2022UDPTestClient(t, a, method, ss2022TestClientPSKs(a, gone.UUID), nil)
+	otherPC := ss2022UDPTestClient(t, a, method, ss2022TestClientPSKs(a, other.UUID), nil)
+	head, tail := "inflight-head", "inflight-tail-packet"
+	if err := ss2022UDPRoundTrip(pc, echoUDP, head, 2*time.Second); err != nil {
+		t.Fatalf("UDP 往返：%v", err)
+	}
+	if err := ss2022UDPRoundTrip(otherPC, echoUDP, "other-warmup", 2*time.Second); err != nil {
+		t.Fatalf("另一个用户的 UDP 往返：%v", err)
+	}
+	plane.armed.Store(true)
+	if _, err := pc.WriteTo([]byte(tail), echoUDP); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-plane.entered:
+	case <-time.After(2 * time.Second):
+		close(plane.release)
+		t.Fatal("第二包 2 秒内没写到上游")
+	}
+	if err := a.DelUsers([]string{gone.UUID}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, why := waitFor(3*time.Second, func() (bool, string) {
+		n := userCounterRefs(&a.sessions, gone.ID)
+		return n == 0, fmt.Sprintf("refs=%d", n)
+	}); !ok {
+		close(plane.release)
+		t.Fatalf("删人后用户会话没注销：%s", why)
+	}
+	first, err := a.SnapshotTraffic() // 改前：这一次把 refs=0 的计数器删了
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(plane.release)
+	// 读循环只有一个：另一个用户的包能往返，说明卡住的那一包已经做完 Add。
+	if err := ss2022UDPRoundTrip(otherPC, echoUDP, "other-after", 2*time.Second); err != nil {
+		t.Fatalf("放行后另一个用户的 UDP 往返：%v", err)
+	}
+	second, err := a.SnapshotTraffic()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var up, down int64
+	for _, tr := range append(first, second...) {
+		if tr.ID == gone.ID {
+			up, down = up+tr.Upload, down+tr.Download
+		}
+	}
+	if want := int64(len(head) + len(tail)); up != want || down != int64(len(head)) {
+		t.Fatalf("删人时在途的上行没记上：上行 %d 下行 %d，期望 %d / %d", up, down, want, len(head))
 	}
 }

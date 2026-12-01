@@ -46,13 +46,14 @@ func TestUserSessionsAddConcurrentWithSnapshot(t *testing.T) {
 	if up+u != writers*perWriter || down+d != writers*perWriter {
 		t.Fatalf("收回上行 %d 下行 %d，期望各 %d", up+u, down+d, writers*perWriter)
 	}
+	s.snapshot() // refs 为 0 的计数器空闲一轮才删
 	if n := trafficCounters(&s); n != 0 {
 		t.Fatalf("没人用的计数器还留着 %d 个", n)
 	}
 }
 
-// trafficCounters 是流量表里还有几个计数器。转发结束、refs 归还之后快照一次就该删干净：
-// 漏掉 release 的路径会一直留着。
+// trafficCounters 是流量表里还有几个计数器。转发结束、refs 归还之后，再空闲一轮快照
+// （refs 为 0 的计数器要连续两次快照没人碰才删）就该删干净：漏掉 release 的路径会一直留着。
 func trafficCounters(s *userSessions) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
