@@ -9,6 +9,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=$(pwd)
+# shellcheck source=lib/orb.sh
+. .agents/lib/orb.sh
 
 # 每步打印耗时，慢在哪一步看 ~/.cache/amp/logs/setup.log
 step_start=$SECONDS
@@ -133,9 +135,11 @@ fi
 step "前端依赖"
 
 # 8. 数据基座、开发构建、迁移与种子（都可重复执行：库已到最新时 migrate 不动，种子账号已在时 seed 跳过）。
-#    覆盖配置 panel/dev/docker-compose.orb.yml：fsync=off 等求快不求持久，容器随 docker 自启。
+#    只在 orb 里叠覆盖配置 panel/dev/docker-compose.orb.yml（fsync=off 等求快不求持久，容器随 docker 自启），
+#    别的机器上跑这个脚本不叠（.agents/lib/orb.sh 的 is_orb）。
 #    usermod 对这个已在跑的进程不生效，docker 用 sudo。npm ci 已结束，这里的 go build 不与它并发。
-(cd panel && sudo docker compose -f dev/docker-compose.yml -f dev/docker-compose.orb.yml --env-file dev/.env up -d --wait --quiet-pull)
+dev_compose_args
+(cd panel && sudo docker compose "${DEV_COMPOSE[@]}" up -d --wait --quiet-pull)
 step "数据基座"
 (cd panel && go build -tags dev -o bin/pandora-dev ./cmd/pandora)
 step "开发构建 panel/bin/pandora-dev"
@@ -144,7 +148,8 @@ step "开发构建 panel/bin/pandora-dev"
 step "迁移与种子"
 
 # 9. orb 内的用法写进 ~/.config/amp/AGENTS.md（Amp 每个线程都读）。文件里已有 Amp 自己写的内容：
-#    只动两行标记之间的这一段，已有就原地替换、没有就追加，别的内容一个字不碰。
+#    只动两行标记之间的这一段：begin 与其后的 end 都在才原地替换，否则追加；只有 begin、没有 end 时，
+#    begin 之后的内容原样保留（不当成旧段删掉），别的内容一个字不碰。
 amp_md="$HOME/.config/amp/AGENTS.md"
 mkdir -p "$(dirname "$amp_md")"
 touch "$amp_md"
@@ -162,11 +167,15 @@ cat >"$tmp/block.md" <<'MD'
 - 数据基座在跑（docker，PG 18 + Redis）；进库、跑 PG 用例见 `.agents/skills/run-pandora`、`.agents/skills/verify`。库可以随时重建：删卷后重跑 `.agents/setup`。
 <!-- pandora-dev:end -->
 MD
+# begin 之后先缓存，见到 end 才把缓存换成新段；到文件尾都没见到 end 就把缓存原样吐回去
 awk -v blockfile="$tmp/block.md" '
-  /^<!-- pandora-dev:begin/ { while ((getline l < blockfile) > 0) print l; skip = 1; done = 1; next }
-  /^<!-- pandora-dev:end -->/ { skip = 0; next }
-  !skip { print }
-  END { if (!done) { print ""; while ((getline l < blockfile) > 0) print l } }
+  function emit_block(  l) { while ((getline l < blockfile) > 0) print l; close(blockfile); done = 1 }
+  function flush(  i) { for (i = 1; i <= n; i++) print buf[i]; n = 0 }
+  /^<!-- pandora-dev:begin/ { flush(); held = 1; buf[++n] = $0; next }
+  held && /^<!-- pandora-dev:end -->/ { n = 0; held = 0; if (!done) emit_block(); next }
+  held { buf[++n] = $0; next }
+  { print }
+  END { flush(); if (!done) { print ""; emit_block() } }
 ' "$amp_md" >"$tmp/amp.md"
 cat "$tmp/amp.md" >"$amp_md"
 step "~/.config/amp/AGENTS.md 的 pandora-dev 段"

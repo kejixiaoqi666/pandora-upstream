@@ -13,10 +13,10 @@ bash .agents/skills/dev-server/ensure-dev-server.sh status   # 每个服务 heal
 bash .agents/skills/dev-server/ensure-dev-server.sh stop     # 全停（数据基座不动）
 ```
 
-- 必须在仓库根跑，在别的目录跑会直接报错并给出该 cd 到哪。
+- 必须在仓库根跑，在别的目录跑会直接报错并给出该 cd 到哪。只在 Amp orb 里跑（`.agents/lib/orb.sh` 的 `is_orb`：`AMP_ORB=1` 或有 orb 的工作负载启动器 `/usr/local/bin/amp-run-workload`；光有 `amp` 命令不算），本机开发用 `make up`、`make serve`；`.agents/setup`、`.agents/resume` 同样只在 orb 里叠 `docker-compose.orb.yml`。
 - 每次 ensure 都做：拉起数据基座 → `go build -tags dev -o panel/bin/pandora-dev` → `migrate up` → `dev seed`（种子已在就跳过）→ 逐个服务判断：
   - 健康（健康检查地址 2xx）→ 复用；
-  - 端口在监听但健康检查 3 秒超时，隔 2 秒再试仍不行 → 卡死，杀掉（含被 SIGSTOP 冻住的进程）重起；
+  - 端口在监听但健康检查 3 秒超时，隔 2 秒再试仍不行 → 卡死，杀掉重起（含被 SIGSTOP 冻住的进程）。只杀这个受管服务自己的进程（cgroup 是 `amp-svc-<名>.service`）；端口被别的进程占着就报冲突退出、不动它，停掉那个进程或换端口再跑；
   - 没在监听 → 起；
   - serve、worker 健康但开发构建的二进制变了 → 重起（改了 Go 代码重跑 ensure 就生效）。
 - 四个服务都是 orb 受管服务（`amp orb service list`），orb 睡醒后由 Amp 拉起；`.agents/resume` 只负责数据基座。
@@ -77,7 +77,7 @@ curl -s "http://127.0.0.1:$(jq -r .public .amp/dev-ports.json)/__dev/preflight" 
 
 - `[pandora-serve]`、`[pandora-worker]`：面板的 zap 日志（去掉了颜色码），含每个请求的 `access` 行与 `req_id`；
 - `[customer-web]`、`[admin-web]`：vite 自己的输出；
-- `[browser]`：浏览器控制台（`console.*`、未捕获错误、未处理的 Promise 拒绝），格式 `时间 [browser] <入口> <级别> <页面> <内容>`。由 `panel/frontend/dev/browser-log.ts` 只在 `vite serve` 时注入，生产产物里没有（守卫：`tests/theme-boot.test.ts`、`panel/web/app_test.go`）。
+- `[browser]`：浏览器控制台（`console.*`、未捕获错误、未处理的 Promise 拒绝），格式 `时间 [browser] <入口> <级别> <页面> <内容>`。登录链接里的令牌、令牌 / 口令 / cookie 一类的值打成 `[redacted]`；端点只收本页同源上报，一条只能写一行 `[browser]`，所以 `[pandora-serve]` 等前缀的行只可能来自面板进程本身。由 `panel/frontend/dev/browser-log.ts` 只在 `vite serve` 时注入，生产产物里没有（守卫：`tests/theme-boot.test.ts`、`panel/web/app_test.go`）。
 
 ```bash
 grep -F '[browser]' .amp/in/dev.log | tail

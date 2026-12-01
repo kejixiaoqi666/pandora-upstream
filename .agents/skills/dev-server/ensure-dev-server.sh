@@ -23,7 +23,9 @@ fi
 action=${1:-ensure}
 case "$action" in ensure | status | stop) ;; *) die "不认识的子命令 $action（ensure | status | stop）" ;; esac
 
-command -v amp >/dev/null || die "没有 amp 命令：这个脚本管的是 Amp orb 的受管服务。本机开发在 panel/ 下 make up、make serve、make worker"
+# shellcheck source=../../lib/orb.sh
+. .agents/lib/orb.sh
+is_orb && command -v amp >/dev/null || die "这里不是 Amp orb：这个脚本管的是 orb 的受管服务。本机开发在 panel/ 下 make up、make serve、make worker"
 command -v jq >/dev/null || die "没有 jq"
 [ -f panel/dev/.env ] || die "缺 panel/dev/.env：先跑 .agents/setup（它会生成），本机开发从 panel/dev/.env.example 复制"
 
@@ -92,16 +94,26 @@ healthy() {
   done
 }
 listener_pids() { ss -ltnpH "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u; }
+# owned_by 判断进程是不是这个受管服务的：orb 受管服务的进程都在 systemd 单元 amp-svc-<名>.service 的 cgroup 里
+owned_by() { grep -qF "/amp-svc-$2.service" "/proc/$1/cgroup" 2>/dev/null; }
 
-# 停一个服务：先让受管服务停，再把还占着端口的进程（含被 SIGSTOP 冻住的）硬杀
+# 停一个服务：先让受管服务停；还占着端口的进程只杀这个服务自己的（含被 SIGSTOP 冻住的），
+# 别人的进程占着端口就报冲突退出，不碰它
 stop_service() {
-  local name=$1 port pid
+  local name=$1 port pid foreign=()
   port=$(main_port "$name")
   amp orb service stop "$name" >/dev/null 2>&1 || true
   for pid in $(listener_pids "$port"); do
-    kill -CONT "$pid" 2>/dev/null || true
-    kill -KILL "$pid" 2>/dev/null || true
+    if owned_by "$pid" "$name"; then
+      kill -CONT "$pid" 2>/dev/null || true
+      kill -KILL "$pid" 2>/dev/null || true
+    else
+      foreign+=("$pid")
+    fi
   done
+  if [ ${#foreign[@]} -gt 0 ]; then
+    die "$name：端口 :$port 被不属于它的进程占着（pid ${foreign[*]}：$(ps -o args= -p "${foreign[0]}" 2>/dev/null | cut -c1-80)），不动它。停掉那个进程，或设 PANDORA_DEV_*_PORT 换端口后重跑"
+  fi
   for _ in $(seq 1 50); do listening "$port" || return 0; sleep 0.1; done
   die "$name：杀不掉占着 :$port 的进程（ss -ltnp 'sport = :$port' 看是谁）"
 }
@@ -147,12 +159,13 @@ if [ "$action" = stop ]; then
   exit 0
 fi
 
-# ---- 1. 数据基座：orb 覆盖配置（求快、跟着 docker 自启），已健康时 up --wait 几乎不花时间
+# ---- 1. 数据基座：orb 里叠覆盖配置（求快、跟着 docker 自启，.agents/lib/orb.sh），已健康时 up --wait 几乎不花时间
 docker=(docker)
 docker info >/dev/null 2>&1 || docker=(sudo docker)
 "${docker[@]}" info >/dev/null 2>&1 || sudo systemctl start docker
-(cd panel && "${docker[@]}" compose -f dev/docker-compose.yml -f dev/docker-compose.orb.yml --env-file dev/.env up -d --wait --quiet-pull >/dev/null 2>&1) ||
-  die "数据基座起不来：cd panel && sudo docker compose -f dev/docker-compose.yml -f dev/docker-compose.orb.yml --env-file dev/.env logs --tail=50"
+dev_compose_args
+(cd panel && "${docker[@]}" compose "${DEV_COMPOSE[@]}" up -d --wait --quiet-pull >/dev/null 2>&1) ||
+  die "数据基座起不来：cd panel && sudo docker compose ${DEV_COMPOSE[*]} logs --tail=50"
 
 # ---- 2. 开发构建（-tags dev 才有 /__dev 与 pandora dev 子命令），再迁移、灌种子（都可重复执行）
 (cd panel && go build -tags dev -o bin/pandora-dev ./cmd/pandora)
