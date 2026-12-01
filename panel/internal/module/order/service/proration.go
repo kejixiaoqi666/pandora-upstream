@@ -70,6 +70,14 @@ type prorationBasis struct {
 	LegacyChain bool
 }
 
+func (b prorationBasis) valueDiv() int64 { return max(b.ValueDiv, 1) }
+
+// paid 是本周期付费合计 Value ÷ ValueDiv 截到分、不为负：给明细展示与按原数退回用；按比例折算的抵扣不从它算（只截一次）。
+func (b prorationBasis) paid() decimal.Decimal {
+	q, _ := decimal.Max(b.Value, decimal.Zero).QuoRem(decimal.NewFromInt(b.valueDiv()), money.Scale)
+	return q
+}
+
 // trafficWindow 是订阅套餐的流量主行：上限不含送的与加油包（那些在 bonus 里），已用量全记在上限上（偏向少折，同一次性）。
 type trafficWindow struct {
 	trafficAllowance
@@ -98,10 +106,7 @@ type CreditDetail struct {
 // prorationCredit 算 now 时刻的剩余价值与明细。全程整数（分）与有理数比较，不经浮点；
 // 钱的取整只发生一次，而且只向下。
 func prorationCredit(b prorationBasis, now time.Time) (decimal.Decimal, CreditDetail) {
-	div := max(b.ValueDiv, 1)
-	// 明细只显示：不是整分的价钱截到分（抵扣不从它算）
-	paid, _ := decimal.Max(b.Value, decimal.Zero).QuoRem(decimal.NewFromInt(div), money.Scale)
-	d := CreditDetail{Paid: paid}
+	d := CreditDetail{Paid: b.paid()}
 	if b.OneTime {
 		for _, t := range b.Traffic {
 			d.TrafficTotal += max(t.Cap, 0)
@@ -148,7 +153,7 @@ func prorationCredit(b prorationBasis, now time.Time) (decimal.Decimal, CreditDe
 	d.RatioPPM = ppm.Quo(ppm, den).Int64()
 	cents := b.Value.Shift(money.Scale).BigInt()
 	credit := new(big.Int).Mul(cents, num)
-	credit.Quo(credit, new(big.Int).Mul(den, big.NewInt(div)))
+	credit.Quo(credit, new(big.Int).Mul(den, big.NewInt(b.valueDiv())))
 	return decimal.NewFromBigInt(credit, -money.Scale), d
 }
 

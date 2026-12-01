@@ -372,7 +372,7 @@ func resellerFlatRefund(b prorationBasis) bool {
 //   - 其余（含永久但限流量、不限流量但有天数）：与换套餐同一份折算（prorationCredit），按剩余价值退；
 //     永久限流量的按剩余流量比折，用光就退 0，不能靠 7 天全额退反复刷。
 func resellerDestroyRefund(b prorationBasis, sub subsvc.Subscription, now time.Time) decimal.Decimal {
-	paid := decimal.Max(b.Value, decimal.Zero)
+	paid := b.paid() // Value ÷ ValueDiv（今天分销订阅的基数都不除），不直接把 Value 当钱
 	switch {
 	case sub.ActivationPending:
 		return paid

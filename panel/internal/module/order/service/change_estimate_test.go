@@ -8,6 +8,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
+	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 )
 
 func estPrice(amount string, interval string, count int, status string) catalogsvc.Price {
@@ -184,6 +185,13 @@ func TestLegacyPaidCapPeriodTier(t *testing.T) {
 	if _, _, ok := (legacyPaid{Period: "monthly"}).cap([]catalogsvc.Price{estPrice("200.00", "year", 1, "archived")}); ok {
 		t.Error("没有在售正价时不该有上限（下架过的价不单独算）")
 	}
+}
+
+// 分销销毁按原数退回（待激活）时同样按 Value ÷ ValueDiv 算、截到分：今天分销订阅的基数 ValueDiv 都是 0 或 1，
+// 守住以后把估算基数传进来时不会把 Value 当钱多退（第六轮补审建议）。
+func TestResellerDestroyRefundHonorsValueDiv(t *testing.T) {
+	b := prorationBasis{Value: dec("200.00"), ValueDiv: 12}
+	mustEq(t, "待激活原数退回", resellerDestroyRefund(b, subsvc.Subscription{ActivationPending: true}, time.Now()), dec("16.66"))
 }
 
 // 价钱不是整分（迁入订阅按月折算的上限 200 ÷ 12）时，抵扣按比例只截一次分：16.666… × 29/30 = 16.111… → 16.11
