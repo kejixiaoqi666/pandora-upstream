@@ -376,3 +376,78 @@ func TestBotAdminReply(t *testing.T) {
 		t.Fatal("missing admin telegram.unbound audit event")
 	}
 }
+
+// 管理员提醒发到管理员和 bot 的私聊（admin_chat_id 是正数，即管理员自己的 TG id）时，
+// 在私聊里回复工单提醒要进工单；对不上工单、不是管理员的私聊消息照旧按私聊处理（当绑定码）。
+func TestBotAdminReplyPrivateChat(t *testing.T) {
+	e := newPG(t)
+	dir, _, _ := e.usePorts()
+	adminUID := e.insertTestUser(t, dir)
+	tg := &fakeTG{}
+	e.svc.tg = tg
+	tgbReady(e)
+
+	adminTGID := int64(77702)
+	e.st.tg.AdminChatID = &adminTGID
+	if err := e.repo.InsertBinding(e.ctx, &model.TelegramBinding{UserID: adminUID, ChatID: adminTGID, Username: "admin_user"}); err != nil {
+		t.Fatal(err)
+	}
+	fakeA := &fakeAdmins{active: map[uuid.UUID]bool{adminUID: true}}
+	e.svc.UseAdmins(fakeA)
+	fakeR := &fakeReplier{}
+	e.svc.UseTicketReplier(fakeR)
+
+	ticketID := e.insertTestTicket(t, e.insertTestUser(t, dir))
+	targetMsgID := int64(555)
+	if err := e.repo.InsertTicketMessage(e.ctx, &model.TelegramTicketMessage{ChatID: adminTGID, MessageID: targetMsgID, TicketID: ticketID}); err != nil {
+		t.Fatal(err)
+	}
+	privateReply := func(msgID, replyTo int64, text string) []byte {
+		b, _ := json.Marshal(map[string]any{"message": map[string]any{
+			"message_id":       msgID,
+			"chat":             map[string]any{"id": adminTGID, "type": "private"},
+			"from":             map[string]any{"id": adminTGID, "is_bot": false, "username": "admin_user"},
+			"text":             text,
+			"reply_to_message": map[string]any{"message_id": replyTo},
+		}})
+		return b
+	}
+	send := func(body []byte) {
+		t.Helper()
+		if err := e.svc.HandleTelegramUpdate(e.ctx, "whsec", body); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. 回复工单提醒 → 进工单，私聊里收到确认（不是绑定码的提示）
+	send(privateReply(9101, targetMsgID, "麻烦把客户端版本发一下"))
+	if len(fakeR.replies) != 1 || fakeR.replies[0].AdminID != adminUID || fakeR.replies[0].TicketID != ticketID || fakeR.replies[0].Body != "麻烦把客户端版本发一下" {
+		t.Fatalf("私聊里回复工单提醒应进工单：%+v", fakeR.replies)
+	}
+	if txt := tgbLastSentText(t, tg); txt != tgTicketReplied {
+		t.Fatalf("应回确认 %q，实际 %q", tgTicketReplied, txt)
+	}
+
+	// 2. Telegram 重推同一条：不再回复工单，也不掉进绑定码处理（不再发任何消息）
+	sent := len(tg.sent)
+	send(privateReply(9101, targetMsgID, "麻烦把客户端版本发一下"))
+	if len(fakeR.replies) != 1 || len(tg.sent) != sent {
+		t.Fatalf("重推应静默：replies=%d sent=%d→%d", len(fakeR.replies), sent, len(tg.sent))
+	}
+
+	// 3. 回复的不是工单提醒 → 不进工单，照旧按私聊回绑定提示
+	send(privateReply(9102, 999, "随便说一句"))
+	if len(fakeR.replies) != 1 {
+		t.Fatalf("对不上工单不该回复工单：%d", len(fakeR.replies))
+	}
+	if txt := tgbLastSentText(t, tg); txt != tgDefaultStart {
+		t.Fatalf("对不上工单应按私聊回 %q，实际 %q", tgDefaultStart, txt)
+	}
+
+	// 4. 不再是管理员 → 同样按私聊处理，不进工单
+	fakeA.active[adminUID] = false
+	send(privateReply(9103, targetMsgID, "再补一句"))
+	if len(fakeR.replies) != 1 || tgbLastSentText(t, tg) != tgDefaultStart {
+		t.Fatalf("不是管理员不该进工单：replies=%d last=%q", len(fakeR.replies), tgbLastSentText(t, tg))
+	}
+}
