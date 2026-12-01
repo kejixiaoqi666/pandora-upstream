@@ -12,7 +12,7 @@ import (
 // 新加一张表要决定它归哪边：业务数据、人工维护的配置与结论放这里；能重新上报、重新算出、重新下载的遥测与统计放
 // TelemetryTables。两边都没列的表让 TestBackupTelemetryTables 变红，不会悄悄进或不进备份。
 var coreTables = []string{
-	"access_status", "activity_daily", "admin_alerts", "admins", "announcements", "audit_events",
+	"access_status", "activity_daily", "admin_alerts", "admins", "announcements", "audit_events", "audit_names",
 	"balance_holds", "bootstrap_tokens", "chain_groups", "chain_members", "commission_entries",
 	"commission_forfeitures", "commission_openings", "commission_transfers", "commission_user_overrides",
 	"content_pages", "coupon_plans", "coupon_redemptions", "coupons", "entitlements", "feature_switches",
