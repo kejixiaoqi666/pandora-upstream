@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -50,6 +51,41 @@ func (e *invEnv) cutoverApplied(t *testing.T, ctx context.Context, serverID, ins
 	}
 }
 
+// instanceIdentityStatus 读一台机器最近一份身份的状态。
+func (e *invEnv) instanceIdentityStatus(t *testing.T, ctx context.Context, instanceID uuid.UUID) string {
+	t.Helper()
+	var st string
+	if err := e.row(ctx, `SELECT status FROM server_identities WHERE instance_id = ? ORDER BY seq DESC LIMIT 1`, instanceID).Scan(&st); err != nil {
+		t.Fatalf("读身份: %v", err)
+	}
+	return st
+}
+
+// cutoverTwoNodes 建一台已接入（主实例有效）的就绪服务器、两个在役节点和一台配置已应用的目标机器。
+func (e *invEnv) cutoverTwoNodes(t *testing.T, ctx context.Context, name string, port int) (Server, [2]AdminNode, uuid.UUID) {
+	t.Helper()
+	srv := e.readyServer(t, ctx, name)
+	e.enroll(t, ctx, srv.ID)
+	var ns [2]AdminNode
+	for i := range ns {
+		ns[i] = e.ssNode(t, ctx, srv.ID, fmt.Sprintf("n%d", i+1), port+i)
+		if _, err := e.svc.ActivateNode(ctx, ns[i].ID, ns[i].RowVersion); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv, _ = e.svc.GetServer(ctx, srv.ID)
+	target := e.cutoverTarget(t, ctx, srv.ID, true)
+	e.cutoverApplied(t, ctx, srv.ID, target)
+	return srv, ns, target
+}
+
+func cutoverAll(ns [2]AdminNode) []ServerCutoverNode {
+	return []ServerCutoverNode{
+		{ID: ns[0].ID, RowVersion: ns[0].RowVersion + 1, FromHost: "203.0.113.10", ToHost: "new-a.example.test"},
+		{ID: ns[1].ID, RowVersion: ns[1].RowVersion + 1, FromHost: "203.0.113.10", ToHost: "new-b.example.test"},
+	}
+}
+
 func TestServerCutoverPG(t *testing.T) {
 	t.Run("atomically switches multiple nodes and clears stale facts", func(t *testing.T) {
 		e, ctx := newInvEnv(t)
@@ -78,8 +114,12 @@ func TestServerCutoverPG(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if out.Updated != 2 || out.TargetInstanceID != target {
+		if out.Updated != 2 || out.TargetInstanceID != target || len(out.RevokedInstanceIDs) != 0 {
 			t.Fatalf("结果不对：%+v", out)
+		}
+		// 没勾要吊销的机器：旧机器（主实例）的身份原样有效
+		if got := e.instanceIdentityStatus(t, ctx, srv.ID); got != identityActive {
+			t.Fatalf("没勾就不该吊销旧机器，身份是 %q", got)
 		}
 		for id, host := range map[uuid.UUID]string{n1.ID: "new-a.example.test", n2.ID: "new-b.example.test"} {
 			n, found, err := e.svc.repo.NodeByID(ctx, id, false)
@@ -198,6 +238,84 @@ func TestServerCutoverPG(t *testing.T) {
 		ee := invWantCode(t, err, errs.Conflict)
 		if ee.Fields["target_instance_id"] == "" || ee.Fields["config"] == "" {
 			t.Fatalf("应同时指出离线与配置未应用：%v", ee.Fields)
+		}
+	})
+
+	t.Run("revokes only the picked machines in the same transaction", func(t *testing.T) {
+		e, ctx := newInvEnv(t)
+		srv, ns, target := e.cutoverTwoNodes(t, ctx, "cutover-revoke", 21331)
+		bystander := e.cutoverTarget(t, ctx, srv.ID, true)
+		out, err := e.svc.CutoverServer(ctx, srv.ID, ServerCutoverInput{
+			RowVersion: srv.RowVersion, TargetInstanceID: target, Nodes: cutoverAll(ns),
+			RevokeInstanceIDs: []uuid.UUID{srv.ID},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(out.RevokedInstanceIDs) != 1 || out.RevokedInstanceIDs[0] != srv.ID {
+			t.Fatalf("结果应列出吊销的旧机器：%+v", out)
+		}
+		for id, want := range map[uuid.UUID]string{srv.ID: "revoked", target: identityActive, bystander: identityActive} {
+			if got := e.instanceIdentityStatus(t, ctx, id); got != want {
+				t.Fatalf("机器 %s 的身份是 %q，期望 %q", id, got, want)
+			}
+		}
+		var n int
+		if err := e.row(ctx, `SELECT count(*) FROM audit_events WHERE action = 'server.instance.revoke' AND resource_id = ?
+			AND data->>'instance_id' = ? AND data->>'via' = 'server.cutover' AND data->>'target_instance_id' = ?`,
+			srv.ID, srv.ID.String(), target.String()).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 {
+			t.Fatalf("吊销的那台应写一条审计，得到 %d 条", n)
+		}
+	})
+
+	t.Run("refuses to revoke the target machine", func(t *testing.T) {
+		e, ctx := newInvEnv(t)
+		srv, ns, target := e.cutoverTwoNodes(t, ctx, "cutover-revoke-target", 21341)
+		_, err := e.svc.CutoverServer(ctx, srv.ID, ServerCutoverInput{
+			RowVersion: srv.RowVersion, TargetInstanceID: target, Nodes: cutoverAll(ns),
+			RevokeInstanceIDs: []uuid.UUID{target},
+		})
+		ee := invWantCode(t, err, errs.ValidationFailed)
+		if ee.Fields["revoke_instance_ids"] != "不能吊销目标机器" {
+			t.Fatalf("应标在 revoke_instance_ids 上：%v", ee.Fields)
+		}
+		if got := e.instanceIdentityStatus(t, ctx, target); got != identityActive {
+			t.Fatalf("目标机器不应被吊销：%q", got)
+		}
+	})
+
+	t.Run("rolls back the switch when a picked machine cannot be revoked", func(t *testing.T) {
+		e, ctx := newInvEnv(t)
+		srv, ns, target := e.cutoverTwoNodes(t, ctx, "cutover-revoke-rollback", 21351)
+		bare := uuid.New() // 接入过但没有有效身份的机器
+		if err := e.exec(ctx, `INSERT INTO server_instances (id, server_id) VALUES (?, ?)`, bare, srv.ID); err != nil {
+			t.Fatal(err)
+		}
+		err := e.invSavepoint(t, ctx, func() error {
+			_, err := e.svc.CutoverServer(ctx, srv.ID, ServerCutoverInput{
+				RowVersion: srv.RowVersion, TargetInstanceID: target, Nodes: cutoverAll(ns),
+				RevokeInstanceIDs: []uuid.UUID{srv.ID, bare},
+			})
+			return err
+		})
+		ee := invWantCode(t, err, errs.Conflict)
+		if ee.Fields["revoke_instance_ids"] != bare.String() {
+			t.Fatalf("应指出吊销不了的那台：%v", ee.Fields)
+		}
+		if got := e.instanceIdentityStatus(t, ctx, srv.ID); got != identityActive {
+			t.Fatalf("整笔回滚后旧机器身份应仍有效：%q", got)
+		}
+		for _, n := range ns {
+			got, _, readErr := e.svc.repo.NodeByID(ctx, n.ID, false)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if nodeStr(got.ServerHost) != "203.0.113.10" {
+				t.Fatalf("整笔回滚后地址不应切换：%s", nodeStr(got.ServerHost))
+			}
 		}
 	})
 }

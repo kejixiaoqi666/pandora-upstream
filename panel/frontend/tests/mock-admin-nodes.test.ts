@@ -289,7 +289,7 @@ describe('mock api · admin nodes infra', () => {
       nodes: mine.map((n, index) => ({ id: n.id, row_version: n.row_version, from_host: n.server_host!, to_host: `cutover-${index + 1}.example.test` })),
     }
     const changed = serverCutoverResponse.parse(await (await call('POST', `/v1/servers/${source.id}/cutover`, request, 'cutover-1')).json())
-    expect(changed).toMatchObject({ server_id: source.id, target_instance_id: target.id, updated: 2 })
+    expect(changed).toMatchObject({ server_id: source.id, target_instance_id: target.id, updated: 2, revoked_instance_ids: [] })
     const after = nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes
     expect(request.nodes.map((n) => after.find((x) => x.id === n.id)!.server_host)).toEqual(request.nodes.map((n) => n.to_host))
     const replay = serverCutoverResponse.parse(await (await call('POST', `/v1/servers/${source.id}/cutover`, request, 'cutover-1')).json())
@@ -303,6 +303,18 @@ describe('mock api · admin nodes infra', () => {
     expect(stale.status).toBe(409)
     const kept = nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes
     expect(current.map((n) => kept.find((x) => x.id === n.id)!.server_host)).toEqual(current.map((n) => n.server_host))
+
+    // 照 Go：不能吊销目标机器（422）；要吊销的机器不属于这台服务器时整笔不做（409，地址不切）
+    const fresh = current.map((n) => ({ id: n.id, row_version: n.row_version, from_host: n.server_host!, to_host: `again-${n.id.slice(0, 4)}.example.test` }))
+    const selfRevoke = await call('POST', `/v1/servers/${source.id}/cutover`, { ...request, nodes: fresh, revoke_instance_ids: [target.id] }, 'cutover-self')
+    expect(selfRevoke.status).toBe(422)
+    expect(await selfRevoke.json()).toMatchObject({ error: { fields: { revoke_instance_ids: '不能吊销目标机器' } } })
+    const stranger = '00000000-0000-4000-8000-00000000c0de'
+    const foreign = await call('POST', `/v1/servers/${source.id}/cutover`, { ...request, nodes: fresh, revoke_instance_ids: [stranger] }, 'cutover-foreign')
+    expect(foreign.status).toBe(409)
+    expect(await foreign.json()).toMatchObject({ error: { fields: { revoke_instance_ids: stranger } } })
+    const untouched = nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes
+    expect(current.map((n) => untouched.find((x) => x.id === n.id)!.server_host)).toEqual(current.map((n) => n.server_host))
   })
 
   it('issues server install tokens once per idempotency key', async () => {

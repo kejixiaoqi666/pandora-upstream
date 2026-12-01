@@ -141,12 +141,17 @@ func (h *Handler) cutoverServer(c *gin.Context) {
 	}
 	out, err := h.svc.CutoverServer(c.Request.Context(), id, service.ServerCutoverInput{
 		RowVersion: req.RowVersion, TargetInstanceID: req.TargetInstanceID, Reason: req.Reason, Nodes: nodes,
+		RevokeInstanceIDs: req.RevokeInstanceIDs,
 	})
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, serverCutoverResponse{OK: true, ServerID: out.ServerID, TargetInstanceID: out.TargetInstanceID, Updated: out.Updated})
+	revoked := out.RevokedInstanceIDs
+	if revoked == nil {
+		revoked = []uuid.UUID{}
+	}
+	httpx.OK(c, serverCutoverResponse{OK: true, ServerID: out.ServerID, TargetInstanceID: out.TargetInstanceID, Updated: out.Updated, RevokedInstanceIDs: revoked})
 }
 
 func (h *Handler) deleteServer(c *gin.Context) {

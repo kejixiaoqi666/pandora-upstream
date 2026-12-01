@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -33,6 +34,8 @@ type ServerCutoverInput struct {
 	TargetInstanceID uuid.UUID
 	Reason           string
 	Nodes            []ServerCutoverNode
+	// RevokeInstanceIDs 是切换后要吊销接入身份的机器（管理员勾选，可空），与地址切换同一个事务；不能含目标机器
+	RevokeInstanceIDs []uuid.UUID
 }
 
 // ServerCutoverResult 只陈述数据库已提交的地址切换，不表示真实客户端已经验收。
@@ -40,6 +43,8 @@ type ServerCutoverResult struct {
 	ServerID         uuid.UUID
 	TargetInstanceID uuid.UUID
 	Updated          int
+	// RevokedInstanceIDs 是这次一并吊销了身份的机器，没有为空
+	RevokedInstanceIDs []uuid.UUID
 }
 
 func validateServerCutover(in *ServerCutoverInput) error {
@@ -81,6 +86,19 @@ func validateServerCutover(in *ServerCutoverInput) error {
 			fields[key+".id"] = "同一节点不能重复提交"
 		}
 		seen[n.ID] = struct{}{}
+	}
+	revokeSeen := make(map[uuid.UUID]struct{}, len(in.RevokeInstanceIDs))
+	for _, id := range in.RevokeInstanceIDs {
+		_, dup := revokeSeen[id]
+		revokeSeen[id] = struct{}{}
+		switch {
+		case id == uuid.Nil:
+			fields["revoke_instance_ids"] = "机器 id 不合法"
+		case id == in.TargetInstanceID:
+			fields["revoke_instance_ids"] = "不能吊销目标机器"
+		case dup:
+			fields["revoke_instance_ids"] = "同一台机器不能重复提交"
+		}
 	}
 	if len(fields) > 0 {
 		return errs.Invalid(fields)
@@ -155,7 +173,7 @@ func (s *Service) CutoverServer(ctx context.Context, serverID uuid.UUID, in Serv
 		want[n.ID] = n
 	}
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-	result := ServerCutoverResult{ServerID: serverID, TargetInstanceID: in.TargetInstanceID, Updated: len(in.Nodes)}
+	result := ServerCutoverResult{ServerID: serverID, TargetInstanceID: in.TargetInstanceID, Updated: len(in.Nodes), RevokedInstanceIDs: in.RevokeInstanceIDs}
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		rows, err := s.repo.NodesByIDsForUpdate(ctx, ids)
 		if err != nil {
@@ -208,8 +226,21 @@ func (s *Service) CutoverServer(ctx context.Context, serverID uuid.UUID, in Serv
 		s.serverChanged(ctx, realtime.OpUpdate, serverID)
 		if err := s.serverAudit(ctx, "server.cutover", serverID, map[string]any{
 			"target_instance_id": in.TargetInstanceID.String(), "node_ids": ids, "reason": in.Reason,
+			"revoke_instance_ids": in.RevokeInstanceIDs,
 		}); err != nil {
 			return err
+		}
+		// 勾选的旧机器在同一事务里吊销：任一台不属于这台服务器或已没有有效身份，整笔回滚（地址也不切）
+		for _, id := range in.RevokeInstanceIDs {
+			err := s.revokeInstanceLocked(ctx, serverID, id, map[string]any{"via": "server.cutover", "target_instance_id": in.TargetInstanceID.String()})
+			switch {
+			case errors.Is(err, errInstanceNotOnServer):
+				return &errs.Error{Code: errs.Conflict, Message: "要吊销的机器不属于这台服务器", Fields: map[string]string{"revoke_instance_ids": id.String()}}
+			case errors.Is(err, errInstanceNoIdentity):
+				return &errs.Error{Code: errs.Conflict, Message: "要吊销的机器已经没有有效的接入身份，请刷新后重试", Fields: map[string]string{"revoke_instance_ids": id.String()}}
+			case err != nil:
+				return err
+			}
 		}
 		s.MarkConfigChanged(ctx)
 		s.MarkUsersChanged(ctx)

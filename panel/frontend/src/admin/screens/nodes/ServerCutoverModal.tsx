@@ -3,7 +3,10 @@ import { Button, Checkbox, Input, Modal, QueryView, Select, TextArea } from '../
 import { missingCapabilities } from './infra'
 import css from './nodes.module.css'
 import { useServerInstances } from './queries'
-import { cutoverDraftErrors, cutoverNodeDrafts, cutoverRequestNodes, cutoverTargetBlock, cutoverTargetLabel } from './serverCutover'
+import {
+  cutoverDraftErrors, cutoverMachineName, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates, cutoverRevokeDefaults,
+  cutoverRevokeIds, cutoverTargetBlock, cutoverTargetLabel,
+} from './serverCutover'
 import type { NodeRow, Server } from './schemas'
 import { useCutoverServer } from './serverActions'
 
@@ -17,8 +20,12 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
   const [reason, setReason] = useState('')
   const [drafts, setDrafts] = useState(() => cutoverNodeDrafts(nodes, server.id, ''))
   const [errors, setErrors] = useState<Record<string, string>>({})
+  // 管理员动过的吊销勾选（机器 id → 勾没勾）；没动过的按默认
+  const [revokeTouched, setRevokeTouched] = useState<Record<string, boolean>>({})
   const cutover = useCutoverServer(() => onClose())
   const target = instances.data?.find((i) => i.id === targetId) ?? null
+  const revokeCandidates = cutoverRevokeCandidates(instances.data ?? [], targetId)
+  const revokeIds = cutoverRevokeIds(revokeCandidates, cutoverRevokeDefaults(revokeCandidates, drafts), revokeTouched)
 
   const options = useMemo(() => (instances.data ?? []).map((i) => ({
     value: i.id,
@@ -43,6 +50,7 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
       targetInstanceId: targetId,
       reason,
       nodes: cutoverRequestNodes(drafts),
+      revokeInstanceIds: revokeIds,
     })
   }
 
@@ -101,8 +109,27 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
             </div>
           ))}
         </div>
+        {revokeCandidates.length > 0 ? (
+          <div>
+            <div className={css.sectionTitle}>旧机器</div>
+            <div className={css.faint}>切换后吊销这台机器的接入身份（它上面的节点会立即断开，验收前想留着回滚就别勾）</div>
+            {revokeCandidates.map((i) => (
+              <Checkbox
+                key={i.id}
+                checked={revokeIds.includes(i.id)}
+                disabled={cutover.isPending}
+                label={cutoverMachineName(i)}
+                onChange={(e) => setRevokeTouched((old) => ({ ...old, [i.id]: e.target.checked }))}
+              />
+            ))}
+          </div>
+        ) : null}
         <TextArea label="原因（选填）" rows={2} value={reason} disabled={cutover.isPending} hint="最多 500 个字符，写入审计记录。" onChange={(e) => setReason(e.target.value)} />
-        <div className={css.cutoverWarning}>切换后请立即用真实客户端验收。验收前不要吊销旧机器；失败时重新打开本向导，把地址切回旧值。</div>
+        <div className={css.cutoverWarning}>
+          {revokeIds.length > 0
+            ? '切换后请立即用真实客户端验收。勾选的旧机器会立即断开，验收失败时不能再把地址切回它。'
+            : '切换后请立即用真实客户端验收。验收前不要吊销旧机器；失败时重新打开本向导，把地址切回旧值。'}
+        </div>
         <div className={css.formActions}>
           <Button size="dialog" variant="ghost" disabled={cutover.isPending} onClick={onClose}>取消</Button>
           <Button size="dialog" variant="primary" busy={cutover.isPending} onClick={submit}>切换地址</Button>

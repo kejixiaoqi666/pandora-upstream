@@ -5,6 +5,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net/netip"
 	"time"
 
@@ -135,32 +137,53 @@ func (s *Service) RevokeInstance(ctx context.Context, serverID, instanceID uuid.
 		if st == nil {
 			return errs.New(errs.NotFound)
 		}
-		owner, err := s.repo.InstanceServerID(ctx, instanceID)
-		if err != nil {
-			return err
-		}
-		if owner == nil || *owner != serverID {
+		switch err := s.revokeInstanceLocked(ctx, serverID, instanceID, nil); {
+		case errors.Is(err, errInstanceNotOnServer):
 			return errs.New(errs.NotFound)
-		}
-		revoked, err := s.repo.RevokeInstanceIdentities(ctx, instanceID, identityRevokeReasonInstance, s.identityNow())
-		if err != nil {
+		case errors.Is(err, errInstanceNoIdentity):
+			return errs.Newf(errs.Conflict, "这台机器没有有效的接入身份")
+		default:
 			return err
 		}
-		if len(revoked) == 0 {
-			return errs.Newf(errs.Conflict, "这台机器没有有效的接入身份")
-		}
-		s.serverChanged(ctx, realtime.OpUpdate, serverID)
-		tx.AfterCommit(ctx, "node:tombstone:"+instanceID.String(), func(context.Context) {
-			s.tombstoneInstance(serverID, instanceID, TombstoneIdentityRevoked)
-		})
-		return s.audit.Write(ctx, auditsvc.Event{
-			Action:       "server.instance.revoke",
-			ResourceType: "server",
-			ResourceID:   &serverID,
-			Data: map[string]any{
-				"instance_id":  instanceID.String(),
-				"identity_ids": identityIDStrings(revoked),
-			},
-		})
+	})
+}
+
+var (
+	errInstanceNotOnServer = errors.New("instance not on server")
+	errInstanceNoIdentity  = errors.New("instance has no active identity")
+)
+
+// revokeInstanceLocked 吊销一台机器的有效与待生效身份并写审计 server.instance.revoke，提交后只断这一台的流。
+// 调用方已在事务里锁住服务器行；extra 并进审计数据（换机时带上是哪次换机）。
+// 实例不属于这台服务器回 errInstanceNotOnServer，没有可吊销的身份回 errInstanceNoIdentity，由调用方翻成对外错误。
+func (s *Service) revokeInstanceLocked(ctx context.Context, serverID, instanceID uuid.UUID, extra map[string]any) error {
+	owner, err := s.repo.InstanceServerID(ctx, instanceID)
+	if err != nil {
+		return err
+	}
+	if owner == nil || *owner != serverID {
+		return errInstanceNotOnServer
+	}
+	revoked, err := s.repo.RevokeInstanceIdentities(ctx, instanceID, identityRevokeReasonInstance, s.identityNow())
+	if err != nil {
+		return err
+	}
+	if len(revoked) == 0 {
+		return errInstanceNoIdentity
+	}
+	s.serverChanged(ctx, realtime.OpUpdate, serverID)
+	tx.AfterCommit(ctx, "node:tombstone:"+instanceID.String(), func(context.Context) {
+		s.tombstoneInstance(serverID, instanceID, TombstoneIdentityRevoked)
+	})
+	data := map[string]any{
+		"instance_id":  instanceID.String(),
+		"identity_ids": identityIDStrings(revoked),
+	}
+	maps.Copy(data, extra)
+	return s.audit.Write(ctx, auditsvc.Event{
+		Action:       "server.instance.revoke",
+		ResourceType: "server",
+		ResourceID:   &serverID,
+		Data:         data,
 	})
 }

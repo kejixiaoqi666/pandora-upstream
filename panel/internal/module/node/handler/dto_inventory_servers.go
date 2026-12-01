@@ -71,6 +71,8 @@ type serverCutoverRequest struct {
 	TargetInstanceID uuid.UUID                  `json:"target_instance_id"`
 	Reason           string                     `json:"reason"`
 	Nodes            []serverCutoverNodeRequest `json:"nodes"`
+	// RevokeInstanceIDs 是切换后一并吊销接入身份的机器（可缺席或空）
+	RevokeInstanceIDs []uuid.UUID `json:"revoke_instance_ids"`
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +154,8 @@ type serverCutoverResponse struct {
 	ServerID         uuid.UUID `json:"server_id"`
 	TargetInstanceID uuid.UUID `json:"target_instance_id"`
 	Updated          int       `json:"updated"`
+	// RevokedInstanceIDs 是这次一并吊销了身份的机器，没有为 []
+	RevokedInstanceIDs []uuid.UUID `json:"revoked_instance_ids"`
 }
 
 // serverFrom 把 service 的服务器转成响应。

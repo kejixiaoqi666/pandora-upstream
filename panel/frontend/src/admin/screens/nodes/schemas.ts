@@ -441,6 +441,7 @@ export const serverCutoverResponse = z.object({
   server_id: uuid,
   target_instance_id: uuid,
   updated: z.number().int(),
+  revoked_instance_ids: z.array(uuid),
 })
 export const globalRoutingSaved = z.object({ ok: z.literal(true), revision: z.string(), affected_nodes: z.number() })
 export const routeGroupUpdated = z.object({ group: routeGroupSchema, affected_nodes: z.number() })

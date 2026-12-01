@@ -780,7 +780,7 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('server_cutover', () => {
-        const extra = unknownField(body, ['row_version', 'target_instance_id', 'reason', 'nodes'])
+        const extra = unknownField(body, ['row_version', 'target_instance_id', 'reason', 'nodes', 'revoke_instance_ids'])
         if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
         const s = findServer(ctx.params.id)
         if (!s) return notFound()
@@ -805,6 +805,13 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
           else if (!text(item.to_host).trim()) fields[`nodes.${index}.to_host`] = '必须是有效的 IP 或 ASCII 主机名'
           else if (text(item.from_host).trim() === text(item.to_host).trim()) fields[`nodes.${index}.to_host`] = '新地址不能与当前地址相同'
         }
+        // 照 Go validateServerCutover：要吊销的机器不能含目标、不能重复
+        const revokeIds = Array.isArray(body.revoke_instance_ids) ? body.revoke_instance_ids.map(text) : []
+        for (const [index, id] of revokeIds.entries()) {
+          if (!UUID.test(id)) fields.revoke_instance_ids = '机器 id 不合法'
+          else if (id === targetID) fields.revoke_instance_ids = '不能吊销目标机器'
+          else if (revokeIds.indexOf(id) !== index) fields.revoke_instance_ids = '同一台机器不能重复提交'
+        }
         if (Object.keys(fields).length) return invalid(fields)
         if (body.row_version !== s.row_version) return serverConflict(s)
         const targetMain = targetID === s.id && s.identity?.status === 'active' && !heartbeatStale(s.last_heartbeat_at)
@@ -823,12 +830,26 @@ export function infraRoutes(nodes: InfraNode[]): Record<string, MockRoute> {
           if ((n.server_host ?? '') !== text(item.from_host).trim()) return err(409, 'conflict', '节点当前地址已变化，请刷新后重试', { nodes: n.id, server_host: n.server_host ?? '' })
           picked.push({ node: n, to: text(item.to_host).trim() })
         }
+        // 照 Go：任一台吊销不了整笔不做（先查完再写）
+        for (const id of revokeIds) {
+          const main = id === s.id
+          const extraInstance = (s.instances ?? []).find((i) => i.id === id)
+          if (!main && !extraInstance) return err(409, 'conflict', '要吊销的机器不属于这台服务器', { revoke_instance_ids: id })
+          if (main ? s.identity?.status !== 'active' : extraInstance!.revoked) {
+            return err(409, 'conflict', '要吊销的机器已经没有有效的接入身份，请刷新后重试', { revoke_instance_ids: id })
+          }
+        }
         for (const p of picked) {
           p.node.server_host = p.to
           p.node.row_version += 1
           p.node.updated_at = new Date().toISOString()
         }
-        return { status: 200, body: { ok: true, server_id: s.id, target_instance_id: targetID, updated: picked.length } }
+        for (const id of revokeIds) {
+          if (id === s.id) revokeServerIdentity(s, '后台吊销单台机器')
+          else (s.instances ?? []).find((i) => i.id === id)!.revoked = true
+        }
+        if (revokeIds.length) touchServer(s)
+        return { status: 200, body: { ok: true, server_id: s.id, target_instance_id: targetID, updated: picked.length, revoked_instance_ids: revokeIds } }
       })
     },
     'DELETE /v1/servers/:id': async (ctx) => {

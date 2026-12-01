@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cutoverDraftErrors, cutoverNodeDrafts, cutoverRequestNodes, cutoverTargetBlock } from './serverCutover'
+import { cutoverDraftErrors, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates, cutoverRevokeDefaults, cutoverRevokeIds, cutoverTargetBlock } from './serverCutover'
 import type { NodeRow, ServerInstance } from './schemas'
 
 const instance = (patch: Partial<ServerInstance> = {}): ServerInstance => ({
@@ -38,5 +38,33 @@ describe('cutover node request', () => {
     expect(cutoverDraftErrors(drafts)).toEqual({ a: '新地址不能与当前地址相同' })
     drafts[0]!.to_host = ' next.example.test '
     expect(cutoverRequestNodes(drafts)).toEqual([{ id: 'a', row_version: 3, from_host: 'old-a', to_host: 'next.example.test' }])
+  })
+})
+
+describe('cutover old-machine revoke', () => {
+  const draft = (id: string, selected: boolean) => ({ id, row_version: 1, name: id, selected, from_host: 'old', to_host: 'new' })
+  const main = instance({ id: 'main', main: true })
+  const target = instance({ id: 't' })
+  const spare = instance({ id: 'spare' })
+
+  it('offers only machines other than the target that still hold an active identity', () => {
+    const revoked = instance({ id: 'gone', identity_status: 'revoked' })
+    expect(cutoverRevokeCandidates([main, target, revoked], 't').map((i) => i.id)).toEqual(['main'])
+    expect(cutoverRevokeCandidates([main, target], '')).toEqual([])
+  })
+
+  it('pre-checks the lone old machine only when every node moves', () => {
+    expect(cutoverRevokeDefaults([main], [draft('a', true), draft('b', true)])).toEqual(['main'])
+    // 还有节点留在旧机器上：不勾
+    expect(cutoverRevokeDefaults([main], [draft('a', true), draft('b', false)])).toEqual([])
+    // 除目标外还有两台：不猜是哪台
+    expect(cutoverRevokeDefaults([main, spare], [draft('a', true)])).toEqual([])
+    expect(cutoverRevokeDefaults([main], [])).toEqual([])
+  })
+
+  it('lets the admin override the default either way', () => {
+    expect(cutoverRevokeIds([main, spare], ['main'], {})).toEqual(['main'])
+    expect(cutoverRevokeIds([main, spare], ['main'], { main: false })).toEqual([])
+    expect(cutoverRevokeIds([main, spare], [], { spare: true })).toEqual(['spare'])
   })
 })
