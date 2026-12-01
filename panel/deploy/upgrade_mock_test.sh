@@ -112,7 +112,8 @@ case "$1 $2" in
     if [ "$old" = 1 ]; then echo 'Usage: pandora migrate [command]'; exit 0; fi
     upto=0; [ "${3:-}" != --upto ] || upto="$4"
     echo "verify $upto ${PANDORA_MIGRATIONS_VERIFIED:-} $(basename "$(dirname "$(dirname "$self")")")" >>"$T/verify.log"
-    check "$upto" ;;
+    # 同真程序：结论打在 stdout，非零退出时 root.Execute 再往 stderr 打一行错误
+    check "$upto" || { rc=$?; echo '迁移对账：库里已执行的迁移与本程序不是同一批' >&2; exit "$rc"; } ;;
   "migrate status") echo "版本 名字 已执行"; for ((v = 1; v <= max; v++)); do has "$v" || continue; awk -v v="$v" '$2 == v { f = 1 } END { exit !f }' "$db" && a=是 || a=否; echo "$v m$v $a"; done ;;
   "migrate up")
     gate
@@ -539,6 +540,24 @@ if run PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=3 bash "$UP" r
 run PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" rollback || fail '22d: 设对确认变量应能回滚'
 [ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail "22d: 没回到 v1 bin=$(bin_max) db=$(db_top)"
 ledger_has 4 && fail '22d: 退掉的迁移的账应清掉'
+# 22f（审查 R1）：快照里程序的 2 不同，设了确认变量也要拒绝（真程序在 stderr 多打一行，结论只从 stdout 读）
+reset
+make_tree "$T/v2" v2.0.0 5
+upgrade_to "$T/v2" || fail '22f: 升级应成功'
+make_bin "$(ls -d "$SB"/var/lib/pandora-upgrade/snapshots/*)/bin/pandora" 3 THEIRS=2
+: >"$T/order.log"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" rollback; then fail "22f: 快照里程序的 2 不同、设了确认变量也应拒绝 bin=$(bin_max) db=$(db_top)"; fi
+grep -q 'mismatch' "$T/out" || fail '22f: 应说明 mismatch'
+[ "$(db_top)" = 5 ] && [ "$(bin_max)" = 5 ] || fail '22f: 不该退迁移、换程序'; nothing_done 22f
+reset
+make_tree "$T/v2" v2.0.0 5
+upgrade_to "$T/v2" || fail '22e: 升级应成功'
+foreign_down 5; foreign_down 4; foreign_down 3
+: >"$T/order.log"
+if run PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" rollback; then fail '22e: 库比快照低应拒绝'; fi
+grep -q '比快照时的 3 还低' "$T/out" || fail '22e: 应说明库比快照低'
+nothing_done 22e
+
 reset
 make_tree "$T/v2" v2.0.0 5
 upgrade_to "$T/v2" || fail '22e: 升级应成功'
@@ -563,6 +582,11 @@ make_tree "$T/v1x" v1.0.1 3 THEIRS=2
 if run PANDORA_UPGRADE_TREE="$T/v1x" PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" install; then fail '23b: 目标版本的 2 不同应拒绝'; fi
 grep -q '版本 2（goose 行 id 2）：账上的内容不同' "$T/out" || fail '23b: 应列出 2'
 [ "$(db_top)" = 5 ] || fail '23b: 不该退迁移'; nothing_done 23b
+# 23e（审查 R2）：同 23b，拒绝要发生在备份、停服、退迁移之前，不能等到目标版本的 install.sh 才拦
+: >"$T/order.log"; : >"$T/ops.log"
+if run PANDORA_UPGRADE_TREE="$T/v1x" PANDORA_UPGRADE_CONFIRM_DOWN=1 PANDORA_MIGRATIONS_VERIFIED=5 bash "$UP" install; then fail '23e: 应拒绝'; fi
+[ ! -s "$T/order.log" ] || fail "23e: 拒绝前做了：$(tr '\n' ' ' <"$T/order.log")"
+[ "$(db_top)" = 5 ] || fail "23e: 拒绝前退了迁移 db=$(db_top)"; nothing_done 23e
 make_tree "$T/v1y" v1.0.2 3
 printf '1 00001_m1.sql %064d\n' 0 >"$T/v1y/deploy/MIGRATE-MANIFEST"
 (cd "$T/v1y" && find bin deploy geoip pdnd-dist -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS)

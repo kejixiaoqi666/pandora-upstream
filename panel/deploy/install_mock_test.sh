@@ -147,7 +147,10 @@ case "\${1:-}" in
       manifest|verify)
         if [ $old = 1 ]; then printf 'Usage:\\n  pandora migrate [command]\\n'; exit 0; fi
         if [ "\$2" = manifest ]; then printf '%s\\n' "\$MANIFEST"; exit 0; fi
-        verdict; exit \$? ;;
+        # 同真程序：结论打在 stdout，非零退出时 root.Execute 再往 stderr 打一行错误
+        rc=0; verdict || rc=\$?
+        [ "\$rc" = 0 ] || printf '迁移对账：库里已执行的迁移与本程序不是同一批\\n' >&2
+        exit "\$rc" ;;
       up)
         if [ $old = 0 ]; then
           rc=0; out="\$(verdict)" || rc=\$?
