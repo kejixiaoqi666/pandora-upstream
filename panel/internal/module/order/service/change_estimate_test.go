@@ -139,6 +139,10 @@ func TestLegacyPaidCapPeriodTier(t *testing.T) {
 		return p
 	}
 	month20 := estPrice("20.00", "month", 1, catalogsvc.PriceActive)
+	withID := func(p catalogsvc.Price, last byte) catalogsvc.Price {
+		p.ID[15] = last
+		return p
+	}
 	newer210 := []catalogsvc.Price{month20, at(estPrice("210.00", "year", 1, "archived"), 30), at(estPrice("180.00", "year", 1, "archived"), 1)}
 	newer260 := []catalogsvc.Price{month20, at(estPrice("180.00", "year", 1, "archived"), 1), at(estPrice("260.00", "year", 1, "archived"), 30)}
 	newer190 := []catalogsvc.Price{month20, at(estPrice("230.00", "year", 1, "archived"), 1), at(estPrice("190.00", "year", 1, "archived"), 30)}
@@ -170,6 +174,9 @@ func TestLegacyPaidCapPeriodTier(t *testing.T) {
 		// 第六轮补审阻塞：最近一次的价是 0 元也算（目录与价格表都允许 0 元），上限 0
 		{"最近一次下架是 0 元、更早有过 180", []catalogsvc.Price{month20, at(estPrice("180.00", "year", 1, "archived"), 1), at(estPrice("0", "year", 1, "archived"), 30)}, "yearly", "0", "0"},
 		{"同一档从来只有 0 元", []catalogsvc.Price{month20, estPrice("0", "year", 1, "archived")}, "yearly", "0", "0"},
+		// created_at 完全相同时按 id 定先后（uuidv7，大的晚建），不看遍历顺序
+		{"同一时刻建的两条，id 大的 190 在前", []catalogsvc.Price{month20, withID(estPrice("190.00", "year", 1, "archived"), 2), withID(estPrice("230.00", "year", 1, "archived"), 1)}, "yearly", "0", "190"},
+		{"同一时刻建的两条，id 大的 190 在后", []catalogsvc.Price{month20, withID(estPrice("230.00", "year", 1, "archived"), 1), withID(estPrice("190.00", "year", 1, "archived"), 2)}, "yearly", "0", "190"},
 		{"别的档下架过不算：季档 10 下架、只剩年档 200", []catalogsvc.Price{estPrice("10.00", "month", 3, "archived"), estPrice("200.00", "year", 1, catalogsvc.PriceActive)}, "monthly", "0", "200/12"},
 	} {
 		capIs(t, tc.name, legacyPaid{Period: tc.period, Discount: dec(tc.discount)}, tc.prices, tc.want)

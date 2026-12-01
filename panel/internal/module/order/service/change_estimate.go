@@ -18,6 +18,7 @@ package service
 // 留档按用户记、不分订阅：名下有两份以上迁入订阅的用户不用实付，每份都按一期价兜底（singleImportUsers）。
 
 import (
+	"bytes"
 	"context"
 	"time"
 
@@ -91,13 +92,17 @@ func perMonthPrice(prices []catalogsvc.Price, months int64) (num decimal.Decimal
 	return best.UnitAmount.Mul(decimal.NewFromInt(months)), bestMonths, true
 }
 
-// lastTierPrice 是 prices 里 (interval, count) 那一档最近建的价（按 created_at，不论在不在售；0 元也算：目录与价格表都允许
-// 0 元，最近一次是 0 元就是 0，不跳过它去拿更早的正价，PR #89 第六轮补审阻塞）。从来没有过价时 ok 为 false。
+// lastTierPrice 是 prices 里 (interval, count) 那一档最近建的价（按 created_at，同一时刻按 id，uuidv7 大的晚建；不论在不在售，
+// 0 元也算：目录与价格表都允许 0 元，最近一次是 0 元就是 0，不跳过它去拿更早的正价，PR #89 第六轮补审阻塞）。
+// 从来没有过价时 ok 为 false。
 func lastTierPrice(prices []catalogsvc.Price, interval string, count int) (decimal.Decimal, bool) {
 	var last catalogsvc.Price
 	found := false
 	for _, p := range prices {
-		if p.BillingInterval == interval && p.IntervalCount == count && (!found || p.CreatedAt.After(last.CreatedAt)) {
+		if p.BillingInterval != interval || p.IntervalCount != count {
+			continue
+		}
+		if !found || p.CreatedAt.After(last.CreatedAt) || (p.CreatedAt.Equal(last.CreatedAt) && bytes.Compare(p.ID[:], last.ID[:]) > 0) {
 			last, found = p, true
 		}
 	}
