@@ -127,7 +127,7 @@ func (r *Repo) LateCaseKindOf(ctx context.Context, paymentID uuid.UUID) (string,
 	var kinds []string
 	if err := r.d.Conn(ctx).Model(&model.LateCase{}).Where("payment_id = ?", paymentID).
 		Limit(1).Pluck("case_kind", &kinds).Error; err != nil {
-		return "", false, err
+		return "", false, mapErr(err)
 	}
 	if len(kinds) == 0 {
 		return "", false, nil
