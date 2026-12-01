@@ -42,7 +42,8 @@ type UserHourAdd struct {
 
 // InsertTrafficReport 记下一份上报的去重键并留档，返回 inserted=true 表示这是第一次见到这个 (服务器, 编号)。
 // 去重以 node_traffic_report_keys 为准（它随每天的核心备份走，留档表只备结构）：键已有就什么都不写；
-// 键是新的才留档，留档表里万一已有同号的旧行（去重键清得比留档早，只有节点超时限重发才会碰到）也算不是第一次，不扣。
+// 键是新的才留档，留档表里万一已有同号的旧行（去重键清得比留档早，只有节点超时限重发才会碰到）也算不是第一次，不扣；
+// 这时比的是留档里的摘要（TrafficReportDigest），内容不同判冲突、整笔回滚，新插的键一起撤掉。
 // 同一编号的第一份还在别的事务里没提交时，这条语句等它结束再判冲突：并发的两份只有一份入账，对方回滚则本条插入成功。
 func (r *Repo) InsertTrafficReport(ctx context.Context, row TrafficReportRow) (bool, error) {
 	res := r.d.Conn(ctx).Exec(`
@@ -66,13 +67,17 @@ func (r *Repo) InsertTrafficReport(ctx context.Context, row TrafficReportRow) (b
 	return res.RowsAffected == 1, nil
 }
 
-// TrafficReportDigest 取去重键里这个编号的内容摘要（小写 hex）。
+// TrafficReportDigest 取这个编号原先入账那一份的内容摘要（小写 hex）：留档行在就用留档的，不在（只恢复了核心备份）才用去重键的。
+// 去重键过了 3 天被清、留档还在时，InsertTrafficReport 会在同一条语句里先插一条新键，键里是这一次的摘要；
+// 拿它比永远相等，内容不同的也会被当成重放，所以留档优先。
 func (r *Repo) TrafficReportDigest(ctx context.Context, serverID uuid.UUID, reportID string) (string, bool, error) {
 	var rows []struct {
 		Digest string `gorm:"column:digest"`
 	}
-	err := r.d.Conn(ctx).Raw(`SELECT encode(content_sha256, 'hex') AS digest
-		FROM node_traffic_report_keys WHERE server_id = ? AND report_id = ?`, serverID, reportID).Scan(&rows).Error
+	err := r.d.Conn(ctx).Raw(`SELECT encode(COALESCE(a.content_sha256, k.content_sha256), 'hex') AS digest
+		FROM node_traffic_report_keys k
+		LEFT JOIN node_traffic_reports a ON a.server_id = k.server_id AND a.report_id = k.report_id
+		WHERE k.server_id = ? AND k.report_id = ?`, serverID, reportID).Scan(&rows).Error
 	if err != nil {
 		return "", false, err
 	}

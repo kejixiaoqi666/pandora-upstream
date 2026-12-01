@@ -189,6 +189,48 @@ func TestIngestTrafficReplayAfterCoreRestorePG(t *testing.T) {
 	}
 }
 
+// 去重键过了 3 天被清、留档行还在时（第 4 天）同一编号再来：判定按留档里原件的摘要，不按这一次刚写进去的键。
+// 同内容判重放、不扣，也不能因为留档表撞号报 SQL 错；不同内容判冲突、不扣（整笔回滚，刚写的键一起撤掉）；
+// 之后原内容再来仍判重放。原先按刚插进去的键比摘要，永远相等：不同内容也被当成重放，之后原内容反而成了冲突。
+func TestIngestTrafficAfterKeyExpiredPG(t *testing.T) {
+	e, ctx := newTrafficEnv(t)
+	f := newTrafficFixture(t, ctx, e)
+	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("r-d4"), f.members); err != nil {
+		t.Fatalf("首报: %v", err)
+	}
+	// 去重键过期被清（绕开只追加表的守卫，用完复原）
+	expireKey := func() {
+		e.mustExec(t, ctx, `SET LOCAL session_replication_role = replica`)
+		e.mustExec(t, ctx, `DELETE FROM node_traffic_report_keys WHERE server_id = ? AND report_id = 'r-d4'`, f.server)
+		e.mustExec(t, ctx, `SET LOCAL session_replication_role = origin`)
+	}
+
+	expireKey()
+	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("r-d4"), f.members); err != nil {
+		t.Fatalf("第 4 天同内容应判重放：%v", err)
+	}
+	if e.charger.callCount() != 1 {
+		t.Fatalf("第 4 天同内容重放又扣了量：共扣 %d 次", e.charger.callCount())
+	}
+
+	expireKey()
+	changed := f.mixedReport("r-d4")
+	changed.Entries[0].Download++
+	if err := e.svc.IngestTraffic(ctx, f.server, changed, f.members); !errors.Is(err, usagesvc.ErrTrafficReportConflict) {
+		t.Fatalf("第 4 天不同内容应判冲突，得 %v", err)
+	}
+	if e.charger.callCount() != 1 {
+		t.Fatalf("第 4 天不同内容扣了量：共扣 %d 次", e.charger.callCount())
+	}
+
+	if err := e.svc.IngestTraffic(ctx, f.server, f.mixedReport("r-d4"), f.members); err != nil {
+		t.Fatalf("之后原内容再来应判重放：%v", err)
+	}
+	if e.charger.callCount() != 1 {
+		t.Fatalf("之后原内容再来扣了量：共扣 %d 次", e.charger.callCount())
+	}
+}
+
 func TestIngestTrafficInvalidReportIDPG(t *testing.T) {
 	e, ctx := newTrafficEnv(t)
 	f := newTrafficFixture(t, ctx, e)
