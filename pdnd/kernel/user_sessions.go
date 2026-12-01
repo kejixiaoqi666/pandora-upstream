@@ -174,14 +174,15 @@ func (s *userSessions) release(c *userCounter) {
 	s.mu.Unlock()
 }
 
-// add 记一笔不走 Relay 的流量（UDP 逐包、mux 子流）。
+// add 记一笔不走 Relay 的流量（UDP 逐包、mux 子流）。累加与取计数器在同一个临界区里：
+// 解锁之后再加，快照可能恰好在两步中间把 refs=0 的计数器删掉，这笔就永远不上报。
 func (s *userSessions) add(user core.User, up, down int64) {
 	if up == 0 && down == 0 {
 		return
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	c := s.counterLocked(user)
-	s.mu.Unlock()
 	if up != 0 {
 		c.up.Add(up)
 	}
@@ -201,7 +202,8 @@ func (s *userSessions) snapshot() []core.UserTraffic {
 			out = append(out, core.UserTraffic{ID: k.id, ChainCode: k.chainCode, ChainGroup: k.chainGroup, Upload: up, Download: down})
 		}
 		if c.refs == 0 {
-			// 没有连接在用了：这一刻之后不会再有人往里加（add 在锁内取计数器）。
+			// 没有连接在用了：add 在锁内取计数器并累加，在锁外累加的转发都占着 refs，
+			// 这一刻之后不会再有人往里加。
 			delete(s.traffic, k)
 		}
 	}
