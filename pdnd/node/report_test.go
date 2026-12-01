@@ -57,11 +57,17 @@ func chainEntriesOf(r *nodev1.TrafficReport) []string {
 // 入口链式：同一 (节点, uid) 按成员（组、编号）分开报（面板按成员倍率计费），各自合并；组写进 chain_group、编号写进 chain_code，
 // 同编号不同组（删组重建）不合；越界的编号按 0 报、不带组，封报后照样从 pending 删掉（不会每份重报一次）。
 func TestTrafficSplitByChainMember(t *testing.T) {
+	// 越界编号：64 位平台用 MaxUint32+2；32 位平台 int 装不下，用负数（同样按 0 报、不带组）。
+	outOfRange := -1
+	if math.MaxInt > math.MaxUint32 {
+		var wide int64 = math.MaxUint32 + 2
+		outOfRange = int(wide)
+	}
 	ts, k := twoNodes(t)
 	k.feed("n1", core.UserTraffic{ID: 1, ChainGroup: "g1", ChainCode: 2, Upload: 7}, trafficOf(1, 10, 20),
 		core.UserTraffic{ID: 1, ChainGroup: "g1", ChainCode: 2, Download: 3}, core.UserTraffic{ID: 1, ChainGroup: "g1", ChainCode: 1, Upload: 1},
 		core.UserTraffic{ID: 1, ChainGroup: "g0", ChainCode: 2, Upload: 4},
-		core.UserTraffic{ID: 1, ChainGroup: "g1", ChainCode: math.MaxUint32 + 2, Upload: 5})
+		core.UserTraffic{ID: 1, ChainGroup: "g1", ChainCode: outOfRange, Upload: 5})
 	ts.report()
 	reports := ts.link.trafficReports()
 	if len(reports) != 1 {
