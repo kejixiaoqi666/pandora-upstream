@@ -22,7 +22,7 @@
 --   新索引 chain_member_usage_hourly_hour_idx：这张表补上保留期清理，按时间删
 --   subscription_usage_daily：删掉 id 列与它的主键（没有外键指向它，读写都按（订阅, 日）），(subscription_id, day) 升为主键。
 --   高频更新的小表留出填充余量并单独调自动清理阈值（朋友生产库实测这几张表活行很少、文件被撑大，见规划「更新膨胀」）：
---     fillfactor 只对之后写入的页生效；已有的空洞要按 RUNBOOK「数据库整理」一章整理一次才还给磁盘。
+--     fillfactor 只对之后写入的页生效；已有的空洞要按 RUNBOOK「数据保留与整理大表」一章（第 22 章）整理一次才还给磁盘。
 --
 -- 锁与耗时：subscription_usage_daily 拿 ACCESS EXCLUSIVE 重建主键索引，要扫整张表的堆，耗时看表文件大小而不只是行数
 --   （二十万行、没有膨胀时一秒内；更新膨胀严重的表文件可能是活数据的几十倍）；期间订阅用量入账等锁，
