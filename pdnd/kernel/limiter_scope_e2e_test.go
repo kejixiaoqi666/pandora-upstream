@@ -2,8 +2,10 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -108,7 +110,8 @@ func TestNodeCapEnforcedEndToEnd(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			upstream := startEchoUpstream(t)
 			c := &NativeCore{}
-			port := startSharedTrojan(t, c, upstream, core.TagScopePrefix("p")+"in", map[string]any{"speed_limit_kbps": float64(capKbps)},
+			// 数字用 gRPC 下发后的形态：节点端按 UseNumber 解码，是 json.Number（node/server_config.go）
+			port := startSharedTrojan(t, c, upstream, core.TagScopePrefix("p")+"in", map[string]any{"speed_limit_kbps": json.Number(strconv.Itoa(capKbps))},
 				core.User{ID: 9, UUID: "cap-secret", SpeedLimit: userKbps})
 			client := dialTrojan(t, port, "cap-secret", upstream)
 			drainBucket(t, client, capKbps)

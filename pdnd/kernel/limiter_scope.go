@@ -1,6 +1,9 @@
 package kernel
 
-import "github.com/aegispanel/nodeagent/core"
+import (
+	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/internal/confnum"
+)
 
 // limiterSharer 由带按用户限速的适配器实现：NativeCore 装入站时把同一面板共用的
 // 限速器交给它，用户同时连同一节点的多个入站也只有一个令牌桶（core/ratelimit.go）。
@@ -43,20 +46,24 @@ func (c *NativeCore) shareLimiters(adapter Adapter, cfg *core.InboundConfig) {
 }
 
 // nodeSpeedCapKbps 取面板配置文档里的节点级限速 speed_limit_kbps（每用户上限，kbps）；
-// 没给、不是正整数都当不限（0）。JSON 解码出来的数是 float64。
+// 没给、不是 1 到 10000000 的整数都当不限（0），数字形态见 envelopeLimit。
 func nodeSpeedCapKbps(cfg *core.InboundConfig) int {
 	if cfg == nil {
 		return 0
 	}
-	switch v := cfg.Raw["speed_limit_kbps"].(type) {
-	case float64:
-		if v >= 1 && v <= 10_000_000 {
-			return int(v)
-		}
-	case int:
-		if v >= 1 && v <= 10_000_000 {
-			return v
-		}
+	return envelopeLimit(cfg.Raw["speed_limit_kbps"], 10_000_000)
+}
+
+// envelopeLimit 读配置文档顶层的限速类整数（1 到 max），其余一律当不限（0）。
+// gRPC 下发的文档按 UseNumber 解码（node/server_config.go），数字是 json.Number；落盘缓存读回是 float64；
+// 测试里是 int，都经 confnum 归一。面板只下发数字，字符串不认，免得把写错的配置当成生效。
+func envelopeLimit(raw any, max int) int {
+	if _, text := raw.(string); text {
+		return 0
 	}
-	return 0
+	n, ok := confnum.Int(raw)
+	if !ok || n < 1 || n > max {
+		return 0
+	}
+	return n
 }

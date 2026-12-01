@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -58,7 +59,13 @@ func TestNodeSpeedCapKbps(t *testing.T) {
 		{mk(float64(0)), 0},
 		{mk(float64(-5)), 0},
 		{mk(float64(20_000_000)), 0},
+		{mk(float64(2.5)), 0},
 		{mk("100"), 0},
+		// gRPC 下发的配置按 UseNumber 解码（node/server_config.go），数字是 json.Number
+		{mk(json.Number("8000")), 8000},
+		{mk(json.Number("2.5")), 0},
+		{mk(json.Number("0")), 0},
+		{mk(json.Number("10000001")), 0},
 	}
 	for i, c := range cases {
 		if got := nodeSpeedCapKbps(c.cfg); got != c.want {
