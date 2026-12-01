@@ -60,6 +60,37 @@ func cheapestPrice(prices []catalogsvc.Price) (decimal.Decimal, bool) {
 	return cheapest, found
 }
 
+// tierMonths 是价格档的月数：month/n 为 n，year/n 为 12n；别的档（one_time）没有月数。
+func tierMonths(interval string, count int) (int64, bool) {
+	switch interval {
+	case catalogsvc.IntervalMonth:
+		return int64(count), count > 0
+	case catalogsvc.IntervalYear:
+		return 12 * int64(count), count > 0
+	}
+	return 0, false
+}
+
+// perMonthPrice 按月折算出 months 个月的价钱：在售各档「整档价 ÷ 月数」取最低（交叉相乘比，不先除），乘 months，
+// 向下截到分（宁少抵）。没有带月数的在售正价时 ok 为 false。
+func perMonthPrice(prices []catalogsvc.Price, months int64) (decimal.Decimal, bool) {
+	var best catalogsvc.Price
+	var bestMonths int64
+	for _, p := range prices {
+		m, ok := tierMonths(p.BillingInterval, p.IntervalCount)
+		if p.Status != catalogsvc.PriceActive || !p.UnitAmount.IsPositive() || !ok {
+			continue
+		}
+		if bestMonths == 0 || p.UnitAmount.Mul(decimal.NewFromInt(bestMonths)).LessThan(best.UnitAmount.Mul(decimal.NewFromInt(m))) {
+			best, bestMonths = p, m
+		}
+	}
+	if bestMonths == 0 {
+		return decimal.Zero, false
+	}
+	return best.UnitAmount.Mul(decimal.NewFromInt(months)).Div(decimal.NewFromInt(bestMonths)).Truncate(2), true
+}
+
 // legacyPeriodTiers 把旧系统订单的 period 换成本站的价格档（迁移 00098 的取值；onetime、reset_traffic 没有对应档）。
 var legacyPeriodTiers = map[string]struct {
 	interval string
@@ -106,14 +137,19 @@ type legacyPaid struct {
 
 // cap 是估算的升级这一期用户投进去的钱，追到的折抵单以它为上限（待拍板第 95 项，PR #89 第三轮补审应改 1）。这是估值：
 // 留档里没有旧系统实际抵进去多少。Xboard buyByPeriod 把升级单的到期日重置成「现在 + 这张单的时长」，所以按「套餐在升级单
-// 那一档的价钱 − 这张单的优惠」估。价钱取原套餐现在那一档的在售价；那一档不在售（或 period 没有对应档）时退回在售各档里
-// 最便宜的整档价（不看订阅快照那档，快照那档更贵时会多抵；宁少抵，第四轮补审应改），同样减优惠，不低于 0。都没有正价时 ok 为假。
+// 那一档的价钱 − 这张单的优惠」估。价钱取原套餐现在那一档的在售价；那一档不在售时按月折算出那一档的价钱（perMonthPrice，
+// 第 95 项补定：只用在售价，与「上限用现价」同口径；不看订阅快照那档、也不取最便宜的整档，那两种在只剩更长更贵的档时会多抵，
+// PR #89 第四轮补审）；period 没有对应档（onetime、reset_traffic）时取在售各档里最便宜的整档价。同样减优惠，不低于 0。
+// 都没有正价时 ok 为假。
 func (p legacyPaid) cap(prices []catalogsvc.Price) (decimal.Decimal, bool) {
-	price, ok := decimal.Zero, false
+	var price decimal.Decimal
+	var ok bool
 	if t, known := legacyPeriodTiers[p.Period]; known {
-		price, ok = tierPrice(prices, t.interval, t.count)
-	}
-	if !ok {
+		if price, ok = tierPrice(prices, t.interval, t.count); !ok {
+			months, _ := tierMonths(t.interval, t.count)
+			price, ok = perMonthPrice(prices, months)
+		}
+	} else {
 		price, ok = cheapestPrice(prices)
 	}
 	return decimal.Max(price.Sub(p.Discount), decimal.Zero), ok

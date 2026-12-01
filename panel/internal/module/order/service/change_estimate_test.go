@@ -83,7 +83,8 @@ func TestCapEstimatedCredit(t *testing.T) {
 }
 
 // 升级单 period 换价格档（迁移 00098 的六种，legacyPeriodTiers）：每档价钱各不相同，换错档、漏一档都会取到别的价。
-// onetime、reset_traffic 没有对应档，与对应档已下架一样退回在售各档里最便宜的整档价；上限都减升级单的优惠。
+// 那一档不在售时按月折算（在售各档「整档价 ÷ 月数」取最低，乘升级单那一档的月数，向下截到分）；onetime、reset_traffic
+// 没有月数，退回在售各档里最便宜的整档价。上限都减升级单的优惠、不低于 0。
 func TestLegacyPaidCapPeriodTier(t *testing.T) {
 	prices := []catalogsvc.Price{
 		estPrice("20.00", "month", 1, catalogsvc.PriceActive),
@@ -113,9 +114,36 @@ func TestLegacyPaidCapPeriodTier(t *testing.T) {
 			t.Errorf("%s 优惠 %s：上限 %s %v，期望 %s", tc.period, tc.discount, got, ok, tc.want)
 		}
 	}
-	// 季档不在售：退回在售里最便宜的整档价（这里只剩年档以上，取 150），不按月折算
-	if got, ok := (legacyPaid{Period: "quarterly"}).cap(prices[3:]); !ok || !got.Equal(dec("150.00")) {
-		t.Errorf("季档下架只剩年档以上：上限 %s %v，期望 150.00", got, ok)
+	// 那一档不在售：按月折算，整档价最便宜的不一定月价最低（第四轮补审 E1，第 95 项补定）。
+	// sparse 在售季档 45（每月 15）、年档 120（每月 10），最便宜整档是 45，月价最低的是年档。
+	sparse := []catalogsvc.Price{
+		estPrice("5.00", "month", 1, "archived"),
+		estPrice("45.00", "month", 3, catalogsvc.PriceActive),
+		estPrice("120.00", "year", 1, catalogsvc.PriceActive),
+	}
+	onlyYear200 := []catalogsvc.Price{estPrice("200.00", "year", 1, catalogsvc.PriceActive)}
+	for _, tc := range []struct {
+		name             string
+		prices           []catalogsvc.Price
+		period, discount string
+		want             string
+	}{
+		{"月付：10 × 1", sparse, "monthly", "0", "10.00"},
+		{"半年付：10 × 6", sparse, "half_yearly", "0", "60.00"},
+		{"两年付：10 × 24", sparse, "two_yearly", "0", "240.00"},
+		{"三年付：10 × 36", sparse, "three_yearly", "0", "360.00"},
+		{"季档在售就用季档，不折", sparse, "quarterly", "0", "45.00"},
+		{"年档在售就用年档", sparse, "yearly", "0", "120.00"},
+		{"折出来的减优惠", sparse, "monthly", "3.00", "7.00"},
+		{"没有月数的 period 取最便宜整档", sparse, "onetime", "0", "45.00"},
+		{"E1：200 ÷ 12 向下截到分", onlyYear200, "monthly", "0", "16.66"},
+		{"季付只剩年档：200 ÷ 12 × 3", onlyYear200, "quarterly", "0", "50.00"},
+		{"只剩年档以上：三年档月价最低", prices[3:], "quarterly", "0", "33.33"},
+	} {
+		got, ok := legacyPaid{Period: tc.period, Discount: dec(tc.discount)}.cap(tc.prices)
+		if !ok || !got.Equal(dec(tc.want)) {
+			t.Errorf("%s：上限 %s %v，期望 %s", tc.name, got, ok, tc.want)
+		}
 	}
 	if _, ok := (legacyPaid{Period: "monthly"}).cap(prices[6:]); ok {
 		t.Error("没有在售正价时不该有上限")
