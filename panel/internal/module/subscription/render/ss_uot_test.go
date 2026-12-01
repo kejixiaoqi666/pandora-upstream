@@ -39,7 +39,7 @@ func TestSSUDPOverTCPRendering(t *testing.T) {
 		t.Fatalf("sing-box 没开却写了: %v", o)
 	}
 
-	// 同时开了多路复用：sing-box 的 udp_over_tcp 与 multiplex 冲突，两种客户端都不写 UoT，只出多路复用。
+	// 同时开了多路复用：sing-box 开了 udp_over_tcp 就忽略 multiplex，两种客户端都不写 UoT，只出多路复用。
 	both := ss
 	both.Config = map[string]any{"method": "aes-128-gcm", "client_udp_over_tcp": true, "client_mux_protocol": "h2mux"}
 	if p, _ := nodeToClash(both, uuid, false); p["udp-over-tcp"] != nil || p["smux"] == nil {

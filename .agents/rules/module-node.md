@@ -39,7 +39,7 @@ globs:
 - 失效：本进程推进下发纪元时（`epoch.go` 的 `bumpErr`）整份清空，后台改了线路下一次拉取就是新的；心跳失联等别的变化最多晚 5 秒进订阅。缓存第一次用到时才建（库的清理 goroutine 停不掉）。不是安全边界：能不能连看节点名单（纪元推送），订阅与账号资格由拉取路径每次现查。
 - 返回的切片与 `render.Node.Config` 被所有命中者共享：调用方只读不改；不要在事务里调（事务内的读会经缓存给到别人）。测分层、过滤逻辑用不经缓存的 `loadDeliverableNodes` / `deliverableFromRows`（`service/node_source.go`）。
 
-- 订阅线路的能力门（`service/node_source.go` 的 `deliverableFromRowsLoc`）：端口跳跃（`gateHy2Hop`）与 Shadowsocks UoT（`gateSSUoT`，`client_udp_over_tcp`，能力 `ss_uot_v1`）在服务器不是每台在线机器都支持、或服务器不在线时，从候选行的协议配置里去掉对应键，节点照常进订阅。两个能力都在 `gatedFeatures` 里，集合翻转推进下发纪元，订阅缓存随之清空。守卫 `ss_uot_gate_pg_test.go`（不在线、全部支持、混进旧机器、旧机器离线、全部离线）。
+- 订阅线路的能力门（`service/node_source.go` 的 `deliverableFromRowsLoc`）：端口跳跃（`gateHy2Hop`）与 Shadowsocks UoT（`gateSSUoT`，`client_udp_over_tcp`，能力 `ss_uot_v1`）在服务器不是每台在线机器都支持、或服务器不在线时，从候选行的协议配置里去掉对应键，节点照常进订阅。两个能力都在 `gatedFeatures` 里，集合翻转时 `markDirty` 只重推节点配置，不清订阅线路缓存（`lineCache`），订阅最多晚 `deliveryCacheTTL`（5 秒）跟上。混着新旧机器的残留窗口：客户端拉到带 UoT（或跳跃端口）的订阅之后，同一服务器上才上线的旧机器不认，这期间客户端 UDP 不通，直到下次刷新订阅（客户端缺省约 12 小时）；端口跳跃是同一取舍，升级节点端时先把整台服务器的机器升齐。守卫 `ss_uot_gate_pg_test.go`（不在线、全部支持、混进旧机器、旧机器离线、全部离线）。
 
 ## 生效路由与配置文档
 - 合并只有 `mergeRouting`（`service/routing.go`）：层序节点私有 → 各路由组（`sort_order, id`）→ 全局；规则按层拼接，出站从低到高同 tag 覆盖且保留首次位置。读层用 `nodeRoutingLayers`（`service/routing_layers.go`）。下发配置用 `ServerConfigs`（`service/config_docs.go`），不要另写合并。

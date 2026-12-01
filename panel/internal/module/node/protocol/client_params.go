@@ -145,7 +145,7 @@ func takeClientParams(nodeType string, kernelShape map[string]any) map[string]st
 	if flow, _ := kernelShape["flow"].(string); muxOn && nodeType == "vless" && strings.TrimSpace(flow) != "" {
 		fail("client_mux_protocol", "VLESS 开了流控（Vision）时客户端不能用多路复用，先把流控关掉或把这项设为关闭")
 	}
-	// sing-box 的 Shadowsocks 出站 udp_over_tcp 与 multiplex 冲突，订阅里两项都写整条代理导入失败。
+	// sing-box 的 Shadowsocks 出站开了 udp_over_tcp 就不建 multiplex（两项同写时多路复用被静默忽略），两项同开没有意义。
 	if muxOn && uotOn {
 		fail(ssUoTClientParam.Key, "开了多路复用时不能再开 UDP over TCP（多路复用本身已经带 UDP），先关掉其中一项")
 	}

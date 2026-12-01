@@ -75,7 +75,7 @@ func setClashClientParams(p map[string]any, nodeType string, cfg map[string]any)
 }
 
 // ssUDPOverTCP 报告 Shadowsocks 节点开了客户端 UDP over TCP（client_udp_over_tcp）。开了多路复用时不算：
-// sing-box 的两项冲突（整条导入失败），多路复用本身已经带 UDP。保存时已拒绝两项同开，这里兜住已有数据。
+// sing-box 开了 UoT 就静默忽略多路复用，多路复用本身已经带 UDP，留多路复用。保存时已拒绝两项同开，这里兜住已有数据。
 func ssUDPOverTCP(cfg map[string]any) bool {
 	b, _ := cfg["client_udp_over_tcp"].(bool)
 	return b && muxOptions("shadowsocks", cfg) == nil
