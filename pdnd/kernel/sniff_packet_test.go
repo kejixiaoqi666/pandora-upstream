@@ -5,10 +5,13 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
 	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -325,50 +328,135 @@ func udpTargetReceived(target net.PacketConn, wait time.Duration) (pkts, size in
 	}
 }
 
-// 调用方按 WriteTo 的返回值计上行流量（SS、hy2 / TUIC 等）。攒着、排队、交给解析的包还没发出去，之后可能被丢
-// （队列满、建上游失败、解析失败），计费只能少不能多：返回值之和不超过上游真收到的字节（Opus 审查：改前建上游期间
-// 写 100 个 1000 字节计 100000、上游收到 16 个；建不起来时计 100000、收到 0 个）。排队有包数与字节两道上限。
-func TestSniffPacketConnBillsOnlyWrittenBytes(t *testing.T) {
+// bytesCountingUpstream 是上游替身：数它收下了多少字节（WriteTo 的返回值之和），可以让每次写慢一点。
+type bytesCountingUpstream struct {
+	net.PacketConn
+	delay    time.Duration
+	accepted atomic.Int64
+}
+
+func (u *bytesCountingUpstream) WriteTo(p []byte, addr net.Addr) (int, error) {
+	if u.delay > 0 {
+		time.Sleep(u.delay)
+	}
+	n, err := u.PacketConn.WriteTo(p, addr)
+	u.accepted.Add(int64(n))
+	return n, err
+}
+
+// billedSniffConn 建一个登记了补记回调的嗅探包装；返回它与「已计上行」（WriteTo 返回值之和另算）。
+func billedSniffConn(t *testing.T, listen func(context.Context, route.Meta) (net.PacketConn, error)) (*sniffPacketConn, *atomic.Int64) {
+	t.Helper()
+	var billed atomic.Int64
+	c := newSniffPacketConn(context.Background(), sniffUDPMeta(), listen)
+	billUplink(c, func(n int64) { billed.Add(n) })
+	return c, &billed
+}
+
+// 调用方按 WriteTo 的返回值计上行（SS、hy2 / TUIC 等），攒下、排队后才发出的包由 billUplink 的回调补记：返回值加补记
+// 正好等于上游收下的字节，丢掉的包不计、发出去的一个不漏。改前（#117 复审）排队的包返回 len 却可能被丢，多扣；改成返回
+// 0 以后又白给：客户端发得比上游写得快时会话一直定不下来，Opus 实测 300ms 里约 7800 个包、9.5MB 不计费；反复开短会话
+// 每个会话都能拿走开头那几个包。排队上限按定下来之前累计的包数、字节算，排空不清零。
+func TestSniffPacketConnBillsExactlyWhatWasSent(t *testing.T) {
 	withSniffTimeout(t, 5*time.Second)
+	sink := func(t *testing.T) net.PacketConn {
+		t.Helper()
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = pc.Close() })
+		return pc
+	}
+	check := func(t *testing.T, returned int64, billed *atomic.Int64, up *bytesCountingUpstream) {
+		t.Helper()
+		if ok, why := waitFor(2*time.Second, func() (bool, string) {
+			got, want := returned+billed.Load(), up.accepted.Load()
+			return got == want, fmt.Sprintf("计费 %d 字节（返回 %d、补记 %d），上游收下 %d 字节", got, returned, billed.Load(), want)
+		}); !ok {
+			t.Fatal(why)
+		}
+	}
 	for _, tc := range []struct {
 		name       string
-		size, want int // 每包字节；建上游期间写 100 个，建好后上游应收到 want 个
+		size, want int // 每包字节；建上游期间写 100 个，上游应收到 want 个
 	}{
 		{"包数上限", 1000, sniffQueueMax},
 		{"字节上限", 8000, sniffQueueBytes / 8000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dst := newSniffUDPTarget(t)
+			dst := sink(t)
 			release := make(chan struct{})
-			c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(ctx context.Context, meta route.Meta) (net.PacketConn, error) {
+			up := &bytesCountingUpstream{PacketConn: sink(t)}
+			c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, error) {
 				<-release
-				return dst.listenFn(ctx, meta)
+				return up, nil
 			})
 			defer c.Close()
-			billed := 0
+			var returned int64
 			for range 100 {
-				n, err := c.WriteTo(bytes.Repeat([]byte{0}, tc.size), dst.target.LocalAddr())
+				n, err := c.WriteTo(bytes.Repeat([]byte{0}, tc.size), dst.LocalAddr())
 				if err != nil {
 					t.Fatal(err)
 				}
-				billed += n
+				returned += int64(n)
 			}
 			close(release)
-			pkts, size := udpTargetReceived(dst.target, 500*time.Millisecond)
-			if pkts != tc.want || billed > size {
-				t.Fatalf("上游收到 %d 个包、%d 字节（期望 %d 个），计费 %d 字节", pkts, size, tc.want, billed)
+			if pkts, _ := udpTargetReceived(dst, 300*time.Millisecond); pkts != tc.want {
+				t.Fatalf("上游收到 %d 个包，期望 %d 个（排队上限）", pkts, tc.want)
 			}
-			// 定下来之后照常按真写出的计
-			if n, err := c.WriteTo([]byte("after"), dst.target.LocalAddr()); n != 5 || err != nil {
+			check(t, returned, billed, up)
+			n, err := c.WriteTo([]byte("after"), dst.LocalAddr())
+			if n != 5 || err != nil {
 				t.Fatalf("定下来之后 WriteTo = %d, %v", n, err)
 			}
-			if got, _ := dst.recv(t); string(got) != "after" {
-				t.Fatalf("定下来之后的包：%q", got)
-			}
+			check(t, returned+5, billed, up)
 		})
 	}
+	// 上游每包写 20µs、客户端每 5～20µs 一包：发得比写得快，排队上限按累计算，会话要定得下来；计费等于上游收下的。
+	t.Run("客户端比上游快", func(t *testing.T) {
+		dst := sink(t)
+		up := &bytesCountingUpstream{PacketConn: sink(t), delay: 20 * time.Microsecond}
+		c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, error) { return up, nil })
+		defer c.Close()
+		var returned int64
+		for deadline := time.Now().Add(300 * time.Millisecond); time.Now().Before(deadline); {
+			n, _ := c.WriteTo(bytes.Repeat([]byte{1}, 1200), dst.LocalAddr())
+			returned += int64(n)
+			time.Sleep(time.Duration(5+rand.IntN(16)) * time.Microsecond)
+		}
+		if c.settledUpstream() == nil {
+			t.Fatal("客户端一直比上游快，会话 300ms 还没定下来")
+		}
+		check(t, returned, billed, up)
+	})
+	// 反复开短会话、每个会话发 16 包就关：每个会话开头排队的包都要计上。
+	t.Run("反复开短会话", func(t *testing.T) {
+		dst := sink(t)
+		up := &bytesCountingUpstream{PacketConn: sink(t)}
+		var returned int64
+		var billed atomic.Int64
+		for range 50 {
+			c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) {
+				return nopClosePacketConn{up}, nil
+			})
+			billUplink(c, func(n int64) { billed.Add(n) })
+			for range sniffQueueMax {
+				n, _ := c.WriteTo(bytes.Repeat([]byte{2}, 1000), dst.LocalAddr())
+				returned += int64(n)
+			}
+			if ok, why := waitFor(time.Second, func() (bool, string) { return c.settledUpstream() != nil, "上游没定下来" }); !ok {
+				t.Fatal(why)
+			}
+			_ = c.Close()
+		}
+		if up.accepted.Load() == 0 {
+			t.Fatal("上游什么都没收到，用例没测到东西")
+		}
+		check(t, returned, &billed, up)
+	})
 	t.Run("建上游失败", func(t *testing.T) {
-		c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) {
+		c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, error) {
 			return nil, errors.New("建上游失败")
 		})
 		defer c.Close()
@@ -377,14 +465,14 @@ func TestSniffPacketConnBillsOnlyWrittenBytes(t *testing.T) {
 				t.Fatalf("没发出去的包计了 %d 字节", n)
 			}
 		}
+		time.Sleep(50 * time.Millisecond)
+		if b := billed.Load(); b != 0 {
+			t.Fatalf("没发出去的包补记了 %d 字节", b)
+		}
 	})
 	t.Run("解析失败", func(t *testing.T) {
-		raw, err := net.ListenPacket("udp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		up := resolvingUDPConn{PacketConn: raw, resolve: func(string) ([]netip.Addr, error) { return nil, errors.New("NXDOMAIN") }}
-		c := newSniffPacketConn(context.Background(), sniffUDPMeta(), func(context.Context, route.Meta) (net.PacketConn, error) { return up, nil })
+		up := resolvingUDPConn{PacketConn: sink(t), resolve: func(string) ([]netip.Addr, error) { return nil, errors.New("NXDOMAIN") }}
+		c, billed := billedSniffConn(t, func(context.Context, route.Meta) (net.PacketConn, error) { return up, nil })
 		defer c.Close()
 		dead := M.Socksaddr{Fqdn: "nxdomain.example.test", Port: 9}
 		for range 3 {
@@ -393,8 +481,16 @@ func TestSniffPacketConnBillsOnlyWrittenBytes(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
+		if b := billed.Load(); b != 0 {
+			t.Fatalf("解析失败的包补记了 %d 字节", b)
+		}
 	})
 }
+
+// nopClosePacketConn 让多个包装共用一个上游替身：包装关掉时不关它。
+type nopClosePacketConn struct{ net.PacketConn }
+
+func (nopClosePacketConn) Close() error { return nil }
 
 // 定下来以后调用方还会把原样的域名目标交进来（SS 在没定下来时缓存的 lastAddr 有 30 秒）：包装要在真上游上按出站解析
 // 后发出去，不能丢（缓存没命中时另起 goroutine 解析）。定下来后 resolveUDPAddr 直接按真上游解析，返回能发的地址。

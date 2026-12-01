@@ -146,6 +146,7 @@ func (a *juicityAdapter) handleUDPStream(ctx context.Context, conn *quic.Conn, s
 				a.connErr.addr(StageSession, conn.RemoteAddr(), openErr)
 				continue
 			}
+			billUplink(pc, func(n int64) { a.addTraffic(user, n, 0) })
 			now := time.Now().UnixNano()
 			key := string(rawAddr)
 			r = &juicityUDPRoute{pc: pc, target: target, dest: dest, key: key}

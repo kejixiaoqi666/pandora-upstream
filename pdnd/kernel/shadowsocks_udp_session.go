@@ -175,6 +175,7 @@ func (h *ssUDPHub) establishUDPSession(s *ssUDPSession) (net.PacketConn, error) 
 	if err != nil {
 		return nil, err
 	}
+	billUplink(upstream, func(n int64) { s.sess.up().Add(n) })
 	if sniffing, ok := upstream.(*sniffPacketConn); ok {
 		s.mu.Lock()
 		s.routeSniff = sniffing

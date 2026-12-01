@@ -54,6 +54,7 @@ func (a *vlessAdapter) handleVLESSUDP(ctx context.Context, conn net.Conn, user c
 		return err
 	}
 	defer upstream.Close()
+	billUplink(upstream, func(n int64) { a.addTraffic(user, n, 0) })
 	upstreamAddr, err := resolveUDPAddr(ctx, upstream, target)
 	if err != nil {
 		return err

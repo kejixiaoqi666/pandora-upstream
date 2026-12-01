@@ -112,6 +112,7 @@ func relayUOT(ctx context.Context, conn net.Conn, request *uot.Request, meta rou
 	meta.Network = "udp"
 	routed := newUOTRoutedPacketConn(ctx, env.plane, meta, uotUDPLimits{
 		quota: env.quota, userID: user.ID, limiter: env.limiters.For(user),
+		bill: func(n int64) { sess.up().Add(n) },
 		onDrop: func(err error) {
 			if errors.Is(err, errUOTTargetLimit) {
 				err = udpSessionLimitError(env.protocol)

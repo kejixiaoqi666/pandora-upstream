@@ -369,4 +369,25 @@ func TestSniffedConnectionCountsAuditOnce(t *testing.T) {
 	if got := store.take("in"); len(got) != 1 || got[0].AuditID != 6 || got[0].Hits != 1 {
 		t.Fatalf("嗅探前已拦的应计拦截规则 6 一次：%+v", got)
 	}
+
+	// UDP 同理：quic 规则带审计，嗅出 quic 时计它，不计嗅探前的 meta 会命中的 network:udp 那条。
+	dst := newSniffUDPTarget(t)
+	udpDest := M.SocksaddrFromNet(dst.target.LocalAddr())
+	uplane := sniffTestPlane(t,
+		core.Route{Matcher: map[string]any{"app_protocol": "quic"}, OutboundTag: DirectTag, Audit: 8},
+		core.Route{Matcher: map[string]any{"network": "udp"}, OutboundTag: DirectTag, Audit: 9})
+	uplane.tag, uplane.audits = "in", &store
+	umeta := route.Meta{IP: udpDest.Addr, Port: udpDest.Port, Network: "udp", Protocol: "hysteria2", UserID: 3}
+	pc, err := uplane.ListenUDP(context.Background(), umeta, udpDest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	for _, p := range sniffQUICInitials(t, "video.example.com") {
+		_, _ = pc.WriteTo(p, udpDest.UDPAddr())
+	}
+	dst.recv(t)
+	if got := store.take("in"); len(got) != 1 || got[0].AuditID != 8 || got[0].Hits != 1 {
+		t.Fatalf("UDP 应按嗅出的 quic 计审计 8 一次：%+v", got)
+	}
 }

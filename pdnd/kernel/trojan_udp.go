@@ -105,6 +105,7 @@ func (s *trojanUDPSession) route(ctx context.Context, destination vlessDestinati
 	if err != nil {
 		return nil, err
 	}
+	billUplink(upstream, func(n int64) { s.adapter.addTraffic(s.user, n, 0) })
 	routeCtx, routeCancel := context.WithCancel(ctx)
 	r := &trojanUDPRoute{conn: upstream, cancel: routeCancel}
 	s.routes[key] = r

@@ -18,7 +18,12 @@ import (
 //
 // WriteTo 从不等建上游：SS 的读循环是整个入站共用的，一个会话的中转握手慢不能卡住别的用户。下结论后
 // 建上游另起 goroutine；建好之前到的包有界排队（sniffQueueMax、sniffQueueBytes），满了丢（UDP 允许丢包），
-// 建好后排队的包先按顺序发出，再转为直接发送。建上游失败由之后的读写报出来。
+// 建好后排队的包先按顺序发出，再转为直接发送。建上游失败由之后的读写报出来。上限按定下来之前累计排过的包算，
+// 排空不清零：客户端发得比上游写得快时，排空、再排满不能一直循环下去，会话总能定下来。
+//
+// 计费：调用方按 WriteTo 的返回值记上行。攒下、排队、交给解析 goroutine 的包这时还没发出去，WriteTo 返回 0；
+// 等 connect、resolveAndWrite 真写出去了，按上游收下的字节经 billUplink 登记的回调记到调用方的会话上（没登记的
+// 调用方自己按负载长度计，不在乎返回值）。丢掉的包不计，发出去的照实计：不多扣、也不白给。
 //
 // 域名目标要按选中的那个出站解析（直连按 domain_strategy、中转原样交给远端，见 resolveUDPAddr），可没定下来前
 // 出站还没选：resolveUDPAddr 遇到没定下来的包装把域名原样交来，由包装在建好上游后对真上游解析（connect 里，
@@ -48,7 +53,10 @@ type sniffPacketConn struct {
 	// 以下由 mu 保护。sniffer 只在攒数据时用；pending 是攒下与建上游期间排队的包，建好后发出。
 	sniffer sniff.QUICSniffer
 	pending []sniffPacket
-	size    int
+	// queued、queuedBytes 是定下来之前累计排过的包数与字节（排空不清零，见文件头）。
+	queued, queuedBytes int
+	// bill 把攒下、排队的包真写出去的字节记到调用方的上行计数（billUplink）；nil 表示调用方不按返回值计。
+	bill func(int64)
 	// routed 是建上游时用的（嗅探补全后的）meta，mu 保护，建上游前写好。
 	routed route.Meta
 	// 域名目标在真上游上的解析结果（见文件头），mu 保护：rlast 解析成 raddr，在 rat 时解析；resolving 表示正在解。
@@ -78,7 +86,7 @@ func (c *sniffPacketConn) onTimeout() {
 // takePending 取走攒的包，调用方持有 mu。
 func (c *sniffPacketConn) takePending() []sniffPacket {
 	pkts := c.pending
-	c.pending, c.size = nil, 0
+	c.pending = nil
 	return pkts
 }
 
@@ -110,7 +118,8 @@ func (c *sniffPacketConn) connect(r sniff.Result) {
 		c.mu.Unlock()
 		for _, p := range pkts {
 			if addr, err := c.target(up, p.addr); err == nil {
-				_, _ = up.WriteTo(p.b, addr)
+				n, _ := up.WriteTo(p.b, addr)
+				c.billed(n)
 			}
 		}
 	}
@@ -155,28 +164,28 @@ func (c *sniffPacketConn) target(up net.PacketConn, addr net.Addr) (net.Addr, er
 // queue 把包复制进 pending，调用方持有 mu。
 func (c *sniffPacketConn) queue(p []byte, addr net.Addr) {
 	c.pending = append(c.pending, sniffPacket{b: append([]byte(nil), p...), addr: addr})
-	c.size += len(p)
+	c.queued++
+	c.queuedBytes += len(p)
 }
 
 // WriteTo 不等建上游（见文件头）：攒数据、排队、丢包都在锁里当场办完。
 //
-// 返回值是这次真写给上游的字节数，调用方按它计上行流量。攒下、排队、交给解析 goroutine 的包这会儿都还没发出去，
-// 之后可能发出、也可能被丢（队列满、建上游失败、解析失败、连接关了），一律返回 0：宁少扣、不多扣（丢的不计费）。
-// 代价是嗅探会话开头那几个包（最多 sniffQueueMax 个、sniffQueueBytes 字节）不计上行。
+// 返回值是这次真写给上游的字节数。攒下、排队、交给解析 goroutine 的包这会儿还没发出去，之后可能发出、也可能被丢
+// （队列满、建上游失败、解析失败、连接关了），返回 0；真发出去的由 billed 补记（见文件头「计费」）。
 func (c *sniffPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	c.mu.Lock()
 	switch c.state {
 	case sniffPending:
 		c.queue(p, addr)
 		r, done := c.sniffer.Add(p)
-		if done || len(c.pending) >= sniffMaxPackets || c.size >= sniff.MaxBytes {
+		if done || c.queued >= sniffMaxPackets || c.queuedBytes >= sniff.MaxBytes {
 			c.claim()
 			go c.connect(r)
 		}
 		c.mu.Unlock()
 		return 0, nil
 	case sniffDialing:
-		if len(c.pending) < sniffQueueMax && c.size+len(p) <= sniffQueueBytes {
+		if c.queued < sniffQueueMax && c.queuedBytes+len(p) <= sniffQueueBytes {
 			c.queue(p, addr)
 		}
 		c.mu.Unlock()
@@ -210,7 +219,28 @@ func (c *sniffPacketConn) resolveAndWrite(up net.PacketConn, p []byte, addr net.
 	c.resolving = false
 	c.mu.Unlock()
 	if err == nil {
-		_, _ = up.WriteTo(p, resolved)
+		n, _ := up.WriteTo(p, resolved)
+		c.billed(n)
+	}
+}
+
+// billUplink 登记嗅探包装补记上行的回调：攒下、排队的包真写出去以后，按上游收下的字节调 bill（见文件头「计费」）。
+// 按 WriteTo 返回值计上行的调用方要在 ListenUDP 之后、第一次 WriteTo 之前调；上游不是嗅探包装时什么都不做。
+func billUplink(conn net.PacketConn, bill func(int64)) {
+	if c, ok := conn.(*sniffPacketConn); ok {
+		c.mu.Lock()
+		c.bill = bill
+		c.mu.Unlock()
+	}
+}
+
+// billed 把 connect、resolveAndWrite 真写出去的 n 字节记到调用方（WriteTo 当时返回了 0）。
+func (c *sniffPacketConn) billed(n int) {
+	c.mu.Lock()
+	bill := c.bill
+	c.mu.Unlock()
+	if n > 0 && bill != nil {
+		bill(int64(n))
 	}
 }
 
@@ -239,7 +269,7 @@ func (c *sniffPacketConn) settledUpstream() net.PacketConn {
 }
 
 func (c *sniffPacketConn) Close() error {
-	return c.close(func() { c.pending, c.size = nil, 0 })
+	return c.close(func() { c.pending = nil })
 }
 
 func (c *sniffPacketConn) LocalAddr() net.Addr {

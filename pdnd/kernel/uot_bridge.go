@@ -60,6 +60,8 @@ type uotUDPLimits struct {
 	onDrop  func(error)
 	idle    time.Duration
 	limiter *rate.Limiter
+	// bill 记嗅探包装补记的上行（billUplink）：调用方按 WriteTo 的返回值计上行，攒下、排队后才发出的包由它补上。
+	bill func(int64)
 }
 
 type uotUpstream struct {
@@ -131,6 +133,7 @@ func (c *uotRoutedPacketConn) ensureUpstream(destination M.Socksaddr) (*uotUpstr
 	if err != nil {
 		return nil, err
 	}
+	billUplink(conn, c.limits.bill)
 	upstream := newUOTUpstream(conn)
 	c.mu.Lock()
 	if c.closed {
