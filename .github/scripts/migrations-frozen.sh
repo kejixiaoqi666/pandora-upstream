@@ -3,21 +3,29 @@
 #
 #   bash .github/scripts/migrations-frozen.sh [要检查的提交，缺省 HEAD]
 #
-# 基准是带迁移清单（build-release.sh 生成 deploy/MIGRATE-MANIFEST）的最近一个 v* 标签：从这一版起，面板机在迁移前按清单
-# 核库里已执行的迁移，改过的已发布迁移会让之后的升级被拒（确认变量也放不过）。还没有这样的标签就跳过。
-# 要完整历史与标签（actions/checkout 的 fetch-depth: 0）。
+# 基准是被检查的提交之前、带迁移清单（build-release.sh 生成 deploy/MIGRATE-MANIFEST）的最近一个 v* 标签：从这一版起，
+# pandora migrate 每次执行都把迁移的 sha256 记进账表、下一次先对账，改过的已发布迁移会让之后的升级被拒（确认变量也放不过）。
+# 打在被检查的提交自己身上的标签不算基准（那样永远和自己比），取它前面的一个。还没有这样的标签就跳过。
+# 要完整历史与标签（actions/checkout 的 fetch-depth: 0）：浅克隆找不到基准会悄悄跳过，所以直接判红。
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 head="${1:-HEAD}"
 dir=panel/db/migrations
 
+if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+  echo "浅克隆：没有完整历史与标签，找不到基准。checkout 要 fetch-depth: 0" >&2
+  exit 1
+fi
+head_commit="$(git rev-parse --verify "$head^{commit}")"
+
 base=""
 while IFS= read -r t; do
+  [ "$(git rev-parse "$t^{commit}")" != "$head_commit" ] || continue
   # 不用 git show | grep -q：pipefail 下 grep 提前退出会让 git show 挨 SIGPIPE
   case "$(git show "$t:panel/deploy/build-release.sh" 2>/dev/null || true)" in
     *MIGRATE-MANIFEST*) base="$t"; break ;;
   esac
-done < <(git tag -l 'v*' --sort=-creatordate)
+done < <(git tag -l 'v*' --merged "$head_commit" --sort=-creatordate)
 if [ -z "$base" ]; then
   echo "还没有带清单的发布，跳过"
   exit 0
@@ -50,7 +58,7 @@ for path in "${!old[@]}"; do
 done
 
 if [ "${#bad[@]}" -gt 0 ]; then
-  printf '%s\n' "已发布（$base）的迁移只能新增更高的号，不能改、删、改名：面板机迁移前按清单核内容，改过的会让之后的升级被拒（RUNBOOK 第 23 章）。要改行为另写新迁移；撤回下面这些改动：" >&2
+  printf '%s\n' "已发布（$base）的迁移只能新增更高的号，不能改、删、改名：面板机迁移前按账表核内容，改过的会让之后的升级被拒（RUNBOOK 第 23 章）。要改行为另写新迁移；撤回下面这些改动：" >&2
   printf '  %s\n' "${bad[@]}" | sort >&2
   exit 1
 fi
