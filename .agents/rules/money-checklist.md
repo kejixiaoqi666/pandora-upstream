@@ -120,6 +120,7 @@ globs:
 - **去重表只备结构，恢复后重发再扣一次**（PR #76 的 `panel/internal/pkg/dbbackup/tables.go` 把 `node_traffic_reports` 列进只备结构的遥测表，`quota_balances` 在核心备份）。真跑 `pg_dump` 按正式名单排除 → `pg_restore`：去重表 0 行、已扣 300 字节；经真实的 node → usage → subscription 重放同一个 report_id，变成 600。源库上重放仍是 300。
 - **节点墙钟回拨，过了去重期的报告被重发**（PR #76 的 `pdnd/node/report.go` `flushTraffic` 用 `now.Round(0).Sub(sealedAt.Round(0)) >= maxInflightAge`，去掉了单调读数；面板 `purge_node_traffic_reports` 去重下限 3 天，迁移 00198）。节点实际过了 80 小时、墙钟回拨 40 小时 → 当成 40 小时、重连后照发；面板已删掉 80 小时前的去重行 → 扣量 300 → 600。
 - 去重表只备结构那条：已在 PR #91 修，提交 3031805b。去重键另建瘦表 `node_traffic_report_keys`（键、收到时间、摘要）归核心备份，入账先写它、键是新的才留档，按它判重放；留档表照旧只备结构；迁移回填 3 天内的已有上报。
+- 二轮审查（PR #91）又查出三处，都已修：去重键清掉、留档还在的第 4 天重发，摘要先取了刚插进去的键自己的（永远相等），不同内容也判重放，改成留档优先；迁移 00202 的 Down 在只恢复过核心备份的库上会丢掉 3 天内的键、退回旧版后重发再扣，改成拒绝回退；`retention:node` 一张表出错就返回，后面的去重键不清，改成接着清、`errors.Join` 返回。
 - 墙钟回拨那条：已在 PR #91 修，提交 48809d72。节点端封好时同时记墙钟与单调钟，任一个满 48 小时就丢（`sealedReport.expired`）。
 
 测试必须怎么覆盖：
