@@ -135,7 +135,7 @@ proxy-groups:
     proxies:
       - pandora
 rules:
-  - DST-PORT,%d,DIRECT
+  - AND,((NETWORK,TCP),(DST-PORT,%d)),DIRECT
   - MATCH,pandora-group
 `, mixedPort, serverPort, u.String(), base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), shortID,
 		readyProbe.Port)
@@ -198,7 +198,8 @@ func reserveMihomoUDPPort(t *testing.T) int {
 // waitMihomoReady 等 Mihomo 真正放行连接。
 // Mihomo 先开 mixed 口，配置全部应用完才放行连接（executor.ApplyConfig 末尾的 tunnel.OnRunning）。
 // 这之间进来的连接握完 SOCKS 就被关掉，不拨出站、也不写日志，会被误判成协议不通。
-// 所以配置的 rules 要以「DST-PORT,<probe 端口>,DIRECT」开头，这里经它连本地回声口，回得来才算就绪。
+// 所以配置的 rules 要以「AND,((NETWORK,TCP),(DST-PORT,<probe 端口>)),DIRECT」开头，这里经它连本地回声口，回得来才算就绪。
+// 只放行 TCP：探针端口与用例里 UDP 目标的端口号碰巧相同时，那份 UDP 流量也不会绕开被测的 pdnd 走直连。
 func waitMihomoReady(t *testing.T, mixedPort int, probe *net.TCPAddr, logPath string) {
 	t.Helper()
 	probeOnce := func() error {

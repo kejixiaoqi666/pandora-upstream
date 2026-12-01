@@ -504,7 +504,7 @@ proxy-groups:
     proxies:
       - pandora
 rules:
-  - DST-PORT,%d,DIRECT
+  - AND,((NETWORK,TCP),(DST-PORT,%d)),DIRECT
   - MATCH,pandora-group
 `, mixedPort, tc.proxy(serverPort, secret), readyProbe.Port)
 
