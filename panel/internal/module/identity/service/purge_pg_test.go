@@ -78,6 +78,25 @@ func TestPGPurgeUser(t *testing.T) {
 	mustExec(`INSERT INTO guard_verdicts (user_id, verdict, score, rules) VALUES (?, 'watch', 10, 1)`, target.ID)
 	mustExec(`INSERT INTO guard_gateway_history (source_id, batch_id, kind, at, user_id, ip, source_quality, summary, evidence, sha256)
 		VALUES (?, ?, 'request', now(), ?, '127.0.0.1', 'loopback', '历史来源', '\x01', decode(repeat('00',32),'hex'))`, "legacy:request:"+fmt.Sprint(time.Now().UnixNano()), uuid.New(), target.ID)
+	// 分流规则审计（00178）按订阅的 node_uid 记命中次数：两份订阅各一行，另有一行不属于他的对照行要留着。
+	// 订阅 A 清除后整行删掉，事后已不能经 subscriptions 查到它的 node_uid，所以先记下两份的 node_uid。
+	var auditID int64
+	var auditServer uuid.UUID
+	if err := e.row(ctx, `INSERT INTO audit_names (name) VALUES (?) RETURNING id`, "pg-"+uuid.NewString()[:8]).Scan(&auditID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.row(ctx, `INSERT INTO servers (name) VALUES (?) RETURNING id`, "pg-purge-"+uuid.NewString()[:8]).Scan(&auditServer); err != nil {
+		t.Fatal(err)
+	}
+	var uids [2]int64
+	for i, sub := range []uuid.UUID{subA, subB} {
+		if err := e.row(ctx, `INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits)
+			SELECT node_uid, current_date, ?, ?, 3 FROM subscriptions WHERE id = ? RETURNING node_uid`, auditID, auditServer, sub).Scan(&uids[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	otherUID := uids[0] + uids[1] + 1_000_000 // 不属于任何订阅的 node_uid，清除时不该被动到
+	mustExec(`INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits) VALUES (?, current_date, ?, ?, 7)`, otherUID, auditID, auditServer)
 	// 00179 补删的表：在要删的订阅 A、保留的订阅 B 和工单消息上各挂一份（replica 下外键不级联，漏删就是悬空行）
 	for i, sub := range []uuid.UUID{subA, subB} {
 		mustExec(`INSERT INTO guard_sub_rule_hits (subscription_id, owner_user_id, rule_code, score) VALUES (?, ?, 'pg-rule', 5)`, sub, target.ID)
@@ -117,6 +136,10 @@ func TestPGPurgeUser(t *testing.T) {
 		t.Fatal("预览不该删任何东西")
 	}
 
+	// 访问留证打包块 2 + 分流规则审计日汇总 2（对照行不算）
+	if info.Counts["subscription_logs"] != 4 {
+		t.Errorf("预览的订阅日志条数应含分流规则审计：%+v", info.Counts)
+	}
 	// 网关历史 1 + 风控判定 1 + 订阅风控（命中、判定各 2）+ 内鬼组记录 1 + 拦截记录 2
 	if info.Counts["guard_records"] != 9 {
 		t.Fatalf("预览必须含网关历史：%+v", info.Counts)
@@ -159,6 +182,15 @@ func TestPGPurgeUser(t *testing.T) {
 		if n := count(q, target.ID); n != 0 {
 			t.Fatalf("应已清空：%s → %d", q, n)
 		}
+	}
+	// 被删的订阅 A、保留的订阅 B 的命中汇总都要清掉，别人的对照行留着
+	for i, uid := range uids {
+		if n := count(`SELECT count(*) FROM audit_daily WHERE node_uid = ?`, uid); n != 0 {
+			t.Errorf("订阅 %s 的分流规则审计日汇总应已清空，还剩 %d 行", []string{"A（删除）", "B（保留）"}[i], n)
+		}
+	}
+	if count(`SELECT count(*) FROM audit_daily WHERE node_uid = ?`, otherUID) != 1 {
+		t.Fatal("不属于他的分流规则审计日汇总不该被删")
 	}
 	if count(`SELECT count(*) FROM ticket_messages WHERE ticket_id = ?`, ticketID) != 0 {
 		t.Fatal("工单消息应已删")
