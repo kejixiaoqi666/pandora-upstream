@@ -50,7 +50,7 @@ type Rule struct {
 	OutboundTag string
 
 	domains          map[string]bool // 精确匹配
-	suffixes         *suffixSet      // 后缀集合（index.go），条数多时查找次数只与域名标签数有关
+	suffixes         suffixSet       // 后缀集合（index.go），条数多时查找次数只与域名标签数有关
 	keywords         []string
 	regexps          []*regexp.Regexp
 	cidrs            *ipSet // 网段区间表（index.go），二分查找
@@ -356,7 +356,7 @@ func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
 }
 
 func (r *Rule) hasDomainCond() bool {
-	return len(r.domains) > 0 || r.suffixes != nil ||
+	return len(r.domains) > 0 || len(r.suffixes.small) > 0 || r.suffixes.big != nil ||
 		len(r.keywords) > 0 || len(r.regexps) > 0
 }
 
@@ -378,8 +378,14 @@ func (r *Rule) matchDomain(d string) bool {
 	}
 	// 后缀必须落在标签边界上：suffix "example.com" 应当命中
 	// "a.example.com" 和 "example.com" 本身，但不能命中
-	// "notexample.com" —— 那是两个完全不同的域名。suffixSet 两种结构都按这个语义比较。
-	if r.suffixes != nil && r.suffixes.match(d) {
+	// "notexample.com" —— 那是两个完全不同的域名。小表逐个比较（循环留在这里，见 suffixSet），大表查 map。
+	for _, s := range r.suffixes.small {
+		if d == s || (len(d) > len(s) && strings.HasSuffix(d, s) &&
+			d[len(d)-len(s)-1] == '.') {
+			return true
+		}
+	}
+	if r.suffixes.big != nil && r.suffixes.matchBig(d) {
 		return true
 	}
 	for _, k := range r.keywords {

@@ -16,9 +16,11 @@ import (
 
 // suffixSet 是域名后缀集合，值是不带前导点的小写后缀。
 //
-// 条数少时逐个比较（几条后缀比查 map 快，线上常见的就是这种）；
-// 超过 smallSuffixMax 条改查 map：从完整域名开始，每次去掉最左边一个标签再查一次，
+// 条数少时逐个比较（几条后缀比查 map 快，线上常见的就是这种），循环写在 Rule.matchDomain 里：
+// 放进方法会多一次调用与指针解引用，小表域名不中时慢约 8%（bench-compare，n=20）。
+// 超过 smallSuffixMax 条改查 map（matchBig）：从完整域名开始，每次去掉最左边一个标签再查一次，
 // 次数等于域名的标签数（通常 2–5 次），与规则里有多少后缀无关。子串查 map 不分配内存。
+// 两者只有一个非空；值类型，零值是空集合。
 type suffixSet struct {
 	small []string
 	big   map[string]struct{}
@@ -27,16 +29,13 @@ type suffixSet struct {
 // smallSuffixMax 是逐个比较的上限，按基准测试取的分界（16 条左右两种做法耗时相当）。
 const smallSuffixMax = 16
 
-func newSuffixSet(list []string) *suffixSet {
-	if len(list) == 0 {
-		return nil
-	}
+func newSuffixSet(list []string) suffixSet {
 	uniq := make(map[string]struct{}, len(list))
 	for _, v := range list {
 		uniq[v] = struct{}{}
 	}
 	if len(uniq) > smallSuffixMax {
-		return &suffixSet{big: uniq}
+		return suffixSet{big: uniq}
 	}
 	small := make([]string, 0, len(uniq))
 	for _, v := range list {
@@ -45,19 +44,11 @@ func newSuffixSet(list []string) *suffixSet {
 			delete(uniq, v)
 		}
 	}
-	return &suffixSet{small: small}
+	return suffixSet{small: small}
 }
 
-func (s *suffixSet) match(d string) bool {
-	if s.big == nil {
-		for _, v := range s.small {
-			// 后缀必须落在标签边界上。
-			if d == v || (len(d) > len(v) && strings.HasSuffix(d, v) && d[len(d)-len(v)-1] == '.') {
-				return true
-			}
-		}
-		return false
-	}
+// matchBig 查大表（big 非空时才调）。
+func (s suffixSet) matchBig(d string) bool {
 	for {
 		if _, ok := s.big[d]; ok {
 			return true

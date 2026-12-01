@@ -43,12 +43,13 @@ func TestSuffixSetMatchesNaive(t *testing.T) {
 		"co.uk", "uk", "b.c.d", "z.a.b.c.d", "x", "a.x", "ax", "a.", "a..b", ".", "",
 	}
 	for _, l := range [][]string{list, big} {
-		set := newSuffixSet(l)
-		if (set.big != nil) != (len(l) > smallSuffixMax) {
+		// 经规则的匹配路径查（小表的循环在 matchDomain 里）。
+		r := Rule{suffixes: newSuffixSet(l)}
+		if (r.suffixes.big != nil) != (len(l) > smallSuffixMax) {
 			t.Fatalf("%d 条后缀选错了结构", len(l))
 		}
 		for _, d := range cases {
-			if got, want := set.match(d), naiveSuffix(l, d); got != want {
+			if got, want := r.matchDomain(d), naiveSuffix(l, d); got != want {
 				t.Errorf("%d 条，域名 %q：索引 %v，逐个比较 %v", len(l), d, got, want)
 			}
 		}
