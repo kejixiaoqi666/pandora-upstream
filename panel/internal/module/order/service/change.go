@@ -188,6 +188,7 @@ func quoteChangeLines(ctx context.Context, s *Service, userID uuid.UUID, in Quot
 				}
 				q.Discount, q.CouponCode, q.CouponError = disc, cc, ce
 				detail.LegacyPaid = src.basis.LegacyPaid
+				detail.LegacyChain = src.basis.LegacyChain
 				if src.basis.Estimated {
 					detail.Estimated = true
 					detail.Worth = q.Credit

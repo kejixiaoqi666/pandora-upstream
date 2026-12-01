@@ -63,6 +63,8 @@ type prorationBasis struct {
 	// LegacyPaid 为 true 表示 Value 取自旧系统留档里最近一笔实付（legacy_orders），不是按在售价估的；
 	// 不是 Estimated 时就是留档实付为 0（Value 为 0，没有可抵的钱）
 	LegacyPaid bool
+	// LegacyChain 为 true 表示 LegacyPaid 的 Value 含最近那张升级单顺着折抵追到的旧单实付（以原套餐一期价为上限）
+	LegacyChain bool
 }
 
 // trafficWindow 是订阅套餐的流量主行：上限不含送的与加油包（那些在 bonus 里），已用量全记在上限上（偏向少折，同一次性）。
@@ -84,6 +86,8 @@ type CreditDetail struct {
 	Estimated bool
 	// LegacyPaid 为真表示 Paid 是旧系统留档里这位用户最近一笔实付；Estimated 为假时就是实付为 0、没有可抵的钱
 	LegacyPaid bool
+	// LegacyChain 为真表示 Paid 是最近那张升级单顺着折抵（offset）追出来的：含被它折抵掉的那几单的实付，最多算原套餐一期价
+	LegacyChain bool
 	// Worth 是估算时按比例算出的抵扣（封顶前）；封顶后实际抵的在报价的 credit。只有 Estimated 时填
 	Worth decimal.Decimal
 }

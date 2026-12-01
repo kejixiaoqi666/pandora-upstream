@@ -7,7 +7,8 @@ package service
 //	       比例不超过 1，所以抵扣最多折到当初实付（用户 2026-11-30 定，待拍板第 64 项：到期日在 100 年后的迁入订阅
 //	       按旧的「本期总时长 × 日价」估出的钱远超当初实付，一例几百元）。最近一笔实付为 0（全免券、赠送、手工 0 元）就按 0，
 //	       抵扣为 0，不跳过它去找更早的单、也不落到一期价（PR #73 补审 B1）；最近一笔是升级单的，旧系统把之前的单折抵进了它，
-//	       按它自己的实付加上顺着折抵追到的旧单实付算（offsetFundedPaid，待拍板第 92 项）。
+//	       按 max(它自己的实付, min(自己的实付 + 顺着折抵追到的旧单实付, 原套餐一期在售价)) 算（offsetClaimed、legacyPaid.value，
+//	       待拍板第 92、95 项）。
 //	一期价 留档里一笔这几种已完成的单都没有的：把原套餐「现在在售」的一期价当作实付（与这一份价格快照同周期的那一档，没有同周期的取在售里
 //	       一期价最低的一档），同样本期整段当付费时长、同一个比例，抵扣最多折到这一期价（用户 2026-11-30 定）。
 //	上限   两种的抵扣都最多抵到新价（优惠后）：只抵不退，不会像 11-11 那样退进现金余额（11-16 查出过一笔几百元的）
@@ -70,22 +71,39 @@ func importedPaidBasis(b prorationBasis, paid decimal.Decimal, legacy bool) pror
 // legacyPaidKinds 是算迁入订阅实付的旧订单种类：升级单也是这一份当前套餐付的钱（旧系统升级后把之前的单记成「已折抵」）。
 var legacyPaidKinds = []string{"new", "renewal", "upgrade"}
 
-// legacyPaidByUser 取 users 各自留档里最近一笔已完成的新购、续费或升级单的实付（总额 + 余额抵扣，两列在这里用 decimal 加）。
+// legacyPaid 是一位用户留档里最近一笔已完成的新购、续费或升级单的实付（总额 + 余额抵扣，两列在这里用 decimal 加）：
+// Own 是这一单自己的实付；Claimed 只有升级单有，是它顺着折抵（offset）认领到的旧单实付合计（offsetClaimed）。
+type legacyPaid struct {
+	Own, Claimed decimal.Decimal
+}
+
+// value 是这一期当作实付的钱与它是不是追出来的（待拍板第 95 项，12-01 定）：max(Own, min(Own + Claimed, 原套餐一期在售价))。
+// 旧系统换套餐时把用户全部已完成的单记成已折抵，只把「合计 × 剩余比例」抵进新单、多出的退回旧余额（Xboard
+// OrderService::getSurplusValue / open，PR #89 补审阻塞 1），留档里没有抵进去多少，追到的全额里含用掉的与退走的钱，
+// 所以以一期价为上限；升级单自己付的钱不因上限少算。没有可用的一期价（hasPrice 为假）时不用追到的，只按 Own。
+func (p legacyPaid) value(onePeriod decimal.Decimal, hasPrice bool) (decimal.Decimal, bool) {
+	if !p.Claimed.IsPositive() || !hasPrice {
+		return p.Own, false
+	}
+	v := decimal.Max(p.Own, decimal.Min(p.Own.Add(p.Claimed), onePeriod))
+	return v, v.GreaterThan(p.Own)
+}
+
+// legacyPaidByUser 取 users 各自留档里最近一笔已完成的新购、续费或升级单的实付。
 // 不按金额过滤：最近一笔实付为 0（如全免券续的一期）照样是这个人的记录，值为 0；只有留档里一笔也没有的才不在结果里，
 // 由调用方按一期价兜底。不能先滤掉 0 元单，否则会落到一期价、或错拿更早的一笔正价单（PR #73 补审 B1）。
-// 最近一笔是升级单的（不论自己付没付钱）：旧系统把之前的单折抵进了这一单，顺着折抵追到被折抵的旧单，按它自己的实付加上
-// 它们的实付算（offsetFundedPaid，待拍板第 92 项；付过钱的也追是协调线程 12-01 定）。
-func (s *Service) legacyPaidByUser(ctx context.Context, users []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+// 最近一笔是升级单的（不论自己付没付钱）：旧系统把之前的单折抵进了这一单，顺着折抵认领被折抵的旧单（offsetClaimed，
+// 待拍板第 92 项；付过钱的也追是协调线程 12-01 定），上限由调用方按一期价定（legacyPaid.value）。
+func (s *Service) legacyPaidByUser(ctx context.Context, users []uuid.UUID) (map[uuid.UUID]legacyPaid, error) {
 	rows, err := s.repo.LegacyLastPaidByUser(ctx, users, legacyPaidKinds, false)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[uuid.UUID]decimal.Decimal, len(rows))
+	out := make(map[uuid.UUID]legacyPaid, len(rows))
 	latest := map[uuid.UUID]repo.LegacyLastPaidRow{}
 	var trace []uuid.UUID
 	for _, r := range rows {
-		paid := legacyRowPaid(r)
-		out[r.UserID] = paid
+		out[r.UserID] = legacyPaid{Own: legacyRowPaid(r)}
 		if r.Kind == legacyUpgrade {
 			latest[r.UserID] = r
 			trace = append(trace, r.UserID)
@@ -103,7 +121,9 @@ func (s *Service) legacyPaidByUser(ctx context.Context, users []uuid.UUID) (map[
 		byUser[r.UserID] = append(byUser[r.UserID], r)
 	}
 	for _, u := range trace {
-		out[u] = offsetFundedPaid(byUser[u], latest[u])
+		p := out[u]
+		p.Claimed = offsetClaimed(byUser[u], latest[u])
+		out[u] = p
 	}
 	return out, nil
 }
@@ -115,56 +135,58 @@ const (
 
 func legacyRowPaid(r repo.LegacyLastPaidRow) decimal.Decimal { return r.Total.Add(r.Balance) }
 
-// offsetFundedPaid 算升级单 target 这一期用户实际投进去的钱（待拍板第 92 项，12-01 定）：它自己的实付，加上它认领的折抵单的实付。
-// rows 是这个用户已完成与已折抵（offset）的新购、续费、升级单，按 created_at、旧系统订单号从早到晚。
+// offsetClaimed 算升级单 target 顺着折抵认领到的旧单实付合计（待拍板第 92 项，12-01 定）。rows 是这个用户已完成与已折抵
+// （offset）的新购、续费、升级单，按 created_at、旧系统订单号从早到晚。
 //
-// 旧系统升级时把用户之前已完成的单记成「已折抵」、按它们的剩余价值抵新单的价钱，升级单只记补的差价（抵到 0 就是 0 元升级单）。
-// 只看升级单自己付的那部分会少抵，所以付没付钱都往下追（付过钱的也追是协调线程 12-01 定，理由同第 92 项：按这一期实际投进去的
-// 钱算）；全免券、赠送、手工改成 0 元的升级单前面没有可认领的折抵单，结果为 0。
-// 留档里没有升级单与被折抵单之间的关联字段，只能按时间认：一张升级单认领「created_at 不晚于它（同一时刻也算）、在上一张认领过的
-// 升级单之后」还没被认领的折抵单，也就是从早到晚走一遍、每张升级单把手里攒着的折抵单全部收走。被收走的升级单自己也被折抵时
-// （链式），它按同样的办法算出的值（自己的实付 + 它认领的）再交给下一张。
-// 时间只到秒（Xboard 存 Unix 秒），同一秒里的先后只能靠订单号排，是已知限制。拿不准的只有同一时刻有几张升级单：这一刻的折抵单
-// 都交给 target（target 不在这一刻时交给订单号最大、最靠后的那张），越靠后越可能一路传到 target，对用户有利。
-// 每张旧单的实付最多被计一次，结果不超过 target 与被认领旧单实付的合计。
-func offsetFundedPaid(rows []repo.LegacyLastPaidRow, target repo.LegacyLastPaidRow) decimal.Decimal {
-	var pool []decimal.Decimal // 还没被认领的折抵单各自的值
+// 旧系统升级时把用户之前已完成的单记成「已折抵」、按它们的剩余价值抵新单的价钱，升级单只记补的差价（抵到 0 就是 0 元升级单）；
+// 全免券、赠送、手工改成 0 元的升级单前面没有可认领的折抵单，结果为 0。留档里没有升级单与被折抵单之间的关联字段，只能按时间认：
+// 一张升级单认领「created_at 不晚于它、在上一张认领过的升级单之后」还没被认领的折抵单，也就是从早到晚走一遍、每张升级单把
+// 攒着的折抵单全部收走。被收走的升级单自己也被折抵时（链式），它的值（自己的实付 + 它认领的，不设上限；上限只在最后按
+// target 所在订阅的一期价定）再交给下一张。每张旧单的实付最多被计一次。
+//
+// 时间只到秒（Xboard 存 Unix 秒），同一秒里的先后只能靠旧系统订单号排，是已知限制。同一秒里有几张升级单时，按订单号逐张
+// 处理这一秒之前攒下的折抵单（上一张认领过的不再往下传，PR #89 补审阻塞 2）；只有这一秒新出的非升级折抵单分不清归谁，
+// 偏向用户交给 target（target 不在这一秒时交给订单号最大、最靠后的那张，越靠后越可能一路传到 target）。
+func offsetClaimed(rows []repo.LegacyLastPaidRow, target repo.LegacyLastPaidRow) decimal.Decimal {
+	pool := decimal.Zero // 这一秒之前攒下、还没被认领的折抵单的值
 	for i := 0; i < len(rows) && !rows[i].CreatedAt.After(target.CreatedAt); {
 		j := i
 		for j < len(rows) && rows[j].CreatedAt.Equal(rows[i].CreatedAt) {
 			j++
 		}
-		group := rows[i:j]
+		fresh := decimal.Zero // 这一秒新出的非升级折抵单
+		var ups []repo.LegacyLastPaidRow
+		for _, r := range rows[i:j] {
+			switch {
+			case r.Kind == legacyUpgrade:
+				ups = append(ups, r)
+			case r.Status == legacyOffset:
+				fresh = fresh.Add(legacyRowPaid(r))
+			}
+		}
 		i = j
-		claimer := -1
-		for k, r := range group {
-			if r.Kind != legacyUpgrade {
-				continue
-			}
-			claimer = k
-			if r.SourceOrderID == target.SourceOrderID {
-				break
-			}
-		}
-		for k, r := range group {
-			if k != claimer && r.Status == legacyOffset {
-				pool = append(pool, legacyRowPaid(r))
-			}
-		}
-		if claimer < 0 {
+		if len(ups) == 0 {
+			pool = pool.Add(fresh)
 			continue
 		}
-		c := group[claimer]
-		v := legacyRowPaid(c)
-		for _, p := range pool {
-			v = v.Add(p)
+		receiver := ups[len(ups)-1].SourceOrderID
+		for _, u := range ups {
+			if u.SourceOrderID == target.SourceOrderID {
+				receiver = u.SourceOrderID
+			}
 		}
-		pool = pool[:0]
-		if c.SourceOrderID == target.SourceOrderID {
-			return v
-		}
-		if c.Status == legacyOffset {
-			pool = append(pool, v)
+		for _, u := range ups {
+			claimed := pool
+			pool = decimal.Zero
+			if u.SourceOrderID == receiver {
+				claimed = claimed.Add(fresh)
+			}
+			if u.SourceOrderID == target.SourceOrderID {
+				return claimed
+			}
+			if u.Status == legacyOffset {
+				pool = legacyRowPaid(u).Add(claimed)
+			}
 		}
 	}
 	return decimal.Zero
@@ -204,24 +226,41 @@ func (s *Service) estimateImported(ctx context.Context, srcs []basisSource, base
 		return err
 	}
 	prices := map[uuid.UUID][]catalogsvc.Price{}
-	for _, src := range srcs {
-		if !imported[src.Sub.ID] {
-			continue
-		}
-		if amount, ok := paid[src.Sub.UserID]; ok {
-			bases[src.Sub.ID] = importedPaidBasis(bases[src.Sub.ID], amount, true)
-			continue
-		}
+	// onePeriod 是 src 原套餐一期在售价（onePeriodPrice）：没有记录时当作实付，追出来的实付以它为上限，两处取同一档
+	onePeriod := func(src basisSource) (decimal.Decimal, bool, error) {
 		ps, ok := prices[src.Sub.PlanID]
 		if !ok {
 			detail, err := s.catalog.GetPlan(ctx, src.Sub.PlanID)
 			if err != nil {
-				return err
+				return decimal.Zero, false, err
 			}
 			ps = detail.Prices
 			prices[src.Sub.PlanID] = ps
 		}
-		if price, ok := onePeriodPrice(ps, src.Sub.Price.Interval, src.Sub.Price.IntervalCount); ok {
+		price, ok := onePeriodPrice(ps, src.Sub.Price.Interval, src.Sub.Price.IntervalCount)
+		return price, ok, nil
+	}
+	for _, src := range srcs {
+		if !imported[src.Sub.ID] {
+			continue
+		}
+		p, recorded := paid[src.Sub.UserID]
+		if recorded && !p.Claimed.IsPositive() {
+			bases[src.Sub.ID] = importedPaidBasis(bases[src.Sub.ID], p.Own, true)
+			continue
+		}
+		price, hasPrice, err := onePeriod(src)
+		if err != nil {
+			return err
+		}
+		if recorded {
+			v, chain := p.value(price, hasPrice)
+			b := importedPaidBasis(bases[src.Sub.ID], v, true)
+			b.LegacyChain = chain
+			bases[src.Sub.ID] = b
+			continue
+		}
+		if hasPrice {
 			bases[src.Sub.ID] = importedPaidBasis(bases[src.Sub.ID], price, false)
 		}
 	}
