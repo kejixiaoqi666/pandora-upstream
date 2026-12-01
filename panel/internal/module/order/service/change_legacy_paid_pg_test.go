@@ -54,6 +54,14 @@ func (c legacyChange) oldTier(t *testing.T, cents int64, interval string, count 
 	}
 }
 
+// archivedTierAt 给原套餐插一条 ago 之前建的、已下架的价（同一事务里 now() 相同，先后靠显式 created_at）。
+func (c legacyChange) archivedTierAt(t *testing.T, cents int64, interval string, count int, ago time.Duration) {
+	t.Helper()
+	c.e.mustExec(t, c.ctx, `INSERT INTO prices (plan_id, plan_kind, unit_amount, billing_interval, interval_count, status, created_at)
+		VALUES (?, 'subscription', ?, ?, ?, 'archived', now() - ? * interval '1 second')`,
+		c.planA, money.FromCents(cents), interval, count, int64(ago/time.Second))
+}
+
 // archiveOldTier 下架原套餐 (interval, count) 那一档在售价。
 func (c legacyChange) archiveOldTier(t *testing.T, interval string, count int) {
 	t.Helper()
@@ -310,6 +318,15 @@ func TestPlanChangeImportedUpgradeCapFollowsUpgradeTier(t *testing.T) {
 		}, "200.00", "193.33"},
 		{"E1 月付升级、月档已下架、只剩年档、快照年付：按月折算", 2000, "0", "monthly", "0", day, 29 * day, onlyYear200, "16.66", "16.11"},
 		{"季付升级、只剩年档：按月折算三个月", 2000, "0", "quarterly", "0", day, 29 * day, onlyYear200, "50.00", "48.33"},
+		// 第六轮补审阻塞（GPT PG18 实跑）：年档先 180、后来改成 0 并下架，最近一次是 0 元：min(240, 0) = 0，按自己付的 2，
+		// 剩 21/30，抵 2 × 21/30 = 1.40（d81257a0 跳过 0 元取到 180，抵 126.00）
+		{"最近一次下架的年档是 0 元、更早有过 180：上限 0", 2000, "2.00", "yearly", "0", 9 * day, 21 * day, func(t *testing.T, c legacyChange) {
+			c.archivedTierAt(t, 18000, "year", 1, 60*day)
+			c.archivedTierAt(t, 0, "year", 1, 30*day)
+		}, "2.00", "1.40"},
+		{"年档从来只有 0 元：上限 0", 2000, "2.00", "yearly", "0", day, 29 * day, func(t *testing.T, c legacyChange) {
+			c.archivedTierAt(t, 0, "year", 1, 30*day)
+		}, "2.00", "1.93"},
 		{"年档缺失、折出来的也减优惠", 2000, "0", "yearly", "5.00", day, 29 * day, nil, "235.00", "227.16"},
 		{"优惠超过折出来的价、自己付了 2：按自己付的", 2000, "2.00", "yearly", "300.00", day, 29 * day, nil, "2.00", "1.93"},
 		{"全无正价：只认自己付的", 2000, "10.00", "monthly", "0", day, 29 * day, func(t *testing.T, c legacyChange) {

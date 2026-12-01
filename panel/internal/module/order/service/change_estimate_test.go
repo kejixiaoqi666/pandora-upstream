@@ -167,6 +167,9 @@ func TestLegacyPaidCapPeriodTier(t *testing.T) {
 		{"下架过几次，最近的是 210：min(240, 210)", newer210, "yearly", "0", "210"},
 		{"下架过几次，最近的是 260：min(240, 260)", newer260, "yearly", "0", "240"},
 		{"下架过几次，最近的 190 比早先的 230 便宜：min(240, 190)", newer190, "yearly", "0", "190"},
+		// 第六轮补审阻塞：最近一次的价是 0 元也算（目录与价格表都允许 0 元），上限 0
+		{"最近一次下架是 0 元、更早有过 180", []catalogsvc.Price{month20, at(estPrice("180.00", "year", 1, "archived"), 1), at(estPrice("0", "year", 1, "archived"), 30)}, "yearly", "0", "0"},
+		{"同一档从来只有 0 元", []catalogsvc.Price{month20, estPrice("0", "year", 1, "archived")}, "yearly", "0", "0"},
 		{"别的档下架过不算：季档 10 下架、只剩年档 200", []catalogsvc.Price{estPrice("10.00", "month", 3, "archived"), estPrice("200.00", "year", 1, catalogsvc.PriceActive)}, "monthly", "0", "200/12"},
 	} {
 		capIs(t, tc.name, legacyPaid{Period: tc.period, Discount: dec(tc.discount)}, tc.prices, tc.want)
