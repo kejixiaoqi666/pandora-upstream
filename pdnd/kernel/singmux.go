@@ -11,7 +11,9 @@ package kernel
 //   - 不开 TCP Brutal（要服务器装内核模块）；客户端问起时 sing-mux 回「未启用」。
 //   - 外层连接就是一个用户会话：吊销用户关外层，里面的子流跟着断；子流各自走路由，
 //     路由元数据的协议名与外层相同（按协议写的路由规则对复用里的流量同样生效），
-//     共用该用户的限速桶，流量记在外层会话的计数器上。
+//     共用该用户的限速桶，流量记在该用户的计数器上。sing-mux 不等子流结束就让外层处理返回，
+//     外层会话随之注销，所以每条子流转发期间自己 retain 计数器、结束再 release，
+//     外层注销后快照也不会把还在用的计数器删掉（删了，后面的字节就加在没人上报的计数器上）。
 //   - UDP 子流按包路由，每个目标占一个上游 socket，计入本入站该用户的 UDP 会话名额。
 
 import (
@@ -101,8 +103,10 @@ func (h *singMuxHandler) NewConnectionEx(ctx context.Context, conn net.Conn, sou
 		return
 	}
 	defer upstream.Close()
+	counter := h.sess.owner.retain(h.user)
+	defer h.sess.owner.release(counter)
 	// 子流没有半关闭：一侧结束即两端全关（与 AnyTLS 子流同口径）。
-	h.sess.relay(conn, upstream, core.RelayOptions{Limiter: h.env.limiter, NoHalfClose: true})
+	core.Relay(conn, upstream, core.RelayOptions{Limiter: h.env.limiter, NoHalfClose: true, Up: &counter.up, Down: &counter.down})
 	if onClose != nil {
 		onClose(nil)
 	}
@@ -125,7 +129,9 @@ func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 		},
 	})
 	defer routed.Close()
-	up, down := h.sess.up(), h.sess.down()
+	counter := h.sess.owner.retain(h.user)
+	defer h.sess.owner.release(counter)
+	up, down := &counter.up, &counter.down
 	feedDone := make(chan struct{})
 	go func() {
 		defer close(feedDone)

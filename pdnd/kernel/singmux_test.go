@@ -25,6 +25,7 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/route"
 )
 
 type singMuxTestProto struct {
@@ -279,4 +280,108 @@ func TestSingMuxRevokedUserDropsStreams(t *testing.T) {
 	}); !ok {
 		t.Fatalf("移出名单后复用会话没收尾：%s", why)
 	}
+}
+
+// singMuxPipePlane 把子流的上游接到用例手里的一端，用例逐块喂数据、决定什么时候断。
+type singMuxPipePlane struct{ upstream net.Conn }
+
+func (p singMuxPipePlane) DialTCP(context.Context, route.Meta, M.Socksaddr) (net.Conn, error) {
+	return p.upstream, nil
+}
+
+func (p singMuxPipePlane) ListenUDP(context.Context, route.Meta, M.Socksaddr) (net.PacketConn, error) {
+	return nil, errors.New("用例不走 UDP")
+}
+
+// sing-mux 不等子流结束就让外层连接的处理返回，外层会话随之注销。之后子流还在搬的字节
+// 必须照样记到用户名下：原先子流直接用外层会话的计数器，外层注销后下一次快照就把它从
+// 流量表删掉，后面的字节加在已被删的计数器上，永远不会上报。
+func TestSingMuxSubStreamCountedAfterOuterClose(t *testing.T) {
+	var sessions userSessions
+	user := core.User{ID: 7301, UUID: "singmux-tail-fixture"}
+	outer := sessions.open(user, sessions.epoch())
+	upstreamEnd, upstream := net.Pipe()
+	clientEnd, sub := net.Pipe()
+	h := &singMuxHandler{env: singMuxEnv{protocol: "vless", plane: singMuxPipePlane{upstream: upstream}}, user: user, sess: outer}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.NewConnectionEx(context.Background(), sub, M.Socksaddr{}, M.ParseSocksaddr("192.0.2.1:80"), nil)
+	}()
+	// pass 从 from 写入一块，在 to 读齐。
+	pass := func(from, to net.Conn, chunk string) {
+		t.Helper()
+		go func() { _, _ = from.Write([]byte(chunk)) }()
+		_ = to.SetReadDeadline(time.Now().Add(3 * time.Second))
+		got := make([]byte, len(chunk))
+		if _, err := io.ReadFull(to, got); err != nil || string(got) != chunk {
+			t.Fatalf("转发 %q 得到 %q err=%v", chunk, got, err)
+		}
+	}
+	pass(upstreamEnd, clientEnd, "head-down")
+	outer.close()
+	first := sessions.snapshot()
+	pass(upstreamEnd, clientEnd, "tail-down-last-chunk")
+	pass(clientEnd, upstreamEnd, "tail-up")
+	_ = clientEnd.Close()
+	_ = upstreamEnd.Close()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("子流转发 3 秒内没有结束")
+	}
+	// 转发已返回，所有字节都已计数；两次快照合起来应正好是全部字节。
+	up1, down1 := sumTraffic(first)
+	up2, down2 := sumTraffic(sessions.snapshot())
+	if up, down := up1+up2, down1+down2; up != int64(len("tail-up")) || down != int64(len("head-down")+len("tail-down-last-chunk")) {
+		t.Fatalf("外层注销后子流的流量没记全：上行 %d 下行 %d（第一次快照 %+v）", up, down, first)
+	}
+}
+
+// singMuxEchoPlane 每次拨号给一条新的内存管道，另一端原样回显。
+type singMuxEchoPlane struct{}
+
+func (singMuxEchoPlane) DialTCP(context.Context, route.Meta, M.Socksaddr) (net.Conn, error) {
+	a, b := net.Pipe()
+	go func() {
+		_, _ = io.Copy(b, b)
+		_ = b.Close()
+	}()
+	return a, nil
+}
+
+func (singMuxEchoPlane) ListenUDP(context.Context, route.Meta, M.Socksaddr) (net.PacketConn, error) {
+	return nil, errors.New("基准不走 UDP")
+}
+
+// BenchmarkSingMuxSubStream 是一条复用子流的完整一生（建流、1KB 回显、关流），同一用户并发跑：
+// 量每条子流的固定开销，包括它取用、归还用户计数器时争的那把锁。
+func BenchmarkSingMuxSubStream(b *testing.B) {
+	var sessions userSessions
+	user := core.User{ID: 7302, UUID: "singmux-bench-fixture"}
+	outer := sessions.open(user, sessions.epoch())
+	defer outer.close()
+	h := &singMuxHandler{env: singMuxEnv{protocol: "vless", plane: singMuxEchoPlane{}}, user: user, sess: outer}
+	payload := make([]byte, 1024)
+	dest := M.ParseSocksaddr("192.0.2.1:80")
+	b.ReportAllocs()
+	b.SetBytes(int64(len(payload)))
+	b.RunParallel(func(pb *testing.PB) {
+		got := make([]byte, len(payload))
+		for pb.Next() {
+			clientEnd, sub := net.Pipe()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				h.NewConnectionEx(context.Background(), sub, M.Socksaddr{}, dest, nil)
+			}()
+			go func() { _, _ = clientEnd.Write(payload) }()
+			if _, err := io.ReadFull(clientEnd, got); err != nil {
+				b.Error(err)
+				return
+			}
+			_ = clientEnd.Close()
+			<-done
+		}
+	})
 }
