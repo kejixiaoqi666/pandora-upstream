@@ -36,15 +36,12 @@ export function cutoverRevokeCandidates(instances: readonly ServerInstance[], ta
   return instances.filter((i) => i.id !== targetId && i.identity_status === 'active')
 }
 
-/** 默认勾选：这次切走了这台服务器全部未退役的节点、且目标以外只剩一台有效机器时，勾上那一台；否则都不勾 */
-export function cutoverRevokeDefaults(candidates: readonly ServerInstance[], drafts: readonly CutoverNodeDraft[]): string[] {
-  const all = drafts.length > 0 && drafts.every((n) => n.selected)
-  return all && candidates.length === 1 ? [candidates[0]!.id] : []
-}
-
-/** 实际要吊销的机器：管理员动过的按他勾的，没动过的按默认 */
-export function cutoverRevokeIds(candidates: readonly ServerInstance[], defaults: readonly string[], touched: Readonly<Record<string, boolean>>): string[] {
-  return candidates.filter((i) => touched[i.id] ?? defaults.includes(i.id)).map((i) => i.id)
+/**
+ * 实际要吊销的机器：只有管理员勾上的，默认一台都不勾。吊销不可撤回，换完常要留着旧机器验收、不行再切回去，
+ * 所以由运营按需勾选。只认仍在候选里的（换了目标后，原来勾的目标机器不会被带进请求）。
+ */
+export function cutoverRevokeIds(candidates: readonly ServerInstance[], checked: Readonly<Record<string, boolean>>): string[] {
+  return candidates.filter((i) => checked[i.id]).map((i) => i.id)
 }
 
 export function cutoverNodeDrafts(nodes: readonly NodeRow[], serverId: string, toHost: string): CutoverNodeDraft[] {

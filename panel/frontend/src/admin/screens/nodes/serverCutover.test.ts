@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cutoverDraftErrors, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates, cutoverRevokeDefaults, cutoverRevokeIds, cutoverTargetBlock } from './serverCutover'
+import { cutoverDraftErrors, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates, cutoverRevokeIds, cutoverTargetBlock } from './serverCutover'
 import type { NodeRow, ServerInstance } from './schemas'
 
 const instance = (patch: Partial<ServerInstance> = {}): ServerInstance => ({
@@ -42,7 +42,6 @@ describe('cutover node request', () => {
 })
 
 describe('cutover old-machine revoke', () => {
-  const draft = (id: string, selected: boolean) => ({ id, row_version: 1, name: id, selected, from_host: 'old', to_host: 'new' })
   const main = instance({ id: 'main', main: true })
   const target = instance({ id: 't' })
   const spare = instance({ id: 'spare' })
@@ -53,18 +52,12 @@ describe('cutover old-machine revoke', () => {
     expect(cutoverRevokeCandidates([main, target], '')).toEqual([])
   })
 
-  it('pre-checks the lone old machine only when every node moves', () => {
-    expect(cutoverRevokeDefaults([main], [draft('a', true), draft('b', true)])).toEqual(['main'])
-    // 还有节点留在旧机器上：不勾
-    expect(cutoverRevokeDefaults([main], [draft('a', true), draft('b', false)])).toEqual([])
-    // 除目标外还有两台：不猜是哪台
-    expect(cutoverRevokeDefaults([main, spare], [draft('a', true)])).toEqual([])
-    expect(cutoverRevokeDefaults([main], [])).toEqual([])
-  })
-
-  it('lets the admin override the default either way', () => {
-    expect(cutoverRevokeIds([main, spare], ['main'], {})).toEqual(['main'])
-    expect(cutoverRevokeIds([main, spare], ['main'], { main: false })).toEqual([])
-    expect(cutoverRevokeIds([main, spare], [], { spare: true })).toEqual(['spare'])
+  it('revokes nothing unless the admin checks a machine', () => {
+    // 只剩一台旧机器、全部节点都切走也不默认勾：验收失败还要切回去
+    expect(cutoverRevokeIds([main], {})).toEqual([])
+    expect(cutoverRevokeIds([main, spare], { spare: true })).toEqual(['spare'])
+    expect(cutoverRevokeIds([main, spare], { main: true, spare: false })).toEqual(['main'])
+    // 勾过、后来成了目标（不在候选里）的不带进请求
+    expect(cutoverRevokeIds([spare], { main: true })).toEqual([])
   })
 })

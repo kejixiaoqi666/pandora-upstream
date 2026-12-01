@@ -4,7 +4,7 @@ import { missingCapabilities } from './infra'
 import css from './nodes.module.css'
 import { useServerInstances } from './queries'
 import {
-  cutoverDraftErrors, cutoverMachineName, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates, cutoverRevokeDefaults,
+  cutoverDraftErrors, cutoverMachineName, cutoverNodeDrafts, cutoverRequestNodes, cutoverRevokeCandidates,
   cutoverRevokeIds, cutoverTargetBlock, cutoverTargetLabel,
 } from './serverCutover'
 import type { NodeRow, Server } from './schemas'
@@ -20,12 +20,12 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
   const [reason, setReason] = useState('')
   const [drafts, setDrafts] = useState(() => cutoverNodeDrafts(nodes, server.id, ''))
   const [errors, setErrors] = useState<Record<string, string>>({})
-  // 管理员动过的吊销勾选（机器 id → 勾没勾）；没动过的按默认
-  const [revokeTouched, setRevokeTouched] = useState<Record<string, boolean>>({})
+  // 管理员勾的吊销（机器 id → 勾没勾）；默认都不勾
+  const [revokeChecked, setRevokeChecked] = useState<Record<string, boolean>>({})
   const cutover = useCutoverServer(() => onClose())
   const target = instances.data?.find((i) => i.id === targetId) ?? null
   const revokeCandidates = cutoverRevokeCandidates(instances.data ?? [], targetId)
-  const revokeIds = cutoverRevokeIds(revokeCandidates, cutoverRevokeDefaults(revokeCandidates, drafts), revokeTouched)
+  const revokeIds = cutoverRevokeIds(revokeCandidates, revokeChecked)
 
   const options = useMemo(() => (instances.data ?? []).map((i) => ({
     value: i.id,
@@ -119,7 +119,7 @@ export function ServerCutoverModal({ server, nodes, onClose }: {
                 checked={revokeIds.includes(i.id)}
                 disabled={cutover.isPending}
                 label={cutoverMachineName(i)}
-                onChange={(e) => setRevokeTouched((old) => ({ ...old, [i.id]: e.target.checked }))}
+                onChange={(e) => setRevokeChecked((old) => ({ ...old, [i.id]: e.target.checked }))}
               />
             ))}
           </div>
