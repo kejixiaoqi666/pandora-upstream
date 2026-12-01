@@ -52,6 +52,34 @@ func TestNodeBandwidthWaitsInArrivalOrder(t *testing.T) {
 	}
 }
 
+// 有人在排队时新来的不插队：队首还在等、余额刚回到 0（不再欠账）的那一刻，新来的也排到队尾；只有队列空时
+// 余额 ≥ 0 才直接取（enqueue 的快路径）。插队的话队首被一直挤到后面，按到达顺序就不成立了。
+func TestNodeBandwidthNoCutInWhenBalanceZero(t *testing.T) {
+	b := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("1")}})
+	freeze := func(tokens float64) { // 定住余额：last 设到将来，enqueue / poll 里的回填不加额度
+		b.mu.Lock()
+		b.tokens, b.last = tokens, time.Now().Add(time.Hour)
+		b.mu.Unlock()
+	}
+	freeze(-1)
+	head := b.enqueue(100)
+	if head == nil {
+		t.Fatal("前提不成立：欠着账时应排队")
+	}
+	freeze(0)
+	late := b.enqueue(100)
+	if late == nil {
+		t.Fatal("队首还在等，余额为 0 时新来的直接取走了额度（插队）")
+	}
+	if ok, _ := b.poll(late); ok {
+		t.Fatal("后来的在队首之前取到了额度")
+	}
+	if ok, _ := b.poll(head); !ok {
+		t.Fatal("余额为 0 时队首应取到")
+	}
+	b.leave(late)
+}
+
 // 每条连接反复「读、被截止时间打断、再读」：交出的总量照样不超过 rate·T + 容量 + 一个 step。
 // held 留到下次交出时同样要先取额度；不取的话每次重读都白拿一块（审查实测 512 条连接交出 18 Gbps，上界约 8 Mbps）。
 func TestNodeBandwidthRepeatedCanceledReadsStayInBudget(t *testing.T) {
