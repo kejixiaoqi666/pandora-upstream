@@ -430,8 +430,8 @@ func TestNodeSpeedLimitMigration(t *testing.T) {
 	}
 }
 
-// 00181 三个售卖入口的发布开关按迁移那一刻库里是否在用来种：空库全关；有数据但不算在用的仍关；在用的种成开。
-// 每一轮退回 180、改数据、再升级，读 feature_switches。
+// 00208 三个售卖入口的发布开关按迁移那一刻库里是否在用来种：空库全关；有数据但不算在用的仍关；在用的种成开。
+// 每一轮退回它的上一个版本、改数据、再升级，读 feature_switches。
 func TestReleaseBillingSwitchesSeed(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -467,11 +467,25 @@ func TestReleaseBillingSwitchesSeed(t *testing.T) {
 		}
 		return v
 	}
-	// reseed 退回 180 再升级，返回三个开关种成了什么
+	// 按名字找版本：迁移号与别的线撞号时会改（12-01 从 00181 顺延到 00208），名字不变
+	manifest, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var version int64
+	for _, e := range manifest {
+		if strings.HasSuffix(e.File, "_settings_release_billing_switches.sql") {
+			version = e.Version
+		}
+	}
+	if version == 0 {
+		t.Fatal("找不到 settings_release_billing_switches 迁移")
+	}
+	// reseed 退回上一个版本再升级，返回三个开关种成了什么
 	reseed := func() map[string]bool {
 		t.Helper()
-		if err := DownTo(ctx, db, 180, 0); err != nil {
-			t.Fatalf("down to 180: %v", err)
+		if err := DownTo(ctx, db, version-1, 0); err != nil {
+			t.Fatalf("down to %d: %v", version-1, err)
 		}
 		if err := Up(ctx, db, 0); err != nil {
 			t.Fatalf("up: %v", err)

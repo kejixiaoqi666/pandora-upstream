@@ -32,7 +32,7 @@ func newRulesEnv(t *testing.T) (*Service, *trafficEnv, context.Context, uuid.UUI
 	return svc, e, ctx, admin
 }
 
-// enableDefense 把节点防御的总开关打开（回滚事务里）。空库上迁移种下的缺省是 off（00180）：关着时自动判定整轮跳过，
+// enableDefense 把节点防御的总开关打开（回滚事务里）。空库上迁移种下的缺省是 off（00207）：关着时自动判定整轮跳过，
 // 测判定、规则、合并的用例都要先打开。
 func enableDefense(t *testing.T, ctx context.Context, e *trafficEnv) {
 	t.Helper()

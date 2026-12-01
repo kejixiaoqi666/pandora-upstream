@@ -21,6 +21,8 @@ const (
 )
 
 // ChainGroup 是 chain_groups 表的一行（迁移 00158）：一个入口节点一组，组下挂多个落地成员。
+// 库里还有一列 route_enabled（迁移 00180，朋友生产库已应用的路由总开关，缺省 false）、成员表还有 route_group_id（00181）：
+// 功能代码待收编，现在没有代码读写，这里也不映射。收编时按规则文件 module-node.md 补齐。
 type ChainGroup struct {
 	ID           uuid.UUID `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
 	Name         string    `gorm:"column:name"`

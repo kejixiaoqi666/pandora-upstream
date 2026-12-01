@@ -29,7 +29,7 @@ globs:
 - 入组锁序（`AddInsiderAccount`）：账号咨询锁 `guard:insider:<用户 id>` → 追加事件 → 提交前先标进快照（`markInsider` pending）→ subscription `RotateNodeIdentities` 换掉他全部订阅的节点身份 → 审计；失败撤下。移出提交后才从快照撤下。不能把自己加进去。
 
 ## 节点防御
-- 迁移 00180 让会留下行踪或主动拦人的功能新装缺省不工作：节点防御全局 `mode` 列缺省 off，全局那一行只在「没人用过」（revision = 1、group_revision = 0、没保存过策略、没有池覆盖、没有规则、30 天内没有防御状态上报）时改成 off；三个降级开关见迁移注释。用过的部署升级后保持原样。策略 `greylist` 缺省 off（旧版节点不认识 Grey 操作会整包拒收，先升级节点再开），`cn_datacenter` 种为 monitor。
+- 迁移 00207 让会留下行踪或主动拦人的功能新装缺省不工作：节点防御全局 `mode` 列缺省 off，全局那一行只在「没人用过」（revision = 1、group_revision = 0、没保存过策略、没有池覆盖、没有规则、30 天内没有防御状态上报）时改成 off；三个降级开关见迁移注释。用过的部署升级后保持原样。策略 `greylist` 缺省 off（旧版节点不认识 Grey 操作会整包拒收，先升级节点再开），`cn_datacenter` 种为 monitor。
 - 生效档位：全局与权限组覆盖逐级取最保守的一档；节点本机 `defense.json` 的总开关是上限。改全局开关与池覆盖推进修订号并 `MarkConfigChanged`（node 在提交后推配置纪元）；规则（建、确认、撤销、决策引擎新建）、策略、「自己的机器」改动提交后由 `publishQuietly` 当场重新签发，失败只记日志、等每分钟的签发任务重试；人工豁免增删不当场签，等下一轮签发任务。
 - 签发（`PublishDefenseRules`，任务 `node:defense_publish` 每分钟）：事务级咨询锁 `LockDefenseCompile` → 清到期规则 → 编译 → 内容没变且 6 小时内签过就不发 → 写 `node_defense_bundle`（序号被别的实例推进回 409）→ `MarkConfigChanged`。任何一步出错旧包不动。
 - 封禁前缀一律过 `FilterDenyPrefixes`（`service/defense_exempt.go`）：与自家服务器（实时推导）、人工豁免重叠的整条剔掉；读豁免失败整次编译放弃。「自己的机器」（`node_defense_own_sources`）只是标记、不是豁免。灰名单级别只有 L2 / L3，永远不丢弃连接。

@@ -33,7 +33,7 @@ func newDefenseSettingsEnv(t *testing.T) (*Service, *trafficEnv, context.Context
 	return svc, e, ctx, admin
 }
 
-// 迁移种下的一行：节点防御缺省关（总开关 off，用户 2026-11-30 定，迁移 00180），各级的档位保留原缺省，
+// 迁移种下的一行：节点防御缺省关（总开关 off，用户 2026-11-30 定，迁移 00207），各级的档位保留原缺省，
 // 管理员打开总开关后就是 L2 强制、L3 到 L5 只观察；版号从 1 开始。
 func TestDefenseSettingsDefaultsPG(t *testing.T) {
 	svc, _, ctx, _ := newDefenseSettingsEnv(t)

@@ -801,7 +801,7 @@ export const SWITCH_META: Readonly<Record<string, SwitchMeta>> = {
   'notify.defense_telegram': { title: '防御告警发 Telegram', desc: '关掉后，节点防御与订阅防御的告警只进后台告警中心，不再发管理员群组；已排进群的不撤回。', whenMissing: true },
   'release.security.insider_group': { title: '暂停内鬼组假订阅', desc: '开着时，内鬼组账号照旧拿真订阅，也不能再加入内鬼组；关掉才对组内账号下发假线路。上线验收后再关。', whenMissing: true },
   'release.subscription.legacy_link': { title: '停用旧版订阅地址', desc: '开着时，旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 与不存在的路径一样回 404；关掉后旧链接照常能拉。', note: '从 Xboard 迁入的站点升级时已自动保持可用；新装的站点缺省停用。旧地址能拉时，令牌在链接的查询串里，沿途的访问日志（CDN、反向代理）可能记下它；停用后，手里还是旧链接的用户全部拉不到订阅。', whenMissing: true },
-  // 下面三个由迁移 00180 按库里是否在用来种：新装和没用过的种成暂停，升级前已在用的保持原样
+  // 下面三个由迁移 00207 按库里是否在用来种：新装和没用过的种成暂停，升级前已在用的保持原样
   'security.access_evidence': {
     title: '暂停访问留证',
     desc: '面板不再接收、保存节点上报的访问记录；已经存下的照常能查，到保留期自动清理。',
@@ -826,7 +826,7 @@ export const SWITCH_META: Readonly<Record<string, SwitchMeta>> = {
     note: '缺省开着下载，但只在有启用的路由规则用到「域名分类」时才下载，有数据后每 6 小时比一次有没有新版。还没下载过时，只有用了域名分类的节点暂缓下发新配置（照旧跑现有配置），同一台服务器上别的节点照常下发；节点列表里显示「暂缓下发」和卡在哪。',
     whenMissing: true,
   },
-  // 三个售卖入口的发布开关（迁移 00181）：升级时库里已经在用的种成不暂停，新装和没用过的种成暂停
+  // 三个售卖入口的发布开关（迁移 00208）：升级时库里已经在用的种成不暂停，新装和没用过的种成暂停
   'release.billing.node_shop': { title: '暂停用户端购买独立节点', desc: '开着时，用户端的独立节点商品列表为空，报价与下单一律拒绝；已买下的节点授权照常可用，到期前不能续费。', note: '新装缺省开着。要卖独立节点时关掉；后台的节点商品照常可以建和改。', whenMissing: true },
   'release.billing.traffic_boost': { title: '暂停用户端购买流量加油包', desc: '开着时，用户端拿不到加油包报价，也不能下单；已买的加油包流量照常可用。', note: '新装缺省开着。要卖加油包时关掉；套餐里的加油包档位照常可以配。', whenMissing: true },
   'release.billing.onchain': { title: '暂停链上 USDT 支付方式', desc: '开着时，易支付渠道里以 usdt 开头的支付方式不出现在用户端，也不能用它发起支付；已发起的支付回调照常入账。', note: '新装缺省开着。要收链上 USDT 时关掉；Coinbase 等别的渠道不受它管。', whenMissing: true },

@@ -28,7 +28,7 @@ func newEnv(t *testing.T) (*env, context.Context, uuid.UUID) {
 	t.Helper()
 	d := testkit.DB(t)
 	svc := New(repo.New(d), tx.NewManager(d))
-	svc.UseSwitches(fixedSwitch(true)) // 缺省关（迁移 00180）；这些用例测的是开着以后的入账
+	svc.UseSwitches(fixedSwitch(true)) // 缺省关（迁移 00207）；这些用例测的是开着以后的入账
 	now := time.Now().UTC().Truncate(time.Hour).Add(30 * time.Minute)
 	svc.now = func() time.Time { return now }
 	e := &env{svc: svc, now: now, row: func(ctx context.Context, q string, args ...any) *sql.Row { return d.Conn(ctx).Raw(q, args...).Row() }}

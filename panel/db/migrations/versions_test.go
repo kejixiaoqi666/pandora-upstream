@@ -52,6 +52,9 @@ var frozenFiles = map[string]string{
 	"00178_route_audit.sql": "1607b2e02be0044c63bdd27d15f74f4648aa6bf06303fa8cf6e513c3f210e4f3",
 	// 朋友生产库已应用的套餐版本连接数上限（12-01 收编，原样放入；原来的 00179_purge_fill_gaps 顺延到 00200）
 	"00179_plan_max_conns.sql": "19dbf681c2357e9198842546052c37ac85fb173caf22038311b3ced2a5a9a2f8",
+	// 朋友生产库已应用的链式组路由组与成员路由组（12-01 收编，原样放入；原来的 00180、00181 顺延到 00207、00208）
+	"00180_chain_group_route.sql":        "37ff8d5e4022eed053a4f7ce6aeebad18a7fa1e2515b22212613b8732d79c0b1",
+	"00181_chain_member_route_group.sql": "d833e4e5bc794788b8b3bbe322351a476c1926891a16e68a7fec0abb484f6135",
 }
 
 func TestFrozenFilesUnchanged(t *testing.T) {

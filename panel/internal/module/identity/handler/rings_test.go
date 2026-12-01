@@ -67,7 +67,7 @@ func TestReportDevice(t *testing.T) {
 	}
 }
 
-// 设备特征上报缺省关（新装时迁移 00180 把 security.device_probe 种成关闭）：开关关着时请求到不了 service，什么都不落库。
+// 设备特征上报缺省关（新装时迁移 00207 把 security.device_probe 种成关闭）：开关关着时请求到不了 service，什么都不落库。
 // 这里钉两件事：这条路由挂的就是 settings 里的那个开关码；开关拒绝时 service 没被调到。
 func TestReportDeviceGatedBySwitch(t *testing.T) {
 	if SwitchDeviceProbe != settingssvc.SwitchSecurityDeviceProbe {

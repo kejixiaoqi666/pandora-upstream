@@ -7,7 +7,7 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 )
 
-// 外部 IP 情报下载（ASN 表、Tor 出口名单、云厂商地址段）缺省关：后台开关 security.ip_intel_fetch（迁移 00180：新装种为关闭，升级时已经下载过数据的种为开启）
+// 外部 IP 情报下载（ASN 表、Tor 出口名单、云厂商地址段）缺省关：后台开关 security.ip_intel_fetch（迁移 00207：新装种为关闭，升级时已经下载过数据的种为开启）
 // 打开以前，定时任务到点也不出网。已经下载过的数据不删，照常参与判定；CrowdSec 名单和自定义灰名单本来就是填了地址才拉，不归这个开关管
 // （灰名单由 node 的 RefreshGreyLists 单独拉，这里不拦）。
 
