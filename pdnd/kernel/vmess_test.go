@@ -123,7 +123,9 @@ func TestVMessNativeMuxUDPLoopback(t *testing.T) {
 	defer packetConn.Close()
 	_ = packetConn.SetDeadline(time.Now().Add(4 * time.Second))
 	destination := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: upstream.LocalAddr().(*net.UDPAddr).Port}
+	var total int64
 	for _, payload := range [][]byte{[]byte("native-vmess-mux"), []byte("native-vmess-mux-2")} {
+		total += int64(len(payload))
 		if _, err := packetConn.WriteTo(payload, destination); err != nil {
 			t.Fatal(err)
 		}
@@ -138,6 +140,13 @@ func TestVMessNativeMuxUDPLoopback(t *testing.T) {
 	}
 	// 子流的路由元数据要带外层连接的来源，否则访问留证记成 invalid IP、被面板拒收。
 	assertListenSources(t, &plane.testPlaneRecorder, "127.0.0.1")
+	// mux 里的 UDP 按负载计费，上下行各正好是两个包的字节（原先这条路径一字节都不记）。
+	exact := func(tr []core.UserTraffic) bool {
+		return len(tr) == 1 && tr[0].ID == 93 && tr[0].Upload == total && tr[0].Download == total
+	}
+	if traffic := waitTraffic(t, a.SnapshotTraffic, exact); !exact(traffic) {
+		t.Fatalf("mux UDP 流量 %+v，期望上下行各 %d", traffic, total)
+	}
 }
 
 func runVMessNativeUDPLoopback(t *testing.T, security string) {
@@ -308,4 +317,71 @@ func itoa(v int) string {
 		v /= 10
 	}
 	return string(b)
+}
+
+// BenchmarkVMessMuxUDPRoundTrip 量 VMess mux（XUDP）里一个 UDP 包的往返：客户端发、服务端开上游转发、
+// 回显、写回客户端。服务端每个包新开一个上游 socket，计流量是每包两次 addTraffic。
+func BenchmarkVMessMuxUDPRoundTrip(b *testing.B) {
+	upstream, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer upstream.Close()
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, addr, readErr := upstream.ReadFromUDP(buf)
+			if readErr != nil {
+				return
+			}
+			_, _ = upstream.WriteToUDP(buf[:n], addr)
+		}
+	}()
+	reserved, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		b.Fatal(err)
+	}
+	port := reserved.Addr().(*net.TCPAddr).Port
+	_ = reserved.Close()
+	id := uuid.New()
+	a := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
+	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"security": "aes-128-gcm"}}}
+	if err := a.AddUsers([]core.User{{ID: 94, UUID: id.String()}}); err != nil {
+		b.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := a.Start(ctx, spec, AdapterHooks{DataPlane: &vmessUDPTestPlane{}}); err != nil {
+		b.Fatal(err)
+	}
+	defer a.Close()
+	raw, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", itoa(port)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	client, err := vmessref.NewClient(id.String(), "aes-128-gcm", 0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	upPort := upstream.LocalAddr().(*net.UDPAddr).Port
+	packetConn, err := client.DialXUDPPacketConn(raw, M.ParseSocksaddrHostPort("127.0.0.1", uint16(upPort)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer packetConn.Close()
+	destination := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: upPort}
+	payload := make([]byte, 512)
+	response := make([]byte, 2048)
+	b.SetBytes(int64(len(payload)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = packetConn.SetDeadline(time.Now().Add(3 * time.Second))
+		if _, err := packetConn.WriteTo(payload, destination); err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err := packetConn.ReadFrom(response); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

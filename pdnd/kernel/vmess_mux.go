@@ -195,9 +195,13 @@ func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, dest M.Socksaddr
 	if err != nil {
 		return err
 	}
-	if _, err := upstream.WriteTo(payload, destinationAddr); err != nil {
+	written, err := upstream.WriteTo(payload, destinationAddr)
+	if err != nil {
 		return err
 	}
+	// 与 VLESS 的 XUDP 同口径：按 UDP 负载计，上行记写出上游的，下行记写回客户端的。
+	// 经 addTraffic 现取计数器，不依赖外层会话还在不在。
+	s.adapter.addTraffic(s.user, int64(written), 0)
 	_ = upstream.SetReadDeadline(time.Now().Add(2 * time.Second))
 	response := make([]byte, 64<<10)
 	n, sourceAddr, err := upstream.ReadFrom(response)
@@ -212,7 +216,11 @@ func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, dest M.Socksaddr
 			}
 		}
 	}
-	return s.writePacketData(stream.sessionID, response[:n], responseDestination)
+	if err := s.writePacketData(stream.sessionID, response[:n], responseDestination); err != nil {
+		return err
+	}
+	s.adapter.addTraffic(s.user, 0, int64(n))
+	return nil
 }
 
 func (s *vmessMuxSession) writeData(id uint16, data []byte) (int, error) {
