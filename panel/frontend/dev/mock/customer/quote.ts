@@ -24,6 +24,8 @@ export interface CreditDetail {
   estimated: boolean
   /** paid 取自原来系统的实付；mock 的种子都有付款，恒 false */
   legacy_paid: boolean
+  /** paid 是顺着被换掉的旧单追出来的；mock 的种子都有付款，恒 false */
+  legacy_chain: boolean
   worth: number
 }
 
@@ -79,6 +81,7 @@ export function creditOf(sub: SubFixture, at: number): { credit: number; detail:
     ratio_ppm: 0,
     estimated: false,
     legacy_paid: false,
+    legacy_chain: false,
     worth: 0,
   }
   if (!live || sub.amount <= 0) return { credit: 0, detail }

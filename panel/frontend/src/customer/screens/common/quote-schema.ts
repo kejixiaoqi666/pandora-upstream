@@ -40,8 +40,10 @@ const creditDetailSchema = z.object({
   ratio_ppm: z.number().int(),
   /** 本期付费合计不是本站实付（转过来的套餐）：按现价估的，或 legacy_paid 时取自原来系统的实付 */
   estimated: z.boolean(),
-  /** paid 是原来系统里最近一次实付（只在 estimated 时可能为 true） */
+  /** paid 是原来系统里最近一次实付；estimated 为 false 时就是实付 0、没有可抵的钱 */
   legacy_paid: z.boolean(),
+  /** paid 是最近那张换套餐的单顺着被它换掉的旧单追出来的：含那几单的实付，最多算原套餐一期价 */
+  legacy_chain: z.boolean(),
   /** 估算时按比例算出的抵扣（封顶前）；非估算为 0，实际抵的是行上的 credit */
   worth: z.number().int(),
 })

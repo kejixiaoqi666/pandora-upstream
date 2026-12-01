@@ -285,6 +285,8 @@ type creditDetailResponse struct {
 	Estimated bool `json:"estimated"`
 	// LegacyPaid 为真：paid 是旧系统留档里最近一笔实付；estimated 为假时就是实付为 0（paid 为 0，没有可抵的钱）
 	LegacyPaid bool `json:"legacy_paid"`
+	// LegacyChain 为真：paid 是最近那张升级单顺着折抵追出来的，含被它换掉的那几单的实付，最多算原套餐一期价
+	LegacyChain bool `json:"legacy_chain"`
 	// Worth 是估算时按比例算出的抵扣（封顶前），非估算为 0；实际抵的是报价的 credit
 	Worth int64 `json:"worth"`
 }
@@ -389,6 +391,7 @@ func quoteFrom(q service.QuoteResult) (quoteResponse, error) {
 				RatioPPM:     d.RatioPPM,
 				Estimated:    d.Estimated,
 				LegacyPaid:   d.LegacyPaid,
+				LegacyChain:  d.LegacyChain,
 				Worth:        cc.of(d.Worth),
 			}
 		}

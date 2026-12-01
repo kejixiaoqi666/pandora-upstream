@@ -176,7 +176,7 @@ describe('确认页的文字', () => {
   const s4 = sub({ usedGiB: 20, current_period_end: '2026-11-01T12:00:00Z' })
   const naming = makeNaming([s4], undefined)
   // 不限流量的订阅套餐只看剩余付费时间（Go proration.go）：流量两项为 0
-  const credit = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 0, traffic_total: 0, ratio_ppm: 800000, estimated: false, legacy_paid: false, worth: 0 }
+  const credit = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 0, traffic_total: 0, ratio_ppm: 800000, estimated: false, legacy_paid: false, legacy_chain: false, worth: 0 }
 
   it('换便宜：算式与明细', () => {
     const r = row({
@@ -204,7 +204,7 @@ describe('确认页的文字', () => {
   })
 
   it('换套餐：订阅原份也看流量，本期按少的；按月重置的说本月这段取少、后面按天数', () => {
-    const detail = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 10 * 2 ** 30, traffic_total: 100 * 2 ** 30, ratio_ppm: 100000, estimated: false, legacy_paid: false, worth: 0 }
+    const detail = { paid: 3000, days_left: 24, days_total: 30, traffic_left: 10 * 2 ** 30, traffic_total: 100 * 2 ** 30, ratio_ppm: 100000, estimated: false, legacy_paid: false, legacy_chain: false, worth: 0 }
     const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 1500, credit: 300, credit_detail: detail, total: 1200, refund: 0, period_end: '2026-11-07T12:00:00Z', previous_end: '2026-11-01T12:00:00Z' })
     const copyFor = (oldPlan: typeof STD) => confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan, row: r, naming, held: [s4], now: NOW })
     const cycle = copyFor(STD)
@@ -237,12 +237,21 @@ describe('确认页的文字', () => {
     expect(calc).toContain('= ¥99.99。')
   })
 
+  it('换套餐：转过来的套餐实付是顺着被换掉的旧单追出来的，说清含那几单、最多算一期价', () => {
+    const detail = { ...credit, paid: 3000, estimated: true, legacy_paid: true, legacy_chain: true, worth: 2999 }
+    const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 50000, credit: 2999, credit_detail: detail, total: 47001, refund: 0, period_end: '2026-12-01T12:00:00Z', previous_end: '2126-11-01T12:00:00Z' })
+    const c = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan: STD, row: r, naming, held: [s4], now: NOW })
+    const calc = c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc
+    expect(calc).toMatch(/^标准版是转过来的，按这份订阅原来这期付的钱 ¥30\.00 算（含被换掉的那几单，最多算一期的价钱）。/)
+    expect(calc).not.toContain('最近一次付的')
+  })
+
   it('换套餐：转过来的套餐原来实付 0 时，说明为什么没有抵的', () => {
     const detail = { ...credit, paid: 0, days_left: 0, days_total: 0, ratio_ppm: 0, estimated: false, legacy_paid: true, worth: 0 }
     const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 1500, credit: 0, credit_detail: detail, total: 1500, refund: 0, period_end: '2026-12-01T12:00:00Z', previous_end: '2126-11-01T12:00:00Z' })
     const c = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan: STD, row: r, naming, held: [s4], now: NOW })
     expect(c.rows.some((x) => x.k === '原套餐没用完的部分')).toBe(false)
-    expect(c.notes).toContainEqual({ b: '标准版这一期实付 ¥0.00，没有可抵的钱', rest: '，按基础版的价钱付。' })
+    expect(c.notes).toContainEqual({ b: '标准版这期实付 ¥0.00，没有可抵的钱', rest: '，按基础版的价钱付。' })
     // 本站付费的 0 元（不是转过来的）不说这句
     const local = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan: STD, row: { ...r, credit_detail: { ...detail, legacy_paid: false } }, naming, held: [s4], now: NOW })
     expect(local.notes.some((n) => typeof n !== 'string' && n.b.includes('没有可抵的钱'))).toBe(false)
@@ -270,14 +279,14 @@ describe('确认页的文字', () => {
     const r = (detail: typeof credit, c: number) => row({ plan_id: 'std', price_id: 'std1', subtotal: 3000, credit: c, credit_detail: detail, total: 3000 - c })
     const args = (s: typeof once, rr: ReturnType<typeof row>) =>
       ({ target: { kind: 'change', subId: s.id, planId: 'std' }, sub: s, plan: STD, oldPlan: ONCE, row: rr, naming: makeNaming([s], undefined), held: [s], now: NOW }) as const
-    const half = { paid: 2000, days_left: 15, days_total: 30, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, legacy_paid: false, worth: 0 }
+    const half = { paid: 2000, days_left: 15, days_total: 30, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, legacy_paid: false, legacy_chain: false, worth: 0 }
     const c = confirmCopy(args(once, r(half, 800)))
     expect(c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toBe(
       '流量版付了 ¥20.00。还剩 15/30 天（50%），流量还剩 40G/100G（40%），按少的那项算：¥20.00 × 40% = ¥8.00。按下单那一刻算；送的天数和流量不算钱。',
     )
     expect(c.notes.some((n) => typeof n === 'string' && n.startsWith('你的流量用得比天数快'))).toBe(true)
     const forever = { ...once, permanent: true, current_period_end: null }
-    const perm = { paid: 2000, days_left: 0, days_total: 0, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, legacy_paid: false, worth: 0 }
+    const perm = { paid: 2000, days_left: 0, days_total: 0, traffic_left: 40 * GIB, traffic_total: 100 * GIB, ratio_ppm: 400000, estimated: false, legacy_paid: false, legacy_chain: false, worth: 0 }
     const p = confirmCopy(args(forever, r(perm, 800)))
     expect(p.rows.find((x) => x.k === '原套餐没用完的部分')?.calc).toBe(
       '流量版付了 ¥20.00。流量还剩 40G/100G（40%），¥20.00 × 40% = ¥8.00。按下单那一刻算；送的流量不算钱。',

@@ -213,12 +213,15 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
     const ratio = d ? pct(d.ratio_ppm / 1_000_000) : ''
     const daysPart = d ? `还剩 ${d.days_left}/${d.days_total} 天（${pct(d.days_total ? d.days_left / d.days_total : 0)}）` : ''
     const trafficPart = d ? `${subTraffic ? (monthly ? '本月' : '本期') : ''}流量还剩 ${gb(d.traffic_left)}/${gb(d.traffic_total)}（${pct(d.traffic_total ? d.traffic_left / d.traffic_total : 0)}）` : ''
-    // 转过来的套餐：有原来系统的付款记录就按最近一次付的算，没有就按它现在一期的在售价算，话要说明白
-    const paidIs = d?.legacy_paid
-      ? `${op}是转过来的，按原来最近一次付的 ${money(d.paid)} 算`
-      : d?.estimated
-        ? `${op}是转过来的、没有付款记录，按它现在一期的价钱 ${money(d.paid)} 算`
-        : `${op}${oldOnce ? '' : '这期'}付了 ${money(d?.paid ?? 0)}`
+    // 转过来的套餐：有原来系统的付款记录就按最近一次付的算（最近那单是换套餐时把旧单换掉的，就含那几单、最多算一期价），
+    // 没有就按它现在一期的在售价算，话要说明白
+    const paidIs = d?.legacy_chain
+      ? `${op}是转过来的，按这份订阅原来这期付的钱 ${money(d.paid)} 算（含被换掉的那几单，最多算一期的价钱）`
+      : d?.legacy_paid
+        ? `${op}是转过来的，按原来最近一次付的 ${money(d.paid)} 算`
+        : d?.estimated
+          ? `${op}是转过来的、没有付款记录，按它现在一期的价钱 ${money(d.paid)} 算`
+          : `${op}${oldOnce ? '' : '这期'}付了 ${money(d?.paid ?? 0)}`
     // 转过来的套餐估出的抵扣超过新价时，算式写算出的数，再说明只抵到新价
     const capped = !!d?.estimated && d.worth > row.credit
     const got = capped && d ? `${money(d.worth)}，只抵到${np}的价钱 ${money(row.credit)}` : money(row.credit)
@@ -234,7 +237,7 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
     const notes: Note[] = []
     // 转过来的套餐原来最近一次实付为 0（全免优惠码、赠送开通的）：明细里没有「没用完的部分」这一行，在这里说明为什么
     if (row.credit === 0 && d?.legacy_paid && !d.estimated) {
-      notes.push({ b: `${op}这一期实付 ${money(d.paid)}，没有可抵的钱`, rest: `，按${np}的价钱付。` })
+      notes.push({ b: `${op}这期实付 ${money(d.paid)}，没有可抵的钱`, rest: `，按${np}的价钱付。` })
     }
     if (row.credit > 0 && d) {
       const unused = !oldOnce ? `${op}这期没用完的 ${d.days_left} 天${subTraffic ? `和${monthly ? '本月' : ''}剩下的 ${gb(d.traffic_left)}` : ''}` : oldPermanent ? `${op}没用完的 ${gb(d.traffic_left)}` : `${op}没用完的 ${gb(d.traffic_left)} 和 ${d.days_left} 天`
