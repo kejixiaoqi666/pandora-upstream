@@ -23,6 +23,7 @@ on:
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
       - ".github/scripts/migrations-frozen.sh"
+      - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
       - "!**/*.md"
       # RUNBOOK.md 在旧名检查的清单里，改它要跑
@@ -36,6 +37,7 @@ on:
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
       - ".github/scripts/migrations-frozen.sh"
+      - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
       - "!**/*.md"
       # RUNBOOK.md 在旧名检查的清单里，改它要跑
@@ -63,6 +65,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Guard contract (base tag not an ancestor, tag on the checked commit, shallow clone)
+        run: bash .github/scripts/migrations-frozen_test.sh
       - name: Compare migrations with the latest release that ships MIGRATE-MANIFEST
         run: bash .github/scripts/migrations-frozen.sh
 
