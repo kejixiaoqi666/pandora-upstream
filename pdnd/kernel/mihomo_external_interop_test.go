@@ -227,8 +227,10 @@ func waitMihomoReady(t *testing.T, mixedPort int, probe *net.TCPAddr, logPath st
 }
 
 // mihomoSOCKSConnect 拨 Mihomo 的 mixed 口，走完 SOCKS5 握手与 CONNECT，返回已连到 target 的连接。
-func mihomoSOCKSConnect(mixedPort int, target *net.TCPAddr) (conn net.Conn, err error) {
-	conn, err = net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", itoa(mixedPort)), 250*time.Millisecond)
+// 拨出的连接是局部变量而不是命名返回值：出错时 return nil 会先把命名返回值置空，延迟关闭再去关它就是空指针 panic，
+// waitMihomoReady 在 Mihomo 未就绪、握手被关时就该重试，不能 panic。
+func mihomoSOCKSConnect(mixedPort int, target *net.TCPAddr) (_ net.Conn, err error) {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", itoa(mixedPort)), 250*time.Millisecond)
 	if err != nil {
 		return nil, err
 	}

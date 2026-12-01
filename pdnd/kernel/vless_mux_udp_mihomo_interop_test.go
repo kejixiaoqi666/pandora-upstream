@@ -55,6 +55,7 @@ func TestExternalMihomoVLESSXUDPInterop(t *testing.T) {
 		}()
 	}
 
+	readyProbe := startEchoUpstream(t)
 	serverPort := reserveTCPPort(t)
 	mixedPort := reserveTCPPort(t)
 	secret := uuid.New().String()
@@ -97,8 +98,9 @@ proxy-groups:
     proxies:
       - pandora
 rules:
+  - DST-PORT,%d,DIRECT
   - MATCH,pandora-group
-`, mixedPort, serverPort, secret)
+`, mixedPort, serverPort, secret, readyProbe.Port)
 	configPath := filepath.Join(t.TempDir(), "mihomo.yaml")
 	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
 		t.Fatal(err)
@@ -125,16 +127,11 @@ rules:
 		t.Fatalf(format+"\n客户端日志=%s", append(args, contents)...)
 	}
 
-	var control net.Conn
-	deadline := time.Now().Add(8 * time.Second)
-	for time.Now().Before(deadline) {
-		control, err = net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", itoa(mixedPort)), 250*time.Millisecond)
-		if err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if control == nil {
+	// mixed 口通了不等于 Mihomo 放行流量：tunnel.OnRunning 之前进来的 UDP 包被它直接丢掉、不写日志，
+	// 头一个包就收不到回包。先等经 DIRECT 规则的探针回得来（waitMihomoReady）。
+	waitMihomoReady(t, mixedPort, readyProbe, logFile.Name())
+	control, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", itoa(mixedPort)), time.Second)
+	if err != nil {
 		t.Fatalf("连不上 Mihomo 的 mixed 端口：%v", err)
 	}
 	defer control.Close()
