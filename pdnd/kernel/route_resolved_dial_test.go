@@ -284,3 +284,19 @@ func TestUDPFirstDomainRoutesOnce(t *testing.T) {
 		})
 	}
 }
+
+// 不经出站租约的裸 socket（只有测试替身走到）发往域名：ctx 里有同名的分流结果就取它的 Use，不再系统解析。
+// 名字用 .invalid（系统解析答不出），All 的第一个不在 Use 里：不看 Routed 就解析失败，取 All 就发错地址。
+func TestResolveUDPAddrBareSocketUsesRouted(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	use := netip.MustParseAddr("192.0.2.7")
+	ctx := outbound.WithRouted(context.Background(), outbound.NewRouted("routed.invalid", []netip.Addr{netip.MustParseAddr("192.0.2.8"), use}, []netip.Addr{use}))
+	addr, err := resolveUDPAddr(ctx, pc, M.Socksaddr{Fqdn: "routed.invalid", Port: 53})
+	if err != nil || addr.String() != "192.0.2.7:53" {
+		t.Fatalf("应发往分流判过的 192.0.2.7:53，实际 %v / %v", addr, err)
+	}
+}

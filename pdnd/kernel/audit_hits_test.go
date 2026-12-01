@@ -105,7 +105,7 @@ func TestRuleToGroupListensViaMemberUDP(t *testing.T) {
 }
 
 // 审计规则带 IP 类条件时，域名目标按分流解析出的地址命中并计数（与选出站同一次匹配、同一次解析）；目标本身是 IP
-// 的走 MatchAudit 快路径，同样计数。只比域名字符串的话，域名目标永远计不到这条审计。拨号只连 Use 见
+// 的走 MatchAudit 快路径，同样计数，带 zone 的 IPv6（::1%lo）去 zone 再比。只比域名字符串的话，域名目标永远计不到这条审计。拨号只连 Use 见
 // TestTCPDialUsesRoutedAddrs 带审计的两格。
 func TestAuditedIPRuleCountsDomainTarget(t *testing.T) {
 	lookups := useRuleResolver(t, outbound.SystemResolver())
@@ -116,7 +116,7 @@ func TestAuditedIPRuleCountsDomainTarget(t *testing.T) {
 	defer rt.Close()
 	var store auditStore
 	p := &routedDataPlane{current: rt, tag: "in", audits: &store}
-	for _, dest := range []M.Socksaddr{{Fqdn: "localhost", Port: 80}, M.ParseSocksaddrHostPort("127.0.0.1", 80)} {
+	for _, dest := range []M.Socksaddr{{Fqdn: "localhost", Port: 80}, M.ParseSocksaddrHostPort("127.0.0.1", 80), M.ParseSocksaddrHostPort("::1%lo", 80)} {
 		if conn, err := p.DialTCP(context.Background(), route.Meta{UserID: 4, Network: "tcp", Domain: dest.Fqdn, IP: dest.Addr, Port: 80}, dest); err == nil {
 			_ = conn.Close()
 			t.Fatalf("%s：应被 IP 段规则拦下", dest)
