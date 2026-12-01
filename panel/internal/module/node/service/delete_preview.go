@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"github.com/aegispanel/aegis/internal/module/node/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
@@ -118,6 +119,8 @@ type ServerDeleteNode struct {
 	Name     string
 	Protocol string
 	Action   string
+	// Sold 为真表示这个节点还有在售的节点商品或要退款的付费授权：服务器删不了，要先到节点页逐个删（会下架、退款）
+	Sold bool
 }
 
 // 删服务器时节点的去向（ServerDeleteNode.Action）。
@@ -163,12 +166,38 @@ func (s *Service) PreviewServerDelete(ctx context.Context, id uuid.UUID) (Server
 		out.Nodes = append(out.Nodes, ServerDeleteNode{ID: r.ID, Name: r.Name, Protocol: protocol, Action: action})
 		ids = append(ids, r.ID)
 	}
+	sold, err := s.soldNodes(ctx, rows)
+	if err != nil {
+		return ServerDeletePreview{}, err
+	}
+	for i := range out.Nodes {
+		out.Nodes[i].Sold = sold[out.Nodes[i].ID]
+	}
 	live, err := s.NodeLiveStats(ctx, ids)
 	if err != nil {
 		return ServerDeletePreview{}, err
 	}
 	for _, st := range live {
 		out.OnlineUsers += st.OnlineUsers
+	}
+	return out, nil
+}
+
+// soldNodes 挑出还在单独卖的节点：有在售的节点商品，或有要退款的付费授权（经 NodeSales 的预检口径，与删节点一致）。
+// 删服务器不替它们下架、退款（多个节点的退款不在一个事务里批量做），只挡住、让管理员到节点页逐个删。
+func (s *Service) soldNodes(ctx context.Context, rows []repo.ServerNodeRow) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if s.sales == nil {
+		return out, nil
+	}
+	for _, r := range rows {
+		impact, err := s.sales.PreviewNodeSales(ctx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(impact.ActiveProducts) > 0 || impact.RefundUsers > 0 {
+			out[r.ID] = true
+		}
 	}
 	return out, nil
 }

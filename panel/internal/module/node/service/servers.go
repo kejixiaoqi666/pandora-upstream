@@ -374,6 +374,9 @@ func (s *Service) DeleteServer(ctx context.Context, id uuid.UUID, rowVersion int
 		if !CanNodeTransition(NodeActive, NodeRetired) {
 			return errs.Wrap(errs.Internal, fmt.Errorf("节点状态机不允许 %s -> %s", NodeActive, NodeRetired))
 		}
+		if err := s.refuseSoldNodes(ctx, id); err != nil {
+			return err
+		}
 		if err := s.releaseChainLinksOfServer(ctx, id); err != nil {
 			return err
 		}
@@ -433,4 +436,30 @@ func (s *Service) lockServerForNodes(ctx context.Context, id uuid.UUID) (model.S
 // lockServerRow 只锁服务器行（改端口时用，不查容量）；服务器已删除返回 found=false。
 func (s *Service) lockServerRow(ctx context.Context, id uuid.UUID) (model.Server, bool, error) {
 	return s.repo.ServerByID(ctx, id, true)
+}
+
+// serverSoldNodesMsg 是删服务器时名下还有单独在卖的节点（PR #79 审查应改 3）。
+const serverSoldNodesMsg = "这台服务器上有节点还在单独卖或有人付费买着，先到「节点」页逐个删除这些节点（会下架商品、按剩余天数退款），再删服务器"
+
+// refuseSoldNodes 在删服务器的事务里挡住名下还在单独卖的节点（口径同预检的 Sold），fields.nodes 列出节点名。
+func (s *Service) refuseSoldNodes(ctx context.Context, serverID uuid.UUID) error {
+	rows, err := s.repo.ServerLiveNodes(ctx, serverID)
+	if err != nil {
+		return err
+	}
+	sold, err := s.soldNodes(ctx, rows)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, r := range rows {
+		if sold[r.ID] {
+			names = append(names, r.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return &errs.Error{Code: errs.Conflict, Message: serverSoldNodesMsg,
+		Fields: map[string]string{"reason": "nodes_sold", "nodes": strings.Join(names, "、")}}
 }

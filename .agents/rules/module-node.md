@@ -69,7 +69,7 @@ globs:
 - 换机 `CutoverServer`（`service/servers_cutover.go`，`POST /servers/:id/cutover`）只切所选节点的对外地址；请求可带 `revoke_instance_ids`（管理员勾选，11-30 定），在同一个事务里经 `revokeInstanceLocked`（与单台吊销 `RevokeInstance` 共用，`service/instances.go`）吊销这几台的有效与待生效身份，每台一条审计 `server.instance.revoke`（带 `via: server.cutover` 与 `target_instance_id`），提交后只断这几台的流。不能含目标机器（422 `revoke_instance_ids`），任一台不属于这台服务器或已没有有效身份整笔回滚（409，地址也不切）；响应回 `revoked_instance_ids`（没有为 []）。不自动猜旧机器：多机并行可能是有意的，换完常要留着旧机器验收回滚；后台弹窗也默认不勾，由运营按需勾选。守卫 `servers_cutover_pg_test.go`。
 - 上线与批量启用：没绑服务器回 409 `fields.server_id`（`nodeUnboundActivateMsg`），先于协议就绪的检查；库里 `nodes_active_shape` 兜底。
 - 后台「是否下发」第一项就是绑没绑（`nodeDeliveryFacts.Bound` → `nodeNoteUnbound`）。下发、名单、配置文档天然排除未绑节点（只取在役节点、INNER JOIN servers），不改那些 SQL。
-- 删服务器（`DeleteServer` → `repo.DetachServerNodes`）：名下在役节点退役；草稿与已停用的只解绑、留作配置（同 `SetNodeServer` 清运行状态与配置回执，端口值留着），能再绑到别的服务器（用户 2026-10-20 定）；已退役的只清 `server_id`。审计 `server.delete` 带 `silenced_nodes`（退役数）与 `unbound_nodes`（解绑数）。退役且没服务器的节点「是否下发」照「未在役」说，不引导去绑定。
+- 删服务器（`DeleteServer` → `repo.DetachServerNodes`）：名下没删、没退役的节点里有还在单独卖的（有在售节点商品，或有要退款的付费授权；经 `NodeSales.PreviewNodeSales` 逐个判，`soldNodes`）就回 409（`fields.reason = nodes_sold`、`fields.nodes` 列节点名），让管理员到节点页逐个删；不在一个事务里替多个节点批量下架退款（PR #79 审查应改 3）。只作废不退的后台赠送不挡。过了这一关：名下在役节点退役；草稿与已停用的只解绑、留作配置（同 `SetNodeServer` 清运行状态与配置回执，端口值留着），能再绑到别的服务器（用户 2026-10-20 定）；已退役的只清 `server_id`。审计 `server.delete` 带 `silenced_nodes`（退役数）与 `unbound_nodes`（解绑数）。退役且没服务器的节点「是否下发」照「未在役」说，不引导去绑定。
 
 ## 服务状态与运行态
 - 只有 `serving_status`（`draft` / `active` / `disabled` / `retired`），边表在 `nodeServingTransitions`（`service/node_status.go`）；无旧版 17 态生命周期触发器。
@@ -112,9 +112,9 @@ globs:
 - 后台只有「删除」，没有单独的退役动作（`POST /nodes/:id/retire` 与 `RetireNode` 已删，审计动作 `node.retire` 不再写）。`DeleteNode`（`service/nodes_lifecycle.go`，路由挂幂等 `node_delete`）任何状态都能删，节点行只拿 `FOR NO KEY UPDATE`（`repo.LockNodeNoKey`，锁序见 `module-order.md`「删节点时的节点授权退款」）：没退役的在同一事务里先转 retired（撤链路、推名单与配置纪元），再软删（库里 `nodes_deleted_shape` 要求删的是 retired）。
 - 预检（`service/delete_preview.go`，只读）：
   - `GET /nodes/:id/delete-preview`：在线人数（只提示，不挡删，第 37 项）；删后会没有在役节点、且绑着在用套餐的权限组与套餐名；会断的链式组（`entry` 整组断、`landing` 某个成员断）；会下架的在售节点商品、会退款的人数与合计（整数分）、只作废不退的人数。
-  - `GET /servers/:id/delete-preview`：名下每个节点的名称、协议、去向（`retire` 在役的下线、`unbind` 草稿与已停用的解绑留作配置），以及这些节点在线人数之和。
+  - `GET /servers/:id/delete-preview`：名下每个节点的名称、协议、去向（`retire` 在役的下线、`unbind` 草稿与已停用的解绑留作配置）、`sold`（还在单独卖，挡着删服务器），以及这些节点在线人数之和。
 - 单独卖的这个节点经 `NodeSales` 端口（app 适配到 order 的 `PreviewNodeSales` / `WindDownNodeSales`，`internal/app/node_sales_adapters.go`）：删节点请求带 `expected_refund`（分，预检的 `refund_total` 原样放回），order 在删除事务里重算，对不上回 409 带新数；一致就下架商品、退款、收回授权。退款口径见 `module-order.md`「删节点时的节点授权退款」。审计 `node.delete` 带 `archived_products`、`refund_users`、`refund_total`、`void_only_users`。
-- 用例 `TestNodeDeletePreviewPG`；测试要退役节点用 `retireNodeForTest`（`service/retire_helpers_pg_test.go`）。
+- 用例 `TestNodeDeletePreviewPG`（含删服务器被还在卖的节点挡住）；测试要退役节点用 `retireNodeForTest`（`service/retire_helpers_pg_test.go`）。
 
 ## 删权限组
 - `DeletePool`（`service/pools.go`）：锁池行 → 没有未删节点 → catalog `PoolUsage` 的 `Plans`（只算草稿与在售套餐）为 0 → 调 catalog `ReleaseArchivedPoolBindings` 删掉归档套餐对这个池的绑定 → 删池；审计 `node_pool.deleted` 带 `released_archived_plans`。归档套餐的绑定不挡删池（用户 2026-10-16 定）；不推纪元（能删的池已没有在役节点）。node 只经 `Catalog` 端口调，不碰 `plan_node_pools`。

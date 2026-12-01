@@ -70,6 +70,8 @@ type serverDeleteNodeResponse struct {
 	Protocol string    `json:"protocol"`
 	// Action 是 retire（在役的，会下线）或 unbind（草稿、已停用的，只解绑、留作配置）
 	Action string `json:"action"`
+	// Sold 为真：这个节点还在单独卖或有人付费买着，服务器删不了，先到节点页逐个删
+	Sold bool `json:"sold"`
 }
 
 // serverDeletePreviewResponse 是 GET /v1/servers/:id/delete-preview。online_users 是这些节点在线人数按节点相加。

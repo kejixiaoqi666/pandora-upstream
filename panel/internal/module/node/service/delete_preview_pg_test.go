@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -12,11 +13,16 @@ import (
 
 // fakeSales 记下删除时收到的退款合计；合计不是 want 就回 409（真实现由 order 重算，见 order 的 TestNodeSalesRefundPG）。
 type fakeSales struct {
-	impact   NodeSalesImpact
+	impact NodeSalesImpact
+	// byNode 非空时按节点给预检结果（删服务器时逐个节点判）
+	byNode   map[uuid.UUID]NodeSalesImpact
 	gotNames []string
 }
 
-func (f *fakeSales) PreviewNodeSales(context.Context, uuid.UUID) (NodeSalesImpact, error) {
+func (f *fakeSales) PreviewNodeSales(_ context.Context, id uuid.UUID) (NodeSalesImpact, error) {
+	if f.byNode != nil {
+		return f.byNode[id], nil
+	}
 	return f.impact, nil
 }
 
@@ -115,5 +121,36 @@ func TestNodeDeletePreviewPG(t *testing.T) {
 	}
 	if len(got) != 2 || got[b.ID] != ServerDeleteRetire || got[draft.ID] != ServerDeleteUnbind {
 		t.Fatalf("服务器预检 %+v", sp.Nodes)
+	}
+
+	// 名下节点还在单独卖（b 有在售商品、草稿节点有要退款的付费授权）：预检标出、删服务器 409 列出节点名，服务器和节点都不动
+	sales.byNode = map[uuid.UUID]NodeSalesImpact{
+		b.ID:     {ActiveProducts: []string{"b 专线"}},
+		draft.ID: {RefundUsers: 1, RefundTotal: decimal.RequireFromString("1.00")},
+	}
+	sp, err = e.svc.PreviewServerDelete(ctx, srvB.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range sp.Nodes {
+		if !n.Sold {
+			t.Fatalf("还在卖的节点预检该标 sold：%+v", sp.Nodes)
+		}
+	}
+	err = e.svc.DeleteServer(ctx, srvB.ID, sp.RowVersion)
+	ee := invWantCode(t, err, errs.Conflict)
+	if ee.Fields["reason"] != "nodes_sold" || !strings.Contains(ee.Fields["nodes"], b.Name) || !strings.Contains(ee.Fields["nodes"], draft.Name) {
+		t.Fatalf("删服务器该列出还在卖的节点：%+v", ee)
+	}
+	if st, _ := invServingOf(t, e, ctx, b.ID); st != NodeActive {
+		t.Fatalf("挡住时节点不该动：%s", st)
+	}
+	// 只作废、不退款的（后台送的）不挡：节点逐个删掉商品与付费授权之后，服务器能删
+	sales.byNode = map[uuid.UUID]NodeSalesImpact{b.ID: {VoidOnlyUsers: 3}}
+	if err := e.svc.DeleteServer(ctx, srvB.ID, sp.RowVersion); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := invServingOf(t, e, ctx, b.ID); st != NodeRetired {
+		t.Fatalf("删服务器后在役节点该退役：%s", st)
 	}
 }
