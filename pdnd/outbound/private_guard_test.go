@@ -20,7 +20,8 @@ func (r fixedResolver) LookupNetIP(context.Context, string, string) ([]netip.Add
 
 func TestPrivateDestinationList(t *testing.T) {
 	for _, s := range []string{"127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254",
-		"100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "224.0.0.1"} {
+		"100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "224.0.0.1",
+		"::1%lo", "::1%1", "fe80::1%eth0", "fd00::1%eth0"} {
 		if !isPrivateDestination(netip.MustParseAddr(s)) {
 			t.Fatalf("%s 应算私网目标", s)
 		}
@@ -74,6 +75,48 @@ func TestDirectBlocksPrivateDestinationsByDefault(t *testing.T) {
 		t.Fatalf("放开后应能连：%v", err)
 	}
 	_ = conn.Close()
+}
+
+// 带 zone 的 IPv6 回环（::1%lo、[::1%lo]、::1%1，协议把它们解析成带 zone 的地址）同样被默认策略拒绝：
+// netip.Prefix.Contains 对带 zone 的地址一律返回 false，不去 zone 就绕过私网清单、连到本机。对照：放开私网目标后
+// 三种写法都连得上（端点真的在，前面的拒绝不是因为连不通）。
+func TestDirectBlocksZonedIPv6Loopback(t *testing.T) {
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("本机没有 IPv6 回环：%v", err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	port := uint16(ln.Addr().(*net.TCPAddr).Port)
+	d := NewDirect("direct", "", fixedResolver{})
+	ctx := context.Background()
+	hosts := []string{"::1%lo", "[::1%lo]", "::1%1"}
+	for _, h := range hosts {
+		conn, err := d.DialTCP(ctx, M.ParseSocksaddrHostPort(h, port))
+		if err == nil {
+			_ = conn.Close()
+		}
+		if !errors.Is(err, ErrPrivateDestination) {
+			t.Errorf("%s：应按私网目标拒绝，实际 %v", h, err)
+		}
+	}
+	SetBlockPrivateDestinations(false)
+	defer SetBlockPrivateDestinations(true)
+	for _, h := range hosts {
+		conn, err := d.DialTCP(ctx, M.ParseSocksaddrHostPort(h, port))
+		if err != nil {
+			t.Fatalf("对照：放开后 %s 应连得上：%v", h, err)
+		}
+		_ = conn.Close()
+	}
 }
 
 // UDP 逐包把关：发往私网的包被丢掉、发往公网的照发；把关的连接不透出裸 socket。

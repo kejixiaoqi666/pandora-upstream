@@ -48,9 +48,11 @@ var privatePrefixes = func() []netip.Prefix {
 	return out
 }()
 
-// isPrivateDestination 判断一个目标 IP 是否落在私网清单里（4in6 按 v4 判）。
+// isPrivateDestination 判断一个目标 IP 是否落在私网清单里（4in6 按 v4 判）。带 zone 的 IPv6（::1%lo、fe80::1%eth0，
+// 协议把带 zone 的字面量解析成了地址）去掉 zone 再判：netip.Prefix.Contains 对带 zone 的地址一律返回 false，不去掉的话
+// 写成 ::1%lo 就绕过整张清单、连到本机。zone 只选网卡、地址不变，所以按地址判。
 func isPrivateDestination(addr netip.Addr) bool {
-	addr = addr.Unmap()
+	addr = addr.WithZone("").Unmap()
 	if !addr.IsValid() {
 		return true
 	}
