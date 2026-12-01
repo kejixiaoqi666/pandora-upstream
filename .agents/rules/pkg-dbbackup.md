@@ -6,6 +6,8 @@ globs:
 
 # 数据库备份（dbbackup 与 pandora backup）
 
+改备份分类（`TelemetryTables`）前先对照 `money-checklist.md` 第三类：防重复扣的去重记录必须和它保护的计费状态同在核心备份。本文件里同类的说法照旧有效。
+
 ## 入口与配置
 
 - CLI 在 `panel/internal/app/backup.go`：`pandora backup` 子命令（`dir`、`telemetry-tables`、`seal-local`、`verify-local-seal`、`webdav-upload`、`init-signing-key`、`verify-manifest`）。除 `dir`、`telemetry-tables` 外都要求 root（`dbbackup.RequireRootRuntime`）。

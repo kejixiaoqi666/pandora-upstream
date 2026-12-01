@@ -5,6 +5,8 @@ globs:
 
 # 订阅模块（状态、交付、拉取、续费）
 
+计费部分（续费、叠加、换套餐、配额、送流量、重置、节点授权）的改动先逐条对照 `money-checklist.md`（动钱代码自查清单）。本文件里同类的零散说法照旧有效。
+
 ## 状态口径（全仓库只认这里）
 - 库里 `status` 只有 `active` / `expired`（`service/types.go`）；产品上的「能不能续费、叠加、换套餐」用 `StateAt` → `StateLive` / `StateRevivable` / `StateEnded`，关窗只看 `renewal_closed_at`（`service/state.go`）
 - `State.AcceptsChange()` 是可续费、可叠加、可变更的唯一判定（`Renew`、`Stack`、`Extend`、`ChangePlan`、order 侧下单前都应对齐）

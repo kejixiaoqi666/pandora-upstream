@@ -5,6 +5,8 @@ globs:
 
 # 节点模块：编排、下发与会话
 
+节点授权、删节点与删服务器的退款预检、流量入账与链式倍率的改动先逐条对照 `money-checklist.md`（动钱代码自查清单）。本文件里同类的零散说法照旧有效。
+
 ## 通道与装配
 - 签安装令牌（`IssueBootstrapToken`）带幂等认领时在业务事务里 `CompleteUnreplayable(201)`：响应含令牌明文，不许落进幂等表；端口经 `UseIdempotency` 装配，没装配时带认领的签发失败关闭。
 - 节点通道有三种传输，业务共用一份（`wire.Enroll`、`wire.Driver`，业务在 `service/session*.go`、`session_store.go`、`session_inbound.go`）；不再有 UniProxy HTTP、Ed25519 签名心跳、节点 SSE：

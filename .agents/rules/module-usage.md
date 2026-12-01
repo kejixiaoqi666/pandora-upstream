@@ -5,6 +5,8 @@ globs:
 
 # 用量模块（usage）：流量与在线的入账、读数、保留期
 
+动钱的改动先逐条对照 `money-checklist.md`（动钱代码自查清单：交替与并发顺序、0 元与没有记录、去重与计费状态、编号重用、替代指标、失败路径记账）。本文件里同类的零散说法照旧有效。
+
 2026-11-12 从 node 拆出。依赖方向是 node → usage → subscription。usage 不 import node。
 
 ## 属主与端口
