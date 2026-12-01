@@ -15,6 +15,9 @@ package service
 // 剩余天数向上取整（用过的不满一天也按没用算），所以当天买当天删全退，最后一天退一天；只按天算，
 // 预检看到的合计在同一天里一般不会变，删除时带回来对得上。
 //
+// 有效的付费授权（PaidGrants）：还生效、有到期、上面有实付为正且还没用完的付费段。删服务器按它挡（第 86 项），
+// 不看退款是否为正：实付很小时按分向零截断会退 0 元，但它仍是付费的（PR #79 补审应改 2）。
+//
 // 记账：每条授权一笔 node_grant_refund（借 平台收入 / 贷 用户余额，来源是授权，同一条授权只退一次）。
 // 佣金不冲回：与换套餐退差价（plan_change_refund）、分销销毁（reseller_refund）一致，退款不动已计提的佣金。
 //
@@ -69,6 +72,8 @@ type NodeSales struct {
 	RefundTotal    decimal.Decimal
 	// VoidOnly 是此刻有效、但不退钱的授权数（后台送的，或找不到购买单的）；到期未翻状态的不算
 	VoidOnly int
+	// PaidGrants 是此刻有效、付费段还没用完的授权数（含按分截断后退 0 元的）：删服务器据此挡（第 86 项）
+	PaidGrants int
 }
 
 // ReasonRefundChanged 是 409 的 fields.reason：删除时重算的退款合计与预检看到的不一致。
@@ -234,10 +239,13 @@ func (s *Service) nodeSales(ctx context.Context, nodeID uuid.UUID, products []ca
 		if !g.Effective {
 			continue
 		}
-		amount := decimal.Zero
+		amount, paidLive := decimal.Zero, false
 		if g.ExpiresAt != nil {
 			spans := grantSpans(g, purchases[g.UserID], priorEnds[g.UserID])
-			amount = spansRefund(spans, *g.ExpiresAt, now)
+			amount, paidLive = spansRefund(spans, *g.ExpiresAt, now)
+		}
+		if paidLive {
+			out.PaidGrants++
 		}
 		if !amount.IsPositive() {
 			out.VoidOnly++
@@ -307,18 +315,21 @@ func legacySpans(cur []repo.NodePurchase, expires time.Time, afterGift bool) []p
 	return spans
 }
 
-// spansRefund 是这些付费段在 now 时要退的钱（逐段 实付 × 剩余天数 ÷ 总天数，向零截到分）。
-func spansRefund(spans []paidSpan, expires, now time.Time) decimal.Decimal {
-	total := decimal.Zero
+// spansRefund 是这些付费段在 now 时要退的钱（逐段 实付 × 剩余天数 ÷ 总天数，向零截到分），以及有没有实付为正、还没用完的段。
+func spansRefund(spans []paidSpan, expires, now time.Time) (decimal.Decimal, bool) {
+	total, live := decimal.Zero, false
 	for _, sp := range spans {
 		days := int64((sp.end.Sub(sp.start) + day/2) / day)
 		if days <= 0 || !sp.paid.IsPositive() {
 			continue
 		}
 		left := min(daysLeft(sp.start, sp.end, expires, now), days)
+		if left > 0 {
+			live = true
+		}
 		total = total.Add(money.MulRatio(sp.paid, left, days))
 	}
-	return total
+	return total, live
 }
 
 // purchaseEnd 是一张购买单从 start 起买下的那一段的期末（与履约顺延同一个 PeriodEndFor）。

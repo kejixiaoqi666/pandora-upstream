@@ -379,15 +379,20 @@ func (s *Service) DeleteServer(ctx context.Context, id uuid.UUID, rowVersion int
 		if err != nil {
 			return err
 		}
-		// 会退役的节点（退役是终态，同删节点）在同一事务里收尾：还卖着的上面已经挡住了，剩下的只有后台送的授权，
-		// 照删节点的口径只作废、不退款（第 32 项），退款合计必然是 0。只解绑的草稿与已停用节点留作配置，授权不动。
+		// 会退役的节点（退役是终态，同删节点）在同一事务里收尾：还卖着的上面已经挡住了，剩下的只有后台送的授权
+		// （或付费段已用完的），照删节点的口径只作废、不退款（第 32 项），退款合计必然是 0。收尾时重算的结果再按同一个
+		// sold 判一次：预检不加锁，期间有人买了、商品又上架了，就整笔回滚、同样回 409。只解绑的草稿与已停用节点留作配置，授权不动。
 		if s.sales != nil {
 			for _, r := range live {
 				if r.ServingStatus != NodeActive {
 					continue
 				}
-				if _, err := s.sales.WindDownNodeSales(ctx, r.ID, r.Name, decimal.Zero); err != nil {
+				impact, err := s.sales.WindDownNodeSales(ctx, r.ID, r.Name, decimal.Zero)
+				if err != nil {
 					return err
+				}
+				if impact.sold() {
+					return soldNodesError([]string{r.Name})
 				}
 			}
 		}
@@ -475,6 +480,10 @@ func (s *Service) refuseSoldNodes(ctx context.Context, serverID uuid.UUID) ([]re
 	if len(names) == 0 {
 		return rows, nil
 	}
-	return nil, &errs.Error{Code: errs.Conflict, Message: serverSoldNodesMsg,
+	return nil, soldNodesError(names)
+}
+
+func soldNodesError(names []string) error {
+	return &errs.Error{Code: errs.Conflict, Message: serverSoldNodesMsg,
 		Fields: map[string]string{"reason": "nodes_sold", "nodes": strings.Join(names, "、")}}
 }

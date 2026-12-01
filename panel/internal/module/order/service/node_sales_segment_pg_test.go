@@ -11,7 +11,13 @@ import (
 
 	"github.com/google/uuid"
 
+	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	noderepo "github.com/aegispanel/aegis/internal/module/node/repo"
+	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	usagerepo "github.com/aegispanel/aegis/internal/module/usage/repo"
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/testkit"
 )
 
@@ -72,6 +78,53 @@ func TestNodeSalesRefundGiftRenewThenExtendPG(t *testing.T) {
 	mustEq(t, "付费段已用完，后来送的时间不退", p.RefundTotal, dec("0"))
 	if p.VoidOnly != 1 || len(p.Refunds) != 0 {
 		t.Fatalf("应只作废 1 条、不退款：%+v", p)
+	}
+}
+
+// 付费授权按分截断后退 0 元，也算「有效的付费授权」，挡住删服务器（第 86 项，PR #79 补审应改 2）：
+// 0.01 元买一个月、商品已下架，两天后退款截成 0。修之前预检 Sold = false、删服务器把授权直接作废。
+func TestServerDeleteBlockedByZeroCentPaidGrantPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "一分钱专线")
+	e.mustExec(t, ctx, `UPDATE node_product_prices SET unit_amount = 0.01 WHERE id = ?`, f.month)
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	o := e.buyNode(t, ctx, u, f.month, "cent-1")
+	if _, err := cat.ArchiveNodeProduct(ctx, f.product, 1); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.now = func() time.Time { return e.fulfilledAt(t, ctx, o.OrderID).Add(48 * time.Hour) }
+	sales, err := e.svc.PreviewNodeSales(ctx, f.node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sales.RefundTotal.IsZero() || sales.PaidGrants != 1 {
+		t.Fatalf("夹具应是退 0 元的有效付费授权：%+v", sales)
+	}
+
+	_, rdb := testkit.Redis(t)
+	ns := nodesvc.New(noderepo.New(testkit.DB(t)), e.txm, e.svc.audit.(*auditsvc.Service), rdb)
+	ns.UseNodeSales(raceSales{o: e.svc})
+	ns.UseUsage(usagesvc.New(usagerepo.New(testkit.DB(t)), e.subs, nil))
+	var server uuid.UUID
+	if err := e.row(ctx, `SELECT server_id FROM nodes WHERE id = ?`, f.node).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	p, err := ns.PreviewServerDelete(ctx, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Nodes) != 1 || !p.Nodes[0].Sold {
+		t.Fatalf("预检应把有效付费授权的节点标成还在卖：%+v", p.Nodes)
+	}
+	err = ns.DeleteServer(ctx, server, p.RowVersion)
+	if ee := errs.As(err); ee == nil || ee.Code != errs.Conflict || ee.Fields["reason"] != "nodes_sold" {
+		t.Fatalf("删服务器应 409 nodes_sold，得 %v", err)
+	}
+	if st := e.strCol(t, ctx, `SELECT status FROM node_grants WHERE node_id = ? AND user_id = ?`, f.node, u); st != subsvc.NodeGrantActive {
+		t.Fatalf("挡住时授权不该动：%s", st)
 	}
 }
 

@@ -28,8 +28,15 @@ type NodeSalesImpact struct {
 	// RefundUsers、RefundTotal 是会按剩余天数退到余额的人数与合计（用订单买的、没到期的授权）
 	RefundUsers int
 	RefundTotal decimal.Decimal
-	// VoidOnlyUsers 是只作废、不退款的人数（后台送的授权）
+	// VoidOnlyUsers 是只作废、不退款的人数（后台送的授权，或付费段已用完、按分截断后退 0 元的）
 	VoidOnlyUsers int
+	// PaidGrants 是有效的付费授权数：付费段还没用完，不看退款是否为正（实付很小时按分截断会退 0 元）
+	PaidGrants int
+}
+
+// sold 报告这个节点还算不算在单独卖：有在售的节点商品，或有有效的付费授权（第 86 项）。删服务器的预检与删除都只用它判。
+func (n NodeSalesImpact) sold() bool {
+	return len(n.ActiveProducts) > 0 || n.PaidGrants > 0
 }
 
 // UseNodeSales 只在启动装配时调用（不并发安全）。
@@ -183,7 +190,8 @@ func (s *Service) PreviewServerDelete(ctx context.Context, id uuid.UUID) (Server
 	return out, nil
 }
 
-// soldNodes 挑出还在单独卖的节点：有在售的节点商品，或有要退款的付费授权（经 NodeSales 的预检口径，与删节点一致）。
+// soldNodes 挑出还在单独卖的节点：有在售的节点商品，或有有效的付费授权（NodeSalesImpact.sold；
+// 不用「退款人数 > 0」，按分截断后退 0 元的付费授权照样挡，PR #79 补审应改 2）。
 // 删服务器不替它们下架、退款（多个节点的退款不在一个事务里批量做），只挡住、让管理员到节点页逐个删。
 func (s *Service) soldNodes(ctx context.Context, rows []repo.ServerNodeRow) (map[uuid.UUID]bool, error) {
 	out := map[uuid.UUID]bool{}
@@ -195,7 +203,7 @@ func (s *Service) soldNodes(ctx context.Context, rows []repo.ServerNodeRow) (map
 		if err != nil {
 			return nil, err
 		}
-		if len(impact.ActiveProducts) > 0 || impact.RefundUsers > 0 {
+		if impact.sold() {
 			out[r.ID] = true
 		}
 	}

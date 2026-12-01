@@ -32,7 +32,7 @@ func (f *fakeSales) WindDownNodeSales(ctx context.Context, id uuid.UUID, name st
 		return NodeSalesImpact{}, errs.Newf(errs.Conflict, "退款金额变了")
 	}
 	f.gotNames = append(f.gotNames, name)
-	return f.impact, nil
+	return want, nil
 }
 
 // TestNodeDeletePreviewPG：预检列出的风险与删掉之后的实际一致——只空掉绑着套餐的组、断掉做入口与落地的链；
@@ -124,7 +124,7 @@ func TestNodeDeletePreviewPG(t *testing.T) {
 		t.Fatalf("服务器预检 %+v", sp.Nodes)
 	}
 
-	// 名下节点还在单独卖（b 有在售商品、草稿节点有要退款的付费授权）：预检标出、删服务器 409 列出节点名，服务器和节点都不动
+	// 名下节点还在单独卖（b 有在售商品、草稿节点有付费授权，按分截断后退 0 元也算）：预检标出、删服务器 409 列出节点名，服务器和节点都不动
 	// 已停用的节点也算（只解绑、留作配置的节点上的付费授权与在售商品同样挡删服务器）
 	disabled := e.ssNode(t, ctx, srvB.ID, "disabled", 24004)
 	if err := e.exec(ctx, `UPDATE nodes SET serving_status = 'disabled' WHERE id = ?`, disabled.ID); err != nil {
@@ -135,7 +135,7 @@ func TestNodeDeletePreviewPG(t *testing.T) {
 	}
 	sales.byNode = map[uuid.UUID]NodeSalesImpact{
 		b.ID:        {ActiveProducts: []string{"b 专线"}},
-		draft.ID:    {RefundUsers: 1, RefundTotal: decimal.RequireFromString("1.00")},
+		draft.ID:    {PaidGrants: 1, VoidOnlyUsers: 1},
 		disabled.ID: {ActiveProducts: []string{"停用专线"}},
 	}
 	sp, err = e.svc.PreviewServerDelete(ctx, srvB.ID)

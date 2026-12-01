@@ -20,6 +20,7 @@ type nodeSales struct{ o *ordersvc.Service }
 func nodeSalesImpact(n ordersvc.NodeSales) nodesvc.NodeSalesImpact {
 	return nodesvc.NodeSalesImpact{
 		ActiveProducts: n.ActiveProducts, RefundUsers: len(n.Refunds), RefundTotal: n.RefundTotal, VoidOnlyUsers: n.VoidOnly,
+		PaidGrants: n.PaidGrants,
 	}
 }
 

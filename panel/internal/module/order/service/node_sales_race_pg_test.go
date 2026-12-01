@@ -27,7 +27,7 @@ import (
 type raceSales struct{ o *Service }
 
 func impactOf(n NodeSales) nodesvc.NodeSalesImpact {
-	return nodesvc.NodeSalesImpact{ActiveProducts: n.ActiveProducts, RefundUsers: len(n.Refunds), RefundTotal: n.RefundTotal, VoidOnlyUsers: n.VoidOnly}
+	return nodesvc.NodeSalesImpact{ActiveProducts: n.ActiveProducts, RefundUsers: len(n.Refunds), RefundTotal: n.RefundTotal, VoidOnlyUsers: n.VoidOnly, PaidGrants: n.PaidGrants}
 }
 
 func (a raceSales) PreviewNodeSales(ctx context.Context, nodeID uuid.UUID) (nodesvc.NodeSalesImpact, error) {
