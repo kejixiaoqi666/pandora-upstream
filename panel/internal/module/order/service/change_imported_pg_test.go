@@ -401,8 +401,8 @@ func TestPlanChangeImportedLatestLegacyZeroPaid(t *testing.T) {
 			if !q.Credit.IsZero() || !q.Total.Equal(dec("1000.00")) {
 				t.Fatalf("最近一笔实付 0：抵扣 %s、应付 %s，期望 0 与 1000.00：%+v", q.Credit, q.Total, q.CreditDetail)
 			}
-			if d := q.CreditDetail; d != nil && !d.Paid.IsZero() {
-				t.Fatalf("明细的本期付费该是 0：%+v", d)
+			if d := q.CreditDetail; d != nil && (!d.Paid.IsZero() || d.Estimated) {
+				t.Fatalf("明细的本期付费该是 0、不是估算：%+v", d)
 			}
 
 			c, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
@@ -415,6 +415,96 @@ func TestPlanChangeImportedLatestLegacyZeroPaid(t *testing.T) {
 			mustEq(t, "订单抵扣", o.ProrationCreditAmount, decimal.Zero)
 			mustEq(t, "订单总额", o.TotalAmount, dec("1000.00"))
 			mustEq(t, "订单应付", o.PayableAmount, dec("1000.00"))
+			if o.CreditEstimated {
+				t.Fatal("实付 0、抵扣 0 的单不是估算抵扣，不该标 credit_estimated")
+			}
+		})
+	}
+}
+
+// 待拍板第 92 项（12-01 定）：最近一笔是 0 元升级单时，多半是旧系统把之前的单折抵（offset）换来的，顺着折抵追到被折抵的旧单，
+// 按它们的实付（总额 + 余额）折算；前面没有可认领的折抵单的（赠送、手工 0 元）才按 0。旧单之间没有关联字段，按时间认领：
+// 每张升级单收走它之前、上一张升级单之后的折抵单，被折抵的升级单再把自己的值交给下一张。
+func TestPlanChangeImportedZeroUpgradeFollowsOffset(t *testing.T) {
+	type lo struct {
+		kind, status string
+		cents        int64 // 总额（分）
+		balance      string
+		monthsAgo    int
+	}
+	for _, tc := range []struct {
+		name   string
+		orders []lo
+		want   string
+	}{
+		{"正价旧单折抵成 0 元升级单", []lo{
+			{"new", "offset", 20000, "100.00", 24},
+			{"upgrade", "completed", 0, "0", 12},
+		}, "300.00"},
+		{"链式两层折抵", []lo{
+			{"new", "offset", 10000, "0", 36},
+			{"upgrade", "offset", 0, "0", 24}, // 靠新购折抵来的，自己又被下一张折抵
+			{"renewal", "offset", 5000, "0", 18},
+			{"upgrade", "completed", 0, "0", 12},
+		}, "150.00"},
+		{"前面没有折抵单的 0 元升级单", []lo{
+			{"new", "completed", 30000, "0", 24},
+			{"upgrade", "completed", 0, "0", 12},
+		}, "0"},
+		{"两张升级单各认各的", []lo{
+			{"new", "offset", 30000, "0", 36},
+			{"upgrade", "completed", 0, "0", 24}, // 认领了 300 的新购，没被折抵，不传给下一张
+			{"renewal", "offset", 8000, "0", 18},
+			{"upgrade", "completed", 0, "0", 12},
+		}, "80.00"},
+		{"同一时刻的折抵单也归这张升级单", []lo{
+			{"new", "offset", 4000, "0", 12},
+			{"upgrade", "completed", 0, "0", 12},
+		}, "40.00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ctx := newEnv(t)
+			wall := time.Now().UTC().Truncate(time.Microsecond)
+			e.svc.now = func() time.Time { return wall }
+			user := e.mkUser(t, ctx)
+			planA, versionA, _ := e.mkPlan(t, ctx, 2000, "month")
+			sub := mkImportedSub(t, e, ctx, user, planA, versionA)
+			e.mustExec(t, ctx, `UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?`,
+				wall.Add(-10*day), wall.AddDate(100, 0, 0), sub.ID)
+			for _, o := range tc.orders {
+				at := wall.AddDate(0, -o.monthsAgo, 0)
+				mkLegacyOrder(t, e, ctx, user, o.kind, o.status, o.cents, at)
+				e.mustExec(t, ctx, `UPDATE legacy_orders SET balance_amount = ? WHERE user_id = ? AND created_at = ?`, o.balance, user, at)
+			}
+			planB, _, priceB := e.mkPlan(t, ctx, 100000, "month") // 1000 元，远高于实付，封顶挡不住
+
+			q, exp := e.changeQuote(t, ctx, user, sub.ID, planB)
+			want := dec(tc.want)
+			if want.IsZero() {
+				if !q.Credit.IsZero() || !q.Total.Equal(dec("1000.00")) || (q.CreditDetail != nil && q.CreditDetail.Estimated) {
+					t.Fatalf("抵扣 %s、应付 %s，期望 0 与 1000.00、不是估算：%+v", q.Credit, q.Total, q.CreditDetail)
+				}
+			} else {
+				d := q.CreditDetail
+				if d == nil || !d.LegacyPaid || !d.Paid.Equal(want) {
+					t.Fatalf("该按被折抵旧单的实付 %s 折：credit=%s %+v", want, q.Credit, d)
+				}
+				// 剩余比例约 99.97%：抵扣不超过实付，也不明显少于它
+				if q.Credit.GreaterThan(want) || q.Credit.LessThan(want.Mul(dec("0.999"))) {
+					t.Fatalf("抵扣 %s，期望约等于且不超过 %s", q.Credit, want)
+				}
+			}
+			c, err := e.svc.CreatePlanChangeOrder(asUser(ctx, user), PlanChangeOrderInput{
+				SubscriptionID: sub.ID, PlanID: planB, PriceID: priceB, Checkout: Checkout{Expect: exp},
+			})
+			if err != nil {
+				t.Fatalf("换套餐下单: %v", err)
+			}
+			o := e.order(t, ctx, c.OrderID)
+			mustEq(t, "订单抵扣同报价", o.ProrationCreditAmount, q.Credit)
+			if o.CreditEstimated != want.IsPositive() {
+				t.Fatalf("credit_estimated=%v：按旧单实付折的要标，实付 0 的不标", o.CreditEstimated)
+			}
 		})
 	}
 }

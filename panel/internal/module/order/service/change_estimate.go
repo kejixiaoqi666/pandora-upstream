@@ -5,8 +5,9 @@ package service
 //	实付   旧系统留档（legacy_orders，迁入工具导入的 Xboard 订单）里这位用户最近一笔已完成的新购、续费或升级单的
 //	       总额 + 余额抵扣（渠道实收加旧系统余额付的部分，不含手续费；全额用余额付的单也算），当作本期付的钱，本期整段当付费时长，再走与付费订阅同一套「剩余时间与剩余流量取少」的比例；
 //	       比例不超过 1，所以抵扣最多折到当初实付（用户 2026-11-30 定，待拍板第 64 项：到期日在 100 年后的迁入订阅
-//	       按旧的「本期总时长 × 日价」估出的钱远超当初实付，一例几百元）。最近一笔实付为 0（全免券等）就按 0，抵扣为 0，
-//	       不跳过它去找更早的单、也不落到一期价（PR #73 补审 B1）。
+//	       按旧的「本期总时长 × 日价」估出的钱远超当初实付，一例几百元）。最近一笔实付为 0（全免券、赠送、手工 0 元）就按 0，
+//	       抵扣为 0，不跳过它去找更早的单、也不落到一期价（PR #73 补审 B1）；但 0 元升级单是旧单折抵换来的，顺着折抵追到被折抵的
+//	       旧单按它们的实付算（offsetFundedPaid，待拍板第 92 项）。
 //	一期价 留档里一笔这几种已完成的单都没有的：把原套餐「现在在售」的一期价当作实付（与这一份价格快照同周期的那一档，没有同周期的取在售里
 //	       一期价最低的一档），同样本期整段当付费时长、同一个比例，抵扣最多折到这一期价（用户 2026-11-30 定）。
 //	上限   两种的抵扣都最多抵到新价（优惠后）：只抵不退，不会像 11-11 那样退进现金余额（11-16 查出过一笔几百元的）
@@ -23,6 +24,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
+	"github.com/aegispanel/aegis/internal/module/order/repo"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 )
 
@@ -66,16 +68,100 @@ var legacyPaidKinds = []string{"new", "renewal", "upgrade"}
 // legacyPaidByUser 取 users 各自留档里最近一笔已完成的新购、续费或升级单的实付（总额 + 余额抵扣，两列在这里用 decimal 加）。
 // 不按金额过滤：最近一笔实付为 0（如全免券续的一期）照样是这个人的记录，值为 0；只有留档里一笔也没有的才不在结果里，
 // 由调用方按一期价兜底。不能先滤掉 0 元单，否则会落到一期价、或错拿更早的一笔正价单（PR #73 补审 B1）。
+// 例外是实付为 0 的升级单：多半是旧单折抵换来的，顺着折抵追到被折抵的旧单按它们的实付算（offsetFundedPaid，待拍板第 92 项）。
 func (s *Service) legacyPaidByUser(ctx context.Context, users []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
 	rows, err := s.repo.LegacyLastPaidByUser(ctx, users, legacyPaidKinds, false)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[uuid.UUID]decimal.Decimal, len(rows))
+	latest := map[uuid.UUID]repo.LegacyLastPaidRow{}
+	var trace []uuid.UUID
 	for _, r := range rows {
-		out[r.UserID] = r.Total.Add(r.Balance)
+		paid := legacyRowPaid(r)
+		out[r.UserID] = paid
+		if r.Kind == legacyUpgrade && !paid.IsPositive() {
+			latest[r.UserID] = r
+			trace = append(trace, r.UserID)
+		}
+	}
+	if len(trace) == 0 {
+		return out, nil
+	}
+	chains, err := s.repo.LegacyOffsetChains(ctx, trace, legacyPaidKinds)
+	if err != nil {
+		return nil, err
+	}
+	byUser := map[uuid.UUID][]repo.LegacyLastPaidRow{}
+	for _, r := range chains {
+		byUser[r.UserID] = append(byUser[r.UserID], r)
+	}
+	for _, u := range trace {
+		out[u] = offsetFundedPaid(byUser[u], latest[u])
 	}
 	return out, nil
+}
+
+const (
+	legacyUpgrade = "upgrade"
+	legacyOffset  = "offset"
+)
+
+func legacyRowPaid(r repo.LegacyLastPaidRow) decimal.Decimal { return r.Total.Add(r.Balance) }
+
+// offsetFundedPaid 算实付为 0 的升级单 target 靠折抵换来的实付（待拍板第 92 项，12-01 定）。rows 是这个用户已完成与已折抵
+// （offset）的新购、续费、升级单，按 created_at、旧系统订单号从早到晚。
+//
+// 旧系统升级时把用户之前已完成的单记成「已折抵」、按它们的剩余价值抵新单，总额抵到 0 就是这种 0 元升级单；全免券、赠送、
+// 手工改成 0 元的升级单前面没有可认领的折抵单，结果为 0。留档里没有升级单与被折抵单之间的关联字段，只能按时间认：
+// 一张升级单认领「created_at 不晚于它（同一时刻也算）、在上一张认领过的升级单之后」还没被认领的折抵单，也就是从早到晚走一遍、
+// 每张升级单把手里攒着的折抵单全部收走。被收走的升级单自己也被折抵时（链式），它按同样的办法算出的值再交给下一张。
+// 只有 0 元升级单往下追；付过钱的升级单按它自己的实付算（偏少，不追它用掉的折抵）。
+// 拿不准的只有同一时刻有几张升级单：这一刻的折抵单都交给 target（target 不在这一刻时交给订单号最大、最靠后的那张），
+// 越靠后越可能一路传到 target，对用户有利；结果是一部分旧单实付之和，不会超过这些旧单实付的合计。
+func offsetFundedPaid(rows []repo.LegacyLastPaidRow, target repo.LegacyLastPaidRow) decimal.Decimal {
+	var pool []decimal.Decimal // 还没被认领的折抵单各自的值
+	for i := 0; i < len(rows) && !rows[i].CreatedAt.After(target.CreatedAt); {
+		j := i
+		for j < len(rows) && rows[j].CreatedAt.Equal(rows[i].CreatedAt) {
+			j++
+		}
+		group := rows[i:j]
+		i = j
+		claimer := -1
+		for k, r := range group {
+			if r.Kind != legacyUpgrade {
+				continue
+			}
+			claimer = k
+			if r.SourceOrderID == target.SourceOrderID {
+				break
+			}
+		}
+		for k, r := range group {
+			if k != claimer && r.Status == legacyOffset {
+				pool = append(pool, legacyRowPaid(r))
+			}
+		}
+		if claimer < 0 {
+			continue
+		}
+		c := group[claimer]
+		v := legacyRowPaid(c)
+		if !v.IsPositive() {
+			for _, p := range pool {
+				v = v.Add(p)
+			}
+		}
+		pool = pool[:0]
+		if c.SourceOrderID == target.SourceOrderID {
+			return v
+		}
+		if c.Status == legacyOffset {
+			pool = append(pool, v)
+		}
+	}
+	return decimal.Zero
 }
 
 // estimateImported 把 bases 里「订阅套餐、本周期没有付费订单、迁入」的几份换成估算基数：留档里有记录的按实付（实付为 0 的

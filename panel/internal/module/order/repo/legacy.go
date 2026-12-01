@@ -91,11 +91,36 @@ func (r *Repo) LegacySalesByPlan(ctx context.Context, from, to time.Time) ([]Leg
 	return out, nil
 }
 
-// LegacyLastPaidRow 是一个用户最近一笔历史新购或续费的总额与旧系统余额抵扣（两列分开取，金额在 service 里用 decimal 加）。
+// LegacyLastPaidRow 是一笔历史订单的总额与旧系统余额抵扣（两列分开取，金额在 service 里用 decimal 加），
+// 以及换套餐顺着折抵追溯实付要的种类、状态与先后（created_at，同一时刻按旧系统订单号）。
 type LegacyLastPaidRow struct {
-	UserID  uuid.UUID       `gorm:"column:user_id"`
-	Total   decimal.Decimal `gorm:"column:total_amount"`
-	Balance decimal.Decimal `gorm:"column:balance_amount"`
+	UserID        uuid.UUID       `gorm:"column:user_id"`
+	SourceOrderID int64           `gorm:"column:source_order_id"`
+	Kind          string          `gorm:"column:kind"`
+	Status        string          `gorm:"column:status"`
+	Total         decimal.Decimal `gorm:"column:total_amount"`
+	Balance       decimal.Decimal `gorm:"column:balance_amount"`
+	CreatedAt     time.Time       `gorm:"column:created_at"`
+}
+
+const legacyPaidCols = `user_id, source_order_id, kind, status, total_amount, balance_amount, created_at`
+
+// LegacyOffsetChains 一条 SQL 取 ids 这些用户种类在 kinds 里、已完成或已折抵（offset）的全部历史订单，
+// 每人按 created_at、旧系统订单号从早到晚（走 legacy_orders_user_idx；每人几十笔的量级）。ids 或 kinds 为空不查库。
+func (r *Repo) LegacyOffsetChains(ctx context.Context, ids []uuid.UUID, kinds []string) ([]LegacyLastPaidRow, error) {
+	if len(ids) == 0 || len(kinds) == 0 {
+		return nil, nil
+	}
+	var out []LegacyLastPaidRow
+	err := r.d.Conn(ctx).Raw(`
+		SELECT `+legacyPaidCols+`
+		  FROM legacy_orders
+		 WHERE user_id IN ? AND kind IN ? AND status IN ('completed', 'offset')
+		 ORDER BY user_id, created_at, source_order_id`, ids, kinds).Scan(&out).Error
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return out, nil
 }
 
 // LegacyLastPaidByUser 一条 SQL 取每个用户最近一笔种类在 kinds 里、已完成的历史订单（走 legacy_orders_user_idx）。
@@ -111,7 +136,7 @@ func (r *Repo) LegacyLastPaidByUser(ctx context.Context, ids []uuid.UUID, kinds 
 	}
 	var out []LegacyLastPaidRow
 	err := r.d.Conn(ctx).Raw(`
-		SELECT DISTINCT ON (user_id) user_id, total_amount, balance_amount
+		SELECT DISTINCT ON (user_id) `+legacyPaidCols+`
 		  FROM legacy_orders
 		 WHERE user_id IN ? AND kind IN ? AND status = 'completed'`+paid+`
 		 ORDER BY user_id, paid_at DESC, source_order_id DESC`, ids, kinds).Scan(&out).Error
