@@ -236,9 +236,9 @@ func TestPlanChangeImportedUpgradeSurplusCappedAtOnePeriod(t *testing.T) {
 	}
 }
 
-// PR #89 补审阻塞 2（GPT 推演）：同一秒里有几张升级单时，按旧系统订单号逐张处理这一秒之前攒下的折抵单，上一张认领过的
-// 不再往下传；只有这一秒新出的折抵单才偏向用户，交给正在算的那张（不在这一秒时交给订单号最大的升级单）。原套餐月价 500，
-// 上限不起作用。
+// 同一秒里的先后（PR #89 补审阻塞 2、第三轮应改 2）：Xboard 订单号自增，升级单折抵哪些单在它建单时就定了，又不许同时挂
+// 两张未付单，所以按 (created_at, 旧系统订单号) 严格逐行认领：折抵单进池子，升级单收走池子（自己也被折抵就把「自己实付 +
+// 收走的」放回池子），遇到要算的那张返回。原套餐月价 500，上限不起作用。
 func TestPlanChangeImportedUpgradeSameSecond(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -253,14 +253,28 @@ func TestPlanChangeImportedUpgradeSameSecond(t *testing.T) {
 			{30, "upgrade", "offset", "20.00", "", 365 * day},
 			{40, "upgrade", "completed", "0", "", 30 * day},
 		}, "20.00"},
-		// t0 新购 100（offset）；t1 同一秒：升级 A（completed，0，旧号 20）收走 100；同秒新出的续费 40（offset，旧号 25）
-		// 交给正在算的升级 C（completed，0，旧号 30）：C = 40。
-		{"同一秒新出的折抵单归正在算的那张", []legacyRow{
+		// t0 新购 100（offset）；t1 同一秒：升级 A（completed，0，旧号 20）收走 100；续费 40（offset，旧号 25）在 A 之后建，
+		// 归后面的升级 C（completed，0，旧号 30）：C = 40。
+		{"同一秒里升级单之后的折抵单归下一张", []legacyRow{
 			{1, "new", "offset", "100.00", "", 730 * day},
 			{20, "upgrade", "completed", "0", "", 365 * day},
 			{25, "renewal", "offset", "40.00", "", 365 * day},
 			{30, "upgrade", "completed", "0", "", 365 * day},
 		}, "40.00"},
+		// 第三轮应改 2 少算那例：同一秒升级 #1（completed，0）、续费 #2（offset，110），要算的升级 #3 在之后的一秒：
+		// #2 在 #1 之后建，只能归 #3，得 110（42eed497 把它交给这一秒最后一张升级单 #1，#3 得 0）。
+		{"同一秒里升级单之后的折抵单不归它", []legacyRow{
+			{1, "upgrade", "completed", "0", "", 365 * day},
+			{2, "renewal", "offset", "110.00", "", 365 * day},
+			{3, "upgrade", "completed", "0", "", 30 * day},
+		}, "110.00"},
+		// 第三轮应改 2 多算那例：同一秒续费 #1（offset，60）、升级 A #2（completed，0）、要算的升级 #3（completed，0）：
+		// #1 归 A，#3 得 0（42eed497 偏向用户把 60 交给了 #3）。
+		{"同一秒里先建的升级单收走之前的折抵单", []legacyRow{
+			{1, "renewal", "offset", "60.00", "", 365 * day},
+			{2, "upgrade", "completed", "0", "", 365 * day},
+			{3, "upgrade", "completed", "0", "", 365 * day},
+		}, "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newLegacyChange(t, 50000, 10*day, hundredYears, tc.rows, 100000)

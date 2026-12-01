@@ -140,53 +140,26 @@ func legacyRowPaid(r repo.LegacyLastPaidRow) decimal.Decimal { return r.Total.Ad
 //
 // 旧系统升级时把用户之前已完成的单记成「已折抵」、按它们的剩余价值抵新单的价钱，升级单只记补的差价（抵到 0 就是 0 元升级单）；
 // 全免券、赠送、手工改成 0 元的升级单前面没有可认领的折抵单，结果为 0。留档里没有升级单与被折抵单之间的关联字段，只能按时间认：
-// 一张升级单认领「created_at 不晚于它、在上一张认领过的升级单之后」还没被认领的折抵单，也就是从早到晚走一遍、每张升级单把
-// 攒着的折抵单全部收走。被收走的升级单自己也被折抵时（链式），它的值（自己的实付 + 它认领的，不设上限；上限只在最后按
-// target 所在订阅的一期价定）再交给下一张。每张旧单的实付最多被计一次。
+// 从早到晚逐行走，折抵单进池子，每张升级单把池子全部收走（它前面、上一张升级单之后的折抵单）。被收走的升级单自己也被折抵时
+// （链式），它的值（自己的实付 + 它认领的，不设上限；上限只在最后由 legacyPaid.value 定）放回池子交给下一张。每张旧单的实付
+// 最多被计一次。
 //
-// 时间只到秒（Xboard 存 Unix 秒），同一秒里的先后只能靠旧系统订单号排，是已知限制。同一秒里有几张升级单时，按订单号逐张
-// 处理这一秒之前攒下的折抵单（上一张认领过的不再往下传，PR #89 补审阻塞 2）；只有这一秒新出的非升级折抵单分不清归谁，
-// 偏向用户交给 target（target 不在这一秒时交给订单号最大、最靠后的那张，越靠后越可能一路传到 target）。
+// 时间只到秒（Xboard 存 Unix 秒），同一秒里的先后靠旧系统订单号排：Xboard 订单号自增，升级单折抵哪些单在它建单时就定了，
+// 又不许同时挂两张未付单，所以按 (created_at, 订单号) 严格逐行走就对，同一秒里没有拿不准的情况（PR #89 第三轮补审应改 2）。
 func offsetClaimed(rows []repo.LegacyLastPaidRow, target repo.LegacyLastPaidRow) decimal.Decimal {
-	pool := decimal.Zero // 这一秒之前攒下、还没被认领的折抵单的值
-	for i := 0; i < len(rows) && !rows[i].CreatedAt.After(target.CreatedAt); {
-		j := i
-		for j < len(rows) && rows[j].CreatedAt.Equal(rows[i].CreatedAt) {
-			j++
-		}
-		fresh := decimal.Zero // 这一秒新出的非升级折抵单
-		var ups []repo.LegacyLastPaidRow
-		for _, r := range rows[i:j] {
-			switch {
-			case r.Kind == legacyUpgrade:
-				ups = append(ups, r)
-			case r.Status == legacyOffset:
-				fresh = fresh.Add(legacyRowPaid(r))
-			}
-		}
-		i = j
-		if len(ups) == 0 {
-			pool = pool.Add(fresh)
-			continue
-		}
-		receiver := ups[len(ups)-1].SourceOrderID
-		for _, u := range ups {
-			if u.SourceOrderID == target.SourceOrderID {
-				receiver = u.SourceOrderID
-			}
-		}
-		for _, u := range ups {
+	pool := decimal.Zero // 还没被认领的折抵单的值
+	for _, r := range rows {
+		switch {
+		case r.SourceOrderID == target.SourceOrderID:
+			return pool
+		case r.Kind == legacyUpgrade:
 			claimed := pool
 			pool = decimal.Zero
-			if u.SourceOrderID == receiver {
-				claimed = claimed.Add(fresh)
+			if r.Status == legacyOffset {
+				pool = legacyRowPaid(r).Add(claimed)
 			}
-			if u.SourceOrderID == target.SourceOrderID {
-				return claimed
-			}
-			if u.Status == legacyOffset {
-				pool = legacyRowPaid(u).Add(claimed)
-			}
+		case r.Status == legacyOffset:
+			pool = pool.Add(legacyRowPaid(r))
 		}
 	}
 	return decimal.Zero
