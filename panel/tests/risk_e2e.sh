@@ -1044,7 +1044,8 @@ def main():
                     rv = int(sql(f"SELECT row_version FROM nodes WHERE id = '{ctx['node_id']}'")[0])
                     # 夹具节点没卖过，删除不涉及退款（expected_refund 缺省 0）
                     ADMIN.call("DELETE", f"/v1/nodes/{ctx['node_id']}",
-                               {"row_version": rv, "reason": "risk e2e cleanup"})
+                               {"row_version": rv, "reason": "risk e2e cleanup"},
+                               idem=f"risk-node-delete-{STAMP}")
                     ok("夹具节点已删除")
                 except Fatal as e:
                     bad(f"节点删除失败：{e.msg}", e.detail)

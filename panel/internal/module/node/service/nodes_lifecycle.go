@@ -298,9 +298,16 @@ func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64
 		return err
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		n, err := s.nodeLockForWrite(ctx, id, rowVersion)
+		// 锁序：节点行（NO KEY）→ 商品行（下架）→ 科目（退款）→ 授权（收回）；见 repo.LockNodeNoKey
+		n, found, err := s.repo.LockNodeNoKey(ctx, id)
 		if err != nil {
 			return err
+		}
+		if !found {
+			return errs.New(errs.NotFound)
+		}
+		if n.RowVersion != rowVersion {
+			return nodeVersionConflict(n.RowVersion)
 		}
 		var refund NodeSalesImpact
 		if s.sales != nil {

@@ -17,7 +17,7 @@ func (h *Handler) registerInventory(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/nodes/status\\:batch", k.RequireAuth, k.Idempotency("node_status_batch"), h.batchNodeStatus)
 	v1.POST("/nodes/reality-keypair", k.RequireAuth, h.realityKeypair)
 	v1.PATCH("/nodes/:id", k.RequireAuth, h.patchNode)
-	v1.DELETE("/nodes/:id", k.RequireAuth, h.deleteNode)
+	v1.DELETE("/nodes/:id", k.RequireAuth, k.Idempotency("node_delete"), h.deleteNode)
 	v1.POST("/nodes/:id/copy", k.RequireAuth, k.Idempotency("node_copy"), h.copyNode)
 	v1.POST("/nodes/:id/bind", k.RequireAuth, k.Idempotency("node_bind"), h.bindNode)
 	v1.POST("/nodes/:id/unbind", k.RequireAuth, k.Idempotency("node_unbind"), h.unbindNode)

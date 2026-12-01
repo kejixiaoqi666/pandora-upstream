@@ -1,0 +1,257 @@
+package service
+
+// 删节点与节点购买结算并发（PR #79 审查阻塞 1、应改 1），以及后台送的授权上又付费续过时的退款（应改 2）。
+// 并发用例真提交（newCommitEnv），用一个占着平台收入科目的事务强制交错：结算拿到商品共享锁后卡在科目上，
+// 删节点卡在下架商品上，再放开科目。
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	noderepo "github.com/aegispanel/aegis/internal/module/node/repo"
+	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
+	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/money"
+	"github.com/aegispanel/aegis/internal/pkg/testkit"
+)
+
+// raceSales 是 app 的 nodeSales 适配器在测试里的同款。
+type raceSales struct{ o *Service }
+
+func impactOf(n NodeSales) nodesvc.NodeSalesImpact {
+	return nodesvc.NodeSalesImpact{ActiveProducts: n.ActiveProducts, RefundUsers: len(n.Refunds), RefundTotal: n.RefundTotal, VoidOnlyUsers: n.VoidOnly}
+}
+
+func (a raceSales) PreviewNodeSales(ctx context.Context, nodeID uuid.UUID) (nodesvc.NodeSalesImpact, error) {
+	n, err := a.o.PreviewNodeSales(ctx, nodeID)
+	return impactOf(n), err
+}
+
+func (a raceSales) WindDownNodeSales(ctx context.Context, nodeID uuid.UUID, name string, exp decimal.Decimal) (nodesvc.NodeSalesImpact, error) {
+	n, err := a.o.WindDownNodeSales(ctx, nodeID, name, exp)
+	return impactOf(n), err
+}
+
+// raceEnv 是真提交的 order 环境，外加一个能删节点的 node service。
+func raceEnv(t *testing.T) (*env, context.Context, *nodesvc.Service, nodeSaleFixture) {
+	t.Helper()
+	e, ctx := newCommitEnv(t)
+	cat := nodeShopEnv(t, e)
+	_, rdb := testkit.Redis(t)
+	ns := nodesvc.New(noderepo.New(testkit.DB(t)), e.txm, e.svc.audit.(*auditsvc.Service), rdb)
+	ns.UseDevices(nil, nil, e.users, nil)
+	ns.UseNodeSales(raceSales{o: e.svc})
+	e.mkPayProvider(t, ctx, "epay-ns")
+	return e, ctx, ns, mkNodeSale(t, e, ctx, cat, "并发节点")
+}
+
+// holdRevenue 开一个事务锁住平台收入科目，返回放开它的函数。
+func holdRevenue(t *testing.T) func() {
+	t.Helper()
+	h := testkit.DB(t).Conn(context.Background()).Begin()
+	if err := h.Exec(`SELECT id FROM ledger_accounts WHERE account_type = 'platform_revenue' FOR UPDATE`).Error; err != nil {
+		t.Fatal(err)
+	}
+	return func() { h.Rollback() }
+}
+
+// waitLockedOn 等到有会话卡在锁上、语句含 frag。
+func waitLockedOn(t *testing.T, e *env, ctx context.Context, frag string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		var n int64
+		_ = e.row(ctx, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE ?`, "%"+frag+"%").Scan(&n)
+		if n > 0 {
+			return
+		}
+	}
+	t.Fatalf("没等到卡在 %q 上的会话", frag)
+}
+
+func deadlocked(err error) bool { return err != nil && strings.Contains(err.Error(), "40P01") }
+
+// deleteAfterSettle 让 settle 先卡在平台收入科目上，再让删节点卡在下架商品上，然后放开科目；返回两边的错误。
+func deleteAfterSettle(t *testing.T, e *env, ctx context.Context, ns *nodesvc.Service, node uuid.UUID, settle func() error) (settleErr, delErr error) {
+	t.Helper()
+	prev, err := e.svc.PreviewNodeSales(ctx, node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rv := e.count(t, ctx, `SELECT row_version FROM nodes WHERE id = ?`, node)
+	release := holdRevenue(t)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); settleErr = settle() }()
+	waitLockedOn(t, e, ctx, "ledger_accounts")
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		delErr = ns.DeleteNode(asAdmin(ctx, uuid.New()), node, rv, "", prev.RefundTotal)
+	}()
+	waitLockedOn(t, e, ctx, "UPDATE node_products")
+	release()
+	wg.Wait()
+	return settleErr, delErr
+}
+
+func (e *env) nodeRefunded(t *testing.T, ctx context.Context, user uuid.UUID) decimal.Decimal {
+	t.Helper()
+	var sum decimal.Decimal
+	if err := e.row(ctx, `SELECT coalesce(sum(le.amount), 0) FROM ledger_transactions x
+		JOIN ledger_entries le ON le.transaction_id = x.id JOIN ledger_accounts a ON a.id = le.account_id
+		WHERE x.kind = 'node_grant_refund' AND a.account_type = 'user_balance' AND a.owner_user_id = ?`, user).Scan(&sum); err != nil {
+		t.Fatal(err)
+	}
+	return sum
+}
+
+// 续费结算先提交、删节点后到：删节点必须发现授权变了回 409、一分不退；重看预检再删，退的是两段（10 + 27）。
+// 修之前删节点在收回前重读授权，核对恒等，结果只退了第一段的 10 元、续费的 27 元连同授权一起没了。
+func TestNodeDeleteAfterRenewalSettlePG(t *testing.T) {
+	e, ctx, ns, f := raceEnv(t)
+	u := e.mkUser(t, ctx)
+	e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+	e.buyNode(t, ctx, u, f.month, "race-r1")
+	c, err := e.svc.CreateNodeOrder(asUser(ctx, u), NodeOrderInput{PriceID: f.quarter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err := e.svc.Pay(asUser(ctx, u), PayInput{OrderID: c.OrderID, Provider: "epay-ns"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	amt, _ := money.ToCents(intent.Amount)
+	settleErr, delErr := deleteAfterSettle(t, e, ctx, ns, f.node, func() error {
+		_, err := e.payments.HandleWebhook(ctx, "epay-ns", epayInbound("race-r2", intent.OutTradeNo, amt))
+		return err
+	})
+	if settleErr != nil {
+		t.Fatalf("续费结算：%v", settleErr)
+	}
+	if codeOf(delErr) != errs.Conflict {
+		t.Fatalf("续费已提交，删节点应 409 让管理员重看预检，得 %v；已退 %s", delErr, e.nodeRefunded(t, ctx, u))
+	}
+	if got := e.nodeRefunded(t, ctx, u); !got.IsZero() {
+		t.Fatalf("409 了却退了 %s", got)
+	}
+
+	prev, err := e.svc.PreviewNodeSales(ctx, f.node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustEq(t, "重看预检：两段都没用，全退", prev.RefundTotal, dec("37"))
+	rv := e.count(t, ctx, `SELECT row_version FROM nodes WHERE id = ?`, f.node)
+	if err := ns.DeleteNode(asAdmin(ctx, uuid.New()), f.node, rv, "", prev.RefundTotal); err != nil {
+		t.Fatal(err)
+	}
+	mustEq(t, "实退 = 预检", e.nodeRefunded(t, ctx, u), dec("37"))
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_grants WHERE node_id = ? AND status = 'active'`, f.node); n != 0 {
+		t.Fatalf("还有 %d 条有效授权", n)
+	}
+	e.assertNoDrift(t, ctx)
+}
+
+// 新买授权的结算（渠道回调、余额全额的零应付）与删节点交错：修之前删节点拿节点行 FOR UPDATE，
+// 结算拿着商品共享锁插授权要节点行 KEY SHARE，两边互等 40P01。现在两边都不死锁，结果只能是删节点 409 或成功。
+func TestNodeDeleteVsNewPurchaseNoDeadlockPG(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		settle func(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture, u uuid.UUID) func() error
+	}{
+		{"渠道回调", func(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture, u uuid.UUID) func() error {
+			c, err := e.svc.CreateNodeOrder(asUser(ctx, u), NodeOrderInput{PriceID: f.month})
+			if err != nil {
+				t.Fatal(err)
+			}
+			intent, err := e.svc.Pay(asUser(ctx, u), PayInput{OrderID: c.OrderID, Provider: "epay-ns"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			amt, _ := money.ToCents(intent.Amount)
+			return func() error {
+				_, err := e.payments.HandleWebhook(ctx, "epay-ns", epayInbound("race-new", intent.OutTradeNo, amt))
+				return err
+			}
+		}},
+		{"余额全额", func(t *testing.T, e *env, ctx context.Context, f nodeSaleFixture, u uuid.UUID) func() error {
+			e.giveBalance(t, ctx, u, 5000)
+			return func() error {
+				_, err := e.svc.CreateNodeOrder(asUser(ctx, u), NodeOrderInput{PriceID: f.month, Checkout: Checkout{UseBalance: dec("10")}})
+				return err
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, ctx, ns, f := raceEnv(t)
+			warm := e.mkUser(t, ctx) // 先买一单，建好平台收入等科目
+			e.provision(t, ctx, warm, f.planID, f.versionID, f.planPrice, 3000)
+			e.buyNode(t, ctx, warm, f.month, "race-warm-"+randHex(6))
+			u := e.mkUser(t, ctx)
+			e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+			settleErr, delErr := deleteAfterSettle(t, e, ctx, ns, f.node, tc.settle(t, e, ctx, f, u))
+			if deadlocked(settleErr) || deadlocked(delErr) {
+				t.Fatalf("死锁：结算 %v / 删除 %v", settleErr, delErr)
+			}
+			if settleErr != nil {
+				t.Fatalf("结算：%v", settleErr)
+			}
+			if delErr != nil && codeOf(delErr) != errs.Conflict {
+				t.Fatalf("删除只能 409 或成功，得 %v", delErr)
+			}
+			if n := e.count(t, ctx, `SELECT count(*) FROM node_grants g JOIN nodes n ON n.id = g.node_id
+				WHERE n.deleted_at IS NOT NULL AND g.status = 'active'`); n != 0 {
+				t.Fatalf("已删的节点上还有 %d 条有效授权", n)
+			}
+			e.assertNoDrift(t, ctx)
+		})
+	}
+}
+
+// 后台送了 5 天，用户又付 27 元续了一个季度（续在送的那条上，来源仍是 admin）：按有没有购买单退，不看来源。
+// 付费段接在送的那段之后、一天没用，全退 27；只有送的那条的人只作废不退（第 32 项）。修之前前者退 0、算作只作废。
+func TestNodeSalesRefundPaidRenewalOnAdminGrantPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "送后续费")
+	paid, giftOnly := e.mkUser(t, ctx), e.mkUser(t, ctx)
+	giftEnd := time.Now().Add(5 * 24 * time.Hour)
+	for _, u := range []uuid.UUID{paid, giftOnly} {
+		e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+		if _, err := e.subs.CreateNodeGrant(ctx, subsvc.NodeGrantInput{NodeID: f.node, UserID: u, ExpiresAt: &giftEnd}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.buyNode(t, ctx, paid, f.quarter, "gift-renew")
+	if src := e.strCol(t, ctx, `SELECT source FROM node_grants WHERE node_id = ? AND user_id = ? AND status = 'active'`, f.node, paid); src != subsvc.NodeGrantSourceAdmin {
+		t.Fatalf("续费后来源应仍是 admin，得 %s", src)
+	}
+
+	n, err := e.svc.PreviewNodeSales(ctx, f.node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Refunds) != 1 || n.Refunds[0].UserID != paid || n.VoidOnly != 1 {
+		t.Fatalf("应退 1 人（付费续过的）、只作废 1 人（只有送的），得 %+v", n)
+	}
+	mustEq(t, "付费段一天没用，全退", n.RefundTotal, dec("27"))
+
+	// 用到付费段的第 10 天：送的 5 天已过、付费段用了 10 天，退 27 × 剩余天数 ÷ 总天数
+	end := e.grantEndOf(t, ctx, f.node, paid)
+	segStart := end.AddDate(0, -3, 0)
+	e.svc.now = func() time.Time { return segStart.Add(10*24*time.Hour - time.Hour) }
+	total := int64((end.Sub(segStart) + 12*time.Hour) / (24 * time.Hour))
+	n, err = e.svc.PreviewNodeSales(ctx, f.node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustEq(t, "付费段第 10 天", n.RefundTotal, money.MulRatio(dec("27"), total-9, total))
+}

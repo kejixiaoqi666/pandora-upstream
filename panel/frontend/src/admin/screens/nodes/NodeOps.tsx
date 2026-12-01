@@ -302,6 +302,7 @@ export function NodeOps({ node }: { node: NodeRow }) {
   const fail = useFailure()
   const invalidate = useInvalidateNodes()
   const unbindIntent = useIntentKey()
+  const removeIntent = useIntentKey()
   const [confirm, setConfirm] = useState<Pending>(null)
   const retired = node.serving_status === 'retired'
 
@@ -316,7 +317,10 @@ export function NodeOps({ node }: { node: NodeRow }) {
 
   // 删除照 Xboard 一步到位（用户 2026-11-28 定）：在役的也能直接删，后端在同一事务里先退役再软删
   const remove = useMutation({
-    mutationFn: () => api.delete(`v1/nodes/${node.id}`, deletedResponse, { body: { row_version: node.row_version } }),
+    mutationFn: () => {
+      const body = { row_version: node.row_version }
+      return api.delete(`v1/nodes/${node.id}`, deletedResponse, { body, idempotencyKey: removeIntent.keyFor(body) })
+    },
     onSuccess: () => {
       toast(`已删除「${node.name}」：不再下发，历史流量与审计保留`)
       void invalidate()

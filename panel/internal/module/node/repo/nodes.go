@@ -76,6 +76,20 @@ func (r *Repo) NodeByID(ctx context.Context, id uuid.UUID, forUpdate bool) (mode
 	return n, true, nil
 }
 
+// LockNodeNoKey 读一个未删除的节点并加 FOR NO KEY UPDATE（删节点用）：挡住同时改它的写，但不挡授权、商品等外键插入
+// 要的 KEY SHARE。删节点要等结算放开商品行，而节点购买结算拿着商品共享锁再插授权（外键要节点行 KEY SHARE），
+// 这里拿 FOR UPDATE 就会与它互等（40P01，PR #79 审查应改 1）；软删只改 deleted_at 等非键列，NO KEY 就够。
+func (r *Repo) LockNodeNoKey(ctx context.Context, id uuid.UUID) (model.Node, bool, error) {
+	var n model.Node
+	err := r.d.Conn(ctx).Raw(
+		"SELECT "+nodeColumns+" FROM nodes n WHERE n.id = ? AND n.deleted_at IS NULL FOR NO KEY UPDATE", id,
+	).Scan(&n).Error
+	if err != nil {
+		return model.Node{}, false, err
+	}
+	return n, n.ID != uuid.Nil, nil
+}
+
 // NodeNameTaken 报告这个名字是否已被未删除的节点占用（与 nodes_name_live_key 同口径：区分大小写、不含已删除的）。
 func (r *Repo) NodeNameTaken(ctx context.Context, name string) (bool, error) {
 	var taken bool
