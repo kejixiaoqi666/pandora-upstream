@@ -310,6 +310,10 @@ func TestApproveAboveUnifiedConfirmed(t *testing.T) {
 	if got := e.orders.opened[len(e.orders.opened)-1].DiscountBP; got != 3000 {
 		t.Fatalf("开通应按专属 3000，got %d", got)
 	}
+	// 已通过的申请再带更优惠的折扣、不确认：先回「已经审核过了」，不让管理员先去确认（PR #73 第三轮补审建议 1）
+	if err := e.svc.Approve(actx, app.ID, ApproveInput{DiscountBP: &own}); !errors.Is(err, errNotPending) {
+		t.Fatalf("已审核过的申请应回「已经审核过了」，got %v", err)
+	}
 }
 
 // mustAboveUnified 断言是「比统一折扣更优惠、没确认」的 409，fields 带 reason 与当时的统一折扣。

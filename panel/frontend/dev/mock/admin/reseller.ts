@@ -147,9 +147,10 @@ export const reseller: MockModule = {
       if (discount !== null && (discount < 0 || discount > DISCOUNT_BP_MAX)) fields.discount_bp = OWN_DISCOUNT_RANGE
       if (limit !== null && (limit < 1 || limit > DAILY_LIMIT_MAX)) fields.daily_limit = `每天上限要在 1 到 ${DAILY_LIMIT_MAX} 份之间，留空跟统一上限`
       if (Object.keys(fields).length > 0) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
-      if (discount !== null && !aboveUnifiedOk(ctx, discount, body.confirm_above_unified === true)) return
       const a = lockPending(ctx)
       if (!a) return
+      // 同 Go：申请不存在、已审核过先说，再问要不要确认
+      if (discount !== null && !aboveUnifiedOk(ctx, discount, body.confirm_above_unified === true)) return
       const now = new Date().toISOString()
       a.status = 'approved'
       a.reviewed_at = now

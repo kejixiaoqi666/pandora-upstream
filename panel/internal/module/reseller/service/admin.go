@@ -93,12 +93,6 @@ func (s *Service) Approve(ctx context.Context, id uuid.UUID, in ApproveInput) er
 	if len(fields) > 0 {
 		return errs.Invalid(fields)
 	}
-	audit := map[string]any{}
-	if in.DiscountBP != nil {
-		if err := s.aboveUnified(ctx, *in.DiscountBP, in.ConfirmAboveUnified, audit); err != nil {
-			return err
-		}
-	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		a, err := s.lockPending(ctx, id)
 		if err != nil {
@@ -108,6 +102,13 @@ func (s *Service) Approve(ctx context.Context, id uuid.UUID, in ApproveInput) er
 			return err
 		} else if deleted {
 			return errs.Newf(errs.Conflict, "账号已注销")
+		}
+		// 确认放在「申请不存在 / 已审核过 / 已注销」之后：那几种先说，免得先让管理员确认一个反正通不过的申请
+		audit := map[string]any{}
+		if in.DiscountBP != nil {
+			if err := s.aboveUnified(ctx, *in.DiscountBP, in.ConfirmAboveUnified, audit); err != nil {
+				return err
+			}
 		}
 		now := s.clock()
 		if ok, err := s.repo.ReviewApplication(ctx, a.ID, AppApproved, p.UserID, now, nil); err != nil {
