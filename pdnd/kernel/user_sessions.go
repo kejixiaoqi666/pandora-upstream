@@ -58,18 +58,19 @@ type revocation struct {
 }
 
 // userCounter 是一个用户的流量增量，转发直接对它原子累加。refs 是在用它的
-// 连接数（mu 保护）。refs 为 0 的计数器要连续两次快照都没人碰过才删（idle，mu 保护），
-// map 不会只增不减。
+// 连接数（mu 保护），为 0 时快照取走增量并把它从表里删掉（退役），map 不会只增不减。
 //
-// 不在 refs 归 0 的那次快照就删：SS / SS2022 的 UDP 会话关了，上行还可能在 hub 共用的
-// 读循环、慢路径 worker 里收尾（取的是已关会话的计数器，在锁外累加），快照落在中间时，
-// 字节就加在已被删的计数器上、永远不上报。现在锁内每次取用或交还都清掉 idle，删之前
-// 隔着一整个上报周期，这类间隙不用在每包的路径上多拿锁或引用。能拿锁的路径不靠它：
-// add 在同一临界区里累加，活得比外层会话久的子流自己 retain。
+// 退役之后仍可能有人往里加：SS / SS2022 的 UDP 上行在 hub 共用的读循环、慢路径 worker
+// 里，会话收尾不等它们就 close，在途那一包的累加落在 refs 归 0、甚至退役之后，什么时候
+// 加没有上限。这类路径用 addUp：先累加、再看 retired，看到已退役就在锁内把余额挪回表里
+// 同一个键的计数器（见 addUp、rehome）。与上报周期无关，不靠时间余量。
 type userCounter struct {
 	up, down atomic.Int64
 	refs     int
-	idle     bool
+	key      trafficKey
+	// retired 只在快照的临界区里、从表里删掉之前置真，之后不再变回假；置真的计数器
+	// refs 为 0，也不会再被 counterLocked 取到。
+	retired atomic.Bool
 }
 
 // userSession 是一条已登记的连接（或一个 mux / QUIC 会话）。
@@ -121,16 +122,18 @@ func (s *userSessions) open(user core.User, epoch uint64, closers ...io.Closer) 
 }
 
 func (s *userSessions) counterLocked(user core.User) *userCounter {
+	return s.counterAtLocked(trafficKey{id: user.ID, chainGroup: user.ChainGroup, chainCode: user.ChainCode})
+}
+
+func (s *userSessions) counterAtLocked(k trafficKey) *userCounter {
 	if s.traffic == nil {
 		s.traffic = make(map[trafficKey]*userCounter)
 	}
-	k := trafficKey{id: user.ID, chainGroup: user.ChainGroup, chainCode: user.ChainCode}
 	c := s.traffic[k]
 	if c == nil {
-		c = &userCounter{}
+		c = &userCounter{key: k}
 		s.traffic[k] = c
 	}
-	c.idle = false
 	return c
 }
 
@@ -152,7 +155,6 @@ func (sess *userSession) close() {
 			}
 		}
 		sess.counter.refs--
-		sess.counter.idle = false
 		s.mu.Unlock()
 	})
 }
@@ -160,6 +162,19 @@ func (sess *userSession) close() {
 // up / down 是转发用的计数器。
 func (sess *userSession) up() *atomic.Int64   { return &sess.counter.up }
 func (sess *userSession) down() *atomic.Int64 { return &sess.counter.down }
+
+// addUp 记一笔可能落在 close 之后的上行（SS / SS2022 UDP 的读循环与慢路径 worker）。
+// 不丢也不重记：快照退役计数器的顺序是「retired 置真 → 从表里删 → Swap 取走」，这里是
+// 「Add → 读 retired」，原子操作全序。读到假，说明置真排在这次读之后，Add 更在 Swap 之前，
+// 这笔已被那次快照带走；读到真，就由 rehome 在锁内把剩下的挪走。每个字节只会被一次
+// Swap 取走（快照的或某次 rehome 的），所以不会重记。
+func (sess *userSession) addUp(n int64) {
+	c := sess.counter
+	c.up.Add(n)
+	if c.retired.Load() {
+		sess.owner.rehome(c)
+	}
+}
 
 // relay 在这条会话上做双向转发，字节数随搬随记到用户计数器上。opt 里的
 // Up / Down 由这里填。
@@ -181,7 +196,6 @@ func (s *userSessions) retain(user core.User) *userCounter {
 func (s *userSessions) release(c *userCounter) {
 	s.mu.Lock()
 	c.refs--
-	c.idle = false
 	s.mu.Unlock()
 }
 
@@ -202,23 +216,36 @@ func (s *userSessions) add(user core.User, up, down int64) {
 	}
 }
 
+// rehome 把已退役计数器 c 的余额挪到表里同一个键的计数器上（没有就新建），用 Swap
+// 取余额、不按调用方的 n 再加。表里的计数器只在 mu 里退役，挪进去的这时还在表里，
+// 下一次快照照常上报。
+func (s *userSessions) rehome(c *userCounter) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	up, down := c.up.Swap(0), c.down.Swap(0)
+	if up == 0 && down == 0 {
+		return // 已被快照或别的 rehome 取走
+	}
+	to := s.counterAtLocked(c.key)
+	to.up.Add(up)
+	to.down.Add(down)
+}
+
 // snapshot 取走全部用户的增量。
 func (s *userSessions) snapshot() []core.UserTraffic {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]core.UserTraffic, 0, len(s.traffic))
 	for k, c := range s.traffic {
+		if c.refs == 0 {
+			// 没有连接在用了，退役：先置 retired、再删、再 Swap，顺序不能换（见 addUp）。
+			// 置真之后还来的累加由 addUp 挪回表里。
+			c.retired.Store(true)
+			delete(s.traffic, k)
+		}
 		up, down := c.up.Swap(0), c.down.Swap(0)
 		if up != 0 || down != 0 {
 			out = append(out, core.UserTraffic{ID: k.id, ChainCode: k.chainCode, ChainGroup: k.chainGroup, Upload: up, Download: down})
-		}
-		if c.refs == 0 {
-			// 上一次快照以来没人在锁内取用或交还过它，才删；否则这一轮只记下空闲（见 userCounter）。
-			if c.idle {
-				delete(s.traffic, k)
-			} else {
-				c.idle = true
-			}
 		}
 	}
 	return out

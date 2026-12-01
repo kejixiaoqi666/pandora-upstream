@@ -338,8 +338,6 @@ func TestSingMuxSubStreamCountedAfterOuterClose(t *testing.T) {
 		t.Fatalf("外层注销后子流的流量没记全：上行 %d 下行 %d（第一次快照 %+v）", up, down, first)
 	}
 	// 子流结束时把计数器还回去：漏掉 release 时 refs 一直不归 0，快照删不掉。
-	// refs 为 0 的计数器空闲一轮才删，所以再取一次。
-	sessions.snapshot()
 	if n := trafficCounters(&sessions); n != 0 {
 		t.Fatalf("子流结束后计数器还留着 %d 个", n)
 	}
@@ -439,7 +437,6 @@ func TestSingMuxUDPSubStreamCountedAfterOuterClose(t *testing.T) {
 	if up, down := up1+up2, down1+down2; up != want || down != want {
 		t.Fatalf("外层注销后 UDP 子流的流量没记全：上行 %d 下行 %d，期望各 %d", up, down, want)
 	}
-	sessions.snapshot() // refs 为 0 的计数器空闲一轮才删
 	if n := trafficCounters(&sessions); n != 0 {
 		t.Fatalf("UDP 子流结束后计数器还留着 %d 个", n)
 	}
