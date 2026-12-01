@@ -17,7 +17,7 @@ globs:
 - 分流规则审计的入口（`service/audit.go`、`repo/audit.go`）：
   - 名字：`CleanAuditName`（去首尾空白，≤ `MaxAuditNameLen` 32 个字符、合法 UTF-8、不含控制字符，空串 = 不审计；库里 CHECK 同口径）；`EnsureAuditNames` 由 node 保存路由时在同一事务里调，不分大小写登记，已有的沿用原编号与原写法（`INSERT … ON CONFLICT (lower(name)) DO NOTHING` 再读回）；`AuditNamesByID` 给路由回显。node 只经这几个方法用，不直接读写 `audit_names`。
   - 入账 `IngestAudit`（node 会话收到 `AuditReport` 时调）：节点按不可信处理，`report_id` 空或超 64 字、条数超 `MaxAuditHits`（10000）整份回 `ErrAuditInvalid`（不入账、照样回 ack）；单条账号或编号不是正数、次数为 0 或超 2^40 跳过计数；同（账号, 编号）先合并，按（账号, 编号）排好序再写（几台服务器同时入账不按不同顺序锁行）。一个事务里先登记（服务器, report_id），已登记就整份跳过（节点重发），新的才 upsert 累加进面板收到那天（UTC）的 `audit_daily`；登记表里没有的编号由入库语句滤掉。
-  - 读：`AuditRules`（防御中心「规则审计」，经 app 的 `guardAudit` 把订阅号换成账号）与 `AuditDaysForUIDs`（identity 用户详情）都只收 1–90 天（`MaxAuditDays`），越界 422。
+  - 读：`AuditRules`（防御中心「规则审计」，经 app 的 `guardAudit` 把订阅号换成账号；每个审计名只给命中最多的前 10 份订阅，归到账号后合并，所以「命中最多的账号」不是按账号的全量排行，页面说明照这个口径写）与 `AuditDaysForUIDs`（identity 用户详情）都只收 1–90 天（`MaxAuditDays`），越界 422。
   - 追加写守卫（00206）：`audit_reports` 挂 `deny_mutation`，`audit_daily` 挂 `deny_delete`（upsert 要 UPDATE）。清理只经 SECURITY DEFINER 函数 `purge_audit_reports`（下限 35 天）与 `purge_audit_daily`（下限 90 天），在 `configure-app-role.sql` 登记，下限与 `AuditReportRetentionDays`、`AuditDailyRetentionDays` 同口径（`TestRetentionFloorsMatchCode`）。
   - 两张表指向 `servers` 的外键是 RESTRICT：生产删服务器是软删，不触发；测试里硬删服务器之前先用 `testkit.Truncate` 清这两张表。
   - 守卫：`service/audit_pg_test.go`（入账去重、合并、跳过、编号过滤、追加写、保留期清理的下限、读的天数边界）。

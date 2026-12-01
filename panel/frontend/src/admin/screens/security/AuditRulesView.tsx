@@ -21,28 +21,34 @@ export function AuditRulesView() {
         {(d) => (
           <Table
             boxed
+            fixedLayout
             label="规则审计"
             rowKey={(r) => r.name}
             rows={d.rules}
             columns={[
-              { key: 'name', header: '审计名', width: '200px', render: (r) => r.name },
-              { key: 'hits', header: '命中次数', width: '110px', align: 'right', render: (r) => formatCount(r.hits) },
-              { key: 'subs', header: '涉及订阅', width: '90px', align: 'right', hideOnMobile: true, render: (r) => formatCount(r.subs) },
+              { key: 'name', header: '审计名', width: '140px', render: (r) => r.name },
+              { key: 'hits', header: '命中次数', width: '96px', align: 'right', render: (r) => formatCount(r.hits) },
+              { key: 'subs', header: '涉及订阅数', width: '100px', align: 'right', hideOnMobile: true, render: (r) => formatCount(r.subs) },
               {
                 key: 'top',
                 header: '命中最多的账号',
+                // 单行，放不下截断；悬停看全文（几个账号连在一起，没法用只收纯文字的 Truncate）
                 render: (r) =>
-                  r.top.length === 0
-                    ? '—'
-                    : r.top.map((t, i) => (
+                  r.top.length === 0 ? (
+                    '—'
+                  ) : (
+                    <div className={css.ellipsis} title={r.top.map((t) => `${accountLabel(t.email)}（${formatCount(t.hits)}）`).join('，')}>
+                      {r.top.map((t, i) => (
                         <span key={t.user_id}>
                           {i > 0 && '，'}
                           <a className={css.logLink} href={href(`/users/list/${encodeURIComponent(t.user_id)}`)}>
-                            {t.email || '已删除的账号'}
+                            {accountLabel(t.email)}
                           </a>
                           （{formatCount(t.hits)}）
                         </span>
-                      )),
+                      ))}
+                    </div>
+                  ),
               },
             ]}
           />
@@ -51,3 +57,5 @@ export function AuditRulesView() {
     </section>
   )
 }
+
+const accountLabel = (email: string) => email || '已删除的账号'

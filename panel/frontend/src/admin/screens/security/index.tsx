@@ -100,7 +100,7 @@ function advanced(tab: string, pane: string) {
 
 const ADVANCED_HINT: Record<string, string> = {
   'security:lists': '按来源网络看占比、看扫描器在撞什么路径',
-  'security:logs': 'IP 访问、订阅更新、账号综合三张排行；分流规则审计的命中次数',
+  'security:logs': '按 IP、订阅更新和账号看访问排行，以及各分流规则审计名的命中次数',
 }
 
 // 面板自己的判定与防御（待处理、防御）顶上放待处理条；名单、日志不放。
