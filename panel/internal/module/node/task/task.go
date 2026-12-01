@@ -188,32 +188,34 @@ func (m *Module) Periodic() []jobs.Periodic {
 	}
 }
 
+// retention 逐表清理。一张表出错不挡后面的表：接着清，删到批数上限的照样经 PurgeInBatches 记下（积压告警靠它），
+// 错误最后一起返回；只有 ctx 取消或到期才停。
 func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
 	now := m.now()
 	perTable := make(map[string]int64, len(service.RetentionTables))
 	var total int64
+	var errs []error
 
 	for _, table := range service.RetentionTables {
 		tableDeleted, err := jobs.PurgeInBatches(ctx, purgeBatch, maxBatches, func(ctx context.Context, limit int) (int64, error) {
 			return m.svc.PurgeRetention(ctx, table, now, limit)
 		})
-		if err != nil {
-			if ctx.Err() != nil {
-				return err
-			}
-			return fmt.Errorf("节点数据保留期清理 %s: %w", table, err)
-		}
 		perTable[table] = tableDeleted
 		total += tableDeleted
+		if err != nil {
+			if ctx.Err() != nil {
+				return errors.Join(append(errs, err)...)
+			}
+			errs = append(errs, fmt.Errorf("节点数据保留期清理 %s: %w", table, err))
+		}
 	}
-
 	fields := make([]zap.Field, 0, len(service.RetentionTables)+1)
 	fields = append(fields, zap.Int64("total", total))
 	for _, table := range service.RetentionTables {
 		fields = append(fields, zap.Int64(table, perTable[table]))
 	}
 	plog.From(ctx).Info("node retention done", fields...)
-	return nil
+	return errors.Join(errs...) // 没出错时是 nil
 }
 
 // devicesStrict 调 service 重新判定；出错原样返回（MaxRetry 0，下一分钟再算）。

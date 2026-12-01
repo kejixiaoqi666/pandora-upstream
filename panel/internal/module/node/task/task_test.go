@@ -6,9 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/hibiken/asynq"
+	"github.com/redis/go-redis/v9"
+
 	"github.com/aegispanel/aegis/internal/module/node/service"
 	"github.com/aegispanel/aegis/internal/pkg/jobs"
-	"github.com/hibiken/asynq"
 )
 
 type purgeCall struct {
@@ -22,6 +25,9 @@ type fakeSvc struct {
 	// returns 按调用顺序脚本化返回值；超出长度则返回 0。
 	returns  []int64
 	purgeErr error
+	// failTable 非空时 purgeErr 只给这张表；onPurge 每次清理调用前执行（测试取消 ctx 用）
+	failTable string
+	onPurge   func()
 
 	rechecks   int
 	recheckErr error
@@ -72,7 +78,10 @@ func (f *fakeSvc) RefreshIPIntel(_ context.Context) (bool, error) {
 
 func (f *fakeSvc) PurgeRetention(_ context.Context, table string, now time.Time, batch int) (int64, error) {
 	f.calls = append(f.calls, purgeCall{table: table, batch: batch})
-	if f.purgeErr != nil {
+	if f.onPurge != nil {
+		f.onPurge()
+	}
+	if f.purgeErr != nil && (f.failTable == "" || f.failTable == table) {
 		return 0, f.purgeErr
 	}
 	i := len(f.calls) - 1
@@ -291,21 +300,53 @@ func TestRetentionBatchesUntilPartial(t *testing.T) {
 	}
 }
 
-func TestRetentionErrorWrapped(t *testing.T) {
+// 一张表出错不挡后面的表：接着清、照样记删到上限（积压告警靠它），最后把错误一起返回（B1f 审查第 3 条）。
+func TestRetentionContinuesAfterTableError(t *testing.T) {
 	sentinel := errors.New("db down")
-	fp := &fakeSvc{purgeErr: sentinel}
+	returns := []int64{0} // 第一张表出错（这一项不用）
+	for range maxBatches {
+		returns = append(returns, int64(purgeBatch)) // 第二张表每批都满：删到上限
+	}
+	fp := &fakeSvc{purgeErr: sentinel, failTable: service.RetentionTables[0], returns: returns}
+	mod := New(fp)
+	mod.now = func() time.Time { return time.Unix(0, 0) }
+	mr := miniredis.RunT(t)
+	h := jobs.BacklogMiddleware(redis.NewClient(&redis.Options{Addr: mr.Addr()}), nil, nil)(asynq.HandlerFunc(mod.retention))
+
+	err := h.ProcessTask(context.Background(), asynq.NewTask(TypeRetention, nil))
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("应返回第一张表的错误：%v", err)
+	}
+	visited := map[string]int{}
+	for _, c := range fp.calls {
+		visited[c.table]++
+	}
+	for _, table := range service.RetentionTables {
+		if visited[table] == 0 {
+			t.Fatalf("第一张表出错后 %s 没清：%v", table, visited)
+		}
+	}
+	if visited[service.RetentionTables[1]] != maxBatches {
+		t.Fatalf("第二张表应清满 %d 批，清了 %d 批", maxBatches, visited[service.RetentionTables[1]])
+	}
+	if len(mr.Keys()) == 0 {
+		t.Fatal("第二张表删到上限，应记一笔积压")
+	}
+}
+
+// ctx 取消或到期就停，不再清后面的表。
+func TestRetentionStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fp := &fakeSvc{purgeErr: context.Canceled, onPurge: cancel}
 	mod := New(fp)
 	mod.now = func() time.Time { return time.Unix(0, 0) }
 
-	err := mod.retention(context.Background(), asynq.NewTask(TypeRetention, nil))
-	if err == nil {
-		t.Fatal("want error")
-	}
-	if !errors.Is(err, sentinel) {
-		t.Fatalf("errors.Is: %v", err)
+	if err := mod.retention(ctx, asynq.NewTask(TypeRetention, nil)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("应返回取消：%v", err)
 	}
 	if len(fp.calls) != 1 {
-		t.Fatalf("calls=%d want 1", len(fp.calls))
+		t.Fatalf("取消后不该再清别的表：calls=%d", len(fp.calls))
 	}
 }
 
