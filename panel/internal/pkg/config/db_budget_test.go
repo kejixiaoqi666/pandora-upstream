@@ -1,16 +1,20 @@
 package config
 
 import (
-	"bufio"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 )
 
-// connBudgetMargin 是两个服务的连接池之外，留给同时连库的别的客户端的条数（都以 pandora_owner 或 postgres 连、
-// 不吃超级用户预留，所以要从普通连接里留）：
+// connBudgetMargin 是两个服务的连接池之外，留给同时连库的别的客户端的条数，从普通连接里留。
+// superuser_reserved_connections 是从 max_connections 里划出来、普通连接用满后只有超级用户还能用的几条：迁移以
+// pandora_owner 连、不是超级用户，用不上它们；备份与手工 psql 以 postgres 超级用户连，用得上，但那几条要留作
+// 「池全打满时超级用户还能连进来排查」的最后一道口子，所以这里把这些客户端也都算进普通连接：
 //   - pandora migrate status / verify（服务照常跑着时运维也会跑）1 条；
 //   - 每天的备份 pg_dump 1 条，巡检 / 校验备份的 pg_restore --list 与 psql 1～2 条；
 //   - 运维手工 psql、pandora admin 子命令 2～3 条（子命令的池上限也是 database.max_conns，但只按需建连接）；
@@ -56,38 +60,130 @@ func TestDBConnectionBudgetFitsPostgresConfig(t *testing.T) {
 	}
 }
 
-// unitEnv 读 systemd 单元里 Environment=KEY=整数 的值（后出现的胜，同 systemd）。
+// unitEnv 读 systemd 单元里 Environment= 给 key 设的整数值。
 func unitEnv(t *testing.T, path, key string) (int, bool) {
 	t.Helper()
-	f, err := os.Open(path)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	val, found := 0, false
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		rest, ok := strings.CutPrefix(line, "Environment=")
+	v, found, err := unitEnvValue(string(b), key)
+	if err != nil {
+		t.Fatalf("%s：%v", path, err)
+	}
+	if !found {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		t.Fatalf("%s：%s 不是整数：%q", path, key, v)
+	}
+	return n, true
+}
+
+// unitEnvValue 按 systemd 的规则取单元文本里 Environment= 给 key 设的值：一行可以有多个赋值，以空白分开；
+// 单引号、双引号可以括住整个赋值或其中一段（括起来的空白不分词）；反斜杠转义下一个字符；后出现的胜；
+// 空的 Environment= 清空前面设过的全部。行尾反斜杠续行、\x 一类的数字转义单元里不用，不支持。
+func unitEnvValue(unit, key string) (string, bool, error) {
+	val, found := "", false
+	for _, line := range strings.Split(unit, "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Environment=")
 		if !ok {
 			continue
 		}
-		for _, kv := range strings.Fields(strings.Trim(rest, `"`)) {
-			k, v, _ := strings.Cut(kv, "=")
-			if k != key {
-				continue
+		words, err := systemdWords(rest)
+		if err != nil {
+			return "", false, fmt.Errorf("%q：%w", line, err)
+		}
+		if len(words) == 0 {
+			val, found = "", false
+			continue
+		}
+		for _, kv := range words {
+			if k, v, _ := strings.Cut(kv, "="); k == key {
+				val, found = v, true
 			}
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				t.Fatalf("%s：%s 不是整数：%q", path, key, v)
-			}
-			val, found = n, true
 		}
 	}
-	if err := sc.Err(); err != nil {
-		t.Fatal(err)
+	return val, found, nil
+}
+
+// systemdWords 照 systemd 的 extract_first_word（EXTRACT_UNQUOTE | EXTRACT_CUNESCAPE）把一行切成词。
+func systemdWords(s string) ([]string, error) {
+	var words []string
+	var cur strings.Builder
+	inWord, escaped := false, false
+	var quote rune
+	for _, r := range s {
+		switch {
+		case escaped:
+			switch r {
+			case 'n':
+				r = '\n'
+			case 't':
+				r = '\t'
+			}
+			cur.WriteRune(r)
+			escaped = false
+		case r == '\\':
+			inWord, escaped = true, true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			inWord, quote = true, r
+		case unicode.IsSpace(r):
+			if inWord {
+				words = append(words, cur.String())
+				cur.Reset()
+				inWord = false
+			}
+		default:
+			inWord = true
+			cur.WriteRune(r)
+		}
 	}
-	return val, found
+	if escaped || quote != 0 {
+		return nil, errors.New("引号没有配对或行尾是反斜杠")
+	}
+	if inWord {
+		words = append(words, cur.String())
+	}
+	return words, nil
+}
+
+// 单元里的 Environment= 写法各式各样，取值要和 systemd 一致，否则预算核的是错的数（取不到就回落到缺省 30）。
+func TestUnitEnvValue(t *testing.T) {
+	const key = "PANDORA_DATABASE_MAX_CONNS"
+	for _, c := range []struct {
+		name, unit, want string
+		found            bool
+	}{
+		{"单个赋值", `Environment=PANDORA_DATABASE_MAX_CONNS=10`, "10", true},
+		{"整行一对引号", `Environment="PANDORA_DATABASE_MAX_CONNS=10"`, "10", true},
+		{"一行多个带引号的赋值", `Environment="A=1" "PANDORA_DATABASE_MAX_CONNS=40"`, "40", true},
+		{"一行多个不带引号的赋值", `Environment=A=1 PANDORA_DATABASE_MAX_CONNS=40 B=2`, "40", true},
+		{"引号括住值的一段", `Environment=PANDORA_DATABASE_MAX_CONNS='4'"0" A="x y"`, "40", true},
+		{"一对引号里的空白不分词", `Environment="A=1 PANDORA_DATABASE_MAX_CONNS=40"`, "", false},
+		{"反斜杠转义空白", `Environment=A=x\ PANDORA_DATABASE_MAX_CONNS=40`, "", false},
+		{"后出现的胜", "Environment=PANDORA_DATABASE_MAX_CONNS=10\nEnvironment=\"A=1\" \"PANDORA_DATABASE_MAX_CONNS=20\"", "20", true},
+		{"空赋值清空前面的", "Environment=PANDORA_DATABASE_MAX_CONNS=10\nEnvironment=\nEnvironment=A=1", "", false},
+		{"前缀相同的别的键不算", `Environment=PANDORA_DATABASE_MAX_CONNS_X=10`, "", false},
+	} {
+		got, found, err := unitEnvValue("[Service]\n"+c.unit+"\n", key)
+		if err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		if got != c.want || found != c.found {
+			t.Errorf("%s：得 %q %v，要 %q %v", c.name, got, found, c.want, c.found)
+		}
+	}
+	if _, _, err := unitEnvValue(`Environment="PANDORA_DATABASE_MAX_CONNS=10`, key); err == nil {
+		t.Error("引号没配对应报错")
+	}
 }
 
 // pgConf 读 postgresql.conf 风格文件里值为整数的 name = value 行（去掉行尾注释）。
