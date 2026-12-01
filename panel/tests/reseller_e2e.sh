@@ -65,11 +65,13 @@ trap cleanup EXIT
 
 # me：读分销中心总览进 $BODY
 me() { req GET "$PUB/v1/me/reseller" -H "$UAH"; }
-# pull_link <link>：以客户端身份拉一次（走面板用户端地址，路径与链接相同）；打印状态码
+# pull_link <link>：以客户端身份拉一次（连面板用户端地址，路径与 Host 都取自链接：分销链接在分销域名上，
+# 域名分工按 Host 判，不能借官网域名拉）；打印状态码
 pull_link() {
-  local path
+  local path host
   path=$(python3 -c 'import sys,urllib.parse as u;print(u.urlsplit(sys.argv[1]).path)' "$1")
-  curl -sS -o /dev/null -w '%{http_code}' "$PUB$path" -H "User-Agent: $CLIENT_UA" -H "X-Real-IP: 198.51.100.$((RANDOM % 200 + 20))"
+  host=$(python3 -c 'import sys,urllib.parse as u;print(u.urlsplit(sys.argv[1]).netloc)' "$1")
+  curl -sS -o /dev/null -w '%{http_code}' "$PUB$path" -H "Host: $host" -H "User-Agent: $CLIENT_UA" -H "X-Real-IP: 198.51.100.$((RANDOM % 200 + 20))"
 }
 # item <subscription id> <python 表达式，对一项 x 求值>：从 $BODY 的列表里取这一份
 item() { jx "[$2 for x in d['items'] if x['id']=='$1']"; }

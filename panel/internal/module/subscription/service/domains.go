@@ -491,9 +491,30 @@ func (s *Service) AdminSaveDomainConfig(ctx context.Context, in []DomainGroupInp
 	}); err != nil {
 		return DomainConfigView{}, err
 	}
-	// 本进程的拉取快照立即作废，下一次拉取就用新的域名分组
+	// 本进程的拉取快照立即作废，下一次拉取就用新的域名分组；域名分工的主机表随后作废（它读的就是这份快照）
 	s.extras.invalidate()
+	for _, f := range s.domainsChanged {
+		f()
+	}
 	return s.AdminDomainConfig(ctx)
+}
+
+// OnDomainsChanged 登记订阅域名分组保存提交后要调的回调（同步调用，要便宜）。只在启动装配时调用（不并发安全）。
+func (s *Service) OnDomainsChanged(f func()) { s.domainsChanged = append(s.domainsChanged, f) }
+
+// LinksFallBackToSite 报告有没有零售订阅链接会回落到官网域名（linkBase）：没有缺省组、缺省组没有域名，
+// 或分给用户组的组没有域名时，这些用户的链接用面板对外地址，域名分工要让官网域名也能拉订阅。
+// 分销订阅不回落（没有分销域名就不出链接）。读不到快照时按会回落算，免得把链接拒成 404。
+func (s *Service) LinksFallBackToSite(ctx context.Context) bool {
+	d, err := s.needDelivery()
+	if err != nil {
+		return true
+	}
+	ex, err := s.extras.get(ctx, d.Extras, extrasSource{s}, s.clock())
+	if err != nil || ex == nil {
+		return true
+	}
+	return ex.domains.siteFallback()
 }
 
 // DomainBaseURLs 返回所有订阅域名分组里登记的基址（读拉取快照，30 秒内的新值）。域名分工用它定「哪些主机是订阅域名」；

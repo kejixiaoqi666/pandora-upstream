@@ -277,7 +277,9 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 		realtimeh.New(hub, r.cfg.Auth.AccessTTL),
 	}
 
-	roles := domainrole.Middleware(newDomainRoles(svc.settings, svc.sub, r.cfg.Subscription.DoHBaseURL).hosts, httpx.NoRoute)
+	domainRoles := newDomainRoles(svc.settings, svc.sub, r.cfg.Subscription.DoHBaseURL)
+	svc.sub.OnDomainsChanged(domainRoles.invalidate)
+	roles := domainrole.Middleware(domainRoles.hosts, httpx.NoRoute)
 	publicEng := newEngine(r, r.cfg.HTTP.Public, httpm.Middleware("public"),
 		authH.Authenticate(authn.AudiencePublic),
 		authH.DomainGuard(authn.AudiencePublic),

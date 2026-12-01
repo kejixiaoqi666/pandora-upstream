@@ -146,6 +146,8 @@ type Service struct {
 	geo geoLocator
 	// importRDB 是导入页统计的 Redis（import_stats.go）；nil 时不统计
 	importRDB redis.Cmdable
+	// domainsChanged 是订阅域名分组保存提交后要调的回调（装配时经 OnDomainsChanged 登记，如域名分工的主机表作废）
+	domainsChanged []func()
 }
 
 // New 构造 subscription service。catalog 一般是 catalog service，users 是 identity service，sealer 是 crypto.Keys.Sealer()。

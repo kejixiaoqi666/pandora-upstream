@@ -63,6 +63,20 @@ func (d domainSet) empty() bool {
 	return len(d.groups) == 0
 }
 
+// siteFallback 报告有没有零售用户会选不到带域名的组（见 groupFor）：没有缺省组或缺省组没有域名，
+// 或分给用户组的组没有域名。这些用户的链接回落到面板对外地址。
+func (d domainSet) siteFallback() bool {
+	if d.defaultIdx < 0 || len(d.groups[d.defaultIdx].Domains) == 0 {
+		return true
+	}
+	for _, i := range d.byUserGroup {
+		if len(d.groups[i].Domains) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // needsUserGroup 为真时拉取侧需要查用户组才能定组（仅有缺省组时可省一次读库）。
 func (d domainSet) needsUserGroup() bool {
 	return len(d.byUserGroup) > 0

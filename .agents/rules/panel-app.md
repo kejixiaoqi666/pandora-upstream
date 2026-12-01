@@ -11,6 +11,7 @@ globs:
 ## 一个二进制
 - `panel/cmd/pandora` 只调 `app`；子命令在 `panel/internal/app/root.go` 注册：`serve`、`worker`、`migrate`（up / down / status）、`admin`（create、reset-password、grant、revoke、list、has-admin）、`backup`。
 - `serve`：public（缺省 127.0.0.1:9000）、admin（127.0.0.1:9001）两个 HTTP 监听加节点 gRPC（`grpc.node.addr` 缺省 `:9443`，面板自己终结 mTLS，不经 nginx）。SSE hub、节点会话、心跳都在进程内，按单实例设计。
+- 域名分工（`app/domain_roles.go` + `pkg/domainrole`，挂在 public 引擎上）：主机表是进程内快照，`domainRolesTTL`（5 秒）过期重算；订阅域名分组保存提交后经 subscription 的 `OnDomainsChanged` 立刻作废（`invalidate`，带代号，作废期间算出的旧表不算新鲜），官网、通信、支付域名改完仍最多 5 秒生效。订阅类主机：登记的订阅域名，加上「有零售链接会回落到官网域名」时的官网域名（subscription 的 `LinksFallBackToSite`：没有缺省组、缺省组没有域名、或分给用户组的组没有域名；只登记了分销域名也算回落），否则这些用户的链接在官网域名上被拒成 404（12-01 dev 上 guard_e2e 的红）。守卫 `domain_roles_test.go`。
 - `worker`：asynq Server 与 Scheduler，Scheduler 只在 worker 里跑一份；重活放 worker，serve 只管请求。
 - 停机：先让 SSE 长连接结束再 Shutdown HTTP（否则一直等到超时），gRPC 停之前先关节点会话。新加的常驻循环要挂在同一个停机流程里。
 
