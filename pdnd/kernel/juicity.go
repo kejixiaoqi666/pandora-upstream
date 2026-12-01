@@ -230,7 +230,7 @@ func (a *juicityAdapter) handleConn(conn *quic.Conn) {
 		goGuarded(stream, func() {
 			defer a.wg.Done()
 			defer stream.Close()
-			a.handleStream(ctx, conn, stream, user, ip, sess)
+			a.handleStream(ctx, conn, stream, user, ip)
 		})
 	}
 }
@@ -264,7 +264,7 @@ func (a *juicityAdapter) authenticate(conn *quic.Conn, stream *quic.ReceiveStrea
 	return entry.user, nil
 }
 
-func (a *juicityAdapter) handleStream(ctx context.Context, conn *quic.Conn, stream *quic.Stream, user core.User, ip string, sess *userSession) {
+func (a *juicityAdapter) handleStream(ctx context.Context, conn *quic.Conn, stream *quic.Stream, user core.User, ip string) {
 	var network [1]byte
 	if _, err := io.ReadFull(stream, network[:]); err != nil {
 		a.connErr.addr(StageSession, conn.RemoteAddr(), err)
@@ -277,7 +277,7 @@ func (a *juicityAdapter) handleStream(ctx context.Context, conn *quic.Conn, stre
 	}
 	switch network[0] {
 	case juicityNetworkTCP:
-		a.handleTCPStream(ctx, conn, stream, user, destination, sess)
+		a.handleTCPStream(ctx, conn, stream, user, destination)
 	case juicityNetworkUDP:
 		a.handleUDPStream(ctx, conn, stream, user, ip, destination)
 	default:
@@ -285,7 +285,7 @@ func (a *juicityAdapter) handleStream(ctx context.Context, conn *quic.Conn, stre
 	}
 }
 
-func (a *juicityAdapter) handleTCPStream(ctx context.Context, conn *quic.Conn, stream *quic.Stream, user core.User, destination juicityAddress, sess *userSession) {
+func (a *juicityAdapter) handleTCPStream(ctx context.Context, conn *quic.Conn, stream *quic.Stream, user core.User, destination juicityAddress) {
 	sourceIP, sourcePort := sourceFromAddr(conn.RemoteAddr())
 	meta := route.Meta{Domain: destination.domain(), IP: destination.ip(), Port: destination.Port, Network: "tcp", Protocol: "juicity", SourceIP: sourceIP, SourcePort: sourcePort, UserID: user.ID}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
@@ -300,7 +300,11 @@ func (a *juicityAdapter) handleTCPStream(ctx context.Context, conn *quic.Conn, s
 		stream.CancelRead(0)
 		return stream.Close()
 	})}
-	sess.relay(client, upstream, core.RelayOptions{Limiter: a.limiters.For(user), NoHalfClose: true})
+	// 会话按整条 QUIC 连接登记，handleConn 不等流结束就注销：流在转发期间自己占住计数器，
+	// 否则注销后的那次快照把计数器删掉，流最后搬的字节就丢了（同 sing-mux 子流）。
+	counter := a.sessions.retain(user)
+	defer a.sessions.release(counter)
+	core.Relay(client, upstream, core.RelayOptions{Limiter: a.limiters.For(user), NoHalfClose: true, Up: &counter.up, Down: &counter.down})
 }
 
 func (a *juicityAdapter) AddUsers(users []core.User) error {
