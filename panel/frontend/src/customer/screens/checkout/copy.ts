@@ -213,10 +213,10 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
     const ratio = d ? pct(d.ratio_ppm / 1_000_000) : ''
     const daysPart = d ? `还剩 ${d.days_left}/${d.days_total} 天（${pct(d.days_total ? d.days_left / d.days_total : 0)}）` : ''
     const trafficPart = d ? `${subTraffic ? (monthly ? '本月' : '本期') : ''}流量还剩 ${gb(d.traffic_left)}/${gb(d.traffic_total)}（${pct(d.traffic_total ? d.traffic_left / d.traffic_total : 0)}）` : ''
-    // 转过来的套餐：有原来系统的付款记录就按最近一次付的算（最近那单是换套餐时把旧单换掉的，就含那几单、最多算一期价），
+    // 转过来的套餐：有原来系统的付款记录就按最近一次付的算（最近那单是换套餐时把旧单换掉的，按旧订单记录估算、含那几单、最多算一期价），
     // 没有就按它现在一期的在售价算，话要说明白
     const paidIs = d?.legacy_chain
-      ? `${op}是转过来的，按这份订阅原来这期付的钱 ${money(d.paid)} 算（含被换掉的那几单，最多算一期的价钱）`
+      ? `${op}是转过来的，按旧订单记录估算这期的金额为 ${money(d.paid)}（含被换掉的那几单，最多算一期的价钱）`
       : d?.legacy_paid
         ? `${op}是转过来的，按原来最近一次付的 ${money(d.paid)} 算`
         : d?.estimated

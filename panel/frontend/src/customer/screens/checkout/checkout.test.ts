@@ -242,7 +242,7 @@ describe('确认页的文字', () => {
     const r = row({ plan_id: 'basic', price_id: 'basic1', subtotal: 50000, credit: 2999, credit_detail: detail, total: 47001, refund: 0, period_end: '2026-12-01T12:00:00Z', previous_end: '2126-11-01T12:00:00Z' })
     const c = confirmCopy({ target: { kind: 'change', subId: s4.id, planId: 'basic' }, sub: s4, plan: BASIC, oldPlan: STD, row: r, naming, held: [s4], now: NOW })
     const calc = c.rows.find((x) => x.k === '原套餐没用完的部分')?.calc
-    expect(calc).toMatch(/^标准版是转过来的，按这份订阅原来这期付的钱 ¥30\.00 算（含被换掉的那几单，最多算一期的价钱）。/)
+    expect(calc).toMatch(/^标准版是转过来的，按旧订单记录估算这期的金额为 ¥30\.00（含被换掉的那几单，最多算一期的价钱）。/)
     expect(calc).not.toContain('最近一次付的')
   })
 
