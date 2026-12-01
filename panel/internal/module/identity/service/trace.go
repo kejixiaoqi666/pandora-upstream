@@ -20,7 +20,7 @@ import (
 
 // errTraceTokenInvalid 是「显示」令牌解不开、过期或不是本人签发时的统一回应。
 func errTraceTokenInvalid() error {
-	return errs.Invalid(map[string]string{"token": "已失效，请刷新列表后再试"})
+	return errs.Invalid(map[string]string{"token": "已失效，请刷新列表后再试"}) //nolint:gosec // G101：键是字段名 token，值是报错文案，不是凭据
 }
 
 // errTraceSortInvalid 是排序取值不认识时的回应。

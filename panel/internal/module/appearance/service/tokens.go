@@ -59,7 +59,7 @@ func normalizeTokens(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	var groups map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &groups); err != nil || groups == nil {
-		return nil, errs.Invalid(map[string]string{
+		return nil, errs.Invalid(map[string]string{ //nolint:gosec // G101：键是字段名 tokens（设计令牌），值是给后台看的报错文案，不是凭据
 			"tokens": `必须是 {"light":{…},"dark":{…}} 形状的对象`})
 	}
 	fields := map[string]string{}

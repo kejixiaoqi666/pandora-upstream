@@ -10,7 +10,7 @@ const udpFixedHint = "这个协议固定走 UDP，不用改。"
 const transportNetworkHint = "数据在网络上的传输方式，不懂就保持默认。改成 ws、httpupgrade、grpc、xhttp 通常是为了套 CDN；客户端会从订阅里自动拿到同样的设置。"
 
 // fieldHintDefaults 按字段路径给所有协议的通用说明。
-var fieldHintDefaults = map[string]string{
+var fieldHintDefaults = map[string]string{ //nolint:gosec // G101：键是表单字段路径（password 等），值是中文说明，不是凭据
 	"network":                       "传输方式，一般保持默认，不用改。",
 	"tls":                           "打开后节点用证书做 TLS 加密，下面要配证书（可以自动申请）。不懂就保持默认。",
 	"security":                      "加密层，不懂就保持默认。",

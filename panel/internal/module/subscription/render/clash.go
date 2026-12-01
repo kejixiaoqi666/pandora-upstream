@@ -545,7 +545,7 @@ func (w *yamlWriter) value(v any) {
 	case map[string]any:
 		w.inline(t)
 	default:
-		w.b.WriteString(fmt.Sprintf("%q", fmt.Sprint(t)))
+		fmt.Fprintf(&w.b, "%q", fmt.Sprint(t))
 	}
 }
 

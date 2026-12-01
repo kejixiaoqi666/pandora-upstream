@@ -222,7 +222,7 @@ func (s *Service) DisableTwoFactor(ctx context.Context, password, code string) e
 		return err
 	}
 	if password == "" || strings.TrimSpace(code) == "" {
-		return errs.Invalid(map[string]string{"password": "当前密码必填", "code": "动态码必填"})
+		return errs.Invalid(map[string]string{"password": "当前密码必填", "code": "动态码必填"}) //nolint:gosec // G101：键是字段名 password，值是报错文案，不是凭据
 	}
 	audience := p.Audience
 	if audience == "" {
@@ -233,7 +233,7 @@ func (s *Service) DisableTwoFactor(ctx context.Context, password, code string) e
 	}
 	if err := s.VerifyPassword(ctx, audience, p.UserID, password); err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			return errs.Invalid(map[string]string{"password": "当前密码不正确"})
+			return errs.Invalid(map[string]string{"password": "当前密码不正确"}) //nolint:gosec // G101：键是字段名 password，值是报错文案，不是凭据
 		}
 		return err
 	}
@@ -265,7 +265,7 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, password, code st
 		return nil, err
 	}
 	if password == "" || strings.TrimSpace(code) == "" {
-		return nil, errs.Invalid(map[string]string{"password": "当前密码必填", "code": "动态码必填"})
+		return nil, errs.Invalid(map[string]string{"password": "当前密码必填", "code": "动态码必填"}) //nolint:gosec // G101：键是字段名 password，值是报错文案，不是凭据
 	}
 	audience := p.Audience
 	if audience == "" {
@@ -276,7 +276,7 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, password, code st
 	}
 	if err := s.VerifyPassword(ctx, audience, p.UserID, password); err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			return nil, errs.Invalid(map[string]string{"password": "当前密码不正确"})
+			return nil, errs.Invalid(map[string]string{"password": "当前密码不正确"}) //nolint:gosec // G101：键是字段名 password，值是报错文案，不是凭据
 		}
 		return nil, err
 	}

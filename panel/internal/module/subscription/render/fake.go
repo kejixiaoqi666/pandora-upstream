@@ -169,7 +169,7 @@ func fakeHost(seed, host string) string {
 
 // fakeLabelLike 子域名换成同样写法（字母数字各位置同类）的假值，比如 hk01 → qm73。
 func fakeLabelLike(seed, host string, idx int, label string) string {
-	r := detBytes(len(label), seed, "label", host, string(rune('a'+idx)))
+	r := detBytes(len(label), seed, "label", host, string(rune('a'+idx))) //nolint:gosec // G115：idx 是域名标签序号（至多 127），只当派生假值的种子；换写法会改变已发出的假节点
 	b := []byte(label)
 	for i, ch := range b {
 		switch {

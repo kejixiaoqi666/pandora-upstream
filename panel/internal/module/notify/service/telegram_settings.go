@@ -82,7 +82,7 @@ func (s *Service) SaveTelegramSettings(ctx context.Context, in TelegramSettingsI
 		return err
 	}
 	if in.Enabled && in.BotToken == "" && !cur.HasToken {
-		return errs.Invalid(map[string]string{"bot_token": "启用前要填 Bot Token"})
+		return errs.Invalid(map[string]string{"bot_token": "启用前要填 Bot Token"}) //nolint:gosec // G101：键是字段名 bot_token，值是报错文案，不是凭据
 	}
 
 	update := settingssvc.TelegramUpdate{

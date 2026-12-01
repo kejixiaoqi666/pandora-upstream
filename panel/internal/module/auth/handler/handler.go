@@ -127,7 +127,7 @@ func (h *Handler) login(aud string) gin.HandlerFunc {
 			return
 		}
 		if strings.Contains(req.Password, "\x00") {
-			httpx.Fail(c, errs.Invalid(map[string]string{"password": "格式不正确"}))
+			httpx.Fail(c, errs.Invalid(map[string]string{"password": "格式不正确"})) //nolint:gosec // G101：键是字段名 password，值是报错文案，不是凭据
 			return
 		}
 		t, err := h.svc.LoginWithCaptcha(c.Request.Context(), aud, req.Email, req.Password, req.CaptchaToken)

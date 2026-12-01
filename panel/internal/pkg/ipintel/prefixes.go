@@ -163,7 +163,7 @@ func cidrs4(start, end uint64, emit func(netip.Prefix)) {
 		for size > end-start+1 {
 			size >>= 1
 		}
-		b := [4]byte{byte(start >> 24), byte(start >> 16), byte(start >> 8), byte(start)}
+		b := [4]byte{byte(start >> 24), byte(start >> 16), byte(start >> 8), byte(start)} //nolint:gosec // G115：逐字节取 IPv4 地址的 4 个八位组，截断正是要的
 		emit(netip.PrefixFrom(netip.AddrFrom4(b), 32-bits.TrailingZeros64(size)))
 		start += size
 	}

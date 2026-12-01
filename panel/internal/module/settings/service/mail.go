@@ -187,7 +187,7 @@ func (s *Service) SetMail(ctx context.Context, v MailUpdate) error {
 			if stored, err := decodeOr(vals, keyMailPassword, ""); err != nil {
 				return err
 			} else if stored != "" {
-				return errs.Invalid(map[string]string{
+				return errs.Invalid(map[string]string{ //nolint:gosec // G101：键是字段名 password，值是报错文案，不是凭据
 					"password": "改了服务器、端口或用户名，需要重新填写口令",
 				})
 			}

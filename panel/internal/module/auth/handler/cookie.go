@@ -36,7 +36,7 @@ func (h *Handler) setRefreshCookie(c *gin.Context, aud, value string, expires ti
 	if maxAge < 1 {
 		maxAge = 1
 	}
-	http.SetCookie(c.Writer, &http.Cookie{
+	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // G124：Secure 由配置键 env（PANDORA_ENV）决定，缺省 production 即带 Secure；只有 development 走 http 时不带
 		Name:     cookieName(aud),
 		Value:    value,
 		Path:     refreshCookiePath,
@@ -50,7 +50,7 @@ func (h *Handler) setRefreshCookie(c *gin.Context, aud, value string, expires ti
 
 // clearRefreshCookie 让浏览器删掉 refresh cookie。
 func (h *Handler) clearRefreshCookie(c *gin.Context, aud string) {
-	http.SetCookie(c.Writer, &http.Cookie{
+	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // G124：Secure 由配置键 env（PANDORA_ENV）决定，缺省 production 即带 Secure；只有 development 走 http 时不带
 		Name:     cookieName(aud),
 		Value:    "",
 		Path:     refreshCookiePath,

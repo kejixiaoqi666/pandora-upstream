@@ -364,11 +364,11 @@ func groupThousands(n int64) string {
 		return s
 	}
 	var out []byte
-	for i, c := range s {
+	for i := 0; i < len(s); i++ {
 		if i > 0 && (len(s)-i)%3 == 0 {
 			out = append(out, ',')
 		}
-		out = append(out, byte(c))
+		out = append(out, s[i])
 	}
 	return string(out)
 }

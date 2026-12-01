@@ -284,7 +284,7 @@ func (s *Service) ChangePassword(ctx context.Context, oldPassword, newPassword s
 	}
 
 	if oldPassword == "" || newPassword == "" {
-		return errs.Invalid(map[string]string{
+		return errs.Invalid(map[string]string{ //nolint:gosec // G101：键是字段名 old_password、new_password，值是报错文案，不是凭据
 			"old_password": "当前密码必填",
 			"new_password": "新密码必填",
 		})

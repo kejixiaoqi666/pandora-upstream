@@ -276,7 +276,7 @@ func (s *Service) openGenerationResults(job model.UserGenerationJob) ([]Generate
 }
 
 func (s *Service) sealGenerationResults(id uuid.UUID, results []GeneratedUser) ([]byte, error) {
-	plain, err := json.Marshal(results)
+	plain, err := json.Marshal(results) //nolint:gosec // G117：明文只在内存里，下面立刻封存（加密）后才落库，管理员下载时才解开
 	if err != nil {
 		return nil, err
 	}

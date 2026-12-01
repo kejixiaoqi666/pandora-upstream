@@ -300,9 +300,9 @@ func randomPassword() (string, error) {
 	for i, v := range b {
 		out[i] = alphabet[int(v)%len(alphabet)]
 	}
-	out[0] = 'A' + byte(int(b[0])%26)
-	out[1] = 'a' + byte(int(b[1])%26)
-	out[2] = '2' + byte(int(b[2])%8)
+	out[0] = 'A' + b[0]%26
+	out[1] = 'a' + b[1]%26
+	out[2] = '2' + b[2]%8
 	return string(out), nil
 }
 

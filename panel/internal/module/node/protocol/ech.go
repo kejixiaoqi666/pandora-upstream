@@ -69,7 +69,7 @@ func GenerateECHKey(publicName string) (ECHKey, error) {
 	off += 2
 	contents[off] = 0 // max_name_length
 	off++
-	contents[off] = byte(len(nameBytes))
+	contents[off] = byte(len(nameBytes)) //nolint:gosec // G115：NormalizeECHPublicName 已把长度限在 ECHPublicNameMaxLen（253）以内
 	off++
 	copy(contents[off:], nameBytes)
 	off += len(nameBytes)
