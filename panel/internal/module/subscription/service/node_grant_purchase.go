@@ -333,9 +333,9 @@ func (s *Service) resolvePurchase(ctx context.Context, in NodePurchase, pl *purc
 // bindingUsable 报告放在这份上的独立节点此刻能不能用，与名单的 grant_only 一支同一个判断（repo.grantOnlyCond）：
 //   - 生效中的能（生效中流量用完只是暂停，下期恢复；最后一期用完的也照放、不改，第 91 项，报价另提示）；
 //   - 过期的看冻住的最后一期流量用完没有（repo.TrafficExhausted）；
-//   - 续费窗口已关的同样只看冻住的流量（买了独立节点，订阅关窗不影响它，第 97 项），但要还绑着有效授权：关窗时有有效授权的
-//     才不吊销链接（expire.go），终止、分销销毁会把授权全部解绑（terminate.go）；一条有效授权都没有的已停用订阅，链接已吊销，
-//     节点放进去名单与拉取对不上，不能用。
+//   - 续费窗口已关的同样只看冻住的流量（买了独立节点，订阅关窗不影响它，第 97 项），但要还有有效链接凭据：关窗时绑着有效授权的
+//     不吊销链接（expire.go），之后授权到期或收回也不吊销，续上节点照常能拉；终止、分销销毁、关窗时没有授权的，链接已吊销，
+//     节点放进去拉取对不上，不能用。不看它此刻还有没有有效授权：续费单待付期间授权到期，付款时原来那份照样能用。
 func (s *Service) bindingUsable(ctx context.Context, userID, subID uuid.UUID) (bool, error) {
 	m, err := s.loadSub(ctx, subID, &userID, repo.NoLock)
 	if errors.Is(err, ErrNotFound) {
@@ -348,8 +348,8 @@ func (s *Service) bindingUsable(ctx context.Context, userID, subID uuid.UUID) (b
 	case StateLive:
 		return true, nil
 	case StateEnded:
-		withGrants, err := s.repo.SubscriptionsWithActiveGrants(ctx, []uuid.UUID{subID}, s.now())
-		if err != nil || len(withGrants) == 0 {
+		_, ok, err := s.repo.ActiveCredential(ctx, subID)
+		if err != nil || !ok {
 			return false, subErr(err)
 		}
 	}

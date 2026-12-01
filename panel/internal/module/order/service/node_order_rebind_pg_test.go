@@ -348,3 +348,73 @@ func TestNodeOrderTargetTerminatedRecordsNoSubscriptionPG(t *testing.T) {
 		})
 	}
 }
+
+// 第 97 项（C3 第四轮补）：原来那份续费窗口已关，关窗时绑着授权、链接没吊销；续费单待付期间授权先到期，再付款：
+// 原来那份链接还有效、冻住的流量没用完，照样能用，新授权放回原来那份，节点照常用（不看它此刻还有没有有效授权）。
+// 对照：关窗时链接已被吊销的那份（升级前关窗的）用不上，名下又没有正在用的那份，新授权哪份都不放。
+// 改前「已结束」要求还绑着有效授权，授权一到期就判用不上，新授权哪份都不放。
+func TestNodeRenewalGrantExpiredAfterClosePG(t *testing.T) {
+	for _, revoked := range []bool{false, true} {
+		t.Run(map[bool]string{false: "链接有效", true: "链接已吊销"}[revoked], func(t *testing.T) {
+			e, ctx := newEnv(t)
+			sh := newRebindShop(t, e, ctx, "epay-node-gexp")
+			user := e.mkUser(t, ctx)
+			old := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+			sh.buy(t, e, ctx, user, nil, "epay-node-gexp", "ref-gexp-1")
+			// 过期 31 天、冻住的那一期只用了 10（上限 1000），走真实的到期扫描关窗：绑着有效授权，不吊销链接
+			if err := e.exec(ctx, `UPDATE subscriptions SET status = 'expired', current_period_start = now() - interval '61 days',
+				current_period_end = now() - interval '31 days' WHERE id = ?`, old.ID); err != nil {
+				t.Fatal(err)
+			}
+			setTrafficRow(t, e, ctx, old.ID, "now() - interval '61 days'", "now() - interval '31 days'", 10)
+			if _, err := e.subs.ExpireDue(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var closed, creds int
+			if err := e.row(ctx, `SELECT count(*) FROM subscriptions WHERE id = ? AND renewal_closed_at IS NOT NULL`, old.ID).Scan(&closed); err != nil || closed != 1 {
+				t.Fatalf("到期扫描应已关窗：%d %v", closed, err)
+			}
+			if revoked {
+				if err := e.exec(ctx, `UPDATE subscription_credentials SET status = 'revoked', revoked_at = now(), revoked_reason = 'renewal_closed'
+					WHERE subscription_id = ? AND status = 'active'`, old.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := e.row(ctx, `SELECT count(*) FROM subscription_credentials WHERE subscription_id = ? AND status = 'active'`, old.ID).Scan(&creds); err != nil {
+				t.Fatal(err)
+			}
+			if want := map[bool]int{false: 1, true: 0}[revoked]; creds != want {
+				t.Fatalf("前提：有效凭据应 %d 条，得 %d", want, creds)
+			}
+			c, err := e.svc.CreateNodeOrder(asUser(ctx, user), NodeOrderInput{PriceID: sh.price})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 待付期间授权到期（周期任务还没翻状态）
+			if err := e.exec(ctx, `UPDATE node_grants SET expires_at = now() - interval '1 minute' WHERE node_id = ? AND user_id = ? AND status = 'active'`, sh.node, user); err != nil {
+				t.Fatal(err)
+			}
+			if !ackOK(e.payAndNotify(t, ctx, user, c.OrderID, "epay-node-gexp", "ref-gexp-2")) {
+				t.Fatal("回调未确认")
+			}
+			var grantSub *uuid.UUID
+			if err := e.row(ctx, `SELECT subscription_id FROM node_grants WHERE node_id = ? AND user_id = ? AND status = 'active' AND expires_at > now()`, sh.node, user).Scan(&grantSub); err != nil {
+				t.Fatal(err)
+			}
+			if !revoked {
+				if grantSub == nil || *grantSub != old.ID {
+					t.Fatalf("链接还有效、流量没用完：新授权应放回原来那份 %s，得 %v", old.ID, grantSub)
+				}
+				if got := orderSubscription(t, e, ctx, c.OrderID); got != old.ID {
+					t.Fatalf("订单应记原来那份 %s，得 %s", old.ID, got)
+				}
+				mine, err := e.subs.MyNodeGrants(ctx, user)
+				if err != nil || len(mine) == 0 || mine[0].State != "active" {
+					t.Fatalf("我的独立节点应在用：%+v %v", mine, err)
+				}
+			} else if grantSub != nil {
+				t.Fatalf("链接已吊销的那份用不上、也没有正在用的：新授权不该放进任何一份，得 %v", grantSub)
+			}
+		})
+	}
+}
