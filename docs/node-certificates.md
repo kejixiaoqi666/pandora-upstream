@@ -13,7 +13,7 @@ vless / vmess 的普通 TLS 还没开放；它们的 xhttp-h3 只支持手填。
 
 > **哪些是将来时**：本文凡是写「后续版本」的部分都是规划，还没有实现、也没有排期。
 >
-> 以后做 file 模式的路径检查与热更新（2.2、2.3 的「后续版本」）时，可以参考已删的 pdnd 证书仓库：`git show bd01b3b2^:pdnd/certstore/file.go`（按 mtime 与大小轮询、坏证书保留旧的、`read_failed` / `bad_pem` / `key_mismatch` / `expired` / `path_escape` 错误码都在里面，连同同目录的 `atomicfile.go` 与测试）。
+> 以后做 file 模式的路径检查（2.2 的「后续版本」）时，可以参考已删的 pdnd 证书仓库：`git show bd01b3b2^:pdnd/certstore/file.go`（按 mtime 与大小轮询、坏证书保留旧的、`read_failed` / `bad_pem` / `key_mismatch` / `expired` / `path_escape` 错误码都在里面，连同同目录的 `atomicfile.go` 与测试）。
 
 ---
 
@@ -155,23 +155,13 @@ sudo install -d -o root -g pandora -m 0750 /etc/pandora-native/certs
   - 路径里不能有 `|`。
   - 证书或私钥文件超过 1 MiB 直接拒收。
 
-### 2.3 pdnd 怎么加载（含后续版本的热更新）
+### 2.3 pdnd 怎么加载与热换
 
-- **现在**：pdnd 只在建立入站时读一次证书文件。证书换了，要重启才会用上新证书：
-
-  ```sh
-  sudo systemctl restart pandora-native
-  ```
-
-  单元没有定义 `ExecReload`，`systemctl reload` 不可用，请用 `restart`。重启会断开当前连接。
-
-- **后续版本（将来时）**：手填证书热更新。入站已经改成每次握手现取证书（`GetCertificate`，自动申请的续期就靠它），手填证书目前仍只在建立入站时读一次。
-  - pdnd 每 60 秒检查一次两个文件的 mtime 和大小，变了就重读，新握手立即用新证书，已建立的连接不断，不用重启。
-  - 新文件读不出来、PEM 坏了、私钥和证书不配对，或者新证书已过期，都保留旧证书继续服务，并把错误码（`read_failed`、`bad_pem`、`key_mismatch`、`expired`、`path_escape`）随心跳报给面板。
-
-- **已经有的**：手填证书的到期时间（NotAfter）在建立入站时读出来，随心跳报给面板，后台列表与仪表盘按 1.4 的门槛提醒；在服务的证书过期了同样标「降级」（`cert_expired`）。
-
-  上线后，下面 deploy-hook 里的重启那一行删掉即可。
+- 建立入站时读一次证书和私钥，读不出来入站不起。
+- 之后握手时每 60 秒最多查一次两个文件的修改时间和大小，变了就重新加载：新握手立即用新证书，已建立的连接不断，不用重启（`pdnd/kernel/inbound_cert_reload.go`）。
+- 新文件读不出来、PEM 坏了、私钥和证书对不上，都保留旧证书继续服务，节点日志记一条告警（同一版文件只记一次）；不随心跳报原因码。新证书本身已过期但证书与私钥对得上时照样换上，心跳会报 `cert_expired`。
+- 心跳里报的到期时间（NotAfter）每拍按同样的规则重读：证书与私钥对得上才更新，对不上或文件暂时不在时保留上一次的值。后台列表与仪表盘按 1.4 的门槛提醒；在服务的证书过期了标「降级」（`cert_expired`）。
+- 不带证书热换的旧版本节点端只在建立入站时读一次，换了证书要重启才用上（`sudo systemctl restart pandora-native`；单元没有 `ExecReload`，`reload` 不可用），重启会断开当前连接。
 
 ### 2.4 certbot deploy-hook
 
@@ -194,9 +184,6 @@ for f in fullchain.pem privkey.pem; do
   install -o root -g pandora -m 0640 "$RENEWED_LINEAGE/$f" "$DEST/.$f.tmp"
   mv -f "$DEST/.$f.tmp" "$DEST/$f"
 done
-
-# 现在：重启 pdnd 才会用上新证书。热更新上线后删掉这一行。
-systemctl restart pandora-native
 ```
 
 ```sh
@@ -208,7 +195,8 @@ sudo RENEWED_LINEAGE=/etc/letsencrypt/live/example.com /etc/letsencrypt/renewal-
 说明：
 
 - `install` 先复制、再设属主和权限，`mv` 在同一目录里是原子替换。
-- 两个文件不是同时替换的。热更新上线后，即使 pdnd 恰好在两次 `mv` 之间检查到「新证书 + 旧私钥」，也只会判为 `key_mismatch` 并保留旧证书，下一轮看到私钥也变了就会换上新的。
+- 两个文件不是同时替换的。即使 pdnd 恰好在两次 `mv` 之间检查到「新证书 + 旧私钥」，也只会加载失败并保留旧证书，下一轮看到私钥也变了就会换上新的。
+- 节点端是不带证书热换的旧版本时，脚本最后还要加一行 `systemctl restart pandora-native`。
 
 ### 2.5 acme.sh
 
@@ -220,14 +208,14 @@ sudo install -d -o root -g pandora -m 0750 /etc/pandora-native/certs/example.com
 acme.sh --install-cert -d example.com --ecc \
   --fullchain-file /etc/pandora-native/certs/example.com/fullchain.pem \
   --key-file       /etc/pandora-native/certs/example.com/privkey.pem \
-  --reloadcmd "chown root:pandora /etc/pandora-native/certs/example.com/fullchain.pem /etc/pandora-native/certs/example.com/privkey.pem && chmod 0640 /etc/pandora-native/certs/example.com/fullchain.pem /etc/pandora-native/certs/example.com/privkey.pem && systemctl restart pandora-native"
+  --reloadcmd "chown root:pandora /etc/pandora-native/certs/example.com/fullchain.pem /etc/pandora-native/certs/example.com/privkey.pem && chmod 0640 /etc/pandora-native/certs/example.com/fullchain.pem /etc/pandora-native/certs/example.com/privkey.pem"
 ```
 
 说明：
 
 - acme.sh 要以 root 运行（或者运行它的用户对上述目录有写权限、能执行 `chown` 和 `systemctl`）。
 - 用 RSA 证书时去掉 `--ecc`。
-- `--reloadcmd` 会被 acme.sh 记住，续期时自动执行；热更新上线后，把其中的 `&& systemctl restart pandora-native` 去掉，再执行一次 `--install-cert` 更新记录。
+- `--reloadcmd` 会被 acme.sh 记住，续期时自动执行。以前在里面加过 `&& systemctl restart pandora-native` 的，节点端升级到带证书热换的版本后可以去掉，再执行一次 `--install-cert` 更新记录；旧版本节点端还要留着它。
 
 ### 2.6 自查
 

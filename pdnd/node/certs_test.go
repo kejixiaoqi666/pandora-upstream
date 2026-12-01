@@ -146,24 +146,36 @@ func runtimeInHeartbeat(ts *testServer, nodeID string) *nodev1.NodeRuntime {
 
 func writeTestCertPEM(t *testing.T, dir string) (certPath, keyPath string, notAfter time.Time) {
 	t.Helper()
+	notAfter = time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC)
+	certPath, keyPath = filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	writeCertPair(t, certPath, keyPath, notAfter)
+	return certPath, keyPath, notAfter
+}
+
+// writeCertPair 生成一对新的自签证书与私钥写进两个文件，返回私钥（测试里用来造「证书与私钥对不上」）。
+func writeCertPair(t *testing.T, certPath, keyPath string, notAfter time.Time) *ecdsa.PrivateKey {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	must(t, err)
-	notAfter = time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC)
+	writeCertFor(t, certPath, key, notAfter)
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	must(t, err)
+	must(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0600))
+	return key
+}
+
+// writeCertFor 只写证书文件：给 key 的公钥签一张到 notAfter 的自签证书。
+func writeCertFor(t *testing.T, certPath string, key *ecdsa.PrivateKey, notAfter time.Time) {
+	t.Helper()
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
+		SerialNumber: big.NewInt(notAfter.Unix()),
 		Subject:      pkix.Name{CommonName: "node1.example.com"},
 		NotBefore:    time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
 		NotAfter:     notAfter,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	must(t, err)
-	certPath = filepath.Join(dir, "cert.pem")
-	keyPath = filepath.Join(dir, "key.pem")
 	must(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600))
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	must(t, err)
-	must(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0600))
-	return certPath, keyPath, notAfter
 }
 
 func TestCertWantCollectsACMEIdentifiers(t *testing.T) {
@@ -373,6 +385,49 @@ func TestCertStatusForFileNode(t *testing.T) {
 	rt := runtimeInHeartbeat(ts, "n1")
 	if rt.Cert == nil || rt.Cert.Identifier != "" || rt.Cert.NotAfterUnix != notAfter.Unix() {
 		t.Fatalf("Cert = %v，期望 NotAfter %d", rt.Cert, notAfter.Unix())
+	}
+}
+
+// 手填证书在节点机上换了（内核会热换），心跳要报换上去的那张的到期时间：旧证书过期后不能再报 cert_expired。
+// 只换了证书、私钥还是旧的（内核加载失败、继续用旧证书），以及文件暂时不在时，保留上一次的值。
+func TestFileCertNotAfterFollowsReplacedFiles(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	k := newFakeKernel()
+	ts := newTestServer(t, k, "")
+	expired := ts.clock.now().Add(-time.Hour).UTC().Truncate(time.Second)
+	renewed := ts.clock.now().Add(90 * 24 * time.Hour).UTC().Truncate(time.Second)
+	writeCertPair(t, certPath, keyPath, expired)
+	ts.welcome()
+	ts.config(nodeConfig(t, "n1", "trojan", map[string]any{"server_port": 445, "cert_path": certPath, "key_path": keyPath}))
+
+	beat := func() *nodev1.NodeRuntime {
+		t.Helper()
+		ts.sendHeartbeat()
+		return runtimeInHeartbeat(ts, "n1")
+	}
+	if rt := beat(); rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_DEGRADED || rt.Reason != core.ReasonCertExpired || rt.GetCert().GetNotAfterUnix() != expired.Unix() {
+		t.Fatalf("旧证书已过期：状态 = %v %q，到期 %d", rt.Status, rt.Reason, rt.GetCert().GetNotAfterUnix())
+	}
+
+	// certbot 续期：证书与私钥一起换成新的一对
+	writeCertPair(t, certPath, keyPath, renewed)
+	if rt := beat(); rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING || rt.GetCert().GetNotAfterUnix() != renewed.Unix() {
+		t.Fatalf("换证书后：状态 = %v %q，到期 %d，期望 RUNNING 与 %d", rt.Status, rt.Reason, rt.GetCert().GetNotAfterUnix(), renewed.Unix())
+	}
+
+	// 只换了证书（私钥还是上一对的）：对不上，保留上一次的到期时间
+	otherKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	must(t, err)
+	writeCertFor(t, certPath, otherKey, renewed.Add(365*24*time.Hour))
+	if rt := beat(); rt.GetCert().GetNotAfterUnix() != renewed.Unix() {
+		t.Fatalf("证书与私钥对不上时应保留 %d，得到 %d", renewed.Unix(), rt.GetCert().GetNotAfterUnix())
+	}
+
+	// 文件暂时不在（正在替换）：同样保留
+	must(t, os.Remove(certPath))
+	if rt := beat(); rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING || rt.GetCert().GetNotAfterUnix() != renewed.Unix() {
+		t.Fatalf("文件不在时应保留 %d，得到 %v %d", renewed.Unix(), rt.Status, rt.GetCert().GetNotAfterUnix())
 	}
 }
 

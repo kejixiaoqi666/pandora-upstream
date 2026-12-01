@@ -48,7 +48,7 @@ func (n *Node) applyConfig(cfg map[string]any, nodeType string) error {
 	err := n.applyConfigOnce(cfg, nodeType)
 	n.lastApplyErr = err
 	if err == nil {
-		n.fileCertNotAfter = fileCertNotAfter(cfg)
+		n.fileCertNotAfter, _ = fileCertNotAfter(cfg)
 	}
 	return err
 }

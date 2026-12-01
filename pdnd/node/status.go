@@ -36,6 +36,7 @@ const (
 
 // runtime 是这个节点要上报的运行状态。
 func (n *Node) runtime(now time.Time) *nodev1.NodeRuntime {
+	n.refreshFileCertNotAfter()
 	rt := &nodev1.NodeRuntime{NodeId: n.id}
 	var reason string
 	switch {

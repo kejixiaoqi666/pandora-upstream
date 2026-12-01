@@ -1,11 +1,9 @@
 package node
 
 import (
-	"crypto/x509"
+	"crypto/tls"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
-	"os"
 	"strings"
 	"time"
 
@@ -194,31 +192,35 @@ func (n *Node) certExpired(now time.Time) bool {
 	return !now.Before(n.fileCertNotAfter)
 }
 
-// fileCertNotAfter 读 file 模式配置里 cert_path 指向的 PEM，取第一张证书的 NotAfter。
-func fileCertNotAfter(cfg map[string]any) time.Time {
+// fileCertNotAfter 按内核同样的规则读 file 模式配置的证书对（tls.LoadX509KeyPair，内核热换证书也是它加载成功才换），
+// 取叶子证书的 NotAfter；不是 file 模式、没有路径或加载失败时返回 false。
+func fileCertNotAfter(cfg map[string]any) (time.Time, bool) {
 	if core.InboundCertMode(cfg) == core.CertModeACME {
-		return time.Time{}
+		return time.Time{}, false
 	}
-	path, _ := cfg["cert_path"].(string)
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return time.Time{}
+	certPath, _ := cfg["cert_path"].(string)
+	keyPath, _ := cfg["key_path"].(string)
+	certPath, keyPath = strings.TrimSpace(certPath), strings.TrimSpace(keyPath)
+	if certPath == "" || keyPath == "" {
+		return time.Time{}, false
 	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return time.Time{}
+	pair, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil || pair.Leaf == nil {
+		return time.Time{}, false
 	}
-	for block, rest := pem.Decode(body); block != nil; block, rest = pem.Decode(rest) {
-		if block.Type != "CERTIFICATE" {
-			continue
-		}
-		cert, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			return time.Time{}
-		}
-		return cert.NotAfter
+	return pair.Leaf.NotAfter, true
+}
+
+// refreshFileCertNotAfter 在每次心跳前重读在服务配置的手填证书：内核在文件换了以后会热换证书
+// （kernel/inbound_cert_reload.go），只在装配置时读一次的话，心跳会一直报旧证书的到期时间、到点误报 cert_expired。
+// 读不出或证书与私钥对不上时内核也保留旧证书，这里同样保留上一次的值。
+func (n *Node) refreshFileCertNotAfter() {
+	if !n.started || n.activeConfig == nil {
+		return
 	}
-	return time.Time{}
+	if notAfter, ok := fileCertNotAfter(n.activeConfig); ok {
+		n.fileCertNotAfter = notAfter
+	}
 }
 
 // certStatusProto 把证书管理报的状态转成心跳字段：零值时间转 0，其余 Unix 秒；标识符以配置文档里的为准。
