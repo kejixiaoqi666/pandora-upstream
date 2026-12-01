@@ -1,5 +1,5 @@
 // knip：找没人用的文件、导出、类型与依赖（npm run lint 里跑，CI 的 panel-frontend 同一步）。
-// 入口按「一个工程两个入口 + 开发期 mode + 测试」手工列全；误报写进忽略项并注明理由（目前没有）。
+// 入口按「一个工程两个入口 + 开发期 mode + 测试」手工列全；误报写进忽略项并注明理由。
 {
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   "entry": [
@@ -28,6 +28,10 @@
   "ignoreDependencies": ["country-flag-icons"],
   // 同一文件里在用的导出不报：只报整个工程里都没人用的
   "ignoreExportsUsedInFile": true,
+  // knip 6.46 起的误报：文件里 `export { users_ as users }` 的导出名和本地数组 `users` 同名，
+  // knip 把导出的 users 当成本地 users，于是报 `userStore = users` 是重复导出。两者实际是不同的值
+  // （userStore 是用户数组，users 是 MockModule）；6.45.1 不报，最小复现同样只在 6.46 起出现
+  "ignoreIssues": { "dev/mock/admin/users.ts": ["duplicates"] },
   // vite.config.ts 按 mode 返回配置，缺省 mode 直接抛错（防 showcase 一类开发期 mode 进产物），
   // knip 的 vite / vitest 插件加载它必然失败；入口已在上面按 mode 列全，这两个插件关掉
   "vite": false,
