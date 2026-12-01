@@ -183,7 +183,7 @@ func matcherKeyAllowed(key string) bool {
 		"network", "networks",
 		"source", "source_ip_cidr", "source_cidrs",
 		"source_port", "source_ports",
-		"geoip", "geosite":
+		"geoip", "geosite", "app_protocol":
 		return true
 	default:
 		return false
@@ -226,6 +226,12 @@ func validateMatcherValue(key string, val any) error {
 		return fmt.Errorf("匹配器 %q 至少需要一个有效值", key)
 	}
 	for _, v := range list {
+		if key == "app_protocol" {
+			if !appProtocols[strings.ToLower(v)] {
+				return fmt.Errorf("app_protocol 只收 tls、http、quic、bittorrent：%s", v)
+			}
+			continue
+		}
 		if isIPMatcherKey(key) {
 			if err := validateIPOrCIDR(v); err != nil {
 				return fmt.Errorf("%s 不是合法的 IP 或 CIDR：%s", key, v)
@@ -280,6 +286,10 @@ func validGeoSiteValue(v string) bool {
 	}
 	return ok(name) && (!hasAttr || ok(attr))
 }
+
+// appProtocols 是 app_protocol 条件可选的应用层协议，与节点端嗅探器（pdnd/sniff）认出的取值同一组。
+// 大小写不限，节点端按小写比较。用了它的节点要节点端报 sniff_v1（sniff_gate.go）。
+var appProtocols = map[string]bool{"tls": true, "http": true, "quic": true, "bittorrent": true}
 
 func validateIPOrCIDR(s string) error {
 	s = strings.TrimSpace(s)

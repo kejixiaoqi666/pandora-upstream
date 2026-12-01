@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// 被出站组、源 IP、监听 IP 的门跳过的节点（节点端不起这个入站）也不进订阅，同三协议门；经真实的 loadDeliverableNodes。
+// 被出站组、源 IP、监听 IP、app_protocol（嗅探）的门跳过的节点（节点端不起这个入站）也不进订阅，同三协议门；经真实的 loadDeliverableNodes。
 // 每个阶段同一份数据、同一组在线会话下，订阅里少掉的节点集合必须等于下发跳过的集合（serverConfigsWithSkips）：
 // 包括与能力无关的组成员不可用（合并后成员被删、两个范围给同一成员配了不同检查地址），机器全升级了也不能进订阅；
 // 以及分流用了规则集（geoip / geosite）而服务器缺 rule_sets_v1 的。规则集数据还没备好的（暂缓下发，Hold）节点照旧跑旧配置，留在订阅里。
@@ -41,6 +41,7 @@ func TestRoutingFeatureGatesLeaveSubscriptionPG(t *testing.T) {
 	audited := node(28460, "audited")
 	d := testkit.DB(t)
 	e.svc.UseAudit(accesssvc.New(accessrepo.New(d), tx.NewManager(d)))
+	sniffing := node(28461, "app-protocol")
 	// private 是固定规则集，不要城市库；cn 走桩，一直「还在计算」，下发时是暂缓（Hold）
 	e.svc.UseGeoIPSets(&fakeGeoSets{})
 	e.mustExec(t, ctx, `UPDATE nodes SET protocol_config = protocol_config || '{"listen_ip":"192.0.2.11"}'::jsonb WHERE id = ?`, listening)
@@ -63,6 +64,7 @@ func TestRoutingFeatureGatesLeaveSubscriptionPG(t *testing.T) {
 	setRouting(ruleSetUser, RoutingInput{Routes: []RoutingRule{rule(`{"geoip":["private"]}`, "block")}})
 	setRouting(ruleSetPending, RoutingInput{Routes: []RoutingRule{rule(`{"geoip":["cn"]}`, "block")}})
 	setRouting(audited, RoutingInput{Routes: []RoutingRule{auditRule(`{"domain_suffix":["a.example"]}`, "block", "gate-audit")}})
+	setRouting(sniffing, RoutingInput{Routes: []RoutingRule{rule(`{"app_protocol":["bittorrent"]}`, "block")}})
 
 	// 组成员在全局里，之后全局把它删了：合并后成员不可用
 	g0, err := e.svc.GetGlobalRouting(ctx)
@@ -152,22 +154,23 @@ func TestRoutingFeatureGatesLeaveSubscriptionPG(t *testing.T) {
 		}
 	}
 
-	all := []string{FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureRuleSets}
+	all := []string{FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureRuleSets, FeatureSniff}
 	full := open(srv, all...)
-	check("全部支持", "bound", "geoip-pending", "geoip-rule", "grouped", "listening", "plain", "unref-send-through", "audited")
+	check("全部支持", "app-protocol", "bound", "geoip-pending", "geoip-rule", "grouped", "listening", "plain", "unref-send-through", "audited")
 	old := open(uuid.New(), FeatureUsersDelta)
 	check("混进旧机器", "plain", "unref-send-through", "audited")
 	old.Close(ErrSessionPeerGone)
-	check("旧机器离线", "bound", "geoip-pending", "geoip-rule", "grouped", "listening", "plain", "unref-send-through", "audited")
+	check("旧机器离线", "app-protocol", "bound", "geoip-pending", "geoip-rule", "grouped", "listening", "plain", "unref-send-through", "audited")
 	// 只缺一个能力：只去掉用了那一项的节点
 	for _, tc := range []struct {
 		lack string
 		want []string
 	}{
-		{FeatureOutboundGroup, []string{"audited", "bound", "geoip-pending", "geoip-rule", "listening", "plain", "unref-send-through"}},
-		{FeatureSendThrough, []string{"audited", "geoip-pending", "geoip-rule", "grouped", "listening", "plain", "unref-send-through"}},
-		{FeatureListenIP, []string{"audited", "bound", "geoip-pending", "geoip-rule", "grouped", "plain", "unref-send-through"}},
-		{FeatureRuleSets, []string{"audited", "bound", "grouped", "listening", "plain", "unref-send-through"}},
+		{FeatureOutboundGroup, []string{"app-protocol", "audited", "bound", "geoip-pending", "geoip-rule", "listening", "plain", "unref-send-through"}},
+		{FeatureSendThrough, []string{"app-protocol", "audited", "geoip-pending", "geoip-rule", "grouped", "listening", "plain", "unref-send-through"}},
+		{FeatureListenIP, []string{"app-protocol", "audited", "bound", "geoip-pending", "geoip-rule", "grouped", "plain", "unref-send-through"}},
+		{FeatureRuleSets, []string{"app-protocol", "audited", "bound", "grouped", "listening", "plain", "unref-send-through"}},
+		{FeatureSniff, []string{"audited", "bound", "geoip-pending", "geoip-rule", "grouped", "listening", "plain", "unref-send-through"}},
 	} {
 		have := slices.DeleteFunc(slices.Clone(all), func(f string) bool { return f == tc.lack })
 		s := open(uuid.New(), have...)

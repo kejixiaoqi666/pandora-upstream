@@ -752,6 +752,7 @@ export const MATCH_KINDS = [
   ['ip_cidr', 'IP 段'],
   ['geoip', '国家/地区'],
   ['geosite', '域名分类'],
+  ['app_protocol', '应用层协议'],
   ['fallback', '兜底（全部）'],
 ] as const
 export type MatchKind = (typeof MATCH_KINDS)[number][0]
@@ -765,27 +766,33 @@ const ALIASES: Readonly<Record<string, MatchKind>> = {
   ip_cidrs: 'ip_cidr',
   geoip: 'geoip',
   geosite: 'geosite',
+  app_protocol: 'app_protocol',
 }
 
-/** 匹配值输入框的提示：国家/地区与域名分类给例子 */
+/** 匹配值输入框的提示：国家/地区、域名分类与应用层协议给例子或可选值 */
 export const MATCH_PLACEHOLDERS: Readonly<Partial<Record<MatchKind, string>>> = {
   // 按目标 IP 判断；目标是域名时新版节点按需解析后再比（pdnd-kernel 规则文件「分流规则匹配」一节）
   geoip: '按目标 IP：如 CN, US；内网填 private',
   geosite: 'v2fly 分类名，如 google, cn',
+  app_protocol: 'tls、http、quic、bittorrent',
 }
 
 const GEOSITE_TOKEN = /^[a-z0-9!._-]{1,64}$/
 
+/** 「应用层协议」可填的值：节点端按需嗅探认得的协议，与 Go appProtocols 同口径 */
+const APP_PROTOCOLS: readonly string[] = ['tls', 'http', 'quic', 'bittorrent']
+
 /**
- * 国家/地区与域名分类的值：存小写；格式与 Go validGeoIPValue / validGeoSiteValue 同口径
- * （两位字母代码或 private；分类名可带一个 @属性，各 1–64 个字母、数字或 - ! . _）。不合格返回错误文案
+ * 国家/地区、域名分类与应用层协议的值：存小写；格式与 Go validGeoIPValue / validGeoSiteValue / appProtocols 同口径
+ * （两位字母代码或 private；分类名可带一个 @属性，各 1–64 个字母、数字或 - ! . _；协议只收 APP_PROTOCOLS）。不合格返回错误文案
  */
-function geoValueError(kind: MatchKind, v: string): string {
+function matchValueError(kind: MatchKind, v: string): string {
   if (kind === 'geoip') return v === 'private' || /^[a-z]{2}$/.test(v) ? '' : `国家/地区填两位代码（如 CN、US）或 private：${v}`
   if (kind === 'geosite') {
     const [name = '', attr, extra] = v.split('@')
     return extra === undefined && GEOSITE_TOKEN.test(name) && (attr === undefined || GEOSITE_TOKEN.test(attr)) ? '' : `域名分类填 v2fly 域名表的分类名（如 google、cn），可带一个 @属性：${v}`
   }
+  if (kind === 'app_protocol') return APP_PROTOCOLS.includes(v) ? '' : `应用层协议填 ${APP_PROTOCOLS.join('、')}：${v}`
   return ''
 }
 
@@ -864,10 +871,10 @@ export function rowsToRoutes(rows: readonly RuleRow[]): { routes: Array<Record<s
         .map((s) => s.trim())
         .filter(Boolean)
       if (!parts.length) errors[i] = '填匹配值'
-      if (r.kind === 'geoip' || r.kind === 'geosite') {
+      if (r.kind === 'geoip' || r.kind === 'geosite' || r.kind === 'app_protocol') {
         parts = parts.map((p) => p.toLowerCase())
         for (const p of parts) {
-          const bad = geoValueError(r.kind, p)
+          const bad = matchValueError(r.kind, p)
           if (bad) errors[i] ??= bad
         }
       }

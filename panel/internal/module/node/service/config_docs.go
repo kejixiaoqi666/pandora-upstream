@@ -168,7 +168,7 @@ func (s *Service) serverConfigsBuild(ctx context.Context, serverIDs []uuid.UUID)
 		}
 	}
 	s.applyRuleSets(ctx, out, skips)
-	// 能力门：三协议，以及出站组、出站源 IP、监听 IP（routing_send_through.go 的 docFeatureProblem）。
+	// 能力门：三协议，以及出站组、出站源 IP、监听 IP、按需嗅探（app_protocol 条件，routing_send_through.go 的 docFeatureProblem）。
 	// 服务器不是每台在线机器都支持就不下发这个节点，记为跳过（后台显示原因），存储不变
 	for serverID, docs := range out {
 		kept := docs[:0]
