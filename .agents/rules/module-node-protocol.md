@@ -32,6 +32,9 @@ globs:
 - `Validate` 的 422 键已映射回表单路径（如 REALITY 报 `protocol_config.reality_settings.server_name`，不是内核的 `server_names`），假后端照这个键写。
 - 表单表里的额外说明经 `withForms` 补进 `Hints`（只补没有的键）；`schema_form_test.go` 钉住：路径集合与 `AllowedProperties` 相同、必填不能高级、`show_if` / `option_labels` / `default` 的取值合乎枚举与类型。加字段要同时登记表单元数据。
 
+## Shadowsocks UDP over TCP
+- `client_udp_over_tcp`（`protocol/client_params.go` 的 `ssUoTClientParam`）只给 shadowsocks，客户端参数，只进订阅不下发。不能和多路复用（`client_mux_protocol`）同开：`takeClientParams` 在这个键上报 422，理由同 VLESS Vision 与多路复用。
+
 ## 其它
 - 前端假后端的 `panel/frontend/dev/mock/admin/node-schemas.ts` 是 schema 响应的原样导出：改了 schema 或 handler 的 DTO，`TestMockNodeSchemasMatchGo`（node/handler）会红，按它的提示加 `-update` 重导。
 - 表单说明在 schema `Hints`（`schema_hints.go`）；`policy_test.go` 的 `TestSchemaEnumsMatchPolicyLists` 要求 hint 指向真实字段。

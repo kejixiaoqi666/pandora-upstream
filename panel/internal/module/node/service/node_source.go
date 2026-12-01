@@ -169,6 +169,9 @@ func (s *Service) deliverableFromRowsLoc(ctx context.Context, rows []repo.Delive
 	if err := gateHy2Hop(rows, s.hy2HopSupported); err != nil {
 		return nil, err
 	}
+	if err := gateSSUoT(rows, s.ssUoTSupported); err != nil {
+		return nil, err
+	}
 	return deliverableFromRows(rows, userGroupID, s.now(), loc, s.psk)
 }
 

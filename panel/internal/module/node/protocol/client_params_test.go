@@ -37,12 +37,16 @@ func TestMuxClientParams(t *testing.T) {
 		{"协议取值", "vmess", `{"tls":0,"network":"tcp","client_mux_protocol":"mux.cool"}`, 10090, "protocol_config.client_mux_protocol"},
 		{"连接数上限", "vmess", `{"tls":0,"network":"tcp","client_mux_protocol":"smux","client_mux_max_connections":65}`, 10090, "protocol_config.client_mux_max_connections"},
 		{"别的协议没有", "hysteria2", `{"client_mux_protocol":"h2mux"}`, 443, "protocol_config.client_mux_protocol"},
+		{"shadowsocks UoT 单开可以", "shadowsocks", `{"cipher":"aes-128-gcm","client_udp_over_tcp":true}`, 8388, ""},
+		{"shadowsocks UoT 与多路复用不能同开", "shadowsocks", `{"cipher":"aes-128-gcm","client_udp_over_tcp":true,` + mux + `}`, 8388, "protocol_config.client_udp_over_tcp"},
+		{"shadowsocks UoT 关着可以开复用", "shadowsocks", `{"cipher":"aes-128-gcm","client_udp_over_tcp":false,` + mux + `}`, 8388, ""},
+		{"别的协议没有 UoT", "trojan", `{"tls":2,"network":"tcp","client_udp_over_tcp":true,` + parityRealitySettings() + `}`, 7446, "protocol_config.client_udp_over_tcp"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, fields := Validate(tc.typ, tc.port, json.RawMessage(tc.cfg))
 			if tc.wantField == "" {
 				for k, v := range fields {
-					if strings.HasPrefix(k, "protocol_config.client_mux") {
+					if strings.HasPrefix(k, "protocol_config.client_") {
 						t.Fatalf("合法的复用参数被拒: %s=%s", k, v)
 					}
 				}

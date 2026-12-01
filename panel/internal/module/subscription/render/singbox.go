@@ -168,6 +168,9 @@ func nodeToSingbox(n Node, uuid string) (map[string]any, string) {
 		o["method"] = ssMethod(n.Config)
 		o["password"] = pw
 		// 节点端同一端口 TCP、UDP 都听：不写 network，sing-box 缺省两种都走
+		if ssUDPOverTCP(n.Config) {
+			o["udp_over_tcp"] = map[string]any{"enabled": true, "version": 2}
+		}
 
 	case "hysteria2":
 		o["type"] = "hysteria2"

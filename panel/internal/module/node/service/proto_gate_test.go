@@ -75,4 +75,9 @@ func TestSessionsGatedFeatures(t *testing.T) {
 	if got := sessionsGatedFeatures(one); got != FeatureHy2Hop {
 		t.Fatalf("加入旧实例后只剩共同能力：%q", got)
 	}
+	// Shadowsocks UoT 的订阅门也要参与：旧机器上线、下线要推进下发纪元，订阅缓存随之清掉
+	uot := map[uuid.UUID]*Session{uuid.New(): {features: []string{FeatureSSUoT}}}
+	if got := sessionsGatedFeatures(uot); got != FeatureSSUoT {
+		t.Fatalf("Shadowsocks UoT 应参与门禁签名：%q", got)
+	}
 }

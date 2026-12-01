@@ -137,6 +137,9 @@ QUIC 栈是 sagernet/quic-go（经 sing-quic 与 `internal/nativewire` 的 hy2 /
 - 内核里直接用包级 `slog.*` 的日志（缓冲告警、关停、panic）靠 main 的 `installLogger` 把进程 logger 设成 slog 默认才是 `level=` 格式、受 log_level 约束；标准库 log 包转进来的输出按 WARN 记，log_level=warn 时不被吞（`logger_test.go`）。能拿到注入 logger 的地方优先用注入的。
 - 包装 quic-go 的监听 socket 时必须保留批量与 GSO：任何只实现 `net.PacketConn` 的包装都会让 quic-go 退回逐包 ReadFrom / WriteTo（每 Gbps 多约一核）。生产默认拦私网时走 outbound 的带检查批量接口，GSO 消息同样逐条过 guard。
 
+## UDP over TCP（`uot_serve.go`）
+- AnyTLS 子流与 Shadowsocks（经典、2022）TCP 连接请求 sing UoT 魔术地址（v2 `sp.v2.udp-over-tcp.arpa`、v1 `sp.udp-over-tcp.arpa`）时，共用 `serveUOT` 桥到按包路由的 UDP（`uot_bridge.go`）：流量按 UDP 负载记在这条连接的会话上，UDP 目标名额与 sing-mux 的 UDP 子流共用，限速用这个用户的桶，客户端关流即结束会话。Shadowsocks 的 TCP 请求头里魔术地址可带端口 0（sing、mihomo 都这么发），UDP 包里的目标照旧不许端口 0（`parseSSAddrOpt`）。Hello 声明 `ss_uot_v1`，面板据此决定订阅写不写客户端 UoT。守卫 `ss_uot_test.go`（经典 v1、v2，2022 v2，端口 0 边界）。
+
 ## 传输与订阅的对口
 
 - gRPC 的 gun Hunk 帧（`transport/httpstream/grpc.go`）与 Host / `:authority` 比较不比端口（`base/host_match.go` 的 `RequestHostMatches`）都要和订阅渲染保持同一口径：写法与守卫测试见 subscription-render 规则文件。改了这两处，跑 subscription-e2e skill 实连一遍。

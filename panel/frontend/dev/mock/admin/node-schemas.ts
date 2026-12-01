@@ -1967,7 +1967,8 @@ export const NODE_PROTOCOL_SCHEMAS = {
         "cipher",
         "client_mux_protocol",
         "client_mux_max_connections",
-        "client_mux_padding"
+        "client_mux_padding",
+        "client_udp_over_tcp"
       ],
       "methods": [
         "aes-128-gcm",
@@ -1985,13 +1986,15 @@ export const NODE_PROTOCOL_SCHEMAS = {
       },
       "property_types": {
         "client_mux_max_connections": "number",
-        "client_mux_padding": "boolean"
+        "client_mux_padding": "boolean",
+        "client_udp_over_tcp": "boolean"
       },
       "hints": {
         "cipher": "2022 开头的是 Shadowsocks 2022：服务端密钥由面板按节点生成，用户密钥跟随各自的订阅链接，不用填密码；Clash Premium、Surfboard、Loon、Stash 不支持，这几种订阅里会略过该节点。",
         "client_mux_max_connections": "客户端最多建几条物理 TCP，流平摊在上面；h2mux 实测 12–16 最好。留空用客户端默认。",
         "client_mux_padding": "开了客户端给开头几帧加随机填充，让流量特征不那么好认，多一点流量；不开也能连。",
-        "client_mux_protocol": "只进订阅：Clash Meta、sing-box 客户端把多条连接合进少数几条 TCP，省掉每次握手。节点端自动识别，不用改节点。VLESS 开了流控（Vision）时不能开。"
+        "client_mux_protocol": "只进订阅：Clash Meta、sing-box 客户端把多条连接合进少数几条 TCP，省掉每次握手。节点端自动识别，不用改节点。VLESS 开了流控（Vision）时不能开。",
+        "client_udp_over_tcp": "只进订阅：Clash Meta、sing-box 客户端把 UDP 包在 TCP 里发，适合运营商限 UDP 的网络；代价是游戏、语音延迟略高。不能和多路复用同开。节点端版本不支持时自动不下发。"
       },
       "note": "只有加密方式一项；用户密钥由面板按订阅生成。",
       "fields": [
@@ -2033,6 +2036,11 @@ export const NODE_PROTOCOL_SCHEMAS = {
               "yamux"
             ]
           }
+        },
+        {
+          "path": "client_udp_over_tcp",
+          "label": "UDP over TCP（客户端）",
+          "advanced": true
         }
       ]
     },

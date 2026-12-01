@@ -87,8 +87,14 @@ var clientParams = map[string][]clientParam{
 	"vless":       muxClientParams,
 	"vmess":       muxClientParams,
 	"trojan":      muxClientParams,
-	"shadowsocks": muxClientParams,
+	"shadowsocks": append(slices.Clone(muxClientParams), ssUoTClientParam),
 }
+
+// ssUoTClientParam 是 Shadowsocks 的 UDP over TCP：客户端把 UDP 包装进 TCP 连接发，适合 UDP 被限速或丢包的网络。
+// 节点端 pdnd 认 sing UoT（能力 ss_uot_v1），节点端不支持时面板在线路里去掉这项（node/service/ss_uot_gate.go），
+// 客户端照常走原生 UDP。
+var ssUoTClientParam = clientParam{Key: "client_udp_over_tcp", Label: "UDP over TCP（客户端）", Kind: clientParamBool,
+	Hint: "只进订阅：Clash Meta、sing-box 客户端把 UDP 包在 TCP 里发，适合运营商限 UDP 的网络；代价是游戏、语音延迟略高。不能和多路复用同开。节点端版本不支持时自动不下发。"}
 
 // StripClientParams 删掉配置文档里的客户端参数：它们只给订阅用，不该下发到节点。
 func StripClientParams(doc map[string]any) {
@@ -113,7 +119,7 @@ func takeClientParams(nodeType string, kernelShape map[string]any) map[string]st
 		}
 		fields["protocol_config."+key] = msg
 	}
-	muxOn := false
+	muxOn, uotOn := false, false
 	for key, raw := range kernelShape {
 		if !strings.HasPrefix(key, clientParamPrefix) {
 			continue
@@ -131,10 +137,17 @@ func takeClientParams(nodeType string, kernelShape map[string]any) map[string]st
 		if s, _ := raw.(string); key == "client_mux_protocol" && s != "" {
 			muxOn = true
 		}
+		if b, _ := raw.(bool); key == ssUoTClientParam.Key && b {
+			uotOn = true
+		}
 	}
 	// 客户端（mihomo、sing-box）不许 Vision 流控与多路复用同开，订阅里写了整条代理导入失败。
 	if flow, _ := kernelShape["flow"].(string); muxOn && nodeType == "vless" && strings.TrimSpace(flow) != "" {
 		fail("client_mux_protocol", "VLESS 开了流控（Vision）时客户端不能用多路复用，先把流控关掉或把这项设为关闭")
+	}
+	// sing-box 的 Shadowsocks 出站 udp_over_tcp 与 multiplex 冲突，订阅里两项都写整条代理导入失败。
+	if muxOn && uotOn {
+		fail(ssUoTClientParam.Key, "开了多路复用时不能再开 UDP over TCP（多路复用本身已经带 UDP），先关掉其中一项")
 	}
 	return fields
 }

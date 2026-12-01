@@ -45,6 +45,9 @@ func nodeToStash(n Node, uuid string) (map[string]any, string) {
 	delete(p, "ech-opts")
 	// Stash 文档没有 sing-mux（smux），带上不认识的字段整条代理导入失败。
 	delete(p, "smux")
+	// Shadowsocks 的 UDP over TCP 在 Stash 文档里没有，同理不出。
+	delete(p, "udp-over-tcp")
+	delete(p, "udp-over-tcp-version")
 	// Stash 的 hysteria2 端口跳跃写法未经真机确认（hysteria2_hop.go），不出。
 	delete(p, "ports")
 	delete(p, "hop-interval")
