@@ -1832,8 +1832,34 @@ ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10
   -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'"
 # 旧部署脚本里有没有回滚收权限要用的两样（下面 (d) 用快照里的这两份）
 ssh prod 'ls -l /opt/pandora/deploy/bootstrap.sh /opt/pandora/deploy/configure-app-role.sql && grep -c grants /opt/pandora/deploy/bootstrap.sh'
-# install.sh 会删掉备份目录顶层以前留下的明文 pre-upgrade-*.dump（旧装法的升级前转储）：要留就先挪走（【写】）
-ssh prod 'ls -l /var/backups/pandora/pre-upgrade-*.dump'
+```
+
+**【写】挪走旧的明文整库备份（先问用户）**：旧装法在备份目录顶层留下的明文转储 `pre-upgrade-*.dump`（`check.sh` 报「旧版留下的明文升级前转储 N 份」），`install.sh` 写完新的加密升级前备份后会把它们删掉。要留着就在升级前挪到旁边单独的目录 `/var/backups/pandora-legacy-plain/`（root 0700；不在备份目录里，`install.sh` 与每天备份的留存都不碰它）。只挪不删，加密备份的代码与目录不动。先只读列一遍，记下份数 N（应与 `check.sh` 报的一致），并核两个目录在同一个文件系统（同一个文件系统上 `mv` 只是改名，不复制、不占空间）：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'find /var/backups/pandora -maxdepth 1 -type f -name "pre-upgrade-*.dump" -printf "%i %s %TY-%Tm-%Td %f\n" | sort -k4; find /var/backups/pandora -maxdepth 1 -type f -name "pre-upgrade-*.dump" | wc -l; stat -c "%d %n" /var/backups /var/backups/pandora'
+```
+
+再挪（份数不是 N、不在同一个文件系统、目标里已有同名文件都在动手之前停下），挪完逐个核 inode、大小、修改时间没变，原处剩 0 份；之后 `check.sh` 不再报那一行。这些是含用户数据的明文，不往机器外面拿；什么时候删交用户定（**【写】先问用户**）。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一整段远端脚本，替换 <N> 后再跑
+ssh prod 'N=<N> bash -s' <<'REMOTE'
+set -euo pipefail
+src=/var/backups/pandora dst=/var/backups/pandora-legacy-plain
+[ "$(stat -c %d "$src")" = "$(stat -c %d /var/backups)" ] || { echo "备份目录与 /var/backups 不在同一个文件系统，mv 会复制：停下" >&2; exit 1; }
+mapfile -t files < <(find "$src" -maxdepth 1 -type f -name 'pre-upgrade-*.dump' | sort)
+[ "${#files[@]}" = "$N" ] || { echo "现在是 ${#files[@]} 份，不是 $N 份：停下核对" >&2; exit 1; }
+for f in "${files[@]}"; do [ ! -e "$dst/${f##*/}" ] || { echo "$dst 里已有 ${f##*/}：停下" >&2; exit 1; }; done
+install -d -m 0700 -o root -g root "$dst"
+before="$(for f in "${files[@]}"; do echo "$(stat -c '%i %s %Y' "$f") ${f##*/}"; done)"
+for f in "${files[@]}"; do mv -n -- "$f" "$dst/"; done
+after="$(for f in "${files[@]}"; do echo "$(stat -c '%i %s %Y' "$dst/${f##*/}") ${f##*/}"; done)"
+left="$(find "$src" -maxdepth 1 -type f -name 'pre-upgrade-*.dump' | wc -l)"
+[ "$before" = "$after" ] && [ "$left" = 0 ] || { echo "核对不上：原处还剩 $left 份，或 inode、大小、修改时间变了" >&2; exit 1; }
+echo "已挪 $N 份到 $dst，inode、大小、修改时间都没变，原处剩 0 份"; ls -l "$dst"
+REMOTE
 ```
 
 **【写】快照**：只在备份目录里新建一个 root 0700 目录，拷进程序、部署脚本、节点包、geoip、单元、配置、PG 与 Redis 的调参。旧装法不一定样样都有：没有的记进 `MISSING`、跳过（回滚时把这次 install 新装的同名东西挪开）；快照里缺程序或角色脚本就停，不能用它回滚。每个文件的摘要记进 `SNAPSHOT.sha256`，最后才写 `COMPLETE`，回滚前凭这两样核快照完整。记下打印出的目录 SNAP 和程序摘要。
