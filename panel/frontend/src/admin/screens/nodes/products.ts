@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
-import { formatMoney } from '../../../core/format'
+import { formatBytes, formatMoney } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { parseAmount, TIERS, yuanText, type TierKey } from '../plans/model'
 
@@ -30,6 +30,8 @@ export const productSchema = z.object({
   sort_order: z.number(),
   row_version: z.number(),
   created_at: z.string(),
+  /** 每月流量（字节），这个节点单独计、按购买日每月清零；null = 不限（00183） */
+  traffic_bytes: z.number().nullable(),
   prices: z.array(productPriceSchema),
 })
 export type Product = z.output<typeof productSchema>
@@ -37,6 +39,17 @@ export const productListSchema = z.object({ products: z.array(productSchema) })
 
 export const PRODUCT_NAME_MAX = 120
 export const PRODUCT_DESC_MAX = 1000
+
+const GIB = 1024 ** 3
+/** 新建商品缺省每月 100 GB（用户 2026-12-02 定「100G的」），与后端 DefaultNodeTraffic 同口径 */
+export const DEFAULT_TRAFFIC_GB = 100
+/** 每月流量上限 100 TB，与后端 nodeTrafficMax 同口径 */
+export const TRAFFIC_GB_MAX = 102400
+
+/** 列表与详情里的每月流量：「每月 100 GB」；不限写「流量不限」 */
+export function trafficText(bytes: number | null): string {
+  return bytes === null ? '流量不限' : `每月 ${formatBytes(bytes)}`
+}
 
 const PK = ['admin', 'node-products'] as const
 
@@ -57,12 +70,14 @@ export interface ProductForm {
   allowNew: boolean
   allowRenewal: boolean
   sortOrder: string
+  /** 每月流量（GB 的整数文本），0 = 不限 */
+  trafficGb: string
   /** 每档价格（元的文本），空串表示不开这一档 */
   tiers: Record<TierKey, string>
 }
 
 export function emptyProductForm(): ProductForm {
-  return { nodeId: '', name: '', description: '', allowNew: true, allowRenewal: true, sortOrder: '0', tiers: { 'month:1': '', 'month:3': '', 'month:6': '', 'year:1': '', 'year:2': '', 'year:3': '' } }
+  return { nodeId: '', name: '', description: '', allowNew: true, allowRenewal: true, sortOrder: '0', trafficGb: String(DEFAULT_TRAFFIC_GB), tiers: { 'month:1': '', 'month:3': '', 'month:6': '', 'year:1': '', 'year:2': '', 'year:3': '' } }
 }
 
 export function productFormFrom(p: Product): ProductForm {
@@ -73,6 +88,7 @@ export function productFormFrom(p: Product): ProductForm {
   f.allowNew = p.allow_new_purchase
   f.allowRenewal = p.allow_renewal
   f.sortOrder = String(p.sort_order)
+  f.trafficGb = p.traffic_bytes === null ? '0' : String(Math.round(p.traffic_bytes / GIB))
   for (const pr of p.prices) {
     if (pr.status !== 'active') continue
     const t = TIERS.find((x) => x.interval === pr.interval && x.count === pr.interval_count)
@@ -89,6 +105,8 @@ export function productFormErrors(f: ProductForm, creating: boolean): Record<str
   if (name < 1 || name > PRODUCT_NAME_MAX) errors.name = `名称是 1 到 ${PRODUCT_NAME_MAX} 个字`
   if ([...f.description.trim()].length > PRODUCT_DESC_MAX) errors.description = `说明最多 ${PRODUCT_DESC_MAX} 个字`
   if (!/^-?\d{1,6}$/.test(f.sortOrder.trim())) errors.sort_order = '排序是整数，小的在前'
+  const gb = f.trafficGb.trim()
+  if (!/^\d{1,6}$/.test(gb) || Number(gb) > TRAFFIC_GB_MAX) errors.traffic_bytes = `每月流量是 1 到 ${TRAFFIC_GB_MAX} GB 的整数，填 0 表示不限`
   let any = false
   for (const t of TIERS) {
     const text = f.tiers[t.key].trim()
@@ -121,6 +139,7 @@ export function createProductBody(f: ProductForm, planId?: string) {
     allow_new_purchase: f.allowNew,
     allow_renewal: f.allowRenewal,
     sort_order: Number(f.sortOrder.trim()),
+    traffic_bytes: Number(f.trafficGb.trim()) * GIB,
     prices: priceBody(f),
   }
 }
@@ -133,6 +152,7 @@ export function patchProductBody(f: ProductForm, rowVersion: number) {
     allow_new_purchase: f.allowNew,
     allow_renewal: f.allowRenewal,
     sort_order: Number(f.sortOrder.trim()),
+    traffic_bytes: Number(f.trafficGb.trim()) * GIB,
     prices: priceBody(f),
   }
 }

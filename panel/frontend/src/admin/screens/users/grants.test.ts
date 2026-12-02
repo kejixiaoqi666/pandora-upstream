@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { expiryFromDate, grantableNodes, grantFormErrors, grantState, sortGrants, type Grant } from './grants'
+import { formatDateTime } from '../../../core/format'
+import { expiryFromDate, grantableNodes, grantFormErrors, grantState, grantTrafficText, sortGrants, type Grant } from './grants'
 
 const NOW = new Date('2026-11-05T08:00:00Z')
 
 function g(over: Partial<Grant>): Grant {
   return {
     id: 'g', node_id: 'n', node_name: '节点', user_id: 'u', user_email: 'a@example.test', subscription_id: 's', source: 'admin', status: 'active', effective: true,
-    expires_at: null, note: '', created_at: '2026-11-01T00:00:00Z', revoked_at: null, ...over,
+    expires_at: null, note: '', created_at: '2026-11-01T00:00:00Z', revoked_at: null, traffic: null, ...over,
   }
 }
 
@@ -18,6 +19,18 @@ describe('grantState', () => {
   it('已到期（含状态还没翻的）', () => {
     expect(grantState(g({ status: 'expired', effective: false }), NOW).label).toBe('已到期')
     expect(grantState(g({ effective: false, expires_at: '2026-11-01T00:00:00Z' }), NOW).label).toBe('已到期')
+  })
+})
+
+describe('grantTrafficText', () => {
+  const at = '2027-03-03T10:00:00Z'
+  it('不限额写流量记在套餐上', () => expect(grantTrafficText(null)).toBe('流量记在套餐上'))
+  it('本期用量、上限与清零时间', () =>
+    expect(grantTrafficText({ limit_bytes: 100 * 1024 ** 3, used_bytes: 12 * 1024 ** 3, reset_at: at })).toBe(`本期 12.0 GB / 100 GB · ${formatDateTime(at)} 清零`))
+  it('用完（含越过上限）写节点暂停', () => {
+    expect(grantTrafficText({ limit_bytes: 1000, used_bytes: 1000, reset_at: at })).toContain('已用完，节点暂停到')
+    expect(grantTrafficText({ limit_bytes: 1000, used_bytes: 1050, reset_at: at })).toContain('已用完')
+    expect(grantTrafficText({ limit_bytes: 1000, used_bytes: 999, reset_at: at })).not.toContain('已用完')
   })
 })
 

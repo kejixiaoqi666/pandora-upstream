@@ -35,7 +35,11 @@ import {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+type OrdersTabKey = 'orders' | 'nodes'
+
 interface ListState {
+  /** 「独立节点」页签固定只看节点购买单，类型不进地址 */
+  tab: OrdersTabKey
   filter: OrderFilter
   kind: OrderKindFilter
   sort: OrderSort
@@ -49,7 +53,7 @@ function query(st: ListState, extra: RouteQuery = {}): RouteQuery {
   const sorted = st.sort.key !== DEFAULT_ORDER_SORT.key || st.sort.dir !== DEFAULT_ORDER_SORT.dir
   return {
     s: st.filter === 'all' ? undefined : st.filter,
-    k: st.kind === 'all' ? undefined : st.kind,
+    k: st.kind === 'all' || st.tab === 'nodes' ? undefined : st.kind,
     sort: sorted ? st.sort.key : undefined,
     dir: sorted ? st.sort.dir : undefined,
     q: st.q || undefined,
@@ -58,16 +62,17 @@ function query(st: ListState, extra: RouteQuery = {}): RouteQuery {
     ...extra,
   }
 }
-const path = (id: string | null) => (id ? `/billing/orders/${encodeURIComponent(id)}` : '/billing/orders')
+const path = (tab: OrdersTabKey, id: string | null) => (id ? `/billing/${tab}/${encodeURIComponent(id)}` : `/billing/${tab}`)
 
-export function OrdersTab({ rest, now }: { rest: string[]; now: Date }) {
+export function OrdersTab({ rest, now, tab }: { rest: string[]; now: Date; tab: OrdersTabKey }) {
   const location = useHashLocation()
   const s = location.query.get('s')
   const k = location.query.get('k')
   const userParam = (location.query.get('user_id') ?? '').trim()
   const state: ListState = {
+    tab,
     filter: isOrderFilter(s) ? s : 'all',
-    kind: isOrderKindFilter(k) ? k : 'all',
+    kind: tab === 'nodes' ? 'node' : isOrderKindFilter(k) ? k : 'all',
     sort: parseOrderSort(location.query.get('sort'), location.query.get('dir')),
     q: location.query.get('q') ?? '',
     offset: Math.max(0, Number.parseInt(location.query.get('o') ?? '', 10) || 0),
@@ -76,15 +81,15 @@ export function OrdersTab({ rest, now }: { rest: string[]; now: Date }) {
   }
   // 详情是整页（外框 DETAIL_ROUTES 登记了 billing:orders）；列表的查询串留在地址上，返回链接带回去
   const selected = rest[0] ?? null
-  if (location.query.get('src') === 'legacy') return <LegacyOrdersList back={{}} />
+  if (tab === 'orders' && location.query.get('src') === 'legacy') return <LegacyOrdersList back={{}} />
 
   if (selected) {
     return (
-      <OrderPage id={selected} now={now} back={{ href: href('/billing/orders', query(state)), label: '订单' }} />
+      <OrderPage id={selected} now={now} back={{ href: href(path(tab, null), query(state)), label: tab === 'nodes' ? '独立节点订单' : '订单' }} />
     )
   }
 
-  const newParam = location.query.get('new')
+  const newParam = tab === 'orders' ? location.query.get('new') : null
   const manualFor = newParam && UUID.test(newParam) ? newParam : null
   // 从用户详情某一份订阅的「给这份开单」进来：#/billing/orders?new=<用户 id>&sub=<订阅 id>，只用来预选落点
   const subParam = location.query.get('sub')
@@ -113,14 +118,15 @@ function OrdersList({
   manualOpen: boolean
 }) {
   const change = useCallback(
-    (next: Partial<ListState>) => navigate(path(null), { replace: true, query: query({ ...state, ...next }) }),
+    (next: Partial<ListState>) => navigate(path(state.tab, null), { replace: true, query: query({ ...state, ...next }) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- state 由地址派生，按其原始值比较
-    [state.filter, state.kind, state.sort.key, state.sort.dir, state.q, state.offset, state.userId],
+    [state.tab, state.filter, state.kind, state.sort.key, state.sort.dir, state.q, state.offset, state.userId],
   )
 
   const orders = useOrders({ q: state.q.trim() || undefined, status: filterStatuses(state.filter), kind: state.kind === 'all' ? undefined : state.kind, sort: state.sort.key, dir: state.sort.dir, user_id: state.userId || undefined, offset: state.offset })
   const total = orders.data?.total ?? 0
-  const filtered = state.q !== '' || state.filter !== 'all' || state.kind !== 'all' || state.userId !== ''
+  const nodesTab = state.tab === 'nodes'
+  const filtered = state.q !== '' || state.filter !== 'all' || (!nodesTab && state.kind !== 'all') || state.userId !== ''
   const [limitsOpen, setLimitsOpen] = useState(false)
   // 行末「标记已支付 / 取消」点开的那一张（2026-11-10 后台 UI 第 3 批）
   const [rowAct, setRowAct] = useState<{ id: string; action: OrderRowAction } | null>(null)
@@ -130,17 +136,19 @@ function OrdersList({
 
   return (
     <div className={css.page}>
-      <PageActions>
-        <Button onClick={() => navigate(path(null), { query: { src: 'legacy' } })}>迁移前订单</Button>
-        <Button onClick={() => setLimitsOpen(true)}>购买限制</Button>
-        <Button
-          variant="primary"
-          icon={PlusSignIcon}
-          onClick={() => navigate(path(null), { query: query(state, { new: state.userId || '1' }) })}
-        >
-          人工开单
-        </Button>
-      </PageActions>
+      {!nodesTab && (
+        <PageActions>
+          <Button onClick={() => navigate(path('orders', null), { query: { src: 'legacy' } })}>迁移前订单</Button>
+          <Button onClick={() => setLimitsOpen(true)}>购买限制</Button>
+          <Button
+            variant="primary"
+            icon={PlusSignIcon}
+            onClick={() => navigate(path('orders', null), { query: query(state, { new: state.userId || '1' }) })}
+          >
+            人工开单
+          </Button>
+        </PageActions>
+      )}
       <Toolbar>
         <DebouncedSearch value={state.q} onChange={(q) => change({ q, offset: 0 })} />
         <FilterTabs
@@ -149,13 +157,15 @@ function OrdersList({
           value={state.filter}
           onChange={(filter) => change({ filter, offset: 0 })}
         />
-        <Select
-          size="sm"
-          aria-label="订单类型"
-          options={ORDER_KIND_FILTERS.map(([value, label]) => ({ value, label }))}
-          value={state.kind}
-          onChange={(e) => change({ kind: e.target.value as OrderKindFilter, offset: 0 })}
-        />
+        {!nodesTab && (
+          <Select
+            size="sm"
+            aria-label="订单类型"
+            options={ORDER_KIND_FILTERS.map(([value, label]) => ({ value, label }))}
+            value={state.kind}
+            onChange={(e) => change({ kind: e.target.value as OrderKindFilter, offset: 0 })}
+          />
+        )}
         {state.userId && (
           <span className={css.chip}>
             只看 {userLabel}
@@ -173,22 +183,28 @@ function OrdersList({
           <Empty
             bare
             icon={filtered ? undefined : <EmptyArt module="billing" />}
-            title={filtered ? '没有符合条件的订单' : '还没有订单'}
-            description={filtered ? '换个关键词或状态再看看。' : '用户在用户端下单，或管理员人工开单后，订单会出现在这里。'}
+            title={filtered ? '没有符合条件的订单' : nodesTab ? '还没有独立节点订单' : '还没有订单'}
+            description={
+              filtered
+                ? '换个关键词或状态再看看。'
+                : nodesTab
+                  ? '用户在用户端购买独立节点后，订单会出现在这里。'
+                  : '用户在用户端下单，或管理员人工开单后，订单会出现在这里。'
+            }
           />
         }
       >
         {(d) => (
           <Table
-            label="订单列表"
-            columns={columns((id, action) => setRowAct({ id, action }))}
+            label={nodesTab ? '独立节点订单列表' : '订单列表'}
+            columns={columns((id, action) => setRowAct({ id, action }), nodesTab ? '节点商品' : '套餐')}
             sort={{ key: state.sort.key, dir: state.sort.dir }}
             onSortChange={(key) => change({ sort: nextOrderSort(state.sort, key as OrderSort['key']), offset: 0 })}
             rows={d.orders}
             rowKey={(o) => o.id}
             boxed
             fixedLayout
-            onRowClick={(o) => navigate(path(o.id), { query: query(state) })}
+            onRowClick={(o) => navigate(path(state.tab, o.id), { query: query(state) })}
             footer={
               d.orders.length > 0
                 ? (
@@ -212,13 +228,15 @@ function OrdersList({
           />
         )}
       </QueryView>
-      <ManualOrder
-        open={manualOpen}
-        userId={manualFor}
-        entrySubscriptionId={entrySubscription}
-        onClose={(createdId) => navigate(path(createdId ?? null), { replace: createdId === undefined, query: query(state) })}
-      />
-      <PurchaseLimitsDialog open={limitsOpen} onClose={() => setLimitsOpen(false)} />
+      {!nodesTab && (
+        <ManualOrder
+          open={manualOpen}
+          userId={manualFor}
+          entrySubscriptionId={entrySubscription}
+          onClose={(createdId) => navigate(path('orders', createdId ?? null), { replace: createdId === undefined, query: query(state) })}
+        />
+      )}
+      {!nodesTab && <PurchaseLimitsDialog open={limitsOpen} onClose={() => setLimitsOpen(false)} />}
       {rowAct && <OrderRowDialogs key={`${rowAct.id}:${rowAct.action}`} id={rowAct.id} action={rowAct.action} onClose={closeRowAct} />}
     </div>
   )
@@ -227,7 +245,7 @@ function OrdersList({
 // 列宽按「一行一条、不折行」排（2026-11-09 后台 UI 第 1 批）：表用 fixedLayout，定宽列放得下最长的值，
 // 用户与套餐两列分剩下的宽度、超出写省略号悬停看全文；「人工」标签挪到类型格，订单号格只放号码与复制。
 // 行末一列直接动作（2026-11-10 第 3 批）：待支付单给「标记已支付」「取消」，点了弹确认框、不进详情
-function columns(onAct: (id: string, action: OrderRowAction) => void): TableColumn<OrderRow>[] {
+function columns(onAct: (id: string, action: OrderRowAction) => void, planHeader: string): TableColumn<OrderRow>[] {
   return [
     {
       key: 'no',
@@ -275,7 +293,7 @@ function columns(onAct: (id: string, action: OrderRowAction) => void): TableColu
     },
     {
       key: 'plan',
-      header: '套餐',
+      header: planHeader,
       hideOnMobile: true,
       render: (o) => (
         <span className={`${css.ellipsisBlock} ${o.plan_name ? '' : css.muted}`} title={orderPlanText(o)}>

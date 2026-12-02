@@ -24,6 +24,7 @@ import {
   productSchema,
   productState,
   sellableNodes,
+  trafficText,
   useProducts,
   type Product,
   type ProductForm,
@@ -40,8 +41,8 @@ export function ProductsTab({ planId }: { planId?: string }) {
       <SectionTitle action={<Button variant="primary" icon={PlusSignIcon} onClick={() => setEditing('new')}>上架节点商品</Button>}>独立节点商品</SectionTitle>
       <div className={css.faint}>
         {planId
-          ? '把节点单独卖给本套餐的用户：买家需持有本套餐且正在生效，付款后节点加进他自己的订阅，到期自动消失；不能赠送，不自动退款。'
-          : '全部独立节点商品。在这里上架的不挂套餐：持有任一生效订阅套餐的用户都能买；买了之后订阅套餐过期，商品到期前仍能用。只卖给某个套餐的用户，请到该套餐详情里上架。'}
+          ? '把节点单独卖给本套餐的用户：买家需持有本套餐且正在生效，付款后节点加进他自己的订阅，到期自动消失；节点单独计流量，不扣套餐。不能赠送，不自动退款。'
+          : '全部独立节点商品。在这里上架的不挂套餐：持有任一生效套餐（一次性也算）的用户都能买；节点单独计流量，不扣套餐，套餐过期或流量用完，商品到期前仍能用。只卖给某个套餐的用户，请到该套餐详情里上架。'}
       </div>
       <QueryView
         query={q}
@@ -62,7 +63,7 @@ export function ProductsTab({ planId }: { planId?: string }) {
                 render: (r) => (
                   <>
                     <strong>{r.name}</strong>
-                    <div className={css.faint}>节点：{r.node_name}</div>
+                    <div className={css.faint}>{`节点：${r.node_name} · ${trafficText(r.traffic_bytes)}`}</div>
                   </>
                 ),
               },
@@ -128,10 +129,10 @@ export function ProductsTab({ planId }: { planId?: string }) {
   )
 }
 
-/** 「卖给」列：不挂套餐写「任一订阅用户」，挂了写套餐名（套餐列表与套餐页共用缓存，取不到时写「指定套餐」） */
+/** 「卖给」列：不挂套餐写「有套餐的用户」，挂了写套餐名（套餐列表与套餐页共用缓存，取不到时写「指定套餐」） */
 function PlanScope({ planId }: { planId: string | null }) {
   const plans = usePlans()
-  if (planId === null) return <span className={css.faint}>任一订阅用户</span>
+  if (planId === null) return <span className={css.faint}>有套餐的用户</span>
   const name = plans.data?.find((p) => p.id === planId)?.name
   return <span className={css.faint}>{name ? `「${name}」用户` : '指定套餐用户'}</span>
 }
@@ -212,6 +213,15 @@ function ProductModal({ planId, product, products, onClose }: { planId?: string;
       {errors.prices && <p role="alert">{errors.prices}</p>}
       <Checkbox label="允许新购" checked={form.allowNew} onChange={(e) => set({ allowNew: e.target.checked })} />
       <Checkbox label="允许续费" checked={form.allowRenewal} onChange={(e) => set({ allowRenewal: e.target.checked })} />
+      <Input
+        label="每月流量（GB）"
+        inputMode="numeric"
+        mono
+        value={form.trafficGb}
+        onChange={(e) => set({ trafficGb: e.target.value }, 'traffic_bytes')}
+        error={errors.traffic_bytes || undefined}
+        hint="这个节点单独计流量，不扣套餐；按购买日每月清零，用完只停这个节点。填 0 表示不限。改了以后新买和续费按新值，已买的本月不变"
+      />
       <Input label="排序" inputMode="numeric" mono value={form.sortOrder} onChange={(e) => set({ sortOrder: e.target.value }, 'sort_order')} error={errors.sort_order || undefined} hint="数字小的排前面" />
     </ActionModal>
   )

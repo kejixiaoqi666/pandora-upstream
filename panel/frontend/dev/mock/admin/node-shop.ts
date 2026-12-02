@@ -31,6 +31,8 @@ interface Grant {
   note: string
   created_at: string
   revoked_at: string | null
+  /** 这个节点自己的本期流量（同 Go grantTrafficResponse）；后台加的不限额为 null */
+  traffic: { limit_bytes: number; used_bytes: number; reset_at: string } | null
 }
 
 interface Price {
@@ -53,7 +55,21 @@ interface Product {
   sort_order: number
   row_version: number
   created_at: string
+  /** 每月流量（字节）；null = 不限（同 Go 00183，新建缺省 100G） */
+  traffic_bytes: number | null
   prices: Price[]
+}
+
+const GIB = 1024 ** 3
+const DEFAULT_TRAFFIC = 100 * GIB
+const TRAFFIC_ERR = '每月流量是 1G 到 100T，填 0 表示不限'
+
+/** 读请求里的 traffic_bytes（同 Go nodeTrafficValue）：缺省给 dflt，0 = 不限，1G–100T 之外报错 */
+function parseTraffic(raw: unknown, dflt: number | null): { ok: true; v: number | null } | { ok: false } {
+  if (raw === undefined || raw === null) return { ok: true, v: dflt }
+  if (raw === 0) return { ok: true, v: null }
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < GIB || raw > 100 * 1024 * GIB) return { ok: false }
+  return { ok: true, v: raw }
 }
 
 const NAME_MAX = 120
@@ -105,11 +121,31 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
       sort_order: 0,
       row_version: 1,
       created_at: new Date(Date.now() - 5 * 86400_000).toISOString(),
+      traffic_bytes: DEFAULT_TRAFFIC,
       prices: [
         { id: randomUUID(), interval: 'month', interval_count: 1, amount: 1500, status: 'active' },
         { id: randomUUID(), interval: 'month', interval_count: 3, amount: 4000, status: 'active' },
         { id: randomUUID(), interval: 'year', interval_count: 1, amount: 14800, status: 'active' },
       ],
+    })
+    // 演示一条买来的授权（00183 单独计流量）：k.liu 本期用了 37.4G / 100G，12 天后清零
+    const buyer = userStore[1]
+    const sub = buyer?.subs.find((x) => x.status === 'active')
+    if (!buyer || !sub) return
+    grants.push({
+      id: '6e0d1f2a-3333-4c00-8000-000000000001',
+      node_id: first,
+      node_name: nodeName(first),
+      user_id: buyer.id,
+      user_email: buyer.email,
+      subscription_id: sub.id,
+      source: 'order',
+      status: 'active',
+      expires_at: new Date(Date.now() + 42 * 86400_000).toISOString(),
+      note: '',
+      created_at: new Date(Date.now() - 18 * 86400_000).toISOString(),
+      revoked_at: null,
+      traffic: { limit_bytes: DEFAULT_TRAFFIC, used_bytes: Math.round(37.4 * GIB), reset_at: new Date(Date.now() + 12 * 86400_000).toISOString() },
     })
   }
   const productView = (p: Product) => {
@@ -178,6 +214,7 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
           note,
           created_at: new Date().toISOString(),
           revoked_at: null,
+          traffic: null,
         }
         grants.push(g)
         audit(ctx, 'node.grant_create', 'user', user.id)
@@ -241,7 +278,9 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
         if ([...desc].length > DESC_MAX) errors.description = '说明最多 1000 个字'
         const prices = Array.isArray(body.prices) && body.prices.length > 0 ? body.prices : null
         if (!prices) errors.prices = '至少要开一档价格'
-        if (Object.keys(errors).length) return { status: 422, body: { error: { code: 'validation_failed', message: '请检查填写的内容', fields: errors } } }
+        const traffic = parseTraffic(body.traffic_bytes, DEFAULT_TRAFFIC)
+        if (!traffic.ok) errors.traffic_bytes = TRAFFIC_ERR
+        if (Object.keys(errors).length || !traffic.ok) return { status: 422, body: { error: { code: 'validation_failed', message: '请检查填写的内容', fields: errors } } }
         if (products.some((p) => p.node_id === nodeId && p.plan_id === (String(body.plan_id ?? '') || null) && p.status === 'active')) {
           return { status: 409, body: { error: { code: 'conflict', message: '这个节点已经有在售的商品，先下架它再新建' } } }
         }
@@ -257,6 +296,7 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
           sort_order: Number(body.sort_order ?? 0) || 0,
           row_version: 1,
           created_at: new Date().toISOString(),
+          traffic_bytes: traffic.v,
           prices: (prices as Array<Record<string, unknown>>).map((x) => ({
             id: randomUUID(),
             interval: String(x.interval),
@@ -277,6 +317,9 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
         if (!p) return { status: 404, body: { error: { code: 'not_found', message: '资源不存在' } } }
         if (p.status !== 'active') return { status: 409, body: { error: { code: 'conflict', message: '这个商品已下架，不能再改' } } }
         if (Number(body.row_version) !== p.row_version) return { status: 409, body: { error: { code: 'conflict', message: '商品刚被别人改过，请刷新后再改' } } }
+        // 先校验再改：不带或 null 不动，0 = 不限（同 Go UpdateNodeProduct）
+        const traffic = parseTraffic(body.traffic_bytes, p.traffic_bytes)
+        if (!traffic.ok) return { status: 422, body: { error: { code: 'validation_failed', message: '请检查填写的内容', fields: { traffic_bytes: TRAFFIC_ERR } } } }
         if (typeof body.name === 'string') {
           const name = body.name.trim()
           if ([...name].length < 1 || [...name].length > NAME_MAX) return { status: 422, body: { error: { code: 'validation_failed', message: '请检查填写的内容', fields: { name: '名称是 1 到 120 个字' } } } }
@@ -286,6 +329,7 @@ export function nodeShopRoutes(lookup: (id: string) => NodeRef | undefined, live
         if (typeof body.allow_new_purchase === 'boolean') p.allow_new_purchase = body.allow_new_purchase
         if (typeof body.allow_renewal === 'boolean') p.allow_renewal = body.allow_renewal
         if (typeof body.sort_order === 'number') p.sort_order = body.sort_order
+        p.traffic_bytes = traffic.v
         if (Array.isArray(body.prices)) {
           const want = body.prices as Array<{ interval: string; interval_count: number; amount: number }>
           const key = (x: { interval: string; interval_count: number }) => `${x.interval}:${x.interval_count}`
