@@ -272,6 +272,9 @@ type NodeBatchFields struct {
 	TrafficLimitBytes   OptionalInt64
 	TrafficResetDay     OptionalInt
 	TrafficRateSchedule *[]RateRangeInput
+	// RouteGroupsAdd、RouteGroupsRemove：把节点加入 / 移出这些路由组（各节点原有的其他组不动），逐个走 SetNodeRouteGroups。
+	RouteGroupsAdd    []uuid.UUID
+	RouteGroupsRemove []uuid.UUID
 }
 
 // RealityKeypair 是新生成的一对 REALITY 密钥与一个随机 short_id（私钥只在这一次返回）。

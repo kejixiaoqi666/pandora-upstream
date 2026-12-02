@@ -155,6 +155,8 @@ type nodeBatchFieldsRequest struct {
 	TrafficLimitBytes   nodeOptInt64            `json:"traffic_limit_bytes"`
 	TrafficResetDay     nodeOptInt              `json:"traffic_reset_day"`
 	TrafficRateSchedule *[]nodeRateRangeRequest `json:"traffic_rate_schedule"`
+	RouteGroupsAdd      []string                `json:"route_groups_add"`
+	RouteGroupsRemove   []string                `json:"route_groups_remove"`
 }
 
 // nodeECHResponse 是 ECH 状态。

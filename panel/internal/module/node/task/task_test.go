@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -60,6 +61,8 @@ func (f *fakeSvc) CompactHistory(_ context.Context) (service.CompactResult, erro
 	f.compactRuns++
 	return service.CompactResult{MetricsThinned: 5}, f.compactErr
 }
+
+func (f *fakeSvc) ProbeRouteExits(context.Context) error { return nil }
 
 func (f *fakeSvc) RefreshIPLists(_ context.Context) (int, error) {
 	f.listRefreshes++
@@ -142,8 +145,12 @@ func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Dur
 func TestPeriodicSchedule(t *testing.T) {
 	ps := New(&fakeSvc{}).Periodic()
 	// 独立节点授权到期（node:grant_expire）2026-11-12 随授权迁到 subscription 的任务；节点防御的五个 2026-11-12 随防御迁到 security 的任务
-	if len(ps) != 9 {
-		t.Fatalf("periodic: got %d want 9", len(ps))
+	if len(ps) != 10 {
+		t.Fatalf("periodic: got %d want 10", len(ps))
+	}
+	// 解锁出口探测每分钟一次（连续 3 次失败才判故障，故障约 3 分钟内生效）
+	if i := slices.IndexFunc(ps, func(p jobs.Periodic) bool { return p.Type == TypeRouteExitProbe }); i < 0 || ps[i].Cronspec != "@every 1m" {
+		t.Fatalf("route exit probe periodic missing or wrong: %d", i)
 	}
 	e := ps[0]
 	if e.Type != TypeRetention || e.Cronspec != "44 3 * * *" {

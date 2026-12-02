@@ -379,7 +379,9 @@ export const routeGroupSchema = z.object({
 })
 export type RouteGroup = z.output<typeof routeGroupSchema>
 export const routeGroupsResponse = z.object({ groups: z.array(routeGroupSchema) })
-export const groupRoutingSchema = z.object({ row_version: z.number(), outbounds: list(outboundSchema), routes: list(routeSchema) })
+/** 路由组规则多一个只读的规则键（00182，链式组落地勾选规则用；保存时不发） */
+const groupRouteSchema = routeSchema.extend({ key: z.string().optional() })
+export const groupRoutingSchema = z.object({ row_version: z.number(), outbounds: list(outboundSchema), routes: list(groupRouteSchema) })
 export type GroupRouting = z.output<typeof groupRoutingSchema>
 /** 生效出站 / 规则的来源层；group_id / group_name 只在 scope = group 时出现（omitempty） */
 const routingSourceSchema = z.object({ scope: z.enum(['node', 'group', 'global']), group_id: uuid.optional(), group_name: z.string().optional() })

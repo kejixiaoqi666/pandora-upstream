@@ -21,8 +21,6 @@ const (
 )
 
 // ChainGroup 是 chain_groups 表的一行（迁移 00158）：一个入口节点一组，组下挂多个落地成员。
-// 库里还有一列 route_enabled（迁移 00180，朋友生产库已应用的路由总开关，缺省 false）、成员表还有 route_group_id（00181）：
-// 功能代码待收编，现在没有代码读写，这里也不映射。收编时按规则文件 module-node.md 补齐。
 type ChainGroup struct {
 	ID           uuid.UUID `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
 	Name         string    `gorm:"column:name"`
@@ -30,6 +28,8 @@ type ChainGroup struct {
 	LinkProtocol string    `gorm:"column:link_protocol"`
 	NextCode     int       `gorm:"column:next_code"`
 	Enabled      bool      `gorm:"column:enabled"`
+	// RouteEnabled 是路由总开关（迁移 00180）：打开时各成员选的路由组才生效（迁移 00181 起路由组选在成员上）。
+	RouteEnabled bool      `gorm:"column:route_enabled"`
 	RowVersion   int64     `gorm:"column:row_version;default:1"`
 	CreatedAt    time.Time `gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt    time.Time `gorm:"column:updated_at;autoUpdateTime"`
@@ -50,9 +50,13 @@ type ChainMember struct {
 	TrafficRateFactor decimal.Decimal `gorm:"column:traffic_rate_factor;type:numeric(6,2)"`
 	Enabled           bool            `gorm:"column:enabled"`
 	SortOrder         int             `gorm:"column:sort_order"`
-	RowVersion        int64           `gorm:"column:row_version;default:1"`
-	CreatedAt         time.Time       `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt         time.Time       `gorm:"column:updated_at;autoUpdateTime"`
+	// RouteGroupID 是这个落地选的路由组（迁移 00181，删路由组时置空）；空 = 不开路由，照旧全走落地。
+	RouteGroupID *uuid.UUID `gorm:"column:route_group_id;type:uuid"`
+	// RouteRulesOff 是这个落地关掉的所选路由组规则键（迁移 00182，库里 text[]），读出时由 repo 拼成逗号分隔；空 = 全开。
+	RouteRulesOff string    `gorm:"column:route_rules_off;->"`
+	RowVersion    int64     `gorm:"column:row_version;default:1"`
+	CreatedAt     time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt     time.Time `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName 固定表名。

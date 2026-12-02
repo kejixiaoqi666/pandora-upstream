@@ -268,6 +268,19 @@
   align-items: start;
 }
 
+.grid3 {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr);
+  gap: 10px var(--space-12);
+  align-items: start;
+}
+
+@media (max-width: 639px) {
+  .grid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .span2 {
   grid-column: span 2;
 }

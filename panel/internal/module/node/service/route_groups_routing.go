@@ -165,6 +165,9 @@ func (s *Service) SetGroupRouting(ctx context.Context, id uuid.UUID, rowVersion 
 		if out.AffectedNodes > 0 {
 			s.MarkConfigChanged(ctx)
 		}
+		if err := s.markChainRouteUsers(ctx, id); err != nil {
+			return err
+		}
 		out.RowVersion = rowVersion + 1
 		return s.audit.Write(ctx, auditsvc.Event{
 			Action: "node.routing.group_publish", ResourceType: "route_group", ResourceID: &id,

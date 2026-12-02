@@ -169,9 +169,24 @@ type routeGroupDeletedResponse struct {
 }
 
 type groupRoutingResponse struct {
-	RowVersion int64         `json:"row_version"`
-	Outbounds  []outboundDTO `json:"outbounds"`
-	Routes     []routeDTO    `json:"routes"`
+	RowVersion int64           `json:"row_version"`
+	Outbounds  []outboundDTO   `json:"outbounds"`
+	Routes     []groupRouteDTO `json:"routes"`
+}
+
+// groupRouteDTO 是路由组规则的读出形状：多一个只读的规则键，链式组落地勾选规则用（保存时不收）。
+type groupRouteDTO struct {
+	routeDTO
+	Key string `json:"key"`
+}
+
+func groupRoutesFromService(in []service.RoutingRule) []groupRouteDTO {
+	base := routesFromService(in)
+	out := make([]groupRouteDTO, len(base))
+	for i, r := range base {
+		out[i] = groupRouteDTO{routeDTO: r, Key: service.RouteRuleKey(in[i].OutboundTag, in[i].Matcher)}
+	}
+	return out
 }
 
 type groupRoutingSavedResponse struct {

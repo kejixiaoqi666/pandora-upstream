@@ -15,6 +15,7 @@ export function PoolPicker({
   value,
   onChange,
   label = '权限组',
+  emptyText = '还没有权限组，先到「权限组」新建',
   hint,
   error,
   disabled,
@@ -23,6 +24,8 @@ export function PoolPicker({
   value: readonly string[]
   onChange: (next: string[]) => void
   label?: string
+  /** 一个选项都没有时的提示（路由组复用这个多选） */
+  emptyText?: string
   hint?: string
   error?: string
   disabled?: boolean
@@ -32,7 +35,7 @@ export function PoolPicker({
     <div className={css.picker} role="group" aria-label={label}>
       <div className={css.label}>{label}</div>
       {pools.length === 0 ? (
-        <p className={css.hint}>还没有权限组，先到「权限组」新建</p>
+        <p className={css.hint}>{emptyText}</p>
       ) : (
         <div className={css.list}>
           {pools.map((p) => (

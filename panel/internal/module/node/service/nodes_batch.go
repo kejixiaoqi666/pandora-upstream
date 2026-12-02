@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -44,9 +45,10 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 		in.Set.TrafficLimitBytes.Set ||
 		in.Set.TrafficResetDay.Set ||
 		in.Set.TrafficRateSchedule != nil
+	hasRouteGroups := len(in.Set.RouteGroupsAdd) > 0 || len(in.Set.RouteGroupsRemove) > 0
 	hasServingStatus := in.Set.ServingStatus != ""
 
-	if !hasPatch && !hasServingStatus {
+	if !hasPatch && !hasServingStatus && !hasRouteGroups {
 		return 0, inventoryInvalid("set", "至少要改一个字段")
 	}
 
@@ -91,6 +93,14 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 	if in.Set.TrafficRateSchedule != nil {
 		fields = append(fields, "traffic_rate_schedule")
 	}
+	if hasRouteGroups {
+		fields = append(fields, "route_groups")
+		for _, a := range in.Set.RouteGroupsAdd {
+			if slices.Contains(in.Set.RouteGroupsRemove, a) {
+				return 0, inventoryInvalid("route_groups", "同一个路由组不能既加入又移出")
+			}
+		}
+	}
 
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		rows, err := s.repo.NodesByIDsForUpdate(ctx, sorted)
@@ -131,6 +141,12 @@ func (s *Service) BatchEditNodes(ctx context.Context, in NodeBatchEdit) (int, er
 				if _, err := s.patchNodeTx(ctx, row.ID, p); err != nil {
 					return batchNodeErr(row.ID, row.Name, err)
 				}
+			}
+		}
+
+		if hasRouteGroups {
+			if err := s.batchNodeRouteGroups(ctx, sorted, in.Set.RouteGroupsAdd, in.Set.RouteGroupsRemove); err != nil {
+				return err
 			}
 		}
 
@@ -175,4 +191,38 @@ func batchNodeErr(id uuid.UUID, name string, err error) error {
 		Fields:            fields,
 		RetryAfterSeconds: e.RetryAfterSeconds,
 	}
+}
+
+// batchNodeRouteGroups 把这批节点加入 add、移出 remove 里的路由组：按节点现有的组算出新集合，变了的才逐个调
+// SetNodeRouteGroups（同一事务，同一套存在性、悬空引用校验与纪元、审计）。节点 id 已排序、已在调用方锁住。
+func (s *Service) batchNodeRouteGroups(ctx context.Context, ids, add, remove []uuid.UUID) error {
+	memberRows, err := s.repo.NodeRouteGroups(ctx, ids)
+	if err != nil {
+		return err
+	}
+	was := make(map[uuid.UUID][]uuid.UUID, len(ids))
+	for _, r := range memberRows {
+		was[r.NodeID] = append(was[r.NodeID], r.GroupID)
+	}
+	rows, err := s.repo.NodesByIDsForUpdate(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		before := normalizeIDs(was[row.ID])
+		next := make([]uuid.UUID, 0, len(before)+len(add))
+		for _, g := range append(slices.Clone(before), add...) {
+			if !slices.Contains(remove, g) {
+				next = append(next, g)
+			}
+		}
+		next = normalizeIDs(next)
+		if slices.Equal(before, next) {
+			continue
+		}
+		if _, err := s.SetNodeRouteGroups(ctx, row.ID, row.RowVersion, next); err != nil {
+			return batchNodeErr(row.ID, row.Name, err)
+		}
+	}
+	return nil
 }

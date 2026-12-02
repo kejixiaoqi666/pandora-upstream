@@ -109,6 +109,37 @@ func TestWithRuleSetsRewrites(t *testing.T) {
 	}
 }
 
+// 入口注入的路由组规则（chain_route.go）先改写好、带着 rule_sets 与内容；入口自己的规则再改写时并进去，不覆盖。
+func TestWithRuleSetsKeepsInjected(t *testing.T) {
+	cn, _ := encodeRuleSet("cn", ipRuleSet{IPCIDR: []string{"198.51.100.0/24"}})
+	us, _ := encodeRuleSet("us", ipRuleSet{IPCIDR: []string{"203.0.113.0/24"}})
+	body, _ := json.Marshal(map[string]any{
+		"server_port": 443, "protocol": "vless", "final": "direct",
+		"routes": []any{
+			map[string]any{"outbound": "cr-nf", "matcher": map[string]any{"rule_set": []string{"geoip-us"}, "chain_code": []int{1}}},
+			map[string]any{"outbound": "block", "matcher": map[string]any{"geoip": []string{"cn"}}},
+		},
+		"rule_sets": map[string]string{"geoip-us": us.SHA256},
+	})
+	doc := NodeConfigDoc{NodeID: nodeA, NodeType: "vless", JSON: body, RuleSets: []RuleSetData{us}}
+	got, err := withRuleSets(doc, func() bool { return true }, fixedResolver(map[string]RuleSetData{"geoip-cn": cn}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		RuleSets map[string]string `json:"rule_sets"`
+	}
+	if err := json.Unmarshal(got.JSON, &m); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"geoip-cn": cn.SHA256, "geoip-us": us.SHA256}; fmt.Sprint(m.RuleSets) != fmt.Sprint(want) {
+		t.Errorf("rule_sets = %v，要 %v", m.RuleSets, want)
+	}
+	if len(got.RuleSets) != 2 || !slices.ContainsFunc(got.RuleSets, func(d RuleSetData) bool { return d.SHA256 == us.SHA256 }) {
+		t.Errorf("注入的规则集内容丢了：%v", got.RuleSets)
+	}
+}
+
 // 国家网段：private 固定；还在算的暂缓（errRuleSetPending）；算失败的跳过不暂缓（免得整台一直卡住）；没有城市库跳过；
 // 超过单份上限跳过；同一库版本只编码一次，库换了重编。
 func TestGeoIPRuleSet(t *testing.T) {

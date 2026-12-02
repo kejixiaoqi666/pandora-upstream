@@ -1,7 +1,8 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { chainGroupSchema, chainGroupsResponse, chainMemberSchema } from '../src/admin/screens/nodes/chain'
+import { chainGroupSchema, chainGroupsResponse, chainMemberSchema, memberRoutePatch, routeSummary } from '../src/admin/screens/nodes/chain'
+import { groupRoutingSchema, routeGroupsResponse } from '../src/admin/screens/nodes/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin chain groups', () => {
@@ -65,5 +66,56 @@ describe('mock api · admin chain groups', () => {
   it('sets a server role and rejects unknown roles', async () => {
     expect((await call('PUT', '/v1/servers/s1/role', { role: 'entry' })).status).toBe(200)
     expect((await call('PUT', '/v1/servers/s1/role', { role: 'bogus' })).status).toBe(422)
+  })
+
+  it('lets each landing pick a route group and refuses to switch routing on without any', async () => {
+    const g = chainGroupSchema.parse(await (await call('POST', '/v1/chain-groups', { name: '路由测试', entry_node_id: 'entry-rt' }, true)).json())
+    expect([g.route_enabled, g.route_note]).toEqual([false, ''])
+    const m = chainMemberSchema.parse(await (await call('POST', `/v1/chain-groups/${g.id}/members`, { landing_node_id: 'landing-rt' }, true)).json())
+    expect(m.route_group_id).toBeNull()
+    expect(await (await call('PATCH', `/v1/chain-groups/${g.id}`, { row_version: g.row_version, route_enabled: true })).json()).toMatchObject({ error: { fields: { route_enabled: '先给落地选路由组再打开' } } })
+    expect((await call('PATCH', `/v1/chain-groups/${g.id}`, { row_version: g.row_version, route_group_id: null })).status).toBe(400)
+    expect((await call('PATCH', `/v1/chain-members/${m.id}`, { row_version: m.row_version, route_group_id: 'missing' })).status).toBe(422)
+    const rg = routeGroupsResponse.parse(await (await call('GET', '/v1/route-groups')).json()).groups[0]!
+    const picked = chainMemberSchema.parse(await (await call('PATCH', `/v1/chain-members/${m.id}`, { row_version: m.row_version, route_group_id: rg.id })).json())
+    expect(picked.route_group_id).toBe(rg.id)
+    const on = chainGroupSchema.parse(await (await call('PATCH', `/v1/chain-groups/${g.id}`, { row_version: g.row_version, name: '路由测试2', route_enabled: true })).json())
+    expect([on.name, on.route_enabled, on.members[0]!.route_group_id]).toEqual(['路由测试2', true, rg.id])
+    const off = chainGroupSchema.parse(await (await call('PATCH', `/v1/chain-groups/${g.id}`, { row_version: on.row_version, route_enabled: false })).json())
+    expect([off.route_enabled, off.members[0]!.route_group_id]).toEqual([false, rg.id])
+  })
+
+  it('lets a landing turn off single rules of its route group by key', async () => {
+    const g = chainGroupSchema.parse(await (await call('POST', '/v1/chain-groups', { name: '勾选规则', entry_node_id: 'entry-rk' }, true)).json())
+    const m = chainMemberSchema.parse(await (await call('POST', `/v1/chain-groups/${g.id}/members`, { landing_node_id: 'landing-rk' }, true)).json())
+    expect(m.route_rules_off).toEqual([])
+    const rgs = routeGroupsResponse.parse(await (await call('GET', '/v1/route-groups')).json()).groups
+    const withRules = await Promise.all(rgs.map(async (r) => ({ r, routing: groupRoutingSchema.parse(await (await call('GET', `/v1/route-groups/${r.id}/routing`)).json()) })))
+    const picked = withRules.find((x) => x.routing.routes.some((rt) => rt.enabled))!
+    const key = picked.routing.routes.find((rt) => rt.enabled)!.key!
+    expect(key).toMatch(/^[0-9a-f]{16}$/)
+    // 没选路由组时不能关
+    expect((await call('PATCH', `/v1/chain-members/${m.id}`, { row_version: m.row_version, route_rules_off: [key] })).status).toBe(422)
+    const p1 = chainMemberSchema.parse(await (await call('PATCH', `/v1/chain-members/${m.id}`, { row_version: m.row_version, route_group_id: picked.r.id, route_rules_off: [key] })).json())
+    expect([p1.route_group_id, p1.route_rules_off]).toEqual([picked.r.id, [key]])
+    expect((await call('PATCH', `/v1/chain-members/${m.id}`, { row_version: p1.row_version, route_rules_off: ['0123456789abcdef'] })).status).toBe(422)
+    // 换组清空
+    const other = rgs.find((r) => r.id !== picked.r.id)!
+    const p2 = chainMemberSchema.parse(await (await call('PATCH', `/v1/chain-members/${m.id}`, { row_version: p1.row_version, route_group_id: other.id })).json())
+    expect(p2.route_rules_off).toEqual([])
+  })
+
+  it('builds the smallest member route patch and the card summary', () => {
+    const none: string[] = []
+    expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: none }, 'a')).toEqual({})
+    expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: ['k1'] }, '')).toEqual({ route_group_id: null })
+    expect(memberRoutePatch({ route_group_id: null, route_rules_off: none }, 'b')).toEqual({ route_group_id: 'b' })
+    // 关掉的规则：同组只比集合（顺序、重复不算变化）；换组时带上新组里关掉的
+    expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: ['k2', 'k1'] }, 'a', ['k1', 'k2', 'k1'])).toEqual({})
+    expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: ['k1'] }, 'a', [])).toEqual({ route_rules_off: [] })
+    expect(memberRoutePatch({ route_group_id: 'a', route_rules_off: none }, 'b', ['k9'])).toEqual({ route_group_id: 'b', route_rules_off: ['k9'] })
+    const mk = (id: string, rg: string | null, enabled = true) => chainMemberSchema.parse({ id, code: 1, landing_node_id: id, link_node_id: null, link_port: null, name: null, traffic_rate_factor: 1, enabled, sort_order: 0, route_group_id: rg, route_rules_off: [], row_version: 1 })
+    const names: Record<string, string> = { hk: '香港', jp: '日本' }
+    expect(routeSummary([mk('1', 'hk'), mk('2', 'jp'), mk('3', 'hk'), mk('4', null), mk('5', 'jp', false), mk('6', 'gone')], (id) => names[id])).toBe('香港 2 · 日本 1 · （已删除） 1 · 未选 1（全走落地）')
   })
 })

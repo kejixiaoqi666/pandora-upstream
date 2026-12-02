@@ -3,6 +3,7 @@ package handler
 // 入口链式组的后台接口：组、成员、服务器角色。
 
 import (
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -24,6 +25,8 @@ type chainMemberResponse struct {
 	TrafficRateFactor float64    `json:"traffic_rate_factor"`
 	Enabled           bool       `json:"enabled"`
 	SortOrder         int        `json:"sort_order"`
+	RouteGroupID      *uuid.UUID `json:"route_group_id"`
+	RouteRulesOff     []string   `json:"route_rules_off"`
 	RowVersion        int64      `json:"row_version"`
 }
 
@@ -33,10 +36,21 @@ type chainGroupResponse struct {
 	EntryNodeID  uuid.UUID             `json:"entry_node_id"`
 	LinkProtocol string                `json:"link_protocol"`
 	Enabled      bool                  `json:"enabled"`
+	RouteEnabled bool                  `json:"route_enabled"`
+	RouteNote    string                `json:"route_note"`
+	RouteExits   []routeExitResponse   `json:"route_exits"`
 	RowVersion   int64                 `json:"row_version"`
 	Members      []chainMemberResponse `json:"members"`
 	CreatedAt    time.Time             `json:"created_at"`
 	UpdatedAt    time.Time             `json:"updated_at"`
+}
+
+// routeExitResponse 是一个解锁出口的探测状态：state 为 ok / down / pending / unprobed。
+type routeExitResponse struct {
+	Tag   string     `json:"tag"`
+	State string     `json:"state"`
+	Since *time.Time `json:"since"`
+	Error string     `json:"error"`
 }
 
 type chainGroupsResponse struct {
@@ -55,6 +69,7 @@ type chainGroupPatchRequest struct {
 	Name         *string `json:"name"`
 	LinkProtocol *string `json:"link_protocol"`
 	Enabled      *bool   `json:"enabled"`
+	RouteEnabled *bool   `json:"route_enabled"`
 }
 
 type chainMemberAddRequest struct {
@@ -69,6 +84,8 @@ type chainMemberPatchRequest struct {
 	Name              nodeOptString `json:"name"`
 	TrafficRateFactor *float64      `json:"traffic_rate_factor"`
 	Enabled           *bool         `json:"enabled"`
+	RouteGroupID      nodeOptString `json:"route_group_id"`
+	RouteRulesOff     *[]string     `json:"route_rules_off"`
 }
 
 type chainReorderRequest struct {
@@ -83,15 +100,20 @@ func chainMemberFrom(m service.ChainMember) chainMemberResponse {
 	return chainMemberResponse{
 		ID: m.ID, Code: m.Code, LandingNodeID: m.LandingNodeID, LinkNodeID: m.LinkNodeID, LinkPort: m.LinkPort,
 		Name: m.Name, TrafficRateFactor: m.TrafficRateFactor.InexactFloat64(), Enabled: m.Enabled,
-		SortOrder: m.SortOrder, RowVersion: m.RowVersion,
+		SortOrder: m.SortOrder, RouteGroupID: m.RouteGroupID, RouteRulesOff: m.RouteRulesOff, RowVersion: m.RowVersion,
 	}
 }
 
 func chainGroupFrom(g service.ChainGroup) chainGroupResponse {
 	out := chainGroupResponse{
 		ID: g.ID, Name: g.Name, EntryNodeID: g.EntryNodeID, LinkProtocol: g.LinkProtocol, Enabled: g.Enabled,
+		RouteEnabled: g.RouteEnabled, RouteNote: g.RouteNote,
 		RowVersion: g.RowVersion, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt,
-		Members: make([]chainMemberResponse, len(g.Members)),
+		Members:    make([]chainMemberResponse, len(g.Members)),
+		RouteExits: make([]routeExitResponse, len(g.RouteExits)),
+	}
+	for i, e := range g.RouteExits {
+		out.RouteExits[i] = routeExitResponse{Tag: e.Tag, State: e.State, Since: e.Since, Error: e.Error}
 	}
 	for i, m := range g.Members {
 		out.Members[i] = chainMemberFrom(m)
@@ -164,6 +186,7 @@ func (h *Handler) patchChainGroup(c *gin.Context) {
 	}
 	g, err := h.svc.PatchChainGroup(c.Request.Context(), id, service.ChainGroupPatch{
 		RowVersion: req.RowVersion, Name: req.Name, LinkProtocol: req.LinkProtocol, Enabled: req.Enabled,
+		RouteEnabled: req.RouteEnabled,
 	})
 	if err != nil {
 		httpx.Fail(c, err)
@@ -222,11 +245,18 @@ func (h *Handler) patchChainMember(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	route, err := chainRouteGroupPatch(req.RouteGroupID)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
 	m, err := h.svc.PatchChainMember(c.Request.Context(), id, service.ChainMemberPatch{
 		RowVersion:        req.RowVersion,
 		Name:              service.OptionalString{Set: req.Name.Set, Value: req.Name.Value},
 		TrafficRateFactor: chainRate(req.TrafficRateFactor),
 		Enabled:           req.Enabled,
+		RouteGroup:        route,
+		RouteRulesOff:     req.RouteRulesOff,
 	})
 	if err != nil {
 		httpx.Fail(c, err)
@@ -296,4 +326,16 @@ func (h *Handler) setServerRole(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, nodeOKResponse{OK: true})
+}
+
+// chainRouteGroupPatch 把请求里的 route_group_id（没给 / null / uuid 字符串）转成 service 的 OptionalUUID。
+func chainRouteGroupPatch(o nodeOptString) (service.OptionalUUID, error) {
+	if !o.Set || o.Value == nil || strings.TrimSpace(*o.Value) == "" {
+		return service.OptionalUUID{Set: o.Set}, nil
+	}
+	id, err := uuid.Parse(strings.TrimSpace(*o.Value))
+	if err != nil {
+		return service.OptionalUUID{}, errs.Invalid(map[string]string{"route_group_id": "不是有效的路由组"})
+	}
+	return service.OptionalUUID{Set: true, Value: &id}, nil
 }

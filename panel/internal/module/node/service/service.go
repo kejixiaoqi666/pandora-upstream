@@ -13,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	"github.com/aegispanel/aegis/internal/module/node/model"
 	"github.com/aegispanel/aegis/internal/module/node/repo"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/geoip"
@@ -44,6 +45,8 @@ type Service struct {
 	// DDNS 域名的解析与缓存（ddns.go）；lookupIP 为空用系统解析器，测试里换成桩
 	ddns     ddnsCache
 	lookupIP func(ctx context.Context, host string) ([]netip.Addr, error)
+	// probeExit 探测一个解锁出口（route_exit_health.go）；为空用 probeShadowsocksExit，测试里换成桩
+	probeExit func(ctx context.Context, o model.NodeOutbound) error
 
 	// access 是访问留证的入账端口（access.go 的 UseAccess）；可选，没装配就不声明 access_v1
 	access AccessSink
