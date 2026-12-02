@@ -88,10 +88,16 @@ func (c *guardedPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 }
 
 // packetDestinationIP 取出包的目标 IP；取不出（非 IP 地址）时交给底层去报错。
+// *net.UDPAddr 的 IP 为空或长度不对时照样回 ok：零值地址按私网判（fail closed）。交给内核的话，
+// 空 IP 的目标被当成未指定地址，包发到本机（udp4 与双栈 socket 都是）。
 func packetDestinationIP(addr net.Addr) (netip.Addr, bool) {
 	switch a := addr.(type) {
 	case *net.UDPAddr:
-		return netip.AddrFromSlice(a.IP)
+		if a == nil {
+			return netip.Addr{}, false
+		}
+		ip, _ := netip.AddrFromSlice(a.IP)
+		return ip, true
 	case interface{ AddrPort() netip.AddrPort }:
 		return a.AddrPort().Addr(), true
 	}

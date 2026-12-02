@@ -10,6 +10,7 @@ import (
 	"time"
 
 	M "github.com/sagernet/sing/common/metadata"
+	"golang.org/x/net/ipv4"
 )
 
 type fixedResolver []netip.Addr
@@ -21,7 +22,7 @@ func (r fixedResolver) LookupNetIP(context.Context, string, string) ([]netip.Add
 func TestPrivateDestinationList(t *testing.T) {
 	for _, s := range []string{"127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254",
 		"100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "224.0.0.1",
-		"::1%lo", "::1%1", "fe80::1%eth0", "fd00::1%eth0"} {
+		"::1%lo", "::1%1", "::%lo", "fe80::1%eth0", "fd00::1%eth0"} {
 		if !isPrivateDestination(netip.MustParseAddr(s)) {
 			t.Fatalf("%s 应算私网目标", s)
 		}
@@ -77,9 +78,10 @@ func TestDirectBlocksPrivateDestinationsByDefault(t *testing.T) {
 	_ = conn.Close()
 }
 
-// 带 zone 的 IPv6 回环（::1%lo、[::1%lo]、::1%1，协议把它们解析成带 zone 的地址）同样被默认策略拒绝：
+// 带 zone 的 IPv6 回环（::1%lo、[::1%lo]、::1%1，协议把它们解析成带 zone 的地址）与带 zone 的未指定地址
+// （::%lo：带 zone 后 IsUnspecified 为 false，Linux 把连 :: 当成连本机）同样被默认策略拒绝：
 // netip.Prefix.Contains 对带 zone 的地址一律返回 false，不去 zone 就绕过私网清单、连到本机。对照：放开私网目标后
-// 三种写法都连得上（端点真的在，前面的拒绝不是因为连不通）。
+// 四种写法都连得上（端点真的在，前面的拒绝不是因为连不通）。
 func TestDirectBlocksZonedIPv6Loopback(t *testing.T) {
 	ln, err := net.Listen("tcp", "[::1]:0")
 	if err != nil {
@@ -98,7 +100,7 @@ func TestDirectBlocksZonedIPv6Loopback(t *testing.T) {
 	port := uint16(ln.Addr().(*net.TCPAddr).Port)
 	d := NewDirect("direct", "", fixedResolver{})
 	ctx := context.Background()
-	hosts := []string{"::1%lo", "[::1%lo]", "::1%1"}
+	hosts := []string{"::1%lo", "[::1%lo]", "::1%1", "::%lo"}
 	for _, h := range hosts {
 		conn, err := d.DialTCP(ctx, M.ParseSocksaddrHostPort(h, port))
 		if err == nil {
@@ -162,5 +164,52 @@ func TestDirectUDPDropsPrivatePackets(t *testing.T) {
 	defer open.Close()
 	if _, ok := open.(*net.UDPConn); !ok {
 		t.Fatal("放开后不套把关层，裸 socket 照常透出（hy2 批量收发要用）")
+	}
+}
+
+// 目标是非 nil、但 IP 为空的 *net.UDPAddr 时逐包与批量两条路都按私网丢掉（fail closed）：交给内核的话，空 IP
+// 被当成未指定地址，包发到本机。对照：同一个 socket 不经把关直接发，本机确实收得到。
+func TestGuardedUDPDropsEmptyIPDestination(t *testing.T) {
+	sink, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	port := sink.LocalAddr().(*net.UDPAddr).Port
+	raw, err := net.ListenUDP("udp4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	received := func() bool {
+		_ = sink.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		_, _, err := sink.ReadFrom(make([]byte, 16))
+		return err == nil
+	}
+	guarded := &guardedPacketConn{PacketConn: raw}
+	for _, dst := range []*net.UDPAddr{{Port: port}, {IP: net.IP{}, Port: port}} {
+		if n, err := guarded.WriteTo([]byte("empty"), dst); err != nil || n != len("empty") {
+			t.Fatalf("空 IP 目标应静默丢弃：n=%d err=%v", n, err)
+		}
+		if received() {
+			t.Fatalf("逐包：目标 %#v 不该发到本机", dst)
+		}
+		batch := guarded.UDPBatch()
+		if batch == nil {
+			t.Fatal("裸 UDP socket 应有批量接口")
+		}
+		ms := []ipv4.Message{{Buffers: [][]byte{[]byte("empty")}, Addr: dst}}
+		if n, err := batch.WriteBatch(ms, 0); err != nil || n != 1 || ms[0].N != len("empty") {
+			t.Fatalf("批量：空 IP 目标应按已发出记：n=%d N=%d err=%v", n, ms[0].N, err)
+		}
+		if received() {
+			t.Fatalf("批量：目标 %#v 不该发到本机", dst)
+		}
+	}
+	if _, err := raw.WriteTo([]byte("empty"), &net.UDPAddr{Port: port}); err != nil {
+		t.Fatalf("对照：不经把关直接发：%v", err)
+	}
+	if !received() {
+		t.Fatal("对照：不经把关时空 IP 目标应发到本机（否则上面的断言证明不了什么）")
 	}
 }
