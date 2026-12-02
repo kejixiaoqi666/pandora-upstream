@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -78,8 +79,11 @@ func TestRouteExitFallbackPG(t *testing.T) {
 
 	usDown := true
 	probed := map[string]int{}
+	var probedMu sync.Mutex // 各出口并行探测（routeExitProbeParallel）
 	e.svc.probeExit = func(_ context.Context, o model.NodeOutbound) error {
+		probedMu.Lock()
 		probed[o.Tag]++
+		probedMu.Unlock()
 		if o.Tag == "us" && usDown {
 			return errors.New("connection refused")
 		}
