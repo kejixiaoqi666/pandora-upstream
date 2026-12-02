@@ -49,8 +49,8 @@ func servingOf(t *testing.T, e *env, ctx context.Context, id uuid.UUID) (Serving
 }
 
 // TestGrantTrafficChargePG：节点上的流量只记授权、不扣套餐也不进套餐的按日用量；别的节点照常扣套餐；越过限额的那一批整笔记授权；
-// 用完只停这个节点（线路、名单按节点并入都没有它），订阅本身照常服务；用满之后这个节点再来的记回套餐。
-// 改前（没有 chargeGrants）600 + 450 都扣在套餐上，套餐 700 被用完、整份订阅停。
+// 用完只停这个节点（线路、名单按节点并入都没有它），订阅本身照常服务；节点不在套餐池里时，用满之后这个节点再来的哪儿都不扣。
+// 改前（没有 chargeGrants）600 + 450 都扣在套餐上，套餐 700 被用完、整份订阅停；GPT 审查 c54f6d4b 致命 1 之前尾量 30 记回套餐（280）。
 func TestGrantTrafficChargePG(t *testing.T) {
 	e, ctx, gn := newGrantEnv(t)
 	plan, ver := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(700)})
@@ -98,17 +98,17 @@ func TestGrantTrafficChargePG(t *testing.T) {
 		t.Fatalf("套餐还有余量，订阅应照常服务：%+v %v", r, ok)
 	}
 
-	// 用满之后这个节点再来的 30（名单摘掉前的尾巴）记回套餐，别的节点照常；不再通知授权
+	// 用满之后这个节点再来的 30（名单摘掉前的尾巴）：节点不在套餐池里，哪儿都不扣，套餐仍是 250（改前记回套餐成了 280）
 	chargeOK(t, e, ctx, TrafficCharge{UID: sub.NodeUID, NodeID: node, Bytes: 30})
-	if q := quotaOf(t, e, ctx, sub.ID, MetricTraffic, PeriodCycle); q.Consumed != 280 {
-		t.Fatalf("套餐应记 280，得 %d", q.Consumed)
+	if q := quotaOf(t, e, ctx, sub.ID, MetricTraffic, PeriodCycle); q.Consumed != 250 {
+		t.Fatalf("节点不在套餐池里，用满后的尾量不该扣套餐：应 250，得 %d", q.Consumed)
 	}
 	if _, used, _ = grantTrafficOfRow(t, e, ctx, gid); used != 1050 {
 		t.Fatalf("用满后授权不再加，得 %d", used)
 	}
 	// 0 字节、没有订阅的 uid：什么都不动
 	chargeOK(t, e, ctx, TrafficCharge{UID: sub.NodeUID, NodeID: node, Bytes: 0}, TrafficCharge{UID: 987654321, NodeID: node, Bytes: 77})
-	if q := quotaOf(t, e, ctx, sub.ID, MetricTraffic, PeriodCycle); q.Consumed != 280 {
+	if q := quotaOf(t, e, ctx, sub.ID, MetricTraffic, PeriodCycle); q.Consumed != 250 {
 		t.Fatalf("0 字节与没有订阅的不该扣，得 %d", q.Consumed)
 	}
 
@@ -116,6 +116,104 @@ func TestGrantTrafficChargePG(t *testing.T) {
 	if err != nil || len(mine) != 1 || mine[0].State != MyNodeGrantPaused || mine[0].Traffic == nil ||
 		mine[0].Traffic.Used != 1050 || mine[0].Traffic.Limit != 1000 || !mine[0].Traffic.ResetAt.Equal(paid.AddDate(0, 1, 0)) {
 		t.Fatalf("用完应显示暂停、用量与清零日：%+v %v", mine, err)
+	}
+}
+
+// TestGrantTrafficTailInPlanPoolPG：节点也在这份订阅的套餐池里时，授权用满后这个节点再来的流量经套餐连上，扣套餐（不白用）；
+// 授权还有余量时照旧整笔记授权、不问池。数值不对称：限额 1000、套餐 700，各笔 1200 / 40 / 90。
+func TestGrantTrafficTailInPlanPoolPG(t *testing.T) {
+	e, ctx, gn := newGrantEnv(t)
+	plan, ver := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(700)})
+	u := newUser(t, e, ctx)
+	sub := provision(t, e, ctx, u, plan, ver, "")
+	node := grantNode(t, e, ctx, gn, "pooled")
+	gn.inPool = map[uuid.UUID]bool{node: true}
+	limit := int64(1000)
+	gid := buyMetered(t, e, ctx, u, node, &sub.ID, time.Now().UTC().Add(-time.Hour), "month", &limit)
+
+	chargeOK(t, e, ctx, TrafficCharge{UID: sub.NodeUID, NodeID: node, Bytes: 1200})
+	if _, used, _ := grantTrafficOfRow(t, e, ctx, gid); used != 1200 {
+		t.Fatalf("越过限额的那一批整笔记授权：应 1200，得 %d", used)
+	}
+	if gn.poolAsks != 0 {
+		t.Fatalf("授权还有余量时不该问套餐池，问了 %d 次", gn.poolAsks)
+	}
+	chargeOK(t, e, ctx, TrafficCharge{UID: sub.NodeUID, NodeID: node, Bytes: 40}, TrafficCharge{UID: sub.NodeUID, NodeID: uuid.New(), Bytes: 90})
+	if q := quotaOf(t, e, ctx, sub.ID, MetricTraffic, PeriodCycle); q.Consumed != 130 {
+		t.Fatalf("节点在套餐池里，用满后的 40 扣套餐、加别的节点 90：应 130，得 %d", q.Consumed)
+	}
+	if _, used, _ := grantTrafficOfRow(t, e, ctx, gid); used != 1200 {
+		t.Fatalf("用满后授权不再加，得 %d", used)
+	}
+}
+
+// TestGrantTrafficTailAfterGrantEndsPG：带限额的授权到期或收回后迟到的尾量（节点断线后补发），节点不在套餐池里：
+// 到期不到 72 小时（grantTailWindow）的不扣套餐，收回的同样；窗口外的照旧记套餐（同没有授权，节点也不会再放行这个人）。
+// 改前（只看有余量的有效授权）三笔都扣套餐：55 + 25 + 33 + 90 = 203，应 90 + 33 = 123。
+func TestGrantTrafficTailAfterGrantEndsPG(t *testing.T) {
+	e, ctx, gn := newGrantEnv(t)
+	plan, ver := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(700)})
+	u := newUser(t, e, ctx)
+	sub := provision(t, e, ctx, u, plan, ver, "")
+	expired := grantNode(t, e, ctx, gn, "expired")
+	revoked := grantNode(t, e, ctx, gn, "revoked")
+	old := grantNode(t, e, ctx, gn, "old")
+	admin := adminCtx(ctx, newUser(t, e, ctx))
+	limit := int64(1000)
+	now := time.Now().UTC()
+	gExp := buyMetered(t, e, ctx, u, expired, &sub.ID, now.Add(-time.Hour), "month", &limit)
+	gRev := buyMetered(t, e, ctx, u, revoked, &sub.ID, now.Add(-time.Hour), "month", &limit)
+	gOld := buyMetered(t, e, ctx, u, old, &sub.ID, now.Add(-time.Hour), "month", &limit)
+	// 到期 47 小时（到期巡检已翻状态）；收回；到期 4 天前（窗口外）
+	e.exec(t, ctx, `UPDATE node_grants SET status = 'expired', expires_at = ?, updated_at = ? WHERE id = ?`, now.Add(-47*time.Hour), now.Add(-47*time.Hour), gExp)
+	if err := e.svc.RevokeNodeGrant(admin, gRev); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, ctx, `UPDATE node_grants SET status = 'expired', expires_at = ?, updated_at = ? WHERE id = ?`, now.Add(-96*time.Hour), now.Add(-96*time.Hour), gOld)
+
+	chargeOK(t, e, ctx,
+		TrafficCharge{UID: sub.NodeUID, NodeID: expired, Bytes: 55},
+		TrafficCharge{UID: sub.NodeUID, NodeID: revoked, Bytes: 25},
+		TrafficCharge{UID: sub.NodeUID, NodeID: old, Bytes: 33},
+		TrafficCharge{UID: sub.NodeUID, NodeID: uuid.New(), Bytes: 90})
+	if q := quotaOf(t, e, ctx, sub.ID, MetricTraffic, PeriodCycle); q.Consumed != 123 {
+		t.Fatalf("到期、收回后窗口内的尾量（节点不在池里）不扣，窗口外的 33 与别的节点 90 照扣：应 123，得 %d", q.Consumed)
+	}
+	for _, id := range []uuid.UUID{gExp, gRev, gOld} {
+		if _, used, _ := grantTrafficOfRow(t, e, ctx, id); used != 0 {
+			t.Fatalf("结束的授权不该再记流量，%v 得 %d", id, used)
+		}
+	}
+	// 同一节点也在套餐池里时，到期后的尾量照扣套餐
+	gn.inPool = map[uuid.UUID]bool{expired: true}
+	chargeOK(t, e, ctx, TrafficCharge{UID: sub.NodeUID, NodeID: expired, Bytes: 17})
+	if q := quotaOf(t, e, ctx, sub.ID, MetricTraffic, PeriodCycle); q.Consumed != 140 {
+		t.Fatalf("节点在套餐池里，到期后的尾量扣套餐：应 140，得 %d", q.Consumed)
+	}
+}
+
+// TestGrantTrafficUnmeteredChargesPlanPG：不限额的授权（后台手工授权、老数据）流量照旧扣套餐，节点不在池里也扣；
+// 同一节点上先前有一条已到期的带限额授权、现在换成不限额的，也按不限额的扣套餐（不当成尾量丢掉）。
+func TestGrantTrafficUnmeteredChargesPlanPG(t *testing.T) {
+	e, ctx, gn := newGrantEnv(t)
+	plan, ver := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(700)})
+	u := newUser(t, e, ctx)
+	sub := provision(t, e, ctx, u, plan, ver, "")
+	free := grantNode(t, e, ctx, gn, "admin-free")
+	swapped := grantNode(t, e, ctx, gn, "swapped")
+	admin := adminCtx(ctx, newUser(t, e, ctx))
+	limit := int64(1000)
+	now := time.Now().UTC()
+	gOld := buyMetered(t, e, ctx, u, swapped, &sub.ID, now.Add(-time.Hour), "month", &limit)
+	e.exec(t, ctx, `UPDATE node_grants SET status = 'expired', expires_at = ?, updated_at = ? WHERE id = ?`, now.Add(-2*time.Hour), now.Add(-2*time.Hour), gOld)
+	for _, n := range []uuid.UUID{free, swapped} {
+		if _, err := e.svc.CreateNodeGrant(admin, NodeGrantInput{NodeID: n, UserID: u, SubscriptionID: &sub.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chargeOK(t, e, ctx, TrafficCharge{UID: sub.NodeUID, NodeID: free, Bytes: 65}, TrafficCharge{UID: sub.NodeUID, NodeID: swapped, Bytes: 19})
+	if q := quotaOf(t, e, ctx, sub.ID, MetricTraffic, PeriodCycle); q.Consumed != 84 {
+		t.Fatalf("不限额授权的流量照旧扣套餐：应 84，得 %d", q.Consumed)
 	}
 }
 
@@ -203,7 +301,7 @@ func TestGrantTrafficNotifiesPG(t *testing.T) {
 	if n := e.roster.count(sub.ID) - base; n != 1 {
 		t.Fatalf("刚用满应通知 1 次，得 %d", n)
 	}
-	chargeOK(t, e, ctx, TrafficCharge{UID: sub.NodeUID, NodeID: node, Bytes: 30}) // 记回套餐，套餐还有余量
+	chargeOK(t, e, ctx, TrafficCharge{UID: sub.NodeUID, NodeID: node, Bytes: 30}) // 用满后的尾量（节点不在套餐池里，不扣）
 	if n := e.roster.count(sub.ID) - base; n != 1 {
 		t.Fatalf("已用满不再通知，得 %d", n)
 	}

@@ -23,8 +23,7 @@ type MeteredGrant struct {
 }
 
 // LockMeteredGrants 取这些订阅上带限额、本期还有余量的有效授权并按 id 升序加 FOR NO KEY UPDATE（并发两批加锁顺序相同）。
-// 已用满的不取：节点同时在套餐的池里时，用满后仍能经套餐连上，这部分要记回套餐，不能因为挂着授权就白用
-// （越过限额的那一批整笔记在授权上，名单摘掉前迟到的少量上报记在套餐上）。
+// 已用满的不取（不再往上记）：用满后这个节点上的流量由 MeteredGrantTails 认出，按节点在不在套餐池里分流（service/charge.go）。
 func (r *Repo) LockMeteredGrants(ctx context.Context, subIDs []uuid.UUID, now time.Time) ([]MeteredGrant, error) {
 	if len(subIDs) == 0 {
 		return nil, nil
@@ -36,6 +35,33 @@ func (r *Repo) LockMeteredGrants(ctx context.Context, subIDs []uuid.UUID, now ti
 		   AND (expires_at IS NULL OR expires_at > ?)
 		 ORDER BY id
 		   FOR NO KEY UPDATE`, subIDs, now).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// MeteredGrantTails 是这些订阅上带限额的授权里，迟到的上报还可能落到的那些：没收回且没到期或到期不到 since 的（含已用满的、
+// 到期还没翻状态的），收回或到期在 since 之后的（结束时刻取收回、到期、最后修改里最早的）。同一（订阅, 节点）上还有一条没收回、
+// 没到期的不限额授权时不算（那条的流量照旧记套餐）。不加锁：只用来分流，不写这些行；调用方先用 LockMeteredGrants 锁住还有余量的，
+// 两次读之间别人改了的，落在哪边都不多扣（service/charge.go）。
+// 计划：没收回的一支走 node_grants_subscription_idx（部分索引，只含 active），收回或到期翻了状态的一支按本份上报的节点走
+// node_grants_node_idx（每个节点历来的授权条数），都不扫全表；这条每份流量上报都跑。
+func (r *Repo) MeteredGrantTails(ctx context.Context, subIDs, nodeIDs []uuid.UUID, now, since time.Time) ([]MeteredGrant, error) {
+	if len(subIDs) == 0 || len(nodeIDs) == 0 {
+		return nil, nil
+	}
+	var out []MeteredGrant
+	err := r.d.Conn(ctx).Raw(`
+		SELECT g.id, g.subscription_id, g.node_id
+		  FROM (SELECT id, subscription_id, node_id FROM node_grants
+		         WHERE subscription_id IN ? AND status = 'active' AND traffic_limit IS NOT NULL
+		           AND (expires_at IS NULL OR expires_at > ?)
+		        UNION ALL
+		        SELECT id, subscription_id, node_id FROM node_grants
+		         WHERE node_id IN ? AND status <> 'active' AND subscription_id IN ? AND traffic_limit IS NOT NULL
+		           AND LEAST(revoked_at, expires_at, updated_at) > ?) g
+		 WHERE NOT EXISTS (SELECT 1 FROM node_grants f
+		                    WHERE f.subscription_id = g.subscription_id AND f.node_id = g.node_id AND f.status = 'active'
+		                      AND f.traffic_limit IS NULL AND (f.expires_at IS NULL OR f.expires_at > ?))
+		 ORDER BY g.id`, subIDs, since, nodeIDs, subIDs, since, now).Scan(&out).Error
 	return out, mapErr(err)
 }
 

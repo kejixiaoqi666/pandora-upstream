@@ -58,6 +58,27 @@ func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs
 	return out, nil
 }
 
+// PoolServedRow 是一份订阅此刻能不能按套餐池服务（Served：名单按池放行的前提，与 ServingSubscriptions 里非 grant_only 的一支
+// 同一个条件），以及判池要的属主与套餐版本。
+type PoolServedRow struct {
+	ID            uuid.UUID `gorm:"column:id"`
+	UserID        uuid.UUID `gorm:"column:user_id"`
+	PlanVersionID uuid.UUID `gorm:"column:plan_version_id"`
+	Served        bool      `gorm:"column:served"`
+}
+
+// PoolServed 一条 SQL 读这些订阅的 PoolServedRow（扣量里独立节点授权迟到的流量判套餐池用），不加锁。
+func (r *Repo) PoolServed(ctx context.Context, ids []uuid.UUID, now time.Time, adminIDs []uuid.UUID) ([]PoolServedRow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var out []PoolServedRow
+	served, args := servedCond(now, adminIDs)
+	err := r.d.Conn(ctx).Raw(`SELECT s.id, s.user_id, s.plan_version_id, (NOT s.activation_pending AND `+served+`) AS served
+		  FROM subscriptions s WHERE s.id IN ?`, append(args, ids)...).Scan(&out).Error
+	return out, mapErr(err)
+}
+
 // servedCond 是「订阅本身在服务」（表别名 s）：生效中且流量没耗尽（notExhaustedCond）。
 func servedCond(now time.Time, adminIDs []uuid.UUID) (string, []any) {
 	cond, args := notExhaustedCond(now, adminIDs)

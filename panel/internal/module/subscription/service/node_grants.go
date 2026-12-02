@@ -50,6 +50,18 @@ type GrantNodes interface {
 	MarkUsersChanged(ctx context.Context)
 	// BumpUsersEpoch 立即推进名单纪元，失败返回错误（周期任务用）。
 	BumpUsersEpoch(ctx context.Context) error
+	// PlanPoolAdmits 逐问回答节点在不在这份订阅的套餐池里，与名单按池放行同一套判断（node 的 poolRosters：节点所在的池与套餐绑的池
+	// 有交集且池的用户组限定放行这个账号的组；管理员的订阅进节点所在的每一个池；账号不是 active 的为假）。只读、不加行锁。
+	// 扣量里独立节点授权用满或刚结束后迟到的流量用（charge.go）。
+	PlanPoolAdmits(ctx context.Context, qs []PlanPoolQuery) ([]bool, error)
+}
+
+// PlanPoolQuery 是 PlanPoolAdmits 的一问：这份订阅（属主、套餐版本、是不是管理员的）在节点 NodeID 上能不能按套餐池放行。
+type PlanPoolQuery struct {
+	NodeID        uuid.UUID
+	UserID        uuid.UUID
+	PlanVersionID uuid.UUID
+	Admin         bool
 }
 
 // UseGrantNodes 只在启动装配时调用（不并发安全）。

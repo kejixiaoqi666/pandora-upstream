@@ -21,6 +21,10 @@ type fakeGrantNodes struct {
 	deleted map[uuid.UUID]string // 已删除的节点（只在 GrantNodeNames 里出现）
 	marks   int
 	bumps   int
+	// inPool 是在套餐池里的节点（PlanPoolAdmits 对它回真，不看订阅；真的判断在 node 的 TestPlanPoolAdmitsMatchesRosterPG）
+	inPool map[uuid.UUID]bool
+	// poolAsks 是 PlanPoolAdmits 被问过的次数
+	poolAsks int
 }
 
 func (f *fakeGrantNodes) GrantNodeNames(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
@@ -51,6 +55,17 @@ func (f *fakeGrantNodes) BumpUsersEpoch(context.Context) error {
 	defer f.mu.Unlock()
 	f.bumps++
 	return nil
+}
+
+func (f *fakeGrantNodes) PlanPoolAdmits(_ context.Context, qs []PlanPoolQuery) ([]bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.poolAsks++
+	out := make([]bool, len(qs))
+	for i, q := range qs {
+		out[i] = f.inPool[q.NodeID]
+	}
+	return out, nil
 }
 
 // grantNode 插一个节点（node_grants.node_id 有外键）并登记进假端口。

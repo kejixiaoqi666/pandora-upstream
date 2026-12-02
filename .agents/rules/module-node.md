@@ -27,6 +27,7 @@ globs:
 
 ## 名单与线路资格
 - 名单 `Rosters`、订阅线路 `node_source.go` 共用 `poolAdmits`（`service/delivery.go`）；池限组时空名单 = 不限，默认组用户进不了限组池。
+- subscription 扣量判独立节点授权的尾量要问「节点在不在这份订阅的套餐池里」，经 `PlanPoolAdmits`（`service/grant_nodes.go`，实现 subscription 的 `GrantNodes` 端口，固定 5 次读、不加锁）：与 `poolRosters` 同一套判断，改名单按池放行时一起改，守卫 `TestPlanPoolAdmitsMatchesRosterPG` 逐例对名单。
 - 后台节点列表 `state=cert` 与仪表盘 `CertAttentionNodes` 共用 `repo.CertAttentionBaseCond` / `CertFailingCond` / `CertExpiringCond`（`repo/report_reads.go`，两个占位符依次是 IP 证书、域名证书的门槛，service 按 `CertExpiringIP` / `CertExpiringDomain` 算好传入）；别在别处另写一份证书门槛。
 - 「节点自己能不能下发」只有 `repo.DeliverableNodeCond`；「服务器上该跑哪些节点」只有 `repo.ServedOnServerCond`（`repo/repo.go`）。订阅拉取、后台列表「是否下发」都引用前者，不另写 SQL 变体。
 - 心跳超时不写进 `DeliverableNodeCond`；从没心跳过的服务器不满足条件。运行异常只降级：`repo.NodeDegradedCond`，`preferFresh` 先摘降级节点，全是降级时仍下发（`repo/delivery.go`、`service/delivery.go` 的 `HeartbeatFreshWindow`）。
