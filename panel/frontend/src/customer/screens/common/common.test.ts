@@ -13,6 +13,7 @@ import { pickPrimary } from '../../queries'
 import { subscriptionSchema, usageReportSchema, type Subscription } from './subscriptions'
 import { row as quoteRowFixture, sub as subFixture } from './testing'
 import { quoteSchema, RENEWAL_NEEDS_PLAN_TEXT } from './quote-schema'
+import { grantExpiry, grantStatus, grantTrafficView, myNodeGrantsSchema, nodePriceTag, nodeShopSchema, nodeShopView, nodeTrafficText, type MyNodeGrant } from './node-shop'
 import { buildUsageBars, bytesParts, pickTrafficQuota, projectUsage, resetAtOf, trafficSummary } from './traffic'
 
 const NOW = new Date('2026-09-24T12:00:00Z')
@@ -568,5 +569,95 @@ describe('独立节点续费报价提示', () => {
   })
   it('不认识的原因不放过', () => {
     expect(() => quoteSchema.parse({ as_of: NOW.toISOString(), balance: 0, min_payment: 1, quotes: [{ ...quoteRowFixture(), renewal_needs_plan_reason: 'other' }] })).toThrow()
+  })
+})
+
+describe('独立节点（00183 单独计流量）', () => {
+  const grant = (over: Partial<MyNodeGrant> = {}): MyNodeGrant =>
+    myNodeGrantsSchema.parse({
+      grants: [
+        {
+          id: 'g1',
+          node_name: '香港 IPLC',
+          subscription_id: 's1',
+          state: 'active',
+          source: 'order',
+          expires_at: '2026-03-31T10:00:00Z',
+          can_rebind: false,
+          bind_targets: [],
+          traffic: { limit_bytes: 100 * GIB, used_bytes: Math.round(37.4 * GIB), reset_at: '2026-03-03T10:00:00Z' },
+          ...over,
+        },
+      ],
+    }).grants[0]!
+
+  it('清零日就是后端的 reset_at：1/31 买的第一期写 2026-03-03，不自己按「每月 31 号」推成 2 月底', () => {
+    // 后端 nextGrantTrafficEnd（AddDate）给的是 3/3；前端要是自己推算，容易写成 2026-02-28
+    const v = grantTrafficView(grant(), 'Asia/Shanghai')!
+    expect(v.reset).toBe('2026-03-03 清零')
+    expect(v.used).toBe('37G')
+    expect(v.limit).toBe('100G')
+    // 进度条画剩余：62.6%，不是已用的 37.4%
+    expect(v.left).toBeCloseTo(0.626, 3)
+    expect(v.low).toBe(false)
+    expect(v.exhausted).toBe(false)
+  })
+
+  it('按切日时区显示：UTC 3/2 17:00 在东八区已经是 3/3', () => {
+    const t = { limit_bytes: 100 * GIB, used_bytes: 0, reset_at: '2026-03-02T17:00:00Z' }
+    expect(grantTrafficView(grant({ traffic: t }), 'Asia/Shanghai')!.reset).toBe('2026-03-03 清零')
+    expect(grantTrafficView(grant({ traffic: t }), 'UTC')!.reset).toBe('2026-03-02 清零')
+  })
+
+  it('用完：只停这个节点，写清零后接着用；剩不到一成标红', () => {
+    const used = grant({ state: 'paused', traffic: { limit_bytes: 100 * GIB, used_bytes: 100 * GIB, reset_at: '2026-03-03T10:00:00Z' } })
+    expect(grantTrafficView(used, 'UTC')).toMatchObject({ left: 0, low: true, exhausted: true })
+    expect(grantStatus(used, 'UTC')).toEqual({ label: '已暂停', tone: 'warn', note: '这一期的流量用完了，2026-03-03 清零后接着用，订阅不受影响' })
+    // 用超了（扣量整笔记授权，可能越过上限）也不画负数
+    const over = grant({ traffic: { limit_bytes: 100 * GIB, used_bytes: 103 * GIB, reset_at: '2026-03-03T10:00:00Z' } })
+    expect(grantTrafficView(over, 'UTC')!.left).toBe(0)
+  })
+
+  it('不限额（后台加的）与已到期的不画流量', () => {
+    expect(grantTrafficView(grant({ traffic: null }), 'UTC')).toBeNull()
+    expect(grantTrafficView(grant({ state: 'ended' }), 'UTC')).toBeNull()
+    expect(grantExpiry(grant({ source: 'admin', expires_at: null, traffic: null }), 'UTC')).toBe('长期有效')
+    expect(grantExpiry(grant({ state: 'ended', expires_at: '2026-02-01T00:00:00Z' }), 'UTC')).toBe('2026-02-01 已到期')
+  })
+
+  it('暂停的原因：没用完流量时看放它的那份订阅', () => {
+    const paused = (over: Partial<MyNodeGrant>) => grantStatus(grant({ state: 'paused', traffic: null, ...over }), 'UTC').note
+    expect(paused({ subscription_id: null })).toBe('还没放进你的订阅，放进去才能用')
+    expect(paused({ can_rebind: true })).toBe('放它的那份订阅现在用不了，换一份放就能接着用')
+    expect(paused({ can_rebind: false })).toBe('放它的那份订阅现在用不了，续上那份订阅就能接着用')
+  })
+
+  it('商品行：按钮、价签与流量说明', () => {
+    const item = nodeShopSchema.parse({
+      items: [
+        {
+          id: 'p1',
+          name: '东京专线',
+          description: '',
+          prices: [
+            { id: 'a', interval: 'month', interval_count: 3, amount: 4000 },
+            { id: 'b', interval: 'month', interval_count: 1, amount: 1500 },
+          ],
+          held: false,
+          held_until: null,
+          can_buy: true,
+          can_renew: false,
+          bound_subscription_id: null,
+          bind_targets: ['s1'],
+          traffic_bytes: 100 * GIB,
+        },
+      ],
+    }).items[0]!
+    expect(nodeShopView(item)).toEqual({ status: null, action: { label: '购买', href: '#/checkout?node=p1' }, note: null })
+    expect(nodePriceTag(item)).toEqual({ amount: '¥15', per: '/ 1 个月 起' })
+    expect(nodeTrafficText(item.traffic_bytes)).toBe('每月 100G 流量，按购买日清零，不占订阅的流量')
+    expect(nodeShopView({ ...item, held: true, held_until: '2026-04-30T16:30:00Z', can_buy: false, can_renew: true }, 'Asia/Shanghai')).toMatchObject({ status: '用到 2026-05-01', action: { label: '续费' } })
+    expect(nodeShopView({ ...item, held: true, held_until: null, can_buy: false })).toMatchObject({ status: '长期有效', action: null })
+    expect(nodeShopView({ ...item, can_buy: false })).toEqual({ status: '暂停销售', action: null, note: null })
   })
 })

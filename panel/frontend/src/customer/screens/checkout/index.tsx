@@ -11,6 +11,7 @@ import { ConfirmForm } from './Confirm'
 import { Done } from './Done'
 import { LandingChooser } from './Landing'
 import { parseTarget, type Problem as ProblemKind } from './model'
+import { NodeConfirm } from './NodeConfirm'
 import { Pay } from './Pay'
 
 // ---------------------------------------------------------------------------
@@ -24,6 +25,14 @@ export default function Checkout({ rest }: CustomerScreenProps) {
 }
 
 function Confirm() {
+  const { query } = useHashLocation()
+  const node = query.get('node')
+  // 独立节点（?node=<商品>）不走套餐目录，自己取商品与报价
+  if (node) return <NodeConfirm productId={node} requested={query.get('price')} />
+  return <PlanConfirm />
+}
+
+function PlanConfirm() {
   const { query } = useHashLocation()
   const h = useHoldings()
   const plans = usePlans()

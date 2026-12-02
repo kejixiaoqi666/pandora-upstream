@@ -325,7 +325,7 @@ describe('确认页的文字', () => {
 
 describe('完成页', () => {
   it('上下文经地址带到收银台回跳之后', () => {
-    const ctx = { kind: 'stack' as const, subId: 'a', was: null, oldPlan: null, refund: 0, waived: 0, revive: false, stackBytes: 100 * GIB }
+    const ctx = { kind: 'stack' as const, subId: 'a', was: null, oldPlan: null, refund: 0, waived: 0, revive: false, stackBytes: 100 * GIB, until: null }
     expect(readDone(new URLSearchParams(doneQuery(ctx)))).toEqual(ctx)
   })
 
@@ -348,7 +348,7 @@ describe('完成页', () => {
     const o = { balance_applied: 0, paid_amount: 3000, payments: [], plan_name: '标准版' } as never
     const s = sub({ current_period_end: '2026-11-19T12:00:00Z' })
     const lines = doneLines(
-      { kind: 'renew', subId: s.id, was: '2026-10-19T12:00:00Z', oldPlan: null, refund: 0, waived: 0, revive: false, stackBytes: 0 },
+      { kind: 'renew', subId: s.id, was: '2026-10-19T12:00:00Z', oldPlan: null, refund: 0, waived: 0, revive: false, stackBytes: 0, until: null },
       o,
       s,
       STD,

@@ -3,6 +3,8 @@ import { account } from './account.ts'
 import { checkout } from './checkout.ts'
 import { help } from './help.ts'
 import { messages } from './messages.ts'
+import { nodeOrders } from './node-orders.ts'
+import { nodes } from './nodes.ts'
 import { orders } from './orders.ts'
 import { overview } from './overview.ts'
 import { plans } from './plans.ts'
@@ -29,6 +31,8 @@ export const CUSTOMER_MODULES: readonly MockModule[] = [
   help,
   account,
   reset,
+  nodes,
+  nodeOrders,
   subdomains,
   reseller,
 ]

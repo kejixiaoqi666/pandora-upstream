@@ -43,7 +43,7 @@ export function orderTitle(o: Pick<OrderRow, 'kind' | 'plan_name' | 'item_name' 
       return `${plan} · ${period ? `${period}续费` : '续费'}`
     case 'stack':
       return `叠加 · ${plan || o.item_name}`
-    // 用户端还没有页面的两种订单（加油包、单独买的节点）：没有套餐名可拼，直接用后端快照的商品名
+    // 加油包与独立节点：没有套餐名可拼，直接用后端快照的商品名
     case 'boost':
     case 'node':
       return o.item_name || '其他订单'
@@ -310,8 +310,9 @@ export function orderResult(o: Pick<OrderDetail, 'status' | 'kind' | 'cancel_rea
       if (o.kind === 'traffic_reset') return '本期流量已清零'
       if (o.kind === 'upgrade') return '已换好套餐，链接不变'
       if (o.kind === 'renewal') return `已续上${until}`
-      // 加油包、单独买的节点不是开通一份套餐，不写到期日
-      if (o.kind === 'boost' || o.kind === 'node') return '已完成'
+      // 加油包、独立节点不是开通一份套餐，不写到期日（订单上的 subscription_period_end 是那份订阅的，不是节点的）
+      if (o.kind === 'node') return '节点已开通'
+      if (o.kind === 'boost') return '已完成'
       return `已开通${until}`
     case 'expired':
       return '超时未支付，已自动取消'

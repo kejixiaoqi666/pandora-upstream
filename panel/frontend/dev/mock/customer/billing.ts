@@ -170,6 +170,13 @@ export function renewSub(sub: SubFixture, price: CatalogPrice, now: number) {
   sub.amount = price.unit_amount
 }
 
+type NodeFulfiller = (state: CustomerState, e: Extract<OrderEffect, { type: 'node' }>, now: number) => string | null
+let fulfilNode: NodeFulfiller = () => null
+/** nodes.ts 登记独立节点的履约（落授权或顺延），回节点放进的那份 */
+export function setNodeFulfiller(f: NodeFulfiller) {
+  fulfilNode = f
+}
+
 export function fulfill(state: CustomerState, order: OrderFixture, via?: { provider: string; method: string }) {
   const now = Date.now()
   order.status = 'fulfilled'
@@ -188,6 +195,10 @@ export function fulfill(state: CustomerState, order: OrderFixture, via?: { provi
     }
   }
   if (e.type === 'topup') moveBalance(state, 'balance_topup', e.amount, `充值 ${order.order_no}`)
+  if (e.type === 'node') {
+    const bound = fulfilNode(state, e, now)
+    order.subscription_id = bound ?? undefined
+  }
   if (e.type === 'new') {
     const plan = findPlan(e.planId)!
     const price = plan.prices.find((p) => p.id === e.priceId)!
@@ -339,6 +350,8 @@ function itemRefs(state: CustomerState, o: OrderFixture): { plan_id: string | nu
       return { plan_id: state.subs.find((s) => s.id === e.subId)?.plan_id ?? null, price_id: e.priceId }
     case 'reset':
       return { plan_id: state.subs.find((s) => s.id === e.subId)?.plan_id ?? null, price_id: null }
+    case 'node':
+      return { plan_id: null, price_id: e.priceId }
     default:
       return { plan_id: null, price_id: null }
   }

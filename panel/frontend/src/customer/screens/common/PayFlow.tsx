@@ -44,9 +44,10 @@ export function paySuccessText(o: Pick<OrderDetail, 'kind' | 'paid_amount' | 'to
       return '本期流量已清零'
     case 'upgrade':
       return '已换好，链接不变'
-    // 用户端还没有页面的两种订单（加油包、单独买的节点）：只说付好了
-    case 'boost':
+    // 独立节点：订单上的到期日是那份订阅的，不写；加油包在用户端还没有页面，只说付好了
     case 'node':
+      return '节点已开通，在 App 里更新一下就能用'
+    case 'boost':
       return '已完成'
     default:
       return o.subscription_period_end ? `已开通，有效期至 ${formatDate(o.subscription_period_end)}` : '已开通'

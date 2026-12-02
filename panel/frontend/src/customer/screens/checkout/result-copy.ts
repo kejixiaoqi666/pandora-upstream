@@ -9,9 +9,10 @@ import { pickTrafficQuota } from '../common/traffic'
 // 上下文重建。上下文放在地址里，因为去收银台会离开页面：
 //   k=renew|change|new|stack|reset  sub=<那一份>  was=<原到期>  old=<原套餐名>  refund=<退回余额>
 //   waived=<免掉的差价>  revive=1（过期后恢复：续费或换套餐）
+//   k=node：买（或续）独立节点，sub=<放进的那份>，was=<续费前的到期日>，until=<这次付完用到哪天>
 // ---------------------------------------------------------------------------
 interface DoneContext {
-  kind: 'renew' | 'change' | 'new' | 'stack' | 'reset'
+  kind: 'renew' | 'change' | 'new' | 'stack' | 'reset' | 'node'
   subId: string | null
   was: string | null
   oldPlan: string | null
@@ -20,6 +21,8 @@ interface DoneContext {
   revive: boolean
   /** stack 完成页：叠加的流量字节（从地址带回，订单未带时用） */
   stackBytes: number
+  /** node：这次付完节点用到哪天（报价行的 period_end） */
+  until: string | null
 }
 
 export function doneQuery(c: DoneContext): Record<string, string> {
@@ -31,6 +34,7 @@ export function doneQuery(c: DoneContext): Record<string, string> {
   if (c.waived > 0) q.waived = String(c.waived)
   if (c.revive) q.revive = '1'
   if (c.stackBytes > 0) q.stack = String(c.stackBytes)
+  if (c.until) q.until = c.until
   return q
 }
 
@@ -38,7 +42,7 @@ export function readDone(query: URLSearchParams): DoneContext {
   const k = query.get('k')
   const n = (key: string) => Math.max(0, Number(query.get(key)) || 0)
   return {
-    kind: k === 'change' || k === 'new' || k === 'stack' || k === 'reset' ? k : 'renew',
+    kind: k === 'change' || k === 'new' || k === 'stack' || k === 'reset' || k === 'node' ? k : 'renew',
     subId: query.get('sub'),
     was: query.get('was'),
     oldPlan: query.get('old'),
@@ -46,6 +50,7 @@ export function readDone(query: URLSearchParams): DoneContext {
     stackBytes: n('stack'),
     waived: n('waived'),
     revive: query.get('revive') === '1',
+    until: query.get('until'),
   }
 }
 
@@ -139,6 +144,21 @@ export function doneLines(c: DoneContext, order: OrderDetail, sub: Subscription 
         happened: [`已叠加到${sub ? naming.who(sub) : '这一份'}：总流量加上 ${gb(bytes)}${extend}，链接不变`, paid],
         // 顺延后的日期已写在「发生了什么」里，不再列进「没变的」；永久有效的才真没变
         kept: ['链接没变，不用重新添加', ...(permanent ? ['永久有效'] : [])],
+        showNewLink: false,
+      }
+    }
+    case 'node': {
+      // 订单上的 subscription_period_end 是那份订阅的到期日，不是节点的；节点用到哪天取地址里带回的报价
+      const name = order.item_name || '独立节点'
+      const until = c.until ? showEnd(c.until) : ''
+      return {
+        title: c.was ? '节点续费好了' : '节点买好了',
+        happened: [
+          c.was ? `「${name}」用到 ${until}（原来 ${day(c.was)}）` : `「${name}」${until ? `用到 ${until}，` : ''}放进了${sub ? naming.who(sub) : '你的订阅'}`,
+          paid,
+        ],
+        kept: ['链接没变，不用重新添加', ...(sub && !c.was ? [`只出现在${naming.who(sub)}的链接里`] : [])],
+        updateHint: c.was ? undefined : '在 App 里点一次「更新」，就能看到这个节点。',
         showNewLink: false,
       }
     }

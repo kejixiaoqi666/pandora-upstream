@@ -9,9 +9,9 @@ globs:
 - 页面列表（`pages.ts` 的 `PAGES`）：我的套餐 `#/subs`、选购 `#/plans`、确认 `#/checkout`、订单 `#/orders`、钱包 `#/wallet`、邀请返利 `#/referral`、工单支持 `#/tickets`、消息 `#/messages`、帮助中心 `#/help`、账号安全 `#/account`、我的 `#/me`（只在手机有：资料卡、订单 / 消息 / 工单三格、邀请横幅、帮助中心、账号安全、外观、退出登录；桌面落回我的套餐）。「概览」10-16 删除，原来的公告横条与待支付提醒并进我的套餐页。
 - 页面之间的约定地址（改任何一个都要同步两端；购买模型 10-07 起）：
   - 我的套餐：`#/subs`（每份一张卡）、`#/subs/<一份>/detail`（节点与每天用量）、`#/subs/<一份>/traffic`（流量不够：重置与换更大套餐）、`#/subs/<一份>/change`（换个套餐）、`#/subs/<一份>/rotated?old=<旧尾号>`（换新链接之后）、`#/subs/new`（再买一份）
-  - 选购：`#/plans`；`?kind=one_time` 一次性标签（缺省按时间；目录里只有一类时不显示标签、忽略它）
-  - 确认：`#/checkout?renew=<一份>[&from=plans]`、`?change=<一份>&plan=<套餐>`、`?new=<套餐>`、`?stack=<一份>`（一次性同款叠加）、`?reset=<一份>`（流量重置）；`?plan=<套餐>`：没有份时就是新买，有份时先按落点接口选放到哪里（`checkout/Landing.tsx`，不预选，只有一个可选项且没有置灰项才直接跳），`?change-plan=<套餐>` 同 `?plan=`；都可带 `&price=` 预选买多久。流量包地址 `?pack=`、`?tab=packs` 与「另买一份」模式 `?mode=new` 已删（10-16）
-  - 付款：`#/checkout/pay/<订单>?m=<provider:method>&<完成页上下文>`；完成：`#/checkout/done/<订单>?k=renew|change|new|stack|reset&sub=&was=&old=&refund=&waived=&revive=&stack=<叠加的字节>`（收银台回跳也回这里，上下文全在地址里）
+  - 选购：`#/plans`；`?kind=one_time` 一次性标签、`?kind=node` 独立节点标签（缺省按时间；只有一类时不显示标签、忽略它；独立节点只在 `GET v1/me/node-shop` 有商品时才算一类）
+  - 确认：`#/checkout?renew=<一份>[&from=plans]`、`?change=<一份>&plan=<套餐>`、`?new=<套餐>`、`?stack=<一份>`（一次性同款叠加）、`?reset=<一份>`（流量重置）、`?node=<独立节点商品>`（买或续独立节点，`checkout/NodeConfirm.tsx`）；`?plan=<套餐>`：没有份时就是新买，有份时先按落点接口选放到哪里（`checkout/Landing.tsx`，不预选，只有一个可选项且没有置灰项才直接跳），`?change-plan=<套餐>` 同 `?plan=`；都可带 `&price=` 预选买多久。流量包地址 `?pack=`、`?tab=packs` 与「另买一份」模式 `?mode=new` 已删（10-16）
+  - 付款：`#/checkout/pay/<订单>?m=<provider:method>&<完成页上下文>`；完成：`#/checkout/done/<订单>?k=renew|change|new|stack|reset|node&sub=&was=&old=&refund=&waived=&revive=&stack=<叠加的字节>&until=<节点用到哪天>`（收银台回跳也回这里，上下文全在地址里）
   - 钱包：`#/wallet`；兑换卡 `#/wallet/redeem`（钱包页上的两步弹层，关掉回 `#/wallet`）；兑换结果 `#/wallet/redeem/done`（直接打开、没有结果时当作 `#/wallet/redeem`）
   - `#/orders/<订单 id>`：订单页展开该行；`?paid=1` 是订单页与钱包支付弹窗的收银台回跳（`common/PayFlow.tsx` 的 `payReturnUrl`），弹支付确认
   - `#/messages?tab=announcements`：消息页公告标签

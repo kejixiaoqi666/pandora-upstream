@@ -67,12 +67,12 @@ export function grantState(g: Pick<Grant, 'status' | 'effective' | 'expires_at'>
   return { label: '有效', tone: 'ok' }
 }
 
-/** 授权的流量一句：「本期 12.0 GB / 100 GB · 2027-03-03 18:00 清零」，用完写节点暂停到哪天；不限写「流量记在套餐上」 */
-export function grantTrafficText(t: Grant['traffic']): string {
-  if (t === null) return '流量记在套餐上'
-  const used = `本期 ${formatBytes(t.used_bytes)} / ${formatBytes(t.limit_bytes)}`
-  const at = formatDateTime(t.reset_at)
-  return t.used_bytes >= t.limit_bytes ? `${used} · 已用完，节点暂停到 ${at} 清零` : `${used} · ${at} 清零`
+/** 授权的流量两行（表里节点格窄，分开写，清零只写到日，完整时间在悬停提示里）：「12.0 GB / 100 GB」（表头已写「流量」）与「2027-03-03 清零」，
+ *  用完第二行写「已用完，… 清零前暂停」；不限只有一行「流量记在套餐上」 */
+export function grantTrafficLines(t: Grant['traffic']): string[] {
+  if (t === null) return ['流量记在套餐上']
+  const at = formatDateTime(t.reset_at).slice(0, 10)
+  return [`${formatBytes(t.used_bytes)} / ${formatBytes(t.limit_bytes)}`, t.used_bytes >= t.limit_bytes ? `已用完，${at} 清零前暂停` : `${at} 清零`]
 }
 
 /** 有效授权排前面，其余按创建时间新的在前 */
