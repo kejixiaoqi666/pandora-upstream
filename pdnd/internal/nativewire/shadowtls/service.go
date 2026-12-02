@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"net"
 	"os"
+	"time"
 
 	"github.com/sagernet/sing/common"
 	"github.com/sagernet/sing/common/auth"
@@ -30,6 +31,7 @@ type Service struct {
 	wildcardSNI            WildcardSNI
 	handler                N.TCPConnectionHandlerEx
 	logger                 logger.ContextLogger
+	handshakeTimeout       time.Duration
 }
 
 type WildcardSNI int
@@ -50,7 +52,14 @@ type ServiceConfig struct {
 	WildcardSNI            WildcardSNI                // for protocol version 3
 	Handler                N.TCPConnectionHandlerEx
 	Logger                 logger.ContextLogger
+	// HandshakeTimeout 限定认证判定之前等对端的时间，<=0 取 DefaultHandshakeTimeout。
+	HandshakeTimeout time.Duration
 }
+
+// DefaultHandshakeTimeout 是 HandshakeTimeout 的缺省值。kernel 会显式传入
+// 自己的 inboundHandshakeTimeout（同为 10 秒，口径以 kernel 为准）；这里的
+// 缺省只是兜底，让零值配置不至于退回「静默连接永远挂着」。
+const DefaultHandshakeTimeout = 10 * time.Second
 
 type User struct {
 	Name     string
@@ -73,6 +82,10 @@ func NewService(config ServiceConfig) (*Service, error) {
 		wildcardSNI:            config.WildcardSNI,
 		handler:                config.Handler,
 		logger:                 config.Logger,
+		handshakeTimeout:       config.HandshakeTimeout,
+	}
+	if service.handshakeTimeout <= 0 {
+		service.handshakeTimeout = DefaultHandshakeTimeout
 	}
 
 	if !service.handshake.Server.IsValid() && service.wildcardSNI == WildcardSNIOff {
@@ -100,10 +113,16 @@ func (s *Service) NewConnection(ctx context.Context, conn net.Conn, source M.Soc
 	default:
 		fallthrough
 	case 1:
+		// v1 没有认证判定，握手一结束就交给 Handler：整段握手中继都是判定前，
+		// 两条连接挂同一个截止时间（客户端不说话、诱饵不回话都会触发），
+		// 交出连接之前清掉。
+		deadline := time.Now().Add(s.handshakeTimeout)
+		_ = conn.SetDeadline(deadline)
 		handshakeConn, err := s.handshake.Dialer.DialContext(ctx, N.NetworkTCP, s.handshake.Server)
 		if err != nil {
 			return E.Cause(err, "server handshake")
 		}
+		_ = handshakeConn.SetDeadline(deadline)
 
 		var group task.Group
 		group.Append("client handshake", func(ctx context.Context) error {
@@ -120,11 +139,14 @@ func (s *Service) NewConnection(ctx context.Context, conn net.Conn, source M.Soc
 		if err != nil {
 			return err
 		}
+		_ = conn.SetDeadline(time.Time{})
 		s.logger.TraceContext(ctx, "handshake finished")
 		s.handler.NewConnectionEx(ctx, conn, source, destination, onClose)
 		return nil
 	case 2:
-		clientHelloFrame, err := extractFrame(conn)
+		// 只限时读 ClientHello。v2 不认证 ClientHello，之后的握手中继在判定
+		// （首个带正确哈希的应用数据帧）之前对外就是诱饵中继，不能限时。
+		clientHelloFrame, err := s.readClientHello(conn)
 		if err != nil {
 			return E.Cause(err, "read client handshake")
 		}
@@ -160,7 +182,10 @@ func (s *Service) NewConnection(ctx context.Context, conn net.Conn, source M.Soc
 			return err
 		}
 	case 3:
-		clientHelloFrame, err := extractFrame(conn)
+		// 限时只覆盖两步：读 ClientHello；校验通过时与诱饵交换 ClientHello /
+		// ServerHello。校验失败的回落 CopyConn、等首个 HMAC 帧的握手中继都
+		// 不限时——前者就是诱饵会话，后者对重放 ClientHello 的探测者也是。
+		clientHelloFrame, err := s.readClientHello(conn)
 		if err != nil {
 			return E.Cause(err, "read client handshake")
 		}
@@ -209,22 +234,11 @@ func (s *Service) NewConnection(ctx context.Context, conn net.Conn, source M.Soc
 			return E.Cause(err, "server handshake")
 		}
 
-		_, err = handshakeConn.Write(clientHelloFrame.Bytes())
+		serverHelloFrame, err := s.relayServerHello(conn, handshakeConn, clientHelloFrame)
 		clientHelloFrame.Release()
 		if err != nil {
-			return E.Cause(err, "write client handshake")
-		}
-
-		var serverHelloFrame *buf.Buffer
-		serverHelloFrame, err = extractFrame(handshakeConn)
-		if err != nil {
-			return E.Cause(err, "read server handshake")
-		}
-
-		_, err = conn.Write(serverHelloFrame.Bytes())
-		if err != nil {
-			serverHelloFrame.Release()
-			return E.Cause(err, "write server handshake")
+			handshakeConn.Close()
+			return err
 		}
 
 		serverRandom := extractServerRandom(serverHelloFrame.Bytes())
@@ -285,4 +299,50 @@ func (s *Service) NewConnection(ctx context.Context, conn net.Conn, source M.Soc
 		s.handler.NewConnectionEx(ctx, bufio.NewCachedConn(newVerifiedConn(conn, hmacAdd, hmacVerify, nil), clientFirstFrame), source, destination, onClose)
 		return nil
 	}
+}
+
+// ============================================================
+//  判定前限时
+// ============================================================
+//
+// 截止时间只挂在「等对端第一段握手数据」上，判定一出就清：
+//   - 认证失败回落诱饵、v2 的握手中继、v3 等首个 HMAC 帧，这几段对外都是
+//     诱饵站点的 TLS 会话。真站点不会在 10 秒时掐断空闲但存活的会话，这里
+//     掐了就是指纹；合法客户端握手后到第一次写之前本来就可能空闲。
+//   - 所以这些阶段在这里不设上限；v1 没有回落，整段握手都在判定前，另算。
+
+// readClientHello 限时读客户端的第一个 TLS 记录，读完（无论成败）即清掉
+// 截止时间，之后的回落与握手中继不受它约束。
+func (s *Service) readClientHello(conn net.Conn) (*buf.Buffer, error) {
+	_ = conn.SetDeadline(time.Now().Add(s.handshakeTimeout))
+	frame, err := extractFrame(conn)
+	_ = conn.SetDeadline(time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	return frame, nil
+}
+
+// relayServerHello 是 v3 通过 ClientHello 校验后的一步：把 ClientHello 转给
+// 诱饵、读回 ServerHello、再转给客户端。两条连接同挂一个截止时间，成功后
+// 都清掉；失败时由调用方关诱饵连接。能走到这里的只有合法或重放的
+// ClientHello，仍在判定之前。
+func (s *Service) relayServerHello(conn net.Conn, handshakeConn net.Conn, clientHello *buf.Buffer) (*buf.Buffer, error) {
+	deadline := time.Now().Add(s.handshakeTimeout)
+	_ = conn.SetDeadline(deadline)
+	_ = handshakeConn.SetDeadline(deadline)
+	if _, err := handshakeConn.Write(clientHello.Bytes()); err != nil {
+		return nil, E.Cause(err, "write client handshake")
+	}
+	serverHelloFrame, err := extractFrame(handshakeConn)
+	if err != nil {
+		return nil, E.Cause(err, "read server handshake")
+	}
+	if _, err = conn.Write(serverHelloFrame.Bytes()); err != nil {
+		serverHelloFrame.Release()
+		return nil, E.Cause(err, "write server handshake")
+	}
+	_ = conn.SetDeadline(time.Time{})
+	_ = handshakeConn.SetDeadline(time.Time{})
+	return serverHelloFrame, nil
 }

@@ -1,23 +1,16 @@
-/**
- * [INPUT]: 依赖 react 的 useCallback，依赖 ../../../core/router 的 navigate / useHashLocation，依赖 ../../me 的 useAdminMe，依赖 ../index 的 AdminScreenProps，依赖 ../../actions 的 useCan，依赖 ./model 的 isFilter / queueParams，依赖 ./Queue、./Detail，依赖 ./Tickets.module.css
- * [OUTPUT]: 默认导出 Tickets 页面组件（登记表 React.lazy 的目标）
- * [POS]: admin/screens/tickets 的入口：工单（后台-02），左队列右详情的双栏。状态全在地址上——#/tickets/<工单 id>?f=<筛选>&q=<搜索>，刷新、分享、前进后退都落在同一处；读权限 ops.ticket.read 由外框先判，写权限 ops.ticket.write 决定能否处理
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-import { useCallback } from 'react'
-import { navigate, useHashLocation } from '../../../core/router'
-import { useAdminMe } from '../../me'
+import { useCallback, useState } from 'react'
+import { href, navigate, useHashLocation } from '../../../core/router'
 import type { AdminScreenProps } from '../index'
-import { useCan } from '../../actions'
 import { Detail } from './Detail'
+import { drawerOf, ticketQuery, type TicketDrawer } from './drawer'
 import { isFilter, queueParams, type QueueFilter } from './model'
 import { Queue } from './Queue'
+import { TicketSettingsDialog } from './TicketSettingsDialog'
 import css from './Tickets.module.css'
 
 export default function Tickets({ rest }: AdminScreenProps) {
   const location = useHashLocation()
-  const me = useAdminMe()
-  const can = useCan()
+  const [settings, setSettings] = useState(false)
   const rawFilter = location.query.get('f')
   const filter: QueueFilter = isFilter(rawFilter) ? rawFilter : 'active'
   const q = location.query.get('q') ?? ''
@@ -35,18 +28,30 @@ export default function Tickets({ rest }: AdminScreenProps) {
     [filter, q, selected],
   )
 
+  const backHref = href('/tickets', { f: filter === 'active' ? undefined : filter, q: q || undefined })
+
+  // 用户 / 订单抽屉：打开靠链接（留历史，浏览器后退即关上），换页签与关上回写地址（replace）
+  const drawer = drawerOf(location.query)
+  const base = { f: filter === 'active' ? undefined : filter, q }
+  const drawerHref = (d: TicketDrawer) => href(`/tickets/${encodeURIComponent(selected ?? '')}`, ticketQuery(base, d))
+  const setDrawer = (d: TicketDrawer | null) => {
+    if (selected) navigate(`/tickets/${encodeURIComponent(selected)}`, { replace: true, query: ticketQuery(base, d) })
+  }
+
   return (
-    <div className={css.page}>
+    <div className={`${css.screen} ${selected ? css.pickDetail : css.pickList}`}>
       <Queue
         filter={filter}
         query={q}
-        params={queueParams(filter, me.data?.user_id, q)}
+        params={queueParams(filter, q)}
         selected={selected}
-        canWrite={can('ops.ticket.write')}
         onFilter={(f) => setQuery({ f })}
-        onQuery={(text) => setQuery({ q: text })}
+        onSearch={(text) => setQuery({ q: text })}
+        onOpenSettings={() => setSettings(true)}
       />
-      <Detail id={selected} />
+      <Detail id={selected} backHref={backHref} drawer={drawer} drawerHref={drawerHref} onDrawer={setDrawer} />
+      <TicketSettingsDialog open={settings} onClose={() => setSettings(false)} />
     </div>
   )
 }
+

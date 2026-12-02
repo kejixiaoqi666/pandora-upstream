@@ -1,107 +1,208 @@
-/**
- * [INPUT]: 依赖 ../core/theme 的 useTheme / toggleTheme，依赖 ../core/router 的 href，依赖 ../shell/runtime 的 useRuntime / signOut，依赖 ../shell/Logo，依赖 ../ui 的 Menu，依赖 ./me、./modules 与 ./tasks 的 useDashboardTasks / taskCount，依赖 ./Sidebar.module.css
- * [OUTPUT]: 对外提供 Sidebar
- * [POS]: admin 外框的深色侧栏（管理后台.dc.html aside）：字标与版本号、⌘K 入口、六组导航（只列有读权限的模块，整组没有就不显示组名；工单 / 营销徽标取 GET v1/dashboard/tasks）、底部账户块与向上弹出的账户菜单（主题、改密码、打开门户、退出）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
+import { HugeiconsIcon } from '@hugeicons/react'
 import { href } from '../core/router'
-import { toggleTheme, useTheme } from '../core/theme'
+import { setTheme, useTheme } from '../core/theme'
+import { parseScalePref, resolveScale, SCALE_CHOICES, setScalePref, useScalePref } from './scale'
 import { Logo } from '../shell/Logo'
 import { signOut, useRuntime } from '../shell/runtime'
-import { Menu } from '../ui'
-import { identityLabels, type AdminMe } from './me'
-import { MODULES, NAV_GROUPS, canReadModule, modulePath, type ModuleKey, type Permissions } from './modules'
-import { taskCount, useDashboardTasks } from './tasks'
+import { IconButton, Menu } from '../ui'
+import { Avatar, cx } from './kit'
+import { useAdminMe } from './me'
+import { MODULES, NAV_FOOT, NAV_GROUPS, modulePath, type ModuleKey } from './modules'
+import {
+  LOGOUT_ICON,
+  NAV_ICONS,
+  PASSWORD_ICON,
+  PORTAL_ICON,
+  SEARCH_ICON,
+  TELEGRAM_ICON,
+  TWO_FACTOR_ICON,
+  THEME_ICONS,
+} from './nav-icons'
+import { PALETTE_SHORTCUT } from './shortcut'
+import { useAdminSiteName, usePortalUrl } from './site'
+import { guardBadges } from './screens/guard/behaviorLogic'
+import { useGuardAttention } from './screens/guard/behaviorQueries'
+import { useAlertCount } from './screens/security/alertsQueries'
+import { formatWait, navBadges, ticketAlert, useDashboardTasks, type NavBadge } from './tasks'
 import css from './Sidebar.module.css'
 
-// 侧栏徽标：GET v1/dashboard/tasks（后端已实现），只在有 ops.dashboard.read 时请求；
-// 与仪表盘「需要处理」共用同一个查询（./tasks）。条目按各自读权限过滤，缺的条目就不显示徽标
-function useNavBadges(enabled: boolean): Partial<Record<ModuleKey, number>> {
-  const { data } = useDashboardTasks(enabled)
-  return { tickets: taskCount(data?.items, 'tickets_open'), marketing: taskCount(data?.items, 'withdrawals_pending') }
-}
-
-export function Sidebar({
-  current,
-  me,
-  perms,
-  onOpenPalette,
-  onChangePassword,
-}: {
+export interface SidebarProps {
   current: ModuleKey
-  me: AdminMe | undefined
-  /** undefined = GET v1/me 还没回来，导航先不画，免得无权限的入口闪一下 */
-  perms: Permissions | undefined
+  /** 窄屏抽屉是否打开（样式用） */
+  open: boolean
+  /** 窄屏抽屉收着：整块 inert，Tab 与读屏都跳过 */
+  offscreen: boolean
   onOpenPalette: () => void
   onChangePassword: () => void
-}) {
-  const runtime = useRuntime()
+  onTwoFactor: () => void
+  onBindTelegram: () => void
+  onMySubscription: () => void
+}
+
+export function Sidebar(p: SidebarProps) {
+  const { current, open, offscreen, onOpenPalette, onChangePassword, onTwoFactor, onBindTelegram, onMySubscription } = p
+  const siteName = useAdminSiteName()
+  const portal = usePortalUrl()
   const theme = useTheme()
-  const badges = useNavBadges(me?.permissions.includes('ops.dashboard.read') ?? false)
-  const who = identityLabels(me)
+  const scalePref = useScalePref()
+  const runtime = useRuntime()
+  const me = useAdminMe().data
+  const name = me?.display_name || '管理员'
+  const email = me?.email ?? ''
+
+  const { data } = useDashboardTasks()
+  const guardNav = guardBadges(useGuardAttention().data, useAlertCount()).nav
+  const badges: Partial<Record<ModuleKey, NavBadge>> = { ...navBadges(data?.items), ...(guardNav ? { security: guardNav } : {}) }
+  const alert = ticketAlert(data?.items)
+
+  const icon = (el: typeof PASSWORD_ICON) => (
+    <HugeiconsIcon icon={el} size={16} strokeWidth={1.6} aria-hidden="true" />
+  )
+
+  const navItem = (key: ModuleKey) => {
+    const on = key === current
+    const badge = badges[key]
+    return (
+      <a key={key} href={href(modulePath(key))} className={css.na} aria-current={on ? 'page' : undefined}>
+        <HugeiconsIcon icon={NAV_ICONS[key]} size={16} strokeWidth={1.6} aria-hidden="true" />
+        <span>{MODULES[key].title}</span>
+        {badge != null && (
+          // 数字不进链接的无障碍名称：浏览器用例按「工单」等精确名找导航链接；数量在仪表盘待办与提醒卡里读得到。
+          // 悬停提示写清数的是什么（如「超时未支付订单 2 个」），免得和页内别的「待处理」对错口径
+          <span className={cx(css.ct, badge.hot && css.hot)} aria-hidden="true" title={badge.label}>
+            {badge.count > 99 ? '99+' : badge.count}
+          </span>
+        )}
+      </a>
+    )
+  }
 
   return (
-    <aside className={css.sidebar}>
-      <div className={css.brand}>
-        <Logo size={21} className={css.logo} />
-        <span className={css.release}>{__APP_RELEASE__}</span>
+    <aside
+      id="admin-sidebar"
+      className={cx(css.side, open && css.open)}
+      inert={offscreen || undefined}
+    >
+      <div className={css.team}>
+        <Logo size={22} wordmark={false} />
+        <b title={siteName}>{siteName}</b>
       </div>
-      <button type="button" className={css.search} onClick={onOpenPalette}>
-        <span>搜索或跳转…</span>
-        <kbd className={css.kbd}>⌘K</kbd>
+
+      <button type="button" className={css.find} onClick={onOpenPalette} aria-label={`搜索或跳转（${PALETTE_SHORTCUT}）`}>
+        <HugeiconsIcon icon={SEARCH_ICON} size={16} strokeWidth={1.6} aria-hidden="true" />
+        <span>搜索…</span>
+        <kbd>{PALETTE_SHORTCUT}</kbd>
       </button>
-      <nav className={css.nav} aria-label="主导航">
-        {NAV_GROUPS.map(([group, all]) => {
-          const keys = perms ? all.filter((key) => canReadModule(key, perms)) : []
-          if (keys.length === 0) return null
-          return (
-            <div key={group} className={css.group}>
-              <div className={css.groupLabel}>{group}</div>
-              {keys.map((key) => {
-                const on = key === current
-                const badge = badges[key] ?? 0
-                return (
-                  <a key={key} href={href(modulePath(key, null, perms))} className={on ? `${css.item} ${css.on}` : css.item} aria-current={on ? 'page' : undefined}>
-                    <span className={css.dot} aria-hidden="true" />
-                    <span className={css.itemLabel}>{MODULES[key].title}</span>
-                    {badge > 0 && <span className={css.badge}>{badge > 99 ? '99+' : badge}</span>}
-                  </a>
-                )
-              })}
-            </div>
-          )
-        })}
+
+      <nav aria-label="主导航" className={css.nav}>
+        {NAV_GROUPS.map(([title, keys]) => (
+          <div key={title ?? '_'}>
+            {title != null && <p className={css.grp}>{title}</p>}
+            {keys.map(navItem)}
+          </div>
+        ))}
+        {/* 底部单列：安全。日常不用看，所以不在分组里，只在有待处理时亮徽标 */}
+        <div className={css.navFoot}>{NAV_FOOT.map(navItem)}</div>
       </nav>
-      <Menu
-        label="账户"
-        placement="top"
-        align="start"
-        className={css.account}
-        menuClassName={css.accountMenu}
-        triggerClassName={css.accountButton}
-        trigger={
-          <>
-            <span className={css.avatar} aria-hidden="true">
-              {who.initial}
-            </span>
-            <span className={css.who}>
-              <span className={css.whoTitle}>{who.title}</span>
-              <span className={css.whoSub}>{who.subtitle}</span>
-            </span>
-            <span className={css.more} aria-hidden="true">
-              ⋯
-            </span>
-          </>
-        }
-        entries={[
-          { key: 'theme', label: `切换到${theme === 'dark' ? '浅色' : '深色'}模式`, onSelect: toggleTheme },
-          { key: 'password', label: '修改我的密码', onSelect: onChangePassword },
-          // 门户与后台同域，后台在前缀下，入口页的上一级就是门户根
-          { key: 'portal', label: '打开用户门户 ↗', onSelect: () => window.open('../', '_blank', 'noopener') },
-          { kind: 'separator', key: 'sep' },
-          { key: 'logout', label: '退出登录', danger: true, onSelect: () => void signOut(runtime) },
-        ]}
-      />
+
+      {alert != null && current !== 'dash' && current !== 'tickets' && (
+        <a href={href(modulePath('tickets'), { f: 'todo' })} className={css.alert}>
+          <b>
+            <i aria-hidden="true" />
+            {alert.count} 个工单没回复
+          </b>
+          {alert.oldestWaitSeconds != null && <span>最久的等了 {formatWait(alert.oldestWaitSeconds)}</span>}
+        </a>
+      )}
+
+      <div className={css.foot}>
+        <Menu
+          label="账户"
+          placement="top"
+          align="start"
+          className={css.acctWrap}
+          triggerClassName={css.acct}
+          menuClassName={css.acctMenu}
+          triggerLabel={`${name}，账户菜单`}
+          trigger={
+            <>
+              <Avatar text={name} />
+              <span className={css.acctName}>{name}</span>
+            </>
+          }
+          header={
+            <div className={css.mh}>
+              <b>{name}</b>
+              <small>{email}</small>
+            </div>
+          }
+          entries={[
+            {
+              key: 'my-subscription',
+              label: '我的订阅',
+              icon: icon(PORTAL_ICON),
+              onSelect: onMySubscription,
+            },
+            {
+              key: 'password',
+              label: '修改密码',
+              icon: icon(PASSWORD_ICON),
+              onSelect: onChangePassword,
+            },
+            {
+              key: 'two-factor',
+              label: '两步验证',
+              icon: icon(TWO_FACTOR_ICON),
+              onSelect: onTwoFactor,
+            },
+            {
+              key: 'telegram',
+              label: '绑定 Telegram',
+              icon: icon(TELEGRAM_ICON),
+              onSelect: onBindTelegram,
+            },
+            {
+              kind: 'choice',
+              key: 'theme',
+              label: '外观',
+              options: [
+                { value: 'light', label: '浅色' },
+                { value: 'dark', label: '深色' },
+              ],
+              value: theme,
+              onChange: (v) => setTheme(v === 'dark' ? 'dark' : 'light'),
+            },
+            {
+              kind: 'choice',
+              key: 'scale',
+              label: '界面大小',
+              // 「自动」后面写出现在实际放大几倍，看不出变化时一眼就知道是没放大还是放大了不够
+              options: SCALE_CHOICES.map((c) => ({
+                value: c.value,
+                label: c.value === 'auto' ? `自动 ${resolveScale('auto', window.innerWidth, window.devicePixelRatio)}×` : c.label,
+              })),
+              value: scalePref,
+              onChange: (v) => setScalePref(parseScalePref(v)),
+            },
+            { kind: 'separator', key: 'sep' },
+            {
+              key: 'logout',
+              label: '退出登录',
+              icon: icon(LOGOUT_ICON),
+              onSelect: () => void signOut(runtime),
+            },
+          ]}
+        />
+        <a className={css.ib} href={portal} target="_blank" rel="noopener" aria-label="打开用户端" title="打开用户端">
+          <HugeiconsIcon icon={PORTAL_ICON} size={16} strokeWidth={1.6} aria-hidden="true" />
+        </a>
+        <IconButton
+          label={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
+          icon={THEME_ICONS[theme]}
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          className={css.ib}
+        />
+      </div>
     </aside>
   )
 }

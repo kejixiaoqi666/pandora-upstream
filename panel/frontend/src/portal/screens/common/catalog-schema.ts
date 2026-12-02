@@ -1,42 +1,40 @@
-/**
- * [INPUT]: 依赖 zod
- * [OUTPUT]: 对外提供 RESET_STRATEGIES、priceSchema / Price、planSchema / Plan
- * [POS]: portal/screens/common 的套餐目录形状层（纯 zod，不碰 React）：契约门户-03 GET v1/plans 的一行（含修订 R69、R99、R100）；catalog.ts 转出并在其上建查询与文案，tests/mock-portal.test.ts 直接拿它核对假后端
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { z } from 'zod'
 
 // ---------------------------------------------------------------------------
-// GET v1/plans（修订 R69 的四个字段写成可选：旧后端缺席时文案降级；R99 / R100 的三个字段按契约必填）
+// GET v1/plans（Go catalog/handler 的 portalPlan，都没有 omitempty）：
+// 订阅套餐（kind=subscription）按时间算，月 / 季 / 半年 / 年四档价，traffic_bytes 是每期的流量；
+// 一次性套餐（kind=one_time）只有一档 one_time 价，traffic_bytes 是总流量，validity_days 为 null 即永久。
+// reset 为 null 表示没开流量重置；limit 为 null 表示不限次数。没有币种，只有人民币。
 // ---------------------------------------------------------------------------
-export const RESET_STRATEGIES = ['never', 'natural_month', 'billing_cycle', 'fixed_day'] as const
+export const PLAN_KINDS = ['subscription', 'one_time'] as const
+export type PlanKind = (typeof PLAN_KINDS)[number]
 
-export const priceSchema = z.object({
+const priceSchema = z.object({
   id: z.string(),
-  currency: z.string(),
-  unit_amount: z.number().int(),
-  billing_interval: z.enum(['day', 'week', 'month', 'quarter', 'year', 'one_time']),
+  billing_interval: z.enum(['month', 'year', 'one_time']),
   interval_count: z.number().int(),
-  trial_days: z.number().int(),
+  unit_amount: z.number().int(),
+  validity_days: z.number().int().nullable(),
 })
 export type Price = z.output<typeof priceSchema>
 
 export const planSchema = z.object({
   id: z.string(),
-  code: z.string(),
   name: z.string(),
   description: z.string().nullable(),
-  version: z.number().int().nullable(),
-  max_devices: z.number().int().nullable(),
-  quotas: z.array(z.object({ metric: z.string(), limit: z.number().int().nullable(), unit: z.string(), period: z.enum(['total', 'cycle', 'day', 'month']) })),
-  prices: z.array(priceSchema),
-  quota_reset_strategy: z.enum(RESET_STRATEGIES).optional(),
-  quota_reset_day: z.number().int().nullable().optional(),
-  allow_renewal: z.boolean().optional(),
-  allow_upgrade: z.boolean().optional(),
-  // 修订 R99：当前发布版本的限速（kbps），null = 不限；R100：卖点（按顺序）与「推荐」
-  throttle_kbps: z.number().int().positive().nullable(),
-  highlights: z.array(z.string()),
+  kind: z.enum(PLAN_KINDS),
+  /** 订阅套餐的流量多久给一份：cycle = 随计费周期（说「每期」），month = 每月一份（说「每月」）；一次性套餐恒为 cycle */
+  traffic_reset: z.enum(['cycle', 'month']),
   recommended: z.boolean(),
+  /** 假 = 不接新购（另买一份、一次性叠加）；已持有的按 allow_renewal 续。选购页与「再买一份」不列 */
+  allow_new_purchase: z.boolean(),
+  allow_renewal: z.boolean(),
+  /** 订阅套餐是每期流量，一次性套餐是总流量；null = 不限 */
+  traffic_bytes: z.number().int().nullable(),
+  max_devices: z.number().int().nullable(),
+  /** 全程限速（kbps），null = 不限 */
+  throttle_kbps: z.number().int().positive().nullable(),
+  prices: z.array(priceSchema),
+  reset: z.object({ price: z.number().int(), limit: z.number().int().nullable() }).nullable(),
 })
 export type Plan = z.output<typeof planSchema>

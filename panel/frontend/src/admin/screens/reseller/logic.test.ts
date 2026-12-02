@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest'
+import { discountText, memberDiscountText, noteProblem, ownDiscountBody, parseFilter, rejectReasonProblem, settingsBody, settingsToForm } from './logic'
+
+describe('分销设置表单', () => {
+  it('万分比与百分数互转；折扣说法', () => {
+    expect(settingsToForm({ enabled: true, discount_bp: 1250, daily_limit: 200 })).toEqual({ enabled: true, discount: '12.5', dailyLimit: '200' })
+    expect(discountText(0)).toBe('不打折')
+    expect(discountText(2000)).toBe('打 8 折')
+    expect(discountText(1250)).toBe('打 8.75 折')
+    expect(discountText(9000)).toBe('打 1 折')
+  })
+
+  it('整份请求体：合法时按万分比发', () => {
+    expect(settingsBody({ enabled: false, discount: '12.5', dailyLimit: '300' })).toEqual({ body: { enabled: false, discount_bp: 1250, daily_limit: 300 } })
+    expect(settingsBody({ enabled: true, discount: ' 0 ', dailyLimit: '1' })).toEqual({ body: { enabled: true, discount_bp: 0, daily_limit: 1 } })
+  })
+
+  it('越界与格式错误标到与后端同名的键，文案同 Go', () => {
+    expect(settingsBody({ enabled: true, discount: '90.01', dailyLimit: '2001' })).toEqual({
+      errors: { discount_bp: '折扣要在 0 到 90% 之间', daily_limit: '每天上限要在 1 到 2000 份之间' },
+    })
+    expect(settingsBody({ enabled: true, discount: '1.234', dailyLimit: '1.5' })).toMatchObject({ errors: { discount_bp: expect.any(String), daily_limit: expect.any(String) } })
+    expect(settingsBody({ enabled: true, discount: '', dailyLimit: '' })).toMatchObject({ errors: { discount_bp: expect.any(String), daily_limit: expect.any(String) } })
+  })
+
+  it('驳回原因与备注选填、最多 200 字', () => {
+    expect(rejectReasonProblem('')).toBeUndefined()
+    expect(rejectReasonProblem('字'.repeat(200))).toBeUndefined()
+    expect(rejectReasonProblem('字'.repeat(201))).toBe('原因最多 200 个字')
+    expect(noteProblem('字'.repeat(201))).toBe('备注最多 200 个字')
+  })
+
+  it('地址筛选只认登记的值', () => {
+    expect(parseFilter('active', ['active', 'suspended'] as const)).toBe('active')
+    expect(parseFilter('x', ['active'] as const)).toBe('')
+    expect(parseFilter(null, ['active'] as const)).toBe('')
+  })
+})
+
+describe('专属折扣', () => {
+  it('留空改回统一，百分数按万分比发，越界报错', () => {
+    expect(ownDiscountBody('  ')).toEqual({ body: { discount_bp: null } })
+    expect(ownDiscountBody('30')).toEqual({ body: { discount_bp: 3000 } })
+    expect(ownDiscountBody('12.5')).toEqual({ body: { discount_bp: 1250 } })
+    expect(ownDiscountBody('90.01')).toMatchObject({ error: expect.stringContaining('90%') })
+    expect(ownDiscountBody('七折')).toMatchObject({ error: expect.any(String) })
+  })
+
+  it('列表说法：专属优先，没设写跟的统一值', () => {
+    expect(memberDiscountText(3000, 2000)).toBe('打 7 折（专属）')
+    expect(memberDiscountText(null, 2000)).toBe('打 8 折（统一）')
+    expect(memberDiscountText(null, undefined)).toBe('跟统一折扣')
+  })
+})

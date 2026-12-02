@@ -1,0 +1,112 @@
+import { useMemo, useState } from 'react'
+import { Button, Checkbox, Input, Modal, QueryView, Select, TextArea } from '../../../ui'
+import { missingCapabilities } from './infra'
+import css from './nodes.module.css'
+import { useServerInstances } from './queries'
+import { cutoverDraftErrors, cutoverNodeDrafts, cutoverRequestNodes, cutoverTargetBlock, cutoverTargetLabel } from './serverCutover'
+import type { NodeRow, Server } from './schemas'
+import { useCutoverServer } from './serverActions'
+
+export function ServerCutoverModal({ server, nodes, onClose }: {
+  server: Server
+  nodes: readonly NodeRow[]
+  onClose: () => void
+}) {
+  const instances = useServerInstances(server.id)
+  const [targetId, setTargetId] = useState('')
+  const [reason, setReason] = useState('')
+  const [drafts, setDrafts] = useState(() => cutoverNodeDrafts(nodes, server.id, ''))
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const cutover = useCutoverServer(() => onClose())
+  const target = instances.data?.find((i) => i.id === targetId) ?? null
+
+  const options = useMemo(() => (instances.data ?? []).map((i) => ({
+    value: i.id,
+    label: cutoverTargetLabel(i),
+    disabled: cutoverTargetBlock(i) !== null,
+  })), [instances.data])
+
+  const chooseTarget = (id: string) => {
+    const picked = instances.data?.find((i) => i.id === id) ?? null
+    setTargetId(id)
+    if (picked?.remote_ip) setDrafts((old) => old.map((n) => ({ ...n, to_host: picked.remote_ip })))
+  }
+
+  const submit = () => {
+    const found = cutoverDraftErrors(drafts)
+    if (!targetId) found.target_instance_id = '必须选择已准备的目标机器'
+    setErrors(found)
+    if (Object.keys(found).length > 0) return
+    cutover.mutate({
+      server,
+      targetInstanceId: targetId,
+      reason,
+      nodes: cutoverRequestNodes(drafts),
+    })
+  }
+
+  return (
+    <Modal open onClose={onClose} size="lg" title={`更换机器 · ${server.name}`} dismissible={!cutover.isPending}>
+      <div className={css.cutoverForm}>
+        <div className={css.faint}>先让新旧机器并行。这里一次切换所选节点的对外地址；提交只表示地址已切换，不表示真实客户端已经验收。</div>
+        <QueryView query={instances} rows={2} isEmpty={(list) => list.length === 0} empty={<div className={css.error}>还没有机器接入，请先点“加一台机器”。</div>}>
+          {() => (
+            <>
+              <Select
+                label="目标机器"
+                placeholder="选择在线且配置已应用的机器"
+                options={options}
+                value={targetId}
+                error={errors.target_instance_id}
+                disabled={cutover.isPending}
+                onChange={(e) => chooseTarget(e.target.value)}
+              />
+              {target ? (
+                <div className={css.cutoverTargetFacts}>
+                  <span>配置 {target.nodes.config_current}/{target.nodes.expected}</span>
+                  <span>运行 {target.nodes.running}/{target.nodes.expected}</span>
+                  <span>{missingCapabilities(target)?.length ? `缺 ${missingCapabilities(target)!.length} 项可选能力，提交时按所选节点复核` : '能力清单无已知缺项'}</span>
+                </div>
+              ) : null}
+            </>
+          )}
+        </QueryView>
+
+        <div>
+          <div className={css.sectionTitle}>切换节点</div>
+          <div className={css.faint}>默认选择在役节点；停用节点可按需勾选。新地址可改成真实入口域名，不必等于机器上报 IP。</div>
+        </div>
+        {errors.nodes ? <div className={css.error}>{errors.nodes}</div> : null}
+        <div className={css.cutoverNodes}>
+          {drafts.map((n, index) => (
+            <div key={n.id} className={css.cutoverNode}>
+              <Checkbox
+                checked={n.selected}
+                disabled={cutover.isPending}
+                label={n.name}
+                onChange={(e) => setDrafts((old) => old.map((x, j) => j === index ? { ...x, selected: e.target.checked } : x))}
+              />
+              <div className={css.cutoverHosts}>
+                <Input label="当前地址" mono value={n.from_host} disabled />
+                <Input
+                  label="新地址"
+                  mono
+                  value={n.to_host}
+                  disabled={!n.selected || cutover.isPending}
+                  error={errors[n.id]}
+                  onChange={(e) => setDrafts((old) => old.map((x, j) => j === index ? { ...x, to_host: e.target.value } : x))}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+        <TextArea label="原因（选填）" rows={2} value={reason} disabled={cutover.isPending} hint="最多 500 个字符，写入审计记录。" onChange={(e) => setReason(e.target.value)} />
+        <div className={css.cutoverWarning}>切换后请立即用真实客户端验收。验收前不要吊销旧机器；失败时重新打开本向导，把地址切回旧值。</div>
+        <div className={css.formActions}>
+          <Button size="dialog" variant="ghost" disabled={cutover.isPending} onClick={onClose}>取消</Button>
+          <Button size="dialog" variant="primary" busy={cutover.isPending} onClick={submit}>切换地址</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}

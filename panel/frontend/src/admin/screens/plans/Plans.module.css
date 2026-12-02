@@ -1,641 +1,314 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供套餐页（左栏卡片、详情、价格 / 线路 / 版本三卡、向导、销售设置抽屉）与流量包标签用到的类名
- * [POS]: admin/screens/plans 的唯一样式表，数值取自 管理后台-04-套餐.dc.html（左栏 220–280、卡片 12/14 内边距、价格与线路两卡 320 起自适应（设计稿 340，见 .cards）、版本行 52 / 1fr / 110 / 150 四列、向导 720 宽左 200 步骤栏），只引用令牌不写色值
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
 /* ===========================================================================
- * 通用小件
+ * 套餐列表 + 新建弹窗（详情弹窗的样式另有人写）
+ * 只引用全局令牌；后台直角、层次靠线，不写圆角与阴影
  * ========================================================================= */
-.muted {
-  color: var(--text-2);
+
+/* --- 列表 --- */
+/* 筛选条与表格之间 12（样稿 .filters 的下边距） */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.small {
+/* 单元格两行布局：主行 + 灰色小字 */
+.cellName {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.nameText {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 灰色小字（代码、价格副行、额度副行），单独一行 */
+.subText {
+  display: block;
+  overflow: hidden;
   color: var(--text-3);
-  font-size: var(--fs-caption);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* 手机上表格按屏宽排：名字与副行折行，不把表撑宽 */
+@media (max-width: 639px) {
+  .nameText,
+  .subText {
+    white-space: normal;
+  }
+}
+
+/* 等宽数字（价格、有效订阅数） */
+.monoText {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 等宽（套餐代码） */
 .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-.dangerText {
-  color: var(--danger);
+/* 线路警告色 */
+.warnText {
+  color: var(--warn);
 }
 
-.spacer {
-  flex: 1;
+/* 窄屏防竖排：主文字单行不换行 */
+.nowrap {
+  white-space: nowrap;
 }
 
-.stack {
+/* --- 新建弹窗 --- */
+.formStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-20);
+}
+
+/* 两列网格（窄屏一列） */
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-16);
+}
+
+@media (max-width: 639px) {
+  .grid2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 小节：加粗标题 + 一条墨线 */
+.section {
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-  min-width: 0;
 }
 
-.stack p {
+.sectionTitle {
   margin: 0;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--text);
+  font-size: inherit;
+  font-weight: var(--fw-semibold);
 }
 
-.grid2 {
+.sectionNote {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+/* 额度小节顶部的「流量清零方式」：标签、分段单选、一句说明 */
+.resetKind {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.resetKindLabel {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+}
+
+/* 类型卡：两张并排的单选卡 */
+.typeGroup {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-12);
 }
 
-.grid3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-12);
+@media (max-width: 639px) {
+  .typeGroup {
+    grid-template-columns: 1fr;
+  }
 }
 
-.toggles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-12) var(--space-20);
-}
-
-/* 无外框的 fieldset（多选组） */
-.fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.fieldError {
-  margin: 0;
-  color: var(--danger);
-  font-size: var(--fs-caption);
-}
-
-/* 字段组标题：与 ui/Field 的 label 同字号同色 */
-.legend {
-  margin-bottom: var(--space-4);
-  padding: 0;
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-}
-
-/* 卖点一行：输入框 + 移除 */
-.highlightRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-8);
-}
-
-/* 提示条：警示（无可用节点）与说明 */
-.note {
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--warn-line);
-  border-radius: var(--radius-md);
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-size: var(--fs-body-sm);
-}
-
-.noteBlock {
-  display: block;
-  margin-top: var(--space-8);
-}
-
-.noteInfo {
-  border-color: var(--info-line);
-  background: var(--info-soft);
-  color: var(--info);
-}
-
-/* 「高级」折叠：原生 details，summary 做成文字按钮 */
-.advanced > summary {
-  width: fit-content;
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-  cursor: pointer;
-  list-style: none;
-}
-
-.advanced > summary::-webkit-details-marker {
-  display: none;
-}
-
-.advanced > summary::before {
-  content: '▸ ';
-}
-
-.advanced[open] > summary::before {
-  content: '▾ ';
-}
-
-.advanced[open] > summary {
-  margin-bottom: var(--space-12);
-}
-
-/* ===========================================================================
- * 套餐标签：左栏卡片 + 右侧详情
- * ========================================================================= */
-.catalog {
-  display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-16);
-}
-
-.rail {
+.typeCard {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-}
-
-.planCard {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
   font: inherit;
   text-align: left;
-  text-decoration: none;
+  white-space: normal;
   cursor: pointer;
 }
 
-.planCard:hover {
-  border-color: var(--border-hover);
+.typeCardActive {
+  border-color: var(--text);
+  background: var(--surface-2);
 }
 
-.planCard:focus-visible {
-  outline: 2px solid var(--focus-ring);
+.typeCard:focus-visible {
+  outline: 2px solid var(--text);
   outline-offset: 1px;
 }
 
-.planCard[aria-current='true'] {
-  border-color: var(--text);
-}
-
-.planCardArchived {
-  opacity: 0.6;
-}
-
-.cardHead {
+.typeCardHead {
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  min-width: 0;
+  font-weight: var(--fw-semibold);
 }
 
-.cardName {
+/* 单选圆点：方框 + 选中内芯（后台直角） */
+.radioDot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--text);
+}
+
+.radioDotInner {
+  width: 6px;
+  height: 6px;
+  background: var(--text);
+}
+
+.typeCardDesc {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.5;
+}
+
+/* 开关行：开关 + 右侧小字 */
+.switchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+.switchMeta {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+/* 线路开关行 */
+.poolRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-4) 0;
+}
+
+.poolMeta {
+  flex: none;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+}
+
+/* 表单错误（线路下的 alert、正文最后的汇总） */
+.formError {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-body-sm);
+}
+
+/* 列表下方「另有 N 个停售且没人用的套餐」：文字按钮 */
+.hiddenHint {
+  align-self: flex-start;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--info);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hiddenHint:hover {
+  text-decoration: underline;
+}
+
+/* 列表价格列「· 共 N 档」：接在主价格后面的灰字 */
+.moreText {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+/* 吃满格宽的一行省略号（权限组列） */
+.ellipsisBlock {
+  display: block;
   overflow: hidden;
-  font-weight: var(--fw-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cardCode {
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
-}
-
-.cardHead > :last-child {
-  margin-left: auto;
-  flex: none;
-}
-
-.cardMeta {
-  display: flex;
-  gap: var(--space-12);
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-}
-
-.cardMeta > :last-child {
-  margin-left: auto;
-}
-
-.detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-16);
-  min-width: 0;
-  container-type: inline-size;
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-16);
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.headText {
-  flex: 1;
-  min-width: 240px;
-}
-
-.headTitle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.headTitle h2 {
-  margin: 0;
-  font-size: var(--fs-h3);
-  font-weight: var(--fw-semibold);
-}
-
-.desc {
-  margin: 4px 0 0;
-  color: var(--text-2);
-  text-wrap: pretty;
-}
-
-.headActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
-
-.headWide {
-  width: 100%;
-}
-
-/* 设计稿是 340 起；1280 宽时详情栏正好卡在两列的临界点，有没有滚动条就会来回跳，放宽到 320 让 1280 稳定两列、960 稳定一列 */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  align-items: start;
-  gap: var(--space-16);
-}
-
-.cardSub {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  font-weight: var(--fw-regular);
-}
-
-/* 价格行 */
-.priceRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.priceRowArchived {
-  opacity: 0.45;
-}
-
-.amount {
-  width: 96px;
-  flex: none;
-  font-family: var(--font-mono);
-  font-weight: var(--fw-medium);
-}
-
-.priceMeta {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  color: var(--text-2);
-}
-
-.addPrice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  padding: 12px 16px;
-}
-
-/* 卡片两列并排时很窄：币种定宽，金额与周期分余下的宽度，按钮放不下就折到下一行 */
-.addPriceRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-8);
-}
-
-.addPriceRow > :nth-child(1) {
-  flex: 0 0 84px;
-}
-
-.addPriceRow > :nth-child(2) {
-  flex: 1 1 84px;
-}
-
-.addPriceRow > :nth-child(3) {
-  flex: 1 1 112px;
-}
-
-.addPriceRow > :nth-child(4) {
-  flex: none;
-}
-
-.customPeriod {
-  display: grid;
-  grid-template-columns: 84px 96px;
-  gap: var(--space-8);
-}
-
-/* 节点池 chip（向导第 4 步同款） */
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  padding: 14px 16px;
-}
-
-.chips.inline {
-  padding: 0;
-}
-
-.chip {
+/* 行末「⋯」菜单按钮 */
+/* 行末：「编辑」文字动作 + 「⋯」菜单，靠右排一行（同用户列表） */
+.rowActs {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-8);
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.chip[aria-pressed='true'] {
-  border-color: var(--text);
-  background: var(--surface-3);
-}
-
-.chip:disabled {
-  cursor: default;
-}
-
-.chip:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.chipBox {
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 3px;
-  background: var(--surface);
-}
-
-.chip[aria-pressed='true'] .chipBox {
-  border-color: var(--text);
-  background: var(--text);
-}
-
-.chipCount {
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
-}
-
-.cardFoot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: 0 16px 14px;
-}
-
-.cardPad {
-  padding: 14px 16px;
-}
-
-/* 版本行 */
-.version {
-  display: flex;
-  flex-direction: column;
-  border-bottom: 1px solid var(--border);
-}
-
-.version:last-child {
-  border-bottom: 0;
-}
-
-.versionRow {
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) 110px 150px;
-  align-items: center;
-  gap: var(--space-12);
-  padding: 12px 16px;
-}
-
-.versionNo {
-  font-family: var(--font-mono);
-  font-weight: var(--fw-semibold);
-}
-
-.versionActions {
-  display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 2px;
+  white-space: nowrap;
 }
 
-.versionForm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-  padding: 0 16px 14px 80px;
-}
-
-.versionMain {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-  align-items: start;
-  gap: 10px;
-}
-
-.alignStart {
-  align-self: flex-start;
-}
-
-/* 与输入框同高的按钮：标签行留位后对齐输入框 */
-.alignEnd {
-  align-self: end;
-}
-
-/* 960 宽时详情栏只有 370 左右：设计稿的 110 / 150 定宽列会把摘要挤成零宽，
- * 状态与操作改成按内容取宽，版本表单去掉 80 缩进、三格改两格 */
-@container (max-width: 600px) {
-  .versionRow {
-    grid-template-columns: 40px minmax(0, 1fr) auto auto;
-  }
-
-  .versionForm {
-    padding-left: 16px;
-  }
-
-  .versionMain,
-  .grid3 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .priceMeta {
-    overflow-wrap: anywhere;
-  }
-}
-
-/* ===========================================================================
- * 向导：左步骤栏 + 右表单
- * ========================================================================= */
-.wizard {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: var(--space-20);
-  min-height: 380px;
-}
-
-.steps {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-}
-
-.step {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 34px;
-  padding: 0 8px;
+.rowLink {
+  height: 28px;
+  padding: 0 7px;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font: inherit;
-  text-align: left;
+  font-size: 13px;
+  line-height: 1;
   cursor: pointer;
 }
 
-.step[aria-current='step'] {
-  background: var(--surface);
+.rowLink:hover {
+  background: var(--surface-3);
   color: var(--text);
 }
 
-.stepDone {
-  color: var(--text);
+/* 手机只留「⋯」，编辑从菜单进不了，点整行进详情 */
+@media (max-width: 639px) {
+  .rowLink {
+    display: none;
+  }
 }
 
-.stepMark {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--border);
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
-}
-
-.step[aria-current='step'] .stepMark {
-  background: var(--text);
-  color: var(--surface);
-}
-
-.stepDone .stepMark {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-
-.stepBad .stepMark {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.stepTitle {
-  margin: 0;
-  font-size: var(--fs-body);
-  font-weight: var(--fw-semibold);
-}
-
-.wizardPrice {
-  display: grid;
-  grid-template-columns: 110px 84px minmax(0, 1fr) 84px auto;
-  align-items: start;
-  gap: var(--space-8);
-}
-
-.summary {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr);
-  row-gap: var(--space-8);
-  margin: 0;
-  padding: 14px;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-}
-
-.summaryRow {
-  display: contents;
-}
-
-.summary dt {
-  color: var(--text-3);
-}
-
-.summary dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* ===========================================================================
- * 流量包标签
- * ========================================================================= */
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-12);
-  margin-bottom: var(--space-12);
-}
-
-.tableCard {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.tableCard > div:first-child {
+.menuTrigger {
+  width: 32px;
+  height: 32px;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.packName {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-}
-
-.rowActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-12);
+.menuTrigger:hover {
+  background: var(--surface-3);
+  color: var(--text);
 }

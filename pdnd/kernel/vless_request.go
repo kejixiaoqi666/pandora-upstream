@@ -1,15 +1,10 @@
-// [INPUT]: 依赖 core 的 User，依赖 vless_flow.go 的 addons 解码
-// [OUTPUT]: 包内提供 vlessDestination（各协议入站共用的目的地址）与 readVLESSRequest
-// [POS]: kernel 的 VLESS 请求头解析：从 vless.go 拆出。读版本、UUID（经 lookup 定位用户）、addons、命令与目的地址；vlessDestination 也被 Trojan、Shadowsocks（含 2022）、socks / http 与 naive 入站复用
-// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-
 package kernel
 
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
-	"net"
 	"net/netip"
 
 	"github.com/google/uuid"
@@ -17,26 +12,14 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 )
 
-type vlessDestination struct {
-	Command byte
-	Host    string
-	Domain  string
-	IP      netip.Addr
-	Port    uint16
-	// Flow 来自请求头里的 addons。空表示不启用流控。
-	Flow string
-	// Vision 表示这条连接后续要按 XTLS Vision 的帧格式收发。
-	Vision bool
-	// RawUUID 是握手里那 16 个原始字节。Vision 的首帧前缀要跟它逐字节
-	// 比对，从字符串再解析回去只是徒增一处可能失败的转换。
-	RawUUID [16]byte
-}
-
-func readVLESSRequest(conn net.Conn, lookup func(string) (core.User, bool)) (core.User, vlessDestination, error) {
+func readVLESSRequest(conn io.Reader, lookup func(string) (core.User, bool)) (core.User, vlessDestination, error) {
 	var out vlessDestination
 	var version [1]byte
-	if _, err := io.ReadFull(conn, version[:]); err != nil || version[0] != vlessVersion {
-		return core.User{}, out, fmt.Errorf("vless version 无效")
+	if _, err := io.ReadFull(conn, version[:]); err != nil {
+		return core.User{}, out, fmt.Errorf("vless version 无效: %w", err)
+	}
+	if version[0] != vlessVersion {
+		return core.User{}, out, base.MarkConnError(base.ConnErrProtocol, errVLESSVersionRejected)
 	}
 	var id [16]byte
 	if _, err := io.ReadFull(conn, id[:]); err != nil {
@@ -44,7 +27,10 @@ func readVLESSRequest(conn net.Conn, lookup func(string) (core.User, bool)) (cor
 	}
 	user, ok := lookup(uuid.UUID(id).String())
 	if !ok {
-		return core.User{}, out, fmt.Errorf("vless 用户未授权")
+		return core.User{}, out, base.MarkAuthAttempt(errVLESSUserRejected, id[:])
+	}
+	if recorder, ok := conn.(*vlessPreAuthRecorder); ok {
+		recorder.authenticated()
 	}
 	out.RawUUID = id
 	var addonLen [1]byte

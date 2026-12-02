@@ -3,19 +3,10 @@ package kernel
 import (
 	"context"
 	"fmt"
-	"io"
-	"strconv"
-	"sync"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 )
 
-type vmessXHTTPPacketSession struct {
-	duplex *XHTTPPacketDuplex
-	once   sync.Once
-	ctx    context.Context
-	cancel context.CancelFunc
-}
-
-func (a *vmessAdapter) startXHTTPPacketSession(id string) (*vmessXHTTPPacketSession, error) {
+func (a *vmessAdapter) startXHTTPPacketSession(id string) (*xhttp.SessionConn, error) {
 	if a.xhttpBroker == nil {
 		return nil, fmt.Errorf("vmess xhttp packet mode is not enabled")
 	}
@@ -34,16 +25,19 @@ func (a *vmessAdapter) startXHTTPPacketSession(id string) (*vmessXHTTPPacketSess
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
-	session := &vmessXHTTPPacketSession{duplex: duplex, ctx: ctx, cancel: cancel}
+	session := xhttp.NewSessionConn(duplex, ctx, cancel)
 	a.xhttpSessions[id] = session
 	a.wg.Add(1)
 	a.mu.Unlock()
-	session.once.Do(func() {
+	session.Once(func() {
 		go func() {
 			defer a.wg.Done()
-			conn := newXHTTPPacketConn(ctx, duplex)
+			conn := xhttp.NewPacketConn(ctx, duplex)
+			conn.SetOnAuth(func() { a.xhttpBroker.Authenticated(id) })
 			err := a.handleConn(ctx, conn)
 			cancel()
+			session.StopReaper()
+			_ = a.xhttpBroker.Close(id, err)
 			_ = duplex.Uplink.Close(err)
 			_ = duplex.Downlink.Close(err)
 			a.mu.Lock()
@@ -54,42 +48,8 @@ func (a *vmessAdapter) startXHTTPPacketSession(id string) (*vmessXHTTPPacketSess
 	return session, nil
 }
 
-func (a *vmessAdapter) xhttpPacketHandler(ctx context.Context, session XHTTPSession) error {
-	if session.Request != nil && session.Request.Method == "GET" {
-		packetSession, err := a.startXHTTPPacketSession(session.ID)
-		if err != nil {
-			return err
-		}
-		for {
-			packet, readErr := packetSession.duplex.Downlink.Read(ctx)
-			if readErr != nil {
-				if readErr == io.EOF || ctx.Err() != nil {
-					return nil
-				}
-				return readErr
-			}
-			if _, writeErr := session.Writer.Write(packet.Payload); writeErr != nil {
-				return writeErr
-			}
-			if flusher, ok := session.Writer.(interface{ Flush() }); ok {
-				flusher.Flush()
-			}
-		}
-	}
-	if session.Seq == "" {
-		return fmt.Errorf("vmess xhttp packet uplink sequence is required")
-	}
-	seq, err := strconv.ParseUint(session.Seq, 10, 64)
-	if err != nil {
-		return fmt.Errorf("vmess xhttp packet uplink sequence invalid: %w", err)
-	}
-	payload, err := io.ReadAll(session.Body)
-	if err != nil {
-		return err
-	}
-	packetSession, err := a.startXHTTPPacketSession(session.ID)
-	if err != nil {
-		return err
-	}
-	return packetSession.duplex.Uplink.Push(XHTTPPacket{Seq: seq, Payload: payload})
+func (a *vmessAdapter) xhttpPacketHandler(ctx context.Context, session xhttp.Session) error {
+	return xhttp.ServeSessionRequest(ctx, session, xhttp.DownlinkGrace(a.xhttpConfig.Mode), func() (*xhttp.SessionConn, error) {
+		return a.startXHTTPPacketSession(session.ID)
+	})
 }

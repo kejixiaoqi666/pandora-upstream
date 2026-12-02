@@ -1,12 +1,7 @@
-/**
- * [INPUT]: 依赖 react-dom/server 的 renderToStaticMarkup，依赖 ../core/api 的 ApiError，依赖 ./index 的全部组件
- * [OUTPUT]: 对外提供组件库的无障碍与结构测试
- * [POS]: ui 的单元测试：不引入 DOM 库，用服务端渲染核对角色、aria 属性与关键结构，Table 行的 Enter / 空格激活直接调用组件取元素树喂假按键事件；交互（方向键、弹层开合、焦点）在 showcase 里用浏览器验收
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { ApiError } from '../core/api'
 import {
   Button,
@@ -14,6 +9,7 @@ import {
   CountBadge,
   Drawer,
   Empty,
+  IconButton,
   Input,
   Menu,
   Modal,
@@ -42,6 +38,14 @@ describe('Button', () => {
     expect(out).toContain('disabled=""')
     expect(out).toContain('aria-busy="true"')
   })
+
+  it('IconButton renders accessible labels and svg icon', () => {
+    const out = html(<IconButton label="关闭" icon={Cancel01Icon} />)
+    expect(out).toContain('aria-label="关闭"')
+    expect(out).toContain('title="关闭"')
+    expect(out).toContain('type="button"')
+    expect(out).toContain('<svg')
+  })
 })
 
 describe('form controls', () => {
@@ -65,7 +69,7 @@ describe('form controls', () => {
   it('Select renders a disabled placeholder and every option', () => {
     const out = html(
       <Select
-        label="节点池"
+        label="权限组"
         placeholder="请选择"
         defaultValue=""
         options={[
@@ -74,15 +78,18 @@ describe('form controls', () => {
         ]}
       />,
     )
-    expect(out).toMatch(/<option value="" disabled=""[^>]*>请选择<\/option>/)
-    expect(out).toContain('<option value="jp" disabled="">东京</option>')
+    expect(out).toContain('role="combobox"')
+    expect(out).toContain('请选择')
+    expect(out).toContain('aria-haspopup="listbox"')
+    expect(out).toContain('aria-expanded="false"')
+    expect(out).not.toContain('role="listbox"')
   })
 
   it('Select emptyOption is a selectable empty value and replaces the placeholder', () => {
     const out = html(<Select label="用户组" emptyOption="全部用户组" placeholder="请选择" value="" onChange={noop} options={[{ value: 'vip', label: 'VIP' }]} />)
-    expect(out).toMatch(/<option value="" selected="">全部用户组<\/option>/)
+    expect(out).toContain('role="combobox"')
+    expect(out).toContain('全部用户组')
     expect(out).not.toContain('请选择')
-    expect(out).not.toMatch(/<option value=""[^>]*disabled/)
   })
 
   it('an empty-string error counts as no error: no red state, no alert, hint stays', () => {
@@ -98,6 +105,12 @@ describe('form controls', () => {
     const out = html(<Switch aria-label="启用" defaultChecked />)
     expect(out).toContain('type="checkbox"')
     expect(out).toContain('role="switch"')
+  })
+
+  it('Switch supports tone="danger" and does not leak tone attribute to DOM', () => {
+    const out = html(<Switch aria-label="暂停" tone="danger" readOnly checked />)
+    expect(out).toContain('role="switch"')
+    expect(out).not.toContain('tone=')
   })
 
   it('Checkbox ties its label to the input with an explicit for/id, keeping a caller id', () => {
@@ -156,6 +169,19 @@ describe('Table', () => {
     expect(out).toContain('aria-label="节点列表"')
     expect(out).toContain('<th scope="col"')
     expect(out).toContain('hk-01.edge')
+  })
+
+  it('marks columns that give way on narrow screens on col, th and td alike', () => {
+    const cols = [
+      { key: 'name', header: '节点', render: (r: { id: string; name: string }) => r.name },
+      { key: 'tight', header: '紧', render: () => 'T', hideBelow: 'tight' as const },
+      { key: 'narrow', header: '窄', render: () => 'N', hideBelow: 'narrow' as const },
+    ]
+    const out = html(<Table label="x" columns={cols} rows={rows} rowKey={(r) => r.id} />)
+    // 每种各出现在 col、th、2 行 td 上共 4 处；不带 hideBelow 的列不沾
+    expect(out.match(/hideTight/g)).toHaveLength(4)
+    expect(out.match(/hideNarrow/g)).toHaveLength(4)
+    expect(html(<Table label="x" columns={columns} rows={rows} rowKey={(r) => r.id} />)).not.toMatch(/hideTight|hideNarrow/)
   })
 
   it('checks the header box when every row is selected', () => {
@@ -294,11 +320,40 @@ describe('data views', () => {
     expect(last).toMatch(/<button[^>]*disabled=""[^>]*>下一页/)
   })
 
-  it('QueryView renders loading, 404 as missing-or-forbidden, other errors with retry, empty, then data', () => {
+  it('Pager opt-in: jump adds first / last and a page box, sizes adds a per-page select; default markup stays', () => {
+    const plain = html(<Pager total={4410} limit={25} offset={50} onChange={noop} />)
+    expect(plain).not.toContain('首页')
+    expect(plain).not.toContain('跳转')
+    expect(plain).not.toContain('每页条数')
+    const rich = html(<Pager total={4410} limit={25} offset={50} onChange={noop} jump sizes={[25, 50, 100]} onLimitChange={noop} />)
+    expect(rich).toContain('第 3 / 177 页 · 共 4410 条')
+    for (const word of ['首页', '末页', '跳转', 'aria-label="跳转到第几页"', 'aria-label="每页条数"', '25 条/页']) expect(rich).toContain(word)
+    // 第一页：首页、上一页灰着；末页可点
+    const first = html(<Pager total={4410} limit={25} offset={0} onChange={noop} jump />)
+    expect(first).toMatch(/<button[^>]*disabled=""[^>]*>首页/)
+    expect(first).toMatch(/<button[^>]*disabled=""[^>]*>上一页/)
+    expect(first).not.toMatch(/<button[^>]*disabled=""[^>]*>末页/)
+    // 最后一页：下一页、末页灰着
+    const last = html(<Pager total={4410} limit={25} offset={4400} onChange={noop} jump />)
+    expect(last).toMatch(/<button[^>]*disabled=""[^>]*>末页/)
+    expect(last).toMatch(/<button[^>]*disabled=""[^>]*>下一页/)
+  })
+
+  it('Pager with sizes still offers the select on a single page, but hides when even the smallest size fits', () => {
+    const one = html(<Pager total={40} limit={50} offset={0} onChange={noop} sizes={[25, 50, 100]} onLimitChange={noop} />)
+    expect(one).toContain('第 1 / 1 页 · 共 40 条')
+    expect(one).toContain('aria-label="每页条数"')
+    expect(one).not.toContain('下一页')
+    expect(html(<Pager total={20} limit={25} offset={0} onChange={noop} sizes={[25, 50, 100]} onLimitChange={noop} />)).toBe('')
+    // 当前条数不在档位里时补进选项，下拉不会是空的
+    expect(html(<Pager total={500} limit={30} offset={0} onChange={noop} sizes={[25, 50]} onLimitChange={noop} />)).toContain('30 条/页')
+  })
+
+  it('QueryView renders loading, 404 as missing, other errors with retry, empty, then data', () => {
     const view = (q: ReturnType<typeof query<string[]>>) => html(<QueryView query={q} empty={<p>空的</p>}>{(rows) => <p>{rows.join(',')}</p>}</QueryView>)
     expect(view(query({ isPending: true }))).toContain('aria-label="加载中"')
-    const missing = view(query({ isError: true, error: new ApiError({ status: 404, code: 'not_found', message: '资源不存在或无权访问' }) }))
-    expect(missing).toContain('无权限或不存在')
+    const missing = view(query({ isError: true, error: new ApiError({ status: 404, code: 'not_found', message: '资源不存在' }) }))
+    expect(missing).toContain('不存在或已删除')
     expect(missing).not.toContain('重试')
     const broken = view(query({ isError: true, error: new ApiError({ status: 500, code: 'internal_error', message: '服务暂时不可用' }) }))
     expect(broken).toContain('服务暂时不可用')

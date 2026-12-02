@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 react 的 useId 与 ReactNode，依赖 ./cx 与 ./Field.module.css
- * [OUTPUT]: 对外提供 Field 组件、FieldControlProps 类型、useFieldIds 与 hasError
- * [POS]: ui 的表单字段外壳：标签 12px 在上、说明或错误 12px 在下；Input / TextArea / Select 都包在它里面，并由它生成 id 把 label、aria-describedby、aria-invalid 接好；「算不算错误」只由 hasError 一处判定（空串、false 不算），各控件的 aria-invalid 与这里的错误行同口径
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { useId, type ReactNode } from 'react'
 import { cx } from './cx'
 import css from './Field.module.css'
@@ -15,6 +9,8 @@ export interface FieldControlProps {
   hint?: ReactNode
   /** 错误文字：边框转危险色、屏幕阅读器读到 aria-invalid。规范：说原因和怎么办。空串视为没有错误（页面清错时常置空串） */
   error?: ReactNode
+  /** 标签行右侧的小状态（如自动保存的「保存中…」「已保存」）；没有标签时不显示 */
+  status?: string
 }
 
 /** 有没有错误：null / undefined / 空串 / false 都算没有，否则一个清掉的错误还会留下红框 */
@@ -34,9 +30,16 @@ export function Field(props: FieldControlProps & { controlId: string; messageId:
   return (
     <div className={cx(css.field, props.className)}>
       {props.label != null && (
-        <label className={css.label} htmlFor={props.controlId}>
-          {props.label}
-        </label>
+        <div className={css.labelRow}>
+          <label className={css.label} htmlFor={props.controlId}>
+            {props.label}
+          </label>
+          {props.status != null && props.status !== '' && (
+            <span className={css.status} role="status">
+              {props.status}
+            </span>
+          )}
+        </div>
       )}
       {props.children}
       {message != null && (

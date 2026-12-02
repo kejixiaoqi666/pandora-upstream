@@ -1,13 +1,6 @@
-/**
- * [INPUT]: 依赖 @tanstack/react-query 的 useQuery / useQueryClient，依赖 react 的 useCallback，依赖 ../../../shell/runtime 的 useApi，依赖 ../../actions 的 useCan / useFailure / useIntentKey（转出），依赖 ./schemas
- * [OUTPUT]: 对外提供 MK 查询键前缀、营销页各读接口的 hook（套餐目录、优惠券、兑换记录、礼品卡模板 / 统计 / 批次 / 卡码 / 使用记录、佣金总览、提现）、useInvalidateMarketing，并转出 admin/actions.ts 的 useCan / useFailure / useIntentKey
- * [POS]: admin/screens/marketing 的数据层：读只经 react-query + core/api；营销相关表没有变更通知，只有 orders.changed 与券的兑换、佣金的计提相关，挂在券列表与佣金总览上；写操作后按前缀整体失效
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { useCan } from '../../actions'
 import {
   batchesResponse,
   codesResponse,
@@ -16,25 +9,24 @@ import {
   overviewSchema,
   plansResponse,
   redemptionsResponse,
+  reviewEntriesResponse,
   templatesResponse,
   usagesResponse,
+  overridesResponse,
   withdrawalsResponse,
 } from './schemas'
 
 // 写操作共用的三件在 admin/actions.ts，这里转出，模块内各文件照旧从 ./queries 取
-export { useCan, useFailure, useIntentKey } from '../../actions'
+export { useFailure, useIntentKey } from '../../actions'
 
-export const MK = ['admin', 'marketing'] as const
+const MK = ['admin', 'marketing'] as const
 
-
-/** 套餐目录：券的适用套餐、套餐卡的套餐与价格；没有 catalog.read 时不请求，页面退回「N 个套餐」 */
+/** 套餐目录：券的适用套餐、套餐卡的套餐与价格 */
 export function usePlanCatalog() {
   const api = useApi()
-  const can = useCan()
   return useQuery({
     queryKey: ['admin', 'plans', 'catalog-for-marketing'],
     queryFn: ({ signal }) => api.get('v1/plans', plansResponse, { signal }).then((r) => r.plans),
-    enabled: can('catalog.read'),
     meta: { topics: ['plans.changed'] },
     staleTime: 60_000,
   })
@@ -82,7 +74,7 @@ export function useGiftBatches(params: { limit: number; offset: number }) {
   })
 }
 
-export function useGiftCodes(params: { batch_id: string | null; limit: number; offset: number }) {
+export function useGiftCodes(params: { batch_id: string | null; status?: string; limit: number; offset: number }) {
   const api = useApi()
   return useQuery({
     queryKey: [...MK, 'gift-codes', params],
@@ -109,11 +101,36 @@ export function useCommissionOverview() {
   })
 }
 
-export function useWithdrawals() {
+/**
+ * 提现列表按「处理中 / 已完成 / 全部」筛：后端 status 收逗号分隔的多个状态
+ * （处理中 = requested,approved；已完成 = paid,rejected；全部不带 status）
+ */
+export type WithdrawalFilter = 'open' | 'done' | 'all'
+export const WITHDRAWAL_FILTER_STATUS: Readonly<Record<WithdrawalFilter, string | undefined>> = {
+  open: 'requested,approved',
+  done: 'paid,rejected',
+  all: undefined,
+}
+
+export function useWithdrawals(filter: WithdrawalFilter) {
   const api = useApi()
+  const status = WITHDRAWAL_FILTER_STATUS[filter]
   return useQuery({
-    queryKey: [...MK, 'withdrawals'],
-    queryFn: ({ signal }) => api.get('v1/withdrawals', withdrawalsResponse, { signal }).then((r) => r.withdrawals),
+    queryKey: [...MK, 'withdrawals', filter],
+    queryFn: ({ signal }) => api.get('v1/withdrawals', withdrawalsResponse, { signal, query: status ? { status } : {} }).then((r) => r.withdrawals),
+  })
+}
+
+const REVIEW_PAGE = 20
+export function useReviewEntries() {
+  const api = useApi()
+  return useInfiniteQuery({
+    queryKey: [...MK, 'review-entries'],
+    queryFn: ({ signal, pageParam }) =>
+      api.get('v1/commission/entries', reviewEntriesResponse, { signal, query: { review: 'required', limit: REVIEW_PAGE, cursor: pageParam || undefined } }),
+    initialPageParam: '',
+    getNextPageParam: (last) => last.next_cursor || undefined,
+    meta: { topics: ['orders.changed'] },
   })
 }
 
@@ -121,4 +138,12 @@ export function useWithdrawals() {
 export function useInvalidateMarketing() {
   const client = useQueryClient()
   return useCallback(() => client.invalidateQueries({ queryKey: MK }), [client])
+}
+
+export function useCommissionOverrides() {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...MK, 'commission-overrides'],
+    queryFn: ({ signal }) => api.get('v1/commission/overrides', overridesResponse, { signal }).then((r) => r.overrides),
+  })
 }

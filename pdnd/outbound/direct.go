@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aegispanel/nodeagent/internal/udpbatch"
+
 	M "github.com/sagernet/sing/common/metadata"
 )
 
@@ -38,21 +40,25 @@ type Direct struct {
 	strategy string
 	dialer   net.Dialer
 	resolver Resolver
+	// source 是绑定的源 IP（settings.send_through，批 3c）；零值即由系统选。
+	// 绑了之后只按它的地址族拨：域名只解析这一族，IP 目标族不同直接报错。
+	source netip.Addr
 }
 
-// Resolver 解析域名。抽成接口是为了让上层能换成带缓存的实现——
-// 每条连接都做一次系统解析，在高并发下 DNS 会先于带宽成为瓶颈。
+// Resolver 解析域名。缺省是 SystemResolver（resolver.go：缓存、合并、超时、过期沿用）；
+// 抽成接口是为了测试能换成假的。
 type Resolver interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 
-// NewDirect 供内部直接构造（其它出站需要一个拨号器时用）。
+// NewDirect 供内部直接构造（其它出站需要一个拨号器时用）。r 为 nil 时用全进程共用的
+// 带缓存系统解析器（SystemResolver）。
 func NewDirect(tag, strategy string, r Resolver) *Direct {
 	if strategy == "" {
 		strategy = StrategyPreferIPv4
 	}
 	if r == nil {
-		r = net.DefaultResolver
+		r = systemResolver
 	}
 	return &Direct{
 		tag:      tag,
@@ -69,35 +75,135 @@ func newDirect(o Options) (Outbound, error) {
 	default:
 		return nil, fmt.Errorf("不认识的 domain_strategy %q", s)
 	}
-	return NewDirect(o.Tag, s, nil), nil
+	source, err := SendThrough(o.Settings)
+	if err != nil {
+		return nil, err
+	}
+	d := NewDirect(o.Tag, s, nil)
+	d.source = source
+	return d, nil
+}
+
+// NewBoundDirect 建一个绑了源 IP 的直连，供代理类出站连上游（kernel.Build 按 send_through 构造）。
+func NewBoundDirect(tag string, source netip.Addr) *Direct {
+	d := NewDirect(tag, "", nil)
+	d.source = source
+	return d
+}
+
+// SendThroughKey 是出站 settings 里绑定源 IP 的键（批 3c），对所有出站类型生效：
+// direct 绑自己的 socket，代理类出站由 kernel.Build 换成绑了这个 IP 的直连当上游拨号器。
+const SendThroughKey = "send_through"
+
+// SendThrough 读 settings 的 send_through：IP 字面量（IPv4 映射地址按 IPv4），
+// 不收通配、组播、带 zone；没给或空串返回零值。
+func SendThrough(settings map[string]any) (netip.Addr, error) {
+	raw, ok := settings[SendThroughKey]
+	if !ok || raw == nil {
+		return netip.Addr{}, nil
+	}
+	text, ok := raw.(string)
+	if !ok {
+		return netip.Addr{}, fmt.Errorf("send_through 必须是字符串")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return netip.Addr{}, nil
+	}
+	addr, err := netip.ParseAddr(text)
+	if err != nil || addr.Zone() != "" {
+		return netip.Addr{}, fmt.Errorf("send_through 不是 IP 地址: %q", text)
+	}
+	addr = addr.Unmap()
+	if addr.IsUnspecified() || addr.IsMulticast() {
+		return netip.Addr{}, fmt.Errorf("send_through 不能是通配或组播地址: %q", text)
+	}
+	return addr, nil
+}
+
+// errSourceFamily 是目标与绑定源 IP 的地址族不同，这条连接拨不出去。
+func (d *Direct) errSourceFamily(dest netip.Addr) error {
+	return fmt.Errorf("源 IP %s 与目标 %s 的地址族不同", d.source, dest)
+}
+
+// sourceMismatch 报告目标与绑定源 IP 的地址族是否不同；没绑源 IP 恒为 false。
+func (d *Direct) sourceMismatch(dest netip.Addr) bool {
+	return d.source.IsValid() && d.source.Is4() != dest.Unmap().Is4()
+}
+
+// dialerFor 返回本次拨号用的拨号器：绑了源 IP 时按网络类型填 LocalAddr（TCP 与 UDP 的地址类型不同，不能共用）。
+func (d *Direct) dialerFor(network string) *net.Dialer {
+	if !d.source.IsValid() {
+		return &d.dialer
+	}
+	dialer := d.dialer
+	if strings.HasPrefix(network, "udp") {
+		dialer.LocalAddr = net.UDPAddrFromAddrPort(netip.AddrPortFrom(d.source, 0))
+	} else {
+		dialer.LocalAddr = net.TCPAddrFromAddrPort(netip.AddrPortFrom(d.source, 0))
+	}
+	return &dialer
 }
 
 func (d *Direct) Tag() string  { return d.tag }
 func (d *Direct) Type() string { return "direct" }
 func (d *Direct) Close() error { return nil }
 
+// DialTCP 是「用户给的目标」：默认拒绝私网目标（private_guard.go）。
 func (d *Direct) DialTCP(ctx context.Context, dest M.Socksaddr) (net.Conn, error) {
-	return d.DialContext(ctx, "tcp", dest)
+	return d.dial(ctx, "tcp", dest, true)
 }
 
+// ListenUDP 同上：默认逐包丢弃发往私网目标的包。
 func (d *Direct) ListenUDP(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
-	return d.ListenPacket(ctx, dest)
+	if dest.IsIP() && destinationBlocked(dest.Addr) {
+		return nil, ErrPrivateDestination
+	}
+	pc, err := d.ListenPacket(ctx, dest)
+	if err != nil || !BlockPrivateDestinations() {
+		return pc, err
+	}
+	return &guardedPacketConn{PacketConn: pc}, nil
 }
 
-// DialContext 实现 Dialer，供中转出站连接它们的上游。
+// DialContext 实现 Dialer，供中转出站连接它们的上游（管理员配置，可以在内网，不把关）。
 func (d *Direct) DialContext(ctx context.Context, network string, dest M.Socksaddr) (net.Conn, error) {
+	return d.dial(ctx, network, dest, false)
+}
+
+func (d *Direct) dial(ctx context.Context, network string, dest M.Socksaddr, guard bool) (net.Conn, error) {
 	if dest.IsIP() {
-		return d.dialer.DialContext(ctx, network, dest.String())
+		if guard && destinationBlocked(dest.Addr) {
+			return nil, ErrPrivateDestination
+		}
+		if d.sourceMismatch(dest.Addr) {
+			return nil, d.errSourceFamily(dest.Addr)
+		}
+		return d.dialerFor(network).DialContext(ctx, network, dest.String())
 	}
 	addrs, err := d.resolve(ctx, dest.Fqdn)
 	if err != nil {
 		return nil, err
 	}
+	if guard {
+		// 域名按解析出的实际 IP 判：只留公网地址，全是私网就拒绝（防 DNS 指向内网）。
+		allowed := addrs[:0:0]
+		for _, a := range addrs {
+			if !destinationBlocked(a) {
+				allowed = append(allowed, a)
+			}
+		}
+		if len(allowed) == 0 {
+			return nil, fmt.Errorf("连接 %s: %w", dest.Fqdn, ErrPrivateDestination)
+		}
+		addrs = allowed
+	}
 	// 逐个尝试。只试第一个的话，一个 IP 不通就整体失败，
 	// 而多 A 记录站点里恰好有一个坏节点是常态。
 	var lastErr error
+	dialer := d.dialerFor(network)
 	for _, a := range addrs {
-		conn, err := d.dialer.DialContext(ctx, network,
+		conn, err := dialer.DialContext(ctx, network,
 			net.JoinHostPort(a.String(), fmt.Sprint(dest.Port)))
 		if err == nil {
 			return conn, nil
@@ -116,6 +222,23 @@ func (d *Direct) DialContext(ctx context.Context, network string, dest M.Socksad
 func (d *Direct) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.PacketConn, error) {
 	// UDP 绑本地任意地址。协议族跟着目标走：目标是 v4 就绑 v4，
 	// 绑错族的话第一个包就会以 "address family mismatch" 失败。
+	if d.source.IsValid() {
+		// 绑了源 IP：socket 绑在它上面，族跟着源 IP 走；目标族不同直接报错
+		if dest.IsIP() && d.sourceMismatch(dest.Addr) {
+			return nil, d.errSourceFamily(dest.Addr)
+		}
+		network := "udp6"
+		if d.source.Is4() {
+			network = "udp4"
+		}
+		var lc net.ListenConfig
+		pc, err := lc.ListenPacket(ctx, network, netip.AddrPortFrom(d.source, 0).String())
+		if err != nil {
+			return nil, err
+		}
+		udpbatch.EnlargeBuffers(pc)
+		return pc, nil
+	}
 	network := "udp"
 	if dest.IsIP() {
 		if dest.Addr.Is4() || dest.Addr.Is4In6() {
@@ -127,16 +250,25 @@ func (d *Direct) ListenPacket(ctx context.Context, dest M.Socksaddr) (net.Packet
 		network = "udp4"
 	}
 	var lc net.ListenConfig
-	return lc.ListenPacket(ctx, network, ":0")
+	pc, err := lc.ListenPacket(ctx, network, ":0")
+	if err != nil {
+		return nil, err
+	}
+	udpbatch.EnlargeBuffers(pc) // 中继 socket 的默认缓冲约 200 KB，突发回程会被读协程的调度延迟顶满
+	return pc, nil
 }
 
 // resolve 按策略排序解析结果。
 func (d *Direct) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	network := "ip"
-	switch d.strategy {
-	case StrategyIPv4Only:
+	switch {
+	case d.source.IsValid() && d.source.Is4():
+		network = "ip4" // 绑了源 IP 只解析它那一族
+	case d.source.IsValid():
+		network = "ip6"
+	case d.strategy == StrategyIPv4Only:
 		network = "ip4"
-	case StrategyIPv6Only:
+	case d.strategy == StrategyIPv6Only:
 		network = "ip6"
 	}
 	addrs, err := d.resolver.LookupNetIP(ctx, network, host)

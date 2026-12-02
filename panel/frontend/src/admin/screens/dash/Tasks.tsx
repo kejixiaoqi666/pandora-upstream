@@ -1,72 +1,60 @@
-/**
- * [INPUT]: 依赖 ../../../core/format 的 formatCount，依赖 ../../../ui 的 Skeleton，依赖 ../../modules 的 Permissions，依赖 ../../tasks 的 useDashboardTasks，依赖 ./api 的 useBacklog，依赖 ./model 的 taskCards，依赖 ./parts，依赖 ./Dash.module.css
- * [OUTPUT]: 对外提供 Tasks
- * [POS]: 仪表盘第一块「需要处理」：GET v1/dashboard/tasks（后端已实现，与侧栏徽标同一条查询）的各条目 + 冻结契约的通知积压明细，卡片点一下直达处理页（目标页不可读时卡片不可点）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { useState } from 'react'
 import { formatCount } from '../../../core/format'
-import { Skeleton } from '../../../ui'
-import type { Permissions } from '../../modules'
-import { useDashboardTasks } from '../../tasks'
-import { useBacklog } from './api'
+import { Card } from '../../../ui'
+import { useDashboardTasks, type TaskItem } from '../../tasks'
 import css from './Dash.module.css'
-import { taskCards, type TaskCard } from './model'
-import { CardError, Dot, isForbidden, targetHref } from './parts'
+import { IntegrityDrawer } from './IntegrityDrawer'
+import { reportingChecks, todoBoard } from './model'
+import { CardError, PanelSkeleton, Section, targetHref } from './parts'
 
-export function Tasks({ perms, canTasks, canBacklog }: { perms: Permissions; canTasks: boolean; canBacklog: boolean }) {
-  const tasks = useDashboardTasks(canTasks)
-  const backlog = useBacklog(canBacklog)
+export function Tasks() {
+  const { data, isPending, isError, error, refetch } = useDashboardTasks()
+  const [integrityOpen, setIntegrityOpen] = useState(false)
+  const board = todoBoard(data?.items, data?.as_of)
+  const integrity = data?.items.find((i): i is Extract<TaskItem, { kind: 'integrity' }> => i.kind === 'integrity')
+  // 巡检有在报的项（含已确认的）才给明细入口，在那里逐项确认
+  const reporting = reportingChecks(integrity).length
+  // 固定三格，证书异常、数据巡检有问题时各多出一格
+  const gridClass = board.cards.length >= 5 ? css.todo5 : board.cards.length === 4 ? css.todo4 : css.todo3
 
-  const tasksHidden = !canTasks || (tasks.isError && isForbidden(tasks.error))
-  const backlogHidden = !canBacklog || (backlog.isError && isForbidden(backlog.error))
-  if (tasksHidden && backlogHidden) return null
-
-  const loading = (!tasksHidden && tasks.isPending) || (!backlogHidden && backlog.isPending)
-  const cards = taskCards(tasks.data?.items, backlog.data, perms)
-  const pending = cards.filter((c) => c.pending).length
-  // 只读账号可能一张卡都点不进去，这时不说「点一下直接去处理」
-  const summary = pending === 0 ? '眼下没有要处理的事' : cards.some((c) => c.pending && c.target) ? `${pending} 项 · 点一下直接去处理` : `${pending} 项`
+  const extra =
+    reporting > 0 ? (
+      <button type="button" className={css.extraBtn} aria-haspopup="dialog" onClick={() => setIntegrityOpen(true)}>
+        巡检明细 {formatCount(reporting)}
+        <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} aria-hidden="true" />
+      </button>
+    ) : undefined
 
   return (
-    <section className={css.section} aria-labelledby="dash-tasks">
-      <div className={css.sectionHead}>
-        <h2 id="dash-tasks" className={css.sectionTitle}>
-          需要处理
-        </h2>
-        {!loading && cards.length > 0 && <span className={css.hint}>{summary}</span>}
-      </div>
-      {!tasksHidden && tasks.isError && <CardError boxed what="待办计数" error={tasks.error} onRetry={() => void tasks.refetch()} />}
-      {!backlogHidden && backlog.isError && <CardError boxed what="通知积压" error={backlog.error} onRetry={() => void backlog.refetch()} />}
-      {(loading || cards.length > 0) && (
-        <div className={css.taskGrid}>
-          {loading
-            ? Array.from({ length: 5 }, (_, i) => <Skeleton key={i} height={126} radius="var(--radius-lg)" />)
-            : cards.map((card) => <TaskTile key={card.key} card={card} perms={perms} />)}
-        </div>
-      )}
-    </section>
-  )
-}
-
-function TaskTile({ card, perms }: { card: TaskCard; perms: Permissions }) {
-  const body = (
-    <>
-      <span className={css.taskHead}>
-        <Dot tone={card.tone} />
-        <span>{card.title}</span>
-      </span>
-      <span className={css.taskCount}>{formatCount(card.count)}</span>
-      <span className={css.taskSub}>{card.sub}</span>
-      {card.target && <span className={css.taskAct}>{card.action} →</span>}
-    </>
-  )
-  return card.target ? (
-    <a className={css.task} href={targetHref(card.target, perms)} title={card.hint}>
-      {body}
-    </a>
-  ) : (
-    <div className={css.task} title={card.hint}>
-      {body}
-    </div>
+    <Section id="dash-todo" title="要处理" sub={data ? board.summary : undefined} extra={extra}>
+      <Card flush>
+        {isPending ? (
+          <PanelSkeleton rows={3} height={36} />
+        ) : isError && !data ? (
+          <CardError what="待办计数" error={error} onRetry={() => void refetch()} />
+        ) : (
+          <div className={`${gridClass} ${css.todo}`}>
+            {board.cards.map((card) => (
+              <a
+                key={card.key}
+                className={card.hot ? `${css.tc} ${css.tcHot}` : css.tc}
+                href={targetHref(card.target)}
+              >
+                <span className={css.k}>{card.title}</span>
+                <span className={css.n}>{formatCount(card.count)}</span>
+                <span className={css.m}>{card.meta}</span>
+                <span className={css.go}>
+                  {card.action}
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} aria-hidden="true" />
+                </span>
+              </a>
+            ))}
+          </div>
+        )}
+      </Card>
+      <IntegrityDrawer open={integrityOpen} onClose={() => setIntegrityOpen(false)} item={integrity} />
+    </Section>
   )
 }

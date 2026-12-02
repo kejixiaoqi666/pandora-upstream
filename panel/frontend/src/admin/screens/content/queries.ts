@@ -1,19 +1,14 @@
-/**
- * [INPUT]: 依赖 @tanstack/react-query 的 useQuery / useQueryClient，依赖 react 的 useCallback，依赖 ../../../shell/runtime 的 useApi，依赖 ../plans/api 的 planOptionsKey（套餐名字的查询挂在套餐的键前缀下），依赖 ../../actions 的 useCan / useFailure / useIntentKey（转出），依赖 ./schemas
- * [OUTPUT]: 对外提供 CK 查询键前缀、内容与外观页各读 hook（公告、知识库列表与单版本、套餐目录、主题、插槽、站点时区）、useInvalidateContent，并转出 useCan / useFailure / useIntentKey
- * [POS]: admin/screens/content 的数据层：读只经 react-query + core/api；公告挂 announcements.changed（门户可见内容的唯一表变更通知），其余没有通知的接口写后按 CK 前缀整体失效
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { planOptionsKey } from '../plans/api'
 import type { Kind } from './schemas'
-import { announcementsResponse, pageResponse, pagesResponse, planCatalogResponse, siteSettingsSchema, slotsResponse, themesResponse } from './schemas'
+import { announcementsResponse, pageResponse, pagesResponse, planCatalogResponse, slotsResponse, themesResponse } from './schemas'
 
-export { useCan, useFailure, useIntentKey } from '../../actions'
+export { useFailure, useIntentKey } from '../../actions'
+export { useSiteSettings } from '../../site'
 
-export const CK = ['admin', 'content'] as const
+const CK = ['admin', 'content'] as const
 
 export function useAnnouncements() {
   const api = useApi()
@@ -51,14 +46,13 @@ export function useContentPage(id: string, slug: string) {
   })
 }
 
-/** 知识库「限定套餐」的名字：只在有 catalog.read 时请求 */
-export function usePlanCatalog(enabled: boolean) {
+/** 知识库「限定套餐」的候选与名字 */
+export function usePlanCatalog() {
   const api = useApi()
   return useQuery({
     // 挂在套餐的键前缀下：套餐页写后按前缀失效会一并刷新
     queryKey: planOptionsKey('content'),
     queryFn: ({ signal }) => api.get('v1/plans', planCatalogResponse, { signal }).then((r) => r.plans),
-    enabled,
     staleTime: 5 * 60_000,
     meta: { topics: ['plans.changed'] },
   })
@@ -75,12 +69,6 @@ export function useThemes() {
 export function useSlots() {
   const api = useApi()
   return useQuery({ queryKey: [...CK, 'slots'], queryFn: ({ signal }) => api.get('v1/slots', slotsResponse, { signal }).then((r) => r.slots) })
-}
-
-/** 站点时区：读权限与邮件设置相同（security.audit.read），没有就不请求、不画卡片 */
-export function useSiteSettings(enabled: boolean) {
-  const api = useApi()
-  return useQuery({ queryKey: [...CK, 'site'], queryFn: ({ signal }) => api.get('v1/settings/site', siteSettingsSchema, { signal }), enabled })
 }
 
 export function useInvalidateContent() {

@@ -1,0 +1,29 @@
+# 只删注释、不改行为的全仓库批量提交，git blame 跳过它们
+# 用法: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# 删掉 L3 头部的 [PROTOCOL] 提示行
+385f77c018e64ef33221725c8ca3e46941981dfa
+
+# 删掉全部 GEB L3 头注释（INPUT / OUTPUT / POS 三个字段）
+733f840847def60e3b5f1ca0fef46d18bc74e2cb
+
+# 第三波清理：注释去掉对已删旧代码的引用与开发阶段号（tests、order、subscription、catalog 等、其余模块、app/pkg/tools、packs.go）
+a341ad6f2426542d46497f69b3945f70c8bcdae2
+8dcb2ec38d959b4cdb656c314644f241bfc08add
+26cd224d663a78f59904c8b99649fa522e142f49
+201feba911c42910346ac66f78f2efad34e47b34
+2b5fa2bb3ebe47abefdc4270ca5a5a19426df576
+f35f3b0ab26eee799c1b86051f1b3f4963eb0393
+013e5c1fa623166957a1e00965d4c47e7159180b
+
+# 清理第三波（w3-node）：node 模块、pdnd、前端注释里引用已删旧代码、阶段号与开发波次的说明
+cdb6761d1308faf9d1907d4be3476ad18268c700
+1ad47e7ef90653621609f9c4470dd671fd667bf9
+dff85adcc86f4bdab261880ef727c99ec07928e2
+01d4ceccac127c5bc2f1a40db18bf754ddf34dd4
+e1daa6c737bc391720001722fedff5d2cfc5fc25
+b70e79b4539393736c2dcc61b1c4ddeec0a8b48e
+a20cea50726c58badd5b06a01daf93d229d01ec8
+59223a1d7fb78bb5121b18e179302504b793551c
+42801c6151685d75c2d58492c17ca218bf4d7d71
+e0d31c766496e45f4e935dc3254307305a48ea2a

@@ -1,0 +1,181 @@
+/* 卡片放在 3 列网格里，占 4 行并用子网格：同一排的卡，标题、价格、特性、按钮各自对齐，不因标题折行或少一行价格而错位。
+   网格的行距要设 0，卡与卡之间的间距用 margin-bottom */
+.card {
+  position: relative;
+  border-radius: 26px;
+  padding: 30px 28px 26px;
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  margin-bottom: 24px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.current {
+  background: var(--surface);
+  box-shadow: var(--lift), 0 0 0 1.5px var(--brand-line);
+}
+
+/* 眉标与徽标同一行，徽标不再浮在标题上 */
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+
+.badge {
+  flex: none;
+  font-size: 0.8125rem;
+  padding: 5px 12px;
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 4px 10px -6px color-mix(in srgb, var(--shade) 35%, transparent);
+}
+
+.badgeSolid {
+  background: var(--brand-deep);
+  color: var(--on-brand);
+  box-shadow: none;
+}
+
+.desc {
+  color: var(--text-2);
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  margin: 12px 0 22px;
+}
+
+.price {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.cur {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: calc(1.625rem * var(--ts-l, 1));
+}
+
+.priceNum {
+  font-size: calc(2.875rem * var(--ts-l, 1));
+  line-height: 1;
+}
+
+.price small {
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+  color: var(--text-2);
+}
+
+.alt {
+  font-size: 0.8125rem;
+  color: var(--text-3);
+  margin-top: 10px;
+}
+
+.alt b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+/* 每档「季付 ¥17」不拆开：折行只落在两档之间（11-09 真站手机：「三年付」与「¥151」被折到两行） */
+.alt > span {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.rule {
+  height: 1px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--shade) 10%, transparent), transparent);
+  margin: 24px 0 6px;
+}
+
+.facts {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 28px;
+}
+
+.body {
+  min-width: 0;
+}
+
+.foot {
+  align-self: end;
+}
+
+.factItem {
+  display: flex;
+  gap: 12px;
+  font-size: calc(0.9375rem * var(--ts-m, 1));
+  color: var(--text-2);
+  line-height: 1.5;
+  padding: 10px 0;
+}
+
+.factItem b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.factIcon {
+  margin-top: 4px;
+  flex: none;
+  color: var(--text);
+}
+
+.factsNote {
+  margin: -18px 0 20px;
+  font-size: 0.78125rem;
+  color: var(--text-3);
+}
+
+.act > * {
+  width: 100%;
+}
+
+.next {
+  margin: 10px 0 0;
+  font-size: 0.78125rem;
+  color: var(--text-3);
+  text-align: center;
+}
+
+@media (max-width: 959px) {
+  .card {
+    padding: 26px 22px 22px;
+    border-radius: 24px;
+  }
+}
+
+/* 胶囊界面：大圆角收到 16px（取自 ez-theme） */
+:global(:root[data-skin='capsule']) .card {
+  border-radius: 16px;
+}
+
+:global(:root[data-skin='capsule']) .card {
+  padding: 24px 22px 20px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 2px 12px -4px color-mix(in srgb, var(--shade) 14%, transparent), 0 0 0 1px var(--border);
+}
+
+:global(:root[data-skin='capsule']) .current {
+  background: color-mix(in srgb, var(--brand-tint) 70%, var(--surface));
+  box-shadow: 0 2px 12px -4px color-mix(in srgb, var(--shade) 14%, transparent), 0 0 0 1.5px var(--brand);
+}
+
+:global(:root[data-skin='capsule']) .priceNum {
+  font-size: calc(2.125rem * var(--ts-l, 1));
+}
+
+:global(:root[data-skin='capsule']) .cur {
+  font-size: calc(1.25rem * var(--ts-l, 1));
+}
+
+:global(:root[data-skin='capsule']) .badgeSolid {
+  background: var(--brand);
+}

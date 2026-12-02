@@ -1,0 +1,227 @@
+.whoText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.id {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.small {
+  font-size: 12.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--text-3);
+}
+
+.trafficText {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 套餐名一行，超出省略（悬停看全文） */
+.oneLine {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 用户格第二行：短 ID · 备注 */
+.idLine {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.track {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--text-2);
+}
+
+.fillWarn {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--warn);
+}
+
+.toneWarn {
+  color: var(--warn);
+}
+
+.toneDanger {
+  color: var(--danger);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 窄屏：「共 N 位」一行，分页器（页码、条数、跳页）另起行，不挤成竖排 */
+@media (max-width: 639px) {
+  .foot {
+    flex-wrap: wrap;
+    row-gap: var(--space-8);
+  }
+
+  .foot > span {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+/* 用户名下的后台备注：一行，超出省略 */
+.note {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 邀请列的邀请人邮箱：一行，超出省略 */
+.ref {
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 注册时间：日期时间一行不换 */
+.when {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 工具栏右端的排序下拉：最长的一项是「邀请人数 · 多的在前」 */
+.sortSelect {
+  width: 190px;
+}
+
+.search {
+  flex: 1;
+  min-width: 220px;
+  max-width: 380px;
+}
+
+.filterSelect {
+  width: 150px;
+}
+
+@media (max-width: 639px) {
+  .search {
+    width: 100%;
+    max-width: none;
+    flex-basis: 100%;
+  }
+}
+
+
+/* 套餐列：当前订阅是注册试用发的（P13） */
+.trial {
+  margin-left: 6px;
+}
+
+/* 行末：「详情」「停用 / 启用」文字动作 + 「⋯」菜单，靠右排一行 */
+.rowActs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.rowLink {
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowLink:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+/* 手机只留「⋯」，文字动作都在菜单里 */
+@media (max-width: 639px) {
+  .rowLink {
+    display: none;
+  }
+}
+
+/* 行末「⋯」菜单按钮 */
+.menuTrigger {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menuTrigger:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}

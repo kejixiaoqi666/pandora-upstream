@@ -1,17 +1,13 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供 Input / TextArea / Select 共用的输入框外观类名
- * [POS]: ui 的输入控件外观：高度与圆角随入口（门户 40/9、后台 32/7），聚焦时边框转强调色并加 3px 外圈，错误时转危险色
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
 .control {
   width: 100%;
   height: var(--h-control);
   padding: 0 var(--pad-input);
-  border: 1px solid var(--border-strong);
+  /* 边框与底色来自角色令牌 */
+  border-style: solid;
+  border-width: var(--control-border-width);
+  border-color: var(--control-border-color);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background: var(--control-bg);
   color: var(--text);
   outline: none;
   transition:
@@ -29,7 +25,7 @@
 
 .control:focus,
 .control:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--control-focus-border);
   box-shadow: 0 0 0 3px var(--focus-halo);
   outline: none;
 }
@@ -59,7 +55,9 @@
 .area {
   height: auto;
   min-height: calc(var(--h-control) * 2.4);
-  padding: 8px var(--pad-input);
+  /* 多行框两个入口都是四边框 */
+  border-width: 1px;
+  padding: 8px max(var(--pad-input), 10px);
   line-height: var(--body-leading);
   resize: vertical;
 }

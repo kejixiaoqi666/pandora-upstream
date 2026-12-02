@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
-	"time"
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/route"
@@ -27,77 +26,108 @@ type trojanUDPRoute struct {
 	cancel context.CancelFunc
 }
 
-func (a *trojanAdapter) handleTrojanUDP(ctx context.Context, conn net.Conn, user core.User, initial vlessDestination, realitySession *RealitySession, remoteIPValue string) error {
+// trojanUDPSession 是一条 Trojan UDP 连接的状态。routes 只由上行 goroutine
+// 读写，收尾时两个方向都已退出才遍历；conn 只有上行读、只有下行写。
+type trojanUDPSession struct {
+	adapter  *trojanAdapter
+	conn     net.Conn
+	user     core.User
+	protocol string
+	sourceIP netip.Addr
+	events   chan trojanUDPEvent
+	routes   map[string]*trojanUDPRoute
+}
+
+// handleTrojanUDP 转发 Trojan UDP ASSOCIATE。请求头里的目的地址不参与转发：
+// 每个数据报自带地址，按地址建一条经 DataPlane 路由的 PacketConn。上行（帧 → 路由）
+// 与下行（路由 → 帧）各占一个 goroutine，见 udp_relay.go；任一方向出错、
+// ctx 结束即关闭连接收尾，错误原样返回给入站的错误上报。
+func (a *trojanAdapter) handleTrojanUDP(ctx context.Context, conn net.Conn, user core.User, _ vlessDestination, realitySession *RealitySession, remoteIPValue string) error {
 	sourceIP, _ := netip.ParseAddr(remoteIPValue)
 	protocol := "trojan"
 	if realitySession != nil {
 		protocol = "trojan-reality"
 	}
-	routes := make(map[string]*trojanUDPRoute)
-	events := make(chan trojanUDPEvent, 32)
-	defer func() {
-		for _, r := range routes {
-			r.cancel()
-			_ = r.conn.Close()
-		}
-	}()
-	var clientAddr vlessDestination
-	if initial.Port != 0 {
-		clientAddr = initial
+	s := &trojanUDPSession{
+		adapter: a, conn: conn, user: user, protocol: protocol, sourceIP: sourceIP,
+		events: make(chan trojanUDPEvent, 32),
+		routes: make(map[string]*trojanUDPRoute),
 	}
+	defer s.closeRoutes()
+	return relayUDPDirections(ctx, nil, func() { _ = conn.Close() }, s.uplink, s.downlink)
+}
+
+// uplink 阻塞读 Trojan UDP 帧。不设读超时：超时打断在帧中间会让流错位。
+func (s *trojanUDPSession) uplink(ctx context.Context) error {
 	buffer := make([]byte, trojanUDPMaxPacket)
 	for {
-		_ = conn.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
-		destination, payload, err := readTrojanUDPPacket(conn, buffer)
-		if err == nil {
-			clientAddr = destination
-			target := M.ParseSocksaddrHostPort(destination.Host, destination.Port)
-			key := target.String()
-			r := routes[key]
-			if r == nil {
-				meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: protocol, SourceIP: sourceIP}
-				if host, port, splitErr := net.SplitHostPort(conn.RemoteAddr().String()); splitErr == nil {
-					if parsed, parseErr := netip.ParseAddr(host); parseErr == nil {
-						meta.SourceIP = parsed
-					}
-					if parsed, parseErr := strconv.ParseUint(port, 10, 16); parseErr == nil {
-						meta.SourcePort = uint16(parsed)
-					}
-				}
-				upstream, openErr := a.plane.ListenUDP(ctx, meta, target)
-				if openErr != nil {
-					return openErr
-				}
-				routeCtx, routeCancel := context.WithCancel(ctx)
-				r = &trojanUDPRoute{conn: upstream, cancel: routeCancel}
-				routes[key] = r
-				go readTrojanUDPRoute(routeCtx, upstream, destination, events)
-			}
-			addr, resolveErr := resolveUDPAddr(ctx, target)
-			if resolveErr != nil {
-				continue
-			}
-			n, writeErr := r.conn.WriteTo(payload, addr)
-			if writeErr != nil {
-				return writeErr
-			}
-			a.addTraffic(user, int64(n), 0)
-		} else if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
+		destination, payload, err := readTrojanUDPPacket(s.conn, buffer)
+		if err != nil {
 			return err
 		}
+		target := M.ParseSocksaddrHostPort(destination.Host, destination.Port)
+		r, err := s.route(ctx, destination, target)
+		if err != nil {
+			return err
+		}
+		addr, resolveErr := resolveUDPAddr(ctx, target)
+		if resolveErr != nil {
+			continue
+		}
+		n, writeErr := r.conn.WriteTo(payload, addr)
+		if writeErr != nil {
+			return writeErr
+		}
+		s.adapter.addTraffic(s.user, int64(n), 0)
+	}
+}
+
+// route 取或建目的地址对应的路由 PacketConn，并为新路由起一个读协程把回包投进 events。
+func (s *trojanUDPSession) route(ctx context.Context, destination vlessDestination, target M.Socksaddr) (*trojanUDPRoute, error) {
+	key := target.String()
+	if r := s.routes[key]; r != nil {
+		return r, nil
+	}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: s.protocol, SourceIP: s.sourceIP, UserID: s.user.ID}
+	if host, port, splitErr := net.SplitHostPort(s.conn.RemoteAddr().String()); splitErr == nil {
+		if parsed, parseErr := netip.ParseAddr(host); parseErr == nil {
+			meta.SourceIP = parsed
+		}
+		if parsed, parseErr := strconv.ParseUint(port, 10, 16); parseErr == nil {
+			meta.SourcePort = uint16(parsed)
+		}
+	}
+	upstream, err := s.adapter.plane.ListenUDP(ctx, meta, target)
+	if err != nil {
+		return nil, err
+	}
+	routeCtx, routeCancel := context.WithCancel(ctx)
+	r := &trojanUDPRoute{conn: upstream, cancel: routeCancel}
+	s.routes[key] = r
+	go readTrojanUDPRoute(routeCtx, upstream, destination, s.events)
+	return r, nil
+}
+
+// downlink 把各路由的回包按路由的目的地址封帧写回客户端，是 conn 唯一的写者。
+// 回包地址恒为建路由时的目的地址，其端口非零（readTrojanAddress 拒绝端口 0）。
+func (s *trojanUDPSession) downlink(ctx context.Context) error {
+	for {
 		select {
-		case event := <-events:
-			if event.destination.Port == 0 {
-				event.destination = clientAddr
-			}
-			if err := writeTrojanUDPPacket(conn, event.destination, event.payload); err != nil {
+		case event := <-s.events:
+			if err := writeTrojanUDPPacket(s.conn, event.destination, event.payload); err != nil {
 				return err
 			}
-			a.addTraffic(user, 0, int64(len(event.payload)))
+			s.adapter.addTraffic(s.user, 0, int64(len(event.payload)))
 		case <-ctx.Done():
-			return ctx.Err()
-		default:
+			return nil
 		}
+	}
+}
+
+func (s *trojanUDPSession) closeRoutes() {
+	for _, r := range s.routes {
+		r.cancel()
+		_ = r.conn.Close()
 	}
 }
 

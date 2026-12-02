@@ -19,12 +19,38 @@ if ! command -v go >/dev/null 2>&1; then
   exit 1
 fi
 
-# The default release must remain structurally NativeCore-only. This catches
-# an accidental production import of the compatibility dispatcher even when
-# the runtime configuration would usually reject it.
+# Go 工具链固定为 go.mod 的 go 指令（x.y.z），不写死版本号、不信构建机上恰好装着哪一版：
+# 本机 Go 比它新时 go 命令会直接用本机版本编，发布物里的标准库就取决于谁来打包。
+# 下面所有 go 调用（含 go list / go run 自检）继承这个 GOTOOLCHAIN，覆盖环境里已有的值（包括 local）。
+# awk 直接读文件：经管道喂给会提前 exit 的 awk，在 pipefail 下 go.mod 大到管道写不完时 tr 吃 SIGPIPE，脚本以 141 退出。
+GO_DIRECTIVE="$(awk '{ sub(/\r$/, "") } /^go[[:space:]]+[0-9]/ { print $2; exit }' "${ROOT_DIR}/go.mod")"
+if [[ ! "${GO_DIRECTIVE}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "go.mod: the go directive must be a full x.y.z version to pin the toolchain, got '${GO_DIRECTIVE:-none}'" >&2
+  exit 1
+fi
+GO_TOOLCHAIN="go${GO_DIRECTIVE}"
+export GOTOOLCHAIN="${GO_TOOLCHAIN}"
+RESOLVED_TOOLCHAIN="$(cd "${ROOT_DIR}" && go env GOVERSION 2>/dev/null)" || RESOLVED_TOOLCHAIN=""
+if [[ "${RESOLVED_TOOLCHAIN}" != "${GO_TOOLCHAIN}" ]]; then
+  echo "Go toolchain mismatch: go.mod requires ${GO_TOOLCHAIN} but the go command resolved '${RESOLVED_TOOLCHAIN:-nothing}'" >&2
+  echo "  (GOTOOLCHAIN=${GO_TOOLCHAIN} must be installed or downloadable on this build host)" >&2
+  exit 1
+fi
+# 产出后读二进制里记的构建版本（GOTOOLCHAIN=local 只读文件，不触发下载），对不上就停
+require_binary_toolchain() {
+  local out built
+  out="$(GOTOOLCHAIN=local go version "$1" 2>/dev/null)" || out=""
+  built="${out##*: }"
+  if [[ "${built}" != "${GO_TOOLCHAIN}" ]]; then
+    echo "binary $(basename "$1") was built with '${built:-unknown}', expected ${GO_TOOLCHAIN}" >&2
+    exit 1
+  fi
+}
+
+# 发布物不许链 sing-box（Go 1.27 下它用 go:linkname 取 x/net 的私有符号，链接失败；CI 同口径查全部测试）。
 DEFAULT_DEPS="$(cd "${ROOT_DIR}" && go list -mod=readonly -deps .)"
-if grep -Eq 'github.com/aegispanel/nodeagent/core/(multi|sing|xray)|github.com/sagernet/sing-box' <<<"${DEFAULT_DEPS}"; then
-  echo "default release unexpectedly depends on compatibility core" >&2
+if grep -q 'github.com/sagernet/sing-box' <<<"${DEFAULT_DEPS}"; then
+  echo "release unexpectedly depends on github.com/sagernet/sing-box" >&2
   exit 1
 fi
 # Exercise the host build's registry self-check before producing either
@@ -56,6 +82,7 @@ for arch in amd64 arm64; do
     go build -mod=readonly -trimpath -ldflags "-s -w -X main.buildVersion=${VERSION}" \
     -o "${target}" .)
   chmod 0755 "${target}"
+  require_binary_toolchain "${target}"
 done
 
 for arch in amd64 arm64; do
@@ -65,22 +92,54 @@ for arch in amd64 arm64; do
     go build -mod=readonly -trimpath -ldflags "-s -w" \
     -o "${target}" ./cmd/pandora-h3-probe)
   chmod 0755 "${target}"
+  require_binary_toolchain "${target}"
+done
+
+ARTIFACTS=(
+  pandora-native-linux-amd64
+  pandora-native-linux-arm64
+  pandora-h3-probe-linux-amd64
+  pandora-h3-probe-linux-arm64
+)
+
+# 内核层防御的 systemd 模板（面板安装器里的 heredoc 与它们逐行一致，面板测试钉住）：随发布包一起出，manifest 记哈希，
+# verify.sh 校验。助手本身就是 pandora-native 的 defense-apply 子命令，哈希已含在上面的制品里。
+DEFENSE_TEMPLATES=(
+  pandora-native-defense.path
+  pandora-native-defense.timer
+  pandora-native-defense.service
+)
+for name in "${DEFENSE_TEMPLATES[@]}"; do
+  [[ -f "${ROOT_DIR}/release/${name}" ]] || { echo "missing kernel defense template: ${ROOT_DIR}/release/${name}" >&2; exit 1; }
+  install -m 0644 "${ROOT_DIR}/release/${name}" "${OUTPUT_DIR}/${name}"
 done
 
 {
   printf '{\n'
   printf '  "product": "pandora-native",\n'
   printf '  "runtime": "pandora-native",\n'
-  printf '  "native_only": true,\n'
   printf '  "version": "'; json_escape "${VERSION}"; printf '",\n'
   printf '  "commit": "'; json_escape "${COMMIT}"; printf '",\n'
   printf '  "go": "'; json_escape "${GO_VERSION}"; printf '",\n'
+  printf '  "go_toolchain": "'; json_escape "${GO_TOOLCHAIN}"; printf '",\n'
   printf '  "cgo": false,\n'
+  printf '  "templates": {\n'
+  last=$(( ${#DEFENSE_TEMPLATES[@]} - 1 ))
+  for i in "${!DEFENSE_TEMPLATES[@]}"; do
+    name="${DEFENSE_TEMPLATES[$i]}"
+    sep=","
+    [[ "${i}" -eq "${last}" ]] && sep=""
+    printf '    "%s": "%s"%s\n' "${name}" "$(sha256sum "${OUTPUT_DIR}/${name}" | awk '{print $1}')" "${sep}"
+  done
+  printf '  },\n'
   printf '  "artifacts": [\n'
-  printf '    {"name":"pandora-native-linux-amd64","sha256":"%s"},\n' "$(sha256sum "${OUTPUT_DIR}/pandora-native-linux-amd64" | awk '{print $1}')"
-  printf '    {"name":"pandora-native-linux-arm64","sha256":"%s"},\n' "$(sha256sum "${OUTPUT_DIR}/pandora-native-linux-arm64" | awk '{print $1}')"
-  printf '    {"name":"pandora-h3-probe-linux-amd64","sha256":"%s"},\n' "$(sha256sum "${OUTPUT_DIR}/pandora-h3-probe-linux-amd64" | awk '{print $1}')"
-  printf '    {"name":"pandora-h3-probe-linux-arm64","sha256":"%s"}\n' "$(sha256sum "${OUTPUT_DIR}/pandora-h3-probe-linux-arm64" | awk '{print $1}')"
+  last=$(( ${#ARTIFACTS[@]} - 1 ))
+  for i in "${!ARTIFACTS[@]}"; do
+    name="${ARTIFACTS[$i]}"
+    sep=","
+    [[ "${i}" -eq "${last}" ]] && sep=""
+    printf '    {"name":"%s","sha256":"%s"}%s\n' "${name}" "$(sha256sum "${OUTPUT_DIR}/${name}" | awk '{print $1}')" "${sep}"
+  done
   printf '  ]\n}\n'
 } > "${OUTPUT_DIR}/manifest.json"
 

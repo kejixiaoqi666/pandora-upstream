@@ -1,41 +1,58 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./model 的全部纯函数，依赖 ./api 的 zod schema
- * [OUTPUT]: 仪表盘数据映射与 schema 的单元测试
- * [POS]: admin/screens/dash 的纯逻辑测试：字节 BigInt 安全、百分比与时长文案、按权限取舍卡片与链接、待补·后端字段缺失时的退化、系统状态行与备份摘要、流量排行与未归属告警；schema 守住契约形状（待补字段可缺、字节必须是字符串、未知 kind 判为不符）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { describe, expect, it } from 'vitest'
 import type { TaskItem } from '../../tasks'
-import { nodeTrafficSchema, overviewSchema, systemStatusSchema, type Backlog, type NodeTraffic, type SystemStatus, type UserTraffic } from './api'
+import { nodeTrafficSchema, overviewSchema, type NodeTraffic, type Overview } from './api'
 import {
-  activitySummary,
-  backupSummary,
-  dashboardAccess,
+  asOfText,
   formatDuration,
-  formatLatency,
   formatPercent,
-  kpiRevenueDelta,
+  greeting,
+  integrityLabel,
+  reportingChecks,
+  kpiTiles,
   percentChange,
-  revenueSummary,
-  systemRows,
-  taskCards,
-  trafficNotes,
-  trafficRows,
+  QUICK_ACTIONS,
+  targetPath,
+  todoBoard,
 } from './model'
+import { resolveRoute } from '../../modules'
 
-const ALL = new Set([
-  'ops.dashboard.read',
-  'ops.ticket.read',
-  'marketing.commission.read',
-  'node.read',
-  'billing.order.read',
-  'billing.ledger.read',
-  'ops.notification.read',
-  'security.audit.read',
-  'metering.read',
-  'iam.user.read',
-])
-const VIEWER = new Set(['ops.ticket.read', 'iam.user.read', 'catalog.read', 'billing.order.read', 'node.read', 'ops.notification.read'])
+const REVENUE_ROW = {
+  today: 1,
+  yesterday: 1,
+  last_7_days: 1,
+  last_30_days: 1,
+  total: 1,
+  actual_today: 1,
+  actual_7_days: 1,
+  actual_30_days: 1,
+  actual_total: 1,
+  adjustment_today: 0,
+  adjustment_7_days: 0,
+  adjustment_30_days: 0,
+  adjustment_total: 0,
+  actual_yesterday: 1,
+}
+
+const OVERVIEW: Overview = {
+  users: { total: 100, active: 80, today: 2, last_7_days: 10 },
+  subscriptions: { active: 50, expiring_7_days: 3, expired: 5, new_7_days: 8 },
+  revenue: REVENUE_ROW,
+  orders: { paid_today: 4, pending: 1, failed_today: 0 },
+  ledger_drift_accounts: 0,
+  nodes: { total: 10, online: 9, online_users: 321 },
+}
+
+const TRAFFIC_24H: NodeTraffic = {
+  range: '24h',
+  snapshot_at: '2026-09-24T08:00:00.000000Z',
+  from: '2026-09-23T08:00:00.000000Z',
+  to: '2026-09-24T08:00:00.000000Z',
+  basis: 'strict_raw_report_entries',
+  items: [],
+  totals: { reported_bytes: '1024000', attributed_bytes: '1024000', unattributed_bytes: '0' },
+  ranking: { returned_bytes: '0', other_node_bytes: '0' },
+  quality: { invalid_report_count: 0, invalid_entry_count: 0 },
+}
 
 describe('格式化', () => {
   it('formatPercent / percentChange', () => {
@@ -43,308 +60,334 @@ describe('格式化', () => {
     expect(formatPercent(-0.031)).toBe('−3.1%')
     expect(formatPercent(0.0001)).toBe('0.0%')
     expect(percentChange(110, 100)).toBeCloseTo(0.1)
-    expect(percentChange(50, undefined)).toBeNull()
     expect(percentChange(50, 0)).toBeNull()
     expect(percentChange(-50, -100)).toBeCloseTo(0.5)
   })
 
-  it('formatDuration / formatLatency', () => {
+  it('formatDuration', () => {
     expect(formatDuration(30)).toBe('不到 1 分钟')
     expect(formatDuration(26 * 60)).toBe('26 分钟')
     expect(formatDuration(3 * 3600 + 540)).toBe('3 小时')
     expect(formatDuration(50 * 3600)).toBe('2 天')
-    expect(formatLatency(0.43)).toBe('0.4 ms')
-    expect(formatLatency(3.2)).toBe('3 ms')
   })
 })
 
-describe('权限', () => {
-  it('只读账号只剩通知积压一块', () => {
-    expect(dashboardAccess(VIEWER)).toEqual({ tasks: false, backlog: true, overview: false, nodeTraffic: false, userTraffic: false, system: false, activity: false })
+describe('QUICK_ACTIONS', () => {
+  it('每个入口的地址本身就是规范地址（不靠旧地址改写），key 不重复', () => {
+    expect(new Set(QUICK_ACTIONS.map((a) => a.key)).size).toBe(QUICK_ACTIONS.length)
+    for (const action of QUICK_ACTIONS) {
+      const path = targetPath(action.target)
+      expect(resolveRoute(path).canonical, action.key).toBe(path)
+    }
   })
 
-  it('流量两张卡都要 metering.read', () => {
-    const can = dashboardAccess(new Set(['node.read', 'iam.user.read']))
-    expect(can.nodeTraffic).toBe(false)
-    expect(can.userTraffic).toBe(false)
-  })
-})
-
-const TASKS: TaskItem[] = [
-  { kind: 'tickets_open', count: 7, high_priority: 2, oldest_wait_seconds: 3 * 3600 },
-  { kind: 'withdrawals_pending', count: 3, amounts: [{ currency: 'CNY', amount: 128000 }, { currency: 'USD', amount: 0 }] },
-  { kind: 'nodes_offline', count: 3, sample: [{ id: 'n1', name: 'JP-TYO-03' }], longest_offline_seconds: 26 * 60 },
-  { kind: 'orders_pending_stale', count: 0, threshold_seconds: 1800 },
-  { kind: 'notifications_backlog', queued: 214, failed_total: 9, backlog_state: 'backlogged' },
-  { kind: 'ledger_drift', count: 0 },
-]
-
-const BACKLOG: Backlog = {
-  as_of: '2026-09-24T08:00:00.000000Z',
-  backlog_state: 'backlogged',
-  processor_state: 'unobservable',
-  scanner_interval_seconds: 300,
-  counts: { ready: 186, ready_retry: 12, scheduled: 28, scheduled_retry: 9, sending_unobservable: 0, failed_total: 9, suppressed_total: 4, bounced_total: 2 },
-  oldest_ready_at: '2026-09-24T07:39:00.000000Z',
-  max_ready_lag_seconds: 1260,
-  last_sent_at: null,
-  assessment: { threshold_seconds: 600, reason: 'lag_exceeded' },
-}
-
-describe('需要处理', () => {
-  it('按设计稿映射副标题，账本漂移为 0 不出卡', () => {
-    const cards = taskCards(TASKS, undefined, ALL)
-    expect(cards.map((c) => c.key)).toEqual(['tickets_open', 'withdrawals_pending', 'nodes_offline', 'orders_pending_stale', 'notifications_backlog'])
-    const byKey = Object.fromEntries(cards.map((c) => [c.key, c]))
-    expect(byKey.tickets_open!.sub).toBe('最久已等 3 小时 · 2 个高优先级')
-    expect(byKey.withdrawals_pending!.sub).toBe('合计 ¥1,280.00')
-    expect(byKey.nodes_offline!.sub).toBe('JP-TYO-03 等 · 最长 26 分钟')
-    expect(byKey.orders_pending_stale!).toMatchObject({ sub: '目前没有', tone: 'ok', pending: false, target: { module: 'billing', tab: 'orders', query: { s: 'pending' } } })
-    expect(byKey.notifications_backlog!).toMatchObject({ count: 214, tone: 'warn', pending: true })
-    expect(cards.filter((c) => c.pending)).toHaveLength(4)
-  })
-
-  it('账本漂移大于 0 时排在最前、红色', () => {
-    const cards = taskCards([...TASKS.slice(0, 5), { kind: 'ledger_drift', count: 2 }], undefined, ALL)
-    expect(cards[0]).toMatchObject({ key: 'ledger_drift', tone: 'danger', count: 2, target: { module: 'billing', tab: null } })
-  })
-
-  it('通知积压优先用 backlog 明细：积压数 = ready + scheduled，不写「worker 正常」', () => {
-    const backlogged = taskCards(TASKS, BACKLOG, ALL).find((c) => c.key === 'notifications_backlog')!
-    expect(backlogged.count).toBe(214)
-    expect(backlogged.sub).toBe('最久等待 21 分钟 · 重试中 21 · 9 封失败')
-    const clear = taskCards(undefined, { ...BACKLOG, backlog_state: 'clear', counts: { ...BACKLOG.counts, failed_total: 0 } }, ALL)
-    expect(clear).toHaveLength(1)
-    expect(clear[0]).toMatchObject({ sub: '无超阈值到期积压', tone: 'ok', pending: false })
-    expect(clear[0]!.hint).toContain('不可观测')
-  })
-
-  it('目标页不可读时卡片没有链接', () => {
-    const cards = taskCards(TASKS, BACKLOG, VIEWER)
-    const byKey = Object.fromEntries(cards.map((c) => [c.key, c]))
-    expect(byKey.tickets_open!.target).toEqual({ module: 'tickets', tab: null })
-    expect(byKey.withdrawals_pending!.target).toBeNull()
-    expect(byKey.notifications_backlog!.target).toBeNull()
+  it('8 个入口，凑满 4 列两行', () => {
+    expect(QUICK_ACTIONS).toHaveLength(8)
   })
 })
 
-describe('经营 KPI', () => {
-  it('较昨日：yesterday 待补缺失时不瞎算', () => {
-    expect(kpiRevenueDelta(1000, undefined)).toEqual({ text: '较昨日 —', tone: 'neutral' })
-    expect(kpiRevenueDelta(1000, 0)).toEqual({ text: '昨日无收入', tone: 'neutral' })
-    expect(kpiRevenueDelta(0, 0).text).toBe('昨日今日均无收入')
-    expect(kpiRevenueDelta(1124, 1000)).toEqual({ text: '较昨日 +12.4%', tone: 'ok' })
-    expect(kpiRevenueDelta(969, 1000)).toEqual({ text: '较昨日 −3.1%', tone: 'danger' })
+describe('greeting', () => {
+  const me = { display_name: '林舟', email: 'lin@example.test' }
+
+  it('下午好 + 周五日期', () => {
+    expect(greeting(new Date(2026, 9, 16, 14, 32), me)).toEqual({ date: '10 月 16 日 周五', hello: '下午好，林舟' })
+  })
+
+  it('display_name 为 null 时叫管理员，不露邮箱前缀', () => {
+    expect(greeting(new Date(2026, 9, 16, 14, 32), { display_name: null }).hello).toBe('下午好，管理员')
+  })
+
+  it('me 为 undefined 时只有时段词', () => {
+    expect(greeting(new Date(2026, 9, 16, 14, 32), undefined).hello).toBe('下午好')
+  })
+
+  it('各时段问候', () => {
+    expect(greeting(new Date(2026, 9, 16, 9, 0), me).hello).toBe('早上好，林舟')
+    expect(greeting(new Date(2026, 9, 16, 12, 0), me).hello).toBe('中午好，林舟')
+    expect(greeting(new Date(2026, 9, 16, 20, 0), me).hello).toBe('晚上好，林舟')
   })
 })
 
-describe('收入趋势', () => {
-  const p = (date: string, net: number, adjustment = 0) => ({ date, actual_credit: net - adjustment, actual_debit: 0, adjustment, displayed_net: net })
-
-  it('合计、日均、较上一区间、柱高与今日柱', () => {
-    const s = revenueSummary([p('2026-09-22', 100), p('2026-09-23', -20, -20), p('2026-09-24', 200)], 'CNY', 200)
-    expect(s.total).toBe(280)
-    expect(s.average).toBe(93)
-    expect(s.delta).toBeCloseTo(0.4)
-    expect(s.bars.map((b) => b.height)).toEqual([50, 0, 100])
-    expect(s.bars.map((b) => b.today)).toEqual([false, false, true])
-    expect(s.bars[1]!.tip).toBe('09-23 · -¥0.20 · 实收 ¥0.00 · 调整 -¥0.20')
-    expect(s.empty).toBe(false)
+describe('todoBoard', () => {
+  it('undefined → 三格 0、没有待处理的事', () => {
+    const board = todoBoard(undefined)
+    expect(board.cards).toHaveLength(3)
+    expect(board.cards.every((c) => c.count === 0)).toBe(true)
+    expect(board.summary).toBe('没有待处理的事')
   })
 
-  it('previous_total 缺失时较上一区间为 null；全零为空', () => {
-    const s = revenueSummary([p('2026-09-24', 0)], 'USD', undefined)
-    expect(s.delta).toBeNull()
-    expect(s.empty).toBe(true)
-  })
-})
-
-describe('注册与活跃', () => {
-  const pt = (day: string, registered: number, active_users?: number) => ({ day, registered, logins: 3, orders: 1, unique_ips: 2, ...(active_users === undefined ? {} : { active_users }) })
-
-  it('注册柱最高 70%、活跃柱最高 100%', () => {
-    const s = activitySummary([pt('09-23', 50, 5000), pt('09-24', 100, 2500)])
-    expect(s.registeredTotal).toBe(150)
-    expect(s.activeAverage).toBe(3750)
-    expect(s.bars.map((b) => [b.registered, b.active])).toEqual([
-      [35, 100],
-      [70, 50],
-    ])
-    expect(s.bars[0]!.tip).toBe('09-23 · 注册 50 · 活跃 5,000 · 登录 3 · 订单 1 · 独立 IP 2')
+  it('工单 + 提现 + 超时订单', () => {
+    const items: TaskItem[] = [
+      { kind: 'tickets_open', count: 7, high_priority: 2, oldest_wait_seconds: 10800 },
+      { kind: 'withdrawals_pending', count: 3, amount: 128000 },
+      { kind: 'orders_pending_stale', count: 2, threshold_seconds: 1800 },
+    ]
+    const board = todoBoard(items)
+    expect(board.summary).toBe('3 项 · 1 项紧急')
+    expect(board.cards[0]).toMatchObject({
+      meta: '高优先级 2 个 · 最久等了 3 小时',
+      hot: true,
+    })
+    expect(board.cards[1]).toMatchObject({ meta: '合计 ¥1,280.00' })
+    expect(board.cards[2]).toMatchObject({
+      meta: '超过 30 分钟没到账，可能是支付平台的到账通知没送到',
+      target: { module: 'billing', tab: 'orders', query: { s: 'pending' } },
+    })
   })
 
-  it('active_users 待补缺失时不画活跃柱', () => {
-    const s = activitySummary([pt('09-24', 10)])
-    expect(s.activeAverage).toBeNull()
-    expect(s.bars[0]!.active).toBeNull()
-  })
-})
-
-const STATUS_BASE: SystemStatus = {
-  backup: {
-    dir: '/var/backups/aegispanel',
-    readable: true,
-    count: 2,
-    total_bytes: 2048,
-    latest: { name: 'a.dump.age', size: 1024, created_at: '2026-09-24T03:15:00Z', has_checksum: true },
-    latest_age_hours: 5,
-    stale: false,
-    missing_checksum: 0,
-    recent: [],
-    identity_configured: true,
-    offsite_configured: true,
-  },
-  database: { size_bytes: 3 * 1024 ** 3, connections: 23, max_connections: 200 },
-}
-
-describe('系统状态', () => {
-  it('备份摘要：读不到是未知、不是没有；多个问题一起列', () => {
-    expect(backupSummary({ dir: '/x', readable: false, message: '读不到' })).toEqual({ state: 'unknown', meta: '读不到备份目录' })
-    expect(backupSummary({ dir: '/x', readable: true, count: 0, stale: true, recent: [] })).toEqual({ state: 'warn', meta: '还没有备份' })
-    expect(backupSummary(STATUS_BASE.backup)).toEqual({ state: 'ok', meta: '最近一份 5 小时前' })
-    expect(backupSummary({ ...STATUS_BASE.backup, stale: true, identity_configured: false, offsite_configured: false, missing_checksum: 2 }).meta).toBe('过期 · 未配解密私钥 · 未配异地 · 2 份缺校验')
-    expect(backupSummary({ ...STATUS_BASE.backup, latest_age_hours: 72 }).meta).toBe('最近一份 3 天前')
-  })
-
-  it('components 未上时只有数据库与备份两行', () => {
-    const view = systemRows(STATUS_BASE, ALL)
-    expect(view.rows.map((r) => [r.key, r.state, r.meta])).toEqual([
-      ['postgres', 'ok', '3.00 GB · 连接 23/200'],
-      ['backup', 'ok', '最近一份 5 小时前'],
-    ])
-    expect(view).toMatchObject({ label: '全部正常', tone: 'ok' })
-    expect(systemRows({ ...STATUS_BASE, database: { error: '读取数据库状态失败' } }, ALL).rows[0]).toMatchObject({ state: 'down', meta: '读取数据库状态失败' })
-  })
-
-  it('components 按契约映射，备份永远是第 8 行，可点的行按权限给链接', () => {
-    const status: SystemStatus = {
-      ...STATUS_BASE,
-      state: 'degraded',
-      components: [
-        { key: 'backup', state: 'warn', metrics: { latest_age_hours: 5, stale: false, identity_configured: true, offsite_configured: false }, message: '未配异地' },
-        { key: 'postgres', state: 'ok', latency_ms: 3.2, metrics: { size_bytes: 1024 ** 3, connections: 23, max_connections: 200 } },
-        { key: 'valkey', state: 'ok', latency_ms: 0.4, metrics: {} },
-        { key: 'node_fabric', state: 'warn', metrics: { total: 44, online: 41, config_lagging: 2 } },
-        { key: 'payment_callbacks', state: 'ok', metrics: { pending: 0 } },
-        { key: 'mail', state: 'down', metrics: { queued: 214, retrying: 21, failed_total: 9 } },
-        { key: 'telegram', state: 'ok', metrics: { queued: 48, retrying: 0, failed_total: 0 } },
-        { key: 'sse', state: 'unknown', metrics: { connections: 38 } },
+  it('integrity：全为 0 不出第四格；有违例出红卡、紧急数 +1、列中文名', () => {
+    const base: TaskItem[] = [
+      { kind: 'tickets_open', count: 1, high_priority: 0, oldest_wait_seconds: 60 },
+      { kind: 'withdrawals_pending', count: 0, amount: 0 },
+      { kind: 'orders_pending_stale', count: 0, threshold_seconds: 1800 },
+    ]
+    const at = '2026-10-20T08:00:00Z'
+    const clean: TaskItem = {
+      kind: 'integrity',
+      checks: [
+        { code: 'ledger_drift', count: 0, checked_at: at, failing_since: null, acked_at: null },
+        { code: 'order_paid_unfulfilled', count: 0, checked_at: at, failing_since: null, acked_at: null },
       ],
     }
-    const view = systemRows(status, ALL)
-    expect(view.rows.map((r) => r.meta)).toEqual([
-      '3 ms · 1.00 GB · 连接 23/200',
-      '0.4 ms',
-      '在线 41/44 · 2 个节点配置未同步',
-      '0 积压',
-      '214 排队 · 21 重试 · 9 失败',
-      '48 排队',
-      '38 连接',
-      '最近一份 5 小时前',
+    expect(todoBoard([...base, clean]).cards).toHaveLength(3)
+    expect(todoBoard(base).cards).toHaveLength(3)
+
+    const failing: TaskItem = {
+      kind: 'integrity',
+      checks: [
+        { code: 'order_paid_unfulfilled', count: 1, checked_at: at, failing_since: null, acked_at: null },
+        { code: 'ledger_drift', count: 2, checked_at: at, failing_since: null, acked_at: null },
+        { code: 'giftcard_redemption_mismatch', count: 0, checked_at: at, failing_since: null, acked_at: null },
+      ],
+    }
+    const board = todoBoard([...base, failing])
+    expect(board.cards).toHaveLength(4)
+    expect(board.summary).toBe('2 项 · 2 项紧急')
+    expect(board.cards[3]).toMatchObject({
+      key: 'integrity',
+      title: '数据巡检',
+      count: 2,
+      meta: '账本漂移 2 · 已付订单没落地 1',
+      hot: true,
+      target: { module: 'billing', tab: null },
+    })
+  })
+
+  it('integrity：已确认的项不进要处理，全确认时不出格；巡检明细照样列出', () => {
+    const at = '2026-11-14T08:00:00Z'
+    const item: TaskItem = {
+      kind: 'integrity',
+      checks: [
+        { code: 'server_offline_long', count: 2, checked_at: at, failing_since: at, acked_at: at },
+        { code: 'plan_name_traffic_mismatch', count: 5, checked_at: at, failing_since: at, acked_at: null },
+        { code: 'ledger_drift', count: 0, checked_at: at, failing_since: null, acked_at: null },
+      ],
+    }
+    const card = todoBoard([item]).cards.find((c) => c.key === 'integrity')
+    expect(card).toMatchObject({ count: 1, meta: '套餐名里的流量与额度不符 5', target: { module: 'plans', tab: null } })
+    expect(reportingChecks(item).map((c) => c.code)).toEqual(['server_offline_long', 'plan_name_traffic_mismatch'])
+
+    const allAcked: TaskItem = { ...item, checks: item.checks.map((c) => ({ ...c, acked_at: c.count > 0 ? at : null })) }
+    expect(todoBoard([allAcked]).cards.find((c) => c.key === 'integrity')).toBeUndefined()
+    expect(reportingChecks(allAcked)).toHaveLength(2)
+  })
+
+  it('integrity：超过两项写「等 N 项」，去处跟第一项走，不认识的代号原样显示、排最后', () => {
+    const at = '2026-10-20T08:00:00Z'
+    const board = todoBoard([
+      {
+        kind: 'integrity',
+        checks: [
+          { code: 'future_check', count: 4, checked_at: at, failing_since: null, acked_at: null },
+          { code: 'subscription_expire_overdue', count: 1, checked_at: at, failing_since: null, acked_at: null },
+          { code: 'commission_unpaid_order', count: 2, checked_at: at, failing_since: null, acked_at: null },
+        ],
+      },
     ])
-    expect(view.rows.at(-1)).toMatchObject({ key: 'backup', state: 'warn', hint: '未配异地', action: { kind: 'backup' } })
-    expect(view).toMatchObject({ degraded: 3, label: '3 项降级', tone: 'warn' })
-    // 通知与插件的通知渠道要 security.audit.read，节点要 node.read
-    expect(view.rows.find((r) => r.key === 'mail')!.action).toEqual({ kind: 'go', target: { module: 'system', tab: 'notify' } })
-    const limited = systemRows(status, new Set(['security.audit.read']))
-    expect(limited.rows.find((r) => r.key === 'node_fabric')!.action).toBeUndefined()
+    const card = board.cards.find((c) => c.key === 'integrity')
+    expect(card).toMatchObject({
+      count: 3,
+      meta: '佣金挂在没付的订单上 2 · 订阅到期没停 1 等 3 项',
+      target: { module: 'payment', tab: 'commission' },
+    })
+    expect(integrityLabel('future_check')).toBe('future_check')
+    expect(integrityLabel('payment_unsettled')).toBe('收款了订单却没付')
+  })
+
+  it('integrity：批 3 的三项只报警检查有中文名与去处，排在原九项之后', () => {
+    const at = '2026-11-12T08:00:00Z'
+    const board = todoBoard([
+      {
+        kind: 'integrity',
+        checks: [
+          { code: 'plan_name_traffic_mismatch', count: 2, checked_at: at, failing_since: null, acked_at: null },
+          { code: 'subscription_no_serving_node', count: 9, checked_at: at, failing_since: null, acked_at: null },
+          { code: 'node_retired_runtime', count: 1, checked_at: at, failing_since: null, acked_at: null },
+        ],
+      },
+    ], at)
+    expect(board.cards.find((c) => c.key === 'integrity')).toMatchObject({
+      count: 3,
+      meta: '已退役节点还有运行状态 1 · 有效订阅的线路里没有可服务节点 9 等 3 项',
+      target: { module: 'nodes', tab: 'nodes' },
+    })
+    expect(integrityLabel('plan_name_traffic_mismatch')).toBe('套餐名里的流量与额度不符')
+  })
+
+  it('integrity：某项超过 2 小时没更新也出红卡（巡检没在跑），时间按接口的 as_of 算', () => {
+    const fresh = '2026-10-20T08:00:00Z'
+    const old = '2026-10-20T05:59:00Z'
+    const item: TaskItem = {
+      kind: 'integrity',
+      checks: [
+        { code: 'ledger_drift', count: 0, checked_at: old, failing_since: null, acked_at: null },
+        { code: 'payment_unsettled', count: 0, checked_at: fresh, failing_since: null, acked_at: null },
+      ],
+    }
+    const board = todoBoard([item], fresh)
+    expect(board.cards.find((c) => c.key === 'integrity')).toMatchObject({
+      count: 1,
+      meta: '巡检没在跑：1 项超过 2 小时没更新',
+      hot: true,
+      target: { module: 'billing', tab: null },
+    })
+    expect(board.summary).toBe('1 项 · 1 项紧急')
+    // 不到 2 小时、没给 as_of：都不算
+    expect(todoBoard([item], '2026-10-20T07:58:00Z').cards).toHaveLength(3)
+    expect(todoBoard([item]).cards).toHaveLength(3)
+
+    // 既有违例又有没更新的：分开写，数字是出问题的项数
+    const both: TaskItem = {
+      kind: 'integrity',
+      checks: [
+        { code: 'ledger_drift', count: 2, checked_at: old, failing_since: null, acked_at: null },
+        { code: 'payment_unsettled', count: 1, checked_at: fresh, failing_since: null, acked_at: null },
+      ],
+    }
+    expect(todoBoard([both], fresh).cards.find((c) => c.key === 'integrity')).toMatchObject({
+      count: 2,
+      meta: '账本漂移 2 · 收款了订单却没付 1 · 巡检没在跑：1 项超过 2 小时没更新',
+    })
+  })
+
+  it('nodes_offline 与 notifications_backlog 不出卡', () => {
+    const items: TaskItem[] = [
+      { kind: 'tickets_open', count: 0, high_priority: 0, oldest_wait_seconds: null },
+      { kind: 'withdrawals_pending', count: 0, amount: 0 },
+      { kind: 'orders_pending_stale', count: 0, threshold_seconds: 1800 },
+      { kind: 'nodes_offline', count: 5, sample: [{ id: 'n1', name: '节点' }], longest_offline_seconds: 100 },
+      { kind: 'notifications_backlog', queued: 10, failed_total: 0, backlog_state: 'backlogged' },
+    ]
+    expect(todoBoard(items).cards.map((c) => c.key)).toEqual(['tickets_open', 'withdrawals_pending', 'orders_pending_stale'])
+  })
+
+  it('node_certs：count 为 0 不出卡；有违例时出卡、meta 与紧急摘要', () => {
+    const zero: TaskItem[] = [
+      { kind: 'tickets_open', count: 0, high_priority: 0, oldest_wait_seconds: null },
+      { kind: 'withdrawals_pending', count: 0, amount: 0 },
+      { kind: 'orders_pending_stale', count: 0, threshold_seconds: 1800 },
+      { kind: 'node_certs', count: 0, failing: 0, expiring: 0, sample: [] },
+    ]
+    expect(todoBoard(zero).cards.map((c) => c.key)).toEqual(['tickets_open', 'withdrawals_pending', 'orders_pending_stale'])
+
+    const certs: TaskItem = {
+      kind: 'node_certs',
+      count: 3,
+      failing: 1,
+      expiring: 2,
+      sample: [{ id: 'n1', name: 'JP-TYO-03' }, { id: 'n2', name: 'US-LAX-01' }],
+    }
+    const base: TaskItem[] = [
+      { kind: 'tickets_open', count: 0, high_priority: 0, oldest_wait_seconds: null },
+      { kind: 'withdrawals_pending', count: 0, amount: 0 },
+      { kind: 'orders_pending_stale', count: 0, threshold_seconds: 1800 },
+      certs,
+    ]
+    const board = todoBoard(base)
+    expect(board.cards.map((c) => c.key)).toEqual(['tickets_open', 'withdrawals_pending', 'orders_pending_stale', 'node_certs'])
+    expect(board.cards.find((c) => c.key === 'node_certs')).toMatchObject({
+      title: '证书异常',
+      count: 3,
+      meta: '申请失败 1 个 · 快到期 2 个 · 如 JP-TYO-03、US-LAX-01',
+      hot: true,
+      target: { module: 'nodes', tab: 'nodes', query: { f: 'cert' } },
+    })
+    expect(board.summary).toBe('1 项 · 1 项紧急')
+
+    const noFail: TaskItem[] = [
+      ...base.slice(0, -1),
+      { kind: 'node_certs', count: 2, failing: 0, expiring: 2, sample: [{ id: 'n1', name: 'JP-TYO-03' }] },
+    ]
+    expect(todoBoard(noFail).cards.find((c) => c.key === 'node_certs')).toMatchObject({ hot: false })
+    expect(todoBoard(noFail).summary).toBe('1 项')
+
+    const single: TaskItem[] = [
+      ...base.slice(0, -1),
+      { kind: 'node_certs', count: 1, failing: 1, expiring: 0, sample: [{ id: 'n9', name: '香港 02' }] },
+    ]
+    expect(todoBoard(single).cards.find((c) => c.key === 'node_certs')).toMatchObject({
+      meta: '申请失败 1 个 · 香港 02',
+      target: { module: 'nodes', tab: 'nodes', id: 'n9' },
+    })
+
+    const singleNoSample: TaskItem[] = [
+      ...base.slice(0, -1),
+      { kind: 'node_certs', count: 1, failing: 1, expiring: 0, sample: [] },
+    ]
+    expect(todoBoard(singleNoSample).cards.find((c) => c.key === 'node_certs')).toMatchObject({
+      target: { module: 'nodes', tab: 'nodes', query: { f: 'cert' } },
+    })
   })
 })
 
-const NODE_TRAFFIC: NodeTraffic = {
-  range: '24h',
-  snapshot_at: '2026-09-24T08:00:00.000000Z',
-  from: '2026-09-23T08:00:00.000000Z',
-  to: '2026-09-24T08:00:00.000000Z',
-  basis: 'strict_raw_report_entries',
-  items: [
-    { node_id: 'n1', name: 'hk-hkg-01', display_name: 'HK-HKG-01', upload_bytes: '100', download_bytes: '900', total_bytes: '1000', contributing_entry_count: 5, report_count: 3, last_report_at: '2026-09-24T07:59:00.000000Z' },
-    { node_id: 'n2', name: 'sg-sin-02', display_name: null, upload_bytes: '0', download_bytes: '10', total_bytes: '10', contributing_entry_count: 1, report_count: 1, last_report_at: '2026-09-24T07:00:00.000000Z' },
-  ],
-  totals: { reported_bytes: '1010', attributed_bytes: '1000', unattributed_bytes: '10' },
-  ranking: { returned_bytes: '1010', other_node_bytes: '0' },
-  quality: { duplicate_report_count: 2, invalid_report_count: 0, invalid_entry_count: 1 },
-}
-
-describe('流量排行', () => {
-  it('节点名 display_name ?? name，条宽以第一名为 100、最小 2', () => {
-    const rows = trafficRows(NODE_TRAFFIC, new Date('2026-09-24T08:00:00Z'))
-    expect(rows.map((r) => [r.name, r.width, r.value])).toEqual([
-      ['HK-HKG-01', 100, '1000 B'],
-      ['sg-sin-02', 2, '10 B'],
-    ])
-    expect(rows[0]!.tip).toBe('上行 100 B · 下行 900 B · 3 次上报 · 最近 1 分钟')
-    expect(rows[0]!.userId).toBeUndefined()
+describe('targetPath', () => {
+  it('拼接规范地址与可选的实体 id', () => {
+    expect(targetPath({ module: 'nodes', tab: 'nodes', id: 'a b/c' })).toBe('/nodes/nodes/a%20b%2Fc')
+    expect(targetPath({ module: 'nodes', tab: 'nodes' })).toBe('/nodes/nodes')
+    expect(targetPath({ module: 'tickets', tab: null })).toBe('/tickets')
   })
+})
 
-  it('用户行带 user_id、只显示脱敏邮箱', () => {
-    const users: UserTraffic = {
-      ...NODE_TRAFFIC,
-      items: [{ user_id: 'u1', email_masked: 'a***@example.com', upload_bytes: '1', download_bytes: '1', total_bytes: '2', subscription_count: 2, contributing_entry_count: 1, last_report_at: '2026-09-24T07:59:00.000000Z' }],
-      ranking: { returned_bytes: '2', other_user_bytes: '0' },
-    }
-    expect(trafficRows(users)[0]).toMatchObject({ name: 'a***@example.com', userId: 'u1' })
+describe('kpiTiles', () => {
+  it('五格顺序、收入拆分与 compare', () => {
+    const tiles = kpiTiles(OVERVIEW)
+    expect(tiles.map((t) => t.key)).toEqual(['revenue', 'orders', 'signups', 'subs', 'online'])
+    expect(tiles[0]).toMatchObject({ value: '¥0', cents: '.01', compare: { label: '昨天全天', value: '¥0.01' } })
+    expect(tiles[1]).toMatchObject({ compare: { label: '待支付', value: '1' } })
+    expect(tiles[2]).toMatchObject({ compare: { label: '近 7 天', value: '10' } })
+    expect(tiles[3]).toMatchObject({ compare: { label: '7 天内到期', value: '3' } })
+    expect(tiles[4]).toMatchObject({ value: '321', compare: { label: '节点在线', value: '9/10' } })
   })
+})
 
-  it('底部小字与全部未归属告警', () => {
-    expect(trafficNotes(NODE_TRAFFIC)).toEqual({ notes: ['未归属 10 B', '重复上报 2', '无效条目 1'], allUnattributed: false })
-    const orphan: UserTraffic = {
-      ...NODE_TRAFFIC,
-      items: [],
-      totals: { reported_bytes: '500', attributed_bytes: '0', unattributed_bytes: '500' },
-      ranking: { returned_bytes: '0', other_user_bytes: '0' },
-      quality: { duplicate_report_count: 0, invalid_report_count: 0, invalid_entry_count: 0 },
-    }
-    expect(trafficNotes(orphan)).toEqual({ notes: ['未归属 500 B'], allUnattributed: true })
+describe('asOfText', () => {
+  it('补零到两位', () => {
+    expect(asOfText(new Date(2026, 9, 16, 9, 5))).toBe('截至 09:05')
   })
 })
 
 describe('schema 守住契约形状', () => {
-  it('概览缺待补·后端字段也能过', () => {
-    const row = { currency: 'CNY', today: 1, last_7_days: 1, last_30_days: 1, total: 1, actual_today: 1, actual_7_days: 1, actual_30_days: 1, actual_total: 1, adjustment_today: 0, adjustment_7_days: 0, adjustment_30_days: 0, adjustment_total: 0 }
-    const ok = overviewSchema.safeParse({
+  it('概览：Go 必回的字段齐全才过，缺 yesterday / new_7_days / nodes 判为不符', () => {
+    const full = {
       users: { total: 1, active: 1, today: 0, last_7_days: 0 },
-      subscriptions: { active: 1, trialing: 0, expiring_7_days: 0, expired: 0 },
-      revenue: [row, { ...row, currency: 'USD' }],
+      subscriptions: { active: 1, expiring_7_days: 0, expired: 0, new_7_days: 0 },
+      nodes: { total: 2, online: 1, online_users: 0 },
+      revenue: REVENUE_ROW,
       orders: { paid_today: 0, pending: 0, failed_today: 0 },
       ledger_drift_accounts: 0,
-    })
-    expect(ok.success).toBe(true)
+    }
+    expect(overviewSchema.safeParse(full).success).toBe(true)
+    const without = <T extends object>(o: T, key: keyof T) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key))
+    expect(overviewSchema.safeParse({ ...full, revenue: without(REVENUE_ROW, 'yesterday') }).success).toBe(false)
+    expect(overviewSchema.safeParse({ ...full, subscriptions: { active: 1, expiring_7_days: 0, expired: 0 } }).success).toBe(false)
+    expect(overviewSchema.safeParse(without(full, 'nodes')).success).toBe(false)
   })
 
   it('数字形态的字节判为不符约定', () => {
-    const numeric = { ...NODE_TRAFFIC, totals: { ...NODE_TRAFFIC.totals, reported_bytes: 1010 } }
-    expect(nodeTrafficSchema.safeParse(numeric).success).toBe(false)
-  })
-
-  it('系统状态：后端读不到备份目录时只有 dir / readable / message', () => {
-    const res = systemStatusSchema.safeParse({ backup: { dir: '/x', readable: false, message: '读不到' }, database: { error: '读取数据库状态失败' } })
-    expect(res.success).toBe(true)
-  })
-})
-
-describe('修订 R52：down / unknown 时 metrics 字段可缺', () => {
-  it('schema 放行缺字段与空 metrics，界面缺失处显示 —', () => {
-    const raw = {
-      ...STATUS_BASE,
-      state: 'degraded',
-      components: [
-        { key: 'postgres', state: 'down', metrics: {} },
-        { key: 'node_fabric', state: 'unknown', metrics: { total: 44 } },
-        { key: 'mail', state: 'down', metrics: { failed_total: 3 } },
-        { key: 'sse', state: 'unknown', latency_ms: 2, metrics: {} },
-        { key: 'backup', state: 'unknown', metrics: {} },
-      ],
+    const numeric = {
+      ...TRAFFIC_24H,
+      totals: { ...TRAFFIC_24H.totals, reported_bytes: 1010 },
     }
-    const parsed = systemStatusSchema.safeParse(raw)
-    expect(parsed.success).toBe(true)
-    const view = systemRows(parsed.data!, ALL)
-    expect(view.rows.map((r) => [r.key, r.meta])).toEqual([
-      ['postgres', '—'],
-      ['node_fabric', '在线 —/44'],
-      ['mail', '— 排队 · 3 失败'],
-      ['sse', '2 ms'],
-      ['backup', '最近一份 5 小时前'],
-    ])
+    expect(nodeTrafficSchema.safeParse(numeric).success).toBe(false)
   })
 })

@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 node:crypto 的 randomUUID / randomInt，依赖 ../types 的 MockModule / MockContext / MockResult / Json，依赖 ./users 的 PLAN_IDS 与 ./plans-store 的 plans（券的适用套餐与套餐卡用固定套餐 id 与种子价格，GET v1/plans 归套餐模块）
- * [OUTPUT]: 对外提供 marketing 模块的假接口 MockModule
- * [POS]: dev/mock/admin 的「营销（后台-06）」假接口：优惠券、礼品卡（模板 / 批次 / 掩码卡码 / 一次性导出 / 使用记录 / 统计）、佣金与提现。形状、权限、reauth、幂等 scope、校验文案照 api-contract.md（含 R4 R5 R6 R17）与 Go 处理器；请求体按后端 DisallowUnknownFields 拒绝未知字段
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { randomInt, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 import { plans } from './plans-store.ts'
@@ -43,7 +37,8 @@ const page = (q: URLSearchParams, def: number, max: number) => {
 // 让券的「适用套餐」与套餐卡在营销页上对得上套餐页
 // ---------------------------------------------------------------------------
 const PRO = plans.find((p) => p.id === PLAN_IDS[1])!
-const PRO_MONTH = PRO.prices.find((p) => p.status === 'active' && p.currency === 'CNY' && p.billing_interval === 'month' && !p.user_group_id)!
+// 只认在售的月付一档；不看币种与用户组（10-16 起只有人民币，套餐模块的种子正在去掉这两维）
+const PRO_MONTH = PRO.prices.find((p) => p.status === 'active' && p.billing_interval === 'month' && p.interval_count === 1)!
 
 // ---------------------------------------------------------------------------
 // 优惠券（契约后台-06 · 优惠券）
@@ -54,13 +49,14 @@ interface Coupon {
   name: string
   discount_type: 'percent' | 'fixed'
   discount_value: number
-  currency: string
   max_discount: number | null
   min_order_amount: number
   max_redemptions: number | null
   max_redemptions_per_user: number
   redeemed_count: number
   applicable_plan_ids: string[]
+  /** promo couponResponse.UserGroupID（*string，无 omitempty） */
+  user_group_id: string | null
   valid_from: string | null
   valid_until: string | null
   status: string
@@ -72,12 +68,12 @@ const COUPON_FIELDS = [
   'name',
   'discount_type',
   'discount_value',
-  'currency',
   'max_discount',
   'min_order_amount',
   'max_redemptions',
   'max_redemptions_per_user',
   'applicable_plan_ids',
+  'user_group_id',
   'valid_from',
   'valid_until',
 ] as const
@@ -85,13 +81,13 @@ const COUPON_FIELDS = [
 const coupon = (c: Partial<Coupon> & Pick<Coupon, 'code' | 'discount_type' | 'discount_value'>, ageDays: number): Coupon => ({
   id: randomUUID(),
   name: c.code,
-  currency: 'CNY',
   max_discount: null,
   min_order_amount: 0,
   max_redemptions: null,
   max_redemptions_per_user: 1,
   redeemed_count: 0,
   applicable_plan_ids: [],
+  user_group_id: null,
   valid_from: null,
   valid_until: null,
   status: 'active',
@@ -110,16 +106,15 @@ const coupons: Coupon[] = [
   coupon({ code: 'FLASH100', discount_type: 'fixed', discount_value: 2000, max_redemptions: 100, redeemed_count: 100, status: 'exhausted' }, 30),
 ]
 
-const redemptions = new Map<string, Array<{ email: string; order_no: string; discount: number; currency: string; at: string; reverted: boolean }>>()
+const redemptions = new Map<string, Array<{ email: string; order_no: string; discount: number; at: string; reverted: boolean }>>()
 coupons.forEach((c) => {
   const n = Math.min(c.redeemed_count, 3)
   redemptions.set(
     c.id,
     Array.from({ length: n }, (_, i) => ({
-      email: ['zhang.wei@qq.com', 'mei.x@outlook.com', 'tomato@sina.com'][i]!,
+      email: ['zhang.wei@example.net', 'mei.x@mail.example.com', 'tomato@example.test'][i]!,
       order_no: `PD-2609-${3312 + i}`,
       discount: [11980, 1180, 2780][i]!,
-      currency: 'CNY',
       at: days(-i - 0.2),
       reverted: i === 2,
     })),
@@ -150,19 +145,29 @@ function normalizeCoupon(body: Json, needCode: boolean): MockResult | Omit<Coupo
   const from = time(body.valid_from)
   const until = time(body.valid_until)
   if (from === 'bad' || until === 'bad') return err(422, 'validation_failed', '时间格式不正确')
-  if (from && until && until <= from) return err(422, 'validation_failed', '结束时间必须晚于开始时间')
+  if (from && until && until <= from) return invalid({ valid_until: '结束时间必须晚于开始时间' })
   const perUser = int(body.max_redemptions_per_user)
+
+  let groupId: string | null = null
+  if (body.user_group_id !== undefined && body.user_group_id !== null) {
+    const g = text(body.user_group_id)
+    if (!UUID.test(g)) fields.user_group_id = '格式不正确'
+    else groupId = g
+  }
+
+  if (Object.keys(fields).length) return invalid(fields)
+
   return {
     code,
     name: text(body.name) || code,
     discount_type: type as Coupon['discount_type'],
     discount_value: value,
-    currency: text(body.currency) || 'CNY',
     max_discount: int(body.max_discount),
     min_order_amount: int(body.min_order_amount) ?? 0,
     max_redemptions: int(body.max_redemptions),
     max_redemptions_per_user: perUser && perUser > 0 ? perUser : 1,
     applicable_plan_ids: Array.isArray(body.applicable_plan_ids) ? body.applicable_plan_ids.map(String) : [],
+    user_group_id: groupId,
     valid_from: from,
     valid_until: until,
   }
@@ -187,13 +192,11 @@ interface Rewards {
 interface Template {
   id: string
   name: string
-  description: string
   type: 'general' | 'plan' | 'mystery'
   status: 'active' | 'paused' | 'archived'
   rewards: Rewards
-  conditions: { new_user_only?: boolean; paid_user_only?: boolean; allowed_plan_ids?: string[]; require_invite?: boolean }
-  limits: { max_use_per_user?: number; cooldown_hours?: number }
-  theme_color: string
+  conditions: { new_user_only?: boolean; paid_user_only?: boolean }
+  limits: { max_use_per_user?: number }
   created_at: string
 }
 interface Code {
@@ -221,19 +224,17 @@ interface Batch {
 
 const GB = 1024 ** 3
 const templates: Template[] = [
-  { id: randomUUID(), name: '100 元余额卡', description: '渠道合作用', type: 'general', status: 'active', rewards: { balance: 10000 }, conditions: {}, limits: { max_use_per_user: 1 }, theme_color: '#b9442b', created_at: days(-40) },
-  { id: randomUUID(), name: '专业版月卡', description: '', type: 'plan', status: 'active', rewards: { plan_id: PRO.id, price_id: PRO_MONTH.id }, conditions: { new_user_only: true }, limits: {}, theme_color: '#34507c', created_at: days(-30) },
-  { id: randomUUID(), name: '流量加油包', description: '当期有效', type: 'general', status: 'active', rewards: { traffic_bytes: 100 * GB }, conditions: {}, limits: { cooldown_hours: 24 }, theme_color: '#1f7a4f', created_at: days(-25) },
+  { id: randomUUID(), name: '100 元余额卡', type: 'general', status: 'active', rewards: { balance: 10000 }, conditions: {}, limits: { max_use_per_user: 1 }, created_at: days(-40) },
+  { id: randomUUID(), name: '专业版月卡', type: 'plan', status: 'active', rewards: { plan_id: PRO.id, price_id: PRO_MONTH.id }, conditions: { new_user_only: true }, limits: {}, created_at: days(-30) },
+  { id: randomUUID(), name: '流量加油包', type: 'general', status: 'active', rewards: { traffic_bytes: 100 * GB }, conditions: {}, limits: {}, created_at: days(-25) },
   {
     id: randomUUID(),
     name: '国庆盲盒',
-    description: '',
     type: 'mystery',
     status: 'paused',
     rewards: { pool: [{ label: '¥5 余额', weight: 80, balance: 500 }, { label: '50 GB 流量', weight: 18, traffic_bytes: 50 * GB }, { label: '30 天会员', weight: 2, expire_days: 30 }] },
-    conditions: { require_invite: true },
+    conditions: {},
     limits: {},
-    theme_color: '#9a5c00',
     created_at: days(-3),
   },
 ]
@@ -258,16 +259,16 @@ function mintBatch(t: Template, count: number, prefix: string, expiresAt: string
   [templates[1]!, 24, 'PRO', 12],
   [templates[2]!, 30, '', 5],
 ].forEach(([t, n, prefix, age]) => {
-  const b = mintBatch(t as Template, n as number, prefix as string, null, 'linzhou@pandora.dev', age as number)
+  const b = mintBatch(t as Template, n as number, prefix as string, null, 'linzhou@example.test', age as number)
   b.exported_at = b.created_at
-  b.exported_by_email = 'linzhou@pandora.dev'
+  b.exported_by_email = 'linzhou@example.test'
   codes
     .filter((c) => c.batch_id === b.id)
     .slice(0, 5)
     .forEach((c, i) => {
       if (i === 4) return void (c.status = 'disabled')
       c.status = 'used'
-      c.used_email = ['zhang.wei@qq.com', 'grace.h@icloud.com', 'wu.qing@163.com', 'lin.xiao@foxmail.com'][i]!
+      c.used_email = ['zhang.wei@example.net', 'grace.h@mail.example.org', 'wu.qing@example.org', 'lin.xiao@mail.example.test'][i]!
       c.used_at = days(-i - 0.4)
       const t2 = t as Template
       usages.push({ template_id: t2.id, code_id: c.id, user_email: c.used_email, granted: grantedOf(t2), redeemed_at: c.used_at })
@@ -280,9 +281,16 @@ function grantedOf(t: Template): Json {
   return { ...(balance ? { balance } : {}), ...(traffic_bytes ? { traffic_bytes } : {}), ...(expire_days ? { expire_days } : {}), ...(reset_quota ? { reset_quota } : {}) }
 }
 
+/** 套餐卡的价格档已不在售（templateDTO.PriceArchived） */
+const priceArchived = (t: Template) => {
+  if (t.type !== 'plan' || !t.rewards.price_id) return false
+  const price = plans.find((p) => p.id === t.rewards.plan_id)?.prices.find((p) => p.id === t.rewards.price_id)
+  return !price || price.status !== 'active'
+}
+
 const templateView = (t: Template) => {
   const own = codes.filter((c) => c.template_id === t.id)
-  return { ...t, code_total: own.length, code_used: own.filter((c) => c.status === 'used').length }
+  return { ...t, code_total: own.length, code_used: own.filter((c) => c.status === 'used').length, price_archived: priceArchived(t) }
 }
 const batchView = (b: Batch) => {
   const own = codes.filter((c) => c.batch_id === b.id)
@@ -309,6 +317,11 @@ function rewardsError(type: string, r: Rewards): string | null {
   if (type === 'plan') {
     if (!r.plan_id) return '套餐卡必须指定套餐'
     if (!UUID.test(r.plan_id)) return '套餐标识格式不正确'
+    // giftcard checkCatalogRefs：套餐卡必须带价格档，且在售、属于该套餐
+    const plan = plans.find((p) => p.id === r.plan_id)
+    if (!plan) return '套餐不存在'
+    const price = plan.prices.find((p) => p.id === r.price_id)
+    if (!r.price_id || !price || price.status !== 'active') return '价格档不存在、已停售或不属于该套餐'
     return null
   }
   if (type === 'mystery') {
@@ -327,8 +340,8 @@ function rewardsError(type: string, r: Rewards): string | null {
 
 const REWARD_FIELDS = ['balance', 'traffic_bytes', 'expire_days', 'reset_quota', 'plan_id', 'price_id', 'pool']
 const PRIZE_FIELDS = ['label', 'weight', 'balance', 'traffic_bytes', 'expire_days']
-const CONDITION_FIELDS = ['new_user_only', 'paid_user_only', 'allowed_plan_ids', 'require_invite']
-const LIMIT_FIELDS = ['max_use_per_user', 'cooldown_hours']
+const CONDITION_FIELDS = ['new_user_only', 'paid_user_only']
+const LIMIT_FIELDS = ['max_use_per_user']
 
 function csvCell(v: string) {
   return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v
@@ -336,17 +349,51 @@ function csvCell(v: string) {
 
 // ---------------------------------------------------------------------------
 // 佣金与提现（契约后台-06 · 佣金与提现，R4 R6；overview 的 total_earned / invited_users / scope
-// 与 config 的 scope 是待补·后端，这里照契约形状给出）
+// 与 config 的 scope 后端已上线（R67 R68），前端 schema 按必填收紧，这里必须恒返回）
 // ---------------------------------------------------------------------------
-const commission = { rate_percent: 20, freeze_days: 7, min_withdraw: 10000, scope: 'first_order' as 'first_order' | 'every_order' }
+// 待复核佣金：同源嫌疑、同源检查失败、解冻时余额不足三种来源各一条（原因文案同 Go 的常量）。
+// 处理过的条目不删，只改 status（与库里一样）：列表只列 pending 且待复核的，再次处理回 409。
+interface ReviewEntryRow {
+  id: string
+  order_no: string
+  referrer_email: string
+  referee_email: string
+  amount: number
+  review_reason: string
+  review_source: 'same_source' | 'source_check' | 'underfunded' | 'account_deleted' | 'other'
+  created_at: string
+  frozen_until: string
+  status: 'pending' | 'voided'
+  review_required: boolean
+}
+const reviewEntries: ReviewEntryRow[] = [
+  { id: '01900000-0000-7000-8000-00000000c003', order_no: 'P20261005C2', referrer_email: 'erin@example.com', referee_email: 'frank@example.com', amount: 4200, review_reason: '待结佣金科目余额不足，无法解冻 ¥42.00', review_source: 'underfunded', created_at: '2026-10-05T08:40:00Z', frozen_until: '2026-10-08T08:40:00Z', status: 'pending', review_required: true },
+  { id: '01900000-0000-7000-8000-00000000c002', order_no: 'P20261003B7', referrer_email: 'carol@example.com', referee_email: 'dave@example.com', amount: 990, review_reason: '同源检查失败，需人工确认推荐人与购买人是否同源', review_source: 'source_check', created_at: '2026-10-03T11:05:00Z', frozen_until: '2026-10-06T11:05:00Z', status: 'pending', review_required: true },
+  { id: '01900000-0000-7000-8000-00000000c001', order_no: 'P20261001A1', referrer_email: 'alice@example.com', referee_email: 'bob@example.com', amount: 2580, review_reason: '推荐人与购买人来自同一来源地址', review_source: 'same_source', created_at: '2026-10-01T03:20:00Z', frozen_until: '2026-12-31T03:20:00Z', status: 'pending', review_required: true },
+]
+const awaitingReview = () => reviewEntries.filter((x) => x.status === 'pending' && x.review_required)
+
+const WITHDRAW_METHODS = ['alipay', 'wechat', 'bank', 'paypal', 'usdt_trc20', 'usdt_erc20', 'usdt_bep20'] as const
+const commission = {
+  rate_percent: 20,
+  freeze_days: 7,
+  min_withdraw: 10000,
+  scope: 'first_order' as 'first_order' | 'every_order',
+  distribution_enabled: false,
+  distribution_levels: [0, 0, 0] as [number, number, number],
+  withdraw_enabled: true,
+  withdraw_methods: ['alipay'] as string[],
+}
 interface Withdrawal {
   id: string
   email: string
   user_id: string
   amount: number
-  currency: string
   status: string
+  method: string
   payout_detail: string
+  payout_reference: string
+  paid_usdt_amount: string | null
   reject_reason: string
   requested_at: string
   completed_at: string | null
@@ -357,22 +404,47 @@ const withdrawal = (email: string, amount: number, status: string, payout: strin
   email,
   user_id: randomUUID(),
   amount,
-  currency: 'CNY',
   status,
+  method: 'alipay',
   payout_detail: payout,
+  payout_reference: '',
+  paid_usdt_amount: null,
   reject_reason: '',
   requested_at: days(-ageDays),
   completed_at: null,
   earned_total: amount * 3,
   ...extra,
 })
+/** USDT 打款：校验流水号与实付数量；非 USDT 带了 paid_usdt_amount 也在这里拦 */
+function usdtPaidErrors(method: string, ref: string, paidUsdt: unknown): Record<string, string> | null {
+  const fields: Record<string, string> = {}
+  const trimmed = ref.trim()
+  if (method === 'usdt_trc20') {
+    if (!/^[0-9a-fA-F]{64}$/.test(trimmed)) fields.payout_reference = 'TRC20 交易哈希应为 64 位十六进制'
+  } else if (method === 'usdt_erc20' || method === 'usdt_bep20') {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(trimmed)) fields.payout_reference = '交易哈希应为 0x 开头加 64 位十六进制'
+  }
+  if (paidUsdt !== undefined && paidUsdt !== null && paidUsdt !== '') {
+    if (!method.startsWith('usdt_')) fields.paid_usdt_amount = '只有 USDT 提现才记录实付 USDT 数量'
+    else {
+      const s = typeof paidUsdt === 'string' ? paidUsdt : String(paidUsdt)
+      if (!/^\d+(\.\d{1,6})?$/.test(s) || !(Number(s) > 0)) fields.paid_usdt_amount = '实付 USDT 数量需大于 0，最多 6 位小数'
+    }
+  }
+  return Object.keys(fields).length ? fields : null
+}
 const withdrawals: Withdrawal[] = [
-  withdrawal('chen.l@gmail.com', 42000, 'requested', '支付宝 · 138****2201', 0.1),
-  withdrawal('dora@proton.me', 128000, 'reviewing', 'USDT · TXk9…a1Qe', 0.5),
-  withdrawal('m.chen@gmail.com', 30000, 'approved', '支付宝 · 186****0932', 1.2),
-  withdrawal('yx_agent@163.com', 260000, 'paid', '银行卡 · 招商 **** 7781', 4, { completed_at: days(-3) }),
-  withdrawal('sp4m@mail.ru', 18000, 'rejected', '支付宝 · 150****1188', 5, { reject_reason: '邀请关系异常，多个账号共用同一设备', earned_total: 18000 }),
-  withdrawal('late@pay.io', 50000, 'failed', '银行卡 · 建设 **** 1024', 7),
+  withdrawal('chen.l@example.com', 42000, 'requested', '支付宝 · 138****2201', 0.1),
+  withdrawal('dora@mail.example.net', 128000, 'requested', 'USDT · TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV', 0.5, { method: 'usdt_trc20' }),
+  withdrawal('m.chen@example.com', 30000, 'approved', '支付宝 · 186****0932', 1.2),
+  withdrawal('yx_agent@example.org', 260000, 'paid', '银行卡 · 招商 **** 7781', 4, {
+    completed_at: days(-3),
+    method: 'bank',
+    payout_reference: 'CMB-20261010-0001',
+  }),
+  withdrawal('sp4m@spam.example.test', 18000, 'rejected', '支付宝 · 150****1188', 5, { reject_reason: '邀请关系异常，多个账号共用同一设备', earned_total: 18000 }),
+  withdrawal('late@example.test', 50000, 'rejected', '银行卡 · 建设 **** 1024', 7, { method: 'other', reject_reason: '收款账户信息有误，请核对后重新申请' }),
+  withdrawal('usdt.payee@example.test', 88000, 'approved', '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed', 0.8, { method: 'usdt_erc20' }),
 ]
 
 // ---------------------------------------------------------------------------
@@ -382,7 +454,6 @@ export const marketing: MockModule = {
   routes: {
     // --- 优惠券 -----------------------------------------------------------
     'GET /v1/coupons': (ctx) => {
-      if (!ctx.requirePermission('marketing.coupon.read')) return
       const q = text(ctx.query.get('q')).toLowerCase()
       const status = ctx.query.get('status') ?? ''
       const { limit, offset } = page(ctx.query, 25, 200)
@@ -392,12 +463,10 @@ export const marketing: MockModule = {
       ctx.send(200, { coupons: hit.slice(offset, offset + limit).map((c) => ({ ...c, discounted_total: c.redeemed_count * 1200 })), total: hit.length })
     },
     'GET /v1/coupons/:id/redemptions': (ctx) => {
-      if (!ctx.requirePermission('marketing.coupon.read') || !ctx.requirePermission('billing.order.read')) return
       if (!UUID.test(ctx.params.id!)) return ctx.fail(500, 'internal_error', '服务暂时不可用，请稍后重试')
       ctx.send(200, { redemptions: redemptions.get(ctx.params.id!) ?? [] })
     },
     'POST /v1/coupons': async (ctx) => {
-      if (!ctx.requirePermission('marketing.coupon.write') || !ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, COUPON_FIELDS)
@@ -410,7 +479,6 @@ export const marketing: MockModule = {
       ctx.send(200, { id: c.id, code: c.code })
     },
     'POST /v1/coupons/batch': async (ctx) => {
-      if (!ctx.requirePermission('marketing.coupon.write') || !ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('coupon_batch_generate', () => {
@@ -434,7 +502,6 @@ export const marketing: MockModule = {
       })
     },
     'POST /v1/coupons/:id/status': async (ctx) => {
-      if (!ctx.requirePermission('marketing.coupon.write') || !ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       if (body.status !== 'active' && body.status !== 'paused') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { status: '只能是 active 或 paused' })
@@ -446,11 +513,9 @@ export const marketing: MockModule = {
 
     // --- 礼品卡 -----------------------------------------------------------
     'GET /v1/gift-cards': (ctx) => {
-      if (!ctx.requirePermission('marketing.giftcard.read')) return
       ctx.send(200, { templates: templates.filter((t) => t.status !== 'archived').map(templateView) })
     },
     'GET /v1/gift-cards/stats': (ctx) => {
-      if (!ctx.requirePermission('marketing.giftcard.read')) return
       const used = codes.filter((c) => c.status === 'used')
       const sum = (pick: (t: Template) => number, list: Code[]) => list.reduce((s, c) => s + pick(templates.find((t) => t.id === c.template_id)!), 0)
       const general = (t: Template) => (t.type === 'general' ? (t.rewards.balance ?? 0) : 0)
@@ -465,7 +530,6 @@ export const marketing: MockModule = {
       })
     },
     'GET /v1/gift-cards/codes': (ctx) => {
-      if (!ctx.requirePermission('marketing.giftcard.read')) return
       const status = ctx.query.get('status') ?? ''
       if (!['', 'unused', 'used', 'disabled', 'expired'].includes(status)) return ctx.fail(400, 'bad_request', '不支持的卡密状态')
       const templateId = ctx.query.get('template_id') ?? ''
@@ -475,8 +539,28 @@ export const marketing: MockModule = {
       const hit = codes.filter((c) => (!status || c.status === status) && (!templateId || c.template_id === templateId) && (!batchId || c.batch_id === batchId))
       ctx.send(200, { codes: hit.slice(offset, offset + limit).map(codeView), total: hit.length })
     },
+    // 按筛选导出掩码报表（对账）：与列表同筛选，reauth，无幂等；只出掩码
+    'GET /v1/gift-cards/codes/report': (ctx) => {
+      const status = ctx.query.get('status') ?? ''
+      if (!['', 'unused', 'used', 'disabled', 'expired'].includes(status)) return ctx.fail(400, 'bad_request', '不支持的卡密状态')
+      const templateId = ctx.query.get('template_id') ?? ''
+      const batchId = ctx.query.get('batch_id') ?? ''
+      if ((templateId && !UUID.test(templateId)) || (batchId && !UUID.test(batchId))) return ctx.fail(400, 'bad_request', '标识符格式不正确')
+      const hit = codes.filter((c) => (!status || c.status === status) && (!templateId || c.template_id === templateId) && (!batchId || c.batch_id === batchId))
+      if (hit.length > 50_000) return ctx.fail(422, 'validation_failed', '超过 50000 行，请缩小筛选范围（按模板、批次或状态）')
+      const stamp = (v?: string | null) => (v ? v.slice(0, 16).replace('T', ' ') : '')
+      const safe = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v)
+      const rows = [...hit]
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .map((c) => [mask(c.code), c.status, safe(templates.find((t) => t.id === c.template_id)?.name ?? ''), c.batch_id, stamp(c.expires_at), stamp(c.created_at), safe(c.used_email ?? ''), stamp(c.used_at)].map(csvCell).join(','))
+      const now = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+      ctx.sendRaw(200, {
+        contentType: 'text/csv; charset=utf-8',
+        text: `\uFEFF${['卡密（掩码）,状态,模板,批次,有效期,生成时间,兑换人,兑换时间', ...rows].join('\n')}\n`,
+        headers: { 'Content-Disposition': `attachment; filename="gift-codes-report-${now}.csv"` },
+      })
+    },
     'GET /v1/gift-cards/batches': (ctx) => {
-      if (!ctx.requirePermission('marketing.giftcard.read')) return
       const templateId = ctx.query.get('template_id') ?? ''
       if (templateId && !UUID.test(templateId)) return ctx.fail(400, 'bad_request', '标识符格式不正确')
       const { limit, offset } = page(ctx.query, 50, 200)
@@ -484,7 +568,6 @@ export const marketing: MockModule = {
       ctx.send(200, { items: hit.slice(offset, offset + limit).map(batchView), total: hit.length })
     },
     'POST /v1/gift-cards/batches/:id/export': async (ctx) => {
-      if (!ctx.requirePermission('marketing.giftcard.write') || !ctx.requireReauth()) return
       const raw = await ctx.body()
       // 后端解码 struct{}：空体与多字段都 400
       if (!raw || ctx.req.headers['content-length'] === '0' || Object.keys(raw).length > 0) return ctx.fail(400, 'bad_request', '请求体必须是 {}')
@@ -507,7 +590,6 @@ export const marketing: MockModule = {
       })
     },
     'GET /v1/gift-cards/usages': (ctx) => {
-      if (!ctx.requirePermission('marketing.giftcard.read')) return
       const templateId = ctx.query.get('template_id') ?? ''
       if (templateId && !UUID.test(templateId)) return ctx.fail(400, 'bad_request', '标识符格式不正确')
       const rows = usages
@@ -525,14 +607,13 @@ export const marketing: MockModule = {
       ctx.send(200, { usages: rows })
     },
     'POST /v1/gift-cards': async (ctx) => {
-      if (!ctx.requirePermission('marketing.giftcard.write') || !ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const r = (body.rewards ?? {}) as Rewards & Json
       const c = (body.conditions ?? {}) as Template['conditions'] & Json
       const l = (body.limits ?? {}) as Template['limits'] & Json
       const extra =
-        unknownField(body, ['id', 'name', 'description', 'type', 'status', 'rewards', 'conditions', 'limits', 'theme_color']) ??
+        unknownField(body, ['id', 'name', 'type', 'status', 'rewards', 'conditions', 'limits']) ??
         unknownField(r, REWARD_FIELDS) ??
         unknownField(c, CONDITION_FIELDS) ??
         unknownField(l, LIMIT_FIELDS) ??
@@ -546,11 +627,12 @@ export const marketing: MockModule = {
       const type = text(body.type) as Template['type']
       const rewardErr = rewardsError(type, r)
       if (rewardErr) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { rewards: rewardErr })
-      if ((l.max_use_per_user ?? 0) < 0 || (l.cooldown_hours ?? 0) < 0) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { limits: '限制值不能为负' })
+      const maxUse = l.max_use_per_user ?? 0
+      if (maxUse < 0 || maxUse > 10000) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { limits: '每人限兑次数在 0 到 10000 之间' })
       if (c.new_user_only && c.paid_user_only) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { conditions: '「仅新用户」和「仅付费用户」互斥，同时勾选等于谁都不能兑' })
       const id = text(body.id)
       if (templates.some((t) => t.name === name && t.id !== id)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { name: '已经有同名的礼品卡了' })
-      const fields = { name, description: text(body.description).trim(), status, rewards: r, conditions: c, limits: l, theme_color: text(body.theme_color) }
+      const fields = { name, status, rewards: r, conditions: c, limits: l }
       if (id) {
         const t = templates.find((x) => x.id === id)
         if (!t) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
@@ -563,7 +645,6 @@ export const marketing: MockModule = {
       ctx.send(200, { template: templateView(t) })
     },
     'POST /v1/gift-cards/:id/codes': async (ctx) => {
-      if (!ctx.requirePermission('marketing.giftcard.write') || !ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('giftcard_codes_generate', () => {
@@ -589,7 +670,6 @@ export const marketing: MockModule = {
       })
     },
     'POST /v1/gift-cards/codes/:id/toggle': async (ctx) => {
-      if (!ctx.requirePermission('marketing.giftcard.write')) return
       const body = await ctx.body()
       if (!body || typeof body.disabled !== 'boolean') return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const c = codes.find((x) => x.id === ctx.params.id)
@@ -604,15 +684,14 @@ export const marketing: MockModule = {
 
     // --- 佣金与提现 ---------------------------------------------------------
     'GET /v1/commission/overview': (ctx) => {
-      if (!ctx.requirePermission('marketing.commission.read')) return
-      const waiting = withdrawals.filter((w) => ['requested', 'reviewing', 'approved', 'processing'].includes(w.status)).length
+      const waiting = withdrawals.filter((w) => ['requested', 'approved'].includes(w.status)).length
       ctx.send(200, {
         pending: 390400,
         available: 1528000,
         paid_out: withdrawals.filter((w) => w.status === 'paid').reduce((s, w) => s + w.amount, 3166000 - 260000),
         this_month: 482100,
         entries: 1840,
-        need_review: 3,
+        need_review: awaitingReview().length,
         waiting_withdrawals: waiting,
         rate_percent: commission.rate_percent,
         freeze_days: commission.freeze_days,
@@ -620,27 +699,70 @@ export const marketing: MockModule = {
         total_earned: 4821000,
         invited_users: 2318,
         scope: commission.scope,
+        distribution_enabled: commission.distribution_enabled,
+        distribution_levels: commission.distribution_levels,
+        withdraw_enabled: commission.withdraw_enabled,
+        withdraw_methods: commission.withdraw_methods,
       })
     },
+    'GET /v1/commission/entries': (ctx) => {
+      if (ctx.query.get('review') !== 'required') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { review: '只支持 review=required' })
+      const limit = Math.min(Math.max(Number(ctx.query.get('limit')) || 50, 1), 100)
+      const start = Number(ctx.query.get('cursor') || '0')
+      const rows = awaitingReview()
+      const page = rows.slice(start, start + limit).map((x) => ({
+        id: x.id,
+        order_no: x.order_no,
+        referrer_email: x.referrer_email,
+        referee_email: x.referee_email,
+        amount: x.amount,
+        review_reason: x.review_reason,
+        review_source: x.review_source,
+        created_at: x.created_at,
+        frozen_until: x.frozen_until,
+      }))
+      const next = start + limit < rows.length ? String(start + limit) : ''
+      ctx.send(200, { entries: page, next_cursor: next })
+    },
+    'POST /v1/commission/entries/:id/review': async (ctx) => {
+      const body = await ctx.body()
+      if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
+      const extra = unknownField(body, ['action', 'reason'])
+      if (extra) return ctx.fail(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
+      if (body.action !== 'approve' && body.action !== 'void') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { action: '操作只能是 approve 或 void' })
+      const reason = text(body.reason).trim()
+      if (body.action === 'void' && [...reason].length < 5) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '作废必须填写原因，至少 5 个字' })
+      if ([...reason].length > 500) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '原因最多 500 个字' })
+      const row = reviewEntries.find((x) => x.id === ctx.params.id)
+      if (!row) return reply(ctx, notFound())
+      if (row.status !== 'pending' || !row.review_required) return ctx.fail(409, 'conflict', '这条佣金不在待复核状态，可能已被处理，请刷新')
+      // 与真实接口一致：余额不足来源的条目作废时冲回失败
+      if (body.action === 'void' && row.review_source === 'underfunded') return ctx.fail(409, 'conflict', '待结佣金科目余额不足，无法冲回这条佣金，请先核对账本')
+      row.review_required = false
+      if (body.action === 'void') row.status = 'voided'
+      ctx.send(200, { status: row.status })
+    },
     'GET /v1/withdrawals': (ctx) => {
-      if (!ctx.requirePermission('marketing.commission.read')) return
-      const status = ctx.query.get('status') ?? ''
-      const rows = withdrawals.filter((w) => !status || w.status === status).sort((a, b) => b.requested_at.localeCompare(a.requested_at))
+      // 与后端同口径：status 收逗号分隔的多个状态，去空白、去空段、去重；有一个不认识就 422
+      const wanted = [...new Set((ctx.query.get('status') ?? '').split(',').map((x) => x.trim()).filter(Boolean))]
+      if (wanted.some((x) => !['requested', 'approved', 'rejected', 'paid'].includes(x))) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { status: '状态只能是 requested、approved、rejected 或 paid' })
+      }
+      const rows = withdrawals.filter((w) => wanted.length === 0 || wanted.includes(w.status)).sort((a, b) => b.requested_at.localeCompare(a.requested_at))
       ctx.send(200, { withdrawals: rows.slice(0, 200) })
     },
     'POST /v1/withdrawals/:id/review': async (ctx) => {
-      if (!ctx.requirePermission('marketing.withdrawal.approve') || !ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, ['action', 'reason'])
       if (extra) return ctx.fail(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
       const reason = text(body.reason).trim()
       if (body.action !== 'approve' && body.action !== 'reject') return ctx.fail(422, 'validation_failed', '操作只能是 approve 或 reject')
-      if (body.action === 'reject' && !reason) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '拒绝时必须填写理由' })
-      if (body.action === 'approve' && reason) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '批准时不能填写拒绝理由' })
+      if (body.action === 'reject' && !reason) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '驳回时必须填写理由' })
+      if (body.action === 'approve' && reason) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { reason: '批准时不能填写驳回理由' })
       const w = withdrawals.find((x) => x.id === ctx.params.id)
       if (!w) return reply(ctx, notFound())
-      if (w.status !== 'requested' && w.status !== 'reviewing') return ctx.fail(409, 'conflict', '该提现申请已被处理过')
+      if (w.status !== 'requested') return ctx.fail(409, 'conflict', '该提现申请已被处理过')
       w.status = body.action === 'approve' ? 'approved' : 'rejected'
       if (body.action === 'reject') {
         w.reject_reason = reason
@@ -649,26 +771,42 @@ export const marketing: MockModule = {
       ctx.send(200, { status: w.status })
     },
     'POST /v1/withdrawals/:id/paid': async (ctx) => {
-      if (!ctx.requirePermission('marketing.withdrawal.approve') || !ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('commission_withdrawal_mark_paid', () => {
-        const extra = unknownField(body, ['payout_reference'])
+        const extra = unknownField(body, ['payout_reference', 'paid_usdt_amount'])
         if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
-        if (!text(body.payout_reference).trim()) return invalid({ payout_reference: '请填写转账流水号，日后对账要用' })
+        const ref = text(body.payout_reference)
+        if (!ref.trim()) return invalid({ payout_reference: '请填写转账流水号，日后对账要用' })
         const w = withdrawals.find((x) => x.id === ctx.params.id)
         if (!w) return notFound()
         if (w.status !== 'approved') return err(409, 'conflict', '只有已批准的提现才能标记为已打款')
+        const usdtErr = usdtPaidErrors(w.method, ref, body.paid_usdt_amount)
+        if (usdtErr) return invalid(usdtErr)
         w.status = 'paid'
         w.completed_at = new Date().toISOString()
+        w.payout_reference = ref.trim()
+        const rawPaid = body.paid_usdt_amount
+        w.paid_usdt_amount =
+          rawPaid === undefined || rawPaid === null || rawPaid === '' ? null : typeof rawPaid === 'string' ? rawPaid : String(rawPaid)
         return { status: 200, body: { status: 'paid' } }
       })
     },
     'POST /v1/commission/config': async (ctx) => {
-      if (!ctx.requirePermission('marketing.commission.write') || !ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-      const extra = unknownField(body, ['rate_percent', 'freeze_days', 'min_withdraw', 'scope'])
+      const extra = unknownField(body, [
+        'rate_percent',
+        'freeze_days',
+        'min_withdraw',
+        'scope',
+        'distribution_enabled',
+        'distribution_l1',
+        'distribution_l2',
+        'distribution_l3',
+        'withdraw_enabled',
+        'withdraw_methods',
+      ])
       if (extra) return ctx.fail(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
       const fields: Record<string, string> = {}
       const rate = body.rate_percent === undefined ? undefined : int(body.rate_percent)
@@ -678,11 +816,52 @@ export const marketing: MockModule = {
       if (freeze === null || (freeze !== undefined && (freeze < 0 || freeze > 90))) fields.freeze_days = '冻结天数需在 0 到 90 之间'
       if (min === null || (min !== undefined && min < 0)) fields.min_withdraw = '最低提现金额不能为负'
       if (body.scope !== undefined && body.scope !== 'first_order' && body.scope !== 'every_order') fields.scope = '只能是 first_order 或 every_order'
+
+      const l1In = body.distribution_l1 === undefined ? undefined : int(body.distribution_l1)
+      const l2In = body.distribution_l2 === undefined ? undefined : int(body.distribution_l2)
+      const l3In = body.distribution_l3 === undefined ? undefined : int(body.distribution_l3)
+      if (l1In === null || (l1In !== undefined && (l1In < 0 || l1In > 100))) fields.distribution_l1 = '比例需在 0 到 100 之间'
+      if (l2In === null || (l2In !== undefined && (l2In < 0 || l2In > 100))) fields.distribution_l2 = '比例需在 0 到 100 之间'
+      if (l3In === null || (l3In !== undefined && (l3In < 0 || l3In > 100))) fields.distribution_l3 = '比例需在 0 到 100 之间'
+
+      if (body.withdraw_methods !== undefined) {
+        if (!Array.isArray(body.withdraw_methods) || body.withdraw_methods.some((m) => typeof m !== 'string' || !WITHDRAW_METHODS.includes(m as (typeof WITHDRAW_METHODS)[number]))) {
+          fields.withdraw_methods = '提现方式不在可选范围内'
+        }
+      }
+
+      const nextLevels: [number, number, number] = [
+        l1In ?? commission.distribution_levels[0],
+        l2In ?? commission.distribution_levels[1],
+        l3In ?? commission.distribution_levels[2],
+      ]
+      const nextDistEnabled = body.distribution_enabled === undefined ? commission.distribution_enabled : body.distribution_enabled === true
+      const nextWithdrawEnabled = body.withdraw_enabled === undefined ? commission.withdraw_enabled : body.withdraw_enabled === true
+      let nextMethods: string[]
+      if (body.withdraw_methods === undefined) nextMethods = [...commission.withdraw_methods]
+      else if (!fields.withdraw_methods) nextMethods = WITHDRAW_METHODS.filter((m) => (body.withdraw_methods as string[]).includes(m))
+      else nextMethods = [...commission.withdraw_methods]
+
+      if (!fields.distribution_l1 && !fields.distribution_l2 && !fields.distribution_l3) {
+        if (nextLevels[0] + nextLevels[1] + nextLevels[2] > 100) fields.distribution_l1 = '三级比例之和不能超过 100'
+        else if (nextDistEnabled && nextLevels[0] === 0 && nextLevels[1] === 0 && nextLevels[2] === 0) fields.distribution_l1 = '开启多级分销时至少要给一级设比例'
+      }
+      // 与后端同口径（settings/service/commission_levels.go）：开关都至少留一种提现方式
+      if (!fields.withdraw_methods && nextMethods.length === 0) {
+        fields.withdraw_methods = nextWithdrawEnabled ? '开着提现时至少要选一种提现方式' : '关着提现时也至少要选一种提现方式，重新打开提现时直接生效'
+      }
+
       if (Object.keys(fields).length) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
       if (rate != null) commission.rate_percent = rate
       if (freeze != null) commission.freeze_days = freeze
       if (min != null) commission.min_withdraw = min
       if (body.scope !== undefined) commission.scope = body.scope as typeof commission.scope
+      if (body.distribution_enabled !== undefined) commission.distribution_enabled = body.distribution_enabled === true
+      if (l1In != null) commission.distribution_levels[0] = l1In
+      if (l2In != null) commission.distribution_levels[1] = l2In
+      if (l3In != null) commission.distribution_levels[2] = l3In
+      if (body.withdraw_enabled !== undefined) commission.withdraw_enabled = body.withdraw_enabled === true
+      if (body.withdraw_methods !== undefined) commission.withdraw_methods = nextMethods
       ctx.send(200, { ok: true })
     },
   },

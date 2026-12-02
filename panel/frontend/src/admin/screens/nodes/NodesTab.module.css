@@ -1,0 +1,441 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.filters .spacer {
+  flex: 1;
+}
+
+.dimmed {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.hideNarrow {
+  display: inline-flex;
+}
+
+.chipf {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--text-2);
+  box-sizing: border-box;
+}
+
+.chipf b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.chipfSet {
+  border-style: solid;
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.box {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+/* 行菜单是绝对定位的弹层：表格横向滚动（overflow-x 会把纵向也变成裁剪）时，短列表给它留够高度，免得被底边裁掉 */
+.box:has([aria-expanded='true']) {
+  min-height: 300px;
+}
+
+.grid {
+  display: grid;
+  /* 勾选 | 节点 | 服务器 | 权限组 | 在线 | 24h 流量 | 诊断 | 启用 | 状态 | 详情 + 菜单（没有负载列，CPU 过高由「诊断」说） */
+  grid-template-columns: 28px minmax(220px, 2fr) minmax(84px, 0.8fr) minmax(100px, 0.9fr) 76px 120px minmax(110px, 0.9fr) 44px 112px 84px;
+  gap: 8px;
+  align-items: center;
+  min-width: 960px;
+  padding: 0 var(--space-16);
+}
+
+.head {
+  height: 36px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.line {
+  min-height: 60px;
+  border-bottom: 1px solid var(--border);
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 60px;
+}
+
+/* content-visibility: auto 自带绘制裁剪与独立层叠，行内「⋯」菜单会被本行底边裁掉、还被下一行盖住；菜单打开时这一行放开 */
+.line:has([aria-expanded='true']) {
+  content-visibility: visible;
+}
+
+.line:last-of-type {
+  border-bottom: 0;
+}
+
+.picked {
+  background: var(--surface-3);
+}
+
+.line:hover {
+  background: var(--surface-2);
+}
+
+.line.picked:hover {
+  background: var(--surface-3);
+}
+
+.retired {
+  opacity: 0.55;
+}
+
+.nameCell {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nameCell:disabled {
+  cursor: default;
+}
+
+.nameCell:hover:not(:disabled) .nameLine {
+  text-decoration: underline;
+}
+
+.nameBlock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nameLine {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc {
+  flex: none;
+  box-sizing: border-box;
+  width: 26px;
+  padding: 1px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-tag);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+/* 名字已带国旗时地区码是空的，不画空框 */
+.cc:empty {
+  border-color: transparent;
+}
+
+.addrRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 34px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.nsubAddr {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* 名称后面的标签：一行，放不下的从右边截掉（全文在「+N」与详情里） */
+.tagsInline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.tagsInline:empty {
+  display: none;
+}
+
+.tagsInline > * {
+  flex: none;
+}
+
+.mobileSummary {
+  display: none;
+  margin-left: 26px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  white-space: normal;
+}
+
+/* 在线人数：数字用正文大小的主色（是这一页最要紧的读数），没人在线或没数据时退成灰色 */
+.onlineCell {
+  font-variant-numeric: tabular-nums;
+}
+
+.onlineValue {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.onlineIdle {
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+.trafficLine {
+  display: block;
+  white-space: nowrap;
+}
+
+.trafficFaint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.trafficWarn {
+  color: var(--warn);
+}
+
+/* 状态区（启用开关 | 状态 | 菜单）：桌面是三个独立的网格列，手机上叠成一列 */
+.stateCell {
+  display: contents;
+}
+
+.switchCell,
+.statusCell,
+.menuCell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.menuCell {
+  justify-content: flex-end;
+}
+
+.poolCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.proto {
+  flex: none;
+  padding: 0 5px;
+  border-radius: var(--radius-tag);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.diagCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.diagText {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.diag_danger {
+  color: var(--danger);
+}
+
+.diag_warn {
+  color: var(--warn);
+}
+
+.diag_info {
+  color: var(--info);
+}
+
+.diagAction {
+  color: var(--info);
+  text-decoration: none;
+}
+
+.diagAction:hover {
+  text-decoration: underline;
+}
+
+.mobileDiag {
+  display: none;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.relayCount {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.tfoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 var(--space-16);
+  font-size: 13px;
+  color: var(--text-2);
+  border-top: 1px solid var(--border);
+}
+
+.tfoot .spacer {
+  flex: 1;
+}
+
+@media (max-width: 639px) {
+  .hideNarrow {
+    display: none !important;
+  }
+
+  .grid {
+    grid-template-columns: 28px minmax(0, 1fr) minmax(100px, auto);
+    min-width: 0;
+  }
+
+  .colHideMobile {
+    display: none !important;
+  }
+
+  .proto {
+    display: none;
+  }
+
+  .mobileSummary {
+    display: block;
+  }
+
+  .mobileDiag {
+    display: block;
+  }
+
+  .stateCell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+
+  .statusCell {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .head > span:last-child,
+  .line > span:last-child {
+    text-align: right;
+  }
+}
+
+
+/* 行末「详情」文字动作（2026-11-10 后台 UI 第 3 批），手机只留「⋯」 */
+.rowLink {
+  flex: none;
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowLink:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+@media (max-width: 639px) {
+  .rowLink {
+    display: none;
+  }
+}
+
+/* 行末「⋯」菜单的触发按钮（同优惠券列表） */
+.menuTrigger {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menuTrigger:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}

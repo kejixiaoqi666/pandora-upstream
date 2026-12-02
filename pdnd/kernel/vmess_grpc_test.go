@@ -2,9 +2,9 @@ package kernel
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"io"
 	"net"
 	"net/http"
@@ -15,7 +15,6 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 	vmessref "github.com/sagernet/sing-vmess"
 	M "github.com/sagernet/sing/common/metadata"
-	"golang.org/x/net/http2"
 )
 
 type vmessGRPCClientConn struct {
@@ -40,11 +39,15 @@ func (c *vmessGRPCClientConn) Read(p []byte) (int, error) {
 		if length > 16<<20 {
 			return 0, fmt.Errorf("grpc response message exceeds limit")
 		}
-		c.pending = make([]byte, length)
-		if _, err := io.ReadFull(c.reader, c.pending); err != nil {
-			c.pending = nil
+		message := make([]byte, length)
+		if _, err := io.ReadFull(c.reader, message); err != nil {
 			return 0, err
 		}
+		payload, err := httpstream.DecodeGunHunk(message)
+		if err != nil {
+			return 0, err
+		}
+		c.pending = payload
 	}
 	n := copy(p, c.pending)
 	c.pending = c.pending[n:]
@@ -52,9 +55,10 @@ func (c *vmessGRPCClientConn) Read(p []byte) (int, error) {
 }
 
 func (c *vmessGRPCClientConn) Write(p []byte) (int, error) {
-	frame := make([]byte, 5+len(p))
-	binary.BigEndian.PutUint32(frame[1:], uint32(len(p)))
-	copy(frame[5:], p)
+	message := encodeGunHunk(p)
+	frame := make([]byte, 5+len(message))
+	binary.BigEndian.PutUint32(frame[1:], uint32(len(message)))
+	copy(frame[5:], message)
 	if _, err := c.writer.Write(frame); err != nil {
 		return 0, err
 	}
@@ -127,12 +131,7 @@ func TestVMessNativeGRPCH2CLoopback(t *testing.T) {
 	}
 
 	requestReader, requestWriter := io.Pipe()
-	transport := &http2.Transport{
-		AllowHTTP: true,
-		DialTLSContext: func(ctx context.Context, network, address string, _ *tls.Config) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, network, address)
-		},
-	}
+	transport := h2cTestTransport(nil)
 	// The adapter's h2c endpoint exposes one long-lived gRPC POST. VMess bytes
 	// are framed as gRPC messages by vmessGRPCClientConn below.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:"+itoa(port)+"/VMessService/Tun", requestReader)
@@ -248,11 +247,7 @@ func TestVMessNativeGRPCTLSLoopback(t *testing.T) {
 	}
 
 	requestReader, requestWriter := io.Pipe()
-	transport := &http2.Transport{
-		DialTLSContext: func(ctx context.Context, network, address string, _ *tls.Config) (net.Conn, error) {
-			return (&tls.Dialer{NetDialer: &net.Dialer{}, Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2"}}}).DialContext(ctx, network, address) //nolint:gosec -- test certificate is ephemeral.
-		},
-	}
+	transport := h2TLSTestTransport()
 	defer transport.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://127.0.0.1:"+itoa(port)+"/VMessTLSService/Tun", requestReader)
 	if err != nil {

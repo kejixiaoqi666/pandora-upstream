@@ -1,17 +1,10 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供 Blocks.tsx 与 UsageCard.tsx 用到的类名
- * [POS]: portal/screens/common 的样式：外观插槽、本期用量卡（设计稿门户-01：柱高 120、间距 3、今天朱砂、未到灰色矮柱）；断点只用规范的 640
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
 /* 插槽：服务端净化过的 HTML，样式与登录页公告条一致 */
 .slot {
   padding: 10px 14px;
   border-radius: var(--radius-lg);
   background: var(--brand-soft);
   color: var(--brand-ink);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .slot > * {
@@ -19,10 +12,16 @@
 }
 
 /* ===========================================================================
- * 本期用量
+ * 本期用量（UsageCard 的白底大圆角卡，样稿 v5 的卡面）
  * ========================================================================= */
 .usage {
-  gap: var(--space-16);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-radius: 22px;
+  padding: 20px 22px;
+  background: var(--surface);
+  box-shadow: var(--lift);
 }
 
 .usageHead {
@@ -47,6 +46,8 @@
 }
 
 .usageName {
+  margin: 0;
+  font-size: calc(1rem * var(--ts-l, 1));
   font-weight: var(--fw-semibold);
 }
 
@@ -58,7 +59,7 @@
 
 .projection,
 .projectionShort {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--text-2);
 }
 
@@ -90,7 +91,7 @@
 
 .usageStats dd {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(1.125rem * var(--ts-l, 1));
   font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
@@ -120,12 +121,11 @@
 }
 
 .bar,
-.barToday,
-.barFuture {
+.barToday {
   flex: 1;
   min-width: 0;
   border-radius: 3px 3px 1px 1px;
-  background: var(--border-hover);
+  background: var(--brand-soft);
 }
 
 .barToday {
@@ -149,4 +149,9 @@
   .bars {
     gap: 2px;
   }
+}
+
+/* 胶囊界面：大圆角收到 16px（取自 ez-theme） */
+:global(:root[data-skin='capsule']) .usage {
+  border-radius: 16px;
 }

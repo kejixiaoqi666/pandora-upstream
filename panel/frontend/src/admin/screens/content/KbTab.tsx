@@ -1,228 +1,281 @@
-/**
- * [INPUT]: 依赖 react 的 useState，依赖 @tanstack/react-query 的 useMutation，依赖 ../../../core/api 的 isApiError，依赖 ../../../core/format 的 formatDateTime，依赖 ../../../core/router 的 navigate，依赖 ../../../shell/runtime 的 useApi，依赖 ../../../ui，依赖 ./KbEditor，依赖 ./logic 的知识库函数，依赖 ./queries，依赖 ./schemas，依赖 ./content.module.css
- * [OUTPUT]: 对外提供 KbTab（内容与外观 · 知识库标签）
- * [POS]: admin/screens/content 的知识库（设计稿 t_kb）：左栏按分类分组的文章目录（v{最新版本}，已归档淡显）与底部「＋ 新文章」，顶部补了类型切换与搜索（契约待补·前端）；中栏 KbEditor；右栏版本历史（v{n} · 当前、状态、作者 · 日期），点历史行在中栏只读查看那一版，可「以此版本恢复」为新版本、可单独归档仍在发布的旧版。
- *        选中文章在地址上（rest[0] = slug 或 new），没选时落在目录第一篇；列表一次取该类型全部版本，按 slug 聚合、前端搜索
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
-import { isApiError } from '../../../core/api'
-import { formatDateTime } from '../../../core/format'
-import { navigate } from '../../../core/router'
+import { useCallback, useEffect, useState } from 'react'
+import { Add01Icon } from '@hugeicons/core-free-icons'
+import { newIdempotencyKey } from '../../../core/api'
+import { failureText } from '../../../core/error-ref'
+import { navigate, useHashLocation } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Empty, Input, QueryView, Segmented, Skeleton, TextArea, useToast } from '../../../ui'
-import css from './content.module.css'
+import { Button, ConfirmModal, Empty, FilterTabs, Menu, Modal, QueryView, Table, Tag, Toolbar, SearchField, IconClose, useToast } from '../../../ui'
+import { BulkAction, BulkBar, EmptyArt, PageActions } from '../../kit'
+import { runBulk } from '../users/rowActions'
+import { kbArchivePlan, kbRowEntries, type KbRowKey } from './kbActions'
 import { KbEditor } from './KbEditor'
-import { groupArticles, groupByCategory, kbBody, kbFormFrom, KIND_LABEL, knownCategories, PAGE_STATUS_LABEL, type Article } from './logic'
-import { useContentPage, useContentPages, useFailure, useIntentKey, useInvalidateContent } from './queries'
-import { KINDS, pageArchived, pageSaved, type Kind, type Page } from './schemas'
+import css from './kb.module.css'
+import { articleRows, groupArticles, KIND_LABEL, knownCategories, PAGE_STATUS_LABEL, type Article } from './logic'
+import { useContentPage, useContentPages, useFailure, useInvalidateContent } from './queries'
+import { KINDS, pageArchived, type Kind } from './schemas'
 
-const open = (slug: string) => navigate(`/content/kb/${slug}`)
-const STATUS_TONE = { draft: css.warn, published: css.ok, archived: css.muted } as const
+const LIST_PATH = '/content/kb'
 
-export function KbTab({ rest }: { rest: string[] }) {
-  const [kind, setKind] = useState<Kind>('kb_article')
-  const [q, setQ] = useState('')
-  const pages = useContentPages(kind)
-  const selected = rest[0] ?? null
+const STATUS_TONE = { draft: 'warn', published: 'ok', archived: 'neutral' } as const
 
-  return (
-    <QueryView query={pages} rows={6} empty={null} isEmpty={() => false}>
-      {(list) => {
-        const articles = groupArticles(list)
-        const groups = groupByCategory(articles, q)
-        const first = groups[0]?.items[0] ?? null
-        const current: Article | 'new' | null = selected === 'new' ? 'new' : (articles.find((a) => a.slug === selected) ?? first)
-        return (
-          <div className={css.kbLayout}>
-            <nav className={css.tree} aria-label="文章目录">
-              <div className={css.treeTools}>
-                <Segmented size="sm" label="内容类型" value={kind} options={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} onChange={setKind} />
-                <Input size="sm" type="search" aria-label="搜索标题或标识" placeholder="搜索标题或标识" value={q} onChange={(e) => setQ(e.target.value)} />
-              </div>
-              {groups.map((g) => (
-                <div key={g.cat}>
-                  <div className={css.treeCat}>{g.cat}</div>
-                  {g.items.map((a) => (
-                    <button
-                      key={a.slug}
-                      type="button"
-                      className={`${css.treeItem} ${current !== 'new' && current?.slug === a.slug ? css.treeCurrent : ''} ${a.archived ? css.dim : ''}`}
-                      aria-current={(current !== 'new' && current?.slug === a.slug) || undefined}
-                      onClick={() => open(a.slug)}
-                    >
-                      <span className={css.itemTitle}>{a.latest.title}</span>
-                      <span className={css.treeVersion}>v{a.latest.version}</span>
-                    </button>
-                  ))}
-                </div>
-              ))}
-              {groups.length === 0 && (
-                <div className={css.treeEmpty}>
-                  <Empty bare title={q ? '没有匹配的文章' : `还没有${KIND_LABEL[kind]}`} description={q ? '换个关键词，或清空搜索。' : '点下方「＋ 新文章」写第一篇。'} />
-                </div>
-              )}
-              <div className={css.treeFoot}>
-                <Button size="sm" className={css.dashed} onClick={() => open('new')}>
-                  ＋ 新文章
-                </Button>
-              </div>
-            </nav>
-            {current === 'new' ? (
-              <>
-                <KbEditor key={`new:${kind}`} article={null} page={null} kind={kind} categories={knownCategories(articles)} takenSlugs={articles.map((a) => a.slug)} />
-                <section className={css.history}>
-                  <div className={css.historyHead}>版本历史</div>
-                  <div className={css.treeEmpty}>
-                    <span className={css.faint}>保存后在这里看到每个版本。</span>
-                  </div>
-                </section>
-              </>
-            ) : current ? (
-              <ArticlePane key={current.slug} article={current} categories={knownCategories(articles)} />
-            ) : (
-              <section className={`${css.panel} ${css.spanRest}`}>
-                <Empty bare title="没有选中的文章" description="左侧选一篇文章，或新建一篇。" />
-              </section>
-            )}
-          </div>
-        )
-      }}
-    </QueryView>
-  )
+function isKind(v: string | null): v is Kind {
+  return v !== null && (KINDS as readonly string[]).includes(v)
 }
 
-/** 中栏与右栏：编辑最新版，或只读查看历史里的某一版 */
-function ArticlePane({ article, categories }: { article: Article; categories: readonly string[] }) {
-  // 记 id 不记行：写后列表重拉，状态要跟着新行走
-  const [viewing, setViewing] = useState<string | null>(null)
-  const latest = useContentPage(article.latest.id, article.slug)
-  const shown = article.rows.find((r) => r.id === viewing && r.id !== article.latest.id) ?? null
+/** 列表地址上的 k / q：默认类型不写 k */
+function listQuery(kind: Kind, q: string): Record<string, string> | undefined {
+  const out: Record<string, string> = {}
+  if (kind !== 'kb_article') out.k = kind
+  const trimmed = q.trim()
+  if (trimmed) out.q = trimmed
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+export function KbTab({ rest }: { rest: string[] }) {
+  const { query: urlQuery } = useHashLocation()
+  const rawKind = urlQuery.get('k')
+  const kind: Kind = isKind(rawKind) ? rawKind : 'kb_article'
+  const q = urlQuery.get('q') ?? ''
+  const pages = useContentPages(kind)
+  const selected = rest[0] ?? null
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const invalidate = useInvalidateContent()
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [archiving, setArchiving] = useState<Article[] | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const setList = useCallback(
+    (next: { kind?: Kind; q?: string }) => {
+      const k = next.kind ?? kind
+      const text = next.q ?? q
+      const query = listQuery(k, text)
+      // 换类型回到列表（开着的文章不属于新类型）；只改搜索时保留开着的弹窗
+      const keep = selected && next.kind === undefined
+      navigate(keep ? `${LIST_PATH}/${encodeURIComponent(selected)}` : LIST_PATH, { replace: true, query })
+    },
+    [kind, q, selected],
+  )
+
+  const open = (slug: string) => navigate(`${LIST_PATH}/${encodeURIComponent(slug)}`, { query: listQuery(kind, q) })
+  const close = () => navigate(LIST_PATH, { replace: true, query: listQuery(kind, q) })
+  const startNew = () => open('new')
+
+  const archiveAll = async (rows: Article[]) => {
+    setBusy(true)
+    try {
+      const outcome = await runBulk(
+        rows,
+        async (a) => {
+          const p = a.published!
+          await api.post(`v1/content-pages/${p.id}/archive`, pageArchived, { body: { expected_version: p.version }, idempotencyKey: newIdempotencyKey() })
+        },
+        (a) => a.latest.title,
+        (e) => failureText(e, '失败'),
+      )
+      const parts = [`已归档 ${outcome.done} 篇`]
+      if (outcome.failed.length > 0) parts.push(`失败 ${outcome.failed.length} 篇（${outcome.failed[0]!.label}：${outcome.failed[0]!.message}）`)
+      toast(parts.join('，'), outcome.failed.length > 0 ? 'danger' : 'ok')
+      setPicked(new Set())
+      void invalidate('pages')
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+      setArchiving(null)
+    }
+  }
+
+  const runRow = (a: Article, key: KbRowKey) => {
+    if (key === 'open') open(a.slug)
+    else setArchiving([a])
+  }
 
   return (
     <>
-      {shown ? (
-        <VersionView article={article} row={shown} onBack={() => setViewing(null)} />
-      ) : latest.data ? (
-        <KbEditor article={article} page={latest.data} kind={article.latest.kind} categories={categories} takenSlugs={[]} />
-      ) : (
-        <section className={css.panel}>
-          <QueryView query={latest} rows={6} empty={null}>
-            {() => null}
-          </QueryView>
-        </section>
-      )}
-      <section className={css.history} aria-label="版本历史">
-        <div className={css.historyHead}>版本历史</div>
-        {article.rows.map((r) => {
-          const isLatest = r.id === article.latest.id
+      <PageActions>
+        <Button variant="primary" icon={Add01Icon} onClick={startNew}>
+          新建文章
+        </Button>
+      </PageActions>
+      <QueryView query={pages} rows={6} empty={null} isEmpty={() => false}>
+        {(list) => {
+          const articles = groupArticles(list)
+          const rows = articleRows(articles, q)
+          const current: Article | 'new' | null = selected === 'new' ? 'new' : selected ? (articles.find((a) => a.slug === selected) ?? null) : null
           return (
-            <button key={r.id} type="button" className={`${css.historyRow} ${(shown ? shown.id === r.id : isLatest) ? css.treeCurrent : ''}`} aria-current={(shown ? shown.id === r.id : isLatest) || undefined} onClick={() => setViewing(isLatest ? null : r.id)}>
-              <span className={css.historyVersion}>
-                v{r.version}
-                {isLatest ? ' · 当前' : ''}
-                <span className={STATUS_TONE[r.status]}>{PAGE_STATUS_LABEL[r.status]}</span>
-              </span>
-              <span className={css.faint}>
-                {r.created_by_name ?? '未知作者'} · {formatDateTime(r.created_at).slice(5, 10)}
-              </span>
-            </button>
+            <div className={css.page}>
+              {picked.size > 0 ? (
+                <BulkBar count={picked.size} onClear={() => setPicked(new Set())}>
+                  <BulkAction
+                    busy={busy}
+                    disabled={kbArchivePlan(articles.filter((a) => picked.has(a.slug))).todo.length === 0}
+                    onClick={() => setArchiving(kbArchivePlan(articles.filter((a) => picked.has(a.slug))).todo)}
+                  >
+                    批量归档
+                  </BulkAction>
+                </BulkBar>
+              ) : null}
+              <Toolbar>
+                <SearchBox value={q} onChange={(text) => setList({ q: text })} />
+                <FilterTabs
+                  label="按类型筛选"
+                  value={kind}
+                  items={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))}
+                  onChange={(k) => setList({ kind: k })}
+                />
+              </Toolbar>
+              <Table
+                boxed
+                label="文章列表"
+                rows={rows}
+                rowKey={(a) => a.slug}
+                rowClassName={(a) => (a.archived ? css.dimRow : undefined)}
+                onRowClick={(a) => open(a.slug)}
+                selection={{ selected: picked, onChange: (next) => setPicked(next as Set<string>) }}
+                columns={[
+                  {
+                    key: 'title',
+                    header: '标题',
+                    render: (a) => (
+                      <span className={css.titleCell}>
+                        <span className={css.titleMain}>{a.latest.title}</span>
+                        <span className={css.titleSlug}>{a.slug}</span>
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'category',
+                    header: '分类',
+                    hideOnMobile: true,
+                    width: '112px',
+                    render: (a) => <span className={css.cat}>{a.latest.category?.trim() || '未分类'}</span>,
+                  },
+                  {
+                    key: 'status',
+                    header: '状态',
+                    width: '72px',
+                    render: (a) => <Tag tone={STATUS_TONE[a.latest.status]}>{PAGE_STATUS_LABEL[a.latest.status]}</Tag>,
+                  },
+                  {
+                    key: 'version',
+                    header: '版本',
+                    width: '56px',
+                    align: 'right',
+                    render: (a) => <span className={css.ver}>v{a.latest.version}</span>,
+                  },
+                  {
+                    key: 'actions',
+                    header: '',
+                    width: '56px',
+                    align: 'right',
+                    render: (a) => <KbMenu a={a} run={runRow} />,
+                  },
+                ]}
+                empty={
+                  articles.length === 0 ? (
+                    <Empty bare icon={<EmptyArt module="content" />} title={`还没有${KIND_LABEL[kind]}`} description="点「新建文章」写第一篇。" />
+                  ) : q.trim() ? (
+                    <Empty bare title="没有匹配的文章" description="换个关键词，或清空搜索。" />
+                  ) : (
+                    <Empty bare title={`还没有${KIND_LABEL[kind]}`} />
+                  )
+                }
+              />
+              <ConfirmModal
+                open={archiving !== null}
+                title={archiving && archiving.length > 1 ? `归档 ${archiving.length} 篇文章？` : '归档文章？'}
+                body="用户端不再展示，已有的版本记录都保留。想恢复时在文章里重新发布一个版本。"
+                confirmLabel="归档"
+                tone="danger"
+                onConfirm={() => (archiving ? archiveAll(archiving) : undefined)}
+                onCancel={() => setArchiving(null)}
+              />
+              {selected === null ? null : current === 'new' ? (
+                <KbEditor key={`new:${kind}`} article={null} page={null} kind={kind} categories={knownCategories(articles)} takenSlugs={articles.map((a) => a.slug)} onClose={close} />
+              ) : current ? (
+                <KbArticleModal key={current.slug} article={current} categories={knownCategories(articles)} onClose={close} />
+              ) : (
+                <Modal
+                  open
+                  size={720}
+                  title="文章"
+                  onClose={close}
+                  headExtra={
+                    <Button variant="ghost" size="sm" aria-label="关闭" onClick={close}>
+                      <IconClose />
+                    </Button>
+                  }
+                >
+                  <Empty bare title="文章不存在或已删除" />
+                </Modal>
+              )}
+            </div>
           )
-        })}
-      </section>
+        }}
+      </QueryView>
     </>
   )
 }
 
-/** 历史版本只读：以此版本内容再发布成新版本（后端「每次保存生成新版本」），仍在发布的旧版可单独归档 */
-function VersionView({ article, row, onBack }: { article: Article; row: Page; onBack: () => void }) {
-  const api = useApi()
-  const toast = useToast()
-  const fail = useFailure()
-  const intent = useIntentKey()
-  const invalidate = useInvalidateContent()
-  const detail = useContentPage(row.id, article.slug)
-  const [archiving, setArchiving] = useState(false)
-  const latestVersion = article.latest.latest_version ?? article.latest.version
-
-  const restore = useMutation({
-    mutationFn: (p: Page) => {
-      const body = kbBody(kbFormFrom(p), 'published', latestVersion, p)
-      return api.post('v1/content-pages', pageSaved, { body, idempotencyKey: intent.keyFor([p.id, 'restore', body]) })
-    },
-    onSuccess: (r) => {
-      intent.reset()
-      toast(`已用 v${row.version} 的内容发布为 v${r.page.version}`)
-      void invalidate('pages')
-      onBack()
-    },
-    onError: (error) => {
-      if (isApiError(error, 'conflict')) void invalidate('pages')
-      fail(error, { intent })
-    },
-  })
-
-  const archive = useMutation({
-    mutationFn: (p: Page) => api.post(`v1/content-pages/${p.id}/archive`, pageArchived, { body: { expected_version: p.version }, idempotencyKey: intent.keyFor([p.id, 'archive', p.version]) }),
-    onSuccess: () => {
-      intent.reset()
-      toast(`v${row.version} 已归档`)
-      void invalidate('pages')
-    },
-    onError: (error) => {
-      if (isApiError(error, 'conflict')) void invalidate('pages')
-      fail(error, { intent })
-    },
-  })
-
-  const busy = restore.isPending || archive.isPending
+/** 已有文章：先拉最新版全文再进编辑弹窗 */
+function KbArticleModal({ article, categories, onClose }: { article: Article; categories: readonly string[]; onClose: () => void }) {
+  const latest = useContentPage(article.latest.id, article.slug)
+  if (latest.data) {
+    return <KbEditor article={article} page={latest.data} kind={article.latest.kind} categories={categories} takenSlugs={[]} onClose={onClose} />
+  }
   return (
-    <section className={css.panel} aria-label={`查看 v${row.version}`}>
-      <div className={css.banner}>
-        正在查看 v{row.version}（{PAGE_STATUS_LABEL[row.status]}，{row.created_by_name ?? '未知作者'} · {formatDateTime(row.created_at)}），只读。
-      </div>
-      {detail.data ? (
-        <>
-          <div className={css.titleRow}>
-            <Input aria-label="文章标题" className={css.kbTitle} value={detail.data.title} readOnly />
-            <Input aria-label="分类" className={css.kbTitle} value={detail.data.category ?? ''} placeholder="未分类" readOnly />
-          </div>
-          <TextArea aria-label="文章正文" mono rows={14} value={detail.data.body ?? ''} readOnly />
-        </>
-      ) : detail.isPending ? (
-        <Skeleton height={320} />
-      ) : (
-        <QueryView query={detail} empty={null}>
-          {() => null}
-        </QueryView>
-      )}
-      <div className={css.editorBar}>
-        <Button variant="ghost" onClick={onBack}>
-          回到最新版
+    <Modal
+      open
+      size={720}
+      divided
+      title="编辑文章"
+      onClose={onClose}
+      headExtra={
+        <Button variant="ghost" size="sm" aria-label="关闭" onClick={onClose}>
+          <IconClose />
         </Button>
-        <span className={css.spacer} />
-        {row.status === 'published' && (
-          <Button variant="danger" disabled={busy} busy={archive.isPending} onClick={() => setArchiving(true)}>
-            归档此版本
-          </Button>
-        )}
-        <Button variant="primary" disabled={busy || !detail.data} busy={restore.isPending} onClick={() => detail.data && restore.mutate(detail.data)}>
-          以此版本恢复为 v{latestVersion + 1}
-        </Button>
-      </div>
-      <ConfirmModal
-        open={archiving}
-        title={`归档 v${row.version}？`}
-        body="这一版不再对门户用户展示。其他版本不受影响。"
-        confirmLabel="归档"
-        tone="danger"
-        onConfirm={() => {
-          archive.mutate(row)
-          setArchiving(false)
-        }}
-        onCancel={() => setArchiving(false)}
+      }
+    >
+      <QueryView query={latest} rows={6} empty={null}>
+        {() => null}
+      </QueryView>
+    </Modal>
+  )
+}
+
+/** 搜索框：输入 300ms 后才回写地址 */
+function SearchBox({ value, onChange }: { value: string; onChange: (q: string) => void }) {
+  const [text, setText] = useState(value)
+  const [synced, setSynced] = useState(value)
+  if (value !== synced) {
+    setSynced(value)
+    setText(value)
+  }
+  useEffect(() => {
+    if (text === value) return
+    const timer = setTimeout(() => onChange(text), 300)
+    return () => clearTimeout(timer)
+  }, [text, value, onChange])
+  return <SearchField value={text} onChange={(e) => setText(e.target.value)} placeholder="标题或标识" aria-label="搜索文章" width={240} />
+}
+
+/** 行末「⋯」：点它不进详情（点击与按键都拦在这一格里） */
+function KbMenu({ a, run }: { a: Article; run: (a: Article, key: KbRowKey) => void }) {
+  return (
+    <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <Menu
+        label={`${a.latest.title} 的操作`}
+        triggerLabel={`${a.latest.title} 的操作`}
+        triggerClassName={css.menuTrigger}
+        trigger={<span aria-hidden="true">⋯</span>}
+        align="end"
+        entries={kbRowEntries(a).flatMap((e) => [
+          ...(e.separator ? [{ kind: 'separator' as const, key: `sep-${e.key}` }] : []),
+          { kind: 'item' as const, key: e.key, label: e.label, danger: e.danger, disabled: e.reason !== null, hint: e.reason ?? undefined, onSelect: () => run(a, e.key) },
+        ])}
       />
-    </section>
+    </span>
   )
 }

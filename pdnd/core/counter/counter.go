@@ -1,7 +1,7 @@
 // Package counter 提供按用户的流量统计、用户表与在线 IP 记录。
 //
-// 独立成包是因为不止 sing-box 内核需要它：Mieru 有自己的监听器，
-// xray-core 也会有，但「谁用了多少流量、谁在线」的语义对所有内核都一样。
+// 独立成包是因为 NativeCore 的各协议入站与 Mieru 自己的监听器都要用它，
+// 「谁用了多少流量、谁在线」的语义对所有入站都一样。
 // 这些逻辑只该有一份实现 —— 计费出错是最难发现也最难解释的一类故障。
 package counter
 
@@ -10,10 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/sagernet/sing/common/buf"
-	M "github.com/sagernet/sing/common/metadata"
-	N "github.com/sagernet/sing/common/network"
 
 	"github.com/aegispanel/nodeagent/core"
 )
@@ -130,42 +126,18 @@ func (c *Conn) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// CloseWrite 把半关闭转给底层（内嵌接口不会提升底层的 CloseWrite）。
+func (c *Conn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return net.ErrClosed
+}
+
 // Upstream 让 sing 的 bufio 优化链能穿透这层包装。
 // 不实现它的话，splice / sendfile 之类的零拷贝路径会被这层挡掉，
 // 转发性能会有可观的下降。
 func (c *Conn) Upstream() any { return c.Conn }
-
-// PacketConn 对 UDP 做同样的统计。
-// UDP 必须单独包一层：TCP 的 net.Conn 与 sing 的 N.PacketConn 是两套接口，
-// 只包 TCP 的话，走 UDP 的流量（QUIC、游戏、DNS）会完全不计费。
-type PacketConn struct {
-	N.PacketConn
-	st *UserStats
-}
-
-func NewPacketConn(conn N.PacketConn, st *UserStats) *PacketConn {
-	return &PacketConn{PacketConn: conn, st: st}
-}
-
-func (c *PacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error) {
-	before := buffer.Len()
-	dest, err := c.PacketConn.ReadPacket(buffer)
-	if n := buffer.Len() - before; n > 0 {
-		c.st.up.Add(int64(n))
-	}
-	return dest, err
-}
-
-func (c *PacketConn) WritePacket(buffer *buf.Buffer, destination M.Socksaddr) error {
-	n := buffer.Len()
-	err := c.PacketConn.WritePacket(buffer, destination)
-	if err == nil && n > 0 {
-		c.st.down.Add(int64(n))
-	}
-	return err
-}
-
-func (c *PacketConn) Upstream() any { return c.PacketConn }
 
 //------------------------------------------------------------------------------
 // 用户表
@@ -401,13 +373,15 @@ func (o *OnlineTracker) Snapshot() map[int64][]string {
 	return out
 }
 
+// hostOf 取对端的设备键（core.DeviceKey：IPv4 按地址、IPv6 按 /64），与 NativeCore
+// 各适配器的在线记录同一口径。
 func hostOf(addr net.Addr) string {
 	if addr == nil {
 		return ""
 	}
 	host, _, err := net.SplitHostPort(addr.String())
 	if err != nil {
-		return addr.String()
+		return core.DeviceKey(addr.String())
 	}
-	return host
+	return core.DeviceKey(host)
 }

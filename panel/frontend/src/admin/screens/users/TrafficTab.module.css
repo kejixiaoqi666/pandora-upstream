@@ -1,0 +1,21 @@
+/* 用户详情「流量」页签：条形列与摘要 */
+.bar {
+  height: 6px;
+  min-width: 80px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+

@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 @tanstack/react-query 的 QueryClient，依赖 ./query 与 ./api 的 ApiError
- * [OUTPUT]: 对外提供 query.ts 的单元测试
- * [POS]: core/query 的单元测试：只对 5xx 补一次重试、实时失效按 meta.topics 精确命中、同 topic 2 秒节流合并、重连失效全部
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api'
@@ -30,7 +24,7 @@ describe('createRealtimeInvalidator', () => {
     const client = new QueryClient()
     const cache = client.getQueryCache()
     cache.build(client, { queryKey: ['orders'], meta: { topics: ['orders.changed'] } }).setData(1)
-    cache.build(client, { queryKey: ['nodes'], meta: { topics: ['nodes.changed', 'data.changed'] } }).setData(1)
+    cache.build(client, { queryKey: ['nodes'], meta: { topics: ['nodes.changed', 'plans.changed'] } }).setData(1)
     cache.build(client, { queryKey: ['static'] }).setData(1)
     const stale = (key: string) => cache.find({ queryKey: [key] })!.state.isInvalidated
     const reset = () => cache.getAll().forEach((q) => q.setState({ isInvalidated: false }))

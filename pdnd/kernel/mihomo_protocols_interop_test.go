@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
@@ -54,8 +55,72 @@ type mihomoProtoCase struct {
 	proxy func(port int, secret string) string
 }
 
+// mihomoRealityPrepare 生成一对 x25519 密钥、起一个充当 dest 的 TLS 站点，把服务端需要的
+// private_key / dest 补进入站配置，客户端要用的公钥写进 *public。
+//
+// AnyTLS 没有 mihomo 的 REALITY 用例：v1.19.32 的 anytls 出站不认 reality-opts（实测：照常验证书，
+// 握手失败），订阅的 Clash 格式据此跳过 AnyTLS REALITY 节点。
+func mihomoRealityPrepare(public *string) func(t *testing.T, raw map[string]any, defaultSecret string) string {
+	return func(t *testing.T, raw map[string]any, defaultSecret string) string {
+		key, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw["private_key"] = base64.RawURLEncoding.EncodeToString(key.Bytes())
+		*public = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
+		decoyRaw, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoy := tls.NewListener(decoyRaw, testXHTTPServerTLSConfig(t))
+		t.Cleanup(func() { _ = decoy.Close() })
+		go func() {
+			for {
+				conn, acceptErr := decoy.Accept()
+				if acceptErr != nil {
+					return
+				}
+				go func() {
+					defer conn.Close()
+					_, _ = io.Copy(io.Discard, conn)
+				}()
+			}
+		}()
+		raw["dest"] = decoyRaw.Addr().String()
+		return defaultSecret
+	}
+}
+
 func mihomoProtoCases() []mihomoProtoCase {
+	var ss2022IPSK []byte
+	var realityH2Public string
 	return []mihomoProtoCase{
+		{
+			name:     "vless-reality-h2",
+			protocol: "vless",
+			factory:  newVLESSAdapter,
+			raw:      map[string]any{"security": "reality", "network": "h2", "path": "/pandora-h2", "server_names": []string{"example.com"}, "short_ids": []string{"0908070605040302"}},
+			prepare:  mihomoRealityPrepare(&realityH2Public),
+			proxy: func(port int, secret string) string {
+				return fmt.Sprintf(`  - name: pandora
+    type: vless
+    server: 127.0.0.1
+    port: %d
+    uuid: "%s"
+    network: h2
+    tls: true
+    servername: example.com
+    client-fingerprint: chrome
+    reality-opts:
+      public-key: "%s"
+      short-id: "0908070605040302"
+    h2-opts:
+      host:
+        - example.com
+      path: /pandora-h2
+    udp: false`, port, secret, realityH2Public)
+			},
+		},
 		{
 			name:     "vmess-tcp",
 			protocol: "vmess",
@@ -86,6 +151,56 @@ func mihomoProtoCases() []mihomoProtoCase {
     password: "%s"
     sni: localhost
     skip-cert-verify: true
+    udp: false`, port, secret)
+			},
+		},
+		{
+			// h2 传输没有 Xray 可做对照（pinned xray-core 已删掉 http 传输），mihomo 是唯一的第三方 h2 客户端。
+			// trojan 不在这里：mihomo 的 trojan 出站只支持 ws / grpc。
+			name:     "vless-h2-tls",
+			protocol: "vless",
+			factory:  newVLESSAdapter,
+			raw:      map[string]any{"tls": true, "network": "h2", "path": "/pandora-h2", "host": "localhost"},
+			needCert: true,
+			proxy: func(port int, secret string) string {
+				return fmt.Sprintf(`  - name: pandora
+    type: vless
+    server: 127.0.0.1
+    port: %d
+    uuid: "%s"
+    network: h2
+    tls: true
+    servername: localhost
+    skip-cert-verify: true
+    h2-opts:
+      host:
+        - localhost
+      path: /pandora-h2
+    udp: false`, port, secret)
+			},
+		},
+		{
+			name:     "vmess-h2-tls",
+			protocol: "vmess",
+			factory:  newVMessAdapter,
+			raw:      map[string]any{"tls": true, "network": "h2", "path": "/pandora-h2", "host": "localhost"},
+			needCert: true,
+			proxy: func(port int, secret string) string {
+				return fmt.Sprintf(`  - name: pandora
+    type: vmess
+    server: 127.0.0.1
+    port: %d
+    uuid: "%s"
+    alterId: 0
+    cipher: auto
+    network: h2
+    tls: true
+    servername: localhost
+    skip-cert-verify: true
+    h2-opts:
+      host:
+        - localhost
+      path: /pandora-h2
     udp: false`, port, secret)
 			},
 		},
@@ -240,23 +355,24 @@ func mihomoProtoCases() []mihomoProtoCase {
 			protocol: "shadowsocks",
 			factory:  newShadowsocksAdapter,
 			raw:      map[string]any{"method": "2022-blake3-aes-128-gcm"},
-			prepare: func(t *testing.T, raw map[string]any, _ string) string {
-				key := make([]byte, 16)
-				if _, err := rand.Read(key); err != nil {
+			prepare: func(t *testing.T, raw map[string]any, defaultSecret string) string {
+				ss2022IPSK = make([]byte, 16)
+				if _, err := rand.Read(ss2022IPSK); err != nil {
 					t.Fatal(err)
 				}
-				psk := base64.StdEncoding.EncodeToString(key)
-				raw["password"] = psk
-				return psk
+				raw["password"] = base64.StdEncoding.EncodeToString(ss2022IPSK)
+				return defaultSecret
 			},
 			proxy: func(port int, secret string) string {
+				upsk := base64.StdEncoding.EncodeToString(ss2022UserPSK(secret, 16))
+				ipsk := base64.StdEncoding.EncodeToString(ss2022IPSK)
 				return fmt.Sprintf(`  - name: pandora
     type: ss
     server: 127.0.0.1
     port: %d
     cipher: 2022-blake3-aes-128-gcm
-    password: "%s"
-    udp: false`, port, secret)
+    password: "%s:%s"
+    udp: false`, port, ipsk, upsk)
 			},
 		},
 		{

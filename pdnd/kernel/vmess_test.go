@@ -55,8 +55,9 @@ func (p *vmessUDPTestPlane) DialTCP(_ context.Context, _ route.Meta, destination
 	return nil, io.ErrUnexpectedEOF
 }
 
-func (p *vmessUDPTestPlane) ListenUDP(_ context.Context, _ route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
+func (p *vmessUDPTestPlane) ListenUDP(_ context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
 	p.recordListen(destination)
+	p.recordListenSource(meta.SourceIP)
 	return net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
 }
 
@@ -95,14 +96,15 @@ func TestVMessNativeMuxUDPLoopback(t *testing.T) {
 	port := reserved.Addr().(*net.TCPAddr).Port
 	_ = reserved.Close()
 	id := uuid.New()
-	a := &vmessAdapter{users: make(map[string]vmessUser), traffic: make(map[int64]core.UserTraffic), online: make(map[int64]map[string]struct{}), active: make(map[net.Conn]struct{})}
+	a := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"security": "aes-128-gcm"}}}
 	if err := a.AddUsers([]core.User{{ID: 93, UUID: id.String()}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := a.Start(ctx, spec, AdapterHooks{DataPlane: &vmessUDPTestPlane{}}); err != nil {
+	plane := &vmessUDPTestPlane{}
+	if err := a.Start(ctx, spec, AdapterHooks{DataPlane: plane}); err != nil {
 		t.Fatal(err)
 	}
 	defer a.Close()
@@ -134,6 +136,8 @@ func TestVMessNativeMuxUDPLoopback(t *testing.T) {
 			t.Fatalf("response=%q", response[:n])
 		}
 	}
+	// 子流的路由元数据要带外层连接的来源，否则访问留证记成 invalid IP、被面板拒收。
+	assertListenSources(t, &plane.testPlaneRecorder, "127.0.0.1")
 }
 
 func runVMessNativeUDPLoopback(t *testing.T, security string) {
@@ -156,7 +160,7 @@ func runVMessNativeUDPLoopback(t *testing.T, security string) {
 	port := reserved.Addr().(*net.TCPAddr).Port
 	_ = reserved.Close()
 	id := uuid.New()
-	a := &vmessAdapter{users: make(map[string]vmessUser), traffic: make(map[int64]core.UserTraffic), online: make(map[int64]map[string]struct{}), active: make(map[net.Conn]struct{})}
+	a := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"security": security}}}
 	if err := a.AddUsers([]core.User{{ID: 92, UUID: id.String()}}); err != nil {
 		t.Fatal(err)
@@ -193,19 +197,25 @@ func runVMessNativeUDPLoopback(t *testing.T, security string) {
 	if string(response[:n]) != "native-vmess-udp" {
 		t.Fatalf("response=%q", response[:n])
 	}
-	var traffic []core.UserTraffic
-	for i := 0; i < 100; i++ {
-		traffic, err = a.SnapshotTraffic()
+	// 上下行各在自己的 goroutine 里写完才计量，回包到客户端时下行可能还没记上；
+	// SnapshotTraffic 取走即清零，所以按用户累加多次快照，直到两个方向都出现。
+	sum := map[int64]core.UserTraffic{}
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		traffic, err := a.SnapshotTraffic()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(traffic) > 0 {
+		for _, tr := range traffic {
+			acc := sum[tr.ID]
+			acc.ID, acc.Upload, acc.Download = tr.ID, acc.Upload+tr.Upload, acc.Download+tr.Download
+			sum[tr.ID] = acc
+		}
+		if got := sum[92]; got.Upload != 0 && got.Download != 0 {
 			break
 		}
-		time.Sleep(time.Millisecond)
 	}
-	if len(traffic) != 1 || traffic[0].ID != 92 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("traffic=%+v", traffic)
+	if got := sum[92]; len(sum) != 1 || got.Upload == 0 || got.Download == 0 {
+		t.Fatalf("traffic=%+v", sum)
 	}
 }
 
@@ -232,7 +242,7 @@ func runVMessNativeLoopback(t *testing.T, security string) {
 	port := reserved.Addr().(*net.TCPAddr).Port
 	_ = reserved.Close()
 	id := uuid.New()
-	a := &vmessAdapter{users: make(map[string]vmessUser), traffic: make(map[int64]core.UserTraffic), online: make(map[int64]map[string]struct{}), active: make(map[net.Conn]struct{})}
+	a := &vmessAdapter{users: make(map[string]vmessUser), active: make(map[net.Conn]struct{})}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vmess", Listen: "127.0.0.1", Port: port, Raw: map[string]any{"security": security}}}
 	if err := a.Validate(spec); err != nil {
 		t.Fatal(err)

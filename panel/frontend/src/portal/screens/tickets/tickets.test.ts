@@ -1,18 +1,21 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./api 的 schema，依赖 ./model 的纯逻辑
- * [OUTPUT]: 无（测试）
- * [POS]: 工单的单元测试：列表与详情 schema（R60 字段可缺席、列表不收 null、详情零值 last_reply_at）、子路由、状态文案（closed 按 closed_reason 分）、三个按钮的可见条件、作者名（D-F-2 已决）、消息时间、新建表单校验
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { describe, expect, it } from 'vitest'
 import { ticketDetailSchema, ticketRowSchema, type TicketDetail } from './api'
-import { authorLabel, canClose, canReply, canWithdraw, messageTime, ticketRoute, ticketStatus, validateTicket } from './model'
+import {
+  authorLabel,
+  canClose,
+  canWithdraw,
+  listTime,
+  messageTime,
+  ticketRoute,
+  ticketStatus,
+  validateTicket,
+} from './model'
 
 const ROW = {
   id: 't1',
   ticket_no: 'TK20260924-ABCD1234',
   subject: '香港节点晚高峰丢包',
-  category: 'technical',
+  category: 'connect',
   priority: 'normal',
   status: 'open',
   created_at: '2026-09-24T01:00:00Z',
@@ -25,22 +28,31 @@ const ROW = {
 }
 
 function detail(over: Partial<TicketDetail> = {}): TicketDetail {
-  return ticketDetailSchema.parse({ ...ROW, message_count: 0, last_reply_at: '0001-01-01T00:00:00Z', messages: [{ id: 'm1', author_kind: 'user', author_name: null, body: 'x', created_at: ROW.created_at }], ...over })
+  return ticketDetailSchema.parse({
+    ...ROW,
+    message_count: 0,
+    last_reply_at: '0001-01-01T00:00:00Z',
+    reply_blocked: false,
+    messages: [{ edited: false, withdrawn: false, version: 1, id: 'm1', author_kind: 'user', author_name: null, body: 'x', created_at: ROW.created_at, attachments: [] }],
+    ...over,
+  })
 }
 
 describe('工单 schema', () => {
-  it('列表行：related_order 恒为 null；修订 R60 字段缺席也能过（旧后端）', () => {
+  it('列表行：related_order 恒为 null；R60 两个字段 Go 不带 omitempty，缺席即不符约定', () => {
     expect(ticketRowSchema.parse(ROW).related_order).toBeNull()
-    const legacy: Record<string, unknown> = { ...ROW }
-    delete legacy.closed_reason
-    delete legacy.related_order
-    expect(ticketRowSchema.parse(legacy).closed_reason).toBeUndefined()
+    for (const key of ['closed_reason', 'related_order']) {
+      const missing: Record<string, unknown> = { ...ROW }
+      delete missing[key]
+      expect(ticketRowSchema.safeParse(missing).success).toBe(false)
+    }
     expect(ticketRowSchema.safeParse({ ...ROW, status: 'withdrawn' }).success).toBe(false)
   })
 
-  it('详情：related_order 是对象或 null，messages 不收 null', () => {
+  it('详情：related_order 是对象或 null，messages 不收 null，reply_blocked 恒在', () => {
     expect(detail({ related_order: { id: 'o1', order_no: 'PD-1' } }).related_order?.order_no).toBe('PD-1')
     expect(ticketDetailSchema.safeParse({ ...ROW, messages: null }).success).toBe(false)
+    expect(ticketDetailSchema.safeParse({ ...detail(), reply_blocked: undefined }).success).toBe(false)
   })
 })
 
@@ -55,24 +67,31 @@ describe('子路由', () => {
 })
 
 describe('状态与按钮', () => {
-  it('状态文案按契约映射，closed 按 closed_reason 分', () => {
-    const label = (status: string, closed_reason: 'withdrawn' | 'user_closed' | null = null) => ticketStatus(ticketRowSchema.parse({ ...ROW, status, closed_reason })).label
-    expect(['open', 'pending_agent', 'escalated'].map((s) => label(s))).toEqual(['等待回复', '等待回复', '等待回复'])
-    expect(label('pending_user')).toBe('客服已回复')
-    expect(label('resolved')).toBe('已解决')
-    expect(label('closed', 'withdrawn')).toBe('已撤回')
-    expect(label('closed', 'user_closed')).toBe('已关闭')
-    expect(ticketStatus({ status: 'closed' }).label).toBe('已关闭')
+  it('状态文案：未解决「处理中」，已解决按 closed_reason 分', () => {
+    const label = (status: string, closed_reason: 'withdrawn' | 'user_closed' | 'agent_closed' | 'auto_closed' | null = null) =>
+      ticketStatus(ticketRowSchema.parse({ ...ROW, status, closed_reason })).label
+    expect(label('open')).toBe('处理中')
+    expect(label('resolved', 'agent_closed')).toBe('已解决')
+    expect(label('resolved', 'user_closed')).toBe('已解决')
+    expect(label('resolved', 'withdrawn')).toBe('已撤回')
+    expect(label('resolved', 'auto_closed')).toBe('已自动解决')
+    expect(ticketStatus({ status: 'resolved', closed_reason: null }).label).toBe('已解决')
   })
 
-  it('撤回只在未关闭且客服没回复过时出现；关闭与回复只看是否已关闭（resolved 仍可回复）', () => {
-    const agent = { id: 'm2', author_kind: 'agent' as const, author_name: null, body: 'y', created_at: ROW.created_at }
+  it('旧的六状态不再被接受', () => {
+    for (const old of ['pending_user', 'pending_agent', 'escalated', 'closed']) {
+      expect(ticketRowSchema.safeParse({ ...ROW, status: old }).success, old).toBe(false)
+    }
+  })
+
+  it('撤回只在未解决且客服没回复过时出现；问题已解决按钮需客服已回复', () => {
+    const agent = { edited: false, withdrawn: false, version: 1, id: 'm2', author_kind: 'agent' as const, author_name: null, body: 'y', created_at: ROW.created_at, attachments: [] }
     expect(canWithdraw(detail())).toBe(true)
     expect(canWithdraw(detail({ messages: [...detail().messages, agent] }))).toBe(false)
-    expect(canWithdraw(detail({ status: 'closed' }))).toBe(false)
-    expect(canClose(detail({ status: 'resolved' }))).toBe(true)
-    expect(canReply(detail({ status: 'resolved' }))).toBe(true)
-    expect(canReply(detail({ status: 'closed' }))).toBe(false)
+    expect(canWithdraw(detail({ status: 'resolved' }))).toBe(false)
+    expect(canClose(detail())).toBe(false)
+    expect(canClose(detail({ messages: [...detail().messages, agent] }))).toBe(true)
+    expect(canClose(detail({ status: 'resolved', messages: [...detail().messages, agent] }))).toBe(false)
   })
 
   it('作者：客服不显示姓名（D-F-2 已决）', () => {
@@ -88,13 +107,22 @@ describe('消息时间', () => {
     expect(messageTime(new Date(2026, 8, 12, 20, 0).toISOString(), now)).toBe('09-12 20:00')
     expect(messageTime(new Date(2025, 11, 31, 8, 0).toISOString(), now)).toBe('2025-12-31 08:00')
   })
+
+  it('列表时间：今天时分，今年月-日，更早年-月-日', () => {
+    expect(listTime(new Date(2026, 8, 24, 9, 40).toISOString(), now)).toBe('09:40')
+    expect(listTime(new Date(2026, 8, 14, 18, 3).toISOString(), now)).toBe('09-14')
+    expect(listTime(new Date(2025, 11, 31, 8, 0).toISOString(), now)).toBe('2025-12-31')
+  })
 })
 
 describe('新建表单校验（与 support.create 同口径）', () => {
   it('标题 4–120 字、正文 10–5000 字，去首尾空白按字数计', () => {
-    expect(validateTicket({ subject: '', body: '' })).toEqual({ subject: '请用一句话描述问题', body: '请写下详细描述' })
+    expect(validateTicket({ subject: '', body: '' })).toEqual({ subject: '请填写标题', body: '至少写 10 个字，客服才好判断' })
     expect(validateTicket({ subject: '丢包', body: '晚上很卡' }).subject).toBe('标题需在 4–120 字之间')
-    expect(validateTicket({ subject: '节点丢包', body: '  晚上很卡  ' }).body).toBe('详细描述至少 10 个字，方便客服定位问题')
+    expect(validateTicket({ subject: '节点丢包', body: '  晚上很卡  ' }).body).toBe('至少写 10 个字，客服才好判断')
     expect(validateTicket({ subject: '节点丢包严重', body: '每天晚上九点到十一点丢包' })).toEqual({})
+    // 分类必选（11-12）：建单传了空分类就提示，选了就过
+    expect(validateTicket({ category: '', subject: '节点丢包严重', body: '每天晚上九点到十一点丢包' })).toEqual({ category: '请选择问题类型' })
+    expect(validateTicket({ category: 'slow', subject: '节点丢包严重', body: '每天晚上九点到十一点丢包' })).toEqual({})
   })
 })

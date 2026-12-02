@@ -1,0 +1,7 @@
+.usage table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.usage th, .usage td { text-align: start; padding: var(--space-8); border-bottom: 1px solid var(--border); }
+.usage th { color: var(--text-2); }
+@media (max-width: 959px) {
+  .usage dialog[open] { align-items: flex-end; }
+  .usage [data-dialog-panel] { width: 100% !important; height: auto; max-height: 85dvh; border-radius: var(--radius-xl) var(--radius-xl) 0 0; padding-bottom: env(safe-area-inset-bottom); animation: none; }
+}

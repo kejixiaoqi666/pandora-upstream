@@ -19,6 +19,7 @@ import (
 type Client struct {
 	die       context.Context
 	dieCancel context.CancelFunc
+	idleDone  chan struct{}
 
 	dialOut util.DialOutFunc
 
@@ -42,6 +43,7 @@ func NewClient(ctx context.Context, logger logger.Logger, dialOut util.DialOutFu
 	_padding *atomic.TypedValue[*padding.PaddingFactory], idleSessionCheckInterval, idleSessionTimeout time.Duration, minIdleSession int,
 ) *Client {
 	c := &Client{
+		idleDone:           make(chan struct{}),
 		sessions:           make(map[uint64]*Session),
 		dialOut:            dialOut,
 		padding:            _padding,
@@ -58,13 +60,15 @@ func NewClient(ctx context.Context, logger logger.Logger, dialOut util.DialOutFu
 	c.die, c.dieCancel = context.WithCancel(ctx)
 	c.idleSession = skiplist.NewSkipList[uint64, *Session]()
 	go func() {
+		defer close(c.idleDone)
+		ticker := time.NewTicker(idleSessionCheckInterval)
+		defer ticker.Stop()
 		for {
-			time.Sleep(idleSessionCheckInterval)
-			c.idleCleanup()
 			select {
 			case <-c.die.Done():
 				return
-			default:
+			case <-ticker.C:
+				c.idleCleanup()
 			}
 		}
 	}()
@@ -95,7 +99,7 @@ func (c *Client) CreateStream(ctx context.Context) (net.Conn, error) {
 		return nil, fmt.Errorf("failed to create stream: %w", err)
 	}
 
-	stream.dieHook = func() {
+	stream.setDieHook(func() {
 		// If Session is not closed, put this Stream to pool
 		if !session.IsClosed() {
 			select {
@@ -109,7 +113,7 @@ func (c *Client) CreateStream(ctx context.Context) (net.Conn, error) {
 				c.idleSessionLock.Unlock()
 			}
 		}
-	}
+	})
 
 	return stream, nil
 }
@@ -165,6 +169,7 @@ func (c *Client) Close() error {
 	for _, session := range sessionToClose {
 		session.Close()
 	}
+	<-c.idleDone
 
 	return nil
 }

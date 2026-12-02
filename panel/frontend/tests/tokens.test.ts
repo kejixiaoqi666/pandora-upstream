@@ -1,12 +1,8 @@
-/**
- * [INPUT]: 依赖 node:fs 读取 src/styles/*.css，依赖 src/styles/design-tokens.ts 的设计稿原值
- * [OUTPUT]: 对外提供令牌契约测试
- * [POS]: tests 的样式守卫：tokens.css / roles.css 必须与设计稿逐值一致、明暗两组键相同、styles 与 ui 组件样式里所有 var() 都有定义、字体只引用包内文件
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  ADMIN_OVERRIDES,
+  ADMIN_RADIUS,
   COLOR_TOKENS,
   RADIUS_SCALE,
   ROLE_TOKENS,
@@ -43,6 +39,32 @@ const roles = parseBlocks(read('roles.css'))
 const portal = merged(roles.get(":root[data-app='portal']"))
 const admin = merged(roles.get(":root[data-app='admin']"))
 
+describe('portal button states', () => {
+  it('keeps the hot gradient on the readable brand stops', () => {
+    const css = readFileSync(new URL('../src/portal/kit/Btn.module.css', import.meta.url), 'utf8')
+    const background = /\.hot\s*\{\s*background:\s*([^;]+);/.exec(css)?.[1]
+    expect(background).toBe('linear-gradient(90deg, var(--brand-deep), var(--brand))')
+  })
+
+  it('keeps mobile checkout in document flow after desktop declarations', () => {
+    const css = readFileSync(new URL('../src/portal/screens/checkout/Checkout.module.css', import.meta.url), 'utf8')
+    const sticky = css.indexOf('position: sticky')
+    const mobile = css.lastIndexOf('@media (max-width: 959px)')
+    expect(mobile).toBeGreaterThan(sticky)
+    expect(css.slice(mobile)).toMatch(/\.bill\s*\{\s*position: static/)
+  })
+
+  it('keeps skin decoration below disabled state specificity', () => {
+    const css = readFileSync(new URL('../src/portal/kit/Btn.module.css', import.meta.url), 'utf8')
+    const overrides = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => m[1]!.trim()).filter((s) => s.includes('data-skin'))
+    expect(overrides).toHaveLength(4)
+    // 皮肤选择器全部包在 :where 里，优先级不超过一个类，盖不过 disabled / busy 状态
+    for (const selector of overrides) expect(selector).toMatch(/:global\(:where\((:root\[data-skin='(capsule|vitayr|aurora)'\](, )?)+\)\) \.\w+\s*$/)
+    expect(css).toContain('.btn:disabled:not(.busy)')
+    expect(css).toContain(".btn[aria-disabled='true']")
+  })
+})
+
 describe('colour tokens match the design spec', () => {
   it.each(COLOR_TOKENS.map((t) => [t.name, t] as const))('%s', (name, token) => {
     expect(normalizeCssValue(light.get(name) ?? 'missing')).toBe(normalizeCssValue(token.light))
@@ -71,6 +93,21 @@ describe('scale tokens match the design spec', () => {
 })
 
 describe('role tokens', () => {
+  it('enlarges portal touch controls without changing desktop or admin roles', () => {
+    const mobile = /@media \(max-width: 959px\)\s*\{\s*:root\[data-app='portal'\]\s*\{([^}]+)\}/.exec(read('roles.css'))?.[1]
+    expect(mobile).toBeDefined()
+    for (const name of ['--h-control-sm', '--h-control-xs', '--segment-h', '--segment-h-sm']) {
+      expect(mobile).toContain(`${name}: 44px`)
+    }
+  })
+
+  it('pads admin button hit areas to 44px on touch devices without changing how buttons look', () => {
+    const coarse = /@media \(pointer: coarse\)\s*\{\s*:root\[data-app='admin'\]\s*\{([^}]+)\}/.exec(read('roles.css'))?.[1]
+    expect(coarse).toContain('--hit-min: 44px')
+    const button = readFileSync(new URL('../src/ui/Button.module.css', import.meta.url), 'utf8')
+    expect(button).toMatch(/\.button::before\s*\{[^}]*height: max\(100%, var\(--hit-min\)\)/)
+  })
+
   it.each(ROLE_TOKENS.map((t) => [t.name, t] as const))('%s', (name, token) => {
     expect(portal.get(name)).toBe(token.portal)
     expect(admin.get(name)).toBe(token.admin)
@@ -79,6 +116,26 @@ describe('role tokens', () => {
   it('portal and admin declare the same role keys', () => {
     expect([...admin.keys()].sort()).toEqual([...portal.keys()].sort())
     expect([...portal.keys()].sort()).toEqual(ROLE_TOKENS.map((t) => t.name).sort())
+  })
+})
+
+describe('admin overrides', () => {
+  const lightBlock = merged(roles.get("html[data-app='admin']"))
+  const darkBlock = merged(roles.get("html[data-app='admin'][data-theme='dark']"))
+
+  it.each(ADMIN_OVERRIDES.map((t) => [t.name, t] as const))('%s', (name, token) => {
+    expect(normalizeCssValue(lightBlock.get(name) ?? 'missing')).toBe(normalizeCssValue(token.light))
+    expect(normalizeCssValue(darkBlock.get(name) ?? 'missing')).toBe(normalizeCssValue(token.dark))
+  })
+
+  it('uses the admin radius scale', () => {
+    for (const t of ADMIN_RADIUS) expect(lightBlock.get(t.name), t.name).toBe(t.value)
+  })
+
+  it('declares nothing beyond ADMIN_OVERRIDES and ADMIN_RADIUS', () => {
+    const lightNames = [...ADMIN_OVERRIDES.map((t) => t.name), ...ADMIN_RADIUS.map((t) => t.name)].sort()
+    expect([...lightBlock.keys()].sort()).toEqual(lightNames)
+    expect([...darkBlock.keys()].sort()).toEqual(ADMIN_OVERRIDES.map((t) => t.name).sort())
   })
 })
 
@@ -111,8 +168,10 @@ describe('stylesheets stay self-contained', () => {
 
   it('every @font-face source is a bundled file', () => {
     const urls = [...read('fonts.css').matchAll(/url\('([^']+)'\)/g)].map((m) => m[1]!)
-    expect(urls.length).toBe(4)
+    expect(urls.length).toBe(5)
     for (const url of urls) expect(existsSync(new URL(url, stylesDir)), url).toBe(true)
     expect(existsSync(new URL('fonts/OFL.txt', stylesDir))).toBe(true)
+    // 国旗字体（Twemoji，图案 CC-BY 4.0）的出处与许可随包放
+    expect(existsSync(new URL('fonts/TWEMOJI-FLAGS-LICENSE.md', stylesDir))).toBe(true)
   })
 })

@@ -1,99 +1,120 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供 tickets 目录下各组件用到的类名
- * [POS]: admin/screens/tickets 的唯一样式表，数值取自 管理后台-02-工单.dc.html（双栏 340 + 自适应、高度随视口、对话区浅底），只引用令牌不写色值
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
 /* ===========================================================================
- * 双栏外壳：一整块卡片，高度跟视口走，两栏各自滚动
+ * 工单页三栏骨架与左栏（列表）样式（按样稿 admin-v4 还原）
+ * 全幅模式：页面占据全高网格，两列：340px minmax(0, 1fr)
  * ========================================================================= */
-.page {
+.screen {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  /* 设计稿 minmax(240, 340)；960 宽时内容区只剩 ~700，左栏按比例收，别把右栏挤到三行控件 */
-  grid-template-columns: minmax(240px, min(340px, 38%)) minmax(0, 1fr);
-  height: calc(100vh - 200px);
-  min-height: 520px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  grid-template-columns: 340px minmax(0, 1fr);
   background: var(--surface);
 }
 
-.spacer {
+/* 栏间与行内弹性空白 */
+.sp {
   flex: 1;
 }
 
-.mono {
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
-}
-
 /* ===========================================================================
- * 左栏：筛选、搜索、列表
+ * 左栏（Queue）：列表栏
  * ========================================================================= */
 .queue {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid var(--surface-3);
+  border-right: 1px solid var(--border);
 }
 
-.queueHead {
+/* 栏头 52 高，内边距 0 8px 0 16px */
+.head {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  padding: 10px;
-  border-bottom: 1px solid var(--surface-3);
+  align-items: center;
+  gap: 2px;
+  height: 52px;
+  padding: 0 8px 0 16px;
+  flex: none;
 }
 
-/* 五个分段挤在 340 宽里：每段等分 */
-.filters {
-  display: flex;
-  width: 100%;
-}
-
-/* 压过 ui/Segmented 的 .sm .option 内边距：五段等分，不留两侧空白 */
-.filters > button[role='radio'] {
-  flex: 1;
-  min-width: 0;
-  padding-inline: 2px;
-}
-
-.searchRow {
-  display: flex;
-  gap: var(--space-8);
-}
-
-.search {
-  flex: 1;
-  min-width: 0;
-  height: var(--h-control-sm);
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+.head h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text);
+}
+
+.count {
+  margin-left: 8px;
+  font-size: 13px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.todoJump {
+  margin-left: 8px;
+  padding: 0 6px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: var(--danger-soft);
+  color: var(--danger);
   font: inherit;
-  outline: none;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
-.search:focus {
-  border-color: var(--text);
+/* 「⋯」更多操作按钮（样稿 .ib） */
+.moreBtn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  cursor: pointer;
 }
 
-.queueList {
+.moreBtn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.help {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* 搜索框行（样稿 .tks） */
+.search {
+  padding: 0 12px;
+  flex: none;
+}
+
+/* 筛选页签（样稿 .tkf） */
+.filters {
+  padding: 8px 8px 0;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+/* 工单列表可滚动容器（样稿 .tkis） */
+.list {
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
 }
 
-.queueSkeleton {
+.skeleton {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: var(--space-12);
+  gap: 8px;
+  padding: 12px;
 }
 
 .rows {
@@ -102,15 +123,15 @@
   list-style: none;
 }
 
+/* 列表单行（样稿 .tki） */
 .row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-12) 14px;
-  border-bottom: 1px solid var(--surface-2);
-  background: var(--surface);
-  color: var(--text);
+  display: block;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  position: relative;
   text-decoration: none;
+  color: var(--text);
 }
 
 .row:hover {
@@ -118,404 +139,163 @@
   color: var(--text);
 }
 
-.rowOn,
+.rowOn {
+  background: var(--surface-3);
+}
+
 .rowOn:hover {
   background: var(--surface-3);
 }
 
-.rowTop {
+.rowOn::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text);
+}
+
+/* 第一行：优先级圆点 + 标题 + 等待时长 */
+.r1 {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.r1 b {
+  flex: 1;
   min-width: 0;
-}
-
-.pri {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.pri_low {
-  background: var(--border-hover);
-}
-
-.pri_mid {
-  background: var(--warn);
-}
-
-.pri_high {
-  background: var(--danger);
-}
-
-.no {
-  min-width: 0;
+  font-weight: 400;
   overflow: hidden;
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.rowBottom {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-8);
-  min-width: 0;
+.rowUnread .r1 b {
+  font-weight: 600;
 }
 
-.escalatedMark {
-  color: var(--danger);
-  font-size: var(--fs-caption);
-  white-space: nowrap;
-}
-
-.wait {
-  flex: none;
-  margin-left: auto;
+.tm {
+  font-size: 12px;
   color: var(--text-3);
-  font-size: var(--fs-caption);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 第二行：邮箱 · 分类（· 指派人） */
+.r2 {
+  margin: 3px 0 0 16px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 第三行：状态标签 + 已升级 + 短工单号 + SLA 超时 */
+.r3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 7px 0 0 16px;
+  font-size: 12px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-3);
 }
 
 .late {
   color: var(--danger);
-}
-
-.subject {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.unread {
-  font-weight: var(--fw-semibold);
+/* 优先级圆点（样稿 .pd） */
+.pd {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--border-hover);
 }
 
-.meta {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.pd_low {
+  background: var(--border-hover);
+}
+
+.pd_normal {
+  background: var(--text-3);
+}
+
+.pd_high {
+  background: var(--warn);
+}
+
+.pd_urgent {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
 }
 
 .more {
   display: flex;
   justify-content: center;
-  padding: var(--space-12);
+  padding: 12px;
 }
 
 /* ===========================================================================
- * 右栏：详情头、对话、回复框
+ * 响应式
  * ========================================================================= */
-.detail {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
+@media (max-width: 1279px) {
+  .screen {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
 }
 
-.detailEmpty {
-  align-self: center;
+@media (max-width: 639px) {
+  .screen {
+    /* 高度由外框 .bleedCol 给（窄屏已减去顶栏），这里不再算 */
+    /* 单栏也必须写 minmax(0, 1fr)：1fr 的 auto 下限取 min-content，
+       列表行的不换行文本会把整列撑到 1900px 以上（375 视口横向溢出） */
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 单栏模式：选了详情则藏列表，没选详情藏右侧 Detail */
+  .pickList > :nth-child(2) {
+    display: none;
+  }
+
+  .pickDetail > :first-child {
+    display: none;
+  }
+
+  /* 栏头的 h1、计数、PageHelpTip 隐藏，「⋯」挪到搜索框右侧 */
+  .queue {
+    position: relative;
+    border-right: 0;
+  }
+
+  .head {
+    position: absolute;
+    right: 8px;
+    top: 0;
+    height: 48px;
+    padding: 0;
+    z-index: 2;
+  }
+
+  .head h1,
+  .count,
+  .help {
+    display: none;
+  }
+
+  .search {
+    padding: 8px 52px 0 12px;
+  }
 }
 
-.detailSkeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-  padding: 18px;
-}
-
-.detailHead {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--surface-3);
-}
-
-.titleRow {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.titleBox {
-  flex: 1;
-  min-width: 0;
-}
-
-.title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: var(--fw-semibold);
-  overflow-wrap: anywhere;
-}
-
-.subline {
-  margin-top: 2px;
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-}
-
-.sla {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-16);
-  font-size: var(--fs-caption);
-}
-
-.sla_neutral {
-  color: var(--text-2);
-}
-
-.sla_ok {
-  color: var(--ok);
-}
-
-.sla_warn {
-  color: var(--warn);
-}
-
-.sla_danger {
-  color: var(--danger);
-}
-
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
-
-.inline {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-}
-
-.linkButton {
-  display: inline-flex;
-  align-items: center;
-  height: var(--h-control-sm);
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--fs-caption);
-  text-decoration: none;
-}
-
-.linkButton:hover {
-  background: var(--bg);
-  color: var(--text);
-}
-
-/* 设计稿：「升级到 L2」危险色描边的次按钮 */
-.escalate:not(:disabled) {
-  border-color: var(--danger-line);
-  color: var(--danger);
-}
-
-.escalate:not(:disabled):hover {
-  background: var(--danger-tint);
-}
-
-.messages {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 14px;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px;
-  background: var(--surface-2);
-}
-
-.msgLeft,
-.msgRight {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.msgLeft {
-  align-items: flex-start;
-}
-
-.msgRight {
-  align-items: flex-end;
-}
-
-.msgMeta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-}
-
-.bubble_user,
-.bubble_agent,
-.bubble_note {
-  max-width: 76%;
-  padding: 10px var(--space-12);
-  border: 1px solid;
-  border-radius: 10px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.bubble_user {
-  border-color: var(--border);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.bubble_agent {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--on-ink);
-}
-
-/* 内部备注：黄色虚线气泡（待补·前端） */
-.bubble_note {
-  border-style: dashed;
-  border-color: var(--warn-line);
-  background: var(--warn-soft);
-  color: var(--text);
-}
-
-.noteTag {
-  padding: 0 6px;
-  border-radius: var(--radius-tag);
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-
-/* 系统消息：居中灰色小字（待补·前端） */
-.system {
-  align-self: center;
-  max-width: 80%;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  text-align: center;
-}
-
-.composer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-12) 14px;
-  border-top: 1px solid var(--surface-3);
-}
-
-.macros {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.macro,
-.macroManage {
-  height: 24px;
-  padding: 0 var(--space-8);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-caption);
-  cursor: pointer;
-}
-
-.macro:hover,
-.macroManage:hover {
-  border-color: var(--border-hover);
-  color: var(--text);
-}
-
-.macroManage {
-  border-style: dashed;
-}
-
-.macroHint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-}
-
-.noteInput {
-  border-style: dashed;
-  background: var(--warn-soft);
-}
-
-.composerBar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-}
-
-.readonly {
-  padding: var(--space-12) 14px;
-  border-top: 1px solid var(--surface-3);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-}
-
-.dialogText {
-  margin: 0 0 var(--space-12);
-  color: var(--text-2);
-}
-
-/* ===========================================================================
- * 快捷回复管理
- * ========================================================================= */
-.macroForm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-}
-
-.macroList {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.macroItem {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.macroItem:last-child {
-  border-bottom: 0;
-}
-
-.macroText {
-  flex: 1;
-  min-width: 0;
-}
-
-.macroTitle {
-  font-weight: var(--fw-medium);
-}
-
-.macroBody {
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}

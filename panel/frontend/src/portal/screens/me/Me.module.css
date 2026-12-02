@@ -1,0 +1,257 @@
+/* 手机「我的」页：资料卡、三格快捷入口、邀请横幅、分组行、退出登录。
+   布局与间距照样稿 #p-me，颜色只用设计令牌，不写死色值。 */
+
+/* 资料卡 */
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--card-radius, 18px);
+  background: var(--surface);
+  box-shadow: var(--lift);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.card:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+}
+
+.who b {
+  display: block;
+  overflow: hidden;
+  font-size: calc(1.1875rem * var(--ts-l, 1));
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.84375rem;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 当前套餐：邮箱下面单独一行，品牌深色字 */
+.who .plan {
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.chev {
+  color: var(--text-3);
+}
+
+/* 三格快捷入口 */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 14px 14px 13px;
+  border-radius: var(--card-radius-sm, 16px);
+  background: var(--surface);
+  box-shadow: var(--lift);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tile:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* 图标在标题上方，隔 8px；链接行里 Icon 由套件渲染成 svg */
+.tile svg {
+  color: var(--brand-ink);
+  margin-bottom: 8px;
+}
+
+.tile b {
+  font-size: calc(0.9375rem * var(--ts-m, 1));
+  font-weight: 600;
+}
+
+.tile small {
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+
+.tile .warn {
+  color: var(--warn);
+}
+
+.tile .hot {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+/* 邀请横幅 */
+.ref {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 16px 16px 16px 18px;
+  border-radius: var(--card-radius-sm, 16px);
+  background: var(--brand-soft);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--brand-line);
+  text-decoration: none;
+}
+
+.ref:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.refText {
+  flex: 1;
+  min-width: 0;
+}
+
+.refText b {
+  display: block;
+  font-size: calc(0.96875rem * var(--ts-m, 1));
+  font-weight: 600;
+}
+
+.refText small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.78125rem;
+  color: var(--text-2);
+}
+
+.refNum {
+  font-size: 0.84375rem;
+  color: var(--text);
+}
+
+.refGo {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.84375rem;
+  font-weight: 600;
+  color: var(--brand-ink);
+  white-space: nowrap;
+}
+
+/* 分组行与退出登录 */
+.rows {
+  margin-top: 14px;
+}
+
+.out {
+  margin-top: 22px;
+}
+
+/* 胶囊界面（ez-theme 的「更多」页）：半透明卡、16px 圆角；三格与分组行都变成带图标方块的网格卡 */
+:global(:root[data-skin='capsule']) .card,
+:global(:root[data-skin='capsule']) .tile,
+:global(:root[data-skin='capsule']) .ref {
+  border-radius: var(--card-radius-sm, 16px);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+
+:global(:root[data-skin='capsule']) .ref {
+  box-shadow: var(--lift);
+}
+
+:global(:root[data-skin='capsule']) .tiles {
+  gap: 16px;
+}
+
+/* 图标方块在左、两行字在右：三格里是 svg + b + small 三个并列元素，用网格摆成两列 */
+:global(:root[data-skin='capsule']) .tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 2px;
+  padding: 18px 20px;
+}
+
+:global(:root[data-skin='capsule']) .tile svg {
+  grid-row: 1 / 3;
+  box-sizing: border-box;
+  width: 52px;
+  height: 52px;
+  margin: 0;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+:global(:root[data-skin='capsule']) .tile b,
+:global(:root[data-skin='capsule']) .tile small {
+  grid-column: 2;
+}
+
+:global(:root[data-skin='capsule']) .rows {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+}
+
+:global(:root[data-skin='capsule']) .rows > * {
+  min-height: 0;
+  padding: 18px 20px;
+  border-radius: var(--card-radius-sm, 16px);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  box-shadow: var(--lift);
+}
+
+@media (max-width: 959px) {
+  :global(:root[data-skin='capsule']) .tiles {
+    gap: 10px;
+  }
+
+  :global(:root[data-skin='capsule']) .tile {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    row-gap: 2px;
+    padding: 14px;
+  }
+
+  :global(:root[data-skin='capsule']) .tile svg {
+    grid-row: auto;
+    width: 40px;
+    height: 40px;
+    margin-bottom: 6px;
+    padding: 10px;
+  }
+
+  :global(:root[data-skin='capsule']) .tile b,
+  :global(:root[data-skin='capsule']) .tile small {
+    grid-column: 1;
+  }
+
+  :global(:root[data-skin='capsule']) .rows {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}

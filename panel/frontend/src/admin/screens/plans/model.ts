@@ -1,93 +1,93 @@
-/**
- * [INPUT]: 依赖 ../../../core/format 的 formatBytes / formatDateTime / formatMoney，依赖 ./api 的类型与枚举
- * [OUTPUT]: 对外提供 GiB、Tone、状态与可见性文案（PLAN_STATUS_VIEW、VISIBILITY_LABELS、RESET_LABELS、versionView、versionNote）、周期（PERIOD_OPTIONS、periodKey、parsePeriod、periodLabel）、金额与数字（parseAmount、parseCount、parseKbps）、列表与详情文案（priceFrom、quotaLabel、trafficOf、versionSummary、publishBlockers）、版本表单（VersionForm、versionForm、versionProblems、versionBody）、卖点（HIGHLIGHT_MAX、HIGHLIGHT_CHARS、highlightProblems、cleanHighlights）、向导（WizardForm、WizardPrice、emptyWizard、wizardFromPlan、wizardProblems、createBody、updateBody、removedCurrencies、stepOfField、WIZARD_STEPS）、销售设置（SalesForm、salesForm、salesProblems、salesBody）、新增价格（PriceForm、emptyPriceForm、priceProblems、priceBody）、流量包（PackForm、packForm、packProblems、packBody、PACK_STATUS_VIEW）、时间输入互转（toLocalInput、fromLocalInput）
- * [POS]: admin/screens/plans 的纯逻辑：契约后台-04 的状态 / 版本 / 周期映射，额度在版本 quotas 里的读写（traffic.bytes 与 devices.active 同步维护、其余条目原样回填），限速全程生效且超额策略只写 suspend（R99），卖点与推荐（R100），向导两种提交体（新建 POST complete、编辑 PUT complete：流量与价格 / 线路「null = 不动」，设备、限速、卖点、推荐「缺省 = 不动」的三态，只同步出现过的币种），销售设置的整体覆盖（含卖点与推荐），流量包 GB ↔ 字节；各校验与后端 Go 同规则、fields 键名与后端一致，页面把后端 422 与前端预检标在同一处。不碰 React 与网络，model.test.ts 覆盖
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-import { formatBytes, formatDateTime, formatMoney } from '../../../core/format'
-import type { BillingInterval, Currency, PlanDetail, PlanRow, PlanStatus, PriceRow, Quota, ResetStrategy, TrafficPack, VersionRow, Visibility } from './api'
+import { formatBytes, formatCount, formatMoney } from '../../../core/format'
+import type { PlanDetail, PlanKind, PlanRow, PlanStatus, PriceRow, TrafficReset, VersionRow, Visibility } from './schemas'
 
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
-type Fields = Record<string, string>
+export type Fields = Record<string, string>
 
-/** 契约：GB = 字节 ÷ 1024³（与 adminops bytesPerGB 一致） */
+/** 契约：GB = 字节 ÷ 1024³（与后端一致） */
 export const GiB = 1024 ** 3
 
+/** 套餐说明的写法（对照 Xboard 的套餐内容）：用户端与预览用 `ui/richTextParse.ts` 排版 */
+export const DESCRIPTION_HINT = '每行一条特性，行首写 “- ” 会显示成带对勾的列表；“## ”开头是小标题，**文字** 加粗；最多 2000 字'
+
 // ===========================================================================
-// 状态与文案
+// 常量与文案
 // ===========================================================================
 export const PLAN_STATUS_VIEW: Record<PlanStatus, { label: string; tone: Tone }> = {
   draft: { label: '草稿', tone: 'warn' },
-  active: { label: '在售', tone: 'ok' },
-  archived: { label: '已归档', tone: 'neutral' },
+  active: { label: '已发布', tone: 'ok' },
 }
+
+export const KIND_LABELS: Record<PlanKind, string> = {
+  subscription: '订阅套餐',
+  one_time: '一次性套餐',
+}
+
+/** 订阅套餐流量的给法：随计费周期（买一年就是一年一份），或按开通日起算每月一份（年付也每月给） */
+export const TRAFFIC_RESET_OPTIONS: ReadonlyArray<{ value: TrafficReset; label: string; hint: string }> = [
+  { value: 'cycle', label: '随计费周期', hint: '买一个月给一个月的流量，买一年给一整年的流量，到续费日清零。' },
+  { value: 'month', label: '每月重置', hint: '不管买几个月，每个月都给一份流量，按开通日起算，到点自动清零。' },
+]
+
+/** 「每周期」「每月」：订阅套餐流量与重置次数的统计口径（一次性套餐不用） */
+export const trafficEvery = (reset: TrafficReset): string => (reset === 'month' ? '每月' : '每周期')
+
+/** 额度后缀：「100 GB / 月」「100 GB / 周期」 */
+const trafficSuffix = (reset: TrafficReset): string => (reset === 'month' ? '月' : '周期')
+
+/** 表单与概览里「流量」一栏的名字：订阅套餐「每周期流量」「每月流量」，一次性「总流量」 */
+export const trafficFieldLabel = (kind: PlanKind, reset: TrafficReset): string => (kind === 'subscription' ? `${trafficEvery(reset)}流量` : '总流量')
+
+/** 流量重置次数一栏的名字：订阅套餐「每周期最多次数」「每月最多次数」，一次性「有效期内最多次数」 */
+export const resetLimitLabel = (kind: PlanKind, reset: TrafficReset): string => (kind === 'subscription' ? `${trafficEvery(reset)}最多次数` : '有效期内最多次数')
 
 export const VISIBILITY_LABELS: Record<Visibility, string> = {
   public: '所有人可见',
   authenticated: '登录用户可见',
   group: '指定用户组可见',
-  invite_only: '仅邀请（不能发布）',
   hidden: '隐藏',
 }
 
-export const RESET_LABELS: Record<ResetStrategy, string> = {
-  billing_cycle: '按账单周期重置',
-  natural_month: '每月 1 日重置',
-  fixed_day: '每月固定日重置',
-  never: '不重置',
+export type TierKey = 'month:1' | 'month:3' | 'month:6' | 'year:1' | 'year:2' | 'year:3'
+
+export interface Tier {
+  key: TierKey
+  interval: string
+  count: number
+  label: string
+  short: string
+  months: number
 }
 
-/** 版本状态：草稿 / 当前发布（id 等于 current_version_id）/ 历史 */
-export function versionView(v: Pick<VersionRow, 'id' | 'status'>, currentId: string | null): { label: string; tone: Tone } {
-  if (v.status === 'draft') return { label: '草稿', tone: 'warn' }
-  if (v.status === 'published' && v.id === currentId) return { label: '当前发布', tone: 'ok' }
-  return { label: '历史', tone: 'neutral' }
+/** 订阅套餐的六档周期价，顺序即展示顺序 */
+export const TIERS: readonly Tier[] = [
+  { key: 'month:1', interval: 'month', count: 1, label: '每月', short: '月', months: 1 },
+  { key: 'month:3', interval: 'month', count: 3, label: '每季度', short: '季', months: 3 },
+  { key: 'month:6', interval: 'month', count: 6, label: '每半年', short: '半年', months: 6 },
+  { key: 'year:1', interval: 'year', count: 1, label: '每年', short: '年', months: 12 },
+  { key: 'year:2', interval: 'year', count: 2, label: '每两年', short: '2 年', months: 24 },
+  { key: 'year:3', interval: 'year', count: 3, label: '每三年', short: '3 年', months: 36 },
+]
+
+/** (interval, count) 是六档之一时给出它的 key，否则 null */
+export function tierOf(interval: string, count: number): TierKey | null {
+  return TIERS.find((t) => t.interval === interval && t.count === count)?.key ?? null
 }
 
-const day = (at: string) => formatDateTime(at).slice(0, 10)
+const PERIOD_UNITS: Record<string, string> = { day: '天', week: '周', month: '个月', quarter: '个季度', year: '年' }
 
-/** 设计稿的「草稿 · 周敏 · 09-22」「2026-08-01 发布」 */
-export function versionNote(v: Pick<VersionRow, 'status' | 'frozen_at' | 'created_at' | 'created_by_email'>): string {
-  if (v.status === 'draft') return ['草稿', v.created_by_email, day(v.created_at).slice(5)].filter(Boolean).join(' · ')
-  return v.frozen_at ? `${day(v.frozen_at)} 发布` : day(v.created_at)
-}
-
-// ===========================================================================
-// 周期：设计稿五档 ↔ (billing_interval, interval_count)；季付就是 month×3
-// ===========================================================================
-export const PERIOD_OPTIONS = [
-  { value: 'month:1', label: '每月' },
-  { value: 'month:3', label: '每季度' },
-  { value: 'month:6', label: '每半年' },
-  { value: 'year:1', label: '每年' },
-  { value: 'one_time:1', label: '一次性' },
-] as const
-
-const UNIT_LABELS: Record<BillingInterval, string> = { day: '天', week: '周', month: '个月', quarter: '个季度', year: '年', one_time: '' }
-export const CUSTOM_UNITS = [
-  { value: 'day', label: '天' },
-  { value: 'week', label: '周' },
-  { value: 'month', label: '个月' },
-  { value: 'year', label: '年' },
-] as const
-
-export const periodKey = (interval: BillingInterval, count: number) => `${interval}:${count}`
-
-export function parsePeriod(key: string): { billing_interval: BillingInterval; interval_count: number } {
-  const [interval, n] = key.split(':')
-  return { billing_interval: interval as BillingInterval, interval_count: Number(n) }
-}
-
-export function periodLabel(interval: BillingInterval, count: number): string {
+/** 周期文案：六档给设计稿的 label，其它（订单页会传旧周期）写「每 N 个单位」 */
+export function periodLabel(interval: string, count: number): string {
   if (interval === 'one_time') return '一次性'
-  if (interval === 'quarter' && count === 1) return '每季度'
-  const preset = PERIOD_OPTIONS.find((o) => o.value === periodKey(interval, count))
-  if (preset) return preset.label
-  return count === 1 && interval !== 'month' ? `每${UNIT_LABELS[interval]}` : `每 ${count} ${UNIT_LABELS[interval]}`
+  const key = tierOf(interval, count)
+  if (key) return TIERS.find((t) => t.key === key)!.label
+  const unit = PERIOD_UNITS[interval] ?? interval
+  if (count === 1 && interval !== 'month') return `每${unit}`
+  return `每 ${count} ${unit}`
 }
 
 // ===========================================================================
-// 数字输入
+// 输入解析
 // ===========================================================================
 /** 元 → 分：非负、最多两位小数，「¥」前缀可有可无；不合法为 null */
 export function parseAmount(input: string): number | null {
@@ -98,611 +98,696 @@ export function parseAmount(input: string): number | null {
   return Number.isSafeInteger(cents) ? cents : null
 }
 
-/** 非负整数；空串为 null，不合法为 NaN */
-export function parseCount(input: string): number | null {
+/** 去空白后：空串 → null（不限）；正整数且 ≤ max → 数字；否则 'bad' */
+export function parseOptionalInt(input: string, max: number): number | null | 'bad' {
   const text = input.trim()
   if (text === '') return null
-  return /^\d+$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : Number.NaN
+  if (!/^\d+$/.test(text)) return 'bad'
+  const n = Number(text)
+  if (!Number.isSafeInteger(n) || n < 1 || n > max) return 'bad'
+  return n
 }
 
-const isBad = (n: number | null) => n !== null && Number.isNaN(n)
+/** 流量展示：null = 不限 */
+export function formatTraffic(bytes: number | null): string {
+  return bytes === null ? '不限' : formatBytes(bytes)
+}
+
+/** 表单初值：null → ''；整除 GiB 时整数文本，否则至多两位小数去尾零 */
+export function bytesToGb(bytes: number | null): string {
+  if (bytes === null) return ''
+  if (bytes % GiB === 0) return String(bytes / GiB)
+  const whole = Math.floor(bytes / GiB)
+  const frac = Math.round(((bytes % GiB) * 100) / GiB)
+  if (frac === 100) return String(whole + 1)
+  return frac === 0 ? String(whole) : `${whole}.${String(frac).padStart(2, '0').replace(/0+$/, '')}`
+}
+
+/** kbps → Mbps 表单初值；null → '' */
+export function kbpsToMbps(kbps: number | null): string {
+  return kbps === null ? '' : String(kbps / 1000)
+}
+
+/** 限速文案：null = 不限速 */
+export function throttleLabel(kbps: number | null): string {
+  return kbps === null ? '不限速' : `${kbps / 1000} Mbps`
+}
+
+/** 分 → 元的文本，去掉多余的零（重置价、一次性价的表单初值） */
+export const yuanText = (cents: number): string => {
+  const whole = Math.floor(cents / 100)
+  const frac = String(cents % 100).padStart(2, '0').replace(/0+$/, '')
+  return frac ? `${whole}.${frac}` : String(whole)
+}
+
+export const strOrNull = (n: number | null): string => (n === null ? '' : String(n))
 
 // ===========================================================================
-// 列表卡片与详情事实
+// 列表
 // ===========================================================================
-/** 起价：在售价里优先公开价、优先 CNY，取最低一档 */
-export function priceFrom(prices: readonly PriceRow[]): string {
-  const live = prices.filter((p) => p.status === 'active')
-  const pool = live.filter((p) => p.user_group_id === null)
-  const pick = (pool.length ? pool : live).filter((p, _, all) => (all.some((x) => x.currency === 'CNY') ? p.currency === 'CNY' : true))
-  if (!pick.length) return '无价格'
-  const low = pick.reduce((a, b) => (b.unit_amount < a.unit_amount ? b : a))
-  return `${formatMoney(low.unit_amount, low.currency)} 起`
+export type KindFilter = 'all' | PlanKind
+/** inuse（缺省）= 草稿、还能新购、或还有有效订阅的；把停售且没人用的旧套餐藏起来（2026-11-09 后台 UI 第 1 批） */
+export type StatusFilter = 'inuse' | 'all' | PlanStatus
+
+export function isKindFilter(v: string | null): v is KindFilter {
+  return v === 'all' || v === 'subscription' || v === 'one_time'
 }
 
-export function quotaLabel(trafficBytes: number | null, devices: number | null): string {
-  return `${trafficBytes === null ? '不限流量' : formatBytes(trafficBytes)} · ${devices === null ? '不限设备' : `${devices} 设备`}`
+export function isStatusFilter(v: string | null): v is StatusFilter {
+  return v === 'inuse' || v === 'all' || v === 'draft' || v === 'active'
 }
 
-export function trafficOf(quotas: readonly Quota[]): number | null {
-  return quotas.find((q) => q.metric === 'traffic.bytes')?.limit ?? null
+/** 在用：还没上架的草稿、开着新购的、或还有人在用的 */
+function isInUse(r: Pick<PlanRow, 'status' | 'allow_new_purchase' | 'active_subscriptions'>): boolean {
+  return r.status === 'draft' || r.allow_new_purchase || r.active_subscriptions > 0
 }
 
-export function versionSummary(v: Pick<VersionRow, 'quotas' | 'max_devices' | 'throttle_kbps'>): string {
-  const traffic = trafficOf(v.quotas)
-  const parts = [traffic === null ? '不限流量' : `${formatBytes(traffic)} / 周期`, v.max_devices === null ? '不限设备' : `${v.max_devices} 台设备`]
-  if (v.throttle_kbps !== null) parts.push(`限速 ${v.throttle_kbps / 1000} Mbps`)
-  return parts.join(' · ')
+function statusMatches(r: PlanRow, status: StatusFilter): boolean {
+  if (status === 'all') return true
+  if (status === 'inuse') return isInUse(r)
+  return r.status === status
 }
 
-/** 发布前能在前端看出来的阻碍（后端 422 的前置条件），只做提示，最终以后端为准 */
-export function publishBlockers(plan: Pick<PlanDetail, 'prices' | 'visibility'>, version: Pick<VersionRow, 'pool_ids'>): string[] {
-  const out: string[] = []
-  if (!plan.prices.some((p) => p.status === 'active')) out.push('还没有在售价格，发布会被拒绝')
-  if (!version.pool_ids.length) out.push('这个版本没有绑定节点池，发布会被拒绝')
-  if (plan.visibility === 'invite_only') out.push('「仅邀请」可见的套餐不能发布，先在销售设置里改可见范围')
-  return out
-}
-
-// ===========================================================================
-// 版本表单：设计稿三项 + 「高级」折叠；entitlements 与其它 quotas 原样回填
-// ===========================================================================
-export interface VersionForm {
-  gb: string
-  devices: string
-  mbps: string
-  strategy: ResetStrategy
-  resetDay: string
-  graceHours: string
-  graceKeeps: boolean
-  renewalExtends: boolean
-  renewalResets: boolean
-  renewalKeepsAddons: boolean
-  maxConcurrent: string
-  releaseHours: string
-  notes: string
-}
-
-const str = (n: number | null) => (n === null ? '' : String(n))
-const mbpsOf = (kbps: number | null) => (kbps === null ? '' : String(kbps / 1000))
-const MBPS_HINT = '填正数 Mbps，最多三位小数；不限速请留空'
-
-export function versionForm(v: VersionRow): VersionForm {
-  const traffic = trafficOf(v.quotas)
-  return {
-    gb: traffic === null ? '' : String(Math.floor(traffic / GiB)),
-    devices: str(v.max_devices),
-    mbps: mbpsOf(v.throttle_kbps),
-    strategy: v.quota_reset_strategy,
-    resetDay: str(v.quota_reset_day),
-    graceHours: String(v.grace_period_hours),
-    graceKeeps: v.grace_keeps_service,
-    renewalExtends: v.renewal_extends_period,
-    renewalResets: v.renewal_resets_quota,
-    renewalKeepsAddons: v.renewal_keeps_addons,
-    maxConcurrent: str(v.max_concurrent),
-    releaseHours: String(v.device_release_hours),
-    notes: v.notes ?? '',
-  }
-}
-
-/** Mbps → kbps（正整数）；空为 null（不限速），不合法为 NaN */
-export function parseKbps(input: string): number | null {
-  const text = input.trim()
-  if (text === '') return null
-  if (!/^\d+(\.\d{1,3})?$/.test(text)) return Number.NaN
-  const kbps = Math.round(Number(text) * 1000)
-  return kbps > 0 ? kbps : Number.NaN
-}
-
-/** 键名与后端 validateVersionSemantics 一致；流量框另记为 traffic（后端报在 quotas.{i}.limit） */
-export function versionProblems(f: VersionForm): Fields {
-  const out: Fields = {}
-  if (isBad(parseCount(f.gb)) || parseCount(f.gb) === 0) out.traffic = '填正整数 GB；不限流量请留空'
-  const devices = parseCount(f.devices)
-  if (isBad(devices) || devices === 0) out.max_devices = '必须为正整数；不限请留空'
-  const concurrent = parseCount(f.maxConcurrent)
-  if (isBad(concurrent) || concurrent === 0) out.max_concurrent = '必须为正整数；不限请留空'
-  if (parseCount(f.graceHours) === null || isBad(parseCount(f.graceHours))) out.grace_period_hours = '填 0 或正整数小时'
-  if (parseCount(f.releaseHours) === null || isBad(parseCount(f.releaseHours))) out.device_release_hours = '填 0 或正整数小时'
-  if (f.strategy === 'fixed_day') {
-    const d = parseCount(f.resetDay)
-    if (d === null || Number.isNaN(d) || d < 1 || d > 28) out.quota_reset_day = '固定日必须为 1-28'
-  }
-  // R99（D-C-5）：限速全程生效、与超额策略无关，只校验正数
-  if (isBad(parseKbps(f.mbps))) out.throttle_kbps = MBPS_HINT
-  return out
-}
-
-/** 流量与设备数写进 quotas（同 metric 各一条，周期沿用原条目，没有就按 cycle），其余条目原样保留 */
-function syncQuotas(quotas: readonly Quota[], trafficBytes: number | null, devices: number | null): Quota[] {
-  const keep = quotas.filter((q) => q.metric !== 'traffic.bytes' && q.metric !== 'devices.active')
-  const periodOf = (metric: string) => quotas.find((q) => q.metric === metric)?.period ?? 'cycle'
-  const out = [...keep]
-  if (trafficBytes !== null) out.push({ metric: 'traffic.bytes', limit: trafficBytes, unit: 'bytes', period: periodOf('traffic.bytes') })
-  if (devices !== null) out.push({ metric: 'devices.active', limit: devices, unit: 'count', period: periodOf('devices.active') })
-  return out
-}
-
-/**
- * PUT v1/plans/{id}/versions/{vid} 的请求体（全量覆盖，pool_ids 必须省略）。
- * R99：新写入的超额策略只收 suspend（流量用完后停止服务），存量的其它值保存时一并改成 suspend。
- * base 是表单来源版本（entitlements 与其它 quotas 取自它），rowVersion 是目标草稿的乐观锁——
- * 「另存为新版本」时两者不是同一个版本。先过 versionProblems 再调用。
- */
-export function versionBody(f: VersionForm, base: Pick<VersionRow, 'quotas' | 'entitlements'>, rowVersion: number) {
-  const gb = parseCount(f.gb)
-  const devices = parseCount(f.devices)
-  const kbps = parseKbps(f.mbps)
-  return {
-    expected_row_version: rowVersion,
-    quota_reset_strategy: f.strategy,
-    quota_reset_day: f.strategy === 'fixed_day' ? parseCount(f.resetDay) : null,
-    grace_period_hours: parseCount(f.graceHours) ?? 0,
-    grace_keeps_service: f.graceKeeps,
-    renewal_extends_period: f.renewalExtends,
-    renewal_resets_quota: f.renewalResets,
-    renewal_keeps_addons: f.renewalKeepsAddons,
-    max_devices: devices,
-    max_concurrent: parseCount(f.maxConcurrent),
-    device_release_hours: parseCount(f.releaseHours) ?? 0,
-    overage_policy: 'suspend',
-    throttle_kbps: kbps,
-    notes: f.notes.trim() || null,
-    entitlements: base.entitlements.map((e) => ({ code: e.code, value: e.value })),
-    quotas: syncQuotas(base.quotas, gb === null ? null : gb * GiB, devices),
-  }
-}
-
-// ===========================================================================
-// 卖点（R100）：最多 5 条，每条去首尾空白后 1–40 字、不许重复，按给定顺序；向导与销售设置共用
-// ===========================================================================
-export const HIGHLIGHT_MAX = 5
-export const HIGHLIGHT_CHARS = 40
-
-/** 键名与后端一致：整体问题记 highlights，单条记 highlights.{i} */
-export function highlightProblems(list: readonly string[]): Fields {
-  const out: Fields = {}
-  if (list.length > HIGHLIGHT_MAX) out.highlights = `最多 ${HIGHLIGHT_MAX} 条`
-  const seen = new Map<string, number>()
-  list.forEach((raw, i) => {
-    const text = raw.trim()
-    const n = [...text].length
-    if (n === 0) out[`highlights.${i}`] = '不能为空；不要这一条就移除'
-    else if (n > HIGHLIGHT_CHARS) out[`highlights.${i}`] = `最多 ${HIGHLIGHT_CHARS} 个字`
-    else if (seen.has(text)) out[`highlights.${i}`] = `和第 ${seen.get(text)} 条重复`
-    if (n) seen.set(text, i + 1)
+/** 状态筛选：在用、全部、已发布、草稿；类型与搜索词叠加 */
+export function filterPlans(rows: readonly PlanRow[], f: { kind: KindFilter; status: StatusFilter; q: string }): PlanRow[] {
+  const q = f.q.trim().toLowerCase()
+  return rows.filter((r) => {
+    if (f.kind !== 'all' && r.kind !== f.kind) return false
+    if (!statusMatches(r, f.status)) return false
+    if (q && !r.name.toLowerCase().includes(q) && !r.code.toLowerCase().includes(q)) return false
+    return true
   })
+}
+
+/** 套餐列表排序：后端已经按正式排序号返回；只把用户端隐藏的套餐整体挪到最后，保持每组原有顺序。 */
+export function sortPlans(rows: readonly PlanRow[]): PlanRow[] {
+  return rows.filter((r) => r.visibility !== 'hidden').concat(rows.filter((r) => r.visibility === 'hidden'))
+}
+
+/** 类型页签计数：只按状态筛，不看搜索词（与设计稿一致） */
+export function kindCounts(rows: readonly PlanRow[], status: StatusFilter): Record<KindFilter, number> {
+  const out: Record<KindFilter, number> = { all: 0, subscription: 0, one_time: 0 }
+  for (const r of rows) {
+    if (!statusMatches(r, status)) continue
+    out.all++
+    out[r.kind]++
+  }
   return out
 }
 
-export const cleanHighlights = (list: readonly string[]) => list.map((h) => h.trim())
-const sameHighlights = (a: readonly string[], b: readonly string[]) => cleanHighlights(a).join('\n') === cleanHighlights(b).join('\n')
+/** 「在用」筛选藏掉了几个（停售且没人用的）；别的筛选不提示 */
+export function hiddenRetiredCount(rows: readonly PlanRow[], status: StatusFilter): number {
+  return status === 'inuse' ? rows.filter((r) => !isInUse(r)).length : 0
+}
+
+export const STATUS_FILTER_OPTIONS = [
+  { value: 'inuse', label: '在用' },
+  { value: 'all', label: '全部' },
+  { value: 'active', label: '已发布' },
+  { value: 'draft', label: '草稿' },
+] as const
+/** 在售价：按 TIERS 顺序排（one_time 排最后） */
+export function activePrices(prices: readonly PriceRow[]): PriceRow[] {
+  return prices
+    .filter((p) => p.status === 'active')
+    .sort((a, b) => {
+      const ia = TIERS.findIndex((t) => t.interval === a.billing_interval && t.count === a.interval_count)
+      const ib = TIERS.findIndex((t) => t.interval === b.billing_interval && t.count === b.interval_count)
+      return (ia === -1 ? TIERS.length : ia) - (ib === -1 ? TIERS.length : ib)
+    })
+}
+
+/** 列表卡片的全部文案 */
+export function planListView(row: PlanRow): {
+  kind: string
+  price: string
+  priceSub: string
+  quota: string
+  quotaSub: string
+  lines: string
+  linesWarn: boolean
+  subs: string
+} {
+  const live = activePrices(row.prices)
+  let price = '未定价'
+  let priceSub = ''
+  if (row.kind === 'subscription') {
+    const first = live[0]
+    if (first) {
+      const tier = TIERS.find((t) => t.interval === first.billing_interval && t.count === first.interval_count)
+      price = `${formatMoney(first.unit_amount)} / ${tier?.short ?? periodLabel(first.billing_interval, first.interval_count)}`
+      priceSub = live.length > 1 ? `另有 ${live.length - 1} 个周期` : ''
+    }
+  } else {
+    const once = live.find((p) => p.billing_interval === 'one_time')
+    if (once) {
+      price = formatMoney(once.unit_amount)
+      priceSub = once.validity_days === null ? '一次性 · 永久有效' : `一次性 · 有效 ${once.validity_days} 天`
+    }
+  }
+  const quota =
+    row.traffic_bytes === null
+      ? '不限流量'
+      : row.kind === 'subscription'
+        ? `${formatBytes(row.traffic_bytes)} / ${trafficSuffix(row.traffic_reset)}`
+        : `${formatBytes(row.traffic_bytes)} 总量`
+  const quotaSub = `${row.max_devices === null ? '设备不限' : `${row.max_devices} 台设备`}${row.reset ? ' · 可重置' : ''}`
+  const lines = row.pool_ids.length === 0 ? '未绑定' : `${row.pool_ids.length} 个权限组`
+  const linesWarn = row.pool_ids.length === 0 || row.node_count === 0
+  return { kind: KIND_LABELS[row.kind], price, priceSub, quota, quotaSub, lines, linesWarn, subs: formatCount(row.active_subscriptions) }
+}
 
 // ===========================================================================
-// 向导：新建走 POST v1/plans/complete，编辑走 PUT v1/plans/{id}/complete
+// 详情：一张表单一次保存（PUT v1/plans/:id，2026-11-29 照 GVBoard）
 // ===========================================================================
-export const WIZARD_STEPS = ['基本资料', '用量与设备', '销售价格', '可用线路', '确认'] as const
+export type DetailTab = 'overview' | 'nodes'
 
-export interface WizardPrice {
-  key: string
-  amount: string
-  currency: Currency
-  period: string
-  trialDays: string
+/** 旧地址 /prices、/pools、/versions 不再认，落回表单 */
+export function isDetailTab(v: string | undefined): v is DetailTab {
+  return v === 'overview' || v === 'nodes'
 }
 
-export interface WizardForm {
-  name: string
-  code: string
-  description: string
-  highlights: string[]
-  recommended: boolean
-  visibility: Visibility
-  groupIds: string[]
-  sortOrder: string
-  gb: string
-  devices: string
-  mbps: string
-  strategy: ResetStrategy
-  resetDay: string
-  prices: WizardPrice[]
-  poolIds: string[]
-  allowNew: boolean
-  allowRenewal: boolean
-  allowUpgrade: boolean
-  purchaseLimit: string
-  stockTotal: string
-  publish: boolean
-}
-
-let seq = 0
-export const newPriceRow = (period = 'month:1'): WizardPrice => ({ key: `p${++seq}`, amount: '', currency: 'CNY', period, trialDays: '' })
-
-export function emptyWizard(): WizardForm {
-  return {
-    name: '',
-    code: '',
-    description: '',
-    highlights: [],
-    recommended: false,
-    visibility: 'public',
-    groupIds: [],
-    sortOrder: '0',
-    gb: '',
-    devices: '',
-    mbps: '',
-    strategy: 'billing_cycle',
-    resetDay: '',
-    prices: [newPriceRow()],
-    poolIds: [],
-    allowNew: true,
-    allowRenewal: true,
-    allowUpgrade: true,
-    purchaseLimit: '',
-    stockTotal: '',
-    publish: true,
-  }
-}
-
-const yuan = (minor: number) => (minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2))
-
-/** 编辑初值：额度与线路取当前发布版本（没有就取最新版本），价格回填全部在售公开价（两种币种都要，契约后台-04） */
-export function wizardFromPlan(plan: PlanDetail): WizardForm {
-  const cur = plan.versions.find((v) => v.id === plan.current_version_id) ?? plan.versions[0]
-  const traffic = cur ? trafficOf(cur.quotas) : null
-  return {
-    name: plan.name,
-    code: plan.code,
-    description: plan.description ?? '',
-    highlights: [...plan.highlights],
-    recommended: plan.recommended,
-    visibility: plan.visibility,
-    groupIds: [...plan.visible_group_ids],
-    sortOrder: String(plan.sort_order),
-    gb: traffic === null ? '' : String(Math.floor(traffic / GiB)),
-    devices: str(cur?.max_devices ?? null),
-    mbps: mbpsOf(cur?.throttle_kbps ?? null),
-    strategy: cur?.quota_reset_strategy ?? 'billing_cycle',
-    resetDay: str(cur?.quota_reset_day ?? null),
-    prices: publicPrices(plan.prices).map((p) => ({
-      key: p.id,
-      amount: yuan(p.unit_amount),
-      currency: p.currency,
-      period: periodKey(p.billing_interval, p.interval_count),
-      trialDays: p.trial_days ? String(p.trial_days) : '',
-    })),
-    poolIds: [...(cur?.pool_ids ?? [])],
-    allowNew: plan.allow_new_purchase,
-    allowRenewal: plan.allow_renewal,
-    allowUpgrade: plan.allow_upgrade,
-    purchaseLimit: str(plan.purchase_limit_per_user),
-    stockTotal: str(plan.stock_total),
-    publish: plan.status === 'active',
-  }
-}
-
-/** 向导管得到的价格：在售、非用户组专属（组价与时间窗只在详情价格卡里管） */
-const publicPrices = (prices: readonly PriceRow[]) => prices.filter((p) => p.status === 'active' && p.user_group_id === null)
-
-const CODE_RE = /^[a-z0-9][a-z0-9_-]{1,63}$/
-
-/**
- * 与 Go 的 validatePlanFields / validateWizardInput 同规则，键名一致。
- */
-export function wizardProblems(f: WizardForm, mode: 'new' | 'edit'): Fields {
-  const out: Fields = {}
-  if (!CODE_RE.test(f.code.trim())) out.code = '需为 2-64 位小写字母、数字、下划线或连字符，首位不能是符号'
-  const name = [...f.name.trim()].length
-  if (name < 1 || name > 120) out.name = '必填且最多 120 个字符'
-  if (f.visibility === 'group' && !f.groupIds.length) out.visible_group_ids = '分组可见套餐至少需要一个用户组'
-  if (!/^-?\d+$/.test(f.sortOrder.trim())) out.sort_order = '填整数，越小越靠前'
-  Object.assign(out, highlightProblems(f.highlights))
-  const gb = parseCount(f.gb)
-  if (isBad(gb)) out.traffic_gb = '填整数 GB；不限流量请留空'
-  const devices = parseCount(f.devices)
-  if (isBad(devices) || devices === 0) out.max_devices = '必须为正整数；不限请留空'
-  if (isBad(parseKbps(f.mbps))) out.throttle_kbps = MBPS_HINT
-  if (mode === 'new' && f.strategy === 'fixed_day') {
-    const d = parseCount(f.resetDay)
-    if (d === null || Number.isNaN(d) || d < 1 || d > 28) out.quota_reset_day = '固定日必须为 1-28'
-  }
-  const seen = new Map<string, number>()
-  f.prices.forEach((p, i) => {
-    const amount = parseAmount(p.amount)
-    if (amount === null || amount <= 0) out[`prices.${i}.unit_amount`] = `第 ${i + 1} 档价格要大于 0`
-    if (isBad(parseCount(p.trialDays))) out[`prices.${i}.trial_days`] = '试用天数填 0 或正整数'
-    const key = `${p.period}/${p.currency}`
-    const prev = seen.get(key)
-    if (prev !== undefined) out[`prices.${i}.billing_interval`] = `第 ${i + 1} 档和第 ${prev} 档的周期与币种完全相同`
-    seen.set(key, i + 1)
-  })
-  if (mode === 'new' && f.publish) {
-    if (!f.prices.length) out.prices = '要上架就至少得有一档价格，否则用户看得到却买不了'
-    if (!f.poolIds.length) out.pool_ids = '要上架就得选节点池，否则买了也没有线路可用'
-    if (f.visibility === 'invite_only') out.visibility = '「仅邀请」可见的套餐不能发布'
-  }
-  const limit = parseCount(f.purchaseLimit)
-  if (isBad(limit) || limit === 0) out.purchase_limit_per_user = '必须为正整数；不限请留空'
-  if (isBad(parseCount(f.stockTotal))) out.stock_total = '填 0 或正整数；不限请留空'
-  return out
-}
-
-const STEP_OF: ReadonlyArray<[number, RegExp]> = [
-  [1, /^(name|code|description|highlights(\.\d+)?|recommended|visibility|visible_group_ids|sort_order)$/],
-  [2, /^(traffic_gb|max_devices|throttle_kbps|quota_reset_strategy|quota_reset_day)$/],
-  [3, /^prices(\.|$)/],
-  [4, /^pool_ids$/],
-  [5, /^(purchase_limit_per_user|stock_total|allow_\w+|publish)$/],
+export const DETAIL_TABS: ReadonlyArray<{ value: DetailTab; label: string }> = [
+  { value: 'overview', label: '编辑套餐' },
+  { value: 'nodes', label: '独立节点商品' },
 ]
 
-/** 后端或前端的 fields 键落在第几步；认不出的为 null（页面改用 Toast） */
-export function stepOfField(key: string): number | null {
-  return STEP_OF.find(([, re]) => re.test(key))?.[0] ?? null
+export function planSubtitle(p: PlanDetail): string {
+  return `${KIND_LABELS[p.kind]} · ${formatCount(p.active_subscriptions)} 个有效订阅`
 }
 
-const pricesBody = (prices: readonly WizardPrice[]) =>
-  prices.map((p) => ({ ...parsePeriod(p.period), unit_amount: parseAmount(p.amount) ?? 0, currency: p.currency, trial_days: parseCount(p.trialDays) ?? 0 }))
+export function draftVersion(p: PlanDetail): VersionRow | undefined {
+  return p.versions.find((v) => v.status === 'draft')
+}
 
-const planBasics = (f: WizardForm) => ({
-  code: f.code.trim(),
-  name: f.name.trim(),
-  description: f.description.trim() || null,
-  visibility: f.visibility,
-  sort_order: Number(f.sortOrder.trim()),
-  visible_group_ids: f.visibility === 'group' ? f.groupIds : [],
-  purchase_limit_per_user: parseCount(f.purchaseLimit),
-  stock_total: parseCount(f.stockTotal),
-})
+/** 详情页顶部横幅：只说明现状，没有按钮（改都在下面的表单里）。还没上架 → 分组问题 → 在售状态 */
+export function planBanner(p: PlanDetail): { tone: 'ok' | 'warn' | 'info'; title: string; body: string } {
+  if (p.status === 'draft') return { tone: 'warn', title: '还没上架', body: '改好后勾「保存后上架」再保存，套餐才开始售卖。' }
+  if (p.pool_ids.length === 0) return { tone: 'warn', title: '还没有绑定权限组', body: '买了这个套餐的用户会拿到一份空订阅，在下面「权限组」里选一个。' }
+  if (p.node_count === 0) return { tone: 'warn', title: '权限组里没有可下发的节点', body: '这个套餐的订阅里将是 0 个节点。' }
+  const parts = [`${formatCount(p.active_subscriptions)} 个有效订阅`, p.visibility === 'hidden' ? '用户端不显示' : '用户端显示', p.allow_new_purchase ? '新购开放' : '新购已关闭']
+  if (p.kind === 'subscription') parts.push(p.allow_renewal ? '续费开放' : '续费已关闭')
+  const selling = p.allow_new_purchase && p.visibility !== 'hidden'
+  return { tone: p.allow_new_purchase ? 'ok' : 'info', title: selling ? '在售中' : '已上架，未对外售卖', body: parts.join(' · ') }
+}
+
+/** 右栏「基本资料」：表单里改不了的事实 */
+export function basicFacts(p: PlanDetail): Array<{ k: string; v: string; mono?: boolean; hint?: string }> {
+  const out: Array<{ k: string; v: string; mono?: boolean; hint?: string }> = [
+    { k: '代码', v: p.code, mono: true },
+    { k: '类型', v: KIND_LABELS[p.kind], hint: p.kind === 'subscription' ? '按时间算' : '按流量算，用完即止' },
+  ]
+  if (p.kind === 'subscription') out.push({ k: '流量清零', v: TRAFFIC_RESET_OPTIONS.find((o) => o.value === p.traffic_reset)?.label ?? p.traffic_reset, hint: '建好后不能改' })
+  out.push({ k: '当前版本', v: p.version === null ? '未上架' : `v${p.version}`, mono: p.version !== null })
+  return out
+}
+
+export function activeTierPrice(p: PlanDetail, tier: TierKey): PriceRow | undefined {
+  const t = TIERS.find((x) => x.key === tier)!
+  return activePrices(p.prices).find((pr) => pr.billing_interval === t.interval && pr.interval_count === t.count)
+}
+
+/** 折合每月价与相对月付的折扣提示（金额按元的文本输入） */
+export function tierHint(amountText: string, tier: TierKey, monthText: string): string {
+  const cents = parseAmount(amountText)
+  if (cents === null || cents <= 0) return ''
+  const amount = cents / 100
+  const months = TIERS.find((t) => t.key === tier)?.months ?? 1
+  if (months <= 1) return ''
+  const parts = [`折合 ¥${(amount / months).toFixed(2)} / 月`]
+  const monthCents = parseAmount(monthText)
+  if (monthCents !== null && monthCents > 0) {
+    const perMonths = (monthCents / 100) * months
+    if (amount < perMonths) parts.push(`省 ${Math.round((1 - amount / perMonths) * 100)}%`)
+  }
+  return parts.join('，')
+}
 
 /**
- * POST v1/plans/complete；流量 / 设备 / 限速留空 = 不限（发 null，不发 0：设备 0 会被版本校验拒绝）。
- * 卖点与推荐是可选字段（R100，缺省为空与 false），只在填了时才带
+ * 按所选权限组的可下发节点数给出「0 节点」提示，没问题时返回 null。
+ * 可下发数与订阅下载同一口径（后端 subscription.DeliverableNodeSQL）。
  */
-export function createBody(f: WizardForm) {
-  const devices = parseCount(f.devices)
-  return {
-    ...planBasics(f),
-    ...(f.highlights.length ? { highlights: cleanHighlights(f.highlights) } : {}),
-    ...(f.recommended ? { recommended: true } : {}),
-    allow_new_purchase: f.allowNew,
-    allow_renewal: f.allowRenewal,
-    allow_upgrade: f.allowUpgrade,
-    traffic_gb: parseCount(f.gb) || null,
-    max_devices: devices || null,
-    throttle_kbps: parseKbps(f.mbps),
-    quota_reset_strategy: f.strategy,
-    ...(f.strategy === 'fixed_day' ? { quota_reset_day: parseCount(f.resetDay) } : {}),
-    pool_ids: f.poolIds,
-    prices: pricesBody(f.prices),
-    publish: f.publish,
-  }
+export function poolBindingWarning(pools: ReadonlyArray<{ id: string; deliverable_nodes: number }>, picked: readonly string[]): string | null {
+  if (picked.length === 0) return '还没绑定权限组：此套餐的订阅里将是 0 个节点。'
+  const total = pools.filter((p) => picked.includes(p.id)).reduce((sum, p) => sum + p.deliverable_nodes, 0)
+  if (total > 0) return null
+  return '所选权限组里没有可下发的节点：此套餐的订阅里将是 0 个节点。检查池里的节点是否在役、上报过心跳、服务器已就绪、协议与地址已配好。'
 }
 
-const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
-const priceSig = (prices: readonly WizardPrice[]) =>
-  pricesBody(prices)
-    .map((p) => `${p.billing_interval}:${p.interval_count}:${p.currency}:${p.unit_amount}:${p.trial_days}`)
-    .sort()
-    .join('|')
-
-/**
- * PUT v1/plans/{id}/complete（修订 R1）：基本资料每次整体覆盖；额度、价格、线路没改就不动，
- * 改了才发——额度或线路一变后端就开新版本并立即发布。价格只同步清单里出现的币种的公开价。
- * R99 起 max_devices 与 throttle_kbps 是三态：没改就不带这个键，清空发 null（改回不限），填了发正整数；
- * traffic_gb 仍是 null = 不动、0 = 不限。卖点与推荐（R100）缺省 = 不动，也只在改了时带
- */
-export function updateBody(f: WizardForm, original: WizardForm, rowVersion: number) {
-  const gb = parseCount(f.gb)
-  const unchanged = (k: 'devices' | 'mbps') => f[k].trim() === original[k].trim()
-  return {
-    expected_row_version: rowVersion,
-    ...planBasics(f),
-    allow_new_purchase: f.allowNew,
-    allow_renewal: f.allowRenewal,
-    allow_upgrade: f.allowUpgrade,
-    // 流量清空 = 改为不限，后端认 0
-    traffic_gb: f.gb.trim() === original.gb.trim() ? null : (gb ?? 0),
-    ...(unchanged('devices') ? {} : { max_devices: parseCount(f.devices) }),
-    ...(unchanged('mbps') ? {} : { throttle_kbps: parseKbps(f.mbps) }),
-    ...(sameHighlights(f.highlights, original.highlights) ? {} : { highlights: cleanHighlights(f.highlights) }),
-    ...(f.recommended === original.recommended ? {} : { recommended: f.recommended }),
-    prices: priceSig(f.prices) === priceSig(original.prices) ? null : pricesBody(f.prices),
-    pool_ids: sameList(f.poolIds, original.poolIds) ? null : f.poolIds,
-  }
-}
-
-/** 编辑时整币种删光的价格不会被归档（后端只同步清单里出现的币种），要提示去价格卡里归档 */
-export function removedCurrencies(f: WizardForm, original: WizardForm): Currency[] {
-  const had = new Set(original.prices.map((p) => p.currency))
-  const has = new Set(f.prices.map((p) => p.currency))
-  return [...had].filter((c) => !has.has(c))
+/** 套餐只绑一个服务器分组（照 Xboard）：选定即替换成它 */
+export function pickPool(id: string): string[] {
+  return id === '' ? [] : [id]
 }
 
 // ===========================================================================
-// 销售设置：PUT v1/plans/{id} 整体覆盖（三个 allow_* 是 bool）
+// 表单各块（字符串状态）+ 校验；校验键名 = 后端 422 的 fields 键
 // ===========================================================================
+
+// --- 基本资料 ---
+export interface BasicForm {
+  name: string
+  description: string
+}
+
+export function basicProblems(f: BasicForm): Fields {
+  const out: Fields = {}
+  const name = [...f.name.trim()].length
+  if (name < 1 || name > 120) out.name = '请填写名称，最多 120 个字'
+  if ([...f.description.trim()].length > 2000) out.description = '最多 2000 个字'
+  return out
+}
+
+// --- 用量（流量、设备、连接数、限速） ---
+export interface UsageForm {
+  gb: string
+  devices: string
+  conns: string
+  mbps: string
+}
+
+/** 有草稿（还没上架，或旧流程留下的待发布改动）取草稿版本的值，否则取套餐当前的三项；保存即生效 */
+export function usageForm(p: PlanDetail): UsageForm {
+  const draft = draftVersion(p)
+  return {
+    gb: bytesToGb(draft ? draft.traffic_bytes : p.traffic_bytes),
+    devices: strOrNull(draft ? draft.max_devices : p.max_devices),
+    conns: strOrNull(draft ? draft.max_conns : p.max_conns),
+    mbps: kbpsToMbps(draft ? draft.throttle_kbps : p.throttle_kbps),
+  }
+}
+
+export function usageProblems(f: UsageForm): Fields {
+  const out: Fields = {}
+  if (parseOptionalInt(f.gb, 1048576) === 'bad') out.traffic_bytes = '填正整数，或留空为不限'
+  if (parseOptionalInt(f.devices, 2147483647) === 'bad') out.max_devices = '填正整数，或留空为不限'
+  if (parseOptionalInt(f.conns, 2147483647) === 'bad') out.max_conns = '填正整数，或留空为不限'
+  if (parseOptionalInt(f.mbps, 2147483) === 'bad') out.throttle_kbps = '填正整数，或留空为不限速'
+  return out
+}
+
+// --- 销售（列表行内开关也用：PUT v1/plans/:id/sales） ---
 export interface SalesForm {
-  highlights: string[]
-  recommended: boolean
   visibility: Visibility
   groupIds: string[]
-  from: string
-  until: string
   allowNew: boolean
   allowRenewal: boolean
   allowUpgrade: boolean
-  purchaseLimit: string
-  stockTotal: string
-  sortOrder: string
-}
-
-/** RFC3339 → <input type="datetime-local"> 的本地时间值 */
-export function toLocalInput(at: string | null): string {
-  if (!at) return ''
-  const d = new Date(at)
-  if (Number.isNaN(d.getTime())) return ''
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
-export function fromLocalInput(value: string): string | null {
-  if (!value) return null
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? null : d.toISOString()
+  recommended: boolean
 }
 
 export function salesForm(p: PlanDetail): SalesForm {
   return {
-    highlights: [...p.highlights],
-    recommended: p.recommended,
     visibility: p.visibility,
     groupIds: [...p.visible_group_ids],
-    from: toLocalInput(p.visible_from),
-    until: toLocalInput(p.visible_until),
     allowNew: p.allow_new_purchase,
     allowRenewal: p.allow_renewal,
     allowUpgrade: p.allow_upgrade,
-    purchaseLimit: str(p.purchase_limit_per_user),
-    stockTotal: str(p.stock_total),
-    sortOrder: String(p.sort_order),
+    recommended: p.recommended,
   }
 }
 
-export function salesProblems(f: SalesForm, stockReserved: number): Fields {
-  const out: Fields = highlightProblems(f.highlights)
-  if (f.visibility === 'group' && !f.groupIds.length) out.visible_group_ids = '分组可见套餐至少需要一个用户组'
-  const from = fromLocalInput(f.from)
-  const until = fromLocalInput(f.until)
-  if (from && until && until <= from) out.visible_until = '必须晚于上架时间'
-  const limit = parseCount(f.purchaseLimit)
-  if (isBad(limit) || limit === 0) out.purchase_limit_per_user = '必须为正整数；不限请留空'
-  const stock = parseCount(f.stockTotal)
-  if (isBad(stock)) out.stock_total = '填 0 或正整数；不限请留空'
-  else if (stock !== null && stock < stockReserved) out.stock_total = `不能低于已预留库存 ${stockReserved}`
-  if (!/^-?\d+$/.test(f.sortOrder.trim())) out.sort_order = '填整数，越小越靠前'
+export function salesProblems(f: SalesForm): Fields {
+  const out: Fields = {}
+  if (f.visibility === 'group' && f.groupIds.length === 0) out.visible_group_ids = '指定用户组可见时至少选一个用户组'
   return out
 }
 
-export function salesBody(f: SalesForm, p: PlanDetail) {
+export function salesBody(f: SalesForm, kind: PlanKind, rowVersion: number) {
   return {
-    expected_row_version: p.row_version,
-    code: p.code,
-    name: p.name,
-    description: p.description,
+    expected_row_version: rowVersion,
     visibility: f.visibility,
     visible_group_ids: f.visibility === 'group' ? f.groupIds : [],
-    visible_from: fromLocalInput(f.from),
-    visible_until: fromLocalInput(f.until),
     allow_new_purchase: f.allowNew,
-    allow_renewal: f.allowRenewal,
+    allow_renewal: kind === 'subscription' ? f.allowRenewal : false,
     allow_upgrade: f.allowUpgrade,
-    purchase_limit_per_user: parseCount(f.purchaseLimit),
-    stock_total: parseCount(f.stockTotal),
-    sort_order: Number(f.sortOrder.trim()),
-    highlights: cleanHighlights(f.highlights),
     recommended: f.recommended,
   }
 }
 
-// ===========================================================================
-// 新增价格：POST v1/plans/{id}/prices（周期可自定义；「高级」里是试用、用户组、时间窗）
-// ===========================================================================
-export interface PriceForm {
-  currency: Currency
-  amount: string
-  period: string
-  customCount: string
-  customUnit: BillingInterval
-  trialDays: string
-  groupId: string
-  from: string
-  until: string
+// --- 流量重置 ---
+export interface ResetForm {
+  on: boolean
+  price: string
+  limit: string
 }
 
-export const emptyPriceForm = (): PriceForm => ({ currency: 'CNY', amount: '', period: 'month:1', customCount: '', customUnit: 'day', trialDays: '', groupId: '', from: '', until: '' })
+export function resetForm(p: PlanDetail): ResetForm {
+  if (!p.reset) return { on: false, price: '', limit: '' }
+  return { on: true, price: yuanText(p.reset.price), limit: strOrNull(p.reset.limit) }
+}
 
-export function priceProblems(f: PriceForm): Fields {
+export function resetProblems(f: ResetForm): Fields {
   const out: Fields = {}
-  if (parseAmount(f.amount) === null) out.unit_amount = '填金额（元），最多两位小数'
-  if (f.period === 'custom') {
-    const n = parseCount(f.customCount)
-    if (n === null || Number.isNaN(n) || n < 1 || n > 32767) out.interval_count = '填正整数'
-  }
-  if (isBad(parseCount(f.trialDays))) out.trial_days = '填 0 或正整数'
-  const from = fromLocalInput(f.from)
-  const until = fromLocalInput(f.until)
-  if (from && until && until <= from) out.valid_until = '必须晚于生效时间'
+  if (!f.on) return out
+  const price = parseAmount(f.price)
+  if (price === null || price <= 0) out['reset.price'] = '填每次价格，大于 0、最多两位小数'
+  const limit = parseOptionalInt(f.limit, 1000)
+  if (limit === 'bad') out['reset.limit'] = '填 1–1000 的整数，或留空为不限'
   return out
 }
 
-export function priceBody(f: PriceForm) {
-  const period = f.period === 'custom' ? { billing_interval: f.customUnit, interval_count: parseCount(f.customCount) ?? 1 } : parsePeriod(f.period)
+// --- 流量加油包（只有订阅套餐；空 = 不卖） ---
+export interface BoostRowForm {
+  gb: string
+  price: string
+}
+
+export const MAX_BOOST_TIERS = 6
+
+export function boostRows(p: PlanDetail): BoostRowForm[] {
+  return p.boosts.map((b) => ({ gb: String(b.traffic_bytes / GiB), price: yuanText(b.price) }))
+}
+
+/** 每档：流量 1–10240 GB 的整数、价格大于 0 且最多两位小数；档位不重复、至多 MAX_BOOST_TIERS 档。键与后端 fields 一致 */
+export function boostProblems(rows: readonly BoostRowForm[]): Fields {
+  const out: Fields = {}
+  if (rows.length > MAX_BOOST_TIERS) out.boosts = `最多 ${MAX_BOOST_TIERS} 档`
+  const seen = new Set<number>()
+  rows.forEach((r, i) => {
+    const gb = parseOptionalInt(r.gb, 10240)
+    if (gb === null || gb === 'bad') out[`boosts.${i}.traffic_bytes`] = '填 1–10240 的整数（GB）'
+    else if (seen.has(gb)) out[`boosts.${i}.traffic_bytes`] = '这一档流量重复了'
+    else seen.add(gb)
+    const price = parseAmount(r.price)
+    if (price === null || price <= 0) out[`boosts.${i}.price`] = '填价格，大于 0、最多两位小数'
+  })
+  return out
+}
+
+// --- 一次性价格与有效期 ---
+export interface OnceForm {
+  amount: string
+  days: string
+}
+
+export function onceForm(p: PlanDetail): OnceForm {
+  const once = activePrices(p.prices).find((pr) => pr.billing_interval === 'one_time')
+  return { amount: once ? yuanText(once.unit_amount) : '', days: once?.validity_days === undefined || once.validity_days === null ? '' : String(once.validity_days) }
+}
+
+export function onceProblems(f: OnceForm): Fields {
+  const out: Fields = {}
+  if (parseAmount(f.amount) === null) out.unit_amount = '填价格，最多两位小数'
+  const days = parseOptionalInt(f.days, 36500)
+  if (days === 'bad') out.validity_days = '填 1–36500 的天数，或留空为永久'
+  return out
+}
+
+// ===========================================================================
+// 整张表单：PUT v1/plans/:id
+// ===========================================================================
+export interface EditForm {
+  name: string
+  description: string
+  /** 订阅套餐六档，空串 = 这一档不卖 */
+  tiers: Record<TierKey, string>
+  /** 一次性套餐的价格与有效天数 */
+  once: OnceForm
+  usage: UsageForm
+  poolIds: string[]
+  reset: ResetForm
+  boosts: BoostRowForm[]
+  sales: SalesForm
+  /** 还没上架的套餐：保存后上架 */
+  publish: boolean
+  /** 已上架的订阅套餐：同时更新老用户（在用订阅当场换成新用量） */
+  updateExisting: boolean
+}
+
+export function editForm(p: PlanDetail): EditForm {
+  const tiers = Object.fromEntries(TIERS.map((t) => [t.key, ''])) as Record<TierKey, string>
+  if (p.kind === 'subscription') {
+    for (const t of TIERS) {
+      const pr = activeTierPrice(p, t.key)
+      if (pr) tiers[t.key] = yuanText(pr.unit_amount)
+    }
+  }
   return {
-    currency: f.currency,
-    unit_amount: parseAmount(f.amount) ?? 0,
-    ...period,
-    trial_days: parseCount(f.trialDays) ?? 0,
-    user_group_id: f.groupId || null,
-    valid_from: fromLocalInput(f.from),
-    valid_until: fromLocalInput(f.until),
+    name: p.name,
+    description: p.description ?? '',
+    tiers,
+    once: onceForm(p),
+    usage: usageForm(p),
+    poolIds: [...p.pool_ids],
+    reset: resetForm(p),
+    boosts: boostRows(p),
+    sales: salesForm(p),
+    publish: false,
+    updateExisting: false,
   }
 }
 
-// ===========================================================================
-// 流量包（修订 R73）
-// ===========================================================================
-export const PACK_STATUS_VIEW = { active: { label: '在售', tone: 'ok' }, archived: { label: '已下架', tone: 'neutral' } } as const satisfies Record<string, { label: string; tone: Tone }>
+/** 能不能勾「同时更新老用户」：只有已上架的订阅套餐（一次性老用户不动，用户 11-29 定） */
+export const canSyncExisting = (p: PlanDetail): boolean => p.kind === 'subscription' && p.status === 'active'
 
-export interface PackForm {
+/** 表单内容（不含两个勾选项）与套餐现值是否不同 */
+export function editDirty(f: EditForm, p: PlanDetail): boolean {
+  const strip = (x: EditForm) => ({ ...x, publish: false, updateExisting: false })
+  return JSON.stringify(strip(f)) !== JSON.stringify(strip(editForm(p)))
+}
+
+export function editProblems(f: EditForm, kind: PlanKind): Fields {
+  const out: Fields = { ...basicProblems(f), ...usageProblems(f.usage), ...resetProblems(f.reset), ...salesProblems(f.sales) }
+  if (kind === 'subscription') {
+    let filled = 0
+    for (const t of TIERS) {
+      const text = f.tiers[t.key].trim()
+      if (text === '') continue
+      filled++
+      if (parseAmount(text) === null) out[`tier.${t.key}`] = '填数字，最多两位小数'
+    }
+    if (filled === 0) out['tier.month:1'] = '至少留一个周期的价格'
+    Object.assign(out, boostProblems(f.boosts))
+  } else {
+    Object.assign(out, onceProblems(f.once))
+  }
+  return out
+}
+
+/** 整张表单的请求体：订阅套餐六档全发（null = 不卖这一档），一次性只发 unit_amount + validity_days */
+export function editBody(f: EditForm, p: PlanDetail) {
+  const gb = parseOptionalInt(f.usage.gb, 1048576)
+  const devices = parseOptionalInt(f.usage.devices, 2147483647)
+  const conns = parseOptionalInt(f.usage.conns, 2147483647)
+  const mbps = parseOptionalInt(f.usage.mbps, 2147483)
+  const resetLimit = parseOptionalInt(f.reset.limit, 1000)
+  const sales = salesBody(f.sales, p.kind, p.row_version)
+  const base = {
+    ...sales,
+    name: f.name.trim(),
+    description: f.description.trim() || null,
+    reset: f.reset.on ? { price: parseAmount(f.reset.price) ?? 0, limit: typeof resetLimit === 'number' ? resetLimit : null } : null,
+    traffic_bytes: typeof gb === 'number' ? gb * GiB : null,
+    max_devices: typeof devices === 'number' ? devices : null,
+    max_conns: typeof conns === 'number' ? conns : null,
+    throttle_kbps: typeof mbps === 'number' ? mbps * 1000 : null,
+    pool_ids: [...f.poolIds],
+    boosts: p.kind === 'subscription' ? f.boosts.map((r) => ({ traffic_bytes: Number(r.gb.trim()) * GiB, price: parseAmount(r.price) ?? 0 })) : [],
+    publish: p.status === 'draft' && f.publish,
+    update_existing: canSyncExisting(p) && f.updateExisting,
+  }
+  if (p.kind === 'subscription') {
+    const prices = TIERS.map((t) => {
+      const text = f.tiers[t.key].trim()
+      return { billing_interval: t.interval, interval_count: t.count, unit_amount: text === '' ? null : (parseAmount(text) ?? 0) }
+    })
+    return { ...base, prices }
+  }
+  const days = parseOptionalInt(f.once.days, 36500)
+  return { ...base, unit_amount: parseAmount(f.once.amount) ?? 0, validity_days: typeof days === 'number' ? days : null }
+}
+
+/** 后端 422 的 prices.<i> 指发出去的第 i 档（六档全发，顺序同 TIERS），映射回表单的 tier.<周期>；其它键原样 */
+export function editFieldKey(serverKey: string): string {
+  const m = /^prices\.(\d+)(?:\.unit_amount)?$/.exec(serverKey)
+  const tier = m ? TIERS[Number(m[1])] : undefined
+  return tier ? `tier.${tier.key}` : serverKey
+}
+
+/** 保存成功的提示 */
+export function savedToast(sent: { publish: boolean; update_existing: boolean }, synced: number): string {
+  if (sent.publish) return '已保存并上架'
+  if (sent.update_existing) return synced > 0 ? `已保存，${formatCount(synced)} 份老用户订阅已换成新用量` : '已保存，没有需要更新的老用户'
+  return '已保存'
+}
+
+// --- 新建：POST v1/plans ---
+export interface CreateForm {
+  kind: PlanKind
+  /** 只有订阅套餐有这一项；一次性套餐发 cycle */
+  trafficReset: TrafficReset
   name: string
-  gb: string
-  currency: Currency
+  description: string
+  tiers: Record<TierKey, string>
   amount: string
-  recommended: boolean
-  sortOrder: string
+  days: string
+  gb: string
+  devices: string
+  conns: string
+  poolIds: string[]
+  resetOn: boolean
+  resetPrice: string
+  resetLimit: string
+  publish: boolean
 }
 
-export function packForm(p?: TrafficPack): PackForm {
-  if (!p) return { name: '', gb: '', currency: 'CNY', amount: '', recommended: false, sortOrder: '0' }
-  return { name: p.name, gb: String(Math.round((p.traffic_bytes / GiB) * 100) / 100), currency: p.currency, amount: yuan(p.unit_amount), recommended: p.recommended, sortOrder: String(p.sort_order) }
+export function emptyCreate(kind: PlanKind = 'subscription'): CreateForm {
+  return {
+    kind,
+    trafficReset: 'cycle',
+    name: '',
+    description: '',
+    tiers: { 'month:1': '', 'month:3': '', 'month:6': '', 'year:1': '', 'year:2': '', 'year:3': '' },
+    amount: '',
+    days: '',
+    gb: '',
+    devices: '',
+    conns: '',
+    poolIds: [],
+    resetOn: false,
+    resetPrice: '',
+    resetLimit: '',
+    publish: true,
+  }
 }
 
-/** GB 可带两位小数 → 字节取整 */
-function packBytes(gb: string): number | null {
-  const text = gb.trim()
-  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null
-  const bytes = Math.round(Number(text) * GiB)
-  return bytes > 0 ? bytes : null
-}
-
-/** 与 adminops.validatePackInput 同规则、同键名 */
-export function packProblems(f: PackForm): Fields {
+export function createProblems(f: CreateForm): Fields {
   const out: Fields = {}
   const name = [...f.name.trim()].length
-  if (name < 1 || name > 60) out.name = '名称 1 到 60 个字'
-  const bytes = packBytes(f.gb)
-  if (bytes === null || bytes > 2 ** 50) out.traffic_bytes = '容量必须大于 0，且不超过 1 PiB'
-  const amount = parseAmount(f.amount)
-  if (amount === null || amount < 1 || amount > 100_000_000) out.unit_amount = '价格必须大于 0，且不超过 100 万'
-  const sort = f.sortOrder.trim()
-  if (!/^-?\d+$/.test(sort) || Math.abs(Number(sort)) > 1_000_000) out.sort_order = '排序号填 -1000000 到 1000000 的整数'
+  if (name < 1 || name > 120) out.name = '请填写名称，最多 120 个字'
+  if (f.poolIds.length === 0) out.pool_ids = '请选一个服务器分组'
+  if (f.kind === 'subscription') {
+    let filled = 0
+    for (const t of TIERS) {
+      const text = f.tiers[t.key].trim()
+      if (text === '') continue
+      filled++
+      if (parseAmount(text) === null) out[`tier.${t.key}`] = '填数字，最多两位小数'
+    }
+    if (filled === 0) out['tier.month:1'] = '至少填一个周期的价格'
+  } else {
+    if (parseAmount(f.amount) === null) out.unit_amount = '填价格，最多两位小数'
+    if (parseOptionalInt(f.days, 36500) === 'bad') out.validity_days = '填 1–36500 的天数，或留空为永久'
+  }
+  if (parseOptionalInt(f.gb, 1048576) === 'bad') out.traffic_bytes = '填正整数，或留空为不限'
+  if (parseOptionalInt(f.devices, 2147483647) === 'bad') out.max_devices = '填正整数，或留空为不限'
+  if (parseOptionalInt(f.conns, 2147483647) === 'bad') out.max_conns = '填正整数，或留空为不限'
+  if (f.resetOn) {
+    const price = parseAmount(f.resetPrice)
+    if (price === null || price <= 0) out['reset.price'] = '填每次价格，大于 0、最多两位小数'
+    const limit = parseOptionalInt(f.resetLimit, 1000)
+    if (limit === 'bad') out['reset.limit'] = '填 1–1000 的整数，或留空为不限'
+  }
   return out
 }
 
-export function packBody(f: PackForm) {
-  return {
+/** 新建的请求体：只带本类型的键，另一类型的价格键不出现 */
+export function createBody(f: CreateForm) {
+  const gb = parseOptionalInt(f.gb, 1048576)
+  const devices = parseOptionalInt(f.devices, 2147483647)
+  const conns = parseOptionalInt(f.conns, 2147483647)
+  const resetLimit = f.resetOn ? parseOptionalInt(f.resetLimit, 1000) : null
+  const base = {
+    kind: f.kind,
+    traffic_reset: f.kind === 'subscription' ? f.trafficReset : ('cycle' as const),
     name: f.name.trim(),
-    traffic_bytes: packBytes(f.gb) ?? 0,
-    currency: f.currency,
-    unit_amount: parseAmount(f.amount) ?? 0,
-    recommended: f.recommended,
-    sort_order: Number(f.sortOrder.trim()),
+    description: f.description.trim() || null,
+    traffic_bytes: typeof gb === 'number' ? gb * GiB : null,
+    max_devices: typeof devices === 'number' ? devices : null,
+    max_conns: typeof conns === 'number' ? conns : null,
+    throttle_kbps: null,
+    pool_ids: [...f.poolIds],
+    reset: f.resetOn ? { price: parseAmount(f.resetPrice) ?? 0, limit: typeof resetLimit === 'number' ? resetLimit : null } : null,
+    visibility: 'public' as const,
+    visible_group_ids: [] as string[],
+    allow_new_purchase: true,
+    allow_renewal: f.kind === 'subscription',
+    allow_upgrade: true,
+    recommended: false,
+    publish: f.publish,
+  }
+  if (f.kind === 'subscription') {
+    const prices = TIERS.filter((t) => f.tiers[t.key].trim() !== '').map((t) => ({
+      billing_interval: t.interval,
+      interval_count: t.count,
+      unit_amount: parseAmount(f.tiers[t.key]) ?? 0,
+    }))
+    return { ...base, prices }
+  }
+  const days = parseOptionalInt(f.days, 36500)
+  return { ...base, unit_amount: parseAmount(f.amount) ?? 0, validity_days: typeof days === 'number' ? days : null }
+}
+
+/** 后端 422 的 prices.<i> 指发出去的第 i 档，映射回表单的 tier.<周期>；其它键原样 */
+export function createFieldKey(serverKey: string, f: CreateForm): string {
+  const m = serverKey.match(/^prices\.(\d+)(?:\.unit_amount)?$/)
+  if (m) {
+    const filled = TIERS.filter((t) => f.tiers[t.key].trim() !== '')
+    const idx = Number(m[1])
+    if (idx < filled.length) return `tier.${filled[idx]!.key}`
+  }
+  return serverKey
+}
+
+// ===========================================================================
+// 套餐代码预览：与 Go catalog/service/code.go 逐条相同，改一边要改另一边
+// ===========================================================================
+const CODE_WORDS: Record<string, string> = {
+  标准: 'standard', 专业: 'pro', 高级: 'premium', 家庭: 'family', 体验: 'trial', 试用: 'trial',
+  企业: 'enterprise', 定制: 'custom', 基础: 'basic', 旗舰: 'ultimate', 年: 'yearly', 季: 'quarterly',
+  月: 'monthly', 旧: 'legacy', 新: 'new', 学生: 'student', 团队: 'team', 个人: 'personal',
+}
+
+/** 词表替换顺序：长词优先，同长按字典序 */
+const CODE_WORD_ORDER = Object.keys(CODE_WORDS).sort((a, b) => {
+  const la = [...a].length
+  const lb = [...b].length
+  if (la !== lb) return lb - la
+  return a < b ? -1 : a > b ? 1 : 0
+})
+
+const MAX_CODE_BASE = 32
+
+/** 按名称算出代码主体（未查重） */
+function autoCodeBase(name: string): string {
+  let s = name.trim()
+  for (const k of CODE_WORD_ORDER) {
+    s = s.split(k).join(` ${CODE_WORDS[k]} `)
+  }
+  let out = ''
+  let dash = false
+  for (const ch of s.toLowerCase()) {
+    if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+      if (dash && out.length > 0) out += '-'
+      dash = false
+      out += ch
+      continue
+    }
+    dash = true
+  }
+  if (out.length > MAX_CODE_BASE) out = out.slice(0, MAX_CODE_BASE).replace(/-+$/, '')
+  if (out.length === 0) return 'plan'
+  if (out.length === 1) return `plan-${out}`
+  return out
+}
+
+/** base 被占用时依次试 -2、-3…… */
+export function autoCode(name: string, taken: readonly string[]): string {
+  const used = new Set(taken)
+  const base = autoCodeBase(name)
+  if (!used.has(base)) return base
+  for (let i = 2; ; i++) {
+    const c = `${base}-${i}`
+    if (!used.has(c)) return c
   }
 }
 
-/** 列表行的一句话摘要（卡片副行、确认框里用） */
-export function planFacts(row: Pick<PlanRow, 'traffic_limit' | 'max_devices' | 'prices' | 'version'>): { price: string; quota: string } {
-  // 列表的额度取自当前发布版本：还没发布过时两列都是 null，不能读成「不限」
-  return { price: priceFrom(row.prices), quota: row.version === null ? '未发布' : quotaLabel(row.traffic_limit, row.max_devices) }
+/** 新建弹窗里代码字段的预览提示 */
+export function codeHint(name: string, taken: readonly string[]): string {
+  if (name.trim() === '') return ''
+  return `套餐代码将自动生成为 ${autoCode(name, taken)}`
+}
+
+export function createdToast(publish: boolean): string {
+  return publish ? '已创建并上架' : '已保存，还没上架'
 }

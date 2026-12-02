@@ -1,11 +1,14 @@
 // Package core 定义内核抽象。
 //
-// 为什么要这层抽象：sing-box、xray-core、mihomo 三者的用户管理与统计 API
-// 形态完全不同，但上层「同步用户、上报流量」的逻辑是一样的。把差异关在这层，
-// 换内核或同时跑多个内核时，节点管理逻辑一行都不用改。
+// 节点编排（node/）只认这层抽象，不碰 NativeCore（kernel/）的内部：编排层的
+// 「同步用户、上报流量、装入站」与数据面实现解耦，测试里也能换成假内核。
 package core
 
-import "context"
+import (
+	"context"
+
+	"github.com/aegispanel/nodeagent/route"
+)
 
 // User 是从面板下发的一个用户。
 //
@@ -17,6 +20,10 @@ type User struct {
 	UUID        string
 	SpeedLimit  int // kbps，0 表示不限
 	DeviceLimit int
+	// ConnLimit 是同时打开的上游连接数上限（TCP 连接与 UDP 会话合计，同一面板的各入站共用），0 表示不限。
+	ConnLimit int
+	// ChainCode 非 0 表示这是入口链式成员的别名凭据（UUID 是派生出的成员凭据，ID 仍是本人）；认到它的连接带着这个编号选落地出站。
+	ChainCode int
 }
 
 // UserTraffic 是一个用户在一个统计周期内的用量。
@@ -37,11 +44,6 @@ type InboundConfig struct {
 	Listen   string
 	Port     int
 
-	// Kernel 是面板指定的承载运行时：auto / pandora-native，或迁移阶段
-	// 显式选择 sing-box / xray-core。空值等同 auto；NativeCore-only
-	// 运行时会拒绝兼容内核选择，而不是静默降级。
-	Kernel string
-
 	Raw map[string]any
 }
 
@@ -49,7 +51,7 @@ type InboundConfig struct {
 //
 // Settings 是协议特有参数（server / port / uuid / password / tls …），
 // 键名沿用稳定的中立 schema（历史上与 sing-box 命名相近），由
-// NativeCore 解析；兼容构建只在明确迁移时做映射。
+// NativeCore 解析。
 type Outbound struct {
 	Tag      string
 	Type     string
@@ -59,34 +61,48 @@ type Outbound struct {
 // Route 是一条分流规则。
 //
 // Matcher 的键同样用 sing-box 的命名：domain / domain_suffix /
-// domain_keyword / domain_regex / ip_cidr / geoip / port / network / protocol。
+// domain_keyword / domain_regex / ip_cidr / rule_set / port / network / protocol。
 // 空 Matcher 表示无条件匹配，也就是兜底出口。
 type Route struct {
 	Matcher     map[string]any
 	OutboundTag string
+	// Audit 是面板下发的审计编号（routes[].audit），0 表示不审计。
+	Audit int64
 }
 
 // Routing 是一个节点完整的出站与分流配置。
 type Routing struct {
 	Outbounds []Outbound
 	Routes    []Route
-	// Final is the fail-closed route target. Empty means the built-in direct
-	// outbound for backward-compatible panel payloads.
+	// Final 是未命中规则时的出站；空表示走内置 direct 出站（面板没给 final 时）。
 	Final string
+	// RuleSets 是配置文档 rule_sets 里名字到已编译规则集的映射，供 rule_set 匹配器引用；规则集只读、可被多个入站共用。
+	RuleSets map[string]*route.RuleSet
 }
 
 // Core 是内核必须提供的能力。
 //
 // 所有方法都要求并发安全：用户同步与流量上报跑在不同的 goroutine 里。
 type Core interface {
-	// Type 返回内核标识，用于日志与多内核共存时的区分
+	// Type 返回内核标识，用于日志
 	Type() string
 
 	Start(ctx context.Context) error
 	Close() error
 
-	// AddInbound 启动一个入站。重复调用同一 Tag 应当先移除旧的。
-	AddInbound(cfg *InboundConfig) error
+	// ApplyInbound 把一个入站和它的出站与分流当一代整体校验并装上，替换同 tag 正在服务的那一代；
+	// routing 为 nil 表示该入站直出。失败时若旧一代还在服务，返回 *ConfigApplyError{PreviousPreserved: true}。
+	//
+	// 按入站而不是按内核设置分流，是因为一个节点端进程会同时服务多个节点，
+	// 而每个节点有自己的分流策略 —— 节点 A 要 Netflix 走中转甲、
+	// 节点 B 要走中转乙是完全正常的需求。内核内部只有一张路由表，
+	// 实现时必须把各节点的规则用「入站限定」隔开，否则会互相污染。
+	ApplyInbound(cfg *InboundConfig, routing *Routing) error
+
+	// ApplyInboundWithUsers 同 ApplyInbound，但先把 users 装进新入站、再开始 accept（先有名单、再开 accept）。
+	// 入站已装好、名单没装上时返回的错误实现 UsersPreloadFailed() bool 且返回 true（调用方按「入站成功、用户待同步」处理）。
+	ApplyInboundWithUsers(cfg *InboundConfig, routing *Routing, users []User) error
+
 	DelInbound(tag string) error
 
 	// AddUsers 增量添加。已存在的 UUID 应当被忽略而不是报错 ——
@@ -109,37 +125,21 @@ type Core interface {
 	// OnlineIPs 返回各用户当前的活跃来源 IP，用于设备数限制。
 	OnlineIPs(tag string) map[int64][]string
 
-	// SetRouting 设置某个入站的出站与分流。传 nil 表示该入站恢复直出。
-	//
-	// 按入站而不是按内核设置，是因为一个节点端进程会同时服务多个节点，
-	// 而每个节点有自己的分流策略 —— 节点 A 要 Netflix 走中转甲、
-	// 节点 B 要走中转乙是完全正常的需求。内核内部只有一张路由表，
-	// 实现时必须把各节点的规则用「入站限定」隔开，否则会互相污染。
-	SetRouting(inboundTag string, r *Routing) error
-}
+	// SetRouting 只替换这个入站的分流（出站与规则），入站本身、在线连接与用户表都不动；整份校验通过才换，
+	// 被拒时旧分流原样保留。调用方只在入站参数没变时用它，否则走 ApplyInbound。
+	SetRouting(tag string, cfg *Routing) error
 
-// ConfigApplier is an optional stronger contract implemented by runtimes that
-// can validate an inbound and its routing as one generation before replacing
-// the currently serving generation.
-type ConfigApplier interface {
-	ApplyInbound(cfg *InboundConfig, routing *Routing) error
-}
-
-// InboundReadiness is an optional runtime health contract. Implementations
-// must only return nil while tag identifies the currently published inbound
-// generation and that generation still owns its live runtime resources.
-//
-// The node deliberately treats a missing readiness implementation as not
-// ready for effective-release health reports. This prevents a successful
-// configuration method call from being mistaken for a serving data plane.
-type InboundReadiness interface {
+	// InboundReady 只有 tag 是当前发布的那一代、且仍持有运行资源时返回 nil。
 	InboundReady(tag string) error
+
+	// SetInboundOwner 登记入站属于哪台服务器（scope 是服务器身份的不透明哈希）的哪个节点；
+	// 只影响端口冲突原因里能不能写出占用者节点 id。
+	SetInboundOwner(tag, scope, nodeID string)
 }
 
-// ConfigApplyError reports whether a failed generation-level update left the
-// previous inbound and routing available. Runtime user state may have been
-// rebuilt, so callers still own rehydrating their authoritative user snapshot.
-// Callers must not reinstall the inbound when PreviousPreserved is true.
+// ConfigApplyError 报告整代更新失败时，上一代入站与分流是否仍可用。
+// 运行时用户状态可能已被重建，调用方仍须按自己的权威用户快照补水。
+// PreviousPreserved 为 true 时调用方不得再重装入站。
 type ConfigApplyError struct {
 	Err               error
 	PreviousPreserved bool

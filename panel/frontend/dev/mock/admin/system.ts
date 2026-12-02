@@ -1,12 +1,4 @@
-/**
- * [INPUT]: 依赖 node:crypto 的 randomBytes / randomUUID，依赖 ../types 的 Json / MockContext / MockModule / MockResult
- * [OUTPUT]: 对外提供 system 模块的假接口 MockModule
- * [POS]: dev/mock/admin 的「通知与插件（后台-09 前半）」假接口；形状、权限、reauth、幂等与文案照 api-contract.md（含 R14 R20 R21 R45 R59）与 Go 的 mail.go、telegram.go、mail_template.go、notify/template_admin.go、plugin/hooks.go：
- *        邮件设置（SMTP 六字段整体覆盖、密码空不改 / "-" 清空、from_name 空时回站点名、开启邮箱验证要 host 与发件人）与测试发送（要已保存的 host + 发件人，收件地址含 fail 时模拟 SMTP 报错）；Telegram（Token 只进不出、admin_chat_id 缺省不改 / null 清空、测试缺 chat 回 fields.chat_id）；
- *        12 个模板（种子与 Go 一致：code / 渠道 / 变量白名单 / 有无内置默认），保存校验长度与变量白名单、恢复默认、草稿预览（示例值与 RenderPreview 同表）、测试信（reauth，只限邮件，可发草稿）；钩子按 code upsert（省略即零值、新建无密钥时生成 whsec_ 一次性回传、https 与内网地址校验、超时 / 次数越界模拟 DB CHECK 的 500）、删除、投递记录（无记录 null）、测试投递（地址含 fail 时对方回 503）。按 DisallowUnknownFields 拒绝未知字段
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 
 // ---------------------------------------------------------------------------
@@ -46,12 +38,12 @@ const stamp = (offsetMin = 0, seconds = false) => {
 // ---------------------------------------------------------------------------
 const SITE_NAME = 'Pandora'
 const mail = {
-  smtp_host: 'smtp.exmail.qq.com',
+  smtp_host: 'smtp.example.test',
   smtp_port: 465,
   encryption: 'ssl',
-  smtp_username: 'noreply@pandora.run',
+  smtp_username: 'noreply@example.test',
   password: 'secret',
-  from_address: 'noreply@pandora.run',
+  from_address: 'noreply@example.test',
   from_name: '',
   email_verification: false,
   registration_mode: 'invite_only',
@@ -92,6 +84,98 @@ async function saveMail(ctx: MockContext): Promise<MockResult> {
 // ---------------------------------------------------------------------------
 const telegram = { enabled: true, bot_username: 'pandora_notify_bot', token: '7012345678:AAH-mock', admin_chat_id: -1002231180042 as number | null }
 
+const telegramExtras = {
+  sub_command_enabled: false,
+  start_message: '',
+  admin_paid_notify: false,
+  admin_ticket_notify: false,
+  admin_daily_report: false,
+  admin_topic_paid: 0,
+  admin_topic_ticket: 0,
+  admin_topic_alert: 0,
+  admin_topic_daily: 0,
+  join_review_enabled: false,
+  user_group_chat_id: null as number | null,
+  discuss_link: '',
+}
+
+const BIND_TTL_MS = 10 * 60_000
+const BIND_AFTER_MS = 5_000
+const adminTelegram = { username: null as string | null, pending: null as { code: string; issued: number; expires: number } | null }
+
+function newBindCode(): string {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+  return Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('')
+}
+
+function settleAdminTelegram() {
+  const p = adminTelegram.pending
+  if (!p) return
+  const now = Date.now()
+  if (now >= p.expires) adminTelegram.pending = null
+  else if (now - p.issued >= BIND_AFTER_MS && telegram.enabled) {
+    adminTelegram.username = 'ops_admin_tg'
+    adminTelegram.pending = null
+  }
+}
+
+const extrasJson = () => ({ ...telegramExtras })
+
+const TOPIC_KEYS = ['admin_topic_paid', 'admin_topic_ticket', 'admin_topic_alert', 'admin_topic_daily'] as const
+type TopicKey = (typeof TOPIC_KEYS)[number]
+
+async function saveTelegramExtras(ctx: MockContext): Promise<MockResult> {
+  const d = await decode(ctx, {
+    sub_command_enabled: 'boolean',
+    start_message: 'string',
+    admin_paid_notify: 'boolean',
+    admin_ticket_notify: 'boolean',
+    admin_daily_report: 'boolean',
+    admin_topic_paid: 'any',
+    admin_topic_ticket: 'any',
+    admin_topic_alert: 'any',
+    admin_topic_daily: 'any',
+    join_review_enabled: 'boolean',
+    user_group_chat_id: 'any',
+    discuss_link: 'string',
+  })
+  if (!d.ok) return d.result
+  const b = d.body
+  const fields: Record<string, string> = {}
+  const start = str(b.start_message)
+  if ([...start].length > 1000) fields.start_message = '欢迎文案最多 1000 个字'
+  const link = str(b.discuss_link).trim()
+  if (link && (!link.startsWith('https://') || [...link].length > 200)) fields.discuss_link = '讨论群链接要以 https:// 开头，如 https://t.me/xxx'
+  let userChat: number | null | undefined
+  if ('user_group_chat_id' in b) {
+    if (b.user_group_chat_id === null) userChat = null
+    else if (typeof b.user_group_chat_id === 'number' && Number.isInteger(b.user_group_chat_id) && b.user_group_chat_id < 0) userChat = b.user_group_chat_id
+    else fields.user_group_chat_id = '用户群 chat id 必须是负数（群组的 chat id 以 - 开头）'
+  }
+  const join = typeof b.join_review_enabled === 'boolean' ? b.join_review_enabled : telegramExtras.join_review_enabled
+  const mergedChat = userChat !== undefined ? userChat : telegramExtras.user_group_chat_id
+  if (join && mergedChat === null) fields.user_group_chat_id = '开启入群审核前要填用户群 chat id'
+  // 话题 id 照 Go TelegramTopicMax：0 到 2^31-1，0 = 群主线
+  const topics: Partial<Record<TopicKey, number>> = {}
+  for (const k of TOPIC_KEYS) {
+    if (!(k in b)) continue
+    const v = b[k]
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 2 ** 31 - 1) topics[k] = v
+    else fields[k] = '话题 id 是正整数，留空发到群主线'
+  }
+  if (Object.keys(fields).length) return invalid(fields)
+  Object.assign(telegramExtras, topics)
+  if (typeof b.admin_daily_report === 'boolean') telegramExtras.admin_daily_report = b.admin_daily_report
+  if (typeof b.sub_command_enabled === 'boolean') telegramExtras.sub_command_enabled = b.sub_command_enabled
+  if (b.start_message !== undefined) telegramExtras.start_message = start
+  if (typeof b.admin_paid_notify === 'boolean') telegramExtras.admin_paid_notify = b.admin_paid_notify
+  if (typeof b.admin_ticket_notify === 'boolean') telegramExtras.admin_ticket_notify = b.admin_ticket_notify
+  if (typeof b.join_review_enabled === 'boolean') telegramExtras.join_review_enabled = b.join_review_enabled
+  if (userChat !== undefined) telegramExtras.user_group_chat_id = userChat
+  if (b.discuss_link !== undefined) telegramExtras.discuss_link = link
+  return { status: 200, body: extrasJson() }
+}
+
 async function saveTelegram(ctx: MockContext): Promise<MockResult> {
   const d = await decode(ctx, { enabled: 'boolean', bot_username: 'string', bot_token: 'string', admin_chat_id: 'any' })
   if (!d.ok) return d.result
@@ -101,8 +185,8 @@ async function saveTelegram(ctx: MockContext): Promise<MockResult> {
   let chat: number | null | undefined
   if ('admin_chat_id' in b) {
     if (b.admin_chat_id === null) chat = null
-    else if (typeof b.admin_chat_id === 'number' && Number.isInteger(b.admin_chat_id) && b.admin_chat_id !== 0) chat = b.admin_chat_id
-    else return invalid({ admin_chat_id: '管理员群组 chat id 必须是非 0 整数' })
+    else if (typeof b.admin_chat_id === 'number' && Number.isInteger(b.admin_chat_id) && b.admin_chat_id < 0) chat = b.admin_chat_id
+    else return invalid({ admin_chat_id: '管理员群组 chat id 必须是负数（群组的 chat id 以 - 开头）' })
   }
   telegram.enabled = b.enabled === true
   telegram.bot_username = username
@@ -128,10 +212,17 @@ const DEFAULTS: Record<string, { subject: string; body: string }> = {
   'subscription.expiring|inapp': { subject: '套餐即将到期', body: '你的「{{plan}}」将在 {{days}} 天后（{{expires_at}}）到期。到期后节点会停止服务，记得及时续费。' },
   'subscription.expiring|email': { subject: '【{{site}}】你的套餐 {{days}} 天后到期', body: '你好，\n\n你的「{{plan}}」将在 {{days}} 天后到期（{{expires_at}}）。\n到期后节点将停止服务，请及时续费以免影响使用。\n\n{{site}}' },
   'quota.warning|inapp': { subject: '流量即将用尽', body: '你的「{{plan}}」已使用 {{percent}}% 流量（剩余 {{remaining}}）。用尽后将无法连接节点。' },
-  'quota.warning|email': { subject: '【{{site}}】流量已使用 {{percent}}%', body: '你好，\n\n你的「{{plan}}」已使用 {{percent}}% 流量，剩余 {{remaining}}。\n流量用尽后将无法连接节点，可在面板购买流量包或升级套餐。\n\n{{site}}' },
+  'quota.warning|email': { subject: '【{{site}}】流量已使用 {{percent}}%', body: '你好，\n\n你的「{{plan}}」已使用 {{percent}}% 流量，剩余 {{remaining}}。\n流量用尽后将无法连接节点，可在面板重置流量或更换套餐。\n\n{{site}}' },
   'order.paid|inapp': { subject: '支付成功', body: '订单 {{order_no}} 已支付成功，「{{plan}}」已开通，有效期至 {{expires_at}}。' },
   'ticket.replied|inapp': { subject: '工单有新回复', body: '你的工单「{{subject}}」有新回复，点击查看。' },
   'auth.email_verify|email': { subject: '【{{site}}】注册验证码 {{code}}', body: '你好，\n\n你正在注册 {{site}}，验证码是：\n\n{{code}}\n\n验证码 {{minutes}} 分钟内有效。如果这不是你本人的操作，忽略这封邮件即可。\n\n{{site}}' },
+  // 后台换链接、后台开待付单（与 Go 的 registry_admin_ops.go、迁移 00063 逐字一致）
+  'subscription.link_rotated|inapp': { subject: '链接已更换', body: '管理员给你的「{{plan}}」换了新链接，旧链接已失效，用它的设备会连不上。请到「我的套餐」复制新链接，在 App 里重新添加；原来那条可以删掉。到期日和流量不变。' },
+  'subscription.link_rotated|email': { subject: '【{{site}}】你的套餐链接已更换', body: '你好，\n\n管理员给你的「{{plan}}」换了新链接，旧链接已失效，用它的设备会连不上。\n请登录后到「我的套餐」复制新链接，在 App 里重新添加；原来那条可以删掉。到期日和流量不变。\n\n{{subs_url}}\n\n{{site}}' },
+  'subscription.link_rotated|telegram': { subject: '链接已更换', body: '管理员给你的「{{plan}}」换了新链接，旧链接已失效。请到「我的套餐」复制新链接，在 App 里重新添加：{{subs_url}}' },
+  'order.pending_created|inapp': { subject: '有一张待付款订单', body: '管理员给你开了一张订单 {{order_no}}（「{{plan}}」），应付 {{amount}}。请在 {{expires_at}} 前到「订单」页付款，过期自动取消。' },
+  'order.pending_created|email': { subject: '【{{site}}】你有一张待付款订单 {{order_no}}', body: '你好，\n\n管理员给你开了一张订单，等你付款：\n订单号：{{order_no}}\n套餐：{{plan}}\n应付：{{amount}}\n付款期限：{{expires_at}}\n\n过期自动取消。登录后到「订单」页付款：\n{{order_url}}\n\n{{site}}' },
+  'order.pending_created|telegram': { subject: '有一张待付款订单', body: '管理员给你开了一张订单 {{order_no}}（「{{plan}}」），应付 {{amount}}，请在 {{expires_at}} 前付款，过期自动取消。去付款：{{order_url}}' },
 }
 const DESCRIPTION: Record<string, string> = {
   'subscription.expiring': '套餐到期前提醒（由定时扫描触发，每个订阅每个提醒窗口只发一次）',
@@ -139,8 +230,13 @@ const DESCRIPTION: Record<string, string> = {
   'order.paid': '订单支付成功后发给下单用户',
   'ticket.replied': '工单被管理员回复后通知提单人',
   'auth.email_verify': '注册第 1 步发给注册邮箱的验证码（开启邮箱验证时；邮箱已注册则不发）',
+  'subscription.link_rotated': '管理员在后台给用户的某一份换链接后发给属主（用户自己在用户端换不发）',
+  'order.pending_created': '管理员在后台人工开单、选「待用户支付」后发给这个用户（赠送、线下已收款不发）',
+  'admin.order_paid': '订单支付成功后发一条到管理员群组（后台「Telegram · 机器人与群组」的收款提醒开着时；随支付成功通知的扫描写入）',
+  'admin.ticket_opened': '用户新建工单后发一条到管理员群组（后台「Telegram · 机器人与群组」的工单提醒开着时）；绑定了 Telegram 的管理员回复这条消息即回复工单',
+  'admin.ticket_replied': '用户回复工单后发一条到管理员群组（后台「Telegram · 机器人与群组」的工单提醒开着时）；绑定了 Telegram 的管理员回复这条消息即回复工单',
 }
-const SAMPLE: Record<string, string> = { site: '潘多拉面板', plan: '旗舰套餐', days: '3', expires_at: '2026-08-31 23:59', percent: '85', remaining: '3.2 GB', order_no: 'AO20260804-XXXXXX', subject: '无法连接节点' }
+const SAMPLE: Record<string, string> = { site: '潘多拉面板', plan: '旗舰套餐', days: '3', expires_at: '2026-08-31 23:59', percent: '85', remaining: '3.2 GB', order_no: 'AO20260804-XXXXXX', subject: '无法连接节点', amount: '29.90 CNY', email: 'us***@example.com', ticket_no: 'TK20260804-ABCDEFGH', body: '节点连不上了，麻烦看一下。', traffic: '12.5 GB', balance: '88.00 CNY', subs_url: 'https://panel.example.test/#/subs', order_url: 'https://panel.example.test/#/orders' }
 const tpl = (code: string, channel: string, category: string, vars: string[], override?: { subject: string; body: string }): Tpl => {
   const d = override ?? DEFAULTS[`${code}|${channel}`]!
   return { code, channel, category, version: override ? 3 : 1, subject: d.subject, body: d.body, vars, updated_at: new Date(Date.now() - 86_400_000 * 20).toISOString() }
@@ -148,6 +244,12 @@ const tpl = (code: string, channel: string, category: string, vars: string[], ov
 const templates: Tpl[] = [
   tpl('admin.broadcast', 'email', 'marketing', ['subject', 'body'], { subject: '{{subject}}', body: '{{body}}' }),
   tpl('auth.email_verify', 'email', 'transactional', ['site', 'code', 'minutes']),
+  tpl('order.pending_created', 'email', 'transactional', ['site', 'order_no', 'plan', 'amount', 'expires_at', 'order_url']),
+  tpl('order.pending_created', 'inapp', 'transactional', ['order_no', 'plan', 'amount', 'expires_at']),
+  tpl('order.pending_created', 'telegram', 'transactional', ['order_no', 'plan', 'amount', 'expires_at', 'order_url']),
+  tpl('subscription.link_rotated', 'email', 'transactional', ['site', 'plan', 'subs_url']),
+  tpl('subscription.link_rotated', 'inapp', 'transactional', ['plan']),
+  tpl('subscription.link_rotated', 'telegram', 'transactional', ['plan', 'subs_url']),
   tpl('order.paid', 'inapp', 'transactional', ['order_no', 'plan', 'expires_at'], { subject: '支付成功 🎉', body: '订单 {{order_no}} 已支付，「{{plan}}」已开通，有效期至 {{expires_at}}。感谢支持！' }),
   tpl('order.paid', 'telegram', 'transactional', ['order_no', 'plan', 'expires_at'], { subject: '支付成功', body: '订单 {{order_no}} 已支付，「{{plan}}」已开通，有效期至 {{expires_at}}。' }),
   tpl('quota.warning', 'email', 'service', ['site', 'plan', 'percent', 'remaining']),
@@ -158,6 +260,18 @@ const templates: Tpl[] = [
   tpl('subscription.expiring', 'telegram', 'service', ['plan', 'days', 'expires_at'], { subject: '套餐即将到期', body: '你的「{{plan}}」将在 {{days}} 天后（{{expires_at}}）到期，记得续费。' }),
   tpl('ticket.replied', 'inapp', 'service', ['subject']),
   tpl('ticket.replied', 'telegram', 'service', ['subject'], { subject: '工单有新回复', body: '你的工单「{{subject}}」有新回复。' }),
+  tpl('admin.order_paid', 'telegram', 'transactional', ['order_no', 'amount', 'plan', 'email'], {
+    subject: '收款通知',
+    body: '订单号：{{order_no}}\n金额：{{amount}}\n套餐：{{plan}}\n用户：{{email}}',
+  }),
+  tpl('admin.ticket_opened', 'telegram', 'transactional', ['ticket_no', 'subject', 'body', 'email', 'plan', 'traffic', 'expires_at', 'balance'], {
+    subject: '新工单 {{ticket_no}}',
+    body: '用户：{{email}}\n套餐：{{plan}}\n剩余流量：{{traffic}}\n到期：{{expires_at}}\n余额：{{balance}}\n\n主题：{{subject}}\n{{body}}\n\n直接回复这条消息即可回复工单。',
+  }),
+  tpl('admin.ticket_replied', 'telegram', 'transactional', ['ticket_no', 'subject', 'body', 'email', 'plan', 'traffic', 'expires_at', 'balance'], {
+    subject: '工单 {{ticket_no}} 有新回复',
+    body: '用户：{{email}}\n套餐：{{plan}}\n剩余流量：{{traffic}}\n到期：{{expires_at}}\n余额：{{balance}}\n\n主题：{{subject}}\n{{body}}\n\n直接回复这条消息即可回复工单。',
+  }),
 ]
 
 const VAR = /\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/g
@@ -187,6 +301,7 @@ const isResult = (v: object): v is MockResult => 'status' in v
 // ---------------------------------------------------------------------------
 const EVENTS = [
   { name: 'user.registered', desc: '用户完成注册' },
+  { name: 'user.deleted', desc: '用户账号已注销' },
   { name: 'order.created', desc: '订单创建' },
   { name: 'order.paid', desc: '订单支付成功' },
   { name: 'order.cancelled', desc: '订单取消' },
@@ -224,7 +339,7 @@ const sent = (event: string, min: number, ms: number, attempts = 1): MockDeliver
 const lost = (event: string, min: number, code: number, attempts: number): MockDelivery => ({ event, status: 'failed', attempts, response_code: code, error_message: code ? `对方返回 HTTP ${code}` : 'dial tcp: i/o timeout', created_at: stamp(-min, true), sent_at: '', duration_ms: code ? 10000 : null })
 const hooks: MockHook[] = [
   { id: randomUUID(), code: 'hook-crm001', name: 'crm.example.com', description: 'CRM 同步新用户', enabled: true, events: ['user.registered'], endpoint_url: 'https://crm.example.com/api/pandora', secret: 'whsec_crm', timeout_ms: 10000, max_attempts: 5, deliveries: [lost('user.registered', 14, 503, 3), sent('user.registered', 40, 240, 3), lost('user.registered', 90, 0, 5), sent('user.registered', 200, 180)] },
-  { id: randomUUID(), code: 'hook-ops001', name: 'ops.pandora.run', description: '', enabled: true, events: ['order.paid', 'order.cancelled'], endpoint_url: 'https://ops.pandora.run/hooks/orders', secret: 'whsec_ops', timeout_ms: 5000, max_attempts: 5, deliveries: [sent('order.paid', 4, 84), sent('order.paid', 32, 91), sent('order.cancelled', 400, 77), { event: 'order.paid', status: 'queued', attempts: 0, response_code: 0, error_message: '', created_at: stamp(0, true), sent_at: '', duration_ms: null }] },
+  { id: randomUUID(), code: 'hook-ops001', name: 'ops.example.test', description: '', enabled: true, events: ['order.paid', 'order.cancelled'], endpoint_url: 'https://ops.example.test/hooks/orders', secret: 'whsec_ops', timeout_ms: 5000, max_attempts: 5, deliveries: [sent('order.paid', 4, 84), sent('order.paid', 32, 91), sent('order.cancelled', 400, 77), { event: 'order.paid', status: 'queued', attempts: 0, response_code: 0, error_message: '', created_at: stamp(0, true), sent_at: '', duration_ms: null }] },
   { id: randomUUID(), code: 'hook-slack01', name: 'hooks.slack.com', description: '工单提醒', enabled: false, events: ['ticket.created'], endpoint_url: 'https://hooks.slack.com/services/T0/B0/mock', secret: '', timeout_ms: 5000, max_attempts: 3, deliveries: [] },
 ]
 const recent = (d: MockDelivery) => Date.now() - new Date(d.created_at.replace(' ', 'T')).getTime() < 7 * 86_400_000
@@ -301,11 +416,9 @@ async function saveHook(ctx: MockContext): Promise<MockResult> {
 export const system: MockModule = {
   routes: {
     'GET /v1/settings/mail': (ctx) => {
-      if (!ctx.requirePermission('security.audit.read')) return
       ctx.send(200, mailJson())
     },
     'POST /v1/settings/mail/test': async (ctx) => {
-      if (!ctx.requirePermission('ops.notification.write')) return
       const d = await decode(ctx, { to: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const to = str(d.body.to)
@@ -315,16 +428,61 @@ export const system: MockModule = {
       ctx.send(200, { ok: true, to })
     },
     'POST /v1/settings/mail': async (ctx) => {
-      if (!ctx.requirePermission('platform.settings.write')) return
       reply(ctx, await saveMail(ctx))
     },
 
     'GET /v1/settings/telegram': (ctx) => {
-      if (!ctx.requirePermission('security.audit.read')) return
       ctx.send(200, { enabled: telegram.enabled, bot_username: telegram.bot_username, has_token: telegram.token !== '', admin_chat_id: telegram.admin_chat_id })
     },
+    'GET /v1/settings/telegram/extras': (ctx) => {
+      ctx.send(200, extrasJson())
+    },
+    'POST /v1/settings/telegram/extras': async (ctx) => {
+      reply(ctx, await saveTelegramExtras(ctx))
+    },
+    // 管理员自己的订阅链接（账号菜单「我的订阅」）
+    'GET /v1/me/subscription-links': (ctx) => {
+      ctx.send(200, {
+        links: [
+          {
+            subscription_id: '0198a7c0-0000-7000-8000-00000000a001',
+            url: 'https://sub.example.test/0123456789ab/mock-admin-token',
+            fetch_count: 12,
+            last_fetched_at: new Date(Date.now() - 3_600_000).toISOString(),
+            distinct_sources_24h: 2,
+            expired: false,
+          },
+        ],
+      })
+    },
+    'GET /v1/me/telegram': (ctx) => {
+      settleAdminTelegram()
+      const bound = adminTelegram.username !== null
+      const discuss = telegramExtras.discuss_link.trim()
+      ctx.send(200, {
+        bound,
+        ...(bound && adminTelegram.username ? { username: adminTelegram.username } : {}),
+        ...(telegram.enabled ? { bot_username: telegram.bot_username } : {}),
+        enabled: telegram.enabled,
+        discuss_link: discuss || null,
+      })
+    },
+    'POST /v1/me/telegram/bind-code': (ctx) => {
+      settleAdminTelegram()
+      if (!telegram.enabled) return reply(ctx, failed('站点未启用 Telegram 通知'))
+      if (adminTelegram.username !== null) return reply(ctx, err(409, 'conflict', '已经绑定过 Telegram 了'))
+      const now = Date.now()
+      adminTelegram.pending = { code: newBindCode(), issued: now, expires: now + BIND_TTL_MS }
+      ctx.send(200, { code: adminTelegram.pending.code, bot_username: telegram.bot_username, expires_at: new Date(adminTelegram.pending.expires).toISOString() })
+    },
+    'DELETE /v1/me/telegram': (ctx) => {
+      settleAdminTelegram()
+      if (adminTelegram.username === null) return reply(ctx, err(404, 'not_found', '你还没有绑定 Telegram'))
+      adminTelegram.username = null
+      adminTelegram.pending = null
+      ctx.send(200, { unbound: true })
+    },
     'POST /v1/settings/telegram/test': async (ctx) => {
-      if (!ctx.requirePermission('ops.notification.write')) return
       const d = await decode(ctx, { chat_id: 'number' })
       if (!d.ok) return reply(ctx, d.result)
       const chat = typeof d.body.chat_id === 'number' && d.body.chat_id !== 0 ? d.body.chat_id : telegram.admin_chat_id
@@ -333,19 +491,16 @@ export const system: MockModule = {
       ctx.send(200, { sent: true })
     },
     'POST /v1/settings/telegram': async (ctx) => {
-      if (!ctx.requirePermission('platform.settings.write')) return
       reply(ctx, await saveTelegram(ctx))
     },
 
     'GET /v1/mail/templates': (ctx) => {
-      if (!ctx.requirePermission('ops.notification.read')) return
       const list = [...templates].sort((a, b) => a.code.localeCompare(b.code) || a.channel.localeCompare(b.channel))
       ctx.send(200, {
         templates: list.map((t) => ({ ...rowJson(t), has_default: `${t.code}|${t.channel}` in DEFAULTS, description: DESCRIPTION[t.code] ?? '', preview_subject: render(t.subject), preview_body: render(t.body) })),
       })
     },
     'POST /v1/mail/templates/preview': async (ctx) => {
-      if (!ctx.requirePermission('ops.notification.read')) return
       const d = await decode(ctx, { code: 'string', channel: 'string', subject: 'string', body: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
@@ -355,7 +510,6 @@ export const system: MockModule = {
       ctx.send(200, { preview_subject: render(str(b.subject)), preview_body: render(str(b.body)), unknown_variables: unknownVars(`${str(b.subject)}\n${str(b.body)}`, t.vars) })
     },
     'POST /v1/mail/templates/reset': async (ctx) => {
-      if (!ctx.requirePermission('platform.settings.write')) return
       const d = await decode(ctx, { code: 'string', channel: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const def = DEFAULTS[`${str(d.body.code)}|${str(d.body.channel)}`]
@@ -365,7 +519,6 @@ export const system: MockModule = {
       ctx.send(200, { template: rowJson(t) })
     },
     'POST /v1/mail/templates/test': async (ctx) => {
-      if (!ctx.requirePermission('ops.notification.write') || !ctx.requireReauth()) return
       const d = await decode(ctx, { code: 'string', channel: 'string', to: 'string', subject: 'string', body: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
@@ -384,11 +537,10 @@ export const system: MockModule = {
       ctx.send(200, { sent: true, subject })
     },
     'POST /v1/mail/templates': async (ctx) => {
-      if (!ctx.requirePermission('platform.settings.write')) return
       const d = await decode(ctx, { code: 'string', channel: 'string', subject: 'string', body: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
-      if (!str(b.code) || !str(b.channel)) return reply(ctx, err(400, 'bad_request', 'tenant, code and channel are required'))
+      if (!str(b.code) || !str(b.channel)) return reply(ctx, err(400, 'bad_request', '缺少租户、模板代码或渠道'))
       const t = find(str(b.code), str(b.channel))
       const s = str(b.subject).trim()
       const body = str(b.body).trim()
@@ -402,28 +554,23 @@ export const system: MockModule = {
     },
 
     'GET /v1/plugin-hooks': (ctx) => {
-      if (!ctx.requirePermission('platform.plugin.read')) return
       ctx.send(200, { hooks: hooks.map(hookJson), events: EVENTS })
     },
     'POST /v1/plugin-hooks': async (ctx) => {
-      if (!ctx.requirePermission('platform.plugin.write') || !ctx.requireReauth()) return
       await ctx.idempotent('plugin_hook_save', () => saveHook(ctx))
     },
     'DELETE /v1/plugin-hooks/:code': (ctx) => {
-      if (!ctx.requirePermission('platform.plugin.write') || !ctx.requireReauth()) return
       const i = hooks.findIndex((h) => h.code === ctx.params.code)
       if (i < 0) return reply(ctx, err(404, 'not_found', '插件不存在'))
       hooks.splice(i, 1)
       ctx.send(200, { deleted: true })
     },
     'GET /v1/plugin-hooks/:code/deliveries': (ctx) => {
-      if (!ctx.requirePermission('platform.plugin.read')) return
       const rows = hooks.find((h) => h.code === ctx.params.code)?.deliveries ?? []
       const sorted = [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50)
       ctx.send(200, { deliveries: sorted.length ? sorted : null })
     },
     'POST /v1/plugin-hooks/:code/test': (ctx) => {
-      if (!ctx.requirePermission('platform.plugin.write') || !ctx.requireReauth()) return
       const h = hooks.find((x) => x.code === ctx.params.code)
       if (!h) return reply(ctx, failed('发送失败：插件不存在'))
       if (h.endpoint_url.includes('fail') || h.endpoint_url.includes('crm.')) return reply(ctx, failed('对方返回 HTTP 503，不是 2xx'))

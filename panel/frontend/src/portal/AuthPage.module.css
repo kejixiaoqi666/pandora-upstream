@@ -1,116 +1,456 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供 AuthPage.tsx 用到的类名
- * [POS]: portal/AuthPage 的样式：整页居中、最宽 400；字标 26 / 18px；活动横幅朱砂浅底；卡片圆角 14、内边距 24、字段间距 16
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 .page {
   min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 32px 16px;
-  background: var(--bg);
+  padding: 0 16px;
+  background: var(--page-bg);
 }
 
-.column {
-  width: 100%;
-  max-width: 400px;
+.au {
+  width: 420px;
+  max-width: 100%;
+  margin: 0 auto;
+  min-height: 100vh;
+  padding: 9vh 0 40px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
 }
 
-.logo {
-  justify-content: center;
-  gap: 10px;
-  font-size: 18px;
+.brand {
+  text-align: center;
+  margin-bottom: 26px;
 }
 
 .notice {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  font-size: 13px;
-  text-align: center;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  box-shadow: 0 0 0 1px var(--border);
+  font-size: 0.84375rem;
+  line-height: 1.55;
 }
 
-.notice > * {
+.noticeTag {
+  flex: none;
+  font-size: 0.75rem;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  margin-top: 1px;
+}
+
+.noticeBody {
+  min-width: 0;
+}
+
+.noticeBody > * {
   margin: 0;
 }
 
 .card {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 24px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border-radius: 26px;
   background: var(--surface);
+  padding: 22px 26px 26px;
+  box-shadow: var(--lift);
 }
 
-/* 设计稿的三个标签平分整行 */
-.card .switch {
+.tabs {
   display: flex;
+  width: 100%;
+  margin-bottom: 4px;
 }
 
-.card .switch > * {
+.tabs > * {
   flex: 1;
+}
+
+.foot {
+  margin-top: auto;
+  padding-top: 28px;
+  text-align: center;
+  font-size: 0.78125rem;
+  color: var(--text-3);
 }
 
 .form {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  margin-top: 18px;
+}
+
+.pwField {
+  position: relative;
+}
+
+.forgot {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+
+.forgot:hover {
+  color: var(--text);
+}
+
+.forgot:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.submit {
+  margin-top: 6px;
+}
+
+.ok {
+  margin: 16px 0 0;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 14px;
+  font-size: 0.78125rem;
+  color: var(--text-3);
+}
+
+.or::before,
+.or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.alt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.altBtn.altBtn {
+  height: 46px;
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+  font-weight: 500;
+  justify-content: flex-start;
+  padding: 0 16px;
+  gap: 12px;
+}
+
+.altBtn.altBtn svg {
+  color: var(--brand-ink);
+}
+
+.altBtn.altBtn small {
+  margin-left: auto;
+  font-size: 0.78125rem;
+  color: var(--text-3);
+  font-weight: 400;
 }
 
 .steps {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 2px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+  color: var(--text-3);
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.steps b {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.71875rem;
+  font-weight: 600;
+  background: var(--bg);
   color: var(--text-2);
-  font-size: var(--fs-caption);
 }
 
 .stepOn {
   color: var(--text);
-  font-weight: var(--fw-semibold);
+  font-weight: 600;
 }
 
-.stepDone {
-  color: var(--text-3);
-  font-weight: var(--fw-semibold);
+.stepOn b {
+  background: var(--brand-deep);
+  color: var(--on-brand);
+}
+
+.stepDone b {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.stepLine {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+  padding: 0;
+  list-style: none;
 }
 
 .labelNote {
+  font-size: 0.78125rem;
   color: var(--text-3);
+  margin-left: 4px;
+  font-weight: 400;
 }
 
 .upper {
   text-transform: uppercase;
 }
 
-.code {
-  letter-spacing: 0.3em;
-}
-
-.muted {
+.sentBox {
   margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border);
+  font-size: 0.84375rem;
   color: var(--text-2);
-  font-size: 13px;
-  text-wrap: pretty;
-}
-
-.row {
   display: flex;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
 }
 
-.grow {
-  flex: 1;
+.sentBox b {
+  color: var(--text);
+  font-weight: 600;
 }
 
-.footer {
+.sentBox button {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sentBox button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.form input.otp {
+  font-family: var(--font-display);
+  font-size: calc(1.625rem * var(--ts-l, 1));
+  height: 60px;
+  letter-spacing: 0.5em;
   text-align: center;
+  padding: 0 0 0 0.5em;
+}
+
+.form input.otp::placeholder {
+  font-family: var(--font-ui);
+  font-size: calc(0.9375rem * var(--ts-m, 1));
+  letter-spacing: 0;
   color: var(--text-3);
-  font-size: var(--fs-caption);
+}
+
+.formError {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--danger);
+}
+
+.acts {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.back {
+  margin: 0 0 14px -4px;
+  padding: 4px;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
+}
+
+.back:hover {
+  color: var(--text);
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.back svg {
+  transform: rotate(180deg);
+}
+
+.h {
+  font-size: calc(1.3125rem * var(--ts-l, 1));
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.p {
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
+  line-height: 1.6;
+  margin: 8px 0 0;
+}
+
+.p b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.how {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  counter-reset: au;
+}
+
+.how li {
+  display: flex;
+  gap: 10px;
+  padding: 0;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  line-height: 1.55;
+  color: var(--text-2);
+  counter-increment: au;
+}
+
+.how li::before {
+  content: counter(au);
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.how li b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.mailDone {
+  text-align: center;
+  padding-top: 8px;
+}
+
+.mailIcon {
+  width: 60px;
+  height: 60px;
+  margin: 6px auto 16px;
+  border-radius: 18px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mailDone .p {
+  max-width: 320px;
+  margin-left: auto;
+  margin-right: auto;
+  margin-top: 10px;
+}
+
+.links {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+  margin-top: 16px;
+}
+
+.linkBtn {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.linkBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (max-width: 959px) {
+  .au {
+    padding: 36px 0 28px;
+  }
+
+  /* 文字操作（用恢复码、换个邮箱、返回登录）手机点击区至少 44 高 */
+  .linkBtn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .brand {
+    margin-bottom: 22px;
+  }
+
+  .card {
+    padding: 18px 18px 22px;
+    border-radius: 22px;
+  }
 }

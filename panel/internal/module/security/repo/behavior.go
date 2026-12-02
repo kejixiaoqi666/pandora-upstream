@@ -1,0 +1,204 @@
+package repo
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/aegispanel/aegis/internal/module/security/model"
+)
+
+// 本文件是账号行为判定相关表（每日拉取、规则命中、账号判定）的访问；案件与快照在 cases.go。
+
+// UpsertPullDaily 写一批每日拉取汇总：同一用户同一天已有就覆盖（作业每次重算当天和昨天）。
+func (r *Repo) UpsertPullDaily(ctx context.Context, rows []model.PullDaily) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	return r.d.Conn(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "day"}},
+		DoUpdates: clause.AssignmentColumns([]string{"pulls", "failures", "ips"}),
+	}).CreateInBatches(rows, 500).Error
+}
+
+// PullDailyOf 读一个用户 since 之后（含）每天的拉取汇总，日期从旧到新。
+func (r *Repo) PullDailyOf(ctx context.Context, userID uuid.UUID, since time.Time) ([]model.PullDaily, error) {
+	var rows []model.PullDaily
+	err := r.d.Conn(ctx).Where("user_id = ? AND day >= ?", userID, since).Order("day").Find(&rows).Error
+	return rows, err
+}
+
+// LatestPullDay 返回已汇总的最晚日期；一天都没汇总过返回零值。
+func (r *Repo) LatestPullDay(ctx context.Context) (time.Time, error) {
+	var row struct {
+		Latest *time.Time `gorm:"column:latest"`
+	}
+	if err := r.d.Conn(ctx).Raw(`SELECT max(day) AS latest FROM guard_pull_daily`).Scan(&row).Error; err != nil || row.Latest == nil {
+		return time.Time{}, err
+	}
+	return *row.Latest, nil
+}
+
+// ReplaceRuleHits 用这一轮的结果整体替换一批用户的规则命中与判定：先删这些用户旧的，再写新的。
+// 人工复核标记（review 三列）跟着旧判定行走，新判定行沿用；没被判定的用户其判定行删掉。
+func (r *Repo) ReplaceRuleHits(ctx context.Context, evaluated []uuid.UUID, hits []model.RuleHit, verdicts []model.Verdict) error {
+	if len(evaluated) == 0 {
+		return nil
+	}
+	c := r.d.Conn(ctx)
+	var old []model.Verdict
+	if err := c.Where("user_id IN ?", evaluated).Find(&old).Error; err != nil {
+		return err
+	}
+	review := make(map[uuid.UUID]model.Verdict, len(old))
+	for _, v := range old {
+		if v.Review != nil {
+			review[v.UserID] = v
+		}
+	}
+	var oldHits []model.RuleHit
+	if err := c.Where("user_id IN ?", evaluated).Find(&oldHits).Error; err != nil {
+		return err
+	}
+	first := make(map[[2]string]time.Time, len(oldHits))
+	for _, h := range oldHits {
+		first[[2]string{h.UserID.String(), h.RuleCode}] = h.FirstSeen
+	}
+	for i := range hits {
+		if t, ok := first[[2]string{hits[i].UserID.String(), hits[i].RuleCode}]; ok {
+			hits[i].FirstSeen = t
+		}
+	}
+	if err := c.Where("user_id IN ?", evaluated).Delete(&model.RuleHit{}).Error; err != nil {
+		return err
+	}
+	if err := c.Where("user_id IN ?", evaluated).Delete(&model.Verdict{}).Error; err != nil {
+		return err
+	}
+	if len(hits) > 0 {
+		if err := c.CreateInBatches(hits, 500).Error; err != nil {
+			return err
+		}
+	}
+	for i := range verdicts {
+		if o, ok := review[verdicts[i].UserID]; ok {
+			verdicts[i].Review, verdicts[i].ReviewedAt, verdicts[i].ReviewedUntil = o.Review, o.ReviewedAt, o.ReviewedUntil
+		}
+	}
+	if len(verdicts) > 0 {
+		return c.CreateInBatches(verdicts, 500).Error
+	}
+	return nil
+}
+
+// VerdictFilter 是账号判定列表的筛选。
+type VerdictFilter struct {
+	Verdict string // 空 = 全部
+	// Pending 只要待处理的：没复核过，或误报标记已过期
+	Pending       bool
+	Limit, Offset int
+}
+
+const pendingSQL = "review IS NULL OR (review = 'false_positive' AND reviewed_until < ?)"
+
+// ListVerdicts 分页列账号判定，分高的在前；返回满足条件的总数。
+func (r *Repo) ListVerdicts(ctx context.Context, f VerdictFilter, now time.Time) ([]model.Verdict, int64, error) {
+	q := r.d.Conn(ctx).Model(&model.Verdict{})
+	if f.Verdict != "" {
+		q = q.Where("verdict = ?", f.Verdict)
+	}
+	if f.Pending {
+		q = q.Where(pendingSQL, now)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var rows []model.Verdict
+	err := q.Order("score DESC, user_id").Limit(f.Limit).Offset(f.Offset).Find(&rows).Error
+	return rows, total, err
+}
+
+// CountPendingVerdicts 数待处理的判定（总览条用），按 watch / would_ban 分开。
+func (r *Repo) CountPendingVerdicts(ctx context.Context, now time.Time) (watch, wouldBan int64, err error) {
+	var rows []struct {
+		Verdict string
+		N       int64
+	}
+	err = r.d.Conn(ctx).Raw(`SELECT verdict, count(*) AS n FROM guard_verdicts WHERE `+pendingSQL+` GROUP BY verdict`, now).Scan(&rows).Error
+	for _, x := range rows {
+		if x.Verdict == "would_ban" {
+			wouldBan = x.N
+		} else {
+			watch = x.N
+		}
+	}
+	return
+}
+
+// VerdictOf 读一个账号的判定；没有返回 nil。
+func (r *Repo) VerdictOf(ctx context.Context, userID uuid.UUID) (*model.Verdict, error) {
+	var v model.Verdict
+	err := r.d.Conn(ctx).Where("user_id = ?", userID).Take(&v).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &v, err
+}
+
+// HitsOf 读一个账号当前的规则命中。
+func (r *Repo) HitsOf(ctx context.Context, userID uuid.UUID) ([]model.RuleHit, error) {
+	return r.HitsOfUsers(ctx, []uuid.UUID{userID})
+}
+
+// HitsOfUsers 批量读一批账号的规则命中。
+func (r *Repo) HitsOfUsers(ctx context.Context, ids []uuid.UUID) ([]model.RuleHit, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var rows []model.RuleHit
+	err := r.d.Conn(ctx).Where("user_id IN ?", ids).Order("score DESC, rule_code").Find(&rows).Error
+	return rows, err
+}
+
+// MarkReview 给账号的判定打复核标记；账号当前没有判定行时返回 false。
+func (r *Repo) MarkReview(ctx context.Context, userID uuid.UUID, review string, at, until time.Time) (bool, error) {
+	res := r.d.Conn(ctx).Model(&model.Verdict{}).Where("user_id = ?", userID).
+		Updates(map[string]any{"review": review, "reviewed_at": at, "reviewed_until": until})
+	return res.RowsAffected > 0, res.Error
+}
+
+// ClearReview 去掉复核标记。
+func (r *Repo) ClearReview(ctx context.Context, userID uuid.UUID) error {
+	return r.d.Conn(ctx).Model(&model.Verdict{}).Where("user_id = ?", userID).
+		Updates(map[string]any{"review": nil, "reviewed_at": nil, "reviewed_until": nil}).Error
+}
+
+// CountRuleHitsByCode 数每条规则当前命中的账号数。
+func (r *Repo) CountRuleHitsByCode(ctx context.Context) (map[string]int64, error) {
+	var rows []struct {
+		RuleCode string
+		N        int64
+	}
+	if err := r.d.Conn(ctx).Raw(`SELECT rule_code, count(*) AS n FROM guard_rule_hits GROUP BY rule_code`).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string]int64, len(rows))
+	for _, x := range rows {
+		out[x.RuleCode] = x.N
+	}
+	return out, nil
+}
+
+// PurgeStaleBehavior 删 before 之前就没再被重算命中的规则命中与判定（账号不再拉取了）。
+func (r *Repo) PurgeStaleBehavior(ctx context.Context, before time.Time) error {
+	c := r.d.Conn(ctx)
+	if err := c.Where("last_seen < ?", before).Delete(&model.RuleHit{}).Error; err != nil {
+		return err
+	}
+	return c.Where("updated_at < ?", before).Delete(&model.Verdict{}).Error
+}

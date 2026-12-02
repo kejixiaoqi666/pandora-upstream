@@ -1,15 +1,10 @@
-/**
- * [INPUT]: 依赖 react 的 useState，依赖 @tanstack/react-query 的 useMutation，依赖 ../../../core/api 的 isApiError，依赖 ../../../shell/runtime 的 useApi，依赖 ../../../ui 的 Button / Card / Checkbox / Input / Select，依赖 ./logic 的表单构建，依赖 ./queries、./schemas，依赖 ./marketing.module.css
- * [OUTPUT]: 对外提供 CouponForm（新建单张 / 批量生成共用的内联表单）
- * [POS]: admin/screens/marketing 优惠券标签的内联表单（设计稿 cpForm）：设计只有码 / 数量 / 类型 / 数值 / 每码可用次数，按契约补齐活动名称（批量必填）、每人限用、门槛、封顶、有效期至、适用套餐。单张 POST v1/coupons（reauth），批量 POST v1/coupons/batch（reauth + 幂等 coupon_batch_generate）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, Checkbox, Input, Select } from '../../../ui'
+import { Button, Input, Modal, Segmented, Switch } from '../../../ui'
 import { COUPON_BATCH_MAX, buildCouponRequest, emptyCouponForm, type CouponForm as Form, type FieldErrors } from './logic'
+import local from './Coupons.module.css'
 import css from './marketing.module.css'
 import { useFailure, useIntentKey, useInvalidateMarketing } from './queries'
 import { couponBatchCreated, couponCreated, type Plan } from './schemas'
@@ -20,31 +15,95 @@ export interface BatchResult {
   codes: string[]
 }
 
-export function CouponForm({
-  batch,
+export function CouponFormModal({
+  open,
   plans,
-  onCancel,
+  onClose,
   onCreated,
 }: {
-  batch: boolean
-  /** undefined = 没有 catalog.read 或目录读取失败，此时不能限定套餐 */
+  open: 'one' | 'batch' | null
+  /** undefined = 套餐目录还没取到（加载中或失败），此时只能创建全部套餐的券 */
   plans: readonly Plan[] | undefined
-  onCancel: () => void
+  onClose: () => void
   onCreated: (result: { code: string } | BatchResult) => void
 }) {
+  const [submitting, setSubmitting] = useState(false)
+  return (
+    <Modal
+      open={open !== null}
+      onClose={onClose}
+      size={520}
+      divided
+      dismissible={!submitting}
+      title={open === 'batch' ? '批量生成优惠券' : '新建优惠券'}
+      subtitle={open === 'batch' ? '一次生成一批随机码，生成后下载 CSV' : undefined}
+      actions={
+        open !== null ? (
+          <>
+            <Button size="dialog" onClick={onClose} disabled={submitting}>
+              取消
+            </Button>
+            <Button size="dialog" variant="primary" type="submit" form="coupon-form-modal" busy={submitting}>
+              {open === 'batch' ? '生成' : '创建'}
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
+      {open !== null && (
+        <CouponFormInner
+          key={open}
+          open={open}
+          plans={plans}
+          onClose={onClose}
+          onCreated={onCreated}
+          onSubmittingChange={setSubmitting}
+        />
+      )}
+    </Modal>
+  )
+}
+
+function CouponFormInner({
+  open,
+  plans,
+  onCreated,
+  onSubmittingChange,
+}: {
+  open: 'one' | 'batch'
+  plans: readonly Plan[] | undefined
+  onClose: () => void
+  onCreated: (result: { code: string } | BatchResult) => void
+  onSubmittingChange: (busy: boolean) => void
+}) {
+  const batch = open === 'batch'
   const api = useApi()
   const fail = useFailure()
   const invalidate = useInvalidateMarketing()
   const intent = useIntentKey()
+
   const [form, setForm] = useState<Form>(() => emptyCouponForm(batch))
   const [errors, setErrors] = useState<FieldErrors>({})
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }))
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => {
+    setForm((f) => ({ ...f, [key]: value }))
+    setErrors((e) => {
+      if (!e[key]) return e
+      const copy = { ...e }
+      delete copy[key]
+      return copy
+    })
+  }
 
   const submit = useMutation({
-    mutationFn: async (body: Record<string, unknown>) =>
-      batch
+    mutationFn: async (body: Record<string, unknown>) => {
+      onSubmittingChange(true)
+      return batch
         ? api.post('v1/coupons/batch', couponBatchCreated, { body, idempotencyKey: intent.keyFor(body) })
-        : api.post('v1/coupons', couponCreated, { body }),
+        : api.post('v1/coupons', couponCreated, { body })
+    },
+    onSettled: () => {
+      onSubmittingChange(false)
+    },
     onSuccess: (result) => {
       intent.reset()
       void invalidate()
@@ -66,82 +125,169 @@ export function CouponForm({
   }
 
   const activePlans = plans?.filter((p) => p.status !== 'archived') ?? []
-  const togglePlan = (id: string, on: boolean) => set('planIds', on ? [...form.planIds, id] : form.planIds.filter((x) => x !== id))
+  const togglePlan = (id: string, on: boolean) =>
+    set('planIds', on ? [...form.planIds, id] : form.planIds.filter((x) => x !== id))
+
+  const formId = 'coupon-form-modal'
 
   return (
-    <Card title={batch ? '批量生成优惠券' : '新建优惠券'}>
-      <form className={css.stack} onSubmit={onSubmit} noValidate>
-        <div className={css.formGrid}>
-          {batch ? (
-            <>
-              <Input label="活动名称" value={form.name} onChange={(e) => set('name', e.target.value)} error={errors.name} fieldClassName={css.span2} placeholder="如「KOL 渠道 10 月」，靠它找回这一批" />
-              <Input label="码前缀" mono value={form.prefix} onChange={(e) => set('prefix', e.target.value.toUpperCase())} error={errors.prefix} placeholder="可留空，如 VIP" maxLength={8} />
-              <Input label={`数量（≤ ${COUPON_BATCH_MAX}）`} mono inputMode="numeric" value={form.count} onChange={(e) => set('count', e.target.value)} error={errors.count} />
-            </>
-          ) : (
-            <>
-              <Input label="优惠码" mono value={form.code} onChange={(e) => set('code', e.target.value.toUpperCase())} error={errors.code} placeholder="如 AUTUMN26" />
-              <Input label="名称（可选）" value={form.name} onChange={(e) => set('name', e.target.value)} error={errors.name} placeholder="默认同优惠码" />
-            </>
-          )}
-          <Select
+    <>
+      <form id={formId} className={css.stack} onSubmit={onSubmit} noValidate>
+        <div className={local.section}>券码</div>
+        {batch ? (
+          <>
+            <Input
+              label="活动名称"
+              value={form.name}
+              onChange={(e) => set('name', e.target.value)}
+              error={errors.name}
+              placeholder="如「KOL 渠道 10 月」，靠它找回这一批"
+            />
+            <div className={css.formGrid}>
+              <Input
+                label="码前缀"
+                mono
+                value={form.prefix}
+                onChange={(e) => set('prefix', e.target.value.toUpperCase())}
+                error={errors.prefix}
+                placeholder="可留空，如 VIP"
+                maxLength={8}
+              />
+              <Input
+                label="数量（1–500）"
+                mono
+                inputMode="numeric"
+                value={form.count}
+                onChange={(e) => set('count', e.target.value)}
+                error={errors.count}
+                placeholder={`1–${COUPON_BATCH_MAX}`}
+              />
+            </div>
+          </>
+        ) : (
+          <div className={css.formGrid}>
+            <Input
+              label="优惠码"
+              mono
+              value={form.code}
+              onChange={(e) => set('code', e.target.value.toUpperCase())}
+              error={errors.code}
+              placeholder="如 AUTUMN26"
+            />
+            <Input
+              label="名称（可选）"
+              value={form.name}
+              onChange={(e) => set('name', e.target.value)}
+              error={errors.name}
+              placeholder="默认同优惠码"
+            />
+          </div>
+        )}
+
+        <div className={local.section}>优惠</div>
+        <div className={local.fieldCol}>
+          <span className={css.groupLabel}>类型</span>
+          <Segmented<'percent' | 'fixed'>
             label="类型"
+            size="sm"
             value={form.kind}
-            onChange={(e) => set('kind', e.target.value as Form['kind'])}
-            error={errors.discount_type}
+            onChange={(val) => set('kind', val)}
             options={[
               { value: 'percent', label: '折扣 %' },
               { value: 'fixed', label: '立减金额' },
             ]}
           />
+        </div>
+
+        <div className={css.formGrid}>
           <Input
-            label={form.kind === 'percent' ? '折扣（%）' : '立减金额'}
+            label={form.kind === 'percent' ? '折扣（%）' : '立减金额（¥）'}
             mono
             inputMode="decimal"
             value={form.value}
             onChange={(e) => set('value', e.target.value)}
             error={errors.discount_value}
           />
-          {form.kind === 'fixed' ? (
-            <Select
-              label="币种"
-              value={form.currency}
-              onChange={(e) => set('currency', e.target.value as Form['currency'])}
-              options={[
-                { value: 'CNY', label: '人民币 CNY' },
-                { value: 'USD', label: '美元 USD' },
-              ]}
+          {form.kind === 'percent' && (
+            <Input
+              label="封顶优惠（¥，可选）"
+              mono
+              inputMode="decimal"
+              value={form.maxDiscount}
+              onChange={(e) => set('maxDiscount', e.target.value)}
+              error={errors.max_discount}
+              placeholder="不封顶"
             />
-          ) : (
-            <Input label="封顶优惠（¥，可选）" mono inputMode="decimal" value={form.maxDiscount} onChange={(e) => set('maxDiscount', e.target.value)} error={errors.max_discount} placeholder="不封顶" />
-          )}
-          <Input label="每码可用次数" mono inputMode="numeric" value={form.maxRedemptions} onChange={(e) => set('maxRedemptions', e.target.value)} error={errors.max_redemptions} placeholder="不限" />
-          <Input label="每人限用" mono inputMode="numeric" value={form.perUser} onChange={(e) => set('perUser', e.target.value)} error={errors.max_redemptions_per_user} />
-          <Input label="门槛金额（可选）" mono inputMode="decimal" value={form.minOrder} onChange={(e) => set('minOrder', e.target.value)} error={errors.min_order_amount} placeholder="无门槛" />
-          <Input label="有效期至（可选）" type="datetime-local" value={form.validUntil} onChange={(e) => set('validUntil', e.target.value)} error={errors.valid_until} />
-        </div>
-        <div>
-          <div className={css.groupLabel}>适用套餐（不选即全部套餐）</div>
-          {plans === undefined ? (
-            <div className={css.faint}>当前账号读不到套餐目录，只能创建适用全部套餐的券。</div>
-          ) : (
-            <div className={css.checks}>
-              {activePlans.map((p) => (
-                <Checkbox key={p.id} label={p.name} checked={form.planIds.includes(p.id)} onChange={(e) => togglePlan(p.id, e.target.checked)} />
-              ))}
-              {activePlans.length === 0 && <span className={css.faint}>还没有在售套餐。</span>}
-            </div>
           )}
         </div>
-        <div className={css.formActions}>
-          <Button onClick={onCancel} disabled={submit.isPending}>
-            取消
-          </Button>
-          <Button type="submit" variant="primary" busy={submit.isPending}>
-            {batch ? '生成' : '创建'}
-          </Button>
+
+        <div className={local.section}>限制</div>
+        <div className={css.formGrid}>
+          <Input
+            label="每码可用次数"
+            mono
+            inputMode="numeric"
+            value={form.maxRedemptions}
+            onChange={(e) => set('maxRedemptions', e.target.value)}
+            error={errors.max_redemptions}
+            placeholder="不限"
+          />
+          <Input
+            label="每人限用"
+            mono
+            inputMode="numeric"
+            value={form.perUser}
+            onChange={(e) => set('perUser', e.target.value)}
+            error={errors.max_redemptions_per_user}
+          />
         </div>
+        <Input
+          label="门槛金额（可选）"
+          mono
+          inputMode="decimal"
+          value={form.minOrder}
+          onChange={(e) => set('minOrder', e.target.value)}
+          error={errors.min_order_amount}
+          placeholder="无门槛"
+        />
+
+        <div className={local.section}>有效期</div>
+        <div className={css.formGrid}>
+          <Input
+            label="开始时间"
+            type="datetime-local"
+            value={form.validFrom}
+            onChange={(e) => set('validFrom', e.target.value)}
+            error={errors.valid_from}
+            hint="留空为创建后立即生效"
+          />
+          <Input
+            label="结束时间"
+            type="datetime-local"
+            value={form.validUntil}
+            onChange={(e) => set('validUntil', e.target.value)}
+            error={errors.valid_until}
+            hint="留空为长期有效"
+          />
+        </div>
+
+        <div className={local.section}>适用套餐（不选即全部套餐）</div>
+        {plans === undefined ? (
+          <div className={local.faint}>读不到套餐目录，只能创建适用全部套餐的券。</div>
+        ) : (
+          <div className={local.plansGrid}>
+            {activePlans.map((p) => (
+              <Switch
+                key={p.id}
+                label={p.name}
+                checked={form.planIds.includes(p.id)}
+                onChange={(e) => togglePlan(p.id, e.target.checked)}
+              />
+            ))}
+            {activePlans.length === 0 && <span className={local.faint}>还没有在售套餐。</span>}
+          </div>
+        )}
       </form>
-    </Card>
+    </>
   )
 }

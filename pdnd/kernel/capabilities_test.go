@@ -3,6 +3,7 @@ package kernel
 import (
 	"encoding/json"
 	"reflect"
+	"sort"
 	"testing"
 )
 
@@ -82,6 +83,19 @@ func TestNativeCapabilityAliasesAndFeatures(t *testing.T) {
 	if !foundTrojanUDP {
 		t.Fatal("trojan native UDP forwarding feature is not published")
 	}
+	for protocol, features := range map[string][]string{
+		"vless":  {"reality-dest-fallback"},
+		"trojan": {"reality-dest-fallback", "probe-fallback"},
+		"anytls": {"probe-fallback"},
+		"naive":  {"probe-fallback"},
+	} {
+		capability, ok := NativeCapabilityFor(protocol)
+		for _, feature := range features {
+			if !ok || !hasCapabilityFeature(capability, feature) {
+				t.Fatalf("%s 没有登记抗探测 feature %q", protocol, feature)
+			}
+		}
+	}
 	socks, ok := NativeCapabilityFor("socks")
 	if !ok || !hasCapabilityFeature(socks, "socks4") || !hasCapabilityFeature(socks, "socks4a") || !hasCapabilityFeature(socks, "socks5") {
 		t.Fatalf("socks capability missing native protocol variants: %#v", socks)
@@ -111,7 +125,7 @@ func hasCapabilityBoundary(capability Capability, want string) bool {
 }
 
 func TestNativeCapabilityReportJSON(t *testing.T) {
-	report := NativeCapabilityReportFor(true)
+	report := BuildNativeCapabilityReport()
 	encoded, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +134,7 @@ func TestNativeCapabilityReportJSON(t *testing.T) {
 	if err := json.Unmarshal(encoded, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.Kernel != "pandora-native" || !decoded.NativeOnly || len(decoded.Capabilities) == 0 {
+	if decoded.Kernel != "pandora-native" || len(decoded.Capabilities) == 0 {
 		t.Fatalf("unexpected capability report: %#v", decoded)
 	}
 	for _, capability := range decoded.Capabilities {
@@ -133,7 +147,7 @@ func TestNativeCapabilityReportJSON(t *testing.T) {
 func TestNativeCoreCapabilityReportIsAvailableBeforeStart(t *testing.T) {
 	core := NewNativeCore(nil)
 	report := core.CapabilityReport()
-	if report.Kernel != core.Type() || !report.NativeOnly || len(report.Capabilities) != 13 {
+	if report.Kernel != core.Type() || len(report.Capabilities) != len(NativeCapabilities()) {
 		t.Fatalf("unexpected native core report: %#v", report)
 	}
 }
@@ -152,4 +166,15 @@ func TestDefaultAdapterRegistryCoversNativeCapabilityMatrix(t *testing.T) {
 	if !types["ss"] {
 		t.Fatal("default adapter registry is missing the stable shadowsocks alias ss")
 	}
+}
+
+// NativeProtocolNames returns the canonical protocol names in stable order.
+func NativeProtocolNames() []string {
+	capabilities := NativeCapabilities()
+	names := make([]string, 0, len(capabilities))
+	for _, capability := range capabilities {
+		names = append(names, capability.Protocol)
+	}
+	sort.Strings(names)
+	return names
 }

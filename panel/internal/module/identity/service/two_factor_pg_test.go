@@ -1,0 +1,199 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/pquerna/otp"
+	"github.com/pquerna/otp/totp"
+
+	"github.com/aegispanel/aegis/internal/pkg/errs"
+)
+
+// codeAt 用设置时给的密钥算 at 时刻的动态码（与验证器 App 同一算法）。
+func codeAt(t *testing.T, secret string, at time.Time) string {
+	t.Helper()
+	c, err := totp.GenerateCodeCustom(secret, at, totp.ValidateOpts{Period: 30, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// enableTwoFactorFor 给一个新账号开好两步验证，返回账号、密钥与恢复码；时钟钉在 now。
+func enableTwoFactorFor(t *testing.T, e *env, ctx context.Context, now time.Time) (uuid.UUID, string, []string) {
+	t.Helper()
+	e.svc.now = func() time.Time { return now }
+	u, err := e.svc.CreateUser(ctx, "tf-"+uuid.NewString()[:8]+"@example.test", "Passw0rd-long-enough")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uctx := asUser(ctx, u.ID)
+	setup, err := e.svc.BeginTwoFactor(uctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if setup.Secret == "" || !strings.HasPrefix(setup.QRPNG, "data:image/png;base64,") || !strings.HasPrefix(setup.URL, "otpauth://totp/") {
+		t.Fatalf("设置返回不完整：%+v", setup)
+	}
+	codes, err := e.svc.EnableTwoFactor(uctx, codeAt(t, setup.Secret, now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.ID, setup.Secret, codes
+}
+
+func TestPGTwoFactorEnableAndVerify(t *testing.T) {
+	e, ctx := newEnv(t)
+	now := time.Date(2026, 11, 13, 8, 0, 10, 0, time.UTC)
+	uid, secret, codes := enableTwoFactorFor(t, e, ctx, now)
+
+	if len(codes) != recoveryCodeCount {
+		t.Fatalf("恢复码 %d 个", len(codes))
+	}
+	st, err := e.svc.MyTwoFactor(asUser(ctx, uid))
+	if err != nil || !st.Enabled || st.RecoveryCodes != recoveryCodeCount {
+		t.Fatalf("现状 %+v %v", st, err)
+	}
+	if on, _ := e.svc.TwoFactorEnabled(ctx, uid); !on {
+		t.Fatal("开启后 TwoFactorEnabled 应为真")
+	}
+	if _, err := e.svc.BeginTwoFactor(asUser(ctx, uid)); errs.As(err).Code != errs.Conflict {
+		t.Fatalf("已开启再生成应 409：%v", err)
+	}
+
+	// 开启用掉的那个时间片不能再用来登录（防重放）
+	if _, err := e.svc.VerifySecondFactor(ctx, uid, codeAt(t, secret, now)); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("同一时间片的码用第二次应拒：%v", err)
+	}
+	// 下一个时间片的码能用一次，再用就拒
+	later := now.Add(30 * time.Second)
+	e.svc.now = func() time.Time { return later }
+	next := codeAt(t, secret, later)
+	if m, err := e.svc.VerifySecondFactor(ctx, uid, next[:3]+" "+next[3:]); err != nil || m != SecondFactorOTP {
+		t.Fatalf("下一片的码（带空格）应通过：%q %v", m, err)
+	}
+	if _, err := e.svc.VerifySecondFactor(ctx, uid, next); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("重放应拒：%v", err)
+	}
+	// 容一个时间片的时钟差，再远就不认
+	e.svc.now = func() time.Time { return later.Add(60 * time.Second) }
+	if _, err := e.svc.VerifySecondFactor(ctx, uid, codeAt(t, secret, later.Add(90*time.Second))); err != nil {
+		t.Fatalf("快一个时间片的码应通过：%v", err)
+	}
+	if _, err := e.svc.VerifySecondFactor(ctx, uid, codeAt(t, secret, later.Add(150*time.Second))); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("快三个时间片的码应拒：%v", err)
+	}
+	if _, err := e.svc.VerifySecondFactor(ctx, uid, "12345x"); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("格式不对应拒：%v", err)
+	}
+
+	// 恢复码只能用一次，大小写与分隔符不论
+	rc := strings.ToUpper(codes[0])
+	if m, err := e.svc.VerifySecondFactor(ctx, uid, rc); err != nil || m != SecondFactorRecovery {
+		t.Fatalf("恢复码应通过：%q %v", m, err)
+	}
+	if _, err := e.svc.VerifySecondFactor(ctx, uid, codes[0]); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("恢复码用第二次应拒：%v", err)
+	}
+	if st, _ := e.svc.MyTwoFactor(asUser(ctx, uid)); st.RecoveryCodes != recoveryCodeCount-1 {
+		t.Fatalf("剩余恢复码 %d", st.RecoveryCodes)
+	}
+	var used int
+	if err := e.row(ctx, `SELECT count(*) FROM audit_events WHERE action = ? AND resource_id = ?`, ActionTwoFactorRecoveryUsed, uid).Scan(&used); err != nil || used != 1 {
+		t.Fatalf("恢复码审计 %d %v", used, err)
+	}
+}
+
+func TestPGTwoFactorEnableRejectsWrongCode(t *testing.T) {
+	e, ctx := newEnv(t)
+	u, err := e.svc.CreateUser(ctx, "tf-wrong@example.test", "Passw0rd-long-enough")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uctx := asUser(ctx, u.ID)
+	if _, err := e.svc.EnableTwoFactor(uctx, "123456"); errs.As(err).Code != errs.Conflict {
+		t.Fatalf("没生成密钥就确认应 409：%v", err)
+	}
+	setup, err := e.svc.BeginTwoFactor(uctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := codeAt(t, setup.Secret, time.Now().Add(10*time.Minute))
+	if _, err := e.svc.EnableTwoFactor(uctx, wrong); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("错码确认应拒：%v", err)
+	}
+	if on, _ := e.svc.TwoFactorEnabled(ctx, u.ID); on {
+		t.Fatal("错码不该开启")
+	}
+	// 待开启时不算开着：登录照常一步
+	if _, err := e.svc.VerifySecondFactor(ctx, u.ID, codeAt(t, setup.Secret, time.Now())); !errors.Is(err, ErrTwoFactorNotEnabled) {
+		t.Fatalf("待开启时验码应回没开启：%v", err)
+	}
+}
+
+func TestPGTwoFactorDisableAndAdminReset(t *testing.T) {
+	e, ctx := newEnv(t)
+	now := time.Date(2026, 11, 13, 9, 0, 5, 0, time.UTC)
+	uid, secret, codes := enableTwoFactorFor(t, e, ctx, now)
+	uctx := asUser(ctx, uid)
+	later := now.Add(30 * time.Second)
+	e.svc.now = func() time.Time { return later }
+
+	err := e.svc.DisableTwoFactor(uctx, "wrong-password-1", codeAt(t, secret, later))
+	if errs.As(err).Fields["password"] == "" {
+		t.Fatalf("口令错应标到 password：%v", err)
+	}
+	if err := e.svc.DisableTwoFactor(uctx, "Passw0rd-long-enough", "000000"); !errors.Is(err, ErrSecondFactorInvalid) {
+		t.Fatalf("码错应拒：%v", err)
+	}
+	if on, _ := e.svc.TwoFactorEnabled(ctx, uid); !on {
+		t.Fatal("没关成不该关掉")
+	}
+	if err := e.svc.DisableTwoFactor(uctx, "Passw0rd-long-enough", codes[1]); err != nil {
+		t.Fatalf("口令加恢复码应能关：%v", err)
+	}
+	if on, _ := e.svc.TwoFactorEnabled(ctx, uid); on {
+		t.Fatal("关闭后应为假")
+	}
+	var left int
+	if err := e.row(ctx, `SELECT count(*) FROM user_totp_recovery WHERE user_id = ?`, uid).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("关闭后恢复码应清空：%d %v", left, err)
+	}
+
+	// 后台替用户关闭：没开的 409，开着的关掉并写审计
+	if err := e.svc.AdminResetTwoFactor(asAdmin(ctx, uuid.New()), uid, ""); !errors.Is(err, ErrTwoFactorNotEnabled) {
+		t.Fatalf("没开时应 409：%v", err)
+	}
+	uid2, _, _ := enableTwoFactorFor(t, e, ctx, now)
+	if err := e.svc.AdminResetTwoFactor(asAdmin(ctx, uuid.New()), uid2, "手机丢了"); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := e.svc.TwoFactorEnabled(ctx, uid2); on {
+		t.Fatal("后台关闭后应为假")
+	}
+	var reason string
+	if err := e.row(ctx, `SELECT data->>'reason' FROM audit_events WHERE action = ? AND resource_id = ?`, ActionTwoFactorReset, uid2).Scan(&reason); err != nil || reason != "手机丢了" {
+		t.Fatalf("后台关闭审计 %q %v", reason, err)
+	}
+}
+
+// 密钥按账号封存：把别人的密文挪过来解不开，验码失败而不是认成别人的码。
+func TestPGTwoFactorSecretBoundToUser(t *testing.T) {
+	e, ctx := newEnv(t)
+	now := time.Date(2026, 11, 13, 10, 0, 5, 0, time.UTC)
+	a, secretA, _ := enableTwoFactorFor(t, e, ctx, now)
+	b, _, _ := enableTwoFactorFor(t, e, ctx, now)
+	if err := e.exec(ctx, `UPDATE user_totp SET secret_enc = (SELECT secret_enc FROM user_totp WHERE user_id = ?) WHERE user_id = ?`, a, b); err != nil {
+		t.Fatal(err)
+	}
+	later := now.Add(30 * time.Second)
+	e.svc.now = func() time.Time { return later }
+	if _, err := e.svc.VerifySecondFactor(ctx, b, codeAt(t, secretA, later)); err == nil {
+		t.Fatal("挪来的密文不该能验过")
+	}
+}

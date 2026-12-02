@@ -1,0 +1,229 @@
+[
+  {
+    "node_type": "vless",
+    "stored_xboard": {
+      "dest": "www.apple.com:443",
+      "network": "tcp",
+      "security": "reality",
+      "short_ids": [
+        "0a1b2c3d"
+      ],
+      "public_key": "4AivfVM4IIPkDufX8shD0J5tViX9CYc_3yKZ9Vn_HyM",
+      "fingerprint": "chrome",
+      "private_key": "NF2h6ozOcOEIXDkOgjgoYhUIyuLM4ORHo-VrQu4gOa8",
+      "server_names": [
+        "www.apple.com"
+      ]
+    },
+    "expect_kernel": {
+      "dest": "www.apple.com:443",
+      "network": "tcp",
+      "security": "reality",
+      "short_ids": [
+        "0a1b2c3d"
+      ],
+      "public_key": "4AivfVM4IIPkDufX8shD0J5tViX9CYc_3yKZ9Vn_HyM",
+      "fingerprint": "chrome",
+      "private_key": "NF2h6ozOcOEIXDkOgjgoYhUIyuLM4ORHo-VrQu4gOa8",
+      "server_names": [
+        "www.apple.com"
+      ]
+    }
+  },
+  {
+    "node_type": "vless",
+    "stored_xboard": {
+      "tls": 1,
+      "network": "tcp"
+    },
+    "expect_kernel": {
+      "tls": true,
+      "network": "tcp"
+    }
+  },
+  {
+    "node_type": "mieru",
+    "stored_xboard": {},
+    "expect_kernel": {}
+  },
+  {
+    "node_type": "naive",
+    "stored_xboard": {
+      "tls": true,
+      "key_path": "/etc/aegis-nodeagent/tls/key.pem",
+      "cert_path": "/etc/aegis-nodeagent/tls/cert.pem",
+      "masquerade": {
+        "url": "http://example.com",
+        "type": "proxy",
+        "rewrite_host": true
+      },
+      "server_name": "node.example.com"
+    },
+    "expect_kernel": {
+      "tls": true,
+      "key_path": "/etc/aegis-nodeagent/tls/key.pem",
+      "cert_path": "/etc/aegis-nodeagent/tls/cert.pem",
+      "masquerade": {
+        "url": "http://example.com",
+        "type": "proxy",
+        "rewrite_host": true
+      },
+      "server_name": "node.example.com"
+    }
+  },
+  {
+    "node_type": "juicity",
+    "stored_xboard": {
+      "tls": true,
+      "key_path": "/etc/aegis-nodeagent/tls/key.pem",
+      "cert_path": "/etc/aegis-nodeagent/tls/cert.pem",
+      "server_name": "node.example.com"
+    },
+    "expect_kernel": {
+      "tls": true,
+      "key_path": "/etc/aegis-nodeagent/tls/key.pem",
+      "cert_path": "/etc/aegis-nodeagent/tls/cert.pem",
+      "server_name": "node.example.com"
+    }
+  },
+  {
+    "node_type": "shadowtls",
+    "stored_xboard": {
+      "method": "aes-256-gcm",
+      "password": "fakeStlsPass001",
+      "server_key": "ZmFrZS1zZXJ2ZXIta2V5LTAxOQ==",
+      "handshake_port": 443,
+      "handshake_server": "www.microsoft.com"
+    },
+    "expect_kernel": {
+      "method": "aes-256-gcm",
+      "password": "fakeStlsPass001",
+      "server_key": "ZmFrZS1zZXJ2ZXIta2V5LTAxOQ==",
+      "handshake_port": 443,
+      "handshake_server": "www.microsoft.com"
+    }
+  },
+  {
+    "node_type": "shadowsocks",
+    "stored_xboard": {
+      "cipher": "aes-256-gcm"
+    },
+    "expect_kernel": {
+      "method": "aes-256-gcm"
+    }
+  },
+  {
+    "node_type": "shadowsocks",
+    "stored_xboard": {
+      "cipher": "aes-128-gcm"
+    },
+    "expect_kernel": {
+      "method": "aes-128-gcm"
+    }
+  },
+  {
+    "node_type": "vless",
+    "stored_xboard": {
+      "tls": false,
+      "network": "tcp"
+    },
+    "expect_kernel": {
+      "tls": false,
+      "network": "tcp"
+    }
+  },
+  {
+    "node_type": "vless",
+    "stored_xboard": {
+      "dest": "www.apple.com:443",
+      "network": "tcp",
+      "security": "reality",
+      "short_ids": [
+        "1a2b3c4d"
+      ],
+      "public_key": "nCCRhO8jZuvNJWqHHk5ZvSSOeqQ-p3aiOA4oFbX5EC0",
+      "fingerprint": "chrome",
+      "private_key": "DW0FPJZ6KRhnWdZx5FumHMJlWtm_QGc2e3McEoKxJKM",
+      "server_names": [
+        "www.apple.com"
+      ]
+    },
+    "expect_kernel": {
+      "dest": "www.apple.com:443",
+      "network": "tcp",
+      "security": "reality",
+      "short_ids": [
+        "1a2b3c4d"
+      ],
+      "public_key": "nCCRhO8jZuvNJWqHHk5ZvSSOeqQ-p3aiOA4oFbX5EC0",
+      "fingerprint": "chrome",
+      "private_key": "DW0FPJZ6KRhnWdZx5FumHMJlWtm_QGc2e3McEoKxJKM",
+      "server_names": [
+        "www.apple.com"
+      ]
+    }
+  },
+  {
+    "node_type": "vless",
+    "stored_xboard": {
+      "dest": "www.apple.com:443",
+      "network": "tcp",
+      "security": "reality",
+      "short_ids": [
+        "2a3b4c5d"
+      ],
+      "public_key": "ukgepOIWKUmqlTui5ApNexFeFNXdC_PuDiv75g5hQlk",
+      "fingerprint": "chrome",
+      "private_key": "2Jnm--0Nr3YlgsMuyFKAR2fTdydQcGB8hPYKEdSGrlE",
+      "server_names": [
+        "www.apple.com"
+      ]
+    },
+    "expect_kernel": {
+      "dest": "www.apple.com:443",
+      "network": "tcp",
+      "security": "reality",
+      "short_ids": [
+        "2a3b4c5d"
+      ],
+      "public_key": "ukgepOIWKUmqlTui5ApNexFeFNXdC_PuDiv75g5hQlk",
+      "fingerprint": "chrome",
+      "private_key": "2Jnm--0Nr3YlgsMuyFKAR2fTdydQcGB8hPYKEdSGrlE",
+      "server_names": [
+        "www.apple.com"
+      ]
+    }
+  },
+  {
+    "node_type": "vless",
+    "stored_xboard": {
+      "network": "tcp",
+      "security": "none"
+    },
+    "expect_kernel": {
+      "network": "tcp",
+      "security": "none"
+    }
+  },
+  {
+    "node_type": "vless",
+    "stored_xboard": {
+      "mtu": 1350,
+      "tti": 50,
+      "network": "mkcp",
+      "security": "none",
+      "congestion": true,
+      "uplink_capacity": 50,
+      "downlink_capacity": 100
+    },
+    "expect_kernel": {
+      "mtu": 1350,
+      "tti": 50,
+      "network": "mkcp",
+      "security": "none",
+      "congestion": true,
+      "uplink_capacity": 50,
+      "downlink_capacity": 100
+    }
+  }
+]

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# 推送前对将要推出去的提交再跑一遍公开与私有 gitleaks：
+# 提交钩子只看当次暂存，私有规则后来补的词、或从旧分支合进来的提交都会漏，这里兜底。
+set -euo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-push: 未安装 gitleaks，拒绝推送" >&2
+  exit 1
+fi
+
+root="$(git rev-parse --show-toplevel)"
+main_root="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"
+private=""
+for p in "$root/ops-local/gitleaks-private.toml" "$main_root/ops-local/gitleaks-private.toml"; do
+  if [[ -f "$p" ]]; then private="$p"; break; fi
+done
+
+zero=0000000000000000000000000000000000000000
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [[ "$local_sha" == "$zero" ]] && continue # 删除远端分支，不扫
+  if [[ "$remote_sha" == "$zero" ]]; then
+    range="$local_sha --not --remotes" # 新分支：只扫远端还没有的提交
+  else
+    range="$remote_sha..$local_sha"
+  fi
+  gitleaks git --log-opts="$range" --redact --no-banner --config "$root/.gitleaks.toml" "$root"
+  if [[ -n "$private" ]]; then
+    gitleaks git --log-opts="$range" --redact --no-banner --config "$private" "$root"
+  else
+    echo "pre-push: 找不到私有规则 ops-local/gitleaks-private.toml，拒绝推送" >&2
+    exit 1
+  fi
+done

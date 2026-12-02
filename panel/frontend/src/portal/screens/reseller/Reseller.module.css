@@ -1,0 +1,325 @@
+/* 分销中心：总览主卡、品牌名行、筛选、每一份的列表、弹层表单 */
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.form,
+.sheet {
+  display: grid;
+  gap: 14px;
+}
+
+.form {
+  padding: 20px;
+  background: var(--surface);
+  border-radius: var(--card-radius, 20px);
+  box-shadow: var(--lift);
+}
+
+.heroTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lbl {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+.counts {
+  display: flex;
+  gap: 20px;
+  margin: 0;
+}
+
+.counts div {
+  display: grid;
+  gap: 2px;
+  text-align: right;
+}
+
+.counts dt {
+  color: var(--text-3);
+  font-size: 0.8125rem;
+}
+
+.counts dd {
+  margin: 0;
+}
+
+.countBtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 1.375rem;
+  cursor: pointer;
+}
+
+.countBtn:hover,
+.countBtn:focus-visible {
+  color: var(--brand-ink);
+}
+
+/* 「自己试也会开始计时」：警示色淡底，文字用正文色保证对比度，不只靠颜色（开头写「注意」） */
+.selfTest {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--card-radius-sm, 12px);
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: var(--card-radius-sm, 16px);
+  background: var(--surface);
+  box-shadow: var(--lift);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.brandRow > span:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.brandRow small {
+  color: var(--text-3);
+  font-size: 0.8125rem;
+}
+
+.brandVal {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.exportActs {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--card-radius-sm, 16px);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.bulk > span {
+  margin-right: auto;
+}
+
+.list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--card-radius-sm, 16px);
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.item[data-picked] {
+  background: var(--brand-soft);
+}
+
+.itemMain {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.itemHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.itemName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemSub {
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.linkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.link {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.textBtn {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.itemActs {
+  display: flex;
+  gap: 6px;
+}
+
+.empty,
+.faint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.empty {
+  padding: 28px 0;
+}
+
+.field {
+  display: grid;
+  gap: 8px;
+}
+
+.fieldLabel {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+.fileBtn {
+  justify-self: start;
+  color: var(--brand-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fileBtn:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.875rem;
+}
+
+/* 续费弹窗的规则说明：三种情况一条一行 */
+.rulesLead {
+  margin: 0;
+}
+
+.rules {
+  margin: 6px 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 4px;
+}
+
+@media (max-width: 959px) {
+  .page,
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .filters [role='radiogroup'] {
+    flex-wrap: wrap;
+  }
+
+  .item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .itemActs {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
+
+  .itemActs > * {
+    flex: 1;
+  }
+
+  .textBtn {
+    min-height: 44px;
+    padding: 0 6px;
+  }
+
+  .counts {
+    gap: 14px;
+  }
+}

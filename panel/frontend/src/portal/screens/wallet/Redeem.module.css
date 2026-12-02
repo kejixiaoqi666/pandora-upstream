@@ -1,0 +1,86 @@
+.p {
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
+  margin: 0 0 16px;
+}
+
+.code {
+  font-family: var(--font-display);
+  font-size: calc(1.0625rem * var(--ts-l, 1));
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.go {
+  margin-top: 16px;
+}
+
+.link {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  margin: 14px auto 0;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
+  text-align: center;
+}
+
+.link:hover {
+  color: var(--text);
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.gc {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 16px;
+  padding: 18px 20px;
+  border-radius: var(--card-radius, 18px);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.gcName {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: calc(1.5rem * var(--ts-l, 1));
+  color: var(--text);
+}
+
+.gcCode {
+  font-size: 0.8125rem;
+  color: var(--text-3);
+}
+
+.gcNote {
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  margin: 2px 0 0;
+}
+
+.error {
+  font-size: 0.84375rem;
+  color: var(--danger);
+  margin: 10px 2px 0;
+}
+
+.hint {
+  font-size: 0.84375rem;
+  color: var(--text-3);
+  margin: 4px 6px;
+}
+
+.history {
+  margin-top: 34px;
+}
+
+.historyTitle {
+  margin: 0 4px 10px;
+}

@@ -7,8 +7,10 @@
     ],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "jsx": "react-jsx",
     "types": [
-      "node"
+      "node",
+      "vite/client"
     ],
     "strict": true,
     "noUncheckedIndexedAccess": true,

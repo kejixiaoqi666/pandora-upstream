@@ -1,8 +1,3 @@
-// [INPUT]: 依赖 adapter.go 的 Adapter 契约与 DataPlane，依赖 vless_request.go 的 vlessDestination，依赖 core 的用户与 route 的路由
-// [OUTPUT]: 对外提供 proxyAdapter（经 newSOCKSAdapter / newHTTPProxyAdapter 注册）的 Protocol、Validate、Start、用户表与计量方法、Close
-// [POS]: kernel 的 socks 与 http 入站共用适配器：SOCKS4/4a/5 CONNECT、HTTP CONNECT 与正向 GET，认证绑定面板下发的用户 UUID；SOCKS5 UDP ASSOCIATE 在 proxy_udp.go
-// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-
 package kernel
 
 import (
@@ -11,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"net/http"
@@ -34,10 +30,11 @@ type proxyAdapter struct {
 	spec     InboundSpec
 	mu       sync.RWMutex
 	users    map[string]proxyUser
-	traffic  map[int64]core.UserTraffic
-	online   map[int64]map[string]struct{}
+	sessions userSessions
+	online   onlineDevices
 	listener net.Listener
 	plane    DataPlane
+	connErr  connErrorReporter
 	limiters core.SpeedLimiters
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -45,11 +42,6 @@ type proxyAdapter struct {
 	closed   bool
 	active   map[net.Conn]struct{}
 	wg       sync.WaitGroup
-}
-
-type proxyUser struct {
-	user     core.User
-	password string
 }
 
 func newSOCKSAdapter(spec InboundSpec) (Adapter, error) {
@@ -62,8 +54,8 @@ func newHTTPProxyAdapter(spec InboundSpec) (Adapter, error) {
 
 func newProxyAdapter(protocol string, spec InboundSpec) (Adapter, error) {
 	return &proxyAdapter{protocol: protocol, spec: spec,
-		users: make(map[string]proxyUser), traffic: make(map[int64]core.UserTraffic),
-		online: make(map[int64]map[string]struct{}), active: make(map[net.Conn]struct{})}, nil
+		users:  make(map[string]proxyUser),
+		active: make(map[net.Conn]struct{})}, nil
 }
 
 func (a *proxyAdapter) Protocol() string { return a.protocol }
@@ -83,7 +75,7 @@ func (a *proxyAdapter) Validate(spec InboundSpec) error {
 		return fmt.Errorf("native %s rejects unsupported security %q", a.protocol, security)
 	}
 	if enabled, ok := spec.Config.Raw["tls"].(bool); ok && enabled {
-		if _, _, err := loadInboundTLSConfig(spec.Config.Raw); err != nil {
+		if err := validateInboundTLSConfig(spec.Config.Raw); err != nil {
 			return err
 		}
 	}
@@ -99,7 +91,7 @@ func (a *proxyAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		a.mu.Unlock()
 		return fmt.Errorf("native %s adapter already started or closed", a.protocol)
 	}
-	tlsConfig, _, err := loadInboundTLSConfig(spec.Config.Raw)
+	tlsConfig, _, err := loadInboundTLSConfig(spec.Config.Raw, hooks.Certs)
 	if err != nil {
 		a.mu.Unlock()
 		return err
@@ -117,6 +109,7 @@ func (a *proxyAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		ln = tls.NewListener(ln, tlsConfig.Clone())
 	}
 	a.spec, a.plane, a.tls = spec, hooks.DataPlane, tlsConfig
+	a.connErr = newConnErrorReporter(hooks, spec, a.protocol)
 	a.ctx, a.cancel = context.WithCancel(parent)
 	a.listener = ln
 	a.mu.Unlock()
@@ -127,39 +120,42 @@ func (a *proxyAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 
 func (a *proxyAdapter) acceptLoop() {
 	defer a.wg.Done()
-	for {
-		conn, err := a.listener.Accept()
-		if err != nil {
-			a.mu.RLock()
-			closed := a.closed
-			a.mu.RUnlock()
-			if closed || a.ctx.Err() != nil {
-				return
-			}
-			continue
-		}
+	runAcceptLoop(a.ctx.Done(), a.listener.Accept, func(conn net.Conn) {
 		a.mu.Lock()
 		if a.closed {
 			a.mu.Unlock()
 			_ = conn.Close()
-			continue
+			return
 		}
 		a.active[conn] = struct{}{}
 		a.wg.Add(1)
 		ctx := a.ctx
 		a.mu.Unlock()
-		go func() {
+		goGuarded(conn, func() {
 			defer a.wg.Done()
 			defer a.removeActive(conn)
 			_ = a.handleConn(ctx, conn)
-		}()
-	}
+		})
+	})
 }
 
+// handleConn 是会话入口，失败在这里统一上报。启用 TLS 时握手由 tls.Listener
+// 推迟到第一次读，所以握手失败也从这里冒出来：按连接上的握手状态区分阶段。
 func (a *proxyAdapter) handleConn(ctx context.Context, conn net.Conn) error {
+	err := a.serveConn(ctx, conn)
+	stage := StageSession
+	if tlsConn, ok := conn.(*tls.Conn); ok && !tlsConn.ConnectionState().HandshakeComplete {
+		stage = StageTLSHandshake
+	}
+	a.connErr.conn(stage, conn, err)
+	return err
+}
+
+func (a *proxyAdapter) serveConn(ctx context.Context, conn net.Conn) error {
 	defer conn.Close()
+	epoch := a.sessions.epoch()
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	reader := bufio.NewReaderSize(conn, 32<<10)
+	reader := bufio.NewReaderSize(conn, ssHeaderReadBuffer)
 	var user core.User
 	var destination vlessDestination
 	var command byte
@@ -177,11 +173,16 @@ func (a *proxyAdapter) handleConn(ctx context.Context, conn net.Conn) error {
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
 		return err
 	}
-	ip := remoteIP(conn.RemoteAddr())
-	if !a.enterDevice(user, ip) {
-		return fmt.Errorf("%s device limit", a.protocol)
+	sess := a.sessions.open(user, epoch, conn)
+	if sess == nil {
+		return errSessionRevoked
 	}
-	defer a.leaveDevice(user, ip)
+	defer sess.close()
+	ip := remoteIP(conn.RemoteAddr())
+	if !a.online.enter(user, ip) {
+		return base.DeviceLimitError(a.protocol)
+	}
+	defer a.online.leave(user, ip)
 	if a.protocol == "socks" && command == 3 {
 		return a.handleSOCKSUDP(ctx, conn, user, reader, ip)
 	}
@@ -189,7 +190,7 @@ func (a *proxyAdapter) handleConn(ctx context.Context, conn net.Conn) error {
 		return a.handleHTTPForward(ctx, conn, user, destination, httpRequest, ip)
 	}
 	sourceIP, _ := netip.ParseAddr(ip)
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: a.protocol, SourceIP: sourceIP}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: a.protocol, SourceIP: sourceIP, UserID: user.ID}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		if a.protocol == "http" {
@@ -217,27 +218,7 @@ func (a *proxyAdapter) handleConn(ctx context.Context, conn net.Conn) error {
 	if reader.Buffered() > 0 {
 		proxyConn = &bufferedNetConn{Conn: conn, reader: reader}
 	}
-	var copyWG sync.WaitGroup
-	copyWG.Add(2)
-	go func() {
-		n, _ := core.SpeedLimitedCopy(upstream, proxyConn, a.limiters.For(user))
-		a.addTraffic(user, n, 0)
-		if cw, ok := upstream.(interface{ CloseWrite() error }); ok {
-			_ = cw.CloseWrite()
-		}
-		copyWG.Done()
-	}()
-	go func() {
-		n, _ := core.SpeedLimitedCopy(conn, upstream, a.limiters.For(user))
-		a.addTraffic(user, 0, n)
-		// 上游关掉写端时，这个关闭要传给客户端，否则它收不到 EOF，
-		// 会一直等到自己超时——连接也就一直不释放。
-		if cw, ok := conn.(interface{ CloseWrite() error }); ok {
-			_ = cw.CloseWrite()
-		}
-		copyWG.Done()
-	}()
-	copyWG.Wait()
+	sess.relay(proxyConn, upstream, core.RelayOptions{Limiter: a.limiters.For(user)})
 	return nil
 }
 
@@ -277,7 +258,7 @@ func (a *proxyAdapter) readSOCKS(reader *bufio.Reader, conn net.Conn) (core.User
 	}
 	if !found {
 		_, _ = conn.Write([]byte{5, 0xff})
-		return core.User{}, out, 0, 0, fmt.Errorf("socks5 authentication method rejected")
+		return core.User{}, out, 0, 0, base.MarkConnError(base.ConnErrAuth, fmt.Errorf("socks5 authentication method rejected"))
 	}
 	if _, err := conn.Write([]byte{5, auth}); err != nil {
 		return core.User{}, out, 0, 0, err
@@ -303,7 +284,7 @@ func (a *proxyAdapter) readSOCKS(reader *bufio.Reader, conn net.Conn) (core.User
 		user, ok = a.lookupCredential(string(name), string(password))
 		if !ok {
 			_, _ = conn.Write([]byte{1, 1})
-			return core.User{}, out, 0, 0, fmt.Errorf("socks5 credentials rejected")
+			return core.User{}, out, 0, 0, base.MarkAuthAttempt(fmt.Errorf("socks5 credentials rejected"), append(append([]byte(nil), name...), password...))
 		}
 		if _, err := conn.Write([]byte{1, 0}); err != nil {
 			return core.User{}, out, 0, 0, err
@@ -359,7 +340,7 @@ func (a *proxyAdapter) readSOCKS4(reader *bufio.Reader, conn net.Conn) (core.Use
 		user, ok := a.lookupCredential(name, name)
 		if !ok {
 			_ = writeSOCKS4Reply(conn, 93, out)
-			return core.User{}, out, 0, fmt.Errorf("socks4 credentials rejected")
+			return core.User{}, out, 0, base.MarkConnError(base.ConnErrAuth, fmt.Errorf("socks4 credentials rejected"))
 		}
 		return user, out, 1, nil
 	}
@@ -372,7 +353,7 @@ func (a *proxyAdapter) readSOCKS4(reader *bufio.Reader, conn net.Conn) (core.Use
 	user, ok := a.lookupCredential(name, name)
 	if !ok {
 		_ = writeSOCKS4Reply(conn, 93, out)
-		return core.User{}, out, 0, fmt.Errorf("socks4 credentials rejected")
+		return core.User{}, out, 0, base.MarkConnError(base.ConnErrAuth, fmt.Errorf("socks4 credentials rejected"))
 	}
 	return user, out, 1, nil
 }
@@ -432,13 +413,13 @@ func (a *proxyAdapter) readHTTP(reader *bufio.Reader, conn net.Conn) (core.User,
 	}
 	if !ok {
 		_, _ = io.WriteString(conn, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=Pandora\r\nConnection: close\r\n\r\n")
-		return core.User{}, out, nil, fmt.Errorf("http proxy authentication required")
+		return core.User{}, out, nil, base.MarkConnError(base.ConnErrAuth, fmt.Errorf("http proxy authentication required"))
 	}
 	if user, valid := a.lookupCredential(name, password); valid {
 		return user, out, req, nil
 	}
 	_, _ = io.WriteString(conn, "HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\n\r\n")
-	return core.User{}, out, nil, fmt.Errorf("http proxy credentials rejected")
+	return core.User{}, out, nil, base.MarkAuthAttempt(fmt.Errorf("http proxy credentials rejected"), []byte(name+":"+password))
 }
 
 func proxyHostPort(raw string, getDefault bool) (string, string, error) {
@@ -454,7 +435,7 @@ func proxyHostPort(raw string, getDefault bool) (string, string, error) {
 
 func (a *proxyAdapter) handleHTTPForward(ctx context.Context, conn net.Conn, user core.User, destination vlessDestination, req *http.Request, ip string) error {
 	sourceIP, _ := netip.ParseAddr(ip)
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "http", SourceIP: sourceIP}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "http", SourceIP: sourceIP, UserID: user.ID}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		return err
@@ -584,77 +565,30 @@ func (a *proxyAdapter) UpsertUsers(users []core.User) error {
 
 func (a *proxyAdapter) DelUsers(ids []string) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	var removed []int64
 	for _, id := range ids {
 		name := strings.TrimSpace(id)
 		// 顺手丢掉这个用户的令牌桶，否则用户删了桶还留着。
 		if entry, ok := a.users[name]; ok {
 			a.limiters.Remove(entry.user.ID)
+			removed = append(removed, entry.user.ID)
 		}
 		delete(a.users, name)
 	}
+	a.mu.Unlock()
+	// 先删表、再踢线（锁外关）：已有的长连接、mux / QUIC 会话随之断开。
+	a.sessions.revoke(removed)
 	return nil
 }
 
 func (a *proxyAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([]core.UserTraffic, 0, len(a.traffic))
-	for id, traffic := range a.traffic {
-		if traffic.Upload != 0 || traffic.Download != 0 {
-			out = append(out, traffic)
-		}
-		delete(a.traffic, id)
-	}
-	return out, nil
+	return a.sessions.snapshot(), nil
 }
 
-func (a *proxyAdapter) OnlineIPs() map[int64][]string {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	out := make(map[int64][]string, len(a.online))
-	for id, ips := range a.online {
-		for ip := range ips {
-			out[id] = append(out[id], ip)
-		}
-	}
-	return out
-}
-
-func (a *proxyAdapter) enterDevice(user core.User, ip string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	set := a.online[user.ID]
-	if set == nil {
-		set = make(map[string]struct{})
-		a.online[user.ID] = set
-	}
-	if _, exists := set[ip]; !exists && user.DeviceLimit > 0 && len(set) >= user.DeviceLimit {
-		return false
-	}
-	set[ip] = struct{}{}
-	return true
-}
-
-func (a *proxyAdapter) leaveDevice(user core.User, ip string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if set := a.online[user.ID]; set != nil {
-		delete(set, ip)
-		if len(set) == 0 {
-			delete(a.online, user.ID)
-		}
-	}
-}
+func (a *proxyAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 
 func (a *proxyAdapter) addTraffic(user core.User, upload, download int64) {
-	a.mu.Lock()
-	t := a.traffic[user.ID]
-	t.ID = user.ID
-	t.Upload += upload
-	t.Download += download
-	a.traffic[user.ID] = t
-	a.mu.Unlock()
+	a.sessions.add(user.ID, upload, download)
 }
 
 func (a *proxyAdapter) Close() error {
@@ -695,3 +629,15 @@ type bufferedNetConn struct {
 }
 
 func (c *bufferedNetConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
+
+func (a *proxyAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *proxyAdapter) usersBeforeStart() {}
+
+func (a *proxyAdapter) userSessionTable() *userSessions { return &a.sessions }
+func (c *bufferedNetConn) CloseWrite() error            { return closeWriteOf(c.Conn) }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *proxyAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
+}

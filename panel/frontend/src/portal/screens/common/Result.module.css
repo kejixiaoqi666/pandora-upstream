@@ -1,0 +1,109 @@
+.page {
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: calc(1.5rem * var(--ts-l, 1));
+  font-weight: 600;
+  color: var(--text);
+}
+
+.next {
+  border-radius: var(--card-radius, 20px);
+  padding: 20px 20px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.card {
+  border-radius: 22px;
+  padding: 20px 22px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.label {
+  margin: 18px 0 8px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.label:first-child {
+  margin-top: 0;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.list li {
+  position: relative;
+  display: block;
+  padding: 0 0 0 16px;
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+  line-height: 1.7;
+  color: var(--text);
+}
+
+.list li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 10px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.text {
+  margin: 0;
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+  line-height: 1.7;
+  color: var(--text);
+}
+
+.again {
+  margin: 14px 0 0;
+  font-size: 0.84375rem;
+  color: var(--ok);
+}
+
+@media (max-width: 959px) {
+  .next,
+  .card {
+    padding: 18px 18px;
+    border-radius: var(--card-radius, 20px);
+  }
+}
+
+/* 胶囊界面：大圆角收到 16px（取自 ez-theme） */
+:global(:root[data-skin='capsule']) .next {
+  border-radius: 16px;
+}
+
+:global(:root[data-skin='capsule']) .card {
+  border-radius: 16px;
+}
+
+:global(:root[data-skin='capsule']) .next,
+:global(:root[data-skin='capsule']) .card {
+  border-radius: 16px;
+}

@@ -1,0 +1,101 @@
+.box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+
+.net {
+  align-self: center;
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.rowMain {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.label {
+  font-size: 0.78125rem;
+  color: var(--text-3);
+}
+
+.big {
+  font-family: var(--font-display);
+  font-size: calc(1.625rem * var(--ts-l, 1));
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.addr {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.84375rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.copy {
+  all: unset;
+  flex: none;
+  cursor: pointer;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  font-size: 0.8125rem;
+  color: var(--text);
+}
+
+.copy:hover {
+  box-shadow: 0 0 0 1px var(--brand-line);
+}
+
+.copy:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.timer {
+  align-self: center;
+  font-size: 0.84375rem;
+  color: var(--text-2);
+}
+
+.warn {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--warn-soft, var(--surface-2));
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.alt {
+  align-self: center;
+  font-size: 0.8125rem;
+  color: var(--text-3);
+}
+
+.alt a {
+  color: var(--brand);
+}

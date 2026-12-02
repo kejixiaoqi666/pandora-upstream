@@ -1,14 +1,11 @@
-/**
- * [INPUT]: 依赖 ../types 的 MockModule / MockContext，依赖 ./billing-store 的 stalePendingCount
- * [OUTPUT]: 对外提供 dash 模块的假接口 MockModule
- * [POS]: dev/mock/admin 的「仪表盘（后台-01）」假接口；八个只读接口，形状、权限、参数校验与错误码照 api-contract.md 后台-01（含待补·后端字段）与 DASH-01 冻结契约。数据按日期确定性生成，概览的今日 / 昨日与收入趋势的最后两天是同一组数；「超时未支付订单」从订单假后端实时数（billing-store 的 stalePendingCount），点进订单页待支付筛选能对上
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { MockContext, MockModule } from '../types.ts'
 import { stalePendingCount } from './billing-store.ts'
+import { pendingApplicationCount } from './reseller.ts'
+import { recordAdminAudit } from './security.ts'
+import { certAttentionSummary, nodeTrafficRows, offlineNodes, reportNodeCounts } from './nodes.ts'
 
 // ---------------------------------------------------------------------------
-// 确定性的伪数据：同一天、同一币种得到同一组数，刷新不跳
+// 确定性的伪数据：同一天得到同一组数，刷新不跳
 // ---------------------------------------------------------------------------
 const DAY_MS = 86_400_000
 
@@ -17,14 +14,11 @@ function wave(i: number, seed: number): number {
 }
 
 /** 距今 daysAgo 天那一天的收入拆分（分）；天序号按绝对日期取，跨请求一致 */
-function dailyRevenue(currency: string, daysAgo: number) {
+function dailyRevenue(daysAgo: number) {
   const dayIndex = Math.floor(Date.now() / DAY_MS) - daysAgo
-  const cny = currency === 'CNY'
-  const base = cny ? 620_000 : 82_000
-  const amp = cny ? 380_000 : 52_000
-  const credit = Math.max(0, Math.round(base + amp * wave(dayIndex, cny ? 1 : 3)))
+  const credit = Math.max(0, Math.round(620_000 + 380_000 * wave(dayIndex, 1)))
   const debit = dayIndex % 9 === 0 ? Math.round(credit * 0.04) : 0
-  const adjustment = dayIndex % 13 === 0 ? (cny ? -5_000 : 1_200) : 0
+  const adjustment = dayIndex % 13 === 0 ? -5_000 : 0
   return { credit, debit, adjustment, net: credit - debit + adjustment }
 }
 
@@ -39,10 +33,10 @@ function micros(at: Date): string {
   return at.toISOString().replace(/\.(\d{3})Z$/, '.$1000Z')
 }
 
-function sumNet(currency: string, from: number, to: number, pick: 'net' | 'actual' | 'adjustment' = 'net'): number {
+function sumNet(from: number, to: number, pick: 'net' | 'actual' | 'adjustment' = 'net'): number {
   let sum = 0
   for (let i = from; i < to; i++) {
-    const r = dailyRevenue(currency, i)
+    const r = dailyRevenue(i)
     sum += pick === 'net' ? r.net : pick === 'actual' ? r.credit - r.debit : r.adjustment
   }
   return sum
@@ -52,20 +46,12 @@ function sumNet(currency: string, from: number, to: number, pick: 'net' | 'actua
 // 流量排行：字节是十进制字符串（DASH-01）；用户只给脱敏邮箱
 // ---------------------------------------------------------------------------
 const GiB = 1024n ** 3n
-const NODE_ROWS = [
-  { node_id: '5b0c7f1e-2d4a-4c1b-9a3e-1f2e3d4c5b6a', name: 'hk-hkg-01', display_name: 'HK-HKG-01', gb: 1840n },
-  { node_id: '6c1d8a2f-3e5b-4d2c-8b4f-2a3b4c5d6e7f', name: 'jp-tyo-03', display_name: 'JP-TYO-03', gb: 1522n },
-  { node_id: '7d2e9b3a-4f6c-4e3d-9c5a-3b4c5d6e7f8a', name: 'sg-sin-02', display_name: null, gb: 1210n },
-  { node_id: '8e3fac4b-5a7d-4f4e-8d6b-4c5d6e7f8a9b', name: 'us-lax-01', display_name: 'US-LAX-01', gb: 864n },
-  { node_id: '9f4abd5c-6b8e-4a5f-9e7c-5d6e7f8a9b0c', name: 'tw-tpe-01', display_name: 'TW-TPE-01', gb: 540n },
-  { node_id: 'a05bce6d-7c9f-4b6a-8f8d-6e7f8a9b0c1d', name: 'de-fra-01', display_name: 'DE-FRA-01', gb: 402n },
-] as const
 const USER_ROWS = [
-  { user_id: '1a2b3c41-0000-4000-8000-000000000001', email_masked: 'z***@qq.com', gb: 312n, subs: 1 },
-  { user_id: '1a2b3c42-0000-4000-8000-000000000002', email_masked: 'k***@proton.me', gb: 268n, subs: 2 },
-  { user_id: '1a2b3c43-0000-4000-8000-000000000003', email_masked: 'w***@163.com', gb: 221n, subs: 1 },
-  { user_id: '1a2b3c44-0000-4000-8000-000000000004', email_masked: 'm***@gmail.com', gb: 189n, subs: 1 },
-  { user_id: '1a2b3c45-0000-4000-8000-000000000005', email_masked: 'y***@outlook.com', gb: 152n, subs: 3 },
+  { user_id: '1a2b3c41-0000-4000-8000-000000000001', email_masked: 'z***@example.net', gb: 312n, subs: 1 },
+  { user_id: '1a2b3c42-0000-4000-8000-000000000002', email_masked: 'k***@mail.example.net', gb: 268n, subs: 2 },
+  { user_id: '1a2b3c43-0000-4000-8000-000000000003', email_masked: 'w***@example.org', gb: 221n, subs: 1 },
+  { user_id: '1a2b3c44-0000-4000-8000-000000000004', email_masked: 'm***@example.com', gb: 189n, subs: 1 },
+  { user_id: '1a2b3c45-0000-4000-8000-000000000005', email_masked: 'y***@mail.example.com', gb: 152n, subs: 3 },
   { user_id: '1a2b3c46-0000-4000-8000-000000000006', email_masked: '***', gb: 97n, subs: 1 },
 ] as const
 
@@ -95,22 +81,16 @@ function trafficWindow(ctx: MockContext) {
   return { range, limit: Number(limitRaw), scale: RANGE_SCALE[range]!, snapshot, from }
 }
 
-function bytes(gb: bigint, scale: bigint, share: bigint) {
-  const total = gb * GiB * scale + 123_456n
+function bytesFromBase(bytes24h: number, scale: bigint, share: bigint) {
+  const total = BigInt(Math.round(bytes24h)) * scale + 123_456n
   const upload = (total * share) / 100n
   return { upload_bytes: String(upload), download_bytes: String(total - upload), total_bytes: String(total) }
 }
 
-// ---------------------------------------------------------------------------
-// 需要处理：条目按各自读权限过滤。withdrawals_pending 挂 marketing.commission.read（修订 R51）
-// ---------------------------------------------------------------------------
-const TASK_PERMS: Record<string, string> = {
-  tickets_open: 'ops.ticket.read',
-  withdrawals_pending: 'marketing.commission.read',
-  nodes_offline: 'node.read',
-  orders_pending_stale: 'billing.order.read',
-  notifications_backlog: 'ops.notification.read',
-  ledger_drift: 'billing.ledger.read',
+function bytes(gb: bigint, scale: bigint, share: bigint) {
+  const total = gb * GiB * scale + 123_456n
+  const upload = (total * share) / 100n
+  return { upload_bytes: String(upload), download_bytes: String(total - upload), total_bytes: String(total) }
 }
 
 const BACKLOG = {
@@ -119,30 +99,76 @@ const BACKLOG = {
   max_ready_lag_seconds: 1_260,
 }
 
+// 后端 report:integrity 的检查代号（顺序同后端）
+const INTEGRITY_CODES = [
+  'ledger_drift',
+  'ledger_hold_mismatch',
+  'payment_unsettled',
+  'order_paid_unfulfilled',
+  'order_reservation_mismatch',
+  'commission_unpaid_order',
+  'giftcard_redemption_mismatch',
+  'subscription_expire_overdue',
+  'subscription_close_overdue',
+  'node_retired_runtime',
+  'server_offline_long',
+  'node_zero_traffic',
+  'subscription_no_serving_node',
+  'plan_name_traffic_mismatch',
+]
+
+// 巡检结果（照 report/service/integrity.go）：两台服务器长时间离线在报，其余为 0；已确认的记 acked_at
+const INTEGRITY_FAILING: Record<string, number> = { server_offline_long: 2 }
+const integrityFailingSince = new Date(Date.now() - 2 * 86400_000).toISOString()
+const integrityAcked = new Map<string, string>()
+
+function integrityCheck(code: string, checkedAt: string) {
+  const count = INTEGRITY_FAILING[code] ?? 0
+  return { code, count, checked_at: checkedAt, failing_since: count > 0 ? integrityFailingSince : null, acked_at: integrityAcked.get(code) ?? null }
+}
+
 function isInt(raw: string | null): boolean {
   return raw !== null && /^-?\d+$/.test(raw)
 }
 
 export const dash: MockModule = {
   routes: {
-    // 待补·后端：ops.dashboard.read，处理器内再按条目权限过滤
     'GET /v1/dashboard/tasks': (ctx) => {
-      if (!ctx.requirePermission('ops.dashboard.read')) return
+      const checkedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString()
       const items = [
         { kind: 'tickets_open', count: 7, high_priority: 2, oldest_wait_seconds: 3 * 3600 + 540 },
-        { kind: 'withdrawals_pending', count: 3, amounts: [{ currency: 'CNY', amount: 128_000 }] },
-        { kind: 'nodes_offline', count: 3, sample: [{ id: NODE_ROWS[1].node_id, name: 'JP-TYO-03' }, { id: NODE_ROWS[3].node_id, name: 'US-LAX-01' }, { id: NODE_ROWS[5].node_id, name: 'DE-FRA-01' }], longest_offline_seconds: 26 * 60 },
+        { kind: 'withdrawals_pending', count: 3, amount: 128_000 },
+        { kind: 'reseller_applications', count: pendingApplicationCount() },
+        { kind: 'nodes_offline', ...offlineNodes(3) },
+        { kind: 'node_certs', ...certAttentionSummary(3) },
         // 与订单假后端同一份数据：待支付筛选里能看到这几张
         { kind: 'orders_pending_stale', count: stalePendingCount(1800 * 1000), threshold_seconds: 1800 },
         { kind: 'notifications_backlog', queued: BACKLOG.counts.ready + BACKLOG.counts.scheduled, failed_total: BACKLOG.counts.failed_total, backlog_state: BACKLOG.backlog_state },
-        { kind: 'ledger_drift', count: 0 },
-      ].filter((item) => ctx.user.permissions.includes(TASK_PERMS[item.kind]!))
+        // 数据巡检：服务器长时间离线 2 台在报，其余为 0（有没确认的违例时总览待办才出第四格「数据巡检」）
+        { kind: 'integrity', checks: INTEGRITY_CODES.map((code) => integrityCheck(code, checkedAt)) },
+      ]
       ctx.send(200, { as_of: new Date().toISOString(), items })
     },
 
-    // DASH-01 冻结：ops.notification.read
+    // 巡检「已确认」（照 report/service/integrity_ack.go）：不认识的代号 404、没有违例 409、重复确认 / 取消没确认的不写不审计
+    'POST /v1/dashboard/integrity/:code/ack': (ctx) => {
+      const code = ctx.params.code ?? ''
+      if (!INTEGRITY_CODES.includes(code)) return ctx.send(404, { error: { code: 'not_found', message: '不存在或已删除' } })
+      if (!(INTEGRITY_FAILING[code] ?? 0)) return ctx.send(409, { error: { code: 'conflict', message: '这一项现在没有违例，不用确认' } })
+      if (!integrityAcked.has(code)) {
+        integrityAcked.set(code, new Date().toISOString())
+        recordAdminAudit(ctx, { action: 'integrity.acked', resource_type: 'integrity_check', resource_id: null })
+      }
+      ctx.send(204)
+    },
+    'DELETE /v1/dashboard/integrity/:code/ack': (ctx) => {
+      const code = ctx.params.code ?? ''
+      if (!INTEGRITY_CODES.includes(code)) return ctx.send(404, { error: { code: 'not_found', message: '不存在或已删除' } })
+      if (integrityAcked.delete(code)) recordAdminAudit(ctx, { action: 'integrity.unacked', resource_type: 'integrity_check', resource_id: null })
+      ctx.send(204)
+    },
+
     'GET /v1/dashboard/backlog/notifications': (ctx) => {
-      if (!ctx.requirePermission('ops.notification.read')) return
       const now = Date.now()
       ctx.send(200, {
         as_of: micros(new Date(now)),
@@ -157,66 +183,80 @@ export const dash: MockModule = {
       })
     },
 
-    // 现有 + 待补·后端（yesterday / actual_yesterday / new_7_days / nodes）：billing.ledger.read
+    // yesterday / actual_yesterday / new_7_days / nodes 与 Go 一样必回
     'GET /v1/overview': (ctx) => {
-      if (!ctx.requirePermission('billing.ledger.read')) return
-      const revenue = ['CNY', 'USD'].map((currency) => {
-        const today = dailyRevenue(currency, 0)
-        const yesterday = dailyRevenue(currency, 1)
-        return {
-          currency,
-          today: today.net,
-          last_7_days: sumNet(currency, 0, 7),
-          last_30_days: sumNet(currency, 0, 30),
-          total: sumNet(currency, 0, 400),
-          actual_today: today.credit - today.debit,
-          actual_7_days: sumNet(currency, 0, 7, 'actual'),
-          actual_30_days: sumNet(currency, 0, 30, 'actual'),
-          actual_total: sumNet(currency, 0, 400, 'actual'),
-          adjustment_today: today.adjustment,
-          adjustment_7_days: sumNet(currency, 0, 7, 'adjustment'),
-          adjustment_30_days: sumNet(currency, 0, 30, 'adjustment'),
-          adjustment_total: sumNet(currency, 0, 400, 'adjustment'),
-          yesterday: yesterday.net,
-          actual_yesterday: yesterday.credit - yesterday.debit,
-        }
-      })
+      const today = dailyRevenue(0)
+      const yesterday = dailyRevenue(1)
+      const revenue = {
+        today: today.net,
+        last_7_days: sumNet(0, 7),
+        last_30_days: sumNet(0, 30),
+        total: sumNet(0, 400),
+        actual_today: today.credit - today.debit,
+        actual_7_days: sumNet(0, 7, 'actual'),
+        actual_30_days: sumNet(0, 30, 'actual'),
+        actual_total: sumNet(0, 400, 'actual'),
+        adjustment_today: today.adjustment,
+        adjustment_7_days: sumNet(0, 7, 'adjustment'),
+        adjustment_30_days: sumNet(0, 30, 'adjustment'),
+        adjustment_total: sumNet(0, 400, 'adjustment'),
+        yesterday: yesterday.net,
+        actual_yesterday: yesterday.credit - yesterday.debit,
+      }
       ctx.send(200, {
         users: { total: 18_204, active: 13_870, today: 96, last_7_days: 612 },
-        subscriptions: { active: 12_408, trialing: 214, expiring_7_days: 731, expired: 5_022, new_7_days: 386 },
+        subscriptions: { active: 12_408, expiring_7_days: 731, expired: 5_022, new_7_days: 386 },
         revenue,
         orders: { paid_today: 142, pending: 17, failed_today: 3 },
         ledger_drift_accounts: 0,
-        nodes: { total: 44, online: 41 },
+        nodes: reportNodeCounts(),
       })
     },
 
-    // 现有 + 待补 previous_total：billing.ledger.read
+    // previous_total 必回
     'GET /v1/revenue/timeseries': (ctx) => {
-      if (!ctx.requirePermission('billing.ledger.read')) return
-      const currency = (ctx.query.get('currency') ?? '').toUpperCase()
-      if (currency !== 'CNY' && currency !== 'USD') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { currency: '仅支持 CNY 或 USD' })
       const daysRaw = ctx.query.get('days')
       const days = isInt(daysRaw) ? Number(daysRaw) : 30
       if (![7, 30, 90].includes(days)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { days: '仅支持 7、30 或 90 天' })
       const points = []
       for (let i = days - 1; i >= 0; i--) {
-        const r = dailyRevenue(currency, i)
+        const r = dailyRevenue(i)
         points.push({ date: localDate(i), actual_credit: r.credit, actual_debit: r.debit, adjustment: r.adjustment, displayed_net: r.net })
       }
-      ctx.send(200, { currency, days, points, previous_total: sumNet(currency, days, days * 2) })
+      ctx.send(200, { days, points, previous_total: sumNet(days, days * 2) })
     },
 
-    // DASH-01 冻结：metering.read + node.read
+    // 套餐销售拆分与到期前瞻：形状与 Go salesInsightFrom 一致，金额是分；days 只收 7 / 30 / 90，缺省 30
+    'GET /v1/dashboard/sales': (ctx) => {
+      const daysRaw = ctx.query.get('days')
+      const days = daysRaw === null ? 30 : isInt(daysRaw) ? Number(daysRaw) : 0
+      if (![7, 30, 90].includes(days)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { days: '只支持 7、30、90' })
+      const k = days / 30
+      const kinds = [
+        { kind: 'new', amount: Math.round(3_180_000 * k), orders: Math.round(212 * k) },
+        { kind: 'renewal', amount: Math.round(6_920_000 * k), orders: Math.round(486 * k) },
+        { kind: 'upgrade', amount: Math.round(310_000 * k), orders: Math.round(19 * k) },
+        { kind: 'boost', amount: Math.round(120_000 * k), orders: Math.round(31 * k) },
+      ]
+      const planAmounts = [['月付 100G', 3_900_000], ['季付 300G', 2_700_000], ['年付 1T', 1_900_000], ['月付 500G', 1_300_000], ['一次性 200G', 420_000]]
+      const plans = planAmounts.map(([name, amount], i) => ({ plan_id: `00000000-0000-4000-8000-00000000010${i}`, name: name as string, amount: Math.round((amount as number) * k), orders: Math.round((300 - i * 50) * k) }))
+      plans.push({ plan_id: null as unknown as string, name: '其它套餐', amount: Math.round(310_000 * k), orders: Math.round(26 * k) })
+      const expiring = [
+        { within_days: 3, count: 148, estimate_amount: 3_560_000, no_history: 6 },
+        { within_days: 7, count: 731, estimate_amount: 16_840_000, no_history: 22 },
+        { within_days: 30, count: 2_906, estimate_amount: 65_210_000, no_history: 94 },
+      ]
+      ctx.send(200, { days, kinds, plans, expiring })
+    },
+
     'GET /v1/dashboard/traffic/nodes': (ctx) => {
-      if (!ctx.requirePermission('metering.read') || !ctx.requirePermission('node.read')) return
       const w = trafficWindow(ctx)
       if (!w) return
-      const all = NODE_ROWS.map((n, i) => ({
+      const all = nodeTrafficRows().map((n, i) => ({
         node_id: n.node_id,
         name: n.name,
         display_name: n.display_name,
-        ...bytes(n.gb, w.scale, BigInt(8 + i)),
+        ...bytesFromBase(n.bytes_24h, w.scale, BigInt(8 + i)),
         contributing_entry_count: 4_800 - i * 500,
         report_count: 1_440 - i * 60,
         last_report_at: micros(new Date(w.snapshot.getTime() - (i + 1) * 45_000)),
@@ -234,13 +274,12 @@ export const dash: MockModule = {
         items,
         totals: { reported_bytes: String(reported), attributed_bytes: String(reported - unattributed), unattributed_bytes: String(unattributed) },
         ranking: { returned_bytes: String(returned), other_node_bytes: String(reported - returned) },
-        quality: { duplicate_report_count: 2, invalid_report_count: 0, invalid_entry_count: 1 },
+        quality: { invalid_report_count: 0, invalid_entry_count: 1 },
       })
     },
 
-    // DASH-01 冻结：metering.read + iam.user.read；带 identity 参数（任何值）直接 422
+    // 带 identity 参数（任何值）直接 422
     'GET /v1/dashboard/traffic/users': (ctx) => {
-      if (!ctx.requirePermission('metering.read') || !ctx.requirePermission('iam.user.read')) return
       if (ctx.query.has('identity')) return ctx.fail(422, 'validation_failed', '用户流量排行只提供脱敏邮箱')
       const w = trafficWindow(ctx)
       if (!w) return
@@ -265,26 +304,39 @@ export const dash: MockModule = {
         items,
         totals: { reported_bytes: String(attributed + unattributed), attributed_bytes: String(attributed), unattributed_bytes: String(unattributed) },
         ranking: { returned_bytes: String(returned), other_user_bytes: String(attributed - returned) },
-        quality: { duplicate_report_count: 2, invalid_report_count: 0, invalid_entry_count: 1 },
+        quality: { invalid_report_count: 0, invalid_entry_count: 1 },
       })
     },
 
-    // 现有 backup / database + 待补·后端 state / components：security.audit.read
+    // state / components 必回，8 个组件总在
+    'GET /v1/system/diagnostics': (ctx) => ctx.send(200, {
+      observed_at: new Date().toISOString(),
+      fields: [
+        { section: 'serve', key: 'go', label: 'Go 工具链', value: 'go1.26.10', unit: '', source: 'runtime.Version', state: 'ok' },
+        { section: 'serve', key: 'http_active', label: '活跃 HTTP 请求（含长连接）', value: '3', unit: '个', source: 'Prometheus / pandora_http_inflight_requests', state: 'ok' },
+        { section: 'worker', key: 'workers', label: 'worker 进程', value: '1', unit: '个', source: 'asynq Inspector 心跳', state: 'ok' },
+        { section: 'node', key: 'online', label: '心跳在线节点', value: '8', unit: '个', source: 'node.ReportNodeCounts', state: 'ok' },
+        { section: 'node', key: 'users_sync_delay', label: '用户同步延迟', value: '未采集', unit: '', source: '暂无准确观测来源', state: 'unknown' },
+      ],
+    }),
     'GET /v1/system/status': (ctx) => {
-      if (!ctx.requirePermission('security.audit.read')) return
       const now = Date.now()
+      const nodeCounts = reportNodeCounts()
+      const config_lagging = 0
+      const nodeFabricState = nodeCounts.online < nodeCounts.total || config_lagging > 0 ? 'warn' : 'ok'
       const files = Array.from({ length: 10 }, (_, i) => {
         const at = new Date(now - (i * 24 + 5) * 3_600_000)
         return {
-          name: `aegis-${at.toISOString().slice(0, 19).replace(/[-:]/g, '')}Z.dump.age`,
+          name: `pandora-postgres-${at.toISOString().slice(0, 19).replace(/[-:]/g, '')}Z.dump.age`,
           size: 412_000_000 - i * 1_800_000,
           created_at: at.toISOString(),
           has_checksum: i !== 7,
+          has_seal: i !== 7 && i !== 8,
         }
       })
       ctx.send(200, {
         backup: {
-          dir: '/var/backups/aegispanel',
+          dir: '/var/backups/pandora',
           readable: true,
           count: files.length,
           total_bytes: files.reduce((s, f) => s + f.size, 0),
@@ -292,6 +344,7 @@ export const dash: MockModule = {
           latest_age_hours: 5,
           stale: false,
           missing_checksum: 1,
+          missing_seal: 2,
           recent: files.slice(0, 5),
           identity_configured: true,
           offsite_configured: false,
@@ -300,20 +353,49 @@ export const dash: MockModule = {
         state: 'degraded',
         components: [
           { key: 'postgres', state: 'ok', latency_ms: 3.2, metrics: { size_bytes: 3_418_000_000, connections: 23, max_connections: 200 } },
-          { key: 'valkey', state: 'ok', latency_ms: 0.4, metrics: {} },
-          { key: 'node_fabric', state: 'warn', metrics: { total: 44, online: 41, config_lagging: 2 }, message: '3 个节点心跳超过 90 秒' },
+          { key: 'redis', state: 'ok', latency_ms: 0.4, metrics: {} },
+          { key: 'node_fabric', state: nodeFabricState, metrics: { total: nodeCounts.total, online: nodeCounts.online, config_lagging } },
           { key: 'payment_callbacks', state: 'ok', metrics: { pending: 0 } },
-          { key: 'mail', state: 'warn', metrics: { queued: 214, retrying: 21, failed_total: 9 }, message: 'SMTP 连接超时，正在重试' },
-          { key: 'telegram', state: 'ok', metrics: { queued: 48, retrying: 0, failed_total: 0 } },
+          { key: 'mail', state: 'warn', metrics: { queued: 214, retrying: 21, failed_total: 9, failed_24h: 2, sent_24h: 1_830, oldest_wait_minutes: 12, sent_p50_seconds: 4, sent_p95_seconds: 95 }, message: 'SMTP 连接超时，正在重试' },
+          { key: 'telegram', state: 'ok', metrics: { queued: 48, retrying: 0, failed_total: 0, failed_24h: 0, sent_24h: 312, oldest_wait_minutes: 0, sent_p50_seconds: 1, sent_p95_seconds: 3 } },
           { key: 'sse', state: 'ok', metrics: { connections: 38 } },
           { key: 'backup', state: 'warn', metrics: { latest_age_hours: 5, stale: false, identity_configured: true, offsite_configured: false } },
+          { key: 'disk', state: 'ok', metrics: { used_percent: 30, free_bytes: 339_000_000_000 } },
+          { key: 'jobs', state: 'ok', metrics: { last_run_minutes: 12 } },
+          { key: 'task_queues', state: 'ok', metrics: { workers: 1, pending: 3, active: 1, retry: 0, archived: 4, failed_today: 0, oldest_wait_seconds: 2 } },
+          { key: 'subscription_pull', state: 'ok', metrics: { last_pull_minutes: 1 } },
+          {
+            key: 'tls_certs',
+            state: 'warn',
+            metrics: {
+              domains: 2,
+              min_days_left: 9,
+              hosts: [
+                { host: 'example.test', addresses: ['192.0.2.10'], days_left: 9, error: '' },
+                { host: 'sub.example.test', addresses: ['192.0.2.11', '2001:db8::11'], days_left: 71, error: '' },
+              ],
+            },
+            message: '证书需要关注：example.test（剩 9 天）',
+          },
+          { key: 'node_access', state: 'warn', metrics: { stale: 1, lossy: 0 }, message: '节点访问留证需要关注（很久没上报：示例节点）' },
+          {
+            key: 'geo_db',
+            state: 'ok',
+            metrics: {
+              oldest_days: 14,
+              dbs: [
+                { name: 'ip2region IPv4 库', built_on: '2026-10-28', days_old: 14 },
+                { name: 'DB-IP 城市库', built_on: '2026-11-01', days_old: 10 },
+                { name: '纯真库（无自动更新）', built_on: '2024-09-25', days_old: 777 },
+              ],
+            },
+          },
         ],
       })
     },
 
-    // 现有 + 待补 active_users：security.audit.read；days 1–90，非法按 14
+    // active_users 必回；days 1–90，非法按 14
     'GET /v1/stats/timeseries': (ctx) => {
-      if (!ctx.requirePermission('security.audit.read')) return
       const raw = ctx.query.get('days')
       const n = isInt(raw) ? Number(raw) : 14
       const days = n >= 1 && n <= 90 ? n : 14

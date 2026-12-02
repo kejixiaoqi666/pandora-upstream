@@ -3,10 +3,12 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aegispanel/nodeagent/core"
 	nativeShadowTLS "github.com/aegispanel/nodeagent/internal/nativewire/shadowtls"
@@ -27,11 +29,15 @@ type shadowTLSAdapter struct {
 	service  *nativeShadowTLS.Service
 	listener net.Listener
 	plane    DataPlane
+	connErr  connErrorReporter
 	ctx      context.Context
 	cancel   context.CancelFunc
 	closed   bool
 	active   map[net.Conn]struct{}
 	wg       sync.WaitGroup
+	// handshakeTimeout 交给 nativewire 服务，限定认证判定之前等对端的时间。
+	// 生产恒为 inboundHandshakeTimeout，测试在 Start 之前改小。
+	handshakeTimeout time.Duration
 }
 
 func newShadowTLSAdapter(spec InboundSpec) (Adapter, error) {
@@ -40,7 +46,7 @@ func newShadowTLSAdapter(spec InboundSpec) (Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &shadowTLSAdapter{spec: spec, inner: innerValue.(*shadowsocksAdapter), active: make(map[net.Conn]struct{})}, nil
+	return &shadowTLSAdapter{spec: spec, inner: innerValue.(*shadowsocksAdapter), active: make(map[net.Conn]struct{}), handshakeTimeout: inboundHandshakeTimeout}, nil
 }
 
 func (a *shadowTLSAdapter) Protocol() string { return "shadowtls" }
@@ -59,7 +65,7 @@ func (a *shadowTLSAdapter) Validate(spec InboundSpec) error {
 	if version != 3 {
 		return fmt.Errorf("native shadowtls supports version 3 only")
 	}
-	if strings.TrimSpace(rawString(spec.Config.Raw, "password")) == "" {
+	if strings.TrimSpace(base.RawString(spec.Config.Raw, "password")) == "" {
 		return fmt.Errorf("shadowtls outer password is required")
 	}
 	server := shadowTLSServer(spec.Config.Raw)
@@ -88,18 +94,24 @@ func (a *shadowTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks
 		return err
 	}
 	a.spec, a.plane = spec, hooks.DataPlane
+	a.connErr = newConnErrorReporter(hooks, spec, "shadowtls")
 	a.ctx, a.cancel = context.WithCancel(parent)
 	a.inner.spec = InboundSpec{Config: core.InboundConfig{Protocol: "shadowsocks", Listen: listen, Port: spec.Config.Port, Raw: map[string]any{"method": shadowTLSMethod(spec.Config.Raw)}}}
 	a.inner.plane = hooks.DataPlane
+	// 内层 Shadowsocks 的会话失败记在外层 shadowtls 入站名下，运维按面板上的入站查。
+	a.inner.connErr = a.connErr
 	a.inner.ctx = a.ctx
 	service, err := nativeShadowTLS.NewService(nativeShadowTLS.ServiceConfig{
 		Version:     3,
-		Users:       []nativeShadowTLS.User{{Name: "pandora", Password: rawString(spec.Config.Raw, "password")}},
+		Users:       []nativeShadowTLS.User{{Name: "pandora", Password: base.RawString(spec.Config.Raw, "password")}},
 		Handshake:   nativeShadowTLS.HandshakeConfig{Server: shadowTLSServer(spec.Config.Raw), Dialer: shadowTLSDialer{adapter: a}},
 		StrictMode:  shadowRawBool(spec.Config.Raw, "strict", false),
 		WildcardSNI: shadowTLSWildcardSNI(spec.Config.Raw),
 		Handler:     shadowTLSHandler{adapter: a},
 		Logger:      logger.NOP(),
+		// 只限读 ClientHello 与和诱饵交换 ServerHello；超时错误带
+		// os.ErrDeadlineExceeded，经下面的 tls-handshake 上报归 timeout 类。
+		HandshakeTimeout: a.handshakeTimeout,
 	})
 	if err != nil {
 		_ = ln.Close()
@@ -116,35 +128,29 @@ func (a *shadowTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks
 
 func (a *shadowTLSAdapter) acceptLoop() {
 	defer a.wg.Done()
-	for {
-		conn, err := a.listener.Accept()
-		if err != nil {
-			a.mu.RLock()
-			closed := a.closed
-			a.mu.RUnlock()
-			if closed || a.ctx.Err() != nil {
-				return
-			}
-			continue
-		}
+	runAcceptLoop(a.ctx.Done(), a.listener.Accept, func(conn net.Conn) {
 		a.mu.Lock()
 		if a.closed {
 			a.mu.Unlock()
 			_ = conn.Close()
-			continue
+			return
 		}
 		a.active[conn] = struct{}{}
 		a.wg.Add(1)
 		ctx := a.ctx
 		service := a.service
 		a.mu.Unlock()
-		go func() {
+		goGuarded(conn, func() {
 			defer a.wg.Done()
 			defer a.removeActive(conn)
-			_ = service.NewConnection(ctx, conn, M.SocksaddrFromNet(conn.RemoteAddr()), M.Socksaddr{}, nil)
+			// NewConnection 的错误都出在外层伪装握手（读 ClientHello、与诱饵
+			// 服务器中继、HMAC 校验），内层会话的失败由 inner.handleConn 自己报。
+			if err := service.NewConnection(ctx, conn, M.SocksaddrFromNet(conn.RemoteAddr()), M.Socksaddr{}, nil); err != nil {
+				a.connErr.conn(StageTLSHandshake, conn, err)
+			}
 			_ = conn.Close()
-		}()
-	}
+		})
+	})
 }
 
 type shadowTLSHandler struct{ adapter *shadowTLSAdapter }
@@ -176,7 +182,7 @@ func (d shadowTLSDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketC
 // 地方：客户端 SNI 是 localhost，服务端就去连了本机 443 上真实跑着的
 // 站点，握手回来的是那个站点的证书。
 func shadowTLSWildcardSNI(raw map[string]any) nativeShadowTLS.WildcardSNI {
-	switch strings.ToLower(strings.TrimSpace(rawString(raw, "wildcard_sni"))) {
+	switch strings.ToLower(strings.TrimSpace(base.RawString(raw, "wildcard_sni"))) {
 	case "authed":
 		return nativeShadowTLS.WildcardSNIAuthed
 	case "all":
@@ -187,28 +193,30 @@ func shadowTLSWildcardSNI(raw map[string]any) nativeShadowTLS.WildcardSNI {
 }
 
 func shadowTLSServer(raw map[string]any) M.Socksaddr {
-	server := strings.TrimSpace(rawString(raw, "server"))
+	server := strings.TrimSpace(base.RawString(raw, "server"))
 	if server == "" {
-		server = strings.TrimSpace(rawString(raw, "handshake_server"))
+		server = strings.TrimSpace(base.RawString(raw, "handshake_server"))
 	}
 	if server == "" {
 		return M.Socksaddr{}
 	}
+	// 握手目标没写端口时固定补 443。不读 server_port：配置文档摊平后它是本节点的入站监听端口，
+	// 拿来连握手站点会连错端口（面板在下发前已把表单里的握手端口折进 server）。
 	if !strings.Contains(server, ":") {
-		server += ":" + strconv.Itoa(shadowRawInt(raw, "server_port", 443))
+		server += ":443"
 	}
 	return M.ParseSocksaddr(server)
 }
 func shadowTLSMethod(raw map[string]any) string {
-	method := strings.ToLower(strings.TrimSpace(rawString(raw, "method")))
+	method := strings.ToLower(strings.TrimSpace(base.RawString(raw, "method")))
 	if method == "" {
 		return "aes-256-gcm"
 	}
 	return method
 }
-func (a *shadowTLSAdapter) AddUsers(users []core.User) error  { return a.inner.AddUsers(users) }
+func (a *shadowTLSAdapter) AddUsers(users []core.User) error    { return a.inner.AddUsers(users) }
 func (a *shadowTLSAdapter) UpsertUsers(users []core.User) error { return a.inner.UpsertUsers(users) }
-func (a *shadowTLSAdapter) DelUsers(ids []string) error        { return a.inner.DelUsers(ids) }
+func (a *shadowTLSAdapter) DelUsers(ids []string) error         { return a.inner.DelUsers(ids) }
 func (a *shadowTLSAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 	return a.inner.SnapshotTraffic()
 }
@@ -245,8 +253,8 @@ func (a *shadowTLSAdapter) removeActive(conn net.Conn) {
 }
 
 func shadowRawInt(raw map[string]any, key string, fallback int) int {
-	if value := rawValue(raw, key); value != nil {
-		if parsed, valid := rawInt(value); valid {
+	if value := base.RawValue(raw, key); value != nil {
+		if parsed, valid := base.RawInt(value); valid {
 			return parsed
 		}
 	}
@@ -254,10 +262,22 @@ func shadowRawInt(raw map[string]any, key string, fallback int) int {
 }
 
 func shadowRawBool(raw map[string]any, key string, fallback bool) bool {
-	if value := rawValue(raw, key); value != nil {
+	if value := base.RawValue(raw, key); value != nil {
 		if parsed, valid := value.(bool); valid {
 			return parsed
 		}
 	}
 	return fallback
+}
+
+// innerAdapter 让关停排空与测试看到内层 Shadowsocks 的用户连接表。
+func (a *shadowTLSAdapter) innerAdapter() Adapter { return a.inner }
+
+func (a *shadowTLSAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *shadowTLSAdapter) usersBeforeStart() {}
+
+// ShareLimiters 委托内层 Shadowsocks（limiterSharer）。
+func (a *shadowTLSAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.inner.limiters.Share(p, nodeCapKbps)
 }

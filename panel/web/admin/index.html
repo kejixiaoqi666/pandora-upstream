@@ -1,14 +1,29 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-app="admin">
   <head>
     <meta charset="UTF-8" />
+    <script src="./assets/theme-boot-8938683d.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="pandora-app" content="admin" />
-    <!-- 占位页：仓库只提交这一份，真实产物由 make frontend-embed 从 frontend/dist/admin 同步覆盖 -->
-    <meta name="pandora-placeholder" content="unbuilt" />
-    <title>Pandora · 管理控制台（未构建）</title>
+    <title>Pandora · 管理控制台</title>
+    <script type="module" crossorigin src="./assets/index-Bkt74M-A.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-ChK8dQ-q.css">
   </head>
   <body>
-    <p>这个二进制没有嵌入前端构建产物。请在 panel 目录执行 make frontend-embed 后重新构建。</p>
+    <div id="root">
+      <!-- 首帧占位：与 shell/BootSkeleton.tsx 同形，样式 styles/boot.css；有后台登录标志时 theme-boot.js 才让它显示 -->
+      <div class="boot-skel" aria-hidden="true">
+        <div class="boot-side"><i class="boot-logo"></i><i class="boot-search"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i><i class="boot-line"></i></div>
+        <div class="boot-main">
+          <div class="boot-top"></div>
+          <div class="boot-body">
+            <div class="boot-head"><i class="boot-title"></i><i class="boot-sub"></i></div>
+            <div class="boot-kpis"><i class="boot-kpi"></i><i class="boot-kpi"></i><i class="boot-kpi"></i><i class="boot-kpi"></i><i class="boot-kpi"></i></div>
+            <i class="boot-card boot-wide"></i>
+            <div class="boot-pair"><i class="boot-card"></i><i class="boot-card"></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
   </body>
 </html>

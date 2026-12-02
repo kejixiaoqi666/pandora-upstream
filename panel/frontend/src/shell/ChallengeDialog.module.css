@@ -1,0 +1,17 @@
+.lead {
+  margin: 0 0 14px;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+.note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.error {
+  margin: 10px 0 0;
+  color: var(--danger);
+  font-size: var(--fs-caption);
+}

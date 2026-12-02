@@ -1,19 +1,56 @@
-/**
- * [INPUT]: 依赖同目录十个模块文件的 MockModule，依赖 ../types 的 MockModule
- * [OUTPUT]: 对外提供 ADMIN_MODULES
- * [POS]: dev/mock/admin 的登记表：mock-api.ts 处理完外壳接口后按这里的顺序询问各模块；与 src/admin/screens 的十个模块一一对应，各会话只改自己模块的文件，本文件不再改动
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { MockModule } from '../types.ts'
+import { alertsModule } from './alerts.ts'
 import { billing } from './billing.ts'
+import { chainGroupsModule } from './chain-groups.ts'
 import { content } from './content.ts'
 import { dash } from './dash.ts'
+import { defense } from './defense.ts'
+import { ipIntelModule } from './defense-ipintel.ts'
+import { dohKeysModule } from './doh-keys.ts'
+import { guard } from './guard.ts'
+import { gatewayHistoryModule } from './gateway-history.ts'
+import { auditRulesModule } from './audit-rules.ts'
+import { guardBehavior } from './guard-behavior.ts'
+import { commissionOverrides } from './commission-overrides.ts'
 import { marketing } from './marketing.ts'
+import { nodeCoverHostsModule } from './node-cover-hosts.ts'
 import { nodes } from './nodes.ts'
 import { plans } from './plans.ts'
+import { reseller } from './reseller.ts'
 import { security } from './security.ts'
+import { setup } from './setup.ts'
+import { signupSettings } from './signup-settings.ts'
+import { subscriptionModule } from './subscription.ts'
+import { subscriptionDomainsModule } from './subscription-domains.ts'
 import { system } from './system.ts'
 import { tickets } from './tickets.ts'
 import { users } from './users.ts'
 
-export const ADMIN_MODULES: readonly MockModule[] = [dash, tickets, users, plans, billing, marketing, nodes, content, system, security]
+export const ADMIN_MODULES: readonly MockModule[] = [
+  dash,
+  setup,
+  tickets,
+  users,
+  plans,
+  billing,
+  marketing,
+  reseller,
+  nodes,
+  defense,
+  ipIntelModule,
+  guard,
+  guardBehavior,
+  gatewayHistoryModule,
+  auditRulesModule,
+  content,
+  system,
+  security,
+  alertsModule,
+  signupSettings,
+  subscriptionModule,
+  commissionOverrides,
+  subscriptionDomainsModule,
+  nodeCoverHostsModule,
+  chainGroupsModule,
+  dohKeysModule,
+]

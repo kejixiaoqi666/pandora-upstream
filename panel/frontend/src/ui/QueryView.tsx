@@ -1,11 +1,6 @@
-/**
- * [INPUT]: 依赖 react 的 ReactNode，依赖 ../core/api 的 isApiError，依赖 ./Button、./Empty、./Skeleton，依赖 ./QueryView.module.css
- * [OUTPUT]: 对外提供 QueryView、QueryViewProps、QueryLike
- * [POS]: ui 的查询三态容器：把一个 react-query 结果渲染成加载（骨架行）/ 错误（接口 404 按「无权限或不存在」、其它给重试）/ 空 / 正文之一，落实「列表与卡片都有加载、空、错误三种状态，缺权限的 404 不显示成报错」。只认结果对象的形状，不依赖 react-query 本身
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { ReactNode } from 'react'
 import { isApiError } from '../core/api'
+import { errorRef } from '../core/error-ref'
 import { Button } from './Button'
 import { Empty } from './Empty'
 import { Skeleton } from './Skeleton'
@@ -42,12 +37,21 @@ export function QueryView<T>({ query, empty, isEmpty, rows = 3, children }: Quer
     )
   }
   if (query.isError || query.data === undefined) {
-    if (isApiError(query.error) && query.error.status === 404) return <Empty bare title="无权限或不存在" description="当前账号没有查看这部分数据的权限。" />
+    // 接口 404 是正常结果（地址里的 id 已被删除或从未存在），不当作报错
+    if (isApiError(query.error) && query.error.status === 404) return <Empty bare title="不存在或已删除" description="要查看的数据不存在，或已被删除。" />
+    // 被边缘防护（Cloudflare 质询 / WAF / nginx 限速）拦下：重试同一个请求只会再被拦一次，
+    // 所以不给「重试」，指向真正有用的动作（弹窗里的刷新页面）
+    if (isApiError(query.error) && query.error.intercepted) {
+      return <Empty bare title="请求被安全验证拦截" description="这块内容暂时读不到。请用页面上的提示刷新页面，完成人机验证后再继续。" />
+    }
+    // 读取失败一律是意外：有排障编号就带上（不分 4xx / 5xx），用户报错时能对到日志里那一次
+    const ref = errorRef(query.error)
+    const reason = isApiError(query.error) ? query.error.message : '暂时连不上服务器。'
     return (
       <Empty
         bare
         title="读取失败"
-        description={isApiError(query.error) ? query.error.message : '暂时连不上服务器。'}
+        description={ref ? `${reason}（排障编号 ${ref}）` : reason}
         action={
           <Button size="sm" onClick={() => void query.refetch()}>
             重试

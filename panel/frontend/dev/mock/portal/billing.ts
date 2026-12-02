@@ -1,16 +1,11 @@
-/**
- * [INPUT]: 依赖 node:crypto 的 randomUUID，依赖 ../types 的 AnonContext / Json / MockResult，依赖 ./catalog 的目录与优惠码，依赖 ./fixtures 的 PortalState / OrderFixture / makeSub / scenario
- * [OUTPUT]: 对外提供 BillingError、readStrict、isUuid、couponCheck、couponView、placeOrder、createdView、fulfill、moveBalance、cancelOrder、sweepExpired、assertNoOpenChange、changeQuote、orderRow、orderDetail
- * [POS]: dev/mock/portal 的计费逻辑（不是模块，不进登记表）：结账、订单、选购三个页面文件共用——请求体逐字段校验（后端 DisallowUnknownFields）、优惠码试算、下单时扣余额（记 balance_hold 流水）与 30 分钟过期或取消退回（balance_release）、履约（充值记 balance_topup）（新购开订阅、续费延期、变更原地换套餐并退余额、流量包加余量）、变更套餐折算（5.A D-E-2：剩余时间与剩余流量比取小）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { randomUUID } from 'node:crypto'
 import type { AnonContext, Json, MockResult } from '../types.ts'
-import { COUPONS, findPlan, intervalMonths, type CatalogPlan, type CatalogPrice } from './catalog.ts'
-import { makeSub, scenario, type OrderEffect, type OrderFixture, type PortalState, type SubFixture } from './fixtures.ts'
+import { COUPONS, findPlan, type CatalogPlan, type CatalogPrice } from './catalog.ts'
+import { addInterval, isLiveSub, makeSub, scenario, subPermanent, type OrderEffect, type OrderFixture, type PortalState, type SubFixture } from './fixtures.ts'
+import { fulfillNodeGrant } from './node-grants.ts'
 
-const DAY_MS = 86_400_000
 const ORDER_TTL_MS = 30 * 60_000
+const DAY_MS = 86_400_000
 
 /** 业务拒绝：由调用方写成错误信封（在幂等表里也原样重放） */
 export class BillingError extends Error {
@@ -23,7 +18,7 @@ export class BillingError extends Error {
     super(message)
   }
   result(): MockResult {
-    return { status: this.status, body: { error: { code: this.code, message: this.message, ...(this.fields ? { fields: this.fields } : {}), request_id: randomUUID().slice(0, 8) } } }
+    return { status: this.status, body: { error: { code: this.code, message: this.message, ...(this.fields ? { fields: this.fields } : {}), request_id: randomUUID() } } }
   }
 }
 
@@ -47,7 +42,7 @@ export async function readStrict(ctx: AnonContext, allowed: readonly string[]): 
 // ---------------------------------------------------------------------------
 // 优惠码
 // ---------------------------------------------------------------------------
-/** 返回折扣（分）；码为空时 0；不可用时抛 BillingError（契约 coupons/preview 的错误列表） */
+/** 返回折扣（分）；码为空时 0；不可用时抛 BillingError（与 Go 报价接口 v1/me/checkout/quote 对优惠码的拒绝一致） */
 export function couponCheck(code: unknown, subtotal: number, priceId: string | null): number {
   if (typeof code !== 'string' || code.trim() === '') return 0
   const c = COUPONS[code.trim().toUpperCase()]
@@ -58,36 +53,59 @@ export function couponCheck(code: unknown, subtotal: number, priceId: string | n
   return Math.min(subtotal, c.type === 'percent' ? Math.floor((subtotal * c.value) / 10000) : c.value)
 }
 
-/** 券面对象（billing.CouponFace）：码为空或不认识时 null */
-function couponFace(code: unknown) {
+/** 券面对象（billing.CouponFace）：码为空或不认识时 null；优惠码试算与变更试算恒带 coupon 键（Go 无 omitempty） */
+export function couponFace(code: unknown) {
   const key = typeof code === 'string' ? code.trim().toUpperCase() : ''
   const c = key ? COUPONS[key] : undefined
   return c ? { code: key, discount_type: c.type, discount_value: c.value } : null
 }
 
-/** 修订 R69 的券面对象；legacy 场景不回 */
-export function couponView(code: unknown) {
-  if (scenario() === 'legacy' || typeof code !== 'string') return undefined
-  return couponFace(code)
+/** 一次性叠加后的到期（与报价 stack 一致） */
+export function stackPeriodEnd(sub: SubFixture, price: CatalogPrice, now: number): string {
+  if (subPermanent(sub)) return sub.current_period_end
+  if (price.validity_days === null) return new Date(addInterval(now, price)).toISOString()
+  const base = Math.max(new Date(sub.current_period_end).getTime(), now)
+  return new Date(base + price.validity_days! * DAY_MS).toISOString()
+}
+
+/** 新购 / 换套餐后的到期 */
+function periodEndForPrice(plan: CatalogPlan, price: CatalogPrice, startMs: number): string {
+  if (plan.kind === 'one_time' && price.validity_days != null) {
+    return new Date(startMs + price.validity_days * DAY_MS).toISOString()
+  }
+  return new Date(addInterval(startMs, price)).toISOString()
 }
 
 // ---------------------------------------------------------------------------
-// 下单：余额先扣（冻结），0 元当场履约
+// 下单：金额由 quote.ts 的 settle 算好（余额已过 ApplyBalance），这里只落单、先扣（冻结）余额，
+// 0 元当场履约。差价不到支付最低额且余额不够（SmallDue）时按设计稿 2.6 推荐 A 免掉、记为折扣
 // ---------------------------------------------------------------------------
 let orderSeq = 3400
 
 export function placeOrder(
   state: PortalState,
-  init: { kind: OrderFixture['kind']; subtotal: number; credit?: number; coupon: unknown; priceId: string | null; useBalance: unknown; planName?: string; itemName?: string; price?: CatalogPrice; subscriptionId?: string; effect: OrderEffect },
+  init: {
+    kind: OrderFixture['kind']
+    subtotal: number
+    discount: number
+    credit?: number
+    /** 小计 − 折扣 − 剩余价值 */
+    total: number
+    /** 用掉的余额 */
+    applied: number
+    /** SmallDue 免掉的差价 */
+    waived?: number
+    couponCode?: string
+    planName?: string
+    itemName?: string
+    price?: CatalogPrice
+    subscriptionId?: string
+    effect: OrderEffect
+  },
 ): OrderFixture {
-  if (init.useBalance !== undefined && (typeof init.useBalance !== 'number' || !Number.isInteger(init.useBalance))) {
-    throw new BillingError(422, 'validation_failed', '参数不合法', { use_balance: '须为整数（分）' })
-  }
-  const discount = couponCheck(init.coupon, init.subtotal, init.priceId)
-  const total = Math.max(0, init.subtotal - discount - (init.credit ?? 0))
-  const want = Math.max(0, (init.useBalance as number | undefined) ?? 0)
-  const applied = Math.min(want, total)
-  if (applied > state.balance) throw new BillingError(409, 'conflict', '余额不足')
+  if (init.applied > state.balance) throw new BillingError(409, 'conflict', '余额不足')
+  const waived = init.waived ?? 0
+  const total = init.total - waived
   const now = Date.now()
   const order: OrderFixture = {
     id: randomUUID(),
@@ -100,18 +118,18 @@ export function placeOrder(
     interval_count: init.price?.interval_count,
     subtotal: init.subtotal,
     total_amount: total,
-    discount_amount: discount,
-    balance_applied: applied,
-    payable_amount: total - applied,
+    discount_amount: init.discount + waived,
+    balance_applied: init.applied,
+    payable_amount: total - init.applied,
     paid_amount: 0,
-    coupon_code: typeof init.coupon === 'string' && init.coupon.trim() ? init.coupon.trim().toUpperCase() : undefined,
+    coupon_code: init.couponCode,
     subscription_id: init.subscriptionId,
     created_at: new Date(now).toISOString(),
     expires_at: new Date(now + ORDER_TTL_MS).toISOString(),
     effect: init.effect,
   }
   state.orders.unshift(order)
-  if (applied > 0) moveBalance(state, 'balance_hold', -applied, `订单 ${order.order_no}`)
+  if (init.applied > 0) moveBalance(state, 'balance_hold', -init.applied, `订单 ${order.order_no}`)
   if (order.payable_amount === 0) fulfill(state, order)
   return order
 }
@@ -121,7 +139,6 @@ export function createdView(o: OrderFixture) {
   return {
     order_id: o.id,
     order_no: o.order_no,
-    currency: 'CNY',
     total_amount: o.total_amount,
     discount_amount: o.discount_amount,
     balance_applied: o.balance_applied,
@@ -131,9 +148,27 @@ export function createdView(o: OrderFixture) {
   }
 }
 
-function extend(iso: string, months: number): string {
-  const d = new Date(iso)
-  return new Date(d.getTime() + Math.round(months * 30) * DAY_MS).toISOString()
+/** 履约时名字已被别的份占了（付款期间改了名）：加「 2」「 3」后缀，不让结算失败（设计稿 2.4 provision） */
+function freeLabel(state: PortalState, label: string | null): string | null {
+  if (!label) return null
+  const taken = new Set(state.subs.map((s) => s.label?.toLowerCase()).filter(Boolean))
+  if (!taken.has(label.toLowerCase())) return label
+  for (let n = 2; ; n++) if (!taken.has(`${label} ${n}`.toLowerCase())) return `${label} ${n}`
+}
+
+/** 订阅按价格续一期：生效中的接在原到期日后，过期 30 天内的从现在起算（恢复使用、本期流量从 0 开始） */
+export function renewSub(sub: SubFixture, price: CatalogPrice, now: number) {
+  if (isLiveSub(sub)) {
+    sub.current_period_end = new Date(addInterval(new Date(sub.current_period_end).getTime(), price)).toISOString()
+    // 假后端简化：进入新一期时不清 resetsUsed（Go 会在新周期清零）
+  } else {
+    const end = addInterval(now, price)
+    const fresh = makeSub({ planId: sub.plan_id, priceId: price.id, status: 'active', usedGiB: 0, elapsedDays: 0, resetInDays: 30, expiresInDays: 30, online: 0, sources: 0 })
+    Object.assign(sub, { status: 'active', current_period_start: new Date(now).toISOString(), current_period_end: new Date(end).toISOString(), days: fresh.days, resetAt: fresh.resetAt })
+    delete sub.oldUsage
+  }
+  sub.price_id = price.id
+  sub.amount = price.unit_amount
 }
 
 export function fulfill(state: PortalState, order: OrderFixture, via?: { provider: string; method: string }) {
@@ -146,12 +181,26 @@ export function fulfill(state: PortalState, order: OrderFixture, via?: { provide
     order.payMethod = via.method
   }
   const e = order.effect
-  if (e.type === 'addon') state.packBytes += e.bytes
+  if (e.type === 'reset') {
+    const sub = state.subs.find((s) => s.id === e.subId)
+    if (sub) {
+      sub.resetsUsed += 1
+      sub.days = sub.days.map((d) => ({ ...d, bytes: 0 }))
+    }
+  }
+  if (e.type === 'boost') {
+    const sub = state.subs.find((s) => s.id === e.subId)
+    if (sub) sub.bonusBytes += e.bytes
+  }
+  if (e.type === 'node') fulfillNodeGrant(state, e, now)
   if (e.type === 'topup') moveBalance(state, 'balance_topup', e.amount, `充值 ${order.order_no}`)
   if (e.type === 'new') {
     const plan = findPlan(e.planId)!
     const price = plan.prices.find((p) => p.id === e.priceId)!
-    const sub = makeSub({ planId: plan.id, priceId: price.id, status: 'active', usedGiB: 0, elapsedDays: 0, resetInDays: 30, expiresInDays: Math.round(intervalMonths(price) * 30), online: 0, sources: 0 })
+    const sub = makeSub({ planId: plan.id, priceId: price.id, status: 'active', usedGiB: 0, elapsedDays: 0, resetInDays: 30, expiresInDays: 30, online: 0, sources: 0, label: freeLabel(state, e.label) })
+    sub.current_period_start = new Date(now).toISOString()
+    sub.current_period_end = periodEndForPrice(plan, price, now)
+    sub.limitBytes = plan.trafficBytes
     state.subs.unshift(sub)
     order.subscription_id = sub.id
   }
@@ -159,39 +208,49 @@ export function fulfill(state: PortalState, order: OrderFixture, via?: { provide
     const sub = state.subs.find((s) => s.id === e.subId)
     const plan = sub && findPlan(sub.plan_id)
     const price = plan?.prices.find((p) => p.id === e.priceId)
-    if (sub && price) {
-      sub.current_period_end = extend(sub.current_period_end, intervalMonths(price))
-      sub.price_id = price.id
-      sub.amount = price.unit_amount
-      if (sub.status === 'past_due' || sub.status === 'grace') sub.status = 'active'
+    if (sub && price) renewSub(sub, price, now)
+  }
+  if (e.type === 'stack') {
+    const sub = state.subs.find((s) => s.id === e.subId)
+    const plan = findPlan(sub?.plan_id ?? '')
+    const price = plan?.prices.find((p) => p.id === e.priceId)
+    if (sub && plan && price) {
+      if (sub.limitBytes === null || plan.trafficBytes === null) sub.limitBytes = null
+      else sub.limitBytes += plan.trafficBytes
+      sub.current_period_end = stackPeriodEnd(sub, price, now)
+      sub.status = 'active'
+      delete sub.oldUsage
+      order.subscription_id = sub.id
     }
   }
   if (e.type === 'upgrade') {
     const sub = state.subs.find((s) => s.id === e.subId)
     const plan = findPlan(e.planId)
     const price = plan?.prices.find((p) => p.id === e.priceId)
-    if (sub && plan && price) swapPlan(sub, plan, price)
-    if (e.refund > 0) moveBalance(state, 'plan_change_refund', e.refund, '变更套餐差额退回')
+    if (sub && plan && price) swapPlan(sub, plan, price, now)
+    if (e.refund > 0) moveBalance(state, 'plan_change_refund', e.refund, '换套餐退回')
   }
 }
 
-/** 变更套餐履约：原地换套餐、凭据不变，新周期从今天起，已用流量清零（修订 R36） */
-function swapPlan(sub: SubFixture, plan: CatalogPlan, price: CatalogPrice) {
-  const now = Date.now()
-  const fresh = makeSub({ planId: plan.id, priceId: price.id, status: 'active', usedGiB: 0, elapsedDays: 0, resetInDays: 30, expiresInDays: Math.round(intervalMonths(price) * 30), online: sub.online, sources: 0 })
+/** 变更套餐履约：原地换套餐、凭据不变，新周期从今天起，已用流量清零；可跨类型，流量上限与到期按新套餐新价重算，送的流量与重置次数清零 */
+export function swapPlan(sub: SubFixture, plan: CatalogPlan, price: CatalogPrice, now = Date.now()) {
+  const fresh = makeSub({ planId: plan.id, priceId: price.id, status: 'active', usedGiB: 0, elapsedDays: 0, resetInDays: 30, expiresInDays: 30, online: sub.online, sources: 0 })
   Object.assign(sub, {
     plan_id: plan.id,
     price_id: price.id,
     plan_name: plan.name,
     status: 'active',
     amount: price.unit_amount,
-    limitBytes: fresh.limitBytes,
+    limitBytes: plan.trafficBytes,
+    bonusBytes: 0,
+    resetsUsed: 0,
     deviceLimit: fresh.deviceLimit,
     current_period_start: new Date(now).toISOString(),
-    current_period_end: fresh.current_period_end,
+    current_period_end: periodEndForPrice(plan, price, now),
     days: fresh.days,
     resetAt: fresh.resetAt,
   })
+  delete sub.oldUsage
 }
 
 /** 余额变动一律记流水（契约门户-05 history 的 kind 取值） */
@@ -220,51 +279,41 @@ export function sweepExpired(state: PortalState) {
   }
 }
 
-/** 续费与变更互斥：同一订阅只能有一张在途单（修订 R37） */
+/** 续费、叠加与变更互斥：同一份只能有一张在途单 */
 export function assertNoOpenChange(state: PortalState, subId: string) {
   sweepExpired(state)
-  const open = state.orders.some((o) => o.subscription_id === subId && (o.kind === 'renewal' || o.kind === 'upgrade') && o.status === 'pending_payment')
-  if (open) throw new BillingError(409, 'conflict', '这条订阅还有未完成的续费或变更套餐订单，请先支付或取消')
+  const open = state.orders.find(
+    (o) => o.subscription_id === subId && (o.kind === 'renewal' || o.kind === 'upgrade' || o.kind === 'stack') && o.status === 'pending_payment',
+  )
+  if (!open) return
+  // 与后端 openChangeConflict 同口径：order_pending 带那张单，过了付款期限再带 lapsed
+  const word = open.kind === 'renewal' ? '续费' : open.kind === 'stack' ? '叠加' : '换套餐'
+  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
+  const msg = lapsed ? `这份套餐还有一张已超过付款期限的${word}订单，取消后再操作` : `这份套餐还有一张没付款的${word}订单，继续付款或取消后再操作`
+  throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
+}
+
+export function assertNoPendingBoost(state: PortalState, subId: string) {
+  const open = state.orders.find((o) => o.kind === 'boost' && o.status === 'pending_payment' && o.subscription_id === subId)
+  if (!open) return
+  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
+  const msg = lapsed ? '你有一张已超过付款期限的流量加油包订单，取消后再买' : '你有一张还没付款的流量加油包订单，继续付款或取消后再买'
+  throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
+}
+
+export function assertNoPendingReset(state: PortalState, subId: string) {
+  const open = state.orders.find((o) => o.kind === 'traffic_reset' && o.status === 'pending_payment' && o.subscription_id === subId)
+  if (!open) return
+  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
+  const msg = lapsed ? '你有一张已超过付款期限的流量重置订单，取消后再买' : '你有一张还没付款的流量重置订单，继续付款或取消后再买'
+  throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
 }
 
 // ---------------------------------------------------------------------------
-// 变更套餐试算（5.A D-E-2 + 修订 R39）：剩余价值 = 实付 × min(剩余时间比, 剩余流量比)，向下取整
+// 订单读形状（契约门户-04，含修订 R32、R69）；legacy 场景去掉 Go 带 omitempty 的可缺席字段
+// （周期、支付方式、优惠码、有效期至），无 omitempty 的 item_name / provider_name 恒在
 // ---------------------------------------------------------------------------
-export function changeQuote(sub: SubFixture, plan: CatalogPlan, price: CatalogPrice, coupon: unknown) {
-  if (plan.id === sub.plan_id) throw new BillingError(409, 'conflict', '与当前套餐相同，请使用续费')
-  if (!plan.allow_upgrade) throw new BillingError(409, 'conflict', '目标套餐不允许变更')
-  if (!['active', 'trialing', 'grace', 'past_due'].includes(sub.status)) throw new BillingError(409, 'conflict', '当前订阅状态不能变更')
-  if (price.currency !== 'CNY') throw new BillingError(409, 'conflict', '变更套餐不能更换币种')
-  const now = Date.now()
-  const start = new Date(sub.current_period_start).getTime()
-  const end = new Date(sub.current_period_end).getTime()
-  const timeRatio = end > start ? Math.min(1, Math.max(0, (end - now) / (end - start))) : 0
-  const used = sub.days.reduce((s, d) => s + d.bytes, 0)
-  const trafficRatio = sub.limitBytes > 0 ? Math.max(0, 1 - used / sub.limitBytes) : 1
-  const credit = Math.floor(sub.amount * Math.min(timeRatio, trafficRatio))
-  const discount = couponCheck(coupon, price.unit_amount, price.id)
-  const total = Math.max(0, price.unit_amount - credit - discount)
-  const refund = Math.max(0, credit + discount - price.unit_amount)
-  return {
-    direction: total > 0 ? 'upgrade' : 'downgrade',
-    currency: 'CNY',
-    subtotal: price.unit_amount,
-    proration_credit: credit,
-    discount,
-    total,
-    balance_refund: refund,
-    current_period_end: sub.current_period_end,
-    new_period_start: new Date(now).toISOString(),
-    new_period_end: new Date(now + Math.round(intervalMonths(price) * 30) * DAY_MS).toISOString(),
-    // R76 / R114：券面与优惠码试算同形，没用码时为 null（真后端已上线，legacy 场景也照回）
-    coupon: couponFace(coupon),
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 订单读形状（契约门户-04，含修订 R32、R69）；legacy 场景去掉修订 R69 的字段
-// ---------------------------------------------------------------------------
-const OPEN = new Set(['draft', 'pending_payment', 'processing'])
+const OPEN = new Set(['pending_payment'])
 
 export function orderRow(o: OrderFixture) {
   const legacy = scenario() === 'legacy'
@@ -273,26 +322,40 @@ export function orderRow(o: OrderFixture) {
     order_no: o.order_no,
     kind: o.kind,
     status: o.status,
-    currency: 'CNY',
     total_amount: o.total_amount,
     discount_amount: o.discount_amount,
     balance_applied: o.balance_applied,
     payable_amount: o.payable_amount,
     paid_amount: o.paid_amount,
-    refunded_amount: o.refunded_amount ?? 0,
     ...(o.plan_name === undefined ? {} : { plan_name: o.plan_name }),
     cancellable: OPEN.has(o.status),
+    // Go 无 omitempty，各场景恒在：发起过支付，或已经由渠道付清
+    has_payment_intent: !!(o.hasIntent || o.payProvider),
     created_at: o.created_at,
     ...(o.paid_at ? { paid_at: o.paid_at } : {}),
     ...(o.cancelled_at ? { cancelled_at: o.cancelled_at } : {}),
     ...(o.cancel_reason ? { cancel_reason: o.cancel_reason } : {}),
     ...(o.expires_at ? { expires_at: o.expires_at } : {}),
-    ...(legacy
-      ? {}
-      : {
-          ...(o.interval === undefined ? {} : { interval: o.interval, interval_count: o.interval_count ?? 1 }),
-          ...(o.item_name === undefined ? {} : { item_name: o.item_name }),
-        }),
+    ...(legacy || o.interval === undefined ? {} : { interval: o.interval, interval_count: o.interval_count ?? 1 }),
+    item_name: o.item_name ?? '',
+  }
+}
+
+/** 订单行的套餐与价格档（与 Go 的 myOrderItemResponse 同口径：充值为 null） */
+function itemRefs(state: PortalState, o: OrderFixture): { plan_id: string | null; price_id: string | null } {
+  const e = o.effect
+  switch (e.type) {
+    case 'new':
+    case 'upgrade':
+      return { plan_id: e.planId, price_id: e.priceId }
+    case 'renewal':
+    case 'stack':
+      return { plan_id: state.subs.find((s) => s.id === e.subId)?.plan_id ?? null, price_id: e.priceId }
+    case 'reset':
+    case 'boost':
+      return { plan_id: state.subs.find((s) => s.id === e.subId)?.plan_id ?? null, price_id: null }
+    default:
+      return { plan_id: null, price_id: null }
   }
 }
 
@@ -302,14 +365,15 @@ export function orderDetail(state: PortalState, o: OrderFixture) {
   return {
     order: {
       ...orderRow(o),
-      items: [{ name: o.item_name ?? o.plan_name ?? '余额充值', quantity: 1, unit_amount: o.subtotal, line_amount: o.subtotal }],
+      items: [{ name: o.item_name ?? o.plan_name ?? '余额充值', quantity: 1, unit_amount: o.subtotal, line_amount: o.subtotal, ...itemRefs(state, o) }],
       payments:
         o.paid_at && o.payable_amount > 0
-          ? [{ status: 'succeeded', amount: o.paid_amount, currency: 'CNY', created_at: o.paid_at, ...(legacy ? {} : { method: o.payMethod, provider_name: o.payProvider === 'epay' ? '易支付' : o.payProvider }) }]
+          ? [{ status: 'succeeded', amount: o.paid_amount, created_at: o.paid_at, provider_name: o.payProvider === 'epay' ? '易支付' : (o.payProvider ?? ''), ...(legacy ? {} : { method: o.payMethod }) }]
           : [],
       ...(!legacy && o.coupon_code ? { coupon_code: o.coupon_code } : {}),
       ...(!legacy && o.status === 'fulfilled' && sub ? { subscription_period_end: sub.current_period_end } : {}),
+      // 与 Go 同口径：续费、叠加、换套餐、重置单建单时就指向那一份；新购履约后才有
+      subscription_id: sub ? sub.id : null,
     },
   }
 }
-

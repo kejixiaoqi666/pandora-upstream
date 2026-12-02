@@ -1,0 +1,233 @@
+name: Panel deploy script contracts
+
+# panel/deploy 下安装、升级、打包脚本（新栈：单二进制 pandora + PG18 + Redis + systemd + nginx）的门禁：
+#   1. 不需要数据库、不需要 root 的桩测试，加上新栈文件的 bash -n 与旧名检查；
+#   2. install.sh 写进 Redis 配置的 pandora 块，在支持的 Redis 版本上真起一遍（要 Docker）；
+#   3. 真 PG18 上走一遍 bootstrap.sh roles → pandora migrate up（pandora_owner）→ bootstrap.sh grants，
+#      再以 pandora_app 跑 production 的 pandora admin 与 serve，核运行角色权限；
+#   4. 要 Linux root 的备份链桩测试：真跑备份 → 校验 → 恢复一整圈；
+#   5. 真 nginx 上的 JSON 错误页：面板不起时 API 路径回 502 信封（要 root 与 apt）。
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "panel/deploy/**"
+      - "panel/db/migrations/**"
+      # 备份链的桩测试用真的 pandora backup：备份工具的 Go 代码变了也要跑
+      - "panel/internal/pkg/dbbackup/**"
+      - "panel/internal/app/backup.go"
+      - ".github/workflows/panel-deploy.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy-mock-tests:
+    name: Deploy script mock tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: panel/deploy
+    steps:
+      - uses: actions/checkout@v7
+      - name: New-stack deploy files parse and carry no legacy names
+        run: |
+          scripts=(
+            install.sh install-lib.sh bootstrap.sh platform.sh build-release.sh render-nginx.sh
+            public-base-url.sh admin-url.sh
+            backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh edge-tls.sh
+            update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh get.sh
+          )
+          tests=(
+            install_mock_test.sh render-nginx_test.sh build-release_toolchain_mock_test.sh
+            public-base-url_mock_test.sh redis-hardening_versions_docker_test.sh db-roles_pg18_test.sh
+            backup-scripts_mock_test.sh backup-provenance_mock_test.sh edge-tls_mock_test.sh
+            cloudflare-realip_mock_test.sh healthcheck_mock_test.sh healthcheck-install_static_test.sh update-geoip_mock_test.sh
+            tls-renew_static_test.sh logrotate-pandora_static_test.sh webdav-backup-hardening_mock_test.sh
+            pg-revive_mock_test.sh get_mock_test.sh nginx-error-pages_real_test.sh
+          )
+          data=(
+            nginx-pandora.conf configure-app-role.sql postgresql-pandora.conf release-artifact.env.example
+            config.example.yaml secrets.env.example
+            systemd/pandora-serve.service systemd/pandora-worker.service
+            systemd/pandora-backup.service systemd/pandora-backup.timer
+            systemd/pandora-health.service systemd/pandora-health.timer
+            systemd/pandora-tls-renew.service systemd/pandora-tls-renew.timer
+            logrotate-pandora backup-webdav.example.json RUNBOOK.md
+          )
+          for s in "${scripts[@]}" "${tests[@]}"; do bash -n "$s"; done
+          # 测试脚本不在旧名检查里：它们要把旧名当被检查的字符串写出来
+          bad="$(grep -nHiE 'aegis|AEGIS_|VALKEY_|valkey' "${scripts[@]}" "${data[@]}" || true)"
+          if [ -n "$bad" ]; then
+            printf '%s\n' "$bad" >&2
+            echo "new-stack deploy files must not mention legacy names" >&2
+            exit 1
+          fi
+      # 清单逐个点名：新加一个与本 workflow 触发面相关、无需 root 的桩测试就补进来。
+      # 每个都跑完再判，失败的名字集中列出
+      - name: Run deploy mock tests
+        run: |
+          tests=(
+            render-nginx_test.sh
+            public-base-url_mock_test.sh
+            build-release_toolchain_mock_test.sh
+            install_mock_test.sh
+            healthcheck_mock_test.sh
+            backup-scripts_mock_test.sh
+            edge-tls_mock_test.sh
+            cloudflare-realip_mock_test.sh
+            update-geoip_mock_test.sh
+            healthcheck-install_static_test.sh
+            tls-renew_static_test.sh
+            logrotate-pandora_static_test.sh
+            webdav-backup-hardening_mock_test.sh
+            pg-revive_mock_test.sh
+            get_mock_test.sh
+          )
+          failed=()
+          for t in "${tests[@]}"; do
+            echo "::group::$t"
+            if bash "$t"; then echo "PASS $t"; else echo "FAIL $t (exit $?)"; failed+=("$t"); fi
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -ne 0 ]; then
+            printf 'failed: %s\n' "${failed[@]}" >&2
+            exit 1
+          fi
+          echo "deploy mock tests: ${#tests[@]} passed"
+
+  # install.sh 写进 Redis 配置的 pandora 块，在 Redis 6.0（Ubuntu 22.04）、7.0（Debian 12、Ubuntu 24.04）、
+  # 8.0（Debian 13）的官方镜像里真起一遍（要 Docker）。只在 GitHub 上跑：检查机没有 Docker，明说跳过
+  deploy-redis-versions:
+    name: Redis hardening block on supported versions
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: panel/deploy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start each supported Redis with the pandora block
+        run: |
+          t=redis-hardening_versions_docker_test.sh
+          if [ "${GITHUB_ACTIONS:-}" != true ]; then
+            echo "不在 GitHub Actions 上，跳过 $t（GitHub 上必跑）"
+            exit 0
+          fi
+          bash "$t"
+
+  # 真 PG18（apt.postgresql.org 的 postgresql-18，与 install.sh 装的同源）上走一遍安装器的数据库三步，
+  # 再以运行角色起 production 的 pandora：证明迁移不需要超级用户、configure-app-role.sql 收敛后
+  # 运行角色够用且不多给。要 root（runuser -u postgres 的 peer 认证）与 apt，只在 GitHub 上跑。
+  deploy-db-roles-pg18:
+    name: Roles, migrate as owner, grants, serve as pandora_app (PG18)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+          cache-dependency-path: panel/go.sum
+      - name: Build pandora
+        working-directory: panel
+        run: go build -mod=readonly -o "$RUNNER_TEMP/pandora" ./cmd/pandora
+      - name: Install PostgreSQL 18 from apt.postgresql.org
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-18 postgresql-client-18
+          # runner 的 postgresql-common 不自动建 main 集群（自带的 16/main 是镜像预建的），这里显式建
+          if ! pg_lsclusters --no-header | awk '$1 == 18 && $2 == "main" { f = 1 } END { exit !f }'; then
+            sudo pg_createcluster 18 main
+          fi
+          sudo pg_ctlcluster 18 main start
+          pg_lsclusters
+      - name: Database bootstrap, migrate, grants, runtime checks
+        run: bash panel/deploy/db-roles_pg18_test.sh
+
+  # 真 nginx 上验 JSON 错误页（map $uri $pandora_api + error_page + 命名 location）：apt 装 Ubuntu 的 nginx 包，
+  # render-nginx.sh 渲染正式模板，面板不起（9000 / 9001 没人听），门户与后台 API 路径经回环 9080 与 443
+  # 都回 502 信封（正文、Content-Type、no-store、nosniff），非 API 路径回 nginx 默认 502 页；另验 413 / 429 信封、
+  # /readyz /healthz 403、80 的 308 与未知 Host 444、缺省不采信客户端自填的真实 IP 头。
+  # render-nginx_test.sh 只核渲染出的文本；真 nginx 的行为原先由 panel-docker.yml 停掉 serve 时实测，
+  # 10-21 删掉 Docker 装法后挪到这里。要 root 与 apt，只在 GitHub 上跑。
+  deploy-nginx-error-pages:
+    name: Real nginx returns the JSON 502 envelope with the panel down
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: panel/deploy
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # 检查机回放不认 if:、不设 GITHUB_ACTIONS：装包这步也先判断，免得在检查机上 apt 装 nginx
+      - name: Install nginx from the distribution
+        run: |
+          if [ "${GITHUB_ACTIONS:-}" != true ]; then
+            echo "不在 GitHub Actions 上，跳过装 nginx（GitHub 上必跑）"
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx
+          nginx -v
+      - name: Render the panel site and probe API paths with no backend
+        run: |
+          t=nginx-error-pages_real_test.sh
+          if [ "${GITHUB_ACTIONS:-}" != true ]; then
+            echo "不在 GitHub Actions 上，跳过 $t（GitHub 上必跑）"
+            exit 0
+          fi
+          sudo -n bash "$t"
+      - name: Print nginx diagnostics on failure
+        if: failure()
+        run: |
+          sudo nginx -t 2>&1 || true
+          sudo tail -n 50 /var/log/nginx/error.log /var/log/nginx/pandora-error.log 2>/dev/null || true
+
+  # 备份链的桩测试要 Linux root（deploy.env 与可执行文件按属主和 /proc/self/fd 绑定）。GitHub runner
+  # 有免密 sudo，在这里必跑；不在 GitHub Actions 上明说跳过，以 GitHub 的结论为准。
+  deploy-root-mock-tests:
+    name: Backup chain mock tests (root)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: panel/deploy
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: panel/go.mod
+          cache-dependency-path: panel/go.sum
+      - name: Run the backup round trip and provenance checks (local seal, WebDAV upload, signed manifest) as root
+        # 真跑 backup-postgres.sh → verify-backup.sh → restore-postgres.sh，封条与核验用真的 pandora backup，
+        # WebDAV 上传的参数经包装脚本核对；三个脚本把 deploy.env 与可执行文件按属主和 /proc/self/fd 绑定，要 Linux root
+        run: |
+          t=backup-provenance_mock_test.sh
+          if [ "${GITHUB_ACTIONS:-}" != true ]; then
+            echo "不在 GitHub Actions 上，跳过 $t（GitHub 上必跑）"
+            exit 0
+          fi
+          tool="$RUNNER_TEMP/pandora"
+          (cd .. && CGO_ENABLED=0 go build -trimpath -o "$tool" ./cmd/pandora)
+          if [ "$(id -u)" -eq 0 ]; then
+            out="$(PANDORA_TEST_BACKUP_TOOL="$tool" bash "$t")"
+          elif sudo -n true 2>/dev/null; then
+            out="$(sudo -n env "PATH=$PATH" PANDORA_TEST_BACKUP_TOOL="$tool" bash "$t")"
+          else
+            echo "GitHub runner 上没有免密 sudo，无法跑 $t" >&2
+            exit 1
+          fi
+          printf '%s\n' "$out"
+          # 以 root 跑必须真跑到运行段，不许落回静态检查
+          if grep -q 'runtime=NOT_RUN' <<<"$out"; then echo "$t did not run its runtime part" >&2; exit 1; fi

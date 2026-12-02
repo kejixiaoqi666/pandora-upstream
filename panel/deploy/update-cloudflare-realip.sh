@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # Refresh the trusted Cloudflare proxy networks used by the Pandora edge.
+#
+# Run it only when the site is behind Cloudflare (orange cloud). On a site that
+# is not, trusting CF-Connecting-IP lets any client pick its own source address.
+# Re-run it to pick up Cloudflare range changes; then nginx -t && systemctl reload nginx.
+#
+#   update-cloudflare-realip.sh [target file]   (the argument exists for tests)
 set -euo pipefail
 umask 077
 
-TARGET_DIR=/etc/aegispanel
-TARGET_FILE="$TARGET_DIR/cloudflare-realip.conf"
+TARGET_FILE="${1:-/etc/pandora/cloudflare-realip.conf}"
+[[ "$TARGET_FILE" = /* ]] || { printf 'update-cloudflare-realip: target path must be absolute\n' >&2; exit 1; }
+TARGET_DIR="$(dirname -- "$TARGET_FILE")"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$WORK_DIR"' EXIT
 

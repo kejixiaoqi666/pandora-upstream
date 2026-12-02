@@ -1,0 +1,52 @@
+/* 「调整」表单：每项一行，左边方式、右边数值；预览是改前 → 改后的三列表 */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-12) var(--space-16);
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.diff {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.diff th,
+.diff td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.diff th {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.before {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.after {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+@media (max-width: 639px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 从菜单快捷方式打开时定位的那一项：底色向外铺开一圈，不改布局 */
+.focus {
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 6px var(--brand-soft);
+}

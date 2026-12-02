@@ -1,0 +1,40 @@
+.root {
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.para {
+  margin: 0 0 6px;
+}
+
+.heading {
+  margin: 10px 0 4px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.list {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+
+.list li {
+  position: relative;
+  padding-left: 20px;
+  margin: 3px 0;
+}
+
+.list li::before {
+  content: '✓';
+  position: absolute;
+  left: 0;
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.root strong {
+  color: var(--text);
+  font-weight: 600;
+}

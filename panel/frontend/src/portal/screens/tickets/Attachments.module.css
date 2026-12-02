@@ -1,0 +1,125 @@
+/* 工单图片：添加按钮、会话里的缩略图与大图（待发一排在 ui/ImageDrafts.module.css） */
+
+.pick {
+  flex: none;
+  width: 50px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 14px;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.pick:hover:not(:disabled) {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+
+.pick:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.pick:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 会话里的缩略图 */
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:global([data-mine]) > .grid {
+  justify-content: flex-end;
+}
+
+.thumbBtn {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: none;
+  cursor: zoom-in;
+}
+
+.thumbBtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 120px;
+  max-width: min(240px, 60vw);
+  object-fit: cover;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+
+span.thumb {
+  min-width: 90px;
+}
+
+.viewer {
+  display: flex;
+  justify-content: center;
+}
+
+.full {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  max-height: calc(78vh / var(--ui-zoom, 1));
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+span.full {
+  width: 100%;
+  min-height: 200px;
+}
+
+.thumb[data-state='loading'],
+.full[data-state='loading'] {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb[data-state='loading'],
+  .full[data-state='loading'] {
+    animation: none;
+  }
+}
+
+@media (max-width: 959px) {
+  .thumb {
+    height: 96px;
+  }
+}

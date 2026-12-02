@@ -27,11 +27,10 @@ func TestVLESSMuxUDPFrameRoundTrip(t *testing.T) {
 		}
 	}()
 
+	plane := &vlessUDPTestPlane{}
 	adapter := &vlessAdapter{
-		users:   make(map[string]core.User),
-		traffic: make(map[int64]core.UserTraffic),
-		online:  make(map[int64]map[string]struct{}),
-		plane:   &vlessUDPTestPlane{},
+		users: make(map[string]core.User),
+		plane: plane,
 	}
 	client, server := net.Pipe()
 	defer client.Close()
@@ -91,6 +90,8 @@ func TestVLESSMuxUDPFrameRoundTrip(t *testing.T) {
 	if string(data) != string(payload) {
 		t.Fatalf("response payload=%q", data)
 	}
+	// 子流的路由元数据要带外层连接的来源，否则访问留证记成 invalid IP、被面板拒收。
+	assertListenSources(t, &plane.testPlaneRecorder, "127.0.0.1")
 	_ = client.Close()
 	if err := <-serverDone; err != nil && err != io.EOF {
 		t.Fatal(err)

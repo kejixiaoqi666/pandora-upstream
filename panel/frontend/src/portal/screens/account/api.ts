@@ -1,11 +1,6 @@
-/**
- * [INPUT]: 依赖 @tanstack/react-query 的 useMutation / useQuery / useQueryClient，依赖 zod，依赖 ../../../shell/runtime 的 useApi，依赖 ./model 的偏好类别与渠道
- * [OUTPUT]: 对外提供 sessionSchema / Session、useSessions、useRevokeSession、useChangePassword、quickLoginSchema、useIssueQuickLogin、telegramSchema / Telegram、useTelegram、useBindCode、useUnbindTelegram、preferenceSchema / Preference、usePreferences、useSetPreference，preferencesSchema（tests/smoke 形状冒烟用）
- * [POS]: portal/screens/account 的数据层（契约门户-10，修订 R15、R28、R62）：会话列表与吊销、改密码（口令错回 401，passwordCheck 不触发登出；成功保留当前会话、其余下线）、快捷登录签发（保留规则 1：只在已登录会话签发、60 秒、一次性）、Telegram 状态 / 绑定码 / 解绑、通知偏好（一次改一项，乐观更新、失败回滚）。这几条都没挂幂等中间件，不带键；个人信息复用外框的 usePortalMe
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
+import { twoFactorEnabledSchema, twoFactorOkSchema, twoFactorSetupSchema, twoFactorStatusSchema } from '../../../core/two-factor'
 import { useApi } from '../../../shell/runtime'
 import { PREF_CATEGORIES, PREF_CHANNELS, type PrefCategory, type PrefChannel } from './model'
 
@@ -13,6 +8,7 @@ const PREFIX = ['portal', 'account'] as const
 const SESSIONS_KEY = [...PREFIX, 'sessions'] as const
 const TELEGRAM_KEY = [...PREFIX, 'telegram'] as const
 const PREFS_KEY = [...PREFIX, 'preferences'] as const
+const TWO_FACTOR_KEY = [...PREFIX, 'two-factor'] as const
 
 // ---------------------------------------------------------------------------
 // 会话：Go SessionInfo，country / expires_at 是 omitempty；last_seen_at 虽是 omitempty 指针，
@@ -69,6 +65,38 @@ export function useIssueQuickLogin() {
 }
 
 // ---------------------------------------------------------------------------
+// 两步验证：形状与后台共用 core/two-factor.ts；开启、关闭后重拉状态
+// ---------------------------------------------------------------------------
+export function useTwoFactor() {
+  const api = useApi()
+  return useQuery({ queryKey: TWO_FACTOR_KEY, queryFn: ({ signal }) => api.get('v1/me/two-factor', twoFactorStatusSchema, { signal }) })
+}
+
+export function useTwoFactorSetup() {
+  const api = useApi()
+  return useMutation({ mutationFn: () => api.post('v1/me/two-factor/setup', twoFactorSetupSchema) })
+}
+
+export function useEnableTwoFactor() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (code: string) => api.post('v1/me/two-factor/enable', twoFactorEnabledSchema, { body: { code } }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: TWO_FACTOR_KEY }),
+  })
+}
+
+export function useDisableTwoFactor() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    // 当前密码错回 422 fields.password（不是 401），不必 passwordCheck
+    mutationFn: (body: { password: string; code: string }) => api.post('v1/me/two-factor/disable', twoFactorOkSchema, { body }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: TWO_FACTOR_KEY }),
+  })
+}
+
+// ---------------------------------------------------------------------------
 // Telegram：绑定成功没有实时事件，「检查绑定状态」就是重拉；展示绑定码期间页面 3 秒重拉一次
 // ---------------------------------------------------------------------------
 export const telegramSchema = z.object({
@@ -76,8 +104,8 @@ export const telegramSchema = z.object({
   username: z.string().optional(),
   bot_username: z.string().optional(),
   enabled: z.boolean(),
+  discuss_link: z.string().nullable(),
 })
-export type Telegram = z.output<typeof telegramSchema>
 
 export function useTelegram() {
   const api = useApi()
@@ -101,7 +129,7 @@ export function useUnbindTelegram() {
 }
 
 // ---------------------------------------------------------------------------
-// 通知偏好：固定 6 项，transactional 两项 locked 且恒开
+// 通知偏好：固定 5 项（营销类只有邮件），transactional 两项 locked 且恒开
 // ---------------------------------------------------------------------------
 export const preferenceSchema = z.object({
   category: z.enum(PREF_CATEGORIES),
@@ -109,7 +137,6 @@ export const preferenceSchema = z.object({
   enabled: z.boolean(),
   locked: z.boolean(),
 })
-export type Preference = z.output<typeof preferenceSchema>
 export const preferencesSchema = z.object({ preferences: z.array(preferenceSchema) })
 type Preferences = z.output<typeof preferencesSchema>
 

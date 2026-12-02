@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./mock-helpers 的 serve / close / loginAs / bearer / mockFetch，依赖 ../dev/mock-api 的 MOCK_ACCOUNTS
- * [OUTPUT]: 对外提供工单（后台-02）假接口的测试
- * [POS]: tests 的后台工单假后端守卫（R114）：队列的 related_order 恒为 null，详情按关联订单联表；详情的 message_count / last_reply_at 与队列同口径（不再是零值）；页面的 tickets/api.ts 带 tsx 依赖、进不了 node 侧类型检查，这里按字段断言
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
@@ -25,6 +19,42 @@ describe('mock api · admin tickets', () => {
     expect(res.status).toBe(200)
     return (await res.json()) as T
   }
+
+  it('客服消息允许连续编辑，拒绝旧版本与用户消息，撤回后不可修改', async () => {
+    const queue = await get<{ tickets: Ticket[] }>('/v1/tickets?limit=100')
+    const t = await get<Ticket & { messages: Array<{ id: string; author_kind: string }> }>(`/v1/tickets/${queue.tickets[0]!.id}`)
+    const reply = await mockFetch(base, auth, 'POST', `/v1/tickets/${t.id}/reply`, { body: '原客服消息' }, crypto.randomUUID())
+    expect(reply.status).toBe(200)
+    const d = await get<typeof t>(`/v1/tickets/${t.id}`)
+    const m = d.messages.at(-1)!
+    const path = `/v1/tickets/${t.id}/messages/${m.id}`
+    const key = crypto.randomUUID()
+    expect((await mockFetch(base, auth, 'PATCH', path, { body: '第一次编辑', version: 1 }, key)).status).toBe(200)
+    expect((await mockFetch(base, auth, 'PATCH', path, { body: '第一次编辑', version: 1 }, key)).status).toBe(200)
+    expect((await mockFetch(base, auth, 'PATCH', path, { body: '过期编辑', version: 1 }, crypto.randomUUID())).status).toBe(409)
+    expect((await mockFetch(base, auth, 'PATCH', path, { body: '第二次编辑', version: 2 }, crypto.randomUUID())).status).toBe(200)
+    expect((await mockFetch(base, auth, 'POST', `${path}/withdraw`, { version: 3 }, crypto.randomUUID())).status).toBe(200)
+    const result = await get<{ messages: Array<{ id: string; body: string; withdrawn: boolean; version: number; attachments: unknown[] }> }>(`/v1/tickets/${t.id}`)
+    expect(result.messages.find((x) => x.id === m.id)).toMatchObject({ body: '', withdrawn: true, version: 4, attachments: [] })
+    expect((await mockFetch(base, auth, 'PATCH', path, { body: '不可恢复', version: 4 }, crypto.randomUUID())).status).toBe(409)
+    const user = t.messages.find((x) => x.author_kind === 'user')!
+    expect((await mockFetch(base, auth, 'PATCH', `/v1/tickets/${t.id}/messages/${user.id}`, { body: '不可修改用户', version: 1 }, crypto.randomUUID())).status).toBe(409)
+  })
+
+  it('sort=recent 按最后消息时间倒序；坏 sort 回 422；搜索跨状态并含未撤回的正文', async () => {
+    const all = await get<{ tickets: Ticket[] }>('/v1/tickets?limit=100&sort=recent')
+    const times = all.tickets.map((t) => t.last_reply_at)
+    expect(times).toEqual([...times].sort().reverse())
+    const bad = await mockFetch(base, auth, 'GET', '/v1/tickets?sort=oldest')
+    expect(bad.status).toBe(422)
+    expect(((await bad.json()) as { error: { fields: Record<string, string> } }).error.fields.sort).toBeTruthy()
+    // 正文里的词：取一张单的第一条消息的一段，搜得到这张单
+    const first = all.tickets[0]!
+    const d = await get<{ messages: Array<{ body: string; withdrawn: boolean }> }>(`/v1/tickets/${first.id}`)
+    const word = d.messages.find((m) => !m.withdrawn && m.body.length >= 4)!.body.slice(0, 4)
+    const hit = await get<{ tickets: Ticket[] }>(`/v1/tickets?limit=100&sort=recent&q=${encodeURIComponent(word)}`)
+    expect(hit.tickets.map((t) => t.id)).toContain(first.id)
+  })
 
   it('R114: detail joins the related order and counts messages like the queue', async () => {
     const queue = await get<{ tickets: Ticket[] }>('/v1/tickets?limit=100')

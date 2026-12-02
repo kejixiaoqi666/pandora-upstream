@@ -1,0 +1,177 @@
+/* 订单列表与详情页共用样式 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.small {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.muted {
+  color: var(--text-3);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.ellipsis {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 列表格里吃满格宽的省略号（fixedLayout 下用户、套餐两列） */
+.ellipsisBlock {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 不折行：周期、状态、时间、类型 + 人工 */
+.oneLine {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+/* 渠道格：渠道名一行、支付方式一行，各自省略号，不折行撑高 */
+.channelCell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.tone_ok {
+  color: var(--ok);
+}
+
+.tone_warn {
+  color: var(--warn);
+}
+
+.tone_danger {
+  color: var(--danger);
+}
+
+.tone_info {
+  color: var(--info);
+}
+
+.tone_neutral {
+  color: var(--text-3);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--h-control-sm);
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-size: var(--fs-caption);
+}
+
+.chipClose {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.chipClose:hover {
+  background: var(--surface-3);
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.dialogText {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.footerText {
+  color: var(--text-2);
+}
+
+/* 手机上补在格里的副行（配全局 m-only） */
+.mSub {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+}
+
+
+.noCell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* 待支付行末的直接动作（2026-11-10 后台 UI 第 3 批）：文字按钮，点了弹各自的确认框，不进详情 */
+.rowActs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.rowLink {
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowLink:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.rowLinkDanger:hover {
+  color: var(--danger);
+}
+
+/* 订单详情「订单号」一行：号码与复制按钮并排 */
+.inlineRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

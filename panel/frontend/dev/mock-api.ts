@@ -1,37 +1,89 @@
-/**
- * [INPUT]: 依赖 vite 的 Plugin 类型，依赖 node:crypto 的 randomUUID，依赖 node:http 的请求响应，依赖 ./mock/types 的上下文契约与路由匹配，依赖 ./mock/admin 与 ./mock/portal 的模块登记表，依赖 ./mock/admin/security 的 admin.writes 状态与开关切换通知，依赖 ./mock/quick-login 的令牌表
- * [OUTPUT]: 对外提供 mockApi(app) 插件、MOCK_ACCOUNTS 演示账号
- * [POS]: panel/frontend 的开发期假后端外壳，只在 vite serve 且未设 PANDORA_API 时挂上，永不进产物：持有账号、会话、rat 与幂等表（与 Go 中间件一致：只重放 2xx，非 2xx 同 key 同请求重新执行，换请求 409），自己只答外壳接口（登录 / 退出 / me / reauth / 改密码 / SSE，门户再加注册、快捷登录消费、站点开关、外观）并守 admin.writes 只读门（与 middleware.AdminWritesGate 同一张豁免表，关闭时其余非 GET 回 503），其余按入口依次询问 mock/admin 或 mock/portal 的模块处理器
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
+import { shareAppearance } from './mock/admin/content.ts'
 import { ADMIN_MODULES } from './mock/admin/index.ts'
+import { readSharedSiteName, readSharedTheme } from './mock/appearance-share.ts'
+import { pickAdminEvent } from './mock/admin/events.ts'
 import { adminWritesEnabled, onSwitchChanged } from './mock/admin/security.ts'
+import { MOCK_SITE } from './mock/portal/fixtures.ts'
 import { PORTAL_MODULES } from './mock/portal/index.ts'
+import { effectiveRegistrationMode, patchPortalSignup, portalSignup } from './mock/portal/signup.ts'
 import { consumeQuickLogin } from './mock/quick-login.ts'
-import { findRoute, type AnonContext, type Json, type MockApp, type MockContext, type MockRaw, type MockResult, type MockUser } from './mock/types.ts'
+import { allowMailLinkSend, consumeMailLink, issueMailLink, lastMailLink } from './mock/mail-link.ts'
+import { consumeChallenge, issueChallenge, meTwoFactor, seedTwoFactor, tryChallenge, twoFactorEnabled, verifySecondFactor } from './mock/two-factor.ts'
+import { findRoute, matchPattern, type AnonContext, type Json, type MockApp, type MockContext, type MockRaw, type MockResult, type MockUser } from './mock/types.ts'
 
 // ---------------------------------------------------------------------------
-// 形状以 panel/docs/redesign/api-contract.md 为准。这里只放外壳接口与共用设施：
-// 会话与 rat、reauth 窗口、幂等表、错误信封；模块接口写在 mock/<入口>/<模块>.ts，
+// 形状以 panel/internal/module/*/handler 的 Go 处理器为准。这里只放外壳接口与共用设施：
+// 会话、幂等表、错误信封；模块接口写在 mock/<入口>/<模块>.ts，
 // 一个模块一个文件、各自维护。先外壳、后模块，未匹配的 v1/ 一律 404 信封。
-// POST /__mock/expire-reauth 让所有会话的 rat 立即过期，不必干等 15 分钟。
+// POST /__mock/portal-signup 改门户的注册方式、邮箱验证、降级开关等（dev/mock/portal/signup.ts），缺省与 Go 一致。
 // ---------------------------------------------------------------------------
 export const MOCK_ACCOUNTS = {
-  admin: { email: 'admin@pandora.dev', password: 'pandora-dev-pass' },
-  /** 只读管理员：用来实测侧栏、⌘K 与页头标签按权限隐藏 */
-  viewer: { email: 'viewer@pandora.dev', password: 'pandora-dev-pass' },
-  portal: { email: 'user@pandora.dev', password: 'pandora-dev-pass' },
+  admin: { email: 'admin@example.test', password: 'pandora-dev-pass' },
+  portal: { email: 'user@example.test', password: 'pandora-dev-pass' },
 } as const
 
-const REAUTH_WINDOW_MS = 15 * 60 * 1000
+/** 门户演示用的停用账号：口令对时登录回 403「账号已停用」，口令错照旧 401（与 Go 一致）；不在用户表里，拿不到会话 */
+export const MOCK_DISABLED_ACCOUNT = { email: 'disabled@example.test', password: 'pandora-dev-pass' } as const
+
+/**
+ * 已开好两步验证的演示账号（门户与后台各一个，同邮箱同口令）：口令对后要动态码。
+ * 密钥是 RFC 6238 文档里常见的示例值（低熵、公开），用 dev/mock/two-factor.ts 的 totpAt 或任何验证器算码
+ */
+export const MOCK_TWO_FACTOR_ACCOUNT = { email: 'totp@example.test', password: 'pandora-dev-pass', secret: 'JBSWY3DPEHPK3PXP' } as const
+
+/** 与 Go auth/service/store.go 的 refreshGrace 一致 */
+const REFRESH_GRACE_MS = 30 * 1000
+/** access 令牌有效期（秒），与架构 8.3 一致 */
+const ACCESS_EXPIRES_IN = 15 * 60
 const TTL_SECONDS = 2592000
+
+const RT_COOKIE: Record<MockApp, string> = { portal: 'pandora_rt', admin: 'pandora_admin_rt' }
+
+/** 一条登录会话的 refresh 链：照 Go 记当前一枚、上一枚与轮换时间；retired 是更早的各代（Go 靠代数与 HMAC 认出它们） */
+interface RefreshFamily {
+  userId: string
+  app: MockApp
+  cur: string
+  prev: string | null
+  retired: Set<string>
+  rotatedAt: number
+}
+
+function parseCookieHeader(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!header) return out
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq < 0) continue
+    const name = part.slice(0, eq).trim()
+    const value = part.slice(eq + 1).trim()
+    if (name) out[name] = value
+  }
+  return out
+}
+
+function setRefreshCookie(res: ServerResponse, app: MockApp, value: string, maxAge?: number) {
+  const name = RT_COOKIE[app]
+  const attrs = ['HttpOnly', 'SameSite=Strict', 'Path=/v1/auth']
+  if (maxAge === 0) attrs.push('Max-Age=0')
+  else attrs.push(`Max-Age=${maxAge ?? TTL_SECONDS}`)
+  res.setHeader('Set-Cookie', `${name}=${value}; ${attrs.join('; ')}`)
+}
+
+function clearRefreshCookie(res: ServerResponse, app: MockApp) {
+  setRefreshCookie(res, app, '', 0)
+}
+
+// 后台与门户的登录响应同形：后台不分权限，不带权限码
+function tokenPayload(token: string, user: MockUser) {
+  return { access_token: token, token_type: 'Bearer' as const, expires_in: ACCESS_EXPIRES_IN, user_id: user.userId }
+}
 
 interface Session {
   userId: string
-  rat: number
   /** 建会话的时刻与 User-Agent：门户「账号安全」列其它会话时用 */
   created: number
   userAgent: string
@@ -47,12 +99,31 @@ interface Replay {
   fingerprint: string
   state: 'in_flight' | 'succeeded' | 'failed'
   result: MockResult | null
+  /** 2xx 以不可重放完成时不存响应体，同 key 同请求再来回 409 conflict */
+  unreplayable?: boolean
 }
 
-/** middleware.adminWriteExempt：只读模式下仍放行 GET 类、POST v1/switches/*、v1/auth/*、v1/me/password */
+/**
+ * 与 Go settings/handler/middleware.go 的 adminWriteAllowlist 逐条相同（路由模板，去掉 /v1 前缀），
+ * 守卫是 Go 的 TestAdminWriteAllowlistMatchesMock。GET 类一律放行。
+ */
+const ADMIN_WRITE_ALLOWLIST = [
+  'POST /auth/login',
+  'POST /auth/refresh',
+  'POST /auth/logout',
+  'POST /me/password',
+  'POST /auth/login/second-factor',
+  'POST /me/two-factor/setup',
+  'POST /me/two-factor/enable',
+  'POST /me/two-factor/disable',
+  'POST /switches/:code',
+  'POST /mail/templates/preview',
+] as const
+
 function adminWriteExempt(method: string, path: string): boolean {
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true
-  return (method === 'POST' && path.startsWith('/v1/switches/')) || path.startsWith('/v1/auth/') || path === '/v1/me/password'
+  const route = path.startsWith('/v1/') ? path.slice('/v1'.length) : path
+  return ADMIN_WRITE_ALLOWLIST.some((pattern) => matchPattern(pattern, method, route) !== null)
 }
 
 function send(res: ServerResponse, status: number, body?: unknown) {
@@ -74,13 +145,14 @@ function sendRaw(res: ServerResponse, status: number, raw: MockRaw, replay = fal
 }
 
 function fail(res: ServerResponse, status: number, code: string, message: string, fields?: Record<string, string>) {
-  send(res, status, { error: { code, message, ...(fields ? { fields } : {}), request_id: randomUUID().slice(0, 8) } })
+  // request_id 同 Go：完整 UUID（Go 是 v7，这里 v4，形状一样）
+  send(res, status, { error: { code, message, ...(fields ? { fields } : {}), request_id: randomUUID() } })
 }
 
-async function readText(req: IncomingMessage): Promise<string> {
+async function readBytes(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = []
   for await (const chunk of req) chunks.push(chunk as Buffer)
-  return Buffer.concat(chunks).toString('utf8')
+  return Buffer.concat(chunks)
 }
 
 function parseObject(text: string): Json | null {
@@ -95,24 +167,67 @@ function parseObject(text: string): Json | null {
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
+/** 可选 captcha_token：有则必须是字符串且不超过 4096 字符 */
+function captchaFieldError(body: Json): Record<string, string> | null {
+  if (!('captcha_token' in body)) return null
+  const v = body.captcha_token
+  if (typeof v === 'string' && v.length <= 4096) return null
+  return { captcha_token: '人机验证参数无效' }
+}
+
 function initialUsers(app: MockApp): MockUser[] {
-  if (app === 'portal') return [{ ...MOCK_ACCOUNTS.portal, userId: randomUUID(), displayName: '张伟', permissions: [], roles: [] }]
-  return [
-    { ...MOCK_ACCOUNTS.admin, userId: randomUUID(), displayName: '林舟', permissions: ADMIN_PERMISSIONS, roles: [{ code: 'ops', name: '运维' }] },
-    { ...MOCK_ACCOUNTS.viewer, userId: randomUUID(), displayName: '只读', permissions: VIEWER_PERMISSIONS, roles: [{ code: 'viewer', name: '只读' }] },
-  ]
+  const tf = { email: MOCK_TWO_FACTOR_ACCOUNT.email, password: MOCK_TWO_FACTOR_ACCOUNT.password, userId: randomUUID(), displayName: '周宁' }
+  seedTwoFactor(tf.userId, MOCK_TWO_FACTOR_ACCOUNT.secret)
+  if (app === 'portal') return [{ ...MOCK_ACCOUNTS.portal, userId: randomUUID(), displayName: '张伟' }, tf]
+  return [{ ...MOCK_ACCOUNTS.admin, userId: randomUUID(), displayName: '林舟' }, tf]
 }
 
 export function mockApi(app: MockApp): Plugin {
   const users = new Map<string, MockUser>(initialUsers(app).map((u) => [u.email, u]))
   const sessions = new Map<string, Session>()
-  const registrations = new Map<string, { email: string; code: string }>()
+  const registrations = new Map<string, { email: string; code: string | null }>()
+  const resets = new Map<string, { code: string; attempts: number }>()
+  // 实时事件流的演示开关（POST /__mock/events）与开着的流（切断开时掐掉）
+  let eventsMode: 'up' | 'down' | 'stop' = 'up'
+  const openStreams = new Set<ServerResponse>()
+  /** POST /__mock/edge-guard：让所有 /v1/ 请求回一张边缘防护的 HTML 403（登录与 refresh 放行，免得连演示账号都进不去） */
+  let edgeGuard = false
+  /**
+   * POST /__mock/captcha {provider, site_key} | {off: true}：让 signup-config / login-config 回这份人机验证设置，
+   * 口令登录没带 captcha_token 时回 422 fields.captcha（与 Go 的 LoginWithCaptcha 同口径）。演示环境不连服务商校验令牌，
+   * 截图用 Cloudflare 公开的 Turnstile 测试 site key（1x00000000000000000000AA 恒通过）。
+   */
+  let mockCaptcha: { provider: 'recaptcha_v2' | 'recaptcha_v3' | 'turnstile'; site_key: string } | null = null
   const replays = new Map<string, Replay>()
+  const refreshFamilies = new Set<RefreshFamily>()
   const modules = app === 'admin' ? ADMIN_MODULES : PORTAL_MODULES
 
-  const issue = (userId: string, req: IncomingMessage, rat = Date.now()) => {
+  const findFamily = (value: string): { family: RefreshFamily; which: 'cur' | 'prev' | 'retired' } | null => {
+    for (const family of refreshFamilies) {
+      if (family.cur === value) return { family, which: 'cur' }
+      if (family.prev === value) return { family, which: 'prev' }
+      if (family.retired.has(value)) return { family, which: 'retired' }
+    }
+    return null
+  }
+  const dropFamiliesOf = (userId: string) => {
+    for (const f of [...refreshFamilies]) {
+      if (f.userId === userId) refreshFamilies.delete(f)
+    }
+  }
+  const bindRefresh = (res: ServerResponse, userId: string) => {
+    const value = randomUUID()
+    const family: RefreshFamily = { userId, app, cur: value, prev: null, retired: new Set(), rotatedAt: Date.now() }
+    refreshFamilies.add(family)
+    setRefreshCookie(res, app, value)
+    return value
+  }
+  // 后台假后端启动即按内存初值重写共享的生效主题与站点名：上次会话激活过的主题、改过的站点名不会残留到门户
+  if (app === 'admin') shareAppearance()
+
+  const issue = (userId: string, req: IncomingMessage) => {
     const token = `mock-${randomUUID()}`
-    sessions.set(token, { userId, rat, created: Date.now(), userAgent: String(req.headers['user-agent'] ?? '') })
+    sessions.set(token, { userId, created: Date.now(), userAgent: String(req.headers['user-agent'] ?? '') })
     return token
   }
   const bearer = (req: IncomingMessage) => {
@@ -127,8 +242,9 @@ export function mockApi(app: MockApp): Plugin {
     const method = req.method ?? 'GET'
     const path = url.pathname
     const route = `${method} ${path}`
-    let raw: Promise<string> | null = null
-    const text = () => (raw ??= readText(req))
+    let raw: Promise<Buffer> | null = null
+    const bytes = () => (raw ??= readBytes(req))
+    const text = async () => (await bytes()).toString('utf8')
     const base: Omit<AnonContext, 'params'> = {
       app,
       req,
@@ -137,69 +253,295 @@ export function mockApi(app: MockApp): Plugin {
       path,
       query: url.searchParams,
       body: async () => parseObject(await text()),
+      bytes,
       send: (status, body) => send(res, status, body),
       sendRaw: (status, raw) => sendRaw(res, status, raw),
       fail: (status, code, message, fields) => fail(res, status, code, message, fields),
+    }
+
+    // --- 只有假后端有：模拟边缘防护（Cloudflare 托管质询 / WAF、nginx limit_req）-----
+    // 与真实情况一致：回一张没有错误信封的 HTML 403，前端据此弹「刷新页面完成人机验证」。
+    if (route === 'POST /__mock/edge-guard') {
+      const body = await base.body()
+      edgeGuard = body?.block === true
+      return send(res, 200, { block: edgeGuard })
+    }
+    if (route === 'POST /__mock/captcha') {
+      const body = await base.body()
+      const provider = body?.provider
+      mockCaptcha =
+        body?.off === true || (provider !== 'recaptcha_v2' && provider !== 'recaptcha_v3' && provider !== 'turnstile')
+          ? null
+          : { provider, site_key: str(body?.site_key) || '1x00000000000000000000AA' }
+      return send(res, 200, { captcha: mockCaptcha })
+    }
+    if (edgeGuard && path.startsWith('/v1/') && path !== '/v1/auth/login' && path !== '/v1/auth/refresh') {
+      sendRaw(res, 403, {
+        contentType: 'text/html; charset=utf-8',
+        headers: { 'cf-ray': '8a1b2c3d4e5f6a7b-HKG', server: 'cloudflare' },
+        text: '<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><h1>安全验证</h1><p>由 Cloudflare 提供安全保护</p></body></html>',
+      })
+      return
     }
 
     // --- 匿名接口：外壳 ------------------------------------------------------
     if (route === 'POST /v1/auth/login') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
-      const user = users.get(str(body.email).trim().toLowerCase())
+      const capErr = captchaFieldError(body)
+      if (capErr) return fail(res, 422, 'validation_failed', '请求参数校验未通过', capErr)
+      // 与 Go 同序：人机验证在查账号与口令之前，验证码不对时只回 captcha 字段
+      if (mockCaptcha && !str(body.captcha_token)) {
+        return fail(res, 422, 'validation_failed', '请求参数校验未通过', { captcha: '人机验证未通过，请重试' })
+      }
+      const email = str(body.email).trim().toLowerCase()
+      if (app === 'portal' && email === MOCK_DISABLED_ACCOUNT.email) {
+        // 停用账号：口令对才明确提示停用，口令错说密码错误
+        if (str(body.password) === MOCK_DISABLED_ACCOUNT.password) return fail(res, 403, 'forbidden', '账号已停用')
+        return fail(res, 401, 'unauthorized', '密码错误')
+      }
+      const user = users.get(email)
+      // 同 Go：门户如实回（用户 11-09 定），后台入口照旧一句
+      if (app === 'portal' && !user) return fail(res, 404, 'not_found', '该邮箱未注册')
+      if (app === 'portal' && user && user.password !== str(body.password)) return fail(res, 401, 'unauthorized', '密码错误')
       if (!user || user.password !== str(body.password)) return fail(res, 401, 'unauthorized', '邮箱或密码不正确')
+      // 同 Go：开了两步验证只给凭证，不建会话、不种 cookie
+      if (twoFactorEnabled(user.userId)) return send(res, 200, issueChallenge(user.userId, app, 'pwd'))
       const token = issue(user.userId, req)
-      return app === 'admin'
-        ? send(res, 200, { access_token: token, token_type: 'Bearer', expires_in: TTL_SECONDS, user_id: user.userId, permissions: user.permissions })
-        : send(res, 200, { access_token: token, refresh_token: randomUUID(), token_type: 'Bearer', expires_in: TTL_SECONDS, user_id: user.userId })
+      bindRefresh(res, user.userId)
+      return send(res, 200, tokenPayload(token, user))
     }
+    // 同 Go auth/handler/two_factor.go：凭证 5 分钟、试 5 次即作废，不跨入口；码对才建会话
+    if (route === 'POST /v1/auth/login/second-factor') {
+      const body = await base.body()
+      if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
+      const extra = Object.keys(body).find((k) => k !== 'challenge' && k !== 'code')
+      if (extra) return fail(res, 400, 'bad_request', '请求体含有未知字段')
+      const missing: Record<string, string> = {}
+      if (!str(body.challenge)) missing.challenge = '必填'
+      if (!str(body.code)) missing.code = '必填'
+      if (Object.keys(missing).length) return fail(res, 422, 'validation_failed', '请求参数校验未通过', missing)
+      const expired = () => fail(res, 401, 'unauthorized', '验证已超时，请重新登录')
+      const c = tryChallenge(str(body.challenge), app)
+      if (!c) return expired()
+      const user = userById(c.userId)
+      const method = user ? verifySecondFactor(c.userId, str(body.code)) : 'off'
+      if (method === 'off' || !user) {
+        consumeChallenge(str(body.challenge))
+        return expired()
+      }
+      if (method === null) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { code: '动态码不正确或已用过' })
+      consumeChallenge(str(body.challenge))
+      const token = issue(user.userId, req)
+      bindRefresh(res, user.userId)
+      return send(res, 200, tokenPayload(token, user))
+    }
+    if (route === 'POST /v1/auth/refresh') {
+      const cookies = parseCookieHeader(req.headers.cookie)
+      const rt = cookies[RT_COOKIE[app]]
+      if (!rt) return fail(res, 401, 'unauthorized', '需要登录')
+      const found = findFamily(rt)
+      if (!found || found.family.app !== app) {
+        clearRefreshCookie(res, app)
+        return fail(res, 401, 'unauthorized', '需要登录')
+      }
+      const { family, which } = found
+      const refreshedUser = userById(family.userId)
+      if (!refreshedUser) {
+        refreshFamilies.delete(family)
+        clearRefreshCookie(res, app)
+        return fail(res, 401, 'unauthorized', '需要登录')
+      }
+      const okBody = (access: string) => ({ access_token: access, token_type: 'Bearer' as const, expires_in: ACCESS_EXPIRES_IN })
+      if (which === 'cur') {
+        if (family.prev !== null) family.retired.add(family.prev)
+        family.prev = family.cur
+        family.cur = randomUUID()
+        family.rotatedAt = Date.now()
+        setRefreshCookie(res, app, family.cur)
+        return send(res, 200, okBody(issue(refreshedUser.userId, req)))
+      }
+      // 上一枚在宽限内：照 Go 不改状态，把当前那一枚原样再发一遍（Go 用 HMAC 从上一枚重算出它，这里直接取）
+      if (which === 'prev' && Date.now() - family.rotatedAt <= REFRESH_GRACE_MS) {
+        setRefreshCookie(res, app, family.cur)
+        return send(res, 200, okBody(issue(refreshedUser.userId, req)))
+      }
+      // 上一枚过了宽限、或更早的一代（会话已被别人往前轮换过）：照 Go 判为重放、吊销整条会话；假后端的 access 不挂会话，已发的 access 照旧到期，这点与 Go 不同、不影响前端流程
+      refreshFamilies.delete(family)
+      clearRefreshCookie(res, app)
+      return fail(res, 401, 'unauthorized', '需要登录')
+    }
+    // 同 Go settings/handler 的 siteConfig：演示环境当作已配好发信，password_reset 只看 notify.email 有没有停用
     if (app === 'portal' && route === 'GET /v1/site-config') {
-      return send(res, 200, { registration_mode: 'invite_only', email_verification: true })
+      const cfg = portalSignup()
+      return send(res, 200, { registration_mode: effectiveRegistrationMode(), email_verification: cfg.email_verification, password_reset: !cfg.mail_paused })
+    }
+    // 演示环境不连第三方人机验证；mail_link_login 同 Go：设置开了且 notify.email 没停用
+    if (app === 'portal' && route === 'GET /v1/signup-config') {
+      const cfg = portalSignup()
+      return send(res, 200, { captcha: mockCaptcha, email_suffixes: [], mail_link_login: cfg.mail_link_login && !cfg.mail_paused })
+    }
+    // 同 Go settings/handler 的 loginConfig：后台登录页登录前取人机验证设置，不要登录
+    if (app === 'admin' && route === 'GET /v1/login-config') {
+      return send(res, 200, { captcha: mockCaptcha })
     }
     if (app === 'portal' && route === 'GET /v1/appearance') {
+      // 生效主题取后台假后端经 appearance-share 写下的那份（后台激活、门户刷新即生效）；没开过后台时用内置默认
+      const shared = readSharedTheme()
       return send(res, 200, {
-        theme: { id: randomUUID(), code: 'paper-white', name: '默认 · 纸白', is_builtin: true, is_active: true, tokens: { light: {}, dark: {} }, branding: { site_name: 'Pandora' }, custom_css: '' },
+        site_name: readSharedSiteName() ?? MOCK_SITE,
+        theme: shared ? shared.theme : { id: randomUUID(), code: 'paper', name: '默认 · 森林绿', is_builtin: true, is_active: true, skin: 'classic', tokens: { light: {}, dark: {} }, branding: {} },
         slots: { 'portal.login.notice': '<p>国庆活动：全场 8 折，优惠码 AUTUMN26</p>' },
       })
     }
     if (app === 'portal' && route === 'POST /v1/auth/register/start') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
+      const capErr = captchaFieldError(body)
+      if (capErr) return fail(res, 422, 'validation_failed', '请求参数校验未通过', capErr)
       const email = str(body.email).trim().toLowerCase()
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { email: '邮箱格式不正确' })
-      if (str(body.invite_code).toUpperCase() !== 'PANDORA') return fail(res, 403, 'forbidden', '注册当前不可用或邀请码无效')
+      const cfg = portalSignup()
+      const mode = effectiveRegistrationMode()
+      if (mode === 'closed') return fail(res, 403, 'forbidden', '注册已关闭')
+      if (cfg.email_verification && cfg.mail_paused) return fail(res, 503, 'service_unavailable', '邮件发送暂停，暂时无法注册，请稍后再试')
+      const invite = str(body.invite_code).trim().toUpperCase()
+      // 仅邀请时必填；开放注册时选填，填了也要有效（同 Go resolveInviteAtStart）。演示里唯一有效的邀请码是 PANDORA
+      if (mode === 'invite_only' && !invite) return fail(res, 403, 'forbidden', '需要邀请码才能注册')
+      if (invite && invite !== 'PANDORA') return fail(res, 403, 'forbidden', '邀请码无效或已失效')
+      if (users.has(email)) return fail(res, 409, 'conflict', '该邮箱已注册，请直接登录；忘记密码可以找回')
       const token = randomUUID()
-      registrations.set(token, { email, code: '123456' })
+      registrations.set(token, { email, code: cfg.email_verification ? '123456' : null })
       return send(res, 200, {
         registration_token: token,
-        verification_required: true,
+        verification_required: cfg.email_verification,
         expires_at: new Date(Date.now() + 600_000).toISOString(),
         message: '验证码已发送',
-        dev_code: '123456',
+        // 同 Go 开发模式：只在要验证时带
+        ...(cfg.email_verification ? { dev_code: '123456' } : {}),
       })
     }
     if (app === 'portal' && route === 'POST /v1/auth/register/complete') {
       const body = await base.body()
       if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
       const reg = registrations.get(str(body.registration_token))
-      if (!reg || reg.code !== str(body.code)) return fail(res, 403, 'forbidden', '注册当前不可用或邀请码无效')
+      if (!reg) return fail(res, 403, 'forbidden', '注册已过期，请重新获取验证码')
+      if (reg.code !== null && reg.code !== str(body.code)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { code: '验证码错误或已失效，请重新获取' })
       const password = str(body.password)
       if (password.length < 8) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码至少需要 8 个字符' })
       if (!/[a-z]/i.test(password) || !/\d/.test(password)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码必须同时包含字母和数字' })
+      if (users.has(reg.email)) return fail(res, 409, 'conflict', '该邮箱已注册，请直接登录；忘记密码可以找回')
       registrations.delete(str(body.registration_token))
-      const user: MockUser = { email: reg.email, password, userId: randomUUID(), displayName: null, permissions: [], roles: [] }
+      const user: MockUser = { email: reg.email, password, userId: randomUUID(), displayName: null }
       users.set(reg.email, user)
       return send(res, 201, { user_id: user.userId, email: user.email })
+    }
+    // 找回密码（identity.StartPasswordReset / CompletePasswordReset）：邮箱没注册如实说（用户 11-09 定）；
+    // 演示验证码固定 123456，出现在 dev_code 里（与 Go 开发模式一致）
+    if (app === 'portal' && route === 'POST /v1/auth/password-reset/start') {
+      const body = await base.body()
+      if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
+      const capErr = captchaFieldError(body)
+      if (capErr) return fail(res, 422, 'validation_failed', '请求参数校验未通过', capErr)
+      const email = str(body.email).trim().toLowerCase()
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { email: '邮箱格式不正确' })
+      if (portalSignup().mail_paused) return fail(res, 503, 'service_unavailable', '邮件发送暂停，暂时无法找回密码，请稍后再试')
+      if (!users.has(email)) return fail(res, 404, 'not_found', '该邮箱未注册')
+      resets.set(email, { code: '123456', attempts: 0 })
+      return send(res, 200, {
+        expires_at: new Date(Date.now() + 600_000).toISOString(),
+        message: '验证码已发送',
+        dev_code: '123456',
+      })
+    }
+    if (app === 'portal' && route === 'POST /v1/auth/password-reset/complete') {
+      const body = await base.body()
+      if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
+      const email = str(body.email).trim().toLowerCase()
+      const invalid = () => fail(res, 422, 'validation_failed', '请求参数校验未通过', { code: '验证码错误或已失效，请重新获取' })
+      if (!/^\d{6}$/.test(str(body.code))) return invalid()
+      const password = str(body.new_password)
+      if (password.length < 8) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码至少需要 8 个字符' })
+      if (!/[a-z]/i.test(password) || !/\d/.test(password)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码必须同时包含字母和数字' })
+      const pending = resets.get(email)
+      const user = users.get(email)
+      if (!pending || !user || pending.attempts >= 5) return invalid()
+      if (pending.code !== str(body.code)) {
+        pending.attempts++
+        return invalid()
+      }
+      resets.delete(email)
+      user.password = password
+      // 用户定：重置后吊销该账号的全部登录
+      for (const [token, s] of sessions) if (s.userId === user.userId) sessions.delete(token)
+      dropFamiliesOf(user.userId)
+      return send(res, 200, { ok: true })
     }
     if (app === 'portal' && route === 'POST /v1/auth/quick-login') {
       const body = await base.body()
       const userId = consumeQuickLogin(str(body?.token))
       if (!userId) return fail(res, 401, 'unauthorized', '快捷登录链接无效或已过期')
-      return send(res, 200, { access_token: issue(userId, req), refresh_token: randomUUID(), expires_in: TTL_SECONDS })
+      const token = issue(userId, req)
+      bindRefresh(res, userId)
+      return send(res, 200, { access_token: token, token_type: 'Bearer', expires_in: ACCESS_EXPIRES_IN })
     }
-    if (route === 'POST /__mock/expire-reauth') {
-      sessions.forEach((s) => (s.rat = 0))
+    if (app === 'portal' && route === 'POST /v1/auth/mail-link/start') {
+      const body = await base.body()
+      if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
+      // 同 Go StartMailLogin：先看设置开没开，再看 notify.email，最后才校验邮箱
+      if (!portalSignup().mail_link_login) return fail(res, 403, 'forbidden', '邮件链接登录未开启')
+      if (portalSignup().mail_paused) return fail(res, 503, 'service_unavailable', '邮件发送暂停，暂时无法用邮件登录，请稍后再试')
+      // 与找回第 1 步同口径：开了人机验证时带 captcha_token（演示环境不连第三方，只校验类型）
+      const capErr = captchaFieldError(body)
+      if (capErr) return fail(res, 422, 'validation_failed', '请求参数校验未通过', capErr)
+      const email = str(body.email).trim().toLowerCase()
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { email: '邮箱格式不正确' })
+      if (!allowMailLinkSend(email)) return fail(res, 429, 'rate_limited', '请求过于频繁，请稍后再试')
+      const user = users.get(email)
+      if (!user) return fail(res, 404, 'not_found', '该邮箱未注册')
+      const token = issueMailLink(user.userId)
+      console.info('[mock] 邮件登录链接：#/mail-login/' + token)
+      return send(res, 200, { ok: true, message: '登录链接已发出，15 分钟内有效' })
+    }
+    if (app === 'portal' && route === 'POST /v1/auth/mail-link/login') {
+      const body = await base.body()
+      const userId = consumeMailLink(str(body?.token))
+      if (!userId) return fail(res, 401, 'unauthorized', '登录链接无效或已过期，请重新获取')
+      // 同 Go（用户 11-13 定）：开了两步验证的账号用邮件链接登录也要动态码
+      if (twoFactorEnabled(userId)) return send(res, 200, issueChallenge(userId, app, 'mail_link'))
+      const token = issue(userId, req)
+      bindRefresh(res, userId)
+      return send(res, 200, { access_token: token, token_type: 'Bearer', expires_in: ACCESS_EXPIRES_IN })
+    }
+    if (app === 'portal' && route === 'POST /v1/invite/visit') {
+      return send(res, 200, { ok: true })
+    }
+    // 只有假后端有：让实时事件流断开（测后台「实时更新已暂停」提示，批 8.2）。mode：up 正常；down 断开并让重连回 503（会一直重连）；
+    // stop 断开并回 403（前端按 4xx 停下、不再连）。切到 down / stop 时立刻掐断已开的流
+    if (route === 'POST /__mock/events') {
+      const body = await base.body()
+      const mode = str(body?.mode)
+      if (mode !== 'up' && mode !== 'down' && mode !== 'stop') return fail(res, 422, 'validation_failed', '请求参数校验未通过', { mode: '只能是 up、down、stop' })
+      eventsMode = mode
+      if (mode !== 'up') for (const open of openStreams) open.destroy()
+      return send(res, 200, { mode })
+    }
+    // 只有假后端有：把所有会话的上一次轮换拨到宽限之外，用来测「旧 cookie 超过 30 秒再用 = 重放」
+    if (route === 'POST /__mock/expire-refresh-grace') {
+      refreshFamilies.forEach((f) => (f.rotatedAt = 0))
       return send(res, 204)
+    }
+    // 只有假后端有：让测试与演示拿到刚发的登录链接
+    if (app === 'portal' && route === 'GET /__mock/mail-link') {
+      return send(res, 200, { token: lastMailLink() })
+    }
+    // 只有假后端有：改门户的注册与发信配置（后台假后端是另一个进程，改不到这里）。只改给出的键，reset: true 先恢复缺省
+    if (app === 'portal' && route === 'POST /__mock/portal-signup') {
+      const body = await base.body()
+      if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
+      const fields = patchPortalSignup(body)
+      if (fields) return fail(res, 422, 'validation_failed', '请求参数校验未通过', fields)
+      return send(res, 200, portalSignup())
     }
 
     // --- admin.writes 只读门：Go 挂在整棵 /v1 上、先于认证 ----------------------
@@ -213,37 +555,40 @@ export function mockApi(app: MockApp): Plugin {
     )
     if (anon) return anon.handler({ ...base, params: anon.params })
 
+    // 登出不要求 access 有效（照 Go：凭 cookie 吊销会话；带着有效 Bearer 也一并作废；两样都没有也回 204）
+    if (route === 'POST /v1/auth/logout') {
+      const current = bearer(req)
+      if (current) sessions.delete(current.token)
+      const cookies = parseCookieHeader(req.headers.cookie)
+      const rt = cookies[RT_COOKIE[app]]
+      if (rt) {
+        const found = findFamily(rt)
+        // 照 Go：本会话签发过的任一代（含被换下的旧代）都能退出整条会话
+        if (found) refreshFamilies.delete(found.family)
+      }
+      clearRefreshCookie(res, app)
+      return send(res, 204)
+    }
+
     // --- 以下需登录 ----------------------------------------------------------
     const auth = bearer(req)
     const user = auth ? userById(auth.session.userId) : undefined
     if (!auth || !user) return fail(res, 401, 'unauthorized', '需要登录')
-    const reauthed = Date.now() - auth.session.rat < REAUTH_WINDOW_MS
 
-    if (route === 'POST /v1/auth/logout') {
-      sessions.delete(auth.token)
-      return send(res, 204)
+    if (route === 'GET /v1/events') {
+      if (eventsMode === 'down') return fail(res, 503, 'service_unavailable', '服务暂时不可用，请稍后重试')
+      if (eventsMode === 'stop') return fail(res, 403, 'forbidden', '没有权限执行此操作')
+      return stream(req, res)
     }
-    if (route === 'GET /v1/events') return stream(req, res)
+
+    // 「我的」两步验证：两个入口共用（同 Go identity/handler/two_factor.go 的 registerTwoFactorMe）
+    if (path.startsWith('/v1/me/two-factor')) {
+      if (await meTwoFactor(route, user, base)) return
+    }
 
     if (app === 'admin') {
       if (route === 'GET /v1/me') {
-        return send(res, 200, {
-          user_id: user.userId,
-          kind: 'user',
-          permissions: user.permissions,
-          reauthed,
-          email: user.email,
-          display_name: user.displayName,
-          roles: user.roles,
-        })
-      }
-      if (route === 'POST /v1/auth/reauth') {
-        const body = await base.body()
-        if (!body) return fail(res, 400, 'bad_request', '请求体不是合法的 JSON')
-        if (str(body.password) === '') return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '请输入当前密码' })
-        if (str(body.password) !== user.password) return fail(res, 401, 'unauthorized', '密码不正确')
-        // 与后端一致：同一会话换发一枚 rat 刷新的令牌，旧令牌照样有效到会话结束
-        return send(res, 200, { access_token: issue(user.userId, req), token_type: 'Bearer', expires_in: TTL_SECONDS })
+        return send(res, 200, { user_id: user.userId, email: user.email, display_name: user.displayName })
       }
       if (route === 'POST /v1/me/password') {
         const body = await base.body()
@@ -256,7 +601,8 @@ export function mockApi(app: MockApp): Plugin {
         if (newPw.length < 12) return fail(res, 422, 'validation_failed', '请求参数校验未通过', { password: '密码至少需要 12 个字符' })
         user.password = newPw
         for (const [token, s] of sessions) if (s.userId === user.userId) sessions.delete(token)
-        return send(res, 200, { ok: true, reauthenticate: true })
+        dropFamiliesOf(user.userId)
+        return send(res, 200, { ok: true })
       }
     } else if (route === 'GET /v1/me') {
       return send(res, 200, {
@@ -265,7 +611,6 @@ export function mockApi(app: MockApp): Plugin {
         display_name: user.displayName,
         status: 'active',
         created_at: '2026-05-04T11:40:00Z',
-        permissions: null,
       })
     }
 
@@ -280,22 +625,11 @@ export function mockApi(app: MockApp): Plugin {
       ...base,
       params: found.params,
       user,
-      reauthed,
       otherSessions: () =>
         [...sessions]
           .filter(([token, s]) => s.userId === user.userId && token !== auth.token)
           .map(([token, s]) => ({ token, created: s.created, userAgent: s.userAgent })),
       revokeSession: (token) => sessions.get(token)?.userId === user.userId && sessions.delete(token),
-      requirePermission: (code) => {
-        if (user.permissions.includes(code)) return true
-        fail(res, 404, 'not_found', '资源不存在或无权访问')
-        return false
-      },
-      requireReauth: () => {
-        if (reauthed) return true
-        fail(res, 403, 'reauth_required', '此操作需要重新验证身份')
-        return false
-      },
       idempotent: async (scope, run) => {
         const key = req.headers['idempotency-key']
         if (typeof key !== 'string' || !/^[\x21-\x7e]{1,255}$/.test(key)) return fail(res, 400, 'bad_request', '缺少或非法的 Idempotency-Key')
@@ -305,6 +639,7 @@ export function mockApi(app: MockApp): Plugin {
         if (seen) {
           if (seen.fingerprint !== fingerprint) return fail(res, 409, 'idempotency_key_reuse', '幂等键已用于另一个请求')
           if (seen.state === 'in_flight') return fail(res, 409, 'conflict', '同一请求正在处理')
+          if (seen.state === 'succeeded' && seen.unreplayable) return fail(res, 409, 'conflict', '同一请求正在处理或需要人工核对，请稍后重试')
           if (seen.state === 'succeeded' && seen.result) return seen.result.raw ? sendRaw(res, seen.result.status, seen.result.raw, true) : send(res, seen.result.status, seen.result.body)
           // failed：接管这一格，重新执行
         }
@@ -312,7 +647,14 @@ export function mockApi(app: MockApp): Plugin {
         try {
           const result = await run()
           const ok = result.status >= 200 && result.status < 300
-          replays.set(slot, ok ? { fingerprint, state: 'succeeded', result } : { fingerprint, state: 'failed', result: null })
+          replays.set(
+            slot,
+            ok
+              ? result.unreplayable
+                ? { fingerprint, state: 'succeeded', result: null, unreplayable: true }
+                : { fingerprint, state: 'succeeded', result }
+              : { fingerprint, state: 'failed', result: null },
+          )
           if (result.raw) sendRaw(res, result.status, result.raw)
           else send(res, result.status, result.body)
         } catch (err) {
@@ -324,21 +666,21 @@ export function mockApi(app: MockApp): Plugin {
     return found.handler(ctx)
   }
 
-  // 与后端同帧格式：首帧 retry，事件 id / event / data，25 秒注释心跳；这里每 15 秒随机推一条表变更，
+  // 与后端同帧格式：首帧 retry，事件 id / event / data，25 秒注释心跳；这里每 15 秒随机推一条表变更（后台取种子里真有的行，见 mock/admin/events.ts），
   // 后台另在降级开关切换后立即推 switches.changed
   function stream(req: IncomingMessage, res: ServerResponse) {
+    openStreams.add(res)
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' })
     res.write('retry: 5000\n\n')
-    const topics = app === 'admin' ? ADMIN_TOPICS : PORTAL_TOPICS
     let seq = 0
     const unsubscribe = app === 'admin' ? onSwitchChanged((payload) => res.write(`id: ${++seq}\nevent: switches.changed\ndata: ${JSON.stringify(payload)}\n\n`)) : () => undefined
     const tick = setInterval(() => {
-      const [topic, table] = topics[Math.floor(Math.random() * topics.length)]!
-      const op = ['INSERT', 'UPDATE', 'UPDATE', 'DELETE'][Math.floor(Math.random() * 4)]
-      res.write(`id: ${++seq}\nevent: ${topic}\ndata: ${JSON.stringify({ table, op, id: randomUUID() })}\n\n`)
+      const { topic, payload } = app === 'admin' ? pickAdminEvent() : pickPortalEvent()
+      res.write(`id: ${++seq}\nevent: ${topic}\ndata: ${JSON.stringify(payload)}\n\n`)
     }, 15_000)
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000)
     req.on('close', () => {
+      openStreams.delete(res)
       unsubscribe()
       clearInterval(tick)
       clearInterval(ping)
@@ -357,73 +699,19 @@ export function mockApi(app: MockApp): Plugin {
           if (!res.headersSent) fail(res, 500, 'internal_error', '服务暂时不可用，请稍后重试')
         })
       })
-      const accounts = app === 'admin' ? [MOCK_ACCOUNTS.admin, MOCK_ACCOUNTS.viewer] : [MOCK_ACCOUNTS.portal]
-      server.config.logger.info(`  mock api (${app}): ${accounts.map((a) => a.email).join(' / ')}，口令 ${MOCK_ACCOUNTS.admin.password}`)
+      const account = app === 'admin' ? MOCK_ACCOUNTS.admin : MOCK_ACCOUNTS.portal
+      server.config.logger.info(`  mock api (${app}): ${account.email}，口令 ${account.password}`)
     },
   }
 }
-
-// ---------------------------------------------------------------------------
-// 管理员拿契约第 3 节出现过的全部权限码；只读账号只有几项读权限，
-// 看得到仪表盘、工单、用户（除流量重置）、套餐、订单、节点、邮件模板，
-// 看不到营销、内容与外观、安全与运维，以及各模块里缺权限的标签。
-// ---------------------------------------------------------------------------
-const ADMIN_PERMISSIONS: readonly string[] = [
-  'billing.adjustment.write',
-  'billing.ledger.read',
-  'billing.order.read',
-  'billing.order.write',
-  'billing.payment.read',
-  'billing.provider.write',
-  'catalog.publish',
-  'catalog.read',
-  'catalog.write',
-  'iam.user.read',
-  'iam.user.write',
-  'marketing.commission.read',
-  'marketing.commission.write',
-  'marketing.coupon.read',
-  'marketing.coupon.write',
-  'marketing.giftcard.read',
-  'marketing.giftcard.write',
-  'marketing.withdrawal.approve',
-  'metering.read',
-  'metering.reset.read',
-  'metering.reset.write',
-  'node.config.publish',
-  'node.identity.revoke',
-  'node.lifecycle',
-  'node.provision',
-  'node.read',
-  'node.write',
-  'ops.announcement.write',
-  'ops.content.write',
-  'ops.dashboard.read',
-  'ops.export',
-  'ops.notification.read',
-  'ops.notification.write',
-  'ops.ticket.read',
-  'ops.ticket.write',
-  'platform.appearance.read',
-  'platform.appearance.write',
-  'platform.plugin.read',
-  'platform.plugin.write',
-  'platform.settings.write',
-  'security.audit.read',
-  'security.risk.review',
-]
-
-const VIEWER_PERMISSIONS: readonly string[] = ['ops.ticket.read', 'iam.user.read', 'catalog.read', 'billing.order.read', 'node.read', 'ops.notification.read']
-
-const ADMIN_TOPICS: ReadonlyArray<readonly [string, string]> = [
-  ['orders.changed', 'orders'],
-  ['tickets.changed', 'tickets'],
-  ['nodes.changed', 'nodes'],
-  ['subscriptions.changed', 'subscriptions'],
-  ['plans.changed', 'prices'],
-]
 
 const PORTAL_TOPICS: ReadonlyArray<readonly [string, string]> = [
   ['orders.changed', 'orders'],
   ['announcements.changed', 'announcements'],
 ]
+
+function pickPortalEvent() {
+  const [topic, table] = PORTAL_TOPICS[Math.floor(Math.random() * PORTAL_TOPICS.length)]!
+  const op = ['INSERT', 'UPDATE', 'UPDATE', 'DELETE'][Math.floor(Math.random() * 4)]!
+  return { topic, payload: { table, op, id: randomUUID() } }
+}

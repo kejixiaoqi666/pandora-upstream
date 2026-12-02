@@ -1,74 +1,138 @@
-/**
- * [INPUT]: 依赖 react 的 useEffect / useState，依赖 ../../../ui，依赖 ./logic 的访问日志函数，依赖 ./queries 的 useAccessLog，依赖 ./schemas 的 AccessItem，依赖 ./security.module.css
- * [OUTPUT]: 对外提供 AccessTab（安全与运维 · 访问日志标签）
- * [POS]: admin/screens/security 的访问日志（设计稿 t_access 的深色「实时尾随」终端）。以后端为准这是安全事件流而不是 nginx 访问日志（契约）：列改为时间、分类徽标（原「方法」）、动作（原「路径」）、结果（原「状态码」，非成功标红）、IP · 归属地，耗时列删掉，账号与客户端放在行提示里。
- *        分段「全部 / 仅错误 / 管理端」加契约待补·前端的「登录 / 注册 / 订阅拉取」，另有 IP（精确匹配，走哈希）与账号（邮箱片段或用户 ID）两个筛选框，停手 300ms 再查。实时尾随 = 第一页每 5 秒轮询（审计表不在 SSE 里），可暂停；接口没有 total，翻页按「这页满没满」给「更早」，翻到更早时自动停止尾随
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-import { useEffect, useState } from 'react'
-import { Button, Empty, Input, QueryView, Segmented } from '../../../ui'
-import { ACCESS_PAGE, ACCESS_VIEWS, accessKey, accessOutcomeLabel, accessTooltip, CATEGORY_LABEL, clockTime, EMPTY_ACCESS_FILTER, ipLabel, isAccessError, type AccessFilter, type AccessView } from './logic'
+import { useState } from 'react'
+import { href, navigate, useHashLocation } from '../../../core/router'
+import { Button, Checkbox, Empty, FilterTabs, QueryView, Tag } from '../../../ui'
+import { BulkAction, BulkBar, IpLink, StatusDot } from '../../kit'
+import { reasonLabel as guardReasonLabel } from '../guard/logic'
+import type { RuleAction } from '../guard/schemas'
+import { AccessExportButton, AccessPresetBar, AddIpsDialog } from './AccessTools'
+import { DebouncedInput } from './DebouncedInput'
+import {
+  ACCESS_PAGE,
+  ACCESS_VIEWS,
+  accessAccount,
+  accessFromQuery,
+  accessIpText,
+  accessKey,
+  accessOutcomeLabel,
+  accessToQuery,
+  accessTone,
+  accessTooltip,
+  accessUserFilterLabel,
+  actionLabel,
+  CATEGORY_LABEL,
+  clockTime,
+  pickedIpList,
+  type AccessFilter,
+  type AccessTone,
+  type AccessView,
+} from './logic'
+import { RequestNumber } from './RequestNumber'
 import { useAccessLog } from './queries'
 import type { AccessItem } from './schemas'
 import css from './security.module.css'
 
+const TONE_CLASS: Record<AccessTone, string | undefined> = { ok: css.toneOk, warn: css.toneWarn, bad: css.toneBad, none: css.toneNone }
+
+const VIEW_ITEMS = ACCESS_VIEWS.map(([value, label]) => ({ value, label }))
+
 export function AccessTab() {
-  const [ip, setIp] = useState('')
-  const [user, setUser] = useState('')
-  const [filter, setFilter] = useState<AccessFilter>(EMPTY_ACCESS_FILTER)
-  const [offset, setOffset] = useState(0)
+  const { filter, offset } = accessFromQuery(useHashLocation().query)
   const [paused, setPaused] = useState(false)
   const tailing = !paused && offset === 0
   const log = useAccessLog(filter, offset, tailing)
 
-  // 两个筛选框停手 300ms 再查
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setFilter((f) => (f.ip === ip && f.user === user ? f : { ...f, ip, user }))
-      setOffset(0)
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [ip, user])
+  // 勾选按 IP 记：同一个 IP 的几行一起勾上，轮询来了新行也不丢；换筛选清空
+  const [picked, setPicked] = useState<Set<string>>(() => new Set())
+  const [adding, setAdding] = useState<RuleAction | null>(null)
+  const filterKey = `${filter.view}|${filter.ip}|${filter.user}`
+  const [seenKey, setSeenKey] = useState(filterKey)
+  if (seenKey !== filterKey) {
+    setSeenKey(filterKey)
+    setPicked(new Set())
+  }
+  const togglePick = (ip: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(ip)) next.delete(ip)
+      else next.add(ip)
+      return next
+    })
 
-  const pick = (view: AccessView) => {
-    setFilter((f) => ({ ...f, view }))
-    setOffset(0)
-  }
-  const filtered = filter.view !== 'all' || Boolean(filter.ip.trim() || filter.user.trim())
-  const clear = () => {
-    setIp('')
-    setUser('')
-    setFilter(EMPTY_ACCESS_FILTER)
-    setOffset(0)
-  }
+  const go = (f: AccessFilter, o: number) => navigate('/security/logs/access', { replace: true, query: accessToQuery(f, o) })
+  const pick = (view: AccessView) => go({ ...filter, view }, 0)
+  const clearBoxes = () => go({ ...filter, ip: '', user: '' }, 0)
+  const hasBoxes = Boolean(filter.ip.trim() || filter.user.trim())
+  const full = (log.data?.length ?? 0) >= ACCESS_PAGE
+  const userFilterEmail = accessUserFilterLabel(filter.user, log.data ?? [])
+  const ips = pickedIpList(picked)
 
   return (
     <div className={css.stack}>
+      {ips.length > 0 && (
+        <BulkBar count={ips.length} onClear={() => setPicked(new Set())}>
+          <BulkAction onClick={() => setAdding('deny')}>加入拦截名单</BulkAction>
+          <BulkAction onClick={() => setAdding('allow')}>加入放行名单</BulkAction>
+        </BulkBar>
+      )}
+      {adding && (
+        <AddIpsDialog
+          ips={ips}
+          action={adding}
+          onClose={() => setAdding(null)}
+          onDone={() => {
+            setAdding(null)
+            setPicked(new Set())
+          }}
+        />
+      )}
       <div className={css.toolbar}>
-        <Input size="sm" mono aria-label="按 IP 筛选" fieldClassName={css.prefix} placeholder="IP（精确匹配）" value={ip} onChange={(e) => setIp(e.target.value)} />
-        <Input size="sm" aria-label="按账号筛选" fieldClassName={css.search} placeholder="账号邮箱片段或用户 ID" value={user} onChange={(e) => setUser(e.target.value)} />
-        {filtered && (
-          <Button size="sm" variant="ghost" onClick={clear}>
-            清空筛选
-          </Button>
-        )}
+        <DebouncedInput
+          value={filter.ip}
+          onChange={(ip) => go({ ...filter, ip }, 0)}
+          mono
+          aria-label="按 IP 筛选"
+          fieldClassName={css.prefix}
+          placeholder="IP（精确匹配）"
+        />
+        <DebouncedInput
+          value={filter.user}
+          onChange={(user) => go({ ...filter, user }, 0)}
+          aria-label="按账号筛选"
+          fieldClassName={css.search}
+          placeholder="账号邮箱片段或用户 ID（含冲着他的登录失败）"
+        />
         <span className={css.spacer} />
-        <span className={css.faint}>安全事件流，不是 HTTP 访问日志；行上悬停看账号与客户端</span>
+        <span className={css.faint}>{log.data?.length ?? 0} 条</span>
+        {hasBoxes && (
+          <button type="button" className={css.inlineClear} onClick={clearBoxes}>
+            清空筛选
+          </button>
+        )}
+        <AccessExportButton filter={filter} />
       </div>
 
-      <section className={css.terminal} aria-label="安全事件实时尾随">
-        <header className={css.termHead}>
-          <span className={`${css.liveDot} ${tailing ? css.live : ''}`} aria-hidden="true" />
-          <span>实时尾随 · 登录 / 注册 / 订阅拉取 / 管理动作</span>
-          <span className={css.termHint}>{tailing ? '每 5 秒刷新' : offset > 0 ? '查看更早的记录时不刷新' : '已暂停'}</span>
+      <AccessPresetBar filter={filter} onApply={(f) => go(f, 0)} />
+
+      {userFilterEmail && (
+        <p className={css.faint}>
+          只看 <span className={css.strong}>{userFilterEmail}</span> 的记录（含冲着这个账号的登录失败）
+        </p>
+      )}
+
+      <section className={css.box} aria-label="安全事件实时监控">
+        <header className={css.boxHead}>
+          {tailing ? <StatusDot tone="ok">实时监控</StatusDot> : <StatusDot tone="off">{offset > 0 ? '查看更早的记录' : '已暂停'}</StatusDot>}
+          <span className={css.boxHeadSub}>登录 / 注册 / 订阅拉取 / 管理动作 · 每 5 秒刷新</span>
           <span className={css.spacer} />
-          <Segmented<AccessView> label="事件分段" size="sm" value={filter.view} onChange={pick} options={ACCESS_VIEWS.map(([value, label]) => ({ value, label }))} />
           {offset === 0 && (
-            <button type="button" className={css.termButton} onClick={() => setPaused((v) => !v)}>
+            <Button size="sm" onClick={() => setPaused((v) => !v)}>
               {paused ? '继续' : '暂停'}
-            </button>
+            </Button>
           )}
         </header>
+        <div className={css.boxFilter}>
+          <FilterTabs label="事件分段" items={VIEW_ITEMS} value={filter.view} onChange={pick} />
+        </div>
         <QueryView
           query={log}
           rows={10}
@@ -76,58 +140,71 @@ export function AccessTab() {
           empty={
             <Empty
               bare
-              className={css.termEmpty}
-              title={offset > 0 ? '没有更早的记录了' : filtered ? '没有符合条件的安全事件' : '还没有安全事件'}
-              description={offset > 0 ? '回到最新继续尾随。' : filtered ? '换个分段或清空筛选再看。' : '有人登录、注册或拉取订阅后，这里会实时出现。'}
+              className={css.empty}
+              title={offset > 0 ? '没有更早的记录了' : '没有符合条件的安全事件'}
+              description={offset > 0 ? '回到最新继续监控。' : '换个分段或清空筛选再看。'}
             />
           }
         >
           {(items) => (
-            <div role="table" aria-label="安全事件" className={css.termRows}>
+            <div role="table" aria-label="安全事件" className={css.logs}>
               {items.map((item, i) => (
-                <AccessRow key={accessKey(item, i)} item={item} />
+                <AccessRow key={accessKey(item, i)} item={item} picked={item.ip ? picked.has(item.ip) : false} onPick={togglePick} />
               ))}
             </div>
           )}
         </QueryView>
-        {(offset > 0 || (log.data?.length ?? 0) >= ACCESS_PAGE) && (
-          <footer className={css.termFoot}>
-            <span>第 {offset / ACCESS_PAGE + 1} 页</span>
-            <span className={css.spacer} />
-            {offset > 0 && (
-              <button type="button" className={css.termButton} onClick={() => setOffset(0)}>
-                回到最新
-              </button>
-            )}
-            <button type="button" className={css.termButton} disabled={(log.data?.length ?? 0) < ACCESS_PAGE || log.isFetching} onClick={() => setOffset(offset + ACCESS_PAGE)}>
-              更早
-            </button>
-          </footer>
-        )}
+        <footer className={css.boxFoot}>
+          <span>第 {offset / ACCESS_PAGE + 1} 页</span>
+          <span className={css.spacer} />
+          <Button size="sm" disabled={offset === 0} onClick={() => go(filter, 0)}>
+            回到最新
+          </Button>
+          <Button size="sm" disabled={!full || log.isFetching} onClick={() => go(filter, offset + ACCESS_PAGE)}>
+            更早
+          </Button>
+        </footer>
       </section>
     </div>
   )
 }
 
-function AccessRow({ item }: { item: AccessItem }) {
-  const bad = isAccessError(item)
+/** 一行事件（样稿 .lg）：时间、分类、结果、IP、账号 · 动作 · 请求关联 */
+function AccessRow({ item, picked, onPick }: { item: AccessItem; picked: boolean; onPick: (ip: string) => void }) {
+  const acc = accessAccount(item)
+  const actionText = item.action ? actionLabel(item.action) : null
+  const ipCell = accessIpText(item)
+
   return (
-    <div role="row" className={css.termRow} title={accessTooltip(item)}>
-      <span role="cell" className={css.termTime}>
+    <div role="row" className={css.logRow} title={accessTooltip(item)}>
+      <span role="cell" className={css.logTime}>
         {clockTime(item.occurred_at)}
       </span>
-      <span role="cell" className={css.termCat}>
-        {CATEGORY_LABEL[item.category]}
+      <span role="cell" className={css.logCat}>
+        <Tag tone="neutral">{CATEGORY_LABEL[item.category]}</Tag>
+        {item.ops && (
+          <Tag tone="info" title="我们自己的运维请求：防御不计、溯源与风控统计不算它">
+            运维
+          </Tag>
+        )}
       </span>
-      <span role="cell" className={css.ellipsis}>
-        {item.action ?? '—'}
-      </span>
-      <span role="cell" className={bad ? css.termBad : css.termOk}>
+      <span role="cell" className={TONE_CLASS[accessTone(item)]}>
         {accessOutcomeLabel(item)}
       </span>
-      <span role="cell" className={`${css.termIp} ${css.ellipsis}`}>
-        {ipLabel(item)}
+      <span role="cell" className={css.logIp} title={ipCell.title}>
+        {item.ip && <Checkbox small className={css.logPick} aria-label={`勾选 ${item.ip}`} checked={picked} onChange={() => onPick(item.ip!)} />}
+        <IpLink ip={item.ip}>{ipCell.ip}</IpLink>
+        {ipCell.geo && <span className={css.logGeo}> · {ipCell.geo}</span>}
       </span>
+      <div role="cell" className={css.logAccount}>
+        <span className={css.logAccountText}>
+          {acc.prefix && <span className={css.logAction}>{acc.prefix}</span>}
+          {acc.userId ? <a className={css.logLink} href={href(`/users/list/${encodeURIComponent(acc.userId)}`)}>{acc.label}</a> : acc.label}
+          {actionText && <span className={css.logAction}> · {actionText}{actionText !== item.action && <span className={css.logCode}>{item.action}</span>}</span>}
+          {item.reason && <span className={css.logAction}>{` · ${guardReasonLabel(item.reason)}`}</span>}
+        </span>
+        <div className={css.logCorrelation}><RequestNumber id={item.request_id} /></div>
+      </div>
     </div>
   )
 }

@@ -1,0 +1,32 @@
+shadowsocks=node.example.com:8388, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=ss-aes128
+shadowsocks=node.example.com:8389, method=chacha20-ietf-poly1305, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=ss-chacha
+socks5=node.example.com:1080, username=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=false, tag=socks
+socks5=node.example.com:1081, username=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=socks-udp
+socks5=node.example.com:1082, username=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, over-tls=true, tls-verification=true, fast-open=false, udp-relay=false, tag=socks-tls
+http=node.example.com:8080, username=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=false, tag=http
+http=node.example.com:8081, username=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, over-tls=true, tls-verification=true, fast-open=false, udp-relay=false, tag=http-tls
+trojan=node.example.com:7443, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, over-tls=true, tls-verification=false, tls-host=sni.example.com, fast-open=false, udp-relay=true, tag=trojan-tls-tcp
+trojan=node.example.com:7444, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=wss, obfs-host=cdn.example.com, obfs-uri=/tw, tls-verification=true, tls-host=node.example.com, fast-open=false, udp-relay=true, tag=trojan-tls-ws
+trojan=node.example.com:7449, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, over-tls=true, tls-verification=false, tls-host=sni.example.com, fast-open=false, udp-relay=true, tag=trojan-tls-fallback
+vless=node.example.com:443, method=none, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=over-tls, tls-host=www.example.com, reality-base64-pubkey=EVmCoU4Swh5-Pv9WHB68iac25hNF2VwABHEnIZOTfyE, reality-hex-shortid=0a1b2c3d, vless-flow=xtls-rprx-vision, fast-open=false, udp-relay=true, tag=vless-reality-vision
+vless=node.example.com:449, method=none, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=over-tls, tls-host=static.example.com, reality-base64-pubkey=EVmCoU4Swh5-Pv9WHB68iac25hNF2VwABHEnIZOTfyE, reality-hex-shortid=4e5f, vless-flow=xtls-rprx-vision, fast-open=false, udp-relay=true, tag=vless-reality-multi
+vless=node.example.com:10080, method=none, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=ws, obfs-host=cdn.example.com, obfs-uri=/vw, fast-open=false, udp-relay=true, tag=vless-ws
+vless=node.example.com:10084, method=none, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=ws, obfs-host=node.example.com, obfs-uri=/vw, fast-open=false, udp-relay=true, tag=vless-ws-nohost
+vmess=node.example.com:10091, method=chacha20-ietf-poly1305, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=ws, obfs-host=cdn.example.com, obfs-uri=/mw, fast-open=false, udp-relay=true, tag=vmess-ws
+vmess=node.example.com:10090, method=chacha20-ietf-poly1305, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=vmess-tcp
+vless=node.example.com:10087, method=none, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=vless-tcp-plain
+trojan=node.example.com:7451, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, over-tls=true, tls-verification=true, fast-open=false, udp-relay=true, tag=trojan-legacy-cert
+vmess=node.example.com:20001, method=chacha20-ietf-poly1305, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=ws, obfs-host=edge.example.com, obfs-uri=/ws, fast-open=false, udp-relay=true, tag=香港 · 3
+trojan=node.example.com:20002, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, over-tls=true, tls-verification=false, tls-host=edge.example.com, fast-open=false, udp-relay=true, tag=自动选择 · 1
+shadowsocks=node.example.com:20004, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=东京 · 1
+vless=node.example.com:20009, method=none, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=over-tls, tls-host=b.example.com, reality-base64-pubkey=pk, reality-hex-shortid=01ab, vless-flow=xtls-rprx-vision, fast-open=false, udp-relay=true, tag=旧
+shadowsocks=node.example.com:21000, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=香港 · 1
+shadowsocks=node.example.com:21001, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=direct · 1
+shadowsocks=node.example.com:21002, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=DIRECT · 1
+shadowsocks=node.example.com:21003, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=REJECT · 1
+shadowsocks=node.example.com:21004, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=block · 1
+shadowsocks=node.example.com:21005, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=节点选择 · 1
+shadowsocks=node.example.com:21006, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=节点 · 2
+shadowsocks=node.example.com:21007, method=aes-128-gcm, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, fast-open=false, udp-relay=true, tag=shadowtls · shadowtls
+vless=node.example.com:22001, method=none, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=over-tls, tls-host=www.example.com, reality-base64-pubkey=EVmCoU4Swh5-Pv9WHB68iac25hNF2VwABHEnIZOTfyE, reality-hex-shortid=0a1b2c3d, fast-open=false, udp-relay=true, tag=hk-01
+vless=node.example.com:22002, method=none, password=3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b, obfs=over-tls, tls-host=www.example.com, reality-base64-pubkey=EVmCoU4Swh5-Pv9WHB68iac25hNF2VwABHEnIZOTfyE, reality-hex-shortid=0a1b2c3d, fast-open=false, udp-relay=true, tag=hk-02

@@ -1,0 +1,190 @@
+// Package service 是 reseller 模块的业务层：分销申请与人工审核、分销商（暂停、恢复、品牌名、备注）、
+// 分销中心（批量开、批量续、销毁退款、换链接、列表与导出）。
+//
+// 本模块只记「谁是分销商」：订阅归 subscription、订单与退款归 order、余额归 ledger、设置归 settings，都经端口调属主 service。
+// 分销中心的写入口只给 active 的分销商；暂停的只能看（已卖出的订阅照常能用）；总开关关着时不收申请、不开不续。
+package service
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
+	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
+	"github.com/aegispanel/aegis/internal/module/reseller/repo"
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
+	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	"github.com/aegispanel/aegis/internal/pkg/authn"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
+)
+
+// 分销商与申请的状态（库里 CHECK）。
+const (
+	StatusActive    = "active"
+	StatusSuspended = "suspended"
+
+	AppPending  = "pending"
+	AppApproved = "approved"
+	AppRejected = "rejected"
+)
+
+// 审计动作。
+const (
+	ActionApplied         = "reseller.applied"
+	ActionApproved        = "reseller.approved"
+	ActionRejected        = "reseller.rejected"
+	ActionStatusChanged   = "reseller.status_changed"
+	ActionNoteChanged     = "reseller.note_changed"
+	ActionBrandChanged    = "reseller.brand_changed"
+	ActionDiscountChanged = "reseller.discount_changed"
+	resourceUser          = "user"
+	resourceApplication   = "reseller_application"
+)
+
+var (
+	errDisabled      = errs.Newf(errs.Forbidden, "分销暂未开放")
+	errNotReseller   = errs.Newf(errs.Forbidden, "你还不是分销商，先提交申请")
+	errSuspended     = errs.Newf(errs.Forbidden, "你的分销资格已暂停，请联系客服")
+	errAlreadyIn     = errs.Newf(errs.Conflict, "你已经是分销商了")
+	errPendingExists = errs.Newf(errs.Conflict, "你的申请还在审核中，请耐心等待")
+	errNotPending    = errs.Newf(errs.Conflict, "这条申请已经审核过了")
+)
+
+// txRunner 是 *tx.Manager 的事务入口。
+type txRunner interface {
+	Do(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// auditWriter 是 audit service 的写入面。
+type auditWriter interface {
+	Write(ctx context.Context, e auditsvc.Event) error
+}
+
+// Settings 是 reseller 要的设置读取面；*settingssvc.Service 直接满足。
+type Settings interface {
+	ResellerSettings(ctx context.Context) (settingssvc.ResellerSettings, error)
+	Site(ctx context.Context) (settingssvc.Site, error)
+}
+
+// Users 是 reseller 要的账号读取面；*identitysvc.Service 直接满足。
+type Users interface {
+	Emails(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
+	IsDeleted(ctx context.Context, id uuid.UUID) (bool, error)
+}
+
+// Orders 是分销单的入口；*ordersvc.Service 直接满足。
+type Orders interface {
+	OpenResellerBatch(ctx context.Context, in ordersvc.ResellerBatch) (ordersvc.ResellerOpened, error)
+	RenewResellerBatch(ctx context.Context, in ordersvc.ResellerRenewals) (ordersvc.ResellerRenewed, error)
+	DestroyReseller(ctx context.Context, userID, subID uuid.UUID, actor ordersvc.Actor) (decimal.Decimal, error)
+}
+
+// Subscriptions 是分销中心要的订阅读写面；*subsvc.Service 直接满足。
+type Subscriptions interface {
+	ResellerReady(ctx context.Context) error
+	ResellerUsage(context.Context, uuid.UUID, uuid.UUID) (subsvc.UsageDigest, error)
+	ResellerPlanChoices(context.Context, uuid.UUID) ([]subsvc.ResellerChoice, error)
+	ResellerSubscriptions(ctx context.Context, owner uuid.UUID, f subsvc.ResellerFilter) (subsvc.ResellerPage, error)
+	ResellerCountsOf(ctx context.Context, owner uuid.UUID) (subsvc.ResellerCounts, error)
+	ResellerResolveLinks(ctx context.Context, owner uuid.UUID, links []string) (map[string]uuid.UUID, error)
+	ResellerRotate(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) (string, error)
+}
+
+// Idempotency 是幂等认领的完成入口；*idemsvc.Service 直接满足。
+type Idempotency interface {
+	Complete(ctx context.Context, c *idemsvc.Claim, r idemsvc.Response) error
+}
+
+// Balances 是余额读取面；*ledgersvc.Service 直接满足。
+type Balances interface {
+	Balance(ctx context.Context, userID uuid.UUID) (decimal.Decimal, error)
+}
+
+// Service 是 reseller 模块对外的业务入口。
+type Service struct {
+	repo     *repo.Repo
+	tx       txRunner
+	audit    auditWriter
+	settings Settings
+	users    Users
+	orders   Orders
+	subs     Subscriptions
+	balances Balances
+	idem     Idempotency
+	now      func() time.Time
+}
+
+// Deps 是 reseller service 依赖的各模块 service（都在 app 里装配；*xxxsvc.Service 直接满足各自的接口）。
+type Deps struct {
+	Settings Settings
+	Users    Users
+	Orders   Orders
+	Subs     Subscriptions
+	Balances Balances
+	Idem     Idempotency
+}
+
+// New 构造 reseller service。
+func New(r *repo.Repo, txm txRunner, audit auditWriter, d Deps) *Service {
+	return &Service{
+		repo: r, tx: txm, audit: audit, settings: d.Settings, users: d.Users, orders: d.Orders, subs: d.Subs,
+		balances: d.Balances, idem: d.Idem, now: time.Now,
+	}
+}
+
+// clock 是截到微秒的 UTC 当前时刻（与库里 timestamptz 同精度）。
+func (s *Service) clock() time.Time { return s.now().UTC().Truncate(time.Microsecond) }
+
+// principal 取登录主体。
+func principal(ctx context.Context) (authn.Principal, error) {
+	p, ok := authn.From(ctx)
+	if !ok || p.UserID == uuid.Nil {
+		return authn.Principal{}, errs.New(errs.Unauthorized)
+	}
+	return p, nil
+}
+
+// adminPrincipal 取后台登录主体；不是后台会话回 403。
+func adminPrincipal(ctx context.Context) (authn.Principal, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return p, err
+	}
+	if p.Audience != authn.AudienceAdmin {
+		return p, errs.New(errs.Forbidden)
+	}
+	return p, nil
+}
+
+// writeAudit 写一条审计。
+func (s *Service) writeAudit(ctx context.Context, action, resourceType string, id uuid.UUID, data map[string]any) error {
+	rid := id
+	return s.audit.Write(ctx, auditsvc.Event{Action: action, ResourceType: resourceType, ResourceID: &rid, Data: data})
+}
+
+// BrandName 是分销商自己设的品牌名（subscription 的 ResellerBrands 端口：分销订阅在 App 里的配置名）；不是分销商或没设回空串。
+func (s *Service) BrandName(ctx context.Context, userID uuid.UUID) (string, error) {
+	m, ok, err := s.repo.Reseller(ctx, userID, false)
+	if err != nil || !ok {
+		return "", err
+	}
+	return m.BrandName, nil
+}
+
+// dayStart 是站点时区的今天零点（每日开通上限从这里数）；时区无效时按 UTC。
+func (s *Service) dayStart(ctx context.Context, now time.Time) (time.Time, error) {
+	site, err := s.settings.Site(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	loc, err := time.LoadLocation(site.Timezone)
+	if err != nil || site.Timezone == "" {
+		loc = time.UTC
+	}
+	t := now.In(loc)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc).UTC(), nil
+}

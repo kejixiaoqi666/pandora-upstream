@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖状态目录（环境变量 SMOKE_STATE）里 run-smoke-stack.sh 写的 smoke.env / gateway.env 与 seed.ts 写的 seed.json，依赖 ../../src/core/api 的 createApiClient / isApiError（页面用的同一个 HTTP 出口），依赖 ../../src/core/token 的 TokenStore 类型（内存令牌），依赖 zod 的 ZodError，依赖 vitest 的 beforeAll / describe / it
- * [OUTPUT]: 对外提供 state（网关地址、管理员账号、后台签名密钥与 SeedState 种子）、SeedState、App、pageClient（注入令牌与 requestReauth 的页面 api 客户端）、loginToken、lastHeaders（按 URL 记的响应头）、rawGet（不经 schema 取列表拿 id）、Row 行类型、record（往 smoke-results.md 追加一行）、runTable（每行一个用例，按 json / raw / sse 校验）
- * [POS]: tests/smoke 的底座，admin.smoke.ts 与 portal.smoke.ts 只写接口表，writes.smoke.ts 借它的 pageClient / record 走写路径；解析走 createApiClient.get，与页面在浏览器里拿到响应后的处理一字不差
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { appendFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ZodError, type ZodType } from 'zod'
@@ -35,8 +29,6 @@ export interface SeedState {
   pool_id: string
   server_id: string
   node_id: string
-  node_type: string
-  node_runtime_token: string
   plan_id: string
   price_id: string
   order_id: string
@@ -48,8 +40,11 @@ export interface SeedState {
   gift_card_id: string
   coupon_id: string
   coupon_order_id: string
-  pack_id: string
+  one_time_plan_id: string
+  one_time_price_id: string
+  one_time_subscription_id: string
   hook_code: string
+  provider_code: string
 }
 
 export const state = {
@@ -57,11 +52,10 @@ export const state = {
   dir,
   admin: env.SMOKE_ADMIN_BASE!,
   portal: env.SMOKE_PUBLIC_BASE!,
-  node: env.SMOKE_NODE_BASE!,
   adminEmail: env.SMOKE_ADMIN_EMAIL!,
   adminPassword: env.SMOKE_ADMIN_PASSWORD!,
-  /** 后台令牌的签名密钥：写路径冒烟用它把真实会话的 rat 往回拨，模拟 15 分钟重认证窗口已过 */
-  adminJwtSecret: readEnvFile(join(dir, 'gateway.env')).AEGIS_JWT_ADMIN_SECRET!,
+  redis: { container: env.SMOKE_REDIS_CONTAINER!, password: env.SMOKE_REDIS_PASSWORD! },
+  nodesimStatus: join(dir, 'nodesim', 'status.json'),
   seed: JSON.parse(readFileSync(join(dir, 'seed.json'), 'utf8')) as SeedState,
 }
 
@@ -77,11 +71,13 @@ function memoryTokens(): TokenStore {
     get: () => token,
     set: (t) => (token = t),
     clear: () => (token = null),
+    hasSessionHint: () => token !== null,
     subscribe: () => () => {},
+    onPeerSignIn: () => () => {},
   }
 }
 
-// 后台 IP 限流每分钟 240 次写死在代码里：后台请求之间留 300ms（与 seed.ts 同一节奏）
+// 后台请求之间留 300ms，与 seed.ts 同一节奏，免得一口气打满按路由的限流
 let lastAdminCall = 0
 async function paced(base: string): Promise<void> {
   if (base !== state.admin) return
@@ -101,7 +97,7 @@ async function login(base: string, email: string, password: string): Promise<str
   return ((await res.json()) as { access_token: string }).access_token
 }
 
-// 每个身份登录一次；后台登录令牌自带 15 分钟 reauth 窗口，导出接口用得上
+// 每个身份登录一次
 const tokens: Record<App, string> = {
   admin: await login(state.admin, state.adminEmail, state.adminPassword),
   portal: await login(state.portal, state.seed.portal.email, state.seed.portal.password),
@@ -114,9 +110,9 @@ export const lastHeaders = new Map<string, Headers>()
 
 /**
  * 页面的客户端，令牌预先放进内存存储；fetch 包一层记下 JSON 响应原文与响应头（流式响应不读正文）。
- * token 缺省用该身份登录拿到的那枚；requestReauth 与后台外框的常驻 reauth 对话框同一个接口
+ * token 缺省用该身份登录拿到的那枚
  */
-export function pageClient(app: App, opts: { token?: string; requestReauth?: () => Promise<boolean> } = {}): ApiClient {
+export function pageClient(app: App, opts: { token?: string } = {}): ApiClient {
   const base = baseOf(app)
   const store = memoryTokens()
   store.set(opts.token ?? tokens[app])
@@ -124,7 +120,6 @@ export function pageClient(app: App, opts: { token?: string; requestReauth?: () 
     tokens: store,
     baseUrl: () => `${base}/`,
     retryDelays: [],
-    requestReauth: opts.requestReauth,
     fetch: async (input, init) => {
       await paced(base)
       const res = await fetch(input, init)
@@ -134,8 +129,6 @@ export function pageClient(app: App, opts: { token?: string; requestReauth?: () 
     },
   })
 }
-
-export const loginToken = (app: App): string => tokens[app]
 
 /** 不经 schema 取一个列表，只用来拿种子里没有的 id */
 export async function rawGet(base: string, path: string): Promise<unknown> {
@@ -149,7 +142,7 @@ export async function rawGet(base: string, path: string): Promise<unknown> {
 // ============================================================================
 
 export interface Row {
-  /** 调用处，src 下的 file:line；只用于用例标题与结果表，仅供参考、可能随源码漂移 */
+  /** 调用处所在的 src 下文件；只用于用例标题与结果表，不参与断言 */
   at: string
   path: string
   query?: QueryParams

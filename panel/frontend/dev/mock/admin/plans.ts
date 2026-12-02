@@ -1,538 +1,667 @@
-/**
- * [INPUT]: 依赖 node:crypto 的 randomUUID，依赖 ../types 的 Json / MockContext / MockModule / MockResult / MockRoute，依赖 ./plans-store 的存储与规则，依赖 ./nodes-infra 的 pools（只读），依赖 ./plans-packs 的 packRoutes
- * [OUTPUT]: 对外提供 plans 模块的假接口 MockModule；转出 plans-store 的 setSalesEnabled 给测试用
- * [POS]: dev/mock/admin 的「套餐（后台-04）」假接口：列表、详情、只建壳、向导新建（单事务，R65）与编辑（流量 / 价格 / 线路 null = 不动，设备与限速三态、卖点与推荐缺省不动，R1 / R99 / R100；额度 / 线路变了开新版本并立即发布，价格只同步出现过的币种）、销售设置（含卖点与推荐整体覆盖）、版本新建 / 编辑 / 发布、价格新增 / 归档、归档套餐、节点池绑定候选与替换；流量包四接口在 plans-packs.ts，数据与校验在 plans-store.ts。权限、reauth、幂等 scope、校验键名与文案照 api-contract.md 与 domain/adminops 的 catalog.go、plan_wizard*.go、api/admin/pools.go；按 DisallowUnknownFields 拒绝未知字段；销售开关关着时 catalog.publish 类写回 503。超额策略只收 suspend、限速与策略解耦（R99）。R107（R92 已修）：编辑向导保留上架时间窗、滚出的新版本继承当前版本全部设置，本来不限流量时再交 0 不滚版本
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockModule, MockResult, MockRoute } from '../types.ts'
-import { pools } from './nodes-infra.ts'
-import { packRoutes } from './plans-packs.ts'
+import { deliverableNodesInPool } from './nodes.ts'
+import { activeNodesInPool, pools } from './nodes-infra.ts'
+import { recordAdminAudit } from './security.ts'
+import { activeSubscriptions } from './users.ts'
 import {
-  activeNodes,
-  applyBasics,
-  applySalesPoints,
-  applySemantics,
-  blankVersion,
+  autoCode,
   currentOf,
   detail,
   draftOf,
-  DUP,
   err,
   find,
-  GiB,
   invalid,
   isInt,
   listRow,
-  newPrice,
   NOT_FOUND,
-  planFieldProblems,
   plans,
   poolProblems,
-  priceKey,
-  priceProblems,
-  priceRow,
-  publish,
+  prepareBasic,
   publishProblems,
-  quotasFor,
-  sales,
-  SALES_OFF,
-  salesPointProblems,
-  seedPlan,
-  seedPrice,
-  semanticsProblems,
   stale,
   str,
-  touch,
-  trafficOf,
   unknownField,
   UUID,
-  wizardPriceProblems,
+  validateOneTime,
+  validateReset,
+  checkAmount,
+  validateSales,
+  validateTierChanges,
+  validateTiers,
+  validateUsage,
   type Plan,
+  type Price,
+  type Version,
 } from './plans-store.ts'
 
-export { setSalesEnabled } from './plans-store.ts'
-
 // ---------------------------------------------------------------------------
-// 向导
+// 辅助函数
 // ---------------------------------------------------------------------------
-const WIZARD_KEYS = [
-  'code',
-  'name',
-  'description',
-  'visibility',
-  'sort_order',
-  'allow_new_purchase',
-  'allow_renewal',
-  'allow_upgrade',
-  'visible_group_ids',
-  'purchase_limit_per_user',
-  'stock_total',
-  'traffic_gb',
-  'max_devices',
-  'throttle_kbps',
-  'highlights',
-  'recommended',
-]
-
-function createComplete(ctx: MockContext, b: Json): MockResult {
-  const bad = unknownField(b, [...WIZARD_KEYS, 'quota_reset_strategy', 'quota_reset_day', 'pool_ids', 'prices', 'publish'])
-  if (bad) return bad
-  const priceList = Array.isArray(b.prices) ? (b.prices as Json[]) : []
-  const poolIds = Array.isArray(b.pool_ids) ? (b.pool_ids as string[]) : []
-  const publishNow = b.publish === true
-  // validateWizardInput
-  const f: Record<string, string> = {}
-  if (!str(b.code).trim()) f.code = '请填写套餐代码'
-  if (!str(b.name).trim()) f.name = '请填写套餐名称'
-  if (publishNow && !priceList.length) f.prices = '要上架就至少得有一档价格，否则用户看得到却买不了'
-  if (publishNow && !poolIds.length) f.pool_ids = '要上架就得选节点分组，否则买了也没有线路可用'
-  if (b.traffic_gb != null && !(isInt(b.traffic_gb) && b.traffic_gb >= 0)) f.traffic_gb = '流量不能是负数；不限流量请留空'
-  if (b.max_devices != null && !(isInt(b.max_devices) && b.max_devices >= 0)) f.max_devices = '设备数不能是负数；不限请留空'
-  Object.assign(f, salesPointProblems(b), wizardPriceProblems(priceList))
-  if (Object.keys(f).length) return invalid(f)
-  if ((priceList.length || publishNow) && !sales()) return SALES_OFF
-  // 之后是单事务里的各步（R65）：先全部算好、校验好，最后一次写入
-  const basics = { ...b, visibility: str(b.visibility) || 'public' }
-  const pf = planFieldProblems(basics)
-  if (Object.keys(pf).length) return invalid(pf)
-  if (plans.some((p) => p.code === str(b.code).trim())) return DUP
-  const version = blankVersion(1, ctx.user.email)
-  const semantics = {
-    ...version,
-    quota_reset_strategy: str(b.quota_reset_strategy) || 'billing_cycle',
-    quota_reset_day: b.quota_reset_day ?? null,
-    // R107：新建向导的 max_devices 0 等同不限
-    max_devices: b.max_devices || null,
-    throttle_kbps: b.throttle_kbps ?? null,
-    quotas: quotasFor((b.traffic_gb as number | null) ?? null, (b.max_devices as number | null) ?? null),
+function checkExpected(expected: unknown): Record<string, string> | null {
+  if (!isInt(expected) || expected <= 0) {
+    return { expected_row_version: '必须为正整数' }
   }
-  const sf = semanticsProblems(semantics as unknown as Json)
-  if (Object.keys(sf).length) return invalid(sf)
-  applySemantics(version, semantics as unknown as Json)
-  if (poolIds.length) {
-    const pp = poolProblems(poolIds)
-    if (pp) return invalid({ pool_ids: pp })
-    version.pool_ids = [...poolIds]
-  }
-  const plan = seedPlan(randomUUID(), '', '', '', 'draft', 0, [version], priceList.map(newPrice), { row_version: 1, created_at: new Date().toISOString(), current_version_id: null })
-  applyBasics(plan, basics)
-  applySalesPoints(plan, b)
-  plan.allow_new_purchase = b.allow_new_purchase !== false
-  plan.allow_renewal = b.allow_renewal !== false
-  plan.allow_upgrade = b.allow_upgrade !== false
-  if (publishNow) {
-    const pub = publishProblems(plan, version)
-    if (pub) return invalid(pub)
-    publish(plan, version)
-  }
-  plans.push(plan)
-  return { status: 201, body: { plan: detail(plan), version_id: version.id, price_ids: plan.prices.map((x) => x.id), published: publishNow } }
+  return null
 }
 
-function updateComplete(ctx: MockContext, p: Plan, b: Json): MockResult {
-  const bad = unknownField(b, [...WIZARD_KEYS, 'expected_row_version', 'prices', 'pool_ids'])
-  if (bad) return bad
-  if (p.status === 'archived') return err(409, 'conflict', '已归档套餐不能恢复或编辑')
-  if (b.expected_row_version !== p.row_version) return stale(p.row_version)
-  const pf = { ...planFieldProblems(b), ...salesPointProblems(b) }
-  if (Object.keys(pf).length) return invalid(pf)
-  const priceList = Array.isArray(b.prices) ? (b.prices as Json[]) : []
-  if (priceList.length) {
-    const f = wizardPriceProblems(priceList)
-    if (Object.keys(f).length) return invalid(f)
-    if (!sales()) return SALES_OFF
+function lockEditablePlan(p: Plan, expected: number): MockResult | null {
+  if (p.row_version !== expected) {
+    return stale(p.row_version)
   }
-  // R99 三态：max_devices / throttle_kbps 缺省 = 不动、null = 清为不限、正整数 = 设置（traffic_gb 仍是 null = 不动、0 = 不限）
-  const has = (k: string) => Object.prototype.hasOwnProperty.call(b, k)
-  if (b.max_devices != null && !(isInt(b.max_devices) && b.max_devices > 0)) return invalid({ max_devices: '必须为正整数' })
-  if (b.throttle_kbps != null && !(isInt(b.throttle_kbps) && b.throttle_kbps > 0)) return invalid({ throttle_kbps: '必须为正整数' })
-  const cur = currentOf(p)
-  const curGB = trafficOf(cur) === null ? -1 : Math.floor(trafficOf(cur)! / GiB)
-  const devicesChanged = has('max_devices') && (b.max_devices ?? null) !== (cur?.max_devices ?? null)
-  const throttleChanged = has('throttle_kbps') && (b.throttle_kbps ?? null) !== (cur?.throttle_kbps ?? null)
-  // 本来就不限流量时再交 0（不限）不算变化（R107）
-  const trafficChanged = b.traffic_gb != null && (b.traffic_gb === 0 ? curGB !== -1 : b.traffic_gb !== curGB)
-  const quotaChanged = trafficChanged || devicesChanged || throttleChanged
-  const poolsIn = Array.isArray(b.pool_ids) ? (b.pool_ids as string[]) : null
-  const poolsChanged = poolsIn !== null && [...poolsIn].sort().join() !== [...(cur?.pool_ids ?? [])].sort().join()
-  if (poolsIn) {
-    const pp = poolProblems(poolsIn)
-    if (pp) return invalid({ pool_ids: pp })
-  }
-  if ((quotaChanged || poolsChanged) && !sales()) return SALES_OFF
-
-  // 价格按「周期 + 币种」同步，只动清单里出现过的币种的在售公开价
-  const snapshot = structuredClone(p)
-  const changed = ['套餐资料已更新']
-  applyBasics(p, b)
-  applySalesPoints(p, b)
-  // R107（R92 ③ 已修）：资料整体写入时保留 visible_from / visible_until
-  if (typeof b.allow_new_purchase === 'boolean') p.allow_new_purchase = b.allow_new_purchase
-  if (typeof b.allow_renewal === 'boolean') p.allow_renewal = b.allow_renewal
-  if (typeof b.allow_upgrade === 'boolean') p.allow_upgrade = b.allow_upgrade
-  touch(p)
-  let priceChanges = 0
-  if (priceList.length) {
-    const currencies = new Set(priceList.map((x) => str(x.currency)))
-    const want = new Map(priceList.map((x) => [priceKey(x), x]))
-    for (const x of p.prices) {
-      if (x.status !== 'active' || x.user_group_id !== null || !currencies.has(x.currency)) continue
-      const w = want.get(priceKey(x))
-      if (w && w.unit_amount === x.unit_amount && (w.trial_days ?? 0) === x.trial_days) {
-        want.delete(priceKey(x))
-        continue
-      }
-      x.status = 'archived'
-      touch(x)
-      priceChanges++
-    }
-    for (const w of want.values()) {
-      p.prices.unshift(newPrice(w))
-      priceChanges++
-    }
-  }
-  if (quotaChanged || poolsChanged) {
-    const ver = draftOf(p) ?? blankVersion(Math.max(0, ...p.versions.map((v) => v.version)) + 1, ctx.user.email)
-    const devices = has('max_devices') ? ((b.max_devices as number | null) ?? null) : (cur?.max_devices ?? null)
-    // R107（R92 ② 已修）：新版本以当前版本为底稿，继承全部高级设置、权益与流量设备以外的配额行；
-    // 流量没改时流量行原样照抄；存量的 throttle 策略写成 suspend，限速值照样继承
-    const base = cur ? structuredClone(cur) : blankVersion(ver.version, ver.created_by_email)
-    Object.assign(ver, { ...base, id: ver.id, version: ver.version, status: 'draft', frozen_at: null, row_version: ver.row_version + 1, created_by_email: ver.created_by_email, created_at: ver.created_at })
-    ver.overage_policy = 'suspend'
-    ver.throttle_kbps = has('throttle_kbps') ? ((b.throttle_kbps as number | null) ?? null) : (cur?.throttle_kbps ?? null)
-    ver.max_devices = devices
-    const others = ver.quotas.filter((q) => q.metric !== 'traffic.bytes' && q.metric !== 'devices.active')
-    const trafficRow = trafficChanged ? quotasFor((b.traffic_gb as number) || null, null) : ver.quotas.filter((q) => q.metric === 'traffic.bytes')
-    ver.quotas = [...others, ...trafficRow, ...quotasFor(null, devices)]
-    ver.pool_ids = poolsIn ?? [...(cur?.pool_ids ?? [])]
-    if (!p.versions.includes(ver)) p.versions.unshift(ver)
-    const pub = publishProblems(p, ver)
-    if (pub) {
-      Object.assign(p, snapshot)
-      return invalid(pub)
-    }
-    publish(p, ver)
-    if (quotaChanged) changed.push('流量、设备数与限速已更新；新购买的用户按新额度，已经买了的用户仍按原额度')
-    if (poolsChanged) changed.push('可用线路已更新；新购买的用户立即拿到，已经买了的用户要到续费时才切过来')
-  }
-  if (priceChanges) changed.push('价格已更新，只影响之后的新购与续费；已成交的订单不变')
-  return { status: 200, body: { plan: detail(p), changed } }
+  return null
 }
 
-// ---------------------------------------------------------------------------
-// 路由
-// ---------------------------------------------------------------------------
-async function withPlan(ctx: MockContext, run: (p: Plan, body: Json) => MockResult | Promise<MockResult>, scope: string | null): Promise<void> {
+function parseUUIDList(field: string, raw: unknown): { ids: string[]; error?: Record<string, string> } {
+  if (raw === undefined || raw === null) return { ids: [] }
+  if (!Array.isArray(raw) || raw.some((x) => typeof x !== 'string' || !UUID.test(x)) || new Set(raw).size !== raw.length) {
+    return { ids: [], error: { [field]: '必须是无重复的 UUID 列表' } }
+  }
+  return { ids: raw as string[] }
+}
+
+/** 加油包档位校验（照 Go catalog/service/boosts.go 的 validateBoosts） */
+function validateBoosts(kind: string, list: readonly Json[], fields: Record<string, string>) {
+  if (list.length > 0 && kind !== 'subscription') {
+    fields.boosts = '只有订阅套餐能设流量加油包'
+    return
+  }
+  if (list.length > 6) {
+    fields.boosts = '最多 6 档'
+    return
+  }
+  const seen = new Set<number>()
+  list.forEach((x, i) => {
+    const bytes = Number(x.traffic_bytes)
+    if (!Number.isInteger(bytes) || bytes < 1024 ** 3 || bytes > 10 * 1024 ** 4) fields[`boosts.${i}.traffic_bytes`] = '流量为 1 GiB 到 10 TiB'
+    else if (seen.has(bytes)) fields[`boosts.${i}.traffic_bytes`] = '这一档流量重复了'
+    seen.add(bytes)
+    checkAmount(`boosts.${i}.price`, x.price, true, fields)
+  })
+}
+
+async function withPlan(
+  ctx: MockContext,
+  scope: string,
+  run: (p: Plan, body: Json) => MockResult | Promise<MockResult>,
+): Promise<void> {
   const body = await ctx.body()
   if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-  const exec = () => {
-    const p = find(ctx.params.id ?? '')
-    return p ? run(p, body) : NOT_FOUND
-  }
-  if (scope === null) {
-    const r = await exec()
-    return ctx.send(r.status, r.body)
-  }
-  await ctx.idempotent(scope, exec)
+  await ctx.idempotent(scope, () => {
+    const id = ctx.params.id ?? ''
+    if (!UUID.test(id)) return NOT_FOUND
+    const p = find(id)
+    if (!p) return NOT_FOUND
+    return run(p, body)
+  })
 }
 
+// ---------------------------------------------------------------------------
+// 路由定义
+// ---------------------------------------------------------------------------
 const routes: Record<string, MockRoute> = {
+  // 1. GET /v1/plans
   'GET /v1/plans': (ctx) => {
-    if (!ctx.requirePermission('catalog.read')) return
-    const rows = [...plans].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)).map(listRow)
+    const kind = ctx.query.get('kind') ?? ''
+    const status = ctx.query.get('status') ?? ''
+    const q = (ctx.query.get('q') ?? '').trim()
+
+    const fields: Record<string, string> = {}
+    if (kind !== '' && kind !== 'subscription' && kind !== 'one_time') {
+      fields.kind = '不支持的套餐类型'
+    }
+    if (status !== '' && status !== 'draft' && status !== 'active') {
+      fields.status = '不支持的套餐状态'
+    }
+    if ([...q].length > 100) {
+      fields.q = '最多 100 个字符'
+    }
+    if (Object.keys(fields).length > 0) {
+      return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
+    }
+
+    const qLower = q.toLowerCase()
+    const rows = [...plans]
+      .filter((p) => {
+        if (kind && p.kind !== kind) return false
+        if (status && p.status !== status) return false
+        if (qLower && !p.name.toLowerCase().includes(qLower) && !p.code.toLowerCase().includes(qLower)) return false
+        return true
+      })
+      .map(listRow)
+
     ctx.send(200, { plans: rows })
   },
 
-  'POST /v1/plans/complete': async (ctx) => {
-    if (!ctx.requirePermission('catalog.publish') || !ctx.requireReauth()) return
-    const body = await ctx.body()
-    if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-    await ctx.idempotent('catalog_plan_create_complete', () => createComplete(ctx, body))
+  // 13. GET /v1/plans/:id/pools（字面段在通用写接口之前）
+  'GET /v1/plans/:id/pools': (ctx) => {
+    const id = ctx.params.id ?? ''
+    if (!UUID.test(id)) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+    const p = find(id)
+    if (!p) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+
+    const boundSet = new Set(p.pool_ids)
+    const activePools = pools
+      .filter((x) => x.status !== 'disabled')
+      .map((x) => ({
+        id: x.id,
+        name: x.name,
+        active_nodes: activeNodesInPool(x.id),
+        deliverable_nodes: deliverableNodesInPool(x.id),
+        bound: boundSet.has(x.id),
+      }))
+
+    ctx.send(200, { pools: activePools })
   },
 
-  // 只建壳：设计不用，照契约挂上
-  'POST /v1/plans': async (ctx) => {
-    if (!ctx.requirePermission('catalog.write') || !ctx.requireReauth()) return
+  // PUT /v1/plans/order：全部套餐 id 按新顺序排好，整表重排（数组顺序就是展示顺序）
+  'PUT /v1/plans/order': async (ctx) => {
     const body = await ctx.body()
     if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-    await ctx.idempotent('catalog_plan_create', () => {
-      const bad = unknownField(body, [
-        'code',
-        'name',
-        'description',
-        'visibility',
-        'visible_group_ids',
-        'visible_from',
-        'visible_until',
-        'allow_new_purchase',
-        'allow_renewal',
-        'allow_upgrade',
-        'purchase_limit_per_user',
-        'stock_total',
-        'sort_order',
-        'highlights',
-        'recommended',
-      ])
-      if (bad) return bad
-      const b: Json = { ...body, visibility: str(body.visibility) || 'public' }
-      const f = { ...planFieldProblems(b), ...salesPointProblems(b) }
-      if (Object.keys(f).length) return invalid(f)
-      if (plans.some((p) => p.code === str(b.code).trim())) return DUP
-      const plan = seedPlan(randomUUID(), '', '', '', 'draft', 0, [], [], { row_version: 1, created_at: new Date().toISOString() })
-      applyBasics(plan, b)
-      applySalesPoints(plan, b)
-      plan.visible_from = (b.visible_from as string | null) ?? null
-      plan.visible_until = (b.visible_until as string | null) ?? null
-      plans.push(plan)
-      return { status: 201, body: { plan: detail(plan) } }
+    await ctx.idempotent('catalog_plan_order', () => {
+      const { ids, error } = parseUUIDList('ids', body.ids)
+      if (error) return invalid(error)
+      if (ids.length === 0) return invalid({ ids: '至少要有一个套餐' })
+      const known = new Set(plans.map((p) => p.id))
+      if (ids.length !== known.size || ids.some((id) => !known.has(id))) return err(409, 'conflict', '套餐列表已变化，请刷新后再调整顺序')
+      const byId = new Map(plans.map((p) => [p.id, p]))
+      plans.splice(0, plans.length, ...ids.map((id) => byId.get(id)!))
+      recordAdminAudit(ctx, { action: 'plan.order', resource_type: 'plan_set', resource_id: null })
+      return { status: 200, body: { ok: true, updated: ids.length } }
     })
   },
 
+  // DELETE /v1/plans/:id：只删从没用过的套餐。假后端没有订阅、订单的引用关系，简化成只有草稿或隐藏的套餐能删，其余回后端同样的 409
+  'DELETE /v1/plans/:id': async (ctx) => {
+    const id = ctx.params.id ?? ''
+    if (!UUID.test(id)) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+    await ctx.idempotent('catalog_plan_delete', () => {
+      const p = find(id)
+      if (!p) return err(404, 'not_found', '资源不存在或无权访问')
+      if (p.status !== 'draft' && p.visibility !== 'hidden') {
+        return err(409, 'conflict', '这个套餐已经被订阅、订单、礼品卡、试用、独立节点或优惠券用过，不能删除；可以在「销售」里停售并隐藏')
+      }
+      plans.splice(plans.indexOf(p), 1)
+      recordAdminAudit(ctx, { action: 'plan.delete', resource_type: 'plan', resource_id: id })
+      return { status: 200, body: { deleted: true } }
+    })
+  },
+
+  // 2. GET /v1/plans/:id
   'GET /v1/plans/:id': (ctx) => {
-    if (!ctx.requirePermission('catalog.read')) return
-    const p = find(ctx.params.id ?? '')
+    const id = ctx.params.id ?? ''
+    if (!UUID.test(id)) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+    const p = find(id)
     if (!p) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
     ctx.send(200, { plan: detail(p) })
   },
 
-  'PUT /v1/plans/:id/complete': async (ctx) => {
-    if (!ctx.requirePermission('catalog.publish') || !ctx.requireReauth()) return
-    await withPlan(ctx, (p, b) => updateComplete(ctx, p, b), 'catalog_plan_update_complete')
-  },
+  // 3. POST /v1/plans
+  'POST /v1/plans': async (ctx) => {
+    const body = await ctx.body()
+    if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
 
-  // 销售设置：整体覆盖，不动版本与价格
-  'PUT /v1/plans/:id': async (ctx) => {
-    if (!ctx.requirePermission('catalog.publish') || !ctx.requireReauth()) return
-    await withPlan(
-      ctx,
-      (p, b) => {
-        const bad = unknownField(b, [
-          'expected_row_version',
-          'code',
-          'name',
-          'description',
-          'visibility',
-          'visible_group_ids',
-          'visible_from',
-          'visible_until',
-          'allow_new_purchase',
-          'allow_renewal',
-          'allow_upgrade',
-          'purchase_limit_per_user',
-          'stock_total',
-          'sort_order',
-          'highlights',
-          'recommended',
-        ])
-        if (bad) return bad
-        if (p.status === 'archived') return err(409, 'conflict', '已归档套餐不能恢复或编辑')
-        if (b.expected_row_version !== p.row_version) return stale(p.row_version)
-        // R100：整体覆盖，没带就是空列表与 false（Go 结构体零值），所以前端必须回填当前值
-        const full: Json = { ...b, highlights: b.highlights ?? [], recommended: b.recommended ?? false }
-        const f = { ...planFieldProblems(b), ...salesPointProblems(full) }
-        if (isInt(b.stock_total) && b.stock_total < p.stock_reserved) f.stock_total = '不能低于已预留库存'
-        if (Object.keys(f).length) return invalid(f)
-        const reopened = (['allow_new_purchase', 'allow_renewal', 'allow_upgrade'] as const).some((k) => !p[k] && b[k] === true)
-        if (p.status === 'active' && reopened && !sales()) return SALES_OFF
-        applyBasics(p, b)
-        applySalesPoints(p, full)
-        p.visible_from = (b.visible_from as string | null) ?? null
-        p.visible_until = (b.visible_until as string | null) ?? null
-        p.allow_new_purchase = b.allow_new_purchase === true
-        p.allow_renewal = b.allow_renewal === true
-        p.allow_upgrade = b.allow_upgrade === true
-        touch(p)
-        return { status: 200, body: { ok: true, row_version: p.row_version } }
-      },
-      'catalog_plan_update',
-    )
-  },
+    await ctx.idempotent('catalog_plan_create', () => {
+      const bad = unknownField(body, [
+        'kind',
+        'traffic_reset',
+        'name',
+        'description',
+        'prices',
+        'unit_amount',
+        'validity_days',
+        'traffic_bytes',
+        'max_devices',
+        'max_conns',
+        'throttle_kbps',
+        'pool_ids',
+        'reset',
+        'visibility',
+        'visible_group_ids',
+        'allow_new_purchase',
+        'allow_renewal',
+        'allow_upgrade',
+        'recommended',
+        'publish',
+      ])
+      if (bad) return bad
 
-  'POST /v1/plans/:id/archive': async (ctx) => {
-    if (!ctx.requirePermission('catalog.publish') || !ctx.requireReauth()) return
-    await withPlan(
-      ctx,
-      (p, b) => {
-        const bad = unknownField(b, ['expected_row_version'])
-        if (bad) return bad
-        if (!(isInt(b.expected_row_version) && b.expected_row_version > 0)) return invalid({ expected_row_version: '必须为正整数' })
-        if (p.status === 'archived') return err(409, 'conflict', '套餐已经归档')
-        if (b.expected_row_version !== p.row_version) return stale(p.row_version)
-        p.status = 'archived'
-        p.allow_new_purchase = false
-        touch(p)
-        return { status: 200, body: { ok: true, row_version: p.row_version } }
-      },
-      'catalog_plan_archive',
-    )
-  },
+      const kind = str(body.kind)
+      const fields: Record<string, string> = {}
 
-  // 新建草稿版本：不解码请求体，语义是库默认值，entitlements / quotas / pool_ids 回 null
-  'POST /v1/plans/:id/versions': async (ctx) => {
-    if (!ctx.requirePermission('catalog.write')) return
-    await ctx.idempotent('catalog_plan_version_create', () => {
-      const p = find(ctx.params.id ?? '')
-      if (!p) return NOT_FOUND
-      if (p.status === 'archived') return err(409, 'conflict', '已归档套餐不能新建版本')
-      if (draftOf(p)) return DUP
-      const v = blankVersion(Math.max(0, ...p.versions.map((x) => x.version)) + 1, ctx.user.email)
-      p.versions.unshift(v)
-      return { status: 201, body: { version: { ...v, entitlements: null, quotas: null, pool_ids: null } } }
-    })
-  },
+      // 缺省或空串按随计费周期；按月重置只给订阅套餐（Go validateTrafficReset）
+      const trafficReset = body.traffic_reset === undefined || body.traffic_reset === '' ? 'cycle' : str(body.traffic_reset)
+      if (trafficReset !== 'cycle' && trafficReset !== 'month') {
+        fields.traffic_reset = '流量清零方式只能是随计费周期或每月重置'
+      } else if (trafficReset === 'month' && kind !== 'subscription') {
+        fields.traffic_reset = '只有订阅套餐能选每月重置'
+      }
 
-  'PUT /v1/plans/:id/versions/:vid': async (ctx) => {
-    if (!ctx.requirePermission('catalog.write')) return
-    await withPlan(
-      ctx,
-      (p, b) => {
-        const v = p.versions.find((x) => x.id === ctx.params.vid)
-        if (!v) return NOT_FOUND
-        if ('pool_ids' in b) return invalid({ pool_ids: '节点分组请用 POST v1/plans/{id}/pools 修改' })
-        const bad = unknownField(b, [
-          'expected_row_version',
-          'quota_reset_strategy',
-          'quota_reset_day',
-          'grace_period_hours',
-          'grace_keeps_service',
-          'renewal_extends_period',
-          'renewal_resets_quota',
-          'renewal_keeps_addons',
-          'max_devices',
-          'max_concurrent',
-          'device_release_hours',
-          'overage_policy',
-          'throttle_kbps',
-          'notes',
-          'entitlements',
-          'quotas',
-        ])
-        if (bad) return bad
-        const f = semanticsProblems(b)
-        if (Object.keys(f).length) return invalid(f)
-        if (v.status !== 'draft') return err(409, 'conflict', '只有未发布草稿版本可以编辑')
-        if (b.expected_row_version !== v.row_version) return stale(v.row_version, '版本')
-        applySemantics(v, b)
-        touch(v)
-        return { status: 200, body: { ok: true, row_version: v.row_version } }
-      },
-      null,
-    )
-  },
+      // 类型与价格校验
+      let tiersToCreate: Array<{ billing_interval: 'month' | 'year'; interval_count: number; unit_amount: number }> = []
+      let oneTimeToCreate: { unit_amount: number; validity_days: number | null } | null = null
 
-  'POST /v1/plans/:id/versions/:vid/publish': async (ctx) => {
-    if (!ctx.requirePermission('catalog.publish') || !ctx.requireReauth()) return
-    await withPlan(
-      ctx,
-      (p, b) => {
-        const bad = unknownField(b, ['expected_plan_row_version', 'expected_version_row_version'])
-        if (bad) return bad
-        const v = p.versions.find((x) => x.id === ctx.params.vid)
-        if (!v) return NOT_FOUND
-        if (!sales()) return SALES_OFF
-        if (p.status === 'archived') return err(409, 'conflict', '已归档套餐不能发布版本')
-        if (v.status !== 'draft') return err(409, 'conflict', '只有草稿版本可以发布')
-        if (b.expected_plan_row_version !== p.row_version) return stale(p.row_version)
-        if (b.expected_version_row_version !== v.row_version) return stale(v.row_version, '版本')
-        const pub = publishProblems(p, v)
-        if (pub) return invalid(pub)
-        publish(p, v)
-        return { status: 200, body: { ok: true, plan_row_version: p.row_version, version_row_version: v.row_version } }
-      },
-      'catalog_plan_version_publish',
-    )
-  },
+      if (kind === 'subscription') {
+        const rawTiers = Array.isArray(body.prices) ? (body.prices as Json[]) : []
+        const validTiers = rawTiers.filter((t) => t?.unit_amount !== null && t?.unit_amount !== undefined)
+        validateTiers(validTiers, fields)
+        if (body.unit_amount !== undefined && body.unit_amount !== null) {
+          fields.unit_amount = '订阅套餐按周期定价，不能设一次性价格'
+        }
+        tiersToCreate = validTiers.map((t) => ({
+          billing_interval: str(t.billing_interval) as 'month' | 'year',
+          interval_count: Number(t.interval_count),
+          unit_amount: Number(t.unit_amount),
+        }))
+      } else if (kind === 'one_time') {
+        if (body.unit_amount === undefined || body.unit_amount === null) {
+          fields.unit_amount = '一次性套餐必须设价格'
+        } else {
+          validateOneTime(body, fields)
+          oneTimeToCreate = {
+            unit_amount: Number(body.unit_amount),
+            validity_days: (body.validity_days as number | null) ?? null,
+          }
+        }
+        if (Array.isArray(body.prices) && (body.prices as unknown[]).length > 0) {
+          fields.prices = '一次性套餐只有一个价格，不能设周期价'
+        }
+      } else {
+        fields.kind = '套餐类型只能是订阅套餐或一次性套餐'
+      }
 
-  'POST /v1/plans/:id/prices': async (ctx) => {
-    if (!ctx.requirePermission('catalog.publish') || !ctx.requireReauth()) return
-    await withPlan(
-      ctx,
-      (p, b) => {
-        const bad = unknownField(b, ['currency', 'unit_amount', 'billing_interval', 'interval_count', 'trial_days', 'user_group_id', 'valid_from', 'valid_until'])
-        if (bad) return bad
-        const f = priceProblems(b)
-        if (Object.keys(f).length) return invalid(f)
-        if (!sales()) return SALES_OFF
-        if (p.status === 'archived') return err(409, 'conflict', '已归档套餐不能新增价格')
-        const group = (b.user_group_id as string | null) ?? null
-        if (p.prices.some((x) => x.status === 'active' && priceKey(x) === priceKey(b) && x.user_group_id === group)) return DUP
-        const row = seedPrice(str(b.currency), b.unit_amount as number, str(b.billing_interval), b.interval_count as number, 0, {
-          trial_days: isInt(b.trial_days) ? b.trial_days : 0,
-          user_group_id: group,
-          valid_from: (b.valid_from as string | null) ?? null,
-          valid_until: (b.valid_until as string | null) ?? null,
-          created_at: new Date().toISOString(),
+      const basic = prepareBasic(body.name, body.description, fields)
+      validateUsage(body, fields)
+
+      const parsedPools = parseUUIDList('pool_ids', body.pool_ids)
+      if (parsedPools.error) {
+        Object.assign(fields, parsedPools.error)
+      } else {
+        const poolErr = poolProblems(parsedPools.ids)
+        if (poolErr) fields.pool_ids = poolErr
+      }
+
+      if (body.reset !== undefined && body.reset !== null) {
+        if (typeof body.reset !== 'object' || Array.isArray(body.reset)) {
+          fields.reset = '必须为对象'
+        } else {
+          const r = body.reset as Json
+          validateReset(r.price, r.limit, fields)
+        }
+      }
+
+      const parsedGroups = parseUUIDList('visible_group_ids', body.visible_group_ids)
+      if (parsedGroups.error) {
+        Object.assign(fields, parsedGroups.error)
+      }
+
+      // planCreateFrom 的 allow_* 缺省处理
+      const allowNewPurchase = body.allow_new_purchase === undefined ? true : Boolean(body.allow_new_purchase)
+      const allowUpgrade = body.allow_upgrade === undefined ? true : Boolean(body.allow_upgrade)
+      const allowRenewal = body.allow_renewal !== undefined ? Boolean(body.allow_renewal) : kind === 'subscription'
+
+      const salesInput = {
+        visibility: body.visibility,
+        visible_group_ids: parsedGroups.ids,
+        allow_new_purchase: allowNewPurchase,
+        allow_renewal: allowRenewal,
+        allow_upgrade: allowUpgrade,
+        recommended: Boolean(body.recommended),
+      }
+      validateSales(kind, salesInput, fields)
+
+      if (Object.keys(fields).length > 0) {
+        return invalid(fields)
+      }
+
+      // 发布前置检查（publish: true 时失败回 422 且什么都不留）
+      const willPublish = body.publish === true
+      const pricesForCheck: Price[] = []
+      const nowStr = new Date().toISOString()
+
+      if (kind === 'subscription') {
+        tiersToCreate.forEach((t) => {
+          pricesForCheck.push({
+            id: randomUUID(),
+            billing_interval: t.billing_interval,
+            interval_count: t.interval_count,
+            unit_amount: t.unit_amount,
+            validity_days: null,
+            status: 'active',
+            created_at: nowStr,
+          })
         })
-        p.prices.unshift(row)
-        return { status: 201, body: { price: priceRow(row) } }
-      },
-      'catalog_price_create',
-    )
-  },
+      } else if (oneTimeToCreate) {
+        pricesForCheck.push({
+          id: randomUUID(),
+          billing_interval: 'one_time',
+          interval_count: 1,
+          unit_amount: oneTimeToCreate.unit_amount,
+          validity_days: oneTimeToCreate.validity_days,
+          status: 'active',
+          created_at: nowStr,
+        })
+      }
 
-  'POST /v1/plans/:id/prices/:pid/archive': async (ctx) => {
-    if (!ctx.requirePermission('catalog.publish') || !ctx.requireReauth()) return
-    await withPlan(
-      ctx,
-      (p, b) => {
-        const bad = unknownField(b, ['expected_row_version'])
-        if (bad) return bad
-        const x = p.prices.find((y) => y.id === ctx.params.pid)
-        if (!x) return NOT_FOUND
-        if (!(isInt(b.expected_row_version) && b.expected_row_version > 0)) return invalid({ expected_row_version: '必须为正整数' })
-        if (x.status === 'archived') return err(409, 'conflict', '价格已经归档')
-        if (b.expected_row_version !== x.row_version) return stale(x.row_version, '价格')
-        x.status = 'archived'
-        touch(x)
-        return { status: 200, body: { ok: true, row_version: x.row_version } }
-      },
-      'catalog_price_archive',
-    )
-  },
+      if (willPublish) {
+        const pubProb = publishProblems({ prices: pricesForCheck, pool_ids: parsedPools.ids })
+        if (pubProb) {
+          return invalid(pubProb)
+        }
+      }
 
-  // 节点池绑定候选：有草稿看草稿（可改），否则看当前发布版本（只读）；只列未禁用的池
-  'GET /v1/plans/:id/pools': (ctx) => {
-    if (!ctx.requirePermission('catalog.read')) return
-    const p = find(ctx.params.id ?? '')
-    if (!p) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
-    const v = draftOf(p) ?? currentOf(p)
-    ctx.send(200, {
-      version_id: v?.id ?? '',
-      version_status: v?.status ?? '',
-      row_version: v?.row_version ?? 0,
-      editable: v?.status === 'draft',
-      pools: pools.filter((x) => x.status !== 'disabled').map((x) => ({ id: x.id, name: x.name, active_nodes: activeNodes(x.id), bound: v?.pool_ids.includes(x.id) ?? false })),
+      // 生成 code 并建 plan
+      const allCodes = plans.map((p) => p.code)
+      const code = autoCode(basic.name, allCodes)
+      const planId = randomUUID()
+      const versionId = randomUUID()
+
+      const v1: Version = {
+        id: versionId,
+        version: 1,
+        status: willPublish ? 'published' : 'draft',
+        published_at: willPublish ? nowStr : null,
+        traffic_bytes: (body.traffic_bytes as number | null) ?? null,
+        max_devices: (body.max_devices as number | null) ?? null,
+        max_conns: (body.max_conns as number | null) ?? null,
+        throttle_kbps: (body.throttle_kbps as number | null) ?? null,
+        created_by_email: ctx.user.email,
+        created_at: nowStr,
+      }
+
+      let resetPrice: number | null = null
+      let resetLimit: number | null = null
+      if (body.reset !== undefined && body.reset !== null) {
+        const r = body.reset as Json
+        resetPrice = Number(r.price)
+        resetLimit = (r.limit as number | null) ?? null
+      }
+
+      const newPlan: Plan = {
+        id: planId,
+        row_version: 1,
+        code,
+        name: basic.name,
+        description: basic.description,
+        kind: kind as 'subscription' | 'one_time',
+        traffic_reset: trafficReset as 'cycle' | 'month',
+        status: willPublish ? 'active' : 'draft',
+        visibility: (salesInput.visibility as 'public' | 'authenticated' | 'group' | 'hidden') || 'public',
+        visible_group_ids: salesInput.visible_group_ids,
+        allow_new_purchase: salesInput.allow_new_purchase,
+        allow_renewal: salesInput.allow_renewal,
+        allow_upgrade: salesInput.allow_upgrade,
+        recommended: salesInput.recommended,
+        reset_price: resetPrice,
+        reset_limit: resetLimit,
+        boosts: [],
+        current_version_id: willPublish ? versionId : null,
+        pool_ids: parsedPools.ids,
+        versions: [v1],
+        prices: pricesForCheck,
+        created_at: nowStr,
+      }
+
+      plans.push(newPlan)
+      recordAdminAudit(ctx, { action: 'plan.create', resource_type: 'plan', resource_id: planId })
+      if (willPublish) {
+        recordAdminAudit(ctx, { action: 'plan_version.publish', resource_type: 'plan_version', resource_id: versionId })
+      }
+      return { status: 201, body: { plan: detail(newPlan) } }
     })
   },
 
-  'POST /v1/plans/:id/pools': async (ctx) => {
-    if (!ctx.requirePermission('catalog.publish') || !ctx.requireReauth()) return
-    await withPlan(
-      ctx,
-      (p, b) => {
-        const bad = unknownField(b, ['version_id', 'expected_version_row_version', 'pool_ids'])
-        if (bad) return bad
-        const f: Record<string, string> = {}
-        if (!UUID.test(str(b.version_id))) f.version_id = '必须是 UUID'
-        if (!(isInt(b.expected_version_row_version) && b.expected_version_row_version > 0)) f.expected_version_row_version = '必须为正整数'
-        const pp = poolProblems(b.pool_ids)
-        if (pp) f.pool_ids = pp
-        if (Object.keys(f).length) return invalid(f)
-        const v = p.versions.find((x) => x.id === b.version_id)
-        if (!v) return NOT_FOUND
-        if (v.status !== 'draft') return err(409, 'conflict', '只有未发布的草稿版本可以修改节点分组')
-        if (b.expected_version_row_version !== v.row_version) return stale(v.row_version, '版本')
-        v.pool_ids = [...(b.pool_ids as string[])]
-        touch(v)
-        return { status: 200, body: { bound: v.pool_ids.length, row_version: v.row_version, version_id: v.id } }
-      },
-      'catalog_plan_pools_update',
-    )
+  // 5. PUT /v1/plans/:id/sales
+  'PUT /v1/plans/:id/sales': async (ctx) => {
+    await withPlan(ctx, 'catalog_plan_sales', (p, b) => {
+      const bad = unknownField(b, [
+        'expected_row_version',
+        'visibility',
+        'visible_group_ids',
+        'allow_new_purchase',
+        'allow_renewal',
+        'allow_upgrade',
+        'recommended',
+      ])
+      if (bad) return bad
+      const expErr = checkExpected(b.expected_row_version)
+      if (expErr) return invalid(expErr)
+      const lockErr = lockEditablePlan(p, b.expected_row_version as number)
+      if (lockErr) return lockErr
+
+      const fields: Record<string, string> = {}
+      const parsedGroups = parseUUIDList('visible_group_ids', b.visible_group_ids)
+      if (parsedGroups.error) Object.assign(fields, parsedGroups.error)
+
+      const salesInput = {
+        visibility: b.visibility,
+        visible_group_ids: parsedGroups.ids,
+        allow_new_purchase: Boolean(b.allow_new_purchase),
+        allow_renewal: Boolean(b.allow_renewal),
+        allow_upgrade: Boolean(b.allow_upgrade),
+        recommended: Boolean(b.recommended),
+      }
+      validateSales(p.kind, salesInput, fields)
+      if (Object.keys(fields).length > 0) return invalid(fields)
+
+      p.visibility = (salesInput.visibility as 'public' | 'authenticated' | 'group' | 'hidden') || 'public'
+      p.visible_group_ids = p.visibility === 'group' ? salesInput.visible_group_ids : []
+      p.allow_new_purchase = salesInput.allow_new_purchase
+      p.allow_renewal = salesInput.allow_renewal
+      p.allow_upgrade = salesInput.allow_upgrade
+      p.recommended = salesInput.recommended
+      p.row_version += 1
+      recordAdminAudit(ctx, { action: 'plan.sales_update', resource_type: 'plan', resource_id: p.id })
+      return { status: 200, body: { plan: detail(p) } }
+    })
   },
 
-  ...packRoutes(sales),
+  // PUT /v1/plans/:id：详情一张表单一次保存（照 Go catalog/service/plan_save.go）。
+  // 先全部校验，回 4xx 前不动数据；各块与现值比，只写变了的块，每块 row_version 加一；
+  // 用量变了直接发新版本；publish 只对还没上架的套餐有效；update_existing 只给订阅套餐，
+  // 假后端只回在用订阅数（不改用户的流量行，Go 那边由 subscription.SyncPlanVersion 切）。
+  'PUT /v1/plans/:id': async (ctx) => {
+    await withPlan(ctx, 'catalog_plan_save', (p, b) => {
+      const bad = unknownField(b, [
+        'expected_row_version',
+        'name',
+        'description',
+        'visibility',
+        'visible_group_ids',
+        'allow_new_purchase',
+        'allow_renewal',
+        'allow_upgrade',
+        'recommended',
+        'reset',
+        'traffic_bytes',
+        'max_devices',
+        'max_conns',
+        'throttle_kbps',
+        'prices',
+        'unit_amount',
+        'validity_days',
+        'pool_ids',
+        'boosts',
+        'publish',
+        'update_existing',
+      ])
+      if (bad) return bad
+      const expErr = checkExpected(b.expected_row_version)
+      if (expErr) return invalid(expErr)
+
+      const fields: Record<string, string> = {}
+      const groups = parseUUIDList('visible_group_ids', b.visible_group_ids)
+      if (groups.error) return invalid(groups.error)
+      const poolList = parseUUIDList('pool_ids', b.pool_ids)
+      if (poolList.error) return invalid(poolList.error)
+
+      const basic = prepareBasic(b.name, b.description, fields)
+      validateUsage(b, fields)
+      const poolErr = poolProblems(poolList.ids)
+      if (poolErr) fields.pool_ids = poolErr
+      const reset = b.reset === null || b.reset === undefined ? null : (b.reset as Json)
+      if (reset) validateReset(reset.price, reset.limit, fields)
+
+      const lockErr = lockEditablePlan(p, b.expected_row_version as number)
+      if (lockErr) return lockErr
+
+      const sales = {
+        visibility: b.visibility,
+        visible_group_ids: groups.ids,
+        allow_new_purchase: Boolean(b.allow_new_purchase),
+        allow_renewal: Boolean(b.allow_renewal),
+        allow_upgrade: Boolean(b.allow_upgrade),
+        recommended: Boolean(b.recommended),
+      }
+      validateSales(p.kind, sales, fields)
+      const tiers = Array.isArray(b.prices) ? (b.prices as Json[]) : []
+      const hasOnce = b.unit_amount !== undefined && b.unit_amount !== null
+      if (p.kind === 'subscription') {
+        if (hasOnce) fields.unit_amount = '订阅套餐按周期定价，不能设一次性价格'
+        validateTierChanges(tiers, fields)
+      } else {
+        if (tiers.length > 0) fields.prices = '一次性套餐只有一个价格，不能设周期价'
+        if (!hasOnce) fields.unit_amount = '一次性套餐必须设价格'
+        else validateOneTime(b, fields)
+      }
+      const boostList = Array.isArray(b.boosts) ? (b.boosts as Json[]) : []
+      validateBoosts(p.kind, boostList, fields)
+      if (b.update_existing === true && p.kind !== 'subscription') fields.update_existing = '只有订阅套餐能同步老用户'
+      if (Object.keys(fields).length > 0) return invalid(fields)
+
+      // 价格在副本上算：在售套餐至少留一档
+      const nowStr = new Date().toISOString()
+      const nextPrices = p.prices.map((x) => ({ ...x }))
+      let priceChanges = 0
+      if (p.kind === 'subscription') {
+        for (const t of tiers) {
+          const bi = str(t.billing_interval)
+          const ic = Number(t.interval_count)
+          const old = nextPrices.find((x) => x.status === 'active' && x.billing_interval === bi && x.interval_count === ic)
+          if (t.unit_amount === null || t.unit_amount === undefined) {
+            if (old) {
+              old.status = 'archived'
+              priceChanges++
+            }
+            continue
+          }
+          const amt = Number(t.unit_amount)
+          if (old && old.unit_amount === amt) continue
+          if (old) old.status = 'archived'
+          nextPrices.unshift({ id: randomUUID(), billing_interval: bi as Price['billing_interval'], interval_count: ic, unit_amount: amt, validity_days: null, status: 'active', created_at: nowStr })
+          priceChanges++
+        }
+      } else {
+        const amt = Number(b.unit_amount)
+        const vd = (b.validity_days as number | null) ?? null
+        const old = nextPrices.find((x) => x.status === 'active' && x.billing_interval === 'one_time')
+        if (!(old && old.unit_amount === amt && old.validity_days === vd)) {
+          if (old) old.status = 'archived'
+          nextPrices.unshift({ id: randomUUID(), billing_interval: 'one_time', interval_count: 1, unit_amount: amt, validity_days: vd, status: 'active', created_at: nowStr })
+          priceChanges++
+        }
+      }
+      if (p.status === 'active' && !nextPrices.some((x) => x.status === 'active')) return invalid({ prices: '在售套餐至少保留一档价格' })
+
+      const usageSrc = draftOf(p) ?? currentOf(p)
+      const usage = {
+        traffic_bytes: (b.traffic_bytes as number | null) ?? null,
+        max_devices: (b.max_devices as number | null) ?? null,
+        max_conns: (b.max_conns as number | null) ?? null,
+        throttle_kbps: (b.throttle_kbps as number | null) ?? null,
+      }
+      const usageChanged =
+        !usageSrc || usageSrc.traffic_bytes !== usage.traffic_bytes || usageSrc.max_devices !== usage.max_devices || (usageSrc.max_conns ?? null) !== usage.max_conns || usageSrc.throttle_kbps !== usage.throttle_kbps
+      const willPublish = b.publish === true && p.current_version_id === null
+      if (willPublish) {
+        if (!usageChanged && !draftOf(p)) return err(409, 'conflict', '套餐没有可发布的草稿版本')
+        const pubErr = publishProblems({ prices: nextPrices, pool_ids: poolList.ids })
+        if (pubErr) return invalid(pubErr)
+      }
+      if (b.update_existing === true && p.current_version_id === null && !willPublish) {
+        return invalid({ update_existing: '套餐还没上架，没有老用户可同步' })
+      }
+
+      // —— 校验全部通过，开始写 ——
+      const audit = (action: string, resourceType = 'plan', resourceId = p.id) => recordAdminAudit(ctx, { action, resource_type: resourceType, resource_id: resourceId })
+      if (basic.name !== p.name || basic.description !== p.description) {
+        p.name = basic.name
+        p.description = basic.description
+        p.row_version += 1
+        audit('plan.update')
+      }
+      const vis = (str(sales.visibility) || 'public') as Plan['visibility']
+      const nextGroups = vis === 'group' ? sales.visible_group_ids : []
+      if (
+        vis !== p.visibility ||
+        [...nextGroups].sort().join() !== [...p.visible_group_ids].sort().join() ||
+        sales.allow_new_purchase !== p.allow_new_purchase ||
+        sales.allow_renewal !== p.allow_renewal ||
+        sales.allow_upgrade !== p.allow_upgrade ||
+        sales.recommended !== p.recommended
+      ) {
+        Object.assign(p, { visibility: vis, visible_group_ids: nextGroups, allow_new_purchase: sales.allow_new_purchase, allow_renewal: sales.allow_renewal, allow_upgrade: sales.allow_upgrade, recommended: sales.recommended })
+        p.row_version += 1
+        audit('plan.sales_update')
+      }
+      const nextResetPrice = reset ? Number(reset.price) : null
+      const nextResetLimit = reset ? ((reset.limit as number | null) ?? null) : null
+      if (nextResetPrice !== p.reset_price || nextResetLimit !== p.reset_limit) {
+        p.reset_price = nextResetPrice
+        p.reset_limit = nextResetLimit
+        p.row_version += 1
+        audit('plan.reset_update')
+      }
+      const nextBoosts = boostList.map((x) => ({ traffic_bytes: Number(x.traffic_bytes), price: Number(x.price) })).sort((a, c) => a.traffic_bytes - c.traffic_bytes)
+      const boostKey = (list: ReadonlyArray<{ traffic_bytes: number; price: number }>) => JSON.stringify([...list].sort((a, c) => a.traffic_bytes - c.traffic_bytes))
+      if (boostKey(nextBoosts) !== boostKey(p.boosts)) {
+        p.boosts = nextBoosts
+        p.row_version += 1
+        audit('plan.boosts_update')
+      }
+      if (priceChanges > 0) {
+        p.prices = nextPrices
+        p.row_version += 1
+        audit('plan.prices_update')
+      }
+      if ([...poolList.ids].sort().join() !== [...p.pool_ids].sort().join()) {
+        p.pool_ids = poolList.ids
+        p.row_version += 1
+        audit('plan.pools_update')
+      }
+      const publish = (v: Version) => {
+        v.status = 'published'
+        v.published_at = new Date().toISOString()
+        p.current_version_id = v.id
+        if (p.status === 'draft') p.status = 'active'
+        p.row_version += 1
+        audit('plan_version.publish', 'plan_version', v.id)
+      }
+      if (usageChanged) {
+        let draft = draftOf(p)
+        if (draft) Object.assign(draft, usage)
+        else {
+          draft = { id: randomUUID(), version: Math.max(0, ...p.versions.map((v) => v.version)) + 1, status: 'draft', published_at: null, ...usage, created_by_email: ctx.user.email, created_at: nowStr }
+          p.versions.unshift(draft)
+        }
+        p.row_version += 1
+        audit('plan.usage_update')
+        // 已上架的套餐改用量直接发新版本
+        if (p.current_version_id !== null) publish(draft)
+      }
+      if (willPublish) {
+        const draft = draftOf(p)
+        if (draft) publish(draft)
+      }
+      let synced = 0
+      if (b.update_existing === true) {
+        synced = activeSubscriptions(p.id)
+        audit('plan.sync_subscribers')
+      }
+      return { status: 200, body: { plan: detail(p), synced_subscriptions: synced } }
+    })
+  },
 }
 
-export const plans_: MockModule = { routes }
+const plans_: MockModule = { routes }
 export { plans_ as plans }

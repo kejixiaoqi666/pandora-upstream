@@ -1,17 +1,10 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供订单与收款四个标签、订单抽屉、人工开单与各确认框用到的类名
- * [POS]: admin/screens/billing 的唯一样式表，数值取自 管理后台-05-订单与收款.dc.html（订单七列、480 抽屉、facts 90px 标签列、渠道卡 minmax(280px)、收入调整五列），只引用令牌不写色值
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
 /* ===========================================================================
  * 通用小件
  * ========================================================================= */
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-16);
+  gap: 12px;
 }
 
 .spacer {
@@ -32,14 +25,9 @@
   font-size: var(--fs-caption);
 }
 
-/* R95 / R114：人工单标识，跟在订单号后 */
-.manualTag {
-  margin-left: 6px;
-  vertical-align: 1px;
-}
-
 .num {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .stack {
@@ -55,11 +43,20 @@
   text-overflow: ellipsis;
 }
 
+/* 手机上表格按内容排，不折行的长原因会撑出屏宽：改成折行 */
+@media (max-width: 639px) {
+  .ellipsis {
+    white-space: normal;
+  }
+}
+
 .link {
-  color: var(--link);
-  text-decoration: var(--link-decoration);
-  text-decoration-color: var(--link-underline);
-  text-underline-offset: 3px;
+  color: var(--info);
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: none;
 }
 
 .tone_ok {
@@ -93,171 +90,6 @@
   gap: var(--space-8);
 }
 
-.search {
-  width: 240px;
-  height: var(--h-control);
-  padding: 0 var(--space-12);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  outline: none;
-}
-
-.search:focus {
-  border-color: var(--text);
-  box-shadow: 0 0 0 3px var(--focus-halo);
-}
-
-/* 按用户筛选的标签：「只看 某人 ×」 */
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--h-control-sm);
-  padding: 0 4px 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface-2);
-  font-size: var(--fs-caption);
-}
-
-.chipClose {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.chipClose:hover {
-  background: var(--surface-3);
-}
-
-.tableBox {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  overflow: hidden;
-}
-
-/* 表格最小宽：订单照设计稿七列之和，960 宽时在卡片内横向滚动；挂账五列放得下 */
-.tableBox table {
-  min-width: 640px;
-}
-
-.wide table {
-  min-width: 820px;
-}
-
-/* ===========================================================================
- * 订单抽屉
- * ========================================================================= */
-.drawerBody {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.drawerTitle {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.orderNo {
-  font-family: var(--font-mono);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.titleMeta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-  font-weight: 400;
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: 90px minmax(0, 1fr);
-  row-gap: 9px;
-  margin: 0;
-}
-
-.facts dt {
-  color: var(--text-3);
-}
-
-.facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
-
-.sectionTitle {
-  margin: 0;
-  font-size: var(--body-size);
-  font-weight: 600;
-}
-
-.lines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px 76px;
-  gap: var(--space-8);
-  align-items: center;
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.lineAmount {
-  font-family: var(--font-mono);
-  text-align: right;
-}
-
-.lineState {
-  font-size: var(--fs-caption);
-  text-align: right;
-}
-
-.box {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-}
-
-.boxText {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-}
-
 /* ===========================================================================
  * 对话框（人工开单、取消、确认）
  * ========================================================================= */
@@ -271,6 +103,8 @@
   margin: 0;
   color: var(--text-2);
 }
+
+/* 人工开单先选产品，再选周期，避免把所有价格档混在一个列表里 */
 
 .grid2 {
   display: grid;
@@ -334,19 +168,55 @@
 }
 
 /* ===========================================================================
- * 挂账
+ * 人工开单：这单落到哪一份（一组单选，每项写明结果）
  * ========================================================================= */
-.banner {
+.placeList {
   display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
+  flex-direction: column;
+  gap: var(--space-8);
 }
 
-.bannerText {
+.placeItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px var(--space-12);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.placeItem:hover {
+  border-color: var(--border-hover);
+}
+
+.placeItemOn {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.placeItemOff {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.placeItemOff:hover {
+  border-color: var(--border-strong);
+}
+
+.placeRadio {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+.placeRadio:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.placeText {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -354,142 +224,109 @@
   min-width: 0;
 }
 
-.bannerTitle {
+.placeTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.placeResult {
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}
+
+.placeError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--danger);
+  font-size: var(--fs-caption);
+}
+
+/* ===========================================================================
+ * 待处理到账
+ * ========================================================================= */
+/* 筛选条右侧的一行合计 / 统计（样稿 .tsum） */
+.tsum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.tsum b {
+  color: var(--text);
   font-weight: 600;
 }
 
-.total {
+.sub2 {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+/* 回调地址卡体内：现在生效 + 前缀输入 */
+.callbackBody {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-}
-
-.totalValue {
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 600;
+  gap: 12px;
+  overflow-wrap: anywhere;
 }
 
 /* ===========================================================================
  * 支付渠道
  * ========================================================================= */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: var(--space-16);
-}
-
-.card {
+.providerName {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
-.cardOff {
-  opacity: 0.65;
+.providerName b {
+  font-weight: 500;
 }
 
-.cardHead {
+.providerLines {
+  margin-top: 4px;
+  /* 回调地址是一长串没有断点的网址，任意处折行，不把表撑出屏宽 */
+  overflow-wrap: anywhere;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.providerLines > * {
+  display: block;
+}
+
+/* 操作格：收新单开关 + 编辑 + 停用，靠右排 */
+.rowActions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
-}
-
-.abbr {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-  font-weight: 600;
-}
-
-.cardName {
-  font-weight: 600;
-}
-
-.stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-8);
-  margin: 0;
-}
-
-.stats dt {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-}
-
-.stats dd {
-  margin: 0;
-  font-weight: 600;
-}
-
-.statMono {
-  font-family: var(--font-mono);
-}
-
-.note {
-  font-size: var(--fs-caption);
-}
-
-.moreButton {
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.moreButton:hover {
-  background: var(--surface-3);
 }
 
 /* ===========================================================================
  * 收入调整
  * ========================================================================= */
-.adjCard {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.adjHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
-}
 
 /* 行内表单：960 宽时原因框收窄，按钮放不下就换到下一行 */
 .adjForm {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-8);
+  gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
-}
-
-.adjCurrency {
-  width: 90px;
 }
 
 .adjAmount {
@@ -505,46 +342,48 @@
   width: 150px;
 }
 
-/* 只有列表横向滚动，表头与表单不跟着走 */
-.adjList {
-  overflow-x: auto;
-}
-
-/* 登记人 · 时间叠在原因下面（设计稿是单列，960 宽放不下六列） */
-.adjRow {
-  display: grid;
-  grid-template-columns: minmax(200px, 1fr) 96px 48px 120px 52px;
-  gap: var(--space-12);
-  align-items: center;
-  min-width: 600px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--surface-2);
-}
-
-.adjHeader {
-  padding-top: 8px;
-  padding-bottom: 8px;
-  border-bottom-color: var(--border);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-}
-
-.right {
-  text-align: right;
-}
-
+/* 行内灰字操作，悬停变红（样稿 .link-d） */
 .textAction {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--danger);
-  font: inherit;
-  font-size: var(--fs-caption);
-  text-align: right;
+  all: unset;
   cursor: pointer;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.textAction:hover {
+  color: var(--danger);
 }
 
 .textAction:disabled {
   color: var(--text-3);
   cursor: default;
 }
+
+/* 支付渠道表单：支付方式勾选组 */
+.fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* 人工开单：待支付单低于最低付款额（提交前就写明原因，并给两个改结算方式的按钮） */
+.minWarn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 10px var(--space-12);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}
+
+.minWarnActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+

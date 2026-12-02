@@ -1,0 +1,93 @@
+/* aurora 界面（skin = aurora）：只在 <html data-skin="aurora"> 下生效。
+ * 照 Xboard 的 aurora 主题：深色为主（深灰底、更深的侧栏、深灰卡），Ant 蓝 #1890ff 做主色，圆角 8px，
+ * 统计格带深蓝图标方块。没存过明暗偏好的用户第一次进来按深色（skin.ts）；浅色组是同一套配色的亮版。
+ * 后台自定义主题的颜色写在 <html> 的行内样式上，优先级高于这里（appearance.ts 跳过与默认值相同的令牌）。 */
+:root[data-app='portal'][data-skin='aurora'] {
+  --bg: #f0f2f5;
+  --surface-2: #f5f7fa;
+  --surface-3: #eceff3;
+  --border: #e3e6eb;
+  --border-strong: #d2d6de;
+  --border-hover: #b5bcc8;
+
+  --brand: #1890ff;
+  --brand-hover: #40a9ff;
+  --brand-ink: #096dd9;
+  --brand-soft: #e6f4ff;
+  --brand-tint: #f3f9ff;
+  --brand-deep: #0b6fd0;
+  --brand-line: #a8d3ff;
+  --brand-mark: #40a9ff;
+
+  --font-display: var(--font-ui);
+  --font-serif: var(--font-ui);
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --card-radius: 8px;
+  --card-radius-sm: 8px;
+  --h-control: 42px;
+  --h-control-sm: 32px;
+  --h-dialog-action: 38px;
+  --control-bg: var(--surface);
+  --button-font-size: calc(0.875rem * var(--ts-m, 1));
+  --button-primary-bg: var(--brand);
+  --button-primary-hover-bg: var(--brand-hover);
+  --button-primary-border: transparent;
+  --button-primary-shadow: none;
+  --button-hover-filter: none;
+  --dialog-radius: 8px;
+  --dialog-title-size: 16px;
+  --segment-radius: 6px;
+  --segment-option-radius: 4px;
+  --page-bg: var(--bg);
+  --lift: 0 0 0 1px var(--border);
+
+  /* 外框：浅色时白栏、选中项浅蓝底蓝字 */
+  --side-bg: var(--surface);
+  --side-border: var(--border);
+  --side-on-bg: var(--brand-soft);
+  --side-on-fg: var(--brand-ink);
+  --side-hover: var(--surface-2);
+  --side-radius: 8px;
+  --top-bg: var(--page-bg);
+}
+
+:root[data-app='portal'][data-skin='aurora'][data-theme='dark'] {
+  --bg: #1b1e23;
+  --surface: #262a31;
+  --surface-2: #2c3139;
+  --surface-3: #333944;
+  --border: #343941;
+  --border-strong: #414855;
+  --border-hover: #58606f;
+  --text: #e9ecf1;
+  --text-2: #a7aeb9;
+  --text-3: #8b929e;
+
+  --brand: #1890ff;
+  --brand-hover: #40a9ff;
+  --brand-ink: #69b7ff;
+  --brand-soft: #1c3a5c;
+  --brand-tint: #20303f;
+  --brand-deep: #0f6fd6;
+  --brand-line: #2a5885;
+  --brand-mark: #40a9ff;
+  --on-brand: #fff;
+
+  /* 侧栏比页面更深、选中项是浅一级的灰块（aurora 原版） */
+  --side-bg: #212529;
+  --side-border: #2b3036;
+  --side-on-bg: #2f353d;
+  --side-on-fg: #fff;
+  --side-hover: #2a2f36;
+  --side-text: #e9ecf1;
+  --side-text-2: #b4bac4;
+  --side-text-3: #7f8793;
+}
+
+@media (max-width: 959px) {
+  :root[data-app='portal'][data-skin='aurora'] {
+    --h-control-sm: 44px;
+    --h-dialog-action: 44px;
+  }
+}

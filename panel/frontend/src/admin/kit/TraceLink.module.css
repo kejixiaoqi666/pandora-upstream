@@ -1,0 +1,13 @@
+/* IP / 账号的溯源链接：平时保持原文字样式，悬停才出下划线，免得满屏蓝色 */
+.link {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 3px;
+}
+
+.link:hover,
+.link:focus-visible {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

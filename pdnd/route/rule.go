@@ -12,12 +12,14 @@
 package route
 
 import (
+	"encoding/json"
 	"fmt"
-	"math"
 	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/aegispanel/nodeagent/internal/confnum"
 )
 
 // Meta 是一条待分流的连接的特征。
@@ -31,7 +33,16 @@ type Meta struct {
 	SourceIP   netip.Addr
 	SourcePort uint16
 	Network    string // tcp / udp
-	Protocol   string // 探测出的应用层协议，可能为空
+	// Protocol 是入站协议名（如 vless-reality、mieru），protocol 匹配器读它。
+	Protocol string
+	// AppProtocol 是嗅探出的应用层协议（tls / http / bittorrent），没嗅探或没认出为空；
+	// app_protocol 匹配器读它。嗅探只在规则用得上时才做，见 Engine.NeedsSniff。
+	AppProtocol string
+	// UserID 是发起这条连接的账号（面板下发的整数用户号）；0 表示账号未知（回落、握手拨号、没有账号的入站）。
+	// 路由规则不读它，只供访问留证（access 包）在数据面入口记账用。
+	UserID int64
+	// ChainCode 是入口链式成员编号：账号用的是成员别名凭据时 > 0，只供 chain_code 匹配器选落地出站；0 表示普通账号。
+	ChainCode int
 }
 
 // Rule 是一条编译好的规则。
@@ -41,33 +52,30 @@ type Meta struct {
 // 每条都重新编译正则是不可接受的。
 type Rule struct {
 	OutboundTag string
+	// Audit 是面板下发的审计编号（routes[].audit），> 0 表示这条规则是审计规则：首条命中时计一次（批 1e）。
+	Audit int64
 
 	domains          map[string]bool // 精确匹配
-	suffixes         []string
+	suffixes         *suffixSet      // 后缀集合，条数多时查找次数只与域名标签数有关
 	keywords         []string
 	regexps          []*regexp.Regexp
-	cidrs            []netip.Prefix
-	geoips           []string
+	cidrs            *ipSet // 网段区间表，二分查找
 	ports            map[uint16]bool
 	portRanges       []portRange
-	sourceCIDRs      []netip.Prefix
+	sourceCIDRs      *ipSet
 	sourcePorts      map[uint16]bool
 	sourcePortRanges []portRange
 	networks         map[string]bool
 	protos           map[string]bool
+	appProtos        map[string]bool // 嗅探出的应用层协议（app_protocol）
+	chainCodes       map[int]bool    // 入口链式成员编号（面板下发的 chain_code）
+	ruleSets         []*RuleSet      // rule_set 匹配器引用的规则集，命中任一即可
+	// ruleSetDomains 表示引用的规则集里有域名类条目：目标没有域名时，嗅探出域名可能让它命中。
+	ruleSetDomains bool
 
 	// empty 表示这条规则没有任何条件，无条件命中。
 	// 面板用它表达兜底出口。
 	empty bool
-}
-
-// GeoIP 是国家码查询。
-//
-// 做成接口而不是内置一个库：geoip 数据库是几十 MB 的外部文件，
-// 不是每个部署都需要。没提供实现时带 geoip 的规则永远不命中，
-// Compile 会把这件事说出来，而不是让它静默失效。
-type GeoIP interface {
-	LookupCountry(netip.Addr) string
 }
 
 type portRange struct {
@@ -78,41 +86,32 @@ type portRange struct {
 // Engine 是编译后的规则表。
 type Engine struct {
 	rules []Rule
-	geoip GeoIP
 	// final 是所有规则都没命中时的去向。
 	final string
+	// hasAudit 表示有规则带审计编号；没有时 AuditOf 直接返回，不再过一遍规则表。
+	hasAudit bool
 }
 
-// Compile 把面板下发的规则编译成引擎。
-//
-// 返回的 warnings 是「这条规则写了但不会按你以为的方式工作」——
-// 比如引用了不存在的出站，或者用了 geoip 但没有数据库。这些不该让整个
-// 节点起不来（其余规则仍然有效），但必须让人看见。
-func Compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP) (*Engine, []string, error) {
-	return compile(rules, outbounds, final, geo, false)
-}
-
-// CompileStrict is the production/runtime variant of Compile. It rejects a
-// configuration whose final outbound, rule target, or GeoIP dependency cannot
-// actually be executed. This prevents a bad control-plane update from silently
-// becoming direct traffic.
-func CompileStrict(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP) (*Engine, error) {
+// CompileStrict 是运行时用的编译：最终出站、规则指向的出站、rule_set 引用的规则集
+// 任一不存在都整表拒绝，免得一次坏下发悄悄变成直出。sets 是配置文档 rule_sets 里
+// 名字到已编译规则集的映射，没有规则集时可为 nil。
+func CompileStrict(rules []RawRule, outbounds map[string]bool, final string, sets map[string]*RuleSet) (*Engine, error) {
 	if final == "" {
 		return nil, fmt.Errorf("缺少最终出站")
 	}
 	if !outbounds[final] {
 		return nil, fmt.Errorf("最终出站 %q 不存在", final)
 	}
-	e, _, err := compile(rules, outbounds, final, geo, true)
+	e, _, err := compile(rules, outbounds, final, sets, true)
 	return e, err
 }
 
-func compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP, strict bool) (*Engine, []string, error) {
-	e := &Engine{geoip: geo, final: final}
+func compile(rules []RawRule, outbounds map[string]bool, final string, sets map[string]*RuleSet, strict bool) (*Engine, []string, error) {
+	e := &Engine{final: final}
 	var warnings []string
 
 	for i, raw := range rules {
-		r, err := compileOne(raw)
+		r, err := compileOne(raw, sets)
 		if err != nil {
 			return nil, warnings, fmt.Errorf("第 %d 条规则: %w", i+1, err)
 		}
@@ -126,14 +125,8 @@ func compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP
 				fmt.Sprintf("第 %d 条规则指向不存在的出站 %q，已跳过", i+1, r.OutboundTag))
 			continue
 		}
-		if len(r.geoips) > 0 && geo == nil {
-			if strict {
-				return nil, warnings, fmt.Errorf("第 %d 条规则需要 GeoIP 数据库", i+1)
-			}
-			warnings = append(warnings,
-				fmt.Sprintf("第 %d 条规则用了 geoip 但没有加载数据库，这条永远不会命中", i+1))
-		}
 		e.rules = append(e.rules, r)
+		e.hasAudit = e.hasAudit || r.Audit > 0
 	}
 	return e, warnings, nil
 }
@@ -142,10 +135,15 @@ func compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP
 type RawRule struct {
 	Matcher     map[string]any
 	OutboundTag string
+	// Audit 是审计编号，0 表示不审计。
+	Audit int64
 }
 
-func compileOne(raw RawRule) (Rule, error) {
-	r := Rule{OutboundTag: raw.OutboundTag}
+func compileOne(raw RawRule, sets map[string]*RuleSet) (Rule, error) {
+	r := Rule{OutboundTag: raw.OutboundTag, Audit: raw.Audit}
+	if r.Audit < 0 {
+		return r, fmt.Errorf("审计编号 %d 无效", r.Audit)
+	}
 	if r.OutboundTag == "" {
 		return r, fmt.Errorf("缺少出站标签")
 	}
@@ -154,6 +152,8 @@ func compileOne(raw RawRule) (Rule, error) {
 		return r, nil
 	}
 
+	var suffixes []string
+	var cidrs, sourceCIDRs []netip.Prefix
 	for key, val := range raw.Matcher {
 		list, err := toStrings(val)
 		if err != nil {
@@ -174,7 +174,7 @@ func compileOne(raw RawRule) (Rule, error) {
 			for _, s := range list {
 				// 统一成不带前导点的形式。面板上两种写法都有人用，
 				// 不归一化的话 ".example.com" 和 "example.com" 会是两条不同的规则。
-				r.suffixes = append(r.suffixes, strings.ToLower(strings.TrimPrefix(s, ".")))
+				suffixes = append(suffixes, strings.ToLower(strings.TrimPrefix(s, ".")))
 			}
 		case "domain_keyword", "domain_keywords":
 			for _, s := range list {
@@ -194,11 +194,16 @@ func compileOne(raw RawRule) (Rule, error) {
 				if err != nil {
 					return r, err
 				}
-				r.cidrs = append(r.cidrs, p)
+				cidrs = append(cidrs, p)
 			}
-		case "geoip", "geoips":
-			for _, s := range list {
-				r.geoips = append(r.geoips, strings.ToUpper(s))
+		case "rule_set", "rule_sets":
+			for _, name := range list {
+				rs := sets[name]
+				if rs == nil {
+					return r, fmt.Errorf("引用的规则集 %q 不存在", name)
+				}
+				r.ruleSets = append(r.ruleSets, rs)
+				r.ruleSetDomains = r.ruleSetDomains || rs.hasDomains()
 			}
 		case "port", "ports":
 			if err := addPorts(list, &r.ports, &r.portRanges); err != nil {
@@ -210,7 +215,7 @@ func compileOne(raw RawRule) (Rule, error) {
 				if err != nil {
 					return r, fmt.Errorf("来源 %w", err)
 				}
-				r.sourceCIDRs = append(r.sourceCIDRs, p)
+				sourceCIDRs = append(sourceCIDRs, p)
 			}
 		case "source_port", "source_ports":
 			if err := addPorts(list, &r.sourcePorts, &r.sourcePortRanges); err != nil {
@@ -223,6 +228,17 @@ func compileOne(raw RawRule) (Rule, error) {
 			for _, s := range list {
 				r.networks[strings.ToLower(s)] = true
 			}
+		case "chain_code", "chain_codes":
+			if r.chainCodes == nil {
+				r.chainCodes = make(map[int]bool, len(list))
+			}
+			for _, s := range list {
+				n, err := strconv.Atoi(s)
+				if err != nil || n <= 0 {
+					return r, fmt.Errorf("chain_code %q 必须是正整数", s)
+				}
+				r.chainCodes[n] = true
+			}
 		case "protocol", "protocols":
 			if r.protos == nil {
 				r.protos = make(map[string]bool, len(list))
@@ -230,10 +246,26 @@ func compileOne(raw RawRule) (Rule, error) {
 			for _, s := range list {
 				r.protos[strings.ToLower(s)] = true
 			}
+		case "app_protocol", "app_protocols":
+			if r.appProtos == nil {
+				r.appProtos = make(map[string]bool, len(list))
+			}
+			for _, s := range list {
+				v := strings.ToLower(s)
+				// 只收节点认得的取值：写错的值永远不会命中，宁可整表拒绝让面板看到原因。
+				// quic 留给 UDP 嗅探（批 1d-2），现在 TCP 连接不会得到它。
+				if !appProtocols[v] {
+					return r, fmt.Errorf("app_protocol %q 不认识（可选 tls、http、quic、bittorrent）", s)
+				}
+				r.appProtos[v] = true
+			}
 		default:
 			return r, fmt.Errorf("不认识的匹配器 %q", key)
 		}
 	}
+	r.suffixes = newSuffixSet(suffixes)
+	r.cidrs = newIPSet(cidrs)
+	r.sourceCIDRs = newIPSet(sourceCIDRs)
 	return r, nil
 }
 
@@ -284,6 +316,19 @@ func addPorts(list []string, exact *map[uint16]bool, ranges *[]portRange) error 
 	return nil
 }
 
+// appProtocols 是 app_protocol 匹配器认得的取值，与面板校验同口径。
+var appProtocols = map[string]bool{"tls": true, "http": true, "quic": true, "bittorrent": true}
+
+// verdict 是一条规则对一条连接的判定。嗅探之前问「要不要嗅探」时，结果取决于还不知道的
+// 信息（目标没有域名时的域名类条件、应用层协议条件）的规则判为待定。
+type verdict int8
+
+const (
+	verdictNo verdict = iota
+	verdictYes
+	verdictPending
+)
+
 // Match 返回这条连接该走的出站标签。
 //
 // 一条规则内部的多个条件是**与**关系（域名和端口都得对上），
@@ -292,53 +337,118 @@ func addPorts(list []string, exact *map[uint16]bool, ranges *[]portRange) error 
 func (e *Engine) Match(m Meta) string {
 	domain := strings.ToLower(strings.TrimSuffix(m.Domain, "."))
 	for i := range e.rules {
-		if e.rules[i].match(m, domain, e.geoip) {
+		if e.rules[i].match(m, domain, false) == verdictYes {
 			return e.rules[i].OutboundTag
 		}
 	}
 	return e.final
 }
 
-func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
+// AuditOf 返回这条连接首条命中规则的审计编号；那条规则不审计、或没有规则命中（走 final）时返回 0。
+// 与 Match 同一套判定，只在建上游处调用一次；没有审计规则时不过规则表。
+func (e *Engine) AuditOf(m Meta) int64 {
+	if !e.hasAudit {
+		return 0
+	}
+	domain := strings.ToLower(strings.TrimSuffix(m.Domain, "."))
+	for i := range e.rules {
+		if e.rules[i].match(m, domain, false) == verdictYes {
+			return e.rules[i].Audit
+		}
+	}
+	return 0
+}
+
+// NeedsSniff 报告这条连接值不值得先嗅探再选出站：按规则顺序，第一条「结果取决于嗅探」的规则
+// 出现在任何一条确定命中的规则之前才需要。嗅探会推迟拨号，走向已经确定的连接不嗅探；
+// 只嗅探 TCP（UDP 的 QUIC 嗅探另做）。
+func (e *Engine) NeedsSniff(m Meta) bool {
+	if m.AppProtocol != "" || !(strings.EqualFold(m.Network, "tcp") || strings.EqualFold(m.Network, "udp")) {
+		return false
+	}
+	domain := strings.ToLower(strings.TrimSuffix(m.Domain, "."))
+	for i := range e.rules {
+		switch e.rules[i].match(m, domain, true) {
+		case verdictYes:
+			return false
+		case verdictPending:
+			return true
+		}
+	}
+	return false
+}
+
+// match 判定一条规则。unknown 为真表示嗅探信息还没有：应用层协议条件、以及目标没有域名时的
+// 域名类条件不能下结论，其余条件都满足时判为待定。
+func (r *Rule) match(m Meta, domain string, unknown bool) verdict {
 	if r.empty {
-		return true
+		return verdictYes
 	}
 	if r.networks != nil && !r.networks[strings.ToLower(m.Network)] {
-		return false
+		return verdictNo
 	}
 	if r.protos != nil && !r.protos[strings.ToLower(m.Protocol)] {
-		return false
+		return verdictNo
+	}
+	if r.chainCodes != nil && !r.chainCodes[m.ChainCode] {
+		return verdictNo
 	}
 	if r.ports != nil || len(r.portRanges) > 0 {
 		if !matchPort(m.Port, r.ports, r.portRanges) {
-			return false
+			return verdictNo
 		}
 	}
 	if r.sourcePorts != nil || len(r.sourcePortRanges) > 0 {
 		if !matchPort(m.SourcePort, r.sourcePorts, r.sourcePortRanges) {
-			return false
+			return verdictNo
+		}
+	}
+	if r.cidrs != nil {
+		if !m.IP.IsValid() || !r.cidrs.contains(m.IP) {
+			return verdictNo
+		}
+	}
+	if r.sourceCIDRs != nil {
+		if !m.SourceIP.IsValid() || !r.sourceCIDRs.contains(m.SourceIP) {
+			return verdictNo
+		}
+	}
+	// 以下条件可能取决于嗅探结果。
+	pending := false
+	if r.appProtos != nil {
+		switch {
+		case unknown:
+			pending = true
+		case !r.appProtos[m.AppProtocol]:
+			return verdictNo
 		}
 	}
 	if r.hasDomainCond() {
-		if domain == "" || !r.matchDomain(domain) {
-			return false
+		switch {
+		case domain != "":
+			if !r.matchDomain(domain) {
+				return verdictNo
+			}
+		case unknown:
+			pending = true
+		default:
+			return verdictNo
 		}
 	}
-	if len(r.cidrs) > 0 || len(r.geoips) > 0 {
-		if !m.IP.IsValid() || !r.matchIP(m.IP, geo) {
-			return false
+	if len(r.ruleSets) > 0 && !r.matchRuleSets(domain, m.IP) {
+		if !unknown || domain != "" || !r.ruleSetDomains {
+			return verdictNo
 		}
+		pending = true
 	}
-	if len(r.sourceCIDRs) > 0 {
-		if !m.SourceIP.IsValid() || !containsIP(r.sourceCIDRs, m.SourceIP) {
-			return false
-		}
+	if pending {
+		return verdictPending
 	}
-	return true
+	return verdictYes
 }
 
 func (r *Rule) hasDomainCond() bool {
-	return len(r.domains) > 0 || len(r.suffixes) > 0 ||
+	return len(r.domains) > 0 || r.suffixes != nil ||
 		len(r.keywords) > 0 || len(r.regexps) > 0
 }
 
@@ -358,14 +468,11 @@ func (r *Rule) matchDomain(d string) bool {
 	if r.domains[d] {
 		return true
 	}
-	for _, s := range r.suffixes {
-		// 后缀必须落在标签边界上：suffix "example.com" 应当命中
-		// "a.example.com" 和 "example.com" 本身，但不能命中
-		// "notexample.com" —— 那是两个完全不同的域名。
-		if d == s || (len(d) > len(s) && strings.HasSuffix(d, s) &&
-			d[len(d)-len(s)-1] == '.') {
-			return true
-		}
+	// 后缀必须落在标签边界上：suffix "example.com" 应当命中
+	// "a.example.com" 和 "example.com" 本身，但不能命中
+	// "notexample.com" —— 那是两个完全不同的域名。suffixSet 两种结构都按这个语义比较。
+	if r.suffixes != nil && r.suffixes.match(d) {
+		return true
 	}
 	for _, k := range r.keywords {
 		if strings.Contains(d, k) {
@@ -380,32 +487,10 @@ func (r *Rule) matchDomain(d string) bool {
 	return false
 }
 
-func (r *Rule) matchIP(ip netip.Addr, geo GeoIP) bool {
-	// v4-in-v6 要先还原。客户端给的目标可能是 ::ffff:1.2.3.4，
-	// 而规则里写的是 1.2.3.0/24 —— 不还原就永远匹配不上。
-	if ip.Is4In6() {
-		ip = ip.Unmap()
-	}
-	if containsIP(r.cidrs, ip) {
-		return true
-	}
-	if len(r.geoips) > 0 && geo != nil {
-		cc := geo.LookupCountry(ip)
-		for _, want := range r.geoips {
-			if cc == want {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func containsIP(prefixes []netip.Prefix, ip netip.Addr) bool {
-	if ip.Is4In6() {
-		ip = ip.Unmap()
-	}
-	for _, prefix := range prefixes {
-		if prefix.Contains(ip) {
+// matchRuleSets：命中引用的任一规则集即可（同一条件多个取值是或关系）。
+func (r *Rule) matchRuleSets(domain string, ip netip.Addr) bool {
+	for _, rs := range r.ruleSets {
+		if rs.match(domain, ip) {
 			return true
 		}
 	}
@@ -415,7 +500,8 @@ func containsIP(prefixes []netip.Prefix, ip netip.Addr) bool {
 // toStrings 把面板下发的 JSON 值归一成字符串切片。
 //
 // 同一个字段面板可能给单值也可能给数组（"port": 443 和 "port": [443, 8443]），
-// 数字还会以 float64 到达。都在这里吃掉，规则编译那边只面对 []string。
+// 数字还会以 json.Number（gRPC 下发，UseNumber 解码）或 float64（本地缓存读回）到达。都在这里吃掉，
+// 规则编译那边只面对 []string。
 func toStrings(v any) ([]string, error) {
 	switch x := v.(type) {
 	case string:
@@ -423,13 +509,12 @@ func toStrings(v any) ([]string, error) {
 			return nil, fmt.Errorf("值不能为空")
 		}
 		return []string{strings.TrimSpace(x)}, nil
-	case float64:
-		if math.IsNaN(x) || math.IsInf(x, 0) || math.Trunc(x) != x {
+	case float64, json.Number, int:
+		n, ok := confnum.Int64(x)
+		if !ok {
 			return nil, fmt.Errorf("数值 %v 必须是整数", x)
 		}
-		return []string{strconv.FormatInt(int64(x), 10)}, nil
-	case int:
-		return []string{strconv.Itoa(x)}, nil
+		return []string{strconv.FormatInt(n, 10)}, nil
 	case []string:
 		out := make([]string, 0, len(x))
 		for _, e := range x {

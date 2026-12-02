@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 ./api 的 isApiError 判定不可恢复的失败，依赖浏览器 ReadableStream / TextDecoder / setTimeout
- * [OUTPUT]: 对外提供 SseEvent 类型、createSseParser、EventStreamOptions、openEventStream
- * [POS]: core 的实时事件流：fetch 流读 text/event-stream（Bearer 头，不能用 EventSource），断线按 retry 加抖动重连；连接由 api.openStream 提供，事件交给 query.ts 做失效
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { isApiError } from './api'
 
 // ---------------------------------------------------------------------------
@@ -18,7 +12,7 @@ export interface SseEvent {
   data: string
 }
 
-export interface SseParser {
+interface SseParser {
   push(chunk: string): void
   /** 流结束：未以空行收尾的半帧按规范丢弃。 */
   end(): void
@@ -82,11 +76,11 @@ export function createSseParser(onEvent: (event: SseEvent) => void, onRetry: (ms
 
 // ---------------------------------------------------------------------------
 // 重连：流正常结束、网络断开、5xx、429 都等 retry（后端首帧给 5000）加随机抖动后
-// 重连，避免所有标签页同一刻扑回来；4xx（401 会话失效、404 没有 ops.notification.read）
+// 重连，避免所有标签页同一刻扑回来；4xx（如 401 会话失效）
 // 不会自愈，停下交给界面处理。id 只在一条连接内有意义、没有续传，所以每次重连成功
 // 都以 reconnected=true 通知调用方把相关查询全部失效重拉。
 // ---------------------------------------------------------------------------
-export interface EventStreamOptions {
+interface EventStreamOptions {
   /** 建立连接，一般是 (signal) => api.openStream('v1/events', signal)。 */
   connect: (signal: AbortSignal) => Promise<Response>
   onEvent: (event: SseEvent) => void

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"net/http"
@@ -196,9 +197,7 @@ func TestVLESSAdapterRealityXrayInterop(t *testing.T) {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		adapter.mu.RLock()
-		observed := adapter.traffic[903]
-		adapter.mu.RUnlock()
+		observed := adapter.sessions.peek(903)
 		if observed.Upload > 0 && observed.Download > 0 {
 			break
 		}
@@ -240,7 +239,7 @@ func TestVLESSAdapterXHTTPH3Bridge(t *testing.T) {
 	_ = reserved.Close()
 
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	xhttpConfig, err := ParseXHTTPConfig(map[string]any{"path": "/xhttp"})
+	xhttpConfig, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +283,8 @@ func TestVLESSAdapterXHTTPH3Bridge(t *testing.T) {
 	header = append(header, id[:]...)
 	header = append(header, 0, vlessTCP, 0x01, 0xbb, 1, 127, 0, 0, 1)
 	payload := []byte("native-vless-h3")
-	resp, err := client.Post("https://"+net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", port))+"/xhttp/session-h3/1/", "application/octet-stream", bytes.NewReader(append(header, payload...)))
+	// 节点缺省 mode=auto：不带会话的上行请求按 stream-one 双工处理（真实客户端的写法）。
+	resp, err := client.Post("https://"+net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", port))+"/xhttp/", "application/octet-stream", bytes.NewReader(append(header, payload...)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestVLESSAdapterRealityXHTTPH3Bridge(t *testing.T) {
 	header = append(header, id[:]...)
 	header = append(header, 0, vlessTCP, 0x01, 0xbb, 1, 127, 0, 0, 1)
 	payload := []byte("native-vless-reality-h3")
-	resp, err := client.Post("https://"+packetAddr(adapter)+"/xhttp/reality-h3-session/1/", "application/octet-stream", bytes.NewReader(append(header, payload...)))
+	resp, err := client.Post("https://"+packetAddr(adapter)+"/xhttp/", "application/octet-stream", bytes.NewReader(append(header, payload...)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +612,7 @@ func TestVLESSAdapterLoopbackTCPAndTraffic(t *testing.T) {
 	port := reserved.Addr().(*net.TCPAddr).Port
 	_ = reserved.Close()
 
-	adapter := &vlessAdapter{users: make(map[string]core.User), traffic: make(map[int64]core.UserTraffic), online: make(map[int64]map[string]struct{})}
+	adapter := &vlessAdapter{users: make(map[string]core.User)}
 	spec := InboundSpec{Config: core.InboundConfig{Protocol: "vless", Listen: "127.0.0.1", Port: port}}
 	if err := adapter.Validate(spec); err != nil {
 		t.Fatal(err)
@@ -677,12 +677,12 @@ func TestVLESSAdapterLoopbackTCPAndTraffic(t *testing.T) {
 }
 
 func TestVLESSAdapterXHTTPH1Bridge(t *testing.T) {
-	adapter := &vlessAdapter{users: make(map[string]core.User), traffic: make(map[int64]core.UserTraffic), online: make(map[int64]map[string]struct{})}
+	adapter := &vlessAdapter{users: make(map[string]core.User)}
 	id := uuid.New()
 	if err := adapter.AddUsers([]core.User{{ID: 77, UUID: id.String()}}); err != nil {
 		t.Fatal(err)
 	}
-	config, err := ParseXHTTPConfig(map[string]any{"path": "/xhttp"})
+	config, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -699,15 +699,16 @@ func TestVLESSAdapterXHTTPH1Bridge(t *testing.T) {
 		}
 	}()
 	adapter.plane = &vlessTestPlane{target: M.SocksaddrFromNet(upstream.Addr().(*net.TCPAddr)).Unwrap()}
-	server := XHTTPServer{Config: config, Handler: func(ctx context.Context, session XHTTPSession) error {
-		conn := newXHTTPDuplexConn(ctx, session.Body, session.Writer)
+	server := xhttp.Server{Config: config, Handler: func(ctx context.Context, session xhttp.Session) error {
+		conn := xhttp.NewDuplexConn(ctx, session.Body, session.Writer)
 		return adapter.handleConn(ctx, conn)
 	}}
 	header := make([]byte, 0, 64)
 	header = append(header, vlessVersion)
 	header = append(header, id[:]...)
 	header = append(header, 0, vlessTCP, 0x01, 0xbb, 1, 127, 0, 0, 1)
-	req := httptest.NewRequest(http.MethodPost, "https://edge.example/xhttp/session/1/", bytes.NewReader(append(header, []byte("xhttp-vless")...)))
+	// 缺省 auto：不带会话的上行请求按 stream-one 双工处理。
+	req := httptest.NewRequest(http.MethodPost, "https://edge.example/xhttp/", bytes.NewReader(append(header, []byte("xhttp-vless")...)))
 	recorder := httptest.NewRecorder()
 	server.ServeHTTP(recorder, req)
 	body := recorder.Body.Bytes()

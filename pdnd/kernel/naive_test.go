@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
-	singcore "github.com/aegispanel/nodeagent/core/sing"
-	"golang.org/x/net/http2"
 )
 
 func TestNativeNaiveH2Loopback(t *testing.T) {
@@ -44,18 +42,15 @@ func TestNativeNaiveH2Loopback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer adapter.Close()
-	raw, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{http2.NextProtoTLS}}) //nolint:gosec -- ephemeral test certificate.
+	raw, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}}) //nolint:gosec -- ephemeral test certificate.
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	if got := raw.ConnectionState().NegotiatedProtocol; got != http2.NextProtoTLS {
+	if got := raw.ConnectionState().NegotiatedProtocol; got != "h2" {
 		t.Fatalf("ALPN=%q", got)
 	}
-	clientConn, err := (&http2.Transport{}).NewClientConn(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	clientConn := h2OverConn(raw)
 	pipeReader, pipeWriter := io.Pipe()
 	req, err := http.NewRequest(http.MethodConnect, "https://127.0.0.1/", pipeReader)
 	if err != nil {
@@ -71,7 +66,7 @@ func TestNativeNaiveH2Loopback(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Padding") == "" {
 		t.Fatalf("status=%s padding=%q", resp.Status, resp.Header.Get("Padding"))
 	}
-	naiveConn := singcore.NewNaiveClientConn(resp.Body, pipeWriter, naiveTestFlusher{}, raw.RemoteAddr())
+	naiveConn := newNaiveTestClientConn(resp.Body, pipeWriter, naiveTestFlusher{}, raw.RemoteAddr())
 	defer naiveConn.Close()
 	_ = naiveConn.SetDeadline(time.Now().Add(5 * time.Second))
 	payload := []byte("GET /native-naive HTTP/1.1\r\nHost: example.test\r\nConnection: close\r\n\r\n")

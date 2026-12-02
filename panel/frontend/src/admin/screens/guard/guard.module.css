@@ -1,0 +1,254 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  flex-wrap: wrap;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.faint {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* 表格里的时间列：等宽、不换行（2026-11-09 第 2 批：150 宽时日期与时刻拆成两行） */
+.time {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.ellipsis {
+  display: block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.footText {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+/* 趋势柱：每小时一根，下半截是命中的部分 */
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 160px;
+  padding: var(--space-16);
+}
+
+.barCell {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--border-strong);
+  overflow: hidden;
+}
+
+.barHit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--warn);
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 var(--space-16) var(--space-12);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.legend {
+  display: flex;
+  gap: var(--space-16);
+  padding: 0 var(--space-16) var(--space-12);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.dotHit {
+  background: var(--warn);
+}
+
+.reasonRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: 10px var(--space-16);
+  border-top: 1px solid var(--border);
+}
+
+.reasonRow:first-child {
+  border-top: 0;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.formRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: var(--space-12);
+}
+
+.settingBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-16);
+}
+
+.menuTrigger {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menuTrigger:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+@media (max-width: 639px) {
+  .formRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* IP 归属：一行 标签 | 占比条 | 百分比 | IP 数 */
+.shareRow {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) 1fr 56px 90px;
+  align-items: center;
+  gap: var(--space-12);
+  padding: 10px var(--space-16);
+  border-top: 1px solid var(--border);
+}
+
+.shareRow:first-child {
+  border-top: 0;
+}
+
+.shareLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shareBar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.shareFill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--text-2);
+}
+
+@media (max-width: 639px) {
+  .shareRow {
+    grid-template-columns: 1fr 56px;
+  }
+
+  .shareBar,
+  .shareRow > :last-child {
+    display: none;
+  }
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--info);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.hitList {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attention {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  font-size: 13px;
+}
+
+/* 名单页里第二块（内鬼名单）的小标题 */
+.sectionTitle {
+  margin: 12px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}

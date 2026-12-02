@@ -1,55 +1,77 @@
-/**
- * [INPUT]: 依赖 react 的 useState，依赖 ../../../core/api 的 isApiError，依赖 ../../../core/format 的 formatCount，依赖 ../../../core/router 的 href，依赖 ../../../shell/runtime 的 useApi，依赖 ../../../ui 的 Button / Card / ConfirmModal / Empty / Input / QueryView / Table / useToast，依赖 ../../actions 的 useCan / useFailure，依赖 ./api 的 useUserGroups / useInvalidateUsers / groupSavedSchema / okSchema / UserGroup，依赖 ./model 的 groupBlocker / groupRefs / exclusivePoolsLabel / EXCLUSIVE_NONE_HINT，依赖 ./Users.module.css 与 ./Ops.module.css
- * [OUTPUT]: 对外提供 GroupsTab
- * [POS]: 用户页「用户组」标签（#/users/groups）：左表格（名称与说明、成员、被引用、查看成员 / 编辑 / 删除），右「新建用户组」卡片（名称、说明、折叠的「标识（英文）」）。契约后台-03：「可用节点池」列（R104 exclusive_pools，空显示「—」并悬停说明只能用未限定的池）；编辑是行内改名称与说明（code 不可改）；删除在节点池名单、成员或任一引用不为 0 时置灰并说明原因（顺序同后端），后端 409 的原文兜底。写操作要 iam.user.write，只读账号只看表格
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
+import { PlusSignIcon } from '@hugeicons/core-free-icons'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { formatCount } from '../../../core/format'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
-import { Button, Card, ConfirmModal, Empty, Input, QueryView, Table, useToast, type TableColumn } from '../../../ui'
-import { useCan, useFailure } from '../../actions'
+import { Button, ConfirmModal, Empty, Input, Modal, QueryView, Table, Tag, TextArea, useToast, type TableColumn } from '../../../ui'
+import { useFailure } from '../../actions'
+import { PageActions } from '../../kit'
 import { groupSavedSchema, okSchema, useInvalidateUsers, useUserGroups, type UserGroup } from './api'
-import { EXCLUSIVE_NONE_HINT, exclusivePoolsLabel, groupBlocker, groupRefs } from './model'
-import ops from './Ops.module.css'
-import css from './Users.module.css'
+import { EXCLUSIVE_NONE_HINT, GROUP_DISABLE_NOTICE, GROUP_DELETE_NOTICE, exclusivePoolsLabel, groupBlocker, groupRefs } from './model'
+import gcss from './Groups.module.css'
 
-interface Draft {
+interface EditDraft {
   id: string
+  code: string
   name: string
   description: string
+  users: number
+  plans: number
+  coupons: number
 }
 
 export function GroupsTab() {
   const groups = useUserGroups()
-  const can = useCan()
-  const canWrite = can('iam.user.write')
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
   const invalidate = useInvalidateUsers()
-  const [draft, setDraft] = useState<Draft | null>(null)
-  const [draftError, setDraftError] = useState<string | null>(null)
+  const client = useQueryClient()
+  // 用户组变了：用户列表与分组下拉、套餐页（删组会连带删专属价）、订阅域名页自己的用户组查询都要刷新
+  const refresh = () =>
+    void Promise.all([
+      invalidate(true),
+      client.invalidateQueries({ queryKey: ['admin', 'plans'] }),
+      client.invalidateQueries({ queryKey: ['admin', 'nodes', 'subscription', 'user-groups'] }),
+    ])
+  const [editing, setEditing] = useState<EditDraft | null>(null)
+  const [editError, setEditError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
   const [deleting, setDeleting] = useState<UserGroup | null>(null)
+  const [statusBusy, setStatusBusy] = useState<string | null>(null)
 
-  const edit = (g: UserGroup) => {
-    setDraft({ id: g.id, name: g.name, description: g.description })
-    setDraftError(null)
+  const openEdit = (g: UserGroup) => {
+    setEditing({
+      id: g.id,
+      code: g.code,
+      name: g.name,
+      description: g.description,
+      users: g.users,
+      plans: g.plans,
+      coupons: g.coupons,
+    })
+    setEditError(null)
   }
-  const save = async () => {
-    if (!draft) return
-    if (!draft.name.trim()) return setDraftError('名称必填')
+  const closeEdit = () => {
+    setEditing(null)
+    setEditError(null)
+  }
+  const saveEdit = async () => {
+    if (!editing) return
+    if (!editing.name.trim()) return setEditError('名称必填')
     setSaving(true)
     try {
-      await api.post(`v1/user-groups/${encodeURIComponent(draft.id)}`, groupSavedSchema, { body: { name: draft.name.trim(), description: draft.description.trim() } })
+      await api.post(`v1/user-groups/${encodeURIComponent(editing.id)}`, groupSavedSchema, {
+        body: { name: editing.name.trim(), description: editing.description.trim() },
+      })
       toast('用户组已保存')
-      setDraft(null)
-      void invalidate(true)
+      closeEdit()
+      refresh()
     } catch (e) {
-      if (!fail(e, (f) => setDraftError(f.name ?? Object.values(f)[0] ?? null))) void invalidate(true)
+      if (!fail(e, (f) => setEditError(f.name ?? Object.values(f)[0] ?? null))) refresh()
     } finally {
       setSaving(false)
     }
@@ -60,77 +82,100 @@ export function GroupsTab() {
       await api.delete(`v1/user-groups/${encodeURIComponent(deleting.id)}`, okSchema)
       toast(`已删除用户组「${deleting.name}」`)
     } catch (e) {
-      // 409 的原文说清了是成员、套餐、价格还是优惠券挡住了
+      // 409 的原文说清了是成员、权限组、套餐、优惠券挡住，还是专属价已经有人买过
       fail(e)
     }
     setDeleting(null)
-    void invalidate(true)
+    refresh()
+  }
+  // 停用不再确认（第 3 批轻量化）：直接生效，toast 带「撤销」= 重新启用；已有成员本来就不受影响
+  const setStatus = async (g: UserGroup, disabled: boolean, undoing = false) => {
+    setStatusBusy(g.id)
+    try {
+      await api.post(`v1/user-groups/${encodeURIComponent(g.id)}/status`, okSchema, { body: { disabled } })
+      if (undoing) toast(`已撤销，用户组「${g.name}」恢复启用`)
+      else if (disabled) toast(`已停用用户组「${g.name}」，已有成员不受影响`, 'ok', { action: { label: '撤销', onClick: () => void setStatus(g, false, true) } })
+      else toast(`已启用用户组「${g.name}」`)
+    } catch (e) {
+      fail(e)
+    } finally {
+      setStatusBusy(null)
+      refresh()
+    }
   }
 
   const columns: TableColumn<UserGroup>[] = [
     {
       key: 'name',
       header: '用户组',
-      render: (g) =>
-        draft?.id === g.id ? (
-          <span className={ops.groupEdit}>
-            <Input size="sm" aria-label="名称" value={draft.name} error={draftError ?? undefined} onChange={(e) => setDraft({ ...draft, name: e.target.value })} data-autofocus="" />
-            <Input size="sm" aria-label="说明" value={draft.description} placeholder="说明（选填）" onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+      render: (g) => (
+        <span className={gcss.stack}>
+          <span className={gcss.groupName}>
+            {g.name}
+            {g.status === 'disabled' ? <> <Tag tone="neutral">已停用</Tag></> : null}
           </span>
-        ) : (
-          <span className={css.stack}>
-            <span className={ops.groupName}>{g.name}</span>
-            <span className={css.small}>
-              {g.description || '—'} · <span className={css.mono}>{g.code}</span>
-            </span>
+          {/* 有描述写「描述 · 」，没有只写标识（样稿 td .sub2 + .mono） */}
+          <span className={gcss.sub}>
+            {g.description ? `${g.description} · ` : ''}
+            <span className={gcss.code}>{g.code}</span>
           </span>
-        ),
+        </span>
+      ),
     },
     { key: 'users', header: '成员', width: '72px', align: 'right', mono: true, render: (g) => formatCount(g.users) },
     {
       key: 'pools',
-      header: '可用节点池',
-      width: '130px',
+      hideOnMobile: true,
+      header: '可用权限组',
+      width: '140px',
       render: (g) => (
-        <span className={css.muted} title={g.exclusive_pools.length ? undefined : EXCLUSIVE_NONE_HINT}>
+        <span className={gcss.muted} title={g.exclusive_pools.length ? undefined : EXCLUSIVE_NONE_HINT}>
           {exclusivePoolsLabel(g)}
         </span>
       ),
     },
-    { key: 'refs', header: '被引用', width: '150px', render: (g) => <span className={css.muted}>{groupRefs(g)}</span> },
+    // groupRefs 空时返回 '—'（model.ts），那时写「未被引用」
+    {
+      key: 'refs',
+      hideOnMobile: true,
+      header: '被引用',
+      width: '150px',
+      render: (g) => <span className={gcss.muted}>{groupRefs(g) === '—' ? '未被引用' : groupRefs(g)}</span>,
+    },
     {
       key: 'ops',
       header: '',
-      width: canWrite ? '190px' : '90px',
+      width: '240px',
       align: 'right',
       render: (g) => {
-        if (draft?.id === g.id)
-          return (
-            <span className={ops.rowActions}>
-              <Button size="xs" variant="ghost" disabled={saving} onClick={() => setDraft(null)}>
-                取消
-              </Button>
-              <Button size="xs" variant="primary" busy={saving} onClick={() => void save()}>
-                保存
-              </Button>
-            </span>
-          )
         const blocker = groupBlocker(g)
         return (
-          <span className={ops.rowActions}>
-            <a className={css.link} href={href('/users/list', { g: g.id })}>
+          <span className={gcss.rowActions}>
+            <a className={gcss.viewLink} href={href('/users/list', { g: g.id })}>
               查看成员
             </a>
-            {canWrite && (
-              <>
-                <Button size="xs" variant="ghost" onClick={() => edit(g)}>
-                  编辑
-                </Button>
-                <Button size="xs" variant="ghost" className={blocker ? undefined : css.dangerText} disabled={blocker !== null} title={blocker ?? undefined} onClick={() => setDeleting(g)}>
-                  删除
-                </Button>
-              </>
+            <Button variant="link" size="xs" className={gcss.hideMobile} onClick={() => openEdit(g)}>
+              编辑
+            </Button>
+            {g.status === 'disabled' ? (
+              <Button variant="ghost" size="xs" className={`${gcss.dangerHover} ${gcss.hideMobile}`} busy={statusBusy === g.id} onClick={() => void setStatus(g, false)}>
+                启用
+              </Button>
+            ) : (
+              <Button variant="ghost" size="xs" className={`${gcss.dangerHover} ${gcss.hideMobile}`} title={GROUP_DISABLE_NOTICE} busy={statusBusy === g.id} onClick={() => void setStatus(g, true)}>
+                停用
+              </Button>
             )}
+            <Button
+              variant="ghost"
+              size="xs"
+              className={`${gcss.dangerHover} ${gcss.hideMobile}`}
+              disabled={blocker !== null}
+              title={blocker ?? undefined}
+              onClick={() => setDeleting(g)}
+            >
+              删除
+            </Button>
           </span>
         )
       },
@@ -138,35 +183,144 @@ export function GroupsTab() {
   ]
 
   return (
-    <div className={canWrite ? ops.split : undefined}>
-      <div className={ops.plainTable}>
-        <QueryView
-          query={groups}
-          rows={4}
-          isEmpty={(d) => d.length === 0}
-          empty={<Empty bare title="还没有用户组" description={canWrite ? '新注册用户默认不属于任何组；在右侧建一个，再到用户详情里分配。' : '新注册用户默认不属于任何组。'} />}
-        >
-          {(d) => <Table label="用户组" columns={columns} rows={d} rowKey={(g) => g.id} />}
-        </QueryView>
-      </div>
-      {canWrite && <CreateGroup onDone={() => void invalidate(true)} />}
+    <>
+      <PageActions>
+        <Button variant="primary" icon={PlusSignIcon} onClick={() => setCreateOpen(true)}>
+          新建用户组
+        </Button>
+      </PageActions>
+      <QueryView
+        query={groups}
+        rows={4}
+        isEmpty={(d) => d.length === 0}
+        empty={
+          <Empty
+            bare
+            title="还没有用户组"
+            description="新注册用户默认不属于任何组；点右上角「新建用户组」建一个，再到用户详情里分配。"
+          />
+        }
+      >
+        {(d) => {
+          const disabledCount = d.filter((g) => g.status === 'disabled').length
+          const memberTotal = d.reduce((a, g) => a + g.users, 0)
+          return (
+            <Table
+              boxed
+              label="用户组"
+              columns={columns}
+              rows={d}
+              rowKey={(g) => g.id}
+              rowClassName={(g) => (g.status === 'disabled' ? gcss.dimRow : undefined)}
+              footer={
+                <div className={gcss.foot}>
+                  <span>
+                    共 {formatCount(d.length)} 个用户组 · {formatCount(disabledCount)} 个已停用 · {formatCount(memberTotal)} 位成员
+                  </span>
+                  <span className={gcss.footSpacer} />
+                  <span className={gcss.footHint}>在用户详情的「资料」里给单个用户分配用户组</span>
+                </div>
+              }
+            />
+          )
+        }}
+      </QueryView>
+      <EditGroupModal
+        draft={editing}
+        error={editError}
+        busy={saving}
+        onClose={closeEdit}
+        onChange={(patch) => {
+          if (editing) setEditing({ ...editing, ...patch })
+          setEditError(null)
+        }}
+        onSave={() => void saveEdit()}
+      />
+      <CreateGroupModal open={createOpen} onClose={() => setCreateOpen(false)} onDone={refresh} />
       <ConfirmModal
         open={deleting !== null}
         title={`删除用户组「${deleting?.name ?? ''}」？`}
-        body="删除后无法恢复。这个组已经没有成员，也没有套餐、价格或优惠券引用它。"
+        body={deleting ? GROUP_DELETE_NOTICE : ''}
         confirmLabel="删除"
         tone="danger"
         onConfirm={remove}
         onCancel={() => setDeleting(null)}
       />
-    </div>
+    </>
+  )
+}
+
+function EditGroupModal({
+  draft,
+  error,
+  busy,
+  onClose,
+  onChange,
+  onSave,
+}: {
+  draft: EditDraft | null
+  error: string | null
+  busy: boolean
+  onClose: () => void
+  onChange: (patch: Partial<Pick<EditDraft, 'name' | 'description'>>) => void
+  onSave: () => void
+}) {
+  const g = draft
+  return (
+    <Modal
+      open={g !== null}
+      onClose={onClose}
+      title="编辑用户组"
+      size={480}
+      dismissible={!busy}
+      subtitle={
+        g ? (
+          <>
+            标识 <code className={gcss.code}>{g.code}</code> · 创建后不能修改
+          </>
+        ) : null
+      }
+      actions={
+        <>
+          <Button size="dialog" onClick={onClose} disabled={busy}>
+            取消
+          </Button>
+          <Button size="dialog" variant="primary" busy={busy} onClick={onSave}>
+            保存
+          </Button>
+        </>
+      }
+    >
+      {g ? (
+        <div className={gcss.formStack}>
+          <Input
+            label="名称"
+            value={g.name}
+            error={error ?? undefined}
+            onChange={(e) => onChange({ name: e.target.value })}
+            data-autofocus=""
+          />
+          <TextArea label="说明" rows={2} placeholder="选填，只在后台可见" value={g.description} onChange={(e) => onChange({ description: e.target.value })} />
+          <dl className={gcss.metaDl}>
+            <div className={gcss.metaRow}>
+              <dt>成员</dt>
+              <dd>{formatCount(g.users)} 位</dd>
+            </div>
+            <div className={gcss.metaRow}>
+              <dt>被引用</dt>
+              <dd>{groupRefs(g)}</dd>
+            </div>
+          </dl>
+        </div>
+      ) : null}
+    </Modal>
   )
 }
 
 // ---------------------------------------------------------------------------
-// 新建：POST v1/user-groups（iam.user.write，无幂等）。不填标识时后端由名称生成，纯中文名得 group-<8 位十六进制>
+// 新建：POST v1/user-groups（无幂等）。不填标识时后端由名称生成，纯中文名得 group-<8 位十六进制>
 // ---------------------------------------------------------------------------
-function CreateGroup({ onDone }: { onDone: () => void }) {
+function CreateGroupModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
@@ -177,6 +331,19 @@ function CreateGroup({ onDone }: { onDone: () => void }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
+  const reset = () => {
+    setName('')
+    setDescription('')
+    setCode('')
+    setAdvanced(false)
+    setErrors({})
+  }
+  const close = () => {
+    if (busy) return
+    reset()
+    onClose()
+  }
+
   const submit = async () => {
     if (!name.trim()) return setErrors({ name: '请填写名称' })
     setBusy(true)
@@ -186,11 +353,8 @@ function CreateGroup({ onDone }: { onDone: () => void }) {
       if (code.trim()) body.code = code.trim()
       await api.post('v1/user-groups', groupSavedSchema, { body })
       toast(`已创建用户组「${name.trim()}」`)
-      setName('')
-      setDescription('')
-      setCode('')
-      setErrors({})
-      setAdvanced(false)
+      reset()
+      onClose()
       onDone()
     } catch (e) {
       // 409：标识撞了（没填标识时是名称生成的那个），提示到高级选项里换一个
@@ -204,9 +368,26 @@ function CreateGroup({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <Card title="新建用户组">
+    <Modal
+      open={open}
+      onClose={close}
+      title="新建用户组"
+      size={480}
+      dismissible={!busy}
+      actions={
+        <>
+          <Button size="dialog" onClick={close} disabled={busy}>
+            取消
+          </Button>
+          <Button size="dialog" variant="primary" busy={busy} type="submit" form="create-user-group-form">
+            创建
+          </Button>
+        </>
+      }
+    >
       <form
-        className={ops.formStack}
+        id="create-user-group-form"
+        className={gcss.formStack}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
@@ -222,8 +403,13 @@ function CreateGroup({ onDone }: { onDone: () => void }) {
             setErrors({})
           }}
         />
-        <Input label="说明" placeholder="选填" value={description} onChange={(e) => setDescription(e.target.value)} />
-        <details className={ops.advanced} open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+        <TextArea
+          label="说明"
+          placeholder="选填"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+        <details className={gcss.advanced} open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
           <summary>高级选项</summary>
           <Input
             label="标识（英文）"
@@ -238,11 +424,7 @@ function CreateGroup({ onDone }: { onDone: () => void }) {
             }}
           />
         </details>
-        <Button type="submit" variant="primary" busy={busy}>
-          创建
-        </Button>
-        <p className={css.small}>在用户详情的「画像」里给单个用户分配用户组。</p>
       </form>
-    </Card>
+    </Modal>
   )
 }

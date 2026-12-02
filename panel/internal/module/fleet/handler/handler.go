@@ -1,0 +1,34 @@
+// Package handler 是 fleet 模块的 HTTP 层：后台批量在线升级（POST /v1/servers/upgrade），
+// 以及节点端一键安装的公开下载（public 根路径 /pdnd/...）。路径沿用 node 时期。
+package handler
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"github.com/aegispanel/aegis/internal/module/fleet/service"
+	"github.com/aegispanel/aegis/internal/pkg/route"
+)
+
+var (
+	_ route.Module     = (*Handler)(nil)
+	_ route.RootModule = (*Handler)(nil)
+)
+
+// Handler 是 fleet 模块的 HTTP 入口。
+type Handler struct {
+	svc *service.Service
+}
+
+// New 构造 Handler。
+func New(svc *service.Service) *Handler { return &Handler{svc: svc} }
+
+// RegisterPublic 门户 /v1 下没有 fleet 的路由。
+func (h *Handler) RegisterPublic(*gin.RouterGroup, route.Kit) {}
+
+// RegisterRoot 注册 public 根路径下的节点端一键安装（/pdnd/...）。
+func (h *Handler) RegisterRoot(r gin.IRoutes) { h.registerPdndDist(r) }
+
+// RegisterAdmin 注册后台路由（后台不分权限，挂 RequireAuth；防重试挂 Idempotency，作用域沿用 server_upgrade）。
+func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
+	v1.POST("/servers/upgrade", k.RequireAuth, k.Idempotency("server_upgrade"), h.upgradeServers)
+}

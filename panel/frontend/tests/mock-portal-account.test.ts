@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./mock-helpers 的 serve / close / loginAs / bearer / mockFetch，依赖 ../dev/mock-api 的 MOCK_ACCOUNTS
- * [OUTPUT]: 对外提供门户账号安全假接口的测试
- * [POS]: tests 的门户账号安全假后端守卫（R114）：会话列表每条都带 last_seen_at（account/api.ts 带 tsx 依赖进不了 node 侧类型检查，按字段断言），并按最近活跃倒序（当前会话刚刷新，排最前）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
@@ -27,5 +21,26 @@ describe('mock api · portal account', () => {
     expect(seen).toEqual([...seen].sort().reverse())
     // 种子会话的最近活跃晚于登录时间
     expect(sessions.some((s) => !s.current && s.last_seen_at > s.created_at)).toBe(true)
+  })
+
+  it('Telegram：默认场景未绑定、给机器人用户名；绑定码 8 位、10 分钟后过期', async () => {
+    const tg = (await (await mockFetch(base, auth, 'GET', '/v1/me/telegram')).json()) as Record<string, unknown>
+    expect(tg).toMatchObject({ bound: false, enabled: true, bot_username: expect.any(String) })
+    expect(tg.username).toBeUndefined()
+    const before = Date.now()
+    const code = (await (await mockFetch(base, auth, 'POST', '/v1/me/telegram/bind-code')).json()) as { code: string; bot_username: string; expires_at: string }
+    expect(code.code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/)
+    const ttl = Date.parse(code.expires_at) - before
+    expect(ttl).toBeGreaterThan(9 * 60_000)
+    expect(ttl).toBeLessThanOrEqual(10 * 60_000 + 1000)
+  })
+
+  it('通知偏好固定 5 项：营销类只有邮件，写营销 × Telegram 回 422（与 notify/service preferenceCatalog 一致）', async () => {
+    const { preferences } = (await (await mockFetch(base, auth, 'GET', '/v1/me/notification-preferences')).json()) as { preferences: Array<{ category: string; channel: string }> }
+    expect(preferences).toHaveLength(5)
+    expect(preferences.some((p) => p.category === 'marketing' && p.channel === 'telegram')).toBe(false)
+    const bad = await mockFetch(base, auth, 'PUT', '/v1/me/notification-preferences', { category: 'marketing', channel: 'telegram', enabled: false })
+    expect(bad.status).toBe(422)
+    expect(await bad.json()).toMatchObject({ error: { fields: { preference: '不支持的通知类别或渠道' } } })
   })
 })

@@ -1,0 +1,83 @@
+/* 胶囊界面（skin = capsule）：只在 <html data-skin="capsule"> 下生效，classic 不受影响。
+ * 门户的控件、按钮、弹窗外观都经角色令牌（styles/roles.css 的 :root[data-app='portal']），这里整体覆盖一遍：
+ * 取自参考站的紧凑圆角与实心品牌按钮。
+ * 2026-11-09 照 ez-theme：品牌色默认是它的蓝（rgb(45,85,255)），中性色去掉绿调，页面底是淡彩光斑。
+ * 后台自定义主题的颜色由 appearance.ts 写在 <html> 的行内样式上，优先级高于这里：默认主题没有行内值才落到这套蓝。 */
+:root[data-app='portal'][data-skin='capsule'] {
+  --bg: #f5f7fb;
+  --surface-2: #f3f5fa;
+  --surface-3: #ebeef5;
+  --border: #e3e7ef;
+  --border-strong: #d4dae6;
+  --border-hover: #b7c1d4;
+
+  --brand: #2d55ff;
+  --brand-hover: #2448e0;
+  --brand-ink: #1f3fc4;
+  --brand-soft: #e4eaff;
+  --brand-tint: #f3f6ff;
+  --brand-deep: #1d3ecc;
+  --brand-line: #b9c8ff;
+  --brand-mark: #5b7bff;
+
+  --font-display: var(--font-ui);
+  --font-serif: var(--font-ui);
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --h-control: 44px;
+  --h-control-sm: 34px;
+  --h-dialog-action: 40px;
+  --control-bg: var(--surface);
+  --button-font-size: calc(0.90625rem * var(--ts-m, 1));
+  --button-primary-bg: var(--brand);
+  --button-primary-hover-bg: var(--brand-hover);
+  --button-primary-border: transparent;
+  --button-primary-shadow: 0 2px 8px -5px color-mix(in srgb, var(--shade) 28%, transparent);
+  --button-hover-filter: none;
+  --dialog-radius: 16px;
+  --dialog-title-size: 16px;
+  --segment-radius: 10px;
+  --segment-option-radius: 8px;
+
+  /* 页面底：ez-theme 的三团淡彩光斑（品牌蓝、紫、青），铺在纯色上 */
+  --page-bg:
+    radial-gradient(circle at 12% 16%, color-mix(in srgb, var(--brand) 11%, transparent), transparent 42%),
+    radial-gradient(circle at 90% 72%, rgba(167, 71, 254, 0.1), transparent 40%),
+    radial-gradient(circle at 58% 104%, rgba(55, 222, 201, 0.12), transparent 44%),
+    var(--bg);
+  /* 卡片：半透明白 + 细线 + 很淡的投影（ez-theme 的毛玻璃卡） */
+  --lift: 0 0 0 1px var(--border), 0 6px 24px -18px color-mix(in srgb, var(--shade) 30%, transparent);
+}
+
+:root[data-app='portal'][data-skin='capsule'][data-theme='dark'] {
+  --bg: #0f1220;
+  --surface: #171a2a;
+  --surface-2: #1b1f31;
+  --surface-3: #222739;
+  --border: #272c40;
+  --border-strong: #323851;
+  --border-hover: #485070;
+
+  --brand: #7b94ff;
+  --brand-hover: #92a7ff;
+  --brand-ink: #b3c2ff;
+  --brand-soft: #1b2447;
+  --brand-tint: #141a33;
+  --brand-deep: #4f6bf0;
+  --brand-line: #2f3f7a;
+  --brand-mark: #5b7bff;
+  --on-brand: #0a0f2a;
+
+  --page-bg:
+    radial-gradient(circle at 12% 16%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 42%),
+    radial-gradient(circle at 90% 72%, rgba(167, 71, 254, 0.12), transparent 40%),
+    radial-gradient(circle at 58% 104%, rgba(55, 222, 201, 0.1), transparent 44%),
+    var(--bg);
+}
+
+@media (max-width: 959px) {
+  :root[data-app='portal'][data-skin='capsule'] {
+    --h-control-sm: 44px;
+    --h-dialog-action: 44px;
+  }
+}

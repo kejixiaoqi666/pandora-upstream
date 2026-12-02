@@ -2,6 +2,11 @@
 Description=Pandora NativeCore node agent
 Wants=network-online.target
 After=network-online.target
+# 崩溃循环要看得出来：缺省 10 秒内 5 次的限制配上 RestartSec=5s 永远撞不到，进程坏了会无声地每 5 秒重启。
+# 300 秒内启动 10 次（约 1 分钟持续崩溃）就停下进入 failed，systemctl status 与面板离线都能看到；
+# 在线升级的助手重启前会先 reset-failed。
+StartLimitIntervalSec=300
+StartLimitBurst=10
 
 [Service]
 Type=simple
@@ -11,7 +16,7 @@ ExecStart=/usr/local/bin/pandora-native -c /etc/pandora-native/config.json
 Restart=on-failure
 RestartSec=5s
 KillSignal=SIGTERM
-TimeoutStopSec=20s
+TimeoutStopSec=30s
 NoNewPrivileges=true
 UMask=0077
 PrivateTmp=true
@@ -33,6 +38,11 @@ ReadWritePaths=/var/lib/pandora-native /var/log/pandora-native
 StateDirectory=pandora-native
 LogsDirectory=pandora-native
 LimitNOFILE=1048576
+# 节点是转发数据面，和同机别的服务抢 CPU 时优先：调度权重、静态优先级与 OOM 时最后才被杀。
+Nice=-10
+CPUWeight=200
+IOWeight=200
+OOMScoreAdjust=-500
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 

@@ -1,12 +1,5 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./infra 的全部纯函数，依赖 ./schemas 的服务器 / 节点池 / 节点行 schema（核对 Go 的 null 指针字段）
- * [OUTPUT]: 对外提供服务器与节点池纯逻辑的单元测试
- * [POS]: admin/screens/nodes 服务器与节点池的单元测试：schema 接住 Go 原样形状、服务器圆点与快捷状态切换、合法状态边、删除资格与后果文案、R104 节点池名单的文字与只在改动时提交、三条占用与三档色、节点按服务器分组、服务器表单校验 / 新建体 / PATCH 差量 / 容量冲突；节点池删除资格、绑定套餐文字、新建体与编辑差量；界面交互在浏览器里对 dev/mock/admin/nodes-infra.ts 验收
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { describe, expect, it } from 'vitest'
 import {
-  canDeleteServer,
   capacityMinimum,
   createPoolBody,
   createServerBody,
@@ -23,15 +16,106 @@ import {
   poolFormFrom,
   poolGroupsChanged,
   poolGroupsLabel,
+  poolPlanNote,
   quickToggle,
-  serverDot,
+  serverStateView,
   serverFormFrom,
   serverMeters,
+  serverNodeLines,
+  serverNotes,
+  serverLink,
+  serverNextStep,
+  serverPublicIp,
+  serverSubtitle,
+  wizardServerHint,
+  nodeCreatedToast,
+  upgradeBlockNote,
+  upgradeConfirmBody,
+  upgradeOffer,
+  upgradeReasonText,
+  upgradeResultToast,
+  upgradeTarget,
+  lastUpgradeDetail,
+  lastUpgradeLine,
+  pruneUpgradePicks,
+  UPGRADE_BATCH_MAX,
+  upgradePickFull,
+  UPGRADE_REASON_TEXT,
+  UPGRADE_STATUS,
   validateServerForm,
+  meterEmptyText,
+  installCommandWith,
+  filterServers,
+  parseServerFilter,
+  serverMatchesFilter,
+  serverStats,
+  serverCoverageCounts,
+  serverCoverageMatches,
+  serverTransportCoverage,
+  instanceNodesLabel,
+  groupHealthLines,
+  missingCapabilities,
 } from './infra'
-import { nodeRowSchema, poolsResponse, serverSchema, serversResponse, type NodeRow, type Server } from './schemas'
+import { nodeRowSchema, poolsResponse, serverSchema, serversResponse, UPGRADE_STATUSES, type NodeRow, type Server } from './schemas'
 
-// Go 的 nodefabric.Server 原样形状：指针字段全是 null
+describe('instanceNodesLabel', () => {
+  const zero = { expected: 0, running: 0, degraded: 0, down: 0, config_current: 0, config_lagging: 0, config_failed: 0 }
+  it('没有要跑的节点时不写', () => {
+    expect(instanceNodesLabel(zero)).toBe('')
+  })
+  it('全部正常只写运行数', () => {
+    expect(instanceNodesLabel({ ...zero, expected: 3, running: 3, config_current: 3 })).toBe('节点 运行 3/3')
+  })
+  it('异常各项非零才写，按运行、降级、没起来、落后、装不上排', () => {
+    expect(
+      instanceNodesLabel({ expected: 4, running: 1, degraded: 1, down: 1, config_current: 2, config_lagging: 2, config_failed: 1 }),
+    ).toBe('节点 运行 1/4 · 降级 1 · 没起来 1 · 配置落后 2 · 装不上 1')
+  })
+})
+
+describe('missingCapabilities', () => {
+  const cap = (code: string, supported: boolean) => ({ code, label: code, supported, reason: supported ? '' : `缺 ${code}` })
+  it('离线或没有会话不猜', () => {
+    expect(missingCapabilities({ online: false, capabilities: [cap('hy2_hop', false)] })).toBeNull()
+    expect(missingCapabilities({ online: true, capabilities: [] })).toBeNull()
+  })
+  it('全部支持返回空数组', () => {
+    expect(missingCapabilities({ online: true, capabilities: [cap('defense_v1', true)] })).toEqual([])
+  })
+  it('只留不支持的，顺序照后端', () => {
+    const got = missingCapabilities({
+      online: true,
+      capabilities: [cap('defense_v1', true), cap('hy2_hop', false), cap('dns_providers', false)],
+    })
+    expect(got?.map((c) => c.code)).toEqual(['hy2_hop', 'dns_providers'])
+  })
+})
+
+describe('升级与通道覆盖', () => {
+  it('分开统计可升级、异常、仅 gRPC 与备用通道接管', () => {
+    const list = [
+      server({ upgrade: { available: true, target_version: 'v2', reason: null } }),
+      server({ configured_transports: [], last_upgrade: { status: 'rolled_back', target_version: 'v2', reason_code: 'confirm_timeout', updated_at: '2026-11-10T00:00:00Z' } }),
+      server({ configured_transports: ['grpc', 'websocket'], transport: 'websocket' }),
+      server({ heartbeat_online: false, transport: '' }),
+    ]
+    expect(serverCoverageCounts(list)).toEqual({ upgrade: 1, upgrade_issue: 1, grpc_only: 1, backup_active: 1 })
+    expect(list.filter((s) => serverCoverageMatches(s, 'grpc_only'))).toHaveLength(1)
+    expect(list.filter((s) => serverCoverageMatches(s, 'upgrade_issue'))).toHaveLength(1)
+    expect(serverTransportCoverage(list[0]!)?.label).toBe('仅 gRPC')
+    expect(serverTransportCoverage(list[1]!)?.label).toBe('通道配置未上报')
+    expect(serverTransportCoverage(list[2]!)?.label).toBe('备用通道接管中')
+    expect(serverTransportCoverage(list[3]!)).toBeNull()
+  })
+
+  it('已配置备用地址不等于切换已验收', () => {
+    const s = server({ configured_transports: ['grpc', 'https'] })
+    expect(serverCoverageMatches(s, 'grpc_only')).toBe(false)
+    expect(serverTransportCoverage(s)?.hint).toContain('不等于每条通道都验收过')
+  })
+})
+
+// Go 的 node/handler serverResponse 原样形状：指针字段全是 null
 const server = (over: Partial<Record<string, unknown>> = {}): Server =>
   serverSchema.parse({
     id: 's1',
@@ -41,20 +125,23 @@ const server = (over: Partial<Record<string, unknown>> = {}): Server =>
     row_version: 4,
     region: '香港',
     hostname: null,
-    public_ipv4: '103.151.12.8',
+    ddns_host: null,
+    public_ipv4: '192.0.2.8',
     public_ipv6: null,
     private_ipv4: null,
     architecture: null,
     os_name: null,
     agent_version: 'core r53',
+    transport: 'grpc',
+    configured_transports: ['grpc'],
     last_heartbeat_at: '2026-09-24T10:00:00Z',
     heartbeat_online: true,
+    enrolled: true,
     cpu_cores: 4,
     memory_mb: 4096,
     disk_gb: 80,
     capacity_nodes: 8,
     notes: null,
-    control_node_id: null,
     node_count: 2,
     active_node_count: 2,
     serving_node_count: 1,
@@ -67,6 +154,9 @@ const server = (over: Partial<Record<string, unknown>> = {}): Server =>
     disk_used_gb: null,
     disk_total_gb: null,
     metrics_at: '2026-09-24T10:00:00Z',
+    binary_sha256: null,
+    upgrade: { available: false, target_version: null, reason: 'not_connected' },
+    last_upgrade: null,
     ...over,
   })
 
@@ -75,27 +165,25 @@ const node = (over: Partial<Record<string, unknown>>): NodeRow =>
     id: 'n',
     node_no: 1,
     row_version: 1,
+    allow_standalone_sale: false,
+    relay_only: false,
     name: 'n',
-    status: 'active',
     serving_status: 'active',
     server_id: 's1',
     server_name: null,
-    pool_id: null,
-    pool_name: null,
+    pools: [],
     agent_version: null,
     hostname: null,
     public_ipv4: null,
     cpu_cores: null,
     memory_mb: null,
     disk_gb: null,
-    health_score: null,
-    applied_config_version: null,
-    desired_config_version: null,
     last_heartbeat_at: null,
     stale: true,
     delivered_to_users: false,
     delivery_note: '',
     identity_serial: null,
+    movable: true,
     created_at: '2026-09-01T00:00:00Z',
     node_type: 'vless',
     server_host: null,
@@ -103,7 +191,6 @@ const node = (over: Partial<Record<string, unknown>>): NodeRow =>
     traffic_rate: 1,
     display_name: null,
     country_code: null,
-    kernel: 'auto',
     protocol_config: null,
     protocol_schema_version: 1,
     config_validated_at: null,
@@ -114,8 +201,12 @@ const node = (over: Partial<Record<string, unknown>>): NodeRow =>
     cpu_percent: null,
     mem_percent: null,
     metrics_at: null,
-    traffic_bytes: 0,
     granted_plans: null,
+    tags: [],
+    traffic: { limit_bytes: null, reset_day: null, used_bytes: 0, reset_at: '2026-10-01T00:00:00Z', exceeded_at: null },
+    traffic_rate_schedule: [],
+    relay_count: 0,
+    ech_enabled: false,
     ...over,
   })
 
@@ -131,30 +222,125 @@ describe('schemas', () => {
 })
 
 describe('server status', () => {
-  it('colours the dot from status and heartbeat', () => {
-    expect(serverDot(server())).toBe('ok')
-    expect(serverDot(server({ heartbeat_online: false }))).toBe('danger')
-    expect(serverDot(server({ status: 'draining', heartbeat_online: true }))).toBe('neutral')
+  it('界面只说在线 / 离线 / 未接入，存量已退役另标', () => {
+    expect(serverStateView(server())).toEqual({ label: '在线', tone: 'ok' })
+    expect(serverStateView(server({ heartbeat_online: false }))).toEqual({ label: '离线', tone: 'danger' })
+    expect(serverStateView(server({ enrolled: false }))).toMatchObject({ label: '未接入' })
+    expect(serverStateView(server({ status: 'draining', last_heartbeat_at: null }))).toMatchObject({ label: '离线' })
+    expect(serverStateView(server({ status: 'retired' }))).toMatchObject({ label: '已退役' })
   })
 
-  it('maps the card toggle onto legal edges only', () => {
-    expect(quickToggle('ready')).toMatchObject({ to: 'draining', label: '标记维护' })
+  it('不再有「标记维护」；存量维护中的只留「恢复服务」', () => {
+    expect(quickToggle('ready')).toBeNull()
     expect(quickToggle('draining')).toMatchObject({ to: 'ready', label: '恢复服务' })
     expect(quickToggle('maintenance')).toMatchObject({ to: 'ready' })
-    expect(quickToggle('draft')).toMatchObject({ to: 'ready', label: '投入服务' })
-    expect(quickToggle('unhealthy')).toBeNull()
+    expect(quickToggle('draft')).toBeNull()
     expect(quickToggle('retired')).toBeNull()
-    for (const from of ['ready', 'draining', 'maintenance', 'draft'] as const) expect(nextServerStatuses(from)).toContain(quickToggle(from)!.to)
-    expect(nextServerStatuses('ready')).not.toContain('maintenance')
+    for (const from of ['draining', 'maintenance'] as const) expect(nextServerStatuses(from)).toContain(quickToggle(from)!.to)
+  })
+
+  it('状态边表与后端 serverStatusTransitions 逐边一致', () => {
+    expect(nextServerStatuses('draft')).toEqual(['ready', 'maintenance', 'retired'])
+    expect(nextServerStatuses('ready')).toEqual(['draining', 'maintenance'])
+    expect(nextServerStatuses('draining')).toEqual(['ready', 'maintenance', 'retired'])
+    expect(nextServerStatuses('maintenance')).toEqual(['ready', 'draining', 'retired'])
     expect(nextServerStatuses('retired')).toEqual([])
   })
 
-  it('only deletes drafts and retired servers, and says what happens to nodes', () => {
-    expect(canDeleteServer(server({ status: 'draft' }))).toBe(true)
-    expect(canDeleteServer(server({ status: 'retired' }))).toBe(true)
-    expect(canDeleteServer(server({ status: 'maintenance' }))).toBe(false)
-    expect(deleteServerNotice(server({ node_count: 3 }))).toContain('名下 3 个节点会一起下线')
+  it('deleteServerNotice says what happens to the nodes', () => {
+    expect(deleteServerNotice(server({ node_count: 3 }))).toContain('名下 3 个节点一起处理')
     expect(deleteServerNotice(server({ node_count: 0 }))).toContain('名下没有节点')
+  })
+
+  it('serverSubtitle, serverNotes and serverNodeLines', () => {
+    expect(serverSubtitle({ region: '香港', public_ipv4: '192.0.2.8', public_ipv6: '2001:db8::8', agent_version: '1.8.2', transport: 'grpc' })).toBe('香港 · 192.0.2.8 · agent 1.8.2 · 经 gRPC')
+    expect(serverSubtitle({ region: '香港', public_ipv4: '192.0.2.8', public_ipv6: null, agent_version: '1.8.2', transport: 'websocket' })).toBe('香港 · 192.0.2.8 · agent 1.8.2 · 经 WebSocket')
+    expect(serverSubtitle({ region: '东京', public_ipv4: null, public_ipv6: '2001:db8::8', agent_version: null, transport: '' })).toBe('东京 · 2001:db8::8 · 未连接')
+    expect(serverSubtitle({ region: null, public_ipv4: null, public_ipv6: null, agent_version: null, transport: '' })).toBe('地区待识别 · 未连接')
+    // 只有 IPv6 的机器（双栈接入时面板看到的是 v6）也要能预填节点地址
+    expect(serverPublicIp({ public_ipv4: ' 192.0.2.8 ', public_ipv6: '2001:db8::8' })).toBe('192.0.2.8')
+    expect(serverPublicIp({ public_ipv4: null, public_ipv6: '2001:db8::8' })).toBe('2001:db8::8')
+    expect(serverPublicIp({ public_ipv4: '', public_ipv6: null })).toBe('')
+    const now = new Date('2026-09-24T10:05:00Z')
+    const notes = serverNotes(
+      {
+        status: 'ready',
+        status_reason: '磁盘告警',
+        heartbeat_online: false,
+        last_heartbeat_at: '2026-09-24T10:00:00Z',
+        never_seen_node_count: 2,
+      },
+      now,
+    )
+    expect(notes).toEqual(['原因：磁盘告警', '心跳 5 分钟前，可能已断开', '这台服务器从未上报心跳，名下 2 个在役节点不会下发（多半还没装节点端）'])
+    expect(serverNotes({ status: 'ready', status_reason: null, heartbeat_online: false, last_heartbeat_at: null, never_seen_node_count: 0 }, now)).toEqual([
+      '还没有收到心跳',
+    ])
+    const lines = serverNodeLines(
+      [node({ id: 'a', server_id: 's1' }), node({ id: 'b', server_id: 's1', serving_status: 'retired' }), node({ id: 'c', server_id: 's2' })],
+      's1',
+    )
+    expect(lines.map((n) => n.id)).toEqual(['a'])
+  })
+
+  it('serverNextStep for draft servers', () => {
+    const now = new Date('2026-09-24T10:05:00Z')
+    expect(serverNextStep(server({ status: 'ready' }), now)).toBeNull()
+    expect(serverNextStep(server({ status: 'draft', enrolled: false }), now)).toBe('还没接入：签发安装令牌，在机器上用 root 执行')
+    // 草稿的 heartbeat_online 恒为 false（后端只对 ready 算），按心跳时间判
+    expect(
+      serverNextStep(server({ status: 'draft', enrolled: true, heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:04:30Z' }), now),
+    ).toBe('已接入：新建节点或把节点绑到这台，节点上线时这台自动投入服务')
+    expect(serverNextStep(server({ status: 'draft', enrolled: true, last_heartbeat_at: null }), now)).toBe('已接入，但节点端还没连上面板：先在机器上检查节点端服务')
+    expect(
+      serverNextStep(
+        server({ status: 'draft', enrolled: true, heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:00:00Z' }),
+        now,
+      ),
+    ).toBe(
+      '已接入，但节点端没连着面板（心跳 5 分钟前）：先在机器上检查节点端服务，再新建或绑定节点并上线',
+    )
+  })
+})
+
+describe('new-node hints by server link', () => {
+  const now = new Date('2026-09-24T10:05:00Z')
+
+  it('serverLink covers unknown, enrollment, heartbeat and draft timing', () => {
+    expect(serverLink(undefined, now)).toBe('unknown')
+    expect(serverLink(server({ enrolled: false }), now)).toBe('unenrolled')
+    expect(serverLink(server({ enrolled: true, last_heartbeat_at: null }), now)).toBe('never')
+    expect(serverLink(server({ status: 'ready', heartbeat_online: true }), now)).toBe('online')
+    expect(serverLink(server({ status: 'ready', heartbeat_online: false }), now)).toBe('offline')
+    expect(
+      serverLink(server({ status: 'draft', heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:04:30Z' }), now),
+    ).toBe('online')
+    expect(
+      serverLink(server({ status: 'draft', heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:00:00Z' }), now),
+    ).toBe('offline')
+  })
+
+  it('wizardServerHint matches each link', () => {
+    expect(wizardServerHint(undefined, now)).toBe('保存后尝试直接显示；显示不了会存为隐藏并说明原因')
+    expect(wizardServerHint(server({ enrolled: false }), now)).toBe(
+      '还没接入：节点先存为隐藏；到「服务器」页签发安装令牌，在机器上用 root 执行安装命令后，在列表打开「显示」',
+    )
+    expect(wizardServerHint(server({ enrolled: true, last_heartbeat_at: null }), now)).toBe(
+      '已接入，但节点端还没连上面板：保存后会显示，先在机器上检查节点端服务',
+    )
+    expect(
+      wizardServerHint(server({ status: 'ready', heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:00:00Z' }), now),
+    ).toBe('已接入，但节点端没连着面板（心跳 5 分钟前）：保存后会显示，先在机器上检查节点端服务')
+    expect(
+      wizardServerHint(server({ status: 'draft', heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:04:30Z' }), now),
+    ).toBe('已接入：保存后直接显示，这台服务器随之投入服务')
+    expect(wizardServerHint(server({ status: 'ready', heartbeat_online: true }), now)).toBe('已接入：保存后直接显示')
+  })
+
+  it('nodeCreatedToast says shown, hidden, or defers to the backend warning', () => {
+    expect(nodeCreatedToast({ serving_status: 'active', warnings: [] })).toBe('节点已保存并显示，用户更新订阅后就能用到')
+    expect(nodeCreatedToast({ serving_status: 'draft', warnings: [] })).toBe('节点已保存为隐藏：要显示时在列表打开开关')
+    expect(nodeCreatedToast({ serving_status: 'draft', warnings: ['已保存为隐藏，暂未上线：先到「服务器」页签发安装令牌'] })).toBeNull()
   })
 })
 
@@ -180,7 +366,7 @@ describe('meters and node tags', () => {
 describe('server form', () => {
   it('validates like the Go handler', () => {
     expect(validateServerForm({ ...emptyServerForm(), name: 'edge' })).toEqual({})
-    const errors = validateServerForm({ ...emptyServerForm(), name: ' ', publicIpv4: '1.2.3.256', privateIpv4: '10.0.0.1', publicIpv6: '1.2.3.4', capacity: '0', architecture: 'x'.repeat(33) })
+    const errors = validateServerForm({ ...emptyServerForm(), name: ' ', publicIpv4: '192.0.2.256', privateIpv4: '10.0.0.1', publicIpv6: '192.0.2.4', capacity: '0', architecture: 'x'.repeat(33) })
     expect(errors).toEqual({ name: '名称必须为 1 到 120 个字符', public_ipv4: 'IP 地址格式不正确', public_ipv6: 'IP 地址格式不正确', capacity_nodes: '必须大于 0', architecture: '内容过长，最多允许 32 个字符' })
     expect(validateServerForm({ ...emptyServerForm(), name: 'edge', publicIpv6: '2001:db8::1' })).toEqual({})
   })
@@ -207,15 +393,21 @@ describe('pools', () => {
 
   it('blocks deletion while nodes or plans hang on it', () => {
     expect(poolDeleteBlock(pool)).toBeNull()
-    expect(poolDeleteBlock({ ...pool, nodes: 2 })).toContain('2 个节点')
-    expect(poolDeleteBlock({ ...pool, plans: 1 })).toContain('1 个套餐版本')
+    expect(poolDeleteBlock({ ...pool, nodes: 2 })).toBe('池里还有 2 个节点，先把它们改到别的池')
+    expect(poolDeleteBlock({ ...pool, plans: 1 })).toBe('还有 1 个在售或草稿套餐绑定了它，先在套餐里解绑（已归档的不挡，删池时一起解绑）')
   })
 
   it('labels bound plans and the R104 user-group restriction', () => {
     expect(planNamesLabel(pool)).toBe('—')
     expect(planNamesLabel({ plan_names: ['专业版', '团队版'] })).toBe('专业版、团队版')
     expect(poolGroupsLabel(pool)).toBeNull()
-    expect(poolGroupsLabel({ allowed_user_groups: [{ id: 'g1', name: '内测' }, { id: 'g2', name: 'VIP' }] })).toBe('仅用户组『内测、VIP』')
+    expect(poolGroupsLabel({ allowed_user_groups: [{ id: 'g1', name: '内测' }, { id: 'g2', name: 'VIP' }] })).toBe('仅限 内测、VIP')
+  })
+
+  it('notes pools whose plans get no live nodes, or that bind no plan', () => {
+    expect(poolPlanNote({ plan_names: ['月付100G'], active_nodes: 0 })?.tone).toBe('warn')
+    expect(poolPlanNote({ plan_names: [], active_nodes: 3 })?.tone).toBe('info')
+    expect(poolPlanNote({ plan_names: ['月付100G'], active_nodes: 2 })).toBeNull()
   })
 
   it('R104: sends allowed_user_group_ids only when the list changes (it triggers reauth)', () => {
@@ -235,5 +427,263 @@ describe('pools', () => {
     expect(patchPoolBody(pool, poolFormFrom(pool))).toBeNull()
     expect(patchPoolBody(pool, { ...poolFormFrom(pool), region: '', status: 'draining', code: 'x' })).toEqual({ status: 'draining' })
     expect(patchPoolBody(pool, { ...poolFormFrom(pool), name: '亚太精选' })).toEqual({ name: '亚太精选' })
+  })
+})
+
+describe('占用说明', () => {
+  it('meterEmptyText 已接入时不再叫人去装 agent', () => {
+    expect(meterEmptyText({ enrolled: false })).toBe('装好 agent 后这里显示占用')
+    expect(meterEmptyText({ enrolled: true })).toBe('还没收到占用数据：agent 每分钟上报一次，稍后再看')
+  })
+})
+
+describe('在线升级', () => {
+  const EXPECTED_REASON_CODES = [
+    'apply_failed',
+    'arch_unsupported',
+    'binary_mismatch',
+    'busy',
+    'confirm_timeout',
+    'download_failed',
+    'in_progress',
+    'manifest_invalid',
+    'manifest_missing',
+    'no_upgrade_support',
+    'not_connected',
+    'not_found',
+    'not_ready',
+    'rollback_failed',
+    'serial_not_newer',
+    'sha256_mismatch',
+    'signature_invalid',
+    'signature_missing',
+    'unknown',
+    'up_to_date',
+  ]
+
+  it('upgradeReasonText maps every code and edge cases', () => {
+    for (const [code, text] of Object.entries(UPGRADE_REASON_TEXT)) expect(upgradeReasonText(code)).toBe(text)
+    expect(Object.keys(UPGRADE_REASON_TEXT).sort()).toEqual(EXPECTED_REASON_CODES)
+    expect(upgradeReasonText('confirm_timeout')).toBe('新版本没能连上面板，已自动装回旧版')
+    expect(upgradeReasonText('no_upgrade_support')).toBe('节点端版本太旧或没装升级助手，重装一次后才能在线升级')
+    expect(upgradeReasonText('signature_missing')).toBe('面板上没有有效的发布清单签名')
+    expect(upgradeReasonText('rollback_failed')).toBe('装回旧版失败，需要登录服务器处理')
+    expect(upgradeReasonText(null)).toBe('节点端没有给出原因')
+    expect(upgradeReasonText('')).toBe('节点端没有给出原因')
+    expect(upgradeReasonText('weird')).toBe('原因码 weird')
+  })
+
+  it('UPGRADE_STATUS covers every status', () => {
+    for (const st of UPGRADE_STATUSES) expect(UPGRADE_STATUS[st].label).toBeTruthy()
+    expect(UPGRADE_STATUS.sent).toEqual({ label: '升级中', tone: 'info' })
+    expect(UPGRADE_STATUS.staged).toEqual({ label: '升级中', tone: 'info' })
+  })
+
+  it('upgradeOffer and upgradeBlockNote', () => {
+    expect(upgradeOffer({ upgrade: { available: true, target_version: 'v2026.10.21', reason: null } })).toBe('可升级到 v2026.10.21')
+    expect(upgradeBlockNote({ upgrade: { available: true, target_version: 'v2026.10.21', reason: null } })).toBeNull()
+    expect(upgradeOffer({ upgrade: { available: false, target_version: null, reason: 'signature_missing' } })).toBeNull()
+    expect(upgradeBlockNote({ upgrade: { available: false, target_version: null, reason: 'signature_missing' } })).toBe(
+      '不能在线升级：面板上没有有效的发布清单签名',
+    )
+    expect(upgradeBlockNote({ upgrade: { available: false, target_version: null, reason: 'not_connected' } })).toBeNull()
+    expect(upgradeBlockNote({ upgrade: { available: false, target_version: null, reason: 'up_to_date' } })).toBeNull()
+    expect(upgradeBlockNote({ upgrade: { available: false, target_version: null, reason: 'no_upgrade_support' } })).toBe(
+      '不能在线升级：节点端版本太旧或没装升级助手，重装一次后才能在线升级',
+    )
+  })
+
+  it('upgradeTarget picks first available version', () => {
+    const list = [
+      { upgrade: { available: false, target_version: null, reason: 'up_to_date' } },
+      { upgrade: { available: true, target_version: 'v2026.10.21', reason: null } },
+      { upgrade: { available: true, target_version: 'v2026.10.22', reason: null } },
+    ]
+    expect(upgradeTarget(list)).toBe('v2026.10.21')
+    expect(upgradeTarget([list[0]!])).toBeNull()
+  })
+
+  it('caps one upgrade batch at the Go limit of 50', () => {
+    expect(UPGRADE_BATCH_MAX).toBe(50)
+    const full = new Set(Array.from({ length: 50 }, (_, i) => `s${i}`))
+    expect(upgradePickFull(full, 'other')).toBe(true)
+    expect(upgradePickFull(full, 's3')).toBe(false)
+    full.delete('s0')
+    expect(upgradePickFull(full, 'other')).toBe(false)
+  })
+
+  it('pruneUpgradePicks drops missing and non-upgradeable', () => {
+    const list = [
+      { id: 'a', upgrade: { available: true, target_version: 'v2026.10.21', reason: null } },
+      { id: 'b', upgrade: { available: false, target_version: null, reason: 'up_to_date' } },
+    ]
+    expect([...pruneUpgradePicks(new Set(['a', 'b', 'c']), list)].sort()).toEqual(['a'])
+  })
+
+  it('lastUpgradeLine and lastUpgradeDetail', () => {
+    const now = new Date('2026-10-21T12:00:00Z')
+    const rolled = {
+      last_upgrade: { status: 'rolled_back' as const, target_version: 'v2026.10.21', reason_code: 'confirm_timeout', updated_at: '2026-10-21T11:00:00Z' },
+    }
+    expect(lastUpgradeLine(rolled, now)).toEqual({
+      label: '已装回旧版',
+      tone: 'warn',
+      text: '升级到 v2026.10.21没成功：新版本没能连上面板，已自动装回旧版',
+    })
+    const okOld = {
+      last_upgrade: { status: 'succeeded' as const, target_version: 'v2026.10.21', reason_code: null, updated_at: '2026-10-19T11:00:00Z' },
+    }
+    expect(lastUpgradeLine(okOld, now)).toBeNull()
+    const okRecent = {
+      last_upgrade: { status: 'succeeded' as const, target_version: 'v2026.10.21', reason_code: null, updated_at: '2026-10-21T11:00:00Z' },
+    }
+    expect(lastUpgradeLine(okRecent, now)).toEqual({ label: '已升级', tone: 'ok', text: '已升级到 v2026.10.21' })
+    expect(lastUpgradeDetail(okOld)).toEqual({ label: '已升级', tone: 'ok', text: '已升级到 v2026.10.21' })
+    const timed = {
+      last_upgrade: { status: 'timed_out' as const, target_version: 'v2026.10.21', reason_code: null, updated_at: '2026-10-21T11:00:00Z' },
+    }
+    expect(lastUpgradeLine(timed, now)?.text).toBe('升级到 v2026.10.21超时：十几分钟内没有结果，请查看节点端日志')
+    const staged = {
+      last_upgrade: { status: 'staged' as const, target_version: 'v2026.10.21', reason_code: null, updated_at: '2026-10-21T11:00:00Z' },
+    }
+    expect(lastUpgradeLine(staged, now)).toEqual({ label: '升级中', tone: 'info', text: '正在升级到 v2026.10.21' })
+  })
+
+  it('upgradeConfirmBody', () => {
+    expect(upgradeConfirmBody(2, 'v2026.10.21')).toContain('会重启这 2 台服务器上的全部节点')
+    expect(upgradeConfirmBody(2, 'v2026.10.21')).toContain('目标版本 v2026.10.21。')
+  })
+
+  it('upgradeResultToast', () => {
+    const names = new Map([['s1', 'hk-1'], ['s2', 'hk-2'], ['s3', 'hk-3'], ['s4', 'hk-4']])
+    expect(upgradeResultToast({ target_version: 'v2026.10.21', results: [{ server_id: 's1', ok: true, reason: null }] }, names)).toEqual({
+      text: '已向 1 台服务器下发升级到 v2026.10.21',
+      tone: 'ok',
+    })
+    expect(
+      upgradeResultToast(
+        { target_version: 'v2026.10.21', results: [{ server_id: 's1', ok: false, reason: 'busy' }] },
+        names,
+      ),
+    ).toEqual({ text: '没有发起升级：hk-1（这台已有一次升级在进行）', tone: 'danger' })
+    expect(
+      upgradeResultToast(
+        {
+          target_version: 'v2026.10.21',
+          results: [
+            { server_id: 's1', ok: true, reason: null },
+            { server_id: 's2', ok: false, reason: 'not_ready' },
+          ],
+        },
+        names,
+      ),
+    ).toEqual({ text: '已向 1 台下发升级，1 台没有发起：hk-2（服务器不在服务中）', tone: 'ok' })
+    const many = [
+      { server_id: 's1', ok: false, reason: 'busy' },
+      { server_id: 's2', ok: false, reason: 'busy' },
+      { server_id: 's3', ok: false, reason: 'busy' },
+      { server_id: 's4', ok: false, reason: 'busy' },
+    ]
+    expect(upgradeResultToast({ target_version: 'v2026.10.21', results: many }, names).text).toContain('等 4 台')
+  })
+
+  it('serverSchema rejects unknown last_upgrade.status', () => {
+    expect(
+      serverSchema.safeParse({
+        ...server(),
+        last_upgrade: { status: 'unknown', target_version: 'v2026.10.21', reason_code: null, updated_at: '2026-10-21T00:00:00Z' },
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('安装命令的内核层防御开关', () => {
+  const cmd = "curl -fsSL 'https://p.example.com/pdnd/install.sh' | sudo bash -s -- --panel 'p.example.com:9443' --ca-sha256 'ab' --token 'tok'"
+  it('adds the flag once at the end and removes it again', () => {
+    const on = installCommandWith(cmd, true)
+    expect(on).toBe(`${cmd} --kernel-defense`)
+    expect(installCommandWith(on, true)).toBe(on)
+    expect(installCommandWith(on, false)).toBe(cmd)
+    expect(installCommandWith(cmd, false)).toBe(cmd)
+  })
+  it('leaves the token and every other argument untouched', () => {
+    expect(installCommandWith(cmd, true).startsWith(cmd)).toBe(true)
+    // 令牌里恰好出现这个词也不会被当成参数去掉：只认命令末尾的独立参数
+    const odd = cmd.replace("'tok'", "'a --kernel-defense b'")
+    expect(installCommandWith(odd, false)).toBe(odd)
+    expect(installCommandWith(`${cmd}\n`, true)).toBe(`${cmd} --kernel-defense`)
+  })
+})
+
+describe('服务器统计卡', () => {
+  it('总数不含已退役；离线只算服务中心跳断的；高负载是 CPU 红档；节点数是在役之和', () => {
+    const stats = serverStats([
+      server({ status: 'ready', heartbeat_online: true, cpu_bp: 9000, serving_node_count: 3 }),
+      server({ status: 'ready', heartbeat_online: false, cpu_bp: 8500, serving_node_count: 2 }),
+      server({ status: 'draft', heartbeat_online: false, cpu_bp: null, serving_node_count: 0 }),
+      server({ status: 'draining', heartbeat_online: true, cpu_bp: 1000, serving_node_count: 1 }),
+      server({ status: 'retired', heartbeat_online: false, cpu_bp: 9900, serving_node_count: 7 }),
+    ])
+    expect(stats).toEqual({ total: 4, online: 1, offline: 1, highLoad: 1, servingNodes: 6 })
+  })
+  it('没有服务器时全是 0', () => {
+    expect(serverStats([])).toEqual({ total: 0, online: 0, offline: 0, highLoad: 0, servingNodes: 0 })
+  })
+})
+
+describe('服务器列表筛选与搜索', () => {
+  const list = [
+    server({ id: 'a', name: 'hk-edge-1', region: '香港', public_ipv4: '192.0.2.8' }),
+    server({ id: 'b', name: 'jp-edge-2', region: '日本', public_ipv4: '192.0.2.9', heartbeat_online: false }),
+    server({ id: 'c', name: 'sg-new', region: null, public_ipv4: null, status: 'draft', heartbeat_online: false, enrolled: false, notes: '新加坡备用' }),
+    server({ id: 'd', name: 'us-old', region: '美国', public_ipv4: '198.51.100.4', status: 'retired', heartbeat_online: false }),
+    server({ id: 'e', name: 'tw-1', region: '台湾', public_ipv4: '203.0.113.5', status: 'draining' }),
+  ]
+  const ids = (f: Parameters<typeof filterServers>[1], q = '') => filterServers(list, f, q).map((s) => s.id)
+
+  it('筛选值认不出时回「全部」', () => {
+    expect(parseServerFilter('offline')).toBe('offline')
+    expect(parseServerFilter('nope')).toBe('all')
+    expect(parseServerFilter(null)).toBe('all')
+  })
+
+  it('只分在线 / 离线 / 未接入：维护中的按心跳归在线或离线，已退役单列', () => {
+    expect(ids('online')).toEqual(['a'])
+    expect(ids('offline')).toEqual(['b', 'e'])
+    expect(ids('unenrolled')).toEqual(['c'])
+    expect(ids('retired')).toEqual(['d'])
+    const now = new Date('2026-09-24T10:00:30Z')
+    expect(serverMatchesFilter({ status: 'draft', enrolled: true, heartbeat_online: false, last_heartbeat_at: '2026-09-24T10:00:00Z' }, 'online', now)).toBe(true)
+  })
+
+  it('「全部」藏已退役，除非搜索词在找它', () => {
+    expect(ids('all')).toEqual(['a', 'b', 'c', 'e'])
+    expect(ids('all', 'us-old')).toEqual(['d'])
+  })
+
+  it('搜名称、地区、IP、备注，多个词都要命中，不分大小写', () => {
+    expect(ids('all', 'HK')).toEqual(['a'])
+    expect(ids('all', '日本')).toEqual(['b'])
+    expect(ids('all', '192.0.2')).toEqual(['a', 'b'])
+    expect(ids('all', '新加坡')).toEqual(['c'])
+    expect(ids('all', '192.0.2 日本')).toEqual(['b'])
+    expect(ids('all', 'zzz')).toEqual([])
+  })
+})
+
+describe('groupHealthLines', () => {
+  const g = (node_id: string, group: string, member: string, up: boolean) => ({ node_id, group, member, up })
+  it('离线不显示', () => {
+    expect(groupHealthLines({ online: false, outbound_groups: [g('a', 'best', 'jp', false)] })).toEqual([])
+  })
+  it('按组汇总，任一节点报不通就算被跳过，保持先后', () => {
+    const got = groupHealthLines({
+      online: true,
+      outbound_groups: [g('a', 'best', 'jp', true), g('a', 'best', 'direct', true), g('b', 'best', 'jp', false), g('b', 'cn', 'hk', true)],
+    })
+    expect(got).toEqual([
+      { group: 'best', members: [{ member: 'jp', up: false }, { member: 'direct', up: true }], down: 1 },
+      { group: 'cn', members: [{ member: 'hk', up: true }], down: 0 },
+    ])
   })
 })

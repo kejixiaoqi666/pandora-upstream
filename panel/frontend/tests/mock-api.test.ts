@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./mock-helpers 的 serve / close，依赖 ../dev/mock-api 的 MOCK_ACCOUNTS，依赖 ../dev/mock/types 的 matchPattern
- * [OUTPUT]: 对外提供假后端外壳与模块分发的测试
- * [POS]: tests 的假后端外壳守卫：matchPattern 的段匹配；外壳接口、模块分发、权限 404 先于 reauth、reauth 不消耗幂等键、同键重放与换请求 409、只重放 2xx（4xx 后同 key 重新执行、条件改好后成功，R85）、admin.writes 关闭后写接口 503（豁免切开关、auth 与改自己密码）——调账用 users 假后端的真实种子用户，余额经详情接口核对，种子外的 id 回 404；各页面会话往 dev/mock/ 里加接口时都依赖这几条行为。各模块的假接口测试在同目录的 mock-admin-*.test.ts 与 mock-portal.test.ts
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
@@ -29,7 +23,7 @@ describe('mock api · admin', () => {
   const login = async (account: { email: string; password: string }) => {
     const res = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(account) })
     expect(res.status).toBe(200)
-    return (await res.json()) as { access_token: string; permissions: string[] }
+    return (await res.json()) as { access_token: string; user_id: string }
   }
   // dev/mock/admin/users.ts 的第 2 个种子用户（前 6 个 id 固定，与仪表盘流量排行一致），种子余额非 0
   const SEED_USER = '1a2b3c42-0000-4000-8000-000000000002'
@@ -44,14 +38,13 @@ describe('mock api · admin', () => {
     expect((await fetch(`${base}/index.html`)).status).toBe(418)
   })
 
-  it('logs the viewer in with read-only permissions and reports them from GET v1/me', async () => {
-    const viewer = await login(MOCK_ACCOUNTS.viewer)
-    expect(viewer.permissions).toContain('node.read')
-    expect(viewer.permissions).not.toContain('marketing.coupon.read')
-    const me = await fetch(`${base}/v1/me`, { headers: { Authorization: `Bearer ${viewer.access_token}` } })
-    expect(await me.json()).toMatchObject({ email: MOCK_ACCOUNTS.viewer.email, roles: [{ code: 'viewer' }], reauthed: true })
+  it('logs the admin in and reports the flat identity from GET v1/me (no permission codes)', async () => {
     const admin = await login(MOCK_ACCOUNTS.admin)
-    expect(admin.permissions.length).toBeGreaterThan(viewer.permissions.length)
+    expect(Object.keys(admin).sort()).toEqual(['access_token', 'expires_in', 'token_type', 'user_id'])
+    const me = await fetch(`${base}/v1/me`, { headers: { Authorization: `Bearer ${admin.access_token}` } })
+    const body = (await me.json()) as Record<string, unknown>
+    expect(Object.keys(body).sort()).toEqual(['display_name', 'email', 'user_id'])
+    expect(body).toMatchObject({ user_id: admin.user_id, email: MOCK_ACCOUNTS.admin.email })
   })
 
   it('answers unknown routes with the 404 envelope and requires a token for module routes', async () => {
@@ -62,26 +55,17 @@ describe('mock api · admin', () => {
     expect((await adjust('bogus', 'k', { amount: 1, reason: '测试调账理由' })).status).toBe(401)
   })
 
-  it('checks permission first: a viewer gets 404, not a reauth prompt', async () => {
-    const { access_token } = await login(MOCK_ACCOUNTS.viewer)
-    const res = await adjust(access_token, 'viewer-key', { amount: 100, reason: '测试调账理由' })
-    expect(res.status).toBe(404)
+  it('rejects a write without an idempotency key', async () => {
+    const { access_token } = await login(MOCK_ACCOUNTS.admin)
+    const missingKey = await adjust(access_token, null, { amount: 100, reason: '测试调账理由' })
+    expect(missingKey.status).toBe(400)
+    expect(await missingKey.json()).toMatchObject({ error: { code: 'bad_request' } })
   })
 
-  it('rejects with reauth_required before touching the idempotency key, then replays with the same key', async () => {
+  it('replays a write with the same idempotency key', async () => {
     const { access_token } = await login(MOCK_ACCOUNTS.admin)
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
     const body = { amount: 5000, reason: '补偿断线时长' }
-    const blocked = await adjust(access_token, 'intent-1', body)
-    expect(blocked.status).toBe(403)
-    expect(await blocked.json()).toMatchObject({ error: { code: 'reauth_required' } })
-
-    const reauth = await fetch(`${base}/v1/auth/reauth`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${access_token}` },
-      body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }),
-    })
-    const fresh = ((await reauth.json()) as { access_token: string }).access_token
+    const fresh = access_token
     const balanceOf = async () => {
       const res = await fetch(`${base}/v1/users/${SEED_USER}`, { headers: { Authorization: `Bearer ${fresh}` } })
       expect(res.status).toBe(200)
@@ -152,13 +136,125 @@ describe('mock api · admin', () => {
     const denied = await adjust(access_token, 'ro-1', { amount: 100, currency: 'CNY', reason: '只读模式演练' })
     expect(denied.status).toBe(503)
     expect(await denied.json()).toMatchObject({ error: { code: 'service_unavailable', message: '管理端只读模式' } })
-    // 先于认证：没有令牌的写也是 503；读、登录与重认证照常
+    // 先于认证：没有令牌的写也是 503；读、登录照常
     expect((await fetch(`${base}/v1/users/${SEED_USER}/balance`, { method: 'POST', body: '{}' })).status).toBe(503)
     expect((await fetch(`${base}/v1/switches`, { headers: auth })).status).toBe(200)
-    expect((await fetch(`${base}/v1/auth/reauth`, { method: 'POST', headers: auth, body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }) })).status).toBe(200)
     await login(MOCK_ACCOUNTS.admin)
     // 切开关本身放行，否则关了就开不回来；恢复后同一个 key 重新执行（503 不重放）
     expect((await toggle(true)).status).toBe(200)
     expect((await adjust(access_token, 'ro-1', { amount: 100, currency: 'CNY', reason: '只读模式演练' })).status).toBe(200)
+  })
+})
+
+describe('mock api · refresh cookie', () => {
+  let server: Server
+  let base: string
+  beforeAll(async () => ({ server, base } = await serve('portal')))
+  afterAll(() => close(server))
+
+  // Set-Cookie 里的 pandora_rt=<值>
+  const rtFrom = (res: Response) => /pandora_rt=([^;]*)/.exec(res.headers.get('set-cookie') ?? '')?.[1] ?? ''
+  const refresh = (rt?: string) =>
+    fetch(`${base}/v1/auth/refresh`, { method: 'POST', headers: rt ? { Cookie: `pandora_rt=${rt}` } : {} })
+
+  it('login sets an HttpOnly refresh cookie and returns no refresh_token in the body', async () => {
+    const res = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as Record<string, unknown>
+    expect(body).not.toHaveProperty('refresh_token')
+    expect(res.headers.get('set-cookie')).toMatch(/pandora_rt=[^;]+;.*HttpOnly.*SameSite=Strict.*Path=\/v1\/auth/)
+  })
+
+  it('refresh rotates the cookie; the previous one inside the 30 s grace gets the current cookie again', async () => {
+    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    const first = rtFrom(login)
+    const ok = await refresh(first)
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toMatchObject({ token_type: 'Bearer', access_token: expect.any(String) })
+    const second = rtFrom(ok)
+    expect(second).not.toBe('')
+    expect(second).not.toBe(first)
+    // 轮换的响应丢了：浏览器还拿着 first，宽限内再来就拿回当前那一枚，之后照常能用
+    const grace = await refresh(first)
+    expect(grace.status).toBe(200)
+    expect(rtFrom(grace)).toBe(second)
+    expect((await refresh(second)).status).toBe(200)
+  })
+
+  it('a stolen previous cookie used in the grace and rotated on still trips the replay check', async () => {
+    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    const first = rtFrom(login)
+    const second = rtFrom(await refresh(first))
+    expect(rtFrom(await refresh(first))).toBe(second)
+    const third = rtFrom(await refresh(second))
+    expect((await fetch(`${base}/__mock/expire-refresh-grace`, { method: 'POST' })).status).toBe(204)
+    expect((await refresh(second)).status).toBe(401)
+    expect((await refresh(third)).status).toBe(401)
+  })
+
+  it('an older generation after two rotations is a replay even inside the grace', async () => {
+    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    const first = rtFrom(login)
+    const second = rtFrom(await refresh(first))
+    const third = rtFrom(await refresh(second))
+    const replay = await refresh(first)
+    expect(replay.status).toBe(401)
+    expect(replay.headers.get('set-cookie')).toMatch(/pandora_rt=;.*Max-Age=0/)
+    expect((await refresh(third)).status).toBe(401)
+  })
+
+  it('logging out with an older generation ends the whole session', async () => {
+    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    const first = rtFrom(login)
+    const second = rtFrom(await refresh(first))
+    const third = rtFrom(await refresh(second))
+    const out = await fetch(`${base}/v1/auth/logout`, { method: 'POST', headers: { cookie: `pandora_rt=${first}` } })
+    expect(out.status).toBe(204)
+    expect((await refresh(third)).status).toBe(401)
+  })
+
+  it('the previous cookie after the grace is a replay and kills the session', async () => {
+    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    const first = rtFrom(login)
+    const ok = await refresh(first)
+    const second = rtFrom(ok)
+    expect((await fetch(`${base}/__mock/expire-refresh-grace`, { method: 'POST' })).status).toBe(204)
+    const replay = await refresh(first)
+    expect(replay.status).toBe(401)
+    expect(replay.headers.get('set-cookie')).toMatch(/pandora_rt=;.*Max-Age=0/)
+    expect((await refresh(second)).status).toBe(401)
+  })
+
+  it('an unknown cookie is 401 and clears the cookie', async () => {
+    const res = await refresh('nope')
+    expect(res.status).toBe(401)
+    expect(res.headers.get('set-cookie')).toMatch(/pandora_rt=;.*Max-Age=0/)
+  })
+
+  it('refresh without a cookie is 401', async () => {
+    const res = await refresh()
+    expect(res.status).toBe(401)
+    expect(res.headers.get('set-cookie')).toBeNull()
+  })
+
+  it('logout revokes the refresh cookie', async () => {
+    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    const rt = rtFrom(login)
+    const { access_token } = (await login.json()) as { access_token: string }
+    const out = await fetch(`${base}/v1/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${access_token}`, Cookie: `pandora_rt=${rt}` },
+    })
+    expect(out.status).toBe(204)
+    expect(out.headers.get('set-cookie')).toMatch(/pandora_rt=;.*Max-Age=0/)
+    expect((await refresh(rt)).status).toBe(401)
+  })
+
+  it('logout works with only the refresh cookie (expired access)', async () => {
+    const login = await fetch(`${base}/v1/auth/login`, { method: 'POST', body: JSON.stringify(MOCK_ACCOUNTS.portal) })
+    const rt = rtFrom(login)
+    const out = await fetch(`${base}/v1/auth/logout`, { method: 'POST', headers: { Cookie: `pandora_rt=${rt}` } })
+    expect(out.status).toBe(204)
+    expect((await refresh(rt)).status).toBe(401)
   })
 })

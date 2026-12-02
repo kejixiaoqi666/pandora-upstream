@@ -1,28 +1,30 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./logic，依赖 ./schemas
- * [OUTPUT]: 无（测试文件）
- * [POS]: admin/screens/system 纯函数层与 schema 边界的单元测试：发件人拆拼、SMTP 与注册卡请求体（整体覆盖、带已保存字段）、Telegram 状态与 chat id、模板名称 / 状态标记 / 变量插入 / 长度校验、钩子成功率 / 状态点 / code 避让 / 全量请求体 / 范围校验 / 投递行；界面交互在浏览器里对 dev 假后端验收
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { describe, expect, it } from 'vitest'
 import {
+  smtpAutoBuild,
+  telegramAutoBuild,
+  extrasAutoBuild,
+  registrationAutoBuild,
+  adminAlertBody,
   deliveryRow,
   durationLabel,
   eventsLabel,
+  extrasBody,
+  extrasFormFrom,
   formatSender,
   hookBody,
   hookFormFrom,
+  hookHealth,
   hookTone,
   hostOf,
   insertVariable,
   newHookCode,
   parseChatId,
+  parseGroupChatId,
   parseSender,
   registrationBody,
   smtpBody,
   smtpFormFrom,
   smtpStatus,
-  successRate,
   telegramBody,
   telegramFormFrom,
   telegramStatus,
@@ -34,7 +36,7 @@ import {
 } from './logic'
 import { deliveriesResponse, hooksResponse, telegramSettingsSchema, templatesResponse, type Hook, type MailSettings, type Template } from './schemas'
 
-const mail: MailSettings = { smtp_host: 'smtp.qq.com', smtp_port: 465, encryption: 'ssl', smtp_username: 'u', has_password: true, from_address: 'noreply@x.run', from_name: 'Pandora', email_verification: false, registration_mode: 'closed' }
+const mail: MailSettings = { smtp_host: 'smtp.qq.com', smtp_port: 465, encryption: 'ssl', smtp_username: 'u', has_password: true, from_address: 'noreply@example.test', from_name: 'Pandora', email_verification: false, registration_mode: 'closed' }
 
 const hook: Hook = { id: '00000000-0000-4000-8000-000000000001', code: 'hook-abc123', name: 'ops', description: '', enabled: true, events: ['order.paid'], endpoint_url: 'https://ops.x/h', has_secret: true, timeout_ms: 5000, max_attempts: 5, queued_count: 0, failed_count: 1, sent_count_7d: 3 }
 
@@ -51,7 +53,7 @@ describe('mail', () => {
 
   it('overwrites all six SMTP fields and leaves registration out', () => {
     const f = smtpFormFrom(mail)
-    expect(smtpBody(f)).toEqual({ smtp_host: 'smtp.qq.com', smtp_port: 465, encryption: 'ssl', smtp_username: 'u', smtp_password: '', from_name: 'Pandora', from_address: 'noreply@x.run' })
+    expect(smtpBody(f)).toEqual({ smtp_host: 'smtp.qq.com', smtp_port: 465, encryption: 'ssl', smtp_username: 'u', smtp_password: '', from_name: 'Pandora', from_address: 'noreply@example.test' })
     expect(smtpBody({ ...f, clearPassword: true, password: 'x' }).smtp_password).toBe('-')
     expect(validateSmtp({ ...f, port: '70000' }).smtp_port).toBeDefined()
     expect(validateSmtp({ ...f, sender: 'Pandora <bad>' }).from_address).toBeDefined()
@@ -61,7 +63,7 @@ describe('mail', () => {
 
   it('saves registration with the saved SMTP fields and no password', () => {
     const body = registrationBody(mail, 'open', true)
-    expect(body).toMatchObject({ smtp_host: 'smtp.qq.com', from_address: 'noreply@x.run', registration_mode: 'open', email_verification: true })
+    expect(body).toMatchObject({ smtp_host: 'smtp.qq.com', from_address: 'noreply@example.test', registration_mode: 'open', email_verification: true })
     expect('smtp_password' in body).toBe(false)
   })
 })
@@ -83,7 +85,13 @@ describe('telegram', () => {
     const f = telegramFormFrom(saved)
     expect(telegramBody({ ...f, username: '@bot' }, saved)).toEqual({ enabled: true, bot_username: 'bot', bot_token: '' })
     expect(telegramBody({ ...f, chatId: '' }, saved)).toMatchObject({ admin_chat_id: null })
+    expect(parseChatId('42')).toEqual({ ok: true, value: 42 })
+    expect(parseGroupChatId('42').ok).toBe(false)
+    expect(parseGroupChatId('-42')).toEqual({ ok: true, value: -42 })
+    expect(parseGroupChatId('')).toEqual({ ok: true, value: null })
+    expect(telegramBody({ ...f, chatId: '-42' }, saved)).toMatchObject({ admin_chat_id: -42 })
     expect(telegramBody({ ...f, chatId: '42' }, saved)).toMatchObject({ admin_chat_id: 42 })
+    expect(telegramBody({ ...f, chatId: '0' }, saved)).toEqual({ error: expect.any(String) })
     expect(telegramBody({ ...f, chatId: 'x' }, saved)).toEqual({ error: expect.any(String) })
     expect(telegramSettingsSchema.parse({ ...saved, admin_chat_id: null }).admin_chat_id).toBeNull()
   })
@@ -92,6 +100,9 @@ describe('telegram', () => {
 describe('templates', () => {
   it('names, marks and validates templates', () => {
     expect(templateName('auth.email_verify')).toBe('注册验证码')
+    expect(templateName('subscription.link_rotated')).toBe('后台换链接')
+    expect(templateName('order.pending_created')).toBe('后台开待付单')
+    expect(templateName('order.late_applied')).toBe('迟到付款转入余额')
     expect(templateName('x.y')).toBe('x.y')
     expect(templateMeta(template(), undefined).label).toBe('默认')
     expect(templateMeta(template({ is_default: false }), undefined).label).toBe('已自定义')
@@ -114,17 +125,55 @@ describe('templates', () => {
   })
 })
 
+describe('telegram extras', () => {
+  const extras = { sub_command_enabled: false, start_message: '', admin_paid_notify: true, admin_ticket_notify: false, admin_daily_report: true, admin_topic_paid: 0, admin_topic_ticket: 0, admin_topic_alert: 7, admin_topic_daily: 0, join_review_enabled: false, user_group_chat_id: -1001, discuss_link: '' }
+
+  it('keeps the saved admin alerts when the dialog saves its five keys', () => {
+    const f = { ...extrasFormFrom(extras), subCommand: true, userGroupChatId: '' }
+    expect(extrasBody(f, extras)).toEqual({ ...extras, sub_command_enabled: true, user_group_chat_id: null })
+    expect(extrasBody({ ...f, userGroupChatId: '123' }, extras)).toEqual({ error: { user_group_chat_id: '用户群 chat id 必须是负数（群组的 chat id 以 - 开头）' } })
+    expect(extrasFormFrom(extras).userGroupChatId).toBe('-1001')
+  })
+
+  it('maps admin group topics: empty is the main thread, others must be positive integers', () => {
+    const f = extrasFormFrom(extras)
+    expect(f.topicAlert).toBe('7')
+    expect(f.topicPaid).toBe('')
+    expect(extrasBody({ ...f, topicPaid: ' 12 ', topicAlert: '' }, extras)).toEqual({ ...extras, admin_topic_paid: 12, admin_topic_alert: 0 })
+    for (const bad of ['-3', 'abc', '1.5', '2147483648']) {
+      expect(extrasBody({ ...f, topicDaily: bad }, extras)).toEqual({ error: { admin_topic_daily: '话题 id 是正整数，留空发到群主线' } })
+    }
+    expect(extrasBody({ ...f, topicDaily: '2147483647' }, extras)).toMatchObject({ admin_topic_daily: 2147483647 })
+  })
+
+  it('keeps the daily report switch when the dialog saves', () => {
+    expect(extrasBody(extrasFormFrom(extras), extras)).toMatchObject({ admin_daily_report: true })
+    expect(adminAlertBody(extras, 'admin_daily_report', false)).toEqual({ ...extras, admin_daily_report: false })
+  })
+
+  it('flips one admin alert and sends the other keys unchanged', () => {
+    expect(adminAlertBody(extras, 'admin_ticket_notify', true)).toEqual({ ...extras, admin_ticket_notify: true })
+    expect(adminAlertBody(extras, 'admin_paid_notify', false)).toEqual({ ...extras, admin_paid_notify: false })
+  })
+})
+
 describe('hooks', () => {
-  it('computes rate, tone and labels', () => {
-    expect(successRate(hook)).toBe('75.0%')
-    expect(successRate({ sent_count_7d: 0, failed_count: 0 })).toBe('—')
-    expect(successRate({ sent_count_7d: 5, failed_count: 0 })).toBe('100%')
+  it('computes health, tone and labels', () => {
+    expect(hookHealth(hook)).toBe('近 7 天有 1 次失败')
+    expect(hookHealth({ ...hook, failed_count: 0 })).toBe('正常')
+    expect(hookHealth({ ...hook, enabled: false })).toBe('已停用')
     expect(hookTone(hook)).toBe('warn')
     expect(hookTone({ ...hook, failed_count: 0 })).toBe('ok')
     expect(hookTone({ ...hook, enabled: false })).toBe('muted')
-    expect(eventsLabel([], 10)).toBe('未订阅事件')
-    expect(eventsLabel(['a', 'b'], 2)).toBe('全部事件')
-    expect(eventsLabel(['a', 'b'], 10)).toBe('a, b')
+    const catalog = [
+      { name: 'order.paid', desc: '订单支付成功' },
+      { name: 'order.cancelled', desc: '订单取消' },
+      { name: 'user.registered', desc: '用户完成注册' },
+    ]
+    expect(eventsLabel([], catalog)).toBe('未订阅事件')
+    expect(eventsLabel(['order.paid', 'order.cancelled', 'user.registered'], catalog)).toBe('全部事件')
+    expect(eventsLabel(['order.paid', 'x.unknown'], catalog)).toBe('订单支付成功、x.unknown')
+    expect(eventsLabel(['order.paid'], [])).toBe('order.paid')
     expect(durationLabel(null)).toBe('—')
     expect(durationLabel(88)).toBe('88 ms')
     expect(durationLabel(10000)).toBe('10.0 s')
@@ -149,11 +198,45 @@ describe('hooks', () => {
 
   it('formats delivery rows and accepts null lists', () => {
     const base = { event: 'order.paid', status: 'sent' as const, attempts: 1, response_code: 200, error_message: '', created_at: '2026-09-24 21:40:18', sent_at: '2026-09-24 21:40:19', duration_ms: 84 }
-    expect(deliveryRow(base)).toEqual({ code: '200', tone: 'ok', event: 'order.paid', duration: '84 ms', at: '09-24 21:40:19' })
-    expect(deliveryRow({ ...base, status: 'failed', response_code: 0, attempts: 3, sent_at: '', duration_ms: null })).toMatchObject({ code: '—', tone: 'warn', event: 'order.paid · 第 3 次', duration: '—', at: '09-24 21:40:18' })
-    expect(deliveryRow({ ...base, status: 'queued', response_code: 0, attempts: 0 }).code).toBe('排队')
+    expect(deliveryRow(base)).toEqual({ at: '09-24 21:40', event: 'order.paid', code: '200', tone: 'ok', duration: '84 ms', attempts: '1' })
+    expect(deliveryRow({ ...base, status: 'failed', response_code: 0, attempts: 3, sent_at: '', duration_ms: null })).toEqual({ at: '09-24 21:40', event: 'order.paid', code: '—', tone: 'warn', duration: '—', attempts: '3' })
+    expect(deliveryRow({ ...base, status: 'queued', response_code: 0, attempts: 0 })).toMatchObject({ code: '排队', tone: 'muted', attempts: '—' })
     expect(deliveriesResponse.parse({ deliveries: null }).deliveries).toBeNull()
     expect(hooksResponse.parse({ hooks: [hook], events: [{ name: 'order.paid', desc: '订单支付成功' }] }).hooks).toHaveLength(1)
     expect(() => hooksResponse.parse({ hooks: [hook], events: [{ Name: 'x', Desc: 'y' }] })).toThrow()
+  })
+})
+
+describe('registrationAutoBuild', () => {
+  const base = { mode: 'closed' as const, verify: false }
+  it('没改给 null，改了带已保存的 SMTP 字段', () => {
+    expect(registrationAutoBuild(base, base, mail)).toBeNull()
+    expect(registrationAutoBuild({ ...base, mode: 'open' }, base, mail)).toEqual({ body: expect.objectContaining({ registration_mode: 'open', smtp_host: 'smtp.qq.com', email_verification: false }) })
+  })
+  it('没配发信时不能开邮箱验证', () => {
+    expect(registrationAutoBuild({ ...base, verify: true }, base, { ...mail, smtp_host: '' })).toHaveProperty('errors.email_verification')
+  })
+})
+
+describe('改完即存的构造函数', () => {
+  it('smtpAutoBuild：没改 null；端口不对给错误；改了带完整六字段', () => {
+    const base = smtpFormFrom(mail)
+    expect(smtpAutoBuild(base, base)).toBeNull()
+    expect(smtpAutoBuild({ ...base, port: '99999' }, base)).toHaveProperty('errors.smtp_port')
+    expect(smtpAutoBuild({ ...base, host: 'smtp.example.test' }, base)).toEqual({ body: expect.objectContaining({ smtp_host: 'smtp.example.test', smtp_port: 465 }) })
+  })
+  it('telegramAutoBuild：启用要有 Bot 用户名，没改 null', () => {
+    const saved = { enabled: false, bot_username: '', has_token: false, admin_chat_id: null }
+    const base = telegramFormFrom(saved)
+    expect(telegramAutoBuild(base, base, saved)).toBeNull()
+    expect(telegramAutoBuild({ ...base, enabled: true }, base, saved)).toHaveProperty('errors.bot_username')
+    expect(telegramAutoBuild({ ...base, enabled: true, username: '@bot' }, base, saved)).toEqual({ body: { enabled: true, bot_username: 'bot', bot_token: '' } })
+  })
+  it('extrasAutoBuild：没改 null，chat id 格式不对给错误', () => {
+    const extras = { sub_command_enabled: false, start_message: '', admin_paid_notify: true, admin_ticket_notify: false, admin_daily_report: false, admin_topic_paid: 0, admin_topic_ticket: 0, admin_topic_alert: 0, admin_topic_daily: 0, join_review_enabled: false, user_group_chat_id: null, discuss_link: '' }
+    const base = extrasFormFrom(extras)
+    expect(extrasAutoBuild(base, base, extras)).toBeNull()
+    expect(extrasAutoBuild({ ...base, userGroupChatId: '5' }, base, extras)).toHaveProperty('errors.user_group_chat_id')
+    expect(extrasAutoBuild({ ...base, joinReview: true }, base, extras)).toEqual({ body: { ...extras, join_review_enabled: true } })
   })
 })

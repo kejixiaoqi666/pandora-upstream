@@ -1,0 +1,63 @@
+/* 订阅下发页共用样式。附加设置卡（SubscriptionTab.tsx）用 stack / extrasField / faint；
+   订阅模板表（SubscriptionTemplates.tsx）用 clients / cell2。 */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.faint {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
+/* 附加设置卡里开关行下面的数字输入（每小时拉取上限）：与 SettingRow 同样的留白与分隔线 */
+.extrasField {
+  padding: 16px;
+  border-top: 1px solid var(--border);
+}
+
+
+/* 模板表客户端列：名称 + （fallback 行的）「默认」标签 */
+.clients {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+/* 模板表次级文字列（UA 关键词、格式）：--text-2 */
+.cell2 {
+  color: var(--text-2);
+  min-width: 0;
+}
+
+/* 订阅导入页统计卡（ImportStats.tsx） */
+.importLead {
+  margin: 0;
+  padding: var(--space-12) var(--space-16);
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.importShares {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-16);
+  padding: 0 var(--space-16) var(--space-12);
+}
+
+.importList {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.importList li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: 3px 0;
+}

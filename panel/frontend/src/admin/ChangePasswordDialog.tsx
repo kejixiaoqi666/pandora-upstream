@@ -1,14 +1,9 @@
-/**
- * [INPUT]: 依赖 react 的 useState / FormEvent，依赖 zod，依赖 ../core/api 的 isApiError，依赖 ../shell/runtime 的 useRuntime，依赖 ../ui 的 Modal / Button / Input / useToast，依赖 ./ChangePasswordDialog.module.css
- * [OUTPUT]: 对外提供 ChangePasswordDialog 与 passwordStrength
- * [POS]: admin 账户菜单「修改我的密码」（管理后台.dc.html pwd 对话框）：POST v1/me/password，成功后后端吊销全部会话（保留规则 4），这里随即清令牌回登录页
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { isApiError } from '../core/api'
+import { failureText } from '../core/error-ref'
 import { useRuntime } from '../shell/runtime'
-import { Button, Input, Modal, useToast } from '../ui'
+import { Button, Modal, PasswordInput, useToast } from '../ui'
 import css from './ChangePasswordDialog.module.css'
 
 const changedSchema = z.object({ ok: z.literal(true) })
@@ -61,7 +56,8 @@ function ChangePasswordForm({ onClose }: { onClose: () => void }) {
       if (err.status === 422 || err.status === 400) {
         return setErrors({ current: err.fields.old_password, next: fieldNext ?? (err.status === 400 ? err.message : undefined) })
       }
-      setErrors({ next: err.message })
+      // 落不到字段上的（含 5xx）：服务端原话，5xx 带排障编号
+      setErrors({ next: failureText(err, '修改失败，请稍后重试') })
     }
   }
 
@@ -83,18 +79,16 @@ function ChangePasswordForm({ onClose }: { onClose: () => void }) {
       }
     >
       <form className={css.form} onSubmit={submit} noValidate>
-        <Input
+        <PasswordInput
           label="当前密码"
-          type="password"
           autoComplete="current-password"
           data-autofocus=""
           value={current}
           onChange={(e) => setCurrent(e.target.value)}
           error={errors.current}
         />
-        <Input
+        <PasswordInput
           label="新密码"
-          type="password"
           autoComplete="new-password"
           value={next}
           onChange={(e) => setNext(e.target.value)}

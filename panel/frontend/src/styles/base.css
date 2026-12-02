@@ -1,22 +1,31 @@
-/**
- * [INPUT]: 依赖 tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供元素默认样式（盒模型、页面底色与正文、表单继承字体、链接、选区、键盘焦点）与两个工具类 .mono / .num
- * [POS]: styles 的基础层，被 index.css 在令牌之后引入；组件样式（CSS Modules）叠在它上面
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
+/* 用户端（门户）观感收敛（2026-11-09 B 批，用户：「用户页面的 UI 很丑」）：
+   卡片阴影收成一圈细线 + 很淡的投影（展示字体同日去掉，见 tokens.css 的 --font-display） */
+:root[data-app='portal'] {
+  --lift: 0 0 0 1px var(--border), 0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent), 0 8px 24px -16px color-mix(in srgb, var(--shade) 18%, transparent);
+}
+
+/* 页面本身的滚动条用系统的：Mac 上浮在内容上不占宽度；Windows 等占宽度的系统靠这里一直留位。
+   长页与短页之间切换、弹窗锁滚动时，版面都不左右跳。自定义的 ::-webkit-scrollbar 不认这个留位，
+   所以后台的细滚动条只给 body 里面的滚动容器（见下）。 */
+html {
+  scrollbar-gutter: stable;
+  /* 手机浏览器缺省给点到的东西盖一层高亮（Android Chrome 是蓝色方块）：关掉，按下反馈由各组件的 :active 给 */
+  -webkit-tap-highlight-color: transparent;
+}
+
 html,
 body {
   margin: 0;
-  background: var(--bg);
+  /* 门户与后台都是纯底色 --page-bg（门户的点阵底纹 11-09 去掉，见 roles.css） */
+  background: var(--page-bg);
   color: var(--text);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
   font-size: var(--body-size);
   line-height: var(--body-leading);
   -webkit-font-smoothing: antialiased;
@@ -41,7 +50,7 @@ a {
 
 a:hover {
   color: var(--link-hover);
-  text-decoration: underline;
+  text-decoration: var(--link-hover-decoration);
 }
 
 ::selection {
@@ -54,13 +63,14 @@ a:hover {
   outline-offset: 2px;
 }
 
-/* 后台是长表格密集界面，滚动条收窄并跟随边框色 */
-:root[data-app='admin'] *::-webkit-scrollbar {
+/* 后台是长表格密集界面，表格等滚动容器的滚动条收窄并跟随边框色。
+   选择器限定在 body 里面：写成 :root * 会连 body 一起匹配，页面滚动条就变成 10px 实条，长短页切换时整列横移 */
+:root[data-app='admin'] body *::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
-:root[data-app='admin'] *::-webkit-scrollbar-thumb {
+:root[data-app='admin'] body *::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: var(--radius-pill);
   border: 3px solid transparent;
@@ -75,6 +85,23 @@ a:hover {
 /* 金额与流量用 Geist 加等宽数字，不用 Mono */
 .num {
   font-variant-numeric: tabular-nums;
+}
+
+/* 只在手机（≤639）出现：列表收起列后，把要紧信息补在留下的格里（样稿 .m-only）。
+   m-only 在手机上另起一行，m-only-inline 接在同一行；:root 抬高优先级，压过模块类里的 display */
+:root .m-only,
+:root .m-only-inline {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  :root .m-only {
+    display: block;
+  }
+
+  :root .m-only-inline {
+    display: inline;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

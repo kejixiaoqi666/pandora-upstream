@@ -1,12 +1,8 @@
-/**
- * [INPUT]: 依赖 ../core/theme 的 useTheme / setTheme，依赖 ../styles/design-tokens 的设计稿原值与 normalizeCssValue，依赖 ../ui 的 Segmented，依赖 ./ComponentsDemo 与 ./Showcase.module.css
- * [OUTPUT]: 对外提供 Showcase 组件
- * [POS]: showcase 的页面本体：按设计规范 02 颜色、03 字体、04 尺寸的顺序铺开令牌，并在浏览器里把算出的值与设计稿逐条核对；05 角色令牌，06 组件演示（ComponentsDemo）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { useState, type ReactNode } from 'react'
 import { setTheme, useTheme, type Theme } from '../core/theme'
 import {
+  ADMIN_OVERRIDES,
+  ADMIN_RADIUS,
   COLOR_TOKENS,
   RADIUS_SCALE,
   ROLE_TOKENS,
@@ -39,12 +35,21 @@ function verify(theme: Theme, app: App): { checked: number; mismatches: Mismatch
   const expectations = [
     ...COLOR_TOKENS.map((t) => ({ name: t.name, expected: normalizeCssValue(t[theme]) })),
     ...[...SPACE_SCALE, ...RADIUS_SCALE].map((t) => ({ name: t.name, expected: t.value })),
+  ].map((e) => {
+    // 后台在全局令牌上有覆盖（roles.css 的 html[data-app='admin']），照覆盖值核对
+    const r = ADMIN_RADIUS.find((x) => x.name === e.name)
+    if (app === 'admin' && r) return { name: e.name, expected: r.value }
+    const o = app === 'admin' ? ADMIN_OVERRIDES.find((x) => x.name === e.name) : undefined
+    const v = o ? (theme === 'dark' ? o.dark : o.light) : null
+    return v == null ? e : { name: e.name, expected: normalizeCssValue(v) }
+  })
+  expectations.push(
     ...TYPE_SCALE.map((t) => ({ name: `--fs-${t.name}`, expected: t.size })),
     ...ROLE_TOKENS.map((t) => {
       const ref = /^var\((--[\w-]+)\)$/.exec(t[app])
       return { name: t.name, expected: ref ? value(ref[1]!) : normalizeCssValue(t[app]) }
     }),
-  ]
+  )
   const mismatches = expectations
     .map(({ name, expected }) => ({ name, expected, actual: value(name) }))
     .filter((m) => m.actual !== m.expected)

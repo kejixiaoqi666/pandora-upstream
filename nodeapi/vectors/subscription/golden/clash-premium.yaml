@@ -1,0 +1,74 @@
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+
+proxies:
+  - {name: "ss-aes128", type: "ss", server: "node.example.com", port: 8388, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "ss-chacha", type: "ss", server: "node.example.com", port: 8389, cipher: "chacha20-ietf-poly1305", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "socks", type: "socks5", server: "node.example.com", port: 1080, password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: false, username: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"}
+  - {name: "socks-udp", type: "socks5", server: "node.example.com", port: 1081, password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true, username: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"}
+  - {name: "socks-tls", type: "socks5", server: "node.example.com", port: 1082, password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", tls: true, udp: false, username: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"}
+  - {name: "http", type: "http", server: "node.example.com", port: 8080, password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", username: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"}
+  - {name: "http-tls", type: "http", server: "node.example.com", port: 8081, password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", tls: true, username: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"}
+  - {name: "trojan-tls-tcp", type: "trojan", server: "node.example.com", port: 7443, network: "tcp", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", skip-cert-verify: true, sni: "sni.example.com", udp: true}
+  - {name: "trojan-tls-ws", type: "trojan", server: "node.example.com", port: 7444, network: "ws", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true, ws-opts: {headers: {Host: "cdn.example.com"}, path: "/tw"}}
+  - {name: "trojan-tls-grpc", type: "trojan", server: "node.example.com", port: 7445, grpc-opts: {grpc-service-name: "tgrpc"}, network: "grpc", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "trojan-tls-fallback", type: "trojan", server: "node.example.com", port: 7449, network: "tcp", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", skip-cert-verify: true, sni: "sni.example.com", udp: true}
+  - {name: "vmess-ws", type: "vmess", server: "node.example.com", port: 10091, alterId: 0, cipher: "auto", network: "ws", udp: true, uuid: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", ws-opts: {headers: {Host: "cdn.example.com"}, path: "/mw"}}
+  - {name: "vmess-tcp", type: "vmess", server: "node.example.com", port: 10090, alterId: 0, cipher: "auto", network: "tcp", udp: true, uuid: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"}
+  - {name: "vmess-grpc", type: "vmess", server: "node.example.com", port: 10092, alterId: 0, cipher: "auto", grpc-opts: {grpc-service-name: "mg"}, network: "grpc", udp: true, uuid: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"}
+  - {name: "vmess-tls-h2", type: "vmess", server: "node.example.com", port: 10097, alterId: 0, cipher: "auto", h2-opts: {host: ["node.example.com"], path: "/mh"}, network: "h2", servername: "sni.example.com", tls: true, udp: true, uuid: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b"}
+  - {name: "trojan-legacy-cert", type: "trojan", server: "node.example.com", port: 7451, network: "tcp", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "香港 · 3", type: "vmess", server: "node.example.com", port: 20001, alterId: 0, cipher: "auto", network: "ws", udp: true, uuid: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", ws-opts: {headers: {Host: "edge.example.com"}, path: "/ws"}}
+  - {name: "自动选择 · 1", type: "trojan", server: "node.example.com", port: 20002, network: "tcp", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", skip-cert-verify: true, sni: "edge.example.com", udp: true}
+  - {name: "东京 · 1", type: "ss", server: "node.example.com", port: 20004, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "香港 · 1", type: "ss", server: "node.example.com", port: 21000, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "direct · 1", type: "ss", server: "node.example.com", port: 21001, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "DIRECT · 1", type: "ss", server: "node.example.com", port: 21002, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "REJECT · 1", type: "ss", server: "node.example.com", port: 21003, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "block · 1", type: "ss", server: "node.example.com", port: 21004, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "节点选择 · 1", type: "ss", server: "node.example.com", port: 21005, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "节点 · 2", type: "ss", server: "node.example.com", port: 21006, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+  - {name: "shadowtls · shadowtls", type: "ss", server: "node.example.com", port: 21007, cipher: "aes-128-gcm", password: "3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b", udp: true}
+
+proxy-groups:
+  - {name: 自动选择, type: url-test, url: 'http://www.gstatic.com/generate_204', interval: 300, proxies: ["ss-aes128", "ss-chacha", "socks", "socks-udp", "socks-tls", "http", "http-tls", "trojan-tls-tcp", "trojan-tls-ws", "trojan-tls-grpc", "trojan-tls-fallback", "vmess-ws", "vmess-tcp", "vmess-grpc", "vmess-tls-h2", "trojan-legacy-cert", "香港 · 3", "自动选择 · 1", "东京 · 1", "香港 · 1", "direct · 1", "DIRECT · 1", "REJECT · 1", "block · 1", "节点选择 · 1", "节点 · 2", "shadowtls · shadowtls"]}
+  - {name: 节点选择, type: select, proxies: [自动选择, "ss-aes128", "ss-chacha", "socks", "socks-udp", "socks-tls", "http", "http-tls", "trojan-tls-tcp", "trojan-tls-ws", "trojan-tls-grpc", "trojan-tls-fallback", "vmess-ws", "vmess-tcp", "vmess-grpc", "vmess-tls-h2", "trojan-legacy-cert", "香港 · 3", "自动选择 · 1", "东京 · 1", "香港 · 1", "direct · 1", "DIRECT · 1", "REJECT · 1", "block · 1", "节点选择 · 1", "节点 · 2", "shadowtls · shadowtls"]}
+  - {name: Claude, type: select, proxies: ["ss-aes128", "ss-chacha", "socks", "socks-udp", "socks-tls", "http", "http-tls", "trojan-tls-tcp", "trojan-tls-ws", "trojan-tls-grpc", "trojan-tls-fallback", "vmess-ws", "vmess-tcp", "vmess-grpc", "vmess-tls-h2", "trojan-legacy-cert", "香港 · 3", "自动选择 · 1", "东京 · 1", "香港 · 1", "direct · 1", "DIRECT · 1", "REJECT · 1", "block · 1", "节点选择 · 1", "节点 · 2", "shadowtls · shadowtls"]}
+  - {name: Antigravity, type: select, proxies: ["ss-aes128", "ss-chacha", "socks", "socks-udp", "socks-tls", "http", "http-tls", "trojan-tls-tcp", "trojan-tls-ws", "trojan-tls-grpc", "trojan-tls-fallback", "vmess-ws", "vmess-tcp", "vmess-grpc", "vmess-tls-h2", "trojan-legacy-cert", "香港 · 3", "自动选择 · 1", "东京 · 1", "香港 · 1", "direct · 1", "DIRECT · 1", "REJECT · 1", "block · 1", "节点选择 · 1", "节点 · 2", "shadowtls · shadowtls"]}
+
+rules:
+  - DOMAIN,downloads.claude.ai,节点选择
+  - DOMAIN-SUFFIX,anthropic.com,Claude
+  - DOMAIN-SUFFIX,claude.ai,Claude
+  - DOMAIN-SUFFIX,claude.com,Claude
+  - DOMAIN-SUFFIX,claudeusercontent.com,Claude
+  - DOMAIN-SUFFIX,clau.de,Claude
+  - DOMAIN-SUFFIX,modelcontextprotocol.io,Claude
+  - DOMAIN-SUFFIX,claudemcpclient.com,Claude
+  - DOMAIN-SUFFIX,claudemcpcontent.com,Claude
+  - DOMAIN,anthropic.auth0.com,Claude
+  - DOMAIN,anthropic-com.ghost.io,Claude
+  - DOMAIN,servd-anthropic-website.b-cdn.net,Claude
+  - DOMAIN,anthropic.com.cdn.cloudflare.net,Claude
+  - DOMAIN,cdn.usefathom.com,Claude
+  - DOMAIN,cdn.growthbook.io,Claude
+  - DOMAIN-SUFFIX,statsigapi.net,Claude
+  - DOMAIN,browser-intake-us5-datadoghq.com,Claude
+  - DOMAIN,http-intake.logs.us5.datadoghq.com,Claude
+  - IP-CIDR,160.79.104.0/21,Claude,no-resolve
+  - IP-CIDR6,2607:6bc0::/32,Claude,no-resolve
+  - DOMAIN-SUFFIX,withpersona.com,Claude
+  - DOMAIN-SUFFIX,frompersona.com,Claude
+  - DOMAIN,maps.googleapis.com,Claude
+  - DOMAIN-KEYWORD,antigravity,Antigravity
+  - DOMAIN,cloudcode-pa.googleapis.com,Antigravity
+  - DOMAIN,daily-cloudcode-pa.googleapis.com,Antigravity
+  - DOMAIN,aicode.googleapis.com,Antigravity
+  - DOMAIN,cloudaicompanion.googleapis.com,Antigravity
+  - DOMAIN,daily-cloudcode-pa.sandbox.googleapis.com,Antigravity
+  - DOMAIN,autopush-cloudcode-pa.sandbox.googleapis.com,Antigravity
+  - DOMAIN-SUFFIX,ac.luji.ai,节点选择
+  - GEOIP,CN,DIRECT
+  - MATCH,节点选择

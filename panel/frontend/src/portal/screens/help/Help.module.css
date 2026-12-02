@@ -1,42 +1,131 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供 help/index.tsx 用到的类名
- * [POS]: portal/screens/help 的样式，取自设计稿门户-09：左列 220–280 的搜索框 + 分组目录（当前篇 --brand-tint 底加粗），右列最宽 760 的文章卡（15px 正文、1.8 行高、16px 小标题、底部反馈条）；< 640 按 data-view 只显示目录或文章之一，「全部文章」返回只在窄屏出现
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-.layout {
+/* 帮助中心：左目录右文章（样稿 #p-help / .hp…） */
+.hp {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
-  gap: var(--space-16);
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 20px;
   align-items: start;
 }
 
-.listPane {
+.side {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  position: sticky;
+  top: 40px;
   min-width: 0;
 }
 
-.articlePane {
+.main {
   min-width: 0;
 }
 
+/* 搜索框：本页独有的样子（放大镜在左，48 高圆角 14） */
+.search {
+  position: relative;
+  display: block;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.search input {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  height: 48px;
+  padding: 0 14px 0 43px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  font: calc(0.9375rem * var(--ts-m, 1)) var(--font-ui);
+  color: var(--text);
+}
+
+.search input::placeholder {
+  color: var(--text-3);
+}
+
+.search input:focus {
+  box-shadow: var(--lift), 0 0 0 1.5px var(--brand);
+}
+
+/* 内置指南卡：常驻目录上方 */
+.guideCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 15px 14px 15px 15px;
+  border-radius: var(--card-radius, 18px);
+  background: var(--surface);
+  box-shadow: var(--lift);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.guideCard:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.guideCard:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.guideCard[aria-current] {
+  box-shadow: var(--lift), 0 0 0 1.5px var(--brand);
+}
+
+.guideText {
+  min-width: 0;
+}
+
+.guideText b {
+  display: block;
+  font-size: calc(0.9375rem * var(--ts-m, 1));
+  font-weight: var(--fw-semibold);
+}
+
+.guideText small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.78125rem;
+  color: var(--text-2);
+}
+
+.guideChev {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-3);
+}
+
+/* 目录卡：按分类分组；分组线画在下沿，最后一道被卡片圆角裁掉 */
 .toc {
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: var(--lift);
   overflow: hidden;
-  padding: 6px 0;
 }
 
-.group + .group {
-  margin-top: 4px;
+.group {
+  padding: 4px 0 8px;
+  box-shadow: 0 1px 0 var(--border);
 }
 
 .groupTitle {
   margin: 0;
-  padding: 10px 16px 4px;
-  font-size: var(--fs-caption);
+  padding: 14px 18px 6px;
+  font-size: 0.78125rem;
   font-weight: var(--fw-regular);
-  letter-spacing: 0.04em;
   color: var(--text-3);
 }
 
@@ -48,7 +137,9 @@
 
 .item {
   display: block;
-  padding: 8px 16px;
+  padding: 9px 18px;
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+  line-height: 1.45;
   color: var(--text);
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -66,97 +157,328 @@
 }
 
 .item[aria-current] {
-  background: var(--brand-tint);
+  background: var(--brand-soft);
+  box-shadow: inset 3px 0 0 var(--brand);
   font-weight: var(--fw-semibold);
 }
 
-.article {
-  max-width: 760px;
-  padding: 28px 32px;
+/* 搜不到 / 还没有文章：目录卡里的提示 */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 28px 20px 24px;
+  font-size: 0.84375rem;
+  color: var(--text-2);
+}
+
+.empty b {
+  display: block;
+  color: var(--text);
+  font-size: calc(0.9375rem * var(--ts-m, 1));
+  margin-bottom: 6px;
+}
+
+.empty a {
+  margin-top: 14px;
+}
+
+/* 底部「没找到答案？」（搜不到时藏起，目录卡里已有按钮） */
+.ask {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  box-shadow: 0 0 0 1px var(--border);
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.ask a {
+  color: var(--brand);
+  font-weight: var(--fw-semibold);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.ask a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 文章卡与指南卡：页面上各自的唯一 <article> */
+.ha {
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  padding: 30px 40px 0;
+  overflow: hidden;
 }
 
 .back {
   display: none;
+  color: var(--brand);
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+  margin-bottom: 12px;
 }
 
-.body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
+.back:hover {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .meta {
-  font-size: var(--fs-caption);
+  font-size: 0.8125rem;
   color: var(--text-3);
 }
 
 .title {
-  margin: 0;
-  font-size: 22px;
+  margin: 8px 0 18px;
+  font-size: calc(1.5rem * var(--ts-l, 1));
   font-weight: var(--fw-semibold);
+  line-height: 1.35;
   letter-spacing: -0.01em;
-  line-height: var(--lh-heading);
   overflow-wrap: anywhere;
 }
 
-.heading {
-  margin: 8px 0 0;
-  font-size: 16px;
-  font-weight: var(--fw-semibold);
-  line-height: 1.8;
-}
-
-.para {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.8;
-  white-space: pre-wrap;
+.p {
+  margin: 0 0 14px;
+  max-width: 620px;
+  font-size: calc(0.96875rem * var(--ts-m, 1));
+  line-height: 1.85;
+  color: var(--text);
+  white-space: pre-line;
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 
-.feedback {
+.h3 {
+  margin: 26px 0 8px;
+  font-size: calc(1.03125rem * var(--ts-l, 1));
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  letter-spacing: 0;
+}
+
+/* 文末「仍未解决，提交工单」：宽屏靠右，手机上占满一行 */
+.fb {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
-  margin-top: 8px;
-  padding-top: 14px;
-  border-top: 1px solid var(--surface-2);
-  font-size: 13px;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 30px -40px 0;
+  padding: 20px 40px 24px;
+  background: var(--surface-2);
+  box-shadow: 0 -1px 0 var(--border);
+  font-size: calc(0.90625rem * var(--ts-m, 1));
   color: var(--text-2);
 }
 
-@media (max-width: 639px) {
-  .layout {
+.fb > a:focus-visible,
+.fb > button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 指南：设备切换（radiogroup，方向键可换） */
+.dev {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 18px;
+}
+
+.devBtn {
+  cursor: pointer;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 12px;
+  font: inherit;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  background: var(--bg);
+  color: var(--text);
+}
+
+.devBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.devBtn[aria-checked='true'] {
+  background: var(--brand-deep);
+  color: var(--on-brand);
+  font-weight: var(--fw-semibold);
+}
+
+/* 指南：配置名说明 */
+.hint {
+  width: fit-content;
+  margin: 0 0 14px;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  line-height: 1.7;
+}
+
+/* 指南：每个 App 一段，三步编号 */
+.ga {
+  margin-top: 22px;
+  padding-top: 20px;
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+.gaTitle {
+  margin: 0 0 12px;
+  font-size: calc(1.03125rem * var(--ts-l, 1));
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.steps {
+  list-style: none;
+  counter-reset: s;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.steps li {
+  counter-increment: s;
+  display: flex;
+  gap: 12px;
+  padding: 0;
+  font-size: calc(0.9375rem * var(--ts-m, 1));
+  line-height: 1.7;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.steps li::before {
+  content: counter(s);
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font: var(--fw-semibold) 0.78125rem/1.5rem var(--font-ui);
+  text-align: center;
+}
+
+/* 最后一步是「看到什么算成功」：打勾 */
+.steps li:last-child::before {
+  content: '✓';
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+/* App 自己的按钮名、页面名（照它的中文界面原样写）：键帽，一眼看出「点这个」 */
+.kbd {
+  display: inline-block;
+  margin: 0 3px;
+  padding: 0 7px;
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--shade) 16%, transparent),
+    0 2px 0 color-mix(in srgb, var(--shade) 12%, transparent);
+  font: var(--fw-semibold) 0.84375rem/1.375rem var(--font-ui);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* 指南末尾的退路 */
+.fallback {
+  margin-top: 24px;
+}
+
+@media (max-width: 959px) {
+  /* 手机上目录与文章分两屏 */
+  .hp {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .layout[data-view='list'] .articlePane,
-  .layout[data-view='article'] .listPane {
+  .side {
+    position: static;
+  }
+
+  .hp[data-view='article'] .side {
+    display: none;
+  }
+
+  .hp[data-view='list'] .main {
     display: none;
   }
 
   /* 目录页在窄屏不显示右侧文章，宽屏默认选中的第一篇不该高亮 */
-  .layout[data-view='list'] .item[aria-current] {
+  .hp[data-view='list'] .item[aria-current] {
     background: none;
+    box-shadow: none;
     font-weight: var(--fw-regular);
   }
 
-  .article {
-    padding: 20px var(--pad-card);
+  .ha {
+    padding: 22px 20px 0;
+    border-radius: 22px;
+  }
+
+  .item,
+  .back,
+  .ask a,
+  .devBtn {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    box-sizing: border-box;
   }
 
   .back {
-    display: inline-block;
-    align-self: flex-start;
-    color: var(--text-2);
-    font-size: 13px;
-    text-decoration: none;
+    display: inline-flex;
   }
 
-  .back:hover {
-    color: var(--text);
-    text-decoration: none;
+  .title {
+    font-size: calc(1.3125rem * var(--ts-l, 1));
   }
+
+  .p {
+    font-size: calc(0.9375rem * var(--ts-m, 1));
+  }
+
+  .fb {
+    margin: 26px -20px 0;
+    padding: 18px 20px 22px;
+  }
+
+  .fb > a,
+  .fb > button {
+    flex: 1;
+  }
+}
+
+/* 胶囊界面：大圆角收到 16px（取自 ez-theme） */
+:global(:root[data-skin='capsule']) .toc {
+  border-radius: 16px;
+}
+
+:global(:root[data-skin='capsule']) .ha {
+  border-radius: 16px;
 }

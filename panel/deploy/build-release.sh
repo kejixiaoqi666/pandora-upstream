@@ -1,277 +1,355 @@
 #!/usr/bin/env bash
+# 发布包构建：产出 dist/pandora-panel_<版本>_linux_{amd64,arm64}/
+#   bin/pandora、pdnd-dist 下两架构节点端、geoip/ip2region_v4.xdb 与 ip2region_v6.xdb、deploy/ 与 SHA256SUMS，
+#   再打成 .tar.gz 并写 .sha256 / .manifest.sha256 旁路校验文件。
+#
+# Go 工具链：panel 与 pdnd 各读自己 go.mod 的 go 指令（须为完整 x.y.z），
+# 构建时 GOTOOLCHAIN=go<版本> 覆盖环境（含 local），构建后核对 go env 与 go version <二进制>。
+# 实际版本写入 deploy/BUILD-INFO。
+#
+# IPv4 / IPv6 离线库：默认从 GEOIP_V4_URL / GEOIP_V6_URL 下载，SHA-256 须等于对应的 GEOIP_V*_SHA256；
+# 缓存于输出目录 .cache/，两架构共用。可用 PANDORA_GEOIP_V4_URL 与 PANDORA_GEOIP_V4_SHA256（V6 同理）
+# 同时覆盖（只给一个则失败）。提交号与 panel/go.mod 里 ip2region binding 伪版本同一提交，换版本时 URL 与摘要一起改。
+#
+# pdnd-dist 另有 pdnd-manifest.json（serial = 发版提交的提交时间，同值经 -X main.buildSerial 编进 pdnd）。
+# 本脚本不碰签名私钥：发版 workflow 先在只有 Go 的 job 里用 PANDORA_PDND_ONLY=1 只构建节点端与清单（输出 <输出目录>/pdnd-dist），
+# 签好名后把清单与 .sig 放进一个目录，再由构建全量包的 job 经 PDND_SIGNATURE_DIR 交给本脚本：
+# 重新构建出的清单必须与签过名的那份逐字节相同（节点端可复现构建），才把 .sig 放进包里；两份都进 SHA256SUMS。
+#
+# 依赖：go、npm（Node 22.12+）、GNU tar、curl、sha256sum、make、grep。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PDND_ROOT="$(cd "$ROOT/../pdnd" && pwd)"
 OUT="${1:-$ROOT/dist}"
-VERSION="${PANDORA_VERSION:-$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo dev)}"
-PREBUILT_ROOT="${PANDORA_PREBUILT_ROOT:-}"
-# 迁移工具版本随发布包固定，不跟 @latest 漂移。
-GOOSE_VERSION="${PANDORA_GOOSE_VERSION:-v3.26.0}"
+# 只认 v* 发布标签：仓库里还有 archive/client-auth 这类带斜杠的归档标签，裸 describe
+# 会取到它，版本号带斜杠，被下面的格式检查拒掉，不设 PANDORA_VERSION 就出不了包。
+# 没有 v* 标签时 --always 回落到短提交号。
+VERSION="${PANDORA_VERSION:-$(git -C "$ROOT" describe --tags --match 'v*' --always --dirty 2>/dev/null || echo dev)}"
 
-case " ${GOFLAGS:-} " in
-  *ca42e2e*) echo "release builds must not enable the ca42e2e build tag" >&2; exit 1 ;;
-esac
-command -v grep >/dev/null 2>&1 || { echo "missing grep for release trust-root validation" >&2; exit 1; }
+BUILD_SERIAL="${PANDORA_BUILD_SERIAL:-}"
+if [ -z "$BUILD_SERIAL" ]; then
+  BUILD_SERIAL="$(git -C "$ROOT" log -1 --format=%ct HEAD 2>/dev/null || true)"
+fi
+if [ -z "$BUILD_SERIAL" ]; then
+  BUILD_SERIAL=0
+  echo "拿不到提交时间（不是 git 工作区）：pdnd 的 build_serial 为 0，这份包的节点端不能在线升级" >&2
+fi
+if [[ ! "$BUILD_SERIAL" =~ ^[0-9]{1,19}$ ]]; then
+  echo "BUILD_SERIAL must be 1–19 decimal digits, got: $BUILD_SERIAL" >&2
+  exit 1
+fi
+
+# 面板的版本号与提交号经 -ldflags -X 编进二进制（批 8.3）：-buildvcs=false 下 build info 没有提交号，
+# 后台诊断摘要的「版本」「构建提交」靠这两个值。不是 git 工作区时提交号为空，诊断照写「未记录」。
+COMMIT="${PANDORA_COMMIT:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)}"
+if [ -n "$COMMIT" ] && [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "PANDORA_COMMIT must be a full 40-char lowercase hex commit, got: $COMMIT" >&2
+  exit 1
+fi
+# awk 直接读文件、不经管道：awk 提前 exit 时上游 tr 会吃 SIGPIPE，pipefail 下整个脚本退出（WSL 分块读 /mnt/c 时必现）
+PANEL_MODULE="$(awk '{ sub(/\r$/, "") } $1 == "module" { print $2; exit }' "$ROOT/go.mod")"
+if [ -z "$PANEL_MODULE" ]; then
+  echo "cannot read the module path from $ROOT/go.mod" >&2
+  exit 1
+fi
+PANEL_LDFLAGS="-s -w -buildid= -X $PANEL_MODULE/internal/app.buildVersion=$VERSION -X $PANEL_MODULE/internal/app.buildCommit=$COMMIT"
+
+# 与 panel/go.mod 里 github.com/lionsoul2014/ip2region/binding/golang 伪版本同一提交（xdb 与读取库配套），约 11 MB。
+GEOIP_V4_URL_DEFAULT='https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v4.xdb'
+GEOIP_V4_SHA256_DEFAULT='7ae88a996f8b464b68813609fe725f687bf484f5b1480c39f0f3eeb1c6c597be'
+# 同一提交的 IPv6 库，约 36 MB；读取用文件模式（不进内存），IPv6 来源的归属地靠它。
+GEOIP_V6_URL_DEFAULT='https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v6.xdb'
+GEOIP_V6_SHA256_DEFAULT='5b93da35ac28bc316dccc54a758381f7a874ae0461dd51ff5df5e34815586f11'
+
+# 发布包 deploy/：拷贝与归档共用同一组名单（勿在此处再写第二份列表）。
+release_scripts=(
+  install.sh install-lib.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh
+  render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh
+  edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh
+)
+release_data=(
+  configure-app-role.sql nginx-pandora.conf postgresql-pandora.conf logrotate-pandora
+  backup-webdav.example.json RUNBOOK.md config.example.yaml secrets.env.example
+)
+release_units=(
+  pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer
+  pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer
+  pandora-geoip.service pandora-geoip.timer
+)
+
+command -v grep >/dev/null 2>&1 || { echo "missing grep for release validation" >&2; exit 1; }
+command -v cmp >/dev/null 2>&1 || { echo "missing cmp for the pdnd manifest check" >&2; exit 1; }
 
 if [[ ! "$VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$VERSION" = . ] || [ "$VERSION" = .. ]; then
   echo "PANDORA_VERSION must match [A-Za-z0-9._-]+ and cannot be . or .." >&2
   exit 1
 fi
 
-if [ -n "$PREBUILT_ROOT" ]; then
-  [ -d "$PREBUILT_ROOT" ] || {
-    echo "PANDORA_PREBUILT_ROOT must be an existing directory" >&2
+# Go 工具链固定：发布构建一律用各自 go.mod 的 go 指令所指的那一版（panel 与 pdnd 分别读），
+# 不写死版本号、不信构建机上恰好装着哪一版。
+go_toolchain_of() {
+  local dir="$1" directive
+  directive="$(awk '{ sub(/\r$/, "") } /^go[[:space:]]+[0-9]/ { print $2; exit }' "$dir/go.mod")"
+  if [[ ! "$directive" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "$dir/go.mod: the go directive must be a full x.y.z version to pin the toolchain, got '${directive:-none}'" >&2
+    return 1
+  fi
+  printf 'go%s' "$directive"
+}
+PANEL_TOOLCHAIN="$(go_toolchain_of "$ROOT")" || exit 1
+PDND_TOOLCHAIN="$(go_toolchain_of "$PDND_ROOT")" || exit 1
+
+require_toolchain() {
+  local toolchain="$1" dir="$2" resolved
+  resolved="$(cd "$dir" && GOTOOLCHAIN="$toolchain" GOFLAGS='' go env GOVERSION 2>/dev/null)" || resolved=""
+  [ "$resolved" = "$toolchain" ] || {
+    echo "Go toolchain mismatch for $dir: go.mod requires $toolchain but the go command resolved '${resolved:-nothing}'" >&2
+    echo "  (GOTOOLCHAIN=$toolchain must be installed or downloadable on this build host)" >&2
     exit 1
   }
-  PREBUILT_ROOT="$(cd "$PREBUILT_ROOT" && pwd -P)"
-  [ "$PREBUILT_ROOT" != / ] || {
-    echo "PANDORA_PREBUILT_ROOT cannot be /" >&2
+}
+
+require_binary_toolchain() {
+  local toolchain="$1" file="$2" out built
+  out="$(GOTOOLCHAIN=local GOFLAGS='' go version "$file" 2>/dev/null)" || out=""
+  built="${out##*: }"
+  [ "$built" = "$toolchain" ] || {
+    echo "binary ${file#"$OUT"/} was built with '${built:-unknown}', expected $toolchain" >&2
     exit 1
   }
-  command -v readelf >/dev/null 2>&1 || { echo "missing readelf for prebuilt validation" >&2; exit 1; }
-else
-  command -v go >/dev/null 2>&1 || { echo "missing Go 1.26+" >&2; exit 1; }
-  EFFECTIVE_GOFLAGS="$(go env GOFLAGS)"
-  case " $EFFECTIVE_GOFLAGS " in
-    *ca42e2e*) echo "release builds must not enable the ca42e2e build tag through Go environment configuration" >&2; exit 1 ;;
-  esac
-fi
+}
+
+command -v go >/dev/null 2>&1 || {
+  echo "missing Go (the go command; the pinned toolchain $PANEL_TOOLCHAIN / $PDND_TOOLCHAIN is selected via GOTOOLCHAIN)" >&2
+  exit 1
+}
+require_toolchain "$PANEL_TOOLCHAIN" "$ROOT"
+require_toolchain "$PDND_TOOLCHAIN" "$PDND_ROOT"
+
+# resolve_geoip_source V4|V6：定下 GEOIP_<族>_URL / GEOIP_<族>_SHA256（缺省值或成对的覆盖）。
+resolve_geoip_source() {
+  local fam="$1" url_set=0 sha_set=0 url sha ovr_url ovr_sha def_url def_sha
+  def_url="GEOIP_${fam}_URL_DEFAULT"; def_sha="GEOIP_${fam}_SHA256_DEFAULT"
+  ovr_url="PANDORA_GEOIP_${fam}_URL"; ovr_sha="PANDORA_GEOIP_${fam}_SHA256"
+  url="${!def_url}"; sha="${!def_sha}"
+  if [ -n "${!ovr_url:-}" ]; then url_set=1; url="${!ovr_url}"; fi
+  if [ -n "${!ovr_sha:-}" ]; then sha_set=1; sha="${!ovr_sha}"; fi
+  if [ "$url_set" -ne "$sha_set" ]; then
+    echo "$ovr_url and $ovr_sha must both be set to override the default ip2region bundle" >&2
+    exit 1
+  fi
+  if [[ ! "$sha" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    echo "GEOIP_${fam}_SHA256 must be 64 hex digits" >&2
+    exit 1
+  fi
+  printf -v "GEOIP_${fam}_URL" '%s' "$url"
+  printf -v "GEOIP_${fam}_SHA256" '%s' "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')"
+}
+
+# ensure_geoip_cache V4|V6：下载（或复用缓存）并核对摘要，结果路径写进 GEOIP_<族>_CACHE_FILE。
+ensure_geoip_cache() {
+  local fam="$1" name cache_dir cache_file tmp digest url_var sha_var
+  name="ip2region_$(printf '%s' "$fam" | tr '[:upper:]' '[:lower:]')"
+  url_var="GEOIP_${fam}_URL"; sha_var="GEOIP_${fam}_SHA256"
+  cache_dir="$OUT/.cache"
+  cache_file="$cache_dir/${name}-${!sha_var}.xdb"
+  if [ -f "$cache_file" ]; then
+    digest="$(sha256sum "$cache_file" | awk '{print $1}')"
+    if [ "$digest" = "${!sha_var}" ]; then
+      printf -v "GEOIP_${fam}_CACHE_FILE" '%s' "$cache_file"
+      return 0
+    fi
+  fi
+  command -v curl >/dev/null 2>&1 || { echo "missing curl to fetch ${name}.xdb" >&2; exit 1; }
+  mkdir -p "$cache_dir"
+  tmp="$(mktemp "$cache_dir/.${name}.XXXXXX")"
+  curl -fsSL --retry 3 -o "$tmp" "${!url_var}"
+  digest="$(sha256sum "$tmp" | awk '{print $1}')"
+  if [ "$digest" != "${!sha_var}" ]; then
+    rm -f "$tmp"
+    echo "${name}.xdb SHA-256 mismatch: expected ${!sha_var} got $digest" >&2
+    exit 1
+  fi
+  mv "$tmp" "$cache_file"
+  printf -v "GEOIP_${fam}_CACHE_FILE" '%s' "$cache_file"
+}
+
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd -P)"
 [ "$OUT" != / ] || { echo "release output directory cannot be /" >&2; exit 1; }
-if [ -n "$PREBUILT_ROOT" ]; then
-  case "$PREBUILT_ROOT/" in
-    "$OUT/"*) echo "prebuilt root must not be inside release output" >&2; exit 1 ;;
-  esac
-  case "$OUT/" in
-    "$PREBUILT_ROOT/"*) echo "release output must not be inside prebuilt root" >&2; exit 1 ;;
-  esac
-fi
 
-# 面板前端经 go:embed 编进 aegis-admin / aegis-public，必须先于 Go 构建同步进 web/{admin,portal}。
-# 仓库里只有占位入口；没有 npm 就失败，不把占位页静默打进发布物。
-# 预构建模式下二进制来自别处，嵌入由产出它们的那台构建机负责。
-if [ -z "$PREBUILT_ROOT" ]; then
-  command -v npm >/dev/null 2>&1 || {
-    echo "missing npm (Node 22.12+): release binaries embed the panel frontend and must not ship its placeholder" >&2
+if [ -n "${PDND_SIGNATURE_DIR:-}" ]; then
+  for f in pdnd-manifest.json pdnd-manifest.json.sig; do
+    if [ ! -f "$PDND_SIGNATURE_DIR/$f" ] || [ -L "$PDND_SIGNATURE_DIR/$f" ]; then
+      echo "PDND_SIGNATURE_DIR must hold a regular $f: ${PDND_SIGNATURE_DIR}" >&2
+      exit 1
+    fi
+  done
+  if [ "$BUILD_SERIAL" = 0 ]; then
+    echo "serial 为 0 的清单签了也没有节点会接受" >&2
     exit 1
-  }
-  # 后台登录页与侧栏显示的版本号由 vite 构建时读 PANDORA_RELEASE 注入，与发布物版本同源
-  PANDORA_RELEASE="$VERSION" make -C "$ROOT" frontend-embed
-  for app in admin portal; do
-    if grep -q 'name="pandora-placeholder"' "$ROOT/web/$app/index.html"; then
-      echo "web/$app still holds the placeholder entry after frontend-embed" >&2
+  fi
+  # 下面会清空 $OUT/pdnd-dist 重新构建：签名放在里面会先被删掉，再报成「没能复现构建」
+  sig_dir="$(cd "$PDND_SIGNATURE_DIR" && pwd -P)"
+  case "$sig_dir/" in
+    "$OUT/pdnd-dist/"*)
+      echo "PDND_SIGNATURE_DIR 不能在 \$OUT/pdnd-dist 里（构建会清空它），先把两份文件拷到别处: ${PDND_SIGNATURE_DIR}" >&2
       exit 1
-    fi
-  done
+      ;;
+  esac
 fi
 
-binaries=(aegis-public aegis-admin aegis-node aegis-payctl aegis-adminctl aegis-backup-webdav)
-for arch in amd64 arm64; do
-  expected_machine=""
-  case "$arch" in
-    amd64) expected_machine='Advanced Micro Devices X86-64' ;;
-    arm64) expected_machine='AArch64' ;;
-  esac
-  target="$OUT/pandora-panel_${VERSION}_linux_${arch}"
-  rm -rf "$target"
-  mkdir -p "$target/bin" "$target/pdnd-dist" "$target/migrations" "$target/deploy/systemd"
-  if [ -n "$PREBUILT_ROOT" ]; then
-    source_arch_dir="$PREBUILT_ROOT/$arch"
-    [ -d "$source_arch_dir" ] && [ ! -L "$source_arch_dir" ] || {
-      echo "missing or unsafe prebuilt directory: $arch" >&2
-      exit 1
-    }
-    source_arch_dir="$(cd "$source_arch_dir" && pwd -P)"
-    [ "$source_arch_dir" = "$PREBUILT_ROOT/$arch" ] || {
-      echo "prebuilt architecture directory escapes its root: $arch" >&2
-      exit 1
-    }
-  fi
-  for binary in "${binaries[@]}"; do
-    if [ -n "$PREBUILT_ROOT" ]; then
-      source_binary="$source_arch_dir/$binary"
-      [ -f "$source_binary" ] && [ ! -L "$source_binary" ] || {
-        echo "missing or unsafe prebuilt $arch/$binary" >&2
-        exit 1
-      }
-      source_binary_real="$(realpath "$source_binary")"
-      [ "$source_binary_real" = "$source_arch_dir/$binary" ] || {
-        echo "prebuilt binary escapes its architecture directory: $arch/$binary" >&2
-        exit 1
-      }
-      echo "packaging prebuilt linux/$arch $binary"
-      cp "$source_binary" "$target/bin/$binary"
-      [ -s "$target/bin/$binary" ] || {
-        echo "empty prebuilt linux/$arch $binary" >&2
-        exit 1
-      }
-      elf_header="$(LC_ALL=C readelf -h "$target/bin/$binary" 2>/dev/null)"
-      machine="$(printf '%s\n' "$elf_header" | awk -F: '/Machine:/{sub(/^[[:space:]]+/,"",$2); print $2; exit}')"
-      [ "$machine" = "$expected_machine" ] || {
-        echo "prebuilt binary architecture mismatch: linux/$arch $binary" >&2
-        exit 1
-      }
-      elf_type="$(printf '%s\n' "$elf_header" | awk -F: '/Type:/{sub(/^[[:space:]]+/,"",$2); print $2; exit}')"
-      case "$elf_type" in
-        EXEC*) ;;
-        *) echo "prebuilt binary is not an ELF executable: linux/$arch $binary" >&2; exit 1 ;;
-      esac
-    else
-      echo "building linux/$arch $binary"
-      GOFLAGS='' CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
-        go build -buildvcs=false -trimpath -ldflags="-s -w -buildid=" \
-        -o "$target/bin/$binary" "$ROOT/cmd/$binary"
-    fi
-    if LC_ALL=C grep -a -F -q 'pandora-ca42-e2e-roots-v1' "$target/bin/$binary"; then
-      echo "release binary contains CA42 E2E authority roots: linux/$arch $binary" >&2
-      exit 1
-    fi
-  done
-
-  # 迁移工具跟着发布包走。
-  #
-  # 以前它是「运维机上预装的东西」（migrate.sh 里写死 /root/go/bin/goose），
-  # 于是发布包并不自足：干净机器上一键安装会卡在「找不到 goose」，而要求
-  # 客户先装一套 Go 工具链只为拿一个二进制，不合理。
-  #
-  # 版本写死，不用 @latest：同一个发布包在任何机器上都该用同一版 goose
-  # 去跑同一批迁移。
-  if [ -n "$PREBUILT_ROOT" ]; then
-    goose_source="$source_arch_dir/goose"
-    [ -f "$goose_source" ] && [ ! -L "$goose_source" ] || {
-      echo "missing or unsafe prebuilt $arch/goose" >&2
-      exit 1
-    }
-    cp "$goose_source" "$target/bin/goose"
-  else
-    echo "building linux/$arch goose ($GOOSE_VERSION)"
-    goose_work="$(mktemp -d)"
-    (
-      cd "$goose_work"
-      go mod init pandora-goose-build >/dev/null 2>&1
-      GOFLAGS='' go get "github.com/pressly/goose/v3/cmd/goose@$GOOSE_VERSION" >/dev/null 2>&1
-      GOFLAGS='' CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
-        go build -buildvcs=false -trimpath -ldflags="-s -w -buildid=" \
-        -o "$target/bin/goose" github.com/pressly/goose/v3/cmd/goose
-    ) || { echo "failed to build goose for linux/$arch" >&2; rm -rf "$goose_work"; exit 1; }
-    rm -rf "$goose_work"
-  fi
-  [ -s "$target/bin/goose" ] || { echo "empty goose binary: linux/$arch" >&2; exit 1; }
-  chmod 0755 "$target/bin/goose"
-  for node_arch in amd64 arm64; do
-    pdnd_name="pandora-native-linux-$node_arch"
-    case "$node_arch" in
-      amd64) node_expected_machine='Advanced Micro Devices X86-64' ;;
-      arm64) node_expected_machine='AArch64' ;;
-    esac
-    if [ -n "$PREBUILT_ROOT" ]; then
-    node_source_arch_dir="$PREBUILT_ROOT/$node_arch"
-    [ -d "$node_source_arch_dir" ] && [ ! -L "$node_source_arch_dir" ] || {
-      echo "missing or unsafe prebuilt node directory: $node_arch" >&2
-      exit 1
-    }
-    node_source_arch_dir="$(cd "$node_source_arch_dir" && pwd -P)"
-    pdnd_source="$node_source_arch_dir/$pdnd_name"
-    [ -f "$pdnd_source" ] && [ ! -L "$pdnd_source" ] || {
-      echo "missing or unsafe prebuilt $arch/$pdnd_name" >&2
-      exit 1
-    }
-    pdnd_source_real="$(realpath "$pdnd_source")"
-    [ "$pdnd_source_real" = "$node_source_arch_dir/$pdnd_name" ] || {
-      echo "prebuilt node binary escapes its architecture directory: $node_arch/$pdnd_name" >&2
-      exit 1
-    }
-    cp "$pdnd_source" "$target/pdnd-dist/$pdnd_name"
-    elf_header="$(LC_ALL=C readelf -h "$target/pdnd-dist/$pdnd_name" 2>/dev/null)"
-    machine="$(printf '%s\n' "$elf_header" | awk -F: '/Machine:/{sub(/^[[:space:]]+/,"",$2); print $2; exit}')"
-    [ "$machine" = "$node_expected_machine" ] || {
-      echo "prebuilt node binary architecture mismatch: linux/$node_arch $pdnd_name" >&2
-      exit 1
-    }
-    else
-    echo "building linux/$node_arch $pdnd_name"
-    (cd "$PDND_ROOT" && GOFLAGS='' CGO_ENABLED=0 GOOS=linux GOARCH="$node_arch" \
-      go build -buildvcs=false -mod=readonly -trimpath -ldflags="-s -w -buildid= -X main.buildVersion=$VERSION" \
-      -o "$target/pdnd-dist/$pdnd_name" .)
-    fi
-    [ -s "$target/pdnd-dist/$pdnd_name" ] || {
+# 节点端两架构只构建一份，两个发布包放同样的字节。
+PDND_STAGE="$OUT/pdnd-dist"
+rm -rf "$PDND_STAGE"
+mkdir -p "$PDND_STAGE"
+for node_arch in amd64 arm64; do
+  pdnd_name="pandora-native-linux-$node_arch"
+  echo "building linux/$node_arch $pdnd_name"
+  (cd "$PDND_ROOT" && GOTOOLCHAIN="$PDND_TOOLCHAIN" GOFLAGS='' CGO_ENABLED=0 GOOS=linux GOARCH="$node_arch" \
+    go build -buildvcs=false -mod=readonly -trimpath -ldflags="-s -w -buildid= -X main.buildVersion=$VERSION -X main.buildSerial=$BUILD_SERIAL" \
+    -o "$PDND_STAGE/$pdnd_name" .)
+  [ -s "$PDND_STAGE/$pdnd_name" ] || {
     echo "empty node binary: linux/$node_arch $pdnd_name" >&2
     exit 1
-    }
-    if LC_ALL=C grep -a -F -q 'pandora-ca42-e2e-roots-v1' "$target/pdnd-dist/$pdnd_name"; then
-    echo "release node binary contains CA42 E2E authority roots: linux/$node_arch $pdnd_name" >&2
+  }
+  require_binary_toolchain "$PDND_TOOLCHAIN" "$PDND_STAGE/$pdnd_name"
+done
+# VERSION 已限制在 [A-Za-z0-9._-]+，写入 JSON 不需要转义。
+{
+  printf '{\n'
+  printf '  "schema": 1,\n'
+  printf '  "version": "%s",\n' "$VERSION"
+  printf '  "serial": %s,\n' "$BUILD_SERIAL"
+  printf '  "artifacts": {\n'
+  printf '    "linux-amd64": { "file": "pandora-native-linux-amd64", "sha256": "%s" },\n' \
+    "$(sha256sum "$PDND_STAGE/pandora-native-linux-amd64" | awk '{print $1}')"
+  printf '    "linux-arm64": { "file": "pandora-native-linux-arm64", "sha256": "%s" }\n' \
+    "$(sha256sum "$PDND_STAGE/pandora-native-linux-arm64" | awk '{print $1}')"
+  printf '  }\n}\n'
+} > "$PDND_STAGE/pdnd-manifest.json"
+if [ -n "${PDND_SIGNATURE_DIR:-}" ]; then
+  if ! cmp -s "$PDND_SIGNATURE_DIR/pdnd-manifest.json" "$PDND_STAGE/pdnd-manifest.json"; then
+    echo "pdnd 没能复现构建：这里构建出的 pdnd-manifest.json 与签过名的那份不同（同一提交、同一工具链应逐字节相同）" >&2
+    diff -- "$PDND_SIGNATURE_DIR/pdnd-manifest.json" "$PDND_STAGE/pdnd-manifest.json" >&2 || true
     exit 1
-    fi
-  done
-  # Cross-building from Windows does not preserve a Unix executable bit.
-  # Normalize it before archiving so the same release package passes the
-  # Linux-side manifest and startup preflight regardless of build host.
-  chmod 0755 "$target"/bin/* "$target"/pdnd-dist/*
+  fi
+  cp -- "$PDND_SIGNATURE_DIR/pdnd-manifest.json.sig" "$PDND_STAGE/pdnd-manifest.json.sig"
+fi
+if [ "${PANDORA_PDND_ONLY:-}" = 1 ]; then
+  echo "pdnd-dist ready: $PDND_STAGE"
+  exit 0
+fi
 
-  # Database migrations and the release controller are one immutable release
-  # unit.  Shipping only binaries makes it possible to run new code against an
-  # old schema (or vice versa), which is not a supported rollout mode.
-  cp "$ROOT"/migrations/*.sql "$target/migrations/"
-  for script in install.sh install-native.sh platform.sh preflight-linux.sh check-migrations.sh migrate.sh release-stop-the-world.sh install-linux-binaries.sh backup-postgres.sh verify-backup.sh restore-postgres.sh bootstrap.sh psql.sh render-nginx.sh; do
+resolve_geoip_source V4
+resolve_geoip_source V6
+ensure_geoip_cache V4
+ensure_geoip_cache V6
+
+# 面板前端经 go:embed 编进 pandora，必须先于 Go 构建同步进 web/{admin,portal}。
+command -v npm >/dev/null 2>&1 || {
+  echo "missing npm (Node 22.12+): release binaries embed the panel frontend and must not ship its placeholder" >&2
+  exit 1
+}
+# frontend-embed 会覆盖入库的两个占位 index.html；脚本退出时（成功或失败）还原，工作区不留改动。
+# 只在这两个文件确实被 $ROOT 所在的仓库跟踪时还原（解包的源码树、或落在别的仓库里时跳过）。
+restore_web_placeholders() {
+  if git -C "$ROOT" ls-files --error-unmatch web/admin/index.html web/portal/index.html >/dev/null 2>&1; then
+    git -C "$ROOT" checkout -- web/admin/index.html web/portal/index.html || true
+  fi
+}
+trap restore_web_placeholders EXIT
+PANDORA_RELEASE="$VERSION" make -C "$ROOT" frontend-embed
+for app in admin portal; do
+  if grep -q 'name="pandora-placeholder"' "$ROOT/web/$app/index.html"; then
+    echo "web/$app still holds the placeholder entry after frontend-embed" >&2
+    exit 1
+  fi
+done
+
+for arch in amd64 arm64; do
+  target="$OUT/pandora-panel_${VERSION}_linux_${arch}"
+  rm -rf "$target"
+  mkdir -p "$target/bin" "$target/pdnd-dist" "$target/geoip" "$target/deploy/systemd"
+
+  echo "building linux/$arch pandora"
+  (cd "$ROOT" && GOTOOLCHAIN="$PANEL_TOOLCHAIN" GOFLAGS='' CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+    go build -buildvcs=false -trimpath -ldflags="$PANEL_LDFLAGS" \
+    -o "$target/bin/pandora" ./cmd/pandora)
+  require_binary_toolchain "$PANEL_TOOLCHAIN" "$target/bin/pandora"
+
+  cp -- "$PDND_STAGE/pandora-native-linux-amd64" "$PDND_STAGE/pandora-native-linux-arm64" \
+    "$PDND_STAGE/pdnd-manifest.json" "$target/pdnd-dist/"
+  if [ -f "$PDND_STAGE/pdnd-manifest.json.sig" ]; then
+    cp -- "$PDND_STAGE/pdnd-manifest.json.sig" "$target/pdnd-dist/"
+  fi
+
+  cp "$GEOIP_V4_CACHE_FILE" "$target/geoip/ip2region_v4.xdb"
+  cp "$GEOIP_V6_CACHE_FILE" "$target/geoip/ip2region_v6.xdb"
+  chmod 0644 "$target/geoip/ip2region_v4.xdb" "$target/geoip/ip2region_v6.xdb"
+
+  for script in "${release_scripts[@]}"; do
     cp "$ROOT/deploy/$script" "$target/deploy/$script"
   done
-  cp "$ROOT/deploy/renewal-cutover.md" "$target/deploy/renewal-cutover.md"
-  cp "$ROOT/deploy/nginx-aegis.conf" "$target/deploy/nginx-aegis.conf" 2>/dev/null || true
-  cp "$ROOT/deploy/BACKUP.md" "$target/deploy/BACKUP.md"
-  cp "$ROOT/deploy/.env.example" "$target/deploy/.env.example"
-  cp "$ROOT/deploy/backup-webdav.example.json" "$target/deploy/backup-webdav.example.json"
-  # 数据基座与应用角色收窄：少了这两个，装完的机器起不了 PostgreSQL/Valkey，
-  # 也没法把 aegis_app 收敛成 NOSUPERUSER + NOBYPASSRLS 的运行时角色。
-  cp "$ROOT/deploy/docker-compose.yml" "$target/deploy/docker-compose.yml"
-  cp "$ROOT/deploy/configure-app-role.sql" "$target/deploy/configure-app-role.sql"
-  # Publish the exact native-node digests with the panel archive. Operators
-  # can load this file into the panel service environment without copying
-  # hashes by hand from an unrelated build.
-  amd64_digest="$(sha256sum "$target/pdnd-dist/pandora-native-linux-amd64" | awk '{print $1}')"
-  arm64_digest="$(sha256sum "$target/pdnd-dist/pandora-native-linux-arm64" | awk '{print $1}')"
-  {
-    printf 'AEGIS_ENV=production\n'
-    printf 'PANDORA_NATIVE_RELEASE_VERSION=%s\n' "$VERSION"
-    printf 'PANDORA_NATIVE_ARTIFACT_AMD64_SHA256=%s\n' "$amd64_digest"
-    printf 'PANDORA_NATIVE_ARTIFACT_ARM64_SHA256=%s\n' "$arm64_digest"
-  } > "$target/deploy/release-artifact.env"
-  chmod 0644 "$target/deploy/release-artifact.env"
-  for unit in aegis-public.service aegis-admin.service aegis-node.service; do
+  for data in "${release_data[@]}"; do
+    cp "$ROOT/deploy/$data" "$target/deploy/$data"
+  done
+  for unit in "${release_units[@]}"; do
     cp "$ROOT/deploy/systemd/$unit" "$target/deploy/systemd/$unit"
   done
-  cp "$ROOT/deploy/systemd/aegis-backup.service" "$target/deploy/systemd/aegis-backup.service"
-  cp "$ROOT/deploy/systemd/aegis-backup.timer" "$target/deploy/systemd/aegis-backup.timer"
+
+  pandora_digest="$(sha256sum "$target/bin/pandora" | awk '{print $1}')"
+  amd64_digest="$(sha256sum "$target/pdnd-dist/pandora-native-linux-amd64" | awk '{print $1}')"
+  arm64_digest="$(sha256sum "$target/pdnd-dist/pandora-native-linux-arm64" | awk '{print $1}')"
+  geoip_digest="$(sha256sum "$target/geoip/ip2region_v4.xdb" | awk '{print $1}')"
+  geoip6_digest="$(sha256sum "$target/geoip/ip2region_v6.xdb" | awk '{print $1}')"
+  {
+    printf 'PANDORA_RELEASE_VERSION=%s\n' "$VERSION"
+    printf 'PANDORA_BINARY_SHA256=%s\n' "$pandora_digest"
+    printf 'PANDORA_NATIVE_ARTIFACT_AMD64_SHA256=%s\n' "$amd64_digest"
+    printf 'PANDORA_NATIVE_ARTIFACT_ARM64_SHA256=%s\n' "$arm64_digest"
+    printf 'PANDORA_GEOIP_V4_SHA256=%s\n' "$geoip_digest"
+    printf 'PANDORA_GEOIP_V6_SHA256=%s\n' "$geoip6_digest"
+  } > "$target/deploy/release-artifact.env"
+  chmod 0644 "$target/deploy/release-artifact.env"
+
+  {
+    printf 'PANDORA_RELEASE_VERSION=%s\n' "$VERSION"
+    printf 'PANEL_GO_TOOLCHAIN=%s\n' "$PANEL_TOOLCHAIN"
+    printf 'PDND_GO_TOOLCHAIN=%s\n' "$PDND_TOOLCHAIN"
+    printf 'GEOIP_V4_URL=%s\n' "$GEOIP_V4_URL"
+    printf 'GEOIP_V6_URL=%s\n' "$GEOIP_V6_URL"
+  } > "$target/deploy/BUILD-INFO"
+  chmod 0644 "$target/deploy/BUILD-INFO"
+
+  chmod 0755 "$target/bin/pandora" "$target/pdnd-dist/pandora-native-linux-amd64" "$target/pdnd-dist/pandora-native-linux-arm64"
+  chmod 0644 "$target/pdnd-dist/pdnd-manifest.json"
+  if [ -f "$target/pdnd-dist/pdnd-manifest.json.sig" ]; then
+    chmod 0644 "$target/pdnd-dist/pdnd-manifest.json.sig"
+  fi
   chmod 0755 "$target"/deploy/*.sh
-  if find "$target/bin" "$target/pdnd-dist" "$target/migrations" "$target/deploy" ! -type d ! -type f -print -quit | grep -q .; then
+  chmod 0755 "$target/geoip"
+  chmod 0644 "$target"/deploy/systemd/*
+
+  if find "$target/bin" "$target/pdnd-dist" "$target/geoip" "$target/deploy" ! -type d ! -type f -print -quit | grep -q .; then
     echo "release tree contains a non-regular object" >&2
     exit 1
   fi
 
-  # 包里不许有 CRLF。
-  #
-  # 在 Windows 上 clone 再构建，会把 CRLF 带进包里，装到一半炸在
-  # `$'\r': command not found`——而且报错指向 /opt 下生成的文件，
-  # 完全看不出问题出在几步之前的 checkout。已经这么栽过两次：
-  # 一次是 run-pg18-gates.sh，一次是 .env.example。
-  #
-  # .gitattributes 是根治（默认 eol=lf），这里是第二道：构建脚本不该
-  # 假设源码树一定干净。在这里拦住，报错就落在构建机上，而不是等
-  # 装到一半才在目标机上炸。
   crlf_files="$(
-    find "$target/deploy" "$target/migrations" -type f -print0 | xargs -0 grep -rlU $'\r' 2>/dev/null || true
+    find "$target/deploy" -type f -print0 | xargs -0 grep -rlU $'\r' 2>/dev/null || true
   )"
   if [ -n "$crlf_files" ]; then
     echo "release tree contains CRLF line endings:" >&2
-    printf '  %s
-' $crlf_files >&2
+    printf '  %s\n' $crlf_files >&2
     echo "fix .gitattributes or re-checkout with eol=lf; a CRLF script dies on the target host" >&2
     exit 1
   fi
+
   (
     cd "$target"
-    find bin pdnd-dist migrations deploy -type f -print0 \
+    find bin pdnd-dist geoip deploy -type f -print0 \
       | sort -z \
       | xargs -0 sha256sum > SHA256SUMS
   )
@@ -280,53 +358,51 @@ for arch in amd64 arm64; do
   archive_tar="$target.tar"
   rm -f "$archive" "$archive_tar"
   target_base="$(basename "$target")"
-  release_scripts=()
-  for script in install.sh install-native.sh platform.sh preflight-linux.sh check-migrations.sh migrate.sh release-stop-the-world.sh install-linux-binaries.sh backup-postgres.sh verify-backup.sh restore-postgres.sh bootstrap.sh psql.sh render-nginx.sh; do
-    release_scripts+=("$target_base/deploy/$script")
+
+  tar_release_scripts=()
+  for script in "${release_scripts[@]}"; do
+    tar_release_scripts+=("$target_base/deploy/$script")
   done
-  release_data=(
-    "$target_base/deploy/renewal-cutover.md"
-    "$target_base/deploy/BACKUP.md"
-    "$target_base/deploy/.env.example"
+  tar_release_data=()
+  for data in "${release_data[@]}"; do
+    tar_release_data+=("$target_base/deploy/$data")
+  done
+  tar_release_data+=(
     "$target_base/deploy/release-artifact.env"
-    "$target_base/deploy/nginx-aegis.conf"
-    "$target_base/deploy/backup-webdav.example.json"
-    "$target_base/deploy/docker-compose.yml"
-    "$target_base/deploy/configure-app-role.sql"
-    "$target_base/deploy/systemd/aegis-public.service"
-    "$target_base/deploy/systemd/aegis-admin.service"
-    "$target_base/deploy/systemd/aegis-node.service"
-    "$target_base/deploy/systemd/aegis-backup.service"
-    "$target_base/deploy/systemd/aegis-backup.timer"
+    "$target_base/deploy/BUILD-INFO"
   )
-  migration_files=()
-  for migration in "$target"/migrations/*.sql; do
-    migration_files+=("$target_base/migrations/$(basename "$migration")")
+  tar_release_units=()
+  for unit in "${release_units[@]}"; do
+    tar_release_units+=("$target_base/deploy/systemd/$unit")
   done
-  # NTFS does not retain Unix ownership or chmod metadata.  Create each class
-  # in a separate tar pass, pin every member to numeric root ownership, and do
-  # not recursively add deploy/ before its executable and data files have
-  # received their distinct modes.  The Linux installer intentionally rejects
-  # release trees that are not root-owned.
+
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner --no-recursion \
     --mode=0755 -cf "$archive_tar" "$target_base"
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
     --mode=0755 -rf "$archive_tar" "$target_base/bin"
-  tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
+  tar -C "$OUT" --owner=0 --group=0 --numeric-owner --no-recursion \
     --mode=0755 -rf "$archive_tar" "$target_base/pdnd-dist"
+  tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
+    --mode=0755 -rf "$archive_tar" \
+    "$target_base/pdnd-dist/pandora-native-linux-amd64" \
+    "$target_base/pdnd-dist/pandora-native-linux-arm64"
+  tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
+    --mode=0644 -rf "$archive_tar" "$target_base/pdnd-dist/pdnd-manifest.json"
+  if [ -f "$target/pdnd-dist/pdnd-manifest.json.sig" ]; then
+    tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
+      --mode=0644 -rf "$archive_tar" "$target_base/pdnd-dist/pdnd-manifest.json.sig"
+  fi
+  tar -C "$OUT" --owner=0 --group=0 --numeric-owner --no-recursion \
+    --mode=0755 -rf "$archive_tar" "$target_base/geoip"
+  tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
+    --mode=0644 -rf "$archive_tar" "$target_base/geoip/ip2region_v4.xdb" "$target_base/geoip/ip2region_v6.xdb"
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner --no-recursion \
     --mode=0755 -rf "$archive_tar" "$target_base/deploy" "$target_base/deploy/systemd"
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
-    --mode=0755 -rf "$archive_tar" "${release_scripts[@]}"
+    --mode=0755 -rf "$archive_tar" "${tar_release_scripts[@]}"
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
-    --mode=0644 -rf "$archive_tar" "${release_data[@]}"
-  tar -C "$OUT" --owner=0 --group=0 --numeric-owner --no-recursion \
-    --mode=0755 -rf "$archive_tar" "$target_base/migrations"
-  tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
-    --mode=0644 -rf "$archive_tar" "${migration_files[@]}" "$target_base/SHA256SUMS"
+    --mode=0644 -rf "$archive_tar" "${tar_release_data[@]}" "${tar_release_units[@]}" "$target_base/SHA256SUMS"
   gzip -n "$archive_tar"
-  # Keep the sidecar portable: consumers should be able to verify it after
-  # moving the pair to a staging host or another directory.
   (
     cd "$OUT"
     sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256"

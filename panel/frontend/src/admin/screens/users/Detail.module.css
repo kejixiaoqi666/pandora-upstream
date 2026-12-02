@@ -1,0 +1,246 @@
+/* ===========================================================================
+ * 用户详情整页（kit DetailPage）：主栏各块与右栏共用的样式
+ * ========================================================================= */
+
+/* 等宽 / 数字：订单号、IP、短 ID、金额 */
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+}
+
+.amt {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 灰字 / 警示 */
+.muted {
+  color: var(--text-3);
+}
+
+/* 完整 User-Agent：长串折行，不撑开表格 */
+.uaText {
+  font-size: 12px;
+  max-width: 420px;
+  overflow-wrap: anywhere;
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.danger {
+  color: var(--danger);
+}
+
+.link {
+  color: var(--info);
+  text-decoration: var(--link-decoration);
+  text-decoration-color: var(--link-underline);
+  text-underline-offset: 3px;
+}
+
+/* --- 资料页：当前套餐卡（样稿 .plan） ------------------------------------- */
+.plan {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.planTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+.planSpacer {
+  flex: 1;
+}
+
+.planMeta {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+/* 流量细条（样稿 .traf / .bar）：底 --surface-3，填充墨色，接近上限转警示色 */
+.traf {
+  min-width: 140px;
+  margin-top: 12px;
+}
+
+.traf .mono {
+  color: var(--text-2);
+}
+
+.bar {
+  height: 3px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-3);
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--text-2);
+}
+
+.barWarn {
+  background: var(--warn);
+}
+
+.barDanger {
+  background: var(--danger);
+}
+
+.planEmpty {
+  margin: 0;
+  color: var(--text-3);
+}
+
+/* 订单号 + 人工标签 */
+.oid {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+/* --- 处置区：两项之间隔 12px ---------------------------------------------- */
+/* --- 风控页：共享 IP 聚类的关联账号列表 ------------------------------------ */
+.sharedWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.sharedList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+/* --- 风控页：节点防御（一个来源里叠着归类、评分、封禁、事件数） ------------- */
+/* 来源列在窄屏要自己换行：IP 是等宽长串，后面跟两个标签 */
+.sourceCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-8);
+  min-width: 0;
+}
+
+/* 桌面端分类与风险各占一列，窄屏把它们并进来源格里 */
+.mobileTags {
+  display: none;
+}
+
+.net {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.netAsn {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}
+
+/* 证据：一行一条，降分的用灰绿，别和加分抢注意力 */
+.evidence {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.evidenceDown {
+  color: var(--text-3);
+}
+
+.defenseHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: 10px;
+}
+
+/* 「5 分钟」不该断成两行：时间短，但断行后读起来像两列 */
+.nowrap {
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .mobileTags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px var(--space-8);
+    flex-basis: 100%;
+  }
+}
+
+/* --- 右栏：用户组下拉 ------------------------------------------------------- */
+.groupSelect {
+  width: 160px;
+}
+
+.dim {
+  color: var(--text-3);
+}
+
+/* 页头「更多操作」菜单按钮：与 size=sm 的次要按钮同高同样式 */
+.moreTrigger {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.moreTrigger:hover {
+  background: var(--surface-2);
+}
+
+/* 节点访问页签：时间范围与目标搜索同一行，缺口说明的列表紧凑 */
+.accessBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+/* 操作记录：一格两行，主行是做了什么，小字是对象与原因 */
+.tlCell {
+  display: block;
+  max-width: 420px;
+}
+
+.tlMain {
+  display: block;
+}
+
+.tlSub {
+  display: block;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.gapList {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}

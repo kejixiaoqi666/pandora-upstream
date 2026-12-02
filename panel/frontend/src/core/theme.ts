@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 react 的 useSyncExternalStore，依赖浏览器 localStorage 与 document.documentElement
- * [OUTPUT]: 对外提供 Theme 类型、THEME_STORAGE_KEY、parseTheme、currentTheme、setTheme、toggleTheme、subscribeTheme、useTheme
- * [POS]: core 的主题状态，接管 theme-boot.js 在首帧前写好的 <html data-theme>；门户头像菜单与后台顶栏的「深色模式」开关都调它
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { useSyncExternalStore } from 'react'
 
 // ---------------------------------------------------------------------------
@@ -36,6 +30,21 @@ function apply(theme: Theme): void {
   listeners.forEach((notify) => notify())
 }
 
+/** 用户有没有自己选过明暗（存储里有合法值）：深色界面只在没选过时才把默认改成深色 */
+export function hasStoredTheme(): boolean {
+  try {
+    const v = window.localStorage.getItem(THEME_STORAGE_KEY)
+    return v === 'dark' || v === 'light'
+  } catch {
+    return false
+  }
+}
+
+/** 只改页面、不写存储：界面给的默认明暗（aurora 深色）用它，不然切回别的界面后用户还一直是深色 */
+export function presetTheme(theme: Theme): void {
+  apply(theme)
+}
+
 export function setTheme(theme: Theme): void {
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme)
@@ -43,10 +52,6 @@ export function setTheme(theme: Theme): void {
     // 存不进去也照样切换，只是刷新后回到默认
   }
   apply(theme)
-}
-
-export function toggleTheme(): void {
-  setTheme(currentTheme() === 'dark' ? 'light' : 'dark')
 }
 
 // 另一个标签页改了主题：storage 事件只在其它页面触发，这里跟着切

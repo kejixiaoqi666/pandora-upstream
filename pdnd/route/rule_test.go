@@ -218,40 +218,6 @@ func TestUnknownOutbound_跳过并示警(t *testing.T) {
 	}
 }
 
-// geoip 没有数据库时要明确示警。静默失效是最坏的情况：
-// 规则写了、看起来生效了、实际一次都没命中。
-func TestGeoIP_无数据库时示警(t *testing.T) {
-	_, warns, err := Compile([]RawRule{
-		{Matcher: map[string]any{"geoip": "cn"}, OutboundTag: "direct"},
-	}, map[string]bool{"direct": true}, "direct", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(warns) == 0 {
-		t.Error("用了 geoip 却没有数据库，应当示警")
-	}
-}
-
-type fakeGeo map[string]string
-
-func (f fakeGeo) LookupCountry(a netip.Addr) string { return f[a.String()] }
-
-func TestGeoIP_有数据库时可用(t *testing.T) {
-	geo := fakeGeo{"1.1.1.1": "AU", "8.8.8.8": "US"}
-	e, _, err := Compile([]RawRule{
-		{Matcher: map[string]any{"geoip": "us"}, OutboundTag: "block"},
-	}, map[string]bool{"block": true}, "direct", geo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := e.Match(Meta{IP: netip.MustParseAddr("8.8.8.8")}); got != "block" {
-		t.Errorf("US 地址没命中，得到 %s", got)
-	}
-	if got := e.Match(Meta{IP: netip.MustParseAddr("1.1.1.1")}); got != "direct" {
-		t.Errorf("AU 地址不该命中，得到 %s", got)
-	}
-}
-
 func TestCompile_坏输入(t *testing.T) {
 	outs := map[string]bool{"direct": true}
 	bad := []struct {
@@ -284,5 +250,35 @@ func TestRegex(t *testing.T) {
 	}
 	if e.Match(Meta{Domain: "adx.foo.com"}) != "direct" {
 		t.Error("adx.foo.com 不该命中")
+	}
+}
+
+// Compile 把面板下发的规则编译成引擎。
+//
+// 返回的 warnings 是「这条规则写了但不会按你以为的方式工作」——
+// 比如引用了不存在的出站。这些不该让整个
+// 节点起不来（其余规则仍然有效），但必须让人看见。
+func Compile(rules []RawRule, outbounds map[string]bool, final string, sets map[string]*RuleSet) (*Engine, []string, error) {
+	return compile(rules, outbounds, final, sets, false)
+}
+
+// chain_code 匹配器：只命中带这个入口链式成员编号的连接；编号必须是正整数。
+func TestChainCodeMatcher(t *testing.T) {
+	e, err := CompileStrict([]RawRule{
+		{OutboundTag: "a", Matcher: map[string]any{"chain_code": float64(1)}},
+		{OutboundTag: "b", Matcher: map[string]any{"chain_codes": []any{float64(2), float64(3)}}},
+	}, map[string]bool{"a": true, "b": true, "direct": true}, "direct", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for code, want := range map[int]string{0: "direct", 1: "a", 2: "b", 3: "b", 4: "direct"} {
+		if got := e.Match(Meta{Network: "tcp", ChainCode: code}); got != want {
+			t.Errorf("编号 %d 选 %q，期望 %q", code, got, want)
+		}
+	}
+	for _, bad := range []any{float64(0), float64(-1), "x"} {
+		if _, err := CompileStrict([]RawRule{{OutboundTag: "a", Matcher: map[string]any{"chain_code": bad}}}, map[string]bool{"a": true}, "a", nil); err == nil {
+			t.Errorf("chain_code=%v 应被拒绝", bad)
+		}
 	}
 }

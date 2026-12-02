@@ -1,19 +1,14 @@
-// [INPUT]: 依赖 vmess.go 的 vmessAdapter（经其 DataPlane 拨号）、vmess_codec.go 的 vmessBodyReader / newVMessAEADWriter / vmessWriteResponse、vmess_request.go 的 vmessDestination / vmessDestinationUDPAddr，依赖 sing 的 M.Socksaddr 地址编解码
-// [OUTPUT]: 包内提供 vmessMuxSession / vmessMuxStream、handleMux 与 mux 帧的读写（readVMessMuxHeader / readVMessMuxData）
-// [POS]: kernel 的 VMess 原生 mux：从 vmess.go 拆出，与 vless_mux.go 同一思路——mux 帧留在 NativeCore 内而不委托兼容内核；每条子流按 TCP / UDP 经 DataPlane 路由并计量
-// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-
 package kernel
 
 import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -39,6 +34,8 @@ type vmessMuxSession struct {
 	adapter *vmessAdapter
 	ctx     context.Context
 	user    core.User
+	// source 是外层连接的客户端地址，TCP 与 UDP 子流的路由元数据都带它（访问留证按它记来源）。
+	source  netip.Addr
 	writer  io.Writer
 	mu      sync.Mutex
 	streams map[uint16]*vmessMuxStream
@@ -48,23 +45,22 @@ type vmessMuxSession struct {
 type vmessMuxStream struct {
 	sessionID uint16
 	network   byte
-	dest      M.Socksaddr
-	pipeW     *io.PipeWriter
-	pipeR     *io.PipeReader
-	closed    chan struct{}
+	// dest 是建流时的目的地址，建好后只读（TCP 转发协程读它）。
+	dest M.Socksaddr
+	// udpDest 是 UDP 流当前的目的地址，只在 handleMux 主循环里读写。
+	udpDest M.Socksaddr
+	pipeW   *io.PipeWriter
+	pipeR   *io.PipeReader
+	closed  chan struct{}
 }
 
 func (a *vmessAdapter) handleMux(ctx context.Context, conn net.Conn, user core.User, body *vmessBodyReader, security byte) error {
-	if err := vmessWriteResponse(conn, body.key, body.nonce, 0, body.option); err != nil {
+	if err := body.writeResponse(conn); err != nil {
 		return err
 	}
-	var writer io.Writer = conn
-	if security == vmessSecAES128 || security == vmessSecChaCha {
-		keyHash := sha256.Sum256(body.key)
-		nonceHash := sha256.Sum256(body.nonce)
-		writer = newVMessAEADWriter(conn, vmessBodyAEAD(security, keyHash[:16]), nonceHash[:16], body.option)
-	}
-	session := &vmessMuxSession{adapter: a, ctx: ctx, user: user, writer: writer, streams: make(map[uint16]*vmessMuxStream)}
+	writer := body.responseWriter(conn)
+	source, _ := netip.ParseAddr(remoteIP(conn.RemoteAddr()))
+	session := &vmessMuxSession{adapter: a, ctx: ctx, user: user, source: source, writer: writer, streams: make(map[uint16]*vmessMuxStream)}
 	reader := bufio.NewReaderSize(body, 64*1024)
 	for {
 		streamID, status, option, network, destination, err := readVMessMuxHeader(reader)
@@ -113,39 +109,42 @@ func (a *vmessAdapter) handleMux(ctx context.Context, conn net.Conn, user core.U
 		if stream == nil {
 			continue
 		}
-		if dataDestination.IsValid() {
-			stream.dest = dataDestination
-		}
 		if stream.network == vmessMuxNetworkTCP {
 			if _, err := stream.pipeW.Write(data); err != nil {
 				session.removeStream(streamID, true)
 			}
 		} else {
+			// UDP 每个包可以带自己的目的地址（XUDP）。dest 只在这个主循环里读写，
+			// 以值传给转发协程：TCP 流的 dest 在建流时定下、之后不再改（原先这里
+			// 无条件回写 stream.dest，与已经起来的 TCP 转发协程读 dest 构成数据竞争）。
+			if dataDestination.IsValid() {
+				stream.udpDest = dataDestination
+			}
 			session.wg.Add(1)
-			go func(streamID uint16, stream *vmessMuxStream, payload []byte) {
+			go func(streamID uint16, stream *vmessMuxStream, dest M.Socksaddr, payload []byte) {
 				defer session.wg.Done()
-				if err := session.forwardMuxUDP(stream, payload); err != nil {
+				if err := session.forwardMuxUDP(stream, dest, payload); err != nil {
 					_ = session.writeClose(streamID, true)
 					session.removeStream(streamID, true)
 				}
-			}(streamID, stream, data)
+			}(streamID, stream, stream.udpDest, data)
 		}
 	}
 }
 
 func (s *vmessMuxSession) newStream(id uint16, network byte, destination M.Socksaddr) *vmessMuxStream {
 	reader, writer := io.Pipe()
-	stream := &vmessMuxStream{sessionID: id, network: network, dest: destination, pipeW: writer, pipeR: reader, closed: make(chan struct{})}
+	stream := &vmessMuxStream{sessionID: id, network: network, dest: destination, udpDest: destination, pipeW: writer, pipeR: reader, closed: make(chan struct{})}
 	s.mu.Lock()
 	s.streams[id] = stream
 	s.mu.Unlock()
 	s.wg.Add(1)
-	go func() {
+	goGuarded(nil, func() {
 		defer s.wg.Done()
 		if network == vmessMuxNetworkTCP {
 			s.forwardMuxTCP(stream)
 		}
-	}()
+	})
 	return stream
 }
 
@@ -155,7 +154,7 @@ func (s *vmessMuxSession) forwardMuxTCP(stream *vmessMuxStream) {
 		s.removeStream(stream.sessionID, true)
 		return
 	}
-	meta := route.Meta{Domain: stream.dest.Fqdn, IP: stream.dest.Addr, Port: stream.dest.Port, Network: "tcp", Protocol: "vmess-mux"}
+	meta := route.Meta{Domain: stream.dest.Fqdn, IP: stream.dest.Addr, Port: stream.dest.Port, Network: "tcp", Protocol: "vmess-mux", SourceIP: s.source, UserID: s.user.ID}
 	upstream, err := s.adapter.plane.DialTCP(s.ctx, meta, stream.dest)
 	if err != nil {
 		_ = s.writeClose(stream.sessionID, true)
@@ -164,18 +163,8 @@ func (s *vmessMuxSession) forwardMuxTCP(stream *vmessMuxStream) {
 	}
 	defer upstream.Close()
 	conn := &vmessMuxTCPConn{stream: stream, session: s}
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		_, _ = core.SpeedLimitedCopy(upstream, stream.pipeR, s.adapter.limiters.For(s.user))
-		if cw, ok := upstream.(interface{ CloseWrite() error }); ok {
-			_ = cw.CloseWrite()
-		}
-		wg.Done()
-	}()
-	go func() { _, _ = core.SpeedLimitedCopy(conn, upstream, s.adapter.limiters.For(s.user)); wg.Done() }()
-	wg.Wait()
-	_ = s.writeClose(stream.sessionID, false)
+	relayMuxTCP(&s.adapter.sessions, s.user, core.RelayOptions{Limiter: s.adapter.limiters.For(s.user)},
+		stream.pipeR, conn, func() error { return s.writeClose(stream.sessionID, false) }, upstream)
 	s.removeStream(stream.sessionID, false)
 }
 
@@ -192,17 +181,17 @@ func (c *vmessMuxTCPConn) Close() error {
 	return c.session.writeClose(c.stream.sessionID, false)
 }
 
-func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, payload []byte) error {
-	if !stream.dest.IsValid() {
+func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, dest M.Socksaddr, payload []byte) error {
+	if !dest.IsValid() {
 		return fmt.Errorf("vmess mux UDP destination missing")
 	}
-	meta := route.Meta{Domain: stream.dest.Fqdn, IP: stream.dest.Addr, Port: stream.dest.Port, Network: "udp", Protocol: "vmess-mux"}
-	upstream, err := s.adapter.plane.ListenUDP(s.ctx, meta, stream.dest)
+	meta := route.Meta{Domain: dest.Fqdn, IP: dest.Addr, Port: dest.Port, Network: "udp", Protocol: "vmess-mux", SourceIP: s.source, UserID: s.user.ID}
+	upstream, err := s.adapter.plane.ListenUDP(s.ctx, meta, dest)
 	if err != nil {
 		return err
 	}
 	defer upstream.Close()
-	destinationAddr, err := vmessDestinationUDPAddr(vmessDestination{Host: stream.dest.AddrString(), Domain: stream.dest.Fqdn, IP: stream.dest.Addr, Port: stream.dest.Port})
+	destinationAddr, err := vmessDestinationUDPAddr(vmessDestination{Host: dest.AddrString(), Domain: dest.Fqdn, IP: dest.Addr, Port: dest.Port})
 	if err != nil {
 		return err
 	}
@@ -215,7 +204,7 @@ func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, payload []byte) 
 	if err != nil {
 		return err
 	}
-	responseDestination := stream.dest
+	responseDestination := dest
 	if sourceAddr != nil {
 		if host, portText, splitErr := net.SplitHostPort(sourceAddr.String()); splitErr == nil {
 			if portValue, parseErr := strconv.ParseUint(portText, 10, 16); parseErr == nil {

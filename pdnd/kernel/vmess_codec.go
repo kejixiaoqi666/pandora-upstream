@@ -1,8 +1,3 @@
-// [INPUT]: 依赖标准库 crypto（aes / cipher / hmac / md5 / sha256）与 hash（fnv / crc 以外的摘要），依赖 golang.org/x/crypto 的 chacha20poly1305 与 sha3
-// [OUTPUT]: 包内提供 VMess 正文的明文 / AEAD 分块读写器、vmessBodyAEAD、vmessCommandKey、vmessKDF、vmessOpen、vmessValidHash、vmessWriteResponse、aesGCM
-// [POS]: kernel 的 VMess 编解码：从 vmess.go 拆出。正文按安全类型分块加解密，密钥与 nonce 由 VMess AEAD KDF 派生，响应头按请求密钥加密写回
-// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-
 package kernel
 
 import (
@@ -11,9 +6,11 @@ import (
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/md5"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"hash"
 	"hash/fnv"
 	"io"
@@ -29,86 +26,84 @@ type vmessBodyReader struct {
 	key, nonce       []byte
 	security, option byte
 	command          byte
-	authID           [16]byte
-	aead             *vmessAEADReader
-	plainChunks      *vmessPlainChunkReader
+	// respHeader 是请求头里的 V 字节（header[33]），响应头首字节必须原样回显：
+	// Xray 客户端逐字节核对，对不上就报 unexpected response header 断开。
+	respHeader byte
+	authID     [16]byte
+	chunks     *vmessAEADReader
 }
+
+// chunked 表示请求体是分块的。aes / chacha 恒分块；none 由 ChunkStream 选项决定
+// （Xray 的 none 开 ChunkStream + ChunkMasking，zero 与 sing-box 的 none 不分块）。
+func (r *vmessBodyReader) chunked() bool {
+	return r.security == vmessSecAES128 || r.security == vmessSecChaCha || r.option&vmessOptChunk != 0
+}
+
+// packet 对应 Xray 的 TransferTypePacket：UDP 每块就是一个包。
+func (r *vmessBodyReader) packet() bool { return r.command == vmessUDP }
 
 func (r *vmessBodyReader) Read(p []byte) (int, error) {
-	if r.security == vmessSecNone || r.security == vmessSecZero {
-		if r.command == vmessUDP {
-			if r.plainChunks == nil {
-				r.plainChunks = &vmessPlainChunkReader{upstream: r.reader}
-			}
-			return r.plainChunks.Read(p)
-		}
+	if !r.chunked() {
 		return r.reader.Read(p)
 	}
-	if r.aead == nil {
-		r.aead = newVMessAEADReader(r.reader, vmessBodyAEAD(r.security, r.key), r.nonce, r.option)
+	if r.chunks == nil {
+		var aead cipher.AEAD
+		if r.security == vmessSecAES128 || r.security == vmessSecChaCha {
+			aead = vmessBodyAEAD(r.security, r.key)
+		}
+		r.chunks = newVMessChunkReader(r.reader, aead, r.nonce, r.option, r.packet())
 	}
-	return r.aead.Read(p)
+	return r.chunks.Read(p)
 }
 
-type vmessPlainChunkReader struct {
-	upstream *bufio.Reader
-	pending  []byte
+// writeResponse 写 AEAD 响应头，首字节回显请求的 V 字节。
+func (r *vmessBodyReader) writeResponse(w io.Writer) error {
+	return vmessWriteResponse(w, r.key, r.nonce, r.respHeader, r.option)
 }
 
-func (r *vmessPlainChunkReader) Read(p []byte) (int, error) {
-	if len(r.pending) > 0 {
-		n := copy(p, r.pending)
-		r.pending = r.pending[n:]
-		return n, nil
+// responseWriter 按请求的安全类型与选项包装响应体写端：响应体的密钥与 IV 是
+// 请求体密钥与 IV 的 SHA-256 前 16 字节，分块、掩码、填充选项与请求一致。
+func (r *vmessBodyReader) responseWriter(w io.Writer) io.Writer {
+	if !r.chunked() {
+		return w
 	}
-	var length [2]byte
-	if _, err := io.ReadFull(r.upstream, length[:]); err != nil {
-		return 0, err
+	keyHash := sha256.Sum256(r.key)
+	nonceHash := sha256.Sum256(r.nonce)
+	var aead cipher.AEAD
+	if r.security == vmessSecAES128 || r.security == vmessSecChaCha {
+		aead = vmessBodyAEAD(r.security, keyHash[:16])
 	}
-	n := int(binary.BigEndian.Uint16(length[:]))
-	if n == 0 || n > 65535 {
-		return 0, fmt.Errorf("vmess UDP chunk length %d invalid", n)
-	}
-	data := make([]byte, n)
-	if _, err := io.ReadFull(r.upstream, data); err != nil {
-		return 0, err
-	}
-	written := copy(p, data)
-	if written < len(data) {
-		r.pending = append(r.pending, data[written:]...)
-	}
-	return written, nil
+	return newVMessChunkWriter(w, aead, nonceHash[:16], r.option, r.packet())
 }
 
-type vmessPlainChunkWriter struct {
-	mu       sync.Mutex
-	upstream io.Writer
-}
+// VMess 分块的数据路径不再逐块分配（1c1g 实测 vmess 的加解密每个数据块都要
+// 分配）：调用方缓冲装得下整块时读进去原地解密；装不下才借池里的块缓冲，
+// 剩余明文留在借来的缓冲里、取完即还。写方向在池里的缓冲上原地封装，长度头
+// 与密文一次写出（原先两次 Write，TLS 上就是两个记录）。
 
-func (w *vmessPlainChunkWriter) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if len(p) > 65535 {
-		p = p[:65535]
-	}
-	var length [2]byte
-	binary.BigEndian.PutUint16(length[:], uint16(len(p)))
-	if _, err := w.upstream.Write(length[:]); err != nil {
-		return 0, err
-	}
-	return w.upstream.Write(p)
-}
-
+// VMess 分块（Xray common/crypto 的 AuthenticationReader / ChunkStreamReader）：
+//
+//	[2 字节长度][密文（长度 - 填充）][填充]
+//
+// 长度可被 SHAKE128(IV) 流掩码（ChunkMasking）；GlobalPadding 时每块末尾追加
+// 0–63 字节随机填充，填充长度取自同一条 SHAKE 流，且先于长度掩码取（读写两侧
+// 次序必须与 Xray 一致，错一次后面全错）。aead 为 nil 是 none 安全类型的分块：
+// 没有认证标签，TCP 不加填充（ChunkStream），UDP 按包加填充（NoOp 认证器）。
+// 长度等于「标签 + 填充」即空块，表示对端写完。
 type vmessAEADReader struct {
-	upstream *bufio.Reader
-	gcm      cipher.AEAD
-	mask     sha3.ShakeHash
-	nonce    [12]byte
-	count    uint16
-	pending  []byte
+	upstream   *bufio.Reader
+	gcm        cipher.AEAD
+	mask       sha3.ShakeHash
+	padding    bool
+	nonce      [12]byte
+	count      uint16
+	pending    []byte
+	pendingBuf *[]byte
+	// done：已读到终止空块，之后一律 io.EOF。
+	done bool
 }
 
-func newVMessAEADReader(upstream *bufio.Reader, aead cipher.AEAD, nonce []byte, option byte) *vmessAEADReader {
+func newVMessChunkReader(upstream *bufio.Reader, aead cipher.AEAD, nonce []byte, option byte, packet bool) *vmessAEADReader {
 	var base [12]byte
 	copy(base[:], nonce)
 	var mask sha3.ShakeHash
@@ -116,46 +111,110 @@ func newVMessAEADReader(upstream *bufio.Reader, aead cipher.AEAD, nonce []byte, 
 		mask = sha3.NewShake128()
 		_, _ = mask.Write(nonce)
 	}
-	return &vmessAEADReader{upstream: upstream, gcm: aead, mask: mask, nonce: base}
+	padding := mask != nil && option&vmessOptPadding != 0 && (aead != nil || packet)
+	return &vmessAEADReader{upstream: upstream, gcm: aead, mask: mask, padding: padding, nonce: base}
+}
+
+// nextMask 取下一个 16 位长度掩码（不经 binary.Read，免一次分配）。
+func nextVMessMask(mask sha3.ShakeHash) (uint16, error) {
+	var b [2]byte
+	if _, err := io.ReadFull(mask, b[:]); err != nil {
+		return 0, err
+	}
+	return binary.BigEndian.Uint16(b[:]), nil
+}
+
+// vmessMaxPadding 是 GlobalPadding 每块填充长度的上界（Xray ShakeSizeParser.MaxPaddingLen）。
+const vmessMaxPadding = 64
+
+func (r *vmessAEADReader) overhead() int {
+	if r.gcm == nil {
+		return 0
+	}
+	return r.gcm.Overhead()
 }
 
 func (r *vmessAEADReader) Read(p []byte) (int, error) {
 	if len(r.pending) > 0 {
 		n := copy(p, r.pending)
 		r.pending = r.pending[n:]
+		if len(r.pending) == 0 && r.pendingBuf != nil {
+			base.PutFrameBuf(r.pendingBuf)
+			r.pendingBuf, r.pending = nil, nil
+		}
 		return n, nil
+	}
+	if r.done {
+		return 0, io.EOF
 	}
 	var rawLen [2]byte
 	if _, err := io.ReadFull(r.upstream, rawLen[:]); err != nil {
 		return 0, err
 	}
+	paddingLen := 0
+	if r.padding {
+		next, err := nextVMessMask(r.mask)
+		if err != nil {
+			return 0, err
+		}
+		paddingLen = int(next % vmessMaxPadding)
+	}
 	length := binary.BigEndian.Uint16(rawLen[:])
 	if r.mask != nil {
-		var maskCode uint16
-		if err := binary.Read(r.mask, binary.BigEndian, &maskCode); err != nil {
+		maskCode, err := nextVMessMask(r.mask)
+		if err != nil {
 			return 0, err
 		}
 		length ^= maskCode
 	}
-	if length < 16 || length > 65535 {
-		return 0, fmt.Errorf("vmess AES chunk length %d invalid", length)
+	if int(length) == r.overhead()+paddingLen {
+		// 空块：对端写完。认证标签与填充照样在线上，一并读掉，免得留给下一个
+		// 读者被当成下一块的长度。
+		if length > 0 {
+			if _, err := r.upstream.Discard(int(length)); err != nil {
+				return 0, err
+			}
+		}
+		r.done = true
+		return 0, io.EOF
 	}
-	ciphertext := make([]byte, length)
+	if int(length) < r.overhead()+paddingLen {
+		return 0, fmt.Errorf("vmess chunk length %d invalid", length)
+	}
+	var bp *[]byte
+	ciphertext := p
+	if len(p) < int(length) {
+		bp, ciphertext = base.GetFrameBuf(int(length))
+	}
+	ciphertext = ciphertext[:length]
 	if _, err := io.ReadFull(r.upstream, ciphertext); err != nil {
+		if bp != nil {
+			base.PutFrameBuf(bp)
+		}
 		return 0, err
 	}
-	binary.BigEndian.PutUint16(r.nonce[:2], r.count)
-	r.count++
-	plaintext, err := r.gcm.Open(nil, r.nonce[:], ciphertext, nil)
-	if err != nil {
-		return 0, fmt.Errorf("vmess AES chunk authentication failed: %w", err)
+	ciphertext = ciphertext[:int(length)-paddingLen]
+	plaintext := ciphertext
+	if r.gcm != nil {
+		binary.BigEndian.PutUint16(r.nonce[:2], r.count)
+		r.count++
+		var err error
+		plaintext, err = r.gcm.Open(ciphertext[:0], r.nonce[:], ciphertext, nil)
+		if err != nil {
+			if bp != nil {
+				base.PutFrameBuf(bp)
+			}
+			return 0, fmt.Errorf("vmess AES chunk authentication failed: %w", err)
+		}
 	}
-	if len(plaintext) == 0 {
-		return 0, io.EOF
+	if bp == nil {
+		return len(plaintext), nil
 	}
 	n := copy(p, plaintext)
 	if n < len(plaintext) {
-		r.pending = append(r.pending, plaintext[n:]...)
+		r.pending, r.pendingBuf = plaintext[n:], bp
+	} else {
+		base.PutFrameBuf(bp)
 	}
 	return n, nil
 }
@@ -165,11 +224,13 @@ type vmessAEADWriter struct {
 	upstream io.Writer
 	gcm      cipher.AEAD
 	mask     sha3.ShakeHash
+	padding  bool
+	packet   bool
 	nonce    [12]byte
 	count    uint16
 }
 
-func newVMessAEADWriter(upstream io.Writer, aead cipher.AEAD, nonce []byte, option byte) *vmessAEADWriter {
+func newVMessChunkWriter(upstream io.Writer, aead cipher.AEAD, nonce []byte, option byte, packet bool) *vmessAEADWriter {
 	var base [12]byte
 	copy(base[:], nonce)
 	var mask sha3.ShakeHash
@@ -177,35 +238,70 @@ func newVMessAEADWriter(upstream io.Writer, aead cipher.AEAD, nonce []byte, opti
 		mask = sha3.NewShake128()
 		_, _ = mask.Write(nonce)
 	}
-	return &vmessAEADWriter{upstream: upstream, gcm: aead, mask: mask, nonce: base}
+	padding := mask != nil && option&vmessOptPadding != 0 && (aead != nil || packet)
+	return &vmessAEADWriter{upstream: upstream, gcm: aead, mask: mask, padding: padding, packet: packet, nonce: base}
 }
+
+// vmessStreamChunk 是流式分块的单块明文上限；UDP 一个包一块，上限是长度字段能
+// 表示的最大值减去标签与填充。
+const (
+	vmessStreamChunk = 15000
+	vmessPacketChunk = 65535 - 16 - vmessMaxPadding
+)
 
 func (w *vmessAEADWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	limit := vmessStreamChunk
+	if w.packet {
+		limit = vmessPacketChunk
+	}
+	overhead := 0
+	if w.gcm != nil {
+		overhead = w.gcm.Overhead()
+	}
+	bp, _ := base.GetFrameBuf(2 + limit + overhead + vmessMaxPadding)
+	defer base.PutFrameBuf(bp)
 	written := 0
 	for len(p) > 0 {
 		chunk := p
-		if len(chunk) > 15000 {
-			chunk = chunk[:15000]
+		if len(chunk) > limit {
+			chunk = chunk[:limit]
 		}
-		binary.BigEndian.PutUint16(w.nonce[:2], w.count)
-		w.count++
-		ciphertext := w.gcm.Seal(nil, w.nonce[:], chunk, nil)
-		length := uint16(len(ciphertext))
+		out := (*bp)[:2]
+		if w.gcm != nil {
+			binary.BigEndian.PutUint16(w.nonce[:2], w.count)
+			w.count++
+			out = w.gcm.Seal(out, w.nonce[:], chunk, nil)
+		} else {
+			out = append(out, chunk...)
+		}
+		paddingLen := 0
+		if w.padding {
+			next, err := nextVMessMask(w.mask)
+			if err != nil {
+				return written, err
+			}
+			paddingLen = int(next % vmessMaxPadding)
+		}
+		length := uint16(len(out) - 2 + paddingLen)
 		if w.mask != nil {
-			var maskCode uint16
-			if err := binary.Read(w.mask, binary.BigEndian, &maskCode); err != nil {
+			maskCode, err := nextVMessMask(w.mask)
+			if err != nil {
 				return written, err
 			}
 			length ^= maskCode
 		}
-		var header [2]byte
-		binary.BigEndian.PutUint16(header[:], length)
-		if _, err := w.upstream.Write(header[:]); err != nil {
-			return written, err
+		binary.BigEndian.PutUint16(out[:2], length)
+		if paddingLen > 0 {
+			// 填充明文上线：用密码学随机数，免得泄露 PRNG 状态（Xray 同此）。
+			start := len(out)
+			out = out[:start+paddingLen]
+			if _, err := rand.Read(out[start:]); err != nil {
+				return written, err
+			}
 		}
-		if _, err := w.upstream.Write(ciphertext); err != nil {
+		if _, err := w.upstream.Write(out); err != nil {
 			return written, err
 		}
 		written += len(chunk)

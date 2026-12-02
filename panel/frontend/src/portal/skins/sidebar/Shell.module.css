@@ -1,0 +1,430 @@
+/* 左侧栏 + 顶栏外框（Vitayr / aurora 共用）。颜色全走令牌与皮肤变量：
+   --side-bg / --side-border / --side-on-bg / --side-on-fg（选中项）/ --top-bg，各自的 skin.css 给值，这里只给缺省。 */
+.app {
+  min-height: 100vh;
+  background: var(--page-bg);
+}
+
+.side {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: 232px;
+  padding: 18px 14px 20px;
+  background: var(--side-bg, var(--surface));
+  border-right: 1px solid var(--side-border, var(--border));
+  overflow-y: auto;
+}
+
+.sideTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px 22px;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--side-text, var(--text));
+  text-decoration: none;
+}
+
+.logo:hover {
+  color: var(--side-text, var(--text));
+  text-decoration: none;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.navGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.groupLabel {
+  padding: 8px 12px 4px;
+  font-size: 0.75rem;
+  color: var(--side-text-3, var(--text-3));
+}
+
+.navA {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: var(--side-radius, 8px);
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+  color: var(--side-text-2, var(--text-2));
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+
+.navA:hover {
+  color: var(--side-text, var(--text));
+  background: var(--side-hover, var(--surface-2));
+  text-decoration: none;
+}
+
+.navOn,
+.navOn:hover {
+  color: var(--side-on-fg, var(--on-brand));
+  background: var(--side-on-bg, var(--brand));
+  font-weight: 600;
+}
+
+.count {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.71875rem;
+  background: var(--danger);
+  color: var(--on-danger, #fff);
+}
+
+.navOn .count {
+  background: var(--side-on-fg, var(--on-brand));
+  color: var(--side-on-bg, var(--brand));
+}
+
+.body {
+  margin-left: 232px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 32px;
+  background: var(--top-bg, var(--page-bg));
+  border-bottom: 1px solid var(--top-border, transparent);
+}
+
+.title {
+  margin: 0;
+  font-size: calc(1.25rem * var(--ts-l, 1));
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.back {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.iconBtn:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+.iconBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 汉堡与抽屉的关闭按钮只在手机有（写在 .iconBtn 之后，同优先级靠顺序盖住 inline-flex） */
+.menuBtn,
+.closeBtn {
+  display: none;
+}
+
+/* Vitayr 原版侧栏没有分组名；aurora 有 */
+:global(:root[data-skin='vitayr']) .groupLabel {
+  display: none;
+}
+
+.acct {
+  position: relative;
+}
+
+.me {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px 0 4px;
+  border-radius: 99px;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.me:hover,
+.me[aria-expanded='true'] {
+  background: var(--surface-3);
+}
+
+.me:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.meName {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  font-weight: 600;
+}
+
+.meChev {
+  color: var(--text-3);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: 244px;
+  padding: 6px;
+  border-radius: var(--card-radius, 12px);
+  background: var(--surface);
+  border: 1px solid var(--popover-border);
+  box-shadow: var(--popover-shadow);
+}
+
+.menuHead {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px 10px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.menuHead b {
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuHead small {
+  color: var(--text-3);
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menuItem:hover {
+  background: var(--brand-tint);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.menuValue {
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.menuOut {
+  color: var(--danger);
+}
+
+.menuOut:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.main {
+  flex: 1;
+  padding: 8px 32px 72px;
+}
+
+.col {
+  max-width: 1200px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: rise 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.wide {
+  max-width: 1200px;
+}
+
+.headAside:empty {
+  display: none;
+}
+
+.scrim {
+  display: none;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 959px) {
+  .side {
+    width: 272px;
+    transform: translateX(-100%);
+    transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
+    box-shadow: none;
+  }
+
+  .sideOpen {
+    transform: none;
+    box-shadow: 0 20px 60px -20px color-mix(in srgb, var(--shade) 60%, transparent);
+  }
+
+  .closeBtn {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+  }
+
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    background: var(--scrim);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+
+  .scrimOn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .body {
+    margin-left: 0;
+  }
+
+  .top {
+    height: 56px;
+    padding: 0 12px 0 8px;
+    gap: 6px;
+  }
+
+  .menuBtn {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+  }
+
+  .iconBtn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .me {
+    height: 44px;
+  }
+
+  .meName {
+    display: none;
+  }
+
+  .title {
+    font-size: calc(1.125rem * var(--ts-l, 1));
+  }
+
+  .main {
+    padding: 6px 14px 40px;
+  }
+
+  .navA,
+  .menuItem,
+  .back {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .col,
+  .side,
+  .scrim {
+    animation: none;
+    transition: none;
+  }
+}

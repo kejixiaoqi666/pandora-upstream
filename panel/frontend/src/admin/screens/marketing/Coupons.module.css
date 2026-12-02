@@ -1,109 +1,111 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 的令牌
- * [OUTPUT]: 对外提供 Coupons.tsx 用到的类名
- * [POS]: admin/screens/marketing 优惠券列表的网格（设计稿六列：优惠码 / 优惠 / 适用套餐 / 使用 / 有效期至 / 启用），行高 46、表头 36、展开区左缩进 32；最窄 720，窄屏在面板里横向滚动
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
-.grid {
-  display: grid;
-  grid-template-columns: minmax(150px, 1.2fr) 110px minmax(120px, 1fr) 110px 110px 60px;
-  gap: var(--space-12);
-  align-items: center;
-  min-width: 720px;
-  padding: 0 var(--space-16);
-}
-
-.head {
-  height: 36px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-}
-
-.row {
-  border-bottom: 1px solid var(--border);
-}
-
-.row:last-child {
-  border-bottom: 0;
-}
-
-.line {
-  min-height: 46px;
-}
-
-.code {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-button.code {
-  cursor: pointer;
-}
-
-button.code:hover .codeText {
-  text-decoration: underline;
-}
-
-.codeText {
-  font-family: var(--font-mono);
-  font-weight: var(--fw-medium);
-}
-
-.chevron {
-  width: 12px;
-  color: var(--text-3);
-  transition: transform 0.15s;
-}
-
-.open .chevron {
-  transform: rotate(180deg);
-}
-
-.usage {
+.container {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 16px;
 }
 
-.end {
+/* 已过期、已用完等不可切换状态的整行淡显（样稿 tr.dimrow） */
+.dimRow td {
+  opacity: 0.5;
+}
+
+.codeCell {
+  min-width: 0;
+}
+
+.codeMain {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.codeSub {
+  display: block;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 优惠文案允许换行（立减 + 封顶等可能不止一段） */
+.offCell {
+  white-space: normal;
+}
+
+.cellDim {
+  color: var(--text-2);
+}
+
+.numCell {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.toggleCell {
   display: flex;
   justify-content: flex-end;
 }
 
-.log {
-  min-width: 720px;
-  padding: 6px var(--space-16) var(--space-12) var(--space-32);
-  background: var(--surface-2);
+/* 表尾（样稿 .tfoot）：左计数、右分页 */
+
+
+
+.empty {
+  padding: 40px 0;
+  color: var(--text-3);
+  text-align: center;
 }
 
-.logTitle {
-  padding: 6px 0;
-  color: var(--text-2);
-  font-size: var(--fs-caption);
+.section {
+  margin-top: 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
 }
 
-.logRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 150px 110px 110px;
-  gap: 10px;
-  padding: 6px 0;
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-caption);
+.section:first-child {
+  margin-top: 0;
 }
 
-.right {
+.summaryRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -6px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.summaryLabel {
+  flex: none;
+  color: var(--text-3);
+}
+
+.summaryValue {
+  flex: 1;
+  min-width: 0;
   text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.summaryValueMono {
+  font-family: var(--font-mono);
+}
+
+.summaryValueMuted {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+}
+
+.logNote {
+  padding: 12px 0;
+  color: var(--text-3);
+  font-size: 12px;
 }
 
 .reverted {
@@ -111,15 +113,82 @@ button.code:hover .codeText {
   text-decoration: line-through;
 }
 
+.faint {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.plansGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px 12px;
+}
+
 .sample {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 4px;
   max-height: 180px;
   overflow: auto;
-  padding: 10px var(--space-12);
-  border-radius: var(--radius-md);
+  padding: 10px 12px;
   background: var(--surface-3);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: 12px;
+}
+
+.fieldCol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 行末：「详情」文字动作 + 「⋯」菜单，靠右排一行（同用户列表） */
+.rowActs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.rowLink {
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowLink:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+/* 手机只留「⋯」，点整行进详情 */
+@media (max-width: 639px) {
+  .rowLink {
+    display: none;
+  }
+}
+
+.menuTrigger {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menuTrigger:hover {
+  background: var(--surface-3);
+  color: var(--text);
 }

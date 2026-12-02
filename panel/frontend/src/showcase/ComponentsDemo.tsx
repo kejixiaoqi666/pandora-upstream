@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 ../ui 的全部组件与 useToast，依赖 ../core/theme 的 useTheme / setTheme，依赖 ./Showcase.module.css
- * [OUTPUT]: 对外提供 ComponentsDemo
- * [POS]: showcase 的组件演示区，按设计规范 05「组件」的顺序排列；每个组件的全部变体都在这里，可以切主题、切入口、调窗口宽度逐一对照
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { useState, type Key, type ReactNode } from 'react'
 import { setTheme, useTheme } from '../core/theme'
 import {
@@ -173,7 +167,7 @@ export function ComponentsDemo() {
             <div className={`num ${css.bigNumber}`}>¥128.00</div>
             <a href="#top">充值 →</a>
           </Card>
-          <Card title="节点池" extra={<Button size="xs">编辑</Button>}>
+          <Card title="权限组" extra={<Button size="xs">编辑</Button>}>
             <div className={css.muted}>香港 · 4 个节点 · 绑定 标准版、专业版</div>
           </Card>
         </div>
@@ -300,7 +294,7 @@ export function ComponentsDemo() {
       <Modal
         open={modal === 'reauth'}
         onClose={() => setModal(null)}
-        eyebrow="敏感操作 · 需要重新认证"
+        eyebrow="敏感操作"
         title="发布配置到全部节点"
         actions={
           <>

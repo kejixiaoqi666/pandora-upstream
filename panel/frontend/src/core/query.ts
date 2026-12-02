@@ -1,20 +1,14 @@
-/**
- * [INPUT]: 依赖 @tanstack/react-query 的 QueryClient，依赖 ./api 的 ApiError / isApiError
- * [OUTPUT]: 对外提供 REALTIME_TOPICS 与 RealtimeTopic、createQueryClient、shouldRetryQuery、createRealtimeInvalidator；为 react-query 登记 ApiError 为默认错误类型、queryMeta.topics
- * [POS]: core 的服务端状态层：页面的读用 useQuery、写用 useMutation，都经 api.ts 取数；sse.ts 的事件经这里的失效器变成按 topic 的查询失效
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { QueryClient } from '@tanstack/react-query'
 import type { ApiError } from './api'
 import { isApiError } from './api'
 
 // ---------------------------------------------------------------------------
-// 实时 topic：platform/realtime/listener.go 的 topicFor，外加 admin / public 的
-// tickets.go 直接发到用户频道的 ticket.updated，以及 admin handlers.go 降级开关
-// 切换后直接发到管理端频道的 switches.changed（R58）。事件只是「哪块该刷新」
+// 实时 topic：与 Go panel/internal/pkg/realtime/realtime.go 的 Topic* 常量逐个对应，
+// 守卫是 realtime 包的 TestRealtimeTopicsMatchFrontend。事件只是「哪块该刷新」
 // 的信号，不带业务内容；查询在 meta.topics 里声明自己关心哪些 topic，
 // 失效器按它精确失效，页面之间互不知道对方。
 // ---------------------------------------------------------------------------
+/** @public 本文件外无人引用也要导出：Go 侧 TestRealtimeTopicsMatchFrontend 按源码比对这张表 */
 export const REALTIME_TOPICS = [
   'orders.changed',
   'subscriptions.changed',
@@ -22,22 +16,23 @@ export const REALTIME_TOPICS = [
   'plans.changed',
   'nodes.changed',
   'announcements.changed',
-  'data.changed',
   'ticket.updated',
   'switches.changed',
+  'alerts.changed',
 ] as const
-export type RealtimeTopic = (typeof REALTIME_TOPICS)[number]
+type RealtimeTopic = (typeof REALTIME_TOPICS)[number]
 
 declare module '@tanstack/react-query' {
   interface Register {
     defaultError: ApiError | Error
-    queryMeta: { topics?: readonly RealtimeTopic[] }
+    // persist：结果存进浏览器快照（core/snapshot.ts），只给不含个人信息的汇总数据用
+    queryMeta: { topics?: readonly RealtimeTopic[]; persist?: boolean }
   }
 }
 
 // ---------------------------------------------------------------------------
 // 重试：网络失败 api.ts 已经按退避重发过，这里只对 5xx 再补一次；
-// 4xx（含 404 无权限、401 会话失效）重试没有意义。写操作一律不在这一层重试：
+// 4xx（含 404 不存在、401 会话失效）重试没有意义。写操作一律不在这一层重试：
 // 重发要复用幂等键，由 api.ts 在同一次调用内完成。
 // ---------------------------------------------------------------------------
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
@@ -49,7 +44,10 @@ export function createQueryClient(): QueryClient {
     defaultOptions: {
       queries: {
         retry: shouldRetryQuery,
-        staleTime: 30_000,
+        // 缓存放长：切页签、切模块再回来直接用缓存、不闪骨架。数据变了靠 SSE 事件按 topic 失效，
+        // 不走 SSE 的页面自己设 refetchInterval 或更短的 staleTime；窗口重新聚焦时过期的才重取
+        staleTime: 120_000,
+        gcTime: 30 * 60_000,
       },
       mutations: { retry: false },
     },
@@ -57,12 +55,14 @@ export function createQueryClient(): QueryClient {
 }
 
 // ---------------------------------------------------------------------------
-// 失效器：同一 topic 2 秒节流——节点每次上报流量都会给全租户推一条
-// subscriptions.changed（quota_balances 没有 user_id），不节流就是一场刷新风暴。
+// 失效器：同一 topic 2 秒节流——批量写（批量启停节点、发布配置）会在一瞬间推来
+// 成百上千条同 topic 事件，不节流就是一场刷新风暴。高频写的源头已在库里掐掉：
+// 流量余额不挂通知（迁移 00076），节点心跳不发 nodes.changed（迁移 00110，
+// 在线人数、负载这类实时指标由查询自己的 refetchInterval 定时刷新）。
 // 首个事件立即失效，窗口内再来的合并成窗口结束时的一次。
 // 重连时事件已丢失、id 不能续传，直接失效全部查询（react-query 只重拉活跃的）。
 // ---------------------------------------------------------------------------
-export interface RealtimeInvalidator {
+interface RealtimeInvalidator {
   onEvent(topic: string): void
   onReconnect(): void
   dispose(): void

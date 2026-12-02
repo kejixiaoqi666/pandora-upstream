@@ -1,8 +1,3 @@
-// [INPUT]: 依赖 kernel 的 ParseXHTTPConfig / XHTTPServer.ServeH3Reality 起服务端，go 工具链编译 main.go 为独立进程
-// [OUTPUT]: 对外提供 TestVLESSTCPHeader 与 TestProcessProbeRoundTrip（真实 OS 进程经 REALITY-over-HTTP/3 往返）
-// [POS]: pandora-h3-probe 的验收缝：先 go build（3 分钟上限）再以 20s 上限运行产物，CI 专用步骤 -count=3 复用构建缓存
-// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-
 package main
 
 import (
@@ -27,6 +22,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/kernel"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 )
 
 func TestVLESSTCPHeader(t *testing.T) {
@@ -82,11 +78,11 @@ func TestProcessProbeRoundTrip(t *testing.T) {
 	}
 	var shortID [8]byte
 	copy(shortID[:], []byte("probe001"))
-	xhttpConfig, err := kernel.ParseXHTTPConfig(map[string]any{"path": "/xhttp", "mode": "stream-one"})
+	xhttpConfig, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp", "mode": "stream-one"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	xhttp := kernel.XHTTPServer{Config: xhttpConfig, Handler: func(_ context.Context, session kernel.XHTTPSession) error {
+	xhttp := xhttp.Server{Config: xhttpConfig, Handler: func(_ context.Context, session xhttp.Session) error {
 		payload, readErr := io.ReadAll(session.Body)
 		if readErr != nil {
 			return readErr

@@ -4,10 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
+	"log/slog"
 	"net"
+	"strings"
 	"sync"
 
+	"golang.org/x/time/rate"
+
+	"github.com/aegispanel/nodeagent/access"
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -30,6 +37,28 @@ type NativeCore struct {
 	seq      uint64
 	applyMu  sync.Mutex
 	applyTag map[string]*sync.Mutex
+	// connErrors 是全部入站共用的连接失败日志出口，见 connerror_log.go。
+	connErrors *connErrorLogSink
+	// certs 给 acme 入站取证书，经 SetCertSource 装配；nil 时 acme 入站报 cert_pending。
+	certs core.CertSource
+	// access 是访问留证记录器，经 SetAccessRecorder 装配；nil 表示关闭（缺省），数据面入口什么都不做。
+	access *access.Recorder
+	// audits 是审计规则命中计数（audit_hits.go），按入站 tag 分开，上报节拍取走。
+	audits auditStore
+	// ports 是进程级端口登记表：(端口, L4) → 占着它的入站 tag。tagPorts 是每个
+	// 入站当前名下的全部键。都由 mu 保护，见 port_claims.go。
+	ports    map[portKey]string
+	tagPorts map[string][]portKey
+	// owners 记每个入站属于哪个面板的哪个节点，只用于冲突文案（SetInboundOwner）。
+	owners map[string]inboundOwner
+	// retiredTraffic 是已退场入站（换代、删除、关停）还没交出去的流量，按 tag 记，
+	// 下一次 GetTraffic 一并取走。由 mu 保护。
+	retiredTraffic map[string][]core.UserTraffic
+	// limiters 按面板作用域（tag 前缀）共用的按用户限速桶：同一面板的各入站共用一份，
+	// 用户同时连多个入站也只有一个桶。由 mu 保护，见 limiter_scope.go。
+	limiters map[string]*core.SpeedLimiters
+	// quotas 按面板作用域共用的按用户上游连接名额（批 2a，conn_quota.go）。由 mu 保护。
+	quotas map[string]*connQuota
 }
 
 type nativeInbound struct {
@@ -45,6 +74,33 @@ type nativeInbound struct {
 type routedDataPlane struct {
 	mu      sync.RWMutex
 	current *Runtime
+	// tag 是这个入站的完整标签（多面板时带面板前缀），rec 是访问留证记录器（nil 为关闭）。
+	tag string
+	rec *access.Recorder
+	// audits 是内核的审计计数表（审计规则命中时记一次，见 audit_hits.go）。
+	audits *auditStore
+	// quota 是本面板作用域的按用户上游连接名额（conn_quota.go）。
+	quota *connQuota
+	// bw 是这个入站的总带宽令牌桶（node_bandwidth.go），nil = 不限。
+	bw *rate.Limiter
+}
+
+// recordAccess 在连接建立处记一笔访问：只做一次非阻塞入队，账号未知（UserID 为 0）不记。
+// 审计规则的命中也在这里计（r 是选出站时用的运行时）。
+func (p *routedDataPlane) recordAccess(r *Runtime, meta route.Meta, destination M.Socksaddr, failed bool) {
+	p.countAudit(r, meta)
+	if p.rec == nil || meta.UserID <= 0 {
+		return
+	}
+	host := strings.ToLower(meta.Domain)
+	switch {
+	case host != "":
+	case meta.IP.IsValid():
+		host = meta.IP.String()
+	default:
+		host = strings.ToLower(destination.AddrString())
+	}
+	p.rec.Record(access.Key{UserID: meta.UserID, Src: meta.SourceIP, Inbound: p.tag, Host: host, Port: meta.Port, Network: meta.Network}, failed)
 }
 
 func (p *routedDataPlane) swap(next *Runtime) *Runtime {
@@ -55,6 +111,17 @@ func (p *routedDataPlane) swap(next *Runtime) *Runtime {
 	return old
 }
 
+// SelectRoute 报告 meta 按当前路由会走哪个出站；还没有生效的运行时就 ok=false（SS UDP 按目标复查路由用）。
+func (p *routedDataPlane) SelectRoute(meta route.Meta) (string, bool) {
+	p.mu.RLock()
+	r := p.current
+	p.mu.RUnlock()
+	if r == nil {
+		return "", false
+	}
+	return r.Select(meta), true
+}
+
 func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.Conn, error) {
 	p.mu.RLock()
 	r := p.current
@@ -62,7 +129,25 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	return r.DialTCP(ctx, meta, destination)
+	release, ok := p.quota.acquire(meta.UserID)
+	if !ok {
+		return nil, errConnLimit
+	}
+	// 名额随上游连接的租约归还（outbound.WithCloseHook），拨号失败当场还。
+	ctx = outbound.WithCloseHook(ctx, release)
+	// 规则用得上嗅探信息时先嗅探再拨号（sniff_conn.go），访问留证在拨号时记。
+	if r.engine.NeedsSniff(meta) {
+		return limitTCP(newSniffConn(ctx, p, r, meta, destination, release), p.bw), nil
+	}
+	conn, err := r.DialTCP(ctx, meta, destination)
+	p.recordAccess(r, meta, destination, err != nil)
+	if err != nil && release != nil {
+		release()
+	}
+	if err == nil {
+		conn = limitTCP(conn, p.bw)
+	}
+	return conn, base.MarkConnError(base.ConnErrUpstream, err)
 }
 
 func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
@@ -72,23 +157,62 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	return r.ListenUDP(ctx, meta, destination)
+	release, ok := p.quota.acquire(meta.UserID)
+	if !ok {
+		return nil, errConnLimit
+	}
+	ctx = outbound.WithCloseHook(ctx, release)
+	// UDP 同样按需嗅探 QUIC（sniff_packet.go），访问留证在建上游时记。
+	if r.engine.NeedsSniff(meta) {
+		return limitUDP(newSniffPacketConn(ctx, p, r, meta, destination, release), p.bw), nil
+	}
+	conn, err := r.ListenUDP(ctx, meta, destination)
+	p.recordAccess(r, meta, destination, err != nil)
+	if err != nil && release != nil {
+		release()
+	}
+	if err == nil {
+		conn = limitUDP(conn, p.bw)
+	}
+	return conn, base.MarkConnError(base.ConnErrUpstream, err)
 }
 
-func NewNativeCore(registry *AdapterRegistry) *NativeCore {
+// NewNativeCoreWithLogger 是生产入口：main.go 把 installLogger 装好的 logger 直接传进来，
+// 入站连接失败与进程其余日志同级别、同格式、同一个出口。log 为 nil 时用 slog.Default()。
+func NewNativeCoreWithLogger(registry *AdapterRegistry, log *slog.Logger) *NativeCore {
 	if registry == nil {
 		registry = NewDefaultAdapterRegistry()
 	}
+	if log == nil {
+		log = slog.Default()
+	}
 	return &NativeCore{
-		registry: registry,
-		inbounds: make(map[string]*nativeInbound),
-		desired:  make(map[string]uint64),
-		applyTag: make(map[string]*sync.Mutex),
+		registry:   registry,
+		inbounds:   make(map[string]*nativeInbound),
+		desired:    make(map[string]uint64),
+		applyTag:   make(map[string]*sync.Mutex),
+		connErrors: newConnErrorLogSink(log, connErrorLogBurst, connErrorLogWindow),
+		ports:      make(map[portKey]string),
+		tagPorts:   make(map[string][]portKey),
+		owners:     make(map[string]inboundOwner),
+
+		retiredTraffic: make(map[string][]core.UserTraffic),
 	}
 }
 
+// adapterHooks 是两处 adapter.Start（新起与回滚恢复）共用的钩子装配，
+// 保证恢复出来的旧入站同样有失败观测，不会因为走了回滚分支就重新变哑。
+func (c *NativeCore) adapterHooks(plane DataPlane) AdapterHooks {
+	return AdapterHooks{DataPlane: plane, OnConnError: c.connErrors.Report, Certs: c.certs}
+}
+
+// SetCertSource 装配自动申请证书的来源（main 在装第一个入站之前调用一次，之后不再改）。
+func (c *NativeCore) SetCertSource(src core.CertSource) { c.certs = src }
+
+// SetAccessRecorder 装配访问留证记录器（main 在装第一个入站之前调用一次，之后不再改；传 nil 即关闭）。
+func (c *NativeCore) SetAccessRecorder(r *access.Recorder) { c.access = r }
+
 var _ core.Core = (*NativeCore)(nil)
-var _ core.InboundReadiness = (*NativeCore)(nil)
 
 func (c *NativeCore) Type() string { return "pandora-native" }
 
@@ -120,10 +244,10 @@ func (c *NativeCore) InboundReady(tag string) error {
 }
 
 // CapabilityReport exposes the immutable protocol contract without exposing
-// adapter instances or compatibility-core state. It is safe to call before
+// adapter instances. It is safe to call before
 // Start and is intended for panel/node negotiation and diagnostics.
 func (c *NativeCore) CapabilityReport() NativeCapabilityReport {
-	return NativeCapabilityReportFor(true)
+	return BuildNativeCapabilityReport()
 }
 
 func (c *NativeCore) Start(ctx context.Context) error {
@@ -143,38 +267,28 @@ func (c *NativeCore) Start(ctx context.Context) error {
 	return nil
 }
 
+// Close 关停全部入站。需要最后一轮流量的调用方用 CloseAndDrainTraffic。
+// 入站全部关完再收日志出口，关闭过程中的最后几条失败也能进摘要。
 func (c *NativeCore) Close() error {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return nil
-	}
-	c.closed = true
-	inbounds := make([]*nativeInbound, 0, len(c.inbounds))
-	for tag, in := range c.inbounds {
-		inbounds = append(inbounds, in)
-		delete(c.inbounds, tag)
-	}
-	c.mu.Unlock()
-
-	var first error
-	for _, in := range inbounds {
-		if err := closeNativeInbound(in); err != nil && first == nil {
-			first = err
-		}
-	}
-	return first
+	_, err := c.CloseAndDrainTraffic()
+	return err
 }
 
 func (c *NativeCore) AddInbound(cfg *core.InboundConfig) error {
-	return c.applyInbound(cfg, nil)
+	return c.applyInbound(cfg, nil, nil)
 }
 
 func (c *NativeCore) ApplyInbound(cfg *core.InboundConfig, routing *core.Routing) error {
-	return c.applyInbound(cfg, routing)
+	return c.applyInbound(cfg, routing, nil)
 }
 
-func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing) error {
+// ApplyInboundWithUsers 同 ApplyInbound，但先把 users 装进新适配器、再开始 accept
+// （startup_users.go）：冷启动与入站重建时不再有「监听开了、名单还是空的」窗口。
+func (c *NativeCore) ApplyInboundWithUsers(cfg *core.InboundConfig, routing *core.Routing, users []core.User) error {
+	return c.applyInbound(cfg, routing, users)
+}
+
+func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing, users []core.User) error {
 	if cfg == nil {
 		return fmt.Errorf("入站配置不能为空")
 	}
@@ -188,15 +302,22 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		return fmt.Errorf("入站 %s 端口 %d 无效", cfg.Tag, cfg.Port)
 	}
 	c.mu.RLock()
-	ctx, started, closed := c.ctx, c.started, c.closed
+	started, closed := c.started, c.closed
 	c.mu.RUnlock()
 	if closed || !started {
 		return fmt.Errorf("原生内核尚未启动或已关闭")
 	}
 
+	// 端口先到先得：别的入站占着这些端口键就不启动，也不碰占着的那个。
+	// 放在构造适配器之前，节点按退避重试时每次的代价只是一次查表。
+	keys := inboundPortKeys(cfg)
 	c.mu.RLock()
 	_, previousExists := c.inbounds[cfg.Tag]
+	conflict := c.portConflictLocked(keys, cfg.Tag)
 	c.mu.RUnlock()
+	if conflict != nil {
+		return &core.ConfigApplyError{Err: conflict, PreviousPreserved: previousExists}
+	}
 
 	// Validate the entire candidate before advancing desired. Otherwise a
 	// malformed later update can supersede a valid generation still starting.
@@ -205,6 +326,11 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 	if err != nil {
 		return &core.ConfigApplyError{Err: err, PreviousPreserved: previousExists}
 	}
+	c.shareLimiters(adapter, cfg)
+	// 名单装不上（某个用户凭据格式不对之类）不挡入站本身：与原先「装完入站再
+	// 同步用户」失败时一样，入站照起、名单留给下一轮同步，错误单独交回。
+	usersErr := preloadUsers(adapter, users)
+	c.connQuotaFor(cfg.Tag).setUsers(users)
 	// Compile the complete routing generation before touching the old listener.
 	// A malformed route must not turn a configuration update into an outage.
 	runtime, err := Build(routing)
@@ -219,10 +345,22 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		_ = adapter.Close()
 		return fmt.Errorf("native core is not started or is closed")
 	}
+	// 再查一次并登记：上面查表到这里之间，别的入站可能抢先登记了同一个键。
+	if conflict := c.portConflictLocked(keys, cfg.Tag); conflict != nil {
+		c.mu.Unlock()
+		_ = runtime.Close()
+		_ = adapter.Close()
+		return &core.ConfigApplyError{Err: conflict, PreviousPreserved: previousExists}
+	}
+	// 先登记新端口键，起来之后才释放旧端口键（换端口时旧键在新入站就绪前仍归本入站）。
+	oldKeys, hadOldKeys := c.tagPorts[cfg.Tag]
+	for _, k := range keys {
+		c.ports[k] = cfg.Tag
+	}
 	c.seq++
 	spec.Generation = c.seq
 	c.desired[cfg.Tag] = spec.Generation
-	ctx = c.ctx
+	ctx := c.ctx
 	c.mu.Unlock()
 
 	// 替换同一个 tag 之前必须先把旧入站关掉。
@@ -244,23 +382,42 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 	c.mu.Unlock()
 	if previous != nil {
 		_ = closeNativeInbound(previous)
+		c.stashRetiredTraffic(cfg.Tag, previous)
 	}
 
-	plane := &routedDataPlane{current: runtime}
-	if err := adapter.Start(ctx, spec, AdapterHooks{DataPlane: plane}); err != nil {
+	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access, audits: &c.audits, quota: c.connQuotaFor(cfg.Tag), bw: newNodeBandwidth(cfg)}
+	if err := adapter.Start(ctx, spec, c.adapterHooks(plane)); err != nil {
 		_ = runtime.Close()
 		_ = adapter.Close()
-		startErr := fmt.Errorf("启动原生协议 %s: %w", cfg.Protocol, err)
+		startErr := fmt.Errorf("启动原生协议 %s: %w", cfg.Protocol, asExternalPortInUse(keys, err))
 		if previous == nil {
+			// 没有旧入站可回退：这个 tag 名下不该再留任何登记。
+			c.mu.Lock()
+			c.releasePortsLocked(cfg.Tag, keys, nil)
+			if hadOldKeys {
+				c.releasePortsLocked(cfg.Tag, oldKeys, nil)
+			}
+			delete(c.tagPorts, cfg.Tag)
+			c.mu.Unlock()
 			return startErr
 		}
 		restored, restoreErr := c.restoreInbound(ctx, previous, spec.Generation)
 		if restoreErr != nil {
+			// 新旧都没起来：这个入站已不在服务，名下的端口键一并让出。
+			c.mu.Lock()
+			c.releasePortsLocked(cfg.Tag, keys, nil)
+			if hadOldKeys {
+				c.releasePortsLocked(cfg.Tag, oldKeys, nil)
+			}
+			delete(c.tagPorts, cfg.Tag)
+			c.mu.Unlock()
 			return errors.Join(startErr, fmt.Errorf("restore previous inbound: %w", restoreErr))
 		}
 		c.mu.Lock()
 		if !c.closed && c.desired[cfg.Tag] == spec.Generation {
 			c.inbounds[cfg.Tag] = restored
+			// 旧入站回来了：保留旧端口键，让出刚登记的新端口键。
+			c.releasePortsLocked(cfg.Tag, keys, oldKeys)
 			c.mu.Unlock()
 			return &core.ConfigApplyError{Err: startErr, PreviousPreserved: true}
 		}
@@ -269,6 +426,9 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		return startErr
 	}
 
+	if usersErr == nil {
+		usersErr = postloadUsers(adapter, users)
+	}
 	newInbound := &nativeInbound{
 		spec: spec, routing: routing, adapter: adapter, plane: plane, runtime: runtime,
 	}
@@ -283,9 +443,17 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 	// 兜住剩下的：真有残留就关掉，不能泄漏一个还在监听的 socket。
 	stale := c.inbounds[cfg.Tag]
 	c.inbounds[cfg.Tag] = newInbound
+	if hadOldKeys {
+		c.releasePortsLocked(cfg.Tag, oldKeys, keys)
+	}
+	c.tagPorts[cfg.Tag] = keys
 	c.mu.Unlock()
 	if stale != nil {
 		_ = closeNativeInbound(stale)
+		c.stashRetiredTraffic(cfg.Tag, stale)
+	}
+	if usersErr != nil {
+		return &UsersPreloadError{Err: usersErr}
 	}
 	return nil
 }
@@ -313,8 +481,8 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 		_ = adapter.Close()
 		return nil, err
 	}
-	plane := &routedDataPlane{current: runtime}
-	if err := adapter.Start(ctx, spec, AdapterHooks{DataPlane: plane}); err != nil {
+	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access, audits: &c.audits, quota: c.connQuotaFor(spec.Config.Tag), bw: newNodeBandwidth(&spec.Config)}
+	if err := adapter.Start(ctx, spec, c.adapterHooks(plane)); err != nil {
 		_ = runtime.Close()
 		_ = adapter.Close()
 		return nil, err
@@ -335,11 +503,17 @@ func (c *NativeCore) DelInbound(tag string) error {
 	c.desired[tag] = c.seq
 	in := c.inbounds[tag]
 	delete(c.inbounds, tag)
+	if keys, ok := c.tagPorts[tag]; ok {
+		c.releasePortsLocked(tag, keys, nil)
+		delete(c.tagPorts, tag)
+	}
 	c.mu.Unlock()
 	if in == nil {
 		return nil
 	}
-	return closeNativeInbound(in)
+	err := closeNativeInbound(in)
+	c.stashRetiredTraffic(tag, in)
+	return err
 }
 
 func (c *NativeCore) AddUsers(tag string, users []core.User) error {
@@ -350,10 +524,11 @@ func (c *NativeCore) AddUsers(tag string, users []core.User) error {
 	in.mu.RLock()
 	if in.retired {
 		in.mu.RUnlock()
-		return fmt.Errorf("鍏ョ珯 %q 宸插�€閫€", tag)
+		return fmt.Errorf("入站 %q 已退役", tag)
 	}
 	err = in.adapter.AddUsers(users)
 	in.mu.RUnlock()
+	in.plane.quota.setUsers(users)
 	if err != nil {
 		return err
 	}
@@ -372,6 +547,7 @@ func (c *NativeCore) UpsertUsers(tag string, users []core.User) error {
 	}
 	err = in.adapter.UpsertUsers(users)
 	in.mu.RUnlock()
+	in.plane.quota.setUsers(users)
 	return err
 }
 
@@ -383,7 +559,7 @@ func (c *NativeCore) DelUsers(tag string, uuids []string) error {
 	in.mu.RLock()
 	if in.retired {
 		in.mu.RUnlock()
-		return fmt.Errorf("鍏ョ珯 %q 宸插�€閫€", tag)
+		return fmt.Errorf("入站 %q 已退役", tag)
 	}
 	err = in.adapter.DelUsers(uuids)
 	in.mu.RUnlock()
@@ -393,17 +569,38 @@ func (c *NativeCore) DelUsers(tag string, uuids []string) error {
 	return nil
 }
 
+// GetTraffic 取出并清零 tag 的流量增量，连同这个 tag 已退场入站（换代、删除）
+// 还没交出去的那部分。入站不在、但有退场流量时照样交出，不报错。
 func (c *NativeCore) GetTraffic(tag string) ([]core.UserTraffic, error) {
-	in, err := c.getInbound(tag)
-	if err != nil {
-		return nil, err
+	c.mu.Lock()
+	retired := c.takeRetiredTrafficLocked(tag)
+	in := c.inbounds[tag]
+	c.mu.Unlock()
+	if in == nil {
+		if len(retired) > 0 {
+			return retired, nil
+		}
+		return nil, fmt.Errorf("入站 %q 不存在", tag)
 	}
 	in.mu.RLock()
 	defer in.mu.RUnlock()
 	if in.retired {
-		return nil, fmt.Errorf("鍏ョ珯 %q 宸插�€閫€", tag)
+		if len(retired) > 0 {
+			return retired, nil
+		}
+		return nil, fmt.Errorf("入站 %q 已退役", tag)
 	}
-	return in.adapter.SnapshotTraffic()
+	live, err := in.adapter.SnapshotTraffic()
+	if err != nil {
+		// 退场流量放回去，别因为这一次读失败把它丢了。
+		if len(retired) > 0 {
+			c.mu.Lock()
+			c.retiredTraffic[tag] = append(retired, c.retiredTraffic[tag]...)
+			c.mu.Unlock()
+		}
+		return nil, err
+	}
+	return append(retired, live...), nil
 }
 
 func (c *NativeCore) OnlineIPs(tag string) map[int64][]string {
@@ -432,7 +629,7 @@ func (c *NativeCore) SetRouting(tag string, cfg *core.Routing) error {
 	if in.retired {
 		in.mu.Unlock()
 		_ = next.Close()
-		return fmt.Errorf("鍏ョ珯 %q 宸插�€閫€", tag)
+		return fmt.Errorf("入站 %q 已退役", tag)
 	}
 	old := in.plane.swap(next)
 	in.mu.Unlock()
@@ -453,7 +650,8 @@ func closeNativeInbound(in *nativeInbound) error {
 	}
 	in.retired = true
 	var first error
-	if err := in.adapter.Close(); err != nil {
+	// 限时：转发挂住的连接不能让换配置、停机卡死在旧适配器的 WaitGroup 上。
+	if err := closeAdapterBounded(in.adapter); err != nil {
 		first = err
 	}
 	if err := in.runtime.Close(); err != nil && first == nil {

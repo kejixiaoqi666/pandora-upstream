@@ -1,0 +1,270 @@
+.copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.copy[hidden] {
+  display: none;
+}
+
+.side {
+  min-width: 0;
+}
+
+/* 大屏（≥ 1800 CSS 像素：1K 100%、2K 125%、4K 150%）：外框给我的套餐更宽的列（Shell 的 .split），
+ * 主卡在左、「这一份」操作行在右，不再一列拉长。不用容器查询：它会让卡片成为 fixed 元素的包含块 */
+@media (min-width: 1800px) {
+  .copy:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    column-gap: 28px;
+    align-items: start;
+  }
+
+  .side .titleGap {
+    margin-top: 4px;
+  }
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trial {
+  flex: none;
+}
+
+.nextUsage {
+  margin-top: 2px;
+}
+
+.titleGap {
+  margin-top: 28px;
+}
+
+.big {
+  margin-top: 36px;
+}
+
+.scope {
+  margin-top: 10px;
+}
+
+.note {
+  margin: 14px 0 0;
+  font-size: 0.84375rem;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.lowTip {
+  margin-top: 18px;
+  padding: 12px 14px 12px 16px;
+  border-radius: 14px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tipText {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.84375rem;
+}
+
+.tipText b {
+  display: block;
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+  color: var(--text);
+  margin-bottom: 1px;
+}
+
+.tipGo {
+  color: var(--warn);
+  font-weight: 600;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.tipGo:hover {
+  text-decoration: underline;
+}
+
+.leak {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.84375rem;
+}
+
+.leak span {
+  flex: 1;
+}
+
+.nudge {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text-2);
+  font-size: calc(0.875rem * var(--ts-m, 1));
+}
+
+.nudge span {
+  flex: 1;
+}
+
+/* 大号复制按钮：尾号当区分（多份套餐时认是哪一份） */
+.copyBig {
+  margin-top: 12px;
+  min-height: 58px;
+  font-size: calc(1.0625rem * var(--ts-l, 1));
+  gap: 10px;
+  border-color: var(--brand-line);
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+
+.copyTail {
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  font-family: var(--font-display);
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.heroFoot {
+  display: flex;
+  gap: 12px;
+  margin-top: 26px;
+  align-items: center;
+}
+
+.twoLine {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.twoLine small {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.copyBtn {
+  all: unset;
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 600;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  white-space: nowrap;
+}
+
+.gone {
+  margin-top: 30px;
+  font-size: calc(1.875rem * var(--ts-l, 1));
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.aside {
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  margin: 12px 6px 0;
+}
+
+/* 胶囊界面：大号复制按钮的圆角收到 12px，与 16px 的卡配套（卡的半透明底与圆角由 --lift 与 kit 的皮肤覆盖给） */
+:global(:root[data-skin='capsule']) .copyBig {
+  border-radius: 12px;
+}
+
+/* Vitayr 界面：「这一份」操作行照它仪表盘的「捷径」块——藏青底、白标题、每行一张浅色卡 */
+:global(:root[data-skin='vitayr']) .side {
+  padding: 16px 18px 18px;
+  border-radius: var(--card-radius, 7px);
+  background: var(--brand);
+}
+
+:global(:root[data-skin='vitayr']) .side .titleGap {
+  margin: 0 0 12px;
+  color: var(--on-brand);
+}
+
+:global(:root[data-skin='vitayr']) .sideRows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+}
+
+:global(:root[data-skin='vitayr']) .sideRows > * {
+  border-radius: var(--card-radius, 7px);
+  background: color-mix(in srgb, var(--surface) 88%, var(--brand));
+  box-shadow: none;
+}
+
+:global(:root[data-skin='vitayr']) .sideRows > *:hover {
+  background: var(--surface);
+}
+
+:global(:root[data-skin='vitayr']) .aside {
+  color: color-mix(in srgb, var(--on-brand) 80%, transparent);
+}
+
+@media (min-width: 1800px) {
+  :global(:root[data-skin='vitayr']) .side .titleGap {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 959px) {
+  .copyBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .heroFoot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .lowTip {
+    flex-wrap: wrap;
+  }
+
+  .tipText {
+    flex-basis: 100%;
+  }
+
+  .gone {
+    font-size: calc(1.625rem * var(--ts-l, 1));
+  }
+}

@@ -1,224 +1,441 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./mock-helpers，依赖 ../dev/mock-api 的 MOCK_ACCOUNTS，依赖 ../dev/mock/admin/plans 的 setSalesEnabled，依赖 ../src/admin/screens/plans/schemas 的套餐与流量包 schema
- * [OUTPUT]: 对外提供套餐（后台-04）假接口的测试
- * [POS]: tests 的套餐假后端守卫：目录能被页面 schema 接住、向导单事务新建与幂等重放、编辑向导的 null = 不动与开新版本、R99 设备与限速三态、R100 卖点与推荐（向导缺省不动、销售设置整体覆盖）、超额策略只收 suspend、草稿版本全流程、价格与销售开关 503、流量包 updated_at 乐观锁
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { setSalesEnabled } from '../dev/mock/admin/plans'
-import { packResponseSchema, packsSchema, planCreatedSchema, planPoolsSchema, planResponseSchema, plansSchema, planUpdatedSchema, priceCreatedSchema, versionCreatedSchema } from '../src/admin/screens/plans/schemas'
+import { deliverableNodesInPool } from '../dev/mock/admin/nodes'
+import {
+  planPoolsSchema,
+  planResponseSchema,
+  planSaveResponseSchema,
+  plansSchema,
+} from '../src/admin/screens/plans/schemas'
+import { auditResponse } from '../src/admin/screens/security/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
-describe('mock api · admin plans', () => {
+describe('mock api · admin plans (two-kind redesign)', () => {
   let server: Server
   let base: string
   let auth: Record<string, string>
+
   beforeAll(async () => {
     ;({ server, base } = await serve('admin'))
     auth = bearer((await loginAs(base, MOCK_ACCOUNTS.admin)).access_token)
   })
-  afterAll(() => {
-    setSalesEnabled(true)
-    return close(server)
-  })
 
-  // users 假后端的固定套餐 id：标准版，批量筛选按套餐能命中
+  afterAll(() => close(server))
+
   const STD = '9c0e1a2b-3333-4b00-8000-000000000001'
+  const FAMILY = '9c0e1a2b-3333-4b00-8000-000000000003'
+
   const get = (path: string) => mockFetch(base, auth, 'GET', path)
-  const send = (method: string, path: string, body: unknown, key?: string) => mockFetch(base, auth, method, path, body, key)
-  const detailOf = async (id: string) => planResponseSchema.parse(await (await get(`/v1/plans/${id}`)).json()).plan
+  const send = (method: string, path: string, body?: unknown, key?: string) =>
+    mockFetch(base, auth, method, path, body, key)
+  const detailOf = async (id: string) =>
+    planResponseSchema.parse(await (await get(`/v1/plans/${id}`)).json()).plan
+
   const poolIds = async () => {
-    const res = (await (await get(`/v1/plans/${STD}/pools`)).json()) as { pools: Array<{ id: string; name: string; active_nodes: number }> }
-    return { live: res.pools.find((p) => p.active_nodes > 0)!.id, empty: res.pools.find((p) => p.active_nodes === 0)!.id }
+    const res = (await (await get(`/v1/plans/${STD}/pools`)).json()) as {
+      pools: Array<{ id: string; name: string; active_nodes: number; deliverable_nodes: number }>
+    }
+    return {
+      live: res.pools.find((p) => p.active_nodes > 0 && p.deliverable_nodes > 0)!.id,
+      empty: res.pools.find((p) => p.active_nodes === 0)!.id,
+    }
   }
 
-  it('serves a catalog the page schemas accept, on the users seed plan ids', async () => {
-    const list = plansSchema.parse(await (await get('/v1/plans')).json()).plans
-    expect(list.map((p) => p.code)).toEqual(['std', 'pro', 'family', 'trial', 'ent-line'])
-    const std = list.find((p) => p.id === STD)!
+  // 1. 列表
+  it('1. lists plans match schemas, seed order, counts, and filters', async () => {
+    const res = await get('/v1/plans')
+    expect(res.status).toBe(200)
+    const list = plansSchema.parse(await res.json()).plans
+
+    // 代码依次是 standard、pro、family、trial、enterprise-line、annual-once
+    expect(list.map((p) => p.code)).toEqual([
+      'standard',
+      'pro',
+      'family',
+      'trial',
+      'enterprise-line',
+      'annual-once',
+    ])
+
+    // 标准版 active_subscriptions > 0、node_count > 0
+    const std = list.find((p) => p.code === 'standard')!
     expect(std.active_subscriptions).toBeGreaterThan(0)
     expect(std.node_count).toBeGreaterThan(0)
-    expect(list.find((p) => p.code === 'pro')!.draft_version_id).not.toBeNull()
-    expect(list.find((p) => p.code === 'ent-line')).toMatchObject({ status: 'draft', current_version_id: null })
-    const d = await detailOf(STD)
-    expect(d.versions[0]!.version).toBeGreaterThan(d.versions[1]!.version)
-    expect(planPoolsSchema.parse(await (await get(`/v1/plans/${STD}/pools`)).json()).editable).toBe(false)
-    expect(packsSchema.parse(await (await get('/v1/traffic-packs?status=archived')).json()).packs.every((p) => p.status === 'archived')).toBe(true)
+
+    // 专业版 draft_version_id 非空
+    const pro = list.find((p) => p.code === 'pro')!
+    expect(pro.draft_version_id).not.toBeNull()
+
+    // ?kind=one_time 只回两个一次性
+    const oneTimeList = plansSchema.parse(await (await get('/v1/plans?kind=one_time')).json()).plans
+    expect(oneTimeList.map((p) => p.code)).toEqual(['trial', 'annual-once'])
+
+    // ?status=bogus 回 422 带 fields.status
+    const badStatus = await get('/v1/plans?status=bogus')
+    expect(badStatus.status).toBe(422)
+    expect(await badStatus.json()).toMatchObject({
+      error: { code: 'validation_failed', fields: { status: expect.any(String) } },
+    })
+
+    // ?q=PRO 命中专业版
+    const qList = plansSchema.parse(await (await get('/v1/plans?q=PRO')).json()).plans
+    expect(qList.map((p) => p.code)).toEqual(['pro'])
   })
 
-  it('creates through the wizard in one transaction, replays, and validates like the Go wizard', async () => {
+  // 2. 详情
+  it('2. detail responds with descending versions, archived prices, and deliverable_nodes', async () => {
+    const d = await detailOf(STD)
+    // 版本降序
+    for (let i = 0; i < d.versions.length - 1; i++) {
+      expect(d.versions[i]!.version).toBeGreaterThan(d.versions[i + 1]!.version)
+    }
+
+    // 标准版 prices 含一条 archived
+    expect(d.prices.some((p) => p.status === 'archived')).toBe(true)
+
+    // pools 接口里 deliverable_nodes === deliverableNodesInPool(id) 且 <= active_nodes
+    const poolsRes = planPoolsSchema.parse(await (await get(`/v1/plans/${STD}/pools`)).json())
+    expect(poolsRes.pools.length).toBeGreaterThan(0)
+    for (const pool of poolsRes.pools) {
+      expect(pool.deliverable_nodes).toBe(deliverableNodesInPool(pool.id))
+      expect(pool.deliverable_nodes).toBeLessThanOrEqual(pool.active_nodes)
+    }
+  })
+
+  // 3. 新建订阅套餐
+  it('3. creates subscription plan, validation, publish gate, and autoCode', async () => {
     const { live, empty } = await poolIds()
-    const before = plansSchema.parse(await (await get('/v1/plans')).json()).plans.length
-    const bad = await send(
+
+    // 重新登录
+    auth = bearer((await loginAs(base, MOCK_ACCOUNTS.admin)).access_token)
+
+    // 名称空与价格为空 -> 422 键 name, prices
+    const emptyFields = await send(
       'POST',
-      '/v1/plans/complete',
-      { code: 'wiz', name: '向导', prices: [{ billing_interval: 'month', interval_count: 1, unit_amount: 0, currency: 'CNY' }], publish: true },
-      'wiz-0',
+      '/v1/plans',
+      { kind: 'subscription', name: '  ', prices: [] },
+      'create-bad-fields',
     )
-    expect(await bad.json()).toMatchObject({ error: { fields: { 'prices.0.unit_amount': expect.any(String), pool_ids: expect.any(String) } } })
-    // 池里没有可服务节点：发布失败，库里什么也不留（R65）
-    const body = {
-      code: 'wiz',
-      name: '向导',
-      traffic_gb: 100,
-      max_devices: 2,
-      pool_ids: [empty],
-      prices: [{ billing_interval: 'month', interval_count: 1, unit_amount: 1900, currency: 'CNY', trial_days: 0 }],
+    expect(emptyFields.status).toBe(422)
+    expect(await emptyFields.json()).toMatchObject({
+      error: { fields: { name: expect.any(String), prices: expect.any(String) } },
+    })
+
+    // 绑一个没有在线节点的池且 publish: true -> 422 pool_ids，列表条数不变
+    const listBefore = plansSchema.parse(await (await get('/v1/plans')).json()).plans.length
+    const noNodeRes = await send(
+      'POST',
+      '/v1/plans',
+      {
+        kind: 'subscription',
+        name: '标准版',
+        prices: [{ billing_interval: 'month', interval_count: 1, unit_amount: 1900 }],
+        pool_ids: [empty],
+        publish: true,
+      },
+      'create-no-nodes',
+    )
+    expect(noNodeRes.status).toBe(422)
+    expect(await noNodeRes.json()).toMatchObject({
+      error: { fields: { pool_ids: '绑定池中至少需要一个可服务节点' } },
+    })
+    const listAfterNoNode = plansSchema.parse(await (await get('/v1/plans')).json()).plans.length
+    expect(listAfterNoNode).toBe(listBefore)
+
+    // 绑有节点的池 -> 201、status active、code 由名称生成（「标准版」重名得到 standard-2）
+    const okReq = {
+      kind: 'subscription',
+      name: '标准版',
+      prices: [
+        { billing_interval: 'month', interval_count: 1, unit_amount: 1900 },
+        { billing_interval: 'month', interval_count: 3, unit_amount: null }, // 跳过 null 档
+      ],
+      pool_ids: [live],
       publish: true,
     }
-    const noNodes = await send('POST', '/v1/plans/complete', body, 'wiz-1')
-    expect(await noNodes.json()).toMatchObject({ error: { fields: { pool_ids: expect.any(String) } } })
-    expect(plansSchema.parse(await (await get('/v1/plans')).json()).plans).toHaveLength(before)
+    const createdRes = await send('POST', '/v1/plans', okReq, 'create-ok-1')
+    expect(createdRes.status).toBe(201)
+    const createdData = planResponseSchema.parse(await createdRes.json()).plan
+    expect(createdData.status).toBe('active')
+    expect(createdData.code).toBe('standard-2')
+    expect(createdData.prices).toHaveLength(1)
+    expect(createdData.prices[0]!.unit_amount).toBe(1900)
 
-    const ok = { ...body, pool_ids: [live] }
-    const created = await send('POST', '/v1/plans/complete', ok, 'wiz-2')
-    expect(created.status).toBe(201)
-    const r = planCreatedSchema.parse(await created.json())
-    expect(r).toMatchObject({ published: true, plan: { status: 'active', code: 'wiz' } })
-    expect(r.plan.current_version_id).toBe(r.version_id)
-    expect(planCreatedSchema.parse(await (await send('POST', '/v1/plans/complete', ok, 'wiz-2')).json()).plan.id).toBe(r.plan.id)
-    expect((await send('POST', '/v1/plans/complete', ok, 'wiz-3')).status).toBe(409)
-    // R107：新建向导的 max_devices 0 等同不限，负数仍 422
-    const zero = planCreatedSchema.parse(await (await send('POST', '/v1/plans/complete', { ...ok, code: 'wiz-x', max_devices: 0 }, 'wiz-4')).json())
-    expect(zero.plan.versions[0]!.max_devices).toBeNull()
-    expect((await send('POST', '/v1/plans/complete', { ...ok, code: 'wiz-y', max_devices: -1 }, 'wiz-6')).status).toBe(422)
-    // R99 / R100：向导的限速正常生效；卖点与推荐可选
-    const extra = planCreatedSchema.parse(await (await send('POST', '/v1/plans/complete', { ...ok, code: 'wiz-t', throttle_kbps: 100_000, highlights: ['稳'], recommended: true }, 'wiz-5')).json())
-    expect(extra.plan).toMatchObject({ highlights: ['稳'], recommended: true })
-    expect(extra.plan.versions[0]).toMatchObject({ throttle_kbps: 100_000, overage_policy: 'suspend' })
+    // 同键重放回同样结果
+    const replayRes = await send('POST', '/v1/plans', okReq, 'create-ok-1')
+    expect(replayRes.status).toBe(201)
+    const replayData = planResponseSchema.parse(await replayRes.json()).plan
+    expect(replayData.id).toBe(createdData.id)
   })
 
-  it('edits through the wizard: null leaves things alone, quota changes roll a published version', async () => {
-    const d = await detailOf(STD)
-    const basics = {
-      code: d.code,
-      name: d.name,
-      description: d.description,
-      visibility: d.visibility,
-      sort_order: d.sort_order,
-      visible_group_ids: [],
-      purchase_limit_per_user: null,
-      stock_total: null,
-    }
-    const stale = await send('PUT', `/v1/plans/${STD}/complete`, { ...basics, expected_row_version: d.row_version - 1 }, 'edit-0')
-    expect(await stale.json()).toMatchObject({ error: { code: 'conflict', fields: { row_version: `current=${d.row_version}` } } })
-    const res = await send('PUT', `/v1/plans/${STD}/complete`, { ...basics, expected_row_version: d.row_version, traffic_gb: 300, prices: null, pool_ids: null }, 'edit-1')
-    const r = planUpdatedSchema.parse(await res.json())
-    expect(r.changed).toHaveLength(2)
-    const cur = r.plan.versions.find((v) => v.id === r.plan.current_version_id)!
-    expect(cur.quotas.find((q) => q.metric === 'traffic.bytes')!.limit).toBe(300 * 1024 ** 3)
-    // R107：新版本继承当前版本的权益与宽限期，上架时间窗不被清空
-    const was = d.versions.find((v) => v.id === d.current_version_id)!
-    expect(cur).toMatchObject({ entitlements: was.entitlements, grace_period_hours: was.grace_period_hours, overage_policy: 'suspend' })
-    expect(r.plan).toMatchObject({ visible_from: d.visible_from, visible_until: d.visible_until })
-    expect(r.plan.prices).toEqual(d.prices)
-    // 本来不限流量时再交 0 不滚版本（这里先前的版本有流量，交同样的 300 也不滚）
-    const again = planUpdatedSchema.parse(await (await send('PUT', `/v1/plans/${STD}/complete`, { ...basics, expected_row_version: r.plan.row_version, traffic_gb: 300 }, 'edit-2')).json())
-    expect(again.plan.current_version_id).toBe(r.plan.current_version_id)
-  })
-
-  it('R99 tri-state on the edit wizard: absent keeps, null clears, a number sets; highlights and recommended only when sent', async () => {
-    const PRO = '9c0e1a2b-3333-4b00-8000-000000000002'
-    const d = await detailOf(PRO)
-    expect(d).toMatchObject({ recommended: true, highlights: expect.arrayContaining(['流媒体解锁']) })
-    const basics = { code: d.code, name: d.name, description: d.description, visibility: d.visibility, sort_order: d.sort_order, visible_group_ids: [], purchase_limit_per_user: null, stock_total: d.stock_total }
-    const curOf = (plan: typeof d) => plan.versions.find((v) => v.id === plan.current_version_id)!
-    expect(curOf(d)).toMatchObject({ throttle_kbps: 300_000, max_devices: 5 })
-    // 什么都不带：额度不动、不开新版本，卖点与推荐原样
-    const same = planUpdatedSchema.parse(await (await send('PUT', `/v1/plans/${PRO}/complete`, { ...basics, expected_row_version: d.row_version }, 'tri-0')).json())
-    expect(same.changed).toEqual(['套餐资料已更新'])
-    expect(same.plan).toMatchObject({ current_version_id: d.current_version_id, recommended: true, highlights: d.highlights })
-    // 显式 null：清为不限；卖点整体换掉、取消推荐
-    const cleared = planUpdatedSchema.parse(
-      await (await send('PUT', `/v1/plans/${PRO}/complete`, { ...basics, expected_row_version: same.plan.row_version, max_devices: null, throttle_kbps: null, highlights: [' 新卖点 '], recommended: false }, 'tri-1')).json(),
+  // 4. 新建一次性套餐
+  it('4. creates one_time plan: allow_renewal validation, validity_days', async () => {
+    // allow_renewal: true -> 422 allow_renewal
+    const badRenewal = await send(
+      'POST',
+      '/v1/plans',
+      {
+        kind: 'one_time',
+        name: '一次性测试',
+        unit_amount: 9900,
+        validity_days: 30,
+        allow_renewal: true,
+      },
+      'one-time-bad-renewal',
     )
-    expect(curOf(cleared.plan)).toMatchObject({ throttle_kbps: null, max_devices: null })
-    expect(cleared.plan).toMatchObject({ highlights: ['新卖点'], recommended: false })
-    const set = planUpdatedSchema.parse(await (await send('PUT', `/v1/plans/${PRO}/complete`, { ...basics, expected_row_version: cleared.plan.row_version, throttle_kbps: 50_000 }, 'tri-2')).json())
-    expect(curOf(set.plan)).toMatchObject({ throttle_kbps: 50_000, max_devices: null })
-    const bad = await send('PUT', `/v1/plans/${PRO}/complete`, { ...basics, expected_row_version: set.plan.row_version, highlights: ['a', 'a', '字'.repeat(41)] }, 'tri-3')
-    expect(await bad.json()).toMatchObject({ error: { fields: { 'highlights.1': expect.any(String), 'highlights.2': expect.any(String) } } })
+    expect(badRenewal.status).toBe(422)
+    expect(await badRenewal.json()).toMatchObject({
+      error: { fields: { allow_renewal: '一次性套餐不能续费' } },
+    })
+
+    // 正常建成
+    const okRes = await send(
+      'POST',
+      '/v1/plans',
+      {
+        kind: 'one_time',
+        name: '一次性测试',
+        unit_amount: 9900,
+        validity_days: 30,
+      },
+      'one-time-ok',
+    )
+    expect(okRes.status).toBe(201)
+    const plan = planResponseSchema.parse(await okRes.json()).plan
+    expect(plan.kind).toBe('one_time')
+    expect(plan.prices[0]!.validity_days).toBe(30)
+    expect(plan.prices[0]!.unit_amount).toBe(9900)
   })
 
-  it('sales settings overwrite highlights and recommended as a whole (absent = empty and false)', async () => {
-    const FAMILY = '9c0e1a2b-3333-4b00-8000-000000000003'
-    const d = await detailOf(FAMILY)
-    const body = {
+  // 详情 → 一次保存的完整请求体（同前端 editBody 的形状）
+  type Detail = Awaited<ReturnType<typeof detailOf>>
+  const bodyOf = (d: Detail, patch: Record<string, unknown> = {}) => {
+    const active = d.prices.filter((p) => p.status === 'active')
+    const priceKeys =
+      d.kind === 'subscription'
+        ? {
+            prices: active.map((p) => ({
+              billing_interval: p.billing_interval,
+              interval_count: p.interval_count,
+              unit_amount: p.unit_amount,
+            })),
+          }
+        : { unit_amount: active[0]?.unit_amount ?? 100, validity_days: active[0]?.validity_days ?? null }
+    return {
       expected_row_version: d.row_version,
-      code: d.code,
       name: d.name,
       description: d.description,
       visibility: d.visibility,
       visible_group_ids: d.visible_group_ids,
-      visible_from: d.visible_from,
-      visible_until: d.visible_until,
       allow_new_purchase: d.allow_new_purchase,
       allow_renewal: d.allow_renewal,
       allow_upgrade: d.allow_upgrade,
-      purchase_limit_per_user: d.purchase_limit_per_user,
-      stock_total: d.stock_total,
-      sort_order: d.sort_order,
+      recommended: d.recommended,
+      reset: d.reset,
+      traffic_bytes: d.traffic_bytes,
+      max_devices: d.max_devices,
+      throttle_kbps: d.throttle_kbps,
+      ...priceKeys,
+      pool_ids: d.pool_ids,
+      boosts: d.boosts,
+      publish: false,
+      update_existing: false,
+      ...patch,
     }
-    expect((await send('PUT', `/v1/plans/${FAMILY}`, { ...body, highlights: Array.from({ length: 6 }, (_, i) => `卖点${i}`) }, 'sp-0')).status).toBe(422)
-    const ok = (await (await send('PUT', `/v1/plans/${FAMILY}`, { ...body, highlights: ['适合家庭'], recommended: true }, 'sp-1')).json()) as { row_version: number }
-    expect(await detailOf(FAMILY)).toMatchObject({ highlights: ['适合家庭'], recommended: true })
-    await send('PUT', `/v1/plans/${FAMILY}`, { ...body, expected_row_version: ok.row_version }, 'sp-2')
-    expect(await detailOf(FAMILY)).toMatchObject({ highlights: [], recommended: false })
-  })
+  }
+  const save = (id: string, body: unknown, key: string) => send('PUT', `/v1/plans/${id}`, body, key)
+  const saved = async (res: Response) => planSaveResponseSchema.parse(await res.json())
 
-  it('walks a draft version: create, reject pool_ids and non-suspend overage, save, bind, publish', async () => {
+  // 5. 一次保存：多余字段、只写变了的块、乐观锁
+  it('5. save rejects unknown fields, bumps row_version per changed block, no-op keeps it, stale is 409', async () => {
     const d = await detailOf(STD)
-    const v = versionCreatedSchema.parse(await (await send('POST', `/v1/plans/${STD}/versions`, undefined, 'ver-1')).json()).version
-    expect([v.status, v.quotas, v.pool_ids]).toEqual(['draft', [], []])
-    expect((await send('POST', `/v1/plans/${STD}/versions`, undefined, 'ver-2')).status).toBe(409)
-    const cur = d.versions.find((x) => x.id === d.current_version_id)!
-    const semantics = { ...cur, expected_row_version: v.row_version }
-    for (const k of ['id', 'version', 'status', 'frozen_at', 'row_version', 'pool_ids', 'created_by_email', 'created_at'] as const) delete (semantics as Partial<typeof semantics>)[k]
-    expect((await send('PUT', `/v1/plans/${STD}/versions/${v.id}`, { ...semantics, pool_ids: [] })).status).toBe(422)
-    // R99：超额策略只收 suspend，限速只校验正整数、与策略无关
-    expect(await (await send('PUT', `/v1/plans/${STD}/versions/${v.id}`, { ...semantics, overage_policy: 'throttle', throttle_kbps: 5000 })).json()).toMatchObject({ error: { fields: { overage_policy: expect.any(String) } } })
-    expect(await (await send('PUT', `/v1/plans/${STD}/versions/${v.id}`, { ...semantics, throttle_kbps: 0 })).json()).toMatchObject({ error: { fields: { throttle_kbps: expect.any(String) } } })
-    const saved = (await (await send('PUT', `/v1/plans/${STD}/versions/${v.id}`, { ...semantics, throttle_kbps: 5000 })).json()) as { row_version: number }
-    const bound = await send('POST', `/v1/plans/${STD}/pools`, { version_id: v.id, expected_version_row_version: saved.row_version, pool_ids: cur.pool_ids }, 'bind-1')
-    const { row_version } = (await bound.json()) as { row_version: number }
-    const plan = await detailOf(STD)
-    const pub = await send('POST', `/v1/plans/${STD}/versions/${v.id}/publish`, { expected_plan_row_version: plan.row_version, expected_version_row_version: row_version }, 'pub-1')
+
+    const badField = await save(STD, { ...bodyOf(d), extra_field: 123 }, 'save-unknown')
+    expect(badField.status).toBe(400)
+
+    const noop = await save(STD, bodyOf(d), 'save-noop')
+    expect(noop.status).toBe(200)
+    expect((await saved(noop)).plan.row_version).toBe(d.row_version)
+
+    const ok = await save(STD, bodyOf(d, { name: '标准版新名', description: '新描述' }), 'save-rename')
+    expect(ok.status).toBe(200)
+    const out = await saved(ok)
+    expect(out.plan.name).toBe('标准版新名')
+    expect(out.plan.row_version).toBe(d.row_version + 1)
+    expect(out.synced_subscriptions).toBe(0)
+
+    const conflict = await save(STD, bodyOf(d, { name: '标准版再改' }), 'save-conflict')
+    expect(conflict.status).toBe(409)
+    expect(await conflict.json()).toMatchObject({
+      error: { code: 'conflict', fields: { row_version: expect.stringMatching(/^current=\d+/) } },
+    })
+  })
+
+  // 6. 价格：停售一档、两年三年档、在售至少一档、一次性不能带周期价
+  it('6. save archives a tier, accepts 2- and 3-year tiers, keeps one active price, rejects tiers on one_time', async () => {
+    let d = await detailOf(STD)
+    const res = await save(
+      STD,
+      bodyOf(d, {
+        prices: [
+          { billing_interval: 'month', interval_count: 3, unit_amount: null },
+          { billing_interval: 'year', interval_count: 2, unit_amount: 30000 },
+          { billing_interval: 'year', interval_count: 3, unit_amount: 42000 },
+        ],
+      }),
+      'save-prices',
+    )
+    expect(res.status).toBe(200)
+    d = (await saved(res)).plan
+    const active = d.prices.filter((p) => p.status === 'active')
+    expect(active.some((p) => p.billing_interval === 'month' && p.interval_count === 3)).toBe(false)
+    expect(active.find((p) => p.billing_interval === 'year' && p.interval_count === 3)!.unit_amount).toBe(42000)
+
+    const family = await detailOf(FAMILY)
+    const familyFail = await save(
+      FAMILY,
+      bodyOf(family, {
+        prices: family.prices
+          .filter((p) => p.status === 'active')
+          .map((p) => ({ billing_interval: p.billing_interval, interval_count: p.interval_count, unit_amount: null })),
+      }),
+      'save-family-last-price',
+    )
+    expect(familyFail.status).toBe(422)
+    expect(await familyFail.json()).toMatchObject({ error: { fields: { prices: '在售套餐至少保留一档价格' } } })
+
+    const onceRes = await send('POST', '/v1/plans', { kind: 'one_time', name: '一次性保存', unit_amount: 500 }, 'save-once-create')
+    const once = planResponseSchema.parse(await onceRes.json()).plan
+    const onceBad = await save(
+      once.id,
+      { ...bodyOf(once), prices: [{ billing_interval: 'month', interval_count: 1, unit_amount: 100 }], update_existing: true },
+      'save-once-bad',
+    )
+    expect(onceBad.status).toBe(422)
+    expect(await onceBad.json()).toMatchObject({
+      error: { fields: { prices: '一次性套餐只有一个价格，不能设周期价', update_existing: '只有订阅套餐能同步老用户' } },
+    })
+  })
+
+  // 7. 用量：已上架的套餐改用量直接发新版本，并照 Go 记审计
+  it('7. save on a published plan publishes the new usage at once and writes audit rows', async () => {
+    const d = await detailOf(FAMILY)
+    const before = d.version!
+    const res = await save(
+      FAMILY,
+      bodyOf(d, { traffic_bytes: 280 * 1024 ** 3, max_devices: 3, throttle_kbps: 80_000 }),
+      'save-usage-family',
+    )
+    expect(res.status).toBe(200)
+    const plan = (await saved(res)).plan
+    expect(plan.version).toBe(before + 1)
+    expect(plan.draft_version_id).toBeNull()
+    expect(plan.traffic_bytes).toBe(280 * 1024 ** 3)
+    const current = plan.versions.find((v) => v.version === plan.version)!
+
+    const publishAudit = auditResponse.parse(await (await get('/v1/audit?action=plan_version.publish&limit=200')).json())
+    expect(publishAudit.events[0]).toMatchObject({
+      action: 'plan_version.publish',
+      resource_type: 'plan_version',
+      resource_id: current.id,
+      actor_kind: 'admin',
+      actor_email: MOCK_ACCOUNTS.admin.email,
+      outcome: 'success',
+    })
+    const usageAudit = auditResponse.parse(await (await get('/v1/audit?action=plan.usage_update&limit=200')).json())
+    expect(usageAudit.events[0]).toMatchObject({ resource_id: FAMILY })
+  })
+
+  // 7b. 还没上架的套餐：publish 上架；没上架不能同步老用户
+  it('7b. save with publish puts a draft plan on sale; update_existing needs a published plan', async () => {
+    const { live } = await poolIds()
+    const createdRes = await send(
+      'POST',
+      '/v1/plans',
+      { kind: 'subscription', name: '保存上架', prices: [{ billing_interval: 'month', interval_count: 1, unit_amount: 1000 }], pool_ids: [live] },
+      'save-draft-create',
+    )
+    const draft = planResponseSchema.parse(await createdRes.json()).plan
+    expect(draft.status).toBe('draft')
+
+    const noSync = await save(draft.id, bodyOf(draft, { update_existing: true }), 'save-draft-sync')
+    expect(noSync.status).toBe(422)
+    expect(await noSync.json()).toMatchObject({ error: { fields: { update_existing: '套餐还没上架，没有老用户可同步' } } })
+
+    const pub = await save(draft.id, bodyOf(draft, { publish: true }), 'save-draft-publish')
     expect(pub.status).toBe(200)
-    expect((await detailOf(STD)).current_version_id).toBe(v.id)
+    const plan = (await saved(pub)).plan
+    expect(plan.status).toBe('active')
+    expect(plan.version).not.toBeNull()
+    expect(plan.draft_version_id).toBeNull()
   })
 
-  it('adds and archives prices, and answers 503 for catalog.publish writes while sales are off', async () => {
-    const add = { currency: 'USD', unit_amount: 3000, billing_interval: 'year', interval_count: 1 }
-    const created = priceCreatedSchema.parse(await (await send('POST', `/v1/plans/${STD}/prices`, add, 'price-1')).json()).price
-    expect((await send('POST', `/v1/plans/${STD}/prices`, add, 'price-2')).status).toBe(409)
-    expect((await send('POST', `/v1/plans/${STD}/prices`, { ...add, currency: 'EUR' }, 'price-3')).status).toBe(422)
-    const archive = (key: string) => send('POST', `/v1/plans/${STD}/prices/${created.id}/archive`, { expected_row_version: created.row_version }, key)
-    expect((await archive('arch-1')).status).toBe(200)
-    expect(await (await archive('arch-2')).json()).toMatchObject({ error: { message: '价格已经归档' } })
+  // 8. 流量重置
+  it('8. save turns reset off with null and validates a positive price', async () => {
+    let d = await detailOf(STD)
+    const off = await save(STD, bodyOf(d, { reset: null }), 'save-reset-off')
+    expect(off.status).toBe(200)
+    d = (await saved(off)).plan
+    expect(d.reset).toBeNull()
 
-    setSalesEnabled(false)
-    const off = await send('POST', `/v1/plans/${STD}/prices`, { ...add, billing_interval: 'month' }, 'price-4')
-    expect(off.status).toBe(503)
-    expect(await off.json()).toMatchObject({ error: { code: 'service_unavailable' } })
-    const pack = packsSchema.parse(await (await get('/v1/traffic-packs?status=active')).json()).packs[0]!
-    const down = await send('POST', `/v1/traffic-packs/${pack.id}/status`, { status: 'archived', expected_updated_at: pack.updated_at }, 'pack-off')
-    const archived = packResponseSchema.parse(await down.json()).pack
-    expect((await send('POST', `/v1/traffic-packs/${pack.id}/status`, { status: 'active', expected_updated_at: archived.updated_at }, 'pack-on')).status).toBe(503)
-    setSalesEnabled(true)
-    expect((await send('POST', `/v1/traffic-packs/${pack.id}/status`, { status: 'active', expected_updated_at: archived.updated_at }, 'pack-on')).status).toBe(200)
+    const bad = await save(STD, bodyOf(d, { reset: { price: 0, limit: 10 } }), 'save-reset-bad')
+    expect(bad.status).toBe(422)
+    expect(await bad.json()).toMatchObject({ error: { fields: { 'reset.price': '必须大于 0' } } })
   })
 
-  it('creates and edits traffic packs with the updated_at lock and rejects unknown fields', async () => {
-    const body = { name: '20 GB 小包', traffic_bytes: 20 * 1024 ** 3, currency: 'CNY', unit_amount: 800, recommended: false, sort_order: 5 }
-    expect((await send('POST', '/v1/traffic-packs', { ...body, stock: 1 }, 'tp-0')).status).toBe(400)
-    const pack = packResponseSchema.parse(await (await send('POST', '/v1/traffic-packs', body, 'tp-1')).json()).pack
-    expect(pack).toMatchObject({ status: 'active', sold_count: 0 })
-    const edited = packResponseSchema.parse(await (await send('PUT', `/v1/traffic-packs/${pack.id}`, { ...body, unit_amount: 900, expected_updated_at: pack.updated_at }, 'tp-2')).json()).pack
-    expect(edited.updated_at).not.toBe(pack.updated_at)
-    const stale = await send('PUT', `/v1/traffic-packs/${pack.id}`, { ...body, expected_updated_at: pack.updated_at }, 'tp-3')
-    expect(await stale.json()).toMatchObject({ error: { code: 'conflict', fields: { updated_at: `current=${edited.updated_at}` } } })
-    expect((await send('POST', `/v1/traffic-packs/${pack.id}/status`, { status: 'active', expected_updated_at: edited.updated_at }, 'tp-4')).status).toBe(409)
+  // 8b. 加油包
+  it('8b. save replaces boosts sorted and validates them like Go', async () => {
+    const GIB = 1024 ** 3
+    let d = await detailOf(STD)
+    const put = await save(
+      STD,
+      bodyOf(d, { boosts: [{ traffic_bytes: 50 * GIB, price: 3000 }, { traffic_bytes: 10 * GIB, price: 800 }] }),
+      'save-boosts',
+    )
+    expect(put.status).toBe(200)
+    d = (await saved(put)).plan
+    expect(d.boosts).toEqual([
+      { traffic_bytes: 10 * GIB, price: 800 },
+      { traffic_bytes: 50 * GIB, price: 3000 },
+    ])
+
+    const bad = await save(STD, bodyOf(d, { boosts: [{ traffic_bytes: 1024, price: 0 }] }), 'save-boosts-bad')
+    expect(bad.status).toBe(422)
+    expect(await bad.json()).toMatchObject({
+      error: { fields: { 'boosts.0.traffic_bytes': '流量为 1 GiB 到 10 TiB', 'boosts.0.price': '必须大于 0' } },
+    })
+
+    const clear = await save(STD, bodyOf(d, { boosts: [] }), 'save-boosts-clear')
+    expect((await saved(clear)).plan.boosts).toEqual([])
+  })
+
+  // 9. 权限组
+  it('9. save updates pools and GET pools shows the bound state', async () => {
+    const d = await detailOf(STD)
+    const { live } = await poolIds()
+    const res = await save(STD, bodyOf(d, { pool_ids: [live] }), 'save-pools')
+    expect(res.status).toBe(200)
+    const poolsRes = planPoolsSchema.parse(await (await get(`/v1/plans/${STD}/pools`)).json())
+    expect(poolsRes.pools.find((p) => p.id === live)!.bound).toBe(true)
+  })
+
+  // 10. 同步老用户
+  it('10. update_existing returns the active subscription count and audits plan.sync_subscribers', async () => {
+    const d = await detailOf(STD)
+    const res = await save(STD, bodyOf(d, { update_existing: true }), 'save-sync')
+    expect(res.status).toBe(200)
+    const out = await saved(res)
+    expect(out.synced_subscriptions).toBe(d.active_subscriptions)
+    const audit = auditResponse.parse(await (await get('/v1/audit?action=plan.sync_subscribers&limit=200')).json())
+    expect(audit.events[0]).toMatchObject({ resource_type: 'plan', resource_id: STD })
+  })
+
+  it('old block write routes are gone', async () => {
+    const d = await detailOf(STD)
+    for (const block of ['basic', 'reset', 'boosts', 'prices', 'pools', 'usage']) {
+      const res = await send('PUT', `/v1/plans/${STD}/${block}`, { expected_row_version: d.row_version }, `gone-${block}`)
+      expect(res.status, block).toBe(404)
+    }
   })
 })

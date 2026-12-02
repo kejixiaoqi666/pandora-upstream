@@ -1,10 +1,3 @@
-/**
- * [INPUT]: 依赖 tokens.css 的语义色与尺度令牌，依赖入口 index.html 上的 <html data-app="admin|portal">
- * [OUTPUT]: 对外提供角色令牌：--accent / --on-accent / --accent-hover / --focus-ring / --focus-halo / --link*、正文字号行高、控件三档高度与水平内边距、弹窗按钮高度、开关选中时圆钮色、控件与卡片圆角
- * [POS]: styles 的角色层，把规范里「门户用朱砂、后台用墨色」的差异收成同名变量，让一套组件同时服务两个入口；base.css 与组件只读角色令牌
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
 /* ===========================================================================
  * 门户：朱砂标出主要操作（主按钮、开关、进度条、当前导航、聚焦边框）
  * ========================================================================= */
@@ -20,55 +13,306 @@
   --link-hover: var(--brand-ink);
   --link-decoration: none;
   --link-underline: transparent;
+  --link-hover-decoration: underline;
 
   --body-size: var(--fs-body);
   --body-leading: var(--lh-body);
-  /* 控件高度：主按钮与输入框 40，弹窗按钮与菜单项 36，顶栏控件 32 */
-  --h-control: 40px;
-  --h-control-sm: 36px;
+  /* 控件高度：主按钮与输入框 50（样稿 v5），小按钮 38，顶栏控件 32 */
+  --h-control: 50px;
+  --h-control-sm: 38px;
   --h-control-xs: 32px;
-  /* 按钮 16 / 输入框 12 的水平内边距；实心按钮再加 2（规范：主按钮 0 18，次按钮 0 16） */
-  --pad-button: 16px;
+  /* 按钮看不见的最小点击高度：门户窄屏按钮本身已 44（下面的媒体规则），这里不另垫 */
+  --hit-min: 0px;
+  /* 按钮 22 / 输入框 12 的水平内边距；实心按钮再加 2（样稿 v5：主按钮 0 24） */
+  --pad-button: 22px;
   --pad-input: 12px;
-  /* 弹窗按钮：门户 36 / 9 */
-  --h-dialog-action: 36px;
+  /* 弹窗按钮：门户 50 / 9 */
+  --h-dialog-action: 50px;
   /* 开关选中时的圆钮：门户朱砂底上始终是白 */
   --switch-knob-on: #fff;
-  --radius-control: var(--radius-md);
+  --radius-control: 14px;
   --radius-card: var(--radius-xl);
   --pad-card: var(--space-20);
+  /* 输入框四边框、白底 */
+  --control-border-width: 1px;
+  --control-bg: var(--bg);
+  /* 浮层（菜单、弹窗、抽屉、下拉列表）：浅边框加阴影 */
+  --popover-border: var(--border);
+  --popover-shadow: var(--shadow);
+  /* 表单字段的标签：12 号灰字 */
+  --label-size: var(--fs-caption);
+  --label-color: var(--text-2);
+  --label-weight: var(--fw-regular);
+  /* 门户正文用系统字体（样稿 v5）；数字与档位名另用 --font-display / --font-serif */
+  --font-ui: var(--font-system);
+  /* --- 按钮、弹窗、分段控件与页面底（样稿 v5） ----------------------------- */
+  --button-weight: var(--fw-semibold);
+  --button-strong-weight: var(--fw-semibold);
+  --button-font-size: 15.5px;
+  --button-font-size-sm: 14px;
+  --pad-button-sm: 14px;
+  --button-primary-bg: linear-gradient(180deg, var(--brand), var(--brand-deep));
+  --button-primary-hover-bg: linear-gradient(180deg, var(--brand), var(--brand-deep));
+  --button-primary-border: color-mix(in srgb, var(--brand-deep) 55%, var(--shade));
+  --button-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 22px -12px color-mix(in srgb, var(--shade) 90%, transparent);
+  --button-secondary-border: transparent;
+  --button-secondary-shadow: 0 0 0 1px var(--border), 0 6px 14px -10px color-mix(in srgb, var(--shade) 40%, transparent);
+  --button-secondary-hover-bg: var(--surface);
+  --button-hover-filter: brightness(1.1);
+  --button-press: translateY(1px);
+  --control-border-color: var(--border);
+  --dialog-radius: 26px;
+  --dialog-title-size: 18px;
+  --dialog-backdrop-filter: blur(3px);
+  --dialog-action-flex: 1;
+  --dialog-grow: 0;
+  --segment-pad: 4px;
+  --segment-radius: 14px;
+  --segment-bg: color-mix(in srgb, var(--surface) 80%, transparent);
+  --segment-ring: 0 0 0 1px var(--border);
+  --segment-h: 36px;
+  --segment-option-pad: 18px;
+  --segment-option-radius: 10px;
+  --segment-font-size: 14px;
+  --segment-on-weight: var(--fw-semibold);
+  --segment-bg-sm: var(--bg);
+  --segment-h-sm: 30px;
+  --segment-option-pad-sm: 14px;
+  --segment-font-size-sm: 13px;
+  --page-bg: var(--bg);
+
+  /* --- 12 个新角色键（组件改用它们由另一个任务做，这里先声明；门户值 = 组件里现在写死的效果） --- */
+  --control-focus-border: var(--accent);
+  --switch-on: var(--accent);
+  --switch-w: 32px;
+  --segment-on-bg: var(--surface);
+  --tag-h: auto;
+  --tag-pad: 2px 8px;
+  --tag-font-size: var(--fs-caption);
+  --tag-weight: var(--fw-regular);
+  --tag-dot: 0px;
+  --button-danger-bg: var(--danger);
+  --button-danger-color: var(--on-danger);
+  --button-danger-border: transparent;
+  --button-danger-hover-bg: var(--danger);
+}
+
+@media (max-width: 959px) {
+  :root[data-app='portal'] {
+    --h-control-sm: 44px;
+    --h-control-xs: 44px;
+    --h-dialog-action: 50px;
+    --segment-h: 44px;
+    --segment-h-sm: 44px;
+  }
 }
 
 /* ===========================================================================
- * 后台：保持中性。朱砂只出现在 Logo 的点和侧栏当前菜单的小圆点上
+ * 后台：深蓝品牌色（样稿 v5）。主按钮、链接、焦点圈都是 --brand，进行中用 --info
  * ========================================================================= */
 :root[data-app='admin'] {
-  --accent: var(--text);
-  /* 设计稿里墨色主按钮没有悬停变化 */
-  --accent-hover: var(--text);
-  --on-accent: var(--on-ink);
-  --focus-halo: var(--border);
-  --focus-ring: var(--text);
-  /* 文字链接：墨色加下划线，下划线用 --border-hover */
-  --link: var(--text);
-  --link-hover: var(--text-2);
-  --link-decoration: underline;
-  --link-underline: var(--border-hover);
+  --accent: var(--brand);
+  --accent-hover: var(--brand-hover);
+  --on-accent: var(--on-brand);
+  /* 聚焦没有外圈，键盘焦点圈用品牌色 */
+  --focus-halo: transparent;
+  --focus-ring: var(--accent);
+  /* 文字链接：品牌色，不带下划线 */
+  --link: var(--accent);
+  --link-hover: var(--brand-ink);
+  --link-decoration: none;
+  --link-underline: transparent;
+  --link-hover-decoration: none;
 
-  --body-size: var(--fs-body-sm);
+  --body-size: var(--fs-body);
   --body-leading: var(--lh-body-sm);
-  /* 控件高度：默认 32，工具栏与表格内 28，紧凑 24 */
-  --h-control: 32px;
+  /* 控件高度：默认 34，工具栏与表格内 28，紧凑 24 */
+  --h-control: 34px;
   --h-control-sm: 28px;
   --h-control-xs: 24px;
-  /* 规范：主按钮 0 14，次按钮 0 12，输入框 0 10 */
+  /* 按钮看不见的最小点击高度：鼠标设备不垫，触屏设备在下面的媒体规则里垫到 44（外观不变） */
+  --hit-min: 0px;
+  /* 主按钮 0 12，输入框 0 10 */
   --pad-button: 12px;
   --pad-input: 10px;
-  /* 弹窗按钮：后台 32 / 7 */
-  --h-dialog-action: 32px;
-  /* 墨色底上的圆钮用页面底色，深色模式下随之变深 */
-  --switch-knob-on: var(--bg);
+  /* 弹窗按钮：后台 34 */
+  --h-dialog-action: 34px;
+  /* 品牌色底上的圆钮用白 */
+  --switch-knob-on: #fff;
   --radius-control: var(--radius-sm);
   --radius-card: var(--radius-lg);
   --pad-card: var(--space-16);
+  /* 输入框四边框、卡片同色底 */
+  --control-border-width: 1px;
+  --control-bg: var(--surface);
+  /* 浮层不画边框：--shadow 自带 1px 描边圈 */
+  --popover-border: transparent;
+  --popover-shadow: var(--shadow);
+  /* 表单字段的标签：13 号灰字常规字重 */
+  --label-size: var(--fs-body-sm);
+  --label-color: var(--text-2);
+  --label-weight: var(--fw-regular);
+  --font-ui: var(--font-sans);
+  /* --- 按钮、弹窗、分段控件与页面底 --------------------------------------- */
+  --button-weight: var(--fw-medium);
+  --button-strong-weight: var(--fw-medium);
+  --button-font-size: 13.5px;
+  --button-font-size-sm: 13px;
+  --pad-button-sm: 10px;
+  --button-primary-bg: var(--accent);
+  --button-primary-hover-bg: var(--accent-hover);
+  --button-primary-border: transparent;
+  --button-primary-shadow: none;
+  --button-secondary-border: var(--border-strong);
+  --button-secondary-shadow: none;
+  --button-secondary-hover-bg: var(--surface-2);
+  --button-hover-filter: none;
+  --button-press: none;
+  --control-border-color: var(--border-strong);
+  --dialog-radius: var(--radius-xl);
+  --dialog-title-size: 16px;
+  --dialog-backdrop-filter: none;
+  --dialog-action-flex: 0 1 auto;
+  --dialog-grow: 1;
+  --segment-pad: 2px;
+  --segment-radius: 8px;
+  --segment-bg: var(--bg);
+  --segment-ring: 0 0 0 1px var(--border-strong);
+  --segment-h: 24px;
+  --segment-option-pad: 10px;
+  --segment-option-radius: 6px;
+  --segment-font-size: 12.5px;
+  --segment-on-weight: var(--fw-medium);
+  --segment-bg-sm: var(--bg);
+  --segment-h-sm: 28px;
+  --segment-option-pad-sm: 8px;
+  --segment-font-size-sm: var(--fs-caption);
+  --page-bg: var(--bg);
+
+  /* --- 12 个新角色键（与 design-tokens.ts 的 ROLE_TOKENS 末尾同源） --- */
+  --control-focus-border: var(--accent);
+  --switch-on: var(--ok);
+  --switch-w: 30px;
+  --segment-on-bg: var(--surface);
+  --tag-h: 22px;
+  --tag-pad: 0 8px;
+  --tag-font-size: var(--fs-caption);
+  --tag-weight: var(--fw-medium);
+  --tag-dot: 6px;
+  /* 危险按钮红底白字（样稿 .danger），悬停压深一档 */
+  --button-danger-bg: var(--danger);
+  --button-danger-color: var(--on-danger);
+  --button-danger-border: transparent;
+  --button-danger-hover-bg: color-mix(in srgb, var(--danger) 86%, var(--shade));
+}
+
+/* 后台触屏设备（手机、平板）：按钮外观不变，看不见的点击区垫到 44 高（ui/Button.module.css 的 ::before） */
+@media (pointer: coarse) {
+  :root[data-app='admin'] {
+    --hit-min: 44px;
+  }
+}
+
+/* ===========================================================================
+ * 后台调色与圆角（样稿 v5 `dev/prototype/admin-v5.html`：深蓝品牌色）
+ * 品牌色 --brand #2b4ea2 给主按钮、链接、焦点圈、侧栏当前项的图标与字；
+ * --brand-soft 是当前项与选中行的底。状态色一套（正常绿 / 注意琥珀 / 危险红 /
+ * 进行中蓝）给圆点、标签、横幅、按钮，同一语义同一色。
+ * 三层表面：页面 --bg 冷灰、卡片 --surface 白、悬停 --surface-2、选中 --surface-3；
+ * 线三档 --border / --border-strong / --border-hover。
+ * 浅色 --text-3 用 #6b7488（样稿的 #8a93a8 白底对比度只有 3.4:1，小字不够）。
+ * 浮层阴影 --shadow 自带 1px 描边圈（样稿 --pop），浮层不再另画边框；
+ * 卡片的细线阴影写在 Card.module.css。
+ * 深色组是样稿没画的，按同一色相自配：底 #0f131c，品牌色提亮到 #7a9bea。
+ * 选择器仍用 html[...]：压过 tokens.css 的 :root；深色块
+ * html[data-app='admin'][data-theme='dark'] 又压过 :root[data-theme='dark']。
+ * 值与 design-tokens.ts 的 ADMIN_OVERRIDES / ADMIN_RADIUS 同源
+ * （tests/tokens.test.ts 核对）。
+ * ========================================================================= */
+html[data-app='admin'] {
+  --bg: #f3f5f9;
+  --surface: #fff;
+  --surface-2: #f1f4f9;
+  --surface-3: #e8edf6;
+  --border: #e6e9f0;
+  --border-strong: #d6dbe6;
+  --border-hover: #b9c1d1;
+  --text: #141a2b;
+  --text-2: #5b6478;
+  --text-3: #6b7488;
+  --brand: #2b4ea2;
+  --brand-hover: #244289;
+  --brand-ink: #1f3a7a;
+  --brand-soft: #e7edfb;
+  --brand-tint: #f2f5fc;
+  --on-brand: #fff;
+  --brand-deep: #1f3a7a;
+  --brand-line: #b7c6ea;
+  --ok: #15803d;
+  --ok-soft: #e5f5ea;
+  --ok-line: #b5e1c3;
+  --warn: #b45309;
+  --warn-soft: #fff3dc;
+  --warn-line: #f3d9a6;
+  --danger: #c62828;
+  --danger-soft: #fdecec;
+  --danger-line: #f3b4b4;
+  --danger-tint: #fff6f6;
+  --info: #2563eb;
+  --info-soft: #e8f0fe;
+  --info-line: #bcd1fb;
+  --on-ink: #fff;
+  --hdr: rgba(243,245,249,.85);
+  --scrim: rgba(20,26,43,.3);
+  --shadow: 0 0 0 1px #d6dbe6,0 12px 32px -12px rgba(20,26,43,.28);
+  --shadow-segment: none;
+  --shade: #141a2b;
+  /* 后台圆角（深浅色相同，只写在浅色块）：标签 6、控件 7、按钮与输入框 10、
+   * 卡片 10、弹窗 14、胶囊 999 */
+  --radius-tag: 6px;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+}
+
+html[data-app='admin'][data-theme='dark'] {
+  --bg: #0f131c;
+  --surface: #161b27;
+  --surface-2: #1c2231;
+  --surface-3: #242c3d;
+  --border: #242c3d;
+  --border-strong: #2e3850;
+  --border-hover: #3f4b67;
+  --text: #e6e9f0;
+  --text-2: #a3acc0;
+  --text-3: #8690a8;
+  --brand: #7a9bea;
+  --brand-hover: #90acf0;
+  --brand-ink: #a9c0f5;
+  --brand-soft: rgba(122,155,234,.16);
+  --brand-tint: rgba(122,155,234,.08);
+  --on-brand: #0f131c;
+  --brand-deep: #5b80d8;
+  --brand-line: rgba(122,155,234,.4);
+  --ok: #3ecf8e;
+  --ok-soft: rgba(62,207,142,.12);
+  --ok-line: rgba(62,207,142,.35);
+  --warn: #f5a524;
+  --warn-soft: rgba(245,165,36,.12);
+  --warn-line: rgba(245,165,36,.35);
+  --danger: #ff6b63;
+  --danger-soft: rgba(255,107,99,.12);
+  --danger-line: rgba(255,107,99,.35);
+  --danger-tint: rgba(255,107,99,.06);
+  --info: #5b8def;
+  --info-soft: rgba(91,141,239,.14);
+  --info-line: rgba(91,141,239,.4);
+  --on-ink: #0f131c;
+  --hdr: rgba(15,19,28,.85);
+  --scrim: rgba(0,0,0,.55);
+  --shadow: 0 0 0 1px #2e3850,0 16px 40px -12px rgba(0,0,0,.7);
+  --shadow-segment: none;
+  --shade: #000;
 }

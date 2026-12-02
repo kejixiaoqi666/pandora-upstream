@@ -1,0 +1,332 @@
+/* ===========================================================================
+ * Hero.module.css
+ * 门户样稿 v5 的卡片视觉：主卡、档位名、大数字、进度条、链接条
+ * 2026-11-09 B 批收敛（用户：「用户页面的 UI 很丑」）：主卡去掉渐变底与品牌色描边光圈，
+ * 白底 + 细线 + 淡投影（--lift）；档位名不再是带投影的白底贴纸，只是一行粗体标题；眉标是灰色小字
+ * ========================================================================= */
+
+.hero {
+  position: relative;
+  border-radius: var(--card-radius, 20px);
+  padding: 26px 28px 24px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.heroOff {
+  background: var(--surface-2);
+}
+
+.heroOff .sticker {
+  color: var(--text-2);
+}
+
+.pill {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  font-size: 0.8125rem;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.pillBad {
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* 档位前缀 eyebrow：站名 · 套餐类型，灰色小字 */
+.eyebrow {
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  color: var(--text-3);
+  line-height: 1.4;
+}
+
+/* 右上有角标（「N 天后到期」）时给它让出位置：长套餐名折行时不压在角标下面（11-09 真站手机） */
+.withPill .eyebrow {
+  padding-right: 110px;
+}
+
+/* 档位名：一行粗体标题 */
+.stickerRow {
+  display: block;
+}
+
+.sticker {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.stickerLg {
+  font-size: calc(1.625rem * var(--ts-l, 1));
+  margin: 4px 0 0;
+}
+
+.stickerMd {
+  font-size: calc(1.25rem * var(--ts-l, 1));
+  margin: 0;
+}
+
+/* 套餐名很长（「IEPL-Plus-企业专线套餐（不可叠加流量）」）：缩小字号，别撑成四行 */
+.stickerLg.stickerLong {
+  font-size: calc(1.25rem * var(--ts-l, 1));
+  line-height: 1.25;
+}
+
+.stickerMd.stickerLong {
+  font-size: calc(1rem * var(--ts-l, 1));
+  line-height: 1.2;
+}
+
+/* 大数字 */
+.bigNumber {
+  display: flex;
+  align-items: baseline;
+}
+
+.bigNumPrefix {
+  font-family: var(--font-display);
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.bigNumVal {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--text);
+}
+
+.bigNumUnit {
+  font-family: var(--font-display);
+  font-size: calc(1.125rem * var(--ts-l, 1));
+  margin-left: 6px;
+  color: var(--text);
+}
+
+.sizeXl .bigNumVal {
+  font-size: calc(3.25rem * var(--ts-l, 1));
+}
+
+.sizeXl .bigNumPrefix {
+  font-size: calc(1.75rem * var(--ts-l, 1));
+}
+
+.sizeLg .bigNumVal {
+  font-size: calc(2.875rem * var(--ts-l, 1));
+}
+
+.sizeLg .bigNumPrefix {
+  font-size: calc(1.5rem * var(--ts-l, 1));
+}
+
+.sizeMd .bigNumVal {
+  font-size: calc(2.25rem * var(--ts-l, 1));
+}
+
+.sizeMd .bigNumPrefix {
+  font-size: calc(1.25rem * var(--ts-l, 1));
+}
+
+/* 元信息 */
+.meta {
+  color: var(--text-2);
+}
+
+.metaMd {
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+}
+
+.metaSm {
+  font-size: 0.84375rem;
+}
+
+.meta b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* 进度条 */
+.bar {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+  margin: 20px 0 12px;
+}
+
+.barFill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--brand-deep), var(--brand-mark));
+  animation: kit-bar-grow 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s both;
+  transition: width 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.barLow .barFill {
+  background: linear-gradient(90deg, var(--warn), color-mix(in srgb, var(--warn) 55%, var(--surface)));
+}
+
+@keyframes kit-bar-grow {
+  from {
+    width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barFill {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* 链接尾号条 */
+.linkChip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 50px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  font-size: 0.84375rem;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.linkChip code {
+  font-family: var(--font-display);
+  font-size: calc(0.9375rem * var(--ts-m, 1));
+  color: var(--text);
+}
+
+.linkChip > button {
+  all: unset;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: var(--brand);
+  margin-left: 4px;
+}
+
+/* all: unset 清掉了全局的焦点框，补回来 */
+.linkChip > button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* 窄屏覆盖（959px 以下） */
+@media (max-width: 959px) {
+  .linkChip > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .hero {
+    padding: 22px 20px 20px;
+    border-radius: var(--card-radius, 18px);
+  }
+
+  .pill {
+    top: 20px;
+    right: 18px;
+  }
+
+  .sizeXl .bigNumVal {
+    font-size: calc(2.875rem * var(--ts-l, 1));
+  }
+
+  .sizeXl .bigNumPrefix {
+    font-size: calc(1.5rem * var(--ts-l, 1));
+  }
+
+  .linkChip {
+    justify-content: space-between;
+  }
+}
+
+/* 胶囊界面：卡片更平、圆角 16、字体用系统无衬线（取自 ez-theme） */
+:global(:root[data-skin='capsule']) .hero {
+  border-radius: 16px;
+  padding: 24px 26px 22px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 2px 12px -4px color-mix(in srgb, var(--shade) 14%, transparent), 0 0 0 1px var(--border);
+}
+
+:global(:root[data-skin='capsule']) .heroOff {
+  background: var(--surface-2);
+}
+
+:global(:root[data-skin='capsule']) .sticker {
+  background: transparent;
+  box-shadow: none;
+  text-shadow: none;
+  font-weight: 700;
+  border-radius: 0;
+  padding: 0;
+  margin: 6px 0 0;
+}
+
+:global(:root[data-skin='capsule']) .stickerLg {
+  font-size: calc(1.5rem * var(--ts-l, 1));
+}
+
+:global(:root[data-skin='capsule']) .bigNumVal {
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1;
+}
+
+:global(:root[data-skin='capsule']) .sizeXl .bigNumVal {
+  font-size: calc(3rem * var(--ts-l, 1));
+}
+
+:global(:root[data-skin='capsule']) .sizeLg .bigNumVal {
+  font-size: calc(2.5rem * var(--ts-l, 1));
+}
+
+:global(:root[data-skin='capsule']) .sizeMd .bigNumVal {
+  font-size: calc(2rem * var(--ts-l, 1));
+}
+
+:global(:root[data-skin='capsule']) .bar {
+  height: 8px;
+  box-shadow: none;
+}
+
+:global(:root[data-skin='capsule']) .barFill {
+  background: var(--brand);
+  box-shadow: none;
+}
+
+:global(:root[data-skin='capsule']) .linkChip {
+  border-radius: 10px;
+  height: 44px;
+}
+
+@media (max-width: 959px) {
+  :global(:root[data-skin='capsule']) .hero {
+    border-radius: 16px;
+    padding: 20px 18px;
+  }
+
+  :global(:root[data-skin='capsule']) .sizeXl .bigNumVal {
+    font-size: calc(2.625rem * var(--ts-l, 1));
+  }
+}

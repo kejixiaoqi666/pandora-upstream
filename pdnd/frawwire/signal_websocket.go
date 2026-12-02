@@ -1,0 +1,134 @@
+package frawwire
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+const signalWebSocketProtocol = "pandora-fraw-signal/1"
+
+func (h *SignalHandler) answerOffer(parent context.Context, offer SignalOffer) (SignalAnswer, error) {
+	credential, verified := h.verifyOffer(offer)
+	if !verified || h.accept == nil {
+		return SignalAnswer{}, errSignal
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	defer cancel()
+	ctx = context.WithValue(ctx, signalCredentialKey{}, credential)
+	sdp, err := h.accept(ctx, offer.User, offer.SDP)
+	if err != nil || ctx.Err() != nil || len(sdp) == 0 || len(sdp) > maxSignalSDP {
+		return SignalAnswer{}, errSignal
+	}
+	return SignalAnswer{Version: 1, SDP: sdp}, nil
+}
+
+// WebSocket 只运送同一挑战/完整SDP契约，不隐式打开 trickle ICE 或永久控制流。
+func (h *SignalHandler) serveWebSocket(w http.ResponseWriter, r *http.Request) {
+	protocolOffered := false
+	for _, value := range r.Header.Values("Sec-WebSocket-Protocol") {
+		for _, token := range strings.Split(value, ",") {
+			if strings.TrimSpace(token) == signalWebSocketProtocol {
+				protocolOffered = true
+			}
+		}
+	}
+	if r.TLS == nil || r.URL.RawQuery != "" || r.URL.ForceQuery || !protocolOffered {
+		http.NotFound(w, r)
+		return
+	}
+	select {
+	case h.inflight <- struct{}{}:
+		defer func() { <-h.inflight }()
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{signalWebSocketProtocol}})
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.CloseNow() }()
+	conn.SetReadLimit(maxSignalBody)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	var hello struct {
+		Version int `json:"version"`
+	}
+	if readSignalWebSocket(ctx, conn, &hello) != nil || hello.Version != 1 {
+		return
+	}
+	token, err := h.issueChallenge()
+	if err != nil || writeSignalWebSocket(ctx, conn, SignalChallenge{Version: 1, Challenge: token}) != nil {
+		return
+	}
+	var offer SignalOffer
+	if readSignalWebSocket(ctx, conn, &offer) != nil {
+		return
+	}
+	answer, err := h.answerOffer(ctx, offer)
+	if err != nil {
+		return
+	}
+	_ = writeSignalWebSocket(ctx, conn, answer)
+}
+
+func readSignalWebSocket(ctx context.Context, conn *websocket.Conn, value any) error {
+	typ, body, err := conn.Read(ctx)
+	if err != nil || typ != websocket.MessageText || len(body) > maxSignalBody {
+		return errSignal
+	}
+	return decodeSignalBytes(body, value)
+}
+
+func writeSignalWebSocket(ctx context.Context, conn *websocket.Conn, value any) error {
+	body, err := json.Marshal(value)
+	if err != nil || len(body) > maxSignalBody {
+		return errSignal
+	}
+	return conn.Write(ctx, websocket.MessageText, body)
+}
+
+// ExchangeSignalWebSocket 复用显式HTTP Transport的证书与网络保护，不允许重定向。
+func ExchangeSignalWebSocket(ctx context.Context, client *http.Client, endpoint, user, password, sdp string) (string, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || client == nil || client.Transport == nil {
+		return "", errSignal
+	}
+	private := *client
+	private.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	u.Scheme, u.Path = "wss", "/signal"
+	conn, response, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPClient: &private, Subprotocols: []string{signalWebSocketProtocol}})
+	// 库在成功时接管并清空Body，失败时可能返回只读的错误响应。
+	if response != nil && response.Body != nil {
+		defer response.Body.Close()
+	}
+	if err != nil {
+		return "", errSignal
+	}
+	defer func() { _ = conn.CloseNow() }()
+	conn.SetReadLimit(maxSignalBody)
+	if conn.Subprotocol() != signalWebSocketProtocol || writeSignalWebSocket(ctx, conn, struct {
+		Version int `json:"version"`
+	}{1}) != nil {
+		return "", errSignal
+	}
+	var challenge SignalChallenge
+	if readSignalWebSocket(ctx, conn, &challenge) != nil || challenge.Version != 1 {
+		return "", errSignal
+	}
+	offer, err := NewSignalOffer(user, password, challenge.Challenge, sdp)
+	if err != nil || writeSignalWebSocket(ctx, conn, offer) != nil {
+		return "", errSignal
+	}
+	var answer SignalAnswer
+	if readSignalWebSocket(ctx, conn, &answer) != nil || answer.Version != 1 || len(answer.SDP) == 0 || len(answer.SDP) > maxSignalSDP {
+		return "", errSignal
+	}
+	return answer.SDP, nil
+}

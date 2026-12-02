@@ -1,254 +1,147 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供 wallet/index.tsx 用到的类名
- * [POS]: portal/screens/wallet 的样式，取自设计稿门户-05：两列（右列礼品卡跨两行，< 640 单列且礼品卡在明细前）、余额 34 号数字、充值金额四格等宽字、礼品卡卡面 --brand-tint 底 20 号字、我的礼品卡三列；左列在余额卡下补「余额明细」卡
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-/* 宽屏：左列余额 + 明细，右列礼品卡跨两行；< 640 单列，礼品卡提到明细前面（明细可能很长） */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-areas:
-    'balance gift'
-    'history gift';
-  grid-template-rows: auto 1fr;
-  align-items: start;
-  gap: var(--space-16);
+.page {
+  display: flex;
+  flex-direction: column;
 }
 
-.balanceArea,
-.giftArea,
-.historyArea {
-  min-width: 0;
-}
-
-.balanceArea {
-  grid-area: balance;
-}
-
-.giftArea {
-  grid-area: gift;
-}
-
-.historyArea {
-  grid-area: history;
-}
-
-@media (max-width: 639px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'balance'
-      'gift'
-      'history';
-    grid-template-rows: none;
-  }
-}
-
-.caption {
-  font-size: var(--fs-caption);
+.lbl {
+  font-size: calc(0.875rem * var(--ts-m, 1));
   color: var(--text-2);
 }
 
-.hint {
-  font-size: var(--fs-caption);
+.amt {
+  margin: 12px 0 8px;
+}
+
+.amtDash {
+  font-family: var(--font-display);
+  font-size: calc(3.75rem * var(--ts-l, 1));
+  line-height: 1;
+  margin: 12px 0 8px;
   color: var(--text-3);
 }
 
-.grow {
-  flex: 1;
-  min-width: 0;
-}
-
-.upper {
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.error {
-  font-size: 13px;
-  color: var(--danger);
-}
-
-/* ===========================================================================
- * 余额与充值
- * ========================================================================= */
-.balance {
-  gap: var(--space-16);
-}
-
-.bigAmount {
-  min-height: 48px;
-  font-size: 34px;
-  font-weight: var(--fw-semibold);
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.field {
+.acts {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
+  gap: 12px;
+  margin-top: 26px;
 }
 
-.presets {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-8);
-}
-
-.preset {
-  height: var(--h-control);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-weight: var(--fw-medium);
-  cursor: pointer;
-}
-
-.preset[aria-checked='true'] {
-  border-color: var(--text);
-  background: var(--surface-2);
-}
-
-.payRow {
-  display: flex;
-  gap: var(--space-8);
-}
-
-/* ===========================================================================
- * 列表（余额明细、我的礼品卡）
- * ========================================================================= */
-.listCard > header {
-  border-bottom: 1px solid var(--border);
-}
-
-.list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.historyRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  padding: 10px var(--pad-card);
-  border-bottom: 1px solid var(--surface-2);
-}
-
-.historyMain {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.historyKind {
-  font-weight: var(--fw-medium);
-}
-
-.historyMeta {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plus,
-.minus {
-  flex: none;
-  font-weight: var(--fw-medium);
-  font-variant-numeric: tabular-nums;
-}
-
-.plus {
-  color: var(--ok);
+.histTitle {
+  margin: 34px 4px 0;
 }
 
 .more {
-  width: 100%;
-  height: 40px;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 13px;
+  all: unset;
   cursor: pointer;
+  display: block;
+  margin: 14px auto 0;
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--brand);
+  font-weight: 600;
 }
 
 .more:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (max-width: 959px) {
+  .more {
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+}
+
+/* 充值弹层 */
+.topup {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.amtShow {
+  text-align: center;
+  margin: 6px 0 20px;
   color: var(--text);
 }
 
-/* ===========================================================================
- * 礼品卡
- * ========================================================================= */
-.gift {
-  gap: 14px;
+.amtVal {
+  font-size: calc(3.5rem * var(--ts-l, 1));
+  line-height: 1;
 }
 
-.giftRow {
-  display: flex;
-  gap: var(--space-8);
+.amtCur {
+  font-size: calc(1.75rem * var(--ts-l, 1));
+  margin-right: 4px;
+  vertical-align: 14px;
 }
 
-.giftCard {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 14px;
-  border: 1px solid var(--brand-soft);
-  border-radius: var(--radius-lg);
-  background: var(--brand-tint);
-}
-
-.giftInfo {
-  flex: 1;
-  min-width: 0;
-}
-
-.giftFace {
-  font-size: 20px;
-  font-weight: var(--fw-semibold);
-}
-
-.mine {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: var(--space-12);
-  border-top: 1px solid var(--border);
-}
-
-.mineRow {
+.amts {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
-  gap: var(--space-12);
-  padding: 8px 0;
-  border-bottom: 1px solid var(--surface-2);
-  font-size: 13px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
-.mineCode {
-  font-family: var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.am {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  text-align: center;
+  height: 44px;
+  line-height: 44px;
+  border-radius: 12px;
+  font-size: calc(0.9375rem * var(--ts-m, 1));
+  font-weight: 600;
+  background: var(--bg);
+  color: var(--text);
 }
 
-.mineGain {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.am:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
-.mineAt {
+.amOn {
+  background: var(--brand-deep);
+  color: var(--on-brand);
+}
+
+.faint {
+  font-size: 0.78125rem;
   color: var(--text-3);
-  font-variant-numeric: tabular-nums;
+  margin: 10px 2px 8px;
+}
+
+.error {
+  font-size: 0.84375rem;
+  color: var(--danger);
+  margin: 4px 2px 0;
+}
+
+.topup > :last-child {
+  margin-top: 20px;
+}
+
+@media (max-width: 639px) {
+  .amts {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .amtVal {
+    font-size: calc(3rem * var(--ts-l, 1));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more,
+  .am {
+    transition: none;
+  }
 }

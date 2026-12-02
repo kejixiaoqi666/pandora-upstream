@@ -1,123 +1,199 @@
-/**
- * [INPUT]: 依赖 react 的 useId / useState，依赖 @tanstack/react-query 的 useMutation，依赖 ../../../shell/runtime 的 useApi，依赖 ../../../ui，依赖 ./logic 的主题 / 时区 / 插槽函数，依赖 ./queries，依赖 ./schemas，依赖 ./content.module.css
- * [OUTPUT]: 对外提供 ThemeTab（内容与外观 · 主题与插槽标签）
- * [POS]: admin/screens/content 的主题与插槽（设计稿 t_theme）。按 5.A D-D-4 / D-E-4 只画生效的「默认 · 纸白」一张卡片（使用中，内置不可删不可停），「保存新主题」入口隐藏、custom_css 不出现；卡片旁补站点时区卡（R49，设计稿没有，按卡片风格补：读权限同邮件设置 security.audit.read，没有就不画；改要 platform.settings.write + reauth，无幂等）。
- *        前端插槽按接口返回的 7 个位（名称、key、位置说明）：失焦时内容真的变了才保存、开关带上当前内容（reauth + 每次新幂等键 appearance_slot_save），保存后回填净化后的内容，被过滤的标签逐条提示
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
+import { Add01Icon } from '@hugeicons/core-free-icons'
 import { useMutation } from '@tanstack/react-query'
-import { useId, useState, type CSSProperties } from 'react'
+import { useId, useState } from 'react'
+import { Row, RowList } from '../../kit'
 import { useApi } from '../../../shell/runtime'
-import { Button, Empty, QueryView, Select, Skeleton, Switch, Tag, TextArea, useToast } from '../../../ui'
-import css from './content.module.css'
-import { droppedMessage, siteName, slotDirty, themePreview, timezoneOptions } from './logic'
-import { useCan, useFailure, useIntentKey, useInvalidateContent, useSiteSettings, useSlots, useThemes } from './queries'
-import { siteSettingsSchema, slotSaved, type Slot, type Theme } from './schemas'
+import { Button, Card, ConfirmModal, Empty, QueryView, Switch, Tag, TextArea, useToast } from '../../../ui'
+import { droppedMessage, slotDirty } from './logic'
+import { useFailure, useIntentKey, useInvalidateContent, useSlots, useThemes } from './queries'
+import { slotSaved, themeActivated, themeDeleted, type Slot, type Theme } from './schemas'
+import { activatedToast, previousActive, themeSkinLabel, themeSwatches, themeTagline, type ThemeTarget } from './theme'
+import { ThemeEditor } from './ThemeEditor'
+import css from './theme.module.css'
 
 export function ThemeTab() {
-  const can = useCan()
   const themes = useThemes()
   const slots = useSlots()
-  const writable = can('platform.appearance.write')
+  const [editing, setEditing] = useState<ThemeTarget | null>(null)
+  const activate = useActivateTheme()
+  const [deleting, setDeleting] = useState<Theme | null>(null)
 
   return (
     <div className={css.stack}>
-      <div className={css.themeGrid}>
-        <QueryView query={themes} rows={2} isEmpty={(list) => !list.some((t) => t.is_active)} empty={<Empty bare title="没有生效的主题" description="门户按内置默认样式显示；主题由系统迁移维护，这里无需操作。" />}>
-          {(list) => list.filter((t) => t.is_active).map((t) => <ThemeCard key={t.id} theme={t} />)}
+      <Card
+        flush
+        title="主题"
+        subtitle="用户端同一时间只用一套，明暗两组随用户切换"
+        extra={
+          <Button size="sm" icon={Add01Icon} onClick={() => setEditing({ kind: 'create', from: null })}>
+            新建
+          </Button>
+        }
+      >
+        <QueryView query={themes} rows={2} empty={<Empty bare title="还没有主题" />}>
+          {(list) => (
+            <RowList label="主题列表">
+              {list.map((t) => (
+                <ThemeRow
+                  key={t.id}
+                  theme={t}
+                  onCopy={() => setEditing({ kind: 'create', from: t })}
+                  onEdit={() => setEditing({ kind: 'edit', theme: t })}
+                  onActivate={() => activate(t, previousActive(list, t))}
+                  onDelete={() => setDeleting(t)}
+                />
+              ))}
+            </RowList>
+          )}
         </QueryView>
-        {can('security.audit.read') && <TimezoneCard writable={can('platform.settings.write')} />}
-      </div>
+      </Card>
 
-      <section className={css.slots} aria-label="前端插槽">
-        <div className={css.slotsHead}>
-          <span className={css.cardTitle}>前端插槽</span>
-          <span className={css.faint}>在门户固定位置插入文本或 HTML 片段；失焦自动保存，脚本、样式与事件属性会被过滤</span>
-        </div>
-        <QueryView query={slots} rows={4} empty={<Empty bare title="没有可用的插槽位" description="插槽位由门户代码定义，升级后会出现在这里。" />}>
-          {(list) => list.map((s) => <SlotRow key={s.key} slot={s} writable={writable} />)}
+      <Card
+        flush
+        title="前端插槽"
+        subtitle="在用户端固定位置插入文本或 HTML；失焦自动保存，脚本、样式与事件属性会被过滤，类名只保留 slot- 开头的，图片只能用站内地址或 data:image"
+      >
+        <QueryView
+          query={slots}
+          rows={4}
+          empty={<Empty bare title="没有可用的插槽位" description="插槽位由用户端代码定义，升级后会出现在这里。" />}
+        >
+          {(list) => (
+            <div className={css.slots}>
+              {list.map((s) => (
+                <SlotRow key={s.key} slot={s} />
+              ))}
+            </div>
+          )}
         </QueryView>
-      </section>
+      </Card>
+
+      <ThemeEditor target={editing} onClose={() => setEditing(null)} />
+      <ThemeDeleteConfirm deleting={deleting} onDone={() => setDeleting(null)} />
     </div>
   )
 }
 
-function ThemeCard({ theme }: { theme: Theme }) {
-  const p = themePreview(theme)
-  const vars = { '--pv-bg': p.bg, '--pv-fg': p.fg, '--pv-accent': p.accent } as CSSProperties
-  const name = siteName(theme)
+// ---------------------------------------------------------------------------
+// 主题列表的一行：色块、名称与标语、激活 / 复制 / 编辑 / 删除
+// ---------------------------------------------------------------------------
+function ThemeRow({
+  theme: t,
+  onCopy,
+  onEdit,
+  onActivate,
+  onDelete,
+}: {
+  theme: Theme
+  onCopy: () => void
+  onEdit: () => void
+  onActivate: () => void
+  onDelete: () => void
+}) {
+  const swatches = themeSwatches(t)
+  const tagline = themeTagline(t)
+  const meta = [themeSkinLabel(t), tagline ? `标语「${tagline}」` : '没有标语', t.is_active ? '用户端所有用户看到的都是这一套' : ''].filter(Boolean).join(' · ')
+
   return (
-    <section className={css.themeCard} style={vars} aria-label={`主题 ${theme.name}`}>
-      <div className={css.preview} aria-hidden="true">
-        <div className={css.previewLine} />
-        <div className={css.previewLine} />
-        <div className={css.previewButton} />
-      </div>
-      <div className={css.cardBody}>
-        <div className={css.row}>
-          <span className={css.cardName}>{theme.name}</span>
-          {theme.is_builtin && <Tag tone="neutral">内置</Tag>}
-          <Tag tone="ok">使用中</Tag>
-        </div>
-        <div className={css.swatches} aria-hidden="true">
-          <span className={`${css.swatch} ${css.swatchBg}`} />
-          <span className={`${css.swatch} ${css.swatchFg}`} />
-          <span className={`${css.swatch} ${css.swatchAccent}`} />
-        </div>
-        <div className={css.faint}>{name ? `站点名称「${name}」，` : ''}明暗两套配色随用户的主题切换，门户所有用户看到的都是这一套。</div>
-      </div>
-    </section>
+    <Row
+      lead={
+        <span className={css.sws} aria-hidden="true">
+          {swatches.map((c, i) => (
+            <span key={i} className={css.swsSwatch} style={{ background: c }} />
+          ))}
+        </span>
+      }
+      title={
+        <span className={css.themeTitleWrap}>
+          <span>{t.name}</span>
+          <span className={css.themeCode}>{t.code}</span>
+          {t.is_builtin && <Tag tone="neutral">内置</Tag>}
+          {t.is_active && <Tag tone="ok">使用中</Tag>}
+        </span>
+      }
+      meta={meta}
+      actions={
+        <>
+          {!t.is_active && (
+            <button type="button" className={css.linkBtn} onClick={onActivate}>
+              激活
+            </button>
+          )}
+          <button type="button" className={css.linkBtn} onClick={onCopy}>
+            复制
+          </button>
+          {!t.is_builtin && (
+            <button type="button" className={`${css.linkBtn} ${css.hideM}`} onClick={onEdit}>
+              编辑
+            </button>
+          )}
+          {!t.is_builtin && !t.is_active && (
+            <button type="button" className={`${css.linkDanger} ${css.hideM}`} onClick={onDelete}>
+              删除
+            </button>
+          )}
+        </>
+      }
+    />
   )
 }
 
-function TimezoneCard({ writable }: { writable: boolean }) {
+/** 激活：直接生效，toast 带「撤销」换回激活前那一套（第 3 批轻量化，不再确认）；路由上没有幂等中间件，不带键 */
+function useActivateTheme() {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
   const invalidate = useInvalidateContent()
-  const site = useSiteSettings(true)
-  const id = useId()
-  const [picked, setPicked] = useState<string | null>(null)
-  const current = site.data?.timezone
-  const value = picked ?? current ?? ''
+  const post = (t: Theme) => api.post(`v1/themes/${encodeURIComponent(t.code)}/activate`, themeActivated)
+  const run = async (target: Theme, previous: Theme | null, undoing: boolean) => {
+    try {
+      await post(target)
+      if (undoing) toast(`已撤销，换回「${target.name}」`)
+      else if (previous) toast(activatedToast(target, previous), 'ok', { action: { label: '撤销', onClick: () => void run(previous, null, true) } })
+      else toast(activatedToast(target, null))
+    } catch (e) {
+      fail(e)
+    } finally {
+      void invalidate('themes')
+    }
+  }
+  return (target: Theme, previous: Theme | null) => void run(target, previous, false)
+}
 
-  const save = useMutation({
-    mutationFn: (timezone: string) => api.post('v1/settings/site', siteSettingsSchema, { body: { timezone } }),
-    onSuccess: (r) => {
-      toast(`站点时区已改为 ${r.timezone}`)
-      setPicked(null)
-      void invalidate('site')
-    },
-    onError: (error) => fail(error),
-  })
-
+/** 删除：不能恢复，保留一次确认 */
+function ThemeDeleteConfirm({ deleting, onDone }: { deleting: Theme | null; onDone: () => void }) {
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const invalidate = useInvalidateContent()
+  const run = async () => {
+    try {
+      await api.delete(`v1/themes/${encodeURIComponent(deleting!.code)}`, themeDeleted)
+      toast(`已删除「${deleting!.name}」`)
+    } catch (e) {
+      fail(e)
+    } finally {
+      void invalidate('themes')
+      onDone()
+    }
+  }
   return (
-    <section className={css.tzCard} aria-label="站点时区">
-      <label htmlFor={`${id}-s`} className={css.cardTitle}>
-        站点时区
-      </label>
-      {site.isPending ? (
-        <Skeleton height={32} />
-      ) : site.isError ? (
-        <QueryView query={site} empty={null}>
-          {() => null}
-        </QueryView>
-      ) : (
-        <Select id={`${id}-s`} value={value} disabled={!writable || save.isPending} options={timezoneOptions(current)} onChange={(e) => setPicked(e.target.value)} />
-      )}
-      <div className={css.faint}>门户用量图按天统计、后台收入趋势都按这个时区切日；修改只影响之后的数据，已记下的按日用量不重算。</div>
-      {writable ? (
-        <Button variant="primary" size="sm" disabled={!picked || picked === current} busy={save.isPending} onClick={() => picked && save.mutate(picked)}>
-          保存
-        </Button>
-      ) : (
-        <div className={css.faint}>修改需要「站点设置」权限。</div>
-      )}
-    </section>
+    <ConfirmModal
+      open={deleting !== null}
+      title={deleting ? `删除「${deleting.name}」？` : ''}
+      body="删除后不能恢复。内置主题与正在使用的主题不能删除。"
+      confirmLabel="删除主题"
+      tone="danger"
+      onConfirm={() => void run()}
+      onCancel={onDone}
+    />
   )
 }
 
-function SlotRow({ slot, writable }: { slot: Slot; writable: boolean }) {
+// ---------------------------------------------------------------------------
+// 插槽：开关切换即保存，文本失焦且真的变了才保存（每次保存都要 reauth 与新幂等键）
+// ---------------------------------------------------------------------------
+function SlotRow({ slot }: { slot: Slot }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
@@ -142,30 +218,34 @@ function SlotRow({ slot, writable }: { slot: Slot; writable: boolean }) {
   })
 
   return (
-    <div className={css.slotRow}>
-      <div>
+    <div className={css.slot}>
+      <div className={css.slotMeta}>
         <label className={css.slotName} htmlFor={`${id}-c`}>
           {slot.label}
         </label>
         <div className={css.slotKey}>{slot.key}</div>
-        <div className={css.slotWhere}>{slot.where}</div>
-      </div>
-      <div>
-        <TextArea
-          id={`${id}-c`}
-          rows={2}
-          className={css.slotArea}
-          value={content}
-          readOnly={!writable}
+        <Switch
+          className={css.slotSwl}
+          aria-label={`启用「${slot.label}」`}
+          label={slot.enabled ? '已开启' : '已关闭'}
+          checked={slot.enabled}
           disabled={save.isPending}
-          hint={slot.updated_at ? `更新于 ${slot.updated_at}` : undefined}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            if (writable && slotDirty(draft, slot)) save.mutate({ content, enabled: slot.enabled })
-          }}
+          onChange={(e) => save.mutate({ content, enabled: e.target.checked })}
         />
       </div>
-      <Switch className={css.slotSwitch} aria-label={`启用「${slot.label}」`} checked={slot.enabled} disabled={!writable || save.isPending} onChange={(e) => save.mutate({ content, enabled: e.target.checked })} />
+      <TextArea
+        id={`${id}-c`}
+        className={css.slotArea}
+        rows={3}
+        mono
+        value={content}
+        placeholder="留空则不显示"
+        disabled={save.isPending}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          if (slotDirty(draft, slot)) save.mutate({ content, enabled: slot.enabled })
+        }}
+      />
     </div>
   )
 }

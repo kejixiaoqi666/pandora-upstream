@@ -52,12 +52,11 @@ func init() {
 
 type socksOut struct {
 	instanceIdentity
-	tag              string
-	server           M.Socksaddr
-	username         string
-	password         string
-	dialer           Dialer
-	udpOverTCPNotSup bool
+	tag      string
+	server   M.Socksaddr
+	username string
+	password string
+	dialer   Dialer
 }
 
 func newSocks(o Options) (Outbound, error) {
@@ -263,4 +262,12 @@ func (b *bufferedConn) Read(p []byte) (int, error) {
 		return n, nil
 	}
 	return b.Conn.Read(p)
+}
+
+// CloseWrite 把半关闭传给底层连接（内嵌接口不会提升底层的 CloseWrite）。
+func (b *bufferedConn) CloseWrite() error {
+	if cw, ok := b.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return errHalfCloseUnsupported
 }

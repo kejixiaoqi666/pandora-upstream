@@ -3,6 +3,7 @@ package kernel
 import (
 	"bufio"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"strings"
@@ -13,9 +14,9 @@ import (
 )
 
 func parseWebSocketTransport(raw map[string]any) (path, host string, err error) {
-	path = strings.TrimSpace(rawString(raw, "ws_path"))
+	path = strings.TrimSpace(base.RawString(raw, "ws_path"))
 	if path == "" {
-		path = strings.TrimSpace(rawString(raw, "path"))
+		path = strings.TrimSpace(base.RawString(raw, "path"))
 	}
 	if path == "" {
 		path = "/"
@@ -23,9 +24,9 @@ func parseWebSocketTransport(raw map[string]any) (path, host string, err error) 
 	if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "\r\n") {
 		return "", "", fmt.Errorf("websocket path must begin with / and contain no control characters")
 	}
-	host = strings.TrimSpace(rawString(raw, "host"))
+	host = strings.TrimSpace(base.RawString(raw, "host"))
 	if host == "" {
-		host = strings.TrimSpace(rawString(raw, "server_name"))
+		host = strings.TrimSpace(base.RawString(raw, "server_name"))
 	}
 	if strings.ContainsAny(host, "\r\n") {
 		return "", "", fmt.Errorf("websocket host contains control characters")

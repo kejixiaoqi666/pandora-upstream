@@ -1,0 +1,67 @@
+/* 用户端的字号缩放（2026-11-08，用户：「1K / 2K / 4K 分辨率不适配，手机字体过大」）。
+ *
+ * 门户样式里的字号一律写 rem（跟随根字号，也跟随浏览器自己的字号设置），再按大小乘一个档位变量：
+ *   ≤ 13.5px 的小字：只乘根字号，手机不再缩（中文最小 12px 要守住）
+ *   14–15.5px 的正文：再乘 --ts-m
+ *   ≥ 16px 的标题、大数字：再乘 --ts-l
+ * 根字号与档位按 CSS 像素宽分档，与系统缩放无关：1K 100% = 1920、2K 125% = 2048、4K 150% = 2560。
+ * 后台（data-app='admin'）不受影响：它的大屏放大见 admin/scale.ts。 */
+:root[data-app='portal'] {
+  font-size: 100%;
+  --ts-m: 1;
+  --ts-l: 1;
+
+  /* 共用令牌与角色令牌里的字号（ui 组件在门户里读它们），同样换成 rem */
+  --fs-display: calc(2.25rem * var(--ts-l));
+  --fs-h1: calc(1.5rem * var(--ts-l));
+  --fs-h2: calc(1.125rem * var(--ts-l));
+  --fs-h3: calc(0.9375rem * var(--ts-m));
+  --fs-body: calc(0.875rem * var(--ts-m));
+  --fs-body-sm: 0.8125rem;
+  --fs-caption: 0.75rem;
+  --fs-micro: 0.6875rem;
+  --button-font-size: calc(0.96875rem * var(--ts-m));
+  --button-font-size-sm: calc(0.875rem * var(--ts-m));
+  --dialog-title-size: calc(1.125rem * var(--ts-l));
+  --segment-font-size: calc(0.875rem * var(--ts-m));
+  --segment-font-size-sm: 0.8125rem;
+}
+
+/* 胶囊界面的按钮与弹窗标题覆盖值（skin.css）也随根字号走 */
+:root[data-app='portal'][data-skin='capsule'] {
+  --button-font-size: calc(0.90625rem * var(--ts-m));
+  --dialog-title-size: calc(1rem * var(--ts-l));
+}
+
+/* 页面正文继承的字号（base.css 的 body 读 --body-size） */
+:root[data-app='portal'] body {
+  font-size: var(--fs-body);
+}
+
+/* 大屏：根字号略放大，配合外框加宽（Shell.module.css）；1K、2K 一档，4K 再一档 */
+@media (min-width: 1800px) {
+  :root[data-app='portal'] {
+    font-size: 103.125%;
+  }
+}
+
+@media (min-width: 2300px) {
+  :root[data-app='portal'] {
+    font-size: 106.25%;
+  }
+}
+
+/* 平板：标题略收 */
+@media (max-width: 959px) {
+  :root[data-app='portal'] {
+    --ts-l: 0.93;
+  }
+}
+
+/* 手机：正文与标题收紧，小字不动 */
+@media (max-width: 639px) {
+  :root[data-app='portal'] {
+    --ts-m: 0.95;
+    --ts-l: 0.86;
+  }
+}

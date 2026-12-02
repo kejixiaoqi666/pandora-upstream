@@ -1,0 +1,41 @@
+# 节点内核层防御的 root 侧助手（只由 pandora-native-defense.path 在规则文件变化时、
+# pandora-native-defense.timer 每分钟触发；设计见 docs/node-defense/ADR-001-port-scan-detection.md）。
+# 它读 /var/lib/pandora-native/defense/rules.json（pandora 用户写的固定格式 JSON，不是 nft 语法），校验后生成 nft 脚本，
+# 一次事务替换表 inet pandora_defense；失败时内核里原有规则不动，开机或表被删时退回上一份成功应用的规则。
+# 加固：只写自己的 StateDirectory 与规则目录里的状态文件；不联网（只放行 AF_NETLINK，nft 经 netlink 与内核对话）；
+# 能力只留 CAP_NET_ADMIN（改 nft）和 CAP_DAC_OVERRIDE（读 pandora 属主的 0600 规则文件，同升级助手）。
+# 必须留在宿主网络命名空间里，所以不能 PrivateNetwork。改这里要同步面板安装器的 HELPERUNIT。
+[Unit]
+Description=Pandora NativeCore kernel defense helper
+# 规则文件被连续改写时 path 单元会连续触发；不设启动频率限制，否则几次改写后单元被 systemd 停掉、新规则不再生效。
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/bin/pandora-native defense-apply
+TimeoutStartSec=120
+UMask=0077
+StateDirectory=pandora-native-defense
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/pandora-native/defense
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE
+RestrictAddressFamilies=AF_NETLINK
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

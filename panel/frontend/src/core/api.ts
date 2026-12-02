@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 zod 的 ZodType 校验响应，依赖 ./token 的 TokenStore 读写 Bearer，依赖浏览器 fetch / crypto.getRandomValues / document.baseURI（均可注入）
- * [OUTPUT]: 对外提供 ApiError、isApiError、SERVER_ERROR_CODES 与错误码类型、resolveApiUrl、newIdempotencyKey、createApiClient 与 ApiClient（request/get/post/put/delete/requestRaw/reauth/openStream）
- * [POS]: core 的唯一 HTTP 出口，页面与 hooks 只经它访问两个网关；sse.ts 经 openStream 建流，CSV 导出等非 JSON 响应经 requestRaw 取原始 Response，query.ts 按它抛出的 ApiError 决定重试
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { ZodType } from 'zod'
 import { z } from 'zod'
 import type { TokenStore } from './token'
@@ -14,11 +8,12 @@ import type { TokenStore } from './token'
 z.config({ jitless: true })
 
 // ---------------------------------------------------------------------------
-// 错误：服务端信封 {"error":{code,message,fields?,request_id?}} 解析成 ApiError。
-// 码是 platform/httpx 的封闭列表（含 reauth_required）；另有两个
+// 错误：服务端信封 {"error":{code,message,fields?,request_id?,retryable,retry_after?}} 解析成 ApiError。
+// 码是 internal/pkg/errs 的封闭列表（含 reauth_required）；另有两个
 // 只在前端产生的码：network_error（请求没到服务器）与 invalid_response（回来的
 // 不是约定的形状，含 nginx 错误页与 zod 校验失败）。页面按 code 分支、按 fields 标红。
 // ---------------------------------------------------------------------------
+/** @public 本文件外无人引用也要导出：Go 侧契约测试按源码比对这张表 */
 export const SERVER_ERROR_CODES = [
   'bad_request',
   'unauthorized',
@@ -30,10 +25,25 @@ export const SERVER_ERROR_CODES = [
   'idempotency_key_reuse',
   'service_unavailable',
   'internal_error',
-  'reauth_required',
+  // 403：防御中心要求这个来源先过人机验证（通过后重放原请求）
+  'captcha_required',
+  // 购买模型（设计稿 2.2 / 2.4）：都是 409。确认下单时金额与报价不符 / 同一套餐已有一张未付款的新购单 /
+  // 发起支付时这张单已超过付款期限 / 发起支付时同一张单上一次还在去渠道建单
+  'quote_changed',
+  'order_pending',
+  'order_lapsed',
+  'payment_in_progress',
+  // 409：发起支付时应付低于所选付款方式的最低额（换一种付款方式）/ 门户新开一份时已到每人份数上限
+  'below_method_minimum',
+  'subscription_limit_reached',
+  // 405 路由存在但方法不对 / 413 请求体超过上限（面板或 nginx 的 client_max_body_size）/
+  // 504 请求超时（面板的请求期限或 nginx 等上游超时）
+  'method_not_allowed',
+  'payload_too_large',
+  'timeout',
 ] as const
-export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number]
-export type ApiErrorCode = ServerErrorCode | 'network_error' | 'invalid_response'
+type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number]
+type ApiErrorCode = ServerErrorCode | 'network_error' | 'invalid_response'
 
 export class ApiError extends Error {
   /** HTTP 状态；请求没到服务器时为 0。 */
@@ -42,6 +52,21 @@ export class ApiError extends Error {
   /** 表单校验错误，键不一定等于请求字段名（以契约条目为准）。 */
   readonly fields: Readonly<Record<string, string>>
   readonly requestId?: string
+  /** 服务端说原样重发可能成功（限流、暂时不可用、超时）；没有信封时为 undefined。只是提示，重试仍只在本文件做。 */
+  readonly retryable?: boolean
+  /** 服务端建议等待的秒数（与 Retry-After 头同值）。 */
+  readonly retryAfterSeconds?: number
+  /**
+   * 响应来自面板前面的边缘防护（Cloudflare 质询 / WAF 拦截页、nginx 限速页），不是我们的接口。
+   * 我们的接口一定带错误信封；没有信封的 4xx / 5xx 只能是这一层回的。页面据此提示
+   * 「刷新页面完成人机验证」，而不是让用户反复点同一个失败的按钮。
+   */
+  readonly intercepted: boolean
+  /**
+   * Cloudflare 的 Ray ID（`cf-ray` 响应头，取 `-` 前那一段）：只在没有错误信封、响应确实经过 Cloudflare 时有。
+   * 给「请求被安全验证拦截」弹窗排障用：把它报给站点管理员，能在 Cloudflare 的安全事件里查到是哪条规则拦的。
+   */
+  readonly edgeRay: string | undefined
 
   constructor(init: {
     status: number
@@ -49,6 +74,10 @@ export class ApiError extends Error {
     message: string
     fields?: Record<string, string>
     requestId?: string
+    retryable?: boolean
+    retryAfterSeconds?: number
+    intercepted?: boolean
+    edgeRay?: string
     cause?: unknown
   }) {
     super(init.message, init.cause === undefined ? undefined : { cause: init.cause })
@@ -57,6 +86,10 @@ export class ApiError extends Error {
     this.code = init.code
     this.fields = init.fields ?? {}
     this.requestId = init.requestId
+    this.retryable = init.retryable
+    this.retryAfterSeconds = init.retryAfterSeconds
+    this.intercepted = init.intercepted ?? false
+    this.edgeRay = init.edgeRay
   }
 }
 
@@ -70,6 +103,8 @@ const envelopeSchema = z.object({
     message: z.string(),
     fields: z.record(z.string(), z.string()).optional(),
     request_id: z.string().optional(),
+    retryable: z.boolean().optional(),
+    retry_after: z.number().int().positive().optional(),
   }),
 })
 
@@ -86,16 +121,21 @@ function codeForStatus(status: number): ApiErrorCode {
       return 'forbidden'
     case 404:
       return 'not_found'
+    case 405:
+      return 'method_not_allowed'
     case 409:
       return 'conflict'
+    case 413:
+      return 'payload_too_large'
     case 422:
       return 'validation_failed'
     case 429:
       return 'rate_limited'
     case 502:
     case 503:
-    case 504:
       return 'service_unavailable'
+    case 504:
+      return 'timeout'
     default:
       return status >= 500 ? 'internal_error' : 'invalid_response'
   }
@@ -104,9 +144,30 @@ function codeForStatus(status: number): ApiErrorCode {
 const FALLBACK_MESSAGE: Partial<Record<ApiErrorCode, string>> = {
   unauthorized: '登录已失效，请重新登录',
   not_found: '资源不存在或无权访问',
+  method_not_allowed: '请求方法不被允许',
+  payload_too_large: '请求内容过大',
+  timeout: '请求超时，请稍后再试',
   rate_limited: '操作太频繁，请稍后再试',
   service_unavailable: '服务暂时不可用，请稍后重试',
   internal_error: '服务暂时不可用，请稍后重试',
+}
+
+/**
+ * 没有错误信封的 403 / 429 是否来自边缘防护。我们的接口（含 nginx 反向代理后面的面板）一定会回
+ * {"error":{...}}；纯 HTML 或空正文的 403 / 429 只可能来自 Cloudflare 的托管质询与 WAF 拦截页、
+ * 或 nginx 自己的 limit_req 页。这两种对用户是「完成一次人机验证再来」，不是业务失败。
+ * 5xx 不归进来：那更可能是面板或后端真挂了，提示「刷新完成验证」会误导。
+ */
+function isEdgeInterception(status: number, body: string): boolean {
+  if (status !== 403 && status !== 429) return false
+  const head = body.slice(0, 512).toLowerCase()
+  return head.trim() === '' || head.includes('<html') || head.includes('<!doctype') || head.includes('cloudflare')
+}
+
+/** `cf-ray: 8a1b2c3d4e5f6a7b-HKG` → `8a1b2c3d4e5f6a7b`；格式不对（被人伪造成别的东西）一律当没有，免得往界面里塞任意文字 */
+function edgeRayOf(res: Response): string | undefined {
+  const head = (res.headers.get('cf-ray') ?? '').split('-')[0] ?? ''
+  return /^[0-9a-f]{8,32}$/i.test(head) ? head.toLowerCase() : undefined
 }
 
 async function readError(res: Response): Promise<ApiError> {
@@ -129,9 +190,14 @@ async function readError(res: Response): Promise<ApiError> {
       status: res.status,
       code: fallback,
       message: FALLBACK_MESSAGE[fallback] ?? `请求失败（HTTP ${res.status}）`,
+      // 我们的接口一定会带错误信封。没有信封的 403 / 429 / 5xx 只可能来自前面的边缘防护
+      // （Cloudflare 质询与 WAF、nginx 的 limit_req）：这不是业务错误，页面要给「刷新页面完成验证」，
+      // 而不是让用户反复点同一个按钮。用 html 标记，调用方不必猜正文。
+      intercepted: isEdgeInterception(res.status, text),
+      edgeRay: edgeRayOf(res),
     })
   }
-  const { code, message, fields, request_id } = parsed.error
+  const { code, message, fields, request_id, retryable, retry_after } = parsed.error
   return new ApiError({
     status: res.status,
     // 封闭列表之外的码不该出现；出现了保留服务端文案，码按状态归类
@@ -139,6 +205,8 @@ async function readError(res: Response): Promise<ApiError> {
     message,
     fields,
     requestId: request_id,
+    retryable,
+    retryAfterSeconds: retry_after,
   })
 }
 
@@ -182,26 +250,31 @@ export function newIdempotencyKey(
 // ---------------------------------------------------------------------------
 // 客户端
 // ---------------------------------------------------------------------------
-export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
-export interface RequestOptions {
+interface RequestOptions {
   method?: Method
   query?: QueryParams
-  /** JSON 请求体；后端 DisallowUnknownFields，字段须与契约逐字一致。部分 DELETE 必须传 {}。 */
+  /**
+   * JSON 请求体；后端 DisallowUnknownFields，字段须与契约逐字一致。部分 DELETE 必须传 {}。
+   * 传 FormData 时原样发出（multipart，Content-Type 与 boundary 由浏览器填），只给上传接口用。
+   */
   body?: unknown
   /**
    * 挂了 Idempotency 中间件的路由必须带。true = 本次调用生成一个；传字符串 = 调用方
    * 跨多次调用复用同一意图的键（例如表单失败后「重试」）。本次调用内的网络重试与
-   * reauth 重放一律复用同一个键。
+   * 人机验证重放一律复用同一个键。
    */
   idempotencyKey?: true | string
   /** 默认 true。登录等匿名接口传 false：不带 Bearer，401 也不清令牌。 */
   auth?: boolean
   /**
-   * 口令校验接口（admin 改密码 / reauth，门户改密码）：口令错也回 401，
+   * 口令校验接口（admin 改密码，门户改密码）：口令错也回 401，
    * 这里的 401 交给表单内联显示，不触发全局登出。
    */
   passwordCheck?: boolean
+  /** 为 true 时本次 fetch 带 same-origin cookie；默认 omit。凡是会 Set-Cookie 或凭 cookie 的接口（登录、快捷登录、邮件链接登录、refresh、logout）都要传：omit 模式下浏览器连响应里的 Set-Cookie 也丢掉。 */
+  withCookies?: boolean
   signal?: AbortSignal
 }
 
@@ -210,11 +283,12 @@ type MethodOptions = Omit<RequestOptions, 'method'>
 export interface ApiClientOptions {
   tokens: TokenStore
   /**
-   * 后台收到 403 reauth_required 时调用：界面弹「重新验证身份」，由对话框调
-   * client.reauth(password)（口令错在框内显示），成功 resolve true、用户取消 resolve false。
-   * 门户没有 reauth，不传。并发的多个请求共用同一次弹框。
+   * 防御中心把这个来源判为异常、回 403 captcha_required 时调用：界面弹人机验证，通过 resolve true（原请求重放一次），取消 resolve false。
+   * 并发的多个请求共用同一次弹框。两个入口都传。
    */
-  requestReauth?: () => Promise<boolean>
+  requestChallenge?: () => Promise<boolean>
+  /** 边缘防护拦截（无错误信封的 403 / 429）时调用：入口据此弹「刷新页面完成人机验证」。 */
+  onIntercepted?: (error: ApiError) => void
   /** 会话失效（非口令接口的 401）时，在令牌已清空之后调用。 */
   onUnauthorized?: (error: ApiError) => void
   /** 相对路径的解析基准，默认 document.baseURI（即入口页地址，含后台前缀）。 */
@@ -222,6 +296,15 @@ export interface ApiClientOptions {
   fetch?: typeof fetch
   /** 网络失败的重试间隔（毫秒），条数即最大重试次数；只对 GET 与带幂等键的请求生效。 */
   retryDelays?: readonly number[]
+  /** 跨标签页 refresh 互斥锁名；门户/后台各传一个。 */
+  refreshLockName?: string
+  /** 一次 refresh（含排队等锁）的时限（毫秒），超时按 network_error 抛出；默认 15 秒。 */
+  refreshTimeoutMs?: number
+  /**
+   * 首帧前已经发出的 refresh（`core/boot-refresh.ts` 的 `takeBootRefresh`）：有就用它的响应、不再发一次。
+   * 只在拿到锁之后取，取到一次以后返回 null；它的响应照原样解析、写内存令牌。
+   */
+  bootRefresh?: () => Promise<Response> | null
 }
 
 export interface ApiClient {
@@ -231,28 +314,43 @@ export interface ApiClient {
   put<S extends ZodType>(path: string, schema: S, options?: MethodOptions): Promise<z.output<S>>
   delete<S extends ZodType>(path: string, schema: S, options?: MethodOptions): Promise<z.output<S>>
   /**
-   * 非 JSON 响应（CSV 导出等）：与 request 走同一条链路——Bearer、幂等键、reauth 弹框与原键重放、
+   * 非 JSON 响应（CSV 导出等）：与 request 走同一条链路——Bearer、幂等键、人机验证重放、
    * 网络重试、401 清令牌、错误信封转 ApiError——只是 2xx 时不解析，把 Response 原样交给调用方读 blob / text。
    * accept 默认 text/csv。
    */
   requestRaw(path: string, options?: RequestOptions & { accept?: string }): Promise<Response>
-  /** admin POST v1/auth/reauth：成功后用新令牌替换本地令牌；口令错抛 401 ApiError，不登出。 */
-  reauth(password: string, signal?: AbortSignal): Promise<void>
   /** 以 Bearer 打开一个 text/event-stream 响应，非 2xx 抛 ApiError（401 照常清令牌）。 */
   openStream(path: string, signal?: AbortSignal): Promise<Response>
+  /**
+   * 凭 refresh cookie 换一枚新的 access（开机恢复登录、其它标签页登录后本页跟上时由 runtime 调）：
+   * 成功写进 TokenStore 并返回 true；被拒（429 以外的 4xx：cookie 无效、过期或被吊销）返回 false、不动令牌；
+   * 429、5xx 与断网抛 ApiError（断网是 network_error），调用方按「暂时连不上」处理。与 401 后的刷新共用同一次单飞与跨标签页锁。
+   */
+  refreshSession(): Promise<boolean>
 }
 
 /** 无响应体（204）的接口用它作 schema。 */
 export const noContent = z.undefined()
 
-const reauthResponseSchema = z.object({
+const tokenResponseSchema = z.object({
   access_token: z.string().min(1),
   token_type: z.literal('Bearer'),
   expires_in: z.number(),
 })
 
+
 function isAbort(error: unknown, signal?: AbortSignal): boolean {
   return signal?.aborted === true || (error instanceof DOMException && error.name === 'AbortError')
+}
+
+/** 首帧前发出的 refresh 不受本页 AbortSignal 控制：超时时不再等它，按断网抛出。 */
+function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason)
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -277,18 +375,84 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const baseUrl = options.baseUrl ?? (() => document.baseURI)
   const retryDelays = options.retryDelays ?? [400, 1200]
 
-  // 同一时刻只弹一次重新验证：并发被拦下的请求都等这一次的结果
-  let pendingReauth: Promise<boolean> | null = null
-  function awaitReauth(): Promise<boolean> {
-    const ask = options.requestReauth
+  // 同一时刻只弹一次人机验证
+  let pendingChallenge: Promise<boolean> | null = null
+  function awaitChallenge(): Promise<boolean> {
+    const ask = options.requestChallenge
     if (!ask) return Promise.resolve(false)
-    pendingReauth ??= Promise.resolve()
+    pendingChallenge ??= Promise.resolve()
       .then(ask)
       .catch(() => false)
       .finally(() => {
-        pendingReauth = null
+        pendingChallenge = null
       })
-    return pendingReauth
+    return pendingChallenge
+  }
+
+  const refreshLockName = options.refreshLockName
+  const refreshTimeoutMs = options.refreshTimeoutMs ?? 15_000
+  let pendingRefresh: Promise<boolean> | null = null
+
+  async function refreshSessionCore(usedToken: string | null, signal: AbortSignal): Promise<boolean> {
+    // 令牌只在内存，这里只看得到本页：拿到锁时本页令牌已被本页别的请求换过（另一个请求刚刷新完或刚重新验证），就不再刷新。
+    // 跨标签页的串行靠 navigator.locks；两页先后用同一枚 cookie、或轮换的响应没送到，由服务端 30 秒宽限兜住
+    // （上一代 cookie 30 秒内还能换 access，并拿回当前那一枚 cookie）。
+    const current = tokens.get()
+    if (usedToken !== null && current !== null && current !== usedToken) {
+      return true
+    }
+    let res: Response
+    try {
+      const boot = options.bootRefresh?.() ?? null
+      res = await (boot
+        ? untilAborted(boot, signal)
+        : doFetch(resolveApiUrl('v1/auth/refresh', baseUrl()), {
+            method: 'POST',
+            headers: new Headers({ Accept: 'application/json' }),
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal,
+          }))
+    } catch (cause) {
+      throw new ApiError({ status: 0, code: 'network_error', message: '网络连接失败，请检查网络后重试', cause })
+    }
+    if (res.ok) {
+      const data = await parse(res, tokenResponseSchema)
+      tokens.set(data.access_token)
+      return true
+    }
+    // 4xx（cookie 无效或被吊销、来源检查不过、没有这个接口）都是刷新被拒；
+    // 429（面板或 nginx 限速，同一出口 IP 后面人多时会碰到）与 5xx 是暂时故障，抛给调用方、不清令牌
+    const error = await readError(res)
+    if (error.status === 429) throw error
+    if (error.status >= 400 && error.status < 500) return false
+    throw error
+  }
+
+  async function refreshSession(usedToken: string | null): Promise<boolean> {
+    // 时限包住排队等锁与请求本身：别的标签页拿着锁卡住、或请求停滞时，本页按断网处理（开机进「暂时连不上 + 重试」），不一直空白
+    const run = async (): Promise<boolean> => {
+      const timeout = new AbortController()
+      const timer = setTimeout(() => timeout.abort(), refreshTimeoutMs)
+      try {
+        const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+        if (refreshLockName && locks?.request) {
+          return await locks.request(refreshLockName, { signal: timeout.signal }, () => refreshSessionCore(usedToken, timeout.signal))
+        }
+        return await refreshSessionCore(usedToken, timeout.signal)
+      } catch (cause) {
+        if (timeout.signal.aborted && !(cause instanceof ApiError && cause.code === 'network_error')) {
+          throw new ApiError({ status: 0, code: 'network_error', message: '网络连接失败，请检查网络后重试', cause })
+        }
+        throw cause
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    pendingRefresh ??= run().finally(() => {
+      pendingRefresh = null
+    })
+    return pendingRefresh
   }
 
   function sessionLost(error: ApiError, usedToken: string | null) {
@@ -304,12 +468,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const token = opts.auth === false ? null : tokens.get()
     if (token) headers.set('Authorization', `Bearer ${token}`)
     if (key !== undefined) headers.set('Idempotency-Key', key)
-    let body: string | undefined
-    if (opts.body !== undefined) {
+    let body: string | FormData | undefined
+    if (opts.body instanceof FormData) {
+      body = opts.body
+    } else if (opts.body !== undefined) {
       headers.set('Content-Type', 'application/json')
       body = JSON.stringify(opts.body)
     }
-    const res = await doFetch(url, { method, headers, body, signal: opts.signal, credentials: 'omit', cache: 'no-store' })
+    const credentials = opts.withCookies ? 'same-origin' : 'omit'
+    const res = await doFetch(url, { method, headers, body, signal: opts.signal, credentials, cache: 'no-store' })
     return { res, token }
   }
 
@@ -340,7 +507,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     // 网络失败时服务器可能已经处理过：只有 GET 与带幂等键的写请求可以安全重发
     const replayable = method === 'GET' || key !== undefined
     let networkRetries = 0
-    let replayedAfterReauth = false
+    let replayedAfterChallenge = false
+    let replayedAfterRefresh = false
 
     for (;;) {
       let sent: Awaited<ReturnType<typeof send>>
@@ -361,16 +529,26 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       if (res.ok) return res
 
       const error = await readError(res)
-      if (error.status === 401 && opts.auth !== false && !opts.passwordCheck) {
-        sessionLost(error, token)
+      if (error.intercepted) options.onIntercepted?.(error)
+
+      // 401：先刷新一次（refresh 的 503 / 网络错误原样抛出、不清令牌），成功就用新令牌重放一次。
+      // 刷新被拒说明会话已失效，一律掉线；刷新成功、重放仍 401 时，口令校验接口的 401 是口令错，
+      // 交给表单、不登出，其余请求掉线。
+      if (error.status === 401 && opts.auth !== false) {
+        if (!replayedAfterRefresh) {
+          replayedAfterRefresh = true
+          if (await refreshSession(token)) continue
+          sessionLost(error, token)
+          throw error
+        }
+        if (!opts.passwordCheck) sessionLost(error, token)
+        throw error
       }
-      // reauth_required 在 Idempotency 之前拦下，处理器没执行、幂等键没消耗，
-      // 所以不论有没有键都可以重放；有键时用同一个键。只重放一次。
-      if (error.code === 'reauth_required' && !replayedAfterReauth) {
-        replayedAfterReauth = true
-        // 发出后别处已经换过令牌（另一个请求刚完成重新验证）：直接用新令牌重放
-        const refreshed = tokens.get() !== token && tokens.get() !== null
-        if (refreshed || (await awaitReauth())) continue
+
+      // captcha_required 是防御中心在处理器之前拦下的：没执行、幂等键没消耗，可以重放；只重放一次
+      if (error.code === 'captcha_required' && !replayedAfterChallenge) {
+        replayedAfterChallenge = true
+        if (await awaitChallenge()) continue
       }
       throw error
     }
@@ -385,15 +563,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     put: (path, schema, opts) => client.request(path, schema, { ...opts, method: 'PUT' }),
     delete: (path, schema, opts) => client.request(path, schema, { ...opts, method: 'DELETE' }),
     requestRaw: (path, { accept = 'text/csv', ...opts } = {}) => exchange(path, opts, accept),
-    async reauth(password, signal) {
-      const res = await client.post('v1/auth/reauth', reauthResponseSchema, {
-        body: { password },
-        passwordCheck: true,
-        signal,
-      })
-      tokens.set(res.access_token)
-    },
     openStream: (path, signal) => exchange(path, { method: 'GET', signal }, 'text/event-stream'),
+    refreshSession: () => refreshSession(null),
   }
   return client
 }

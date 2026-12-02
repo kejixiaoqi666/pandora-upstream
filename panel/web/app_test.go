@@ -1,13 +1,11 @@
-// [INPUT]: 依赖 ./app.go 的 AdminApp / PortalApp
-// [OUTPUT]: 对外提供前端嵌入产物契约测试：入口存在且域标记正确；真实产物无内联脚本与内联样式、引用的资源全部在 assets/ 内
-// [POS]: web 的嵌入完整性守卫：占位页时只查入口，make frontend-embed 之后同一份测试会检查真实 Vite 产物，CI 两种形态都跑
-// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
-
 package web
 
 import (
+	"fmt"
 	"io/fs"
+	"path"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -17,7 +15,22 @@ var (
 	inlineStyle = regexp.MustCompile(`(?is)<style\b|\sstyle\s*=`)
 	assetRef    = regexp.MustCompile(`(?:src|href)="\./([^"]+)"`)
 	placeholder = `<meta name="pandora-placeholder" content="unbuilt" />`
+
+	firstScreenScript = regexp.MustCompile(`(?is)<script\b[^>]*\bsrc="\./([^"]+)"`)
+	firstScreenLink   = regexp.MustCompile(`(?is)<link\b[^>]*>`)
+	linkHref          = regexp.MustCompile(`(?is)\bhref="\./([^"]+)"`)
+	linkRel           = regexp.MustCompile(`(?is)\brel\s*=\s*["']([^"']+)["']`)
 )
+
+// 首屏预算（未压缩字节）：登录页会下载的 JS / CSS；外框与各页面走懒加载分包，不算在内。
+// 2026-10-20 实测后台 JS 383974 / CSS 27853，门户 JS 423494 / CSS 124375（其中约 95KB 是展示字体的 @font-face）；
+// 两边 JS 的大头都是 react-dom、zod、query-core 这层底座。超了先看是不是有模块被静态 import 进了登录路径。
+// 2026-11-09 门户加到四套界面后实测 JS 440,691（外框要在登录前按界面挑，每套界面一份分包加载桩与依赖表约 400 字节，
+// 与 HEAD 逐分包对比确认没有模块漏进登录路径），门户 JS 预算提到 445,000；三套 skin.css 随主样式表下发，CSS 38,981。
+var firstScreenBudget = map[string]struct{ js, css int64 }{
+	"admin":  {js: 400_000, css: 40_000},
+	"portal": {js: 445_000, css: 135_000},
+}
 
 func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {
 	for domain, app := range map[string]fs.FS{"admin": AdminApp, "portal": PortalApp} {
@@ -34,6 +47,10 @@ func TestEmbeddedAppsHaveEntryForTheirDomain(t *testing.T) {
 			continue
 		}
 		checkBuiltEntry(t, domain, app, index)
+		// 服务端首页片段插在 <div id="root"> 之前（webapp.insertBeforeRoot）；标记写法一变首页会静默消失
+		if domain == "portal" && strings.Count(index, `<div id="root">`) != 1 {
+			t.Fatalf("portal: entry must contain exactly one <div id=\"root\"> for the home fragment")
+		}
 	}
 }
 
@@ -66,4 +83,88 @@ func checkBuiltEntry(t *testing.T, domain string, app fs.FS, index string) {
 	if _, err := fs.Stat(app, ".vite"); err == nil {
 		t.Fatalf("%s: .vite build metadata must not be embedded", domain)
 	}
+}
+
+func TestEmbeddedEntryFirstScreenBudget(t *testing.T) {
+	for domain, app := range map[string]fs.FS{"admin": AdminApp, "portal": PortalApp} {
+		raw, err := fs.ReadFile(app, "index.html")
+		if err != nil {
+			t.Fatalf("%s: index.html missing from embed: %v", domain, err)
+		}
+		index := string(raw)
+		if strings.Contains(index, placeholder) {
+			t.Logf("%s: placeholder entry embedded; run make frontend-embed to check the real build", domain)
+			continue
+		}
+		js, css, details := sumFirstScreenAssets(t, app, index)
+		budget := firstScreenBudget[domain]
+		if js <= budget.js && css <= budget.css {
+			continue
+		}
+		t.Fatalf("%s: 首屏体积超预算 — JS %d (预算 %d), CSS %d (预算 %d)\n%s",
+			domain, js, budget.js, css, budget.css, strings.Join(details, "\n"))
+	}
+}
+
+func sumFirstScreenAssets(t *testing.T, app fs.FS, index string) (jsTotal, cssTotal int64, details []string) {
+	t.Helper()
+	paths := firstScreenAssetPaths(index)
+	var jsFiles, cssFiles []string
+	for _, p := range paths {
+		info, err := fs.Stat(app, p)
+		if err != nil {
+			t.Fatalf("first-screen asset %s not embedded: %v", p, err)
+		}
+		size := info.Size()
+		switch strings.ToLower(path.Ext(p)) {
+		case ".js":
+			jsTotal += size
+			jsFiles = append(jsFiles, fmt.Sprintf("  %s  %d", p, size))
+		case ".css":
+			cssTotal += size
+			cssFiles = append(cssFiles, fmt.Sprintf("  %s  %d", p, size))
+		}
+	}
+	sort.Strings(jsFiles)
+	sort.Strings(cssFiles)
+	if len(jsFiles) > 0 {
+		details = append(details, fmt.Sprintf("JS 合计 %d:", jsTotal))
+		details = append(details, jsFiles...)
+	}
+	if len(cssFiles) > 0 {
+		details = append(details, fmt.Sprintf("CSS 合计 %d:", cssTotal))
+		details = append(details, cssFiles...)
+	}
+	return jsTotal, cssTotal, details
+}
+
+func firstScreenAssetPaths(index string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	add := func(p string) {
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	for _, m := range firstScreenScript.FindAllStringSubmatch(index, -1) {
+		add(m[1])
+	}
+	for _, tag := range firstScreenLink.FindAllString(index, -1) {
+		relM := linkRel.FindStringSubmatch(tag)
+		if relM == nil {
+			continue
+		}
+		rel := relM[1]
+		if rel != "modulepreload" && rel != "stylesheet" {
+			continue
+		}
+		hrefM := linkHref.FindStringSubmatch(tag)
+		if hrefM == nil {
+			continue
+		}
+		add(hrefM[1])
+	}
+	return out
 }

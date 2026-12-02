@@ -1,52 +1,37 @@
 name: Panel frontend smoke
 
-# 新前端对真实网关的联调冒烟（面板重构第 4 阶段）：一次性 PG18 + Valkey，
-# 从源码编译 aegis-public、aegis-admin、aegis-node 与 aegis-adminctl（后者建平台管理员），
-# 起三个网关，之后用前端页面自己的 zod schema 解析真响应。
+# 新前端对真实 pandora 的联调冒烟：一次性 PG18 + Redis 8，
+# 从源码编译 pandora 与 nodesim，起 serve 与 worker，
+# 之后用前端页面自己的 zod schema 解析真响应，再跑 Playwright 购买路径。
 #
-# 单独成一个 workflow 而不并进 panel-pg18.yml：
+# 单独成一个 workflow 而不并进 panel-newstack.yml：
 #   - 触发面不同。冒烟要跟着 panel/frontend/src 走（schema 变了就得重验），
-#     并进去会让只改前端的推送也拖着十几个域的 PG18 门禁跑一遍；
-#   - 失败的含义不同。PG18 门禁红是后端 SQL 坏了，冒烟红是前后端形状对不上，
+#     并进去会让只改前端的推送也拖着全量 go test 与 e2e 跑一遍；
+#   - 失败的含义不同。newstack 红是后端逻辑坏了，冒烟红是前后端形状对不上，
 #     分开挂在 checks 里一眼能看出该找谁。
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "panel/internal/**"
-      - "panel/cmd/**"
-      - "panel/migrations/**"
-      - "panel/go.mod"
-      - "panel/go.sum"
-      - "panel/frontend/src/**"
-      - "panel/frontend/tests/smoke/**"
-      - "panel/frontend/package.json"
-      - "panel/frontend/package-lock.json"
-      - "panel/deploy/run-smoke-stack.sh"
-      - "panel/deploy/run-smoke-e2e.sh"
-      - "panel/deploy/psql.sh"
-      - "panel/tests/*.sh"
-      - "panel/deploy/configure-app-role.sql"
-      - "panel/deploy/build-release.sh"
-      - ".github/workflows/panel-smoke.yml"
   pull_request:
     paths:
       - "panel/internal/**"
       - "panel/cmd/**"
-      - "panel/migrations/**"
+      - "panel/db/**"
+      - "panel/web/**"
       - "panel/go.mod"
       - "panel/go.sum"
+      - "nodeapi/**"
+      - "pdnd/panel/**"
+      - "pdnd/release/nodesim/**"
+      - "pdnd/go.mod"
+      - "pdnd/go.sum"
+      - "panel/Makefile"
       - "panel/frontend/src/**"
       - "panel/frontend/tests/smoke/**"
+      - "panel/frontend/tests/browser/**"
       - "panel/frontend/package.json"
       - "panel/frontend/package-lock.json"
       - "panel/deploy/run-smoke-stack.sh"
-      - "panel/deploy/run-smoke-e2e.sh"
-      - "panel/deploy/psql.sh"
-      - "panel/tests/*.sh"
-      - "panel/deploy/configure-app-role.sql"
-      - "panel/deploy/build-release.sh"
       - ".github/workflows/panel-smoke.yml"
 
 permissions:
@@ -58,36 +43,31 @@ defaults:
 
 jobs:
   smoke:
-    name: Real gateways under the frontend schemas
+    name: pandora under the frontend schemas
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: panel/go.mod
-          cache-dependency-path: panel/go.sum
-      # goose 版本跟发布包 build-release.sh 走，与 panel-pg18.yml 同一个真相
-      - name: Install goose pinned by the release bundle
-        run: |
-          v="$(grep -m1 '^GOOSE_VERSION=' panel/deploy/build-release.sh | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')"
-          test -n "$v"
-          GOBIN="$RUNNER_TEMP/bin" go install "github.com/pressly/goose/v3/cmd/goose@$v"
-          "$RUNNER_TEMP/bin/goose" --version
-      # 配置在脚本里用 openssl 现场生成，不读任何 secrets
-      # 容器取 docker-compose 的名字 aegis-postgres：第 ⑤ 步的 e2e 脚本经仓库自带的
-      # deploy/psql.sh 查库，它写死这个名字；runner 一次性，不会撞名
-      - name: Start the stack
-        id: stack
-        env:
-          GOOSE_BIN: ${{ runner.temp }}/bin/goose
-          PANDORA_SMOKE_PG_CONTAINER: aegis-postgres
-        run: bash panel/deploy/run-smoke-stack.sh up panel "$RUNNER_TEMP/smoke"
-      - uses: actions/setup-node@v4
+          cache-dependency-path: |
+            panel/go.sum
+            pdnd/go.sum
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # 最小业务链：各列表不为空，schema 才验得出东西。seed.ts 只用 node 内置模块，
-      # Node 22 原生剥类型直接跑，不需要 npm ci
-      - name: Seed through the real gateways
+          cache: npm
+          cache-dependency-path: panel/frontend/package-lock.json
+      # pandora serve 嵌入真前端产物（同 make frontend-embed，发布包也这么做）：门户在 public、后台在 admin 根上，
+      # 浏览器测试点的就是它。仓库里只有占位页，所以必须在起栈编译 pandora 之前构建
+      - name: Embed the real frontend
+        run: make -C panel frontend-embed
+      - name: Start the stack
+        id: stack
+        run: bash panel/deploy/run-smoke-stack.sh up panel "$RUNNER_TEMP/smoke"
+      # 种子经后台与门户接口造数；节点由种子拉起的 nodesim 走 gRPC 接入并上报
+      - name: Seed through pandora
         run: node panel/frontend/tests/smoke/seed.ts "$RUNNER_TEMP/smoke"
       - name: Install frontend dependencies
         working-directory: panel/frontend
@@ -103,13 +83,31 @@ jobs:
         env:
           SMOKE_STATE: ${{ runner.temp }}/smoke
         run: npx vitest run -c tests/smoke/vitest.config.ts
-      # 仓库现有的 tests/*_e2e.sh 与 tests/e2e.sh 在同一个栈上逐个跑：
-      # 放在读表与写路径之后，免得它们造的数据搅乱条数；脚本失败只进下面那张表，
-      # 失败即让 job 变红，但 run-smoke-e2e.sh 先把五个都跑完、表格写完再给退出码。
-      # 前面哪步红了照样跑，只要栈起来了
-      - name: Run the e2e scripts against the stack
+      # panel/tests/*.sh 的 e2e 在 panel-newstack.yml 跑；
+      # 「200 用户、5 节点、60 秒零 5xx」的判据由 panel-newstack.yml node-e2e job 的 node_smoke_e2e.sh 覆盖。
+      - name: Playwright version for the browser cache
+        id: playwright
         if: always() && steps.stack.outcome == 'success'
-        run: bash panel/deploy/run-smoke-e2e.sh panel "$RUNNER_TEMP/smoke"
+        working-directory: panel/frontend
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        if: always() && steps.stack.outcome == 'success'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Browser purchase paths (Playwright, headless Chromium)
+        if: always() && steps.stack.outcome == 'success'
+        timeout-minutes: 10
+        working-directory: panel/frontend
+        env:
+          SMOKE_STATE: ${{ runner.temp }}/smoke
+          BROWSER_OUT: ${{ runner.temp }}/smoke/browser
+        run: |
+          start=$(date +%s)
+          npx playwright install --with-deps --only-shell chromium
+          echo "装 Chromium 用了 $(( $(date +%s) - start ))s"
+          npx playwright test -c tests/browser/playwright.config.ts
+          echo "整步用了 $(( $(date +%s) - start ))s"
       - name: Shape table
         if: always()
         run: |
@@ -123,25 +121,38 @@ jobs:
             cat "$f"
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$f"
-      - name: E2E script table
+      - name: Browser path table
         if: always()
+        working-directory: panel/frontend
         run: |
-          f="$RUNNER_TEMP/smoke/e2e-results.md"
-          [ -f "$f" ] || exit 0
+          d="$RUNNER_TEMP/smoke/browser"
+          [ -d "$d" ] || exit 0
+          node tests/browser/table.ts "$d" > /dev/null
           {
-            echo "### e2e 脚本 × 冒烟栈（任一失败即 job 变红）"
+            echo "### 购买路径 × 浏览器（Playwright 无头 Chromium，任一失败即 job 变红）"
             echo
-            echo "| 脚本 | 结果 | OK | FAIL | 首个失败所在步骤 | 首个失败 |"
-            echo "|---|---|---|---|---|---|"
-            cat "$f"
+            echo "| 步骤 | 页面上看到的 | 预期 | 结果 |"
+            echo "|---|---|---|---|"
+            cat "$d/results.md"
+            echo
+            echo "每步一张 1280 宽截图、关键页面另有 375 宽，失败的 trace 与 HTML 报告都在产物 browser-paths 里"
           } >> "$GITHUB_STEP_SUMMARY"
-          cat "$f"
-      - name: Gateway logs
+          cat "$d/results.md"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browser-paths
+          path: ${{ runner.temp }}/smoke/browser
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Stack logs
         if: always()
         run: |
-          for f in "$RUNNER_TEMP/smoke"/logs/aegis-*.log; do
+          for f in "$RUNNER_TEMP/smoke"/logs/*.log; do
             [ -f "$f" ] || continue
-            echo "::group::$(basename "$f")"; tail -200 "$f"; echo "::endgroup::"
+            echo "::group::$(basename "$f")"
+            tail -300 "$f"
+            echo "::endgroup::"
           done
       - name: Stop the stack
         if: always()

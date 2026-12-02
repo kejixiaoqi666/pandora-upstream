@@ -4,10 +4,11 @@
 
 Pandora NativeCore accepts VLESS `command=UDP` on every stream transport that
 already carries a VLESS request (TCP, WebSocket, HTTP Upgrade, gRPC, and XHTTP
-stream/packet modes). The request header selects the destination; subsequent
-datagrams use the native VLESS two-byte length framing and are routed through
-the same DataPlane policy and per-user traffic accounting as TCP. No
-compatibility kernel is started for this path.
+stream/packet modes).
+
+The request header selects the destination; subsequent datagrams use the native
+VLESS two-byte length framing and are routed through the same DataPlane policy
+and per-user traffic accounting as TCP.
 
 NativeCore also accepts Trojan UDP ASSOCIATE and forwards each address-bearing
 datagram using the Trojan length/CRLF framing, with per-destination DataPlane
@@ -24,6 +25,8 @@ valid identity-encoded gRPC frames for broad client compatibility.
 ```bash
 ./pandora-native --capabilities
 ```
+
+输出是稳定的 JSON，包含 `kernel` 和各协议的网络、加密、特性与明确边界。面板下发组合前应先读取该矩阵；VLESS `REALITY + xhttp-h3` 走 Pandora NativeCore 的 QUIC-native REALITY 握手，不会静默降级为普通 HTTP/3 TLS。
 
 发布或升级后可先运行原生适配器自检；它不会打开监听端口，只检查能力矩阵与默认注册表是否一致：
 
@@ -43,13 +46,21 @@ go test -mod=readonly -tags interop -run 'TestExternalXray(VLESSXHTTPRealityH2In
 
 普通 TLS + XHTTP/HTTP3 以及 REALITY + XHTTP/HTTP2 已有真实 Xray 客户端门禁；REALITY + XHTTP/HTTP3 仍是 NativeCore 自有协议路径。在没有独立第三方客户端成功证据前，REALITY-H3 发布门禁必须保持“未验证”，不能把内部探针结果包装成互操作承诺。
 
-另有 `interop_mihomo` 黑盒门禁，要求显式提供外部 Mihomo 可执行文件：
+同一 `interop` 标签下还有 AnyTLS 客户端门：用 sing-anytls 客户端验证 TCP 与 UDP-over-TCP。它不进默认 race 套件（该客户端库自带数据竞争），CI 的 `linux-race` job 以非 race 方式跑三遍：
 
 ```bash
-MIHOMO_BIN=/path/to/mihomo go test -mod=readonly -tags interop_mihomo -run TestExternalMihomoVLESSXHTTPRealityH3Interop -count=1 -v ./kernel
+go test -mod=readonly -tags interop -run 'TestAnyTLSNativeClientTCPAndUOTUDP$' -count=3 ./kernel
 ```
 
-在目标 Debian staging 上使用官方 Mihomo v1.19.29（下载包 SHA-256
+上面的 Xray 门与这条 AnyTLS 门都由 CI 的 `linux-race` job 执行。
+
+另有 `interop_mihomo` 黑盒门禁，要求显式提供外部 Mihomo 可执行文件及其 SHA-256（未提供二进制则跳过；提供了二进制却缺哈希或哈希不符即失败）。CI 的 `linux-race` job 每次都跑它：下载钉住版本的官方包、按 release 公布的 digest 核对后执行全部 `TestExternalMihomo*`，逐协议那组必须真的通过（不许跳过）。本机手跑：
+
+```bash
+MIHOMO_BIN=/path/to/mihomo MIHOMO_SHA256=<64位hex> go test -mod=readonly -tags interop_mihomo -run TestExternalMihomoVLESSXHTTPRealityH3Interop -count=1 -v ./kernel
+```
+
+历史实测记录（当时的结论，未随后续 Mihomo 版本复测）：在目标 Debian staging 上使用官方 Mihomo v1.19.29（下载包 SHA-256
 `60de76a35a6cbf7b4fa4a20f5c257c24345d1d635ab1aa3877022a1997ef413c`）实测，
 客户端在发起连接前明确记录 `xhttp HTTP/3 does not support REALITY`；测试因此以
 “已识别的客户端能力限制”跳过，而不是将其误报为成功互操作。该边界必须继续显示为未验证，
@@ -57,17 +68,9 @@ MIHOMO_BIN=/path/to/mihomo go test -mod=readonly -tags interop_mihomo -run TestE
 
 发布脚本会同时产出节点二进制和 `pandora-h3-probe-linux-{amd64,arm64}` 两个诊断客户端，并将四个文件的 SHA-256 写入同一份 manifest；`verify.sh` 会逐项校验，避免只验证文件存在。
 
-输出是稳定的 JSON，包含 `kernel`、`native_only` 和各协议的网络、加密、特性与明确边界。面板下发组合前应先读取该矩阵；VLESS `REALITY + xhttp-h3` 走 Pandora NativeCore 的 QUIC-native REALITY 握手，不会静默降级为普通 HTTP/3 TLS。
+协议名单、NativeCore 能力矩阵和面板 serving allowlist 读自同一份数据（`nodeapi/protocols/protocols.json`），面板稳定 Schema 与节点端 DNS 托管商表由各自的 Go 测试对照它，避免新增协议只更新一层。
 
-面板稳定 Schema、NativeCore 能力矩阵和 serving allowlist 由同一静态门禁校验，避免新增协议只更新一层：
-
-```bash
-python3 pdnd/release/check_native_panel_parity.py
-```
-
-该检查只读取源码，不启动 Go、监听端口或任何节点进程。
-
-`build.sh` 生成不依赖 CGO 的 Linux x64 与 ARM64 产物，并写出包含 `runtime:pandora-native`、`native_only:true`、版本、提交、Go 工具链和 SHA-256 的 `manifest.json`；脚本会拒绝默认构建重新依赖兼容多内核。
+`build.sh` 生成不依赖 CGO 的 Linux x64 与 ARM64 产物，并写出包含 `runtime:pandora-native`、版本、提交、Go 工具链和 SHA-256 的 `manifest.json`；脚本会拒绝发布物依赖 sing-box。
 
 ```bash
 cd pdnd
@@ -83,36 +86,87 @@ systemd 服务。脚本会按当前架构选择 x64/ARM64 二进制，运行 `--
 bash ./release/staging-acceptance.sh ./release/dist /var/tmp/pandora-native-staging v0.1.0
 ```
 
-只有该隔离验收和回滚窗口确认后，才允许人工执行上面的正式安装命令；此脚本本身不
+只有该隔离验收和回滚窗口确认后，才允许人工执行下面「systemd 冷启动」一节的安装命令；此脚本本身不
 负责生产切换。
 
-仓库 CI 的 Linux release job 会对同一份四产物先执行 `verify.sh`，再执行该 staging
+仓库 CI 的 `release-manifest` job 会用 `build.sh` 产出同一份四产物，先执行 `verify.sh`，再执行该 staging
 验收脚本；Linux 上 `verify.sh` 还会用 `file` 校验 node ELF 的 x86-64/aarch64 架构。
 因此 CI 的绿色结果只代表隔离验收通过，不代表已经修改生产 systemd。
 
-发布前必须在真实 Linux runner 上补跑：
+CI 已覆盖的部分：`linux-race` job 在 x64 上跑全量 `go test -race` 与 vet；`linux-arm64-runtime` job
+在原生 ARM64 runner 上跑全量 race 与 vet，并实际执行编出的二进制做 `--self-check` / `--capabilities`；
+`release-manifest` job 在 staging 验收之后，对同一份 amd64 发布二进制跑下面的 `runtime-acceptance.sh`
+（gRPC 接入与会话），日志里有一行 `{"mode_passed":"grpc",...}` 记录面板侧观测。ARM64 二进制的
+这项验收 CI 未覆盖。
 
-- `go test -race -count=1 ./...`
-- 冷启动、SIGTERM 收尾、端口释放和重复启动
+发布前需在真实 Linux 目标机上补跑的：
+
+- 冷启动、SIGTERM 收尾、端口释放和重复启动（CI 只在 amd64 runner 上跑过；ARM64 与目标机环境需补跑）：
+  用 `release/runtime-acceptance.sh`。它在本机回环上起一个模拟 gRPC 面板（Go，`release/acceptancepanel`，
+  自带 CA）和指定的节点二进制：
+  - 先用一个不对的 CA 指纹跑 `pandora-native enroll`：必须失败，且面板侧一次接入都没看到（令牌没发出去）；
+  - 再用面板的真实指纹正式 `enroll`：身份目录里要有 `ca.pem cert.pem key.pem server_id`，`key.pem` 为 0600，
+    接入日志 `enroll.json` 已删；
+  - 冷启动两次：第一次要看到带 `metrics` 的心跳、`health_passed` 配置回执与 ok 的名单回执，且没有证书不对的会话、
+    没有缺 `x-request-id` 的流；第二次节点先用落盘缓存装好入站，要看到 Hello 报出已应用的版本、面板不再重发。
+
+  两次冷启动之后把配置里的 gRPC 地址指向一个没人听的端口（模拟 9443 被封）、`channels` 依次给 `ws=` 与
+  `https=`（模拟面板同时起了 WebSocket / HTTPS 通道监听），各冷启动一次：节点必须在退避两轮后经该通道接上，
+  面板侧 `transports` 里对应通道的 Hello 数增加、gRPC 的不变，心跳照常；然后停掉模拟面板，再冷启动一次：
+  节点必须用落盘缓存（`cache_dir/nodes/` 下 0600 的 `config.json`
+  与 `users.json`，读回时按摘要核对）把入站起来，同样查 SIGTERM 与端口释放。
+
+  每次都等端口就绪、面板侧看到上述上报后发 SIGTERM，确认进程退出且端口已释放；通过后输出一行
+  `{"mode_passed":"grpc",...}` 与 `{"status":"ok",...}`；不写系统路径、不碰 systemd，需要 `python3` 和 `go`（用来编模拟面板）。验收机
+  没有 Go 时，在别处交叉编好再传进去：
+
+  ```bash
+  bash ./release/runtime-acceptance.sh ./release/dist/pandora-native-linux-amd64 /var/tmp/pandora-native-runtime
+  ```
+
+  ```bash
+  GOOS=linux GOARCH=amd64 go build -o ./acceptancepanel ./release/acceptancepanel
+  ```
+
+  ```bash
+  ACCEPTANCE_PANEL=./acceptancepanel bash ./release/runtime-acceptance.sh ./release/dist/pandora-native-linux-amd64 /var/tmp/pandora-native-runtime
+  ```
+
+  模拟面板的 CA 指纹、证书签发与会话规则按面板契约独立实现；`go test ./release/acceptancepanel` 用节点自己的
+  接入与会话客户端与它对打，协议任一侧改了而另一侧没跟上，全量测试就会变红。
+
 - x64/ARM64 目标机上的协议互操作与回滚
 
 Windows 交叉构建只能证明 `CGO_ENABLED=0` 编译产物可生成，不能替代 Linux race 或生产部署验收。
 
 ## systemd 冷启动
 
-Panel releases also generate `deploy/release-artifact.env` from the exact
-`SHA256SUMS` entries for both NativeCore architectures. Load that file into
-the panel service environment before enabling first-time enrollment; the
-control plane rejects production evidence that does not match the selected
-release version and architecture digest.
+正式安装走面板生成的节点安装脚本：它建 `pandora` 系统用户、写配置，执行
+`pandora-native enroll --panel <host:port> --ca-sha256 <指纹> --token-file <文件>` 写身份目录（缺省
+`/var/lib/pandora-native/identity/`，须属 `pandora` 用户：会话里续期要原地换证书；unit 的 `StateDirectory` 启动时
+也会把 `/var/lib/pandora-native` 改给它），再生成 unit。节点自报的版本与二进制摘要随 Hello 上报，面板只提示不拒绝。
+下面是不经安装器的手工安装，执行前需先自行建好 `pandora` 系统用户与组，并照上面执行一次 `enroll`。
 
 `pandora-native.service` 假定二进制安装到 `/usr/local/bin/pandora-native`，配置文件为
 `/etc/pandora-native/config.json`，并以无特权 `pandora` 用户运行。安装后应执行：
 
-正式部署省略 `native_only` 即启用 NativeCore-only，让未验证的协议组合直接报错；只有迁移阶段显式设置
-使用 `-tags compat` 构建并设置 `"native_only": false` 才允许
-回落到兼容内核；默认发布物不链接兼容多内核。
-NativeCore-only 同样拒绝显式的 `kernel: "xray-core"` 与 `kernel: "sing-box"`。
+节点端只有 NativeCore 一个数据面，未验证的协议组合直接报错，不回落到任何第三方内核。
+
+手工安装不经安装器的系统参数段（面板安装模板 `panel/internal/module/node/service/pdnd_install.sh.tmpl` 的 `pandora_tune_sysctl`：conntrack、监听队列、端口范围、收发缓冲），至少要补上
+UDP 收发缓冲上限：Debian 13 缺省 `rmem_max` / `wmem_max` 是 212992，Hysteria2 / TUIC 的 quic-go 要 8MB
+拿不到，单连接大流量丢包，pdnd 启动时每个 QUIC 入站告警一次。pdnd 以无特权用户运行，不要为此给 unit 加
+`CAP_NET_ADMIN`（SO_RCVBUFFORCE），改 sysctl 上限即可，要在启动 pdnd 之前生效：
+
+```bash
+printf 'net.core.rmem_max = 16777216\nnet.core.wmem_max = 16777216\n' > /etc/sysctl.d/90-pandora-native.conf
+sysctl -p /etc/sysctl.d/90-pandora-native.conf
+```
+
+安装器同一段结束后会调用节点端的 `pandora-native net-tune` 补网络质量参数：只有机器还没有 BBR（拥塞控制还是缺省的 cubic / reno）才调，已经有 BBR
+或别的拥塞控制设置、或读不到（容器）就整段不动。调的内容：拥塞控制换成 BBR（会先 `modprobe tcp_bbr`），默认队列 pfifo_fast /
+fq_codel 等换成 `fq`，`tcp_slow_start_after_idle=0`，`tcp_mtu_probing` 至少 1，`tcp_fastopen` 至少 3，收发缓冲上限按内存分档（≥4GB 64MB、≥1GB 16MB）
+只调大不调小，监听与网卡队列只调大。只写 `net.*`，旧值存 `/var/lib/pandora-native/net-backup.json`，`pandora-native net-restore` 原样还原；
+`pandora-native net-tune --check` 只看不改，`--force` 已开 BBR 也重写。BBR 与 `fq` 只对本机发出的 TCP 有效（下行给客户端的方向），丢包线路上收益最明显。
 
 ```bash
 install -d -o pandora -g pandora -m 0750 /etc/pandora-native /var/lib/pandora-native /var/log/pandora-native
@@ -123,57 +177,87 @@ systemctl enable --now pandora-native
 systemctl show pandora-native -p ActiveState -p SubState
 ```
 
+## 多面板（一台机器接多个机场）
+
+一个 `pandora-native` 进程可以同时接多个面板，各面板的流量与在线人数独立、精确记账，互不串。主面板仍是安装器写的
+`config.json` 里的 `panel` 段；再接一个面板用 `add-panel`（以 root 运行，令牌只从文件或标准输入读）：
+
+```bash
+pandora-native add-panel --name airport-b --panel panel-b.example.com:9443 \
+  --ca-sha256 sha256:<指纹> --token-file /root/token-b
+systemctl restart pandora-native
+```
+
+它用一次性令牌接入出这个面板的身份（缺省放 `/var/lib/pandora-native/panels/<名>/identity`，属 `pandora` 用户），并在
+`/etc/pandora-native/panels.d/<名>.json` 写一份抽屉文件；也可以直接在 `config.json` 里写 `"panels": [{"name","address","identity_dir"}]`。
+接入顺序是主面板、`panels` 数组、抽屉文件（按文件名），同机端口先到先得，顺序决定冲突时谁占端口。不同面板各用各的端口；
+两个面板碰巧用了同一个节点 id 或用户 id 也不会串账。只有主面板声明在线升级（一个进程只有一个二进制可换）。
+
+## 构建信息
+
+`pandora-native --build-info` 打印 `{"version","dns_providers":[...]}`，可以确认手里二进制的版本和能用的 DNS-01 托管商（16 家；
+带云 SDK 的 Route 53、Azure DNS、Google Cloud DNS、华为云、Linode 已于 2026-11-03 去掉，二进制因此比以前小约 14 MB）。只有这一种构建。
+
 ## External XHTTP/REALITY boundary
 
-The NativeCore implementation includes a native REALITY-over-H3 path and its
-own loopback probe. That probe is not a third-party interoperability result.
-The `interop_external` suite also contains independent Juicity and Naive client
-gates. Each gate requires an explicitly pinned external binary and a matching
-SHA-256 value; a missing or untrusted binary must remain skipped rather than
-being reported as an interoperability pass.
+The NativeCore implementation includes a native REALITY-over-H3 path and its own
+loopback probe. That probe is not a third-party interoperability result.
+
+The `interop_external` suite also contains independent sing-box (VLESS + TLS +
+Vision), Juicity and Naive client gates. Each gate requires an explicitly pinned
+external binary and a matching SHA-256 value; a missing binary is skipped and a
+missing or mismatched digest fails the test, so neither can be reported as an
+interoperability pass.
+
 The external interop gate therefore reports TLS + XHTTP/H3 and REALITY +
-XHTTP/H2 separately. Until an independent client completes a REALITY +
-XHTTP/H3 round trip, the capability matrix must continue to expose
-`external-reality-xhttp-h3-unverified`; release tooling must not silently
-delegate that combination to Xray or sing-box.
+XHTTP/H2 separately. Until an independent client completes a REALITY + XHTTP/H3
+round trip, the capability matrix must continue to expose
+`external-reality-xhttp-h3-unverified`. There is no fallback kernel: pdnd ships
+NativeCore only, so the combination is served natively and simply marked unverified.
 
-The current pinned Xray dependency (`github.com/xtls/xray-core`)
-provides an auditable reason for this boundary: its XHTTP dialer selects
-HTTP/2 whenever a REALITY configuration is present, while its HTTP/3 branch
-is selected only for ordinary TLS with a single `h3` ALPN. Consequently, the
-checked-in Xray gates prove REALITY + XHTTP/H2 and TLS + XHTTP/H3 as separate
-combinations; they do not prove REALITY + XHTTP/H3. This is an explicit
-interop limitation, not a NativeCore fallback or a silently delegated
-compatibility path.
+The current pinned Xray dependency (`github.com/xtls/xray-core`) provides an
+auditable reason for this boundary: its XHTTP dialer selects HTTP/2 whenever a
+REALITY configuration is present, while its HTTP/3 branch is selected only for
+ordinary TLS with a single `h3` ALPN.
 
-The legacy REALITY `Show` compatibility field is retained only for config
-decoding. Native production handshakes do not write per-flight debug traces or
-derived authentication material to stdout, so enabling that legacy field
-cannot create an unbounded log stream or disclose client ShortIDs.
+Consequently, the checked-in Xray gates prove REALITY + XHTTP/H2 and TLS +
+XHTTP/H3 as separate combinations; they do not prove REALITY + XHTTP/H3. This is
+an explicit interop limitation of the reference client, not a NativeCore
+fallback.
+
+The legacy REALITY `Show` field survives only in the forked `internal/reality`
+config struct; the panel-delivered node config does not decode it, so it cannot
+be switched on from the panel.
+
+Native production handshakes do not write per-flight debug traces or derived
+authentication material to stdout, so even that fork field cannot create an
+unbounded log stream or disclose client ShortIDs.
 
 用 `pandora-native --version` 验证发布版本；用 `systemctl stop pandora-native` 后检查端口释放，再执行回滚。
 
 ## 排查：节点不上报心跳
 
-面板的 `nodes.last_heartbeat_at` 只由 UniProxy 的 `status` 接口写入，而订阅
+心跳经控制会话上报：节点与面板之间一条 gRPC 双向流（mTLS，面板节点通道端口缺省 9443）。订阅
 下发会跳过从未上报过心跳的节点。所以「没有心跳」的后果不是告警，是这个节点
-被静默排除在订阅之外——内核照常转发、用户照常同步，两边都不报错。
+被静默排除在订阅之外——内核照常转发，两边都不报错。
+
+没有心跳先看 `journalctl -u pandora-native`：会话断开与重连、证书过期或被吊销（Tombstone）、
+「还没接入面板」之类的日志都在这里。
 
 2026-08-22 在一台 1 核 2G 的共享节点机上排查过一次，根因是两处部署漂移，两个都值得先查：
 
-**一、二进制比源码旧。** 状态上报是 2026-08-08（`657b95d`）才加进 `panel/status.go`
-的，早于这个日期编出来的二进制根本没有这个调用。
+**一、二进制比源码旧。** 心跳在 2026-10 换成 gRPC 会话，早于此的二进制走的是已删除的 HTTP 通道，
+连不上新面板。
 
 ```bash
 ls -la /usr/local/bin/pandora-native          # 看编译日期
-journalctl -u pandora-native -n 50 --no-pager # 有 status 相关日志吗
+journalctl -u pandora-native -n 50 --no-pager # 有会话相关日志吗
 ```
 
 **二、装上去的 unit 和仓库里的不是同一份。** 当时机器上是一份手写 unit：
 以 root 运行、没有 `StateDirectory`、也没把 `/var/lib/pandora-native` 放进
 `ReadWritePaths`。配合 `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`（丢掉了
-`CAP_DAC_OVERRIDE`），root 反而读不进属主为 `pandora` 的状态目录，签名通道
-静默降级成兼容通道，只在启动时打一行 WARN。
+`CAP_DAC_OVERRIDE`），root 反而读不进属主为 `pandora` 的状态目录（身份目录就在里面）。
 
 升级前先比一次，漂移了就用仓库这份覆盖：
 
@@ -182,13 +266,29 @@ diff /etc/systemd/system/pandora-native.service pandora-native.service
 ```
 
 本目录的 `pandora-native.service` 是唯一正确的那份：`User=pandora`、
-`StateDirectory=pandora-native`、`ReadWritePaths` 一样不缺。配套的权限要求：
+`StateDirectory=pandora-native`、`ReadWritePaths` 一样不缺。面板安装器内联生成的是等价 unit（仅二进制与配置路径可变），
+`panel/internal/api/public/pdnd_install_test.go` 守住两者关键项一致。配套的权限要求：
 
 ```bash
 chown root:pandora /etc/pandora-native/config.json && chmod 0640 /etc/pandora-native/config.json
 chown -R pandora:pandora /var/lib/pandora-native  && chmod 0700 /var/lib/pandora-native
 ```
 
-**签名通道**另需 `/var/lib/pandora-native/identity.json`，由 enrollment 流程签发。
-没有它时日志报 `no such file or directory` 并降级到兼容通道；若报的是
-`permission denied`，那是上面第二个问题，不是没签发。
+会话要身份目录（配置里的 `panel.identity_dir`，缺省 `/var/lib/pandora-native/identity/`：
+`ca.pem cert.pem key.pem server_id`），由 `pandora-native enroll` 写入。缺了进程直接退出并提示先 enroll；若报的是
+`permission denied`，那是上面第二个问题，不是没接入。
+
+## 内核层防御（可选，需要 nft）
+
+节点的内核层防御（端口扫描判定与 L4/L5 丢弃规则落在内核 nft 表 `inet pandora_defense`，设计见 `docs/node-defense/ADR-001-port-scan-detection.md`）默认不装。安装器带 `--kernel-defense` 才装：
+
+```
+curl --proto '=https' -fsSL '<面板>/pdnd/install.sh' | sudo bash -s -- --panel '<host:port>' --ca-sha256 '<sha256:…>' --token '<令牌>' --kernel-defense
+```
+
+- 装什么：三个 systemd 单元（`pandora-native-defense.{path,timer,service}`，与本目录同名文件逐行一致，面板测试钉住）、规则目录 `/var/lib/pandora-native/defense`（pandora:pandora 0750）、`/etc/pandora-native/defense.json` 里的 `"kernel_fw":{"enabled":true}`。助手是 `pandora-native` 自己的 `defense-apply` 子命令，不另装二进制。没有 `nft` 时在接入面板（消耗令牌）之前就拒绝。
+- 重装：已经装过的机器重跑安装命令（不带参数也行）会刷新助手单元并保持原状；不碰 `defense.json`。管理员手写过 `kernel_fw` 的，安装器只提示不改。
+- 卸载：`--uninstall-kernel-defense`（不需要面板参数）：把 `kernel_fw` 关掉，等节点（最多 30 秒）把规则文件改成 `enabled:false` 让助手拆表，再停并删单元、兜底删表、清状态目录；节点服务不动。可重复执行。
+- 面板里的防御总开关与各级状态仍然优先：L4 / L5 是 off 时内核层不工作；monitor 时只标记不丢。
+- 发布物：`build.sh` 把三个模板复制进发布目录，manifest 的 `templates` 记哈希（不放进 `artifacts`），`verify.sh` 校验：三个都列才校验，一个都没列（旧版本）只提示，只列一部分算残缺。
+- 真 systemd 演练：`docs/node-defense/lab/installer-defense-e2e.sh`（一次性 Linux 机，root）。

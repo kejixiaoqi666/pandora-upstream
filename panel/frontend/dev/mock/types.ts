@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 node:http 的 IncomingMessage / ServerResponse 类型
- * [OUTPUT]: 对外提供 Json、MockApp、MockUser、MockRaw、MockResult、AnonContext、MockContext、AnonRoute、MockRoute、MockModule、matchPattern、findRoute
- * [POS]: dev/mock 的处理器契约：mock-api.ts 为每个请求造一份上下文，按入口依次询问 admin/ 或 portal/ 下的模块处理器；模块文件只依赖这里，不碰会话、令牌、幂等表的实现（门户账号安全要列出与吊销外壳会话，经 otherSessions / revokeSession 两个方法）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 export type Json = Record<string, unknown>
@@ -14,15 +8,13 @@ export interface MockUser {
   password: string
   userId: string
   displayName: string | null
-  /** admin 账号的权限码（GET v1/me 的 permissions）；portal 账号为空数组 */
-  permissions: readonly string[]
-  roles: ReadonlyArray<{ code: string; name: string }>
 }
 
 /** 非 JSON 响应体（CSV 导出等） */
 export interface MockRaw {
   contentType: string
-  text: string
+  // 图片等二进制响应给字节
+  text: string | Uint8Array
   /** 只在第一次响应里带的头（如 Content-Disposition）；幂等重放与后端一致，只回 Content-Type 与 Cache-Control */
   headers?: Readonly<Record<string, string>>
 }
@@ -32,6 +24,8 @@ export interface MockResult {
   status: number
   body?: unknown
   raw?: MockRaw
+  /** 2xx 时以「不可重放」完成（与后端 CompleteUnreplayable 一致）：响应里有一次性秘密，同 key 同请求再来回 409 conflict，不重放 */
+  unreplayable?: boolean
 }
 
 /** 匿名接口的上下文 */
@@ -47,35 +41,30 @@ export interface AnonContext {
   params: Readonly<Record<string, string>>
   /** 请求体按 JSON 对象解析：空体为 {}，非对象或非法 JSON 为 null（应回 400）；多次调用读同一份 */
   body(): Promise<Json | null>
+  /** 原始请求体（multipart 上传用）；与 body() 读同一份 */
+  bytes(): Promise<Buffer>
   send(status: number, body?: unknown): void
   /** 非 JSON 响应，带 Cache-Control: no-store */
   sendRaw(status: number, raw: MockRaw): void
-  /** 错误信封 { error: { code, message, fields?, request_id } }，形状与 platform/httpx 一致 */
+  /** 错误信封 { error: { code, message, fields?, request_id } }，形状与 pkg/httpx 一致 */
   fail(status: number, code: string, message: string, fields?: Record<string, string>): void
 }
 
 /**
- * 需登录接口的上下文。admin 写接口按后端中间件顺序调用三个守卫：
- *   if (!ctx.requirePermission('x.y.write') || !ctx.requireReauth()) return
+ * 需登录接口的上下文。后台不分权限（登录了就是管理员），要幂等的 admin 写接口：
  *   await ctx.idempotent('scope', () => ({ status: 200, body }))
- * 守卫返回 false 时已经写好了响应，处理器直接 return。
  */
 export interface MockContext extends AnonContext {
   user: MockUser
-  /** 当前会话 15 分钟内验证过口令（GET v1/me 的 reauthed） */
-  reauthed: boolean
   /** 外壳会话表里本账号的其它会话（不含当前令牌）：门户账号安全把它们与种子会话一起列出 */
   otherSessions(): ReadonlyArray<{ token: string; created: number; userAgent: string }>
   /** 吊销本账号的一个外壳会话，令牌立即失效（之后请求 401）；不是本账号的令牌返回 false */
   revokeSession(token: string): boolean
-  /** RequirePermission：缺权限回 404 not_found（与后端 NotFoundOrForbidden 一致）并返回 false */
-  requirePermission(code: string): boolean
-  /** RequireRecentReauth：超出窗口回 403 reauth_required 并返回 false；不消耗幂等键 */
-  requireReauth(): boolean
   /**
    * Idempotency（契约 R85，与 Go 中间件一致）：缺 Idempotency-Key 回 400；同 key 同请求——上次是 2xx
-   * 原样重放，上次非 2xx（含 5xx）重新执行 run，在途回 409 conflict；同 key 换请求（方法 + 路径 +
-   * 查询串 + 请求体）不论上次结果都回 409 idempotency_key_reuse。scope 相同的路由共用一个键空间。
+   * 原样重放，run 返回 unreplayable: true 的 2xx 之后同 key 同请求回 409 conflict；上次非 2xx（含 5xx）
+   * 重新执行 run，在途回 409 conflict；同 key 换请求（方法 + 路径 + 查询串 + 请求体）不论上次结果都回
+   * 409 idempotency_key_reuse。scope 相同的路由共用一个键空间。
    */
   idempotent(scope: string, run: () => MockResult | Promise<MockResult>): Promise<void>
 }

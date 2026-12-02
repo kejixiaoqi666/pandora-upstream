@@ -1,26 +1,33 @@
-// pandora-native 是 AegisPanel 的自研节点端（module 沿用旧名 aegispanel/nodeagent）。
+// pandora-native 是 Pandora 的自研节点端（module 沿用旧名 aegispanel/nodeagent）。
 //
-// 与 XrayR / V2bX 的接入面相同，区别在于：
-//   - Pandora NativeCore 负责协议、传输、路由和统计；兼容层只按需承载尚未接管的组合
+//   - Pandora NativeCore 负责协议、传输、路由和统计，是唯一的数据面
 //   - 流量按用户在连接层统计，TCP 与 UDP 都计入
-//   - 一个进程可带多个节点（不同协议、不同端口），互不影响
+//   - 一台服务器一个进程、一个身份、一条到面板的 gRPC 会话（mTLS），名下多个节点（入站），
+//     节点列表与配置都由面板下发
+//   - 一个进程也可以同时接入多个面板（多机场共用一台服务器，见 panels.go）：每个面板有自己的
+//     身份、会话、缓存、证书和流量账，共用同一个内核与端口登记表
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
-	"runtime"
+	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
+	"github.com/aegispanel/nodeagent/core"
 	nativekernel "github.com/aegispanel/nodeagent/kernel"
 	"github.com/aegispanel/nodeagent/node"
 	"github.com/aegispanel/nodeagent/panel"
@@ -29,188 +36,110 @@ import (
 type config struct {
 	// LogLevel: debug / info / warn / error
 	LogLevel string `json:"log_level"`
-	// NativeOnly rejects configurations outside the verified Pandora matrix.
-	// A pointer preserves the distinction between an omitted field (the safe
-	// NativeCore-only default) and an explicit false migration override in a
-	// separately built compat binary.
-	NativeOnly *bool `json:"native_only"`
-	Panel      struct {
-		URL string `json:"url"`
-		// IdentityPath is the Ed25519 node identity created by bootstrap.
-		// Keep it configurable so packaged installations and custom layouts
-		// use the exact same path at bootstrap and runtime.
-		IdentityPath   string `json:"identity_path"`
-		SignedRequired bool   `json:"signed_required"`
-		// TimeoutSeconds 是单次面板请求的上限。
-		// 比拉取间隔小才有意义，否则请求会互相堆叠。
-		TimeoutSeconds int `json:"timeout_seconds"`
+	// CacheDir 是状态目录：落盘缓存（各节点最后一份装上的配置与名单）放在
+	// <cache_dir>/nodes/ 下。缺省 /var/lib/pandora-native，与 systemd 单元的 StateDirectory 一致。
+	CacheDir string `json:"cache_dir"`
+	Panel    struct {
+		// Address 是面板节点通道的 host:port（只给 host 时补缺省端口 9443）。
+		Address string `json:"address"`
+		// Channels 是备用通道串 `ws=<host:port>,https=<host:port>`（可写 wscdn= 表示 WebSocket 经 CDN），
+		// 空即只有 gRPC；见 panel.ParseChannels。
+		Channels string `json:"channels"`
+		// IdentityDir 是 enroll 写下的身份目录（ca.pem、cert.pem、key.pem、server_id）。
+		// 续期要原地换证书，所以必须在服务可写的路径里（缺省在 StateDirectory 下）。
+		IdentityDir string `json:"identity_dir"`
 	} `json:"panel"`
-	Nodes []struct {
-		NodeID       string `json:"node_id"`
-		NodeType     string `json:"node_type"`
-		Token        string `json:"token"`
-		IdentityPath string `json:"identity_path"`
-	} `json:"nodes"`
+	// Runtime 是可选的连接回收、停机排空与内存上限调优，见 runtime_tuning.go。
+	Runtime runtimeTuning `json:"runtime"`
+	// Upgrade 是在线升级的可选设置，见 upgrade_cmd.go。
+	Upgrade upgradeConfig `json:"upgrade"`
+	// ACME 是自动申请入站证书的可选设置，见 acme_config.go；生产上不写。
+	ACME acmeConfig `json:"acme"`
+	// Panels 是除主面板（panel 段）之外再接入的面板，见 panels.go。加载时 panels.d/ 抽屉里的也并进来。
+	Panels []panelEntry `json:"panels"`
 }
 
 // buildVersion is injected by the release builder and intentionally defaults
 // to dev for local builds.
 var buildVersion = "dev"
 
-func bootstrapCommand(args []string) error {
-	fs := flag.NewFlagSet("bootstrap", flag.ContinueOnError)
-	server := fs.String("server", "", "控制面地址")
-	token := fs.String("token", "", "一次性引导令牌")
-	name := fs.String("name", "", "节点名称")
-	path := fs.String("identity", panel.DefaultIdentityPath, "身份文件路径")
+// enrollCommand 是首次接入：一次性令牌 + 本机生成的 CSR 换客户端证书，写进身份目录。
+//
+// 令牌只从文件或标准输入读，不收命令行参数：argv 对本机所有用户可见（ps、/proc），
+// 也会留在 shell 历史里。
+func enrollCommand(args []string, stdin io.Reader) error {
+	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
+	panelAddr := fs.String("panel", "", "面板节点通道 host:port")
+	channels := fs.String("channel", "", "备用通道 ws=<host:port>,https=<host:port>（gRPC 接入不通时改走它们）")
+	caSHA := fs.String("ca-sha256", "", "面板 CA 指纹（sha256:<hex>，安装命令给的）")
+	tokenFile := fs.String("token-file", "", "从这个文件读一次性接入令牌")
+	tokenStdin := fs.Bool("token-stdin", false, "从标准输入读一次性接入令牌")
+	identityDir := fs.String("identity-dir", panel.DefaultIdentityDir, "身份目录")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	// 单阶段引导已经下线：服务端的 POST /v1/nodes/bootstrap 不看内容一律返回
-	// 426，要求走 /v1/nodes/enrollments。这个子命令的参数和 `enrollment begin`
-	// 逐个对应，所以保留命令名、把语义改成两阶段接入的第一步——照旧习惯敲
-	// bootstrap 的人不会再撞在一个光秃秃的 HTTP 426 上。
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	if fs.NArg() > 0 {
+		return fmt.Errorf("多余的参数：%v", fs.Args())
+	}
+	if *panelAddr == "" || *caSHA == "" {
+		return errors.New("--panel 与 --ca-sha256 必填")
+	}
+	chs, err := panel.ParseChannels(*channels)
+	if err != nil {
+		return fmt.Errorf("--channel: %w", err)
+	}
+	token, err := readToken(*tokenFile, *tokenStdin, stdin)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	j, err := panel.BeginEnrollment(ctx, panel.BootstrapOptions{Server: *server, Token: *token, Name: *name, Path: *path})
-	if err != nil {
-		return err
-	}
-	fmt.Printf("enrollment pending\n  enrollment id: %s\n  node id: %s\n  serial: %d\n  journal: %s\n",
-		j.EnrollmentID, j.NodeID, j.Serial, panel.EnrollmentJournalPath(*path))
-	fmt.Printf("下一步：装好配置与 unit 之后执行\n"+
-		"  %s enrollment commit --identity %s \\\n"+
-		"    --binary-sha256 <二进制> --config-sha256 <配置> \\\n"+
-		"    --unit-sha256 <unit> --preflight-sha256 <预检证据>\n",
-		os.Args[0], *path)
-	return nil
-}
-
-func enrollmentCommand(args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("enrollment subcommand is required: begin, status, commit, abort")
-	}
-	subcommand := args[0]
-	fs := flag.NewFlagSet("enrollment "+subcommand, flag.ContinueOnError)
-	identityPath := fs.String("identity", panel.DefaultIdentityPath, "final identity file path")
-	server := fs.String("server", "", "control-plane URL")
-	token := fs.String("token", "", "one-time bootstrap token")
-	tokenFile := fs.String("token-file", "", "read one-time bootstrap token from a protected file")
-	name := fs.String("name", "", "node name")
-	reason := fs.String("reason", "local installation failed before commit", "abort reason")
-	binarySHA := fs.String("binary-sha256", "", "installed binary SHA-256")
-	configSHA := fs.String("config-sha256", "", "installed config SHA-256")
-	unitSHA := fs.String("unit-sha256", "", "installed unit SHA-256")
-	preflightSHA := fs.String("preflight-sha256", "", "preflight evidence SHA-256")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	switch subcommand {
-	case "begin":
-		if *tokenFile != "" {
-			if *token != "" {
-				return fmt.Errorf("token and token-file are mutually exclusive")
-			}
-			raw, readErr := os.ReadFile(*tokenFile)
-			if readErr != nil {
-				return readErr
-			}
-			*token = strings.TrimSpace(string(raw))
-		}
-		j, err := panel.BeginEnrollment(ctx, panel.BootstrapOptions{Server: *server, Token: *token, Name: *name, Path: *identityPath})
-		if err != nil {
-			return err
-		}
-		fmt.Printf("enrollment pending\n  enrollment id: %s\n  node id: %s\n  serial: %d\n  journal: %s\n", j.EnrollmentID, j.NodeID, j.Serial, panel.EnrollmentJournalPath(*identityPath))
-		return nil
-	case "status":
-		j, err := panel.LoadEnrollmentJournal(*identityPath)
-		if err != nil {
-			return err
-		}
-		if err := panel.EnrollmentStatus(ctx, *identityPath, j); err != nil {
-			return err
-		}
-		fmt.Printf("enrollment state: %s\n", j.State)
-		if j.State == "committed" {
-			if _, err := panel.PromoteCommittedEnrollment(*identityPath, j); err != nil {
-				return err
-			}
-		}
-		return nil
-	case "commit":
-		j, err := panel.LoadEnrollmentJournal(*identityPath)
-		if err != nil {
-			return err
-		}
-		_, err = panel.CommitEnrollment(ctx, *identityPath, j, panel.EnrollmentEvidence{AgentVersion: buildVersion,
-			Architecture: runtime.GOARCH, BinarySHA256: *binarySHA, ConfigSHA256: *configSHA, UnitSHA256: *unitSHA, PreflightSHA256: *preflightSHA})
-		return err
-	case "abort":
-		j, err := panel.LoadEnrollmentJournal(*identityPath)
-		if err != nil {
-			return err
-		}
-		return panel.AbortEnrollment(ctx, *identityPath, j, *reason)
-	default:
-		return fmt.Errorf("unknown enrollment subcommand %q", subcommand)
-	}
-}
-
-func verifyIdentityCommand(args []string) error {
-	fs := flag.NewFlagSet("verify-identity", flag.ContinueOnError)
-	path := fs.String("identity", panel.DefaultIdentityPath, "identity file path")
-	nodeID := fs.String("node-id", "", "expected node ID")
-	expectedServer := fs.String("expected-server", "", "expected control-plane URL")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if *nodeID == "" {
-		return fmt.Errorf("node-id is required")
-	}
-	identity, err := panel.LoadIdentity(*path)
-	if err != nil {
-		return err
-	}
-	if identity.NodeID != *nodeID {
-		return fmt.Errorf("identity node %s does not match configured node %s", identity.NodeID, *nodeID)
-	}
-	if *expectedServer == "" {
-		return fmt.Errorf("expected-server is required")
-	}
-	expected, err := panel.CanonicalSignedServer(*expectedServer)
-	if err != nil {
-		return err
-	}
-	actual, err := panel.CanonicalSignedServer(identity.Server)
-	if err != nil || actual != expected {
-		return fmt.Errorf("identity control plane does not match expected server")
-	}
-	client, err := panel.NewSignedClientAt(identity, *path)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	out, err := client.Heartbeat(ctx, panel.HeartbeatInput{
-		AgentVersion:  buildVersion,
-		RuntimeStatus: "installing",
+	id, err := panel.Enroll(ctx, panel.EnrollOptions{
+		Panel: *panelAddr, Channels: chs, CAFingerprint: *caSHA, Token: token, Dir: *identityDir,
+		AgentVersion: buildVersion, Host: panel.CollectHostInfo(),
 	})
 	if err != nil {
-		return fmt.Errorf("signed heartbeat failed: %w", err)
+		return err
 	}
-	if out == nil || out.NodeStatus == "" {
-		return fmt.Errorf("signed heartbeat response is incomplete")
-	}
+	fmt.Printf("enrolled\n  server id: %s\n  identity: %s\n  certificate expires: %s\n",
+		id.ServerID(), id.Dir(), id.NotAfter().UTC().Format(time.RFC3339))
 	return nil
+}
+
+// readToken 从 --token-file 或 --token-stdin 取令牌，二者必须且只能给一个。
+func readToken(file string, fromStdin bool, stdin io.Reader) (string, error) {
+	switch {
+	case file != "" && fromStdin:
+		return "", errors.New("--token-file 与 --token-stdin 只能给一个")
+	case file != "":
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return "", err
+		}
+		return nonEmptyToken(string(raw))
+	case fromStdin:
+		line, err := bufio.NewReader(io.LimitReader(stdin, 4096)).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", err
+		}
+		return nonEmptyToken(line)
+	default:
+		return "", errors.New("需要 --token-file 或 --token-stdin（令牌不收命令行参数）")
+	}
+}
+
+func nonEmptyToken(raw string) (string, error) {
+	token := strings.TrimSpace(raw)
+	if token == "" {
+		return "", errors.New("接入令牌为空")
+	}
+	return token, nil
 }
 
 func validateInstallCommand(args []string) error {
 	fs := flag.NewFlagSet("validate-install", flag.ContinueOnError)
 	configPath := fs.String("config", defaultConfigPath, "config file")
-	identityPath := fs.String("identity", panel.DefaultIdentityPath, "final or pending identity file")
+	identityDir := fs.String("identity-dir", "", "身份目录（缺省取配置里的 panel.identity_dir）")
 	unitPath := fs.String("unit", "", "systemd unit file")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -218,13 +147,16 @@ func validateInstallCommand(args []string) error {
 	if *unitPath == "" {
 		return fmt.Errorf("unit is required")
 	}
-	if _, err := loadConfig(*configPath); err != nil {
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
 		return fmt.Errorf("config validation failed: %w", err)
 	}
-	if _, err := panel.LoadIdentity(*identityPath); err != nil {
-		if _, journalErr := panel.LoadEnrollmentJournal(*identityPath); journalErr != nil {
-			return fmt.Errorf("identity validation failed: %w", err)
-		}
+	dir := *identityDir
+	if dir == "" {
+		dir = cfg.identityDir()
+	}
+	if _, err := panel.LoadIdentity(dir); err != nil {
+		return fmt.Errorf("identity validation failed: %w", err)
 	}
 	unit, err := os.ReadFile(*unitPath)
 	if err != nil {
@@ -258,8 +190,8 @@ func validateInstallCommand(args []string) error {
 	if directives["ExecStart"] == "" {
 		return fmt.Errorf("unit validation failed: missing ExecStart=")
 	}
-	if strings.Contains(unitText, "--token ") || strings.Contains(unitText, "--token=") {
-		return fmt.Errorf("unit validation failed: runtime token in ExecStart")
+	if strings.Contains(unitText, "--token") {
+		return fmt.Errorf("unit validation failed: token in ExecStart")
 	}
 	fmt.Println("install validation passed: config identity unit")
 	return nil
@@ -267,17 +199,51 @@ func validateInstallCommand(args []string) error {
 
 const defaultConfigPath = "/etc/pandora-native/config.json"
 
+// defenseConfigPath 是防御层本地配置文件，与 config.json 同目录；空串表示不监视（测试）。
+var defenseConfigPath string
+
+// accessConfigPath 是访问留证本地配置，与 config.json 同目录；空串表示不留证（测试）。
+var accessConfigPath string
+
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "bootstrap" {
-		if err := bootstrapCommand(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "bootstrap failed:", err)
+	if len(os.Args) > 1 && os.Args[1] == "enroll" {
+		if err := enrollCommand(os.Args[2:], os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, "enroll failed:", err)
 			os.Exit(1)
 		}
 		return
 	}
-	if len(os.Args) > 1 && os.Args[1] == "verify-identity" {
-		if err := verifyIdentityCommand(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "identity verification failed:", err)
+	if len(os.Args) > 1 && os.Args[1] == "upgrade-apply" {
+		if err := upgradeApplyCommand(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "upgrade-apply failed:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "defense-apply" {
+		if err := defenseApplyCommand(os.Args[2:], os.Geteuid, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "defense-apply failed:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "net-tune" {
+		if err := netTuneCommand(os.Args[2:], os.Geteuid, os.Stdout, "", execRunner); err != nil {
+			fmt.Fprintln(os.Stderr, "net-tune failed:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "net-restore" {
+		if err := netRestoreCommand(os.Args[2:], os.Geteuid, os.Stdout, ""); err != nil {
+			fmt.Fprintln(os.Stderr, "net-restore failed:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "add-panel" {
+		if err := addPanelCommand(os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "add-panel failed:", err)
 			os.Exit(1)
 		}
 		return
@@ -289,31 +255,33 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) > 1 && os.Args[1] == "enrollment" {
-		if err := enrollmentCommand(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "enrollment failed:", err)
-			os.Exit(1)
-		}
-		return
-	}
 
 	var path string
 	var showVersion bool
 	var showCapabilities bool
 	var showSelfCheck bool
+	var showBuildInfo bool
 	flag.StringVar(&path, "c", defaultConfigPath, "配置文件路径")
 	flag.BoolVar(&showVersion, "version", false, "打印版本并退出")
 	flag.BoolVar(&showCapabilities, "capabilities", false, "打印 NativeCore 能力矩阵并退出")
 	flag.BoolVar(&showSelfCheck, "self-check", false, "check native capability registry")
+	flag.BoolVar(&showBuildInfo, "build-info", false, "打印版本、与可用的 DNS-01 托管商并退出")
 	flag.Parse()
 	if showVersion {
 		fmt.Println(buildVersion)
 		return
 	}
+	if showBuildInfo {
+		if err := printBuildInfo(os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "打印构建信息失败:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if showCapabilities {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(nativekernel.NativeCapabilityReportFor(runtimeNativeOnly)); err != nil {
+		if err := enc.Encode(nativekernel.BuildNativeCapabilityReport()); err != nil {
 			fmt.Fprintln(os.Stderr, "打印能力矩阵失败:", err)
 			os.Exit(1)
 		}
@@ -321,7 +289,7 @@ func main() {
 	}
 
 	if showSelfCheck {
-		report := nativekernel.NativeSelfCheckFor(runtimeNativeOnly)
+		report := nativekernel.NativeSelfCheck()
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(report); err != nil {
@@ -339,85 +307,186 @@ func main() {
 		fmt.Fprintln(os.Stderr, "读取配置失败:", err)
 		os.Exit(1)
 	}
+	log := installLogger(cfg.LogLevel, os.Stdout)
+	defenseConfigPath = filepath.Join(filepath.Dir(path), "defense.json")
+	accessConfigPath = filepath.Join(filepath.Dir(path), "access.json")
+	cfg.Runtime.apply(log)
+	if err := run(cfg, log); err != nil {
+		log.Error(err.Error())
+		os.Exit(1)
+	}
+}
 
-	log := newLogger(cfg.LogLevel)
+// run 是守护进程：读身份、起内核、按落盘缓存冷启动、连面板，收到 SIGTERM 后按序收尾。
+//
+// 接入多个面板时，每个面板各有身份、node.Server、会话与证书管理，共用同一个内核；只接一个面板
+// （绝大多数部署）时与多面板支持加入之前的行为完全一致：Server 直接用内核，没有 tag 前缀，日志不带 panel 字段。
+func run(cfg *config, log *slog.Logger) error {
+	tenants, err := loadTenantIdentities(cfg.panelSpecs(), log)
+	if err != nil {
+		return err
+	}
+	multi := len(tenants) > 1
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	kernel, err := newRuntime(log, cfg.nativeOnly())
-	if err != nil {
-		log.Error("鍒涘缓鍐呮牳澶辫触", "err", err)
-		os.Exit(1)
+	// 防御层本地配置（总开关、分级状态、上限）：文件不存在用缺省，坏文件保留上一份有效配置。
+	if defenseConfigPath != "" {
+		go nativekernel.WatchDefenseConfig(ctx, defenseConfigPath, 15*time.Second, log)
 	}
+
+	// 进程日志交给 NativeCore：逐连接的失败（限频、脱敏）与节点其余日志落在同一条流里。
+	kernel := nativekernel.NewNativeCoreWithLogger(nil, log)
 	if err := kernel.Start(ctx); err != nil {
-		log.Error("启动内核失败", "err", err)
-		os.Exit(1)
+		return fmt.Errorf("启动内核失败: %w", err)
 	}
 	defer kernel.Close()
-	log.Info("内核已启动", "kernel", kernel.Type(), "version", buildVersion, "节点数", len(cfg.Nodes))
+	stopAccess := startAccess(ctx, kernel, cfg, log)
+	defer stopAccess()
+	// 内核层防火墙助手的节点侧：本机配置 kernel_fw.enabled 没打开时每一轮只是一次原子读，什么都不写。
+	go kernel.RunKernelFirewall(ctx, log)
+	if multi {
+		log.Info("内核已启动", "kernel", kernel.Type(), "version", buildVersion, "panels", len(tenants))
+	} else {
+		log.Info("内核已启动", "kernel", kernel.Type(), "version", buildVersion, "server", tenants[0].identity.ServerID())
+	}
 
-	var wg sync.WaitGroup
-	for _, nc := range cfg.Nodes {
-		client := panel.New(panel.Options{
-			BaseURL:  cfg.Panel.URL,
-			NodeID:   nc.NodeID,
-			NodeType: nc.NodeType,
-			Token:    nc.Token,
-			Timeout:  time.Duration(cfg.Panel.TimeoutSeconds) * time.Second,
+	for i, t := range tenants {
+		t.log = log
+		if multi {
+			t.log = log.With("panel_name", t.spec.Name)
+			t.view = core.NewScopedCore(kernel, core.TagScopePrefix(t.identity.ServerID()))
+			log.Info("接入面板", "panel_name", t.spec.Name, "address", t.spec.Address, "server", t.identity.ServerID())
+		}
+		// 证书管理要在冷启动装第一个入站之前就位：读盘的证书冷启动即可用，acme 入站不必等联网。
+		// 建不起来（落盘目录不可写等）不拦整个进程：手填证书与不用证书的节点照常服务，acme 节点报 cert_pending。
+		// lego 的日志是全局的，只让第一个管理器接管。
+		mgr, err := newCertManagerAt(cfg, t.log, t.spec.acmeDir(), i > 0)
+		if err != nil {
+			t.log.Error("自动申请证书不可用，acme 节点将一直等待证书", "dir", t.spec.acmeDir(), "err", err)
+			continue
+		}
+		t.certs = mgr
+		go mgr.Run(ctx)
+	}
+	if src := certSourceFor(tenants); src != nil {
+		kernel.SetCertSource(src)
+	}
+
+	binSHA := binarySHA256()
+	env := currentUpgradeEnv()
+	upgrader := newUpgrader(cfg, env, binSHA, log)
+	for _, t := range tenants {
+		// 在线升级会替换二进制并重启整个进程，影响所有面板：只许主面板触发，别的面板不声明 upgrade_v1。
+		var up node.Upgrader
+		if t.spec.Primary {
+			up = upgrader
+		}
+		var nodeCerts node.CertManager
+		if t.certs != nil {
+			nodeCerts = t.certs
+		}
+		t.srv = node.New(node.Options{
+			ServerID: t.identity.ServerID(), Kernel: kernelFor(kernel, t.view), Logger: t.log,
+			CacheDir: t.spec.StateDir, Upgrader: up, Certs: nodeCerts,
 		})
-		var signed *panel.SignedClient
-		identityPath := cfg.identityPath(nc.IdentityPath)
-		identity, identityErr := panel.LoadIdentity(identityPath)
-		if identityErr == nil && identity.NodeID != nc.NodeID {
-			identityErr = fmt.Errorf("identity node %s does not match configured node %s", identity.NodeID, nc.NodeID)
+		// 先用落盘缓存把上次的节点装起来：面板不可达也照常服务，第一条 Hello 就带着这些版本。
+		// 各面板依次装，同机端口冲突时赢家固定（主面板在前，其余按配置顺序）。
+		t.srv.Start()
+	}
+
+	// 会话比主循环活得久：关停时主循环先停，最后一轮流量还要经会话交给面板。
+	sessCtx, sessCancel := context.WithCancel(context.Background())
+	defer sessCancel()
+	var targets []shutdownTarget
+	for _, t := range tenants {
+		var up node.Upgrader
+		if t.spec.Primary {
+			up = upgrader
 		}
-		if identityErr == nil {
-			signed, identityErr = panel.NewSignedClientAt(identity, identityPath)
-		}
-		if identityErr != nil {
-			if cfg.Panel.SignedRequired {
-				log.Error("签名身份不可用，已拒绝启动该节点", "node", nc.NodeID, "identity", identityPath, "err", identityErr)
-				continue
+		sess, err := panel.NewSession(panel.SessionOptions{
+			Address: t.spec.Address, Channels: t.spec.Channels, PolicyFile: t.spec.policyFile(),
+			Identity: t.identity, AgentVersion: buildVersion,
+			BinarySHA256: binSHA, BuildSerial: env.serial, LastUpgrade: t.srv.LastUpgrade,
+			Features: sessionFeatures(up), Applied: t.srv.Applied, RuleSets: t.srv.RuleSetsHave, Logger: t.log,
+		})
+		if err != nil {
+			if !multi {
+				return err
 			}
-			log.Warn("签名客户端不可用，使用兼容通道", "node", nc.NodeID, "identity", identityPath, "err", identityErr)
+			t.log.Error("建立面板会话失败，这个面板不上线", "err", err)
+			continue
 		}
-		n := node.NewWithSignedClient(client, kernel, log, signed)
-		wg.Add(1)
+		t.sessDone = make(chan struct{})
 		go func() {
-			defer wg.Done()
-			n.Run(ctx)
+			defer close(t.sessDone)
+			// Tombstone 之后不再重连；节点端已停掉全部代理服务并清掉缓存（Server.stopAllForTombstone）。
+			_ = sess.Run(sessCtx)
 		}()
+		t.loopDone = make(chan struct{})
+		go func() {
+			defer close(t.loopDone)
+			t.srv.Run(ctx, sess)
+		}()
+		targets = append(targets, shutdownTarget{name: t.spec.Name, srv: t.srv, loopDone: t.loopDone, view: t.view})
+	}
+	if len(targets) == 0 {
+		return errors.New("没有一个面板的会话建得起来")
 	}
 
 	<-ctx.Done()
 	log.Info("收到退出信号，正在收尾")
-
-	// 等各节点上报完最后一轮流量再退出。给足时限但不无限等 ——
-	// 面板不可达时死等会让 systemd 最终强杀，反而更糟。
-	done := make(chan struct{})
-	go func() { wg.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		log.Warn("收尾超时，强制退出")
+	shutdownTenants(log, kernel, targets)
+	sessCancel()
+	deadline := time.After(2 * time.Second)
+	for _, t := range tenants {
+		if t.sessDone == nil {
+			continue
+		}
+		select {
+		case <-t.sessDone:
+		case <-deadline:
+		}
 	}
+	return nil
 }
 
-func (c *config) nativeOnly() bool {
-	if c == nil || c.NativeOnly == nil {
-		return true
+// binarySHA256 是本进程二进制的 SHA-256（Hello 里自报，面板据此提示版本不一致）；读不到返回空串。
+func binarySHA256() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
 	}
-	return *c.NativeOnly
+	f, err := os.Open(exe)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
-func (c *config) identityPath(nodePath string) string {
-	if nodePath != "" {
-		return nodePath
+// trafficDrainer 是内核「先关停、再交出最后一轮流量」的可选契约（NativeCore 实现）。
+type trafficDrainer interface {
+	CloseAndDrainTraffic() (map[string][]core.UserTraffic, error)
+}
+
+func (c *config) stateDir() string {
+	if c == nil || strings.TrimSpace(c.CacheDir) == "" {
+		return node.DefaultCacheDir
 	}
-	if c == nil || c.Panel.IdentityPath == "" {
-		return panel.DefaultIdentityPath
+	return c.CacheDir
+}
+
+func (c *config) identityDir() string {
+	if c == nil || strings.TrimSpace(c.Panel.IdentityDir) == "" {
+		return panel.DefaultIdentityDir
 	}
-	return c.Panel.IdentityPath
+	return c.Panel.IdentityDir
 }
 
 func loadConfig(path string) (*config, error) {
@@ -431,21 +500,36 @@ func loadConfig(path string) (*config, error) {
 	if err := dec.Decode(&cfg); err != nil {
 		return nil, err
 	}
-	if cfg.Panel.URL == "" {
-		return nil, fmt.Errorf("panel.url 不能为空")
+	if _, _, err := panel.PanelHost(cfg.Panel.Address); err != nil {
+		return nil, fmt.Errorf("panel.address: %w", err)
 	}
-	if len(cfg.Nodes) == 0 {
-		return nil, fmt.Errorf("至少要配置一个节点")
+	if _, err := panel.ParseChannels(cfg.Panel.Channels); err != nil {
+		return nil, fmt.Errorf("panel.channels: %w", err)
 	}
-	for i, n := range cfg.Nodes {
-		if n.NodeID == "" || n.NodeType == "" || n.Token == "" {
-			return nil, fmt.Errorf("节点 #%d 缺少 node_id / node_type / token", i+1)
-		}
+	if err := cfg.Runtime.validate(); err != nil {
+		return nil, err
+	}
+	if err := cfg.ACME.validate(); err != nil {
+		return nil, err
+	}
+	dropins, err := loadPanelDropins(filepath.Join(filepath.Dir(path), panelDropinDir))
+	if err != nil {
+		return nil, err
+	}
+	cfg.Panels = append(cfg.Panels, dropins...)
+	if err := cfg.validatePanels(); err != nil {
+		return nil, err
 	}
 	return &cfg, nil
 }
 
-func newLogger(level string) *slog.Logger {
+// installLogger 建进程日志并设为 slog 的默认 logger。
+//
+// 设默认不能省：内核里有几处不经注入 logger、直接用包级 slog 的日志（QUIC 缓冲偏小、
+// 入站关闭超时、内核关停、转发 panic）。默认 logger 还是标准库那个时，它们走 Go 默认
+// log 的「2026/10/09 00:16:51 WARN ...」格式、也不受 log_level 约束，按 level= 采集
+// 会漏掉（10-09 VPC 复测）。设了之后标准库 log 包的输出也一并转进同一个 handler，按 WARN 记。
+func installLogger(level string, w io.Writer) *slog.Logger {
 	lv := slog.LevelInfo
 	switch level {
 	case "debug":
@@ -455,5 +539,10 @@ func newLogger(level string) *slog.Logger {
 	case "error":
 		lv = slog.LevelError
 	}
-	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: lv}))
+	log := slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: lv}))
+	slog.SetDefault(log)
+	// 标准库 log 包转进来的输出（依赖库与 net/http 的「http: panic serving …」）缺省按
+	// INFO 记，log_level=warn 时会被整条吞掉；按 WARN 记才和其他告警一起留下。
+	slog.SetLogLoggerLevel(slog.LevelWarn)
+	return log
 }

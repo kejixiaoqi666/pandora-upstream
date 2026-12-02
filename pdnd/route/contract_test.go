@@ -88,14 +88,14 @@ func TestCompileStrictRejectsSilentFallbacks(t *testing.T) {
 			want:      "不存在的出站",
 		},
 		{
-			name: "missing geo database",
+			name: "missing rule set",
 			rules: []RawRule{{
-				Matcher:     map[string]any{"geoips": "cn"},
+				Matcher:     map[string]any{"rule_set": "geoip-cn"},
 				OutboundTag: "direct",
 			}},
 			outbounds: map[string]bool{"direct": true},
 			final:     "direct",
-			want:      "GeoIP",
+			want:      "规则集",
 		},
 	}
 	for _, tc := range tests {

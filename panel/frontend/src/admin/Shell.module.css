@@ -1,72 +1,130 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 的 --hdr / --border / 字号令牌
- * [OUTPUT]: 对外提供 Shell.tsx 用到的类名
- * [POS]: admin/Shell 的样式：两栏 224 + 自适应，整屏高、右栏自己滚动；顶栏 52 高、左右 28、半透明底加 8px 模糊；页头上 26、标题 22；内容区 20 28 48
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 .frame {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
-  height: 100vh;
-  overflow: hidden;
+  grid-template-columns: calc(232px * var(--side-zoom, 1)) minmax(0, 1fr);
+  min-height: calc(100vh / var(--ui-zoom, 1));
+  background: var(--bg);
 }
 
 .main {
   min-width: 0;
-  height: 100vh;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
 }
 
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
+.page {
+  flex: 1;
+  min-width: 0;
+  padding: 28px 32px 72px;
+}
+
+.col {
+  /* 窄屏保持 1120；屏越宽内容越宽，最多 1680（按放大前的宽度算，所以除以 --ui-zoom） */
+  max-width: clamp(1120px, calc(72vw / var(--ui-zoom, 1)), 1680px);
+  margin: 0 auto;
+}
+
+.bleed {
+  padding: 0;
+}
+
+.bleedCol {
+  height: calc(100vh / var(--ui-zoom, 1));
+  min-height: 560px;
+  display: flex;
+  flex-direction: column;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 32px;
+}
+
+.titleBlock {
+  min-width: 0;
+}
+
+.titleRow {
   display: flex;
   align-items: center;
-  gap: 16px;
-  height: 52px;
-  flex: none;
-  padding: 0 28px;
-  border-bottom: 1px solid var(--border);
-  background: var(--hdr);
-  backdrop-filter: blur(8px);
+  gap: 10px;
+  min-height: 32px;
 }
 
-.crumbs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+.sub {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  color: var(--text-2);
 }
 
-.crumbCurrent {
-  color: var(--text);
-  font-weight: var(--fw-medium);
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.02em;
+}
+
+.count {
+  display: contents;
 }
 
 .spacer {
   flex: 1;
 }
 
-.pageHead {
+.actions {
   display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 26px 28px 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
 }
 
-.title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--ls-h1);
+.actions:empty {
+  display: none;
 }
 
-.content {
-  flex: 1;
-  min-width: 0;
-  padding: 20px 28px 48px;
+.tabs {
+  margin: 18px 0 20px;
 }
+
+.scrim {
+  display: none;
+}
+
+@media (max-width: 959px) {
+  .frame {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 34;
+    background: var(--scrim);
+  }
+
+  .bleedCol {
+    height: calc(100vh / var(--ui-zoom, 1) - 52px);
+  }
+}
+
+@media (max-width: 639px) {
+  .page {
+    padding: 24px 16px 72px;
+  }
+
+  .bleed {
+    padding: 0;
+  }
+
+  .head {
+    display: none;
+  }
+
+  .tabs {
+    margin-top: 0;
+  }
+}
+

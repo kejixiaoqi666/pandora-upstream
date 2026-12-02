@@ -1,10 +1,3 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌（终端用 --sidebar* 深底令牌）
- * [OUTPUT]: 对外提供安全与运维四个标签用到的类名
- * [POS]: admin/screens/security 的样式，取自 管理后台-09-通知与安全.dc.html：工具条（搜索 260）、表格面板（圆角 10）、深色「实时尾随」终端（与侧栏同一做法在容器内重映射 --surface / --text 等令牌，ui 的分段、骨架、空状态直接可用；行网格 时间 | 分类 | 动作 | 结果 | IP）、风控卡片网格（auto-fill 340）、开关行（降级中浅红底）；后台只支持 960 以上
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
 .stack {
   display: flex;
   flex-direction: column;
@@ -23,11 +16,6 @@
   flex: 1;
 }
 
-/* 工具条换行时也贴右（960 下审计的「导出」） */
-.push {
-  margin-left: auto;
-}
-
 .search {
   width: 260px;
 }
@@ -36,29 +24,30 @@
   width: 180px;
 }
 
-.panel {
-  min-width: 0;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
+/* 工具条右侧的灰字文字按钮「清空筛选」 */
+.inlineClear {
+  flex: none;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.pager {
-  border-top: 1px solid var(--border);
+.inlineClear:hover {
+  color: var(--text);
 }
 
-.mono {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+.inlineClear:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .strong {
   font-weight: var(--fw-medium);
-}
-
-.muted {
-  color: var(--text-2);
 }
 
 .faint {
@@ -66,9 +55,15 @@
   font-size: var(--fs-caption);
 }
 
-.warnText {
-  color: var(--warn);
+.traceLink {
+  color: var(--info);
   font-size: var(--fs-caption);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.traceLink:hover {
+  text-decoration: underline;
 }
 
 .nowrap {
@@ -90,27 +85,128 @@
   white-space: nowrap;
 }
 
-/* ui/Table 是自动布局，nowrap 的文本会按内容撑宽列；审计表在这里改成固定布局，省略号按列宽截断。
- * 最小 840：1280 下铺满，960 下按 ui/Table 的约定在面板内横向滚动，不把列挤没 */
-.fixedTable table {
-  min-width: 840px;
-  table-layout: fixed;
+.correlation {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  white-space: nowrap;
 }
 
-.cellWho,
-.cellObject {
-  display: block;
-}
-
-.actionCell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
+/* ---- 审计日志表格 -------------------------------------------------------- */
+.auditTableHost {
   min-width: 0;
 }
 
-.actionCell .mono {
+/* 桌面八列定宽，窄于 880 时表格内横向滚动 */
+@media (min-width: 640px) {
+  .auditTableHost table {
+    table-layout: fixed;
+    min-width: 880px;
+  }
+}
+
+/* 结果标签后的展开箭头：展开时转向下 */
+.auditOutcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chevron {
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--text-3);
+  border-bottom: 1.5px solid var(--text-3);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+tr[aria-expanded='true'] .chevron {
+  transform: rotate(45deg);
+}
+
+.auditDetail {
+  display: grid;
+  gap: 10px;
+  padding: 2px 4px 6px;
+  white-space: normal;
+}
+
+.auditDetailMeta {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.auditDetailList {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.auditDetailList > div {
+  display: grid;
+  grid-template-columns: minmax(96px, 160px) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.auditDetailList dt {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.auditDetailList dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.auditDetailSame,
+.auditDetailSame dt {
+  color: var(--text-3);
+}
+
+.auditBefore {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+/* 手机上只剩操作人与结果两列：按内容排，操作人占满剩余宽度
+   （列宽是 Table 写在 col 上的行内样式，只能用 !important 盖掉） */
+@media (max-width: 639px) {
+  .auditTableHost col {
+    width: auto !important;
+  }
+}
+
+.auditWho {
+  display: block;
+  max-width: 220px;
+}
+
+.auditWhoMain {
+  display: block;
+}
+
+.auditWhoSub {
+  display: block;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.cellObject {
+  display: block;
+  color: var(--text-2);
+}
+
+.cellAction {
   font-size: var(--fs-caption);
+  white-space: nowrap;
+}
+
+.authMuted {
+  color: var(--text-2);
 }
 
 /* ---- 弹窗表单 ------------------------------------------------------------ */
@@ -162,297 +258,472 @@
   border: 0;
 }
 
-/* ---- 访问日志：深色终端 -------------------------------------------------- */
-.terminal {
-  /* 终端在明暗两种主题下都是深底，令牌在容器内重映射（同 admin/Sidebar.module.css） */
-  --surface: #34343a;
-  --surface-2: #1b1b1f;
-  --surface-3: #222226;
-  --border: #26262b;
-  --text: #ecebe7;
-  --text-2: #8f8d87;
-  --text-3: #6d6b66;
-  --shadow-segment: none;
-  --focus-ring: var(--sidebar-text);
-
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 10px;
-  background: var(--sidebar);
-  color: #c9c7c1;
-}
-
-.termHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-}
-
-.termHint {
-  color: var(--text-3);
-}
-
-.liveDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-3);
-}
-
-.live {
-  background: var(--toast-ok);
-  animation: pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .live {
-    animation: none;
-  }
-}
-
-.termButton {
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-caption);
-  cursor: pointer;
-}
-
-.termButton:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.termButton:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.termButton:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.termRows {
-  padding: 4px 0;
-}
-
-.termRow {
-  display: grid;
-  grid-template-columns: 110px 48px minmax(170px, 1fr) 72px minmax(0, 260px);
-  gap: 12px;
-  padding: 5px 16px;
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
-}
-
-.termRow:hover {
-  background: var(--surface-2);
-}
-
-.termTime,
-.termIp {
-  color: var(--text-3);
-}
-
-.termCat {
-  color: #8fb0d8;
-}
-
-.termOk {
-  color: var(--toast-ok);
-}
-
-.termBad {
-  color: var(--toast-danger);
-}
-
-.termEmpty {
-  padding: 32px 16px;
-}
-
-.termFoot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border-top: 1px solid var(--border);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-}
-
-/* ---- 风控卡片 ------------------------------------------------------------ */
-.clusters {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 14px;
-}
-
-.cluster {
+/* ---- 访问日志：亮底白框事件流 -------------------------------------------- */
+.box {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
-.flagged {
-  border-color: var(--danger-line);
-}
-
-.handled {
-  opacity: 0.6;
-}
-
-.clusterHead {
+.boxHead {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 16px;
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.boxHeadSub {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+@media (max-width: 639px) {
+  .boxHeadSub {
+    display: none;
+  }
+}
+
+.boxFilter {
+  height: auto;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
 }
 
-.clusterTitle {
+.logs {
+  min-width: 0;
+  font-size: 13px;
+}
+
+.logRow {
+  display: grid;
+  /* 时间列放得下跨天的「MM-DD HH:mm:ss」（等宽 12px 约 101px）；当天只有 HH:mm:ss */
+  grid-template-columns: 104px 64px 72px minmax(0, 220px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.logRow:last-child {
+  border-bottom: 0;
+}
+
+/* 手机：五列挤不下（账号列被压成 0、IP 被裁），分两行——时间、分类、结果、IP / 账号 · 动作占满一行 */
+@media (max-width: 639px) {
+  .logRow {
+    grid-template-columns: auto auto auto minmax(0, 1fr);
+    row-gap: 2px;
+    height: auto;
+    padding: 8px 16px;
+  }
+
+  .logRow .logAccount {
+    grid-column: 1 / -1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+}
+
+.logTime {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.logCat {
+  justify-self: start;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.toneOk {
+  color: var(--ok);
+}
+
+.toneWarn {
+  color: var(--warn);
+}
+
+.toneBad {
+  color: var(--danger);
+}
+
+.toneNone {
+  color: var(--text-3);
+}
+
+.logIp {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.logGeo {
+  color: var(--text-3);
+  font-family: var(--font-ui);
+}
+
+.logAccount {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text);
+}
+
+.logAccountText {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logAction {
+  color: var(--text-3);
+}
+
+.logCorrelation {
+  flex: none;
+  max-width: 100%;
+}
+
+.logAccount:has(details[open]) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.term {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+.logLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.logLink:hover {
+  text-decoration: underline;
+}
+
+.logCode {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.empty {
+  padding: 32px 16px;
+}
+
+.boxFoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* ---- 降级开关（样稿 .swt / .sst）----------------------------------------- */
+.swt {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.swt:last-child {
+  border-bottom: 0;
+}
+
+.swtPaused {
+  background: var(--danger-soft);
+}
+
+.swtMain {
   flex: 1;
   min-width: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
 }
 
-.clusterIp {
+.swtTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.swtName {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.swtCode {
   font-family: var(--font-mono);
-  font-weight: var(--fw-semibold);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
 }
 
-.clusterBody {
+.swtDesc {
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.swtImp {
+  font-size: 12.5px;
+  color: var(--warn);
+  line-height: 1.6;
+}
+
+.swtWhy {
+  font-size: 12.5px;
+  color: var(--danger);
+  line-height: 1.6;
+}
+
+.sst {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.sstPaused {
+  color: var(--danger);
+}
+
+
+/* ---- 告警中心 ------------------------------------------------------------ */
+.alertList {
+  display: grid;
+  gap: 10px;
+}
+
+.alert {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.alertAcked {
+  opacity: 0.62;
+}
+
+.alertHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.alertTitle {
   flex: 1;
-  padding: 8px 16px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
 }
 
-.members {
-  margin: 4px 0 0;
+.alertTime,
+.alertDone {
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.alertMeta {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.alertBody,
+.alertAdvice {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.alertAdvice {
+  color: var(--text);
+}
+
+.alertFoot {
+  display: flex;
+  justify-content: flex-end;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* ---- 工作台抽屉 ---------------------------------------------------------- */
+.wbSection {
+  display: grid;
+  gap: 8px;
+}
+
+.wbHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.wbList {
+  display: grid;
+  gap: 6px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.member {
+.wbAlert {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+
+.wbRow {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  padding: 5px 0;
-  font-size: var(--fs-caption);
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: 13px;
 }
 
-.member a {
-  color: inherit;
+.wbRow:hover {
+  background: var(--surface-2);
 }
 
-.memberPlan {
-  flex: none;
-  margin-left: auto;
+.wbNum {
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.wbZero {
   color: var(--text-3);
 }
 
-.clusterFoot {
+.wbMore {
+  font-size: 13px;
+}
+
+/* 访问日志工具（11-10 第 3 批）：常用筛选条、勾选 IP、加名单弹窗 */
+.presetBar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--border);
+  gap: 8px;
+}
+
+.presetChip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
   font-size: var(--fs-caption);
+  white-space: nowrap;
 }
 
-/* ---- 降级开关 ------------------------------------------------------------ */
-.notice {
-  padding: 12px 16px;
-  border-radius: 10px;
-  background: var(--warn-soft);
-  color: var(--warn);
-  text-wrap: pretty;
+.presetChip:hover {
+  border-color: var(--border-hover);
+  background: var(--surface-2);
 }
 
-.alarm {
-  padding: 12px 16px;
-  border: 1px solid var(--danger-line);
-  border-radius: 10px;
-  background: var(--danger-tint);
-  color: var(--danger);
+.presetChip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
-.switchRow {
+.presetList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.presetList li {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.switchRow:last-child {
-  border-bottom: 0;
-}
-
-/* 降级中：浅红底，开关底色跟着转危险色 */
-.switchOn {
-  --accent: var(--danger);
-
-  background: var(--danger-tint);
-}
-
-.switchMain {
-  flex: 1;
+  gap: 8px;
   min-width: 0;
 }
 
-.switchTitle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.logPick {
+  display: inline-flex;
+  margin-right: 8px;
+  vertical-align: middle;
 }
 
-.switchDesc {
-  margin-top: 2px;
+.ipPreview {
+  max-height: 160px;
+  overflow: auto;
+  margin: 0;
   color: var(--text-2);
-  font-size: var(--fs-caption);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
 }
 
-.switchNote {
-  margin: 4px 0 0;
-  color: var(--warn);
-  font-size: var(--fs-caption);
-}
-
-.switchSlot {
-  flex: none;
-  width: 32px;
-}
-
-.switchStatus {
-  flex: none;
-  font-size: var(--fs-caption);
-}
-
-.danger {
+.fieldError {
+  margin: 0;
   color: var(--danger);
+  font-size: var(--fs-caption);
 }
 
-.ok {
-  color: var(--ok);
+.formRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
 }
 
-.muted.switchStatus {
-  color: var(--text-3);
+/* 境外注册名单的 IP 列 */
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
 }

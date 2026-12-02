@@ -1,35 +1,116 @@
-/**
- * [INPUT]: 无外部依赖（纯函数；base64 用浏览器与 node 都有的 btoa）
- * [OUTPUT]: 对外提供 ClientApp、importClients、protocolLabel、rateLabel、copyText
- * [POS]: portal/screens/common 的客户端导入与节点展示映射：我的订阅「一键导入」深链、「可用节点」协议名与倍率；copyText 是概览与我的订阅复制订阅地址共用的剪贴板封装
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
+// ---------------------------------------------------------------------------
+// 添加到 App（原型第 6 节、CLIENTS）：链接本身按 UA 自动出格式（subscription/render.go），深链只带原链接
+// 与配置名（服务端 client_name：有备注只显示备注，没有是「站点名 · 套餐名」）。没有可靠 scheme 的 App 点了复制链接、手动粘贴。
+// ---------------------------------------------------------------------------
+export type Device = 'ios' | 'android' | 'mac' | 'windows'
+export const DEVICES: readonly Device[] = ['ios', 'android', 'mac', 'windows']
 
-// ---------------------------------------------------------------------------
-// 一键导入：订阅地址本身按 UA 自动出格式（subscription/render.go），深链只需带原地址。
-// v2rayN 没有注册 URL scheme，改为复制地址并提示手动添加（href 为 null）。
-// ---------------------------------------------------------------------------
+/** 「这台是…」「对方用的是…」的说法 */
+export const DEVICE_SAY: Readonly<Record<Device, string>> = { ios: 'iPhone / iPad', android: '安卓手机', mac: 'Mac 电脑', windows: 'Windows 电脑' }
+/** 转发说明里的设备：「在 iPhone 或 iPad 上装…」 */
+const OTHER_SAY: Readonly<Record<Device, string>> = { ios: ' iPhone 或 iPad ', android: '安卓手机', mac: ' Mac ', windows: ' Windows 电脑' }
+const STORE: Readonly<Record<Device, string>> = { ios: 'App Store 搜索', android: '应用商店或官网下载', mac: '官网下载', windows: '官网下载' }
+
+type LinkMaker = (url: string, name: string) => string
+const enc = encodeURIComponent
+const LINKS: Readonly<Record<string, LinkMaker>> = {
+  'Clash Verge': (u, n) => `clash://install-config?url=${enc(u)}&name=${enc(n)}`,
+  'Clash Meta for Android': (u, n) => `clash://install-config?url=${enc(u)}&name=${enc(n)}`,
+  'Clash Mi': (u, n) => `clash://install-config?url=${enc(u)}&name=${enc(n)}`,
+  Shadowrocket: (u, n) => `shadowrocket://add/sub://${btoa(u)}?remark=${enc(n)}`,
+  Stash: (u, n) => `stash://install-config?url=${enc(u)}&name=${enc(n)}`,
+  // nextin.wiki「Deep Link」：只认 url（编码后的 http(s) 链接），没有名字参数，配置名由 App 自己取
+  '星拓 Nextin': (u) => `nextin://install-config?url=${enc(u)}`,
+  Hiddify: (u, n) => `hiddify://import/${u}#${enc(n)}`,
+  'sing-box': (u, n) => `sing-box://import-remote-profile?url=${enc(u)}#${enc(n)}`,
+}
+
 export interface ClientApp {
   name: string
-  platforms: string
-  /** null = 不支持唤起，点了复制地址 */
-  href: string | null
+  note: string
 }
 
-export function importClients(url: string, profileName: string): ClientApp[] {
-  const u = encodeURIComponent(url)
-  const n = encodeURIComponent(profileName)
-  return [
-    { name: 'Clash Verge', platforms: 'Windows · macOS', href: `clash://install-config?url=${u}&name=${n}` },
-    { name: 'Shadowrocket', platforms: 'iOS', href: `shadowrocket://add/sub://${btoa(url)}?remark=${n}` },
-    { name: 'Hiddify', platforms: 'Android · 全平台', href: `hiddify://import/${url}#${n}` },
-    { name: 'v2rayN', platforms: 'Windows', href: null },
-    { name: 'Stash', platforms: 'iOS · macOS', href: `stash://install-config?url=${u}&name=${n}` },
-    { name: 'sing-box', platforms: '全平台', href: `sing-box://import-remote-profile?url=${u}#${n}` },
-  ]
+/** 按设备推荐：前两个直接列出，其余收在「其他 App」里 */
+export const CLIENTS: Readonly<Record<Device, { top: readonly ClientApp[]; rest: readonly ClientApp[] }>> = {
+  ios: {
+    top: [
+      { name: 'Shadowrocket', note: '小火箭，最常用' },
+      { name: 'Stash', note: '界面简单' },
+    ],
+    rest: [
+      { name: 'Clash Mi', note: '' },
+      { name: '星拓 Nextin', note: '' },
+      { name: 'Quantumult X', note: '复制链接后手动粘贴' },
+      { name: 'Loon', note: '复制链接后手动粘贴' },
+      { name: 'sing-box', note: '' },
+    ],
+  },
+  android: {
+    top: [
+      { name: 'Clash Meta for Android', note: '最常用' },
+      { name: 'Hiddify', note: '一键连接' },
+    ],
+    rest: [
+      { name: 'Clash Mi', note: '' },
+      { name: 'v2rayNG', note: '复制链接后手动粘贴' },
+      { name: 'sing-box', note: '' },
+    ],
+  },
+  mac: {
+    top: [{ name: 'Clash Verge', note: '最常用' }],
+    rest: [
+      { name: 'Clash Mi', note: '' },
+      { name: 'Hiddify', note: '' },
+      { name: 'Stash', note: '' },
+      // App Store 里是 iPad 版跑在 Mac 上：只有 M 系列芯片、macOS 12 起能装
+      { name: '星拓 Nextin', note: '只支持 M 系列芯片的 Mac' },
+      { name: 'sing-box', note: '' },
+    ],
+  },
+  windows: {
+    top: [{ name: 'Clash Verge', note: '最常用' }],
+    rest: [
+      { name: 'Clash Mi', note: '' },
+      { name: 'Hiddify', note: '' },
+      { name: 'v2rayN', note: '复制链接后手动粘贴' },
+      { name: 'sing-box', note: '' },
+    ],
+  },
 }
 
-// 节点 type（nodefabric 的 13 个稳定协议）→ 展示名；未知的原样显示
+/** 深链；null = 这个 App 不支持唤起，点了复制链接 */
+export const appLink = (app: string, url: string, profileName: string, device?: Device): string | null => {
+  // iOS 上星拓、Stash 等也登记了 clash://，装了的人点 Clash Mi 会被它们抢走；Clash Mi 另登记了 clashmi://，只有它认
+  if (app === 'Clash Mi' && device === 'ios') return `clashmi://install-config?url=${enc(url)}&name=${enc(profileName)}`
+  return LINKS[app]?.(url, profileName) ?? null
+}
+
+/** 按 UA 猜这台设备（iPadOS 的桌面 UA 靠触点数认出来） */
+export function detectDevice(ua: string, touchPoints = 0): Device {
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1)) return 'ios'
+  if (/Android/.test(ua)) return 'android'
+  if (/Windows/.test(ua)) return 'windows'
+  return 'mac'
+}
+
+/** 给别人添加时按备注名猜对方的设备：「妈妈的 iPad」→ iPhone / iPad；猜不出按最常见的 iPhone */
+export function guessDeviceFromName(label: string | null): Device {
+  const name = label ?? ''
+  if (/iPad|iPhone|苹果/i.test(name)) return 'ios'
+  if (/安卓|华为|小米|OPPO|vivo|荣耀|三星/i.test(name)) return 'android'
+  if (/Mac/i.test(name)) return 'mac'
+  if (/电脑|Windows|PC/i.test(name)) return 'windows'
+  return 'ios'
+}
+
+/** 发给对方的说明：按对方的设备给 App，最后是链接；download 是后台填的这个 App 的下载地址，有就写它，没有写到哪里找 */
+export function shareMessage(device: Device, url: string, download: string | null = null): string {
+  const app = CLIENTS[device].top[0]!.name
+  const where = download ? `下载地址 ${download}` : STORE[device]
+  return `在${OTHER_SAY[device]}上装 ${app}（${where}）→ 打开下面这条链接 → 点「添加」。\n${url}`
+}
+
+// 节点 type（module/node 的 protocol/schema.go 的 13 个稳定协议）→ 展示名；未知的原样显示
 const PROTOCOLS: Readonly<Record<string, string>> = {
   anytls: 'AnyTLS',
   http: 'HTTP',

@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 react 的 SVGProps 类型
- * [OUTPUT]: 对外提供 IconCheck、IconChevronDown、IconClose 三个 16px 线性图标
- * [POS]: ui 的图标集，组件内部与页面共用；规范要求「图标只用线性单色」，所以只画 currentColor 描边，不填色
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { ReactNode, SVGProps } from 'react'
 
 type IconProps = Omit<SVGProps<SVGSVGElement>, 'children'> & { size?: number }
@@ -46,6 +40,25 @@ export function IconClose(props: IconProps) {
   return (
     <Icon {...props}>
       <path d="M4 4l8 8M12 4l-8 8" />
+    </Icon>
+  )
+}
+
+export function IconEye(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M1.5 8S3.9 3.5 8 3.5 14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z" />
+      <circle cx="8" cy="8" r="2" />
+    </Icon>
+  )
+}
+
+export function IconEyeOff(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M1.5 8S3.9 3.5 8 3.5 14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z" />
+      <circle cx="8" cy="8" r="2" />
+      <path d="M2.5 2.5l11 11" />
     </Icon>
   )
 }

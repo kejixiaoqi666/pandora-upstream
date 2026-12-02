@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 ../core/router 的 matchPath / parseHash，依赖浏览器 location / history / sessionStorage（均可注入，便于测试）
- * [OUTPUT]: 对外提供 INVITE_STORAGE_KEY、takeInviteFromUrl、readStoredInvite、quickLoginLink、quickLoginTokenFromHash、quickLoginTokenFromInput
- * [POS]: portal 入口页加载时的两类外来链接：邀请链接 /?invite=CODE（转大写存 sessionStorage 后抹掉查询串）与快捷登录 /#/quick-login/<token>（令牌在 hash 里，不进服务器与 nginx 日志）；账号安全页生成链接用同文件的 quickLoginLink，生成与识别同一格式
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { matchPath, parseHash } from '../core/router'
 
 export const INVITE_STORAGE_KEY = 'pandora-invite'
@@ -65,6 +59,11 @@ export function quickLoginTokenFromHash(hash: string): string | null {
   return matchPath('/quick-login/:token', parseHash(hash).path)?.token ?? null
 }
 
+/** 邮件登录链接 <门户根>/#/mail-login/<token>：令牌放 fragment，不进访问日志与 Referer。#/mail-login/<token> → token；其它返回 null。 */
+export function mailLoginTokenFromHash(hash: string): string | null {
+  return matchPath('/mail-login/:token', parseHash(hash).path)?.token ?? null
+}
+
 /** 用户粘贴的可能是整条链接，也可能只是令牌。 */
 export function quickLoginTokenFromInput(input: string): string | null {
   const text = input.trim()
@@ -73,3 +72,17 @@ export function quickLoginTokenFromInput(input: string): string | null {
   if (hashAt >= 0) return quickLoginTokenFromHash(text.slice(hashAt))
   return /^[A-Za-z0-9_-]+$/.test(text) ? text : null
 }
+
+/** 登录、注册页的地址（首页片段里的链接也指向它们：panel/internal/pkg/webapp/home.go） */
+export const LOGIN_PATH = '/login'
+export const REGISTER_PATH = '/register'
+
+/** hash 路径 → 登录页的哪个页签：/login → 'login'，/register → 'reg'，其它 null */
+export function authTabFromPath(path: string): 'login' | 'reg' | null {
+  if (path === LOGIN_PATH) return 'login'
+  if (path === REGISTER_PATH) return 'reg'
+  return null
+}
+
+/** 地址没有页面（'' / '#' / '#/' 解析出的路径都是 /）：未登录时这里显示首页 */
+export const isHomePath = (path: string): boolean => path === '/'

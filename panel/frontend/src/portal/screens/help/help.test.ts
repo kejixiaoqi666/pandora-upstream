@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./api 的 contentPageSchema / contentDetailSchema，依赖 ./model 的纯映射
- * [OUTPUT]: 无（测试）
- * [POS]: 帮助中心的单元测试：文章 schema（omitempty 字段缺席、空正文归一）、按分类分组（只留 kb_article / tutorial、空分类归「其他」排最后）、正文按段落与「## 」小标题拆块
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { describe, expect, it } from 'vitest'
 import { contentDetailSchema, contentPageSchema } from './api'
 import { articleBlocks, helpGroups } from './model'
@@ -11,16 +5,30 @@ import { articleBlocks, helpGroups } from './model'
 const page = (slug: string, kind: string, category?: string) => ({ slug, kind, category })
 
 describe('帮助中心', () => {
-  it('文章 schema：omitempty 字段缺席可通过，target_platforms 必须是数组', () => {
-    const p = contentPageSchema.parse({ slug: 'a', kind: 'kb_article', version: 1, title: 't', locale: 'zh-CN', target_platforms: [] })
+  it('文章 schema：omitempty 字段缺席可通过，kind 只认四种', () => {
+    const p = contentPageSchema.parse({ slug: 'a', kind: 'kb_article', version: 1, title: 't' })
     expect(p.category).toBeUndefined()
-    expect(() => contentPageSchema.parse({ slug: 'a', kind: 'kb_article', version: 1, title: 't', locale: 'zh-CN', target_platforms: null })).toThrow()
-    expect(() => contentPageSchema.parse({ slug: 'a', kind: 'faq', version: 1, title: 't', locale: 'zh-CN', target_platforms: [] })).toThrow()
+    expect(() => contentPageSchema.parse({ slug: 'a', kind: 'kb_article', version: 1 })).toThrow()
+    expect(() => contentPageSchema.parse({ slug: 'a', kind: 'faq', version: 1, title: 't' })).toThrow()
   })
 
   it('正文为空时后端省略 body，归一为空串', () => {
-    const d = contentDetailSchema.parse({ page: { slug: 'a', kind: 'tutorial', version: 2, title: 't', locale: 'zh-CN', target_platforms: ['ios'] } })
+    const d = contentDetailSchema.parse({ page: { slug: 'a', kind: 'tutorial', version: 2, title: 't' } })
     expect(d.page.body).toBe('')
+  })
+
+  it('后端仍带 locale 等旧字段时 schema 可 parse，结果不含 locale', () => {
+    const p = contentPageSchema.parse({
+      slug: 'legacy',
+      kind: 'kb_article',
+      version: 1,
+      title: 't',
+      locale: 'zh-CN',
+      target_platforms: ['ios'],
+      min_client_version: '1.0',
+      max_client_version: '2.0',
+    })
+    expect('locale' in p).toBe(false)
   })
 
   it('只留知识库与教程，按分类出现顺序分组，空分类归「其他」排最后', () => {

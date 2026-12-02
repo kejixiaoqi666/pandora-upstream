@@ -1,0 +1,56 @@
+package kernel
+
+// SS UDP 会话按首包目标选出站、建上游；之后发往别的目标的包，在目标变化时按该目标
+// 再查一次路由，出站 tag 与会话的上游不一致（含 block）就丢这个包，不改会话的上游。
+// 同一目标连续发包只查第一次（routedDest 缓存最近一个通过检查的目标）。查询用底座的
+// selectUDPRoute（udp_route_guard.go）；会话会被读循环与慢路径 worker 同时用，所以自带锁，
+// 不用 hy2 / TUIC 那份单 goroutine 的 udpRouteGuard。
+
+import (
+	"net/netip"
+
+	M "github.com/sagernet/sing/common/metadata"
+
+	"github.com/aegispanel/nodeagent/route"
+)
+
+// ssUDPTarget 把解出的目标转成 Socksaddr：IP 目标直接用 IP（不经字符串、不分配），域名目标用 Domain。
+// UDP 路径解目标用 parseSSAddr，IP 目标不带 Host，一律经它取目标。
+func ssUDPTarget(dest vlessDestination) M.Socksaddr {
+	if dest.IP.IsValid() {
+		return M.SocksaddrFrom(dest.IP, dest.Port)
+	}
+	return M.ParseSocksaddrHostPort(dest.Domain, dest.Port)
+}
+
+// udpRouteMeta 是 SS UDP 包发往 dest 时的路由元数据（建上游与按目标复查共用）。
+func (h *ssUDPHub) udpRouteMeta(dest vlessDestination, client netip.AddrPort) route.Meta {
+	return route.Meta{
+		Domain: dest.Domain, IP: dest.IP, Port: dest.Port,
+		Network: "udp", Protocol: h.udpProto,
+		SourceIP: client.Addr(), SourcePort: client.Port(),
+	}
+}
+
+// routeAllows 报告发往 dest 的包能否走本会话的上游。会话建立时数据面不支持查询
+// （routeOK 为 false）就不查。
+func (s *ssUDPSession) routeAllows(dest vlessDestination) bool {
+	if !s.routeOK {
+		return true
+	}
+	target := ssUDPTarget(dest)
+	s.mu.Lock()
+	same := target == s.routedDest
+	s.mu.Unlock()
+	if same {
+		return true
+	}
+	tag, ok := selectUDPRoute(s.hub.udpPlane, s.hub.udpRouteMeta(dest, s.clientAddr()))
+	if !ok || tag != s.routeTag {
+		return false
+	}
+	s.mu.Lock()
+	s.routedDest = target
+	s.mu.Unlock()
+	return true
+}

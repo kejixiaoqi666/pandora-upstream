@@ -1,9 +1,10 @@
 // Package mieru 用 mieru 协议提供入站。
 //
-// mieru 与 sing-box 系的协议差别很大，不能挂在 sing-box 的 inbound 注册表上：
+// mieru 与其他协议差别很大，不走 NativeCore 通用的入站适配写法：
 // 它自带监听器，把已认证的连接连同一个 socks5 请求一起交出来，转发由调用方做。
-// 好处是集成面很窄；代价是路由、DNS、嗅探这些 sing-box 的能力用不上 ——
-// 机场节点本来就是直出，这个代价可以接受。
+// 好处是集成面很窄。转发的去向：kernel/mieru.go 经 SetTransport
+// 注入 NativeCore 的 DataPlane，TCP 与 UDP 都走 NativeCore 的路由与出站；
+// 没有注入 Transport 时拒绝转发（ErrNoTransport），不直接拨号。
 //
 // 这里绕过了 mieru 的 apis/server 门面，直接持有底层的 protocol.Mux。
 // 原因只有一个：apis/server 没有暴露运行时改用户的能力，用它就只能
@@ -12,8 +13,7 @@
 // 代价是要自己复制一遍 apis/server.Start 的组装逻辑（就是下面 Start 里那几行），
 // 换来的是几百个在线用户不会因为别人的订阅到期而掉线。
 //
-// 许可证：mieru 为 GPL-3.0，与 sing-box 同级，不给 pandora-native
-// 增加新的约束（本模块整体已按 GPL-3.0 分发）。
+// 许可证：mieru 为 GPL-3.0，不给 pandora-native 增加新的约束（本模块整体已按 GPL-3.0 分发）。
 package mieru
 
 import (
@@ -38,7 +38,7 @@ import (
 	"github.com/enfein/mieru/v3/pkg/appctl/appctlpb"
 	mcommon "github.com/enfein/mieru/v3/pkg/common"
 	"github.com/enfein/mieru/v3/pkg/protocol"
-	"github.com/enfein/mieru/v3/pkg/socks5"
+	"github.com/enfein/mieru/v3/pkg/sockopts"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -47,38 +47,85 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 )
 
-// Transport is the narrow egress contract used when Mieru is hosted by
-// Pandora NativeCore. The protocol decoder remains Mieru-owned; routing and
-// accounting stay in the NativeCore DataPlane instead of calling net.Dial.
+// Transport 是 mieru 入站的出站契约，由 NativeCore 注入；协议解码归 mieru，
+// 路由与计数留在 NativeCore 的 DataPlane。
 type Transport interface {
 	DialTCP(context.Context, route.Meta, M.Socksaddr) (net.Conn, error)
 	ListenUDP(context.Context, route.Meta, M.Socksaddr) (net.PacketConn, error)
 }
 
+// 已认证连接被拒的两种原因，经 SetConnErrorHandler 交出去。
+// kernel/mieru.go 据此把失败归到 auth / limit 两类。
+var (
+	ErrUserRevoked = errors.New("mieru user is no longer active")
+	ErrDeviceLimit = errors.New("mieru device limit")
+	// ErrNoTransport 表示未注入 Transport，拒绝转发（只由 NativeCore 托管，出站必须经 DataPlane）。
+	ErrNoTransport = errors.New("mieru inbound has no transport")
+)
+
 // Inbound 是一个 mieru 入站。
 type Inbound struct {
-	tag    string
-	port   int
-	proto  appctlpb.TransportProtocol
-	log    *slog.Logger
-	users  *counter.Table
-	stats  *counter.Registry
-	online *counter.OnlineTracker
+	tag  string
+	port int
+	// listenIP 是监听地址（面板 listen_ip），空串即所有地址。
+	listenIP string
+	proto    appctlpb.TransportProtocol
+	log      *slog.Logger
+	users    *counter.Table
+	stats    *counter.Registry
+	online   *counter.OnlineTracker
 	// limiters 按用户限速。Mieru 的双向拷贝在上游库内部，插不进搬运层，
 	// 只能把连接包一层——和流量计数走的是同一条路子。
 	limiters core.SpeedLimiters
+	// listenFactory 是底层 TCP 监听工厂，缺省与上游 NewMux 内置的那一个
+	// 相同（net.ListenConfig + mieru 的 SO_REUSEADDR/PORT 控制）。Start 把它
+	// 包成 retryListenerFactory 再交给 mux；单测替换它来注入会报 EMFILE 的监听器。
+	listenFactory apicommon.StreamListenerFactory
+
+	// live 是按用户（UUID）登记的在途连接：用户被移出名单时逐条关掉。
+	liveMu sync.Mutex
+	live   map[string]map[net.Conn]struct{}
 
 	mu        sync.Mutex
 	mux       *protocol.Mux
 	transport Transport
+	onConnErr func(net.Addr, error)
 	cancel    context.CancelFunc
 	started   bool
+}
+
+// SetListenIP 设置监听地址，须在 Start 之前调用；空串即所有地址。
+func (h *Inbound) SetListenIP(ip string) {
+	h.mu.Lock()
+	h.listenIP = ip
+	h.mu.Unlock()
 }
 
 func (h *Inbound) SetTransport(transport Transport) {
 	h.mu.Lock()
 	h.transport = transport
 	h.mu.Unlock()
+}
+
+// SetConnErrorHandler 注册已认证连接的失败出口：读请求失败、用户已失效、
+// 设备数到上限、命令不支持、拨目标失败。NativeCore 托管时由 kernel/mieru.go
+// 接到 AdapterHooks.OnConnError；没注册时只走本包日志。
+//
+// 认证本身（首包解密）在 mieru 的 mux 内部，失败是静默丢弃，这是协议抗探测
+// 的设计，这里看不到。
+func (h *Inbound) SetConnErrorHandler(fn func(remote net.Addr, err error)) {
+	h.mu.Lock()
+	h.onConnErr = fn
+	h.mu.Unlock()
+}
+
+func (h *Inbound) reportConnError(remote net.Addr, err error) {
+	h.mu.Lock()
+	fn := h.onConnErr
+	h.mu.Unlock()
+	if fn != nil && err != nil {
+		fn(remote, err)
+	}
 }
 
 func New(tag string, port int, transport string, log *slog.Logger) *Inbound {
@@ -88,10 +135,11 @@ func New(tag string, port int, transport string, log *slog.Logger) *Inbound {
 	}
 	return &Inbound{
 		tag: tag, port: port, proto: p,
-		log:    log.With("inbound", tag, "protocol", "mieru"),
-		users:  counter.NewTable(),
-		stats:  counter.NewRegistry(),
-		online: counter.NewOnlineTracker(),
+		log:           log.With("inbound", tag, "protocol", "mieru"),
+		users:         counter.NewTable(),
+		stats:         counter.NewRegistry(),
+		online:        counter.NewOnlineTracker(),
+		listenFactory: &net.ListenConfig{Control: sockopts.DefaultListenerControl()},
 	}
 }
 
@@ -127,17 +175,61 @@ func (h *Inbound) UpsertUsers(users []core.User) error {
 }
 
 func (h *Inbound) DelUsers(uuids []string) error {
-	if gone := h.users.Del(uuids); len(gone) == 0 {
+	gone := h.users.Del(uuids)
+	if len(gone) == 0 {
 		return nil
 	}
-	return h.applyUsers()
+	err := h.applyUsers()
+	// 先删表、再踢线：已有会话随之断开（删用户即断线）。
+	h.kick(gone)
+	return err
+}
+
+// track 登记一条已认证连接；返回的函数注销它。
+func (h *Inbound) track(uuid string, conn net.Conn) func() {
+	h.liveMu.Lock()
+	if h.live == nil {
+		h.live = make(map[string]map[net.Conn]struct{})
+	}
+	set := h.live[uuid]
+	if set == nil {
+		set = make(map[net.Conn]struct{})
+		h.live[uuid] = set
+	}
+	set[conn] = struct{}{}
+	h.liveMu.Unlock()
+	return func() {
+		h.liveMu.Lock()
+		if set := h.live[uuid]; set != nil {
+			delete(set, conn)
+			if len(set) == 0 {
+				delete(h.live, uuid)
+			}
+		}
+		h.liveMu.Unlock()
+	}
+}
+
+// kick 关掉这些用户的全部在途连接（锁外关）。
+func (h *Inbound) kick(uuids []string) {
+	var victims []net.Conn
+	h.liveMu.Lock()
+	for _, uuid := range uuids {
+		for conn := range h.live[uuid] {
+			victims = append(victims, conn)
+		}
+		delete(h.live, uuid)
+	}
+	h.liveMu.Unlock()
+	for _, conn := range victims {
+		_ = conn.Close()
+	}
 }
 
 // applyUsers 把当前用户表推给 mux。
 //
-// 注意语义：被删掉的用户不会被立刻踢下线 —— mux 只更新用户表，
-// 已建立的 TCP 会话继续跑到自然结束。这是 mieru 的设计，也是合理的：
-// 结算周期本来就有容差，为了立刻断掉一个人而抖动全部连接不划算。
+// mux 只更新用户表；被删用户已建立的会话由 DelUsers 里的 kick 逐条关掉
+// （用户定的「到期立即停」），不抖动其他人的连接。
 func (h *Inbound) applyUsers() error {
 	h.mu.Lock()
 	if h.mux == nil {
@@ -187,7 +279,8 @@ func (h *Inbound) Start() error {
 	if err != nil {
 		return fmt.Errorf("构建流量模式: %w", err)
 	}
-	endpoints, err := appctlcommon.PortBindingsToUnderlayProperties(
+	// 监听地址空串即所有地址，与上游 apis/server.Start 相同（v3.37 起该函数多了监听 IP 参数）
+	endpoints, err := appctlcommon.AddrPortToUnderlayProperties(h.listenIP,
 		[]*appctlpb.PortBinding{{
 			Port:     proto.Int32(int32(h.port)),
 			Protocol: h.proto.Enum(),
@@ -199,7 +292,8 @@ func (h *Inbound) Start() error {
 	mux := protocol.NewMux(false)
 	mux.SetTrafficPattern(pattern).
 		SetServerUsers(h.pbUsers()).
-		SetEndpoints(endpoints)
+		SetEndpoints(endpoints).
+		SetStreamListenerFactory(retryListenerFactory{inner: h.listenFactory, log: h.log})
 	if err := mux.Start(); err != nil {
 		return fmt.Errorf("启动 mieru: %w", err)
 	}
@@ -233,8 +327,10 @@ func (h *Inbound) acceptLoop(ctx context.Context, mux *protocol.Mux) {
 	for {
 		conn, err := mux.Accept()
 		if err != nil {
-			// mux 被关闭时 Accept 会立刻返回错误。用 ctx 区分
-			// 「正常收摊」和「真出错」，否则每次停服都会刷一条误导性日志。
+			// mux.Accept 只是读 mux 内部的会话通道，底层监听的 EMFILE 之类
+			// 到不了这里（由 listener.go 在 mux 之下退避重试）；它只在 mux
+			// 被关闭或启动失败时报错，两者都是终态，所以这里退出而不重试。
+			// 用 ctx 区分「正常收摊」和「真出错」，否则每次停服都会刷一条误导性日志。
 			select {
 			case <-ctx.Done():
 				return
@@ -271,20 +367,31 @@ func (h *Inbound) handle(ctx context.Context, proxyConn net.Conn) {
 	mcommon.SetReadTimeout(proxyConn, 0)
 	if err != nil {
 		h.log.Debug("读取 socks5 请求失败", "err", err)
+		h.reportConnError(proxyConn.RemoteAddr(), fmt.Errorf("mieru socks5 request: %w", err))
 		return
 	}
 
-	u, found := h.users.ByUUID(userCtx.UserName())
+	// 用户名就是 UUID，也就是这条连接的口令：日志里只记内部 ID，不记它。
+	name := userCtx.UserName()
+	u, found := h.users.ByUUID(name)
+	if found {
+		// 先登记再复核：查到用户之后、登记之前被删的连接，复核时就会发现；
+		// 登记之后才被删的，由 DelUsers 的 kick 关掉。
+		defer h.track(name, proxyConn)()
+		_, found = h.users.ByUUID(name)
+	}
 	if !found {
 		// 用户刚被移除，而这条连接是更新之前建立的
-		h.log.Warn("mieru 用户已失效", "user", userCtx.UserName())
+		h.log.Warn("mieru 用户已失效")
+		h.reportConnError(proxyConn.RemoteAddr(), ErrUserRevoked)
 		return
 	}
 
-	// 设备数限制。mieru 不走 sing-box 的入站体系，这一步得自己做 ——
+	// 设备数限制。mieru 自己管连接，不经 NativeCore 通用的入站会话，这一步得自己做 ——
 	// 漏掉的话它就成了绕过限制的那个协议。
 	if !h.online.Admit(u.ID, proxyConn.RemoteAddr(), u.DeviceLimit) {
-		h.log.Info("拒绝连接：已达设备数上限", "user", u.UUID, "limit", u.DeviceLimit)
+		h.log.Info("拒绝连接：已达设备数上限", "user_id", u.ID, "limit", u.DeviceLimit)
+		h.reportConnError(proxyConn.RemoteAddr(), ErrDeviceLimit)
 		return
 	}
 	// mieru 的 UDP 走 packet-over-stream，与 TCP 共用这条 proxyConn，
@@ -292,44 +399,41 @@ func (h *Inbound) handle(ctx context.Context, proxyConn net.Conn) {
 	counted := counter.NewConn(proxyConn, h.stats.Get(u.ID))
 	// 限速套在计数之外：同一用户的所有连接、上下行共用一个令牌桶。
 	// UDP 走 packet-over-stream，与 TCP 共用这条连接，一并限住。
-
-	// 限速套在计数之外：同一用户的所有连接、上下行共用一个令牌桶。
-	// UDP 走 packet-over-stream，与 TCP 共用这条连接，一并限住。
 	limited := core.NewSpeedLimitedConn(counted, h.limiters.For(u))
 
 	switch req.Command {
 	case constant.Socks5ConnectCmd:
-		h.handleTCP(ctx, limited, req)
+		h.handleTCP(ctx, limited, req, u.ChainCode)
 	case constant.Socks5UDPAssociateCmd:
-		h.handleUDP(ctx, limited)
+		h.handleUDP(ctx, limited, u.ChainCode)
 	default:
 		h.log.Warn("不支持的 socks5 命令", "cmd", req.Command)
+		h.reportConnError(proxyConn.RemoteAddr(), fmt.Errorf("mieru socks5 command %d unsupported", req.Command))
 	}
 }
 
-func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Request) {
+func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Request, chainCode int) {
 	destination := M.ParseSocksaddr(req.DstAddr.String())
-	var target net.Conn
-	var err error
 	h.mu.Lock()
 	transport := h.transport
 	h.mu.Unlock()
-	if transport != nil {
-		var sourceIP netip.Addr
-		var sourcePort uint16
-		if host, port, splitErr := net.SplitHostPort(conn.RemoteAddr().String()); splitErr == nil {
-			sourceIP, _ = netip.ParseAddr(host)
-			if parsed, parseErr := strconv.ParseUint(port, 10, 16); parseErr == nil {
-				sourcePort = uint16(parsed)
-			}
-		}
-		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "mieru", SourceIP: sourceIP, SourcePort: sourcePort}
-		target, err = transport.DialTCP(ctx, meta, destination)
-	} else {
-		target, err = net.Dial("tcp", req.DstAddr.String())
+	if transport == nil {
+		h.reportConnError(conn.RemoteAddr(), ErrNoTransport)
+		return
 	}
+	var sourceIP netip.Addr
+	var sourcePort uint16
+	if host, port, splitErr := net.SplitHostPort(conn.RemoteAddr().String()); splitErr == nil {
+		sourceIP, _ = netip.ParseAddr(host)
+		if parsed, parseErr := strconv.ParseUint(port, 10, 16); parseErr == nil {
+			sourcePort = uint16(parsed)
+		}
+	}
+	meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "mieru", SourceIP: sourceIP, SourcePort: sourcePort, ChainCode: chainCode}
+	target, err := transport.DialTCP(ctx, meta, destination)
 	if err != nil {
 		h.log.Debug("连接目标失败", "dst", req.DstAddr.String(), "err", err)
+		h.reportConnError(conn.RemoteAddr(), fmt.Errorf("mieru dial target: %w", err))
 		return
 	}
 	defer target.Close()
@@ -342,46 +446,29 @@ func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Reque
 	if err := resp.WriteToSocks5(conn); err != nil {
 		return
 	}
-	mcommon.BidiCopy(conn, target)
+	_ = mcommon.BidiCopy(conn, target)
 }
 
-func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn) {
+func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, chainCode int) {
 	h.mu.Lock()
 	transport := h.transport
 	h.mu.Unlock()
 	if transport == nil {
-		// Standalone compatibility mode retains the upstream implementation.
-		udpConn, err := net.ListenUDP("udp", nil)
-		if err != nil {
-			h.log.Debug("监听 UDP 失败", "err", err)
-			return
-		}
-		defer udpConn.Close()
-		local := udpConn.LocalAddr().(*net.UDPAddr)
-		resp := &model.Response{
-			Reply:    constant.Socks5ReplySuccess,
-			BindAddr: model.AddrSpec{IP: net.IPv4zero, Port: local.Port},
-		}
-		if err := resp.WriteToSocks5(conn); err != nil {
-			return
-		}
-		_ = socks5.RunUDPAssociateLoop(udpConn, apicommon.NewPacketOverStreamTunnel(conn), &net.Resolver{})
+		h.reportConnError(conn.RemoteAddr(), ErrNoTransport)
 		return
 	}
 
-	// NativeCore mode uses a packet-over-stream loop whose destination sockets
-	// are created by the Pandora DataPlane. This keeps Mieru's wire framing while
-	// routing every UDP destination through the same policy/accounting boundary.
+	// UDP 经 packet-over-stream 承载，目标 socket 由 NativeCore DataPlane 创建，
+	// 保留 mieru 线格式，每个 UDP 目标仍走同一套策略与计量边界。
 	resp := &model.Response{
 		Reply: constant.Socks5ReplySuccess,
-		// UDP is carried on the authenticated stream; clients send packets back
-		// through that stream rather than dialing this bind address.
+		// UDP 承载在已认证的这条流上，客户端经这条流回包，不会去连这个绑定地址。
 		BindAddr: model.AddrSpec{IP: net.IPv4zero, Port: 0},
 	}
 	if err := resp.WriteToSocks5(conn); err != nil {
 		return
 	}
-	if err := h.runNativeUDPLoop(ctx, conn, transport); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
+	if err := h.runNativeUDPLoop(ctx, conn, transport, chainCode); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
 		h.log.Debug("mieru 原生 UDP 会话结束", "err", err)
 	}
 }
@@ -402,10 +489,9 @@ type mieruUDPRoute struct {
 	cancel context.CancelFunc
 }
 
-// runNativeUDPLoop is deliberately kept local to the Mieru adapter instead of
-// calling the upstream *net.UDPConn-only helper. That helper would force a
-// direct socket and bypass NativeCore's route selection and accounting.
-func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, transport Transport) error {
+// runNativeUDPLoop 刻意留在 mieru 适配器内，不调用上游只认 *net.UDPConn 的辅助函数；
+// 那样会强制直连 socket，绕过 NativeCore 的路由选择与计量。
+func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, transport Transport, chainCode int) error {
 	tunnel := apicommon.NewPacketOverStreamTunnel(streamConn)
 	inCh := make(chan mieruUDPInbound)
 	outCh := make(chan mieruUDPOutbound, 16)
@@ -460,7 +546,7 @@ func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, tra
 				r = value.(*mieruUDPRoute)
 			} else {
 				metaIP, _ := netip.ParseAddr(destination.IP.String())
-				meta := route.Meta{Network: "udp", Protocol: "mieru", IP: metaIP, Port: uint16(destination.Port)}
+				meta := route.Meta{Network: "udp", Protocol: "mieru", IP: metaIP, Port: uint16(destination.Port), ChainCode: chainCode}
 				if item.dst.FQDN != "" {
 					meta.Domain = item.dst.FQDN
 				}
@@ -545,9 +631,14 @@ func writeMieruUDPPacket(tunnel *apicommon.PacketOverStreamTunnel, addr net.Addr
 	}
 	var buf bytes.Buffer
 	buf.Write([]byte{0, 0, 0})
-	if err := spec.AddrSpec.WriteToSocks5(&buf); err != nil {
+	if err := spec.WriteToSocks5(&buf); err != nil {
 		return 0, err
 	}
 	buf.Write(payload)
 	return tunnel.Write(buf.Bytes())
+}
+
+// ShareLimiters 让本入站改用同一面板共用的限速桶（kernel.limiterSharer）。
+func (i *Inbound) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	i.limiters.Share(p, nodeCapKbps)
 }

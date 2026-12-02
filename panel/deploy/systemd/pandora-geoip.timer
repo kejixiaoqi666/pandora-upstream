@@ -1,0 +1,13 @@
+[Unit]
+Description=Update the Pandora panel IP geolocation databases monthly
+
+[Timer]
+# DB-IP 每月 1 日发布，留两天余量；脚本先试本月、没有就试上月，已是最新的会跳过，所以多跑无害
+OnCalendar=*-*-03 04:20:00
+RandomizedDelaySec=2h
+Persistent=true
+AccuracySec=1m
+Unit=pandora-geoip.service
+
+[Install]
+WantedBy=timers.target

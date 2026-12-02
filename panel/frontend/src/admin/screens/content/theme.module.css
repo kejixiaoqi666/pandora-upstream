@@ -1,0 +1,250 @@
+/* ThemeTab 与 ThemeEditor 共用；后台直角、细线风格，颜色只用变量 */
+
+/* ---- 页面：三张 Card 竖排 ---- */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---- 站点设置 ---- */
+.siteRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.siteSeo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.hint {
+  margin: 8px 0 0;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* ---- 主题行（lead 色块条） ---- */
+.sws {
+  display: flex;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+.swsSwatch {
+  width: 14px;
+  height: 28px;
+}
+
+.themeTitleWrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.themeCode {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.linkBtn {
+  all: unset;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--info);
+}
+
+.linkBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+.linkDanger {
+  all: unset;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.linkDanger:hover {
+  color: var(--danger);
+}
+
+.linkDanger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+/* ---- 前端插槽 ---- */
+.slots {
+  display: flex;
+  flex-direction: column;
+}
+
+.slot {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.slot:last-child {
+  border-bottom: 0;
+}
+
+.slotMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.slotName {
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.slotKey {
+  margin: 2px 0 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.slotSwl {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.slotArea {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+@media (max-width: 639px) {
+  .siteRow {
+    grid-template-columns: 1fr;
+  }
+
+  .hideM {
+    display: none;
+  }
+
+  .slots .slot {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+/* ---- 主题编辑弹窗（ThemeEditor） ---- */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--text);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: var(--fw-semibold);
+}
+
+.form .section {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.form .sectionTitle {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--text);
+}
+
+.colorRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chip {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+}
+
+label.chip {
+  cursor: pointer;
+}
+
+.picker {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.colorLabel {
+  flex: 1;
+  font-weight: var(--fw-medium);
+}
+
+.colorInput {
+  width: 110px;
+}
+
+/* 域名分工卡（DomainsCard.tsx）：官网与订阅域名两行只读事实 */
+.facts {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: var(--space-8) var(--space-16);
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--text-2);
+}
+
+.facts dd {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.faint {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
+@media (max-width: 639px) {
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}

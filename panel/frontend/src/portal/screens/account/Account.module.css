@@ -1,271 +1,421 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供 account/index.tsx 与 Connections.tsx 用到的类名
- * [POS]: portal/screens/account 的样式，取自设计稿门户-10：两列卡片流（每列最窄 420，放不下即一列）、个人信息 100px 标签列、快捷登录链接与绑定码的 --bg 底等宽块、会话行右侧危险描边「下线」、通知偏好三列网格（标签 / 邮件 70 / Telegram 80）、红字「退出登录」
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: var(--space-16);
-  align-items: start;
-}
+/* 账号安全页（样稿 #p-security） */
 
-.column {
+.acct {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-16);
-  min-width: 0;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 18px;
+  border-radius: var(--card-radius, 18px);
+  background: var(--surface);
+  box-shadow: var(--lift);
 }
 
-.muted {
-  margin: 0;
-  font-size: 13px;
+.acct b {
+  display: block;
+  font-size: calc(1.0625rem * var(--ts-l, 1));
+  font-weight: 600;
+}
+
+.acct small {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.8125rem;
   color: var(--text-2);
 }
 
-.hint {
-  font-size: var(--fs-caption);
-  font-weight: var(--fw-regular);
-  color: var(--text-3);
-}
-
 .mono {
-  font-family: var(--font-mono);
+  font-family: var(--font-display);
+  font-size: 0.84375rem;
+  color: var(--text);
 }
 
-.grow {
-  flex: 1;
-  min-width: 0;
+/* 弹层通用 */
+.sheetLead {
+  margin: 8px 0 16px;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
 }
 
-/* 个人信息 */
-.facts {
-  display: grid;
-  row-gap: 9px;
-  margin: 0;
-  font-size: 13px;
-}
-
-.fact {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr);
-}
-
-.fact dt {
-  color: var(--text-3);
-}
-
-.fact dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-/* 修改密码 */
 .form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
 }
 
 .formError {
-  font-size: 13px;
+  margin: 0;
+  font-size: 0.8125rem;
   color: var(--danger);
 }
 
-/* 快捷登录 */
-.quick {
+/* 快捷登录弹层 */
+.qrBox {
+  position: relative;
+  width: 208px;
+  height: 208px;
+  margin: 0 auto;
+  padding: 14px;
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border), 0 14px 30px -18px color-mix(in srgb, var(--shade) 45%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.qrCenter {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 10px;
+  font-size: 0.8125rem;
+  color: var(--text-2);
 }
 
-.code {
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
+.qrSkeleton {
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+}
+
+.qrOver {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--card-radius, 20px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  backdrop-filter: blur(3px);
+  font-size: calc(0.9375rem * var(--ts-m, 1));
+}
+
+.qrOver b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.qlTime {
+  width: 208px;
+  margin: 14px auto 0;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.qlTrack {
+  display: block;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 99px;
   background: var(--bg);
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
-  word-break: break-all;
-  user-select: all;
+  overflow: hidden;
 }
 
-.quickBar {
-  display: flex;
-  align-items: center;
+.qlBar {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--brand);
+  transition: width 1s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qlBar {
+    transition: none;
+  }
+}
+
+.low {
+  color: var(--warn);
+}
+
+.low .qlBar {
+  background: var(--warn);
+}
+
+.lapsed {
+  color: var(--danger);
+}
+
+.qlLink.qlLink {
+  margin-top: 18px;
+  height: 48px;
+  background: var(--surface-2);
   justify-content: space-between;
-  gap: var(--space-8);
 }
 
-.countdown {
-  font-size: var(--fs-caption);
+.qlLink code {
+  font-size: 0.84375rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.off {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.qlWarn {
+  margin: 10px 2px 0;
+  font-size: 0.78125rem;
   color: var(--text-3);
-  font-variant-numeric: tabular-nums;
 }
 
-/* 登录会话 */
-.sessions {
-  margin: 0;
-  padding: 0;
+/* 两步验证弹层 */
+.tfSteps {
+  margin: 8px 0 16px;
+  padding-left: 1.25em;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.tfQr {
+  width: 196px;
+  height: 196px;
+  margin: 0 auto;
+  padding: 14px;
+  border-radius: var(--card-radius, 20px);
+  /* 二维码 PNG 是白底黑码：深色模式下也放在白底上，验证器才扫得出 */
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.tfQr img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tfManual {
+  margin: 16px 2px 0;
+  font-size: 0.8125rem;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.tfManual + .qlLink.qlLink {
+  margin-top: 8px;
+}
+
+.tfForm {
+  margin-top: 16px;
+}
+
+.tfCodes {
   list-style: none;
-  border-top: 1px solid var(--surface-3);
+  margin: 0;
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-family: var(--font-display);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--text);
 }
 
-.session {
+.tfCodes li {
+  overflow-wrap: anywhere;
+}
+
+/* 「复制全部」「用恢复码」：整行文字按钮，手机点击区 44 高 */
+.tfLink {
+  display: block;
+  margin: 10px auto 0;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tfLink:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 登录的设备 */
+.kick {
+  color: var(--text-2);
+  transition: color 0.15s;
+}
+
+.devRow:hover .kick {
+  color: var(--danger);
+}
+
+.here {
+  margin-left: 8px;
+}
+
+.cap {
+  margin: 10px 6px 0;
+  font-size: 0.78125rem;
+  color: var(--text-3);
+}
+
+.capLink {
+  all: unset;
+  cursor: pointer;
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.capLink:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 设备列表「展开其余 N 台设备 / 收起」：整行文字按钮，点击区 44 高 */
+.moreDevices {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.moreDevices:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 设备下线确认弹层 */
+.devId {
   display: flex;
   align-items: center;
-  gap: var(--space-12);
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--surface-2);
+  gap: 14px;
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
-.session:last-child {
-  border-bottom: 0;
+.devIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand-ink);
+  flex: none;
+  box-shadow: 0 0 0 1px var(--border);
 }
 
-.sessionMain {
+.devMeta {
   flex: 1;
   min-width: 0;
 }
 
-.sessionName {
+.devMeta b {
+  display: block;
+  font-size: calc(0.96875rem * var(--ts-m, 1));
+  font-weight: 600;
+}
+
+.devMeta small {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+
+.devFx {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  font-weight: var(--fw-medium);
+  flex-direction: column;
+  gap: 8px;
 }
 
-.sessionMeta {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
+.devFx li {
+  display: flex;
+  gap: 10px;
+  padding: 0;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  line-height: 1.55;
+  color: var(--text-2);
 }
 
-.kick {
-  border-color: var(--danger-line);
+.devFx li::before {
+  content: '–';
+  flex: none;
+  width: 18px;
+  height: auto;
+  margin: 0;
+  background: none;
+  color: var(--danger);
+  font-weight: 600;
+  text-align: center;
+}
+
+.devFx li.keep::before {
+  content: '✓';
+  color: var(--ok);
+}
+
+/* 退出登录按钮 */
+.logout.logout {
+  margin-top: 30px;
   color: var(--danger);
 }
 
-/* Telegram */
-.status {
-  font-size: var(--fs-caption);
-  color: var(--text-3);
-}
-
-.tgRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.codeBox {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  border-radius: var(--radius-md);
-  background: var(--bg);
-}
-
-.bindCode {
-  font-family: var(--font-mono);
-  font-size: 16px;
-  font-weight: var(--fw-medium);
-  user-select: all;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
-
-.actions > * {
-  flex: 1 1 180px;
-}
-
-.linkButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--h-control);
-  padding: 0 var(--pad-button);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.linkButton:hover {
-  background: var(--surface-3);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.linkButton:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--focus-halo);
-  border-color: var(--focus-ring);
-}
-
-/* 通知偏好 */
-.prefHead,
-.prefRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 70px 80px;
-  gap: 10px;
-  align-items: center;
-  padding: 10px 20px;
-  border-bottom: 1px solid var(--surface-2);
-}
-
-.prefHead {
-  padding-block: 14px;
-  border-bottom-color: var(--surface-3);
-}
-
-.prefTitle {
-  margin: 0;
-  font-size: var(--fs-body);
-  font-weight: var(--fw-semibold);
-}
-
-.prefCol {
-  display: flex;
-  justify-content: center;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
-}
-
-.prefLabel {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.prefNote {
-  margin: 0;
-  padding: 10px 20px 14px;
-  font-size: var(--fs-caption);
-  color: var(--text-3);
-}
-
-/* 退出登录 */
-.logout {
-  color: var(--danger);
-}
-
-@media (max-width: 639px) {
-  .session,
-  .prefHead,
-  .prefRow,
-  .prefNote {
-    padding-inline: var(--pad-card);
+@media (max-width: 959px) {
+  .capLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
   }
 
-  .prefHead,
-  .prefRow {
-    grid-template-columns: minmax(0, 1fr) 56px 72px;
+  .acct {
+    padding: 18px;
   }
+
+  .tfLink {
+    min-height: 44px;
+  }
+}
+
+/* 胶囊界面：大圆角收到 16px（取自 ez-theme） */
+:global(:root[data-skin='capsule']) .acct {
+  border-radius: 16px;
+}
+
+:global(:root[data-skin='capsule']) .qrBox {
+  border-radius: 16px;
+}
+
+:global(:root[data-skin='capsule']) .qrOver {
+  border-radius: 16px;
 }

@@ -1,0 +1,346 @@
+.app {
+  min-height: 100vh;
+  background: var(--page-bg);
+  /* 光斑跟着视口不跟着页面：长页面滚到底光斑也不会跑掉 */
+  background-attachment: fixed;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 24px 10px;
+  pointer-events: none;
+}
+
+.top > * {
+  pointer-events: auto;
+}
+
+.brand {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 2px 10px -4px color-mix(in srgb, var(--shade) 28%, transparent);
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.brand:hover {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.pills {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 2px 10px -4px color-mix(in srgb, var(--shade) 28%, transparent);
+}
+
+.pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.84375rem;
+  color: var(--text-2);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.pill:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.pillOn {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+}
+
+.pillOn:hover {
+  color: var(--brand);
+}
+
+.dot {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.tools {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.round {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 2px 10px -4px color-mix(in srgb, var(--shade) 28%, transparent);
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.round:hover {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.roundBrand {
+  background: var(--brand-soft);
+  color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand-line);
+}
+
+.acct {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: 244px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--popover-border);
+  box-shadow: var(--popover-shadow);
+}
+
+.menuHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.menuHead span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.menuHead b {
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuHead small {
+  color: var(--text-3);
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menuItem:hover {
+  background: var(--brand-tint);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.menuValue {
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.menuOut {
+  color: var(--danger);
+}
+
+.menuOut:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.main {
+  padding: 8px 24px 120px;
+}
+
+.col {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.titleCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 22px 26px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  box-shadow: 0 6px 24px -16px color-mix(in srgb, var(--shade) 30%, transparent);
+}
+
+.title {
+  margin: 0;
+  font-size: calc(1.25rem * var(--ts-l, 1));
+  font-weight: 600;
+}
+
+.titleText {
+  min-width: 0;
+}
+
+.subtitle {
+  margin: 6px 0 0;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
+}
+
+.headAside:empty {
+  display: none;
+}
+
+.back {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  cursor: pointer;
+}
+
+.tabbar {
+  display: none;
+}
+
+.hideM {
+  display: inline-flex;
+}
+
+@media (max-width: 959px) {
+  .top {
+    grid-template-columns: 1fr auto;
+    padding: 14px 16px 8px;
+  }
+
+  .brand {
+    height: 44px;
+  }
+
+  .round {
+    width: 44px;
+    height: 44px;
+  }
+
+  .menuItem,
+  .back {
+    min-height: 44px;
+  }
+
+  .pills {
+    display: none;
+  }
+
+  .hideM {
+    display: none;
+  }
+
+  .main {
+    padding: 8px 16px 120px;
+  }
+
+  .tabbar {
+    position: fixed;
+    inset: auto 12px 12px 12px;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding: 6px;
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    box-shadow: 0 10px 30px -10px color-mix(in srgb, var(--shade) 40%, transparent);
+    backdrop-filter: blur(8px);
+  }
+
+  .tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 8px 0 6px;
+    border-radius: 14px;
+    font-size: 0.71875rem;
+    color: var(--text-2);
+    text-decoration: none;
+  }
+
+  .tab:hover {
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .tabOn {
+    color: var(--brand);
+  }
+
+  .tab .dot {
+    top: 6px;
+    right: calc(50% - 16px);
+  }
+}

@@ -3,7 +3,9 @@ package kernel
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"strings"
@@ -31,16 +33,20 @@ type anyTLSAdapter struct {
 	mu        sync.RWMutex
 	users     map[string]int
 	slots     []anyTLSSlot
-	traffic   map[int64]core.UserTraffic
-	online    map[int64]map[string]struct{}
+	sessions  userSessions
+	online    onlineDevices
+	udpQuota  udpSessionQuota // 每用户在途 UDP 会话数（udp_session_quota.go），UoT 每个目标占一个
 	service   *anytls.Service
 	listener  net.Listener
 	tlsConfig *hysteria2TLSConfig
 	plane     DataPlane
+	connErr   connErrorReporter
 	limiters  core.SpeedLimiters
 	ctx       context.Context
 	cancel    context.CancelFunc
 	closed    bool
+	// fallback 是认证失败时的回落目标（raw `fallback`）；空串时由中性页面接住。
+	fallback  *probeFallback
 	active    map[net.Conn]struct{}
 	closeOnce sync.Once
 	wg        sync.WaitGroup
@@ -50,10 +56,15 @@ type anyTLSAdapter struct {
 var _ Adapter = (*anyTLSAdapter)(nil)
 var _ N.TCPConnectionHandlerEx = (*anyTLSAdapter)(nil)
 
+// errAnyTLSStreamRefused 是子流打不开时经 cmdSYNACK 发给客户端的文字。拨号失败、
+// 用户已删、会话已撤销、设备超限一律同一句：不带目标地址、内部原因与实现名，
+// 免得成为指纹或泄露信息；具体原因只进本机的 OnConnError 观测链。
+var errAnyTLSStreamRefused = errors.New("connection failed")
+
 func newAnyTLSAdapter(spec InboundSpec) (Adapter, error) {
 	return &anyTLSAdapter{
-		spec: spec, users: make(map[string]int), traffic: make(map[int64]core.UserTraffic),
-		online: make(map[int64]map[string]struct{}), active: make(map[net.Conn]struct{}),
+		spec: spec, users: make(map[string]int),
+		active: make(map[net.Conn]struct{}),
 	}, nil
 }
 
@@ -66,19 +77,48 @@ func (a *anyTLSAdapter) Validate(spec InboundSpec) error {
 	if spec.Config.Port < 1 || spec.Config.Port > 65535 {
 		return fmt.Errorf("anytls port is invalid")
 	}
-	if network := strings.TrimSpace(rawString(spec.Config.Raw, "network")); network != "" && !strings.EqualFold(network, "tcp") {
+	if network := strings.TrimSpace(base.RawString(spec.Config.Raw, "network")); network != "" && !strings.EqualFold(network, "tcp") {
 		return fmt.Errorf("anytls requires TCP transport, got %q", network)
 	}
-	certPath, keyPath := strings.TrimSpace(rawString(spec.Config.Raw, "cert_path")), strings.TrimSpace(rawString(spec.Config.Raw, "key_path"))
-	if (certPath == "") != (keyPath == "") {
-		return fmt.Errorf("anytls cert_path and key_path must be provided together")
+	security := strings.ToLower(strings.TrimSpace(base.RawString(spec.Config.Raw, "security")))
+	if security != "" && security != "none" && security != "reality" {
+		return fmt.Errorf("anytls rejects unsupported security %q", security)
+	}
+	if security == "reality" {
+		// REALITY 是证书 TLS 的替代：握手借用 dest 的真实站点，服务端只要 x25519 私钥，
+		// 不碰证书；两者同时开，内核无从决定握手走哪一个。
+		if _, err := ParseRealityServerConfig(spec.Config.Raw); err != nil {
+			return fmt.Errorf("anytls %w", err)
+		}
+		if enabled, _ := spec.Config.Raw["tls"].(bool); enabled {
+			return fmt.Errorf("anytls cannot stack REALITY and certificate TLS")
+		}
+		if _, err := parseProbeFallback(spec.Config.Raw); err != nil {
+			return fmt.Errorf("anytls %w", err)
+		}
+		if raw, exists := spec.Config.Raw["padding_scheme"]; exists {
+			if _, err := parseAnyTLSPadding(raw); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	// TLS 可选：配了证书（acme，或 file 给了路径）才起 TLS；file 的两个路径必须成对
+	hasCert := inboundHasCertificate(spec.Config.Raw)
+	if hasCert {
+		if err := checkInboundCertificate(spec.Config.Raw); err != nil {
+			return fmt.Errorf("anytls %w", err)
+		}
+		if _, err := inboundECHKeys(spec.Config.Raw); err != nil {
+			return fmt.Errorf("anytls %w", err)
+		}
 	}
 	if value, exists := spec.Config.Raw["tls"]; exists {
 		enabled, ok := value.(bool)
 		if !ok {
 			return fmt.Errorf("anytls tls must be boolean")
 		}
-		if enabled && (certPath == "" || keyPath == "") {
+		if enabled && !hasCert {
 			return fmt.Errorf("anytls enabled TLS requires cert_path and key_path")
 		}
 	}
@@ -86,6 +126,9 @@ func (a *anyTLSAdapter) Validate(spec InboundSpec) error {
 		if _, err := parseAnyTLSPadding(raw); err != nil {
 			return err
 		}
+	}
+	if _, err := parseProbeFallback(spec.Config.Raw); err != nil {
+		return fmt.Errorf("anytls %w", err)
 	}
 	return nil
 }
@@ -98,15 +141,20 @@ func (a *anyTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 		return err
 	}
 	ctx, cancel := context.WithCancel(parent)
+	reality := strings.EqualFold(base.RawString(spec.Config.Raw, "security"), "reality")
 	var tlsConfig *hysteria2TLSConfig
-	certPath, keyPath := strings.TrimSpace(rawString(spec.Config.Raw, "cert_path")), strings.TrimSpace(rawString(spec.Config.Raw, "key_path"))
-	if certPath != "" {
-		cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if !reality && inboundHasCertificate(spec.Config.Raw) {
+		getCert, err := inboundCertificate(spec.Config.Raw, hooks.Certs)
 		if err != nil {
 			cancel()
-			return fmt.Errorf("anytls TLS certificate: %w", err)
+			return fmt.Errorf("anytls %w", err)
 		}
-		tlsConfig = &hysteria2TLSConfig{std: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}}
+		std := &tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS13}
+		if err := applyInboundECH(std, spec.Config.Raw); err != nil {
+			cancel()
+			return fmt.Errorf("anytls TLS ECH: %w", err)
+		}
+		tlsConfig = &hysteria2TLSConfig{std: withInboundWebALPN(std)}
 	}
 	paddingScheme := padding.DefaultPaddingScheme
 	if raw, exists := spec.Config.Raw["padding_scheme"]; exists {
@@ -117,7 +165,14 @@ func (a *anyTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 			return err
 		}
 	}
-	service, err := anytls.NewService(anytls.ServiceConfig{PaddingScheme: paddingScheme, Handler: a, Logger: logger.NOP()})
+	fallback, err := parseProbeFallback(spec.Config.Raw)
+	if err != nil {
+		cancel()
+		return fmt.Errorf("anytls %w", err)
+	}
+	// 口令不对、首包不足 32 字节等认证失败交给 anyTLSFallback：回落或中性页面，
+	// 不再 0 秒断开。
+	service, err := anytls.NewService(anytls.ServiceConfig{PaddingScheme: paddingScheme, Handler: a, FallbackHandler: anyTLSFallback{adapter: a}, Logger: logger.NOP()})
 	if err != nil {
 		cancel()
 		return fmt.Errorf("anytls service: %w", err)
@@ -126,10 +181,31 @@ func (a *anyTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 	if listen == "" {
 		listen = "0.0.0.0"
 	}
-	listener, err := net.Listen("tcp", net.JoinHostPort(listen, fmt.Sprint(spec.Config.Port)))
-	if err != nil {
-		cancel()
-		return err
+	address := net.JoinHostPort(listen, fmt.Sprint(spec.Config.Port))
+	connErr := newConnErrorReporter(hooks, spec, "anytls")
+	var listener net.Listener
+	if reality {
+		realitySpec, parseErr := ParseRealityServerConfig(spec.Config.Raw)
+		if parseErr != nil {
+			cancel()
+			return fmt.Errorf("anytls %w", parseErr)
+		}
+		realityListener, realityErr := ListenReality("tcp", address, realitySpec, nil)
+		if realityErr != nil {
+			cancel()
+			return realityErr
+		}
+		// REALITY 握手在 listener 内部完成，失败的连接到不了 acceptLoop；不接这一道，
+		// OnConnError 永远看不到握手层的任何东西。
+		realityListener.SetHandshakeErrorHandler(connErr.realityHandshake)
+		listener = realityListener
+	} else {
+		var listenErr error
+		listener, listenErr = net.Listen("tcp", address)
+		if listenErr != nil {
+			cancel()
+			return listenErr
+		}
 	}
 	a.mu.Lock()
 	if a.closed || a.listener != nil {
@@ -139,6 +215,8 @@ func (a *anyTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks Ad
 		return fmt.Errorf("anytls adapter already started or closed")
 	}
 	a.spec, a.plane, a.ctx, a.cancel, a.service, a.listener, a.tlsConfig = spec, hooks.DataPlane, ctx, cancel, service, listener, tlsConfig
+	a.fallback = newProbeFallback(fallback)
+	a.connErr = connErr
 	a.mu.Unlock()
 	if err := a.syncUsers(); err != nil {
 		_ = a.Close()
@@ -260,69 +338,47 @@ func (a *anyTLSAdapter) UpsertUsers(users []core.User) error {
 
 func (a *anyTLSAdapter) DelUsers(ids []string) error {
 	a.mu.Lock()
+	var removed []int64
 	for _, id := range ids {
 		password := strings.TrimSpace(id)
 		if index, ok := a.users[password]; ok {
 			a.slots[index].active = false
 			// 顺手丢掉这个用户的令牌桶，否则用户删了桶还留着。
 			a.limiters.Remove(a.slots[index].user.ID)
+			removed = append(removed, a.slots[index].user.ID)
 			delete(a.users, password)
 		}
 	}
 	a.mu.Unlock()
-	return a.syncUsers()
+	err := a.syncUsers()
+	// 先删表、再踢线（锁外关）：已有的 QUIC / AnyTLS 会话里属于他的流随之断开。
+	a.sessions.revoke(removed)
+	return err
 }
 
 func (a *anyTLSAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([]core.UserTraffic, 0, len(a.traffic))
-	for id, traffic := range a.traffic {
-		if traffic.Upload != 0 || traffic.Download != 0 {
-			out = append(out, traffic)
-		}
-		delete(a.traffic, id)
-	}
-	return out, nil
+	return a.sessions.snapshot(), nil
 }
 
-func (a *anyTLSAdapter) OnlineIPs() map[int64][]string {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	out := make(map[int64][]string, len(a.online))
-	for id, ips := range a.online {
-		for ip := range ips {
-			out[id] = append(out[id], ip)
-		}
-	}
-	return out
-}
+func (a *anyTLSAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 
 func (a *anyTLSAdapter) acceptLoop() {
 	defer a.wg.Done()
-	for {
-		conn, err := a.listener.Accept()
-		if err != nil {
-			a.mu.RLock()
-			closed := a.closed
-			ctx := a.ctx
-			a.mu.RUnlock()
-			if closed || ctx == nil || ctx.Err() != nil {
-				return
-			}
-			continue
-		}
+	a.mu.RLock()
+	ctx, listener := a.ctx, a.listener
+	a.mu.RUnlock()
+	runAcceptLoop(ctx.Done(), listener.Accept, func(conn net.Conn) {
 		a.mu.Lock()
 		if a.closed {
 			a.mu.Unlock()
 			_ = conn.Close()
-			continue
+			return
 		}
 		a.wg.Add(1)
 		a.active[conn] = struct{}{}
 		a.mu.Unlock()
-		go a.handleAccepted(conn)
-	}
+		goGuardedConn(conn, func() { a.handleAccepted(conn) })
+	})
 }
 
 func (a *anyTLSAdapter) handleAccepted(conn net.Conn) {
@@ -334,157 +390,127 @@ func (a *anyTLSAdapter) handleAccepted(conn net.Conn) {
 	a.mu.RUnlock()
 	if tlsConfig != nil {
 		wrapped, err := tlsConfig.Server(conn)
-		if err != nil || wrapped.HandshakeContext(ctx) != nil {
+		if err == nil {
+			// 握手限时，与 vless / vmess / trojan 的 serverTLSHandshake 同一口径。
+			// 握手之后的口令认证仍由 sing-anytls 自己读、不限时：它把会话循环
+			// 跑在同一次 NewConnection 里，这里没有清截止时间的落点，而客户端
+			// 预建的空闲会话本来就会长时间不发数据。
+			err = withHandshakeDeadline(conn, inboundHandshakeTimeout, func() error { return wrapped.HandshakeContext(ctx) })
+		}
+		if err != nil {
+			a.connErr.conn(StageTLSHandshake, conn, err)
 			return
 		}
 		conn = wrapped
+		ctx = context.WithValue(ctx, anyTLSNegotiatedH2{}, wrapped.ConnectionState().NegotiatedProtocol == "h2")
 	}
 	source := M.SocksaddrFromNet(conn.RemoteAddr()).Unwrap()
-	_ = service.NewConnection(ctx, conn, source, nil)
+	ctx = context.WithValue(ctx, anyTLSOuterConnKey{}, conn)
+	// NewConnection 的错误是 AnyTLS 会话层的：口令不对（"unknown user
+	// password"）、padding 帧读不全。通过认证的子流失败在 NewConnectionEx 里报。
+	if err := service.NewConnection(ctx, conn, source, nil); err != nil {
+		a.connErr.conn(StageSession, conn, err)
+	}
 }
 
 func (a *anyTLSAdapter) NewConnectionEx(ctx context.Context, conn net.Conn, source M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
+		_ = N.ReportHandshakeFailure(conn, errAnyTLSStreamRefused)
 		_ = conn.Close()
 		return
 	}
 	a.wg.Add(1)
 	a.mu.Unlock()
-	go func() {
+	goGuarded(conn, func() {
 		defer a.wg.Done()
 		defer conn.Close()
 		if onClose != nil {
 			defer onClose(nil)
 		}
+		// v2 客户端在复用会话上开流（sid>=2）后等 cmdSYNACK，3 秒收不到就关整条会话。
+		// 拨号成功（或进入 UoT）时回成功；在那之前的每个出口都由这里回中性的失败，
+		// 客户端立刻关这条流、会话照常复用。replied 保证回过成功之后不再补发失败
+		// （不依赖 fork 的 Stream 只报一次）；它排在 conn.Close 之前执行，SYNACK
+		// 先于 FIN 到达客户端。
+		replied := false
+		defer func() {
+			if !replied {
+				_ = N.ReportHandshakeFailure(conn, errAnyTLSStreamRefused)
+			}
+		}()
+		remote := source.TCPAddr()
+		epoch := a.sessions.epoch()
 		name, ok := auth.UserFromContext[string](ctx)
 		if !ok {
+			a.connErr.addr(StageSession, remote, base.MarkConnError(base.ConnErrAuth, fmt.Errorf("anytls stream has no authenticated user")))
 			return
 		}
-		index, user, ok := a.lookupUser(name)
-		if !ok || !a.enterDevice(user, source.AddrString()) {
+		user, ok := a.lookupUser(name)
+		if !ok {
+			a.connErr.addr(StageSession, remote, base.MarkConnError(base.ConnErrAuth, fmt.Errorf("anytls user is no longer active")))
 			return
 		}
-		defer a.leaveDevice(user, source.AddrString())
+		// 登记子流与它所在的外层会话：用户被移出名单时整条 AnyTLS 会话断开。
+		sess := a.sessions.open(user, epoch, conn, anyTLSOuterConn(ctx))
+		if sess == nil {
+			a.connErr.addr(StageSession, remote, errSessionRevoked)
+			return
+		}
+		defer sess.close()
+		if !a.online.enter(user, source.AddrString()) {
+			a.connErr.addr(StageSession, remote, base.DeviceLimitError("anytls"))
+			return
+		}
+		defer a.online.leave(user, source.AddrString())
 		if destination.Fqdn == uot.MagicAddress || destination.Fqdn == uot.LegacyMagicAddress {
-			if err := a.handleUOT(ctx, conn, source, destination.Fqdn == uot.MagicAddress, index); err != nil {
+			// UoT 不拨上游（出站 socket 按包懒建），进入前就回成功。
+			replied = true
+			if err := N.ReportConnHandshakeSuccess(conn, nil); err != nil {
+				a.connErr.addr(StageSession, remote, err)
 				return
+			}
+			if err := a.handleUOT(ctx, conn, source, destination.Fqdn == uot.MagicAddress, user, sess); err != nil {
+				a.connErr.addr(StageSession, remote, err)
 			}
 			return
 		}
-		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "anytls", SourceIP: source.Addr, SourcePort: source.Port}
+		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "anytls", SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID, ChainCode: user.ChainCode}
 		upstream, err := a.plane.DialTCP(ctx, meta, destination)
 		if err != nil {
+			a.connErr.addr(StageSession, remote, err)
 			return
 		}
 		defer upstream.Close()
-		var copyWG sync.WaitGroup
-		copyWG.Add(2)
-		copyDone := make(chan struct{}, 2)
-		go func() {
-			n, _ := core.SpeedLimitedCopy(upstream, conn, a.limiters.For(user))
-			a.addTraffic(index, n, 0)
-			copyDone <- struct{}{}
-			copyWG.Done()
-		}()
-		go func() {
-			n, _ := core.SpeedLimitedCopy(conn, upstream, a.limiters.For(user))
-			a.addTraffic(index, 0, n)
-			copyDone <- struct{}{}
-			copyWG.Done()
-		}()
-		<-copyDone
-		_ = conn.Close()
-		_ = upstream.Close()
-		copyWG.Wait()
-	}()
+		replied = true
+		if err := N.ReportConnHandshakeSuccess(conn, upstream); err != nil {
+			a.connErr.addr(StageSession, remote, err)
+			return
+		}
+		// 子流的 Close 语义与 TCP 半关闭不同：沿用「一侧结束即两端全关」。
+		sess.relay(conn, upstream, core.RelayOptions{Limiter: a.limiters.For(user), NoHalfClose: true})
+	})
 }
 
-func (a *anyTLSAdapter) handleUOT(ctx context.Context, conn net.Conn, source M.Socksaddr, version2 bool, index int) error {
-	meta := route.Meta{Network: "udp", Protocol: "anytls", SourceIP: source.Addr, SourcePort: source.Port}
-	packetConn := newUOTRoutedPacketConn(ctx, a.plane, meta)
-	defer packetConn.Close()
-	version := 1
-	var request *uot.Request
-	if version2 {
-		version = uot.Version
-		var err error
-		request, err = uot.ReadRequest(conn)
-		if err != nil || request == nil || !request.Destination.IsValid() || request.Destination.Port == 0 {
-			return fmt.Errorf("invalid AnyTLS UoT request")
-		}
-	}
-	uotConn := uot.NewServerConn(packetConn, version)
-	defer uotConn.Close()
-	feedDone := make(chan struct{})
-	go func() {
-		defer close(feedDone)
-		if request != nil {
-			encoded, err := uot.EncodeRequest(*request)
-			if err != nil {
-				return
-			}
-			_, _ = uotConn.Write(encoded.Bytes())
-			encoded.Release()
-		}
-		_, _ = io.Copy(uotConn, conn)
-	}()
-	_, _ = io.Copy(conn, uotConn)
-	_ = conn.Close()
-	_ = uotConn.Close()
-	<-feedDone
-	_ = index
-	return nil
+// handleUOT 把一条 AnyTLS UoT 子流交给共用的 serveUOT（uot_serve.go）；子流没有半关闭，客户端关流即结束 UDP 会话。
+func (a *anyTLSAdapter) handleUOT(ctx context.Context, conn net.Conn, source M.Socksaddr, version2 bool, user core.User, sess *userSession) error {
+	meta := route.Meta{Protocol: "anytls", SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID, ChainCode: user.ChainCode}
+	remote := source.TCPAddr()
+	return serveUOT(ctx, conn, version2, meta, user, sess, uotStreamEnv{
+		protocol: "anytls", plane: a.plane, quota: &a.udpQuota, limiters: &a.limiters,
+		report: func(err error) { a.connErr.addr(StageSession, remote, err) },
+	})
 }
 
-func (a *anyTLSAdapter) lookupUser(name string) (int, core.User, bool) {
+func (a *anyTLSAdapter) lookupUser(name string) (core.User, bool) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	index, ok := a.users[name]
 	if !ok || index < 0 || index >= len(a.slots) || !a.slots[index].active {
-		return 0, core.User{}, false
+		return core.User{}, false
 	}
-	return index, a.slots[index].user, true
-}
-
-func (a *anyTLSAdapter) enterDevice(user core.User, ip string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	set := a.online[user.ID]
-	if set == nil {
-		set = make(map[string]struct{})
-		a.online[user.ID] = set
-	}
-	if _, exists := set[ip]; !exists && user.DeviceLimit > 0 && len(set) >= user.DeviceLimit {
-		return false
-	}
-	set[ip] = struct{}{}
-	return true
-}
-
-func (a *anyTLSAdapter) leaveDevice(user core.User, ip string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if set := a.online[user.ID]; set != nil {
-		delete(set, ip)
-		if len(set) == 0 {
-			delete(a.online, user.ID)
-		}
-	}
-}
-
-func (a *anyTLSAdapter) addTraffic(index int, upload, download int64) {
-	a.mu.Lock()
-	if index >= 0 && index < len(a.slots) {
-		id := a.slots[index].user.ID
-		current := a.traffic[id]
-		current.ID = id
-		current.Upload += upload
-		current.Download += download
-		a.traffic[id] = current
-	}
-	a.mu.Unlock()
+	return a.slots[index].user, true
 }
 
 func (a *anyTLSAdapter) removeActive(conn net.Conn) {
@@ -515,4 +541,27 @@ func (a *anyTLSAdapter) Close() error {
 	})
 	a.wg.Wait()
 	return nil
+}
+
+// anyTLSOuterConnKey 把外层会话连接挂进 ctx，子流登记时一并登记它：踢人要断整条
+// 会话，否则客户端还能在同一会话上开新流（新流会被 lookupUser 拒，但已开的流
+// 只关子流不够干净）。
+type anyTLSOuterConnKey struct{}
+
+func anyTLSOuterConn(ctx context.Context) io.Closer {
+	if conn, ok := ctx.Value(anyTLSOuterConnKey{}).(net.Conn); ok {
+		return conn
+	}
+	return nil
+}
+
+func (a *anyTLSAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *anyTLSAdapter) usersBeforeStart() {}
+
+func (a *anyTLSAdapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *anyTLSAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
 }

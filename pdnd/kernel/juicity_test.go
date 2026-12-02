@@ -11,9 +11,6 @@ import (
 
 	"github.com/aegispanel/nodeagent/core"
 	quic "github.com/apernet/quic-go"
-	juicyp "github.com/daeuniverse/outbound/protocol"
-	"github.com/daeuniverse/outbound/protocol/direct"
-	juicityclient "github.com/daeuniverse/outbound/protocol/juicity"
 	"github.com/google/uuid"
 )
 
@@ -26,64 +23,6 @@ func TestJuicityValidateRequiresTLS(t *testing.T) {
 	spec.Config.Raw = map[string]any{"cert_path": "cert", "key_path": "key", "congestion_control": "reno"}
 	if err := a.Validate(spec); err == nil {
 		t.Fatal("unsupported Juicity congestion control unexpectedly accepted")
-	}
-}
-
-func TestNativeJuicityOfficialClientTCPInterop(t *testing.T) {
-	certPath, keyPath := testXHTTPServerCertFiles(t)
-	probe, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probe.LocalAddr().(*net.UDPAddr).Port
-	_ = probe.Close()
-	const userID = "6a4e1c5b-9152-4b1e-8c33-5fb2c2c9c4a0"
-	spec := InboundSpec{Config: core.InboundConfig{Protocol: "juicity", Listen: "127.0.0.1", Port: port, Raw: map[string]any{
-		"cert_path": certPath, "key_path": keyPath, "network": "udp",
-	}}}
-	adapterValue, err := newJuicityAdapter(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	adapter := adapterValue.(*juicityAdapter)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := adapter.Start(ctx, spec, AdapterHooks{DataPlane: &hysteriaEchoPlane{}}); err != nil {
-		t.Fatal(err)
-	}
-	defer adapter.Close()
-	if err := adapter.AddUsers([]core.User{{ID: 92, UUID: userID}}); err != nil {
-		t.Fatal(err)
-	}
-	client, err := juicityclient.NewDialer(direct.FullconeDirect, juicyp.Header{
-		ProxyAddress: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
-		Feature1:     "cubic",
-		TlsConfig:    &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13, NextProtos: []string{"h3"}, ServerName: "localhost"},
-		User:         userID, Password: userID, IsClient: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := client.DialContext(ctx, "tcp", "echo.test:80")
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload := []byte("official-juicity-client")
-	if _, err := conn.Write(payload); err != nil {
-		t.Fatal(err)
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	got := make([]byte, len(payload))
-	if _, err := io.ReadFull(conn, got); err != nil || string(got) != string(payload) {
-		t.Fatalf("official client echo=%q err=%v", got, err)
-	}
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond)
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) != 1 || traffic[0].ID != 92 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("traffic=%+v err=%v", traffic, err)
 	}
 }
 
@@ -120,7 +59,7 @@ func TestNativeJuicityQUICStreamAndPacketLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.CloseWithError(0, "test complete")
+	defer func() { _ = client.CloseWithError(0, "test complete") }()
 	id, err := uuid.Parse(userID)
 	if err != nil {
 		t.Fatal(err)

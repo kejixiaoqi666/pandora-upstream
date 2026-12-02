@@ -1,0 +1,146 @@
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.head,
+.row {
+  display: grid;
+  grid-template-columns: 28px 48px minmax(160px, 1fr) 64px 72px 56px auto;
+  gap: 8px;
+  align-items: center;
+  padding: 0 var(--space-16);
+}
+
+.head {
+  height: 32px;
+  color: var(--text-3);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.row {
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row:hover {
+  background: var(--surface-2);
+}
+
+.dragging {
+  opacity: 0.4;
+}
+
+/* 拖到哪一行就在它上沿画一条线，松手后被拖的行落在这一行的位置 */
+.over {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: transparent;
+  color: var(--text-3);
+  font-size: 16px;
+  line-height: 1;
+  cursor: grab;
+}
+
+.handle:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.handle:active {
+  cursor: grabbing;
+}
+
+.handle:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub {
+  display: block;
+  color: var(--text-3);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.off .name {
+  color: var(--text-3);
+}
+
+.actions {
+  display: inline-flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.empty {
+  padding: 12px var(--space-16);
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+/* 节点列表里的折叠行：占整行宽，点一下展开成员 */
+.fold {
+  min-width: 960px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.foldBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--space-16) 0 52px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.foldBar:hover {
+  color: var(--text);
+}
+
+.caret {
+  display: inline-block;
+  width: 12px;
+  transition: transform 0.12s;
+}
+
+.caretOpen {
+  transform: rotate(90deg);
+}
+
+.foldBody {
+  padding: 0 0 4px 28px;
+}

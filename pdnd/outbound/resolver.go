@@ -1,0 +1,166 @@
+package outbound
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"sync"
+	"time"
+)
+
+// 域名解析的缓存层。原来每条连接都直接调 net.DefaultResolver：同一个域名每秒几百次
+// 系统解析，上游 DNS 慢或挂掉时每条新连接都要等满 resolv.conf 的超时（缺省 5 秒 × 2 次）
+// 才失败，已经解析过的域名也一样连不上。这里做的和 mihomo / sing-box / xray 的 DNS
+// 缓存同一件事：
+//   - 正向缓存 dnsPositiveTTL：标准库不交出记录 TTL，按固定时长缓存；CDN 换地址时
+//     旧地址仍可用，一分钟的滞后对代理无害。
+//   - 负向缓存 dnsNegativeTTL：NXDOMAIN、解析失败几秒内不重复打上游。
+//   - 同名并发合并：同一个键同时只有一次上游解析，其余等结果。
+//   - 总超时 dnsLookupTimeout：DNS 不应答时快速失败，而不是占着连接等满系统超时。
+//   - 解析失败时在 dnsStaleFor 内沿用过期结果：上游 DNS 短暂挂掉，常去的站点照连。
+const (
+	dnsPositiveTTL   = time.Minute
+	dnsNegativeTTL   = 5 * time.Second
+	dnsStaleFor      = 10 * time.Minute
+	dnsLookupTimeout = 5 * time.Second
+	// dnsMaxEntries 封住缓存大小：满了先清过期的，再随手淘汰一批。
+	dnsMaxEntries = 8192
+)
+
+type dnsEntry struct {
+	addrs []netip.Addr
+	err   error
+	// expires 之前直接用这条；之后再问一次上游。
+	expires time.Time
+	// staleUntil：上游解析失败时，addrs 在此之前仍可沿用（成功解析时刻 + TTL + dnsStaleFor）。
+	staleUntil time.Time
+}
+
+type dnsCall struct {
+	done  chan struct{}
+	addrs []netip.Addr
+	err   error
+}
+
+// CachedResolver 给任意 Resolver 加上面说的缓存与合并。零值不可用，用 NewCachedResolver。
+type CachedResolver struct {
+	upstream Resolver
+	timeout  time.Duration
+	now      func() time.Time
+
+	mu       sync.Mutex
+	entries  map[string]*dnsEntry
+	inflight map[string]*dnsCall
+}
+
+// NewCachedResolver 包住 upstream（nil 即系统解析器）。
+func NewCachedResolver(upstream Resolver) *CachedResolver {
+	if upstream == nil {
+		upstream = net.DefaultResolver
+	}
+	return &CachedResolver{
+		upstream: upstream,
+		timeout:  dnsLookupTimeout,
+		now:      time.Now,
+		entries:  make(map[string]*dnsEntry),
+		inflight: make(map[string]*dnsCall),
+	}
+}
+
+var systemResolver = NewCachedResolver(nil)
+
+// SystemResolver 是全进程共用的带缓存系统解析器：直连出站与 UDP 中继的域名目标都走它，
+// 缓存才共享。
+func SystemResolver() Resolver { return systemResolver }
+
+// LookupNetIP 实现 Resolver。ctx 只管调用方自己等多久；上游解析用独立的超时，
+// 一个客户端中途离开不会让同名等待的其他连接跟着失败。
+func (r *CachedResolver) LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
+	key := network + "|" + host
+	now := r.now()
+
+	r.mu.Lock()
+	if e := r.entries[key]; e != nil && now.Before(e.expires) {
+		r.mu.Unlock()
+		return cloneAddrs(e.addrs), e.err
+	}
+	call := r.inflight[key]
+	if call == nil {
+		call = &dnsCall{done: make(chan struct{})}
+		r.inflight[key] = call
+		r.mu.Unlock()
+		r.lookup(ctx, key, network, host, call)
+	} else {
+		r.mu.Unlock()
+	}
+
+	select {
+	case <-call.done:
+		return cloneAddrs(call.addrs), call.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// lookup 做一次上游解析并记进缓存，结束时唤醒等待者。
+func (r *CachedResolver) lookup(ctx context.Context, key, network, host string, call *dnsCall) {
+	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.timeout)
+	addrs, err := r.upstream.LookupNetIP(lctx, network, host)
+	cancel()
+	if err == nil && len(addrs) == 0 {
+		err = &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	now := r.now()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.inflight, key)
+	if err != nil {
+		// 上游坏了而手里有不太旧的结果：先用着，并在 dnsNegativeTTL 内不再问上游（否则
+		// DNS 挂着的时候每条新连接都要先等满解析超时才拿到过期结果）。
+		if old := r.entries[key]; old != nil && len(old.addrs) > 0 && now.Before(old.staleUntil) {
+			r.store(key, &dnsEntry{addrs: old.addrs, expires: now.Add(dnsNegativeTTL), staleUntil: old.staleUntil})
+			call.addrs = old.addrs
+			close(call.done)
+			return
+		}
+		r.store(key, &dnsEntry{err: err, expires: now.Add(dnsNegativeTTL)})
+		call.err = err
+		close(call.done)
+		return
+	}
+	r.store(key, &dnsEntry{addrs: addrs, expires: now.Add(dnsPositiveTTL), staleUntil: now.Add(dnsPositiveTTL + dnsStaleFor)})
+	call.addrs = addrs
+	close(call.done)
+}
+
+// store 写入一条并守住容量。调用方持锁。
+func (r *CachedResolver) store(key string, e *dnsEntry) {
+	if _, exists := r.entries[key]; !exists && len(r.entries) >= dnsMaxEntries {
+		now := r.now()
+		for k, old := range r.entries {
+			if !now.Before(old.expires) && !now.Before(old.staleUntil) {
+				delete(r.entries, k)
+			}
+		}
+		if len(r.entries) >= dnsMaxEntries {
+			// 没有可清的过期项：随手淘汰八分之一，map 的遍历顺序本身是随机的。
+			drop := dnsMaxEntries / 8
+			for k := range r.entries {
+				if drop == 0 {
+					break
+				}
+				delete(r.entries, k)
+				drop--
+			}
+		}
+	}
+	r.entries[key] = e
+}
+
+func cloneAddrs(addrs []netip.Addr) []netip.Addr {
+	if addrs == nil {
+		return nil
+	}
+	return append([]netip.Addr(nil), addrs...)
+}

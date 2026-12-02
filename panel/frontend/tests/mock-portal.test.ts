@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 vitest，依赖 ./mock-helpers 的 serve / close，依赖 ../dev/mock-api 的 MOCK_ACCOUNTS，依赖 ../src/portal/screens/common/catalog-schema 的 planSchema
- * [OUTPUT]: 对外提供门户假接口的测试
- * [POS]: tests 的门户假后端守卫：外框读接口来自各页面模块、套餐目录能被页面 schema 接住（R99 / R100）、快捷登录令牌一次性往返、同一会话重新生成作废旧令牌、下线外壳会话让那枚令牌失效
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
@@ -30,12 +24,15 @@ describe('mock api · portal', () => {
     expect((await consume()).status).toBe(401)
   })
 
-  it('serves a plan catalog the page schema accepts, with R99 throttle and R100 highlights / recommended', async () => {
-    const res = (await (await fetch(`${base}/v1/plans`)).json()) as { plans: unknown[] }
+  it('serves a plan catalog the page schema accepts: two kinds, throttle, recommended, reset price, no highlights or currency', async () => {
+    const res = (await (await fetch(`${base}/v1/plans`)).json()) as { plans: Array<Record<string, unknown>> }
     const plans = res.plans.map((p) => planSchema.parse(p))
-    expect(plans.filter((p) => p.recommended).map((p) => p.code)).toEqual(['pro'])
-    expect(plans.find((p) => p.code === 'fam')).toMatchObject({ throttle_kbps: 100_000, highlights: ['适合家庭与小团队'] })
-    expect(plans.every((p) => p.highlights.length <= 5)).toBe(true)
+    expect(plans.filter((p) => p.recommended).map((p) => p.name)).toEqual(['专业版'])
+    expect(plans.find((p) => p.name === '家庭版')).toMatchObject({ kind: 'subscription', throttle_kbps: 100_000, reset: { price: 1500, limit: null } })
+    expect(plans.find((p) => p.name === '永久版')).toMatchObject({ kind: 'one_time', prices: [{ billing_interval: 'one_time', interval_count: 1, validity_days: null }] })
+    // 关了新购的经典版照样列出（Go 目录 DTO 没有开关字段）
+    expect(plans.some((p) => p.name === '经典版')).toBe(true)
+    for (const raw of res.plans) for (const gone of ['highlights', 'currency', 'quotas', 'code']) expect(Object.keys(raw)).not.toContain(gone)
   })
 
   it('binds quick-login tokens to the issuing session: regenerating voids the previous one', async () => {

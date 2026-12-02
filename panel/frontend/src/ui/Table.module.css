@@ -1,66 +1,152 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供 Table.tsx 用到的类名
- * [POS]: ui/Table 的样式：表头 12px --text-3、行间 1px --border、勾选行 --surface-2 底（规范「表格 · 后台」），可点行的键盘焦点外圈内收
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
+.root {
+  display: flex;
+  flex-direction: column;
+}
+
+.boxed {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
 
 .scroll {
   overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
+}
+
+/* 行里有弹出菜单：不裁切（Table 的 overflowVisible） */
+.boxed.visible,
+.scroll.visible {
+  overflow: visible;
 }
 
 .table {
   width: 100%;
   min-width: 560px;
   border-collapse: collapse;
-  font-size: var(--fs-body-sm);
+  font-size: 14px;
+}
+
+/* 自动布局下，单元格里 nowrap 的长串（邮箱、套餐名）按整串宽度撑列：表格比容器宽，别的列被挤到只剩一个字宽；
+   固定布局按 col 宽度分配，剩余给没写宽度的列，长串由单元格内的省略号收住 */
+.fixedLayout {
+  table-layout: fixed;
 }
 
 .pickCol {
   width: 38px;
 }
 
-.table th,
+.table th {
+  height: 38px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: var(--fw-regular);
+  white-space: nowrap;
+  text-align: left;
+  background: var(--surface);
+}
+
+/* 样稿 v5：行高 44，一屏约 20 行 */
 .table td {
-  padding: 9px 14px;
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: middle;
 }
 
-.table th {
-  padding-top: 8px;
-  padding-bottom: 8px;
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.root:not(.boxed) .table tbody tr:last-child td {
   border-bottom: 1px solid var(--border);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  font-weight: var(--fw-regular);
-  white-space: nowrap;
 }
 
-.table tbody tr + tr td {
-  border-top: 1px solid var(--border);
+/* 有表尾时最后一行的底线交给表尾的上边线 */
+.root.hasFooter .table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
-.table th:first-child,
-.table td:first-child {
-  padding-left: 14px;
+.sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
 .right {
   text-align: right !important;
 }
 
+.sorted {
+  color: var(--text);
+}
+
+.sortButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sortButton:hover {
+  color: var(--text);
+}
+
+.sortButtonRight {
+  flex-direction: row-reverse;
+}
+
+.sortIcon {
+  opacity: 0;
+  transition: opacity .15s, transform .15s;
+}
+
+.sortButton:hover .sortIcon {
+  opacity: 0.5;
+}
+
+.sortButton .sortIconActive,
+.sortIconActive {
+  opacity: 1;
+}
+
+.sortIconDesc {
+  transform: rotate(180deg);
+}
+
 .clickable {
   cursor: pointer;
 }
 
-.clickable:hover,
-.clickable:focus-visible,
-.picked {
+.clickable:hover td,
+.clickable:focus-visible td,
+.open td {
   background: var(--surface-2);
+}
+
+/* 勾选的行用品牌色淡底，与悬停区分 */
+.picked td {
+  background: var(--brand-tint);
+}
+
+/* 展开的细节行：接在所属行下面，同底色、不加分隔线 */
+.open td {
+  border-bottom-color: transparent;
+}
+
+.detailRow td {
+  background: var(--surface-2);
+  padding-top: 0;
 }
 
 /* 键盘聚焦的行：外圈画在行内，免得被横向滚动容器裁掉 */
@@ -71,4 +157,52 @@
 
 .emptyCell {
   padding: 0 !important;
+  height: auto;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* 表尾一行放得下时就是 48 高；手机上跳页、条数选择会换行，高度跟着内容长，不压住表格行 */
+  min-height: 48px;
+  padding: 4px 14px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* 列的 hideBelow：视口 ≤1699（narrow）或 ≤1339（tight）时整列隐藏，让列多的宽表不撑出页宽 */
+@media (max-width: 1699px) {
+  .hideNarrow {
+    display: none;
+  }
+}
+
+@media (max-width: 1339px) {
+  .hideTight {
+    display: none;
+  }
+}
+
+/* 列的 hideOnMobile：手机上整列（col、表头、单元格）都不出现；
+   有列收起的表在手机上按屏宽排，不再撑 560 最小宽横向滚动 */
+@media (max-width: 639px) {
+  .hideMobile {
+    display: none;
+  }
+
+  .fitMobile {
+    min-width: 0;
+  }
+
+  /* 屏宽有限：单元格留白收窄，卡码、邮箱这类没有断点的长串任意处折行 */
+  .fitMobile th,
+  .fitMobile td {
+    padding: 0 12px;
+  }
+
+  .fitMobile td {
+    overflow-wrap: anywhere;
+  }
 }

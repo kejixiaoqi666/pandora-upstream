@@ -1,9 +1,3 @@
-/**
- * [INPUT]: 依赖 node:crypto 的 createHash / randomInt，依赖 ../types 的 MockModule / MockContext，依赖 ../quick-login 的 issueQuickLogin，依赖 ./fixtures 的 gate / portalState / scenario / PortalState，依赖 ./billing 的 isUuid / readStrict
- * [OUTPUT]: 对外提供 account 模块的假接口 MockModule
- * [POS]: dev/mock/portal 的「账号安全（门户-10）」假接口，归门户前端；形状照 api-contract.md（修订 R15、R28、R62、R114 的 last_seen_at 与按它排序）与 Go identity / notify / notifications.go。会话：当前会话与外壳里本账号的其它会话（ctx.otherSessions，如快捷登录新建的）都由 Bearer 令牌推出稳定 id，另有两条种子会话；下线外壳会话经 ctx.revokeSession 让那枚令牌立即失效，下线种子会话只从本模块的列表删除；改密校验与后端同序（空 422 两字段、旧密码错 401、新旧相同 400、规则 422 fields.password），成功改掉外壳账号的口令并清掉其余会话。Telegram：default 未绑定、multi 已绑定、legacy 站点未启用；获取绑定码 8 秒后视为用户已在 Telegram 发送 /start CODE，下一次读状态即已绑定。通知偏好 3 类 × 2 渠道，交易类锁定。签发快捷登录令牌在这里（绑定当前会话，重新生成作废旧令牌），消费端 POST v1/auth/quick-login 属外壳，两边经 quick-login.ts 共用令牌表
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
 import { createHash, randomInt } from 'node:crypto'
 import { issueQuickLogin } from '../quick-login.ts'
 import type { MockContext, MockModule } from '../types.ts'
@@ -23,23 +17,25 @@ interface AccountState {
   others: SessionFixture[]
   /** 令牌第一次出现的时刻，当作当前会话的登录时间 */
   firstSeen: Map<string, string>
-  telegram: { enabled: boolean; username: string | null; pending: { code: string; issued: number; expires: number } | null }
+  /** username 是 omitempty：Telegram 账号没设用户名时已绑定也没有（审计 C2，`empty` 场景演示） */
+  telegram: { enabled: boolean; bound: boolean; username: string | null; pending: { code: string; issued: number; expires: number } | null }
   prefs: Map<string, boolean>
 }
 
 const BOT = 'pandora_notify_bot'
+const DISCUSS_LINK_DEFAULT = 'https://t.me/example_discuss'
 const BIND_TTL_MS = 10 * 60_000
 /** 假装用户在 Telegram 里发送 /start CODE 用的时间 */
 const BIND_AFTER_MS = 8_000
 const DAY_MS = 86_400_000
 
+// 与 notify/service preferenceCatalog 一致：固定 5 项，营销类只发邮件
 const CATALOG: ReadonlyArray<{ category: string; channel: string; locked: boolean }> = [
   { category: 'transactional', channel: 'email', locked: true },
   { category: 'transactional', channel: 'telegram', locked: true },
   { category: 'service', channel: 'email', locked: false },
   { category: 'service', channel: 'telegram', locked: false },
   { category: 'marketing', channel: 'email', locked: false },
-  { category: 'marketing', channel: 'telegram', locked: false },
 ]
 
 // 挂在 PortalState 上（WeakMap），切场景重建时跟着重建
@@ -77,8 +73,8 @@ function build(): AccountState {
             },
           ],
     firstSeen: new Map(),
-    telegram: { enabled: s !== 'legacy', username: s === 'multi' ? 'zhangwei_tg' : null, pending: null },
-    prefs: new Map([['marketing\ntelegram', false]]),
+    telegram: { enabled: s !== 'legacy', bound: s === 'multi', username: s === 'multi' ? 'zhangwei_tg' : null, pending: null },
+    prefs: new Map([['marketing\nemail', false]]),
   }
 }
 
@@ -141,7 +137,8 @@ function settleTelegram(state: AccountState) {
   const now = Date.now()
   if (now >= p.expires) state.telegram.pending = null
   else if (now - p.issued >= BIND_AFTER_MS && state.telegram.enabled) {
-    state.telegram.username = 'zhangwei_tg'
+    state.telegram.bound = true
+    state.telegram.username = scenario() === 'empty' ? null : 'zhangwei_tg'
     state.telegram.pending = null
   }
 }
@@ -201,14 +198,15 @@ export const account: MockModule = {
       const state = stateOf(ctx.user.userId)
       settleTelegram(state)
       const t = state.telegram
-      ctx.send(200, { bound: t.username !== null, ...(t.username ? { username: t.username } : {}), ...(t.enabled ? { bot_username: BOT } : {}), enabled: t.enabled })
+      const discuss_link = scenario() === 'default' ? DISCUSS_LINK_DEFAULT : null
+      ctx.send(200, { bound: t.bound, ...(t.bound && t.username ? { username: t.username } : {}), ...(t.enabled ? { bot_username: BOT } : {}), enabled: t.enabled, discuss_link })
     },
     'POST /v1/me/telegram/bind-code': (ctx) => {
       const state = stateOf(ctx.user.userId)
       settleTelegram(state)
       const t = state.telegram
       if (!t.enabled) return ctx.fail(422, 'validation_failed', '站点还没有启用 Telegram 通知')
-      if (t.username !== null) return ctx.fail(409, 'conflict', '你已经绑定过 Telegram 了')
+      if (t.bound) return ctx.fail(409, 'conflict', '你已经绑定过 Telegram 了')
       const now = Date.now()
       // 再次获取时旧码作废
       t.pending = { code: newBindCode(), issued: now, expires: now + BIND_TTL_MS }
@@ -217,7 +215,8 @@ export const account: MockModule = {
     'DELETE /v1/me/telegram': (ctx) => {
       const state = stateOf(ctx.user.userId)
       settleTelegram(state)
-      if (state.telegram.username === null) return ctx.fail(404, 'not_found', '你还没有绑定 Telegram')
+      if (!state.telegram.bound) return ctx.fail(404, 'not_found', '你还没有绑定 Telegram')
+      state.telegram.bound = false
       state.telegram.username = null
       ctx.send(200, { unbound: true })
     },

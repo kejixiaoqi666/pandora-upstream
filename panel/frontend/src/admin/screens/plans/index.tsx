@@ -1,14 +1,58 @@
-/**
- * [INPUT]: 依赖 ../index 的 AdminScreenProps，依赖 ./CatalogTab 的 CatalogTab，依赖 ./PacksTab 的 PacksTab
- * [OUTPUT]: 默认导出 Plans 页面组件（登记表 React.lazy 的目标）
- * [POS]: admin/screens/plans 的入口：套餐（后台-04），按标签分发——「套餐」#/plans/catalog/<套餐 id>（左栏卡片 + 右侧详情，选中的套餐在地址上），「流量包」#/plans/packs?s=<状态>（后端有、设计稿缺，按设计稿风格补，修订 R73）
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
+import { useCallback } from 'react'
+import { href, navigate, useHashLocation } from '../../../core/router'
 import type { AdminScreenProps } from '../index'
-import { CatalogTab } from './CatalogTab'
-import { PacksTab } from './PacksTab'
+import { isDetailTab, isStatusFilter, type DetailTab } from './model'
+import { PlanDetailPage } from './PlanDetail'
+import { isListKind, PlanList, type ListState } from './PlanList'
 
-export default function Plans({ tab, rest }: AdminScreenProps) {
-  if (tab === 'packs') return <PacksTab />
-  return <CatalogTab selected={rest[0] ?? null} />
+/** 地址：/plans、/plans/<id>、/plans/<id>/nodes（旧的 prices、pools、versions 落回表单）；查询串 kind（nodes = 独立节点商品）、status、q */
+export default function Plans({ rest }: AdminScreenProps) {
+  const location = useHashLocation()
+  const kind = location.query.get('kind')
+  const status = location.query.get('status')
+  const state: ListState = {
+    kind: isListKind(kind) ? kind : 'all',
+    status: isStatusFilter(status) ? status : 'inuse',
+    q: location.query.get('q') ?? '',
+  }
+  const selected = rest[0] ?? null
+  const tab: DetailTab = isDetailTab(rest[1]) ? rest[1] : 'overview'
+
+  // 查询串：默认值不写进地址（状态缺省是「在用」）
+  const query = useCallback(
+    (s: ListState) => ({
+      kind: s.kind === 'all' ? undefined : s.kind,
+      status: s.status === 'inuse' ? undefined : s.status,
+      q: s.q || undefined,
+    }),
+    [],
+  )
+  const path = (id: string | null, t?: DetailTab) =>
+    id ? `/plans/${encodeURIComponent(id)}${t && t !== 'overview' ? `/${t}` : ''}` : '/plans'
+
+  const onChange = useCallback(
+    (next: Partial<ListState>) => navigate(path(selected, tab), { replace: true, query: query({ ...state, ...next }) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- state 由地址派生，按其原始值比较
+    [selected, tab, state.kind, state.status, state.q, query],
+  )
+
+  // rest[0] 非空是详情整页（外框此时不画页头与页签栏），否则是列表
+  if (selected) {
+    return (
+      <PlanDetailPage
+        id={selected}
+        tab={tab}
+        back={{ href: href('/plans', query(state)), label: '套餐' }}
+        onTab={(t) => navigate(path(selected, t), { replace: true, query: query(state) })}
+      />
+    )
+  }
+
+  return (
+    <PlanList
+      state={state}
+      onChange={onChange}
+      onOpen={(id, t) => navigate(path(id, t), { query: query(state) })}
+    />
+  )
 }

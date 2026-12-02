@@ -1,251 +1,621 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌
- * [OUTPUT]: 对外提供 checkout/index.tsx 用到的类名
- * [POS]: portal/screens/checkout 的样式，取自设计稿门户-03 结账部分：两卡按 minmax(min(100%,380px),1fr) 折行、选项行选中为 --brand 边与 --brand-tint 底、圆点 5px 实心边、应付 28 号数字、支付方式两列；设计稿的「余额」格改为抵扣开关，USDT 删除
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
-  align-items: start;
-  gap: var(--space-16);
-}
-
-.form,
-.preview {
-  gap: var(--space-16);
-}
-
-.preview {
-  gap: var(--space-12);
-}
-
-.formTitle {
+.page {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-weight: var(--fw-semibold);
+  gap: 18px;
+  min-width: 0;
 }
 
-.formSub {
-  font-size: var(--fs-caption);
-  font-weight: var(--fw-regular);
+.ck {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 28px;
+  align-items: start;
+}
+
+@media (max-width: 959px) {
+  .ck {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+}
+
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.h3 {
+  margin: 10px 4px -6px;
+  font-size: calc(1rem * var(--ts-l, 1));
+  font-weight: 600;
+}
+
+.line {
+  margin: 0;
+}
+
+.line + .line {
+  margin-top: 6px;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.facts {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8125rem;
   color: var(--text-2);
 }
 
-.linkButton {
-  display: inline-flex;
+.pill2 {
+  margin-left: auto;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.swap {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  height: var(--h-control-sm);
-  padding: 0 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: var(--card-radius, 20px);
   background: var(--surface);
-  color: var(--text);
+  box-shadow: var(--lift);
 }
 
-.linkButton:hover {
-  border-color: var(--border-hover);
-  color: var(--text);
-  text-decoration: none;
-}
-
-/* ===========================================================================
- * 周期 / 容量选项
- * ========================================================================= */
-.options {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
-
-.option {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.option[aria-checked='true'] {
-  border-color: var(--brand);
-  background: var(--brand-tint);
-}
-
-.dot {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 50%;
-  background: var(--surface);
-}
-
-.option[aria-checked='true'] .dot {
-  border: 5px solid var(--brand);
-}
-
-.optionTitle {
-  flex: 1;
-  font-weight: var(--fw-medium);
-}
-
-.optionSave,
-.optionNote {
-  font-size: var(--fs-caption);
-  color: var(--ok);
-}
-
-.optionNote {
+.swap .k {
+  font-size: 0.78125rem;
   color: var(--text-3);
 }
 
-.optionPrice {
-  font-variant-numeric: tabular-nums;
+.swap b {
+  display: block;
+  margin: 4px 0 3px;
+  font-size: calc(1.125rem * var(--ts-l, 1));
+  font-weight: 600;
 }
 
-/* ===========================================================================
- * 优惠码、余额、支付方式
- * ========================================================================= */
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.label {
-  font-size: var(--fs-caption);
+.swap small {
+  font-size: 0.8125rem;
   color: var(--text-2);
 }
 
-.couponRow {
-  display: flex;
-  gap: var(--space-8);
+.to {
+  padding-left: 14px;
+  box-shadow: inset 3px 0 0 var(--brand);
 }
 
-.couponInput {
+.swap > svg {
+  color: var(--text-3);
+}
+
+.tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tier {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text);
+  text-align: left;
+}
+
+.tier .dot {
+  grid-row: 1 / 3;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--border);
+}
+
+.tier b {
+  font-size: calc(0.96875rem * var(--ts-m, 1));
+  font-weight: 600;
+}
+
+.tier small {
+  grid-column: 2;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.tierPrice {
+  grid-row: 1 / 3;
+  grid-column: 3;
+  font-size: calc(1.0625rem * var(--ts-l, 1));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tier[aria-checked='true'] {
+  box-shadow: 0 0 0 1.5px var(--brand);
+  background: var(--brand-soft);
+}
+
+.tier[aria-checked='true'] .dot {
+  box-shadow: inset 0 0 0 5px var(--brand-deep);
+}
+
+.formula {
+  margin: -6px 4px 0;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
+}
+
+.formula b {
+  color: var(--text);
+}
+
+.notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notes li {
+  display: block;
+  padding: 0 0 0 16px;
+  position: relative;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.notes li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 10px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.notes li b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.notes li.warn {
+  color: var(--warn);
+}
+
+.notes li.warn::before {
+  background: var(--warn);
+}
+
+.tip {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  line-height: 1.65;
+}
+
+.tip a {
+  display: inline-block;
+  margin-top: 4px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nameLabel {
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+
+.nameLabel small {
+  color: var(--text-3);
+}
+
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.idea {
+  all: unset;
+  cursor: pointer;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 0.84375rem;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.nameHint {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-3);
+}
+
+.alt {
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
+}
+
+.alt a {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+/* 右栏账单卡 */
+.bill {
+  position: sticky;
+  top: 40px;
+  border-radius: 24px;
+  padding: 22px 22px 20px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.billTitle {
+  margin: 0 0 6px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.bl {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+}
+
+.bl + .bl,
+.blCalc + .bl,
+.bl + .blCalc,
+.blCalc + .blCalc {
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+.bl > span:first-child {
+  color: var(--text-2);
+}
+
+.bl > span:last-child {
+  text-align: right;
+}
+
+.blOkVal {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.blCalc {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 10px 0;
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+}
+
+.blRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.blRow > span:first-child {
+  color: var(--text-2);
+}
+
+.blRow > span:last-child {
+  text-align: right;
+}
+
+.blCalc details {
+  margin-top: 6px;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.blCalc summary {
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 600;
+  list-style: none;
+}
+
+.blCalc summary::-webkit-details-marker {
+  display: none;
+}
+
+.blCalc details p {
+  margin: 6px 0 0;
+  line-height: 1.65;
+}
+
+.cpn {
+  padding: 12px 0 4px;
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+.cpnToggle {
+  all: unset;
+  cursor: pointer;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.cpnBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cpnRow {
+  display: flex;
+  gap: 8px;
+}
+
+.cpnGrow {
   flex: 1;
   min-width: 0;
 }
 
-.upper {
+.upper input {
   text-transform: uppercase;
 }
 
-.couponOk,
-.couponBad {
-  font-size: var(--fs-caption);
+.good {
+  margin: 8px 2px 0;
+  font-size: 0.8125rem;
   color: var(--ok);
 }
 
-.couponBad {
-  color: var(--danger);
-}
-
-.muted {
-  color: var(--text-3);
-}
-
-.methods {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-8);
-}
-
-.method {
-  height: var(--h-control);
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.method[aria-checked='true'] {
-  border-color: var(--brand);
-  background: var(--brand-tint);
-}
-
-/* ===========================================================================
- * 订单预览
- * ========================================================================= */
-.lines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
+.bad {
   margin: 0;
-}
-
-.line,
-.lineOk,
-.lineMuted {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-12);
-}
-
-.line dd,
-.lineOk dd,
-.lineMuted dd {
-  margin: 0;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.lineOk {
-  color: var(--ok);
-}
-
-.lineMuted {
-  color: var(--text-3);
-}
-
-.divider {
-  height: 1px;
-  background: var(--border);
-}
-
-.total {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-}
-
-.totalValue {
-  font-size: 28px;
-  font-weight: var(--fw-semibold);
-  font-variant-numeric: tabular-nums;
-}
-
-.submitError {
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--danger-soft);
   color: var(--danger);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
-.inline {
-  margin-left: 6px;
-  font-weight: var(--fw-medium);
-}
-
-.back {
-  align-self: center;
-  height: var(--h-control-sm);
-  display: inline-flex;
+.bal {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: calc(0.875rem * var(--ts-m, 1));
   color: var(--text-2);
 }
 
-.back:hover {
+.bal b {
   color: var(--text);
-  text-decoration: none;
+  font-weight: 600;
+}
+
+.due {
+  margin: 16px 2px 0;
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.due b {
+  display: inline-block;
+  font-size: calc(1.625rem * var(--ts-l, 1));
+  color: var(--text);
+  font-weight: 700;
+  vertical-align: -2px;
+  margin-left: 2px;
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dueN {
+  margin: 6px 2px 0;
+  font-size: 0.78125rem;
+  color: var(--text-2);
+}
+
+.updated {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: var(--radius-tag);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-caption);
+  vertical-align: 3px;
+  white-space: nowrap;
+  display: inline-block;
+}
+
+.refuse {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.84375rem;
+  line-height: 1.6;
+}
+
+.refuseActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.submitBtn {
+  margin-top: 16px;
+}
+
+.walletLink {
+  display: block;
+  margin-top: 12px;
+  text-align: center;
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  font-weight: 600;
+  color: var(--brand);
+}
+
+.again {
+  margin: 12px 2px 0;
+  font-size: 0.84375rem;
+  color: var(--ok);
+}
+
+/* 放到哪里 / 通用卡片 */
+.card {
+  border-radius: 22px;
+  padding: 20px 22px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.land {
+  max-width: 560px;
+}
+
+.landQ {
+  margin: 4px 4px 14px;
+  font-size: calc(1.125rem * var(--ts-l, 1));
+  font-weight: 600;
+}
+
+/* 一个都选不了时列表下面的去处按钮 */
+.landAct {
+  margin-top: 14px;
+}
+
+@media (max-width: 959px) {
+  .bill {
+    position: static;
+  }
+
+  .cpnToggle,
+  .idea,
+  .blCalc summary,
+  .walletLink,
+  .alt a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+    box-sizing: border-box;
+  }
+
+  .bal > label {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .bal input {
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 44px;
+  }
+
+  .more summary {
+    padding: 12px 0;
+  }
+
+  /* 主按钮固定在底部标签栏（12 + 64）上方；页面底部留出它的高度 */
+  .page {
+    padding-bottom: 62px;
+  }
+
+  .payBar {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 84px;
+    z-index: 19;
+  }
+
+  .payBar .submitBtn {
+    margin-top: 0;
+  }
+}
+
+/* 账单顶部的「会发生什么」一句（简单的单不单独成框） */
+.what {
+  margin: 2px 0 6px;
+  padding-bottom: 12px;
+  box-shadow: inset 0 -1px 0 var(--border);
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  line-height: 1.6;
+  color: var(--text);
+}
+
+/* 续费、重置、加油包的提示收进「说明」 */
+.more {
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  color: var(--text-2);
+}
+
+.more summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.more .notes {
+  margin-top: 8px;
+}
+
+/* 胶囊界面：大圆角收到 16px（取自 ez-theme） */
+:global(:root[data-skin='capsule']) .item {
+  border-radius: 16px;
+}
+
+:global(:root[data-skin='capsule']) .swap {
+  border-radius: 16px;
+}
+
+:global(:root[data-skin='capsule']) .bill {
+  border-radius: 16px;
+}
+
+:global(:root[data-skin='capsule']) .card {
+  border-radius: 16px;
 }

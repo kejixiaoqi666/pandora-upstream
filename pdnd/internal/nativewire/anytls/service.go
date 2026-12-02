@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/aegispanel/nodeagent/internal/nativewire/anytls/padding"
 	"github.com/aegispanel/nodeagent/internal/nativewire/anytls/session"
@@ -21,6 +22,10 @@ import (
 	N "github.com/sagernet/sing/common/network"
 )
 
+// errStreamRefused 是子流打不开时经 cmdSYNACK 发给客户端的文字，与 kernel 适配器
+// 的 errAnyTLSStreamRefused 同一句：中性、不带内部原因。
+var errStreamRefused = errors.New("connection failed")
+
 type Service struct {
 	userAccess      sync.RWMutex
 	users           map[[32]byte]string
@@ -28,14 +33,19 @@ type Service struct {
 	handler         N.TCPConnectionHandlerEx
 	fallbackHandler N.TCPConnectionHandlerEx
 	logger          logger.ContextLogger
+	maxStreams      int
+	headerTimeout   time.Duration
 }
 
 type ServiceConfig struct {
-	PaddingScheme   []byte
-	Users           []User
-	Handler         N.TCPConnectionHandlerEx
-	FallbackHandler N.TCPConnectionHandlerEx
-	Logger          logger.ContextLogger
+	// 0 保持已有 AnyTLS 行为；Fless 显式限制待读目标子流，不能只限制 handler。
+	MaxIncomingStreams  int
+	StreamHeaderTimeout time.Duration
+	PaddingScheme       []byte
+	Users               []User
+	Handler             N.TCPConnectionHandlerEx
+	FallbackHandler     N.TCPConnectionHandlerEx
+	Logger              logger.ContextLogger
 }
 
 type User struct {
@@ -49,6 +59,8 @@ func NewService(config ServiceConfig) (*Service, error) {
 		fallbackHandler: config.FallbackHandler,
 		logger:          config.Logger,
 		users:           make(map[[32]byte]string),
+		maxStreams:      config.MaxIncomingStreams,
+		headerTimeout:   config.StreamHeaderTimeout,
 	}
 
 	if service.handler == nil || service.logger == nil {
@@ -118,14 +130,26 @@ func (s *Service) NewConnection(ctx context.Context, conn net.Conn, source M.Soc
 	}
 
 	session := session.NewServerSession(conn, func(stream *session.Stream) {
+		if s.headerTimeout > 0 {
+			_ = stream.SetReadDeadline(time.Now().Add(s.headerTimeout))
+		}
 		destination, err := M.SocksaddrSerializer.ReadAddrPort(stream)
+		if s.headerTimeout > 0 {
+			_ = stream.SetReadDeadline(time.Time{})
+		}
 		if err != nil {
 			s.logger.ErrorContext(ctx, "ReadAddrPort:", err)
+			// 本仓库改动：上游在这里直接 return，既不回 cmdSYNACK 也不关流——流滞留
+			// 在会话里直到会话结束，v2 客户端 3 秒后还会关掉整条会话。改为回中性的
+			// 失败再关流（v1 客户端收不到 SYNACK，靠关流的 FIN）。
+			_ = stream.HandshakeFailure(errStreamRefused)
+			_ = stream.Close()
 			return
 		}
 
 		s.handler.NewConnectionEx(ctx, stream, source, destination, onClose)
 	}, &s.padding, s.logger)
+	session.MaxIncomingStreams = s.maxStreams
 	session.Run()
 	session.Close()
 	return nil

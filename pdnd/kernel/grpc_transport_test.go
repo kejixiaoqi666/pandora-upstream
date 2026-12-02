@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/tls"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"io"
 	"net"
 	"net/http"
@@ -15,10 +15,18 @@ import (
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/google/uuid"
-	"golang.org/x/net/http2"
 )
 
+// encodeGunHunk 按 gun 传输把数据包成一条 Hunk（客户端视角，测试用）。
+func encodeGunHunk(payload []byte) []byte {
+	var header [1 + binary.MaxVarintLen64]byte
+	header[0] = httpstream.GunHunkTag
+	n := 1 + binary.PutUvarint(header[1:], uint64(len(payload)))
+	return append(header[:n:n], payload...)
+}
+
 func writeGRPCFrame(w io.Writer, payload []byte) error {
+	payload = encodeGunHunk(payload)
 	frame := make([]byte, 5+len(payload))
 	binary.BigEndian.PutUint32(frame[1:5], uint32(len(payload)))
 	copy(frame[5:], payload)
@@ -34,15 +42,17 @@ func readGRPCFrame(r io.Reader) ([]byte, error) {
 	if header[0] != 0 {
 		return nil, fmt.Errorf("compressed grpc frame")
 	}
-	payload := make([]byte, binary.BigEndian.Uint32(header[1:]))
-	_, err := io.ReadFull(r, payload)
-	return payload, err
+	message := make([]byte, binary.BigEndian.Uint32(header[1:]))
+	if _, err := io.ReadFull(r, message); err != nil {
+		return nil, err
+	}
+	return httpstream.DecodeGunHunk(message)
 }
 
 func writeCompressedGRPCFrame(w io.Writer, payload []byte) error {
 	var compressed bytes.Buffer
 	writer := gzip.NewWriter(&compressed)
-	if _, err := writer.Write(payload); err != nil {
+	if _, err := writer.Write(encodeGunHunk(payload)); err != nil {
 		return err
 	}
 	if err := writer.Close(); err != nil {
@@ -62,7 +72,7 @@ func TestGRPCDuplexConnGzipRead(t *testing.T) {
 	if err := writeCompressedGRPCFrame(&wire, payload); err != nil {
 		t.Fatal(err)
 	}
-	conn := newGRPCDuplexConnWithEncoding(context.Background(), io.NopCloser(bytes.NewReader(wire.Bytes())), httptest.NewRecorder(), 1<<20, "gzip")
+	conn := httpstream.NewGRPCDuplexConnWithEncoding(context.Background(), io.NopCloser(bytes.NewReader(wire.Bytes())), httptest.NewRecorder(), 1<<20, "gzip")
 	defer conn.Close()
 	got := make([]byte, len(payload))
 	if _, err := io.ReadFull(conn, got); err != nil {
@@ -121,9 +131,7 @@ func TestVLESSNativeGRPCH2CLoopback(t *testing.T) {
 	request.Header.Set("Content-Type", "application/grpc")
 	request.Header.Set("grpc-encoding", "gzip")
 	request.Header.Set("TE", "trailers")
-	transport := &http2.Transport{AllowHTTP: true, DialTLSContext: func(ctx context.Context, network, address string, _ *tls.Config) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, address)
-	}}
+	transport := h2cTestTransport(nil)
 	defer transport.CloseIdleConnections()
 	payload := []byte("native-vless-grpc")
 	vlessHeader := []byte{vlessVersion}
@@ -201,9 +209,7 @@ func TestTrojanNativeGRPCH2CLoopback(t *testing.T) {
 	}
 	request.Header.Set("Content-Type", "application/grpc")
 	request.Header.Set("TE", "trailers")
-	transport := &http2.Transport{AllowHTTP: true, DialTLSContext: func(ctx context.Context, network, address string, _ *tls.Config) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, address)
-	}}
+	transport := h2cTestTransport(nil)
 	defer transport.CloseIdleConnections()
 	payload := []byte("native-trojan-grpc")
 	header := []byte(trojanPasswordProof(password) + "\r\n")

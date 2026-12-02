@@ -1,112 +1,113 @@
-/**
- * [INPUT]: 依赖 styles/tokens.css 与 roles.css 的令牌（安装命令条借用侧栏深底一组）
- * [OUTPUT]: 对外提供服务器、节点池、路由三个标签用到的类名
- * [POS]: admin/screens/nodes 服务器、节点池与全局路由三个标签的样式，取自 管理后台-07-节点与服务器.dc.html 的 t_servers / t_pools / t_routing：服务器卡片网格（auto-fill 300px，三条占用 4px 高、三档色）、顶部深色安装命令条、节点池三栏卡片（200px | 节点标签 | 160px 绑定套餐）、路由两栏（1.7fr 规则 | 260px 以上出站，视口窄于 1100 时上下堆叠）；节点页共用的 stack / faint / mono 等仍在 nodes.module.css
- * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
- */
-
 .bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
   color: var(--text-2);
+  font-size: 13px;
 }
 
-/* ---- 安装命令条：深底，令牌与命令分两块 ---- */
-.installBar {
-  --bar-warn: #e0a54a;
-  --bar-line: #3a3a40;
+/* ---- 安装弹窗 ---- */
+.installSteps {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: var(--radius-card);
-  background: var(--sidebar);
-  color: var(--sidebar-text);
+  gap: var(--space-16);
 }
 
-.installHead {
+.installStep {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  gap: var(--space-12);
 }
 
-.installTitle {
+.installNo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+}
+
+.installContent {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.installStepTitle {
   font-weight: var(--fw-medium);
 }
 
-.installWarn {
-  color: var(--bar-warn);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.installRow {
+.installBox {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.installLabel {
-  flex: none;
-  width: 36px;
-  padding-top: 1px;
-  color: var(--sidebar-text-2);
-  font-size: var(--fs-caption);
-}
-
-.installNote {
-  color: var(--sidebar-text-2);
-  font-size: var(--fs-caption);
+  align-items: stretch;
+  border: 1px solid var(--border-strong);
 }
 
 .installCode {
   flex: 1;
   min-width: 0;
-  color: var(--toast-ok);
+  padding: 8px 10px;
+  background: var(--surface-2);
+  color: var(--text);
   font-family: var(--font-mono);
-  font-size: var(--fs-caption);
+  font-size: 12px;
+  white-space: pre-wrap;
   word-break: break-all;
-  user-select: all;
 }
 
-.barButton {
+.installCopyBtn {
   flex: none;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--bar-line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--sidebar-text);
-  font-size: var(--fs-caption);
-  cursor: pointer;
-}
-
-.barButton:hover {
-  border-color: var(--sidebar-text-2);
-}
-
-.barButton:focus-visible {
-  outline: 2px solid var(--sidebar-text);
-  outline-offset: 1px;
-}
-
-.barClose {
+  min-width: 76px;
+  padding: 0 12px;
   border: 0;
-  background: transparent;
-  color: var(--sidebar-text-2);
-  font-size: 16px;
-  line-height: 1;
+  border-left: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
   cursor: pointer;
 }
 
-/* ---- 服务器卡片 ---- */
+.installCopyBtn:hover {
+  background: var(--surface-2);
+}
+
+.installCopied {
+  color: var(--ok);
+}
+
+.installHint {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.installAction {
+  margin-top: 8px;
+}
+
+.installFooterNotice {
+  color: var(--warn);
+  font-size: 12px;
+}
+
+/* ---- 服务器编辑弹窗 ---- */
+.editModalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  margin-top: var(--space-16);
+}
+
+/* ---- 服务器与权限组卡片（样稿 .cards / .card） ---- */
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
 }
 
 .card {
@@ -114,9 +115,9 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 16px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
@@ -124,79 +125,76 @@
   opacity: 0.7;
 }
 
-.cardHead {
+/* 卡片头（样稿 .ch）：状态点 + 名称 / 标签 */
+.ch {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.cardHead:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 3px;
-  border-radius: 4px;
-}
-
-.cardHead:hover .cardName {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.cardTitle {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
+  gap: 8px;
   min-width: 0;
 }
 
-.cardName {
-  overflow: hidden;
-  font-family: var(--font-mono);
-  font-weight: var(--fw-semibold);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.ch b {
+  font-weight: var(--fw-medium);
 }
 
-.dot8 {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.agent {
-  flex: none;
-  padding: 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+/* 卡片副标题（样稿 .cs）：紧跟头部，往上收一点 */
+.cs {
+  margin-top: -8px;
   color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12.5px;
 }
 
+/* 占用条（样稿 .meters / .meter）：三行「标签｜进度条｜百分比」 */
 .meters {
+  display: grid;
+  gap: 6px;
+}
+
+.meter {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.meter > span:last-child {
+  text-align: right;
+}
+
+/* 服务器列表里的占用（2026-11-09 后台 UI 第 1 批）：三项横排，每项上一行「标签 百分比」、下一行细条，行高不再被三条撑高 */
+.metersCompact {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
-.meterHead {
-  display: flex;
+.meterCompact {
+  display: grid;
+  grid-template-columns: auto auto;
   justify-content: space-between;
+  row-gap: 4px;
+  min-width: 0;
   color: var(--text-3);
-  font-size: var(--fs-caption);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.meterCompact > .meterTrack {
+  grid-column: 1 / -1;
+}
+
+/* 百分比与标签同一行（子元素顺序是 标签｜条｜百分比） */
+.meterCompact > span:last-child {
+  grid-row: 1;
+  grid-column: 2;
 }
 
 .meterTrack {
   height: 4px;
-  margin-top: 4px;
   overflow: hidden;
   border-radius: 2px;
   background: var(--surface-3);
@@ -204,9 +202,9 @@
 
 .meterFill {
   display: block;
-  height: 4px;
+  height: 100%;
   border-radius: 2px;
-  background: var(--text);
+  background: var(--text-2);
 }
 
 .meter_warm {
@@ -223,118 +221,66 @@
   gap: 6px;
 }
 
-.chip {
-  padding: 1px 8px;
-  border-radius: 5px;
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-size: var(--fs-caption);
+/* 服务器列表里的节点 chip 一行放下（2026-11-09 第 1 批）：放不下的 chip 收窄带省略号，「+N」不收 */
+.snodes .chips {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
 }
 
-.capacity {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  color: var(--text-3);
-  font-size: var(--fs-caption);
+.snodes .chips > * {
+  max-width: 100%;
+  height: auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.neverSeen {
+/* 提示行（样稿 .note）：警告色小字 */
+.note {
   color: var(--warn);
+  font-size: 12.5px;
 }
 
-.cardActions {
+/* 节点行首的国家代码（样稿 .nn .cc） */
+.cc {
+  flex: none;
+  width: 18px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* 卡片底栏（样稿 .cf）：上边线，压到卡片底部 */
+.cf {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
-.dangerText {
-  color: var(--danger);
-}
-
-/* ---- 服务器详情 ---- */
-.nodeList {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.nodeItem {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px 90px;
-  gap: 10px;
-  align-items: center;
-  padding: 8px 12px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-.nodeItem:last-child {
-  border-bottom: 0;
-}
-
-button.nodeItem {
-  cursor: pointer;
-}
-
-button.nodeItem:hover {
-  background: var(--surface-2);
-}
-
-.nodeGone {
-  color: var(--text-3);
-}
-
-.statusForm {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr) auto;
   gap: 8px;
-  align-items: end;
-}
-
-/* ---- 节点池 ---- */
-.pools {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.pool {
-  display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) 160px;
-  gap: 16px;
-  align-items: start;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-}
-
-.poolName {
-  font-weight: var(--fw-semibold);
-}
-
-.poolMeta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
   color: var(--text-3);
-  font-size: var(--fs-caption);
+  font-size: 12.5px;
 }
 
+/* 「绑定套餐」一行（样稿 .kv2） */
+.kv2 {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.kv2 > span:first-child {
+  flex: none;
+  width: 56px;
+  color: var(--text-3);
+}
+
+/* 权限组成员 chip（点开节点详情） */
 .memberChip {
-  padding: 2px 8px;
+  padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
   font-family: var(--font-mono);
@@ -351,66 +297,275 @@ button.nodeItem:hover {
   border-color: var(--border-hover);
 }
 
-.poolPlans {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  text-align: right;
+/* 权限组卡「展开其余 N 个 / 收起」：蓝字按钮，与 chip 同高 */
+.moreChip {
+  padding: 5px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--info);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
 }
 
-.poolActions {
-  display: flex;
-  gap: 4px;
-  margin-top: 6px;
+.moreChip:hover {
+  text-decoration: underline;
 }
 
-/* ---- 路由 ---- */
-.routing {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-/* 960 附近内容区只有 700 左右，两栏会把匹配值挤成几个字：改为规则在上、出站在下 */
-@media (max-width: 1100px) {
-  .routing {
-    grid-template-columns: minmax(0, 1fr);
+@media (max-width: 639px) {
+  .cards {
+    grid-template-columns: 1fr;
   }
 }
 
-.routingPanel {
+/* ---- 服务器列表（一行一台，照 Xboard 的服务器管理：名称 / 负载 / 节点数 / 最后心跳 / 操作） ---- */
+.sfilters {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 升级与通道覆盖筛选并进同一行，宽屏靠右，放不下自动换行 */
+.sfCoverage {
+  margin-left: auto;
+}
+
+/* 不设 overflow：行末「⋯」菜单是绝对定位的弹层，容器一裁就被切掉 */
+.stbl {
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 
-.panelHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  padding: 12px 16px;
+.srow {
+  display: grid;
+  /* 勾选 | 服务器 | 负载 | 节点 | 心跳 | 操作 */
+  grid-template-columns: 28px minmax(220px, 1.7fr) minmax(210px, 1.2fr) minmax(170px, 1fr) 76px 220px;
+  gap: 12px;
+  align-items: center;
+  /* 没有提示行的短行也不低于这个高度，行高不再参差；有告警的行按内容撑高 */
+  min-height: 88px;
+  padding: 12px var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 
-.panelTitle {
-  margin: 0;
-  font-size: var(--fs-body);
-  font-weight: var(--fw-semibold);
+.shead {
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  height: 36px;
+  color: var(--text-3);
+  font-size: 12px;
 }
 
-.panelBody {
+.sline:hover {
+  background: var(--surface-2);
+}
+
+.spicked,
+.sline.spicked:hover {
+  background: var(--surface-3);
+}
+
+.spick {
+  display: inline-flex;
+  opacity: 0;
+}
+
+/* 勾选框平时藏着，悬停、键盘聚焦或已勾选时出现，左缘不再参差 */
+.sline:hover .spick,
+.sline:focus-within .spick,
+.spicked .spick {
+  opacity: 1;
+}
+
+/* 触屏没有悬停：勾选框一直显示，否则手机上没法勾选 */
+@media (hover: none) {
+  .spick {
+    opacity: 1;
+  }
+}
+
+/* 名称格：第一行 状态点 + 名称 + 标签，下面是「地区 · IP · agent」与提示行 */
+.sname {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.snameBtn {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+.snameBtn:hover .snameText {
+  text-decoration: underline;
+}
+
+.snameText {
+  overflow-wrap: anywhere;
+}
+
+/* 名称下的副行（地区 · IP · agent 版本）：一行省略、悬停看全文（11-09 真站核对：长地区名折成两行） */
+.ssub {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 名称格下的提示行：一行省略，悬停看全文（2026-11-09 第 2 批：长提示把一行撑到三四行高） */
+.snote {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--warn);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sload {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.snodes {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px 16px;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12.5px;
 }
 
+.nodeChip {
+  max-width: 100%;
+}
+
+.sbeat {
+  color: var(--text-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.sbeatBad {
+  color: var(--danger);
+}
+
+.sact {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* 行末「详情」文字动作（同节点列表，手机隐藏） */
+.rowLink {
+  flex: none;
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowLink:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+@media (max-width: 639px) {
+  .rowLink {
+    display: none;
+  }
+}
+
+/* 行末「⋯」菜单的触发按钮（同节点列表） */
+.menuBtn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menuBtn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.sfoot {
+  padding: 12px var(--space-16);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* 窄屏：表头撤掉，一台一块——名称与操作一行，下面是负载与节点，心跳不单列 */
+@media (max-width: 959px) {
+  .shead {
+    display: none;
+  }
+
+  .srow {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'pick name act'
+      '. load load'
+      '. nodes nodes';
+    row-gap: 8px;
+  }
+
+  .spick {
+    grid-area: pick;
+  }
+
+  .sname {
+    grid-area: name;
+  }
+
+  .sload {
+    grid-area: load;
+  }
+
+  .snodes {
+    grid-area: nodes;
+  }
+
+  .sact {
+    grid-area: act;
+  }
+
+  .sbeat {
+    display: none;
+  }
+}
+
+/* ---- 路由组页（NodeRouteGroups）的内置规则 / 出站行 ---- */
 .builtin {
   display: flex;
   align-items: center;
@@ -428,28 +583,7 @@ button.nodeItem:hover {
   text-overflow: ellipsis;
 }
 
-.outErr {
-  margin: -4px 0 4px;
-  color: var(--danger);
-  font-size: var(--fs-caption);
-}
-
-.dirty {
-  margin-bottom: 8px;
-  color: var(--warn);
-  font-size: var(--fs-caption);
-}
-
-.publish {
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
-}
-
-.publishButton {
-  width: 100%;
-}
-
-/* 节点池弹窗的「仅限用户组」多选（R104） */
+/* 权限组弹窗的「仅限用户组」多选（R104） */
 .fieldset {
   min-width: 0;
   margin: 0;
