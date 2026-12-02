@@ -27,4 +27,5 @@ globs:
   - 预检在事务里用同一个 `purge_plan` 试删再撤回，口径与真删一致；返回删除方式，删不掉时给原因与 `Fix`。
   - 列表 `deleted=1` 只列已删除的，带 `deleted_at` 与删除人邮箱（`fillDeletedBy`，一条 SQL）；默认列表、排序（`ReorderPlans`）、在售判定都不含已删除的。00194 把 00113 留下的「带 current_version_id 的草稿」（原来的归档套餐）转成已删除（第 36 项）。
   - 已删除的套餐不能再挂新的独立节点商品（`CreateNodeProduct` 回 422 `plan_id`「套餐已删除，换一个套餐」）；注册试用指着已删除的套餐时 subscription 的 `GrantSignupTrial` 跳过开通（注册设置不校验试用套餐还在不在）。套餐码、券码、渠道编码、礼品卡名在库里的唯一约束含已删除的行，撞上时文案写「可能是已删除的」。
+  - 独立节点商品的每月流量 `node_products.traffic_bytes`（00183，用户 2026-12-02 定「100G的」）：新建不填按 `DefaultNodeTraffic`（100G），填 0 = 不限（存 NULL），其余 1G–100T（`nodeTrafficValue`，422 `traffic_bytes`）；改了只影响之后的新购与续费（续费同步限额，已用与清零日不动，见 `module-subscription.md`「独立节点单独计流量」）。一次性套餐也能挂（用户 2026-12-02 定「有套餐就能买」，取代 11-11 的「一次性不算」），已删除的套餐照旧不能挂。
   - 独立节点商品：`NodeProductsOfNode(nodeID)` 给 node 删除预检列出，`ArchiveNodeProductsOfNode(ctx, nodeID)` 在删节点的事务里（经 order 的 `WindDownNodeSales`）把这个节点的商品下架（`service/node_products_delete.go`）。

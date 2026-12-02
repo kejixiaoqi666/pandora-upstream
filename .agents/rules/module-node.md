@@ -109,7 +109,7 @@ globs:
 - 配置回执 `RecordConfigAck`：`switched`/`health_passed` 写 `applied_config_*` 并清 `apply_failed_*`；`failed` 只写失败台账，已应用版本不动。
 
 ## 流量上报
-- 入口 `IngestTraffic`（`service/traffic_ingest.go`）只管编排：`report_id` 必填，开事务后经 `usage_port.go` 调 usage 的 `RecordTraffic` 入账（留档去重、按名单分类、调 subscription 扣量、写小时汇总都在 usage，见 `module-usage.md`），同一事务里再累加节点自己的周期用量（`repo.AddNodeUsage`）；遇 `40P01`/`40001` 整笔重试最多 `trafficRetryAttempts`（3）次，重试在 node。同 id 不同摘要是 `usagesvc.ErrTrafficReportConflict`，仍 ack，防死循环。
+- 入口 `IngestTraffic`（`service/traffic_ingest.go`）只管编排：`report_id` 必填，开事务后经 `usage_port.go` 调 usage 的 `RecordTraffic` 入账（留档去重、按名单分类、调 subscription 扣量、写小时汇总都在 usage，见 `module-usage.md`），同一事务里再累加节点自己的周期用量（`repo.AddNodeUsage`）；读倍率（`repo.ServerNodeRateRules`）时就按 id 给本份上报的节点行加 `FOR NO KEY UPDATE`，作为锁序第一步：扣量随后要锁独立节点授权行（00183，见 `module-subscription.md`「独立节点单独计流量」），删节点是「节点行 → 收回授权」，入账到最后才锁节点行就与它反序；遇 `40P01`/`40001` 整笔重试最多 `trafficRetryAttempts`（3）次，重试在 node。同 id 不同摘要是 `usagesvc.ErrTrafficReportConflict`，仍 ack，防死循环。
 - 入口链式成员线路的计费（用户 2026-12-01 定）：节点按成员分开报（`chain_group` + `chain_code`），入账前经 `repo.ChainMemberFactors` 按组 ID 读成员倍率（只在上报里有带编号的条目时读），只认挂在上报那个入口名下的组，按 入口倍率 × 成员倍率 扣，与订阅里显示的倍率一致（`node_source.go`）。成员停用后，已经走过它的流量照它的倍率计（实际用了就照实算），所以读倍率不看组与成员的启停；成员删除后查不到，按 1 计，即只按入口倍率（宁少扣不多扣）。老节点不报编号，也只按入口倍率。守卫 `TestChainMemberRateChargedPG`。
   - 成员编号只在组内单调（`chain_groups.next_code`），删组重建后从 1 重来：倍率按 (组, 编号) 查，不按 (入口, 编号)，旧组断线几小时后才到的上报查不到新组的成员、按 1 计（审查在 PG18 上实测按入口查时 100 字节被记成 400，守卫 `TestChainRebuiltGroupLateReportChargedAtOnePG`）。不加迁移：组 ID 本来就随配置文档 chain 段下发，节点派生别名凭据时已经在用。
   - 节点端为此按 (uid, 组, 编号) 分开计数（`pdnd-node-panel.md`「流量不丢」）：mieru 的计数器每个用户最多 1 + 成员数个，成员多的入口内存线性涨，可接受。

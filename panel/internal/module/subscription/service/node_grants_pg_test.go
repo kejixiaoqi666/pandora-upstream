@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -207,7 +208,8 @@ func TestNodeGrantAdminPG(t *testing.T) {
 	}
 }
 
-// TestNodeGrantBindPG：独立节点只放进一份订阅；用户改放后跟着换；放别人的、一次性的被拒；放的那份停用后显示暂停，不自动换。
+// TestNodeGrantBindPG：独立节点只放进一份订阅；用户改放后跟着换；放别人的被拒，一次性的也能放（用户 2026-12-02 定）；
+// 放的那份停用后显示暂停，不自动换。
 func TestNodeGrantBindPG(t *testing.T) {
 	e, ctx, gn := newGrantEnv(t)
 	plan, ver := newPlan(t, e, ctx)
@@ -230,17 +232,21 @@ func TestNodeGrantBindPG(t *testing.T) {
 		t.Fatalf("缺省应放到期最晚的那份，得 %v", g.SubscriptionID)
 	}
 
-	// 我的独立节点：在用，能改放到 sub2（一次性的不在可选里）
+	// 我的独立节点：在用，能改放到 sub2 与一次性的那份
 	mine, err := e.svc.MyNodeGrants(ctx, u)
 	if err != nil || len(mine) != 1 {
 		t.Fatalf("我的独立节点 %+v %v", mine, err)
 	}
-	if mine[0].State != MyNodeGrantActive || !mine[0].CanRebind || !slices.Equal(mine[0].BindTargets, []uuid.UUID{sub2.ID}) || mine[0].NodeName != "own-node" {
-		t.Fatalf("在用、可改放到 sub2：%+v", mine[0])
+	targets := slices.Clone(mine[0].BindTargets)
+	want := []uuid.UUID{sub2.ID, once.ID}
+	slices.SortFunc(targets, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	slices.SortFunc(want, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	if mine[0].State != MyNodeGrantActive || !mine[0].CanRebind || !slices.Equal(targets, want) || mine[0].NodeName != "own-node" {
+		t.Fatalf("在用、可改放到 sub2 与一次性的那份：%+v", mine[0])
 	}
 
-	// 改放：别人的、一次性的、不存在的都被拒；别人改不了我的
-	for _, bad := range []uuid.UUID{subOther.ID, once.ID, uuid.New()} {
+	// 改放：别人的、不存在的都被拒；别人改不了我的
+	for _, bad := range []uuid.UUID{subOther.ID, uuid.New()} {
 		if err := e.svc.BindMyNodeGrant(ctx, u, g.ID, bad); grantCode(err) != errs.ValidationFailed {
 			t.Fatalf("放到 %v 应 422，得 %v", bad, err)
 		}
@@ -469,7 +475,7 @@ func TestNodePurchaseAfterTerminatePG(t *testing.T) {
 	}
 }
 
-// TestGrantBindable：能放的那份要生效中、订阅套餐、套餐在节点挂过的商品所属套餐里（没商品或有旧商品不限）。
+// TestGrantBindable：能放的那份要生效中、套餐在节点挂过的商品所属套餐里（没商品或有旧商品不限）；一次性套餐也算（用户 2026-12-02 定）。
 func TestGrantBindable(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	live := Summary{PlanKind: catalogsvc.KindSubscription, State: StateLive}
@@ -489,8 +495,9 @@ func TestGrantBindable(t *testing.T) {
 		{"同套餐", live, plans, false, true},
 		{"跨套餐", live, map[uuid.UUID]bool{b: true}, false, false},
 		{"不限套餐", live, nil, true, true},
-		{"一次性", once, plans, false, false},
-		{"一次性且不限", once, nil, true, false},
+		{"一次性", once, plans, false, true},
+		{"一次性跨套餐", once, map[uuid.UUID]bool{b: true}, false, false},
+		{"一次性且不限", once, nil, true, true},
 		{"已停用", ended, plans, false, false},
 	}
 	for _, c := range cases {

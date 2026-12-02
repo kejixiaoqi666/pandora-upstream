@@ -43,6 +43,27 @@ type NodeProductInput struct {
 	AllowRenewal bool
 	SortOrder    int
 	Prices       []NodePriceInput
+	// TrafficBytes 是每月流量（字节）：nil 按 DefaultNodeTraffic（100G），0 = 不限
+	TrafficBytes *int64
+}
+
+// DefaultNodeTraffic 是独立节点每月流量的默认值：100G（用户 2026-12-02 定「100G的」）。
+const DefaultNodeTraffic int64 = 100 << 30
+
+const (
+	nodeTrafficMin int64 = 1 << 30   // 1G
+	nodeTrafficMax int64 = 100 << 40 // 100T
+)
+
+// nodeTrafficValue 把入参换成库里的值：0 = 不限（NULL），其余要在 1G–100T 之间。
+func nodeTrafficValue(v int64) (*int64, error) {
+	if v == 0 {
+		return nil, nil
+	}
+	if v < nodeTrafficMin || v > nodeTrafficMax {
+		return nil, nodeProductInvalid("traffic_bytes", "每月流量是 1G 到 100T，填 0 表示不限")
+	}
+	return &v, nil
 }
 
 // NodeProductPatch 是改商品的入参：只改传了的项；Prices 非 nil 时整体替换在售价格（没变的档不动，变了的归档旧档再新建）。
@@ -54,6 +75,8 @@ type NodeProductPatch struct {
 	AllowRenewal *bool
 	SortOrder    *int
 	Prices       *[]NodePriceInput
+	// TrafficBytes 改每月流量：0 = 不限。只影响之后的新购与续费，已买的授权本期不变
+	TrafficBytes *int64
 }
 
 func nodeProductInvalid(field, message string) error {
@@ -132,14 +155,20 @@ func (s *Service) CreateNodeProduct(ctx context.Context, in NodeProductInput) (N
 		if !ok {
 			return NodeProduct{}, nodeProductInvalid("plan_id", "套餐不存在")
 		}
+		// 一次性套餐也能挂（用户 2026-12-02 定「任何在用套餐都能买」）
 		if plan.DeletedAt != nil {
 			return NodeProduct{}, nodeProductInvalid("plan_id", "套餐已删除，换一个套餐")
 		}
-		if plan.Kind != KindSubscription {
-			return NodeProduct{}, nodeProductInvalid("plan_id", "独立节点只能挂在订阅套餐下，一次性套餐不能买")
-		}
 	}
 	name, desc, err := checkNodeProductText(in.Name, in.Description)
+	if err != nil {
+		return NodeProduct{}, err
+	}
+	traffic := DefaultNodeTraffic
+	if in.TrafficBytes != nil {
+		traffic = *in.TrafficBytes
+	}
+	trafficVal, err := nodeTrafficValue(traffic)
 	if err != nil {
 		return NodeProduct{}, err
 	}
@@ -167,6 +196,7 @@ func (s *Service) CreateNodeProduct(ctx context.Context, in NodeProductInput) (N
 			PlanID: planID,
 			NodeID: in.NodeID, Name: name, Description: desc, Status: NodeProductActive,
 			AllowNewPurchase: in.AllowNew, AllowRenewal: in.AllowRenewal, SortOrder: in.SortOrder,
+			TrafficBytes: trafficVal,
 		}
 		if err := s.repo.InsertNodeProduct(ctx, p); err != nil {
 			return nodeProductDBErr(err)
@@ -214,6 +244,13 @@ func (s *Service) UpdateNodeProduct(ctx context.Context, id uuid.UUID, in NodePr
 	}
 	if in.SortOrder != nil {
 		fields["sort_order"] = *in.SortOrder
+	}
+	if in.TrafficBytes != nil {
+		v, err := nodeTrafficValue(*in.TrafficBytes)
+		if err != nil {
+			return NodeProduct{}, err
+		}
+		fields["traffic_bytes"] = v
 	}
 	if in.Prices != nil {
 		if err := checkNodePriceInputs(*in.Prices); err != nil {

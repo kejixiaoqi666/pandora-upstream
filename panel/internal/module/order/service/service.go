@@ -122,7 +122,8 @@ type Subscriptions interface {
 	// 授权实际放着的那份（没放为 nil；长期有效的授权上什么也不做时第二个返回值为假）
 	ApplyNodePurchase(ctx context.Context, in subsvc.NodePurchase) (subsvc.NodePurchaseApplied, bool, error)
 	// NodeRenewalNotice 报告续费这个节点之后会不会用不上（不加锁）：报价据此提示
-	NodeRenewalNotice(ctx context.Context, userID, nodeID uuid.UUID, bound *uuid.UUID) (subsvc.RenewalNotice, error)
+	// metered 为真表示商品带每月流量（00183），节点不用套餐流量
+	NodeRenewalNotice(ctx context.Context, userID, nodeID uuid.UUID, bound *uuid.UUID, metered bool) (subsvc.RenewalNotice, error)
 	// LockReseller 锁住 owner 名下的一份分销订阅（分销续费、销毁退款先锁它；零售的 Lock 碰不到分销订阅）
 	LockReseller(ctx context.Context, id, owner uuid.UUID) (subsvc.Subscription, error)
 	// ResellerDestroy 停掉 owner 名下的一份分销订阅（退款由 order 在同一事务里记）

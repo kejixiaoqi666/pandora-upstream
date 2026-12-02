@@ -19,6 +19,9 @@ type NodeRateRule struct {
 }
 
 // ServerNodeRateRules 取这台服务器上给定节点的倍率规则；不属于这台服务器的节点不在结果里（不看删除与在役状态，名单另判）。
+// 同时按 id 升序给这些节点行加 FOR NO KEY UPDATE 并持到提交（流量入账用，锁序的第一步）：之后扣量要锁独立节点授权行（00183），
+// 删节点是「节点行 → 授权」，入账要是到最后 AddNodeUsage 才锁节点行就与它反序（40P01）；这些行本来就会被 AddNodeUsage 改，
+// 只是把锁提前。不挡授权、商品插入要的 KEY SHARE。
 func (r *Repo) ServerNodeRateRules(ctx context.Context, serverID uuid.UUID, nodeIDs []uuid.UUID) (map[uuid.UUID]NodeRateRule, error) {
 	out := make(map[uuid.UUID]NodeRateRule, len(nodeIDs))
 	if len(nodeIDs) == 0 {
@@ -29,7 +32,7 @@ func (r *Repo) ServerNodeRateRules(ctx context.Context, serverID uuid.UUID, node
 		TrafficRate         decimal.Decimal `gorm:"column:traffic_rate"`
 		TrafficRateSchedule string          `gorm:"column:traffic_rate_schedule"`
 	}
-	err := r.d.Conn(ctx).Raw(`SELECT id, traffic_rate, traffic_rate_schedule::text AS traffic_rate_schedule FROM nodes WHERE server_id = ? AND id IN ?`, serverID, nodeIDs).
+	err := r.d.Conn(ctx).Raw(`SELECT id, traffic_rate, traffic_rate_schedule::text AS traffic_rate_schedule FROM nodes WHERE server_id = ? AND id IN ? ORDER BY id FOR NO KEY UPDATE`, serverID, nodeIDs).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err

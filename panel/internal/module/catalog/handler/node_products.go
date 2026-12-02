@@ -38,6 +38,7 @@ type productResponse struct {
 	AllowRenewal     bool                   `json:"allow_renewal"`
 	SortOrder        int                    `json:"sort_order"`
 	RowVersion       int64                  `json:"row_version"`
+	TrafficBytes     *int64                 `json:"traffic_bytes"`
 	CreatedAt        time.Time              `json:"created_at"`
 	Prices           []productPriceResponse `json:"prices"`
 }
@@ -61,6 +62,7 @@ type productCreateRequest struct {
 	AllowRenewal     *bool                 `json:"allow_renewal"`
 	SortOrder        int                   `json:"sort_order"`
 	Prices           []productPriceRequest `json:"prices"`
+	TrafficBytes     *int64                `json:"traffic_bytes"`
 }
 
 type productPatchRequest struct {
@@ -71,6 +73,7 @@ type productPatchRequest struct {
 	AllowRenewal     *bool                  `json:"allow_renewal"`
 	SortOrder        *int                   `json:"sort_order"`
 	Prices           *[]productPriceRequest `json:"prices"`
+	TrafficBytes     *int64                 `json:"traffic_bytes"`
 }
 
 type productArchiveRequest struct {
@@ -89,7 +92,7 @@ func productFrom(p service.NodeProduct) (productResponse, error) {
 	out := productResponse{
 		ID: p.ID.String(), PlanID: p.PlanID, NodeID: p.NodeID.String(), NodeName: p.NodeName, NodeLive: p.NodeLive, Name: p.Name,
 		Description: p.Description, Status: p.Status, AllowNewPurchase: p.AllowNew, AllowRenewal: p.AllowRenewal,
-		SortOrder: p.SortOrder, RowVersion: p.RowVersion, CreatedAt: p.CreatedAt, Prices: make([]productPriceResponse, len(p.Prices)),
+		SortOrder: p.SortOrder, RowVersion: p.RowVersion, TrafficBytes: p.TrafficBytes, CreatedAt: p.CreatedAt, Prices: make([]productPriceResponse, len(p.Prices)),
 	}
 	for i, pr := range p.Prices {
 		cents, err := money.ToCents(pr.Amount)
@@ -157,7 +160,7 @@ func (h *Handler) createProduct(c *gin.Context) {
 	}
 	p, err := h.svc.CreateNodeProduct(c.Request.Context(), service.NodeProductInput{
 		PlanID: planID, NodeID: nodeID, Name: req.Name, Description: req.Description, AllowNew: allowNew, AllowRenewal: allowRenew,
-		SortOrder: req.SortOrder, Prices: productPriceInputs(req.Prices),
+		SortOrder: req.SortOrder, Prices: productPriceInputs(req.Prices), TrafficBytes: req.TrafficBytes,
 	})
 	if err != nil {
 		httpx.Fail(c, err)
@@ -184,7 +187,7 @@ func (h *Handler) patchProduct(c *gin.Context) {
 	}
 	patch := service.NodeProductPatch{
 		RowVersion: req.RowVersion, Name: req.Name, Description: req.Description,
-		AllowNew: req.AllowNewPurchase, AllowRenewal: req.AllowRenewal, SortOrder: req.SortOrder,
+		AllowNew: req.AllowNewPurchase, AllowRenewal: req.AllowRenewal, SortOrder: req.SortOrder, TrafficBytes: req.TrafficBytes,
 	}
 	if req.Prices != nil {
 		in := productPriceInputs(*req.Prices)

@@ -18,6 +18,7 @@ type NodeProduct struct {
 	AllowNewPurchase bool       `gorm:"column:allow_new_purchase"`
 	AllowRenewal     bool       `gorm:"column:allow_renewal"`
 	SortOrder        int        `gorm:"column:sort_order"`
+	TrafficBytes     *int64     `gorm:"column:traffic_bytes"` // 每月流量（字节，00183）；空 = 不限
 	RowVersion       int64      `gorm:"column:row_version;default:1"`
 	CreatedAt        time.Time  `gorm:"column:created_at;default:now()"`
 	UpdatedAt        time.Time  `gorm:"column:updated_at;default:now()"`

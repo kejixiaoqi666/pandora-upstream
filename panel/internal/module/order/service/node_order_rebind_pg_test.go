@@ -25,8 +25,11 @@ func newRebindShop(t *testing.T, e *env, ctx context.Context, provider string) r
 	if err := e.exec(ctx, `UPDATE nodes SET allow_standalone_sale = true WHERE id = ?`, node); err != nil {
 		t.Fatal(err)
 	}
+	// 商品设成不限流量（0）：这组用例守的是「节点流量记在套餐上」时的改放与提示；带每月流量的（00183）不看套餐流量，
+	// 见 TestMeteredNodeRenewalIgnoresPlanTrafficPG
+	unmetered := int64(0)
 	prod, err := cat.CreateNodeProduct(ctx, catalogsvc.NodeProductInput{
-		PlanID: planID, NodeID: node, Name: "香港专线", AllowNew: true, AllowRenewal: true,
+		PlanID: planID, NodeID: node, Name: "香港专线", AllowNew: true, AllowRenewal: true, TrafficBytes: &unmetered,
 		Prices: []catalogsvc.NodePriceInput{{Interval: "month", IntervalCount: 1, Amount: dec("10")}},
 	})
 	if err != nil {
@@ -416,5 +419,37 @@ func TestNodeRenewalGrantExpiredAfterClosePG(t *testing.T) {
 				t.Fatalf("链接已吊销的那份用不上、也没有正在用的：新授权不该放进任何一份，得 %v", grantSub)
 			}
 		})
+	}
+}
+
+// TestMeteredNodeRenewalIgnoresPlanTrafficPG：带每月流量的独立节点（00183，用户 2026-12-02 定「给独立节点套餐单独做流量计费」）
+// 不用套餐流量：原来那份已过期、冻住的流量用完，续费报价不提示、履约不改放，节点照常用（只看自己的流量）。
+// 对照 TestNodeRenewalRebindsFromExhaustedPG（不限流量的商品同样场景要提示、要改放）。
+func TestMeteredNodeRenewalIgnoresPlanTrafficPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	sh := newRebindShop(t, e, ctx, "epay-node-met")
+	e.mustExec(t, ctx, `UPDATE node_products SET traffic_bytes = 107374182400 WHERE id = ?`, sh.product)
+	user := e.mkUser(t, ctx)
+	old := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+	sh.buy(t, e, ctx, user, nil, "epay-node-met", "ref-met-1")
+
+	expireWithTraffic(t, e, ctx, old.ID, false, 1000)
+	if n := sh.notice(t, e, ctx, user); n != subsvc.RenewalUsable {
+		t.Fatalf("带流量的节点不看套餐流量，不该提示：%q", n)
+	}
+	live := e.provision(t, ctx, user, sh.plan, sh.version, sh.planPrice, 3000)
+	sh.buy(t, e, ctx, user, nil, "epay-node-met", "ref-met-2")
+	if got := sh.boundTo(t, e, ctx, user); got != old.ID {
+		t.Fatalf("带流量的节点续费不改放，应仍在原来那份 %s，实际 %s", old.ID, got)
+	}
+	if n := rebindAudits(t, e, ctx, "node.grant_rebind_renewal", user, old.ID, live.ID); n != 0 {
+		t.Fatalf("不该有改放审计：%d", n)
+	}
+	mine, err := e.subs.MyNodeGrants(ctx, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mine) == 0 || mine[0].State != "active" || mine[0].Traffic == nil || mine[0].Traffic.Limit != 100<<30 {
+		t.Fatalf("我的独立节点应在用、带 100G：%+v", mine)
 	}
 }

@@ -1,7 +1,7 @@
 package service
 
 // 独立节点的用户端商品列表与按价格档取价（2026-11-12 从 node 迁来）：商品与价格属 catalog，买家的套餐与持有情况属 subscription，
-// 两边在这里拼：能不能买要有生效的订阅套餐（挂了套餐的商品还得正好是那个套餐），持有授权时是续费。
+// 两边在这里拼：能不能买要有生效的套餐（一次性也算，用户 2026-12-02 定；挂了套餐的商品还得正好是那个套餐），持有授权时是续费。
 
 import (
 	"context"
@@ -97,6 +97,8 @@ type NodeOffer struct {
 	PlanID *uuid.UUID
 	// BoundSubscription 是续费时原授权绑的那份订阅（可能为空：还没绑）
 	BoundSubscription *uuid.UUID
+	// TrafficBytes 是商品此刻的每月流量（00183）；空 = 不限
+	TrafficBytes *int64
 }
 
 // sameHolding 报告锁后的持有情况与取价时是否一致：是不是续费、原到期日、原来绑的那份都没变。
@@ -142,6 +144,7 @@ func (s *Service) nodePurchaseOffer(ctx context.Context, userID, priceID uuid.UU
 	out := NodeOffer{
 		ProductID: o.ID, ProductName: o.Name, NodeID: o.NodeID, NodeName: o.NodeName, PriceID: o.Price.ID,
 		Interval: o.Price.Interval, IntervalCount: o.Price.IntervalCount, Amount: o.Price.Amount, PlanID: o.PlanID,
+		TrafficBytes: o.TrafficBytes,
 	}
 	if held {
 		if g.ExpiresAt == nil {
@@ -180,8 +183,8 @@ func (s *Service) nodeProductOffers(ctx context.Context, userID, productID uuid.
 	return out, nil
 }
 
-// shopPlanIDs 是买家手里生效中的订阅套餐（按时间算的）。一次性套餐不算（用户 2026-11-11 定）：
-// 授权的节点只在买家有可服务的订阅时才进名单与订阅，一次性套餐流量用完就移出名单，买了也用不上。
+// shopPlanIDs 是买家手里生效中的套餐（一次性也算：用户 2026-12-02 定「有套餐就能买」，取代 11-11 的「一次性不算」；
+// 独立节点自带每月流量、单独计费，套餐流量用完节点照常用）。
 func (s *Service) shopPlanIDs(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]bool, error) {
 	live, err := s.shopLiveSubs(ctx, userID)
 	if err != nil {
@@ -190,7 +193,7 @@ func (s *Service) shopPlanIDs(ctx context.Context, userID uuid.UUID) (map[uuid.U
 	return planSet(live), nil
 }
 
-// shopLiveSubs 是买家手里生效中的订阅套餐那几份（一次读完，商品列表用它同时判资格与给每个商品的可选份）。
+// shopLiveSubs 是买家手里生效中的那几份（一次读完，商品列表用它同时判资格与给每个商品的可选份）。
 func (s *Service) shopLiveSubs(ctx context.Context, userID uuid.UUID) ([]subsvc.Summary, error) {
 	subs, err := s.subs.ByUser(ctx, userID)
 	if err != nil {
@@ -198,7 +201,7 @@ func (s *Service) shopLiveSubs(ctx context.Context, userID uuid.UUID) ([]subsvc.
 	}
 	var out []subsvc.Summary
 	for _, sub := range subs.Subscriptions {
-		if sub.State == subsvc.StateLive && sub.PlanKind == catalogsvc.KindSubscription {
+		if sub.State == subsvc.StateLive {
 			out = append(out, sub)
 		}
 	}

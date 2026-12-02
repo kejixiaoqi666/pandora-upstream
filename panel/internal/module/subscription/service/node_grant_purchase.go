@@ -98,6 +98,9 @@ type NodePurchase struct {
 	PaidAt        time.Time
 	// SubscriptionID 是下单时选的那份订阅：新建授权绑它；续费时原授权还没绑才绑它，已绑的不动（用不上时见 ApplyNodePurchase 的改放）
 	SubscriptionID *uuid.UUID
+	// TrafficBytes 是商品此刻的每月流量（00183）；为空 = 不限。新建授权按它设限额、以付款时间为锚点；
+	// 续费把限额同步成它（原来不限的从付款时间起锚定新开一期），已用与锚点不动
+	TrafficBytes *int64
 }
 
 // NodePurchaseApplied 是一次节点购买履约实际给授权加上的那一段：哪条授权、从 Start 到 End（End 即履约后授权的到期时间）。
@@ -151,7 +154,9 @@ func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) (NodeP
 		case held && cur.ExpiresAt.After(now):
 			start = *cur.ExpiresAt
 			end := PeriodEndFor(start, price)
-			if err := s.repo.UpdateNodeGrantFields(ctx, cur.ID, map[string]any{"expires_at": end, "order_id": in.OrderID}); err != nil {
+			fields := map[string]any{"expires_at": end, "order_id": in.OrderID}
+			renewTrafficFields(fields, cur, in)
+			if err := s.repo.UpdateNodeGrantFields(ctx, cur.ID, fields); err != nil {
 				return nodeGrantDBErr(err)
 			}
 			// 原授权还没放进任何一份（且订单上选了），或还放在原来那份上（下单后没被用户自己改绑走）：按 target 放
@@ -196,6 +201,11 @@ func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) (NodeP
 				NodeID: in.NodeID, UserID: in.UserID, SubscriptionID: subID, Source: NodeGrantSourceOrder, Status: NodeGrantActive,
 				ExpiresAt: &end, Note: "节点购买 " + in.OrderNo, OrderID: &orderID,
 			}
+			if in.TrafficBytes != nil {
+				anchor := in.PaidAt.UTC().Truncate(time.Microsecond)
+				periodEnd := nextGrantTrafficEnd(anchor, anchor)
+				g.TrafficLimit, g.TrafficAnchor, g.TrafficPeriodEnd = in.TrafficBytes, &anchor, &periodEnd
+			}
 			if err := s.repo.InsertNodeGrant(ctx, &g); err != nil {
 				return nodeGrantDBErr(err)
 			}
@@ -224,6 +234,21 @@ func (s *Service) ApplyNodePurchase(ctx context.Context, in NodePurchase) (NodeP
 		return NodePurchaseApplied{}, false, err
 	}
 	return applied, did, nil
+}
+
+// renewTrafficFields 续费时把授权的流量限额同步成商品此刻的值（00183）：商品不限 → 授权不限（四列清空、已用归零）；
+// 原来不限、现在限 → 从付款时间起锚定新开一期；原来就限 → 只改限额，已用、锚点与本期结束都不动（续费不清已用、不挪清零日）。
+func renewTrafficFields(fields map[string]any, cur model.NodeGrant, in NodePurchase) {
+	switch {
+	case in.TrafficBytes == nil:
+		fields["traffic_limit"], fields["traffic_anchor"], fields["traffic_period_end"], fields["traffic_used"] = nil, nil, nil, 0
+	case cur.TrafficLimit == nil:
+		anchor := in.PaidAt.UTC().Truncate(time.Microsecond)
+		fields["traffic_limit"], fields["traffic_anchor"], fields["traffic_period_end"], fields["traffic_used"] =
+			*in.TrafficBytes, anchor, nextGrantTrafficEnd(anchor, anchor), 0
+	default:
+		fields["traffic_limit"] = *in.TrafficBytes
+	}
 }
 
 // purchaseLocks 是节点购买履约前锁住的订阅（lockNodePurchaseSubs）与锁后的判断（resolvePurchase）。
@@ -322,7 +347,7 @@ func (s *Service) resolvePurchase(ctx context.Context, in NodePurchase, pl *purc
 		return nil
 	}
 	if pl.from != nil {
-		usable, err := s.bindingUsable(ctx, in.UserID, *pl.from)
+		usable, err := s.bindingUsable(ctx, in.UserID, *pl.from, in.TrafficBytes != nil)
 		if err != nil {
 			return err
 		}
@@ -352,7 +377,9 @@ func (s *Service) resolvePurchase(ctx context.Context, in NodePurchase, pl *purc
 //     分销销毁被吊销；d721aa2f 之前后台能给终止过的订阅换链接，留下的有效凭据不算；注销账号吊销的一并算上，防御用）。
 //     自然关窗（renewal_window_closed）与换链接（rotated）吊销的不算终止。关窗时没有授权的，链接已吊销，不能用。
 //     不看它此刻还有没有有效授权：续费单待付期间授权到期，付款时原来那份照样能用。
-func (s *Service) bindingUsable(ctx context.Context, userID, subID uuid.UUID) (bool, error) {
+//
+// metered 为真（买的是带限额的，00183）时不看套餐流量：节点只看自己的流量，过期、关窗的那份冻住的流量用完也照样能用。
+func (s *Service) bindingUsable(ctx context.Context, userID, subID uuid.UUID, metered bool) (bool, error) {
 	m, err := s.loadSub(ctx, subID, &userID, repo.NoLock)
 	if errors.Is(err, ErrNotFound) {
 		return false, nil
@@ -368,6 +395,9 @@ func (s *Service) bindingUsable(ctx context.Context, userID, subID uuid.UUID) (b
 		if err != nil || !ok {
 			return false, subErr(err)
 		}
+	}
+	if metered {
+		return true, nil
 	}
 	ex, err := s.repo.TrafficExhausted(ctx, subID, s.clock())
 	return !ex.Any, err
@@ -390,13 +420,18 @@ const (
 // 原来那份生效中，最后一期流量用完回 RenewalTrafficUsedUp，否则能用；不在生效期的按 bindingUsable（冻住的流量没用完能用，
 // 关窗本身不算用不上）；用不上（或 bound 为空、不属于买家）时名下有生效中能放这个节点的那份就能用（履约会改放过去），
 // 没有回 RenewalNoLivePlan。
-func (s *Service) NodeRenewalNotice(ctx context.Context, userID, nodeID uuid.UUID, bound *uuid.UUID) (RenewalNotice, error) {
+//
+// metered 为真（商品带每月流量，00183）时节点不用套餐流量：不回 RenewalTrafficUsedUp，冻住的流量用完也算能用。
+func (s *Service) NodeRenewalNotice(ctx context.Context, userID, nodeID uuid.UUID, bound *uuid.UUID, metered bool) (RenewalNotice, error) {
 	if bound != nil {
 		m, err := s.loadSub(ctx, *bound, &userID, repo.NoLock)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return RenewalUsable, err
 		}
 		if err == nil && StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, s.clock()) == StateLive {
+			if metered {
+				return RenewalUsable, nil
+			}
 			ex, err := s.repo.TrafficExhausted(ctx, *bound, s.clock())
 			if err != nil || !ex.Any || !ex.UntilEnd {
 				return RenewalUsable, err
@@ -404,7 +439,7 @@ func (s *Service) NodeRenewalNotice(ctx context.Context, userID, nodeID uuid.UUI
 			return RenewalTrafficUsedUp, nil
 		}
 		if err == nil {
-			usable, err := s.bindingUsable(ctx, userID, *bound)
+			usable, err := s.bindingUsable(ctx, userID, *bound, metered)
 			if err != nil || usable {
 				return RenewalUsable, err
 			}

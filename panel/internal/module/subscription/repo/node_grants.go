@@ -90,13 +90,14 @@ func (r *Repo) listNodeGrants(ctx context.Context, cond string, arg any) ([]mode
 	return out, nil
 }
 
-// ActiveGrantNodeIDs 是绑在这一份订阅上、当前有效（未收回、未到期）授权的节点 id。永不为 nil。
+// ActiveGrantNodeIDs 是绑在这一份订阅上、当前有效（未收回、未到期）授权的节点 id，带限额且本期用满的不算（00183：用完只停这个节点，
+// 订阅线路里也先不列，清零后回来）。拉取拼线路用；能不能真连由名单定（ActiveGrantsByNodes）。永不为 nil。
 func (r *Repo) ActiveGrantNodeIDs(ctx context.Context, subscriptionID uuid.UUID, now time.Time) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
 	err := r.d.Conn(ctx).Raw(`
-		SELECT node_id FROM node_grants
-		 WHERE subscription_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)
-		 ORDER BY node_id`, subscriptionID, now).Scan(&ids).Error
+		SELECT g.node_id FROM node_grants g
+		 WHERE g.subscription_id = ? AND g.status = 'active' AND (g.expires_at IS NULL OR g.expires_at > ?) AND `+grantTrafficLeft+`
+		 ORDER BY g.node_id`, subscriptionID, now).Scan(&ids).Error
 	if err != nil {
 		return nil, err
 	}
@@ -114,8 +115,10 @@ func (r *Repo) UnbindNodeGrants(ctx context.Context, subscriptionID uuid.UUID, n
 	return res.RowsAffected, nodeGrantErrs.Map(res.Error)
 }
 
-// ActiveGrantsByNodes 是这些节点当前有效、已绑订阅的授权：节点 id → 订阅 id（按订阅 id 升序）。名单用。
-func (r *Repo) ActiveGrantsByNodes(ctx context.Context, nodeIDs []uuid.UUID, now time.Time) (map[uuid.UUID][]uuid.UUID, error) {
+// ActiveGrantsByNodes 是这些节点当前有效、已绑订阅、此刻能用（grantServesCond：带限额的看自己的流量，不限额的看套餐流量）的授权：
+// 节点 id → 订阅 id（按订阅 id 升序）。名单用：订阅因带限额的授权以 grant_only 进了名单时，同一份上不限额的授权不能跟着放行。
+// adminIDs 同 ServingSubscriptions（管理员不看套餐流量）。
+func (r *Repo) ActiveGrantsByNodes(ctx context.Context, nodeIDs []uuid.UUID, now time.Time, adminIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
 	out := map[uuid.UUID][]uuid.UUID{}
 	if len(nodeIDs) == 0 {
 		return out, nil
@@ -124,10 +127,12 @@ func (r *Repo) ActiveGrantsByNodes(ctx context.Context, nodeIDs []uuid.UUID, now
 		NodeID         uuid.UUID
 		SubscriptionID uuid.UUID
 	}
+	serves, servesArgs := grantServesCond(now, adminIDs)
 	err := r.d.Conn(ctx).Raw(`
-		SELECT node_id, subscription_id FROM node_grants
-		 WHERE node_id IN ? AND status = 'active' AND subscription_id IS NOT NULL AND (expires_at IS NULL OR expires_at > ?)
-		 ORDER BY node_id, subscription_id`, nodeIDs, now).Scan(&rows).Error
+		SELECT g.node_id, g.subscription_id FROM node_grants g
+		  JOIN subscriptions s ON s.id = g.subscription_id
+		 WHERE g.node_id IN ? AND g.status = 'active' AND (g.expires_at IS NULL OR g.expires_at > ?) AND `+serves+`
+		 ORDER BY g.node_id, g.subscription_id`, append([]any{nodeIDs, now}, servesArgs...)...).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

@@ -39,6 +39,8 @@ type Service interface {
 	PurgeUsageDaily(ctx context.Context, limit int) (int64, error)
 	// ExpireNodeGrants：把到期的独立节点授权翻成 expired，翻了就推进名单纪元；返回翻了几条。
 	ExpireNodeGrants(ctx context.Context) (int64, error)
+	// RollGrantTraffic：把本期已结束的独立节点流量按购买日清零（00183）；返回清了几条。
+	RollGrantTraffic(ctx context.Context) (int, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -106,10 +108,17 @@ func (m *Module) Periodic() []jobs.Periodic {
 	}
 }
 
-// grantExpire 把到期的独立节点授权翻成 expired；出错原样包装返回（下一分钟再来）。
+// grantExpire 把到期的独立节点授权翻成 expired，再把本期已结束的独立节点流量清零；出错原样包装返回（下一分钟再来）。
 func (m *Module) grantExpire(ctx context.Context, _ *asynq.Task) error {
 	if _, err := m.svc.ExpireNodeGrants(ctx); err != nil {
 		return fmt.Errorf("独立节点授权到期巡检: %w", err)
+	}
+	n, err := m.svc.RollGrantTraffic(ctx)
+	if err != nil {
+		return fmt.Errorf("独立节点流量清零: %w", err)
+	}
+	if n > 0 {
+		plog.From(ctx).Info("node grant traffic rolled", zap.Int("rolled", n))
 	}
 	return nil
 }
