@@ -97,7 +97,7 @@ func TestPGPurgeUser(t *testing.T) {
 	}
 	otherUID := uids[0] + uids[1] + 1_000_000 // 不属于任何订阅的 node_uid，清除时不该被动到
 	mustExec(`INSERT INTO audit_daily (node_uid, day, audit_id, server_id, hits) VALUES (?, current_date, ?, ?, 7)`, otherUID, auditID, auditServer)
-	// 00200（原号 00179）补删的表：在要删的订阅 A、保留的订阅 B 和工单消息上各挂一份（replica 下外键不级联，漏删就是悬空行）
+	// 00202（原号 00179）补删的表：在要删的订阅 A、保留的订阅 B 和工单消息上各挂一份（replica 下外键不级联，漏删就是悬空行）
 	for i, sub := range []uuid.UUID{subA, subB} {
 		mustExec(`INSERT INTO guard_sub_rule_hits (subscription_id, owner_user_id, rule_code, score) VALUES (?, ?, 'pg-rule', 5)`, sub, target.ID)
 		mustExec(`INSERT INTO guard_sub_verdicts (subscription_id, owner_user_id, verdict, score, rules) VALUES (?, ?, 'watch', 5, 1)`, sub, target.ID)
@@ -109,7 +109,7 @@ func TestPGPurgeUser(t *testing.T) {
 	mustExec(`INSERT INTO ticket_message_revisions (message_id, body, version, updated_by)
 		SELECT id, '改过的正文', 2, ? FROM ticket_messages WHERE ticket_id = ?`, target.ID, ticketID)
 	mustExec(`INSERT INTO guard_insider_account_events (user_id, action, reason) VALUES (?, 'add', '测试')`, target.ID)
-	// 注册会话只存明文邮箱：本人的随注销删掉（00200 的触发器，原号 00179），别人的不动
+	// 注册会话只存明文邮箱：本人的随注销删掉（00202 的触发器，原号 00179），别人的不动
 	otherEmail := uniqEmail(t, "purge-other")
 	for _, em := range []string{email, otherEmail} {
 		mustExec(`INSERT INTO registration_sessions (token_hash, email, status, expires_at)

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// 00202 的 Down 删去重键表之前先看有没有「3 天内、却没有对应留档」的键：那是只恢复了核心备份的库
+// 00204 的 Down 删去重键表之前先看有没有「3 天内、却没有对应留档」的键：那是只恢复了核心备份的库
 // （留档表只备结构，恢复后是空的），这时退回旧版本，去重只剩空的留档表，节点 48 小时内重发的同一份会再扣一次。
 // 有就拒绝回退；正常库（键都有留档，或没留档的键已过 3 天）照常退。在事务里执行 Down 文本，结束回滚，不动维护库。
 func TestTrafficReportKeysDownGuard(t *testing.T) {
@@ -17,7 +17,7 @@ func TestTrafficReportKeysDownGuard(t *testing.T) {
 	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
-	source, err := files.ReadFile("00202_traffic_report_keys.sql")
+	source, err := files.ReadFile("00204_traffic_report_keys.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

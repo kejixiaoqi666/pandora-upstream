@@ -6,16 +6,16 @@ import (
 	"testing"
 )
 
-// 00206 在挂 deny_delete 之前清掉已彻底删除用户（purged_identities 有记录）名下保留订阅的 audit_daily 行：
+// 00208 在挂 deny_delete 之前清掉已彻底删除用户（purged_identities 有记录）名下保留订阅的 audit_daily 行：
 // 这些行能经 node_uid → 订阅 → 账号对回那个人；挂上守卫之后就只能等 90 天过期。别人的行、找不到订阅的孤儿行不动。
-// 在事务里先退 00206（Down），造数据，再执行 Up，结束回滚，不动维护库。
+// 在事务里先退 00208（Down），造数据，再执行 Up，结束回滚，不动维护库。
 func TestRouteAuditGuardsPurgeResidue(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
-	source, err := files.ReadFile("00206_route_audit_guards.sql")
+	source, err := files.ReadFile("00208_route_audit_guards.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

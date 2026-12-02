@@ -430,7 +430,7 @@ func TestNodeSpeedLimitMigration(t *testing.T) {
 	}
 }
 
-// 00208 三个售卖入口的发布开关按迁移那一刻库里是否在用来种：空库全关；有数据但不算在用的仍关；在用的种成开。
+// 00210 三个售卖入口的发布开关按迁移那一刻库里是否在用来种：空库全关；有数据但不算在用的仍关；在用的种成开。
 // 每一轮退回它的上一个版本、改数据、再升级，读 feature_switches。
 func TestReleaseBillingSwitchesSeed(t *testing.T) {
 	ctx := context.Background()
@@ -467,7 +467,7 @@ func TestReleaseBillingSwitchesSeed(t *testing.T) {
 		}
 		return v
 	}
-	// 按名字找版本：迁移号与别的线撞号时会改（12-01 从 00181 顺延到 00208），名字不变
+	// 按名字找版本：迁移号与别的线撞号时会改（12-01 从 00181 顺延到 00208，12-02 再到 00210），名字不变
 	manifest, err := Manifest()
 	if err != nil {
 		t.Fatal(err)
@@ -559,7 +559,7 @@ func TestReleaseBillingSwitchesSeed(t *testing.T) {
 	want("都在用", reseed(), true, true, true)
 }
 
-// 旧版订阅地址的发布开关（00184）按库里是不是从 Xboard 迁入的来种：空库种成关（带原因）；
+// 旧版订阅地址的发布开关（00186）按库里是不是从 Xboard 迁入的来种：空库种成关（带原因）；
 // 有迁入的旧订单、或有迁入账号的旧口令哈希，任一成立就种成开（不带原因）。在用的站点升级后旧链接不能被关掉。
 func TestLegacyLinkSwitchSeededByXboardData(t *testing.T) {
 	ctx := context.Background()
@@ -567,7 +567,7 @@ func TestLegacyLinkSwitchSeededByXboardData(t *testing.T) {
 	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
-	source, err := files.ReadFile("00184_subscription_legacy_link_switch.sql")
+	source, err := files.ReadFile("00186_subscription_legacy_link_switch.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

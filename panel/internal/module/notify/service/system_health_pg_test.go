@@ -99,7 +99,7 @@ func TestRaiseSystemAlertPG(t *testing.T) {
 	}
 }
 
-// 收款异常进告警中心：来源 payment（迁移 00183 的 CHECK 放行）、级别警告，同一去重键（同一条渠道事件）只一条。
+// 收款异常进告警中心：来源 payment（迁移 00185 的 CHECK 放行）、级别警告，同一去重键（同一条渠道事件）只一条。
 func TestRaisePaymentAlertPG(t *testing.T) {
 	e := newPG(t)
 	title := "渠道退款没有自动处理：" + uuid.NewString()[:8]

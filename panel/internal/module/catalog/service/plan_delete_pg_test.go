@@ -1,6 +1,6 @@
 package service
 
-// 删除套餐的 PG 集成测试：没用过的物理删除（purge_plan，00175），用过的软删（00192）。
+// 删除套餐的 PG 集成测试：没用过的物理删除（purge_plan，00175），用过的软删（00194）。
 
 import (
 	"context"
@@ -79,7 +79,7 @@ func TestDeletePlanInUseSoftDeletesPG(t *testing.T) {
 		{"plan", `CREATE TABLE t_ref_plan (x uuid REFERENCES plans(id))`, `INSERT INTO t_ref_plan SELECT id FROM plans WHERE id = ?`},
 		{"version", `CREATE TABLE t_ref_ver (x uuid REFERENCES plan_versions(id))`, `INSERT INTO t_ref_ver SELECT id FROM plan_versions WHERE plan_id = ?`},
 		{"price", `CREATE TABLE t_ref_price (x uuid REFERENCES prices(id))`, `INSERT INTO t_ref_price SELECT id FROM prices WHERE plan_id = ?`},
-		// 公告与内容页的定向名单没有外键，00200（原号 00179）起由 purge_plan 单独核对
+		// 公告与内容页的定向名单没有外键，00202（原号 00179）起由 purge_plan 单独核对
 		{"announcement", ``, `INSERT INTO announcements (title, body, target_plan_ids) VALUES ('定向公告', '只给这个套餐', ARRAY[?::uuid])`},
 		{"content_page", ``, `INSERT INTO content_pages (slug, kind, version, title, body, visibility, status, target_plan_ids)
 			SELECT 'pg-' || left(id::text, 8), 'page', 1, '定向页面', '只给这个套餐看的页面', 'authenticated', 'draft', jsonb_build_array(id::text)

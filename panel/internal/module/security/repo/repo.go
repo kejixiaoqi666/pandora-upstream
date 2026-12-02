@@ -258,7 +258,7 @@ func (r *Repo) PurgePullDaily(ctx context.Context, before time.Time, limit int) 
 	return res.RowsAffected, res.Error
 }
 
-// PurgeGatewayHistory 调库函数 purge_guard_gateway_history(before, limit)（只追加表，迁移 00198），返回删除行数。
+// PurgeGatewayHistory 调库函数 purge_guard_gateway_history(before, limit)（只追加表，迁移 00200），返回删除行数。
 func (r *Repo) PurgeGatewayHistory(ctx context.Context, before time.Time, limit int) (int64, error) {
 	var n int64
 	err := r.d.Conn(ctx).Raw("SELECT purge_guard_gateway_history(?, ?)", before, limit).Scan(&n).Error

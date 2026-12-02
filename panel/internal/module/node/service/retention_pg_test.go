@@ -161,7 +161,7 @@ func TestPurgeRetentionFloorPG(t *testing.T) {
 		 load1_cp, load5_cp, load15_cp, net_rx_bytes, net_tx_bytes, tcp_conns, uptime_sec)
 	VALUES (?, now() - interval '3 days', 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0)`, f.server)
 
-	// 库函数的最后一道闸是 7 天（00198，与设置的下限一致）：调用方传 now() 也只删 7 天以前的
+	// 库函数的最后一道闸是 7 天（00200，与设置的下限一致）：调用方传 now() 也只删 7 天以前的
 	before := e.count(t, ctx, `SELECT count(*) FROM node_metrics WHERE recorded_at < now() - interval '7 days'`)
 	var n int
 	if err := e.row(ctx, `SELECT purge_node_metrics(now(), 10000)`).Scan(&n); err != nil {
@@ -196,7 +196,7 @@ func TestPurgeRetentionFloorPG(t *testing.T) {
 		t.Fatalf("10 天前正常的上报应删掉，剩 %d", left)
 	}
 
-	// 去重键的闸是 3 天（00202）：调用方传 now() 也只删 3 天以前的；71 小时的留下，4、5 天的删
+	// 去重键的闸是 3 天（00204）：调用方传 now() 也只删 3 天以前的；71 小时的留下，4、5 天的删
 	for _, k := range []struct{ id, age string }{{"k-2d", "2 days"}, {"k-71h", "71 hours"}, {"k-4d", "4 days"}, {"k-5d", "5 days"}} {
 		e.mustExec(t, ctx, `INSERT INTO node_traffic_report_keys (server_id, report_id, received_at, content_sha256)
 			VALUES (?, ?, now() - interval '`+k.age+`', decode(?, 'hex'))`, f.server, k.id, zeroHash)

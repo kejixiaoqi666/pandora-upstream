@@ -15,11 +15,11 @@ end='([^A-Za-z0-9_]|$)'
 
 # 整个文件都是例外的
 excluded=(
-  # 已执行过的迁移正文不改（00185 本身是改名迁移，Down 里要写回旧键）
+  # 已执行过的迁移正文不改（00187 本身是改名迁移，Down 里要写回旧键）
   ':(exclude,glob)panel/db/migrations/000[0-9][0-9]_*.sql'
   ':(exclude,glob)panel/db/migrations/001[0-7][0-9]_*.sql'
-  ':(exclude,glob)panel/db/migrations/0018[0-5]_*.sql'
-  # 00185 的往返用例：先退回旧键造数
+  ':(exclude,glob)panel/db/migrations/0018[0-7]_*.sql'
+  # 00187 的往返用例：先退回旧键造数
   ':(exclude)panel/db/migrations/customer_rename_test.go'
   # 术语表讲改名本身，与本脚本
   ':(exclude)docs/glossary.md'

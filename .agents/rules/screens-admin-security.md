@@ -33,5 +33,5 @@ globs:
   - 排序都是降序、由后端排（`SUB_SORTS` / `ACC_SORTS`，列 key 与 sort 值一致）；订阅排行的「地区数」只在本页内排（`sortByRegions`）。
   - schema 与 `identity/handler/trace.go` 的 DTO 逐键一致、全部必有；假后端在 `dev/mock/admin/security-trace.ts`，由审计行与拉取日志现算（与访问日志、审计页对得上，口径与不同处见 frontend-mock），校验文案与 Go 相同。
 - 「日志」页签的「高级」里有「规则审计」（`AuditRulesView.tsx`，数据层 `audit-rules.ts`，`GET v1/guard/audit-rules?days=`，今天 / 近 7 / 30 / 90 天）：每个审计名的命中次数、涉及订阅数、命中最多的订阅（后端给命中最多的 10 份订阅，逐份列出称呼（没有就写「订阅 …」加订阅号末 8 位）与主人邮箱，不按账号合并：只有前 10 份时合并出来的不是账号排行，订阅多、每份都没进前 10 的账号会整个漏掉，审查 12-01 实跑过反例；单行放不下截断、悬停看全文，邮箱链到用户详情，查不到写「已删除的账号」）。只有次数，不记访问内容，所以不写查看审计。说明在 `PAGE_HELP['security:logs/audit-rules']`。
-- 三个安全降级开关（`security.access_evidence`、`security.device_probe`、`security.ip_intel_fetch`，00207）的说明在 `SWITCH_META`：访问留证写清记录了什么、切换后节点自动重连一次；设备特征写明当前用户端没有上报入口。
-- `node.geosite_fetch`（00204，种为开）是分流「域名分类」要的 v2fly 域名表下载，说明写清只在有规则用到时才下载、没数据时只有用到它的节点暂缓下发（同一台服务器上别的节点照常）。
+- 三个安全降级开关（`security.access_evidence`、`security.device_probe`、`security.ip_intel_fetch`，00209）的说明在 `SWITCH_META`：访问留证写清记录了什么、切换后节点自动重连一次；设备特征写明当前用户端没有上报入口。
+- `node.geosite_fetch`（00206，种为开）是分流「域名分类」要的 v2fly 域名表下载，说明写清只在有规则用到时才下载、没数据时只有用到它的节点暂缓下发（同一台服务器上别的节点照常）。

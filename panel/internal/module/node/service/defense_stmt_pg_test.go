@@ -59,7 +59,7 @@ func newWiredDefenseEnv(t *testing.T) (*securitysvc.Service, *trafficEnv, contex
 
 func TestDefenseStatementCountsPG(t *testing.T) {
 	sec, e, ctx := newWiredDefenseEnv(t)
-	// 节点防御缺省关（迁移 00207），关着时自动判定读完开关就返回；这里量的是打开以后的语句数
+	// 节点防御缺省关（迁移 00209），关着时自动判定读完开关就返回；这里量的是打开以后的语句数
 	e.mustExec(t, ctx, `UPDATE node_defense_settings SET mode = 'enforce' WHERE id`)
 	server := seedTrafficServer(t, ctx, e)
 	// 总览、告警与规则同步只列在役服务器（2026-11-29），种子默认是草稿，这里设成 ready 才量得到按服务器的批量读

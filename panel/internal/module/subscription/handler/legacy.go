@@ -16,7 +16,7 @@ import (
 // 入口挂在订阅域名上（domainrole 把这条路径归为订阅类）；用户原来的订阅网关把请求转发到这里即可。
 //
 // 缺省关：令牌在查询串里（会进沿途的访问日志），路径本身又是 Xboard 的指纹，只有从 Xboard 迁入的站点才需要。
-// 由发布开关 release.subscription.legacy_link 控制（迁移 00184：库里有从 Xboard 迁入的数据就种成开，新装的库种成关；后台「安全 → 开关」可改），
+// 由发布开关 release.subscription.legacy_link 控制（迁移 00186：库里有从 Xboard 迁入的数据就种成开，新装的库种成关；后台「安全 → 开关」可改），
 // 挂在公开引擎的 NoRoute 上（LegacyNoRoute），不注册成路由。
 const legacySubscribePath = "/api/v1/client/subscribe"
 

@@ -4,14 +4,14 @@
 --   删掉的订阅与因订单、礼品卡引用而保留的订阅，命中汇总都留下来，保留的那份还能经 node_uid 对回这个用户。
 --   改成在删订阅之前按同一批 node_uid（v_uids）删 audit_daily，预览 user_purge_counts 的 subscription_logs 同步算上它。
 -- audit_reports 只有（服务器, report_id, 次数），不带账号，不用清；audit_names 是审计名配置，与用户无关。
--- 函数其余部分与 00200_purge_fill_gaps 逐字相同（两个文件原号 00179、00200，M3 顺延为 00200、00201，先后不变）。
+-- 函数其余部分与 00202_purge_fill_gaps 逐字相同（两个文件原号 00179、00200，M3 顺延为 00200、00201，Y1 再顺延为 00202、00203，先后不变）。
 -- 不回填：现在没有任何代码写 audit_daily，在朋友生产库升级前另有预检要求三张审计表为 0 行，不存在以前漏清的行。
 --   预检任一结果不为 0（三张审计表的行数、node_routes 里 audit_id 非空的行数）：停下，不按这个方案升级，先问再升；从预检到升级期间停写。
 --   那时先查朋友那边的彻底删除有没有清过 audit_daily；能直接删的只有找不到订阅的孤儿行（node_uid 在 subscriptions 里查不到的）。
 --
 -- 锁与耗时：CREATE OR REPLACE FUNCTION 只改目录，瞬间完成。
 -- 预检：本迁移自身无需；朋友生产库升级前的审计表预检见上一段与 PR #85 的升级说明。
--- 失败回滚：整个迁移一个事务，失败整笔回滚，函数仍是 00200（purge_fill_gaps）版；排查后重试。
+-- 失败回滚：整个迁移一个事务，失败整笔回滚，函数仍是 00202（purge_fill_gaps）版；排查后重试。
 -- 部署后照常重跑 panel/deploy/configure-app-role.sql（函数名与签名没变，登记不用改；CREATE OR REPLACE 保留原有授权）。
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
@@ -175,7 +175,7 @@ BEGIN
   -- 提现收款账号：只留占位（列有非空与长度检查）
   UPDATE withdrawals SET payout_sealed = '\x00'::bytea WHERE user_id = p_user;
 
-  -- replica 期间外键不跑：核对没有任何外键还指着删掉的订阅、工单、工单消息（00200 起按 pg_constraint 逐条查，
+  -- replica 期间外键不跑：核对没有任何外键还指着删掉的订阅、工单、工单消息（00202 起按 pg_constraint 逐条查，
   -- 以后新加的表不用再改这里；表名经 regclass 输出、列名经 %I，都取自系统目录，值经 USING 传）
   FOR v_fk IN
     SELECT c.conrelid::regclass AS tbl, c.confrelid::regclass AS ref, a.attname AS col
@@ -210,7 +210,7 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose Down
--- 两个函数逐字退回 00200（purge_fill_gaps）版（不清 audit_daily）。Up 期间已经清掉的命中汇总回不来（是已彻底删除用户的数据，本就该删）。
+-- 两个函数逐字退回 00202（purge_fill_gaps）版（不清 audit_daily）。Up 期间已经清掉的命中汇总回不来（是已彻底删除用户的数据，本就该删）。
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 
@@ -371,7 +371,7 @@ BEGIN
   -- 提现收款账号：只留占位（列有非空与长度检查）
   UPDATE withdrawals SET payout_sealed = '\x00'::bytea WHERE user_id = p_user;
 
-  -- replica 期间外键不跑：核对没有任何外键还指着删掉的订阅、工单、工单消息（00200 起按 pg_constraint 逐条查，
+  -- replica 期间外键不跑：核对没有任何外键还指着删掉的订阅、工单、工单消息（00202 起按 pg_constraint 逐条查，
   -- 以后新加的表不用再改这里；表名经 regclass 输出、列名经 %I，都取自系统目录，值经 USING 传）
   FOR v_fk IN
     SELECT c.conrelid::regclass AS tbl, c.confrelid::regclass AS ref, a.attname AS col

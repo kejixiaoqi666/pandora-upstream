@@ -10,7 +10,7 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 )
 
-// 00188：不是新装的库（users 或 subscriptions 有行）种「两组预置开着」，内容与 settings 的缺省（除开关外）逐项相同；
+// 00190：不是新装的库（users 或 subscriptions 有行）种「两组预置开着」，内容与 settings 的缺省（除开关外）逐项相同；
 // 新装库不写行（代码缺省两组关着）。不只 Xboard 迁入站：升级前每个站的订阅都写死带这两组。每个子用例在回滚事务里先 Down 再摆数据再 Up。
 func TestRuleGroupsSeededOnExistingSites(t *testing.T) {
 	ctx := context.Background()
@@ -18,7 +18,7 @@ func TestRuleGroupsSeededOnExistingSites(t *testing.T) {
 	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
-	source, err := files.ReadFile("00188_subscription_rule_groups.sql")
+	source, err := files.ReadFile("00190_subscription_rule_groups.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

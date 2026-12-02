@@ -72,7 +72,7 @@ chmod 0755 "$T/bin"/*
 #   THEIRS=n 迁移 n 是另一份（别人的同号迁移，内容不同）；NOVERIFY 像 P4b 之前或别人构建的程序（同实测的旧程序）：
 #   migrate --help 里没有 verify，verify 与 manifest 打印帮助、退 0，verify --upto 报 unknown flag、退 1，
 #   执行迁移不记账、不对账，down 不认 --to；HELPFAIL 别的子命令照常，只有 migrate --help 执行失败（退 126，同没有执行权限）；
-#   DOWNGUARD=n 时 $T/guard 在就拒绝退迁移 n（像 00202 的 Down 守卫：已退掉的照常记账，停在 n）。
+#   DOWNGUARD=n 时 $T/guard 在就拒绝退迁移 n（像 00204 的 Down 守卫：已退掉的照常记账，停在 n）。
 #   verify 同真程序：结论打在 stdout，非零退出时再往 stderr 打一行错误
 cat >"$T/fakepandora.sh" <<'FAKE'
 self="$1"; shift
@@ -683,7 +683,7 @@ run PANDORA_UPGRADE_TREE="$T/v1" PANDORA_UPGRADE_CONFIRM_DOWN=1 bash "$UP" insta
 [ "$(db_top)" = 3 ] && [ "$(bin_max)" = 3 ] || fail '23d: 没回到 v1'
 grep -q 'migrate down --to 3（从 5）' "$T/out" || fail '23d: 应一次 down --to 3'
 
-# 24. 手动 rollback 退迁移时被守卫拒绝（像只恢复过核心备份后 3 天内退 00202）：服务已停、程序没换，
+# 24. 手动 rollback 退迁移时被守卫拒绝（像只恢复过核心备份后 3 天内退 00204）：服务已停、程序没换，
 #     提示要给出 install 当前版本把服务起回来的命令、之后回到 v1 走 install，不能叫人恢复升级前的备份
 reset
 make_tree "$T/v2" v2.0.0 5 DOWNGUARD=4

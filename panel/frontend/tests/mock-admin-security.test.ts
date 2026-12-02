@@ -218,9 +218,9 @@ describe('mock api · admin security and operations', () => {
     const list = switchesResponse.parse(raw).switches
     expect(list).toHaveLength(15)
     expect(list.map((s) => s.code)).toEqual(['admin.writes', 'auth.registration', 'billing.checkout', 'marketing.giftcard.redeem', 'node.geosite_fetch', 'notify.defense_telegram', 'notify.email', 'release.billing.node_shop', 'release.billing.onchain', 'release.billing.traffic_boost', 'release.security.insider_group', 'release.subscription.legacy_link', 'security.access_evidence', 'security.device_probe', 'security.ip_intel_fetch'])
-    // 00207：会留下用户行踪或出网的三项，新装是暂停的
+    // 00209：会留下用户行踪或出网的三项，新装是暂停的
     expect(list.filter((s) => s.code.startsWith('security.')).every((s) => !s.enabled && s.reason)).toBe(true)
-    // 00204：域名分类数据下载种成开
+    // 00206：域名分类数据下载种成开
     expect(list.find((s) => s.code === 'node.geosite_fetch')).toEqual({ code: 'node.geosite_fetch', enabled: true, reason: null })
     // 00171：防御告警发 Telegram 种成关
     expect(list.find((s) => s.code === 'notify.defense_telegram')).toEqual({ code: 'notify.defense_telegram', enabled: false, reason: '缺省关闭，管理员确认后在后台打开' })

@@ -1,6 +1,6 @@
 package service
 
-// 分流规则审计（audit.go）与它的守卫、清理函数（迁移 00206）的 PostgreSQL 集成测试。
+// 分流规则审计（audit.go）与它的守卫、清理函数（迁移 00208）的 PostgreSQL 集成测试。
 
 import (
 	"context"
@@ -129,7 +129,7 @@ func TestAuditIngestIdempotentAndReadsPG(t *testing.T) {
 	}
 }
 
-// 追加写守卫（00206）：上报登记不许改不许删，日汇总可以累加、不许删；清理只能走库函数。
+// 追加写守卫（00208）：上报登记不许改不许删，日汇总可以累加、不许删；清理只能走库函数。
 func TestAuditTablesGuardedPG(t *testing.T) {
 	e, ctx, server := newEnv(t)
 	ids, err := e.svc.EnsureAuditNames(ctx, []string{"pg-guard"})

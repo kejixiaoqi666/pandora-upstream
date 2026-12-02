@@ -64,9 +64,9 @@ func TestParseServerRegion(t *testing.T) {
 	}
 }
 
-// 迁移 00187 的三张表（iso、names、subdivisions）与 Go 的逐条一致。
+// 迁移 00189 的三张表（iso、names、subdivisions）与 Go 的逐条一致。
 func TestServerRegionTablesMatchMigration(t *testing.T) {
-	raw, err := os.ReadFile("../../../../db/migrations/00187_server_region_code_city.sql")
+	raw, err := os.ReadFile("../../../../db/migrations/00189_server_region_code_city.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

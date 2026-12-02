@@ -40,6 +40,8 @@ ALLOW = [
     # 跑过 P4b 分支程序的开发库，迁移账表里记着的改号前的文件名
     (r"\.agents/rules/panel-migrations\.md", "00179_purge_fill_gaps.sql"),
     (r"\.agents/rules/panel-migrations\.md", "00200_purge_route_audit.sql"),
+    # Y1 改号前的开发库，账表里记着的 00209 的旧文件名（现在是 00211）
+    (r"\.agents/rules/panel-migrations\.md", "00209_retention_keep_traffic_reports.sql"),
     # Playwright 失败时生成在产物里的文件
     (r"\.agents/rules/frontend-browser-e2e\.md|\.agents/skills/ci-triage/SKILL\.md", "error-context.md"),
 ]

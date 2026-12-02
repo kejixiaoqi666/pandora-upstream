@@ -22,7 +22,7 @@ globs:
 - 用户端首页（10-20）：未登录访客打开用户端根 `/` 时，入口页 `<div id="root">` 前有服务端渲染的首页片段（站点名、标语、介绍、在售套餐与价格、常见问题、登录 / 注册入口；只做中文）。登录 / 注册入口按 settings 的注册方式出（10-21：关闭时只给登录、套餐卡「登录后购买」，仅凭邀请码时注明需要邀请码）。站点名、标语取本模块的 `PageMeta` 快照；开关、介绍、常见问题是系统设置的 home 组（settings `home.go`，后台「设置 › 站点」的首页卡）；套餐取 catalog 的匿名目录。组装在 `internal/app/customer_home.go`，渲染在 `internal/pkg/webapp/home.go`（`WithHome`），本模块不碰首页。首页开关关着时 `/` 就是登录页；收录开关（`site.allow_indexing`）照旧缺省关，与首页开关互不影响。
 - 同一时刻只有一套主题生效（部分唯一索引 `site_themes_one_active` 兜底）。内置主题不能原地改，只能另存为（`Create` 为 true，撞已有 code 回 409，不覆盖别人的主题）；内置主题与生效中的主题都删不掉（`DeleteTheme`）。
 - 主题没有自定义 CSS（10-14 删掉，用户端 CSP 也不允许注入 `<style>`）：请求带 `custom_css` 按未知字段回 400，保存主题成功只回 `{saved:true}`；要做得先有 CSS 净化方案并过安全评审。
-- 插槽 HTML 经 `SanitizeHTML` 净化后才落库，被丢掉的内容回给管理员；插槽位 `SlotCatalog` 写在代码里，与前端挂载点、迁移里 `slot_key` 的 CHECK 三处同步改。现有 5 个，键以 `customer.` 开头（10-21 删了侧栏附加位与页脚两个插槽；N1 的 00185 把键前缀从旧名改成 `customer.`），CHECK 最新一次在 00185，`TestSlotCatalogMatchesMigration` 读这份迁移做集合比较；再改 CHECK 时把用例里的迁移路径换成新的。
+- 插槽 HTML 经 `SanitizeHTML` 净化后才落库，被丢掉的内容回给管理员；插槽位 `SlotCatalog` 写在代码里，与前端挂载点、迁移里 `slot_key` 的 CHECK 三处同步改。现有 5 个，键以 `customer.` 开头（10-21 删了侧栏附加位与页脚两个插槽；N1 的 00187 把键前缀从旧名改成 `customer.`），CHECK 最新一次在 00187，`TestSlotCatalogMatchesMigration` 读这份迁移做集合比较；再改 CHECK 时把用例里的迁移路径换成新的。
   - 白名单（`service/sanitize.go`）：全局只放行 `class` 和 `title`，不放 `style`（能做透明层盖住支付按钮）；`class` 只留 `slot-` 开头的类名（`cleanClass`，其余类名丢掉、元素保留——用户端有 `ph-` 等全局样式类，任意类名能蹭全局样式做覆盖层）
   - `img` 的 src（`safeSrc`）只放行 `/` 开头（不含 `//`）的站内路径与 `data:image/{png,jpeg,gif,webp};base64,`，与用户端 CSP `img-src 'self' data:` 对齐，不放 http/https、不放 svg
   - 链接 href（`safeHref`）放行 http/https/mailto、站内路径与 `#` 锚点，不放 `data:`；地址里 `#` 后面去掉开头所有 `/` 以 `quick-login`、`mail-login` 开头的整条 href 丢掉（`isLoginLink`，防诱导访客登进别人的账号；对 http(s) 链接同样适用）

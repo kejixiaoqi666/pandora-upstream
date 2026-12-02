@@ -20,8 +20,8 @@
 # 空间：开始前分区空闲不少于线上库体积的 3 倍；解密、恢复、新建对照库、migrate up 之后再核绝对剩余，低于「线上库体积 + 1 GiB」就停。
 # 「流量上报留档」：升级后与再次升级后，生效的天数（有行取行，没有取缺省 7）内装不下库里所有干净的上报就判失败，
 # 报出会被删掉的行数（不看发布包带不带那个迁移）。
-# 退回后的关键表与 settings 要与升级前完全相同（严格比较）。约定：种设置的迁移（如 00209 种留档 31），Down 必须删掉
-# 自己种的那一行（00209 按 value = 31、updated_by 为空删），否则退回演练在这里判红。
+# 退回后的关键表与 settings 要与升级前完全相同（严格比较）。约定：种设置的迁移（如 00211 种留档 31），Down 必须删掉
+# 自己种的那一行（00211 按 value = 31、updated_by 为空删），否则退回演练在这里判红。
 # 被停（TERM）时脚本自己清理；中途要停用 systemctl stop <单元>（信号给整个 cgroup）：只给 bash 发 TERM 时，它要等手上的
 # pg_restore、migrate 跑完才处理信号；主进程被 kill -9 时 shell 的 trap 不会跑，靠单元的 ExecStopPost（systemd 在主进程以任何方式
 # 退出后都会跑它）。断电、重启时什么都跑不了：锁在 /run 里随重启消失，临时目录还在，下一轮 host 开始前会先清掉，
@@ -67,7 +67,7 @@ cmd_run() {
   [ -f "$pkg" ] && [ -f "$pkg.sha256" ] || { echo "用法：rehearse.sh run <发布包.tar.gz>（同目录要有 <包>.sha256）" >&2; exit 64; }
   [[ "${pkg##*/}" =~ ^pandora-panel_[A-Za-z0-9._-]+_linux_(amd64|arm64)\.tar\.gz$ ]] || { echo "rehearse: 发布包名不对：${pkg##*/}" >&2; exit 64; }
   export SSH_AUTH_SOCK="${SSH_AUTH_SOCK_PROD:-$HOME/.ssh/prod/agent.sock}"
-  # 只读：线上遥测表的行数（迁移 00202 回填要读 node_traffic_reports 最近 3 天的行，核心备份里它只有结构）
+  # 只读：线上遥测表的行数（迁移 00204 回填要读 node_traffic_reports 最近 3 天的行，核心备份里它只有结构）
   # 连同线上库的迁移最高号：备份要是比它旧（备份之后又跑过迁移），演练的就不是线上的样子，面板机侧会拒绝
   counts="$(ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA -F ' ' -c \"SELECT (SELECT n_live_tup FROM pg_stat_user_tables WHERE relname = 'node_traffic_reports'), (SELECT count(*) FROM node_traffic_reports WHERE received_at >= now() - interval '3 days'), (SELECT coalesce(ceil(extract(epoch FROM now() - min(received_at)) / 86400), 3)::int FROM node_traffic_reports), (SELECT coalesce(max(version_id), 0) FROM goose_db_version WHERE is_applied)\"")"
   [[ "$counts" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]] || { echo "rehearse: 读不出线上遥测表的行数与迁移最高号：$counts" >&2; exit 1; }
@@ -352,7 +352,7 @@ disk_ok() {
   (( f >= FLOOR )) || die "$1之后分区只剩 $((f / 1048576)) MB，低于底线 $((FLOOR / 1048576)) MB（线上库体积 + 1 GiB）：停下，临时库与解密文件在退出时清掉"
 }
 # 「流量上报留档」：升级后生效的天数（settings 有这一行就取它，没有取代码缺省 7）比库里最老的、没有问题的上报
-# （invalid_count、unlisted_count 都是 0，与迁移 00209 同一口径；有问题的上报不管设置都至少留 31 天）还短，就判失败，
+# （invalid_count、unlisted_count 都是 0，与迁移 00211 同一口径；有问题的上报不管设置都至少留 31 天）还短，就判失败，
 # 并报出 worker 第一次清理（每天 03:44 UTC）会删掉的行数。不看发布包带没带那个迁移：不管哪一版，会删上报就不能上线
 retention_ok() {
   local v days n
@@ -461,7 +461,7 @@ cmd_host() {
   log "恢复：$(since "$t0") 秒，库 $(q "SELECT pg_size_pretty(pg_database_size('pandora'))")；解密出来的备份已删"
   disk_ok "恢复"
 
-  # 遥测表：核心备份只带结构。迁移 00202 回填要读 node_traffic_reports 最近 3 天，按线上的行数与时间分布造（数据是造的）
+  # 遥测表：核心备份只带结构。迁移 00204 回填要读 node_traffic_reports 最近 3 天，按线上的行数与时间分布造（数据是造的）
   local total="${REHEARSE_NTR_TOTAL:-0}" d3="${REHEARSE_NTR_3D:-0}" span="${REHEARSE_NTR_SPAN_DAYS:-3}"
   [[ "$total$d3$span" =~ ^[0-9]+$ ]] || die "遥测行数不是数字"
   (( d3 <= total )) || d3="$total"; (( span > 3 )) || span=4

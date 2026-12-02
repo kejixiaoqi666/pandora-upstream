@@ -34,7 +34,7 @@ describe('mock api · admin node defense', () => {
     expect(o.top_sources.map((s) => s.class.kind)).toEqual(expect.arrayContaining(['datacenter', 'scanner', 'unknown']))
     expect(o.ip_intel).toMatchObject({ loaded: true, failures: 0, fell_back: false, stale: false })
     expect(o.ip_lists.map((l) => l.name)).toEqual(['list_tor_exit', 'list_aws', 'list_gcp'])
-    // 种子里「暂停下载外部 IP 情报」开着（同迁移 00207 的新装缺省）
+    // 种子里「暂停下载外部 IP 情报」开着（同迁移 00209 的新装缺省）
     expect(o.ip_intel_fetch_paused).toBe(true)
     expect(o.top_sources.some((s) => s.class.kind === 'tor')).toBe(true)
     // 画像：分数等于证据之和（夹到 0–100），档位与分数一致；读不到的来源为 null

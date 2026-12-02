@@ -29,7 +29,7 @@ globs:
 - 入组锁序（`AddInsiderAccount`）：账号咨询锁 `guard:insider:<用户 id>` → 追加事件 → 提交前先标进快照（`markInsider` pending）→ subscription `RotateNodeIdentities` 换掉他全部订阅的节点身份 → 审计；失败撤下。移出提交后才从快照撤下。不能把自己加进去。
 
 ## 节点防御
-- 迁移 00207 让会留下行踪或主动拦人的功能新装缺省不工作：节点防御全局 `mode` 列缺省 off，全局那一行只在「没人用过」（revision = 1、group_revision = 0、没保存过策略、没有池覆盖、没有规则、30 天内没有防御状态上报）时改成 off；三个降级开关见迁移注释。用过的部署升级后保持原样。策略 `greylist` 缺省 off（旧版节点不认识 Grey 操作会整包拒收，先升级节点再开），`cn_datacenter` 种为 monitor。
+- 迁移 00209 让会留下行踪或主动拦人的功能新装缺省不工作：节点防御全局 `mode` 列缺省 off，全局那一行只在「没人用过」（revision = 1、group_revision = 0、没保存过策略、没有池覆盖、没有规则、30 天内没有防御状态上报）时改成 off；三个降级开关见迁移注释。用过的部署升级后保持原样。策略 `greylist` 缺省 off（旧版节点不认识 Grey 操作会整包拒收，先升级节点再开），`cn_datacenter` 种为 monitor。
 - 生效档位：全局与权限组覆盖逐级取最保守的一档；节点本机 `defense.json` 的总开关是上限。改全局开关与池覆盖推进修订号并 `MarkConfigChanged`（node 在提交后推配置纪元）；规则（建、确认、撤销、决策引擎新建）、策略、「自己的机器」改动提交后由 `publishQuietly` 当场重新签发，失败只记日志、等每分钟的签发任务重试；人工豁免增删不当场签，等下一轮签发任务。
 - 签发（`PublishDefenseRules`，任务 `node:defense_publish` 每分钟）：事务级咨询锁 `LockDefenseCompile` → 清到期规则 → 编译 → 内容没变且 6 小时内签过就不发 → 写 `node_defense_bundle`（序号被别的实例推进回 409）→ `MarkConfigChanged`。任何一步出错旧包不动。
 - 封禁前缀一律过 `FilterDenyPrefixes`（`service/defense_exempt.go`）：与自家服务器（实时推导）、人工豁免重叠的整条剔掉；读豁免失败整次编译放弃。「自己的机器」（`node_defense_own_sources`）只是标记、不是豁免。灰名单级别只有 L2 / L3，永远不丢弃连接。
@@ -41,7 +41,7 @@ globs:
 - 场景编号与 REALITY 子原因只追加：`panel/internal/pkg/defprofile`（`Scenario*`、`RealityDetail*`）、`DefenseScenarioNames`（`service/defense_overview.go`，守卫 `node/wire/defense_scenarios_test.go`）、pdnd `kernel/defense_signal.go`、`internal/reality` 的 `RejectDetail` 四处一致。
 
 ## 保留期与清理
-- 保留天数每次现读后台「数据保留」设置（settings 的 `retention` 组，B1 起）。worker 的 asynq 任务 `retention:security`（`task/task.go`，`@every 1h`）调 `PurgeRetention`（`service/service.go`）清：`guard_events`、`guard_probe_daily` 按 `guard_events_days`（缺省 30），`guard_hourly`、`guard_pull_daily`、`guard_gateway_history` 按 `guard_rollup_days`（400），`guard_login_sources` 90 天，到期的 `guard_rules` 行；网关历史经 SECURITY DEFINER 函数 `purge_guard_gateway_history`（事件时间与导入时间都早于截止才删，00198）。读设置失败这一轮不清；某一步失败接着清别的，最后一起返回错误。前三张分批删（`jobs.PurgeInBatches`），每轮删到批数上限由 jobs 的积压中间件记当天一笔，连续 3 天进告警中心（B1 起从 serve 的 `Run` 循环挪到 worker，就是为了接上这个告警）。
+- 保留天数每次现读后台「数据保留」设置（settings 的 `retention` 组，B1 起）。worker 的 asynq 任务 `retention:security`（`task/task.go`，`@every 1h`）调 `PurgeRetention`（`service/service.go`）清：`guard_events`、`guard_probe_daily` 按 `guard_events_days`（缺省 30），`guard_hourly`、`guard_pull_daily`、`guard_gateway_history` 按 `guard_rollup_days`（400），`guard_login_sources` 90 天，到期的 `guard_rules` 行；网关历史经 SECURITY DEFINER 函数 `purge_guard_gateway_history`（事件时间与导入时间都早于截止才删，00200）。读设置失败这一轮不清；某一步失败接着清别的，最后一起返回错误。前三张分批删（`jobs.PurgeInBatches`），每轮删到批数上限由 jobs 的积压中间件记当天一笔，连续 3 天进告警中心（B1 起从 serve 的 `Run` 循环挪到 worker，就是为了接上这个告警）。
 - 行为命中与判定 7 天没再命中就删（每轮 `RunBehavior` 末尾）。`ReplaceRuleHits` 只写有变化的行（新命中插入、不再命中删除、分数或证据变了或 `last_seen` 旧过 `ruleHitRefresh` 才更新），不整批删了重插：整批重写让这张小表涨到几十 MB。
 - 节点防御的表由 node 的 `retention:node` 任务委托 `PurgeDefenseRetention`（`service/defense_retention.go`）：小时汇总按 `defense_hourly_days`（缺省 30，下限 30：来源画像与回放按 30 天窗口读；总览窗口上限跟着它），`node_defense_daily` 按 `guard_rollup_days`，批次号水位 3 天、认证来源 30 天；`node_defense_rules` 永久保留（IP 情报页靠它）。
 - `guard_cases` 与快照没有定时清理，彻底清除用户时由 `purge_user_data` 删。

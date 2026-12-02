@@ -1,7 +1,7 @@
 package service
 
-// 服务器地区的规整：库里分开存国家代码（ISO 3166-1 两位）与城市（迁移 00187，显示规范「旗 + MY 马来西亚」）。
-// 后台录入与接入时按 IP 识别的结果都经这里规整再存；识别口径与迁移 00187 的一次性回填相同，
+// 服务器地区的规整：库里分开存国家代码（ISO 3166-1 两位）与城市（迁移 00189，显示规范「旗 + MY 马来西亚」）。
+// 后台录入与接入时按 IP 识别的结果都经这里规整再存；识别口径与迁移 00189 的一次性回填相同，
 // 三张表逐条一致（TestServerRegionTablesMatchMigration 钉住），改一边就改另一边。
 
 import (
@@ -20,7 +20,7 @@ const (
 	serverControlCharsMessage = "不能包含控制字符"
 )
 
-// serverISOCodes 是 ISO 3166-1 正式分配的两位代码（与迁移 00187 的 iso 一致）；UK 另记成 GB。
+// serverISOCodes 是 ISO 3166-1 正式分配的两位代码（与迁移 00189 的 iso 一致）；UK 另记成 GB。
 var serverISOCodes = func() map[string]bool {
 	out := map[string]bool{}
 	for _, c := range strings.Fields("AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW") {
@@ -29,7 +29,7 @@ var serverISOCodes = func() map[string]bool {
 	return out
 }()
 
-// serverRegionNames 是国家 / 地区名（小写）→ 代码，与迁移 00187 的 names 逐条一致。
+// serverRegionNames 是国家 / 地区名（小写）→ 代码，与迁移 00189 的 names 逐条一致。
 var serverRegionNames = map[string]string{
 	"香港": "HK", "中国香港": "HK", "中国 香港": "HK", "香港特别行政区": "HK", "中国香港特别行政区": "HK", "中国 香港特别行政区": "HK", "hong kong": "HK", "hongkong": "HK", "hong kong sar": "HK", "china hong kong": "HK",
 	"澳门": "MO", "澳門": "MO", "中国澳门": "MO", "中国 澳门": "MO", "澳门特别行政区": "MO", "中国 澳门特别行政区": "MO", "macau": "MO", "macao": "MO", "china macau": "MO", "china macao": "MO",
@@ -88,7 +88,7 @@ var serverRegionNames = map[string]string{
 	"尼日利亚": "NG", "nigeria": "NG",
 }
 
-// serverSubdivisions 是各国常见的一级行政区英文名（小写），与迁移 00187 的 subdivisions 逐条一致：
+// serverSubdivisions 是各国常见的一级行政区英文名（小写），与迁移 00189 的 subdivisions 逐条一致：
 // 「国家 州 城市」里去掉州，城市才是城市。
 var serverSubdivisions = map[string][]string{
 	"US": {"alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware", "florida", "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "new hampshire", "new jersey", "new mexico", "new york", "north carolina", "north dakota", "ohio", "oklahoma", "oregon", "pennsylvania", "rhode island", "south carolina", "south dakota", "tennessee", "texas", "utah", "vermont", "virginia", "washington", "west virginia", "wisconsin", "wyoming", "district of columbia"},
@@ -149,7 +149,7 @@ func serverAllHan(tokens []string) bool {
 }
 
 // parseServerRegion 把一段地区文本（两位代码、中文名、英文名，或「国家 州 城市」）规整成 (代码, 城市)；
-// 认不出国家返回 ("", "")。步骤与迁移 00187 的回填相同：
+// 认不出国家返回 ("", "")。步骤与迁移 00189 的回填相同：
 //  1. 空白（Unicode 空白，含不换行空格、全角空格）折成一个空格；第一个词是两位正式代码（UK 记 GB）→ 代码，后面是城市部分；
 //  2. 否则按国家 / 地区名取最长前缀（英文不分大小写、要落在词边界）；
 //  3. 城市部分去掉首尾分隔符。第一个词就是代码时后面照写的整段就是城市，不再动

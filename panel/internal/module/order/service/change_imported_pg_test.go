@@ -183,20 +183,20 @@ func TestPlanChangeImportedEstimateNotLaunderedOnNextChange(t *testing.T) {
 	}
 }
 
-// 00182 的回填按订阅事件认存量估算单（P3.3 复审 R1）：只看 extend_days > 0 会漏掉没被封顶的（换到贵套餐）、
+// 00184 的回填按订阅事件认存量估算单（P3.3 复审 R1）：只看 extend_days > 0 会漏掉没被封顶的（换到贵套餐）、
 // 目标是一次性套餐的（一次性不折天数）、还没履约的（升级后付款才履约）。对照：本站买的订阅换贵套餐、
 // 迁入订阅换过一次后再换（周期已按本站订单重起）、迁入后到期前付钱续过一期再换（不重起，但本周期有实付单），
 // 抵扣都是实付，不能认成估算；全免券续过一期（实付 0）的照样是估算，要认。
 // 截出迁移文件里的那条 UPDATE 来跑：先把标记全清成 false 模拟升级前的存量行。
 func TestCreditEstimatedBackfillByEvents(t *testing.T) {
-	raw, err := os.ReadFile("../../../../db/migrations/00182_order_credit_estimated.sql")
+	raw, err := os.ReadFile("../../../../db/migrations/00184_order_credit_estimated.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, rest, ok1 := strings.Cut(string(raw), "-- 回填开始")
 	backfill, _, ok2 := strings.Cut(rest, "-- 回填结束")
 	if !ok1 || !ok2 {
-		t.Fatal("00182 里找不到回填开始、回填结束两行注释")
+		t.Fatal("00184 里找不到回填开始、回填结束两行注释")
 	}
 	_, backfill, _ = strings.Cut(backfill, "\n") // 去掉开始注释这一行的剩余部分
 
