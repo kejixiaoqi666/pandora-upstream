@@ -130,7 +130,7 @@ const (
 	// 下面三个由迁移 00209 按库里是否在用来种：新装和没用过的种为关闭（管理员在后台打开才工作），升级时已经在用的种为开启。
 	// SwitchSecurityAccessEvidence 是访问留证：关闭时面板不向节点声明 access_v1，节点发来的上报也丢弃、不落库。
 	SwitchSecurityAccessEvidence = "security.access_evidence"
-	// SwitchSecurityDeviceProbe 是用户端的设备特征上报：关闭时 POST /v1/me/device 回 503，不落库。
+	// SwitchSecurityDeviceProbe 是用户端的设备特征上报：关闭时 POST /v1/me/device 照样回 204，但不落库（identity 的 ReportDevice 判）。
 	SwitchSecurityDeviceProbe = "security.device_probe"
 	// SwitchSecurityIPIntelFetch 是外部 IP 情报下载（ASN 表、Tor 出口、云厂商地址段）：关闭时定时任务不出网，已有的数据照用。
 	SwitchSecurityIPIntelFetch = "security.ip_intel_fetch"

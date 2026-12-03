@@ -107,7 +107,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/password", k.RequireAuth, h.mePasswordLimit(), h.changePassword)
 	v1.GET("/me/invite", k.RequireAuth, h.myInvite)
 	v1.POST("/me/invite/codes", k.RequireAuth, h.createInviteCode)
-	v1.POST("/me/device", k.RequireAuth, k.Switch(SwitchDeviceProbe), h.deviceLimit(), h.reportDevice)
+	v1.POST("/me/device", k.RequireAuth, h.deviceLimit(), h.reportDevice)
 	h.registerTwoFactorMe(v1, k.RequireAuth)
 	// 邀请链接访问量：公开、按 IP 限频（Redis 故障放行），后端按 IP 去重计数、不存 IP
 	v1.POST("/invite/visit", h.inviteVisitLimit(), h.inviteVisit)

@@ -938,11 +938,11 @@ function overseasReport(ctx: MockContext): MockResult {
  * 第 7、19 位同一台 iPhone 同一个手机出口，第 19、33 位同一台 Windows 同一个宽带——三人连成一伙；
  * 第 40 位与第 7 位同款 iPhone 但不同 IP，不连。 */
 const DEVICE_PROBES: ReadonlyArray<{ i: number; device: string; ip: string; ago: number }> = [
-  { i: 7, device: 'iPhone|390x844@3|6|Asia/Shanghai', ip: '198.51.100.247', ago: 2 },
-  { i: 19, device: 'iPhone|390x844@3|6|Asia/Shanghai', ip: '198.51.100.247', ago: 1 },
+  { i: 7, device: 'iPhone|844x390@3|6|Asia/Shanghai', ip: '198.51.100.247', ago: 2 },
+  { i: 19, device: 'iPhone|844x390@3|6|Asia/Shanghai', ip: '198.51.100.247', ago: 1 },
   { i: 19, device: 'Win32|1920x1080|8|Asia/Shanghai', ip: '192.0.2.40', ago: 3 },
   { i: 33, device: 'Win32|1920x1080|8|Asia/Shanghai', ip: '192.0.2.40', ago: 5 },
-  { i: 40, device: 'iPhone|390x844@3|6|Asia/Shanghai', ip: '198.51.100.240', ago: 1 },
+  { i: 40, device: 'iPhone|844x390@3|6|Asia/Shanghai', ip: '198.51.100.240', ago: 1 },
 ]
 
 /** 关联团伙（照 Go identity/service/rings.go）：同注册 IP、同设备同 IP 连线，并查集合并，共用出口不连 */

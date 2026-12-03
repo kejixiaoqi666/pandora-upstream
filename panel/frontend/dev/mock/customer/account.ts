@@ -191,6 +191,13 @@ export const account: MockModule = {
       ctx.send(200, { revoked: n })
     },
 
+    // 设备特征上报（Go identity 的 ReportDevice）：只照 DTO 拒多余字段，回 204、不存。
+    // Go 在开关 security.device_probe 关着时同样回 204、只是不落库，所以这里不用管开关。
+    'POST /v1/me/device': async (ctx) => {
+      if (!(await readStrict(ctx, ['platform', 'screen', 'cores', 'timezone']))) return
+      ctx.send(204)
+    },
+
     // --- 改密码（修订 R62：保留当前会话，其余吊销） -------------------------
     'POST /v1/me/password': async (ctx) => {
       const body = await readStrict(ctx, ['old_password', 'new_password'])
