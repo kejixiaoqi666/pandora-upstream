@@ -52,7 +52,8 @@ export function traceStartOf(query: URLSearchParams): TraceStart {
 
 /** 粘贴的订阅内容里是否像带了水印标记（提交前的粗检查，真正的提取在后端） */
 export function looksMarked(text: string): boolean {
-  return /pdwm-[a-z2-7]{16}/.test(text)
+  // 正文水印 pdwm-…，或 hy2/tuic 专属 SNI 里的 -8位短码.（节点日志）
+  return /pdwm-[a-z2-7]{16}/.test(text) || /-[a-z2-7]{8}\./i.test(text)
 }
 
 /**

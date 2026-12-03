@@ -1,0 +1,87 @@
+package kernel
+
+import (
+	"crypto/tls"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aegispanel/nodeagent/kernel/base"
+)
+
+// hy2 / TUIC 握手 SNI 记录：面板开订阅水印后，不校验证书的 hy2 / TUIC 线路按凭据下发专属 SNI
+// （第一段后接 -8 位短码）。节点把握手里的 SNI 记进日志，有人拿泄露的配置试连时，
+// 后台「溯源」页粘贴这几行就能按短码查回账号。来源按连接错误日志同一粒度截断（IPv4 /24、IPv6 /48）。
+//
+// 只读 ClientHello，不改握手：GetConfigForClient 返回 nil 即沿用原配置。
+// 同一（入站、来源、SNI）在 sniLogWindow 内只记一条；表满就整表清空，不让扫描器撑大内存。
+
+const (
+	sniLogWindow  = time.Minute
+	sniLogMaxKeys = 4096
+	sniLogMaxLen  = 253
+)
+
+type sniLogger struct {
+	tag, protocol string
+	now           func() time.Time
+	emit          func(tag, protocol, remote, sni string)
+
+	mu   sync.Mutex
+	seen map[string]time.Time
+}
+
+func newSNILogger(tag, protocol string) *sniLogger {
+	return &sniLogger{tag: tag, protocol: protocol, now: time.Now, emit: emitSNILog, seen: map[string]time.Time{}}
+}
+
+func emitSNILog(tag, protocol, remote, sni string) {
+	slog.Info("握手 SNI", "inbound", tag, "protocol", protocol, "remote", remote, "sni", sni)
+}
+
+// observe 记一次握手；返回是否真的写了日志（测试用）。
+func (l *sniLogger) observe(hello *tls.ClientHelloInfo) bool {
+	if hello == nil {
+		return false
+	}
+	sni := strings.ToLower(strings.TrimSpace(hello.ServerName))
+	if sni == "" {
+		sni = "-"
+	}
+	if len(sni) > sniLogMaxLen {
+		sni = sni[:sniLogMaxLen]
+	}
+	remote := ""
+	if hello.Conn != nil {
+		remote = base.MaskRemoteAddr(hello.Conn.RemoteAddr())
+	}
+	key := remote + "|" + sni
+	now := l.now()
+	l.mu.Lock()
+	if last, ok := l.seen[key]; ok && now.Sub(last) < sniLogWindow {
+		l.mu.Unlock()
+		return false
+	}
+	if len(l.seen) >= sniLogMaxKeys {
+		clear(l.seen)
+	}
+	l.seen[key] = now
+	l.mu.Unlock()
+	l.emit(l.tag, l.protocol, remote, sni)
+	return true
+}
+
+// withSNILog 给入站 TLS 配置挂上 SNI 记录。配置已有 GetConfigForClient 时原样保留、先记再交给它。
+func withSNILog(cfg *tls.Config, tag, protocol string) *tls.Config {
+	l := newSNILogger(tag, protocol)
+	next := cfg.GetConfigForClient
+	cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		l.observe(hello)
+		if next != nil {
+			return next(hello)
+		}
+		return nil, nil
+	}
+	return cfg
+}

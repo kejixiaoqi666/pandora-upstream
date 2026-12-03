@@ -54,3 +54,42 @@ func TestPullWatermarkAndTraceBack(t *testing.T) {
 		t.Fatalf("加水印不能破坏正文：\n%s", first.Body)
 	}
 }
+
+// 专属 SNI：开关开着时不校验证书的 hy2 线路 SNI 带短码，共享线路不被改，节点日志里的短码能查回账号。
+func TestPullSNIMarkAndTraceBack(t *testing.T) {
+	de, ctx, user, _, token := setupPull(t)
+	sw := &wmSwitch{}
+	de.svc.UseWatermark(sw)
+	de.nodes.nodes = []render.Node{
+		{Name: "东京 02", Type: "hysteria2", Host: "jp.example.test", Port: 8443, TrafficRate: 1,
+			Config: map[string]any{"server_name": "edge.example.test", "allow_insecure": true}},
+	}
+	uri := pullCtx(ctx, "198.51.100.7", "v2rayN/6.0")
+	body := func() string {
+		res, err := de.svc.Pull(uri, PullRequest{Prefix: testPrefix, Token: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wiringURIBody(t, res.Body)
+	}
+
+	if b := body(); !strings.Contains(b, "sni=edge.example.test") {
+		t.Fatalf("开关关着 SNI 应原样：%s", b)
+	}
+	sw.on = true
+	b := body()
+	marks := render.ExtractSNIMarks(b)
+	if len(marks) != 1 || !strings.Contains(b, "sni=edge-"+marks[0]+".example.test") {
+		t.Fatalf("开关开着 SNI 应带一个短码：%v\n%s", marks, b)
+	}
+	if got := de.nodes.nodes[0].Config["server_name"]; got != "edge.example.test" {
+		t.Fatalf("共享线路被改了：%v", got)
+	}
+	owners, err := de.svc.MarkOwners(ctx, "udp 203.0.113.9 sni=edge-"+marks[0]+".example.test auth=fail")
+	if err != nil || len(owners) != 1 || owners[0].UserID != user || owners[0].Mark != marks[0] {
+		t.Fatalf("短码查回：%+v %v", owners, err)
+	}
+	if o, err := de.svc.MarkOwners(ctx, "sni=edge-aaaaaaaa.example.test"); err != nil || len(o) != 0 {
+		t.Fatalf("陌生短码：%+v %v", o, err)
+	}
+}

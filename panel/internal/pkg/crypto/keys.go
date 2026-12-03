@@ -33,6 +33,8 @@ const (
 	InfoHMACRefresh = "pandora/hmac/refresh/v1"
 	// InfoHMACSubWatermark 是订阅水印：每份凭据一个固定的标记，嵌进订阅正文，泄露出去的配置据此查回账号
 	InfoHMACSubWatermark = "pandora/hmac/sub-watermark/v1"
+	// InfoHMACSubSNIMark 是专属 SNI 短码：每份凭据一个，拼进 hy2/tuic 线路的 SNI，节点日志里的 SNI 据此查回账号
+	InfoHMACSubSNIMark = "pandora/hmac/sub-sni-mark/v1"
 )
 
 const minMasterLen = 32

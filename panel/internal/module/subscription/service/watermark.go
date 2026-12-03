@@ -31,6 +31,19 @@ func (s *Service) applyWatermark(d *Delivery, body []byte, f render.Format, cred
 	return render.Watermark(body, f, markFor(d.Hasher, credID))
 }
 
+// sniMarkFor 是一份凭据的专属 SNI 短码：与水印同为凭据 id 的 HMAC，但用独立的 info，两者互相推不出。
+func sniMarkFor(h Hasher, credID uuid.UUID) string {
+	return render.SNIMarkFromDigest(h.HMAC(crypto.InfoHMACSubSNIMark, credID[:]))
+}
+
+// applySNIMark 在水印开关打开时给 hy2 / tuic 线路拼专属 SNI（只改副本，见 render.WithSNIMark）。内鬼组拿的是假线路，调用方不调。
+func (s *Service) applySNIMark(d *Delivery, nodes []render.Node, credID uuid.UUID) []render.Node {
+	if s.wm == nil || !s.wm.WatermarkOn() {
+		return nodes
+	}
+	return render.WithSNIMark(nodes, sniMarkFor(d.Hasher, credID))
+}
+
 // MarkOwner 是一个水印标记查回的凭据归属。
 type MarkOwner struct {
 	Mark           string
@@ -43,7 +56,8 @@ type MarkOwner struct {
 // MarkOwners 从一段文本里找出所有水印标记，查回各自的凭据与账号；认不出的标记不返回。
 func (s *Service) MarkOwners(ctx context.Context, text string) ([]MarkOwner, error) {
 	marks := render.ExtractMarks(text)
-	if len(marks) == 0 {
+	sniMarks := render.ExtractSNIMarks(text)
+	if len(marks) == 0 && len(sniMarks) == 0 {
 		return nil, nil
 	}
 	d, err := s.needDelivery()
@@ -54,15 +68,20 @@ func (s *Service) MarkOwners(ctx context.Context, text string) ([]MarkOwner, err
 	if err != nil {
 		return nil, err
 	}
-	want := make(map[string]struct{}, len(marks))
+	want := make(map[string]struct{}, len(marks)+len(sniMarks))
 	for _, m := range marks {
+		want[m] = struct{}{}
+	}
+	for _, m := range sniMarks {
 		want[m] = struct{}{}
 	}
 	var out []MarkOwner
 	for _, r := range refs {
-		m := markFor(d.Hasher, r.ID)
-		if _, ok := want[m]; ok {
-			out = append(out, MarkOwner{Mark: m, UserID: r.UserID, CredentialID: r.ID, SubscriptionID: r.SubscriptionID, Revoked: r.Status != "active"})
+		// 正文水印与专属 SNI 短码各算一次，哪个命中就按哪个报
+		for _, m := range [...]string{markFor(d.Hasher, r.ID), sniMarkFor(d.Hasher, r.ID)} {
+			if _, ok := want[m]; ok {
+				out = append(out, MarkOwner{Mark: m, UserID: r.UserID, CredentialID: r.ID, SubscriptionID: r.SubscriptionID, Revoked: r.Status != "active"})
+			}
 		}
 	}
 	return out, nil
