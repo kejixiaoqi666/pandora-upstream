@@ -87,6 +87,9 @@ type sniffGate[U sniffUpstream] struct {
 	rd, wd   time.Time // 上游定下来之前设的截止时间
 	// kick 在截止时间变化时关闭再换新，叫醒等结果的读写重新看截止时间。
 	kick chan struct{}
+	// release 归还数据面在嗅探之前占的连接数名额（conn_quota.go；可为 nil，可重复调用）。Close 时调：没建成上游就
+	// 关掉的靠它还，建成的由上游租约的关闭钩子先还了，这里再调不重复。构造后、交出包装之前设好。
+	release func()
 }
 
 // start 起嗅探超时计时器；onTimeout 在计时器的 goroutine 里跑。
@@ -220,10 +223,14 @@ func (g *sniffGate[U]) close(drop func()) error {
 		close(g.ready)
 	}
 	g.mu.Unlock()
+	var err error
 	if live {
-		return up.Close()
+		err = up.Close()
 	}
-	return nil
+	if g.release != nil {
+		g.release()
+	}
+	return err
 }
 
 func (g *sniffGate[U]) SetDeadline(t time.Time) error {

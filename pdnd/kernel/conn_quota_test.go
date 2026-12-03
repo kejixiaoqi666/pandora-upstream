@@ -6,8 +6,10 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -21,6 +23,7 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/aegispanel/nodeagent/outbound"
+	"github.com/aegispanel/nodeagent/route"
 )
 
 // openFor 是用户此刻占着的名额数。
@@ -159,6 +162,17 @@ func TestConnQuotaConcurrentNeverExceedsLimit(t *testing.T) {
 type quotaCore struct {
 	t *testing.T
 	c *NativeCore
+	// routing 是 add 装入站时带的分流（nil 为全部直连）。
+	routing *core.Routing
+}
+
+// quotaRoutings：同一用例再在「有应用层协议条件」的分流下跑一遍，这时数据面先嗅探再建上游（#117）。
+var quotaRoutings = []struct {
+	name    string
+	routing *core.Routing
+}{
+	{"直连", nil},
+	{"先嗅探", &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"app_protocol": "quic"}, OutboundTag: DirectTag}}}},
 }
 
 func newQuotaCore(t *testing.T) *quotaCore {
@@ -177,7 +191,7 @@ func (q *quotaCore) add(tag, proto string, raw map[string]any, users []core.User
 	q.t.Helper()
 	port := reserveTCPAndUDPPort(q.t)
 	cfg := &core.InboundConfig{Tag: tag, Protocol: proto, Listen: "127.0.0.1", Port: port, Raw: raw}
-	if err := q.c.ApplyInboundWithUsers(cfg, lifecycleAllowLoopback(), users); err != nil {
+	if err := q.c.ApplyInboundWithUsers(cfg, q.routing, users); err != nil {
 		q.t.Fatal(err)
 	}
 	return port
@@ -611,4 +625,85 @@ func TestConnQuotaErrorIsLimit(t *testing.T) {
 	if scenarioFor(ConnError{Err: errConnLimit}) != ScenarioNone {
 		t.Fatal("超限不该算防御信号")
 	}
+}
+
+// 要嗅探的连接（#117）同样在嗅探之前占名额、超限由 DialTCP / ListenUDP 当场拒（不进嗅探包装：包装里异步失败会让
+// 已收下的字节照计流量、让 UDP 会话收掉整条会话）；嗅探中就关掉的由包装归还，建成的随上游租约归还。
+func TestConnQuotaSniffedConnCountsBeforeSniff(t *testing.T) {
+	allowLoopbackTargets(t)
+	withSniffTimeout(t, 5*time.Second)
+	srv := newSniffUpstreamServer(t)
+	dest := M.SocksaddrFrom(netip.MustParseAddr("127.0.0.1"), uint16(srv.ln.Addr().(*net.TCPAddr).Port))
+	plane := sniffTestPlane(t,
+		core.Route{Matcher: map[string]any{"app_protocol": "bittorrent"}, OutboundTag: BlockTag},
+		core.Route{Matcher: map[string]any{"network": "udp", "app_protocol": "quic"}, OutboundTag: DirectTag})
+	plane.quota = &connQuota{}
+	plane.quota.setUsers([]core.User{{ID: 7100, ConnLimit: 1}})
+	meta := route.Meta{IP: dest.Addr, Port: dest.Port, Network: "tcp", Protocol: "vless", UserID: 7100}
+	udpMeta := meta
+	udpMeta.Network = "udp"
+	hello := sniffClientHello(t, "www.example.com")
+	dial := func() net.Conn {
+		t.Helper()
+		conn, err := plane.DialTCP(context.Background(), meta, dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := conn.(*sniffConn); !ok {
+			t.Fatalf("应先嗅探，得到 %T", conn)
+		}
+		return conn
+	}
+	waitOpen := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for plane.quota.openFor(7100) != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("占着的名额 = %d，期望 %d", plane.quota.openFor(7100), want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	overLimit := func(what string) {
+		t.Helper()
+		if c, err := plane.DialTCP(context.Background(), meta, dest); !errors.Is(err, errConnLimit) || base.ClassifyConnError(err) != base.ConnErrLimit {
+			if c != nil {
+				_ = c.Close()
+			}
+			t.Fatalf("%s：TCP 应当场被上限拒（分类 limit），得到 %T %v", what, c, err)
+		}
+		if c, err := plane.ListenUDP(context.Background(), udpMeta, dest); !errors.Is(err, errConnLimit) {
+			if c != nil {
+				_ = c.Close()
+			}
+			t.Fatalf("%s：UDP 应当场被上限拒，得到 %T %v", what, c, err)
+		}
+	}
+
+	sniffing := dial()
+	waitOpen(1) // 嗅探中就占
+	overLimit("嗅探中")
+	_ = sniffing.Close()
+	waitOpen(0) // 没建上游就关：包装归还
+
+	first := dial()
+	if _, err := first.Write(hello); err != nil {
+		t.Fatal(err)
+	}
+	srv.accept(t)
+	waitOpen(1)
+	overLimit("已建上游")
+	_ = first.Close()
+	waitOpen(0) // 建成的随租约归还，包装再还不重复（不会减成负数，见 userConnQuota.release）
+
+	udp, err := plane.ListenUDP(context.Background(), udpMeta, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := udp.(*sniffPacketConn); !ok {
+		t.Fatalf("UDP 应先嗅探，得到 %T", udp)
+	}
+	waitOpen(1)
+	_ = udp.Close()
+	waitOpen(0)
 }

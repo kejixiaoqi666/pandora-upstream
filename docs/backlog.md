@@ -14,3 +14,10 @@
      - 在新标签页退出，旧标签页收不到广播，要等它下一次请求回 401 才知道已退出；
      - 没有 BroadcastChannel 的老浏览器（如 Safari 15.4 以前）改听 storage 事件，新页面搬迁时删掉旧登录标志，旧标签页就把自己清成未登录（`token.ts` 的 `onStorage`）。服务端会话还在，刷新就好。
    - 出处：合并规划第 11 节「浏览器里已有的登录状态不掉线」。
+
+## 节点端（pdnd）
+
+1. **按需嗅探后才判成 block 的连接：已收下的字节计费与多目标 UDP 会话（待实测）**
+   - 现状：#117 合入时的增量审查发现，超限的连接进了嗅探包装后才失败会出三个问题：TCP 已收下的嗅探前缀照计上行；SOCKS5、VMess 的 UDP 首包按全长计费；Trojan、mieru、Juicity 的会话再发往被拒的目标时整条会话被收掉。超限这一路已改成在嗅探之前当场拒（`TestConnQuotaSniffedConnCountsBeforeSniff`、`conn_quota_udp_session_test.go` 的「先嗅探」子测试）。
+   - 待查：嗅探之后才判成 block 的连接（如「app_protocol bittorrent → 拦截」、UDP「quic → 拦截」）走的是同一条「包装里异步失败」的路径，按同一机理可能有前两条的计费问题，以及多目标 UDP 会话的问题。没有实测。要查的地方：`kernel/sniff_conn.go` 的 Write、`kernel/proxy_udp.go`、`kernel/vmess.go` 的 UDP 计费，以及 `kernel/trojan_udp.go`、`core/mieru/mieru.go`、`kernel/juicity_udp.go` 新目标写错误的处理。
+   - 出处：#117 增量审查（2026-12-03）。
