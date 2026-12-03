@@ -52,6 +52,8 @@ const quoteRowSchema = z.object({
   subscription_id: z.string().nullable(),
   plan_id: z.string().nullable(),
   price_id: z.string().nullable(),
+  /** 只在流量加油包报价上有值：这一档加多少字节 */
+  boost_bytes: z.number().int().nullable(),
   /** month / year / one_time；流量重置是 one_time */
   interval: z.string(),
   interval_count: z.number().int(),

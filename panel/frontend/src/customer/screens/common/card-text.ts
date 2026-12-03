@@ -206,6 +206,21 @@ export function changeHint(sub: Pick<Subscription, 'plan_kind' | 'permanent'>): 
   return sub.permanent ? '差价按剩余流量算，换之前先看报价' : '差价按剩余流量和天数算（取少的），换之前先看报价'
 }
 
+export interface BoostRowText {
+  title: string
+  sub: string
+  /** 价签「¥5 起」 */
+  price: string
+}
+
+/** 「流量加油包」行：只有订阅套餐、生效中、限流量、套餐配了档位的才有；价签取最便宜一档 */
+export function boostRow(sub: Subscription, now: Date = new Date()): BoostRowText | null {
+  if (sub.plan_kind !== 'subscription' || sub.boosts.length === 0 || isExpiredNow(sub, now)) return null
+  if (leftOf(sub).total === null) return null
+  const cheapest = sub.boosts.reduce((a, b) => (b.price < a.price ? b : a))
+  return { title: '流量加油包', sub: '本期流量不够时加一些，只在本期有效', price: `${moneyShort(cheapest.price)} 起` }
+}
+
 export interface ResetRowText {
   title: string
   sub: string

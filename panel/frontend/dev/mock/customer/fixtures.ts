@@ -93,6 +93,7 @@ export type OrderEffect =
   | { type: 'upgrade'; subId: string; planId: string; priceId: string; credit: number; refund: number }
   | { type: 'stack'; subId: string; priceId: string }
   | { type: 'reset'; subId: string }
+  | { type: 'boost'; subId: string; bytes: number }
   | { type: 'topup'; amount: number }
   /** 买（或续）独立节点：subId 是放进的那份（续费沿用原来那份） */
   | { type: 'node'; productId: string; priceId: string; subId: string | null }
@@ -101,7 +102,7 @@ export type OrderEffect =
 export interface OrderFixture {
   id: string
   order_no: string
-  kind: 'new' | 'renewal' | 'topup' | 'stack' | 'upgrade' | 'traffic_reset' | 'node'
+  kind: 'new' | 'renewal' | 'topup' | 'stack' | 'upgrade' | 'traffic_reset' | 'boost' | 'node'
   status: string
   plan_name?: string
   item_name?: string
@@ -496,6 +497,7 @@ export function subscriptionView(sub: SubFixture) {
     resets_used: sub.resetsUsed,
     reset_limit: plan?.reset?.limit ?? null,
     reset_price: plan?.reset?.price ?? null,
+    boosts: plan?.kind === 'subscription' ? (plan.boosts ?? []).map((b) => ({ traffic_bytes: b.bytes, price: b.price })) : [],
     next_reset_at: plan?.kind === 'subscription' ? sub.resetAt : null,
     renewable,
     stackable,

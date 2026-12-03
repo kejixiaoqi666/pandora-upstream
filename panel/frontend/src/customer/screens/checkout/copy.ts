@@ -122,6 +122,7 @@ export function tierNote(target: Target, row: QuoteRow): [string, string?] {
   if (target.kind === 'change' && row.credit > 0) {
     return [`${moneyShort(row.subtotal)} − ${moneyShort(row.credit)}`, row.total > 0 ? `= 付 ${moneyShort(row.total)}` : `= 退 ${moneyShort(row.refund)}`]
   }
+  if (target.kind === 'boost') return ['只在本期有效']
   if (row.period_end) {
     const end = showEnd(row.period_end, new Date())
     return [end === '永久' ? '永久' : `到 ${end}`]
@@ -316,6 +317,26 @@ export function confirmCopy(c: ConfirmCtx): ConfirmCopy {
         ...(total !== null && left !== null ? [{ k: '重置后能用', v: `${gb(left)} → ${gb(total)}` }] : []),
       ],
       notes: ['只清这一期已用的流量；到期时间都不变。', ...(sub.traffic_used === 0 ? ['这一期还没用流量，现在重置不会多出流量。'] : [])],
+    }
+  }
+  if (target.kind === 'boost' && sub) {
+    const { left, total, used } = leftOf(sub)
+    const add = row.boost_bytes ?? 0
+    return {
+      title: '流量加油包',
+      verb: '加流量',
+      item: { name: titleOf(sub), facts: `${sub.label ? `${sub.plan_name} · ` : ''}本期已用 ${gb(used)}${total !== null ? ` / ${gb(total)}` : ''}` },
+      callout: [
+        m
+          ? `给「${naming.dn(sub)}」这一期加 ${gb(add)}流量，付款后马上能用。链接不变，到期时间不变。`
+          : `给你的${sub.plan_name}这一期加 ${gb(add)}流量，付款后马上能用。链接不变，到期时间不变。`,
+      ],
+      rows: [
+        ...(m ? [{ k: '加给', v: naming.dn(sub) }] : []),
+        { k: `加油包 · ${gb(add)}`, v: money(row.subtotal) },
+        ...(total !== null && left !== null ? [{ k: '加完后能用', v: `${gb(left)} → ${gb(left + add)}` }] : []),
+      ],
+      notes: ['加的流量只在本期有效，本期结束（流量清零）时作废，用不完不转到下一期。', '加油包不能用优惠码。'],
     }
   }
   return { title: '确认', verb: '确认', callout: [], rows: [], notes: [] }

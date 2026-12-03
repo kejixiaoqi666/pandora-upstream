@@ -194,6 +194,10 @@ export function fulfill(state: CustomerState, order: OrderFixture, via?: { provi
       sub.days = sub.days.map((d) => ({ ...d, bytes: 0 }))
     }
   }
+  if (e.type === 'boost') {
+    const sub = state.subs.find((s) => s.id === e.subId)
+    if (sub) sub.bonusBytes += e.bytes
+  }
   if (e.type === 'topup') moveBalance(state, 'balance_topup', e.amount, `充值 ${order.order_no}`)
   if (e.type === 'node') {
     const bound = fulfilNode(state, e, now)
@@ -298,6 +302,14 @@ export function assertNoOpenChange(state: CustomerState, subId: string) {
   throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
 }
 
+export function assertNoPendingBoost(state: CustomerState, subId: string) {
+  const open = state.orders.find((o) => o.kind === 'boost' && o.status === 'pending_payment' && o.subscription_id === subId)
+  if (!open) return
+  const lapsed = open.expires_at !== undefined && new Date(open.expires_at).getTime() <= Date.now()
+  const msg = lapsed ? '你有一张已超过付款期限的流量加油包订单，取消后再买' : '你有一张还没付款的流量加油包订单，继续付款或取消后再买'
+  throw new BillingError(409, 'order_pending', msg, lapsed ? { order_id: open.id, lapsed: 'true' } : { order_id: open.id })
+}
+
 export function assertNoPendingReset(state: CustomerState, subId: string) {
   const open = state.orders.find((o) => o.kind === 'traffic_reset' && o.status === 'pending_payment' && o.subscription_id === subId)
   if (!open) return
@@ -349,6 +361,7 @@ function itemRefs(state: CustomerState, o: OrderFixture): { plan_id: string | nu
     case 'stack':
       return { plan_id: state.subs.find((s) => s.id === e.subId)?.plan_id ?? null, price_id: e.priceId }
     case 'reset':
+    case 'boost':
       return { plan_id: state.subs.find((s) => s.id === e.subId)?.plan_id ?? null, price_id: null }
     case 'node':
       return { plan_id: null, price_id: e.priceId }

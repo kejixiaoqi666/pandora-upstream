@@ -58,8 +58,8 @@ const KIND_ICON: Record<OrderRow['kind'], IconName> = {
   upgrade: 'swap',
   stack: 'plus',
   traffic_reset: 'reset',
-  // 加油包按「其他」画通用的订单图标；独立节点用选购的图标
-  boost: 'orders',
+  // 加油包用加号；独立节点用选购的图标
+  boost: 'plus',
   node: 'plans',
 }
 

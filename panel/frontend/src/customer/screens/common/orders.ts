@@ -308,11 +308,11 @@ export function orderResult(o: Pick<OrderDetail, 'status' | 'kind' | 'cancel_rea
       if (o.kind === 'topup') return '余额已到账'
       if (o.kind === 'stack') return '已叠加，总流量加上了'
       if (o.kind === 'traffic_reset') return '本期流量已清零'
+      if (o.kind === 'boost') return '流量已加上，只在本期有效'
       if (o.kind === 'upgrade') return '已换好套餐，链接不变'
       if (o.kind === 'renewal') return `已续上${until}`
       // 加油包、独立节点不是开通一份套餐，不写到期日（订单上的 subscription_period_end 是那份订阅的，不是节点的）
       if (o.kind === 'node') return '节点已开通'
-      if (o.kind === 'boost') return '已完成'
       return `已开通${until}`
     case 'expired':
       return '超时未支付，已自动取消'
@@ -412,6 +412,8 @@ export function rebuyQuery(o: Pick<OrderDetail, 'kind' | 'subscription_id' | 'it
       return sub && plan && price ? { change: sub, plan, price } : null
     case 'traffic_reset':
       return sub ? { reset: sub } : null
+    case 'boost':
+      return sub ? { boost: sub } : null
     default:
       return null
   }

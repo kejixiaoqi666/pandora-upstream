@@ -14,6 +14,7 @@ import { subdomains } from './subdomains.ts'
 import { subs } from './subs.ts'
 import { tickets } from './tickets.ts'
 import { wallet } from './wallet.ts'
+import { boost } from './boost.ts'
 import { reset } from './reset.ts'
 import { reseller } from './reseller.ts'
 
@@ -33,6 +34,7 @@ export const CUSTOMER_MODULES: readonly MockModule[] = [
   reset,
   nodes,
   nodeOrders,
+  boost,
   subdomains,
   reseller,
 ]

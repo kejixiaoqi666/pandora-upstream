@@ -13,6 +13,7 @@ import { isLive, type Subscription } from '../common/subscriptions'
 //   ?stack=<一份>                           一次性同款叠加到那一份
 //   ?new=<套餐>                             另买一份
 //   ?reset=<一份>  买流量重置（把这一份当期已用流量清零）
+//   ?boost=<一份>[&tier=<字节>]  买流量加油包（本期多加流量，本期末作废），tier 预选一档
 //   ?plan=<套餐>                            老地址：没有份 → 新买；有份 → 先选放到哪里（LandingChooser）
 //   ?change-plan=<套餐>                     同 ?plan=，兼容老地址
 //   以上都可带 &price=<价格> 预选「买多久」
@@ -23,6 +24,7 @@ export type Target =
   | { kind: 'new'; planId: string }
   | { kind: 'stack'; subId: string }
   | { kind: 'reset'; subId: string }
+  | { kind: 'boost'; subId: string }
   | { kind: 'choose'; planId: string }
 
 export type Problem = 'missing' | 'plan_gone' | 'sub_gone'
@@ -33,6 +35,12 @@ export function parseTarget(query: URLSearchParams, held: readonly Subscription[
   if (reset) {
     const sub = held.find((s) => s.id === reset)
     return sub && isLive(sub) ? { target: { kind: 'reset', subId: sub.id } } : { problem: 'sub_gone' }
+  }
+
+  const boost = query.get('boost')
+  if (boost) {
+    const sub = held.find((s) => s.id === boost)
+    return sub && isLive(sub) && sub.plan_kind === 'subscription' ? { target: { kind: 'boost', subId: sub.id } } : { problem: 'sub_gone' }
   }
 
   const renew = query.get('renew')
@@ -83,6 +91,8 @@ export function quoteRequest(t: Target, held: readonly Subscription[], coupon: s
       return { action: 'stack', subscription_id: t.subId, ...c }
     case 'reset':
       return { action: 'reset', subscription_id: t.subId, ...c }
+    case 'boost':
+      return { action: 'boost', subscription_id: t.subId }
   }
 }
 
@@ -139,6 +149,8 @@ export function orderRequest(i: OrderInput): { path: string; body: Record<string
       return { path: `v1/me/subscriptions/${encodeURIComponent(t.subId)}/stack`, body: { price_id: i.row.price_id, ...extra } }
     case 'reset':
       return { path: `v1/me/subscriptions/${encodeURIComponent(t.subId)}/traffic-reset`, body: extra }
+    case 'boost':
+      return { path: `v1/me/subscriptions/${encodeURIComponent(t.subId)}/boost`, body: { boost_bytes: i.row.boost_bytes, ...extra } }
     case 'renew':
       return { path: `v1/me/subscriptions/${encodeURIComponent(t.subId)}/renew`, body: { price_id: i.row.price_id, ...extra } }
     case 'change':

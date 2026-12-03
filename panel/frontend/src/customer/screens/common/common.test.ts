@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { changeHint, copyTabText, eyebrowText, expiryText, goneText, heroTraffic, isExpiredNow, leakSources, lowTip, metaLine, nextUsageText, pillText, renewText, resetRow } from './card-text'
+import { changeHint, copyTabText, eyebrowText, expiryText, goneText, heroTraffic, isExpiredNow, leakSources, lowTip, metaLine, nextUsageText, pillText, renewText, resetRow, boostRow } from './card-text'
 import { APP_UPDATE, guideApps, parseGuideDevice } from './app-update'
 import { appLink, CLIENTS, DEVICES, detectDevice, guessDeviceFromName, protocolLabel, rateLabel, shareMessage } from './clients'
 import { throttleNote } from './catalog'
@@ -46,6 +46,7 @@ function sub(over: Partial<Subscription> = {}): Subscription {
     resets_used: 0,
     reset_limit: null,
     reset_price: null,
+    boosts: [],
     next_reset_at: null,
     renewable: live,
     stackable: false,
@@ -289,6 +290,17 @@ describe('subscriptions', () => {
     expect(resetRow({ ...r, reset_limit: null }, NOW)?.sub).toBe('已用的清零，马上能用满 120G')
     expect(copyTabText(r, NOW)).toBe('80G · 42 天')
     expect(copyTabText(card({ permanent: true }), NOW)).toBe('60G · 永久')
+  })
+
+  it('流量加油包行：价签取最便宜一档，一次性、没配档位、不限流量、已到期的没有', () => {
+    const tiers = [
+      { traffic_bytes: 50 * GIB, price: 1800 },
+      { traffic_bytes: 20 * GIB, price: 800 },
+    ]
+    expect(boostRow(card(), NOW)).toBeNull()
+    expect(boostRow(card({ boosts: tiers }), NOW)).toEqual({ title: '流量加油包', sub: '本期流量不够时加一些，只在本期有效', price: '¥8 起' })
+    expect(boostRow(card({ boosts: tiers, plan_kind: 'one_time' }), NOW)).toBeNull()
+    expect(boostRow(card({ boosts: tiers, traffic_limit: null }), NOW)).toBeNull()
   })
 
   it('疑似泄露：近 24 小时来源超过设备上限，过期的不提示', () => {
