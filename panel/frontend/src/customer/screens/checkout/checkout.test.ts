@@ -35,6 +35,8 @@ describe('确认页地址（约定地址）', () => {
     expect(parse('renew=sub1&from=plans')).toEqual({ target: { kind: 'renew', subId: 'sub1', fromPlans: true } })
     expect(parse('change=sub1&plan=pro')).toEqual({ target: { kind: 'change', subId: 'sub1', planId: 'pro' } })
     expect(parse('reset=sub1')).toEqual({ target: { kind: 'reset', subId: 'sub1' } })
+    expect(parse('boost=sub1')).toEqual({ target: { kind: 'boost', subId: 'sub1' } })
+    expect(parse('boost=nope')).toEqual({ problem: 'sub_gone' })
     expect(parse('new=pro')).toEqual({ target: { kind: 'new', planId: 'pro' } })
     expect(parse('stack=s1', [STACKABLE])).toEqual({ target: { kind: 'stack', subId: 's1' } })
   })
@@ -140,6 +142,17 @@ describe('报价与建单', () => {
     const stack = orderRequest({ target: { kind: 'stack', subId: 's1' }, quote: qt, row: r, split: r.without_balance, coupon: null })
     expect(stack).toEqual({ path: 'v1/me/subscriptions/s1/stack', body: { price_id: 'std1', as_of: qt.as_of, expect: { total: 3000, balance_applied: 0, payable: 3000 } } })
     expect(intentOf(renew)).toEqual({ path: renew.path, body: { price_id: 'std1', use_balance: 1200 } })
+  })
+
+  it('加油包：报价不带券码，建单走 /boost 并带所选档的字节数', () => {
+    const target = { kind: 'boost', subId: 'a' } as const
+    expect(quoteRequest(target, [], 'SAVE10')).toEqual({ action: 'boost', subscription_id: 'a' })
+    const r = row({ price_id: null, boost_bytes: 20 * GIB, subtotal: 800, total: 800, with_balance: split({ payable: 800 }) })
+    const qt = quote([r])
+    expect(orderRequest({ target, quote: qt, row: r, split: r.with_balance, coupon: null })).toEqual({
+      path: 'v1/me/subscriptions/a/boost',
+      body: { boost_bytes: 20 * GIB, as_of: qt.as_of, expect: { total: 800, balance_applied: 0, payable: 800 } },
+    })
   })
 
   it('余额开关只在两组数之间切换；Forced 时只能用余额', () => {

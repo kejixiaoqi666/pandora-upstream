@@ -63,6 +63,8 @@ export const subscriptionSchema = z.object({
   resets_used: z.number().int(),
   reset_limit: z.number().int().nullable(),
   reset_price: z.number().int().nullable(),
+  /** 这份套餐卖的流量加油包档位（按流量从小到大；订阅套餐才有，没配为空数组） */
+  boosts: z.array(z.object({ traffic_bytes: z.number().int(), price: z.number().int() })),
   /** 下次流量清零（订阅套餐本期末）；一次性套餐为 null */
   next_reset_at: z.string().nullable(),
   /** 能续费：没停用、订阅套餐、套餐没归档且允许续费（一次性永远 false） */

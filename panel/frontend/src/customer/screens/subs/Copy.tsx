@@ -29,6 +29,7 @@ import {
   expiryText,
   renewText,
   resetRow,
+  boostRow,
   titleOf,
 } from '../common/card-text'
 import { copyText } from '../common/clients'
@@ -63,6 +64,7 @@ export function Copy(props: {
   const expired = isExpiredNow(sub, now)
   const leak = leakSources(sub, link)
   const reset = resetRow(sub, now)
+  const boost = boostRow(sub, now)
   const renewBtnText = renewText(sub, now)
   const tail = naming.tail(sub)
   const showNameNudge = naming.multi && !sub.label
@@ -151,6 +153,11 @@ export function Copy(props: {
                 {reset?.open && (
                   <Btn tone="soft" size="sm" href={href('/checkout', { reset: sub.id })}>
                     重置 · {reset.price}
+                  </Btn>
+                )}
+                {boost && (
+                  <Btn tone="soft" size="sm" href={href('/checkout', { boost: sub.id })}>
+                    加油包 · {boost.price}
                   </Btn>
                 )}
                 {sub.changeable && (
@@ -303,6 +310,7 @@ export function Copy(props: {
                     chevron={false}
                   />
                 ))}
+              {boost !== null && <Row icon="plus" title={boost.title} sub={boost.sub} value={boost.price} valueTone="num" href={href('/checkout', { boost: sub.id })} />}
               {sub.changeable && (
                 <Row
                   icon="swap"

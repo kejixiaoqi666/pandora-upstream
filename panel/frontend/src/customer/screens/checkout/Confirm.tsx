@@ -11,7 +11,7 @@ import { Callout } from '../common/Flow'
 import type { Holdings } from '../common/holdings'
 import { endsIntent, recallPayable, useIntentKey } from '../common/intent'
 import { orderCreatedSchema, useOrderPayable } from '../common/orders'
-import { daysLeft, money, nameIdeas, nameRequired, NEW_COPY_IDEAS, periodLabel, profileName } from '../common/purchase'
+import { daysLeft, gb, money, nameIdeas, nameRequired, NEW_COPY_IDEAS, periodLabel, profileName } from '../common/purchase'
 import { pickMethod } from '../common/PayFlow'
 import { balanceSplit, isSubscriptionLimit, purchaseRefusal, refusalOf, sameLengthTier, useQuote, type Quote, type QuoteRow, type RefusalInfo } from '../common/quote'
 import { isLive, type Subscription } from '../common/subscriptions'
@@ -20,6 +20,9 @@ import css from './Checkout.module.css'
 import { confirmCopy, payCopy, tierNote, type ConfirmItem, type Note } from './copy'
 import { doneQuery } from './result-copy'
 import { defaultTier, intentOf, orderRequest, placedOrders, quoteRequest, sortTiers, type Target } from './model'
+
+/** 加油包的档按流量从小到大排 */
+const sortBoost = (rows: readonly QuoteRow[]) => [...rows].sort((a, b) => (a.boost_bytes ?? 0) - (b.boost_bytes ?? 0))
 
 function titleOf(t: Target, h: Holdings, plans: readonly Plan[]): string {
   const sub = 'subId' in t && t.subId ? h.held.find((s) => s.id === t.subId) : undefined
@@ -34,6 +37,8 @@ function titleOf(t: Target, h: Holdings, plans: readonly Plan[]): string {
       return '叠加'
     case 'reset':
       return '重置流量'
+    case 'boost':
+      return '流量加油包'
     default:
       return '确认'
   }
@@ -57,7 +62,7 @@ export function ConfirmForm({ target, h, plans, requested }: { target: Target; h
     navigate('/checkout', { query: { ...Object.fromEntries(query), coupon: code }, replace: true })
   }
   // 流量重置永远按原价，不收券，用户 10-14 定
-  const couponAllowed = target.kind !== 'reset'
+  const couponAllowed = target.kind !== 'reset' && target.kind !== 'boost'
   const quote = useQuote(quoteRequest(target, h.held, couponAllowed ? coupon : null))
   usePageHead(titleOf(target, h, plans), target.kind === 'new' ? '/plans' : '/subs')
 
@@ -94,7 +99,7 @@ export function ConfirmForm({ target, h, plans, requested }: { target: Target; h
           sub={sub}
           plan={plan}
           oldPlan={sub ? plans.find((p) => p.id === sub.plan_id) : undefined}
-          requested={requested}
+          requested={target.kind === 'boost' ? query.get('tier') : requested}
           refetch={() => quote.refetch()}
           couponAllowed={couponAllowed}
           couponOpen={couponOpen}
@@ -201,7 +206,15 @@ function Priced({
   const client = useQueryClient()
   const payable = useOrderPayable()
   const intentKey = useIntentKey()
-  const [priceId, setPriceId] = useState<string | null>(() => defaultTier(quote.quotes, sub, requested)?.price_id ?? null)
+  // 档位的键：价格档 id；加油包没有价格档，用流量字节数
+  const keyOf = (r: QuoteRow) => r.price_id ?? (r.boost_bytes !== null ? String(r.boost_bytes) : null)
+  const [priceId, setPriceId] = useState<string | null>(() => {
+    if (target.kind === 'boost') {
+      const rows = sortBoost(quote.quotes)
+      return keyOf(rows.find((r) => String(r.boost_bytes) === requested) ?? rows[0]!)
+    }
+    return defaultTier(quote.quotes, sub, requested)?.price_id ?? null
+  })
   const [useBalance, setUseBalance] = useState(true)
   const [methodChoice, setMethodChoice] = useState<string | null>(null)
   const required = target.kind === 'new' && nameRequired(h.held, target.planId)
@@ -212,8 +225,8 @@ function Priced({
   const [refusal, setRefusal] = useState<RefusalInfo | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const tiers = sortTiers(quote.quotes)
-  const row = tiers.find((r) => r.price_id === priceId) ?? (goneLength && sameLengthTier(tiers, goneLength)) ?? defaultTier(tiers, sub, requested) ?? tiers[0]!
+  const tiers = target.kind === 'boost' ? sortBoost(quote.quotes) : sortTiers(quote.quotes)
+  const row = tiers.find((r) => keyOf(r) === priceId) ?? (target.kind === 'boost' ? null : (goneLength && sameLengthTier(tiers, goneLength)) || defaultTier(tiers, sub, requested)) ?? tiers[0]!
   const split = balanceSplit(row, useBalance)
   const methods = usePaymentMethods(split.payable > 0 ? split.payable : undefined)
   const copy = confirmCopy({ target, sub, plan, oldPlan, row, naming: h.naming, held: h.held, now: new Date() })
@@ -222,6 +235,7 @@ function Priced({
   const pay = payCopy(quote, row, split, useBalance, copy.verb, usableMethods(methodList, split.payable).map((m) => m.label).join('、'))
   const blocked = pay.tooSmall ? pay.button : required && !name.trim() ? '先给它起个名字' : pay.needsMethod && !method ? '暂时没有能用的付款方式' : null
   const periods = target.kind !== 'reset' && tiers.length > 1
+  const boosting = target.kind === 'boost'
 
   const create = useMutation({
     mutationFn: ({ path, body, key }: { path: string; body: Record<string, unknown>; key: string }) => api.post(path, orderCreatedSchema, { body, idempotencyKey: key }),
@@ -240,7 +254,7 @@ function Priced({
       refund: row.refund,
       waived: split.waived,
       revive: (target.kind === 'renew' || target.kind === 'change') && sub !== undefined && !isLive(sub),
-      stackBytes: target.kind === 'stack' ? (plan?.traffic_bytes ?? 0) : 0,
+      stackBytes: target.kind === 'stack' ? (plan?.traffic_bytes ?? 0) : target.kind === 'boost' ? (row.boost_bytes ?? 0) : 0,
       until: null,
     })
     const toPay = (orderId: string) => navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, m: method ? methodKey(method) : '' } })
@@ -282,12 +296,12 @@ function Priced({
     const horizontal = e.key === 'ArrowRight' || e.key === 'ArrowLeft'
     if (!vertical && !horizontal) return
     e.preventDefault()
-    const idx = tiers.findIndex((r) => r.price_id === row.price_id)
+    const idx = tiers.findIndex((r) => keyOf(r) === keyOf(row))
     const cur = idx >= 0 ? idx : 0
     const next = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? (cur + 1) % tiers.length : (cur - 1 + tiers.length) % tiers.length
     const r = tiers[next]
     if (!r) return
-    setPriceId(r.price_id)
+    setPriceId(keyOf(r))
     const buttons = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')
     buttons[next]?.focus()
   }
@@ -310,24 +324,24 @@ function Priced({
         </Callout>
         {periods && (
           <>
-            <h3 className={css.h3}>买多久</h3>
-            <div className={css.tiers} role="radiogroup" aria-label="买多久" onKeyDown={onTierKeyDown}>
+            <h3 className={css.h3}>{boosting ? '加多少' : '买多久'}</h3>
+            <div className={css.tiers} role="radiogroup" aria-label={boosting ? '加多少' : '买多久'} onKeyDown={onTierKeyDown}>
               {tiers.map((r) => {
-                const on = r.price_id === row.price_id
+                const on = keyOf(r) === keyOf(row)
                 const [a, b] = tierNote(target, r)
                 return (
                   <button
-                    key={r.price_id}
+                    key={keyOf(r)}
                     type="button"
                     role="radio"
                     aria-checked={on}
                     tabIndex={on ? 0 : -1}
                     className={css.tier}
-                    onClick={() => setPriceId(r.price_id)}
-                    id={`period-${r.price_id}`}
+                    onClick={() => setPriceId(keyOf(r))}
+                    id={`period-${keyOf(r)}`}
                   >
                     <span className={css.dot} aria-hidden="true" />
-                    <b>{periodLabel(r.interval, r.interval_count)}</b>
+                    <b>{boosting ? `+${gb(r.boost_bytes ?? 0)}` : periodLabel(r.interval, r.interval_count)}</b>
                     <small>{a}{b && ` ${b}`}</small>
                     <span className={css.tierPrice}>{money(r.subtotal)}</span>
                   </button>

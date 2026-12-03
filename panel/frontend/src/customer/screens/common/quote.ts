@@ -14,7 +14,7 @@ export { type BalanceSplit, type Quote, type QuoteRow } from './quote-schema'
 import { quoteSchema, type BalanceSplit, type Quote, type QuoteRow } from './quote-schema'
 
 export interface QuoteRequest {
-  action: 'new' | 'renew' | 'stack' | 'change' | 'reset' | 'node'
+  action: 'new' | 'renew' | 'stack' | 'change' | 'reset' | 'boost' | 'node'
   /** action=node：买（或续）哪个独立节点商品 */
   node_product_id?: string
   subscription_id?: string

@@ -162,6 +162,7 @@ export function nodeQuoteRows(state: CustomerState, productId: unknown, coupon: 
       subscription_id: held?.subscription_id ?? null,
       plan_id: null,
       price_id: pr.id,
+      boost_bytes: null,
       interval: pr.interval,
       interval_count: pr.interval_count,
       validity_days: null,

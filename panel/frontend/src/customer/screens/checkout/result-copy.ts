@@ -7,19 +7,19 @@ import { pickTrafficQuota } from '../common/traffic'
 // ---------------------------------------------------------------------------
 // 完成页的文字（原型 order().commit 与 scrResult）：付完（含收银台回跳）后按订单与地址里带回的
 // 上下文重建。上下文放在地址里，因为去收银台会离开页面：
-//   k=renew|change|new|stack|reset  sub=<那一份>  was=<原到期>  old=<原套餐名>  refund=<退回余额>
+//   k=renew|change|new|stack|reset|boost  sub=<那一份>  was=<原到期>  old=<原套餐名>  refund=<退回余额>
 //   waived=<免掉的差价>  revive=1（过期后恢复：续费或换套餐）
 //   k=node：买（或续）独立节点，sub=<放进的那份>，was=<续费前的到期日>，until=<这次付完用到哪天>
 // ---------------------------------------------------------------------------
 interface DoneContext {
-  kind: 'renew' | 'change' | 'new' | 'stack' | 'reset' | 'node'
+  kind: 'renew' | 'change' | 'new' | 'stack' | 'reset' | 'node' | 'boost'
   subId: string | null
   was: string | null
   oldPlan: string | null
   refund: number
   waived: number
   revive: boolean
-  /** stack 完成页：叠加的流量字节（从地址带回，订单未带时用） */
+  /** stack / boost 完成页：叠加或加上的流量字节（从地址带回，订单未带时用） */
   stackBytes: number
   /** node：这次付完节点用到哪天（报价行的 period_end） */
   until: string | null
@@ -42,7 +42,7 @@ export function readDone(query: URLSearchParams): DoneContext {
   const k = query.get('k')
   const n = (key: string) => Math.max(0, Number(query.get(key)) || 0)
   return {
-    kind: k === 'change' || k === 'new' || k === 'stack' || k === 'reset' || k === 'node' ? k : 'renew',
+    kind: k === 'change' || k === 'new' || k === 'stack' || k === 'reset' || k === 'node' || k === 'boost' ? k : 'renew',
     subId: query.get('sub'),
     was: query.get('was'),
     oldPlan: query.get('old'),
@@ -159,6 +159,15 @@ export function doneLines(c: DoneContext, order: OrderDetail, sub: Subscription 
         ],
         kept: ['链接没变，不用重新添加', ...(sub && !c.was ? [`只出现在${naming.who(sub)}的链接里`] : [])],
         updateHint: c.was ? undefined : '在 App 里点一次「更新」，就能看到这个节点。',
+        showNewLink: false,
+      }
+    }
+    case 'boost': {
+      const bytes = c.stackBytes
+      return {
+        title: '流量已加上',
+        happened: [`${sub ? naming.who(sub) : '这一份'}本期多了 ${gb(bytes)}流量，马上能用`, paid],
+        kept: ['链接没变，不用重新添加', '加的流量只在本期有效，本期结束后作废', ...(end ? [`到期日不变（${end}）`] : [])],
         showNewLink: false,
       }
     }
