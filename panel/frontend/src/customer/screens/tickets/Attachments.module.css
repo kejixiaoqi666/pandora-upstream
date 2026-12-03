@@ -1,0 +1,202 @@
+/* 用户端工单图片：「+」面板（微信的更多功能区）与消息里的缩略图 */
+
+/* 「+」展开的面板：占满回复框一整行，排在输入行下面 */
+.more {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 14px 4px 2px;
+  border-top: 1px solid var(--border);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.tileIcon {
+  width: 60px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text);
+  transition: background 0.15s;
+}
+
+.tile:hover .tileIcon {
+  background: var(--surface-3, var(--surface-2));
+}
+
+.tile:focus-visible {
+  outline: none;
+}
+
+.tile:focus-visible .tileIcon {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.tip {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* 新建工单：描述框下面的「添加图片」与待发图片 */
+.images {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 待发图片那排自带 order: -1（回复框里排在输入行上面）；这里描述框要在它上面 */
+.field {
+  order: -2;
+}
+
+.addBtn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px dashed var(--border-strong, var(--border));
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.addBtn:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+.addBtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* 消息里的图：在气泡下面，自己的靠右 */
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grid[data-mine] {
+  justify-content: flex-end;
+}
+
+.thumbBtn {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: none;
+  cursor: zoom-in;
+}
+
+.thumbBtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 120px;
+  /* 长截图按高度等比会细成一条：像微信一样给个最窄宽度，多出的居中裁掉，点开看全图 */
+  min-width: 72px;
+  max-width: 220px;
+  object-fit: cover;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+span.thumb {
+  min-width: 90px;
+}
+
+.viewer {
+  display: flex;
+  justify-content: center;
+}
+
+/* 原图：等比缩放进框（长截图按高度限制，宽度跟着等比缩） */
+.full {
+  display: block;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  max-height: 72vh;
+  object-fit: contain;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+span.full {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 200px;
+}
+
+.thumb[data-state='loading'],
+.full[data-state='loading'] {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb[data-state='loading'],
+  .full[data-state='loading'] {
+    animation: none;
+  }
+}
+
+@media (max-width: 959px) {
+  .thumb {
+    height: 104px;
+    max-width: 180px;
+  }
+}

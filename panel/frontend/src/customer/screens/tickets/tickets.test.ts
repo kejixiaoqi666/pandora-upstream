@@ -87,7 +87,7 @@ describe('状态与按钮', () => {
     expect(canClose(detail({ status: 'resolved', messages: [...detail().messages, agent] }))).toBe(false)
   })
 
-  it('消息正文：撤回的写一句话；带图的说明张数（只发图也不是空的）；多出的附件字段不拒收', () => {
+  it('消息正文：撤回的写一句话；图片另画，只发图没有文字气泡；附件元数据完整解析', () => {
     const image = { id: 'a1', mime: 'image/png', width: 10, height: 10, size: 100, thumb_width: 10, thumb_height: 10 }
     const [plain, withdrawn, imageOnly, both] = detail({
       messages: [
@@ -99,9 +99,11 @@ describe('状态与按钮', () => {
     }).messages
     expect(messageText(plain!)).toBe('试试重新导入')
     expect(messageText(withdrawn!)).toBe('客服已撤回这条消息')
-    expect(messageText(imageOnly!)).toBe('[图片 1 张，这里暂时看不了]')
-    expect(messageText(both!)).toBe('照这两张图设置\n[图片 2 张，这里暂时看不了]')
-    expect(messageText({ body: '', withdrawn: false, attachments: [] })).toBeNull()
+    expect(messageText(imageOnly!)).toBeNull()
+    expect(imageOnly!.attachments).toEqual([image])
+    expect(messageText(both!)).toBe('照这两张图设置')
+    expect(both!.attachments.map((a) => a.id)).toEqual(['a1', 'a2'])
+    expect(messageText({ body: '', withdrawn: false })).toBeNull()
   })
 
   it('作者：客服不显示姓名（D-F-2 已决）', () => {

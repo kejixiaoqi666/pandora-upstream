@@ -1,10 +1,11 @@
 import { useState, type KeyboardEvent } from 'react'
 import { ApiError } from '../../../core/api'
 import { href } from '../../../core/router'
-import { ConfirmModal, QueryView, Tag, TextArea, useToast } from '../../../ui'
-import { Btn } from '../../kit'
+import { ConfirmModal, ImageDraftStrip, QueryView, Tag, TextArea, useToast } from '../../../ui'
+import { Btn, Icon } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { useCloseTicket, useReplyTicket, useTicket, useWithdrawTicket, type TicketDetail } from './api'
+import { MessageImages, MorePanel, ticketImageDrop, useTicketImageDrafts } from './Attachments'
 import { authorLabel, canClose, canWithdraw, messageText, messageTime, REPLY_MAX, ticketStatus } from './model'
 import css from './Tickets.module.css'
 
@@ -99,6 +100,7 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
                 {m.edited && !m.withdrawn && ' · 已编辑'}
               </span>
               {messageText(m) && <p className={css.body}>{messageText(m)}</p>}
+              {!m.withdrawn && <MessageImages ticketId={ticket.id} attachments={m.attachments} mine={m.author_kind === 'user'} />}
             </li>
           ),
         )}
@@ -155,26 +157,32 @@ function Thread({ ticket, category }: { ticket: TicketDetail; category: string }
 function ReplyBox({ id, onError }: { id: string; onError: (message: string | null) => void }) {
   const reply = useReplyTicket(id)
   const intentKey = useIntentKey()
+  const images = useTicketImageDrafts(id)
   const [text, setText] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
+  // 微信式：没写字也没图时右边是「+」，一有内容就换成「发送」；「+」展开相册 / 拍照面板
+  const [more, setMore] = useState(false)
+  const hasContent = Boolean(text.trim()) || images.drafts.length > 0
 
   function send() {
     const body = text.trim()
-    if (!body || reply.isPending) return
+    const attachmentIds = images.ids
+    if ((!body && !attachmentIds.length) || reply.isPending || images.busy) return
     if ([...body].length > REPLY_MAX) return setFieldError(`最多 ${REPLY_MAX} 字`)
-    const request = { id, body }
+    const request = { id, body, attachmentIds }
     reply.mutate(
-      { body, key: intentKey.keyFor(request) },
+      { body, attachmentIds, key: intentKey.keyFor(request) },
       {
         onSuccess: () => {
           intentKey.reset()
           setText('')
+          images.clear()
           setFieldError(null)
           onError(null)
         },
         onError: (e) => {
           if (endsIntent(e)) intentKey.reset()
-          const field = e instanceof ApiError ? e.fields.body : undefined
+          const field = e instanceof ApiError ? e.fields.body || e.fields.attachment_ids : undefined
           if (field) setFieldError(field)
           else onError(e.message || '发送失败，请稍后重试')
         },
@@ -191,10 +199,12 @@ function ReplyBox({ id, onError }: { id: string; onError: (message: string | nul
   }
 
   return (
-    <div className={css.compose}>
+    <div className={css.compose} {...ticketImageDrop(images)}>
+      <ImageDraftStrip drafts={images} />
+      {images.compressing && <p className={css.composeNote}>正在压缩图片…</p>}
       <TextArea
         aria-label="补充信息"
-        placeholder="补充信息…"
+        placeholder="补充信息，可直接粘贴截图…"
         rows={1}
         fieldClassName={css.grow}
         className={css.input}
@@ -204,11 +214,25 @@ function ReplyBox({ id, onError }: { id: string; onError: (message: string | nul
           setText(e.target.value)
           setFieldError(null)
         }}
+        onFocus={() => setMore(false)}
         onKeyDown={onKeyDown}
       />
-      <Btn busy={reply.isPending} disabled={!text.trim()} onClick={send}>
-        发送
-      </Btn>
+      <button
+        type="button"
+        className={css.moreBtn}
+        aria-label="发送图片"
+        aria-expanded={more}
+        data-open={more || undefined}
+        onClick={() => setMore((v) => !v)}
+      >
+        <Icon name="more" size={28} />
+      </button>
+      {hasContent && (
+        <Btn busy={reply.isPending || images.busy} onClick={send}>
+          发送
+        </Btn>
+      )}
+      {more && <MorePanel drafts={images} onPicked={() => setMore(false)} />}
     </div>
   )
 }

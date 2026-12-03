@@ -6,6 +6,7 @@ import { Btn } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { orderTitle, useOrder } from '../common/orders'
 import { useCategories, useCreateTicket, useRecentOrders } from './api'
+import { DescribeWithImages, useTicketImageDrafts } from './Attachments'
 import { validateTicket, type TicketErrors } from './model'
 import css from './Tickets.module.css'
 
@@ -30,12 +31,19 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [errors, setErrors] = useState<TicketErrors & { order?: string; form?: string }>({})
+  const images = useTicketImageDrafts()
 
   function submit() {
     const found = validateTicket({ category, subject, body })
     setErrors({ ...found, form: found.category })
-    if (found.category || found.subject || found.body) return
-    const request = { subject: subject.trim(), category, body: body.trim(), ...(order ? { order_id: order } : {}) }
+    if (found.category || found.subject || found.body || images.busy) return
+    const request = {
+      subject: subject.trim(),
+      category,
+      body: body.trim(),
+      ...(order ? { order_id: order } : {}),
+      ...(images.ids.length ? { attachment_ids: images.ids } : {}),
+    }
     create.mutate(
       { body: request, key: intentKey.keyFor(request) },
       {
@@ -47,7 +55,8 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
         onError: (e) => {
           if (endsIntent(e)) intentKey.reset()
           const f = e instanceof ApiError ? e.fields : {}
-          if (f.subject || f.body || f.order_id || f.category) setErrors({ subject: f.subject, body: f.body, order: f.order_id, form: f.category })
+          if (f.subject || f.body || f.order_id || f.category || f.attachment_ids)
+            setErrors({ subject: f.subject, body: f.body, order: f.order_id, form: f.category || f.attachment_ids })
           else setErrors({ form: e.message || '提交失败，请稍后重试' })
         },
       },
@@ -107,18 +116,20 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
               setErrors((x) => ({ ...x, subject: undefined }))
             }}
           />
-          <TextArea
-            label="详细描述"
-            rows={6}
-            placeholder="详细描述：用的是哪个 App、哪个节点、什么时候出现的…"
-            maxLength={5000}
-            value={body}
-            error={errors.body}
-            onChange={(e) => {
-              setBody(e.target.value)
-              setErrors((x) => ({ ...x, body: undefined }))
-            }}
-          />
+          <DescribeWithImages drafts={images}>
+            <TextArea
+              label="详细描述"
+              rows={6}
+              placeholder="详细描述：用的是哪个 App、哪个节点、什么时候出现的…（截图可直接粘贴进来）"
+              maxLength={5000}
+              value={body}
+              error={errors.body}
+              onChange={(e) => {
+                setBody(e.target.value)
+                setErrors((x) => ({ ...x, body: undefined }))
+              }}
+            />
+          </DescribeWithImages>
         </div>
         {errors.form && (
           <p className={css.error} role="alert">
@@ -129,7 +140,7 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
           <span className={css.faint}>
             至少 10 个字 · {[...body.trim()].length} / 5000
           </span>
-          <Btn tone="hot" busy={create.isPending} onClick={submit}>
+          <Btn tone="hot" busy={create.isPending || images.busy} onClick={submit}>
             提交
           </Btn>
         </div>

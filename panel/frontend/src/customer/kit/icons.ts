@@ -7,11 +7,13 @@ import {
   ArrowUpRight01Icon,
   BubbleChatIcon,
   CalendarAdd01Icon,
+  Camera01Icon,
   ChartHistogramIcon,
   ComputerIcon,
   CreditCardIcon,
   GiftIcon,
   HelpCircleIcon,
+  Image01Icon,
   Invoice01Icon,
   Key01Icon,
   Layers01Icon,
@@ -21,6 +23,7 @@ import {
   Moon02Icon,
   Notification01Icon,
   PencilEdit01Icon,
+  PlusSignCircleIcon,
   PlusSignIcon,
   RefreshIcon,
   Search01Icon,
@@ -67,6 +70,10 @@ export const ICONS = {
   check: Tick02Icon,
   updown: UnfoldMoreIcon,
   logout: Logout01Icon,
+  // 工单发图（微信式「+」面板：相册、拍照）
+  more: PlusSignCircleIcon,
+  album: Image01Icon,
+  camera: Camera01Icon,
 } as const satisfies Record<string, IconSvgElement>
 
 export type IconName = keyof typeof ICONS

@@ -39,9 +39,13 @@ import (
 //   - 前端不用 CSS-in-JS，样式全部在构建出的 .css 文件里；React 的 style 属性走 CSSOM 赋值，不受 style-src 约束。
 //
 // 每一类放行都与 contentTypes 对应：图片走 img-src，字体走 font-src，json/txt 由脚本 fetch 走 connect-src；
-// 登记了 MIME 却不放行，产物一带上这类文件浏览器就会拒绝加载。wasm 因此不登记：编译它需要
-// script-src 'wasm-unsafe-eval'，真有需要时两处一起加。
-const indexCSP = "default-src 'none'; script-src 'self'; " + indexCSPRest
+// 登记了 MIME 却不放行，产物一带上这类文件浏览器就会拒绝加载。wasm 同理：用户端工单发图在浏览器里用
+// squoosh 的 WebP 编码器（wasm）压缩，编译它要 script-src 'wasm-unsafe-eval'（只许编译 wasm，不放开 eval），
+// 与 contentTypes 的 .wasm 一起登记。
+const indexCSP = "default-src 'none'; " + scriptSelf + "; " + indexCSPRest
+
+// scriptSelf 是 script-src 的固定部分，追加来源接在它后面。
+const scriptSelf = "script-src 'self' 'wasm-unsafe-eval'"
 
 // indexCSPRest 是 script-src 之后的部分；追加来源时只改 script-src、加 frame-src，其余逐字不变。
 const indexCSPRest = "style-src 'self'; img-src 'self' data:; font-src 'self'; " +
@@ -61,7 +65,7 @@ func cspWith(x ExtraSources) string {
 	if x.empty() {
 		return indexCSP
 	}
-	csp := "default-src 'none'; script-src 'self'"
+	csp := "default-src 'none'; " + scriptSelf
 	if len(x.Script) > 0 {
 		csp += " " + strings.Join(x.Script, " ")
 	}
@@ -103,6 +107,7 @@ var contentTypes = map[string]string{
 	".woff2": "font/woff2",
 	".ttf":   "font/ttf",
 	".txt":   "text/plain; charset=utf-8",
+	".wasm":  "application/wasm",
 }
 
 //------------------------------------------------------------------------------

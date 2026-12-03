@@ -30,13 +30,12 @@ export const canClose = (t: Pick<TicketDetail, 'status' | 'messages'>) =>
   t.status === 'open' && t.messages.some((m) => m.author_kind === 'agent')
 
 /**
- * 一条消息显示的正文。客服撤回的消息后端回空正文；图片这里还没有查看界面，
- * 只说明有几张，免得「只发图」的回复看起来是空的。两者都没有时回 null（不画正文）。
+ * 一条消息气泡里的文字。客服撤回的消息后端回空正文；图片在气泡下面单独画（MessageImages），
+ * 只发图的消息没有文字气泡，回 null。
  */
-export function messageText(m: Pick<TicketMessage, 'body' | 'withdrawn' | 'attachments'>): string | null {
+export function messageText(m: Pick<TicketMessage, 'body' | 'withdrawn'>): string | null {
   if (m.withdrawn) return '客服已撤回这条消息'
-  const images = m.attachments.length ? `[图片 ${m.attachments.length} 张，这里暂时看不了]` : ''
-  return [m.body, images].filter(Boolean).join('\n') || null
+  return m.body || null
 }
 
 /** D-F-2 已决（5.A.2）：客服不显示姓名；系统消息居中灰字，不需要作者 */

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
+import { fetchImageDataUrl } from '../../../core/authImage'
 import { useApi } from '../../../shell/runtime'
 import { ordersPageSchema } from '../common/orders'
 
@@ -29,6 +30,18 @@ const ticketBase = {
 export const ticketRowSchema = z.object({ ...ticketBase, related_order: z.null() })
 export type TicketRow = z.output<typeof ticketRowSchema>
 
+// 图片附件（support 的 attachmentDTO）：只有元数据，字节经下载接口按 id 取；服务端重新编码后只会是 JPEG / PNG
+const attachmentSchema = z.object({
+  id: z.string(),
+  mime: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  size: z.number().int().nonnegative(),
+  thumb_width: z.number().int().positive(),
+  thumb_height: z.number().int().positive(),
+})
+export type Attachment = z.output<typeof attachmentSchema>
+
 const ticketMessageSchema = z.object({
   id: z.string(),
   author_kind: z.enum(['user', 'agent', 'system']),
@@ -39,8 +52,8 @@ const ticketMessageSchema = z.object({
   edited: z.boolean(),
   withdrawn: z.boolean(),
   created_at: z.string(),
-  // 图片附件只有元数据（support 的 attachmentDTO），Go 里恒在，没有图为空数组；这里只用到张数
-  attachments: z.array(z.object({ id: z.string() })),
+  // Go 里恒在，没有图为空数组
+  attachments: z.array(attachmentSchema),
 })
 export type TicketMessage = z.output<typeof ticketMessageSchema>
 
@@ -118,6 +131,7 @@ interface NewTicket {
   category: string
   body: string
   order_id?: string
+  attachment_ids?: string[]
 }
 
 export function useCreateTicket() {
@@ -133,7 +147,11 @@ export function useReplyTicket(id: string) {
   const api = useApi()
   const refresh = useRefresh()
   return useMutation({
-    mutationFn: ({ body, key }: { body: string; key: string }) => api.post(`v1/support/tickets/${encodeURIComponent(id)}/reply`, z.object({ ok: z.literal(true) }), { body: { body }, idempotencyKey: key }),
+    mutationFn: ({ body, attachmentIds, key }: { body: string; attachmentIds: string[]; key: string }) =>
+      api.post(`v1/support/tickets/${encodeURIComponent(id)}/reply`, z.object({ ok: z.literal(true) }), {
+        body: attachmentIds.length ? { body, attachment_ids: attachmentIds } : { body },
+        idempotencyKey: key,
+      }),
     onSettled: () => refresh(id),
   })
 }
@@ -154,5 +172,40 @@ export function useWithdrawTicket(id: string) {
   return useMutation({
     mutationFn: () => api.post(`v1/support/tickets/${encodeURIComponent(id)}/withdraw`, z.object({ withdrawn: z.literal(true) }), { body: {} }),
     onSettled: () => refresh(id),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 图片：选中即上传（multipart，字段 file），回包给 id 与这一轮还能传几张；发送时随 attachment_ids 带上。
+// 不幂等：重复上传只是多一张没发出的图，过一阵由后台清掉
+// ---------------------------------------------------------------------------
+const uploadSchema = attachmentSchema.extend({ remaining: z.number().int() })
+
+/** ticketId 为空是建单前暂存（建单时随 attachment_ids 挂上） */
+export function useUploadImage(ticketId?: string) {
+  const api = useApi()
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData()
+      form.append('file', file)
+      const path = ticketId ? `v1/support/tickets/${encodeURIComponent(ticketId)}/attachments` : 'v1/support/attachments'
+      return api.post(path, uploadSchema, { body: form })
+    },
+  })
+}
+
+/** 一张工单图片的 data: URL（thumb 取缩略图）。图片不会变，取一次就够；退出登录时随查询缓存一起清掉 */
+export function useTicketImage(ticketId: string, attachmentId: string, thumb: boolean) {
+  const api = useApi()
+  return useQuery({
+    // 单独一组键：工单详情刷新时图片不跟着重下
+    queryKey: ['customer', 'ticket-images', ticketId, attachmentId, thumb],
+    queryFn: ({ signal }) =>
+      fetchImageDataUrl(api, `v1/support/tickets/${encodeURIComponent(ticketId)}/attachments/${encodeURIComponent(attachmentId)}`, {
+        query: thumb ? { thumb: '1' } : undefined,
+        signal,
+      }),
+    staleTime: Infinity,
+    gcTime: 10 * 60_000,
   })
 }

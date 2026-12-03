@@ -56,7 +56,7 @@ func TestIndexIsRevalidatedAndCarriesCSP(t *testing.T) {
 		t.Fatalf("CSP must not allow inline script or style: %q", csp)
 	}
 	// 字体 MIME 已登记，CSP 必须放行同源字体，否则两者互相矛盾
-	for _, want := range []string{"script-src 'self';", "style-src 'self';", "font-src 'self'", "frame-ancestors 'none'"} {
+	for _, want := range []string{"script-src 'self' 'wasm-unsafe-eval';", "style-src 'self';", "font-src 'self'", "frame-ancestors 'none'"} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("CSP lacks %s: %q", want, csp)
 		}
@@ -187,7 +187,7 @@ func TestIndexCSPExtraSources(t *testing.T) {
 	x := ExtraSources{Script: []string{"https://a.example.test", "https://b.example.test"}, Frame: []string{"https://a.example.test"}}
 	h := Handler(fsys, WithExtraSources(func(context.Context) ExtraSources { return x }))
 	rec := serve(h, http.MethodGet, "/", nil)
-	want := "default-src 'none'; script-src 'self' https://a.example.test https://b.example.test; " +
+	want := "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://a.example.test https://b.example.test; " +
 		"frame-src https://a.example.test; " + indexCSPRest
 	if got := rec.Header().Get("Content-Security-Policy"); got != want {
 		t.Fatalf("extra CSP:\n got %q\nwant %q", got, want)

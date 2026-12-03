@@ -45,7 +45,7 @@ func TestCustomerCaptchaCSP(t *testing.T) {
 	webapp.Handler(fstest.MapFS{"index.html": {Data: []byte(`<!doctype html>`)}}).
 		ServeHTTP(plainRec, httptest.NewRequest(http.MethodGet, "/", nil))
 	plain := plainRec.Header().Get("Content-Security-Policy")
-	if want := strings.Replace(plain, "script-src 'self'; ", "script-src 'self'; frame-src 'self'; ", 1); base != want {
+	if want := strings.Replace(plain, "script-src 'self' 'wasm-unsafe-eval'; ", "script-src 'self' 'wasm-unsafe-eval'; frame-src 'self'; ", 1); base != want {
 		t.Fatalf("captcha off CSP:\n got %q\nwant %q", base, want)
 	}
 	if !strings.Contains(base, "connect-src 'self';") || strings.Contains(base, "https://") {
@@ -58,7 +58,7 @@ func TestCustomerCaptchaCSP(t *testing.T) {
 	cloudflare := "https://challenges.cloudflare.com"
 	for _, p := range []string{settingssvc.CaptchaRecaptchaV2, settingssvc.CaptchaRecaptchaV3} {
 		got := customerCSP(t, fakeSignup{s: settingssvc.Signup{CaptchaProvider: p}})
-		if !strings.Contains(got, "script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/;") {
+		if !strings.Contains(got, "script-src 'self' 'wasm-unsafe-eval' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/;") {
 			t.Fatalf("%s script-src: %q", p, got)
 		}
 		if !strings.Contains(got, "frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/;") {
@@ -76,7 +76,7 @@ func TestCustomerCaptchaCSP(t *testing.T) {
 	}
 
 	got := customerCSP(t, fakeSignup{s: settingssvc.Signup{CaptchaProvider: settingssvc.CaptchaTurnstile}})
-	if !strings.Contains(got, "script-src 'self' "+cloudflare+";") || !strings.Contains(got, "frame-src 'self' "+cloudflare+";") {
+	if !strings.Contains(got, "script-src 'self' 'wasm-unsafe-eval' "+cloudflare+";") || !strings.Contains(got, "frame-src 'self' "+cloudflare+";") {
 		t.Fatalf("turnstile CSP: %q", got)
 	}
 	if strings.Contains(got, "google.com") || strings.Contains(got, "gstatic.com") {
@@ -109,11 +109,11 @@ func TestAdminCaptchaCSP(t *testing.T) {
 		t.Fatalf("settings error must not widen CSP: %q", got)
 	}
 	got := adminCSP(fakeSignup{s: settingssvc.Signup{CaptchaProvider: settingssvc.CaptchaTurnstile}})
-	if !strings.Contains(got, "script-src 'self' https://challenges.cloudflare.com;") || !strings.Contains(got, "frame-src https://challenges.cloudflare.com;") {
+	if !strings.Contains(got, "script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com;") || !strings.Contains(got, "frame-src https://challenges.cloudflare.com;") {
 		t.Fatalf("turnstile: %q", got)
 	}
 	got = adminCSP(fakeSignup{s: settingssvc.Signup{CaptchaProvider: settingssvc.CaptchaRecaptchaV3}})
-	if !strings.Contains(got, "script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/;") ||
+	if !strings.Contains(got, "script-src 'self' 'wasm-unsafe-eval' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/;") ||
 		strings.Contains(got, "frame-src 'self'") || strings.Contains(got, "cloudflare") {
 		t.Fatalf("recaptcha: %q", got)
 	}
