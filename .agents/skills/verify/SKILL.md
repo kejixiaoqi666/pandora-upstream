@@ -59,7 +59,7 @@ git push origin HEAD:dev                                      # 快进进 dev；
 ```
 
 - **日常单线程改动不开 PR**：本地层的检查过了就 rebase、推 `dev`，不必让 CI 在分支上再跑一遍，`dev` 上这次推送的 CI 就是结论。
-- **要先看 CI 的才开 PR**：改动大、几个线程同时碰同一块代码、或本地跑不了关键检查（要 root、真 nginx、全量 race）时，推工作分支、`gh pr create --base dev --draft --fill`（base 必须写 dev，默认分支是 main），等 PR 头提交的 CI 全绿再按上面 rebase、推 `dev`。各 workflow（release.yml 除外）的 `push` 只在 `dev`、`main` 与 `feat/ui-redesign` 上触发，推工作分支本身不跑；PR 的 run 测的是分支合进目标分支之后的样子。
+- **要先看 CI 的才开 PR**：改动大、几个线程同时碰同一块代码、或本地跑不了关键检查（要 root、真 nginx、全量 race）时，推工作分支、`gh pr create --base dev --draft --fill`（base 必须写 dev，默认分支是 main），等 PR 头提交的 CI 全绿再按上面 rebase、推 `dev`。各 workflow（release.yml 除外）的 `push` 只在 `dev` 与 `feat/ui-redesign` 上触发（推 `main` 只跑 gitleaks.yml：进 `main` 的提交都在 `dev` 上跑过），推工作分支本身不跑；PR 的 run 测的是分支合进目标分支之后的样子。
 - 承重墙改动（pre-merge-review 管的那些）合之前审一轮，致命问题修完就合；修完或 rebase 后不用再审。交付说明里写一句审了哪个头、怎么处理的。
 - 迁移号在合入前最后一次 rebase 时定（new-migration skill「取号」），带迁移的 PR 一次只合一个。
 - 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
@@ -80,7 +80,7 @@ CI 只以 GitHub Actions 为准。
 | panel-newstack.yml / node-e2e | nodesim 冒烟、到期、真 pdnd 的删人断线 | 改了 node 模块、节点通道、`nodeapi`、pdnd 的 node / panel / kernel |
 | panel-frontend.yml | 前端的 lint（eslint + knip）/ typecheck / vitest | 改了 `panel/frontend` |
 | panel-smoke.yml / smoke | 构建真前端并嵌入 `web/`，跑真产物的内嵌契约（`./web/`、`./internal/pkg/webapp/`）；`run-smoke-stack.sh` 起 pandora，页面 schema 解析真响应，Playwright 购买路径（`panel/frontend/tests/browser/`） | 改了前端、接口形状、购买与支付流程 |
-| pandora-native.yml | pdnd 的 lint（pdnd-lint：golangci-lint 与 deadcode，误报在 `pdnd/.deadcode-ignore`）、vet / race / 双架构构建、interop、`--self-check` 的能力个数。只跟 `pdnd/`、`nodeapi/`、`proto/` 走；ARM64 race 只在推 main、指向 main 的 PR 与手动触发时跑，dev 上只跑 x64 | 改了 pdnd 内核或协议 |
+| pandora-native.yml | pdnd 的 lint（pdnd-lint：golangci-lint 与 deadcode，误报在 `pdnd/.deadcode-ignore`）、vet / race / 双架构构建、interop、`--self-check` 的能力个数。只跟 `pdnd/`、`nodeapi/`、`proto/` 走；ARM64 race 只在指向 main 的 PR 与手动触发时跑（发版前在 main 上手动触发一次），dev 上只跑 x64 | 改了 pdnd 内核或协议 |
 | panel-deploy.yml | 部署脚本桩测试；Redis 加固块在各支持版本上起得来；PG18 上属主迁移、收权限、以 pandora_app 跑 serve；备份链（root）；真 nginx 上面板不可用时 API 路径回 502 JSON 信封（root） | 改了 `panel/deploy`（尤其 `nginx-pandora.conf`、`render-nginx.sh`）、`configure-app-role.sql`、迁移里的授权或 SECURITY DEFINER 函数 |
 | nodeapi.yml | buf lint、格式、生成代码一致、对上一提交不破坏兼容 | 改了 `nodeapi/` |
 | go-vulncheck.yml | govulncheck 扫 panel、pdnd、`tests/subscription-e2e/tools`。**只报告、不挡合并**：结论在 job summary 与 warning 注解里 | 改了 go.mod / go.sum 后看 summary；怎么读见 deps-upgrade |

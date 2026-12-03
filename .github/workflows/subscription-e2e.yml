@@ -6,9 +6,10 @@ name: Subscription E2E
 on:
   workflow_dispatch:
   push:
-    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
-    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
-    branches: [dev, main, feat/ui-redesign]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套。推 main 不跑：进 main 的提交都在 dev 上跑过，
+    # 推 main 只跑秒级的 gitleaks.yml
+    branches: [dev, feat/ui-redesign]
     paths:
       - "panel/internal/module/subscription/render/**"
       - "panel/internal/module/node/protocol/**"
