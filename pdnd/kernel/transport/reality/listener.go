@@ -388,5 +388,5 @@ func (l *Listener) observeShortID(conn net.Conn) {
 	if !ok || rc == nil || !ireality.ShortIdMarked(rc.ClientShortId) || l.config.ShortIds[rc.ClientShortId] {
 		return
 	}
-	l.host.ObserveShortID(conn.LocalAddr(), conn.RemoteAddr(), rc.ClientShortId)
+	l.host.ObserveShortID(conn.LocalAddr(), conn.RemoteAddr(), rc.ConnectionState().ServerName, rc.ClientShortId)
 }

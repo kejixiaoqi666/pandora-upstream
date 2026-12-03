@@ -391,6 +391,8 @@ type Settings struct {
 	SubEnumLimit int
 	// SubWatermark：订阅正文里嵌入每份凭据固定的标记（Clash 系、Surge 系、sing-box），订阅被转贴时可以查回是哪个账号
 	SubWatermark bool
+	// InsiderGroupSNI：内鬼组改拿真线路，每台 Reality 节点最后一个 server_name 只发给组内账号（subscription render.WithGroupSNI）；关着照旧假线路
+	InsiderGroupSNI bool
 	// 告警阈值：每小时命中数、同一令牌 24 小时内不同来源 IP 数；0 = 不告警
 	AlertHitsPerHour, AlertLeakIPs int
 	// SubDailyPullLimit：同一订阅令牌一天最多拉几次；0 = 不限（autoban.go）
@@ -524,7 +526,7 @@ func (s *Service) saveValidated(ctx context.Context, in Settings, before model.S
 	next := model.Settings{
 		Mode: in.Mode, SubIPPerMinute: in.SubIPPerMinute, BlockDatacenter: in.BlockDatacenter, BlockScanner: in.BlockScanner,
 		ScoreObserve: in.ScoreObserve, ScoreHoneypot: in.ScoreHoneypot, ScoreBlock: in.ScoreBlock,
-		SiteIPPerMinute: in.SiteIPPerMinute, SiteBlockDatacenter: in.SiteBlockDatacenter, SiteBlockScanner: in.SiteBlockScanner, SiteChallenge: in.SiteChallenge, SiteRequireIPv4: in.SiteRequireIPv4, SubEnumLimit: in.SubEnumLimit, SubWatermark: in.SubWatermark,
+		SiteIPPerMinute: in.SiteIPPerMinute, SiteBlockDatacenter: in.SiteBlockDatacenter, SiteBlockScanner: in.SiteBlockScanner, SiteChallenge: in.SiteChallenge, SiteRequireIPv4: in.SiteRequireIPv4, SubEnumLimit: in.SubEnumLimit, SubWatermark: in.SubWatermark, InsiderGroupSNI: in.InsiderGroupSNI,
 		AlertHitsPerHour: in.AlertHitsPerHour, AlertLeakIPs: in.AlertLeakIPs,
 		SubDailyPullLimit: in.SubDailyPullLimit, AutoBan: in.AutoBan, AutoBanHits: in.AutoBanHits, AutoBanMinutes: in.AutoBanMinutes, BlockReport: in.BlockReport,
 	}
@@ -555,7 +557,7 @@ func settingsFrom(st model.Settings) Settings {
 	return Settings{
 		Mode: st.Mode, SubIPPerMinute: st.SubIPPerMinute, BlockDatacenter: st.BlockDatacenter, BlockScanner: st.BlockScanner,
 		ScoreObserve: st.ScoreObserve, ScoreHoneypot: st.ScoreHoneypot, ScoreBlock: st.ScoreBlock,
-		SiteIPPerMinute: st.SiteIPPerMinute, SiteBlockDatacenter: st.SiteBlockDatacenter, SiteBlockScanner: st.SiteBlockScanner, SiteChallenge: st.SiteChallenge, SiteRequireIPv4: st.SiteRequireIPv4, SubEnumLimit: st.SubEnumLimit, SubWatermark: st.SubWatermark,
+		SiteIPPerMinute: st.SiteIPPerMinute, SiteBlockDatacenter: st.SiteBlockDatacenter, SiteBlockScanner: st.SiteBlockScanner, SiteChallenge: st.SiteChallenge, SiteRequireIPv4: st.SiteRequireIPv4, SubEnumLimit: st.SubEnumLimit, SubWatermark: st.SubWatermark, InsiderGroupSNI: st.InsiderGroupSNI,
 		AlertHitsPerHour: st.AlertHitsPerHour, AlertLeakIPs: st.AlertLeakIPs,
 		SubDailyPullLimit: st.SubDailyPullLimit, AutoBan: st.AutoBan, AutoBanHits: st.AutoBanHits, AutoBanMinutes: st.AutoBanMinutes, BlockReport: st.BlockReport,
 		UpdatedAt: st.UpdatedAt,
@@ -566,7 +568,7 @@ func settingsAudit(st model.Settings) map[string]any {
 	return map[string]any{
 		"mode": st.Mode, "sub_ip_per_minute": st.SubIPPerMinute, "block_datacenter": st.BlockDatacenter, "block_scanner": st.BlockScanner,
 		"score_observe": st.ScoreObserve, "score_honeypot": st.ScoreHoneypot, "score_block": st.ScoreBlock,
-		"site_ip_per_minute": st.SiteIPPerMinute, "site_block_datacenter": st.SiteBlockDatacenter, "site_block_scanner": st.SiteBlockScanner, "site_challenge": st.SiteChallenge, "site_require_ipv4": st.SiteRequireIPv4, "sub_enum_limit": st.SubEnumLimit, "sub_watermark": st.SubWatermark,
+		"site_ip_per_minute": st.SiteIPPerMinute, "site_block_datacenter": st.SiteBlockDatacenter, "site_block_scanner": st.SiteBlockScanner, "site_challenge": st.SiteChallenge, "site_require_ipv4": st.SiteRequireIPv4, "sub_enum_limit": st.SubEnumLimit, "sub_watermark": st.SubWatermark, "insider_group_sni": st.InsiderGroupSNI,
 		"alert_hits_per_hour": st.AlertHitsPerHour, "alert_leak_ips": st.AlertLeakIPs,
 		"sub_daily_pull_limit": st.SubDailyPullLimit, "auto_ban": st.AutoBan, "auto_ban_hits": st.AutoBanHits, "auto_ban_minutes": st.AutoBanMinutes, "block_report": st.BlockReport,
 	}

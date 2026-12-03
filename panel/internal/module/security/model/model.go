@@ -42,6 +42,7 @@ type Settings struct {
 	SiteRequireIPv4     bool       `gorm:"column:site_require_ipv4"`
 	SubEnumLimit        int        `gorm:"column:sub_enum_limit"`
 	SubWatermark        bool       `gorm:"column:sub_watermark"`
+	InsiderGroupSNI     bool       `gorm:"column:insider_group_sni"`
 	AlertHitsPerHour    int        `gorm:"column:alert_hits_per_hour"`
 	AlertLeakIPs        int        `gorm:"column:alert_leak_ips"`
 	SubDailyPullLimit   int        `gorm:"column:sub_daily_pull_limit"`
