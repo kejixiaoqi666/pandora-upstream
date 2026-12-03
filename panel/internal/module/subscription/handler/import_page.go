@@ -97,9 +97,31 @@ h1{font-size:20px;margin:8px 0 2px}
 .link input{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:9px;padding:8px 10px;font:12px ui-monospace,Consolas,monospace}
 .tip{color:var(--sub);font-size:12px;margin-top:10px}
 .tip a{color:var(--brand);font-weight:600}
+.defs{position:absolute;width:0;height:0;overflow:hidden}
+.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
+.card h2{display:flex;align-items:center;gap:6px}
+.card h2 .i{color:var(--brand)}
+.tabs button,.btn{display:inline-flex;align-items:center;gap:6px}
+.meta{display:flex;align-items:center;gap:12px;min-width:0}
+.av{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:none;color:#fff;font-weight:700;font-size:16px}
+.av.c0{background:#2563eb}.av.c1{background:#7c3aed}.av.c2{background:#059669}.av.c3{background:#ea580c}.av.c4{background:#db2777}.av.c5{background:#0891b2}.av.c6{background:#ca8a04}.av.c7{background:#475569}
+.tip .i{width:14px;height:14px;margin-right:4px}
+.tip a .i{margin:0 2px 0 0}
 </style>
 </head>
 <body>
+<svg class="defs" aria-hidden="true">
+<symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+<symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+</svg>
 <main>
 <h1>{{if .Label}}{{.Label}}{{else}}{{.SiteName}}{{end}}</h1>
 <div class="sub">{{.PlanName}}</div>
@@ -109,17 +131,17 @@ h1{font-size:20px;margin:8px 0 2px}
 {{if .Expired}}<div class="warn">订阅已到期，续费后原链接自动恢复。{{if .RenewURL}} <a href="{{.RenewURL}}">去续费</a>{{end}}</div>{{end}}
 </section>
 <section class="card">
-<h2>1. 选择你的设备</h2>
+<h2><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg>1. 选择你的设备</h2>
 <div class="tabs" id="devices"></div>
-<h2>2. 选一个 App，一键导入</h2>
+<h2><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>2. 选一个 App，一键导入</h2>
 <div id="apps"></div>
 <div class="tip" id="store"></div>
 </section>
 <section class="card">
-<h2>或者复制订阅链接，手动添加</h2>
-<div class="link"><input id="url" readonly value="{{.Link}}"><button class="btn" id="copy" type="button">复制</button></div>
-<div class="tip">链接等于你的账号凭据，请不要发给别人。</div>
-{{if .ShortlinkURL}}<div class="tip">一键导入失败、或 App 提示链接无法识别？先点上面的「复制」，再 <a href="{{.ShortlinkURL}}" target="_blank" rel="noopener noreferrer">打开短链转换</a>，把链接粘进去生成短链，用短链在 App 里添加试试。</div>{{end}}
+<h2><svg class="i" aria-hidden="true"><use href="#i-link"/></svg>或者复制订阅链接，手动添加</h2>
+<div class="link"><input id="url" readonly value="{{.Link}}"><button class="btn" id="copy" type="button"><svg class="i" aria-hidden="true"><use id="copyi" href="#i-copy"/></svg><span id="copyt">复制</span></button></div>
+<div class="tip"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>链接等于你的账号凭据，请不要发给别人。</div>
+{{if .ShortlinkURL}}<div class="tip"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg>一键导入失败、或 App 提示链接无法识别？先点上面的「复制」，再 <a href="{{.ShortlinkURL}}" target="_blank" rel="noopener noreferrer"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg>打开短链转换</a>，把链接粘进去生成短链，用短链在 App 里添加试试。</div>{{end}}
 </section>
 </main>
 <script nonce="{{.Nonce}}">
@@ -137,29 +159,33 @@ var APP={
  'sing-box':{n:'sing-box',note:'',go:function(u,m){return 'sing-box://import-remote-profile?url='+enc(u)+'#'+enc(m)}}
 };
 var DEV=[
- {k:'ios',n:'iPhone / iPad',apps:['shadowrocket','stash','clash-mi','nextin','sing-box'],store:'在 App Store 搜索对应名称下载。'},
- {k:'android',n:'安卓手机',apps:['clash-meta-android','clash-mi','hiddify','sing-box'],store:'在应用商店或 App 官网下载。'},
- {k:'mac',n:'Mac',apps:['clash-verge','clash-mi','hiddify','stash','nextin','sing-box'],notes:{nextin:'只支持 M 系列芯片的 Mac'},store:'到 App 官网下载（Stash、星拓在 App Store）。'},
- {k:'windows',n:'Windows',apps:['clash-verge','clash-mi','hiddify','sing-box'],store:'到 App 官网下载。'}
+ {k:'ios',ic:'phone',n:'iPhone / iPad',apps:['shadowrocket','stash','clash-mi','nextin','sing-box'],store:'在 App Store 搜索对应名称下载。'},
+ {k:'android',ic:'phone',n:'安卓手机',apps:['clash-meta-android','clash-mi','hiddify','sing-box'],store:'在应用商店或 App 官网下载。'},
+ {k:'mac',ic:'laptop',n:'Mac',apps:['clash-verge','clash-mi','hiddify','stash','nextin','sing-box'],notes:{nextin:'只支持 M 系列芯片的 Mac'},store:'到 App 官网下载（Stash、星拓在 App Store）。'},
+ {k:'windows',ic:'monitor',n:'Windows',apps:['clash-verge','clash-mi','hiddify','sing-box'],store:'到 App 官网下载。'}
 ];
 function guess(){var u=navigator.userAgent;
  if(/iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return 'ios';
  if(/Android/.test(u))return 'android';if(/Windows/.test(u))return 'windows';return 'mac'}
+var NS='http://www.w3.org/2000/svg';
+function ic(id){var s=document.createElementNS(NS,'svg'),u=document.createElementNS(NS,'use');s.setAttribute('class','i');s.setAttribute('aria-hidden','true');u.setAttribute('href','#i-'+id);s.appendChild(u);return s}
+var KEYS=Object.keys(APP);
 function send(ev){try{navigator.sendBeacon(location.pathname.replace(/\/$/,'')+'/e',ev)}catch(e){}}
 function copy(){var i=document.getElementById('url');i.select();
- var done=function(){var b=document.getElementById('copy');b.textContent='已复制';setTimeout(function(){b.textContent='复制'},1500);send('copy')};
+ var done=function(){var t=document.getElementById('copyt'),u=document.getElementById('copyi');t.textContent='已复制';u.setAttribute('href','#i-check');setTimeout(function(){t.textContent='复制';u.setAttribute('href','#i-copy')},1500);send('copy')};
  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(link).then(done,function(){document.execCommand('copy');done()})}
  else{try{document.execCommand('copy')}catch(e){}done()}}
 function show(k){
  var d=DEV.filter(function(x){return x.k===k})[0],tabs=document.getElementById('devices'),box=document.getElementById('apps');
  tabs.textContent='';box.textContent='';
- DEV.forEach(function(x){var b=document.createElement('button');b.type='button';b.textContent=x.n;b.setAttribute('aria-pressed',x.k===k);b.onclick=function(){show(x.k)};tabs.appendChild(b)});
+ DEV.forEach(function(x){var b=document.createElement('button');b.type='button';b.appendChild(ic(x.ic));b.appendChild(document.createTextNode(x.n));b.setAttribute('aria-pressed',x.k===k);b.onclick=function(){show(x.k)};tabs.appendChild(b)});
  d.apps.forEach(function(s){var a=APP[s],r=document.createElement('div');r.className='app';
-  var t=document.createElement('div'),b=document.createElement('b');b.textContent=a.n;t.appendChild(b);
+  var mt=document.createElement('div');mt.className='meta';var av=document.createElement('span');av.className='av c'+(KEYS.indexOf(s)%8);av.setAttribute('aria-hidden','true');av.textContent=a.n.charAt(0).toUpperCase();mt.appendChild(av);
+  var t=document.createElement('div'),b=document.createElement('b');b.textContent=a.n;t.appendChild(b);mt.appendChild(t);
   var nt=(d.notes&&d.notes[s])||a.note;
   if(nt){var m=document.createElement('small');m.textContent=nt;t.appendChild(m)}
-  var go=document.createElement('a');go.className='btn';go.textContent='一键导入';go.href=a.go(link,name,k);go.onclick=function(){send('open:'+s)};
-  r.appendChild(t);r.appendChild(go);box.appendChild(r)});
+  var go=document.createElement('a');go.className='btn';go.appendChild(ic('down'));go.appendChild(document.createTextNode('一键导入'));go.href=a.go(link,name,k);go.onclick=function(){send('open:'+s)};
+  r.appendChild(mt);r.appendChild(go);box.appendChild(r)});
  document.getElementById('store').textContent=d.store+' 点「一键导入」没反应，说明还没装，装好后再点；或者用下面的链接手动添加。';
 }
 var pb=document.getElementById("pct");if(pb)pb.style.width=pb.dataset.pct+"%";

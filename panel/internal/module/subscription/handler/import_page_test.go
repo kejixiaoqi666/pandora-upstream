@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +112,24 @@ func TestRenderImportPageShortlink(t *testing.T) {
 	for _, want := range []string{"一键导入失败", `href="https://short.example.test/"`, `rel="noopener noreferrer"`, `target="_blank"`, "打开短链转换"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("页面缺 %q", want)
+		}
+	}
+}
+
+// 图标：页面里引用的每个 #i-xxx 都要在内联的 symbol 里定义（CSP 不放外部资源）
+func TestRenderImportPageIconsDefined(t *testing.T) {
+	out, err := renderImportPage(service.ImportView{SiteName: "站点", Link: "https://sub.example.test/pfx/abcdefghijklmnop", ShortlinkURL: "https://short.example.test/"}, "N")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	used := regexp.MustCompile(`#i-([a-z]+)`).FindAllStringSubmatch(s, -1)
+	if len(used) < 8 {
+		t.Fatalf("图标引用太少：%d", len(used))
+	}
+	for _, m := range used {
+		if !strings.Contains(s, `<symbol id="i-`+m[1]+`"`) {
+			t.Errorf("图标 i-%s 没定义", m[1])
 		}
 	}
 }
