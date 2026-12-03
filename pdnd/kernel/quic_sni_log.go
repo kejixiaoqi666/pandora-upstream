@@ -56,6 +56,11 @@ func (l *sniLogger) observe(hello *tls.ClientHelloInfo) bool {
 	if hello.Conn != nil {
 		remote = base.MaskRemoteAddr(hello.Conn.RemoteAddr())
 	}
+	return l.record(remote, sni)
+}
+
+// record 按（来源、值）限频后写一条日志；返回是否真的写了。
+func (l *sniLogger) record(remote, sni string) bool {
 	key := remote + "|" + sni
 	now := l.now()
 	l.mu.Lock()

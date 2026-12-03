@@ -234,7 +234,7 @@ func authenticateHandoff(hs *serverHandshakeStateTLS13, config *Config) error {
 	if config.MaxTimeDiff != 0 && time.Since(hs.c.ClientTime).Abs() > config.MaxTimeDiff {
 		return withDetail(RejectTimeSkew, fmt.Errorf("REALITY: client time skew exceeds limit"))
 	}
-	if !config.ShortIds[hs.c.ClientShortId] {
+	if !config.ShortIdAccepted(hs.c.ClientShortId) {
 		return withDetail(RejectShortID, fmt.Errorf("REALITY: client shortId rejected"))
 	}
 	return nil

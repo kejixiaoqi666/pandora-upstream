@@ -36,12 +36,19 @@ func sniMarkFor(h Hasher, credID uuid.UUID) string {
 	return render.SNIMarkFromDigest(h.HMAC(crypto.InfoHMACSubSNIMark, credID[:]))
 }
 
-// applySNIMark 在水印开关打开时给 hy2 / tuic 线路拼专属 SNI（只改副本，见 render.WithSNIMark）。内鬼组拿的是假线路，调用方不调。
-func (s *Service) applySNIMark(d *Delivery, nodes []render.Node, credID uuid.UUID) []render.Node {
+// sidMarkFor 是一份凭据的 Reality 专属 short_id 凭据码（4 字节十六进制），独立的 info，与水印、SNI 短码互相推不出。
+func sidMarkFor(h Hasher, credID uuid.UUID) string {
+	return render.SIDMarkFromDigest(h.HMAC(crypto.InfoHMACSubSIDMark, credID[:]))
+}
+
+// applyLineMarks 在水印开关打开时给线路打凭据标记：hy2 / tuic 拼专属 SNI（render.WithSNIMark），
+// 节点端支持的 Reality 线路换专属 short_id（render.WithSIDMark）。都只改副本。内鬼组拿的是假线路，调用方不调。
+func (s *Service) applyLineMarks(d *Delivery, nodes []render.Node, credID uuid.UUID) []render.Node {
 	if s.wm == nil || !s.wm.WatermarkOn() {
 		return nodes
 	}
-	return render.WithSNIMark(nodes, sniMarkFor(d.Hasher, credID))
+	nodes = render.WithSNIMark(nodes, sniMarkFor(d.Hasher, credID))
+	return render.WithSIDMark(nodes, sidMarkFor(d.Hasher, credID))
 }
 
 // MarkOwner 是一个水印标记查回的凭据归属。
@@ -57,7 +64,8 @@ type MarkOwner struct {
 func (s *Service) MarkOwners(ctx context.Context, text string) ([]MarkOwner, error) {
 	marks := render.ExtractMarks(text)
 	sniMarks := render.ExtractSNIMarks(text)
-	if len(marks) == 0 && len(sniMarks) == 0 {
+	sidMarks := render.ExtractSIDMarks(text)
+	if len(marks) == 0 && len(sniMarks) == 0 && len(sidMarks) == 0 {
 		return nil, nil
 	}
 	d, err := s.needDelivery()
@@ -75,12 +83,27 @@ func (s *Service) MarkOwners(ctx context.Context, text string) ([]MarkOwner, err
 	for _, m := range sniMarks {
 		want[m] = struct{}{}
 	}
+	// short_id 凭据码是十六进制，可能与 base32 的 SNI 短码同形：单独一张表，只和 sidMarkFor 比
+	wantSID := make(map[string]struct{}, len(sidMarks))
+	for _, m := range sidMarks {
+		wantSID[m] = struct{}{}
+	}
 	var out []MarkOwner
 	for _, r := range refs {
-		// 正文水印与专属 SNI 短码各算一次，哪个命中就按哪个报
+		owner := func(m string) MarkOwner {
+			return MarkOwner{Mark: m, UserID: r.UserID, CredentialID: r.ID, SubscriptionID: r.SubscriptionID, Revoked: r.Status != "active"}
+		}
+		// 正文水印、专属 SNI 短码、专属 short_id 码各算一次，哪个命中就按哪个报
 		for _, m := range [...]string{markFor(d.Hasher, r.ID), sniMarkFor(d.Hasher, r.ID)} {
 			if _, ok := want[m]; ok {
-				out = append(out, MarkOwner{Mark: m, UserID: r.UserID, CredentialID: r.ID, SubscriptionID: r.SubscriptionID, Revoked: r.Status != "active"})
+				out = append(out, owner(m))
+			}
+		}
+		if len(wantSID) > 0 {
+			if m := sidMarkFor(d.Hasher, r.ID); m != "" {
+				if _, ok := wantSID[m]; ok {
+					out = append(out, owner(m))
+				}
 			}
 		}
 	}

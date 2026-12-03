@@ -85,4 +85,8 @@ func (realityHost) ObserveClientHello(remote net.Addr, hello []byte) {
 	observeRealityHello(remote, hello)
 }
 
+func (realityHost) ObserveShortID(local, remote net.Addr, shortID [8]byte) {
+	observeRealityShortID(local, remote, shortID)
+}
+
 func (realityHost) HandshakeTimeout() time.Duration { return inboundHandshakeTimeout }

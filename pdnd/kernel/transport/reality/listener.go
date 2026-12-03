@@ -187,6 +187,7 @@ func ListenOn(inner net.Listener, network string, spec ServerConfig, dial DialCo
 		ServerNames: CloneNames(spec.ServerNames),
 		PrivateKey:  append([]byte(nil), spec.PrivateKey...),
 		ShortIds:    CloneShortIDs(spec.ShortIDs),
+		ShortIdMark: true,
 		MaxTimeDiff: spec.MaxTimeDiff,
 		Xver:        spec.Xver,
 	}
@@ -295,6 +296,7 @@ func (l *Listener) startHandshake(raw net.Conn) {
 			return
 		}
 		_ = conn.SetDeadline(time.Time{})
+		l.observeShortID(conn)
 		select {
 		case l.conns <- conn:
 		case <-l.done:
@@ -378,4 +380,13 @@ func (l *Listener) Close() error {
 		}
 	})
 	return nil
+}
+
+// observeShortID 把专属 short_id（ShortIds 里没有原值、后 4 字节带码）交给宿主记录；普通 short_id 不报。
+func (l *Listener) observeShortID(conn net.Conn) {
+	rc, ok := conn.(*ireality.Conn)
+	if !ok || rc == nil || !ireality.ShortIdMarked(rc.ClientShortId) || l.config.ShortIds[rc.ClientShortId] {
+		return
+	}
+	l.host.ObserveShortID(conn.LocalAddr(), conn.RemoteAddr(), rc.ClientShortId)
 }

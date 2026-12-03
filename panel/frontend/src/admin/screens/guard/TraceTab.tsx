@@ -93,7 +93,7 @@ function MarkCard() {
       }
     >
       <div className={css.form}>
-        <Callout>把被贴到网上的订阅内容（整份配置，或含 pdwm- 开头标记的那一行），或节点日志里带专属 SNI 的几行粘贴到下面。Clash、Surge、sing-box 格式带标记，URI 列表不带；Hysteria2、TUIC 的专属 SNI 各格式都有。查询会写进审计日志。</Callout>
+        <Callout>把被贴到网上的订阅内容（整份配置，或含 pdwm- 开头标记的那一行），或节点日志里带专属 SNI、专属 short_id 的几行粘贴到下面。Clash、Surge、sing-box 格式带标记，URI 列表不带；Hysteria2、TUIC 的专属 SNI 与 Reality 的专属 short_id 各格式都有。查询会写进审计日志。</Callout>
         <TextArea label="订阅内容" rows={8} value={text} onChange={(e) => setText(e.target.value)} hint={text && !looksMarked(text) ? '内容里没看到水印标记，仍可提交由服务端判断' : undefined} />
       </div>
       {trace.data &&
