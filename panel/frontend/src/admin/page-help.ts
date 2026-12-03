@@ -182,7 +182,7 @@ export const PAGE_HELP: Readonly<Record<string, PageHelp>> = {
   ]),
   'security:todo/trace': one('溯源怎么用', '从一个 IP、一个邮箱或一份被转贴的订阅，查回对应的账号和来源', [
     { term: '搜索', text: '输入 IP 地址、邮箱片段或订阅令牌哈希前缀；点结果打开画像，画像里的 IP 和账号可以继续点下去。' },
-    { term: '水印', text: '在「防御设置」打开订阅水印后，Clash、Surge、sing-box 订阅里带一个固定标记；把转贴的内容粘贴进来就能查到是哪个账号的链接，查询会进审计日志。' },
+    { term: '水印', text: '在「防御设置」打开订阅水印后，Clash、Surge、sing-box 订阅里带一个固定标记；把转贴的内容粘贴进来就能查到是哪个账号的链接；不校验证书的 Hysteria2、TUIC 线路另带专属 SNI，Reality 线路另带专属 short_id（节点端要升级到支持的版本），节点日志里这两样也能贴进来查。查询会进审计日志。' },
   ]),
   'security:lists/lists': one('名单怎么用', '拦截与放行三类：IP 或网段、客户端标识（UA 关键词）、订阅令牌', [
     { term: '放行优先', text: '请求命中任何一条放行名单就直接放行，不再看拦截名单和限流。公司出口、自己的监控放这里。' },

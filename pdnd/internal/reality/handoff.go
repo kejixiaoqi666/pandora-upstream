@@ -234,9 +234,12 @@ func authenticateHandoff(hs *serverHandshakeStateTLS13, config *Config) error {
 	if config.MaxTimeDiff != 0 && time.Since(hs.c.ClientTime).Abs() > config.MaxTimeDiff {
 		return withDetail(RejectTimeSkew, fmt.Errorf("REALITY: client time skew exceeds limit"))
 	}
-	if !config.ShortIds[hs.c.ClientShortId] {
+	if !config.ShortIdAccepted(hs.c.ClientShortId) {
 		return withDetail(RejectShortID, fmt.Errorf("REALITY: client shortId rejected"))
 	}
+	// handoff 不走 processClientHello，那里才填 serverName；认证通过后在这里补上，
+	// ConnectionState().ServerName 才有值（节点日志按它记握手 SNI，TCP 与 QUIC 两条路共用）。
+	hs.c.serverName = hs.clientHello.serverName
 	return nil
 }
 

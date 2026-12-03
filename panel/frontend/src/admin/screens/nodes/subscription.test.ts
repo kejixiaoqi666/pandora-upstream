@@ -7,11 +7,12 @@ const saved: SubscriptionExtras = {
   clash_fake_ip: false,
   fetch_limit_per_hour: 60,
   host_rewrites: [],
+  import_shortlink_url: '',
 }
 
 describe('extrasFormFrom', () => {
   it('keeps the two switches and the fetch limit', () => {
-    expect(extrasFormFrom(saved)).toEqual({ infoNodes: false, protocolPrefix: true, clashFakeIP: false, fetchLimit: '60' })
+    expect(extrasFormFrom(saved)).toEqual({ infoNodes: false, protocolPrefix: true, clashFakeIP: false, fetchLimit: '60', shortlink: '' })
   })
 })
 
@@ -70,12 +71,18 @@ describe('CLIENT_FORMATS', () => {
 })
 
 describe('extrasAutoBuild', () => {
-  const s: SubscriptionExtras = { info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [] }
+  const s: SubscriptionExtras = { info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '' }
   const f = extrasFormFrom(s)
   it('没改动给 null，只带改了的键', () => {
     expect(extrasAutoBuild(f, s)).toBeNull()
     expect(extrasAutoBuild({ ...f, protocolPrefix: true }, s)).toEqual({ body: { protocol_prefix: true } })
     expect(extrasAutoBuild({ ...f, clashFakeIP: true }, s)).toEqual({ body: { clash_fake_ip: true } })
+  })
+  it('短链转换网站去首尾空白，没变不发', () => {
+    expect(extrasAutoBuild({ ...f, shortlink: ' https://short.example.test/ ' }, s)).toEqual({ body: { import_shortlink_url: 'https://short.example.test/' } })
+    const withURL = { ...s, import_shortlink_url: 'https://short.example.test/' }
+    expect(extrasAutoBuild(extrasFormFrom(withURL), withURL)).toBeNull()
+    expect(extrasAutoBuild({ ...extrasFormFrom(withURL), shortlink: '' }, withURL)).toEqual({ body: { import_shortlink_url: '' } })
   })
   it('拉取上限不合法时给错误、不发请求', () => {
     expect(extrasAutoBuild({ ...f, fetchLimit: '0' }, s)).toEqual({ errors: { fetch_limit_per_hour: '每小时拉取上限要在 1 到 10000 之间' } })

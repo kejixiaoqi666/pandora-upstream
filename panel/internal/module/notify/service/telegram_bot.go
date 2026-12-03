@@ -33,6 +33,9 @@ const (
 	tgBindInvalid     = "❌ 绑定码无效或已过期，请回到面板重新获取。"
 	tgBindConflict    = "⚠️ 这个 Telegram 账号已经绑定了其它用户，或你的账号已经绑定过了。"
 	tgBindOK          = "🎉 绑定成功，以后会在这里收到通知。"
+
+	tgAdminReplyNotBound = "⚠️ 回复没有进工单：这个 Telegram 还没绑定管理员账号\n\n请到后台左下角头像菜单 › 「绑定 Telegram」获取绑定码发给我，绑好后重新回复这条提醒。"
+	tgAdminReplyNotAdmin = "⚠️ 回复没有进工单：这个 Telegram 绑定的是普通用户账号，不是管理员\n\n请先发 /unbind 解除绑定，再到后台左下角头像菜单 › 「绑定 Telegram」获取绑定码发给我，绑好后重新回复这条提醒。"
 )
 
 // tgAdminReplyEvent 是 TG 回复工单去重键（tg-admin-reply:<chat_id>:<message_id>）在 notification_events 里的标签。
@@ -345,6 +348,8 @@ func (s *Service) adminReplyReadFailed(ctx context.Context, cfg settingssvc.Tele
 // 再 s.replier.ReplyAsAdmin(ctx, adminID, ticketID, 正文)：成功往原会话（群组或私聊）回 tgTicketReplied；
 // 失败时 errs.As(err) 不为 nil 且 Code 不是 errs.Internal → 回「回复没有成功：」+ e.Message；否则记 Warn 回「回复没有成功，请到后台重试。」。
 // 读库出错记 Warn；群组里不回消息，私聊里见 adminReplyReadFailed。
+// 私聊里回复的是工单提醒、但这个 TG 没绑账号或绑的不是在职管理员时，不再落到绑定码提示，
+// 而是直接说明回复没进工单的原因（rejectAdminReply）；群组里仍静默忽略（群里谁都能回复）。
 func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram, msg *tgWebhookMessage) bool {
 	if cfg.AdminChatID == nil || msg == nil || msg.Chat == nil || msg.Chat.ID != *cfg.AdminChatID {
 		return false
@@ -369,7 +374,7 @@ func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram
 		return s.adminReplyReadFailed(ctx, cfg, msg)
 	}
 	if !ok {
-		return false
+		return s.rejectAdminReply(ctx, cfg, msg, tgAdminReplyNotBound)
 	}
 
 	isAdmin, err := s.admins.IsActiveAdmin(ctx, b.UserID)
@@ -378,7 +383,7 @@ func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram
 		return s.adminReplyReadFailed(ctx, cfg, msg)
 	}
 	if !isAdmin {
-		return false
+		return s.rejectAdminReply(ctx, cfg, msg, tgAdminReplyNotAdmin)
 	}
 
 	ticketID, ok, err := s.store.TicketForMessage(ctx, msg.Chat.ID, msg.ReplyToMessage.MessageID)
@@ -432,6 +437,29 @@ func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram
 	if cfg.BotToken != "" {
 		if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, msg.MessageThreadID, replyText); sendErr != nil {
 			plog.From(ctx).Warn("notify: 回复工单错误提示失败", zap.Error(sendErr))
+		}
+	}
+	return true
+}
+
+// rejectAdminReply：handleAdminReply 在「没绑定 / 绑的不是在职管理员」时调。只在私聊里、且被回复的确实是工单提醒时
+// 回 hint 说明原因并返回 true（不再落到绑定码提示）；群组里、对不上工单返回 false，调用方照旧处理；读库出错见 adminReplyReadFailed。
+// 私聊的 chat.id 已核对等于 admin_chat_id，能在这个私聊里发言的只有那个 TG 账号本人。
+func (s *Service) rejectAdminReply(ctx context.Context, cfg settingssvc.Telegram, msg *tgWebhookMessage, hint string) bool {
+	if msg.Chat.Type != "private" {
+		return false
+	}
+	_, ok, err := s.store.TicketForMessage(ctx, msg.Chat.ID, msg.ReplyToMessage.MessageID)
+	if err != nil {
+		plog.From(ctx).Warn("notify: 查询工单消息映射失败", zap.Error(err))
+		return s.adminReplyReadFailed(ctx, cfg, msg)
+	}
+	if !ok {
+		return false
+	}
+	if cfg.BotToken != "" {
+		if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, msg.MessageThreadID, hint); sendErr != nil {
+			plog.From(ctx).Warn("notify: 回复工单未绑定管理员提示失败", zap.Error(sendErr))
 		}
 	}
 	return true

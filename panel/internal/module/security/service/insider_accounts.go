@@ -48,6 +48,11 @@ type InsiderAccount struct {
 	CreatedAt time.Time
 }
 
+// InsiderGroupSNI 报告内鬼组是否在「真线路 + 专用 SNI」模式：设置打开且内鬼组发布开关开着。订阅热路径用，只读快照。
+func (s *Service) InsiderGroupSNI() bool {
+	return s.insiderOn.Load() && s.snap.Load().insiderGroupSNI
+}
+
 // IsInsiderAccount 回答某账号是否在内鬼组里：只读进程内快照，订阅拉取热路径用，不查库。
 func (s *Service) IsInsiderAccount(id uuid.UUID) bool {
 	if !s.insiderOn.Load() {

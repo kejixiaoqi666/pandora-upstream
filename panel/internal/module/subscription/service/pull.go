@@ -168,8 +168,10 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 	if err != nil {
 		return fail(err)
 	}
-	if s.isInsider(row.UserID) {
+	if s.fakeLines(row.UserID) {
 		row.ProxyUUID = fakeProxyUUID(row.UserID)
+	} else {
+		nodes = s.applyLineMarks(d, nodes, credID)
 	}
 	// 订阅附加设置与订阅域名分组走进程内快照（30 秒过期），不每次拉取都查库
 	ex, err := s.extras.get(ctx, d.Extras, extrasSource{s}, now)
@@ -331,8 +333,15 @@ func (s *Service) deliverableNodes(ctx context.Context, row repo.PullRow, owner 
 		SubscriptionID: row.SubscriptionID, UserID: row.UserID, PlanID: row.PlanID, PlanVersionID: row.PlanVersionID,
 		UserGroupID: owner.UserGroupID, Admin: admin, GrantOnly: grantOnly,
 	})
-	if err != nil || !s.isInsider(row.UserID) {
+	if err != nil {
 		return nodes, err
+	}
+	// 内鬼组专用 SNI 模式：Reality 节点最后一个 server_name 只给组内账号，其他人分不到（只读 nodes，改动的线路换副本）
+	if s.insiderGroupSNI() {
+		nodes = render.WithGroupSNI(nodes, s.isInsider(row.UserID))
+	}
+	if !s.fakeLines(row.UserID) {
+		return nodes, nil
 	}
 	// 内鬼组：真线路只用来决定假线路的数量与名字，克隆出的假线路里没有任何真地址与真密钥（只读 nodes，返回新切片）
 	return render.FakeNodes(insiderSeed(row.UserID), nodes), nil

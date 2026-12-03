@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/aegispanel/aegis/internal/module/subscription/render"
 )
 
 type fakeInsiderGroup struct {
@@ -81,5 +83,54 @@ func TestRotateNodeIdentitiesKeepsToken(t *testing.T) {
 	}
 	if _, err := de.svc.Pull(ctx, PullRequest{Prefix: testPrefix, Token: token}); err != nil {
 		t.Fatalf("旧链接应继续有效：%v", err)
+	}
+}
+
+type fakeInsiderGroupSNI struct {
+	fakeInsiderGroup
+	sni bool
+}
+
+func (f *fakeInsiderGroupSNI) InsiderGroupSNI() bool { return f.sni }
+
+// 内鬼组「真线路 + 专用 SNI」模式：组内账号拿真地址与真代理 UUID，Reality 线路只剩最后一个 SNI；组外账号拿不到这个 SNI。
+// 模式关着时组外账号照旧在全部 SNI 里分一个。
+func TestPullInsiderGroupSNI(t *testing.T) {
+	de, ctx, _, sub, token := setupPull(t)
+	group := &fakeInsiderGroupSNI{fakeInsiderGroup: fakeInsiderGroup{ids: map[uuid.UUID]bool{}}}
+	de.svc.UseInsiderGroup(group)
+	de.nodes.nodes = []render.Node{{Name: "东京 R1", Type: "vless", Host: "jp.example.test", Port: 443, TrafficRate: 1,
+		Config: map[string]any{"security": "reality", "server_names": []any{"www.example.test", "grp.example.test"},
+			"public_key": "dGVzdC1wdWJsaWMta2V5LWZvci1yZWFsaXR5LXRlc3Q", "short_ids": []any{"ab12cd34"}}}}
+	uri := pullCtx(ctx, "198.51.100.7", "v2rayN/6.0")
+	body := func() string {
+		res, err := de.svc.Pull(uri, PullRequest{Prefix: testPrefix, Token: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wiringURIBody(t, res.Body)
+	}
+
+	if b := body(); !strings.Contains(b, "sni=www.example.test") && !strings.Contains(b, "sni=grp.example.test") {
+		t.Fatalf("模式关着，组外照旧在全部 SNI 里分：%s", b)
+	}
+	group.sni = true
+	if b := body(); strings.Contains(b, "grp.example.test") || !strings.Contains(b, "sni=www.example.test") {
+		t.Fatalf("模式开着，组外拿不到专用 SNI：%s", b)
+	}
+	group.add(sub.UserID)
+	b := body()
+	if !strings.Contains(b, "sni=grp.example.test") || strings.Contains(b, "www.example.test") {
+		t.Fatalf("组内只拿专用 SNI：%s", b)
+	}
+	if !strings.Contains(b, "jp.example.test") || !strings.Contains(b, sub.ProxyUUID.String()) {
+		t.Fatalf("组内拿真地址与真代理 UUID：%s", b)
+	}
+	group.sni = false
+	if b := body(); strings.Contains(b, "jp.example.test") {
+		t.Fatalf("模式关掉后组内回到假线路：%s", b)
+	}
+	if got := de.nodes.nodes[0].Config["server_names"].([]any); len(got) != 2 {
+		t.Fatalf("共享线路被改了：%v", got)
 	}
 }

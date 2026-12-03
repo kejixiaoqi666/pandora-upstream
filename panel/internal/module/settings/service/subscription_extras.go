@@ -12,11 +12,13 @@ const (
 	keySubscriptionInfoNodes      = "subscription.info_nodes"      // bool，缺省 false
 	keySubscriptionProtocolPrefix = "subscription.protocol_prefix" // bool，缺省 false
 	keySubscriptionClashFakeIP    = "subscription.clash_fake_ip"   // bool，缺省 false
+	// string，缺省空：导入页「一键导入失败」提示里给的短链转换网站（只收 https）
+	keySubscriptionImportShortlink = "subscription.import_shortlink_url"
 )
 
 const auditSubscriptionExtrasChanged = "subscription.settings_changed"
 
-var subscriptionExtrasKeys = []string{keySubscriptionInfoNodes, keySubscriptionProtocolPrefix, keySubscriptionClashFakeIP, keySubscriptionHostRewrites}
+var subscriptionExtrasKeys = []string{keySubscriptionInfoNodes, keySubscriptionProtocolPrefix, keySubscriptionClashFakeIP, keySubscriptionHostRewrites, keySubscriptionImportShortlink}
 
 var subscriptionExtrasLockKeys = []string{
 	keySubscriptionFetchLimit,
@@ -24,6 +26,7 @@ var subscriptionExtrasLockKeys = []string{
 	keySubscriptionProtocolPrefix,
 	keySubscriptionClashFakeIP,
 	keySubscriptionHostRewrites,
+	keySubscriptionImportShortlink,
 }
 
 // SubscriptionExtras 是订阅附加设置。
@@ -33,6 +36,8 @@ type SubscriptionExtras struct {
 	ClashFakeIP    bool // Clash Meta 订阅改用 fake-ip 模板（全站一个开关）
 	// HostRewrites 是节点地址替换映射（subscription_rewrites.go），永不为 nil
 	HostRewrites []HostRewrite
+	// ImportShortlinkURL 是导入页失败提示里的短链转换网站，空表示不显示
+	ImportShortlinkURL string
 }
 
 // SubscriptionExtrasUpdate 是部分更新：nil 字段保持原值。
@@ -43,6 +48,8 @@ type SubscriptionExtrasUpdate struct {
 	FetchLimitPerHour *int
 	// HostRewrites 非 nil 时整张表替换（空切片表示清空）
 	HostRewrites *[]HostRewrite
+	// ImportShortlinkURL 非 nil 时替换（空串表示清空）
+	ImportShortlinkURL *string
 }
 
 func decodeSubscriptionExtras(vals map[string]json.RawMessage) (SubscriptionExtras, error) {
@@ -65,20 +72,26 @@ func decodeSubscriptionExtras(vals map[string]json.RawMessage) (SubscriptionExtr
 	if rewrites == nil {
 		rewrites = []HostRewrite{}
 	}
+	shortlink, err := decodeOr(vals, keySubscriptionImportShortlink, "")
+	if err != nil {
+		return SubscriptionExtras{}, err
+	}
 	return SubscriptionExtras{
-		InfoNodes:      info,
-		ProtocolPrefix: prefix,
-		ClashFakeIP:    fakeIP,
-		HostRewrites:   rewrites,
+		InfoNodes:          info,
+		ProtocolPrefix:     prefix,
+		ClashFakeIP:        fakeIP,
+		HostRewrites:       rewrites,
+		ImportShortlinkURL: shortlink,
 	}, nil
 }
 
 func subscriptionExtrasMap(e SubscriptionExtras) map[string]any {
 	return map[string]any{
-		keySubscriptionInfoNodes:      e.InfoNodes,
-		keySubscriptionProtocolPrefix: e.ProtocolPrefix,
-		keySubscriptionClashFakeIP:    e.ClashFakeIP,
-		keySubscriptionHostRewrites:   e.HostRewrites,
+		keySubscriptionInfoNodes:       e.InfoNodes,
+		keySubscriptionProtocolPrefix:  e.ProtocolPrefix,
+		keySubscriptionClashFakeIP:     e.ClashFakeIP,
+		keySubscriptionHostRewrites:    e.HostRewrites,
+		keySubscriptionImportShortlink: e.ImportShortlinkURL,
 	}
 }
 
@@ -105,6 +118,13 @@ func (s *Service) SetSubscriptionExtras(ctx context.Context, u SubscriptionExtra
 			return errs.Invalid(map[string]string{
 				"fetch_limit_per_hour": "每小时拉取上限要在 1 到 10000 之间",
 			})
+		}
+	}
+	var shortlink string
+	if u.ImportShortlinkURL != nil {
+		var err error
+		if shortlink, err = normalizeImportShortlink(*u.ImportShortlinkURL); err != nil {
+			return err
 		}
 	}
 	var rewrites []HostRewrite
@@ -141,6 +161,9 @@ func (s *Service) SetSubscriptionExtras(ctx context.Context, u SubscriptionExtra
 		}
 		if u.HostRewrites != nil {
 			v.HostRewrites = rewrites
+		}
+		if u.ImportShortlinkURL != nil {
+			v.ImportShortlinkURL = shortlink
 		}
 		newFetch := oldFetch
 		if u.FetchLimitPerHour != nil {

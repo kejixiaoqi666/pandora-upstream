@@ -28,6 +28,7 @@ export const settingsSchema = z.object({
   site_require_ipv4: z.boolean(),
   sub_enum_limit: z.number().int(),
   sub_watermark: z.boolean(),
+  insider_group_sni: z.boolean(),
   alert_hits_per_hour: z.number().int(),
   alert_leak_ips: z.number().int(),
   sub_daily_pull_limit: z.number().int(),

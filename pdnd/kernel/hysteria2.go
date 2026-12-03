@@ -334,7 +334,7 @@ func (a *hysteria2Adapter) Start(parent context.Context, spec InboundSpec, hooks
 	if err != nil {
 		return fmt.Errorf("hysteria2 %w", err)
 	}
-	stdTLS := &tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS13}
+	stdTLS := withSNILog(&tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS13}, spec.Config.Tag, a.Protocol())
 	tlsConfig := &hysteria2TLSConfig{std: stdTLS}
 	ctx, cancel := context.WithCancel(parent)
 	connErr := newConnErrorReporter(hooks, spec, a.Protocol())

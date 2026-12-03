@@ -209,7 +209,7 @@ func (a *vlessAdapter) Start(parent context.Context, spec InboundSpec, hooks Ada
 		var h3Server interface{ Close() error }
 		var serveErr error
 		if a.reality {
-			h3Server, serveErr = (xhttp.Server{Config: xhttpConfig, Handler: a.xhttpHandler()}).ServeH3Reality(packet, realitySpec, realityDestDial(hooks))
+			h3Server, serveErr = (xhttp.Server{Config: xhttpConfig, Handler: a.xhttpHandler(), ObserveShortID: observeRealityShortID}).ServeH3Reality(packet, realitySpec, realityDestDial(hooks))
 		} else {
 			h3Server, serveErr = (xhttp.Server{Config: xhttpConfig, Handler: a.xhttpHandler()}).ServeH3(packet, &tls.Config{GetCertificate: getCert, MinVersion: tls.VersionTLS13})
 		}

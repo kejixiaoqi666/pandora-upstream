@@ -231,3 +231,35 @@ func TestInsiderAccountSurvivesReloadDuringAddPG(t *testing.T) {
 		t.Fatalf("事务结束后不该还有「没提交」的标记，剩 %d 个", pending)
 	}
 }
+
+// 内鬼组专用 SNI 模式：缺省关；设置打开且内鬼组发布开关开着才算开；保存后重读仍在。
+func TestInsiderGroupSNIPG(t *testing.T) {
+	e := newPGEnv(t)
+	sw := &fakeSwitches{on: false}
+	e.svc.UseSwitches(sw)
+	if err := e.svc.Reload(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if e.svc.InsiderGroupSNI() {
+		t.Fatal("缺省应关闭")
+	}
+	in, err := e.svc.GetSettings(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.InsiderGroupSNI = true
+	if _, err := e.svc.SaveSettings(e.ctx, in, "测试"); err != nil {
+		t.Fatalf("保存设置：%v", err)
+	}
+	if e.svc.InsiderGroupSNI() {
+		t.Fatal("内鬼组功能关着时不该生效（否则所有人都少一个 SNI）")
+	}
+	sw.on = true
+	if err := e.svc.Reload(e.ctx); err != nil || !e.svc.InsiderGroupSNI() {
+		t.Fatalf("两样都开着应生效：%v", err)
+	}
+	got, err := e.svc.GetSettings(e.ctx)
+	if err != nil || !got.InsiderGroupSNI {
+		t.Fatalf("重读设置：%+v %v", got, err)
+	}
+}

@@ -172,15 +172,17 @@ type snapshot struct {
 	// blockReport：名单拦下带有效令牌的拉取时出拦截报告
 	blockReport bool
 	watermark   bool
-	requireIPv4 bool
-	policy      map[string]scopePolicy
-	scopes      map[string]*scopeRules
+	// insiderGroupSNI 是内鬼组专用 SNI 模式（设置 insider_group_sni）
+	insiderGroupSNI bool
+	requireIPv4     bool
+	policy          map[string]scopePolicy
+	scopes          map[string]*scopeRules
 }
 
 func buildSnapshot(st model.Settings, rules []model.Rule) *snapshot {
 	snap := &snapshot{
 		mode: st.Mode, scoreObserve: st.ScoreObserve, scoreHoneypot: st.ScoreHoneypot, scoreBlock: st.ScoreBlock,
-		alertHitsPerHour: st.AlertHitsPerHour, alertLeakIPs: st.AlertLeakIPs, enumLimit: st.SubEnumLimit, watermark: st.SubWatermark, requireIPv4: st.SiteRequireIPv4,
+		alertHitsPerHour: st.AlertHitsPerHour, alertLeakIPs: st.AlertLeakIPs, enumLimit: st.SubEnumLimit, watermark: st.SubWatermark, insiderGroupSNI: st.InsiderGroupSNI, requireIPv4: st.SiteRequireIPv4,
 		dailyPullLimit: st.SubDailyPullLimit, autoBan: st.AutoBan, autoBanHits: st.AutoBanHits, autoBanFor: time.Duration(st.AutoBanMinutes) * time.Minute, blockReport: st.BlockReport,
 		policy: map[string]scopePolicy{
 			ScopeSubscription: {ipPerMin: st.SubIPPerMinute, blockDC: st.BlockDatacenter, blockScanner: st.BlockScanner},

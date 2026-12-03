@@ -105,6 +105,7 @@ type settingsDTO struct {
 	SiteRequireIPv4     bool      `json:"site_require_ipv4"`
 	SubEnumLimit        int       `json:"sub_enum_limit"`
 	SubWatermark        bool      `json:"sub_watermark"`
+	InsiderGroupSNI     bool      `json:"insider_group_sni"`
 	AlertHitsPerHour    int       `json:"alert_hits_per_hour"`
 	AlertLeakIPs        int       `json:"alert_leak_ips"`
 	SubDailyPullLimit   int       `json:"sub_daily_pull_limit"`
@@ -130,6 +131,7 @@ type settingsRequest struct {
 	SiteRequireIPv4     bool   `json:"site_require_ipv4"`
 	SubEnumLimit        int    `json:"sub_enum_limit"`
 	SubWatermark        bool   `json:"sub_watermark"`
+	InsiderGroupSNI     bool   `json:"insider_group_sni"`
 	AlertHitsPerHour    int    `json:"alert_hits_per_hour"`
 	AlertLeakIPs        int    `json:"alert_leak_ips"`
 	SubDailyPullLimit   int    `json:"sub_daily_pull_limit"`
@@ -158,7 +160,7 @@ func (h *Handler) putSettings(c *gin.Context) {
 	st, err := h.svc.SaveSettings(c.Request.Context(), service.Settings{
 		Mode: req.Mode, SubIPPerMinute: req.SubIPPerMinute, BlockDatacenter: req.BlockDatacenter, BlockScanner: req.BlockScanner,
 		ScoreObserve: req.ScoreObserve, ScoreHoneypot: req.ScoreHoneypot, ScoreBlock: req.ScoreBlock,
-		SiteIPPerMinute: req.SiteIPPerMinute, SiteBlockDatacenter: req.SiteBlockDatacenter, SiteBlockScanner: req.SiteBlockScanner, SiteChallenge: req.SiteChallenge, SiteRequireIPv4: req.SiteRequireIPv4, SubEnumLimit: req.SubEnumLimit, SubWatermark: req.SubWatermark,
+		SiteIPPerMinute: req.SiteIPPerMinute, SiteBlockDatacenter: req.SiteBlockDatacenter, SiteBlockScanner: req.SiteBlockScanner, SiteChallenge: req.SiteChallenge, SiteRequireIPv4: req.SiteRequireIPv4, SubEnumLimit: req.SubEnumLimit, SubWatermark: req.SubWatermark, InsiderGroupSNI: req.InsiderGroupSNI,
 		AlertHitsPerHour: req.AlertHitsPerHour, AlertLeakIPs: req.AlertLeakIPs,
 		SubDailyPullLimit: req.SubDailyPullLimit, AutoBan: req.AutoBan, AutoBanHits: req.AutoBanHits, AutoBanMinutes: req.AutoBanMinutes, BlockReport: req.BlockReport,
 	}, req.Reason)

@@ -206,6 +206,7 @@ export interface SettingsForm {
   siteRequireIpv4: boolean
   subEnumLimit: string
   subWatermark: boolean
+  insiderGroupSNI: boolean
   alertHits: string
   alertLeakIPs: string
   dailyPullLimit: string
@@ -231,6 +232,7 @@ export function settingsToForm(s: GuardSettings): SettingsForm {
     siteRequireIpv4: s.site_require_ipv4,
     subEnumLimit: String(s.sub_enum_limit),
     subWatermark: s.sub_watermark,
+    insiderGroupSNI: s.insider_group_sni,
     alertHits: String(s.alert_hits_per_hour),
     alertLeakIPs: String(s.alert_leak_ips),
     dailyPullLimit: String(s.sub_daily_pull_limit),
@@ -290,6 +292,7 @@ export function settingsBody(f: SettingsForm, reason: string) {
     site_require_ipv4: f.siteRequireIpv4,
     sub_enum_limit: Number(f.subEnumLimit),
     sub_watermark: f.subWatermark,
+    insider_group_sni: f.insiderGroupSNI,
     alert_hits_per_hour: Number(f.alertHits),
     alert_leak_ips: Number(f.alertLeakIPs),
     sub_daily_pull_limit: Number(f.dailyPullLimit),

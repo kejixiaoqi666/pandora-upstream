@@ -25,11 +25,12 @@ func (testHost) RunAcceptLoop(done <-chan struct{}, accept func() (net.Conn, err
 		handle(conn)
 	}
 }
-func (testHost) AcquireHandshake(net.Addr) (func(), bool) { return func() {}, true }
-func (testHost) Tarpit(net.Addr) (time.Duration, func())  { return 0, nil }
-func (testHost) Fallback(net.Addr, net.Conn, net.Conn)    {}
-func (testHost) ObserveClientHello(net.Addr, []byte)      {}
-func (testHost) HandshakeTimeout() time.Duration          { return 10 * time.Second }
+func (testHost) AcquireHandshake(net.Addr) (func(), bool)           { return func() {}, true }
+func (testHost) Tarpit(net.Addr) (time.Duration, func())            { return 0, nil }
+func (testHost) Fallback(net.Addr, net.Conn, net.Conn)              {}
+func (testHost) ObserveClientHello(net.Addr, []byte)                {}
+func (testHost) ObserveShortID(net.Addr, net.Addr, string, [8]byte) {}
+func (testHost) HandshakeTimeout() time.Duration                    { return 10 * time.Second }
 
 // REALITY 握手 worker 有 15 秒截止时间，但 Close 不能等它到点：握手中的原始
 // 连接要被 Close 关掉，Accept 立刻返回，静默连接也立刻看到 EOF。

@@ -57,7 +57,7 @@ func TestResellerPullLeaksNoSiteIdentity(t *testing.T) {
 				}
 			}
 		}
-		if !strings.HasPrefix(v.Link, "https://reseller-sub.example.test/") || v.RenewURL != "" || v.SiteURL != "" || v.Label != "" {
+		if !strings.HasPrefix(v.Link, "https://reseller-sub.example.test/") || v.RenewURL != "" || v.SiteURL != "" || v.Label != "" || v.ShortlinkURL != "" {
 			t.Fatalf("%s 导入页 link=%q renew=%q site=%q label=%q", stage, v.Link, v.RenewURL, v.SiteURL, v.Label)
 		}
 		if v.SiteName != "星河加速" || v.Pending != wantPending {
