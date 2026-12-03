@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { useApi } from '../shell/runtime'
 import { captchaConfigSchema } from '../ui/Captcha'
+import { downloadsSchema, usableDownloads } from './screens/common/downloads'
 
 export const siteConfigSchema = z.object({
   registration_mode: z.enum(['closed', 'invite_only', 'open']),
@@ -62,6 +63,21 @@ export function useSignupConfig() {
     queryKey: ['customer', 'signup-config'],
     queryFn: ({ signal }) => api.get('v1/signup-config', signupConfigSchema, { auth: false, signal }),
     staleTime: 5 * 60_000,
+  })
+}
+
+/**
+ * 后台「客户端下载」填的各系统 App 官方下载页（匿名接口），只留认得的系统与 https 地址。
+ * 读不到就是没有下载入口，不挡「添加到 App」，所以不重试。
+ */
+export function useClientDownloads() {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['customer', 'client-downloads'],
+    queryFn: ({ signal }) => api.get('v1/client-downloads', downloadsSchema, { auth: false, signal }),
+    select: (d) => usableDownloads(d.apps),
+    staleTime: 5 * 60_000,
+    retry: false,
   })
 }
 

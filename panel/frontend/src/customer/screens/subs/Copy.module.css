@@ -173,3 +173,36 @@
     font-size: 26px;
   }
 }
+
+/* 补回：copyBig、copyTail、side、sideRows（对应 TSX 里补回的结构，默认界面也用） */
+.side {
+  min-width: 0;
+}
+
+@media (min-width: 1800px) {
+  .side .titleGap {
+    margin-top: 4px;
+  }
+}
+
+/* 大号复制按钮：尾号当区分（多份套餐时认是哪一份） */
+.copyBig {
+  margin-top: 12px;
+  min-height: 58px;
+  font-size: calc(1.0625rem * var(--ts-l, 1));
+  gap: 10px;
+  border-color: var(--brand-line);
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+
+.copyTail {
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  font-family: var(--font-display);
+  font-size: calc(0.875rem * var(--ts-m, 1));
+  font-weight: 600;
+  color: var(--text-2);
+}

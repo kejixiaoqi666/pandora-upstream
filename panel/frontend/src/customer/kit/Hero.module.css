@@ -256,3 +256,20 @@
     justify-content: space-between;
   }
 }
+
+/* 补回：stickerLong、withPill（对应 TSX 里补回的结构，默认界面也用） */
+/* 右上有角标（「N 天后到期」）时给它让出位置：长套餐名折行时不压在角标下面（11-09 真站手机） */
+.withPill .eyebrow {
+  padding-right: 110px;
+}
+
+/* 套餐名很长（「IEPL-Plus-企业专线套餐（不可叠加流量）」）：缩小字号，别撑成四行 */
+.stickerLg.stickerLong {
+  font-size: calc(1.25rem * var(--ts-l, 1));
+  line-height: 1.25;
+}
+
+.stickerMd.stickerLong {
+  font-size: calc(1rem * var(--ts-l, 1));
+  line-height: 1.2;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planTraffic } from './catalog'
+import { planTraffic, resetPriceText } from './catalog'
 import { day, endAfter, gb, heldSubs, isLow, linkTail, makeNaming, nameIdeas, nameRequired, periodLabel, profileName, resetsLeft } from './purchase'
 import { BASIC, GIB, ONCE, STD, link, sub } from './testing'
 
@@ -79,6 +79,16 @@ describe('流量与名字', () => {
       '共 100G',
       '不限流量',
     ])
+  })
+
+  it('planTraffic / resetPriceText：按月重置的订阅套餐说「每月」，其余订阅说「每期」，一次性说「有效期内」', () => {
+    const monthly = { ...STD, traffic_reset: 'month' as const, reset: { price: 1000, limit: 2 } }
+    expect(planTraffic(monthly)).toBe('每月 100G')
+    expect(planTraffic({ ...monthly, traffic_bytes: null })).toBe('不限流量')
+    expect(resetPriceText(monthly)).toBe('流量重置 ¥10.00 / 次，每月最多 2 次')
+    expect(resetPriceText({ ...monthly, traffic_reset: 'cycle' })).toBe('流量重置 ¥10.00 / 次，每期最多 2 次')
+    expect(resetPriceText(ONCE)).toBe('流量重置 ¥5.00 / 次，有效期内最多 2 次')
+    expect(resetPriceText(STD)).toBeNull()
   })
 
   it('resetsLeft：没开 null、不限 Infinity、有上限扣已用', () => {

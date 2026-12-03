@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { useToast } from '../../../ui'
 import { Btn, Sheet } from '../../kit'
 import { appLink, CLIENTS, copyText, DEVICE_SAY, DEVICES, detectDevice, guessDeviceFromName, shareMessage, type ClientApp, type Device } from './clients'
+import { useClientDownloads } from '../../queries'
+import { downloadFor, extraDownloads } from './downloads'
 import { Chips, ChoiceList, flowCss } from './Flow'
 import css from './ImportSheet.module.css'
 import type { Naming } from './purchase'
 import { QrCode } from './qr'
-import type { Subscription } from './subscriptions'
+import { useReportLinkCopied, type Subscription } from './subscriptions'
 
 // ---------------------------------------------------------------------------
 // 弹层「把这份添加到 App」（原型 sheetImport，我的套餐与结果页共用）：
@@ -66,19 +68,23 @@ function Ask({ sub, onPick }: { sub: Subscription; onPick: (s: Step) => void }) 
 
 function Here({ sub, url, onOther, onDone }: { sub: Subscription; url: string; onOther: () => void; onDone: () => void }) {
   const toast = useToast()
+  const reportCopied = useReportLinkCopied()
   const [guess] = useState<Device>(() => detectDevice(navigator.userAgent, navigator.maxTouchPoints))
   const [device, setDevice] = useState<Device | null>(null)
   const [picking, setPicking] = useState(false)
   const dev = device ?? guess
   const apps = CLIENTS[dev]
+  const downloads = useClientDownloads().data ?? []
+  const extras = extraDownloads(downloads, dev, [...apps.top, ...apps.rest].map((a) => a.name))
 
   async function copy(app?: ClientApp) {
     const ok = await copyText(url)
+    if (ok) reportCopied(sub.id)
     toast(ok ? (app ? `已复制链接，打开 ${app.name}，在添加配置的地方粘贴` : '已复制链接，打开 App 粘贴就能添加') : '复制失败，请长按链接手动复制', ok ? 'ok' : 'danger')
   }
 
-  const row = (app: ClientApp) => {
-    const link = appLink(app.name, url, sub.client_name)
+  const row = (app: ClientApp, download: string | null = downloadFor(downloads, dev, app.name)) => {
+    const link = appLink(app.name, url, sub.client_name, dev)
     return (
       <div key={app.name} className={css.app}>
         <span className={css.appIcon} aria-hidden="true">
@@ -87,6 +93,11 @@ function Here({ sub, url, onOther, onDone }: { sub: Subscription; url: string; o
         <span className={css.appText}>
           <b>{app.name}</b>
           {app.note && <small>{app.note}</small>}
+          {download && (
+            <a className={css.download} href={download} target="_blank" rel="noopener noreferrer" aria-label={`去下载 ${app.name}`}>
+              还没装？去下载
+            </a>
+          )}
         </span>
         {link ? (
           <Btn
@@ -131,10 +142,11 @@ function Here({ sub, url, onOther, onDone }: { sub: Subscription; url: string; o
           </button>
         </p>
       )}
-      <div>{apps.top.map(row)}</div>
+      <div>{apps.top.map((a) => row(a))}</div>
       <details className={css.more}>
-        <summary>其他 App（{apps.rest.length} 个）</summary>
-        {apps.rest.map(row)}
+        <summary>其他 App（{apps.rest.length + extras.length} 个）</summary>
+        {apps.rest.map((a) => row(a))}
+        {extras.map((x) => row({ name: x.name, note: '装好后复制链接，手动粘贴' }, x.url))}
       </details>
       <Btn full tone="soft" onClick={() => void copy()}>
         没有这些 App？复制链接，手动粘贴
@@ -148,14 +160,19 @@ function Here({ sub, url, onOther, onDone }: { sub: Subscription; url: string; o
 
 function Other({ sub, url, onHere }: { sub: Subscription; url: string; onHere: () => void }) {
   const toast = useToast()
+  const reportCopied = useReportLinkCopied()
   const [device, setDevice] = useState<Device>(() => guessDeviceFromName(sub.label))
   const [copied, setCopied] = useState(false)
-  const message = shareMessage(device, url)
+  const downloads = useClientDownloads().data ?? []
   const app = CLIENTS[device].top[0]!.name
+  const message = shareMessage(device, url, downloadFor(downloads, device, app))
 
   async function copy(again: boolean) {
     const ok = await copyText(message)
-    if (ok) setCopied(true)
+    if (ok) {
+      setCopied(true)
+      reportCopied(sub.id)
+    }
     toast(ok ? (again ? '已复制这段话' : '已复制链接和说明') : '复制失败，请长按下面的文字手动复制', ok ? 'ok' : 'danger')
   }
 

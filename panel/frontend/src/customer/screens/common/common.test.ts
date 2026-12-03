@@ -491,7 +491,7 @@ describe('在 App 里点一次更新（按 App 的帮助）', () => {
       expect([s!.where, s!.tap, s!.ok].every((x) => x.length > 0), app).toBe(true)
     }
     // 先常用的，再「其他 App」
-    expect(guideApps('ios')).toEqual(['Shadowrocket', 'Stash', 'Quantumult X', 'Loon', 'sing-box'])
+    expect(guideApps('ios')).toEqual(['Shadowrocket', 'Stash', 'Clash Mi', '星拓 Nextin', 'Quantumult X', 'Loon', 'sing-box'])
   })
 
   it('地址里的设备：认识的照用，不认识的按这台算', () => {

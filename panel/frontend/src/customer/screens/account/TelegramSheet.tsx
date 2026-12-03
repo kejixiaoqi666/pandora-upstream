@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { z } from 'zod'
 import { isApiError } from '../../../core/api'
+import { failureText } from '../../../core/error-ref'
 import { Skeleton, useToast } from '../../../ui'
 import { Btn, Icon, LinkChip, Sheet, cx } from '../../kit'
 import { copyText } from '../common/clients'
@@ -35,7 +36,7 @@ export function useTelegramBind(): TelegramBind {
       },
       onError: (e) => {
         setCode(null)
-        setFailed(e.message || '获取失败，请稍后重试')
+        setFailed(failureText(e, '获取失败，请稍后重试'))
         if (isApiError(e) && e.status >= 400 && e.status < 500) {
           void telegram.refetch()
         }

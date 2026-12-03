@@ -171,8 +171,9 @@ function OrderLine({ order, open }: { order: OrderRow; open: boolean }) {
         <IconDisc name={KIND_ICON[order.kind]} tone={muted ? 'muted' : 'brand'} className={css.odIco} />
         <span className={css.rt}>
           <b>{orderTitle(order)}</b>
-          <small>
-            <Num className={css.mono}>{order.order_no}</Num> · {shortDateTime(order.created_at)}
+          {/* 列表只写时间与单号末 6 位（11-09：整串等宽单号又粗又长，手机上折行）；完整单号与复制在展开的收据里 */}
+          <small title={order.order_no}>
+            {shortDateTime(order.created_at)} · 单号 <Num className={css.mono}>····{order.order_no.slice(-6)}</Num>
           </small>
         </span>
         <span className={css.oa}>

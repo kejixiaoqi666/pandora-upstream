@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { ApiError } from '../../../core/api'
+import { failureText } from '../../../core/error-ref'
 import { formatMoney } from '../../../core/format'
 import { isUSDTMethod, payoutAccountHint, withdrawMethodLabel } from '../../../core/withdraw-methods'
 import { Input, useToast } from '../../../ui'
@@ -37,7 +38,7 @@ export function TransferSheet({ open, onClose, summary }: { open: boolean; onClo
       close()
     } catch (e) {
       if (endsIntent(e)) transferKey.reset()
-      setError(e instanceof Error ? e.message : '转入失败，请稍后重试')
+      setError(failureText(e, '转入失败，请稍后重试'))
     }
   }
 
@@ -119,7 +120,7 @@ export function WithdrawSheet({ open, onClose, summary }: { open: boolean; onClo
           if (methodErr || payoutFieldMsg) {
             setErrors({ method: methodErr, payout: payoutFieldMsg })
           } else {
-            setErrors({ form: e.message || '提交失败，请稍后重试' })
+            setErrors({ form: failureText(e, '提交失败，请稍后重试') })
           }
         },
       },

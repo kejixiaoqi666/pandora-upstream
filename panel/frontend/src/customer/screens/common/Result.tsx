@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { href } from '../../../core/router'
+import { useEffect, useState, type ReactNode } from 'react'
+import { href, navigate } from '../../../core/router'
 import { Btn, IconDisc } from '../../kit'
 import css from './Result.module.css'
 
@@ -17,7 +17,24 @@ export interface ResultInfo {
   changeable?: string
 }
 
-export function ResultView({ info }: { info: ResultInfo }) {
+/** 付完款的自动去向：几秒后带用户去「我的套餐」复制链接，免得不懂的用户停在这里不知道下一步 */
+const AUTO_GO_SECONDS = 8
+
+function useAutoGo(enabled: boolean): number | null {
+  const [left, setLeft] = useState(AUTO_GO_SECONDS)
+  useEffect(() => {
+    if (!enabled) return
+    const id = setInterval(() => setLeft((n) => n - 1), 1000)
+    return () => clearInterval(id)
+  }, [enabled])
+  useEffect(() => {
+    if (enabled && left <= 0) navigate('/subs')
+  }, [enabled, left])
+  return enabled ? Math.max(left, 0) : null
+}
+
+export function ResultView({ info, autoGo = false }: { info: ResultInfo; autoGo?: boolean }) {
+  const left = useAutoGo(autoGo)
   return (
     <div className={css.page} data-screen="result">
       <div className={css.head}>
@@ -55,7 +72,13 @@ export function ResultView({ info }: { info: ResultInfo }) {
         )}
         {info.changeable && <p className={css.again}>↺ {info.changeable}</p>}
       </div>
-      <Btn href={href('/subs')} full id="btn-done">
+      {autoGo && (
+        <Btn href={href('/subs')} tone="hot" full id="btn-use-now">
+          立即使用
+        </Btn>
+      )}
+      {left !== null && <p className={css.text}>{left} 秒后自动带你去「我的套餐」，在那里复制链接、添加到 App。</p>}
+      <Btn href={href('/subs')} tone={autoGo ? 'soft' : 'primary'} full id="btn-done">
         回到我的套餐
       </Btn>
     </div>

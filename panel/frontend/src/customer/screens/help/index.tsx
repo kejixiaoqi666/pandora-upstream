@@ -59,7 +59,7 @@ export default function Help({ rest }: CustomerScreenProps) {
                 </div>
               ) : (
                 <div className={css.empty}>
-                  <b>还没有帮助文章</b>
+                  <b>暂时没有更多文章</b>
                   遇到问题可以直接提交工单，客服会尽快回复。
                   <Btn size="sm" href={href('/tickets/new')}>
                     提交工单

@@ -262,4 +262,19 @@ describe('Copy', () => {
     )
     expect(html).not.toContain('下期起')
   })
+  it('没有有效链接时：两个按钮是灰的，页面写明原因并指向工单支持；有链接时不写', () => {
+    const s = sub({ id: 'no-link', ...far })
+    const render = (l: ReturnType<typeof link> | undefined) =>
+      renderToStaticMarkup(
+        createElement(
+          ToastProvider,
+          null,
+          createElement(Copy, { sub: s, naming: makeNaming([s], []), link: l, site: 'Pandora', actions }),
+        ),
+      )
+    const without = render(undefined)
+    expect(without).toContain('这一份的链接暂时用不了')
+    expect(without).toMatch(/href="[^"]*tickets"/)
+    expect(render(link('no-link', 'a1b2'))).not.toContain('这一份的链接暂时用不了')
+  })
 })

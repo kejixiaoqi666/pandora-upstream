@@ -14,6 +14,7 @@ import {
   type OrderRow,
 } from '../common/orders'
 import css from './Orders.module.css'
+import { failureText } from '../../../core/error-ref'
 
 /** 每 30 秒刷新一次「现在」，让待支付倒计时重算 */
 function useNow(ms: number): Date {
@@ -41,7 +42,7 @@ export function cancelBody(
   } else {
     text += `取消后这张单作废，没有扣钱。`
   }
-  return text
+  return `${text}如果你已经付过款，请不要取消：取消前系统会先向支付渠道核对一次，已付的按已付处理。`
 }
 
 /**
@@ -103,7 +104,7 @@ export function PendingOrders({ onPay }: { onPay: (s: PayState) => void }) {
       const r = await cancel.mutateAsync(o.id)
       toast(r.already_terminal ? '订单已经取消了' : '订单已取消')
     } catch (e) {
-      toast(e instanceof Error ? e.message : '取消失败', 'danger')
+      toast(failureText(e, '取消失败'), 'danger')
     } finally {
       setConfirming(null)
     }

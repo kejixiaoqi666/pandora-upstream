@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { failureText } from '../../../core/error-ref'
 import { Skeleton, useToast } from '../../../ui'
 import { quickLoginLink } from '../../entry-links'
 import { Btn, LinkChip, Sheet, cx } from '../../kit'
@@ -35,7 +36,7 @@ export function useQuickLogin(): QuickLogin {
       },
       onError: (e) => {
         setLink(null)
-        setFailed(e.message || '生成失败，请稍后重试')
+        setFailed(failureText(e, '生成失败，请稍后重试'))
       },
     })
   }

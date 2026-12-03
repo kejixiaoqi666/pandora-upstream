@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { failureText } from '../../../core/error-ref'
 import { navigate } from '../../../core/router'
 import { Btn, Sheet } from '../../kit'
 import { Callout, flowCss } from '../common/Flow'
@@ -19,7 +20,7 @@ export function RotateSheet({ sub, held, naming, onClose }: { sub: Subscription 
   const id = sub?.id ?? null
   useEffect(() => reset(), [id, reset])
   const wait = rotate.isError ? rotateWaitText(rotate.error) : null
-  const failed = rotate.isError && !wait ? (rotate.error instanceof Error ? rotate.error.message : '没换成，请稍后再试') : null
+  const failed = rotate.isError && !wait ? failureText(rotate.error, '没换成，请稍后再试') : null
 
   function go() {
     if (!sub) return

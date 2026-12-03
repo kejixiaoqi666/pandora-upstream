@@ -6,6 +6,7 @@ import { shortDate } from '../common/traffic'
 import { useCreateInviteCode, useInvite } from './api'
 import { activeCodeCount, canCreateCode, codeStatusLabel, inviteLink } from './model'
 import css from './InviteCodes.module.css'
+import { failureText } from '../../../core/error-ref'
 
 /** 我的邀请码列表（样稿 .codes）：状态、注册人数、访问量，可在上限内再生成 */
 export function InviteCodesCard() {
@@ -22,7 +23,7 @@ export function InviteCodesCard() {
   function onCreate() {
     create.mutate(undefined, {
       onSuccess: () => toast('已生成新的邀请码'),
-      onError: (e) => toast(e instanceof Error ? e.message : '生成失败，请稍后重试', 'danger'),
+      onError: (e) => toast(failureText(e, '生成失败，请稍后重试'), 'danger'),
     })
   }
 

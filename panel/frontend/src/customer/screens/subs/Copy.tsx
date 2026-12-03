@@ -7,6 +7,7 @@ import {
   Chip,
   Eyebrow,
   Hero,
+  Icon,
   Meta,
   Row,
   Rows,
@@ -48,12 +49,14 @@ export function Copy(props: {
   /** 站点名（眉标用） */
   site: string
   actions: CopyActions
+  /** 复制链接成功后的回调（页面接上报审计；测试渲染不接） */
+  onCopied?: (sub: Subscription) => void
   /** 多份时只显示选中的那份：其余的整块 hidden（浏览器测试靠 hidden 判断看不见） */
   hidden?: boolean
   /** 多份时由切换条控制：给了就加 role="tabpanel" aria-labelledby={tabId} */
   tabId?: string
 }) {
-  const { sub, naming, link, site, actions, hidden, tabId } = props
+  const { sub, naming, link, site, actions, hidden, tabId, onCopied } = props
   const toast = useToast()
   const now = new Date()
 
@@ -67,6 +70,7 @@ export function Copy(props: {
   async function copy() {
     if (!link?.url) return
     const ok = await copyText(link.url)
+    if (ok) onCopied?.(sub)
     toast(
       ok ? `已复制「${naming.sn(sub)}」的链接（····${tail}）` : '复制失败，请稍后再试',
       ok ? 'ok' : 'danger',
@@ -167,14 +171,6 @@ export function Copy(props: {
               </Btn>
             </div>
           )}
-          {showNameNudge && (
-            <div className={css.nudge}>
-              <span>起个名字，好分清是谁的</span>
-              <Btn tone="soft" size="sm" onClick={() => actions.onRename(sub)}>
-                起名字
-              </Btn>
-            </div>
-          )}
           <div className={css.heroFoot}>
             <Btn tone="hot" grow disabled={!link?.url} onClick={() => actions.onImport(sub)}>
               添加到 App
@@ -190,6 +186,24 @@ export function Copy(props: {
               </Btn>
             )}
           </div>
+          <Btn tone="soft" full className={css.copyBig} disabled={!link?.url} onClick={() => void copy()} id="btn-copy-link">
+            <Icon name="link" size={20} />
+            复制链接
+            {link?.url && <code className={css.copyTail}>····{tail}</code>}
+          </Btn>
+          {!link?.url && (
+            <p className={css.note} role="status">
+              这一份的链接暂时用不了，所以上面两个按钮点不了。请到<a href={href('/tickets')}>工单支持</a>告诉我们，会尽快处理。
+            </p>
+          )}
+          {showNameNudge && (
+            <div className={css.nudge}>
+              <span>起个名字，好分清是谁的</span>
+              <Btn tone="soft" size="sm" onClick={() => actions.onRename(sub)}>
+                起名字
+              </Btn>
+            </div>
+          )}
         </Hero>
       ) : (
         /* B. 已到期的那份 */
@@ -243,109 +257,111 @@ export function Copy(props: {
         </Hero>
       )}
 
-      {/* 这一份操作行 */}
-      <SectionTitle as="h3" className={css.titleGap}>
-        这一份
-      </SectionTitle>
-      <Rows>
-        {!expired ? (
-          <>
-            <Row
-              icon="link"
-              title="链接"
-              sub={`App 里显示为 ${sub.client_name}`}
-              value={link?.url ? <code>····{tail}</code> : '还没有链接'}
-              end={
-                link?.url ? (
-                  <button type="button" className={css.copyBtn} onClick={() => void copy()}>
-                    复制
-                  </button>
-                ) : undefined
-              }
-            />
-            <Row
-              icon="chart"
-              title="节点和每天用量"
-              href={href(`/subs/${sub.id}/detail`)}
-            />
-            {reset !== null &&
-              (reset.open ? (
+      {/* 这一份操作行：大屏上（卡片容器够宽）放到主卡右边，见 Copy.module.css 的 @container */}
+      <div className={css.side}>
+        <SectionTitle as="h3" className={css.titleGap}>
+          这一份
+        </SectionTitle>
+        <Rows className={css.sideRows}>
+          {!expired ? (
+            <>
+              <Row
+                icon="link"
+                title="链接"
+                sub={`App 里显示为 ${sub.client_name}`}
+                value={link?.url ? <code>····{tail}</code> : '还没有链接'}
+                end={
+                  link?.url ? (
+                    <button type="button" className={css.copyBtn} onClick={() => void copy()}>
+                      复制
+                    </button>
+                  ) : undefined
+                }
+              />
+              <Row
+                icon="chart"
+                title="节点和每天用量"
+                href={href(`/subs/${sub.id}/detail`)}
+              />
+              {reset !== null &&
+                (reset.open ? (
+                  <Row
+                    icon="reset"
+                    title={reset.title}
+                    sub={reset.sub}
+                    value={reset.price}
+                    valueTone="num"
+                    href={href('/checkout', { reset: sub.id })}
+                  />
+                ) : (
+                  <Row
+                    icon="reset"
+                    title={reset.title}
+                    sub={reset.sub}
+                    value={reset.price}
+                    valueTone="num"
+                    chevron={false}
+                  />
+                ))}
+              {sub.changeable && (
                 <Row
-                  icon="reset"
-                  title={reset.title}
-                  sub={reset.sub}
-                  value={reset.price}
-                  valueTone="num"
-                  href={href('/checkout', { reset: sub.id })}
+                  icon="swap"
+                  title="换个套餐"
+                  sub={changeHint(sub)}
+                  href={href(`/subs/${sub.id}/change`)}
                 />
-              ) : (
+              )}
+              {!showNameNudge && (
                 <Row
-                  icon="reset"
-                  title={reset.title}
-                  sub={reset.sub}
-                  value={reset.price}
-                  valueTone="num"
-                  chevron={false}
+                  icon="edit"
+                  title="备注"
+                  onClick={() => actions.onRename(sub)}
                 />
-              ))}
-            {sub.changeable && (
+              )}
+              {link?.url && leak === null && (
+                <Row
+                  icon="renew"
+                  title="换新链接"
+                  sub="旧链接立刻失效，App 里要重新添加"
+                  onClick={() => actions.onRotate(sub)}
+                />
+              )}
+            </>
+          ) : (
+            <>
               <Row
-                icon="swap"
-                title="换个套餐"
-                sub={changeHint(sub)}
-                href={href(`/subs/${sub.id}/change`)}
+                icon="link"
+                title="链接"
+                sub="续费后照旧能用，不用重新添加"
+                value={link?.url ? <code>····{tail}</code> : '还没有链接'}
+                end={
+                  link?.url ? (
+                    <button type="button" className={css.copyBtn} onClick={() => void copy()}>
+                      复制
+                    </button>
+                  ) : undefined
+                }
               />
-            )}
-            {!showNameNudge && (
               <Row
-                icon="edit"
-                title={sub.label ? '改名' : '起个名字'}
-                onClick={() => actions.onRename(sub)}
+                icon="chart"
+                title="节点和每天用量"
+                sub="能看到期前的记录"
+                href={href(`/subs/${sub.id}/detail`)}
               />
-            )}
-            {link?.url && leak === null && (
-              <Row
-                icon="renew"
-                title="换新链接"
-                sub="旧链接立刻失效，App 里要重新添加"
-                onClick={() => actions.onRotate(sub)}
-              />
-            )}
-          </>
-        ) : (
-          <>
-            <Row
-              icon="link"
-              title="链接"
-              sub="续费后照旧能用，不用重新添加"
-              value={link?.url ? <code>····{tail}</code> : '还没有链接'}
-              end={
-                link?.url ? (
-                  <button type="button" className={css.copyBtn} onClick={() => void copy()}>
-                    复制
-                  </button>
-                ) : undefined
-              }
-            />
-            <Row
-              icon="chart"
-              title="节点和每天用量"
-              sub="能看到期前的记录"
-              href={href(`/subs/${sub.id}/detail`)}
-            />
-            {!showNameNudge && (
-              <Row
-                icon="edit"
-                title={sub.label ? '改名' : '起个名字'}
-                onClick={() => actions.onRename(sub)}
-              />
-            )}
-          </>
+              {!showNameNudge && (
+                <Row
+                  icon="edit"
+                  title="备注"
+                  onClick={() => actions.onRename(sub)}
+                />
+              )}
+            </>
+          )}
+        </Rows>
+        {expired && sub.reset_price !== null && (
+          <p className={css.aside}>重置流量要在用着的套餐上办，先续费就能接着用。</p>
         )}
-      </Rows>
-      {expired && sub.reset_price !== null && (
-        <p className={css.aside}>重置流量要在用着的套餐上办，先续费就能接着用。</p>
-      )}
+      </div>
     </article>
   )
 }

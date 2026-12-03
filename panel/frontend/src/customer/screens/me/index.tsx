@@ -1,4 +1,4 @@
-import { Icon, Avatar, Chip, Num, Btn, Rows, Row } from '../../kit'
+import { Icon, Avatar, Num, Btn, Rows, Row } from '../../kit'
 import {
   useCustomerMe,
   displayName,
@@ -31,32 +31,32 @@ export default function Me() {
 
   return (
     <>
-      {/* 资料卡：进账号安全 */}
+      {/* 资料卡：进账号安全。套餐名单独一行（11-09：挤在名字旁边的胶囊里，长名字被截成「IEPL-Pro-企业专…」） */}
       <a className={css.card} href={href('/account')}>
         <Avatar name={name || email} size="lg" solid />
         <span className={css.who}>
-          <b>
-            {name}
-            {plan && <Chip className={css.chip}>{plan}</Chip>}
-          </b>
+          <b>{name}</b>
           <small>{email}</small>
+          {plan && (
+            <small className={css.plan} title={plan}>
+              {plan}
+            </small>
+          )}
         </span>
         <Icon name="chev" size={18} className={css.chev} />
       </a>
 
-      {/* 三格快捷入口：订单 / 消息 / 工单 */}
+      {/* 三格快捷入口：订单 / 消息 / 工单；第二行恒有，三格一样高 */}
       <nav aria-label="快捷入口" className={css.tiles}>
         <a className={css.tile} href={href('/orders')}>
           <Icon name="orders" />
           <b>订单</b>
-          {pending != null && pending > 0 && (
-            <small className={css.warn}>{pending} 笔待支付</small>
-          )}
+          {pending != null && pending > 0 ? <small className={css.warn}>{pending} 笔待支付</small> : <small>看全部</small>}
         </a>
         <a className={css.tile} href={href('/messages')}>
           <Icon name="bell" />
           <b>消息</b>
-          {unread > 0 && <small className={css.hot}>{unread} 条未读</small>}
+          {unread > 0 ? <small className={css.hot}>{unread} 条未读</small> : <small>没有未读</small>}
         </a>
         <a className={css.tile} href={href('/tickets')}>
           <Icon name="chat" />

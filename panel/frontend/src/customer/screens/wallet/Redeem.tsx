@@ -1,4 +1,5 @@
 import { useState, type Dispatch, type SetStateAction } from 'react'
+import { failureText } from '../../../core/error-ref'
 import { formatMoney } from '../../../core/format'
 import { Input, QueryView } from '../../../ui'
 import { usePageHead } from '../../head'
@@ -149,7 +150,7 @@ function RedeemBody({
   function lookup() {
     if (normalized.length < 8) return setError('先输入完整的卡号')
     setError(null)
-    preview.mutate(normalized, { onError: (e) => setError(e.message || '没找到这张卡，检查一下有没有输错。') })
+    preview.mutate(normalized, { onError: (e) => setError(failureText(e, '没找到这张卡，检查一下有没有输错。')) })
   }
 
   function toHistory() {
@@ -181,7 +182,7 @@ function RedeemBody({
         },
         onError: (e) => {
           if (endsIntent(e)) intentKey.reset()
-          setPanelError(e.message || '没兑换成，请稍后再试')
+          setPanelError(failureText(e, '没兑换成，请稍后再试'))
         },
       },
     )
