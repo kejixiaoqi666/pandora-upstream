@@ -93,3 +93,49 @@ func TestPullSNIMarkAndTraceBack(t *testing.T) {
 		t.Fatalf("陌生短码：%+v %v", o, err)
 	}
 }
+
+// Reality 专属 short_id：开关开着、节点端声明了能力时 sid 改成「原值 + 凭据码」；没声明能力的不改；
+// 节点日志里的 short_id 能查回本人。
+func TestPullRealitySIDMarkAndTraceBack(t *testing.T) {
+	de, ctx, user, _, token := setupPull(t)
+	sw := &wmSwitch{}
+	de.svc.UseWatermark(sw)
+	reality := func(name string, markable bool) render.Node {
+		return render.Node{Name: name, Type: "vless", Host: "jp.example.test", Port: 443, TrafficRate: 1, RealitySIDMark: markable,
+			Config: map[string]any{"security": "reality", "server_names": []any{"www.example.test"},
+				"public_key": "dGVzdC1wdWJsaWMta2V5LWZvci1yZWFsaXR5LXRlc3Q", "short_ids": []any{"ab12cd34"}}}
+	}
+	de.nodes.nodes = []render.Node{reality("东京 R1", true), reality("东京 R2", false)}
+	uri := pullCtx(ctx, "198.51.100.7", "v2rayN/6.0")
+	body := func() string {
+		res, err := de.svc.Pull(uri, PullRequest{Prefix: testPrefix, Token: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wiringURIBody(t, res.Body)
+	}
+
+	if b := body(); strings.Count(b, "sid=ab12cd34&")+strings.Count(b, "sid=ab12cd34#") != 2 {
+		t.Fatalf("开关关着 sid 应原样：%s", b)
+	}
+	sw.on = true
+	b := body()
+	marks := render.ExtractSIDMarks(b)
+	if len(marks) != 1 || !strings.Contains(b, "sid=ab12cd34"+marks[0]) {
+		t.Fatalf("开关开着、节点端支持时 sid 应带一个凭据码：%v\n%s", marks, b)
+	}
+	if strings.Count(b, "sid=ab12cd34"+marks[0]) != 1 {
+		t.Fatalf("节点端不支持的线路不该改：%s", b)
+	}
+	if got := de.nodes.nodes[0].Config["short_ids"].([]any)[0]; got != "ab12cd34" {
+		t.Fatalf("共享线路被改了：%v", got)
+	}
+	logLine := `time=2026-12-03T10:00:00Z level=INFO msg="Reality 专属 short_id" local=0.0.0.0:443 remote=203.0.113.0/24 short_id=ab12cd34` + marks[0]
+	owners, err := de.svc.MarkOwners(ctx, logLine)
+	if err != nil || len(owners) != 1 || owners[0].UserID != user || owners[0].Mark != marks[0] {
+		t.Fatalf("short_id 查回：%+v %v", owners, err)
+	}
+	if o, err := de.svc.MarkOwners(ctx, "short_id=ab12cd3400000001"); err != nil || len(o) != 0 {
+		t.Fatalf("陌生凭据码：%+v %v", o, err)
+	}
+}

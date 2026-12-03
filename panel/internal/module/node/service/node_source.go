@@ -177,6 +177,7 @@ func (s *Service) deliverableFromRowsLoc(ctx context.Context, rows []repo.Delive
 	if err := gateSSUoT(rows, s.ssUoTSupported); err != nil {
 		return nil, err
 	}
+	markRealitySID(rows, s.realitySIDMarkSupported)
 	return deliverableFromRows(rows, userGroupID, s.now(), loc, s.psk)
 }
 
@@ -223,10 +224,11 @@ func deliverableFromRows(rows []repo.DeliveryNodeRow, userGroupID *uuid.UUID, no
 			// Config 浅拷贝内核配置
 			Config: kernel,
 			// 倍率只作展示（客户端里的节点名后缀、用户端预览），取装载时刻的生效倍率，缓存几秒内不变，转 float64 不参与任何计费
-			TrafficRate:   effectiveRate(row.TrafficRate, sched, now, loc).InexactFloat64(),
-			ECHConfigList: echConfigList,
-			Tags:          row.Tags,
-			CountryCode:   row.CountryCode,
+			TrafficRate:    effectiveRate(row.TrafficRate, sched, now, loc).InexactFloat64(),
+			ECHConfigList:  echConfigList,
+			Tags:           row.Tags,
+			CountryCode:    row.CountryCode,
+			RealitySIDMark: row.RealitySIDMark,
 		}
 
 		// 入口链式组：入口节点只出成员线路，一个落地一条，凭据在渲染时按（用户、组、编号）派生；

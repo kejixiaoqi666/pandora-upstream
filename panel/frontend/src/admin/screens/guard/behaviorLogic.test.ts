@@ -44,5 +44,7 @@ describe('looksMarked', () => {
     expect(looksMarked('# pdwm-short')).toBe(false)
     expect(looksMarked('sni=edge-abcd2345.example.test')).toBe(true)
     expect(looksMarked('sni=edge.example.test')).toBe(false)
+    expect(looksMarked('short_id=ab12cd3400c0ffee')).toBe(true)
+    expect(looksMarked('sid=ab12cd34')).toBe(false)
   })
 })

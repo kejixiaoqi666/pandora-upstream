@@ -50,6 +50,10 @@ const (
 // 面板据此决定订阅里给不给 Shadowsocks 节点写客户端 udp-over-tcp；旧节点端不认，客户端开了 UoT 后 UDP 全断。
 const FeatureSSUoT = "ss_uot_v1"
 
+// FeatureRealitySIDMark 是 Hello 里「Reality 入站认专属 short_id（原 short_id 前 4 字节 + 4 字节凭据码）」的能力名。
+// 面板据此决定订阅水印开着时给不给这台服务器的 Reality 线路下发专属 short_id；旧节点端不认，握手会被拒。
+const FeatureRealitySIDMark = "reality_sid_mark_v1"
+
 // FeatureBandwidthLimit 是 Hello 里「认配置文档顶层 bandwidth_limit_mbps（入站全部上游连接共用的总带宽）」的能力名。
 // 旧节点端非严格入站会忽略这个键、照旧不限，fless / fraw 这类严格入站会整份拒收，所以面板在服务器
 // 不是每台在线机器都声明了它时，下发前去掉这个键（kernel/node_bandwidth.go）。

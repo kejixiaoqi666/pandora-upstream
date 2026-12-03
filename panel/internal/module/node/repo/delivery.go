@@ -47,6 +47,8 @@ type DeliveryNodeRow struct {
 	ID    uuid.UUID
 	// ServerID 是节点所在服务器（投放按它查节点端能力，如端口跳跃）
 	ServerID uuid.UUID
+	// RealitySIDMark 不来自库：service 按节点端能力填（服务器全部在线实例认专属 short_id 时为真）
+	RealitySIDMark bool
 	// Name 是 display_name，空则用 name
 	Name     string
 	NodeType string

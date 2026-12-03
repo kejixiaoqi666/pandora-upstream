@@ -318,6 +318,7 @@ func (s Server) ServeH3Reality(packet net.PacketConn, spec reality.ServerConfig,
 		ServerNames: reality.CloneNames(spec.ServerNames),
 		PrivateKey:  append([]byte(nil), spec.PrivateKey...),
 		ShortIds:    reality.CloneShortIDs(spec.ShortIDs),
+		ShortIdMark: true,
 		MaxTimeDiff: spec.MaxTimeDiff,
 		Xver:        spec.Xver,
 	}
