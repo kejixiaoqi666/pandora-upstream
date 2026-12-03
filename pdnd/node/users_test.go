@@ -1,6 +1,7 @@
 package node
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -178,5 +179,22 @@ func TestUsersWhileDisconnected(t *testing.T) {
 	assertStrings(t, "内核", k.uuids("n1"), "a")
 	if got := ts.link.usersAcksOf("n1"); len(got) != 0 {
 		t.Fatalf("没连着时回执了：%v", got)
+	}
+}
+
+// 名单里的 User.conn_limit 进内核的 core.User.ConnLimit：全量与增量都带过去，增量改上限也跟着改（#118 Opus 审查应改 1.3）。
+func TestUsersConnLimitReachesKernel(t *testing.T) {
+	k := newFakeKernel()
+	ts := startedNode(t, k)
+	ts.handleEventUsers("n1", "u1-a", &nodev1.User{Uid: 1, Uuid: "a", ConnLimit: 64}, protoUser(2, "b"))
+	ts.usersDelta("n1", "u1-a", "u1-b", []*nodev1.User{{Uid: 2, Uuid: "b", ConnLimit: 3}, {Uid: 3, Uuid: "c", ConnLimit: 7}})
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	got := map[string]int{}
+	for id, u := range k.inbounds["n1"].users {
+		got[id] = u.ConnLimit
+	}
+	if want := map[string]int{"a": 64, "b": 3, "c": 7}; !maps.Equal(got, want) {
+		t.Fatalf("内核拿到的连接数上限 %v，期望 %v", got, want)
 	}
 }

@@ -27,7 +27,7 @@ func TestCacheRoundTripAndPermissions(t *testing.T) {
 	nc := portConfig(t, "n1", "vless", 20001)
 	nCache := c.node("n1")
 	must(t, nCache.saveConfig(nc))
-	must(t, nCache.saveUsers("u1-a", map[int64]core.User{1: {ID: 1, UUID: "a", SpeedLimit: 5, DeviceLimit: 2}}))
+	must(t, nCache.saveUsers("u1-a", map[int64]core.User{1: {ID: 1, UUID: "a", SpeedLimit: 5, DeviceLimit: 2, ConnLimit: 64}}))
 
 	order, err := c.loadOrder()
 	must(t, err)
@@ -39,7 +39,7 @@ func TestCacheRoundTripAndPermissions(t *testing.T) {
 	}
 	version, users, err := nCache.loadUsers()
 	must(t, err)
-	if version != "u1-a" || len(users) != 1 || users[0] != (core.User{ID: 1, UUID: "a", SpeedLimit: 5, DeviceLimit: 2}) {
+	if version != "u1-a" || len(users) != 1 || users[0] != (core.User{ID: 1, UUID: "a", SpeedLimit: 5, DeviceLimit: 2, ConnLimit: 64}) {
 		t.Fatalf("读回的名单 = %s %v", version, users)
 	}
 	for path, want := range map[string]os.FileMode{
@@ -63,6 +63,24 @@ func TestCacheRoundTripAndPermissions(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "nodes")); !os.IsNotExist(err) {
 		t.Fatal("别的身份的缓存应整个删掉")
+	}
+}
+
+// 认连接数上限之前的节点端写的名单缓存：名单照用，版本报空，面板据此补发带上限的全量。
+// 认了旧版本的话，面板以为节点已是这一版，升级后直到名单再变都不限连接数。
+func TestCachedUsersWithoutConnLimitsDropVersion(t *testing.T) {
+	c := newServerCache(t.TempDir(), testServerID).node("n1")
+	must(t, c.saveUsers("u1-a", map[int64]core.User{1: {ID: 1, UUID: "a", SpeedLimit: 5, DeviceLimit: 2}}))
+	body, err := os.ReadFile(c.usersPath())
+	must(t, err)
+	var f map[string]any
+	must(t, json.Unmarshal(body, &f))
+	delete(f, "conn_limits")
+	must(t, os.WriteFile(c.usersPath(), mustJSON(t, f), 0o600))
+	version, users, err := c.loadUsers()
+	must(t, err)
+	if version != "" || len(users) != 1 || users[0] != (core.User{ID: 1, UUID: "a", SpeedLimit: 5, DeviceLimit: 2}) {
+		t.Fatalf("旧缓存读回 = %q %v，期望版本为空、名单照用", version, users)
 	}
 }
 

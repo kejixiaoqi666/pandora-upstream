@@ -141,9 +141,10 @@ func (a *juicityAdapter) handleUDPStream(ctx context.Context, conn *quic.Conn, s
 			dest := M.ParseSocksaddrHostPort(target.Host, target.Port)
 			pc, openErr := a.plane.ListenUDP(streamCtx, meta, dest)
 			if openErr != nil {
+				// 只丢这一包、流照旧：新目标被拒（连接数上限、拦截）不能连累这条流里已开着的目标（已开的不踢）。
 				a.udpQuota.release(user.ID)
 				a.connErr.addr(StageSession, conn.RemoteAddr(), openErr)
-				return
+				continue
 			}
 			now := time.Now().UnixNano()
 			key := string(rawAddr)

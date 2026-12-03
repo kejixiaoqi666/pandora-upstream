@@ -33,7 +33,7 @@ const VISIBILITY_OPTIONS = VISIBILITIES.map((v) => ({ value: v, label: VISIBILIT
 /** 表单里有输入框能标出来的错误键；其余（如 pool_ids、update_existing）集中列在保存按钮上面 */
 function shownKey(k: string): boolean {
   return (
-    /^(name|description|traffic_bytes|max_devices|throttle_kbps|unit_amount|validity_days|visible_group_ids|reset\.price|reset\.limit)$/.test(k) ||
+    /^(name|description|traffic_bytes|max_devices|max_conns|throttle_kbps|unit_amount|validity_days|visible_group_ids|reset\.price|reset\.limit)$/.test(k) ||
     /^tier\./.test(k) ||
     /^boosts\.\d+\.(traffic_bytes|price)$/.test(k)
   )
@@ -145,9 +145,10 @@ export function PlanEditForm({ plan }: { plan: PlanDetail }) {
 
       <section className={css.stack}>
         <SectionTitle hint={sub ? '新购马上用新用量；老用户默认下个周期切换' : '新购马上用新用量；已买的不受影响'}>用量</SectionTitle>
-        <div className={css.grid3}>
+        <div className={css.grid2}>
           <Input mono inputMode="numeric" label={`${trafficFieldLabel(base.kind, base.traffic_reset)}（GB）`} placeholder="留空为不限" value={form.usage.gb} onChange={(e) => set({ usage: { ...form.usage, gb: e.target.value } })} error={errors.traffic_bytes} />
           <Input mono inputMode="numeric" label="同时在线设备上限" placeholder="留空为不限" value={form.usage.devices} onChange={(e) => set({ usage: { ...form.usage, devices: e.target.value } })} error={errors.max_devices} />
+          <Input mono inputMode="numeric" label="同时连接数上限" hint="每台节点上同时打开的连接，TCP 与 UDP 合计；超出的新连接被拒，已连上的不断" placeholder="留空为不限" value={form.usage.conns} onChange={(e) => set({ usage: { ...form.usage, conns: e.target.value } })} error={errors.max_conns} />
           <Input mono inputMode="numeric" label="限速（Mbps）" placeholder="留空为不限速" value={form.usage.mbps} onChange={(e) => set({ usage: { ...form.usage, mbps: e.target.value } })} error={errors.throttle_kbps} />
         </div>
       </section>
@@ -191,7 +192,7 @@ export function PlanEditForm({ plan }: { plan: PlanDetail }) {
           <div className={css.stackTight}>
             <Checkbox label="同时更新老用户" checked={form.updateExisting} onChange={(e) => set({ updateExisting: e.target.checked })} />
             <p className={css.mutedSmall}>
-              勾上：在用的订阅马上换成新的流量、设备数和限速，送的流量和已用流量都保留。不勾：老用户下个周期再换。
+              勾上：在用的订阅马上换成新的流量、设备数、连接数和限速，送的流量和已用流量都保留。不勾：老用户下个周期再换。
             </p>
           </div>
         )}

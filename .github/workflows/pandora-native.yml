@@ -3,9 +3,10 @@ name: Pandora NativeCore
 on:
   workflow_dispatch:
   push:
-    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
-    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
-    branches: [dev, main, feat/ui-redesign]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套。推 main 不跑：进 main 的提交都在 dev 上跑过，
+    # 推 main 只跑秒级的 gitleaks.yml
+    branches: [dev, feat/ui-redesign]
     paths:
       # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi（协议名单 protocols.json 两端共用）与生成它的 proto。
       # 面板前端与内嵌契约归 panel-smoke.yml
@@ -300,8 +301,8 @@ jobs:
 
   linux-arm64-runtime:
     name: Native ARM64 race (${{ matrix.shard }})
-    # ARM64 只在要进 main 时跑全：推 main、指向 main 的 PR 与手动触发（发版打标签的提交已在 main 上跑全）。dev 的日常推送与指向 dev 的 PR
-    # 只跑 x64（ARM64 runner 少、排队长）；main 按提交分组不取消，所以合进 main 的每个提交都完整跑过 ARM64
+    # ARM64 只在要进 main 时跑：指向 main 的 PR 与手动触发（推 main 已不触发本 workflow；发版前在 main 上手动触发一次）。
+    # dev 的日常推送与指向 dev 的 PR 只跑 x64（ARM64 runner 少、排队长）
     if: >-
       github.ref == 'refs/heads/main' || github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
     # GitHub documents ubuntu-24.04-arm as a public-preview ARM64 hosted VM.

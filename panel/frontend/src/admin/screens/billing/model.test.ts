@@ -301,6 +301,7 @@ describe('write forms', () => {
     prices: [],
     traffic_bytes: null,
     max_devices: 3,
+    max_conns: null,
     throttle_kbps: null,
     version: 1,
     draft_version: null,

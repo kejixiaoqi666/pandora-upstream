@@ -615,6 +615,13 @@ func (a *shadowsocksAdapter) AddUsers(users []core.User) error {
 	return nil
 }
 
+// sameRecord 报告 next 与 u 对适配器是否等价（键由口令派生，键相同即口令相同）。名单只改了适配器不存的字段
+// （如连接数上限，它在 NativeCore 的名额表里）时留着原记录：换记录会作废它，这个用户已开的 UDP 会话在下一个包时
+// 被取消、换上游端口，违反「不动已开的连接」。
+func (u *ssUser) sameRecord(next *ssUser) bool {
+	return u.ID == next.ID && u.DeviceLimit == next.DeviceLimit && u.SpeedLimit == next.SpeedLimit
+}
+
 type ssUserEntry struct {
 	key    string
 	user   core.User
@@ -636,11 +643,15 @@ func (a *shadowsocksAdapter) UpsertUsers(users []core.User) error {
 		return fmt.Errorf("shadowsocks adapter closed")
 	}
 	for _, entry := range validated {
+		next := &ssUser{ID: entry.user.ID, DeviceLimit: entry.user.DeviceLimit, SpeedLimit: entry.user.SpeedLimit, MasterKey: entry.master}
 		if previous, exists := a.users[entry.key]; exists {
+			if previous.sameRecord(next) {
+				continue
+			}
 			a.limiters.Remove(previous.ID)
 			previous.retired.Store(true)
 		}
-		a.users[entry.key] = &ssUser{ID: entry.user.ID, DeviceLimit: entry.user.DeviceLimit, SpeedLimit: entry.user.SpeedLimit, MasterKey: entry.master}
+		a.users[entry.key] = next
 	}
 	a.publishUsersLocked()
 	return nil

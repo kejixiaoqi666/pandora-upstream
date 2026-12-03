@@ -235,6 +235,7 @@ describe('mock api · admin plans (two-kind redesign)', () => {
       reset: d.reset,
       traffic_bytes: d.traffic_bytes,
       max_devices: d.max_devices,
+      max_conns: d.max_conns,
       throttle_kbps: d.throttle_kbps,
       ...priceKeys,
       pool_ids: d.pool_ids,
@@ -345,6 +346,20 @@ describe('mock api · admin plans (two-kind redesign)', () => {
     })
     const usageAudit = auditResponse.parse(await (await get('/v1/audit?action=plan.usage_update&limit=200')).json())
     expect(usageAudit.events[0]).toMatchObject({ resource_id: FAMILY })
+  })
+
+  // 7a. 只改连接数上限也发新版本；0 回 422（和 Go 的 validateUsage 同文案）
+  it('7a. max_conns alone is a usage change; 0 is rejected', async () => {
+    const d = await detailOf(FAMILY)
+    const bad = await save(FAMILY, bodyOf(d, { max_conns: 0 }), 'save-conns-zero')
+    expect(bad.status).toBe(422)
+    expect(await bad.json()).toMatchObject({ error: { fields: { max_conns: '必须为正整数；不限连接数请留空' } } })
+    const res = await save(FAMILY, bodyOf(d, { max_conns: 128 }), 'save-conns-128')
+    expect(res.status).toBe(200)
+    const plan = (await saved(res)).plan
+    expect(plan.version).toBe(d.version! + 1)
+    expect(plan.max_conns).toBe(128)
+    expect(plan.versions.find((v) => v.version === plan.version)!.max_conns).toBe(128)
   })
 
   // 7b. 还没上架的套餐：publish 上架；没上架不能同步老用户

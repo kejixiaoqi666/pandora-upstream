@@ -121,6 +121,7 @@ func versionFromModel(m model.PlanVersion, ents []model.Entitlement, quotas []mo
 		Status:       m.Status,
 		FrozenAt:     m.FrozenAt,
 		MaxDevices:   m.MaxDevices,
+		MaxConns:     m.MaxConns,
 		ThrottleKbps: m.ThrottleKbps,
 		RowVersion:   m.RowVersion,
 		CreatedBy:    m.CreatedBy,

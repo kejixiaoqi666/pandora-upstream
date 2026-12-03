@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { appearanceSchema, balanceSchema, commissionSchema, meSchema, notificationsSchema, siteConfigSchema, subscriptionsSchema } from '../../src/customer/queries'
+import { appearanceSchema, balanceSchema, commissionSchema, meSchema, notificationsSchema, resellerMeSchema, siteConfigSchema, subscriptionsSchema } from '../../src/customer/queries'
 import { preferencesSchema, sessionSchema, telegramSchema } from '../../src/customer/screens/account/api'
 import { listSchema as announcementListSchema } from '../../src/customer/screens/common/announcements'
 import { paymentMethodSchema, plansSchema } from '../../src/customer/screens/common/catalog'
@@ -31,6 +31,8 @@ const rows: Row[] = [
   { at: 'customer/queries.ts', path: 'v1/me/balance', schema: balanceSchema },
   { at: 'customer/queries.ts', path: 'v1/me/subscriptions', schema: subscriptionsSchema },
   { at: 'customer/queries.ts', seed: '被邀请人下单并经易支付渠道付清', path: 'v1/me/commission', schema: commissionSchema },
+  // 分销总览：外框按 enabled 决定显不显示「分销中心」入口；种子用户不是分销商（status 空串、application 为 null）
+  { at: 'customer/queries.ts', path: 'v1/me/reseller', schema: resellerMeSchema },
   // 外框只取角标：它的 schema 只有 unread，解析结果里没有 notifications 数组，等待条件改看 unread
   {
     at: 'customer/queries.ts', seed: '开通事务写入、worker 派发的支付通知',

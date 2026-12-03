@@ -16,4 +16,5 @@ globs:
 - 线路开关以详情里的 `pool_ids` 为准算新集合（选择器只列未停用的池，已绑但停用的池不在里面，不能从选择器的 `bound` 反推，否则会被悄悄解绑）；改动立即生效。绑池选择器的数字显示 `deliverable_nodes / active_nodes`；「0 节点」提示（`poolBindingWarning`）只按 `deliverable_nodes` 求和。
 - 写失败走 `failure.ts` 的 `useCatalogFailure`：只有 422 的 `fields` 给表单（没有表单可标的写把 fields 的话 Toast 出来）；409 的 `fields` 是乐观锁现值，Toast 信封原文，并重拉数据。不要直接用通用 `useFailure`。
 - 文案、换算、校验、请求体都在 `model.ts`（配 `model.test.ts`），组件只摆放。金额只有人民币；界面的 GB 是 GiB（与后端一致），限速按 Mbps 填、发 kbps（×1000）。
+- 用量里的「同时连接数上限」发 `max_conns`（X3-7）：留空 = 不限、发 `null`；填了必须是正整数，填 0 前端就拦（「填正整数，或留空为不限」），后端同样 422。编辑时从草稿（没有草稿取当前版本）带出原值，新建弹窗与复制套餐都带上；只在后台显示，用户端不显示。
 - 别的模块在用：`api.ts` 的 `usePlans`（订单页人工开单）、`planOptionsKey`（用户、内容）、`model.ts` 的 `periodLabel(interval: string, count)`（订单页）、`schemas.ts` 的 `PlanRow` / `PriceRow`（订单页）。改这些先看引用方。

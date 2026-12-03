@@ -94,12 +94,12 @@ func (r *Repo) DraftVersionIDs(ctx context.Context, planIDs []uuid.UUID) (map[uu
 	return out, nil
 }
 
-// UpdateVersionUsage 改草稿版本的设备数与限速并把 row_version 加一；条件 id = ? AND status = 'draft'（草稿只由本模块在套餐行锁下改，不另验乐观锁）。
-func (r *Repo) UpdateVersionUsage(ctx context.Context, versionID uuid.UUID, maxDevices, throttleKbps *int) (bool, error) {
+// UpdateVersionUsage 改草稿版本的设备数、连接数上限与限速并把 row_version 加一；条件 id = ? AND status = 'draft'（草稿只由本模块在套餐行锁下改，不另验乐观锁）。
+func (r *Repo) UpdateVersionUsage(ctx context.Context, versionID uuid.UUID, maxDevices, maxConns, throttleKbps *int) (bool, error) {
 	res := r.d.Conn(ctx).Exec(`UPDATE plan_versions SET
-		max_devices = ?, throttle_kbps = ?, row_version = row_version + 1
+		max_devices = ?, max_conns = ?, throttle_kbps = ?, row_version = row_version + 1
 		WHERE id = ? AND status = 'draft'`,
-		maxDevices, throttleKbps, versionID,
+		maxDevices, maxConns, throttleKbps, versionID,
 	)
 	if res.Error != nil {
 		return false, mapErr(res.Error)

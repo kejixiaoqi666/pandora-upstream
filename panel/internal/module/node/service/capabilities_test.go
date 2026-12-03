@@ -37,7 +37,7 @@ func TestCapabilitiesOf(t *testing.T) {
 	full := byCode(capabilitiesOf(SessionTransportFacts{
 		Features: []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureDefenseV1, FeatureHy2Hop, FeatureAccessV1,
 			FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit, FeatureRuleSets,
-			FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureAudit}, DNSKnown: true,
+			FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureAudit, FeatureConnLimit}, DNSKnown: true,
 	}))
 	for code, v := range full {
 		if !v.Supported || v.Reason != "" {
@@ -52,7 +52,7 @@ func TestCapabilitiesOf(t *testing.T) {
 	if !old[FeatureUsersDelta].Supported {
 		t.Error("名单增量应支持")
 	}
-	for _, code := range []string{FeatureDefenseV1, FeatureUpgradeV1, FeatureHy2Hop, capabilityDNSList} {
+	for _, code := range []string{FeatureDefenseV1, FeatureUpgradeV1, FeatureHy2Hop, FeatureConnLimit, capabilityDNSList} {
 		if v := old[code]; v.Supported || v.Reason == "" {
 			t.Errorf("%s 应不支持且有原因：%+v", code, v)
 		}

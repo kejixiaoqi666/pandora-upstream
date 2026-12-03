@@ -1,11 +1,12 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import { ApiError } from '../../../core/api'
 import { href, navigate } from '../../../core/router'
-import { Input, Select, Skeleton, TextArea, useToast } from '../../../ui'
+import { ImageDraftStrip, Input, Select, Skeleton, TextArea, imageDropHandlers, useImageDrafts, useToast } from '../../../ui'
 import { Btn } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { orderTitle, useOrder } from '../common/orders'
-import { useCategories, useCreateTicket, useRecentOrders } from './api'
+import { useCategories, useCreateTicket, useRecentOrders, useUploadImage } from './api'
+import { ImagePick } from './Images'
 import { validateTicket, type TicketErrors } from './model'
 import css from './Tickets.module.css'
 
@@ -22,6 +23,8 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
   const toast = useToast()
   const categories = useCategories()
   const create = useCreateTicket()
+  const upload = useUploadImage(null)
+  const images = useImageDrafts(upload.mutateAsync, '提交工单最多带 10 张图片')
   const intentKey = useIntentKey()
   const catId = useId()
   // 分类必选：后端不补默认分类，起始不选，提交前提示
@@ -35,7 +38,8 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
     const found = validateTicket({ category, subject, body })
     setErrors({ ...found, form: found.category })
     if (found.category || found.subject || found.body) return
-    const request = { subject: subject.trim(), category, body: body.trim(), ...(order ? { order_id: order } : {}) }
+    if (images.busy) return setErrors({ form: '图片还在上传，传完再提交' })
+    const request = { subject: subject.trim(), category, body: body.trim(), attachment_ids: images.ids, ...(order ? { order_id: order } : {}) }
     create.mutate(
       { body: request, key: intentKey.keyFor(request) },
       {
@@ -47,7 +51,8 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
         onError: (e) => {
           if (endsIntent(e)) intentKey.reset()
           const f = e instanceof ApiError ? e.fields : {}
-          if (f.subject || f.body || f.order_id || f.category) setErrors({ subject: f.subject, body: f.body, order: f.order_id, form: f.category })
+          if (f.subject || f.body || f.order_id || f.category || f.attachment_ids)
+            setErrors({ subject: f.subject, body: f.body, order: f.order_id, form: f.category ?? f.attachment_ids })
           else setErrors({ form: e.message || '提交失败，请稍后重试' })
         },
       },
@@ -77,7 +82,7 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
       <a href={href('/tickets')} className={css.back}>
         ‹ 全部工单
       </a>
-      <div className={css.nf}>
+      <div className={css.nf} {...imageDropHandlers(images)}>
         <h2 className={css.nfTitle}>提交新工单</h2>
         <p className={css.faint}>客服回复后会发消息提醒你。</p>
         <span className={css.lbl} id={catId}>
@@ -119,6 +124,13 @@ export function NewTicket({ orderId }: { orderId: string | null }) {
               setErrors((x) => ({ ...x, body: undefined }))
             }}
           />
+          <div className={css.attach}>
+            <ImageDraftStrip drafts={images} />
+            <div className={css.attachRow}>
+              <ImagePick drafts={images} />
+              <span className={css.faint}>截图能帮客服更快找到问题，可粘贴或拖入，最多 10 张</span>
+            </div>
+          </div>
         </div>
         {errors.form && (
           <p className={css.error} role="alert">

@@ -42,6 +42,7 @@ export interface Version {
   published_at: string | null
   traffic_bytes: number | null
   max_devices: number | null
+  max_conns: number | null
   throttle_kbps: number | null
   created_by_email: string | null
   created_at: string
@@ -145,6 +146,7 @@ export const plans: Plan[] = [
         published_at: iso(55 * DAY),
         traffic_bytes: 200 * GiB,
         max_devices: 3,
+        max_conns: null,
         throttle_kbps: null,
         created_by_email: 'ops@example.test',
         created_at: iso(57 * DAY),
@@ -156,6 +158,7 @@ export const plans: Plan[] = [
         published_at: iso(200 * DAY),
         traffic_bytes: 150 * GiB,
         max_devices: 3,
+        max_conns: null,
         throttle_kbps: 5000,
         created_by_email: 'ops@example.test',
         created_at: iso(202 * DAY),
@@ -198,6 +201,7 @@ export const plans: Plan[] = [
         published_at: null,
         traffic_bytes: 600 * GiB,
         max_devices: 5,
+        max_conns: 48,
         throttle_kbps: 300_000,
         created_by_email: 'zhou.min@example.test',
         created_at: iso(1 * DAY),
@@ -209,6 +213,7 @@ export const plans: Plan[] = [
         published_at: iso(100 * DAY),
         traffic_bytes: 500 * GiB,
         max_devices: 5,
+        max_conns: 64,
         throttle_kbps: 300_000,
         created_by_email: 'ops@example.test',
         created_at: iso(102 * DAY),
@@ -220,6 +225,7 @@ export const plans: Plan[] = [
         published_at: iso(260 * DAY),
         traffic_bytes: 400 * GiB,
         max_devices: 5,
+        max_conns: null,
         throttle_kbps: null,
         created_by_email: 'ops@example.test',
         created_at: iso(262 * DAY),
@@ -260,6 +266,7 @@ export const plans: Plan[] = [
         published_at: iso(140 * DAY),
         traffic_bytes: 1000 * GiB,
         max_devices: 8,
+        max_conns: null,
         throttle_kbps: null,
         created_by_email: 'ops@example.test',
         created_at: iso(142 * DAY),
@@ -297,6 +304,7 @@ export const plans: Plan[] = [
         published_at: iso(320 * DAY),
         traffic_bytes: 20 * GiB,
         max_devices: 1,
+        max_conns: null,
         throttle_kbps: null,
         created_by_email: 'ops@example.test',
         created_at: iso(322 * DAY),
@@ -336,6 +344,7 @@ export const plans: Plan[] = [
         published_at: null,
         traffic_bytes: 2000 * GiB,
         max_devices: 20,
+        max_conns: null,
         throttle_kbps: null,
         created_by_email: 'ops@example.test',
         created_at: iso(3 * DAY),
@@ -373,6 +382,7 @@ export const plans: Plan[] = [
         published_at: iso(20 * DAY),
         traffic_bytes: 1200 * GiB,
         max_devices: 3,
+        max_conns: null,
         throttle_kbps: null,
         created_by_email: 'ops@example.test',
         created_at: iso(21 * DAY),
@@ -419,6 +429,7 @@ export function versionRow(v: Version) {
     published_at: v.published_at,
     traffic_bytes: v.traffic_bytes,
     max_devices: v.max_devices,
+    max_conns: v.max_conns,
     throttle_kbps: v.throttle_kbps,
     created_by_email: v.created_by_email,
     created_at: v.created_at,
@@ -455,6 +466,7 @@ export function listRow(p: Plan) {
     prices: activePrices,
     traffic_bytes: usageVersion?.traffic_bytes ?? null,
     max_devices: usageVersion?.max_devices ?? null,
+    max_conns: usageVersion?.max_conns ?? null,
     throttle_kbps: usageVersion?.throttle_kbps ?? null,
     version: cur?.version ?? null,
     draft_version: draft?.version ?? null,
@@ -543,7 +555,7 @@ export function prepareBasic(nameIn: unknown, descIn: unknown, fields: Record<st
   return { name, description }
 }
 
-export function validateUsage(inUsage: { traffic_bytes?: unknown; max_devices?: unknown; throttle_kbps?: unknown }, fields: Record<string, string>) {
+export function validateUsage(inUsage: { traffic_bytes?: unknown; max_devices?: unknown; max_conns?: unknown; throttle_kbps?: unknown }, fields: Record<string, string>) {
   if (inUsage.traffic_bytes !== undefined && inUsage.traffic_bytes !== null) {
     const tb = inUsage.traffic_bytes
     if (!isInt(tb) || tb <= 0 || tb > maxTrafficBytes) {
@@ -554,6 +566,12 @@ export function validateUsage(inUsage: { traffic_bytes?: unknown; max_devices?: 
     const md = inUsage.max_devices
     if (!isInt(md) || md <= 0 || md > maxInt32) {
       fields.max_devices = '必须为正整数；不限设备请留空'
+    }
+  }
+  if (inUsage.max_conns !== undefined && inUsage.max_conns !== null) {
+    const mc = inUsage.max_conns
+    if (!isInt(mc) || mc <= 0 || mc > maxInt32) {
+      fields.max_conns = '必须为正整数；不限连接数请留空'
     }
   }
   if (inUsage.throttle_kbps !== undefined && inUsage.throttle_kbps !== null) {

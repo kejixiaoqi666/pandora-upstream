@@ -279,7 +279,7 @@ func usersToProto(users []service.RosterUser) []*nodev1.User {
 	out := make([]*nodev1.User, 0, len(users))
 	for _, u := range users {
 		out = append(out, &nodev1.User{
-			Uid: u.UID, Uuid: u.UUID.String(), SpeedLimitKbps: u.SpeedLimitKbps, DeviceLimit: u.DeviceLimit,
+			Uid: u.UID, Uuid: u.UUID.String(), SpeedLimitKbps: u.SpeedLimitKbps, DeviceLimit: u.DeviceLimit, ConnLimit: u.ConnLimit,
 		})
 	}
 	return out

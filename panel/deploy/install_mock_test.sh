@@ -367,9 +367,32 @@ if [ "${1:-}" = --version ]; then
 fi
 exit 0
 S
+  # redis-cli 桩：在跑的 Redis 缺省没开 AOF、没数据；flags/redis_keys 表示有数据。CONFIG SET appendonly yes 之后
+  # INFO persistence 前两次答重写还在跑、第三次答完成（flags/aof_rewrite_err 时完成但失败）。不带口令什么都不答。
   cat >"$STUB/redis-cli" <<'S'
 #!/usr/bin/env bash
-[ -n "${REDISCLI_AUTH:-}" ] && printf 'PONG\n'
+T='__T__'
+[ -n "${REDISCLI_AUTH:-}" ] || exit 0
+while [ "${1:-}" = -h ] || [ "${1:-}" = -p ]; do shift 2; done
+printf '%s\n' "redis-cli $*" >>"$T/events.log"
+aof="$T/state/redis_aof"
+case "$*" in
+  ping) printf 'PONG\n' ;;
+  'config get appendonly') printf 'appendonly\r\n%s\r\n' "$(cat "$aof" 2>/dev/null || echo no)" ;;
+  'config set appendonly yes') echo yes >"$aof"; echo 0 >"$T/state/redis_polls"; printf 'OK\n' ;;
+  'info keyspace')
+    printf '# Keyspace\r\n'
+    [ -f "$T/flags/redis_keys" ] && printf 'db0:keys=3,expires=0,avg_ttl=0\r\n'
+    ;;
+  'info persistence')
+    n=$(($(cat "$T/state/redis_polls" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$T/state/redis_polls"
+    on=0; [ -f "$aof" ] && on=1
+    busy=0; [ "$on" = 1 ] && [ "$n" -lt 3 ] && busy=1
+    st=ok; [ -f "$T/flags/aof_rewrite_err" ] && st=err
+    printf 'aof_enabled:%s\r\naof_rewrite_in_progress:%s\r\naof_rewrite_scheduled:0\r\naof_last_bgrewrite_status:%s\r\n' "$on" "$busy" "$st"
+    ;;
+esac
 exit 0
 S
   cat >"$STUB/nginx" <<'S'
@@ -591,6 +614,9 @@ grep -q 'rename-command FLUSHDB ""' "$redis_conf" || fail 'redis flushdb'
 rpw="$(awk '/^requirepass /{print $2}' "$redis_conf")"
 url_pw="$(sed -n 's/^PANDORA_REDIS_URL=//p' "$SB/etc/pandora/secrets.env" | sed -n 's|^redis://:\([^@]*\)@.*|\1|p')"
 [ "$rpw" = "$url_pw" ] || fail 'redis pass mismatch'
+# 新装的 Redis 没数据：问过 AOF 与数据，不在线打开 AOF，直接改配置重启
+grep -q '^redis-cli config get appendonly$' "$EV" && grep -q '^redis-cli info keyspace$' "$EV" || fail 'case1 did not ask redis about aof/data'
+! grep -q '^redis-cli config set' "$EV" || fail 'case1 empty redis should not be switched live'
 roles_ln="$(lineno 'bootstrap-roles')"
 mig_ln="$(lineno 'pandora migrate up')"
 grants_ln="$(lineno 'bootstrap-grants')"
@@ -634,6 +660,8 @@ grep -q '升级' "$OUT" || fail 'case2 no upgrade text'
 [ "$(sha256sum <"$SB/etc/pandora/deploy.env" | awk '{print $1}')" = "$HASH_DEP" ] || fail 'deploy changed'
 [ "$(grep -c '^# >>> pandora' "$redis_conf")" = 1 ] || fail 'case2 redis blocks'
 [ "$(grep -c '^requirepass ' "$redis_conf")" = 1 ] || fail 'case2 requirepass'
+# 配置里 AOF 已开（再装、升级）：不再去问在跑的 Redis
+! grep -q '^redis-cli config' "$EV" || fail 'case2 asked redis about aof although the config has it on'
 stop_ln="$(lineno 'systemctl stop pandora-serve pandora-worker')"
 mig2_ln="$(lineno 'pandora migrate up')"
 [ -n "$stop_ln" ] && [ -n "$mig2_ln" ] && [ "$stop_ln" -lt "$mig2_ln" ] || fail 'case2 stop before migrate'
@@ -837,6 +865,32 @@ PANDORA_SKIP_NGINX=0 run_install "$REL_C9D" '' || fail "case9d explicit 0 exit $
 grep -q '没检测到 ufw / firewalld：云厂商安全组要放行 80、443、9443、9444/tcp' "$OUT" || fail 'case9d no-firewall hint without the switch should list 80/443'
 rm -f "$T/flags/ufw_inactive"
 
+# --- 用例 9e：原来没开 AOF、已有数据的 Redis：先在线 CONFIG SET appendonly yes，等重写完成再加配置块重启 ------------
+# （直接带 appendonly yes 重启，Redis 只读空的 AOF、不读 RDB，数据就没了）。重写失败时不加配置块、不重启，安装器报加固没生效
+prepare_sandbox
+reset_flags
+REL_C9E="$(make_release t1-c9e '# build=t1-c9e')"
+touch "$T/flags/redis_keys"
+run_install "$REL_C9E" '' || fail "case9e exit $?: $(tail -5 "$OUT")"
+set_ln="$(lineno '^redis-cli config set appendonly yes$' || true)"
+[ -n "$set_ln" ] || fail 'case9e did not switch aof on live'
+done_ln="$(grep -n '^redis-cli info persistence$' "$EV" | sed -n 3p | cut -d: -f1 || true)"
+[ -n "$done_ln" ] && [ "$done_ln" -gt "$set_ln" ] || fail 'case9e did not wait for the rewrite to finish'
+[ "$(grep -c '^redis-cli info persistence$' "$EV")" = 3 ] || fail 'case9e kept polling after the rewrite finished'
+rs_ln="$(tail -n +"$set_ln" "$EV" | grep -n -m1 '^systemctl restart redis-server' | cut -d: -f1 || true)"
+[ -n "$rs_ln" ] && [ "$((set_ln + rs_ln - 1))" -gt "$done_ln" ] || fail 'case9e restarted redis before the rewrite finished'
+grep -q 'appendonly yes' "$SB/etc/redis/redis.conf" || fail 'case9e no pandora block'
+prepare_sandbox
+reset_flags
+touch "$T/flags/redis_keys" "$T/flags/aof_rewrite_err"
+rc=0; run_install "$REL_C9E" '' || rc=$?
+[ "$rc" -ne 0 ] || fail 'case9e failed rewrite should report hardening failure'
+grep -q '重写进 AOF 失败' "$OUT" || fail 'case9e no rewrite failure message'
+! grep -q 'appendonly yes' "$SB/etc/redis/redis.conf" || fail 'case9e wrote appendonly yes although the rewrite failed'
+set_ln="$(lineno '^redis-cli config set appendonly yes$' || true)"
+[ -n "$set_ln" ] || fail 'case9e (rewrite error) did not switch aof on live'
+! tail -n +"$set_ln" "$EV" | grep -q '^systemctl restart redis-server' || fail 'case9e restarted redis although the rewrite failed'
+
 # --- 迁移对账（RUNBOOK 第 23 章）------------------------------------------------
 # mm_setup：干净机器上装好一版（库里迁到 3），再造一版要升上去的包 MM_REL（清单 OURS4）
 mm_n=0
@@ -909,4 +963,4 @@ printf '%s\n' "$OURS3" >"$MM_REL/deploy/MIGRATE-MANIFEST"
 ( cd "$MM_REL" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
 refused case14 "$MM_REL" 'deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单（pandora migrate manifest）不一致'
 
-printf 'install mock: 19 cases passed\n'
+printf 'install mock: 20 cases passed\n'

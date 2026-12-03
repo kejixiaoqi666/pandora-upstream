@@ -1,0 +1,59 @@
+import { z } from 'zod'
+
+// ---------------------------------------------------------------------------
+// 分销中心的接口形状（Go reseller handler 的 DTO，都没有 omitempty；总览 meResponse 在外框 queries.ts）。
+// 金额一律整数分；时间是 RFC3339。
+// ---------------------------------------------------------------------------
+
+/** 列表里一份的状态：pending 还没被客户用过、live 在用、expired 过期还能续、ended 已停用或已销毁 */
+export const RESELLER_STATES = ['pending', 'live', 'expired', 'ended'] as const
+export type ResellerState = (typeof RESELLER_STATES)[number]
+
+// GET v1/me/reseller/subscriptions（itemDTO / listResponse）：period_end 待激活与永久的为 null；
+// link 已停用的、没配分销域名时为空串；traffic_limit 为 null 是不限，traffic_used 是本期已用
+export const resellerItemSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  plan_id: z.string(),
+  plan_name: z.string(),
+  state: z.enum(RESELLER_STATES),
+  period_end: z.string().nullable(),
+  link: z.string(),
+  last_fetched_at: z.string().nullable(),
+  traffic_limit: z.number().int().nullable(),
+  traffic_used: z.number().int(),
+  created_at: z.string(),
+})
+export type ResellerItem = z.output<typeof resellerItemSchema>
+
+export const resellerListSchema = z.object({ items: z.array(resellerItemSchema), total: z.number().int() })
+
+// GET v1/me/reseller/plans-owned（subscription ResellerChoice）：名下分销订阅用过的套餐，筛选与「能不能续」用
+export const planChoicesSchema = z.array(z.object({ id: z.string(), name: z.string(), kind: z.enum(['subscription', 'one_time']) }))
+
+// GET v1/me/reseller/subscriptions/:id/usage（subscription UsageDigest）：online 取不到时为 null，limit 为 null 是不限台数；
+// days 是近 30 天（站点时区）每天拉取的次数与首末时刻，没拉过的日子不出现
+export const usageDigestSchema = z.object({
+  online: z.number().int().nullable(),
+  limit: z.number().int().nullable(),
+  first_use: z.string().nullable(),
+  last_pull: z.string().nullable(),
+  today: z.string(),
+  days: z.array(z.object({ day: z.string(), count: z.number().int(), first: z.string(), last: z.string() })),
+})
+
+// 写接口的响应
+export const openedSchema = z.object({ subscription_ids: z.array(z.string()), unit_price: z.number().int(), total: z.number().int() })
+export const renewedSchema = z.object({ count: z.number().int(), total: z.number().int() })
+export const destroyedSchema = z.object({ refund: z.number().int() })
+export const rotatedSchema = z.object({ link: z.string() })
+
+// GET …/destroy-preview（destroyPreviewResponse）：rule 是 flat_window（激活后 7 天内全退、之后不退）或 prorated（按用量）；
+// window_remaining_seconds 只有 flat_window 有（大于 0 就还能全额退），prorated 为 null
+export const destroyPreviewSchema = z.object({
+  rule: z.enum(['flat_window', 'prorated']),
+  refund: z.number().int(),
+  activation_pending: z.boolean(),
+  window_remaining_seconds: z.number().int().nullable(),
+})
+export type DestroyPreview = z.output<typeof destroyPreviewSchema>

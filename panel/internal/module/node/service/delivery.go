@@ -108,10 +108,11 @@ func clampUint32(n int) uint32 {
 // rosterVersionPrefix 是名单版本的格式前缀；规范编码改了就换前缀。
 const rosterVersionPrefix = "u1-"
 
-// rosterVersion 是名单的内容版本："u1-" + 小写 hex(SHA-256(规范编码))。同样的用户集合（含限速、设备数）
+// rosterVersion 是名单的内容版本："u1-" + 小写 hex(SHA-256(规范编码))。同样的用户集合（含限速、设备数、连接数上限）
 // 得到同样的版本，与节点、服务器、输入顺序无关。
 //
-// 规范编码：按 UID 升序，每个用户一行 "<uid>,<uuid>,<限速 kbps>,<设备数>\n"，
+// 规范编码：按 UID 升序，每个用户一行 "<uid>,<uuid>,<限速 kbps>,<设备数>[,<连接数上限>]\n"，
+// 连接数上限只在大于 0 时追加，没配的名单编码与加这个字段之前完全相同、版本不变（升级面板不触发全量重发）；
 // uid、限速、设备数是十进制整数，uuid 是 36 字符的小写带连字符写法；空名单是空串。
 // 各字段里不会出现逗号与换行，所以编码无歧义。
 func rosterVersion(users []RosterUser) string {
@@ -130,6 +131,10 @@ func rosterVersion(users []RosterUser) string {
 		buf = strconv.AppendUint(buf, uint64(u.SpeedLimitKbps), 10)
 		buf = append(buf, ',')
 		buf = strconv.AppendUint(buf, uint64(u.DeviceLimit), 10)
+		if u.ConnLimit > 0 {
+			buf = append(buf, ',')
+			buf = strconv.AppendUint(buf, uint64(u.ConnLimit), 10)
+		}
 		buf = append(buf, '\n')
 		h.Write(buf)
 	}

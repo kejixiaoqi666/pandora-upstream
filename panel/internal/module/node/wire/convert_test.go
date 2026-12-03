@@ -24,7 +24,7 @@ func TestUsersFullChunkFitsSendBuffer(t *testing.T) {
 	users := make([]service.RosterUser, 2*service.UsersChunkSize)
 	for i := range users {
 		users[i] = service.RosterUser{
-			UID: math.MinInt64, UUID: uuid.New(), SpeedLimitKbps: math.MaxUint32, DeviceLimit: math.MaxUint32,
+			UID: math.MinInt64, UUID: uuid.New(), SpeedLimitKbps: math.MaxUint32, DeviceLimit: math.MaxUint32, ConnLimit: math.MaxUint32,
 		}
 	}
 	r := &service.NodeRoster{NodeID: uuid.New(), Version: "u1-" + strings.Repeat("f", 64), Users: users}
@@ -32,6 +32,9 @@ func TestUsersFullChunkFitsSendBuffer(t *testing.T) {
 	for msg := range UsersFullChunks(r) {
 		chunks++
 		msg.Seq = math.MaxUint64
+		if got := msg.GetUsersFull().GetUsers()[0].GetConnLimit(); got != math.MaxUint32 {
+			t.Fatalf("名单里的连接数上限 = %d，应原样下发", got)
+		}
 		size := proto.Size(msg)
 		buf := mem.DefaultBufferPool().Get(size)
 		got := cap(*buf)

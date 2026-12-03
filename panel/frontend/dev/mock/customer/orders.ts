@@ -2,6 +2,7 @@ import type { MockModule } from '../types.ts'
 import { cancelOrder, fulfill, isUuid, moveBalance, orderDetail, orderRow, sweepExpired } from './billing.ts'
 import { channelIntent } from './checkout.ts'
 import { gate, customerState } from './fixtures.ts'
+import { isProto, scenario } from './scenario.ts'
 
 const STATUSES = new Set(['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired'])
 const COUNT_GROUPS = {
@@ -13,8 +14,32 @@ const COUNT_GROUPS = {
 // 查单的按账号限流（后端 ByAccount("order_query", time.Minute, 6)）
 const queryLog = new Map<string, number[]>()
 
+// 迁入的旧站订单（只读留档，Go order handler/legacy.go 的 myLegacyOrdersResponse，本人的，不带用户字段）：
+// empty 与购买原型（proto-*）场景没有（整块不画），其余场景同一组 3 笔，新的在前；status / kind 不认识回 400，同 Go legacyParams
+const LEGACY_ORDERS = [
+  { id: '0190a000-0000-7000-8000-0000000000c1', trade_no: '2025090712300011223', kind: 'renewal', status: 'completed', plan_name: '年卡', period: 'yearly', total_amount: 9900, discount_amount: 1000, handling_amount: 0, balance_amount: 1200, payment_name: '支付宝', commission_amount: 990, created_at: '2025-09-07T04:30:00Z', paid_at: '2025-09-07T04:31:00Z' },
+  { id: '0190a000-0000-7000-8000-0000000000c2', trade_no: '2025061009100055412', kind: 'reset_traffic', status: 'completed', plan_name: '年卡', period: 'reset_traffic', total_amount: 500, discount_amount: 0, handling_amount: 0, balance_amount: 0, payment_name: '微信支付', commission_amount: 0, created_at: '2025-06-10T01:10:00Z', paid_at: '2025-06-10T01:12:00Z' },
+  { id: '0190a000-0000-7000-8000-0000000000c3', trade_no: '2025030115200099887', kind: 'new', status: 'cancelled', plan_name: '月卡', period: 'monthly', total_amount: 1500, discount_amount: 0, handling_amount: 0, balance_amount: 0, payment_name: null, commission_amount: 0, created_at: '2025-03-01T07:20:00Z', paid_at: null },
+]
+const LEGACY_STATUSES = new Set(['completed', 'cancelled', 'offset'])
+const LEGACY_KINDS = new Set(['new', 'renewal', 'upgrade', 'reset_traffic'])
+
 export const orders: MockModule = {
   routes: {
+    'GET /v1/legacy-orders': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const list = (key: string) => (ctx.query.get(key) ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+      const statuses = list('status')
+      const kinds = list('kind')
+      if (statuses.some((s) => !LEGACY_STATUSES.has(s))) return ctx.fail(400, 'bad_request', '不支持的订单状态')
+      if (kinds.some((k) => !LEGACY_KINDS.has(k))) return ctx.fail(400, 'bad_request', '不支持的订单类型')
+      const limitRaw = Number(ctx.query.get('limit') ?? '20')
+      const limit = Number.isInteger(limitRaw) && limitRaw >= 1 ? Math.min(limitRaw, 100) : 20
+      const offset = Math.max(0, Number(ctx.query.get('offset') ?? '0') || 0)
+      const all = (scenario() === 'empty' || isProto() ? [] : LEGACY_ORDERS).filter((o) => (!statuses.length || statuses.includes(o.status)) && (!kinds.length || kinds.includes(o.kind)))
+      ctx.send(200, { orders: all.slice(offset, offset + limit), total: all.length })
+    },
+
     'GET /v1/orders': async (ctx) => {
       if (!(await gate(ctx))) return
       const raw = ctx.query.get('status')

@@ -145,6 +145,7 @@ export function copyForm(detail: PlanDetail): CreateForm {
   }
   f.gb = bytesToGb(detail.traffic_bytes)
   f.devices = strOrNull(detail.max_devices)
+  f.conns = strOrNull(detail.max_conns)
   f.poolIds = [...detail.pool_ids]
   if (detail.reset) {
     f.resetOn = true

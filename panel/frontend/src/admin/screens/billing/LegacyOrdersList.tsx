@@ -5,7 +5,8 @@ import { navigate, type RouteQuery } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Empty, Pager, QueryView, SearchField, Table, Tag, Toolbar, Button, type TableColumn } from '../../../ui'
 import { AccountLink } from '../../kit'
-import { LEGACY_KINDS as KINDS, LEGACY_STATUSES as STATUSES, legacyPageSchema, legacyPeriodLabel, type LegacyRow } from './legacy'
+import { legacyPeriodLabel } from '../../../core/legacy-orders'
+import { LEGACY_KINDS as KINDS, LEGACY_STATUSES as STATUSES, legacyPageSchema, type LegacyRow } from './legacy'
 import css from './Orders.module.css'
 
 const PAGE = 25

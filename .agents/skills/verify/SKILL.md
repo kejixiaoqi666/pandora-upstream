@@ -53,22 +53,17 @@ orb 里不跑的：
 
 ```bash
 git fetch origin && git checkout -b <类型>/<短名> origin/dev   # 开工：从最新的 dev 切
-git push -u origin HEAD                                       # 推工作分支（只推不跑 CI）
-gh pr create --base dev --draft --fill                        # 开 PR 才跑 CI：base 必须写 dev（默认分支是 main）；订阅并等 PR 头提交的 CI
-git fetch origin && git rebase origin/dev                     # 全绿后：垫到最新的 dev 上（自己的分支，可以改写历史）
-git push origin HEAD:dev                                      # 快进进 dev（审过的改动除外：推审过的 sha，见下）；被拒说明 dev 又往前走了，回到上一行
-git push origin --delete <类型>/<短名>                         # 合完删掉工作分支（PR 的提交进了 dev，GitHub 自动把 PR 标成已合并）
+# …改、跑本地层的检查（上一节）…
+git fetch origin && git rebase origin/dev                     # 垫到最新的 dev 上（自己的分支，可以改写历史）
+git push origin HEAD:dev                                      # 快进进 dev；被拒说明 dev 又往前走了，回到上一行
 ```
 
-- **工作分支以 PR 上的 CI 为准**：各 workflow（release.yml 除外）的 `push` 只在 `dev`、`main` 与界面重做的集成分支 `feat/ui-redesign` 上触发，推工作分支不跑；开了 PR（可以是 draft）以后，每次推这条分支跑一份 `pull_request` 的 run，测的是分支合进 PR 目标分支（`dev`；界面重做的批次是 `feat/ui-redesign`）之后的样子，和 `dev` 上是同一套 job（ARM64 race 只在推 `main`、指向 `main` 的 PR 与手动触发时跑）。PR 的 run 挂在分支头提交上，`gh api repos/<owner>/<repo>/commits/<sha>/check-runs` 与按 sha 订阅照常能看到。
-- 没审过的改动：rebase 没有冲突、只是别人的提交垫到了下面时，不必在分支上再等一轮，直接推 `dev`。审过的改动 rebase 后不直接推，照下一条先交 range-diff 复核。手工解过冲突，或别人的提交动了同一块代码：强推工作分支，再等一轮全绿。
-- **审过的改动（pre-merge-review 管的那些）只合审过的那个提交**：
-  - 合之前在 PR 上留一条评论：审的是哪个头（sha）、谁审的、跑了什么（命令与结果）、没跑什么和原因。
-  - 推的时候写死那个 sha：`git push origin <审过的 sha>:dev`（走 GitHub 合并时用 `gh pr merge --merge --match-head-commit <审过的 sha>`；不用 squash、rebase 合并，它们会生成新的提交，合进去的就不是审过的那个），不推 `HEAD`，审完之后又有人往分支上推，也不会顺带合进去。
-  - 审完又 rebase 过（sha 变了）：把 `git range-diff <旧基>..<审过的 sha> origin/dev..HEAD` 的输出交给原来那个审查者复核，它确认只是垫了底、没有别的变化后，按新 sha 再留一条记录、再合。
+- **日常单线程改动不开 PR**：本地层的检查过了就 rebase、推 `dev`，不必让 CI 在分支上再跑一遍，`dev` 上这次推送的 CI 就是结论。
+- **要先看 CI 的才开 PR**：改动大、几个线程同时碰同一块代码、或本地跑不了关键检查（要 root、真 nginx、全量 race）时，推工作分支、`gh pr create --base dev --draft --fill`（base 必须写 dev，默认分支是 main），等 PR 头提交的 CI 全绿再按上面 rebase、推 `dev`。各 workflow（release.yml 除外）的 `push` 只在 `dev` 与 `feat/ui-redesign` 上触发（推 `main` 只跑 gitleaks.yml：进 `main` 的提交都在 `dev` 上跑过），推工作分支本身不跑；PR 的 run 测的是分支合进目标分支之后的样子。
+- 承重墙改动（pre-merge-review 管的那些）合之前审一轮，致命问题修完就合；修完或 rebase 后不用再审。交付说明里写一句审了哪个头、怎么处理的。
 - 迁移号在合入前最后一次 rebase 时定（new-migration skill「取号」），带迁移的 PR 一次只合一个。
 - 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
-- 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推（审过的改动 rebase 后照上面先复核再推）；`--force`、`--force-with-lease` 只用在自己的工作分支上。
+- 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推；`--force`、`--force-with-lease` 只用在自己的工作分支上。
 
 ## 远端层：推送后等什么
 
@@ -85,7 +80,7 @@ CI 只以 GitHub Actions 为准。
 | panel-newstack.yml / node-e2e | nodesim 冒烟、到期、真 pdnd 的删人断线 | 改了 node 模块、节点通道、`nodeapi`、pdnd 的 node / panel / kernel |
 | panel-frontend.yml | 前端的 lint（eslint + knip）/ typecheck / vitest | 改了 `panel/frontend` |
 | panel-smoke.yml / smoke | 构建真前端并嵌入 `web/`，跑真产物的内嵌契约（`./web/`、`./internal/pkg/webapp/`）；`run-smoke-stack.sh` 起 pandora，页面 schema 解析真响应，Playwright 购买路径（`panel/frontend/tests/browser/`） | 改了前端、接口形状、购买与支付流程 |
-| pandora-native.yml | pdnd 的 lint（pdnd-lint：golangci-lint 与 deadcode，误报在 `pdnd/.deadcode-ignore`）、vet / race / 双架构构建、interop、`--self-check` 的能力个数。只跟 `pdnd/`、`nodeapi/`、`proto/` 走；ARM64 race 只在推 main、指向 main 的 PR 与手动触发时跑，dev 上只跑 x64 | 改了 pdnd 内核或协议 |
+| pandora-native.yml | pdnd 的 lint（pdnd-lint：golangci-lint 与 deadcode，误报在 `pdnd/.deadcode-ignore`）、vet / race / 双架构构建、interop、`--self-check` 的能力个数。只跟 `pdnd/`、`nodeapi/`、`proto/` 走；ARM64 race 只在指向 main 的 PR 与手动触发时跑（发版前在 main 上手动触发一次），dev 上只跑 x64 | 改了 pdnd 内核或协议 |
 | panel-deploy.yml | 部署脚本桩测试；Redis 加固块在各支持版本上起得来；PG18 上属主迁移、收权限、以 pandora_app 跑 serve；备份链（root）；真 nginx 上面板不可用时 API 路径回 502 JSON 信封（root） | 改了 `panel/deploy`（尤其 `nginx-pandora.conf`、`render-nginx.sh`）、`configure-app-role.sql`、迁移里的授权或 SECURITY DEFINER 函数 |
 | nodeapi.yml | buf lint、格式、生成代码一致、对上一提交不破坏兼容 | 改了 `nodeapi/` |
 | go-vulncheck.yml | govulncheck 扫 panel、pdnd、`tests/subscription-e2e/tools`。**只报告、不挡合并**：结论在 job summary 与 warning 注解里 | 改了 go.mod / go.sum 后看 summary；怎么读见 deps-upgrade |

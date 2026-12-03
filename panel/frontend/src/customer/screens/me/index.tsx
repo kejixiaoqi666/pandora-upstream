@@ -6,6 +6,7 @@ import {
   useUnreadCount,
   useCommissionAvailable,
   usePendingOrderCount,
+  useResellerEntry,
 } from '../../queries'
 import { href } from '../../../core/router'
 import { useTheme, setTheme } from '../../../core/theme'
@@ -14,7 +15,7 @@ import { signOut, useRuntime } from '../../../shell/runtime'
 import { Segmented } from '../../../ui'
 import css from './Me.module.css'
 
-// 手机「我的」页（#/me）：资料卡、三格快捷入口、邀请横幅、帮助与账号安全、外观、退出登录。
+// 手机「我的」页（#/me）：资料卡、三格快捷入口、邀请横幅、分销中心（后台开了分销才有）、帮助与账号安全、外观、退出登录。
 // 桌面没有这一页：外框把 #/me 落回我的套餐，桌面端这些入口都在左侧导航里。
 export default function Me() {
   const runtime = useRuntime()
@@ -25,6 +26,7 @@ export default function Me() {
   const pending = usePendingOrderCount()
   const unread = useUnreadCount()
   const available = useCommissionAvailable().data?.available
+  const resellerOn = useResellerEntry()
   const theme = useTheme()
 
   return (
@@ -79,6 +81,7 @@ export default function Me() {
 
       {/* 分组行 */}
       <Rows className={css.rows}>
+        {resellerOn && <Row href={href('/reseller')} icon="store" title="分销中心" sub="批量开订阅、续费、换链接" />}
         <Row href={href('/help')} icon="help" title="帮助中心" />
         <Row href={href('/account')} icon="shield" title="账号安全" sub="密码、登录的设备、Telegram" />
         <Row

@@ -3,7 +3,7 @@
 Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd/`）。项目全貌与部署看 `README.md`，设计依据看 `docs/architecture.md`。
 
 - 面板前端在 `panel/frontend`（React + TypeScript + Vite），构建产物嵌入 `panel/web`，由面板在根 `/` 下发。
-- 项目代码是根本，这份说明、`.agents/rules/` 与 skill 都为做成项目服务：说明和代码对不上时以代码为准，并当场把说明改对。说明里写到的路径、`make` 目标、`npm run` 脚本、skill 名与规则的 globs 由 CI 的说明体检（`.github/scripts/docs-check.sh`）守着。
+- 项目代码是根本，这份说明、`.agents/rules/` 与 skill 都为做成项目服务：说明和代码对不上时以代码为准；说明顺手能改就改，不强制（几个线程并行时说明文件最容易冲突）。说明里写到的路径、`make` 目标、`npm run` 脚本、skill 名与规则的 globs 由 CI 的说明体检（`.github/scripts/docs-check.sh`）守着。
 
 ## 技术栈
 
@@ -44,7 +44,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 
 - 子项目的通用约定在子目录的 `AGENTS.md`：`panel/AGENTS.md`（分层、事务、错误、日志、钱）、`panel/frontend/AGENTS.md`（CSP、相对路径、依赖）、`pdnd/AGENTS.md`（构建边界、能力矩阵）。
 - 各模块、页面、迁移、部署脚本的约定在 `.agents/rules/`，文件头的 `globs:` 写着管哪些路径，读到匹配的文件时自动加载：@.agents/rules/*.md
-- 用 shell（`cat`、`rg`、`git diff`）读代码不一定触发加载。要改或审某个目录前，按下面的对照先读对应的规则文件；给子代理或别的线程写任务说明时，把规则文件的路径写进去。改了代码，同步改写对应的规则。
+- 用 shell（`cat`、`rg`、`git diff`）读代码不一定触发加载。要改或审某个目录前，按下面的对照先读对应的规则文件；给子代理或别的线程写任务说明时，把规则文件的路径写进去。改了代码不强制同步改规则文件：说法过时了以代码为准，要改就单独提交，免得和并行的线程冲突。
   - `panel/internal/module/<名>/` → `module-<名>.md`（security、access、reseller、fleet、usage、webhook 也各有一份）。合在一份里的：order、ledger、commission、promo 在 `module-order.md`；identity、auth 在 `module-identity.md`；content 在 `module-content.md`；report、audit 在 `module-report-audit.md`。另有 `module-node-protocol.md`（`node/protocol/`）、`subscription-render.md`（`subscription/render/` 与 pdnd 的 gRPC 帧、Host 比较）。
   - 面板其余：handler、`httpx`、`ratelimit`、`route` → `panel-http.md`；repo → `sql-performance.md`；`db/migrations/` → `panel-migrations.md` 与 `sql-performance.md`；`*_pg_test.go`、`testkit` → `panel-pg-tests.md`；`cmd/`、`internal/app/`、`config`、`jobs` → `panel-app.md`；`dbbackup` → `pkg-dbbackup.md`；`tests/` → `panel-e2e.md`；`deploy/` → `deploy-scripts.md`；`web/` → `panel-web.md`；`tools/refactorcheck/` → `tools-refactorcheck.md`。
   - 前端 `panel/frontend/`：`src/core`、`src/shell` → `frontend-core.md`；`src/admin`、`src/customer` 的顶层文件 → `frontend-shells.md`；`src/ui`、`src/styles`、`src/showcase` → `frontend-ui-styles.md`；`src/customer/` → `customer-kit.md`；后台页面 `src/admin/screens/<区>/` → `screens-admin.md` 加 `screens-admin-<区>.md`（nodes 还有 `screens-admin-nodes-routing.md`）；用户端页面 `src/customer/screens/` → `screens-customer.md` 加 `screens-customer-{subs,payment,account,support}.md`；`dev/` 与假后端测试 → `frontend-mock.md`；`tests/smoke/` → `frontend-smoke.md`；`tests/browser/` → `frontend-browser-e2e.md`。
@@ -53,7 +53,7 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
   - `panel/**` 与 `pdnd/**` 都带上 `redesign-2026-10-16.md`（后台设计稿还原与套餐改造的跨模块口径）。
   - 动钱的代码另加 `money-checklist.md`（动钱代码自查清单，动手前逐条对照）：order、ledger、commission、promo、giftcard、payment、usage，subscription 的计费部分（续费、叠加、换套餐、配额、送流量、重置、节点授权），node 的授权、删除退款预检、流量入账与链式倍率，`dbbackup`，pdnd 的流量上报（`node/report*.go`）。
 - 写法与叫法：Go 写法见 `docs/style/go.md`，前端写法与显示规范见 `docs/style/frontend.md`、`docs/style/display.md`，界面词与代码名对照见 `docs/glossary.md`。
-- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，orb 里起真面板用 dev-server，看生产、发布到生产与回滚用 prod-ops，合入前独立审查用 pre-merge-review，发版用 release，修脏数据用 data-repair，协调线程开批次线程写任务说明用 batch-brief。
+- 做法类的说明是 skill（`.agents/skills/`）：验证与等 CI 用 verify，CI 红了用 ci-triage，写迁移用 new-migration，后台加设置项用 add-setting，依赖与工具链用 deps-upgrade，改订阅渲染用 subscription-e2e，页面验证用 flow-walk 与 ux-review，orb 里起真面板用 dev-server，看生产、发布到生产与回滚用 prod-ops，承重墙改动合入前审查用 pre-merge-review，发版用 release，修脏数据用 data-repair。
 
 ## 照样板做
 
@@ -81,13 +81,14 @@ Xboard 类代理订阅面板（`panel/`）加自研 NativeCore 节点端（`pdnd
 - 先调查再拆：先读代码，定好接口、数据结构、迁移（开发时用占位号，合入前最后一次 rebase 时由写迁移的一方定号，见 new-migration skill）、要改的文件，再动手或分给子代理、别的线程；这些不留给接手的一方定。
 - 并行时同一个文件只归一路。共享文件（公共类型、路由表、proto、迁移）先单独做完再分。
 - 收回别人的改动后自己读 diff、跑 build 与测试，不只信转述。
-- 认证、权限、钱、迁移、节点通道的改动，合入前走 pre-merge-review skill，由没参与实现的一方审查：不改被审的分支，但要把 PR 头合到最新 dev 上实测；合入只合审过的那个提交。
+- 普通改动免独立审查，自己读 diff、跑本地检查就合。承重墙改动（认证、权限、钱、迁移、节点通道、安装与发版脚本、密钥处理）合入前走 pre-merge-review skill：派一个 GPT 审查，只审一轮、只找致命问题；致命问题修完就合，小建议记进 `docs/backlog.md`，不返工、不再审。
+- 动手前不停下等确认（包括动钱任务的规则卡）：产品规则已定的直接做；真没定的，按「交互」那几种情况问。
 
 ## 仓库约定
 
 - 分支分三级（用户 2026-11-30 定），做法见 verify skill「从工作分支到 dev」：
   - **工作分支**（`<类型>/<短名>`，类型用 feat、fix、docs、ci、chore；一个任务一条，从最新的 `origin/dev` 切）：开发都在这里做。自己的工作分支完全放开，提交、推送、改写历史、强制推送、删分支都不用问用户。别的线程的工作分支和 `dependabot/**` 不动。
-  - **`dev`**（开发主线）：工作分支通过本地检查、推上去并开 PR（指向 `dev`，可以是 draft）、PR 上的 CI 全绿后，自己合进 `dev`（推工作分支本身不跑 CI，只有 PR 与 `dev`、`main`、界面重做的集成分支 `feat/ui-redesign` 的推送跑），不用问，做完在回复里说明；合进去以后等到 `dev` 上这次推送的 CI 结论才算完成。`dev` 只往前加：禁止强制推送、改写历史、删除，没有例外，也不是问了就能做（几个线程同时往 `dev` 推，强推会冲掉别人的提交）。
+  - **`dev`**（开发主线）：日常单线程改动通过本地检查后，rebase 到最新的 `origin/dev` 直接合进 `dev`，不必先开 PR 让 CI 在分支上跑一遍；改动大、几个线程碰同一块代码、或本地跑不了要先看 CI 的，才开 PR（指向 `dev`，可以是 draft）等 PR 上的 CI 全绿再合（推工作分支本身不跑 CI，只有 PR 与 `dev`、`main`、界面重做的集成分支 `feat/ui-redesign` 的推送跑）。合 `dev` 不用问，做完在回复里说明；合进去以后等到 `dev` 上这次推送的 CI 结论才算完成，红了往前加提交修。`dev` 只往前加：禁止强制推送、改写历史、删除，没有例外，也不是问了就能做（几个线程同时往 `dev` 推，强推会冲掉别人的提交）。
   - **`main`**（最终版本，发版只在 `main` 上打标签）：把 `dev` 合进或推到 `main`、打标签、发 Release 都先问用户（release skill）。`dev` 上 CI 全绿也不自动合进 `main`；一次同意只管说到的那些提交，不延伸到之后的。`main` 同样禁止强制推送和删除。
   - `dev`、`main` 的禁止强制推送和删除由 GitHub 规则兜底：规则集 `protect-main-dev`，没有例外名单，对管理员和 Amp 同样生效，工作分支不在规则里。往这两个分支的推送被远端拒绝时不想办法绕，fetch、rebase 后再用普通推送。
 - panel 与 pdnd 是两个独立的 Go module：面板是 `github.com/aegispanel/aegis`，pdnd 沿用旧名 `github.com/aegispanel/nodeagent`。

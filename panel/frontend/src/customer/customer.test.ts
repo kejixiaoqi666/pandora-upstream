@@ -48,7 +48,8 @@ describe('pages', () => {
   it('侧栏三组、底部标签栏四项（样稿 v5）', () => {
     expect(SIDE_GROUPS.map((g) => g.map((p) => PAGES[p]))).toEqual([
       ['我的套餐', '选购', '钱包'],
-      ['订单', '邀请返利'],
+      // 「分销中心」只在后台开了分销时由外框显示（useResellerEntry）
+      ['订单', '邀请返利', '分销中心'],
       ['消息', '工单支持', '帮助中心', '账号安全'],
     ])
     expect(TAB_PAGES.map(tabLabel)).toEqual(['套餐', '选购', '钱包', '我的'])

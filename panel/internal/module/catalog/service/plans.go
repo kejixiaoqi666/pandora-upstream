@@ -156,6 +156,7 @@ func (s *Service) planUsage(ctx context.Context, plans []Plan) (map[uuid.UUID]Pl
 		if v.ID != uuid.Nil {
 			u.TrafficBytes = v.TrafficLimit()
 			u.MaxDevices = v.MaxDevices
+			u.MaxConns = v.MaxConns
 			u.ThrottleKbps = v.ThrottleKbps
 		}
 		out[p.ID] = u

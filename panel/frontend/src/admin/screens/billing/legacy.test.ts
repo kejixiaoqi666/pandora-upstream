@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { legacyAmountNotes, legacyPeriodLabel, legacyPlanLine } from './legacy'
+import { legacyPeriodLabel } from '../../../core/legacy-orders'
+import { legacyAmountNotes, legacyPlanLine } from './legacy'
 
 describe('迁入的旧站订单', () => {
   it('周期中文名，不认识的原样显示', () => {

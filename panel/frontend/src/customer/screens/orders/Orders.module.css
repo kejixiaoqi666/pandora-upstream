@@ -419,6 +419,23 @@
   margin-top: 16px;
 }
 
+/* 迁移前的订单（只读留档） */
+.legacy {
+  margin-top: 12px;
+}
+
+.legacyCount {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.legacyNote {
+  margin: -4px 6px 12px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
 .more {
   all: unset;
   cursor: pointer;

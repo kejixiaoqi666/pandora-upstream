@@ -6,7 +6,7 @@ globs:
 # 用户端页面通用约定
 
 - 页面只改自己目录，不动 `customer/screens/index.ts` 的 `SCREENS` 登记表；内容列、页标题、Logo 由 Shell 按 `customer/pages.ts` 画，页面只管内容区。外观一律按样稿 `dev/prototype/customer-v5.html`，用 `customer/kit` 的套件（`customer-kit.md`）。
-- 页面列表（`pages.ts` 的 `PAGES`）：我的套餐 `#/subs`、选购 `#/plans`、确认 `#/checkout`、订单 `#/orders`、钱包 `#/wallet`、邀请返利 `#/referral`、工单支持 `#/tickets`、消息 `#/messages`、帮助中心 `#/help`、账号安全 `#/account`、我的 `#/me`（只在手机有：资料卡、订单 / 消息 / 工单三格、邀请横幅、帮助中心、账号安全、外观、退出登录；桌面落回我的套餐）。「概览」10-16 删除，原来的公告横条与待支付提醒并进我的套餐页。
+- 页面列表（`pages.ts` 的 `PAGES`）：我的套餐 `#/subs`、选购 `#/plans`、确认 `#/checkout`、订单 `#/orders`、钱包 `#/wallet`、邀请返利 `#/referral`、分销中心 `#/reseller`（后台开了分销 `reseller.enabled` 才在侧栏与「我的」页给入口，外框按 `queries.ts` 的 `useResellerEntry` 过滤；还不是分销商时是申请，是分销商时是总览、批量开、按链接续费、列表与先预估再长按销毁）、工单支持 `#/tickets`、消息 `#/messages`、帮助中心 `#/help`、账号安全 `#/account`、我的 `#/me`（只在手机有：资料卡、订单 / 消息 / 工单三格、邀请横幅、帮助中心、账号安全、外观、退出登录；桌面落回我的套餐）。「概览」10-16 删除，原来的公告横条与待支付提醒并进我的套餐页。
 - 页面之间的约定地址（改任何一个都要同步两端；购买模型 10-07 起）：
   - 我的套餐：`#/subs`（每份一张卡）、`#/subs/<一份>/detail`（节点与每天用量）、`#/subs/<一份>/traffic`（流量不够：重置与换更大套餐）、`#/subs/<一份>/change`（换个套餐）、`#/subs/<一份>/rotated?old=<旧尾号>`（换新链接之后）、`#/subs/new`（再买一份）
   - 选购：`#/plans`；`?kind=one_time` 一次性标签、`?kind=node` 独立节点标签（缺省按时间；只有一类时不显示标签、忽略它；独立节点只在 `GET v1/me/node-shop` 有商品时才算一类）

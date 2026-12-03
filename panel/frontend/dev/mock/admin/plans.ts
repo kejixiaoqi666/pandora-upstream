@@ -211,6 +211,7 @@ const routes: Record<string, MockRoute> = {
         'validity_days',
         'traffic_bytes',
         'max_devices',
+        'max_conns',
         'throttle_kbps',
         'pool_ids',
         'reset',
@@ -361,6 +362,7 @@ const routes: Record<string, MockRoute> = {
         published_at: willPublish ? nowStr : null,
         traffic_bytes: (body.traffic_bytes as number | null) ?? null,
         max_devices: (body.max_devices as number | null) ?? null,
+        max_conns: (body.max_conns as number | null) ?? null,
         throttle_kbps: (body.throttle_kbps as number | null) ?? null,
         created_by_email: ctx.user.email,
         created_at: nowStr,
@@ -472,6 +474,7 @@ const routes: Record<string, MockRoute> = {
         'reset',
         'traffic_bytes',
         'max_devices',
+        'max_conns',
         'throttle_kbps',
         'prices',
         'unit_amount',
@@ -563,10 +566,11 @@ const routes: Record<string, MockRoute> = {
       const usage = {
         traffic_bytes: (b.traffic_bytes as number | null) ?? null,
         max_devices: (b.max_devices as number | null) ?? null,
+        max_conns: (b.max_conns as number | null) ?? null,
         throttle_kbps: (b.throttle_kbps as number | null) ?? null,
       }
       const usageChanged =
-        !usageSrc || usageSrc.traffic_bytes !== usage.traffic_bytes || usageSrc.max_devices !== usage.max_devices || usageSrc.throttle_kbps !== usage.throttle_kbps
+        !usageSrc || usageSrc.traffic_bytes !== usage.traffic_bytes || usageSrc.max_devices !== usage.max_devices || usageSrc.max_conns !== usage.max_conns || usageSrc.throttle_kbps !== usage.throttle_kbps
       const willPublish = b.publish === true && p.current_version_id === null
       if (willPublish) {
         if (!usageChanged && !draftOf(p)) return err(409, 'conflict', '套餐没有可发布的草稿版本')

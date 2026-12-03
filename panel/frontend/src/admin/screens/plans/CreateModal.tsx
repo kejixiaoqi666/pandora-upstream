@@ -126,7 +126,7 @@ function CreateBody({ initialKind, initial, onClose, onCreated }: { initialKind:
         {form.kind === 'subscription' ? <TierSection form={form} errors={errors} setTier={setTier} /> : <OnceSection form={form} errors={errors} set={set} />}
         <section className={css.section}>
           <h3 className={css.sectionTitle}>额度</h3>
-          <p className={css.sectionNote}>用户买了以后每份订阅能用多少流量、最多几台设备同时在线；留空就是不限。</p>
+          <p className={css.sectionNote}>用户买了以后每份订阅能用多少流量、最多几台设备同时在线、在一台节点上同时开几条连接；留空就是不限。</p>
           {form.kind === 'subscription' && (
             <div className={css.resetKind}>
               <span className={css.resetKindLabel}>流量清零方式</span>
@@ -164,6 +164,15 @@ function CreateBody({ initialKind, initial, onClose, onCreated }: { initialKind:
               value={form.devices}
               error={errors.max_devices}
               onChange={(e) => set({ devices: e.target.value })}
+            />
+            <Input
+              label="同时连接数上限"
+              placeholder="留空为不限"
+              inputMode="numeric"
+              mono
+              value={form.conns}
+              error={errors.max_conns}
+              onChange={(e) => set({ conns: e.target.value })}
             />
           </div>
         </section>
@@ -217,7 +226,7 @@ function CreateBody({ initialKind, initial, onClose, onCreated }: { initialKind:
 }
 
 /** 422 里不属于任何输入框的错误键（kind、reference 等） */
-const KNOWN_KEYS = new Set(['name', 'description', 'traffic_reset', 'traffic_bytes', 'max_devices', 'pool_ids', 'reset.price', 'reset.limit', ...TIERS.map((t) => `tier.${t.key}`), 'unit_amount', 'validity_days'])
+const KNOWN_KEYS = new Set(['name', 'description', 'traffic_reset', 'traffic_bytes', 'max_devices', 'max_conns', 'pool_ids', 'reset.price', 'reset.limit', ...TIERS.map((t) => `tier.${t.key}`), 'unit_amount', 'validity_days'])
 
 // ---------------------------------------------------------------------------
 // 类型卡：radiogroup + 左右方向键切换

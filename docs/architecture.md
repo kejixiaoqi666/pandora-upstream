@@ -416,7 +416,7 @@ handler 里现在的业务逻辑（第 4 节附表：公告状态机、访问日
 - `EnrollmentService.Enroll(EnrollRequest) → EnrollResponse`：服务端 TLS，令牌 + CSR（DER）+ request_id + 主机信息，回 server_id、客户端证书链、CA。
 - `ControlService.Session(stream SessionRequest) → stream SessionResponse`：mTLS 双向流。
   - 节点发：Hello（版本、二进制摘要、build_serial、能力、主机信息、各节点已应用的配置摘要与名单版本、上一次升级的结局）、Heartbeat（整数口径的机器指标 + 各节点运行状态）、TrafficReport（report_id + 按节点、uid 的增量）、OnlineIPs、ConfigAck（按节点、按配置摘要）、UsersAck、RenewRequest、UpgradeReport。
-  - 面板发：Welcome、ServerConfig（这台服务器全部节点的全量配置，每个节点一份 JSON 配置文档 + 摘要）、UsersFull（按 500 人分块，一块编码后不到 32 KB）、UsersDelta、TrafficAck、Certificate、Command（reconnect / tombstone / upgrade）。
+  - 面板发：Welcome、ServerConfig（这台服务器全部节点的全量配置，每个节点一份 JSON 配置文档 + 摘要）、UsersFull（按 450 人分块，一块编码后不到 32 KB；带 `conn_limit` 后 500 人一块最坏会超）、UsersDelta、TrafficAck、Certificate、Command（reconnect / tombstone / upgrade）。
 - 名单里的用户号 `uid` 是 `subscriptions.node_uid`（bigint），代理身份是 `proxy_uuid`。
 - 节点配置是 JSON 文档而不是逐协议的消息：协议种类多、字段各异，文档形状由面板 node 模块的配置组装与 pdnd `node/config_apply.go` 共同约定。
 
@@ -428,7 +428,7 @@ handler 里现在的业务逻辑（第 4 节附表：公告状态机、访问日
 |---|---|
 | 建流 | 拦截器从客户端证书取 server_id，查库确认身份有效；同一身份的新流一到，就关闭旧流（supersede） |
 | 对齐 | Hello 报告已应用的配置版本和各节点的名单版本；面板比较后，相同就不发，不同就发全量（xDS 的 initial_resource_versions 思路） |
-| 名单版本 | 沿用内容哈希 `u1-<hex>`。增量只在面板确知节点处于 from 版本时发送，否则发全量。全量按 500 个用户一块分块发送（一块编码后不到 32 KB，不占 gRPC 1 MB 一档的发送缓冲），发一块才转一块 |
+| 名单版本 | 沿用内容哈希 `u1-<hex>`。增量只在面板确知节点处于 from 版本时发送，否则发全量。全量按 450 个用户一块分块发送（一块编码后不到 32 KB，不占 gRPC 1 MB 一档的发送缓冲），发一块才转一块 |
 | 背压 | 每个会话一个有界发送队列；配置和全量名单只保留最新一份；队列满了就断流，让节点重连后重新对齐 |
 | 流量 | report_id 必填（一份报告含这台服务器各节点的条目）；面板在 `UNIQUE(server_id, report_id)` 下落库，提交后发 TrafficAck；同一个 id 内容不同就报错。节点在收到 ack 之前保留这一批，重连后按原 id 重发。缓冲只在内存里，进程崩溃最多丢一个节拍（60 秒），落盘放到换栈之后再评估 |
 | 在线 IP | 只接受该服务器所服务用户的条目（现在不过滤） |

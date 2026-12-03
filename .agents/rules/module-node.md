@@ -33,6 +33,7 @@ globs:
 - 心跳超时不写进 `DeliverableNodeCond`；从没心跳过的服务器不满足条件。运行异常只降级：`repo.NodeDegradedCond`，`preferFresh` 先摘降级节点，全是降级时仍下发（`repo/delivery.go`、`service/delivery.go` 的 `HeartbeatFreshWindow`）。
 - 会话里的名单状态跟着配置里的节点集合走（`service/session_roster.go` 的 `realignRostersLocked`、`rosterState.needFull`）：节点从下发配置里拿掉（能力门跳过、文档生成失败）时，节点端停掉入站、连内核用户表与本地镜像一起丢掉；加回来时节点端是空名单、不会自己要，名单没变时 `applyRosters` 也不会再发。所以拿掉和加回时都置 `needFull`（作废确认版本、撤掉没发出的名单），加回时先撤后排一份最新名单的全量，保证排在这次配置后面；名单还没算过就清掉 `latestVersion`，让下一次计算发全量。`needFull` 要等一份全量在节点已在已发配置（`cfgSent`）里时真正出队才清（拿掉期间发出的全量只落进节点端的占位节点，不算）；期间 ok 回执不写 `confirmed`，所以名单怎么变都只排全量，既不降成增量，也不因「回到已确认版本」被撤掉。awaitFull 同时清掉 `sentAt`，补发的全量出队时重新起算；会话诊断（`session_diagnostics.go`）只数 `cfgWant` 里的节点，被拿掉的节点等不到回执，不算在等。不对齐的后果是全体用户认证失败、恢复配置也不自愈。守卫 `session_roster_realign_test.go`（`rosterPeer` 照节点端的做法收消息，增量开关两种会话各跑一遍，含迟到的旧回执、加回后名单又变或回退、占位节点）。
 - 名单版本 `rosterVersion` 前缀 `u1-`（`service/delivery.go`）；同池节点共用一份 `Users` 切片，不要改切片。
+- 连接数上限（X3-7）：`RosterUser.ConnLimit` 取订阅当前版本的 `max_conns`（catalog 的 `PlanUsage.MaxConns`，空 = 0 = 不限），管理员订阅不限（`roster.go`），经 `wire/convert.go` 写进 `User.conn_limit`。规范编码只在上限 > 0 时给这个用户追加第 5 段，没配上限的名单版本与之前相同，升级面板不触发全量重发（守卫 `delivery_test.go` 里钉住编码的用例）。不设能力门：旧节点把这个字段当未知字段忽略（`nodeapi/pandora/node/v1/compat_test.go` 的 `TestNewFieldsInExistingMessagesKeepOldFields`），新节点声明 `conn_limit_v1` 只用于实例页的能力说明（`capabilities.go`）。用例 `TestRosterConnLimitPG`、`admin_delivery_pg_test.go`。
 - 账号须 `identity` 的 `ActiveUserGroups`（封禁即断）；可服务订阅来自 `subscription.ServingSubscriptions`。
 
 ## 订阅线路缓存
@@ -133,7 +134,7 @@ globs:
 
 ## 并发与单进程假设
 - `Sessions` 的纪元轮次、`MinRoundGap`（缺省 1s）合并推送；发送队列满则 `ErrSessionOverflow` 断流重连。心跳合写、PG LISTEN 纪元、多实例分流尚未做：会话状态在进程内，按单 `serve` 实例设计。
-- 全量名单按 `UsersChunkSize`（500 人，一块编码后不到 32 KB）分块，发送循环逐块现转现发（`wire/convert.go` 的 `UsersFullChunks`），不要改回先转整份再发：gRPC 发送缓冲 32 KB 以上直接占 1 MB 一档，合批对齐后几百条流同时发全量，块大或整份先转就是几百 MB 的瞬时内存（10-14 闸门量到，守卫 `TestUsersFullChunkFitsSendBuffer`）。增量上限是另一个常量 `UsersDeltaMax`（5000），增量不分块。
+- 全量名单按 `UsersChunkSize`（450 人，一块编码后不到 32 KB；带 `conn_limit` 后 500 人一块最坏 34634 字节（450 人最坏 31184），所以从 500 降到 450）分块，发送循环逐块现转现发（`wire/convert.go` 的 `UsersFullChunks`），不要改回先转整份再发：gRPC 发送缓冲 32 KB 以上直接占 1 MB 一档，合批对齐后几百条流同时发全量，块大或整份先转就是几百 MB 的瞬时内存（10-14 闸门量到，守卫 `TestUsersFullChunkFitsSendBuffer`）。增量上限是另一个常量 `UsersDeltaMax`（5000），增量不分块。
 - 建流对齐合批（`service/session_align.go`）：同一时段到达的建流共用一次 `ServerConfigs` + `Rosters`，批串行（同时只有一批读库）、一批一对序号（先配置后名单）；批的 ctx 用 `context.WithoutCancel` 派生，单条流断开不连累同批。`AlignTimeout`（缺省 10s）既是等待者的总时限（到期 `ErrAlignBusy`）也是一批读库的时限；没有并发数参数，不要再加逐流的对齐读。
 
 ## 在线升级

@@ -5,11 +5,13 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"strconv"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -68,7 +70,9 @@ func (s *trojanUDPSession) uplink(ctx context.Context) error {
 		target := M.ParseSocksaddrHostPort(destination.Host, destination.Port)
 		r, err := s.route(ctx, destination, target)
 		if err != nil {
-			return err
+			// 只丢这一包、会话照旧（同 SOCKS 与 UoT）：新目标被拒（连接数上限、拦截）不能连累已开着的目标（已开的不踢）。
+			slog.Debug("trojan UDP 新目标建上游失败，丢这一包", "uid", s.user.ID, "reason", base.ClassifyConnError(err))
+			continue
 		}
 		addr, resolveErr := resolveUDPAddr(ctx, r.conn, target)
 		if resolveErr != nil {

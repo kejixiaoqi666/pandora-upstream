@@ -15,6 +15,8 @@ import {
 } from '../common/orders'
 import { PaymentModal, type PayState } from '../common/PayFlow'
 import type { CustomerScreenProps } from '../index'
+import { LegacyOrders } from './Legacy'
+import { useLegacyOrders } from './legacy'
 import { PendingOrders } from './Pending'
 import { Receipt } from './Receipt'
 import css from './Orders.module.css'
@@ -36,6 +38,7 @@ export default function Orders({ rest }: CustomerScreenProps) {
     <div className={css.page}>
       <PendingOrders onPay={setPay} />
       <OrderList filter={filter} onFilter={setFilter} selected={selected} />
+      <LegacyOrders />
       <PaymentModal state={state} onClose={closePay} />
     </div>
   )
@@ -78,6 +81,8 @@ function OrderList({
   const count = (f: OrderFilter) => (!counts ? null : f === 'all' ? counts.paid + counts.closed : f === 'paid' ? counts.paid : counts.closed)
   const filters = Object.keys(FILTER_LABELS) as OrderFilter[]
   const neverOrdered = filter === 'all' && pages.isSuccess && total === 0 && (!counts || counts.open === 0)
+  // 只有迁移前的订单时，空状态说的是「本站还没有新订单」（同一查询键，下面那块共用缓存）
+  const hasLegacy = (useLegacyOrders().data?.pages[0]?.total ?? 0) > 0
 
   return (
     <>
@@ -86,7 +91,7 @@ function OrderList({
           <span className={css.emptyIcon}>
             <Icon name="orders" size={24} />
           </span>
-          <b>还没有订单</b>
+          <b>{hasLegacy ? '迁移后还没有新订单' : '还没有订单'}</b>
           <p>买套餐或充值余额后，记录都会出现在这里。</p>
           <Btn href={href('/plans')}>去选购套餐</Btn>
         </div>

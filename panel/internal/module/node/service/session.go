@@ -39,11 +39,12 @@ const FeatureUsersDelta = "users_delta"
 // pdnd 只在 buildSerial > 0 且 root 侧助手已安装时声明。升级任务本身在 fleet 模块。
 const FeatureUpgradeV1 = "upgrade_v1"
 
-// UsersChunkSize 是 UsersFull 每块的人数。一人编码后最多约 60 字节，500 人一块不到 32 KB：
+// UsersChunkSize 是 UsersFull 每块的人数。一人编码后最多约 70 字节（含连接数上限），450 人一块不到 32 KB
+// （加连接数上限之前是约 60 字节、500 人；各字段都取最长编码时 500 人一块最坏 34634 字节、落进 1 MB 档，450 人最坏 31184）：
 // gRPC 的发送缓冲按档取（256 B、4 KB、16 KB、32 KB、1 MB），32 KB 到 1 MB 之间的消息一律占一块 1 MB 的缓冲，
 // 面板重启后几百条流同时发全量时，块大就是几百 MB 的瞬时内存（同机闸门 10-14 量到）。
 // 守卫是 grpc 包的 TestUsersFullChunkFitsSendBuffer。
-const UsersChunkSize = 500
+const UsersChunkSize = 450
 
 // UsersDeltaMax 是一份增量最多的变更条数（新增或改了的加移除的）；超过就发全量。增量不分块。
 const UsersDeltaMax = 5000
@@ -51,7 +52,7 @@ const UsersDeltaMax = 5000
 // panelFeatures 是面板支持的可选能力。
 var panelFeatures = []string{FeatureUsersDelta, FeatureUpgradeV1, FeatureDefenseV1, FeatureHy2Hop,
 	FeatureProtoHY3, FeatureProtoFless, FeatureProtoFraw, FeatureFrawMedia, FeatureSSUoT, FeatureBandwidthLimit, FeatureRuleSets,
-	FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP}
+	FeatureOutboundGroup, FeatureSendThrough, FeatureListenIP, FeatureConnLimit}
 
 // 会话结束的原因（传输层译成 gRPC 状态码）。
 var (

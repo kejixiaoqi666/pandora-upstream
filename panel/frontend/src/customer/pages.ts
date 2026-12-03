@@ -1,4 +1,4 @@
-export type PageKey = 'subs' | 'plans' | 'checkout' | 'orders' | 'wallet' | 'referral' | 'tickets' | 'messages' | 'help' | 'account' | 'me'
+export type PageKey = 'subs' | 'plans' | 'checkout' | 'orders' | 'wallet' | 'referral' | 'reseller' | 'tickets' | 'messages' | 'help' | 'account' | 'me'
 
 // 页标题；页头只有标题，没有副标题。叫法：订阅叫「套餐」「一份」，订阅地址叫「链接」，客户端叫「App」
 export const PAGES: Readonly<Record<PageKey, string>> = {
@@ -9,6 +9,8 @@ export const PAGES: Readonly<Record<PageKey, string>> = {
   orders: '订单',
   wallet: '钱包',
   referral: '邀请返利',
+  // 后台开了分销（reseller.enabled）才在侧栏与「我的」页给入口（外框按 useResellerEntry 过滤）
+  reseller: '分销中心',
   tickets: '工单支持',
   messages: '消息',
   help: '帮助中心',
@@ -20,7 +22,7 @@ export const PAGES: Readonly<Record<PageKey, string>> = {
 /** 桌面左侧导航（样稿 v5 .side）：三组，组间留空 */
 export const SIDE_GROUPS: readonly (readonly PageKey[])[] = [
   ['subs', 'plans', 'wallet'],
-  ['orders', 'referral'],
+  ['orders', 'referral', 'reseller'],
   ['messages', 'tickets', 'help', 'account'],
 ]
 
