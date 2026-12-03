@@ -23,6 +23,7 @@ import {
   useUsageDigest,
   type ListFilter,
 } from './api'
+import { ExportSheet, type ExportSource } from './Export'
 import {
   BATCH_MAX,
   BRAND_MAX,
@@ -138,20 +139,23 @@ function Center({ me }: { me: ResellerMe }) {
   const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | null>(null)
   const [filter, setFilter] = useState<ListFilter>({ state: '', q: '', offset: 0 })
   const [search, setSearch] = useState('')
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  // 勾选的份：id → 能不能续（导出所有份都能勾，续费只算能续的）
+  const [picked, setPicked] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [renewIds, setRenewIds] = useState<string[] | null>(null)
+  const [exporting, setExporting] = useState<ExportSource | null>(null)
   const list = useResellerList(filter, true)
   const choices = usePlanChoices(true)
   const oneTime = new Set((choices.data ?? []).filter((c) => c.kind === 'one_time').map((c) => c.id))
   const total = me.counts.pending + me.counts.live + me.counts.expired + me.counts.ended
 
-  const togglePick = (id: string) =>
+  const togglePick = (id: string, renewable: boolean) =>
     setPicked((old) => {
-      const next = new Set(old)
+      const next = new Map(old)
       if (next.has(id)) next.delete(id)
-      else next.add(id)
+      else next.set(id, renewable)
       return next
     })
+  const pickedRenew = [...picked].filter(([, ok]) => ok).map(([id]) => id)
 
   return (
     <div className={css.page}>
@@ -215,11 +219,23 @@ function Center({ me }: { me: ResellerMe }) {
       <SectionTitle
         className={css.listHead}
         aside={
-          picked.size > 0 && active && me.enabled ? (
-            <Btn size="sm" onClick={() => setRenewIds([...picked])}>
-              续费选中的 {picked.size} 份
-            </Btn>
-          ) : null
+          <span className={css.headActs}>
+            {picked.size > 0 && (
+              <Btn size="sm" tone="soft" onClick={() => setExporting({ kind: 'picked', ids: [...picked.keys()] })}>
+                导出选中的 {picked.size} 份
+              </Btn>
+            )}
+            {pickedRenew.length > 0 && active && me.enabled && (
+              <Btn size="sm" onClick={() => setRenewIds(pickedRenew)}>
+                续费选中的 {pickedRenew.length} 份
+              </Btn>
+            )}
+            {picked.size === 0 && (list.data?.total ?? 0) > 0 && (
+              <Btn size="sm" tone="soft" onClick={() => setExporting({ kind: 'filter', filter: { state: filter.state, q: filter.q } })}>
+                {filter.state || filter.q ? '导出当前筛选' : '导出全部'}
+              </Btn>
+            )}
+          </span>
         }
       >
         我卖出的订阅
@@ -231,7 +247,7 @@ function Center({ me }: { me: ResellerMe }) {
           value={filter.state}
           onChange={(state) => {
             setFilter({ ...filter, state, offset: 0 })
-            setPicked(new Set())
+            setPicked(new Map())
           }}
           options={STATE_FILTERS}
         />
@@ -266,7 +282,7 @@ function Center({ me }: { me: ResellerMe }) {
                 can={active ? itemActions(item, oneTime) : { renew: false, rotate: false, destroy: false }}
                 renewable={me.enabled}
                 picked={picked.has(item.id)}
-                onPick={() => togglePick(item.id)}
+                onPick={(renewable) => togglePick(item.id, renewable)}
                 onRenew={() => setRenewIds([item.id])}
               />
             ))}
@@ -275,7 +291,8 @@ function Center({ me }: { me: ResellerMe }) {
         </>
       )}
 
-      <OpenSheet open={sheet === 'open'} onClose={() => setSheet(null)} me={me} />
+      <OpenSheet open={sheet === 'open'} onClose={() => setSheet(null)} me={me} onOpened={(ids, sum) => setExporting({ kind: 'batch', ids, total: sum })} />
+      <ExportSheet source={exporting} onClose={() => setExporting(null)} />
       <LinksSheet open={sheet === 'links'} onClose={() => setSheet(null)} />
       <BrandSheet open={sheet === 'brand'} onClose={() => setSheet(null)} current={me.brand_name} />
       <RenewSheet
@@ -283,7 +300,7 @@ function Center({ me }: { me: ResellerMe }) {
         onClose={() => setRenewIds(null)}
         onDone={() => {
           setRenewIds(null)
-          setPicked(new Set())
+          setPicked(new Map())
         }}
       />
     </div>
@@ -305,7 +322,7 @@ function ItemRow({
   can: { renew: boolean; rotate: boolean; destroy: boolean }
   renewable: boolean
   picked: boolean
-  onPick: () => void
+  onPick: (renewable: boolean) => void
   onRenew: () => void
 }) {
   const toast = useToast()
@@ -323,7 +340,7 @@ function ItemRow({
   return (
     <li className={css.item}>
       <div className={css.itemHead}>
-        {can.renew && renewable && <Checkbox aria-label={`选中「${title}」`} checked={picked} onChange={onPick} />}
+        <Checkbox aria-label={`选中「${title}」`} checked={picked} onChange={() => onPick(can.renew && renewable)} />
         <div className={css.itemMain}>
           <div className={css.itemTitle}>
             <Tag tone={STATE_TONE[item.state]}>{STATE_TEXT[item.state]}</Tag>
@@ -407,8 +424,7 @@ function Usage({ id }: { id: string }) {
 // ---------------------------------------------------------------------------
 // 弹层：批量开、按链接续费、续费勾选的、品牌名、换链接；销毁走长按确认
 // ---------------------------------------------------------------------------
-function OpenSheet({ open, onClose, me }: { open: boolean; onClose: () => void; me: ResellerMe }) {
-  const toast = useToast()
+function OpenSheet({ open, onClose, me, onOpened }: { open: boolean; onClose: () => void; me: ResellerMe; onOpened: (ids: string[], total: number) => void }) {
   const plans = usePlans()
   const mutation = useOpen()
   const key = useIntentKey()
@@ -439,10 +455,10 @@ function OpenSheet({ open, onClose, me }: { open: boolean; onClose: () => void; 
       {
         onSuccess: (r) => {
           key.reset()
-          toast(`已开 ${r.subscription_ids.length} 份，扣了 ${formatMoney(r.total)}`)
           setCount('1')
           setLabels('')
           close()
+          onOpened(r.subscription_ids, r.total)
         },
         onError: (e) => {
           if (endsIntent(e)) key.reset()
