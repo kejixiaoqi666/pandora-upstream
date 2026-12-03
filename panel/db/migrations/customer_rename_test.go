@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// 00185 把插槽键从 portal.* 改成 customer.*：先退回旧键造数（带自定义内容、关着的、改动时间），再 Up，
+// 00187 把插槽键从 portal.* 改成 customer.*：先退回旧键造数（带自定义内容、关着的、改动时间），再 Up，
 // 核对内容、开关、时间原样跟到新键上、旧键进不了库；再 Down、Up 一遍确认往返不丢内容。
 func TestCustomerRenameKeepsSlotContent(t *testing.T) {
 	ctx := context.Background()
@@ -19,7 +19,7 @@ func TestCustomerRenameKeepsSlotContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = transaction.Rollback() }()
-	source, err := files.ReadFile("00185_customer_rename.sql")
+	source, err := files.ReadFile("00187_customer_rename.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

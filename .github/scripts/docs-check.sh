@@ -12,6 +12,9 @@
 #   3 命令：`make <目标>` 要在某个已跟踪的 Makefile 里有这个目标；`npm run <脚本>` 要在某个已跟踪的
 #     package.json 的 scripts 里。
 #   4 「<名> skill」要是 .agents/skills/ 下的目录，或下面 GLOBAL_SKILLS 里登记的全局 skill。
+#   5 已跟踪的全部 .md：连生产的代码块（ssh prod、bash …/prod-ops/<脚本>.sh）第一行是防误执行头
+#     「exit 1  # 示例，勿执行：…」，块里至多一个 heredoc 且它结束在块的最后一行；行内代码里不写 `ssh prod '…'`。
+#     RUNBOOK 里会改状态的本机命令块同样要头（按写法认，sql 块的头是「\quit  -- 示例，勿执行：…」），只读块不要。
 # 确实要写一个仓库里没有的路径（讲已删的东西、上游仓库里的文件），加进下面 ALLOW 并写明原因。
 # 已知查不到的（要靠评审）：反引号和代码块以外的路径与 Markdown 链接；不以顶层目录开头、又不带扩展名的
 # 相对目录（service/）；按结尾匹配偏宽，别处另有同样结尾的文件时，挪走被引用的那个不报（service/service.go），
@@ -37,6 +40,8 @@ ALLOW = [
     # 跑过 P4b 分支程序的开发库，迁移账表里记着的改号前的文件名
     (r"\.agents/rules/panel-migrations\.md", "00179_purge_fill_gaps.sql"),
     (r"\.agents/rules/panel-migrations\.md", "00200_purge_route_audit.sql"),
+    # Y1 改号前的开发库，账表里记着的 00209 的旧文件名（现在是 00211）
+    (r"\.agents/rules/panel-migrations\.md", "00209_retention_keep_traffic_reports.sql"),
     # Playwright 失败时生成在产物里的文件
     (r"\.agents/rules/frontend-browser-e2e\.md|\.agents/skills/ci-triage/SKILL\.md", "error-context.md"),
 ]
@@ -266,6 +271,120 @@ for f in docs:
                     continue
                 if name not in skills and name not in GLOBAL_SKILLS:
                     report(f, n, f"没有叫 {name} 的 skill（仓库 .agents/skills/ 或登记的全局 skill）")
+
+
+# 5 连生产的示例命令（用户 12-01 定）：已跟踪的全部 .md 里，写着 ssh prod 或 bash …/prod-ops/<脚本>.sh 的代码块，
+#   第一行必须是防误执行头 GUARD（整块被当成脚本跑时在第一行就退出）；块里有 heredoc 的，只能有一个，且它的结束行
+#   是块的最后一行（12-01 事故：外层 heredoc 被说明里的 EOF 提前截断，后面的命令在 orb 里照跑了；头只拦得住下一个块的
+#   开头，拦不住同一块里剩下的行）。``` 与 ~~~ 围起来的块、缩进代码块（列表里带缩进的也算）一样查。
+#   连生产的写法（PROD）：ssh 加 prod（ssh 可以带 -t、-o … 等选项，prod 可以带 user@）、scp / rsync 到 prod:、
+#   prod-ops 的脚本（.agents/skills/prod-ops/<脚本>.sh）。行内代码里出现任何一种都判红，要写就放进带头的代码块；
+#   代码块外 $(ssh … prod …) 不管在不在反引号里都判红（12-01 复审的反例：整份说明被外层 heredoc 提前截断后当脚本跑，
+#   闭合的 ``` 与说明里的反引号拼成命令替换，行内代码照样执行；$( ) 不要反引号也会执行）。
+#   面板机运维手册（HOST_DOCS）里给已登录面板机的人看的本机命令，会改状态的块同样要带头（协调线程 12-01 定）：
+#   停起服务、恢复备份、迁移、psql 写、删、挪、换文件、改配置等，按 HOST_WRITE 认；只读的不用。```sql 块的头是
+#   SQL_GUARD（psql 读到 \quit 就退出；exit 1 在 psql 里只是一句语法错，后面照跑）。HOST_WRITE 是按写法认的，
+#   认不出的写法（新的脚本名、少见的命令）靠评审，加新写法时把它补进 HOST_WRITE
+GUARD = "exit 1  # 示例，勿执行"
+SQL_GUARD = "\\quit  -- 示例，勿执行"
+PROD = re.compile(r"""(?x)
+    \bssh\b[^|;&\n]*?(?<![\w@./-])(?:[\w.-]+@)?prod(?![\w./-])
+  | \b(?:scp|rsync)\b[^|;&\n]*?(?<![\w@./-])(?:[\w.-]+@)?prod:
+  | \bprod-ops/[\w-]+\.sh\b
+""")
+CODE_SPAN = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)")
+SUBST_PROD = re.compile(r"\$\(\s*ssh\b[^)\n]*?(?<![\w@./-])(?:[\w.-]+@)?prod(?![\w./-])")
+FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})(.*)$")
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+HOST_DOCS = {"panel/deploy/RUNBOOK.md"}
+HOST_WRITE = re.compile(r"""(?x)
+    \bsystemctl\s+(?:--\S+\s+)*(?:start|stop|restart|reload|try-restart|reload-or-restart|enable|disable|mask|unmask
+                                   |kill|daemon-reload|reset-failed|edit|set-property)\b
+  | \bmigrate\s+(?:up|down|redo|reset)\b
+  | \b(?:restore-postgres|verify-backup|install|upgrade|bootstrap|get|update-geoip|update-cloudflare-realip)\.sh\b
+  | \bedge-tls\.sh\s+(?!status\b)\w
+  | \bpandora(?:-as-service)?\s+admin\s+(?!list\b)[\w-]+
+  | (?:^|[\s;&|(])(?:sudo\s+)?(?:rm|mv|cp|ln|chown|chmod|chattr|truncate|shred|install|tee|sudoedit|dropdb|createdb
+                                 |pg_restore|pg_ctl|pg_ctlcluster|pg_dropcluster|pg_upgradecluster|apt-get|apt|dpkg|ufw
+                                 |firewall-cmd|nft|iptables|useradd|userdel|kill|pkill|crontab|certbot)\b
+  | \bnginx\s+-s\b | \bsed\s+-i\b
+  | \b(?:INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE|GRANT|REVOKE|REINDEX|VACUUM|CLUSTER)\b
+  | \bpg_(?:cancel|terminate)_backend\b
+  | (?<![<>&0-9=-])>>?\s*/(?!dev/)
+""")
+
+
+def check_block(f, start, lang, body):
+    # 注释行不算；占位符 <…> 先去掉（<面板主机>/9443 里的 > 不是重定向）
+    code = [re.sub(r"<[^<>\s][^<>]*>", "X", x) for x in body if not x.lstrip().startswith(("#", "--"))]
+    prod = any(PROD.search(x) for x in body)
+    if not prod and not (f in HOST_DOCS and any(HOST_WRITE.search(x) for x in code)):
+        return
+    what = "连生产的代码块" if prod else "会改状态的本机命令块"
+    guard = SQL_GUARD if lang == "sql" else GUARD
+    if not body or not body[0].lstrip().startswith(guard):
+        report(f, start + 1, f"{what}第一行要是防误执行头「{guard}：…」")
+    heredocs = [(i, m.group(2)) for i, x in enumerate(body) for m in HEREDOC.finditer(x)]
+    if len(heredocs) > 1:
+        report(f, start + 1 + heredocs[1][0], f"{what}里只放一个 heredoc：拆成几个块，各带防误执行头")
+    elif heredocs:
+        i, tag = heredocs[0]
+        end = next((j for j in range(i + 1, len(body)) if body[j].strip() == tag), None)
+        last = max(j for j, x in enumerate(body) if x.strip())
+        if end != last:
+            report(f, start + 1 + i, f"heredoc 的结束行 {tag} 要是这个代码块的最后一行：后面的命令挪进下一个带防误执行头的块")
+
+
+def indented(line):
+    return line.startswith(("    ", "\t"))
+
+
+md = sorted(t for t in tracked if t.endswith(".md") and "/node_modules/" not in "/" + t and os.path.isfile(t))
+for f in md:
+    with open(f, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().split("\n")
+    body, start, lang, fence = None, 0, "", ""
+    ind, ind_start, prev_blank = None, 0, True
+    for n, line in enumerate(lines, 1):
+        if body is not None:
+            m = FENCE.match(line)
+            # 收尾的围栏：同一种字符，不短于开头那个，后面只有空白
+            if m and m.group(2)[0] == fence[0] and len(m.group(2)) >= len(fence) and not m.group(3).strip():
+                check_block(f, start, lang, body)
+                body = None
+            else:
+                body.append(line)
+            continue
+        # 缩进代码块：空行之后起头的一段缩进行（中间的空行算块里的），遇到不缩进的非空行结束
+        if ind is not None:
+            if indented(line) or not line.strip():
+                ind.append(line)
+                continue
+            while ind and not ind[-1].strip():
+                ind.pop()
+            check_block(f, ind_start, "", ind)
+            ind = None
+        m = FENCE.match(line)
+        if m and not (m.group(2)[0] == "`" and "`" in m.group(3)):
+            body, start, fence = [], n, m.group(2)
+            lang = m.group(3).strip().split(" ")[0]
+            prev_blank = False
+            continue
+        if prev_blank and indented(line) and line.strip():
+            ind, ind_start = [line], n - 1
+            prev_blank = False
+            continue
+        prev_blank = not line.strip()
+        if any(PROD.search(s.group(2)) for s in CODE_SPAN.finditer(line)):
+            report(f, n, f"连生产的命令写在了行内代码里：放进第一行是防误执行头「{GUARD}：…」的代码块")
+        elif SUBST_PROD.search(line):
+            report(f, n, "代码块外写了 $(ssh … prod …)：这一行被当成脚本跑时会执行，放进带防误执行头的代码块")
+    if body is not None:
+        check_block(f, start, lang, body)
+    if ind is not None:
+        while ind and not ind[-1].strip():
+            ind.pop()
+        check_block(f, ind_start, "", ind)
 
 if problems:
     print("说明里写到的东西在仓库里找不到：改说明，或把东西放回去。", file=sys.stderr)

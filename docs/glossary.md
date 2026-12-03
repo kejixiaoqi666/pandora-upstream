@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 用户端 | 前端 `panel/frontend/src/customer/`、假后端 `panel/frontend/dev/mock/customer/`、嵌入目录 `panel/web/customer/`、`npm run dev:customer`（`vite --mode customer`） | 买服务的人用的那一端。界面、文档、注释里都叫「用户端」，代码里叫 `customer` |
 | 用户端（认证受众） | `authn.AudiencePublic`，值 `public`（`panel/internal/pkg/authn`） | 令牌、会话、审计里记的受众，和目录名不是一回事。不改名：它在令牌、会话和审计的约束里，改了所有人掉线 |
-| 用户端（落库与浏览器里的值） | 插槽键 `customer.login.notice` 等 5 个（`site_slots`，appearance 模块，CHECK 约束见迁移 00185）；localStorage `pandora-customer-session`、`pandora-customer-appearance`；刷新锁 `pandora-customer-refresh`；`<html data-app="customer">`；登录失败原因 `staff_portal_blocked`（Go 常量 `reasonStaffCustomer`） | 已经存在库里或用户浏览器里。插槽键由迁移 00185 从 `portal.*` 改来；localStorage 旧键 `pandora-portal-*` 由 `theme-boot.js` 一次性搬迁（删除日期见 `docs/backlog.md`）；`staff_portal_blocked` 存在只追加的审计里，值不改 |
+| 用户端（落库与浏览器里的值） | 插槽键 `customer.login.notice` 等 5 个（`site_slots`，appearance 模块，CHECK 约束见迁移 00187）；localStorage `pandora-customer-session`、`pandora-customer-appearance`；刷新锁 `pandora-customer-refresh`；`<html data-app="customer">`；登录失败原因 `staff_portal_blocked`（Go 常量 `reasonStaffCustomer`） | 已经存在库里或用户浏览器里。插槽键由迁移 00187 从 `portal.*` 改来；localStorage 旧键 `pandora-portal-*` 由 `theme-boot.js` 一次性搬迁（删除日期见 `docs/backlog.md`）；`staff_portal_blocked` 存在只追加的审计里，值不改 |
 | 管理后台（简称后台） | `admin`：前端 `src/admin/`、`authn.AudienceAdmin`、嵌入目录 `panel/web/admin/`、admin 引擎（缺省 127.0.0.1:9001） | 管理员用的那一端，代码里叫 `admin` |
 
 ## 业务对象

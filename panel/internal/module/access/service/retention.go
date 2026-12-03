@@ -11,7 +11,7 @@ import (
 // WindowRetentionDays 是窗口登记的保留期：登记只为幂等去重，没有页面读它（待拍板第 5 项定 7 天，原 35 天）。
 // 接收端按同一个数拒收更旧的窗口（service.go 的 maxAge）：更旧的重发已无法去重。
 // 日汇总、打包、中转与缺口按后台「数据保留」的 access_days（缺省 90 天）。
-// 分流规则审计的两张表按固定保留期（AuditReportRetentionDays、AuditDailyRetentionDays，audit.go），走库函数清理（00206）。
+// 分流规则审计的两张表按固定保留期（AuditReportRetentionDays、AuditDailyRetentionDays，audit.go），走库函数清理（00208）。
 const WindowRetentionDays = 7
 
 // UseRetention 接上数据保留设置（启动装配时调用，不并发安全）。

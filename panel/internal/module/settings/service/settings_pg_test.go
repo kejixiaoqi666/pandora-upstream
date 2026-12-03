@@ -36,8 +36,8 @@ func TestSeedSwitchesMatchMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 空库上迁移种成关闭的：release.* 发布开关（验收后才在后台打开；legacy_link 在有 Xboard 迁入数据的库里种成开，00184）、防御告警发 Telegram（00171），和下面三个缺省不工作的功能
-	// （访问留证、设备特征上报、外部 IP 情报下载，迁移 00207；用户 2026-11-30 定）。其余都种成开启。
+	// 空库上迁移种成关闭的：release.* 发布开关（验收后才在后台打开；legacy_link 在有 Xboard 迁入数据的库里种成开，00186）、防御告警发 Telegram（00171），和下面三个缺省不工作的功能
+	// （访问留证、设备特征上报、外部 IP 情报下载，迁移 00209；用户 2026-11-30 定）。其余都种成开启。
 	// 这三个在已经用着的库上会种成开启，那一半由 db/migrations 的 TestSecurityDefaultsSeededByUsage 测。
 	seededOff := map[string]bool{
 		SwitchNotifyDefenseTelegram:  true,

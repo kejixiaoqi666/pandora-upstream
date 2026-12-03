@@ -34,9 +34,11 @@ var nonPublicPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("2001::/32"),      // Teredo，地址里嵌着 IPv4
 }
 
-// IsPublicAddr 判断地址是不是公网单播地址（IPv4 映射的 IPv6 按 IPv4 判断）。
+// IsPublicAddr 判断地址是不是公网单播地址（IPv4 映射的 IPv6 按 IPv4 判断）。带 zone 的 IPv6 去 zone 再判：
+// netip.Prefix.Contains 对带 zone 的地址一律不命中，不去掉的话 2002:a00:1::%eth0 这类 6to4、Teredo、NAT64 地址
+// 比不中 nonPublicPrefixes、会判成公网。zone 只选网卡、地址不变。
 func IsPublicAddr(a netip.Addr) bool {
-	a = a.Unmap()
+	a = a.WithZone("").Unmap()
 	if !a.IsValid() || !a.IsGlobalUnicast() || a.IsPrivate() {
 		return false
 	}

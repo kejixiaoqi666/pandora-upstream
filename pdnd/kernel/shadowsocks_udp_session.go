@@ -186,7 +186,7 @@ func (h *ssUDPHub) establishUDPSession(s *ssUDPSession) (net.PacketConn, error) 
 	for _, p := range pending {
 		n, _ := s.writeUplink(p.dest, p.payload)
 		if n > 0 {
-			s.sess.up().Add(int64(n))
+			s.sess.addUp(int64(n))
 		}
 	}
 	return upstream, nil

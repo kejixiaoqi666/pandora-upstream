@@ -27,7 +27,7 @@ const trafficRetryAttempts = 3
 
 // IngestTraffic 入账一份流量上报：读节点倍率，经 usage 留档、扣量、写小时汇总，再累加节点本周期实际用量，同一事务。
 //
-// 顺序：读节点倍率（按入账时刻在站点时区取时段倍率，没命中用 traffic_rate；带成员编号的条目再读入口链式的成员倍率）→ usage.RecordTraffic（留档 → 扣量 → 两张小时汇总）→
+// 顺序：锁本份上报的节点行（按 id，ServerNodeRateRules）并读节点倍率（按入账时刻在站点时区取时段倍率，没命中用 traffic_rate；带成员编号的条目再读入口链式的成员倍率）→ usage.RecordTraffic（留档 → 扣量 → 两张小时汇总）→
 // 累加节点本周期实际用量（新超限推配置与名单纪元）。回滚则都不留，提交则都在。
 // 同一 (服务器, report_id) 重复到达且内容摘要相同：什么都不做，返回 nil（会话层照样回 TrafficAck）；内容不同返回
 // usagesvc.ErrTrafficReportConflict，编号不合规或条目过多返回 usagesvc.ErrTrafficReportInvalid。

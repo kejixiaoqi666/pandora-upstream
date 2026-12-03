@@ -39,6 +39,9 @@ const TypeIPListsRefresh = "node:iplists_refresh"
 // 有数据后 6 小时比一次发布处的校验和（判断在 service 的 RefreshGeoSite）。
 const TypeGeoSiteRefresh = "node:geosite_refresh"
 
+// TypeRouteExitProbe 是链式组路由解锁出口的探测任务类型：每分钟真连一次，连续失败停注入、恢复后注回。
+const TypeRouteExitProbe = "node:route_exit_probe"
+
 // TypeCompact 是节点历史数据分级压缩任务类型：指标降采样、流量留档清原文、节点 × 订阅小时汇总按日合并（保留期不变，越旧留得越稀）。
 const TypeCompact = "node:compact"
 
@@ -66,6 +69,8 @@ type Service interface {
 	RefreshGeoSite(ctx context.Context) (bool, error)
 	// RefreshGreyLists：同上，只拉配置里的灰名单名单。
 	RefreshGreyLists(ctx context.Context) (int, error)
+	// ProbeRouteExits：探测链式组路由用到的解锁出口，状态翻转时推进配置纪元。
+	ProbeRouteExits(ctx context.Context) error
 	// CompactHistory：跑一轮历史数据分级压缩，返回各步处理的行数；可重复执行。
 	CompactHistory(ctx context.Context) (service.CompactResult, error)
 }
@@ -91,6 +96,7 @@ func (m *Module) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TypeIPIntelRefresh, m.ipIntelRefresh)
 	mux.HandleFunc(TypeIPListsRefresh, m.ipListsRefresh)
 	mux.HandleFunc(TypeGeoSiteRefresh, m.geoSiteRefresh)
+	mux.HandleFunc(TypeRouteExitProbe, m.routeExitProbe)
 	mux.HandleFunc(TypeCompact, m.compact)
 }
 
@@ -189,6 +195,15 @@ func (m *Module) Periodic() []jobs.Periodic {
 				asynq.MaxRetry(0),
 				asynq.Timeout(5 * time.Minute),
 				asynq.Unique(9 * time.Minute),
+			},
+		},
+		{
+			Cronspec: "@every 1m",
+			Type:     TypeRouteExitProbe,
+			Opts: []asynq.Option{
+				asynq.MaxRetry(0),
+				asynq.Timeout(40 * time.Second),
+				asynq.Unique(50 * time.Second),
 			},
 		},
 		{
@@ -295,6 +310,13 @@ func (m *Module) ipListsRefresh(ctx context.Context, _ *asynq.Task) error {
 func (m *Module) geoSiteRefresh(ctx context.Context, _ *asynq.Task) error {
 	if _, err := m.svc.RefreshGeoSite(ctx); err != nil {
 		return fmt.Errorf("域名分类数据刷新: %w", err)
+	}
+	return nil
+}
+
+func (m *Module) routeExitProbe(ctx context.Context, _ *asynq.Task) error {
+	if err := m.svc.ProbeRouteExits(ctx); err != nil {
+		return fmt.Errorf("解锁出口探测: %w", err)
 	}
 	return nil
 }

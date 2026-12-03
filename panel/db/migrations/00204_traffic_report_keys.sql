@@ -95,7 +95,7 @@ BEGIN
                       WHERE a.server_id = k.server_id AND a.report_id = k.report_id);
   IF v_orphans > 0 THEN
     -- 最早能退的时间写进正文：pandora migrate down 只打印正文和 SQLSTATE，不打印 HINT。向上取整到分钟，按 UTC 写明
-    RAISE EXCEPTION '拒绝回退 00202：node_traffic_report_keys 有 % 条 3 天内的去重键没有对应留档（只恢复过核心备份），退回后节点重发会重复扣量；最早 % 之后能退（最新一条满 3 天），处理见 RUNBOOK「数据保留与整理大表」一章',
+    RAISE EXCEPTION '拒绝回退 00204：node_traffic_report_keys 有 % 条 3 天内的去重键没有对应留档（只恢复过核心备份），退回后节点重发会重复扣量；最早 % 之后能退（最新一条满 3 天），处理见 RUNBOOK「数据保留与整理大表」一章',
       v_orphans,
       to_char(date_trunc('minute', (v_newest + interval '3 days') AT TIME ZONE 'UTC') + interval '1 minute', 'YYYY-MM-DD HH24:MI') || ' UTC'
       USING ERRCODE = 'object_in_use';

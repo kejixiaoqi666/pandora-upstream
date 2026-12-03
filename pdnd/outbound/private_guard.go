@@ -48,9 +48,11 @@ var privatePrefixes = func() []netip.Prefix {
 	return out
 }()
 
-// isPrivateDestination 判断一个目标 IP 是否落在私网清单里（4in6 按 v4 判）。
+// isPrivateDestination 判断一个目标 IP 是否落在私网清单里（4in6 按 v4 判）。带 zone 的 IPv6（::1%lo、fe80::1%eth0，
+// 协议把带 zone 的字面量解析成了地址）去掉 zone 再判：netip.Prefix.Contains 对带 zone 的地址一律返回 false，不去掉的话
+// 写成 ::1%lo 就绕过整张清单、连到本机。zone 只选网卡、地址不变，所以按地址判。
 func isPrivateDestination(addr netip.Addr) bool {
-	addr = addr.Unmap()
+	addr = addr.WithZone("").Unmap()
 	if !addr.IsValid() {
 		return true
 	}
@@ -86,10 +88,16 @@ func (c *guardedPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 }
 
 // packetDestinationIP 取出包的目标 IP；取不出（非 IP 地址）时交给底层去报错。
+// *net.UDPAddr 的 IP 为空或长度不对时照样回 ok：零值地址按私网判（fail closed）。交给内核的话，
+// 空 IP 的目标被当成未指定地址，包发到本机（udp4 与双栈 socket 都是）。
 func packetDestinationIP(addr net.Addr) (netip.Addr, bool) {
 	switch a := addr.(type) {
 	case *net.UDPAddr:
-		return netip.AddrFromSlice(a.IP)
+		if a == nil {
+			return netip.Addr{}, false
+		}
+		ip, _ := netip.AddrFromSlice(a.IP)
+		return ip, true
 	case interface{ AddrPort() netip.AddrPort }:
 		return a.AddrPort().Addr(), true
 	}

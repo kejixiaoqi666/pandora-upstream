@@ -67,6 +67,8 @@ type NodeProduct struct {
 	SortOrder    int
 	RowVersion   int64
 	CreatedAt    time.Time
+	// TrafficBytes 是每月流量（字节）；空 = 不限
+	TrafficBytes *int64
 	// Prices 是全部价格档：在售的在前（NodeProductOffer 返回的不带）
 	Prices []NodeProductPrice
 }
@@ -90,7 +92,7 @@ func nodeProductView(p model.NodeProduct, n SaleNode, ok bool, prices []model.No
 	out := NodeProduct{
 		ID: p.ID, PlanID: p.PlanID, NodeID: p.NodeID, NodeName: n.Name, NodeLive: nodeLive(n, ok, p.PlanID),
 		Name: p.Name, Description: p.Description, Status: p.Status, AllowNew: p.AllowNewPurchase, AllowRenewal: p.AllowRenewal,
-		SortOrder: p.SortOrder, RowVersion: p.RowVersion, CreatedAt: p.CreatedAt,
+		SortOrder: p.SortOrder, RowVersion: p.RowVersion, CreatedAt: p.CreatedAt, TrafficBytes: p.TrafficBytes,
 	}
 	if prices != nil {
 		out.Prices = make([]NodeProductPrice, len(prices))

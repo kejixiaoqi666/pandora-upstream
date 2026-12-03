@@ -137,9 +137,11 @@ func dialNoAddr(dial func(ctx context.Context, network, addr string) (net.Conn, 
 }
 
 // IsPublicAddr 报告 ip 是不是公网地址，与 CheckDialAddr 同一张表（IPv4 映射的 IPv6 地址按 IPv4 判）。
+// 先去掉 IPv6 zone 再判：带 zone 的地址前缀匹配与 IsUnspecified 都不命中（[::%lo] 会连到本机），
+// 与 pdnd core.IsPublicAddr 同口径。
 // 别处要判「这是不是公网来源」（如自动封禁不封自己）也用它，不另写一份。
 func IsPublicAddr(ip netip.Addr) bool {
-	ip = ip.Unmap()
+	ip = ip.WithZone("").Unmap()
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
 		return false

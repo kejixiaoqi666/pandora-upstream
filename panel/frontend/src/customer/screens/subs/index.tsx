@@ -12,6 +12,7 @@ import { UpdateHelpLink } from '../common/UpdateHelp'
 import { ChangePick } from './ChangePick'
 import { Detail } from './Detail'
 import { NewPick } from './NewPick'
+import { NodeGrants } from './NodeGrants'
 import { useSheets } from './sheets'
 import { Copy } from './Copy'
 import { TopNotes } from './TopNotes'
@@ -133,6 +134,7 @@ function MySubs() {
           ))}
         </>
       )}
+      <NodeGrants h={h} />
       <SectionTitle as="h3" className={css.moreTitle}>更多</SectionTitle>
       <Rows>
         {h.held.length > 0 && (

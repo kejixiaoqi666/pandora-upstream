@@ -341,6 +341,33 @@ add(
   },
   paidVia('epay'),
 )
+// 独立节点购买单（后台「订单 › 独立节点」页签看这一类）：订单项是节点商品，不挂套餐
+add(
+  U(1),
+  {
+    kind: 'node',
+    status: 'fulfilled',
+    total_amount: 3000,
+    payable_amount: 3000,
+    paid_amount: 3000,
+    ...done(todayIso(4 * 60 * MIN)),
+    items: [
+      {
+        id: randomUUID(),
+        plan_id: null,
+        price_id: null,
+        product_name: '独享日本家宽',
+        plan_name: '独享日本家宽',
+        plan_version: null,
+        interval: 'month',
+        interval_count: 1,
+        quantity: 1,
+        unit_amount: 3000,
+      },
+    ],
+  },
+  paidVia('epay'),
+)
 add(U(13), { status: 'fulfilled', total_amount: 4500, payable_amount: 4500, paid_amount: 4500, ...done(iso(20 * 60 * MIN)), items: [planItem(std.id, std.name, 4500)] }, paidVia('epay'))
 add(U(9), { kind: 'topup', status: 'paid', total_amount: 20000, payable_amount: 20000, paid_amount: 20000, ...done(iso(DAY)), fulfilled_at: null, state_version: 2 }, (o) => {
   o.intents.push(intentFor(o, 'epay', 'cancelled', iso(DAY + 2 * MIN)))

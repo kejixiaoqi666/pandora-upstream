@@ -285,7 +285,7 @@ func (t trafficTally) sortedUserKeys() []trafficKey {
 func (t trafficTally) charges() []subsvc.TrafficCharge {
 	out := make([]subsvc.TrafficCharge, 0, len(t.Users))
 	for _, k := range t.sortedUserKeys() {
-		out = append(out, subsvc.TrafficCharge{UID: k.UID, Bytes: t.Users[k].Billed})
+		out = append(out, subsvc.TrafficCharge{UID: k.UID, NodeID: k.NodeID, Bytes: t.Users[k].Billed})
 	}
 	return out
 }

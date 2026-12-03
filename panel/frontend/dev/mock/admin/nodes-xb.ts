@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
+import { routeGroups } from './route-groups.ts'
 
 export interface XBRelay {
   id: string
@@ -536,7 +537,7 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
         if (extra) return err(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
         const items = Array.isArray(body.items) ? (body.items as Json[]) : []
         const set = body.set && typeof body.set === 'object' && !Array.isArray(body.set) ? (body.set as Json) : {}
-        const setExtra = unknownField(set, ['pool_ids', 'traffic_rate', 'tags', 'serving_status', 'traffic_limit_bytes', 'traffic_reset_day', 'traffic_rate_schedule'])
+        const setExtra = unknownField(set, ['pool_ids', 'traffic_rate', 'tags', 'serving_status', 'traffic_limit_bytes', 'traffic_reset_day', 'traffic_rate_schedule', 'route_groups_add', 'route_groups_remove'])
         if (setExtra) return err(400, 'bad_request', `请求体包含未知字段 "${setExtra}"`)
         if (items.length < 1 || items.length > 100) return invalid({ items: '必须包含 1 到 100 个节点，ID 不重复且带 row_version' })
         const ids = new Set<string>()
@@ -554,7 +555,9 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
           'serving_status' in set ||
           'traffic_limit_bytes' in set ||
           'traffic_reset_day' in set ||
-          'traffic_rate_schedule' in set
+          'traffic_rate_schedule' in set ||
+          'route_groups_add' in set ||
+          'route_groups_remove' in set
         if (!hasSet) return invalid({ set: '至少要改一个字段' })
         const rows: XBHost[] = []
         for (const it of items) {
@@ -578,7 +581,28 @@ export function xbRoutes(deps: XBRoutesDeps): Record<string, MockRoute> {
             return err(422, 'validation_failed', `节点「${n.name}」：${first}`, fields)
           }
         }
+        // 路由组加入 / 移出（与 Go nodes_batch.go 同口径：同一组不能既加又移，组要存在）
+        const rgAdd = Array.isArray(set.route_groups_add) ? set.route_groups_add.map((v) => text(v)) : []
+        const rgRemove = Array.isArray(set.route_groups_remove) ? set.route_groups_remove.map((v) => text(v)) : []
+        if (rgAdd.some((id) => rgRemove.includes(id))) return invalid({ route_groups: '同一个路由组不能既加入又移出' })
+        const rgMissing = [...rgAdd, ...rgRemove].filter((id) => !routeGroups.some((g) => g.id === id))
+        if (rgMissing.length) return invalid({ group_ids: `路由组不存在：${rgMissing.join('、')}` })
         for (const n of rows) deps.batchApply(n, set)
+        for (const g of routeGroups) {
+          let changed = false
+          for (const n of rows) {
+            if (rgAdd.includes(g.id) && !g.members.includes(n.id)) {
+              g.members.push(n.id)
+              changed = true
+            }
+            if (rgRemove.includes(g.id) && g.members.includes(n.id)) {
+              g.members = g.members.filter((id) => id !== n.id)
+              changed = true
+            }
+          }
+          if (changed) g.row_version += 1
+        }
+        if (rgAdd.length || rgRemove.length) for (const n of rows) n.row_version += 1
         if (toStatus) deps.batchApplyStatus(rows, toStatus)
         return { status: 200, body: { ok: true, updated: rows.length } }
       })

@@ -454,7 +454,7 @@ func TestAppearanceRejectsLogoPG(t *testing.T) {
 	}
 }
 
-// 迁移 00199 去掉了用户端界面：内置主题只剩 paper（生效）与 topnav（只是一组颜色，不生效），
+// 迁移 00201 去掉了用户端界面：内置主题只剩 paper（生效）与 topnav（只是一组颜色，不生效），
 // 只为界面存在的 vitayr、aurora 删掉；保存主题时请求里再带 skin 不认识（handler 按未知字段回 400）。
 func TestAppearanceThemesWithoutSkin(t *testing.T) {
 	e := newApEnv(t)

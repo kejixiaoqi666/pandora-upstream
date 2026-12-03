@@ -34,6 +34,8 @@ type nodeShopItemResponse struct {
 	// BoundSubscriptionID 是持有时节点放在哪一份；BindTargets 是新买时能放进的那几份（第一份是缺省）
 	BoundSubscriptionID *string  `json:"bound_subscription_id"`
 	BindTargets         []string `json:"bind_targets"`
+	// TrafficBytes 是每月流量（字节），按购买日每月清零；null = 不限
+	TrafficBytes *int64 `json:"traffic_bytes"`
 }
 
 type nodeShopResponse struct {
@@ -73,6 +75,7 @@ func (h *Handler) nodeShop(c *gin.Context) {
 			CanRenew:            it.Held && it.HeldUntil != nil && it.AllowRenewal,
 			BoundSubscriptionID: idString(it.BoundSubscription),
 			BindTargets:         idStrings(it.BindTargets),
+			TrafficBytes:        it.TrafficBytes,
 		}
 		for i, pr := range it.Prices {
 			cents, err := money.ToCents(pr.Amount)

@@ -101,3 +101,72 @@ func TestGrantDeliveryWithoutPort(t *testing.T) {
 		t.Fatalf("名单 %v %v", m, err)
 	}
 }
+
+// TestPlanPoolAdmitsMatchesRosterPG：PlanPoolAdmits（扣量判独立节点授权的尾量用）与名单按池放行逐例一致：节点在套餐绑的池里、
+// 池限用户组放行与不放行、节点在别的池或不在任何池、账号封禁、管理员进节点所在的每一个池（不在任何池的节点仍不进）。
+func TestPlanPoolAdmitsMatchesRosterPG(t *testing.T) {
+	e, ctx := newDeliveryEnv(t)
+	g := e.dGroup(t, ctx)
+	pOpen := e.dPool(t, ctx, PoolActive)
+	pOther := e.dPool(t, ctx, PoolActive)
+	pGroup := e.dPool(t, ctx, PoolActive, g)
+	srv := e.dServer(t, ctx, "ready", ptrDur(time.Minute))
+	nOpen := e.dNode(t, ctx, &pOpen, srv, "active", 22001, "open")
+	nOther := e.dNode(t, ctx, &pOther, srv, "active", 22002, "other")
+	nGroup := e.dNode(t, ctx, &pGroup, srv, "active", 22003, "group")
+	nNone := e.dNode(t, ctx, nil, srv, "active", 22004, "none")
+	vOpen := e.dVersion(t, ctx, nil, nil, pOpen)
+	vGroup := e.dVersion(t, ctx, nil, nil, pGroup)
+
+	uPlain := e.dUser(t, ctx, "active", nil)
+	uInGroup := e.dUser(t, ctx, "active", &g)
+	uBanned := e.dUser(t, ctx, "banned", nil)
+	uAdmin := e.dUser(t, ctx, "active", nil)
+	e.admins.set(uAdmin, true)
+	type sub struct {
+		user, version uuid.UUID
+		admin         bool
+		f             fixtureSub
+	}
+	subs := []*sub{{user: uPlain, version: vOpen}, {user: uPlain, version: vGroup}, {user: uInGroup, version: vGroup},
+		{user: uBanned, version: vOpen}, {user: uAdmin, version: vOpen, admin: true}}
+	for _, s := range subs {
+		s.f = e.dSub(t, ctx, s.user, s.version, subOpts{})
+	}
+	rs, err := e.svc.Rosters(ctx, []uuid.UUID{srv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := []uuid.UUID{nOpen, nOther, nGroup, nNone}
+	var qs []subsvc.PlanPoolQuery
+	var want []bool
+	for _, s := range subs {
+		for _, n := range nodes {
+			qs = append(qs, subsvc.PlanPoolQuery{NodeID: n, UserID: s.user, PlanVersionID: s.version, Admin: s.admin})
+			r, ok := rosterOf(rs, srv, n)
+			if !ok {
+				t.Fatalf("名单里应有节点 %v", n)
+			}
+			_, has := hasUID(r, s.f.UID)
+			want = append(want, has)
+		}
+	}
+	got, err := e.svc.PlanPoolAdmits(ctx, qs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("与名单不一致：\n得 %v\n应 %v", got, want)
+	}
+	// 自核期望本身：普通账号只在 open，限组池只放组内的，封禁的哪儿都不进，管理员进有池的三个
+	wantHand := []bool{
+		true, false, false, false, // uPlain / vOpen
+		false, false, false, false, // uPlain / vGroup（不在组里）
+		false, false, true, false, // uInGroup / vGroup
+		false, false, false, false, // 封禁
+		true, true, true, false, // 管理员
+	}
+	if !slices.Equal(want, wantHand) {
+		t.Fatalf("名单本身与手算不一致：%v", want)
+	}
+}

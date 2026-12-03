@@ -19,6 +19,7 @@ description: pandora 生产面板机的观察、发布与回滚：在 orb 里经
 - **万一必须手动救火**（脚本救不回来、用户在线并同意）：每条改动命令记进运维记录（Amp artifact「生产运维记录」，在 T-01a22be3-74b7-71e6-9e3e-002f0af62f23 线程里，不进公开仓库；写时间、命令、原因、怎么撤销，不写主机地址与密钥），事后把它补成代码（脚本或修复），走正常发布。
 - **仓库公开**：主机地址、域名、后台前缀、密钥、用户数据不进仓库、提交、PR、artifact，也不贴进回复里的长段日志（贴之前删掉 IP、邮箱、令牌）。
 - 口令只经 stdin 或环境变量；不 `cat` `/etc/pandora/secrets.env`、`deploy.env`，要看有哪些键用 `grep -o '^[A-Z_]*='`。
+- **文档里连生产的命令都是示例**（本 skill、RUNBOOK 等，用户 12-01 定）：代码块第一行是 `exit 1  # 示例，勿执行：…`，整块被当成脚本跑时在第一行就退出。照着用时只把要跑的那一条单独拿出来、替换 `<…>` 占位符；不整块复制，不用 shell 的 heredoc（`cat <<EOF`、`python3 - <<'EOF'`）包着说明文本跑或改（12-01 事故：说明里的 `EOF` 截断了外层 heredoc，后面的命令在 orb 里照跑了，停了线上服务）。改带 heredoc 的说明只用文件编辑工具。RUNBOOK 里给已登录面板机的人看的本机命令，会改状态的块同样带头（SQL 块是 `\quit  -- 示例，勿执行：…`），只读的不带。守卫：`.github/scripts/docs-check.sh` 第 5 项。
 
 ## 连上
 
@@ -32,6 +33,7 @@ Amp 项目 secret（值不进仓库）：
 | `PROD_SSH_PORT`、`PROD_SSH_KNOWN_HOSTS` | 可选：端口（缺省 22）、主机公钥行（设了就严格核对） |
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/connect.sh     # 可重复跑；私钥只进本机 ssh-agent，之后 ssh prod '…' 即可
 ```
 
@@ -42,6 +44,7 @@ bash .agents/skills/prod-ops/connect.sh     # 可重复跑；私钥只进本机 
 ## 看（只读）
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
 ```
 
@@ -49,15 +52,21 @@ ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
 数据库体积与迁移版本、数据巡检违例、节点（服务器在线数、agent 版本、节点运行状态）、备份（上次结果、最新一份的时间与封条；只在上次失败或超过 26 小时没有新备份时告警，不查异地）、磁盘，
 最后「告警」一节逐条列出要处理的事。展开某条时：
 
-- 报错细节：`ssh prod "grep -h '<msg 或 req_id>' /var/log/pandora/serve.log | tail -n 5"`；排障按 `panel/deploy/RUNBOOK.md` 的章节。
-- 库：`ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -c 'SELECT …'"`。
-  只读事务挡住写，超时挡住慢查询；不 `SELECT *` 带密钥、哈希、密文的列（`*_sealed`、`*_hash`、`*_enc`、`phc`、`token_*`、`credentials_*`）。
+- 报错细节用下面第一条；排障按 `panel/deploy/RUNBOOK.md` 的章节。
+- 库用下面第二条：只读事务挡住写，超时挡住慢查询；不 `SELECT *` 带密钥、哈希、密文的列（`*_sealed`、`*_hash`、`*_enc`、`phc`、`token_*`、`credentials_*`）。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod "grep -h '<msg 或 req_id>' /var/log/pandora/serve.log | tail -n 5"
+ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -c 'SELECT …'"
+```
 
 ## 发布
 
 前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；用户同意把它发到生产。
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序、迁移版本、安装记录、快照（能不能 rollback）
 bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
 ```
@@ -65,6 +74,7 @@ bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
 `upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录、记录是「安装中」；P4 之后现有机器的第一次升级、用 install 回到 P4 之前的版本之后的下一次升级都是这样），改用：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 ```
 
@@ -83,6 +93,15 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 
 `upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了要走 `install.sh`，先问用户。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
 
+### 升级前在临时库里演练（install 前，尤其是没有安装记录的旧装法）
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+REHEARSE_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/rehearse.sh run <发布包.tar.gz>   # 同目录要有 <包>.sha256
+```
+
+`rehearse.sh` 在面板机上起一个只有 unix 套接字的临时 PostgreSQL 18（`/var/lib/pandora-rehearse`，发布包里的调参），把最新一份加密备份核封条、解密、恢复进去，给遥测表造与线上同量级的数据，再用发布包里的程序 `migrate verify` → `migrate up`（逐个迁移耗时）→ 账本巡检、关键表行数与余额合计、表结构与新建库对照 → `migrate down --to` 升级前的号 → 再 up。经 systemd-run 跑（SSH 断了照样跑完，CPU、IO 权重压低），成功、失败、被停都清掉临时库和解密出来的备份；`rehearse.sh cleanup` 可重复跑。不连线上库（只读查一次遥测行数与迁移最高号）、不停服务、不改配置。备份里的迁移最高号与线上不同（备份之后又跑过迁移）时拒绝，要先做一份新备份（【写】先问用户）。`REHEARSE_MIGRATIONS_VERIFIED` 只给临时库用，含义同 RUNBOOK 第 23 章。开始前要求分区空闲不少于线上库体积的 3 倍，解密、恢复、新建对照库、每次 `migrate up` 之后再核一次绝对剩余，低于「线上库体积 + 1 GiB」（够线上库在演练期间涨一倍再加日志）就停下清理。升级后（与再次升级后）「流量上报留档」生效的天数（有行取行，没有取缺省 7）装不下库里所有干净的上报（invalid_count、unlisted_count 都是 0，与迁移 00211 同一口径）就判失败，并报出会被删掉的行数，不管发布包带不带那个迁移：那样上线后 worker 第一次清理（03:44 UTC）会删掉它们。退回后与升级前严格比较，所以种设置的迁移的 Down 必须删掉自己种的那一行（00211 就是这样）。往面板机写任何文件之前先 `prepare`（脚本经 `bash -s` 从 stdin 传过去）：占锁，核演练目录（规范路径、没有软链接、上级属 root、与线上目录不重叠、已有的必须带标记，不给陌生目录补标记）与工具目录，都过了才建目录、删旧的 `in/`。手工 `cleanup` 碰到还没有 host pid、不到 20 分钟的锁就拒绝（可能正在上传）。中途要停：`systemctl stop <单元>`（信号发给整个 cgroup，`pg_restore`、临时库一起停，再跑 ExecStopPost 清理）；只给 bash 发 TERM 时它要等手上的 `pg_restore` 或 `migrate` 跑完才处理信号、进清理。**在面板机上跑演练先问用户**（它占 CPU、磁盘与一份解密的备份）。这一次 install 回不到旧版时的手动回滚见 RUNBOOK 第 21 章「旧装法的面板机第一次 install：手动回滚」。
+
 ## 发布后盯 30 分钟
 
 脚本的观察窗口只有几分钟。脚本成功后每 5 分钟跑一次 `check.sh`，共 30 分钟（用 building-schedules 或在本轮里间隔跑），对比发布前那一次。
@@ -99,6 +118,7 @@ bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
 **这一版是用 `deploy.sh install` 装上来的**：`rollback` 会拒绝（只换回程序会和新的单元、nginx 对不上），提示里给出回到上一版的命令。改跑：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh install <上一版>            # 上一版与当前迁移相同时
 PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <上一版>   # 要退迁移：先问用户
 ```

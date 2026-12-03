@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { adminNodeSchema, echSchema, nodesResponse, relaySchema, relaysResponse } from '../src/admin/screens/nodes/schemas'
+import { adminNodeSchema, echSchema, nodesResponse, relaySchema, relaysResponse, routeGroupsResponse } from '../src/admin/screens/nodes/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin nodes xb', () => {
@@ -170,5 +170,22 @@ describe('mock api · admin nodes xb', () => {
     expect(off.status).toBe(200)
     const get1 = echSchema.parse(await (await call('GET', `/v1/nodes/${echNode.id}/ech`)).json())
     expect(get1.enabled).toBe(false)
+  })
+
+  it('adds and removes nodes from route groups in a batch edit', async () => {
+    const groups = async () => routeGroupsResponse.parse(await (await call('GET', '/v1/route-groups')).json()).groups
+    const g = (await groups())[0]!
+    const rows = (await list()).filter((n) => !g.members.some((m) => m.id === n.id)).slice(0, 2)
+    const items = (rs: typeof rows) => rs.map((n) => ({ id: n.id, row_version: n.row_version }))
+    const conflict = await call('POST', '/v1/nodes/edit:batch', { items: items(rows), set: { route_groups_add: [g.id], route_groups_remove: [g.id] }, reason: '' }, 'rg-conflict')
+    expect(conflict.status).toBe(422)
+    expect(await conflict.json()).toMatchObject({ error: { fields: { route_groups: '同一个路由组不能既加入又移出' } } })
+    const add = await call('POST', '/v1/nodes/edit:batch', { items: items(rows), set: { route_groups_add: [g.id] }, reason: '' }, 'rg-add')
+    expect(add.status).toBe(200)
+    expect((await groups()).find((x) => x.id === g.id)!.members.map((m) => m.id)).toEqual(expect.arrayContaining(rows.map((n) => n.id)))
+    const fresh = (await list()).filter((n) => rows.some((r) => r.id === n.id))
+    const remove = await call('POST', '/v1/nodes/edit:batch', { items: items(fresh), set: { route_groups_remove: [g.id] }, reason: '' }, 'rg-remove')
+    expect(remove.status).toBe(200)
+    expect((await groups()).find((x) => x.id === g.id)!.members.some((m) => rows.some((r) => r.id === m.id))).toBe(false)
   })
 })

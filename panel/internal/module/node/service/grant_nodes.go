@@ -6,11 +6,13 @@ package service
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/aegispanel/aegis/internal/module/node/model"
+	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 )
 
 // NodeGrants 是名单与订阅线路要读的有效授权；*subsvc.Service 满足。
@@ -64,4 +66,76 @@ func displayOrName(n model.Node) string {
 		return *n.DisplayName
 	}
 	return n.Name
+}
+
+// PlanPoolAdmits 实现 subscription 的 GrantNodes 端口：逐问回答节点在不在这份订阅的套餐池里，与名单按池放行（poolRosters）
+// 同一套判断：账号是 active（ActiveUserGroups 里有它）；管理员的订阅进节点所在的每一个池（节点至少在一个池里）；
+// 其余要节点所在的池里有套餐（按版本找到）绑的池、且这个池的用户组限定放行账号的组（poolAdmits）。
+// 订阅本身在不在服务、strict 设备超限由调用方另判。只读，固定 5 次读（与问几个无关），不加行锁；扣量的事务里调。
+func (s *Service) PlanPoolAdmits(ctx context.Context, qs []subsvc.PlanPoolQuery) ([]bool, error) {
+	out := make([]bool, len(qs))
+	if len(qs) == 0 {
+		return out, nil
+	}
+	if s.users == nil || s.versions == nil || s.catalog == nil {
+		return nil, errDeliveryPortMissing
+	}
+	nodeIDs := make([]uuid.UUID, 0, len(qs))
+	userIDs := make([]uuid.UUID, 0, len(qs))
+	versionIDs := make([]uuid.UUID, 0, len(qs))
+	for _, q := range qs {
+		nodeIDs = append(nodeIDs, q.NodeID)
+		userIDs = append(userIDs, q.UserID)
+		versionIDs = append(versionIDs, q.PlanVersionID)
+	}
+	nodePools, err := s.repo.NodePoolIDs(ctx, uniqueUUIDs(nodeIDs))
+	if err != nil {
+		return nil, err
+	}
+	var pools []uuid.UUID
+	for _, ps := range nodePools {
+		pools = append(pools, ps...)
+	}
+	poolGroups, err := s.repo.PoolUserGroupIDs(ctx, uniqueUUIDs(pools))
+	if err != nil {
+		return nil, err
+	}
+	groups, err := s.users.ActiveUserGroups(ctx, uniqueUUIDs(userIDs))
+	if err != nil {
+		return nil, err
+	}
+	versions, err := s.versions.VersionsByIDs(ctx, uniqueUUIDs(versionIDs))
+	if err != nil {
+		return nil, err
+	}
+	planIDs := make([]uuid.UUID, 0, len(versions))
+	for _, v := range versions {
+		planIDs = append(planIDs, v.PlanID)
+	}
+	planPools, err := s.catalog.PlanPools(ctx, uniqueUUIDs(planIDs))
+	if err != nil {
+		return nil, err
+	}
+	for i, q := range qs {
+		inPools := nodePools[q.NodeID]
+		group, active := groups[q.UserID]
+		if len(inPools) == 0 || !active {
+			continue
+		}
+		if q.Admin {
+			out[i] = true
+			continue
+		}
+		v, ok := versions[q.PlanVersionID]
+		if !ok {
+			continue
+		}
+		for _, p := range planPools[v.PlanID] {
+			if slices.Contains(inPools, p) && poolAdmits(poolGroups[p], group) {
+				out[i] = true
+				break
+			}
+		}
+	}
+	return out, nil
 }

@@ -48,6 +48,7 @@ export const MODULES: Readonly<Record<ModuleKey, ModuleDef>> = {
     group: '订阅管理',
     tabs: [
       ['orders', '订单'],
+      ['nodes', '独立节点'],
       ['arrears', '待处理到账'],
       ['adjust', '收入调整'],
     ],
@@ -263,7 +264,7 @@ export const isPendingTab = (module: ModuleKey, tab: string | null): boolean => 
  * 「打开某一条」的详情页登记：键是「模块:页签」，没有页签的模块用模块名。
  * rest 非空即详情。只登记这几处——别的页签把 rest 当筛选范围用（如路由页的 rest 是路由组），不能写成「任何 rest 非空」。
  */
-const DETAIL_ROUTES: ReadonlySet<string> = new Set(['users:list', 'billing:orders', 'nodes:nodes', 'servers', 'plans'])
+const DETAIL_ROUTES: ReadonlySet<string> = new Set(['users:list', 'billing:orders', 'billing:nodes', 'nodes:nodes', 'servers', 'plans'])
 
 export function isDetailRoute(module: ModuleKey, tab: string | null, rest: readonly string[]): boolean {
   return rest.length > 0 && DETAIL_ROUTES.has(tab ? `${module}:${tab}` : module)

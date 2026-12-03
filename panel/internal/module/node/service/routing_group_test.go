@@ -38,6 +38,10 @@ func TestValidateGroupSettings(t *testing.T) {
 		{"检查地址 https", `{"members":["r1"],"probe_url":"https://example.com/"}`, true},
 		{"检查地址本机", `{"members":["r1"],"probe_url":"http://127.0.0.1/204"}`, true},
 		{"检查地址内网", `{"members":["r1"],"probe_url":"http://10.0.0.1/204"}`, true},
+		// 带 zone 的 IP 与节点端 parseProbeURL 同口径：去 zone 再判，非公网拒、公网收
+		{"检查地址带 zone 的未指定", `{"members":["r1"],"probe_url":"http://[::%25lo]/"}`, true},
+		{"检查地址带 zone 的 6to4 内网", `{"members":["r1"],"probe_url":"http://[2002:a00:1::%25eth0]/"}`, true},
+		{"检查地址带 zone 的公网", `{"members":["r1"],"probe_url":"http://[2001:4860:4860::8888%25eth0]/204"}`, false},
 		{"检查地址带账号", `{"members":["r1"],"probe_url":"http://u:p@example.com/"}`, true},
 		{"检查地址 localhost", `{"members":["r1"],"probe_url":"http://localhost:8080/204"}`, true},
 		{"检查地址 *.localhost（大写、末尾点）", `{"members":["r1"],"probe_url":"http://Probe.LOCALHOST./204"}`, true},

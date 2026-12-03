@@ -157,6 +157,26 @@ func (r *Repo) PoolMembers(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.U
 	return out, nil
 }
 
+// NodePoolIDs 批量读取各节点所属的权限组：节点 id → 池 id（按池 id 升序）；不属于任何组的节点不在 map 里。走 node_pool_members 主键。
+func (r *Repo) NodePoolIDs(ctx context.Context, nodeIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := make(map[uuid.UUID][]uuid.UUID)
+	if len(nodeIDs) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		NodeID uuid.UUID `gorm:"column:node_id"`
+		PoolID uuid.UUID `gorm:"column:pool_id"`
+	}
+	err := r.d.Conn(ctx).Raw(`SELECT node_id, pool_id FROM node_pool_members WHERE node_id IN ? ORDER BY node_id, pool_id`, nodeIDs).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.NodeID] = append(out[row.NodeID], row.PoolID)
+	}
+	return out, nil
+}
+
 // PoolUserGroupIDs 批量读取各池「仅限用户组」名单。
 func (r *Repo) PoolUserGroupIDs(ctx context.Context, poolIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
 	if len(poolIDs) == 0 {

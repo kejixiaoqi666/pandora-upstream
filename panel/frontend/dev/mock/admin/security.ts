@@ -1344,11 +1344,11 @@ const switches: Switch[] = [
   { code: 'release.security.insider_group', enabled: false, reason: '上线验收后打开' },
   { code: 'release.subscription.legacy_link', enabled: false, reason: '从 Xboard 迁入的站点才需要，按需打开' },
   { code: 'admin.writes', enabled: true, reason: null },
-  // 00207：新装种成暂停（原因与迁移同文）
+  // 00209：新装种成暂停（原因与迁移同文）
   { code: 'security.access_evidence', enabled: false, reason: '缺省关闭：要留证时在后台打开' },
   { code: 'security.device_probe', enabled: false, reason: '缺省关闭：要收设备特征时在后台打开' },
   { code: 'security.ip_intel_fetch', enabled: false, reason: '缺省关闭：要下载外部 IP 情报时在后台打开' },
-  // 00204：种成开启（有规则用到域名分类时才下载）
+  // 00206：种成开启（有规则用到域名分类时才下载）
   { code: 'node.geosite_fetch', enabled: true, reason: null },
 ]
 /** admin.writes 缺行视为开启（R58）；外壳 mock-api.ts 的只读门按它把非豁免写请求回 503 */

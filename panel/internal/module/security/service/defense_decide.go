@@ -72,7 +72,7 @@ func sourcePrefixOf(a netip.Addr) netip.Prefix {
 
 func defenseLevelOn(v string) bool { return v == DefenseModeMonitor || v == DefenseModeEnforce }
 
-// DecideDefense 跑一轮决策。节点防御缺省关（迁移 00207：新装和没用过的部署总开关是 off，已经在用的不动）：管理员在后台打开之前，这里每轮都跳过。
+// DecideDefense 跑一轮决策。节点防御缺省关（迁移 00209：新装和没用过的部署总开关是 off，已经在用的不动）：管理员在后台打开之前，这里每轮都跳过。
 func (s *Service) DecideDefense(ctx context.Context) (DecideResult, error) {
 	var res DecideResult
 	cfg, err := s.DefenseSettings(ctx)

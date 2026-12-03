@@ -54,6 +54,12 @@
   box-shadow: var(--lift);
 }
 
+/* 名字贴纸不被右边的事实挤得从字中间折行（手机上「东京专 / 线」）；长名字在六成宽里折 */
+.item > :first-child {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+
 .facts {
   display: block;
   margin-top: 4px;

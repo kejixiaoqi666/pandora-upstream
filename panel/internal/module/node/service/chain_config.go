@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -48,7 +49,9 @@ func chainLinkPassword(d PSKDeriver, linkNodeID uuid.UUID) (string, error) {
 
 // applyChainSections 给入口节点的文档加 chain 段并重算摘要。docs 是同一台服务器的文档；
 // 某个入口算不出 chain（没装配派生器）时把它记进 bad（节点 id → 原因），由调用方当跳过处理。
-func applyChainSections(docs []NodeConfigDoc, entries map[uuid.UUID][]repo.ChainEntryRow, d PSKDeriver) (bad map[uuid.UUID]string, err error) {
+// 组打开了路由开关时按 chain_route.go 注入路由组；注入不了的照旧原链式，原因记进 notes（入口节点 id → 原因）。
+func applyChainSections(docs []NodeConfigDoc, entries map[uuid.UUID][]repo.ChainEntryRow, d PSKDeriver, env chainRouteEnv) (bad, notes map[uuid.UUID]string, err error) {
+	notes = map[uuid.UUID]string{}
 	for i := range docs {
 		rows := entries[docs[i].NodeID]
 		if len(rows) == 0 {
@@ -78,27 +81,102 @@ func applyChainSections(docs []NodeConfigDoc, entries map[uuid.UUID][]repo.Chain
 			bad[docs[i].NodeID] = fmt.Sprintf("节点 %s 的链式组凭据生成失败: %v", docs[i].NodeID, failed)
 			continue
 		}
-		var cfg map[string]json.RawMessage
-		if err := json.Unmarshal(docs[i].JSON, &cfg); err != nil {
-			return nil, err
-		}
-		if err := mergeChainRouting(cfg, outs, routes); err != nil {
-			return nil, err
-		}
 		chain, err := json.Marshal(map[string]any{"group_id": rows[0].GroupID.String(), "members": members})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		cfg["chain"] = chain
-		body, err := json.Marshal(cfg)
+		plain, err := chainDoc(docs[i], outs, routes, chain, nil)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		docs[i].JSON = body
-		sum := sha256.Sum256(body)
-		docs[i].SHA256 = hex.EncodeToString(sum[:])
+		docs[i] = plain
+		routed, note, err := applyChainRouteGroups(plain, rows, env)
+		if err != nil {
+			return nil, nil, err
+		}
+		docs[i] = routed
+		if note != "" {
+			notes[docs[i].NodeID] = note
+		}
 	}
-	return bad, nil
+	return bad, notes, nil
+}
+
+// applyChainRouteGroups 按成员选的路由组逐个注入（按成员编号首次出现的顺序）；某个路由组注入失败或过不了能力门时
+// 跳过它（选它的落地照旧原链式），原因并进 note，别的路由组照常注入。
+func applyChainRouteGroups(doc NodeConfigDoc, rows []repo.ChainEntryRow, env chainRouteEnv) (NodeConfigDoc, string, error) {
+	var order []uuid.UUID
+	membersBy := map[uuid.UUID][]chainRouteMember{}
+	for _, r := range rows {
+		if r.RouteGroupID == nil {
+			continue
+		}
+		if _, seen := membersBy[*r.RouteGroupID]; !seen {
+			order = append(order, *r.RouteGroupID)
+		}
+		membersBy[*r.RouteGroupID] = append(membersBy[*r.RouteGroupID], chainRouteMember{code: r.Code, off: rulesOffSet(r.RouteRulesOff)})
+	}
+	var notes []string
+	injected := 0
+	for _, gid := range order {
+		g, ok := env.groups[gid]
+		if !ok {
+			continue // 组在两次读之间被删了：外键已置空，按没选处理
+		}
+		var cfg map[string]json.RawMessage
+		if err := json.Unmarshal(doc.JSON, &cfg); err != nil {
+			return NodeConfigDoc{}, "", err
+		}
+		rOuts, rRoutes, used, rerr := chainRouteSections(g, chainRoutePrefix(injected), membersBy[gid], docOutboundTags(cfg), env.resolve)
+		if rerr != nil {
+			notes = append(notes, chainRouteNote(rerr))
+			continue
+		}
+		if len(rRoutes) == 0 {
+			continue // 规则都被各落地关掉了：这个路由组不注入
+		}
+		routed, err := chainDoc(doc, rOuts, rRoutes, nil, used)
+		if err != nil {
+			return NodeConfigDoc{}, "", err
+		}
+		if env.gate != nil {
+			if reason := env.gate(routed); reason != "" {
+				notes = append(notes, chainRouteNotePrefix+reason)
+				continue
+			}
+		}
+		doc = routed
+		injected++
+	}
+	slices.Sort(notes)
+	return doc, strings.Join(slices.Compact(notes), "；"), nil
+}
+
+// chainDoc 在文档上接出站（接在已有出站后面）与规则（放在已有规则前面），chain 非空时写 chain 段，
+// 并进用到的规则集，重算摘要；返回新文档，不改入参。
+func chainDoc(doc NodeConfigDoc, outs, routes []any, chain json.RawMessage, used map[string]RuleSetData) (NodeConfigDoc, error) {
+	var cfg map[string]json.RawMessage
+	if err := json.Unmarshal(doc.JSON, &cfg); err != nil {
+		return NodeConfigDoc{}, err
+	}
+	if err := mergeChainRouting(cfg, outs, routes); err != nil {
+		return NodeConfigDoc{}, err
+	}
+	if chain != nil {
+		cfg["chain"] = chain
+	}
+	doc.RuleSets = slices.Clone(doc.RuleSets)
+	if err := mergeDocRuleSets(cfg, &doc, used); err != nil {
+		return NodeConfigDoc{}, err
+	}
+	body, err := json.Marshal(cfg)
+	if err != nil {
+		return NodeConfigDoc{}, err
+	}
+	doc.JSON = body
+	sum := sha256.Sum256(body)
+	doc.SHA256 = hex.EncodeToString(sum[:])
+	return doc, nil
 }
 
 // mergeChainRouting 把成员出站接到文档已有的出站后面，成员路由放在已有路由前面；文档没有 final 时补 direct。

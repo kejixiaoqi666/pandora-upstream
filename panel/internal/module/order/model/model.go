@@ -22,7 +22,7 @@ type Order struct {
 	WaivedAmount          decimal.Decimal `gorm:"column:waived_amount"`
 	// ExtendDays 是换套餐单（迁入订阅按估算折算）抵扣超出新价的部分折成的延长天数，履约时加在新周期期末上；其余订单恒为 0
 	ExtendDays int `gorm:"column:extend_days"`
-	// CreditEstimated 为真时这张换套餐单的抵扣是按迁入订阅估算的（00182）：算付费基数时扣掉抵扣，只计实付
+	// CreditEstimated 为真时这张换套餐单的抵扣是按迁入订阅估算的（00184）：算付费基数时扣掉抵扣，只计实付
 	CreditEstimated   bool            `gorm:"column:credit_estimated"`
 	TotalAmount       decimal.Decimal `gorm:"column:total_amount"`
 	BalanceApplied    decimal.Decimal `gorm:"column:balance_applied"`

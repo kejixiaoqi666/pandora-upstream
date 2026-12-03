@@ -311,15 +311,17 @@ func withRuleSets(doc NodeConfigDoc, supported func() bool, resolve ruleSetResol
 	if len(used) == 0 {
 		return doc, nil
 	}
-	refs := make(map[string]any, len(used))
-	list := make([]RuleSetData, 0, len(used))
-	for name, d := range used {
-		refs[name] = d.SHA256
-		if !slices.ContainsFunc(list, func(x RuleSetData) bool { return x.SHA256 == d.SHA256 }) {
-			list = append(list, d)
+	// 入口注入的路由组规则（chain_route.go）先于这里改写好了，rule_sets 与 RuleSets 里已有它们的：并进去，不覆盖
+	if prev, ok := m["rule_sets"].(map[string]any); ok {
+		for name, sum := range prev {
+			if _, dup := used[name]; !dup {
+				if i := slices.IndexFunc(doc.RuleSets, func(x RuleSetData) bool { return x.SHA256 == sum }); i >= 0 {
+					used[name] = doc.RuleSets[i]
+				}
+			}
 		}
 	}
-	slices.SortFunc(list, func(a, b RuleSetData) int { return strings.Compare(a.SHA256, b.SHA256) })
+	refs, list := docRuleSets(used)
 	m["rule_sets"] = refs
 	body, err := json.Marshal(m)
 	if err != nil {
@@ -330,6 +332,20 @@ func withRuleSets(doc NodeConfigDoc, supported func() bool, resolve ruleSetResol
 	doc.SHA256 = hex.EncodeToString(sum[:])
 	doc.RuleSets = list
 	return doc, nil
+}
+
+// docRuleSets 把用到的规则集翻成文档的 rule_sets（名字 → 摘要）与要随配置发的内容（按摘要去重、排序）。
+func docRuleSets(used map[string]RuleSetData) (map[string]any, []RuleSetData) {
+	refs := make(map[string]any, len(used))
+	list := make([]RuleSetData, 0, len(used))
+	for name, d := range used {
+		refs[name] = d.SHA256
+		if !slices.ContainsFunc(list, func(x RuleSetData) bool { return x.SHA256 == d.SHA256 }) {
+			list = append(list, d)
+		}
+	}
+	slices.SortFunc(list, func(a, b RuleSetData) int { return strings.Compare(a.SHA256, b.SHA256) })
+	return refs, list
 }
 
 // validateRouting 是写路由（全局、组、节点私有）的校验：validateRoutingInput 之外，域名表已有数据时核对 geosite 分类存在，

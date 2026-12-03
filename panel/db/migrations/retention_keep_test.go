@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// 00209：已在跑的库（有 7 天前、没有问题的流量上报）升级后「流量上报留档」保持 31 天；只有近几天的上报（新装不久）、
-// 或 7 天前的只剩有问题的上报（00198 起它们本来就留 31 天，跑过新程序的库里也有）照旧取代码缺省；管理员存过的值不动。
+// 00211：已在跑的库（有 7 天前、没有问题的流量上报）升级后「流量上报留档」保持 31 天；只有近几天的上报（新装不久）、
+// 或 7 天前的只剩有问题的上报（00200 起它们本来就留 31 天，跑过新程序的库里也有）照旧取代码缺省；管理员存过的值不动。
 // Down 只删本迁移种的那一行。在事务里执行 Up、Down 文本，结束回滚，不动维护库。
 func TestRetentionKeepTrafficReportsOnUpgrade(t *testing.T) {
 	ctx := context.Background()
@@ -17,7 +17,7 @@ func TestRetentionKeepTrafficReportsOnUpgrade(t *testing.T) {
 	if err := Up(ctx, db, 0); err != nil {
 		t.Fatal(err)
 	}
-	// 按名字找文件：迁移号与别的线撞号时会改（12-01 从 00207 顺延到 00209），名字不变
+	// 按名字找文件：迁移号与别的线撞号时会改（12-01 从 00207 顺延到 00209，12-02 再到 00211），名字不变
 	names, err := fs.Glob(files, "*_retention_keep_traffic_reports.sql")
 	if err != nil || len(names) != 1 {
 		t.Fatalf("找迁移文件：%v %v", names, err)
@@ -79,7 +79,7 @@ func TestRetentionKeepTrafficReportsOnUpgrade(t *testing.T) {
 	}
 	exec(`ROLLBACK TO SAVEPOINT fresh`)
 
-	// 7 天前的只有有问题的上报（已在新程序下清过一轮的库：00198 起有问题的上报不管设置都留 31 天）：不写。
+	// 7 天前的只有有问题的上报（已在新程序下清过一轮的库：00200 起有问题的上报不管设置都留 31 天）：不写。
 	// 不合规、名单外各测一次，判定里漏掉任一列就红
 	for _, c := range []struct {
 		name              string

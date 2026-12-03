@@ -50,6 +50,18 @@ type GrantNodes interface {
 	MarkUsersChanged(ctx context.Context)
 	// BumpUsersEpoch 立即推进名单纪元，失败返回错误（周期任务用）。
 	BumpUsersEpoch(ctx context.Context) error
+	// PlanPoolAdmits 逐问回答节点在不在这份订阅的套餐池里，与名单按池放行同一套判断（node 的 poolRosters：节点所在的池与套餐绑的池
+	// 有交集且池的用户组限定放行这个账号的组；管理员的订阅进节点所在的每一个池；账号不是 active 的为假）。只读、不加行锁。
+	// 扣量里独立节点授权用满或刚结束后迟到的流量用（charge.go）。
+	PlanPoolAdmits(ctx context.Context, qs []PlanPoolQuery) ([]bool, error)
+}
+
+// PlanPoolQuery 是 PlanPoolAdmits 的一问：这份订阅（属主、套餐版本、是不是管理员的）在节点 NodeID 上能不能按套餐池放行。
+type PlanPoolQuery struct {
+	NodeID        uuid.UUID
+	UserID        uuid.UUID
+	PlanVersionID uuid.UUID
+	Admin         bool
 }
 
 // UseGrantNodes 只在启动装配时调用（不并发安全）。
@@ -75,6 +87,8 @@ type NodeGrant struct {
 	RevokedAt *time.Time
 	// OrderID 是来源为 order 的授权最近一次购买或续费的订单
 	OrderID *uuid.UUID
+	// Traffic 是本期流量；空 = 不限额（流量记在所绑的那份套餐上）
+	Traffic *GrantTraffic
 }
 
 // NodeGrantInput 是新增授权的入参。ExpiresAt 为 nil 表示长期有效；备注最多 200 字。
@@ -120,8 +134,27 @@ func nodeGrantView(g model.NodeGrant, nodeName string, emails map[uuid.UUID]stri
 	return NodeGrant{
 		ID: g.ID, NodeID: g.NodeID, NodeName: nodeName, UserID: g.UserID, UserEmail: emails[g.UserID],
 		SubscriptionID: g.SubscriptionID, Source: g.Source, Status: g.Status, Effective: eff, ExpiresAt: g.ExpiresAt, Note: g.Note,
-		CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt, RevokedAt: g.RevokedAt, OrderID: g.OrderID,
+		CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt, RevokedAt: g.RevokedAt, OrderID: g.OrderID, Traffic: grantTrafficOf(g),
 	}
+}
+
+// GrantTraffic 是一条授权本期的流量（00183）：每月按购买时刻清零。
+type GrantTraffic struct {
+	Limit int64
+	Used  int64
+	// ResetAt 是下次清零时间（本期结束）
+	ResetAt time.Time
+}
+
+// Exhausted 报告本期流量已用完（节点暂停到下次清零）。
+func (t *GrantTraffic) Exhausted() bool { return t != nil && t.Used >= t.Limit }
+
+// grantTrafficOf 取授权的流量视图；不限额回 nil。
+func grantTrafficOf(g model.NodeGrant) *GrantTraffic {
+	if g.TrafficLimit == nil || g.TrafficPeriodEnd == nil {
+		return nil
+	}
+	return &GrantTraffic{Limit: *g.TrafficLimit, Used: g.TrafficUsed, ResetAt: *g.TrafficPeriodEnd}
 }
 
 // nodeGrantNames 批量取这些授权的节点展示名。
@@ -458,8 +491,17 @@ func (s *Service) ActiveGrantNodeIDs(ctx context.Context, subscriptionID uuid.UU
 }
 
 // ActiveGrantsByNodes 是这些节点此刻有效、已绑订阅的授权：节点 id → 订阅 id（按订阅 id 升序；node 拼名单用）。
+// 不限额的授权按套餐流量判，管理员不看套餐流量，所以读一次管理员名单（名单重建时才调，不在拉取路径上）。
 func (s *Service) ActiveGrantsByNodes(ctx context.Context, nodeIDs []uuid.UUID, now time.Time) (map[uuid.UUID][]uuid.UUID, error) {
-	return s.repo.ActiveGrantsByNodes(ctx, nodeIDs, now)
+	if len(nodeIDs) == 0 {
+		return map[uuid.UUID][]uuid.UUID{}, nil
+	}
+	admins, err := s.adminIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.repo.ActiveGrantsByNodes(ctx, nodeIDs, now, admins)
+	return out, subErr(err)
 }
 
 func nodeGrantAuditData(g *model.NodeGrant, nodeName string) map[string]any {

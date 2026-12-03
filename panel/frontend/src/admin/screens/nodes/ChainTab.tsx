@@ -4,11 +4,13 @@ import { useMemo, useState } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { Button, Checkbox, ConfirmModal, Empty, Input, Modal, QueryView, Select, Switch, Tag, useToast } from '../../../ui'
 import { EmptyArt, PageActions } from '../../kit'
-import { CHAIN_LINK_LABEL, CHAIN_LINK_PROTOCOLS, chainGroupSchema, memberLabel, parseFactor, chainMemberSchema, type ChainGroup, type ChainLinkProtocol, type ChainMember } from './chain'
+import { formatDateTime } from '../../../core/format'
+import { CHAIN_LINK_LABEL, CHAIN_LINK_PROTOCOLS, ROUTE_EXIT_LABEL, type RouteExit, chainGroupSchema, memberRoutePatch, routeSummary, memberLabel, parseFactor, chainMemberSchema, type ChainGroup, type ChainLinkProtocol, type ChainMember } from './chain'
 import { ChainMemberList } from './ChainMembers'
 import x from './infra.module.css'
 import css from './nodes.module.css'
-import { useChainGroups, useFailure, useIntentKey, useInvalidateNodes, useNodes } from './queries'
+import { ruleBrief } from './logic'
+import { useChainGroups, useFailure, useGroupRouting, useIntentKey, useInvalidateNodes, useNodes, useRouteGroups } from './queries'
 import { deletedResponse, okResponse, type NodeRow } from './schemas'
 
 /** 能当入口的协议（后端 service 同口径）：入口要在 443 上同端口服务多个落地 */
@@ -27,6 +29,8 @@ export function ChainTab() {
   const invalidate = useInvalidateNodes()
 
   const nodeById = useMemo(() => new Map((nodes.data?.nodes ?? []).map((n) => [n.id, n])), [nodes.data])
+  const routeGroups = useRouteGroups()
+  const routeGroupName = useMemo(() => new Map((routeGroups.data ?? []).map((r) => [r.id, r.name])), [routeGroups.data])
 
   const remove = useMutation({
     mutationFn: (g: ChainGroup) => api.delete(`v1/chain-groups/${g.id}`, deletedResponse, { body: { row_version: g.row_version } }).then(() => g),
@@ -74,6 +78,9 @@ export function ChainTab() {
                   <Switch aria-label={`启用链式组 ${g.name}`} checked={g.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(g)} />
                 </div>
                 <div className={x.cs}>入口：{nodeById.get(g.entry_node_id)?.name ?? '（入口节点已删除）'}</div>
+                {g.route_enabled && <div className={x.cs}>路由：{routeSummary(g.members, (id) => routeGroupName.get(id)) || '没有启用的落地'} · 各落地命中规则的流量走所选路由组的出站</div>}
+                {g.route_note && <div className={x.note}>{g.route_note}</div>}
+                {g.route_exits.length > 0 && <RouteExits exits={g.route_exits} />}
                 <Members group={g} nodeById={nodeById} allNodes={nodes.data?.nodes ?? []} entryIds={new Set(list.map((o) => o.entry_node_id))} />
                 <div className={x.cf}>
                   <span className={css.spacer} />
@@ -250,18 +257,26 @@ function EditModal({ group: g, onClose }: { group: ChainGroup; onClose: () => vo
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [rates, setRates] = useState<Record<string, string>>(() => Object.fromEntries(g.members.map((m) => [m.id, String(m.traffic_rate_factor)])))
   const [names, setNames] = useState<Record<string, string>>(() => Object.fromEntries(g.members.map((m) => [m.id, m.name ?? ''])))
+  const routeGroups = useRouteGroups()
+  const [picks, setPicks] = useState<Record<string, string>>(() => Object.fromEntries(g.members.map((m) => [m.id, m.route_group_id ?? ''])))
+  const [offs, setOffs] = useState<Record<string, string[]>>(() => Object.fromEntries(g.members.map((m) => [m.id, m.route_rules_off])))
+  const [routeOn, setRouteOn] = useState(g.route_enabled)
+  const anyPick = g.members.some((m) => picks[m.id])
 
   const save = useMutation({
     mutationFn: async () => {
       for (const m of g.members) {
         const factor = parseFactor(rates[m.id] ?? '')
         const memberName = (names[m.id] ?? '').trim()
-        const changed = factor !== m.traffic_rate_factor || memberName !== (m.name ?? '')
+        const route = memberRoutePatch(m, picks[m.id] ?? '', offs[m.id] ?? [])
+        const changed = factor !== m.traffic_rate_factor || memberName !== (m.name ?? '') || Object.keys(route).length > 0
         if (changed) {
-          await api.request(`v1/chain-members/${m.id}`, chainMemberSchema, { method: 'PATCH', body: { row_version: m.row_version, traffic_rate_factor: factor, name: memberName || null } })
+          await api.request(`v1/chain-members/${m.id}`, chainMemberSchema, { method: 'PATCH', body: { row_version: m.row_version, traffic_rate_factor: factor, name: memberName || null, ...route } })
         }
       }
-      if (name.trim() !== g.name) await api.request(`v1/chain-groups/${g.id}`, chainGroupSchema, { method: 'PATCH', body: { row_version: g.row_version, name: name.trim() } })
+      // 名称与路由总开关合成一次改组请求（先存完各落地的选择，打开时后端才看得到），没变就不发
+      const patch = { ...(name.trim() !== g.name ? { name: name.trim() } : {}), ...(routeOn !== g.route_enabled ? { route_enabled: routeOn } : {}) }
+      if (Object.keys(patch).length > 0) await api.request(`v1/chain-groups/${g.id}`, chainGroupSchema, { method: 'PATCH', body: { row_version: g.row_version, ...patch } })
     },
     onSuccess: () => {
       toast('链式组已保存')
@@ -278,6 +293,7 @@ function EditModal({ group: g, onClose }: { group: ChainGroup; onClose: () => vo
     if (!name.trim()) return setErrors({ name: '名称必填' })
     const bad = g.members.find((m) => parseFactor(rates[m.id] ?? '') === null)
     if (bad) return setErrors({ rates: `编号 ${bad.code} 的倍率要大于 0，最多两位小数` })
+    if (routeOn && !anyPick) return setErrors({ route_enabled: '先给落地选路由组再打开' })
     setErrors({})
     save.mutate()
   }
@@ -286,7 +302,7 @@ function EditModal({ group: g, onClose }: { group: ChainGroup; onClose: () => vo
     <Modal
       open
       onClose={onClose}
-      size={520}
+      size={640}
       title="编辑链式组"
       actions={
         <>
@@ -302,14 +318,82 @@ function EditModal({ group: g, onClose }: { group: ChainGroup; onClose: () => vo
       <div className={css.stack}>
         <Input label="名称" value={name} error={errors.name} disabled={save.isPending} onChange={(e) => setName(e.target.value)} />
         {g.members.map((m) => (
-          <div key={m.id} className={css.grid2}>
-            <Input label={`编号 ${m.code} 线路名（留空用落地节点名）`} value={names[m.id] ?? ''} disabled={save.isPending} onChange={(e) => setNames({ ...names, [m.id]: e.target.value })} />
-            <Input label="倍率" mono value={rates[m.id] ?? ''} disabled={save.isPending} onChange={(e) => setRates({ ...rates, [m.id]: e.target.value })} />
+          <div key={m.id} className={css.stack}>
+            <div className={css.grid3}>
+              <Input label={`编号 ${m.code} 线路名（留空用落地节点名）`} value={names[m.id] ?? ''} disabled={save.isPending} onChange={(e) => setNames({ ...names, [m.id]: e.target.value })} />
+              <Input label="倍率" mono value={rates[m.id] ?? ''} disabled={save.isPending} onChange={(e) => setRates({ ...rates, [m.id]: e.target.value })} />
+              <Select
+                label="路由组"
+                value={picks[m.id] ?? ''}
+                disabled={save.isPending}
+                onChange={(e) => {
+                  const next = { ...picks, [m.id]: e.target.value }
+                  setPicks(next)
+                  setOffs({ ...offs, [m.id]: [] })
+                  if (!g.members.some((o) => next[o.id])) setRouteOn(false)
+                }}
+                options={[{ value: '', label: '不选（全走落地）' }, ...(routeGroups.data ?? []).map((r) => ({ value: r.id, label: r.name }))]}
+              />
+            </div>
+            {picks[m.id] && <RuleChecks groupId={picks[m.id]!} off={offs[m.id] ?? []} disabled={save.isPending} onChange={(off) => setOffs({ ...offs, [m.id]: off })} />}
           </div>
         ))}
         {errors.rates && <span role="alert">{errors.rates}</span>}
         <div className={css.faint}>倍率只影响订阅里显示的数；扣量按入口节点的倍率，成员倍率暂不参与扣量。</div>
+        {errors.route_group_id && <span role="alert">{errors.route_group_id}</span>}
+        {errors.route_rules_off && <span role="alert">{errors.route_rules_off}</span>}
+        <Checkbox label="开启路由：各落地命中所选路由组规则的流量改走它的出站，没命中的、没选路由组的落地照旧去落地" checked={routeOn} disabled={save.isPending || !anyPick} onChange={(e) => setRouteOn(e.target.checked)} />
+        {errors.route_enabled && <span role="alert">{errors.route_enabled}</span>}
+        <div className={css.faint}>关掉开关就恢复原来的链式；路由组的规则和出站在「路由」里改。</div>
       </div>
     </Modal>
+  )
+}
+
+/** 一个落地在所选路由组里用哪些规则：默认全勾；不勾的规则这个落地不用，命中的流量照旧走落地本身 */
+function RuleChecks({ groupId, off, disabled, onChange }: { groupId: string; off: readonly string[]; disabled: boolean; onChange: (off: string[]) => void }) {
+  const routing = useGroupRouting(groupId)
+  if (routing.isPending) return <div className={css.faint}>正在读取路由组规则…</div>
+  if (routing.isError) return <div className={css.faint}>路由组规则读取失败，保存时不改这个落地的规则勾选</div>
+  const rules = routing.data.routes.filter((r) => r.enabled && r.key)
+  if (rules.length === 0) return <div className={css.faint}>这个路由组没有启用的规则</div>
+  const valid = new Set(rules.map((r) => r.key!))
+  const toggle = (key: string, on: boolean) => {
+    // 只保留路由组当前还有的键：规则改过后旧键作废，不再提交
+    const kept = off.filter((k) => valid.has(k) && k !== key)
+    onChange(on ? kept : [...kept, key])
+  }
+  return (
+    <div className={css.stack}>
+      <div className={css.faint}>这个落地用哪些规则（不勾的走落地本身）：</div>
+      {rules.map((r, i) => (
+        <Checkbox key={`${r.key}-${i}`} label={ruleBrief(r)} checked={!off.includes(r.key!)} disabled={disabled} onChange={(e) => toggle(r.key!, e.target.checked)} />
+      ))}
+    </div>
+  )
+}
+
+const EXIT_TONE: Record<RouteExit['state'], 'ok' | 'danger' | 'neutral'> = { ok: 'ok', down: 'danger', pending: 'neutral', unprobed: 'neutral' }
+
+/** 解锁出口状态：故障的出口规则暂停、走落地，恢复后自动注回 */
+function RouteExits({ exits }: { exits: RouteExit[] }) {
+  const down = exits.filter((e) => e.state === 'down')
+  return (
+    <div className={x.cs}>
+      解锁出口：
+      {exits.map((e) => (
+        <span key={e.tag} title={e.error || undefined}>
+          {' '}
+          <Tag tone={EXIT_TONE[e.state]}>
+            {e.tag} {ROUTE_EXIT_LABEL[e.state]}
+          </Tag>
+        </span>
+      ))}
+      {down.length > 0 && (
+        <div className={x.note}>
+          {down.map((e) => `${e.tag} 自 ${e.since ? formatDateTime(e.since) : '—'} 故障${e.error ? `（${e.error}）` : ''}`).join('；')}：指向它的规则已暂停，命中的流量走落地，恢复后自动打开。
+        </div>
+      )}
+    </div>
   )
 }

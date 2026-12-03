@@ -31,7 +31,7 @@ type Plan struct {
 	RowVersion       int64            `gorm:"column:row_version;default:1"`
 	CreatedAt        time.Time        `gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt        time.Time        `gorm:"column:updated_at;autoUpdateTime"`
-	// DeletedAt、DeletedBy 是软删（00192）：用过的套餐删除后留行，老用户跑到到期
+	// DeletedAt、DeletedBy 是软删（00194）：用过的套餐删除后留行，老用户跑到到期
 	DeletedAt *time.Time `gorm:"column:deleted_at"`
 	DeletedBy *uuid.UUID `gorm:"column:deleted_by;type:uuid"`
 }

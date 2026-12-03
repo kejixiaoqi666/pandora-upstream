@@ -14,6 +14,7 @@
 - 改库之前先备份：`sudo /opt/pandora/deploy/backup-postgres.sh --local-only`（只存本地、不传异地，几十秒；输出里有 `backup complete: <路径>`）。它是核心备份：遥测明细（流量曲线、访问留证、拉取日志、风控与防御统计）只带表结构。要整库回退点（例如整理大表、动遥测表之前）用 `--full`，放在备份目录的 `full/` 里。异地备份由每天一次的 `pandora-backup.timer` 负责，不要为了改库去手动起 `pandora-backup.service`（它会连异地一起传，慢得多）。
 - 先想清楚影响面：重启 `pandora-serve` 会断开正在进行的请求、实时推送和全部节点的 gRPC 会话（节点几秒内自己重连）；重启 PostgreSQL 或 Redis 期间整个面板不可用。
 - 不手改订单、支付、账本、审计这几类表。它们有守卫触发器和只追加约束，绕过去会让账对不上。
+- 会改状态的命令块第一行是防误执行头：shell 块是 `exit 1  # 示例，勿执行：…`，SQL 块是 `\quit  -- 示例，勿执行：…`（psql 读到 `\quit` 就退出；`exit 1` 在 psql 里只是一句语法错，后面照跑）。整块被误当成脚本跑时在第一行就停下。照着做时把要跑的那一条单独拿出来、换掉 `<…>`；只读的块不带头。从 orb 经 ssh 连面板机（主机别名 prod）的块不论读写都带头（prod-ops skill）。守卫：`.github/scripts/docs-check.sh` 第 5 项，按写法认（停起服务、恢复备份、迁移、写库、删、挪、换文件、改配置等），认不出的新写法靠评审，并补进它的 `HOST_WRITE`。
 
 **口令不进命令行。** `/etc/pandora/secrets.env`（服务的连接串、主密钥、JWT 密钥）与 `/etc/pandora/deploy.env`（部署脚本用的超级用户口令、迁移连接串、告警与备份设置）都只给 root 读，不要 `cat` 它们；口令只经标准输入或 0600 文件传，不要写成命令参数（会进 `ps` 和 shell 历史）。
 
@@ -199,6 +200,7 @@ pg -c "SELECT occurred_at, data->>'reason' AS reason FROM audit_events WHERE act
 - **【写】** 重置口令。会吊销这个账号的全部会话，并清掉登录失败暂停。口令只经标准输入：
 
   ```bash
+  exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
   read -rsp '新密码：' p && echo && printf '%s\n' "$p" | sudo systemd-run --pipe --quiet --uid=pandora \
     -p EnvironmentFile=/etc/pandora/secrets.env /opt/pandora/bin/pandora admin reset-password --email <管理员邮箱> --password-stdin; unset p
   ```
@@ -347,6 +349,7 @@ echo | openssl s_client -connect <面板地址>:443 -servername <面板域名> 2
 2. **【写】** 修好之后立即续一次。证书没换就不 reload：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo systemctl start pandora-tls-renew.service      # 等价于 edge-tls.sh renew
    sudo /opt/pandora/deploy/edge-tls.sh status
    ```
@@ -517,6 +520,7 @@ echo | openssl s_client -connect <面板地址>:443 -servername <面板域名> 2
 1. **【写】** 先取消、再终止。取消只停当前语句，终止会断开连接、回滚它的事务：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    pg -c "SELECT pg_cancel_backend(<pid>);"
    pg -c "SELECT pg_terminate_backend(<pid>);"   # 取消不管用时
    ```
@@ -582,8 +586,8 @@ pg -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FRO
 带 `--local-only` 跑（改库前用）只做 0–3 与 6：不传异地、不跑异地 hook、不做每周全量。异地一天只传定时那一次。带 `--full` 只做一份全量（0–3，放 `full/`）。
 
 **只用核心备份恢复的后果**：计费、余额、订阅、订单都完整；流量曲线、访问留证、拉取日志、风控评分、防御统计从空开始，在线设备数要重新攒。要整库回到某个时刻就用 `full/` 或 `pre-upgrade/` 里的全量。流量上报的去重键 `node_traffic_report_keys` 在核心备份里，恢复后节点重发确认丢失的那一份不会再扣。两个限制：
-- 带去重键的版本（迁移 00202）之前做的核心备份里没有去重键。升级后拿这样的旧备份恢复，节点 48 小时内的重发认不出来，每台服务器会多扣最后一份没确认的上报。
-- 只用核心备份恢复后 3 天内，`pandora migrate down` 退不过 00202：留档表是空的、去重键还在，退回旧版就只剩空的留档表去重，节点重发会再扣一次，迁移会拒绝（报「拒绝回退 00202」，报错正文里写着最早什么时候能退）。脚本回退时这一步被拒，服务是停着的：**不要恢复升级前的备份**，按第 22 章「迁移 00202 退不回去」先把服务起回来，再等到时间或补空留档后重退。
+- 带去重键的版本（迁移 00204）之前做的核心备份里没有去重键。升级后拿这样的旧备份恢复，节点 48 小时内的重发认不出来，每台服务器会多扣最后一份没确认的上报。
+- 只用核心备份恢复后 3 天内，`pandora migrate down` 退不过 00204：留档表是空的、去重键还在，退回旧版就只剩空的留档表去重，节点重发会再扣一次，迁移会拒绝（报「拒绝回退 00204」，报错正文里写着最早什么时候能退）。脚本回退时这一步被拒，服务是停着的：**不要恢复升级前的备份**，按第 22 章「迁移 00204 退不回去」先把服务起回来，再等到时间或补空留档后重退。
 
 **升级前备份。** 安装器（`install.sh` 升级时的 [4/8]）停服后写一份整库备份到 `pre-upgrade/`，走同一套 zstd、age 加密、解开核目录、校验文件、封条，不传异地，没有明文落盘；新的一份核过之后才清旧的（留最新 2 份、超过 7 天的删），以前的明文 `pre-upgrade-*.dump` 一并删掉。恢复与校验同下面，`--archive` 指向 `pre-upgrade/` 里那份。
 
@@ -621,6 +625,7 @@ ls -lt "$(sudo /opt/pandora/bin/pandora backup dir)" | head
 4. 校验最新一份（以 root 跑，读 `/etc/pandora/deploy.env`）：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo /opt/pandora/deploy/verify-backup.sh /var/backups/pandora/pandora-postgres-<时间>.dump.age
    ```
 
@@ -639,6 +644,7 @@ ls -lt "$(sudo /opt/pandora/bin/pandora backup dir)" | head
 先恢复到一个新库核对（不碰线上）：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 sudo env PANDORA_RESTORE_CONFIRM=RESTORE:pandora_recovery /opt/pandora/deploy/restore-postgres.sh \
   --archive /var/backups/pandora/pandora-postgres-<时间>.dump.age --target-db pandora_recovery
 ```
@@ -646,6 +652,7 @@ sudo env PANDORA_RESTORE_CONFIRM=RESTORE:pandora_recovery /opt/pandora/deploy/re
 **【写】** 覆盖线上库（`config.yaml` 指向的那个库）要多两道确认，脚本会先停住并屏蔽 `pandora-serve`、`pandora-worker`、`pandora-backup`、`pandora-health`，关上库的连接闸门，恢复成功才放开；中途失败保持停服与闸门关闭，提示照实说（旧库已删时会说它没了）：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 sudo env PANDORA_RESTORE_CONFIRM=RESTORE:pandora \
   PANDORA_RESTORE_EXISTING_CONFIRM=OVERWRITE_EXISTING:pandora \
   PANDORA_RESTORE_PRODUCTION_CONFIRM=OVERWRITE_CONFIGURED_DATABASE:pandora \
@@ -691,6 +698,7 @@ sudo systemd-run --pipe --quiet --uid=pandora -p EnvironmentFile=/etc/pandora/se
 - 往回退过 00179（`00179_plan_max_conns`）时：这个迁移是原样收编的、文件冻结，它的 Down 没有设锁超时，`DROP COLUMN` 会排在长事务（包括正在跑的 `pg_dump`）后面、等的时候堵住所有读写 `plan_versions` 的请求。退这一步时用环境变量 `PGOPTIONS` 给迁移连接设锁超时（口令照旧只在 EnvironmentFile 里），不要手工执行 Down、改 `goose_db_version`（迁移账表按 goose 的行对账，第 23 章）：
 
   ```bash
+  exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
   sudo systemd-run --pipe --quiet --uid=pandora -E PGOPTIONS='-c lock_timeout=5s' \
     -p EnvironmentFile=/etc/pandora/secrets.env -p EnvironmentFile=/etc/pandora/deploy.env \
     /opt/pandora/bin/pandora migrate down
@@ -702,15 +710,15 @@ sudo systemd-run --pipe --quiet --uid=pandora -p EnvironmentFile=/etc/pandora/se
 
 迁移本身报错（约束不满足、守卫拒绝），或 Down 被拒：带上完整输出和 `migrate status`，提给开发。
 
-### 收编过朋友迁移的库（00178–00181）升级之前
+### 收编过朋友迁移的库（00178–00183）升级之前
 
-库里已执行过朋友那边的 00178（分流规则审计）、00179（套餐版本连接数上限）、00180 与 00181（链式组的路由组）时，升级到收编了它们的版本之前先做三条预检（只读）。链式组路由组那条不为 0 就停下，不按这个方案升级，先问用户。审计那条不为 0 也不停，只记下行数供升级后对账，原因：00206 起面板接手这三张表（登记审计名、命中入账、保留期清理），表结构与朋友那边相同，已有的审计名、编号与命中照常沿用，不会被丢弃或重新编号，留在库里也不再是没人管的数据。连接数上限那条只用于提示，不为 0 也照常升级（见 SQL 后面的说明）。从预检到升级期间停写：
+库里已执行过朋友那边的 00178（分流规则审计）、00179（套餐版本连接数上限）、00180–00182（链式组的路由组）时，升级到收编了它们的版本之前先做三条预检（只读）。审计那条不为 0 也不停，只记下行数供升级后对账，原因：00208 起面板接手这三张表（登记审计名、命中入账、保留期清理），表结构与朋友那边相同，已有的审计名、编号与命中照常沿用，不会被丢弃或重新编号，留在库里也不再是没人管的数据。链式组路由组那条也不停（Y1 起面板读写并下发，与朋友那边同一口径），记下行数，升级后到后台链式组页逐个看开着路由的组：没有「路由组没有生效」的原因、各解锁出口不是故障。连接数上限那条只用于提示，不为 0 也照常升级（见 SQL 后面的说明）。从预检到升级期间停写：
 
 ```sql
--- 分流规则审计（00178）：00206 起面板读写（审计名、命中入账、保留期清理）；彻底删除用户由 00201 清 audit_daily
+-- 分流规则审计（00178）：00208 起面板读写（审计名、命中入账、保留期清理）；彻底删除用户由 00203 清 audit_daily
 SELECT (SELECT count(*) FROM audit_names), (SELECT count(*) FROM audit_reports), (SELECT count(*) FROM audit_daily),
        (SELECT count(*) FROM node_routes WHERE audit_id IS NOT NULL);
--- 链式组的路由组（00180、00181）：面板不读不下发，入口不再按路由组分流，命中规则的流量也去落地
+-- 链式组的路由组（00180–00182）：面板照常读写并注入入口配置；记下数，升级后在后台核对各组路由生效
 SELECT (SELECT count(*) FROM chain_groups WHERE route_enabled), (SELECT count(*) FROM chain_members WHERE route_group_id IS NOT NULL);
 ```
 
@@ -728,13 +736,13 @@ SELECT p.name, v.version, v.status, v.max_conns
 - 升级后告诉运营：查出来的这几个套餐，用户同时开的连接数会受限（新节点上）；要放开就在后台把这个套餐的上限清空并发布新版本（订阅老用户下个周期切换，勾「同时更新老用户」当场切）。
 - 只有要升到的版本还没收编这个功能（没有「同时连接数上限」字段）时，这个值才不下发、下次发布新版本会变空；那种情况先问用户。
 
-升级后对账：`node_routes` 里带 `audit_id` 的规则在后台路由页的「审计名」列显示原名字，安全「日志 › 高级 › 规则审计」能看到升级前的命中（保留 90 天）。00206 之后 `audit_reports` 只能插入、`audit_daily` 不能删，过期行由每天的保留期清理经 `purge_audit_reports`（35 天）、`purge_audit_daily`（90 天）删；00206 在挂守卫之前自动删掉已彻底删除用户（`purged_identities` 有记录）名下保留订阅的 `audit_daily` 行：朋友那边 00201 之前彻底删过的人，订阅因订单或礼品卡引用还留着时，这些行能经 `node_uid` → 订阅 → 账号对回他，不能等 90 天过期；没删过人的库什么也不删，不用人工清。找不到订阅的孤儿行（`node_uid` 在 `subscriptions` 里查不到的）对不回人，不影响读，等它过期。
+升级后对账：`node_routes` 里带 `audit_id` 的规则在后台路由页的「审计名」列显示原名字，安全「日志 › 高级 › 规则审计」能看到升级前的命中（保留 90 天）。00208 之后 `audit_reports` 只能插入、`audit_daily` 不能删，过期行由每天的保留期清理经 `purge_audit_reports`（35 天）、`purge_audit_daily`（90 天）删；00208 在挂守卫之前自动删掉已彻底删除用户（`purged_identities` 有记录）名下保留订阅的 `audit_daily` 行：朋友那边 00203 之前彻底删过的人，订阅因订单或礼品卡引用还留着时，这些行能经 `node_uid` → 订阅 → 账号对回他，不能等 90 天过期；没删过人的库什么也不删，不用人工清。找不到订阅的孤儿行（`node_uid` 在 `subscriptions` 里查不到的）对不回人，不影响读，等它过期。
 
-朋友那边的程序没有迁移账表，`migrate verify` 报 `needs-confirmation <库里最高号>`（库到 00181 时是 181）：按第 23 章只读核对后设 `PANDORA_MIGRATIONS_VERIFIED=<那个数>`，`up` 接着执行 00182 起的迁移，包括顺延到 00207、00208 的两个按在用种开关的迁移（判定的是升级这一刻的数据）。
+朋友那边的程序没有迁移账表，`migrate verify` 报 `needs-confirmation <库里最高号>`（库到 00183 时是 183）：按第 23 章只读核对后设 `PANDORA_MIGRATIONS_VERIFIED=<那个数>`，`up` 接着执行 00184 起的迁移，包括顺延到 00209、00210 的两个按在用种开关的迁移（判定的是升级这一刻的数据）。
 
-### 升级到带套餐软删（迁移 00192）的版本之前
+### 升级到带套餐软删（迁移 00194）的版本之前
 
-00192 把「带当前版本的草稿套餐」（00113 把原来的归档套餐改成了这种草稿）一律转成已删除：从后台默认列表消失、不能再编辑，老用户用到到期、不能续费。升级前先只读看一眼会转哪些，有拿不准的（比如 00113 之后有人把某个套餐手动改回草稿准备再卖）先问开发，不要等迁移跑完再补救。都是只读查询，用 `pandora_owner` 或 postgres 在面板库里跑：
+00194 把「带当前版本的草稿套餐」（00113 把原来的归档套餐改成了这种草稿）一律转成已删除：从后台默认列表消失、不能再编辑，老用户用到到期、不能续费。升级前先只读看一眼会转哪些，有拿不准的（比如 00113 之后有人把某个套餐手动改回草稿准备再卖）先问开发，不要等迁移跑完再补救。都是只读查询，用 `pandora_owner` 或 postgres 在面板库里跑：
 
 ```sql
 -- 会被转成已删除的套餐，以及每个还有多少生效订阅（这些用户到期后不能续费）
@@ -758,12 +766,12 @@ SELECT pnp.pool_id, p.name
  WHERE p.status = 'draft' AND p.current_version_id IS NOT NULL;
 ```
 
-### 带节点付费段记录（迁移 00203）的版本，只回滚程序、不退迁移时
+### 带节点付费段记录（迁移 00205）的版本，只回滚程序、不退迁移时
 
-00203 建 `order_node_periods`：新版程序在节点单履约时记下这单实际加上的那一段，删节点退款按它算；升级时从订单与授权变更审计回填存量。旧版程序不认识这张表，回滚期间履约的节点单**不会记段**，回到新版后也不会自动补上：这些单只能按兼容口径估（只会多退、不会少退——唯一的例外是按分截断，一串 k 张没记段的单最多比真实少 k − 1 分；逐单不超过它自己的实付；授权还有效时多半会挡删服务器，要到节点页逐个删，见 `.agents/rules/module-order.md`「删节点时的节点授权退款」）。二选一：
+00205 建 `order_node_periods`：新版程序在节点单履约时记下这单实际加上的那一段，删节点退款按它算；升级时从订单与授权变更审计回填存量。旧版程序不认识这张表，回滚期间履约的节点单**不会记段**，回到新版后也不会自动补上：这些单只能按兼容口径估（只会多退、不会少退——唯一的例外是按分截断，一串 k 张没记段的单最多比真实少 k − 1 分；逐单不超过它自己的实付；授权还有效时多半会挡删服务器，要到节点页逐个删，见 `.agents/rules/module-order.md`「删节点时的节点授权退款」）。二选一：
 
-- 回滚时连迁移一起退（`upgrade.sh` 自动回滚就是这样；手动 `rollback` 带 `PANDORA_UPGRADE_CONFIRM_DOWN=1`）。之后再升级时 00203 重新跑一遍回填，回滚期间的单只要审计对得上就能恢复。
-- 只回滚程序、迁移留着：接受回滚期间的节点单按兼容口径退。回到新版后要补，可以（00203 还是最高号时）先 `pandora migrate down` 退掉它、再 `migrate up` 重新回填（同样先备份；Down 会删掉表里已记的段，Up 从审计重算，审计对不上的那几单同样走兼容口径）。
+- 回滚时连迁移一起退（`upgrade.sh` 自动回滚就是这样；手动 `rollback` 带 `PANDORA_UPGRADE_CONFIRM_DOWN=1`）。之后再升级时 00205 重新跑一遍回填，回滚期间的单只要审计对得上就能恢复。
+- 只回滚程序、迁移留着：接受回滚期间的节点单按兼容口径退。回到新版后要补，可以（00205 还是最高号时）先 `pandora migrate down` 退掉它、再 `migrate up` 重新回填（同样先备份；Down 会删掉表里已记的段，Up 从审计重算，审计对不上的那几单同样走兼容口径）。
 
 ---
 
@@ -893,6 +901,7 @@ ss -lntup | grep -E ':<端口>\b'     # 谁占着这个端口
 ### 怎么确认
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 # 根路径应回 404（说明 443 块已生效、证书可用）
 curl -s -o /dev/null -w '%{http_code}\n' https://<订阅域名>/
 # 用自己的一条订阅链接（换成订阅域名）应回 200
@@ -927,24 +936,28 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
    ```
 3. **【写】先渲染出 80**（供 ACME HTTP-01 校验）：
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo /opt/pandora/deploy/edge-tls.sh apply
    ```
    此时该域名仅有 80 端口，且已配置 `/.well-known/acme-challenge/` 目录指向 `/var/www/pandora-acme`。
 4. **【写】申请并放置证书**：
    - 方式一（使用 certbot webroot 申请并软链接）：
      ```bash
+     exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
      sudo certbot certonly --webroot -w /var/www/pandora-acme -d sub-a.example.com --deploy-hook 'systemctl reload nginx'
      sudo install -d -m 0755 /etc/pandora/tls/sub
      sudo ln -sfn /etc/letsencrypt/live/sub-a.example.com /etc/pandora/tls/sub/sub-a.example.com
      ```
    - 方式二（自备证书）：
      ```bash
+     exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
      sudo install -d -m 0755 /etc/pandora/tls/sub/sub-a.example.com
      # 将 fullchain.pem 与 privkey.pem 放入该目录，私钥权限收紧
      sudo chmod 0600 /etc/pandora/tls/sub/sub-a.example.com/privkey.pem
      ```
 5. **【写】重新渲染生效**：
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo /opt/pandora/deploy/edge-tls.sh apply
    ```
    此时检测到证书存在，将同时渲染 443 块并重载 nginx。
@@ -971,6 +984,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 2. **【写】nginx 先放出 80**（给 Let's Encrypt 的 HTTP-01 校验用；没有这一步，新域名的 80 会落到默认 server 回 444）。新建一个 `render-nginx.sh` 不管的文件 `pandora.site-domain.conf`（文件名必须排在 `pandora.conf` 之后：`conf.d/*.conf` 按文件名顺序加载，复制过去的 443 块引用 `pandora.conf` 顶部定义的 `log_format pandora_safe`，排在前面 `nginx -t` 会报 unknown log format，而且新域名会顶替成 443 的缺省 server），内容照 `/etc/nginx/conf.d/pandora.conf` 里面板地址那个 80 的 server 块原样复制，只把 `server_name` 换成新域名：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo grep -n 'server_name' /etc/nginx/conf.d/pandora.conf     # 找到面板地址的 80 与 443 两个块
    sudoedit /etc/nginx/conf.d/pandora.site-domain.conf             # 粘进 80 块，server_name 改成新域名
    sudo nginx -t && sudo systemctl reload nginx
@@ -980,6 +994,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 3. **【写】证书**：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo certbot certonly --webroot -w /var/www/pandora-acme -d <新域名> --deploy-hook 'systemctl reload nginx'
    ```
 
@@ -987,6 +1002,7 @@ sudo /opt/pandora/deploy/edge-tls.sh apply
 4. **【写】nginx 再放出 443**：把 `pandora.conf` 里面板地址那个 443 的 server 块也复制进 `pandora.site-domain.conf`，改三处：`server_name` 换成新域名；删掉 `listen 127.0.0.1:9080;` 那一行（本机运维入口只留一个）；`ssl_certificate` / `ssl_certificate_key` 换成 `/etc/letsencrypt/live/<新域名>/fullchain.pem` 与 `privkey.pem`。后台前缀等其余内容不动。
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    sudo nginx -t && sudo systemctl reload nginx
    curl -s https://<新域名>/v1/site-config                          # 应回 {"registration_mode":…} 这样的 JSON
    ```
@@ -1077,6 +1093,7 @@ SQL
 - 确认分录是对的、只是缓存坏了，就**【写】**按分录校准缓存。校准不留审计，先把科目 id、`cached`、`from_entries` 和原因记进运维记录。用户类科目（`user_balance`、`user_commission_available` 等）`from_entries` 比 `cached` 小时，往下校准等于扣用户能用的钱，万一是分录缺了就扣错了：这种情况不自己校准，升级处理。行锁挡住同时记账。用户类科目算出来是负数时，`ledger_accounts_user_nonnegative` 会拒绝，说明分录本身有问题，这时升级处理。
 
 ```sql
+\quit  -- 示例，勿执行：替换 <…> 后进 pg 交互会话逐条粘贴，看清每条的输出再往下
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT id, account_type, balance FROM ledger_accounts WHERE id = '<科目 id>' FOR UPDATE;
@@ -1216,6 +1233,7 @@ SQL
 - 条目是 `pending` 但还没待复核：先**【写】**把它转成待复核，再到同一页去作废。
 
 ```sql
+\quit  -- 示例，勿执行：替换 <…> 后进 pg 交互会话逐条粘贴，看清每条的输出再往下
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT id, status, review_required FROM commission_entries WHERE id = '<条目 id>' FOR UPDATE;
@@ -1264,6 +1282,7 @@ SQL
 - 有兑换流水，码上的状态或兑换人不对：**【写】**按流水把码改回来。
 
 ```sql
+\quit  -- 示例，勿执行：替换 <…> 后进 pg 交互会话逐条粘贴，看清每条的输出再往下
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT c.id, c.status, c.used_by, r.user_id, r.redeemed_at
@@ -1281,6 +1300,7 @@ COMMIT;
 - 码标了 `used`、没有兑换流水，而且上面第二、三、四条**都**查不到：用户没拿到东西，**【写】**把码放回未使用，让用户重新兑换。只要有一条查得到，奖励可能已经发了（加时长、加流量、重置流量和套餐卡不记账本），放回去会让用户再拿一份：码保持 `used`，升级处理。
 
 ```sql
+\quit  -- 示例，勿执行：替换 <…> 后进 pg 交互会话逐条粘贴，看清每条的输出再往下
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT id, status, used_by, used_at FROM gift_card_codes WHERE id = '<码 id>' FOR UPDATE;
@@ -1486,6 +1506,7 @@ go run ./release/signmanifest -gen /tmp/pdnd-signing   # 写出 /tmp/pdnd-signin
 助手报 `rollback_failed`，或升级成功后才发现新版有问题，在节点机上以 root：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 systemctl stop pandora-native-upgrade.path pandora-native-upgrade.service   # 先停助手，免得它同时在动
 sha256sum /usr/local/bin/pandora-native /usr/local/bin/pandora-native.prev  # 记下两者，确认 .prev 是想要的旧版
 ```
@@ -1493,6 +1514,7 @@ sha256sum /usr/local/bin/pandora-native /usr/local/bin/pandora-native.prev  # �
 1. **【写】** 装回 `.prev`（会断开这台节点上的用户连接）：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    install -m 0755 -o root -g root /usr/local/bin/pandora-native.prev /usr/local/bin/pandora-native.new
    mv -f /usr/local/bin/pandora-native.new /usr/local/bin/pandora-native
    systemctl reset-failed pandora-native; systemctl restart pandora-native
@@ -1502,6 +1524,7 @@ sha256sum /usr/local/bin/pandora-native /usr/local/bin/pandora-native.prev  # �
 2. **【写】** 清掉半截的升级状态，再把助手打开：
 
    ```bash
+   exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
    rm -f /var/lib/pandora-native-upgrade/*
    rm -f /var/lib/pandora-native/upgrade/{request,next,next.tmp,manifest.json,manifest.json.sig,applying,healthy}
    systemctl reset-failed pandora-native-upgrade.path pandora-native-upgrade.service   # 撞过触发上限的 path 单元不清掉就起不来
@@ -1640,6 +1663,7 @@ sudo grep '人机验证' /var/log/pandora/serve.log | tail -n 20
 **处理。** **【写】** 管理员进不去后台时，在面板机上关掉人机验证（注册、找回、登录一起关；站点密钥和 secret 保留）：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 pandora-as-service admin disable-captcha   # 包装写法见「约定」
 ```
 
@@ -1654,6 +1678,7 @@ pandora-as-service admin disable-captcha   # 包装写法见「约定」
 **1. 先让面板看到真实来源地址。** 在面板机上：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 sudo /opt/pandora/deploy/update-cloudflare-realip.sh
 sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -1697,6 +1722,7 @@ sudo nginx -t && sudo systemctl reload nginx
 **手工跑 / 查看**
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 sudo /opt/pandora/deploy/update-geoip.sh          # 立刻装一次钉住的 DB-IP（多跑无害，已是钉住的版本会跳过）
 systemctl list-timers pandora-geoip.timer         # 下次什么时候跑
 journalctl -u pandora-geoip.service -n 50 --no-pager
@@ -1723,7 +1749,7 @@ grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip
 **分流条件用到的两份数据**（路由规则的「国家/地区」「域名分类」，由面板展开成规则集下发给节点，节点不带库）：
 
 - 国家/地区（geoip）：用上面那份 DB-IP 城市库按国家导出网段（`panel/internal/pkg/geoip/countries.go`，serve 进程在后台算，整库遍历约十秒，只算规则里用到的国家；库换了自动重算）。没有城市库时用了这个条件的节点不下发并在后台写原因，库放上后几分钟内（serve 每 5 分钟看一次库文件）自动接上、重算下发，不用重启；还在算时用了这个条件的节点暂缓下发新配置（照旧跑现有配置，同一台服务器上别的节点照常下发；后台节点列表显示「暂缓下发」）。`private` 是固定的内网与保留网段，不读库。授权同上（CC BY 4.0）。
-- 域名分类（geosite）：v2fly 社区域名表 `dlc.dat`（`https://github.com/v2fly/domain-list-community`，MIT 许可），worker 只在有启用的路由规则用到域名分类时才从 GitHub Releases 下载（每 10 分钟看一次，有数据后每 6 小时比一次发布处的 `.sha256sum`，没变不下载），核校验和、完整解析、分类数不少于 500、条目缩水不超过三成才替换；存在库里 `ip_intel_datasets`（source = `geosite`，gzip 原文，留生效版与上一版），状态在 `ip_intel_status`。后台开关「暂停下载域名分类数据」（`node.geosite_fetch`，迁移 00204 种为开启）关掉后不出网，已下载的照用。发布处的校验和只证明下载完整，不证明来源可信：信任边界是 GitHub 上的 v2fly 仓库。还没下载到时，用了域名分类的节点暂缓下发新配置（照旧跑现有配置，同一台服务器上别的节点照常下发）；后台节点列表把它显示成「暂缓下发」，并带上次下载失败的原因（`ip_intel_status.last_error`，跳转地址的查询串已去掉）。拼错的分类名在有数据后保存规则时回 422。
+- 域名分类（geosite）：v2fly 社区域名表 `dlc.dat`（`https://github.com/v2fly/domain-list-community`，MIT 许可），worker 只在有启用的路由规则用到域名分类时才从 GitHub Releases 下载（每 10 分钟看一次，有数据后每 6 小时比一次发布处的 `.sha256sum`，没变不下载），核校验和、完整解析、分类数不少于 500、条目缩水不超过三成才替换；存在库里 `ip_intel_datasets`（source = `geosite`，gzip 原文，留生效版与上一版），状态在 `ip_intel_status`。后台开关「暂停下载域名分类数据」（`node.geosite_fetch`，迁移 00206 种为开启）关掉后不出网，已下载的照用。发布处的校验和只证明下载完整，不证明来源可信：信任边界是 GitHub 上的 v2fly 仓库。还没下载到时，用了域名分类的节点暂缓下发新配置（照旧跑现有配置，同一台服务器上别的节点照常下发）；后台节点列表把它显示成「暂缓下发」，并带上次下载失败的原因（`ip_intel_status.last_error`，跳转地址的查询串已去掉）。拼错的分类名在有数据后保存规则时回 422。
 - 单个规则集展开后上限 3 MiB（节点端同值，一条消息一份，通道单帧 4 MiB），超了的条件让节点跳过并写原因，换更窄的分类或国家。
 
 ### 批 3：node_retired_runtime 与诊断摘要
@@ -1749,9 +1775,17 @@ grep -E '^DBIP_(MONTH|CITY_SHA256|ASN_SHA256)=' /opt/pandora/deploy/update-geoip
 ### 怎么做
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 bash .agents/skills/prod-ops/deploy.sh status                     # 有没有安装记录、每个快照能不能 rollback
 bash .agents/skills/prod-ops/deploy.sh install v2026.12.1          # 装改了单元的新版（只往上迁移）
 PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2026.11.30   # 回到上一版，要退迁移
+```
+
+80/443 归别的反向代理的面板机：第一次 install 带上 `PANDORA_SKIP_NGINX=1`（下面这条），之后记在 `deploy.env` 里，不用再带；见下面「80/443 交给外部反向代理」。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <版本>   # 【写】先问用户
 ```
 
 面板机上直接跑是 `bash /var/lib/pandora-upgrade/tool/upgrade.sh install <版本>`（`deploy.sh` 传上去的那份）。顺序：
@@ -1771,6 +1805,252 @@ PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install v2
 
 - **装的是 P4 及以后的版本**：应显示「安装记录：有」。显示「安装中」多半是 HTTPS 边缘没配好（`install.sh` 输出里有「没写安装记录」），按第 4 章修好后再跑一次 install，之后才能用 `deploy.sh upgrade`。
 - **回到了 P4 之前的版本**：那一版的 `install.sh` 不写安装记录，显示「安装中（上一次 install 没完成，或回到了没有安装记录的旧版）」是正常的。下一次升级仍要走 install，`deploy.sh upgrade` 和 `rollback` 都会拒绝。
+
+### 80/443 交给外部反向代理（`PANDORA_SKIP_NGINX`）
+
+面板机的 80/443 归别的反向代理（不是 `install.sh` 装的那套 nginx）时设 `PANDORA_SKIP_NGINX=1`：`install.sh` 不装 nginx 系统包、不渲染 nginx 配置、不跑 `edge-tls.sh`（不签证书），防火墙（ufw / firewalld）只放行 9443、9444，不动 80/443 的规则，照写安装记录。要 `install.sh` 装上并配置 nginx 就设 `PANDORA_SKIP_NGINX=0`。PostgreSQL 18、Redis 与面板的服务照旧独占这台机器。
+
+- **记在 `deploy.env`**：带过一次（直接跑 `install.sh`、`upgrade.sh install` 或 `deploy.sh install` 都行），`install.sh` 就把它写进 `/etc/pandora/deploy.env`（同 `PANDORA_SYSTEMD_HARDENING`），以后不带也照办；带了就以带的为准并改记。只认 `1`、`0`，别的值在动手之前拒绝。
+- **忘了也不会装上 nginx**：主机上没有 `nginx` 命令、环境变量与 `deploy.env` 都没定时，`upgrade.sh install`（`deploy.sh install`）在下载、备份、停服之前拒绝，提示设 1 或 0。不拦的话 `install.sh` 会 `apt-get install nginx`：80/443 被占，postinst 起不来，留下半配好的包和失败的 `nginx.service`，缺省站点还可能占上 `[::]:80`。直接跑 `install.sh` 不拦：新机器首装时装上 nginx 是正常路径。
+- **不会 install 回不认这个开关的版本**：`upgrade.sh install` 把定了的值作为环境变量交给目标版本的 `install.sh`，但 `pandora_install_packages` 还不看 `PANDORA_SKIP_NGINX` 的版本（v2026.10.21～10.23 等，那时它只管证书）照样 `apt-get install nginx`、防火墙开 80/443。所以定了 1 时，目标版本的 `install-lib.sh` 里没有 `pandora_load_skip_nginx_switch`，`upgrade.sh install` 在下载核对之后、备份之前拒绝，什么都不改；要回到那样的版本，先交用户定 80/443 怎么办。
+- **原来由面板的 nginx 接 80/443、改设 1 的机器**：`install.sh` 不再碰 nginx，旧的东西留在原处——`/etc/nginx` 里的 pandora 站点照旧占着 80/443，`pandora-tls-renew.timer` 照旧续那张证书、续完重载 nginx。外部反向代理接手之前要手工下线它们：禁用 pandora 站点并重载 nginx、`systemctl disable --now pandora-tls-renew.timer`（不再用面板的 nginx 就停掉 nginx 本身）。都是 **【写】先问用户**，并且先确认外部反向代理已经能接住流量，不然面板会在中间断开。
+
+外部反向代理要做的事（`install.sh` 装的那套由 `nginx-pandora.conf` 与 `render-nginx.sh` 做，换成别的反向代理就要它来做，缺一样就少一道防线）：
+
+1. **转发与后台前缀隔离**：用户端（`/` 下全部）转到 `127.0.0.1:9000`；后台只在 `/<后台前缀>/` 下（`deploy.env` 的 `PANDORA_ADMIN_PATH`，`admin-url.sh` 打出完整地址）转到 `127.0.0.1:9001`，转发前去掉前缀（`/<前缀>/v1/…` 到面板是 `/v1/…`），响应 `Set-Cookie` 的 `Path=/v1/auth` 改回 `/<前缀>/v1/auth`（nginx 的 `proxy_cookie_path`），不带斜杠的 `/<前缀>` 301 到 `/<前缀>/`，后台响应加 `X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。前缀以外的路径一律不进 9001。
+2. **来源地址**：面板只信 `X-Real-IP`（`panel/internal/app/serve.go`），反向代理必须用它看到的客户端地址覆写这个头，不能透传客户端自填的，否则按 IP 的限流与审计都会错、还能被伪造。前面还有 Cloudflare 时，只对 Cloudflare 的网段采信 `CF-Connecting-IP`：模板 include 的 `/etc/pandora/cloudflare-realip.conf` 由 `update-cloudflare-realip.sh` 按官方网段生成，写的是 nginx 语法，别的反向代理要自己维护同一份信任表；不在 Cloudflare 后面就一个都不信。
+3. **限速**（都按客户端地址，超限回 429，与面板的 `rate_limited` 同码）：`limit_req_zone` 五个——`pandora_auth` 12r/m（用户端 `/v1/auth/`，burst 8）、`pandora_api` 240r/m（用户端其余路径，`/v1/events`、`/` burst 60，`/v1/webhooks/` burst 120，工单图片上传 burst 20）、`pandora_adm_auth` 12r/m（`/<前缀>/v1/auth/login`，burst 5）、`pandora_adm` 300r/m（后台其余，burst 60，后台工单图片上传 burst 20）、`pandora_refresh` 60r/m（两边的 `/v1/auth/refresh`，burst 20）；`limit_conn_zone` 一个——`pandora_conn`，每地址 64 条。后台构建产物 `/<前缀>/assets/` 不限速（冷启动约 90 个请求），只放 GET / HEAD。
+4. **80 端口**：Host 不是面板域名的请求直接断开（nginx 的 `return 444`）；面板域名除 `/.well-known/acme-challenge/` 外 308 跳到 https（308 保留方法与请求体）。
+5. **边缘挡住 `/readyz`、`/healthz`**（回 403）：它们只给本机巡检用，从 `127.0.0.1:9000` / `9001` 直接查。
+6. **JSON 错误页**：反向代理自己产生的 413、429、502、504，在 API 路径（`/v1/…`、`/<前缀>/v1/…`）上回与面板同形的信封 `{"error":{"code":…,"message":…,"request_id":…}}`（`payload_too_large`、`rate_limited`、`service_unavailable`、`timeout`；`Content-Type: application/json`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`），前端按 `error.code` 处理；面板自己回的错误原样透传，不拦截。
+7. **请求体与长连接**：请求体缺省上限 2m，两边的工单图片上传路径 12m（只放 POST）；SSE（`/v1/events`、`/<前缀>/v1/events`）关缓冲、读写超时 1 小时。
+8. **访问日志不记请求路径**：订阅地址与支付回调的参数带凭据或签名，后台前缀也不能落进日志（模板的 `log_format pandora_safe` 只记方法、状态码、Host、耗时等）。
+9. **证书自己管**：`edge-tls.sh` 与 `pandora-tls-renew.timer` 不签、不续这台的证书，续期和续期失败的提醒要反向代理那边自己做。面板这边：`healthcheck.sh` 只查 `install.sh` 装的那套 nginx 的证书与续期结论（没有 `/etc/nginx/conf.d/pandora.conf` 就不查），不会报外部反向代理续期失败；后台系统状态的「域名与证书」仍从外面连各面板域名的 443，看剩余天数（不到 14 天或握手失败进告警中心），这是唯一一道兜底，提醒来时离到期已不到两周，不能代替反向代理自己的续期监控。节点不经反向代理：9443、9444 由 `pandora-serve` 直接对外。
+
+**网络**：`pandora-serve` 缺省只绑 `127.0.0.1:9000` / `127.0.0.1:9001`（production 下配置校验也要求绑回环，`panel/internal/pkg/config/validate.go`：面板只信 `X-Real-IP`，绑到别的地址谁都能伪造来源）。跑在容器里、接在 bridge 网络上的反向代理连不到主机的回环，要用 host 网络或同等办法，让它从本机回环连到面板；不要为此把面板改绑到非回环地址。
+
+### 旧装法的面板机第一次 install：手动回滚
+
+适用于没有安装记录、装的是别的构建线（不是我们发过的 Release，`upgrade.sh install <旧版本>` 下载不到）的面板机第一次用 `deploy.sh install` 升上来。回不到旧版时 `upgrade.sh` 帮不上忙，只能照下面手动回；这次没有观察窗口、不自动回滚。命令都在 orb 里跑（先 `connect.sh`），ssh 到主机别名 prod 之后的是面板机上的 root 操作。每个代码块第一行是防误执行头：只把要跑的那一条（或那一整段远端脚本）单独拿出来、换掉 `<…>` 再跑；凡是改东西的都是 **【写】先问用户**。
+
+**升级前（同一次维护窗口里）**
+
+先在临时库里用同一份发布包演练一遍（`rehearse.sh`，见 prod-ops skill）：`migrate down --to` 升级前的号走得通、各迁移多久、升级后「流量上报留档」生效的天数装得下库里所有干净的上报（没有会被第一次清理删掉的）。演练要求退回后的关键表与 settings 与升级前完全相同，所以种设置的迁移（如 00211 种留档 31）的 Down 必须删掉自己种的那一行（00211 按 value = 31、updated_by 为空删），否则演练判红。然后只读记下回滚要用的东西：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+# 库里迁移最高号，记作 OLD_TOP：install 之后回滚要退到它
+ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
+  -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'"
+# 旧部署脚本里有没有回滚收权限要用的两样（下面 (d) 用快照里的这两份）
+ssh prod 'ls -l /opt/pandora/deploy/bootstrap.sh /opt/pandora/deploy/configure-app-role.sql && grep -c grants /opt/pandora/deploy/bootstrap.sh'
+```
+
+**【写】挪走旧的明文整库备份（先问用户）**：旧装法在备份目录顶层留下的明文转储 `pre-upgrade-*.dump`（`check.sh` 报「旧版留下的明文升级前转储 N 份」），`install.sh` 写完新的加密升级前备份后会把它们删掉。要留着就在升级前挪到旁边单独的目录 `/var/backups/pandora-legacy-plain/`（root 0700；不在备份目录里，`install.sh` 与每天备份的留存都不碰它）。只挪不删，加密备份的代码与目录不动。先只读列一遍，记下份数 N（应与 `check.sh` 报的一致），并核两个目录在同一个文件系统（同一个文件系统上 `mv` 只是改名，不复制、不占空间）：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'find /var/backups/pandora -maxdepth 1 -type f -name "pre-upgrade-*.dump" -printf "%i %s %TY-%Tm-%Td %f\n" | sort -k4; find /var/backups/pandora -maxdepth 1 -type f -name "pre-upgrade-*.dump" | wc -l; stat -c "%d %n" /var/backups /var/backups/pandora'
+```
+
+再挪（份数不是 N、不在同一个文件系统、目标里已有同名文件都在动手之前停下），挪完逐个核 inode、大小、修改时间没变，原处剩 0 份；之后 `check.sh` 不再报那一行。这些是含用户数据的明文，不往机器外面拿；什么时候删交用户定（**【写】先问用户**）。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一整段远端脚本，替换 <N> 后再跑
+ssh prod 'N=<N> bash -s' <<'REMOTE'
+set -euo pipefail
+src=/var/backups/pandora dst=/var/backups/pandora-legacy-plain
+[ "$(stat -c %d "$src")" = "$(stat -c %d /var/backups)" ] || { echo "备份目录与 /var/backups 不在同一个文件系统，mv 会复制：停下" >&2; exit 1; }
+mapfile -t files < <(find "$src" -maxdepth 1 -type f -name 'pre-upgrade-*.dump' | sort)
+[ "${#files[@]}" = "$N" ] || { echo "现在是 ${#files[@]} 份，不是 $N 份：停下核对" >&2; exit 1; }
+for f in "${files[@]}"; do [ ! -e "$dst/${f##*/}" ] || { echo "$dst 里已有 ${f##*/}：停下" >&2; exit 1; }; done
+install -d -m 0700 -o root -g root "$dst"
+before="$(for f in "${files[@]}"; do echo "$(stat -c '%i %s %Y' "$f") ${f##*/}"; done)"
+for f in "${files[@]}"; do mv -n -- "$f" "$dst/"; done
+after="$(for f in "${files[@]}"; do echo "$(stat -c '%i %s %Y' "$dst/${f##*/}") ${f##*/}"; done)"
+left="$(find "$src" -maxdepth 1 -type f -name 'pre-upgrade-*.dump' | wc -l)"
+[ "$before" = "$after" ] && [ "$left" = 0 ] || { echo "核对不上：原处还剩 $left 份，或 inode、大小、修改时间变了" >&2; exit 1; }
+echo "已挪 $N 份到 $dst，inode、大小、修改时间都没变，原处剩 0 份"; ls -l "$dst"
+REMOTE
+```
+
+**【写】快照**：只在备份目录里新建一个 root 0700 目录，拷进程序、部署脚本、节点包、geoip、单元、配置、PG 与 Redis 的调参。旧装法不一定样样都有：没有的记进 `MISSING`、跳过（回滚时把这次 install 新装的同名东西挪开）；快照里缺程序或角色脚本就停，不能用它回滚。每个文件的摘要记进 `SNAPSHOT.sha256`，最后才写 `COMPLETE`，回滚前凭这两样核快照完整。记下打印出的目录 SNAP 和程序摘要。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
+set -euo pipefail
+d=/var/backups/pandora/pre-install-$(date -u +%Y%m%dT%H%M%SZ)
+install -d -m 0700 "$d" "$d/units" "$d/etc"
+: >"$d/MISSING"
+for p in /opt/pandora/bin /opt/pandora/deploy /opt/pandora/pdnd-dist /opt/pandora/geoip /opt/pandora/release.env \
+  /etc/pandora/config.yaml /etc/pandora/deploy.env /etc/pandora/secrets.env /etc/redis/redis.conf; do
+  if [ ! -e "$p" ]; then echo "$p" >>"$d/MISSING"; elif [[ "$p" == /etc/* ]]; then cp -a "$p" "$d/etc/"; else cp -a "$p" "$d/"; fi
+done
+for f in /etc/systemd/system/pandora-*.service /etc/systemd/system/pandora-*.timer; do [ ! -e "$f" ] || cp -a "$f" "$d/units/"; done
+[ ! -d /etc/postgresql/18/main/conf.d ] || cp -a /etc/postgresql/18/main/conf.d "$d/etc/pg-conf.d"
+for u in postgresql@18-main redis-server; do [ ! -d "/etc/systemd/system/$u.service.d" ] || cp -a "/etc/systemd/system/$u.service.d" "$d/etc/$u.service.d"; done
+[ -x "$d/bin/pandora" ] && [ -f "$d/deploy/bootstrap.sh" ] && [ -f "$d/deploy/configure-app-role.sql" ] \
+  || { echo "快照里缺程序或角色脚本：不能用它回滚，停下" >&2; exit 1; }
+(cd "$d" && find . -type f ! -name SNAPSHOT.sha256 ! -name COMPLETE -print0 | sort -z | xargs -0 -r sha256sum >SNAPSHOT.sha256)
+touch "$d/COMPLETE"
+echo "没有、已跳过：$(tr '\n' ' ' <"$d/MISSING")"; sha256sum /opt/pandora/bin/pandora; echo "SNAP=$d"
+REMOTE
+```
+
+**【写】升级**：`deploy.sh install` 先跑 `pandora-backup.service`（每日的核心备份），`install.sh` 停服后再写一份整库的到备份目录的 `pre-upgrade/`。80/443 归别的反向代理的机器带 `PANDORA_SKIP_NGINX=1`。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+PANDORA_SKIP_NGINX=1 bash .agents/skills/prod-ops/deploy.sh install <新版本>
+```
+
+**装完马上（只读）**：巡检，并核「流量上报留档」。升级前这张表留 31 天的库，升级后应是 31（第 22 章「数据保留」）；不是 31 的话，worker 第一次清理（每天 03:44 UTC）就会删掉 7～31 天前的上报。不是 31 **立即报告用户**；改回的办法是在后台「设置 › 数据保留」把「流量上报留档」设成 31（**【写】先问用户**）。到 03:40 UTC 还没解决，停掉 `pandora-worker`（下一块；这一步在升级前的同意里一并问好）再报告：worker 停着时后台的定时与队列任务都不跑，`pandora-serve` 照常，改好设置后再起 worker。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
+ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
+  -c \"SELECT value FROM settings WHERE key = 'retention.traffic_reports_days'\""   # 应为 31
+```
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'systemctl stop pandora-worker'   # 【写】只在 03:40 UTC 还不是 31 时
+```
+
+**要回滚：先判断走哪种**。【写】停服务，再只读看库里迁移最高号：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'systemctl stop pandora-serve pandora-worker'
+ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
+  -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'"
+```
+
+- 等于 OLD_TOP（`install.sh` 在迁移前就停了，或迁移一个都没成）：**只换程序**，(a) → (d)。
+- 大于 OLD_TOP：**先退迁移**，(b) → (a) → (d)。不能直接换回旧程序：旧程序遇到不认识的更高号不报错，会跑在新表结构上（上面「为什么要先退迁移」）。
+- 数据本身坏了（迁移把数据改错、退迁移也救不回）：**整库恢复**，(c) → (a) → (d)。
+
+顺序不能换：(b)、(c) 要用还装着的新程序与新部署脚本；(a) 换回快照里的旧文件；(d) 用换回来的旧 `bootstrap.sh` 收权限、起服务。全程**不跑** `restore-postgres.sh` 收尾 NOTE 里的 `migrate up`：库已经是 OLD_TOP，那时装着新程序的话它会把库又升上去。
+
+**(b) 【写】退迁移**（用现在装着的新程序；退掉的迁移加的列和表里的数据会丢）：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
+set -euo pipefail
+OLD_TOP=<升级前记下的号>
+mig() (
+  while IFS= read -r l || [ -n "$l" ]; do if [[ "$l" =~ ^[A-Z][A-Z0-9_]*= ]]; then export "${l%%=*}=${l#*=}"; fi; done </etc/pandora/secrets.env
+  PANDORA_DATABASE_MIGRATION_URL="$(awk -F= '$1 == "PANDORA_DATABASE_MIGRATION_URL" { sub(/^[^=]*=/, ""); print }' /etc/pandora/deploy.env)"
+  export PANDORA_DATABASE_MIGRATION_URL PGOPTIONS='-c lock_timeout=10s'
+  cd / && runuser -u pandora -- /opt/pandora/bin/pandora --config /etc/pandora/config.yaml "$@"
+)
+systemctl stop pandora-serve pandora-worker
+mig migrate verify
+mig migrate down --to "$OLD_TOP"
+/opt/pandora/deploy/psql.sh -X -qtA -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied'   # 应等于 OLD_TOP
+REMOTE
+```
+
+**退不下去时**（上面中途报错）：服务保持停着，**不要直接起服务**，库可能停在新旧之间，新旧程序都不对。先只读看库里实际停在哪个号，再用还装着的新程序把迁移升回新版的最高号、收权限、起服务，回到「升级完成」的状态再查原因：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
+set -euo pipefail
+mig() (
+  while IFS= read -r l || [ -n "$l" ]; do if [[ "$l" =~ ^[A-Z][A-Z0-9_]*= ]]; then export "${l%%=*}=${l#*=}"; fi; done </etc/pandora/secrets.env
+  PANDORA_DATABASE_MIGRATION_URL="$(awk -F= '$1 == "PANDORA_DATABASE_MIGRATION_URL" { sub(/^[^=]*=/, ""); print }' /etc/pandora/deploy.env)"
+  export PANDORA_DATABASE_MIGRATION_URL PGOPTIONS='-c lock_timeout=10s'
+  cd / && runuser -u pandora -- /opt/pandora/bin/pandora --config /etc/pandora/config.yaml "$@"
+)
+echo "库里迁移停在 $(/opt/pandora/deploy/psql.sh -X -qtA -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied')"
+mig migrate verify
+mig migrate up
+PANDORA_ETC_DIR=/etc/pandora bash /opt/pandora/deploy/bootstrap.sh grants
+systemctl start pandora-serve pandora-worker
+sleep 5; systemctl is-active pandora-serve pandora-worker
+REMOTE
+```
+
+被迁移 00204 拒绝的按第 22 章「迁移 00204 退不回去」处理（「还没停服」那一种，等到报错里的时间或补空留档后重退）。**不要为这个恢复升级前的备份**：会丢掉升级之后的订单与扣量。
+
+**(a) 【写】换回快照里的旧文件**（库里最高号已是 OLD_TOP）。先核快照完整（`COMPLETE` 在、每个文件与 `SNAPSHOT.sha256` 对得上）和库的版本，不对什么都不动；再把要换上的东西全部先拷到目标旁边；第一处改动之前把安装记录作废成「安装中」（中途停在哪，下一次 `deploy.sh upgrade` / `rollback` 都会拒绝、要走 install）；最后逐样换。换下来的新文件与这次 install 新装、快照里没有（`MISSING`）的东西挪进快照的 `after-install/<UTC 时间>/`，不删，这一步出错还能换回来；每跑一次另开一个带时间的子目录，跑第二次也不会把目录套进上一次的同名目录、不会盖掉上一次换下来的 `release.env`。服务在 (d) 才起。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
+set -euo pipefail
+d=<快照目录 SNAP>
+OLD_TOP=<升级前记下的号>
+[ -f "$d/COMPLETE" ] && (cd "$d" && sha256sum --quiet --strict -c SNAPSHOT.sha256) || { echo "快照不完整或被改过：什么都没动" >&2; exit 1; }
+top="$(PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -qtA \
+  -c 'SELECT max(version_id) FROM goose_db_version WHERE is_applied')"
+[ "$top" = "$OLD_TOP" ] || { echo "库里迁移是 $top，不是 $OLD_TOP：先 (b) 或 (c)，什么都没动" >&2; exit 1; }
+a="$d/after-install/$(date -u +%Y%m%dT%H%M%SZ)"
+[ ! -e "$a" ] || { echo "$a 已存在：隔一秒再跑，什么都没动" >&2; exit 1; }
+systemctl stop pandora-serve pandora-worker
+for x in bin deploy pdnd-dist geoip release.env; do
+  rm -rf "/opt/pandora/$x.rollback-new"
+  [ ! -e "$d/$x" ] || cp -a "$d/$x" "/opt/pandora/$x.rollback-new"
+done
+printf 'incomplete\n' >/opt/pandora/install.sha256.tmp && chmod 0644 /opt/pandora/install.sha256.tmp && mv -f /opt/pandora/install.sha256.tmp /opt/pandora/install.sha256
+install -d -m 0700 "$d/after-install" "$a"
+for x in bin deploy pdnd-dist geoip release.env; do
+  if [ -e "/opt/pandora/$x.rollback-new" ]; then
+    [ ! -e "/opt/pandora/$x" ] || mv "/opt/pandora/$x" "$a/$x"
+    mv "/opt/pandora/$x.rollback-new" "/opt/pandora/$x"
+  elif grep -qx "/opt/pandora/$x" "$d/MISSING" && [ -e "/opt/pandora/$x" ]; then
+    mv "/opt/pandora/$x" "$a/$x"
+  fi
+done
+for f in "$d"/units/*; do [ ! -e "$f" ] || cp -a "$f" /etc/systemd/system/; done
+for f in /etc/systemd/system/pandora-*.service /etc/systemd/system/pandora-*.timer; do
+  [ -e "$f" ] && [ ! -e "$d/units/${f##*/}" ] || continue
+  systemctl disable --now "${f##*/}" || true
+  mv "$f" "$a/"
+done
+systemctl daemon-reload
+sha256sum /opt/pandora/bin/pandora   # 应与升级前记下的一致
+REMOTE
+```
+
+`install.sh` 改过的 PostgreSQL 调参（`conf.d/pandora.conf` 与 `postgresql@18-main` 的 drop-in）、Redis 配置块、`/etc/pandora` 里的配置、logrotate 一般不用退，旧程序照样能用；确认是它们出的问题（比如连接数不够、Redis 认证对不上）才从快照的 `etc/` 拷回，`systemctl daemon-reload` 后重启 `postgresql@18-main` 或 `redis-server`（PG 重启会断开面板所有连接，先停面板两个服务）。
+
+**(c) 【写】最坏情况：整库恢复升级前的加密备份**（会丢掉备份之后的全部订单、支付、扣量与节点重新接入；**先问用户**）。在 (a) **之前**跑，新程序与新部署脚本还在（封条由新程序写，要新的 `restore-postgres.sh` 认）。用 `install.sh` 写在 `/var/backups/pandora/pre-upgrade/` 的那份：整库，最贴近升级的时刻。没有它才退而用 `deploy.sh install` 先跑的那份每日备份，那是**核心备份**：节点与客户端上报的遥测明细（访问留证、流量上报留档等，`dbbackup` 的 `TelemetryTables`）只有表结构，恢复后从空开始，升级前留着的 7～31 天上报一并没了；计费、余额、订阅与每订阅每天用量在核心里，不受影响。用它之前把这个后果告诉用户，等同意。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'ls -t /var/backups/pandora/pre-upgrade/*.dump.age | head -n 1'   # 记作 ARCHIVE
+ssh prod 'systemctl stop pandora-serve pandora-worker; env PANDORA_RESTORE_CONFIRM=RESTORE:pandora \
+  PANDORA_RESTORE_EXISTING_CONFIRM=OVERWRITE_EXISTING:pandora \
+  PANDORA_RESTORE_PRODUCTION_CONFIRM=OVERWRITE_CONFIGURED_DATABASE:pandora \
+  /opt/pandora/deploy/restore-postgres.sh --archive <ARCHIVE> --target-db pandora'
+```
+
+恢复完照「先判断走哪种」那一块的只读查询确认库里最高号是 OLD_TOP，**不跑** NOTE 里的 `migrate up`，接着 (a)、(d)（(d) 里 `roles` 那一行要跑）。Redis 里的会话指着新数据，用户要重新登录；升级后重新接入过的节点身份随恢复退回去了，连不上的照「安装令牌」重新接入。恢复要多久看演练报告里「恢复」那一行。
+
+**(d) 【写】用换回来的旧部署脚本收权限、起服务**。走过 (c) 的先跑 `roles`（库级设置与运行角色的口令不在归档里），只走 (b) 或只换程序的删掉那一行：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' <<'REMOTE'
+set -euo pipefail
+PANDORA_ETC_DIR=/etc/pandora bash /opt/pandora/deploy/bootstrap.sh roles
+PANDORA_ETC_DIR=/etc/pandora bash /opt/pandora/deploy/bootstrap.sh grants
+systemctl start pandora-serve pandora-worker
+sleep 5; systemctl is-active pandora-serve pandora-worker
+REMOTE
+```
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
+```
+
+**回滚之后**：照 prod-ops「发布后盯 30 分钟」盯着；记运维记录；快照目录（连同 `after-install/`）和 `pre-upgrade/` 里的备份留到下一次升级成功之后再删。
 
 
 ### 版本相关：升级后关窗时链接已被吊销、还在用独立节点的订阅（C3，PR #87）
@@ -1804,13 +2084,13 @@ SELECT s.id AS subscription_id, s.user_id, s.renewal_closed_at
 
 各类数据留多久在后台「设置 › 数据保留」：流量明细与汇总、机器指标、在线来源、设备与来源画像、拉取日志、访问留证、风控与防御统计、通知与投递、审计（登录登出另算）。每项有下限和上限，缺省值就是定下的保留期；页面上列着每类现在占多少。账本、订单、支付不在这里，不提供删除。清理由 worker 每天凌晨分批跑，连续 3 天删到批数上限时告警中心报「保留期清理跟不上：<任务>」：多半是刚把保留期调短、积压一次删不完，几天后自己收口；一直不收口带上表大小提给开发。
 
-**升级上来的库，「流量上报留档」是 31 天**（迁移 00209）：升级前这张表固定留 31 天，升级时库里有 7 天前没有问题的上报（有问题的上报不管设置都留 31 天，不算）、后台又没把这一项存成别的值，就种成 31，保持升级前的样子（站长按 31 天做的删前归档、对账照常）；新装和没有旧数据的库取缺省 7 天。以后可以在后台自己调低（下限 3 天）。迁移在升级的停服窗口里跑完，赶在 worker 第一次清理（03:44 UTC）之前。升级后核一下（只读）：`SELECT value FROM settings WHERE key = 'retention.traffic_reports_days'` 应为 `31`。
+**升级上来的库，「流量上报留档」是 31 天**（迁移 00211）：升级前这张表固定留 31 天，升级时库里有 7 天前没有问题的上报（有问题的上报不管设置都留 31 天，不算）、后台又没把这一项存成别的值，就种成 31，保持升级前的样子（站长按 31 天做的删前归档、对账照常）；新装和没有旧数据的库取缺省 7 天。以后可以在后台自己调低（下限 3 天）。迁移在升级的停服窗口里跑完，赶在 worker 第一次清理（03:44 UTC）之前。升级后核一下（只读）：`SELECT value FROM settings WHERE key = 'retention.traffic_reports_days'` 应为 `31`。
 
 防重复扣量以去重键 `node_traffic_report_keys` 为准，固定留 3 天，不跟「数据保留」的设置走（「流量上报留档」只是留档，按设置清）：节点按上报编号重发没收到回执的那一份，面板认出编号就不再扣。去重键留 3 天，所以节点端（这一版起）只重发 48 小时：节点与面板断开超过 48 小时，断开前最后一份没确认的上报就丢掉不再重发，节点日志记 Error「流量报告封好超过时限仍未确认，已丢弃不再重发」。面板要是没收到那一份，那段流量不计（宁少扣不多扣）；断开期间的新流量照常攒着、连上后上报。老版本节点没有这个时限，断开超过保留期再连回可能重复扣量，节点要升到这一版。
 
-### 迁移 00202 退不回去
+### 迁移 00204 退不回去
 
-报错正文是「拒绝回退 00202：node_traffic_report_keys 有 N 条 3 天内的去重键没有对应留档……；最早 <时间> UTC 之后能退」。原因：这台库只用核心备份恢复过，留档表是空的、去重键还在；退回旧版后去重只剩留档表，节点重发会重复扣量，所以迁移拒绝。**不要绕过守卫手工删去重键表**（删了再退，节点重发就会再扣一次）。
+报错正文是「拒绝回退 00204：node_traffic_report_keys 有 N 条 3 天内的去重键没有对应留档……；最早 <时间> UTC 之后能退」。原因：这台库只用核心备份恢复过，留档表是空的、去重键还在；退回旧版后去重只剩留档表，节点重发会重复扣量，所以迁移拒绝。**不要绕过守卫手工删去重键表**（删了再退，节点重发就会再扣一次）。
 
 也可能是误拦：节点超过 3 天才重发同一份（不按约定，老版本节点或节点时钟错乱）时会写入一条新去重键，留档还是那条旧行；要是后台把「流量上报留档」的保留期设成最小的 3 天，旧留档先被清掉，这条键就成了「没有留档」，没恢复过备份的库也会被拦最多 3 天。处理同下。
 
@@ -1824,6 +2104,7 @@ SELECT s.id AS subscription_id, s.user_id, s.renewal_closed_at
 **补空留档**（马上要退时用；**【写】先问用户、先备份**）：给每条 3 天内没有留档的去重键补一条空留档（条目为空、计数为 0、摘要照抄去重键）。退回旧版后，旧版本按留档认出这些编号，重发判重放、不再扣；以后再升回来，去重键从留档回填。代价只是这几份上报在留档里没有明细（只用核心备份恢复后，流量明细本来就是空的）。
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 pg <<'SQL'
 INSERT INTO node_traffic_reports (server_id, report_id, received_at, entries, content_sha256,
        entry_count, upload_bytes, download_bytes, invalid_count, unlisted_count)
@@ -1867,6 +2148,7 @@ pg -c "SELECT pg_size_pretty(pg_total_relation_size('node_traffic_reports')) AS 
 **【写】** 一次一张，从小到大，每张设锁等待上限，拿不到锁就放弃、不排在别人后面：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 pg -c "SET lock_timeout = '5s'; SET statement_timeout = '30min'; VACUUM (FULL, ANALYZE, VERBOSE) subscription_usage_daily;"
 ```
 
@@ -1875,6 +2157,7 @@ pg -c "SET lock_timeout = '5s'; SET statement_timeout = '30min'; VACUUM (FULL, A
 索引比表还大（例如 `access_windows`）时只重建索引，不锁写：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 pg -c "REINDEX TABLE CONCURRENTLY access_windows;"
 ```
 
@@ -1942,6 +2225,7 @@ goose 在库里（`goose_db_version`）只记执行过哪些**版本号**，不�
 确认后加变量重跑，值必须等于输出里的 V（库里已执行的最高版本；不等于照样拒绝）：
 
 ```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
 # 面板机上直接装
 sudo PANDORA_MIGRATIONS_VERIFIED=<V> bash <发布目录>/deploy/install.sh
 # agent 经 prod-ops（deploy.sh 把它原样交给 upgrade.sh，upgrade.sh 交给 pandora migrate 与 install.sh）

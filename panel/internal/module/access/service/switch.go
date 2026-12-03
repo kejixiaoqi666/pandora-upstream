@@ -7,7 +7,7 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 )
 
-// 访问留证的总开关（后台「开关」里的 security.access_evidence，迁移 00207：新装种为关闭，升级时近 35 天有节点上报过的种为开启）。
+// 访问留证的总开关（后台「开关」里的 security.access_evidence，迁移 00209：新装种为关闭，升级时近 35 天有节点上报过的种为开启）。
 // 留证记的是「哪个账号、从哪个来源地址、在什么时候、连了哪个目标域名或 IP 的哪个端口」，属敏感数据，所以装好以后缺省不收：
 //   - 关着时面板不向节点声明 access_v1（node 的会话建立时问 Enabled），节点不上传；开关切换提交后 node 让声明结果对不上的会话重连、重新协商；
 //   - 关掉之前就连着、还没重连的节点还会发，IngestAccess 收到就丢、照样让会话回 ack（节点推进游标，不无限重发）；

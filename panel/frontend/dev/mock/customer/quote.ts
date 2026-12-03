@@ -2,6 +2,7 @@ import type { Json, MockModule } from '../types.ts'
 import { assertNoPendingReset, BillingError, couponCheck, couponFace, isUuid, readStrict } from './billing.ts'
 import { findPlan, MIN_PAYMENT, plansNow, type CatalogPlan, type CatalogPrice } from './catalog.ts'
 import { addInterval, gate, isDead, isLiveSub, isRevivable, customerState, subPermanent, usedBytes, type CustomerState, type SubFixture } from './fixtures.ts'
+import { nodeQuoteRows } from './nodes.ts'
 import { applyBalance, waiveSmallDue, type Balance } from './purchase.ts'
 // ---------------------------------------------------------------------------
 // 统一报价：POST /v1/me/checkout/quote 与建单接口共用。
@@ -51,9 +52,9 @@ export interface QuoteRow {
   period_start: string | null
   period_end: string | null
   previous_end: string | null
-  /** 只在独立节点续费上可能为真；mock 不卖独立节点，恒 false */
+  /** 只在独立节点续费上可能为真（nodes.ts：名下没有在用的订阅时 no_live_plan） */
   renewal_needs_plan: boolean
-  /** renewal_needs_plan 为真时的原因；mock 恒 null */
+  /** renewal_needs_plan 为真时的原因 */
   renewal_needs_plan_reason: 'no_live_plan' | 'traffic_used_up' | null
 }
 
@@ -197,6 +198,7 @@ const changeSpec = (sub: SubFixture, plan: CatalogPlan, price: CatalogPrice, at:
 
 export interface QuoteInput {
   action: unknown
+  node_product_id?: unknown
   subscription_id?: unknown
   plan_id?: unknown
   coupon_code?: unknown
@@ -312,8 +314,10 @@ export function quoteRows(state: CustomerState, req: QuoteInput, at: number, str
       const subtotal = plan.reset.price
       return [row(state, { sub, plan, price: null, start: null, endMs: null, credit: null, noDiscount: true }, coupon, strictCoupon, subtotal)]
     }
+    case 'node':
+      return nodeQuoteRows(state, req.node_product_id, req.coupon_code, at)
     default:
-      throw new BillingError(422, 'validation_failed', '参数不合法', { action: '只能是 new、renew、stack、change 或 reset' })
+      throw new BillingError(422, 'validation_failed', '参数不合法', { action: '只能是 new、renew、stack、change、reset、boost 或 node' })
   }
 }
 
@@ -406,7 +410,7 @@ export const quote: MockModule = {
 
     'POST /v1/me/checkout/quote': async (ctx) => {
       if (!(await gate(ctx))) return
-      const body = await readStrict(ctx, ['action', 'subscription_id', 'plan_id', 'coupon_code', 'new_copy'])
+      const body = await readStrict(ctx, ['action', 'node_product_id', 'subscription_id', 'plan_id', 'coupon_code', 'new_copy'])
       if (!body) return
       const state = customerState(ctx.user.userId)
       const at = Date.now()

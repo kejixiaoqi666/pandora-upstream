@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
 import { canonicalTag, emptyBody, globalRouting, isBuiltin, setDanglingSource, storedRoute, validateRouting, type RoutedNode } from './nodes-infra.ts'
 
@@ -22,6 +22,14 @@ export interface RouteGroup {
   outbounds: Outbound[]
   routes: Json[]
   members: string[]
+}
+
+/** 规则键（同 Go RouteRuleKey）：出站名 + 键排好序的匹配条件 JSON，sha256 前 16 位 */
+const canon = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon((v as Record<string, unknown>)[k])])) : v
+export function routeKey(r: Json): string {
+  const o = r as { outbound_tag?: string; matcher?: unknown }
+  return createHash('sha256').update(`${o.outbound_tag ?? ''}\0${JSON.stringify(canon(o.matcher ?? {}))}`).digest('hex').slice(0, 16)
 }
 
 const now = () => new Date().toISOString()
@@ -217,7 +225,7 @@ export function routeGroupRoutes(nodes: RoutedNode[]): Record<string, MockRoute>
     'GET /v1/route-groups/:id/routing': (ctx) => {
       const g = findGroup(ctx.params.id)
       if (!g) return reply(ctx, notFound())
-      ctx.send(200, { row_version: g.row_version, outbounds: g.outbounds, routes: g.routes })
+      ctx.send(200, { row_version: g.row_version, outbounds: g.outbounds, routes: g.routes.map((r) => ({ ...(r as object), key: routeKey(r) }) as Json) })
     },
     'PUT /v1/route-groups/:id/routing': async (ctx) => {
       const body = await ctx.body()

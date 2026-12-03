@@ -285,7 +285,7 @@ func TestBindingUsableRejectsTerminatedWithLegacyCredentialPG(t *testing.T) {
 	if n := countRows(t, de.env, ctx, `SELECT count(*) FROM subscription_credentials WHERE subscription_id = ? AND status = 'active'`, sub.ID); n != 1 {
 		t.Fatalf("前提：终止后又有 1 条有效凭据，得 %d", n)
 	}
-	usable, err := de.svc.bindingUsable(ctx, user, sub.ID)
+	usable, err := de.svc.bindingUsable(ctx, user, sub.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestBindingUsableKeepsNaturalCloseAfterRotationsPG(t *testing.T) {
 			t.Fatalf("前提：以 %s 吊销的凭据应有 1 条，得 %d", reason, n)
 		}
 	}
-	usable, err := de.svc.bindingUsable(ctx, user, sub.ID)
+	usable, err := de.svc.bindingUsable(ctx, user, sub.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}

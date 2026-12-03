@@ -2,9 +2,10 @@ package service
 
 // 独立节点绑订阅（用户 2026-11-11 定）：一条授权只绑用户的一份订阅，只有这一份的线路与名单里有这个节点，流量记在它上面。
 // 买的时候选一份（默认当前那份），之后用户可以自己改绑；只能绑同一个套餐的（节点挂在哪些套餐的商品下，就只能绑这些套餐的订阅；
-// 没有商品或有没挂套餐的旧商品时不限套餐），而且要是生效中的订阅套餐（一次性套餐不算）。
-// 绑的那份还生效但流量用完时节点暂停（名单里没有它）；绑的那份到期后（续费窗口关闭也一样，第 97 项）节点照常用
-// （node_grants.go 的 grant_only，按冻住的最后一期算流量，用完就停；名单与拉取同一个判断）；
+// 没有商品或有没挂套餐的旧商品时不限套餐），而且要是生效中的套餐（2026-12-02 起一次性套餐也算：用户定「有套餐就能买」，取代 11-11 的「一次性不算」）。
+// 带限额的授权（节点购买，00183）单独计流量：只看自己本期的流量，用完只停这个节点、等下次清零，套餐流量用完或套餐到期都不影响它。
+// 不限额的（后台手工授权等）流量记在绑的那份上：那份还生效但流量用完时节点暂停（名单里没有它）；那份到期后（续费窗口关闭也一样，第 97 项）
+// 节点照常用（node_grants.go 的 grant_only，按冻住的最后一期算流量，用完就停；名单与拉取同一个判断）；
 // 绑的那份被后台终止或分销销毁时授权被解绑（terminate.go），节点暂停，等用户改绑。系统只在节点购买履约时改放（node_grant_purchase.go），别处不自动换绑。
 
 import (
@@ -16,7 +17,6 @@ import (
 	"github.com/google/uuid"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
-	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/model"
 	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -42,12 +42,14 @@ type MyNodeGrant struct {
 	ExpiresAt      *time.Time
 	// CanRebind 为真表示用户自己能改绑（授权有效、名下有别的合格的订阅）
 	CanRebind bool
+	// Traffic 是本期流量（00183）；空 = 不限额（流量记在绑的那份上）
+	Traffic *GrantTraffic
 	// BindTargets 是能改绑过去的订阅 id（不含现在绑的那份）
 	BindTargets []uuid.UUID
 }
 
-// ErrNodeNeedsTimedPlan 是买家手里没有生效的订阅套餐（用户端原话，不写「订阅」）；order 的独立节点下单取价也用它。
-var ErrNodeNeedsTimedPlan = errs.Newf(errs.Conflict, "独立节点要在按时长计费的套餐生效期间购买，一次性流量套餐不能买")
+// ErrNodeNeedsTimedPlan 是买家手里没有生效的套餐（用户端原话，不写「订阅」）；order 的独立节点下单取价也用它。
+var ErrNodeNeedsTimedPlan = errs.Newf(errs.Conflict, "独立节点要在有生效套餐时购买，请先购买套餐")
 
 // errBindNotEligible 是要绑的那份不合格：用户端原话（不写「订阅」）。
 func errBindNotEligible(msg string) *errs.Error {
@@ -69,13 +71,13 @@ func (s *Service) grantBindPlans(ctx context.Context, nodeID uuid.UUID) (map[uui
 	return set, open, nil
 }
 
-// grantBindable 报告这份订阅能不能绑这个节点：生效中、订阅套餐、套餐在节点能绑的范围里。
+// grantBindable 报告这份订阅能不能绑这个节点：生效中、套餐在节点能绑的范围里（一次性套餐也算，用户 2026-12-02 定）。
 func grantBindable(sum Summary, plans map[uuid.UUID]bool, open bool) bool {
-	return sum.State == StateLive && sum.PlanKind == catalogsvc.KindSubscription && (open || plans[sum.PlanID])
+	return sum.State == StateLive && (open || plans[sum.PlanID])
 }
 
-// grantServing 报告这份订阅此刻能不能用节点：生效中且流量没用完；不在生效期的（过期，含续费窗口已关，第 97 项）看 grantOnly，
-// 即名单 grant_only 一支的判断（grantOnlyServing：绑着有效授权、冻住的流量没用完）。零值（授权没绑，或绑的那份不在用户名下）不能用。
+// grantServing 报告这份订阅此刻能不能用不限额的授权节点：生效中且流量没用完；不在生效期的（过期，含续费窗口已关，第 97 项）看 grantOnly，
+// 即名单 grant_only 一支的判断、再去掉只靠带限额授权进来的（unmeteredGrantOnly：冻住的流量没用完）。零值（授权没绑，或绑的那份不在用户名下）不能用。
 // 生效中的管理员豁免这里不管（管理员不设配额）。
 func grantServing(sum Summary, grantOnly map[uuid.UUID]bool) bool {
 	if sum.ID == uuid.Nil {
@@ -85,6 +87,35 @@ func grantServing(sum Summary, grantOnly map[uuid.UUID]bool) bool {
 		return grantOnly[sum.ID]
 	}
 	return sum.TrafficLimit == nil || sum.TrafficUsed < *sum.TrafficLimit+sum.TrafficBonus
+}
+
+// unmeteredGrantOnly 是 grantOnly 里不限额授权也能用的那几份：订阅可能只因同一份上带限额的授权（00183）进了 grant_only，
+// 不限额的授权流量记在套餐上，冻住的流量用完时它不能用（与名单的 grantServesCond 同一口径；管理员不看套餐流量）。
+func (s *Service) unmeteredGrantOnly(ctx context.Context, userID uuid.UUID, rows []model.NodeGrant, grantOnly map[uuid.UUID]bool, now time.Time) (map[uuid.UUID]bool, error) {
+	out := make(map[uuid.UUID]bool, len(grantOnly))
+	var admin *bool
+	for _, g := range rows {
+		if g.TrafficLimit != nil || g.SubscriptionID == nil || !grantOnly[*g.SubscriptionID] {
+			continue
+		}
+		id := *g.SubscriptionID
+		if _, done := out[id]; done {
+			continue
+		}
+		ex, err := s.repo.TrafficExhausted(ctx, id, now)
+		if err != nil {
+			return nil, subErr(err)
+		}
+		if ex.Any && admin == nil {
+			a, err := s.isAdmin(ctx, userID)
+			if err != nil {
+				return nil, err
+			}
+			admin = &a
+		}
+		out[id] = !ex.Any || *admin
+	}
+	return out, nil
 }
 
 // grantBindTargets 是用户名下能绑这个节点的订阅（按到期晚的在前）。
@@ -121,7 +152,7 @@ func (s *Service) NodeBindTarget(ctx context.Context, userID, nodeID uuid.UUID, 
 				return sum.ID, nil
 			}
 		}
-		return uuid.Nil, errBindNotEligible("这一份不能放这个节点：要选正在用的、按时长计费的那份套餐")
+		return uuid.Nil, errBindNotEligible("这一份不能放这个节点：要选正在用的那份套餐")
 	}
 	for _, sum := range targets {
 		if ok(sum) {
@@ -163,6 +194,10 @@ func (s *Service) MyNodeGrants(ctx context.Context, userID uuid.UUID) ([]MyNodeG
 	if err != nil {
 		return nil, err
 	}
+	unmeteredOK, err := s.unmeteredGrantOnly(ctx, userID, rows, grantOnly, now)
+	if err != nil {
+		return nil, err
+	}
 	out := []MyNodeGrant{}
 	seen := map[uuid.UUID]bool{}
 	for _, g := range rows {
@@ -178,11 +213,22 @@ func (s *Service) MyNodeGrants(ctx context.Context, userID uuid.UUID) ([]MyNodeG
 			}
 		}
 		seen[g.NodeID] = true
-		it := MyNodeGrant{ID: g.ID, NodeName: names[g.NodeID], SubscriptionID: g.SubscriptionID, Source: g.Source, ExpiresAt: g.ExpiresAt, BindTargets: []uuid.UUID{}}
+		it := MyNodeGrant{ID: g.ID, NodeName: names[g.NodeID], SubscriptionID: g.SubscriptionID, Source: g.Source, ExpiresAt: g.ExpiresAt,
+			BindTargets: []uuid.UUID{}, Traffic: grantTrafficOf(g)}
 		switch {
 		case !live:
 			it.State = MyNodeGrantEnded
-		case g.SubscriptionID != nil && grantServing(byID[*g.SubscriptionID], grantOnly):
+		case it.Traffic.Exhausted():
+			it.State = MyNodeGrantPaused // 本期流量用完，等下次清零
+		case it.Traffic != nil:
+			// 带限额的只看自己的流量（用户 2026-12-02 定）：绑着名下的一份、那份生效中或在名单的 grant_only 一支里就能用
+			it.State = MyNodeGrantPaused
+			if g.SubscriptionID != nil {
+				if sum, ok := byID[*g.SubscriptionID]; ok && (sum.State == StateLive || grantOnly[sum.ID]) {
+					it.State = MyNodeGrantActive
+				}
+			}
+		case g.SubscriptionID != nil && grantServing(byID[*g.SubscriptionID], unmeteredOK):
 			it.State = MyNodeGrantActive
 		default:
 			it.State = MyNodeGrantPaused
@@ -228,7 +274,7 @@ func (s *Service) BindMyNodeGrant(ctx context.Context, userID, grantID, subscrip
 		if err != nil {
 			return err
 		}
-		const notEligible = "这一份不能放这个节点：要选正在用的、按时长计费、同一个套餐的那份"
+		const notEligible = "这一份不能放这个节点：要选正在用的、同一个套餐的那份"
 		if !slices.ContainsFunc(targets, func(sum Summary) bool { return sum.ID == subscriptionID }) {
 			return errBindNotEligible(notEligible)
 		}

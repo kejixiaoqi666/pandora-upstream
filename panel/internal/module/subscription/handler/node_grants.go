@@ -44,6 +44,22 @@ type grantResponse struct {
 	Note           string     `json:"note"`
 	CreatedAt      time.Time  `json:"created_at"`
 	RevokedAt      *time.Time `json:"revoked_at"`
+	// Traffic 是本期流量；null = 不限额
+	Traffic *grantTrafficResponse `json:"traffic"`
+}
+
+// grantTrafficResponse 是独立节点本期流量（字节），每月按购买时刻清零。
+type grantTrafficResponse struct {
+	Limit   int64     `json:"limit_bytes"`
+	Used    int64     `json:"used_bytes"`
+	ResetAt time.Time `json:"reset_at"`
+}
+
+func grantTrafficFrom(t *service.GrantTraffic) *grantTrafficResponse {
+	if t == nil {
+		return nil
+	}
+	return &grantTrafficResponse{Limit: t.Limit, Used: t.Used, ResetAt: t.ResetAt}
 }
 
 type grantListResponse struct {
@@ -82,6 +98,8 @@ type myGrantResponse struct {
 	ExpiresAt   *time.Time `json:"expires_at"`
 	CanRebind   bool       `json:"can_rebind"`
 	BindTargets []string   `json:"bind_targets"`
+	// Traffic 是本期流量；null = 不限额
+	Traffic *grantTrafficResponse `json:"traffic"`
 }
 
 type myGrantListResponse struct {
@@ -104,7 +122,7 @@ func grantFrom(g service.NodeGrant) grantResponse {
 	return grantResponse{
 		ID: g.ID.String(), NodeID: g.NodeID.String(), NodeName: g.NodeName, UserID: g.UserID.String(), UserEmail: g.UserEmail,
 		SubscriptionID: grantIDString(g.SubscriptionID), Source: g.Source, Status: g.Status, Effective: g.Effective, ExpiresAt: g.ExpiresAt, Note: g.Note,
-		CreatedAt: g.CreatedAt, RevokedAt: g.RevokedAt,
+		CreatedAt: g.CreatedAt, RevokedAt: g.RevokedAt, Traffic: grantTrafficFrom(g.Traffic),
 	}
 }
 
@@ -268,6 +286,7 @@ func (h *Handler) myGrants(c *gin.Context) {
 		out.Grants[i] = myGrantResponse{
 			ID: g.ID.String(), NodeName: g.NodeName, SubscriptionID: grantIDString(g.SubscriptionID), State: g.State,
 			Source: g.Source, ExpiresAt: g.ExpiresAt, CanRebind: g.CanRebind, BindTargets: targets,
+			Traffic: grantTrafficFrom(g.Traffic),
 		}
 	}
 	httpx.OK(c, out)

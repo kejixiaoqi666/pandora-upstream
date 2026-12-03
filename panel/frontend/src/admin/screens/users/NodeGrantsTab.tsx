@@ -1,5 +1,6 @@
 // 用户详情「独立节点」页签：把某个节点单独授权给这个账号（不看权限组）。一条授权放进他的一份订阅：只出现在那一份里、
-// 只放行他，流量记在那一份上；那一份不能用了节点暂停，等换一份放（不自动换）。可以设到期日、换一份放，也可以随时收回。
+// 只放行他；用户买的单独计流量（每月按购买日清零，00183），后台加的不限流量、流量记在那一份上；那一份不能用了节点暂停，
+// 等换一份放（不自动换）。可以设到期日、换一份放，也可以随时收回。
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
@@ -10,8 +11,11 @@ import { useNodes } from '../nodes/queries'
 import type { UserDetail } from './api'
 import { subLabel, subName } from './model'
 import { ActionModal } from './dialogs'
-import { expiryFromDate, GRANT_NOTE_MAX, grantableNodes, grantFormErrors, grantRevokedSchema, grantSchema, grantState, sortGrants, useInvalidateGrants, useUserGrants, type Grant } from './grants'
+import { expiryFromDate, GRANT_NOTE_MAX, grantableNodes, grantFormErrors, grantRevokedSchema, grantSchema, grantState, grantTrafficLines, sortGrants, useInvalidateGrants, useUserGrants, type Grant } from './grants'
 import css from './Users.module.css'
+
+/** 只写到日（2026-12-01）：表里放不下时分，完整时间在悬停提示里 */
+const dayOf = (at: string) => formatDateTime(at).slice(0, 10)
 
 export function NodeGrantsTab({ d, now }: { d: UserDetail; now: Date }) {
   const q = useUserGrants(d.id)
@@ -24,7 +28,7 @@ export function NodeGrantsTab({ d, now }: { d: UserDetail; now: Date }) {
   return (
     <section>
       <SectionTitle
-        hint="单独授权给这个账号的节点，放进他的一份订阅 · 流量记在那一份上"
+        hint="单独授权给这个账号的节点，放进他的一份订阅 · 买的单独计流量，后台加的流量记在那一份上"
         action={
           !deleted && (
             <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
@@ -48,45 +52,90 @@ export function NodeGrantsTab({ d, now }: { d: UserDetail; now: Date }) {
             label="独立节点"
             rowKey={(r) => r.id}
             rows={sortGrants(page.grants)}
+            // 不随内容乱折行（摘自朋友版 4fe704ba9，朋友版用户 12-01：换行太丑）：这张表在详情右栏旁边只有约 600–800 宽，
+            // 收成五列、定宽；节点格是节点名 / 本期流量 / 备注，到期格是到期日 / 授权日，每行单行省略、悬停看全文
+            fixedLayout
             columns={[
-              { key: 'node', header: '节点', render: (r) => <strong>{r.node_name}</strong> },
+              {
+                key: 'node',
+                header: '节点 · 流量',
+                render: (r) => {
+                  const traffic = grantTrafficLines(r.traffic)
+                  return (
+                    <span className={css.cellStack}>
+                      <strong className={css.cellLine} title={r.node_name}>
+                        {r.node_name}
+                      </strong>
+                      {traffic.map((line) => (
+                        <span key={line} className={`${css.cellLine} ${css.small}`} title={r.traffic ? `${traffic[0]} · ${formatDateTime(r.traffic.reset_at)} 清零` : traffic[0]}>
+                          {line}
+                        </span>
+                      ))}
+                      {r.note && (
+                        <span className={`${css.cellLine} ${css.small}`} title={r.note}>
+                          备注：{r.note}
+                        </span>
+                      )}
+                    </span>
+                  )
+                },
+              },
               {
                 key: 'state',
                 header: '状态',
-                width: '110px',
+                width: '92px',
                 render: (r) => {
                   const s = grantState(r, now)
-                  return <Tag tone={s.tone}>{s.label}</Tag>
+                  return (
+                    <span className={css.cellActs}>
+                      <Tag tone={s.tone}>{s.label}</Tag>
+                    </span>
+                  )
                 },
               },
               {
                 key: 'sub',
                 header: '放在哪一份',
+                // 定宽让出位置给节点格的流量两行；套餐名放不下省略，悬停看全文
+                width: '110px',
                 hideOnMobile: true,
                 render: (r) => {
                   if (r.subscription_id === null) return <Tag tone="warn">还没放</Tag>
-                  const s = d.subscriptions.find((x) => x.id === r.subscription_id)
-                  return <span className={css.muted}>{s ? subLabel(s) : '已删除的一份'}</span>
+                  const sub = d.subscriptions.find((x) => x.id === r.subscription_id)
+                  const text = sub ? subLabel(sub) : '已删除的一份'
+                  return (
+                    <span className={`${css.cellLine} ${css.muted}`} title={text}>
+                      {text}
+                    </span>
+                  )
                 },
               },
-              { key: 'exp', header: '到期', width: '150px', render: (r) => <span className={css.muted}>{r.expires_at ? formatDateTime(r.expires_at) : '长期有效'}</span> },
-              { key: 'note', header: '备注', hideOnMobile: true, render: (r) => <span className={css.muted}>{r.note || '—'}</span> },
-              { key: 'at', header: '授权时间', width: '150px', hideOnMobile: true, render: (r) => <span className={css.muted}>{formatDateTime(r.created_at)}</span> },
+              {
+                key: 'exp',
+                header: '到期 · 授权',
+                width: '120px',
+                render: (r) => (
+                  <span className={css.cellStack} title={`到期 ${r.expires_at ? formatDateTime(r.expires_at) : '长期有效'} · 授权于 ${formatDateTime(r.created_at)}`}>
+                    <span className={`${css.cellLine} ${css.muted}`}>{r.expires_at ? dayOf(r.expires_at) : '长期有效'}</span>
+                    <span className={`${css.cellLine} ${css.small}`}>{dayOf(r.created_at)} 授权</span>
+                  </span>
+                ),
+              },
               {
                 key: 'op',
                 header: '',
-                width: '150px',
+                width: '128px',
                 align: 'right',
                 render: (r) =>
                   r.effective && !deleted ? (
-                    <>
+                    <span className={css.cellActs}>
                       <Button size="sm" variant="link" onClick={() => setMoving(r)}>
                         换一份放
                       </Button>
                       <Button size="sm" variant="link" onClick={() => setRevoking(r)}>
                         收回
                       </Button>
-                    </>
+                    </span>
                   ) : null,
               },
             ]}
@@ -221,7 +270,7 @@ function MoveGrantDialog({ d, grant, onClose }: { d: UserDetail; grant: Grant | 
   return (
     <ActionModal open={grant !== null} title="换一份放" busy={busy} confirm="换过去" disabled={options.length === 0} onCancel={onClose} onConfirm={() => void submit()}>
       <p className={css.dialogText}>
-        「{grant?.node_name}」换到另一份以后，只出现在那一份的订阅里，流量也记在那一份上；原来那一份更新后就没有它了。这次操作会写进审计。
+        「{grant?.node_name}」换到另一份以后，只出现在那一份的订阅里，{grant?.traffic ? '流量照旧单独计' : '流量也记在那一份上'}；原来那一份更新后就没有它了。这次操作会写进审计。
       </p>
       <Select
         label="放进哪一份"

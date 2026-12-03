@@ -383,7 +383,9 @@ S
 #!/usr/bin/env bash
 T='__T__'
 printf '%s\n' "ufw $*" >>"$T/argv.log"
-if [ "$1" = status ]; then printf 'Status: active\n'; fi
+if [ "$1" = status ]; then
+  if [ -f "$T/flags/ufw_inactive" ]; then printf 'Status: inactive\n'; else printf 'Status: active\n'; fi
+fi
 exit 0
 S
   cat >"$STUB/firewall-cmd" <<'S'
@@ -759,6 +761,82 @@ rm -f "$T/flags/edge_rc"
 PANDORA_SKIP_NGINX=1 run_install "$REL_C9" '' || fail "case9 skip-nginx exit $?: $(tail -5 "$OUT")"
 cmp -s "$REL_C9/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case9 PANDORA_SKIP_NGINX=1 should still write the record'
 
+# --- 用例 9b：主机上没有 nginx（80/443 归别的反向代理）：PANDORA_SKIP_NGINX=1 时不装 nginx 包、不跑 edge-tls、防火墙只放行
+# 9443/9444，照写安装记录，开关记进 deploy.env；之后不带也照办；显式 0 改记 0 并装 nginx 包；1、0、空以外的值（环境变量或
+# deploy.env 里的）在动手之前拒绝（PATH 是 $STUB:/usr/bin:/bin，拿掉桩就找不到 nginx）------------------------------------
+prepare_sandbox
+reset_flags
+REL_C9B="$(make_release t1-c9b '# build=t1-c9b')"
+mv "$STUB/nginx" "$T/nginx.stub"
+PANDORA_SKIP_NGINX=1 run_install "$REL_C9B" '' || fail "case9b skip-nginx exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get' "$EV" && fail "case9b PANDORA_SKIP_NGINX=1 still ran apt-get: $(grep '^apt-get' "$EV" | head -3)"
+grep -q 'edge-tls' "$EV" && fail 'case9b PANDORA_SKIP_NGINX=1 still ran edge-tls'
+cmp -s "$REL_C9B/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case9b PANDORA_SKIP_NGINX=1 should write the record'
+[ "$(grep -c '^PANDORA_SKIP_NGINX=' "$SB/etc/pandora/deploy.env")" = 1 ] && grep -q '^PANDORA_SKIP_NGINX=1$' "$SB/etc/pandora/deploy.env" \
+  || fail "case9b fresh install should record PANDORA_SKIP_NGINX=1 in deploy.env: $(grep SKIP "$SB/etc/pandora/deploy.env")"
+[ "$(stat -c %a "$SB/etc/pandora/deploy.env")" = 600 ] || fail 'case9b deploy.env mode'
+# 防火墙：80/443 归别的反向代理，只放行节点的两个端口
+grep -q 'ufw allow 9443/tcp' "$ARGV" && grep -q 'ufw allow 9444/tcp' "$ARGV" || fail 'case9b should still open 9443/9444'
+grep -qE 'ufw allow (80|443)/tcp' "$ARGV" && fail "case9b PANDORA_SKIP_NGINX=1 opened 80/443: $(grep -E 'ufw allow (80|443)/' "$ARGV")"
+# 收尾提示：不叫人去跑 edge-tls.sh setup，而是说反向代理转到哪、去 RUNBOOK 看边缘职责
+grep -q 'edge-tls.sh setup' "$OUT" && fail 'case9b summary still tells to run edge-tls.sh setup'
+grep -q '127.0.0.1:9000' "$OUT" && grep -q '127.0.0.1:9001' "$OUT" && grep -q 'RUNBOOK 第 21 章' "$OUT" \
+  || fail 'case9b summary should point the external proxy at 127.0.0.1:9000 / 9001 and RUNBOOK'
+# 不带开关重跑（升级）：按 deploy.env 照办
+run_install "$REL_C9B" '' || fail "case9b persisted rerun exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get' "$EV" && fail "case9b persisted switch ignored, ran apt-get: $(grep '^apt-get' "$EV" | head -3)"
+grep -q 'edge-tls' "$EV" && fail 'case9b persisted switch ignored, ran edge-tls'
+grep -qE 'ufw allow (80|443)/tcp' "$ARGV" && fail 'case9b persisted switch ignored, opened 80/443'
+# 显式 0：改记 0，装 nginx 包
+PANDORA_SKIP_NGINX=0 run_install "$REL_C9B" '' || fail "case9b explicit 0 exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get install .*nginx' "$EV" || fail 'case9b PANDORA_SKIP_NGINX=0 should install the nginx package'
+[ "$(grep -c '^PANDORA_SKIP_NGINX=' "$SB/etc/pandora/deploy.env")" = 1 ] && grep -q '^PANDORA_SKIP_NGINX=0$' "$SB/etc/pandora/deploy.env" \
+  || fail "case9b explicit 0 should replace the deploy.env line: $(grep SKIP "$SB/etc/pandora/deploy.env")"
+# 不认的值：环境变量的与 deploy.env 里的，都在 [1/8] 之前拒绝，deploy.env 不动
+dep_before="$(sha256sum <"$SB/etc/pandora/deploy.env")"
+rc=0; PANDORA_SKIP_NGINX=yes run_install "$REL_C9B" '' || rc=$?
+[ "$rc" -ne 0 ] || fail 'case9b PANDORA_SKIP_NGINX=yes should be refused'
+grep -q 'PANDORA_SKIP_NGINX 只认 1' "$OUT" || fail 'case9b no hint for a bad env value'
+grep -qE '^(apt-get|systemctl) ' "$EV" && fail "case9b bad env value still did something: $(grep -E '^(apt-get|systemctl) ' "$EV" | head -3)"
+[ "$(sha256sum <"$SB/etc/pandora/deploy.env")" = "$dep_before" ] || fail 'case9b bad env value changed deploy.env'
+sed -i 's/^PANDORA_SKIP_NGINX=.*/PANDORA_SKIP_NGINX=true/' "$SB/etc/pandora/deploy.env"
+rc=0; run_install "$REL_C9B" '' || rc=$?
+[ "$rc" -ne 0 ] || fail 'case9b PANDORA_SKIP_NGINX=true in deploy.env should be refused'
+grep -q 'PANDORA_SKIP_NGINX 只认 1' "$OUT" || fail 'case9b no hint for a bad deploy.env value'
+grep -qE '^(apt-get|systemctl) ' "$EV" && fail 'case9b bad deploy.env value still did something'
+mv "$T/nginx.stub" "$STUB/nginx"
+
+# --- 用例 9c：nginx 与 age-keygen 都缺、PANDORA_SKIP_NGINX=1：为 age 照样跑 apt，但不能顺带把 nginx 装上 ------------------
+# （装完 age 桩里仍没有 age-keygen，后面生成备份密钥会失败；这里只看 [1/8] 装了什么）。另核新机器上不定开关照旧装 nginx
+prepare_sandbox
+reset_flags
+REL_C9C="$(make_release t1-c9c '# build=t1-c9c')"
+mv "$STUB/nginx" "$T/nginx.stub"
+mv "$STUB/age-keygen" "$T/age-keygen.stub"
+PANDORA_SKIP_NGINX=1 run_install "$REL_C9C" '' || true
+grep -q '\[2/8\]' "$OUT" || fail "case9c did not get past [1/8]: $(tail -5 "$OUT")"
+grep -q '^apt-get install -y -qq age$' "$EV" || fail "case9c should install age: $(grep '^apt-get' "$EV" | head -5)"
+grep -q '^apt-get install .*nginx' "$EV" && fail 'case9c PANDORA_SKIP_NGINX=1 installed nginx alongside age'
+mv "$T/age-keygen.stub" "$STUB/age-keygen"
+# 新机器上直接跑 install.sh、没定开关：照旧装 nginx 包（拒绝只在 upgrade.sh install 里），deploy.env 不写这个键
+prepare_sandbox
+reset_flags
+run_install "$REL_C9C" '' || fail "case9c fresh install without the switch exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get install .*nginx' "$EV" || fail 'case9c fresh install without the switch should install the nginx package'
+grep -q '^PANDORA_SKIP_NGINX=' "$SB/etc/pandora/deploy.env" && fail 'case9c fresh install without the switch should not record it'
+mv "$T/nginx.stub" "$STUB/nginx"
+
+# --- 用例 9d：没有 ufw / firewalld 时的提示：PANDORA_SKIP_NGINX=1 只叫人放行 9443、9444 ------------------------------------
+prepare_sandbox
+reset_flags
+REL_C9D="$(make_release t1-c9d '# build=t1-c9d')"
+touch "$T/flags/ufw_inactive"
+PANDORA_SKIP_NGINX=1 run_install "$REL_C9D" '' || fail "case9d exit $?: $(tail -5 "$OUT")"
+grep -q '没检测到 ufw / firewalld：云厂商安全组要放行 9443、9444/tcp' "$OUT" || fail 'case9d no-firewall hint should list only 9443/9444'
+PANDORA_SKIP_NGINX=0 run_install "$REL_C9D" '' || fail "case9d explicit 0 exit $?: $(tail -5 "$OUT")"
+grep -q '没检测到 ufw / firewalld：云厂商安全组要放行 80、443、9443、9444/tcp' "$OUT" || fail 'case9d no-firewall hint without the switch should list 80/443'
+rm -f "$T/flags/ufw_inactive"
+
 # --- 迁移对账（RUNBOOK 第 23 章）------------------------------------------------
 # mm_setup：干净机器上装好一版（库里迁到 3），再造一版要升上去的包 MM_REL（清单 OURS4）
 mm_n=0
@@ -831,4 +909,4 @@ printf '%s\n' "$OURS3" >"$MM_REL/deploy/MIGRATE-MANIFEST"
 ( cd "$MM_REL" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
 refused case14 "$MM_REL" 'deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单（pandora migrate manifest）不一致'
 
-printf 'install mock: 15 cases passed\n'
+printf 'install mock: 19 cases passed\n'

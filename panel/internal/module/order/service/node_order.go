@@ -118,7 +118,7 @@ func quoteNodeLines(ctx context.Context, s *Service, userID uuid.UUID, in QuoteI
 	// 续费：续了节点也用不上时每档都提示（只读一次，各档同一个节点）
 	notice := subsvc.RenewalUsable
 	if len(offers) > 0 && offers[0].Renewal {
-		if notice, err = s.subs.NodeRenewalNotice(ctx, userID, offers[0].NodeID, offers[0].BoundSubscription); err != nil {
+		if notice, err = s.subs.NodeRenewalNotice(ctx, userID, offers[0].NodeID, offers[0].BoundSubscription, offers[0].TrafficBytes != nil); err != nil {
 			return nil, err
 		}
 	}
@@ -264,6 +264,8 @@ func (s *Service) fulfilNode(ctx context.Context, o model.Order, at time.Time) (
 		PaidAt:        at,
 		// 订单上记的是下单时选的那份；迁移 00143 之前下的单为空，履约时续费不动绑定、新建授权先不绑
 		SubscriptionID: o.SubscriptionID,
+		// 商品此刻的每月流量（00183）：新建授权按它设限额，续费同步限额
+		TrafficBytes: prod.TrafficBytes,
 	})
 	if err != nil {
 		return nil, false, err

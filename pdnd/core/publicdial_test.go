@@ -29,6 +29,10 @@ func TestIsPublicAddr(t *testing.T) {
 		"64:ff9b::a00:1": false, "64:ff9b::7f00:1": false, "64:ff9b:1::a00:1": false, "2002:a00:1::": false,
 		"2001:0:a00:1::": false, "::a00:1": false, "::7f00:1": false, "fec0::1": false,
 		"2001:db8::1": true, "2001:1::1": true, "2003::1": true, "64:ff9b:2::1": true,
+		// 带 zone 的 IPv6（协议把 ::1%lo 这类字面量解析成带 zone 的地址）：去 zone 再判。netip.Prefix.Contains 对带
+		// zone 的地址一律不命中，不去掉的话 6to4、Teredo、NAT64 比不中上面的段，会判成公网
+		"::1%lo": false, "::%lo": false, "2002:a00:1::%eth0": false, "2001:0:a00:1::%eth0": false, "64:ff9b::7f00:1%eth0": false,
+		"2606:4700::1111%eth0": true,
 		// 边界两侧
 		"100.63.255.255": true, "100.128.0.0": true, "172.15.255.255": true, "172.32.0.0": true,
 	}

@@ -9,5 +9,6 @@ export default function Billing({ tab, rest }: AdminScreenProps) {
   const now = useNow()
   if (tab === 'arrears') return <ArrearsTab now={now} />
   if (tab === 'adjust') return <AdjustTab />
-  return <OrdersTab rest={rest} now={now} />
+  if (tab === 'nodes') return <OrdersTab rest={rest} now={now} tab="nodes" />
+  return <OrdersTab rest={rest} now={now} tab="orders" />
 }

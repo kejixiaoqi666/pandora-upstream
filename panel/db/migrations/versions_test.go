@@ -52,11 +52,14 @@ func TestVersionsUniqueAndContiguous(t *testing.T) {
 var frozenFiles = map[string]string{
 	// 朋友生产库已应用的分流规则审计（11-30 收编，原样放入）
 	"00178_route_audit.sql": "1607b2e02be0044c63bdd27d15f74f4648aa6bf06303fa8cf6e513c3f210e4f3",
-	// 朋友生产库已应用的套餐版本连接数上限（12-01 收编，原样放入；原来的 00179_purge_fill_gaps 顺延到 00200）
+	// 朋友生产库已应用的套餐版本连接数上限（12-01 收编，原样放入；原来的 00179_purge_fill_gaps 顺延，现在是 00202）
 	"00179_plan_max_conns.sql": "19dbf681c2357e9198842546052c37ac85fb173caf22038311b3ced2a5a9a2f8",
-	// 朋友生产库已应用的链式组路由组与成员路由组（12-01 收编，原样放入；原来的 00180、00181 顺延到 00207、00208）
+	// 朋友生产库已应用的链式组路由组与成员路由组（12-01 收编，原样放入；原来的 00180、00181 顺延，现在是 00209、00210）
 	"00180_chain_group_route.sql":        "37ff8d5e4022eed053a4f7ce6aeebad18a7fa1e2515b22212613b8732d79c0b1",
 	"00181_chain_member_route_group.sql": "d833e4e5bc794788b8b3bbe322351a476c1926891a16e68a7fec0abb484f6135",
+	// 朋友生产库已应用的链式组落地关掉的路由规则与独立节点单独计流量（12-02 收编，原样放入；原来的 00182–00209 整体顺延 2 号）
+	"00182_chain_member_route_rules_off.sql": "40bffbd19aade2af8b5a7771d859d98393b33324093700395fff5dd535b64465",
+	"00183_node_grant_traffic.sql":           "556987532ae6c1919800daa2d0bd3e2d879cad805c6788b68ad6643fc41bf237",
 }
 
 func TestFrozenFilesUnchanged(t *testing.T) {

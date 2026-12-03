@@ -954,6 +954,20 @@ export function ruleSummary(r: Route): string {
   return row.kind === 'fallback' ? '兜底（全部）' : `${MATCH_KINDS.find(([k]) => k === row.kind)?.[1]} ${row.value}`
 }
 
+/** 勾选框用的一行短名：备注在前，内容只列前几个值，多出的写「等 N 个」 */
+export function ruleBrief(r: Route, show = 3): string {
+  const row = routeToRow(r)
+  let what: string
+  if (row.kind === 'fallback' && !row.legacy) what = '兜底（全部）'
+  else {
+    const label = row.legacy ? row.legacy.label : MATCH_KINDS.find(([k]) => k === row.kind)?.[1]
+    const values = (row.legacy ? row.legacy.value : row.value).split(/[,；]\s*/).filter(Boolean)
+    const head = values.slice(0, show).join(', ')
+    what = `${label} ${head}${values.length > show ? ` 等 ${values.length} 个` : ''}`
+  }
+  return `${r.note ? `${r.note} · ` : ''}${what} → ${r.outbound_tag}`
+}
+
 // ---------------------------------------------------------------------------
 // 路由组（00096）：元信息表单、成员比较、可引用出站、生效来源文案
 // ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -236,4 +237,44 @@ func TestNodeSalesRefundOnlyCurrentGrantPG(t *testing.T) {
 	}
 	// 只退新买的那个月 10 元；收回前那季度的 27 元不算
 	mustEq(t, "只算现在这条授权", p.RefundTotal, dec("10"))
+}
+
+// TestNodeSalesRefundIgnoresGrantTrafficPG：删节点退款只按剩余天数算，与授权本期用了多少流量无关（00183 的独立节点流量）：
+// 同时买的两人，一个本期已用满（节点已停）、一个没用，退的一样多；收回后流量列留在作废的授权上，不再影响别的。
+func TestNodeSalesRefundIgnoresGrantTrafficPG(t *testing.T) {
+	e, ctx := newEnv(t)
+	cat := nodeShopEnv(t, e)
+	e.mkPayProvider(t, ctx, "epay-ns")
+	f := mkNodeSale(t, e, ctx, cat, "大阪专线")
+	heavy, light := e.mkUser(t, ctx), e.mkUser(t, ctx)
+	for i, u := range []uuid.UUID{heavy, light} {
+		e.provision(t, ctx, u, f.planID, f.versionID, f.planPrice, 3000)
+		e.buyNode(t, ctx, u, f.month, fmt.Sprintf("nt-%d", i))
+	}
+	e.mustExec(t, ctx, `UPDATE node_grants SET traffic_used = traffic_limit + 12345 WHERE node_id = ? AND user_id = ?`, f.node, heavy)
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_grants WHERE node_id = ? AND traffic_limit = 107374182400`, f.node); n != 2 {
+		t.Fatalf("两条授权都应带 100G：%d", n)
+	}
+
+	e.svc.now = func() time.Time { return time.Now().Add(10*24*time.Hour + time.Hour) }
+	p, err := e.svc.PreviewNodeSales(ctx, f.node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[uuid.UUID]decimal.Decimal{}
+	for _, r := range p.Refunds {
+		got[r.UserID] = r.Amount
+	}
+	if got[heavy].IsZero() || !got[heavy].Equal(got[light]) {
+		t.Fatalf("用满的与没用的应退一样多且不为 0：%s / %s", got[heavy], got[light])
+	}
+	done, err := e.svc.WindDownNodeSales(ctx, f.node, "大阪专线", p.RefundTotal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustEq(t, "实退合计", done.RefundTotal, got[heavy].Add(got[light]))
+	if n := e.count(t, ctx, `SELECT count(*) FROM node_grants WHERE node_id = ? AND status = 'revoked' AND traffic_limit IS NOT NULL`, f.node); n != 2 {
+		t.Fatalf("应收回 2 条：%d", n)
+	}
+	e.assertNoDrift(t, ctx)
 }

@@ -28,11 +28,18 @@ type fakeSvc struct {
 
 	grantExpires int
 	grantErr     error
+	grantRolls   int
+	grantRollErr error
 }
 
 func (f *fakeSvc) ExpireNodeGrants(_ context.Context) (int64, error) {
 	f.grantExpires++
 	return 0, f.grantErr
+}
+
+func (f *fakeSvc) RollGrantTraffic(_ context.Context) (int, error) {
+	f.grantRolls++
+	return 0, f.grantRollErr
 }
 
 func (f *fakeSvc) ExpireDue(ctx context.Context) (service.ExpireStats, error) {
@@ -124,12 +131,15 @@ func TestPeriodicSchedule(t *testing.T) {
 
 func TestGrantExpireCallsServiceAndWrapsError(t *testing.T) {
 	fp := &fakeSvc{}
-	if err := New(fp).grantExpire(context.Background(), asynq.NewTask(TypeGrantExpire, nil)); err != nil || fp.grantExpires != 1 {
-		t.Fatalf("grantExpire: err=%v calls=%d", err, fp.grantExpires)
+	if err := New(fp).grantExpire(context.Background(), asynq.NewTask(TypeGrantExpire, nil)); err != nil || fp.grantExpires != 1 || fp.grantRolls != 1 {
+		t.Fatalf("grantExpire: err=%v calls=%d rolls=%d", err, fp.grantExpires, fp.grantRolls)
 	}
 	sentinel := errors.New("db down")
 	if err := New(&fakeSvc{grantErr: sentinel}).grantExpire(context.Background(), asynq.NewTask(TypeGrantExpire, nil)); !errors.Is(err, sentinel) {
 		t.Fatalf("errors.Is: %v", err)
+	}
+	if err := New(&fakeSvc{grantRollErr: sentinel}).grantExpire(context.Background(), asynq.NewTask(TypeGrantExpire, nil)); !errors.Is(err, sentinel) {
+		t.Fatalf("roll errors.Is: %v", err)
 	}
 }
 

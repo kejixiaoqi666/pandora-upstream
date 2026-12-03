@@ -472,7 +472,7 @@ func siteLocation(name string) *time.Location {
 }
 
 // LegacyLinkEnabled 报告旧版（Xboard）订阅地址兼容是否打开：发布开关 release.subscription.legacy_link，
-// 迁移 00184 按库里有没有从 Xboard 迁入的数据来种：有就开，新装的库关。
+// 迁移 00186 按库里有没有从 Xboard 迁入的数据来种：有就开，新装的库关。
 func (s *Service) LegacyLinkEnabled(ctx context.Context) (bool, error) {
 	return s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseLegacyLink)
 }

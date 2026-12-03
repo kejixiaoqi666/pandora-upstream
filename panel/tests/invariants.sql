@@ -854,7 +854,7 @@ $sql$, 'notification_preferences_marketing_email_only');
 
 --------------------------------------------------------------------------------
 -- USE-002 用量上报去重（00022_node_traffic.sql：node_traffic_reports (server_id, report_id) 唯一；
---   00202：去重以 node_traffic_report_keys 为准，它随核心备份走）
+--   00204：去重以 node_traffic_report_keys 为准，它随核心备份走）
 --------------------------------------------------------------------------------
 
 -- node_traffic_reports_server_report_key

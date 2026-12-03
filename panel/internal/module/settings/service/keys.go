@@ -115,7 +115,7 @@ const (
 	SwitchNotifyDefenseTelegram = "notify.defense_telegram"
 	// SwitchReleaseInsiderGroup 是内鬼组假订阅的发布开关：迁移种为关闭（暂停），上线验收后在后台打开才生效（00167）。
 	SwitchReleaseInsiderGroup = "release.security.insider_group"
-	// 下面三个是用户端售卖入口的发布开关（00208）：迁移按当时库里是否已经在用来种，在用的种成开，
+	// 下面三个是用户端售卖入口的发布开关（00210）：迁移按当时库里是否已经在用来种，在用的种成开，
 	// 新装和没用过的种成关，要卖时在管理后台打开。关着时已经买下的权益与已建的订单、在途支付照常，只是不再卖新的。
 	// SwitchReleaseNodeShop 管用户端买（或续）独立节点：商品列表、报价、建单。
 	SwitchReleaseNodeShop = "release.billing.node_shop"
@@ -123,11 +123,11 @@ const (
 	SwitchReleaseOnchain = "release.billing.onchain"
 	// SwitchReleaseTrafficBoost 管用户端买流量加油包：报价与建单。
 	SwitchReleaseTrafficBoost = "release.billing.traffic_boost"
-	// SwitchReleaseLegacyLink 是旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 的发布开关：迁移 00184 按库里有没有从 Xboard 迁入的数据来种（有就开，新装的库关），之后在后台可改。
+	// SwitchReleaseLegacyLink 是旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 的发布开关：迁移 00186 按库里有没有从 Xboard 迁入的数据来种（有就开，新装的库关），之后在后台可改。
 	SwitchReleaseLegacyLink = "release.subscription.legacy_link"
 	// SwitchAdminWrites 关闭时后台进入只读模式。
 	SwitchAdminWrites = "admin.writes"
-	// 下面三个由迁移 00207 按库里是否在用来种：新装和没用过的种为关闭（管理员在后台打开才工作），升级时已经在用的种为开启。
+	// 下面三个由迁移 00209 按库里是否在用来种：新装和没用过的种为关闭（管理员在后台打开才工作），升级时已经在用的种为开启。
 	// SwitchSecurityAccessEvidence 是访问留证：关闭时面板不向节点声明 access_v1，节点发来的上报也丢弃、不落库。
 	SwitchSecurityAccessEvidence = "security.access_evidence"
 	// SwitchSecurityDeviceProbe 是用户端的设备特征上报：关闭时 POST /v1/me/device 回 503，不落库。

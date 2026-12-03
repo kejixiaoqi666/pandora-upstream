@@ -125,7 +125,7 @@ func (h *ssUDPHub) forwardUDP(s *ssUDPSession, dest vlessDestination, payload []
 	}
 	n, err := s.writeUplink(dest, payload)
 	if n > 0 {
-		s.sess.up().Add(int64(n))
+		s.sess.addUp(int64(n))
 	}
 	if err != nil && (errors.Is(err, net.ErrClosed) || s.ctx.Err() != nil) {
 		return nil
@@ -210,7 +210,7 @@ func (s *ssUDPSession) writeUplink(dest vlessDestination, payload []byte) (int, 
 			return
 		}
 		if n, _ := s.upstream.WriteTo(copyPayload, addr); n > 0 {
-			s.sess.up().Add(int64(n))
+			s.sess.addUp(int64(n))
 		}
 	}()
 	return 0, nil

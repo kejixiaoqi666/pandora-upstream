@@ -20,7 +20,7 @@ type ServingRow struct {
 	DeviceLimit          *int      `gorm:"column:device_limit"`
 	ThrottleKbpsOverride *int      `gorm:"column:throttle_kbps_override"`
 	PeriodEnd            time.Time `gorm:"column:period_end"`
-	// GrantOnly 为真表示这份订阅本身已过期，只因绑着有效的独立节点授权才进名单（只放行授权节点）
+	// GrantOnly 为真表示这份订阅本身不服务（已过期，或生效中但套餐流量用完），只因绑着能用的独立节点授权才进名单（只放行授权节点）
 	GrantOnly bool `gorm:"column:grant_only"`
 }
 
@@ -37,17 +37,17 @@ type ServingRow struct {
 // 每行的配额走 quota_balances_sub_metric_period_key 前缀探测；不需要新索引。
 func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs []uuid.UUID) ([]ServingRow, error) {
 	var out []ServingRow
-	cond, condArgs := notExhaustedCond(now, adminIDs)
+	served, servedArgs := servedCond(now, adminIDs)
 	grantOnly, grantOnlyArgs := grantOnlyCond(now, adminIDs)
-	args := append([]any{now, now}, condArgs...)
+	args := append(append([]any{}, servedArgs...), servedArgs...)
 	args = append(args, grantOnlyArgs...)
 	err := r.d.Conn(ctx).Raw(`
 		SELECT s.id, s.user_id, s.plan_id, s.plan_version_id, s.node_uid, s.proxy_uuid, s.device_limit, s.throttle_kbps_override,
 		       s.current_period_end AS period_end,
-		       NOT (s.status = 'active' AND s.current_period_end > ?) AS grant_only
+		       NOT `+served+` AS grant_only
 		  FROM subscriptions s
 		 WHERE NOT s.activation_pending
-		   AND ((s.status = 'active' AND s.current_period_end > ? AND `+cond+`) OR (`+grantOnly+`))
+		   AND (`+served+` OR (`+grantOnly+`))
 		 ORDER BY s.node_uid`, args...).Scan(&out).Error
 	if err != nil {
 		return nil, mapErr(err)
@@ -56,6 +56,33 @@ func (r *Repo) ServingSubscriptions(ctx context.Context, now time.Time, adminIDs
 		return []ServingRow{}, nil
 	}
 	return out, nil
+}
+
+// PoolServedRow 是一份订阅此刻能不能按套餐池服务（Served：名单按池放行的前提，与 ServingSubscriptions 里非 grant_only 的一支
+// 同一个条件），以及判池要的属主与套餐版本。
+type PoolServedRow struct {
+	ID            uuid.UUID `gorm:"column:id"`
+	UserID        uuid.UUID `gorm:"column:user_id"`
+	PlanVersionID uuid.UUID `gorm:"column:plan_version_id"`
+	Served        bool      `gorm:"column:served"`
+}
+
+// PoolServed 一条 SQL 读这些订阅的 PoolServedRow（扣量里独立节点授权迟到的流量判套餐池用），不加锁。
+func (r *Repo) PoolServed(ctx context.Context, ids []uuid.UUID, now time.Time, adminIDs []uuid.UUID) ([]PoolServedRow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var out []PoolServedRow
+	served, args := servedCond(now, adminIDs)
+	err := r.d.Conn(ctx).Raw(`SELECT s.id, s.user_id, s.plan_version_id, (NOT s.activation_pending AND `+served+`) AS served
+		  FROM subscriptions s WHERE s.id IN ?`, append(args, ids)...).Scan(&out).Error
+	return out, mapErr(err)
+}
+
+// servedCond 是「订阅本身在服务」（表别名 s）：生效中且流量没耗尽（notExhaustedCond）。
+func servedCond(now time.Time, adminIDs []uuid.UUID) (string, []any) {
+	cond, args := notExhaustedCond(now, adminIDs)
+	return `(s.status = 'active' AND s.current_period_end > ? AND ` + cond + `)`, append([]any{now}, args...)
 }
 
 // notExhaustedCond 是「流量没耗尽」的条件（表别名 s）：算数的配额行（trafficQuotaSubCond）里没有一行 remaining <= 0；
@@ -70,20 +97,32 @@ func notExhaustedCond(now time.Time, adminIDs []uuid.UUID) (string, []any) {
 	return `(s.user_id IN ? OR ` + exhausted + `)`, append([]any{adminIDs}, trafficQuotaSubArgs(now)...)
 }
 
-// grantOnlyCond 是「订阅本身不在生效期、只靠独立节点授权服务」的条件（表别名 s）：名单的 grant_only 一支与拉取的 pullGrantOnly
+// grantServesCond 是「这条有效授权此刻能用」（授权别名 g，订阅别名 s；有效与到期由调用方另判）：
+//   - 带限额的（00183）只看自己的流量：本期没用满就能用，与套餐流量无关（用户 2026-12-02 定「给独立节点套餐单独做流量计费」）；
+//   - 不限额的（后台手工授权、商品设成不限）流量记在套餐上：套餐流量没耗尽才能用（notExhaustedCond，过期的按冻住的最后一期）。
+//
+// 名单（grant_only 一支与按节点并入的 ActiveGrantsByNodes）用它。
+func grantServesCond(now time.Time, adminIDs []uuid.UUID) (string, []any) {
+	cond, args := notExhaustedCond(now, adminIDs)
+	return `((g.traffic_limit IS NOT NULL AND g.traffic_used < g.traffic_limit) OR (g.traffic_limit IS NULL AND ` + cond + `))`, args
+}
+
+// grantOnlyCond 是「订阅本身不服务、只靠独立节点授权服务」的条件（表别名 s）：名单的 grant_only 一支与拉取的 pullGrantOnly
 // 只用它（GrantOnlyServing），名单里有它拉取就能拉，名单里没有拉取就拒；用户端链接列表、换链接、「我的独立节点」也用它。
-//   - 订阅过期或停用（含续费窗口已关：买了独立节点，订阅关窗不影响它，用户 2026-11-21 定、待拍板第 97 项 Puck 代定 B）；
-//   - 绑着有效（未收回、未到期）的独立节点授权；
-//   - 流量按冻住的最后一期判（notExhaustedCond：过期后配额不再滚动，用户 12-01 定），用完就不服务；
+//   - 订阅本身不服务（servedCond 不成立）：过期或停用（含续费窗口已关：买了独立节点，订阅关窗不影响它，用户 2026-11-21 定、
+//     待拍板第 97 项 Puck 代定 B），或生效中但套餐流量用完（只有带限额的授权能让它进来，见下一条）；
+//   - 绑着一条有效（未收回、未到期）且能用（grantServesCond）的独立节点授权：带限额的看自己的流量，不限额的按套餐流量
+//     （过期的按冻住的最后一期，用户 12-01 定：用完就停）；
 //   - 分销订阅不适用（NOT s.reseller）。
 //
 // 待激活（activation_pending）由调用方另判：待激活的订阅算生效中，走不到这一支。
 func grantOnlyCond(now time.Time, adminIDs []uuid.UUID) (string, []any) {
-	cond, args := notExhaustedCond(now, adminIDs)
-	return `NOT (s.status = 'active' AND s.current_period_end > ?) AND NOT s.reseller
+	served, servedArgs := servedCond(now, adminIDs)
+	serves, servesArgs := grantServesCond(now, adminIDs)
+	args := append(append([]any{}, servedArgs...), now)
+	return `NOT s.reseller AND NOT ` + served + `
 		AND EXISTS (SELECT 1 FROM node_grants g WHERE g.subscription_id = s.id AND g.status = 'active'
-		               AND (g.expires_at IS NULL OR g.expires_at > ?))
-		AND ` + cond, append([]any{now, now}, args...)
+		               AND (g.expires_at IS NULL OR g.expires_at > ?) AND ` + serves + `)`, append(args, servesArgs...)
 }
 
 // GrantOnlyServing 是 ids 里此刻只靠独立节点授权服务的订阅（grantOnlyCond，与名单 grant_only 一支同一个条件），一条 SQL。

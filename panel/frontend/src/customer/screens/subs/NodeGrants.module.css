@@ -1,0 +1,83 @@
+/* 我的套餐里「我的独立节点」：每个节点一张白底小卡（与「这一份」操作行同样的卡面） */
+.list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.name {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.facts,
+.note,
+.used,
+.error {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.note {
+  color: var(--warn);
+}
+
+.error {
+  color: var(--danger);
+}
+
+.traffic {
+  margin-top: 4px;
+}
+
+.used b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.reset {
+  float: right;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.bar {
+  height: 8px;
+  margin: 8px 0 2px;
+}
+
+.acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 959px) {
+  .list {
+    grid-template-columns: 1fr;
+  }
+}

@@ -249,3 +249,11 @@
     font-size: 20px;
   }
 }
+
+/* 独立节点行的价格后缀（「/ 1 个月 起」） */
+.pPer {
+  margin-left: 4px;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+}

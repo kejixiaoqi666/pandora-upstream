@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createProductBody, emptyProductForm, patchProductBody, productFormErrors, productFormFrom, productPriceChips, productState, sellableNodes, type Product } from './products'
+import { createProductBody, emptyProductForm, patchProductBody, productFormErrors, productFormFrom, productPriceChips, productState, sellableNodes, trafficText, type Product } from './products'
 
 function product(over: Partial<Product> = {}): Product {
   return {
     id: 'p1', plan_id: 'plan1', node_id: 'n1', node_name: '日本专线', node_live: true, name: '日本专线', description: '独享', status: 'active',
-    allow_new_purchase: true, allow_renewal: true, sort_order: 0, row_version: 3, created_at: '2026-11-05T00:00:00Z',
+    allow_new_purchase: true, allow_renewal: true, sort_order: 0, row_version: 3, created_at: '2026-11-05T00:00:00Z', traffic_bytes: 300 * 1024 ** 3,
     prices: [
       { id: 'a', interval: 'month', interval_count: 1, amount: 1000, status: 'active' },
       { id: 'b', interval: 'month', interval_count: 3, amount: 2700, status: 'active' },
@@ -30,9 +30,22 @@ describe('productFormErrors', () => {
     expect(productFormErrors({ ...ok(), tiers: { ...ok().tiers, 'month:1': 'abc' } }, true)['price_month:1']).toBeTruthy()
   })
   it('排序要是整数', () => expect(productFormErrors({ ...ok(), sortOrder: '1.5' }, true).sort_order).toBeTruthy())
+  it('每月流量：0 是不限，1 到 102400 GB 的整数，超出、小数、负数都不行', () => {
+    for (const ok2 of ['0', '1', '100', '102400']) expect(productFormErrors({ ...ok(), trafficGb: ok2 }, true).traffic_bytes).toBeUndefined()
+    for (const bad of ['102401', '1.5', '-1', '', 'abc']) expect(productFormErrors({ ...ok(), trafficGb: bad }, true).traffic_bytes).toBeTruthy()
+  })
 })
 
 describe('productFormFrom / body', () => {
+  it('新建缺省每月 100 GB', () => expect(emptyProductForm().trafficGb).toBe('100'))
+  it('流量回填：字节换成 GB，不限回填 0', () => {
+    expect(productFormFrom(product()).trafficGb).toBe('300')
+    expect(productFormFrom(product({ traffic_bytes: null })).trafficGb).toBe('0')
+  })
+  it('流量的请求体是字节，0 照发（后端按不限处理）', () => {
+    expect(createProductBody({ ...productFormFrom(product()), trafficGb: '250' }).traffic_bytes).toBe(250 * 1024 ** 3)
+    expect(patchProductBody({ ...productFormFrom(product()), trafficGb: '0' }, 3).traffic_bytes).toBe(0)
+  })
   it('只取在售档，归档的不带', () => {
     const f = productFormFrom(product())
     expect(f.tiers['month:1']).toBe('10')
@@ -48,6 +61,14 @@ describe('productFormFrom / body', () => {
     const patch = patchProductBody(f, 3)
     expect(patch.row_version).toBe(3)
     expect(patch.prices).toHaveLength(2)
+  })
+})
+
+describe('trafficText', () => {
+  it('按显示规范写字节，不限另说', () => {
+    expect(trafficText(100 * 1024 ** 3)).toBe('每月 100 GB')
+    expect(trafficText(2 * 1024 ** 4)).toBe('每月 2.00 TB')
+    expect(trafficText(null)).toBe('流量不限')
   })
 })
 

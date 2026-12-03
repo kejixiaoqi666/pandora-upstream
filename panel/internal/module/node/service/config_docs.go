@@ -63,10 +63,17 @@ type configSkip struct {
 
 // serverConfigsWithSkips 同 ServerConfigs，但不记日志，额外返回被跳过的节点（节点 id → 跳过原因）。
 func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.UUID) (map[uuid.UUID][]NodeConfigDoc, map[uuid.UUID]configSkip, error) {
+	out, skips, _, err := s.serverConfigsBuild(ctx, serverIDs)
+	return out, skips, err
+}
+
+// serverConfigsBuild 是 serverConfigsWithSkips 的本体，另返回入口节点的链式路由没生效的原因（入口节点 id → 原因，chain_route.go）。
+func (s *Service) serverConfigsBuild(ctx context.Context, serverIDs []uuid.UUID) (map[uuid.UUID][]NodeConfigDoc, map[uuid.UUID]configSkip, map[uuid.UUID]string, error) {
 	out := make(map[uuid.UUID][]NodeConfigDoc)
 	skips := make(map[uuid.UUID]configSkip)
+	notes := make(map[uuid.UUID]string)
 	if len(serverIDs) == 0 {
-		return out, skips, nil
+		return out, skips, notes, nil
 	}
 	ids := slices.Clone(serverIDs)
 	slices.SortFunc(ids, compareUUID)
@@ -74,7 +81,7 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 
 	rows, err := s.repo.ConfigNodes(ctx, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	var nodeIDs []uuid.UUID
@@ -88,7 +95,7 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 	if len(nodeIDs) > 0 {
 		layersByNode, _, err = s.nodeRoutingLayers(ctx, nodeIDs)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 
@@ -97,7 +104,7 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 	if len(nodeIDs) > 0 {
 		echByNode, echBad, err = s.echDocKeys(ctx, nodeIDs)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	} else {
 		echByNode = map[uuid.UUID][]echDocKey{}
@@ -109,7 +116,7 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 		var selfBad map[uuid.UUID]string
 		selfByNode, selfBad, err = s.selfCertDocs(ctx, nodeIDs)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		for id, reason := range selfBad {
 			echBad[id] = reason
@@ -121,13 +128,29 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 	if len(nodeIDs) > 0 {
 		entries, err := s.chainEntriesByNode(ctx, nodeIDs)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if len(entries) > 0 {
+			routeGroups, err := s.chainRouteGroups(ctx, entries)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			resolve := s.ruleSetResolverFor(ctx)
 			for serverID, docs := range out {
-				bad, err := applyChainSections(docs, entries, s.psk)
+				// 规则集的能力门在取数据之前判（同 withRuleSets）：不支持的服务器不去取，原因写「版本不支持」而不是「数据没备好」
+				serverResolve := func(kind, value string) (RuleSetData, error) {
+					if !s.featureSupported(serverID, FeatureRuleSets) {
+						return RuleSetData{}, errRuleSetsUnsupported
+					}
+					return resolve(kind, value)
+				}
+				gate := func(d NodeConfigDoc) string { return s.docFeatureProblem(serverID, d.JSON) }
+				bad, routeNotes, err := applyChainSections(docs, entries, s.psk, chainRouteEnv{groups: routeGroups, resolve: serverResolve, gate: gate})
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
+				}
+				for id, n := range routeNotes {
+					notes[id] = n
 				}
 				if len(bad) == 0 {
 					continue
@@ -178,11 +201,11 @@ func (s *Service) serverConfigsWithSkips(ctx context.Context, serverIDs []uuid.U
 				drop = append(drop, protocol.BandwidthLimitKey)
 			}
 			if err := dropDocKeys(&docs[i], drop...); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 	}
-	return out, skips, nil
+	return out, skips, notes, nil
 }
 
 // FeatureBandwidthLimit 是节点端认配置文档顶层 bandwidth_limit_mbps（节点总带宽）的能力名，与 pdnd `panel/types.go` 同值。

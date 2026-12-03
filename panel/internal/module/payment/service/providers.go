@@ -195,7 +195,7 @@ func providerMethods(p providerRecord, onChain bool) []string {
 	})
 }
 
-// onChainReleased 读链上 USDT 方式的发布开关（迁移 00208 按当时是否已在用来种，没用过的种成关，要卖时在管理后台打开）。
+// onChainReleased 读链上 USDT 方式的发布开关（迁移 00210 按当时是否已在用来种，没用过的种成关，要卖时在管理后台打开）。
 func (s *Service) onChainReleased(ctx context.Context) (bool, error) {
 	return s.settings.SwitchEnabled(ctx, settingssvc.SwitchReleaseOnchain)
 }

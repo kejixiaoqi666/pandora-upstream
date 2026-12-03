@@ -22,6 +22,14 @@ type NodeGrant struct {
 	CreatedAt      time.Time  `gorm:"column:created_at;default:now()"`
 	UpdatedAt      time.Time  `gorm:"column:updated_at;default:now()"`
 	RevokedAt      *time.Time `gorm:"column:revoked_at"`
+	// TrafficLimit 是每月流量限额（字节，00183）；为空 = 不限，流量照旧记在所绑套餐上
+	TrafficLimit *int64 `gorm:"column:traffic_limit"`
+	// TrafficUsed 是本期已用（字节）
+	TrafficUsed int64 `gorm:"column:traffic_used"`
+	// TrafficAnchor 是计流量的锚点（购买时刻），每月按锚点 + n 个月清零；与 TrafficLimit 同空同不空
+	TrafficAnchor *time.Time `gorm:"column:traffic_anchor"`
+	// TrafficPeriodEnd 是本期结束，到点由周期任务清零并推到下一期
+	TrafficPeriodEnd *time.Time `gorm:"column:traffic_period_end"`
 }
 
 // TableName 固定表名。

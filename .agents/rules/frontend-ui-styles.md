@@ -34,7 +34,7 @@ globs:
   - `styles/tokens.css`：浅色与 `[data-theme='dark']` 两组的键必须完全相同
   - `styles/design-tokens.ts` 的 `COLOR_TOKENS`：`tests/tokens.test.ts` 逐值核对 CSS 文本，Storybook「设计规范/令牌核对」核对浏览器算出的值
   - Go 端 `panel/internal/module/appearance/service/tokens.go` 的 `DesignTokenKeys`，守卫是同目录 `tokens_test.go` 的 `TestDesignTokenKeysMatchFrontend`
-  - 内置「默认 · 森林绿」主题（code `paper`）的种子在 `panel/db/migrations/00029_appearance.sql`，之后的改值迁移（00110、00186 加深文字色）只改「值还是旧默认」的内置主题；守卫是 `tokens_test.go` 的 `TestPaperThemeSeedMatchesFrontend`，它把这些迁移叠到 00029 上再与前端对照，再改值要同样叠上
+  - 内置「默认 · 森林绿」主题（code `paper`）的种子在 `panel/db/migrations/00029_appearance.sql`，之后的改值迁移（00110、00188 加深文字色）只改「值还是旧默认」的内置主题；守卫是 `tokens_test.go` 的 `TestPaperThemeSeedMatchesFrontend`，它把这些迁移叠到 00029 上再与前端对照，再改值要同样叠上
 - 上面两个 Go 测试用正则逐行解析 `design-tokens.ts` 里 `c('组', '--名', '浅', '深', '用途'),` 这种写法，并期望正好 48 个。改写法或改个数要同步改 Go 那边的解析
 - `COLOR_TOKENS` 同时是用户端主题覆盖的白名单（`customer/appearance.ts` 的 `THEMEABLE_TOKENS`）和后台主题编辑器的键集。主题只覆盖颜色：字号、间距、圆角不进白名单，以免换主题让排版走样
 - `styles/index.css` 的 @import 顺序是 字体 → 令牌 → 角色 → 基础，角色令牌引用前面的令牌

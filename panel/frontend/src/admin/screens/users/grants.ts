@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
+import { formatBytes, formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 
 // ---------------------------------------------------------------------------
 // 独立节点：把某个节点单独授权给某个用户（后端 node 模块的 grantResponse）。
-// 授权的节点只出现在他的订阅里、只放行他；他仍须有生效订阅，流量并入套餐流量。
+// 授权的节点只出现在他的订阅里、只放行他。买的（带每月流量，00183）单独计流量、按购买日清零、用完只停这个节点；
+// 后台加的不限流量，流量记在放它的那一份上。
 // ---------------------------------------------------------------------------
 export const grantSchema = z.object({
   id: z.string(),
@@ -21,6 +23,8 @@ export const grantSchema = z.object({
   note: z.string(),
   created_at: z.string(),
   revoked_at: z.string().nullable(),
+  /** 这个节点自己的本期流量（00183）；null = 不限，流量记在放它的那一份上 */
+  traffic: z.object({ limit_bytes: z.number(), used_bytes: z.number(), reset_at: z.string() }).nullable(),
 })
 export type Grant = z.output<typeof grantSchema>
 export const grantListSchema = z.object({ grants: z.array(grantSchema) })
@@ -61,6 +65,14 @@ export function grantState(g: Pick<Grant, 'status' | 'effective' | 'expires_at'>
   if (g.status === 'expired' || !g.effective) return { label: '已到期', tone: 'neutral' }
   if (g.expires_at && new Date(g.expires_at).getTime() - now.getTime() < 3 * 86_400_000) return { label: '即将到期', tone: 'warn' }
   return { label: '有效', tone: 'ok' }
+}
+
+/** 授权的流量两行（表里节点格窄，分开写，清零只写到日，完整时间在悬停提示里）：「12.0 GB / 100 GB」（表头已写「流量」）与「2027-03-03 清零」，
+ *  用完第二行写「已用完，… 清零前暂停」；不限只有一行「流量记在套餐上」 */
+export function grantTrafficLines(t: Grant['traffic']): string[] {
+  if (t === null) return ['流量记在套餐上']
+  const at = formatDateTime(t.reset_at).slice(0, 10)
+  return [`${formatBytes(t.used_bytes)} / ${formatBytes(t.limit_bytes)}`, t.used_bytes >= t.limit_bytes ? `已用完，${at} 清零前暂停` : `${at} 清零`]
 }
 
 /** 有效授权排前面，其余按创建时间新的在前 */

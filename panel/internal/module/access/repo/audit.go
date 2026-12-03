@@ -1,6 +1,6 @@
 package repo
 
-// 分流规则审计（迁移 00178 建表，00206 加守卫与清理函数）：审计名登记、上报去重、按日命中汇总。只有编号与次数，没有访问目标。
+// 分流规则审计（迁移 00178 建表，00208 加守卫与清理函数）：审计名登记、上报去重、按日命中汇总。只有编号与次数，没有访问目标。
 
 import (
 	"context"
@@ -136,14 +136,14 @@ func (r *Repo) AuditSummary(ctx context.Context, from, to string, limit int) ([]
 	return out, err
 }
 
-// PurgeAuditReports 调库函数 purge_audit_reports(before, limit)（只追加表，迁移 00206），返回删除行数。
+// PurgeAuditReports 调库函数 purge_audit_reports(before, limit)（只追加表，迁移 00208），返回删除行数。
 func (r *Repo) PurgeAuditReports(ctx context.Context, before time.Time, batch int) (int64, error) {
 	var n int64
 	err := r.d.Conn(ctx).Raw("SELECT purge_audit_reports(?, ?)", before, batch).Scan(&n).Error
 	return n, err
 }
 
-// PurgeAuditDaily 调库函数 purge_audit_daily(before, limit)（禁删表，迁移 00206），删日期早于 before 所在 UTC 日的一批。
+// PurgeAuditDaily 调库函数 purge_audit_daily(before, limit)（禁删表，迁移 00208），删日期早于 before 所在 UTC 日的一批。
 func (r *Repo) PurgeAuditDaily(ctx context.Context, before time.Time, batch int) (int64, error) {
 	var n int64
 	err := r.d.Conn(ctx).Raw("SELECT purge_audit_daily(?, ?)", before, batch).Scan(&n).Error

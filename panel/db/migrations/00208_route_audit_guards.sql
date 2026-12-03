@@ -3,11 +3,11 @@
 --   audit_reports  只插入（按（服务器, report_id）去重），挂 deny_mutation；保留 35 天，清理走 purge_audit_reports。
 --   audit_daily    按日 upsert 累加（要 UPDATE），挂 deny_delete；保留 90 天，清理走 purge_audit_daily。
 --   两个函数的下限与 access 的 AuditReportRetentionDays、AuditDailyRetentionDays 同口径（守卫 TestRetentionFloorsMatchCode）。
--- 彻底删除用户（purge_user_data，00201）定义上带 session_replication_role = replica，删 audit_daily 不受 deny_delete 影响。
+-- 彻底删除用户（purge_user_data，00203）定义上带 session_replication_role = replica，删 audit_daily 不受 deny_delete 影响。
 -- 生产删服务器是软删（只写 deleted_at），两张表指向 servers 的 RESTRICT 外键在生产路径上不触发；留下的行由保留期清理。
 --
--- 先清残留：00201 之前彻底删除过的用户（purged_identities 里有记录，00118 起每次彻底删除都在同一事务里写），
---   名下因订单、礼品卡引用而保留的订阅还在，它们的 audit_daily 行能经 node_uid → 订阅 → 账号对回这个人（00201 要堵的口子），
+-- 先清残留：00203 之前彻底删除过的用户（purged_identities 里有记录，00118 起每次彻底删除都在同一事务里写），
+--   名下因订单、礼品卡引用而保留的订阅还在，它们的 audit_daily 行能经 node_uid → 订阅 → 账号对回这个人（00203 要堵的口子），
 --   要在挂 deny_delete 之前删掉，否则只能等 90 天过期，期间规则审计页还会列出他。没删过人的库什么也不删，重跑结果一样。
 --   只删已彻底删除用户的订阅对应的行；找不到订阅的孤儿行不在这里删（对不回人，等保留期清理）。
 -- 锁与耗时：清残留删的是这些订阅全部的（日, 审计名, 服务器）汇总行，不是订阅数；没彻底删过人的库删 0 行。

@@ -605,3 +605,16 @@ func nodeProtocolFieldsFrom(fields []protocol.FormField) []nodeProtocolFieldResp
 	}
 	return out
 }
+
+// nodeParseRouteGroupIDs 解析批量修改里要加入 / 移出的路由组 id（field 是出错时的字段名）。
+func nodeParseRouteGroupIDs(field string, raw []string) ([]uuid.UUID, error) {
+	out := make([]uuid.UUID, 0, len(raw))
+	for _, r := range raw {
+		id, err := uuid.Parse(strings.TrimSpace(r))
+		if err != nil {
+			return nil, errs.Invalid(map[string]string{field: "路由组 ID 格式不正确"})
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}

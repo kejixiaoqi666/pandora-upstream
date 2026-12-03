@@ -155,9 +155,15 @@ func TestAdversarialWrongSNIOnReality(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ln.Close() })
+	// 同 startRealityProbeListener：收尾等 Accept 循环退出（握手 worker 全部收尾），再让 newTestGuard 换回全局引擎。
+	acceptDone := make(chan struct{})
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-acceptDone
+	})
 	ln.SetHandshakeErrorHandler(connErrorReporter{tag: "reality-in", protocol: "vless"}.realityHandshake)
 	go func() {
+		defer close(acceptDone)
 		for {
 			conn, err := ln.Accept()
 			if err != nil {

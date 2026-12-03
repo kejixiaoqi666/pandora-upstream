@@ -131,7 +131,7 @@ const replayEntryFloorBytes = 32 + 16
 // 每秒 10 以上最小块不起作用）。低负载各档：改后的位图（residentBytes，确定的数）不得高于改前常驻量的下界。下界按跑完时改前表里
 // 留存的条数算，每条至少 replayEntryFloorBytes。不拿两边的堆差值比：两次 runtime.GC 之间同一进程里别的用例留下的
 // 后台分配也在释放，差值会偏小甚至为负（CI 的 race 分片换了邻居后，改前「每秒 10」量出 7944 字节，表里实有 1800
-// 条，见 run 46698710325 第 1、2 次）。堆差值只记日志。洪泛封顶 8MB。
+// 条，见 run 46698710325 第 1、2 次）。堆差值只记日志。洪泛时位图封顶 8MB（同样不看堆差值）。
 func TestSaltBloomMemoryTracksLoad(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short")
@@ -184,11 +184,14 @@ func TestSaltBloomMemoryTracksLoad(t *testing.T) {
 	for i := 0; i < 3*ssSaltBloomMaxCapacity; i++ {
 		flood.check(s.next(), now)
 	}
-	floodBytes := int64(measure()) - int64(before)
+	floodHeap := int64(measure()) - int64(before)
+	floodResident := flood.residentBytes()
 	runtime.KeepAlive(flood)
-	t.Logf("洪泛 300 万条：改后 %.2f MB（改前封顶约 16 MB）", float64(floodBytes)/(1<<20))
-	if floodBytes > 8<<20 {
-		t.Fatalf("洪泛堆增量 %d 字节超过 8MB", floodBytes)
+	t.Logf("洪泛 300 万条：改后位图 %.2f MB（堆差值 %.2f MB，改前封顶约 16 MB）", float64(floodResident)/(1<<20), float64(floodHeap)/(1<<20))
+	// 同低负载各档：比确定的位图大小，堆差值只记日志（同片别的用例在测量期间分配会把它推高，误红）。上限取固定的
+	// 8MB，不按 ssSaltBloomMaxCapacity 算：常量改大时上限不跟着放宽。
+	if floodResident > 8<<20 {
+		t.Fatalf("洪泛位图 %d 字节超过 8MB", floodResident)
 	}
 }
 

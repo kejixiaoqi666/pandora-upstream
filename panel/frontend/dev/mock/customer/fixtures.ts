@@ -94,12 +94,14 @@ export type OrderEffect =
   | { type: 'stack'; subId: string; priceId: string }
   | { type: 'reset'; subId: string }
   | { type: 'topup'; amount: number }
+  /** 买（或续）独立节点：subId 是放进的那份（续费沿用原来那份） */
+  | { type: 'node'; productId: string; priceId: string; subId: string | null }
   | { type: 'none' }
 
 export interface OrderFixture {
   id: string
   order_no: string
-  kind: 'new' | 'renewal' | 'topup' | 'stack' | 'upgrade' | 'traffic_reset'
+  kind: 'new' | 'renewal' | 'topup' | 'stack' | 'upgrade' | 'traffic_reset' | 'node'
   status: string
   plan_name?: string
   item_name?: string

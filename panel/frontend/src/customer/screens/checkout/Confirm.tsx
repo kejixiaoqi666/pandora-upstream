@@ -241,6 +241,7 @@ function Priced({
       waived: split.waived,
       revive: (target.kind === 'renew' || target.kind === 'change') && sub !== undefined && !isLive(sub),
       stackBytes: target.kind === 'stack' ? (plan?.traffic_bytes ?? 0) : 0,
+      until: null,
     })
     const toPay = (orderId: string) => navigate(`/checkout/pay/${orderId}`, { query: { ...ctx, m: method ? methodKey(method) : '' } })
     setBusy(true)

@@ -98,7 +98,7 @@ func TestSaveSlotRejectsUnknownKeyAndNUL(t *testing.T) {
 
 // 插槽位以最新一次改 CHECK 的迁移为准，再改 CHECK 时把路径换成新迁移。
 func TestSlotCatalogMatchesMigration(t *testing.T) {
-	path := "../../../../db/migrations/00185_customer_rename.sql"
+	path := "../../../../db/migrations/00187_customer_rename.sql"
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
