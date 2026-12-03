@@ -18,6 +18,40 @@ import (
 )
 
 func TestNativeRealityH3RoundTrip(t *testing.T) {
+	var shortID [8]byte
+	copy(shortID[:], []byte("pandora1"))
+	var observed int
+	realityH3RoundTrip(t, shortID, shortID, func(net.Addr, net.Addr, string, [8]byte) { observed++ })
+	if observed != 0 {
+		t.Fatalf("普通 short_id 不该报：%d", observed)
+	}
+}
+
+// HTTP/3 REALITY 用专属 short_id（原值前 4 字节 + 码）握手：放行，并把握手 SNI 与 short_id 交给 ObserveShortID。
+func TestNativeRealityH3MarkedShortID(t *testing.T) {
+	base := [8]byte{0xab, 0x12, 0xcd, 0x34}
+	marked := [8]byte{0xab, 0x12, 0xcd, 0x34, 0, 0xc0, 0xff, 0xee}
+	type seen struct {
+		sni    string
+		sid    [8]byte
+		remote net.Addr
+	}
+	got := make(chan seen, 1)
+	realityH3RoundTrip(t, base, marked, func(_, remote net.Addr, sni string, sid [8]byte) {
+		got <- seen{sni, sid, remote}
+	})
+	select {
+	case g := <-got:
+		if g.sni != "localhost" || g.sid != marked || g.remote == nil {
+			t.Fatalf("记录：%+v", g)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("专属 short_id 没报")
+	}
+}
+
+func realityH3RoundTrip(t *testing.T, serverSID, clientSID [8]byte, observe func(local, remote net.Addr, sni string, shortID [8]byte)) {
+	t.Helper()
 	targetListener, err := tls.Listen("tcp", "127.0.0.1:0", testXHTTPServerTLSConfig(t))
 	if err != nil {
 		t.Fatal(err)
@@ -43,8 +77,6 @@ func TestNativeRealityH3RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var shortID [8]byte
-	copy(shortID[:], []byte("pandora1"))
 	xhttpConfig, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp", "mode": "stream-one"})
 	if err != nil {
 		t.Fatal(err)
@@ -56,12 +88,12 @@ func TestNativeRealityH3RoundTrip(t *testing.T) {
 		}
 		_, err = session.Writer.Write(payload)
 		return err
-	}}
+	}, ObserveShortID: observe}
 	h3Server, err := xsrv.ServeH3Reality(packet, RealityServerConfig{
 		Dest:        targetListener.Addr().String(),
 		ServerNames: map[string]bool{"localhost": true},
 		PrivateKey:  serverKey.Bytes(),
-		ShortIDs:    map[[8]byte]bool{shortID: true},
+		ShortIDs:    map[[8]byte]bool{serverSID: true},
 		MaxTimeDiff: time.Minute,
 	}, (&net.Dialer{}).DialContext)
 	if err != nil {
@@ -72,7 +104,7 @@ func TestNativeRealityH3RoundTrip(t *testing.T) {
 	clientTLS := &realitytls.Config{
 		ServerName:         "localhost",
 		PublicKey:          serverKey.PublicKey().Bytes(),
-		ShortId:            shortID[:],
+		ShortId:            clientSID[:],
 		InsecureSkipVerify: true,
 	}
 	transport := &realityhttp3.Transport{TLSClientConfig: clientTLS}

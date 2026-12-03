@@ -25,7 +25,7 @@ globs:
 
 导入之后本仓库在基点之上的改动（合上游时要保住）：
 
-- reality：d3119d3（拒绝的握手转发到 dest）、eb24309（Vision 切原始 socket）、c6291f8、09317d5；新增 `coalesce_test.go`。专属 short_id：`Config.ShortIdMark` 与 `short_id_mark.go` 的 `ShortIdAccepted`（开着时另认「名单里某个不超过 4 字节的 short_id + 4 字节非零码」），`handoff.go`、`tls.go` 两处 short_id 判定都改调它、`Clone` 带上该字段；合上游时这两处判定保持调 `ShortIdAccepted`。守卫 `short_id_mark_test.go`。
+- reality：d3119d3（拒绝的握手转发到 dest）、eb24309（Vision 切原始 socket）、c6291f8、09317d5；新增 `coalesce_test.go`。专属 short_id：`Config.ShortIdMark` 与 `short_id_mark.go` 的 `ShortIdAccepted`（开着时另认「名单里某个不超过 4 字节的 short_id + 4 字节非零码」），`handoff.go`、`tls.go` 两处 short_id 判定都改调它、`Clone` 带上该字段；合上游时这两处判定保持调 `ShortIdAccepted`。`authenticateHandoff` 认证通过后补 `c.serverName`（handoff 不走 processClientHello），`ConnectionState` 加 `ClientShortId` 字段并在 `connectionStateLocked` 填上（QUIC 侧拿不到 *Conn，XHTTP HTTP/3 靠它记专属 short_id）；合上游时保留这三处。守卫 `short_id_mark_test.go`、`kernel/reality_h3_test.go`。
 - realityquic：137dcf1、bad0abf 改注释与链接。11-30 摘上游 quic-go v0.59.1 的 438abf0e4673（GHSA-vvgj-x9jq-8cj9，HTTP/3 trailer 解码后大小按 MaxHeaderBytes 设限并校验字段）进 `http3/headers.go`，基点不变；摘完该文件与上游 v0.59.1 只差 import 路径。整体合到含 v0.59.1 的上游时这一处取上游。守卫在 `kernel/transport/xhttp/h3_trailer_test.go` 的 `TestRealityQUICH3TrailerDecodedSizeLimit`（不经 xhttp 的拦截层，单测 fork）。
 - shadowtls：f8173f0（认证前限时）；新增 `service_test.go`。
 - anytls：8da0e00（超 64KB 拆帧、控制帧 deadline）；其中 `stream.go` 的 FIN 与 dieHook 顺序、`util/version.go` 版本串是从 v0.0.13 手工同步的，不是整体升到 v0.0.13。ad189f58（`service.go` 子流目标地址读不出时回 cmdSYNACK 中性失败再关流，上游直接 return、流滞留到会话结束；失败文字与 kernel 的 `errAnyTLSStreamRefused` 同一句）；新增 `service_test.go`。

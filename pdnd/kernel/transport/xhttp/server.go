@@ -16,6 +16,7 @@ import (
 	"time"
 
 	realitytls "github.com/aegispanel/nodeagent/internal/reality"
+	realityquic "github.com/aegispanel/nodeagent/internal/realityquic"
 	realityhttp3 "github.com/aegispanel/nodeagent/internal/realityquic/http3"
 	"github.com/apernet/quic-go/http3"
 )
@@ -102,6 +103,9 @@ type Handler func(context.Context, Session) error
 type Server struct {
 	Config  Config
 	Handler Handler
+	// ObserveShortID 只给 ServeH3Reality 用：HTTP/3 REALITY 握手完成、客户端用的是专属 short_id
+	// （ShortIds 里没有原值、后 4 字节带码）时调用，sni 是握手 SNI；为 nil 不记。不得阻塞或 panic。
+	ObserveShortID func(local, remote net.Addr, sni string, shortID [8]byte)
 }
 
 // ServeHTTP 只回状态码、不写错误文本：Go 的错误文本是现成的指纹（Xray 只回状态
@@ -327,8 +331,30 @@ func (s Server) ServeH3Reality(packet net.PacketConn, spec reality.ServerConfig,
 		TLSConfig:      realityhttp3.ConfigureTLSConfig(tlsConfig),
 		MaxHeaderBytes: s.Config.ServerMaxHeaderBytes,
 	}
+	if observe := s.ObserveShortID; observe != nil {
+		plain := tlsConfig.ShortIds
+		server.ConnContext = func(ctx context.Context, conn *realityquic.Conn) context.Context {
+			go observeH3ShortID(conn, plain, observe)
+			return ctx
+		}
+	}
 	go func() { _ = server.Serve(packet) }()
 	return server, nil
+}
+
+// observeH3ShortID 等 QUIC 握手完成（0-RTT 监听器在握手完成前就交出连接），把专属 short_id 交给 observe；
+// 普通 short_id、握手没完成就断的连接不报。每条连接一个短命 goroutine，连接结束即退出。
+func observeH3ShortID(conn *realityquic.Conn, plain map[[8]byte]bool, observe func(local, remote net.Addr, sni string, shortID [8]byte)) {
+	select {
+	case <-conn.HandshakeComplete():
+	case <-conn.Context().Done():
+		return
+	}
+	state := conn.ConnectionState().TLS
+	if !realitytls.ShortIdMarked(state.ClientShortId) || plain[state.ClientShortId] {
+		return
+	}
+	observe(conn.LocalAddr(), conn.RemoteAddr(), state.ServerName, state.ClientShortId)
 }
 
 // errH3RequestTrailer：HTTP/3 请求在请求体之后带了 trailer。XHTTP 客户端不发请求

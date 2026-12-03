@@ -1831,6 +1831,7 @@ func (c *Conn) connectionStateLocked() ConnectionState {
 	state.CurveID = c.curveID
 	state.NegotiatedProtocolIsMutual = true
 	state.ServerName = c.serverName
+	state.ClientShortId = c.ClientShortId
 	state.CipherSuite = c.cipherSuite
 	state.PeerCertificates = c.peerCertificates
 	state.VerifiedChains = c.verifiedChains
