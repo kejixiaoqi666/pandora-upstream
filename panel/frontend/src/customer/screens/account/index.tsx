@@ -7,17 +7,21 @@ import { formatDate } from '../common/traffic'
 import css from './Account.module.css'
 import { NotificationPrefsCard, TelegramCard } from './Connections'
 import { DeviceList } from './DeviceList'
-import { shortUserId } from './model'
+import { useTwoFactor } from './api'
+import { shortUserId, twoFactorSub } from './model'
 import { PasswordSheet } from './PasswordSheet'
 import { QuickLoginSheet, useQuickLogin } from './QuickLoginSheet'
+import { TwoFactorSheet } from './TwoFactorSheet'
 
 export default function Account() {
   const runtime = useRuntime()
   const me = useCustomerMe()
   const quick = useQuickLogin()
+  const twoFactor = useTwoFactor()
 
   const [pwOpen, setPwOpen] = useState(false)
   const [qlOpen, setQlOpen] = useState(false)
+  const [tfOpen, setTfOpen] = useState(false)
 
   return (
     <>
@@ -60,6 +64,13 @@ export default function Account() {
             quick.generate()
           }}
         />
+        <Row
+          icon="shield"
+          title="两步验证"
+          sub={twoFactor.data ? twoFactorSub(twoFactor.data) : twoFactor.isError ? '状态没取到，点这里重试' : '正在读取…'}
+          value={twoFactor.data ? (twoFactor.data.enabled ? '管理' : '开启') : undefined}
+          onClick={() => (twoFactor.data ? setTfOpen(true) : void twoFactor.refetch())}
+        />
       </Rows>
 
       <SectionTitle>登录的设备</SectionTitle>
@@ -81,6 +92,7 @@ export default function Account() {
       </Btn>
 
       <PasswordSheet open={pwOpen} onClose={() => setPwOpen(false)} />
+      <TwoFactorSheet open={tfOpen} enabled={twoFactor.data?.enabled ?? false} onClose={() => setTfOpen(false)} />
       <QuickLoginSheet open={qlOpen} onClose={() => setQlOpen(false)} quick={quick} />
     </>
   )

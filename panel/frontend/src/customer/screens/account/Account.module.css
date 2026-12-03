@@ -173,6 +173,83 @@
   color: var(--text-3);
 }
 
+/* 两步验证弹层 */
+.tfSteps {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.tfQrRow {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+/* 二维码固定白底：深色模式下验证器照样扫得出 */
+.tfQr {
+  flex: none;
+  width: 148px;
+  height: 148px;
+  padding: 8px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--border);
+  image-rendering: pixelated;
+}
+
+.tfManual {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tfManual small {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.tfManual code {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.tfCodes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0 0 12px;
+  padding: 14px 18px;
+  list-style: none;
+  border-radius: 16px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+@media (max-width: 639px) {
+  .tfQrRow {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .tfManual {
+    align-items: center;
+  }
+}
+
 /* 登录的设备 */
 .kick {
   color: var(--text-2);

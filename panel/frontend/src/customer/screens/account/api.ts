@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
+import { twoFactorEnabledSchema, twoFactorOkSchema, twoFactorSetupSchema, twoFactorStatusSchema } from '../../../core/two-factor'
 import { useApi } from '../../../shell/runtime'
 import { PREF_CATEGORIES, PREF_CHANNELS, type PrefCategory, type PrefChannel } from './model'
 
@@ -7,6 +8,7 @@ const PREFIX = ['customer', 'account'] as const
 const SESSIONS_KEY = [...PREFIX, 'sessions'] as const
 const TELEGRAM_KEY = [...PREFIX, 'telegram'] as const
 const PREFS_KEY = [...PREFIX, 'preferences'] as const
+const TWO_FACTOR_KEY = [...PREFIX, 'two-factor'] as const
 
 // ---------------------------------------------------------------------------
 // 会话：Go SessionInfo，country / expires_at 是 omitempty；last_seen_at 虽是 omitempty 指针，
@@ -143,5 +145,50 @@ export function useSetPreference() {
       if (context?.before) client.setQueryData(PREFS_KEY, context.before)
     },
     onSettled: () => void client.invalidateQueries({ queryKey: PREFS_KEY }),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 两步验证（Go identity/handler/two_factor.go，形状在 core/two-factor.ts，与后台共用）：
+// 开启成功时后端吊销本人其余会话（保留这台），设备列表重拉；关闭与重新生成恢复码要当前密码加一个动态码或恢复码，
+// 口令错是 422 fields.password（不是 401），不用 passwordCheck。
+// ---------------------------------------------------------------------------
+export function useTwoFactor() {
+  const api = useApi()
+  return useQuery({ queryKey: TWO_FACTOR_KEY, queryFn: ({ signal }) => api.get('v1/me/two-factor', twoFactorStatusSchema, { signal }) })
+}
+
+export function useBeginTwoFactor() {
+  const api = useApi()
+  return useMutation({ mutationFn: () => api.post('v1/me/two-factor/setup', twoFactorSetupSchema) })
+}
+
+export function useEnableTwoFactor() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (code: string) => api.post('v1/me/two-factor/enable', twoFactorEnabledSchema, { body: { code } }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: TWO_FACTOR_KEY })
+      void client.invalidateQueries({ queryKey: SESSIONS_KEY })
+    },
+  })
+}
+
+export function useDisableTwoFactor() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { password: string; code: string }) => api.post('v1/me/two-factor/disable', twoFactorOkSchema, { body }),
+    onSettled: () => void client.invalidateQueries({ queryKey: TWO_FACTOR_KEY }),
+  })
+}
+
+export function useRegenerateRecoveryCodes() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { password: string; code: string }) => api.post('v1/me/two-factor/recovery-codes', twoFactorEnabledSchema, { body }),
+    onSettled: () => void client.invalidateQueries({ queryKey: TWO_FACTOR_KEY }),
   })
 }

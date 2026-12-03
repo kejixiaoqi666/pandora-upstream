@@ -138,3 +138,23 @@ export const shortUserId = (id: string) => id.slice(0, 8)
 
 /** 点开后 Telegram 自动发送 /start CODE（契约用户端-10 绑定码映射） */
 export const telegramDeepLink = (bot: string, code: string) => `https://t.me/${encodeURIComponent(bot)}?start=${encodeURIComponent(code)}`
+
+// ---------------------------------------------------------------------------
+// 两步验证（GET v1/me/two-factor）
+// ---------------------------------------------------------------------------
+/** 恢复码剩这么多以下时提醒重新生成（同后台两步验证弹窗） */
+export const RECOVERY_LOW = 3
+
+/** 账号安全「两步验证」行的副行 */
+export function twoFactorSub(s: { enabled: boolean; recovery_codes: number }): string {
+  if (!s.enabled) return '没开启。开启后登录还要输入手机上的动态码'
+  if (s.recovery_codes === 0) return '已开启 · 恢复码已用完，建议重新生成'
+  return `已开启 · 还剩 ${s.recovery_codes} 个恢复码${s.recovery_codes < RECOVERY_LOW ? '，建议重新生成' : ''}`
+}
+
+/** 管理弹层的状态说明 */
+export function twoFactorLead(s: { enabled_at: string | null; recovery_codes: number }): string {
+  const since = s.enabled_at ? `${loginAtLabel(s.enabled_at)} 开启。` : '已开启。'
+  const low = s.recovery_codes < RECOVERY_LOW ? '，快用完了，建议重新生成' : ''
+  return `${since}登录时除了密码，还要输入验证器 App 上的动态码。还剩 ${s.recovery_codes} 个恢复码${low}。`
+}
