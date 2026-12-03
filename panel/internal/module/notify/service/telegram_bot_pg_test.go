@@ -379,7 +379,7 @@ func TestBotAdminReply(t *testing.T) {
 }
 
 // 管理员提醒发到管理员和 bot 的私聊（admin_chat_id 是正数，即管理员自己的 TG id）时，
-// 在私聊里回复工单提醒要进工单；对不上工单、不是管理员的私聊消息照旧按私聊处理（当绑定码）。
+// 在私聊里回复工单提醒要进工单；对不上工单的私聊消息照旧按私聊处理（当绑定码），不再是管理员的直接说明原因。
 func TestBotAdminReplyPrivateChat(t *testing.T) {
 	e := newPG(t)
 	dir, _, _ := e.usePorts()
@@ -455,13 +455,13 @@ func TestBotAdminReplyPrivateChat(t *testing.T) {
 	}
 	sent = len(tg.sent)
 
-	// 4. 不再是管理员 → 同样按私聊处理（回绑定提示），不进工单
+	// 4. 不再是管理员 → 不进工单，直接说明原因（不再落到绑定码提示）
 	fakeA.active[adminUID] = false
 	send(privateReply(9103, targetMsgID, "再补一句"))
 	if len(fakeR.replies) != 1 {
 		t.Fatalf("不是管理员不该进工单：%d", len(fakeR.replies))
 	}
-	expectOneReply("不是管理员", tgDefaultStart)
+	expectOneReply("不是管理员", tgAdminReplyNotAdmin)
 	fakeA.active[adminUID] = true
 
 	// 5. 以 / 开头的是命令：回复在工单提醒上也照常按命令处理，不进工单
@@ -485,4 +485,65 @@ func TestBotAdminReplyPrivateChat(t *testing.T) {
 		t.Fatalf("读库出错不该进工单：%d", len(fakeR.replies))
 	}
 	expectOneReply("读库出错", tgAdminReplyRetry)
+}
+
+// 管理员私聊里回复工单提醒，但这个 TG 没绑账号或绑的不是管理员：直接说明原因，不回工单，也不再要绑定码。
+func TestBotAdminReplyPrivateChatNotAdmin(t *testing.T) {
+	e := newPG(t)
+	dir, _, _ := e.usePorts()
+	plainUID := e.insertTestUser(t, dir)
+	tg := &fakeTG{}
+	e.svc.tg = tg
+	tgbReady(e)
+
+	adminTGID := int64(77703)
+	e.st.tg.AdminChatID = &adminTGID
+	e.svc.UseAdmins(&fakeAdmins{active: map[uuid.UUID]bool{}})
+	fakeR := &fakeReplier{}
+	e.svc.UseTicketReplier(fakeR)
+
+	ticketID := e.insertTestTicket(t, e.insertTestUser(t, dir))
+	if err := e.repo.InsertTicketMessage(e.ctx, &model.TelegramTicketMessage{ChatID: adminTGID, MessageID: 556, TicketID: ticketID}); err != nil {
+		t.Fatal(err)
+	}
+	privateReply := func(msgID, replyTo int64, text string) []byte {
+		b, _ := json.Marshal(map[string]any{"message": map[string]any{
+			"message_id":       msgID,
+			"chat":             map[string]any{"id": adminTGID, "type": "private"},
+			"from":             map[string]any{"id": adminTGID, "is_bot": false, "username": "admin_user"},
+			"text":             text,
+			"reply_to_message": map[string]any{"message_id": replyTo},
+		}})
+		return b
+	}
+
+	// 没绑定 → 提示去后台绑管理员
+	if err := e.svc.HandleTelegramUpdate(e.ctx, "whsec", privateReply(9201, 556, "稍等我排查一下")); err != nil {
+		t.Fatal(err)
+	}
+	if txt := tgbLastSentText(t, tg); txt != tgAdminReplyNotBound {
+		t.Fatalf("expected %q, got %q", tgAdminReplyNotBound, txt)
+	}
+
+	// 绑的是普通用户 → 提示先 /unbind 再绑管理员
+	if err := e.repo.InsertBinding(e.ctx, &model.TelegramBinding{UserID: plainUID, ChatID: adminTGID, Username: "admin_user"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.HandleTelegramUpdate(e.ctx, "whsec", privateReply(9202, 556, "稍等我排查一下")); err != nil {
+		t.Fatal(err)
+	}
+	if txt := tgbLastSentText(t, tg); txt != tgAdminReplyNotAdmin {
+		t.Fatalf("expected %q, got %q", tgAdminReplyNotAdmin, txt)
+	}
+	if len(fakeR.replies) != 0 {
+		t.Fatalf("non-admin reply must not reply ticket, got %+v", fakeR.replies)
+	}
+
+	// 回复的不是工单提醒 → 照旧按普通私聊
+	if err := e.svc.HandleTelegramUpdate(e.ctx, "whsec", privateReply(9203, 999, "随便说一句")); err != nil {
+		t.Fatal(err)
+	}
+	if txt := tgbLastSentText(t, tg); txt != tgDefaultStart {
+		t.Fatalf("expected %q, got %q", tgDefaultStart, txt)
+	}
 }
