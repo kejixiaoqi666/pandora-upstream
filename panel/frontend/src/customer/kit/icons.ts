@@ -29,6 +29,7 @@ import {
   Shield01Icon,
   ShoppingBag01Icon,
   SmartPhone01Icon,
+  Store01Icon,
   TelegramIcon,
   Tick02Icon,
   UnfoldMoreIcon,
@@ -71,6 +72,7 @@ export const ICONS = {
   logout: Logout01Icon,
   image: Image01Icon,
   camera: Camera01Icon,
+  store: Store01Icon,
 } as const satisfies Record<string, IconSvgElement>
 
 export type IconName = keyof typeof ICONS

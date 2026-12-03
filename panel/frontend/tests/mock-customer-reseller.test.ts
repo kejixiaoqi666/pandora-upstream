@@ -41,3 +41,64 @@ describe('mock api · customer reseller destroy-preview', () => {
     expect(res.status).toBe(401)
   })
 })
+
+describe('mock api · customer reseller center', () => {
+  let server: Server
+  let base: string
+  let auth: Record<string, string>
+
+  const call = (method: string, path: string, body?: unknown, key?: string) =>
+    mockFetch(base, key ? { ...auth, 'Idempotency-Key': key } : auth, method, path, body)
+
+  beforeAll(async () => {
+    ;({ server, base } = await serve('customer'))
+    const login = await loginAs(base, MOCK_ACCOUNTS.customer)
+    auth = bearer(login.access_token)
+  })
+
+  afterAll(async () => {
+    await close(server)
+  })
+
+  it('开一份按折扣从余额扣，列表多一份待激活；销毁待激活的原数退回', async () => {
+    const me0 = (await (await call('GET', '/v1/me/reseller')).json()) as { balance: number; discount_bp: number; counts: { pending: number } }
+    // 标准版月付 ¥29.00，8 折 → ¥23.20 一份
+    const open = await call('POST', '/v1/me/reseller/open', { plan_id: '6f1c2a10-0000-4000-8000-000000000001', price_id: '6f1c2a10-0000-4000-8000-000000000011', count: 1, labels: ['X1'] }, 'k-open-1')
+    expect(open.status).toBe(201)
+    const opened = (await open.json()) as { subscription_ids: string[]; unit_price: number; total: number }
+    expect(opened).toMatchObject({ unit_price: 2320, total: 2320 })
+    const me1 = (await (await call('GET', '/v1/me/reseller')).json()) as { balance: number; counts: { pending: number } }
+    expect(me1.balance).toBe(me0.balance - 2320)
+    expect(me1.counts.pending).toBe(me0.counts.pending + 1)
+
+    const id = opened.subscription_ids[0]!
+    const preview = (await (await call('GET', `/v1/me/reseller/subscriptions/${id}/destroy-preview`)).json()) as { refund: number; activation_pending: boolean }
+    expect(preview).toMatchObject({ refund: 2320, activation_pending: true })
+    const destroyed = await call('POST', `/v1/me/reseller/subscriptions/${id}/destroy`, undefined, 'k-destroy-1')
+    expect(await destroyed.json()).toEqual({ refund: 2320 })
+    const me2 = (await (await call('GET', '/v1/me/reseller')).json()) as { balance: number }
+    expect(me2.balance).toBe(me1.balance + 2320)
+    // 同键重放只拿录下的响应，不再退一次
+    await call('POST', `/v1/me/reseller/subscriptions/${id}/destroy`, undefined, 'k-destroy-1')
+    expect(((await (await call('GET', '/v1/me/reseller')).json()) as { balance: number }).balance).toBe(me2.balance)
+  })
+
+  it('按链接续费有认不出的整批 422、不扣钱；一次性套餐不能续', async () => {
+    const before = ((await (await call('GET', '/v1/me/reseller')).json()) as { balance: number }).balance
+    const res = await call('POST', '/v1/me/reseller/renew', { subscription_ids: [], links: ['https://x.example.test/s/nope12345678'], price_id: null }, 'k-renew-1')
+    expect(res.status).toBe(422)
+    expect(((await res.json()) as { error: { fields: { links: string } } }).error.fields.links).toContain('…12345678')
+    const once = await call('POST', '/v1/me/reseller/renew', { subscription_ids: ['0193a000-0000-7000-8000-00000000d001'], links: [], price_id: null }, 'k-renew-2')
+    expect(once.status).toBe(409)
+    expect(((await (await call('GET', '/v1/me/reseller')).json()) as { balance: number }).balance).toBe(before)
+  })
+
+  it('总开关关了：总览 enabled 为假，开订阅 403「分销暂未开放」', async () => {
+    await call('POST', '/v1/__mock/reseller', { enabled: false })
+    expect(((await (await call('GET', '/v1/me/reseller')).json()) as { enabled: boolean }).enabled).toBe(false)
+    const res = await call('POST', '/v1/me/reseller/open', { plan_id: '6f1c2a10-0000-4000-8000-000000000001', price_id: '6f1c2a10-0000-4000-8000-000000000011', count: 1, labels: [] }, 'k-open-2')
+    expect(res.status).toBe(403)
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe('分销暂未开放')
+    await call('POST', '/v1/__mock/reseller', { enabled: true })
+  })
+})

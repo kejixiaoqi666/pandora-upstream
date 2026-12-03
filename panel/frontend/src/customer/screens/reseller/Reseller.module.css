@@ -1,0 +1,321 @@
+/* 分销中心（#/reseller）：沿用邀请返利页佣金卡、钱包余额卡的样子（白卡、--lift 投影、圆角 24） */
+
+.page {
+  display: flex;
+  flex-direction: column;
+}
+
+.card,
+.over {
+  padding: 26px 30px;
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.h {
+  margin: 12px 0 8px;
+  font-size: var(--fs-h2);
+  font-weight: 600;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.submit {
+  margin-top: 20px;
+}
+
+.p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.warn {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-body-sm);
+}
+
+.card .warn {
+  margin: 14px 0 0;
+}
+
+.error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: var(--fs-body-sm);
+}
+
+/* 总览卡：余额 + 右侧两个动作，底部贴边四格 */
+.over {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 6px 24px;
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+.lbl {
+  font-size: var(--fs-body-sm);
+  color: var(--text-2);
+}
+
+.amt {
+  margin-top: 10px;
+}
+
+.meta {
+  margin-top: 8px;
+}
+
+.meta a {
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.acts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stats {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 22px -30px 0;
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+.stats > div {
+  padding: 14px 16px 16px 30px;
+}
+
+.stats > div + div {
+  padding-left: 18px;
+  box-shadow: -1px 0 0 var(--border);
+}
+
+.stats dt {
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+}
+
+.stats dd {
+  margin: 4px 0 0;
+  font-size: var(--fs-h3);
+  font-weight: 600;
+}
+
+.brandRows {
+  margin-top: 18px;
+}
+
+.listHead {
+  margin-top: 34px;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 0 14px;
+}
+
+.search {
+  flex: 1;
+  min-width: 160px;
+  max-width: 260px;
+}
+
+/* 列表：每份一张白卡 */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding: 16px 20px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.itemHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.itemMain {
+  min-width: 0;
+  flex: 1;
+}
+
+.itemTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.plan {
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+
+.linkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.link {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: var(--fs-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemActs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-top: 10px;
+}
+
+.textBtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: var(--fs-body-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textBtn.danger {
+  color: var(--danger);
+}
+
+.usage {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.usage dt {
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+}
+
+.usage dd {
+  margin: 2px 0 0;
+  font-size: var(--fs-body-sm);
+  font-weight: 600;
+}
+
+/* 批量开：套餐与时长单选行（样稿 .pays 的样子） */
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 1.5px var(--brand-line);
+}
+
+.choice input {
+  accent-color: var(--brand);
+}
+
+.price {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.price s {
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+
+@media (max-width: 959px) {
+  .card,
+  .over {
+    padding: 22px 20px;
+  }
+
+  .over {
+    grid-template-columns: 1fr;
+    padding-bottom: 0;
+  }
+
+  .acts {
+    flex-direction: row;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+    margin: 18px -20px 0;
+  }
+
+  .stats > div,
+  .stats > div + div {
+    padding: 12px 20px;
+  }
+
+  .stats > div:nth-child(3) {
+    box-shadow: 0 -1px 0 var(--border);
+  }
+
+  .stats > div:nth-child(4) {
+    box-shadow: -1px 0 0 var(--border), 0 -1px 0 var(--border);
+  }
+
+  .usage {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

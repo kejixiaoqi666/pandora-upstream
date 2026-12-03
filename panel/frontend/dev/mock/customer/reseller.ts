@@ -1,12 +1,27 @@
+import { randomUUID } from 'node:crypto'
 import type { MockModule } from '../types.ts'
-import { gate } from './fixtures.ts'
+import { isUuid, moveBalance, readStrict } from './billing.ts'
+import { findPlan, findPrice, GIB, PLANS } from './catalog.ts'
+import { customerState, gate, linkUrl, newToken, type CustomerState } from './fixtures.ts'
 
-// 分销中心（Go reseller handler）。用户端的分销页面在后面的批次做，假后端先只有销毁前的预估一条，
-// 登录的演示账号当作 active 的分销商，名下三份固定的分销订阅，各演示一种退款情形。
-// 形状照 Go destroyPreviewResponse：rule 是 flat_window（永久且不限流量的一次性套餐：激活后 7 天内全退、之后不退）
-// 或 prorated（按用量折算）；refund 是整数分；window_remaining_seconds 只有 flat_window 有，prorated 为 null。
+// 分销中心（Go reseller handler 的 RegisterPublic）。形状、错误码、文案照 Go：
+//   GET  /v1/me/reseller                         总览 meResponse（外框只读 enabled）
+//   POST /v1/me/reseller/apply                   申请（201，applicationDTO）
+//   POST /v1/me/reseller/brand                   品牌名（204）
+//   GET  /v1/me/reseller/plans-owned             名下分销订阅用过的套餐
+//   GET  /v1/me/reseller/subscriptions           列表（state / q / limit / offset）
+//   GET  /v1/me/reseller/subscriptions/:id/usage 用量摘要
+//   POST /v1/me/reseller/open|renew              批量开 / 续（幂等 reseller_open / reseller_renew）
+//   GET  …/:id/destroy-preview、POST …/:id/destroy（幂等 reseller_destroy）、POST …/:id/rotate（幂等 reseller_rotate）
+// 演示账号缺省是 active 的分销商、总开关开着；名下三份固定 id 的分销订阅各演示一种退款情形（守卫 tests/mock-customer-reseller.test.ts）。
+// 只在假后端里：POST /v1/__mock/reseller {enabled?, status?: '' | 'active' | 'suspended' | 'pending' | 'rejected'} 切开关与身份，切场景复原。
 
 const DAY = 86400
+const DAY_MS = DAY * 1000
+const BATCH_MAX = 200
+const LABEL_MAX = 16
+
+type ItemState = 'pending' | 'live' | 'expired' | 'ended'
 
 interface DestroyPreview {
   rule: 'flat_window' | 'prorated'
@@ -15,23 +30,446 @@ interface DestroyPreview {
   window_remaining_seconds: number | null
 }
 
-/** 演示用的分销订阅 id → 预估（固定种子，测试直接用这几个 id）。 */
-const RESELLER_DESTROY_PREVIEWS: Readonly<Record<string, DestroyPreview>> = {
-  // 永久不限流量，激活第 3 天：全退，窗口还剩 4 天
-  '0193a000-0000-7000-8000-00000000d001': { rule: 'flat_window', refund: 2400, activation_pending: false, window_remaining_seconds: 4 * DAY },
-  // 永久不限流量，激活已过 7 天：不退
-  '0193a000-0000-7000-8000-00000000d002': { rule: 'flat_window', refund: 0, activation_pending: false, window_remaining_seconds: 0 },
-  // 30 天 100G，用掉一部分：按用量折算
-  '0193a000-0000-7000-8000-00000000d003': { rule: 'prorated', refund: 1376, activation_pending: false, window_remaining_seconds: null },
+interface ResellerSub {
+  id: string
+  label: string
+  planId: string
+  priceId: string
+  /** 待激活时 null */
+  periodEnd: number | null
+  permanent: boolean
+  activationPending: boolean
+  ended: boolean
+  token: string
+  lastFetchedAt: string | null
+  trafficUsed: number
+  createdAt: string
+  paid: number
+  /** 固定种子的预估；新开的按「待激活原数退回」或按用量 */
+  preview?: DestroyPreview
+}
+
+interface Application {
+  id: string
+  contact: string
+  channel: string
+  expected_volume: string
+  status: 'pending' | 'approved' | 'rejected'
+  reject_reason: string
+  created_at: string
+  reviewed_at: string | null
+}
+
+interface ResellerState {
+  enabled: boolean
+  /** '' = 还不是分销商 */
+  status: '' | 'active' | 'suspended'
+  brand: string
+  discountBP: number
+  dailyLimit: number
+  openedToday: number
+  application: Application | null
+  subs: ResellerSub[]
+}
+
+const STD = '6f1c2a10-0000-4000-8000-000000000001'
+const STD_MONTH = '6f1c2a10-0000-4000-8000-000000000011'
+const FOREVER = '6f1c2a10-0000-4000-8000-000000000005'
+const FOREVER_PRICE = '6f1c2a10-0000-4000-8000-000000000051'
+
+function seed(): ResellerState {
+  const now = Date.now()
+  const iso = (t: number) => new Date(t).toISOString()
+  const sub = (init: Partial<ResellerSub> & Pick<ResellerSub, 'id' | 'planId' | 'priceId'>): ResellerSub => ({
+    label: '',
+    periodEnd: null,
+    permanent: false,
+    activationPending: false,
+    ended: false,
+    token: newToken(),
+    lastFetchedAt: null,
+    trafficUsed: 0,
+    createdAt: iso(now - 10 * DAY_MS),
+    paid: 2400,
+    ...init,
+  })
+  return {
+    enabled: true,
+    status: 'active',
+    brand: '',
+    discountBP: 2000,
+    dailyLimit: 200,
+    openedToday: 0,
+    application: {
+      id: '0193a000-0000-7000-8000-00000000a001',
+      contact: 'tg: @demo_shop',
+      channel: '发卡网',
+      expected_volume: '每月 50 份',
+      status: 'approved',
+      reject_reason: '',
+      created_at: iso(now - 20 * DAY_MS),
+      reviewed_at: iso(now - 19 * DAY_MS),
+    },
+    subs: [
+      // 永久不限流量，激活第 3 天：全退，窗口还剩 4 天
+      sub({
+        id: '0193a000-0000-7000-8000-00000000d001', label: 'A20261130', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true,
+        lastFetchedAt: iso(now - 2 * 3600_000), trafficUsed: 12 * GIB, createdAt: iso(now - 3 * DAY_MS),
+        preview: { rule: 'flat_window', refund: 2400, activation_pending: false, window_remaining_seconds: 4 * DAY },
+      }),
+      // 永久不限流量，激活已过 7 天：不退
+      sub({
+        id: '0193a000-0000-7000-8000-00000000d002', label: 'A20261118', planId: FOREVER, priceId: FOREVER_PRICE, permanent: true,
+        lastFetchedAt: iso(now - 26 * 3600_000), trafficUsed: 88 * GIB, createdAt: iso(now - 15 * DAY_MS),
+        preview: { rule: 'flat_window', refund: 0, activation_pending: false, window_remaining_seconds: 0 },
+      }),
+      // 30 天 200G，用掉一部分：按用量折算
+      sub({
+        id: '0193a000-0000-7000-8000-00000000d003', label: '', planId: STD, priceId: STD_MONTH, periodEnd: now + 18 * DAY_MS,
+        lastFetchedAt: iso(now - 40 * 60_000), trafficUsed: 63 * GIB, createdAt: iso(now - 12 * DAY_MS),
+        preview: { rule: 'prorated', refund: 1376, activation_pending: false, window_remaining_seconds: null },
+      }),
+      // 还没被客户用过
+      sub({ id: '0193a000-0000-7000-8000-00000000d004', label: 'B-0042', planId: STD, priceId: STD_MONTH, activationPending: true, createdAt: iso(now - 1 * DAY_MS) }),
+      // 过期还能续
+      sub({ id: '0193a000-0000-7000-8000-00000000d005', label: 'B-0007', planId: STD, priceId: STD_MONTH, periodEnd: now - 2 * DAY_MS, trafficUsed: 140 * GIB, lastFetchedAt: iso(now - 3 * DAY_MS), createdAt: iso(now - 33 * DAY_MS) }),
+    ],
+  }
+}
+
+const states = new WeakMap<CustomerState, ResellerState>()
+function rs(userId: string): ResellerState {
+  const base = customerState(userId)
+  let s = states.get(base)
+  if (!s) {
+    s = seed()
+    states.set(base, s)
+  }
+  return s
+}
+
+function stateOf(s: ResellerSub, now = Date.now()): ItemState {
+  if (s.ended) return 'ended'
+  if (s.activationPending) return 'pending'
+  if (s.permanent || (s.periodEnd !== null && s.periodEnd > now)) return 'live'
+  return 'expired'
+}
+
+function itemView(s: ResellerSub) {
+  const plan = findPlan(s.planId)
+  const st = stateOf(s)
+  return {
+    id: s.id,
+    label: s.label,
+    plan_id: s.planId,
+    plan_name: plan?.name ?? '',
+    state: st,
+    period_end: st === 'pending' || s.permanent || s.periodEnd === null ? null : new Date(s.periodEnd).toISOString(),
+    link: s.ended ? '' : linkUrl(s.token),
+    last_fetched_at: s.lastFetchedAt,
+    traffic_limit: plan?.trafficBytes ?? null,
+    traffic_used: s.trafficUsed,
+    created_at: s.createdAt,
+  }
+}
+
+const unitPrice = (retail: number, bp: number) => Math.trunc((retail * (10000 - Math.min(Math.max(bp, 0), 9000))) / 10000)
+
+const DISABLED = '分销暂未开放'
+const NOT_RESELLER = '你还不是分销商，先提交申请'
+const SUSPENDED = '你的分销资格已暂停，请联系客服'
+
+class Refuse extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly fields?: Record<string, string>,
+  ) {
+    super(message)
+  }
+}
+const refuseResult = (e: Refuse) => ({ status: e.status, body: { error: { code: e.code, message: e.message, ...(e.fields ? { fields: e.fields } : {}), request_id: randomUUID().slice(0, 8) } } })
+
+function requireActive(r: ResellerState) {
+  if (r.status === '') throw new Refuse(403, 'forbidden', NOT_RESELLER)
+  if (r.status !== 'active') throw new Refuse(403, 'forbidden', SUSPENDED)
+}
+
+function ownSub(r: ResellerState, id: string | undefined): ResellerSub {
+  const s = r.subs.find((x) => x.id === id)
+  if (!s) throw new Refuse(404, 'not_found', '资源不存在或无权访问')
+  return s
+}
+
+function previewOf(s: ResellerSub): DestroyPreview {
+  if (s.preview) return s.preview
+  if (s.activationPending) {
+    const plan = findPlan(s.planId)
+    const flat = plan?.kind === 'one_time' && s.permanent
+    return { rule: flat ? 'flat_window' : 'prorated', refund: s.paid, activation_pending: true, window_remaining_seconds: flat ? 7 * DAY : null }
+  }
+  return { rule: 'prorated', refund: Math.trunc(s.paid / 2), activation_pending: false, window_remaining_seconds: null }
+}
+
+/** 写接口统一外壳：Refuse 转错误信封；4xx 前不改状态（幂等只重放 2xx） */
+async function run(fn: () => { status: number; body?: unknown } | Promise<{ status: number; body?: unknown }>) {
+  try {
+    return await fn()
+  } catch (e) {
+    if (e instanceof Refuse) return refuseResult(e)
+    throw e
+  }
 }
 
 export const reseller: MockModule = {
   routes: {
+    'GET /v1/me/reseller': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const r = rs(ctx.user.userId)
+      const isReseller = r.status !== ''
+      const counts = { pending: 0, live: 0, expired: 0, ended: 0 }
+      if (isReseller) for (const s of r.subs) counts[stateOf(s)]++
+      ctx.send(200, {
+        enabled: r.enabled,
+        application: r.application,
+        status: r.status,
+        brand_name: isReseller ? r.brand : '',
+        discount_bp: r.discountBP,
+        daily_limit: r.dailyLimit,
+        balance: isReseller ? customerState(ctx.user.userId).balance : 0,
+        counts,
+      })
+    },
+
+    'POST /v1/me/reseller/apply': async (ctx) => {
+      const body = await readStrict(ctx, ['contact', 'channel', 'expected_volume'])
+      if (!body) return
+      const r = rs(ctx.user.userId)
+      const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+      const contact = str(body.contact)
+      const channel = str(body.channel)
+      const volume = str(body.expected_volume)
+      const fields: Record<string, string> = {}
+      if ([...contact].length < 1 || [...contact].length > 100) fields.contact = '联系方式要填 1–100 个字'
+      if ([...channel].length > 500) fields.channel = '销售渠道最多 500 个字'
+      if ([...volume].length > 100) fields.expected_volume = '预计销量最多 100 个字'
+      if (Object.keys(fields).length > 0) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', fields)
+      if (!r.enabled) return ctx.fail(403, 'forbidden', DISABLED)
+      if (r.status !== '') return ctx.fail(409, 'conflict', '你已经是分销商了')
+      if (r.application?.status === 'pending') return ctx.fail(409, 'conflict', '你的申请还在审核中，请耐心等待')
+      r.application = { id: randomUUID(), contact, channel, expected_volume: volume, status: 'pending', reject_reason: '', created_at: new Date().toISOString(), reviewed_at: null }
+      ctx.send(201, r.application)
+    },
+
+    'POST /v1/me/reseller/brand': async (ctx) => {
+      const body = await readStrict(ctx, ['brand_name'])
+      if (!body) return
+      const r = rs(ctx.user.userId)
+      const brand = typeof body.brand_name === 'string' ? body.brand_name.trim() : ''
+      if ([...brand].length > 40) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { brand_name: '品牌名最多 40 个字' })
+      if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
+      r.brand = brand
+      ctx.send(204)
+    },
+
+    'GET /v1/me/reseller/plans-owned': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const r = rs(ctx.user.userId)
+      if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
+      const ids = [...new Set(r.subs.map((s) => s.planId))]
+      ctx.send(200, ids.map((id) => findPlan(id)).filter((p) => p).map((p) => ({ id: p!.id, name: p!.name, kind: p!.kind })))
+    },
+
+    'GET /v1/me/reseller/subscriptions': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const r = rs(ctx.user.userId)
+      if (r.status === '') return ctx.fail(403, 'forbidden', NOT_RESELLER)
+      const state = ctx.query.get('state') ?? ''
+      if (state && !['pending', 'live', 'expired', 'ended'].includes(state)) {
+        return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { state: '状态只能是 pending、live、expired、ended' })
+      }
+      const q = (ctx.query.get('q') ?? '').trim()
+      const limit = Math.min(Math.max(Number(ctx.query.get('limit') ?? 50) || 50, 1), 500)
+      const offset = Math.max(Number(ctx.query.get('offset') ?? 0) || 0, 0)
+      const hits = r.subs.filter((s) => (!state || stateOf(s) === state) && (!q || s.label.includes(q) || (!s.ended && linkUrl(s.token).endsWith(q.split('/').pop() ?? q))))
+      ctx.send(200, { items: hits.slice(offset, offset + limit).map(itemView), total: hits.length })
+    },
+
+    'GET /v1/me/reseller/subscriptions/:id/usage': async (ctx) => {
+      if (!(await gate(ctx))) return
+      const r = rs(ctx.user.userId)
+      const s = r.subs.find((x) => x.id === ctx.params.id)
+      if (r.status === '' || !s) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      const plan = findPlan(s.planId)
+      const today = new Date().toISOString().slice(0, 10)
+      const days = s.lastFetchedAt
+        ? Array.from({ length: s.activationPending ? 0 : 6 }, (_, i) => {
+            const d = new Date(Date.now() - (5 - i) * DAY_MS)
+            return { day: d.toISOString().slice(0, 10), count: 3 + i, first: d.toISOString(), last: d.toISOString() }
+          })
+        : []
+      ctx.send(200, {
+        online: s.activationPending || stateOf(s) !== 'live' ? 0 : 1,
+        limit: plan?.max_devices ?? null,
+        first_use: s.activationPending ? null : s.createdAt,
+        last_pull: s.lastFetchedAt,
+        today,
+        days,
+      })
+    },
+
+    'POST /v1/me/reseller/open': (ctx) =>
+      ctx.idempotent('reseller_open', async () => {
+        const body = await ctx.body()
+        if (!body) return { status: 400, body: { error: { code: 'bad_request', message: '请求体不是合法的 JSON 对象' } } }
+        return run(() => {
+          const r = rs(ctx.user.userId)
+          const state = customerState(ctx.user.userId)
+          requireActive(r)
+          if (!isUuid(body.plan_id) || !isUuid(body.price_id)) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { price_id: '请选择套餐与时长' })
+          const count = body.count
+          if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > BATCH_MAX) {
+            throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { count: `一次开 1–${BATCH_MAX} 份` })
+          }
+          if (!r.enabled) throw new Refuse(403, 'forbidden', DISABLED)
+          const labels = (Array.isArray(body.labels) ? body.labels : []).slice(0, count).map((l) => (typeof l === 'string' ? l.trim() : ''))
+          const long = labels.findIndex((l) => [...l].length > LABEL_MAX)
+          if (long >= 0) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { labels: `第 ${long + 1} 份的备注不合格（最多 ${LABEL_MAX} 个字）` })
+          if (r.openedToday + count > r.dailyLimit) throw new Refuse(409, 'conflict', `每天最多开 ${r.dailyLimit} 份，今天还能开 ${Math.max(r.dailyLimit - r.openedToday, 0)} 份`)
+          const plan = PLANS.find((p) => p.id === body.plan_id)
+          const price = plan && findPrice(plan, body.price_id)
+          if (!plan || !price || !plan.allowNew) throw new Refuse(404, 'not_found', '资源不存在或无权访问')
+          const unit = unitPrice(price.unit_amount, r.discountBP)
+          const total = unit * count
+          if (state.balance < total) throw new Refuse(409, 'conflict', '余额不够，请先充值')
+          const now = new Date().toISOString()
+          const ids: string[] = []
+          for (let i = 0; i < count; i++) {
+            const id = randomUUID()
+            ids.push(id)
+            r.subs.unshift({
+              id, label: labels[i] ?? '', planId: plan.id, priceId: price.id, periodEnd: null,
+              permanent: price.billing_interval === 'one_time' && price.validity_days === null,
+              activationPending: true, ended: false, token: newToken(), lastFetchedAt: null, trafficUsed: 0, createdAt: now, paid: unit,
+            })
+          }
+          r.openedToday += count
+          moveBalance(state, 'balance_hold', -total, `分销开通 ${count} 份`)
+          return { status: 201, body: { subscription_ids: ids, unit_price: unit, total } }
+        })
+      }),
+
+    'POST /v1/me/reseller/renew': (ctx) =>
+      ctx.idempotent('reseller_renew', async () => {
+        const body = await ctx.body()
+        if (!body) return { status: 400, body: { error: { code: 'bad_request', message: '请求体不是合法的 JSON 对象' } } }
+        return run(() => {
+          const r = rs(ctx.user.userId)
+          const state = customerState(ctx.user.userId)
+          requireActive(r)
+          if (!r.enabled) throw new Refuse(403, 'forbidden', DISABLED)
+          const ids = (Array.isArray(body.subscription_ids) ? body.subscription_ids : []).filter((x): x is string => typeof x === 'string')
+          const links = (Array.isArray(body.links) ? body.links : []).map((l) => (typeof l === 'string' ? l.trim() : '')).filter((l) => l !== '')
+          const unknown: string[] = []
+          for (const l of links) {
+            const s = r.subs.find((x) => !x.ended && (linkUrl(x.token) === l || x.token === l))
+            if (s) ids.push(s.id)
+            else unknown.push(l)
+          }
+          if (unknown.length > 0) {
+            const tails = unknown.slice(0, 3).map((l) => (l.length > 8 ? `…${l.slice(-8)}` : l))
+            throw new Refuse(422, 'validation_failed', '请求参数校验未通过', {
+              links: `有 ${unknown.length} 条链接认不出来（不是你的分销订阅，或已换过链接、已销毁）：${tails.join('、')}${unknown.length > 3 ? ' 等' : ''}`,
+            })
+          }
+          const uniq = [...new Set(ids)]
+          if (uniq.length < 1 || uniq.length > BATCH_MAX) throw new Refuse(422, 'validation_failed', '请求参数校验未通过', { subscription_ids: `一次续 1–${BATCH_MAX} 份` })
+          const subs = uniq.map((id) => ownSub(r, id))
+          let total = 0
+          for (const s of subs) {
+            const plan = findPlan(s.planId)!
+            if (s.ended) throw new Refuse(409, 'conflict', '这份订阅已经停用，不能续费')
+            if (plan.kind === 'one_time') throw new Refuse(409, 'conflict', '一次性套餐不能续费')
+            total += unitPrice(findPrice(plan, s.priceId)!.unit_amount, r.discountBP)
+          }
+          if (state.balance < total) throw new Refuse(409, 'conflict', '余额不够，请先充值')
+          const now = Date.now()
+          for (const s of subs) {
+            const base = s.periodEnd !== null && s.periodEnd > now ? s.periodEnd : now
+            if (!s.activationPending) s.periodEnd = base + 30 * DAY_MS
+          }
+          moveBalance(state, 'balance_hold', -total, `分销续费 ${subs.length} 份`)
+          return { status: 200, body: { count: subs.length, total } }
+        })
+      }),
+
     'GET /v1/me/reseller/subscriptions/:id/destroy-preview': async (ctx) => {
       if (!(await gate(ctx))) return
-      const p = RESELLER_DESTROY_PREVIEWS[ctx.params.id ?? '']
-      if (!p) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
-      ctx.send(200, p)
+      const r = rs(ctx.user.userId)
+      try {
+        requireActive(r)
+        const s = ownSub(r, ctx.params.id)
+        if (s.ended) throw new Refuse(409, 'conflict', '已经终止过了')
+        ctx.send(200, previewOf(s))
+      } catch (e) {
+        if (!(e instanceof Refuse)) throw e
+        ctx.fail(e.status, e.code, e.message, e.fields)
+      }
+    },
+
+    'POST /v1/me/reseller/subscriptions/:id/destroy': (ctx) =>
+      ctx.idempotent('reseller_destroy', () =>
+        run(() => {
+          const r = rs(ctx.user.userId)
+          requireActive(r)
+          const s = ownSub(r, ctx.params.id)
+          if (s.ended) throw new Refuse(409, 'conflict', '已经终止过了')
+          const refund = previewOf(s).refund
+          s.ended = true
+          if (refund > 0) moveBalance(customerState(ctx.user.userId), 'reseller_refund', refund, '分销销毁退回')
+          return { status: 200, body: { refund } }
+        }),
+      ),
+
+    'POST /v1/me/reseller/subscriptions/:id/rotate': (ctx) =>
+      ctx.idempotent('reseller_rotate', () =>
+        run(() => {
+          const r = rs(ctx.user.userId)
+          requireActive(r)
+          const s = ownSub(r, ctx.params.id)
+          const st = stateOf(s)
+          if (st !== 'live' && st !== 'pending') throw new Refuse(409, 'conflict', '订阅已过期，续费后再换链接')
+          s.token = newToken()
+          return { status: 200, body: { link: linkUrl(s.token) } }
+        }),
+      ),
+
+    // 只在假后端里：切分销总开关与演示账号的分销身份（'pending' / 'rejected' 是「还不是分销商、申请待审 / 被驳回」）
+    'POST /v1/__mock/reseller': async (ctx) => {
+      const body = await readStrict(ctx, ['enabled', 'status'])
+      if (!body) return
+      const r = rs(ctx.user.userId)
+      if (body.enabled !== undefined) {
+        if (typeof body.enabled !== 'boolean') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { enabled: '必须是布尔值' })
+        r.enabled = body.enabled
+      }
+      if (body.status !== undefined) {
+        const st = body.status
+        if (st !== '' && st !== 'active' && st !== 'suspended' && st !== 'pending' && st !== 'rejected' && st !== 'none') {
+          return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { status: '只能是 active / suspended / pending / rejected / none' })
+        }
+        const now = new Date().toISOString()
+        if (st === 'active' || st === 'suspended') r.status = st
+        else {
+          r.status = ''
+          r.application =
+            st === 'pending' || st === 'rejected'
+              ? { id: randomUUID(), contact: 'tg: @demo_shop', channel: '', expected_volume: '', status: st, reject_reason: st === 'rejected' ? '请补充销售渠道' : '', created_at: now, reviewed_at: st === 'rejected' ? now : null }
+              : null
+        }
+      }
+      ctx.send(200, { enabled: r.enabled, status: r.status })
     },
   },
 }

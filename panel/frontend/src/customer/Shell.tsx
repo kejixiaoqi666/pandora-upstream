@@ -35,6 +35,7 @@ import {
   useBalance,
   usePendingOrderCount,
   useCustomerMe,
+  useResellerEntry,
   useUnreadCount,
 } from './queries'
 import { SCREENS } from './screens'
@@ -48,6 +49,7 @@ const PAGE_ICONS: Readonly<Record<PageKey, IconName>> = {
   wallet: 'wallet',
   orders: 'orders',
   referral: 'gift',
+  reseller: 'store',
   messages: 'bell',
   tickets: 'chat',
   help: 'help',
@@ -250,6 +252,7 @@ export function Shell() {
   const plan = useActivePlanName()
   const pending = usePendingOrderCount()
   const unread = useUnreadCount()
+  const resellerOn = useResellerEntry()
   const [head, setHead] = useState<PageHead | null>(null)
   const [aside, setAside] = useState<HTMLElement | null>(null)
   const steps = useRef(-1)
@@ -294,7 +297,7 @@ export function Shell() {
         <nav className={css.nav} aria-label="主导航">
           {SIDE_GROUPS.map((group, i) => (
             <div key={i} className={css.navGroup}>
-              {group.map((key) => {
+              {group.filter((key) => key !== 'reseller' || resellerOn).map((key) => {
                 const count = key === 'orders' ? pending : key === 'messages' ? unread : null
                 const showCount = count != null && count > 0
                 const aria = sideLinkAriaLabel(key, pending, unread)

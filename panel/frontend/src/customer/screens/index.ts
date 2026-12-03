@@ -15,6 +15,7 @@ export const SCREENS: Readonly<Record<PageKey, CustomerScreen>> = {
   orders: lazy(() => import('./orders')),
   wallet: lazy(() => import('./wallet')),
   referral: lazy(() => import('./referral')),
+  reseller: lazy(() => import('./reseller')),
   tickets: lazy(() => import('./tickets')),
   messages: lazy(() => import('./messages')),
   help: lazy(() => import('./help')),
