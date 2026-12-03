@@ -13,7 +13,7 @@ import (
 // 按凭据下发专属 short_id（原 short_id 前 4 字节 + 凭据派生的 4 字节码，见 internal/reality/short_id_mark.go）。
 // 认证通过且用的是专属 short_id 时记一条（带这次握手的 SNI，内鬼组专用 SNI 模式下据此看出走的是哪个 SNI），
 // 后台「溯源」页粘贴这行就能查回账号。
-// 限频与来源截断同 hy2 / TUIC 的握手 SNI 记录（quic_sni_log.go）。只覆盖 TCP 上的 Reality；XHTTP 的 HTTP/3 Reality 不记。
+// 限频与来源截断同 hy2 / TUIC 的握手 SNI 记录（quic_sni_log.go）。TCP 上的 Reality 与 XHTTP 的 HTTP/3 Reality 都记。
 
 var realitySIDLog = func() *sniLogger {
 	l := newSNILogger("", "reality")
@@ -26,7 +26,7 @@ var realitySIDLog = func() *sniLogger {
 	return l
 }()
 
-// observeRealityShortID 接在 reality Host 的 ObserveShortID 上。
+// observeRealityShortID 接在 reality Host 的 ObserveShortID 上，也接在 XHTTP HTTP/3 REALITY 上（xhttp.Server.ObserveShortID）。
 func observeRealityShortID(local, remote net.Addr, sni string, shortID [8]byte) {
 	defer func() { _ = recover() }()
 	loc := ""

@@ -264,6 +264,10 @@ type ConnectionState struct {
 	// the client. It's available both on the server and on the client side.
 	ServerName string
 
+	// ClientShortId 是 REALITY 服务端认证通过的客户端 short_id（Pandora 增补：QUIC 连接拿不到 *Conn，
+	// 节点据此记专属 short_id，见 kernel/transport/xhttp ServeH3Reality）。其余情况为零值。
+	ClientShortId [8]byte
+
 	// PeerCertificates are the parsed certificates sent by the peer, in the
 	// order in which they were sent. The first element is the leaf certificate
 	// that the connection is verified against.
