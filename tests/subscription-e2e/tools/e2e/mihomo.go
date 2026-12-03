@@ -73,7 +73,7 @@ const (
 	mihomoRetryGap      = 500 * time.Millisecond
 )
 
-func runMihomo(id, typ string, port int, kcfg map[string]any, kcfgErr string, env *caseEnv) string {
+func runMihomo(id, typ string, port int, mark string, kcfg map[string]any, kcfgErr string, env *caseEnv) string {
 	clashRaw, err := os.ReadFile(filepath.Join(*outDir, id+".clash"))
 	if err != nil {
 		return "NO-RENDER"
@@ -95,12 +95,22 @@ func runMihomo(id, typ string, port int, kcfg map[string]any, kcfgErr string, en
 		return "SKIPPED-IN-CLASH (订阅里没有这个节点)"
 	}
 
-	srvPort, fail := startNode(id, typ, port, kcfg, kcfgErr, env)
+	if mark != "" {
+		var sid string
+		if r, ok := proxyOut["reality-opts"].(map[string]any); ok {
+			sid = fmt.Sprint(r["short-id"])
+		}
+		if fail := checkSIDMarked(sid, mark); fail != "" {
+			return fail
+		}
+	}
+
+	dialPort, srvPort, fail := startNode(id, typ, port, mark != "", kcfg, kcfgErr, env)
 	if fail != "" {
 		return fail
 	}
 
-	proxyOut["port"] = srvPort
+	proxyOut["port"] = dialPort
 	if _, hasReality := proxyOut["reality-opts"]; !hasReality {
 		pType, _ := proxyOut["type"].(string)
 		tlsVal, _ := proxyOut["tls"].(bool)
@@ -202,6 +212,11 @@ func runMihomo(id, typ string, port int, kcfg map[string]any, kcfgErr string, en
 		}
 	}
 	if res == "CONNECT-OK" {
+		if mark != "" {
+			if fail := checkSIDRecorded(srvPort, mark); fail != "" {
+				return fail
+			}
+		}
 		return "CONNECT-OK"
 	}
 	return mihomoFail(res, logPath)

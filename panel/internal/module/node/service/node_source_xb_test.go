@@ -226,3 +226,44 @@ func TestDeliverableFromRowsRelayOnly(t *testing.T) {
 		t.Fatalf("线路 = %v，期望 %v", got, want)
 	}
 }
+
+// 中转线路的 Reality 专属 short_id 随父节点所在服务器的能力：认专属 short_id 的服务器上，父节点与它的中转（含换了 SNI 的）
+// 都换成「原 short_id + 凭据码」；旧节点端的服务器上，父节点与中转都保持原值（改了握手会被拒）。
+func TestDeliverableFromRowsRelayRealitySIDMark(t *testing.T) {
+	const mark = "c0ffee01"
+	newSrv, oldSrv := uuid.New(), uuid.New()
+	reality := `{"tls":2,"network":"tcp","flow":"xtls-rprx-vision","reality_settings":{"dest":"www.example.com:443",` +
+		`"server_name":["www.example.com","static.example.com"],"private_key":"pri","public_key":"pub","short_id":["0a1b","2c3d4e5f"]}}`
+	sni := "static.example.com"
+	mk := func(name string, srv uuid.UUID, relayOnly bool, relays ...repo.DeliveryRelay) repo.DeliveryNodeRow {
+		return repo.DeliveryNodeRow{
+			ID: uuid.New(), ServerID: srv, Name: name, NodeType: "vless", Host: "landing.example.com", Port: 443,
+			ProtocolConfig: reality, TrafficRate: decimal.NewFromInt(1), HeartbeatFresh: true, RelayOnly: relayOnly, Relays: relays,
+		}
+	}
+	rows := []repo.DeliveryNodeRow{
+		mk("新父", newSrv, false,
+			repo.DeliveryRelay{Name: "新中转", Host: "r1.example.com", Port: 8443},
+			repo.DeliveryRelay{Name: "新中转换SNI", Host: "r2.example.com", Port: 8444, SNI: &sni}),
+		mk("新只出中转父", newSrv, true, repo.DeliveryRelay{Name: "新只出中转", Host: "r3.example.com", Port: 8445}),
+		mk("旧父", oldSrv, false, repo.DeliveryRelay{Name: "旧中转", Host: "r4.example.com", Port: 8446}),
+	}
+	markRealitySID(rows, func(id uuid.UUID) bool { return id == newSrv })
+	nodes, err := deliverableFromRows(rows, nil, time.Now(), time.UTC, testPSKDeriver())
+	if err != nil {
+		t.Fatalf("deliverableFromRows 失败: %v", err)
+	}
+	got := map[string]any{}
+	for _, n := range render.WithSIDMark(nodes, mark) {
+		got[n.Name] = n.Config["short_ids"]
+	}
+	marked := []any{"0a1b0000" + mark, "2c3d4e5f" + mark}
+	plain := []any{"0a1b", "2c3d4e5f"}
+	want := map[string]any{
+		"新父": marked, "新中转": marked, "新中转换SNI": marked, "新只出中转": marked,
+		"旧父": plain, "旧中转": plain,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("short_ids = %v，期望 %v", got, want)
+	}
+}

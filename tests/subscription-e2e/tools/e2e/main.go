@@ -122,13 +122,18 @@ func freePort() int {
 	return port
 }
 
-func startNode(id, typ string, port int, kcfg map[string]any, kcfgErr string, env *caseEnv) (srvPort int, fail string) {
+// startNode 起节点端；返回客户端要拨的端口（中转用例是转发的端口，见 relay.go）与节点端监听的端口。
+func startNode(id, typ string, port int, relay bool, kcfg map[string]any, kcfgErr string, env *caseEnv) (dialPort, srvPort int, fail string) {
 	if kcfg == nil {
 		// 订阅给了这个节点，节点端却拿不到配置：用户必然连不上，算失败
-		return 0, "NODE-CONFIG-REJECTED " + shorten(kcfgErr)
+		return 0, 0, "NODE-CONFIG-REJECTED " + shorten(kcfgErr)
 	}
 
 	srvPort = port + portShift
+	if relay {
+		// 中转用例与父夹具共用端口号，节点端另取空闲端口，免得撞上父夹具异步关闭中的监听
+		srvPort = freePort()
+	}
 	rawCfg := map[string]any{}
 	for k, v := range kcfg {
 		rawCfg[k] = v
@@ -143,7 +148,7 @@ func startNode(id, typ string, port int, kcfg map[string]any, kcfgErr string, en
 	if typ == "shadowtls" {
 		// 握手目标换成本地 TLS 站点，不出网；只换地址
 		if _, ok := rawCfg["server"]; !ok {
-			return 0, "E2E-PRECONDITION server(host:port) 未由面板翻译写出"
+			return 0, 0, "E2E-PRECONDITION server(host:port) 未由面板翻译写出"
 		}
 		rawCfg["server"] = env.dest
 	}
@@ -155,12 +160,15 @@ func startNode(id, typ string, port int, kcfg map[string]any, kcfgErr string, en
 	cleanup = append(cleanup, func() { nc.Close() })
 	tag := "in-" + id
 	if err := nc.ApplyInbound(&core.InboundConfig{Tag: tag, Protocol: typ, Listen: "127.0.0.1", Port: srvPort, Raw: rawCfg}, nil); err != nil {
-		return 0, "SERVER-START-FAIL " + err.Error()
+		return 0, 0, "SERVER-START-FAIL " + err.Error()
 	}
 	if err := nc.AddUsers(tag, []core.User{{ID: 1, UUID: userUUID}}); err != nil {
-		return 0, "SERVER-ADDUSER-FAIL " + err.Error()
+		return 0, 0, "SERVER-ADDUSER-FAIL " + err.Error()
 	}
-	return srvPort, ""
+	if relay {
+		return startRelay(fmt.Sprintf("127.0.0.1:%d", srvPort)), srvPort, ""
+	}
+	return srvPort, srvPort, ""
 }
 
 func fetchViaSOCKS(socksAddr, target string) string {
@@ -179,7 +187,8 @@ func fetchViaSOCKS(socksAddr, target string) string {
 	return "CONNECT-WRONG-BODY " + shorten(string(body))
 }
 
-func runCase(id, typ string, port int, kcfg map[string]any, kcfgErr string, env *caseEnv) (res string) {
+// mark 非空的是中转用例（relay.go）：订阅里的 short_id 要带这个凭据码，节点端要记下它。
+func runCase(id, typ string, port int, mark string, kcfg map[string]any, kcfgErr string, env *caseEnv) (res string) {
 	defer func() {
 		if r := recover(); r != nil {
 			res = fmt.Sprintf("PANIC %v", r)
@@ -187,9 +196,9 @@ func runCase(id, typ string, port int, kcfg map[string]any, kcfgErr string, env 
 	}()
 	switch *client {
 	case "singbox":
-		return runSingbox(id, typ, port, kcfg, kcfgErr, env)
+		return runSingbox(id, typ, port, mark, kcfg, kcfgErr, env)
 	case "mihomo":
-		return runMihomo(id, typ, port, kcfg, kcfgErr, env)
+		return runMihomo(id, typ, port, mark, kcfg, kcfgErr, env)
 	default:
 		return "UNKNOWN-CLIENT " + *client
 	}
@@ -211,6 +220,7 @@ func main() {
 		mihomoPath = bin
 	}
 
+	installSIDCapture()
 	tmp := filepath.Join(*workDir, "e2e")
 	must(os.MkdirAll(tmp, 0o755))
 	certPEM, keyPEM := selfSigned("node.example.com", "sni.example.com")
@@ -252,8 +262,9 @@ func main() {
 		must(json.Unmarshal(raw, &nodeCfgErrs))
 	}
 	var index map[string]struct {
-		Type string `json:"type"`
-		Port int    `json:"port"`
+		Type    string `json:"type"`
+		Port    int    `json:"port"`
+		SIDMark string `json:"sid_mark"`
 	}
 	raw, err = os.ReadFile(filepath.Join(*outDir, "fixtures_index.json"))
 	must(err)
@@ -273,7 +284,7 @@ func main() {
 		ch := make(chan string, 1)
 		cleanup = nil
 		go func() {
-			ch <- runCase(id, f.Type, f.Port, nodeCfg[id], nodeCfgErrs[id], env)
+			ch <- runCase(id, f.Type, f.Port, f.SIDMark, nodeCfg[id], nodeCfgErrs[id], env)
 		}()
 		var res string
 		select {

@@ -3,6 +3,7 @@ package render
 // 由 tests/subscription-e2e/scripts/run.sh 经 `go test -overlay` 注入 render 包，不落仓库。
 //
 // 读 E2E_OUT/fixtures_index.json，逐个、再整份（ALL / EMPTY）渲染成 clash / clash-premium / singbox / uri，
+// 带 node 字段的（node/service overlay 派生的中转用例）按它原样渲染，其余按 kernel 组一条线路，
 // 写到 E2E_OUT：<id>.<格式>、ALL.<格式>、EMPTY.<格式>、summary.json。
 // 依赖 RenderRequest、Request、Node、fixtureUUID、fixtureHost（RenderRequest 自 10-14 起有，更早的修前基点要临时改回旧的 Render）。2022 方法的 password 由 e2eSS2022Password 照面板补上。格式名用字符串转 Format，不用包内常量（修前基点可能还没有某格式）。
 // E2E_UA 只影响 sing-box 的版本写法，空即兼容写法。
@@ -33,6 +34,7 @@ func TestE2EDump(t *testing.T) {
 		Type   string         `json:"type"`
 		Port   int            `json:"port"`
 		Kernel map[string]any `json:"kernel"`
+		Node   *Node          `json:"node"`
 	}
 	if err := json.Unmarshal(raw, &fx); err != nil {
 		t.Fatal(err)
@@ -61,6 +63,9 @@ func TestE2EDump(t *testing.T) {
 		f := fx[id]
 		e2eSS2022Password(f.Kernel)
 		n := Node{Name: id, Type: f.Type, Host: fixtureHost, Port: f.Port, Config: f.Kernel, TrafficRate: 1}
+		if f.Node != nil {
+			n = *f.Node
+		}
 		summary[id] = map[string]int{}
 		for _, format := range formats {
 			body, _, cnt := RenderRequest(Request{Format: format, Nodes: []Node{n}, ProxyUUID: fixtureUUID, UA: ua, RuleGroups: PresetRuleGroups()})

@@ -48,6 +48,10 @@ description: pandora 订阅渲染的本地端到端矩阵：把后台表单形�
 
 ### 其他用法
 
+- **中转与 Reality 专属 short_id**：每个能整份打专属 short_id 的 Reality 夹具（vless、trojan、vmess，每个 short_id 都不超过 8 位）自动多一行 `<id>-relay-sid`，来源列是 `relay`。
+  - 线路由 node/service overlay 经真实的 `markRealitySID` → `deliverableFromRows`（只出中转，`relayRenderNode`）→ `render.WithSIDMark` 派生，凭据码固定为 `e2e5a1d0`；节点端配置沿用父夹具。
+  - E2E 在节点前面起一个本地 TCP 转发当中转，客户端拨它（走 QUIC 的 REALITY + XHTTP/H3 两个客户端都不支持，不转 UDP）；订阅里的 short_id 不带凭据码记 `SID-NOT-MARKED`，连通后节点端没记下这个码（kernel 的「Reality 专属 short_id」日志）记 `SID-NOT-RECORDED`，都算 FAIL。
+  - 有超过 8 位 short_id 的夹具（如 `vless-reality-multi`）不派生：按用户挑中的可能是原值，核对不了。
 - **额外夹具**：`fixtures/extra.json` 每次默认都跑。格式是 `[{id, type, port, config}]`。
   - 想试一个还没进 `parityFixtures()` 的 form 组的形状，就另写一个文件用 `--extra` 传入。
 - **按某个客户端的 UA 渲染**：`--ua '<User-Agent>'`，只影响 sing-box 的版本写法（`singbox_template.go`），缺省空是兼容写法。
@@ -100,7 +104,7 @@ Go 用 PATH 里的那个（run.sh 设 `GOTOOLCHAIN=local`），要与 go.mod 同
   - 修前 naive「通」就是这个原因：面板根本没下发 insecure。真环境的证书校验这里覆盖不到，结论里写明。
 - **clash、premium、uri 三列只是静态核对**：Clash 订阅的真连看 mihomo E2E 列（只测 `.clash`，即 Meta 格式，mihomo 客户端按 UA 拿到的就是它；`.clash-premium` 是 Premium 内核的子集，Premium 内核闭源停更，这里只做静态核对）。
   - mihomo 对空的 `proxies` 组会整份拒载，`yamlcheck` 查这条。
-- **overlay 依赖包内的名字**：`node/protocol` 的 `parityFixtures`、`parityRealityPri/Pub`、`Validate`、`KernelConfig`、`CanonicalType`、`schemaVersion`；`subscription/render` 的 `RenderRequest`、`Request`、`Node`、`fixtureUUID`、`fixtureHost`；`node/service` 的 `buildNodeConfigDoc`。这些改名后 overlay 要同步改，否则第 1 步编译失败。overlay 的路径必须是绝对路径；测试读环境变量和文件，所以一律 `-count=1`。
+- **overlay 依赖包内的名字**：`node/protocol` 的 `parityFixtures`、`parityRealityPri/Pub`、`Validate`、`KernelConfig`、`CanonicalType`、`schemaVersion`；`subscription/render` 的 `RenderRequest`、`Request`、`Node`、`fixtureUUID`、`fixtureHost`；`node/service` 的 `buildNodeConfigDoc`、`deliverableFromRows`、`markRealitySID`、`repo.DeliveryNodeRow` 与 `render.WithSIDMark`（后两个自 ab31c39f 起才有，更早的修前基点要临时去掉派生中转用例那一段）。这些改名后 overlay 要同步改，否则第 1 步编译失败。overlay 的路径必须是绝对路径；测试读环境变量和文件，所以一律 `-count=1`。
 - **夹具 id 不能叫 ALL 或 EMPTY，也不能重复**。端口加 20000 后不能超过 65535。用例串行跑，上一个用例是异步关闭的，所以端口别复用。
 - **夹具里不写密钥**：REALITY 用占位符 `@REALITY_PRIVATE@` / `@REALITY_PUBLIC@`，注入的测试把它换成 `node/protocol` 包里那对测试专用的虚构密钥。要加新密钥，用 `kp` 生成，再按完整值登记进 `.gitleaks.toml` 的放行清单。
 - **skip 本身不算失败**，但每个 skip 都要在 `render/matrix_test.go` 有原因。渲染矩阵测试是事实清单，这张矩阵是它的实连旁证。

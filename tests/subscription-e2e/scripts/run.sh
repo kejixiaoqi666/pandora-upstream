@@ -2,11 +2,13 @@
 # 订阅渲染端到端矩阵，一条命令跑完：
 #   1. go test -overlay 往面板三个包注入临时测试（仓库里不落文件）：
 #      node/protocol：表单形状夹具（+额外夹具）过后台校验、经 KernelConfig 翻成内核字段名，写 fixtures_index.json；
-#      subscription/render：渲染成 clash / clash-premium / singbox / uri；
-#      node/service：用真实的 buildNodeConfigDoc 生成下发给节点的配置文档
+#      node/service：用真实的 buildNodeConfigDoc 生成下发给节点的配置文档，并给能打 Reality 专属 short_id 的夹具
+#        经真实的中转派生（deliverableFromRows）加一条 <id>-relay-sid 用例，写回 fixtures_index.json；
+#      subscription/render：渲染成 clash / clash-premium / singbox / uri
 #   2. sing-box 离线校验（box.New + Start）
 #   3. Clash YAML、URI 静态检查
-#   4. 起本地 pdnd NativeCore，用订阅里的 sing-box 出站真连一次；设了 MIHOMO_BIN 时再用官方 mihomo 按 Clash 订阅真连一次
+#   4. 起本地 pdnd NativeCore，用订阅里的 sing-box 出站真连一次；设了 MIHOMO_BIN 时再用官方 mihomo 按 Clash 订阅真连一次；
+#      中转用例经本地 TCP 转发连节点，并核对订阅里的专属 short_id 与节点端记下的凭据码
 #   5. 拼矩阵（scripts/matrix.py），有 FAIL 退出码为 1
 #
 # 用法：run.sh [选项]
@@ -54,7 +56,7 @@ while [ $# -gt 0 ]; do
     --no-e2e) do_e2e=0; shift ;;
     --no-naive) no_naive=1; tags="with_quic,with_utls,with_gvisor"; shift ;;
     --log) loglevel="$2"; shift 2 ;;
-    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 2 ;;
   esac
 done
@@ -105,10 +107,11 @@ overlay_test() {
   if [ "$rc" != 0 ]; then tail -30 "$log"; echo "${what}失败（退出 $rc），日志: $log" >&2; exit 1; fi
   grep -q -- "--- PASS: ${name}" "$log" || { tail -30 "$log"; echo "${name} 没有跑（被跳过或没匹配上）" >&2; exit 1; }
 }
-echo "[1/5] 夹具翻译、渲染四种格式、下发配置（overlay: $work/overlay.json）"
+echo "[1/5] 夹具翻译、下发配置与中转用例、渲染四种格式（overlay: $work/overlay.json）"
 overlay_test TestE2EFixtures ./internal/module/node/protocol/ fixtures "夹具翻译"
-overlay_test TestE2EDump ./internal/module/subscription/render/ render "渲染"
+# 下发在渲染之前：它往夹具索引里加中转用例，渲染要渲到它们
 overlay_test TestE2ENodeConfig ./internal/module/node/service/ nodeconfig "生成下发配置"
+overlay_test TestE2EDump ./internal/module/subscription/render/ render "渲染"
 grep -hE 'zz_e2e_.*(夹具|渲染了|下发配置)' "$res/fixtures.log" "$res/render.log" "$res/nodeconfig.log" | sed 's/^.*zz_e2e_/  zz_e2e_/' || true
 
 # ---- 2. 编译检查程序（工作副本里把 pdnd 指向被测仓库） ----

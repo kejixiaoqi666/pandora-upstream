@@ -14,7 +14,7 @@ import (
 	sjson "github.com/sagernet/sing/common/json"
 )
 
-func runSingbox(id, typ string, port int, kcfg map[string]any, kcfgErr string, env *caseEnv) string {
+func runSingbox(id, typ string, port int, mark string, kcfg map[string]any, kcfgErr string, env *caseEnv) string {
 	sbRaw, err := os.ReadFile(filepath.Join(*outDir, id+".singbox"))
 	if err != nil {
 		return "NO-RENDER"
@@ -41,13 +41,25 @@ func runSingbox(id, typ string, port int, kcfg map[string]any, kcfgErr string, e
 		return "SKIPPED-IN-SINGBOX (订阅里没有这个节点)"
 	}
 
-	srvPort, fail := startNode(id, typ, port, kcfg, kcfgErr, env)
+	if mark != "" {
+		var sid string
+		if t, ok := proxyOut["tls"].(map[string]any); ok {
+			if r, ok := t["reality"].(map[string]any); ok {
+				sid, _ = r["short_id"].(string)
+			}
+		}
+		if fail := checkSIDMarked(sid, mark); fail != "" {
+			return fail
+		}
+	}
+
+	dialPort, srvPort, fail := startNode(id, typ, port, mark != "", kcfg, kcfgErr, env)
 	if fail != "" {
 		return fail
 	}
 
 	// ---- 客户端（sing-box，出站原样取自订阅，只改端口与信任） ----
-	proxyOut["server_port"] = srvPort
+	proxyOut["server_port"] = dialPort
 	if t, ok := proxyOut["tls"].(map[string]any); ok && t["enabled"] == true {
 		if _, reality := t["reality"]; !reality {
 			t["certificate"] = []string{env.certPEM}
@@ -56,7 +68,7 @@ func runSingbox(id, typ string, port int, kcfg map[string]any, kcfgErr string, e
 	for _, e := range extraOuts {
 		m := e.(map[string]any)
 		if m["server_port"] != nil {
-			m["server_port"] = srvPort
+			m["server_port"] = dialPort
 		}
 		if t, ok := m["tls"].(map[string]any); ok && m["type"] == "shadowtls" {
 			t["certificate"] = []string{decoyCertPEM}
@@ -89,5 +101,11 @@ func runSingbox(id, typ string, port int, kcfg map[string]any, kcfgErr string, e
 		return "CLIENT-START-FAIL " + err.Error()
 	}
 
-	return fetchViaSOCKS(fmt.Sprintf("127.0.0.1:%d", mixedPort), env.target)
+	res := fetchViaSOCKS(fmt.Sprintf("127.0.0.1:%d", mixedPort), env.target)
+	if res == "CONNECT-OK" && mark != "" {
+		if fail := checkSIDRecorded(srvPort, mark); fail != "" {
+			return fail
+		}
+	}
+	return res
 }
