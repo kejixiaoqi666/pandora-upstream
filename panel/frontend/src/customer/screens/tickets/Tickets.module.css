@@ -497,6 +497,8 @@
   justify-content: center;
   width: auto;
   height: 112px;
+  /* 最窄 72：长截图不细成一条，多出的部分居中裁掉（object-fit: cover），点开看全图 */
+  min-width: 72px;
   max-width: 220px;
   object-fit: cover;
   background: var(--surface-2);
@@ -579,13 +581,80 @@ span.full {
   outline-offset: 2px;
 }
 
-/* 回复框里：与输入框等高的方块，只有图标 */
-.pickIcon {
+/* 回复框的「+」：与输入框等高的圆钮，展开时转成 × */
+.plus {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   width: 50px;
   height: 50px;
-  padding: 0;
-  border-radius: 14px;
+  border-radius: 50%;
+  background: var(--bg);
   color: var(--text-2);
+  cursor: pointer;
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.plus:hover,
+.plus[data-open] {
+  color: var(--brand-deep);
+}
+
+.plus[data-open] {
+  transform: rotate(45deg);
+}
+
+.plus:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plus {
+    transition: none;
+  }
+}
+
+/* 「+」展开的一行：占满回复框整行，排在输入行下面 */
+.more {
+  flex-basis: 100%;
+  display: flex;
+  gap: 18px;
+  padding: 12px 2px 2px;
+}
+
+.tile {
+  all: unset;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.tileIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.tile:hover .tileIcon {
+  color: var(--brand);
+}
+
+.tile:focus-visible .tileIcon {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .attach {

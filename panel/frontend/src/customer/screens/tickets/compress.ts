@@ -1,14 +1,15 @@
 // 上传前在浏览器里缩图：外层反代限请求体 2 MB，手机原图常常 3–10 MB。只用浏览器原生的 createImageBitmap 与 Canvas，
 // 不引 wasm（CSP 不放 wasm-unsafe-eval）。面板收到后照旧经 imagesafe 解码再重新编码，这里只管把体积压进反代的门槛。
 
-/** 长边上限（像素） */
-export const SHRINK_MAX_EDGE = 2560
+/** 尺寸上限与面板 imagesafe 同口径（MaxShortEdge / MaxLongEdge）：手机长截图要保住宽度，不能只按长边缩 */
+const MAX_SHORT_EDGE = 2000
+const MAX_LONG_EDGE = 10000
 /** 体积上限：给 multipart 头留足余量，过得了 2 MB 的反代 */
 export const SHRINK_MAX_BYTES = 1.5 * 1024 * 1024
 
-/** 长边缩到 max 以内的尺寸，不放大 */
-export function fitLongEdge(width: number, height: number, max = SHRINK_MAX_EDGE): { width: number; height: number } {
-  const scale = Math.min(1, max / Math.max(width, height))
+/** 等比缩到短边 ≤ 2000、长边 ≤ 10000 以内的尺寸，不放大 */
+export function fitSize(width: number, height: number): { width: number; height: number } {
+  const scale = Math.min(1, MAX_SHORT_EDGE / Math.min(width, height), MAX_LONG_EDGE / Math.max(width, height))
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
@@ -33,7 +34,7 @@ export async function pickEncoding(
   encode: Encode,
   limit = SHRINK_MAX_BYTES,
 ): Promise<Blob | null> {
-  let { width, height } = fitLongEdge(src.width, src.height)
+  let { width, height } = fitSize(src.width, src.height)
   if (width === src.width && height === src.height && src.size <= limit) return null
   if (src.type === 'image/png') {
     const png = await encode(width, height, 'image/png')

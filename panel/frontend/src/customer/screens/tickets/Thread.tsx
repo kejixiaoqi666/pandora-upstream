@@ -1,11 +1,11 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useId, useState, type KeyboardEvent } from 'react'
 import { ApiError } from '../../../core/api'
 import { href } from '../../../core/router'
 import { ConfirmModal, ImageDraftStrip, QueryView, Tag, TextArea, imageDropHandlers, useImageDrafts, useToast } from '../../../ui'
-import { Btn } from '../../kit'
+import { Btn, Icon } from '../../kit'
 import { endsIntent, useIntentKey } from '../common/intent'
 import { useCloseTicket, useReplyTicket, useTicket, useUploadImage, useWithdrawTicket, type TicketDetail } from './api'
-import { ImagePick, MessageImages } from './Images'
+import { MessageImages, MorePanel } from './Images'
 import { authorLabel, canClose, canWithdraw, messageText, messageTime, REPLY_MAX, ticketStatus } from './model'
 import css from './Tickets.module.css'
 
@@ -161,7 +161,11 @@ function ReplyBox({ id, onError }: { id: string; onError: (message: string | nul
   const intentKey = useIntentKey()
   const [text, setText] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
+  const [more, setMore] = useState(false)
+  const moreId = useId()
   const canSend = Boolean(text.trim()) || images.ids.length > 0
+  // 微信式：没内容时只有「+」，打了字或加了图才出「发送」
+  const hasContent = Boolean(text.trim()) || images.drafts.some((d) => d.status !== 'failed')
 
   function send() {
     const body = text.trim()
@@ -199,7 +203,14 @@ function ReplyBox({ id, onError }: { id: string; onError: (message: string | nul
   }
 
   return (
-    <div className={css.compose} {...imageDropHandlers(images)}>
+    <div
+      className={css.compose}
+      {...imageDropHandlers(images)}
+      // Esc 收起「+」展开的一行（焦点在「+」或面板里都算）
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && more) setMore(false)
+      }}
+    >
       <ImageDraftStrip drafts={images} />
       <TextArea
         aria-label="补充信息"
@@ -214,11 +225,25 @@ function ReplyBox({ id, onError }: { id: string; onError: (message: string | nul
           setFieldError(null)
         }}
         onKeyDown={onKeyDown}
+        onFocus={() => setMore(false)}
       />
-      <ImagePick drafts={images} compact />
-      <Btn busy={reply.isPending} disabled={!canSend} onClick={send}>
-        发送
-      </Btn>
+      <button
+        type="button"
+        className={css.plus}
+        aria-label="发图片"
+        aria-expanded={more}
+        aria-controls={moreId}
+        data-open={more || undefined}
+        onClick={() => setMore((v) => !v)}
+      >
+        <Icon name="plus" size={22} />
+      </button>
+      {hasContent && (
+        <Btn busy={reply.isPending || images.busy} onClick={send}>
+          发送
+        </Btn>
+      )}
+      {more && <MorePanel id={moreId} drafts={images} onClose={() => setMore(false)} />}
     </div>
   )
 }

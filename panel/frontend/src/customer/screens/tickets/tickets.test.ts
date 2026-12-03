@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ticketDetailSchema, ticketRowSchema, type TicketDetail } from './api'
-import { fitLongEdge, pickEncoding, SHRINK_MAX_BYTES, type Encode } from './compress'
+import { fitSize, pickEncoding, SHRINK_MAX_BYTES, type Encode } from './compress'
 import { authorLabel, canClose, canWithdraw, listTime, messageText, messageTime, ticketRoute, ticketStatus, validateTicket } from './model'
 
 const ROW = {
@@ -141,12 +141,17 @@ describe('新建表单校验（与 support.create 同口径）', () => {
 })
 
 describe('上传前缩图', () => {
-  it('长边缩到 2560，横竖不颠倒，不放大', () => {
-    expect(fitLongEdge(4032, 3024)).toEqual({ width: 2560, height: 1920 })
-    expect(fitLongEdge(3024, 4032)).toEqual({ width: 1920, height: 2560 })
-    expect(fitLongEdge(1170, 2532)).toEqual({ width: 1170, height: 2532 })
-    expect(fitLongEdge(2560, 100)).toEqual({ width: 2560, height: 100 })
-    expect(fitLongEdge(800, 600)).toEqual({ width: 800, height: 600 })
+  it('与面板 imagesafe 同口径：短边 ≤ 2000、长边 ≤ 10000，横竖不颠倒，不放大', () => {
+    // 照片按短边缩
+    expect(fitSize(4032, 3024)).toEqual({ width: 2667, height: 2000 })
+    expect(fitSize(3024, 4032)).toEqual({ width: 2000, height: 2667 })
+    // 手机长截图：短边在限内，长边超了才缩，宽度保得住（只按长边 2560 缩会剩约 275 宽）
+    expect(fitSize(1290, 12000)).toEqual({ width: 1075, height: 10000 })
+    expect(fitSize(1170, 6000)).toEqual({ width: 1170, height: 6000 })
+    // 两条都超时取更紧的那条
+    expect(fitSize(3000, 20000)).toEqual({ width: 1500, height: 10000 })
+    expect(fitSize(2000, 10000)).toEqual({ width: 2000, height: 10000 })
+    expect(fitSize(800, 600)).toEqual({ width: 800, height: 600 })
   })
 
   // 假编码器：体积 = 像素数 × 每像素字节（PNG 固定，JPEG 随质量变），记下每次调用
@@ -171,7 +176,7 @@ describe('上传前缩图', () => {
     const f = fake(0.1, () => 0.1)
     const out = await pickEncoding({ width: 6000, height: 4000, type: 'image/jpeg', size: 1 * MB }, f.encode)
     expect(out?.type).toBe('image/jpeg')
-    expect(f.calls[0]).toMatchObject({ width: 2560, height: 1707 })
+    expect(f.calls[0]).toMatchObject({ width: 3000, height: 2000 })
   })
 
   it('尺寸在限内但体积超了：不缩尺寸，降质量压进 1.5 MB', async () => {
@@ -195,13 +200,21 @@ describe('上传前缩图', () => {
     expect(tooBig.calls.map((c) => c.type)).toEqual(['image/png', 'image/jpeg'])
   })
 
-  it('最低质量还超就继续缩，每次尝试长边都不超过 2560，结果在限内', async () => {
-    // 噪点很多的照片：q 无论多低都要 0.5 B/px，2560×1920 ≈ 2.34 MB，要缩到约 0.8² 才放得下
+  it('最低质量还超就继续缩，每次尝试短边都不超过 2000，结果在限内', async () => {
+    // 噪点很多的照片：q 无论多低都要 0.5 B/px，2667×2000 ≈ 2.54 MB，要再缩几轮才放得下
     const f = fake(3, () => 0.5)
     const out = await pickEncoding({ width: 8000, height: 6000, type: 'image/jpeg', size: 20 * MB }, f.encode)
     expect(out!.size).toBeLessThanOrEqual(SHRINK_MAX_BYTES)
-    expect(Math.max(...f.calls.map((c) => Math.max(c.width, c.height)))).toBe(2560)
-    expect(f.calls.at(-1)!.width).toBeLessThan(2560)
+    expect(Math.max(...f.calls.map((c) => Math.min(c.width, c.height)))).toBe(2000)
+    expect(f.calls.at(-1)!.height).toBeLessThan(2000)
+  })
+
+  it('超长截图：尺寸在限内只按体积压，不缩窄', async () => {
+    // 1170×6000 的 PNG 3 MB；PNG 重编码 0.3 B/px ≈ 2 MB 超，JPEG 0.9 档 0.2 B/px ≈ 1.34 MB 过
+    const f = fake(0.3, () => 0.2)
+    const out = await pickEncoding({ width: 1170, height: 6000, type: 'image/png', size: 3 * MB }, f.encode)
+    expect(out!.type).toBe('image/jpeg')
+    expect(f.calls.every((c) => c.width === 1170 && c.height === 6000)).toBe(true)
   })
 
   it('怎么都压不进：回最小的一次（比原文件小才回），编码失败的不算', async () => {
@@ -209,7 +222,7 @@ describe('上传前缩图', () => {
     const src = { width: 4000, height: 3000, type: 'image/jpeg', size: 6 * MB }
     expect(await pickEncoding(src, huge.encode)).toBeNull()
     const near = fake(1, () => 0.4)
-    const out = await pickEncoding({ ...src, size: 9 * MB }, async (w, h, t, q) => (w >= 2560 ? near.encode(w, h, t, q) : null))
+    const out = await pickEncoding({ ...src, size: 9 * MB }, async (w, h, t, q) => (h >= 2000 ? near.encode(w, h, t, q) : null))
     expect(out!.size).toBeGreaterThan(SHRINK_MAX_BYTES)
     expect(out!.size).toBeLessThan(9 * MB)
   })
