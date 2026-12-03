@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ticketDetailSchema, ticketRowSchema, type TicketDetail } from './api'
+import { fitLongEdge, pickEncoding, SHRINK_MAX_BYTES, type Encode } from './compress'
 import { authorLabel, canClose, canWithdraw, listTime, messageText, messageTime, ticketRoute, ticketStatus, validateTicket } from './model'
 
 const ROW = {
@@ -87,8 +88,8 @@ describe('状态与按钮', () => {
     expect(canClose(detail({ status: 'resolved', messages: [...detail().messages, agent] }))).toBe(false)
   })
 
-  it('消息正文：撤回的写一句话；带图的说明张数（只发图也不是空的）；多出的附件字段不拒收', () => {
-    const image = { id: 'a1', mime: 'image/png', width: 10, height: 10, size: 100, thumb_width: 10, thumb_height: 10 }
+  it('消息正文：撤回的写一句话；只发图的没有正文（图另画）；附件元数据收全', () => {
+    const image = { id: 'a1', mime: 'image/png' as const, width: 10, height: 10, size: 100, thumb_width: 10, thumb_height: 10 }
     const [plain, withdrawn, imageOnly, both] = detail({
       messages: [
         { ...MSG, id: 'm1', author_kind: 'agent', body: '试试重新导入' },
@@ -99,9 +100,12 @@ describe('状态与按钮', () => {
     }).messages
     expect(messageText(plain!)).toBe('试试重新导入')
     expect(messageText(withdrawn!)).toBe('客服已撤回这条消息')
-    expect(messageText(imageOnly!)).toBe('[图片 1 张，这里暂时看不了]')
-    expect(messageText(both!)).toBe('照这两张图设置\n[图片 2 张，这里暂时看不了]')
-    expect(messageText({ body: '', withdrawn: false, attachments: [] })).toBeNull()
+    expect(messageText(imageOnly!)).toBeNull()
+    expect(messageText(both!)).toBe('照这两张图设置')
+    expect(both!.attachments.map((a) => [a.id, a.thumb_width])).toEqual([['a1', 10], ['a2', 10]])
+    // 面板重新编码后只回 JPEG / PNG；缺缩略图尺寸不收
+    expect(ticketDetailSchema.safeParse({ ...detail(), messages: [{ ...MSG, id: 'x', author_kind: 'agent', body: '', attachments: [{ ...image, mime: 'image/webp' }] }] }).success).toBe(false)
+    expect(ticketDetailSchema.safeParse({ ...detail(), messages: [{ ...MSG, id: 'x', author_kind: 'agent', body: '', attachments: [{ id: 'a1' }] }] }).success).toBe(false)
   })
 
   it('作者：客服不显示姓名（D-F-2 已决）', () => {
@@ -133,5 +137,80 @@ describe('新建表单校验（与 support.create 同口径）', () => {
     expect(validateTicket({ category, subject: '节点丢包', body: '  晚上很卡  ' }).body).toBe('至少写 10 个字，客服才好判断')
     expect(validateTicket({ category, subject: '节点丢包严重', body: '每天晚上九点到十一点丢包' })).toEqual({})
     expect(validateTicket({ category: '', subject: '节点丢包严重', body: '每天晚上九点到十一点丢包' })).toEqual({ category: '请选择问题分类' })
+  })
+})
+
+describe('上传前缩图', () => {
+  it('长边缩到 2560，横竖不颠倒，不放大', () => {
+    expect(fitLongEdge(4032, 3024)).toEqual({ width: 2560, height: 1920 })
+    expect(fitLongEdge(3024, 4032)).toEqual({ width: 1920, height: 2560 })
+    expect(fitLongEdge(1170, 2532)).toEqual({ width: 1170, height: 2532 })
+    expect(fitLongEdge(2560, 100)).toEqual({ width: 2560, height: 100 })
+    expect(fitLongEdge(800, 600)).toEqual({ width: 800, height: 600 })
+  })
+
+  // 假编码器：体积 = 像素数 × 每像素字节（PNG 固定，JPEG 随质量变），记下每次调用
+  function fake(pngBpp: number, jpegBpp: (q: number) => number) {
+    const calls: { width: number; height: number; type: string; quality?: number }[] = []
+    const encode: Encode = async (width, height, type, quality) => {
+      calls.push({ width, height, type, quality })
+      const size = Math.round(width * height * (type === 'image/png' ? pngBpp : jpegBpp(quality!)))
+      return { size, type } as Blob
+    }
+    return { calls, encode }
+  }
+  const MB = 1024 * 1024
+
+  it('尺寸与体积都在限内：原文件原样传，不重新编码', async () => {
+    const f = fake(1, () => 1)
+    expect(await pickEncoding({ width: 1170, height: 2532, type: 'image/png', size: 900 * 1024 }, f.encode)).toBeNull()
+    expect(f.calls).toHaveLength(0)
+  })
+
+  it('体积小但尺寸超了照样缩（只看体积会漏）', async () => {
+    const f = fake(0.1, () => 0.1)
+    const out = await pickEncoding({ width: 6000, height: 4000, type: 'image/jpeg', size: 1 * MB }, f.encode)
+    expect(out?.type).toBe('image/jpeg')
+    expect(f.calls[0]).toMatchObject({ width: 2560, height: 1707 })
+  })
+
+  it('尺寸在限内但体积超了：不缩尺寸，降质量压进 1.5 MB', async () => {
+    // 2000×1500 = 3 MP；q=0.9 时 0.6 B/px ≈ 1.72 MB 超，q=0.82 时 0.45 B/px ≈ 1.29 MB 过
+    const f = fake(2, (q) => (q >= 0.9 ? 0.6 : 0.45))
+    const out = await pickEncoding({ width: 2000, height: 1500, type: 'image/jpeg', size: 4 * MB }, f.encode)
+    expect(out!.size).toBeLessThanOrEqual(SHRINK_MAX_BYTES)
+    expect(f.calls.map((c) => [c.width, c.height, c.quality])).toEqual([
+      [2000, 1500, 0.9],
+      [2000, 1500, 0.82],
+    ])
+  })
+
+  it('PNG 截图先试 PNG，放得下就保持 PNG；放不下改 JPEG', async () => {
+    const shot = { width: 1290, height: 2796, type: 'image/png', size: 2.5 * MB }
+    const fits = fake(0.35, () => 0.2)
+    expect((await pickEncoding(shot, fits.encode))!.type).toBe('image/png')
+    const tooBig = fake(1.2, () => 0.2)
+    const out = await pickEncoding(shot, tooBig.encode)
+    expect(out!.type).toBe('image/jpeg')
+    expect(tooBig.calls.map((c) => c.type)).toEqual(['image/png', 'image/jpeg'])
+  })
+
+  it('最低质量还超就继续缩，每次尝试长边都不超过 2560，结果在限内', async () => {
+    // 噪点很多的照片：q 无论多低都要 0.5 B/px，2560×1920 ≈ 2.34 MB，要缩到约 0.8² 才放得下
+    const f = fake(3, () => 0.5)
+    const out = await pickEncoding({ width: 8000, height: 6000, type: 'image/jpeg', size: 20 * MB }, f.encode)
+    expect(out!.size).toBeLessThanOrEqual(SHRINK_MAX_BYTES)
+    expect(Math.max(...f.calls.map((c) => Math.max(c.width, c.height)))).toBe(2560)
+    expect(f.calls.at(-1)!.width).toBeLessThan(2560)
+  })
+
+  it('怎么都压不进：回最小的一次（比原文件小才回），编码失败的不算', async () => {
+    const huge = fake(50, () => 50)
+    const src = { width: 4000, height: 3000, type: 'image/jpeg', size: 6 * MB }
+    expect(await pickEncoding(src, huge.encode)).toBeNull()
+    const near = fake(1, () => 0.4)
+    const out = await pickEncoding({ ...src, size: 9 * MB }, async (w, h, t, q) => (w >= 2560 ? near.encode(w, h, t, q) : null))
+    expect(out!.size).toBeGreaterThan(SHRINK_MAX_BYTES)
+    expect(out!.size).toBeLessThan(9 * MB)
   })
 })

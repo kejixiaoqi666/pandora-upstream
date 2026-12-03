@@ -12,6 +12,7 @@ import {
   CreditCardIcon,
   GiftIcon,
   HelpCircleIcon,
+  Image01Icon,
   Invoice01Icon,
   Key01Icon,
   Layers01Icon,
@@ -67,6 +68,7 @@ export const ICONS = {
   check: Tick02Icon,
   updown: UnfoldMoreIcon,
   logout: Logout01Icon,
+  image: Image01Icon,
 } as const satisfies Record<string, IconSvgElement>
 
 export type IconName = keyof typeof ICONS
