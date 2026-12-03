@@ -37,7 +37,8 @@ func TestShortIdAccepted(t *testing.T) {
 	}
 }
 
-// 真实握手：专属 short_id 只在 ShortIdMark 打开时通过，握手后 ClientShortId 是客户端发的那个。
+// 真实握手：专属 short_id 只在 ShortIdMark 打开时通过，握手后 ClientShortId 是客户端发的那个，
+// ConnectionState().ServerName 是握手 SNI（handoff 不走 processClientHello，要自己补）。
 func TestShortIdMarkHandshake(t *testing.T) {
 	for _, mark := range []bool{false, true} {
 		key, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -55,6 +56,7 @@ func TestShortIdMarkHandshake(t *testing.T) {
 		}
 		type result struct {
 			id  [8]byte
+			sni string
 			err error
 		}
 		done := make(chan result, 1)
@@ -76,7 +78,7 @@ func TestShortIdMarkHandshake(t *testing.T) {
 				return
 			}
 			defer conn.Close()
-			done <- result{id: conn.ClientShortId}
+			done <- result{id: conn.ClientShortId, sni: conn.ConnectionState().ServerName}
 		}()
 		raw, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Addr().String())
 		if err != nil {
@@ -100,8 +102,8 @@ func TestShortIdMarkHandshake(t *testing.T) {
 		if clientErr != nil || r.err != nil {
 			t.Fatalf("ShortIdMark 开着应接受：client=%v server=%v", clientErr, r.err)
 		}
-		if r.id != [8]byte(sid) {
-			t.Fatalf("ClientShortId=%x", r.id)
+		if r.id != [8]byte(sid) || r.sni != "reality.test" {
+			t.Fatalf("ClientShortId=%x sni=%q", r.id, r.sni)
 		}
 	}
 }
