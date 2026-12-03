@@ -739,12 +739,59 @@ pandora_redis_conf_step() {
   pandora_redis_after_revert "$REDIS_UNIT" "$what（$conf）" "$hint"
 }
 
+# 口令只经 REDISCLI_AUTH 给这一个 redis-cli；INFO 的行尾带 \r，去掉。
+pandora_redis_cli() {
+  local pass="$1" port="$2"
+  shift 2
+  REDISCLI_AUTH="$pass" redis-cli -h 127.0.0.1 -p "$port" "$@" 2>/dev/null | tr -d '\r'
+}
+
+# 原来没开 AOF 的 Redis 改成 appendonly yes 再重启，启动时只读（空的）AOF、不读 RDB，原有数据就没了。
+# 配置文件里 AOF 已开（再装、升级）就什么都不做；否则问在跑的 Redis：没开 AOF 又有数据时，先在线
+# CONFIG SET appendonly yes，等它把数据重写进 AOF（重写结束且成功）再交给下一步改配置重启。
+# 返回 1：没能确认数据已进 AOF，调用方不要带 appendonly yes 重启。
+pandora_redis_enable_aof_live() {
+  local conf="$1" pass="$2" port out info i
+  [ "$(awk '$1 == "appendonly" { v = $2 } END { print v }' "$conf")" = yes ] && return 0
+  port="$(awk '$1 == "port" { p = $2 } END { print p }' "$conf")"
+  port="${port:-6379}"
+  if ! out="$(pandora_redis_cli "$pass" "$port" config get appendonly)" || [ "$(sed -n 1p <<<"$out")" != appendonly ]; then
+    say "  ! 连不上 Redis，核不了它开没开 AOF；为免改成 AOF 重启后丢数据，没有加 pandora 配置块" >&2
+    return 1
+  fi
+  [ "$(sed -n 2p <<<"$out")" = yes ] && return 0
+  if ! info="$(pandora_redis_cli "$pass" "$port" info keyspace)"; then
+    say "  ! 读不到 Redis 里有没有数据；为免改成 AOF 重启后丢数据，没有加 pandora 配置块" >&2
+    return 1
+  fi
+  grep -q '^db[0-9]*:keys=[1-9]' <<<"$info" || return 0
+  say "  Redis 里已有数据、原来没开 AOF：先在线打开 AOF，等数据写进去再重启"
+  if [ "$(pandora_redis_cli "$pass" "$port" config set appendonly yes)" != OK ]; then
+    say "  ! Redis 在线打开 AOF 失败；没有加 pandora 配置块，也没有重启 Redis" >&2
+    return 1
+  fi
+  for ((i = 0; i < 600; i++)); do
+    info="$(pandora_redis_cli "$pass" "$port" info persistence)" || info=""
+    if grep -qx 'aof_enabled:1' <<<"$info" && grep -qx 'aof_rewrite_in_progress:0' <<<"$info" \
+      && grep -qx 'aof_rewrite_scheduled:0' <<<"$info"; then
+      grep -qx 'aof_last_bgrewrite_status:ok' <<<"$info" && return 0
+      say "  ! Redis 把数据重写进 AOF 失败（见 journalctl -u $REDIS_UNIT -n 50）；没有加 pandora 配置块，也没有重启 Redis" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  say "  ! Redis 10 分钟内没把数据重写进 AOF；没有加 pandora 配置块，也没有重启 Redis。等它写完后重跑安装器" >&2
+  return 1
+}
+
 # 依次改 requirepass、pandora 配置块、drop-in；每改一样就重启 redis-server 核一次，起不来就还原这一样并返回 1。
+# 加配置块（含 appendonly yes）之前先确认原有数据已进 AOF（pandora_redis_enable_aof_live）。
 pandora_harden_redis() {
   local conf="$1" pass="$2" unit="$REDIS_UNIT" file had=0 prev="" what hint bind
   bind="$(pandora_redis_bind_addrs)"
   if [ -f "$conf" ]; then
     pandora_redis_conf_step "$unit" "$conf" 口令 pandora_set_redis_password "$conf" "$pass" || return 1
+    pandora_redis_enable_aof_live "$conf" "$pass" || return 1
     pandora_redis_conf_step "$unit" "$conf" "pandora 配置块" pandora_set_redis_block "$conf" "$bind" || return 1
   fi
   file="$(pandora_dropin_file "$unit.service")"
