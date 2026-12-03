@@ -164,3 +164,13 @@ export function overrideSummary(o: Pick<CommissionOverride, 'rate_percent' | 'sc
     o.scope === null ? '范围跟全局' : o.scope === 'first_order' ? '仅首单' : '每笔订单'
   return `${ratePart} · ${scopePart}`
 }
+
+/**
+ * 三级分销、开放提现两个开关选中即存：开关没变给 null；其余字段按已保存的值（候选表单由调用方拼好），
+ * 请求体仍是完整配置（接口一次收全部字段）
+ */
+export function commissionToggleBuild(form: SettingsForm, saved: SettingsForm): { body: Record<string, unknown> } | { errors: FieldErrors } | null {
+  if (form.distributionOn === saved.distributionOn && form.withdrawOn === saved.withdrawOn) return null
+  const built = buildSettingsConfig(form)
+  return built.ok ? { body: built.body } : { errors: built.errors }
+}

@@ -183,11 +183,16 @@ func (m *Sessions) round(ctx context.Context, users, config bool) (failUsers, fa
 			failConfig = true
 		} else {
 			for _, id := range ids {
-				if s := m.get(id); s != nil {
+				for _, s := range m.sessionsOf(id) {
+					s.warnUnsupportedDNS(ctx, cfgs[id])
 					s.applyConfig(seq, cfgs[id])
 				}
 			}
 		}
+	}
+	if config {
+		m.pushDefenseAll(ctx, ids)
+		m.pushRulesAll(ctx, ids)
 	}
 	if users {
 		seq := m.seq.Add(1)
@@ -197,7 +202,7 @@ func (m *Sessions) round(ctx context.Context, users, config bool) (failUsers, fa
 			failUsers = true
 		} else {
 			for _, id := range ids {
-				if s := m.get(id); s != nil {
+				for _, s := range m.sessionsOf(id) {
 					s.applyRosters(seq, rosters[id])
 				}
 			}
@@ -205,3 +210,6 @@ func (m *Sessions) round(ctx context.Context, users, config bool) (failUsers, fa
 	}
 	return failUsers, failConfig
 }
+
+// ConfigChanged 让重算循环对全部在线服务器重算一轮配置（进程内的数据源变了，如国家网段算好了；不经纪元）。
+func (m *Sessions) ConfigChanged() { m.markDirty(false, true) }

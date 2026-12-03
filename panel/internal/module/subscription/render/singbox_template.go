@@ -84,11 +84,19 @@ const (
 // 「SFA/1.14.2 (614; sing-box 1.14.2; language zh_CN)」；只认「sing-box」后紧跟的版本号，
 // 认不出就回 Compat。
 func singboxDialectFor(ua string) singboxDialect {
+	if major, minor, ok := singboxCoreVersion(ua); ok && (major > 1 || (major == 1 && minor >= 14)) {
+		return singboxDialectHTTPClients
+	}
+	return singboxDialectCompat
+}
+
+// singboxCoreVersion 读出 UA 里「sing-box」后紧跟的内核版本（主、次版本号）；认不出返回 false。
+func singboxCoreVersion(ua string) (major, minor int, ok bool) {
 	l := strings.ToLower(ua)
 	for {
 		i := strings.Index(l, "sing-box")
 		if i < 0 {
-			return singboxDialectCompat
+			return 0, 0, false
 		}
 		l = l[i+len("sing-box"):]
 		rest := strings.TrimLeft(l, " /v")
@@ -100,10 +108,7 @@ func singboxDialectFor(ua string) singboxDialect {
 		if !ok {
 			continue
 		}
-		if major > 1 || (major == 1 && minor >= 14) {
-			return singboxDialectHTTPClients
-		}
-		return singboxDialectCompat
+		return major, minor, true
 	}
 }
 
@@ -119,8 +124,9 @@ func leadingInt(s string) (int, string, bool) {
 
 // singboxFrame 在出站列表外面套上 log、dns、inbounds、route 与 experimental。proxy 是默认出站：
 // 有节点时是「节点选择」，一个节点都没有时是 direct（这时境外 DNS 与规则集下载也只能直连）。
-// ruleSetVia 是规则集下载出口：有节点时是「自动选择」，没有时为空（直连）。
-func singboxFrame(outbounds []map[string]any, proxy, ruleSetVia string, dialect singboxDialect, tmpl SingboxTemplate) map[string]any {
+// ruleSetVia 是规则集下载出口：有节点时是「自动选择」，没有时为空（直连）。groupRules 是分流组的路由规则（ruleGroupSet.singboxRules），
+// 排在私有地址直连之后、广告与国内规则之前。
+func singboxFrame(outbounds []map[string]any, proxy, ruleSetVia string, groupRules []map[string]any, dialect singboxDialect, tmpl SingboxTemplate, cover *singboxCoverDNS) map[string]any {
 	t := tmpl.withDefaults()
 	viaProxy := func(m map[string]any, key string) map[string]any {
 		if proxy != "direct" {
@@ -143,6 +149,7 @@ func singboxFrame(outbounds []map[string]any, proxy, ruleSetVia string, dialect 
 		{"ip_is_private": true, "action": "route", "outbound": "direct"},
 	}
 	ruleSets := []map[string]any{}
+	routeRules = append(routeRules, groupRules...)
 	if t.BlockAds {
 		dnsRules = append(dnsRules, map[string]any{"rule_set": []string{singboxGeositeAds}, "action": "reject"})
 		routeRules = append(routeRules, map[string]any{"rule_set": []string{singboxGeositeAds}, "action": "reject"})
@@ -166,15 +173,19 @@ func singboxFrame(outbounds []map[string]any, proxy, ruleSetVia string, dialect 
 		// 节点地址用国内 DoH 解析；strategy 单独给，不继承 DNS 全局的 ipv4_only（见文件头）
 		"default_domain_resolver": map[string]any{"server": singboxDNSDirectTag, "strategy": "prefer_ipv4"},
 	}
+	dnsServers := []map[string]any{
+		viaProxy(map[string]any{"type": "https", "tag": singboxDNSRemoteTag, "server": singboxDNSRemoteServer}, "detour"),
+		{"type": "https", "tag": singboxDNSDirectTag, "server": singboxDNSDirectServer},
+	}
+	if cover != nil {
+		dnsServers = append(dnsServers, cover.server())
+	}
 	frame := map[string]any{
 		"log": map[string]any{"level": "warn"},
 		"dns": map[string]any{
-			"servers": []map[string]any{
-				viaProxy(map[string]any{"type": "https", "tag": singboxDNSRemoteTag, "server": singboxDNSRemoteServer}, "detour"),
-				{"type": "https", "tag": singboxDNSDirectTag, "server": singboxDNSDirectServer},
-			},
-			"rules": dnsRules,
-			"final": singboxDNSRemoteTag,
+			"servers": dnsServers,
+			"rules":   dnsRules,
+			"final":   singboxDNSRemoteTag,
 			// 应用拿到的只有 IPv4 地址（AAAA 回空），见文件头「TUN 的 IPv6」
 			"strategy": "ipv4_only",
 		},

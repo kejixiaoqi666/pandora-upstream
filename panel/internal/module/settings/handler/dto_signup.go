@@ -9,6 +9,7 @@ import (
 type signupResponse struct {
 	CaptchaProvider             string   `json:"captcha_provider"`
 	CaptchaSiteKey              string   `json:"captcha_site_key"`
+	CaptchaMode                 string   `json:"captcha_mode"`
 	HasCaptchaSecret            bool     `json:"has_captcha_secret"`
 	RecaptchaV3Threshold        float64  `json:"recaptcha_v3_threshold"`
 	EmailSuffixWhitelistEnabled bool     `json:"email_suffix_whitelist_enabled"`
@@ -28,6 +29,7 @@ type signupResponse struct {
 type setSignupRequest struct {
 	CaptchaProvider             *string   `json:"captcha_provider"`
 	CaptchaSiteKey              *string   `json:"captcha_site_key"`
+	CaptchaMode                 *string   `json:"captcha_mode"`
 	CaptchaSecret               *string   `json:"captcha_secret"`
 	RecaptchaV3Threshold        *float64  `json:"recaptcha_v3_threshold"`
 	EmailSuffixWhitelistEnabled *bool     `json:"email_suffix_whitelist_enabled"`
@@ -46,6 +48,24 @@ type setSignupRequest struct {
 type signupConfigCaptcha struct {
 	Provider string `json:"provider"`
 	SiteKey  string `json:"site_key"`
+}
+
+// loginConfigResponse 是后台登录页登录前要的设置：只有人机验证，不带用户端注册的后缀白名单与邮件登录开关。
+type loginConfigResponse struct {
+	Captcha *signupConfigCaptcha `json:"captcha"`
+}
+
+func (h *Handler) loginConfig(c *gin.Context) {
+	signup, err := h.svc.SignupWithoutSecret(c.Request.Context())
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var captcha *signupConfigCaptcha
+	if signup.CaptchaRequired() {
+		captcha = &signupConfigCaptcha{Provider: signup.CaptchaProvider, SiteKey: signup.CaptchaSiteKey}
+	}
+	httpx.OK(c, loginConfigResponse{Captcha: captcha})
 }
 
 type signupConfigResponse struct {
@@ -67,6 +87,7 @@ func signupToResponse(s service.Signup, mailConfigured bool) signupResponse {
 	return signupResponse{
 		CaptchaProvider:             s.CaptchaProvider,
 		CaptchaSiteKey:              s.CaptchaSiteKey,
+		CaptchaMode:                 s.CaptchaMode,
 		HasCaptchaSecret:            s.HasCaptchaSecret,
 		RecaptchaV3Threshold:        s.RecaptchaV3Threshold,
 		EmailSuffixWhitelistEnabled: s.EmailSuffixWhitelistEnabled,
@@ -109,6 +130,7 @@ func (h *Handler) setSignup(c *gin.Context) {
 	if err := h.svc.SetSignup(ctx, service.SignupUpdate{
 		CaptchaProvider:             req.CaptchaProvider,
 		CaptchaSiteKey:              req.CaptchaSiteKey,
+		CaptchaMode:                 req.CaptchaMode,
 		CaptchaSecret:               req.CaptchaSecret,
 		RecaptchaV3Threshold:        req.RecaptchaV3Threshold,
 		EmailSuffixWhitelistEnabled: req.EmailSuffixWhitelistEnabled,
@@ -158,7 +180,7 @@ func (h *Handler) signupConfig(c *gin.Context) {
 	}
 
 	var captcha *signupConfigCaptcha
-	if signup.CaptchaEnabled() {
+	if signup.CaptchaRequired() {
 		captcha = &signupConfigCaptcha{
 			Provider: signup.CaptchaProvider,
 			SiteKey:  signup.CaptchaSiteKey,

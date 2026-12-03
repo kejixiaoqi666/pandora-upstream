@@ -52,6 +52,9 @@ fi
 exec "$WORK/bin/pandora-real" "\$@"
 WRAP
 chmod 0755 "$WORK/bin/pandora"
+# 失败 hook：记一行（备份失败时 backup-postgres.sh 以 backup_failed <退出码> 调它）
+printf '#!/bin/sh\necho "$@" >>%s/failure.calls\n' "$WORK" >"$WORK/bin/failure-hook"
+chmod 0755 "$WORK/bin/failure-hook"
 # backup.dir：真的 pandora backup dir 读 PANDORA_BACKUP_DIR（测试机上没有 /etc/pandora/config.yaml）
 export PANDORA_BACKUP_DIR="$WORK/backups"
 # 虚构的 age 私钥（X25519 私钥字节 0x01…0x20 与 0x21…0x40 的 Bech32 编码）与推出的收件人；拆开写免得被当成真私钥
@@ -65,7 +68,8 @@ cat >"$WORK/etc/deploy.env" <<ENV
 POSTGRES_DB=pandora
 POSTGRES_PORT=5432
 POSTGRES_SUPER_PASSWORD=provenance-fixture
-PANDORA_BACKUP_RETENTION_DAYS=7
+PANDORA_BACKUP_RETENTION_DAYS=14
+PANDORA_BACKUP_FAILURE_HOOK=$WORK/bin/failure-hook
 PANDORA_BACKUP_AGE_RECIPIENT=$RCP1
 PANDORA_BACKUP_AGE_IDENTITY=$WORK/secrets/backup-age.key
 PANDORA_BACKUP_BIN=$WORK/bin/pandora
@@ -109,12 +113,15 @@ cat >"$WORK/stub/psql" <<STUB
 #!/usr/bin/env bash
 printf 'psql %s\n' "\$*" >>"$WORK/db.calls"
 case "\$*" in
+  *"retention.backup_weekly_full"*) [ -f "$WORK/weekly.on" ] && echo true ;;
   *"FROM pg_catalog.pg_roles"*) echo 1 ;;
   *"SELECT 1 FROM pg_database"*) ;;
   *"SELECT 1"*) echo 1 ;;
 esac
 exit 0
 STUB
+# df 桩：$WORK/df.low 在时报备份目录只剩 1 KiB；$WORK/df.low.full 在时只对 full/ 这样报；否则交给真的 df
+printf '#!/usr/bin/env bash\nlast="${!#}"\nif [ -f "%s/df.low" ] || { [ -f "%s/df.low.full" ] && [ "${last##*/}" = full ]; }; then printf "Filesystem 1-blocks Used Available Capacity Mounted\\nstub 1000000 999000 1024 99%%%% /\\n"; exit 0; fi\nexec /usr/bin/df "$@"\n' "$WORK" "$WORK" >"$WORK/stub/df"
 for c in createdb dropdb; do
   printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"%s/db.calls"\n' "$c" "$WORK" >"$WORK/stub/$c"
 done
@@ -215,5 +222,99 @@ grep -Fq 'offsite WebDAV upload failed; the sealed local backup' "$WORK/wf.err" 
 kept="$(sed -n 's/.*the sealed local backup \([^ ]*\) is kept.*/\1/p' "$WORK/wf.err")"
 [ -f "$kept" ] && [ -f "$kept.sha256" ] && [ -f "$kept.seal" ] || fail "the local backup was not kept after the upload failed: $kept"
 run ./verify-backup.sh "$kept" >/dev/null 2>&1 || fail 'the kept local backup does not verify'
+# --- ⑤ --local-only 不传异地、不跑异地 hook --------------------------------------------------------
+printf '{}\n' >"$WORK/etc/backup-webdav.json"; chmod 0600 "$WORK/etc/backup-webdav.json"
+: >"$WORK/tool.calls"
+run ./backup-postgres.sh --local-only >"$WORK/lo.out" 2>"$WORK/lo.err" || fail "local-only backup failed: $(cat "$WORK/lo.err")"
+lo="$(sed -n 's/^backup complete: //p' "$WORK/lo.out")"
+[ -f "$lo" ] && [ -f "$lo.seal" ] || fail 'the local-only backup was not written and sealed'
+grep -q '^backup webdav-upload' "$WORK/tool.calls" && fail '--local-only still uploaded offsite'
+if run ./backup-postgres.sh --bogus >/dev/null 2>"$WORK/bogus.err"; then fail 'an unknown argument was accepted'; fi
+grep -Fq 'usage: backup-postgres.sh' "$WORK/bogus.err" || fail "unexpected usage error: $(cat "$WORK/bogus.err")"
+rm -f "$WORK/etc/backup-webdav.json" "$WORK/webdav.fail"
+
+# --- ⑥ 核心备份排除遥测明细的数据，--full 不排除；都用 zstd ------------------------------------------
+# pg_dump 桩把自己的参数写进转储开头，age 桩原样透传：归档里就是这次 pg_dump 的参数
+grep -aq -- '--exclude-table-data=public.node_traffic_reports' "$lo" && grep -aq -- '--exclude-table-data=public.access_daily' "$lo" \
+  || fail "the core backup does not exclude telemetry data: $(head -c 300 "$lo")"
+grep -aq -- '--exclude-table-data=public.subscription_usage_daily' "$lo" && fail 'the core backup excludes subscription_usage_daily (it is core)'
+grep -aq -- '--compress=zstd' "$lo" || fail 'the core backup is not zstd-compressed'
+n_ex="$(head -c 4096 "$lo" | grep -ao -- '--exclude-table-data=' | wc -l)"
+[ "$n_ex" = "$("$TOOL" backup telemetry-tables | wc -l)" ] || fail "excluded $n_ex tables, the list has $("$TOOL" backup telemetry-tables | wc -l)"
+run ./backup-postgres.sh --full >"$WORK/full.out" 2>"$WORK/full.err" || fail "full backup failed: $(cat "$WORK/full.err")"
+full="$(sed -n 's/^backup complete: //p' "$WORK/full.out")"
+[ "$(dirname "$full")" = "$WORK/backups/full" ] && [ -f "$full.seal" ] || fail "full backup not sealed under full/: $full"
+[ "$(stat -c %a "$WORK/backups/full")" = 700 ] || fail 'full/ is not 0700'
+grep -aq -- '--exclude-table-data' "$full" && fail 'the full backup excludes tables'
+run ./verify-backup.sh "$full" >/dev/null 2>"$WORK/vf.err" || fail "the full backup does not verify: $(cat "$WORK/vf.err")"
+for _ in 1 2; do run ./backup-postgres.sh --full >/dev/null 2>&1 || fail 'extra full backup failed'; done
+[ "$(find "$WORK/backups/full" -name '*.dump.age' | wc -l)" = 2 ] || fail "full backups kept: $(ls "$WORK/backups/full")"
+[ ! -e "$full" ] && [ ! -e "$full.seal" ] || fail 'the oldest full backup was kept'
+
+# --- ⑦ 预估不足不开始：空闲不到上一份的 1.5 倍，什么都不写，留 .space-short，失败 hook 被调 ------------
+before="$(ls "$WORK/backups")"
+: >"$WORK/df.low"; : >"$WORK/failure.calls"
+if run ./backup-postgres.sh >"$WORK/sp.out" 2>"$WORK/sp.err"; then fail 'a backup started without enough free space'; fi
+grep -Fq 'not enough free space' "$WORK/sp.err" || fail "unexpected space failure: $(cat "$WORK/sp.err")"
+[ -f "$WORK/backups/.space-short" ] || fail 'no .space-short marker'
+[ "$(ls "$WORK/backups")" = "$before" ] || fail "something was written without enough space: $(ls -la "$WORK/backups")"
+ls -A "$WORK/backups" | grep -q '^\.pandora-postgres-' && fail 'a work directory was left behind'
+grep -q '^backup_failed 1$' "$WORK/failure.calls" || fail "failure hook: $(cat "$WORK/failure.calls")"
+rm -f "$WORK/df.low"
+run ./backup-postgres.sh >/dev/null 2>&1 || fail 'backup after freeing space failed'
+[ ! -e "$WORK/backups/.space-short" ] || fail '.space-short not cleared after a successful backup'
+# 全量没空间：留单独的 .full-space-short（状态页不说核心备份没开始），全量做成后清掉
+: >"$WORK/df.low.full"
+if run ./backup-postgres.sh --full >/dev/null 2>"$WORK/fsp.err"; then fail 'a full backup started without enough free space'; fi
+grep -Fq 'not enough free space' "$WORK/fsp.err" || fail "unexpected full space failure: $(cat "$WORK/fsp.err")"
+[ -f "$WORK/backups/.full-space-short" ] && [ ! -e "$WORK/backups/.space-short" ] || fail "full space failure marked the wrong thing: $(ls -A "$WORK/backups")"
+rm -f "$WORK/df.low.full"
+run ./backup-postgres.sh --full >/dev/null 2>&1 || fail 'full backup after freeing space failed'
+[ ! -e "$WORK/backups/.full-space-short" ] || fail '.full-space-short not cleared after a successful full backup'
+
+# --- ⑧ 异地结果标记：没配异地不留任何标记（系统状态页不告警）；配了传成 .offsite-ok、没传成 .offsite-failed ---
+rm -f "$WORK/backups/.offsite-ok" "$WORK/backups/.offsite-failed"
+run ./backup-postgres.sh >/dev/null 2>&1 || fail 'backup without offsite failed'
+[ ! -e "$WORK/backups/.offsite-ok" ] && [ ! -e "$WORK/backups/.offsite-failed" ] || fail 'offsite markers written without offsite configured'
+printf '{}\n' >"$WORK/etc/backup-webdav.json"; chmod 0600 "$WORK/etc/backup-webdav.json"
+run ./backup-postgres.sh >/dev/null 2>&1 || fail 'backup with offsite failed'
+[ -e "$WORK/backups/.offsite-ok" ] && [ ! -e "$WORK/backups/.offsite-failed" ] || fail 'no .offsite-ok after an upload'
+: >"$WORK/webdav.fail"
+if run ./backup-postgres.sh >/dev/null 2>&1; then fail 'failed upload reported as success'; fi
+[ -e "$WORK/backups/.offsite-failed" ] || fail 'no .offsite-failed after a failed upload'
 rm -f "$WORK/webdav.fail" "$WORK/etc/backup-webdav.json"
+
+# --- ⑨ 留存按天：14 天以前的删（连同校验文件与封条）；别的文件不碰 -----------------
+mk_old() { local a="$WORK/backups/pandora-postgres-$1.dump.age"; printf 'x' >"$a"; printf 'x' >"$a.sha256"; printf 'x' >"$a.seal"; }
+mk_old 20200101T000000Z; mk_old "$(date -u -d '-13 days' +%Y%m%dT%H%M%SZ)"
+: >"$WORK/backups/unrelated.txt"
+run ./backup-postgres.sh >/dev/null 2>&1 || fail 'backup for retention failed'
+[ ! -e "$WORK/backups/pandora-postgres-20200101T000000Z.dump.age" ] && [ ! -e "$WORK/backups/pandora-postgres-20200101T000000Z.dump.age.seal" ] \
+  || fail 'an archive older than 14 days was kept'
+ls "$WORK/backups"/pandora-postgres-"$(date -u -d '-13 days' +%Y%m%d)"*.dump.age >/dev/null 2>&1 || fail 'a 13-day-old archive was deleted'
+[ -e "$WORK/backups/unrelated.txt" ] || fail 'retention removed a file it did not write'
+
+# --- ⑩ 每周全量：后台开关开着、最新一份全量满 6 天才做；--local-only 不做 ---------------------------
+find "$WORK/backups/full" -name 'pandora-postgres-*' -delete
+: >"$WORK/weekly.on"
+run ./backup-postgres.sh --local-only >/dev/null 2>&1 || fail 'local-only with weekly on failed'
+[ -z "$(ls "$WORK/backups/full")" ] || fail '--local-only made a weekly full backup'
+run ./backup-postgres.sh >"$WORK/wk.out" 2>&1 || fail "weekly full failed: $(cat "$WORK/wk.out")"
+grep -q '^weekly full backup complete: ' "$WORK/wk.out" || fail "no weekly full: $(cat "$WORK/wk.out")"
+grep -q "^backup complete: $WORK/backups/pandora-postgres-" "$WORK/wk.out" || fail 'the reported archive is not the core one'
+run ./backup-postgres.sh >"$WORK/wk2.out" 2>&1 || fail 'second run failed'
+grep -q '^weekly full' "$WORK/wk2.out" && fail 'a weekly full was made again within 6 days'
+# 每周全量没空间：核心备份照常写出、不留 .space-short，全量留 .full-space-short，整次以失败退出；开关关掉后标记清掉
+# 留一份 8 天前的全量（100 KB）：该做新的一份，且按它估大小（full/ 空着时按库大小估，桩库估出 0）
+find "$WORK/backups/full" -name 'pandora-postgres-*' -delete
+head -c 100000 /dev/zero >"$WORK/backups/full/pandora-postgres-$(date -u -d '-8 days' +%Y%m%dT%H%M%SZ).dump.age"
+: >"$WORK/df.low.full"
+core_before="$(find "$WORK/backups" -maxdepth 1 -name 'pandora-postgres-*.dump.age' | wc -l)"
+if run ./backup-postgres.sh >"$WORK/wk4.out" 2>&1; then fail "weekly full without space reported success: $(cat "$WORK/wk4.out")"; fi
+[ "$(find "$WORK/backups" -maxdepth 1 -name 'pandora-postgres-*.dump.age' | wc -l)" -gt "$core_before" ] || fail 'the core backup was not written when only full/ was short'
+[ -f "$WORK/backups/.full-space-short" ] && [ ! -e "$WORK/backups/.space-short" ] || fail "weekly full space failure marked the wrong thing: $(ls -A "$WORK/backups")"
+rm -f "$WORK/df.low.full"
+rm -f "$WORK/weekly.on"
+run ./backup-postgres.sh >"$WORK/wk3.out" 2>&1 || fail 'run with weekly off failed'
+[ ! -e "$WORK/backups/.full-space-short" ] || fail '.full-space-short kept after the weekly switch was turned off'
 echo "backup provenance mock: PASS"

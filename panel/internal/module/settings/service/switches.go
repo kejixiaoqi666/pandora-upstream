@@ -122,8 +122,14 @@ func (s *Service) SetSwitch(ctx context.Context, code string, enabled bool, reas
 			s.InvalidateSwitches()
 			s.publishSwitchChange(ctx)
 		})
+		// 值真的变了才通知监听方；钩子按登记顺序跑，这时本进程缓存已清，监听方再读开关拿到的是新值
+		if sw.Enabled != enabled && s.switchListener != nil {
+			tx.AfterCommit(ctx, "settings:switch_changed:"+code, func(ctx context.Context) {
+				s.switchListener.SwitchChanged(ctx, code, enabled)
+			})
+		}
 		s.switchChanged(ctx, code, enabled)
-		// 注册总闸算进门户首页的注册方式
+		// 注册总闸算进用户端首页的注册方式
 		if code == SwitchAuthRegistration && sw.Enabled != enabled {
 			s.homeChanged(ctx)
 		}

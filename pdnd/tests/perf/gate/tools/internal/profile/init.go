@@ -63,13 +63,17 @@ func Init(o InitOptions) (*Profile, error) {
 	}
 
 	p := &Profile{
-		Version:    1,
-		Seed:       seed,
-		Users:      users,
-		DeltaSize:  deltaSize,
-		PortBase:   portBase,
-		Protocols:  protocols,
-		ServerName: ServerName,
+		Version:     1,
+		Seed:        seed,
+		Users:       users,
+		DeltaSize:   deltaSize,
+		PortBase:    portBase,
+		Protocols:   protocols,
+		ServerName:  ServerName,
+		Hy2HopPorts: o.Hy2HopPorts,
+		Hy2Obfs:     o.Hy2Obfs,
+		Hy3FEC:      o.Hy3FEC,
+		Hy3Client:   o.Hy3Client,
 	}
 	if err := p.validate(); err != nil {
 		return nil, err

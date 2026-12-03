@@ -50,6 +50,10 @@ type IntegrityCheck struct {
 	FailingSince *time.Time `gorm:"column:failing_since"`
 	// AlertedCount 是这一段里上次告警时的违例数；Count 为 0 时为 0
 	AlertedCount int64 `gorm:"column:alerted_count"`
+	// AckedCount、AckedSample、AckedAt 是管理员「已确认」时的违例数、样例（JSON 数组文本）与时刻；没确认时为 0、[]、空（迁移 00154）
+	AckedCount  int64      `gorm:"column:acked_count"`
+	AckedSample string     `gorm:"column:acked_sample;type:jsonb"`
+	AckedAt     *time.Time `gorm:"column:acked_at"`
 }
 
 // TableName 固定表名。

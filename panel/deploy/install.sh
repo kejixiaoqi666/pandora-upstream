@@ -12,12 +12,16 @@
 #   PANDORA_ADMIN_EMAIL=邮箱            无人值守建第一个管理员（须从标准输入读一行口令），例如：
 #                                     printf '%s\n' "$pw" | sudo PANDORA_ADMIN_EMAIL=a@example.test \
 #                                       PANDORA_ASSUME_YES=1 PANDORA_PUBLIC_BASE_URL=https://panel.example.test bash install.sh
-#   PANDORA_SKIP_NGINX=1              不碰 nginx 与证书
+#   PANDORA_SKIP_NGINX=1|0            1：80/443 归别的反向代理，不装 nginx 包、不碰 nginx 配置与证书、防火墙不放行 80/443；
+#                                     0：装并配置 nginx（不设时同 0）。设了就记在 deploy.env，以后不带也照办（同下面的
+#                                     PANDORA_SYSTEMD_HARDENING）；外部反向代理要做的事见 RUNBOOK 第 21 章
 #   PANDORA_ACME / PANDORA_ACME_EMAIL / PANDORA_ACME_SERVER  交给 edge-tls.sh
 #   PANDORA_SYSTEMD_HARDENING=0|1     PostgreSQL / Redis 的 systemd 隔离（缺省 1，记在 deploy.env）
+#   PANDORA_MIGRATIONS_VERIFIED=V     库里有没有账的已执行迁移时（P4b 之前的程序或别人的程序执行的），运维按 RUNBOOK
+#                                     第 23 章只读核对后确认；V 必须等于库里已执行的最高版本
 #
 # 设计要点：幂等（已有 secrets.env 按升级，三个配置文件首装生成、升级不改）；密钥现生成只写文件；
-# 迁移失败不起服务；升级 = 停服 → 升级前备份 → 换程序 → migrate up → 收敛权限 → 起服务。
+# 迁移失败不起服务；升级 = 迁移对账 → 停服 → 升级前备份 → 换程序 → migrate up（先对账）→ 收敛权限 → 起服务。
 set -euo pipefail
 umask 022
 
@@ -115,6 +119,9 @@ else
   say "升级 ${OLD_VERSION:-?} → $NEW_VERSION"
 fi
 
+# 80/443 归不归面板的 nginx（PANDORA_SKIP_NGINX，环境变量优先，没设读 deploy.env）：装不装 nginx 包要看它，先读先校验
+pandora_load_skip_nginx_switch
+
 # ── [1/8] 系统包 ──────────────────────────────────────
 say "[1/8] 安装系统依赖"
 pandora_install_packages
@@ -134,11 +141,19 @@ if [ "$MODE" = upgrade ]; then
   deploy_pg_port="$(pandora_env_value "$DEPLOY_ENV" POSTGRES_PORT)"
   [[ "$deploy_pg_port" == "$PG_PORT" ]] || die "deploy.env 的 POSTGRES_PORT=$deploy_pg_port 与 PG${PG_MAJOR}/main 端口 $PG_PORT 不一致，什么都还没改"
 fi
+# 迁移对账：库里已执行的迁移要与这一版是同一批（核内容，不只核号），停服之前问一次（RUNBOOK 第 23 章）。
+# 首装没有库可对；真正的关卡在 migrate up 里，首装、升级都过
+pandora_check_release_manifest "$RELEASE_ROOT" || die "发布包不对（原因见上），什么都还没改"
+if [ "$MODE" = upgrade ]; then
+  say "  迁移对账"
+  pandora_verify_migrations "$RELEASE_ROOT" || die "迁移对账没过（原因见上）：服务没停，程序、配置与库都没动"
+fi
 
 # ── [4/8] 停服与备份 ──────────────────────────────────
 say "[4/8] 停服与升级前备份"
 if [ "$MODE" = upgrade ]; then
   pandora_stop_services
+  pandora_forget_install
   pandora_pre_upgrade_dump "$PG_PORT"
 else
   say "  首装，跳过"
@@ -154,6 +169,7 @@ else
   pandora_ensure_backup_env
 fi
 pandora_load_hardening_switch
+pandora_record_skip_nginx_switch
 HARDEN_FAILED=""
 pandora_apply_pg_config "$PG_MAJOR" "$PG_PORT" "$SCRIPT_DIR/postgresql-pandora.conf" || HARDEN_FAILED+=" PostgreSQL"
 systemctl start "$REDIS_UNIT" 2>/dev/null || true
@@ -179,6 +195,7 @@ pandora_install_units "$RELEASE_ROOT"
 pandora_swap_accounting_note
 pandora_start_services
 systemctl enable --now pandora-health.timer 2>/dev/null || say "  ! 未能启用 pandora-health.timer：可稍后 systemctl enable --now pandora-health.timer"
+systemctl enable --now pandora-geoip.timer 2>/dev/null || say "  ! 未能启用 pandora-geoip.timer：可稍后 systemctl enable --now pandora-geoip.timer"
 HEALTH_OK=1
 pandora_services_healthy || HEALTH_OK=0
 for s in "${SERVICES[@]}"; do
@@ -201,6 +218,12 @@ fi
 pandora_setup_edge
 if [ "$HEALTH_OK" != 1 ]; then
   die "服务起来了但健康检查没通过（公开/管理 readyz 或 worker 未就绪）。看 journalctl -u pandora-serve -n 50 --no-pager 与 /var/log/pandora/serve.log；修好后重跑本脚本（按升级处理，幂等）"
+fi
+# HTTPS 边缘没配好（nginx 渲染或证书失败）时不写安装记录：upgrade.sh 会要求再跑一次 install.sh，修好边缘再说
+if [ "${EDGE_STATE:-}" = failed ]; then
+  say "  ! HTTPS 边缘没配好，没写安装记录：修好后重跑本脚本（按升级处理），之后才能用 upgrade.sh 升级"
+else
+  pandora_record_install "$RELEASE_ROOT"
 fi
 
 BACKUP_TIMER=disabled

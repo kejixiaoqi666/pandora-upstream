@@ -25,10 +25,14 @@ const (
 	InfoHMACNodeDevice = "pandora/hmac/node-device/v1"
 	// InfoSS2022ServerPSK 是 Shadowsocks 2022 节点的服务端身份密钥（iPSK）：HKDF 的 info 后接 0x00、方法名、0x00、节点 id 的 16 字节，不存库
 	InfoSS2022ServerPSK = "pandora/ss2022/server-psk/v1"
+	// InfoChainLinkUser 是入口链式组内部链路的服务账号 UUID（入口节点拿它当 SS2022 用户去连落地）：HKDF 的 info 后接 0x00 与链路节点 id 的 16 字节，不存库
+	InfoChainLinkUser = "pandora/chain/link-user/v1"
 	// InfoHMACSubProbe 是订阅域名探测票据的签名（绑账号与所在域名组版本，5 分钟有效）
 	InfoHMACSubProbe = "pandora/hmac/sub-probe/v1"
 	// InfoHMACRefresh 派生每一代 refresh 随机串（auth 的 refreshSecret）：宽限内能重算出当前那一枚，旧代再出现认得出真伪
 	InfoHMACRefresh = "pandora/hmac/refresh/v1"
+	// InfoHMACSubWatermark 是订阅水印：每份凭据一个固定的标记，嵌进订阅正文，泄露出去的配置据此查回账号
+	InfoHMACSubWatermark = "pandora/hmac/sub-watermark/v1"
 )
 
 const minMasterLen = 32

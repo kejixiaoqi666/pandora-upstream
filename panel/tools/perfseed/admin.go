@@ -15,7 +15,7 @@ import (
 )
 
 const adminHTTPTimeout = 30 * time.Second
-const adminReauthInterval = 10 * time.Minute
+const adminTokenInterval = 10 * time.Minute
 
 // adminClient 调用后台 HTTP API。
 type adminClient struct {
@@ -38,7 +38,7 @@ func newAdminClient(base, email, password string) *adminClient {
 	}
 }
 
-// auth 先 login 再 reauth，后续请求用 reauth 返回的令牌。
+// auth 登录取访问令牌，后续请求都带它。
 func (c *adminClient) auth(ctx context.Context) error {
 	var loginOut struct {
 		AccessToken string `json:"access_token"`
@@ -55,28 +55,13 @@ func (c *adminClient) auth(ctx context.Context) error {
 			Message: "响应缺少 access_token",
 		}
 	}
-	var reauthOut struct {
-		AccessToken string `json:"access_token"`
-	}
-	if err := c.doOnceWithToken(ctx, http.MethodPost, "/v1/auth/reauth",
-		map[string]string{"password": c.password}, "", loginOut.AccessToken, http.StatusOK, &reauthOut); err != nil {
-		return err
-	}
-	if reauthOut.AccessToken == "" {
-		return &apiError{
-			Method:  http.MethodPost,
-			Path:    "/v1/auth/reauth",
-			Status:  http.StatusOK,
-			Message: "响应缺少 access_token",
-		}
-	}
-	c.token = reauthOut.AccessToken
+	c.token = loginOut.AccessToken
 	c.authedAt = time.Now()
 	return nil
 }
 
 func (c *adminClient) ensureFreshAuth(ctx context.Context) error {
-	if c.token == "" || time.Since(c.authedAt) > adminReauthInterval {
+	if c.token == "" || time.Since(c.authedAt) > adminTokenInterval {
 		return c.auth(ctx)
 	}
 	return nil

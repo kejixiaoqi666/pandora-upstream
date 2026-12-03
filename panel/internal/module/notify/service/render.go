@@ -145,6 +145,7 @@ var sampleVars = map[string]string{
 	"body":       "节点连不上了，麻烦看一下。",
 	"traffic":    "12.5 GB",
 	"balance":    "88.00 元",
+	"node":       "示例线路 01",
 }
 
 // renderPreview 用示例值渲染主题与正文，预览不因语法或白名单错误而失败。

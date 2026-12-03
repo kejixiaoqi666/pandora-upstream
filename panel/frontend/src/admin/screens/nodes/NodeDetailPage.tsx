@@ -1,9 +1,11 @@
 import { href, navigate, useHashLocation } from '../../../core/router'
 import { formatBytes } from '../../../core/format'
-import { Empty, QueryView, Tag } from '../../../ui'
-import { DetailPage, SideFact, SideFacts, StatusDot, useNow, type StatusTone } from '../../kit'
+import { Empty, QueryView, Region, Tag } from '../../../ui'
+import { bannerOf } from './diagnose'
+import { DetailPage, SideFact, SideFacts, StatusDot, useNow, type StatusTone, StatusBanner } from '../../kit'
 import css from './detail.module.css'
-import { addressLabel, nodeState, protocolLabel, regionLabel } from './logic'
+import { addressLabel, nodeState, poolNamesText, protocolLabel } from './logic'
+import { NodeCopyAction } from './NodeCopy'
 import { NodeIdentity } from './NodeIdentity'
 import { NodeMonitor } from './NodeMonitor'
 import { NodeHeaderAction, NodeOps } from './NodeOps'
@@ -58,6 +60,7 @@ export function NodeDetailPage({ id, tab }: { id: string; tab: DetailTab }) {
   const state = nodeState(row)
   const run = runState(row)
   const cert = certBadge(row.cert, now)
+  const banner = bannerOf(row, run, cert)
 
   return (
     <DetailPage
@@ -70,13 +73,18 @@ export function NodeDetailPage({ id, tab }: { id: string; tab: DetailTab }) {
       }
       meta={
         <>
-          <StatusDot tone={statusDotTone(state.tone)}>{state.note === '草稿' ? '草稿' : state.label}</StatusDot>
+          <StatusDot tone={statusDotTone(state.tone)}>{state.label}</StatusDot>
           <span className={css.subMono}>{addressLabel(row)}</span>
           <span>{protocolLabel(row.node_type)}</span>
           <span>{row.server_name ?? '未绑定服务器'}</span>
         </>
       }
-      actions={<NodeHeaderAction node={row} />}
+      actions={
+        <>
+          <NodeCopyAction node={row} />
+          <NodeHeaderAction node={row} />
+        </>
+      }
       tabs={{
         label: '节点详情',
         items: DETAIL_TABS.map(([value, label]) => ({ value, label })),
@@ -87,15 +95,17 @@ export function NodeDetailPage({ id, tab }: { id: string; tab: DetailTab }) {
         <SideFacts label="节点信息">
           <SideFact label="服务器">
             {row.server_id ? (
-              <a href={href(`/nodes/servers/${row.server_id}`)}>{row.server_name ?? '服务器'}</a>
+              <a href={href(`/servers/${row.server_id}`)}>{row.server_name ?? '服务器'}</a>
             ) : row.serving_status === 'retired' ? (
               '未绑定'
             ) : (
               <a href={href(`/nodes/nodes/${id}/ops`, { ...listQuery, bind: '1' })}>未绑定 · 去绑定</a>
             )}
           </SideFact>
-          <SideFact label="地区">{regionLabel(row.country_code)}</SideFact>
-          <SideFact label="节点池">{row.pool_name ?? '未划入节点池'}</SideFact>
+          <SideFact label="地区">
+            <Region code={row.region_code} city={row.city} />
+          </SideFact>
+          <SideFact label="权限组">{poolNamesText(row.pools) ?? '未划入权限组'}</SideFact>
           <SideFact label="是否下发">
             {row.delivered_to_users ? (
               // 下发中但带说明（心跳超时仍下发、运行降级时兜底下发）：说明用警告色原样显示，不说「正在下发」了事
@@ -135,6 +145,12 @@ export function NodeDetailPage({ id, tab }: { id: string; tab: DetailTab }) {
         </SideFacts>
       }
     >
+      <StatusBanner
+        tone={banner.tone}
+        title={banner.title}
+        body={banner.body}
+        action={banner.action && { label: banner.action.label, href: href(banner.action.path, { ...listQuery, ...banner.action.query }) }}
+      />
       {/* 换页签时子组件状态重置 */}
       <div key={`${id}-${tab}`} className={css.stack}>
         {tab === 'metrics' && <NodeMonitor node={row} />}

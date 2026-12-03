@@ -46,12 +46,15 @@ export interface SelectProps extends FieldControlProps {
   'aria-label'?: string
   className?: string
   fieldClassName?: string
+  /** 弹窗打开时把焦点落在这个下拉上（useModalDialog 认 data-autofocus） */
+  'data-autofocus'?: boolean
 }
 
 export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select(
   {
     label,
     hint,
+    status,
     error,
     options,
     value: controlledValue,
@@ -67,6 +70,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
     'aria-label': ariaLabel,
     className,
     fieldClassName,
+    'data-autofocus': autoFocusAttr,
   },
   forwardedRef,
 ) {
@@ -315,6 +319,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
       label={label}
       hint={hint}
       error={error}
+      status={status}
       controlId={controlId}
       messageId={messageId}
       className={fieldClassName}
@@ -333,6 +338,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
         aria-label={ariaLabel}
         title={title}
         disabled={disabled}
+        data-autofocus={autoFocusAttr || undefined}
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeyDown}
         className={cx(control.control, size === 'sm' && control.sm, css.trigger, className)}

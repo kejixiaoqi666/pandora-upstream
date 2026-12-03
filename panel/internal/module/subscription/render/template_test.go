@@ -2,6 +2,7 @@ package render
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -121,26 +122,57 @@ func TestSingboxTemplateCarriesTunDNSAndRoutes(t *testing.T) {
 	if doc.Route.Final != "节点选择" || !doc.Route.AutoDetectInterface || doc.Route.DefaultDomainResolver.Server != "dns-direct" {
 		t.Fatalf("route frame = final %q auto_detect %v resolver %q", doc.Route.Final, doc.Route.AutoDetectInterface, doc.Route.DefaultDomainResolver)
 	}
-	// 规则顺序：嗅探 → 劫持 DNS → 私网直连 → 国内直连
-	want := []string{"sniff", "hijack-dns", "private", "cn"}
-	var got []string
-	for _, r := range doc.Route.Rules {
-		switch {
-		case r["action"] == "sniff":
-			got = append(got, "sniff")
-		case r["action"] == "hijack-dns" && r["protocol"] == "dns":
-			got = append(got, "hijack-dns")
-		case r["ip_is_private"] == true && r["outbound"] == "direct":
-			got = append(got, "private")
-		case r["outbound"] == "direct" && strings.Contains(strings.Join(anyStrings(r["rule_set"]), ","), "geosite-cn,geoip-cn"):
-			got = append(got, "cn")
-		default:
-			got = append(got, "?")
+	assertRoutes := func(doc singboxTemplateDoc, wantAction string, wantOutbound any) {
+		t.Helper()
+		want := []string{"sniff", "hijack-dns", "private", "download", "browser", "claude-domain", "claude-suffix", "claude-cidr", "antigravity-keyword", "antigravity-domain", "antigravity-wildcard", "cn"}
+		var got []string
+		for _, r := range doc.Route.Rules {
+			claude := r["action"] == wantAction && r["outbound"] == wantOutbound
+			// Antigravity 的精确域名规则按内容认，免得全是香港节点时（两组都 reject）被当成 Claude 的
+			agDomain := slices.Contains(anyStrings(r["domain"]), "cloudcode-pa.googleapis.com")
+			claude = claude && !agDomain
+			switch {
+			case r["action"] == "sniff":
+				got = append(got, "sniff")
+			case r["action"] == "hijack-dns" && r["protocol"] == "dns":
+				got = append(got, "hijack-dns")
+			case r["ip_is_private"] == true && r["outbound"] == "direct":
+				got = append(got, "private")
+			case r["outbound"] == "节点选择" && strings.Join(anyStrings(r["domain"]), ",") == "downloads.claude.ai":
+				got = append(got, "download")
+			case r["outbound"] == "节点选择" && r["process_path_regex"] != nil && strings.Join(anyStrings(r["domain_suffix"]), ",") == "claude.com":
+				got = append(got, "browser")
+			case claude && r["domain"] != nil:
+				got = append(got, "claude-domain")
+			case claude && r["domain_suffix"] != nil:
+				got = append(got, "claude-suffix")
+			case claude && r["ip_cidr"] != nil:
+				got = append(got, "claude-cidr")
+			case r["action"] == "route" && r["outbound"] == antigravityGroup && r["domain_keyword"] != nil,
+				r["action"] == "reject" && r["domain_keyword"] != nil:
+				got = append(got, "antigravity-keyword")
+			case agDomain && (r["action"] == "route" && r["outbound"] == antigravityGroup || r["action"] == "reject"):
+				got = append(got, "antigravity-domain")
+			case r["action"] == "route" && r["outbound"] == antigravityGroup && r["domain_regex"] != nil,
+				r["action"] == "reject" && r["domain_regex"] != nil:
+				got = append(got, "antigravity-wildcard")
+			case r["outbound"] == "direct" && strings.Contains(strings.Join(anyStrings(r["rule_set"]), ","), "geosite-cn,geoip-cn"):
+				got = append(got, "cn")
+			default:
+				got = append(got, "?")
+			}
+		}
+		if strings.Join(got, ">") != strings.Join(want, ">") {
+			t.Fatalf("Claude action=%s outbound=%v: route rules = %v, want %v\nrules: %v", wantAction, wantOutbound, got, want, doc.Route.Rules)
 		}
 	}
-	if strings.Join(got, ">") != strings.Join(want, ">") {
-		t.Fatalf("route rules = %v, want %v\n%s", got, want, body)
+	assertRoutes(doc, "route", "Claude")
+	hkNodes := loadGroup(t, groupForm)
+	for i := range hkNodes {
+		hkNodes[i].CountryCode = "HK"
 	}
+	hkDoc, _ := renderSingboxDoc(t, hkNodes, opt)
+	assertRoutes(hkDoc, "reject", nil)
 	// DNS：国内域名走国内 DoH 直连，其余走境外 DoH 经代理
 	if doc.DNS.Final != "dns-remote" || len(doc.DNS.Rules) != 1 || doc.DNS.Rules[0]["server"] != "dns-direct" {
 		t.Fatalf("dns split = final %q rules %v", doc.DNS.Final, doc.DNS.Rules)

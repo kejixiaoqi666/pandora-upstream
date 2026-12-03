@@ -56,7 +56,7 @@ type pubOKResponse struct {
 	OK bool `json:"ok"`
 }
 
-// meResponse 是门户 /me。
+// meResponse 是用户端 /me。
 type meResponse struct {
 	UserID      string  `json:"user_id"`
 	Email       string  `json:"email"`
@@ -65,7 +65,7 @@ type meResponse struct {
 	CreatedAt   string  `json:"created_at"` // RFC3339 UTC
 }
 
-// 改密（门户与后台共用请求，响应分开）。
+// 改密（用户端与后台共用请求，响应分开）。
 type changePasswordRequest struct {
 	OldPassword string `json:"old_password" binding:"max=1024"`
 	NewPassword string `json:"new_password" binding:"max=1024"`
@@ -73,11 +73,6 @@ type changePasswordRequest struct {
 
 type changePasswordPublicResponse struct {
 	OK bool `json:"ok"`
-}
-
-type changePasswordAdminResponse struct {
-	OK             bool `json:"ok"`
-	Reauthenticate bool `json:"reauthenticate"`
 }
 
 // 我的邀请。
@@ -94,7 +89,7 @@ type inviteeResponse struct {
 	RiskFlag string    `json:"risk_flag"`
 }
 
-// 我的一个邀请码（门户邀请页的列表）。
+// 我的一个邀请码（用户端邀请页的列表）。
 type inviteCodeResponse struct {
 	Code      string    `json:"code"`
 	Status    string    `json:"status"`

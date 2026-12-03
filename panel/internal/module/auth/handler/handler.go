@@ -1,4 +1,4 @@
-// Package handler 是 auth 模块的 HTTP 层：登录、刷新、登出、重认证、会话管理、快捷登录，以及全站用的鉴权中间件。
+// Package handler 是 auth 模块的 HTTP 层：登录、刷新、登出、会话管理、快捷登录，以及全站用的鉴权中间件。
 package handler
 
 import (
@@ -18,16 +18,19 @@ import (
 
 // Auth 是 handler 用到的 auth service 方法；*service.Service 实现它。
 type Auth interface {
-	Login(ctx context.Context, audience, email, password string) (service.Tokens, error)
+	// LoginWithCaptcha 是 HTTP 口令登录的唯一入口（先过人机验证）；不经人机验证的 Login 不进这个接口
+	LoginWithCaptcha(ctx context.Context, audience, email, password, captchaToken string) (service.Tokens, error)
 	ConsumeQuickLogin(ctx context.Context, token string) (service.Tokens, error)
+	// CompleteSecondFactor 是开了两步验证的账号登录的第二步
+	CompleteSecondFactor(ctx context.Context, audience, challenge, code string) (service.Tokens, error)
 	Refresh(ctx context.Context, audience, raw string) (service.Tokens, error)
 	Logout(ctx context.Context, audience, rawRefresh string) error
 	Authenticate(ctx context.Context, audience, bearer string) (authn.Principal, error)
 	AdminProfile(ctx context.Context) (service.AdminProfile, error)
 	ListSessions(ctx context.Context) ([]service.SessionInfo, error)
 	RevokeSession(ctx context.Context, sid string) error
+	RevokeOtherSessions(ctx context.Context) (int, error)
 	IssueQuickLogin(ctx context.Context) (service.QuickLoginLink, error)
-	Reauth(ctx context.Context, password string) (service.Tokens, error)
 	StartMailLogin(ctx context.Context, email, captchaToken string) error
 	ConsumeMailLogin(ctx context.Context, token string) (service.Tokens, error)
 }
@@ -65,16 +68,7 @@ func (h *Handler) limit(dims ...ratelimit.Dimension) gin.HandlerFunc {
 	return h.lim.Middleware(dims...)
 }
 
-// byAccount 以登录主体的用户 ID 为限流键。
-func byAccount(c *gin.Context) (string, bool) {
-	p, ok := authn.FromGin(c)
-	if !ok {
-		return "", false
-	}
-	return p.UserID.String(), true
-}
-
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	n := h.opt.AuthPerMin
 	authLimit := h.limit(
@@ -83,7 +77,8 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	)
 	// 登录类接口会下发 HttpOnly 的 refresh cookie：挡跨站（防登录 CSRF）
 	v1.POST("/auth/login", h.sameOrigin, authLimit, h.login(authn.AudiencePublic))
-	v1.POST("/auth/quick-login", h.sameOrigin, authLimit, h.consumeQuickLogin)
+	v1.POST("/auth/login/second-factor", h.sameOrigin, authLimit, h.completeSecondFactor(authn.AudiencePublic))
+	v1.POST("/auth/quick-login", k.Site(), h.sameOrigin, authLimit, h.consumeQuickLogin)
 	v1.POST("/auth/refresh", h.sameOrigin,
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerMinute("auth_refresh", n*6).StrictMode(), Key: ratelimit.ByIP}),
 		h.refresh(authn.AudiencePublic))
@@ -92,26 +87,31 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/me/quick-login", k.RequireAuth, h.issueQuickLogin)
 	v1.GET("/me/sessions", k.RequireAuth, h.listSessions)
 	v1.DELETE("/me/sessions/:id", k.RequireAuth, h.revokeSession)
-	v1.POST("/auth/mail-link/start", authLimit, h.startMailLink)
-	v1.POST("/auth/mail-link/login", h.sameOrigin, authLimit, h.consumeMailLink)
+	v1.POST("/me/sessions/revoke-others", k.RequireAuth, h.revokeOtherSessions)
+	v1.POST("/auth/mail-link/start", k.Site(), authLimit, h.startMailLink)
+	v1.POST("/auth/mail-link/login", k.Site(), h.sameOrigin, authLimit, h.consumeMailLink)
 }
 
-// RegisterAdmin 注册管理端路由。/auth/login、/auth/refresh、/auth/logout、/auth/reauth 不能改名：后台只读模式按这几个模板放行。
+// RegisterAdmin 注册管理端路由。/auth/login、/auth/refresh、/auth/logout 不能改名：后台只读模式按这几个模板放行。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	n := h.opt.AuthPerMin
-	v1.POST("/auth/login", h.sameOrigin,
-		h.limit(ratelimit.Dimension{Rule: ratelimit.PerMinute("adm_auth", n).StrictMode(), Key: ratelimit.ByRoute}),
+	v1.POST("/auth/login", k.Site(), h.sameOrigin,
+		// 与用户端一致：单 IP 每分钟 n 次，再加同网段 10 分钟总量，同网段内轮换 IP 也会撞到上限
+		h.limit(
+			ratelimit.Dimension{Rule: ratelimit.PerMinute("adm_auth", n).StrictMode(), Key: ratelimit.ByRoute},
+			ratelimit.Dimension{Rule: ratelimit.PerWindow("adm_auth_net", n*6, 10*time.Minute).StrictMode(), Key: ratelimit.ByIPPrefix},
+		),
 		h.login(authn.AudienceAdmin))
+	v1.POST("/auth/login/second-factor", k.Site(), h.sameOrigin,
+		h.limit(
+			ratelimit.Dimension{Rule: ratelimit.PerMinute("adm_auth", n).StrictMode(), Key: ratelimit.ByRoute},
+			ratelimit.Dimension{Rule: ratelimit.PerWindow("adm_auth_net", n*6, 10*time.Minute).StrictMode(), Key: ratelimit.ByIPPrefix},
+		),
+		h.completeSecondFactor(authn.AudienceAdmin))
 	v1.POST("/auth/refresh", h.sameOrigin,
 		h.limit(ratelimit.Dimension{Rule: ratelimit.PerMinute("adm_refresh", n*6).StrictMode(), Key: ratelimit.ByIP}),
 		h.refresh(authn.AudienceAdmin))
 	v1.POST("/auth/logout", h.sameOrigin, h.logout(authn.AudienceAdmin))
-	v1.POST("/auth/reauth", k.RequireAuth,
-		h.limit(
-			ratelimit.Dimension{Rule: ratelimit.PerMinute("adm_reauth", n).StrictMode(), Key: byAccount},
-			ratelimit.Dimension{Rule: ratelimit.PerMinute("adm_reauth_ip", n).StrictMode(), Key: ratelimit.ByIP},
-		),
-		h.reauth)
 	v1.GET("/me", k.RequireAuth, h.adminMe)
 }
 
@@ -127,12 +127,16 @@ func (h *Handler) login(aud string) gin.HandlerFunc {
 			return
 		}
 		if strings.Contains(req.Password, "\x00") {
-			httpx.Fail(c, errs.Invalid(map[string]string{"password": "格式不正确"}))
+			httpx.Fail(c, errs.Invalid(map[string]string{"password": "格式不正确"})) //nolint:gosec // G101：键是字段名 password，值是报错文案，不是凭据
 			return
 		}
-		t, err := h.svc.Login(c.Request.Context(), aud, req.Email, req.Password)
+		t, err := h.svc.LoginWithCaptcha(c.Request.Context(), aud, req.Email, req.Password, req.CaptchaToken)
 		if err != nil {
 			httpx.Fail(c, err)
+			return
+		}
+		if t.SecondFactor != "" {
+			httpx.OK(c, secondFactorOut(t))
 			return
 		}
 		h.setRefreshCookie(c, aud, t.Refresh, t.RefreshExpires)
@@ -233,18 +237,14 @@ func (h *Handler) revokeSession(c *gin.Context) {
 	httpx.OK(c, revokeSessionResponse{Revoked: true})
 }
 
-func (h *Handler) reauth(c *gin.Context) {
-	var req reauthRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	t, err := h.svc.Reauth(c.Request.Context(), req.Password)
+// revokeOtherSessions 是用户端「登出其他设备」：保留当前会话，回吊销了几条。
+func (h *Handler) revokeOtherSessions(c *gin.Context) {
+	n, err := h.svc.RevokeOtherSessions(c.Request.Context())
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, tokenOut(t))
+	httpx.OK(c, revokeOthersResponse{Revoked: n})
 }
 
 func (h *Handler) adminMe(c *gin.Context) {
@@ -257,7 +257,6 @@ func (h *Handler) adminMe(c *gin.Context) {
 		UserID:      p.UserID.String(),
 		Email:       p.Email,
 		DisplayName: p.DisplayName,
-		Reauthed:    p.Reauthed,
 	})
 }
 

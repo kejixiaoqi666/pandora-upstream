@@ -1,9 +1,10 @@
 import { formatBytes, formatMoney } from '../../../core/format'
-import type { BulkFilter, OnlineDevice, OrderRow, OrderStatus, ProfileIpActivity, ProfileRisk, Quota, SubscriptionRow, SubStatus, UserGroup, UserRow, UserStatus, UsersParams } from './api'
+import type { OnlineDevice, OrderRow, OrderStatus, ProfileIpActivity, ProfileRisk, Quota, SubscriptionRow, SubStatus, UserGroup, UserRow, UserStatus, UsersParams } from './api'
+import { advBody, advQuery, parseAdv, type AdvKey, type AdvState, type UserFilterBody } from './userFilter'
 
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
 
-/** 调账、重置密码、换发订阅链接的原因至少 5 个字（后端 fields.reason） */
+/** 调整余额的原因至少 5 个字（用户能看到，是对账依据；后端 fields.reason）。其余后台操作的原因 11-10 起选填，只限上限 REASON_MAX */
 export const REASON_MIN = 5
 
 // ===========================================================================
@@ -22,16 +23,80 @@ export function isStatusFilter(v: string | null): v is StatusFilter {
   return STATUS_FILTERS.some(([k]) => k === v)
 }
 
-/** 「已过期」是订阅态（sub_state），不是账号状态；「全部用户组」不带 group_id，「未分组」传 none */
-export function listParams(filter: StatusFilter, group: string, q: string, offset: number): UsersParams {
-  const params: UsersParams = { offset }
+/** 列表每页条数：缺省 25，可选 25 / 50 / 100（后端上限 100） */
+export const USERS_PAGE = 25
+export const USERS_PAGE_SIZES = [25, 50, 100] as const
+
+/** 地址里的每页条数；不在档位里（含乱写）一律回缺省 */
+export function parsePageSize(raw: string | null): number {
+  const n = raw !== null && /^\d{1,3}$/.test(raw) ? Number.parseInt(raw, 10) : NaN
+  return (USERS_PAGE_SIZES as readonly number[]).includes(n) ? n : USERS_PAGE
+}
+
+/** 列表排序的键与叫法：键同后端 sort；desc 是从大到小（新的、晚的、多的在前），asc 反过来 */
+export const USER_SORTS = [
+  { key: 'created', label: '注册时间', desc: '新的在前', asc: '旧的在前' },
+  { key: 'last_login', label: '最近登录', desc: '新的在前', asc: '旧的在前' },
+  { key: 'expire', label: '到期时间', desc: '晚的在前', asc: '早的在前' },
+  { key: 'balance', label: '余额', desc: '多的在前', asc: '少的在前' },
+  { key: 'invitees', label: '邀请人数', desc: '多的在前', asc: '少的在前' },
+  { key: 'traffic', label: '已用流量', desc: '多的在前', asc: '少的在前' },
+  { key: 'paid', label: '累计付款', desc: '多的在前', asc: '少的在前' },
+] as const
+export type UserSortKey = (typeof USER_SORTS)[number]['key']
+export interface UserSort {
+  key: UserSortKey
+  dir: 'asc' | 'desc'
+}
+export const DEFAULT_SORT: UserSort = { key: 'created', dir: 'desc' }
+
+/** 排序下拉的选项：值是「键:方向」，每个键先写缺省方向 */
+export const SORT_OPTIONS = USER_SORTS.flatMap((s) => [
+  { value: `${s.key}:desc`, label: `${s.label} · ${s.desc}` },
+  { value: `${s.key}:asc`, label: `${s.label} · ${s.asc}` },
+])
+
+/** 地址里的排序（s 键、so 方向）；不认识的值一律回缺省 */
+export function parseSort(key: string | null, dir: string | null): UserSort {
+  const k = USER_SORTS.find((s) => s.key === key)?.key ?? DEFAULT_SORT.key
+  return { key: k, dir: dir === 'asc' ? 'asc' : 'desc' }
+}
+
+/** 排序下拉的值 → 排序；不是下拉里的值返回 null */
+export function sortFromOption(value: string): UserSort | null {
+  const [key, dir] = value.split(':')
+  return SORT_OPTIONS.some((o) => o.value === value) ? parseSort(key ?? null, dir ?? null) : null
+}
+
+export const sortOption = (s: UserSort) => `${s.key}:${s.dir}`
+
+/** 列表的筛选条件合成发给后端的 filter：「已过期」是订阅态（sub_state），不是账号状态；「全部用户组」不带 group_id，「未分组」传 none */
+export function listFilter(filter: StatusFilter, group: string, q: string, adv: AdvState): UserFilterBody {
+  const body: UserFilterBody = {}
   const text = q.trim()
-  if (text) params.q = text
-  if (group) params.group_id = group
-  if (filter === 'active') params.status = 'active'
-  if (filter === 'disabled') params.status = 'suspended,banned'
-  if (filter === 'expired') params.sub_state = 'expired'
-  if (filter === 'deleted') params.status = 'deleted'
+  if (text) body.q = text
+  if (group) body.group_id = group
+  if (filter === 'active') body.status = ['active']
+  if (filter === 'disabled') body.status = ['suspended', 'banned']
+  if (filter === 'expired') body.sub_state = 'expired'
+  if (filter === 'deleted') body.status = ['deleted']
+  return { ...body, ...advBody(adv) }
+}
+
+/** 列表查询参数；每页条数、排序是缺省值时不带 */
+export function listParams(
+  filter: StatusFilter,
+  group: string,
+  q: string,
+  adv: AdvState,
+  offset: number,
+  limit: number = USERS_PAGE,
+  sort: UserSort = DEFAULT_SORT,
+): UsersParams {
+  const params: UsersParams = { filter: listFilter(filter, group, q, adv), offset }
+  if (limit !== USERS_PAGE) params.limit = limit
+  if (sort.key !== DEFAULT_SORT.key) params.sort = sort.key
+  if (sort.dir !== DEFAULT_SORT.dir) params.dir = sort.dir
   return params
 }
 
@@ -56,7 +121,7 @@ export const SUB_STATUS_VIEW: Record<SubStatus, { label: string; tone: Tone }> =
 
 /**
  * 库里 5 个状态 → 与用户端同一套叫法（用户端把超时未付归进「已取消」、结果写「超时未支付，已自动取消」，
- * `portal/screens/common/orders.ts` 的 `orderResult`）；后台要分得清，超时那种写「超时取消」
+ * `customer/screens/common/orders.ts` 的 `orderResult`）；后台要分得清，超时那种写「超时取消」
  * （订单页「已取消」筛选同样含 cancelled 与 expired；表格状态列只有 80px、标签不换行，所以不写长的「已取消（超时未支付）」）
  */
 export const ORDER_STATUS_VIEW: Record<OrderStatus, { label: string; tone: Tone }> = {
@@ -68,7 +133,7 @@ export const ORDER_STATUS_VIEW: Record<OrderStatus, { label: string; tone: Tone 
 }
 
 /**
- * 余额流水的类型中文名：与用户端钱包 `portal/screens/wallet/model.ts` 的 LEDGER 逐条一致（守卫在 model.test.ts），
+ * 余额流水的类型中文名：与用户端钱包 `customer/screens/wallet/model.ts` 的 LEDGER 逐条一致（守卫在 model.test.ts），
  * 客服对着用户的截图能认出是哪一笔；认不出的按正负写「余额入账 / 余额支出」，同用户端
  */
 const BALANCE_KIND_LABELS: Readonly<Record<string, string>> = {
@@ -81,6 +146,9 @@ const BALANCE_KIND_LABELS: Readonly<Record<string, string>> = {
   gift_card_balance: '礼品卡',
   late_payment_applied: '待处理到账转入',
   late_payment_suspense: '待处理到账转入',
+  reseller_refund: '分销销毁退回',
+  node_purchase_refund: '单买节点退回',
+  node_grant_refund: '线路下线退回',
 }
 export const BALANCE_KINDS = Object.keys(BALANCE_KIND_LABELS)
 
@@ -94,7 +162,7 @@ export function balanceDeltaView(delta: number): { text: string; out: boolean } 
   return { text: `${out ? '−' : '+'}${formatMoney(Math.abs(delta))}`, out }
 }
 
-/** 画像风险：后端按共用 IP 推出（identity clusterRisk，与「安全与运维 › 风控」同一条规则）；空串 = 没有和别的账号共用 IP */
+/** 画像风险：后端按共用 IP 推出（identity clusterRisk，与「安全 › 风险与案件 › 风控」同一条规则）；空串 = 没有和别的账号共用 IP */
 export const PROFILE_RISK_VIEW: Record<ProfileRisk, { label: string; tone: Tone }> = {
   '': { label: '正常', tone: 'neutral' },
   low: { label: '低风险', tone: 'neutral' },
@@ -119,17 +187,38 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   stack: '叠加',
   topup: '余额充值',
   traffic_reset: '流量重置',
+  node: '节点购买',
 }
 
 /** 续费、变更、叠加单在「买了什么」前标出类型，不然和新购长得一样 */
-const KIND_PREFIXED: ReadonlySet<string> = new Set(['renewal', 'upgrade', 'stack'])
+const KIND_PREFIXED: ReadonlySet<string> = new Set(['renewal', 'upgrade', 'stack', 'node'])
+
+/** 订单种类的中文名（后台订单列表的「类型」列）；没写到的种类退回空串 */
+export function orderKindLabel(kind: string): string {
+  return KIND_LABELS[kind] ?? ''
+}
+
+/** 订单周期：月付、季付、半年付、年付、一次性；其余按月数写「N 个月」（用户 11-07：6 × 月付应写半年付）；没有周期（充值单）为空串 */
+export function orderCycle(o: Pick<OrderRow, 'interval' | 'interval_count'>): string {
+  const every = INTERVAL_LABELS[o.interval]
+  if (!every) return ''
+  const n = o.interval_count
+  if (n <= 1) return every
+  if (o.interval === 'month') {
+    if (n === 3) return '季付'
+    if (n === 6) return '半年付'
+    if (n === 12) return '年付'
+    return `${n} 个月`
+  }
+  if (o.interval === 'year') return `${n} 年`
+  return `${n} × ${every}`
+}
 
 /** 订单「买了什么」：[类型 ·] 套餐名 · 周期（多项时提示还有几项）；充值单没有套餐名 */
 export function orderWhat(o: Pick<OrderRow, 'plan_name' | 'interval' | 'interval_count' | 'item_count'> & { kind: string }): string {
   const tag = o.plan_name && KIND_PREFIXED.has(o.kind) ? KIND_LABELS[o.kind] : ''
   const name = o.plan_name || KIND_LABELS[o.kind] || ''
-  const every = INTERVAL_LABELS[o.interval]
-  const cycle = every ? (o.interval_count > 1 ? `${o.interval_count} × ${every}` : every) : ''
+  const cycle = orderCycle(o)
   const more = o.item_count > 1 ? ` 等 ${o.item_count} 项` : ''
   return [tag, name, cycle].filter(Boolean).join(' · ') + more
 }
@@ -148,8 +237,13 @@ export function userLabel(u: { id: string; email: string; status: UserStatus }):
   return u.status === 'deleted' ? `已注销 #${shortId(u.id)}` : u.email
 }
 
-/** 后台改邮箱、注销、改邀请人、批量封禁、改订阅的原因上限（后端 5–500 字） */
+/** 后台改邮箱、注销、改邀请人、批量封禁、改订阅的原因上限（后端最多 500 字，选填） */
 export const REASON_MAX = 500
+
+/** 选填原因：空就没问题，有就最多 REASON_MAX 字（后端 fields.reason 同文案） */
+export function optionalReasonProblem(reason: string): string | null {
+  return [...reason.trim()].length > REASON_MAX ? `原因最多 ${REASON_MAX} 个字` : null
+}
 
 // ===========================================================================
 // 列表三列
@@ -235,17 +329,17 @@ export function passwordProblem(p: string): string | null {
 // 专属价格不拦：没卖过的随组删除，卖过的由后端 409 拒绝（提示改用停用）
 // ===========================================================================
 export function groupBlocker(g: Pick<UserGroup, 'users' | 'plans' | 'coupons' | 'exclusive_pools'>): string | null {
-  // R104：与后端 409 同一顺序，先看节点池名单（删了会让那个池悄悄对所有人开放）
+  // R104：与后端 409 同一顺序，先看权限组名单（删了会让那个池悄悄对所有人开放）
   const pool = g.exclusive_pools[0]
-  if (pool) return `节点池「${pool.name}」限定了这个组，先在节点池里把它移出名单`
+  if (pool) return `权限组「${pool.name}」限定了这个组，先在权限组里把它移出名单`
   if (g.users > 0) return `组内还有 ${g.users} 位用户，先把他们移出去`
   if (g.plans > 0) return `还有 ${g.plans} 个套餐按这个组控制可见性，先解除`
   if (g.coupons > 0) return `还有 ${g.coupons} 张优惠券限定了这个组，先解除`
   return null
 }
 
-/** R104「可用节点池」列：把这个组列入限定名单的池；空 = 只能用未限定的池（显示「—」，悬停说明） */
-export const EXCLUSIVE_NONE_HINT = '只能用未限定的节点池'
+/** R104「可用权限组」列：把这个组列入限定名单的池；空 = 只能用未限定的池（显示「—」，悬停说明） */
+export const EXCLUSIVE_NONE_HINT = '只能用未限定的权限组'
 export const exclusivePoolsLabel = (g: Pick<UserGroup, 'exclusive_pools'>) => (g.exclusive_pools.length ? g.exclusive_pools.map((p) => p.name).join('、') : '—')
 
 /**
@@ -256,6 +350,21 @@ export function devicePolicyBody(form: { mode: 'loose' | 'strict'; grace: string
   const g = Number(form.grace.trim())
   if (form.mode === 'strict' && !(form.grace.trim() !== '' && Number.isInteger(g) && g >= 0 && g <= 5)) return null
   return { mode: form.mode, ...(form.mode === 'strict' ? { grace: g } : {}), ...(form.window !== savedWindow ? { window_minutes: form.window } : {}) }
+}
+
+/** 设备策略改完即存的表单（窗口用字符串，和下拉的值一致） */
+export interface DevicePolicyForm {
+  mode: 'loose' | 'strict'
+  grace: string
+  window: string
+}
+
+/** 改完即存用：没有改动给 null，宽容值不合法给错误，其余同 `devicePolicyBody` */
+export function devicePolicyAutoBuild(form: DevicePolicyForm, saved: DevicePolicyForm): { body: Record<string, unknown> } | { errors: Record<string, string> } | null {
+  const same = form.mode === saved.mode && form.window === saved.window && (form.mode !== 'strict' || form.grace.trim() === saved.grace)
+  if (same) return null
+  const body = devicePolicyBody({ mode: form.mode, grace: form.grace, window: Number(form.window) }, Number(saved.window))
+  return body ? { body } : { errors: { grace: '宽容值是 0 到 5 的整数' } }
 }
 
 export function groupRefs(g: Pick<UserGroup, 'plans' | 'coupons'>): string {
@@ -275,17 +384,18 @@ export function assignableGroups<T extends { id: string; status: string }>(group
   return groups.filter((g) => g.status !== 'disabled' || keep.includes(g.id))
 }
 /** 停用确认的正文 */
-export const GROUP_DISABLE_NOTICE = '已有成员不受影响，照样看到这个组的套餐、节点池和订阅域名。停用后不能再把用户加进这个组，后台各处的分配下拉里也不再出现它；可以随时重新启用。'
+export const GROUP_DISABLE_NOTICE = '已有成员不受影响，照样看到这个组的套餐、权限组和订阅域名。停用后不能再把用户加进这个组，后台各处的分配下拉里也不再出现它；可以随时重新启用。'
 /** 删组确认的正文 */
 export const GROUP_DELETE_NOTICE = '删除后无法恢复。这个组已经没有成员，也没有套餐或优惠券引用它。'
 
 // ===========================================================================
-// 批量运营：设计稿的四个下拉 → BulkFilter（契约映射）
-// 「已禁用」在 bulk 里只能单值：停用与封禁分成两项；「已过期」是订阅态
+// 批量运营：筛选与用户列表是同一套（filter JSON，条件在面板里），这里管工具栏的几项
+// 「已禁用」（停用 + 封禁）在批量运营里也有一项，让列表的「已禁用」能原样带过来；另外停用与封禁各一项；「已过期」是订阅态；批量运营不圈已注销，没有「已注销」
 // ===========================================================================
-// 「不限」是 Select 的 emptyOption（空串），不在表里
+// 「全部」是 Select 的 emptyOption（空串），不在表里
 export const BULK_STATUS = [
   ['active', '正常'],
+  ['disabled', '停用或封禁'],
   ['suspended', '已停用'],
   ['banned', '已封禁'],
   ['expired', '订阅已过期'],
@@ -298,26 +408,65 @@ export type BulkStatus = (typeof BULK_STATUS)[number][0] | ''
 export type BulkExpiry = (typeof BULK_EXPIRY)[number][0] | ''
 
 export interface BulkForm {
-  plan: string
+  q: string
   status: BulkStatus
-  expiry: BulkExpiry
   group: string
+  /** 更多筛选面板里的条件，与用户列表同一份 */
+  adv: AdvState
 }
 
-/** 只放有值的键：后端 DisallowUnknownFields 不怕多键，但空串的 status / group_id 会被当成条件校验 */
-export function bulkFilter(f: BulkForm): BulkFilter {
-  const out: BulkFilter = {}
-  if (f.plan) out.plan_id = f.plan
-  if (f.status === 'expired') out.sub_state = 'expired'
-  else if (f.status) out.status = f.status
-  if (f.expiry) out.expires_within_days = Number(f.expiry)
-  if (f.group) out.group_id = f.group
-  return out
+/** 合成发给后端的 filter：只放有值的键（空串的 group_id 会被当成条件校验）；「订阅已过期」是 sub_state，不是账号状态 */
+export function bulkFilter(f: BulkForm): UserFilterBody {
+  const body: UserFilterBody = {}
+  const text = f.q.trim()
+  if (text) body.q = text
+  if (f.group) body.group_id = f.group
+  if (f.status === 'expired') body.sub_state = 'expired'
+  else if (f.status === 'disabled') body.status = ['suspended', 'banned']
+  else if (f.status) body.status = [f.status]
+  return { ...body, ...advBody(f.adv) }
 }
 
-/** 导出是 GET：同名 query 参数，数字转成字符串 */
-export function exportQuery(filter: BulkFilter): Record<string, string> {
-  return Object.fromEntries(Object.entries(filter).map(([k, v]) => [k, String(v)]))
+/** 批量运营页能认的地址状态值：与列表的 f 同名（all 与 deleted 不带过去；批量运营不圈已注销） */
+const BULK_LINK_STATUS: readonly string[] = ['active', 'disabled', 'expired']
+
+/** 从列表带过来的地址读出批量运营的初始筛选：键与列表一致（f、g、q 加高级筛选短键），不认识的值当没写 */
+export function bulkFormFromQuery(query: URLSearchParams): BulkForm {
+  const f = query.get('f') ?? ''
+  return {
+    q: query.get('q') ?? '',
+    status: BULK_LINK_STATUS.includes(f) ? (f as BulkStatus) : '',
+    group: query.get('g') ?? '',
+    adv: parseAdv(query),
+  }
+}
+
+/** 列表当前筛选 → 批量运营页的地址查询串；筛选里有「已注销」时没有对应的批量运营，返回 null */
+export function bulkLinkQuery(s: { filter: StatusFilter; group: string; q: string; adv: AdvState }): Record<string, string | undefined> | null {
+  if (s.filter === 'deleted') return null
+  return { f: s.filter === 'all' ? undefined : s.filter, g: s.group || undefined, q: s.q.trim() || undefined, ...advQuery(s.adv) }
+}
+
+/** 本地时区的 YYYY-MM-DD */
+export function ymd(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+/** 「N 天内到期」预设 → 高级筛选的到期起止（含当天）：从今天起算 N 天，今天算第一天；选「不限」清掉两端 */
+export function expiryPreset(preset: BulkExpiry, today: Date): Partial<Record<AdvKey, string | undefined>> {
+  if (!preset) return { ef: undefined, et: undefined }
+  const last = new Date(today.getFullYear(), today.getMonth(), today.getDate() + Number(preset) - 1)
+  return { ef: ymd(today), et: ymd(last) }
+}
+
+/** 当前到期起止恰好是某个预设时返回它，否则是空（不限或自定义，自定义的在条目里看得到） */
+export function expiryOf(adv: AdvState, today: Date): BulkExpiry {
+  const hit = BULK_EXPIRY.find(([key]) => {
+    const p = expiryPreset(key, today)
+    return adv.ef === p.ef && adv.et === p.et
+  })
+  return hit ? hit[0] : ''
 }
 
 /** 导出默认上限 10000（契约）；群发一次最多 20000 人（后端 422） */
@@ -332,6 +481,11 @@ export interface GenerateForm {
   reason: string
 }
 
+/** 「批量生成用户」折叠组要不要强制展开：有任务在跟进（进度、下载结果在里面），或表单有没过的校验，不能让它们藏在折叠里 */
+export function generateForcedOpen(jobId: string | null, errors: Record<string, string>): boolean {
+  return jobId !== null || Object.values(errors).some((message) => message !== '')
+}
+
 /** 与 identity/service normalizeGenerateInput 同一套规则（后端先 trim、转小写再校验），返回按字段的问题 */
 export function generateProblems(f: GenerateForm): Record<string, string> {
   const out: Record<string, string> = {}
@@ -340,8 +494,7 @@ export function generateProblems(f: GenerateForm): Record<string, string> {
   if (!/^[a-z0-9-]{1,20}$/.test(f.prefix.trim().toLowerCase())) out.prefix = '只能用小写字母、数字和短横线，1 到 20 位'
   const domain = f.domain.trim().toLowerCase()
   if (domain.length < 4 || domain.length > 63 || !domain.includes('.') || !/^[a-z0-9.-]+$/.test(domain)) out.domain = '域名格式不正确，如 example.com'
-  const r = [...f.reason.trim()].length
-  if (r < 5 || r > 500) out.reason = '请写清生成原因，5 到 500 个字'
+  if ([...f.reason.trim()].length > 500) out.reason = '原因最多 500 个字'
   return out
 }
 
@@ -361,15 +514,6 @@ export function pips(online: number, limit: number): Array<'on' | 'over' | 'off'
 // ===========================================================================
 // 手动重置本期流量（按份：订阅卡上点哪份重置哪份）
 // ===========================================================================
-export const NOTE_MAX = 500
-
-/** 重置原因 5–500 字（后端 fields.note） */
-export function noteProblem(note: string): string | null {
-  const n = [...note.trim()].length
-  if (n < REASON_MIN) return `请写清重置原因，至少 ${REASON_MIN} 个字`
-  if (n > NOTE_MAX) return `重置原因不超过 ${NOTE_MAX} 个字`
-  return null
-}
 
 /** 这一份怎么称呼：有备注名写「备注名」套餐名，没有就只写套餐名 */
 export function subName(s: Pick<SubscriptionRow, 'label' | 'plan_name'>): string {
@@ -436,13 +580,6 @@ export function parseExtendDays(input: string): number | null {
   return n >= 1 && n <= EXTEND_DAYS_MAX ? n : null
 }
 
-/** 原因 5–500 字（后端 fields.reason） */
-export function extendReasonProblem(reason: string): string | null {
-  const n = [...reason.trim()].length
-  if (n < REASON_MIN) return `请写清加时长的原因，至少 ${REASON_MIN} 个字`
-  if (n > NOTE_MAX) return `原因不超过 ${NOTE_MAX} 个字`
-  return null
-}
 
 /** 预计新到期：从「原到期」与「现在」里更晚的那个起算，加 days 个 24 小时（后端按 UTC 加天） */
 export function extendedEnd(periodEnd: string, days: number, now: Date): Date {
@@ -460,20 +597,14 @@ export function planKind(s: Pick<SubscriptionRow, 'quotas'>): PlanKind {
   return trafficQuota(s.quotas)?.period === 'total' ? 'one_time' : 'subscription'
 }
 
-/** 永久的远期哨兵门槛（与 subscription 服务 IsPermanent 同口径：期末晚于现在 + 50 年） */
-const PERMANENT_YEARS = 50
-
-/** 一次性套餐买的「永久」：期末是开通时 + 100 年的哨兵 */
-export function isPermanent(periodEnd: string | null, now: Date): boolean {
-  if (!periodEnd) return false
-  const horizon = new Date(now.getTime())
-  horizon.setFullYear(horizon.getFullYear() + PERMANENT_YEARS)
-  return new Date(periodEnd).getTime() > horizon.getTime()
+/** 永久：订阅上的 permanent 标记（期末是远期哨兵，与套餐类型无关）。后端是唯一判断处，前端只读它 */
+export function isPermanent(s: Pick<SubscriptionRow, 'permanent'>): boolean {
+  return s.permanent
 }
 
 /** 订阅卡与列表的到期文案：永久的一次性不写天数 */
-export function subExpiryView(periodEnd: string | null, now: Date): { text: string; tone: Tone } {
-  return isPermanent(periodEnd, now) ? { text: '永久有效', tone: 'neutral' } : expiryView(periodEnd, now)
+export function subExpiryView(s: Pick<SubscriptionRow, 'permanent' | 'current_period_end'>, now: Date): { text: string; tone: Tone } {
+  return isPermanent(s) ? { text: '永久有效', tone: 'neutral' } : expiryView(s.current_period_end, now)
 }
 
 // ===========================================================================
@@ -519,10 +650,24 @@ export function parseGrantGB(input: string): number | null {
   return n >= 1 && n <= GRANT_GB_MAX ? n * GIB : null
 }
 
-/** 加流量的原因 5–500 字（后端 fields.reason） */
-export function grantReasonProblem(reason: string): string | null {
-  const n = [...reason.trim()].length
-  if (n < REASON_MIN) return `请写清加流量的原因，至少 ${REASON_MIN} 个字`
-  if (n > NOTE_MAX) return `原因不超过 ${NOTE_MAX} 个字`
-  return null
+
+// ===========================================================================
+// 防御视图（GET v1/users/{id}/profile 的 defense 块，node 侧按 IP 现算）
+// 档位名与风险色统一用节点防御模块的口径，免得两处各写一套
+// ===========================================================================
+export const DEFENSE_BAND_LABEL: Readonly<Record<string, string>> = {
+  low: '低',
+  watch: '留意',
+  elevated: '偏高',
+  high: '高',
+  severe: '极高',
+  '': '无数据',
+}
+
+/** 一句话结论：给不看细节的人也说得清现在是什么状况 */
+export function defenseSummary(d: { sources: readonly unknown[]; blocked: number; worst: string }): string {
+  if (d.sources.length === 0) return '这些 IP 在节点上没有防御记录。'
+  const band = DEFENSE_BAND_LABEL[d.worst] ?? DEFENSE_BAND_LABEL['']
+  const blocked = d.blocked > 0 ? `${d.blocked} 个来源当前被封` : '没有被封的来源'
+  return `最高风险 ${band} · ${blocked}`
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/aegispanel/aegis/internal/module/subscription/repo"
 )
 
-// MyNodes 是门户线路预览：本人一份生效中、有有效凭据的订阅能拿到的线路，只有名称、协议与倍率；永不为 nil。
+// MyNodes 是用户端线路预览：本人一份生效中、有有效凭据的订阅能拿到的线路，只有名称、协议与倍率；永不为 nil。
 // 不是本人的、不生效的、没有有效凭据的一律 ErrNotFound；线路来源没装配回 ErrDeliveryUnavailable。
 func (s *Service) MyNodes(ctx context.Context, subID uuid.UUID) ([]NodePreview, error) {
 	p, err := principal(ctx)
@@ -19,7 +19,7 @@ func (s *Service) MyNodes(ctx context.Context, subID uuid.UUID) ([]NodePreview, 
 	if err != nil {
 		return nil, err
 	}
-	if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, s.clock()) != StateLive {
+	if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, s.clock()) != StateLive {
 		return nil, ErrNotFound
 	}
 	_, ok, err := s.repo.ActiveCredential(ctx, sub.ID)

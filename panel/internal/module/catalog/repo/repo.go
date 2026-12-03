@@ -37,7 +37,7 @@ func (l Lock) suffix() string {
 var (
 	// ErrDuplicate 表示唯一约束冲突（套餐代码重复、已有草稿版本、同档在售价重复）。
 	ErrDuplicate = errors.New("catalog: 唯一约束冲突")
-	// ErrForeignKey 表示外键约束冲突（用户组或节点池不存在、引用了别的套餐的版本等）。
+	// ErrForeignKey 表示外键约束冲突（用户组或权限组不存在、引用了别的套餐的版本等）。
 	ErrForeignKey = errors.New("catalog: 外键约束冲突")
 	// ErrCheck 表示 CHECK 约束不满足。
 	ErrCheck = errors.New("catalog: CHECK 约束不满足")

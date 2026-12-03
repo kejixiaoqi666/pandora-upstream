@@ -21,7 +21,7 @@ type SubscriptionSummaries interface {
 
 // SubscribeLinks 是 /sub 要的订阅链接（属 subscription），由 app 适配器实现。
 type SubscribeLinks interface {
-	// ActiveLinks 返回该用户每份生效订阅当前的订阅链接（与门户「订阅链接」同一口径，不含已过期的），没有返回空切片。
+	// ActiveLinks 返回该用户每份生效订阅当前的订阅链接（与用户端「订阅链接」同一口径，不含已过期的），没有返回空切片。
 	ActiveLinks(ctx context.Context, userID uuid.UUID) ([]string, error)
 }
 
@@ -54,8 +54,24 @@ type xbStore interface {
 	PurgeTicketMessages(ctx context.Context, before time.Time, batch int) (int, error)
 }
 
-// TicketMessageRetentionDays 是工单提醒映射的保留期（与投递记录相同）：更早的提醒消息再被回复就不处理了。
-const TicketMessageRetentionDays = RetentionDays
+// RegisteredAts 是工单提醒要的注册时间（属 identity）；*identitysvc.Service 直接满足。
+// 可选端口：没装配时提醒里的注册时间写「—」，不算缺端口。
+type RegisteredAts interface {
+	// RegisteredAt 批量取用户注册时间；不存在的用户不在结果里。
+	RegisteredAt(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error)
+}
+
+// IPLocator 把 IP 查成一行归属地文本（如「中国 北京 电信」），由 app 适配器包 geoip 实现。
+// 可选端口：没装配时提醒里只写 IP、不带归属地。
+type IPLocator interface {
+	Locate(ip string) string
+}
+
+// UseTicketExtras 装配工单提醒的两个可选端口（注册时间、IP 归属地），任一可为 nil；只在启动装配时调用（不并发安全）。
+func (s *Service) UseTicketExtras(r RegisteredAts, g IPLocator) {
+	s.regAt = r
+	s.locator = g
+}
 
 // UseSubscriptionSummaries 只在启动装配时调用（不并发安全）。
 func (s *Service) UseSubscriptionSummaries(x SubscriptionSummaries) { s.summaries = x }

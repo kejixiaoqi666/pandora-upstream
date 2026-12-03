@@ -9,10 +9,8 @@ import (
 
 // 后台入参的范围（与 service 一致，handler 先挡一道给出字段错误）。
 const (
-	maxExtendDays  = 3650
-	maxGrantBytes  = int64(10) << 40
-	minDeviceLimit = 0
-	maxDeviceLimit = 1000
+	maxExtendDays = 3650
+	maxGrantBytes = int64(10) << 40
 )
 
 // adminExtend 给一份订阅加时长。
@@ -90,26 +88,4 @@ func (h *Handler) adminResetTraffic(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, trafficResetResponse{Reset: true, FreedBytes: freed})
-}
-
-// adminSetDeviceLimit 改一份订阅的设备数覆盖。
-func (h *Handler) adminSetDeviceLimit(c *gin.Context) {
-	id, ok := subID(c)
-	if !ok {
-		return
-	}
-	var req deviceLimitRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	if req.Limit != nil && (*req.Limit < minDeviceLimit || *req.Limit > maxDeviceLimit) {
-		httpx.Fail(c, errs.Invalid(map[string]string{"limit": "设备数须在 0 到 1000 之间，留空沿用套餐"}))
-		return
-	}
-	if err := h.svc.AdminSetDeviceLimit(c.Request.Context(), id, req.Limit); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, okResponse{OK: true})
 }

@@ -20,6 +20,13 @@ func (r *Repo) TrialExists(ctx context.Context, userID uuid.UUID) (bool, error) 
 	return n > 0, mapErr(err)
 }
 
+// TrialUserIDs 返回领过注册试用的全部用户 id（每人终身一条，量级不超过用户数）。
+func (r *Repo) TrialUserIDs(ctx context.Context) ([]uuid.UUID, error) {
+	ids := []uuid.UUID{}
+	err := r.d.Conn(ctx).Model(&model.SubscriptionTrial{}).Pluck("user_id", &ids).Error
+	return ids, mapErr(err)
+}
+
 // TrialSubscriptionIDs 返回这些用户名下注册试用发的订阅 id（subscription_trials，按主键 user_id 查，一条 SQL）。
 func (r *Repo) TrialSubscriptionIDs(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]struct{}, error) {
 	out := make(map[uuid.UUID]struct{})

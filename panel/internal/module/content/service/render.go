@@ -54,7 +54,7 @@ func RenderBody(body string, v RenderVars, hasAccess bool) string {
 }
 
 // SearchHit 报告没有在用套餐的用户搜 query 能不能命中这篇：只比标题、摘要和剔掉 access 区块（连内容）之后的正文，
-// 不区分大小写。区块与门户单篇渲染用同一套切分（processAccessBlocks），免得能用搜索词逐段试探出隐藏内容。
+// 不区分大小写。区块与用户端单篇渲染用同一套切分（processAccessBlocks），免得能用搜索词逐段试探出隐藏内容。
 func SearchHit(title, summary, body, query string) bool {
 	text := title + " " + summary + " " + processAccessBlocks(body, false, "")
 	return strings.Contains(strings.ToLower(text), strings.ToLower(query))

@@ -1,6 +1,6 @@
 package service
 
-// gate_test.go 覆盖下单快照与门户目录的门禁纯规则：可见性、购买用途判定、价格有效性。
+// gate_test.go 覆盖下单快照与用户端目录的门禁纯规则：可见性、购买用途判定、价格有效性。
 
 import (
 	"errors"
@@ -74,7 +74,6 @@ func TestVisibleTo(t *testing.T) {
 		{"未知可见性", "bogus", nil, viewer{LoggedIn: true}, PlanActive, false},
 		// 非 active 状态
 		{"draft 不可见", VisibilityPublic, nil, viewer{LoggedIn: true}, PlanDraft, false},
-		{"archived 不可见", VisibilityPublic, nil, viewer{LoggedIn: true}, PlanArchived, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,13 +96,6 @@ func TestPlanRefusal(t *testing.T) {
 		p := activeOneTimePlan()
 		if err := planRefusal(p, UseRenewal, viewer{}, false); !errors.Is(err, ErrChangeNotAllowed) {
 			t.Fatalf("got %v, want ErrChangeNotAllowed", err)
-		}
-	})
-	t.Run("续费已归档报 ErrRenewalNotAllowed", func(t *testing.T) {
-		p := activeSubscriptionPlan()
-		p.Status = PlanArchived
-		if err := planRefusal(p, UseRenewal, viewer{}, false); !errors.Is(err, ErrRenewalNotAllowed) {
-			t.Fatalf("got %v, want ErrRenewalNotAllowed", err)
 		}
 	})
 	t.Run("续费关续费报 ErrRenewalNotAllowed", func(t *testing.T) {
@@ -161,6 +153,27 @@ func TestPlanRefusal(t *testing.T) {
 			t.Fatalf("got %v, want nil", err)
 		}
 	})
+	t.Run("Stack 不看可见性（隐藏、不在组里的持有人也能叠加），仍看在售与新购开关", func(t *testing.T) {
+		p := activeOneTimePlan()
+		p.Visibility = VisibilityHidden
+		if err := planRefusal(p, UseStack, viewer{}, false); err != nil {
+			t.Fatalf("隐藏套餐叠加应成功，got %v", err)
+		}
+		p.Visibility = VisibilityGroup
+		p.VisibleGroupIDs = []uuid.UUID{gIn}
+		if err := planRefusal(p, UseStack, viewer{LoggedIn: true, GroupID: &gOut}, false); err != nil {
+			t.Fatalf("不在可见组里的持有人叠加应成功，got %v", err)
+		}
+		p.Status = PlanDraft
+		if err := planRefusal(p, UseStack, viewer{}, false); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("不在售的叠加 got %v, want ErrNotFound", err)
+		}
+		p.Status = PlanActive
+		p.AllowNewPurchase = false
+		if err := planRefusal(p, UseStack, viewer{}, false); !errors.Is(err, ErrNewPurchaseClosed) {
+			t.Fatalf("关新购的叠加 got %v, want ErrNewPurchaseClosed", err)
+		}
+	})
 	t.Run("Change 关升级回 ErrChangeNotAllowed", func(t *testing.T) {
 		p := activeSubscriptionPlan()
 		p.AllowUpgrade = false
@@ -201,6 +214,13 @@ func TestPriceRefusal(t *testing.T) {
 		p.Status = PriceArchived
 		if err := priceRefusal(p, UseRenewal); !errors.Is(err, ErrRenewPriceGone) {
 			t.Fatalf("got %v, want ErrRenewPriceGone", err)
+		}
+	})
+	t.Run("价格下架的 409 带 fields.reason=price_gone，用户端据此重新报价", func(t *testing.T) {
+		for _, e := range []*errs.Error{ErrRenewPriceGone, ErrPriceArchived} {
+			if e.Code != errs.Conflict || e.Fields["reason"] != ReasonPriceGone || ReasonPriceGone != "price_gone" {
+				t.Fatalf("%v: code=%s fields=%v", e, e.Code, e.Fields)
+			}
 		}
 	})
 	t.Run("归档价格新购报 ErrPriceArchived", func(t *testing.T) {

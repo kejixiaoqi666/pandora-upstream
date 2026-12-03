@@ -20,10 +20,6 @@ describe('mock api · admin users edit', () => {
   const get = (path: string) => mockFetch(base, auth, 'GET', path)
   const send = (method: string, path: string, body: unknown) => mockFetch(base, auth, method, path, body)
 
-  const reauth = async () => {
-    const res = await fetch(`${base}/v1/auth/reauth`, { method: 'POST', headers: auth, body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }) })
-    auth = { Authorization: `Bearer ${((await res.json()) as { access_token: string }).access_token}` }
-  }
 
   type UserRow = { id: string; email: string; status: string }
   type UserDetail = {
@@ -52,12 +48,9 @@ describe('mock api · admin users edit', () => {
     throw new Error('no matching seed user')
   }
 
-  it('changes email after reauth and marks it unverified', async () => {
+  it('changes email and marks it unverified', async () => {
     const u = await pickUser((x) => x.status === 'active' && x.id !== adminUserId && !x.email.startsWith('edit-mail-'))
     const newEmail = `edit-mail-${u.id.slice(0, 8)}@example.test`
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    expect((await send('POST', `/v1/users/${u.id}/email`, { email: newEmail, reason: '用户申请换绑邮箱' })).status).toBe(403)
-    await reauth()
     expect((await send('POST', `/v1/users/${u.id}/email`, { email: newEmail, reason: '用户申请换绑邮箱' })).status).toBe(200)
     const d = await detail(u.id)
     expect(d.email).toBe(newEmail)
@@ -121,9 +114,6 @@ describe('mock api · admin users edit', () => {
     expect(adminRefuse.status).toBe(409)
     expect(await adminRefuse.json()).toMatchObject({ error: { message: '管理员账号不能注销，先在命令行取消管理员' } })
 
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    expect((await send('POST', `/v1/users/${victim.id}/delete`, { reason: '用户申请注销账号' })).status).toBe(403)
-    await reauth()
     const done = await send('POST', `/v1/users/${victim.id}/delete`, { reason: '用户申请注销账号' })
     expect(done.status).toBe(200)
     const body = (await done.json()) as { short_id: string; terminated_subscriptions: number }

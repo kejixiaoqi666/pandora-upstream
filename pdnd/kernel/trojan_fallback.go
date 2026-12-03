@@ -3,6 +3,7 @@ package kernel
 import (
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 )
 
@@ -32,7 +33,7 @@ func readTrojanProof(r io.Reader, proof *[trojanProofLen]byte) error {
 		n, err := r.Read(proof[got:])
 		for i := got; i < got+n; i++ {
 			if !trojanProofByteValid(i, proof[i]) {
-				return markConnError(connErrProtocol, errTrojanProofMalformed)
+				return base.MarkConnError(base.ConnErrProtocol, errTrojanProofMalformed)
 			}
 		}
 		got += n

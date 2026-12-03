@@ -73,6 +73,9 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['admin.admin_granted', '授予管理员'],
   ['admin.admin_revoked', '撤销管理员'],
   ['admin.password_reset', '重置后台口令'],
+  ['alert.acked', '确认告警'],
+  ['alert.acked_all', '确认全部告警'],
+  ['announcement.deleted', '删除公告'],
   ['announcement.published', '公告到点发布'],
   ['announcement.saved', '保存公告'],
   ['announcement.withdrawn', '撤回公告'],
@@ -81,6 +84,7 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['appearance.theme.delete', '删除主题'],
   ['appearance.theme.save', '保存主题'],
   ['audit.export', '导出审计日志'],
+  ['auth.dev_login', '开发构建一键登录'],
   ['auth.mail_link_login', '邮件链接登录'],
   ['auth.quick_login', '快捷登录'],
   ['balance.adjusted', '调整余额'],
@@ -93,11 +97,15 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['commission.override_set', '设单独佣金'],
   ['commission.transferred_to_balance', '佣金转余额'],
   ['content.archived', '归档内容'],
+  ['content.deleted', '删除内容'],
   ['content.version_created', '发布内容新版本'],
   ['coupon.batch_generated', '批量生成优惠券'],
   ['coupon.created', '新建优惠券'],
+  ['coupon.deleted', '删除优惠券'],
   ['coupon.status_change', '优惠券启停'],
   ['devices.settings_changed', '改设备策略'],
+  ['domain.node_changed', '改通信域名'],
+  ['downloads.settings_changed', '改客户端下载地址'],
   ['feature_switch.toggle', '切换降级开关'],
   ['gift_card.batch_exported', '导出礼品卡批次'],
   ['gift_card.code_toggled', '礼品卡启停'],
@@ -105,19 +113,73 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['gift_card.codes_report_exported', '导出礼品卡报表'],
   ['gift_card.redeemed', '兑换礼品卡'],
   ['gift_card_template.created', '新建礼品卡模板'],
+  ['gift_card_template.deleted', '删除礼品卡模板'],
   ['gift_card_template.updated', '改礼品卡模板'],
-  ['home.settings_changed', '改门户首页设置'],
+  ['guard.case.open', '立防御案件'],
+  ['guard.case.restore', '案件内恢复账号'],
+  ['guard.case.snapshot', '存案件快照'],
+  ['guard.case.suspend', '案件内停用账号'],
+  ['guard.case.update', '改防御案件'],
+  ['guard.insider.add', '加内鬼名单'],
+  ['guard.insider_account.add', '加入内鬼组'],
+  ['guard.insider_account.remove', '移出内鬼组'],
+  ['guard.rule.add', '加防御名单'],
+  ['guard.rule.auto_ban', '自动临时封禁来源'],
+  ['guard.rule.delete', '删防御名单'],
+  ['guard.settings.save', '改防御设置'],
+  ['guard.site', '网站请求被防御拦下'],
+  ['guard.subscription', '订阅拉取被防御拦下'],
+  ['guard.trace_mark', '按水印查订阅归属'],
+  ['guard.verdict.review', '复核行为判定'],
+  ['home.settings_changed', '改用户端首页设置'],
+  ['integrity.acked', '确认数据巡检项'],
+  ['integrity.unacked', '取消确认数据巡检项'],
+  ['invite.code_created', '生成邀请码'],
   ['late_payment.applied', '处理迟到付款'],
+  ['late_payment.refunded', '迟到付款标记已退款'],
   ['mail.settings_changed', '改邮件设置'],
   ['node.activate', '上线节点'],
   ['node.batch_update', '批量改节点'],
   ['node.bootstrap_token.issue', '签发节点令牌'],
+  ['node.chain_group_create', '新建链式组'],
+  ['node.chain_group_delete', '删除链式组'],
+  ['node.chain_group_update', '改链式组'],
+  ['node.chain_link_drop', '链式链路下线'],
+  ['node.chain_member_add', '链式组加落地'],
+  ['node.chain_member_remove', '链式组移除落地'],
+  ['node.chain_member_reorder', '链式组落地排序'],
+  ['node.chain_member_update', '改链式组落地'],
+  ['node.cover_host_delete', '删除伪装域名'],
+  ['node.cover_host_put', '设置伪装域名'],
   ['node.create', '新建节点'],
+  ['node.defense_exemption.create', '新增防御豁免'],
+  ['node.defense_exemption.delete', '删除防御豁免'],
+  ['node.defense_group_settings.delete', '撤掉权限组防御覆盖'],
+  ['node.defense_group_settings.update', '改权限组防御覆盖'],
+  ['node.defense_own.create', '标记自己的机器'],
+  ['node.defense_own.delete', '取消自己的机器标记'],
+  ['node.defense_policy.update', '改节点防御策略（国内机房）'],
+  ['node.defense_rule.auto', '自动生成防御规则'],
+  ['node.defense_rule.confirm', '确认防御规则'],
+  ['node.defense_rule.create', '新增防御规则'],
+  ['node.defense_rule.revoke', '撤销防御规则'],
+  ['node.defense_settings.update', '改节点防御开关'],
   ['node.delete', '删除节点'],
   ['node.ech_disable', '关闭 ECH'],
   ['node.ech_generate', '生成 ECH 密钥'],
+  ['node.grant_create', '独立节点授权'],
+  ['node.grant_purchase', '购买独立节点'],
+  ['node.grant_rebind', '换独立节点放的那一份'],
+  ['node.grant_rebind_purchase', '买独立节点时选的那一份用不上，换到正在用的那一份'],
+  ['node.grant_rebind_renewal', '续费时把独立节点换到正在用的那一份'],
+  ['node.grant_renew', '续费独立节点'],
+  ['node.grant_revoke', '收回独立节点'],
+  ['node.grant_update', '改独立节点授权'],
   ['node.identity.revoke', '吊销节点身份'],
   ['node.order_batch', '调整节点排序'],
+  ['node.product_archive', '下架独立节点商品'],
+  ['node.product_create', '上架独立节点商品'],
+  ['node.product_update', '改独立节点商品'],
   ['node.relay_create', '新建中转'],
   ['node.relay_delete', '删除中转'],
   ['node.relay_update', '改中转'],
@@ -127,39 +189,62 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['node.routing.group_publish', '发布路由组路由'],
   ['node.routing.update', '改节点私有路由'],
   ['node.server_bind', '节点绑服务器'],
+  ['node.server_host_cutover', '换机切换节点地址'],
+  ['node.server_role', '改服务器角色'],
   ['node.server_unbind', '节点解绑服务器'],
   ['node.status_batch', '批量改节点状态'],
   ['node.traffic_reset', '重置节点流量'],
+  ['node.transport_changed', '改节点通道设置'],
   ['node.update', '改节点'],
-  ['node_pool.created', '新建节点池'],
-  ['node_pool.deleted', '删除节点池'],
-  ['node_pool.updated', '改节点池'],
+  ['node_pool.created', '新建权限组'],
+  ['node_pool.deleted', '删除权限组'],
+  ['node_pool.updated', '改权限组'],
   ['node_pool.user_groups_changed', '改池可见用户组'],
   ['notification_template.updated', '改通知模板'],
   ['notify.test_sent', '发测试通知'],
   ['order.cancelled', '取消订单'],
   ['order.created', '新购下单'],
   ['order.expired', '订单超时关闭'],
+  ['order.late_repurchased', '迟到款自动重买'],
   ['order.manual_created', '后台人工开单'],
   ['order.marked_paid', '标记已支付'],
+  ['order.node_purchase_refunded', '单买节点没开通退款'],
   ['order.payment_queried', '向渠道查单'],
+  ['order.reseller_opened', '分销批量开通'],
+  ['order.reseller_refunded', '分销销毁退款'],
+  ['order.reseller_renewed', '分销批量续费'],
   ['payment.quarantined', '付款隔离待查'],
+  ['payment.refund_unhandled', '渠道退款待人工核对'],
   ['payment.succeeded', '付款成功入账'],
   ['payment_provider.create', '新建支付渠道'],
+  ['payment_provider.delete', '删除支付渠道'],
+  ['payment_provider.reorder', '支付渠道排序'],
+  ['payment_provider.test', '测试支付渠道连通'],
   ['payment_provider.toggle', '支付渠道启停'],
   ['payment_provider.update', '改支付渠道'],
-  ['plan.archive', '归档套餐'],
+  ['plan.boosts_update', '改流量加油包'],
   ['plan.create', '新建套餐'],
+  ['plan.delete', '删除套餐'],
+  ['plan.order', '调整套餐排序'],
   ['plan.pools_update', '改套餐线路'],
   ['plan.prices_update', '改套餐价格'],
   ['plan.reset_update', '改流量重置规则'],
   ['plan.sales_update', '改销售设置'],
+  ['plan.sync_subscribers', '同步老用户用量'],
   ['plan.update', '改套餐信息'],
-  ['plan.usage_update', '改套餐用量（存为草稿）'],
+  ['plan.usage_update', '改套餐用量'],
   ['plan_version.publish', '发布套餐版本'],
   ['plugin.hook.delete', '删 Webhook 钩子'],
   ['plugin.hook.save', '保存 Webhook 钩子'],
   ['registration.settings_changed', '改注册设置'],
+  ['reseller.applied', '申请成为分销商'],
+  ['reseller.approved', '通过分销申请'],
+  ['reseller.brand_changed', '分销商改品牌名'],
+  ['reseller.daily_limit_changed', '改分销商每天上限'],
+  ['reseller.discount_changed', '改分销商专属折扣'],
+  ['reseller.note_changed', '改分销商备注'],
+  ['reseller.rejected', '驳回分销申请'],
+  ['reseller.status_changed', '暂停或恢复分销商'],
   ['revenue.adjustment.create', '登记收入调整'],
   ['revenue.adjustment.reverse', '冲销收入调整'],
   ['risk.ip_cluster.disable', '禁用聚类账号'],
@@ -167,19 +252,28 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['route_group.create', '新建路由组'],
   ['route_group.delete', '删除路由组'],
   ['route_group.update', '改路由组'],
+  ['security.access_exported', '导出访问日志'],
+  ['security.gateway_imported', '迁入网关历史'],
+  ['security.gateway_rollback', '撤回网关历史批次'],
+  ['security.node_access_viewed', '查看账号节点访问'],
   ['security.source_ip_viewed', '查看明文 IP'],
   ['server.create', '新建服务器'],
+  ['server.cutover', '服务器换机切换'],
   ['server.delete', '删除服务器'],
   ['server.enrollment.commit', '服务器接入完成'],
   ['server.identity.activate', '激活服务器身份'],
   ['server.identity.renew', '续签服务器证书'],
+  ['server.instance.revoke', '吊销服务器实例'],
   ['server.status_change', '服务器状态变更'],
   ['server.update', '改服务器'],
   ['server.upgrade_requested', '请求升级节点程序'],
   ['session.refresh_reuse', '凭据重放吊销会话'],
   ['session.revoked_by_user', '用户踢下线会话'],
+  ['session.revoked_others_by_user', '用户登出其他设备'],
   ['settings.payment_updated', '改支付回调设置'],
   ['settings.purchase_updated', '改购买限制'],
+  ['settings.reseller_updated', '改分销设置'],
+  ['settings.retention_updated', '改数据保留'],
   ['settings.support_updated', '改工单规则'],
   ['settings.telegram_extras_updated', '改 Telegram 扩展'],
   ['settings.telegram_updated', '改 Telegram 机器人'],
@@ -187,31 +281,44 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['site.settings_changed', '改站点设置'],
   ['site.url_changed', '改主域名'],
   ['subscription.closed_by_account_deletion', '注销停订阅'],
+  ['subscription.destroyed_by_reseller', '分销商销毁订阅'],
   ['subscription.device_limit_changed', '改订阅设备上限'],
+  ['subscription.doh_key_created', '新建 DoH 密钥'],
+  ['subscription.doh_key_revoked', '吊销 DoH 密钥'],
+  ['subscription.doh_key_updated', '改 DoH 密钥'],
   ['subscription.domains_changed', '改订阅域名'],
   ['subscription.expired', '订阅到期'],
   ['subscription.extended', '订阅加时长'],
   // 不是审计动作，是访问日志给订阅拉取行起的名字
   ['subscription.fetch', '拉取订阅'],
   ['subscription.label_changed', '用户改订阅备注'],
+  ['subscription.link_copied', '用户复制订阅链接'],
+  ['subscription.link_revealed_by_admin', '后台查看订阅链接'],
   ['subscription.link_rotated', '用户换新订阅链接'],
   ['subscription.link_rotated_by_admin', '后台换发订阅链接'],
   ['subscription.period_end_set', '改订阅到期时间'],
   ['subscription.plan_change_created', '换套餐下单'],
+  ['subscription.plan_changed_by_admin', '后台换套餐'],
   ['subscription.quota_limit_set', '改订阅流量上限'],
   ['subscription.renewal_closed', '续费期结束'],
   ['subscription.renewal_created', '续费下单'],
+  ['subscription.reseller_link_rotated', '分销商换订阅链接'],
   ['subscription.settings_changed', '改订阅附加设置'],
+  ['subscription.speed_override_changed', '后台改限速'],
   ['subscription.stack_created', '叠加下单'],
+  ['subscription.terminated_by_admin', '后台终止订阅'],
   ['subscription.traffic_granted', '订阅加流量'],
+  ['subscription.traffic_override_changed', '后台改每期流量'],
+  ['subscription.traffic_used_set', '后台改已用流量'],
   ['subscription.trial_granted', '开通注册试用'],
   ['telegram.bound', '绑定 Telegram'],
   ['telegram.unbound', '解绑 Telegram'],
-  ['ticket.assign', '指派工单'],
+  ['ticket.attachment_added', '上传工单图片'],
   ['ticket.auto_closed', '工单自动关闭'],
   ['ticket.close', '用户关闭工单'],
   ['ticket.create', '新建工单'],
-  ['ticket.internal_note', '工单内部备注'],
+  ['ticket.message_edit', '编辑客服消息'],
+  ['ticket.message_withdraw', '撤回客服消息'],
   ['ticket.reply', '回复工单'],
   ['ticket.sla_escalate', '工单超时升级'],
   ['ticket.status_change', '改工单状态'],
@@ -232,15 +339,23 @@ export const ACTION_NAMES: ReadonlyArray<readonly [string, string]> = [
   ['user.login', '登录成功'],
   ['user.login_failed', '登录失败'],
   ['user.logout', '退出登录'],
+  ['user.mail_sent', '给用户发邮件'],
   ['user.note_changed', '改显示名与备注'],
   ['user.password_changed', '改密码'],
   ['user.password_reset', '找回密码完成'],
   ['user.password_reset_by_admin', '后台重置密码'],
   ['user.password_reset_requested', '申请找回密码'],
+  ['user.purged', '彻底删除账号'],
   ['user.reauthenticated', '二次认证'],
   ['user.referrer_changed', '改邀请人'],
   ['user.registered', '注册'],
+  ['user.reregistered_after_purge', '被彻底删除的邮箱再次注册'],
   ['user.status_change', '改账号状态'],
+  ['user.two_factor_disabled', '关闭两步验证'],
+  ['user.two_factor_enabled', '开启两步验证'],
+  ['user.two_factor_recovery_regenerated', '重新生成恢复码'],
+  ['user.two_factor_recovery_used', '用恢复码登录'],
+  ['user.two_factor_reset', '后台关闭两步验证'],
   ['user_group.deleted', '删除用户组'],
   ['user_group.saved', '保存用户组'],
   ['user_group.status_changed', '用户组启停'],
@@ -257,6 +372,7 @@ export function actionLabel(code: string): string {
 }
 
 export const RESOURCE_TYPE_LABEL: Readonly<Record<string, string>> = {
+  admin_alert: '后台告警',
   announcement: '公告',
   commission_entry: '佣金条目',
   coupon: '优惠券',
@@ -268,10 +384,18 @@ export const RESOURCE_TYPE_LABEL: Readonly<Record<string, string>> = {
   late_payment_case: '迟到付款',
   ledger_transaction: '账本流水',
   node: '节点',
-  node_pool: '节点池',
+  node_defense: '节点防御开关',
+  node_defense_group: '权限组防御覆盖',
+  node_defense_exemption: '节点防御豁免',
+  node_defense_own_source: '自己的机器标记',
+  node_defense_policy: '节点防御策略',
+  node_cover_host: '伪装域名',
+  node_defense_rule: '节点防御规则',
+  node_pool: '权限组',
   node_relay: '中转',
   node_routing: '全局路由',
   node_set: '一批节点',
+  plan_set: '一批套餐',
   notification_delivery: '通知投递',
   notification_template: '通知模板',
   notification_test: '测试通知',
@@ -281,6 +405,7 @@ export const RESOURCE_TYPE_LABEL: Readonly<Record<string, string>> = {
   plan: '套餐',
   plan_version: '套餐版本',
   plugin_hook: 'Webhook 钩子',
+  reseller_application: '分销申请',
   revenue_report_adjustment: '收入调整',
   route_group: '路由组',
   server: '服务器',
@@ -290,6 +415,7 @@ export const RESOURCE_TYPE_LABEL: Readonly<Record<string, string>> = {
   site_slot: '外观插槽',
   site_theme: '主题',
   subscription: '订阅',
+  subscription_doh_key: 'DoH 密钥',
   subscription_domains: '订阅域名',
   ticket: '工单',
   ticket_macro: '快捷回复',
@@ -374,7 +500,7 @@ export const ACCESS_PAGE = 50
 /** 实时监控的轮询间隔：审计表不在 SSE 监听里（契约） */
 export const TAIL_MS = 5000
 
-export type AccessView = 'all' | 'error' | 'admin' | 'login' | 'register' | 'subscribe'
+export type AccessView = 'all' | 'error' | 'admin' | 'login' | 'register' | 'subscribe' | 'blocked'
 export const ACCESS_VIEWS: ReadonlyArray<readonly [AccessView, string]> = [
   ['all', '全部'],
   ['error', '仅错误'],
@@ -382,6 +508,7 @@ export const ACCESS_VIEWS: ReadonlyArray<readonly [AccessView, string]> = [
   ['login', '登录'],
   ['register', '注册'],
   ['subscribe', '订阅拉取'],
+  ['blocked', '被拦截'],
 ]
 
 export interface AccessFilter {
@@ -403,6 +530,19 @@ export function accessQuery(f: AccessFilter, offset: number): QueryParams {
   }
 }
 
+/** 导出用的查询串：与列表同一套筛选，不带分页（后端一次最多 5000 行） */
+export function accessExportQuery(f: AccessFilter): QueryParams {
+  const q = accessQuery(f, 0)
+  delete q.limit
+  delete q.offset
+  return q
+}
+
+/** 勾选的 IP 去重排好，交给名单接口；空值不算 */
+export function pickedIpList(picked: ReadonlySet<string>): string[] {
+  return [...picked].filter((ip) => ip.trim() !== '').sort()
+}
+
 export const CATEGORY_LABEL: Record<AccessCategory, string> = {
   login: '登录',
   register: '注册',
@@ -413,10 +553,22 @@ export const CATEGORY_LABEL: Record<AccessCategory, string> = {
   admin: '管理',
   other: '其他',
   subscribe: '订阅',
+  blocked: '被拦截',
 }
 
-/** 订阅拉取的 result（迁移 00017 CHECK）：ok / expired / rate_limited / error / not_found */
-const FETCH_RESULT: Record<string, string> = { ok: '成功', expired: '已过期提示', rate_limited: '被限流', error: '失败', not_found: '链接无效' }
+/** 订阅拉取的 result（迁移 00017 CHECK）：ok / expired / rate_limited / error / not_found / revoked（00100）；
+ *  被拦截行的处置（防御中心 verdict，只并进真拦下的三种）：blocked / honeypot / challenged */
+const FETCH_RESULT: Record<string, string> = {
+  ok: '成功',
+  expired: '已过期提示',
+  rate_limited: '被限流',
+  error: '失败',
+  not_found: '链接无效',
+  revoked: '旧链接仍被拉取',
+  blocked: '已拦',
+  honeypot: '给了假订阅',
+  challenged: '要求先验证',
+}
 
 export type AccessTone = 'ok' | 'warn' | 'bad' | 'none'
 
@@ -425,7 +577,7 @@ export function accessTone(item: Pick<AccessItem, 'outcome'>): AccessTone {
   const o = item.outcome
   if (o === undefined) return 'none'
   if (o === 'success' || o === 'ok') return 'ok'
-  if (o === 'rate_limited') return 'warn'
+  if (o === 'rate_limited' || o === 'challenged') return 'warn'
   return 'bad'
 }
 
@@ -467,11 +619,11 @@ export function accessUser(item: Pick<AccessItem, 'user_email' | 'user_id' | 'ta
   return prefix + label
 }
 
-/** 行提示：账号、动作、客户端与网络类型（契约：邮箱与 UA 放 tooltip） */
+/** 访问明细的悬停提示同样不展示原始 UA。 */
 export function accessTooltip(item: AccessItem): string {
   const kind = item.network_kind ? NETWORK_LABEL[item.network_kind] : undefined
   const actionLine = item.action ? `${actionLabel(item.action)}（${item.action}）` : undefined
-  return [accessUser(item), actionLine, item.user_agent, kind, formatDateTime(item.occurred_at)].filter(Boolean).join('\n')
+  return [accessUser(item), actionLine, kind, formatDateTime(item.occurred_at)].filter(Boolean).join('\n')
 }
 
 const ACCESS_VIEW_SET = new Set(ACCESS_VIEWS.map(([v]) => v))
@@ -644,8 +796,40 @@ export const SWITCH_META: Readonly<Record<string, SwitchMeta>> = {
   'auth.registration': { title: '暂停新用户注册', desc: '注册页不可用，邀请链接同样失效。', note: '实际能否注册还取决于「通知与插件 · 注册与验证」里的注册模式。', whenMissing: false },
   'billing.checkout': { title: '暂停下单与支付', desc: '新购、续费、变更套餐、充值与发起支付一律拒绝；已发起支付的回调照常处理。', whenMissing: true },
   'marketing.giftcard.redeem': { title: '暂停礼品卡兑换', desc: '用户端兑换礼品卡一律拒绝，发现卡码泄露时使用。', whenMissing: true },
-  'admin.writes': { title: '管理端只读模式', desc: '除降级开关、登录与二次认证、修改自己的密码外，后台所有写操作都会被拒绝。', whenMissing: true },
+  'admin.writes': { title: '管理端只读模式', desc: '除降级开关、登录、修改自己的密码外，后台所有写操作都会被拒绝。', whenMissing: true },
   'notify.email': { title: '暂停邮件投递', desc: '邮件留在队列里不发送，恢复后按序投递。', note: '暂停期间：要验证邮箱的注册、找回密码、邮件登录的第 1 步直接提示稍后再试，用户端也不显示找回密码与邮件登录入口；暂停前已发出的找回验证码照常可用。', whenMissing: true },
+  'notify.defense_telegram': { title: '防御告警发 Telegram', desc: '关掉后，节点防御与订阅防御的告警只进后台告警中心，不再发管理员群组；已排进群的不撤回。', whenMissing: true },
+  'release.security.insider_group': { title: '暂停内鬼组假订阅', desc: '开着时，内鬼组账号照旧拿真订阅，也不能再加入内鬼组；关掉才对组内账号下发假线路。上线验收后再关。', whenMissing: true },
+  'release.subscription.legacy_link': { title: '停用旧版订阅地址', desc: '开着时，旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 与不存在的路径一样回 404；关掉后旧链接照常能拉。', note: '从 Xboard 迁入的站点升级时已自动保持可用；新装的站点缺省停用。旧地址能拉时，令牌在链接的查询串里，沿途的访问日志（CDN、反向代理）可能记下它；停用后，手里还是旧链接的用户全部拉不到订阅。', whenMissing: true },
+  // 下面三个由迁移 00209 按库里是否在用来种：新装和没用过的种成暂停，升级前已在用的保持原样
+  'security.access_evidence': {
+    title: '暂停访问留证',
+    desc: '面板不再接收、保存节点上报的访问记录；已经存下的照常能查，到保留期自动清理。',
+    note: '访问留证记的是：哪个账号、从哪个来源 IP、在什么时候、连了哪个目标域名或 IP 的哪个端口。新装时这一项是暂停的，要留证再关掉。切换后连着的节点会自动重连一次，马上按新设置收或不收，不影响用户上网。',
+    whenMissing: true,
+  },
+  'security.device_probe': {
+    title: '暂停设备特征上报',
+    desc: '用户端上报的设备特征（系统平台、屏幕尺寸、CPU 核数、时区）不再接收；已有的数据照常用于找同设备的账号。',
+    note: '新装时这一项是暂停的，要收设备特征再关掉。当前用户端没有上报入口，关掉暂停也暂时收不到新数据。',
+    whenMissing: true,
+  },
+  'security.ip_intel_fetch': {
+    title: '暂停下载外部 IP 情报',
+    desc: '面板不再去公网下载 ASN 表、Tor 出口名单与云厂商地址段；已经下载的数据照常参与判断。CrowdSec 名单与自定义灰名单不归这一项管。',
+    note: '新装时这一项是暂停的，要下载再关掉。',
+    whenMissing: true,
+  },
+  'node.geosite_fetch': {
+    title: '暂停下载域名分类数据',
+    desc: '面板不再去 GitHub 下载 v2fly 域名表（路由条件「域名分类」用它）；已经下载的照常用。',
+    note: '缺省开着下载，但只在有启用的路由规则用到「域名分类」时才下载，有数据后每 6 小时比一次有没有新版。还没下载过时，只有用了域名分类的节点暂缓下发新配置（照旧跑现有配置），同一台服务器上别的节点照常下发；节点列表里显示「暂缓下发」和卡在哪。',
+    whenMissing: true,
+  },
+  // 三个售卖入口的发布开关（迁移 00210）：升级时库里已经在用的种成不暂停，新装和没用过的种成暂停
+  'release.billing.node_shop': { title: '暂停用户端购买独立节点', desc: '开着时，用户端的独立节点商品列表为空，报价与下单一律拒绝；已买下的节点授权照常可用，到期前不能续费。', note: '新装缺省开着。要卖独立节点时关掉；后台的节点商品照常可以建和改。', whenMissing: true },
+  'release.billing.traffic_boost': { title: '暂停用户端购买流量加油包', desc: '开着时，用户端拿不到加油包报价，也不能下单；已买的加油包流量照常可用。', note: '新装缺省开着。要卖加油包时关掉；套餐里的加油包档位照常可以配。', whenMissing: true },
+  'release.billing.onchain': { title: '暂停链上 USDT 支付方式', desc: '开着时，易支付渠道里以 usdt 开头的支付方式不出现在用户端，也不能用它发起支付；已发起的支付回调照常入账。', note: '新装缺省开着。要收链上 USDT 时关掉；Coinbase 等别的渠道不受它管。', whenMissing: true },
 }
 
 type SwitchKind = 'toggle' | 'missing'
@@ -707,5 +891,7 @@ export const TERM_HINT = {
   uaKinds: '用过几种不同的客户端标识（User-Agent：某个浏览器、Clash、sing-box 各算一种），登录等行为与订阅拉取两路各自去重后相加',
   sharedIps: '这些 IP 也被别的账号用过（两路合并去重）：可能是一家人或同一公司出口，也可能是共享、倒卖账号',
   linkedIps: '登录等行为用过的 IP 与订阅拉取用过的 IP 合并去重后的个数',
-  clusterRisk: '机房出口或 5 个以上账号为高风险，3–4 个为中风险，2 个为低风险',
+  clusterRisk: '5 个以上账号为高风险，3–4 个账号或机房出口为中风险，2 个为低风险；注册数达到 20 个的共用出口不判人，一律低风险',
+  sharedEgress: '同一个来源 IP 上注册了 20 个以上账号，多半是 CDN、公司或移动网络的共用出口，不判人，排在列表最后',
+  batchRegistration: '同一个来源 IP 上注册了 3–19 个账号，疑似批量注册；只是线索，是否处置由你判断',
 } as const

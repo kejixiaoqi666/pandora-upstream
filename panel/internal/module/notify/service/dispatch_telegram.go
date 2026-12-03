@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/aegispanel/aegis/internal/module/notify/model"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
@@ -39,17 +38,19 @@ func (s *Service) dispatchTelegram(ctx context.Context) (int, error) {
 		plog.From(ctx).Warn("notify: 尝试用尽的投递置为失败", zap.Int("count", n))
 	}
 
+	first, last := claimTiers(ChannelTelegram)
 	var total int
 	for batch := 0; batch < dispatchMaxBatches; batch++ {
-		if err := ctx.Err(); err != nil {
+		if !hasSendBudget(ctx) {
 			break
 		}
-		rows, err := s.store.ClaimDeliveries(ctx, ChannelTelegram, dispatchBatch, dispatchLease)
+		rows, err := s.store.ClaimDeliveries(ctx, ChannelTelegram, dispatchBatch, dispatchLease, first, last)
 		if err != nil {
 			return total, err
 		}
 		for _, d := range rows {
-			if err := ctx.Err(); err != nil {
+			if !hasSendBudget(ctx) {
+				// 没发的行留在租约里，到期后再认领；只是晚一点，不会重发
 				return total, nil
 			}
 			s.deliverTelegram(ctx, ready, cfg, d)
@@ -65,10 +66,9 @@ func (s *Service) dispatchTelegram(ctx context.Context) (int, error) {
 // deliverTelegram 发送一条已认领的 Telegram 投递并写回状态；问题只记日志（不含 chat_id）。
 func (s *Service) deliverTelegram(ctx context.Context, ready bool, cfg settingssvc.Telegram, d model.Delivery) {
 	lg := plog.From(ctx).With(zap.String("delivery_id", d.ID.String()), zap.String("template", d.TemplateCode))
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-
 	finish := func(status, msg string) {
+		wctx, cancel := writeBackCtx(ctx)
+		defer cancel()
 		if _, err := s.store.MarkFinal(wctx, d.ID, status, msg); err != nil {
 			lg.Error("notify: 标记投递终态失败", zap.Error(err))
 		}
@@ -130,7 +130,9 @@ func (s *Service) deliverTelegram(ctx context.Context, ready bool, cfg settingss
 		text = subject + "\n\n" + body
 	}
 
-	msgID, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, chatID, text)
+	msgID, sendErr := s.sendTelegramRouted(ctx, cfg.BotToken, chatID, d.TemplateCode, text)
+	wctx, cancel := writeBackCtx(ctx)
+	defer cancel()
 	if sendErr == nil {
 		if p.TicketID != "" && msgID > 0 {
 			if tid, err := uuid.Parse(p.TicketID); err == nil {

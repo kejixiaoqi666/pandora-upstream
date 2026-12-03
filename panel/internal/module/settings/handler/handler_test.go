@@ -31,10 +31,29 @@ type fakeSettings struct {
 
 	supportRules service.SupportRules
 	fallback     string
+	nodeURL      string
+	transport    []string
 	signup       service.Signup
 }
 
-func (f *fakeSettings) SiteURLFallback() string { return f.fallback }
+func (f *fakeSettings) SiteURLFallback() string              { return f.fallback }
+func (f *fakeSettings) NodeURL(context.Context) string       { return f.nodeURL }
+func (f *fakeSettings) NodeURLStored(context.Context) string { return f.nodeURL }
+func (f *fakeSettings) NodeTransportOrder(context.Context) ([]string, error) {
+	if f.transport == nil {
+		return service.DefaultNodeTransportOrder(), nil
+	}
+	return f.transport, nil
+}
+func (f *fakeSettings) SetDomains(_ context.Context, nodeURL *string, order *[]string) error {
+	if nodeURL != nil {
+		f.nodeURL = *nodeURL
+	}
+	if order != nil {
+		f.transport = *order
+	}
+	return nil
+}
 
 func (f *fakeSettings) Site(ctx context.Context) (service.Site, error) {
 	return f.site, nil
@@ -128,13 +147,6 @@ func testKit(h *Handler) route.Kit {
 		RequireAuth: func(c *gin.Context) {
 			if c.GetHeader("X-Test-Auth") != "1" {
 				httpx.Fail(c, errs.New(errs.Unauthorized))
-				return
-			}
-			c.Next()
-		},
-		RecentReauth: func(c *gin.Context) {
-			if c.GetHeader("X-Test-Reauth") != "1" {
-				httpx.Fail(c, errs.New(errs.ReauthRequired))
 				return
 			}
 			c.Next()
@@ -277,6 +289,45 @@ func TestSignupConfigMailPaused(t *testing.T) {
 	}
 }
 
+// 后台登录页登录前取人机验证设置：不要登录；只给服务商与 site key，不带 secret、不带用户端注册的其他设置。
+func TestAdminLoginConfig(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	fake := &fakeSettings{signup: service.Signup{
+		CaptchaProvider: service.CaptchaTurnstile, CaptchaSiteKey: "site-key-1", CaptchaSecret: "must-not-leak",
+		EmailSuffixWhitelistEnabled: true, EmailSuffixes: []string{"example.com"},
+	}}
+	h := New(fake)
+	e := gin.New()
+	e.Use(httpx.Errors())
+	h.RegisterAdmin(e.Group("/v1"), testKit(h))
+
+	rec := do(e, http.MethodGet, "/v1/login-config", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	if body := rec.Body.String(); strings.Contains(body, "must-not-leak") || strings.Contains(body, "example.com") {
+		t.Fatalf("leaked: %s", body)
+	}
+	var m struct {
+		Captcha *struct {
+			Provider string `json:"provider"`
+			SiteKey  string `json:"site_key"`
+		} `json:"captcha"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Captcha == nil || m.Captcha.Provider != service.CaptchaTurnstile || m.Captcha.SiteKey != "site-key-1" {
+		t.Fatalf("captcha %+v", m.Captcha)
+	}
+
+	fake.signup = service.Signup{}
+	rec = do(e, http.MethodGet, "/v1/login-config", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"captcha":null`) {
+		t.Fatalf("off: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestGetSiteRequiresAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fake := &fakeSettings{site: service.Site{Name: "N", Timezone: "Asia/Shanghai"}}
@@ -313,16 +364,10 @@ func TestSetSite(t *testing.T) {
 	e.Use(httpx.Errors())
 	h.RegisterAdmin(e.Group("/v1"), testKit(h))
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 
-	rec := do(e, http.MethodPost, "/v1/settings/site", `{"timezone":"Asia/Tokyo"}`, map[string]string{"X-Test-Auth": "1"})
-	if rec.Code != http.StatusForbidden || errCode(t, rec) != "reauth_required" {
-		t.Fatalf("status %d code %s", rec.Code, errCode(t, rec))
-	}
-
-	rec = do(e, http.MethodPost, "/v1/settings/site", `{"timezone":"Asia/Tokyo"}`, hdrs)
+	rec := do(e, http.MethodPost, "/v1/settings/site", `{"timezone":"Asia/Tokyo"}`, hdrs)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d body %s", rec.Code, rec.Body.String())
 	}
@@ -418,8 +463,7 @@ func TestSetSwitch(t *testing.T) {
 	e.Use(httpx.Errors())
 	h.RegisterAdmin(e.Group("/v1"), testKit(h))
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 	rec := do(e, http.MethodPost, "/v1/switches/billing.checkout", `{"enabled":false,"reason":"维护"}`, hdrs)
 	if rec.Code != http.StatusOK {
@@ -488,8 +532,7 @@ func TestAdminWritesGate(t *testing.T) {
 	e.POST("/admin-x/v1/auth/staff", func(c *gin.Context) { httpx.OK(c, gin.H{}) })
 
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 	rec := do(e, http.MethodPost, "/admin-x/v1/settings/site", `{"timezone":"X"}`, hdrs)
 	if rec.Code != http.StatusServiceUnavailable || errCode(t, rec) != "service_unavailable" {
@@ -541,11 +584,10 @@ func TestSupportRules(t *testing.T) {
 	e.Use(httpx.Errors())
 	h.RegisterAdmin(e.Group("/v1"), testKit(h))
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 
-	rec := do(e, http.MethodPost, "/v1/settings/support", `{"wait_for_reply":true,"auto_close_enabled":true,"auto_close_hours":48,"max_open_tickets":8}`, hdrs)
+	rec := do(e, http.MethodPost, "/v1/settings/support", `{"wait_for_reply":true,"max_open_tickets":8}`, hdrs)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("post status %d body %s", rec.Code, rec.Body.String())
 	}
@@ -558,7 +600,7 @@ func TestSupportRules(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if !out.WaitForReply || !out.AutoClose || out.AutoCloseHours != 48 || out.MaxOpenTickets != 8 {
+	if !out.WaitForReply || out.MaxOpenTickets != 8 {
 		t.Fatalf("rules %+v", out)
 	}
 

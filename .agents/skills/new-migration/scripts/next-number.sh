@@ -4,7 +4,7 @@
 #   - 当前工作区的最大号（本线程已经加了迁移时比主线大）；
 #   - 远端别的分支上有、主线还没有的迁移：在途号段，取号要跳过；
 #   - 主线最大号以下的空号：不回填。
-# 别的线程还没推送的迁移这里看不到：并行开工前由分工的一方把号段写进任务说明。
+# 开发时用「下一个可用号」当占位号；合入前最后一次 rebase 时改成「合入用的号」（主线最大号加一）。
 # 用法：next-number.sh [主线分支名，默认 dev]
 set -euo pipefail
 
@@ -64,5 +64,18 @@ next=$((10#$main_max))
 for m in "$local_max" "$inflight_max"; do
   if [ "$((10#$m))" -gt "$next" ]; then next=$((10#$m)); fi
 done
-printf '下一个可用号：%05d\n' "$((next + 1))"
+printf '下一个可用号（开发时的占位号）：%05d\n' "$((next + 1))"
+# 合入用的号：本分支自己加的迁移（工作区有、主线没有的）按现在的号排好，从主线最大号加一起依次往后排
+own="$(comm -13 <(printf '%s\n' "$main_files") \
+  <( (ls "$ROOT/$DIR" 2>/dev/null || true) | grep -E '^[0-9]{5}_[A-Za-z0-9._-]+\.sql$' | sort) | sed '/^$/d')"
+if [ -z "$own" ]; then
+  printf '合入用的号（最后一次 rebase 到 %s 后取，主线最大号加一）：%05d\n' "$MAIN" "$((10#$main_max + 1))"
+else
+  echo "合入用的号（最后一次 rebase 到 $MAIN 后取，主线最大号起依次加一；改号时全仓 rg 旧号）："
+  n=$((10#$main_max))
+  while IFS= read -r f; do
+    n=$((n + 1))
+    printf '  %s → %05d_%s\n' "$f" "$n" "${f#*_}"
+  done <<<"$own"
+fi
 echo "在途分支可能已经废弃，也可能还要合：拿不准就问用户。"

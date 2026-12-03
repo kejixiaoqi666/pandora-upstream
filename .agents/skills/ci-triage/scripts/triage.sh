@@ -20,7 +20,7 @@ echo
 echo "== GitHub Actions"
 runs="$(gh run list -R "$repo" --commit "$sha" ${branch:+--branch "$branch"} --json databaseId,name,conclusion,status,headBranch \
   --jq '.[] | "\(.databaseId)\t\(.name)\t\(.status)/\(.conclusion)\t\(.headBranch)"')"
-[ -n "$runs" ] || { echo "  ${branch:+分支 $branch 上}这个提交没有 run（路径过滤没触发，或一次推多个提交时只有最新那个有 run）"; exit 0; }
+[ -n "$runs" ] || { echo "  ${branch:+分支 $branch 上}这个提交没有 run（工作分支还没开 PR、路径过滤没触发，或一次推多个提交时只有最新那个有 run）"; exit 0; }
 [ -z "$branch" ] || echo "  只取分支 $branch 的 run"
 printf '%s\n' "$runs" | awk -F'\t' '{printf "  %s  %s  %s  [%s]\n", $1, $2, $3, $4}'
 if [ -z "$branch" ] && [ "$(printf '%s\n' "$runs" | cut -f4 | sort -u | wc -l)" -gt 1 ]; then
@@ -59,7 +59,7 @@ printf '%s\n' "$runs" | while IFS=$'\t' read -r id name state _; do
       | perl -CSD -Mutf8 -pe 's/ *─+$//' | head -15 | sed 's/^/  /' || true
     grep -E '^ *(Error|TimeoutError): ' "$clean" | awk '!seen[$0]++' | head -6 | sed 's/^ */  报错 → /' || true
     # 前提没满足：种子、最低付款额、限流、SQL 夹具。这类先查栈与种子，不是页面回归
-    grep -oE '门户报价的最低付款额 90 秒内没变成 100[^"]{0,40}|套餐 [^ ]+ 没发布出去|SQL 夹具「[^」]+」失败|返回 429|rate_limited' "$clean" \
+    grep -oE '用户端报价的最低付款额 90 秒内没变成 100[^"]{0,40}|套餐 [^ ]+ 没发布出去|SQL 夹具「[^」]+」失败|返回 429|rate_limited' "$clean" \
       | sort | uniq -c | head -6 | sed 's/^/  前提未满足：/' || true
     # 结果表在「Browser path table」步骤的输出里（那步自己是绿的，--log-failed 不含），取整个 run 的日志
     full="$out/$id.full.log"

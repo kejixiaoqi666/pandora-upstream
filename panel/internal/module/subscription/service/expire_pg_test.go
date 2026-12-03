@@ -201,3 +201,21 @@ func TestExpireConcurrentPG(t *testing.T) {
 		t.Fatalf("g 应为 expired，得 %s", statusG)
 	}
 }
+
+// TestCloseBatchNotifiesRosterPG：关窗扫描提交后通知名单（只靠授权留在名单里的订阅，冻住的流量用完前关窗不出名单，
+// 用完后的出名单另由扣量通知；这里钉住关窗这一步本身会推一次名单，供节点重算）。要真提交：整例回滚的事务里提交后钩子不跑。
+func TestCloseBatchNotifiesRosterPG(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	user := newUser(t, e, ctx)
+	planID, versionID := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(gib)})
+	c := provision(t, e, ctx, user, planID, versionID, "")
+	expireSetPeriod(t, e, ctx, c.ID, StatusExpired, time.Now().UTC().AddDate(0, 0, -31))
+	before := e.roster.count(c.ID)
+	if _, err := e.svc.ExpireDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.roster.count(c.ID) - before; n != 1 {
+		t.Fatalf("关窗后名单应收到这份订阅的通知 1 次，得 %d", n)
+	}
+}

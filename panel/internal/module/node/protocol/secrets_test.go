@@ -160,12 +160,51 @@ func TestPreserveRedactedProtocolSecretsGatedMaskPassword(t *testing.T) {
 }
 
 func TestSecretGatesPointAtSensitiveKeys(t *testing.T) {
-	for secret, gate := range secretGates {
+	for secret, gates := range secretGates {
 		if _, ok := sensitiveProtocolKey[secret]; !ok {
 			t.Errorf("gated secret %q is not redacted", secret)
 		}
-		if _, ok := sensitiveProtocolKey[gate]; ok {
-			t.Errorf("gate %q must be a visible key, but it is redacted", gate)
+		if len(gates) == 0 {
+			t.Errorf("gated secret %q has no gate keys", secret)
 		}
+		for _, gate := range gates {
+			if _, ok := sensitiveProtocolKey[gate]; ok {
+				t.Errorf("gate %q must be a visible key, but it is redacted", gate)
+			}
+		}
+	}
+}
+
+func TestPreserveDNSEnv(t *testing.T) {
+	const stored = `{"cert_mode":"acme","cert_challenge":"dns","dns_provider":"cloudflare","dns_env":{"CLOUDFLARE_DNS_API_TOKEN":"tok"},"network":"udp"}`
+	cases := []struct {
+		name, incoming string
+		wantEnv        bool
+	}{
+		{"验证方式与托管商都没变，凭据补回",
+			`{"cert_mode":"acme","cert_challenge":"dns","dns_provider":"cloudflare","network":"udp"}`, true},
+		{"改回 HTTP-01，旧凭据不能被带回来",
+			`{"cert_mode":"acme","cert_challenge":"http","network":"udp"}`, false},
+		{"换了托管商，旧凭据不补",
+			`{"cert_mode":"acme","cert_challenge":"dns","dns_provider":"alidns","network":"udp"}`, false},
+		{"改成手填证书，旧凭据不补",
+			`{"cert_mode":"file","cert_path":"/a","key_path":"/b","network":"udp"}`, false},
+		{"请求显式给了新凭据，以请求为准",
+			`{"cert_mode":"acme","cert_challenge":"dns","dns_provider":"cloudflare","dns_env":{"CLOUDFLARE_DNS_API_TOKEN":"new"},"network":"udp"}`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			merged, err := preserveSecrets(json.RawMessage(stored), json.RawMessage(tc.incoming))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(merged), "dns_env"); got != tc.wantEnv {
+				t.Fatalf("dns_env present=%v want %v: %s", got, tc.wantEnv, merged)
+			}
+		})
+	}
+	merged, _ := preserveSecrets(json.RawMessage(stored), json.RawMessage(`{"cert_mode":"acme","cert_challenge":"dns","dns_provider":"cloudflare","network":"udp"}`))
+	if !strings.Contains(string(merged), `"tok"`) {
+		t.Fatalf("restored credentials lost the stored value: %s", merged)
 	}
 }

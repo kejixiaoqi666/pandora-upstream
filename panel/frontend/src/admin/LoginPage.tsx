@@ -1,35 +1,55 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight02Icon, Shield01Icon, ViewIcon, ViewOffSlashIcon } from '@hugeicons-pro/core-stroke-rounded'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { z } from 'zod'
+import { isChallenge, loginResultSchema, type SecondFactorChallenge } from '../core/second-factor'
 import { Logo } from '../shell/Logo'
 import { useRuntime } from '../shell/runtime'
+import { CAPTCHA_STALE, captchaConfigSchema, useCaptcha, type CaptchaConfig } from '../ui/Captcha'
 import { useToast } from '../ui/Toast'
 import { usePasswordReveal } from '../ui/usePasswordReveal'
-import { hasLoginErrors, loginFailure, validateLogin, type LoginErrors } from './login-form'
+import { hasLoginErrors, loginFailure, loginTokenSchema, validateLogin, type LoginErrors } from './login-form'
 import css from './LoginPage.module.css'
 import { documentSiteName } from './site-name'
 
-const loginSchema = z.object({
-  access_token: z.string().min(1),
-  token_type: z.literal('Bearer'),
-  expires_in: z.number(),
-  user_id: z.string(),
-})
+const loginSchema = loginResultSchema(loginTokenSchema)
+// 两步验证的第二步只在账号开了两步验证时才用到：拿到凭证再下载，不进登录页主包
+const SecondFactorStep = lazy(() => import('./SecondFactorStep'))
+
+const loginConfigSchema = z.object({ captcha: captchaConfigSchema })
+
+/** 登录前读人机验证设置（GET v1/login-config，不要登录）。读失败按没开处理：真开了的话提交时后端回「人机验证未通过」，提示刷新页面。 */
+function useLoginCaptchaConfig(): CaptchaConfig | null {
+  const { api } = useRuntime()
+  const [config, setConfig] = useState<CaptchaConfig | null>(null)
+  useEffect(() => {
+    const ctrl = new AbortController()
+    api
+      .get('v1/login-config', loginConfigSchema, { auth: false, signal: ctrl.signal })
+      .then((out) => setConfig(out.captcha))
+      .catch(() => undefined)
+    return () => ctrl.abort()
+  }, [api])
+  return config
+}
 
 export function LoginPage() {
   const site = documentSiteName()
   const toast = useToast()
   const { api, tokens } = useRuntime()
+  const captcha = useLoginCaptchaConfig()
+  const cap = useCaptcha(captcha)
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<LoginErrors>({})
   const [busy, setBusy] = useState(false)
+  // 口令对了、账号开了两步验证：换成输动态码
+  const [challenge, setChallenge] = useState<SecondFactorChallenge | null>(null)
 
   const emailInputRef = useRef<HTMLInputElement>(null)
   const passwordInputRef = useRef<HTMLInputElement>(null)
-  // 显示 / 隐藏密码：与门户共用同一个开关（点按钮不抢焦点、换类型后光标留在原处）
+  // 显示 / 隐藏密码：与用户端共用同一个开关（点按钮不抢焦点、换类型后光标留在原处）
   const reveal = usePasswordReveal(passwordInputRef)
 
   useEffect(() => {
@@ -52,16 +72,31 @@ export function LoginPage() {
     setBusy(true)
     setErrors({})
 
+    const captchaToken = await cap.getToken('login').catch((e: unknown) => {
+      setErrors({ captcha: e instanceof Error ? e.message : String(e) })
+      setBusy(false)
+      return null
+    })
+    if (captchaToken === null) return
+
     try {
-      const out = await api.post('v1/auth/login', loginSchema, {
-        auth: false,
-        withCookies: true,
-        body: { email: email.trim(), password },
-      })
+      const body: { email: string; password: string; captcha_token?: string } = { email: email.trim(), password }
+      if (captchaToken) body.captcha_token = captchaToken
+      const out = await api.post('v1/auth/login', loginSchema, { auth: false, withCookies: true, body })
+      if (isChallenge(out)) {
+        cap.reset()
+        setBusy(false)
+        setChallenge(out)
+        return
+      }
       tokens.set(out.access_token)
       toast('登录成功，正在进入控制台')
     } catch (err) {
+      // 令牌只能用一次：失败后让部件重新出题
+      cap.reset()
       const failErrors = loginFailure(err)
+      // 页面打开后才开了人机验证：这页没有部件、入口页 CSP 也还是旧的，只有刷新能解决
+      if (failErrors.captcha && !captcha) failErrors.captcha = CAPTCHA_STALE
       setErrors(failErrors)
       setBusy(false)
 
@@ -86,6 +121,19 @@ export function LoginPage() {
           </header>
 
           <div className={css.formWrap}>
+            {challenge ? (
+              <Suspense fallback={null}>
+                <SecondFactorStep
+                  challenge={challenge}
+                  onBack={(message) => {
+                    setChallenge(null)
+                    setPassword('')
+                    setErrors(message ? { form: message } : {})
+                  }}
+                />
+              </Suspense>
+            ) : (
+            <>
             <div className={css.header}>
               <h1 className={css.title}>登录 {site} 控制台</h1>
               <p className={css.subtitle}>运营、账务与节点网络，在同一张桌面上完成。</p>
@@ -163,6 +211,14 @@ export function LoginPage() {
                 )}
               </div>
 
+              {/* 人机验证（后台「用户 › 注册与邀请」里开了才有） */}
+              {cap.element}
+              {errors.captcha && (
+                <span role="alert" className={css.errorText}>
+                  {errors.captcha}
+                </span>
+              )}
+
               {/* 表单级错误 */}
               {errors.form && (
                 <div role="alert" className={css.formError}>
@@ -181,6 +237,8 @@ export function LoginPage() {
                 )}
               </button>
             </form>
+            </>
+            )}
           </div>
         </div>
 
@@ -216,7 +274,7 @@ export function LoginPage() {
                   <span className={css.chipIcon}>
                     <HugeiconsIcon icon={Shield01Icon} size={13} strokeWidth={2} />
                   </span>
-                  敏感操作二次认证
+                  登录来源可追溯
                 </span>
               </div>
               <div className={`${css.floatingChip} ${css.chip3}`}>
@@ -232,7 +290,6 @@ export function LoginPage() {
 
           <div className={css.asideFooter}>
             <p className={css.asideText}>用户、套餐、订单、节点和工单都在这里。改动前看得到影响，改动后查得到记录。</p>
-            <p className={css.asideRelease}>管理控制台 · {__APP_RELEASE__}</p>
           </div>
         </aside>
       </div>

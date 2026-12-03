@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,14 +160,24 @@ func newNativeKernel(t *testing.T) *nativekernel.NativeCore {
 
 func freeTCPPort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		_ = ln.Close()
+		// 关掉以后这个端口又算空闲，紧接着再 Listen(":0") 可能还拿到它（本机约 1/4650）：
+		// 两个面板各取一个端口时就成了同一个，后起的入站 bind 失败，拨「B 的端口」落到 A 的入站上被拒。
+		// 同一个进程里发过的端口不再发。
+		if _, dup := handedOutPorts.LoadOrStore(port, struct{}{}); !dup {
+			return port
+		}
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	return port
 }
+
+// handedOutPorts 记着 freeTCPPort 在本进程里发过的端口。
+var handedOutPorts sync.Map
 
 // socks5Auth 走一遍 SOCKS5 用户名/口令认证（pdnd 的 socks 入站两者都是用户 UUID），
 // 返回认证是否通过。

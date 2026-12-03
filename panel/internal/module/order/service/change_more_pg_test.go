@@ -28,7 +28,7 @@ func (e *env) auditField(t *testing.T, ctx context.Context, action string, order
 		key, action, orderID)
 }
 
-// 零头免除端到端：付费时长用掉一半，剩余价值 15.00 抵 15.50 的新价，余 0.50 低于最低额 1.00、用户没余额 → 门户换套餐免掉，当场生效。
+// 零头免除端到端：付费时长用掉一半，剩余价值 15.00 抵 15.50 的新价，余 0.50 低于最低额 1.00、用户没余额 → 用户端换套餐免掉，当场生效。
 // 库里 waived_amount 0.50、total 0；Created 的 Waived 带出（对外 discount_amount 含它）；审计记 small_due_waived 与方向；
 // 下一次折算的基数是 15.50 − 0.50 = 15.00。
 func TestPlanChangeSmallDueWaived(t *testing.T) {

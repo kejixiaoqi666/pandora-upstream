@@ -1,7 +1,7 @@
 package handler
 
 // 服务器与节点接口的 handler 测试：不连库，只测在碰数据库之前就返回的路径
-// （路由、路径参数、请求体、字段校验、重认证）与 DTO 形状（对照前端 screens/nodes/schemas.ts）。
+// （路由、路径参数、请求体、字段校验）与 DTO 形状（对照前端 screens/nodes/schemas.ts）。
 
 import (
 	"bytes"
@@ -24,21 +24,16 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/route"
 )
 
-// newInventoryEngine 用一个没有数据库的 service 挂好后台路由；denyReauth 时重认证中间件一律拒绝。
-func newInventoryEngine(denyReauth bool) *gin.Engine {
+// newInventoryEngine 用一个没有数据库的 service 挂好后台路由。
+func newInventoryEngine() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
 	pass := func(c *gin.Context) { c.Next() }
-	reauth := pass
-	if denyReauth {
-		reauth = func(c *gin.Context) { httpx.Fail(c, errs.New(errs.ReauthRequired)) }
-	}
 	kit := route.Kit{
-		RequireAuth:  pass,
-		RecentReauth: reauth,
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: pass,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	New(service.New(nil, nil, nil, nil)).RegisterAdmin(e.Group("/v1"), kit)
 	return e
@@ -108,27 +103,29 @@ func inventoryExpectKeys(t *testing.T, got []string, want []string) {
 // 以下键表照抄前端 schemas.ts，前端改了这里同改。
 var (
 	inventoryNodeRowKeys = []string{
+		"allow_standalone_sale", "relay_only",
 		"id", "node_no", "row_version", "name", "serving_status", "server_id", "server_name",
-		"pool_id", "pool_name", "agent_version", "hostname", "public_ipv4", "cpu_cores", "memory_mb", "disk_gb",
+		"pools", "agent_version", "hostname", "public_ipv4", "cpu_cores", "memory_mb", "disk_gb",
 		"last_heartbeat_at", "stale", "delivered_to_users", "delivery_note", "identity_serial", "movable", "created_at", "node_type", "server_host",
-		"server_port", "display_name", "country_code", "sort_order", "online_users", "online_ips",
+		"server_port", "display_name", "country_code", "region_code", "city", "sort_order", "online_users", "online_ips",
 		"traffic_bytes_24h", "cpu_percent", "mem_percent", "metrics_at", "granted_plans",
 		"effective_state", "last_apply_failure",
-		"runtime_status", "runtime_reason", "runtime_state_at", "runtime_reason_node", "cert", "delivery_degraded",
-		"tags", "traffic", "traffic_rate_schedule", "relay_count", "ech_enabled",
+		"runtime_status", "runtime_reason", "runtime_state_at", "runtime_reason_node", "cert", "reality_target", "delivery_degraded",
+		"tags", "traffic", "speed_limit_kbps", "traffic_rate_schedule", "relay_count", "ech_enabled",
 	}
 	inventoryNodeDetailExtra = []string{
 		"traffic_rate", "protocol_config", "protocol_schema_version", "config_validated_at",
 	}
 	inventoryAdminNodeKeys = []string{
-		"id", "row_version", "name", "server_id", "pool_id", "serving_status", "node_type",
+		"allow_standalone_sale", "relay_only",
+		"id", "row_version", "name", "server_id", "pool_ids", "serving_status", "node_type",
 		"server_host", "server_port", "traffic_rate", "display_name", "country_code", "protocol_config",
 		"protocol_schema_version", "config_validated_at", "sort_order", "created_at", "updated_at",
-		"tags", "traffic", "traffic_rate_schedule",
+		"tags", "traffic", "speed_limit_kbps", "traffic_rate_schedule",
 	}
 	inventoryServerKeys = []string{
-		"id", "name", "status", "status_reason", "row_version", "region", "hostname", "public_ipv4", "public_ipv6",
-		"private_ipv4", "architecture", "os_name", "agent_version", "last_heartbeat_at", "heartbeat_online", "enrolled",
+		"id", "name", "status", "status_reason", "row_version", "region_code", "city", "hostname", "ddns_host", "public_ipv4", "public_ipv6",
+		"private_ipv4", "architecture", "os_name", "agent_version", "last_heartbeat_at", "heartbeat_online", "transport", "configured_transports", "enrolled",
 		"cpu_cores", "memory_mb", "disk_gb", "capacity_nodes", "notes", "node_count",
 		"active_node_count", "serving_node_count", "never_seen_node_count", "created_at", "updated_at",
 		"cpu_bp", "mem_used_mb", "mem_total_mb", "disk_used_gb", "disk_total_gb", "metrics_at",
@@ -137,7 +134,7 @@ var (
 )
 
 func TestInventoryRoutesRegistered(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	have := map[string]bool{}
 	for _, r := range e.Routes() {
 		have[r.Method+" "+r.Path] = true
@@ -145,11 +142,11 @@ func TestInventoryRoutesRegistered(t *testing.T) {
 	for _, want := range []string{
 		"GET /v1/nodes", "POST /v1/nodes", "PUT /v1/nodes/order",
 		"POST /v1/nodes/reality-keypair", "PATCH /v1/nodes/:id", "DELETE /v1/nodes/:id",
-		"POST /v1/nodes/:id/bind", "POST /v1/nodes/:id/unbind",
+		"POST /v1/nodes/:id/copy", "POST /v1/nodes/:id/bind", "POST /v1/nodes/:id/unbind",
 		"POST /v1/nodes/:id/activate",
-		"POST /v1/nodes/:id/retire", "GET /v1/node-protocol-schemas",
+		"GET /v1/nodes/:id/delete-preview", "GET /v1/node-protocol-schemas",
 		"GET /v1/servers", "POST /v1/servers", "GET /v1/servers/:id", "PATCH /v1/servers/:id",
-		"POST /v1/servers/:id/status", "DELETE /v1/servers/:id",
+		"POST /v1/servers/:id/status", "DELETE /v1/servers/:id", "GET /v1/servers/:id/delete-preview",
 	} {
 		if !have[want] {
 			t.Fatalf("缺路由 %s（已注册 %v）", want, have)
@@ -163,7 +160,7 @@ func TestInventoryRoutesRegistered(t *testing.T) {
 
 // status:batch 用 gin 的转义冒号注册：请求打到批量接口（422 items），不会被当成 /nodes/:id。
 func TestNodeStatusBatchLiteralColon(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	w := doInventory(e, http.MethodPost, "/v1/nodes/status:batch", `{"items":[],"serving_status":"active"}`)
 	inventoryExpectErr(t, w, errs.ValidationFailed, "items")
 
@@ -177,10 +174,11 @@ func TestNodeStatusBatchLiteralColon(t *testing.T) {
 }
 
 func TestInventoryPathIDNotFound(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodPatch, "/v1/nodes/nope", `{"row_version":1}`},
 		{http.MethodPost, "/v1/nodes/nope/activate", `{"row_version":1}`},
+		{http.MethodPost, "/v1/nodes/nope/copy", `{}`},
 		{http.MethodPost, "/v1/nodes/nope/bind", `{"row_version":1}`},
 		{http.MethodPost, "/v1/nodes/nope/unbind", `{"row_version":1}`},
 		{http.MethodGet, "/v1/servers/nope", ""},
@@ -194,10 +192,11 @@ func TestInventoryPathIDNotFound(t *testing.T) {
 }
 
 func TestInventoryUnknownFieldRejected(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	id := uuid.NewString()
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodPost, "/v1/nodes", `{"name":"a","bogus":1}`},
+		{http.MethodPost, "/v1/nodes/" + id + "/copy", `{"name":"a","bogus":1}`},
 		{http.MethodPatch, "/v1/nodes/" + id, `{"row_version":1,"bogus":1}`},
 		{http.MethodPost, "/v1/servers", `{"name":"a","bogus":1}`},
 		{http.MethodPatch, "/v1/servers/" + id, `{"row_version":1,"bogus":1}`},
@@ -209,12 +208,12 @@ func TestInventoryUnknownFieldRejected(t *testing.T) {
 
 // 前端会发的请求体（logic.ts、infra.ts、NodeOps.tsx）都能绑定，走到 service 的校验。
 func TestInventoryFrontendBodiesBind(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	id := uuid.NewString()
 	// 建节点：名字为空，绑定通过后在 service 校验处回 422 name
 	w := doInventory(e, http.MethodPost, "/v1/nodes", `{"name":"","server_id":"`+id+`","node_type":"shadowsocks",
 		"server_host":"203.0.113.10","server_port":8388,"protocol_config":{},"traffic_rate":1,
-		"pool_id":"`+id+`","display_name":"x","country_code":"HK"}`)
+		"pool_ids":["`+id+`"],"display_name":"x","country_code":"HK"}`)
 	inventoryExpectErr(t, w, errs.ValidationFailed, "name")
 	// 建节点不绑服务器：不给 server_id、给空串都能绑定，服务器可选，绑定通过后走到 service 的校验（名字为空）
 	for _, body := range []string{`{"name":""}`, `{"name":"","server_id":""}`} {
@@ -223,7 +222,7 @@ func TestInventoryFrontendBodiesBind(t *testing.T) {
 	}
 	// 改节点：版本号为 0，在 service 预检处回 422 row_version
 	w = doInventory(e, http.MethodPatch, "/v1/nodes/"+id, `{"row_version":0,"name":"a","display_name":"",
-		"pool_id":null,"node_type":"vless","server_host":"h.example","server_port":443,
+		"pool_ids":null,"node_type":"vless","server_host":"h.example","server_port":443,
 		"traffic_rate":1.5,"country_code":null,"protocol_config":{}}`)
 	inventoryExpectErr(t, w, errs.ValidationFailed, "row_version")
 	// 建服务器：容量为负
@@ -237,11 +236,10 @@ func TestInventoryFrontendBodiesBind(t *testing.T) {
 	// 改服务器状态：版本号为 0、状态不认识
 	w = doInventory(e, http.MethodPost, "/v1/servers/"+id+"/status", `{"status":"bogus","row_version":0,"reason":"r"}`)
 	inventoryExpectErr(t, w, errs.ValidationFailed, "status")
-	// 删服务器、删节点、退役、上线：版本号为 0
+	// 删服务器、删节点、上线：版本号为 0
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodDelete, "/v1/servers/" + id, `{"row_version":0}`},
 		{http.MethodDelete, "/v1/nodes/" + id, `{"row_version":0}`},
-		{http.MethodPost, "/v1/nodes/" + id + "/retire", `{"row_version":0}`},
 		{http.MethodPost, "/v1/nodes/" + id + "/activate", `{"row_version":0}`},
 		{http.MethodPost, "/v1/nodes/" + id + "/bind", `{"server_id":"` + id + `","server_port":8443,"row_version":0}`},
 		{http.MethodPost, "/v1/nodes/" + id + "/unbind", `{"row_version":0}`},
@@ -255,15 +253,15 @@ func TestInventoryFrontendBodiesBind(t *testing.T) {
 }
 
 func TestNodeRequestFieldValidation(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	id := uuid.NewString()
 	cases := []struct {
 		name, method, path, body, field string
 	}{
 		{"建节点不绑服务器也能走到协议校验", http.MethodPost, "/v1/nodes", `{"name":"a"}`, "node_type"},
 		{"建节点服务器 id 坏", http.MethodPost, "/v1/nodes", `{"name":"a","server_id":"x"}`, "server_id"},
-		{"建节点池 id 坏", http.MethodPost, "/v1/nodes", `{"name":"a","server_id":"` + id + `","pool_id":"x"}`, "pool_id"},
-		{"改节点池 id 坏", http.MethodPatch, "/v1/nodes/" + id, `{"row_version":1,"pool_id":"x"}`, "pool_id"},
+		{"建权限组 id 坏", http.MethodPost, "/v1/nodes", `{"name":"a","server_id":"` + id + `","pool_ids":["x"]}`, "pool_ids"},
+		{"改权限组 id 坏", http.MethodPatch, "/v1/nodes/" + id, `{"row_version":1,"pool_ids":["x"]}`, "pool_ids"},
 		{"改节点协议给 null", http.MethodPatch, "/v1/nodes/" + id, `{"row_version":1,"protocol_config":null}`, "protocol_config"},
 		{"改节点协议给数组", http.MethodPatch, "/v1/nodes/" + id, `{"row_version":1,"protocol_config":[]}`, "protocol_config"},
 		{"绑定缺服务器", http.MethodPost, "/v1/nodes/" + id + "/bind", `{"row_version":1}`, "server_id"},
@@ -286,24 +284,8 @@ func TestNodeRequestFieldValidation(t *testing.T) {
 	}
 }
 
-func TestInventoryReauthRoutes(t *testing.T) {
-	e := newInventoryEngine(true)
-	id := uuid.NewString()
-	for _, c := range []struct{ method, path, body string }{
-		{http.MethodDelete, "/v1/nodes/" + id, `{"row_version":1}`},
-		{http.MethodPost, "/v1/nodes/" + id + "/retire", `{"row_version":1}`},
-		{http.MethodDelete, "/v1/servers/" + id, `{"row_version":1}`},
-	} {
-		w := doInventory(e, c.method, c.path, c.body)
-		inventoryExpectErr(t, w, errs.ReauthRequired, "")
-	}
-	// 不要求重认证的写：重认证拒绝也照常走到校验
-	w := doInventory(e, http.MethodPost, "/v1/nodes/"+id+"/activate", `{"row_version":0}`)
-	inventoryExpectErr(t, w, errs.ValidationFailed, "row_version")
-}
-
 func TestNodeRealityKeypairAndSchemas(t *testing.T) {
-	e := newInventoryEngine(false)
+	e := newInventoryEngine()
 	w := doInventory(e, http.MethodPost, "/v1/nodes/reality-keypair", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("状态码 %d：%s", w.Code, w.Body)
@@ -345,7 +327,7 @@ func TestNodeRowResponseShape(t *testing.T) {
 	if gp, ok := m["granted_plans"].([]any); !ok || len(gp) != 0 {
 		t.Fatalf("granted_plans 应为空数组：%v", m["granted_plans"])
 	}
-	for _, k := range []string{"identity_serial", "cpu_percent", "metrics_at", "last_apply_failure", "cert"} {
+	for _, k := range []string{"identity_serial", "cpu_percent", "metrics_at", "last_apply_failure", "cert", "reality_target"} {
 		if m[k] != nil {
 			t.Fatalf("%s 应为 null：%v", k, m[k])
 		}
@@ -438,14 +420,14 @@ func TestNodeOptStringTriState(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"row_version":1}`), &req); err != nil {
 		t.Fatal(err)
 	}
-	if req.PoolID.Set || req.CountryCode.Set {
+	if req.PoolIDs != nil || req.CountryCode.Set {
 		t.Fatal("没给的字段不应 Set")
 	}
-	if err := json.Unmarshal([]byte(`{"pool_id":null,"country_code":"HK"}`), &req); err != nil {
+	if err := json.Unmarshal([]byte(`{"pool_ids":null,"country_code":"HK"}`), &req); err != nil {
 		t.Fatal(err)
 	}
-	if !req.PoolID.Set || req.PoolID.Value != nil {
-		t.Fatalf("null 应为 Set 且 Value=nil：%+v", req.PoolID)
+	if req.PoolIDs != nil {
+		t.Fatalf("pool_ids 给 null 应视为没给：%+v", req.PoolIDs)
 	}
 	if !req.CountryCode.Set || req.CountryCode.Value == nil || *req.CountryCode.Value != "HK" {
 		t.Fatalf("字符串应为 Set 且有值：%+v", req.CountryCode)

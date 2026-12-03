@@ -115,6 +115,7 @@ type env struct {
 	idem   *idemsvc.Service
 	users  *fakeUsers
 	admin  uuid.UUID
+	txm    *tx.Manager
 	row    func(ctx context.Context, q string, args ...any) *sql.Row
 	exec   func(ctx context.Context, q string, args ...any) error
 }
@@ -176,6 +177,7 @@ func setupEnv(t *testing.T, commit bool) (*env, context.Context) {
 		ledger: ledgerSvc,
 		idem:   idemSvc,
 		users:  users,
+		txm:    txm,
 		row: func(ctx context.Context, q string, args ...any) *sql.Row {
 			return d.Conn(ctx).Raw(q, args...).Row()
 		},
@@ -234,16 +236,16 @@ func (e *env) mkUser(t *testing.T, ctx context.Context) uuid.UUID {
 	return id
 }
 
-// asUser 放入门户登录主体。
+// asUser 放入用户端登录主体。
 func asUser(ctx context.Context, user uuid.UUID) context.Context {
 	ctx = authn.With(ctx, authn.Principal{UserID: user, SessionID: "s-user", Audience: authn.AudiencePublic})
 	return reqid.With(ctx, reqid.New())
 }
 
-// asAdmin 放入后台登录主体（刚重认证过）。
+// asAdmin 放入后台登录主体。
 func (e *env) asAdmin(ctx context.Context) context.Context {
 	ctx = authn.With(ctx, authn.Principal{
-		UserID: e.admin, SessionID: "s-admin", Audience: authn.AudienceAdmin, ReauthAt: time.Now(),
+		UserID: e.admin, SessionID: "s-admin", Audience: authn.AudienceAdmin,
 	})
 	return reqid.With(ctx, reqid.New())
 }

@@ -116,6 +116,11 @@ ALL_PROTOCOLS = [
 ]
 UDP_PROTOCOLS = ("hy2", "tuic")
 
+# REALITY 诱饵站（target 的 --tls-dest）听的地址。节点的 REALITY dest 只连公网（core.PublicDialControl），
+# 回环、内网与节点自己网卡上的地址都会被拒；TEST-NET-2（RFC 5737）算公网、但公网上不路由，只有闸门
+# 自己加的地址（单机：诱饵站自己的命名空间 nodegate-dest；多机：load1 的内网网卡）与路由到得了。见 README。
+REALITY_DEST_ADDR = "198.51.100.19"
+
 
 class StepError(Exception):
     """远程步骤失败。"""
@@ -255,14 +260,13 @@ class Run:
             self.echo = "127.0.0.1:19000"
             self.udp_echo = "127.0.0.1:19001"
             self.sink = "127.0.0.1:19002"
-            self.reality_dest = "127.0.0.1:19443"
         else:
             self.node_addr = node_ip
             self.panel_addr = f"{load1_ip}:9443"
             self.echo = f"{load1_ip}:19000"
             self.udp_echo = f"{load1_ip}:19001"
             self.sink = f"{load1_ip}:19002"
-            self.reality_dest = f"{load1_ip}:19443"
+        self.reality_dest = f"{REALITY_DEST_ADDR}:19443"
         self.started_unix: float = 0.0
         self._cidr: str = ""
         self.load1_ip = load1_ip
@@ -387,8 +391,9 @@ class Run:
             time.sleep(interval)
         raise StepError(f"等待超时: {what}")
 
-    def bg_start(self, host: Host, name: str, *cmd: str) -> None:
-        host.remote("bg-start", "--label", self.label, "--name", name, "--", *cmd)
+    def bg_start(self, host: Host, name: str, *cmd: str, dest_ns: bool = False) -> None:
+        extra = ["--dest-ns"] if dest_ns else []
+        host.remote("bg-start", "--label", self.label, "--name", name, *extra, "--", *cmd)
 
     def bg_stop(self, host: Host, name: str) -> Optional[Dict[str, Any]]:
         host.remote("bg-stop", "--label", self.label, "--name", name, "--wait", "120")
@@ -581,9 +586,36 @@ class Run:
                 input=token.encode("utf-8"),
             )
 
-        log("  load1: target 与 scalepanel")
         # 测试端口只听回环（单机，且在 nodegate 命名空间里）或 load1 的内网地址（多机），不听 0.0.0.0
         listen_host = "127.0.0.1" if self.mode == "single" else self.load1_ip
+        log(f"  REALITY 诱饵站地址 {REALITY_DEST_ADDR}")
+        # 到点自撤（同 fw-guard 的 4 小时）；正常结束与失败都由 cleanup 撤掉。
+        # 单机：诱饵站另开命名空间，节点的命名空间里只有到它的路由（地址在节点网卡上会被当成本机拒掉）
+        where = ["--own-ns"] if self.mode == "single" else ["--dev-of", listen_host]
+        self.load1.remote(
+            "dest-addr",
+            "--label",
+            self.label,
+            "--addr",
+            REALITY_DEST_ADDR,
+            *where,
+            "--ttl",
+            "14400",
+        )
+        if self.mode == "multi":
+            self.node.remote(
+                "dest-addr",
+                "--label",
+                self.label,
+                "--addr",
+                REALITY_DEST_ADDR,
+                "--via",
+                self.load1_ip,
+                "--ttl",
+                "14400",
+            )
+
+        log("  load1: target 与 scalepanel")
         self.bg_start(
             self.load1,
             "target",
@@ -594,8 +626,14 @@ class Run:
             f"{listen_host}:19001",
             "--sink",
             f"{listen_host}:19002",
+        )
+        self.bg_start(
+            self.load1,
+            "decoy",
+            f"{self.tools}/target",
             "--tls-dest",
-            f"{listen_host}:19443",
+            self.reality_dest,
+            dest_ns=self.mode == "single",
         )
         ca_fp_out = f"{self.run_dir}/ca.fp"
         grpc_listen = f"{listen_host}:9443"

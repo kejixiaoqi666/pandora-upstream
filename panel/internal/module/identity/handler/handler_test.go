@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sort"
 	"strings"
 	"testing"
@@ -30,7 +31,9 @@ type fakeSvc struct {
 	Service
 	start       service.RegistrationStart
 	lastFilter  service.UserFilter
-	rows        []service.UserRow
+	lastSort    service.UserSort
+	lastPage    [2]int
+	rows        []service.UserListItem
 	changed     bool
 	groupStatus []string
 }
@@ -54,9 +57,17 @@ func (f *fakeSvc) ChangePassword(context.Context, string, string) error {
 	return nil
 }
 
-func (f *fakeSvc) ListUsers(_ context.Context, fl service.UserFilter, _, _ int) ([]service.UserRow, int64, error) {
+func (f *fakeSvc) ListUsers(_ context.Context, fl service.UserFilter, srt service.UserSort, _, _ int) ([]service.UserListItem, int64, error) {
 	f.lastFilter = fl
+	f.lastSort = srt
 	return f.rows, int64(len(f.rows)), nil
+}
+
+func (f *fakeSvc) UserInvitees(_ context.Context, id uuid.UUID, limit, offset int) ([]service.InviteeItem, int64, error) {
+	f.lastPage = [2]int{limit, offset}
+	name := "阿杰"
+	return []service.InviteeItem{{ID: id, Email: "kid@example.test", DisplayName: &name, Status: "active",
+		CreatedAt: time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), BoundAt: time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)}}, 41, nil
 }
 
 func (f *fakeSvc) AdminListGroups(context.Context) ([]service.Group, error) {
@@ -124,10 +135,9 @@ func newEngineWith(h *Handler, admin bool, p *authn.Principal) *gin.Engine {
 	}
 	pass := func(c *gin.Context) { c.Next() }
 	kit := route.Kit{
-		RequireAuth:  pass,
-		RecentReauth: pass,
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: pass,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	if admin {
 		h.RegisterAdmin(e.Group("/v1"), kit)
@@ -159,29 +169,33 @@ func routesOf(e *gin.Engine) []string {
 func TestRoutes(t *testing.T) {
 	pub := routesOf(newEngine(&fakeSvc{}, false, nil))
 	wantPub := []string{
-		"GET /v1/me", "GET /v1/me/invite",
+		"GET /v1/me", "GET /v1/me/invite", "GET /v1/me/two-factor",
 		"POST /v1/auth/password-reset/complete", "POST /v1/auth/password-reset/start",
 		"POST /v1/auth/register/complete", "POST /v1/auth/register/start",
-		"POST /v1/invite/visit", "POST /v1/me/invite/codes",
+		"POST /v1/invite/visit", "POST /v1/me/device", "POST /v1/me/invite/codes",
 		"POST /v1/me/password",
+		"POST /v1/me/two-factor/disable", "POST /v1/me/two-factor/enable", "POST /v1/me/two-factor/recovery-codes", "POST /v1/me/two-factor/setup",
 	}
 	if strings.Join(pub, "\n") != strings.Join(wantPub, "\n") {
-		t.Fatalf("门户路由:\n%s", strings.Join(pub, "\n"))
+		t.Fatalf("用户端路由:\n%s", strings.Join(pub, "\n"))
 	}
 	adm := routesOf(newEngine(&fakeSvc{}, true, nil))
 	wantAdm := []string{
 		"DELETE /v1/user-groups/:id",
-		"GET /v1/access-log", "GET /v1/ip-clusters",
-		"GET /v1/trace/accounts", "GET /v1/trace/ips", "GET /v1/trace/reveal", "GET /v1/trace/subscribers",
-		"GET /v1/user-groups", "GET /v1/users", "GET /v1/users/:id", "GET /v1/users/:id/profile",
+		"GET /v1/access-log", "GET /v1/access-log/export", "GET /v1/ip-clusters", "GET /v1/me/two-factor", "GET /v1/risk/overseas", "GET /v1/risk/rings",
+		"GET /v1/trace/accounts", "GET /v1/trace/actions", "GET /v1/trace/clients", "GET /v1/trace/ips", "GET /v1/trace/reveal", "GET /v1/trace/subscribers",
+		"GET /v1/user-groups", "GET /v1/users", "GET /v1/users/:id", "GET /v1/users/:id/audit-hits", "GET /v1/users/:id/invitees", "GET /v1/users/:id/node-access", "GET /v1/users/:id/profile", "GET /v1/users/:id/purge-preview",
 		"GET /v1/users/bulk/export", "GET /v1/users/bulk/generate/jobs",
 		"GET /v1/users/bulk/generate/jobs/:id", "GET /v1/users/bulk/generate/jobs/:id/result",
 		"POST /v1/ip-clusters/:key/disable-accounts", "POST /v1/ip-clusters/:key/review",
-		"POST /v1/me/password", "POST /v1/user-groups", "POST /v1/user-groups/:id",
+		"POST /v1/me/password",
+		"POST /v1/me/two-factor/disable", "POST /v1/me/two-factor/enable", "POST /v1/me/two-factor/recovery-codes", "POST /v1/me/two-factor/setup",
+		"POST /v1/trace/rules",
+		"POST /v1/user-groups", "POST /v1/user-groups/:id",
 		"POST /v1/user-groups/:id/status",
 		"POST /v1/users/:id/delete", "POST /v1/users/:id/email",
-		"POST /v1/users/:id/group", "POST /v1/users/:id/note", "POST /v1/users/:id/referrer",
-		"POST /v1/users/:id/reset-password", "POST /v1/users/:id/status",
+		"POST /v1/users/:id/group", "POST /v1/users/:id/note", "POST /v1/users/:id/purge", "POST /v1/users/:id/referrer",
+		"POST /v1/users/:id/reset-password", "POST /v1/users/:id/status", "POST /v1/users/:id/two-factor/reset",
 		"POST /v1/users/bulk/ban", "POST /v1/users/bulk/generate", "POST /v1/users/bulk/preview",
 	}
 	if strings.Join(adm, "\n") != strings.Join(wantAdm, "\n") {
@@ -189,7 +203,7 @@ func TestRoutes(t *testing.T) {
 	}
 }
 
-// 后台不分权限，但每条后台路由都必须挂 RequireAuth：未登录（或门户主体，由引擎级 DomainGuard 拦成未登录）一律 401。
+// 后台不分权限，但每条后台路由都必须挂 RequireAuth：未登录（或用户端主体，由引擎级 DomainGuard 拦成未登录）一律 401。
 func TestAdminRoutesRequireAuth(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
@@ -197,10 +211,9 @@ func TestAdminRoutesRequireAuth(t *testing.T) {
 	pass := func(c *gin.Context) { c.Next() }
 	deny := func(c *gin.Context) { httpx.Fail(c, errs.New(errs.Unauthorized)) }
 	New(&fakeSvc{}, nil, 0).RegisterAdmin(e.Group("/v1"), route.Kit{
-		RequireAuth:  deny,
-		RecentReauth: pass,
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: deny,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	})
 	for _, r := range e.Routes() {
 		path := strings.ReplaceAll(r.Path, ":id", uuid.NewString())
@@ -249,32 +262,49 @@ func TestMeShapeAndAuth(t *testing.T) {
 	}
 }
 
-func TestChangePasswordAdminAsksReauth(t *testing.T) {
+func TestChangePasswordReturnsOnlyOK(t *testing.T) {
 	p := &authn.Principal{UserID: uuid.New(), SessionID: "s", Audience: authn.AudienceAdmin}
 	f := &fakeSvc{}
 	w := do(newEngine(f, true, p), http.MethodPost, "/v1/me/password", `{"old_password":"a","new_password":"b"}`)
-	if w.Code != http.StatusOK || !f.changed || !strings.Contains(w.Body.String(), `"reauthenticate":true`) {
-		t.Fatalf("status %d %s", w.Code, w.Body)
+	if w.Code != http.StatusOK || !f.changed || w.Body.String() != `{"ok":true}` {
+		t.Fatalf("后台 status %d %s", w.Code, w.Body)
 	}
 	p.Audience = authn.AudiencePublic
 	w = do(newEngine(f, false, p), http.MethodPost, "/v1/me/password", `{"old_password":"a","new_password":"b"}`)
-	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "reauthenticate") {
-		t.Fatalf("门户 status %d %s", w.Code, w.Body)
+	if w.Code != http.StatusOK || w.Body.String() != `{"ok":true}` {
+		t.Fatalf("用户端 status %d %s", w.Code, w.Body)
 	}
 }
 
 func TestListUsersQuery(t *testing.T) {
 	f := &fakeSvc{}
 	e := newEngine(f, true, nil)
-	w := do(e, http.MethodGet, "/v1/users?status=active,%20banned,,&group_id=none&q=abc", "")
+	filter := url.QueryEscape(`{"status":["active","banned"],"group_id":"none","q":"abc"}`)
+	w := do(e, http.MethodGet, "/v1/users?filter="+filter, "")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"users":[]`) {
 		t.Fatalf("status %d %s", w.Code, w.Body)
 	}
 	if strings.Join(f.lastFilter.Statuses, "|") != "active|banned" || !f.lastFilter.NoGroup || f.lastFilter.Query != "abc" {
 		t.Fatalf("筛选 %+v", f.lastFilter)
 	}
-	if w := do(e, http.MethodGet, "/v1/users?group_id=bogus", ""); w.Code != http.StatusUnprocessableEntity {
+	if w := do(e, http.MethodGet, "/v1/users?filter="+url.QueryEscape(`{"group_id":"bogus"}`), ""); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("坏 group_id status %d", w.Code)
+	}
+	// 排序：不带是注册时间、新的在前；dir=asc 才是从小到大，其它写法在绑定处就拒
+	if f.lastSort.Key != "created" || !f.lastSort.Desc {
+		t.Fatalf("缺省排序 %+v", f.lastSort)
+	}
+	if w := do(e, http.MethodGet, "/v1/users?dir=asc", ""); w.Code != http.StatusOK || f.lastSort.Key != "created" || f.lastSort.Desc {
+		t.Fatalf("只给 dir=asc 应按注册时间升序：status %d，排序 %+v", w.Code, f.lastSort)
+	}
+	if w := do(e, http.MethodGet, "/v1/users?sort=balance&dir=asc", ""); w.Code != http.StatusOK || f.lastSort.Key != "balance" || f.lastSort.Desc {
+		t.Fatalf("sort=balance&dir=asc：status %d，排序 %+v", w.Code, f.lastSort)
+	}
+	if w := do(e, http.MethodGet, "/v1/users?sort=expire", ""); w.Code != http.StatusOK || f.lastSort.Key != "expire" || !f.lastSort.Desc {
+		t.Fatalf("只给 sort 时应降序：status %d，排序 %+v", w.Code, f.lastSort)
+	}
+	if w := do(e, http.MethodGet, "/v1/users?dir=up", ""); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("坏 dir status %d", w.Code)
 	}
 	if w := do(e, http.MethodGet, "/v1/users/not-a-uuid", ""); w.Code != http.StatusNotFound {
 		t.Fatalf("坏 id status %d", w.Code)
@@ -284,7 +314,7 @@ func TestListUsersQuery(t *testing.T) {
 	}
 }
 
-// 改密接口按账号、按 IP 限流：每分钟 authPerMin 次，超出 429，门户与后台都挂。
+// 改密接口按账号、按 IP 限流：每分钟 authPerMin 次，超出 429，用户端与后台都挂。
 func TestMePasswordRateLimited(t *testing.T) {
 	for _, admin := range []bool{false, true} {
 		_, rdb := testkit.Redis(t)
@@ -333,17 +363,17 @@ func TestAdminUserJSONKeys(t *testing.T) {
 		Quotas:              []service.AdminQuota{{Metric: "traffic.bytes", Limit: &lim, Consumed: 10}},
 		DeviceLimitOverride: &devLim, OnlineDevices: 2,
 	}
-	f := &fakeSvc{rows: []service.UserRow{
-		{
+	f := &fakeSvc{rows: []service.UserListItem{
+		{UserRow: service.UserRow{
 			ID: withCurrent, Email: "with@example.test", Status: "active",
 			GroupName: "g", Balance: decimal.RequireFromString("9.99"),
 			SubscriptionCount: 1, Current: curSub,
-		},
-		{
+		}},
+		{UserRow: service.UserRow{
 			ID: noCurrent, Email: "none@example.test", Status: "active",
 			GroupName: "g", Balance: decimal.Zero,
 			SubscriptionCount: 0, Current: nil,
-		},
+		}},
 	}}
 	e := newEngine(f, true, nil)
 
@@ -360,15 +390,17 @@ func TestAdminUserJSONKeys(t *testing.T) {
 		"id", "email", "display_name", "status", "group_name", "group_id",
 		"created_at", "last_login_at", "subscription_count", "active_plan", "balance", "current_subscription",
 	}
+	// 列表行在通用行形状上多邀请人、邀请人数、后台备注（详情另有同名字段，不在通用行里）
+	listKeys := append(append([]string{}, rowKeys...), "referrer", "invitee_count", "admin_note")
 	for i, u := range users {
 		m, _ := u.(map[string]any)
-		assertKeys(t, m, rowKeys...)
+		assertKeys(t, m, listKeys...)
 		if i == 0 {
 			cs, _ := m["current_subscription"].(map[string]any)
 			if cs == nil {
 				t.Fatal("current_subscription 应有对象")
 			}
-			assertKeys(t, cs, "id", "plan_name", "status", "current_period_end", "traffic", "device_limit", "online_devices", "is_trial")
+			assertKeys(t, cs, "id", "plan_name", "status", "current_period_end", "permanent", "traffic", "device_limit", "online_devices", "is_trial")
 			tr, _ := cs["traffic"].(map[string]any)
 			assertKeys(t, tr, "limit", "consumed")
 			if m["balance"] != float64(999) {
@@ -391,7 +423,7 @@ func TestAdminUserJSONKeys(t *testing.T) {
 	det := decodeMap(t, w.Body.Bytes())
 	detailExtra := []string{
 		"email_verified", "is_admin", "referrer", "stats", "subscriptions", "recent_orders",
-		"telegram", "admin_note", "deleted_at",
+		"telegram", "admin_note", "deleted_at", "purged_before", "two_factor",
 	}
 	assertKeys(t, det, append(rowKeys, detailExtra...)...)
 	stats, _ := det["stats"].(map[string]any)
@@ -401,8 +433,8 @@ func TestAdminUserJSONKeys(t *testing.T) {
 	subs, _ := det["subscriptions"].([]any)
 	s0, _ := subs[0].(map[string]any)
 	assertKeys(t, s0,
-		"id", "label", "plan_name", "plan_version", "status", "current_period_start", "current_period_end",
-		"amount", "quotas", "device_limit_override", "plan_max_devices",
+		"id", "label", "plan_id", "plan_name", "plan_version", "status", "current_period_start", "current_period_end", "permanent",
+		"amount", "quotas", "device_limit_override", "plan_max_devices", "traffic_override", "traffic_override_bytes", "plan_traffic_bytes", "throttle_override_kbps", "plan_throttle_kbps",
 		"online_devices", "is_trial",
 	)
 	if s0["amount"] != float64(1234) {
@@ -475,5 +507,29 @@ func TestSetUserGroupStatus(t *testing.T) {
 	w = do(e, http.MethodPost, "/v1/user-groups/not-a-uuid/status", `{"disabled":true}`)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("want 404, got %d %s", w.Code, w.Body)
+	}
+}
+
+func TestUserInviteesRoute(t *testing.T) {
+	f := &fakeSvc{}
+	e := newEngine(f, true, nil)
+	id := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	w := do(e, http.MethodGet, "/v1/users/"+id+"/invitees", "")
+	if w.Code != http.StatusOK || f.lastPage != [2]int{20, 0} {
+		t.Fatalf("缺省分页应是 20/0：status %d %v %s", w.Code, f.lastPage, w.Body)
+	}
+	for _, want := range []string{`"total":41`, `"email":"kid@example.test"`, `"display_name":"阿杰"`, `"bound_at":"2026-05-02T00:00:00Z"`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("响应缺 %s：%s", want, w.Body)
+		}
+	}
+	if w := do(e, http.MethodGet, "/v1/users/"+id+"/invitees?limit=50&offset=100", ""); w.Code != http.StatusOK || f.lastPage != [2]int{50, 100} {
+		t.Fatalf("分页参数 status %d %v", w.Code, f.lastPage)
+	}
+	if w := do(e, http.MethodGet, "/v1/users/not-a-uuid/invitees", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("坏 id status %d", w.Code)
+	}
+	if w := do(e, http.MethodGet, "/v1/users/"+id+"/invitees?limit=abc", ""); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("坏 limit status %d", w.Code)
 	}
 }

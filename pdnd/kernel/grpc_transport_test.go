@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/transport/httpstream"
 	"io"
 	"net"
 	"net/http"
@@ -19,7 +20,7 @@ import (
 // encodeGunHunk 按 gun 传输把数据包成一条 Hunk（客户端视角，测试用）。
 func encodeGunHunk(payload []byte) []byte {
 	var header [1 + binary.MaxVarintLen64]byte
-	header[0] = gunHunkTag
+	header[0] = httpstream.GunHunkTag
 	n := 1 + binary.PutUvarint(header[1:], uint64(len(payload)))
 	return append(header[:n:n], payload...)
 }
@@ -45,7 +46,7 @@ func readGRPCFrame(r io.Reader) ([]byte, error) {
 	if _, err := io.ReadFull(r, message); err != nil {
 		return nil, err
 	}
-	return decodeGunHunk(message)
+	return httpstream.DecodeGunHunk(message)
 }
 
 func writeCompressedGRPCFrame(w io.Writer, payload []byte) error {
@@ -71,7 +72,7 @@ func TestGRPCDuplexConnGzipRead(t *testing.T) {
 	if err := writeCompressedGRPCFrame(&wire, payload); err != nil {
 		t.Fatal(err)
 	}
-	conn := newGRPCDuplexConnWithEncoding(context.Background(), io.NopCloser(bytes.NewReader(wire.Bytes())), httptest.NewRecorder(), 1<<20, "gzip")
+	conn := httpstream.NewGRPCDuplexConnWithEncoding(context.Background(), io.NopCloser(bytes.NewReader(wire.Bytes())), httptest.NewRecorder(), 1<<20, "gzip")
 	defer conn.Close()
 	got := make([]byte, len(payload))
 	if _, err := io.ReadFull(conn, got); err != nil {

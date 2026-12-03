@@ -4,8 +4,10 @@ package service
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"go.uber.org/zap"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
@@ -20,8 +22,8 @@ const nodeStatusBatchMax = 100
 
 // nodeNoPoolWarning、nodePoolUnboundWarning 是上线成功但不服务任何人的提示（前端 activationHint 按原文配下一步）。
 const (
-	nodeNoPoolWarning      = "未划入节点池，不服务任何用户"
-	nodePoolUnboundWarning = "所在节点池没有绑定任何套餐，暂时不服务任何用户"
+	nodeNoPoolWarning      = "未划入权限组，不服务任何用户"
+	nodePoolUnboundWarning = "所在权限组没有绑定任何套餐，暂时不服务任何用户"
 )
 
 // serverNoActiveNodeMsg 是服务器没有在役节点却要进 ready 时的提示：服务器随节点「上线」自动投入服务。
@@ -78,6 +80,10 @@ func (s *Service) BatchNodeStatus(ctx context.Context, in NodeStatusBatch) error
 			if n.ServerID == nil {
 				return &errs.Error{Code: errs.Conflict, Message: nodeUnboundActivateMsg,
 					Fields: map[string]string{"server_id": nodeUnboundActivateMsg, "id": n.ID.String()}}
+			}
+			if !s.protoSupported(*n.ServerID, nodeStr(n.NodeType), []byte(n.ProtocolConfig)) {
+				return &errs.Error{Code: errs.Conflict, Message: nodeProtoUnsupportedMsg,
+					Fields: map[string]string{"node_type": nodeProtoUnsupportedMsg, "id": n.ID.String()}}
 			}
 			ready := false
 			if nodeProtocolReady(n) && n.ServerID != nil {
@@ -176,6 +182,9 @@ func (s *Service) ActivateNode(ctx context.Context, id uuid.UUID, rowVersion int
 				Fields: map[string]string{"server_id": nodeUnboundActivateMsg}}
 		case !nodeProtocolReady(n):
 			return inventoryConflict("节点的协议配置还没就绪（协议类型、对外地址、端口），补齐后再上线")
+		case !s.protoSupported(*n.ServerID, nodeStr(n.NodeType), []byte(n.ProtocolConfig)):
+			return &errs.Error{Code: errs.Conflict, Message: nodeProtoUnsupportedMsg,
+				Fields: map[string]string{"node_type": nodeProtoUnsupportedMsg}}
 		}
 		// 锁序：节点行 → 服务器行
 		srv, found, err := s.lockServerRow(ctx, *n.ServerID)
@@ -185,17 +194,9 @@ func (s *Service) ActivateNode(ctx context.Context, id uuid.UUID, rowVersion int
 		if !found {
 			return inventoryConflict("节点所在的服务器已删除，不能上线")
 		}
-		enrolled, err := s.repo.HasActiveIdentity(ctx, srv.ID, s.identityNow())
+		readied, err := s.serverServable(ctx, srv)
 		if err != nil {
 			return err
-		}
-		if !enrolled {
-			return &errs.Error{Code: errs.Conflict, Message: serverNotEnrolledMsg,
-				Fields: map[string]string{"server_id": serverNotEnrolledMsg}}
-		}
-		readied := srv.Status != ServerReady
-		if readied && !CanServerTransition(srv.Status, ServerReady) {
-			return inventoryConflict("节点所在的服务器处于「" + statusLabel(serverStatusLabels, srv.Status) + "」，不能投入服务：把节点换绑到其他服务器后再上线")
 		}
 		ok, err := s.repo.SetNodeServing(ctx, id, n.ServingStatus, rowVersion, NodeActive)
 		if err != nil {
@@ -206,14 +207,9 @@ func (s *Service) ActivateNode(ctx context.Context, id uuid.UUID, rowVersion int
 		}
 		s.nodeChanged(ctx, realtime.OpUpdate, id)
 		if readied {
-			ok, err := s.repo.SetServerStatus(ctx, srv.ID, srv.Status, srv.RowVersion, ServerReady, nil)
-			if err != nil {
-				return serverWriteErr(err)
+			if err := s.markServerReady(ctx, srv); err != nil {
+				return err
 			}
-			if !ok {
-				return serverVersionConflict(srv.RowVersion)
-			}
-			s.serverChanged(ctx, realtime.OpUpdate, srv.ID)
 		}
 		if err := s.nodeAudit(ctx, "node.activate", id, map[string]any{
 			"serving_status_before": n.ServingStatus, "server_id": srv.ID.String(),
@@ -232,76 +228,68 @@ func (s *Service) ActivateNode(ctx context.Context, id uuid.UUID, rowVersion int
 	if err != nil {
 		return AdminNode{}, err
 	}
-	out.Warnings = s.activationWarnings(ctx, out.PoolID)
+	out.Warnings = s.activationWarnings(ctx, out.PoolIDs)
 	return out, nil
 }
 
-// activationWarnings 是上线成功后「不服务任何人」的提示：没划池，或所在池没被在用套餐绑定（与列表下发说明同一口径）。
+// serverServable 检查在役节点能不能落在这台（已锁行的）服务器上：要有有效接入身份，状态能进 ready。
+// readied 为真表示服务器还没投入服务、调用方写完节点后要 markServerReady。上线与在役改绑共用。
+func (s *Service) serverServable(ctx context.Context, srv model.Server) (readied bool, err error) {
+	enrolled, err := s.repo.HasActiveIdentity(ctx, srv.ID, s.identityNow())
+	if err != nil {
+		return false, err
+	}
+	if !enrolled {
+		return false, &errs.Error{Code: errs.Conflict, Message: serverNotEnrolledMsg,
+			Fields: map[string]string{"server_id": serverNotEnrolledMsg}}
+	}
+	readied = srv.Status != ServerReady
+	if readied && !CanServerTransition(srv.Status, ServerReady) {
+		return false, inventoryConflict("服务器处于「" + statusLabel(serverStatusLabels, srv.Status) + "」，不能投入服务：换一台服务器")
+	}
+	return readied, nil
+}
+
+// markServerReady 把还没投入服务的服务器转 ready（serverServable 已核对过转换表）。
+func (s *Service) markServerReady(ctx context.Context, srv model.Server) error {
+	ok, err := s.repo.SetServerStatus(ctx, srv.ID, srv.Status, srv.RowVersion, ServerReady, nil)
+	if err != nil {
+		return serverWriteErr(err)
+	}
+	if !ok {
+		return serverVersionConflict(srv.RowVersion)
+	}
+	s.serverChanged(ctx, realtime.OpUpdate, srv.ID)
+	return nil
+}
+
+// activationWarnings 是上线成功后「不服务任何人」的提示：没划池，或所在的池都没被在用套餐绑定（与列表下发说明同一口径）。
 // 上线已经提交，读池套餐失败只记警告、不提示，不把成功的上线报成失败；没装配 catalog 时不查池套餐。
-func (s *Service) activationWarnings(ctx context.Context, poolID *uuid.UUID) []string {
-	if poolID == nil {
+func (s *Service) activationWarnings(ctx context.Context, poolIDs []uuid.UUID) []string {
+	if len(poolIDs) == 0 {
 		return []string{nodeNoPoolWarning}
 	}
 	if s.catalog == nil || s.inUse == nil {
 		return nil
 	}
-	plans, err := s.poolLivePlans(ctx, []uuid.UUID{*poolID})
+	plans, err := s.poolLivePlans(ctx, poolIDs)
 	if err != nil {
-		plog.From(ctx).Warn("上线后读节点池套餐失败，不出提示", zap.Error(err))
+		plog.From(ctx).Warn("上线后读权限组套餐失败，不出提示", zap.Error(err))
 		return nil
 	}
-	if len(plans[*poolID]) == 0 {
-		return []string{nodePoolUnboundWarning}
+	for _, id := range poolIDs {
+		if len(plans[id]) > 0 {
+			return nil
+		}
 	}
-	return nil
+	return []string{nodePoolUnboundWarning}
 }
 
-// RetireNode 退役一个节点（不可逆）：同机端口随之释放。
-func (s *Service) RetireNode(ctx context.Context, id uuid.UUID, rowVersion int64, reason string) (AdminNode, error) {
-	reason, err := nodeValidateReason(reason)
-	if err != nil {
-		return AdminNode{}, err
-	}
-	if rowVersion <= 0 {
-		return AdminNode{}, inventoryInvalid("row_version", nodeRowVersionHint)
-	}
-	err = s.tx.Do(ctx, func(ctx context.Context) error {
-		n, err := s.nodeLockForWrite(ctx, id, rowVersion)
-		if err != nil {
-			return err
-		}
-		if n.ServingStatus == NodeRetired {
-			return inventoryConflict("节点已经退役")
-		}
-		if !CanNodeTransition(n.ServingStatus, NodeRetired) {
-			return inventoryConflict("节点处于「" + statusLabel(nodeStatusLabels, n.ServingStatus) + "」，不能退役")
-		}
-		ok, err := s.repo.SetNodeServing(ctx, id, n.ServingStatus, rowVersion, NodeRetired)
-		if err != nil {
-			return nodeWriteErr(err, nodeInt(n.ServerPort), nodeStr(n.ListenL4))
-		}
-		if !ok {
-			return nodeVersionConflict(n.RowVersion)
-		}
-		s.nodeChanged(ctx, realtime.OpUpdate, id)
-		if err := s.nodeAudit(ctx, "node.retire", id, map[string]any{
-			"serving_status_before": n.ServingStatus, "reason": reason,
-		}); err != nil {
-			return err
-		}
-		s.MarkUsersChanged(ctx)
-		s.MarkConfigChanged(ctx)
-		return nil
-	})
-	if err != nil {
-		return AdminNode{}, err
-	}
-	return s.GetAdminNode(ctx, id)
-}
-
-// DeleteNode 删除草稿或已退役的节点。是软删：流量与指标按节点留档；库里 nodes_deleted_shape
-// 要求删掉的必须是 retired，所以草稿先在同一事务里转 retired。在役、停用的要先退役。
-func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64, reason string) error {
+// DeleteNode 删除节点（用户 2026-11-28 定，照 Xboard：在役、停用的也能直接删，不用先退役；界面不再有单独的退役）。是软删：流量与指标按节点留档；
+// 库里 nodes_deleted_shape 要求删掉的必须是 retired，所以没退役的先在同一事务里转 retired（撤链路、推名单与配置纪元）。
+// 单独卖的这个节点在同一事务里收尾（NodeSales）：商品下架、授权作废，用订单买的按剩余天数退到余额；
+// expectedRefund 是管理员在预检里看到的退款合计，重算对不上回 409 带新数（有人在线只在预检里提示，不挡删除）。
+func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64, reason string, expectedRefund decimal.Decimal) error {
 	if rowVersion <= 0 {
 		return inventoryInvalid("row_version", nodeRowVersionHint)
 	}
@@ -310,14 +298,30 @@ func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64
 		return err
 	}
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		n, err := s.nodeLockForWrite(ctx, id, rowVersion)
+		// 锁序：节点行（NO KEY）→ 商品行（下架）→ 科目（退款）→ 授权（收回）；见 repo.LockNodeNoKey
+		n, found, err := s.repo.LockNodeNoKey(ctx, id)
 		if err != nil {
 			return err
 		}
+		if !found {
+			return errs.New(errs.NotFound)
+		}
+		if n.RowVersion != rowVersion {
+			return nodeVersionConflict(n.RowVersion)
+		}
+		var refund NodeSalesImpact
+		if s.sales != nil {
+			if refund, err = s.sales.WindDownNodeSales(ctx, id, displayOrName(n), expectedRefund); err != nil {
+				return err
+			}
+		}
 		version := rowVersion
 		switch n.ServingStatus {
-		case NodeDraft:
-			ok, err := s.repo.SetNodeServing(ctx, id, NodeDraft, rowVersion, NodeRetired)
+		case NodeDraft, NodeActive, NodeDisabled:
+			if !CanNodeTransition(n.ServingStatus, NodeRetired) {
+				return errs.Wrap(errs.Internal, fmt.Errorf("节点状态机不允许 %s -> %s", n.ServingStatus, NodeRetired))
+			}
+			ok, err := s.repo.SetNodeServing(ctx, id, n.ServingStatus, rowVersion, NodeRetired)
 			if err != nil {
 				return nodeWriteErr(err, nodeInt(n.ServerPort), nodeStr(n.ListenL4))
 			}
@@ -325,10 +329,14 @@ func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64
 				return nodeVersionConflict(n.RowVersion)
 			}
 			version++
+			if err := s.releaseChainLinksOfLanding(ctx, id); err != nil {
+				return err
+			}
+			s.MarkUsersChanged(ctx)
 			s.MarkConfigChanged(ctx)
 		case NodeRetired:
 		default:
-			return errs.Newf(errs.ValidationFailed, "节点还在服务或已停用，先退役再删除")
+			return errs.Wrap(errs.Internal, fmt.Errorf("未知节点状态 %s", n.ServingStatus))
 		}
 		ok, err := s.repo.SoftDeleteNode(ctx, id, version)
 		if err != nil {
@@ -340,6 +348,8 @@ func (s *Service) DeleteNode(ctx context.Context, id uuid.UUID, rowVersion int64
 		s.nodeChanged(ctx, realtime.OpDelete, id)
 		return s.nodeAudit(ctx, "node.delete", id, map[string]any{
 			"name": n.Name, "serving_status_before": n.ServingStatus, "reason": reason,
+			"archived_products": refund.ActiveProducts, "refund_users": refund.RefundUsers,
+			"refund_total": refund.RefundTotal.StringFixed(2), "void_only_users": refund.VoidOnlyUsers,
 		})
 	})
 }

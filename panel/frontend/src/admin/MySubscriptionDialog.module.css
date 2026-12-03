@@ -1,0 +1,38 @@
+.body {
+  display: grid;
+  gap: 14px;
+}
+
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.item {
+  display: grid;
+  gap: 6px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.url {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 7px);
+  background: var(--surface-2);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.meta {
+  font-size: 12px;
+  color: var(--text-3);
+}

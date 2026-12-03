@@ -1,0 +1,103 @@
+package service
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
+)
+
+// fakeEpayQuery 起一个假易支付查单服务：mode 0 = 未付，1 = 已付（10.00 元），2 = 服务故障（500）。
+func fakeEpayQuery(t *testing.T, mode *atomic.Int32) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if mode.Load() == 2 {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		otn := r.URL.Query().Get("out_trade_no")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code": 1, "trade_no": "EP-" + otn, "out_trade_no": otn,
+			"type": "alipay", "money": "10.00", "status": int(mode.Load()),
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// 用户取消前先向渠道查一次：渠道已收款（回调丢了或还没到）→ 按已付结清，取消被拒；订单不会被取消，也不会变成迟到付款。
+func TestCancelChecksChannelFirstPaid(t *testing.T) {
+	e, ctx := newEnv(t)
+	var mode atomic.Int32
+	srv := fakeEpayQuery(t, &mode)
+	code := payCode()
+	e.mkEpayProvider(t, ctx, code, srv.URL)
+	user := e.mkUser(t, ctx)
+	planID, _, priceID := e.mkPlan(t, ctx, 1000, "month")
+	c := e.buyNew(t, ctx, user, planID, priceID, Checkout{})
+	if _, err := e.svc.Pay(asUser(ctx, user), PayInput{OrderID: c.OrderID, Provider: code}); err != nil {
+		t.Fatal(err)
+	}
+
+	mode.Store(1)
+	_, err := e.svc.Cancel(asUser(ctx, user), CancelInput{OrderID: c.OrderID})
+	if !errors.Is(err, ErrAlreadyPaid) {
+		t.Fatalf("渠道已收款时取消应被拒（订单已支付），得到 %v", err)
+	}
+	if st := e.order(t, ctx, c.OrderID).Status; st != StatusFulfilled {
+		t.Fatalf("订单应已按已付履约，得到 %s", st)
+	}
+	if n := e.txnCount(t, ctx, ledgersvc.KindOrderPaid, c.OrderID); n != 1 {
+		t.Fatalf("order_paid %d 笔", n)
+	}
+	if n := e.count(t, ctx, `SELECT count(*) FROM late_payment_cases WHERE order_id = ?`, c.OrderID); n != 0 {
+		t.Fatalf("不应产生迟到付款案，得到 %d 个", n)
+	}
+	e.assertNoDrift(t, ctx)
+}
+
+// 渠道说没付，或渠道查询出故障：照常取消（查单只是多一道保险，不能让用户取消不了单）。
+func TestCancelProceedsWhenChannelUnpaidOrDown(t *testing.T) {
+	for name, m := range map[string]int32{"unpaid": 0, "channel_down": 2} {
+		t.Run(name, func(t *testing.T) {
+			e, ctx := newEnv(t)
+			var mode atomic.Int32
+			mode.Store(m)
+			srv := fakeEpayQuery(t, &mode)
+			code := payCode()
+			e.mkEpayProvider(t, ctx, code, srv.URL)
+			user := e.mkUser(t, ctx)
+			planID, _, priceID := e.mkPlan(t, ctx, 1000, "month")
+			c := e.buyNew(t, ctx, user, planID, priceID, Checkout{})
+			if _, err := e.svc.Pay(asUser(ctx, user), PayInput{OrderID: c.OrderID, Provider: code}); err != nil {
+				t.Fatal(err)
+			}
+			res, err := e.svc.Cancel(asUser(ctx, user), CancelInput{OrderID: c.OrderID})
+			if err != nil || res.AlreadyTerminal {
+				t.Fatalf("应正常取消: %+v %v", res, err)
+			}
+			if st := e.order(t, ctx, c.OrderID).Status; st != StatusCancelled {
+				t.Fatalf("订单 %s", st)
+			}
+		})
+	}
+}
+
+// 没发起过支付的单：直接取消，不查渠道。
+func TestCancelWithoutPaymentAttempt(t *testing.T) {
+	e, ctx := newEnv(t)
+	user := e.mkUser(t, ctx)
+	planID, _, priceID := e.mkPlan(t, ctx, 1000, "month")
+	c := e.buyNew(t, ctx, user, planID, priceID, Checkout{})
+	if _, err := e.svc.Cancel(asUser(ctx, user), CancelInput{OrderID: c.OrderID}); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.order(t, ctx, c.OrderID).Status; st != StatusCancelled {
+		t.Fatalf("订单 %s", st)
+	}
+}

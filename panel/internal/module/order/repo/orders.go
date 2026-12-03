@@ -117,6 +117,34 @@ SELECT * FROM orders
 	return o, true, nil
 }
 
+// OrderedSince 报告该用户在 since 之后（含）有没有建过没关掉（待付、已付、已开通）的同款单：subID 为 nil 时看同套餐的新购，
+// 否则看这一份的续费、换套餐、叠加。迟到款自动重买前防重复用；走 orders_user_idx。
+func (r *Repo) OrderedSince(ctx context.Context, userID, planID uuid.UUID, subID *uuid.UUID, since time.Time) (bool, error) {
+	var found bool
+	var err error
+	if subID == nil {
+		err = r.d.Conn(ctx).Raw(`
+SELECT EXISTS (
+  SELECT 1 FROM orders o
+   WHERE o.user_id = ? AND o.created_at >= ? AND o.kind = 'new'
+     AND o.status IN ('pending_payment', 'paid', 'fulfilled')
+     AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.plan_id = ?))`,
+			userID, since, planID).Scan(&found).Error
+	} else {
+		err = r.d.Conn(ctx).Raw(`
+SELECT EXISTS (
+  SELECT 1 FROM orders o
+   WHERE o.user_id = ? AND o.created_at >= ? AND o.subscription_id = ?
+     AND o.kind IN ('renewal', 'upgrade', 'stack')
+     AND o.status IN ('pending_payment', 'paid', 'fulfilled'))`,
+			userID, since, *subID).Scan(&found).Error
+	}
+	if err != nil {
+		return false, mapErr(err)
+	}
+	return found, nil
+}
+
 // OpenChangeOrder 找该订阅最近一张未完结（待付或已付未履约）的续费、叠加或换套餐单；库里唯一索引保证至多一张。
 func (r *Repo) OpenChangeOrder(ctx context.Context, subscriptionID uuid.UUID) (model.Order, bool, error) {
 	var o model.Order
@@ -193,4 +221,36 @@ SELECT r.order_id FROM order_reservations r
 		ids = append(ids, row.OrderID)
 	}
 	return ids, nil
+}
+
+// PaidUsersAmong 从给定的用户里挑出付过钱的（口径同 HasPaidOrder），一条 SQL。
+func (r *Repo) PaidUsersAmong(ctx context.Context, userIDs []uuid.UUID) ([]uuid.UUID, error) {
+	var out []uuid.UUID
+	err := r.d.Conn(ctx).Raw(`
+SELECT DISTINCT user_id FROM orders
+ WHERE user_id = ANY(CAST(? AS uuid[]))
+   AND status IN ('paid', 'fulfilled')
+   AND payable_amount > 0`, uuidArray(userIDs)).Scan(&out).Error
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return out, nil
+}
+
+// PendingNodeOrder 找用户在某个节点商品下最近一笔待支付的节点购买单。
+func (r *Repo) PendingNodeOrder(ctx context.Context, userID, productID uuid.UUID) (model.Order, bool, error) {
+	var o model.Order
+	err := r.d.Conn(ctx).Raw(`
+SELECT * FROM orders
+ WHERE kind = 'node' AND status = 'pending_payment' AND user_id = ?
+   AND EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = orders.id AND oi.node_product_id = ?)
+ ORDER BY created_at DESC
+ LIMIT 1`, userID, productID).Scan(&o).Error
+	if err != nil {
+		return model.Order{}, false, mapErr(err)
+	}
+	if o.ID == uuid.Nil {
+		return model.Order{}, false, nil
+	}
+	return o, true, nil
 }

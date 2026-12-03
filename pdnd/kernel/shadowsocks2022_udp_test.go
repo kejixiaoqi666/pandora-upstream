@@ -202,10 +202,7 @@ func TestSS2022UDPMultiUserInterop(t *testing.T) {
 					t.Fatalf("u2 round %d: %v", i, err)
 				}
 			}
-			traffic, err := a.SnapshotTraffic()
-			if err != nil {
-				t.Fatal(err)
-			}
+			traffic := waitTraffic(t, a.SnapshotTraffic, bothWays(u1.ID, u2.ID))
 			byID := map[int64]core.UserTraffic{}
 			for _, tr := range traffic {
 				byID[tr.ID] = tr

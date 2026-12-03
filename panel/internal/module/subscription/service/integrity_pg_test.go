@@ -76,3 +76,38 @@ func TestCheckCloseOverduePG(t *testing.T) {
 	expireSetPeriod(t, e, ctx, open.ID, StatusExpired, now.Add(-RenewalWindow-time.Hour))
 	integrityDelta(t, "过期满窗口未关", before, check(ctx), 1, open.ID)
 }
+
+// 按套餐数有效订阅：只数 active 且没到期的，管理员的不算；样例是本套餐的订阅 id，新的在前。
+func TestLiveSubscriptionsByPlanPG(t *testing.T) {
+	e := newEnv(t)
+	ctx := e.txCtx()
+	admins := &fakeAdmins{}
+	e.svc.UseAdmins(admins)
+	user, admin := newUser(t, e, ctx), newUser(t, e, ctx)
+	admins.set(admin, true)
+	planID, versionID := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(gib)})
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	a := provision(t, e, ctx, user, planID, versionID, "")
+	b := provision(t, e, ctx, user, planID, versionID, "")
+	gone := provision(t, e, ctx, user, planID, versionID, "")
+	expireSetPeriod(t, e, ctx, gone.ID, StatusExpired, now.Add(-time.Hour))
+	due := provision(t, e, ctx, user, planID, versionID, "")
+	expireSetPeriod(t, e, ctx, due.ID, StatusActive, now.Add(-time.Minute)) // 到期没停：不算有效
+	provision(t, e, ctx, admin, planID, versionID, "")
+
+	got, err := e.svc.LiveSubscriptionsByPlan(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mine *PlanLiveSubscriptions
+	for i := range got {
+		if got[i].PlanID == planID {
+			mine = &got[i]
+		}
+	}
+	want := []string{b.ID.String(), a.ID.String()}
+	if mine == nil || mine.Count != 2 || !slices.Equal(mine.Sample, want) {
+		t.Fatalf("本套餐应有 2 份有效订阅（不含过期、到期没停、管理员），样例新的在前 %v：%+v", want, mine)
+	}
+}

@@ -81,7 +81,7 @@ func TestPluginScanExpiring(t *testing.T) {
 		PeriodEnd:      periodEnd,
 	}}
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	e.svc.now = scanFixedNow
 
 	n, err := e.svc.Scan(e.ctx)
@@ -135,7 +135,7 @@ func TestPluginScanTraffic(t *testing.T) {
 		PeriodStart:    time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC),
 	}}
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	e.svc.now = scanFixedNow
 
 	n, err := e.svc.Scan(e.ctx)
@@ -164,7 +164,7 @@ func TestPluginScanTraffic(t *testing.T) {
 }
 
 // 事件写不进去时这一条按写入失败处理（不计入 written，记日志、下轮重试）。e.ctx 是回滚型事务（service 的 tx.Do
-// 会加入它），这里看不出站内信随之回滚；「事件与业务同生共死」由 plugin 模块的 TestPGEmitRollsBackWithBusiness 在真提交下验证。
+// 会加入它），这里看不出站内信随之回滚；「事件与业务同生共死」由 webhook 模块的 TestPGEmitRollsBackWithBusiness 在真提交下验证。
 func TestPluginScanEmitErrorSkipsNotice(t *testing.T) {
 	e := newPG(t)
 	dir, plans, subs := e.usePorts()
@@ -180,7 +180,7 @@ func TestPluginScanEmitErrorSkipsNotice(t *testing.T) {
 		PeriodEnd:      periodEnd,
 	}}
 	rec := &pluginRec{err: errors.New("boom")}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	e.svc.now = scanFixedNow
 
 	n, err := e.svc.Scan(e.ctx)

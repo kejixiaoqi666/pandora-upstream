@@ -1,0 +1,13 @@
+# 每分钟让助手重新核对一次：开机后应用规则、本机新增监听端口时更新服务端口集合、nft 表被人删掉时恢复。
+# 内容没变时助手只查一下表是否还在，不动内核。节点没启用内核层（没有规则文件）时助手静默退出。
+[Unit]
+Description=Pandora NativeCore kernel defense refresh
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=pandora-native-defense.service
+
+[Install]
+WantedBy=timers.target

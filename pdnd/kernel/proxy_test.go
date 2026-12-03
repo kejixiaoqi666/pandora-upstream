@@ -241,6 +241,20 @@ func (socksUDPTestPlane) ListenUDP(context.Context, route.Meta, M.Socksaddr) (ne
 }
 
 func TestNativeSOCKS5UDPAssociateLoopback(t *testing.T) {
+	socksUDPAssociateRoundTrip(t, "127.0.0.1")
+}
+
+// 入站配了监听 IP（listen_ip）：关联套接字绑在它上面，回包从这个 IP 发出。客户端发往 127.0.0.2，
+// 套接字没绑时系统按路由给回包选源地址 127.0.0.1，连接式 UDP 的客户端会丢掉它。
+func TestNativeSOCKS5UDPAssociateBindsListenIP(t *testing.T) {
+	if from := socksUDPAssociateRoundTrip(t, "127.0.0.2"); from.IP.String() != "127.0.0.2" {
+		t.Fatalf("回包源地址是 %s，应为监听 IP 127.0.0.2", from.IP)
+	}
+}
+
+// socksUDPAssociateRoundTrip 在 listen 上起 socks 入站，走一次 UDP ASSOCIATE 回环，返回回包的源地址。
+func socksUDPAssociateRoundTrip(t *testing.T, listen string) *net.UDPAddr {
+	t.Helper()
 	echo, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -257,21 +271,22 @@ func TestNativeSOCKS5UDPAssociateLoopback(t *testing.T) {
 		}
 	}()
 	port := reserveTCPPort(t)
-	adapterValue, err := newProxyAdapter("socks", InboundSpec{Config: core.InboundConfig{Protocol: "socks", Listen: "127.0.0.1", Port: port}})
+	spec := InboundSpec{Config: core.InboundConfig{Protocol: "socks", Listen: listen, Port: port}}
+	adapterValue, err := newProxyAdapter("socks", spec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	adapter := adapterValue.(*proxyAdapter)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := adapter.Start(ctx, InboundSpec{Config: core.InboundConfig{Protocol: "socks", Listen: "127.0.0.1", Port: port}}, AdapterHooks{DataPlane: socksUDPTestPlane{}}); err != nil {
+	if err := adapter.Start(ctx, spec, AdapterHooks{DataPlane: socksUDPTestPlane{}}); err != nil {
 		t.Fatal(err)
 	}
 	defer adapter.Close()
 	if err := adapter.AddUsers([]core.User{{ID: 9, UUID: "socks-udp-user"}}); err != nil {
 		t.Fatal(err)
 	}
-	control, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 3*time.Second)
+	control, err := net.DialTimeout("tcp", net.JoinHostPort(listen, fmt.Sprint(port)), 3*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,18 +320,19 @@ func TestNativeSOCKS5UDPAssociateLoopback(t *testing.T) {
 	echoAddr := echo.LocalAddr().(*net.UDPAddr)
 	echoIP := echoAddr.IP.To4()
 	packet := []byte{0, 0, 0, 1, echoIP[0], echoIP[1], echoIP[2], echoIP[3], byte(echoAddr.Port >> 8), byte(echoAddr.Port), 'u', 'd', 'p'}
-	if _, err := udpClient.WriteTo(packet, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: assocPort}); err != nil {
+	if _, err := udpClient.WriteTo(packet, &net.UDPAddr{IP: net.ParseIP(listen), Port: assocPort}); err != nil {
 		t.Fatal(err)
 	}
 	buf := make([]byte, 2048)
 	_ = udpClient.SetReadDeadline(time.Now().Add(3 * time.Second))
-	n, _, err := udpClient.ReadFrom(buf)
+	n, from, err := udpClient.ReadFrom(buf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n < 10 || !bytes.HasSuffix(buf[:n], []byte("udp")) {
 		t.Fatalf("udp response=%x", buf[:n])
 	}
+	return from.(*net.UDPAddr)
 }
 
 func TestNativeProxyRejectsUnsupportedTransport(t *testing.T) {

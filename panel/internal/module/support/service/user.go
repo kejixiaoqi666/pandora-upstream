@@ -8,18 +8,24 @@ import (
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/module/support/model"
+	"github.com/aegispanel/aegis/internal/module/support/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
+	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 )
 
-// Create 门户建单。
+// Create 用户端建单。
 func (s *Service) Create(ctx context.Context, in CreateInput) (Ticket, error) {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return Ticket{}, err
 	}
 	if err := normalizeCreate(&in); err != nil {
+		return Ticket{}, err
+	}
+	attIDs, err := normalizeAttachmentIDs(in.AttachmentIDs)
+	if err != nil {
 		return Ticket{}, err
 	}
 
@@ -94,6 +100,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 		if err := s.repo.InsertMessages(ctx, msgs); err != nil {
 			return err
 		}
+		if err := s.attach(ctx, attIDs, repo.Uploader{ID: uid}, t.ID, msgs[0].ID, true); err != nil {
+			return err
+		}
 		s.ticketChanged(ctx, realtime.OpInsert, t.ID, uid)
 		s.messagesAdded(ctx, uid, msgs)
 		if err := s.writeAudit(ctx, ActionCreate, ResourceTicket, t.ID, map[string]any{
@@ -101,10 +110,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 			"category":  t.Category,
 			"priority":  t.Priority,
 			"has_order": relatedOrderID != nil,
+			"images":    len(attIDs),
 		}); err != nil {
 			return err
 		}
-		if err := pluginevents.Emit(ctx, s.events, "ticket.created", "ticket.created:"+t.ID.String(), map[string]any{"event": "ticket.created", "ticket_id": t.ID.String(), "ticket_no": t.TicketNo, "user_id": uid.String(), "category": t.Category, "priority": t.Priority, "subject": t.Subject}); err != nil {
+		if err := webhookevents.Emit(ctx, s.events, "ticket.created", "ticket.created:"+t.ID.String(), map[string]any{"event": "ticket.created", "ticket_id": t.ID.String(), "ticket_no": t.TicketNo, "user_id": uid.String(), "category": t.Category, "priority": t.Priority, "subject": t.Subject}); err != nil {
 			return err
 		}
 
@@ -116,7 +126,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 				MessageID: msgs[0].ID,
 				TicketNo:  t.TicketNo,
 				Subject:   t.Subject,
-				Body:      in.Body,
+				Body:      withImageNote(in.Body, len(attIDs)),
+				SourceIP:  reqmeta.From(ctx).IP,
 			}); err != nil {
 				return err
 			}
@@ -140,9 +151,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Ticket, error) {
 	return view, nil
 }
 
-// MyTickets 门户「我的工单」列表。
+// MyTickets 用户端「我的工单」列表。
 func (s *Service) MyTickets(ctx context.Context) ([]Ticket, error) {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -158,9 +169,9 @@ func (s *Service) MyTickets(ctx context.Context) ([]Ticket, error) {
 	return out, nil
 }
 
-// MyTicket 门户工单详情（不含内部备注）。
+// MyTicket 用户端工单详情。
 func (s *Service) MyTicket(ctx context.Context, id uuid.UUID) (TicketDetail, error) {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return TicketDetail{}, err
 	}
@@ -172,7 +183,7 @@ func (s *Service) MyTicket(ctx context.Context, id uuid.UUID) (TicketDetail, err
 	if !ok {
 		return TicketDetail{}, ErrTicketNotFound
 	}
-	ms, err := s.repo.Messages(ctx, id, false)
+	ms, err := s.repo.Messages(ctx, id)
 	if err != nil {
 		return TicketDetail{}, err
 	}
@@ -182,13 +193,17 @@ func (s *Service) MyTicket(ctx context.Context, id uuid.UUID) (TicketDetail, err
 	}
 	view := ticketFrom(t, now)
 	view.RelatedOrder = orderRefOf(t)
-	detail := withMessages(view, messagesFrom(ms, contacts, true))
+	atts, err := s.attachmentsByMessage(ctx, id)
+	if err != nil {
+		return TicketDetail{}, err
+	}
+	detail := withMessages(view, withAttachments(messagesFrom(ms, contacts, true), atts))
 
 	rules, err := s.rules(ctx)
 	if err != nil {
 		return TicketDetail{}, err
 	}
-	if rules.WaitForReply && t.Status != StatusClosed {
+	if rules.WaitForReply {
 		for i := len(ms) - 1; i >= 0; i-- {
 			if ms[i].AuthorKind != AuthorSystem {
 				if ms[i].AuthorKind == AuthorUser {
@@ -202,13 +217,17 @@ func (s *Service) MyTicket(ctx context.Context, id uuid.UUID) (TicketDetail, err
 	return detail, nil
 }
 
-// UserReply 门户追加回复。
-func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, reply ReplyFunc) error {
-	body, err := normalizeBody(body)
+// UserReply 用户端追加回复。attachmentIDs 是传在这张工单上、还没发出的图片；带图时正文可以为空。
+func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, attachmentIDs []uuid.UUID, reply ReplyFunc) error {
+	attIDs, err := normalizeAttachmentIDs(attachmentIDs)
 	if err != nil {
 		return err
 	}
-	uid, err := portalUser(ctx)
+	body, err = normalizeReplyBody(body, len(attIDs) > 0)
+	if err != nil {
+		return err
+	}
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -224,9 +243,7 @@ func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, repl
 		if !ok {
 			return ErrTicketNotFound
 		}
-		if t.Status == StatusClosed {
-			return ErrReplyClosed
-		}
+		// 已解决的单用户再回复就重新打开成未解决（用户 2026-11-20 定），不再有「已关闭不能回复」
 		if rules.WaitForReply {
 			kind, ok, err := s.repo.LastPublicAuthorKind(ctx, t.ID)
 			if err != nil {
@@ -236,7 +253,7 @@ func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, repl
 				return ErrWaitForAgent
 			}
 		}
-		if !CanTransition(t.Status, StatusPendingAgent) {
+		if !CanTransition(t.Status, StatusOpen) {
 			return ErrStatusConflict
 		}
 		msg := &model.Message{
@@ -248,9 +265,16 @@ func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, repl
 		if err := s.repo.InsertMessages(ctx, []*model.Message{msg}); err != nil {
 			return err
 		}
+		if err := s.attach(ctx, attIDs, repo.Uploader{ID: uid}, t.ID, msg.ID, false); err != nil {
+			return err
+		}
+		// 已解决的单重新打开：解决时间、关闭原因与说明一并清空
 		cols := map[string]any{
-			"status":      StatusPendingAgent,
-			"resolved_at": nil,
+			"status":        StatusOpen,
+			"resolved_at":   nil,
+			"closed_at":     nil,
+			"closed_reason": nil,
+			"closed_note":   nil,
 		}
 		updated, err := s.repo.UpdateTicket(ctx, t.ID, t.Status, cols)
 		if err != nil {
@@ -264,8 +288,9 @@ func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, repl
 		s.ticketReplied(ctx, t.ID, t.UserID)
 		if err := s.writeAudit(ctx, ActionReply, ResourceTicket, t.ID, map[string]any{
 			"from":       t.Status,
-			"to":         StatusPendingAgent,
+			"to":         StatusOpen,
 			"message_id": msg.ID.String(),
+			"images":     len(attIDs),
 		}); err != nil {
 			return err
 		}
@@ -277,7 +302,8 @@ func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, repl
 				MessageID: msg.ID,
 				TicketNo:  t.TicketNo,
 				Subject:   t.Subject,
-				Body:      body,
+				Body:      withImageNote(body, len(attIDs)),
+				SourceIP:  reqmeta.From(ctx).IP,
 			}); err != nil {
 				return err
 			}
@@ -286,9 +312,9 @@ func (s *Service) UserReply(ctx context.Context, id uuid.UUID, body string, repl
 	})
 }
 
-// UserClose 门户关闭工单。
+// UserClose 用户端关闭工单。
 func (s *Service) UserClose(ctx context.Context, id uuid.UUID, reply ReplyFunc) error {
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -298,14 +324,15 @@ func (s *Service) UserClose(ctx context.Context, id uuid.UUID, reply ReplyFunc) 
 		if err != nil {
 			return err
 		}
-		if !ok || t.Status == StatusClosed {
+		if !ok || t.Status == StatusResolved {
 			return ErrTicketNotFound
 		}
-		if !CanTransition(t.Status, StatusClosed) {
+		if !CanTransition(t.Status, StatusResolved) {
 			return ErrStatusConflict
 		}
 		cols := map[string]any{
-			"status":        StatusClosed,
+			"status":        StatusResolved,
+			"resolved_at":   now,
 			"closed_at":     now,
 			"closed_reason": ClosedByUser,
 			"closed_note":   nil,
@@ -329,7 +356,7 @@ func (s *Service) UserClose(ctx context.Context, id uuid.UUID, reply ReplyFunc) 
 		s.messagesAdded(ctx, t.UserID, []*model.Message{sysMsg})
 		if err := s.writeAudit(ctx, ActionClose, ResourceTicket, t.ID, map[string]any{
 			"from":          t.Status,
-			"to":            StatusClosed,
+			"to":            StatusResolved,
 			"closed_reason": ClosedByUser,
 		}); err != nil {
 			return err
@@ -338,13 +365,13 @@ func (s *Service) UserClose(ctx context.Context, id uuid.UUID, reply ReplyFunc) 
 	})
 }
 
-// Withdraw 门户撤回工单（无幂等）。
+// Withdraw 用户端撤回工单（无幂等）。
 func (s *Service) Withdraw(ctx context.Context, id uuid.UUID, reason string) error {
 	reason, err := normalizeReason("reason", reason)
 	if err != nil {
 		return err
 	}
-	uid, err := portalUser(ctx)
+	uid, err := customerUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -357,13 +384,13 @@ func (s *Service) Withdraw(ctx context.Context, id uuid.UUID, reason string) err
 		if !ok {
 			return ErrTicketNotFound
 		}
-		if t.Status == StatusClosed {
+		if t.Status == StatusResolved {
 			return ErrAlreadyClosed
 		}
 		if t.FirstRespondedAt != nil {
 			return ErrAgentReplied
 		}
-		if !CanTransition(t.Status, StatusClosed) {
+		if !CanTransition(t.Status, StatusResolved) {
 			return ErrStatusConflict
 		}
 		var closedNote *string
@@ -371,7 +398,8 @@ func (s *Service) Withdraw(ctx context.Context, id uuid.UUID, reason string) err
 			closedNote = &reason
 		}
 		cols := map[string]any{
-			"status":        StatusClosed,
+			"status":        StatusResolved,
+			"resolved_at":   now,
 			"closed_at":     now,
 			"closed_reason": ClosedWithdrawn,
 			"closed_note":   closedNote,
@@ -399,7 +427,7 @@ func (s *Service) Withdraw(ctx context.Context, id uuid.UUID, reason string) err
 		s.messagesAdded(ctx, t.UserID, []*model.Message{sysMsg})
 		return s.writeAudit(ctx, ActionWithdraw, ResourceTicket, t.ID, map[string]any{
 			"from":          t.Status,
-			"to":            StatusClosed,
+			"to":            StatusResolved,
 			"closed_reason": ClosedWithdrawn,
 			"has_note":      reason != "",
 		})

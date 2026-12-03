@@ -11,8 +11,10 @@ type DomainGroup struct {
 	ID        uuid.UUID `gorm:"column:id;type:uuid;primaryKey"`
 	Name      string    `gorm:"column:name"`
 	IsDefault bool      `gorm:"column:is_default"`
-	Position  int       `gorm:"column:position"`
-	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime"`
+	// IsReseller 为真是分销专用组（00148）：只给分销订阅出链接，最多一个、不能是缺省组、不分给用户组
+	IsReseller bool      `gorm:"column:is_reseller"`
+	Position   int       `gorm:"column:position"`
+	CreatedAt  time.Time `gorm:"column:created_at;autoCreateTime"`
 }
 
 // TableName 固定表名。

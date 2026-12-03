@@ -55,7 +55,7 @@ func (s *Service) ByUser(ctx context.Context, userID uuid.UUID) (UserSubscriptio
 
 // RenewableForPlan 取用户在这个套餐上可以原地续费的订阅（没停用的里面生效中优先、到期晚优先、创建晚优先）；
 // 没有返回 false。lock 为真时锁住选中的那一行并复核（调用方随后要在它上面续费），必须在事务里调用。
-// 门户新购同套餐时 order 用它拦截改走续费；套餐卡、后台人工单用它定默认续哪一份。
+// 用户端新购同套餐时 order 用它拦截改走续费；套餐卡、后台人工单用它定默认续哪一份。
 // 一次性套餐时它就是用户手里「可叠加的那一份」（同套餐、未停用、到期最晚优先）。
 func (s *Service) RenewableForPlan(ctx context.Context, userID, planID uuid.UUID, lock bool) (Subscription, bool, error) {
 	rows, err := s.repo.SubscriptionsByUserPlan(ctx, userID, planID)
@@ -83,7 +83,7 @@ func (s *Service) RenewableForPlan(ctx context.Context, userID, planID uuid.UUID
 		return Subscription{}, false, err
 	}
 	// 锁住后复核：读和锁之间可能刚被关窗，或被并发的换套餐换到了别的套餐
-	if m.PlanID != planID || !StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, s.clock()).AcceptsChange() {
+	if m.PlanID != planID || !StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, s.clock()).AcceptsChange() {
 		return Subscription{}, false, nil
 	}
 	return toSubscription(m), true, nil
@@ -96,7 +96,7 @@ func (s *Service) SummariesByUsers(ctx context.Context, userIDs []uuid.UUID) (ma
 	return out, err
 }
 
-// summarize 是 SummariesByUsers 的实现，顺带返回读到的套餐（门户要套餐的 AllowRenewal）。
+// summarize 是 SummariesByUsers 的实现，顺带返回读到的套餐（用户端要套餐的 AllowRenewal）。
 func (s *Service) summarize(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]UserSubscriptions, map[uuid.UUID]catalogsvc.Plan, error) {
 	out := make(map[uuid.UUID]UserSubscriptions, len(userIDs))
 	for _, id := range userIDs {
@@ -144,7 +144,7 @@ func (s *Service) summarize(ctx context.Context, userIDs []uuid.UUID) (map[uuid.
 	for _, m := range subs {
 		since = append(since, repo.ResetSince{
 			SubscriptionID: m.ID,
-			Since:          resetSince(plans[m.PlanID].Kind, m, quotas[m.ID]),
+			Since:          resetSince(plans[m.PlanID], m, quotas[m.ID]),
 		})
 	}
 	resets, err := s.repo.PaidResetCounts(ctx, since)
@@ -179,10 +179,10 @@ func eqPtr[T comparable](a, b *T) bool {
 }
 
 // usageOf 从套餐版本拼一份用量（设备覆盖优先）。
-func usageOf(v catalogsvc.Version, kind string, deviceOverride *int) Usage {
-	v = withKind(v, kind)
+func usageOf(v catalogsvc.Version, plan catalogsvc.Plan, deviceOverride *int) Usage {
+	v = withPlanTraffic(v, plan)
 	var traffic *int64
-	if q, ok := quotaDef(v, MetricTraffic, trafficPeriod(kind)); ok {
+	if q, ok := quotaDef(v, MetricTraffic, trafficPeriod(plan)); ok {
 		traffic = q.Limit
 	}
 	dev := v.MaxDevices
@@ -213,7 +213,7 @@ func nextUsageOf(m model.Subscription, plan catalogsvc.Plan, state State, cur Us
 	if !ok {
 		return nil
 	}
-	next := usageOf(nv, plan.Kind, m.DeviceLimit)
+	next := usageOf(overridesOf(m).apply(nv, plan), plan, m.DeviceLimit)
 	if sameUsage(cur, next) {
 		return nil
 	}
@@ -231,7 +231,7 @@ func summaryOf(m model.Subscription, plan catalogsvc.Plan, versions map[uuid.UUI
 	var trafficLimit *int64
 	var trafficBonus, trafficUsed int64
 	for _, q := range qs {
-		if q.Metric == MetricTraffic && q.Period == trafficPeriod(plan.Kind) {
+		if q.Metric == MetricTraffic && q.Period == trafficPeriod(plan) {
 			trafficLimit = q.Limit
 			trafficBonus = q.Bonus
 			trafficUsed = q.Consumed
@@ -240,7 +240,7 @@ func summaryOf(m model.Subscription, plan catalogsvc.Plan, versions map[uuid.UUI
 	}
 	v := versions[m.PlanVersionID]
 	st := sub.StateAt(now)
-	cur := usageOf(v, plan.Kind, m.DeviceLimit)
+	cur := usageOf(overridesOf(m).apply(v, plan), plan, m.DeviceLimit)
 	return Summary{
 		Subscription:   sub,
 		State:          st,
@@ -248,17 +248,27 @@ func summaryOf(m model.Subscription, plan catalogsvc.Plan, versions map[uuid.UUI
 		PlanKind:       plan.Kind,
 		PlanVersion:    v.Version,
 		PlanMaxDevices: v.MaxDevices,
-		Permanent:      plan.Kind == catalogsvc.KindOneTime && IsPermanent(m.CurrentPeriodEnd),
 		TrafficLimit:   trafficLimit,
 		TrafficBonus:   trafficBonus,
 		TrafficUsed:    trafficUsed,
 		ResetsUsed:     resetsUsed,
 		ResetLimit:     plan.ResetLimit,
 		ResetPrice:     plan.ResetPrice,
+		Boosts:         boostTiers(plan.Boosts),
 		Quotas:         qs,
 		Usage:          cur,
+		PlanUsage:      usageOf(v, plan, m.DeviceLimit),
 		NextUsage:      nextUsageOf(m, plan, st, cur, versions),
 	}
+}
+
+// boostTiers 把套餐的加油包档位转成订阅读模型的形状（永不为 nil）。
+func boostTiers(bs []catalogsvc.Boost) []BoostTier {
+	out := make([]BoostTier, 0, len(bs))
+	for _, b := range bs {
+		out = append(out, BoostTier{TrafficBytes: b.TrafficBytes, Price: b.Price})
+	}
+	return out
 }
 
 // keys 返回集合的元素。
@@ -278,6 +288,15 @@ func (s *Service) PeriodOrderIDs(ctx context.Context, subID uuid.UUID) ([]uuid.U
 		return nil, err
 	}
 	return m[subID], nil
+}
+
+// ImportedSubscriptions 批量判断订阅本周期是不是从旧站迁入的（换套餐折算用）；查不到事件的订阅不在结果里。
+func (s *Service) ImportedSubscriptions(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
+	m, err := s.repo.ImportedSubscriptions(ctx, subIDs)
+	if err != nil {
+		return nil, subErr(err)
+	}
+	return m, nil
 }
 
 // PeriodOrderIDsBySubscriptions 是 PeriodOrderIDs 的批量版（报价、后台开单预览一次读多份）：每个传入的订阅都有一项，

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"testing"
@@ -157,8 +158,8 @@ func TestShadowTLSSilentConnClosedAndReported(t *testing.T) {
 		if e.Stage != StageTLSHandshake || e.Tag != "stls-test" || e.Protocol != "shadowtls" {
 			t.Fatalf("上报 = %+v，期望 shadowtls / tls-handshake", e)
 		}
-		if category := classifyConnError(e.Err); category != connErrTimeout {
-			t.Fatalf("分类 = %q（%v），期望 %q", category, e.Err, connErrTimeout)
+		if category := base.ClassifyConnError(e.Err); category != base.ConnErrTimeout {
+			t.Fatalf("分类 = %q（%v），期望 %q", category, e.Err, base.ConnErrTimeout)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("握手超时没有上报")

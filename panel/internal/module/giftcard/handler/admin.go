@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/aegispanel/aegis/internal/module/giftcard/service"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	"github.com/aegispanel/aegis/internal/pkg/pagination"
 )
@@ -17,7 +19,7 @@ const csvTime = "2006-01-02 15:04"
 
 // listTemplates 后台模板列表。
 func (h *Handler) listTemplates(c *gin.Context) {
-	rows, err := h.svc.ListTemplates(c.Request.Context())
+	rows, err := h.svc.ListTemplates(c.Request.Context(), c.Query("deleted") == "1")
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -267,4 +269,34 @@ func writeReportCSV(c *gin.Context, rows []service.CodeReportRow, now time.Time)
 			stamp(r.ExpiresAt), stamp(&created), csvSafe(r.UsedEmail), stamp(r.UsedAt),
 		})
 	}
+}
+
+// deleteTemplate 删除模板：没用过的物理删除，生成过卡密的软删并归档（兑换记录照常显示原名）。
+func (h *Handler) deleteTemplate(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	mode, err := h.svc.DeleteTemplate(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, templateDeletedResponse{Deleted: true, Mode: mode})
+}
+
+// templateDeletePreview 对应 GET /v1/gift-cards/:id/delete-preview：只读，不改任何数据。
+func (h *Handler) templateDeletePreview(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	p, err := h.svc.PreviewDeleteTemplate(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, templateDeletePreviewResponse{Mode: p.Mode, Batches: p.Batches, Codes: p.Codes, Redeemed: p.Redeemed})
 }

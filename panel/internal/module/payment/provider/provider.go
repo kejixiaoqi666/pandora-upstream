@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/shopspring/decimal"
 )
@@ -48,6 +49,23 @@ type CreateResponse struct {
 	FormFields  map[string]string
 	// ProviderRef 是渠道侧的支付单标识，建单阶段可能还没有（易支付不给）。
 	ProviderRef string
+	// Display 非空表示付款信息直接给用户端在页内显示（链上 USDT：地址、数量、链、到期），RedirectURL 只作「打开收银台」的备用入口。
+	Display *Display
+}
+
+// Display 是链上收款信息，用户端在自己的页面里显示，不再把用户送到收银台。
+type Display struct {
+	Address   string    // 收款地址
+	Amount    string    // 要转的数量（币的数量，小数原样，别四舍五入）
+	Token     string    // 币种，如 USDT
+	Network   string    // 链，如 polygon、bsc
+	ExpiresAt time.Time // 渠道锁定这个数量到什么时候
+	Expired   bool      // 渠道已判超时
+}
+
+// Displayer 由能在页内显示付款信息的渠道实现：按建单时给的 RedirectURL 重新取一次（意图被复用、页面重开时用）。
+type Displayer interface {
+	PaymentDisplay(ctx context.Context, redirectURL string) (Display, error)
 }
 
 // Inbound 是一次渠道回调的原始请求，由 handler 从 HTTP 请求里取出。

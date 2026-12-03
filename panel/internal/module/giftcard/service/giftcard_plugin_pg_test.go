@@ -38,7 +38,7 @@ func (r *pluginRec) Emit(_ context.Context, event, key string, payload any) erro
 func TestPluginGiftcardRedeemedBalance(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	user := e.mkUser(t, ctx)
 	tpl := e.mkTemplate(t, ctx, TemplateInput{Type: TypeGeneral, Rewards: Rewards{Balance: dec("10.50")}})
 	code := e.mkCodes(t, ctx, tpl.ID, 1, nil)[0]
@@ -80,7 +80,7 @@ func TestPluginGiftcardRedeemedBalance(t *testing.T) {
 func TestPluginGiftcardRedeemedPlan(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	user := e.mkUser(t, ctx)
 	planID, _, priceID := e.mkPlan(t, ctx, 3000)
 	tpl := e.mkTemplate(t, ctx, TemplateInput{Type: TypePlan, Rewards: Rewards{PlanID: &planID, PriceID: &priceID}})
@@ -108,7 +108,7 @@ func TestPluginGiftcardEmitError(t *testing.T) {
 	e, ctx := newEnv(t)
 	emitErr := errors.New("emit failed")
 	rec := &pluginRec{err: emitErr}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	user := e.mkUser(t, ctx)
 	tpl := e.mkTemplate(t, ctx, TemplateInput{Type: TypeGeneral, Rewards: Rewards{Balance: dec("1")}})
 	code := e.mkCodes(t, ctx, tpl.ID, 1, nil)[0]

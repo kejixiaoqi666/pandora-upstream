@@ -9,7 +9,7 @@ import (
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 )
 
-// PlanChangeOrderInput 是门户换套餐（POST /v1/me/subscriptions/{id}/change-plan）：在原订阅上换成 PlanID 的 PriceID 档。
+// PlanChangeOrderInput 是用户端换套餐（POST /v1/me/subscriptions/{id}/change-plan）：在原订阅上换成 PlanID 的 PriceID 档。
 // 金额来自报价（action=change），确认时带回 as_of 与 expect；剩余价值的时间比例按 as_of 算。
 type PlanChangeOrderInput struct {
 	SubscriptionID uuid.UUID
@@ -89,6 +89,8 @@ type Placement struct {
 	PlanName  string
 	State     subsvc.State
 	PeriodEnd *time.Time
+	// Permanent 是这份订阅是不是永久（叠加落点算期末用）
+	Permanent bool
 	// NewPeriodEnd 落地之后的到期日（价格档未知时按套餐第一个在售价格，都没有按一个月）
 	NewPeriodEnd *time.Time
 	// Credit、GiftDaysLost 只用在 change 上：原套餐没用完的部分、不保留的赠送整天数

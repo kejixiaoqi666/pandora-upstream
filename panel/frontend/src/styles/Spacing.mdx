@@ -1,0 +1,63 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+import { SPACE_SCALE, RADIUS_SCALE, DENSITY_ROLE_TOKENS } from './design-tokens'
+
+<Meta title="设计规范/间距与圆角" />
+
+# 间距
+
+八档，令牌 `--space-<像素>`。不写刻度以外的间距。
+
+<table>
+  <tbody>
+    {SPACE_SCALE.map((t) => (
+      <tr key={t.name}>
+        <td><code>{t.name}</code></td>
+        <td>{t.value}</td>
+        <td><span style={{ display: 'inline-block', width: t.value, height: 12, background: 'var(--brand)', borderRadius: 2 }} /></td>
+        <td>{t.use}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+# 圆角
+
+一条刻度六档，令牌 `--radius-<名>`，两种密度相同。组件只用角色令牌：按钮与输入框 `--radius-control`（md 10）、卡片 `--radius-card`（lg 12）、弹窗与抽屉 `--dialog-radius`（xl 16），页面里不写圆角数字。
+
+<table>
+  <thead>
+    <tr><th>令牌</th><th>值</th><th>样例</th><th>用途</th></tr>
+  </thead>
+  <tbody>
+    {RADIUS_SCALE.map((t) => (
+      <tr key={t.name}>
+        <td><code>{t.name}</code></td>
+        <td>{t.value}</td>
+        <td><span style={{ display: 'inline-block', width: 40, height: 28, border: '1px solid var(--border-strong)', background: 'var(--surface-2)', borderRadius: `var(${t.name})` }} /></td>
+        <td>{t.use}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+# 尺寸与密度
+
+用户端是舒适密度、管理后台是紧凑密度（`<html data-density>`，`core/theme-boot.js` 按入口写）。密度只管尺寸和疏密，颜色、字体、圆角、图标不随密度变。随密度变的角色令牌（`styles/roles.css`）：
+
+<table>
+  <thead>
+    <tr><th>令牌</th><th>舒适（用户端）</th><th>紧凑（管理后台）</th><th>用途</th></tr>
+  </thead>
+  <tbody>
+    {DENSITY_ROLE_TOKENS.filter((t) => /^--(h-|pad-|row-|hit-)/.test(t.name)).map((t) => (
+      <tr key={t.name}>
+        <td><code>{t.name}</code></td>
+        <td>{t.comfortable}</td>
+        <td>{t.compact}</td>
+        <td>{t.use}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+触屏可点区域不小于 `--touch-min`（44px）。紧凑密度在触屏设备上，按钮外观不变、看不见的点击区垫到 44（`--hit-min`）。

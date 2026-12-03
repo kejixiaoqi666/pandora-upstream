@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback } from 'react'
 import { useApi } from '../../../shell/runtime'
 import { usersSchema, type UserRow } from '../users/api'
-import { adjustmentsSchema, latePaymentsSchema, manualPreviewSchema, orderResponseSchema, ordersSchema, paymentHistorySchema, paymentSettingsSchema, providersSchema, type LateStatus } from './schemas'
+import { adjustmentsSchema, latePaymentsSchema, manualPreviewSchema, orderResponseSchema, ordersSchema, paymentHistorySchema, paymentSettingsSchema, providersSchema, providerTestSchema, type LateStatus } from './schemas'
 
 export * from './schemas'
 
@@ -15,6 +15,11 @@ interface OrdersParams {
   q?: string
   /** 逗号分隔的后端状态（R63 多值白名单） */
   status?: string
+  /** 逗号分隔的订单种类 */
+  kind?: string
+  /** created（缺省）或 amount；dir 缺省 desc */
+  sort?: string
+  dir?: string
   user_id?: string
   offset: number
 }
@@ -56,7 +61,7 @@ export function useUserPick(q: string, enabled: boolean) {
   const term = q.trim()
   return useQuery<UserRow[]>({
     queryKey: [...BK, 'user-pick', term],
-    queryFn: ({ signal }) => api.get('v1/users', usersSchema, { signal, query: { q: term, limit: 8, offset: 0 } }).then((r) => r.users),
+    queryFn: ({ signal }) => api.get('v1/users', usersSchema, { signal, query: { filter: JSON.stringify({ q: term }), limit: 8, offset: 0 } }).then((r) => r.users),
     enabled: enabled && term.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 30_000,
@@ -103,6 +108,13 @@ export function useProviders() {
     queryKey: [...BK, 'providers'],
     queryFn: ({ signal }) => api.get('v1/payment-providers', providersSchema, { signal }).then((r) => r.providers),
   })
+}
+
+/** 测试渠道连通：settings 缺席用已保存的值，给了就按 PUT 的形状用表单里没保存的值 */
+export function useTestProvider() {
+  const api = useApi()
+  return (code: string, settings?: Record<string, unknown>) =>
+    api.post(`v1/payment-providers/${encodeURIComponent(code)}/test`, providerTestSchema, { body: settings ? { settings } : {} })
 }
 
 /** 支付回调地址前缀（GET v1/payment-settings） */

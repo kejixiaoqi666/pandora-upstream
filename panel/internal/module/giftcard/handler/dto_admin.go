@@ -30,22 +30,42 @@ type templateDTO struct {
 	// PriceArchived 套餐卡的价格档已下架（后台标「价格已下架」，编辑时要重选价格）
 	PriceArchived bool      `json:"price_archived"`
 	CreatedAt     time.Time `json:"created_at"`
+	// DeletedAt、DeletedByEmail 只在已删除（软删）的模板上有值：列表筛 deleted=1 时显示谁、何时删的
+	DeletedAt      *time.Time `json:"deleted_at"`
+	DeletedByEmail *string    `json:"deleted_by_email"`
 }
 
 func templateFrom(t service.Template, c *cents) templateDTO {
 	return templateDTO{
-		ID:            t.ID.String(),
-		Name:          t.Name,
-		Type:          t.Type,
-		Status:        t.Status,
-		Rewards:       rewardsFrom(t.Rewards, c),
-		Conditions:    conditionsFrom(t.Conditions),
-		Limits:        limitsFrom(t.Limits),
-		CodeTotal:     t.CodeTotal,
-		CodeUsed:      t.CodeUsed,
-		PriceArchived: t.PriceArchived,
-		CreatedAt:     t.CreatedAt,
+		ID:             t.ID.String(),
+		Name:           t.Name,
+		Type:           t.Type,
+		Status:         t.Status,
+		Rewards:        rewardsFrom(t.Rewards, c),
+		Conditions:     conditionsFrom(t.Conditions),
+		Limits:         limitsFrom(t.Limits),
+		CodeTotal:      t.CodeTotal,
+		CodeUsed:       t.CodeUsed,
+		PriceArchived:  t.PriceArchived,
+		CreatedAt:      t.CreatedAt,
+		DeletedAt:      t.DeletedAt,
+		DeletedByEmail: t.DeletedByEmail,
 	}
+}
+
+// templateDeletedResponse 是删除模板的回包：mode 是 purge（物理删除）或 soft（用过的，软删并归档）。
+type templateDeletedResponse struct {
+	Deleted bool   `json:"deleted"`
+	Mode    string `json:"mode"`
+}
+
+// templateDeletePreviewResponse 是删模板前的预检：会怎么删，引用它的批次、卡密与已兑换次数。
+// 软删会归档，没兑换的卡密（codes − redeemed）从此不能再兑换。模板删除不会被拦，所以没有 blocked / reason / fix。
+type templateDeletePreviewResponse struct {
+	Mode     string `json:"mode"`
+	Batches  int64  `json:"batches"`
+	Codes    int64  `json:"codes"`
+	Redeemed int64  `json:"redeemed"`
 }
 
 type templatesResponse struct {

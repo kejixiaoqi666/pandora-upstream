@@ -6,7 +6,7 @@ import (
 	"github.com/aegispanel/aegis/internal/module/subscription/service"
 )
 
-// subscriptionLinkResponse 是门户链接列表里的一条。
+// subscriptionLinkResponse 是用户端链接列表里的一条。
 type subscriptionLinkResponse struct {
 	SubscriptionID  string     `json:"subscription_id"`
 	URL             string     `json:"url"`
@@ -16,24 +16,24 @@ type subscriptionLinkResponse struct {
 	Expired         bool       `json:"expired"`
 }
 
-// subscriptionLinksResponse 是门户链接列表。
+// subscriptionLinksResponse 是用户端链接列表。
 type subscriptionLinksResponse struct {
 	Links []subscriptionLinkResponse `json:"links"`
 }
 
-// rotateLinkResponse 是门户换链接的结果：新链接。
+// rotateLinkResponse 是用户端换链接的结果：新链接。
 type rotateLinkResponse struct {
 	URL string `json:"url"`
 }
 
-// nodePreviewResponse 是门户线路预览里的一条。
+// nodePreviewResponse 是用户端线路预览里的一条。
 type nodePreviewResponse struct {
 	Name        string  `json:"name"`
 	Protocol    string  `json:"protocol"`
 	TrafficRate float64 `json:"traffic_rate"`
 }
 
-// nodesResponse 是门户线路预览。
+// nodesResponse 是用户端线路预览。
 type nodesResponse struct {
 	Count int                   `json:"count"`
 	Nodes []nodePreviewResponse `json:"nodes"`
@@ -45,7 +45,7 @@ type usageDayResponse struct {
 	Bytes int64  `json:"bytes"`
 }
 
-// usageResponse 是门户按日用量。
+// usageResponse 是用户端按日用量。
 type usageResponse struct {
 	Timezone      string             `json:"timezone"`
 	PeriodStart   time.Time          `json:"period_start"`
@@ -105,4 +105,16 @@ func toUsageResponse(u service.DailyUsage) usageResponse {
 		out.Days = append(out.Days, usageDayResponse{Date: d.Date, Bytes: d.Bytes})
 	}
 	return out
+}
+
+// adminRevealResponse 是后台查看订阅地址的回应（二次开发）：URL 含令牌，响应头要禁缓存。
+type adminRevealResponse struct {
+	UserEmail string `json:"user_email"`
+	URL       string `json:"url"`
+}
+
+// adminTerminateResponse 是后台终止订阅的回应。
+type adminTerminateResponse struct {
+	Terminated bool   `json:"terminated"`
+	UserEmail  string `json:"user_email"`
 }

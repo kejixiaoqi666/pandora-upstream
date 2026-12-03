@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dedupeTags, draftsFromRanges, limitToGiBText, parseLimitGiB, parseResetDay, rangesFromDrafts, scheduleError, splitTags, tagsError, trafficPercent, trafficUsageLabel } from './xb'
+import { dedupeTags, draftsFromRanges, limitToGiBText, parseLimitGiB, parseResetDay, parseSpeedMbps, speedKbpsToMbpsText, rangesFromDrafts, scheduleError, splitTags, tagsError, trafficPercent, trafficUsageLabel } from './xb'
 
 describe('节点标签', () => {
   it('按中英文逗号、顿号、换行拆分并去掉空项', () => {
@@ -64,5 +64,22 @@ describe('时段倍率编辑稿', () => {
     const ranges = [{ start: '08:00', end: '12:00', rate: 1.5 }]
     expect(rangesFromDrafts(draftsFromRanges(ranges))).toEqual(ranges)
     expect(scheduleError(rangesFromDrafts([{ start: ' 08:00 ', end: '12:00', rate: '' }]))).toBe('第 1 段：倍率要在 0 到 9999.99 之间，最多两位小数')
+  })
+})
+
+describe('parseSpeedMbps', () => {
+  it('空串为不限，合法值换算成 kbps', () => {
+    expect(parseSpeedMbps('')).toBeNull()
+    expect(parseSpeedMbps(' 50 ')).toBe(50000)
+    expect(parseSpeedMbps('0.5')).toBe(500)
+    expect(parseSpeedMbps('10000')).toBe(10_000_000)
+  })
+  it('非法输入返回 invalid', () => {
+    for (const t of ['0', '-1', 'abc', '1.2345', '10001', '0.0001']) expect(parseSpeedMbps(t)).toBe('invalid')
+  })
+  it('kbps 转文本', () => {
+    expect(speedKbpsToMbpsText(null)).toBe('')
+    expect(speedKbpsToMbpsText(50000)).toBe('50')
+    expect(speedKbpsToMbpsText(500)).toBe('0.5')
   })
 })

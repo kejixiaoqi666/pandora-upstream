@@ -44,6 +44,8 @@ type OrderSummaryRow struct {
 	ProviderName *string
 	// Method 是最近一笔收款的支付方式（payments.method，可空）；没有收款为 nil
 	Method *string
+	// ProviderPaymentID 是最近一笔收款的渠道单号（payments.provider_payment_id，非空列）；没有收款为 nil
+	ProviderPaymentID *string
 }
 
 // LockActiveIntent 读订单的在途意图（status='requires_action'）并 FOR NO KEY UPDATE；没有时 found=false。
@@ -126,18 +128,25 @@ type IntentFill struct {
 	RedirectURL string
 	FormFields  map[string]string
 	ProviderRef *string
+	// ExpiresAt 非空时同时改写意图的到期时间（渠道锁定收款数量的期限比默认的短，如链上 USDT 约 10 分钟）
+	ExpiresAt *time.Time
 }
 
 // FillPlaceholderIntent 把占位意图（requires_action 且 redirect_url 为空）补上收银台信息；返回是否更新到一行（0 行 = 占位已被作废）。
 func (r *Repo) FillPlaceholderIntent(ctx context.Context, id uuid.UUID, f IntentFill) (bool, error) {
+	cols := []string{"http_method", "redirect_url", "form_fields", "provider_ref", "updated_at"}
+	if f.ExpiresAt != nil {
+		cols = append(cols, "expires_at")
+	}
 	res := r.d.Conn(ctx).Model(&model.Intent{}).
 		Where("id = ? AND status = 'requires_action' AND redirect_url = ''", id).
-		Select("http_method", "redirect_url", "form_fields", "provider_ref", "updated_at").
+		Select(cols).
 		Updates(&model.Intent{
 			HTTPMethod:  f.HTTPMethod,
 			RedirectURL: f.RedirectURL,
 			FormFields:  f.FormFields,
 			ProviderRef: f.ProviderRef,
+			ExpiresAt:   f.ExpiresAt,
 			UpdatedAt:   time.Now(),
 		})
 	if err := mapErr(res.Error); err != nil {
@@ -278,7 +287,7 @@ func (r *Repo) IntentsByOrder(ctx context.Context, orderID uuid.UUID) ([]IntentR
 }
 
 // OrderSummaries 一条 SQL 取一批订单的摘要：HasIntent = 有任何意图；渠道取最近一笔收款的渠道，没有收款取最近一次意图的渠道；
-// Method 只取最近一笔收款的支付方式（收款只有成功一种状态），没有收款为 NULL。
+// Method、ProviderPaymentID 只取最近一笔收款的支付方式与渠道单号（收款只有成功一种状态），没有收款为 NULL。
 // 只返回至少有一个意图或一笔收款的订单。
 func (r *Repo) OrderSummaries(ctx context.Context, orderIDs []uuid.UUID) ([]OrderSummaryRow, error) {
 	if len(orderIDs) == 0 {
@@ -295,10 +304,11 @@ func (r *Repo) OrderSummaries(ctx context.Context, orderIDs []uuid.UUID) ([]Orde
 		       EXISTS (SELECT 1 FROM payment_intents pi WHERE pi.order_id = o.order_id) AS has_intent,
 		       COALESCE(pay_pp.code, intent_pp.code) AS provider_code,
 		       COALESCE(pay_pp.display_name, intent_pp.display_name) AS provider_name,
-		       latest_pay.method AS method
+		       latest_pay.method AS method,
+		       latest_pay.provider_payment_id AS provider_payment_id
 		FROM ids o
 		LEFT JOIN LATERAL (
-		  SELECT p.provider_id, p.method FROM payments p WHERE p.order_id = o.order_id ORDER BY p.paid_at DESC, p.id DESC LIMIT 1
+		  SELECT p.provider_id, p.method, p.provider_payment_id FROM payments p WHERE p.order_id = o.order_id ORDER BY p.paid_at DESC, p.id DESC LIMIT 1
 		) latest_pay ON true
 		LEFT JOIN payment_providers pay_pp ON pay_pp.id = latest_pay.provider_id
 		LEFT JOIN LATERAL (

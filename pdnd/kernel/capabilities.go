@@ -2,6 +2,8 @@ package kernel
 
 import (
 	"strings"
+
+	"github.com/aegispanel/nodeapi/protocols"
 )
 
 // Capability describes a protocol surface that is owned by Pandora
@@ -27,31 +29,14 @@ type Capability struct {
 // matrix. Callers may mutate the returned slices without changing the global
 // registry. A boundary is listed explicitly when a similar-looking transport
 // is intentionally rejected rather than silently delegated to a third-party
-// core.
+// core. The data comes from nodeapi/protocols (the single source of truth).
+// hy3、fless、fraw 于 2026-11-15 转正；投放仍受面板 proto_*_v1 能力门禁约束。
+// NativeCapabilities 返回 nodeapi/protocols 描述文件里的全部协议，不按 status 过滤。
 func NativeCapabilities() []Capability {
-	capabilities := []Capability{
-		{Protocol: "vless", Status: "stable-with-experimental-features", Networks: []string{"tcp", "ws", "httpupgrade", "grpc", "xhttp", "xhttp-h3", "mkcp"}, Security: []string{"none", "tls", "reality"}, Features: []string{"xhttp-stream", "xhttp-packet", "xudp-mux", "http2", "http3", "grpc-gzip", "reality-h3-experimental", "udp-forward", "xtls-rprx-vision", "xtls-rprx-vision-xudp", "reality-dest-fallback"}, Boundaries: []string{"external-reality-xhttp-h3-unverified", "reality-xhttp-h3-requires-explicit-opt-in"}},
-		{Protocol: "vmess", Networks: []string{"tcp", "ws", "httpupgrade", "grpc", "xhttp", "xhttp-h3", "mkcp"}, Security: []string{"none", "zero", "aes-128-gcm", "chacha20-poly1305", "auto"}, Features: []string{"mux", "xhttp-stream", "xhttp-packet", "http2", "http3", "grpc-gzip"}},
-		{Protocol: "trojan", Networks: []string{"tcp", "ws", "httpupgrade", "grpc", "mkcp"}, Security: []string{"tls", "reality"}, Features: []string{"http2", "grpc-gzip", "reality-tcp", "udp-forward", "reality-dest-fallback", "probe-fallback"}},
-		{Protocol: "shadowsocks", Networks: []string{"tcp", "udp"}, Features: []string{"classic-aead", "2022-aead", "2022-multi-user"}, Boundaries: []string{"2022-chacha20-poly1305-rejected"}},
-		{Protocol: "hysteria2", Networks: []string{"udp"}, Features: []string{"quic", "obfs", "udp-forward"}},
-		{Protocol: "tuic", Networks: []string{"udp"}, Features: []string{"quic", "congestion-control", "udp-forward"}},
-		{Protocol: "anytls", Networks: []string{"tcp"}, Features: []string{"tls", "multiplex", "udp-over-tcp", "probe-fallback"}},
-		{Protocol: "socks", Networks: []string{"tcp", "udp"}, Features: []string{"socks4", "socks4a", "socks5", "udp-associate"}},
-		{Protocol: "http", Networks: []string{"tcp"}, Features: []string{"http-connect", "http-forward"}},
-		{Protocol: "naive", Networks: []string{"tcp"}, Features: []string{"https-connect", "probe-fallback"}},
-		{Protocol: "shadowtls", Networks: []string{"tcp"}, Features: []string{"shadowtls-v3"}},
-		{Protocol: "mieru", Networks: []string{"tcp", "udp"}, Features: []string{"native-listener"}},
-		{Protocol: "juicity", Networks: []string{"udp"}, Features: []string{"quic", "tcp-forward", "udp-forward"}},
-	}
-	for i := range capabilities {
-		if capabilities[i].Status == "" {
-			capabilities[i].Status = "stable"
-		}
-		capabilities[i].Networks = append([]string(nil), capabilities[i].Networks...)
-		capabilities[i].Security = append([]string(nil), capabilities[i].Security...)
-		capabilities[i].Features = append([]string(nil), capabilities[i].Features...)
-		capabilities[i].Boundaries = append([]string(nil), capabilities[i].Boundaries...)
+	described := protocols.All()
+	capabilities := make([]Capability, len(described))
+	for i, p := range described {
+		capabilities[i] = Capability{Protocol: p.Name, Status: p.Status, Networks: p.Networks, Security: p.Security, Features: p.Features, Boundaries: p.Boundaries}
 	}
 	return capabilities
 }

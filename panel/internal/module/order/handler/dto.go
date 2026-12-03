@@ -15,7 +15,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/money"
 )
 
-// 金额一律整数分；JSON 形状对照前端 zod（portal/screens/common/orders.ts、quote-schema.ts）。
+// 金额一律整数分；JSON 形状对照前端 zod（customer/screens/common/orders.ts、quote-schema.ts）。
 
 // cents 把元换成分，记下第一处换算错误（金额超出 2 位小数是程序错误，对外 500）。
 type cents struct{ err error }
@@ -97,7 +97,7 @@ func intOrZero(n *int) int {
 }
 
 // ---------------------------------------------------------------------------
-// 门户：建单
+// 用户端：建单
 // ---------------------------------------------------------------------------
 
 // expectReq 是确认下单时带回的报价金额（分）。
@@ -152,6 +152,14 @@ type createRenewalRequest struct {
 
 // createStackRequest 是 POST /me/subscriptions/:id/stack；price_id 为空取套餐当前在售价。
 type createStackRequest = createRenewalRequest
+
+// createNodeOrderRequest 是 POST /me/node-orders：price_id 是节点商品的价格档；
+// subscription_id 选填，是节点放进哪一份（不填取到期最晚的那份合格的；续费沿用原来那份）。
+type createNodeOrderRequest struct {
+	PriceID        string `json:"price_id"`
+	SubscriptionID string `json:"subscription_id"`
+	checkoutReq
+}
 
 // createTopupRequest 是 POST /me/topups：金额是分。
 type createTopupRequest struct {
@@ -235,12 +243,14 @@ func topupReply(t service.TopupCreated) (idemsvc.Response, error) {
 }
 
 // ---------------------------------------------------------------------------
-// 门户：报价
+// 用户端：报价
 // ---------------------------------------------------------------------------
 
 // quoteRequest 是 POST /me/checkout/quote。
 type quoteRequest struct {
 	Action         string `json:"action"`
+	NodeProductID  string `json:"node_product_id"`
+	BoostBytes     *int64 `json:"boost_bytes"`
 	SubscriptionID string `json:"subscription_id"`
 	PlanID         string `json:"plan_id"`
 	CouponCode     string `json:"coupon_code"`
@@ -271,13 +281,23 @@ type creditDetailResponse struct {
 	TrafficLeft  int64 `json:"traffic_left"`
 	TrafficTotal int64 `json:"traffic_total"`
 	RatioPPM     int64 `json:"ratio_ppm"`
+	// Estimated 为真：本期付费合计不是本站实付（迁入的套餐）：按在售价估的，或 legacy_paid 时取自旧系统的实付
+	Estimated bool `json:"estimated"`
+	// LegacyPaid 为真：paid 是旧系统留档里最近一笔实付；estimated 为假时就是实付为 0（paid 为 0，没有可抵的钱）
+	LegacyPaid bool `json:"legacy_paid"`
+	// LegacyChain 为真：paid 是最近那张升级单顺着折抵追出来的，含被它换掉的那几单的实付，最多算原套餐一期价
+	LegacyChain bool `json:"legacy_chain"`
+	// Worth 是估算时按比例算出的抵扣（封顶前），非估算为 0；实际抵的是报价的 credit
+	Worth int64 `json:"worth"`
 }
 
 // quoteRowResponse 是一条报价：subtotal − discount − credit = total（不低于 0）。
 type quoteRowResponse struct {
 	SubscriptionID *string               `json:"subscription_id"`
 	PlanID         *string               `json:"plan_id"`
+	NodeProductID  *string               `json:"node_product_id"`
 	PriceID        *string               `json:"price_id"`
+	BoostBytes     *int64                `json:"boost_bytes"`
 	Interval       string                `json:"interval"`
 	IntervalCount  int                   `json:"interval_count"`
 	ValidityDays   *int                  `json:"validity_days"`
@@ -287,13 +307,19 @@ type quoteRowResponse struct {
 	CouponError    *string               `json:"coupon_error"`
 	Credit         int64                 `json:"credit"`
 	CreditDetail   *creditDetailResponse `json:"credit_detail"`
-	Total          int64                 `json:"total"`
-	Refund         int64                 `json:"refund"`
-	WithBalance    balanceSplitResponse  `json:"with_balance"`
-	WithoutBalance balanceSplitResponse  `json:"without_balance"`
-	PeriodStart    *time.Time            `json:"period_start"`
-	PeriodEnd      *time.Time            `json:"period_end"`
-	PreviousEnd    *time.Time            `json:"previous_end"`
+	// ExtendDays 抵扣超出新价的部分折成的天数，已含在 period_end 里；没有时为 0
+	ExtendDays     int                  `json:"extend_days"`
+	Total          int64                `json:"total"`
+	Refund         int64                `json:"refund"`
+	WithBalance    balanceSplitResponse `json:"with_balance"`
+	WithoutBalance balanceSplitResponse `json:"without_balance"`
+	PeriodStart    *time.Time           `json:"period_start"`
+	PeriodEnd      *time.Time           `json:"period_end"`
+	PreviousEnd    *time.Time           `json:"previous_end"`
+	// RenewalNeedsPlan 只在独立节点续费报价上可能为真：续了节点也用不上，结算处按 RenewalNeedsPlanReason 提示（文案在前端 quote-schema.ts）
+	RenewalNeedsPlan bool `json:"renewal_needs_plan"`
+	// RenewalNeedsPlanReason 为 no_live_plan（名下没有能用的那份，第 90 项）或 traffic_used_up（原来那份最后一期流量用完，第 91 项）；不提示时为 null
+	RenewalNeedsPlanReason *string `json:"renewal_needs_plan_reason"`
 }
 
 // quoteResponse 是报价响应。
@@ -326,23 +352,31 @@ func quoteFrom(q service.QuoteResult) (quoteResponse, error) {
 	}
 	for _, r := range q.Quotes {
 		row := quoteRowResponse{
-			SubscriptionID: idStr(r.SubscriptionID),
-			PlanID:         idStr(r.PlanID),
-			PriceID:        idStr(r.PriceID),
-			Interval:       r.Interval,
-			IntervalCount:  r.IntervalCount,
-			ValidityDays:   r.ValidityDays,
-			Subtotal:       cc.of(r.Subtotal),
-			Discount:       cc.of(r.Discount),
-			CouponError:    r.CouponError,
-			Credit:         cc.of(r.Credit),
-			Total:          cc.of(r.Total),
-			Refund:         cc.of(r.Refund),
-			WithBalance:    balanceSplitFrom(&cc, r.WithBalance),
-			WithoutBalance: balanceSplitFrom(&cc, r.WithoutBalance),
-			PeriodStart:    r.PeriodStart,
-			PeriodEnd:      r.PeriodEnd,
-			PreviousEnd:    r.PreviousEnd,
+			SubscriptionID:   idStr(r.SubscriptionID),
+			PlanID:           idStr(r.PlanID),
+			NodeProductID:    idStr(r.NodeProductID),
+			PriceID:          idStr(r.PriceID),
+			BoostBytes:       r.BoostBytes,
+			Interval:         r.Interval,
+			IntervalCount:    r.IntervalCount,
+			ValidityDays:     r.ValidityDays,
+			Subtotal:         cc.of(r.Subtotal),
+			Discount:         cc.of(r.Discount),
+			CouponError:      r.CouponError,
+			Credit:           cc.of(r.Credit),
+			ExtendDays:       r.ExtendDays,
+			Total:            cc.of(r.Total),
+			Refund:           cc.of(r.Refund),
+			WithBalance:      balanceSplitFrom(&cc, r.WithBalance),
+			WithoutBalance:   balanceSplitFrom(&cc, r.WithoutBalance),
+			PeriodStart:      r.PeriodStart,
+			PeriodEnd:        r.PeriodEnd,
+			PreviousEnd:      r.PreviousEnd,
+			RenewalNeedsPlan: r.RenewalNotice != "",
+		}
+		if r.RenewalNotice != "" {
+			reason := string(r.RenewalNotice)
+			row.RenewalNeedsPlanReason = &reason
 		}
 		if r.CouponCode != nil {
 			row.Coupon = &quoteCouponResponse{Code: *r.CouponCode}
@@ -355,6 +389,10 @@ func quoteFrom(q service.QuoteResult) (quoteResponse, error) {
 				TrafficLeft:  d.TrafficLeft,
 				TrafficTotal: d.TrafficTotal,
 				RatioPPM:     d.RatioPPM,
+				Estimated:    d.Estimated,
+				LegacyPaid:   d.LegacyPaid,
+				LegacyChain:  d.LegacyChain,
+				Worth:        cc.of(d.Worth),
 			}
 		}
 		out.Quotes = append(out.Quotes, row)
@@ -392,7 +430,7 @@ func landingsFrom(l service.Landings) landingsResponse {
 }
 
 // ---------------------------------------------------------------------------
-// 门户：支付、取消、查单
+// 用户端：支付、取消、查单
 // ---------------------------------------------------------------------------
 
 // payRequest 是 POST /orders/:id/pay。
@@ -411,6 +449,20 @@ type payResponse struct {
 	Amount      int64             `json:"amount"`    // 这次要付的总额（含手续费），分
 	Surcharge   int64             `json:"surcharge"` // amount 里包含的支付手续费，分
 	Reused      bool              `json:"reused"`
+	// Display 只在链上 USDT 一类要在页内显示付款信息的渠道上有（收款地址、数量、链、到期）
+	Display *payDisplay `json:"display,omitempty"`
+}
+
+// payDisplay 是页内显示的链上付款信息；amount 是币的数量，字符串原样，别当浮点处理。
+type payDisplay struct {
+	Address   string     `json:"address"`
+	Amount    string     `json:"amount"`
+	Token     string     `json:"token"`
+	Network   string     `json:"network"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Expired   bool       `json:"expired"`
+	// QR 是收款地址的二维码（data:image/png;base64,…，内容只有地址），画不出来时缺席
+	QR string `json:"qr,omitempty"`
 }
 
 func payFrom(r paymentsvc.IntentResult) (payResponse, error) {
@@ -427,6 +479,14 @@ func payFrom(r paymentsvc.IntentResult) (payResponse, error) {
 		Amount:      cc.of(r.Amount),
 		Surcharge:   cc.of(r.Surcharge),
 		Reused:      r.Reused,
+	}
+	if d := r.Display; d != nil {
+		pd := payDisplay{Address: d.Address, Amount: d.Amount, Token: d.Token, Network: d.Network, Expired: d.Expired, QR: r.DisplayQR}
+		if !d.ExpiresAt.IsZero() {
+			exp := d.ExpiresAt
+			pd.ExpiresAt = &exp
+		}
+		out.Display = &pd
 	}
 	return out, cc.err
 }
@@ -478,7 +538,7 @@ func queryFrom(q service.QueryResult) queryResponse {
 }
 
 // ---------------------------------------------------------------------------
-// 门户：我的订单
+// 用户端：我的订单
 // ---------------------------------------------------------------------------
 
 // myOrderRowResponse 是「我的订单」的一行：前端 zod 里 optional 的字段一律 omitempty。
@@ -519,7 +579,7 @@ type myOrdersResponse struct {
 	Counts myOrderCountsResponse `json:"counts"`
 }
 
-// myOrderItemResponse 是详情里的一条订单行。PlanID、PriceID 让门户「改用余额付」时按同样的套餐与价格档重新下单；充值单为 null。
+// myOrderItemResponse 是详情里的一条订单行。PlanID、PriceID 让用户端「改用余额付」时按同样的套餐与价格档重新下单；充值单为 null。
 type myOrderItemResponse struct {
 	Name       string  `json:"name"`
 	Quantity   int     `json:"quantity"`

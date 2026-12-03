@@ -2,6 +2,8 @@ import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
 import { accessResponse, auditResponse, clusterDisabled, clustersResponse, switchesResponse, type Cluster } from '../src/admin/screens/security/schemas'
+import { overseasResponse } from '../src/admin/screens/security/overseas'
+import { ringsResponse } from '../src/admin/screens/security/rings'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin security and operations', () => {
@@ -16,13 +18,6 @@ describe('mock api · admin security and operations', () => {
 
   const call = (method: string, path: string, body?: unknown, key?: string) => mockFetch(base, auth, method, path, body, key)
   const json = async (res: Response) => (await res.json()) as Record<string, unknown>
-  const expireAndReauth = async () => {
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    return async () => {
-      const res = await call('POST', '/v1/auth/reauth', { password: MOCK_ACCOUNTS.admin.password })
-      auth = bearer(((await res.json()) as { access_token: string }).access_token)
-    }
-  }
   const audit = async (query = '') => auditResponse.parse(await json(await call('GET', `/v1/audit${query}`)))
   const clusters = async (all = false) => clustersResponse.parse(await json(await call('GET', `/v1/ip-clusters${all ? '?include_reviewed=1' : ''}`))).clusters
 
@@ -52,10 +47,7 @@ describe('mock api · admin security and operations', () => {
     expect((await audit(`?q=${target.resource_id}`)).events.map((e) => e.id)).toContain(target.id)
   })
 
-  it('exports CSV after reauth, validates dates and records the export itself', async () => {
-    const reauth = await expireAndReauth()
-    expect(await json(await call('GET', '/v1/audit/export'))).toMatchObject({ error: { code: 'reauth_required' } })
-    await reauth()
+  it('exports CSV, validates dates and records the export itself', async () => {
     expect(await json(await call('GET', '/v1/audit/export?from=2026-13-01'))).toMatchObject({ error: { code: 'validation_failed', fields: { from: '日期格式应为 YYYY-MM-DD' } } })
     expect(await json(await call('GET', '/v1/audit/export?from=2026-09-02&to=2026-09-01'))).toMatchObject({ error: { fields: { to: '结束日期不能早于开始日期' } } })
 
@@ -70,7 +62,7 @@ describe('mock api · admin security and operations', () => {
     expect(lines.slice(1).every((l) => l.split(',')[3]!.startsWith('user.'))).toBe(true)
 
     const latest = (await audit('?action=audit.export')).events[0]!
-    expect(latest).toMatchObject({ actor_email: MOCK_ACCOUNTS.admin.email, auth_context: 'reauth' })
+    expect(latest).toMatchObject({ actor_email: MOCK_ACCOUNTS.admin.email, auth_context: 'session' })
   })
 
   it('merges audit and fetch rows into the access log with Go categories and validation', async () => {
@@ -104,6 +96,68 @@ describe('mock api · admin security and operations', () => {
     expect((accessResponse.parse(await json(await call('GET', '/v1/access-log?limit=2&offset=1')))).items).toHaveLength(2)
   })
 
+  it('merges guard hits as the blocked segment (only real dispositions, owner by token)', async () => {
+    const blocked = accessResponse.parse(await json(await call('GET', '/v1/access-log?category=blocked&limit=200'))).items
+    expect(blocked.length).toBeGreaterThan(0)
+    expect(blocked.every((i) => i.category === 'blocked' && i.action?.startsWith('guard.') && ['blocked', 'honeypot', 'challenged'].includes(i.outcome ?? '') && Boolean(i.reason))).toBe(true)
+    const owned = blocked.find((i) => i.user_id)!
+    expect(owned.user_email).toBeTruthy()
+    const mine = accessResponse.parse(await json(await call('GET', `/v1/access-log?category=blocked&user=${owned.user_id}&limit=200`))).items
+    expect(mine.length).toBeGreaterThan(0)
+    expect(mine.every((i) => i.user_id === owned.user_id)).toBe(true)
+    // 「仅错误」带上被拦截的；只看成功时没有
+    const errors = accessResponse.parse(await json(await call('GET', '/v1/access-log?outcome=error&limit=200'))).items
+    expect(errors.some((i) => i.category === 'blocked')).toBe(true)
+    const ok = accessResponse.parse(await json(await call('GET', '/v1/access-log?category=blocked&outcome=success&limit=200'))).items
+    expect(ok).toHaveLength(0)
+  })
+
+  it('links accounts into rings by signup IP and same device + IP', async () => {
+    const r = ringsResponse.parse(await json(await call('GET', '/v1/risk/rings')))
+    expect(r.total).toBe(r.rings.length)
+    expect(r.accounts).toBe(r.rings.reduce((n, x) => n + x.size, 0))
+    // 种子：第 7、19 位同 iPhone 同 IP，第 19、33 位同 Windows 同 IP，三人一伙；第 40 位同款 iPhone 换了 IP，不在里面
+    const devRing = r.rings.find((x) => x.links.some((l) => l.kind === 'device_ip' && l.ip === '198.51.100.247'))!
+    expect(devRing.links.filter((l) => l.kind === 'device_ip')).toHaveLength(2)
+    expect(devRing.size).toBeGreaterThanOrEqual(3)
+    for (const ring of r.rings) {
+      expect(ring.size).toBeGreaterThanOrEqual(2)
+      expect(ring.links.every((l) => l.accounts >= 2)).toBe(true)
+    }
+  })
+
+  it('lists overseas signups from registration audit rows', async () => {
+    expect(await json(await call('GET', '/v1/risk/overseas?window=1y'))).toMatchObject({ error: { fields: { window: '只支持 7d、30d 或 90d' } } })
+    const r = overseasResponse.parse(await json(await call('GET', '/v1/risk/overseas?window=90d')))
+    expect(r.window).toBe('90d')
+    expect(r.items.length).toBeGreaterThan(0)
+    expect(r.overseas).toBe(r.items.length)
+    expect(r.countries.reduce((n, c) => n + c.accounts, 0)).toBe(r.overseas)
+    expect(r.converted).toBe(r.items.filter((i) => i.converted).length)
+    for (const it of r.items) {
+      expect(['中国', '香港', '澳门']).not.toContain(it.geo.split(' ')[0])
+      expect(it.converted).toBe(it.traffic_used !== null && it.traffic_used >= 2 ** 30)
+    }
+    // 画像里的「境外注册」与这份名单同口径
+    const p = await json(await call('GET', `/v1/users/${r.items[0]!.user_id}/profile`))
+    expect(p).toMatchObject({ registered_overseas: true, registered_geo: r.items[0]!.geo })
+  })
+
+  it('exports the access log with the list filter and audits it', async () => {
+    expect(await json(await call('GET', '/v1/access-log/export?category=http'))).toMatchObject({ error: { fields: { category: '不认识的分类' } } })
+    const listed = accessResponse.parse(await json(await call('GET', '/v1/access-log?ip=198.51.100.18&limit=200'))).items
+    const res = await call('GET', '/v1/access-log/export?ip=198.51.100.18')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="access-log.csv"')
+    const lines = (await res.text()).replace(/^\ufeff/, '').trim().split('\n')
+    expect(lines[0]).toBe('时间（UTC）,分类,动作,结果,来源 IP,归属地,网络类型,账号,账号 ID,被试账号,客户端')
+    // 导出前列表里的行数 = 导出行数（导出本身那条审计是管理员 IP，不在这个筛选里）
+    expect(lines.length - 1).toBe(listed.length)
+    expect(lines.slice(1).every((l) => l.split(',')[4] === '198.51.100.18')).toBe(true)
+    const latest = (await audit('?action=security.access_exported')).events[0]!
+    expect(latest.resource_type).toBe('access_log')
+  })
+
   it('lists clusters without fresh normal reviews, rates datacenters high and marks clusters normal', async () => {
     const open = await clusters()
     const everything = await clusters(true)
@@ -125,15 +179,12 @@ describe('mock api · admin security and operations', () => {
     expect((await clusters()).some((c) => c.key === low.key)).toBe(false)
   })
 
-  it('disables cluster members after reauth, skips staff and the already disabled, and replays', async () => {
+  it('disables cluster members, skips staff and the already disabled, and replays', async () => {
     const withStaff = (await clusters()).find((c) => c.ip === '198.51.100.24')!
     const big = (await clusters()).find((c) => c.ip === '198.51.100.18')!
     const ids = (c: Cluster) => c.users.map((u) => u.id)
     const path = (c: Cluster) => `/v1/ip-clusters/${c.key}/disable-accounts`
 
-    const reauth = await expireAndReauth()
-    expect(await json(await call('POST', path(big), { user_ids: ids(big), reason: '同一出口批量注册' }, 'dis-1'))).toMatchObject({ error: { code: 'reauth_required' } })
-    await reauth()
     expect((await call('POST', path(big), { user_ids: ids(big), reason: '同一出口批量注册' }))).toHaveProperty('status', 400)
     expect(await json(await call('POST', path(big), { user_ids: ['nope'], reason: '短' }, 'dis-bad'))).toMatchObject({ error: { fields: { reason: '原因必须为 5 到 500 字', user_ids: '包含无效的账号 ID' } } })
     expect(await json(await call('POST', path(big), { user_ids: [], reason: '同一出口批量注册' }, 'dis-empty'))).toMatchObject({ error: { fields: { user_ids: '请选择 1 到 200 个账号' } } })
@@ -165,8 +216,14 @@ describe('mock api · admin security and operations', () => {
   it('orders switches by code and refuses what the database constraints refuse', async () => {
     const raw = await json(await call('GET', '/v1/switches'))
     const list = switchesResponse.parse(raw).switches
-    expect(list).toHaveLength(5)
-    expect(list.map((s) => s.code)).toEqual(['admin.writes', 'auth.registration', 'billing.checkout', 'marketing.giftcard.redeem', 'notify.email'])
+    expect(list).toHaveLength(15)
+    expect(list.map((s) => s.code)).toEqual(['admin.writes', 'auth.registration', 'billing.checkout', 'marketing.giftcard.redeem', 'node.geosite_fetch', 'notify.defense_telegram', 'notify.email', 'release.billing.node_shop', 'release.billing.onchain', 'release.billing.traffic_boost', 'release.security.insider_group', 'release.subscription.legacy_link', 'security.access_evidence', 'security.device_probe', 'security.ip_intel_fetch'])
+    // 00209：会留下用户行踪或出网的三项，新装是暂停的
+    expect(list.filter((s) => s.code.startsWith('security.')).every((s) => !s.enabled && s.reason)).toBe(true)
+    // 00206：域名分类数据下载种成开
+    expect(list.find((s) => s.code === 'node.geosite_fetch')).toEqual({ code: 'node.geosite_fetch', enabled: true, reason: null })
+    // 00171：防御告警发 Telegram 种成关
+    expect(list.find((s) => s.code === 'notify.defense_telegram')).toEqual({ code: 'notify.defense_telegram', enabled: false, reason: '缺省关闭，管理员确认后在后台打开' })
     // 00064 取消 essential：原始响应里也不该有这个键（zod 解析会丢掉多余的键，所以看 raw）
     expect(JSON.stringify(raw)).not.toContain('essential')
     // R102：三个没有代码读取的开关已从种子删除
@@ -174,9 +231,6 @@ describe('mock api · admin security and operations', () => {
     // 00064：三个核心项没有代码读取，已删除
     expect(list.some((s) => ['auth.login', 'subscription.renewal', 'client.config_sync'].includes(s.code))).toBe(false)
 
-    const reauth = await expireAndReauth()
-    expect(await json(await call('POST', '/v1/switches/billing.checkout', { enabled: false, reason: '渠道故障' }))).toMatchObject({ error: { code: 'reauth_required' } })
-    await reauth()
     expect(await json(await call('POST', '/v1/switches/billing.checkout', { enabled: false, reason: '  ' }))).toMatchObject({ error: { code: 'conflict', message: '开关 billing.checkout 不允许该操作：关闭开关必须填写原因' } })
     expect((await call('POST', '/v1/switches/nope', { enabled: true, reason: '' })).status).toBe(404)
     expect((await call('POST', '/v1/switches/billing.checkout', { enabled: false, reason: '渠道故障', note: 1 })).status).toBe(400)

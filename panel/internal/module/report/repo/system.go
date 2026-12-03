@@ -28,3 +28,23 @@ SELECT pg_database_size(current_database()) AS size_bytes,
 	}
 	return out, nil
 }
+
+// TableSizeRow 是一张表连同索引与 TOAST 的总占用。
+type TableSizeRow struct {
+	Name  string `gorm:"column:name"`
+	Bytes int64  `gorm:"column:bytes"`
+}
+
+// TableSizes 读 public 下每张表的总占用（只查系统目录与大小函数，不读任何业务行），从大到小。
+func (r *Repo) TableSizes(ctx context.Context) ([]TableSizeRow, error) {
+	var out []TableSizeRow
+	err := r.d.Conn(ctx).Raw(`
+SELECT c.relname AS name, pg_total_relation_size(c.oid) AS bytes
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+ ORDER BY bytes DESC, name`).Scan(&out).Error
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return out, nil
+}

@@ -73,7 +73,7 @@ export function RouteGroupPanel({ group }: { group: RouteGroup }) {
       <ConfirmModal
         open={removing}
         title={`删除路由组「${group.name}」？`}
-        body={`组内 ${group.outbound_count} 个出站与 ${group.rule_count} 条规则一并删除，${group.members.length} 个节点退回只用全局与私有路由并重新发布；节点的规则若还指向组内出站会被拒绝。需要重新验证身份。`}
+        body={`组内 ${group.outbound_count} 个出站与 ${group.rule_count} 条规则一并删除，${group.members.length} 个节点退回只用全局与私有路由并重新发布；节点的规则若还指向组内出站会被拒绝。`}
         confirmLabel="删除"
         tone="danger"
         onConfirm={() => {
@@ -131,7 +131,7 @@ function GroupEditor({ group, data, actions }: { group: RouteGroup; data: GroupR
       <ConfirmModal
         open={confirming !== null}
         title="发布路由到组内节点？"
-        body={`${(confirming?.routes as unknown[] | undefined)?.length ?? 0} 条规则会下发到组内 ${group.members.length} 个节点；离线节点上线后拉到同一份。需要重新验证身份。`}
+        body={`${(confirming?.routes as unknown[] | undefined)?.length ?? 0} 条规则会下发到组内 ${group.members.length} 个节点；离线节点上线后拉到同一份。`}
         confirmLabel="发布"
         onConfirm={() => {
           if (confirming) publish.mutate(confirming)

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/module/identity/model"
@@ -205,9 +204,9 @@ func (s *Service) enqueueGeneration(ctx context.Context, id uuid.UUID, attempts 
 func normalizeGenerateInput(in GenerateInput) (GenerateInput, error) {
 	in.EmailPrefix = strings.ToLower(strings.TrimSpace(in.EmailPrefix))
 	in.EmailDomain = strings.ToLower(strings.TrimSpace(in.EmailDomain))
-	reason, ok := cleanText(in.Reason)
+	reason, ok := optionalReason(in.Reason)
 	if !ok {
-		return in, errs.Invalid(map[string]string{"reason": "请写清生成原因，5 到 500 个字"})
+		return in, errReasonTooLong()
 	}
 	in.Reason = reason
 
@@ -226,10 +225,6 @@ func normalizeGenerateInput(in GenerateInput) (GenerateInput, error) {
 	if reservedEmail("x@" + in.EmailDomain) {
 		return in, errs.Invalid(map[string]string{
 			"email_domain": "这个域名留给已注销账号，不能用"})
-	}
-	if n := utf8.RuneCountInString(in.Reason); n < 5 || n > 500 {
-		return in, errs.Invalid(map[string]string{
-			"reason": "请写清生成原因，5 到 500 个字"})
 	}
 	return in, nil
 }
@@ -305,9 +300,9 @@ func randomPassword() (string, error) {
 	for i, v := range b {
 		out[i] = alphabet[int(v)%len(alphabet)]
 	}
-	out[0] = 'A' + byte(int(b[0])%26)
-	out[1] = 'a' + byte(int(b[1])%26)
-	out[2] = '2' + byte(int(b[2])%8)
+	out[0] = 'A' + b[0]%26
+	out[1] = 'a' + b[1]%26
+	out[2] = '2' + b[2]%8
 	return string(out), nil
 }
 

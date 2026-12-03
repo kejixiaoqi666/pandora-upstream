@@ -39,7 +39,7 @@ func (r *pluginRec) Emit(_ context.Context, event, key string, payload any) erro
 func TestPluginUserRegistered(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	admin := e.mkUser(t, ctx, uniqEmail(t, "plugadmin"), "Passw0rdLong1")
 	setRegistration(t, asAdmin(ctx, admin.ID), e.settings, settingssvc.RegistrationOpen, false)
 
@@ -69,12 +69,12 @@ func TestPluginUserRegistered(t *testing.T) {
 }
 
 // 事件写不进去时注册失败、错误原样带回。ctx 是回滚型事务（service 的 tx.Do 会加入它），这里看不出回滚本身；
-// 「事件与业务同生共死」由 plugin 模块的 TestPGEmitRollsBackWithBusiness 在真提交下验证。
+// 「事件与业务同生共死」由 webhook 模块的 TestPGEmitRollsBackWithBusiness 在真提交下验证。
 func TestPluginUserRegisteredEmitError(t *testing.T) {
 	e, ctx := newEnv(t)
 	emitErr := errors.New("emit failed")
 	rec := &pluginRec{err: emitErr}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	admin := e.mkUser(t, ctx, uniqEmail(t, "plugfail"), "Passw0rdLong1")
 	setRegistration(t, asAdmin(ctx, admin.ID), e.settings, settingssvc.RegistrationOpen, false)
 

@@ -17,10 +17,10 @@ func TestOpenTicketStatsPG(t *testing.T) {
 	u1 := e.mkUser(t, ctx, nil)
 	u2 := e.mkUser(t, ctx, nil)
 
-	// urgent 优先级，留在待处理队列
+	// high 优先级（支付类），留在待处理队列
 	_, err = e.svc.Create(asUser(ctx, u1), CreateInput{
-		Body:     createBody("urgent"),
-		Category: "abuse",
+		Body:     createBody("high"),
+		Category: "billing",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -28,12 +28,12 @@ func TestOpenTicketStatsPG(t *testing.T) {
 	// 消息只追加、不能改时刻；now 取现在 + 1 小时，刚建的单就已等了约 3600 秒
 
 	// 普通优先级，建完即 resolved，不计入待处理
-	tkNorm, err := e.svc.Create(asUser(ctx, u2), CreateInput{Body: createBody("norm")})
+	tkNorm, err := e.svc.Create(asUser(ctx, u2), CreateInput{Category: "other", Body: createBody("norm")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := e.exec(ctx,
-		`UPDATE tickets SET status = 'resolved', resolved_at = now() WHERE id = ?`, tkNorm.ID); err != nil {
+		`UPDATE tickets SET status = 'resolved', resolved_at = now(), closed_at = now(), closed_reason = 'agent_closed' WHERE id = ?`, tkNorm.ID); err != nil {
 		t.Fatal(err)
 	}
 

@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
 	"github.com/aegispanel/aegis/internal/module/support/model"
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 )
 
@@ -38,6 +40,12 @@ func (s *Service) escalateOverdue(ctx context.Context, reply func(int) (idemsvc.
 		rows, err := s.repo.EscalateOverdue(ctx, now, EscalateBatch)
 		if err != nil {
 			return err
+		}
+		// 升级只写 escalated_at 与优先级、不改状态；SQL 只挑 open 的单，这里确认来源状态在表里：对不上整批回滚
+		for _, r := range rows {
+			if !CanTransition(r.BeforeStatus, StatusOpen) {
+				return errs.Wrap(errs.Internal, fmt.Errorf("工单状态机不允许 %s -> %s", r.BeforeStatus, StatusOpen))
+			}
 		}
 		if len(rows) == 0 {
 			n = 0

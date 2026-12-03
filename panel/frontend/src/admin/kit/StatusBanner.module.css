@@ -1,0 +1,75 @@
+/* 详情页顶部状态横幅：一句话说现在怎么样、下一步去哪 */
+
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.text strong {
+  font-size: 14px;
+}
+
+.text span {
+  color: var(--text-2);
+}
+
+.action {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--info);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.action:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ok {
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
+}
+
+.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+
+.danger {
+  border-color: var(--danger-line);
+  background: var(--danger-soft);
+}
+
+.info {
+  border-color: var(--info-line);
+  background: var(--info-soft);
+}
+
+.neutral {
+  background: var(--surface);
+}

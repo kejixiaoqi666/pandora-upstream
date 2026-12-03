@@ -22,6 +22,7 @@ import {
   providers,
   providerSecrets,
   providerView,
+  stampSecrets,
   paymentSettings,
   PUBLIC_BASE_URL,
   effectiveNotifyBase,
@@ -37,7 +38,9 @@ import { plans } from './plans-store.ts'
 import { userStore } from './users.ts'
 
 const STATUSES = ['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired']
-const LATE = ['', 'suspense', 'applied']
+// 照 Go 的 order service `FilterKinds`
+const KINDS = ['new', 'renewal', 'upgrade', 'stack', 'topup', 'traffic_reset', 'node', 'boost']
+const LATE = ['', 'suspense', 'applied', 'refunded']
 const chars = (v: unknown) => (typeof v === 'string' ? [...v.trim()].length : 0)
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const BAD_JSON = err(400, 'bad_request', '请求体不是合法的 JSON')
@@ -46,12 +49,16 @@ const purchaseLimits = { max_unpaid_orders: 0, max_subscriptions: 0 }
 
 // ---- 支付渠道写入：照 billing/provider_admin.go / dto.go ----
 // 用户 2026-10-07 定：易支付只出支付宝和微信
-const EPAY_METHODS = ['alipay', 'wxpay']
-const ONLINE_ADAPTERS = ['epay', 'btcpay', 'coinpayments'] as const
+// 支付类型自由填写（与 Go 的 ValidEpayMethod 同口径）
+const METHOD_CODE = /^[a-z][a-z0-9_]*([.][a-z0-9_]+)?$/
+const validMethod = (m: string) => m.length <= 32 && m !== 'offline' && METHOD_CODE.test(m)
+const ONLINE_ADAPTERS = ['epay', 'btcpay', 'coinpayments', 'coinbase'] as const
 const COINPAYMENTS_DEFAULT = 'https://a-api.coinpayments.net'
+const COINBASE_DEFAULT = 'https://api.commerce.coinbase.com'
 const PROVIDER_SETTINGS = [
   'display_name',
   'base_url',
+  'notify_domain',
   'submit_path',
   'api_path',
   'methods',
@@ -80,7 +87,7 @@ function parseURL(raw: string): URL | null {
 interface ProviderSettings {
   config: Pick<
     Provider,
-    'display_name' | 'base_url' | 'submit_path' | 'api_path' | 'methods' | 'default_method' | 'allow_private_host' | 'fee_fixed' | 'fee_percent'
+    'display_name' | 'base_url' | 'notify_domain' | 'submit_path' | 'api_path' | 'methods' | 'default_method' | 'allow_private_host' | 'fee_fixed' | 'fee_percent'
   >
   min_amount: number | null
   fee_fixed: number
@@ -118,6 +125,7 @@ function providerSettings(body: Json, adapter: string): { ok: ProviderSettings }
   const allow = body.allow_private_host === true
   let base_url = str(body.base_url).trim().replace(/\/+$/, '')
   if (adapter === 'coinpayments' && !base_url) base_url = COINPAYMENTS_DEFAULT.replace(/\/+$/, '')
+  if (adapter === 'coinbase' && !base_url) base_url = COINBASE_DEFAULT
   const needBase = adapter === 'epay' || adapter === 'btcpay'
   const url = base_url ? parseURL(base_url) : null
   if (needBase) {
@@ -127,6 +135,12 @@ function providerSettings(body: Json, adapter: string): { ok: ProviderSettings }
   } else if (base_url) {
     if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.search || url.hash || url.username) f.base_url = '请填写完整的站点地址，如 https://pay.example.com'
     else if (url.protocol !== 'https:' && !allow) f.base_url = '站点地址必须使用 https'
+  }
+  const notify_domain = str(body.notify_domain).trim().replace(/\/+$/, '').toLowerCase()
+  if (notify_domain) {
+    const nu = parseURL(notify_domain)
+    if (!nu || nu.pathname !== '/' || nu.search || nu.hash || nu.username || notify_domain.length > 200) f.notify_domain = '请填写完整的域名地址，如 https://pay-cb.example.com，不带路径'
+    else if (nu.protocol !== 'https:' && !allow) f.notify_domain = '通知域名必须使用 https'
   }
   let submit_path = ''
   let api_path = ''
@@ -139,12 +153,12 @@ function providerSettings(body: Json, adapter: string): { ok: ProviderSettings }
     api_path = paths.api_path
     const raw = Array.isArray(body.methods) ? body.methods.map((m) => str(m).trim()) : []
     for (const m of raw) {
-      if (!EPAY_METHODS.includes(m)) f.methods = '支付方式只能从支付宝、微信支付中选'
+      if (!validMethod(m)) f.methods = '支付类型写成小写字母开头的代号，如 alipay、wxpay、usdt.binance（只含小写字母、数字、下划线，至多一个点）'
       else if (!methods.includes(m)) methods.push(m)
     }
-    if (methods.length === 0 && !f.methods) f.methods = '至少选一种支付方式'
+    if (methods.length === 0 && !f.methods) f.methods = '至少填一种支付类型'
     default_method = str(body.default_method).trim() || (methods[0] ?? '')
-    if (!f.methods && !methods.includes(default_method)) f.default_method = '默认方式必须是已勾选的方式之一'
+    if (!f.methods && !methods.includes(default_method)) f.default_method = '默认方式必须是已填类型之一'
   }
   const min_amount = typeof rawMin === 'number' && rawMin !== 0 ? rawMin : null
   if (min_amount !== null && (min_amount < 1 || min_amount > 100_000)) f.min_amount = '最低付款额需在 ¥0.01 到 ¥1000.00 之间'
@@ -164,6 +178,7 @@ function providerSettings(body: Json, adapter: string): { ok: ProviderSettings }
       config: {
         display_name,
         base_url,
+        notify_domain,
         submit_path,
         api_path,
         methods,
@@ -232,6 +247,29 @@ const isOneTime = (plan: unknown, price?: { billing_interval: string }) => (plan
 export const billing: MockModule = {
   routes: {
     // ---- 订单 ---------------------------------------------------------------
+    // 迁入的旧站订单（只读留档，Go order handler/legacy.go）：种子挂在用户表第 1 位（userStore[0]）名下，
+    // 用户详情「历史订单」页签按 user_id 读；user_id 乱填同 Go 回 422 fields.user_id，新的在前、按 limit / offset 分页
+    'GET /v1/legacy-orders': (ctx) => {
+      const owner = userStore[0]!
+      const row = (n: number, trade_no: string, kind: string, status: string, period: string, total: number, extra: Partial<Record<'discount_amount' | 'handling_amount' | 'balance_amount' | 'commission_amount', number>>, payment_name: string | null, created_at: string, paid_at: string | null) => ({
+        id: `0190a000-0000-7000-8000-00000000000${n}`, trade_no, kind, status, plan_name: '年卡', period, total_amount: total,
+        discount_amount: 0, handling_amount: 0, balance_amount: 0, commission_amount: 0, ...extra,
+        payment_name, created_at, paid_at, user_id: owner.id, user_email: owner.email,
+      })
+      const rows = [
+        row(1, '2025090712300011223', 'renewal', 'completed', 'yearly', 9900, { discount_amount: 1000, balance_amount: 1200, commission_amount: 990 }, '支付宝', '2025-09-07T04:30:00Z', '2025-09-07T04:31:00Z'),
+        row(2, '2025061009100055412', 'reset_traffic', 'completed', 'reset_traffic', 500, {}, '微信支付', '2025-06-10T01:10:00Z', '2025-06-10T01:12:00Z'),
+        row(3, '2025030115200099887', 'new', 'cancelled', 'monthly', 1500, {}, null, '2025-03-01T07:20:00Z', null),
+      ]
+      const userId = (ctx.query.get('user_id') ?? '').trim()
+      if (userId && !isUuid(userId)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { user_id: '格式不正确' })
+      const q = (ctx.query.get('q') ?? '').toLowerCase()
+      const hit = rows.filter((r) => (!q || r.trade_no.includes(q) || r.user_email.includes(q)) && (!userId || r.user_id === userId))
+      const limit = Number(ctx.query.get('limit') ?? 50) || 50
+      const offset = Number(ctx.query.get('offset') ?? 0) || 0
+      ctx.send(200, { orders: hit.slice(offset, offset + limit), total: hit.length })
+    },
+
     'GET /v1/orders': (ctx) => {
       const qs = ctx.query
       const statuses = (qs.get('status') ?? '')
@@ -241,6 +279,14 @@ export const billing: MockModule = {
       if (statuses.some((s) => !STATUSES.includes(s))) return ctx.fail(400, 'bad_request', '不支持的订单状态')
       const userId = (qs.get('user_id') ?? '').trim()
       if (userId && !isUuid(userId)) return ctx.fail(400, 'bad_request', '用户 ID 格式不正确')
+      const kinds = (qs.get('kind') ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      if (kinds.some((k) => !KINDS.includes(k))) return ctx.fail(400, 'bad_request', '不支持的订单类型')
+      const sortKey = qs.get('sort') ?? ''
+      if (sortKey !== '' && sortKey !== 'created' && sortKey !== 'amount') return ctx.fail(400, 'bad_request', '不支持的排序方式')
+      const asc = qs.get('dir') === 'asc'
       const q = (qs.get('q') ?? '').trim().toLowerCase()
       const from = day(qs.get('from'), false)
       const to = day(qs.get('to'), true)
@@ -252,11 +298,16 @@ export const billing: MockModule = {
           (o) =>
             (!q || o.order_no.toLowerCase().includes(q) || o.user_email.toLowerCase().includes(q)) &&
             (!statuses.length || statuses.includes(o.status)) &&
+            (!kinds.length || kinds.includes(o.kind)) &&
             (!userId || o.user_id === userId) &&
             (from === null || Date.parse(o.created_at) >= from) &&
             (to === null || Date.parse(o.created_at) < to),
         )
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .sort((a, b) => {
+          const byTime = asc ? a.created_at.localeCompare(b.created_at) : b.created_at.localeCompare(a.created_at)
+          if (sortKey !== 'amount') return byTime
+          return (asc ? a.total_amount - b.total_amount : b.total_amount - a.total_amount) || b.created_at.localeCompare(a.created_at)
+        })
       ctx.send(200, { orders: rows.slice(offset, offset + limit).map(orderRow), total: rows.length })
     },
 
@@ -272,7 +323,7 @@ export const billing: MockModule = {
       ctx.send(200, orderHistory(o))
     },
 
-    // 取消：写权限 + 幂等，没挂 reauth（契约）；400 / 409 文案照 billing 域的 Go 原文（中文，R114）
+    // 取消：写权限 + 幂等；400 / 409 文案照 billing 域的 Go 原文（中文，R114）
     'POST /v1/orders/:id/cancel': async (ctx) => {
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
@@ -283,8 +334,10 @@ export const billing: MockModule = {
         if (!o) return NOT_FOUND
         const expected = body.expected_state_version
         if (typeof expected !== 'number' || !Number.isInteger(expected) || expected <= 0) return err(400, 'bad_request', 'expected_state_version 必须是正整数')
-        const reason = str(body.reason).trim()
-        if (chars(reason) < 5 || chars(reason) > 500) return err(400, 'bad_request', '取消原因需要 5 到 500 个字')
+        // 原因选填（11-10 起，Go checkReason）：只拦超长，没填记原因码 admin_cancelled
+        const typed = str(body.reason).trim()
+        if (chars(typed) > 500) return invalid({ reason: '原因最多 500 个字' })
+        const reason = typed || 'admin_cancelled'
         const out = () => ({ order_id: o.id, status: o.status, state_version: o.state_version, cancelled_at: o.cancelled_at ?? undefined, cancel_reason: o.cancel_reason ?? undefined })
         if (o.status === 'cancelled') return { status: 200, body: { order: { ...out(), already_terminal: true }, already_terminal: true } }
         // R95 / R114：与 billing.releaseOrderReservation 同顺序同文案——终态、已付、其余不可取消，再版本号，最后才看入账
@@ -301,7 +354,7 @@ export const billing: MockModule = {
     },
 
     // 人工开单的落点：purchase.Options 的一支（同款可续 → 不同款过期 30 天内恢复并改成 P → 新开 → 不同款生效中换掉），
-    // 只读的 POST：写权限，不挂 reauth，也没有幂等键。形状是 purchase.Placement（选项 + 这份现在的样子 + 落地之后）
+    // 只读的 POST：写权限，没有幂等键。形状是 purchase.Placement（选项 + 这份现在的样子 + 落地之后）
     'POST /v1/orders/manual/preview': async (ctx) => {
       const body = await ctx.body()
       if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
@@ -340,11 +393,10 @@ export const billing: MockModule = {
       })
     },
 
-    // 人工开单：写权限 → reauth → 幂等（scope 与用户结账共用 order_create），201 为预写响应（R64 / R74）。
+    // 人工开单：写权限 → 幂等（scope 与用户结账共用 order_create），201 为预写响应（R64 / R74）。
     // 落点由 target 定（preview 给出的选项之一）：续费 / 换套餐落在已有订阅上，链接不变；新开另生成一份。
     // 选项多于一个而没带 target 回 422「请选择这单落到哪一份」，target 不在当前选项里回 422「这个用法现在不能用了…」
     'POST /v1/orders/manual': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('order_create', () => {
@@ -468,9 +520,8 @@ export const billing: MockModule = {
       })
     },
 
-    // 标记已支付：写权限 → reauth → 幂等；金额从订单读，不收传入（R2 响应 snake_case）
+    // 标记已支付：写权限 → 幂等；金额从订单读，不收传入（R2 响应 snake_case）
     'POST /v1/orders/:id/mark-paid': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('admin_order_mark_paid', () => {
@@ -504,7 +555,7 @@ export const billing: MockModule = {
       })
     },
 
-    // 向渠道查单（PAY-009）：写权限 → 幂等，不挂 reauth（与取消同门槛，router_billing.go）。
+    // 向渠道查单（PAY-009）：写权限 → 幂等（与取消同门槛，router_billing.go）。
     // 假渠道的规则是确定的：走过 epay_backup 的单渠道查询失败（503），待支付超过 1 小时的单
     // 像回调丢了、渠道答已付（补记：待支付的结清开通，已取消 / 过期的进挂账），其余答未付；
     // 从没发起过支付回 409。文案与 Go 的 billing/payment_query.go 一致
@@ -563,9 +614,8 @@ export const billing: MockModule = {
       })
     },
 
-    // 转入余额：reauth → 幂等；后端用 json.NewDecoder，不拒绝多余字段
+    // 转入余额：幂等；后端用 json.NewDecoder，不拒绝多余字段
     'POST /v1/late-payments/:id/apply-to-balance': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体无法解析')
       await ctx.idempotent('late_payment_apply', () => {
@@ -582,9 +632,24 @@ export const billing: MockModule = {
       })
     },
 
+    // 标记渠道已原路退款：幂等；不动用户余额
+    'POST /v1/late-payments/:id/mark-refunded': async (ctx) => {
+      const body = await ctx.body()
+      if (!body) return ctx.fail(400, 'bad_request', '请求体无法解析')
+      await ctx.idempotent('late_payment_refund', () => {
+        const c = isUuid(ctx.params.id) ? lateCases.find((x) => x.id === ctx.params.id) : undefined
+        if (!c) return NOT_FOUND
+        const reason = str(body.reason).trim()
+        if (chars(reason) < 5 || chars(reason) > 500) return invalid({ reason: '请写清处理原因，5 到 500 个字' })
+        if (c.status !== 'suspense') return err(409, 'conflict', '这笔挂账已经处理过了')
+        Object.assign(c, { status: 'refunded', resolved_at: new Date().toISOString(), resolution_reason: reason })
+        return { status: 200, body: { ledger_txn_id: randomUUID() } }
+      })
+    },
+
     // ---- 支付渠道 -------------------------------------------------------------
     'GET /v1/payment-providers': (ctx) => {
-      ctx.send(200, { providers: [...providers].sort((a, b) => a.code.localeCompare(b.code)).map(providerView) })
+      ctx.send(200, { providers: providers.map(providerView) })
     },
 
     'GET /v1/payment-settings': (ctx) => {
@@ -593,7 +658,6 @@ export const billing: MockModule = {
     },
 
     'PUT /v1/payment-settings': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
       const bad = unknownField(body, ['notify_base_url'])
@@ -610,7 +674,6 @@ export const billing: MockModule = {
     },
 
     'POST /v1/settings/purchase': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
       const bad = unknownField(body, ['max_unpaid_orders', 'max_subscriptions'])
@@ -628,9 +691,17 @@ export const billing: MockModule = {
       ctx.send(200, { ...purchaseLimits })
     },
 
-    // 启停：reauth，没有幂等；两个布尔漏传按 false
+    // 排序：全部渠道代码按新顺序
+    'POST /v1/payment-providers/order': async (ctx) => {
+      const body = await ctx.body()
+      const codes = Array.isArray(body?.codes) ? (body.codes as string[]) : []
+      if (codes.length !== providers.length || !codes.every((c) => providers.some((p) => p.code === c))) return ctx.fail(422, 'validation_failed', '渠道列表已变化，请刷新后再排序')
+      providers.sort((a, b) => codes.indexOf(a.code) - codes.indexOf(b.code))
+      ctx.send(200, { ok: true })
+    },
+
+    // 启停：没有幂等；两个布尔漏传按 false
     'POST /v1/payment-providers/:code/toggle': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const bad = unknownField(body, ['enabled', 'accepting_new'])
@@ -642,9 +713,8 @@ export const billing: MockModule = {
       ctx.send(200, { ok: true })
     },
 
-    // 新建：reauth → 幂等；建出来是「已启用、暂停收新单」，只回凭据是否变更
+    // 新建：幂等；建出来是「已启用、暂停收新单」，只回凭据是否变更
     'POST /v1/payment-providers': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
       await ctx.idempotent('payment_provider_create', () => {
@@ -657,12 +727,12 @@ export const billing: MockModule = {
         const code = str(body.code).trim()
         if (!/^[a-z][a-z0-9_-]{1,31}$/.test(code)) f.code = '编码需为 2–32 位小写字母、数字、- 或 _，以字母开头'
         else if (code === 'offline') f.code = 'offline 是系统内置渠道的编码'
-        if (!ONLINE_ADAPTERS.includes(adapter as (typeof ONLINE_ADAPTERS)[number])) f.adapter = '只支持易支付（epay）、BTCPay（btcpay）、CoinPayments（coinpayments）'
-        if (!str(body.merchant_id).trim()) f.merchant_id = '必填'
+        if (!ONLINE_ADAPTERS.includes(adapter as (typeof ONLINE_ADAPTERS)[number])) f.adapter = '只支持易支付（epay）、BTCPay（btcpay）、CoinPayments（coinpayments）、Coinbase Commerce（coinbase）'
+        if (!str(body.merchant_id).trim() && adapter !== 'coinbase') f.merchant_id = '必填'
         if (!str(body.key).trim()) f.key = '必填'
-        if (adapter === 'btcpay' && !str(body.webhook_secret).trim()) f.webhook_secret = '必填'
+        if ((adapter === 'btcpay' || adapter === 'coinbase') && !str(body.webhook_secret).trim()) f.webhook_secret = '必填'
         if (Object.keys(f).length || !('ok' in parsed)) return invalid(f)
-        if (providers.some((p) => p.code === code)) return err(409, 'conflict', '渠道编码已存在，请换一个')
+        if (providers.some((p) => p.code === code)) return err(409, 'conflict', '渠道编码已存在（可能是已删除的渠道），请换一个')
         const p: Provider = {
           id: randomUUID(),
           code,
@@ -676,18 +746,18 @@ export const billing: MockModule = {
           fee_percent: parsed.ok.fee_percent,
         }
         providers.push(p)
+        stampSecrets(p.id, {}, { key: parsed.ok.key, webhook_secret: parsed.ok.webhook_secret || undefined }, ctx.user.email)
         providerSecrets.set(p.id, {
           merchant_id: parsed.ok.merchant_id,
           key: parsed.ok.key,
-          ...(adapter === 'btcpay' && parsed.ok.webhook_secret ? { webhook_secret: parsed.ok.webhook_secret } : {}),
+          ...((adapter === 'btcpay' || adapter === 'coinbase') && parsed.ok.webhook_secret ? { webhook_secret: parsed.ok.webhook_secret } : {}),
         })
         return { status: 201, body: { id: p.id, code, credentials_changed: true } }
       })
     },
 
-    // 编辑：请求体不收 code / adapter（建后不可改）；商户号、密钥留空 = 不改；offline 与非易支付只读
+    // 编辑：请求体不收 code / adapter（建后不可改）；商户号、密钥、Webhook 密钥留空 = 不改；offline 与非易支付只读
     'PUT /v1/payment-providers/:code': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
       await ctx.idempotent('payment_provider_update', () => {
@@ -707,9 +777,11 @@ export const billing: MockModule = {
           webhook_secret: parsed.ok.webhook_secret || current.webhook_secret,
         }
         const missing: Record<string, string> = {}
-        if (!next.merchant_id) missing.merchant_id = '该渠道还没有商户号，需填写'
+        // 与 Go 一致：改了站点地址必须重填密钥
+        if (parsed.ok.config.base_url !== p.base_url && !parsed.ok.key) missing.key = '改了站点地址，需要重新填写密钥'
+        if (!next.merchant_id && p.adapter !== 'coinbase') missing.merchant_id = '该渠道还没有商户号，需填写'
         if (!next.key) missing.key = '该渠道还没有密钥，需填写'
-        if (p.adapter === 'btcpay' && !next.webhook_secret) missing.webhook_secret = '该渠道还没有 Webhook 密钥，需填写'
+        if ((p.adapter === 'btcpay' || p.adapter === 'coinbase') && !next.webhook_secret) missing.webhook_secret = '该渠道还没有 Webhook 密钥，需填写'
         if (Object.keys(missing).length) return invalid(missing)
         const changed = next.merchant_id !== current.merchant_id || next.key !== current.key || next.webhook_secret !== current.webhook_secret
         const fee_fixed = body.fee_fixed !== undefined ? parsed.ok.fee_fixed : p.fee_fixed
@@ -720,9 +792,51 @@ export const billing: MockModule = {
           fee_fixed,
           fee_percent,
         })
+        if (changed) stampSecrets(p.id, current, next, ctx.user.email)
         providerSecrets.set(p.id, next)
         return { status: 200, body: { id: p.id, code: p.code, credentials_changed: changed } }
       })
+    },
+
+    // 测试连通（Go TestProvider）：{} 用已保存的值，{ settings } 按 PUT 的形状用没保存的值；凭据检查与 PUT 同一套。
+    // 假后端不联网：密钥里带 wrong 的当作被网关拒绝（易支付回 KEY校验失败，其余回 HTTP 401），其余都算通
+    'POST /v1/payment-providers/:code/test': async (ctx) => {
+      const body = await ctx.body()
+      if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
+      const bad = unknownField(body, ['settings'])
+      if (bad) return ctx.send(bad.status, bad.body)
+      const p = providers.find((x) => x.code === ctx.params.code)
+      if (!p) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+      if (!ONLINE_ADAPTERS.includes(p.adapter as (typeof ONLINE_ADAPTERS)[number])) return ctx.fail(409, 'conflict', '这个渠道没有可测试的接口')
+      const saved = providerSecrets.get(p.id) ?? { merchant_id: '', key: '' }
+      let creds: { merchant_id: string; key: string; webhook_secret?: string } = saved
+      let newKey = ''
+      let baseURL = p.base_url
+      if (body.settings !== undefined) {
+        const s = body.settings
+        if (typeof s !== 'object' || s === null || Array.isArray(s)) return ctx.send(BAD_JSON.status, BAD_JSON.body)
+        const badInner = unknownField(s as Json, PROVIDER_SETTINGS)
+        if (badInner) return ctx.send(badInner.status, badInner.body)
+        const parsed = providerSettings(s as Json, p.adapter)
+        if ('bad' in parsed) return ctx.send(parsed.bad.status, parsed.bad.body)
+        if ('fields' in parsed) return ctx.send(invalid(parsed.fields).status, invalid(parsed.fields).body)
+        newKey = parsed.ok.key
+        baseURL = parsed.ok.config.base_url
+        creds = {
+          merchant_id: parsed.ok.merchant_id || saved.merchant_id,
+          key: parsed.ok.key || saved.key,
+          webhook_secret: parsed.ok.webhook_secret || saved.webhook_secret,
+        }
+      }
+      const missing: Record<string, string> = {}
+      if (baseURL !== p.base_url && !newKey) missing.key = '改了站点地址，需要重新填写密钥'
+      if (!creds.merchant_id && p.adapter !== 'coinbase') missing.merchant_id = '该渠道还没有商户号，需填写'
+      if (!creds.key) missing.key = '该渠道还没有密钥，需填写'
+      if ((p.adapter === 'btcpay' || p.adapter === 'coinbase') && !creds.webhook_secret) missing.webhook_secret = '该渠道还没有 Webhook 密钥，需填写'
+      if (Object.keys(missing).length) return ctx.send(invalid(missing).status, invalid(missing).body)
+      if (!creds.key.includes('wrong')) return ctx.send(200, { ok: true, latency_ms: 140, gateway_message: '', reason: '' })
+      if (p.adapter === 'epay') return ctx.send(200, { ok: false, latency_ms: 90, gateway_message: 'KEY校验失败', reason: '商户查询未通过（code=-3）' })
+      ctx.send(200, { ok: false, latency_ms: 210, gateway_message: 'Authentication is required for accessing this endpoint', reason: 'GET /invoices 返回 HTTP 401' })
     },
 
     // ---- 收入调整（报表口径，只追加）---------------------------------------------
@@ -734,7 +848,6 @@ export const billing: MockModule = {
     },
 
     'POST /v1/revenue/adjustments': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
       await ctx.idempotent('revenue_adjustment_create', () => {
@@ -764,7 +877,6 @@ export const billing: MockModule = {
     },
 
     'POST /v1/revenue/adjustments/:id/reverse': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.send(BAD_JSON.status, BAD_JSON.body)
       await ctx.idempotent('revenue_adjustment_reverse', () => {

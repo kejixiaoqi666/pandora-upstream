@@ -2,7 +2,7 @@
 // 取消与超时释放、我的订单与后台订单。别的模块只调本包。
 //
 // 锁序（全模块同向，避免 40P01）：订单 → 订阅 → 套餐行 → 券 → 账务科目（用户余额、冻结、平台收入、渠道）。
-// 开了购买限制时，门户建单在 place 开头（锁订阅或套餐行之后、锁券之前）拿本人的建单咨询锁 order:purchases:<用户 id>，只有 place 拿它、且总在锁券之前，与结算、取消不交叉。
+// 开了购买限制时，用户端建单在 place 开头（锁订阅或套餐行之后、锁券之前）拿本人的建单咨询锁 order:purchases:<用户 id>，只有 place 拿它、且总在锁券之前，与结算、取消不交叉。
 // 建单没有订单锁：续费、叠加、换套餐、流量重置先锁订阅，新购先锁套餐行（catalog.Offer Lock）；结算、取消、超时先锁订单。
 // 结算先确认预留（券）再记账，见 SettlePayment。
 // 下单事务里一律先插订单行，再调 promo.Reserve、ledger.HoldForOrder 等（它们的 order_id 有外键）。
@@ -28,9 +28,9 @@ import (
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 )
 
 // txRunner 是 *tx.Manager 的事务入口。
@@ -47,11 +47,19 @@ type Catalog interface {
 	GetPlan(ctx context.Context, planID uuid.UUID) (catalogsvc.PlanDetail, error)
 	// PlansByIDs 也是流量重置价与次数上限的来源（Plan.ResetPrice、Plan.ResetLimit）
 	PlansByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Plan, error)
-	// PlanStatuses 只取套餐状态（一条 SQL）：结算时判断订单行套餐是否已归档
-	PlanStatuses(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
 	VersionsByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Version, error)
 	// PricesByIDs 读价格档（含已归档；价格行不可改，履约时据订单行的 price_id 取一次性价的有效天数）
 	PricesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Price, error)
+	// 独立节点商品（表属 catalog）：用户端列表、报价取商品与价格档、建单按价格档取价（核过能卖）、付款时查是否下架
+	ListNodeProducts(ctx context.Context) ([]catalogsvc.NodeProduct, error)
+	NodeProduct(ctx context.Context, id uuid.UUID) (catalogsvc.NodeProduct, error)
+	NodeProductOffer(ctx context.Context, priceID uuid.UUID, lock bool) (catalogsvc.NodeOffer, error)
+	NodeProductArchived(ctx context.Context, productID uuid.UUID) (bool, error)
+	// PlanDeleted 报告订单行的套餐此刻是否已删除（共享锁，付款与结算时判）
+	PlanDeleted(ctx context.Context, planID uuid.UUID) (bool, error)
+	// 删节点（node_sales.go）：这个节点的商品，删除事务里把在售的一次下架
+	NodeProductsOfNode(ctx context.Context, nodeID uuid.UUID) ([]catalogsvc.NodeProductRef, error)
+	ArchiveNodeProductsOfNode(ctx context.Context, nodeID uuid.UUID) (int, error)
 }
 
 // Ledger 是 ledger service 用到的面。
@@ -62,6 +70,8 @@ type Ledger interface {
 	CaptureFromBalance(ctx context.Context, in ledgersvc.HoldInput) (ledgersvc.Hold, uuid.UUID, error)
 	PostOrderPaid(ctx context.Context, p ledgersvc.OrderPaid) (uuid.UUID, error)
 	Post(ctx context.Context, p ledgersvc.Posting) (uuid.UUID, error)
+	// SourcesPosted 报告这些来源里哪些已记过这种交易（删节点算退款时排除已整单退回的节点单）
+	SourcesPosted(ctx context.Context, kind ledgersvc.Kind, sourceType string, sourceIDs []uuid.UUID) (map[uuid.UUID]bool, error)
 }
 
 // Promo 是 promo service 用到的面。
@@ -89,12 +99,39 @@ type Subscriptions interface {
 	Quotas(ctx context.Context, subID uuid.UUID) ([]subsvc.Quota, error)
 	// ResetTraffic 把订阅当期已用流量清零（与后台手动重置、礼品卡同一个方法），流量重置单履约时调，Reason 用 subsvc.ResetOrder
 	ResetTraffic(ctx context.Context, in subsvc.TrafficReset) (int64, error)
+	// GrantBonus 把买到的流量加到订阅本期的 bonus_value（流量加油包单履约时调，Source 用 subsvc.BonusBoost）
+	GrantBonus(ctx context.Context, in subsvc.BonusGrant) (int64, error)
 	// ResetsUsed 是本周期（订阅套餐）或有效期内（一次性套餐）已付费重置的次数：建流量重置单时与 Plan.ResetLimit 比
 	ResetsUsed(ctx context.Context, subID uuid.UUID) (int, error)
 	// PeriodOrderIDsBySubscriptions 是每份订阅本周期的付费来源订单（按发生先后）：换套餐折算剩余价值的基数
 	PeriodOrderIDsBySubscriptions(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error)
+	// ImportedSubscriptions 判断订阅本周期是不是从旧系统迁入的：迁入的没有本站付费订单，换套餐按估算折算（见 change_estimate.go）
+	ImportedSubscriptions(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]bool, error)
 	// HeldCountsByUser 是每个用户手里还算一份的订阅数（生效的加能续回的）：下单检查每人订阅数上限
 	HeldCountsByUser(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]int, error)
+	// NodeBindTarget 定一次独立节点新买落到买家的哪一份（requested 为空取到期最晚的合格那份），不合格回 422、一份都没有回 409
+	NodeBindTarget(ctx context.Context, userID, nodeID uuid.UUID, productPlan, requested *uuid.UUID) (uuid.UUID, error)
+	// HeldNodeGrants 是买家此刻持有的有效独立节点授权：节点 id → 持有情况（用户端商品列表）
+	HeldNodeGrants(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]subsvc.HeldNodeGrant, error)
+	// NodeGrantHolding 是买家在这个节点上的有效授权（不加锁；到期未翻状态的当没有）：取价与报价用
+	NodeGrantHolding(ctx context.Context, nodeID, userID uuid.UUID) (subsvc.HeldNodeGrant, bool, error)
+	// LockNodePurchase 建节点购买单时按 id 顺序锁齐要放进的那份与能改放过去的各份订阅、再锁这个节点上的授权，返回锁后的持有情况
+	// （锁到提交）与带着这组锁的 ctx：同一事务里当场履约要用这个 ctx，履约只从这组里挑、不再锁新的订阅
+	LockNodePurchase(ctx context.Context, userID, nodeID, subscriptionID uuid.UUID) (context.Context, subsvc.HeldNodeGrant, bool, error)
+	// ApplyNodePurchase 是独立节点购买付款后的履约：新建或顺延授权；原来那份锁后用不上就改放到生效中的那份；返回实际加上的那一段与
+	// 授权实际放着的那份（没放为 nil；长期有效的授权上什么也不做时第二个返回值为假）
+	ApplyNodePurchase(ctx context.Context, in subsvc.NodePurchase) (subsvc.NodePurchaseApplied, bool, error)
+	// NodeRenewalNotice 报告续费这个节点之后会不会用不上（不加锁）：报价据此提示
+	// metered 为真表示商品带每月流量（00183），节点不用套餐流量
+	NodeRenewalNotice(ctx context.Context, userID, nodeID uuid.UUID, bound *uuid.UUID, metered bool) (subsvc.RenewalNotice, error)
+	// LockReseller 锁住 owner 名下的一份分销订阅（分销续费、销毁退款先锁它；零售的 Lock 碰不到分销订阅）
+	LockReseller(ctx context.Context, id, owner uuid.UUID) (subsvc.Subscription, error)
+	// ResellerDestroy 停掉 owner 名下的一份分销订阅（退款由 order 在同一事务里记）
+	ResellerDestroy(ctx context.Context, id, owner uuid.UUID, actor subsvc.Actor) error
+	// 删节点（node_sales.go）：节点上没收回的授权、每人上一条授权结束的时刻、一并收回
+	NodeGrantsOnNode(ctx context.Context, nodeID uuid.UUID) ([]subsvc.NodeGrant, error)
+	NodeGrantPriorEnds(ctx context.Context, nodeID uuid.UUID) (map[uuid.UUID]time.Time, error)
+	RevokeNodeGrantsOnNode(ctx context.Context, nodeID uuid.UUID, nodeName string) ([]subsvc.NodeGrant, error)
 }
 
 // Payments 是 payment service 用到的面。
@@ -130,22 +167,26 @@ type auditWriter interface {
 
 // Service 是 order 模块对外的业务入口；同时实现 paymentsvc.Settler。
 type Service struct {
-	repo     *repo.Repo
-	tx       txRunner
-	events   pluginevents.Emitter // 插件钩子出站事件，装配时注入（plugin_events.go）
-	catalog  Catalog
-	ledger   Ledger
-	promo    Promo
-	subs     Subscriptions
-	payments Payments
-	users    Users
-	idem     idempotency
-	audit    auditWriter
-	hook     PaidHook        // UsePaidHook 注入，可为 nil
-	limits   PurchaseLimits  // UsePurchaseLimits 注入；nil 时不限（测试）
-	pending  PendingNotifier // UsePendingNotifier 注入（manual_notify.go）
-	now      func() time.Time
-	rt       *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
+	repo       *repo.Repo
+	tx         txRunner
+	events     webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
+	catalog    Catalog
+	ledger     Ledger
+	promo      Promo
+	subs       Subscriptions
+	payments   Payments
+	users      Users
+	idem       idempotency
+	audit      auditWriter
+	hook       PaidHook           // UsePaidHook 注入，可为 nil
+	limits     PurchaseLimits     // UsePurchaseLimits 注入；nil 时不限（测试）
+	switches   FeatureSwitches    // UseSwitches 注入（feature_release.go）；nil 时发布开关按打开（测试）
+	pending    PendingNotifier    // UsePendingNotifier 注入（manual_notify.go）
+	alerts     paymentsvc.Alerter // UseAlerts 注入（node_refund.go）：单买节点履约为空退款后记告警中心
+	refunds    CommissionRefunds  // UseCommissionRefunds 注入（node_refund.go）：退款后把这单的佣金转复核
+	nodeRefund NodeRefundNotifier // UseNodeRefundNotifier 注入（node_sales.go）；nil 时不通知（测试）
+	now        func() time.Time
+	rt         *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
 }
 
 var _ paymentsvc.Settler = (*Service)(nil)
@@ -197,8 +238,8 @@ func principal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// portalUser 取门户登录用户的 ID（门户接口用；后台会话也有 UserID，但门户路由只挂门户鉴权）。
-func portalUser(ctx context.Context) (uuid.UUID, error) {
+// customerUser 取用户端登录用户的 ID（用户端接口用；后台会话也有 UserID，但用户端路由只挂用户端鉴权）。
+func customerUser(ctx context.Context) (uuid.UUID, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return uuid.Nil, err
@@ -218,7 +259,7 @@ func adminPrincipal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// actorFrom 把登录主体转成预留流水上的操作者（后台 admin、门户 user）。
+// actorFrom 把登录主体转成预留流水上的操作者（后台 admin、用户端 user）。
 func actorFrom(p authn.Principal) Actor {
 	id := p.UserID
 	if p.Audience == authn.AudienceAdmin {
@@ -236,8 +277,12 @@ func (s *Service) MissingPorts() []string {
 	}{
 		{"PaidHook", s.hook != nil},
 		{"PurchaseLimits", s.limits != nil},
+		{"FeatureSwitches", s.switches != nil},
 		{"PendingNotifier", s.pending != nil},
-		{"PluginEvents", s.events != nil},
+		{"Alerter", s.alerts != nil},
+		{"CommissionRefunds", s.refunds != nil},
+		{"NodeRefundNotifier", s.nodeRefund != nil},
+		{"WebhookEvents", s.events != nil},
 		{"Realtime", s.rt != nil},
 	} {
 		if !p.ok {

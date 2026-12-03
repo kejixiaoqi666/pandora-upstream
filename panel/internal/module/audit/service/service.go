@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/aegispanel/aegis/internal/module/audit/model"
@@ -46,7 +45,7 @@ type Event struct {
 	ActorID *uuid.UUID
 	// Audience 与 ActorID 配套，只在没有主体时用：admin 记为 admin，其余记为 user。
 	Audience string
-	Outcome  string         // 空串即 success；失败类事件（登录失败、重认证失败）填 failure / denied / partial
+	Outcome  string         // 空串即 success；失败类事件（如登录失败）填 failure / denied / partial
 	Data     map[string]any // 不放秘密
 }
 
@@ -146,6 +145,7 @@ func (s *Service) Write(ctx context.Context, e Event) error {
 		ua := truncateUTF8(cleanText(m.UserAgent), 512)
 		row.UserAgent = &ua
 	}
+	row.Ops = m.Ops
 
 	if err := s.repo.Insert(ctx, &row); err != nil {
 		return fmt.Errorf("写审计: %w", err)
@@ -212,9 +212,6 @@ func actorFromPrincipal(p authn.Principal) (kind string, audience *string, authC
 	audience = &p.Audience
 	if p.SessionID != "" {
 		c := "session"
-		if p.RecentlyReauthed(time.Now()) {
-			c = "reauth"
-		}
 		authCtx = &c
 	}
 	return kind, audience, authCtx

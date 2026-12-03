@@ -25,9 +25,10 @@ func TestPurgeRetentionRawPG(t *testing.T) {
 		{
 			table: "node_traffic_reports",
 			seed: func(old bool) {
+				// 上报留档缺省 7 天（数据保留设置）：5 天前的留着
 				at := "now() - interval '40 days'"
 				if !old {
-					at = "now() - interval '10 days'"
+					at = "now() - interval '5 days'"
 				}
 				rid := poolRandName(t, "r-old")
 				if !old {
@@ -158,18 +159,58 @@ func TestPurgeRetentionFloorPG(t *testing.T) {
 	e.mustExec(t, ctx, `INSERT INTO node_metrics
 		(server_id, recorded_at, cpu_bp, mem_used_bytes, mem_total_bytes, disk_used_bytes, disk_total_bytes,
 		 load1_cp, load5_cp, load15_cp, net_rx_bytes, net_tx_bytes, tcp_conns, uptime_sec)
-	VALUES (?, now() - interval '10 days', 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0)`, f.server)
+	VALUES (?, now() - interval '3 days', 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0)`, f.server)
 
-	before := e.count(t, ctx, `SELECT count(*) FROM node_metrics WHERE recorded_at < now() - interval '31 days'`)
+	// 库函数的最后一道闸是 7 天（00200，与设置的下限一致）：调用方传 now() 也只删 7 天以前的
+	before := e.count(t, ctx, `SELECT count(*) FROM node_metrics WHERE recorded_at < now() - interval '7 days'`)
 	var n int
 	if err := e.row(ctx, `SELECT purge_node_metrics(now(), 10000)`).Scan(&n); err != nil {
 		t.Fatalf("purge_node_metrics: %v", err)
 	}
 	if n != int(before) {
-		t.Fatalf("purge_node_metrics 删了 %d 行，想要 %d（只该删 31 天以前的）", n, before)
+		t.Fatalf("purge_node_metrics 删了 %d 行，想要 %d（只该删 7 天以前的）", n, before)
 	}
 	if kept := e.count(t, ctx, `SELECT count(*) FROM node_metrics WHERE server_id = ?`, f.server); kept != 1 {
-		t.Fatalf("10 天前的指标应剩 1 行，得 %d", kept)
+		t.Fatalf("3 天前的指标应剩 1 行，得 %d", kept)
+	}
+
+	// 上报留档的闸是 3 天，但有问题的上报（不合规、名单外）留满 31 天：10 天前的正常上报删、有问题的留
+	zeroHash := "0000000000000000000000000000000000000000000000000000000000000000"
+	for _, r := range []struct {
+		id      string
+		invalid int
+	}{{poolRandName(t, "r-ok"), 0}, {poolRandName(t, "r-bad"), 2}} {
+		e.mustExec(t, ctx, `INSERT INTO node_traffic_reports
+			(server_id, report_id, received_at, entries, content_sha256, entry_count,
+			 upload_bytes, download_bytes, invalid_count, unlisted_count)
+		VALUES (?, ?, now() - interval '10 days', '[]'::jsonb, decode(?, 'hex'), ?, 0, 0, ?, 0)`,
+			f.server, r.id, zeroHash, r.invalid, r.invalid)
+	}
+	if err := e.row(ctx, `SELECT purge_node_traffic_reports(now(), 10000)`).Scan(&n); err != nil {
+		t.Fatalf("purge_node_traffic_reports: %v", err)
+	}
+	if left := e.count(t, ctx, `SELECT count(*) FROM node_traffic_reports WHERE server_id = ? AND invalid_count > 0`, f.server); left != 1 {
+		t.Fatalf("10 天前有问题的上报应留下，剩 %d", left)
+	}
+	if left := e.count(t, ctx, `SELECT count(*) FROM node_traffic_reports WHERE server_id = ? AND invalid_count = 0`, f.server); left != 0 {
+		t.Fatalf("10 天前正常的上报应删掉，剩 %d", left)
+	}
+
+	// 去重键的闸是 3 天（00204）：调用方传 now() 也只删 3 天以前的；71 小时的留下，4、5 天的删
+	for _, k := range []struct{ id, age string }{{"k-2d", "2 days"}, {"k-71h", "71 hours"}, {"k-4d", "4 days"}, {"k-5d", "5 days"}} {
+		e.mustExec(t, ctx, `INSERT INTO node_traffic_report_keys (server_id, report_id, received_at, content_sha256)
+			VALUES (?, ?, now() - interval '`+k.age+`', decode(?, 'hex'))`, f.server, k.id, zeroHash)
+	}
+	if err := e.row(ctx, `SELECT purge_node_traffic_report_keys(now(), 10000)`).Scan(&n); err != nil {
+		t.Fatalf("purge_node_traffic_report_keys: %v", err)
+	}
+	var left string
+	if err := e.row(ctx, `SELECT coalesce(string_agg(report_id, ',' ORDER BY report_id), '') FROM node_traffic_report_keys
+		WHERE server_id = ?`, f.server).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != "k-2d,k-71h" {
+		t.Fatalf("去重键应只剩 3 天内的 k-2d、k-71h，剩 %q", left)
 	}
 
 	badCtx := ctx
@@ -209,14 +250,15 @@ func TestPurgeBootstrapTokensPG(t *testing.T) {
 	// seedIdentity 插一份引用 tokenID 的接入身份（已被取代，不占 active 唯一索引）。
 	seedIdentity := func(seq int, tokenID uuid.UUID) {
 		t.Helper()
+		e.mustExec(t, ctx, `INSERT INTO server_instances (id, server_id) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`, f.server, f.server)
 		e.mustExec(t, ctx, `INSERT INTO server_identities
-				(server_id, seq, cert_serial, spki_sha256, cert_pem, source, enroll_token_id, enroll_request_id,
+				(server_id, instance_id, seq, cert_serial, spki_sha256, cert_pem, source, enroll_token_id, enroll_request_id,
 				 status, activated_at, issued_at, expires_at, superseded_at)
-			VALUES (?, ?, 'a' || substr(encode(sha256(convert_to(?, 'UTF8')), 'hex'), 1, 30),
+			VALUES (?, ?, ?, 'a' || substr(encode(sha256(convert_to(?, 'UTF8')), 'hex'), 1, 30),
 			        encode(sha256(convert_to(?, 'UTF8')), 'hex'), '-----BEGIN CERTIFICATE-----虚构',
 			        'enroll', ?, ?, 'superseded', now() - interval '40 days', now() - interval '40 days',
 			        now() + interval '50 days', now() - interval '39 days')`,
-			f.server, seq, poolRandName(t, "serial-"), poolRandName(t, "spki-"), tokenID, poolRandName(t, "req-"))
+			f.server, f.server, seq, poolRandName(t, "serial-"), poolRandName(t, "spki-"), tokenID, poolRandName(t, "req-"))
 	}
 
 	oldUnused := seedToken("40 days", false, false)

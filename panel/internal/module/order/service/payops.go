@@ -14,9 +14,9 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 )
 
-// Pay 门户发起支付：在事务里锁住自己的待付订单、核对可付，由 payment 占住支付意图（或复用在途的）；提交后再在事务外去渠道建单（渠道可能联网，不能占着库连接和订单锁）。
+// Pay 用户端发起支付：在事务里锁住自己的待付订单、核对可付，由 payment 占住支付意图（或复用在途的）；提交后再在事务外去渠道建单（渠道可能联网，不能占着库连接和订单锁）。
 func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return paymentsvc.IntentResult{}, err
 	}
@@ -49,7 +49,7 @@ func (s *Service) Pay(ctx context.Context, in PayInput) (paymentsvc.IntentResult
 			if err != nil {
 				return err
 			}
-			archived, err := s.planArchivedFor(ctx, it)
+			archived, err := s.productArchivedFor(ctx, it)
 			if err != nil {
 				return err
 			}
@@ -94,9 +94,9 @@ func (s *Service) payTitle(ctx context.Context, o model.Order) (string, error) {
 	return topupItemName, nil
 }
 
-// Query 门户主动查单（订单须是本人的）。payment.Query 要在事务外、不持订单锁时调。
+// Query 用户端主动查单（订单须是本人的）。payment.Query 要在事务外、不持订单锁时调。
 func (s *Service) Query(ctx context.Context, orderID uuid.UUID) (QueryResult, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return QueryResult{}, err
 	}

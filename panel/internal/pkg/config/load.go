@@ -20,6 +20,8 @@ var secretKeys = []string{
 	"auth.admin_jwt_secret",
 	"auth.admin_jwt_previous_secret",
 	"secrets.master_key",
+	"secrets.ops_token",
+	"defense.greylist.crowdsec.api_key",
 }
 
 // DefaultBackupDir 是 backup.dir 的缺省值；未配置 backup.dir 时使用。系统状态页与 pandora backup dir 读同一目录。
@@ -129,6 +131,8 @@ func defaults(v *viper.Viper) {
 	v.SetDefault("grpc.node.addr", ":9443")
 	v.SetDefault("grpc.node.public_host", "")
 	v.SetDefault("grpc.node.public_port", 0)
+	v.SetDefault("grpc.node.channel_addr", ":9444")
+	v.SetDefault("grpc.node.channel_public_port", 0)
 
 	v.SetDefault("database.url", "")
 	v.SetDefault("database.migration_url", "")
@@ -159,6 +163,7 @@ func defaults(v *viper.Viper) {
 	v.SetDefault("ratelimit.auth_per_min", 10)
 
 	v.SetDefault("secrets.master_key", "")
+	v.SetDefault("secrets.ops_token", "")
 
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.file", "")
@@ -167,6 +172,8 @@ func defaults(v *viper.Viper) {
 	v.SetDefault("log.max_age_days", 30)
 	v.SetDefault("log.compress", true)
 
+	v.SetDefault("subscription.doh_base_url", "")
+	v.SetDefault("subscription.doh_limit_per_hour", 1800)
 	v.SetDefault("subscription.singbox.geosite_url_prefix", "")
 	v.SetDefault("subscription.singbox.geoip_url_prefix", "")
 	v.SetDefault("subscription.singbox.block_ads", false)
@@ -176,9 +183,16 @@ func defaults(v *viper.Viper) {
 	v.SetDefault("backup.dir", DefaultBackupDir)
 
 	v.SetDefault("geoip.ipv4_db", "/opt/pandora/geoip/ip2region_v4.xdb")
-	v.SetDefault("geoip.ipv6_db", "")
+	v.SetDefault("geoip.ipv6_db", "/opt/pandora/geoip/ip2region_v6.xdb")
+	// 纯真库缺省不启用（用户 2026-11-30 定）：读取代码保留，配置里写了路径才打开
+	v.SetDefault("geoip.qqwry_db", "")
+	v.SetDefault("geoip.city_db", "/opt/pandora/geoip/dbip-city-lite.mmdb")
+	v.SetDefault("geoip.asn_db", "/opt/pandora/geoip/dbip-asn-lite.mmdb")
 
 	v.SetDefault("observability.metrics_addr", "")
+
+	v.SetDefault("defense.greylist.crowdsec.url", "")
+	v.SetDefault("defense.greylist.crowdsec.api_key", "")
 }
 
 func envVarName(configKey string) string {

@@ -4,7 +4,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// 节点池的状态（node_pools.status）。池状态之间可以任意切换：停用的池不能再被绑进套餐，
+// 权限组的状态（node_pools.status）。池状态之间可以任意切换：停用的池不能再被绑进套餐，
 // 已有的绑定不受影响。
 const (
 	PoolActive   = "active"
@@ -24,7 +24,7 @@ const (
 // MaxPoolUserGroups 是一个池「仅限用户组」名单的上限。
 const MaxPoolUserGroups = 100
 
-// Pool 是后台节点池列表的一行。
+// Pool 是后台权限组列表的一行。
 type Pool struct {
 	ID     uuid.UUID
 	Code   string
@@ -56,7 +56,7 @@ type PoolUserGroup struct {
 	Name string
 }
 
-// PoolCreate 是新建节点池的输入（handler 已去首尾空白）。Code 为空时由名字派生。
+// PoolCreate 是新建权限组的输入（handler 已去首尾空白）。Code 为空时由名字派生。
 type PoolCreate struct {
 	Code   string
 	Name   string
@@ -65,7 +65,7 @@ type PoolCreate struct {
 	UserGroupIDs *[]uuid.UUID
 }
 
-// PoolUpdate 是修改节点池的输入：空串字段保持原值（名字与地区都不能清空）。
+// PoolUpdate 是修改权限组的输入：空串字段保持原值（名字与地区都不能清空）。
 type PoolUpdate struct {
 	Name   string
 	Region string
@@ -78,7 +78,7 @@ type PoolUpdate struct {
 type PlanPoolOption struct {
 	ID   uuid.UUID
 	Name string
-	// ActiveNodes 与节点池列表同口径；DeliverableNodes 是其中真能写进订阅的（repo.DeliverableNodeCond）。
+	// ActiveNodes 与权限组列表同口径；DeliverableNodes 是其中真能写进订阅的（repo.DeliverableNodeCond）。
 	// 池限定用户组时组外用户拿到的更少，这一半与用户有关，不在这里算。
 	ActiveNodes      int64
 	DeliverableNodes int64

@@ -34,6 +34,13 @@
   transition: background-color 0.15s;
 }
 
+/* 可视 18px 高，点击区上下补到约 32px，左右各补 4px（伪元素在 label 里，点它等于点 label） */
+.track::after {
+  content: '';
+  position: absolute;
+  inset: -7px -4px;
+}
+
 .knob {
   position: absolute;
   top: 2px;

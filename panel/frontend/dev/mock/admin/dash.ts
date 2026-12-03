@@ -1,5 +1,7 @@
 import type { MockContext, MockModule } from '../types.ts'
 import { stalePendingCount } from './billing-store.ts'
+import { pendingApplicationCount } from './reseller.ts'
+import { recordAdminAudit } from './security.ts'
 import { certAttentionSummary, nodeTrafficRows, offlineNodes, reportNodeCounts } from './nodes.ts'
 
 // ---------------------------------------------------------------------------
@@ -108,7 +110,22 @@ const INTEGRITY_CODES = [
   'giftcard_redemption_mismatch',
   'subscription_expire_overdue',
   'subscription_close_overdue',
+  'node_retired_runtime',
+  'server_offline_long',
+  'node_zero_traffic',
+  'subscription_no_serving_node',
+  'plan_name_traffic_mismatch',
 ]
+
+// 巡检结果（照 report/service/integrity.go）：两台服务器长时间离线、一个在役节点长时间零流量在报，其余为 0；已确认的记 acked_at
+const INTEGRITY_FAILING: Record<string, number> = { server_offline_long: 2, node_zero_traffic: 1 }
+const integrityFailingSince = new Date(Date.now() - 2 * 86400_000).toISOString()
+const integrityAcked = new Map<string, string>()
+
+function integrityCheck(code: string, checkedAt: string) {
+  const count = INTEGRITY_FAILING[code] ?? 0
+  return { code, count, checked_at: checkedAt, failing_since: count > 0 ? integrityFailingSince : null, acked_at: integrityAcked.get(code) ?? null }
+}
 
 function isInt(raw: string | null): boolean {
   return raw !== null && /^-?\d+$/.test(raw)
@@ -121,15 +138,34 @@ export const dash: MockModule = {
       const items = [
         { kind: 'tickets_open', count: 7, high_priority: 2, oldest_wait_seconds: 3 * 3600 + 540 },
         { kind: 'withdrawals_pending', count: 3, amount: 128_000 },
+        { kind: 'reseller_applications', count: pendingApplicationCount() },
         { kind: 'nodes_offline', ...offlineNodes(3) },
         { kind: 'node_certs', ...certAttentionSummary(3) },
         // 与订单假后端同一份数据：待支付筛选里能看到这几张
         { kind: 'orders_pending_stale', count: stalePendingCount(1800 * 1000), threshold_seconds: 1800 },
         { kind: 'notifications_backlog', queued: BACKLOG.counts.ready + BACKLOG.counts.scheduled, failed_total: BACKLOG.counts.failed_total, backlog_state: BACKLOG.backlog_state },
-        // 数据巡检：九项都是 0（有违例时总览待办才出第四格「数据巡检」）
-        { kind: 'integrity', checks: INTEGRITY_CODES.map((code) => ({ code, count: 0, checked_at: checkedAt })) },
+        // 数据巡检：服务器长时间离线 2 台、在役节点长时间零流量 1 个在报，其余为 0（有没确认的违例时总览待办才出第四格「数据巡检」）
+        { kind: 'integrity', checks: INTEGRITY_CODES.map((code) => integrityCheck(code, checkedAt)) },
       ]
       ctx.send(200, { as_of: new Date().toISOString(), items })
+    },
+
+    // 巡检「已确认」（照 report/service/integrity_ack.go）：不认识的代号 404、没有违例 409、重复确认 / 取消没确认的不写不审计
+    'POST /v1/dashboard/integrity/:code/ack': (ctx) => {
+      const code = ctx.params.code ?? ''
+      if (!INTEGRITY_CODES.includes(code)) return ctx.send(404, { error: { code: 'not_found', message: '不存在或已删除' } })
+      if (!(INTEGRITY_FAILING[code] ?? 0)) return ctx.send(409, { error: { code: 'conflict', message: '这一项现在没有违例，不用确认' } })
+      if (!integrityAcked.has(code)) {
+        integrityAcked.set(code, new Date().toISOString())
+        recordAdminAudit(ctx, { action: 'integrity.acked', resource_type: 'integrity_check', resource_id: null })
+      }
+      ctx.send(204)
+    },
+    'DELETE /v1/dashboard/integrity/:code/ack': (ctx) => {
+      const code = ctx.params.code ?? ''
+      if (!INTEGRITY_CODES.includes(code)) return ctx.send(404, { error: { code: 'not_found', message: '不存在或已删除' } })
+      if (integrityAcked.delete(code)) recordAdminAudit(ctx, { action: 'integrity.unacked', resource_type: 'integrity_check', resource_id: null })
+      ctx.send(204)
     },
 
     'GET /v1/dashboard/backlog/notifications': (ctx) => {
@@ -188,6 +224,29 @@ export const dash: MockModule = {
         points.push({ date: localDate(i), actual_credit: r.credit, actual_debit: r.debit, adjustment: r.adjustment, displayed_net: r.net })
       }
       ctx.send(200, { days, points, previous_total: sumNet(days, days * 2) })
+    },
+
+    // 套餐销售拆分与到期前瞻：形状与 Go salesInsightFrom 一致，金额是分；days 只收 7 / 30 / 90，缺省 30
+    'GET /v1/dashboard/sales': (ctx) => {
+      const daysRaw = ctx.query.get('days')
+      const days = daysRaw === null ? 30 : isInt(daysRaw) ? Number(daysRaw) : 0
+      if (![7, 30, 90].includes(days)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { days: '只支持 7、30、90' })
+      const k = days / 30
+      const kinds = [
+        { kind: 'new', amount: Math.round(3_180_000 * k), orders: Math.round(212 * k) },
+        { kind: 'renewal', amount: Math.round(6_920_000 * k), orders: Math.round(486 * k) },
+        { kind: 'upgrade', amount: Math.round(310_000 * k), orders: Math.round(19 * k) },
+        { kind: 'boost', amount: Math.round(120_000 * k), orders: Math.round(31 * k) },
+      ]
+      const planAmounts = [['月付 100G', 3_900_000], ['季付 300G', 2_700_000], ['年付 1T', 1_900_000], ['月付 500G', 1_300_000], ['一次性 200G', 420_000]]
+      const plans = planAmounts.map(([name, amount], i) => ({ plan_id: `00000000-0000-4000-8000-00000000010${i}`, name: name as string, amount: Math.round((amount as number) * k), orders: Math.round((300 - i * 50) * k) }))
+      plans.push({ plan_id: null as unknown as string, name: '其它套餐', amount: Math.round(310_000 * k), orders: Math.round(26 * k) })
+      const expiring = [
+        { within_days: 3, count: 148, estimate_amount: 3_560_000, no_history: 6 },
+        { within_days: 7, count: 731, estimate_amount: 16_840_000, no_history: 22 },
+        { within_days: 30, count: 2_906, estimate_amount: 65_210_000, no_history: 94 },
+      ]
+      ctx.send(200, { days, kinds, plans, expiring })
     },
 
     'GET /v1/dashboard/traffic/nodes': (ctx) => {
@@ -250,6 +309,27 @@ export const dash: MockModule = {
     },
 
     // state / components 必回，8 个组件总在
+    'GET /v1/system/diagnostics': (ctx) => ctx.send(200, {
+      observed_at: new Date().toISOString(),
+      fields: [
+        { section: 'serve', key: 'go', label: 'Go 工具链', value: 'go1.26.10', unit: '', source: 'runtime.Version', state: 'ok' },
+        { section: 'serve', key: 'http_active', label: '活跃 HTTP 请求（含长连接）', value: '3', unit: '个', source: 'Prometheus / pandora_http_inflight_requests', state: 'ok' },
+        { section: 'worker', key: 'workers', label: 'worker 进程', value: '1', unit: '个', source: 'asynq Inspector 心跳', state: 'ok' },
+        { section: 'node', key: 'online', label: '心跳在线节点', value: '8', unit: '个', source: 'node.ReportNodeCounts', state: 'ok' },
+        { section: 'node', key: 'users_sync_delay', label: '用户同步延迟', value: '未采集', unit: '', source: '暂无准确观测来源', state: 'unknown' },
+      ],
+    }),
+    // 各表占用（report/handler 的 tableSizes）：虚构的演示数，从大到小
+    'GET /v1/system/table-sizes': (ctx) => {
+      const mb = 1 << 20
+      const rows: [string, number][] = [
+        ['node_traffic_reports', 180 * mb], ['node_user_traffic_hourly', 150 * mb], ['access_daily', 90 * mb], ['node_metrics', 60 * mb],
+        ['access_windows', 40 * mb], ['subscription_usage_daily', 12 * mb], ['node_usage_daily', 30 * mb], ['node_defense_hourly', 25 * mb],
+        ['access_packed_daily', 20 * mb], ['node_alive_ips', 18 * mb], ['audit_events', 16 * mb], ['subscription_fetch_log', 14 * mb],
+        ['notification_deliveries', 6 * mb], ['guard_events', 4 * mb], ['node_traffic_hourly', 3 * mb], ['users', 2 * mb],
+      ]
+      ctx.send(200, { tables: rows.sort((a, b) => b[1] - a[1]).map(([name, bytes]) => ({ name, bytes })) })
+    },
     'GET /v1/system/status': (ctx) => {
       const now = Date.now()
       const nodeCounts = reportNodeCounts()
@@ -287,10 +367,40 @@ export const dash: MockModule = {
           { key: 'redis', state: 'ok', latency_ms: 0.4, metrics: {} },
           { key: 'node_fabric', state: nodeFabricState, metrics: { total: nodeCounts.total, online: nodeCounts.online, config_lagging } },
           { key: 'payment_callbacks', state: 'ok', metrics: { pending: 0 } },
-          { key: 'mail', state: 'warn', metrics: { queued: 214, retrying: 21, failed_total: 9 }, message: 'SMTP 连接超时，正在重试' },
-          { key: 'telegram', state: 'ok', metrics: { queued: 48, retrying: 0, failed_total: 0 } },
+          { key: 'mail', state: 'warn', metrics: { queued: 214, retrying: 21, failed_total: 9, failed_24h: 2, sent_24h: 1_830, oldest_wait_minutes: 12, sent_p50_seconds: 4, sent_p95_seconds: 95 }, message: 'SMTP 连接超时，正在重试' },
+          { key: 'telegram', state: 'ok', metrics: { queued: 48, retrying: 0, failed_total: 0, failed_24h: 0, sent_24h: 312, oldest_wait_minutes: 0, sent_p50_seconds: 1, sent_p95_seconds: 3 } },
           { key: 'sse', state: 'ok', metrics: { connections: 38 } },
           { key: 'backup', state: 'warn', metrics: { latest_age_hours: 5, stale: false, identity_configured: true, offsite_configured: false } },
+          { key: 'disk', state: 'ok', metrics: { used_percent: 30, free_bytes: 339_000_000_000 } },
+          { key: 'jobs', state: 'ok', metrics: { last_run_minutes: 12 } },
+          { key: 'task_queues', state: 'ok', metrics: { workers: 1, pending: 3, active: 1, retry: 0, archived: 4, failed_today: 0, oldest_wait_seconds: 2 } },
+          { key: 'subscription_pull', state: 'ok', metrics: { last_pull_minutes: 1 } },
+          {
+            key: 'tls_certs',
+            state: 'warn',
+            metrics: {
+              domains: 2,
+              min_days_left: 9,
+              hosts: [
+                { host: 'example.test', addresses: ['192.0.2.10'], days_left: 9, error: '' },
+                { host: 'sub.example.test', addresses: ['192.0.2.11', '2001:db8::11'], days_left: 71, error: '' },
+              ],
+            },
+            message: '证书需要关注：example.test（剩 9 天）',
+          },
+          { key: 'node_access', state: 'warn', metrics: { stale: 1, lossy: 0 }, message: '节点访问留证需要关注（很久没上报：示例节点）' },
+          {
+            key: 'geo_db',
+            state: 'ok',
+            metrics: {
+              oldest_days: 14,
+              dbs: [
+                { name: 'ip2region IPv4 库', built_on: '2026-10-28', days_old: 14 },
+                { name: 'DB-IP 城市库', built_on: '2026-11-01', days_old: 10 },
+                { name: '纯真库（无自动更新）', built_on: '2024-09-25', days_old: 777 },
+              ],
+            },
+          },
         ],
       })
     },

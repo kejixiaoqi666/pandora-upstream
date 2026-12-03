@@ -1,11 +1,10 @@
-// Package service 是 support 模块的业务层：门户的提单、我的工单、回复、关闭、撤回；
-// 后台的队列、详情、客服回复与内部备注、指派、改状态、SLA 升级、快捷回复。
+// Package service 是 support 模块的业务层：用户端的提单、我的工单、回复、关闭、撤回；
+// 后台的队列、详情、客服回复、改状态、SLA 升级、快捷回复（指派与内部备注 2026-11-20 起已删）。
 //
 // 两条必须守住的性质：
 //
-//  1. 内部备注对用户不可见。门户的读取路径一律在 SQL 里带 internal_note = false，不在 Go 里过滤；
-//     门户的消息作者名只给用户自己的显示名，客服一律为 null。
-//  2. SLA 超时自动升级。截止时间建单时按优先级算好，扫描只做「过期且未响应 → escalated」这一件幂等的事。
+//  1. 用户端的消息作者名只给用户自己的显示名，客服一律为 null。
+//  2. SLA 超时自动升级。截止时间建单时按优先级算好，扫描只做「过期且未响应 → 升级」这一件幂等的事。
 //
 // 工单正文可能含用户隐私：审计只记 id、状态、计数，不记正文、标题、撤回说明、改状态原因。
 // 状态转换走转换表（CanTransition）加 WHERE status = 旧状态（docs/architecture.md 第 5.4 节）。
@@ -24,9 +23,9 @@ import (
 	"github.com/aegispanel/aegis/internal/module/support/model"
 	"github.com/aegispanel/aegis/internal/module/support/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 )
 
 // txRunner 是 *tx.Manager 的事务入口。
@@ -58,16 +57,18 @@ type store interface {
 	UpdateTicket(ctx context.Context, id uuid.UUID, from string, cols map[string]any) (bool, error)
 	// LockUserTickets 取该用户建单的事务级咨询锁（串行化「未结工单上限」）。
 	LockUserTickets(ctx context.Context, userID uuid.UUID) error
-	// CountOpenTickets 数该用户未解决、未关闭的工单。
+	// CountOpenTickets 数该用户未解决（status = open）的工单。
 	CountOpenTickets(ctx context.Context, userID uuid.UUID) (int64, error)
-	// UserTickets 门户「我的工单」：按 updated_at、id 倒序，最多 limit 张；统计只数非内部备注。
+	// UserTickets 用户端「我的工单」：按 updated_at、id 倒序，最多 limit 张；统计数全部消息。
 	UserTickets(ctx context.Context, userID uuid.UUID, limit int) ([]repo.TicketRow, error)
 	// Queue 后台队列：升级的最前，再按优先级（urgent→low）、建单时间、id；统计数全部消息。返回本页与总数。
 	Queue(ctx context.Context, f repo.QueueFilter) ([]repo.TicketRow, int64, error)
-	// Messages 一张工单的消息，按 created_at、id 升序；includeInternal 为 false 时 SQL 里排除内部备注。
-	Messages(ctx context.Context, ticketID uuid.UUID, includeInternal bool) ([]model.Message, error)
-	// EscalateOverdue 把首次响应超时、未响应、未解决未关闭、从没升级过的工单（最多 limit 张，FOR UPDATE SKIP LOCKED）
-	// 置为 escalated、写 escalated_at、优先级升一级（low→normal→high→urgent），返回改动的工单（按 id 升序）。
+	// Messages 一张工单的消息，按 created_at、id 升序。
+	Messages(ctx context.Context, ticketID uuid.UUID) ([]model.Message, error)
+	MessageRevisionByID(ctx context.Context, ticketID, messageID uuid.UUID) (model.Message, repo.MessageRevision, bool, error)
+	UpdateMessageRevision(ctx context.Context, ticketID, messageID, actor uuid.UUID, body string, withdrawn bool, version int) (bool, error)
+	// EscalateOverdue 把首次响应超时、未响应、未解决、从没升级过的工单（最多 limit 张，FOR UPDATE SKIP LOCKED）
+	// 写 escalated_at、优先级升一级（low→normal→high→urgent），状态仍是 open，返回改动的工单（按 id 升序）。
 	EscalateOverdue(ctx context.Context, now time.Time, limit int) ([]repo.Escalated, error)
 	// TicketNos 批量取工单号。
 	TicketNos(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error)
@@ -79,10 +80,23 @@ type store interface {
 	UpdateMacro(ctx context.Context, id uuid.UUID, title, body string, sortOrder int) (bool, error)
 	// DeleteMacro 删除并返回原标题；不存在回 false。
 	DeleteMacro(ctx context.Context, id uuid.UUID) (string, bool, error)
-	// LastPublicAuthorKind 一张工单最后一条非内部备注、非系统消息的作者类型；没有这样的消息 ok 为 false。
+	// LastPublicAuthorKind 一张工单最后一条非系统消息的作者类型；没有这样的消息 ok 为 false。
 	LastPublicAuthorKind(ctx context.Context, ticketID uuid.UUID) (kind string, ok bool, err error)
-	// LockAutoCloseCandidates 取 status = pending_user 且 updated_at <= before 的工单（最多 limit 张，按 updated_at、id，FOR UPDATE SKIP LOCKED）。
+	// LockAutoCloseCandidates 取 status = open 且 updated_at <= before 的工单（最多 limit 张，按 updated_at、id，FOR UPDATE SKIP LOCKED）。
 	LockAutoCloseCandidates(ctx context.Context, before time.Time, limit int) ([]repo.AutoCloseRow, error)
+
+	// 图片附件（repo/attachments.go）
+	InsertAttachment(ctx context.Context, a *model.Attachment, data, thumb []byte) error
+	RoundCounts(ctx context.Context, ticketID uuid.UUID) (round, total int64, err error)
+	CountStaged(ctx context.Context, userID uuid.UUID) (int64, error)
+	AttachToMessage(ctx context.Context, ids []uuid.UUID, by repo.Uploader, ticketID, messageID uuid.UUID, staged bool) (int64, error)
+	TicketAttachments(ctx context.Context, ticketID uuid.UUID) ([]model.Attachment, error)
+	AttachmentBlob(ctx context.Context, ticketID, attID uuid.UUID, owner *uuid.UUID, thumb bool) (repo.Blob, bool, error)
+	SweepResolvedBefore(ctx context.Context, before time.Time, limit int) (int64, error)
+	SweepPending(ctx context.Context, before time.Time, limit int) (int64, error)
+	SweepUsers(ctx context.Context, userIDs []uuid.UUID, limit int) (int64, error)
+	AttachmentOwners(ctx context.Context, after uuid.UUID, limit int) ([]uuid.UUID, error)
+	BlobBytes(ctx context.Context) (int64, error)
 }
 
 var _ store = (*repo.Repo)(nil)
@@ -93,19 +107,13 @@ type Users interface {
 	Contacts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]identitysvc.Contact, error)
 	// IDsByEmail 邮箱包含 q 的用户（最多 limit 个）。
 	IDsByEmail(ctx context.Context, q string, limit int) ([]uuid.UUID, error)
+	// DeletedUserIDs 这些用户里已注销的（附件对账用）。
+	DeletedUserIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
 }
 
-// Admins 是管理员名单（属 auth）；*authsvc.Service 直接满足。可指派的客服就是可登录的管理员。
-type Admins interface {
-	// ActiveAdminIDs 返回在名单里且账号 active 的管理员。
-	ActiveAdminIDs(ctx context.Context) ([]uuid.UUID, error)
-	// IsActiveAdmin 报告该用户此刻是不是可登录的管理员。
-	IsActiveAdmin(ctx context.Context, userID uuid.UUID) (bool, error)
-}
-
-// Orders 校验门户用户关联的订单（属 order），由 app 装配适配器实现。
+// Orders 校验用户端用户关联的订单（属 order），由 app 装配适配器实现。
 type Orders interface {
-	// OwnedOrderNo 返回 ctx 里门户主体名下这张订单的订单号；不存在或不是本人的回 errs.NotFound。
+	// OwnedOrderNo 返回 ctx 里用户端主体名下这张订单的订单号；不存在或不是本人的回 errs.NotFound。
 	OwnedOrderNo(ctx context.Context, orderID uuid.UUID) (string, error)
 }
 
@@ -115,9 +123,14 @@ type PlanNames interface {
 	ActivePlanNames(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]string, error)
 }
 
+// SourceIPs 读审计里记下的来源 IP（属 audit）；*auditsvc.Service 直接满足。后台详情用它显示提单 IP。
+type SourceIPs interface {
+	ResourceSourceIP(ctx context.Context, action, resourceType string, resourceID uuid.UUID) (string, error)
+}
+
 // ReplyNotifier 由 notify 实现：客服公开回复后，在回复的同一事务里给提单人排一条「工单有新回复」通知
 // （模板 ticket.replied，变量 subject；去重键 "ticket-replied:" + MessageID），提交后由 notify 自己催派发。
-// 返回错误时回复一起回滚。内部备注用户看不见，不通知。
+// 返回错误时回复一起回滚。
 type ReplyNotifier interface {
 	TicketReplied(ctx context.Context, n ReplyNotice) error
 }
@@ -157,41 +170,52 @@ type AdminTicketNotice struct {
 	TicketNo  string
 	Subject   string
 	Body      string
+	// SourceIP 是这次建单 / 回复的请求来源 IP（取自请求上下文，只进群组消息，不落库）；取不到为空串。
+	SourceIP string
 }
 
 // Service 是 support 模块对外的唯一入口。
 type Service struct {
 	repo          store
 	tx            txRunner
-	events        pluginevents.Emitter // 插件钩子出站事件，装配时注入（plugin_events.go）
+	events        webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
 	audit         auditWriter
 	idem          idempotency
 	users         Users
-	admins        Admins
 	orders        Orders
 	plans         PlanNames
+	ips           SourceIPs
 	notifier      ReplyNotifier
 	settings      Settings
 	adminNotifier AdminTicketNotifier
 	now           func() time.Time
 	rt            *realtime.Publisher // 实时推送（realtime.go 的 UseRealtime）；nil 时不推
+	alerts        AttachmentAlerts    // 附件存储告警（attachments_sweep.go）
+	// imgSlots 是图片处理的并发闸（attachments.go）
+	imgSlots chan struct{}
+	// imgWait 是排队等并发闸的上限，缺省 decodeWait
+	imgWait time.Duration
+	// alertBytes 是字节表告警线，缺省 AttachmentAlertBytes
+	alertBytes int64
 }
 
-// New 构造 support service。users 是 identity service，admins 是 auth service。
-func New(r *repo.Repo, txm *tx.Manager, audit *auditsvc.Service, idem *idemsvc.Service, users Users, admins Admins) *Service {
-	return newService(r, txm, audit, idem, users, admins)
+// New 构造 support service。users 是 identity service。
+func New(r *repo.Repo, txm *tx.Manager, audit *auditsvc.Service, idem *idemsvc.Service, users Users) *Service {
+	return newService(r, txm, audit, idem, users)
 }
 
 // newService 是 New 的接口版本，单测用假实现。
-func newService(r store, txm txRunner, audit auditWriter, idem idempotency, users Users, admins Admins) *Service {
+func newService(r store, txm txRunner, audit auditWriter, idem idempotency, users Users) *Service {
 	return &Service{
-		repo:   r,
-		tx:     txm,
-		audit:  audit,
-		idem:   idem,
-		users:  users,
-		admins: admins,
-		now:    func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
+		repo:       r,
+		tx:         txm,
+		audit:      audit,
+		idem:       idem,
+		users:      users,
+		imgSlots:   make(chan struct{}, decodeSlots),
+		imgWait:    decodeWait,
+		alertBytes: AttachmentAlertBytes,
+		now:        func() time.Time { return time.Now().UTC().Truncate(time.Microsecond) },
 	}
 }
 
@@ -200,6 +224,9 @@ func (s *Service) UseOrders(o Orders) { s.orders = o }
 
 // UsePlanNames 接上在用套餐名（启动装配时调用）。没接上时队列与详情不带 user_active_plan。
 func (s *Service) UsePlanNames(p PlanNames) { s.plans = p }
+
+// UseSourceIPs 接上来源 IP 读取（启动装配时调用）。
+func (s *Service) UseSourceIPs(x SourceIPs) { s.ips = x }
 
 // UseReplyNotifier 接上客服回复通知（启动装配时调用）。
 func (s *Service) UseReplyNotifier(n ReplyNotifier) { s.notifier = n }
@@ -219,11 +246,14 @@ func (s *Service) MissingPorts() []string {
 	if s.plans == nil {
 		out = append(out, "PlanNames")
 	}
+	if s.ips == nil {
+		out = append(out, "SourceIPs")
+	}
 	if s.notifier == nil {
 		out = append(out, "ReplyNotifier")
 	}
 	if s.events == nil {
-		out = append(out, "PluginEvents")
+		out = append(out, "WebhookEvents")
 	}
 	if s.rt == nil {
 		out = append(out, "Realtime")
@@ -233,6 +263,9 @@ func (s *Service) MissingPorts() []string {
 	}
 	if s.adminNotifier == nil {
 		out = append(out, "AdminTicketNotifier")
+	}
+	if s.alerts == nil {
+		out = append(out, "AttachmentAlerts")
 	}
 	return out
 }

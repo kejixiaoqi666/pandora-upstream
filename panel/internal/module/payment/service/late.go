@@ -16,7 +16,7 @@ import (
 
 // lateStatusFilters 是挂账列表接受的状态筛选；空串表示不筛。
 var lateStatusFilters = map[string]bool{
-	"": true, string(LateSuspense): true, string(LateApplied): true,
+	"": true, string(LateSuspense): true, string(LateApplied): true, string(LateRefunded): true,
 }
 
 // ListLatePayments 后台挂账列表：未处理的排前面；待处理合计为单笔金额。
@@ -77,12 +77,12 @@ func (s *Service) ListLatePayments(ctx context.Context, status string, limit, of
 
 // ApplyLatePayment 把挂账转入用户余额：借 late_payment_suspense、贷用户余额；同事务改案状态、写审计。返回记账交易 ID。
 func (s *Service) ApplyLatePayment(ctx context.Context, caseID uuid.UUID, reason string) (uuid.UUID, error) {
-	reason = strings.TrimSpace(reason)
-	if n := utf8.RuneCountInString(reason); !utf8.ValidString(reason) || strings.ContainsRune(reason, 0) || n < 5 || n > 500 {
-		return uuid.Nil, errs.Invalid(map[string]string{"reason": "请写清处理原因，5 到 500 个字"})
+	reason, err := checkLateReason(reason)
+	if err != nil {
+		return uuid.Nil, err
 	}
 	var txnID uuid.UUID
-	err := s.tx.Do(ctx, func(ctx context.Context) error {
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		c, ok, err := s.repo.LockLateCase(ctx, caseID)
 		if err != nil {
 			return err
@@ -97,6 +97,15 @@ func (s *Service) ApplyLatePayment(ctx context.Context, caseID uuid.UUID, reason
 		return uuid.Nil, err
 	}
 	return txnID, nil
+}
+
+// checkLateReason 校验后台处理挂账的原因（5–500 字、合法 UTF-8、无 NUL），返回去掉首尾空白的原因。
+func checkLateReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if n := utf8.RuneCountInString(reason); !utf8.ValidString(reason) || strings.ContainsRune(reason, 0) || n < 5 || n > 500 {
+		return "", errs.Invalid(map[string]string{"reason": "请写清处理原因，5 到 500 个字"})
+	}
+	return reason, nil
 }
 
 // applyLateCase 把已锁住的挂账案转入用户余额：借 late_payment_suspense、贷用户余额，改案状态、写审计 late_payment.applied。

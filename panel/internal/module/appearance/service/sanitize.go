@@ -18,7 +18,7 @@ import (
 // 不在名单上的标签和属性一律丢弃，而不是「把已知的坏东西过滤掉」——
 // 黑名单永远漏，绕过 XSS 黑名单是一项成熟到有教科书的手艺。
 //
-// 写入时净化一次再落库；门户读出时再按同一套规则净化一次（库里被手工改过的行也出不去）。
+// 写入时净化一次再落库；用户端读出时再按同一套规则净化一次（库里被手工改过的行也出不去）。
 
 // allowedTags 是能保留的标签。
 //
@@ -39,7 +39,7 @@ var allowedTags = map[string]bool{
 
 // allowedAttrs 按标签列出可保留的属性。
 //
-// 全局只放 class 和 title：class 只保留以 slot- 开头的类名（门户有 ph- 等全局样式类，
+// 全局只放 class 和 title：class 只保留以 slot- 开头的类名（用户端有 ph- 等全局样式类，
 // 任意类名能蹭全局样式做覆盖层；slot- 前缀留给以后专门给插槽写的样式）。title 作无障碍提示。
 // style 属性没放开 —— 它能做定位和覆盖，足以把一个透明层盖在「确认支付」按钮上。
 var globalAttrs = map[string]bool{"class": true, "title": true}
@@ -297,7 +297,7 @@ func safeHref(raw string) (string, bool) {
 	return "", false
 }
 
-// safeSrc 只放行站内路径与有限的 data:image；与门户 CSP img-src 'self' data: 对齐。
+// safeSrc 只放行站内路径与有限的 data:image；与用户端 CSP img-src 'self' data: 对齐。
 //
 // 不含 svg：SVG 里可以写 <script>，data:image/svg+xml 是个伪装成图片的脚本执行入口。
 // 外链 http(s) 不放行：CSP 下本来也显示不出来，还会把访客 IP 泄露给第三方。
@@ -328,7 +328,7 @@ func isSitePath(v string) bool {
 
 // isLoginLink 判断 href 是否指向快捷登录或邮件登录路由片段。
 //
-// 门户 hash 路由会给缺斜杠的地址补斜杠，故 # 后先去掉开头所有 / 再比前缀。
+// 用户端 hash 路由会给缺斜杠的地址补斜杠，故 # 后先去掉开头所有 / 再比前缀。
 func isLoginLink(v string) bool {
 	i := strings.IndexByte(v, '#')
 	if i < 0 {

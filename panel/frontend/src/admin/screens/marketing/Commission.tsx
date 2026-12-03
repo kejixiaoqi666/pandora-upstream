@@ -29,7 +29,7 @@ export function Commission({ rest }: { rest: string[] }) {
     rawTab === 'withdraw' || rawTab === 'settings' ? rawTab : 'review'
 
   const onTabChange = (nextTab: CommissionTab) => {
-    navigate(`/marketing/commission/${nextTab}`)
+    navigate(`/payment/commission/${nextTab}`)
   }
 
   const tabItems = [
@@ -91,7 +91,7 @@ function Withdrawals() {
   const [dialog, setDialog] = useState<Dialog>(null)
 
   const onFilterChange = (nextFilter: WithdrawalFilter) => {
-    navigate('/marketing/commission/withdraw', {
+    navigate('/payment/commission/withdraw', {
       query: nextFilter === 'open' ? undefined : { status: nextFilter },
       replace: true,
     })

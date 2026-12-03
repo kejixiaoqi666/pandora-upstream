@@ -11,6 +11,7 @@ package kernel
 
 import (
 	"context"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/netip"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/outbound"
 )
 
 // ssUDPIdleTimeout 是一个 SS UDP 会话客户端多久没有上行就关（下行不续期；与 juicity、UoT 的 5 分钟同值）。测试缩短它。
@@ -52,10 +54,12 @@ type ssUDPSession struct {
 	firstDest vlessDestination // 首包目标：会话 goroutine 按它选出站、建上游
 	// 出站：routeTag 是建上游时按首包目标查到的出站，routeOK 为假表示数据面不支持查询（不做
 	// 按目标复查）。两者在会话 goroutine 里、ready 置位前写好，之后只读。routedDest 是最近一个
-	// 通过复查的目标，由 mu 保护（与域名缓存同一把锁）。
+	// 通过复查的目标，routedVia 是它分流时的解析（没解析为 nil，发包时带上：直连只发往分流判过的地址），
+	// 由 mu 保护（与域名缓存同一把锁）。
 	routeTag   string
 	routeOK    bool
 	routedDest M.Socksaddr
+	routedVia  *outbound.Routed
 	// 建立期：upstream 为 nil 时到达的包进 pending（至多 ssUDPPendingMax 个，负载已复制）。
 	// estMu 保护 upstream 的写入与 pending；ready 置位之后 upstream 不再变，读方不加锁直接用。
 	estMu      sync.Mutex
@@ -77,7 +81,8 @@ type ssUDPSession struct {
 	// 域名目标的解析缓存（只缓存最近一个目标），mu 保护；resolving 为真时有一次解析在途。
 	mu        sync.Mutex
 	lastDest  M.Socksaddr
-	lastAddr  *net.UDPAddr
+	lastVia   *outbound.Routed // lastAddr 是按哪一次分流解析的（writeUplink 只在同一份时用缓存）
+	lastAddr  net.Addr
 	resolved  time.Time
 	resolving bool
 }
@@ -120,7 +125,7 @@ func (h *ssUDPHub) getOrOpenUDPSession(key ssUDPKey, client netip.AddrPort, user
 	ip := client.Addr().String()
 	if !h.udpOnline.enter(coreUser, ip) {
 		h.udpQuota.release(user.ID)
-		return nil, deviceLimitError(h.udpProto)
+		return nil, base.DeviceLimitError(h.udpProto)
 	}
 	ctx, cancel := context.WithCancel(h.udpCtx)
 	s := &ssUDPSession{
@@ -160,9 +165,10 @@ func (h *ssUDPHub) getOrOpenUDPSession(key ssUDPKey, client netip.AddrPort, user
 func (h *ssUDPHub) establishUDPSession(s *ssUDPSession) (net.PacketConn, error) {
 	firstDest := s.firstDest
 	meta := h.udpRouteMeta(firstDest, s.clientAddr())
-	s.routeTag, s.routeOK = selectUDPRoute(h.udpPlane, meta)
+	meta.UserID = s.coreUser.ID
+	s.routeTag, s.routedVia, s.routeOK = selectUDPRoute(s.ctx, h.udpPlane, meta)
 	s.routedDest = ssUDPTarget(firstDest)
-	upstream, err := h.udpPlane.ListenUDP(s.ctx, meta, s.routedDest)
+	upstream, err := h.udpPlane.ListenUDP(outbound.WithRouted(s.ctx, s.routedVia), meta, s.routedDest)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +186,7 @@ func (h *ssUDPHub) establishUDPSession(s *ssUDPSession) (net.PacketConn, error) 
 	for _, p := range pending {
 		n, _ := s.writeUplink(p.dest, p.payload)
 		if n > 0 {
-			s.sess.up().Add(int64(n))
+			s.sess.addUp(int64(n))
 		}
 	}
 	return upstream, nil
@@ -201,7 +207,7 @@ func (h *ssUDPHub) runUDPSession(s *ssUDPSession) {
 	defer hy2DownlinkBatchShares.leave(s.coreUser.ID)
 	stop := context.AfterFunc(s.ctx, func() { _ = upstream.SetDeadline(time.Now()) })
 	defer stop()
-	hy2DownlinkUDP(s.ctx, ssUDPClientWriter{s: s}, u, share, s.sess.down())
+	hy2DownlinkUDP(s.ctx, ssUDPClientWriter{s: s}, u, share, nil, s.sess.down())
 }
 
 // finishUDPSession 是会话唯一的收尾处（只由 runUDPSession 的 defer 调用）：摘表、关

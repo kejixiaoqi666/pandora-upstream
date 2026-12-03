@@ -2,6 +2,7 @@ package hysteria2
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aegispanel/nodeagent/hy3wire"
 	"github.com/aegispanel/nodeagent/internal/nativewire/hysteria2/internal/protocol"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/congestion"
@@ -39,10 +41,31 @@ type ServiceOptions struct {
 	SendBPS               uint64
 	ReceiveBPS            uint64
 	IgnoreClientBandwidth bool
-	SalamanderPassword    string
-	TLSConfig             aTLS.ServerConfig
-	UDPDisabled           bool
-	UDPTimeout            time.Duration
+	// ServerCaps 是节点声明的 HY3 能力位。0 表示不协商，认证响应不带
+	// Hysteria-Caps 头，行为与 HY2 完全一致。
+	ServerCaps hy3wire.Capability
+	// AdaptiveBrutal 开启后按实测 RTT 闭环调整 Brutal 目标速率；
+	// 只在走 Brutal 时生效（客户端声明了 rx，且没有强制 BBR）。
+	AdaptiveBrutal bool
+	// BrutalMinBPS 是降速下限（bps），非正或用 1 Mbps。
+	BrutalMinBPS uint64
+	// BrutalProbeInterval 是降速后的试探周期，非正或用 30s。
+	BrutalProbeInterval time.Duration
+	// BrutalCapBPS 是服务端允许的 Brutal 最高速率（bps），0 表示只受 SendBPS 限制。
+	BrutalCapBPS       uint64
+	SalamanderPassword string
+	// Obfs2Password 非空时用 HY3 的 obfs2 混淆（hy3wire/obfs2.go），与 Salamander 互斥。
+	// 开了它的入站只有 HY3 客户端能连；能力位里自动带上 obfs2。
+	Obfs2Password string
+	// PortPool 是 HY3 portpool 能挑的端口（主端口加跳跃端口），PortPoolInterval 是
+	// 建议客户端换端口的间隔。没协商 portpool 时不用。
+	PortPool         []uint16
+	PortPoolInterval time.Duration
+	// MASQUEMode 决定是否在同一监听上接标准 RFC 9298 CONNECT-UDP（hy3_masque.go）。
+	MASQUEMode  MASQUEMode
+	TLSConfig   aTLS.ServerConfig
+	UDPDisabled bool
+	UDPTimeout  time.Duration
 	// UDPQueueSize 是每个 UDP 会话的接收队列长度，非正值用 DefaultUDPQueueSize。
 	UDPQueueSize int
 	// PreAuthHeaderTimeout 是认证前每条请求流读请求头的时限（Pandora 改动），超时只拒
@@ -67,19 +90,40 @@ type Service[U comparable] struct {
 	sendBPS               uint64
 	receiveBPS            uint64
 	ignoreClientBandwidth bool
-	salamanderPassword    string
-	tlsConfig             aTLS.ServerConfig
-	quicConfig            *quic.Config
-	userAccess            sync.RWMutex
-	userMap               map[string]U
-	udpDisabled           bool
-	udpTimeout            time.Duration
-	udpQueueSize          int
-	preAuthHeaderTimeout  time.Duration
-	preAuthIdleTimeout    time.Duration
-	handler               ServerHandler
-	masqueradeHandler     http.Handler
-	quicListener          io.Closer
+	serverCaps            hy3wire.Capability
+	adaptiveBrutal        bool
+	brutalMinBPS          uint64
+	brutalProbeInterval   time.Duration
+	brutalCapBPS          uint64
+	// brutalBudget 在 BrutalCapBPS > 0 时建：cap 是每用户总预算，按该用户当前
+	// 的连接数平分（brutal_budget.go），防同一用户开多条连接绕过封顶。
+	brutalBudget       *brutalBudget[U]
+	salamanderPassword string
+	obfs2              *obfs2Obfs
+	// HY3 的 portpool 与 mp（hy3_negotiate.go、hy3_link.go）。portPoolSecret 按进程随机。
+	portPool             []uint16
+	portPoolInterval     time.Duration
+	portPoolSecret       []byte
+	mpGroups             mpRegistry[U]
+	masqueMode           MASQUEMode
+	tlsConfig            aTLS.ServerConfig
+	quicConfig           *quic.Config
+	userAccess           sync.RWMutex
+	userMap              map[string]U
+	udpDisabled          bool
+	udpTimeout           time.Duration
+	udpQueueSize         int
+	preAuthHeaderTimeout time.Duration
+	preAuthIdleTimeout   time.Duration
+	handler              ServerHandler
+	masqueradeHandler    http.Handler
+	quicListener         io.Closer
+	quicTransport        io.Closer
+	// HY3 tcp-fallback 那一路（hy3_tcpfallback.go），没开时为 nil。
+	fallbackListener  io.Closer
+	fallbackTransport io.Closer
+	// fallbackAuthenticated 见 ServeTCPFallback；只对那一路的连接调用（对端地址是 *net.TCPAddr）。
+	fallbackAuthenticated func(remote net.Addr, user U)
 }
 
 // ServerMaxIncomingStreams 是每条 QUIC 连接上对端可同时打开的双向流数（Pandora
@@ -96,6 +140,13 @@ type Service[U comparable] struct {
 // 的 TCP 超过 1024 条时新的会报错；quic-go 没有认证后再放宽上限的接口，见报告。
 const ServerMaxIncomingStreams = 1024
 
+// 官方 hysteria 客户端 v2.8.2 起握手不发 max_datagram_frame_size（v2.11+ 只在关掉
+// Chrome 模仿时省略），服务端不认就当对端不支持 DATAGRAM，UDP 下行全断。上游服务端
+// 按 apernet/hysteria core/internal/protocol 的 MaxDatagramFrameSize（1200）假定对端
+// 支持（提交 697203f），这里同值。守卫 kernel 的
+// TestHysteria2UDPWithClientOmittingMaxDatagramFrameSize。
+const assumedPeerMaxDatagramFrameSize = 1200
+
 func NewService[U comparable](options ServiceOptions) (*Service[U], error) {
 	quicConfig := &quic.Config{
 		DisablePathMTUDiscovery:        !(runtime.GOOS == "windows" || runtime.GOOS == "linux" || runtime.GOOS == "android" || runtime.GOOS == "darwin"),
@@ -109,6 +160,15 @@ func NewService[U comparable](options ServiceOptions) (*Service[U], error) {
 		KeepAlivePeriod:                hysteria.DefaultKeepAlivePeriod,
 		DisablePathManager:             true,
 	}
+	if quicConfig.EnableDatagrams {
+		quicConfig.AssumePeerMaxDatagramFrameSize = assumedPeerMaxDatagramFrameSize
+	}
+	if options.BrutalMinBPS == 0 {
+		options.BrutalMinBPS = hysteria.MbpsToBps
+	}
+	if options.BrutalProbeInterval <= 0 {
+		options.BrutalProbeInterval = 30 * time.Second
+	}
 	if options.PreAuthHeaderTimeout <= 0 {
 		options.PreAuthHeaderTimeout = DefaultPreAuthHeaderTimeout
 	}
@@ -121,14 +181,20 @@ func NewService[U comparable](options ServiceOptions) (*Service[U], error) {
 	if len(options.TLSConfig.NextProtos()) == 0 {
 		options.TLSConfig.SetNextProtos([]string{http3.NextProtoH3})
 	}
-	return &Service[U]{
+	service := &Service[U]{
 		ctx:                   options.Context,
 		logger:                options.Logger,
 		brutalDebug:           options.BrutalDebug,
 		sendBPS:               options.SendBPS,
 		receiveBPS:            options.ReceiveBPS,
 		ignoreClientBandwidth: options.IgnoreClientBandwidth,
+		serverCaps:            options.ServerCaps,
+		adaptiveBrutal:        options.AdaptiveBrutal,
+		brutalMinBPS:          options.BrutalMinBPS,
+		brutalProbeInterval:   options.BrutalProbeInterval,
+		brutalCapBPS:          options.BrutalCapBPS,
 		salamanderPassword:    options.SalamanderPassword,
+		masqueMode:            options.MASQUEMode,
 		tlsConfig:             options.TLSConfig,
 		quicConfig:            quicConfig,
 		userMap:               make(map[string]U),
@@ -139,7 +205,14 @@ func NewService[U comparable](options ServiceOptions) (*Service[U], error) {
 		preAuthIdleTimeout:    options.PreAuthIdleTimeout,
 		handler:               options.Handler,
 		masqueradeHandler:     options.MasqueradeHandler,
-	}, nil
+	}
+	if options.BrutalCapBPS > 0 {
+		service.brutalBudget = newBrutalBudget[U]()
+	}
+	if err := service.applyHY3Options(options); err != nil {
+		return nil, err
+	}
+	return service, nil
 }
 
 func (s *Service[U]) UpdateUsers(userList []U, passwordList []string) {
@@ -183,12 +256,14 @@ func (s *Service[U]) UserCount() int {
 func (s *Service[U]) Start(conn net.PacketConn) error {
 	if s.salamanderPassword != "" {
 		conn = newServerSalamanderConn(conn, []byte(s.salamanderPassword))
+	} else if s.obfs2 != nil {
+		conn = newServerObfs2Conn(conn, s.obfs2)
 	}
 	err := qtls.ConfigureHTTP3(s.tlsConfig)
 	if err != nil {
 		return err
 	}
-	listener, err := qtls.Listen(conn, s.tlsConfig, s.quicConfig)
+	listener, err := s.listen(conn)
 	if err != nil {
 		return err
 	}
@@ -197,9 +272,43 @@ func (s *Service[U]) Start(conn net.PacketConn) error {
 	return nil
 }
 
+// listen 自建 quic.Transport（Pandora 改动，照 sing-quic 主线 5a4e02e1e 的
+// ListenWithOptions；v0.6.1 的 qtls.Listen 用 quic.Listen，两项都设不了）：
+//   - 没开混淆时开无状态重置：客户端休眠后拿着失效连接发包，服务端立即回 reset，
+//     客户端马上重连而不必等空闲超时。密钥按进程随机，与上游一致。
+//   - 开了混淆时关版本协商包、也不开重置：随机探测包解混淆后常像未知版本的长包头或
+//     短包头，回 VN 或 reset 都等于告诉探测者这里有 QUIC 服务。
+//
+// 自建的 Transport 不是 quic.Listen 那种单次使用的，关监听不会停它的读循环，所以
+// Close 要连 Transport 一起关（它不关传入的 conn，conn 由调用方关）。
+func (s *Service[U]) listen(conn net.PacketConn) (*quic.Listener, error) {
+	tlsConfig, err := s.tlsConfig.STDConfig()
+	if err != nil {
+		return nil, err
+	}
+	obfsEnabled := s.salamanderPassword != "" || s.obfs2 != nil
+	transport := &quic.Transport{Conn: conn, DisableVersionNegotiationPackets: obfsEnabled}
+	if !obfsEnabled {
+		transport.StatelessResetKey = new(quic.StatelessResetKey)
+		if _, err := rand.Read(transport.StatelessResetKey[:]); err != nil {
+			return nil, err
+		}
+	}
+	listener, err := transport.Listen(tlsConfig, s.quicConfig)
+	if err != nil {
+		_ = transport.Close()
+		return nil, qtls.WrapError(err)
+	}
+	s.quicTransport = transport
+	return listener, nil
+}
+
 func (s *Service[U]) Close() error {
 	return common.Close(
 		s.quicListener,
+		s.quicTransport,
+		s.fallbackListener,
+		s.fallbackTransport,
 	)
 }
 
@@ -258,13 +367,30 @@ const (
 
 func (s *Service[U]) handleConnection(connection *quic.Conn) {
 	session := &serverSession[U]{
-		Service:    s,
-		ctx:        s.ctx,
-		quicConn:   connection,
-		connDone:   make(chan struct{}),
-		udpConnMap: make(map[uint32]*udpPacketConn),
+		Service:  s,
+		ctx:      s.ctx,
+		quicConn: connection,
+		connDone: make(chan struct{}),
+		link:     &connLink{conn: connection},
+		udp:      newUDPTable(),
 	}
-	hconn, err := (&http3.Server{Handler: session}).NewRawServerConn(connection)
+	// HY3：连接结束时退出会话组（组里还有别的成员就不收尾 UDP 会话）、停 FEC 补发计时。
+	defer func() {
+		session.closeUDPSessions()
+		if session.link.fec != nil {
+			session.link.fec.Close()
+		}
+	}()
+	// 连接结束（含认证后断开）时把这条连接从每用户预算里摘掉，剩下的连接重新平分。
+	if s.brutalBudget != nil {
+		defer func() {
+			if session.brutalMember != nil {
+				s.brutalBudget.leave(session.brutalUser, session.brutalMember, s.brutalCapBPS)
+			}
+		}()
+	}
+	// masque 要在 SETTINGS 里声明 H3_DATAGRAM，否则标准客户端不发数据报。
+	hconn, err := (&http3.Server{Handler: session, EnableDatagrams: s.masqueDatagrams()}).NewRawServerConn(connection)
 	if err != nil {
 		_ = connection.CloseWithError(0, "")
 		return
@@ -402,28 +528,45 @@ type serverSession[U comparable] struct {
 	// 写好，读侧先 Load 到 true 再读 authUser（Pandora 改动：并发 /auth 不再改身份）。
 	authenticated atomic.Bool
 	authUser      U
+	// masque 表示这条连接经 CONNECT-UDP 认证（与 authenticated 同在 connAccess 内置）。
+	masque bool
 	// preAuthAccess 保护 preAuthInflight 与 preAuthIdle 的启停（Pandora 改动）：
 	// preAuthInflight 是认证前同时在途的请求流数，见 preAuthMaxInflight；preAuthIdle
 	// 是未认证连接的空闲计时，见 preAuthIdleTimeout。
 	preAuthAccess   sync.Mutex
 	preAuthInflight int
 	preAuthIdle     *time.Timer
-	udpAccess       sync.RWMutex
-	// udpClosed 由 closeUDPSessions 在 udpAccess 内置位，此后不再建会话（Pandora 改动）。
-	udpClosed  bool
-	udpConnMap map[uint32]*udpPacketConn
+	// udp 是这条连接的 UDP 会话表；并进 HY3 会话组后换成组的那份（Pandora 改动，hy3_link.go）。
+	udp *udpTable
+	// link 是这条连接的 DATAGRAM 出口；fecDec 是协商了 HY3 fec 时的上行收端，只在
+	// loopMessages 里用；mp 是所在的会话组。三者都在认证时定下、之后不变。
+	link   *connLink
+	fecDec *hy3wire.FECDecoder
+	mp     *mpGroup[U]
 	// destCache 只在 loopMessages 里用（Pandora 改动）。
 	destCache destinationCache
+	// brutalUser / brutalMember 是这条连接在每用户带宽预算里的登记（Pandora 改动，
+	// brutal_budget.go）；没走 Brutal 或没配 cap 时为 nil。
+	brutalUser   U
+	brutalMember *brutalMember
 }
 
 func (s *serverSession[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 请求头已读完：撤掉认证前读请求头的限时，请求体与响应不受它约束（Pandora 改动）。
 	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
-	if r.Method == http.MethodPost && r.Host == protocol.URLHost && r.URL.Path == protocol.URLPath {
+	if s.masqueMode != MASQUEOff && hy3wire.IsMASQUERequest(r) {
+		s.serveMASQUE(w, r)
+		return
+	}
+	// masque 专用节点不接 hy2 认证，按伪装站处理。
+	if s.masqueMode != MASQUEOnly && r.Method == http.MethodPost && r.Host == protocol.URLHost && r.URL.Path == protocol.URLPath {
 		// 认证在 connAccess 内判定并只成功一次（Pandora 改动）：上游无同步，同一连接上
 		// 并发两次 /auth 会把 authUser 来回改（流量记到另一个用户）并起两个 loopMessages
 		// （destCache 只许单协程）。已认证之后的 /auth 照旧回 OK，但不改身份。
 		request := protocol.AuthRequestFromHeader(r.Header)
+		// 客户端能力位只作协商，不认识的名称自动忽略；老客户端不发这个头，
+		// 交集为 0，与 HY2 行为一致。
+		clientCaps := hy3wire.ParseCaps(r.Header.Get(hy3wire.HeaderCaps))
 		s.connAccess.Lock()
 		if s.authenticated.Load() {
 			s.connAccess.Unlock()
@@ -432,6 +575,7 @@ func (s *serverSession[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				Rx:         s.receiveBPS,
 				RxAuto:     s.receiveBPS == 0 && s.ignoreClientBandwidth,
 			})
+			writeHY3Headers(w.Header(), clientCaps&s.serverCaps, s.receiveBPS, s.serverCaps)
 			w.WriteHeader(protocol.StatusAuthOK)
 			return
 		}
@@ -446,6 +590,7 @@ func (s *serverSession[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.authUser = user
 		s.authenticated.Store(true)
 		s.connAccess.Unlock()
+		s.notifyFallbackAuthenticated(user)
 		var rxAuto bool
 		if s.receiveBPS > 0 && s.ignoreClientBandwidth && request.Rx == 0 {
 			s.logger.Debug("process connection from ", r.RemoteAddr, ": BBR disabled by server")
@@ -456,7 +601,28 @@ func (s *serverSession[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if s.sendBPS > 0 && rx > s.sendBPS {
 				rx = s.sendBPS
 			}
+			// 服务端策略上限：客户端声明只作提示，防虚报。与
+			// ignore_client_bandwidth 的互斥在 kernel 校验层。
+			if s.brutalCapBPS > 0 && rx > s.brutalCapBPS {
+				rx = s.brutalCapBPS
+			}
+			// 每用户预算：cap 按该用户的连接数平分，多开一条大家的份额一起缩。
+			// 没有它时上面那一步只是每连接上限，同一用户开 N 条就是 N 倍。
+			if s.brutalBudget != nil {
+				member := &brutalMember{conn: s.quicConn, base: rx, debug: s.brutalDebug, logger: s.logger}
+				s.brutalUser = s.authUser
+				s.brutalMember = member
+				rx = s.brutalBudget.join(s.authUser, member, s.brutalCapBPS)
+			}
 			s.quicConn.SetCongestionControl(hyCC.NewBrutalSender(rx, s.brutalDebug, s.logger))
+			if s.adaptiveBrutal {
+				ctrl := newBrutalController(s.quicConn, rx, s.brutalMinBPS,
+					s.brutalProbeInterval, s.brutalDebug, s.logger)
+				if s.brutalMember != nil {
+					s.brutalMember.attach(ctrl)
+				}
+				go ctrl.run(s.ctx, s.quicConn.Context())
+			}
 		} else {
 			timeFunc := ntp.TimeFuncFromContext(s.ctx)
 			if timeFunc == nil {
@@ -474,6 +640,10 @@ func (s *serverSession[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Rx:         s.receiveBPS,
 			RxAuto:     rxAuto,
 		})
+		writeHY3Headers(w.Header(), clientCaps&s.serverCaps, s.receiveBPS, s.serverCaps)
+		if err := s.negotiateHY3(w.Header(), r.Header, clientCaps&s.serverCaps); err != nil {
+			s.logger.Error(E.Cause(err, "negotiate hy3"))
+		}
 		w.WriteHeader(protocol.StatusAuthOK)
 		if s.ctx.Done() != nil {
 			go func() {
@@ -550,20 +720,16 @@ func (s *serverSession[U]) closeWithError(err error) {
 // closeUDPSessions 在连接断开时关掉挂在它上面的全部 UDP 会话（Pandora 改动）。
 // 会话的 ctx 派生自服务而不是这条连接，上游不关的话要等 udpTimeout（缺省 5 分钟）
 // 空闲才收尾：期间一直占着上游 socket、转发 goroutine、在线设备与每用户会话名额，
-// 客户端早已断开却仍按在线上报。Close 里的 onDestroy 自己拿 udpAccess，这里先拷出再关。
+// 客户端早已断开却仍按在线上报。
+//
+// 在 HY3 会话组里时只退出组：组里还有别的成员，会话照常（下行改走别的成员），最后
+// 一个成员走了才关。连接结束时会调两次（closeWithError 与 handleConnection 收尾），
+// 两次都安全。
 func (s *serverSession[U]) closeUDPSessions() {
-	s.udpAccess.Lock()
-	// 置标记与拷列表在同一把锁里：TUIC 的 quic 中继模式在各单向流的 goroutine 里也会
-	// 建会话，标记挡住拷贝之后才到的插入（handleUDPMessage）。
-	s.udpClosed = true
-	conns := make([]*udpPacketConn, 0, len(s.udpConnMap))
-	for _, conn := range s.udpConnMap {
-		conns = append(conns, conn)
+	if s.mp != nil && !s.mpGroups.leave(s.mp, s) {
+		return
 	}
-	s.udpAccess.Unlock()
-	for _, conn := range conns {
-		_ = conn.Close()
-	}
+	s.udp.closeAll()
 }
 
 type serverConn struct {
@@ -593,6 +759,9 @@ func (c *serverConn) HandshakeSuccess() error {
 
 func (c *serverConn) Read(p []byte) (n int, err error) {
 	n, err = c.Stream.Read(p)
+	if errors.Is(err, io.EOF) {
+		return n, io.EOF
+	}
 	return n, qtls.WrapError(err)
 }
 

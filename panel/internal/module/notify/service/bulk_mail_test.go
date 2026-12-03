@@ -14,7 +14,7 @@ import (
 )
 
 // BulkRecipients 让 fakeDir 继续满足 Directory；需要收件人的用例用 bulkDir。
-func (f *fakeDir) BulkRecipients(context.Context, identitysvc.BulkFilter, int) ([]identitysvc.BulkRecipient, int64, error) {
+func (f *fakeDir) BulkRecipients(context.Context, identitysvc.UserFilter, int) ([]identitysvc.BulkRecipient, int64, error) {
 	return nil, 0, nil
 }
 
@@ -24,11 +24,11 @@ type bulkDir struct {
 	recips []identitysvc.BulkRecipient
 	total  int64
 	err    error
-	got    identitysvc.BulkFilter
+	got    identitysvc.UserFilter
 	gotMax int
 }
 
-func (b *bulkDir) BulkRecipients(_ context.Context, f identitysvc.BulkFilter, max int) ([]identitysvc.BulkRecipient, int64, error) {
+func (b *bulkDir) BulkRecipients(_ context.Context, f identitysvc.UserFilter, max int) ([]identitysvc.BulkRecipient, int64, error) {
 	b.got, b.gotMax = f, max
 	return b.recips, b.total, b.err
 }
@@ -79,7 +79,7 @@ func TestSendBulkMailPG(t *testing.T) {
 	e.svc.UseDirectory(bd)
 
 	in := BulkMailInput{
-		Filter:  identitysvc.BulkFilter{Status: "active"},
+		Filter:  identitysvc.UserFilter{Statuses: []string{"active"}},
 		Subject: "续费提醒",
 		Body:    "$email 的 $plan 在 $expire 到期",
 	}
@@ -90,7 +90,7 @@ func TestSendBulkMailPG(t *testing.T) {
 	if res.Queued != 2 || res.Skipped != 1 {
 		t.Fatalf("结果 %+v", res)
 	}
-	if bd.gotMax != 20000 || bd.got.Status != "active" {
+	if bd.gotMax != 20000 || len(bd.got.Statuses) != 1 || bd.got.Statuses[0] != "active" {
 		t.Fatalf("筛选 %+v max %d", bd.got, bd.gotMax)
 	}
 
@@ -104,7 +104,7 @@ func TestSendBulkMailPG(t *testing.T) {
 		}
 	}
 
-	ds, err := e.repo.ClaimDeliveries(e.ctx, ChannelEmail, 10, time.Minute)
+	ds, err := e.repo.ClaimDeliveries(e.ctx, ChannelEmail, 10, time.Minute, nil, nil)
 	if err != nil || len(ds) != 2 {
 		t.Fatalf("claim %d %v", len(ds), err)
 	}

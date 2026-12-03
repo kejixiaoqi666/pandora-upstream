@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
+	"time"
 
+	"github.com/aegispanel/nodeagent/access"
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	M "github.com/sagernet/sing/common/metadata"
 )
@@ -35,6 +40,12 @@ type NativeCore struct {
 	connErrors *connErrorLogSink
 	// certs 给 acme 入站取证书，经 SetCertSource 装配；nil 时 acme 入站报 cert_pending。
 	certs core.CertSource
+	// realityDestDial 经 SetRealityDestDial 装配，nil 用缺省（只连公网、不连本机）。
+	realityDestDial RealityDialContext
+	// access 是访问留证记录器，经 SetAccessRecorder 装配；nil 表示关闭（缺省），数据面入口什么都不做。
+	access *access.Recorder
+	// audits 是审计规则命中计数（audit_hits.go），各入站的数据面共用。
+	audits auditStore
 	// ports 是进程级端口登记表：(端口, L4) → 占着它的入站 tag。tagPorts 是每个
 	// 入站当前名下的全部键。都由 mu 保护，见 port_claims.go。
 	ports    map[portKey]string
@@ -44,6 +55,9 @@ type NativeCore struct {
 	// retiredTraffic 是已退场入站（换代、删除、关停）还没交出去的流量，按 tag 记，
 	// 下一次 GetTraffic 一并取走。由 mu 保护。
 	retiredTraffic map[string][]core.UserTraffic
+	// limiters 按面板作用域（tag 前缀）共用的按用户限速桶：同一面板的各入站共用一份，
+	// 用户同时连多个入站也只有一个桶。由 mu 保护，见 limiter_scope.go。
+	limiters map[string]*core.SpeedLimiters
 }
 
 type nativeInbound struct {
@@ -53,12 +67,37 @@ type nativeInbound struct {
 	adapter Adapter
 	plane   *routedDataPlane
 	runtime *Runtime
+	// certs 是这一代登记的手填证书（InboundCertNotAfter 读）。
+	certs   *base.FileCertSet
 	retired bool
 }
 
 type routedDataPlane struct {
 	mu      sync.RWMutex
 	current *Runtime
+	// tag 是这个入站的完整标签（多面板时带面板前缀），rec 是访问留证记录器（nil 为关闭）。
+	tag string
+	rec *access.Recorder
+	// bw 是这个入站的总带宽令牌桶（node_bandwidth.go），nil = 不限。
+	bw *nodeBandwidth
+	// audits 是内核的审计计数（nil 为不计，只有不经 NativeCore 建的测试数据面）。
+	audits *auditStore
+}
+
+// recordAccess 在连接建立处记一笔访问：只做一次非阻塞入队，账号未知（UserID 为 0）不记。
+func (p *routedDataPlane) recordAccess(meta route.Meta, destination M.Socksaddr, failed bool) {
+	if p.rec == nil || meta.UserID <= 0 {
+		return
+	}
+	host := strings.ToLower(meta.Domain)
+	switch {
+	case host != "":
+	case meta.IP.IsValid():
+		host = meta.IP.String()
+	default:
+		host = strings.ToLower(destination.AddrString())
+	}
+	p.rec.Record(access.Key{UserID: meta.UserID, Src: meta.SourceIP, Inbound: p.tag, Host: host, Port: meta.Port, Network: meta.Network}, failed)
 }
 
 func (p *routedDataPlane) swap(next *Runtime) *Runtime {
@@ -69,15 +108,21 @@ func (p *routedDataPlane) swap(next *Runtime) *Runtime {
 	return old
 }
 
-// SelectRoute 报告 meta 按当前路由会走哪个出站；还没有生效的运行时就 ok=false（SS UDP 按目标复查路由用）。
-func (p *routedDataPlane) SelectRoute(meta route.Meta) (string, bool) {
+// SelectRoute 报告 meta 按当前路由会走哪个出站，以及分流为域名目标做过的解析；还没有生效的运行时就 ok=false
+// （UDP 按目标复查路由用）。meta 没装 ResolveIP 时装阻塞的按需解析，等多久随 ctx（hy2 / TUIC 的复查在会话自己的
+// 上行 goroutine 里，传会话的 ctx）；SS 的读循环自己装只查缓存的。
+func (p *routedDataPlane) SelectRoute(ctx context.Context, meta route.Meta) (string, *outbound.Routed, bool) {
 	p.mu.RLock()
 	r := p.current
 	p.mu.RUnlock()
 	if r == nil {
-		return "", false
+		return "", nil, false
 	}
-	return r.Select(meta), true
+	if r.plainMatch(&meta) { // 同 Runtime.route，展开在这里：逐包复查的热路径少一层调用、少拷一次 Meta
+		return r.engine.Match(meta), nil, true
+	}
+	tag, _, routed := r.routeResolving(ctx, meta)
+	return tag, routed, true
 }
 
 func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.Conn, error) {
@@ -87,8 +132,12 @@ func (p *routedDataPlane) DialTCP(ctx context.Context, meta route.Meta, destinat
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	conn, err := r.DialTCP(ctx, meta, destination)
-	return conn, markConnError(connErrUpstream, err)
+	tag, audit, routed := r.route(ctx, meta)
+	p.countAudit(meta.UserID, audit)
+	ctx = outbound.WithRouted(ctx, routed)
+	conn, err := r.dialTag(ctx, tag, meta.UserID, destination)
+	p.recordAccess(meta, destination, err != nil)
+	return limitTCP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 }
 
 func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
@@ -98,8 +147,12 @@ func (p *routedDataPlane) ListenUDP(ctx context.Context, meta route.Meta, destin
 	if r == nil {
 		return nil, fmt.Errorf("入站路由 runtime 尚未就绪")
 	}
-	conn, err := r.ListenUDP(ctx, meta, destination)
-	return conn, markConnError(connErrUpstream, err)
+	tag, audit, routed := r.route(ctx, meta)
+	p.countAudit(meta.UserID, audit)
+	ctx = outbound.WithRouted(ctx, routed) // 租约记下它，会话之后发往同一个名字的包也用这份（outbound.Set.ListenUDP）
+	conn, err := r.listenTag(ctx, tag, meta.UserID, destination)
+	p.recordAccess(meta, destination, err != nil)
+	return limitUDP(conn, p.bw), base.MarkConnError(base.ConnErrUpstream, err)
 }
 
 // NewNativeCoreWithLogger 是生产入口：main.go 把 installLogger 装好的 logger 直接传进来，
@@ -127,12 +180,38 @@ func NewNativeCoreWithLogger(registry *AdapterRegistry, log *slog.Logger) *Nativ
 
 // adapterHooks 是两处 adapter.Start（新起与回滚恢复）共用的钩子装配，
 // 保证恢复出来的旧入站同样有失败观测，不会因为走了回滚分支就重新变哑。
-func (c *NativeCore) adapterHooks(plane DataPlane) AdapterHooks {
-	return AdapterHooks{DataPlane: plane, OnConnError: c.connErrors.Report, Certs: c.certs}
+func (c *NativeCore) adapterHooks(plane DataPlane, certs *base.FileCertSet) AdapterHooks {
+	return AdapterHooks{DataPlane: plane, OnConnError: c.connErrors.Report, Certs: c.certs, FileCerts: certs, RealityDestDial: c.realityDestDial}
+}
+
+// InboundCertNotAfter 返回入站 tag 正在用的手填证书的到期时间（到了检查间隔先查一次文件，同握手）；
+// 入站没发布、已退场或不用手填证书时返回 false。
+func (c *NativeCore) InboundCertNotAfter(tag string) (time.Time, bool) {
+	c.mu.RLock()
+	in := c.inbounds[tag]
+	c.mu.RUnlock()
+	if in == nil {
+		return time.Time{}, false
+	}
+	in.mu.RLock()
+	retired, certs := in.retired, in.certs
+	in.mu.RUnlock()
+	if retired || certs == nil {
+		return time.Time{}, false
+	}
+	return certs.NotAfter()
 }
 
 // SetCertSource 装配自动申请证书的来源（main 在装第一个入站之前调用一次，之后不再改）。
 func (c *NativeCore) SetCertSource(src core.CertSource) { c.certs = src }
+
+// SetRealityDestDial 换掉 REALITY 拨 dest 的拨号函数（缺省只连公网、不连本机），在 Start 之前调用。
+// 只给进程内嵌入 NativeCore 的测试工具用（subscription-e2e 的本地 TLS 站点在回环上）；
+// pandora-native 不调用，面板配置也到不了这里。
+func (c *NativeCore) SetRealityDestDial(dial RealityDialContext) { c.realityDestDial = dial }
+
+// SetAccessRecorder 装配访问留证记录器（main 在装第一个入站之前调用一次，之后不再改；传 nil 即关闭）。
+func (c *NativeCore) SetAccessRecorder(r *access.Recorder) { c.access = r }
 
 var _ core.Core = (*NativeCore)(nil)
 
@@ -248,6 +327,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 	if err != nil {
 		return &core.ConfigApplyError{Err: err, PreviousPreserved: previousExists}
 	}
+	c.shareLimiters(adapter, cfg)
 	// 名单装不上（某个用户凭据格式不对之类）不挡入站本身：与原先「装完入站再
 	// 同步用户」失败时一样，入站照起、名单留给下一轮同步，错误单独交回。
 	usersErr := preloadUsers(adapter, users)
@@ -305,8 +385,9 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		c.stashRetiredTraffic(cfg.Tag, previous)
 	}
 
-	plane := &routedDataPlane{current: runtime}
-	if err := adapter.Start(ctx, spec, c.adapterHooks(plane)); err != nil {
+	plane := &routedDataPlane{current: runtime, tag: cfg.Tag, rec: c.access, bw: newNodeBandwidth(cfg), audits: &c.audits}
+	certs := &base.FileCertSet{}
+	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()
 		_ = adapter.Close()
 		startErr := fmt.Errorf("启动原生协议 %s: %w", cfg.Protocol, asExternalPortInUse(keys, err))
@@ -350,7 +431,7 @@ func (c *NativeCore) applyInbound(cfg *core.InboundConfig, routing *core.Routing
 		usersErr = postloadUsers(adapter, users)
 	}
 	newInbound := &nativeInbound{
-		spec: spec, routing: routing, adapter: adapter, plane: plane, runtime: runtime,
+		spec: spec, routing: routing, adapter: adapter, plane: plane, runtime: runtime, certs: certs,
 	}
 	c.mu.Lock()
 	if c.closed || c.desired[cfg.Tag] != spec.Generation {
@@ -401,14 +482,15 @@ func (c *NativeCore) restoreInbound(ctx context.Context, previous *nativeInbound
 		_ = adapter.Close()
 		return nil, err
 	}
-	plane := &routedDataPlane{current: runtime}
-	if err := adapter.Start(ctx, spec, c.adapterHooks(plane)); err != nil {
+	plane := &routedDataPlane{current: runtime, tag: spec.Config.Tag, rec: c.access, bw: newNodeBandwidth(&spec.Config), audits: &c.audits}
+	certs := &base.FileCertSet{}
+	if err := adapter.Start(ctx, spec, c.adapterHooks(plane, certs)); err != nil {
 		_ = runtime.Close()
 		_ = adapter.Close()
 		return nil, err
 	}
 	return &nativeInbound{
-		spec: spec, routing: previous.routing, adapter: adapter, plane: plane, runtime: runtime,
+		spec: spec, routing: previous.routing, adapter: adapter, plane: plane, runtime: runtime, certs: certs,
 	}, nil
 }
 
@@ -549,7 +631,10 @@ func (c *NativeCore) SetRouting(tag string, cfg *core.Routing) error {
 		_ = next.Close()
 		return fmt.Errorf("入站 %q 已退役", tag)
 	}
+	// 当前这一代归入站所有：关入站（closeNativeInbound）关的是它，入站重建失败时按 routing 恢复的也是它。
+	// 只换 plane 的话，删除、重建、停机都只关最初那一代，热换上来的这一代连同出站组的检查循环一直留着。
 	old := in.plane.swap(next)
+	in.runtime, in.routing = next, cfg
 	in.mu.Unlock()
 	if old != nil {
 		return old.Close()
@@ -567,6 +652,10 @@ func closeNativeInbound(in *nativeInbound) error {
 		return nil
 	}
 	in.retired = true
+	// 先叫醒在等总带宽令牌的读写，免得它们拖住下面限时关闭适配器。
+	if in.plane != nil {
+		in.plane.bw.close()
+	}
 	var first error
 	// 限时：转发挂住的连接不能让换配置、停机卡死在旧适配器的 WaitGroup 上。
 	if err := closeAdapterBounded(in.adapter); err != nil {

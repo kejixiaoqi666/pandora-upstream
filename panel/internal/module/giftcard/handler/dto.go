@@ -15,7 +15,7 @@ import (
 )
 
 // 金额一律整数分；JSON 形状对照前端 zod
-// （portal/screens/wallet/schemas.ts、admin/screens/marketing/queries.ts）。
+// （customer/screens/wallet/schemas.ts、admin/screens/marketing/queries.ts）。
 
 // cents 把元换成分，记下第一处换算错误（金额超出 2 位小数是程序错误，对外 500）。
 type cents struct{ err error }
@@ -103,7 +103,7 @@ func optUUID(field, raw string) (*uuid.UUID, error) {
 }
 
 // ---------------------------------------------------------------------------
-// 门户
+// 用户端
 // ---------------------------------------------------------------------------
 
 type choiceDTO struct {

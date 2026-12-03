@@ -90,7 +90,7 @@ func (h *Handler) getGroupRouting(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, groupRoutingResponse{
-		RowVersion: out.RowVersion, Outbounds: outboundsFromService(out.Outbounds), Routes: routesFromService(out.Routes),
+		RowVersion: out.RowVersion, Outbounds: outboundsFromService(out.Outbounds), Routes: groupRoutesFromService(out.Routes),
 	})
 }
 

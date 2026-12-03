@@ -1,4 +1,4 @@
-import type { Assignee, Message, QueueParams, Ticket, TicketCategory, TicketDetail, TicketPriority, TicketStatus } from './api'
+import type { Message, QueueParams, Ticket, TicketCategory, TicketDetail, TicketPriority, TicketStatus } from './api'
 
 /** 回复与备注的长度上限（后端 trim 后 1–5000 字） */
 export const MESSAGE_MAX = 5000
@@ -9,76 +9,61 @@ export const MESSAGE_MAX = 5000
 export const FILTERS = [
   ['active', '未解决'],
   ['todo', '待处理'],
-  ['mine', '我的'],
   // 左栏最窄 240，五段中文放不下「SLA 超时」四个字，缩成「超时」
   ['breached', '超时'],
+  ['resolved', '已解决'],
   ['all', '全部'],
 ] as const
 export type QueueFilter = (typeof FILTERS)[number][0]
 
-const UNRESOLVED = 'open,pending_user,pending_agent,escalated'
-// 「待处理」= 需要客服动作：设计稿只筛 open，后端「待客服处理」的语义包含这三个
-const NEEDS_AGENT = 'open,pending_agent,escalated'
+const UNRESOLVED = 'open'
 
 export function isFilter(value: string | null): value is QueueFilter {
   return FILTERS.some(([v]) => v === value)
 }
 
-export function queueParams(filter: QueueFilter, me: string | undefined, q: string): QueueParams {
+export function queueParams(filter: QueueFilter, q: string): QueueParams {
   const text = q.trim()
-  const base: QueueParams = text ? { q: text } : {}
+  // 搜索跨所有状态（含已解决、已关闭），最近动过的在前；不受当前页签限制，否则关闭的单永远搜不到
+  if (text) return { q: text, sort: 'recent' }
+  const base: QueueParams = {}
   switch (filter) {
     case 'active':
       return { ...base, status: UNRESOLVED }
     case 'todo':
-      return { ...base, status: NEEDS_AGENT }
-    case 'mine':
-      // me 还没回来时不能漏掉 assigned_to，否则「我的」会退化成全部未解决
-      return { ...base, status: UNRESOLVED, assigned_to: me ?? '-' }
+      // 待处理 = 未解决且最后一条公开消息不是客服发的（用户在等客服）
+      return { ...base, status: UNRESOLVED, awaiting_agent: '1' }
     case 'breached':
       return { ...base, breached: '1' }
+    case 'resolved':
+      // 关闭就是已解决（原因看 closed_reason）；最近动过的在前
+      return { ...base, status: 'resolved', sort: 'recent' }
     case 'all':
-      return base
+      return { ...base, sort: 'recent' }
   }
 }
 
 // ===========================================================================
-// 状态：后端 6 个值 → 设计稿 4 种色 + 「已关闭」（待补·前端）
+// 状态：只有未解决 / 已解决两个（已升级是 escalated_at 徽标，不是状态）
 // ===========================================================================
 type Tone = 'danger' | 'neutral' | 'info' | 'ok'
 
 const STATUS_VIEW: Record<TicketStatus, { label: string; tone: Tone }> = {
-  open: { label: '待处理', tone: 'danger' },
-  pending_user: { label: '等待用户', tone: 'neutral' },
-  pending_agent: { label: '处理中', tone: 'info' },
-  // 设计稿：escalated 显示「处理中」，另挂「已升级」徽标（徽标看 escalated_at）
-  escalated: { label: '处理中', tone: 'info' },
+  open: { label: '未解决', tone: 'info' },
   resolved: { label: '已解决', tone: 'ok' },
-  closed: { label: '已关闭', tone: 'ok' },
 }
 
 export function statusView(status: TicketStatus) {
   return STATUS_VIEW[status]
 }
 
-/**
- * 「状态」下拉：客服能直接设的只有 pending_agent / resolved / closed（escalated 只经「升级」按钮）；
- * open、pending_user 置灰，escalated 只在当前就是它时出现（同样置灰），保证下拉能显示当前值。
- */
-export function STATUS_OPTIONS(current: TicketStatus) {
-  const options: Array<{ value: TicketStatus; label: string; disabled: boolean }> = [
-    { value: 'open', label: '待处理', disabled: true },
-    { value: 'pending_user', label: '等待用户', disabled: true },
-    { value: 'pending_agent', label: '处理中', disabled: false },
-    { value: 'resolved', label: '已解决', disabled: false },
-    { value: 'closed', label: '已关闭', disabled: false },
-  ]
-  if (current === 'escalated') options.splice(2, 0, { value: 'escalated', label: '处理中 · 已升级', disabled: true })
-  return options
+/** 「状态」下拉：两个状态都能直接设（已解决会先问说明；标回未解决即重新打开） */
+export function STATUS_OPTIONS() {
+  return (Object.keys(STATUS_VIEW) as TicketStatus[]).map((value) => ({ value, label: STATUS_VIEW[value].label }))
 }
 
 function isOpenStatus(status: TicketStatus): boolean {
-  return status !== 'resolved' && status !== 'closed'
+  return status === 'open'
 }
 
 /** 优先级文案；圆点颜色按优先级值本身取（样稿 .pd.low / normal / high / urgent） */
@@ -90,19 +75,19 @@ export const PRIORITY_LABELS: Record<TicketPriority, string> = {
 }
 
 export const CATEGORY_LABELS: Record<TicketCategory, string> = {
-  general: '一般咨询',
-  billing: '账单与支付',
-  subscription: '套餐与链接',
-  technical: '连接与技术',
-  account: '账号与安全',
-  abuse: '举报与投诉',
+  connect: '连不上',
+  slow: '速度慢',
+  billing: '支付',
+  traffic: '流量',
+  other: '其他',
 }
 
+// 已解决的方式（closed_reason）：关闭就是已解决，这里只说是谁、怎么解决的
 export const CLOSED_REASON_LABELS = {
-  user_closed: '用户关闭',
+  user_closed: '用户自己关闭',
   withdrawn: '用户撤回',
-  agent_closed: '客服关闭',
-  auto_closed: '自动关闭',
+  agent_closed: '客服标为已解决',
+  auto_closed: '3 天没有新消息，自动解决',
 } as const
 
 // ===========================================================================
@@ -117,13 +102,13 @@ function span(seconds: number): string {
 }
 
 /**
- * 队列行第一行右侧的等待时长（样稿「等 1 小时 30 分」）：= now − last_reply_at（契约：包含 system 与内部备注，近似值）；
- * 等待用户回复的给「已回复」，已解决 / 已关闭的给「已结束」。late = SLA 已超时且工单没结束（第三行右侧标红「SLA 超时」）
+ * 队列行第一行右侧的等待时长（样稿「等 1 小时 30 分」）：= now − last_reply_at（契约：包含 system 消息，近似值）；
+ * 最后一条公开消息是客服发的给「已回复」（在等用户），已解决的给「已结束」。late = SLA 已超时且工单没结束（第三行右侧标红「SLA 超时」）
  */
-export function waitLabel(t: Pick<Ticket, 'status' | 'last_reply_at' | 'sla_breached'>, now: Date): { text: string; late: boolean } {
+export function waitLabel(t: Pick<Ticket, 'status' | 'last_reply_at' | 'sla_breached' | 'last_message_author_kind'>, now: Date): { text: string; late: boolean } {
   if (!isOpenStatus(t.status)) return { text: '已结束', late: false }
   const late = t.sla_breached === true
-  if (t.status === 'pending_user') return { text: '已回复', late }
+  if (t.last_message_author_kind === 'agent') return { text: '已回复', late }
   const seconds = (now.getTime() - new Date(t.last_reply_at).getTime()) / 1000
   return { text: `等 ${span(Math.max(0, seconds))}`, late }
 }
@@ -188,27 +173,28 @@ export function dayLabel(at: string, now: Date): string {
 }
 
 /**
- * 系统消息正文是后端拼的「客服将工单状态改为 resolved：原因」，状态码是英文；
- * 只把「改为 <状态码>」里的码换成界面上的叫法，其余原样
+ * 新的系统消息已是中文（「客服将工单标为已解决：原因」）；迁移前留下的历史消息是
+ * 「客服将工单状态改为 resolved：原因」，状态码是英文，把「改为 <状态码>」里的码换成当年界面上的叫法，其余原样
  */
+const LEGACY_STATUS_TEXT = {
+  open: '待处理',
+  pending_user: '等待用户',
+  pending_agent: '处理中',
+  escalated: '已升级',
+  resolved: '已解决',
+  closed: '已关闭',
+} as const
+
 export function systemText(body: string): string {
-  return body.replace(/改为 (open|pending_user|pending_agent|escalated|resolved|closed)(?=：|$)/, (_, code: TicketStatus) => `改为「${code === 'escalated' ? '已升级' : STATUS_VIEW[code].label}」`)
+  return body.replace(/改为 (open|pending_user|pending_agent|escalated|resolved|closed)(?=：|$)/, (_, code: keyof typeof LEGACY_STATUS_TEXT) => `改为「${LEGACY_STATUS_TEXT[code]}」`)
 }
 
-type BubbleKind = 'user' | 'agent' | 'note' | 'system'
+type BubbleKind = 'user' | 'agent' | 'system'
 
 export function messageView(m: Message, userEmail: string, now: Date): { kind: BubbleKind; who: string; at: string } {
-  const kind: BubbleKind = m.author_kind === 'system' ? 'system' : m.internal_note ? 'note' : m.author_kind
+  const kind: BubbleKind = m.author_kind
   // 契约映射：who = author_name ?? (user ? user_email : '客服')
   const who = m.author_name ?? (m.author_kind === 'user' ? userEmail || '用户' : m.author_kind === 'system' ? '系统' : '客服')
   return { kind, who, at: messageTime(m.created_at, now) }
 }
 
-// ===========================================================================
-// 指派下拉：选项文字 display_name ?? email；当前指派人不在目录里（停用、不再是管理员）时也要能显示
-// ===========================================================================
-export function assigneeOptions(list: readonly Assignee[] | undefined, current: { id?: string; email?: string }) {
-  const options = (list ?? []).map((a) => ({ value: a.id, label: a.display_name || a.email }))
-  if (current.id && !options.some((o) => o.value === current.id)) options.push({ value: current.id, label: `${current.email ?? current.id.slice(0, 8)}（已不可指派）` })
-  return [{ value: '', label: '未指派' }, ...options]
-}

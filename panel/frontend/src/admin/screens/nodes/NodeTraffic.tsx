@@ -12,8 +12,10 @@ import {
   limitToGiBText,
   parseLimitGiB,
   parseResetDay,
+  parseSpeedMbps,
   rangesFromDrafts,
   scheduleError,
+  speedKbpsToMbpsText,
   splitTags,
   tagsError,
   trafficPercent,
@@ -34,12 +36,14 @@ export function NodeTraffic({ node, baseRate }: { node: NodeRow; baseRate: numbe
   const [tagText, setTagText] = useState(() => node.tags.join('，'))
   const [limitText, setLimitText] = useState(() => limitToGiBText(node.traffic.limit_bytes))
   const [resetDayText, setResetDayText] = useState(() => (node.traffic.reset_day === null ? '' : String(node.traffic.reset_day)))
+  const [speedText, setSpeedText] = useState(() => speedKbpsToMbpsText(node.speed_limit_kbps))
   const [drafts, setDrafts] = useState<RateRangeDraft[]>(() => draftsFromRanges(node.traffic_rate_schedule))
 
   const [errors, setErrors] = useState<{
     tags?: string
     traffic_limit_bytes?: string
     traffic_reset_day?: string
+    speed_limit_kbps?: string
     traffic_rate_schedule?: string
   }>({})
 
@@ -62,6 +66,7 @@ export function NodeTraffic({ node, baseRate }: { node: NodeRow; baseRate: numbe
           tags: fields.tags,
           traffic_limit_bytes: fields.traffic_limit_bytes,
           traffic_reset_day: fields.traffic_reset_day,
+          speed_limit_kbps: fields.speed_limit_kbps,
           traffic_rate_schedule: fields.traffic_rate_schedule,
         }))
       })
@@ -104,6 +109,9 @@ export function NodeTraffic({ node, baseRate }: { node: NodeRow; baseRate: numbe
     const parsedDay = parseResetDay(resetDayText)
     if (parsedDay === 'invalid') newErrors.traffic_reset_day = '必须是 1 到 31 之间的整数；不自动重置请留空（短月取月末）'
 
+    const parsedSpeed = parseSpeedMbps(speedText)
+    if (parsedSpeed === 'invalid') newErrors.speed_limit_kbps = '必须是 0.001 到 10000 之间的数（Mbps，最多三位小数）；不限请留空'
+
     // 3. 时段倍率校验
     const parsedRanges = rangesFromDrafts(drafts)
     const sErr = scheduleError(parsedRanges)
@@ -139,6 +147,12 @@ export function NodeTraffic({ node, baseRate }: { node: NodeRow; baseRate: numbe
       changed = true
     }
 
+    // speed_limit_kbps 比对
+    if (parsedSpeed !== node.speed_limit_kbps) {
+      body.speed_limit_kbps = parsedSpeed
+      changed = true
+    }
+
     // traffic_rate_schedule 比对
     if (JSON.stringify(parsedRanges) !== JSON.stringify(node.traffic_rate_schedule)) {
       body.traffic_rate_schedule = parsedRanges
@@ -168,6 +182,23 @@ export function NodeTraffic({ node, baseRate }: { node: NodeRow; baseRate: numbe
           onChange={(e) => {
             setTagText(e.target.value)
             if (errors.tags) setErrors((prev) => ({ ...prev, tags: undefined }))
+          }}
+        />
+      </section>
+
+      {/* 节点限速 */}
+      <section className={css.section}>
+        <div className={css.sectionTitle}>节点限速</div>
+        <div className={css.sectionDesc}>该节点上每个用户的速度上限，高于套餐与用户限速；留空为不限（默认，仅特殊节点设置）</div>
+        <Input
+          label="每用户限速上限（Mbps）"
+          value={speedText}
+          placeholder="不限"
+          disabled={retired}
+          error={errors.speed_limit_kbps}
+          onChange={(e) => {
+            setSpeedText(e.target.value)
+            if (errors.speed_limit_kbps) setErrors((prev) => ({ ...prev, speed_limit_kbps: undefined }))
           }}
         />
       </section>
@@ -272,7 +303,7 @@ export function NodeTraffic({ node, baseRate }: { node: NodeRow; baseRate: numbe
         title="立即重置节点用量？"
         body={
           <div>
-            <p className={css.modalNotice}>重置后该节点当前周期的已用流量将立即清零，超限状态也将解除。操作需要重新验证身份。</p>
+            <p className={css.modalNotice}>重置后该节点当前周期的已用流量将立即清零，超限状态也将解除。</p>
             <Input
               label="原因（可选）"
               maxLength={500}

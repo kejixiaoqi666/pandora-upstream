@@ -1,4 +1,4 @@
-// Package service 是 catalog 模块的业务层：两类套餐（订阅 / 一次性）、套餐版本（用量）、价格、流量重置、线路（节点池绑定），
+// Package service 是 catalog 模块的业务层：两类套餐（订阅 / 一次性）、套餐版本（用量）、价格、流量重置、线路（权限组绑定），
 // 以及给 order、subscription、giftcard、promo、node 用的下单快照与批量读。
 //
 // 后台写用例拆两段：事务外的 validate* 规整与校验，事务里的 *Tx 假定输入已校验；
@@ -57,6 +57,10 @@ type Service struct {
 	pools PoolGuard
 	now   func() time.Time
 	rt    *realtime.Publisher // 实时推送（realtime.go 的 UseRealtime）；nil 时不推
+	// saleNodes 由 node 实现（node_product_reads.go 的 SaleNodes）：独立节点商品要的节点名与能不能卖
+	saleNodes SaleNodes
+	// subSync 由 subscription 实现（plan_save.go 的 SubscriptionSync）：保存时勾「同时更新老用户」当场切版本
+	subSync SubscriptionSync
 }
 
 // New 构造 catalog service。users 一般是 identity service。
@@ -73,10 +77,12 @@ const (
 	ActionPlanUpdate     = "plan.update"
 	ActionPlanSales      = "plan.sales_update"
 	ActionPlanReset      = "plan.reset_update"
+	ActionPlanBoosts     = "plan.boosts_update"
 	ActionPlanPrices     = "plan.prices_update"
 	ActionPlanPools      = "plan.pools_update"
 	ActionPlanUsage      = "plan.usage_update"
-	ActionPlanArchive    = "plan.archive"
+	ActionPlanOrder      = "plan.order"
+	ActionPlanDelete     = "plan.delete"
 	ActionVersionPublish = "plan_version.publish"
 )
 
@@ -84,6 +90,7 @@ const (
 const (
 	ResourcePlan        = "plan"
 	ResourcePlanVersion = "plan_version"
+	ResourcePlanSet     = "plan_set"
 )
 
 // 对外的固定错误。同一个变量只读共享，调用方可以 errors.Is 比较。
@@ -95,40 +102,20 @@ var (
 	// ErrNoPublishedVersion 是套餐还没有发布过版本。
 	ErrNoPublishedVersion = errs.Newf(errs.Conflict, "该套餐尚未发布可用版本")
 	// ErrPriceArchived 是价格已归档。
-	ErrPriceArchived = errs.Newf(errs.Conflict, "该价格已下架")
-	// ErrRenewalNotAllowed 是套餐关了续费或已归档（归档后老用户不能续费，到期结束）。
+	ErrPriceArchived = priceGoneError("该价格已下架")
+	// ErrRenewalNotAllowed 是套餐关了续费。
 	ErrRenewalNotAllowed = errs.Newf(errs.Conflict, "该套餐当前不允许续费")
+	// ErrPlanDeletedRenewal 是续费一个已删除的套餐：老用户跑到到期，不能续费（用户 11-30 定）。
+	ErrPlanDeletedRenewal = errs.Newf(errs.Conflict, "这个套餐已下架，不能续费；到期前照常使用，之后可以换别的套餐")
 	// ErrRenewPriceGone 是续费选的价格不能用了（下架、不属于这个套餐）。
-	ErrRenewPriceGone = errs.Newf(errs.Conflict, "所选价格已下架，请重新选择")
+	ErrRenewPriceGone = priceGoneError("所选价格已下架，请重新选择")
 	// ErrChangeNotAllowed 是目标套餐关了变更；一次性套餐续费也报它（一次性不能续费）。
 	ErrChangeNotAllowed = errs.Newf(errs.Conflict, "目标套餐不允许变更")
 	// ErrStackNotAllowed 是叠加的不是一次性套餐（只有一次性套餐再买同一个才叠加）。
 	ErrStackNotAllowed = errs.Newf(errs.Conflict, "只有一次性套餐可以叠加")
-	// ErrPlanArchived 是改到了已归档的套餐（归档不可恢复、不可编辑）。
-	ErrPlanArchived = errs.Newf(errs.Conflict, "已归档套餐不能编辑")
 	// ErrSnapshotFrozen 是改到了已发布的目录快照（库里触发器拒绝时也映射成它）。
 	ErrSnapshotFrozen = errs.Newf(errs.Conflict, "已发布目录快照不可修改")
 )
-
-// 状态转换表（docs/architecture.md 第 5.4 节）：repo 的状态更新带 WHERE status = 旧状态，影响 0 行当并发冲突。
-var (
-	planTransitions = map[string][]string{
-		PlanDraft:  {PlanActive, PlanArchived},
-		PlanActive: {PlanActive, PlanArchived},
-	}
-)
-
-func canTransition(table map[string][]string, from, to string) bool {
-	for _, t := range table[from] {
-		if t == to {
-			return true
-		}
-	}
-	return false
-}
-
-// CanTransitionPlan 报告套餐能否从 from 变到 to（active → active 是发布新版本）。
-func CanTransitionPlan(from, to string) bool { return canTransition(planTransitions, from, to) }
 
 // rowConflict 是乐观锁冲突：409，fields 带当前值（前端只 Toast 信封原文）。
 func rowConflict(kind string, current int64) error {
@@ -154,7 +141,7 @@ func catalogErr(err error) error {
 	case errors.Is(err, repo.ErrDuplicate):
 		return errs.Newf(errs.Conflict, "目录对象已存在或在售价格发生冲突")
 	case errors.Is(err, repo.ErrForeignKey):
-		return errs.Invalid(map[string]string{"reference": "关联对象（用户组、节点池）不存在或已被删除"})
+		return errs.Invalid(map[string]string{"reference": "关联对象（用户组、权限组）不存在或已被删除"})
 	case errors.Is(err, repo.ErrCheck):
 		return errs.Newf(errs.ValidationFailed, "目录语义校验未通过")
 	}
@@ -171,7 +158,7 @@ func (s *Service) writeAudit(ctx context.Context, action, resourceType string, i
 	})
 }
 
-// lockEditablePlan 在事务里锁住套餐行（FOR UPDATE）并核对：存在、没归档、row_version 等于 expected。
+// lockEditablePlan 在事务里锁住套餐行（FOR UPDATE）并核对：存在、没删除、row_version 等于 expected。
 // 所有后台写用例的第一步；之后的改动都在这把锁下进行。
 func (s *Service) lockEditablePlan(ctx context.Context, planID uuid.UUID, expected int64) (model.Plan, error) {
 	cur, found, err := s.repo.PlanByID(ctx, planID, repo.ForUpdate)
@@ -181,8 +168,8 @@ func (s *Service) lockEditablePlan(ctx context.Context, planID uuid.UUID, expect
 	if !found {
 		return model.Plan{}, ErrNotFound
 	}
-	if cur.Status == PlanArchived {
-		return model.Plan{}, ErrPlanArchived
+	if cur.DeletedAt != nil {
+		return model.Plan{}, ErrPlanDeleted
 	}
 	if cur.RowVersion != expected {
 		return model.Plan{}, rowConflict("套餐", cur.RowVersion)
@@ -229,6 +216,8 @@ func (s *Service) MissingPorts() []string {
 		{"PublishGate", s.gate != nil},
 		{"PoolGuard", s.pools != nil},
 		{"Realtime", s.rt != nil},
+		{"SaleNodes", s.saleNodes != nil},
+		{"SubscriptionSync", s.subSync != nil},
 	} {
 		if !p.ok {
 			out = append(out, p.name)

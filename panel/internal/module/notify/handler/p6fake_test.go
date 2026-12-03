@@ -24,7 +24,7 @@ type p6Fake struct {
 	withdrawID   uuid.UUID
 	withdrawVer  int
 	withdrawnVer int
-	portalAnns   []service.PortalAnnouncement
+	customerAnns []service.CustomerAnnouncement
 
 	// 站内信与偏好
 	inbox       []service.InboxEntry
@@ -73,8 +73,14 @@ func (f *p6Fake) WithdrawAnnouncement(_ context.Context, id uuid.UUID, expectedV
 	return f.withdrawnVer, f.err
 }
 
-func (f *p6Fake) MyAnnouncements(context.Context, uuid.UUID) ([]service.PortalAnnouncement, error) {
-	return f.portalAnns, f.err
+func (f *p6Fake) DeleteAnnouncement(context.Context, uuid.UUID) error { return f.err }
+
+func (f *p6Fake) PreviewDeleteAnnouncement(context.Context, uuid.UUID) (service.AnnouncementDeletePreview, error) {
+	return service.AnnouncementDeletePreview{}, f.err
+}
+
+func (f *p6Fake) MyAnnouncements(context.Context, uuid.UUID) ([]service.CustomerAnnouncement, error) {
+	return f.customerAnns, f.err
 }
 
 func (f *p6Fake) Inbox(_ context.Context, userID uuid.UUID, onlyUnread bool, limit int) ([]service.InboxEntry, int64, error) {
@@ -143,8 +149,8 @@ func (f *p6Fake) HandleTelegramUpdate(_ context.Context, secret string, body []b
 	return f.err
 }
 
-// p6Engine 搭门户与后台两个引擎（生产里也是两个：同一路径如 /v1/me/telegram 两边各注册一次）；
-// 请求先给门户，门户没有这条路由再给后台。门户 RequireAuth 把 uid 作为登录主体放进请求（uid 为 uuid.Nil 时不放）。
+// p6Engine 搭用户端与后台两个引擎（生产里也是两个：同一路径如 /v1/me/telegram 两边各注册一次）；
+// 请求先给用户端，用户端没有这条路由再给后台。用户端 RequireAuth 把 uid 作为登录主体放进请求（uid 为 uuid.Nil 时不放）。
 func p6Engine(fake Notify, uid uuid.UUID) (http.Handler, *notifyTestKit) {
 	gin.SetMode(gin.TestMode)
 	k := &notifyTestKit{}
@@ -157,20 +163,20 @@ func p6Engine(fake Notify, uid uuid.UUID) (http.Handler, *notifyTestKit) {
 		auth(c)
 	}
 	h := New(fake)
-	portal, admin := gin.New(), gin.New()
-	portal.Use(httpx.Errors())
+	customer, admin := gin.New(), gin.New()
+	customer.Use(httpx.Errors())
 	admin.Use(httpx.Errors())
-	h.RegisterPublic(portal.Group("/v1"), kit)
+	h.RegisterPublic(customer.Group("/v1"), kit)
 	h.RegisterAdmin(admin.Group("/v1"), kit)
-	return p6Mux{portal: portal, admin: admin}, k
+	return p6Mux{customer: customer, admin: admin}, k
 }
 
-// p6Mux 按「门户有没有这条路由」分给两个引擎。没有路由时 gin 不读请求体，交给后台时请求体还在。
-type p6Mux struct{ portal, admin *gin.Engine }
+// p6Mux 按「用户端有没有这条路由」分给两个引擎。没有路由时 gin 不读请求体，交给后台时请求体还在。
+type p6Mux struct{ customer, admin *gin.Engine }
 
 func (m p6Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec := httptest.NewRecorder()
-	m.portal.ServeHTTP(rec, r)
+	m.customer.ServeHTTP(rec, r)
 	if rec.Code == http.StatusNotFound && rec.Body.String() == "404 page not found" {
 		m.admin.ServeHTTP(w, r)
 		return

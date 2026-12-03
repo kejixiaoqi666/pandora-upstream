@@ -27,9 +27,10 @@ DB_NAME=pandora
 REDIS_UNIT=redis-server
 SERVICES=(pandora-serve pandora-worker)
 UNITS=(pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer
-  pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer)
+  pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer
+  pandora-geoip.service pandora-geoip.timer)
 HOST_SCRIPTS=(admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh
-  healthcheck.sh edge-tls.sh update-cloudflare-realip.sh pg-revive.sh psql.sh)
+  healthcheck.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh)
 HOST_DATA=(configure-app-role.sql nginx-pandora.conf backup-webdav.example.json RUNBOOK.md)
 DROPIN=pandora.conf
 
@@ -144,6 +145,7 @@ pandora_write_new_config() {
       '  dist_dir: /opt/pandora/pdnd-dist' \
       'geoip:' \
       '  ipv4_db: /opt/pandora/geoip/ip2region_v4.xdb' \
+      '  ipv6_db: /opt/pandora/geoip/ip2region_v6.xdb' \
       'backup:' \
       '  dir: /var/backups/pandora' \
       'log:' \
@@ -240,7 +242,9 @@ pandora_install_packages() {
   fi
   command -v redis-server >/dev/null 2>&1 || need_apt=1
   command -v age-keygen >/dev/null 2>&1 || need_apt=1
-  command -v nginx >/dev/null 2>&1 || need_apt=1
+  # PANDORA_SKIP_NGINX=1（pandora_load_skip_nginx_switch 定）：这台的 80/443 归别的反向代理，不装系统包 nginx，
+  # 也不碰它的配置与证书。下面真装时同样要判：别的包缺了照样跑 apt，不能顺带把 nginx 装上
+  [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v nginx >/dev/null 2>&1 || need_apt=1
   [ "$need_apt" = 1 ] || return 0
   DEBIAN_FRONTEND=noninteractive apt-get update -qq || die "apt-get update 失败"
   if [ ! -x "$SB/usr/lib/postgresql/18/bin/postgres" ] && [ ! -x /usr/lib/postgresql/18/bin/postgres ]; then
@@ -249,8 +253,8 @@ pandora_install_packages() {
   fi
   command -v redis-server >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq redis-server \
     || die "安装 redis-server 失败"
-  command -v nginx >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx \
-    || die "安装 nginx 失败"
+  [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || command -v nginx >/dev/null 2>&1 \
+    || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx || die "安装 nginx 失败"
   command -v age-keygen >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq age \
     || die "安装 age 失败（备份加密要用）"
 }
@@ -461,8 +465,21 @@ pandora_swap_accounting_note() {
   say "  ! 本机 cgroup 不是 v2 或没开 swap 记账：MemorySwapMax=0 被 systemd 忽略，PostgreSQL、Redis 与面板服务仍可能被换出到交换区（不影响安装）"
 }
 
+# pandora_env_set <文件> <键> <值>：把 deploy.env 里这个键改成这个值（有就原地改那一行，没有就补在末尾），其余行不动
+pandora_env_set() {
+  local env_file="$1" key="$2" v="$3" tmp
+  if grep -q "^$key=" "$env_file"; then
+    tmp="$(mktemp "$env_file.tmp.XXXXXX")"
+    chmod 0600 "$tmp"
+    PANDORA_KEY="$key" PANDORA_SWITCH="$v" awk 'index($0, ENVIRON["PANDORA_KEY"] "=") == 1 { print ENVIRON["PANDORA_KEY"] "=" ENVIRON["PANDORA_SWITCH"]; next } { print }' \
+      "$env_file" >"$tmp" && mv -f -- "$tmp" "$env_file" || { rm -f -- "$tmp"; die "改 $env_file 的 $key 失败"; }
+  else
+    pandora_env_append_missing "$env_file" "$key=$v"
+  fi
+}
+
 pandora_load_hardening_switch() {
-  local env_file="$DEPLOY_ENV" v="${PANDORA_SYSTEMD_HARDENING:-}" from_env=1 tmp
+  local env_file="$DEPLOY_ENV" v="${PANDORA_SYSTEMD_HARDENING:-}" from_env=1
   if [ -z "$v" ]; then
     from_env=0
     v="$(pandora_env_value "$env_file" PANDORA_SYSTEMD_HARDENING)"
@@ -474,17 +491,37 @@ pandora_load_hardening_switch() {
   esac
   if [ "$from_env" = 1 ] && [ -f "$env_file" ] \
       && [ "$(pandora_env_value "$env_file" PANDORA_SYSTEMD_HARDENING)" != "$v" ]; then
-    if grep -q '^PANDORA_SYSTEMD_HARDENING=' "$env_file"; then
-      tmp="$(mktemp "$env_file.tmp.XXXXXX")"
-      chmod 0600 "$tmp"
-      PANDORA_SWITCH="$v" awk '/^PANDORA_SYSTEMD_HARDENING=/ { print "PANDORA_SYSTEMD_HARDENING=" ENVIRON["PANDORA_SWITCH"]; next } { print }' \
-        "$env_file" >"$tmp" && mv -f -- "$tmp" "$env_file" || { rm -f -- "$tmp"; die "改 $env_file 的 PANDORA_SYSTEMD_HARDENING 失败"; }
-    else
-      pandora_env_append_missing "$env_file" "PANDORA_SYSTEMD_HARDENING=$v"
-    fi
+    pandora_env_set "$env_file" PANDORA_SYSTEMD_HARDENING "$v"
   fi
   PANDORA_HARDENING="$v"
   [ "$v" = 1 ] || say "  ! systemd 加固已按 PANDORA_SYSTEMD_HARDENING=0 关闭（记在 deploy.env）：PostgreSQL 与 Redis 没有挂载、进程、网络隔离（RUNBOOK）"
+}
+
+# PANDORA_SKIP_NGINX：这台的 80/443 归不归面板的 nginx。1 = 归别的反向代理，不装 nginx 包、不碰 nginx 配置与证书、
+# 防火墙不放行 80/443；0 = install.sh 装并配置 nginx；空 = 没定（按 0 装）。同 PANDORA_SYSTEMD_HARDENING：环境变量优先
+# 并记进 deploy.env，没设就读 deploy.env（逐键读，不 source）；别的值拒绝。读与校验在 [1/8] 之前（装不装 nginx 包要看它，
+# 值不对时什么都还没改）；记进 deploy.env 在 [5/8] 与 PANDORA_SYSTEMD_HARDENING 一起（pandora_record_skip_nginx_switch：
+# 首装时 deploy.env 那时才有，升级时停服之前不动配置）
+pandora_load_skip_nginx_switch() {
+  local v="${PANDORA_SKIP_NGINX:-}" from="环境变量"
+  PANDORA_SKIP_NGINX_FROM_ENV=1
+  if [ -z "$v" ]; then
+    PANDORA_SKIP_NGINX_FROM_ENV=0
+    from="$DEPLOY_ENV"
+    v="$(pandora_env_value "$DEPLOY_ENV" PANDORA_SKIP_NGINX)"
+  fi
+  case "$v" in
+    ''|0|1) ;;
+    *) die "PANDORA_SKIP_NGINX 只认 1（80/443 归别的反向代理，不装不碰 nginx）或 0（install.sh 装并配置 nginx）：$v（来自$from）。什么都还没改" ;;
+  esac
+  PANDORA_SKIP_NGINX="$v"
+}
+
+pandora_record_skip_nginx_switch() {
+  [ "${PANDORA_SKIP_NGINX_FROM_ENV:-0}" = 1 ] && [ -f "$DEPLOY_ENV" ] || return 0
+  [ "$(pandora_env_value "$DEPLOY_ENV" PANDORA_SKIP_NGINX)" != "$PANDORA_SKIP_NGINX" ] || return 0
+  pandora_env_set "$DEPLOY_ENV" PANDORA_SKIP_NGINX "$PANDORA_SKIP_NGINX"
+  say "  PANDORA_SKIP_NGINX=$PANDORA_SKIP_NGINX 已记进 deploy.env，以后的 install 不用再带"
 }
 
 pandora_db_has_schema() {
@@ -496,26 +533,55 @@ pandora_db_has_schema() {
   [ "$out" = 1 ]
 }
 
-# 升级前整库 pg_dump -Fc 到备份目录（0600 root），pg_restore --list 能读才算成功；库里还没有迁移表就跳过。
+# 升级前备份（合并待拍板第 53–55 项）：整库，和每天的备份同一套——pg_dump（zstd）→ age 加密 → 解开让 pg_restore --list
+# 读一遍 → 校验文件 → 用新版本的 pandora backup seal-local 写封条，放备份目录的 pre-upgrade/（root 0700，只在本机、不传异地），
+# 不再有明文 .dump 落盘。新的一份核过之后才清旧的：留最新 2 份，超过 7 天的也删；以前留下的明文 pre-upgrade-*.dump 一并删掉。
+# 恢复：restore-postgres.sh --archive <这份>（与每天的备份一样，verify-backup.sh 凭封条认它）。库里还没有迁移表就跳过。
 pandora_pre_upgrade_dump() {
-  local port="$1" f ts
+  local port="$1" dir f ts n=0 old cutoff stamp fail="升级前备份失败，什么都还没改（服务已停）"
   PANDORA_PRE_UPGRADE_DUMP=""
   pandora_db_has_schema "$port" || return 0
-  ts="$(date +%Y%m%d-%H%M%S)"
-  f="$BACKUP_DIR/pre-upgrade-$ts.dump"
+  pandora_ensure_backup_key
+  dir="$BACKUP_DIR/pre-upgrade"
   install -d -m 0750 "$BACKUP_DIR"
   pandora_own root:pandora "$BACKUP_DIR"
-  # 重定向放在 umask 077 的子 shell 里面：文件一出生就是 0600，备份目录对 pandora 组可读，不能有 0644 的窗口
-  if ! ( umask 077; cd / && runuser -u postgres -- pg_dump -Fc -p "$port" -d pandora >"$f" ); then
+  install -d -m 0700 "$dir"
+  pandora_own root:root "$dir"
+  # 名字精确到秒：同一秒里已有一份（连着升级两次）就等到下一秒，不覆盖它
+  ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  f="$dir/pandora-postgres-$ts.dump.age"
+  while [ -e "$f" ]; do
+    sleep 0.2
+    ts="$(date -u +%Y%m%dT%H%M%SZ)"
+    f="$dir/pandora-postgres-$ts.dump.age"
+  done
+  # 重定向放在 umask 077 的子 shell 里面：文件一出生就是 0600
+  if ! ( set -o pipefail; umask 077; cd / && runuser -u postgres -- pg_dump -Fc --compress=zstd -p "$port" -d pandora \
+      | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" >"$f" ); then
     rm -f -- "$f"
-    die "升级前备份失败，什么都还没改（服务已停）"
+    die "$fail"
   fi
-  if ! pg_restore --list <"$f" >/dev/null 2>&1; then
+  # pg_restore --list 读完目录就退出：把剩下的流读完，免得 age 被 SIGPIPE 打断当成失败
+  if ! ( set -o pipefail; age --decrypt --identity "$BACKUP_AGE_KEY" "$f" \
+      | { pg_restore --list >/dev/null 2>&1; rc=$?; cat >/dev/null; exit "$rc"; } ); then
     rm -f -- "$f"
-    die "升级前备份失败，什么都还没改（服务已停）"
+    die "$fail（解开后 pg_restore 读不了）"
   fi
-  chmod 0600 "$f"
-  pandora_own root:root "$f"
+  ( umask 077; cd "$dir" && sha256sum -- "$(basename "$f")" >"$f.sha256" ) || { rm -f -- "$f" "$f.sha256"; die "$fail"; }
+  if ! "$RELEASE_ROOT/bin/pandora" backup seal-local "$f" "$f.sha256" "$BACKUP_AGE_KEY" "$BACKUP_AGE_RECIPIENT" >/dev/null; then
+    rm -f -- "$f" "$f.sha256" "$f.seal"
+    die "$fail（写封条失败）"
+  fi
+  cutoff="$(date -u -d '-7 days' +%Y%m%dT%H%M%SZ)"
+  while IFS= read -r -d '' old; do
+    n=$((n + 1))
+    stamp="${old##*/pandora-postgres-}"
+    stamp="${stamp%.dump.age}"
+    if [ "$old" != "$f" ] && { [ "$n" -gt 2 ] || [[ "$stamp" < "$cutoff" ]]; }; then
+      rm -f -- "$old" "$old.sha256" "$old.seal"
+    fi
+  done < <(find "$dir" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0 | sort -z -r)
+  find "$BACKUP_DIR" -maxdepth 1 -type f -name 'pre-upgrade-*.dump' -delete
   PANDORA_PRE_UPGRADE_DUMP="$f"
 }
 
@@ -724,18 +790,22 @@ pandora_install_program() {
   install -d -m 0755 "$INSTALL_DIR/pdnd-dist"
   # 清单与签名先删：换成不带签名的包时不能留着上一版的 .sig（面板会显示可升级，节点全回 signature_invalid）
   rm -f -- "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json" "$INSTALL_DIR/pdnd-dist/pdnd-manifest.json.sig"
+  # 面板只把这些文件发给节点下载，从不在本机执行：一律 root 0644；目录收紧到 root 0755（别人改不了节点升级包）。
+  # 旧安装或手工操作留下的宽权限一并收回
   for f in "$root"/pdnd-dist/*; do
     [ -e "$f" ] || continue
-    case "$f" in
-      *.json | *.sig) install -m 0644 "$f" "$INSTALL_DIR/pdnd-dist/" ;;
-      *) install -m 0755 "$f" "$INSTALL_DIR/pdnd-dist/" ;;
-    esac
+    install -m 0644 "$f" "$INSTALL_DIR/pdnd-dist/"
   done
-  [ -f "$root/geoip/ip2region_v4.xdb" ] || die "发布目录缺少 geoip/ip2region_v4.xdb"
-  install -m 0644 "$root/geoip/ip2region_v4.xdb" "$INSTALL_DIR/geoip/"
+  chmod 0755 "$INSTALL_DIR/pdnd-dist"
+  find "$INSTALL_DIR/pdnd-dist" -mindepth 1 -maxdepth 1 -type f -exec chmod 0644 {} +
+  # ip2region 只随发布包换：包里是 build-release.sh 钉住提交与摘要的那一版，与程序里的读取库配套
+  for f in ip2region_v4.xdb ip2region_v6.xdb; do
+    [ -f "$root/geoip/$f" ] || die "发布目录缺少 geoip/$f"
+    install -m 0644 "$root/geoip/$f" "$INSTALL_DIR/geoip/$f"
+  done
   [ -f "$root/deploy/release-artifact.env" ] || die "发布目录缺少 deploy/release-artifact.env"
   install -m 0644 "$root/deploy/release-artifact.env" "$INSTALL_DIR/release.env"
-  pandora_own root:root "$INSTALL_DIR/pdnd-dist" "$INSTALL_DIR/geoip" "$INSTALL_DIR/release.env"
+  pandora_own root:root "$INSTALL_DIR/pdnd-dist" "$INSTALL_DIR"/pdnd-dist/* "$INSTALL_DIR/geoip" "$INSTALL_DIR/release.env"
 }
 
 pandora_install_units() {
@@ -752,22 +822,34 @@ pandora_release_version() {
 }
 
 #---- 7. 调 pandora 与数据库角色
-# 以 pandora 用户跑 pandora 子命令：先清空继承来的环境（安装时 sudo 带进来的变量不进应用），只给 PATH、HOME、LANG
-# 与 secrets.env 的键；第一个参数 yes 时另给迁移 DSN（只有 migrate 需要 pandora_owner）。秘密只在环境里，不进参数表。
+# 跑 pandora 子命令：先清空继承来的环境（安装时 sudo 带进来的变量不进应用），只给固定的 PATH、HOME、LANG 与 secrets.env
+# 的键；第一个参数 yes 时另给迁移 DSN（只有 migrate 需要 pandora_owner）与运维的确认 PANDORA_MIGRATIONS_VERIFIED
+# （RUNBOOK 第 23 章）。秘密只在环境里，不进参数表。pandora_cli 以 pandora 用户跑装好的程序；pandora_cli_as 指定用户
+# （- 为 root）与程序
 pandora_cli() {
   local mig="$1"
   shift
+  pandora_cli_as "$PANDORA_USER" "$INSTALL_DIR/bin/pandora" "$mig" "$@"
+}
+pandora_cli_as() {
+  local who="$1" bin="$2" mig="$3"
+  shift 3
   (
-    local name kv p="$PATH" vars=()
+    local name kv verified="${PANDORA_MIGRATIONS_VERIFIED:-}" path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    # 桩测试的假命令在 PATH 前面
+    [ -z "$SB" ] || path="$PATH"
     while IFS= read -r name; do unset "$name" 2>/dev/null || true; done < <(compgen -e)
     while read -r _ _ name; do unset -f "$name" 2>/dev/null || true; done < <(declare -Fx)
-    export PATH="$p" HOME=/nonexistent LANG=C.UTF-8
+    export PATH="$path" HOME=/nonexistent LANG=C.UTF-8
     pandora_export_env_file "$SECRETS_FILE"
     if [ "$mig" = yes ]; then
       kv="$(pandora_env_value "$DEPLOY_ENV" PANDORA_DATABASE_MIGRATION_URL)"
       export PANDORA_DATABASE_MIGRATION_URL="$kv"
+      [ -z "$verified" ] || export PANDORA_MIGRATIONS_VERIFIED="$verified"
     fi
-    exec runuser -u pandora -- "$INSTALL_DIR/bin/pandora" --config "$CONFIG_FILE" "$@"
+    cd /
+    if [ "$who" = - ]; then exec "$bin" --config "$CONFIG_FILE" "$@"; fi
+    exec runuser -u "$who" -- "$bin" --config "$CONFIG_FILE" "$@"
   )
 }
 
@@ -810,7 +892,7 @@ pandora_start_services() {
   fi
 }
 
-# 两个 readyz（门户 9000、后台 9001）都 200 且 worker 在跑才算健康；最多约一分钟。
+# 两个 readyz（用户端 9000、后台 9001）都 200 且 worker 在跑才算健康；最多约一分钟。
 pandora_services_healthy() {
   local _ code
   for _ in $(seq 1 30); do
@@ -824,21 +906,25 @@ pandora_services_healthy() {
   return 1
 }
 
+# 放行节点 gRPC 9443 与备用通道 9444，面板的 nginx 接 80/443 时连同它们；PANDORA_SKIP_NGINX=1 时 80/443 归别的反向代理，
+# 防火墙上它们的规则归那边管，不动
 pandora_open_firewall() {
+  local ports=(9443 9444) p
+  [ "${PANDORA_SKIP_NGINX:-}" = 1 ] || ports=(80 443 9443 9444)
   if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
-    ufw allow 80/tcp >/dev/null 2>&1 || true
-    ufw allow 443/tcp >/dev/null 2>&1 || true
-    ufw allow 9443/tcp >/dev/null 2>&1 || true
+    for p in "${ports[@]}"; do ufw allow "$p/tcp" >/dev/null 2>&1 || true; done
     return 0
   fi
   if command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
-    firewall-cmd --permanent --add-port=80/tcp >/dev/null 2>&1 || true
-    firewall-cmd --permanent --add-port=443/tcp >/dev/null 2>&1 || true
-    firewall-cmd --permanent --add-port=9443/tcp >/dev/null 2>&1 || true
+    for p in "${ports[@]}"; do firewall-cmd --permanent --add-port="$p/tcp" >/dev/null 2>&1 || true; done
     firewall-cmd --reload >/dev/null 2>&1 || true
     return 0
   fi
-  say "  没检测到 ufw / firewalld：云厂商安全组要放行 80、443、9443/tcp"
+  if [ "${PANDORA_SKIP_NGINX:-}" = 1 ]; then
+    say "  没检测到 ufw / firewalld：云厂商安全组要放行 9443、9444/tcp（80、443 归接管它们的反向代理，按那边的需要放行）"
+  else
+    say "  没检测到 ufw / firewalld：云厂商安全组要放行 80、443、9443、9444/tcp"
+  fi
 }
 
 #---- 9. 管理员与收尾
@@ -939,7 +1025,7 @@ pandora_print_summary() {
     trusted|selfsigned) ;;
     no-nginx) todo+=("装 nginx 才能从公网打开面板：apt-get install -y nginx 后 $edge setup") ;;
     failed) todo+=("HTTPS 边缘没配好（原因见上，nginx 保持原配置）：修好后 $edge setup") ;;
-    skipped) todo+=("这次按 PANDORA_SKIP_NGINX=1 没碰 nginx；要从公网用 HTTPS 打开面板：$edge setup") ;;
+    skipped) todo+=("按 PANDORA_SKIP_NGINX=1 没装、没碰 nginx：在接 80/443 的反向代理里把用户端转到 127.0.0.1:9000、后台（$admin_path 前缀）转到 127.0.0.1:9001，并补齐 RUNBOOK 第 21 章「80/443 交给外部反向代理」列的边缘职责") ;;
     *) todo+=("切到 HTTPS：$edge setup") ;;
   esac
   if [ "${EDGE_STATE:-}" = selfsigned ]; then
@@ -974,7 +1060,7 @@ pandora_print_summary() {
     printf '%s\n' "  现在可以做什么："
     printf '    %s\n' "面板已升级（${OLD_VERSION:-?} → ${NEW_VERSION:-?}），服务已重启并通过健康检查" \
       "管理后台地址没变（重看：$show_url）"
-    [ -z "${PANDORA_PRE_UPGRADE_DUMP:-}" ] || printf '    %s\n' "升级前的数据库备份：$PANDORA_PRE_UPGRADE_DUMP（确认升级没问题后自己删）"
+    [ -z "${PANDORA_PRE_UPGRADE_DUMP:-}" ] || printf '    %s\n' "升级前的数据库备份（加密）：$PANDORA_PRE_UPGRADE_DUMP（留最新 2 份、7 天，自动清理；恢复见 RUNBOOK 第 9 章）"
   fi
 
   printf '\n%s\n' "  还差什么："
@@ -997,4 +1083,71 @@ pandora_print_summary() {
     "立刻备份      sudo $d/backup-postgres.sh" \
     "HTTPS 证书    $edge status" \
     "升级          新发布包放到 root 独占目录后：sudo <发布目录>/deploy/install.sh"
+}
+
+#---- 10. install.sh 的安装记录（给 upgrade.sh 判断要不要改走 install.sh）
+# 整套装完、服务健康之后，把这次发布包的 SHA256SUMS 原样存成 $INSTALL_DIR/install.sha256。upgrade.sh 拿新包里只有
+# install.sh 才会装的文件（systemd 单元、nginx 模板与渲染器、PostgreSQL 调参、logrotate、geoip、安装器本身）与它比，
+# 有一处不同或没有这份记录，就拒绝升级、提示改用 install.sh。没走到这一步（中途失败）就不写，下一次仍要 install.sh。
+pandora_record_install() {
+  local root="$1" tmp
+  tmp="$(mktemp "$INSTALL_DIR/install.sha256.XXXXXX")" || die "写不了安装记录（$INSTALL_DIR）"
+  install -m 0644 "$root/SHA256SUMS" "$tmp" && mv -f -- "$tmp" "$INSTALL_DIR/install.sha256" \
+    || { rm -f -- "$tmp"; die "写不了安装记录 $INSTALL_DIR/install.sha256"; }
+  pandora_own root:root "$INSTALL_DIR/install.sha256"
+}
+
+# 升级时停服之后、动任何主机文件之前先把记录原子地换成一行 incomplete（「安装中」）：这次中途失败，单元、nginx
+# 可能已换了一半，留着旧记录 upgrade.sh 会当成「没变」照常升级或回滚。只删文件不够：P4 之前装的机器本来就没有记录，
+# 旧格式快照按「没有」比，删了还是「没有」，会判成能 rollback。upgrade.sh 见到 incomplete 就拒绝升级、拒绝所有快照的
+# rollback（upgrade.sh install 跑目标版本的 install.sh 之前也写同一行）。成功后由 pandora_record_install 重写
+pandora_forget_install() {
+  local tmp
+  tmp="$(mktemp "$INSTALL_DIR/install.sha256.XXXXXX")" || die "写不了安装记录（$INSTALL_DIR）"
+  { printf 'incomplete\n' >"$tmp" && chmod 0644 "$tmp" && mv -f -- "$tmp" "$INSTALL_DIR/install.sha256"; } \
+    || { rm -f -- "$tmp"; die "作废不了旧的安装记录 $INSTALL_DIR/install.sha256"; }
+}
+
+#---- 11. 迁移对账（RUNBOOK 第 23 章）
+# goose 只记版本号、不记内容：库里同一个号可能是别人的另一份迁移。真正的关卡在程序里（pandora migrate up / down 先按
+# 账表对账，对不上什么都不执行）；这里在停服之前先问一次，拒绝时服务还在跑。
+
+# 发布包里的 deploy/MIGRATE-MANIFEST 要与 bin/pandora 给出的迁移清单逐字相同（发布包与程序是同一份）。
+# 发布目录只要求 root 独占（可能在 pandora 用户进不去的 /root 下），所以以 root 跑，环境清空
+pandora_check_release_manifest() {
+  local root="$1" w rc=0
+  w="$(mktemp)"
+  pandora_cli_as - "$root/bin/pandora" no migrate manifest >"$w" 2>/dev/null || rc=$?
+  if [ "$rc" != 0 ] || [ ! -s "$w" ] || ! cmp -s "$w" "$root/deploy/MIGRATE-MANIFEST"; then
+    rm -f -- "$w"
+    printf '%s\n' "发布包里的 deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单（pandora migrate manifest）不一致，发布包不对" >&2
+    return 1
+  fi
+  rm -f -- "$w"
+}
+
+# 这一版程序只读对账（pandora migrate verify）。结论只从 stdout 的最后一行 verify-result 读：程序非零退出后还会往 stderr
+# 打一行错误，stderr 另收、原样转给运维。退出码 3、4 一律拒绝；别的非零退出码、或退 0 却没有结论，都算出错拒绝
+# （这一版来自核过 MIGRATE-MANIFEST 的发布包，一定认识 verify）
+pandora_verify_migrations() {
+  local root="$1" out err rc=0 last
+  err="$(mktemp)"
+  out="$(pandora_cli_as - "$root/bin/pandora" yes migrate verify 2>"$err")" || rc=$?
+  last="$(printf '%s\n' "$out" | tail -n 1)"
+  if [ "$rc" = 0 ] && [ "$last" = 'verify-result: ok' ]; then
+    printf '%s\n' "$out" | sed '$d; /^$/d; s/^/    /'
+    rm -f -- "$err"
+    return 0
+  fi
+  printf '%s\n' "$out" | sed '/^$/d; s/^/    /' >&2
+  sed 's/^/    /' "$err" >&2
+  rm -f -- "$err"
+  case "$rc:$last" in
+    '3:verify-result: needs-confirmation '*)
+      printf '%s\n' "库里有没有账的已执行迁移（见上）：按 RUNBOOK 第 23 章「拒绝二」只读核对，确认是同一批后设 PANDORA_MIGRATIONS_VERIFIED=${last##* } 重跑" >&2 ;;
+    3:* | 4:*)
+      printf '%s\n' "库里已执行的迁移与这一版对不上（见上，退出码 $rc）：确认变量放不过。先查 goose_db_version、账表与对方的迁移原文，由维护者决定顺延还是收编，不要手工改 goose_db_version（RUNBOOK 第 23 章「拒绝一」）" >&2 ;;
+    *) printf '%s\n' "这一版程序对账出错，没有结论（pandora migrate verify 退出码 $rc，见上）：确认变量放不过，先查清原因（RUNBOOK 第 23 章）" >&2 ;;
+  esac
+  return 1
 }

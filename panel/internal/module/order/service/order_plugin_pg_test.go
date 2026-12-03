@@ -73,7 +73,7 @@ func payloadFloat(m map[string]any, k string) float64 {
 func TestPluginOrderCreatedNew(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 
 	user := e.mkUser(t, ctx)
 	planID, _, priceID := e.mkPlan(t, ctx, 3000, "month")
@@ -108,7 +108,7 @@ func TestPluginOrderCreatedNew(t *testing.T) {
 func TestPluginOrderPaidZeroPay(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 
 	user := e.mkUser(t, ctx)
 	planID, _, priceID := e.mkPlan(t, ctx, 2000, "month")
@@ -148,7 +148,7 @@ func TestPluginOrderPaidZeroPay(t *testing.T) {
 func TestPluginOrderPaidWebhook(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 
 	code := payCode()
 	e.mkPayProvider(t, ctx, code)
@@ -193,7 +193,7 @@ func TestPluginOrderPaidWebhook(t *testing.T) {
 func TestPluginOrderCancelled(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 
 	user, _, orderID := e.pendingWithEverything(t, ctx)
 	_, err := e.svc.Cancel(asUser(ctx, user), CancelInput{OrderID: orderID})
@@ -218,7 +218,7 @@ func TestPluginOrderCancelled(t *testing.T) {
 func TestPluginOrderExpiredReason(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 
 	_, _, orderID := e.pendingWithEverything(t, ctx)
 	e.mustExec(t, ctx, `UPDATE orders SET expires_at = now() - interval '1 minute' WHERE id = ?`, orderID)
@@ -253,7 +253,7 @@ func TestPluginZeroPayRenewalNoPaid(t *testing.T) {
 	e.giveBalance(t, ctx, user, 5000)
 
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	c, err := e.svc.CreateRenewalOrder(asUser(ctx, user), RenewalOrderInput{SubscriptionID: sub.ID, Checkout: Checkout{UseBalance: dec("10")}})
 	if err != nil {
 		t.Fatalf("续费建单: %v", err)
@@ -272,7 +272,7 @@ func TestPluginZeroPayRenewalNoPaid(t *testing.T) {
 func TestPluginStackOrderCreated(t *testing.T) {
 	e, ctx := newEnv(t)
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 
 	user := e.mkUser(t, ctx)
 	planID, versionID, priceID := e.mkOneTimePlan(t, ctx, 1000, 100*gib, intp(30))
@@ -311,7 +311,7 @@ func TestPluginStackOrderCreated(t *testing.T) {
 func TestPluginEmitErrorFailsOrder(t *testing.T) {
 	e, ctx := newCommitEnv(t)
 	rec := &pluginRec{err: errors.New("boom")}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 
 	user := e.mkUser(t, ctx)
 	planID, _, priceID := e.mkPlan(t, ctx, 3000, "month")

@@ -3,11 +3,16 @@ package kernel
 import (
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
+	"github.com/aegispanel/nodeagent/kernel/transport/mkcp"
+	"net/netip"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/hy3wire"
 )
 
 // ============================================================
@@ -52,28 +57,49 @@ func inboundPortKeys(cfg *core.InboundConfig) []portKey {
 	network = strings.ToLower(strings.TrimSpace(network))
 	proto := strings.ToLower(strings.TrimSpace(cfg.Protocol))
 	switch proto {
-	case "hysteria2", "hy2", "tuic", "juicity":
+	case "fless":
+		keys := []portKey{{port: port, l4: "tcp"}}
+		if relay, ok := cfg.Raw["relay"].(map[string]any); ok && relay["role"] == "owner" {
+			address, _ := relay["address"].(string)
+			if endpoint, err := netip.ParseAddrPort(address); err == nil && endpoint.Port() != 0 && int(endpoint.Port()) != port {
+				keys = append(keys, portKey{port: int(endpoint.Port()), l4: "tcp"})
+			}
+		}
+		return keys
+	case "hysteria2", "hy2", "hy3":
+		// HY3 tcp-fallback 同端口再听 TCP。
+		if hy3TCPFallback(cfg.Raw) {
+			return []portKey{{port: port, l4: "tcp"}, {port: port, l4: "udp"}}
+		}
+		return []portKey{{port: port, l4: "udp"}}
+	case "tuic", "juicity":
 		return []portKey{{port: port, l4: "udp"}}
 	case "vless", "vmess":
-		if network == "xhttp-h3" || isMKCPNetwork(network) {
+		if network == "xhttp-h3" || mkcp.IsNetwork(network) {
 			return []portKey{{port: port, l4: "udp"}}
 		}
 		return []portKey{{port: port, l4: "tcp"}}
 	case "trojan":
-		if isMKCPNetwork(network) {
+		if mkcp.IsNetwork(network) {
 			return []portKey{{port: port, l4: "udp"}}
 		}
 		return []portKey{{port: port, l4: "tcp"}}
 	case "shadowsocks", "ss":
 		return []portKey{{port: port, l4: "tcp"}, {port: port, l4: "udp"}}
 	case "mieru":
-		if strings.EqualFold(rawString(cfg.Raw, "transport"), "udp") {
+		if strings.EqualFold(base.RawString(cfg.Raw, "transport"), "udp") {
 			return []portKey{{port: port, l4: "udp"}}
 		}
 		return []portKey{{port: port, l4: "tcp"}}
 	default:
 		return []portKey{{port: port, l4: "tcp"}}
 	}
+}
+
+// hy3TCPFallback 判断 hysteria2 入站要不要同端口再听 TCP（hy3_caps 含 tcp-fallback）。
+// 放在这里（底座）而不是 hysteria2 的文件里：端口登记也要用，底座不能引用协议文件。
+func hy3TCPFallback(raw map[string]any) bool {
+	return hy3wire.ParseCaps(base.RawString(raw, "hy3_caps")).Has(hy3wire.CapTCPFallback)
 }
 
 // portL4Label 把一组键的 L4 拼成 "tcp"、"udp" 或 "tcp+udp"（tcp 在前）。
@@ -225,6 +251,24 @@ func (c *NativeCore) PortOwner(port int, l4 string) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.ports[portKey{port: port, l4: strings.ToLower(l4)}]
+}
+
+// ServedTCPPorts 返回已登记的入站占着的 TCP 端口（升序、去重）。内核层端口扫描判定据此知道哪些端口是自己在服务的。
+func (c *NativeCore) ServedTCPPorts() []int {
+	c.mu.RLock()
+	seen := map[int]bool{}
+	for k := range c.ports {
+		if k.l4 == "tcp" && k.port >= 1 && k.port <= 65535 {
+			seen[k.port] = true
+		}
+	}
+	c.mu.RUnlock()
+	out := make([]int, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Ints(out)
+	return out
 }
 
 // ============================================================

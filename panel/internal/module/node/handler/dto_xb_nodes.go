@@ -148,13 +148,15 @@ type nodeBatchEditRequest struct {
 
 // nodeBatchFieldsRequest 是批量修改可改的字段。
 type nodeBatchFieldsRequest struct {
-	PoolID              nodeOptString           `json:"pool_id"`
+	PoolIDs             *[]string               `json:"pool_ids"`
 	TrafficRate         *float64                `json:"traffic_rate"`
 	Tags                *[]string               `json:"tags"`
 	ServingStatus       string                  `json:"serving_status"`
 	TrafficLimitBytes   nodeOptInt64            `json:"traffic_limit_bytes"`
 	TrafficResetDay     nodeOptInt              `json:"traffic_reset_day"`
 	TrafficRateSchedule *[]nodeRateRangeRequest `json:"traffic_rate_schedule"`
+	RouteGroupsAdd      []string                `json:"route_groups_add"`
+	RouteGroupsRemove   []string                `json:"route_groups_remove"`
 }
 
 // nodeECHResponse 是 ECH 状态。
@@ -253,7 +255,7 @@ func relaysFrom(list service.NodeRelayList) nodeRelaysListResponse {
 }
 
 func nodeBatchFieldsToService(set nodeBatchFieldsRequest) service.NodeBatchFields {
-	// pool_id 要解析 UUID、可能报错，由 handler 另行填（照 patchNode）
+	// pool_ids 要解析 UUID、可能报错，由 handler 另行填（照 patchNode）
 	out := service.NodeBatchFields{ServingStatus: set.ServingStatus}
 	if set.TrafficRate != nil {
 		d := decimal.NewFromFloat(*set.TrafficRate)

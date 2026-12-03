@@ -1,10 +1,10 @@
 .overlay {
   width: 100vw;
   max-width: none;
-  height: 100vh;
+  height: calc(100vh / var(--ui-zoom, 1));
   max-height: none;
   margin: 0;
-  padding: 14vh 16px 16px;
+  padding: calc(14vh / var(--ui-zoom, 1)) 16px 16px;
   border: 0;
   background: var(--scrim);
   color: var(--text);
@@ -23,7 +23,7 @@
 .panel {
   width: 100%;
   max-width: 620px;
-  max-height: min(540px, 78vh);
+  max-height: min(540px, calc(78vh / var(--ui-zoom, 1)));
   display: flex;
   flex-direction: column;
   overflow: hidden;

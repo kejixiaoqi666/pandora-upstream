@@ -52,7 +52,10 @@ func (h *Handler) createServer(c *gin.Context) {
 	s, err := h.svc.CreateServer(c.Request.Context(), service.ServerInput{
 		Name:          req.Name,
 		Region:        req.Region,
+		RegionCode:    req.RegionCode,
+		City:          req.City,
 		Hostname:      req.Hostname,
+		DDNSHost:      req.DDNSHost,
 		PublicIPv4:    req.PublicIPv4,
 		PublicIPv6:    req.PublicIPv6,
 		PrivateIPv4:   req.PrivateIPv4,
@@ -83,7 +86,10 @@ func (h *Handler) patchServer(c *gin.Context) {
 		RowVersion:    req.RowVersion,
 		Name:          req.Name,
 		Region:        req.Region,
+		RegionCode:    req.RegionCode,
+		City:          req.City,
 		Hostname:      req.Hostname,
+		DDNSHost:      req.DDNSHost,
 		PublicIPv4:    req.PublicIPv4,
 		PublicIPv6:    req.PublicIPv6,
 		PrivateIPv4:   req.PrivateIPv4,
@@ -116,6 +122,36 @@ func (h *Handler) setServerStatus(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, serverFrom(s))
+}
+
+func (h *Handler) cutoverServer(c *gin.Context) {
+	id, err := inventoryPathID(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var req serverCutoverRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	nodes := make([]service.ServerCutoverNode, len(req.Nodes))
+	for i, n := range req.Nodes {
+		nodes[i] = service.ServerCutoverNode{ID: n.ID, RowVersion: n.RowVersion, FromHost: n.FromHost, ToHost: n.ToHost}
+	}
+	out, err := h.svc.CutoverServer(c.Request.Context(), id, service.ServerCutoverInput{
+		RowVersion: req.RowVersion, TargetInstanceID: req.TargetInstanceID, Reason: req.Reason, Nodes: nodes,
+		RevokeInstanceIDs: req.RevokeInstanceIDs,
+	})
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	revoked := out.RevokedInstanceIDs
+	if revoked == nil {
+		revoked = []uuid.UUID{}
+	}
+	httpx.OK(c, serverCutoverResponse{OK: true, ServerID: out.ServerID, TargetInstanceID: out.TargetInstanceID, Updated: out.Updated, RevokedInstanceIDs: revoked})
 }
 
 func (h *Handler) deleteServer(c *gin.Context) {

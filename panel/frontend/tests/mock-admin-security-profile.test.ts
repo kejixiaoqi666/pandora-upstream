@@ -117,6 +117,13 @@ describe('mock api · admin security scenarios', () => {
     expect(p.registered_ip).not.toBe('')
   })
 
+  it('keeps behavior profile reads separate from gateway history contract', async () => {
+    const response = await mockFetch(base, auth, 'GET', `/v1/guard/profile/account/${at(2).id}`)
+    const body = await response.json() as { gateway_history?: unknown[] }
+    expect(response.status).toBe(200)
+    expect(body.gateway_history).toBeInstanceOf(Array)
+  })
+
   it('returns 404 for unknown users and does not log source_ip_viewed on profile read', async () => {
     const missing = await mockFetch(base, auth, 'GET', '/v1/users/00000000-0000-4000-8000-000000000000/profile')
     expect(missing.status).toBe(404)

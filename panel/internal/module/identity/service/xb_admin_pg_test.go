@@ -91,7 +91,7 @@ func TestPGDeleteUser(t *testing.T) {
 	e.svc.UseOrderCanceller(canceller)
 	e.svc.UseCommissionVoider(voider)
 	e.svc.UseTelegramUnbinder(unbind)
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 
 	actx := adminCtx(t, e, ctx)
 	target := e.mkUser(t, ctx, uniqEmail(t, "del"), "Passw0rdLong1")
@@ -190,8 +190,10 @@ func TestPGDeleteUser(t *testing.T) {
 	if _, err = e.svc.DeleteUser(actx, staff.ID, "staff delete"); codeOf(err) != errs.Conflict {
 		t.Fatalf("staff: %v", err)
 	}
-	if _, err = e.svc.DeleteUser(actx, target.ID, "短"); codeOf(err) != errs.ValidationFailed || fieldsOf(err)["reason"] == "" {
-		t.Fatalf("short reason: %v", err)
+	// 原因选填（11-10 起）：只拦超过 500 字；target 此时已注销，所以另造一个
+	long := e.mkUser(t, ctx, uniqEmail(t, "longdel"), "Passw0rdLong1")
+	if _, err = e.svc.DeleteUser(actx, long.ID, strings.Repeat("长", 501)); codeOf(err) != errs.ValidationFailed || fieldsOf(err)["reason"] == "" {
+		t.Fatalf("long reason: %v", err)
 	}
 
 	bare := e.build()
@@ -387,7 +389,7 @@ func TestPGBulkBan(t *testing.T) {
 	}
 	e.staff.staff[uStaff.ID] = true
 
-	q := BulkFilter{Query: tag}
+	q := UserFilter{Query: tag}
 	prev, err := e.svc.PreviewBulk(actx, q)
 	if err != nil {
 		t.Fatal(err)
@@ -419,11 +421,12 @@ func TestPGBulkBan(t *testing.T) {
 	if _, err = e.svc.BulkBan(actx, q, expected+1, "count mismatch"); codeOf(err) != errs.Conflict {
 		t.Fatalf("expected total: %v", err)
 	}
-	if _, err = e.svc.BulkBan(actx, BulkFilter{}, 0, "empty filter"); codeOf(err) != errs.ValidationFailed || fieldsOf(err)["filter"] == "" {
+	if _, err = e.svc.BulkBan(actx, UserFilter{}, 0, "empty filter"); codeOf(err) != errs.ValidationFailed || fieldsOf(err)["filter"] == "" {
 		t.Fatalf("empty filter: %v", err)
 	}
-	if _, err = e.svc.BulkBan(actx, q, expected, "短"); codeOf(err) != errs.ValidationFailed || fieldsOf(err)["reason"] == "" {
-		t.Fatalf("short reason: %v", err)
+	// 原因选填（11-10 起）：只拦超过 500 字
+	if _, err = e.svc.BulkBan(actx, q, expected, strings.Repeat("长", 501)); codeOf(err) != errs.ValidationFailed || fieldsOf(err)["reason"] == "" {
+		t.Fatalf("long reason: %v", err)
 	}
 	var bulkAudit int64
 	if err := e.row(ctx, `SELECT count(*) FROM audit_events WHERE action = ?`, ActionBulkBanned).Scan(&bulkAudit); err != nil || bulkAudit != 1 {

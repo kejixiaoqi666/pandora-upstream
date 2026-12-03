@@ -31,6 +31,31 @@
   color: var(--bg);
   box-shadow: var(--shadow);
   animation: rise 0.2s ease-out;
+  pointer-events: auto;
+}
+
+/* 「撤销」这类动作：与正文同色、加粗，靠左一条细线隔开 */
+.action {
+  flex: none;
+  margin-left: 6px;
+  padding: 2px 0 2px 12px;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--bg) 35%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.action:hover {
+  text-decoration: underline;
+}
+
+.action:focus-visible {
+  outline: 2px solid var(--bg);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .dotOk,
@@ -53,9 +78,9 @@
   }
 }
 
-/* 门户 959 以下有悬浮底部标签栏（64 高、离底 12），提示条抬到它上面（样稿 .toast） */
+/* 用户端 959 以下有悬浮底部标签栏（64 高、离底 12），提示条抬到它上面（样稿 .toast） */
 @media (max-width: 959px) {
-  :root[data-app='portal'] .host {
+  :root[data-app='customer'] .host {
     bottom: 92px;
   }
 }

@@ -5,38 +5,37 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"unicode/utf8"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
 )
 
-// BulkBan 按批量运营的筛选封禁一批账号：命中人数必须与预览时一致（防止条件下数据变了）；一次最多 BulkBanMax 人；
+// BulkBan 按用户筛选（与列表同一套）封禁一批账号：命中人数必须与预览时一致（防止条件下数据变了）；一次最多 BulkBanMax 人；
 // 至少要有一个筛选条件；自己、管理员、已封禁、已注销的跳过并计数；其余改成 banned、吊销会话、逐人写审计，末尾写一条汇总审计。
-func (s *Service) BulkBan(ctx context.Context, f BulkFilter, expectedTotal int64, reason string) (BulkBanResult, error) {
+func (s *Service) BulkBan(ctx context.Context, f UserFilter, expectedTotal int64, reason string) (BulkBanResult, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return BulkBanResult{}, err
 	}
 
-	r, ok := cleanText(reason)
-	if !ok || utf8.RuneCountInString(r) < 5 || utf8.RuneCountInString(r) > 500 {
-		return BulkBanResult{}, errs.Invalid(map[string]string{"reason": "请写清原因，5 到 500 个字"})
+	r, ok := optionalReason(reason)
+	if !ok {
+		return BulkBanResult{}, errReasonTooLong()
 	}
 	// 不带任何条件就是全站：批量封禁必须至少选一个筛选条件，防止误点封掉所有人
-	if len(bulkFilterDigest(f)) == 0 {
+	if len(userFilterDigest(f)) == 0 {
 		return BulkBanResult{}, errs.Invalid(map[string]string{"filter": "批量封禁至少要选一个筛选条件"})
 	}
 
-	f, q, err := s.bulkQuery(ctx, f)
+	q, err := s.bulkQuery(ctx, f)
 	if err != nil {
 		return BulkBanResult{}, err
 	}
 
 	var res BulkBanResult
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
-		total, err := s.repo.CountBulk(ctx, q)
+		total, err := s.repo.CountUsers(ctx, q)
 		if err != nil {
 			return err
 		}
@@ -125,7 +124,7 @@ func (s *Service) BulkBan(ctx context.Context, f BulkFilter, expectedTotal int64
 			ResourceType: ResourceUser,
 			ResourceID:   nil,
 			Data: map[string]any{
-				"filter":  bulkFilterDigest(f),
+				"filter":  userFilterDigest(f),
 				"reason":  r,
 				"banned":  res.Banned,
 				"skipped": res.Skipped,

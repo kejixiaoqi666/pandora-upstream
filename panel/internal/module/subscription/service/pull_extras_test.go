@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -15,9 +16,14 @@ import (
 )
 
 type fakeExtrasSettings struct {
-	calls int
-	val   settingssvc.SubscriptionExtras
-	err   error
+	calls      int
+	val        settingssvc.SubscriptionExtras
+	ruleGroups []settingssvc.SubscriptionRuleGroup
+	err        error
+}
+
+func (f *fakeExtrasSettings) SubscriptionRuleGroups(context.Context) ([]settingssvc.SubscriptionRuleGroup, error) {
+	return f.ruleGroups, nil
 }
 
 func (f *fakeExtrasSettings) SubscriptionExtras(context.Context) (settingssvc.SubscriptionExtras, error) {
@@ -142,6 +148,73 @@ func TestPullExtrasGet(t *testing.T) {
 	}
 }
 
+func TestPullExtrasCanceledDoesNotUseStaleSnapshot(t *testing.T) {
+	var pe pullExtras
+	t0 := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+	settings := &fakeExtrasSettings{val: settingssvc.SubscriptionExtras{InfoNodes: true}}
+	if _, err := pe.get(context.Background(), settings, nil, t0); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	settings.err = context.Canceled
+	_, err := pe.get(ctx, settings, nil, t0.Add(extrasTTL+time.Second))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err=%v, want context.Canceled", err)
+	}
+	if pe.snap.Load() == nil {
+		t.Fatal("canceled reload must not clear the existing snapshot")
+	}
+	if got := settings.calls; got != 2 {
+		t.Fatalf("settings calls=%d, want 2", got)
+	}
+}
+
+// 只有客户端取消才不沿用旧快照；请求到期、请求没取消而依赖报取消，仍沿用旧快照，extrasRetry 内不再重读。
+func TestPullExtrasKeepsStaleSnapshotUnlessClientCanceled(t *testing.T) {
+	cases := []struct {
+		name   string
+		newCtx func() (context.Context, context.CancelFunc)
+		err    error
+	}{
+		{
+			name: "请求已到期",
+			newCtx: func() (context.Context, context.CancelFunc) {
+				return context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+			},
+			err: fmt.Errorf("读设置: %w", context.DeadlineExceeded),
+		},
+		{
+			name:   "请求没取消而依赖报取消",
+			newCtx: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
+			err:    context.Canceled,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var pe pullExtras
+			t0 := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+			settings := &fakeExtrasSettings{val: settingssvc.SubscriptionExtras{InfoNodes: true}}
+			if _, err := pe.get(context.Background(), settings, nil, t0); err != nil {
+				t.Fatal(err)
+			}
+
+			ctx, cancel := tc.newCtx()
+			defer cancel()
+			settings.err = tc.err
+			now := t0.Add(extrasTTL + time.Second)
+			snap, err := pe.get(ctx, settings, nil, now)
+			if err != nil || snap == nil || !snap.settings.InfoNodes {
+				t.Fatalf("重读失败应沿用旧快照: snap=%+v err=%v", snap, err)
+			}
+			if _, err := pe.get(ctx, settings, nil, now.Add(extrasRetry-time.Second)); err != nil || settings.calls != 2 {
+				t.Fatalf("extrasRetry 内不应重读: calls=%d err=%v", settings.calls, err)
+			}
+		})
+	}
+}
+
 func TestPullExtrasGetConcurrent(t *testing.T) {
 	ctx := context.Background()
 	var pe pullExtras
@@ -226,6 +299,10 @@ type invalidateOnFirstExtras struct {
 	p     *pullExtras
 }
 
+func (f *invalidateOnFirstExtras) SubscriptionRuleGroups(context.Context) ([]settingssvc.SubscriptionRuleGroup, error) {
+	return nil, nil
+}
+
 func (f *invalidateOnFirstExtras) SubscriptionExtras(context.Context) (settingssvc.SubscriptionExtras, error) {
 	f.calls++
 	if f.calls == 1 {
@@ -269,7 +346,7 @@ func TestSubscribeURLFor(t *testing.T) {
 	token := "tok"
 
 	// 1. ex == nil → 用 fallback
-	gotNil := subscribeURLFor(nil, nil, fallback, prefix, token)
+	gotNil := subscribeURLFor(nil, false, nil, fallback, prefix, token)
 	wantNil := linkURL(fallback, prefix, token)
 	if gotNil != wantNil {
 		t.Fatalf("ex nil: got %q want %q", gotNil, wantNil)
@@ -298,27 +375,31 @@ func TestSubscribeURLFor(t *testing.T) {
 	}
 
 	exWithDefault := &extrasSnapshot{domains: newDomainSet([]DomainGroup{defGroup, vipGroup})}
-	if got := subscribeURLFor(exWithDefault, nil, fallback, prefix, token); got != linkURL("https://b.example.test", prefix, token) {
+	if got := subscribeURLFor(exWithDefault, false, nil, fallback, prefix, token); got != linkURL("https://b.example.test", prefix, token) {
 		t.Fatalf("缺省组无用户组: got %q want %q", got, linkURL("https://b.example.test", prefix, token))
 	}
-	if got := subscribeURLFor(exWithDefault, &userGroupG, fallback, prefix, token); got != linkURL("https://d.example.test", prefix, token) {
+	if got := subscribeURLFor(exWithDefault, false, &userGroupG, fallback, prefix, token); got != linkURL("https://d.example.test", prefix, token) {
 		t.Fatalf("用户组 G: got %q want %q", got, linkURL("https://d.example.test", prefix, token))
 	}
-	if got := subscribeURLFor(exWithDefault, &otherUserGroup, fallback, prefix, token); got != linkURL("https://b.example.test", prefix, token) {
+	if got := subscribeURLFor(exWithDefault, false, &otherUserGroup, fallback, prefix, token); got != linkURL("https://b.example.test", prefix, token) {
 		t.Fatalf("未分配的用户组: got %q want %q", got, linkURL("https://b.example.test", prefix, token))
 	}
 
 	// 4. 只有非缺省组、用户没分到 → fallback
 	exNoDefault := &extrasSnapshot{domains: newDomainSet([]DomainGroup{vipGroup})}
-	if got := subscribeURLFor(exNoDefault, nil, fallback, prefix, token); got != wantNil {
+	if got := subscribeURLFor(exNoDefault, false, nil, fallback, prefix, token); got != wantNil {
 		t.Fatalf("只有非缺省组用户未分组: got %q want %q", got, wantNil)
 	}
-	if got := subscribeURLFor(exNoDefault, &otherUserGroup, fallback, prefix, token); got != wantNil {
+	if got := subscribeURLFor(exNoDefault, false, &otherUserGroup, fallback, prefix, token); got != wantNil {
 		t.Fatalf("只有非缺省组用户分到未登记组: got %q want %q", got, wantNil)
 	}
 }
 
 type countingExtras struct{ calls int }
+
+func (f *countingExtras) SubscriptionRuleGroups(context.Context) ([]settingssvc.SubscriptionRuleGroup, error) {
+	return nil, nil
+}
 
 func (f *countingExtras) SubscriptionExtras(context.Context) (settingssvc.SubscriptionExtras, error) {
 	f.calls++

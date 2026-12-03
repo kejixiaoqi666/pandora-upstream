@@ -10,16 +10,16 @@ import (
 	"time"
 )
 
-// renderPlain 是不带过滤参数与信息节点的 RenderRequest，测试里按格式逐个渲染时用。
+// renderPlain 是不带过滤参数与信息节点、两组预置分流组开着且没改过的 RenderRequest，测试里按格式逐个渲染时用（golden 按它生成）。
 func renderPlain(f Format, nodes []Node, proxyUUID, ua string, opt Options) ([]byte, string, int) {
-	return RenderRequest(Request{Format: f, Nodes: nodes, ProxyUUID: proxyUUID, UA: ua, Options: opt})
+	return RenderRequest(Request{Format: f, Nodes: nodes, ProxyUUID: proxyUUID, UA: ua, Options: opt, RuleGroups: PresetRuleGroups()})
 }
 
 // 节点缓存里的 []Node 由所有命中者共享：RenderRequest 不能改它（包括协议配置 map 里嵌套的
 // 切片与 map），并发渲染同一份也必须得到相同的输出。覆盖全部格式与带前处理的 RenderRequest。
 // CI 的 race 跑这条。
 //
-// 夹具来自 testdata/nodes.json：经 JSON 反序列化，嵌套的是 []any 与 map[string]any，
+// 夹具来自 nodeapi/vectors/subscription/nodes.json：经 JSON 反序列化，嵌套的是 []any 与 map[string]any，
 // 和从库里读出来的一样；其中有重名、保留名、空名，去重名也不能改到原切片。
 func TestRenderLeavesCachedNodesUntouched(t *testing.T) {
 	nodes := loadNodes(t)
@@ -27,7 +27,7 @@ func TestRenderLeavesCachedNodesUntouched(t *testing.T) {
 
 	allFormats := []Format{
 		FormatClash, FormatClashPremium, FormatStash, FormatSingbox, FormatLoon,
-		FormatSurfboard, FormatSIP008, FormatShadowrocket, FormatURI,
+		FormatSurfboard, FormatSurge, FormatQuantumultX, FormatSIP008, FormatShadowrocket, FormatURI,
 	}
 
 	preprocessStatus := Status{

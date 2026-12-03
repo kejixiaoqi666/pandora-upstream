@@ -10,7 +10,7 @@ import (
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/module/identity/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 	"github.com/google/uuid"
 )
 
@@ -28,9 +28,9 @@ func (s *Service) AdminSetEmail(ctx context.Context, userID uuid.UUID, email, re
 		return err
 	}
 
-	r, ok := cleanText(reason)
-	if !ok || utf8.RuneCountInString(r) < 5 || utf8.RuneCountInString(r) > 500 {
-		return errs.Invalid(map[string]string{"reason": "请写清原因，5 到 500 个字"})
+	r, ok := optionalReason(reason)
+	if !ok {
+		return errReasonTooLong()
 	}
 
 	email = normalizeEmail(email)
@@ -175,14 +175,20 @@ func (s *Service) AdminSetNote(ctx context.Context, userID uuid.UUID, displayNam
 // DeleteUser 注销并匿名化用户：取消全部待付订单（经 order，作废在途支付意图）、停掉全部订阅、作废名下未打款的佣金并驳回申请中的提现（经 commission；有已批准未打款的提现时 409 拒绝、整笔回滚）、解绑 Telegram、吊销全部会话，邮箱换成不可登录的占位值、清掉显示名与备注、删口令、停用他的邀请码、作废找回密码验证码。
 // 不可撤销；订单、账本、佣金与提现记录、审计、邀请关系原样保留（作废是追加冲回分录、改状态，不删行）。同事务发插件事件 user.deleted（只带用户 id 与时间）。返回停掉的订阅份数。
 func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason string) (DeleteUserResult, error) {
+	return s.deleteUser(ctx, userID, reason, nil)
+}
+
+// deleteUser 是 DeleteUser 的本体；beforeClose 非空时在取消完待付单之后、停订阅之前调（彻底删除在这里再核一遍持有：
+// 并发结算抢先提交的单此刻已开出订阅、转好余额，停订阅之后就看不到了），返回错误整笔回滚。
+func (s *Service) deleteUser(ctx context.Context, userID uuid.UUID, reason string, beforeClose func(ctx context.Context, userID uuid.UUID) error) (DeleteUserResult, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return DeleteUserResult{}, err
 	}
 
-	r, ok := cleanText(reason)
-	if !ok || utf8.RuneCountInString(r) < 5 || utf8.RuneCountInString(r) > 500 {
-		return DeleteUserResult{}, errs.Invalid(map[string]string{"reason": "请写清原因，5 到 500 个字"})
+	r, ok := optionalReason(reason)
+	if !ok {
+		return DeleteUserResult{}, errReasonTooLong()
 	}
 	if userID == p.UserID {
 		return DeleteUserResult{}, errs.Newf(errs.Conflict, "不能注销自己的账号")
@@ -232,6 +238,11 @@ func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason strin
 		if err != nil {
 			return err
 		}
+		if beforeClose != nil {
+			if err := beforeClose(ctx, userID); err != nil {
+				return err
+			}
+		}
 
 		closer, err := s.needCloser()
 		if err != nil {
@@ -280,6 +291,9 @@ func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason strin
 		if err := s.repo.DeletePassword(ctx, userID); err != nil {
 			return err
 		}
+		if _, err := s.repo.DeleteTOTP(ctx, userID); err != nil {
+			return err
+		}
 		invites, err := s.repo.DisableOwnerInvites(ctx, userID)
 		if err != nil {
 			return err
@@ -307,7 +321,7 @@ func (s *Service) DeleteUser(ctx context.Context, userID uuid.UUID, reason strin
 			return err
 		}
 		// 插件事件只带用户 id 与注销时间：账号已匿名化，不再外发邮箱等个人信息
-		if err := pluginevents.Emit(ctx, s.events, "user.deleted", "user.deleted:"+userID.String(), map[string]any{
+		if err := webhookevents.Emit(ctx, s.events, "user.deleted", "user.deleted:"+userID.String(), map[string]any{
 			"event": "user.deleted", "user_id": userID.String(), "deleted_at": now.UTC().Format(time.RFC3339),
 		}); err != nil {
 			return err

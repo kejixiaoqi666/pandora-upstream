@@ -27,7 +27,7 @@ const bindCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 var errBindRollback = errors.New("notify: bind rollback")
 
-// TelegramBinding 读门户绑定状态。
+// TelegramBinding 读用户端绑定状态。
 func (s *Service) TelegramBinding(ctx context.Context, userID uuid.UUID) (TelegramBindingInfo, error) {
 	cfg, ready, err := s.telegramReady(ctx)
 	if err != nil {
@@ -105,12 +105,12 @@ func (s *Service) IssueBindCode(ctx context.Context, userID uuid.UUID) (BindCode
 	return BindCode{Code: code, BotUsername: cfg.BotUsername, ExpiresAt: expiresAt}, nil
 }
 
-// UnbindTelegram 解除本人的 Telegram 绑定（门户与后台「个人设置」用）。
+// UnbindTelegram 解除本人的 Telegram 绑定（用户端与后台「个人设置」用）。
 func (s *Service) UnbindTelegram(ctx context.Context, userID uuid.UUID) error {
 	return s.unbindTelegram(ctx, userID, nil, "")
 }
 
-// unbindTelegram 是门户、后台与 bot /unbind 共用的解绑：删绑定、压掉还在排队的 Telegram 投递、写审计 telegram.unbound。
+// unbindTelegram 是用户端、后台与 bot /unbind 共用的解绑：删绑定、压掉还在排队的 Telegram 投递、写审计 telegram.unbound。
 // actor 非 nil 时（bot 里没有登录主体）审计记 ActorID=actor、Audience="public"；via 非空时 data 加 "via"。
 func (s *Service) unbindTelegram(ctx context.Context, userID uuid.UUID, actor *uuid.UUID, via string) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
@@ -187,6 +187,11 @@ func (s *Service) HandleTelegramUpdate(ctx context.Context, secret string, body 
 			if text == "" {
 				return nil
 			}
+			// 管理员提醒发到私聊（admin_chat_id 是管理员自己的 TG id）时，回复工单提醒照群组一样进工单；对不上的照常处理。
+			// 以 / 开头的是命令，回复在工单提醒上也照常按命令处理
+			if upd.Message.ReplyToMessage != nil && !strings.HasPrefix(text, "/") && s.handleAdminReply(ctx, cfg, upd.Message) {
+				return nil
+			}
 			chatID := upd.Message.Chat.ID
 			username := ""
 			if upd.Message.From != nil {
@@ -194,7 +199,7 @@ func (s *Service) HandleTelegramUpdate(ctx context.Context, secret string, body 
 			}
 			reply := s.handlePrivateMessage(ctx, ex, chatID, username, text)
 			if reply != "" && cfg.BotToken != "" {
-				if _, err := s.tg.SendMessage(ctx, cfg.BotToken, chatID, reply); err != nil {
+				if _, err := s.tg.SendMessage(ctx, cfg.BotToken, chatID, 0, reply); err != nil {
 					plog.From(ctx).Warn("notify: Telegram 回复私聊消息失败", zap.Error(err))
 				}
 			}
@@ -223,10 +228,10 @@ func (s *Service) bindCodeHash(code string) []byte {
 func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int64, username string) string {
 	code, promptOnly := parseBindCodeInput(text)
 	if promptOnly {
-		return "请发送面板上显示的 8 位绑定码。"
+		return tgDefaultStart
 	}
 	if code == "" {
-		return "请发送面板上显示的 8 位绑定码。"
+		return tgDefaultStart
 	}
 
 	// 码不对、重复绑定这类结果用哨兵错误让事务回滚，提示文字记在 reply 里，事务结束后再回给用户
@@ -237,7 +242,7 @@ func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int
 			return err
 		}
 		if !ok {
-			reply = "绑定码无效或已过期，请回到面板重新获取。"
+			reply = tgBindInvalid
 			return errBindRollback
 		}
 		// 先写绑定、再消耗码：重复时什么都没改，码留给用户换个账号再用
@@ -249,7 +254,7 @@ func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int
 		})
 		if err != nil {
 			if errors.Is(err, repo.ErrDuplicate) {
-				reply = "这个 Telegram 账号已经绑定了其它用户，或你的账号已经绑定过了。"
+				reply = tgBindConflict
 				return errBindRollback
 			}
 			return err
@@ -272,7 +277,7 @@ func (s *Service) handleBindMessage(ctx context.Context, text string, chatID int
 		}); err != nil {
 			return err
 		}
-		reply = "绑定成功，以后会在这里收到通知。"
+		reply = tgBindOK
 		return nil
 	})
 	if err != nil {
@@ -291,11 +296,12 @@ type tgWebhookUpdate struct {
 }
 
 type tgWebhookMessage struct {
-	MessageID      int64             `json:"message_id"`
-	Chat           *tgWebhookChat    `json:"chat"`
-	From           *tgWebhookUser    `json:"from"`
-	Text           string            `json:"text"`
-	ReplyToMessage *tgWebhookReplyTo `json:"reply_to_message"`
+	MessageID       int64             `json:"message_id"`
+	MessageThreadID int64             `json:"message_thread_id"` // 论坛群里消息所在的话题；回复确认发回同一个话题
+	Chat            *tgWebhookChat    `json:"chat"`
+	From            *tgWebhookUser    `json:"from"`
+	Text            string            `json:"text"`
+	ReplyToMessage  *tgWebhookReplyTo `json:"reply_to_message"`
 }
 
 type tgWebhookChat struct {

@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// viewer 是看目录或下单的人：LoggedIn 为假表示匿名；GroupID 是所在用户组（可为 nil）。门户目录与下单共用这一套判断。
+// viewer 是看目录或下单的人：LoggedIn 为假表示匿名；GroupID 是所在用户组（可为 nil）。用户端目录与下单共用这一套判断。
 type viewer struct {
 	LoggedIn bool
 	GroupID  *uuid.UUID
@@ -28,7 +28,7 @@ func groupAllowed(viewerGroup *uuid.UUID, allowed []uuid.UUID) bool {
 // visibleTo 判断套餐是否对该观看者展示（看在售状态与可见性，不看新购/续费开关）。
 // hidden 与未知可见性谁都看不到（后台开单不走这里）。
 func visibleTo(p Plan, v viewer) bool {
-	if p.Status != PlanActive {
+	if p.Status != PlanActive || p.DeletedAt != nil {
 		return false
 	}
 	switch p.Visibility {
@@ -44,8 +44,12 @@ func visibleTo(p Plan, v viewer) bool {
 }
 
 // planRefusal 按用途判断套餐能否使用，nil 表示能用；不可见与不存在统一报 ErrNotFound（不暴露存在与否）。
-//   - 续费：只许订阅套餐；归档或关了续费报 ErrRenewalNotAllowed；不看可见性；
-//   - 新购、换套餐、叠加：套餐在售、对这个人可见（后台开单跳过可见性），再看各自的开关；
+//   - 续费：只许订阅套餐；关了续费报 ErrRenewalNotAllowed；不看可见性；
+//   - 新购、换套餐：套餐在售、对这个人可见（后台开单跳过可见性），再看各自的开关；
+//   - 叠加：套餐在售、接受新购、是一次性套餐；与续费一样不看可见性——叠加的人已持有这份，
+//     套餐隐藏只是不让新人看到，不该挡老用户加量（2026-11-09 用户定；之前看可见性，
+//     隐藏套餐的持有人卡上有「叠加」却点进去 404）；
+//   - 已删除的套餐（软删）：续费报 ErrPlanDeletedRenewal，其余用途一律当不存在（后台开单也不行）；老用户跑到到期（用户 11-30 定）。
 //   - 最后要求有当前发布版本。
 func planRefusal(p Plan, use Use, v viewer, manual bool) error {
 	switch use {
@@ -53,20 +57,20 @@ func planRefusal(p Plan, use Use, v viewer, manual bool) error {
 		if p.Kind != KindSubscription {
 			return ErrChangeNotAllowed
 		}
-		if p.Status == PlanArchived {
-			return ErrRenewalNotAllowed
+		if p.DeletedAt != nil {
+			return ErrPlanDeletedRenewal
 		}
 		if !p.AllowRenewal {
 			return ErrRenewalNotAllowed
 		}
 	case UseNew, UseChange, UseStack:
-		if p.Status != PlanActive {
+		if p.Status != PlanActive || p.DeletedAt != nil {
 			return ErrNotFound
 		}
-		if !manual && !visibleTo(p, v) {
+		if use != UseStack && !manual && !visibleTo(p, v) {
 			return ErrNotFound
 		}
-		if (use == UseNew || use == UseStack) && !p.AllowNewPurchase {
+		if !manual && (use == UseNew || use == UseStack) && !p.AllowNewPurchase {
 			return ErrNewPurchaseClosed
 		}
 		if use == UseStack && p.Kind != KindOneTime {
@@ -82,6 +86,17 @@ func planRefusal(p Plan, use Use, v viewer, manual bool) error {
 		return ErrNoPublishedVersion
 	}
 	return nil
+}
+
+// ReasonPriceGone 是「所选价格已下架」这类 409 在 fields.reason 里的值：用户端据此重新报价并在预览里标「原价格已调整」，
+// 不按文案认（文案可以改）。前端 customer/screens/common/quote.ts 的 purchaseRefusal 认同一个值。
+const ReasonPriceGone = "price_gone"
+
+// priceGoneError 构造「价格不能用了」的 409：文案原样给用户，fields.reason 给前端分支用。
+func priceGoneError(message string) *errs.Error {
+	e := errs.Newf(errs.Conflict, message)
+	e.Fields = map[string]string{"reason": ReasonPriceGone}
+	return e
 }
 
 // priceRefusal 按用途判断价格能否使用，nil 表示能用；续费时归档一律报 ErrRenewPriceGone。

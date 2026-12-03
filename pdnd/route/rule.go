@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,6 +35,17 @@ type Meta struct {
 	SourcePort uint16
 	Network    string // tcp / udp
 	Protocol   string // 探测出的应用层协议，可能为空
+	// UserID 是发起这条连接的账号（面板下发的整数用户号）；0 表示账号未知（回落、握手拨号、没有账号的入站）。
+	// 路由规则不读它，只供访问留证（access 包）在数据面入口记账用。
+	UserID int64
+	// ChainCode 是入口链式成员编号：账号用的是成员别名凭据时 > 0，只供 chain_code 匹配器选落地出站；0 表示普通账号。
+	ChainCode int
+	// ResolveIP 是 IP 类条件（ip_cidr，以及规则集里的网段条目，如 geoip 展开出来的）遇到域名目标时的按需解析：
+	// 一次 Match 里最多调一次，只在按顺序比到第一个要看 IP 的条件、目标又只有域名时才调，任一地址命中即算命中
+	// （拦截照此从严；命中的规则把流量放到哪个出站，直连就只连满足它的那部分地址，见 Engine.Route 的 Resolution）；
+	// 解析失败返回空，这些条件不命中、接着往下比。nil 时域名目标不比 IP 类规则。数据面（kernel）注入：会话自己的
+	// goroutine 里阻塞解析，SS 共用的读循环里只查缓存。
+	ResolveIP func(host string) []netip.Addr
 }
 
 // Rule 是一条编译好的规则。
@@ -43,33 +55,27 @@ type Meta struct {
 // 每条都重新编译正则是不可接受的。
 type Rule struct {
 	OutboundTag string
+	// Audit 是面板下发的审计编号（routes[].audit），0 表示不审计，见 audit.go。
+	Audit int64
 
 	domains          map[string]bool // 精确匹配
-	suffixes         []string
+	suffixes         suffixSet       // 后缀集合（index.go），条数多时查找次数只与域名标签数有关
 	keywords         []string
 	regexps          []*regexp.Regexp
-	cidrs            []netip.Prefix
-	geoips           []string
+	cidrs            *ipSet // 网段区间表（index.go），二分查找
 	ports            map[uint16]bool
 	portRanges       []portRange
-	sourceCIDRs      []netip.Prefix
+	sourceCIDRs      *ipSet
 	sourcePorts      map[uint16]bool
 	sourcePortRanges []portRange
 	networks         map[string]bool
 	protos           map[string]bool
+	chainCodes       map[int]bool // 入口链式成员编号（面板下发的 chain_code）
+	ruleSets         []*RuleSet   // rule_set 匹配器引用的规则集，命中任一即可
 
 	// empty 表示这条规则没有任何条件，无条件命中。
 	// 面板用它表达兜底出口。
 	empty bool
-}
-
-// GeoIP 是国家码查询。
-//
-// 做成接口而不是内置一个库：geoip 数据库是几十 MB 的外部文件，
-// 不是每个部署都需要。没提供实现时带 geoip 的规则永远不命中，
-// Compile 会把这件事说出来，而不是让它静默失效。
-type GeoIP interface {
-	LookupCountry(netip.Addr) string
 }
 
 type portRange struct {
@@ -80,32 +86,41 @@ type portRange struct {
 // Engine 是编译后的规则表。
 type Engine struct {
 	rules []Rule
-	geoip GeoIP
 	// final 是所有规则都没命中时的去向。
 	final string
+	// hasAudit 表示有规则带审计编号；没有时 MatchAudit 就是 Match。
+	hasAudit bool
+	// matchesIP：有规则要看目标 IP（ip_cidr，或引用的规则集里有网段条目）。没有时域名目标永远用不到
+	// Meta.ResolveIP，数据面就不必装（ResolvesDomains）。
+	matchesIP bool
 }
 
-// CompileStrict is the production/runtime variant of Compile. It rejects a
-// configuration whose final outbound, rule target, or GeoIP dependency cannot
-// actually be executed. This prevents a bad control-plane update from silently
-// becoming direct traffic.
-func CompileStrict(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP) (*Engine, error) {
+// ResolvesDomains 报告这张表在目标只有域名时会不会用到 Meta.ResolveIP（有 IP 类条件）。数据面据此决定
+// 装不装按需解析：不装就不为每次匹配多构造一个闭包。
+func (e *Engine) ResolvesDomains() bool { return e.matchesIP }
+
+// CompileStrict 是运行时用的编译：最终出站、规则指向的出站、rule_set 引用的规则集
+// 任一不存在都整表拒绝，免得一次坏下发悄悄变成直出。sets 是配置文档 rule_sets 里
+// 名字到已编译规则集的映射，没有规则集时可为 nil。
+//
+// geoip / geosite 由面板展开成规则集下发（节点不带库），规则里只剩 rule_set 引用。
+func CompileStrict(rules []RawRule, outbounds map[string]bool, final string, sets map[string]*RuleSet) (*Engine, error) {
 	if final == "" {
 		return nil, fmt.Errorf("缺少最终出站")
 	}
 	if !outbounds[final] {
 		return nil, fmt.Errorf("最终出站 %q 不存在", final)
 	}
-	e, _, err := compile(rules, outbounds, final, geo, true)
+	e, _, err := compile(rules, outbounds, final, sets, true)
 	return e, err
 }
 
-func compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP, strict bool) (*Engine, []string, error) {
-	e := &Engine{geoip: geo, final: final}
+func compile(rules []RawRule, outbounds map[string]bool, final string, sets map[string]*RuleSet, strict bool) (*Engine, []string, error) {
+	e := &Engine{final: final}
 	var warnings []string
 
 	for i, raw := range rules {
-		r, err := compileOne(raw)
+		r, err := compileOne(raw, sets)
 		if err != nil {
 			return nil, warnings, fmt.Errorf("第 %d 条规则: %w", i+1, err)
 		}
@@ -119,14 +134,9 @@ func compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP
 				fmt.Sprintf("第 %d 条规则指向不存在的出站 %q，已跳过", i+1, r.OutboundTag))
 			continue
 		}
-		if len(r.geoips) > 0 && geo == nil {
-			if strict {
-				return nil, warnings, fmt.Errorf("第 %d 条规则需要 GeoIP 数据库", i+1)
-			}
-			warnings = append(warnings,
-				fmt.Sprintf("第 %d 条规则用了 geoip 但没有加载数据库，这条永远不会命中", i+1))
-		}
 		e.rules = append(e.rules, r)
+		e.hasAudit = e.hasAudit || r.Audit > 0
+		e.matchesIP = e.matchesIP || r.cidrs != nil || slices.ContainsFunc(r.ruleSets, func(rs *RuleSet) bool { return rs.cidrs != nil })
 	}
 	return e, warnings, nil
 }
@@ -135,18 +145,25 @@ func compile(rules []RawRule, outbounds map[string]bool, final string, geo GeoIP
 type RawRule struct {
 	Matcher     map[string]any
 	OutboundTag string
+	// Audit 是审计编号，0 表示不审计；负数整表拒绝。
+	Audit int64
 }
 
-func compileOne(raw RawRule) (Rule, error) {
-	r := Rule{OutboundTag: raw.OutboundTag}
+func compileOne(raw RawRule, sets map[string]*RuleSet) (Rule, error) {
+	r := Rule{OutboundTag: raw.OutboundTag, Audit: raw.Audit}
 	if r.OutboundTag == "" {
 		return r, fmt.Errorf("缺少出站标签")
+	}
+	if r.Audit < 0 {
+		return r, fmt.Errorf("审计编号 %d 无效", r.Audit)
 	}
 	if len(raw.Matcher) == 0 {
 		r.empty = true
 		return r, nil
 	}
 
+	var suffixes []string
+	var cidrs, sourceCIDRs []netip.Prefix
 	for key, val := range raw.Matcher {
 		list, err := toStrings(val)
 		if err != nil {
@@ -167,7 +184,7 @@ func compileOne(raw RawRule) (Rule, error) {
 			for _, s := range list {
 				// 统一成不带前导点的形式。面板上两种写法都有人用，
 				// 不归一化的话 ".example.com" 和 "example.com" 会是两条不同的规则。
-				r.suffixes = append(r.suffixes, strings.ToLower(strings.TrimPrefix(s, ".")))
+				suffixes = append(suffixes, strings.ToLower(strings.TrimPrefix(s, ".")))
 			}
 		case "domain_keyword", "domain_keywords":
 			for _, s := range list {
@@ -187,11 +204,15 @@ func compileOne(raw RawRule) (Rule, error) {
 				if err != nil {
 					return r, err
 				}
-				r.cidrs = append(r.cidrs, p)
+				cidrs = append(cidrs, p)
 			}
-		case "geoip", "geoips":
-			for _, s := range list {
-				r.geoips = append(r.geoips, strings.ToUpper(s))
+		case "rule_set", "rule_sets":
+			for _, name := range list {
+				rs := sets[name]
+				if rs == nil {
+					return r, fmt.Errorf("引用的规则集 %q 不存在", name)
+				}
+				r.ruleSets = append(r.ruleSets, rs)
 			}
 		case "port", "ports":
 			if err := addPorts(list, &r.ports, &r.portRanges); err != nil {
@@ -203,7 +224,7 @@ func compileOne(raw RawRule) (Rule, error) {
 				if err != nil {
 					return r, fmt.Errorf("来源 %w", err)
 				}
-				r.sourceCIDRs = append(r.sourceCIDRs, p)
+				sourceCIDRs = append(sourceCIDRs, p)
 			}
 		case "source_port", "source_ports":
 			if err := addPorts(list, &r.sourcePorts, &r.sourcePortRanges); err != nil {
@@ -216,6 +237,17 @@ func compileOne(raw RawRule) (Rule, error) {
 			for _, s := range list {
 				r.networks[strings.ToLower(s)] = true
 			}
+		case "chain_code", "chain_codes":
+			if r.chainCodes == nil {
+				r.chainCodes = make(map[int]bool, len(list))
+			}
+			for _, s := range list {
+				n, err := strconv.Atoi(s)
+				if err != nil || n <= 0 {
+					return r, fmt.Errorf("chain_code %q 必须是正整数", s)
+				}
+				r.chainCodes[n] = true
+			}
 		case "protocol", "protocols":
 			if r.protos == nil {
 				r.protos = make(map[string]bool, len(list))
@@ -227,6 +259,9 @@ func compileOne(raw RawRule) (Rule, error) {
 			return r, fmt.Errorf("不认识的匹配器 %q", key)
 		}
 	}
+	r.suffixes = newSuffixSet(suffixes)
+	r.cidrs = newIPSet(cidrs)
+	r.sourceCIDRs = newIPSet(sourceCIDRs)
 	return r, nil
 }
 
@@ -283,16 +318,153 @@ func addPorts(list []string, exact *map[uint16]bool, ranges *[]portRange) error 
 // 同一条件的多个取值是**或**关系（列表里任一命中即可）。
 // 这与 sing-box 和 xray 的语义一致。
 func (e *Engine) Match(m Meta) string {
-	domain := strings.ToLower(strings.TrimSuffix(m.Domain, "."))
-	for i := range e.rules {
-		if e.rules[i].match(m, domain, e.geoip) {
-			return e.rules[i].OutboundTag
-		}
+	domain := e.target(&m)
+	ips := targetIPs{domain: domain, resolve: m.ResolveIP} // 不取 &m：取了 m 就逃逸到堆上，每次 Match 多一次分配
+	if i := e.first(&m, domain, &ips); i >= 0 {
+		return e.rules[i].OutboundTag
 	}
 	return e.final
 }
 
-func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
+// Resolution 是一次匹配为只有域名的目标做过的按需解析（Meta.ResolveIP）。数据面把它带到拨号与发包：路由按哪些
+// 地址判的，直连就只连这些，不再查第二次 DNS（第二次可能答出别的地址，绕过刚比过的 IP 类规则）。
+//
+// Done 为假表示这次匹配没解析（目标是 IP、没装 ResolveIP、或比到 IP 类条件之前就命中了），出站照常自己解析。
+type Resolution struct {
+	Done bool
+	// All 是解析出的全部地址；解析失败为空（这时直连也连不了，不再另查一次）。
+	All []netip.Addr
+	// Use 是直连能连的地址：命中的规则靠解析出的地址满足了 IP 类条件（ip_cidr、规则集的网段条目）时，是同时满足
+	// 它各 IP 类条件的那部分；命中的规则不看 IP（域名、端口等）或没命中走兜底时同 All。可能为空（规则自己的
+	// ip_cidr 与规则集网段各由不同的地址满足），这时直连失败。
+	Use []netip.Addr
+}
+
+// Route 同 MatchAudit，另报告这次匹配为域名目标做过的解析（Resolution）。Match、MatchAudit 不经过它：用不到
+// 解析结果的调用方（诊断、目标用不到按需解析的数据面）不付构造它的开销。
+func (e *Engine) Route(m Meta) (string, int64, Resolution) {
+	domain := e.target(&m)
+	ips := targetIPs{domain: domain, resolve: m.ResolveIP}
+	i := e.first(&m, domain, &ips)
+	tag, audit, matched := e.final, int64(0), (*Rule)(nil)
+	if i >= 0 {
+		tag, audit, matched = e.rules[i].OutboundTag, e.rules[i].Audit, &e.rules[i]
+	}
+	if !ips.known {
+		return tag, audit, Resolution{}
+	}
+	return tag, audit, ips.resolution(matched, domain)
+}
+
+// first 按顺序比，返回第一条命中的规则的下标，都不中返回 -1。
+func (e *Engine) first(m *Meta, domain string, ips *targetIPs) int {
+	for i := range e.rules {
+		if e.rules[i].match(m, domain, ips) {
+			return i
+		}
+	}
+	return -1
+}
+
+// target 规范化 m 的目标，返回比域名类条件用的域名（小写、去结尾点）。目标 IP 带 zone（::1%lo、fe80::1%eth0，协议把
+// 带 zone 的字面量解析成了地址）时去掉 zone 再比：ipSet 对带 zone 的地址一律不命中（同 netip.Prefix.Contains），不去掉
+// 的话写成 ::1%lo 就绕过「::1/128 → 拦截」，拨号照样连到 ::1。zone 只选网卡、地址不变，所以按地址判；拨号仍用原目标，
+// 不在这里拒绝。「域名」字段里写的 IP 字面量在 targetIPs.lookup 里认（比到 IP 类条件时才认，域名目标的热路径不多开销）。
+func (e *Engine) target(m *Meta) string {
+	if m.IP.Is6() && m.IP.Zone() != "" { // Is6 先挡掉 IPv4：Zone() 要解一次 unique 句柄
+		m.IP = m.IP.WithZone("")
+	}
+	return strings.ToLower(strings.TrimSuffix(m.Domain, "."))
+}
+
+// literalIP 认「域名」字段里写的 IP 字面量（可能带方括号与 zone，如 [::1%lo]），返回去掉 zone 的地址。先粗筛（带方括号
+// 或冒号是 IPv6，以数字结尾是 IPv4：真域名的顶级域不是纯数字），普通域名不调 netip.ParseAddr：它的错误值要装箱，多一次分配。
+func literalIP(domain string) (netip.Addr, bool) {
+	if domain == "" {
+		return netip.Addr{}, false
+	}
+	if last := domain[len(domain)-1]; domain[0] != '[' && strings.IndexByte(domain, ':') < 0 && (last < '0' || last > '9') {
+		return netip.Addr{}, false
+	}
+	ip, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(domain, "["), "]"))
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return ip.WithZone(""), true
+}
+
+// targetIPs 是一次 Match 里只有域名的目标给 IP 类规则比的地址：第一次用到才经 Meta.ResolveIP 解析，
+// 同一次 Match 里后面的 IP 类规则复用结果。目标本身是 IP 时用不到它（Rule.match 直接比 Meta.IP）。
+type targetIPs struct {
+	domain   string
+	resolve  func(host string) []netip.Addr
+	resolved bool // 已经取过地址（lookup）
+	known    bool // 取到了：域名是 IP 字面量，或经 resolve 解析过（失败也算，addrs 为空）
+	addrs    []netip.Addr
+}
+
+// lookup 第一次用到时取地址：没有 resolve 时为空（同改前，域名目标不比 IP 类规则；数据面在表里有 IP 类条件时总会装）；
+// 「域名」是 IP 字面量（[::1]、127.0.0.1、::1%lo）就是它自己、不解析，否则写进域名字段就绕过 IP 段规则；其余经
+// resolve 解析。
+func (t *targetIPs) lookup() {
+	if t.resolved {
+		return
+	}
+	t.resolved = true
+	if t.domain == "" || t.resolve == nil {
+		return
+	}
+	t.known = true
+	if ip, ok := literalIP(t.domain); ok {
+		t.addrs = []netip.Addr{ip}
+	} else {
+		t.addrs = t.resolve(t.domain)
+	}
+}
+
+// resolution 是这次匹配的解析结果（调用方已确认 known）；matched 是命中的规则，走兜底时为 nil。
+func (t *targetIPs) resolution(matched *Rule, domain string) Resolution {
+	res := Resolution{Done: true, All: t.addrs, Use: t.addrs}
+	if matched == nil {
+		return res
+	}
+	// 规则集靠域名类条目就满足了，不限地址；否则要地址落在某个规则集的网段里。
+	needSets := len(matched.ruleSets) > 0
+	for _, rs := range matched.ruleSets {
+		if rs.match(domain, netip.Addr{}) {
+			needSets = false
+			break
+		}
+	}
+	if matched.cidrs == nil && !needSets {
+		return res
+	}
+	res.Use = nil
+	for _, a := range t.addrs {
+		if matched.cidrs != nil && !matched.cidrs.contains(a) {
+			continue
+		}
+		if needSets && !slices.ContainsFunc(matched.ruleSets, func(rs *RuleSet) bool { return rs.cidrs != nil && rs.cidrs.contains(a) }) {
+			continue
+		}
+		res.Use = append(res.Use, a)
+	}
+	return res
+}
+
+// matchResolved 是目标只有域名时网段（规则自己的 ip_cidr，或规则集里的网段条目）的比法：任一解析出的地址落在
+// set 里即算命中。
+func (t *targetIPs) matchResolved(set *ipSet) bool {
+	t.lookup()
+	for _, a := range t.addrs {
+		if set.contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Rule) match(m *Meta, domain string, ips *targetIPs) bool {
 	if r.empty {
 		return true
 	}
@@ -300,6 +472,9 @@ func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
 		return false
 	}
 	if r.protos != nil && !r.protos[strings.ToLower(m.Protocol)] {
+		return false
+	}
+	if r.chainCodes != nil && !r.chainCodes[m.ChainCode] {
 		return false
 	}
 	if r.ports != nil || len(r.portRanges) > 0 {
@@ -317,21 +492,48 @@ func (r *Rule) match(m Meta, domain string, geo GeoIP) bool {
 			return false
 		}
 	}
-	if len(r.cidrs) > 0 || len(r.geoips) > 0 {
-		if !m.IP.IsValid() || !r.matchIP(m.IP, geo) {
+	if r.cidrs != nil {
+		if m.IP.IsValid() {
+			if !r.cidrs.contains(m.IP) {
+				return false
+			}
+		} else if !ips.matchResolved(r.cidrs) {
 			return false
 		}
 	}
-	if len(r.sourceCIDRs) > 0 {
-		if !m.SourceIP.IsValid() || !containsIP(r.sourceCIDRs, m.SourceIP) {
+	if r.sourceCIDRs != nil {
+		if !m.SourceIP.IsValid() || !r.sourceCIDRs.contains(m.SourceIP) {
 			return false
 		}
+	}
+	if len(r.ruleSets) > 0 && !r.matchRuleSets(domain, m.IP, ips) {
+		return false
 	}
 	return true
 }
 
+// matchRuleSets：命中引用的任一规则集即可（同一条件多个取值是或关系）。目标只有域名、各规则集的域名类条目都
+// 没命中时，再按需解析（ips，与 ip_cidr 共用同一次解析）比各规则集的网段条目：geoip 展开出来的网段与手写的
+// ip_cidr 同一个口径。先比完域名类条目再解析，域名分类命中的连接不查 DNS。
+func (r *Rule) matchRuleSets(domain string, ip netip.Addr, ips *targetIPs) bool {
+	for _, rs := range r.ruleSets {
+		if rs.match(domain, ip) {
+			return true
+		}
+	}
+	if ip.IsValid() {
+		return false
+	}
+	for _, rs := range r.ruleSets {
+		if rs.cidrs != nil && ips.matchResolved(rs.cidrs) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *Rule) hasDomainCond() bool {
-	return len(r.domains) > 0 || len(r.suffixes) > 0 ||
+	return len(r.domains) > 0 || len(r.suffixes.small) > 0 || r.suffixes.big != nil ||
 		len(r.keywords) > 0 || len(r.regexps) > 0
 }
 
@@ -351,14 +553,17 @@ func (r *Rule) matchDomain(d string) bool {
 	if r.domains[d] {
 		return true
 	}
-	for _, s := range r.suffixes {
-		// 后缀必须落在标签边界上：suffix "example.com" 应当命中
-		// "a.example.com" 和 "example.com" 本身，但不能命中
-		// "notexample.com" —— 那是两个完全不同的域名。
+	// 后缀必须落在标签边界上：suffix "example.com" 应当命中
+	// "a.example.com" 和 "example.com" 本身，但不能命中
+	// "notexample.com" —— 那是两个完全不同的域名。小表逐个比较（循环留在这里，见 suffixSet），大表查 map。
+	for _, s := range r.suffixes.small {
 		if d == s || (len(d) > len(s) && strings.HasSuffix(d, s) &&
 			d[len(d)-len(s)-1] == '.') {
 			return true
 		}
+	}
+	if r.suffixes.big != nil && r.suffixes.matchBig(d) {
+		return true
 	}
 	for _, k := range r.keywords {
 		if strings.Contains(d, k) {
@@ -367,38 +572,6 @@ func (r *Rule) matchDomain(d string) bool {
 	}
 	for _, re := range r.regexps {
 		if re.MatchString(d) {
-			return true
-		}
-	}
-	return false
-}
-
-func (r *Rule) matchIP(ip netip.Addr, geo GeoIP) bool {
-	// v4-in-v6 要先还原。客户端给的目标可能是 ::ffff:1.2.3.4，
-	// 而规则里写的是 1.2.3.0/24 —— 不还原就永远匹配不上。
-	if ip.Is4In6() {
-		ip = ip.Unmap()
-	}
-	if containsIP(r.cidrs, ip) {
-		return true
-	}
-	if len(r.geoips) > 0 && geo != nil {
-		cc := geo.LookupCountry(ip)
-		for _, want := range r.geoips {
-			if cc == want {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func containsIP(prefixes []netip.Prefix, ip netip.Addr) bool {
-	if ip.Is4In6() {
-		ip = ip.Unmap()
-	}
-	for _, prefix := range prefixes {
-		if prefix.Contains(ip) {
 			return true
 		}
 	}

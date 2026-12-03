@@ -54,17 +54,23 @@ func auditCategoryFilter(category string) (include, exclude []string, ok bool) {
 	return nil, nil, false
 }
 
-// clusterRisk 给同源 IP 聚类定风险等级（机房出口或账号数偏多判高）。
-func clusterRisk(accounts int, kind string) string {
+// clusterRisk 给同源 IP 聚类定风险等级。registered 是在这个 IP 上注册的账号数：达到共用出口界线（CDN、公司或移动网络出口）
+// 时不判人，一律 low、由 SharedEgress 标出；其余账号数多判高，机房出口至少判中（机房本身不等于批量注册，真正的批量注册靠账号数）。
+func clusterRisk(accounts int, kind string, registered int) string {
 	switch {
-	case accounts >= 5 || kind == "datacenter":
+	case isSharedEgress(registered):
+		return "low"
+	case accounts >= 5:
 		return "high"
-	case accounts >= 3:
+	case accounts >= 3 || kind == "datacenter":
 		return "mid"
 	default:
 		return "low"
 	}
 }
+
+// isSharedEgress 报告一个来源 IP 上的注册数是否达到共用出口的界线。
+func isSharedEgress(registered int) bool { return registered >= auditsvc.SharedEgressRegistrations }
 
 // accessTarget 只认登录失败，别的匿名事件（如 session.refresh_reuse）不挂到人身上。
 func accessTarget(a auditsvc.AccessEvent) *uuid.UUID {
@@ -95,6 +101,10 @@ func higherRisk(a, b string) string {
 	}
 	return b
 }
+
+// accessBlocked 是访问明细里「被拦截」那一路的分类：防御中心真拦下（拦截、换假订阅、要求先验证）的请求（2026-11-13）。
+// 行的动作是 guard.<范围>（subscription / site），结果是处置（blocked / honeypot / challenged），Reason 是命中原因。
+const accessBlocked = "blocked"
 
 // accessMaxOffset 是访问明细最多往后翻的条数（加上每页上限 200 不超过 audit 单次最多取的 10000 行）。
 const accessMaxOffset = 9800
@@ -135,7 +145,7 @@ func (s *Service) AccessLog(ctx context.Context, q AccessLogQuery) ([]AccessItem
 	outcome := strings.ToLower(strings.TrimSpace(q.Outcome))
 
 	include, exclude, known := auditCategoryFilter(category)
-	if !known && category != "subscribe" {
+	if !known && category != "subscribe" && category != accessBlocked {
 		return nil, errs.Invalid(map[string]string{"category": "不认识的分类"})
 	}
 	switch outcome {
@@ -172,8 +182,9 @@ func (s *Service) AccessLog(ctx context.Context, q AccessLogQuery) ([]AccessItem
 	var err error
 	var audits []auditsvc.AccessEvent
 	var fetches []FetchRecord
+	var hits []BlockedHit
 
-	if category != "subscribe" {
+	if category != "subscribe" && category != accessBlocked {
 		var inc, exc []string
 		if category != "" {
 			inc, exc = include, exclude
@@ -214,28 +225,54 @@ func (s *Service) AccessLog(ctx context.Context, q AccessLogQuery) ([]AccessItem
 		}
 	}
 
-	items := make([]AccessItem, 0, len(audits)+len(fetches))
+	// 被拦截的请求算非成功（「仅错误」分段带上它）；没装配（只在测试里）就不并
+	includeHits := outcome == "" || outcome == "error"
+	if (category == "" || category == accessBlocked) && includeHits && s.blocks != nil {
+		hits, err = s.blocks.BlockedHits(ctx, BlockedHitQuery{IP: ip, FilterUsers: filterActors, UserIDs: actorIDs, Limit: fetchLimit})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	items := make([]AccessItem, 0, len(audits)+len(fetches)+len(hits))
 	for _, a := range audits {
 		items = append(items, AccessItem{
 			Category:     categoryFromAction(a.Action),
 			Action:       a.Action,
+			RequestID:    a.RequestID,
 			Outcome:      a.Outcome,
 			IP:           a.IP,
 			UserAgent:    a.UserAgent,
 			UserID:       a.ActorID,
 			TargetUserID: accessTarget(a),
 			At:           a.At,
+			Ops:          a.Ops,
 		})
 	}
 	for _, f := range fetches {
 		items = append(items, AccessItem{
 			Category:  "subscribe",
 			Action:    "subscription.fetch",
+			RequestID: f.RequestID,
 			Outcome:   f.Result,
 			IP:        f.IP,
 			UserAgent: f.UserAgent,
 			UserID:    f.UserID,
 			At:        f.At,
+			Ops:       f.Ops,
+		})
+	}
+	for _, h := range hits {
+		items = append(items, AccessItem{
+			Category:  accessBlocked,
+			Action:    "guard." + h.Scope,
+			RequestID: h.RequestID,
+			Outcome:   h.Verdict,
+			Reason:    h.Reason,
+			IP:        h.IP,
+			UserAgent: h.UserAgent,
+			UserID:    h.UserID,
+			At:        h.At,
 		})
 	}
 

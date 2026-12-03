@@ -152,7 +152,7 @@ func TestAdjustAuth(t *testing.T) {
 
 	_, err = e.svc.AdjustBalance(asUser(ctx, user), adj)
 	if codeOf(err) != errs.Forbidden {
-		t.Fatalf("门户主体应 forbidden，得 %s %v", codeOf(err), err)
+		t.Fatalf("用户端主体应 forbidden，得 %s %v", codeOf(err), err)
 	}
 }
 

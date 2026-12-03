@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -190,10 +191,30 @@ func TestValidateMatcherAllowedKeys(t *testing.T) {
 	}
 }
 
-func TestValidateMatcherGeoipRejected(t *testing.T) {
-	_, err := validateMatcher(json.RawMessage(`{"geoip":["CN"]}`))
-	if err == nil {
-		t.Fatal("expected geoip rejected")
+// 国家/地区与域名分类条件：两位代码或 private、分类名可带一个 @属性；其余格式拒收（节点端不认的值不能存进库）。
+func TestValidateMatcherGeoValues(t *testing.T) {
+	for _, tc := range []struct {
+		matcher string
+		ok      bool
+	}{
+		{`{"geoip":["CN","us"]}`, true},
+		{`{"geoip":"private"}`, true},
+		{`{"geoip":["CHN"]}`, false},
+		{`{"geoip":["c1"]}`, false},
+		{`{"geoip":[]}`, false},
+		{`{"geosite":["google","geolocation-!cn","category-ads-all@ads"]}`, true},
+		{`{"geosite":["Google@CN"]}`, true},
+		{`{"geosite":["a@b@c"]}`, false},
+		{`{"geosite":["goo gle"]}`, false},
+		{`{"geosite":["@cn"]}`, false},
+		{`{"geosite":["google@"]}`, false},
+		{`{"geosite":["` + strings.Repeat("a", 65) + `"]}`, false},
+		{`{"app_protocol":["tls"]}`, false},
+	} {
+		_, err := validateMatcher(json.RawMessage(tc.matcher))
+		if (err == nil) != tc.ok {
+			t.Errorf("%s：期望 ok=%v，得到 %v", tc.matcher, tc.ok, err)
+		}
 	}
 }
 
@@ -340,5 +361,26 @@ func TestMergeRoutingEmptyLayers(t *testing.T) {
 	}
 	if len(outs) != 0 || len(routes) != 0 {
 		t.Fatal("expected empty")
+	}
+}
+
+// 出站类型只放节点端注册表里有的：SOCKS5、HTTP（带 tls 即 HTTPS）、shadowsocks；
+// 其余（含面板以前放行、节点端没实现的）一律在保存时 422，不等到节点上报「不支持的出站类型」。
+func TestValidateRoutingInputOutboundTypes(t *testing.T) {
+	for _, typ := range []string{"socks", "http", "shadowsocks", "SOCKS", " http "} {
+		in := &RoutingInput{Outbounds: []RoutingOutbound{{Tag: "ok", Type: typ, Settings: json.RawMessage(`{}`)}}}
+		if _, err := validateRoutingInput(in); err != nil {
+			t.Fatalf("类型 %q 应放行：%v", typ, err)
+		}
+	}
+	for _, typ := range []string{"vmess", "vless", "trojan", "hysteria", "hysteria2", "tuic", "anytls", "shadowtls", "wireguard", "socks5", "ss"} {
+		in := &RoutingInput{Outbounds: []RoutingOutbound{{Tag: "bad", Type: typ, Settings: json.RawMessage(`{}`)}}}
+		_, err := validateRoutingInput(in)
+		if err == nil {
+			t.Fatalf("类型 %q 应被拒绝", typ)
+		}
+		if msg := fieldErr(err, "outbounds"); msg == "" || !strings.Contains(msg, "节点端只支持 socks、http、shadowsocks") {
+			t.Fatalf("类型 %q 的提示 %q 应写明节点端只支持哪几种", typ, msg)
+		}
 	}
 }

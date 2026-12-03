@@ -28,21 +28,21 @@ func (h *countingHandler) NewPacketConnectionEx(_ context.Context, conn N.Packet
 func TestNoUDPSessionAfterClose(t *testing.T) {
 	handler := &countingHandler{}
 	s := &serverSession[string]{
-		Service:    &Service[string]{handler: handler, udpTimeout: time.Minute},
-		ctx:        context.Background(),
-		udpConnMap: make(map[uint32]*udpPacketConn),
+		Service: &Service[string]{handler: handler, udpTimeout: time.Minute},
+		ctx:     context.Background(),
+		udp:     newUDPTable(),
 	}
 	// 对照：关之前已有的会话被关掉。（这里不经 handleUDPMessage 建：建会话要真 QUIC
 	// 连接取对端地址，测试里是 nil，正好用来断言关之后不再走到建会话那一步。）
-	before := newUDPPacketConn(context.Background(), nil, func() {}, 0)
-	s.udpConnMap[7] = before
+	before := newUDPPacketConn(context.Background(), nil, nil, func() {}, 0)
+	s.udp.conns[7] = before
 	s.closeUDPSessions()
 	if !isDone(before) {
 		t.Fatal("closeUDPSessions 没关掉已有会话")
 	}
-	s.udpAccess.Lock()
-	delete(s.udpConnMap, 7) // 测试里 onDestroy 是空函数，手动摘掉
-	s.udpAccess.Unlock()
+	s.udp.access.Lock()
+	delete(s.udp.conns, 7) // 测试里 onDestroy 是空函数，手动摘掉
+	s.udp.access.Unlock()
 	defer func() {
 		if r := recover(); r != nil {
 			t.Fatalf("关之后到的包仍去建会话：%v", r)
@@ -50,9 +50,9 @@ func TestNoUDPSessionAfterClose(t *testing.T) {
 	}()
 	message := &udpMessage{sessionID: 7, fragmentTotal: 1, destination: "203.0.113.1:53", data: buf.As([]byte("x"))}
 	s.handleUDPMessage(message)
-	s.udpAccess.RLock()
-	n := len(s.udpConnMap)
-	s.udpAccess.RUnlock()
+	s.udp.access.RLock()
+	n := len(s.udp.conns)
+	s.udp.access.RUnlock()
 	if n != 0 {
 		t.Fatalf("关之后到的包又建了 %d 个会话", n)
 	}

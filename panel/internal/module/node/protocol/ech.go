@@ -69,7 +69,7 @@ func GenerateECHKey(publicName string) (ECHKey, error) {
 	off += 2
 	contents[off] = 0 // max_name_length
 	off++
-	contents[off] = byte(len(nameBytes))
+	contents[off] = byte(len(nameBytes)) //nolint:gosec // G115：NormalizeECHPublicName 已把长度限在 ECHPublicNameMaxLen（253）以内
 	off++
 	copy(contents[off:], nameBytes)
 	off += len(nameBytes)
@@ -188,9 +188,12 @@ func ECHUnsupportedReason(nodeType string, kernel map[string]any) string {
 		}
 		return ""
 	case "anytls":
+		if sec, _ := kernel["security"].(string); strings.EqualFold(strings.TrimSpace(sec), "reality") {
+			return "REALITY 节点不支持 ECH（REALITY 自带伪装）"
+		}
 		cert, _ := kernel["cert_path"].(string)
 		mode, _ := kernel["cert_mode"].(string)
-		if strings.TrimSpace(cert) == "" && !strings.EqualFold(strings.TrimSpace(mode), CertModeACME) {
+		if strings.TrimSpace(cert) == "" && !strings.EqualFold(strings.TrimSpace(mode), CertModeACME) && !strings.EqualFold(strings.TrimSpace(mode), CertModeSelf) {
 			return "只有开启 TLS 的节点能用 ECH"
 		}
 		return ""
@@ -199,9 +202,9 @@ func ECHUnsupportedReason(nodeType string, kernel map[string]any) string {
 			return "只有开启 TLS 的节点能用 ECH"
 		}
 		return ""
-	case "hysteria2", "tuic", "juicity":
+	case "hysteria2", "hy3", "tuic", "juicity":
 		return "QUIC 类协议暂不支持 ECH"
-	case "shadowsocks", "socks", "http", "mieru", "shadowtls":
+	case "shadowsocks", "socks", "http", "mieru", "shadowtls", "fless", "fraw":
 		return "该协议不支持 ECH"
 	default:
 		if canonical == "" {

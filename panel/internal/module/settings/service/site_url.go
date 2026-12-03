@@ -24,7 +24,7 @@ import (
 // 站点对外根地址（主域名）：邮件链接、支付回调与回跳、订阅链接兜底、canonical、Telegram webhook、内容里的 {{siteUrl}} 都只经 SiteURL 读。
 // 后台存的 site.url 优先，空就回落配置的 public_base_url。nginx、证书、节点连面板的地址只看配置，不跟着变。
 //
-// 只收 scheme://host[:port]，不支持子路径：门户与后台都在根 / 下发、hash 路由，回调、订阅、webhook 的路径都从根拼；
+// 只收 scheme://host[:port]，不支持子路径：用户端与后台都在根 / 下发、hash 路由，回调、订阅、webhook 的路径都从根拼；
 // 带子路径要 nginx 一起改前缀，而 nginx 不跟这个设置走，填了子路径只会让所有链接 404。
 
 // SiteURLMaxLen 是主域名的长度上限。
@@ -40,7 +40,7 @@ const (
 	// siteURLPreviousFor 是改主域名后旧地址还被认的时长：改之前建的发票、发出的邮件、打开的页面在这段时间里照常能用；
 	// 过期就不再认，旧域名停续后被别人注册，也拿不到回跳白名单和人机验证的来源。
 	siteURLPreviousFor = 30 * 24 * time.Hour
-	// siteURLProbePath 是连通核对请求的门户公开接口：本面板一定有、不要登录、回 JSON。
+	// siteURLProbePath 是连通核对请求的用户端公开接口：本面板一定有、不要登录、回 JSON。
 	siteURLProbePath = "/v1/site-config"
 )
 

@@ -15,18 +15,23 @@ import (
 )
 
 // errTemplateNameTaken 是模板重名。
-var errTemplateNameTaken = errs.Invalid(map[string]string{"name": "已经有同名的礼品卡了"})
+var errTemplateNameTaken = errs.Invalid(map[string]string{"name": "已经有同名的礼品卡了（可能是已删除的），换一个名字"})
 
-// ListTemplates 后台模板列表（不含已归档），带每个模板的码数与已兑换数。SQL 条数与模板数无关。
-func (s *Service) ListTemplates(ctx context.Context) ([]Template, error) {
+// ListTemplates 后台模板列表，带每个模板的码数与已兑换数：deleted 为假列未归档的，为真只列已删除的（带删除人与时间）。
+// SQL 条数与模板数无关。
+func (s *Service) ListTemplates(ctx context.Context, deleted bool) ([]Template, error) {
 	if _, err := adminPrincipal(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ListTemplates(ctx)
+	rows, err := s.repo.ListTemplates(ctx, deleted)
 	if err != nil {
 		return nil, gcErr(err)
 	}
-	return s.assembleTemplates(ctx, rows, true)
+	out, err := s.assembleTemplates(ctx, rows, true)
+	if err != nil {
+		return nil, err
+	}
+	return out, s.fillDeletedBy(ctx, rows, out)
 }
 
 // SaveTemplate 新建（in.ID 为 nil）或修改一个模板，返回保存后的模板。卡型不能改：已经发出去的码是按原卡型生成的。
@@ -68,6 +73,9 @@ func (s *Service) SaveTemplate(ctx context.Context, in TemplateInput) (Template,
 			if !found {
 				return errs.New(errs.NotFound)
 			}
+			if old.DeletedAt != nil {
+				return ErrTemplateDeleted
+			}
 			if old.Type != in.Type {
 				return errs.Newf(errs.Conflict, "不能修改卡型：已经发出去的码是按原卡型生成的")
 			}
@@ -103,7 +111,7 @@ func (s *Service) SaveTemplate(ctx context.Context, in TemplateInput) (Template,
 	return out, nil
 }
 
-// checkCatalogRefs 经 catalog 校验套餐卡引用的套餐与价格档都存在、价格档在售且属于该套餐。
+// checkCatalogRefs 经 catalog 校验套餐卡引用的套餐与价格档都存在、套餐没删除、价格档在售且属于该套餐。
 func (s *Service) checkCatalogRefs(ctx context.Context, in TemplateInput) error {
 	if in.Type != TypePlan {
 		return nil
@@ -112,8 +120,10 @@ func (s *Service) checkCatalogRefs(ctx context.Context, in TemplateInput) error 
 	if err != nil {
 		return err
 	}
-	if _, ok := plans[*in.Rewards.PlanID]; !ok {
+	if p, ok := plans[*in.Rewards.PlanID]; !ok {
 		return errs.Invalid(map[string]string{"rewards": "套餐不存在"})
+	} else if p.DeletedAt != nil {
+		return errs.Invalid(map[string]string{"rewards": "套餐已删除，换一个套餐"})
 	}
 	prices, err := s.catalog.PricesByIDs(ctx, []uuid.UUID{*in.Rewards.PriceID})
 	if err != nil {
@@ -214,6 +224,7 @@ func templateOf(m model.Template, prizes []model.Prize) Template {
 		},
 		Limits:    Limits{MaxUsePerUser: m.MaxUsePerUser},
 		CreatedAt: m.CreatedAt,
+		DeletedAt: m.DeletedAt,
 	}
 	r := Rewards{ResetQuota: m.ResetQuota, PlanID: m.PlanID, PriceID: m.PriceID}
 	if m.BalanceAmount != nil {

@@ -99,6 +99,32 @@ func (r *Repo) SetBalances(ctx context.Context, balances map[uuid.UUID]decimal.D
 	return nil
 }
 
+// UserIDsByBalance 返回某类用户科目里余额落在区间内（outside 为 false）或区间外（outside 为 true）的用户 id。
+// lo、hi 哪个为 nil 就不限那端；区间是闭区间。没有科目的用户不在结果里（调用方按余额 0 处理）。
+func (r *Repo) UserIDsByBalance(ctx context.Context, accountType string, lo, hi *decimal.Decimal, outside bool) ([]uuid.UUID, error) {
+	cond := make([]string, 0, 2)
+	args := []any{accountType}
+	if lo != nil {
+		cond = append(cond, "balance >= ?")
+		args = append(args, *lo)
+	}
+	if hi != nil {
+		cond = append(cond, "balance <= ?")
+		args = append(args, *hi)
+	}
+	where := "account_type = ? AND owner_user_id IS NOT NULL"
+	if len(cond) > 0 {
+		in := "(" + strings.Join(cond, " AND ") + ")"
+		if outside {
+			in = "NOT " + in
+		}
+		where += " AND " + in
+	}
+	ids := []uuid.UUID{}
+	err := r.d.Conn(ctx).Model(&model.Account{}).Where(where, args...).Pluck("owner_user_id", &ids).Error
+	return ids, err
+}
+
 // UserBalances 读一批用户在某类用户科目上的余额；没有科目的用户不在结果里。ids 为空返回空 map。
 func (r *Repo) UserBalances(ctx context.Context, accountType string, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
 	if len(userIDs) == 0 {

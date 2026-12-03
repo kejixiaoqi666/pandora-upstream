@@ -158,3 +158,17 @@ func setBalancesErr(err error) error {
 	}
 	return err
 }
+
+// SourcesPosted 报告 sourceIDs 里哪些已记过 kind 这种交易（一条 SQL）。order 删节点算授权退款时用它
+// 排除已经整单退回余额（node_purchase_refund）的节点单，免得同一笔钱退两次。
+func (s *Service) SourcesPosted(ctx context.Context, kind Kind, sourceType string, sourceIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
+	ids, err := s.repo.SourcesWithTransaction(ctx, string(kind), sourceType, sourceIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}

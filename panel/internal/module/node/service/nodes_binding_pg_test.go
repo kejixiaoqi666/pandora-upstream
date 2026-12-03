@@ -1,6 +1,6 @@
 package service
 
-// 节点绑定服务器的 PG 测试：节点可以不绑服务器（暂不绑定、不占端口），绑定 / 改绑 / 解绑只许草稿或停用，
+// 节点绑定服务器的 PG 测试：节点可以不绑服务器（暂不绑定、不占端口），没退役就能绑定 / 改绑 / 解绑（在役改绑保持在役，在役解绑转停用），
 // 绑定时查容量与同机端口，解绑释放端口并清掉运行状态与配置回执，两者都推进纪元；未绑节点不能上线、不进下发与名单。
 
 import (
@@ -163,40 +163,42 @@ func TestBindNodeCapacityPG(t *testing.T) {
 	}
 }
 
-func TestRebindRefusesActivePG(t *testing.T) {
+func TestRebindActivePG(t *testing.T) {
 	e, ctx := newInvEnv(t)
 	srv, active := invActiveNode(t, e, ctx, "rebind-a", "active", 23009)
 	other := e.server(t, ctx, "rebind-b")
 
-	// 在役：改绑、解绑都是 409
+	// 在役改绑：目标服务器还没接入时拒，节点不动
 	_, err := e.svc.BindNode(ctx, active.ID, NodeBindInput{RowVersion: active.RowVersion, ServerID: other.ID})
 	ee := invWantCode(t, err, errs.Conflict)
-	if ee.Message != nodeRebindActiveMsg {
-		t.Fatalf("在役改绑文案不对：%q", ee.Message)
+	if ee.Fields["server_id"] != serverNotEnrolledMsg {
+		t.Fatalf("目标没接入应报 server_id：%v", ee.Fields)
 	}
-	_, err = e.svc.UnbindNode(ctx, active.ID, NodeUnbindInput{RowVersion: active.RowVersion})
-	ee = invWantCode(t, err, errs.Conflict)
-	if ee.Message != nodeRebindActiveMsg {
-		t.Fatalf("在役解绑文案不对：%q", ee.Message)
-	}
-
-	// 停用后可以先写上运行状态与配置回执，解绑要把它们清掉
-	_, v := invServingOf(t, e, ctx, active.ID)
-	if err := e.svc.BatchNodeStatus(ctx, NodeStatusBatch{ServingStatus: NodeDisabled, Reason: "改绑前停用",
-		Items: []NodeVersionRef{{ID: active.ID, RowVersion: v}}}); err != nil {
+	// 接入后直接改绑：节点保持在役，目标服务器一并投入服务
+	e.enroll(t, ctx, other.ID)
+	moved, err := e.svc.BindNode(ctx, active.ID, NodeBindInput{RowVersion: active.RowVersion, ServerID: other.ID})
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, v = invServingOf(t, e, ctx, active.ID)
+	if moved.ServingStatus != NodeActive || moved.ServerID == nil || *moved.ServerID != other.ID {
+		t.Fatalf("在役改绑后应仍在役、在新服务器上：%s %v", moved.ServingStatus, moved.ServerID)
+	}
+	if got, err := e.svc.GetServer(ctx, other.ID); err != nil || got.Status != ServerReady {
+		t.Fatalf("目标服务器应转 ready：%v %v", got.Status, err)
+	}
+
+	// 在役解绑：同时转停用（隐藏），运行状态与配置回执清掉，端口值留着
 	if err := e.exec(ctx, `UPDATE nodes SET runtime_status = 'running', runtime_state_at = now(),
 		applied_config_sha256 = repeat('a', 64), applied_config_at = now() WHERE id = ?`, active.ID); err != nil {
 		t.Fatal(err)
 	}
+	_, v := invServingOf(t, e, ctx, active.ID)
 	got, err := e.svc.UnbindNode(ctx, active.ID, NodeUnbindInput{RowVersion: v, Reason: "换机"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ServerID != nil {
-		t.Fatalf("解绑后 server_id 应为空：%v", got.ServerID)
+	if got.ServerID != nil || got.ServingStatus != NodeDisabled {
+		t.Fatalf("在役解绑后应无服务器且已停用：%v %s", got.ServerID, got.ServingStatus)
 	}
 	if got.ServerPort == nil || *got.ServerPort != 23009 {
 		t.Fatalf("解绑后端口值应留着：%v", got.ServerPort)
@@ -214,7 +216,7 @@ func TestRebindRefusesActivePG(t *testing.T) {
 	e.ssNode(t, ctx, srv.ID, "reuse", 23009)
 
 	// 退役后不能再绑
-	retired, err := e.svc.RetireNode(ctx, active.ID, got.RowVersion, "")
+	retired, err := e.svc.retireNodeForTest(ctx, active.ID, got.RowVersion, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,13 +283,14 @@ func TestUnboundNodeNotDeliveredPG(t *testing.T) {
 
 	// fixture 的 n1 在 p1（已绑套餐、不限组），把未绑节点放进同一个池
 	var pool uuid.UUID
-	if err := e.row(ctx, `SELECT pool_id FROM nodes WHERE id = ?`, f.n1).Scan(&pool); err != nil {
+	if err := e.row(ctx, `SELECT pool_id FROM node_pool_members WHERE node_id = ?`, f.n1).Scan(&pool); err != nil {
 		t.Fatal(err)
 	}
-	id := e.insertID(t, ctx, `INSERT INTO nodes (name, display_name, pool_id, serving_status, node_type, server_host,
+	id := e.insertID(t, ctx, `INSERT INTO nodes (name, display_name, serving_status, node_type, server_host,
 		server_port, listen_l4, protocol_schema_version, protocol_config)
-		VALUES (?, 'unbound', ?, 'draft', 'vless', 'node.example.test', 23012, 'tcp', 1,
-		'{"flow":"xtls-rprx-vision"}'::jsonb) RETURNING id`, poolRandName(t, "unbound"), pool)
+		VALUES (?, 'unbound', 'draft', 'vless', 'node.example.test', 23012, 'tcp', 1,
+		'{"flow":"xtls-rprx-vision"}'::jsonb) RETURNING id`, poolRandName(t, "unbound"))
+	e.mustExec(t, ctx, `INSERT INTO node_pool_members (node_id, pool_id) VALUES (?, ?)`, id, pool)
 
 	nodes, err := e.svc.DeliverableNodes(ctx, subsvc.NodeQuery{
 		SubscriptionID: f.uA.ID, UserID: f.userA, PlanVersionID: f.v, UserGroupID: &f.gA,

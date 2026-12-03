@@ -2,7 +2,6 @@ package repo
 
 import (
 	"context"
-	"sort"
 
 	"github.com/google/uuid"
 
@@ -15,7 +14,7 @@ type PoolPlanRow struct {
 	PlanID   uuid.UUID `gorm:"column:plan_id"`
 	PlanName string    `gorm:"column:plan_name"`
 	OnSale   bool      `gorm:"column:on_sale"`
-	Archived bool      `gorm:"column:archived"`
+	Deleted  bool      `gorm:"column:deleted"`
 }
 
 // planPoolScanRow 是 PlanPools 查询的一行。
@@ -45,15 +44,15 @@ func (r *Repo) PlanPools(ctx context.Context, planIDs []uuid.UUID) (map[uuid.UUI
 }
 
 // PoolPlanRows 批量取池被套餐引用的情况（一条 SQL），按 pool_id、plan_name、plan_id 排序。
-// 在售 = 套餐 active 且有当前版本。
+// 在售 = 套餐 active、有当前版本且没删除。
 func (r *Repo) PoolPlanRows(ctx context.Context, poolIDs []uuid.UUID) ([]PoolPlanRow, error) {
 	if len(poolIDs) == 0 {
 		return []PoolPlanRow{}, nil
 	}
 	var rows []PoolPlanRow
 	err := r.d.Conn(ctx).Raw(`SELECT pnp.pool_id, pnp.plan_id, pl.name AS plan_name,
-		(pl.status = 'active' AND pl.current_version_id IS NOT NULL) AS on_sale,
-		(pl.status = 'archived') AS archived
+		(pl.status = 'active' AND pl.current_version_id IS NOT NULL AND pl.deleted_at IS NULL) AS on_sale,
+		(pl.deleted_at IS NOT NULL) AS deleted
 		FROM plan_node_pools pnp
 		JOIN plans pl ON pl.id = pnp.plan_id
 		WHERE pnp.pool_id IN ?
@@ -65,24 +64,6 @@ func (r *Repo) PoolPlanRows(ctx context.Context, poolIDs []uuid.UUID) ([]PoolPla
 		return []PoolPlanRow{}, nil
 	}
 	return rows, nil
-}
-
-// DeleteArchivedPoolBindings 删掉已归档套餐对这个池的绑定，返回被删绑定的套餐 id（升序）。在调用方事务里执行（删池时由 node 调）。
-func (r *Repo) DeleteArchivedPoolBindings(ctx context.Context, poolID uuid.UUID) ([]uuid.UUID, error) {
-	var ids []uuid.UUID
-	err := r.d.Conn(ctx).Raw(`DELETE FROM plan_node_pools pnp USING plans pl
- WHERE pnp.pool_id = ? AND pl.id = pnp.plan_id AND pl.status = 'archived'
-RETURNING pnp.plan_id`, poolID).Scan(&ids).Error
-	if err != nil {
-		return nil, mapErr(err)
-	}
-	if len(ids) == 0 {
-		return []uuid.UUID{}, nil
-	}
-	sort.Slice(ids, func(i, j int) bool {
-		return ids[i].String() < ids[j].String()
-	})
-	return ids, nil
 }
 
 // ReplacePlanPools 整体替换套餐的绑池：先 DELETE 该套餐全部行，poolIDs 非空再用 Create 批量插入。
@@ -99,4 +80,19 @@ func (r *Repo) ReplacePlanPools(ctx context.Context, planID uuid.UUID, poolIDs [
 		rows[i] = model.PlanNodePool{PlanID: planID, PoolID: pid}
 	}
 	return mapErr(tx.Create(&rows).Error)
+}
+
+// ReleaseDeletedPlanBindings 删掉已删除套餐对这个池的绑定，返回涉及的套餐 id（删池时在调用方事务里用）。
+func (r *Repo) ReleaseDeletedPlanBindings(ctx context.Context, poolID uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := r.d.Conn(ctx).Raw(`DELETE FROM plan_node_pools pnp USING plans pl
+		WHERE pnp.pool_id = ? AND pl.id = pnp.plan_id AND pl.deleted_at IS NOT NULL
+		RETURNING pnp.plan_id`, poolID).Scan(&ids).Error
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if ids == nil {
+		ids = []uuid.UUID{}
+	}
+	return ids, nil
 }

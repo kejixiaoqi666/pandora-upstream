@@ -29,7 +29,7 @@ export const STATE = (() => {
 
 const smoke = readEnvFile(join(STATE, 'smoke.env'))
 
-/** pandora serve 的门户与后台两个监听；后台在冒烟栈上直接挂在根上，生产的 nginx 前缀不在这里出现 */
+/** pandora serve 的用户端与后台两个监听；后台在冒烟栈上直接挂在根上，生产的 nginx 前缀不在这里出现 */
 export const PUB = need(smoke, 'SMOKE_PUBLIC_BASE')
 export const ADM = need(smoke, 'SMOKE_ADMIN_BASE')
 export const ADMIN_EMAIL = need(smoke, 'SMOKE_ADMIN_EMAIL')
@@ -37,7 +37,7 @@ export const ADMIN_PASSWORD = need(smoke, 'SMOKE_ADMIN_PASSWORD')
 export const PG_CONTAINER = need(smoke, 'SMOKE_PG_CONTAINER')
 export const PG_DB = need(smoke, 'SMOKE_PG_DB')
 
-/** 冒烟种子（tests/smoke/seed.ts）建的节点池：里面有一个已上线的节点，套餐才发布得出去 */
+/** 冒烟种子（tests/smoke/seed.ts）建的权限组：里面有一个已上线的节点，套餐才发布得出去 */
 export function smokePoolId(): string {
   const seed = JSON.parse(readFileSync(join(STATE, 'seed.json'), 'utf8')) as { pool_id?: string }
   if (!seed.pool_id) throw new Error('状态目录的 seed.json 没有 pool_id：先跑 tests/smoke/seed.ts')

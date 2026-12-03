@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	coinbase "github.com/aegispanel/aegis/internal/module/payment/provider/coinbase"
 	coinpayments "github.com/aegispanel/aegis/internal/module/payment/provider/coinpayments"
 	"github.com/aegispanel/aegis/internal/pkg/money"
 	"github.com/shopspring/decimal"
@@ -38,6 +39,7 @@ type normalized struct {
 	feeFixed, feePercent                      decimal.Decimal
 	feeFixedSet, feePercentSet                bool
 	merchantID, key, webhookSecret            string
+	notifyDomain                              string
 }
 
 func containsNUL(s string) bool {
@@ -60,6 +62,9 @@ func normalizeSettings(in ProviderSettings, adapter string, allowPrivate bool) (
 	baseURL := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
 	if adapter == AdapterCoinPayments && baseURL == "" {
 		baseURL = coinpayments.DefaultBaseURL
+	}
+	if adapter == AdapterCoinbase && baseURL == "" {
+		baseURL = coinbase.DefaultBaseURL
 	}
 	if containsNUL(in.BaseURL) {
 		fields["base_url"] = "不能包含控制字符"
@@ -99,8 +104,8 @@ func normalizeSettings(in ProviderSettings, adapter string, allowPrivate bool) (
 		methods = make([]string, 0, len(in.Methods))
 		for _, m := range in.Methods {
 			m = strings.TrimSpace(m)
-			if !slices.Contains(EpayMethods, m) {
-				fields["methods"] = "支付方式只能从支付宝、微信支付中选"
+			if !ValidEpayMethod(m) {
+				fields["methods"] = "支付类型写成小写字母开头的代号，如 alipay、wxpay、usdt.binance（只含小写字母、数字、下划线，至多一个点）"
 				continue
 			}
 			if !slices.Contains(methods, m) {
@@ -163,6 +168,17 @@ func normalizeSettings(in ProviderSettings, adapter string, allowPrivate bool) (
 		}
 	}
 
+	if nd := strings.TrimRight(strings.TrimSpace(in.NotifyDomain), "/"); nd != "" {
+		u, err := url.Parse(nd)
+		switch {
+		case containsNUL(nd) || err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || len(nd) > 200:
+			fields["notify_domain"] = "请填写完整的域名地址，如 https://pay-cb.example.com，不带路径"
+		case u.Scheme != "https" && (!allowPrivate || u.Scheme != "http"):
+			fields["notify_domain"] = "通知域名必须使用 https"
+		default:
+			out.notifyDomain = strings.ToLower(nd)
+		}
+	}
 	out.baseURL = baseURL
 	out.submitPath = submitPath
 	out.apiPath = apiPath

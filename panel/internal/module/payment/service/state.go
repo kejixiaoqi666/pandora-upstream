@@ -17,9 +17,9 @@ func CanTransition(from, to IntentStatus) bool {
 	return false
 }
 
-// lateTransitions 是挂账案的转换表：只有转入余额一种处理。
+// lateTransitions 是挂账案的转换表：两种处理：转入余额、标记渠道已原路退款。
 var lateTransitions = map[LateStatus][]LateStatus{
-	LateSuspense: {LateApplied},
+	LateSuspense: {LateApplied, LateRefunded},
 }
 
 // CanTransitionLate 报告挂账案能否从 from 转到 to。

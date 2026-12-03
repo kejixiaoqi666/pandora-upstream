@@ -39,7 +39,7 @@ type SubscriptionCounts struct {
 
 // NodeCounts 是节点计数。
 type NodeCounts struct {
-	Total, Online int64
+	Total, Online, OnlineUsers int64
 }
 
 // OrderCounts 是订单计数；「今天」按站点时区。
@@ -212,6 +212,7 @@ type Tasks struct {
 	AsOf                 time.Time
 	TicketsOpen          TicketsOpenTask
 	WithdrawalsPending   WithdrawalsPendingTask
+	ResellerApplications ResellerApplicationsTask
 	NodesOffline         NodesOfflineTask
 	NodeCerts            NodeCertsTask
 	OrdersPendingStale   OrdersPendingStaleTask
@@ -230,6 +231,11 @@ type TicketsOpenTask struct {
 type WithdrawalsPendingTask struct {
 	Count  int64
 	Amount decimal.Decimal
+}
+
+// ResellerApplicationsTask 是待审核的分销申请。
+type ResellerApplicationsTask struct {
+	Count int64
 }
 
 // NodeRef 是失联节点样例。
@@ -295,7 +301,7 @@ type DatabaseStats struct {
 	MaxConnections int64
 }
 
-// Component 是一个组件的探测结果。Key 是 postgres、redis、node_fabric、payment_callbacks、mail、telegram、sse、backup 之一（顺序固定）。
+// Component 是一个组件的探测结果。Key 是 postgres、redis、node_fabric、payment_callbacks、mail、telegram、sse、backup、disk、jobs、subscription_pull、tls_certs、node_access、geo_db 之一（顺序固定）。
 // Metrics 的键与值由 handler 原样输出；LatencyMS 只在探测成功时有。
 type Component struct {
 	Key       string
@@ -327,9 +333,34 @@ type BackupStatus struct {
 	Stale           bool
 	MissingChecksum *int
 	MissingSeal     *int
-	Recent          []BackupFile // 最新的至多 5 份
-	// OffsiteConfigured 表示配了异地备份（WebDAV 配置文件在不在）；只在 Readable 时有意义
+	Recent          []BackupFile // 最新的至多 backupRecent 份
+	// OffsiteConfigured 表示配了异地备份（WebDAV 配置文件在不在）；只在 Readable 时有意义。异地是可选的：没配是正常状态
 	OffsiteConfigured bool
+	// OffsiteLastOK 是最近一次异地上传成功的时间（备份脚本在备份目录里留的 .offsite-ok 的修改时间）；没有为 nil
+	OffsiteLastOK *time.Time
+	// OffsiteProblem 只在配了异地时有值：异地停了（几天没有上传）或连续几天没传成；空 = 没问题或没配
+	OffsiteProblem string
+	// SpaceShort：最近一次核心备份因空闲空间不足没有开始（备份脚本留的 .space-short 比最新一份还新），
+	// 或全量因空间不足没做（.full-space-short 还在）；两样分开说，空 = 都没有
+	SpaceShort string
+	// SizeJump：最新一份比上一份突然大了三成以上；空 = 没有
+	SizeJump string
+}
+
+// BackupProblem 是备份里单独进告警中心的一项（归在「数据库备份」这一行里，各自去重、各自收口）。
+type BackupProblem struct {
+	Key     string // 告警的组件代号
+	Name    string
+	Message string // 空 = 没问题
+}
+
+// Problems 列出备份的三项单独告警，Message 为空的是没问题（告警中心据此收口）；只在 Readable 时有意义。
+func (b BackupStatus) Problems() []BackupProblem {
+	return []BackupProblem{
+		{"backup_offsite", "异地备份", b.OffsiteProblem},
+		{"backup_space", "备份空间", b.SpaceShort},
+		{"backup_size", "备份大小", b.SizeJump},
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,79 @@
+/* 分流规则卡（RuleGroups.tsx）：一组一块，块之间分隔线 */
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8) var(--space-16);
+}
+
+.name {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.countries {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.headActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding-top: var(--space-4);
+}
+
+.note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
+.lead {
+  margin: 0;
+  padding: var(--space-12) var(--space-16);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+  border-bottom: 1px solid var(--border);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-16);
+  color: var(--text-3);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  width: 100%;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.error {
+  color: var(--danger);
+  font-size: var(--fs-caption);
+}
+
+@media (max-width: 639px) {
+  .head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

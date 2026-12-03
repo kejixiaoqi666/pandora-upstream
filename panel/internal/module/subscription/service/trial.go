@@ -9,7 +9,6 @@ import (
 	"github.com/shopspring/decimal"
 	"go.uber.org/zap"
 
-	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	"github.com/aegispanel/aegis/internal/module/subscription/model"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
@@ -41,8 +40,9 @@ func (s *Service) GrantSignupTrial(ctx context.Context, userID, planID uuid.UUID
 			return err
 		}
 		plan, ok := plans[planID]
-		if !ok || plan.CurrentVersionID == nil || plan.Status == catalogsvc.PlanArchived {
-			plog.From(ctx).Warn("注册试用套餐不存在、已归档或未配置当前版本，跳过开通",
+		// 已删除的套餐不能新开（注册设置不校验试用套餐还在不在，删套餐只挡「正是试用套餐」的那一刻）
+		if !ok || plan.CurrentVersionID == nil || plan.DeletedAt != nil {
+			plog.From(ctx).Warn("注册试用套餐不存在、已删除或未配置当前版本，跳过开通",
 				zap.String("user_id", userID.String()),
 				zap.String("plan_id", planID.String()))
 			return nil
@@ -70,7 +70,7 @@ func (s *Service) GrantSignupTrial(ctx context.Context, userID, planID uuid.UUID
 			IntervalCount: intervalCount,
 		}
 
-		v = withKind(v, plan.Kind)
+		v = withPlanTraffic(v, plan)
 		label, _ := NormalizeLabel(plan.Name)
 		start := s.clock()
 		end := start.Add(time.Duration(hours) * time.Hour).Truncate(time.Microsecond)
@@ -81,7 +81,7 @@ func (s *Service) GrantSignupTrial(ctx context.Context, userID, planID uuid.UUID
 			PlanVersionID: v.ID,
 			Price:         snap,
 			Actor:         Actor{Kind: ActorSystem},
-		}, v, label, start, end, map[string]any{"source": "signup_trial", "hours": hours})
+		}, v, label, start, end, false, map[string]any{"source": "signup_trial", "hours": hours})
 		if err != nil {
 			return err
 		}

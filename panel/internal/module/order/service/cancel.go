@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -11,31 +12,31 @@ import (
 
 	"github.com/aegispanel/aegis/internal/module/order/model"
 	"github.com/aegispanel/aegis/internal/module/order/repo"
+	paymentsvc "github.com/aegispanel/aegis/internal/module/payment/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
-// 后台填写原因的字数范围（按字符计）。
-const (
-	reasonMinRunes = 5
-	reasonMaxRunes = 500
-)
+// 后台填写原因的上限（按字符计）。
+const reasonMaxRunes = 500
 
 // errOrderExpired 是取消一张已超时的订单。
 var errOrderExpired = errs.Newf(errs.Conflict, "订单已过期")
 
-// checkReason 去首尾空白后校验 5–500 字。
+// checkReason 去首尾空白后校验最多 500 字；原因选填（用户 2026-11-10 定），没填记原因码 admin_cancelled。
 func checkReason(reason string) (string, error) {
 	r := strings.TrimSpace(reason)
-	n := utf8.RuneCountInString(r)
-	if n < reasonMinRunes || n > reasonMaxRunes || hasNUL(r) {
-		return "", errs.Invalid(map[string]string{"reason": "请填写 5–500 字的原因"})
+	if utf8.RuneCountInString(r) > reasonMaxRunes || hasNUL(r) {
+		return "", errs.Invalid(map[string]string{"reason": "原因最多 500 个字"})
+	}
+	if r == "" {
+		return ReasonAdminCancelled, nil
 	}
 	return r, nil
 }
 
 // Cancel 取消待付订单并释放它占的优惠券、余额冻结与支付意图。
-// 门户只能取消自己的单，原因固定 user_cancelled；后台要带 expected_state_version 与 5–500 字原因。
+// 用户端只能取消自己的单，原因固定 user_cancelled；后台要带 expected_state_version，原因选填（最多 500 字，用户能看到）。
 // 已取消的单重复取消回 AlreadyTerminal（先看终态、再比版本）。
 func (s *Service) Cancel(ctx context.Context, in CancelInput) (CancelResult, error) {
 	var reason string
@@ -55,6 +56,10 @@ func (s *Service) Cancel(ctx context.Context, in CancelInput) (CancelResult, err
 		}
 	} else {
 		reason = ReasonUserCancelled
+	}
+
+	if !in.Admin {
+		s.checkPaidBeforeCancel(ctx, in.OrderID, p.UserID)
 	}
 
 	var out CancelResult
@@ -99,6 +104,34 @@ func (s *Service) Cancel(ctx context.Context, in CancelInput) (CancelResult, err
 		return CancelResult{}, err
 	}
 	return out, nil
+}
+
+// preCancelQueryTimeout 是用户取消前向支付渠道核对一次的时限：渠道慢或不通时不拖住取消。
+const preCancelQueryTimeout = 6 * time.Second
+
+// checkPaidBeforeCancel 用户取消待付单之前先向支付渠道查一次单（用户 2026-11-10 定，起因：用户在还开着的付款页付了款、同时点了取消，
+// 钱到了订单却已取消）。渠道说已付就按回调同一条路径补记入账，订单随之结清，后面的取消事务看到已支付回「订单已支付，不能取消」。
+// 没发起过支付、渠道不支持查单、查询失败或超时，都不拦取消（查单只是多一道保险，渠道故障不能让用户取消不了单）。
+// payment.Query 要在事务外、不持订单锁时调，所以放在取消事务之前；订单不是本人的、不是待付状态的由后面的事务照旧处理。
+func (s *Service) checkPaidBeforeCancel(ctx context.Context, orderID, userID uuid.UUID) {
+	o, ok, err := s.repo.OrderForUser(ctx, orderID, userID, repo.NoLock)
+	if err != nil || !ok || o.Status != StatusPending {
+		return
+	}
+	qctx, cancel := context.WithTimeout(ctx, preCancelQueryTimeout)
+	defer cancel()
+	res, err := s.payments.Query(qctx, orderID)
+	switch {
+	case err == nil:
+		if res.ChannelStatus == paymentsvc.ChannelPaid {
+			plog.From(ctx).Info("取消前向渠道核对：这张单渠道已收款，按已付处理",
+				zap.String("order_id", orderID.String()), zap.Bool("reconciled", res.Reconciled))
+		}
+	case errors.Is(err, paymentsvc.ErrNeverPaid):
+	default:
+		plog.From(ctx).Warn("取消前向渠道核对失败，照常取消",
+			zap.String("order_id", orderID.String()), zap.Error(err))
+	}
 }
 
 // CancelUserPending 注销账号时取消该用户全部待付订单：逐张释放优惠券、余额冻结并作废在途支付意图，

@@ -27,8 +27,8 @@ func TestHelperCanonicalType(t *testing.T) {
 }
 
 func TestHelperStableTypesCount(t *testing.T) {
-	if len(stableTypes) != 13 {
-		t.Fatalf("len=%d want 13", len(stableTypes))
+	if len(stableTypes) != 16 {
+		t.Fatalf("len=%d want 16", len(stableTypes))
 	}
 	want := make(map[string]struct{})
 	for _, s := range Schemas() {
@@ -46,8 +46,8 @@ func TestHelperStableTypesCount(t *testing.T) {
 
 func TestHelperSchemasSortedAndMeta(t *testing.T) {
 	schemas := Schemas()
-	if len(schemas) != 13 {
-		t.Fatalf("len=%d want 13", len(schemas))
+	if len(schemas) != 16 {
+		t.Fatalf("len=%d want 16", len(schemas))
 	}
 	for i := 1; i < len(schemas); i++ {
 		if schemas[i-1].NodeType >= schemas[i].NodeType {
@@ -55,7 +55,7 @@ func TestHelperSchemasSortedAndMeta(t *testing.T) {
 		}
 	}
 	for _, s := range schemas {
-		if s.Version != 1 || s.Status != "stable" {
+		if s.Version != 1 || s.Status != wantSchemaStatus(s.NodeType) {
 			t.Errorf("%s version=%d status=%s", s.NodeType, s.Version, s.Status)
 		}
 		allowed := make(map[string]struct{}, len(s.AllowedProperties))
@@ -103,8 +103,8 @@ func TestHelperWarnings(t *testing.T) {
 	if w := Warnings("vmess", json.RawMessage(`{"network":"ws"}`)); len(w) != 0 {
 		t.Fatalf("vmess ws: %v", w)
 	}
-	if w := Warnings("vless", json.RawMessage(`{"network":"tcp","tls":0}`)); len(w) != 0 {
-		t.Fatalf("vless tcp: %v", w)
+	if w := Warnings("vless", json.RawMessage(`{"network":"tcp","tls":0}`)); len(w) != 1 || w[0] != vlessPlaintextTCPWarning {
+		t.Fatalf("vless 明文 tcp: %v", w)
 	}
 }
 
@@ -313,8 +313,11 @@ func TestHelperKernelConfigShapeFixups(t *testing.T) {
 		t.Fatalf("vless tls2: %#v", got)
 	}
 	got = KernelConfig("vless", map[string]any{"tls": float64(1)})
-	if got["tls"] != float64(1) {
-		t.Fatalf("vless tls1 passthrough: %#v", got)
+	if got["tls"] != true {
+		t.Fatalf("vless tls1 should translate to plain TLS (tls=true): %#v", got)
+	}
+	if _, has := got["security"]; has {
+		t.Fatalf("vless tls1 must not invent a security key: %#v", got)
 	}
 	got = KernelConfig("vless", map[string]any{"tls": true})
 	if got["tls"] != true {

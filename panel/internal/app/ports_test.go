@@ -17,7 +17,7 @@ func TestCheckPortsAllWired(t *testing.T) {
 
 func TestCheckPortsListsEveryGap(t *testing.T) {
 	err := checkPorts([]portCheck{
-		{"identity", fakePorts{"SessionRevoker", "PluginEvents"}},
+		{"identity", fakePorts{"SessionRevoker", "WebhookEvents"}},
 		{"order", fakePorts(nil)},
 		{"node", fakePorts{"Realtime"}},
 	})
@@ -25,7 +25,7 @@ func TestCheckPortsListsEveryGap(t *testing.T) {
 		t.Fatal("有缺口时应返回错误")
 	}
 	msg := err.Error()
-	for _, want := range []string{"identity [SessionRevoker PluginEvents]", "node [Realtime]"} {
+	for _, want := range []string{"identity [SessionRevoker WebhookEvents]", "node [Realtime]"} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("错误里应列出 %q，得到 %q", want, msg)
 		}

@@ -20,10 +20,10 @@ func TestValidateTiersAmounts(t *testing.T) {
 			t.Fatalf("fields=%v", f)
 		}
 	})
-	t.Run("周期不在四档", func(t *testing.T) {
+	t.Run("周期不在六档", func(t *testing.T) {
 		for _, tier := range []TierInput{
 			{BillingInterval: IntervalMonth, IntervalCount: 2},
-			{BillingInterval: IntervalYear, IntervalCount: 2},
+			{BillingInterval: IntervalYear, IntervalCount: 4},
 			{BillingInterval: IntervalOneTime, IntervalCount: 1},
 		} {
 			if f := fields(tier); f["prices.0"] == "" {
@@ -147,4 +147,15 @@ func TestValidateOneTimeBounds(t *testing.T) {
 			t.Fatalf("fields=%v", f)
 		}
 	})
+}
+
+func TestValidateTiersLongYears(t *testing.T) {
+	f := map[string]string{}
+	validateTiers([]TierInput{
+		{BillingInterval: IntervalYear, IntervalCount: 2, UnitAmount: decimal.New(1, 0)},
+		{BillingInterval: IntervalYear, IntervalCount: 3, UnitAmount: decimal.New(2, 0)},
+	}, f)
+	if len(f) != 0 {
+		t.Fatalf("2 年与 3 年档应通过: %v", f)
+	}
 }

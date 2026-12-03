@@ -39,7 +39,7 @@ export function usePlan(id: string | null) {
   })
 }
 
-/** 详情「线路」页签的绑池选择器 */
+/** 详情「权限组」页签的绑池选择器 */
 export function usePlanPools(id: string | null) {
   const api = useApi()
   return useQuery({
@@ -50,7 +50,7 @@ export function usePlanPools(id: string | null) {
   })
 }
 
-/** 新建弹窗的线路候选（还没有套餐 id）：只列未停用的池 */
+/** 新建弹窗的权限组候选（还没有套餐 id）：只列未停用的池 */
 export function usePoolOptions(enabled: boolean) {
   const api = useApi()
   return useQuery({

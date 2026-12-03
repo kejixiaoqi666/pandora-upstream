@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/aegispanel/nodeagent/core"
 	tuic "github.com/aegispanel/nodeagent/internal/nativewire/tuic"
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 	"github.com/gofrs/uuid/v5"
 	"github.com/sagernet/sing/common/auth"
@@ -69,13 +71,13 @@ func (a *tuicAdapter) Validate(spec InboundSpec) error {
 	if spec.Config.Port < 1 || spec.Config.Port > 65535 {
 		return fmt.Errorf("tuic port is invalid")
 	}
-	if network := strings.TrimSpace(rawString(spec.Config.Raw, "network")); network != "" && !strings.EqualFold(network, "udp") {
+	if network := strings.TrimSpace(base.RawString(spec.Config.Raw, "network")); network != "" && !strings.EqualFold(network, "udp") {
 		return fmt.Errorf("tuic requires UDP transport, got %q", network)
 	}
 	if err := checkInboundCertificate(spec.Config.Raw); err != nil {
 		return fmt.Errorf("tuic %w", err)
 	}
-	if cc := strings.ToLower(strings.TrimSpace(rawString(spec.Config.Raw, "congestion_control"))); cc != "" && cc != "cubic" && cc != "new_reno" && cc != "bbr" {
+	if cc := strings.ToLower(strings.TrimSpace(base.RawString(spec.Config.Raw, "congestion_control"))); cc != "" && cc != "cubic" && cc != "new_reno" && cc != "bbr" {
 		return fmt.Errorf("tuic unsupported congestion_control %q", cc)
 	}
 	for _, key := range []string{"auth_timeout", "heartbeat", "udp_timeout"} {
@@ -124,7 +126,7 @@ func (a *tuicAdapter) Start(parent context.Context, spec InboundSpec, hooks Adap
 	if err := a.Validate(spec); err != nil {
 		return err
 	}
-	getCert, err := inboundCertificate(spec.Config.Raw, hooks.Certs)
+	getCert, err := inboundCertificate(spec.Config.Raw, hooks)
 	if err != nil {
 		return fmt.Errorf("tuic %w", err)
 	}
@@ -135,7 +137,7 @@ func (a *tuicAdapter) Start(parent context.Context, spec InboundSpec, hooks Adap
 	//
 	// 解析放在 WithCancel 之前：这里的出错分支会直接 return，夹在
 	// context 创建之后就会漏掉 cancel。
-	alpn, err := stringList(spec.Config.Raw["alpn"])
+	alpn, err := base.StringList(spec.Config.Raw["alpn"])
 	if err != nil {
 		return fmt.Errorf("tuic alpn: %w", err)
 	}
@@ -148,7 +150,7 @@ func (a *tuicAdapter) Start(parent context.Context, spec InboundSpec, hooks Adap
 		MinVersion:     tls.VersionTLS13,
 		NextProtos:     alpn,
 	}}
-	congestionControl := strings.ToLower(strings.TrimSpace(rawString(spec.Config.Raw, "congestion_control")))
+	congestionControl := strings.ToLower(strings.TrimSpace(base.RawString(spec.Config.Raw, "congestion_control")))
 	zeroRTT, _ := spec.Config.Raw["zero_rtt"].(bool)
 	authTimeout, heartbeat, udpTimeout := 3*time.Second, 10*time.Second, 5*time.Minute
 	if value, exists := spec.Config.Raw["auth_timeout"]; exists {
@@ -220,7 +222,7 @@ func (a *tuicAdapter) Start(parent context.Context, spec InboundSpec, hooks Adap
 func markTUICAuthError(err error) error {
 	msg := err.Error()
 	if strings.Contains(msg, "authentication: unknown user") || strings.Contains(msg, "authentication: token mismatch") {
-		return markConnError(connErrAuth, err)
+		return base.MarkConnError(base.ConnErrAuth, err)
 	}
 	return err
 }
@@ -362,7 +364,7 @@ func (a *tuicAdapter) NewConnectionEx(ctx context.Context, conn net.Conn, source
 		}
 		epoch := a.sessions.epoch()
 		index, user, ok := a.userFromContext(ctx)
-		if admitErr := admissionError("tuic", ok, ok && a.online.enter(user, source.AddrString())); admitErr != nil {
+		if admitErr := base.AdmissionError("tuic", ok, ok && a.online.enter(user, source.AddrString())); admitErr != nil {
 			a.connErr.addr(StageSession, source.UDPAddr(), admitErr)
 			return
 		}
@@ -373,7 +375,7 @@ func (a *tuicAdapter) NewConnectionEx(ctx context.Context, conn net.Conn, source
 			return
 		}
 		defer sess.close()
-		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "tuic", SourceIP: source.Addr, SourcePort: source.Port}
+		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "tuic", SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID}
 		upstream, err := a.plane.DialTCP(ctx, meta, destination)
 		if err != nil {
 			a.connErr.addr(StageSession, source.UDPAddr(), err)
@@ -404,7 +406,7 @@ func (a *tuicAdapter) NewPacketConnectionEx(ctx context.Context, conn N.PacketCo
 		// epoch 要在查用户之前取，见 userSessions 的竞态说明。
 		epoch := a.sessions.epoch()
 		_, user, ok := a.userFromContext(ctx)
-		if admitErr := admissionError("tuic", ok, ok && a.online.enter(user, source.AddrString())); admitErr != nil {
+		if admitErr := base.AdmissionError("tuic", ok, ok && a.online.enter(user, source.AddrString())); admitErr != nil {
 			a.connErr.addr(StageSession, source.UDPAddr(), admitErr)
 			return
 		}
@@ -414,8 +416,9 @@ func (a *tuicAdapter) NewPacketConnectionEx(ctx context.Context, conn N.PacketCo
 			return
 		}
 		defer a.udpQuota.release(user.ID)
-		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "udp", Protocol: "tuic", SourceIP: source.Addr, SourcePort: source.Port}
-		upstream, err := a.plane.ListenUDP(ctx, meta, destination)
+		meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "udp", Protocol: "tuic", SourceIP: source.Addr, SourcePort: source.Port, UserID: user.ID}
+		guard := newUDPRouteGuard(ctx, a.plane, meta, destination)
+		upstream, err := a.plane.ListenUDP(outbound.WithRouted(ctx, guard.firstRouted()), meta, destination)
 		if err != nil {
 			a.connErr.addr(StageSession, source.UDPAddr(), err)
 			return
@@ -428,9 +431,9 @@ func (a *tuicAdapter) NewPacketConnectionEx(ctx context.Context, conn N.PacketCo
 			return
 		}
 		defer sess.close()
-		// 与 Hysteria2 共用转发热路径（hysteria2_udp.go）：凑批上行、批量或逐包下行
+		// 与 Hysteria2 共用转发热路径（datagram_udp.go）：凑批上行、批量或逐包下行
 		// 不复制负载、目标解析按会话缓存、流量原子累加到用户计数器。
-		relayHy2UDP(ctx, conn, upstream, destination, user.ID, sess.up(), sess.down())
+		relayHy2UDP(ctx, conn, upstream, destination, guard, user.ID, a.limiters.For(user), sess.up(), sess.down())
 	})
 }
 
@@ -478,4 +481,13 @@ func (a *tuicAdapter) Close() error {
 	})
 	a.wg.Wait()
 	return nil
+}
+
+func (a *tuicAdapter) usersBeforeStart() {}
+
+func (a *tuicAdapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *tuicAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
 }

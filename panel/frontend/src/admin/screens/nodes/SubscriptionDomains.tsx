@@ -12,6 +12,7 @@ import {
   hostOf,
   removeDomainBody,
   scopeForGroup,
+  toBody,
   userGroupOptionsSchema,
   type DomainConfig,
   type DomainGroupBody,
@@ -46,6 +47,8 @@ interface PendingRemove {
   scope: string
   /** 被删的是缺省组：没分到组的用户改用面板对外地址 */
   isDefault: boolean
+  /** 被删的是分销专用组：分销中心开不了新订阅 */
+  isReseller: boolean
 }
 
 function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroups: UserGroupOptions['groups'] }) {
@@ -105,12 +108,18 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
     if (dropsGroup) {
       const g = saved.groups.find((x) => x.id === groupId)
       const scopeText = g ? scopeForGroup(g, saved.groups, ugForScope) : ''
-      setPendingRemove({ groupId, baseUrl, host, groupName, scope: scopeText, isDefault: g?.is_default ?? false })
+      setPendingRemove({ groupId, baseUrl, host, groupName, scope: scopeText, isDefault: g?.is_default ?? false, isReseller: g?.is_reseller ?? false })
       return
     }
+    // 组里还剩别的域名：直接移除，toast 带「撤销」= 把移除前的整份配置原样存回（第 3 批轻量化）
+    // 移除最后一个会连组一起删（影响作用范围内全部用户），上面照旧先确认
+    const before = toBody(saved)
     setAlert(undefined)
     save.mutate(body, {
-      onSuccess: () => toast(`已移除 ${host}`),
+      onSuccess: () =>
+        toast(`已移除 ${host}`, 'ok', {
+          action: { label: '撤销', onClick: () => save.mutate(before, { onSuccess: () => toast(`已撤销，${host} 恢复`), onError: onSaveError }) },
+        }),
       onError: onSaveError,
     })
   }
@@ -219,7 +228,9 @@ function DomainsFlatView({ saved, userGroups }: { saved: DomainConfig; userGroup
         title={pendingRemove ? `移除 ${pendingRemove.host}？` : ''}
         body={
           pendingRemove
-            ? pendingRemove.isDefault
+            ? pendingRemove.isReseller
+              ? `这是分销专用组「${pendingRemove.groupName}」里最后一个域名，移除后这个组一起删掉；分销中心在再配一个分销专用域名之前不能开新订阅，列表里也不显示链接。`
+              : pendingRemove.isDefault
               ? `这是缺省组「${pendingRemove.groupName}」里最后一个域名，移除后这个组一起删掉，作用范围「${pendingRemove.scope}」的用户改用面板对外地址。`
               : `这是「${pendingRemove.groupName}」组里最后一个域名，移除后这个组一起删掉，作用范围「${pendingRemove.scope}」的用户改用缺省组的域名；没有缺省组时用面板对外地址。`
             : null

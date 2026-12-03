@@ -3,9 +3,12 @@ import type { Json, MockContext, MockModule, MockResult, MockRoute } from '../ty
 import { deliverableNodesInPool } from './nodes.ts'
 import { activeNodesInPool, pools } from './nodes-infra.ts'
 import { recordAdminAudit } from './security.ts'
+import { activeSubscriptions } from './users.ts'
 import {
   autoCode,
+  currentOf,
   detail,
+  draftOf,
   err,
   find,
   invalid,
@@ -22,6 +25,7 @@ import {
   UUID,
   validateOneTime,
   validateReset,
+  checkAmount,
   validateSales,
   validateTierChanges,
   validateTiers,
@@ -42,9 +46,6 @@ function checkExpected(expected: unknown): Record<string, string> | null {
 }
 
 function lockEditablePlan(p: Plan, expected: number): MockResult | null {
-  if (p.status === 'archived') {
-    return err(409, 'conflict', '已归档套餐不能编辑')
-  }
   if (p.row_version !== expected) {
     return stale(p.row_version)
   }
@@ -59,12 +60,31 @@ function parseUUIDList(field: string, raw: unknown): { ids: string[]; error?: Re
   return { ids: raw as string[] }
 }
 
+/** 加油包档位校验（照 Go catalog/service/boosts.go 的 validateBoosts） */
+function validateBoosts(kind: string, list: readonly Json[], fields: Record<string, string>) {
+  if (list.length > 0 && kind !== 'subscription') {
+    fields.boosts = '只有订阅套餐能设流量加油包'
+    return
+  }
+  if (list.length > 6) {
+    fields.boosts = '最多 6 档'
+    return
+  }
+  const seen = new Set<number>()
+  list.forEach((x, i) => {
+    const bytes = Number(x.traffic_bytes)
+    if (!Number.isInteger(bytes) || bytes < 1024 ** 3 || bytes > 10 * 1024 ** 4) fields[`boosts.${i}.traffic_bytes`] = '流量为 1 GiB 到 10 TiB'
+    else if (seen.has(bytes)) fields[`boosts.${i}.traffic_bytes`] = '这一档流量重复了'
+    seen.add(bytes)
+    checkAmount(`boosts.${i}.price`, x.price, true, fields)
+  })
+}
+
 async function withPlan(
   ctx: MockContext,
   scope: string,
   run: (p: Plan, body: Json) => MockResult | Promise<MockResult>,
 ): Promise<void> {
-  if (!ctx.requireReauth()) return
   const body = await ctx.body()
   if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
   await ctx.idempotent(scope, () => {
@@ -90,7 +110,7 @@ const routes: Record<string, MockRoute> = {
     if (kind !== '' && kind !== 'subscription' && kind !== 'one_time') {
       fields.kind = '不支持的套餐类型'
     }
-    if (status !== '' && status !== 'draft' && status !== 'active' && status !== 'archived') {
+    if (status !== '' && status !== 'draft' && status !== 'active') {
       fields.status = '不支持的套餐状态'
     }
     if ([...q].length > 100) {
@@ -108,7 +128,6 @@ const routes: Record<string, MockRoute> = {
         if (qLower && !p.name.toLowerCase().includes(qLower) && !p.code.toLowerCase().includes(qLower)) return false
         return true
       })
-      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
       .map(listRow)
 
     ctx.send(200, { plans: rows })
@@ -135,6 +154,38 @@ const routes: Record<string, MockRoute> = {
     ctx.send(200, { pools: activePools })
   },
 
+  // PUT /v1/plans/order：全部套餐 id 按新顺序排好，整表重排（数组顺序就是展示顺序）
+  'PUT /v1/plans/order': async (ctx) => {
+    const body = await ctx.body()
+    if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
+    await ctx.idempotent('catalog_plan_order', () => {
+      const { ids, error } = parseUUIDList('ids', body.ids)
+      if (error) return invalid(error)
+      if (ids.length === 0) return invalid({ ids: '至少要有一个套餐' })
+      const known = new Set(plans.map((p) => p.id))
+      if (ids.length !== known.size || ids.some((id) => !known.has(id))) return err(409, 'conflict', '套餐列表已变化，请刷新后再调整顺序')
+      const byId = new Map(plans.map((p) => [p.id, p]))
+      plans.splice(0, plans.length, ...ids.map((id) => byId.get(id)!))
+      recordAdminAudit(ctx, { action: 'plan.order', resource_type: 'plan_set', resource_id: null })
+      return { status: 200, body: { ok: true, updated: ids.length } }
+    })
+  },
+
+  // DELETE /v1/plans/:id：没用过的物理删除（purge），用过的转为已删除（soft）。假后端没有订阅、订单的引用关系，
+  // 简化成草稿或隐藏的算没用过；也没有「已删除」筛选（页面批次补），两种都从列表里拿掉
+  'DELETE /v1/plans/:id': async (ctx) => {
+    const id = ctx.params.id ?? ''
+    if (!UUID.test(id)) return ctx.fail(404, 'not_found', '资源不存在或无权访问')
+    await ctx.idempotent('catalog_plan_delete', () => {
+      const p = find(id)
+      if (!p) return err(404, 'not_found', '资源不存在或无权访问')
+      const mode = p.status === 'draft' || p.visibility === 'hidden' ? 'purge' : 'soft'
+      plans.splice(plans.indexOf(p), 1)
+      recordAdminAudit(ctx, { action: 'plan.delete', resource_type: 'plan', resource_id: id })
+      return { status: 200, body: { deleted: true, mode } }
+    })
+  },
+
   // 2. GET /v1/plans/:id
   'GET /v1/plans/:id': (ctx) => {
     const id = ctx.params.id ?? ''
@@ -146,13 +197,13 @@ const routes: Record<string, MockRoute> = {
 
   // 3. POST /v1/plans
   'POST /v1/plans': async (ctx) => {
-    if (!ctx.requireReauth()) return
     const body = await ctx.body()
     if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
 
     await ctx.idempotent('catalog_plan_create', () => {
       const bad = unknownField(body, [
         'kind',
+        'traffic_reset',
         'name',
         'description',
         'prices',
@@ -175,6 +226,14 @@ const routes: Record<string, MockRoute> = {
 
       const kind = str(body.kind)
       const fields: Record<string, string> = {}
+
+      // 缺省或空串按随计费周期；按月重置只给订阅套餐（Go validateTrafficReset）
+      const trafficReset = body.traffic_reset === undefined || body.traffic_reset === '' ? 'cycle' : str(body.traffic_reset)
+      if (trafficReset !== 'cycle' && trafficReset !== 'month') {
+        fields.traffic_reset = '流量清零方式只能是随计费周期或每月重置'
+      } else if (trafficReset === 'month' && kind !== 'subscription') {
+        fields.traffic_reset = '只有订阅套餐能选每月重置'
+      }
 
       // 类型与价格校验
       let tiersToCreate: Array<{ billing_interval: 'month' | 'year'; interval_count: number; unit_amount: number }> = []
@@ -322,6 +381,7 @@ const routes: Record<string, MockRoute> = {
         name: basic.name,
         description: basic.description,
         kind: kind as 'subscription' | 'one_time',
+        traffic_reset: trafficReset as 'cycle' | 'month',
         status: willPublish ? 'active' : 'draft',
         visibility: (salesInput.visibility as 'public' | 'authenticated' | 'group' | 'hidden') || 'public',
         visible_group_ids: salesInput.visible_group_ids,
@@ -331,6 +391,7 @@ const routes: Record<string, MockRoute> = {
         recommended: salesInput.recommended,
         reset_price: resetPrice,
         reset_limit: resetLimit,
+        boosts: [],
         current_version_id: willPublish ? versionId : null,
         pool_ids: parsedPools.ids,
         versions: [v1],
@@ -344,28 +405,6 @@ const routes: Record<string, MockRoute> = {
         recordAdminAudit(ctx, { action: 'plan_version.publish', resource_type: 'plan_version', resource_id: versionId })
       }
       return { status: 201, body: { plan: detail(newPlan) } }
-    })
-  },
-
-  // 4. PUT /v1/plans/:id/basic
-  'PUT /v1/plans/:id/basic': async (ctx) => {
-    await withPlan(ctx, 'catalog_plan_basic', (p, b) => {
-      const bad = unknownField(b, ['expected_row_version', 'name', 'description'])
-      if (bad) return bad
-      const expErr = checkExpected(b.expected_row_version)
-      if (expErr) return invalid(expErr)
-      const lockErr = lockEditablePlan(p, b.expected_row_version as number)
-      if (lockErr) return lockErr
-
-      const fields: Record<string, string> = {}
-      const basic = prepareBasic(b.name, b.description, fields)
-      if (Object.keys(fields).length > 0) return invalid(fields)
-
-      p.name = basic.name
-      p.description = basic.description
-      p.row_version += 1
-      recordAdminAudit(ctx, { action: 'plan.update', resource_type: 'plan', resource_id: p.id })
-      return { status: 200, body: { plan: detail(p) } }
     })
   },
 
@@ -414,278 +453,207 @@ const routes: Record<string, MockRoute> = {
     })
   },
 
-  // 6. PUT /v1/plans/:id/reset
-  'PUT /v1/plans/:id/reset': async (ctx) => {
-    await withPlan(ctx, 'catalog_plan_reset', (p, b) => {
-      const bad = unknownField(b, ['expected_row_version', 'enabled', 'price', 'limit'])
+  // PUT /v1/plans/:id：详情一张表单一次保存（照 Go catalog/service/plan_save.go）。
+  // 先全部校验，回 4xx 前不动数据；各块与现值比，只写变了的块，每块 row_version 加一；
+  // 用量变了直接发新版本；publish 只对还没上架的套餐有效；update_existing 只给订阅套餐，
+  // 假后端只回在用订阅数（不改用户的流量行，Go 那边由 subscription.SyncPlanVersion 切）。
+  'PUT /v1/plans/:id': async (ctx) => {
+    await withPlan(ctx, 'catalog_plan_save', (p, b) => {
+      const bad = unknownField(b, [
+        'expected_row_version',
+        'name',
+        'description',
+        'visibility',
+        'visible_group_ids',
+        'allow_new_purchase',
+        'allow_renewal',
+        'allow_upgrade',
+        'recommended',
+        'reset',
+        'traffic_bytes',
+        'max_devices',
+        'throttle_kbps',
+        'prices',
+        'unit_amount',
+        'validity_days',
+        'pool_ids',
+        'boosts',
+        'publish',
+        'update_existing',
+      ])
       if (bad) return bad
       const expErr = checkExpected(b.expected_row_version)
       if (expErr) return invalid(expErr)
-      const lockErr = lockEditablePlan(p, b.expected_row_version as number)
-      if (lockErr) return lockErr
-
-      const enabled = Boolean(b.enabled)
-      if (enabled) {
-        const fields: Record<string, string> = {}
-        validateReset(b.price, b.limit, fields)
-        if (Object.keys(fields).length > 0) return invalid(fields)
-        p.reset_price = Number(b.price)
-        p.reset_limit = (b.limit as number | null) ?? null
-      } else {
-        p.reset_price = null
-        p.reset_limit = null
-      }
-      p.row_version += 1
-      recordAdminAudit(ctx, { action: 'plan.reset_update', resource_type: 'plan', resource_id: p.id })
-      return { status: 200, body: { plan: detail(p) } }
-    })
-  },
-
-  // 7. PUT /v1/plans/:id/prices
-  'PUT /v1/plans/:id/prices': async (ctx) => {
-    await withPlan(ctx, 'catalog_plan_prices', (p, b) => {
-      const bad = unknownField(b, ['expected_row_version', 'prices', 'unit_amount', 'validity_days'])
-      if (bad) return bad
-      const expErr = checkExpected(b.expected_row_version)
-      if (expErr) return invalid(expErr)
-      const lockErr = lockEditablePlan(p, b.expected_row_version as number)
-      if (lockErr) return lockErr
-
-      // 请求同时带 prices 与 unit_amount 时，按 pricesUpdateFrom 优先认 prices
-      const hasPrices = b.prices !== undefined && b.prices !== null
-      const hasUnitAmount = !hasPrices && b.unit_amount !== undefined && b.unit_amount !== null
-      if (!hasPrices && !hasUnitAmount) {
-        return invalid({ prices: '请给出价格' })
-      }
 
       const fields: Record<string, string> = {}
-      if (p.kind === 'subscription') {
-        if (hasUnitAmount) {
-          fields.unit_amount = '订阅套餐按周期定价，不能设一次性价格'
-        }
-        if (hasPrices) {
-          validateTierChanges(b.prices, fields)
-        }
-      } else {
-        // one_time
-        if (hasPrices) {
-          fields.prices = '一次性套餐只有一个价格，不能设周期价'
-        }
-        if (!hasUnitAmount) {
-          fields.unit_amount = '一次性套餐必须设价格'
-        } else {
-          validateOneTime(b, fields)
-        }
+      const groups = parseUUIDList('visible_group_ids', b.visible_group_ids)
+      if (groups.error) return invalid(groups.error)
+      const poolList = parseUUIDList('pool_ids', b.pool_ids)
+      if (poolList.error) return invalid(poolList.error)
+
+      const basic = prepareBasic(b.name, b.description, fields)
+      validateUsage(b, fields)
+      const poolErr = poolProblems(poolList.ids)
+      if (poolErr) fields.pool_ids = poolErr
+      const reset = b.reset === null || b.reset === undefined ? null : (b.reset as Json)
+      if (reset) validateReset(reset.price, reset.limit, fields)
+
+      const lockErr = lockEditablePlan(p, b.expected_row_version as number)
+      if (lockErr) return lockErr
+
+      const sales = {
+        visibility: b.visibility,
+        visible_group_ids: groups.ids,
+        allow_new_purchase: Boolean(b.allow_new_purchase),
+        allow_renewal: Boolean(b.allow_renewal),
+        allow_upgrade: Boolean(b.allow_upgrade),
+        recommended: Boolean(b.recommended),
       }
+      validateSales(p.kind, sales, fields)
+      const tiers = Array.isArray(b.prices) ? (b.prices as Json[]) : []
+      const hasOnce = b.unit_amount !== undefined && b.unit_amount !== null
+      if (p.kind === 'subscription') {
+        if (hasOnce) fields.unit_amount = '订阅套餐按周期定价，不能设一次性价格'
+        validateTierChanges(tiers, fields)
+      } else {
+        if (tiers.length > 0) fields.prices = '一次性套餐只有一个价格，不能设周期价'
+        if (!hasOnce) fields.unit_amount = '一次性套餐必须设价格'
+        else validateOneTime(b, fields)
+      }
+      const boostList = Array.isArray(b.boosts) ? (b.boosts as Json[]) : []
+      validateBoosts(p.kind, boostList, fields)
+      if (b.update_existing === true && p.kind !== 'subscription') fields.update_existing = '只有订阅套餐能同步老用户'
       if (Object.keys(fields).length > 0) return invalid(fields)
 
-      // 计算变更
-      let changes = 0
+      // 价格在副本上算：在售套餐至少留一档
       const nowStr = new Date().toISOString()
-      // 在副本上改：回 422（在售至少留一档）时不能动到原数据
-      const newPricesList = p.prices.map((x) => ({ ...x }))
-
+      const nextPrices = p.prices.map((x) => ({ ...x }))
+      let priceChanges = 0
       if (p.kind === 'subscription') {
-        const changesList = (b.prices as Json[]) || []
-        for (const t of changesList) {
+        for (const t of tiers) {
           const bi = str(t.billing_interval)
           const ic = Number(t.interval_count)
-          const existing = newPricesList.find(
-            (x) => x.status === 'active' && x.billing_interval === bi && x.interval_count === ic,
-          )
-
+          const old = nextPrices.find((x) => x.status === 'active' && x.billing_interval === bi && x.interval_count === ic)
           if (t.unit_amount === null || t.unit_amount === undefined) {
-            if (existing) {
-              existing.status = 'archived'
-              changes++
+            if (old) {
+              old.status = 'archived'
+              priceChanges++
             }
-          } else {
-            const amt = Number(t.unit_amount)
-            if (existing && existing.unit_amount === amt) {
-              continue
-            }
-            if (existing) {
-              existing.status = 'archived'
-            }
-            newPricesList.unshift({
-              id: randomUUID(),
-              billing_interval: bi as 'month' | 'year',
-              interval_count: ic,
-              unit_amount: amt,
-              validity_days: null,
-              status: 'active',
-              created_at: nowStr,
-            })
-            changes++
+            continue
           }
+          const amt = Number(t.unit_amount)
+          if (old && old.unit_amount === amt) continue
+          if (old) old.status = 'archived'
+          nextPrices.unshift({ id: randomUUID(), billing_interval: bi as Price['billing_interval'], interval_count: ic, unit_amount: amt, validity_days: null, status: 'active', created_at: nowStr })
+          priceChanges++
         }
       } else {
         const amt = Number(b.unit_amount)
         const vd = (b.validity_days as number | null) ?? null
-        const existing = newPricesList.find((x) => x.status === 'active' && x.billing_interval === 'one_time')
-        const same = existing && existing.unit_amount === amt && existing.validity_days === vd
-        if (!same) {
-          if (existing) {
-            existing.status = 'archived'
-          }
-          newPricesList.unshift({
-            id: randomUUID(),
-            billing_interval: 'one_time',
-            interval_count: 1,
-            unit_amount: amt,
-            validity_days: vd,
-            status: 'active',
-            created_at: nowStr,
-          })
-          changes++
+        const old = nextPrices.find((x) => x.status === 'active' && x.billing_interval === 'one_time')
+        if (!(old && old.unit_amount === amt && old.validity_days === vd)) {
+          if (old) old.status = 'archived'
+          nextPrices.unshift({ id: randomUUID(), billing_interval: 'one_time', interval_count: 1, unit_amount: amt, validity_days: vd, status: 'active', created_at: nowStr })
+          priceChanges++
         }
       }
+      if (p.status === 'active' && !nextPrices.some((x) => x.status === 'active')) return invalid({ prices: '在售套餐至少保留一档价格' })
 
-      // active 套餐检查在售价格至少留一档
-      if (p.status === 'active') {
-        const left = newPricesList.filter((x) => x.status === 'active')
-        if (left.length === 0) {
-          return invalid({ prices: '在售套餐至少保留一档价格' })
-        }
+      const usageSrc = draftOf(p) ?? currentOf(p)
+      const usage = {
+        traffic_bytes: (b.traffic_bytes as number | null) ?? null,
+        max_devices: (b.max_devices as number | null) ?? null,
+        throttle_kbps: (b.throttle_kbps as number | null) ?? null,
+      }
+      const usageChanged =
+        !usageSrc || usageSrc.traffic_bytes !== usage.traffic_bytes || usageSrc.max_devices !== usage.max_devices || usageSrc.throttle_kbps !== usage.throttle_kbps
+      const willPublish = b.publish === true && p.current_version_id === null
+      if (willPublish) {
+        if (!usageChanged && !draftOf(p)) return err(409, 'conflict', '套餐没有可发布的草稿版本')
+        const pubErr = publishProblems({ prices: nextPrices, pool_ids: poolList.ids })
+        if (pubErr) return invalid(pubErr)
+      }
+      if (b.update_existing === true && p.current_version_id === null && !willPublish) {
+        return invalid({ update_existing: '套餐还没上架，没有老用户可同步' })
       }
 
-      if (changes > 0) {
-        p.prices = newPricesList
+      // —— 校验全部通过，开始写 ——
+      const audit = (action: string, resourceType = 'plan', resourceId = p.id) => recordAdminAudit(ctx, { action, resource_type: resourceType, resource_id: resourceId })
+      if (basic.name !== p.name || basic.description !== p.description) {
+        p.name = basic.name
+        p.description = basic.description
         p.row_version += 1
-        recordAdminAudit(ctx, { action: 'plan.prices_update', resource_type: 'plan', resource_id: p.id })
+        audit('plan.update')
       }
-      return { status: 200, body: { plan: detail(p) } }
-    })
-  },
-
-  // 8. PUT /v1/plans/:id/pools
-  'PUT /v1/plans/:id/pools': async (ctx) => {
-    await withPlan(ctx, 'catalog_plan_pools', (p, b) => {
-      const bad = unknownField(b, ['expected_row_version', 'pool_ids'])
-      if (bad) return bad
-      const expErr = checkExpected(b.expected_row_version)
-      if (expErr) return invalid(expErr)
-      const lockErr = lockEditablePlan(p, b.expected_row_version as number)
-      if (lockErr) return lockErr
-
-      const parsedPools = parseUUIDList('pool_ids', b.pool_ids)
-      if (parsedPools.error) return invalid(parsedPools.error)
-      const poolErr = poolProblems(parsedPools.ids)
-      if (poolErr) return invalid({ pool_ids: poolErr })
-
-      const beforeSorted = [...p.pool_ids].sort().join(',')
-      const nextSorted = [...parsedPools.ids].sort().join(',')
-      if (beforeSorted !== nextSorted) {
-        p.pool_ids = parsedPools.ids
+      const vis = (str(sales.visibility) || 'public') as Plan['visibility']
+      const nextGroups = vis === 'group' ? sales.visible_group_ids : []
+      if (
+        vis !== p.visibility ||
+        [...nextGroups].sort().join() !== [...p.visible_group_ids].sort().join() ||
+        sales.allow_new_purchase !== p.allow_new_purchase ||
+        sales.allow_renewal !== p.allow_renewal ||
+        sales.allow_upgrade !== p.allow_upgrade ||
+        sales.recommended !== p.recommended
+      ) {
+        Object.assign(p, { visibility: vis, visible_group_ids: nextGroups, allow_new_purchase: sales.allow_new_purchase, allow_renewal: sales.allow_renewal, allow_upgrade: sales.allow_upgrade, recommended: sales.recommended })
         p.row_version += 1
-        recordAdminAudit(ctx, { action: 'plan.pools_update', resource_type: 'plan', resource_id: p.id })
+        audit('plan.sales_update')
       }
-      return { status: 200, body: { plan: detail(p) } }
-    })
-  },
-
-  // 9. PUT /v1/plans/:id/usage
-  'PUT /v1/plans/:id/usage': async (ctx) => {
-    await withPlan(ctx, 'catalog_plan_usage', (p, b) => {
-      const bad = unknownField(b, ['expected_row_version', 'traffic_bytes', 'max_devices', 'throttle_kbps'])
-      if (bad) return bad
-      const expErr = checkExpected(b.expected_row_version)
-      if (expErr) return invalid(expErr)
-      const lockErr = lockEditablePlan(p, b.expected_row_version as number)
-      if (lockErr) return lockErr
-
-      const fields: Record<string, string> = {}
-      validateUsage(b, fields)
-      if (Object.keys(fields).length > 0) return invalid(fields)
-
-      const draft = p.versions.find((v) => v.status === 'draft')
-      const nowStr = new Date().toISOString()
-      const tb = (b.traffic_bytes as number | null) ?? null
-      const md = (b.max_devices as number | null) ?? null
-      const tk = (b.throttle_kbps as number | null) ?? null
-
-      if (draft) {
-        draft.traffic_bytes = tb
-        draft.max_devices = md
-        draft.throttle_kbps = tk
-      } else {
-        const nextVerNum = Math.max(0, ...p.versions.map((v) => v.version)) + 1
-        const newDraft: Version = {
-          id: randomUUID(),
-          version: nextVerNum,
-          status: 'draft',
-          published_at: null,
-          traffic_bytes: tb,
-          max_devices: md,
-          throttle_kbps: tk,
-          created_by_email: ctx.user.email,
-          created_at: nowStr,
+      const nextResetPrice = reset ? Number(reset.price) : null
+      const nextResetLimit = reset ? ((reset.limit as number | null) ?? null) : null
+      if (nextResetPrice !== p.reset_price || nextResetLimit !== p.reset_limit) {
+        p.reset_price = nextResetPrice
+        p.reset_limit = nextResetLimit
+        p.row_version += 1
+        audit('plan.reset_update')
+      }
+      const nextBoosts = boostList.map((x) => ({ traffic_bytes: Number(x.traffic_bytes), price: Number(x.price) })).sort((a, c) => a.traffic_bytes - c.traffic_bytes)
+      const boostKey = (list: ReadonlyArray<{ traffic_bytes: number; price: number }>) => JSON.stringify([...list].sort((a, c) => a.traffic_bytes - c.traffic_bytes))
+      if (boostKey(nextBoosts) !== boostKey(p.boosts)) {
+        p.boosts = nextBoosts
+        p.row_version += 1
+        audit('plan.boosts_update')
+      }
+      if (priceChanges > 0) {
+        p.prices = nextPrices
+        p.row_version += 1
+        audit('plan.prices_update')
+      }
+      if ([...poolList.ids].sort().join() !== [...p.pool_ids].sort().join()) {
+        p.pool_ids = poolList.ids
+        p.row_version += 1
+        audit('plan.pools_update')
+      }
+      const publish = (v: Version) => {
+        v.status = 'published'
+        v.published_at = new Date().toISOString()
+        p.current_version_id = v.id
+        if (p.status === 'draft') p.status = 'active'
+        p.row_version += 1
+        audit('plan_version.publish', 'plan_version', v.id)
+      }
+      if (usageChanged) {
+        let draft = draftOf(p)
+        if (draft) Object.assign(draft, usage)
+        else {
+          draft = { id: randomUUID(), version: Math.max(0, ...p.versions.map((v) => v.version)) + 1, status: 'draft', published_at: null, ...usage, created_by_email: ctx.user.email, created_at: nowStr }
+          p.versions.unshift(draft)
         }
-        p.versions.unshift(newDraft)
+        p.row_version += 1
+        audit('plan.usage_update')
+        // 已上架的套餐改用量直接发新版本
+        if (p.current_version_id !== null) publish(draft)
       }
-      p.row_version += 1
-      recordAdminAudit(ctx, { action: 'plan.usage_update', resource_type: 'plan', resource_id: p.id })
-      return { status: 200, body: { plan: detail(p) } }
-    })
-  },
-
-  // 10. POST /v1/plans/:id/versions/:versionID/publish
-  'POST /v1/plans/:id/versions/:versionID/publish': async (ctx) => {
-    if (!ctx.requireReauth()) return
-    const body = await ctx.body()
-    if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
-
-    await ctx.idempotent('catalog_plan_version_publish', () => {
-      const planId = ctx.params.id ?? ''
-      const versionId = ctx.params.versionID ?? ''
-      if (!UUID.test(planId) || !UUID.test(versionId)) return NOT_FOUND
-
-      const p = find(planId)
-      if (!p) return NOT_FOUND
-
-      const bad = unknownField(body, ['expected_row_version'])
-      if (bad) return bad
-      const expErr = checkExpected(body.expected_row_version)
-      if (expErr) return invalid(expErr)
-      const lockErr = lockEditablePlan(p, body.expected_row_version as number)
-      if (lockErr) return lockErr
-
-      const v = p.versions.find((x) => x.id === versionId)
-      if (!v) return NOT_FOUND
-      if (v.status !== 'draft') {
-        return err(409, 'conflict', '只有未发布的草稿版本可以发布')
+      if (willPublish) {
+        const draft = draftOf(p)
+        if (draft) publish(draft)
       }
-
-      const pubErr = publishProblems(p)
-      if (pubErr) return invalid(pubErr)
-
-      const nowStr = new Date().toISOString()
-      v.status = 'published'
-      v.published_at = nowStr
-      p.current_version_id = v.id
-      if (p.status === 'draft') {
-        p.status = 'active'
+      let synced = 0
+      if (b.update_existing === true) {
+        synced = activeSubscriptions(p.id)
+        audit('plan.sync_subscribers')
       }
-      p.row_version += 1
-      recordAdminAudit(ctx, { action: 'plan_version.publish', resource_type: 'plan_version', resource_id: versionId })
-      return { status: 200, body: { plan: detail(p) } }
-    })
-  },
-
-  // 11. POST /v1/plans/:id/archive
-  'POST /v1/plans/:id/archive': async (ctx) => {
-    await withPlan(ctx, 'catalog_plan_archive', (p, b) => {
-      const bad = unknownField(b, ['expected_row_version'])
-      if (bad) return bad
-      const expErr = checkExpected(b.expected_row_version)
-      if (expErr) return invalid(expErr)
-      const lockErr = lockEditablePlan(p, b.expected_row_version as number)
-      if (lockErr) return lockErr
-
-      p.status = 'archived'
-      p.row_version += 1
-      recordAdminAudit(ctx, { action: 'plan.archive', resource_type: 'plan', resource_id: p.id })
-      return { status: 200, body: { plan: detail(p) } }
+      return { status: 200, body: { plan: detail(p), synced_subscriptions: synced } }
     })
   },
 }

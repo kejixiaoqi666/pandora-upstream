@@ -1,10 +1,11 @@
-import { formatCount, relativeTime } from '../../../core/format'
+import { formatCount, formatRegion, relativeTime } from '../../../core/format'
+import { proxySettingsError } from './outboundProxy'
 import type { MetricPoint, NodeDetail, NodeRow, ProtocolSchema, Route, RoutingSource, ServerStatus, ServingStatus } from './schemas'
 
 export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
 
 // ---------------------------------------------------------------------------
-// 状态：设计只有「在线 / 离线 / 已停用 / 已退役」，后端是 serving_status + stale（契约映射）
+// 状态：界面只有「在线 / 离线 / 已隐藏 / 已退役」（用户 2026-11-28 定草稿与已停用都叫隐藏），后端是 serving_status + stale
 // ---------------------------------------------------------------------------
 export type NodeFilter = 'all' | 'online' | 'offline' | 'disabled' | 'retired' | 'cert'
 
@@ -12,7 +13,7 @@ interface NodeState {
   filter: Exclude<NodeFilter, 'all' | 'cert'>
   label: string
   tone: Tone
-  /** 状态旁的小字：草稿 */
+  /** 状态旁的小字（现在没有用到的状态，保留给排空中一类） */
   note: string | null
 }
 
@@ -21,17 +22,17 @@ export function nodeState(n: Pick<NodeRow, 'serving_status' | 'stale'>): NodeSta
     case 'active':
       return n.stale ? { filter: 'offline', label: '离线', tone: 'danger', note: null } : { filter: 'online', label: '在线', tone: 'ok', note: null }
     case 'draft':
-      return { filter: 'disabled', label: '已停用', tone: 'neutral', note: '草稿' }
     case 'disabled':
-      return { filter: 'disabled', label: '已停用', tone: 'neutral', note: null }
+      return { filter: 'disabled', label: '已隐藏', tone: 'neutral', note: null }
     case 'retired':
-      return { filter: 'retired', label: '已退役', tone: 'neutral', note: null }
+      return { filter: 'retired', label: '已下线', tone: 'neutral', note: null }
   }
 }
 
 /**
  * 「在线」一格的显示。online_users 是节点在设备识别窗口内（缺省 5 分钟）见过的用户数，节点离线后会在窗口过后降到 0：
- * 在线节点照常显示人数（0 显示「—」）；离线节点人数还大于 0 时 value「—」、note「离线前 N 人在线」，降到 0 后不再提示
+ * 在役且心跳正常的节点照常显示人数，0 就写「0」（真的没人在线，不是没数据）；离线节点人数还大于 0 时 value「—」、
+ * note「离线前 N 人在线」，降到 0 后不再提示；草稿、停用、退役的节点不服务用户，没人时写「—」
  */
 export function onlineUsersView(n: Pick<NodeRow, 'serving_status' | 'stale' | 'online_users'>): { value: string; note: string | null } {
   const state = nodeState(n)
@@ -42,10 +43,14 @@ export function onlineUsersView(n: Pick<NodeRow, 'serving_status' | 'stale' | 'o
     }
     return { value: '—', note: null }
   }
-  return {
-    value: count > 0 ? formatCount(count) : '—',
-    note: null,
-  }
+  if (count > 0) return { value: formatCount(count), note: null }
+  return { value: state.filter === 'online' ? '0' : '—', note: null }
+}
+
+/** 在线人数下面的小字：在线节点上这些人用了几台设备（在线 IP 数）；没有人在线、或不在线的节点不写 */
+export function onlineDevicesLabel(n: Pick<NodeRow, 'serving_status' | 'stale' | 'online_users' | 'online_ips'>): string | null {
+  if (nodeState(n).filter !== 'online' || !(n.online_users > 0) || !(n.online_ips > 0)) return null
+  return `${formatCount(n.online_ips)} 台设备`
 }
 
 /**
@@ -115,12 +120,17 @@ export function batchEditBody(rows: readonly NodeRow[], set: Record<string, unkn
  */
 export const NODE_LINE_FIELDS = [
   'id',
+  'row_version',
+  'allow_standalone_sale',
   'name',
-  'country_code',
+  'region_code',
+  'city',
   'server_host',
   'server_port',
   'node_type',
+  'server_id',
   'server_name',
+  'pools',
   'online_users',
   'online_ips',
   'cpu_percent',
@@ -166,6 +176,9 @@ const PROTOCOL_LABELS: Readonly<Record<string, string>> = {
   mieru: 'Mieru',
   socks: 'SOCKS',
   http: 'HTTP',
+  hy3: 'HY3',
+  fless: 'Fless',
+  fraw: 'Fraw',
 }
 export const protocolLabel = (t: string | null) => (t ? (PROTOCOL_LABELS[t] ?? t) : '未设置协议')
 
@@ -191,51 +204,67 @@ export const REGIONS: ReadonlyArray<readonly [string, string]> = [
   ['RU', 'RU · 俄罗斯'],
 ]
 
-/** REGIONS 里按两位代码找中文地区名（REGIONS 的名称形如「HK · 香港」，取「·」后半），认不出显示原代码 */
-export function regionLabel(code: string | null): string {
-  if (!code) return '—'
-  const label = REGIONS.find(([c]) => c === code)?.[1]
-  return label ? (label.split(' · ')[1] ?? label) : code
-}
-
 /** 协议卡片右侧小字：单 UDP 传输标 UDP，否则 TCP */
 export const protocolKind = (s: ProtocolSchema) => (s.enums?.network?.length === 1 && s.enums.network[0] === 'udp' ? 'UDP' : 'TCP')
 
 /**
- * 「上线」给还没上过线的草稿节点用：后端一步推到 active，并把所在服务器置为就绪（服务器还没就绪时也能用）；停用后再恢复用「启用」。
+ * 「显示节点」给隐藏的节点（草稿或已停用）用：后端 activate 一步推到 active，并把所在服务器置为就绪（服务器还没就绪时也能用）。
  */
-export const canActivate = (n: Pick<NodeRow, 'serving_status'>) => n.serving_status === 'draft'
+export const canActivate = (n: Pick<NodeRow, 'serving_status'>) => n.serving_status === 'draft' || n.serving_status === 'disabled'
 
 /** 下拉「暂不绑定」的说明：新建向导的服务器下拉与提示同一句 */
 export const UNBOUND_HINT = '暂不绑定：节点先作为配置存着，不占端口、不下发；要上线时在详情「身份与操作」里绑定服务器'
 
 /** 上线按钮置灰的原因：没绑服务器时返回提示，能上线（就状态而言）时返回 null */
 export function activateBlock(n: Pick<NodeRow, 'server_id'>): string | null {
-  return n.server_id == null ? '先在「身份与操作」里绑定服务器再上线' : null
+  return n.server_id == null ? '先在「身份与操作」里绑定服务器再显示' : null
 }
+
+/** 复制节点置灰的原因：存量草稿还没配协议时没有可复制的内容（后端同样回 409）；能复制时返回 null */
+export function copyBlock(n: Pick<NodeRow, 'node_type'>): string | null {
+  return n.node_type ? null : '这个节点还没有配置协议，没有可复制的内容'
+}
+
+/** 复制节点的名字校验：留空合法（后端自动取「原名 副本」，重名再加序号）；填了就 1–64 个字符，与后端 nodeValidateName 同口径 */
+export function copyNameProblem(raw: string): string | null {
+  const name = raw.trim()
+  if (name === '') return null
+  return [...name].length > 64 ? '名称必须为 1 到 64 个字符' : null
+}
+
+/** POST v1/nodes/:id/copy 的请求体：名字去空白，留空时后端自己取名 */
+export const copyBody = (raw: string) => ({ name: raw.trim() })
+
+/** 复制成功的提示：照 Xboard 留在原服务器、端口自动挑空的（后端 copyPort），复制出来是隐藏的；源节点没绑服务器时副本也不绑 */
+export const nodeCopiedToast = (name: string, bound: boolean) =>
+  bound
+    ? `已复制「${name}」：留在原服务器，端口自动挑了空的；复制出来是隐藏的，打开列表里的开关就能显示`
+    : `已复制「${name}」：复制出来是隐藏的，还没绑服务器；绑定后就能显示`
 
 /** 绑定 / 改绑 / 解绑置灰的原因；能操作时返回 null。退役单独说，其余只看后端给的 movable */
 export function bindBlock(n: Pick<NodeRow, 'serving_status' | 'movable'>): string | null {
-  if (n.serving_status === 'retired') return '节点已退役'
-  if (!n.movable) return '节点在役，先停用再改绑 / 解绑'
+  if (n.serving_status === 'retired') return '节点已下线'
+  if (!n.movable) return '当前不能改绑 / 解绑'
   return null
 }
 
 /** 服务器下拉里能不能选：与后端 lockServerForNodes 一致，新建、绑定、复制都只拒已退役（容量满由后端 409 标到表单） */
 export const serverAcceptsNodes = (s: { status: ServerStatus }) => s.status !== 'retired'
 
-type PickServer = { id: string; name: string; region: string | null; node_count: number; capacity_nodes: number; status: ServerStatus; enrolled: boolean }
+type PickServer = { id: string; name: string; region_code: string | null; city: string; node_count: number; capacity_nodes: number; status: ServerStatus; enrolled: boolean }
 
 /**
  * 绑定弹窗与新建向导的服务器下拉：按地区排、地区写在前面（客服找「大阪」，不认 jp-osa-edge-1，10-21 测试员要滚到底才找到），
  * 括号里写「已有几个节点 / 最多几个」；没接入的标「（未接入）」，已退役的置灰
  */
 export function serverPickOptions(servers: readonly PickServer[]): { value: string; label: string; disabled: boolean }[] {
-  const key = (s: PickServer) => s.region?.trim() || s.name
+  // 下拉只能放文字：「JP 日本 大阪」（formatRegion 加城市），没有地区时只写名称
+  const regionText = (s: PickServer) => (s.region_code ? [formatRegion(s.region_code), s.city].filter(Boolean).join(' ') : '')
+  const key = (s: PickServer) => regionText(s) || s.name
   return [...servers]
     .sort((a, b) => key(a).localeCompare(key(b), 'zh-CN') || a.name.localeCompare(b.name))
     .map((s) => {
-      const region = s.region?.trim()
+      const region = regionText(s)
       const base = `${region ? `${region} · ` : ''}${s.name}（${s.node_count}/${s.capacity_nodes} 个节点）`
       const unenrolled = !s.enrolled && s.status !== 'retired'
       return { value: s.id, label: unenrolled ? `${base}（未接入）` : base, disabled: !serverAcceptsNodes(s) }
@@ -290,8 +319,8 @@ export function bindBody(n: Pick<NodeRow, 'row_version'>, serverId: string, port
  * 先上线节点，再去套餐页发布绑了这个池的版本。只认 node/service 上线（nodeNoPoolWarning）与未绑套餐的两条提示原文，其余原样接在后面
  */
 export function activationHint(warning: string): string {
-  if (warning === '所在节点池没有绑定任何套餐，暂时不服务任何用户') return '已上线。所在节点池还没绑定套餐，暂时不服务用户——下一步到「套餐」页，在套餐版本里选上这个节点池并发布。'
-  if (warning === '未划入节点池，不服务任何用户') return '已上线。节点还没划入节点池，不服务任何用户——下一步在「设置」页签的「访问」里点「编辑」选一个节点池。'
+  if (warning === '所在权限组没有绑定任何套餐，暂时不服务任何用户') return '已上线。所在权限组还没绑定套餐，暂时不服务用户——下一步到「套餐」页，在套餐版本里选上这个权限组并发布。'
+  if (warning === '未划入权限组，不服务任何用户') return '已上线。节点还没划入权限组，不服务任何用户——下一步在「设置」页签的「访问」里点「编辑」选一个权限组。'
   return `已上线。${warning}`
 }
 
@@ -353,10 +382,18 @@ export interface ProtocolField {
   optionLabels: Record<string, string>
 }
 
-export const isStable = (s: ProtocolSchema) => s.status === 'stable'
+/** 能选来新建的协议：只有 stable。实验协议（hy3 / fless / fraw）缺省不列 */
+export const isSelectable = (s: ProtocolSchema) => s.status === 'stable'
 
-/** 读接口按名字在任意深度抹掉的键（node/protocol 的 sensitiveProtocolKey，R107 补了 mask_password）：这些字段永远读不回来，只能写 */
-const REDACTED_KEYS = new Set(['password', 'passwd', 'secret', 'token', 'private_key', 'private-key', 'psk', 'obfs_password', 'obfs-password', 'mask_password'])
+/**
+ * 编辑一个节点时协议下拉里能选的：stable 的，加上这个节点现在用的那个实验协议。
+ * 已有的实验协议节点照常能改能存（后端照常校验、下发），只是不能从别的协议换过去。
+ */
+export const editableProtocols = (schemas: readonly ProtocolSchema[], currentType: string): ProtocolSchema[] =>
+  schemas.filter((s) => isSelectable(s) || (s.status === 'experimental' && s.node_type === currentType))
+
+/** 读接口按名字在任意深度抹掉的键（node/protocol 的 sensitiveProtocolKey，R107 补了 mask_password，DNS-01 补了 dns_env）：这些字段永远读不回来，只能写 */
+const REDACTED_KEYS = new Set(['password', 'passwd', 'secret', 'token', 'private_key', 'private-key', 'psk', 'obfs_password', 'obfs-password', 'mask_password', 'dns_env'])
 
 /** 敏感判断按整条路径或叶子名：schema 给的是 private_key，字段路径是 reality_settings.private_key */
 function sensitiveOf(s: ProtocolSchema, path: string): boolean {
@@ -516,8 +553,12 @@ export function mapProtocolErrors(fields: readonly ProtocolField[], errors: Read
   return { byField, rest }
 }
 
-/** REALITY：vless 或 trojan 且 tls=2 时可用（契约 reality-keypair 条目） */
-export const realityEnabled = (nodeType: string, values: FormValues) => (nodeType === 'vless' || nodeType === 'trojan') && values.tls === '2'
+/** REALITY：vless 或 trojan 且 tls=2，或 anytls 且 security=reality 时可用（契约 reality-keypair 条目） */
+export const realityEnabled = (nodeType: string, values: FormValues) =>
+  ((nodeType === 'vless' || nodeType === 'trojan') && values.tls === '2') || (nodeType === 'anytls' && values.security === 'reality')
+/** 已保存的协议参数开了 REALITY：同 realityEnabled，另认旧写法（扁平的 security=reality） */
+export const configUsesReality = (nodeType: string, config: Record<string, unknown>) =>
+  realityEnabled(nodeType, { tls: String(config.tls ?? ''), security: String(config.security ?? '') }) || config.security === 'reality'
 export const REALITY_KEYS = { private_key: 'reality_settings.private_key', public_key: 'reality_settings.public_key', short_id: 'reality_settings.short_id' } as const
 
 /**
@@ -541,33 +582,43 @@ export function withRealityKeypair(values: FormValues, k: { private_key: string;
 export const realityKeypairToast = (keptShortId: boolean) =>
   keptShortId ? '已生成 REALITY 密钥对，short_id 保留你填的值；私钥保存后不再回显' : '已生成 REALITY 密钥对，私钥保存后不再回显'
 
-/** VLESS 的 Vision 流控：只有 REALITY + tcp 能用（后端 validateVLESSFlow） */
+/** VLESS 的 Vision 流控：只有 tcp 上的 REALITY 或普通 TLS 能用（后端 validateVLESSFlow） */
 export const VISION_FLOW = 'xtls-rprx-vision'
-const visionEligible = (nodeType: string, v: FormValues) => nodeType === 'vless' && v.tls === '2' && (v.network || 'tcp') === 'tcp'
+const visionAllowed = (nodeType: string, v: FormValues) => nodeType === 'vless' && (v.tls === '1' || v.tls === '2') && (v.network || 'tcp') === 'tcp'
 
 /**
  * 改了一个协议字段之后的联动默认值。只在 tls / network 变化时动 flow，管理员手动清空的 flow 不会被填回去：
  * - 进入 VLESS + REALITY + tcp 且 flow 为空：默认 xtls-rprx-vision（TLS-in-TLS 特征的缓解，主流客户端都支持）；
- * - 离开这个组合且 flow 是 Vision 系：清空，否则后端 422（Vision 挂在 grpc / ws 上客户端直接报错）
+ *   普通 TLS + tcp 也允许 Vision，但不替管理员选；
+ * - 离开允许 Vision 的组合且 flow 是 Vision 系：清空，否则后端 422（Vision 挂在 grpc / ws 上客户端直接报错）
  */
 export function withProtocolDefaults(nodeType: string, changedPath: string, next: FormValues): FormValues {
   if (nodeType !== 'vless' || (changedPath !== 'tls' && changedPath !== 'network')) return next
   const flow = next.flow ?? ''
-  if (visionEligible(nodeType, next)) return flow ? next : { ...next, flow: VISION_FLOW }
+  if (visionAllowed(nodeType, next)) return flow || next.tls !== '2' ? next : { ...next, flow: VISION_FLOW }
   return flow.startsWith(VISION_FLOW) ? { ...next, flow: '' } : next
 }
 
-/** 不加密时仍允许的传输：走 HTTP，可以挂 CDN（后端 validatePlaintextStream） */
+/** 不加密的 HTTP 类传输：可以挂 CDN（套 CDN 或 TLS 反代后再给用户用） */
 const CDN_NETWORKS = new Set(['ws', 'httpupgrade', 'grpc', 'xhttp'])
+
+/** VLESS 不加密的裸 tcp：放行，但要让管理员知道是明文（后端 protocol.vlessPlaintextTCPWarning 同文） */
+export const VLESS_PLAINTEXT_TCP_NOTICE =
+  'VLESS 裸 tcp 不加密：UUID 和目标地址都是明文，线路上看得见、也容易被识别封锁。只适合 IEPL 专线、国内段这类可信线路；走公网请改用 REALITY，或换 ws / grpc 等传输套 CDN'
 
 /** 协议表单顶部的提示（不是错误，错误以后端 422 为准） */
 export function protocolNotices(nodeType: string, v: FormValues): string[] {
   if (nodeType !== 'vless' && nodeType !== 'vmess') return []
-  const plain = (v.tls ?? '') === '' || v.tls === '0'
-  if (!plain) return []
   const network = v.network || 'tcp'
+  if (nodeType === 'vless' && v.tls === '1' && (network === 'xhttp' || network === 'xhttp-h3')) {
+    return ['VLESS 的普通 TLS 不支持 xhttp 传输，保存会被拒绝：请换 tcp / ws / httpupgrade / grpc / h2，或改用 2 · REALITY']
+  }
+  const plain = (v.tls ?? '') === '' || v.tls === '0'
+  if (plain && network === 'h2') return ['h2 传输必须启用 TLS（VLESS 也可用 REALITY），保存会被拒绝：主流客户端的 h2 出站都要求加密']
+  if (!plain) return []
   if (network === 'tcp' && nodeType === 'vmess') return ['VMess 裸 tcp 特征明显、容易被识别封锁：建议改用 VLESS REALITY，或换 ws / grpc 等传输套 CDN']
-  if (network === 'tcp') return ['不加密的裸 tcp 就是明文代理，保存会被拒绝：VLESS 请选 2 · REALITY，或换 ws / httpupgrade / grpc / xhttp 并套 CDN']
+  // VLESS 明文 tcp 能保存（用户 2026-11-30 定），与后端 vlessPlaintextTCPWarning 同文，保存后后端还会再提示一次
+  if (network === 'tcp') return [VLESS_PLAINTEXT_TCP_NOTICE]
   if (CDN_NETWORKS.has(network)) return ['不加密：需要套 CDN 或 TLS 反代后再给用户用，否则 UUID 和流量在线路上明文可见']
   return []
 }
@@ -579,7 +630,7 @@ export interface BasicForm {
   name: string
   displayName: string
   serverId: string
-  poolId: string
+  poolIds: string[]
   nodeType: string
   host: string
   port: string
@@ -587,20 +638,26 @@ export interface BasicForm {
   country: string
 }
 
-/** 节点池必填的说明：下拉的提示与校验文案同一句 */
-export const NO_POOL_HINT = '选择节点池：不在任何节点池里的节点不服务任何用户'
+/** 权限组必填的说明：选择框的提示与校验文案同一句 */
+export const NO_POOL_HINT = '至少选一个权限组：不在任何权限组里的节点不服务任何用户'
 
-export const emptyBasic = (): BasicForm => ({ name: '', displayName: '', serverId: '', poolId: '', nodeType: '', host: '', port: '443', rate: '1', country: '' })
+/** 节点所属权限组的名字，用「、」连起来；没有返回 null */
+export function poolNamesText(pools: readonly { name: string }[]): string | null {
+  return pools.length === 0 ? null : pools.map((p) => p.name).join('、')
+}
+
+
+export const emptyBasic = (): BasicForm => ({ name: '', displayName: '', serverId: '', poolIds: [], nodeType: '', host: '', port: '443', rate: '1', country: '' })
 
 /** 新建向导第 2 步：这些键的校验错误落在「连接信息」 */
-export const BASIC_STEP_KEYS = ['name', 'country_code', 'server_host', 'server_port', 'server_id', 'pool_id', 'capacity_nodes'] as const
+export const BASIC_STEP_KEYS = ['name', 'country_code', 'server_host', 'server_port', 'server_id', 'pool_ids', 'capacity_nodes'] as const
 
 export function basicFromRow(n: NodeDetail): BasicForm {
   return {
     name: n.name,
     displayName: n.display_name ?? '',
     serverId: n.server_id ?? '',
-    poolId: n.pool_id ?? '',
+    poolIds: n.pools.map((p) => p.id),
     nodeType: n.node_type ?? '',
     host: n.server_host ?? '',
     port: n.server_port ? String(n.server_port) : '',
@@ -614,8 +671,8 @@ export function validateBasic(b: BasicForm, creating: boolean, live = false): Re
   const e: Record<string, string> = {}
   if (!b.name.trim()) e.name = '必填'
   else if ([...b.name.trim()].length > 120) e.name = '不超过 120 字'
-  // 新建必须选节点池（R104）；编辑时节点池在详情『访问』里单独改，协议表单不再校验它
-  if (creating && !b.poolId) e.pool_id = NO_POOL_HINT
+  // 新建必须选权限组（R104）；编辑时权限组在详情『访问』里单独改，协议表单不再校验它
+  if (creating && b.poolIds.length === 0) e.pool_ids = NO_POOL_HINT
   if (creating && !b.nodeType) e.node_type = '选择协议'
   if (live && !b.host.trim()) e.server_host = '必填：在役节点要有对外地址'
   const portTrim = b.port.trim()
@@ -641,7 +698,7 @@ export function createBody(b: BasicForm, config: Record<string, unknown>): Recor
     traffic_rate: Number(b.rate),
     ...(b.serverId ? { server_id: b.serverId } : {}),
     ...(b.port.trim() ? { server_port: Number(b.port) } : {}),
-    ...(b.poolId ? { pool_id: b.poolId } : {}),
+    ...(b.poolIds.length > 0 ? { pool_ids: b.poolIds } : {}),
     ...(b.displayName.trim() ? { display_name: b.displayName.trim() } : {}),
     ...(b.country.trim() ? { country_code: b.country.trim().toUpperCase() } : {}),
   }
@@ -656,7 +713,7 @@ export function patchBody(row: NodeDetail, b: BasicForm, protocol: { changed: bo
   const body: Record<string, unknown> = { row_version: row.row_version }
   if (b.name.trim() !== before.name) body.name = b.name.trim()
   if (b.displayName.trim() !== before.displayName) body.display_name = b.displayName.trim()
-  if (b.poolId !== before.poolId) body.pool_id = b.poolId || null
+  if (!sameIds(b.poolIds, before.poolIds)) body.pool_ids = b.poolIds
   if (b.nodeType !== before.nodeType) body.node_type = b.nodeType
   if (b.host.trim() !== before.host) body.server_host = b.host.trim()
   if (b.port.trim() !== '' && b.port !== before.port) body.server_port = Number(b.port)
@@ -693,17 +750,43 @@ export const clearedSecrets = (fields: readonly ProtocolField[], current: FormVa
 export const MATCH_KINDS = [
   ['domain_suffix', '域名后缀'],
   ['ip_cidr', 'IP 段'],
+  ['geoip', '国家/地区'],
+  ['geosite', '域名分类'],
   ['fallback', '兜底（全部）'],
 ] as const
 export type MatchKind = (typeof MATCH_KINDS)[number][0]
 
-/** matcher 的别名键归一到下拉值（只认可编辑的三种；其余走只读的旧类型） */
+/** matcher 的别名键归一到下拉值（只认可编辑的几种；其余走只读的旧类型） */
 const ALIASES: Readonly<Record<string, MatchKind>> = {
   domain_suffix: 'domain_suffix',
   domain_suffixes: 'domain_suffix',
   ip: 'ip_cidr',
   ip_cidr: 'ip_cidr',
   ip_cidrs: 'ip_cidr',
+  geoip: 'geoip',
+  geosite: 'geosite',
+}
+
+/** 匹配值输入框的提示：国家/地区与域名分类给例子 */
+export const MATCH_PLACEHOLDERS: Readonly<Partial<Record<MatchKind, string>>> = {
+  // 按目标 IP 判断；目标是域名时新版节点按需解析后再比（pdnd-kernel 规则文件「分流规则匹配」一节）
+  geoip: '按目标 IP：如 CN, US；内网填 private',
+  geosite: 'v2fly 分类名，如 google, cn',
+}
+
+const GEOSITE_TOKEN = /^[a-z0-9!._-]{1,64}$/
+
+/**
+ * 国家/地区与域名分类的值：存小写；格式与 Go validGeoIPValue / validGeoSiteValue 同口径
+ * （两位字母代码或 private；分类名可带一个 @属性，各 1–64 个字母、数字或 - ! . _）。不合格返回错误文案
+ */
+function geoValueError(kind: MatchKind, v: string): string {
+  if (kind === 'geoip') return v === 'private' || /^[a-z]{2}$/.test(v) ? '' : `国家/地区填两位代码（如 CN、US）或 private：${v}`
+  if (kind === 'geosite') {
+    const [name = '', attr, extra] = v.split('@')
+    return extra === undefined && GEOSITE_TOKEN.test(name) && (attr === undefined || GEOSITE_TOKEN.test(attr)) ? '' : `域名分类填 v2fly 域名表的分类名（如 google、cn），可带一个 @属性：${v}`
+  }
+  return ''
 }
 
 /** 不再提供新建的旧匹配类型：库里已有的规则只读显示、原样保存 */
@@ -728,6 +811,8 @@ export interface RuleRow {
   /** 界面不编辑启用与备注，保存时原样带回 */
   enabled: boolean
   note: string
+  /** 审计名：填了节点就按订阅统计命中这条规则的次数（不记访问内容），空 = 不审计 */
+  audit: string
   /** 旧匹配类型（或多个匹配键）：matcher 原样保存，界面只读显示 label 与 value */
   legacy?: { label: string; value: string; matcher: Record<string, unknown> }
 }
@@ -736,7 +821,7 @@ const listText = (raw: unknown) => (Array.isArray(raw) ? raw : [raw]).map(String
 
 export function routeToRow(r: Route): RuleRow {
   const entries = Object.entries(r.matcher)
-  const base = { outbound: r.outbound_tag, enabled: r.enabled, note: r.note }
+  const base = { outbound: r.outbound_tag, enabled: r.enabled, note: r.note, audit: r.audit }
   if (entries.length === 0) return { ...base, kind: 'fallback', value: '' }
   const [key, raw] = entries[0]!
   const kind = ALIASES[key]
@@ -754,7 +839,18 @@ export function routeToRow(r: Route): RuleRow {
 }
 
 /** 新加的一条规则：域名后缀走直连 */
-export const newRule = (): RuleRow => ({ kind: 'domain_suffix', value: '', outbound: 'direct', enabled: true, note: '' })
+export const newRule = (): RuleRow => ({ kind: 'domain_suffix', value: '', outbound: 'direct', enabled: true, note: '', audit: '' })
+
+/** 审计名最长字符数，与 Go accesssvc.MaxAuditNameLen 一致 */
+export const MAX_AUDIT_NAME = 32
+
+/** 审计名的错误（与 Go accesssvc.CleanAuditName 一致：去首尾空白后不超过 32 个字符、不含控制字符），没错为 null */
+export function auditNameError(raw: string): string | null {
+  const name = raw.trim()
+  if ([...name].length > MAX_AUDIT_NAME) return `审计名最多 ${MAX_AUDIT_NAME} 个字符`
+  if ([...name].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) return '审计名不能含控制字符'
+  return null
+}
 
 /** 规则行 → PUT 的 routes；优先级按序号 ×10；错误以序号为键。旧类型的 matcher 原样带回 */
 export function rowsToRoutes(rows: readonly RuleRow[]): { routes: Array<Record<string, unknown>>; errors: Record<number, string> } {
@@ -763,15 +859,24 @@ export function rowsToRoutes(rows: readonly RuleRow[]): { routes: Array<Record<s
     let matcher: Record<string, unknown> = {}
     if (r.legacy) matcher = r.legacy.matcher
     else if (r.kind !== 'fallback') {
-      const parts = r.value
+      let parts = r.value
         .split(/[,，\s]+/)
         .map((s) => s.trim())
         .filter(Boolean)
       if (!parts.length) errors[i] = '填匹配值'
+      if (r.kind === 'geoip' || r.kind === 'geosite') {
+        parts = parts.map((p) => p.toLowerCase())
+        for (const p of parts) {
+          const bad = geoValueError(r.kind, p)
+          if (bad) errors[i] ??= bad
+        }
+      }
       matcher = { [r.kind]: parts }
     }
     if (!r.outbound) errors[i] ??= '选择出站'
-    return { priority: (i + 1) * 10, matcher, outbound_tag: r.outbound, enabled: r.enabled, note: r.note.trim() }
+    const auditErr = auditNameError(r.audit)
+    if (auditErr) errors[i] ??= auditErr
+    return { priority: (i + 1) * 10, matcher, outbound_tag: r.outbound, enabled: r.enabled, note: r.note.trim(), audit: r.audit.trim() }
   })
   const lastEnabled = rows.map((r, i) => (r.enabled ? i : -1)).filter((i) => i >= 0)
   rows.forEach((r, i) => {
@@ -789,8 +894,8 @@ export function insertRule(rows: readonly RuleRow[], row: RuleRow): RuleRow[] {
 // ---------------------------------------------------------------------------
 // 出站行（单节点私有出站与全局出站共用；校验与 Go validateRoutingPayload 一致）
 // ---------------------------------------------------------------------------
-/** 可选的出站类型：node_outbounds.type 的 CHECK 去掉内置的 direct / block（它们是固定的两个 tag） */
-export const OUTBOUND_TYPES = ['socks', 'http', 'shadowsocks', 'vmess', 'vless', 'trojan', 'hysteria', 'hysteria2', 'tuic', 'anytls', 'shadowtls', 'wireguard'] as const
+/** 可选的出站类型：只列节点端（pdnd/outbound）真能拨出去的，与 Go routingOutboundTypes 同口径；socks 即 SOCKS5，http 带 tls 即 HTTPS，group 是出站组 */
+export const OUTBOUND_TYPES = ['socks', 'http', 'shadowsocks', 'direct', 'group'] as const
 
 export interface OutboundRow {
   tag: string
@@ -819,6 +924,11 @@ export function rowsToOutbounds(rows: readonly OutboundRow[]): { outbounds: Arra
       errors[i] ??= 'settings 不是合法的 JSON'
     }
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) errors[i] ??= 'settings 必须是 JSON 对象'
+    else if (!(OUTBOUND_TYPES as readonly string[]).includes(o.type)) errors[i] ??= `节点端不支持 ${o.type}，只能用 socks、http、shadowsocks、direct、group`
+    else {
+      const bad = proxySettingsError(o.type, settings as Record<string, unknown>)
+      if (bad) errors[i] ??= bad
+    }
     return { tag, type: o.type, settings }
   })
   return { outbounds, errors }
@@ -842,6 +952,20 @@ export function ruleSummary(r: Route): string {
   const row = routeToRow(r)
   if (row.legacy) return `${row.legacy.label} ${row.legacy.value}`
   return row.kind === 'fallback' ? '兜底（全部）' : `${MATCH_KINDS.find(([k]) => k === row.kind)?.[1]} ${row.value}`
+}
+
+/** 勾选框用的一行短名：备注在前，内容只列前几个值，多出的写「等 N 个」 */
+export function ruleBrief(r: Route, show = 3): string {
+  const row = routeToRow(r)
+  let what: string
+  if (row.kind === 'fallback' && !row.legacy) what = '兜底（全部）'
+  else {
+    const label = row.legacy ? row.legacy.label : MATCH_KINDS.find(([k]) => k === row.kind)?.[1]
+    const values = (row.legacy ? row.legacy.value : row.value).split(/[,；]\s*/).filter(Boolean)
+    const head = values.slice(0, show).join(', ')
+    what = `${label} ${head}${values.length > show ? ` 等 ${values.length} 个` : ''}`
+  }
+  return `${r.note ? `${r.note} · ` : ''}${what} → ${r.outbound_tag}`
 }
 
 // ---------------------------------------------------------------------------
@@ -1011,6 +1135,8 @@ export interface SummaryRow {
   label: string
   value: string
   muted?: boolean
+  /** 后端给的这一项的大白话说明（schema hints），没有就不显示 */
+  hint?: string
 }
 
 /**
@@ -1032,13 +1158,13 @@ export function protocolSummary(schema: ProtocolSchema | undefined, node: Pick<N
   const rows: SummaryRow[] = [...head]
   for (const f of visible) {
     if (f.sensitive) {
-      rows.push({ label: f.label, value: '不回显', muted: true })
+      rows.push({ label: f.label, value: '不回显', muted: true, ...(f.hint ? { hint: f.hint } : {}) })
       continue
     }
     const raw = (values[f.path] ?? '').trim()
     if (!raw) {
       if (f.advanced) continue
-      rows.push({ label: f.label, value: '未设置', muted: true })
+      rows.push({ label: f.label, value: '未设置', muted: true, ...(f.hint ? { hint: f.hint } : {}) })
       continue
     }
     let value = raw
@@ -1052,7 +1178,45 @@ export function protocolSummary(schema: ProtocolSchema | undefined, node: Pick<N
       }
       if (value.length > 60) value = `${value.slice(0, 60)}…`
     }
-    rows.push({ label: f.label, value })
+    rows.push({ label: f.label, value, ...(f.hint ? { hint: f.hint } : {}) })
   }
   return rows
+}
+
+// ---------------------------------------------------------------------------
+// 行内显示 / 隐藏开关（照 Xboard 节点列表的「显示」开关，用户 2026-11-28 定草稿也有）：
+// 在役是开，草稿与已停用是关；打开一律走上线（activate：草稿、已停用都能上，服务器随之就绪），关上走停用；退役没有开关
+// ---------------------------------------------------------------------------
+export interface RowToggle {
+  /** 开关现在是开的（在役） */
+  on: boolean
+  /** 不能点的原因；null = 能点 */
+  reason: string | null
+}
+
+export function rowToggle(n: Pick<NodeRow, 'serving_status' | 'server_id'>): RowToggle | null {
+  if (n.serving_status === 'active') return { on: true, reason: null }
+  if (n.serving_status === 'draft' || n.serving_status === 'disabled') return { on: false, reason: n.server_id == null ? '没绑服务器，先在详情里绑定' : null }
+  return null
+}
+
+// ---------------------------------------------------------------------------
+// 列表行末「⋯」菜单：只放跳转与复制（启停有行内开关，上线、绑定、退役在详情页有检查与确认）
+// ---------------------------------------------------------------------------
+export type NodeRowKey = 'detail' | 'copy' | 'sale' | 'ops'
+
+export interface NodeRowEntry {
+  key: NodeRowKey
+  label: string
+  /** 灰着的原因；null = 能点 */
+  reason: string | null
+}
+
+export function nodeRowEntries(n: Pick<NodeRow, 'node_type' | 'serving_status' | 'allow_standalone_sale'>): NodeRowEntry[] {
+  return [
+    { key: 'detail', label: '打开详情', reason: null },
+    { key: 'copy', label: '复制节点', reason: copyBlock(n) },
+    { key: 'sale', label: n.allow_standalone_sale ? '关闭独立售卖' : '允许独立售卖', reason: n.serving_status === 'retired' ? '已下线的节点不能改' : null },
+    { key: 'ops', label: '身份与操作（绑定、退役）', reason: null },
+  ]
 }

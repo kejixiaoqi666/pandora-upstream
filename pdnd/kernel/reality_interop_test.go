@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -28,7 +29,7 @@ func TestPandoraRealityListenerXrayClientInterop(t *testing.T) {
 	defer targetRaw.Close()
 	targetTLS := testXHTTPServerTLSConfig(t)
 	targetTLS.NextProtos = []string{"h2", "http/1.1"}
-	proxyTarget := &proxyproto.Listener{Listener: targetRaw, Policy: func(net.Addr) (proxyproto.Policy, error) { return proxyproto.REQUIRE, nil }}
+	proxyTarget := &proxyproto.Listener{Listener: targetRaw, ConnPolicy: func(proxyproto.ConnPolicyOptions) (proxyproto.Policy, error) { return proxyproto.REQUIRE, nil }}
 	target := tls.NewListener(proxyTarget, targetTLS)
 	defer target.Close()
 	go func() {
@@ -98,7 +99,10 @@ func TestPandoraRealityListenerXrayClientInterop(t *testing.T) {
 	_ = client.Close()
 	cancel()
 	select {
-	case <-serverDone:
+	case err := <-serverDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("reality listener stopped with %v, want context.Canceled", err)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("reality listener did not stop")
 	}

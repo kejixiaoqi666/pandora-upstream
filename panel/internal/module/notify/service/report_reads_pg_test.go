@@ -13,7 +13,7 @@ func TestDeliveryBacklogPG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m0, err := e.svc.DeliveryCountsByChannel(e.ctx)
+	m0, err := e.svc.DeliveryCountsByChannel(e.ctx, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestDeliveryBacklogPG(t *testing.T) {
 		t.Fatal("OldestReadyAt 应为非 nil")
 	}
 
-	m1, err := e.svc.DeliveryCountsByChannel(e.ctx)
+	m1, err := e.svc.DeliveryCountsByChannel(e.ctx, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,8 +32,14 @@ func TestUsesCertificateAndCertMode(t *testing.T) {
 	if UsesCertificate("socks", socksOff) {
 		t.Fatal("socks tls false")
 	}
-	if UsesCertificate("vless", map[string]any{"tls": true}) {
-		t.Fatal("vless should not use certificate in this layer")
+	if !UsesCertificate("vless", map[string]any{"tls": true}) || !UsesCertificate("vmess", map[string]any{"tls": true}) {
+		t.Fatal("vless / vmess with plain TLS use the certificate")
+	}
+	if UsesCertificate("vless", map[string]any{"tls": true, "security": "reality"}) {
+		t.Fatal("vless REALITY must not use the certificate")
+	}
+	if UsesCertificate("vless", map[string]any{"network": "ws"}) {
+		t.Fatal("vless without tls must not use the certificate")
 	}
 }
 

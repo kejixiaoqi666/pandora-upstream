@@ -2,45 +2,17 @@ package service
 
 import (
 	"context"
-	"unicode/utf8"
+	"strings"
+	"time"
 
 	"github.com/aegispanel/aegis/internal/module/identity/repo"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
 )
 
-// validateBulkFilter 校验并规整批量运营筛选条件。
-func validateBulkFilter(f BulkFilter) (BulkFilter, SubFilter, error) {
-	fields := map[string]string{}
-	query, ok := cleanText(f.Query)
-	if !ok {
-		fields["query"] = "搜索词格式不正确"
-	} else if utf8.RuneCountInString(query) > 200 {
-		fields["query"] = "搜索词最多 200 字"
-	}
-	f.Query = query
-
-	if f.Status != "" && f.Status != StatusActive && f.Status != StatusSuspended && f.Status != StatusBanned {
-		fields["status"] = "不支持的用户状态"
-	}
-	if f.ExpiresWithinDays < 0 || f.ExpiresWithinDays > 365 {
-		fields["expires_within_days"] = "到期天数只能是 1–365"
-	}
-	if f.SubState != "" && f.SubState != "active" && f.SubState != "expired" && f.SubState != "none" {
-		fields["sub_state"] = "订阅状态只能是 active、expired 或 none"
-	}
-	if len(fields) > 0 {
-		return f, SubFilter{}, errs.Invalid(fields)
-	}
-
-	sf := SubFilter{
-		State:             f.SubState,
-		HasLive:           f.HasActiveSub,
-		PlanID:            f.PlanID,
-		ExpiresWithinDays: f.ExpiresWithinDays,
-	}
-	return f, sf, nil
-}
+// 批量运营（预览、导出、群发收件人、批量封禁）与后台用户列表用同一个 UserFilter、同一份校验（userListQuery）
+// 和同一个 repo 查询，列表里圈出的人就是批量操作的那一批。批量运营只多两条自己的规矩：
+// 状态只收 active / suspended / banned，不给状态时也一律不圈已注销账号（占位邮箱不可投递）。
 
 // subIDs 按订阅条件取用户 id 集合与排除标志。
 func (s *Service) subIDs(ctx context.Context, sf SubFilter) (filter bool, ids []uuid.UUID, exclude bool, err error) {
@@ -58,56 +30,93 @@ func (s *Service) subIDs(ctx context.Context, sf SubFilter) (filter bool, ids []
 	return true, ids, exclude, nil
 }
 
-// bulkQuery 校验 BulkFilter 并拼成 repo 查询条件。
-func (s *Service) bulkQuery(ctx context.Context, f BulkFilter) (BulkFilter, repo.BulkQuery, error) {
-	f, sf, err := validateBulkFilter(f)
-	if err != nil {
-		return f, repo.BulkQuery{}, err
+// bulkQuery 校验批量运营的筛选并拼成 repo 查询条件。
+func (s *Service) bulkQuery(ctx context.Context, f UserFilter) (repo.UserListQuery, error) {
+	for _, st := range f.Statuses {
+		if st != StatusActive && st != StatusSuspended && st != StatusBanned {
+			return repo.UserListQuery{}, errs.Invalid(map[string]string{"status": "批量运营的状态只能是 active、suspended 或 banned"})
+		}
 	}
-	subFilter, subIDs, subExclude, err := s.subIDs(ctx, sf)
-	if err != nil {
-		return f, repo.BulkQuery{}, err
+	if len(f.Statuses) == 0 {
+		f.Statuses = liveStatuses()
 	}
-	q := repo.BulkQuery{
-		Status:     f.Status,
-		GroupID:    f.GroupID,
-		SubFilter:  subFilter,
-		SubIDs:     subIDs,
-		SubExclude: subExclude,
-	}
-	if f.Query != "" {
-		q.Pattern = repo.LikePattern(f.Query)
-	}
-	return f, q, nil
+	return s.userListQuery(ctx, f)
 }
 
-func bulkFilterDigest(f BulkFilter) map[string]any {
+// userFilterDigest 是审计用的圈人条件摘要：只列设了的条件，文字去掉首尾空白；空表示没有任何条件。
+func userFilterDigest(f UserFilter) map[string]any {
 	d := map[string]any{}
-	if f.Status != "" {
-		d["status"] = f.Status
+	text := func(key, v string) {
+		if v = strings.TrimSpace(v); v != "" {
+			d[key] = v
+		}
+	}
+	flag := func(key string, v *bool) {
+		if v != nil {
+			d[key] = *v
+		}
+	}
+	when := func(key string, v *time.Time) {
+		if v != nil {
+			d[key] = v.UTC().Format(time.RFC3339)
+		}
+	}
+	text("q", f.Query)
+	if len(f.Statuses) > 0 {
+		d["status"] = f.Statuses
 	}
 	if f.GroupID != nil {
 		d["group_id"] = f.GroupID.String()
 	}
-	if f.Query != "" {
-		d["query"] = f.Query
+	if f.NoGroup {
+		d["group_id"] = "none"
 	}
-	if f.SubState != "" {
-		d["sub_state"] = f.SubState
+	text("sub_state", f.SubState)
+	flag("email_verified", f.EmailVerified)
+	text("email_domain", f.EmailDomain)
+	when("created_from", f.CreatedFrom)
+	when("created_to", f.CreatedTo)
+	when("last_login_from", f.LastLoginFrom)
+	when("last_login_to", f.LastLoginTo)
+	flag("never_logged_in", f.NeverLoggedIn)
+	flag("has_referrer", f.HasReferrer)
+	text("referrer", f.Referrer)
+	if f.InviteesMin > 0 {
+		d["invitees_min"] = f.InviteesMin
 	}
-	if f.HasActiveSub != nil {
-		d["has_active_sub"] = *f.HasActiveSub
-	}
+	flag("has_note", f.HasNote)
+	text("note", f.Note)
 	if f.PlanID != nil {
 		d["plan_id"] = f.PlanID.String()
 	}
-	if f.ExpiresWithinDays > 0 {
-		d["expires_within_days"] = f.ExpiresWithinDays
+	when("expire_from", f.ExpireFrom)
+	when("expire_to", f.ExpireTo)
+	flag("trial", f.Trial)
+	if f.BalanceMin != nil {
+		d["balance_min"] = f.BalanceMin.StringFixed(2)
+	}
+	if f.BalanceMax != nil {
+		d["balance_max"] = f.BalanceMax.StringFixed(2)
+	}
+	if f.TrafficUsedMin != nil {
+		d["traffic_used_min"] = *f.TrafficUsedMin
+	}
+	if f.TrafficUsedMax != nil {
+		d["traffic_used_max"] = *f.TrafficUsedMax
+	}
+	if f.TrafficPctMin != nil {
+		d["traffic_pct_min"] = *f.TrafficPctMin
+	}
+	if f.PaidMin != nil {
+		d["paid_min"] = f.PaidMin.StringFixed(2)
+	}
+	if f.PaidMax != nil {
+		d["paid_max"] = f.PaidMax.StringFixed(2)
 	}
 	return d
 }
 
-// BulkFilterDigest 是审计用的圈人条件摘要（供 notify 群发审计）。
-func BulkFilterDigest(f BulkFilter) map[string]any {
-	return bulkFilterDigest(f)
+// UserFilterDigest 是审计用的圈人条件摘要（供 notify 群发审计）。
+func UserFilterDigest(f UserFilter) map[string]any {
+	return userFilterDigest(f)
 }

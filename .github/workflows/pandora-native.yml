@@ -3,37 +3,38 @@ name: Pandora NativeCore
 on:
   workflow_dispatch:
   push:
-    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
-    branches-ignore: ["dependabot/**"]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
+    branches: [dev, main, feat/ui-redesign]
     paths:
-      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi 与生成它的 proto；面板这边只有协议对照
-      # （check_native_panel_parity.py）读的 protocol 目录。面板前端与内嵌契约归 panel-smoke.yml
+      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi（协议名单 protocols.json 两端共用）与生成它的 proto。
+      # 面板前端与内嵌契约归 panel-smoke.yml
       - "pdnd/**"
       - "nodeapi/**"
       - "proto/**"
-      - "panel/internal/module/node/protocol/**"
       - ".github/workflows/pandora-native.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - ".github/scripts/deadcode.sh"
       - ".github/scripts/pdnd-race-shard.sh"
       - "!**/*.md"
   pull_request:
     paths:
-      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi 与生成它的 proto；面板这边只有协议对照
-      # （check_native_panel_parity.py）读的 protocol 目录。面板前端与内嵌契约归 panel-smoke.yml
+      # 只跟节点端走：pdnd 本身、它 replace 进来的 nodeapi（协议名单 protocols.json 两端共用）与生成它的 proto。
+      # 面板前端与内嵌契约归 panel-smoke.yml
       - "pdnd/**"
       - "nodeapi/**"
       - "proto/**"
-      - "panel/internal/module/node/protocol/**"
       - ".github/workflows/pandora-native.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - ".github/scripts/deadcode.sh"
       - ".github/scripts/pdnd-race-shard.sh"
       - "!**/*.md"
 
-# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+# 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/feat/ui-redesign') && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -42,16 +43,18 @@ permissions:
 # 显式 shell: bash 让 GitHub 用 `bash --noprofile --norc -eo pipefail {0}`，
 # 于是 `go test ... | tee x.log` 按 go test 的状态退出。缺省 shell 没有
 # pipefail，tee 永远成功，首跑时 race 测试的 FAIL 与 DATA RACE 被它吞成绿灯。
+# job 里的 defaults.run 会整个盖掉这里（只写 working-directory 时 shell 退回 bash -e {0}），所以那些 job 再写一遍 shell: bash
 defaults:
   run:
     shell: bash
 
 jobs:
   pdnd-lint:
-    name: pdnd lint (golangci-lint + deadcode) and protocol parity
+    name: pdnd lint (golangci-lint + deadcode)
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -60,20 +63,19 @@ jobs:
           go-version-file: pdnd/go.mod
           cache: false
       # lint 只做类型检查，产物对构建与测试没用，单独一个名字
-      - uses: ./.github/actions/go-cache
+      - id: gocache
+        uses: ./.github/actions/go-cache
         with:
           name: pdnd-lint
           files: |
             pdnd/go.sum
-      # 原先单独一个 job，只要 checkout 与 python3，几秒钟，挂在这里省一台 runner
-      - name: NativeCore and panel protocol parity (capability/schema/serving)
-        working-directory: .
-        run: python3 pdnd/release/check_native_panel_parity.py
       - uses: golangci/golangci-lint-action@v9
         with:
+          # 只有 branch-cache/writers 里的分支写缓存，PR 与别的分支只读（写不写看上面 go-cache 的输出）
+          skip-save-cache: ${{ steps.gocache.outputs.write != 'true' }}
           # 与面板同一版本；配置在 pdnd/.golangci.yml（fork 来的目录整目录排除）。
-          # 下官方预编译包（action 核对校验和），不现编：v2.9.0 起用 Go 1.26 构建
-          version: v2.9.0
+          # 下官方预编译包（action 核对校验和），不现编：v2.15.0 由 Go 1.27 构建，读得了 go 1.26 的模块
+          version: v2.15.0
           # 配置校验要在线拉 JSON schema，偶发超时会把整个 lint 判红；配置写错 golangci-lint run 本身也会报错
           verify: false
           working-directory: pdnd
@@ -84,17 +86,20 @@ jobs:
         run: bash .github/scripts/deadcode.sh pdnd . ./cmd/... ./release/...
 
   # 节点端的 race、vet 与构建、互通测试拆成并行的几个 job（10-21 提速）：原来串在一个 job 里约 12 分钟。
-  # race 分三片：kernel 一个包就要 3.5～5 分钟，按测试名交替分成 kernel-1、kernel-2，其余包一片；每片里仍 -p 1，不因并行加重机器负载、多出偶发失败。
+  # race 分五片：kernel 一个包的测试本身就要 6 分钟上下，按测试耗时均分成三片；其余包原来一片要 5 分多钟
+  # （12-01 量的 46 次，是整个 workflow 最长的 job），按包名轮流分成两片（.github/scripts/pdnd-race-shard.sh）。
+  # 每片里仍 -p 1，不因并行加重机器负载、多出偶发失败
   linux-race:
     name: Linux race (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # kernel 一个包 race 要 3.5～5 分钟，按测试名再分两半（.github/scripts/pdnd-race-shard.sh）
-        shard: [kernel-1, kernel-2, rest]
+        # 同一种的 1..n 片要列全，合起来才是全部测试
+        shard: [kernel-1of3, kernel-2of3, kernel-3of3, rest-1of2, rest-2of2]
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -121,7 +126,7 @@ jobs:
           if-no-files-found: warn
 
   # 跨平台 vet 原先在 linux-vet 里串着跑四个平台（约 4.5 分钟），拆成两片并行。
-  # 别的平台的编译产物对其他 job 没用，不开缓存，免得占 10 GB 的仓库缓存额度
+  # 别的平台的编译产物对其他 job 没用，各片单独一个缓存名（11-30 起开缓存：冷编时是 dev 上最长的 job）
   cross-vet:
     name: Cross-platform build and vet (${{ matrix.targets }})
     runs-on: ubuntu-latest
@@ -131,6 +136,7 @@ jobs:
         targets: ["linux/386 linux/arm", "darwin/arm64 freebsd/amd64"]
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -163,6 +169,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -189,7 +196,14 @@ jobs:
           report="$(go run . --self-check)"
           printf '%s\n' "${report}" | tee native-self-check.json
           grep -q '"status": "ok"' <<<"${report}"
-          grep -q '"capability_count": 13' <<<"${report}"
+          grep -q '"capability_count": 16' <<<"${report}"
+      - name: Build info (16 DNS providers, no cloud-SDK vendors)
+        # DNS-01 托管商只留不带云 SDK 的 16 家：带云 SDK 的五家在时二进制约 47 MB（pdnd/release/size-budget.env）
+        run: |
+          info="$(go run . --build-info)"
+          printf '%s\n' "${info}" | tee native-build-info.json
+          grep -q '"cloudflare"' <<<"${info}"
+          if grep -q '"route53"' <<<"${info}"; then echo "build still contains route53" >&2; exit 1; fi
       - name: Default dependency boundary
         run: |
           # 发布物与全部测试都不许链 sing-box（它在 Go 1.27 下用 go:linkname 取 x/net 的私有符号，链接失败）。
@@ -228,6 +242,7 @@ jobs:
             pdnd/native-stdout-gate.log
             pdnd/native-capabilities.json
             pdnd/native-self-check.json
+            pdnd/native-build-info.json
           if-no-files-found: warn
 
   linux-interop:
@@ -235,6 +250,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -242,9 +258,10 @@ jobs:
         with:
           go-version-file: pdnd/go.mod
           cache: false
+      # 带 interop 标签、-mod=mod 编外部客户端，产物与 linux-vet 不通用：同名时谁先跑完谁写，这里总是现编（约 55 秒）
       - uses: ./.github/actions/go-cache
         with:
-          name: pdnd
+          name: pdnd-interop
           files: |
             pdnd/go.sum
       - name: Process REALITY H3 probe
@@ -256,15 +273,15 @@ jobs:
       - name: External AnyTLS client interoperability
         # Non-race for the same reason: sing-anytls (v0.0.11 and v0.0.13)
         # races between Stream.closeLocally and Stream.Write inside the client.
-        run: go test -mod=readonly -tags interop -run 'TestAnyTLSNativeClientTCPAndUOTUDP$' -count=3 ./kernel
+        run: go test -mod=readonly -tags interop -run 'TestAnyTLS(NativeClientTCPAndUOTUDP|RealityNativeClient)$' -count=3 ./kernel
       - name: External Mihomo interoperability
         # mihomo 是用户最多的客户端：每次都用官方二进制逐协议真连 NativeCore。
         # 下载包的 SHA-256 取自 GitHub release 公布的 digest；升级时版本与哈希成对改（deps-upgrade skill），
         # 并与 subscription-e2e.yml 里同名的 MIHOMO_VERSION / MIHOMO_GZ_SHA256 一起改。
         # 非 race：外部客户端是独立进程，race 只会拖慢。
         env:
-          MIHOMO_VERSION: v1.19.32
-          MIHOMO_GZ_SHA256: 8451100836c9eda194331c2babfad490b2faf30cebc1a04b0e76fd8ac2d35d10
+          MIHOMO_VERSION: v1.19.34
+          MIHOMO_GZ_SHA256: 223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc
         run: |
           set -euo pipefail
           dir="${RUNNER_TEMP}/mihomo"
@@ -293,10 +310,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # kernel 一个包 race 要 3.5～5 分钟，按测试名再分两半（.github/scripts/pdnd-race-shard.sh）
-        shard: [kernel-1, kernel-2, rest]
+        # ARM64 runner 少、排队长，不跟 x64 拆那么细：kernel 两片、其余包一片（.github/scripts/pdnd-race-shard.sh）
+        shard: [kernel-1of2, kernel-2of2, rest-1of1]
     defaults:
       run:
+        shell: bash
         working-directory: pdnd
     steps:
       - uses: actions/checkout@v7
@@ -316,12 +334,12 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: bash ../.github/scripts/pdnd-race-shard.sh "${SHARD}" "arm64-race-${SHARD}.log"
-      # vet 与真机构建只做一次，挂在最短的 kernel-1 片上（rest 片的 race 本身就要 3 分多钟）
+      # vet 与真机构建只做一次，挂在最短的 kernel-1of2 片上（rest 片的 race 本身就要 3 分多钟）
       - name: Native ARM64 vet
-        if: matrix.shard == 'kernel-1'
+        if: matrix.shard == 'kernel-1of2'
         run: go vet -mod=readonly -p 1 ./... | tee arm64-vet.log
       - name: Build and execute NativeCore binary
-        if: matrix.shard == 'kernel-1'
+        if: matrix.shard == 'kernel-1of2'
         env:
           CGO_ENABLED: "0"
           GOOS: linux
@@ -354,9 +372,10 @@ jobs:
         with:
           go-version-file: pdnd/go.mod
           cache: false
+      # build.sh 用 CGO_ENABLED=0、-trimpath 编两个架构，产物与 linux-vet 不通用：同名时总是现编（约 100 秒）
       - uses: ./.github/actions/go-cache
         with:
-          name: pdnd
+          name: pdnd-release
           files: |
             pdnd/go.sum
       - name: Release script toolchain pinning (stub go)
@@ -366,6 +385,18 @@ jobs:
         run: |
           bash pdnd/release/build.sh "$RUNNER_TEMP/pandora-release" ci
           bash pdnd/release/verify.sh "$RUNNER_TEMP/pandora-release" ci
+      - name: Release binary reports its DNS providers
+        run: |
+          test "$(uname -m)" = x86_64
+          info="$("$RUNNER_TEMP/pandora-release/pandora-native-linux-amd64" --build-info)"
+          printf '%s\n' "${info}"
+          grep -q '"cloudflare"' <<<"${info}"
+          if grep -q '"route53"' <<<"${info}"; then echo "release binary still contains route53" >&2; exit 1; fi
+      - name: Binary size budget
+        # 回归守卫：amd64 发布二进制超过 pdnd/release/size-budget.env 的预算就红（预算怎么定、超了怎么办写在那个文件里）
+        run: |
+          bash pdnd/release/check_size_budget_test.sh
+          bash pdnd/release/check_size_budget.sh "$RUNNER_TEMP/pandora-release"
       - name: Isolated staging acceptance
         run: |
           bash pdnd/release/staging-acceptance.sh \

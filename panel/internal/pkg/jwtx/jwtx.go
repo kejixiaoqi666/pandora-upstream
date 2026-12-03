@@ -16,7 +16,7 @@ import (
 // ErrInvalid 表示令牌无法通过校验。
 var ErrInvalid = errors.New("invalid token")
 
-// Domain 区分门户与后台受众。
+// Domain 区分用户端与后台受众。
 type Domain string
 
 const (

@@ -160,7 +160,11 @@ func (p *Provider) do(ctx context.Context, method, pathAndQuery string, body any
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("coinpayments: %s 返回 HTTP %d", opName, resp.StatusCode)
+		body, _ := safehttp.ReadBody(resp.Body)
+		return &provider.HTTPError{
+			Text:   fmt.Sprintf("coinpayments: %s 返回 HTTP %d", opName, resp.StatusCode),
+			Status: resp.StatusCode, Message: provider.GatewayMessage(body),
+		}
 	}
 
 	raw, err := safehttp.ReadBody(resp.Body)
@@ -620,6 +624,12 @@ func (p *Provider) NotificationAck(in provider.AckInput) provider.AckOutput {
 		ContentType: "application/json",
 		Body:        []byte(`{"ok":false}`),
 	}
+}
+
+// Ping 用当前 Client ID 与 Client Secret 签名列一张发票（与查单同一个接口），能列出来就算连通。
+func (p *Provider) Ping(ctx context.Context) (string, error) {
+	var out json.RawMessage
+	return "", p.do(ctx, http.MethodGet, "/api/v2/merchant/invoices?limit=1", nil, true, &out, "查询发票列表")
 }
 
 // QueryPayment 按商户单号查询发票列表并归一化状态。

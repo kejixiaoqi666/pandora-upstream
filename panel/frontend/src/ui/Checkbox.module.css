@@ -24,6 +24,13 @@
   height: 14px;
 }
 
+/* 可视 14px，点击区向外补到约 30px（伪元素在 label 里，点它等于点 label，照样切换） */
+.box::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
 .input {
   appearance: none;
   position: absolute;

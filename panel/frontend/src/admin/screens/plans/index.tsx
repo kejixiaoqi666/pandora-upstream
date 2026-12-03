@@ -1,28 +1,28 @@
 import { useCallback } from 'react'
 import { href, navigate, useHashLocation } from '../../../core/router'
 import type { AdminScreenProps } from '../index'
-import { isDetailTab, isKindFilter, isStatusFilter, type DetailTab } from './model'
+import { isDetailTab, isStatusFilter, type DetailTab } from './model'
 import { PlanDetailPage } from './PlanDetail'
-import { PlanList, type ListState } from './PlanList'
+import { isListKind, PlanList, type ListState } from './PlanList'
 
-/** 地址：/plans、/plans/<id>、/plans/<id>/<prices|pools|versions>；查询串 kind、status、q */
+/** 地址：/plans、/plans/<id>、/plans/<id>/nodes（旧的 prices、pools、versions 落回表单）；查询串 kind（nodes = 独立节点商品）、status、q */
 export default function Plans({ rest }: AdminScreenProps) {
   const location = useHashLocation()
   const kind = location.query.get('kind')
   const status = location.query.get('status')
   const state: ListState = {
-    kind: isKindFilter(kind) ? kind : 'all',
-    status: isStatusFilter(status) ? status : 'all',
+    kind: isListKind(kind) ? kind : 'all',
+    status: isStatusFilter(status) ? status : 'inuse',
     q: location.query.get('q') ?? '',
   }
   const selected = rest[0] ?? null
   const tab: DetailTab = isDetailTab(rest[1]) ? rest[1] : 'overview'
 
-  // 查询串：默认值不写进地址
+  // 查询串：默认值不写进地址（状态缺省是「在用」）
   const query = useCallback(
     (s: ListState) => ({
       kind: s.kind === 'all' ? undefined : s.kind,
-      status: s.status === 'all' ? undefined : s.status,
+      status: s.status === 'inuse' ? undefined : s.status,
       q: s.q || undefined,
     }),
     [],
@@ -52,7 +52,7 @@ export default function Plans({ rest }: AdminScreenProps) {
     <PlanList
       state={state}
       onChange={onChange}
-      onOpen={(id) => navigate(path(id), { query: query(state) })}
+      onOpen={(id, t) => navigate(path(id, t), { query: query(state) })}
     />
   )
 }

@@ -22,7 +22,7 @@ const bulkMailMax = 20000
 
 // BulkMailInput 是后台群发邮件的输入。
 type BulkMailInput struct {
-	Filter  identitysvc.BulkFilter
+	Filter  identitysvc.UserFilter
 	Subject string
 	Body    string
 }
@@ -147,7 +147,7 @@ func (s *Service) SendBulkMail(ctx context.Context, in BulkMailInput) (BulkMailR
 				"queued":                queued,
 				"skipped_by_preference": skipped,
 				"subject":               subject,
-				"filter":                identitysvc.BulkFilterDigest(in.Filter),
+				"filter":                identitysvc.UserFilterDigest(in.Filter),
 			},
 		}); err != nil {
 			return err

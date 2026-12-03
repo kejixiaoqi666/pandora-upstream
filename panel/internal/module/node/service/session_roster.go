@@ -3,6 +3,7 @@ package service
 // 会话的下发状态：配置与名单的对齐、增量与全量的选择、名单成员判定。
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 // rosterState 是一个节点的名单下发状态。
@@ -28,6 +30,11 @@ type rosterState struct {
 	removed map[int64]time.Time
 	// confirmed 是节点确认在用的版本（Hello 报告或 UsersAck ok）；增量只在 confirmed == sent.Version 时发
 	confirmed string
+	// needFull 为真：节点端的名单已丢（节点被配置拿掉，或加进配置时节点端还没有它），在一份全量于节点已在
+	// 已发配置里时真正出队之前，confirmed 一直为空、ok 回执不写它，名单怎么变都只排全量（见 realignRostersLocked）
+	needFull bool
+	// sentAt 只用于诊断：最近不同版本名单出队的时间；重发不清掉等待起点（节点端丢了名单时由 awaitFull 清掉）。
+	sentAt time.Time
 	// 因 UsersAck 失败而强制重发全量（forceFullLocked）的状态：
 	// forceWanted：有一次失败还没用全量回应；排上这个节点的任何一份全量（强制的或新版本的）都清掉它
 	// lastForced：最近一次强制重发的时刻；forceGap：下一次强制重发离 lastForced 至少隔多久（0 = 不用等），
@@ -42,6 +49,9 @@ type rosterState struct {
 // shiftSent 记下真正发出去的一版名单（全量或增量都算）：版本变了才把当前的挪成上一版，并把这次移出的 uid
 // 记进 removed（重新加回的删掉，过了 grace 的清掉）；同一版重发（如回执失败后的全量）不挪，免得把真正的上一版挤掉。
 func (st *rosterState) shiftSent(r *NodeRoster, now time.Time, grace time.Duration) {
+	if st.sent == nil || st.sent.Version != r.Version || st.sentAt.IsZero() {
+		st.sentAt = now
+	}
 	if st.sent != nil && st.sent.Version != r.Version {
 		st.prevSent = st.sent
 		st.noteRemoved(st.sent, r, now, grace)
@@ -108,24 +118,160 @@ func configReleaseID(sorted []NodeConfigDoc) string {
 // applyConfig 收一次配置计算的结果：与节点（将）有的配置有任一不同就排一份全量，否则不发。
 // 序号不比上次大的结果直接丢掉（见 session.go 文件头）。
 func (s *Session) applyConfig(seq uint64, docs []NodeConfigDoc) {
-	want := make(map[uuid.UUID]string, len(docs))
-	for _, d := range docs {
-		want[d.NodeID] = d.SHA256
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if seq <= s.cfgSeq || !s.acceptingLocked() {
 		return
 	}
 	s.cfgSeq = seq
+	docs, ok := s.heldDocsLocked(docs)
+	if !ok {
+		return
+	}
+	want := make(map[uuid.UUID]string, len(docs))
+	for _, d := range docs {
+		want[d.NodeID] = d.SHA256
+	}
+	// 与节点（将）有的一致时也记：重连后 Hello 报的就是这一份，之后有节点暂缓才有完整文档可沿用
+	s.m.rememberDocs(s.serverID, docs)
 	if maps.Equal(want, s.cfgWant) {
 		return
 	}
+	previous := s.cfgWant
 	s.cfgWant = want
 	sorted := slices.Clone(docs)
 	slices.SortFunc(sorted, func(a, b NodeConfigDoc) int { return sessionCmpID(a.NodeID, b.NodeID) })
 	s.putConfigLocked(Outbound{Kind: OutConfig, Config: ServerConfigOut{ReleaseID: configReleaseID(sorted), Nodes: sorted}},
 		maps.Clone(want))
+	s.realignRostersLocked(previous, want)
+}
+
+// heldDocsLocked 处理暂缓的节点（规则集要的数据还没备好，文档里只有 Hold）：只有它保留上一份完整文档，别的节点照新的全量增删改。
+// 先看这条会话里节点端（将）有什么（cfgWant：Hello 报的加本会话排过的），再找文档：
+//   - 节点端没有它的配置：这一份里不带它，等数据备好再上线（不拿缓存的文档把新机器上没在跑的节点拉起来）。
+//   - 节点端的摘要与这个进程给这台服务器排过的那份相同：沿用那一份（节点照旧跑，回执与重装都按那份）。
+//   - 否则（面板重启后没有文档、缓存已淘汰、重连后节点端报的是另一版）：重现不出节点端那份，带别的版本会把它换掉、
+//     不带又会让节点端停掉它，只能整台这一轮不发（ok=false），节点照旧跑现有配置；数据备好后会再重算一轮。
+func (s *Session) heldDocsLocked(docs []NodeConfigDoc) ([]NodeConfigDoc, bool) {
+	if !slices.ContainsFunc(docs, func(d NodeConfigDoc) bool { return d.Hold }) {
+		return docs, true
+	}
+	last := s.m.lastDocsOf(s.serverID)
+	out := make([]NodeConfigDoc, 0, len(docs))
+	for _, d := range docs {
+		if !d.Hold {
+			out = append(out, d)
+			continue
+		}
+		running, ok := s.cfgWant[d.NodeID]
+		if !ok {
+			continue
+		}
+		if prev, ok := last[d.NodeID]; ok && prev.SHA256 == running {
+			out = append(out, prev)
+			continue
+		}
+		s.log(context.Background()).Warn("暂缓的节点在跑的配置本进程重现不出，这台服务器这一轮整台不发配置，等数据备好",
+			zap.String("node_id", d.NodeID.String()))
+		return nil, false
+	}
+	return out, true
+}
+
+// lastDocsOfflineTTL 是服务器全部机器断线后，它的整份文档还留多久（留着是为了重连后暂缓的节点有文档可沿用）。
+// 过期的在下一台服务器断线时清掉，之后这台重连时暂缓的节点走「重现不出」（整台这一轮不发），不影响在线会话。
+const lastDocsOfflineTTL = 30 * time.Minute
+
+// serverDocs 是一台服务器最近一次排进下发的整份文档；offlineAt 非零是这台服务器全部机器断线的时刻。
+type serverDocs struct {
+	byNode    map[uuid.UUID]NodeConfigDoc
+	offlineAt time.Time
+}
+
+// rememberDocs 记下这台服务器节点（将）有的整份文档（整份替换：拿掉的节点随之忘掉）。
+func (m *Sessions) rememberDocs(serverID uuid.UUID, docs []NodeConfigDoc) {
+	byNode := make(map[uuid.UUID]NodeConfigDoc, len(docs))
+	for _, d := range docs {
+		byNode[d.NodeID] = d
+	}
+	m.docsMu.Lock()
+	defer m.docsMu.Unlock()
+	if m.lastDocs == nil {
+		m.lastDocs = map[uuid.UUID]serverDocs{}
+	}
+	m.lastDocs[serverID] = serverDocs{byNode: byNode}
+}
+
+// lastDocsOf 返回这台服务器最近一次排进下发的整份文档（只读，调用方不改）。
+func (m *Sessions) lastDocsOf(serverID uuid.UUID) map[uuid.UUID]NodeConfigDoc {
+	m.docsMu.Lock()
+	defer m.docsMu.Unlock()
+	return m.lastDocs[serverID].byNode
+}
+
+// forgetDocs 丢掉这台服务器的文档（删除、退役、整台吊销：Tombstone）。
+func (m *Sessions) forgetDocs(serverID uuid.UUID) {
+	m.docsMu.Lock()
+	defer m.docsMu.Unlock()
+	delete(m.lastDocs, serverID)
+}
+
+// docsOffline 记下这台服务器全部机器断线，并清掉断线超过 lastDocsOfflineTTL 的，lastDocs 不随服务器数只增不减。
+func (m *Sessions) docsOffline(serverID uuid.UUID) {
+	now := m.now()
+	m.docsMu.Lock()
+	defer m.docsMu.Unlock()
+	if e, ok := m.lastDocs[serverID]; ok {
+		e.offlineAt = now
+		m.lastDocs[serverID] = e
+	}
+	for id, e := range m.lastDocs {
+		if !e.offlineAt.IsZero() && now.Sub(e.offlineAt) > lastDocsOfflineTTL {
+			delete(m.lastDocs, id)
+		}
+	}
+}
+
+// realignRostersLocked 让名单状态跟着配置里的节点集合走。
+// 节点从配置里拿掉时（能力门跳过、文档生成失败等），节点端停掉入站、连同内核用户表和本地镜像一起丢掉；之后再加回来，
+// 节点端是带空名单新建的，不会自己发 resync，名单又没变时 applyRosters 也不会再发，全体用户认证失败。
+// 所以拿掉和加回时都置 needFull（作废确认版本、撤掉没发出的名单），加回时名单已算好就排一份全量；还没算好（只有 Hello
+// 报的版本）就清掉 latestVersion，让下一次名单计算按新版本发全量。needFull 期间迟到的 ok 回执不写 confirmed，
+// 否则全量会被当成「节点已有」撤掉、或降成增量。全量先撤后排，保证排在这次配置后面（节点端对先到的全量另有占位节点兜着）。
+func (s *Session) realignRostersLocked(previous, want map[uuid.UUID]string) {
+	for id := range previous {
+		if _, ok := want[id]; ok {
+			continue
+		}
+		if st := s.nodes[id]; st != nil {
+			st.awaitFull()
+			s.dropRosterLocked(id)
+		}
+	}
+	for id := range want {
+		if _, ok := previous[id]; ok {
+			continue
+		}
+		st := s.nodes[id]
+		if st == nil {
+			continue
+		}
+		st.awaitFull()
+		s.dropRosterLocked(id)
+		if st.latest != nil {
+			s.putRosterLocked(id, Outbound{Kind: OutUsersFull, Roster: st.latest})
+		} else {
+			st.latestVersion = ""
+		}
+	}
+}
+
+// awaitFull 记下节点端已没有名单：作废确认版本，等一份全量；等待起点也清掉，补发的全量出队时重新记（同版本也记）。
+func (st *rosterState) awaitFull() {
+	st.needFull = true
+	st.confirmed = ""
+	st.forceWanted = false
+	st.sentAt = time.Time{}
 }
 
 // applyRosters 收一次名单计算的结果（这台服务器每个该跑的节点一份）：逐节点比对，只发变了的。
@@ -226,6 +372,17 @@ func (s *Session) HandleUsersAck(a UsersAck) {
 		return
 	}
 	if a.OK {
+		if st.needFull {
+			// 节点端丢掉名单之前的回执：节点手里已没有这一版
+			return
+		}
+		if st.sent != nil && st.sent.Version == a.Version && st.confirmed != a.Version && !st.sentAt.IsZero() {
+			s.lastUsersAckAt = s.m.now()
+			s.lastUsersAck = s.lastUsersAckAt.Sub(st.sentAt)
+			if s.lastUsersAck < 0 {
+				s.lastUsersAck = 0
+			}
+		}
 		st.confirmed = a.Version
 		st.forceGap = 0
 		st.forceWanted = false
@@ -301,4 +458,19 @@ func (s *Session) configAckExpected(nodeID uuid.UUID, sha string) bool {
 	defer s.mu.Unlock()
 	want, ok := s.cfgSent[nodeID]
 	return ok && want == sha
+}
+
+// resendRuleSets 在节点回执 rule_set_missing 时调：把这个节点已发配置引用的规则集当成节点没有，排一条 RuleSets 补发。
+// 节点收到后立即重装因缺规则集失败的配置（pdnd onRuleSets）；节点端同一条流上同一版配置的失败只报一次，不会来回重发。
+func (s *Session) resendRuleSets(nodeID uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sets := s.cfgSentSets[nodeID]
+	if !s.ruleSetsV1 || len(sets) == 0 {
+		return
+	}
+	for _, rs := range sets {
+		delete(s.ruleSetsSent, rs.SHA256)
+	}
+	s.pushLocked(&outItem{msg: Outbound{Kind: OutRuleSets, RuleSets: sets}, plain: true})
 }

@@ -16,7 +16,7 @@ type HistoryItem struct {
 	At    time.Time
 }
 
-// Wallet 是门户「我的余额」：余额与最近 100 条明细。
+// Wallet 是用户端「我的余额」：余额与最近 100 条明细。
 type Wallet struct {
 	Balance decimal.Decimal
 	History []HistoryItem
@@ -53,7 +53,38 @@ func (s *Service) Balances(ctx context.Context, userIDs []uuid.UUID) (map[uuid.U
 	return out, nil
 }
 
-// MyWallet 返回 ctx 登录主体（门户用户）的余额与明细；没有主体回 errs.Unauthorized。
+// HeldBalances 批量返回一批用户被待付订单冻结的余额（一条 SQL）；每个请求的 ID 都有值，没有冻结科目的是 0。
+func (s *Service) HeldBalances(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	out := make(map[uuid.UUID]decimal.Decimal, len(userIDs))
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	for _, id := range userIDs {
+		out[id] = decimal.Zero
+	}
+	got, err := s.repo.UserBalances(ctx, string(UserBalanceHold), userIDs)
+	if err != nil {
+		return nil, err
+	}
+	for id, bal := range got {
+		out[id] = bal
+	}
+	return out, nil
+}
+
+// UserIDsByBalance 按可用余额区间圈人（后台用户列表的余额筛选），lo、hi 是闭区间、哪端为 nil 就不限那端。
+// 没有科目的用户余额是 0：区间含 0 时返回「区间外」的用户并让调用方排除（exclude = true），
+// 否则返回「区间内」的用户让调用方只保留；这样两种情形都只需列出有科目的人里较少的一边。
+func (s *Service) UserIDsByBalance(ctx context.Context, lo, hi *decimal.Decimal) (ids []uuid.UUID, exclude bool, err error) {
+	if lo == nil && hi == nil {
+		return []uuid.UUID{}, true, nil // 没有限制：不排除任何人
+	}
+	zeroIn := (lo == nil || !lo.IsPositive()) && (hi == nil || !hi.IsNegative())
+	ids, err = s.repo.UserIDsByBalance(ctx, string(UserBalance), lo, hi, zeroIn)
+	return ids, zeroIn, err
+}
+
+// MyWallet 返回 ctx 登录主体（用户端用户）的余额与明细；没有主体回 errs.Unauthorized。
 func (s *Service) MyWallet(ctx context.Context) (Wallet, error) {
 	p, err := principal(ctx)
 	if err != nil {

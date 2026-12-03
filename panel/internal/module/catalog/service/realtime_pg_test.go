@@ -17,7 +17,7 @@ func (rtFakePoolGuard) MarkUsersChanged(context.Context)                       {
 
 // expectCreatedAndPublished 认领新建并发布一个套餐的推送。CreatePlan 带发布是一个事务，
 // 同一事务里同一行只发第一次登记的那条（去重键 topic + id），所以发布时对版本与套餐行的 UPDATE
-// 被同事务里先登记的 INSERT 吸收：公共频道只有 plans、plan_versions、prices 三条 INSERT，门户据此重拉。
+// 被同事务里先登记的 INSERT 吸收：公共频道只有 plans、plan_versions、prices 三条 INSERT，用户端据此重拉。
 func expectCreatedAndPublished(t *testing.T, spy *rtSpy, planID uuid.UUID) {
 	t.Helper()
 	spy.expect(t, realtime.ChannelPublic(), realtime.TopicPlans, map[string]any{
@@ -80,26 +80,6 @@ func TestRealtimeCatalogUpdatePricesAndPools(t *testing.T) {
 		ExpectedRowVersion: updated.RowVersion,
 		PoolIDs:            []uuid.UUID{poolID},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	spy.expect(t, realtime.ChannelPublic(), realtime.TopicPlans, map[string]any{
-		"table": rtTablePlans, "op": realtime.OpUpdate, "id": p.ID.String(),
-	})
-}
-
-func TestRealtimeCatalogArchivePlan(t *testing.T) {
-	e, ctx := newEnvCommitted(t)
-	pub, spy := newRTSpy(t, realtime.ChannelPublic(), realtime.ChannelAdmin())
-	e.svc.UseRealtime(pub)
-
-	ctx, _ = seedAdmin(t, ctx, e)
-	p := publishedPlan(t, ctx, e, publishedPlanOpts{})
-
-	expectCreatedAndPublished(t, spy, p.ID)
-
-	_, err := e.svc.ArchivePlan(ctx, p.ID, p.RowVersion)
 	if err != nil {
 		t.Fatal(err)
 	}

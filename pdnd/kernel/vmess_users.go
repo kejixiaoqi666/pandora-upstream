@@ -100,5 +100,5 @@ func (a *vmessAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 func (a *vmessAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 
 func (a *vmessAdapter) addTraffic(u core.User, up, down int64) {
-	a.sessions.add(u.ID, up, down)
+	a.sessions.add(u, up, down)
 }

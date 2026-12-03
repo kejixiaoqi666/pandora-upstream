@@ -27,7 +27,7 @@ func regionText(loc geoip.Location) string {
 		segs = append(segs, v)
 	}
 	out := strings.Join(segs, " ")
-	// servers.region 库里限 64 字（CHECK），超长截断，免得接入事务因地区名失败
+	// 与后台录入的地区文本同一上限（64 字），超长截断；之后经 parseServerRegion 规整成代码与城市
 	if r := []rune(out); len(r) > serverRegionMax {
 		out = strings.TrimSpace(string(r[:serverRegionMax]))
 	}

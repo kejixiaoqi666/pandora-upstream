@@ -1,9 +1,11 @@
 package node
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -46,9 +48,6 @@ func (n *Node) applyConfig(cfg map[string]any, nodeType string) error {
 	}
 	err := n.applyConfigOnce(cfg, nodeType)
 	n.lastApplyErr = err
-	if err == nil {
-		n.fileCertNotAfter = fileCertNotAfter(cfg)
-	}
 	return err
 }
 
@@ -59,17 +58,44 @@ func (n *Node) applyConfigOnce(cfg map[string]any, nodeType string) error {
 	}
 	previous := n.activeConfig
 	previousType := n.nodeType
+	n.hotRouting = false
 	previousUsers := make([]core.User, 0, len(n.known))
 	for _, user := range n.known {
 		previousUsers = append(previousUsers, user)
 	}
+	nextChain, err := parseChain(cfg)
+	if err != nil {
+		return err
+	}
+	previousChain := n.chain
+
+	// 只有分流（outbounds、routes、final）变了、入站本身的参数一个字没变：只热换分流，不重建入站，
+	// 在线连接不断、用户表不动。Build 在换之前整份校验，分流被拒时旧分流原样保留。
+	if n.started && previous != nil && previousType == strings.TrimSpace(nodeType) && routingOnlyChange(previous, snapshot) {
+		routing, err := parseRouting(cfg, n.ruleSets)
+		if err != nil {
+			return err
+		}
+		if err := n.kernel.SetRouting(n.tag, routing); err != nil {
+			return err
+		}
+		// 链式成员有增减：只增删别名账号，本人与在线连接不动
+		if err := n.switchChain(nextChain, previousUsers); err != nil {
+			return err
+		}
+		n.activeConfig = snapshot
+		n.hotRouting = true
+		return nil
+	}
 
 	prepared := n.prepareInstallUsers()
+	n.chain = nextChain
 	if err := n.installConfig(cfg, nodeType, prepared); err != nil {
+		n.chain = previousChain
 		var applyErr *core.ConfigApplyError
 		if errors.As(err, &applyErr) && applyErr.PreviousPreserved {
 			if len(previousUsers) > 0 {
-				if restoreErr := n.kernel.AddUsers(n.tag, previousUsers); restoreErr != nil {
+				if restoreErr := n.kernel.AddUsers(n.tag, n.chain.expand(previousUsers)); restoreErr != nil {
 					n.markInboundLost()
 					return errors.Join(err, fmt.Errorf("restore previous users: %w", restoreErr))
 				}
@@ -84,7 +110,7 @@ func (n *Node) applyConfigOnce(cfg map[string]any, nodeType string) error {
 			return errors.Join(err, fmt.Errorf("restore previous config: %w", restoreErr))
 		}
 		if len(previousUsers) > 0 {
-			if restoreErr := n.kernel.AddUsers(n.tag, previousUsers); restoreErr != nil {
+			if restoreErr := n.kernel.AddUsers(n.tag, n.chain.expand(previousUsers)); restoreErr != nil {
 				n.markInboundLost()
 				return errors.Join(err, fmt.Errorf("restore previous users: %w", restoreErr))
 			}
@@ -116,19 +142,24 @@ func (n *Node) installConfig(cfg map[string]any, nodeType string, prepared *prep
 		return errInvalidPort(port)
 	}
 
+	listen, err := listenIPFrom(cfg)
+	if err != nil {
+		return err
+	}
 	inbound := &core.InboundConfig{
 		Tag:      n.tag,
 		Protocol: protocol,
+		Listen:   listen,
 		Port:     port,
 		Raw:      cfg,
 	}
-	routing, err := parseRouting(cfg)
+	routing, err := parseRouting(cfg, n.ruleSets)
 	if err != nil {
 		return err
 	}
 	n.registerInboundOwner()
 	if prepared != nil {
-		if err := n.kernel.ApplyInboundWithUsers(inbound, routing, prepared.users); err != nil {
+		if err := n.kernel.ApplyInboundWithUsers(inbound, routing, n.chain.expand(prepared.users)); err != nil {
 			if !isUsersPreloadError(err) {
 				return err
 			}
@@ -158,7 +189,7 @@ func cloneConfigMap(cfg map[string]any) (map[string]any, error) {
 //
 // 面板不下发这两个键时返回 nil，表示「这个节点没配分流」，
 // 与「配了一份空的」不同：前者保持默认直出，后者会清掉已有规则。
-func parseRouting(cfg map[string]any) (*core.Routing, error) {
+func parseRouting(cfg map[string]any, sets *ruleSetStore) (*core.Routing, error) {
 	outsRaw, outsPresent := cfg["outbounds"]
 	routesRaw, routesPresent := cfg["routes"]
 	_, finalPresent := cfg["final"]
@@ -182,6 +213,11 @@ func parseRouting(cfg map[string]any) (*core.Routing, error) {
 	}
 
 	r := &core.Routing{}
+	ruleSets, err := parseRuleSets(cfg, sets)
+	if err != nil {
+		return nil, err
+	}
+	r.RuleSets = ruleSets
 	if finalValue, present := cfg["final"]; present {
 		final, ok := finalValue.(string)
 		if !ok {
@@ -228,6 +264,14 @@ func parseRouting(cfg map[string]any) (*core.Routing, error) {
 				return nil, fmt.Errorf("routes[%d].matcher 必须是对象", index)
 			}
 		}
+		// audit 是审计编号（audit_v1）；不认识这个键的旧版节点端照常忽略，所以面板不按能力分文档。
+		if rawAudit, present := m["audit"]; present {
+			id, okAudit := confnum.Int64(rawAudit)
+			if !okAudit || id <= 0 {
+				return nil, fmt.Errorf("routes[%d].audit 必须是正整数", index)
+			}
+			rt.Audit = id
+		}
 		r.Routes = append(r.Routes, rt)
 	}
 	if len(r.Outbounds) == 0 && len(r.Routes) == 0 {
@@ -243,4 +287,51 @@ func errInvalidPort(port int) error {
 func intFrom(m map[string]any, key string) int {
 	n, _ := confnum.Int(m[key])
 	return n
+}
+
+// routingKeys 是配置里只属于分流的键（parseRouting 读的这些与链式组）；其余键都属于入站本身。
+var routingKeys = map[string]bool{"outbounds": true, "routes": true, "final": true, "chain": true, "rule_sets": true}
+
+// routingOnlyChange 报告 next 与 prev 是不是只在分流上不同。两份都是 cloneConfigMap 的结果（同一种数字类型），
+// 去掉分流键后按 JSON 规范序列化（键有序）比较。
+func routingOnlyChange(prev, next map[string]any) bool {
+	a, errA := inboundPart(prev)
+	b, errB := inboundPart(next)
+	return errA == nil && errB == nil && bytes.Equal(a, b)
+}
+
+// listenIPFrom 读入站监听地址 listen_ip：IP 字面量（IPv4 映射地址按 IPv4），不收组播与带 zone 的地址；
+// 不给、null、空串或 0.0.0.0 / :: 都是全部地址（返回空串）。它是入站键，改了要重建入站。
+func listenIPFrom(cfg map[string]any) (string, error) {
+	raw, present := cfg["listen_ip"]
+	if !present || raw == nil {
+		return "", nil
+	}
+	text, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("listen_ip 必须是字符串")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", nil
+	}
+	addr, err := netip.ParseAddr(text)
+	if err != nil || addr.Zone() != "" || addr.IsMulticast() {
+		return "", fmt.Errorf("listen_ip 不是可用的 IP 地址: %q", text)
+	}
+	addr = addr.Unmap()
+	if addr.IsUnspecified() {
+		return "", nil
+	}
+	return addr.String(), nil
+}
+
+func inboundPart(cfg map[string]any) ([]byte, error) {
+	m := make(map[string]any, len(cfg))
+	for k, v := range cfg {
+		if !routingKeys[k] {
+			m[k] = v
+		}
+	}
+	return json.Marshal(m)
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 到期与续费的端到端（nodesim 节点夹具）：
 #
-#   开通 → 到期（worker 的 subscription:expire 每分钟扫描）→ 订阅链接只剩提示节点、门户仍列出且不许换链 →
-#   续费（同套餐人工单落在原订阅）→ 真实节点回来、链接不变；门户同套餐新购 409。
+#   开通 → 到期（worker 的 subscription:expire 每分钟扫描）→ 订阅链接只剩提示节点、用户端仍列出且不许换链 →
+#   续费（同套餐人工单落在原订阅）→ 真实节点回来、链接不变；用户端同套餐新购 409。
 #   后台开别的套餐 → 原订阅换套餐（链接不变）；重置链接换 proxy_uuid（旧链接 404），10 分钟内再重置 429。
 #   每一步都核对 nodesim 收到的名单（proxy_uuid 在或不在）；收尾断言模拟器 errors=0，优雅停 nodesim。
 #   夹具（池、服务器、节点、套餐）都经后台 API 建，节点由 nodesim 接入后 activate。
@@ -11,7 +11,7 @@
 #   - 第 3 节把订阅/配额周期挪到过去：真等一个月不现实；且 SQL 改周期本身不会触发名单下发，
 #     配合 wait_roster absent 才能证明是到期扫描触发的下线。
 #   - 读 subscriptions.proxy_uuid、subscription_id、plan_id、订单 kind、事件与 quota、fetch_log：
-#     断言库内事实，无对应只读门户接口或比 SQL 更稳。
+#     断言库内事实，无对应只读用户端接口或比 SQL 更稳。
 #
 # 环境变量：
 #   ADM、PUB、PSQL、ADMIN_EMAIL、ADMIN_PASS（必填）
@@ -117,9 +117,7 @@ admin_auth() {
     -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASS\"}"
   local login_tok
   login_tok=$(json_get "$HTTP_BODY" access_token)
-  expect_http 200 POST "$ADM/v1/auth/reauth" -H "Authorization: Bearer $login_tok" \
-    -H 'Content-Type: application/json' -d "{\"password\":\"$ADMIN_PASS\"}"
-  AH="Authorization: Bearer $(json_get "$HTTP_BODY" access_token)"
+  AH="Authorization: Bearer $login_tok"
 }
 
 register_user() {
@@ -334,7 +332,7 @@ is_uuid "$SERVER_ID" || die "server id invalid"
 
 expect_http 201 POST "$ADM/v1/nodes" -H "$AH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: exp-node-$STAMP" \
-  -d "{\"name\":\"exp-$STAMP-n1\",\"server_id\":\"$SERVER_ID\",\"pool_id\":\"$POOL_ID\",\"node_type\":\"shadowsocks\",\"server_host\":\"exp-$STAMP.example.test\",\"server_port\":22001,\"traffic_rate\":1,\"display_name\":\"Expiry Line $STAMP\",\"protocol_config\":{\"cipher\":\"$CIPHER\"}}"
+  -d "{\"name\":\"exp-$STAMP-n1\",\"server_id\":\"$SERVER_ID\",\"pool_ids\":[\"$POOL_ID\"],\"node_type\":\"shadowsocks\",\"server_host\":\"exp-$STAMP.example.test\",\"server_port\":22001,\"traffic_rate\":1,\"display_name\":\"Expiry Line $STAMP\",\"protocol_config\":{\"cipher\":\"$CIPHER\"}}"
 NODE_ID=$(json_get "$HTTP_BODY" id)
 NODE_ROW_VERSION=$(json_get "$HTTP_BODY" row_version)
 is_uuid "$NODE_ID" || die "node id invalid"
@@ -442,18 +440,18 @@ assert_eq "$(db "SELECT count(*) FROM subscription_fetch_log WHERE subscription_
 
 expect_http 200 GET "$PUB/v1/me/subscription-links" -H "$UH"
 json_check "$HTTP_BODY" "len(d['links']) == 1 and d['links'][0]['expired'] is True and d['links'][0]['url'] == '$LINK'" \
-  "portal still lists the same link, marked expired"
+  "customer still lists the same link, marked expired"
 expect_http 409 POST "$PUB/v1/me/subscriptions/$SUB_ID/rotate" -H "$UH"
 ok "link rotation is refused while expired"
 expect_http 200 GET "$PUB/v1/me/subscriptions" -H "$UH"
 json_check "$HTTP_BODY" "any(s['id'] == '$SUB_ID' and s['status'] == 'expired' and s['renewable'] is True for s in d['subscriptions'])" \
-  "portal shows the expired subscription as renewable"
+  "customer shows the expired subscription as renewable"
 
 #-------------------------------------------------------------------------------
 sec "4. 续费：原订阅恢复，链接不变"
 expect_http 409 POST "$PUB/v1/orders" -H "$UH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: exp-same-plan-$STAMP" -d "{\"plan_id\":\"$PLAN\",\"price_id\":\"$PRICE\"}"
-ok "portal same-plan purchase is refused (renew instead)"
+ok "customer same-plan purchase is refused (renew instead)"
 manual_order "$USER_ID" "$PLAN" "$PRICE" renew "{\"kind\":\"renew\",\"subscription_id\":\"$SUB_ID\"}"
 assert_eq "$(db "SELECT count(*) FROM subscriptions WHERE user_id='$USER_ID'")" 1 "same-plan manual order renewed in place"
 assert_eq "$(db "SELECT status FROM subscriptions WHERE id='$SUB_ID'")" active "subscription is active again"
@@ -495,7 +493,7 @@ roster_has "$PROXY_UUID" || die "user not on roster after plan change"
 ok "user still on node roster after plan change (same pool)"
 
 #-------------------------------------------------------------------------------
-sec "6. 重置订阅链接：节点密码一起换，门户按份限频"
+sec "6. 重置订阅链接：节点密码一起换，用户端按份限频"
 register_user "exp2_${STAMP}@example.com"
 USER2="$REG_USER_ID"
 UH2="$REG_UH"

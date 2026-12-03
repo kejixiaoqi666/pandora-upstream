@@ -91,7 +91,7 @@ func (r *Repo) ActiveUsersByDay(ctx context.Context, tz string, from, to time.Ti
 		  SELECT to_char((f.fetched_at AT TIME ZONE ?)::date, 'YYYY-MM-DD') AS day, s.user_id
 		    FROM subscription_fetch_log f
 		    JOIN subscriptions s ON s.id = f.subscription_id
-		   WHERE f.result = 'ok' AND f.fetched_at >= ? AND f.fetched_at < ?
+		   WHERE f.result = 'ok' AND f.fetched_at >= ? AND f.fetched_at < ? AND NOT f.ops
 		  UNION
 		  SELECT to_char(u.day, 'YYYY-MM-DD') AS day, s.user_id
 		    FROM subscription_usage_daily u
@@ -105,6 +105,26 @@ func (r *Repo) ActiveUsersByDay(ctx context.Context, tz string, from, to time.Ti
 	}
 	if out == nil {
 		return []ActiveUsersDayRow{}, nil
+	}
+	return out, nil
+}
+
+// ExpiringRow 是一份快到期的生效订阅。
+type ExpiringRow struct {
+	ID        uuid.UUID `gorm:"column:id"`
+	PeriodEnd time.Time `gorm:"column:current_period_end"`
+}
+
+// ExpiringLive 一条 SQL 列出周期在 (now, until] 内结束的生效订阅（status=active、续费窗口没关），按到期时间升序；走 subscriptions_active_end_idx。
+func (r *Repo) ExpiringLive(ctx context.Context, now, until time.Time) ([]ExpiringRow, error) {
+	var out []ExpiringRow
+	err := r.d.Conn(ctx).Raw(`
+		SELECT id, current_period_end
+		  FROM subscriptions
+		 WHERE status = 'active' AND renewal_closed_at IS NULL AND NOT activation_pending AND current_period_end > ? AND current_period_end <= ?
+		 ORDER BY current_period_end`, now, until).Scan(&out).Error
+	if err != nil {
+		return nil, mapErr(err)
 	}
 	return out, nil
 }

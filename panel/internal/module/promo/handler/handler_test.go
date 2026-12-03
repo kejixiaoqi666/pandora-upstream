@@ -87,10 +87,9 @@ func newEngine(svc Service, p *authn.Principal) *gin.Engine {
 	}
 	pass := func(c *gin.Context) { c.Next() }
 	kit := route.Kit{
-		RequireAuth:  pass,
-		RecentReauth: pass,
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: pass,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	h := New(svc)
 	h.RegisterAdmin(e.Group("/v1"), kit)

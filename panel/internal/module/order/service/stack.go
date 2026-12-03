@@ -11,10 +11,10 @@ import (
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 )
 
-// ActionStackCreated 是门户建叠加单的审计动作。
+// ActionStackCreated 是用户端建叠加单的审计动作。
 const ActionStackCreated = "subscription.stack_created"
 
-// stackDraft 是一张叠加单的输入（门户与后台人工单共用）。调用方已锁住 Sub。
+// stackDraft 是一张叠加单的输入（用户端与后台人工单共用）。调用方已锁住 Sub。
 type stackDraft struct {
 	Sub      subsvc.Subscription
 	PriceID  *uuid.UUID // nil 取套餐唯一的在售价
@@ -94,9 +94,9 @@ func (s *Service) placeStack(ctx context.Context, d stackDraft) (Created, model.
 	})
 }
 
-// CreateStackOrder 门户叠加（POST /v1/me/subscriptions/{id}/stack）。
+// CreateStackOrder 用户端叠加（POST /v1/me/subscriptions/{id}/stack）。
 func (s *Service) CreateStackOrder(ctx context.Context, in StackOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}

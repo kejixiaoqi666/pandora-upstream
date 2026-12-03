@@ -27,15 +27,42 @@ type fakeOpsSubs struct {
 	admin       map[uuid.UUID]AdminUserSubs
 	adminCalls  int
 	adminIDs    [][]uuid.UUID
+	nodeUIDs    map[uuid.UUID][]int64
+	trials      []uuid.UUID
+	trafficIDs  []uuid.UUID
+	lastTraffic TrafficFilter
+	trafficUsed map[uuid.UUID]int64
+	holdings    map[uuid.UUID]PurgeHoldings
 }
 
 var _ OpsSubscriptions = (*fakeOpsSubs)(nil)
+
+func (f *fakeOpsSubs) PurgeHoldings(_ context.Context, id uuid.UUID) (PurgeHoldings, error) {
+	return f.holdings[id], nil
+}
 
 func (f *fakeOpsSubs) UserIDsBySubFilter(_ context.Context, sf SubFilter) ([]uuid.UUID, bool, error) {
 	f.filterCalls++
 	f.lastFilter = sf
 	return f.ids, f.exclude, nil
 }
+
+func (f *fakeOpsSubs) UserIDsByTraffic(_ context.Context, tf TrafficFilter) ([]uuid.UUID, error) {
+	f.lastTraffic = tf
+	return f.trafficIDs, nil
+}
+
+func (f *fakeOpsSubs) TrafficUsed(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]int64, error) {
+	out := make(map[uuid.UUID]int64)
+	for _, id := range ids {
+		if n, ok := f.trafficUsed[id]; ok {
+			out[id] = n
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeOpsSubs) TrialUserIDs(context.Context) ([]uuid.UUID, error) { return f.trials, nil }
 
 func (f *fakeOpsSubs) CurrentSubs(_ context.Context, userIDs []uuid.UUID) (map[uuid.UUID]CurrentSub, error) {
 	out := make(map[uuid.UUID]CurrentSub)
@@ -57,6 +84,10 @@ func (f *fakeOpsSubs) UserFetches(_ context.Context, _ uuid.UUID) ([]FetchRecord
 	return f.userFetches, f.sources, nil
 }
 
+func (f *fakeOpsSubs) NodeUIDsByUser(_ context.Context, id uuid.UUID) ([]int64, error) {
+	return f.nodeUIDs[id], nil
+}
+
 func (f *fakeOpsSubs) AdminSubs(_ context.Context, userIDs []uuid.UUID) (map[uuid.UUID]AdminUserSubs, error) {
 	f.adminCalls++
 	f.adminIDs = append(f.adminIDs, userIDs)
@@ -74,10 +105,24 @@ func (f *fakeOpsSubs) AdminSubs(_ context.Context, userIDs []uuid.UUID) (map[uui
 // fakeWallets 是 OpsWallets 的测试替身。
 type fakeWallets struct {
 	bal   map[uuid.UUID]decimal.Decimal
+	held  map[uuid.UUID]decimal.Decimal
 	calls int
 }
 
 var _ OpsWallets = (*fakeWallets)(nil)
+
+// UserIDsByBalance 与 ledger 同语义：区间含 0 时给区间外的人让调用方排除，否则给区间内的人。
+func (f *fakeWallets) UserIDsByBalance(_ context.Context, lo, hi *decimal.Decimal) ([]uuid.UUID, bool, error) {
+	zeroIn := (lo == nil || !lo.IsPositive()) && (hi == nil || !hi.IsNegative())
+	var ids []uuid.UUID
+	for id, v := range f.bal {
+		in := (lo == nil || v.GreaterThanOrEqual(*lo)) && (hi == nil || v.LessThanOrEqual(*hi))
+		if in != zeroIn {
+			ids = append(ids, id)
+		}
+	}
+	return ids, zeroIn, nil
+}
 
 func (f *fakeWallets) UserBalances(_ context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
 	f.calls++
@@ -88,6 +133,14 @@ func (f *fakeWallets) UserBalances(_ context.Context, userIDs []uuid.UUID) (map[
 		} else {
 			out[id] = decimal.Zero
 		}
+	}
+	return out, nil
+}
+
+func (f *fakeWallets) HeldBalances(_ context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	out := make(map[uuid.UUID]decimal.Decimal, len(userIDs))
+	for _, id := range userIDs {
+		out[id] = f.held[id]
 	}
 	return out, nil
 }
@@ -118,6 +171,22 @@ func (f *fakeGroupUsage) GroupUsage(_ context.Context) (map[uuid.UUID]GroupUsage
 	return f.usage, nil
 }
 
+// fakeOpsDefense 是 OpsDefense 的测试替身：记录被问过哪些 IP，回固定视图。
+type fakeOpsDefense struct {
+	view  DefenseView
+	err   error
+	calls int
+	asked [][]string
+}
+
+var _ OpsDefense = (*fakeOpsDefense)(nil)
+
+func (f *fakeOpsDefense) UserDefense(_ context.Context, ips []string) (DefenseView, error) {
+	f.calls++
+	f.asked = append(f.asked, append([]string(nil), ips...))
+	return f.view, f.err
+}
+
 // opsFakes 汇总后台列表/详情用到的假端口。
 type opsFakes struct {
 	subs     *fakeOpsSubs
@@ -139,7 +208,7 @@ func (q *fakeJobQueue) EnqueueContext(_ context.Context, task *asynq.Task, opts 
 	return &asynq.TaskInfo{}, nil
 }
 
-// writeEvent 以门户用户身份写一条带来源 IP 的审计。
+// writeEvent 以用户端用户身份写一条带来源 IP 的审计。
 func writeEvent(t *testing.T, e *env, ctx context.Context, user uuid.UUID, ip, action string) {
 	t.Helper()
 	op := e.svc.ops.(*auditsvc.Service)

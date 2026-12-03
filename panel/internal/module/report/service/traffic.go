@@ -13,7 +13,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// ownerChunk 是按订阅取主人时每批的订阅数。
+// ownerChunk 是按 id 批量交给别的模块读（订阅的主人、最近付费）时每批的个数。
 const ownerChunk = 5000
 
 // trafficRanges 是排行支持的区间。
@@ -48,11 +48,11 @@ func (s *Service) loadNodeTraffic(ctx context.Context, q TrafficQuery) (NodeTraf
 	if err != nil {
 		return NodeTraffic{}, err
 	}
-	subs, err := s.deps.Nodes.TrafficBySubscription(ctx, w.From, w.To)
+	subs, err := s.deps.Usage.TrafficBySubscription(ctx, w.From, w.To)
 	if err != nil {
 		return NodeTraffic{}, err
 	}
-	qual, err := s.deps.Nodes.TrafficQuality(ctx, w.From, w.To)
+	qual, err := s.deps.Usage.TrafficQuality(ctx, w.From, w.To)
 	if err != nil {
 		return NodeTraffic{}, err
 	}
@@ -138,11 +138,11 @@ func (s *Service) loadUserTraffic(ctx context.Context, q TrafficQuery) (UserTraf
 	if err != nil {
 		return UserTraffic{}, err
 	}
-	subs, err := s.deps.Nodes.TrafficBySubscription(ctx, w.From, w.To)
+	subs, err := s.deps.Usage.TrafficBySubscription(ctx, w.From, w.To)
 	if err != nil {
 		return UserTraffic{}, err
 	}
-	qual, err := s.deps.Nodes.TrafficQuality(ctx, w.From, w.To)
+	qual, err := s.deps.Usage.TrafficQuality(ctx, w.From, w.To)
 	if err != nil {
 		return UserTraffic{}, err
 	}

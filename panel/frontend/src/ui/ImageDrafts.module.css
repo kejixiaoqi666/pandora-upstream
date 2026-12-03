@@ -1,0 +1,98 @@
+/* 工单回复框里待发的图（用户端与后台共用） */
+
+/* 在弹性的回复框里占满整行、排在输入框上面；在块级容器里就是普通一块 */
+.strip {
+  flex-basis: 100%;
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.drafts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.draft {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.draft img,
+.ph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.draft[data-status='uploading'] img {
+  opacity: 0.55;
+}
+
+.draft[data-status='failed'] {
+  box-shadow: 0 0 0 1.5px var(--danger);
+}
+
+.badge {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  font-size: 0.6875rem;
+  color: var(--text-2);
+}
+
+.draft[data-status='failed'] .badge {
+  color: var(--danger);
+}
+
+.remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--shade) 60%, transparent);
+  color: var(--on-brand);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.remove:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.err {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 959px) {
+  .remove {
+    width: 28px;
+    height: 28px;
+  }
+}

@@ -11,7 +11,7 @@ import (
 // reportStore 是看板聚合读要的 repo 方法；*repo.Repo 实现它。
 type reportStore interface {
 	DeliveryBacklog(ctx context.Context, now time.Time) (repo.DeliveryBacklogRow, error)
-	DeliveryCountsByChannel(ctx context.Context) ([]repo.ChannelDeliveryCountsRow, error)
+	DeliveryCountsByChannel(ctx context.Context, since time.Time, marketing []string) ([]repo.ChannelDeliveryCountsRow, error)
 }
 
 var _ reportStore = (*repo.Repo)(nil)
@@ -50,30 +50,52 @@ func (s *Service) DeliveryBacklog(ctx context.Context, now time.Time) (DeliveryB
 	}, nil
 }
 
-// ChannelDeliveryCounts 是某个渠道的排队、正在重试与累计失败数。
+// ChannelDeliveryCounts 是某个渠道的排队、重试、失败数，加非营销投递的等待与送达耗时（系统状态页判「通知发不出去」用）。
 type ChannelDeliveryCounts struct {
-	Queued   int64 // status = queued
-	Retrying int64 // queued 且 attempts > 0
-	Failed   int64 // status = failed
+	Queued         int64      // status = queued
+	Retrying       int64      // queued 且 attempts > 0
+	Failed         int64      // status = failed，累计
+	Failed24h      int64      // 近 24 小时建的里 failed 的
+	Sent24h        int64      // 近 24 小时建的里已送达的
+	OldestQueuedAt *time.Time // 非营销模板里还在排队的最早建于何时；没有时 nil
+	SentP50        *float64   // 近 24 小时非营销投递「建到送达」秒数的中位数；没有送达时 nil
+	SentP95        *float64   // 同上的 95 分位
 }
 
-// DeliveryCountsByChannel 按渠道（email、telegram）计数；没有任何投递的渠道不在结果里。系统状态页用。
-func (s *Service) DeliveryCountsByChannel(ctx context.Context) (map[string]ChannelDeliveryCounts, error) {
+// DeliveryCountsByChannel 按渠道（email、telegram）计数，「近 24 小时」从 now 往回算；没有任何投递的渠道不在结果里。
+// 等待与耗时排除营销模板（群发认领排在最后，等几个小时是设计，不算发不出去）。系统状态页用。
+func (s *Service) DeliveryCountsByChannel(ctx context.Context, now time.Time) (map[string]ChannelDeliveryCounts, error) {
 	rs, ok := s.store.(reportStore)
 	if !ok {
 		return nil, errors.New("notify: 存储不支持看板读")
 	}
-	rows, err := rs.DeliveryCountsByChannel(ctx)
+	rows, err := rs.DeliveryCountsByChannel(ctx, now.Add(-24*time.Hour), marketingCodes())
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]ChannelDeliveryCounts, len(rows))
 	for _, row := range rows {
 		out[row.Channel] = ChannelDeliveryCounts{
-			Queued:   row.Queued,
-			Retrying: row.Retrying,
-			Failed:   row.Failed,
+			Queued:         row.Queued,
+			Retrying:       row.Retrying,
+			Failed:         row.Failed,
+			Failed24h:      row.Failed24h,
+			Sent24h:        row.Sent24h,
+			OldestQueuedAt: row.OldestQueuedAt,
+			SentP50:        row.SentP50Sec,
+			SentP95:        row.SentP95Sec,
 		}
 	}
 	return out, nil
+}
+
+// marketingCodes 是全部营销模板代号（与认领分档同一来源 templateDefs）。
+func marketingCodes() []string {
+	var out []string
+	for _, d := range templateDefs {
+		if d.Category == categoryMarketing {
+			out = append(out, d.Code)
+		}
+	}
+	return out
 }

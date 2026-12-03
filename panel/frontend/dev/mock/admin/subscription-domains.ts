@@ -31,6 +31,7 @@ interface DomainGroup {
   id: string
   name: string
   is_default: boolean
+  is_reseller: boolean
   domains: Domain[]
   user_group_ids: string[]
 }
@@ -44,6 +45,7 @@ let groups: DomainGroup[] = [
     id: 'd0a1b2c3-0000-4000-8000-000000000001',
     name: '缺省',
     is_default: true,
+    is_reseller: false,
     domains: [
       { base_url: 'https://sub-a.example.com', weight: 2 },
       { base_url: 'https://sub-b.example.com', weight: 1 },
@@ -54,6 +56,7 @@ let groups: DomainGroup[] = [
     id: 'd0a1b2c3-0000-4000-8000-000000000002',
     name: 'VIP 专线',
     is_default: false,
+    is_reseller: false,
     domains: [{ base_url: 'https://vip.example.com', weight: 1 }],
     user_group_ids: [GROUPS[0]!.id],
   },
@@ -69,6 +72,7 @@ function view() {
       id: g.id,
       name: g.name,
       is_default: g.is_default,
+      is_reseller: g.is_reseller,
       domains: g.domains.map((d) => {
         const score = round2(SCORES[d.base_url] ?? 1)
         return { base_url: d.base_url, weight: d.weight, score, effective_weight: round2(d.weight * score) }
@@ -161,11 +165,12 @@ function decodeGroups(body: Json): { ok: true; list: RawGroup[] } | { ok: false;
   for (const item of (raw ?? []) as Json[]) {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) return { ok: false, result: badType('groups') }
     for (const k of Object.keys(item)) {
-      if (k !== 'name' && k !== 'is_default' && k !== 'domains' && k !== 'user_group_ids') return { ok: false, result: BAD_REQUEST }
+      if (k !== 'name' && k !== 'is_default' && k !== 'is_reseller' && k !== 'domains' && k !== 'user_group_ids') return { ok: false, result: BAD_REQUEST }
     }
     const g = item as Json
     if (g.name !== undefined && typeof g.name !== 'string') return { ok: false, result: badType('name') }
     if (g.is_default !== undefined && typeof g.is_default !== 'boolean') return { ok: false, result: badType('is_default') }
+    if (g.is_reseller !== undefined && typeof g.is_reseller !== 'boolean') return { ok: false, result: badType('is_reseller') }
     if (g.user_group_ids !== undefined && (!Array.isArray(g.user_group_ids) || g.user_group_ids.some((x) => typeof x !== 'string'))) {
       return { ok: false, result: badType('user_group_ids') }
     }
@@ -186,6 +191,7 @@ function decodeGroups(body: Json): { ok: true; list: RawGroup[] } | { ok: false;
     list.push({
       name: typeof g.name === 'string' ? g.name : '',
       is_default: g.is_default === true,
+      is_reseller: g.is_reseller === true,
       domains,
       user_group_ids: Array.isArray(g.user_group_ids) ? (g.user_group_ids as string[]) : [],
     })
@@ -196,6 +202,7 @@ function decodeGroups(body: Json): { ok: true; list: RawGroup[] } | { ok: false;
 interface RawGroup {
   name: string
   is_default: boolean
+  is_reseller: boolean
   domains: Domain[]
   user_group_ids: string[]
 }
@@ -217,6 +224,14 @@ function validate(list: RawGroup[]): { ok: true; groups: Omit<DomainGroup, 'id'>
     names.push(name)
   }
   if (list.filter((g) => g.is_default).length > 1) return { ok: false, fields: { groups: '只能有一个缺省组' } }
+  // 分销组只给分销订阅用：做缺省组或分给用户组，零售用户的链接就会出在分销域名上（同 Go）
+  for (let i = 0; i < list.length; i++) {
+    const g = list[i]!
+    if (!g.is_reseller) continue
+    if (g.is_default) return { ok: false, fields: { groups: `第 ${i + 1} 组：分销专用组不能同时是缺省组` } }
+    if (g.user_group_ids.length > 0) return { ok: false, fields: { groups: `第 ${i + 1} 组：分销专用组不能分给用户组` } }
+  }
+  if (list.filter((g) => g.is_reseller).length > 1) return { ok: false, fields: { groups: '只能有一个分销专用组' } }
   for (let i = 0; i < list.length; i++) {
     const domains = list[i]!.domains
     if (domains.length === 0) return { ok: false, fields: { groups: `第 ${i + 1} 组：至少要有一个域名` } }
@@ -248,6 +263,7 @@ function validate(list: RawGroup[]): { ok: true; groups: Omit<DomainGroup, 'id'>
     groups: list.map((g, i) => ({
       name: names[i]!,
       is_default: g.is_default,
+      is_reseller: g.is_reseller,
       domains: g.domains.map((dom) => ({
         // 循环里已逐个规范化通过，这里不会失败
         base_url: (normalizeBaseURL(dom.base_url) as { ok: true; url: string }).url,
@@ -260,11 +276,25 @@ function validate(list: RawGroup[]): { ok: true; groups: Omit<DomainGroup, 'id'>
 
 export const subscriptionDomainsModule: MockModule = {
   routes: {
+    'GET /v1/subscription-import-stats': (ctx) => {
+      const days = Number(ctx.query.get('days') ?? '7')
+      if (!Number.isInteger(days) || days < 1 || days > 30) return reply(ctx, invalid({ days: '填 1 到 30' }))
+      const today = Date.now()
+      ctx.send(200, {
+        days: Array.from({ length: days }, (_, i) => ({
+          date: new Date(today - i * 86_400_000).toISOString().slice(0, 10),
+          views: { ios: 6 + (i % 4), android: 3 + (i % 3), windows: 5, mac: 2, other: i % 2 },
+          copies: 2 + (i % 3),
+          opens: { shadowrocket: 4, 'clash-verge': 5, stash: 2, hiddify: 1 + (i % 2) },
+        })),
+        devices: ['ios', 'android', 'mac', 'windows'],
+        apps: ['clash-verge', 'clash-meta-android', 'shadowrocket', 'stash', 'nextin', 'hiddify', 'sing-box'],
+      })
+    },
     'GET /v1/subscription-domains': (ctx) => {
       ctx.send(200, view())
     },
     'PUT /v1/subscription-domains': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return reply(ctx, BAD_REQUEST)
       const d = decodeGroups(body)

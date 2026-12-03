@@ -360,13 +360,14 @@ interface ReviewEntryRow {
   referee_email: string
   amount: number
   review_reason: string
-  review_source: 'same_source' | 'source_check' | 'underfunded' | 'account_deleted' | 'other'
+  review_source: 'same_source' | 'source_check' | 'underfunded' | 'account_deleted' | 'order_refunded' | 'other'
   created_at: string
   frozen_until: string
   status: 'pending' | 'voided'
   review_required: boolean
 }
 const reviewEntries: ReviewEntryRow[] = [
+  { id: '01900000-0000-7000-8000-00000000c004', order_no: 'P20261007D4', referrer_email: 'grace@example.com', referee_email: 'heidi@example.com', amount: 100, review_reason: '订单已退款，请作废', review_source: 'order_refunded', created_at: '2026-10-07T09:10:00Z', frozen_until: '2026-10-10T09:10:00Z', status: 'pending', review_required: true },
   { id: '01900000-0000-7000-8000-00000000c003', order_no: 'P20261005C2', referrer_email: 'erin@example.com', referee_email: 'frank@example.com', amount: 4200, review_reason: '待结佣金科目余额不足，无法解冻 ¥42.00', review_source: 'underfunded', created_at: '2026-10-05T08:40:00Z', frozen_until: '2026-10-08T08:40:00Z', status: 'pending', review_required: true },
   { id: '01900000-0000-7000-8000-00000000c002', order_no: 'P20261003B7', referrer_email: 'carol@example.com', referee_email: 'dave@example.com', amount: 990, review_reason: '同源检查失败，需人工确认推荐人与购买人是否同源', review_source: 'source_check', created_at: '2026-10-03T11:05:00Z', frozen_until: '2026-10-06T11:05:00Z', status: 'pending', review_required: true },
   { id: '01900000-0000-7000-8000-00000000c001', order_no: 'P20261001A1', referrer_email: 'alice@example.com', referee_email: 'bob@example.com', amount: 2580, review_reason: '推荐人与购买人来自同一来源地址', review_source: 'same_source', created_at: '2026-10-01T03:20:00Z', frozen_until: '2026-12-31T03:20:00Z', status: 'pending', review_required: true },
@@ -467,20 +468,18 @@ export const marketing: MockModule = {
       ctx.send(200, { redemptions: redemptions.get(ctx.params.id!) ?? [] })
     },
     'POST /v1/coupons': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, COUPON_FIELDS)
       if (extra) return ctx.fail(400, 'bad_request', `请求体包含未知字段 "${extra}"`)
       const norm = normalizeCoupon(body, true)
       if ('status' in norm) return reply(ctx, norm)
-      if (coupons.some((c) => c.code === norm.code)) return ctx.fail(409, 'conflict', '这个优惠码已经存在')
+      if (coupons.some((c) => c.code === norm.code)) return ctx.fail(409, 'conflict', '这个优惠码已经存在（可能是已删除的券），换一个')
       const c: Coupon = { ...norm, id: randomUUID(), redeemed_count: 0, status: 'active', created_at: new Date().toISOString() }
       coupons.unshift(c)
       ctx.send(200, { id: c.id, code: c.code })
     },
     'POST /v1/coupons/batch': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('coupon_batch_generate', () => {
@@ -504,7 +503,6 @@ export const marketing: MockModule = {
       })
     },
     'POST /v1/coupons/:id/status': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       if (body.status !== 'active' && body.status !== 'paused') return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { status: '只能是 active 或 paused' })
@@ -542,9 +540,8 @@ export const marketing: MockModule = {
       const hit = codes.filter((c) => (!status || c.status === status) && (!templateId || c.template_id === templateId) && (!batchId || c.batch_id === batchId))
       ctx.send(200, { codes: hit.slice(offset, offset + limit).map(codeView), total: hit.length })
     },
-    // 按筛选导出掩码报表（对账）：与列表同筛选，reauth，无幂等；只出掩码
+    // 按筛选导出掩码报表（对账）：与列表同筛选，无幂等；只出掩码
     'GET /v1/gift-cards/codes/report': (ctx) => {
-      if (!ctx.requireReauth()) return
       const status = ctx.query.get('status') ?? ''
       if (!['', 'unused', 'used', 'disabled', 'expired'].includes(status)) return ctx.fail(400, 'bad_request', '不支持的卡密状态')
       const templateId = ctx.query.get('template_id') ?? ''
@@ -572,7 +569,6 @@ export const marketing: MockModule = {
       ctx.send(200, { items: hit.slice(offset, offset + limit).map(batchView), total: hit.length })
     },
     'POST /v1/gift-cards/batches/:id/export': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const raw = await ctx.body()
       // 后端解码 struct{}：空体与多字段都 400
       if (!raw || ctx.req.headers['content-length'] === '0' || Object.keys(raw).length > 0) return ctx.fail(400, 'bad_request', '请求体必须是 {}')
@@ -612,7 +608,6 @@ export const marketing: MockModule = {
       ctx.send(200, { usages: rows })
     },
     'POST /v1/gift-cards': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const r = (body.rewards ?? {}) as Rewards & Json
@@ -637,7 +632,7 @@ export const marketing: MockModule = {
       if (maxUse < 0 || maxUse > 10000) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { limits: '每人限兑次数在 0 到 10000 之间' })
       if (c.new_user_only && c.paid_user_only) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { conditions: '「仅新用户」和「仅付费用户」互斥，同时勾选等于谁都不能兑' })
       const id = text(body.id)
-      if (templates.some((t) => t.name === name && t.id !== id)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { name: '已经有同名的礼品卡了' })
+      if (templates.some((t) => t.name === name && t.id !== id)) return ctx.fail(422, 'validation_failed', '请求参数校验未通过', { name: '已经有同名的礼品卡了（可能是已删除的），换一个名字' })
       const fields = { name, status, rewards: r, conditions: c, limits: l }
       if (id) {
         const t = templates.find((x) => x.id === id)
@@ -651,7 +646,6 @@ export const marketing: MockModule = {
       ctx.send(200, { template: templateView(t) })
     },
     'POST /v1/gift-cards/:id/codes': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('giftcard_codes_generate', () => {
@@ -732,7 +726,6 @@ export const marketing: MockModule = {
       ctx.send(200, { entries: page, next_cursor: next })
     },
     'POST /v1/commission/entries/:id/review': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, ['action', 'reason'])
@@ -746,6 +739,7 @@ export const marketing: MockModule = {
       if (row.status !== 'pending' || !row.review_required) return ctx.fail(409, 'conflict', '这条佣金不在待复核状态，可能已被处理，请刷新')
       // 与真实接口一致：余额不足来源的条目作废时冲回失败
       if (body.action === 'void' && row.review_source === 'underfunded') return ctx.fail(409, 'conflict', '待结佣金科目余额不足，无法冲回这条佣金，请先核对账本')
+      if (body.action === 'approve' && row.review_source === 'order_refunded') return ctx.fail(409, 'conflict', '这单已退款，这条佣金只能作废')
       row.review_required = false
       if (body.action === 'void') row.status = 'voided'
       ctx.send(200, { status: row.status })
@@ -760,7 +754,6 @@ export const marketing: MockModule = {
       ctx.send(200, { withdrawals: rows.slice(0, 200) })
     },
     'POST /v1/withdrawals/:id/review': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, ['action', 'reason'])
@@ -780,7 +773,6 @@ export const marketing: MockModule = {
       ctx.send(200, { status: w.status })
     },
     'POST /v1/withdrawals/:id/paid': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('commission_withdrawal_mark_paid', () => {
@@ -803,7 +795,6 @@ export const marketing: MockModule = {
       })
     },
     'POST /v1/commission/config': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const extra = unknownField(body, [

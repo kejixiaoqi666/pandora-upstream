@@ -50,6 +50,10 @@ func (s *Service) ReviewEntry(ctx context.Context, id uuid.UUID, approve bool, r
 		if e.Status != EntryPending || !e.ReviewRequired {
 			return ErrEntryNotReviewable
 		}
+		// 订单已退款：通过会解冻、把退掉的钱再付一次佣金
+		if approve && deref(e.ReviewReason) == reviewRefundedReason {
+			return ErrEntryOrderRefunded
+		}
 		now := s.clock()
 		data := map[string]any{
 			"reason":        reason,
@@ -202,6 +206,8 @@ func reviewSource(reason string) string {
 		return ReviewSourceUnderfunded
 	case reason == reviewDeletedReason:
 		return ReviewSourceAccountDeleted
+	case reason == reviewRefundedReason:
+		return ReviewSourceOrderRefunded
 	default:
 		return ReviewSourceOther
 	}
@@ -248,4 +254,13 @@ func deref(p *string) string {
 		return ""
 	}
 	return *p
+}
+
+// FlagRefundedOrder 实现 ordersvc.CommissionRefunds：订单付了款、随后在同一结算事务里整单退回余额（单买节点没开通）时，
+// 把这单冻结中的佣金条目转人工复核（原因 reviewRefundedReason，只能作废），不再自动解冻；管理员按原流程作废、冲回计提。
+// 返回转复核的条数。锁序：order 调用时已持有平台收入与买家余额科目，这里只再锁条目行、不碰科目；
+// 计提在同一事务里先做（PaidHook 在履约之前），这些条目对别的事务还不可见，解冻与注销作废都碰不到。
+func (s *Service) FlagRefundedOrder(ctx context.Context, orderID uuid.UUID) (int, error) {
+	n, err := s.repo.FlagOrderEntries(ctx, orderID, reviewRefundedReason, s.clock())
+	return int(n), err
 }

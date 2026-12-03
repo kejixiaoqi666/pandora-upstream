@@ -49,12 +49,17 @@ type Options struct {
 	CacheDir string
 	// Now 只给测试替换，nil 即 time.Now。
 	Now func() time.Time
+	// Mono 是单调时钟读数（从任一固定起点算的时长），只给测试替换，nil 即进程内 time.Since(启动时刻)：
+	// 流量报告的重发时限要同时量墙上时间与单调时钟（report.go 的 expired），测试要能让两者各走各的。
+	Mono func() time.Duration
 	// HostMetrics 只给测试替换，nil 即 panel.CollectHostMetrics。
 	HostMetrics func() *nodev1.HostMetrics
 	// Upgrader 在线升级助手；nil 表示本机不支持在线升级，收到指令一律忽略。
 	Upgrader Upgrader
 	// Certs 自动申请证书管理；nil 表示不自动申请。
 	Certs CertManager
+	// RealityProbe 只给测试替换 REALITY 目标站自测，nil 即真握手（reality_probe_tls.go）。
+	RealityProbe RealityProbeFunc
 }
 
 // Server 是一台服务器的编排。
@@ -65,13 +70,16 @@ type Server struct {
 	scope  string
 	kernel core.Core
 	certs  CertManager
-	// certWanted 是最近一份配置（面板的全量 ServerConfig，或冷启动的落盘缓存）里的 acme 标识符；
-	// 交给证书管理的是它并上在服务的旧配置用的标识符（syncCertWant）。
-	certWanted []string
+	// certWanted 是最近一份配置（面板的全量 ServerConfig，或冷启动的落盘缓存）里的 acme 证书需求（标识符加验证方式）；
+	// 交给证书管理的是它并上在服务的旧配置用的需求（syncCertWant）。
+	certWanted []core.CertWant
 	log        *slog.Logger
 	cache      *serverCache
-	now        func() time.Time
-	metric     func() *nodev1.HostMetrics
+	// ruleSets 是本机已有的分流规则集（按摘要），节点之间共用，见 rule_sets.go。
+	ruleSets *ruleSetStore
+	now      func() time.Time
+	mono     func() time.Duration
+	metric   func() *nodev1.HostMetrics
 
 	// link 在 Run 里设上；Start（冷启动）时还没有会话。
 	link Link
@@ -81,10 +89,20 @@ type Server struct {
 	// 以下字段只在主循环 goroutine 里读写（LastUpgrade 除外，见 upgrade.go）。
 	upgrader          Upgrader
 	upgradeNegotiated bool // 当前流的 Welcome.features 含 upgrade_v1
-	upgradeBusy       bool // 有一次暂存在后台跑
-	upgradeDone       chan upgradeOutcome
-	pendingUpgrade    *nodev1.UpgradeReport // 没发出去的 STAGED/FAILED 回报
-	runCtx            context.Context       // Run 的 ctx，后台暂存用
+	// defenseNegotiated 为真表示当前流的 Welcome.features 含 defense_v1；defense 是待发的防御上报，跨流保留。
+	defenseNegotiated bool
+	defense           *defenseReporter
+	// accessNegotiated 为真表示当前流的 Welcome.features 含 access_v1；access 是留证上报的在途状态（见 access_report.go）。
+	accessNegotiated bool
+	access           *accessReporter
+	// audit 是审计命中上报的待报与在途状态（见 audit_report.go）。
+	audit          *auditReporter
+	upgradeBusy    bool // 有一次暂存在后台跑
+	upgradeDone    chan upgradeOutcome
+	pendingUpgrade *nodev1.UpgradeReport // 没发出去的 STAGED/FAILED 回报
+	runCtx         context.Context       // Run 的 ctx，后台暂存与 REALITY 自测用
+	// reality 是 REALITY 目标站自测的调度与结果，见 reality_probe.go。
+	reality *realityProber
 
 	// nodes 按节点 id 记；order 是面板 ServerConfig 里的顺序（冷启动时是缓存里的顺序），
 	// 装入站、心跳、上报都按它走，同机端口冲突时赢家因此固定。
@@ -113,6 +131,11 @@ func New(o Options) *Server {
 	if now == nil {
 		now = time.Now
 	}
+	mono := o.Mono
+	if mono == nil {
+		start := time.Now()
+		mono = func() time.Duration { return time.Since(start) } // 两边都带单调钟读数，按单调钟算
+	}
 	metric := o.HostMetrics
 	if metric == nil {
 		metric = panel.CollectHostMetrics
@@ -124,6 +147,7 @@ func New(o Options) *Server {
 		kernel:            o.Kernel,
 		log:               o.Logger.With("server", o.ServerID),
 		now:               now,
+		mono:              mono,
 		metric:            metric,
 		certs:             o.Certs,
 		nodes:             make(map[string]*Node),
@@ -131,6 +155,11 @@ func New(o Options) *Server {
 		heartbeatInterval: defaultHeartbeatInterval,
 		upgrader:          o.Upgrader,
 		upgradeDone:       make(chan upgradeOutcome, 1),
+		defense:           newDefenseReporter(),
+		access:            newAccessReporter(),
+		audit:             &auditReporter{},
+		reality:           newRealityProber(o.RealityProbe),
+		ruleSets:          newRuleSetStore(o.CacheDir),
 	}
 	if o.CacheDir != "" {
 		s.cache = newServerCache(o.CacheDir, o.ServerID)
@@ -199,6 +228,8 @@ func (s *Server) Run(ctx context.Context, link Link) {
 			s.onUpgradeDone(out)
 		case id := <-certUpdates:
 			s.onCertReady(id)
+		case out := <-s.reality.done:
+			s.onRealityDone(out)
 		case <-push.C:
 			s.report()
 			push.Reset(panel.Jitter(s.pushInterval))
@@ -228,6 +259,9 @@ func (s *Server) handleEvent(ev panel.Event) {
 	case panel.EventWelcome:
 		s.onWelcome(ev.Welcome)
 		s.onWelcomeUpgrade(ev.Welcome, ev.HelloUpgrade)
+		s.onWelcomeDefense(ev.Welcome)
+		s.onWelcomeAccess(ev.Welcome)
+		s.onWelcomeAudit(ev.Welcome)
 	case panel.EventUpgrade:
 		s.onUpgrade(ev.Upgrade)
 	case panel.EventConfig:
@@ -238,12 +272,28 @@ func (s *Server) handleEvent(ev panel.Event) {
 		s.onUsersDelta(ev.UsersDelta)
 	case panel.EventTrafficAck:
 		s.onTrafficAck(ev.ReportID)
+	case panel.EventAccessAck:
+		s.onAccessAck(ev.ReportID)
+	case panel.EventAuditAck:
+		s.onAuditAck(ev.ReportID)
+	case panel.EventDefenseSettings:
+		s.onDefenseSettings(ev.DefenseSettings)
+	case panel.EventDefenseRules:
+		s.onDefenseRules(ev.DefenseRules)
+	case panel.EventRuleSets:
+		s.onRuleSets(ev.RuleSets)
 	case panel.EventDisconnected:
 		s.connected = false
 		s.upgradeNegotiated = false
+		s.defenseNegotiated = false
+		s.resetAccess()
+		// 面板对「节点已有哪些规则集」的认识随流结束作废，下一条流的 Hello 重报：这时清理才不会删掉面板以为还在的
+		s.pruneRuleSets()
 	case panel.EventTombstone:
 		s.connected = false
 		s.upgradeNegotiated = false
+		s.defenseNegotiated = false
+		s.resetAccess()
 		s.stopAllForTombstone(ev.Reason)
 	}
 }
@@ -256,6 +306,7 @@ func (s *Server) stopAllForTombstone(reason string) {
 		s.removeNode(n)
 	}
 	s.order = nil
+	s.pruneRuleSets() // 节点都停了，规则集一个不留
 	if s.certs != nil {
 		if err := s.certs.Purge(); err != nil {
 			s.log.Warn("清空自动申请证书失败", "err", err)
@@ -302,7 +353,7 @@ func (s *Server) onWelcome(w *nodev1.Welcome) {
 	s.sendHeartbeat()
 }
 
-// housekeeping 是内务节拍：到点的装失败重试、到点的 health_passed 回执。
+// housekeeping 是内务节拍：到点的装失败重试、到点的 health_passed 回执、到点的 REALITY 目标站自测。
 func (s *Server) housekeeping() {
 	now := s.clock()
 	for _, id := range s.order {
@@ -313,5 +364,6 @@ func (s *Server) housekeeping() {
 		s.retryFailedConfig(n, now)
 		s.reportHealth(n, now)
 	}
+	s.realityHousekeeping(now)
 	s.upgradeHousekeeping()
 }

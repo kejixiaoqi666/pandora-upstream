@@ -8,12 +8,13 @@ globs:
 
 - 页面只改自己模块目录。`admin/screens/index.ts` 的 `SCREENS` 登记表：新建模块在这里登记，其余情况不动；后台权限只分有和没有，页面不按权限隐藏入口或按钮，新模块只在 `admin/modules.ts` 的 `MODULES` 登记（见 frontend-shells.md）。
 - 页面内接口回 404 统一显示「不存在或已删除」（`ui/QueryView`），不提权限。
+- 不可撤销的操作（删除、彻底删除、终止这类撤不回的）统一用 `ui` 的 `DangerConfirm`，底部的 `HoldButton` 按满 `HOLD_CONFIRM_MS`（1200 毫秒，`styles/design-tokens.ts`）才执行，不另做输入名称、二次弹窗之类的确认。后台没有重认证（操作前再输一次口令），不加回来。
 - 选中项、筛选、搜索、分页、抽屉标签都放在地址上（`rest` 路径段 + 查询串），刷新、分享、前进后退要落在同一处；改地址用 `core/router` 的 `navigate` / `href`，筛选类回写用 `replace`。
-- 「打开某一条」的地址被外框引用，改路径时同步改外框：`/users/list/<用户id>`、`/billing/orders/<订单id>`、`/nodes/nodes/<节点id>`（⌘K 实体搜索，`admin/entity-search.ts`），再加 `/tickets/<工单id>`、`/nodes/servers/<服务器id>`、`/plans/<套餐id>`（实时事件，`admin/events.ts`）
+- 「打开某一条」的地址被外框引用，改路径时同步改外框：`/users/list/<用户id>`、`/billing/orders/<订单id>`、`/nodes/nodes/<节点id>`、`/security/todo/trace?…`（⌘K 实体搜索，`admin/entity-search.ts`）
 - 模块内分层沿用：schemas（zod）→ queries / api（查询键前缀，写后按前缀整体失效）→ logic / model（纯函数，配单测）→ 组件；新逻辑放进纯函数层并补测试，组件只负责摆放。
 - zod schema 按 Go 实际编码写严：无 omitempty 的字段必填，指针字段 nullable，omitempty 字段 optional，nil 切片 nullable 后归一成 `[]`；后端恒回的字段不要为它写降级分支，也不要为了「兼容」放宽 schema。
 - 各模块的 schema（`schemas.ts` / `api.ts`）同时被 `panel/frontend/tests/mock-admin-<模块>.test.ts`（核对 dev 假后端）与 `tests/smoke/`（对真实网关冒烟）引用，改 schema 要连这两处一起跑、一起改。
-- 写失败一律走 `admin/actions.ts` 的 `useFailure`，带幂等键的写把 `intent` 一并交进去；自己先处理某些 4xx（如 409 标到表单）的分支，在 catch 开头用 `endsIntent` 定键的去留。reauth 由外框常驻对话框接管，取消时静默，页面不另写。
+- 写失败一律走 `admin/actions.ts` 的 `useFailure`，带幂等键的写把 `intent` 一并交进去；自己先处理某些 4xx（如 409 标到表单）的分支，在 catch 开头用 `endsIntent` 定键的去留。后台没有再输一次口令的步骤，页面不要加。
 - 幂等键一次用户意图一把（`useIntentKey().keyFor(指纹)`），改了请求体自然换新键；没挂幂等中间件的接口不带键。
 - 跨模块共用的东西改之前先看引用方：
   - `billing/schemas.ts` 的订单列表行也是用户详情「最近订单」的形状（`users/api.ts` 从这里取）
@@ -22,12 +23,12 @@ globs:
   - `users/api.ts` 的 `useUserGroups` 被套餐页（可见用户组）借用
 - 10-16 起按设计稿显示效果还原：设计稿没显示的功能前后端一起删，安全项保留（见 redesign-2026-10-16.md）。
 - 外框（样稿 admin-v4，详见 frontend-shells.md）：外框画页头——20px 标题（模块名）+ 可选计数 + 「?」帮助 + 操作插槽，下面是页签栏。「?」在标题行右侧（手机隐藏），读 `admin/page-help.ts` 的 `PAGE_HELP`，键是 `模块:页签`（没有页签的模块用模块名）。新页面或改页签时在那里补一条（`{label, sections:[{title, ordered?, items}]}`，items 是字符串或 `{term, text}`），`admin.test.ts` 核对每个键都落在真实页面上。
-  - 页头按钮用 kit 的 `PageActions`（portal 进外框插槽，手机上外框自动换到顶栏右侧；按钮可随页签变：按 `tab` 决定渲染哪些），标题后的数字用 `PageCount value={n}`。页面不要自己再画模块标题。
-  - 详情页（打开某一条）用 kit 的 `DetailPage`，并在 `admin/modules.ts` 的 `DETAIL_ROUTES` 登记（`isDetailRoute(module, tab, rest)`：登记的「模块:页签」且 rest 非空才算详情；现有 `users:list`、`billing:orders`、`nodes:nodes`、`nodes:servers`、`plans`）。详情模式下外框不画页头和页签栏，返回链接、标题、操作、详情页签都由 `DetailPage` 画。没登记的路径 rest 非空也照常画页头（如路由页把 rest 当范围用）。
+  - 页头按钮用 kit 的 `PageActions`（经 createPortal 放进外框插槽，手机上外框自动换到顶栏右侧；按钮可随页签变：按 `tab` 决定渲染哪些），标题后的数字用 `PageCount value={n}`。页面不要自己再画模块标题。
+  - 详情页（打开某一条）用 kit 的 `DetailPage`，并在 `admin/modules.ts` 的 `DETAIL_ROUTES` 登记（`isDetailRoute(module, tab, rest)`：登记的「模块:页签」且 rest 非空才算详情；现有 `users:list`、`billing:orders`、`nodes:nodes`、`servers`、`plans`）。详情模式下外框不画页头和页签栏，返回链接、标题、操作、详情页签都由 `DetailPage` 画。没登记的路径 rest 非空也照常画页头（如路由页把 rest 当范围用）。
   - 全幅模式：`MODULES` 上的 `fullBleed: true`（只有工单）——外框不画页头和页签栏、内容区无边距不限宽，页面拿到一块 `height: 100vh`（窄屏减去 52 顶栏）的纵向 flex 容器，自己画栏头铺满。
   - 自画页头：`ownHead: true`（只有仪表盘）——外框不画标题行，页面自己画问候语与「?」（可直接用 `admin/PageHelp.tsx` 的 `PageHelpTip` + `pageHelp('dash', null)`）。
 - `admin/modules.ts` 的 `PENDING_TABS` 是「还没按新设计做出来」的页签，外壳给它们显示空状态；页面接好后从集合里删掉那一项。套餐模块没有页签，详情路径是 `/plans/<id>`（详情整页的页签接在后面：`/plans/<id>/<prices|pools|versions>`）。
-- 颜色：后台没有品牌色。`--brand` / `--accent` 在后台都是墨色（主按钮、选中、批量条），蓝色是 `--info`（链接、聚焦环、「进行中」）；成功 / 警告 / 危险用 `--ok` / `--warn` / `--danger` 及其 `-soft` / `-line`。新代码不要写 `--brand*`，要墨色写 `--text` 或 `--accent`，要蓝写 `--info`。层次：页面 `--bg`、卡片 `--surface`、悬停 `--surface-2`、选中 `--surface-3`；线 `--border` / `--border-strong` / `--border-hover`；圆角 `--radius-tag` 4 / `-sm` 7 / `-md` 10 / `-lg` 12 / `-pill`。
+- 颜色：与用户端同一套令牌（D1 起后台不再另有覆盖）。品牌色 `--accent`（= `--brand`）只用在主按钮、选中态、链接与焦点，其余保持中性色；「进行中」用 `--info`；成功 / 警告 / 危险用 `--ok` / `--warn` / `--danger` 及其 `-soft` / `-line`。页面里要强调色写 `--accent`，不直接写 `--brand*`。层次：页面 `--bg`、卡片 `--surface`、悬停 `--surface-2`、选中 `--surface-3`；线 `--border` / `--border-strong` / `--border-hover`；圆角只用 `--radius-control` / `--radius-card` / `--dialog-radius`（刻度见 `frontend-ui-styles.md`）。
 - kit 组件（后台专用，`admin/kit/index.ts`，页面 `import { … } from '../../kit'`；样稿类名写在各组件注释里；index 只导出页面用到的，props 类型要用时再加，否则 knip 报未用导出）：
   - `DetailPage<T>({ back: {href, label}, title, lead?, meta?, actions?, tabs?: {label, items: {value, label, badge?}[], value, onChange}, side?, children })`：详情页骨架。返回链接 + 标题行（`lead` 是标题前的头像 / 地区码，`meta` 是标题下一行的状态、ID、复制按钮），右侧 `actions`；有 `side` 时两栏（右栏 300 宽、贴顶），窄于 960 变单栏
   - `SideFacts({ label?, children })` + `SideFact({ label, children, action? })`：详情右栏的条目（dl）
@@ -39,10 +40,15 @@ globs:
   - `Callout({ children, action? })`：灰底提示条；`DangerRow({ title, description?, actionLabel, onAction, busy?, disabled? })`：红框危险操作行；`CopyButton({ value, label })`：复制图标按钮（成功 toast「已复制」）
   - `SettingRow({ icon?, title, description?, checked, onChange, disabled?, tone?, children? })`：（图标 +）说明 + 开关的设置行，不传 `icon` 就不画图标列；`children` 是打开后展开的子设置
   - `RadioCards<T>({ label, options: {value, title, description?, disabled?}[], value, onChange, columns?: 2|3 })`：单选卡片（radiogroup，方向键跳过禁用项）
-  - `TagInput({ label, values, onChange, max = 100, placeholder?, normalize?, validate?, hint?, disabled? })`：标签输入（回车、逗号、粘贴多行拆分，去重、上限）；纯函数 `splitTagInput` / `mergeTags` 在 `kit/tag-input.ts`，不经 `kit/index.ts` 导出（只有它自己和测试用）
   - `RowList({ label?, children })` + `Row({ lead?, title, meta?, extra?, value?, actions?, onClick?, align? })`：表格之外的逐行列表；给 `onClick` 整行可点（键盘 Enter / 空格），行里就不要再放按钮
   - `BulkBar({ count, onClear, children })` + `BulkAction({ onClick, disabled?, busy?, children })`：勾选后出现的墨色批量条，`count` 为 0 不渲染
-  - `SaveBar({ dirty, onSave, onReset, busy?, message?, hint?, saveLabel?, resetLabel? })`：有未保存改动时吸底的保存条
+  - `SaveBar({ dirty, onSave, onReset, busy?, message?, hint?, saveLabel?, resetLabel? })`：有未保存改动时吸底的保存条（现在只有防御中心的设置页在用）
+  - `useAutoSave({ saved, build, send, fail })`：简单设置「改完即存」（逻辑在 `kit/autosave.ts`，有单测）：文本框失焦或 Enter 存、Esc 还原，开关与下拉选中即存；返回 `form`、`errors`、`dirty`、`isBusy(key)` 与给控件铺属性的 `text` / `toggle` / `row` / `pick` / `commit`。每次只提交改过的键，请求串行；422 带 fields 的标到字段下、保留输入，其余失败回滚并经 `fail` 提示。用在站点、首页、通知渠道、Telegram、佣金、订阅域名、注册设置、设备策略这些设置卡上（没有保存按钮）；域名、密钥、涉钱的设置仍用保存按钮
+  - `Fold({ title, hint?, open, onToggle, children })`：「高级」折叠组，受控；折起时内容仍挂载（草稿不丢），有已配置内容或校验错误时页面自己展开
+  - `StatusBanner({ tone, title, body?, action? })`：详情页顶部的状态横幅，一句话说现状、右边给下一步
+  - `IpLink({ ip })` / `AccountLink({ id?, email? })`：IP 与账号邮箱一律用它们显示，点一下跳「安全 › 溯源」（`#/security/todo/trace?ip=` / `?account=`，只有邮箱时 `?q=`）；掩码、回环、占位不链
+  - `EmptyArt({ module })`：首屏空状态的插图（侧栏同一枚模块图标），交给 ui `Empty` 的 `icon`；筛选不中、读取失败不用
+  - `cx(...names)`：拼 className，与 ui 的 cx 同，页面只从 kit 取
   - `PageActions({ children })` / `PageCount({ value })`：见上面「外框」
 - 共用组件（都从 `ui/index.ts` 取）：
   - `Modal`：`size` 取 `'sm'|'md'|'lg'`（400 / 560 / 720）或 `ModalWidth` 数值（400、440、480、520、560、640、680、720、760），另有 `subtitle`、`headExtra`、`footerStart`、`tall`、`divided`、`bodyClassName`；结构是头 / 体 / 底，体内滚动

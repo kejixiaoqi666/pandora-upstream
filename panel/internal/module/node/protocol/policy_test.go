@@ -145,30 +145,45 @@ func TestFallbackIsDeliveredVerbatim(t *testing.T) {
 	}
 }
 
-func TestPlaintextTCPIsRejectedButCDNTransportsStay(t *testing.T) {
-	expectRejected(t, "vless", `{"tls":0,"network":"tcp"}`, "protocol_config.network", "明文")
-	expectRejected(t, "vless", `{"tls":0}`, "protocol_config.network", "明文")
-	expectRejected(t, "vless", `{}`, "protocol_config.network", "明文")
-	// VMess 自带加密：裸 tcp 放行，读接口给提示（用户 2026-10-07 定）
+// VLESS 裸 tcp 不带 TLS 也不带 REALITY：放行、只提示（用户 2026-11-30 定，朋友版原来拒绝）；VMess 裸 tcp 同样放行加提示
+// （用户 2026-10-07 定）；不加密的 CDN 传输照旧放行、不提示；REALITY 与普通 TLS 不提示。
+func TestPlaintextTCPIsAcceptedWithWarningAndCDNTransportsStay(t *testing.T) {
+	for _, cfg := range []string{`{"tls":0,"network":"tcp"}`, `{"tls":0}`, `{}`, `{"security":"none","network":"tcp"}`} {
+		expectAccepted(t, "vless", cfg)
+		if w := Warnings("vless", json.RawMessage(cfg)); len(w) != 1 || !strings.Contains(w[0], "明文") || !strings.Contains(w[0], "IEPL") {
+			t.Fatalf("vless %s 应有明文提示，得到 %v", cfg, w)
+		}
+	}
 	expectAccepted(t, "vmess", `{"tls":0,"network":"tcp"}`)
 	expectAccepted(t, "vmess", `{}`)
 	if w := Warnings("vmess", json.RawMessage(`{"network":"tcp"}`)); len(w) != 1 || !strings.Contains(w[0], "容易被识别") {
 		t.Fatalf("vmess 裸 tcp 应有提示，得到 %v", w)
 	}
-	if w := Warnings("vmess", json.RawMessage(`{"network":"ws"}`)); len(w) != 0 {
-		t.Fatalf("vmess ws 不应提示，得到 %v", w)
-	}
 	for _, nodeType := range []string{"vless", "vmess"} {
 		for _, network := range []string{"ws", "httpupgrade", "grpc", "xhttp", "mkcp"} {
-			expectAccepted(t, nodeType, `{"tls":0,"network":"`+network+`"}`)
+			cfg := `{"tls":0,"network":"` + network + `"}`
+			expectAccepted(t, nodeType, cfg)
+			if w := Warnings(nodeType, json.RawMessage(cfg)); len(w) != 0 {
+				t.Fatalf("%s %s 不该提示，得到 %v", nodeType, network, w)
+			}
+		}
+	}
+	for _, cfg := range []string{
+		`{"tls":2,"network":"tcp",` + policyReality(t, "") + `}`,
+		`{"network":"tcp","security":"reality",` + policyReality(t, "") + `}`,
+		`{"tls":1,"network":"tcp",` + policyCert + `}`,
+	} {
+		expectAccepted(t, "vless", cfg)
+		if w := Warnings("vless", json.RawMessage(cfg)); len(w) != 0 {
+			t.Fatalf("加密的 vless tcp 不该有明文提示：%s %v", cfg, w)
 		}
 	}
 }
 
 func TestPlainTLSGivesAReadableMessage(t *testing.T) {
 	for _, nodeType := range []string{"vless", "vmess"} {
-		expectRejected(t, nodeType, `{"tls":1,"network":"tcp"}`, "protocol_config.tls", "普通 TLS 暂未开放")
-		expectRejected(t, nodeType, `{"tls":7,"network":"ws"}`, "protocol_config.tls", "0（不加密）或 2（REALITY）")
+		expectRejected(t, nodeType, `{"tls":1,"network":"tcp"}`, "protocol_config.cert_path", "必须有证书")
+		expectRejected(t, nodeType, `{"tls":7,"network":"ws"}`, "protocol_config.tls", "1（普通 TLS）")
 	}
 }
 

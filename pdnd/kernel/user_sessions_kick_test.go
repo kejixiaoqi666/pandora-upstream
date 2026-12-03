@@ -76,7 +76,7 @@ func TestRevokeClosesUnderlyingFirst(t *testing.T) {
 // peek 读一个用户当前未取走的增量，不清零（测试与诊断用）。
 func (s *userSessions) peek(id int64) core.UserTraffic {
 	s.mu.Lock()
-	c := s.traffic[id]
+	c := s.traffic[trafficKey{id: id}]
 	s.mu.Unlock()
 	if c == nil {
 		return core.UserTraffic{ID: id}

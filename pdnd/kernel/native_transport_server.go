@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/http"
 
@@ -57,10 +58,10 @@ func serveNativeWebSocket(listener net.Listener, path, host string, ctx func() c
 		return nil, fmt.Errorf("native websocket server requires listener, context and handler")
 	}
 	upgrader := websocket.Upgrader{ReadBufferSize: 32 * 1024, WriteBufferSize: 32 * 1024, CheckOrigin: func(req *http.Request) bool {
-		return requestHostMatches(req.Host, host)
+		return base.RequestHostMatches(req.Host, host)
 	}}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL == nil || req.URL.Path != path || !requestHostMatches(req.Host, host) {
+		if req.URL == nil || req.URL.Path != path || !base.RequestHostMatches(req.Host, host) {
 			http.NotFound(w, req)
 			return
 		}

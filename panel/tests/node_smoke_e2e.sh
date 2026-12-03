@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# 节点冒烟端到端：200 用户、5 台服务器各 1 节点、约 60 秒订阅/门户负载，客户端与服务端零 5xx。
+# 节点冒烟端到端：200 用户、5 台服务器各 1 节点、约 60 秒订阅/用户端负载，客户端与服务端零 5xx。
 #
 # 步骤概要：
 #   0  一次性库与环境变量守卫
-#   1  后台登录 + 重认证（RecentReauth 路由用新令牌）
+#   1  后台登录
 #   2  读 shadowsocks 协议 schema，取 cipher
 #   3  后台建池、服务器、节点（全走 API）
 #   4  各服务器签接入令牌，写入 0600 令牌文件（名 s1..sN，供 nodesim）
 #   5  启动 nodesim，等全部 enrolled + connected
 #   6  逐个节点 activate（须服务器已接入）；SQL 核对服务器 ready
 #   7  建套餐并发布（发布要求绑定的池里至少有一个可服务节点，所以在上线之后）
-#   8  并发注册并登录门户用户（并发 4，避免口令哈希排队 503）
+#   8  并发注册并登录用户端用户（并发 4，避免口令哈希排队 503）
 #   9  后台人工开单 grant（并发 4）+ SQL 核对 active 订阅数
 #  10  等名单：每服 1 节点、config_sha256 非空、user_count = 用户数
 #  11  用户 1 验证订阅含 5 条线路 + proxy_uuid；并发取全用户订阅链接
-#  12  多轮负载（默认 6 轮 × 10s）：拉订阅 + 门户读；模拟器持续上报流量
+#  12  多轮负载（默认 6 轮 × 10s）：拉订阅 + 用户端读；模拟器持续上报流量
 #  13  等待最后一轮流量上报被确认
-#  14  判定：客户端状态码、serve 日志 5xx/ERROR、模拟器、流量入账 SQL、门户用量
+#  14  判定：客户端状态码、serve 日志 5xx/ERROR、模拟器、流量入账 SQL、用户端用量
 #  15  停模拟器
 #  16  汇总通过/失败项
 #
@@ -28,7 +28,7 @@
 #   - activate 后服务器 status = ready
 #   - 用户 1 的 proxy_uuid（校验订阅正文）
 #   - node_traffic_reports 行数、字节合计、invalid/unlisted 为 0
-#   - quota_balances 已有 consumed > 0；配合门户 usage 接口
+#   - quota_balances 已有 consumed > 0；配合用户端 usage 接口
 #
 # 服务端 5xx 口径：负载开始后对 SERVE_LOG 增量，去掉 ANSI 后，access 日志行
 # （msg 为 access，字段 "status":5xx）计数须为 0。来源：panel/internal/pkg/httpx/middleware.go AccessLog。
@@ -118,10 +118,6 @@ admin_auth() {
   [ "$HTTP_CODE" = 200 ] || fatal "admin login failed" "HTTP $HTTP_CODE"
   local tok
   tok=$(jget_body access_token) || fatal "admin login: no access_token"
-  api POST "$ADM/v1/auth/reauth" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
-    -d "{\"password\":\"$ADMIN_PASS\"}"
-  [ "$HTTP_CODE" = 200 ] || fatal "admin reauth failed" "HTTP $HTTP_CODE"
-  tok=$(jget_body access_token) || fatal "admin reauth: no access_token"
   AH="Authorization: Bearer $tok"
 }
 
@@ -200,9 +196,9 @@ USER_PASS='Smoke!E2e2026x'
 TAG_PREFIX="Smoke $RUN Line"
 
 #-------------------------------------------------------------------------------
-sec "1. 后台登录 + 重认证"
+sec "1. 后台登录"
 admin_auth
-ok "admin_auth（login + reauth）"
+ok "admin_auth（login）"
 
 #-------------------------------------------------------------------------------
 sec "2. 协议 schema（shadowsocks）"
@@ -252,7 +248,7 @@ for i in $(seq 1 "$SMOKE_SERVERS"); do
   disp="$TAG_PREFIX $i"
   api POST "$ADM/v1/nodes" -H "$AH" -H 'Content-Type: application/json' \
     -H "Idempotency-Key: smoke-node-$RUN-$i" \
-    -d "{\"name\":\"smoke-$RUN-n$i\",\"server_id\":\"$sid\",\"pool_id\":\"$POOL_ID\",\"node_type\":\"shadowsocks\",\"server_host\":\"$host\",\"server_port\":$port,\"traffic_rate\":1,\"display_name\":\"$disp\",\"protocol_config\":{\"cipher\":\"$CIPHER\"}}"
+    -d "{\"name\":\"smoke-$RUN-n$i\",\"server_id\":\"$sid\",\"pool_ids\":[\"$POOL_ID\"],\"node_type\":\"shadowsocks\",\"server_host\":\"$host\",\"server_port\":$port,\"traffic_rate\":1,\"display_name\":\"$disp\",\"protocol_config\":{\"cipher\":\"$CIPHER\"}}"
   [ "$HTTP_CODE" = 201 ] || fatal "create node $i" "HTTP $HTTP_CODE"
   nid=$(jget_body id) || fatal "node $i id"
   nrv=$(jget_body row_version) || fatal "node $i row_version"
@@ -358,7 +354,7 @@ PRICE=$(jget_body plan.prices.0.id) || fatal "price id"
 ok "套餐 smoke-$RUN"
 
 #-------------------------------------------------------------------------------
-sec "8. 门户用户（并发 4）"
+sec "8. 用户端用户（并发 4）"
 
 register_one() {
   local k=$1
@@ -390,7 +386,7 @@ if [ "$reg_fail" -ne 0 ]; then
   n_ok=$(find "$TMP/users" -type f 2>/dev/null | wc -l | tr -d ' ')
   fatal "用户注册/登录失败" "成功 $n_ok / $SMOKE_USERS"
 fi
-ok "$SMOKE_USERS 个门户用户"
+ok "$SMOKE_USERS 个用户端用户"
 
 #-------------------------------------------------------------------------------
 sec "9. 后台开通（grant，并发 4）"
@@ -539,7 +535,7 @@ load_one() {
   else
     api GET "$PUB/v1/me/subscriptions/$sub/usage" -H "Authorization: Bearer $tok"
   fi
-  echo "portal $HTTP_CODE" >> "$TMP/results/$k"
+  echo "customer $HTTP_CODE" >> "$TMP/results/$k"
 }
 export -f load_one api
 export PUB TMP HTTP_CODE HTTP_BODY
@@ -580,7 +576,7 @@ if python3 - "$TMP/results" "$SMOKE_USERS" <<'PY'
 import os, sys, collections
 res_dir, users = sys.argv[1], int(sys.argv[2])
 codes_pull = []
-codes_portal = []
+codes_customer = []
 zero_bytes = 0
 for k in range(1, users + 1):
     p = os.path.join(res_dir, str(k))
@@ -598,15 +594,15 @@ for k in range(1, users + 1):
             b = int(parts[2])
             if b <= 0:
                 zero_bytes += 1
-        elif parts[0] == "portal":
-            codes_portal.append(int(parts[1]))
-nc5 = sum(1 for c in codes_pull + codes_portal if 500 <= c <= 599)
-non200 = sum(1 for c in codes_pull + codes_portal if c != 200)
+        elif parts[0] == "customer":
+            codes_customer.append(int(parts[1]))
+nc5 = sum(1 for c in codes_pull + codes_customer if 500 <= c <= 599)
+non200 = sum(1 for c in codes_pull + codes_customer if c != 200)
 if nc5 != 0:
     print("5xx count", nc5, file=sys.stderr)
     sys.exit(1)
 if non200 != 0:
-    cnt = collections.Counter(codes_pull + codes_portal)
+    cnt = collections.Counter(codes_pull + codes_customer)
     print("non-200", dict(cnt), file=sys.stderr)
     sys.exit(1)
 if zero_bytes != 0:
@@ -699,9 +695,9 @@ today=int(d.get("today_bytes") or 0)
 days=sum(int(x.get("bytes") or 0) for x in (d.get("days") or []))
 print(1 if today+days>0 else 0)
 ')
-  [ "$usage_ok" = 1 ] && ok "门户 usage 有流量" || bad "门户 usage 无字节" "body truncated"
+  [ "$usage_ok" = 1 ] && ok "用户端 usage 有流量" || bad "用户端 usage 无字节" "body truncated"
 else
-  bad "门户 usage HTTP" "$HTTP_CODE"
+  bad "用户端 usage HTTP" "$HTTP_CODE"
 fi
 
 #-------------------------------------------------------------------------------

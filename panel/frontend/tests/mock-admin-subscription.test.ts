@@ -1,6 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
+import { ruleGroupsResponseSchema } from '../src/admin/screens/nodes/ruleGroups'
 import { subscriptionExtrasSchema } from '../src/admin/screens/nodes/subscription'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
@@ -19,7 +20,7 @@ describe('mock api · admin subscription', () => {
 
   it('reads subscription extras defaults and saves them; rejects link_base_urls as unknown field', async () => {
     const initial = subscriptionExtrasSchema.parse(await json(await call('GET', '/v1/settings/subscription')))
-    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, fetch_limit_per_hour: 60 })
+    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [] })
 
     const saved = subscriptionExtrasSchema.parse(
       await json(await call('POST', '/v1/settings/subscription', { info_nodes: true, protocol_prefix: true })),
@@ -44,10 +45,44 @@ describe('mock api · admin subscription', () => {
     })
   })
 
-  it('returns reauth_required on POST extras after expire-reauth', async () => {
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const res = await call('POST', '/v1/settings/subscription', { info_nodes: false })
-    expect(res.status).toBe(403)
-    expect(await json(res)).toMatchObject({ error: { code: 'reauth_required' } })
+
+  it('saves the host_rewrites list through the settings endpoint', async () => {
+    const rules = [{ find: 'a.example.com', replace: 'b.example.com', formats: ['surge'], enabled: true, note: '' }]
+    const res = await mockFetch(base, auth, 'POST', '/v1/settings/subscription', { host_rewrites: rules })
+    const saved = subscriptionExtrasSchema.parse(await res.json())
+    expect(saved.host_rewrites).toEqual(rules)
+  })
+
+  // 与后端 subscription_rule_groups.go 同规则：缺省两组预置关着；整份替换、规整；fields 键与文案同字
+  it('rule groups: defaults off, saves normalized, validates like Go', async () => {
+    const initial = ruleGroupsResponseSchema.parse(await json(await call('GET', '/v1/settings/subscription/rule-groups')))
+    expect(initial.rule_groups.map((g) => [g.preset, g.name, g.enabled, g.exclude_countries])).toEqual([
+      ['claude', 'Claude', false, ['HK']],
+      ['antigravity', 'Antigravity', false, ['HK']],
+    ])
+    expect(initial.rule_groups[0]!.rules).toContain('IP-ASN,399358')
+
+    const reserved = await call('POST', '/v1/settings/subscription/rule-groups', {
+      rule_groups: [{ preset: '', name: '流媒体', enabled: true, rules: [], exclude_countries: [] }],
+    })
+    expect(reserved.status).toBe(422)
+    expect(await json(reserved)).toMatchObject({ error: { fields: { 'rule_groups.0.name': '「流媒体」是订阅里已有的组名或客户端内置策略，换一个' } } })
+
+    const badRule = await call('POST', '/v1/settings/subscription/rule-groups', {
+      rule_groups: [{ preset: '', name: '视频', enabled: true, rules: ['IP-CIDR,198.51.100.7/24'], exclude_countries: [] }],
+    })
+    expect(await json(badRule)).toMatchObject({ error: { fields: { 'rule_groups.0.rules': 'IP-CIDR 的值不对：IP-CIDR,198.51.100.7/24' } } })
+
+    const missing = await call('POST', '/v1/settings/subscription/rule-groups', {})
+    expect(missing.status).toBe(422)
+
+    const saved = ruleGroupsResponseSchema.parse(
+      await json(
+        await call('POST', '/v1/settings/subscription/rule-groups', {
+          rule_groups: [{ preset: 'claude', name: ' AI 助手 ', enabled: true, rules: [' domain-suffix,Example.COM ', '', 'DOMAIN-SUFFIX,example.com'], exclude_countries: ['jp', 'HK', 'JP'] }],
+        }),
+      ),
+    )
+    expect(saved.rule_groups).toEqual([{ preset: 'claude', name: 'AI 助手', enabled: true, rules: ['DOMAIN-SUFFIX,example.com'], exclude_countries: ['JP', 'HK'] }])
   })
 })

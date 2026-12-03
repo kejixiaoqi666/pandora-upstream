@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { Add01Icon } from '@hugeicons-pro/core-stroke-rounded'
+import { newIdempotencyKey } from '../../../core/api'
+import { failureText } from '../../../core/error-ref'
 import { navigate, useHashLocation } from '../../../core/router'
-import { Button, Empty, FilterTabs, IconClose, Modal, QueryView, Table, Tag, Toolbar } from '../../../ui'
-import { PageActions } from '../../kit'
+import { useApi } from '../../../shell/runtime'
+import { Button, ConfirmModal, Empty, FilterTabs, IconClose, Menu, Modal, QueryView, Table, Tag, Toolbar, useToast } from '../../../ui'
+import { BulkAction, BulkBar, EmptyArt, PageActions } from '../../kit'
+import { runBulk } from '../users/rowActions'
+import { announcementCopyForm, announcementRowEntries, announcementWithdrawPlan, type AnnouncementRowKey } from './announceActions'
 import { AnnounceEditor } from './AnnounceEditor'
 import css from './announce.module.css'
 import { ANN_STATUS, annFilterItems, annTargetLabel, annWhen, isAnnFilter, SEVERITY, visibleAnns, type AnnFilter, type AnnForm } from './logic'
-import { useAnnouncements } from './queries'
-import type { Announcement, Severity } from './schemas'
+import { useAnnouncements, useFailure, useInvalidateContent } from './queries'
+import { annWithdrawn, type Announcement, type Severity } from './schemas'
 
 /** 列表路径：筛选放在 ?f= 上，all 不写进地址 */
 const LIST_PATH = '/content/announce'
@@ -24,6 +29,14 @@ export function AnnounceTab({ rest }: { rest: string[] }) {
   // 「复制为新公告」的预填；每次复制换一个 seed，让新建弹窗重新挂载
   const [draft, setDraft] = useState<{ seed: number; form: AnnForm | null }>({ seed: 0, form: null })
   const selected = rest[0] ?? null
+  const api = useApi()
+  const toast = useToast()
+  const fail = useFailure()
+  const invalidate = useInvalidateContent()
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  // 待确认撤回的公告（行菜单一条、批量多条）
+  const [withdrawing, setWithdrawing] = useState<Announcement[] | null>(null)
+  const [busy, setBusy] = useState(false)
 
   /** 当前筛选的地址值：all 不写进地址 */
   const fQuery = filter === 'all' ? undefined : { f: filter }
@@ -36,6 +49,36 @@ export function AnnounceTab({ rest }: { rest: string[] }) {
   const startNew = (form: AnnForm | null) => {
     setDraft((d) => ({ seed: d.seed + 1, form }))
     open('new')
+  }
+
+  const withdrawAll = async (rows: Announcement[]) => {
+    setBusy(true)
+    try {
+      const outcome = await runBulk(
+        rows,
+        async (a) => {
+          await api.post(`v1/announcements/${a.id}/withdraw`, annWithdrawn, { body: { expected_version: a.version }, idempotencyKey: newIdempotencyKey() })
+        },
+        (a) => a.title,
+        (e) => failureText(e, '失败'),
+      )
+      const parts = [`已撤回 ${outcome.done} 条`]
+      if (outcome.failed.length > 0) parts.push(`失败 ${outcome.failed.length} 条（${outcome.failed[0]!.label}：${outcome.failed[0]!.message}）`)
+      toast(parts.join('，'), outcome.failed.length > 0 ? 'danger' : 'ok')
+      setPicked(new Set())
+      void invalidate('announcements')
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+      setWithdrawing(null)
+    }
+  }
+
+  const runRow = (a: Announcement, key: AnnouncementRowKey) => {
+    if (key === 'edit') open(a.id)
+    else if (key === 'copy') startNew(announcementCopyForm(a))
+    else setWithdrawing([a])
   }
 
   return (
@@ -51,9 +94,17 @@ export function AnnounceTab({ rest }: { rest: string[] }) {
           const current: Announcement | 'new' | null = selected === 'new' ? 'new' : (list.find((a) => a.id === selected) ?? null)
           return (
             <div className={css.page}>
-              <Toolbar>
-                <FilterTabs label="按状态筛选" items={annFilterItems(list)} value={filter} onChange={setFilter} />
-              </Toolbar>
+              {picked.size > 0 ? (
+                <BulkBar count={picked.size} onClear={() => setPicked(new Set())}>
+                  <BulkAction busy={busy} disabled={announcementWithdrawPlan(list.filter((a) => picked.has(a.id))).todo.length === 0} onClick={() => setWithdrawing(announcementWithdrawPlan(list.filter((a) => picked.has(a.id))).todo)}>
+                    批量撤回
+                  </BulkAction>
+                </BulkBar>
+              ) : (
+                <Toolbar>
+                  <FilterTabs label="按状态筛选" items={annFilterItems(list)} value={filter} onChange={(f) => { setPicked(new Set()); setFilter(f) }} />
+                </Toolbar>
+              )}
               <Table
                 boxed
                 label="公告列表"
@@ -61,6 +112,7 @@ export function AnnounceTab({ rest }: { rest: string[] }) {
                 rowKey={(a) => a.id}
                 rowClassName={(a) => (a.status === 'withdrawn' ? css.dimRow : undefined)}
                 onRowClick={(a) => open(a.id)}
+                selection={{ selected: picked, onChange: (next) => setPicked(next as Set<string>) }}
                 columns={[
                   {
                     key: 'title',
@@ -102,14 +154,30 @@ export function AnnounceTab({ rest }: { rest: string[] }) {
                     align: 'right',
                     render: (a) => <span className={css.when}>{annWhen(a)}</span>,
                   },
+                  {
+                    key: 'actions',
+                    header: '',
+                    width: '56px',
+                    align: 'right',
+                    render: (a) => <AnnounceMenu a={a} run={runRow} />,
+                  },
                 ]}
                 empty={
                   list.length === 0 ? (
-                    <Empty bare title="还没有公告" description="新建一条公告，发布后用户端「消息」页与首页公告栏都能看到。" />
+                    <Empty bare icon={<EmptyArt module="content" />} title="还没有公告" description="新建一条公告，发布后用户端「消息」页与首页公告栏都能看到。" />
                   ) : (
                     <Empty bare title="这个状态下没有公告" />
                   )
                 }
+              />
+              <ConfirmModal
+                open={withdrawing !== null}
+                title={withdrawing && withdrawing.length > 1 ? `撤回 ${withdrawing.length} 条公告？` : '撤回公告？'}
+                body="用户端立即隐藏，已推送出去的通知不会撤回。撤回后不能再编辑或重新发布，只能复制为新公告。"
+                confirmLabel="撤回"
+                tone="danger"
+                onConfirm={() => (withdrawing ? withdrawAll(withdrawing) : undefined)}
+                onCancel={() => setWithdrawing(null)}
               />
               {selected === null ? null : current === 'new' ? (
                 <AnnounceEditor key={`new:${draft.seed}`} data={data} original={null} prefill={draft.form} onCopy={startNew} onClose={close} />
@@ -135,5 +203,24 @@ export function AnnounceTab({ rest }: { rest: string[] }) {
         }}
       </QueryView>
     </>
+  )
+}
+
+/** 行末「⋯」：点它不进详情（点击与按键都拦在这一格里） */
+function AnnounceMenu({ a, run }: { a: Announcement; run: (a: Announcement, key: AnnouncementRowKey) => void }) {
+  return (
+    <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <Menu
+        label={`${a.title} 的操作`}
+        triggerLabel={`${a.title} 的操作`}
+        triggerClassName={css.menuTrigger}
+        trigger={<span aria-hidden="true">⋯</span>}
+        align="end"
+        entries={announcementRowEntries(a).flatMap((e) => [
+          ...(e.separator ? [{ kind: 'separator' as const, key: `sep-${e.key}` }] : []),
+          { kind: 'item' as const, key: e.key, label: e.label, danger: e.danger, disabled: e.reason !== null, hint: e.reason ?? undefined, onSelect: () => run(a, e.key) },
+        ])}
+      />
+    </span>
   )
 }

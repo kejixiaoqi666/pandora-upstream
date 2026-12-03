@@ -34,7 +34,7 @@ func (r *Repo) CreateTemplate(ctx context.Context, t *model.Template, prizes []m
 	return nil
 }
 
-// UpdateTemplate 按 id 更新模板可改列，并整池替换奖池。
+// UpdateTemplate 按 id 更新模板可改列，并整池替换奖池；已删除的不改，回 false。
 func (r *Repo) UpdateTemplate(ctx context.Context, t *model.Template, prizes []model.Prize) (bool, error) {
 	if err := checkTemplateMoney(t, prizes); err != nil {
 		return false, err
@@ -54,7 +54,7 @@ func (r *Repo) UpdateTemplate(ctx context.Context, t *model.Template, prizes []m
 		"max_use_per_user": t.MaxUsePerUser,
 		"updated_at":       now(),
 	}
-	res := conn.Model(&model.Template{}).Where("id = ?", t.ID).Updates(cols)
+	res := conn.Model(&model.Template{}).Where("id = ? AND deleted_at IS NULL", t.ID).Updates(cols)
 	if res.Error != nil {
 		return false, mapErr(res.Error)
 	}
@@ -88,11 +88,20 @@ func (r *Repo) TemplateByID(ctx context.Context, id uuid.UUID, forUpdate bool) (
 	return t, true, nil
 }
 
-// ListTemplates 列出未归档的模板。
-func (r *Repo) ListTemplates(ctx context.Context) ([]model.Template, error) {
+// ShareLockTemplate 给模板行加共享锁（FOR SHARE）并持到提交：兑换与生码用它，与删模板（FOR UPDATE）互斥，
+// 删除提交后再读就是新状态，不会在已删除的模板上兑出或生出码。
+func (r *Repo) ShareLockTemplate(ctx context.Context, id uuid.UUID) error {
+	return mapErr(r.d.Conn(ctx).Exec("SELECT 1 FROM gift_card_templates WHERE id = ? FOR SHARE", id).Error)
+}
+
+// ListTemplates 列出模板：deleted 为真只列已删除（软删）的，否则列未归档的（已删除的一定已归档，不在其中）。
+func (r *Repo) ListTemplates(ctx context.Context, deleted bool) ([]model.Template, error) {
 	var out []model.Template
-	err := r.d.Conn(ctx).Where("status <> ?", "archived").
-		Order("created_at DESC, id DESC").Find(&out).Error
+	q := r.d.Conn(ctx).Where("status <> ?", "archived")
+	if deleted {
+		q = r.d.Conn(ctx).Where("deleted_at IS NOT NULL")
+	}
+	err := q.Order("created_at DESC, id DESC").Find(&out).Error
 	return out, mapErr(err)
 }
 

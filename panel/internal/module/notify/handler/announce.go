@@ -253,3 +253,46 @@ func (h *Handler) withdrawAnnouncement(c *gin.Context) {
 	}
 	httpx.OK(c, withdrawAnnouncementResponse{OK: true, Version: ver})
 }
+
+// announcementDeletedResponse 是删除公告的回包：公告没有被任何表引用，mode 恒为 purge（物理删除）。
+type announcementDeletedResponse struct {
+	Deleted bool   `json:"deleted"`
+	Mode    string `json:"mode"`
+}
+
+// announcementDeletePreviewResponse 是删公告前的预检：mode 恒为 purge；status 是现在的状态，
+// visible 为真表示用户端此刻看得到（已发布、在时间窗内），删了会立刻消失。公告删除不会被拦，所以没有 blocked / reason / fix。
+type announcementDeletePreviewResponse struct {
+	Mode    string `json:"mode"`
+	Status  string `json:"status"`
+	Visible bool   `json:"visible"`
+}
+
+// deleteAnnouncement 物理删除一条公告（已发布的从用户端立刻消失）。
+func (h *Handler) deleteAnnouncement(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	if err := h.svc.DeleteAnnouncement(c.Request.Context(), id); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, announcementDeletedResponse{Deleted: true, Mode: "purge"})
+}
+
+// announcementDeletePreview 对应 GET /v1/announcements/:id/delete-preview：只读。
+func (h *Handler) announcementDeletePreview(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	p, err := h.svc.PreviewDeleteAnnouncement(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, announcementDeletePreviewResponse{Mode: "purge", Status: p.Status, Visible: p.Visible})
+}

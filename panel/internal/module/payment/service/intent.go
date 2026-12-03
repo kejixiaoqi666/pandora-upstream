@@ -35,6 +35,9 @@ const completeIntentBudget = 15 * time.Second
 // CoinPayments 冷缓存时要连发两次请求（查法币 ID + 建发票），safehttp 单次超时 6 秒，两次正好在 12 秒内。
 const completeIntentPersistTimeout = 3 * time.Second
 
+// refreshDisplayTimeout 是复用在途意图时重取页内付款信息的期限；取不到就退回收银台地址，不拦付款。
+const refreshDisplayTimeout = 5 * time.Second
+
 // IntentDraft 是 BeginIntent 的结果：要么是可直接复用的在途意图，要么是刚占好、等 CompleteIntent 去渠道建单的占位意图。
 type IntentDraft struct {
 	reused   *IntentResult
@@ -67,11 +70,19 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 		// 没有对外地址就拼不出回调与回跳地址（回跳前缀还会退化成 "/"，放过 //evil.example）
 		return IntentDraft{}, errs.Wrap(errs.Internal, errors.New("payment: 没有站点地址（public_base_url）"))
 	}
+	// 与删渠道互斥：删除提交后这里读到的是已删除（停收新单），不会在删掉的渠道上新开意图
+	if err := s.repo.KeyShareProvider(ctx, in.ProviderCode); err != nil {
+		return IntentDraft{}, err
+	}
 	p, ad, err := s.adapterFor(ctx, in.ProviderCode, true)
 	if err != nil {
 		return IntentDraft{}, err
 	}
-	method, err := resolveMethod(p, in.Method)
+	onChain, err := s.onChainReleased(ctx)
+	if err != nil {
+		return IntentDraft{}, err
+	}
+	method, err := resolveMethod(p, in.Method, onChain)
 	if err != nil {
 		return IntentDraft{}, err
 	}
@@ -85,7 +96,7 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 		return IntentDraft{}, errs.Wrap(errs.Internal, err)
 	}
 
-	base, err := s.notifyBase(ctx)
+	base, err := s.notifyBaseFor(ctx, p.NotifyDomain)
 	if err != nil {
 		return IntentDraft{}, err
 	}
@@ -122,6 +133,7 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 				active.RedirectURL != "" &&
 				(active.ExpiresAt == nil || active.ExpiresAt.After(now)) {
 				draft = IntentDraft{
+					ad: ad,
 					reused: &IntentResult{
 						IntentID:    active.ID,
 						OutTradeNo:  active.OutTradeNo,
@@ -222,7 +234,10 @@ func (s *Service) BeginIntent(ctx context.Context, in CreateIntentInput) (Intent
 // 渠道失败时作废占位意图、回 503；占位已被作废（并发再点、订单取消或超时）时回 409，渠道那边留下的发票不会入账到这张单的新意图上。
 func (s *Service) CompleteIntent(ctx context.Context, d IntentDraft) (IntentResult, error) {
 	if d.reused != nil {
-		return *d.reused, nil
+		res := *d.reused
+		res.Display = s.refreshDisplay(ctx, d.ad, res.RedirectURL)
+		res.DisplayQR = displayQR(ctx, res.Display)
+		return res, nil
 	}
 	if d.ad == nil || d.intentID == uuid.Nil {
 		return IntentResult{}, errs.Wrap(errs.Internal, errors.New("payment: 支付草稿不完整"))
@@ -267,6 +282,9 @@ func (s *Service) CompleteIntent(ctx context.Context, d IntentDraft) (IntentResu
 			zap.Error(logErr),
 		)
 		if txErr := s.tx.Do(wctx, func(ctx context.Context) error {
+			if !CanTransition(IntentRequiresAction, IntentCancelled) {
+				return errors.New("payment: 意图状态机不允许作废占位意图")
+			}
 			_, cancelErr := s.repo.CancelPlaceholderIntent(ctx, d.intentID)
 			return cancelErr
 		}); txErr != nil {
@@ -279,6 +297,15 @@ func (s *Service) CompleteIntent(ctx context.Context, d IntentDraft) (IntentResu
 		return IntentResult{}, errs.Newf(errs.Unavailable, "渠道创建支付失败，请稍后再试或更换付款方式")
 	}
 
+	// 渠道给了页内付款信息时，意图的到期时间取两者里早的那个：渠道锁定的数量过期后，再点付款会新开一张
+	var fillExpires *time.Time
+	if resp.Display != nil && !resp.Display.ExpiresAt.IsZero() {
+		cur := d.result.ExpiresAt
+		if cur == nil || resp.Display.ExpiresAt.Before(*cur) {
+			e := resp.Display.ExpiresAt
+			fillExpires = &e
+		}
+	}
 	formFields := resp.FormFields
 	if formFields == nil {
 		formFields = map[string]string{}
@@ -295,6 +322,7 @@ func (s *Service) CompleteIntent(ctx context.Context, d IntentDraft) (IntentResu
 			RedirectURL: resp.RedirectURL,
 			FormFields:  formFields,
 			ProviderRef: providerRef,
+			ExpiresAt:   fillExpires,
 		})
 		if fillErr != nil {
 			return fillErr
@@ -331,7 +359,28 @@ func (s *Service) CompleteIntent(ctx context.Context, d IntentDraft) (IntentResu
 	out.HTTPMethod = resp.HTTPMethod
 	out.RedirectURL = resp.RedirectURL
 	out.FormFields = formFields
+	out.Display = resp.Display
+	out.DisplayQR = displayQR(ctx, resp.Display)
+	if fillExpires != nil {
+		out.ExpiresAt = fillExpires
+	}
 	return out, nil
+}
+
+// refreshDisplay 复用在途意图时重新取一次页内付款信息；渠道不支持或这次取不到就返回 nil（用户端退回收银台地址），不让它拦住付款。
+func (s *Service) refreshDisplay(ctx context.Context, ad provider.Provider, redirectURL string) *provider.Display {
+	dp, ok := ad.(provider.Displayer)
+	if !ok || redirectURL == "" {
+		return nil
+	}
+	gctx, cancel := context.WithTimeout(ctx, refreshDisplayTimeout)
+	defer cancel()
+	d, err := dp.PaymentDisplay(gctx, redirectURL)
+	if err != nil {
+		plog.From(ctx).Warn("重取页内付款信息失败", zap.Error(err))
+		return nil
+	}
+	return &d
 }
 
 // CloseOrderIntents 把订单的在途意图关成 to（cancelled 或 expired）；order 取消、超时释放订单时在同一事务里调用。返回关了几个。
@@ -348,7 +397,7 @@ func (s *Service) CloseOrderIntents(ctx context.Context, orderID uuid.UUID, to I
 	return n, err
 }
 
-// returnURL 是付完回跳的地址：门户传来的地址在本站认的某个根地址下（改主域名后旧域名上打开的门户也算）就用它，
+// returnURL 是付完回跳的地址：用户端传来的地址在本站认的某个根地址下（改主域名后旧域名上打开的用户端也算）就用它，
 // 否则回当前站点的订单页。site 是当前生效的站点地址（不带末尾 /，非空）。
 func (s *Service) returnURL(ctx context.Context, site, supplied string) string {
 	if supplied != "" {

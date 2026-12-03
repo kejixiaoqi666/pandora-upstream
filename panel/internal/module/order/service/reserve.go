@@ -29,6 +29,9 @@ func (s *Service) placeOrder(ctx context.Context, o *model.Order, actor Actor) (
 			if o.Kind == KindTrafficReset {
 				return model.Reservation{}, errOpenReset
 			}
+			if o.Kind == KindBoost {
+				return model.Reservation{}, errOpenBoost
+			}
 			return model.Reservation{}, errs.Wrap(errs.Internal, fmt.Errorf("order: 订单号碰撞 %s: %w", o.OrderNo, err))
 		}
 		return model.Reservation{}, err
@@ -111,7 +114,8 @@ func (s *Service) releaseOrder(ctx context.Context, o model.Order, to, reason, e
 // 见 CloseArchivedOrder），它出错整笔回滚。
 func (s *Service) releaseOrderWith(ctx context.Context, o model.Order, to, reason, event string, actor Actor,
 	beforeHold func(ctx context.Context) error) (model.Order, error) {
-	if o.Status != StatusPending {
+	// 在释放预留、券与冻结之前先按转换表判：待付才能取消或超时
+	if !CanTransition(o.Status, to) {
 		return model.Order{}, ErrStateChanged
 	}
 
@@ -182,19 +186,15 @@ func (s *Service) releaseOrderWith(ctx context.Context, o model.Order, to, reaso
 
 	// 超时只写 status 与 expired_at，不写 cancel_reason（后台只要 cancel_reason 非空就显示「取消原因」）。
 	// 超时原因只记在预留的 release_reason、预留流水与审计里。
-	cols := map[string]any{"status": to}
+	cols := map[string]any{}
 	if to == StatusCancelled {
 		cols["cancelled_at"] = now
 		cols["cancel_reason"] = reason
 	} else {
 		cols["expired_at"] = now
 	}
-	okOrder, err := s.repo.UpdateOrder(ctx, o.ID, StatusPending, cols)
-	if err != nil {
+	if err := s.moveOrder(ctx, o, to, cols); err != nil {
 		return model.Order{}, err
-	}
-	if !okOrder {
-		return model.Order{}, ErrStateChanged
 	}
 	s.orderChanged(ctx, realtime.OpUpdate, o)
 

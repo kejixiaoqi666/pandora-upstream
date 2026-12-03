@@ -94,7 +94,7 @@ func TestPurchaseLimitUnpaidSkipsFullBalance(t *testing.T) {
 	uctx := asUser(ctx, user)
 	e.svc.UsePurchaseLimits(&fakeLimits{v: settingssvc.PurchaseLimits{MaxUnpaidOrders: 1}})
 
-	// 先门户充值一笔（待付，占满上限）
+	// 先用户端充值一笔（待付，占满上限）
 	if _, err := e.svc.CreateTopup(uctx, TopupInput{Amount: dec("10.00")}); err != nil {
 		t.Fatalf("第一笔充值: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestPurchaseLimitUnpaidSkipsFullBalance(t *testing.T) {
 		t.Fatalf("订单状态 %s，期望 fulfilled", c.Status)
 	}
 
-	// 再门户充值一笔仍回 errs.Conflict
+	// 再用户端充值一笔仍回 errs.Conflict
 	_, err = e.svc.CreateTopup(uctx, TopupInput{Amount: dec("20.00")})
 	if codeOf(err) != errs.Conflict {
 		t.Fatalf("第三笔充值应 409，得到 %v", err)

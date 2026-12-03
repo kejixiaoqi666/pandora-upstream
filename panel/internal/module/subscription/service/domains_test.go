@@ -236,6 +236,25 @@ func TestDomainSet(t *testing.T) {
 		t.Fatal("没缺省且未命中应 nil")
 	}
 
+	// 有零售用户选不到带域名的组时链接回落到官网域名（域名分工据此让官网域名也能拉订阅）
+	rs := DomainGroup{Name: "分销", IsReseller: true, Domains: []Domain{{BaseURL: "https://rs.example.test", Weight: 1}}}
+	bareVIP := DomainGroup{Name: "空专线", UserGroupIDs: []uuid.UUID{ugHit}}
+	for name, c := range map[string]struct {
+		groups []DomainGroup
+		want   bool
+	}{
+		"没有组":         {nil, true},
+		"只有分销组":       {[]DomainGroup{rs}, true},
+		"缺省组没有域名":     {[]DomainGroup{{Name: "缺省", IsDefault: true}, rs}, true},
+		"没有缺省组":       {[]DomainGroup{vip}, true},
+		"分给用户组的组没有域名": {[]DomainGroup{def, bareVIP}, true},
+		"缺省与专线都有域名":   {[]DomainGroup{def, vip, rs}, false},
+	} {
+		if got := newDomainSet(c.groups).siteFallback(); got != c.want {
+			t.Errorf("%s：siteFallback = %v，应为 %v", name, got, c.want)
+		}
+	}
+
 	dsSub := newDomainSet([]DomainGroup{{IsDefault: true, Domains: []Domain{{BaseURL: "https://sub.example.test", Weight: 1}}}})
 	for _, host := range []string{"SUB.example.test", "sub.example.test:443", "sub.example.test."} {
 		base, ok := dsSub.hostBaseURL(host)

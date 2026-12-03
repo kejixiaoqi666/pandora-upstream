@@ -1,0 +1,12 @@
+# 写 Actions 缓存的分支与各自写哪几类缓存，一行一条：分支名（不带 refs/heads/）后跟种类，空格分隔。
+# 种类：go（go-cache 的 go-* 与 gomod-*，以及跟着它的 golangci-lint）、npm、playwright。
+# 不在表里的分支（含 main）、PR 与标签一律只读；表里的分支只写列出的种类。
+# 读这张表的有：同目录的 is-writer.sh（branch-cache 与 go-cache 用它决定写不写，go-cache 的 write 输出再给 golangci-lint-action
+# 的 skip-save-cache）、.github/scripts/cache-gc.sh（表里的分支、列出的种类每组留最新一份，其余全删）。改这张表就是改全部三处。
+#
+# 为什么是这样（12-01 定）：每个分支写满一整套约 5.5 GB，光 dev 加 main 就超过仓库 10 GB 的配额。
+#   - dev 写全套：PR 都指向 dev，读的就是它。
+#   - main 不写：一天最多推几次，发版那次冷编可以接受，发布包本来也该从干净环境出。
+#   - feat/ui-redesign 只写 npm 与 playwright：界面重做的长期集成分支，主要改前端，指向它的 PR 的 Go job 冷一点问题不大。
+dev go npm playwright
+feat/ui-redesign npm playwright

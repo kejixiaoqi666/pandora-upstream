@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"sync"
 )
 
@@ -10,7 +11,8 @@ import (
 // AnyTLS 的 UoT 按同一口径用它：一条 UoT 流里每个目标占一个上游 socket，算一个会话
 // （uot_bridge.go），该用户在这个入站上的全部 UoT 流共用名额。
 // 经典 Shadowsocks 的 UDP 会话（每个 (客户端地址, 用户) 一个上游 socket，
-// shadowsocks_udp_session.go）也按它计。
+// shadowsocks_udp_session.go）也按它计。sing-mux 复用里的 UDP 子流（singmux.go）
+// 同 UoT 口径：每个目标一个上游 socket 算一个会话，VLESS / VMess / Trojan / SS 各入站一份。
 //
 // 每个 UDP 会话占一个上游 socket（fd、内核收发缓冲，见 hy2UDPSocketBuffer）和三个
 // goroutine，会话数又由客户端决定、空闲 5 分钟才回收。不设上限时，一个已认证用户
@@ -63,5 +65,5 @@ func (q *udpSessionQuota) release(userID int64) {
 
 // udpSessionLimitError 是 UDP 会话数到上限的拒绝原因，归 limit 分类。
 func udpSessionLimitError(protocol string) error {
-	return markConnError(connErrLimit, fmt.Errorf("%s UDP session limit", protocol))
+	return base.MarkConnError(base.ConnErrLimit, fmt.Errorf("%s UDP session limit", protocol))
 }

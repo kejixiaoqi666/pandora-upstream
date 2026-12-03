@@ -14,12 +14,12 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { label, hint, error, mono, size = 'md', fieldClassName, id, className, ...rest },
+  { label, hint, error, status, mono, size = 'md', fieldClassName, id, className, ...rest },
   ref,
 ) {
   const { controlId, messageId } = useFieldIds(id)
   return (
-    <Field label={label} hint={hint} error={error} controlId={controlId} messageId={messageId} className={fieldClassName}>
+    <Field label={label} hint={hint} error={error} status={status} controlId={controlId} messageId={messageId} className={fieldClassName}>
       <input
         ref={ref}
         id={controlId}
@@ -35,12 +35,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement>, Shared {}
 
 export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea(
-  { label, hint, error, mono, fieldClassName, id, className, ...rest },
+  { label, hint, error, status, mono, fieldClassName, id, className, ...rest },
   ref,
 ) {
   const { controlId, messageId } = useFieldIds(id)
   return (
-    <Field label={label} hint={hint} error={error} controlId={controlId} messageId={messageId} className={fieldClassName}>
+    <Field label={label} hint={hint} error={error} status={status} controlId={controlId} messageId={messageId} className={fieldClassName}>
       <textarea
         ref={ref}
         id={controlId}

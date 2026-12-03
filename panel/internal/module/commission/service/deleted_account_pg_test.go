@@ -160,7 +160,7 @@ func TestVoidForDeletedUser(t *testing.T) {
 	}
 	assertCleared()
 
-	// 注销后不再出钱：门户转余额、提现
+	// 注销后不再出钱：用户端转余额、提现
 	if _, err := e.svc.TransferToBalance(userCtx(ctx, a), a, dec2("1.00")); !errors.Is(err, ErrAccountDeleted) {
 		t.Fatalf("注销后转余额应 409：%v", err)
 	}
@@ -188,7 +188,7 @@ func TestVoidForDeletedUser(t *testing.T) {
 	if err := e.row(ctx, `SELECT count(*) FROM commission_entries WHERE id = ? AND auto_transfer_due`, e3).Scan(&flagged); err != nil || flagged != 0 {
 		t.Fatalf("注销后自动转余额应清掉标记：%d %v", flagged, err)
 	}
-	// 后台批准与标记已打款：直接插一笔申请中的提现（门户已进不来）
+	// 后台批准与标记已打款：直接插一笔申请中的提现（用户端已进不来）
 	var wid uuid.UUID
 	if err := e.row(ctx, `INSERT INTO withdrawals (user_id, amount, payout_sealed, method) VALUES (?, 5.00, ?, 'alipay') RETURNING id`,
 		a, []byte{1}).Scan(&wid); err != nil {

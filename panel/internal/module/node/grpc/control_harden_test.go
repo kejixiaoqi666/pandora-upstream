@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/aegispanel/aegis/internal/module/node/service"
+	"github.com/aegispanel/aegis/internal/module/node/wire"
 )
 
 func TestSessionTombstoneSetsReenrollTrailer(t *testing.T) {
@@ -145,7 +146,7 @@ func TestSessionEndsWhenNodeNeverReads(t *testing.T) {
 			}},
 		})
 	}
-	deadline := opt.TerminateGrace + sessionEndGrace + 2*time.Second
+	deadline := opt.TerminateGrace + wire.SessionEndGrace + 2*time.Second
 	waitFor(t, deadline, func() bool { return m.Len() == 0 }, "会话移出登记")
 	b.mu.Lock()
 	n := len(b.ingested)
@@ -234,7 +235,7 @@ func TestRenewPassesStreamCertSerial(t *testing.T) {
 
 func TestTrafficFromProtoKeepsUnparsableNodeID(t *testing.T) {
 	good := uuid.MustParse("0190a000-0000-7000-8000-0000000000aa")
-	r, ok := trafficFromProto(&nodev1.TrafficReport{
+	r, ok := wire.TrafficFromProto(&nodev1.TrafficReport{
 		ReportId: "r-1",
 		Entries: []*nodev1.TrafficEntry{
 			{NodeId: good.String(), Uid: 1, Upload: 10, Download: 20},

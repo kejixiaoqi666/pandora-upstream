@@ -42,7 +42,7 @@ func (s *Service) ListGroups(ctx context.Context) ([]Group, error) {
 	return out, nil
 }
 
-// AdminListGroups 是后台用户组列表：ListGroups 再补引用计数与把组列入仅限名单的节点池（经 OpsGroupUsage，一次调用）。
+// AdminListGroups 是后台用户组列表：ListGroups 再补引用计数与把组列入仅限名单的权限组（经 OpsGroupUsage，一次调用）。
 func (s *Service) AdminListGroups(ctx context.Context) ([]Group, error) {
 	out, err := s.ListGroups(ctx)
 	if err != nil {
@@ -124,7 +124,7 @@ func (s *Service) UpdateGroup(ctx context.Context, id uuid.UUID, name, descripti
 }
 
 // SetGroupStatus 停用或启用用户组；不存在回 404。幂等：已是目标状态也返回成功（照样记一条审计）。
-// 停用只挡新成员（AssignGroup、批量生成），已有成员看到的套餐、专属价、节点池、订阅域名都不变。
+// 停用只挡新成员（AssignGroup、批量生成），已有成员看到的套餐、专属价、权限组、订阅域名都不变。
 func (s *Service) SetGroupStatus(ctx context.Context, id uuid.UUID, disabled bool) error {
 	status := GroupActive
 	if disabled {
@@ -147,7 +147,7 @@ func (s *Service) SetGroupStatus(ctx context.Context, id uuid.UUID, disabled boo
 	})
 }
 
-// DeleteGroup 删除一个没有用户、也没被节点池、套餐可见名单、优惠券引用的用户组；不存在回 404。
+// DeleteGroup 删除一个没有用户、也没被权限组、套餐可见名单、优惠券引用的用户组；不存在回 404。
 func (s *Service) DeleteGroup(ctx context.Context, id uuid.UUID) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		ok, err := s.repo.LockGroup(ctx, id)
@@ -164,8 +164,12 @@ func (s *Service) DeleteGroup(ctx context.Context, id uuid.UUID) error {
 		if n > 0 {
 			return errs.Newf(errs.Conflict, "这个分组下还有用户，先把他们移出去")
 		}
-		// 套餐可见名单对组是级联删除，外键兜不住：删了套餐就对谁都不可见，所以先查引用
+		// 套餐可见名单对组是级联删除，外键兜不住：删了套餐就对谁都不可见，所以先查引用（草稿与在售套餐都算）
 		if err := s.ensureGroupUnused(ctx, id); err != nil {
+			return err
+		}
+		// 已注销账号不算组内用户，也不能再改组（AssignGroup 回 409），删组时在同一事务里解绑。
+		if _, err := s.repo.DetachDeletedFromGroup(ctx, id); err != nil {
 			return err
 		}
 		ok, err = s.repo.DeleteGroup(ctx, id)
@@ -238,7 +242,7 @@ func groupSlug(name string) string {
 	return s
 }
 
-// ensureGroupUnused 删组前拒绝仍被节点池、套餐可见名单、优惠券引用的组。
+// ensureGroupUnused 删组前拒绝仍被权限组、套餐可见名单、优惠券引用的组。
 func (s *Service) ensureGroupUnused(ctx context.Context, id uuid.UUID) error {
 	gu, err := s.needGroupUsage()
 	if err != nil {
@@ -255,7 +259,7 @@ func (s *Service) ensureGroupUnused(ctx context.Context, id uuid.UUID) error {
 		for _, p := range u.ExclusivePools {
 			names = append(names, "「"+p.Name+"」")
 		}
-		return errs.Newf(errs.Conflict, "节点池"+strings.Join(names, "、")+"限定了这个分组，先把它从这些池的名单里移除")
+		return errs.Newf(errs.Conflict, "权限组"+strings.Join(names, "、")+"限定了这个用户组，先把它从这些权限组的名单里移除")
 	case u.Plans > 0:
 		return errs.Newf(errs.Conflict, "还有套餐按这个分组控制可见性，先解除")
 	case u.Coupons > 0:

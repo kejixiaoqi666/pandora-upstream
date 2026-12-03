@@ -11,7 +11,7 @@ export type Json = Record<string, unknown>
 
 // ----------------------------------------------------------------------------
 //  来源地址：冒烟栈没有 nginx，pandora serve 直接信 X-Real-IP（引擎的 TrustedPlatform）。
-//  浏览器按机器速度点页面，门户每 IP 每分钟 120 次、后台 240 次的限流会把同一个地址打满，
+//  浏览器按机器速度点页面，用户端每 IP 每分钟 120 次、后台 240 次的限流会把同一个地址打满，
 //  所以每个用户、每一步各用一个虚构地址（198.18.0.0/15 基准测试网段）。相邻两个地址落在不同的 /24，
 //  按网段的那一维（每 /24 每分钟 960 次）也不会被同一个 worker 打满
 // ----------------------------------------------------------------------------
@@ -82,8 +82,7 @@ export function str(o: unknown, path: string): string {
 }
 
 // ----------------------------------------------------------------------------
-//  后台：每个 worker 登录一次。登录签发的令牌自带 15 分钟重认证窗口；
-//  窗口过了（403 reauth_required）就用口令重认证一次再试
+//  后台：每个 worker 登录一次；令牌失效（401）就重新登录再试
 // ----------------------------------------------------------------------------
 let adminToken: string | null = null
 
@@ -99,16 +98,12 @@ export async function admin(path: string, c: Omit<Call, 'token'> = {}): Promise<
   } catch (e) {
     if (!(e instanceof HttpError)) throw e
     if (e.status === 401) return call(ADM, path, { ...c, token: await adminLogin() })
-    if (e.status === 403 && (e.body.error as Json | undefined)?.code === 'reauth_required') {
-      adminToken = str(await call(ADM, '/v1/auth/reauth', { token, body: { password: ADMIN_PASSWORD } }), 'access_token')
-      return call(ADM, path, { ...c, token: adminToken })
-    }
     throw e
   }
 }
 
 // ----------------------------------------------------------------------------
-//  门户用户：经真实注册接口现场生成（新库默认不开邮箱验证；开了就用 dev_code）。
+//  用户端用户：经真实注册接口现场生成（新库默认不开邮箱验证；开了就用 dev_code）。
 //  口令只在本进程内存与浏览器表单里出现，不落盘
 // ----------------------------------------------------------------------------
 export interface User {
@@ -131,12 +126,12 @@ export async function newUser(tag: string): Promise<User> {
   return { email, password, id: str(done, 'user_id') }
 }
 
-/** 门户接口令牌：只用于读回核对（例如取订单 id 做 SQL 夹具），不替页面做动作 */
-export async function portalToken(u: User): Promise<string> {
+/** 用户端接口令牌：只用于读回核对（例如取订单 id 做 SQL 夹具），不替页面做动作 */
+export async function customerToken(u: User): Promise<string> {
   return str(await call(PUB, '/v1/auth/login', { body: { email: u.email, password: u.password } }), 'access_token')
 }
 
-export async function portalGet(token: string, path: string): Promise<Json> {
+export async function customerGet(token: string, path: string): Promise<Json> {
   return call(PUB, path, { token })
 }
 
@@ -155,8 +150,8 @@ export async function grant(u: User, plan: { id: string; prices: string[] }, tar
 }
 
 export async function subscriptionsOf(u: User): Promise<Json[]> {
-  const token = await portalToken(u)
-  return ((await portalGet(token, '/v1/me/subscriptions')).subscriptions as Json[] | undefined) ?? []
+  const token = await customerToken(u)
+  return ((await customerGet(token, '/v1/me/subscriptions')).subscriptions as Json[] | undefined) ?? []
 }
 
 // ----------------------------------------------------------------------------

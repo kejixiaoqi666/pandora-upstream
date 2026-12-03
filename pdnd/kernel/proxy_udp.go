@@ -47,7 +47,12 @@ type socksUDPAssociation struct {
 // 上行（客户端 → 路由）与下行（路由 → 客户端）各占一个 goroutine，见 udp_relay.go。
 // 控制连接读到任何字节或出错、ctx 结束、关联套接字出错，任一发生即收尾。
 func (a *proxyAdapter) handleSOCKSUDP(ctx context.Context, control net.Conn, user core.User, reader *bufio.Reader, ip string) error {
-	assoc, err := net.ListenUDP("udp", nil)
+	// 入站配了监听 IP（listen_ip）时关联套接字也绑在它上面，回包的源地址与入站一致；没配仍是全部地址。
+	var local *net.UDPAddr
+	if ip, err := netip.ParseAddr(a.spec.Config.Listen); err == nil && !ip.IsUnspecified() {
+		local = net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip.Unmap(), 0))
+	}
+	assoc, err := net.ListenUDP("udp", local)
 	if err != nil {
 		return err
 	}
@@ -87,12 +92,12 @@ func (s *socksUDPAssociation) uplink(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		target, err := resolveProxyUDPAddr(ctx, destination)
-		if err != nil {
-			continue
-		}
 		r := s.route(ctx, destination)
 		if r == nil {
+			continue
+		}
+		target, err := resolveUDPAddr(ctx, r.conn, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
+		if err != nil {
 			continue
 		}
 		if _, err := r.conn.WriteTo(payload, target); err != nil {
@@ -109,7 +114,7 @@ func (s *socksUDPAssociation) route(ctx context.Context, destination vlessDestin
 	if r := s.routes[key]; r != nil {
 		return r
 	}
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: "socks"}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "udp", Protocol: "socks", UserID: s.user.ID}
 	if parsed, parseErr := netip.ParseAddr(s.sourceIP); parseErr == nil {
 		meta.SourceIP = parsed
 	}
@@ -215,13 +220,6 @@ func parseSOCKSUDPDatagram(packet []byte) (vlessDestination, []byte, error) {
 	}
 	offset += 2
 	return destination, packet[offset:], nil
-}
-
-func resolveProxyUDPAddr(ctx context.Context, destination vlessDestination) (*net.UDPAddr, error) {
-	if destination.IP.IsValid() {
-		return &net.UDPAddr{IP: destination.IP.AsSlice(), Port: int(destination.Port)}, nil
-	}
-	return net.ResolveUDPAddr("udp", net.JoinHostPort(destination.Domain, strconv.Itoa(int(destination.Port))))
 }
 
 func marshalSOCKSUDPDatagram(addr net.Addr, payload []byte) ([]byte, error) {

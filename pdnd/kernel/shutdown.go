@@ -183,13 +183,3 @@ func closeListener(mu *sync.RWMutex, l *net.Listener) {
 		_ = ln.Close()
 	}
 }
-
-func (a *vlessAdapter) stopAccepting()       { closeListener(&a.mu, &a.listener) }
-func (a *vmessAdapter) stopAccepting()       { closeListener(&a.mu, &a.listener) }
-func (a *trojanAdapter) stopAccepting()      { closeListener(&a.mu, &a.listener) }
-func (a *shadowsocksAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
-func (a *ss2022Adapter) stopAccepting()      { closeListener(&a.mu, &a.listener) }
-func (a *proxyAdapter) stopAccepting()       { closeListener(&a.mu, &a.listener) }
-func (a *naiveAdapter) stopAccepting()       { closeListener(&a.mu, &a.listener) }
-func (a *anyTLSAdapter) stopAccepting()      { closeListener(&a.mu, &a.listener) }
-func (a *shadowTLSAdapter) stopAccepting()   { closeListener(&a.mu, &a.listener) }

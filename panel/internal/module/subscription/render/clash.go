@@ -21,26 +21,47 @@ import (
 	"strings"
 )
 
-const defaultClashTemplate = "mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\n\n{{proxies}}\n\nproxy-groups:\n{{proxy_groups}}\n\nrules:\n  - GEOIP,CN,DIRECT\n  - MATCH,节点选择\n"
+const defaultClashTemplate = "mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\n\n{{proxies}}\n\nproxy-groups:\n{{proxy_groups}}\n\nrules:\n{{rules}}\n  - GEOIP,CN,DIRECT\n  - MATCH,节点选择\n"
 
 // renderClash 渲染 Clash 系配置（Clash Meta / Premium / Stash）。
 // 用内置 defaultClashTemplate 做占位替换生成。
 // 信息节点（剩余流量等）排在最前，仅进手动选择组（节点选择），不进自动选择组（自动选择）；
 // 当没有真实节点时，不输出信息节点，节点数只计真实节点。
 func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
+	// 伪装域名只给 Clash Meta：Premium 与 Stash 不认 proxy-server-nameserver-policy（clash_cover.go）
+	covers := map[string]struct{}{}
+	infoNodes, realNodes := rc.splitInfo()
+	// Clash Meta 用 proxy-server-nameserver-policy 只给伪装域名指定 DoH；Stash 只有整份 proxy-server-nameserver，
+	// 所有代理服务器域名都会问这个 DoH（它只认伪装域名），所以只在没有别的域名节点时才写（clash_cover.go）
+	useCover := rc.dohURL != "" && (kind == clashMeta || (kind == clashStash && stashCoverUsable(realNodes, infoNodes, rc.covers)))
 	convert := func(n Node) map[string]any {
-		if kind == clashStash {
-			p, _ := nodeToStash(n, rc.uuid)
-			return p
+		cover := ""
+		if useCover {
+			if cover = rc.covers[n.Host]; cover != "" {
+				n.Host = cover
+			}
 		}
-		p, _ := nodeToClash(n, rc.uuid, kind == clashPremium)
+		var p map[string]any
+		if isPandoraType(n.Type) {
+			// 自研协议只给 Clash Meta、且请求头声明了该类型的专属客户端（pandora.go）
+			if kind == clashMeta && slices.Contains(rc.pandoraTypes, n.Type) {
+				p, _ = nodeToPandora(n, rc.uuid, rc.nodeUID, rc.pandoraTypes)
+			}
+		} else if kind == clashStash {
+			p, _ = nodeToStash(n, rc.uuid)
+		} else {
+			p, _ = nodeToClash(n, rc.uuid, kind == clashPremium)
+		}
+		if p != nil && cover != "" {
+			covers[cover] = struct{}{}
+		}
 		return p
 	}
 
-	infoNodes, realNodes := rc.splitInfo()
-
 	realProxies := make([]map[string]any, 0, len(realNodes))
 	realNames := make([]string, 0, len(realNodes))
+	groups := newRuleGroupSet(rc.ruleGroups) // 分流组（rule_groups.go）
+	var exclusiveNames []string              // 专属协议节点：不进自动选择与故障转移（clashMetaGroups）
 	for _, n := range realNodes {
 		p := convert(n)
 		if p == nil {
@@ -48,6 +69,10 @@ func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
 		}
 		realProxies = append(realProxies, p)
 		realNames = append(realNames, n.Name)
+		groups.consider(n)
+		if isPandoraType(n.Type) {
+			exclusiveNames = append(exclusiveNames, n.Name)
+		}
 	}
 
 	// 一个真实节点都写不出时信息节点也不写
@@ -79,6 +104,22 @@ func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
 	}
 	proxiesVal := w.b.String()
 
+	// Clash Meta 用自己的完整模板（clash_meta.go）；Premium 与 Stash 仍用精简模板
+	if kind == clashMeta {
+		dnsCore := clashMetaDNSCore
+		if rc.clashFakeIP {
+			dnsCore = clashMetaFakeIPDNSCore
+		}
+		body := fillTemplate(defaultClashMetaTemplate, map[string]string{
+			phDNSCore:     dnsCore,
+			phProxies:     proxiesVal,
+			phProxyGroups: clashMetaGroups(realNames, infoNames, exclusiveNames) + groups.yamlGroups(),
+			phDNSPolicy:   clashMetaDNSPolicy(covers, rc.coverNameservers(true)),
+			phRules:       clashMetaRules(groups.textRules(FormatClash)),
+		})
+		return body, "text/yaml; charset=utf-8", len(realProxies)
+	}
+
 	var proxyGroupsVal string
 
 	if len(realProxies) == 0 {
@@ -94,16 +135,31 @@ func renderClash(rc renderCtx, kind clashKind) ([]byte, string, int) {
 			"  - {name: 节点选择, type: select, proxies: [自动选择, " + selectNames + "]}"
 	}
 
-	body := fillTemplate(defaultClashTemplate, map[string]string{
+	format := FormatClashPremium
+	if kind == clashStash {
+		format = FormatStash
+	}
+	tmpl := defaultClashTemplate
+	rules := groups.textRules(format)
+	if rules == "" {
+		// 没有开着的分流组：去掉规则占位那一行，不留空行
+		tmpl = dropLinesWith(tmpl, phRules)
+	}
+	body := fillTemplate(tmpl, map[string]string{
 		phProxies:     proxiesVal,
-		phProxyGroups: proxyGroupsVal,
+		phProxyGroups: proxyGroupsVal + groups.yamlGroups(),
+		phRules:       rules,
 	})
 
+	if kind == clashStash {
+		body = withStashCoverDNS(body, covers, rc.coverNameservers(false))
+	}
 	return body, "text/yaml; charset=utf-8", len(realProxies)
 }
 
 // nodeToClash 返回一条 proxy；不能渲染时返回 nil 和跳过原因。
 func nodeToClash(n Node, uuid string, premium bool) (map[string]any, string) {
+	uuid = n.takeCredential(uuid)
 	if premium {
 		if reason := clashPremiumUnsupported(n); reason != "" {
 			return nil, reason
@@ -150,6 +206,7 @@ func nodeToClash(n Node, uuid string, premium bool) (map[string]any, string) {
 			p["obfs"] = "salamander"
 			p["obfs-password"] = o
 		}
+		clashHy2Hop(p, n)
 
 	case "tuic":
 		p["type"] = "tuic"
@@ -160,6 +217,9 @@ func nodeToClash(n Node, uuid string, premium bool) (map[string]any, string) {
 		setClashTLSHints(p, parseTLSHints(n.Config))
 
 	case "anytls":
+		if isAnyTLSReality(n.Config) {
+			return nil, anyTLSRealityMihomo
+		}
 		if !anyTLSHasCertificate(n.Config) {
 			return nil, "AnyTLS 节点没有证书，节点端是明文而客户端强制 TLS"
 		}
@@ -232,6 +292,9 @@ func nodeToClash(n Node, uuid string, premium bool) (map[string]any, string) {
 			p["ech-opts"] = clashECHOpts(n.ECHConfigList)
 		}
 	}
+	if !premium {
+		setClashClientParams(p, n.Type, n.Config)
+	}
 	return p, ""
 }
 
@@ -254,6 +317,11 @@ func clashPremiumUnsupported(n Node) string {
 		switch o.Network {
 		case "tcp", "ws", "grpc":
 			return ""
+		case "h2":
+			// Premium 的 trojan 出站只有 ws / grpc；h2 只给 vmess。
+			if n.Type == "vmess" {
+				return ""
+			}
 		}
 		return "Clash Premium 不支持 " + o.Network + " 传输"
 	}
@@ -273,6 +341,11 @@ func clashStreamUnsupported(n Node, o streamOpts) string {
 	case "xhttp":
 		if n.Type != "vless" {
 			return "mihomo 的 xhttp 只支持 vless"
+		}
+	case "h2":
+		// 官方 mihomo v1.19.32 实测：trojan 出站只认 ws / grpc，写 network: h2 会被当成普通 TLS 去连，连不上。
+		if n.Type == "trojan" {
+			return "mihomo 的 trojan 出站不支持 h2 传输"
 		}
 	case "grpc":
 		if reason := grpcAuthorityMismatch(n, o); reason != "" {
@@ -307,6 +380,9 @@ func setClashStream(p map[string]any, n Node, o streamOpts, premium bool) {
 		if o.Insecure {
 			p["skip-cert-verify"] = true
 		}
+		if o.CertPin != "" && !premium {
+			p["fingerprint"] = o.CertPin
+		}
 		if o.Fingerprint != "" && !premium {
 			p["client-fingerprint"] = o.Fingerprint
 		}
@@ -327,6 +403,9 @@ func setClashStream(p map[string]any, n Node, o streamOpts, premium bool) {
 	case "grpc":
 		p["network"] = "grpc"
 		p["grpc-opts"] = map[string]any{"grpc-service-name": o.ServiceName}
+	case "h2":
+		p["network"] = "h2"
+		p["h2-opts"] = map[string]any{"host": []string{o.Host}, "path": o.Path}
 	case "xhttp":
 		p["network"] = "xhttp"
 		p["xhttp-opts"] = map[string]any{"path": o.Path, "host": o.Host, "mode": o.Mode}
@@ -362,6 +441,9 @@ func setClashTLSHints(p map[string]any, h tlsHints) {
 	}
 	if h.Insecure {
 		p["skip-cert-verify"] = true
+	}
+	if h.CertPin != "" {
+		p["fingerprint"] = h.CertPin
 	}
 }
 
@@ -463,7 +545,7 @@ func (w *yamlWriter) value(v any) {
 	case map[string]any:
 		w.inline(t)
 	default:
-		w.b.WriteString(fmt.Sprintf("%q", fmt.Sprint(t)))
+		fmt.Fprintf(&w.b, "%q", fmt.Sprint(t))
 	}
 }
 

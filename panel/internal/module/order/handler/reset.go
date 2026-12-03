@@ -12,7 +12,7 @@ type createResetOrderRequest struct {
 	checkoutReq
 }
 
-// createResetOrder 门户买流量重置：哪一份由路径给出；金额与 as_of、expect 来自 action=reset 的报价。
+// createResetOrder 用户端买流量重置：哪一份由路径给出；金额与 as_of、expect 来自 action=reset 的报价。
 func (h *Handler) createResetOrder(c *gin.Context) {
 	subID, ok := pathID(c)
 	if !ok {

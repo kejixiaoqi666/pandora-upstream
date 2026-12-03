@@ -28,6 +28,8 @@ const (
 type Service interface {
 	PurgeRegistrations(ctx context.Context, before time.Time, batch int) (int, error)
 	PurgeCodes(ctx context.Context, before time.Time, batch int) (int, error)
+	PurgeLegacyPasswords(ctx context.Context, before time.Time, batch int) (int, error)
+	PurgeDeviceProbes(ctx context.Context, before time.Time, batch int) (int, error)
 	PurgeGenerationJobs(ctx context.Context, before time.Time, batch int) (int, error)
 	RunGenerationJob(ctx context.Context, id uuid.UUID) error
 	ReconcileGeneration(ctx context.Context) (requeued int, purged int64, err error)
@@ -103,9 +105,25 @@ func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
 	if err != nil {
 		return fmt.Errorf("批量生成任务保留期清理: %w", err)
 	}
+	legacyBefore := m.now().AddDate(0, 0, -service.LegacyPasswordRetentionDays)
+	legacy, err := jobs.PurgeInBatches(ctx, purgeBatch, maxBatches, func(ctx context.Context, limit int) (int64, error) {
+		n, err := m.svc.PurgeLegacyPasswords(ctx, legacyBefore, limit)
+		return int64(n), err
+	})
+	if err != nil {
+		return fmt.Errorf("迁入旧口令保留期清理: %w", err)
+	}
+	probeBefore := m.now().AddDate(0, 0, -service.DeviceProbeRetentionDays)
+	probes, err := jobs.PurgeInBatches(ctx, purgeBatch, maxBatches, func(ctx context.Context, limit int) (int64, error) {
+		n, err := m.svc.PurgeDeviceProbes(ctx, probeBefore, limit)
+		return int64(n), err
+	})
+	if err != nil {
+		return fmt.Errorf("设备特征保留期清理: %w", err)
+	}
 	plog.From(ctx).Info("identity retention done",
 		zap.Int64("registration_sessions", regs), zap.Int64("verification_codes", codes),
-		zap.Int64("generation_jobs", genJobs))
+		zap.Int64("generation_jobs", genJobs), zap.Int64("legacy_passwords", legacy), zap.Int64("device_probes", probes))
 	return nil
 }
 

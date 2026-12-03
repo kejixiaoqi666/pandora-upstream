@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { darkBrandTokens } from '../../../src/styles/brand-palette.ts'
 import { COLOR_TOKENS } from '../../../src/styles/design-tokens.ts'
-import { shareActiveTheme, shareSiteName } from '../appearance-share.ts'
+import { DEFAULT_DOWNLOADS, shareActiveTheme, shareSiteName, type MockDownloadApp } from '../appearance-share.ts'
 import type { Json, MockContext, MockModule, MockResult } from '../types.ts'
 
 // ---------------------------------------------------------------------------
@@ -52,7 +52,7 @@ function normalizeIds(raw: string[]): string[] | null {
 }
 
 // ---------------------------------------------------------------------------
-// 目录：套餐与用户组的 id 与 users.ts 的种子一致（公告定向到它们，门户按它们过滤）
+// 目录：套餐与用户组的 id 与 users.ts 的种子一致（公告定向到它们，用户端按它们过滤）
 // ---------------------------------------------------------------------------
 const PLANS = [
   { id: '9c0e1a2b-3333-4b00-8000-000000000001', name: '标准版', status: 'active' },
@@ -405,6 +405,7 @@ interface MockTheme {
 // 种子：内置「默认 · 森林绿」生效，另有一套自定义「夜海」演示切换（标语不同）
 const themes: MockTheme[] = [
   { id: randomUUID(), code: 'paper', name: '默认 · 森林绿', is_builtin: true, is_active: true, tokens: { light: tokenGroup('light'), dark: tokenGroup('dark') }, branding: {} },
+  { id: randomUUID(), code: 'topnav', name: '顶栏', is_builtin: true, is_active: false, tokens: { light: { ...tokenGroup('light'), '--brand': '#2c5a3f', '--brand-hover': '#244c35', '--brand-ink': '#1f3d2b', '--brand-soft': '#dfe8e1', '--brand-tint': '#f3f7f4', '--brand-deep': '#1f3d2b', '--brand-line': '#b4c8ba', '--brand-mark': '#4cbb72', '--on-brand': '#ffffff', '--bg': '#f5f7fa', '--text': '#333333', '--text-2': '#666666', '--border': '#e8e8e8' }, dark: { ...tokenGroup('dark'), ...darkBrandTokens('#2c5a3f') } }, branding: { tagline: '高速网络服务' } },
   {
     id: randomUUID(),
     code: 'night-sea',
@@ -452,7 +453,7 @@ function checkTheme(body: Json, fields: Record<string, string>): { tokens: MockT
   }
   for (const k of Object.keys(rawBranding)) {
     if (k === 'site_name') {
-      fields['branding.site_name'] = '站点名不在主题里设置：到「内容与外观 → 主题与插槽」的站点设置里改'
+      fields['branding.site_name'] = '站点名不在主题里设置：到「系统设置 → 站点设置」里改'
     } else if (k !== 'tagline') {
       fields.branding = `不认识的品牌字段：${k}（只允许标语）`
     }
@@ -463,7 +464,7 @@ function checkTheme(body: Json, fields: Record<string, string>): { tokens: MockT
   return { tokens, branding }
 }
 
-/** 门户读路径（Service.Public）：令牌与品牌已经过保存校验；站点名取系统设置，一并写给门户 */
+/** 用户端读路径（Service.Public）：令牌与品牌已经过保存校验；站点名取系统设置，一并写给用户端 */
 export function shareAppearance(): void {
   const active = themes.find((t) => t.is_active)
   shareActiveTheme(active ?? null)
@@ -493,16 +494,16 @@ async function saveTheme(ctx: MockContext): Promise<MockResult> {
 }
 
 const SLOT_CATALOG: ReadonlyArray<readonly [string, string, string]> = [
-  ['portal.login.notice', '登录页提示', '登录框上方，未登录访客可见'],
-  ['portal.home.banner', '我的套餐横幅', '我的套餐页最顶部，通栏'],
-  ['portal.home.aside', '我的套餐附加卡片', '我的套餐页内容下方'],
-  ['portal.subscribe.notice', '我的套餐说明', '「我的套餐」页顶部，横幅下方'],
-  ['portal.plans.notice', '选购页说明', '「选购套餐」页顶部，适合放退换与发票说明'],
+  ['customer.login.notice', '登录页提示', '登录框上方，未登录访客可见'],
+  ['customer.home.banner', '我的套餐横幅', '我的套餐页最顶部，通栏'],
+  ['customer.home.aside', '我的套餐附加卡片', '我的套餐页内容下方'],
+  ['customer.subscribe.notice', '我的套餐说明', '「我的套餐」页顶部，横幅下方'],
+  ['customer.plans.notice', '选购页说明', '「选购套餐」页顶部，适合放退换与发票说明'],
 ]
 const stamp = () => new Date().toISOString().slice(0, 16).replace('T', ' ')
 const savedSlots = new Map<string, { content: string; enabled: boolean; updated_at: string }>([
-  ['portal.login.notice', { content: '国庆活动：全场 8 折，优惠码 AUTUMN26', enabled: true, updated_at: '2026-09-20 10:12' }],
-  ['portal.subscribe.notice', { content: '订阅地址请勿分享，泄露后可在本页一键更换。', enabled: true, updated_at: '2026-09-02 18:40' }],
+  ['customer.login.notice', { content: '国庆活动：全场 8 折，优惠码 AUTUMN26', enabled: true, updated_at: '2026-09-20 10:12' }],
+  ['customer.subscribe.notice', { content: '订阅地址请勿分享，泄露后可在本页一键更换。', enabled: true, updated_at: '2026-09-02 18:40' }],
 ])
 
 /** 净化的粗略模拟：去掉 script / style 元素与 on* 属性，逐条说明；空内容回 null（与 Go 的 nil 切片一致） */
@@ -518,7 +519,7 @@ function sanitize(input: string): { clean: string; dropped: string[] | null } {
 }
 
 let siteTimezone = 'Asia/Shanghai'
-// 系统设置的站点名（真后端 site.name）：后台假后端启动时经 shareAppearance 写给门户，改了立刻再写
+// 系统设置的站点名（真后端 site.name）：后台假后端启动时经 shareAppearance 写给用户端，改了立刻再写
 let siteName = 'Pandora'
 let siteSeoKeywords = ''
 let siteSeoDescription = ''
@@ -527,6 +528,25 @@ let siteAllowIndexing = false
 // 保存前的连通核对假后端发不了真请求：主机名以 .invalid 结尾的一律当「打不开本面板」，页面上能走到 422 那一支
 const SITE_URL_FALLBACK = 'https://panel.example.test'
 let siteURL = ''
+let nodeURL = ''
+// 节点通道传输优先序（照 Go settings 的 node.transport_order：三条通道的一个排列，缺省 grpc → websocket → https）
+const NODE_TRANSPORTS = ['grpc', 'websocket', 'https']
+let transportOrder = [...NODE_TRANSPORTS]
+const transportOrderProblem = (order: unknown): string | null => {
+  if (!Array.isArray(order) || order.length !== NODE_TRANSPORTS.length) return '必须把 gRPC、WebSocket、HTTPS 三条通道都排进去，各一次'
+  const seen = new Set<string>()
+  for (const raw of order) {
+    const t = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+    if (!NODE_TRANSPORTS.includes(t)) return '通道只能是 grpc、websocket、https'
+    if (seen.has(t)) return '同一条通道不能出现两次'
+    seen.add(t)
+  }
+  return null
+}
+const domainsView = () => ({
+  node: { url: nodeURL || SITE_URL_FALLBACK, stored: nodeURL, fallback: SITE_URL_FALLBACK },
+  transport_order: [...transportOrder],
+})
 const SITE_URL_FORMAT = '请填写完整的地址，如 https://panel.example.com，不带路径和查询串'
 const normalizeSiteURL = (raw: string): { url: string } | { error: string } => {
   const v = raw.trim()
@@ -572,6 +592,48 @@ const HOME_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/
 const LINE_CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 const homeBody = () => ({ enabled: homeEnabled, intro: homeIntro, faq: homeFaq.map((x) => ({ ...x })) })
 
+// 客户端下载（settings/service/downloads.go）：整份替换；规则与文案照 Go，改一边要改另一边
+let downloads: MockDownloadApp[] = DEFAULT_DOWNLOADS.map((a) => ({ ...a }))
+const DOWNLOAD_PLATFORMS = ['ios', 'android', 'mac', 'windows']
+// eslint-disable-next-line no-control-regex
+const URL_SPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f-\u009f]/
+const downloadsBody = () => ({ apps: downloads.map((a) => ({ ...a })) })
+
+function downloadUrlProblem(raw: string): string {
+  if (raw === '') return '下载地址必填'
+  if (runes(raw) > 500) return '下载地址最多 500 个字符'
+  if (URL_SPACE_OR_CONTROL.test(raw)) return '下载地址不能含空格、换行或控制字符'
+  let u: URL
+  try {
+    u = new URL(raw)
+  } catch {
+    return '下载地址格式不对，要写成 https://… 的完整网址'
+  }
+  if (u.hostname === '') return '下载地址格式不对，要写成 https://… 的完整网址'
+  if (u.protocol !== 'https:') return '下载地址要以 https:// 开头'
+  if (u.username !== '' || u.password !== '') return '下载地址不能带用户名或密码'
+  return ''
+}
+
+function validateDownloads(apps: MockDownloadApp[]): Record<string, string> {
+  const fields: Record<string, string> = {}
+  if (apps.length > 24) fields.apps = '下载地址最多 24 条'
+  const seen = new Set<string>()
+  apps.forEach((a, i) => {
+    const key = (f: string) => `apps.${i}.${f}`
+    if (!DOWNLOAD_PLATFORMS.includes(a.platform)) fields[key('platform')] = '系统要选 iPhone / iPad、安卓、Mac、Windows 之一'
+    if (a.name === '') fields[key('name')] = 'App 名称必填'
+    else if (runes(a.name) > 40) fields[key('name')] = 'App 名称最多 40 个字'
+    else if (LINE_CONTROL.test(a.name)) fields[key('name')] = 'App 名称不能包含换行或控制字符'
+    const urlMsg = downloadUrlProblem(a.url)
+    if (urlMsg) fields[key('url')] = urlMsg
+    const dup = `${a.platform}\u0000${a.name.toLowerCase()}`
+    if (a.name !== '' && seen.has(dup) && !fields[key('name')]) fields[key('name')] = '同一个系统下这个 App 已经有一条了'
+    seen.add(dup)
+  })
+  return fields
+}
+
 // ---------------------------------------------------------------------------
 // 路由
 // ---------------------------------------------------------------------------
@@ -586,15 +648,12 @@ export const content: MockModule = {
       ctx.send(200, { announcements: list.map(annJson), plans: PLANS, user_groups: GROUPS })
     },
     'POST /v1/announcements': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('announcement_save', () => saveAnn(ctx, null))
     },
     'POST /v1/announcements/:id/withdraw': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('announcement_withdraw', () => withdrawAnn(ctx, ctx.params.id!))
     },
     'POST /v1/announcements/:id': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('announcement_save', () => saveAnn(ctx, ctx.params.id!))
     },
 
@@ -616,11 +675,9 @@ export const content: MockModule = {
       ctx.send(200, { page: pageJson(row, { body: true, author: false }) })
     },
     'POST /v1/content-pages': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('content_page_version_create', () => publishPage(ctx))
     },
     'POST /v1/content-pages/:id/archive': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('content_page_archive', () => archivePage(ctx, ctx.params.id!))
     },
 
@@ -628,12 +685,10 @@ export const content: MockModule = {
       ctx.send(200, { themes })
     },
     'POST /v1/themes': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('appearance_theme_save', () => saveTheme(ctx))
     },
-    // 激活与删除：reauth、无幂等（router_appearance.go）；处理器不读请求体
+    // 激活与删除：无幂等（router_appearance.go）；处理器不读请求体
     'POST /v1/themes/:code/activate': (ctx) => {
-      if (!ctx.requireReauth()) return
       const target = themes.find((t) => t.code === ctx.params.code)
       if (!target) return reply(ctx, err(404, 'not_found', '主题不存在'))
       for (const t of themes) t.is_active = t === target
@@ -641,7 +696,6 @@ export const content: MockModule = {
       ctx.send(200, { activated: true })
     },
     'DELETE /v1/themes/:code': (ctx) => {
-      if (!ctx.requireReauth()) return
       const i = themes.findIndex((t) => t.code === ctx.params.code && !t.is_builtin && !t.is_active)
       if (i < 0) return reply(ctx, err(422, 'validation_failed', '删不掉：内置主题和正在生效的主题都不能删'))
       themes.splice(i, 1)
@@ -651,7 +705,6 @@ export const content: MockModule = {
       ctx.send(200, { slots: SLOT_CATALOG.map(([key, label, where]) => ({ key, label, where, content: '', enabled: false, ...savedSlots.get(key) })) })
     },
     'POST /v1/slots/:key': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('appearance_slot_save', async () => {
         const decoded = await decode(ctx, { content: 'string', enabled: 'boolean' })
         if (!decoded.ok) return decoded.result
@@ -663,6 +716,24 @@ export const content: MockModule = {
         savedSlots.set(key, { content: clean, enabled: body.enabled === true, updated_at: stamp() })
         return { status: 200, body: { saved: true, dropped } }
       })
+    },
+
+    'GET /v1/settings/domains': (ctx) => {
+      ctx.send(200, domainsView())
+    },
+    'POST /v1/settings/domains': async (ctx) => {
+      const decoded = await decode(ctx, { node_url: 'string', transport_order: 'strings' })
+      if (!decoded.ok) return reply(ctx, decoded.result)
+      // 与后端同口径：两项一起给时先都校验，一项不合规两项都不写，字段错误标在请求的字段名上
+      const raw = typeof decoded.body.node_url === 'string' ? decoded.body.node_url.trim() : undefined
+      const fields: Record<string, string> = {}
+      if (raw !== undefined && raw !== '' && !/^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(raw)) fields.node_url = '请填写完整的地址，如 https://panel.example.com，不带路径和查询串'
+      const problem = decoded.body.transport_order != null ? transportOrderProblem(decoded.body.transport_order) : ''
+      if (problem) fields.transport_order = problem
+      if (Object.keys(fields).length) return reply(ctx, invalid(fields))
+      if (raw !== undefined) nodeURL = raw.replace(/\/$/, '').toLowerCase()
+      if (decoded.body.transport_order != null) transportOrder = strs(decoded.body.transport_order).map((t) => t.trim().toLowerCase())
+      ctx.send(200, domainsView())
     },
 
     'GET /v1/settings/site': (ctx) => {
@@ -677,7 +748,6 @@ export const content: MockModule = {
       })
     },
     'POST /v1/settings/site': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const decoded = await decode(ctx, {
         name: 'string',
         timezone: 'string',
@@ -759,7 +829,6 @@ export const content: MockModule = {
 
     'GET /v1/settings/home': (ctx) => ctx.send(200, homeBody()),
     'POST /v1/settings/home': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const decoded = await decode(ctx, { enabled: 'boolean', intro: 'string', faq: 'array' })
       if (!decoded.ok) return reply(ctx, decoded.result)
       const body = decoded.body
@@ -827,6 +896,28 @@ export const content: MockModule = {
       homeIntro = nextIntro
       homeFaq = nextFaq
       ctx.send(200, homeBody())
+    },
+
+    'GET /v1/settings/downloads': (ctx) => ctx.send(200, downloadsBody()),
+    'POST /v1/settings/downloads': async (ctx) => {
+      const decoded = await decode(ctx, { apps: 'array' })
+      if (!decoded.ok) return reply(ctx, decoded.result)
+      const raw = decoded.body.apps
+      if (raw === undefined || raw === null) return reply(ctx, invalid({ apps: '请提交完整的下载地址列表（没有就给空列表）' }))
+      const next: MockDownloadApp[] = []
+      for (const item of raw as unknown[]) {
+        if (!isObject(item)) return reply(ctx, err(400, 'bad_request', '字段 "apps" 类型不正确'))
+        const unknown = Object.keys(item).find((k) => k !== 'platform' && k !== 'name' && k !== 'url')
+        if (unknown) return reply(ctx, err(400, 'bad_request', `请求体包含未知字段 "${unknown}"`))
+        if ([item.platform, item.name, item.url].some((v) => v !== undefined && typeof v !== 'string')) {
+          return reply(ctx, err(400, 'bad_request', '字段 "apps" 类型不正确'))
+        }
+        next.push({ platform: str(item.platform).trim(), name: str(item.name).trim(), url: str(item.url).trim() })
+      }
+      const fields = validateDownloads(next)
+      if (Object.keys(fields).length > 0) return reply(ctx, invalid(fields))
+      downloads = next
+      ctx.send(200, downloadsBody())
     },
   },
 }

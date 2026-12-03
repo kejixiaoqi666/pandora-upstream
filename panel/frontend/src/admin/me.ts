@@ -8,7 +8,6 @@ export const adminMeSchema = z.object({
   email: z.string(),
   // display_name 为空白时 null
   display_name: z.string().nullable(),
-  reauthed: z.boolean(),
 })
 export type AdminMe = z.output<typeof adminMeSchema>
 

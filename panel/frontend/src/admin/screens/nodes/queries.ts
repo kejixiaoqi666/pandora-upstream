@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
+import type { ApiClient } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { effectiveRoutingSchema, globalRoutingSchema, groupRoutingSchema, identitySchema, metricsSchema, nodeDetailResponse, nodeRoutingSchema, nodesResponse, poolsResponse, protocolSchemasResponse, routeGroupsResponse, serversResponse } from './schemas'
+import { chainGroupsResponse } from './chain'
+import { effectiveRoutingSchema, globalRoutingSchema, groupRoutingSchema, identitySchema, metricsSchema, nodeDetailResponse, peerLossSchema, nodeRoutingSchema, nodesResponse, poolsResponse, protocolSchemasResponse, routeGroupsResponse, serverInstancesResponse, serversResponse } from './schemas'
 
 export { endsIntent, useFailure, useIntentKey } from '../../actions'
 
@@ -22,11 +24,15 @@ const NODE_METRICS_REFRESH_MS = 30_000
  * 「全部」里藏掉已退役是前端筛选的事；刚退役的节点详情页还要能继续显示。
  * 服务器卡片与路由组成员也用这一份（超过 1000 个节点时只覆盖前 1000 个）
  */
+export const NODES_LIST_KEY = [...NK, 'list'] as const
+export const fetchNodesList = (api: ApiClient, signal?: AbortSignal) =>
+  api.get('v1/nodes', nodesResponse, { signal, query: { limit: NODE_PAGE, include_retired: '1' } })
+
 export function useNodes() {
   const api = useApi()
   return useQuery({
-    queryKey: [...NK, 'list'],
-    queryFn: ({ signal }) => api.get('v1/nodes', nodesResponse, { signal, query: { limit: NODE_PAGE, include_retired: '1' } }),
+    queryKey: NODES_LIST_KEY,
+    queryFn: ({ signal }) => fetchNodesList(api, signal),
     meta: { topics: ['nodes.changed'] },
     placeholderData: (prev) => prev,
     refetchInterval: NODE_METRICS_REFRESH_MS,
@@ -63,11 +69,16 @@ export function useNodePage(p: { state: string; q: string; tag: string; offset: 
  * 单个节点连同编辑字段（protocol_config 等，GET v1/nodes?id=）：详情页以它为准、协议表单用它，
  * 也兜住列表里没加载到的节点（地址直接指到第 1001 个以后）。不存在时为 null
  */
+/** 直接从服务端取一条节点（不走缓存）。撤销要用刚写完之后的 row_version，等列表或详情重取会撞 409 */
+export function fetchNodeRow(api: ReturnType<typeof useApi>, id: string, signal?: AbortSignal) {
+  return api.get('v1/nodes', nodeDetailResponse, { signal, query: { id, include_retired: '1' } }).then((r) => r.nodes[0] ?? null)
+}
+
 export function useNodeDetail(id: string | null) {
   const api = useApi()
   return useQuery({
     queryKey: [...NK, 'detail', id],
-    queryFn: ({ signal }) => api.get('v1/nodes', nodeDetailResponse, { signal, query: { id: id!, include_retired: '1' } }).then((r) => r.nodes[0] ?? null),
+    queryFn: ({ signal }) => fetchNodeRow(api, id!, signal),
     meta: { topics: ['nodes.changed'] },
     enabled: id !== null,
   })
@@ -83,9 +94,9 @@ export function useProtocolSchemas() {
 }
 
 /**
- * 服务器与节点池：各自一条查询，节点表单的下拉与服务器、节点池两个标签共用。
+ * 服务器与权限组：各自一条查询，节点表单的下拉与服务器、权限组两个标签共用。
  * 它们的计数（下属节点、在役数、组内成员）跟着节点变，所以也挂 nodes.changed；
- * 服务器与节点池本身没有表变更通知，写后按 NK 前缀失效
+ * 服务器与权限组本身没有表变更通知，写后按 NK 前缀失效
  */
 export function useServers() {
   const api = useApi()
@@ -104,6 +115,27 @@ export function usePools() {
     queryFn: ({ signal }) => api.get('v1/node-pools', poolsResponse, { signal }).then((r) => r.pools),
     meta: { topics: ['nodes.changed'] },
     staleTime: 30_000,
+  })
+}
+
+/** 入口链式组（含成员）：成员名取自落地节点，节点改名/退役也会变，挂 nodes.changed */
+export function useChainGroups() {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...NK, 'chain-groups'],
+    queryFn: ({ signal }) => api.get('v1/chain-groups', chainGroupsResponse, { signal }).then((r) => r.groups),
+    meta: { topics: ['nodes.changed'] },
+  })
+}
+
+/** 服务器下的机器列表：跟着节点实时事件与心跳刷新 */
+export function useServerInstances(serverId: string) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...NK, 'instances', serverId],
+    queryFn: ({ signal }) => api.get(`v1/servers/${serverId}/instances`, serverInstancesResponse, { signal }).then((r) => r.instances),
+    meta: { topics: ['nodes.changed'] },
+    refetchInterval: 30_000,
   })
 }
 
@@ -157,4 +189,14 @@ export function useEffectiveRouting(id: string) {
 export function useInvalidateNodes() {
   const client = useQueryClient()
   return useCallback(() => client.invalidateQueries({ queryKey: NK }), [client])
+}
+
+/** 近 hours 小时按客户端网段的重传；没有数据时后端回空 peers */
+export function useServerPeerLoss(serverId: string, hours = 24) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...NK, 'peer-loss', serverId, hours],
+    queryFn: ({ signal }) => api.get(`v1/servers/${serverId}/peer-loss`, peerLossSchema, { signal, query: { hours } }),
+    refetchInterval: 60_000,
+  })
 }

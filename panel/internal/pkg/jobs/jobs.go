@@ -134,9 +134,11 @@ func PurgeInBatches(ctx context.Context, batch, maxBatches int, purge func(ctx c
 		}
 		total += n
 		if n < int64(batch) {
-			break
+			return total, nil
 		}
 	}
+	// 调满了批数、最后一批仍是满的：这一轮没删完（BacklogMiddleware 据此判断清理跟不跟得上）
+	markCapped(ctx)
 	return total, nil
 }
 

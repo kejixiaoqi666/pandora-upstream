@@ -148,10 +148,9 @@ func TestVMessNativeXHTTPStreamLoopback(t *testing.T) {
 	case <-upstreamDone:
 	case <-time.After(time.Second):
 	}
-	time.Sleep(50 * time.Millisecond)
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) != 1 || traffic[0].ID != 96 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("xhttp traffic=%+v err=%v", traffic, err)
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(96))
+	if len(traffic) != 1 || traffic[0].ID != 96 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
+		t.Fatalf("xhttp traffic=%+v", traffic)
 	}
 }
 
@@ -264,10 +263,9 @@ func TestVMessNativeXHTTPH3StreamLoopback(t *testing.T) {
 	case <-upstreamDone:
 	case <-time.After(time.Second):
 	}
-	time.Sleep(50 * time.Millisecond)
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) != 1 || traffic[0].ID != 97 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("xhttp h3 traffic=%+v err=%v", traffic, err)
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(97))
+	if len(traffic) != 1 || traffic[0].ID != 97 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
+		t.Fatalf("xhttp h3 traffic=%+v", traffic)
 	}
 }
 

@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 
 	M "github.com/sagernet/sing/common/metadata"
@@ -29,7 +30,7 @@ func (f anyTLSFallback) NewConnectionEx(ctx context.Context, conn net.Conn, _ M.
 	fallback := a.fallback
 	a.mu.RUnlock()
 	// 认证失败照常进观测链，只是连接不再立刻断开。
-	a.connErr.conn(StageSession, conn, markConnError(connErrAuth, errors.New("anytls authentication failed")))
+	a.connErr.conn(StageSession, conn, base.MarkConnError(base.ConnErrAuth, errors.New("anytls authentication failed")))
 	h2, _ := ctx.Value(anyTLSNegotiatedH2{}).(bool)
 	fallback.serveConn(ctx, conn, nil, h2)
 }

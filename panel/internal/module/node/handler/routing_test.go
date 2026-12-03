@@ -1,7 +1,7 @@
 package handler
 
 // 路由与路由组接口的 handler 测试：不连库，只测碰库之前就返回的路径（路径参数、请求体、id 列表、
-// 重认证与幂等的挂法、service 的纯校验）与 DTO 形状（对照前端 zod schema）。
+// 幂等的挂法、service 的纯校验）与 DTO 形状（对照前端 zod schema）。
 
 import (
 	"bytes"
@@ -22,11 +22,9 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/route"
 )
 
-// routingKitStub 记录重认证被调的次数与注册时传给幂等中间件的作用域名。
+// routingKitStub 记录注册时传给幂等中间件的作用域名。
 type routingKitStub struct {
-	reauthCalls int
-	denyReauth  bool
-	scopes      []string
+	scopes []string
 }
 
 func newRoutingEngine(stub *routingKitStub) *gin.Engine {
@@ -36,14 +34,6 @@ func newRoutingEngine(stub *routingKitStub) *gin.Engine {
 	pass := func(c *gin.Context) { c.Next() }
 	kit := route.Kit{
 		RequireAuth: pass,
-		RecentReauth: func(c *gin.Context) {
-			stub.reauthCalls++
-			if stub.denyReauth {
-				httpx.Fail(c, errs.New(errs.ReauthRequired))
-				return
-			}
-			c.Next()
-		},
 		Idempotency: func(scope string) gin.HandlerFunc {
 			stub.scopes = append(stub.scopes, scope)
 			return pass
@@ -141,35 +131,6 @@ func TestRoutingBadIDLists(t *testing.T) {
 		http.StatusUnprocessableEntity, errs.ValidationFailed, "group_ids")
 }
 
-func TestRoutingReauthRequired(t *testing.T) {
-	stub := &routingKitStub{denyReauth: true}
-	e := newRoutingEngine(stub)
-	id := uuid.NewString()
-	for _, c := range []struct{ method, path string }{
-		{http.MethodPut, "/v1/nodes/routing"},
-		{http.MethodPatch, "/v1/route-groups/" + id},
-		{http.MethodDelete, "/v1/route-groups/" + id},
-		{http.MethodPut, "/v1/route-groups/" + id + "/routing"},
-	} {
-		routingExpectErr(t, doRouting(e, c.method, c.path, `{"row_version":1}`), http.StatusForbidden, errs.ReauthRequired, "")
-	}
-	if stub.reauthCalls != 4 {
-		t.Fatalf("重认证调用 %d 次，期望 4", stub.reauthCalls)
-	}
-
-	// 单节点路由、节点所在组、新建空组不要求重认证：走到 service 的纯校验
-	stub.reauthCalls = 0
-	routingExpectErr(t, doRouting(e, http.MethodPut, "/v1/nodes/"+id+"/routing", `{"row_version":0}`),
-		http.StatusUnprocessableEntity, errs.ValidationFailed, "row_version")
-	routingExpectErr(t, doRouting(e, http.MethodPut, "/v1/nodes/"+id+"/route-groups", `{"row_version":0,"group_ids":[]}`),
-		http.StatusUnprocessableEntity, errs.ValidationFailed, "row_version")
-	routingExpectErr(t, doRouting(e, http.MethodPost, "/v1/route-groups", `{"name":"  "}`),
-		http.StatusUnprocessableEntity, errs.ValidationFailed, "name")
-	if stub.reauthCalls != 0 {
-		t.Fatalf("不该调重认证，调了 %d 次", stub.reauthCalls)
-	}
-}
-
 func TestRoutingIdempotencyScopes(t *testing.T) {
 	stub := &routingKitStub{}
 	newRoutingEngine(stub)
@@ -229,7 +190,7 @@ func TestRoutingDTOShapes(t *testing.T) {
 		t.Fatalf("groups 应为 []：%v", m["groups"])
 	}
 	keys, _ = routingKeys(t, eff.Routes[0])
-	routingWantKeys(t, keys, "matcher", "outbound", "source")
+	routingWantKeys(t, keys, "matcher", "outbound", "source", "audit")
 	keys, om := routingKeys(t, eff.Outbounds[0])
 	routingWantKeys(t, keys, "tag", "type", "settings", "source")
 	if s, ok := om["settings"].(map[string]any); !ok || len(s) != 0 {
@@ -237,7 +198,7 @@ func TestRoutingDTOShapes(t *testing.T) {
 	}
 
 	keys, _ = routingKeys(t, routesFromService([]service.RoutingRule{{Priority: 10, OutboundTag: "direct"}})[0])
-	routingWantKeys(t, keys, "priority", "matcher", "outbound_tag", "enabled", "note")
+	routingWantKeys(t, keys, "priority", "matcher", "outbound_tag", "enabled", "note", "audit")
 	keys, _ = routingKeys(t, globalRoutingResponse{})
 	routingWantKeys(t, keys, "revision", "outbounds", "routes", "online_nodes")
 	keys, _ = routingKeys(t, globalRoutingSavedResponse{OK: true})

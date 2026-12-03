@@ -3,23 +3,21 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { isApiError, type ApiClient } from '../../src/core/api'
+import { isApiError } from '../../src/core/api'
 import { toggledSchema } from '../../src/admin/screens/billing/schemas'
 import { toggleBody } from '../../src/admin/screens/billing/model'
-import { annBody, annFormFrom } from '../../src/admin/screens/content/logic'
-import { annSaved, announcementsResponse } from '../../src/admin/screens/content/schemas'
 import { codesResponse, batchesResponse, toggleResponse } from '../../src/admin/screens/marketing/schemas'
 import { orderItems } from '../../src/admin/screens/nodes/logic'
 import { nodesResponse, okUpdated } from '../../src/admin/screens/nodes/schemas'
-import { salesBody, salesForm } from '../../src/admin/screens/plans/model'
-import { planResponseSchema } from '../../src/admin/screens/plans/schemas'
+import { editBody, editForm, salesBody, salesForm } from '../../src/admin/screens/plans/model'
+import { planOrderSchema, planResponseSchema, planSaveResponseSchema, plansSchema } from '../../src/admin/screens/plans/schemas'
 import { switchesResponse, switchSaved } from '../../src/admin/screens/security/schemas'
 import { templatesResponse, templateSaved } from '../../src/admin/screens/system/schemas'
 import { okSchema as ticketOk, ticketDetailSchema } from '../../src/admin/screens/tickets/api'
-import { okSchema as usersOk } from '../../src/admin/screens/users/api'
-import { linksSchema } from '../../src/portal/screens/common/subscriptions'
-import { NOTIFICATION_LIMIT, notificationSchema } from '../../src/portal/screens/messages/api'
-import { freshLogin, lastHeaders, pageClient, record, redisCli, state } from './harness'
+import { adjustedSchema } from '../../src/admin/screens/users/api'
+import { linksSchema } from '../../src/customer/screens/common/subscriptions'
+import { NOTIFICATION_LIMIT, notificationSchema } from '../../src/customer/screens/messages/api'
+import { lastHeaders, pageClient, record, state } from './harness'
 
 const s = state.seed
 
@@ -37,61 +35,25 @@ function writeCase(at: string, path: string, title: string, fn: () => Promise<st
 }
 
 // ============================================================================
-//  上线后下发：nodesim 状态文件里的用户名单，门户用户的订阅凭据要在里面
+//  上线后下发：nodesim 状态文件里的用户名单，用户端用户的订阅凭据要在里面
 // ============================================================================
 
 describe('新服务器 + 新节点一步上线后能下发用户', () => {
-  writeCase('seed.ts（nodesim 接入 + POST activate）', 'nodesim/status.json', '节点会话收到的名单含门户用户的订阅凭据', async () => {
+  writeCase('seed.ts（nodesim 接入 + POST activate）', 'nodesim/status.json', '节点会话收到的名单含用户端用户的订阅凭据', async () => {
     const status = JSON.parse(readFileSync(state.nodesimStatus, 'utf8')) as {
       servers?: { s1?: { nodes?: Record<string, { users?: string[] }> } }
     }
     const users = status.servers?.s1?.nodes?.[s.node_id]?.users ?? []
     const n = users.length
     expect(n).toBeGreaterThan(0)
-    // 门户用户拿不到裸的 proxy_uuid；它随订阅链接下发的配置里就是 shadowsocks 的 password
-    const links = await pageClient('portal').get('v1/me/subscription-links', linksSchema)
+    // 用户端用户拿不到裸的 proxy_uuid；它随订阅链接下发的配置里就是 shadowsocks 的 password
+    const links = await pageClient('customer').get('v1/me/subscription-links', linksSchema)
     const link = links.links.find((l) => l.subscription_id === s.subscription_id)
-    expect(link, '门户订阅链接里没有种子订阅').toBeDefined()
-    const config = await (await fetch(`${new URL(link!.url, state.portal)}${link!.url.includes('?') ? '&' : '?'}flag=sing-box`)).text()
+    expect(link, '用户端订阅链接里没有种子订阅').toBeDefined()
+    const config = await (await fetch(`${new URL(link!.url, state.customer)}${link!.url.includes('?') ? '&' : '?'}flag=sing-box`)).text()
     const hit = users.filter((u) => config.includes(u))
     expect(hit.length, '订阅配置里找不到节点用户列表里的任何凭据').toBeGreaterThan(0)
-    return `节点名单 ${n} 个用户，门户用户的凭据在其中`
-  })
-})
-
-// ============================================================================
-//  重认证：同一个真实会话，把 Redis 里会话的 reauth_at 拨回 16 分钟前（等价于 15 分钟窗口已过，免得 CI 空等），
-//  由页面的 api 客户端自己走 403 reauth_required → requestReauth → POST auth/reauth → 同键重放
-// ============================================================================
-
-async function staleAdminToken(): Promise<string> {
-  const token = await freshLogin('admin')
-  const claims = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString('utf8')) as { sid?: string }
-  if (!claims.sid) throw new Error('后台令牌里没有 sid')
-  // 把这个会话的重认证时间拨回 16 分钟前（窗口 15 分钟），等价于窗口已过，免得 CI 空等
-  redisCli(['HSET', `sess:${claims.sid}`, 'reauth_at', String(Math.floor(Date.now() / 1000) - 16 * 60)])
-  return token
-}
-
-describe('reauth_required → reauth → 同键重放', () => {
-  writeCase('content/AnnounceEditor.tsx AnnounceEditor', 'v1/announcements/{id}', '过期的重认证由页面客户端补上并原键重放', async () => {
-    let asked = 0
-    // 与后台外框常驻对话框同一个接口：用户输入口令后由对话框调 client.reauth
-    const requestReauth = async () => {
-      asked++
-      await client.reauth(state.adminPassword)
-      return true
-    }
-    // requestReauth 只在请求被拦下时才调，那时 client 早已建好
-    const client: ApiClient = pageClient('admin', { token: await staleAdminToken(), requestReauth })
-    const list = await client.get('v1/announcements', announcementsResponse)
-    const original = list.announcements.find((a) => a.id === s.announcement_id)
-    expect(original, '公告列表里没有种子公告').toBeDefined()
-    const form = { ...annFormFrom(original!), body: `${original!.body}（冒烟改）` }
-    const saved = await client.post(`v1/announcements/${s.announcement_id}`, annSaved, { body: annBody(form, true, original!), idempotencyKey: randomUUID() })
-    expect(asked, '服务端没有回 reauth_required，页面客户端没有走重认证').toBe(1)
-    expect(saved.version).toBeGreaterThan(original!.version)
-    return `403 reauth_required 一次 → reauth → 同键重放成功，公告版本 ${original!.version} → ${saved.version}`
+    return `节点名单 ${n} 个用户，用户端用户的凭据在其中`
   })
 })
 
@@ -106,7 +68,7 @@ describe('幂等：2xx 同键重放与换请求体 409', () => {
     const before = (await api.get(`v1/tickets/${s.ticket_id}`, ticketDetailSchema)).messages.length
     const key = randomUUID()
     const path = `v1/tickets/${s.ticket_id}/reply`
-    const body = { body: '冒烟：幂等首发', internal_note: false }
+    const body = { body: '冒烟：幂等首发' }
     await api.post(path, ticketOk, { body, idempotencyKey: key })
     await api.post(path, ticketOk, { body, idempotencyKey: key })
     const replayed = [...lastHeaders.entries()].reverse().find(([u]) => u.includes(`/${path}`))?.[1].get('Idempotency-Replayed')
@@ -124,12 +86,13 @@ describe('幂等：2xx 同键重放与换请求体 409', () => {
 
 // ============================================================================
 //  每个模块至少一个写操作：请求体用页面的构造函数，响应用页面的 schema。
-//  仪表盘模块只读，没有写操作；内容模块由上面的重认证用例覆盖，工单由幂等用例覆盖
+//  仪表盘模块只读，没有写操作；工单由幂等用例覆盖
 // ============================================================================
 
 describe('各模块写操作的响应能被页面 schema 解析', () => {
-  writeCase('users/tabs.tsx DeviceLimit', 'v1/subscriptions/{id}/device-limit', '用户：改设备上限', async () => {
-    await pageClient('admin').post(`v1/subscriptions/${s.subscription_id}/device-limit`, usersOk, { body: { limit: 5 } })
+  writeCase('users/AdjustDialog.tsx AdjustDialog', 'v1/subscriptions/{id}/adjust', '用户：经「调整」改设备上限', async () => {
+    const r = await pageClient('admin').post(`v1/subscriptions/${s.subscription_id}/adjust`, adjustedSchema, { body: { devices: { limit: 5 } } })
+    expect(r.applied).toEqual(['device_limit'])
   })
 
   writeCase('marketing/Gifts.tsx CodeRow', 'v1/gift-cards/codes/{id}/toggle', '营销：停用再恢复一张礼品卡码', async () => {
@@ -148,7 +111,20 @@ describe('各模块写操作的响应能被页面 schema 解析', () => {
     await api.put('v1/nodes/order', okUpdated, { body: { items: orderItems(nodes.nodes) } })
   })
 
-  writeCase('plans/EditModals.tsx SalesModal', 'v1/plans/{id}/sales', '套餐：原样保存销售设置', async () => {
+  writeCase('plans/PlanList.tsx PlanList', 'v1/plans/order', '套餐：原样保存排序', async () => {
+    const api = pageClient('admin')
+    const { plans } = await api.get('v1/plans', plansSchema)
+    await api.put('v1/plans/order', planOrderSchema, { body: { ids: plans.map((p) => p.id) }, idempotencyKey: randomUUID() })
+  })
+
+  writeCase('plans/PlanEditForm.tsx PlanEditForm', 'v1/plans/{id}', '套餐：详情整张表单原样保存', async () => {
+    const api = pageClient('admin')
+    const { plan } = await api.get(`v1/plans/${s.plan_id}`, planResponseSchema)
+    const out = await api.put(`v1/plans/${s.plan_id}`, planSaveResponseSchema, { body: editBody(editForm(plan), plan), idempotencyKey: randomUUID() })
+    expect(out.synced_subscriptions).toBe(0)
+  })
+
+  writeCase('plans/PlanList.tsx 行内新购/续费开关', 'v1/plans/{id}/sales', '套餐：原样保存销售设置', async () => {
     const api = pageClient('admin')
     const { plan } = await api.get(`v1/plans/${s.plan_id}`, planResponseSchema)
     const body = salesBody(salesForm(plan), plan.kind, plan.row_version)
@@ -174,9 +150,9 @@ describe('各模块写操作的响应能被页面 schema 解析', () => {
     await pageClient('admin').post(`v1/payment-providers/${encodeURIComponent(s.provider_code)}/toggle`, toggledSchema, { body: toggleBody('on') })
   })
 
-  writeCase('portal tickets/api.ts useReplyTicket', 'v1/support/tickets/{id}/reply', '门户：回复自己的工单', async () => {
-    await pageClient('portal').post(`v1/support/tickets/${s.ticket_id}/reply`, z.object({ ok: z.literal(true) }), {
-      body: { body: '冒烟：门户补充一句' },
+  writeCase('customer tickets/api.ts useReplyTicket', 'v1/support/tickets/{id}/reply', '用户端：回复自己的工单', async () => {
+    await pageClient('customer').post(`v1/support/tickets/${s.ticket_id}/reply`, z.object({ ok: z.literal(true) }), {
+      body: { body: '冒烟：用户端补充一句' },
       idempotencyKey: randomUUID(),
     })
   })
@@ -211,13 +187,13 @@ const REPLY_NOTICE_WAIT_MS = 6 * 60_000
 const REPLY_NOTICE_POLL_MS = 15_000
 
 describe('工单回复与站内通知', () => {
-  writeCase('messages/api.ts useNotifications', 'v1/me/notifications', '后台回复工单后门户通知里出现 ticket.replied，正文带工单标题', async () => {
+  writeCase('messages/api.ts useNotifications', 'v1/me/notifications', '后台回复工单后用户端通知里出现 ticket.replied，正文带工单标题', async () => {
     const title = (await pageClient('admin').get(`v1/tickets/${s.ticket_id}`, ticketDetailSchema)).subject
-    const portal = pageClient('portal')
+    const customer = pageClient('customer')
     const listSchema = z.object({ notifications: z.array(notificationSchema), unread: z.number().int() })
     const started = Date.now()
     for (;;) {
-      const list = await portal.get('v1/me/notifications', listSchema, { query: { limit: NOTIFICATION_LIMIT } })
+      const list = await customer.get('v1/me/notifications', listSchema, { query: { limit: NOTIFICATION_LIMIT } })
       const replied = list.notifications.filter((n) => n.code === 'ticket.replied')
       const hit = replied.find((n) => n.body.includes(`「${title}」`))
       if (hit) {
@@ -225,7 +201,7 @@ describe('工单回复与站内通知', () => {
       }
       if (Date.now() - started > REPLY_NOTICE_WAIT_MS) {
         const seen = replied.map((n) => n.body).join(' / ') || '无'
-        throw new Error(`等了 ${REPLY_NOTICE_WAIT_MS / 60_000} 分钟，门户通知里没有正文带「${title}」的 ticket.replied（已有 ticket.replied：${seen}；全部 code：${[...new Set(list.notifications.map((n) => n.code))].join(', ') || '无'}）`)
+        throw new Error(`等了 ${REPLY_NOTICE_WAIT_MS / 60_000} 分钟，用户端通知里没有正文带「${title}」的 ticket.replied（已有 ticket.replied：${seen}；全部 code：${[...new Set(list.notifications.map((n) => n.code))].join(', ') || '无'}）`)
       }
       await new Promise((r) => setTimeout(r, REPLY_NOTICE_POLL_MS))
     }

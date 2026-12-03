@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -17,12 +20,30 @@ import (
 // 备份判定。
 const (
 	backupStaleAfter = 48 * time.Hour // 正常每天一次，超过 48 小时没有新备份多半是定时器坏了
-	backupRecent     = 5
+	backupRecent     = 14             // 本地核心备份留 14 天，系统状态页列出全部，看大小的走势
 	probeTimeout     = 5 * time.Second
 )
 
-// offsiteConfigPaths 是异地备份（WebDAV）配置的位置：pandora backup webdav-upload 读它，备份脚本见它在才上传。单测可替换。
-var offsiteConfigPaths = []string{dbbackup.DefaultWebDAVConfigPath}
+// offsiteConfigPaths 是异地备份（WebDAV）配置的位置，任一在就算配了：pandora backup webdav-upload 读 backup-webdav.json，备份脚本见它在才上传；
+// backup-offsite.env 是备份脚本的远端钩子（PANDORA_BACKUP_REMOTE_HOOK，/opt/pandora/offsite/upload-webdav.sh，传到 123 网盘 WebDAV）读的凭据文件。单测可替换。
+var offsiteConfigPaths = []string{dbbackup.DefaultWebDAVConfigPath, "/etc/pandora/backup-offsite.env"}
+
+// 异地上传的结果由 backup-postgres.sh 记成备份目录里两个空文件的修改时间（面板只能列目录、读不了 0600 的文件内容）：
+// 传成功 touch .offsite-ok，传失败 touch .offsite-failed。
+const (
+	offsiteOKMarker     = ".offsite-ok"
+	offsiteFailedMarker = ".offsite-failed"
+	// offsiteStaleAfter 是配了异地以后多久没有一次传成就算出了问题（每天备份一次，即连续三天）
+	offsiteStaleAfter = 72 * time.Hour
+	// spaceShortMarker：备份脚本按上一份估这一次的大小，备份目录空闲不到估值的 1.5 倍就不开始、touch 它
+	spaceShortMarker = ".space-short"
+	// fullSpaceShortMarker：全量（full/）空间不足没做时 touch 的标记，下一次全量做成或每周全量的开关关掉时删掉。
+	// 和核心备份的分开，免得全量没空间时说成核心备份没开始
+	fullSpaceShortMarker = ".full-space-short"
+	// 最新一份比上一份大三成以上算突然变大；涨的量还要过 sizeJumpMinBytes，刚装好的小库每天涨几十 KB 不报
+	sizeJumpPercent  = 30
+	sizeJumpMinBytes = 8 << 20
+)
 
 // SystemStatus 逐项探测数据库、Redis、节点、支付回调、邮件与 Telegram 投递、实时推送、备份。
 // 任何一项失败只把那一项标成 down / unknown，不让整个接口报错：系统状态页恰恰要在部分组件坏掉时还能打开。
@@ -76,9 +97,9 @@ func (s *Service) loadSystemStatus(ctx context.Context) (SystemStatus, error) {
 	}, nil
 }
 
-// buildComponents 按固定顺序探测 8 个组件。
+// buildComponents 按固定顺序探测 15 个组件。
 func (s *Service) buildComponents(ctx context.Context, now time.Time, db *DatabaseStats, dbMetrics map[string]any, backup BackupStatus) []Component {
-	out := make([]Component, 0, 8)
+	out := make([]Component, 0, 15)
 
 	start := time.Now()
 	pingErr := s.repo.Ping(ctx)
@@ -93,12 +114,15 @@ func (s *Service) buildComponents(ctx context.Context, now time.Time, db *Databa
 			rc.State, rc.LatencyMS = StateOK, millis(time.Since(start))
 		}
 	}
+	if s.deps.Fallbacks != nil {
+		markFallback(&rc, now, "Redis 不可用，限流降级放行过", s.deps.Fallbacks.RateLimitFallbacks)
+	}
 	out = append(out, rc)
 
 	out = append(out, s.nodeFabricComponent(ctx, now))
 	out = append(out, s.paymentCallbacksComponent(ctx, now))
 
-	mail, telegram := s.mailTelegramComponents(ctx)
+	mail, telegram := s.mailTelegramComponents(ctx, now)
 	out = append(out, mail, telegram)
 
 	sse := Component{
@@ -118,11 +142,37 @@ func (s *Service) buildComponents(ctx context.Context, now time.Time, db *Databa
 			sse.Message = "实时广播订阅中断，正在重连"
 		}
 	}
+	if s.deps.Fallbacks != nil {
+		markFallback(&sse, now, "实时推送没发出去过（Redis 不可用）", s.deps.Fallbacks.PublishFailures)
+	}
 	out = append(out, sse)
 
 	out = append(out, backupComponent(backup))
 
+	// 运维看板类：磁盘、后台作业、订阅拉取、对外证书（system_extra.go）
+	out = append(out, s.diskComponent(), s.jobsComponent(ctx, now), s.queuesComponent(ctx), s.pullComponent(ctx, now), s.certComponent(ctx, now), s.accessComponent(ctx), s.geoDBComponent(now))
+
 	return out
+}
+
+// fallbackWindow 内有过降级，系统状态把对应一项标成 warn；更早的只是历史，不再告警。
+const fallbackWindow = 10 * time.Minute
+
+// markFallback 在近 fallbackWindow 内有降级时给组件补一句说明，正常的改成 warn（down、unknown 保持原状）。
+// 计数只是本进程（serve）的：worker 里没发出去的推送不在这里。
+func markFallback(c *Component, now time.Time, what string, stats func() (int64, time.Time)) {
+	n, last := stats()
+	if n == 0 || last.IsZero() || now.Sub(last) > fallbackWindow {
+		return
+	}
+	msg := fmt.Sprintf("近 %d 分钟内%s，本进程累计 %d 次", int(fallbackWindow.Minutes()), what, n)
+	if c.Message != "" {
+		msg = c.Message + "；" + msg
+	}
+	c.Message = msg
+	if c.State == StateOK {
+		c.State = StateWarn
+	}
 }
 
 // postgresComponent 连不上为 down；连得上但统计没读到为 warn、metrics 空；都好为 ok、三项齐全。
@@ -182,42 +232,64 @@ func (s *Service) paymentCallbacksComponent(ctx context.Context, now time.Time) 
 }
 
 // mailTelegramComponents 一次读两个渠道的投递计数。
-func (s *Service) mailTelegramComponents(ctx context.Context) (Component, Component) {
+func (s *Service) mailTelegramComponents(ctx context.Context, now time.Time) (Component, Component) {
 	mail := Component{Key: "mail", State: StateUnknown, Metrics: map[string]any{}}
 	telegram := Component{Key: "telegram", State: StateUnknown, Metrics: map[string]any{}}
-	channels, err := s.deps.Notices.DeliveryCountsByChannel(ctx)
+	channels, err := s.deps.Notices.DeliveryCountsByChannel(ctx, now)
 	if err != nil {
 		return mail, telegram
 	}
-	mail = deliveryChannelComponent("mail", "email", channels)
-	telegram = deliveryChannelComponent("telegram", "telegram", channels)
+	mail = deliveryChannelComponent("mail", "email", channels, now)
+	telegram = deliveryChannelComponent("telegram", "telegram", channels, now)
 	return mail, telegram
 }
 
-// deliveryChannelComponent 有正在重试的投递为 warn；failed_total 是累计值，不参与判定；渠道从没投递过为 ok、计数全 0。
-func deliveryChannelComponent(key, channel string, channels map[string]notifysvc.ChannelDeliveryCounts) Component {
+// 非营销通知最老一条排了这么久：告警 / 判不可用（重试退避合计约 15 分钟，再久就是派发停了或发信一直失败）。
+const (
+	deliveryWarnWait = 30 * time.Minute
+	deliveryDownWait = 2 * time.Hour
+)
+
+// deliveryChannelComponent 非营销通知最老一条排了 2 小时为 down、30 分钟为 warn，有正在重试的为 warn；
+// failed_total、failed_24h 只展示不参与判定（地址写错的永久失败也在里面）；渠道从没投递过为 ok、计数全 0、等待与耗时为 null。
+func deliveryChannelComponent(key, channel string, channels map[string]notifysvc.ChannelDeliveryCounts, now time.Time) Component {
+	d := channels[channel]
 	c := Component{
 		Key:   key,
 		State: StateOK,
 		Metrics: map[string]any{
-			"queued":       int64(0),
-			"retrying":     int64(0),
-			"failed_total": int64(0),
+			"queued":              d.Queued,
+			"retrying":            d.Retrying,
+			"failed_total":        d.Failed,
+			"failed_24h":          d.Failed24h,
+			"sent_24h":            d.Sent24h,
+			"oldest_wait_minutes": nil,
+			"sent_p50_seconds":    roundSeconds(d.SentP50),
+			"sent_p95_seconds":    roundSeconds(d.SentP95),
 		},
 	}
-	d, ok := channels[channel]
-	if !ok {
-		return c
+	var wait time.Duration
+	if d.OldestQueuedAt != nil {
+		wait = max(0, now.Sub(*d.OldestQueuedAt))
+		c.Metrics["oldest_wait_minutes"] = int(wait / time.Minute)
 	}
-	c.Metrics = map[string]any{
-		"queued":       d.Queued,
-		"retrying":     d.Retrying,
-		"failed_total": d.Failed,
-	}
-	if d.Retrying > 0 {
+	switch {
+	case wait >= deliveryDownWait:
+		c.State, c.Message = StateDown, fmt.Sprintf("最老一条通知已排队 %d 分钟没发出去，检查 worker 与发信设置", int(wait/time.Minute))
+	case wait >= deliveryWarnWait:
+		c.State, c.Message = StateWarn, fmt.Sprintf("最老一条通知已排队 %d 分钟", int(wait/time.Minute))
+	case d.Retrying > 0:
 		c.State = StateWarn
 	}
 	return c
+}
+
+// roundSeconds 把秒数取整；nil 原样（JSON 里是 null）。
+func roundSeconds(v *float64) any {
+	if v == nil {
+		return nil
+	}
+	return int64(math.Round(*v))
 }
 
 // millis 把耗时换成毫秒（保留微秒精度）。
@@ -300,10 +372,16 @@ func (s *Service) probeBackup(now time.Time) BackupStatus {
 		st.MissingSeal = &missingSeal
 	}
 
-	var latest *BackupFile
+	// 顶层只有每天的核心备份（全量在 full/、升级前备份在 pre-upgrade/，都是 root 独占的子目录，面板不列）
+	var latest, previous *BackupFile
 	for i := range files {
-		if files[i].HasChecksum && files[i].HasSeal {
+		if !files[i].HasChecksum || !files[i].HasSeal {
+			continue
+		}
+		if latest == nil {
 			latest = &files[i]
+		} else {
+			previous = &files[i]
 			break
 		}
 	}
@@ -315,20 +393,73 @@ func (s *Service) probeBackup(now time.Time) BackupStatus {
 	} else {
 		st.Stale = true
 	}
+	if latest != nil && previous != nil && previous.Size > 0 &&
+		latest.Size-previous.Size >= sizeJumpMinBytes && latest.Size*100 > previous.Size*(100+sizeJumpPercent) {
+		st.SizeJump = fmt.Sprintf("最新一份备份比上一份大了 %d%%（%s → %s）。看看是不是哪张表突然变大了（后台「设置 › 数据保留」列出各类占用）",
+			(latest.Size-previous.Size)*100/previous.Size, mb(previous.Size), mb(latest.Size))
+	}
+	var short []string
+	if fi, err := os.Stat(filepath.Join(dir, spaceShortMarker)); err == nil && (latest == nil || fi.ModTime().After(latest.ModTime)) {
+		short = append(short, "最近一次备份没有开始：备份目录的空闲空间不到预估大小的 1.5 倍（"+
+			fi.ModTime().UTC().Format("2006-01-02 15:04")+" UTC）。腾出空间后手动跑一次 backup-postgres.sh")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, fullSpaceShortMarker)); err == nil {
+		short = append(short, "每周全量备份没有做：full/ 的空闲空间不到预估大小的 1.5 倍（"+
+			fi.ModTime().UTC().Format("2006-01-02 15:04")+" UTC），每天的核心备份不受影响。腾出空间后手动跑一次 backup-postgres.sh --full")
+	}
+	st.SpaceShort = strings.Join(short, "；")
 
 	st.Recent = files[:min(backupRecent, len(files))]
 
-	offsite := false
-	for _, p := range offsiteConfigPaths {
-		if _, err := os.Stat(p); err == nil {
-			offsite = true
-			break
-		}
-	}
-	st.OffsiteConfigured = offsite
-
+	probeOffsite(&st, dir, now)
 	return st
 }
+
+// probeOffsite 看异地备份：没配是正常状态，不算问题。配了时，从「配上的时刻」（配置文件的修改时间）与最近一次传成里
+// 取较晚的一个，超过 offsiteStaleAfter 还没有新的一次传成就算出了问题，按有没有失败记录分成两种说法。
+func probeOffsite(st *BackupStatus, dir string, now time.Time) {
+	var since time.Time
+	for _, p := range offsiteConfigPaths {
+		if fi, err := os.Stat(p); err == nil {
+			st.OffsiteConfigured = true
+			if since.IsZero() || fi.ModTime().Before(since) {
+				since = fi.ModTime()
+			}
+		}
+	}
+	markerTime := func(name string) time.Time {
+		if fi, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return fi.ModTime()
+		}
+		return time.Time{}
+	}
+	lastOK, lastFailed := markerTime(offsiteOKMarker), markerTime(offsiteFailedMarker)
+	if !lastOK.IsZero() {
+		st.OffsiteLastOK = &lastOK
+	}
+	if !st.OffsiteConfigured {
+		return
+	}
+	from := since
+	if lastOK.After(from) {
+		from = lastOK
+	}
+	if now.Sub(from) <= offsiteStaleAfter {
+		return
+	}
+	days := int(now.Sub(from).Hours() / 24)
+	okText := "还没有成功过"
+	if !lastOK.IsZero() {
+		okText = "上次传成在 " + lastOK.UTC().Format("2006-01-02 15:04") + "（UTC）"
+	}
+	if lastFailed.After(from) {
+		st.OffsiteProblem = fmt.Sprintf("异地备份连续 %d 天没传成：%s，之后每次都失败。看 journalctl -u pandora-backup.service", days, okText)
+		return
+	}
+	st.OffsiteProblem = fmt.Sprintf("异地备份停了：配了异地，但 %d 天没有上传（%s）。看备份定时器与 deploy.env 里的远端设置", days, okText)
+}
+
+func mb(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }
 
 // backupComponent 由备份目录探测结果派生 backup 组件。
 func backupComponent(backup BackupStatus) Component {
@@ -358,8 +489,35 @@ func backupComponent(backup BackupStatus) Component {
 		"offsite_configured": backup.OffsiteConfigured,
 	}
 	bk.State = StateOK
-	if backup.Stale || !backup.OffsiteConfigured || missing > 0 || unsealed > 0 {
+	// 没配异地不算问题（异地是可选的）；配了却停了或连续几天没传成才算，另外单独进告警中心（system_alerts.go）
+	if backup.Stale || missing > 0 || unsealed > 0 {
 		bk.State = StateWarn
 	}
+	for _, p := range backup.Problems() {
+		if p.Message != "" {
+			bk.State = StateWarn
+			bk.Message = p.Message
+			break
+		}
+	}
 	return bk
+}
+
+// TableSize 是一张表的总占用（含索引与 TOAST）。
+type TableSize struct {
+	Name  string
+	Bytes int64
+}
+
+// TableSizes 给后台「设置 › 数据保留」看各类数据占多少：只查系统目录，不读别人的表；现查，不缓存（只在打开那一页时读）。
+func (s *Service) TableSizes(ctx context.Context) ([]TableSize, error) {
+	rows, err := s.repo.TableSizes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TableSize, len(rows))
+	for i, r := range rows {
+		out[i] = TableSize(r)
+	}
+	return out, nil
 }

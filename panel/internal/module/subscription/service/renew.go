@@ -34,11 +34,17 @@ func (s *Service) Renew(ctx context.Context, in Renewal) (RenewalResult, error) 
 	}
 	var out RenewalResult
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
-		m, err := s.lockOwned(ctx, in.SubscriptionID, &in.UserID)
+		lock := s.lockOwned
+		if in.Reseller {
+			lock = func(ctx context.Context, id uuid.UUID, owner *uuid.UUID) (model.Subscription, error) {
+				return s.lockReseller(ctx, id, *owner)
+			}
+		}
+		m, err := lock(ctx, in.SubscriptionID, &in.UserID)
 		if err != nil {
 			return err
 		}
-		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, s.clock()) == StateEnded {
+		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, s.clock()) == StateEnded {
 			return ErrRenewalWindowClosed
 		}
 		plan, err := s.planOf(ctx, m.PlanID)
@@ -50,6 +56,10 @@ func (s *Service) Renew(ctx context.Context, in Renewal) (RenewalResult, error) 
 		}
 		paidAt := in.PaidAt.UTC().Truncate(time.Microsecond)
 		base, restart := RenewalBase(m.CurrentPeriodEnd, paidAt, in.OrderCreatedAt)
+		if m.ActivationPending {
+			// 待激活的期末是占位：一律接在占位期末之后，激活时整体平移，客户拿到的是完整的几期
+			base, restart = m.CurrentPeriodEnd, false
+		}
 		end := PeriodEndFor(base, in.Price)
 		from := m.Status
 		if restart {
@@ -69,7 +79,7 @@ func (s *Service) Renew(ctx context.Context, in Renewal) (RenewalResult, error) 
 			return err
 		}
 		if restart {
-			if err := s.restartQuotas(ctx, m, versionID, paidAt, end, plan.Kind); err != nil {
+			if err := s.restartQuotas(ctx, m, versionID, paidAt, end, plan); err != nil {
 				return err
 			}
 		}
@@ -88,6 +98,7 @@ func (s *Service) Renew(ctx context.Context, in Renewal) (RenewalResult, error) 
 			Restarted:      restart,
 			PreviousEnd:    m.CurrentPeriodEnd,
 			PeriodEnd:      end,
+			Permanent:      m.Permanent,
 		}
 		return nil
 	})
@@ -110,12 +121,13 @@ func snapshotCols(p PriceSnapshot, oldPriceID *uuid.UUID) map[string]any {
 
 // restartQuotas 是过期恢复时的配额对齐：按版本 versionID 重建配额（清零已用与送的量、周期对齐到 start，上限按版本写回），
 // 清零前的用量写 renewal 重置日志。
-func (s *Service) restartQuotas(ctx context.Context, m model.Subscription, versionID uuid.UUID, start, cycleEnd time.Time, kind string) error {
+func (s *Service) restartQuotas(ctx context.Context, m model.Subscription, versionID uuid.UUID, start, cycleEnd time.Time, plan catalogsvc.Plan) error {
 	v, err := s.versionFor(ctx, m.PlanID, versionID)
 	if err != nil {
 		return err
 	}
-	v = withKind(v, kind)
+	// 后台设的每期流量覆盖续费恢复后照旧生效（不清除，用户默认决定）
+	v = overridesOf(m).apply(v, plan)
 	before, err := s.rebuildQuotas(ctx, m, v, start, cycleEnd)
 	if err != nil {
 		return err

@@ -6,7 +6,7 @@
 .boxed {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 
@@ -14,11 +14,23 @@
   overflow-x: auto;
 }
 
+/* 行里有弹出菜单：不裁切（Table 的 overflowVisible） */
+.boxed.visible,
+.scroll.visible {
+  overflow: visible;
+}
+
 .table {
   width: 100%;
   min-width: 560px;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: 14px;
+}
+
+/* 自动布局下，单元格里 nowrap 的长串（邮箱、套餐名）按整串宽度撑列：表格比容器宽，别的列被挤到只剩一个字宽；
+   固定布局按 col 宽度分配，剩余给没写宽度的列，长串由单元格内的省略号收住 */
+.fixedLayout {
+  table-layout: fixed;
 }
 
 .pickCol {
@@ -37,8 +49,9 @@
   background: var(--surface);
 }
 
+/* 样稿 v5：行高 44，一屏约 20 行 */
 .table td {
-  height: 54px;
+  height: 44px;
   padding: 0 14px;
   border-bottom: 1px solid var(--border);
   text-align: left;
@@ -117,9 +130,13 @@
 
 .clickable:hover td,
 .clickable:focus-visible td,
-.picked td,
 .open td {
   background: var(--surface-2);
+}
+
+/* 勾选的行用品牌色淡底，与悬停区分 */
+.picked td {
+  background: var(--brand-tint);
 }
 
 /* 展开的细节行：接在所属行下面，同底色、不加分隔线 */
@@ -147,11 +164,25 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 48px;
-  padding: 0 14px;
+  /* 表尾一行放得下时就是 48 高；手机上跳页、条数选择会换行，高度跟着内容长，不压住表格行 */
+  min-height: 48px;
+  padding: 4px 14px;
   border-top: 1px solid var(--border);
   color: var(--text-2);
   font-size: 13px;
+}
+
+/* 列的 hideBelow：视口 ≤1699（narrow）或 ≤1339（tight）时整列隐藏，让列多的宽表不撑出页宽 */
+@media (max-width: 1699px) {
+  .hideNarrow {
+    display: none;
+  }
+}
+
+@media (max-width: 1339px) {
+  .hideTight {
+    display: none;
+  }
 }
 
 /* 列的 hideOnMobile：手机上整列（col、表头、单元格）都不出现；

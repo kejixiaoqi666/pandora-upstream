@@ -9,6 +9,7 @@
 # deploy.env 可选键 PANDORA_SUB_DOMAINS（逗号分隔的订阅域名，可带空格；不写或留空 = 没有订阅域名）；
 # 证书自备在 /etc/pandora/tls/sub/<域名>/fullchain.pem 与 privkey.pem，缺证书的域名只渲染 80（ACME 校验 + 跳 https）并在 stderr 告警；
 # 环境变量 PANDORA_SUB_TLS_DIR 只给测试换证书目录（必须是绝对路径）。
+# deploy.env 可选键 PANDORA_NODE_DOMAINS（另外单独的通信域名，只放行 /pdnd/ 一键安装；证书在 /etc/pandora/tls/node/<域名>/，PANDORA_NODE_TLS_DIR 只给测试）。
 # 两个文件都逐键用 awk 读，绝不 source（deploy.env 里有迁移 DSN 与超级用户口令）。输出里不打印后台前缀。
 set -euo pipefail
 umask 077
@@ -146,6 +147,114 @@ fi
 sub_tls_dir="${PANDORA_SUB_TLS_DIR:-/etc/pandora/tls/sub}"
 [[ "$sub_tls_dir" = /* ]] || die "PANDORA_SUB_TLS_DIR must be an absolute path"
 
+# 解析与校验通信域名 PANDORA_NODE_DOMAINS（可选；只列「另外单独」的通信域名，通信域名就是面板域名时不用写）。
+# 通信域名只放行节点端一键安装的 /pdnd/ 三个路径，用户端、后台、订阅一律 404；节点 gRPC 不经 nginx。
+raw_node_domains="$(deploy_optional_value PANDORA_NODE_DOMAINS)"
+node_domains=()
+declare -A seen_node_domains=()
+
+if [[ -n "$raw_node_domains" ]]; then
+  IFS=',' read -r -a raw_node_arr <<<"$raw_node_domains"
+  for item in "${raw_node_arr[@]}"; do
+    item="$(printf '%s' "$item" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    [[ -n "$item" ]] || continue
+    d="${item,,}"
+    [[ ${#d} -le 253 ]] || die "node domain is too long"
+    if [[ "$d" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      die "node domain must be a DNS name"
+    fi
+    [[ "$d" != *.localhost && "$d" != localhost ]] || die "node domain must not be a localhost name"
+    [[ "$d" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$ ]] || \
+      die "node domain must name a valid DNS domain"
+    [[ "$d" != "$domain" ]] || die "node domain equals the panel domain"
+    [[ -z "${seen_sub_domains[$d]:-}" ]] || die "node domain equals a subscription domain"
+    [[ -z "${seen_node_domains[$d]:-}" ]] || die "duplicate node domain"
+    seen_node_domains["$d"]=1
+    node_domains+=("$d")
+  done
+  [[ ${#node_domains[@]} -le 10 ]] || die "too many node domains (max 10)"
+fi
+
+node_tls_dir="${PANDORA_NODE_TLS_DIR:-/etc/pandora/tls/node}"
+[[ "$node_tls_dir" = /* ]] || die "PANDORA_NODE_TLS_DIR must be an absolute path"
+
+node_server_blocks() {
+  local d="$1" has_cert="$2"
+  cat <<EOF
+# 通信域名 $d 的 80：只有 ACME HTTP-01 校验目录与 308 跳 https
+server {
+    listen 0.0.0.0:80;
+    listen [::]:80;
+    server_name $d;
+    server_tokens off;
+    access_log off;
+    error_log /var/log/nginx/pandora-error.log crit;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/pandora-acme;
+        default_type text/plain;
+        try_files \$uri =404;
+    }
+
+    location / {
+        return 308 https://\$host\$request_uri;
+    }
+}
+EOF
+
+  if [[ "$has_cert" -eq 1 ]]; then
+    cat <<EOF
+
+# 通信域名 $d 的 443：只放行节点端一键安装（GET /pdnd/install.sh、/pdnd/bin/<名>、/pdnd/sha256/<名>），其余一律 404
+server {
+    listen 0.0.0.0:443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name $d;
+    server_tokens off;
+    include /etc/pandora/cloudflare-realip.conf;
+
+    ssl_certificate $node_tls_dir/$d/fullchain.pem;
+    ssl_certificate_key $node_tls_dir/$d/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:PandoraTLS:2m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    client_max_body_size 16k;
+    client_body_timeout 15s;
+    client_header_timeout 15s;
+
+    access_log /var/log/nginx/pandora-access.log pandora_safe;
+    error_log /var/log/nginx/pandora-error.log crit;
+
+    limit_conn pandora_conn 64;
+    limit_req_status 429;
+    limit_conn_status 429;
+
+    location ~ ^/pdnd/(install\.sh|bin/[A-Za-z0-9._-]+|sha256/[A-Za-z0-9._-]+)$ {
+        limit_except GET { deny all; }
+        limit_req zone=pandora_api burst=20 nodelay;
+        proxy_pass http://pandora_public;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              \$host;
+        proxy_set_header X-Real-IP         \$remote_addr;
+        proxy_set_header X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 120s;
+    }
+
+    location / {
+        return 404;
+    }
+}
+EOF
+  fi
+}
+
 sub_server_blocks() {
   local d="$1" has_cert="$2"
   cat <<EOF
@@ -173,8 +282,8 @@ EOF
   if [[ "$has_cert" -eq 1 ]]; then
     cat <<EOF
 
-# 订阅域名 $d 的 443：只放行订阅拉取（GET /<12 位十六进制前缀>/<令牌>）与门户探测接口 /v1/sub-probe（GET/HEAD 回 204），
-# 门户、后台、其余 API 一律 404（订阅域名不暴露后台前缀与登录入口）
+# 订阅域名 $d 的 443：只放行订阅拉取（GET /<12 位十六进制前缀>/<令牌>）、私有 DoH（<订阅链接>/dns-query）、导入页点击上报（POST <订阅链接>/e）与用户端探测接口 /v1/sub-probe（GET/HEAD 回 204），
+# 用户端、后台、其余 API 一律 404（订阅域名不暴露后台前缀与登录入口）
 server {
     listen 0.0.0.0:443 ssl;
     listen [::]:443 ssl;
@@ -209,7 +318,7 @@ server {
     gzip_vary on;
 
     location = /v1/sub-probe {
-        # limit_except GET 会同时放行 HEAD 请求（nginx 缺省语义）；探测页、票据与上报接口只走门户主域名
+        # limit_except GET 会同时放行 HEAD 请求（nginx 缺省语义）；探测页、票据与上报接口只走用户端主域名
         limit_except GET { deny all; }
         limit_req zone=pandora_api burst=60 nodelay;
         proxy_pass http://pandora_public;
@@ -238,6 +347,37 @@ server {
         proxy_send_timeout 30s;
         proxy_read_timeout 30s;
         proxy_buffering on;
+    }
+
+    location ~ ^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?/dns-query$ {
+        # 私有 DoH（RFC 8484：GET ?dns= 或 POST 报文），订阅里的伪装域名靠它解析；认证与拉取同一条路径
+        limit_except GET POST { deny all; }
+        limit_req zone=pandora_api burst=60 nodelay;
+        proxy_pass http://pandora_public;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              \$host;
+        proxy_set_header X-Real-IP         \$remote_addr;
+        proxy_set_header X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+    }
+
+    location ~ ^/[0-9a-f]{12}/[A-Za-z0-9_-]{16,}(\.[a-z]{2,4})?/e$ {
+        # 订阅导入页脚本上报点击（POST，正文是「copy」或「open:<app>」，只记统计，回 204）
+        limit_except POST { deny all; }
+        limit_req zone=pandora_api burst=20 nodelay;
+        client_max_body_size 128;
+        proxy_pass http://pandora_public;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              \$host;
+        proxy_set_header X-Real-IP         \$remote_addr;
+        proxy_set_header X-Forwarded-For   \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 5s;
     }
 
     location / {
@@ -405,6 +545,26 @@ if [[ ${#sub_domains[@]} -gt 0 ]]; then
   done
 fi
 
+node_no_cert_count=0
+if [[ ${#node_domains[@]} -gt 0 ]]; then
+  for d in "${node_domains[@]}"; do
+    has_cert=0
+    if [[ -s "$node_tls_dir/$d/fullchain.pem" && -s "$node_tls_dir/$d/privkey.pem" ]]; then
+      has_cert=1
+    else
+      (( node_no_cert_count++ )) || true
+      printf 'render-nginx: warning: no certificate for node domain %s in %s/%s; only port 80 rendered\n' \
+        "$d" "$node_tls_dir" "$d" >&2
+    fi
+    block="$(node_server_blocks "$d" "$has_cert")"
+    if [[ -z "$sub_blocks" ]]; then
+      sub_blocks="$block"
+    else
+      sub_blocks="$(printf '%s\n\n%s' "$sub_blocks" "$block")"
+    fi
+  done
+fi
+
 http2_edit=()
 if [[ "$http2_directive" -eq 0 ]]; then
   http2_edit=(-e '/^[[:space:]]*http2 on;/d' -e 's/^\([[:space:]]*listen [^;]*:443 ssl\);/\1 http2;/')
@@ -430,5 +590,9 @@ if [[ ${#sub_domains[@]} -gt 0 ]]; then
   fi
 else
   sub_summary=""
+fi
+if [[ ${#node_domains[@]} -gt 0 ]]; then
+  sub_summary="${sub_summary}, ${#node_domains[@]} node domain(s)"
+  [[ "$node_no_cert_count" -eq 0 ]] || sub_summary="${sub_summary} (${node_no_cert_count} without certificate)"
 fi
 printf 'render-nginx: unified edge config rendered for %s (admin path redacted, HTTP/2 via %s%s)\n' "$domain" "$http2_form" "$sub_summary"

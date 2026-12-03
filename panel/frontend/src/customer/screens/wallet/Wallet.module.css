@@ -1,0 +1,140 @@
+.page {
+  display: flex;
+  flex-direction: column;
+}
+
+.lbl {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.amt {
+  margin: 12px 0 8px;
+}
+
+.amtDash {
+  font-family: var(--font-ui);
+  font-size: 60px;
+  line-height: 1;
+  margin: 12px 0 8px;
+  color: var(--text-3);
+}
+
+.acts {
+  display: flex;
+  gap: 12px;
+  margin-top: 26px;
+}
+
+.histTitle {
+  margin: 34px 4px 0;
+}
+
+.more {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  margin: 14px auto 0;
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.more:hover {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* 充值弹层 */
+.topup {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.amtShow {
+  text-align: center;
+  margin: 6px 0 20px;
+  color: var(--text);
+}
+
+.amtVal {
+  font-size: 56px;
+  line-height: 1;
+}
+
+.amtCur {
+  font-size: 28px;
+  margin-right: 4px;
+  vertical-align: 14px;
+}
+
+.amts {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.am {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  text-align: center;
+  height: 44px;
+  line-height: 44px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.am:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.amOn {
+  background: var(--brand-deep);
+  color: var(--on-brand);
+}
+
+.faint {
+  font-size: 12.5px;
+  color: var(--text-3);
+  margin: 10px 2px 8px;
+}
+
+.error {
+  font-size: 13.5px;
+  color: var(--danger);
+  margin: 4px 2px 0;
+}
+
+.topup > :last-child {
+  margin-top: 20px;
+}
+
+@media (max-width: 639px) {
+  .amts {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .amtVal {
+    font-size: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more,
+  .am {
+    transition: none;
+  }
+}

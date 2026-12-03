@@ -218,6 +218,24 @@ func TestPullRevokedGrace(t *testing.T) {
 	if !errors.Is(err, ErrPullDenied) {
 		t.Fatalf("宽限外: %v", err)
 	}
+	// 宽限外的旧链接：对外同样拒绝，但带凭据落一条 revoked（归因到这份订阅），不再记成匿名 not_found
+	if n := de.fetchLogs(t, ctx, &sub.ID, FetchRevoked); n != 1 {
+		t.Fatalf("revoked 日志 %d 条，应 1 条", n)
+	}
+	// 同一来源同一凭据每小时只记一次
+	if _, err = pull(de, ctx, token, testPrefix); !errors.Is(err, ErrPullDenied) {
+		t.Fatalf("再拉一次: %v", err)
+	}
+	if n := de.fetchLogs(t, ctx, &sub.ID, FetchRevoked); n != 1 {
+		t.Fatalf("重复拉取后 revoked 日志 %d 条，应仍是 1 条", n)
+	}
+	// 随机令牌仍是匿名 not_found，不带订阅
+	if _, err = pull(de, ctx, "no-such-token-no-such-token-no-such", testPrefix); !errors.Is(err, ErrPullDenied) {
+		t.Fatalf("随机令牌: %v", err)
+	}
+	if n := de.fetchLogs(t, ctx, nil, FetchNotFound); n < 1 {
+		t.Fatalf("随机令牌应记匿名 not_found，得到 %d", n)
+	}
 }
 
 func TestPullOwnerSuspended(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 )
 
-// preview 门户兑换前看卡面与落点选项。
+// preview 用户端兑换前看卡面与落点选项。
 func (h *Handler) preview(c *gin.Context) {
 	var req codeRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -27,7 +27,7 @@ func (h *Handler) preview(c *gin.Context) {
 	httpx.OK(c, out)
 }
 
-// redeem 门户兑换。
+// redeem 用户端兑换。
 func (h *Handler) redeem(c *gin.Context) {
 	var req codeRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
@@ -52,7 +52,7 @@ func (h *Handler) redeem(c *gin.Context) {
 	httpx.OK(c, out)
 }
 
-// myRedemptions 门户「我的兑换记录」。
+// myRedemptions 用户端「我的兑换记录」。
 func (h *Handler) myRedemptions(c *gin.Context) {
 	rows, err := h.svc.MyRedemptions(c.Request.Context())
 	if err != nil {

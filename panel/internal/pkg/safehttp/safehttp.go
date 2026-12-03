@@ -2,8 +2,8 @@
 package safehttp
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -45,7 +45,7 @@ func newClient(allowPrivate bool) *http.Client {
 	}
 	transport := &http.Transport{
 		Proxy:                 nil, // 走代理时拦截的就成了代理地址，所以不用环境代理
-		DialContext:           dialer.DialContext,
+		DialContext:           dialNoAddr(dialer.DialContext),
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          10,
 		IdleConnTimeout:       90 * time.Second,
@@ -62,7 +62,8 @@ func newClient(allowPrivate bool) *http.Client {
 	}
 }
 
-// blockedPrefixes 是 netip 判断函数之外还要拦的网段。
+// blockedPrefixes 是 netip 判断函数之外还要拦的网段。与 pdnd core/publicdial.go 的 nonPublicPrefixes
+// 同一张表（两端各写一份，见 .agents/rules/cross-module-contracts.md）。
 var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),      // 「本网络」
 	netip.MustParsePrefix("100.64.0.0/10"),  // 运营商级 NAT，部分云的元数据地址在这里
@@ -73,26 +74,84 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b:1::/48"), // 本地 NAT64（RFC 8215）
 	netip.MustParsePrefix("2002::/16"),      // 6to4，地址里嵌着 IPv4
 	netip.MustParsePrefix("2001::/32"),      // Teredo，地址里嵌着 IPv4
+	netip.MustParsePrefix("::/96"),          // IPv4 兼容地址（已废弃），地址里嵌着 IPv4
+	netip.MustParsePrefix("fec0::/10"),      // 站点本地（已废弃），有的内网还在用
 }
 
+// BlockedError 是拨号时拦下非公网地址的错误。Error() 不带地址：这类错误会经接口回给管理员（支付渠道测试连通、
+// Webhook 发送测试、主域名核对），带上地址就等于把域名解析到的内网地址告诉了填地址的人；要排查时从 Addr 取，只进日志。
+type BlockedError struct{ Addr string }
+
+func (e *BlockedError) Error() string { return "safehttp: 拒绝连接非公网地址" }
+
 // CheckDialAddr 拒绝连向非公网地址：环回、私网（含 IPv6 ULA fc00::/7）、链路本地（含 169.254.169.254 元数据、fe80::/10）、
-// 未指定、组播，以及 blockedPrefixes。address 是拨号时的 ip:port，已经是解析后的地址。
+// 未指定、组播，以及 blockedPrefixes。address 是拨号时的 ip:port，已经是解析后的地址。拒绝时返回 *BlockedError。
 func CheckDialAddr(address string) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
-		return fmt.Errorf("safehttp: 无法识别要连接的地址 %q", address)
+		return &BlockedError{Addr: address}
 	}
-	ip := ap.Addr().Unmap()
+	if ip := ap.Addr().Unmap(); !IsPublicAddr(ip) {
+		return &BlockedError{Addr: ip.String()}
+	}
+	return nil
+}
+
+// dialError 换掉 net.OpError 的文案：OpError 会写出解析后的 IP（dial tcp 10.0.0.1:443: …），这里只留原因；
+// Unwrap 仍给原错误，errors.As、超时判断照常。
+type dialError struct {
+	msg string
+	err *net.OpError
+}
+
+func (e *dialError) Error() string   { return e.msg }
+func (e *dialError) Unwrap() error   { return e.err }
+func (e *dialError) Timeout() bool   { return e.err.Timeout() }
+func (e *dialError) Temporary() bool { return false }
+
+// dialNoAddr 包一层拨号：被拦下时直接返回 *BlockedError，别的拨号失败去掉地址只留原因。
+func dialNoAddr(dial func(ctx context.Context, network, addr string) (net.Conn, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err == nil {
+			return conn, nil
+		}
+		var be *BlockedError
+		if errors.As(err, &be) {
+			return nil, be
+		}
+		var op *net.OpError
+		if !errors.As(err, &op) {
+			return nil, err
+		}
+		var dns *net.DNSError
+		switch {
+		case errors.As(err, &dns):
+			return nil, &dialError{msg: "safehttp: 解析域名失败", err: op}
+		case op.Timeout():
+			return nil, &dialError{msg: "safehttp: 连接超时", err: op}
+		default:
+			return nil, &dialError{msg: "safehttp: 连接失败：" + op.Err.Error(), err: op}
+		}
+	}
+}
+
+// IsPublicAddr 报告 ip 是不是公网地址，与 CheckDialAddr 同一张表（IPv4 映射的 IPv6 地址按 IPv4 判）。
+// 先去掉 IPv6 zone 再判：带 zone 的地址前缀匹配与 IsUnspecified 都不命中（[::%lo] 会连到本机），
+// 与 pdnd core.IsPublicAddr 同口径。
+// 别处要判「这是不是公网来源」（如自动封禁不封自己）也用它，不另写一份。
+func IsPublicAddr(ip netip.Addr) bool {
+	ip = ip.WithZone("").Unmap()
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
-		return fmt.Errorf("safehttp: 拒绝连接非公网地址 %s", ip)
+		return false
 	}
 	for _, p := range blockedPrefixes {
 		if p.Contains(ip) {
-			return fmt.Errorf("safehttp: 拒绝连接非公网地址 %s", ip)
+			return false
 		}
 	}
-	return nil
+	return true
 }
 
 // ReadBody 读取 HTTP 响应体，限制最大读取 MaxResponseBytes 字节。

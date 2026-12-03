@@ -1,24 +1,29 @@
 import { HugeiconsIcon } from '@hugeicons/react'
 import { href } from '../core/router'
 import { setTheme, useTheme } from '../core/theme'
+import { parseScalePref, resolveScale, SCALE_CHOICES, setScalePref, useScalePref } from './scale'
 import { Logo } from '../shell/Logo'
 import { signOut, useRuntime } from '../shell/runtime'
 import { IconButton, Menu } from '../ui'
-import { EventsTrigger } from './EventsCapsule'
 import { Avatar, cx } from './kit'
 import { useAdminMe } from './me'
-import { MODULES, NAV_GROUPS, modulePath, type ModuleKey } from './modules'
+import { MODULES, NAV_FOOT, NAV_GROUPS, modulePath, type ModuleKey } from './modules'
 import {
   LOGOUT_ICON,
   NAV_ICONS,
   PASSWORD_ICON,
-  PORTAL_ICON,
+  CUSTOMER_ICON,
   SEARCH_ICON,
   TELEGRAM_ICON,
+  TWO_FACTOR_ICON,
   THEME_ICONS,
 } from './nav-icons'
-import { useAdminSiteName } from './site'
-import { formatWait, navBadges, ticketAlert, useDashboardTasks } from './tasks'
+import { PALETTE_SHORTCUT } from './shortcut'
+import { useAdminSiteName, useCustomerUrl } from './site'
+import { guardBadges } from './screens/guard/behaviorLogic'
+import { useGuardAttention } from './screens/guard/behaviorQueries'
+import { useAlertCount } from './screens/security/alertsQueries'
+import { formatWait, navBadges, ticketAlert, useDashboardTasks, type NavBadge } from './tasks'
 import css from './Sidebar.module.css'
 
 export interface SidebarProps {
@@ -29,25 +34,48 @@ export interface SidebarProps {
   offscreen: boolean
   onOpenPalette: () => void
   onChangePassword: () => void
+  onTwoFactor: () => void
   onBindTelegram: () => void
+  onMySubscription: () => void
 }
 
 export function Sidebar(p: SidebarProps) {
-  const { current, open, offscreen, onOpenPalette, onChangePassword, onBindTelegram } = p
+  const { current, open, offscreen, onOpenPalette, onChangePassword, onTwoFactor, onBindTelegram, onMySubscription } = p
   const siteName = useAdminSiteName()
+  const customer = useCustomerUrl()
   const theme = useTheme()
+  const scalePref = useScalePref()
   const runtime = useRuntime()
   const me = useAdminMe().data
-  const name = me?.display_name || me?.email.split('@')[0] || '管理员'
+  const name = me?.display_name || '管理员'
   const email = me?.email ?? ''
 
   const { data } = useDashboardTasks()
-  const badges = navBadges(data?.items)
+  const guardNav = guardBadges(useGuardAttention().data, useAlertCount()).nav
+  const badges: Partial<Record<ModuleKey, NavBadge>> = { ...navBadges(data?.items), ...(guardNav ? { security: guardNav } : {}) }
   const alert = ticketAlert(data?.items)
 
   const icon = (el: typeof PASSWORD_ICON) => (
     <HugeiconsIcon icon={el} size={16} strokeWidth={1.6} aria-hidden="true" />
   )
+
+  const navItem = (key: ModuleKey) => {
+    const on = key === current
+    const badge = badges[key]
+    return (
+      <a key={key} href={href(modulePath(key))} className={css.na} aria-current={on ? 'page' : undefined}>
+        <HugeiconsIcon icon={NAV_ICONS[key]} size={16} strokeWidth={1.6} aria-hidden="true" />
+        <span>{MODULES[key].title}</span>
+        {badge != null && (
+          // 数字不进链接的无障碍名称：浏览器用例按「工单」等精确名找导航链接；数量在仪表盘待办与提醒卡里读得到。
+          // 悬停提示写清数的是什么（如「超时未支付订单 2 个」），免得和页内别的「待处理」对错口径
+          <span className={cx(css.ct, badge.hot && css.hot)} aria-hidden="true" title={badge.label}>
+            {badge.count > 99 ? '99+' : badge.count}
+          </span>
+        )}
+      </a>
+    )
+  }
 
   return (
     <aside
@@ -58,44 +86,23 @@ export function Sidebar(p: SidebarProps) {
       <div className={css.team}>
         <Logo size={22} wordmark={false} />
         <b title={siteName}>{siteName}</b>
-        <span className={css.badge}>{__APP_RELEASE__}</span>
       </div>
 
-      <button type="button" className={css.find} onClick={onOpenPalette} aria-label="搜索或跳转（⌘K）">
+      <button type="button" className={css.find} onClick={onOpenPalette} aria-label={`搜索或跳转（${PALETTE_SHORTCUT}）`}>
         <HugeiconsIcon icon={SEARCH_ICON} size={16} strokeWidth={1.6} aria-hidden="true" />
         <span>搜索…</span>
-        <kbd>⌘K</kbd>
+        <kbd>{PALETTE_SHORTCUT}</kbd>
       </button>
 
       <nav aria-label="主导航" className={css.nav}>
-        <EventsTrigger variant="nav" />
         {NAV_GROUPS.map(([title, keys]) => (
           <div key={title ?? '_'}>
             {title != null && <p className={css.grp}>{title}</p>}
-            {keys.map((key) => {
-              const on = key === current
-              const badge = badges[key]
-              return (
-                <a
-                  key={key}
-                  href={href(modulePath(key))}
-                  className={css.na}
-                  aria-current={on ? 'page' : undefined}
-                >
-                  <HugeiconsIcon icon={NAV_ICONS[key]} size={16} strokeWidth={1.6} aria-hidden="true" />
-                  <span>{MODULES[key].title}</span>
-                  {badge != null && (
-                    // 数字不进链接的无障碍名称：浏览器用例按「工单」等精确名找导航链接；数量在仪表盘待办与提醒卡里读得到。
-                    // 悬停提示写清数的是什么（如「超时未支付订单 2 个」），免得和页内别的「待处理」对错口径
-                    <span className={cx(css.ct, badge.hot && css.hot)} aria-hidden="true" title={badge.label}>
-                      {badge.count > 99 ? '99+' : badge.count}
-                    </span>
-                  )}
-                </a>
-              )
-            })}
+            {keys.map(navItem)}
           </div>
         ))}
+        {/* 底部单列：安全。日常不用看，所以不在分组里，只在有待处理时亮徽标 */}
+        <div className={css.navFoot}>{NAV_FOOT.map(navItem)}</div>
       </nav>
 
       {alert != null && current !== 'dash' && current !== 'tickets' && (
@@ -131,10 +138,22 @@ export function Sidebar(p: SidebarProps) {
           }
           entries={[
             {
+              key: 'my-subscription',
+              label: '我的订阅',
+              icon: icon(CUSTOMER_ICON),
+              onSelect: onMySubscription,
+            },
+            {
               key: 'password',
               label: '修改密码',
               icon: icon(PASSWORD_ICON),
               onSelect: onChangePassword,
+            },
+            {
+              key: 'two-factor',
+              label: '两步验证',
+              icon: icon(TWO_FACTOR_ICON),
+              onSelect: onTwoFactor,
             },
             {
               key: 'telegram',
@@ -153,6 +172,18 @@ export function Sidebar(p: SidebarProps) {
               value: theme,
               onChange: (v) => setTheme(v === 'dark' ? 'dark' : 'light'),
             },
+            {
+              kind: 'choice',
+              key: 'scale',
+              label: '界面大小',
+              // 「自动」后面写出现在实际放大几倍，看不出变化时一眼就知道是没放大还是放大了不够
+              options: SCALE_CHOICES.map((c) => ({
+                value: c.value,
+                label: c.value === 'auto' ? `自动 ${resolveScale('auto', window.innerWidth, window.devicePixelRatio)}×` : c.label,
+              })),
+              value: scalePref,
+              onChange: (v) => setScalePref(parseScalePref(v)),
+            },
             { kind: 'separator', key: 'sep' },
             {
               key: 'logout',
@@ -162,8 +193,8 @@ export function Sidebar(p: SidebarProps) {
             },
           ]}
         />
-        <a className={css.ib} href="../" target="_blank" rel="noopener" aria-label="打开用户端" title="打开用户端">
-          <HugeiconsIcon icon={PORTAL_ICON} size={16} strokeWidth={1.6} aria-hidden="true" />
+        <a className={css.ib} href={customer} target="_blank" rel="noopener" aria-label="打开用户端" title="打开用户端">
+          <HugeiconsIcon icon={CUSTOMER_ICON} size={16} strokeWidth={1.6} aria-hidden="true" />
         </a>
         <IconButton
           label={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}

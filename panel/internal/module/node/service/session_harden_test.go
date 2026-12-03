@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 )
 
 func TestHasFallsBackToLatestBeforeSent(t *testing.T) {
@@ -272,8 +274,8 @@ func TestTrafficInvalidStillAcked(t *testing.T) {
 		id  string
 		err error
 	}{
-		{"r-inv", fmt.Errorf("%w: 条目过多", ErrTrafficReportInvalid)},
-		{"r-conf", fmt.Errorf("%w: 内容不同", ErrTrafficReportConflict)},
+		{"r-inv", fmt.Errorf("%w: 条目过多", usagesvc.ErrTrafficReportInvalid)},
+		{"r-conf", fmt.Errorf("%w: 内容不同", usagesvc.ErrTrafficReportConflict)},
 	} {
 		setErr(c.err)
 		s.HandleTraffic(ctx, TrafficReport{ReportID: c.id})

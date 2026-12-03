@@ -10,9 +10,11 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/aegispanel/nodeagent/certs"
 	"github.com/aegispanel/nodeagent/panel"
 	"github.com/aegispanel/nodeagent/upgrade"
 )
@@ -80,6 +82,12 @@ func TestUpgradeUnsupportedReasons(t *testing.T) {
 	}
 }
 
+func TestSessionFeaturesAdvertiseHy2Hop(t *testing.T) {
+	if got := sessionFeatures(nil); !slices.Contains(got, "hy2_hop") {
+		t.Fatalf("主面板与额外面板共用的能力清单缺 hy2_hop: %v", got)
+	}
+}
+
 func TestNewUpgraderAndFeatures(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := loadTestConfig(t, `{"panel":{"address":"panel.example.test"},"upgrade":{"allow_http":true}}`)
@@ -92,7 +100,10 @@ func TestNewUpgraderAndFeatures(t *testing.T) {
 	if up != nil {
 		t.Fatalf("不支持时应返回 nil，得 %#v", up)
 	}
-	if got := sessionFeatures(up); !slices.Equal(got, []string{panel.FeatureUsersDelta, panel.FeatureCertACME}) {
+	dnsFeatures := panel.DNSProviderFeatures(certs.DNSProviderNames())
+	if got := sessionFeatures(up); !slices.Equal(got, append([]string{panel.FeatureUsersDelta, panel.FeatureCertACME, panel.FeatureDefense, panel.FeatureHy2Hop,
+		panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureFrawMedia, panel.FeatureSSUoT, panel.FeatureBandwidthLimit, panel.FeatureRuleSets,
+		panel.FeatureOutboundGroup, panel.FeatureSendThrough, panel.FeatureListenIP, panel.FeatureAudit}, dnsFeatures...)) {
 		t.Fatalf("features = %v", got)
 	}
 
@@ -105,8 +116,30 @@ func TestNewUpgraderAndFeatures(t *testing.T) {
 	if agent.Dir != upgrade.DefaultStateDir || agent.BuildSerial != 100 || agent.BinarySHA256 != "abc" || !agent.AllowHTTP {
 		t.Fatalf("Agent 参数不对: %+v", agent)
 	}
-	if got := sessionFeatures(up); !slices.Equal(got, []string{panel.FeatureUsersDelta, panel.FeatureCertACME, panel.FeatureUpgrade}) {
+	if got := sessionFeatures(up); !slices.Equal(got, append([]string{panel.FeatureUsersDelta, panel.FeatureCertACME, panel.FeatureDefense, panel.FeatureHy2Hop,
+		panel.FeatureProtoHY3, panel.FeatureProtoFless, panel.FeatureProtoFraw, panel.FeatureFrawMedia, panel.FeatureSSUoT, panel.FeatureBandwidthLimit, panel.FeatureRuleSets,
+		panel.FeatureOutboundGroup, panel.FeatureSendThrough, panel.FeatureListenIP, panel.FeatureAudit, panel.FeatureUpgrade}, dnsFeatures...)) {
 		t.Fatalf("features = %v", got)
+	}
+}
+
+// Hello 里带本二进制能用的 DNS-01 托管商清单：标记在前，每家一项 dns:<正名>，与 DNSProviderNames 一一对应。
+func TestSessionFeaturesAdvertiseDNSProviders(t *testing.T) {
+	features := sessionFeatures(nil)
+	if !slices.Contains(features, panel.FeatureDNSProviders) {
+		t.Fatalf("Hello 应带清单标记 %q：%v", panel.FeatureDNSProviders, features)
+	}
+	var listed []string
+	for _, f := range features {
+		if name, ok := strings.CutPrefix(f, panel.DNSProviderPrefix); ok {
+			listed = append(listed, name)
+		}
+	}
+	if want := certs.DNSProviderNames(); !slices.Equal(listed, want) {
+		t.Fatalf("清单 %v 应等于 DNSProviderNames %v", listed, want)
+	}
+	if len(listed) < 16 {
+		t.Fatalf("清单至少应有瘦身构建的 16 家，得 %d", len(listed))
 	}
 }
 

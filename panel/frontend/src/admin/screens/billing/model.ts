@@ -1,11 +1,11 @@
 import { formatDateTime, formatMoney, relativeTime, trimPercent } from '../../../core/format'
 import { periodLabel } from '../plans/model'
 import type { PlanRow } from '../plans/schemas'
-import { ORDER_STATUS_VIEW, orderWhat, parseYuan, REASON_MIN, type Tone } from '../users/model'
+import { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat, parseYuan, REASON_MIN, type Tone } from '../users/model'
 import type { PlacementChoice } from './placement'
-import type { Adjustment, LateCase, LateKind, LateStatus, ManualCreated, OrderQueried, OrderDetail, OrderRow, OrderStatus, PaymentHistory, Placement, Provider, PurchaseLimits } from './schemas'
+import type { Adjustment, LateCase, LateKind, LateStatus, ManualCreated, OrderQueried, OrderDetail, OrderRow, OrderStatus, PaymentHistory, Placement, Provider, ProviderTest, PurchaseLimits, SecretInfo } from './schemas'
 
-export { ORDER_STATUS_VIEW, orderWhat }
+export { ORDER_STATUS_VIEW, orderCycle, orderKindLabel, orderWhat }
 
 type Fields = Record<string, string>
 const chars = (s: string) => [...s.trim()].length
@@ -33,7 +33,59 @@ export function filterStatuses(f: OrderFilter): string | undefined {
   return ORDER_FILTERS.find(([k]) => k === f)?.[2] || undefined
 }
 
-const METHOD_LABELS: Readonly<Record<string, string>> = { alipay: '支付宝', wxpay: '微信支付', offline: '线下收款' }
+/** 类型下拉：「全部类型」不带参数；值就是后端的订单种类 */
+export const ORDER_KIND_FILTERS = [
+  ['all', '全部类型'],
+  ['new', '新购'],
+  ['renewal', '续费'],
+  ['upgrade', '变更套餐'],
+  ['stack', '叠加'],
+  ['topup', '余额充值'],
+  ['traffic_reset', '流量重置'],
+  ['node', '节点购买'],
+  ['boost', '流量加油包'],
+] as const
+export type OrderKindFilter = (typeof ORDER_KIND_FILTERS)[number][0]
+
+export function isOrderKindFilter(v: string | null): v is OrderKindFilter {
+  return ORDER_KIND_FILTERS.some(([k]) => k === v)
+}
+
+/** 列表排序：缺省按创建时间新的在前；可改按金额。地址上只写偏离缺省的部分 */
+export type OrderSortKey = 'created' | 'amount'
+export interface OrderSort {
+  key: OrderSortKey
+  dir: 'asc' | 'desc'
+}
+export const DEFAULT_ORDER_SORT: OrderSort = { key: 'created', dir: 'desc' }
+
+export function parseOrderSort(sort: string | null, dir: string | null): OrderSort {
+  const key: OrderSortKey = sort === 'amount' ? 'amount' : 'created'
+  return { key, dir: dir === 'asc' ? 'asc' : 'desc' }
+}
+
+/** 点表头：同一列翻转方向，换列时金额从大到小、时间从新到旧 */
+export function nextOrderSort(cur: OrderSort, key: OrderSortKey): OrderSort {
+  return cur.key === key ? { key, dir: cur.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }
+}
+
+/** 「套餐」列：充值单没有套餐写「—」；一单多项时提示还有几项 */
+export function orderPlanText(o: Pick<OrderRow, 'plan_name' | 'item_count'>): string {
+  if (!o.plan_name) return '—'
+  return o.item_count > 1 ? `${o.plan_name} 等 ${o.item_count} 项` : o.plan_name
+}
+
+const METHOD_LABELS: Readonly<Record<string, string>> = {
+  alipay: '支付宝',
+  wxpay: '微信支付',
+  qqpay: 'QQ 钱包',
+  'usdt.binance': 'USDT（BSC）',
+  'usdt.polygon': 'USDT（Polygon）',
+  'usdt.tron': 'USDT（TRC20）',
+  'usdt.solana': 'USDT（Solana）',
+  'usdt.ethereum': 'USDT（以太坊）',
+  offline: '线下收款',
+}
 
 /** 支付方式的中文名；不认识的原样显示 */
 export function methodLabel(method: string): string {
@@ -44,6 +96,12 @@ export function methodLabel(method: string): string {
 export function payChannel(providerName: string, method: string | null | undefined): string {
   if (!method || method === 'offline') return providerName
   return `${providerName} · ${methodLabel(method)}`
+}
+
+/** 订单列表渠道格的两行：第一行渠道名，第二行支付方式（没有方式或线下时为空串）；没有渠道时按 channelLabel 写一行 */
+export function channelLines(o: Pick<OrderRow, 'provider_name' | 'method' | 'balance_applied' | 'total_amount'>): { name: string; sub: string } {
+  if (!o.provider_name) return { name: channelLabel(o), sub: '' }
+  return { name: o.provider_name, sub: !o.method || o.method === 'offline' ? '' : methodLabel(o.method) }
 }
 
 /**
@@ -85,6 +143,11 @@ export function queriedView(r: OrderQueried): { tone: Tone; text: string } {
   const status = ORDER_STATUS_VIEW[r.order_status].label
   if (r.channel_status === 'not_found') return { tone: 'neutral', text: `渠道 ${r.provider_code} 没有这笔订单的付款记录，订单未变（${status}）。` }
   if (r.channel_status === 'unpaid') return { tone: 'neutral', text: `渠道 ${r.provider_code} 显示尚未付款，订单未变（${status}）。` }
+  if (r.already_recorded && r.quarantine_kind)
+    return {
+      tone: 'warn',
+      text: `渠道确认已付款；这笔钱此前已经入账（回调或之前的查单），当时进了待处理到账（${LATE_KIND_LABELS[r.quarantine_kind]}），没有重复记账。订单：${status}。`,
+    }
   if (r.already_recorded) return { tone: 'info', text: `渠道确认已付款；这笔钱此前已经入账（回调或之前的查单），没有重复记账。订单：${status}。` }
   if (r.quarantine_kind)
     return {
@@ -101,9 +164,10 @@ export function canCancel(o: Pick<OrderRow, 'status'>): boolean {
 }
 
 /** 抽屉 facts（设计稿：用户 / 内容 / 金额 / 渠道 / 来源），按契约补上应付、余额抵扣、过期时间与取消原因 */
-// 系统写的取消原因是代码（后台取消写的是管理员填的原文，原样显示）
+// 系统写的取消原因是代码（后台取消填了原因写的是管理员的原文，原样显示；没填写 admin_cancelled）
 const CANCEL_REASON_LABELS: Readonly<Record<string, string>> = {
   account_deleted: '账号已注销',
+  admin_cancelled: '管理员取消',
   expired: '超时未支付',
   plan_archived: '套餐已归档，实付已转入用户余额',
   user_cancelled: '用户自己取消',
@@ -134,22 +198,32 @@ export interface SideFactView {
   userLink?: boolean
 }
 
-/** 详情右栏：用户、渠道、来源、下单时间、支付截止、开单原因、支付 / 取消 / 过期时间、取消原因 */
-export function orderSideFacts(o: OrderDetail, now: Date): SideFactView[] {
-  const facts: SideFactView[] = [
+/** 详情「基本信息」块（照 Xboard 订单弹窗的三块：基本信息、金额信息、时间信息）：类型、周期、用户、渠道、来源、开单原因、取消原因 */
+export function orderBasicFacts(o: OrderDetail): SideFactView[] {
+  const facts: SideFactView[] = [{ k: '类型', v: orderKindLabel(o.kind) || '—' }]
+  const cycle = orderCycle(o)
+  if (cycle) facts.push({ k: '周期', v: cycle })
+  facts.push(
     { k: '用户', v: o.user_email, userLink: true },
     { k: '渠道', v: channelLabel(o, o.manual_reason !== null) },
     { k: '来源', v: sourceLabel(o) },
-    { k: '下单时间', v: formatDateTime(o.created_at) },
-  ]
+  )
+  if (o.manual_reason) facts.push({ k: '开单原因', v: o.manual_reason })
+  if (o.cancel_reason) facts.push({ k: '取消原因', v: cancelReasonLabel(o.cancel_reason) })
+  return facts
+}
+
+/** 详情「时间信息」块：下单、支付截止（待支付时带剩余时间）、支付、开通、取消、过期、最后更新 */
+export function orderTimeFacts(o: OrderDetail, now: Date): SideFactView[] {
+  const facts: SideFactView[] = [{ k: '下单时间', v: formatDateTime(o.created_at) }]
   if (PENDING.includes(o.status) && o.expires_at) {
     facts.push({ k: '支付截止', v: formatDateTime(o.expires_at), hint: deadlineLeft(o.expires_at, now) })
   }
-  if (o.manual_reason) facts.push({ k: '开单原因', v: o.manual_reason })
   if (o.paid_at) facts.push({ k: '支付时间', v: formatDateTime(o.paid_at) })
+  if (o.fulfilled_at) facts.push({ k: '开通时间', v: formatDateTime(o.fulfilled_at) })
   if (o.cancelled_at) facts.push({ k: '取消时间', v: formatDateTime(o.cancelled_at) })
   if (o.expired_at) facts.push({ k: '过期时间', v: formatDateTime(o.expired_at) })
-  if (o.cancel_reason) facts.push({ k: '取消原因', v: cancelReasonLabel(o.cancel_reason) })
+  facts.push({ k: '最后更新', v: formatDateTime(o.updated_at) })
   return facts
 }
 
@@ -174,9 +248,13 @@ export function markPaidConfirm(o: Pick<OrderDetail, 'order_no' | 'payable_amoun
   const tail =
     o.kind === 'topup'
       ? '余额立即入账。'
-      : o.kind === 'traffic_reset'
-        ? '这一份的本期流量将立即清零。'
-        : '订阅将立即开通。'
+      : o.kind === 'node'
+        ? '节点将立即授权给买家。'
+        : o.kind === 'traffic_reset'
+          ? '这一份的本期流量将立即清零。'
+          : o.kind === 'boost'
+            ? '这一份的本期流量将立即增加，本期结束作废。'
+            : '订阅将立即开通。'
   return `${o.order_no} · ${formatMoney(o.payable_amount)}，凭证 ${reference.trim()}。${tail}同一张凭证不能用于别的订单。`
 }
 
@@ -184,6 +262,8 @@ export function markPaidConfirm(o: Pick<OrderDetail, 'order_no' | 'payable_amoun
 export function markPaidToast(kind: OrderDetail['kind']): string {
   if (kind === 'topup') return '已标记为已支付，余额已入账'
   if (kind === 'traffic_reset') return '已标记为已支付，本期流量已清零'
+  if (kind === 'boost') return '已标记为已支付，本期流量已增加'
+  if (kind === 'node') return '已标记为已支付，节点已授权'
   return '已标记为已支付，订阅已开通'
 }
 
@@ -257,6 +337,11 @@ export function reasonProblem(text: string, what: string): string | null {
   return null
 }
 
+/** 取消订单的原因选填（用户 2026-11-10 定）：只拦超长，文案与 Go 的 checkReason 一致 */
+export function cancelReasonProblem(text: string): string | null {
+  return chars(text) > REASON_MAX ? `原因最多 ${REASON_MAX} 个字` : null
+}
+
 export function referenceProblem(text: string): string | null {
   const n = chars(text)
   if (n === 0) return '请填写线下凭证号（银行流水号、收据编号等）'
@@ -285,29 +370,60 @@ export interface ManualForm {
 
 export const emptyManual = (user: ManualForm['user'] = null): ManualForm => ({ user, choice: '', settlement: 'pending', reference: '', reason: '' })
 
-interface PriceChoice {
+export interface PriceChoice {
   value: string
   label: string
   amount: number
-  /** 落点选项的标题要写「换成<套餐名>」 */
+  planId: string
   planName: string
+  planKind: PlanRow['kind']
+  period: string
 }
 
-/** 在售套餐（已发布、有当前版本）的在售价格；按单价升序 */
-export function priceChoices(plans: readonly PlanRow[]): PriceChoice[] {
+export interface PlanChoiceGroup {
+  planId: string
+  planName: string
+  planKind: PlanRow['kind']
+  prices: PriceChoice[]
+}
+
+function pricePeriod(x: PlanRow['prices'][number]): string {
+  if (x.billing_interval !== 'one_time') return periodLabel(x.billing_interval, x.interval_count)
+  if (x.validity_days === null) return '永久有效'
+  return `${x.validity_days} 天有效`
+}
+
+/** 在售套餐（已发布、有当前版本）的价格候选，按套餐分组、组内按周期排序。 */
+export function planChoiceGroups(plans: readonly PlanRow[]): PlanChoiceGroup[] {
   return plans
     .filter((p) => p.status === 'active' && p.version !== null)
-    .flatMap((p) =>
-      p.prices
+    .map((p) => ({
+      planId: p.id,
+      planName: p.name,
+      planKind: p.kind,
+      prices: p.prices
         .filter((x) => x.status === 'active')
-        .sort((a, b) => a.unit_amount - b.unit_amount)
+        .toSorted((a, b) => {
+          if (p.kind === 'one_time') return a.unit_amount - b.unit_amount
+          const months = (x: typeof a) => x.billing_interval === 'year' ? x.interval_count * 12 : x.interval_count
+          return months(a) - months(b)
+        })
         .map((x) => ({
           value: `${p.id}:${x.id}`,
-          label: `${p.name} · ${periodLabel(x.billing_interval, x.interval_count)} ${formatMoney(x.unit_amount)}`,
+          label: `${pricePeriod(x)} ${formatMoney(x.unit_amount)}`,
           amount: x.unit_amount,
+          planId: p.id,
           planName: p.name,
+          planKind: p.kind,
+          period: pricePeriod(x),
         })),
-    )
+    }))
+    .filter((p) => p.prices.length > 0)
+}
+
+/** 兼容调用方：平铺同一批分组后的候选，保留旧的完整显示文案。 */
+export function priceChoices(plans: readonly PlanRow[]): PriceChoice[] {
+  return planChoiceGroups(plans).flatMap((p) => p.prices.map((x) => ({ ...x, label: `${p.planName} · ${x.period} ${formatMoney(x.amount)}` })))
 }
 
 /** 前端预检，键名与后端 fields 一致（user_id / price_id / target / reference / reason） */
@@ -378,6 +494,7 @@ export const LATE_FILTERS = [
   ['all', '全部', ''],
   ['suspense', '待处理', 'suspense'],
   ['applied', '已转入余额', 'applied'],
+  ['refunded', '渠道已退款', 'refunded'],
 ] as const
 export type LateFilter = (typeof LATE_FILTERS)[number][0]
 
@@ -385,6 +502,7 @@ export type LateFilter = (typeof LATE_FILTERS)[number][0]
 export function lateFilterOf(v: string | null): LateFilter {
   if (v === 'all') return 'all'
   if (v === 'applied') return 'applied'
+  if (v === 'refunded') return 'refunded'
   if (v === 'suspense') return 'suspense'
   return 'suspense'
 }
@@ -398,6 +516,7 @@ export function lateFilterQuery(f: LateFilter): string | undefined {
 export const LATE_STATUS_VIEW: Record<LateStatus, { label: string; tone: Tone }> = {
   suspense: { label: '待处理', tone: 'warn' },
   applied: { label: '已转入余额', tone: 'ok' },
+  refunded: { label: '渠道已退款', tone: 'neutral' },
 }
 
 export const LATE_KIND_LABELS: Record<LateKind, string> = {
@@ -432,6 +551,16 @@ export const isOffline = (p: Pick<Provider, 'code'>) => p.code === 'offline'
 export function providerMode(p: Pick<Provider, 'enabled' | 'accepting_new'>): ProviderMode {
   if (!p.enabled) return 'off'
   return p.accepting_new ? 'on' : 'paused'
+}
+
+/** 把某个渠道在列表里挪一位，返回新的代码顺序；已在头 / 尾或找不到返回 null */
+export function moveCode(rows: readonly { code: string }[], code: string, dir: -1 | 1): string[] | null {
+  const codes = rows.map((r) => r.code)
+  const i = codes.indexOf(code)
+  const j = i + dir
+  if (i < 0 || j < 0 || j >= codes.length) return null
+  ;[codes[i], codes[j]] = [codes[j]!, codes[i]!]
+  return codes
 }
 
 /** 开 = 收新单，关 = 停止新单但回调照常（设计的「停用」）；完全停用连回调也不处理 */
@@ -484,8 +613,24 @@ export function providerTags(p: Provider): Array<{ label: string; tone: Tone }> 
   else if (mode === 'paused') tags.push({ label: '已停止新单', tone: 'warn' })
   else tags.push({ label: '已完全停用', tone: 'danger' })
   if (!p.has_credentials) tags.push({ label: '未配置凭据', tone: 'warn' })
-  if (p.adapter === 'btcpay' && !p.has_webhook_secret) tags.push({ label: '未配置 Webhook 密钥', tone: 'warn' })
+  if ((p.adapter === 'btcpay' || p.adapter === 'coinbase') && !p.has_webhook_secret) tags.push({ label: '未配置 Webhook 密钥', tone: 'warn' })
   return tags
+}
+
+/** 密钥输入框下的说明：「已设置 · 末 4 位 1234 · 11-30 08:00 由 a@example.com 修改」；没设返回 undefined */
+export function secretLine(info: SecretInfo | null): string | undefined {
+  if (!info) return undefined
+  const parts = ['已设置']
+  if (info.last4) parts.push(`末 4 位 ${info.last4}`)
+  if (info.updated_at) parts.push(`${formatDateTime(info.updated_at)}${info.updated_by ? ` 由 ${info.updated_by}` : ''} 修改`)
+  return `${parts.join(' · ')}；留空表示不改`
+}
+
+/** 测试连通的结果一句话：通了写耗时，没通写原因，渠道原话放在后面 */
+export function providerTestText(r: ProviderTest): { text: string; tone: Tone } {
+  const said = r.gateway_message ? `；渠道返回「${r.gateway_message}」` : ''
+  if (r.ok) return { text: `连通，耗时 ${r.latency_ms} ms${said}`, tone: 'ok' }
+  return { text: `没连通：${r.reason || '原因未知'}（${r.latency_ms} ms）${said}`, tone: 'danger' }
 }
 
 export function providerNote(p: Provider, now: Date): { text: string; tone: Tone } {
@@ -502,7 +647,7 @@ export function providerNote(p: Provider, now: Date): { text: string; tone: Tone
 }
 
 // ===========================================================================
-// 支付渠道的新建与编辑：易支付、BTCPay、CoinPayments 可在后台建 / 改；code 与类型建后不可改；
+// 支付渠道的新建与编辑：易支付、BTCPay、CoinPayments、Coinbase Commerce 可在后台建 / 改；code 与类型建后不可改；
 // 凭据只写不读，编辑时留空 = 不改。规则照 payment/service provider_admin.go 的
 // normalizeSettings，后端仍是最终裁判（字段错误原样标回表单）。
 // ===========================================================================
@@ -510,6 +655,7 @@ export const PROVIDER_ADAPTERS = [
   { value: 'epay', label: '易支付' },
   { value: 'btcpay', label: 'BTCPay Server' },
   { value: 'coinpayments', label: 'CoinPayments' },
+  { value: 'coinbase', label: 'Coinbase Commerce' },
 ] as const
 export type ProviderAdapter = (typeof PROVIDER_ADAPTERS)[number]['value']
 
@@ -517,12 +663,23 @@ export function adapterLabel(a: string): string {
   return PROVIDER_ADAPTERS.find((x) => x.value === a)?.label ?? a
 }
 
-export const EPAY_METHODS = [
-  { value: 'alipay', label: '支付宝' },
-  { value: 'wxpay', label: '微信支付' },
-] as const
+/** 支付类型的写法（与后端 ValidEpayMethod 同口径）：小写字母开头，只含小写字母、数字、下划线，至多一个点（usdt.binance），至多 32 位，offline 保留 */
+const METHOD_CODE = /^[a-z][a-z0-9_]*([.][a-z0-9_]+)?$/
+export const isMethodCode = (m: string) => m.length <= 32 && m !== 'offline' && METHOD_CODE.test(m)
 
-/** 门户实际会列出的方式：config.methods 非空用它，否则 default_method（与 PaymentMethods 的 SQL 同口径） */
+/** 把文本框里的「alipay, wxpay」拆成数组：逗号（中英文）与空白分隔，去重保序 */
+export function parseMethods(text: string): string[] {
+  return [...new Set(text.split(/[,，\s]+/).filter((m) => m !== ''))]
+}
+
+/** 编辑「支付类型」文本：同步方式数组，默认方式不在新列表里就改成第一个 */
+export function setMethodsText(f: ProviderForm, text: string): ProviderForm {
+  const methods = parseMethods(text)
+  const default_method = methods.includes(f.default_method) ? f.default_method : (methods[0] ?? '')
+  return { ...f, methods_text: text, methods, default_method }
+}
+
+/** 用户端实际会列出的方式：config.methods 非空用它，否则 default_method（与 PaymentMethods 的 SQL 同口径） */
 export function effectiveMethods(p: Pick<Provider, 'methods' | 'default_method'>): string[] {
   if (p.methods.length > 0) return p.methods
   return p.default_method ? [p.default_method] : []
@@ -536,9 +693,13 @@ export interface ProviderForm {
   code: string
   display_name: string
   base_url: string
+  /** 通知域名：渠道异步回调发到它，空 = 全局回调前缀 */
+  notify_domain: string
   submit_path: string
   api_path: string
   methods: string[]
+  /** 「支付类型」文本框原样（逗号分隔）；methods 由它解析而来，两者用 setMethodsText 一起改 */
+  methods_text: string
   default_method: string
   allow_private_host: boolean
   /** 最低付款额，元（文本框原样）；提交时换成分 */
@@ -600,7 +761,9 @@ export function feeLabel(p: Pick<Provider, 'fee_fixed' | 'fee_percent'>): string
   return parts.length ? `向用户加收 ${parts.join(' + ')}` : ''
 }
 
+/** merchant 为空串表示这类渠道没有商户号这一项（界面不画输入框）。 */
 export function credentialLabels(adapter: ProviderAdapter): { merchant: string; key: string } {
+  if (adapter === 'coinbase') return { merchant: '', key: 'API Key' }
   if (adapter === 'btcpay') return { merchant: 'Store ID', key: 'API Key' }
   if (adapter === 'coinpayments') return { merchant: 'Client ID', key: 'Client Secret' }
   return { merchant: '商户号（pid）', key: '商户密钥' }
@@ -617,6 +780,7 @@ export const emptyProviderForm = (adapter: ProviderAdapter = 'epay'): ProviderFo
     merchant_id: '',
     key: '',
     webhook_secret: '',
+    notify_domain: '',
   }
   if (adapter === 'btcpay') {
     return {
@@ -626,6 +790,19 @@ export const emptyProviderForm = (adapter: ProviderAdapter = 'epay'): ProviderFo
       submit_path: '',
       api_path: '',
       methods: [],
+      methods_text: '',
+      default_method: '',
+    }
+  }
+  if (adapter === 'coinbase') {
+    return {
+      ...base,
+      display_name: 'Coinbase',
+      base_url: '',
+      submit_path: '',
+      api_path: '',
+      methods: [],
+      methods_text: '',
       default_method: '',
     }
   }
@@ -637,6 +814,7 @@ export const emptyProviderForm = (adapter: ProviderAdapter = 'epay'): ProviderFo
       submit_path: '',
       api_path: '',
       methods: [],
+      methods_text: '',
       default_method: '',
     }
   }
@@ -647,6 +825,7 @@ export const emptyProviderForm = (adapter: ProviderAdapter = 'epay'): ProviderFo
     submit_path: '/submit.php',
     api_path: '/api.php',
     methods: ['alipay', 'wxpay'],
+    methods_text: 'alipay, wxpay',
     default_method: 'alipay',
   }
 }
@@ -667,33 +846,29 @@ export function switchAdapter(f: ProviderForm, adapter: ProviderAdapter): Provid
 /** 编辑回填：凭据一律空（只写不读）；旧渠道没有 methods 时用 default_method 起步 */
 export function providerFormFrom(p: Provider): ProviderForm {
   const adapter: ProviderAdapter = PROVIDER_ADAPTERS.some((a) => a.value === p.adapter) ? (p.adapter as ProviderAdapter) : 'epay'
-  const methods = adapter === 'epay' ? effectiveMethods(p).filter((m) => EPAY_METHODS.some((x) => x.value === m)) : []
+  const methods = adapter === 'epay' ? effectiveMethods(p) : []
   const picked = methods.length ? methods : adapter === 'epay' ? ['alipay'] : []
   return {
     adapter,
     code: p.code,
     display_name: p.display_name,
     base_url: p.base_url,
+    notify_domain: p.notify_domain,
     submit_path: adapter === 'epay' ? p.submit_path || '/submit.php' : '',
     api_path: adapter === 'epay' ? p.api_path || '/api.php' : '',
     methods: picked,
+    methods_text: picked.join(', '),
     default_method: adapter === 'epay' ? (picked.includes(p.default_method) ? p.default_method : picked[0]!) : '',
     allow_private_host: p.allow_private_host,
     // 旧渠道没配过最低额时后端按默认值算，表单也从默认值起步
     min_amount: minAmountText(p.min_amount > 0 ? p.min_amount : MIN_AMOUNT_DEFAULT),
     fee_fixed: (p.fee_fixed / 100).toFixed(2),
     fee_percent: trimPercent(p.fee_percent),
-    merchant_id: '',
+    // 密钥与 Webhook 密钥只写不读：编辑时从空起步，留空 = 不改；商户号回显
+    merchant_id: p.merchant_id,
     key: '',
     webhook_secret: '',
   }
-}
-
-/** 勾选 / 取消一种方式；默认方式被取消时改成剩下的第一个 */
-export function toggleMethod(f: ProviderForm, method: string, on: boolean): ProviderForm {
-  const methods = on ? EPAY_METHODS.map((m) => m.value).filter((m) => m === method || f.methods.includes(m)) : f.methods.filter((m) => m !== method)
-  const default_method = methods.includes(f.default_method) ? f.default_method : (methods[0] ?? '')
-  return { ...f, methods, default_method }
 }
 
 /** 解析失败或空串回 null */
@@ -709,7 +884,14 @@ function parseURL(raw: string): URL | null {
 const PROVIDER_CODE = /^[a-z][a-z0-9_-]{1,31}$/
 const PROVIDER_PATH = /^\/[A-Za-z0-9._~/-]{0,127}$/
 
-export function providerProblems(f: ProviderForm, mode: 'create' | 'edit', hasCredentials = false, hasWebhookSecret = false): Fields {
+/** 编辑时渠道的现状：密钥与 Webhook 密钥是否已配置（已配置的留空 = 不改）、保存的站点地址（改了地址必须重填密钥） */
+export interface ProviderExisting {
+  hasCredentials: boolean
+  hasWebhookSecret: boolean
+  baseURL: string
+}
+
+export function providerProblems(f: ProviderForm, mode: 'create' | 'edit', existing?: ProviderExisting): Fields {
   const out: Fields = {}
   if (mode === 'create') {
     if (!PROVIDER_CODE.test(f.code.trim())) out.code = '编码需为 2–32 位小写字母、数字、- 或 _，以字母开头'
@@ -723,8 +905,8 @@ export function providerProblems(f: ProviderForm, mode: 'create' | 'edit', hasCr
   if (feePct === null) out.fee_percent = '写成百分数，如 2.5，范围 0 到 100，最多两位小数'
   const base = f.base_url.trim()
   const url = base ? parseURL(base) : null
-  // CoinPayments 的地址可留空（后端用官方地址），其余必填；填了就按同一规则校验
-  if (base || f.adapter !== 'coinpayments') {
+  // CoinPayments、Coinbase 的地址可留空（后端用官方地址），其余必填；填了就按同一规则校验
+  if (base || (f.adapter !== 'coinpayments' && f.adapter !== 'coinbase')) {
     if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.search || url.hash || url.username)
       out.base_url = '请填写完整的站点地址，如 https://pay.example.com'
     else if (url.protocol !== 'https:' && !f.allow_private_host) out.base_url = '站点地址必须使用 https'
@@ -734,23 +916,28 @@ export function providerProblems(f: ProviderForm, mode: 'create' | 'edit', hasCr
       const v = f[key].trim()
       if (v && (!PROVIDER_PATH.test(v) || v.startsWith('//'))) out[key] = '路径需以 / 开头，只含字母、数字与 . _ ~ / -'
     }
-    if (f.methods.length === 0) out.methods = '至少选一种支付方式'
-    else if (!f.methods.includes(f.default_method)) out.default_method = '默认方式必须是已勾选的方式之一'
+    if (f.methods.length === 0) out.methods = '至少填一种支付类型'
+    else if (f.methods.length > 8) out.methods = '最多 8 种'
+    else if (f.methods.some((m) => !isMethodCode(m))) out.methods = '类型写成小写字母开头的代号，如 alipay、wxpay、usdt.binance（只含小写字母、数字、下划线，至多一个点）'
+    else if (!f.methods.includes(f.default_method)) out.default_method = '默认方式必须是已填类型之一'
   }
   // 留空 = 不传：编辑时保留原值、新建按默认 ¥1.00（后端口径）；填了就要合法，不会把空值当 0 发出去
   if (f.min_amount.trim() !== '' && parseMinAmount(f.min_amount) === null) out.min_amount = '写成元，如 1 或 0.50，范围 0.01 到 1000'
-  const needCreds = mode === 'create' || !hasCredentials
-  if (needCreds && !f.merchant_id.trim()) out.merchant_id = mode === 'create' ? '必填' : '该渠道还没有商户号，需填写'
-  if (needCreds && !f.key.trim()) out.key = mode === 'create' ? '必填' : '该渠道还没有密钥，需填写'
-  if (f.adapter === 'btcpay') {
-    const needHook = mode === 'create' || !hasWebhookSecret
-    if (needHook && !f.webhook_secret.trim())
-      out.webhook_secret = mode === 'create' ? '必填' : '该渠道还没有 Webhook 密钥，需填写'
+  // 新建时凭据必填；编辑时密钥与 Webhook 密钥留空 = 不改，只有渠道还没配过才要填（与后端 provider_admin.go 同口径）
+  const edit = mode === 'edit' ? existing : undefined
+  const needCreds = !edit?.hasCredentials
+  if (f.adapter !== 'coinbase' && needCreds && !f.merchant_id.trim()) out.merchant_id = edit ? '该渠道还没有商户号，需填写' : '必填'
+  if (!f.key.trim()) {
+    if (needCreds) out.key = edit ? '该渠道还没有密钥，需填写' : '必填'
+    // 查单时密钥出现在发往站点地址的请求里：只改地址不能把现有密钥带去别的站点
+    else if (edit && base !== edit.baseURL) out.key = '改了站点地址，需要重新填写密钥'
   }
+  if ((f.adapter === 'btcpay' || f.adapter === 'coinbase') && !edit?.hasWebhookSecret && !f.webhook_secret.trim())
+    out.webhook_secret = edit ? '该渠道还没有 Webhook 密钥，需填写' : '必填'
   return out
 }
 
-/** PUT 的请求体没有 code / adapter（后端不收，建后不可改）；凭据留空原样发空串 = 不改 */
+/** PUT 的请求体没有 code / adapter（后端不收，建后不可改）；密钥与 Webhook 密钥留空原样发空串 = 不改 */
 export function providerBody(f: ProviderForm, mode: 'create' | 'edit') {
   const fee_fixed = parseFeeFixed(f.fee_fixed) ?? 0
   const fee_percent = parseFeePercent(f.fee_percent) ?? '0'
@@ -758,6 +945,7 @@ export function providerBody(f: ProviderForm, mode: 'create' | 'edit') {
   const common = {
     display_name: f.display_name.trim(),
     base_url: f.base_url.trim(),
+    notify_domain: f.notify_domain.trim(),
     allow_private_host: f.allow_private_host,
     merchant_id: f.merchant_id.trim(),
     key: f.key.trim(),
@@ -778,7 +966,7 @@ export function providerBody(f: ProviderForm, mode: 'create' | 'edit') {
   }
   const crypto = {
     ...common,
-    ...(f.adapter === 'btcpay' ? { webhook_secret: f.webhook_secret.trim() } : {}),
+    ...(f.adapter === 'btcpay' || f.adapter === 'coinbase' ? { webhook_secret: f.webhook_secret.trim() } : {}),
   }
   return mode === 'create' ? { code: f.code.trim(), adapter: f.adapter, ...crypto } : crypto
 }

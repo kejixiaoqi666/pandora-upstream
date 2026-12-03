@@ -55,3 +55,39 @@ func uuidArray(ids []uuid.UUID) string {
 	b.WriteByte('}')
 	return b.String()
 }
+
+// UserIDsByPaid 返回实付合计（口径同 UserOrderStatRows）落在闭区间内（outside 为 false）或区间外（outside 为 true）的用户 id。
+// lo、hi 哪个为 nil 就不限那端。没有已付订单的用户不在结果里（调用方按实付 0 处理）。
+func (r *Repo) UserIDsByPaid(ctx context.Context, lo, hi *decimal.Decimal, outside bool) ([]uuid.UUID, error) {
+	cond := make([]string, 0, 2)
+	args := make([]any, 0, 2)
+	if lo != nil {
+		cond = append(cond, "sum(payable_amount) >= ?")
+		args = append(args, *lo)
+	}
+	if hi != nil {
+		cond = append(cond, "sum(payable_amount) <= ?")
+		args = append(args, *hi)
+	}
+	having := ""
+	if len(cond) > 0 {
+		in := "(" + strings.Join(cond, " AND ") + ")"
+		if outside {
+			in = "NOT " + in
+		}
+		having = " HAVING " + in
+	}
+	var ids []uuid.UUID
+	err := r.d.Conn(ctx).Raw(`
+		SELECT user_id FROM orders
+		 WHERE status IN ('paid','fulfilled')
+		 GROUP BY user_id`+having+`
+		 ORDER BY user_id`, args...).Scan(&ids).Error
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	if ids == nil {
+		return []uuid.UUID{}, nil
+	}
+	return ids, nil
+}

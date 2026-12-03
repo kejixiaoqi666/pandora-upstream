@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
+	"github.com/aegispanel/aegis/internal/module/subscription/render"
 	"github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
@@ -37,7 +41,10 @@ func formatUserinfo(u service.Userinfo) string {
 	var b strings.Builder
 	b.WriteString("upload=" + strconv.FormatInt(u.Upload, 10))
 	b.WriteString("; download=" + strconv.FormatInt(u.Download, 10))
-	b.WriteString("; total=" + strconv.FormatInt(u.Total, 10))
+	// 不限量（或没有流量额度）不写 total：写 0 会被客户端画成「0B / 0B」。
+	if u.Total > 0 {
+		b.WriteString("; total=" + strconv.FormatInt(u.Total, 10))
+	}
 	if u.Expire > 0 {
 		b.WriteString("; expire=" + strconv.FormatInt(u.Expire, 10))
 	}
@@ -58,17 +65,25 @@ func subscribeTarget(c *gin.Context) string {
 func (h *Handler) subscribe(c *gin.Context) {
 	// 订阅正文与伪装 404 都不该被收录；所有两段路径都进这里，所以带不带这个头分不出真假路径。
 	c.Header("X-Robots-Tag", "noindex, nofollow")
+	if subscribeTarget(c) == "" && wantsImportPage(c.GetHeader("Accept"), c.Request.UserAgent(), c.GetHeader("Sec-Fetch-Dest"), c.GetHeader("Sec-Fetch-Mode")) {
+		h.importPage(c)
+		return
+	}
 	ctx := c.Request.Context()
 	res, err := h.svc.Pull(ctx, service.PullRequest{
-		Host:   c.Request.Host,
-		Prefix: c.Param("prefix"),
-		Token:  c.Param("token"),
-		Target: subscribeTarget(c),
-		Types:  c.Query("types"),
-		Filter: c.Query("filter"),
+		Host:        c.Request.Host,
+		Prefix:      c.Param("prefix"),
+		Token:       c.Param("token"),
+		Target:      subscribeTarget(c),
+		Types:       c.Query("types"),
+		Filter:      c.Query("filter"),
+		IfNoneMatch: c.GetHeader("If-None-Match"),
+		// 专属客户端声明自己能执行的自研协议（docs/protocols/integration.md 第 4 节）
+		PandoraTypes: c.GetHeader(render.PandoraCoreTypesHeader),
 	})
 	if err != nil {
 		if errors.Is(err, service.ErrPullDenied) {
+			h.noteDenied(c)
 			writeDecoy(c)
 			return
 		}
@@ -87,7 +102,11 @@ func (h *Handler) subscribe(c *gin.Context) {
 			httpx.Fail(c, err)
 			return
 		}
-		plog.From(ctx).Error("订阅拉取失败", zap.Error(err))
+		if errs.IsCanceled(ctx, err) {
+			plog.From(ctx).Debug("订阅拉取失败", zap.Error(err))
+		} else {
+			plog.From(ctx).Error("订阅拉取失败", zap.Error(err))
+		}
 		writeDecoy(c)
 		return
 	}
@@ -96,9 +115,120 @@ func (h *Handler) subscribe(c *gin.Context) {
 	if res.WebPageURL != "" {
 		c.Header("Profile-Web-Page-Url", res.WebPageURL)
 	}
+	// 订阅正文含节点与凭据专属的私有 DoH 地址：只许私有缓存，且每次使用前要回源校验（ETag），不能给共享缓存直接复用。
+	c.Header("Cache-Control", "private, no-cache, must-revalidate")
+	if res.ContentDisposition != "" {
+		c.Header("Content-Disposition", res.ContentDisposition)
+	}
+	if res.ETag != "" {
+		c.Header("ETag", res.ETag)
+	}
+	if res.NotModified {
+		c.Status(http.StatusNotModified)
+		return
+	}
+	c.Data(http.StatusOK, res.ContentType, res.Body)
+}
+
+// dohMaxQuery 是 GET ?dns= 参数的长度上限（base64url，对应 512 字节的报文）。
+const dohMaxQuery = 700
+
+// doh 是私有 DoH（GET|POST /:prefix/:token/dns-query）：认证与拉取同一条路径。失败一律回与「路径不存在」同一份 404（httpx.NoRoute），
+// 不回订阅的伪装页：别的三段路径落到 NoRoute，这样探测者分不出这条路径存在。
+func (h *Handler) doh(c *gin.Context) {
+	ctx := c.Request.Context()
+	var msg []byte
+	if c.Request.Method == http.MethodPost {
+		msg, _ = io.ReadAll(io.LimitReader(c.Request.Body, 513))
+	} else if q := c.Query("dns"); len(q) <= dohMaxQuery {
+		msg, _ = base64.RawURLEncoding.DecodeString(q)
+	}
+	out, err := h.svc.ResolveDoH(ctx, service.DoHRequest{Prefix: c.Param("prefix"), Token: c.Param("token"), Msg: msg})
+	if err != nil {
+		var he *errs.Error
+		switch {
+		case errors.Is(err, service.ErrPullDenied):
+			httpx.NoRoute(c)
+		case errors.As(err, &he) && he.Code == errs.RateLimited:
+			c.Header("Retry-After", strconv.Itoa(max(he.RetryAfterSeconds, 1)))
+			c.Data(http.StatusTooManyRequests, "text/plain; charset=utf-8", []byte("too many requests\n"))
+		case errors.Is(err, service.ErrDeliveryUnavailable):
+			httpx.Fail(c, err)
+		case errors.Is(err, service.ErrBadDNS):
+			c.Data(http.StatusBadRequest, "text/plain; charset=utf-8", []byte("bad request\n"))
+		default:
+			if errs.IsCanceled(ctx, err) {
+				plog.From(ctx).Debug("私有 DoH 失败", zap.Error(err))
+			} else {
+				plog.From(ctx).Error("私有 DoH 失败", zap.Error(err))
+			}
+			httpx.NoRoute(c)
+		}
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "application/dns-message", out)
+}
+
+// blockDecoy 是防御中心拦下订阅拉取时的响应：与所有失败请求同一份伪装 404（带同样的 X-Robots-Tag）。
+func (h *Handler) blockDecoy(c *gin.Context) {
+	c.Header("X-Robots-Tag", "noindex, nofollow")
+	writeDecoy(c)
+}
+
+// honeypot 是防御中心要求「给假订阅」时的响应：格式与真订阅一样，节点是占位线路；渲染失败退回伪装 404。
+func (h *Handler) honeypot(c *gin.Context) {
+	c.Header("X-Robots-Tag", "noindex, nofollow")
+	res, err := h.svc.Decoy(c.Request.Context(), service.DecoyRequest{Target: subscribeTarget(c)})
+	if err != nil {
+		writeDecoy(c)
+		return
+	}
+	c.Header("Subscription-Userinfo", formatUserinfo(res.Userinfo))
+	c.Header("Profile-Update-Interval", strconv.Itoa(res.UpdateIntervalHours))
 	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
 	if res.ContentDisposition != "" {
 		c.Header("Content-Disposition", res.ContentDisposition)
 	}
 	c.Data(http.StatusOK, res.ContentType, res.Body)
+}
+
+// importPage 是浏览器打开订阅链接时的导入页（import_page.go）。失败与订阅拉取同一份伪装 404；
+// 页面不走 Pull，所以不渲染节点、不占拉取限流额度、不写拉取日志。
+func (h *Handler) importPage(c *gin.Context) {
+	ctx := c.Request.Context()
+	view, err := h.svc.ImportPage(ctx, service.ImportRequest{Host: c.Request.Host, Prefix: c.Param("prefix"), Token: c.Param("token")})
+	if err != nil {
+		if errors.Is(err, service.ErrDeliveryUnavailable) {
+			httpx.Fail(c, err)
+			return
+		}
+		if errors.Is(err, service.ErrPullDenied) {
+			h.noteDenied(c)
+		} else {
+			plog.From(ctx).Error("订阅导入页失败", zap.Error(err))
+		}
+		writeDecoy(c)
+		return
+	}
+	var raw [16]byte
+	_, _ = rand.Read(raw[:])
+	nonce := base64.RawURLEncoding.EncodeToString(raw[:])
+	body, err := renderImportPage(view, nonce)
+	if err != nil {
+		plog.From(ctx).Error("订阅导入页渲染失败", zap.Error(err))
+		writeDecoy(c)
+		return
+	}
+	h.svc.NoteImportView(ctx, importDevice(c.Request.UserAgent()))
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.Data(http.StatusOK, "text/html; charset=utf-8", body)
+}
+
+// importEvent 收导入页脚本报上来的点击（复制、一键导入）：只记统计，任何情况都回 204，不暴露路径真假。
+func (h *Handler) importEvent(c *gin.Context) {
+	body, _ := io.ReadAll(io.LimitReader(c.Request.Body, 65))
+	h.svc.NoteImportEvent(c.Request.Context(), c.Param("prefix"), c.Param("token"), string(body))
+	httpx.NoContent(c)
 }

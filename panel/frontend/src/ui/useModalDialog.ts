@@ -9,7 +9,7 @@ export function useModalDialog(open: boolean, onClose: () => void, dismissible: 
     if (open && !dialog.open) {
       dialog.showModal()
       // 初始焦点：浏览器默认落在第一个可聚焦元素上（常是「取消」），而且会画出键盘焦点圈。
-      // 改成落在调用方标了 data-autofocus 的元素（如重新验证身份的密码框），否则落在面板本身。
+      // 改成落在调用方标了 data-autofocus 的元素（如密码框），否则落在面板本身。
       const target = dialog.querySelector<HTMLElement>('[data-autofocus]') ?? dialog.querySelector<HTMLElement>('[data-dialog-panel]')
       target?.focus()
     }

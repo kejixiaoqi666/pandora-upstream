@@ -111,21 +111,24 @@ func verifyPHC(password, phc string) (ok, needsRehash bool, err error) {
 	if err != nil || len(want) == 0 || len(want) > 1024 {
 		return false, false, errors.New("哈希不是合法 base64")
 	}
-	got := argon2.IDKey([]byte(password), salt, p.iterations, p.memory, p.parallelism, uint32(len(want))) //nolint:gosec // 上面已限制 len(want) ≤ 1024
+	got := argonDerive([]byte(password), salt, p.iterations, p.memory, p.parallelism, uint32(len(want))) //nolint:gosec // 上面已限制 len(want) ≤ 1024
 	ok = subtle.ConstantTimeCompare(got, want) == 1
 	needsRehash = p.memory < defaultArgon.memory || p.iterations < defaultArgon.iterations
 	return ok, needsRehash, nil
 }
 
+// argonDerive 是校验口令时用的 Argon2id；测试换成计数的包装，按调用次数断言各失败路径的代价一样（不按耗时）。
+var argonDerive = argon2.IDKey
+
 // dummyVerify 在账号不存在时付出与一次真实校验相同的代价（IAM-006）。调用方须持有名额。
 func dummyVerify(password string) {
 	p := defaultArgon
 	salt := make([]byte, p.saltLength)
-	_ = argon2.IDKey([]byte(password), salt, p.iterations, p.memory, p.parallelism, p.keyLength)
+	_ = argonDerive([]byte(password), salt, p.iterations, p.memory, p.parallelism, p.keyLength)
 }
 
 // 口令策略：只有长度下限、上限与「同时含字母和数字」。不做大写加符号这类组合规则（NIST SP 800-63B）。
-// 后台人员（StaffGuard.IsStaff）至少 12 位：看账号不看入口，管理员从门户改密也一样。
+// 后台人员（StaffGuard.IsStaff）至少 12 位：看账号不看入口，管理员从用户端改密也一样。
 const (
 	passwordMinRunes      = 8
 	staffPasswordMinRunes = 12

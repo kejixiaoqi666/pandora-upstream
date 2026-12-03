@@ -4,6 +4,7 @@ package service
 
 import (
 	"encoding/json"
+	"github.com/google/uuid"
 	"strings"
 	"testing"
 
@@ -71,7 +72,7 @@ func TestNodeCreateConflicts(t *testing.T) {
 	}
 	pool := e.pool(t, ctx, "disabled")
 	_, err = e.svc.CreateNode(ctx, NodeInput{
-		Name: e.name("bad-pool"), ServerID: &srv.ID, PoolID: &pool, NodeType: "shadowsocks",
+		Name: e.name("bad-pool"), ServerID: &srv.ID, PoolIDs: []uuid.UUID{pool}, NodeType: "shadowsocks",
 		ServerHost: "203.0.113.10", ServerPort: 22012, ProtocolConfig: json.RawMessage(invSSConfig),
 	})
 	_ = invWantCode(t, err, errs.ValidationFailed)
@@ -140,13 +141,13 @@ func TestNodePatchSecretsAndPool(t *testing.T) {
 		t.Fatal(err)
 	}
 	active, _ = e.svc.GetAdminNode(ctx, active.ID)
-	_, err = e.svc.PatchNode(ctx, active.ID, NodePatch{RowVersion: active.RowVersion, PoolID: OptionalUUID{Set: true}})
+	_, err = e.svc.PatchNode(ctx, active.ID, NodePatch{RowVersion: active.RowVersion, PoolIDs: &[]uuid.UUID{}})
 	_ = invWantCode(t, err, errs.ValidationFailed)
-	retired, err := e.svc.RetireNode(ctx, active.ID, active.RowVersion, "")
+	retired, err := e.svc.retireNodeForTest(ctx, active.ID, active.RowVersion, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = e.svc.PatchNode(ctx, retired.ID, NodePatch{RowVersion: retired.RowVersion, PoolID: OptionalUUID{Set: true, Value: &pool}})
+	_, err = e.svc.PatchNode(ctx, retired.ID, NodePatch{RowVersion: retired.RowVersion, PoolIDs: &[]uuid.UUID{pool}})
 	_ = invWantCode(t, err, errs.Conflict)
 }
 
@@ -185,7 +186,7 @@ func TestNodePatchEpochOnlyWhenNeededCommitted(t *testing.T) {
 	full, _ = e.svc.GetAdminNode(ctx, n.ID)
 	c1 := e.epoch(t, ConfigEpochKey)
 	_, err = e.svc.PatchNode(ctx, n.ID, NodePatch{
-		RowVersion: full.RowVersion, PoolID: OptionalUUID{Set: true, Value: &pool},
+		RowVersion: full.RowVersion, PoolIDs: &[]uuid.UUID{pool},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -226,5 +227,47 @@ func TestNodeReorder(t *testing.T) {
 	_ = e.row(ctx, `SELECT sort_order FROM nodes WHERE id = ?`, b.ID).Scan(&sb)
 	if sa != 5 || sb != 15 {
 		t.Fatalf("版本冲突后排序不应变：%d/%d", sa, sb)
+	}
+}
+
+// 不加密的 VLESS 裸 tcp（不带 TLS 也不带 REALITY）放行（用户 2026-11-30 定，朋友版原来回 422）：新建、改地址与端口、
+// 改协议配置都能存，每次响应都带「明文、只适合可信线路」的提示；换成别的传输后提示消失。
+func TestPlaintextVLESSTCPSavesWithWarning(t *testing.T) {
+	e, ctx := newInvEnv(t)
+	srv := e.server(t, ctx, "vless-plain")
+	warned := func(step string, n AdminNode) {
+		t.Helper()
+		for _, w := range n.Warnings {
+			if strings.Contains(w, "明文") && strings.Contains(w, "可信线路") {
+				return
+			}
+		}
+		t.Fatalf("%s：应带明文提示，得到 %v", step, n.Warnings)
+	}
+	n := e.node(t, ctx, srv.ID, "vless-plain", "vless", 21101, `{"tls":0,"network":"tcp"}`)
+	warned("新建", n)
+
+	host, port := "198.51.100.20", 21102
+	n, err := e.svc.PatchNode(ctx, n.ID, NodePatch{RowVersion: n.RowVersion, ServerHost: &host, ServerPort: &port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.ServerHost == nil || *n.ServerHost != host || n.ServerPort == nil || *n.ServerPort != port {
+		t.Fatalf("地址端口没存上：%v %v", n.ServerHost, n.ServerPort)
+	}
+	warned("改地址端口", n)
+
+	n, err = e.svc.PatchNode(ctx, n.ID, NodePatch{RowVersion: n.RowVersion, ProtocolConfig: json.RawMessage(`{"network":"tcp"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	warned("改协议配置", n)
+
+	n, err = e.svc.PatchNode(ctx, n.ID, NodePatch{RowVersion: n.RowVersion, ProtocolConfig: json.RawMessage(`{"tls":0,"network":"ws","network_settings":{"path":"/vw"}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Warnings) != 0 {
+		t.Fatalf("ws 不加密（可套 CDN）不该有明文提示：%v", n.Warnings)
 	}
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const APPS = ['admin', 'portal'] as const
+const APPS = ['admin', 'customer'] as const
 
 const readEntry = (app: string) =>
   readFileSync(new URL(`../src/${app}/index.html`, import.meta.url), 'utf8')

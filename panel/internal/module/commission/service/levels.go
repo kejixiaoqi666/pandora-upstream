@@ -76,7 +76,7 @@ func LevelAmount(base decimal.Decimal, rateBP int64, sharePercent int) decimal.D
 	return money.ApplyBP(Amount(base, rateBP), int64(sharePercent)*100)
 }
 
-// DirectRateBP 是直接邀请人实际拿到的万分比（门户横幅用）：没开多级 = 比例 × 100；开了 = 比例 × 第一级份额。
+// DirectRateBP 是直接邀请人实际拿到的万分比（用户端横幅用）：没开多级 = 比例 × 100；开了 = 比例 × 第一级份额。
 func DirectRateBP(ratePercent int, dist settingssvc.CommissionDistribution) int64 {
 	if !dist.Enabled {
 		return RateBP(ratePercent)
@@ -117,7 +117,7 @@ func (s *Service) orderTerms(ctx context.Context, direct uuid.UUID, cfg settings
 }
 
 // termsFor 返回某人作为直接邀请人适用的比例与计佣范围：单独设置里非 nil 的项用它，其余用全局 cfg。
-// 单独比例 0 时这里照实返回 0（门户横幅显示「不拿佣金」）；计提整单的比例用 orderTerms。
+// 单独比例 0 时这里照实返回 0（用户端横幅显示「不拿佣金」）；计提整单的比例用 orderTerms。
 func (s *Service) termsFor(ctx context.Context, referrer uuid.UUID, cfg settingssvc.Commission) (ratePercent int, scope string, err error) {
 	ratePercent = cfg.RatePercent
 	scope = cfg.Scope

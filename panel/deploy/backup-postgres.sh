@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # 面板数据库的加密备份（pandora-backup.timer 每天一次，以 root 跑）：
-#   pg_dump（custom 格式，带属主与权限）→ 流式让 pg_restore --list 核一遍目录 → age 加密 → 先发布校验文件再发布归档
-#   → pandora backup seal-local 写本地封条 → 配了 /etc/pandora/backup-webdav.json 就 pandora backup webdav-upload 传异地
-#   → 可选的 PANDORA_BACKUP_REMOTE_HOOK → 按 PANDORA_BACKUP_RETENTION_DAYS 清本地旧备份。
+#   核心备份：pg_dump（custom 格式，带属主与权限，zstd；遥测明细表只带结构）→ 流式让 pg_restore --list 核一遍目录
+#   → age 加密 → 先发布校验文件再发布归档 → pandora backup seal-local 写本地封条
+#   → 配了 /etc/pandora/backup-webdav.json 就 pandora backup webdav-upload 传异地 → 可选的 PANDORA_BACKUP_REMOTE_HOOK
+#   → 本地核心备份留 PANDORA_BACKUP_RETENTION_DAYS 天（缺省 14）→ 后台开了「每周一份全量」时再做一份全量（只在本地）。
+# 开始前按上一份的大小估这一次，备份目录空闲不到估值的 1.5 倍就不开始。
+# 带 --local-only 只做本地这一份核心备份（不传异地、不跑异地 hook、不做每周全量）：手工改库前用它，
+# 定时单元（pandora-backup.timer，每天一次）不带，异地一天只传这一次。
+# 带 --full 只做一份全量（不排除任何表，放 full/，只在本地，留最新 2 份）：整理大表等要整库回退点的操作前用它。
+# 升级前备份由安装器写（install-lib.sh 的 pandora_pre_upgrade_dump，同样加密、校验、封条），放 pre-upgrade/。
 # Redis 不备份（会话丢了只需重新登录，任务丢了靠对账补）。
 # 备份目录取 `pandora backup dir`（config 的 backup.dir，与后台系统状态页读的是同一个），不在 deploy.env 里另写一份。
 # 读 /etc/pandora/deploy.env（root 所有、0600、单链接）里的 POSTGRES_DB / POSTGRES_PORT / POSTGRES_SUPER_PASSWORD 与 PANDORA_BACKUP_*。
@@ -74,6 +80,16 @@ pandora_pg_require_login() {
   : "${POSTGRES_SUPER_PASSWORD:?POSTGRES_SUPER_PASSWORD is required}"
   [[ "${POSTGRES_PORT:-}" =~ ^[0-9]+$ ]] || die "POSTGRES_PORT must be a port number"
 }
+# 唯一的参数：--local-only（只做本地这一份核心备份）或 --full（只做一份本地全量）
+mode=core
+local_only=0
+case "${1-}" in
+  "") ;;
+  --local-only) local_only=1 ;;
+  --full) mode=full; local_only=1 ;;
+  *) die "usage: backup-postgres.sh [--local-only|--full]" ;;
+esac
+[ "$#" -le 1 ] || die "usage: backup-postgres.sh [--local-only|--full]"
 require_command readlink
 require_command stat
 # 部署脚本的变量文件（安装器写的 /etc/pandora/deploy.env，root 所有、0600）；PANDORA_DEPLOY_ENV 只给桩测试改路径
@@ -122,10 +138,14 @@ run_hook() {
 }
 
 : "${POSTGRES_DB:?POSTGRES_DB is required}"
-: "${PANDORA_BACKUP_RETENTION_DAYS:?PANDORA_BACKUP_RETENTION_DAYS is required}"
 : "${PANDORA_BACKUP_AGE_RECIPIENT:?PANDORA_BACKUP_AGE_RECIPIENT is required; plaintext backups are forbidden}"
 : "${PANDORA_BACKUP_AGE_IDENTITY:?PANDORA_BACKUP_AGE_IDENTITY is required: every local backup is sealed with it}"
 [[ "$PANDORA_BACKUP_AGE_IDENTITY" = /* ]] || die "PANDORA_BACKUP_AGE_IDENTITY must be an absolute path"
+# 本地核心备份留几天（合并待拍板第 12 项：14 天）；最新一份不管多旧都留。旧的 PANDORA_BACKUP_RETENTION_COUNT 不再读
+retention_days="${PANDORA_BACKUP_RETENTION_DAYS:-14}"
+[[ "$retention_days" =~ ^[1-9][0-9]{0,3}$ ]] || die "PANDORA_BACKUP_RETENTION_DAYS must be a positive integer (days)"
+# 全量备份（--full 与每周一份）留最新几份
+full_keep=2
 # 缺省取安装根目录（本脚本在 <根>/deploy/ 下）的 bin/pandora
 pandora_bin="${PANDORA_BACKUP_BIN:-$(dirname -- "$PWD")/bin/pandora}"
 [[ "$pandora_bin" = /* ]] || die "PANDORA_BACKUP_BIN must be an absolute path"
@@ -133,7 +153,6 @@ pandora_bin="${PANDORA_BACKUP_BIN:-$(dirname -- "$PWD")/bin/pandora}"
 webdav_config="${PANDORA_BACKUP_WEBDAV_CONFIG:-/etc/pandora/backup-webdav.json}"
 [[ "$webdav_config" = /* ]] || die "PANDORA_BACKUP_WEBDAV_CONFIG must be an absolute path"
 
-[[ "$PANDORA_BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]] || die "PANDORA_BACKUP_RETENTION_DAYS must be a non-negative integer"
 case "$PANDORA_BACKUP_AGE_RECIPIENT" in
   *CHANGE_ME*|*REPLACE*) die "replace the placeholder PANDORA_BACKUP_AGE_RECIPIENT" ;;
   age1*|age-plugin-*) ;;
@@ -145,17 +164,28 @@ failure_hook="${PANDORA_BACKUP_FAILURE_HOOK:-}"
 validate_hook "$remote_hook" PANDORA_BACKUP_REMOTE_HOOK
 validate_hook "$failure_hook" PANDORA_BACKUP_FAILURE_HOOK
 require_command age
-pandora_pg_require pg_dump pg_restore
+pandora_pg_require pg_dump pg_restore psql
 pandora_pg_require_login
 require_command sha256sum
 require_command find
 require_command flock
 require_command ln
 require_command install
+require_command df
 
 # 备份目录：config 的 backup.dir（pandora backup dir 已核过是规范的绝对路径、不是 /）
 backup_dir="$(run_trusted_executable "$pandora_bin" backup dir)" || die "cannot read backup.dir (pandora backup dir failed)"
 [[ "$backup_dir" = /* && "$backup_dir" != / ]] || die "backup.dir must be an absolute path other than /: $backup_dir"
+# 核心备份只带结构、不带数据的表（遥测明细，见 internal/pkg/dbbackup 的 TelemetryTables）
+exclude_args=()
+if [ "$mode" = core ]; then
+  telemetry="$(run_trusted_executable "$pandora_bin" backup telemetry-tables)" || die "cannot read the telemetry table list (pandora backup telemetry-tables failed)"
+  while IFS= read -r table; do
+    [[ "$table" =~ ^[a-z_][a-z0-9_]*$ ]] || die "unexpected table name from pandora backup telemetry-tables: $table"
+    exclude_args+=("--exclude-table-data=public.$table")
+  done <<<"$telemetry"
+  [ "${#exclude_args[@]}" -gt 0 ] || die "pandora backup telemetry-tables printed no tables"
+fi
 
 # 维护锁：备份与恢复共用。放在只归备份单元的运行目录里（RuntimeDirectory=pandora-maintenance），
 # 不与面板服务的运行目录共用：服务停下时 systemd 会删它们的运行目录，恢复正是先停服务再动库
@@ -193,97 +223,190 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# 备份目录由安装器建成 root:pandora 0750：面板（以 pandora 用户跑）的系统状态页要列目录、看最新一份的时间；
+# 备份目录由安装器建成 root:pandora 0750：面板（以 pandora 用户跑）的系统状态页要列目录、看最新几份的时间与大小；
 # 文件本身都是 0600（umask 077），面板读不到内容。这里只在目录不存在时建成 0700，不改已有目录的属组与权限
-#（备份单元的系统调用过滤不许 chown）。目录必须是 root 所有的真目录，组不可写、其他人无权限
+#（备份单元的系统调用过滤不许 chown）。目录必须是 root 所有的真目录，组不可写、其他人无权限。
+# 顶层只放每天的核心备份；全量备份放 full/（root 独占），升级前备份由安装器放 pre-upgrade/
 [ -e "$backup_dir" ] || install -d -m 0700 -- "$backup_dir"
 [ -d "$backup_dir" ] && [ ! -L "$backup_dir" ] || die "backup.dir is not a real directory: $backup_dir"
 [ "$(stat -c %u -- "$backup_dir")" = 0 ] || die "backup.dir must be root-owned: $backup_dir"
 dir_mode=$((8#$(stat -c %a -- "$backup_dir")))
 (( (dir_mode & 0027) == 0 )) || die "backup.dir must not be group-writable or accessible to others (0700 or 0750): $backup_dir"
-# 归档名精确到秒：上一份刚好在同一秒写完（连跑两次）时等到下一秒再取，不报「已存在」
-for _ in 1 2 3; do
-  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  archive="$backup_dir/pandora-postgres-${stamp}.dump.age"
-  checksum="${archive}.sha256"
-  [ -e "$archive" ] || [ -e "$checksum" ] || break
-  sleep 1
-done
-[ ! -e "$archive" ] && [ ! -e "$checksum" ] || die "backup artifact already exists: $archive"
-workdir="$(mktemp -d "$backup_dir/.pandora-postgres-${stamp}.XXXXXX")"
-tmp="$workdir/archive.tmp"
-tmp_checksum="$workdir/archive.sha256.tmp"
-fifo="$workdir/plain.dump.fifo"
-validator_status="$workdir/validator.status"
-mkfifo -m 0600 "$fifo"
-
-# pg_restore --list may stop reading after the archive TOC. Keep the same FIFO
-# descriptor open and drain any remaining dump bytes so tee never receives
-# SIGPIPE. Persist the validator exit code for the parent after the drain.
-(
-  set +e
-  exec 3<"$fifo"
-  pandora_pg pg_restore --list <&3 >/dev/null
-  validator_rc=$?
-  cat <&3 >/dev/null
-  printf '%s\n' "$validator_rc" >"$validator_status"
-  exec 3<&-
-) &
-validator_pid=$!
-# 带属主与权限导出：restore-postgres.sh 照原样还原属主与权限
-pandora_pg pg_dump -d "$POSTGRES_DB" \
-    --format=custom --compress=6 \
-  | tee "$fifo" \
-  | age --encrypt --recipient "$PANDORA_BACKUP_AGE_RECIPIENT" >"$tmp"
-wait "$validator_pid" || die "backup validator process failed"
-[ -f "$validator_status" ] || die "backup validator did not report a result"
-[ "$(cat "$validator_status")" = "0" ] || die "pg_restore rejected the streamed custom-format dump"
-rm -f -- "$validator_status"
-validator_status=""
-rm -f -- "$fifo"
-fifo=""
-
-[ -s "$tmp" ] || die "encrypted backup is empty"
-
-hash="$(sha256sum "$tmp" | awk '{print $1}')"
-printf '%s  %s\n' "$hash" "$(basename "$archive")" >"$tmp_checksum"
-# Publish the checksum first. This may leave a harmless orphan checksum after
-# a crash, but never exposes an archive without the checksum required by every
-# verifier. Cross-file atomic publication is not available on a normal FS.
-ln -- "$tmp_checksum" "$checksum" || die "checksum destination already exists"
-rm -f -- "$tmp_checksum"
-tmp_checksum=""
-ln -- "$tmp" "$archive" || die "backup destination already exists"
-rm -f -- "$tmp"
-tmp=""
-rmdir -- "$workdir"
-workdir=""
-
-# 本地封条（<归档>.seal）：用这台安装的 age 私钥派生的 HMAC 签归档与校验文件，verify-backup.sh 凭它确认
-# 这份备份是本安装写出的（见 internal/pkg/dbbackup 的 LocalSealSchema）。封不上就算备份失败，并把刚发布的
-# 归档与校验文件撤掉：留在原地的话，系统状态页与留存都会把它当成一份备份，可它恢复不了。
-# 封条前还核私钥推出的收件人就是 PANDORA_BACKUP_AGE_RECIPIENT：对不上的私钥封得上、却解不开这份备份
-if ! run_trusted_executable "$pandora_bin" backup seal-local "$archive" "$checksum" "$PANDORA_BACKUP_AGE_IDENTITY" "$PANDORA_BACKUP_AGE_RECIPIENT" >/dev/null; then
-  rm -f -- "$archive" "$checksum" "${archive}.seal"
-  die "sealing the local backup failed (age identity $PANDORA_BACKUP_AGE_IDENTITY readable, root-owned, 0600, one valid AGE-SECRET-KEY-1 line matching PANDORA_BACKUP_AGE_RECIPIENT?); the unsealed archive was removed"
+full_dir="$backup_dir/full"
+if [ "$mode" = full ] || [ -e "$full_dir" ]; then
+  [ -e "$full_dir" ] || install -d -m 0700 -- "$full_dir"
+  [ -d "$full_dir" ] && [ ! -L "$full_dir" ] && [ "$(stat -c %u -- "$full_dir")" = 0 ] \
+    && (( (8#$(stat -c %a -- "$full_dir") & 0077) == 0 )) || die "full backup directory must be a root-owned 0700 directory: $full_dir"
 fi
 
-# 异地（WebDAV）：只传已加密、已校验、已封条的文件，明文 dump 从不落盘。传失败时本地这份照常留着（已封条、可恢复），
-# 但本次备份记为失败（单元 failed、巡检与失败 hook 都看得见）
-if [ -e "$webdav_config" ]; then
-  run_trusted_executable "$pandora_bin" backup webdav-upload --webdav-config "$webdav_config" "$archive" "$checksum" \
-    || die "offsite WebDAV upload failed; the sealed local backup $archive is kept (details: journalctl -u pandora-backup.service)"
+# 一个目录里最新一份归档（名字里是 UTC 时间戳，字典序即时间序）；没有输出空串
+newest_archive() {
+  find "$1" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0 | sort -z -r | head -z -n 1 | tr -d '\0'
+}
+
+# 备份前按同一目录里上一份归档的大小估这一次（没有上一份时按库大小的五分之一估：实测整库归档约为库的 15%），
+# 备份目录的空闲空间不到估值的 1.5 倍就不开始：touch 第二个参数给的标记（系统状态页据它告警），以失败退出。
+# 核心备份用 .space-short，全量用 .full-space-short（都在备份目录顶层：面板读不了 root 0700 的 full/），
+# 免得全量没空间时状态页说核心备份没开始
+check_space() {
+  local dir="$1" marker="$2" prev estimate avail
+  prev="$(newest_archive "$dir")"
+  if [ -n "$prev" ]; then
+    estimate="$(stat -c %s -- "$prev")"
+  else
+    estimate="$(pandora_pg psql -d "$POSTGRES_DB" -Atc 'SELECT pg_database_size(current_database()) / 5' 2>/dev/null)" || estimate=""
+  fi
+  [[ "$estimate" =~ ^[0-9]+$ ]] || estimate=0
+  avail="$(df -PB1 -- "$dir" | awk 'NR == 2 { print $4 }')"
+  [[ "$avail" =~ ^[0-9]+$ ]] || die "cannot read the free space of $dir"
+  if (( avail * 2 < estimate * 3 )); then
+    touch -- "$backup_dir/$marker"
+    die "not enough free space in $dir: $avail bytes free, estimated archive $estimate bytes (needs 1.5x); nothing was written"
+  fi
+}
+
+# 出一份加密归档：pg_dump（custom 格式，带属主与权限，zstd 压缩）→ 流式让 pg_restore --list 核一遍目录 → age 加密
+# → 先发布校验文件再发布归档 → pandora backup seal-local 写本地封条。$1 是目录，其余是给 pg_dump 的额外参数。
+# 写完把归档路径放在全局变量 archive、checksum 里
+make_archive() {
+  local dir="$1" stamp hash validator_pid; shift
+  # 归档名精确到秒：上一份刚好在同一秒写完（连跑两次）时等到下一秒再取，不报「已存在」
+  for _ in 1 2 3; do
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    archive="$dir/pandora-postgres-${stamp}.dump.age"
+    checksum="${archive}.sha256"
+    [ -e "$archive" ] || [ -e "$checksum" ] || break
+    sleep 1
+  done
+  [ ! -e "$archive" ] && [ ! -e "$checksum" ] || die "backup artifact already exists: $archive"
+  workdir="$(mktemp -d "$dir/.pandora-postgres-${stamp}.XXXXXX")"
+  tmp="$workdir/archive.tmp"
+  tmp_checksum="$workdir/archive.sha256.tmp"
+  fifo="$workdir/plain.dump.fifo"
+  validator_status="$workdir/validator.status"
+  mkfifo -m 0600 "$fifo"
+
+  # pg_restore --list may stop reading after the archive TOC. Keep the same FIFO
+  # descriptor open and drain any remaining dump bytes so tee never receives
+  # SIGPIPE. Persist the validator exit code for the parent after the drain.
+  (
+    set +e
+    exec 3<"$fifo"
+    pandora_pg pg_restore --list <&3 >/dev/null
+    validator_rc=$?
+    cat <&3 >/dev/null
+    printf '%s\n' "$validator_rc" >"$validator_status"
+    exec 3<&-
+  ) &
+  validator_pid=$!
+  # 带属主与权限导出：restore-postgres.sh 照原样还原属主与权限
+  pandora_pg pg_dump -d "$POSTGRES_DB" \
+      --format=custom --compress=zstd "$@" \
+    | tee "$fifo" \
+    | age --encrypt --recipient "$PANDORA_BACKUP_AGE_RECIPIENT" >"$tmp"
+  wait "$validator_pid" || die "backup validator process failed"
+  [ -f "$validator_status" ] || die "backup validator did not report a result"
+  [ "$(cat "$validator_status")" = "0" ] || die "pg_restore rejected the streamed custom-format dump"
+  rm -f -- "$validator_status"
+  validator_status=""
+  rm -f -- "$fifo"
+  fifo=""
+
+  [ -s "$tmp" ] || die "encrypted backup is empty"
+
+  hash="$(sha256sum "$tmp" | awk '{print $1}')"
+  printf '%s  %s\n' "$hash" "$(basename "$archive")" >"$tmp_checksum"
+  # Publish the checksum first. This may leave a harmless orphan checksum after
+  # a crash, but never exposes an archive without the checksum required by every
+  # verifier. Cross-file atomic publication is not available on a normal FS.
+  ln -- "$tmp_checksum" "$checksum" || die "checksum destination already exists"
+  rm -f -- "$tmp_checksum"
+  tmp_checksum=""
+  ln -- "$tmp" "$archive" || die "backup destination already exists"
+  rm -f -- "$tmp"
+  tmp=""
+  rmdir -- "$workdir"
+  workdir=""
+
+  # 本地封条（<归档>.seal）：用这台安装的 age 私钥派生的 HMAC 签归档与校验文件，verify-backup.sh 凭它确认
+  # 这份备份是本安装写出的（见 internal/pkg/dbbackup 的 LocalSealSchema）。封不上就算备份失败，并把刚发布的
+  # 归档与校验文件撤掉：留在原地的话，系统状态页与留存都会把它当成一份备份，可它恢复不了。
+  # 封条前还核私钥推出的收件人就是 PANDORA_BACKUP_AGE_RECIPIENT：对不上的私钥封得上、却解不开这份备份
+  if ! run_trusted_executable "$pandora_bin" backup seal-local "$archive" "$checksum" "$PANDORA_BACKUP_AGE_IDENTITY" "$PANDORA_BACKUP_AGE_RECIPIENT" >/dev/null; then
+    rm -f -- "$archive" "$checksum" "${archive}.seal"
+    die "sealing the local backup failed (age identity $PANDORA_BACKUP_AGE_IDENTITY readable, root-owned, 0600, one valid AGE-SECRET-KEY-1 line matching PANDORA_BACKUP_AGE_RECIPIENT?); the unsealed archive was removed"
+  fi
+  echo "backup size: $(stat -c %s -- "$archive") bytes ($(basename "$archive"))"
+}
+
+# 删一份归档连同 .sha256、.seal
+drop_archive() { rm -f -- "$1" "$1.sha256" "$1.seal"; }
+
+# 全量备份（不排除表）：--full 手动做，或每周一份；只在本地 full/，不传异地。留最新 full_keep 份
+make_full() {
+  local kept=0 old
+  [ -e "$full_dir" ] || install -d -m 0700 -- "$full_dir"
+  check_space "$full_dir" .full-space-short
+  make_archive "$full_dir"
+  full_archive="$archive"
+  rm -f -- "$backup_dir/.full-space-short"
+  while IFS= read -r -d '' old; do
+    kept=$((kept + 1))
+    if [ "$kept" -gt "$full_keep" ]; then drop_archive "$old"; fi
+  done < <(find "$full_dir" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0 | sort -z -r)
+}
+
+if [ "$mode" = full ]; then
+  make_full
+  trap - EXIT INT TERM
+  echo "backup complete: $full_archive"
+  exit 0
 fi
 
-if [ -n "$remote_hook" ]; then
-  run_hook "$remote_hook" "$archive" "$checksum"
+check_space "$backup_dir" .space-short
+make_archive "$backup_dir" "${exclude_args[@]}"
+rm -f -- "$backup_dir/.space-short"
+
+# 异地（WebDAV 或远端 hook）：只传已加密、已校验、已封条的文件，明文 dump 从不落盘。传失败时本地这份照常留着（已封条、可恢复），
+# 但本次备份记为失败（单元 failed、巡检与失败 hook 都看得见）。结果记成备份目录里两个空文件的修改时间：
+# 传成 .offsite-ok，没传成 .offsite-failed（面板只能列目录，系统状态页据它们判断「配了异地却几天没传成」）
+if [ "$local_only" = 0 ] && { [ -e "$webdav_config" ] || [ -n "$remote_hook" ]; }; then
+  if [ -e "$webdav_config" ] && ! run_trusted_executable "$pandora_bin" backup webdav-upload --webdav-config "$webdav_config" "$archive" "$checksum"; then
+    touch -- "$backup_dir/.offsite-failed"
+    die "offsite WebDAV upload failed; the sealed local backup $archive is kept (details: journalctl -u pandora-backup.service)"
+  fi
+  if [ -n "$remote_hook" ] && ! run_hook "$remote_hook" "$archive" "$checksum"; then
+    touch -- "$backup_dir/.offsite-failed"
+    die "PANDORA_BACKUP_REMOTE_HOOK failed; the sealed local backup $archive is kept"
+  fi
+  touch -- "$backup_dir/.offsite-ok"
 fi
 
-# 留存只动本脚本在这个目录里写出的文件。0 天表示只留今天的（find -mtime +0）
+# 留存只动本脚本在这个目录里写出的文件：核心备份留 retention_days 天（按归档名里的 UTC 时间），最新一份不管多旧都留
+cutoff="$(date -u -d "-$retention_days days" +%Y%m%dT%H%M%SZ)"
+newest="$(newest_archive "$backup_dir")"
 while IFS= read -r -d '' old; do
-  rm -f -- "$old" "${old}.sha256" "${old}.seal"
-done < <(find "$backup_dir" -maxdepth 1 -type f \
-  -name 'pandora-postgres-*.dump.age' -mtime "+${PANDORA_BACKUP_RETENTION_DAYS}" -print0)
+  name="$(basename "$old")"
+  stamp="${name#pandora-postgres-}"
+  stamp="${stamp%.dump.age}"
+  if [ "$old" != "$newest" ] && [[ "$stamp" < "$cutoff" ]]; then drop_archive "$old"; fi
+done < <(find "$backup_dir" -maxdepth 1 -type f -name 'pandora-postgres-*.dump.age' -print0)
+
+# 每周一份全量（后台「数据保留」里的开关，缺省关）：最新一份全量满 6 天才做；读不到开关当成关，不影响核心备份
+weekly="$(pandora_pg psql -d "$POSTGRES_DB" -Atc "SELECT value::text FROM settings WHERE key = 'retention.backup_weekly_full'" 2>/dev/null)" || weekly=""
+if [ "$local_only" = 0 ] && [ "$weekly" = true ]; then
+  last_full="$( [ -d "$full_dir" ] && newest_archive "$full_dir" )" || last_full=""
+  last_stamp="${last_full##*/pandora-postgres-}"
+  if [ -z "$last_full" ] || [[ "${last_stamp%.dump.age}" < "$(date -u -d '-6 days' +%Y%m%dT%H%M%SZ)" ]]; then
+    core_archive="$archive"
+    make_full
+    echo "weekly full backup complete: $full_archive"
+    archive="$core_archive"
+  fi
+elif [ "$weekly" != true ]; then
+  # 开关关了：以前全量没空间留下的标记不再有意义（手动 --full 成功时也会清）
+  rm -f -- "$backup_dir/.full-space-short"
+fi
 
 trap - EXIT INT TERM
 echo "backup complete: $archive"

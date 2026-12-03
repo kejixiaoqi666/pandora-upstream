@@ -63,6 +63,8 @@ type revRule struct {
 	OutboundTag string          `json:"outbound_tag"`
 	Enabled     bool            `json:"enabled"`
 	Note        string          `json:"note"`
+	// AuditID 按编号算：同名审计的编号固定，改审计名就改了版本
+	AuditID int64 `json:"audit_id,omitempty"`
 }
 
 // routingWriteErr 把 repo 写路由时的约束错误译成对外错误。
@@ -139,6 +141,9 @@ func loadScope(ctx context.Context, s *Service, sc repo.RoutingScope) ([]Routing
 	for _, m := range rm {
 		routes = append(routes, ruleFromModel(m))
 	}
+	if err := s.fillAuditNames(ctx, routes); err != nil {
+		return nil, nil, err
+	}
 	return outs, routes, nil
 }
 
@@ -150,7 +155,10 @@ func routingRevision(outs []RoutingOutbound, routes []RoutingRule) (string, erro
 	}
 	revRoutes := make([]revRule, len(routes))
 	for i, r := range routes {
-		revRoutes[i] = revRule(r)
+		revRoutes[i] = revRule{
+			Priority: r.Priority, Matcher: r.Matcher, OutboundTag: r.OutboundTag,
+			Enabled: r.Enabled, Note: r.Note, AuditID: r.AuditID,
+		}
 	}
 	canonical, err := json.Marshal(struct {
 		Outbounds []revOutbound `json:"outbounds"`
@@ -194,11 +202,11 @@ func (s *Service) GetGlobalRouting(ctx context.Context) (GlobalRouting, error) {
 
 // SetGlobalRouting 全量替换全局出站与规则；提交后推进配置纪元，会话层现算配置文档并按摘要重发（不再使用 config_source_generation 与发布锁）。
 func (s *Service) SetGlobalRouting(ctx context.Context, expectedRevision string, in RoutingInput) (RoutingPublish, error) {
-	tags, err := validateRoutingInput(&in)
+	tags, err := s.validateRouting(ctx, &in)
 	if err != nil {
 		return RoutingPublish{}, err
 	}
-	if err := checkRouteRefs(in.Routes, tags); err != nil {
+	if err := checkRoutingRefs(&in, tags); err != nil {
 		return RoutingPublish{}, err
 	}
 
@@ -224,6 +232,9 @@ func (s *Service) SetGlobalRouting(ctx context.Context, expectedRevision string,
 		}
 		before, err := s.repo.DanglingRefs(ctx)
 		if err != nil {
+			return err
+		}
+		if err := s.resolveAudit(ctx, in.Routes); err != nil {
 			return err
 		}
 		if err := s.repo.ReplaceScopeRouting(ctx, repo.RoutingScope{}, outboundsToModel(in.Outbounds), rulesToModel(in.Routes)); err != nil {
@@ -295,7 +306,7 @@ func (s *Service) SetNodeRouting(ctx context.Context, nodeID uuid.UUID, rowVersi
 	if rowVersion <= 0 {
 		return 0, errs.Invalid(map[string]string{"row_version": "必须提供正整数版本号"})
 	}
-	tags, err := validateRoutingInput(&in)
+	tags, err := s.validateRouting(ctx, &in)
 	if err != nil {
 		return 0, err
 	}
@@ -319,7 +330,7 @@ func (s *Service) SetNodeRouting(ctx context.Context, nodeID uuid.UUID, rowVersi
 		if err != nil {
 			return err
 		}
-		if err := checkRouteRefs(in.Routes, tags, visible); err != nil {
+		if err := checkRoutingRefs(&in, tags, visible); err != nil {
 			return err
 		}
 		before, err := s.repo.DanglingRefs(ctx)
@@ -327,6 +338,9 @@ func (s *Service) SetNodeRouting(ctx context.Context, nodeID uuid.UUID, rowVersi
 			return err
 		}
 		sc := repo.RoutingScope{NodeID: &nodeID}
+		if err := s.resolveAudit(ctx, in.Routes); err != nil {
+			return err
+		}
 		if err := s.repo.ReplaceScopeRouting(ctx, sc, outboundsToModel(in.Outbounds), rulesToModel(in.Routes)); err != nil {
 			return routingWriteErr(err)
 		}
@@ -373,6 +387,9 @@ func (s *Service) PreviewNodeRouting(ctx context.Context, nodeID uuid.UUID) (Eff
 		return EffectiveRouting{}, err
 	}
 	outs, routes := mergeRouting(layers[nodeID])
+	if err := s.fillEffectiveAuditNames(ctx, routes); err != nil {
+		return EffectiveRouting{}, err
+	}
 	g := groups[nodeID]
 	if g == nil {
 		g = []RouteGroupRef{}

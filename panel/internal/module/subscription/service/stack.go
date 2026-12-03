@@ -39,7 +39,7 @@ func (s *Service) Stack(ctx context.Context, in Stacking) (RenewalResult, error)
 			return err
 		}
 		now := s.clock()
-		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, now) == StateEnded {
+		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, now) == StateEnded {
 			return ErrRenewalWindowClosed
 		}
 		plan, err := s.planOf(ctx, m.PlanID)
@@ -53,12 +53,14 @@ func (s *Service) Stack(ctx context.Context, in Stacking) (RenewalResult, error)
 		if err != nil {
 			return err
 		}
-		v = withKind(v, plan.Kind)
+		v = withPlanTraffic(v, plan)
 
-		end := StackEnd(m.CurrentPeriodEnd, now, in.Price)
+		end := StackEnd(m.CurrentPeriodEnd, m.Permanent, now, in.Price)
+		permanent := StackPermanent(m.Permanent, in.Price)
 		from := m.Status
 		cols := snapshotCols(in.Price, m.PriceID)
 		cols["current_period_end"] = end
+		cols["permanent"] = permanent
 		cols["plan_version_id"] = in.PlanVersionID
 		if err := s.transition(ctx, m, StatusActive, cols); err != nil {
 			return err
@@ -129,6 +131,7 @@ func (s *Service) Stack(ctx context.Context, in Stacking) (RenewalResult, error)
 			Restarted:      false,
 			PreviousEnd:    m.CurrentPeriodEnd,
 			PeriodEnd:      end,
+			Permanent:      permanent,
 		}
 		return nil
 	})

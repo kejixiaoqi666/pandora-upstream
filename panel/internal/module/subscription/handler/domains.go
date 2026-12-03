@@ -31,7 +31,7 @@ type DomainService interface {
 	IssueProbeTicket(ctx context.Context) (string, error)
 	ProbeFrameDomains(ctx context.Context, ticket string) ([]string, error)
 	ReportProbeResults(ctx context.Context, ticket string, results []service.ProbeResult) error
-	PortalOrigin(ctx context.Context) string
+	CustomerOrigin(ctx context.Context) string
 }
 
 type domainItem struct {
@@ -45,6 +45,7 @@ type domainGroupItem struct {
 	ID           uuid.UUID    `json:"id"`
 	Name         string       `json:"name"`
 	IsDefault    bool         `json:"is_default"`
+	IsReseller   bool         `json:"is_reseller"`
 	Domains      []domainItem `json:"domains"`
 	UserGroupIDs []uuid.UUID  `json:"user_group_ids"`
 }
@@ -69,6 +70,7 @@ type saveDomainInput struct {
 type saveDomainGroup struct {
 	Name         string            `json:"name"`
 	IsDefault    bool              `json:"is_default"`
+	IsReseller   bool              `json:"is_reseller"`
 	Domains      []saveDomainInput `json:"domains"`
 	UserGroupIDs []string          `json:"user_group_ids"`
 }
@@ -101,6 +103,7 @@ func toDomainConfigResponse(v service.DomainConfigView) domainConfigResponse {
 			ID:           g.ID,
 			Name:         g.Name,
 			IsDefault:    g.IsDefault,
+			IsReseller:   g.IsReseller,
 			Domains:      doms,
 			UserGroupIDs: ugIDs,
 		})
@@ -154,6 +157,7 @@ func (h *Handler) adminSaveDomains(c *gin.Context) {
 		in = append(in, service.DomainGroupInput{
 			Name:         g.Name,
 			IsDefault:    g.IsDefault,
+			IsReseller:   g.IsReseller,
 			Domains:      doms,
 			UserGroupIDs: userGroupIDs,
 		})
@@ -180,7 +184,7 @@ type probeReportRequest struct {
 	Results []probeResultItem `json:"results"`
 }
 
-// probeTicket 是门户领取探测票据 POST /v1/sub-probe/ticket。
+// probeTicket 是用户端领取探测票据 POST /v1/sub-probe/ticket。
 func (h *Handler) probeTicket(c *gin.Context) {
 	t, err := h.svc.IssueProbeTicket(c.Request.Context())
 	if err != nil {
@@ -202,7 +206,7 @@ func (h *Handler) probeFrame(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	writeProbeFrame(c, h.svc.PortalOrigin(c.Request.Context()), domains)
+	writeProbeFrame(c, h.svc.CustomerOrigin(c.Request.Context()), domains)
 }
 
 // probeReport 是探测页上报结果 POST /v1/sub-probe/report。
@@ -231,11 +235,11 @@ func (h *Handler) probeReport(c *gin.Context) {
 	httpx.NoContent(c)
 }
 
-// probeCORS 给公开探测接口写 CORS 头：只在请求的 Origin 恰好是门户源时回 ACAO（别的来源拿不到「这个订阅域名属于哪个门户」）；
+// probeCORS 给公开探测接口写 CORS 头：只在请求的 Origin 恰好是用户端源时回 ACAO（别的来源拿不到「这个订阅域名属于哪个用户端」）；
 // 挂在限流之前，429 也带上，探测页才能把「被限流」和「连不上」分开。
 func (h *Handler) probeCORS(c *gin.Context) {
 	c.Header("Vary", "Origin")
-	if o := h.svc.PortalOrigin(c.Request.Context()); o != "" && c.GetHeader("Origin") == o {
+	if o := h.svc.CustomerOrigin(c.Request.Context()); o != "" && c.GetHeader("Origin") == o {
 		c.Header("Access-Control-Allow-Origin", o)
 	}
 	c.Next()

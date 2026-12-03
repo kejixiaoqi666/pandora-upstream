@@ -22,12 +22,17 @@ type PullRow struct {
 	PlanID           uuid.UUID  `gorm:"column:plan_id"`
 	PlanVersionID    uuid.UUID  `gorm:"column:plan_version_id"`
 	ProxyUUID        uuid.UUID  `gorm:"column:proxy_uuid"`
+	NodeUID          int64      `gorm:"column:node_uid"`
 	Status           string     `gorm:"column:status"`
 	PeriodEnd        time.Time  `gorm:"column:period_end"`
+	Permanent        bool       `gorm:"column:permanent"`
 	RenewalClosedAt  *time.Time `gorm:"column:renewal_closed_at"`
 	Label            *string    `gorm:"column:label"`
-	TrafficLimit     *int64     `gorm:"column:traffic_limit"`
-	TrafficConsumed  *int64     `gorm:"column:traffic_consumed"`
+	// Reseller、ActivationPending 见 model.Subscription：分销订阅换配置名、不出主域名，待激活的第一次拉取时激活
+	Reseller          bool   `gorm:"column:reseller"`
+	ActivationPending bool   `gorm:"column:activation_pending"`
+	TrafficLimit      *int64 `gorm:"column:traffic_limit"`
+	TrafficConsumed   *int64 `gorm:"column:traffic_consumed"`
 	// TrafficPeriodEnd 是同一行配额的周期末（下次重置时刻）；没有配额行或 total 类为 nil。信息节点的「距下次重置」用它
 	TrafficPeriodEnd *time.Time `gorm:"column:traffic_period_end"`
 	// TrafficBonus 是同一行配额上送的量（bonus_value）；没有配额行为 nil
@@ -39,7 +44,6 @@ type PullRow struct {
 // 同一行的周期末顺带取出（信息节点的「距下次重置」），不另查一次。
 func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) (PullRow, bool, error) {
 	var row PullRow
-	wNow, wGrace := trafficQuotaWindow(now)
 	err := r.d.Conn(ctx).Raw(`
 		SELECT sc.id AS credential_id,
 		       sc.token_hash,
@@ -50,10 +54,14 @@ func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) 
 		       s.plan_id,
 		       s.plan_version_id,
 		       s.proxy_uuid,
+		       s.node_uid,
 		       s.status AS status,
 		       s.current_period_end AS period_end,
+		       s.permanent,
 		       s.renewal_closed_at,
 		       s.label,
+		       s.reseller,
+		       s.activation_pending,
 		       q.limit_value AS traffic_limit,
 		       q.consumed AS traffic_consumed,
 		       q.period_end AS traffic_period_end,
@@ -63,11 +71,11 @@ func (r *Repo) PullByTokenHash(ctx context.Context, hash []byte, now time.Time) 
 		  LEFT JOIN LATERAL (
 			SELECT qb.limit_value, qb.bonus_value, qb.consumed, qb.period_end
 			  FROM quota_balances qb
-			 WHERE qb.subscription_id = s.id AND `+trafficQuotaWindowCond+`
+			 WHERE qb.subscription_id = s.id AND `+trafficQuotaSubCond+`
 			 ORDER BY (qb.limit_value IS NULL), (qb.limit_value + qb.bonus_value - qb.consumed), qb.period_end DESC NULLS LAST
 			 LIMIT 1
 		  ) q ON true
-		 WHERE sc.token_hash = ?`, wNow, wGrace, hash).Scan(&row).Error
+		 WHERE sc.token_hash = ?`, append(trafficQuotaSubArgs(now), hash)...).Scan(&row).Error
 	if err != nil {
 		return PullRow{}, false, mapErr(err)
 	}
@@ -86,7 +94,7 @@ func (r *Repo) TouchCredential(ctx context.Context, credID uuid.UUID, at time.Ti
 	return mapErr(err)
 }
 
-// LinkRow 是门户链接列表的一行：一份没停用的订阅上的有效凭据，带订阅状态与近期来源数。
+// LinkRow 是用户端链接列表的一行：一份没停用的订阅上的有效凭据，带订阅状态与近期来源数。
 type LinkRow struct {
 	CredentialID    uuid.UUID  `gorm:"column:credential_id"`
 	SubscriptionID  uuid.UUID  `gorm:"column:subscription_id"`
@@ -96,11 +104,13 @@ type LinkRow struct {
 	DistinctSources int        `gorm:"column:distinct_sources"`
 	Status          string     `gorm:"column:status"`
 	PeriodEnd       time.Time  `gorm:"column:period_end"`
+	Permanent       bool       `gorm:"column:permanent"`
 	RenewalClosedAt *time.Time `gorm:"column:renewal_closed_at"`
 }
 
-// LinksByUser 读用户每份续费窗口没关的订阅上 status='active' 的凭据，按凭据创建时间倒序。
-func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since time.Time) ([]LinkRow, error) {
+// LinksByUser 读用户每份不是分销的订阅上 status='active' 的凭据，按凭据创建时间倒序：续费窗口没关的，
+// 与窗口已关、还绑着有效独立节点授权的（候选；此刻在不在服务由 service 的 grantOnlyServing 按名单口径再筛，第 97 项）。
+func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since, now time.Time) ([]LinkRow, error) {
 	var out []LinkRow
 	err := r.d.Conn(ctx).Raw(`
 		SELECT sc.id AS credential_id,
@@ -110,16 +120,19 @@ func (r *Repo) LinksByUser(ctx context.Context, userID uuid.UUID, since time.Tim
 		       sc.last_fetched_at,
 		       (SELECT count(DISTINCT f.ip_hash)::int
 		          FROM subscription_fetch_log f
-		         WHERE f.credential_id = sc.id AND f.result = 'ok' AND f.fetched_at > ?) AS distinct_sources,
+		         WHERE f.credential_id = sc.id AND f.result = 'ok' AND f.fetched_at > ? AND NOT f.ops) AS distinct_sources,
 		       s.status AS status,
 		       s.current_period_end AS period_end,
+		       s.permanent,
 		       s.renewal_closed_at
 		  FROM subscription_credentials sc
 		  JOIN subscriptions s ON s.id = sc.subscription_id
 		 WHERE s.user_id = ?
+		   AND NOT s.reseller
 		   AND sc.status = 'active'
-		   AND s.renewal_closed_at IS NULL
-		 ORDER BY sc.created_at DESC, sc.id DESC`, since, userID).Scan(&out).Error
+		   AND (s.renewal_closed_at IS NULL OR EXISTS (SELECT 1 FROM node_grants g WHERE g.subscription_id = s.id
+		          AND g.status = 'active' AND (g.expires_at IS NULL OR g.expires_at > ?)))
+		 ORDER BY sc.created_at DESC, sc.id DESC`, since, userID, now).Scan(&out).Error
 	if err != nil {
 		return nil, mapErr(err)
 	}

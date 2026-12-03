@@ -11,6 +11,8 @@ export const domainConfigSchema = z.object({
       id: z.string(),
       name: z.string(),
       is_default: z.boolean(),
+      /** 分销专用组：只给分销订阅出链接，不做缺省组、不分给用户组，最多一个 */
+      is_reseller: z.boolean(),
       domains: z.array(
         z.object({
           base_url: z.string(),
@@ -40,6 +42,7 @@ export type UserGroupOptions = z.output<typeof userGroupOptionsSchema>
 export interface DomainGroupBody {
   name: string
   is_default: boolean
+  is_reseller: boolean
   domains: Array<{ base_url: string; weight: number }>
   user_group_ids: string[]
 }
@@ -79,6 +82,7 @@ export function scopeForGroup(
   allGroups: DomainConfig['groups'],
   userGroups: ReadonlyArray<{ id: string; name: string }>,
 ): string {
+  if (g.is_reseller) return '分销订阅专用'
   const names = userGroupNames(g.user_group_ids, userGroups)
   const hasIds = g.user_group_ids.length > 0
   if (g.is_default) {
@@ -107,6 +111,7 @@ export function toBody(cfg: DomainConfig): { groups: DomainGroupBody[] } {
     groups: cfg.groups.map((g) => ({
       name: g.name,
       is_default: g.is_default,
+      is_reseller: g.is_reseller,
       domains: g.domains.map((d) => ({ base_url: d.base_url, weight: d.weight })),
       user_group_ids: [...g.user_group_ids],
     })),
@@ -121,15 +126,18 @@ function allHosts(cfg: DomainConfig): Set<string> {
   return set
 }
 
-function uniqueDefaultName(existingNames: string[]): string {
+function uniqueName(base: string, existingNames: string[]): string {
   const used = new Set(existingNames)
-  if (!used.has('缺省')) return '缺省'
+  if (!used.has(base)) return base
   for (let n = 2; n < 1000; n++) {
-    const name = `缺省 ${n}`
+    const name = `${base} ${n}`
     if (!used.has(name)) return name
   }
-  return '缺省'
+  return base
 }
+
+/** 「作用范围」下拉里「新建分销专用组」那一项的值（不会和组 id 撞：组 id 是 uuid） */
+export const NEW_RESELLER_SCOPE = 'new-reseller'
 
 /** 加一个域名；返回新 PUT 体或错误文案 */
 export function addDomainBody(
@@ -145,6 +153,13 @@ export function addDomainBody(
   const limits = cfg.limits
   const body = toBody(cfg)
   const targetId = groupId?.trim()
+  if (targetId === NEW_RESELLER_SCOPE) {
+    if (body.groups.some((g) => g.is_reseller)) return { error: '已经有分销专用组，选它添加' }
+    if (body.groups.length >= limits.groups) return { error: `订阅域名组最多 ${limits.groups} 个` }
+    const name = uniqueName('分销', body.groups.map((g) => g.name))
+    body.groups.push({ name, is_default: false, is_reseller: true, domains: [{ base_url: baseUrl, weight: 1 }], user_group_ids: [] })
+    return { body, host }
+  }
   if (targetId) {
     const idx = cfg.groups.findIndex((g) => g.id === targetId)
     if (idx >= 0) {
@@ -172,12 +187,12 @@ export function addDomainBody(
   if (body.groups.length >= limits.groups) {
     return { error: `订阅域名组最多 ${limits.groups} 个` }
   }
-  const name = uniqueDefaultName(body.groups.map((g) => g.name))
-  body.groups.push({ name, is_default: true, domains: [{ base_url: baseUrl, weight: 1 }], user_group_ids: [] })
+  const name = uniqueName('缺省', body.groups.map((g) => g.name))
+  body.groups.push({ name, is_default: true, is_reseller: false, domains: [{ base_url: baseUrl, weight: 1 }], user_group_ids: [] })
   return { body, host }
 }
 
-/** 「作用范围」下拉：每个现有组一项，value 是组 id，缺省组 label 用组名，其他组 `${组名} · ${scopeForGroup(...)}`；没有缺省组时最前面加 { value: '', label: '缺省（新建）' } */
+/** 「作用范围」下拉：每个现有组一项，value 是组 id，缺省组 label 用组名，其他组 `${组名} · ${scopeForGroup(...)}`；没有缺省组时最前面加 { value: '', label: '缺省（新建）' }；没有分销专用组时最后加「分销专用（新建）」 */
 export function domainScopeOptions(
   cfg: DomainConfig,
   userGroups: ReadonlyArray<{ id: string; name: string }>,
@@ -187,7 +202,8 @@ export function domainScopeOptions(
     value: g.id,
     label: g.is_default ? g.name : `${g.name} · ${scopeForGroup(g, cfg.groups, userGroups)}`,
   }))
-  return hasDefault ? opts : [{ value: '', label: '缺省（新建）' }, ...opts]
+  const withDefault = hasDefault ? opts : [{ value: '', label: '缺省（新建）' }, ...opts]
+  return cfg.groups.some((g) => g.is_reseller) ? withDefault : [...withDefault, { value: NEW_RESELLER_SCOPE, label: '分销专用（新建）' }]
 }
 
 /** 下拉初值：缺省组的 id，没有缺省组为 '' */

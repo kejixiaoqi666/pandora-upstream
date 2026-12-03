@@ -15,6 +15,12 @@ var paymentMethodLabels = map[string]string{
 	"alipay": "支付宝",
 	"wxpay":  "微信支付",
 	"qqpay":  "QQ 钱包",
+	// 自建 USDT 网关（GMPay）的「币.链」选择器；链名是 GMPay 里的网络名（binance 即 BSC）
+	"usdt.binance":  "USDT（BSC）",
+	"usdt.polygon":  "USDT（Polygon）",
+	"usdt.tron":     "USDT（TRC20）",
+	"usdt.solana":   "USDT（Solana）",
+	"usdt.ethereum": "USDT（以太坊）",
 }
 
 // paymentMethodsResponse 对应 GET /v1/payment-methods。
@@ -22,13 +28,15 @@ type paymentMethodsResponse struct {
 	Methods []paymentMethodResponse `json:"methods"`
 }
 
-// paymentMethodResponse 是门户可选的一种支付方式。
+// paymentMethodResponse 是用户端可选的一种支付方式。
 type paymentMethodResponse struct {
-	Provider   string `json:"provider"`
-	Method     string `json:"method"`
-	Label      string `json:"label"`
-	FeeFixed   int64  `json:"fee_fixed"`
-	FeePercent string `json:"fee_percent"`
+	Provider string `json:"provider"`
+	// ProviderName 是渠道的显示名（后台「显示名」），用户端收银台按它分组：先选渠道，再选渠道下的支付类型
+	ProviderName string `json:"provider_name"`
+	Method       string `json:"method"`
+	Label        string `json:"label"`
+	FeeFixed     int64  `json:"fee_fixed"`
+	FeePercent   string `json:"fee_percent"`
 	// MinAmount 渠道最低付款额（分）：订单应付低于它时这个方式付不了。
 	MinAmount int64  `json:"min_amount"`
 	Fee       *int64 `json:"fee,omitempty"`
@@ -49,7 +57,7 @@ func paymentMethodFrom(m service.PaymentMethod) (paymentMethodResponse, error) {
 		return paymentMethodResponse{}, err
 	}
 	out := paymentMethodResponse{
-		Provider: m.Provider, Method: m.Method, Label: label,
+		Provider: m.Provider, ProviderName: m.DisplayName, Method: m.Method, Label: label,
 		FeeFixed: feeFixed, FeePercent: m.FeePercent.StringFixed(2),
 		MinAmount: minAmount,
 	}
@@ -85,6 +93,7 @@ type providerSettingsRequest struct {
 	MerchantID       string   `json:"merchant_id"`
 	Key              string   `json:"key"`
 	WebhookSecret    string   `json:"webhook_secret"`
+	NotifyDomain     string   `json:"notify_domain"`
 }
 
 func (r providerSettingsRequest) settings() (service.ProviderSettings, error) {
@@ -96,6 +105,7 @@ func (r providerSettingsRequest) settings() (service.ProviderSettings, error) {
 		MinAmount:        money.FromCents(r.MinAmount),
 		MerchantID:       r.MerchantID, Key: r.Key,
 		WebhookSecret: r.WebhookSecret,
+		NotifyDomain:  r.NotifyDomain,
 	}
 	if r.FeeFixed != nil {
 		if *r.FeeFixed < 0 {
@@ -149,29 +159,59 @@ type listProvidersResponse struct {
 	Providers []providerResponse `json:"providers"`
 }
 
-// providerResponse 是后台渠道卡一行。
+// providerResponse 是后台渠道卡一行。密钥与 Webhook 密钥只写不读：只有 has_credentials、has_webhook_secret 两个标记与
+// key_info、webhook_secret_info（末 4 位与修改记录），
+// 没有明文字段（守卫：handler 的 TestListProvidersResponseHasNoSecretFields、service 的 TestListProvidersNeverReturnsSecrets）；
+// 商户号不是秘密，照常回显。
 type providerResponse struct {
-	ID               string     `json:"id"`
-	Code             string     `json:"code"`
-	Adapter          string     `json:"adapter"`
-	DisplayName      string     `json:"display_name"`
-	Enabled          bool       `json:"enabled"`
-	AcceptingNew     bool       `json:"accepting_new"`
-	HasCredentials   bool       `json:"has_credentials"`
-	BaseURL          string     `json:"base_url"`
-	SubmitPath       string     `json:"submit_path"`
-	APIPath          string     `json:"api_path"`
-	Methods          []string   `json:"methods"`
-	DefaultMethod    string     `json:"default_method"`
-	AllowPrivateHost bool       `json:"allow_private_host"`
-	MinAmount        int64      `json:"min_amount"`
-	FeeFixed         int64      `json:"fee_fixed"`
-	FeePercent       string     `json:"fee_percent"`
-	HasWebhookSecret bool       `json:"has_webhook_secret"`
-	NotifyURL        string     `json:"notify_url"`
-	Today            int64      `json:"today"`
-	SuccessRate24h   *float64   `json:"success_rate_24h"`
-	LastCallbackAt   *time.Time `json:"last_callback_at"`
+	ID               string   `json:"id"`
+	Code             string   `json:"code"`
+	Adapter          string   `json:"adapter"`
+	DisplayName      string   `json:"display_name"`
+	Enabled          bool     `json:"enabled"`
+	AcceptingNew     bool     `json:"accepting_new"`
+	HasCredentials   bool     `json:"has_credentials"`
+	BaseURL          string   `json:"base_url"`
+	SubmitPath       string   `json:"submit_path"`
+	APIPath          string   `json:"api_path"`
+	Methods          []string `json:"methods"`
+	DefaultMethod    string   `json:"default_method"`
+	AllowPrivateHost bool     `json:"allow_private_host"`
+	MinAmount        int64    `json:"min_amount"`
+	FeeFixed         int64    `json:"fee_fixed"`
+	FeePercent       string   `json:"fee_percent"`
+	HasWebhookSecret bool     `json:"has_webhook_secret"`
+	// KeyInfo、WebhookSecretInfo：已设置时给末 4 位与最近一次修改，没设为 null
+	KeyInfo           *secretInfoResponse `json:"key_info"`
+	WebhookSecretInfo *secretInfoResponse `json:"webhook_secret_info"`
+	MerchantID        string              `json:"merchant_id"`
+	NotifyURL         string              `json:"notify_url"`
+	NotifyDomain      string              `json:"notify_domain"`
+	Today             int64               `json:"today"`
+	SuccessRate24h    *float64            `json:"success_rate_24h"`
+	LastCallbackAt    *time.Time          `json:"last_callback_at"`
+	// DeletedAt、DeletedByEmail 只在已删除（软删）的渠道上有值：列表筛 deleted=1 时显示谁、何时删的
+	DeletedAt      *time.Time `json:"deleted_at"`
+	DeletedByEmail *string    `json:"deleted_by_email"`
+}
+
+// providerDeletedResponse 是删除渠道的回包：mode 是 purge（物理删除）或 soft（用过的，软删并停收新单）。
+type providerDeletedResponse struct {
+	Deleted bool   `json:"deleted"`
+	Mode    string `json:"mode"`
+}
+
+// providerDeletePreviewResponse 是删渠道前的预检：会怎么删，支付意图（其中还在等付款的）、收款、回调事件的条数；
+// 删不掉时（线下收款是内置渠道）blocked 为真，reason 写原因，fix 是该去哪改（billing.providers = 渠道卡片上关掉）。
+type providerDeletePreviewResponse struct {
+	Mode           string `json:"mode"`
+	Intents        int64  `json:"intents"`
+	PendingIntents int64  `json:"pending_intents"`
+	Payments       int64  `json:"payments"`
+	Events         int64  `json:"events"`
+	Blocked        bool   `json:"blocked"`
+	Reason         string `json:"reason"`
+	Fix            string `json:"fix"`
 }
 
 func providerFrom(v service.ProviderView) (providerResponse, error) {
@@ -198,10 +238,45 @@ func providerFrom(v service.ProviderView) (providerResponse, error) {
 		SubmitPath: v.SubmitPath, APIPath: v.APIPath, Methods: methods,
 		DefaultMethod: v.DefaultMethod, AllowPrivateHost: v.AllowPrivateHost,
 		MinAmount: minAmt, FeeFixed: feeFixed, FeePercent: v.FeePercent.StringFixed(2),
-		HasWebhookSecret: v.HasWebhookSecret, NotifyURL: v.NotifyURL,
+		HasWebhookSecret: v.HasWebhookSecret, NotifyURL: v.NotifyURL, NotifyDomain: v.NotifyDomain,
+		KeyInfo: secretInfoFrom(v.Key), WebhookSecretInfo: secretInfoFrom(v.WebhookSecret),
+		MerchantID:     v.MerchantID,
 		Today:          today,
 		SuccessRate24h: v.SuccessRate24h, LastCallbackAt: v.LastCallbackAt,
+		DeletedAt: v.DeletedAt, DeletedByEmail: v.DeletedByEmail,
 	}, nil
+}
+
+// secretInfoResponse 是一项密钥的末 4 位与最近一次修改（没有明文）。
+// last4 在密钥不足 8 个字符时为空串；updated_at、updated_by 在早于这项记录的密钥上为 null，updated_by 是修改人邮箱。
+type secretInfoResponse struct {
+	Last4     string     `json:"last4"`
+	UpdatedAt *time.Time `json:"updated_at"`
+	UpdatedBy *string    `json:"updated_by"`
+}
+
+func secretInfoFrom(si *service.SecretInfo) *secretInfoResponse {
+	if si == nil {
+		return nil
+	}
+	out := &secretInfoResponse{Last4: si.Last4, UpdatedAt: si.UpdatedAt}
+	if si.UpdatedByEmail != "" {
+		out.UpdatedBy = &si.UpdatedByEmail
+	}
+	return out
+}
+
+// testProviderRequest 是 POST /v1/payment-providers/:code/test 请求体；settings 缺席 = 用已保存的配置。
+type testProviderRequest struct {
+	Settings *providerSettingsRequest `json:"settings"`
+}
+
+// testProviderResponse 是测试连通的结果：连不上也回 200，ok 为 false，reason 是我方的说明，gateway_message 是渠道原话。
+type testProviderResponse struct {
+	OK             bool   `json:"ok"`
+	LatencyMS      int64  `json:"latency_ms"`
+	GatewayMessage string `json:"gateway_message"`
+	Reason         string `json:"reason"`
 }
 
 // toggleProviderRequest 是渠道开关请求体。
@@ -272,4 +347,9 @@ type paymentSettingsResponse struct {
 // paymentSettingsRequest 是 PUT /v1/payment-settings 请求体。
 type paymentSettingsRequest struct {
 	NotifyBaseURL string `json:"notify_base_url"`
+}
+
+// reorderProvidersRequest 是渠道排序请求体：全部渠道代码，按想要的显示顺序。
+type reorderProvidersRequest struct {
+	Codes []string `json:"codes" binding:"required,min=1,max=64"`
 }

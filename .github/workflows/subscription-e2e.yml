@@ -6,7 +6,9 @@ name: Subscription E2E
 on:
   workflow_dispatch:
   push:
-    branches-ignore: ["dependabot/**"]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
+    branches: [dev, main, feat/ui-redesign]
     paths:
       - "panel/internal/module/subscription/render/**"
       - "panel/internal/module/node/protocol/**"
@@ -17,6 +19,7 @@ on:
       - "tests/subscription-e2e/**"
       - ".github/workflows/subscription-e2e.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
   pull_request:
     paths:
@@ -29,14 +32,15 @@ on:
       - "tests/subscription-e2e/**"
       - ".github/workflows/subscription-e2e.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
 
 permissions:
   contents: read
 
-# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+# 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/feat/ui-redesign') && github.sha || github.ref }}
   cancel-in-progress: true
 
 # 显式 shell: bash，让 run 步骤带 -eo pipefail（同 pandora-native.yml）
@@ -66,8 +70,8 @@ jobs:
         # 版本与下载包 SHA-256 和 pandora-native.yml 的「External Mihomo interoperability」一步相同，
         # 升级时两处成对改（deps-upgrade skill）。SHA-256 取自 GitHub release 公布的 digest。
         env:
-          MIHOMO_VERSION: v1.19.32
-          MIHOMO_GZ_SHA256: 8451100836c9eda194331c2babfad490b2faf30cebc1a04b0e76fd8ac2d35d10
+          MIHOMO_VERSION: v1.19.34
+          MIHOMO_GZ_SHA256: 223fab877e5795ce780ba39902e5f0b1113c1256ae244a7160f1165e017e9ccc
         run: |
           set -euo pipefail
           dir="${RUNNER_TEMP}/mihomo"

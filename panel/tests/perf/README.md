@@ -2,6 +2,8 @@
 
 本手册供测试机操作员照着在测试机上运行 P8 第一轮性能测试并采集数据。测试规模为 5000 用户、200 台服务器（每台 1 个节点），流量走同机房 VPC 内网。
 
+> **要自备机器**：这是多机的绝对容量测试（面板机加一到两台压测机，见第 2 节），Amp orb 与 GitHub runner 上做不了，项目现在也没有常备的测试机。日常判断一个改动有没有变慢不用它：Go 基准用 `.github/scripts/bench-compare.sh`，端到端用 `gate/`（面板）与 `pdnd/tests/perf/gate/`（节点端）的本机方式，在 orb 里跑或手动触发 `perf-compare.yml`，只比同一台机器上的相对变化。
+
 ---
 
 ## 1. 用途与范围
@@ -9,7 +11,7 @@
 ### 四项测量
 
 1. **静默占用**：nodesim 连着 200 台模拟服务器，无任何用户流量，观察面板、PostgreSQL、Redis 的 CPU 与内存底噪，分别在 0、100、200 台三个点取稳态平均，做线性拟合拆分「固定部分 + 每台服务器增量」。
-2. **每请求数据库往返与慢 SQL**：通过 k6 依次对订阅拉取、门户读写、后台列表施压，看访问日志中的 `sql_n`（每请求 SQL 条数）、`redis_n` 与慢 SQL 的执行计划。
+2. **每请求数据库往返与慢 SQL**：通过 k6 依次对订阅拉取、用户端读写、后台列表施压，看访问日志中的 `sql_n`（每请求 SQL 条数）、`redis_n` 与慢 SQL 的执行计划。
 3. **三个突发**：
    - 整点批量到期：大量订阅在同一时刻到期，名单增量扇出到 200 台服务器的全量送达耗时与断线延迟；
    - 面板重启批量重连：面板重启后 200 台服务器同时重连恢复稳态的耗时与全量下发控制（期望 0 全量）；
@@ -28,7 +30,7 @@
 | `sql/perf_settings.sql` | 订阅前缀查询、临时放宽订阅每小时拉取上限及恢复 SQL |
 | `k6/lib.js` | k6 脚本公共函数库 |
 | `k6/sub_pull.js` | 订阅拉取压测场景（固定速率） |
-| `k6/portal.js` | 门户读写混合场景（登录、查节点/订阅、下单续费） |
+| `k6/customer.js` | 用户端读写混合场景（登录、查节点/订阅、下单续费） |
 | `k6/admin.js` | 管理后台列表与看板接口压测场景 |
 | `k6/bulk_mail.js` | 群发邮件触发与通知队列积压观测场景 |
 
@@ -53,7 +55,7 @@
    10.0.0.10 panel.example.com
    ```
 2. **端口连通**：面板机防火墙对压测机内网网段放行：
-   - `443`（HTTPS 门户与后台，经过 nginx）
+   - `443`（HTTPS 用户端与后台，经过 nginx）
    - `9443`（节点 gRPC 通道，面板直接终结 mTLS，**不经 nginx**）
    - `9464`（`pandora-serve` metrics，只听内网）
    - `9465`（`pandora-worker` metrics，只听内网）
@@ -168,14 +170,6 @@ ADMIN_TOKEN=$(curl -sS -X POST "http://127.0.0.1:9001/v1/auth/login" \
   -H "Content-Type: application/json" \
   --data @- <<EOF | python3 -c 'import sys, json; print(json.load(sys.stdin)["access_token"])'
 {"email":"admin@panel.example.com","password":"$(cat /root/.admin_pass)"}
-EOF
-)
-
-# 改邮件设置要近期重新验证：用同一个口令换一枚重新验证过的 token
-ADMIN_TOKEN=$(curl -sS -X POST "http://127.0.0.1:9001/v1/auth/reauth" \
-  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-  --data @- <<EOF | python3 -c 'import sys, json; print(json.load(sys.stdin)["access_token"])'
-{"password":"$(cat /root/.admin_pass)"}
 EOF
 )
 
@@ -371,23 +365,23 @@ for r in 20 50 100; do
   RATE=$r DURATION=7m k6 run --summary-export=summary-sub-$r.json panel/tests/perf/k6/sub_pull.js
 done
 
-# 2. 门户读写（setup 先登录 200 人；登录限流已按 3.1 放宽）
+# 2. 用户端读写（setup 先登录 200 人；登录限流已按 3.1 放宽）
 LOGIN_USERS=200 WRITE_USERS=50 READ_RATE=20 WRITE_RATE=1 DURATION=7m \
-  k6 run --summary-export=summary-portal.json panel/tests/perf/k6/portal.js
+  k6 run --summary-export=summary-customer.json panel/tests/perf/k6/customer.js
 
 # 3. 后台列表与看板
 RATE=5 DURATION=7m k6 run --summary-export=summary-admin.json panel/tests/perf/k6/admin.js
 ```
 
-门户写场景缺省是「续费下单 → 取消」。要连支付回调一起测（续费单经易支付回调入账），先建一个测试易支付渠道（只在测试机做；`pay.example.test` 不会被访问，回调由 k6 自己签名发起）：
+用户端写场景缺省是「续费下单 → 取消」。要连支付回调一起测（续费单经易支付回调入账），先建一个测试易支付渠道（只在测试机做；`pay.example.test` 不会被访问，回调由 k6 自己签名发起）：
 1. 面板机生成渠道密钥：`head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > /root/.epay_key && chmod 600 /root/.epay_key`；
-2. 照 `panel/tests/epay_e2e.sh` 第 0 步，对 `http://127.0.0.1:9001` 依次：登录拿 token → `POST /v1/auth/reauth`（口令经 `--data @-` 从 stdin 给）→
+2. 照 `panel/tests/epay_e2e.sh` 第 0 步，对 `http://127.0.0.1:9001` 依次：登录拿 token（口令经 `--data @-` 从 stdin 给）→
    `POST /v1/payment-providers`（带 `Idempotency-Key`；body `{"code":"epay-perf","adapter":"epay","display_name":"Perf","base_url":"https://pay.example.test","methods":["alipay"],"default_method":"alipay","merchant_id":"1001","key":<密钥>}`，用 python3 读密钥文件拼 JSON、经 stdin 交给 curl）→
    `POST /v1/payment-providers/epay-perf/toggle`，body `{"enabled":true,"accepting_new":true}`；
 3. 把 `/root/.epay_key` 拷到压测机（0600），然后：
 ```bash
 EPAY_CODE=epay-perf EPAY_KEY_FILE=/root/.epay_key LOGIN_USERS=200 WRITE_RATE=1 DURATION=7m \
-  k6 run --summary-export=summary-portal-epay.json panel/tests/perf/k6/portal.js
+  k6 run --summary-export=summary-customer-epay.json panel/tests/perf/k6/customer.js
 ```
 回调接口每 IP 每分钟限 120 次（不受配置控制），`WRITE_RATE` 不要超过 2。
 
@@ -558,7 +552,7 @@ sudo /opt/pandora/deploy/psql.sh -c "EXPLAIN (ANALYZE, BUFFERS, SETTINGS) <SQL�
 | 接口/场景 | 吞吐 (RPS) | 服务端 p95 (ms) | 服务端 p99 (ms) | 每请求 SQL 条数 (avg/max) | 每请求 Redis 次数 (avg) |
 |---|---|---|---|---|---|
 | 订阅拉取 | | | | | |
-| 门户读写 | | | | | |
+| 用户端读写 | | | | | |
 | 后台列表 | | | | | |
 
 ### 3. 突发场景指标

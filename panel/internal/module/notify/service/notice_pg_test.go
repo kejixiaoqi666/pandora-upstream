@@ -17,7 +17,7 @@ import (
 
 func noticeClaimEmail(t *testing.T, e *pgEnv) model.Delivery {
 	t.Helper()
-	ds, err := e.repo.ClaimDeliveries(e.ctx, ChannelEmail, 10, time.Minute)
+	ds, err := e.repo.ClaimDeliveries(e.ctx, ChannelEmail, 10, time.Minute, nil, nil)
 	if err != nil || len(ds) != 1 {
 		t.Fatalf("claim email %d %v", len(ds), err)
 	}
@@ -26,7 +26,7 @@ func noticeClaimEmail(t *testing.T, e *pgEnv) model.Delivery {
 
 func noticeClaimTelegram(t *testing.T, e *pgEnv) model.Delivery {
 	t.Helper()
-	ds, err := e.repo.ClaimDeliveries(e.ctx, ChannelTelegram, 10, time.Minute)
+	ds, err := e.repo.ClaimDeliveries(e.ctx, ChannelTelegram, 10, time.Minute, nil, nil)
 	if err != nil || len(ds) != 1 {
 		t.Fatalf("claim telegram %d %v", len(ds), err)
 	}

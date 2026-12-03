@@ -35,6 +35,7 @@ import (
 	"crypto/mlkem"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -53,10 +54,47 @@ import (
 type RejectedError struct {
 	Target net.Conn
 	Reason error
+	// Detail 是拒绝的子原因，给防御层上报用（节点侧按它细分 reality_reject）。
+	Detail RejectDetail
 }
 
 func (e *RejectedError) Error() string { return e.Reason.Error() }
 func (e *RejectedError) Unwrap() error { return e.Reason }
+
+// RejectDetail 是 REALITY 认证前拒绝的子原因编号。写进上报线格式（DefenseBucket.detail），只增不改。
+type RejectDetail uint8
+
+const (
+	RejectUnknown    RejectDetail = iota
+	RejectNotTLS                  // 读不出 ClientHello：非 TLS、截断、超时
+	RejectVersion                 // 协商出的版本不是 TLS 1.3
+	RejectSNI                     // SNI 不在 server_names 里
+	RejectNoKeyShare              // ClientHello 没有 X25519 密钥份额
+	RejectAuth                    // 会话 ID 解不开：公钥不对，或根本是普通浏览器
+	RejectTimeSkew                // 客户端时间与本机偏差超过 max_time_diff
+	RejectShortID                 // shortId 不在名单
+	RejectClientVer               // 客户端版本越界
+)
+
+// rejectDetailOf 把 authenticateHandoff 的错误映射成子原因。
+func rejectDetailOf(err error) RejectDetail {
+	var d *detailError
+	if errors.As(err, &d) {
+		return d.detail
+	}
+	return RejectAuth
+}
+
+// detailError 给认证阶段的错误挂上子原因，错误文本不变。
+type detailError struct {
+	detail RejectDetail
+	err    error
+}
+
+func (e *detailError) Error() string { return e.err.Error() }
+func (e *detailError) Unwrap() error { return e.err }
+
+func withDetail(d RejectDetail, err error) error { return &detailError{detail: d, err: err} }
 
 // ServerHandoff performs the REALITY server handshake and returns as soon as
 // a client is authenticated. Clients rejected before authentication get a
@@ -97,15 +135,19 @@ func ServerHandoff(ctx context.Context, conn net.Conn, config *Config) (*Conn, e
 	hs.clientHello, _, err = hs.c.readClientHello(ctx)
 	if err != nil {
 		mutex.Unlock()
-		return nil, &RejectedError{Target: target, Reason: fmt.Errorf("REALITY: failed to read client hello: %w", err)}
+		return nil, &RejectedError{Target: target, Reason: fmt.Errorf("REALITY: failed to read client hello: %w", err), Detail: RejectNotTLS}
 	}
-	if hs.c.vers != VersionTLS13 || hs.clientHello == nil || !config.ServerNames[hs.clientHello.serverName] {
+	if hs.c.vers != VersionTLS13 || hs.clientHello == nil {
 		mutex.Unlock()
-		return nil, &RejectedError{Target: target, Reason: fmt.Errorf("REALITY: client hello rejected")}
+		return nil, &RejectedError{Target: target, Reason: fmt.Errorf("REALITY: client hello rejected"), Detail: RejectVersion}
+	}
+	if !config.ServerNames[hs.clientHello.serverName] {
+		mutex.Unlock()
+		return nil, &RejectedError{Target: target, Reason: fmt.Errorf("REALITY: client hello rejected"), Detail: RejectSNI}
 	}
 	if err := authenticateHandoff(&hs, config); err != nil {
 		mutex.Unlock()
-		return nil, &RejectedError{Target: target, Reason: err}
+		return nil, &RejectedError{Target: target, Reason: err, Detail: rejectDetailOf(err)}
 	}
 	// From this point all TLS records must go directly to the client. The
 	// mirror wrapper is only needed to forward the initial ClientHello.
@@ -147,7 +189,7 @@ func authenticateHandoff(hs *serverHandshakeStateTLS13, config *Config) error {
 		}
 	}
 	if peerPub == nil {
-		return fmt.Errorf("REALITY: client has no supported X25519 key share")
+		return withDetail(RejectNoKeyShare, fmt.Errorf("REALITY: client has no supported X25519 key share"))
 	}
 	var err error
 	if hs.c.AuthKey, err = curve25519.X25519(config.PrivateKey, peerPub); err != nil {
@@ -184,16 +226,16 @@ func authenticateHandoff(hs *serverHandshakeStateTLS13, config *Config) error {
 	hs.c.ClientTime = time.Unix(int64(binary.BigEndian.Uint32(plainText[4:])), 0)
 	copy(hs.c.ClientShortId[:], plainText[8:])
 	if config.MinClientVer != nil && Value(hs.c.ClientVer[:]...) < Value(config.MinClientVer...) {
-		return fmt.Errorf("REALITY: client version below minimum")
+		return withDetail(RejectClientVer, fmt.Errorf("REALITY: client version below minimum"))
 	}
 	if config.MaxClientVer != nil && Value(hs.c.ClientVer[:]...) > Value(config.MaxClientVer...) {
-		return fmt.Errorf("REALITY: client version above maximum")
+		return withDetail(RejectClientVer, fmt.Errorf("REALITY: client version above maximum"))
 	}
 	if config.MaxTimeDiff != 0 && time.Since(hs.c.ClientTime).Abs() > config.MaxTimeDiff {
-		return fmt.Errorf("REALITY: client time skew exceeds limit")
+		return withDetail(RejectTimeSkew, fmt.Errorf("REALITY: client time skew exceeds limit"))
 	}
 	if !config.ShortIds[hs.c.ClientShortId] {
-		return fmt.Errorf("REALITY: client shortId rejected")
+		return withDetail(RejectShortID, fmt.Errorf("REALITY: client shortId rejected"))
 	}
 	return nil
 }

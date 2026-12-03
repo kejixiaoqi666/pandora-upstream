@@ -301,6 +301,19 @@ func TestOrderHistoryAndSummaries(t *testing.T) {
 		}
 	}
 
+	// 渠道单号同样只取收款：有收款的给那笔的单号，只发起过支付、什么都没有的为 nil
+	if s := sums[order1]; s.ProviderPaymentID == nil || *s.ProviderPaymentID != "pay-hist-1" {
+		t.Fatalf("有收款应给渠道单号: %+v", s)
+	}
+	if s := sums[order4]; s.ProviderPaymentID == nil || *s.ProviderPaymentID != "offline:BANK-HIST" {
+		t.Fatalf("线下收款应给流水号（带 offline: 前缀）: %+v", s)
+	}
+	for _, id := range []uuid.UUID{order2, order3} {
+		if s := sums[id]; s.ProviderPaymentID != nil {
+			t.Fatalf("没有收款不应有渠道单号: %s %+v", id, s)
+		}
+	}
+
 	none, err := e.svc.OrderSummaries(ctx, nil)
 	if err != nil || len(none) != 0 {
 		t.Fatalf("空输入: %v %v", none, err)

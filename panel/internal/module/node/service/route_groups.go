@@ -255,6 +255,9 @@ func (s *Service) DeleteRouteGroup(ctx context.Context, id uuid.UUID, rowVersion
 		if g.RowVersion != rowVersion {
 			return routeGroupConflict(g.RowVersion)
 		}
+		if err := s.markChainRouteUsers(ctx, id); err != nil {
+			return err
+		}
 		members, err := s.repo.GroupMemberIDs(ctx, id)
 		if err != nil {
 			return err

@@ -15,6 +15,7 @@ import (
 	catalogh "github.com/aegispanel/aegis/internal/module/catalog/handler"
 	commissionh "github.com/aegispanel/aegis/internal/module/commission/handler"
 	contenth "github.com/aegispanel/aegis/internal/module/content/handler"
+	fleeth "github.com/aegispanel/aegis/internal/module/fleet/handler"
 	giftcardh "github.com/aegispanel/aegis/internal/module/giftcard/handler"
 	idemh "github.com/aegispanel/aegis/internal/module/idempotency/handler"
 	identityh "github.com/aegispanel/aegis/internal/module/identity/handler"
@@ -23,20 +24,26 @@ import (
 	notifyh "github.com/aegispanel/aegis/internal/module/notify/handler"
 	orderh "github.com/aegispanel/aegis/internal/module/order/handler"
 	paymenth "github.com/aegispanel/aegis/internal/module/payment/handler"
-	pluginh "github.com/aegispanel/aegis/internal/module/plugin/handler"
 	promoh "github.com/aegispanel/aegis/internal/module/promo/handler"
 	realtimeh "github.com/aegispanel/aegis/internal/module/realtime/handler"
 	reporth "github.com/aegispanel/aegis/internal/module/report/handler"
+	resellerh "github.com/aegispanel/aegis/internal/module/reseller/handler"
+	securityh "github.com/aegispanel/aegis/internal/module/security/handler"
+	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
 	settingsh "github.com/aegispanel/aegis/internal/module/settings/handler"
 	subh "github.com/aegispanel/aegis/internal/module/subscription/handler"
 	supporth "github.com/aegispanel/aegis/internal/module/support/handler"
+	usageh "github.com/aegispanel/aegis/internal/module/usage/handler"
+	webhookh "github.com/aegispanel/aegis/internal/module/webhook/handler"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/config"
+	"github.com/aegispanel/aegis/internal/pkg/domainrole"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	"github.com/aegispanel/aegis/internal/pkg/metrics"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/redisx"
+	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
 	"github.com/aegispanel/aegis/internal/pkg/route"
 	"github.com/aegispanel/aegis/internal/pkg/webapp"
 	"github.com/aegispanel/aegis/web"
@@ -51,7 +58,7 @@ var ginReleaseOnce sync.Once
 func newServeCmd(configPath *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
-		Short: "启动门户与管理 HTTP 服务",
+		Short: "启动用户端与管理 HTTP 服务",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runServe(cmd.Context(), *configPath)
 		},
@@ -81,6 +88,8 @@ func runServe(ctx context.Context, configPath string) error {
 	if err != nil {
 		return err
 	}
+
+	svc.report.UseRuntimeDiagnostics(reportRuntime{reg: reg, started: time.Now(), sessions: nodeCh.sessions})
 
 	// 单实例 SSE 连接总上限，超出回 503。
 	const maxSSEStreams = 10000
@@ -120,9 +129,21 @@ func runServe(ctx context.Context, configPath string) error {
 		return nil
 	})
 
+	// 防御中心：落库、重读名单、清保留期；只在 serve 里跑（判定在这里）
+	g.Go(func() error {
+		svc.security.Run(gctx)
+		return nil
+	})
+
+	// 系统状态的不可用项每 5 分钟评估一次进告警中心；放 serve 不放 worker：worker 停了正是要报的事
+	g.Go(func() error {
+		svc.report.RunSystemAlerts(gctx)
+		return nil
+	})
+
 	g.Go(func() error {
 		if err := publicSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("门户 HTTP 监听: %w", err)
+			return fmt.Errorf("用户端 HTTP 监听: %w", err)
 		}
 		return nil
 	})
@@ -163,7 +184,7 @@ func runServe(ctx context.Context, configPath string) error {
 		nodeCancel()
 		// 两个监听并发排空：一个拖到超时，另一个的在途请求照样等得到
 		var wg sync.WaitGroup
-		for name, srv := range map[string]*http.Server{"门户": publicSrv, "管理": adminSrv} {
+		for name, srv := range map[string]*http.Server{"用户端": publicSrv, "管理": adminSrv} {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -208,9 +229,9 @@ func newHTTPServer(sc config.HTTPServer, h http.Handler) *http.Server {
 // 正常请求（含 refresh cookie 与 Authorization）远小于它；这里收紧是防绕过 nginx 直连回环端口时的大头。
 const maxHeaderBytes = 64 << 10
 
-// newEngines 建门户与后台两个引擎并挂上各模块路由。
+// newEngines 建用户端与后台两个引擎并挂上各模块路由。
 // 引擎级顺序：基础中间件（请求号、日志、指标、恢复、错误、安全头、并发、超时）→（后台）只读门 → 鉴权 → 域守卫；
-// 限流、登录要求、重认证、幂等、开关是路由级，由各模块从 Kit 取；后台不分权限，登录了就是管理员。
+// 限流、登录要求、幂等、开关是路由级，由各模块从 Kit 取；后台不分权限，登录了就是管理员。
 func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTTP) (*gin.Engine, *gin.Engine) {
 	settingsH := settingsh.New(svc.settings)
 	authH := authh.New(svc.auth, svc.limiter, authOptions(r.cfg))
@@ -222,11 +243,13 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 	notifyH := notifyh.New(svc.notify)
 	notifyH.UseLimiter(svc.limiter)
 	kit := route.Kit{
-		RequireAuth:  authH.RequireAuth(),
-		RecentReauth: authH.RecentReauth(),
-		Idempotency:  idemH.Middleware,
-		Switch:       settingsH.Switch,
+		RequireAuth: authH.RequireAuth(),
+		Idempotency: idemH.Middleware,
+		Switch:      settingsH.Switch,
+		Guard:       siteGuard(svc.security),
 	}
+	subH := subh.New(svc.sub, svc.limiter, r.cfg.RateLimit.IPPerMin)
+	subH.UseGuard(svc.security)
 	mods := []route.Module{
 		settingsH,
 		audith.New(svc.audit),
@@ -236,44 +259,62 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 		ledgerh.New(svc.ledger),
 		catalogH,
 		promoh.New(svc.promo),
-		subh.New(svc.sub, svc.limiter, r.cfg.RateLimit.IPPerMin),
+		subH,
 		nodeh.New(svc.node),
+		fleeth.New(svc.fleet),
+		usageh.New(svc.usage),
 		paymenth.New(svc.payment, svc.limiter),
 		orderh.New(svc.order, svc.limiter),
 		giftcardh.New(svc.giftcard, svc.limiter),
+		securityh.New(svc.security, svc.limiter),
 		commissionh.New(svc.commission),
 		contenth.New(svc.content),
+		resellerh.New(svc.reseller, svc.limiter),
 		appearanceh.New(svc.appearance),
 		supporth.New(svc.support, svc.limiter),
-		pluginh.New(svc.plugin),
+		webhookh.New(svc.webhook),
 		reporth.New(svc.report),
 		realtimeh.New(hub, r.cfg.Auth.AccessTTL),
 	}
 
+	domainRoles := newDomainRoles(svc.settings, svc.sub, r.cfg.Subscription.DoHBaseURL)
+	svc.sub.OnDomainsChanged(domainRoles.invalidate)
+	roles := domainrole.Middleware(domainRoles.hosts, httpx.NoRoute)
 	publicEng := newEngine(r, r.cfg.HTTP.Public, httpm.Middleware("public"),
 		authH.Authenticate(authn.AudiencePublic),
 		authH.DomainGuard(authn.AudiencePublic),
+		requireIPv4(svc.security),
+		roles,
 	)
 	adminEng := newEngine(r, r.cfg.HTTP.Admin, httpm.Middleware("admin"),
 		settingsH.AdminWritesGate(),
 		authH.Authenticate(authn.AudienceAdmin),
 		authH.DomainGuard(authn.AudienceAdmin),
+		roles,
 	)
-	// 前端页面：门户与后台各自的构建产物挂在各自引擎的 / 与 /assets/*；
-	// 门户开了人机验证时入口页 CSP 按设置追加那一家的来源（后台不用人机验证，CSP 不变）；
+	// 前端页面：用户端与后台各自的构建产物挂在各自引擎的 / 与 /assets/*；
+	// 开了人机验证时两个入口页的 CSP 都按设置追加那一家的来源（用户端的注册、找回、登录，后台的登录都要用）；
 	// 两个入口页的 <title>、描述与图标按站点名（系统设置）和生效主题的标语改写、图标用内置缺省（appearance 的进程内快照，不每次查库）；
-	// 门户入口页还在 #root 前插入首页片段（portal_home.go，进程内快照）
-	webapp.Mount(publicEng, web.PortalApp, webapp.WithExtraSources(portalCaptchaCSP(svc.settings)),
-		webapp.WithIndexMeta(appearanceh.IndexMeta(svc.appearance, appearanceh.PagePortal)),
+	// 用户端入口页还在 #root 前插入首页片段（customer_home.go，进程内快照）
+	webapp.Mount(publicEng, web.CustomerApp, webapp.WithExtraSources(customerCaptchaCSP(svc.settings)),
+		webapp.WithIndexMeta(appearanceh.IndexMeta(svc.appearance, appearanceh.PageCustomer)),
 		webapp.WithHome(svc.home.Home))
-	webapp.Mount(adminEng, web.AdminApp, webapp.WithIndexMeta(appearanceh.IndexMeta(svc.appearance, appearanceh.PageAdmin)))
-	// robots.txt：门户只看收录开关，后台恒为整站 Disallow；正文都固定、不含任何路径前缀
+	webapp.Mount(adminEng, web.AdminApp, webapp.WithExtraSources(adminCaptchaCSP(svc.settings)),
+		webapp.WithIndexMeta(appearanceh.IndexMeta(svc.appearance, appearanceh.PageAdmin)))
+	// robots.txt：用户端只看收录开关，后台恒为整站 Disallow；正文都固定、不含任何路径前缀
 	robots := appearanceh.Robots(svc.appearance)
 	publicEng.GET("/robots.txt", robots)
 	publicEng.HEAD("/robots.txt", robots)
 	adminRobots := appearanceh.RobotsDenyAll()
 	adminEng.GET("/robots.txt", adminRobots)
 	adminEng.HEAD("/robots.txt", adminRobots)
+	// 没匹配任何路由的请求记进探测路径统计（G8）：只留净化后的路径与客户端类别，回应照旧。
+	// 旧版订阅地址（开关开着的 GET）先从这里截走：它不注册成路由，关着时与没注册的路径完全一样（subscription/handler/legacy.go）
+	publicEng.NoRoute(subH.LegacyNoRoute(func(c *gin.Context) {
+		meta := reqmeta.From(c.Request.Context())
+		svc.security.NoteProbe(c.Request.Context(), meta.IP, meta.UserAgent, c.Request.URL.Path)
+		httpx.NoRoute(c)
+	})...)
 	publicV1 := publicEng.Group("/v1")
 	adminV1 := adminEng.Group("/v1")
 	for _, m := range mods {
@@ -283,6 +324,8 @@ func newEngines(r *runtime, svc *services, hub *realtime.Hub, httpm *metrics.HTT
 			rm.RegisterRoot(publicEng)
 		}
 	}
+	// 开发构建（-tags dev）且 env=development 时挂 /__dev；正式构建里是空函数（dev_off.go）
+	mountDev(r, svc, publicEng, adminEng)
 	return publicEng, adminEng
 }
 
@@ -309,7 +352,7 @@ func newEngine(r *runtime, sc config.HTTPServer, metricsMW gin.HandlerFunc, extr
 	e := gin.New()
 	// 错方法回 405 信封（gin 先写 Allow 头），不再落到 NoRoute 的 404；只开开关不挂 NoMethod 时 gin 回纯文本。
 	e.HandleMethodNotAllowed = true
-	// 不做尾斜杠跳转：后台挂在 nginx 的前缀下，gin 跳转的 Location 不带前缀，会把浏览器带到门户。多一个斜杠就是 404。
+	// 不做尾斜杠跳转：后台挂在 nginx 的前缀下，gin 跳转的 Location 不带前缀，会把浏览器带到用户端。多一个斜杠就是 404。
 	e.RedirectTrailingSlash = false
 
 	// 两个监听只绑回环，前面是 nginx：只信 nginx 覆写的 X-Real-IP，不解析 X-Forwarded-For 链。
@@ -320,6 +363,7 @@ func newEngine(r *runtime, sc config.HTTPServer, metricsMW gin.HandlerFunc, extr
 
 	e.Use(
 		httpx.RequestID(r.log),
+		httpx.OpsMark(r.cfg.Secrets.OpsToken.Reveal()),
 		httpx.AccessLog(),
 		metricsMW,
 		httpx.Recovery(),
@@ -367,4 +411,24 @@ func startPprofServer(addr string) *http.Server {
 	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 	return &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+}
+
+// siteGuard 是防御中心对网站入口的判定：命中且处于拦截模式时回统一的「操作太频繁」，不说明是哪条规则；监控模式只记录、照常放行。
+func siteGuard(g *securitysvc.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx := c.Request.Context()
+		meta := reqmeta.From(ctx)
+		switch g.Check(ctx, securitysvc.ScopeSite, meta.IP, meta.UserAgent, "") {
+		case securitysvc.DecisionChallenge:
+			httpx.Fail(c, errs.New(errs.CaptchaRequired))
+			c.Abort()
+			return
+		case securitysvc.DecisionPass:
+		default:
+			httpx.Fail(c, errs.Newf(errs.RateLimited, "操作太频繁，请稍后再试"))
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
 }

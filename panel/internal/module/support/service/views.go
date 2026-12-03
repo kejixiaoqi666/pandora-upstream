@@ -14,8 +14,8 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
-// portalUser 取门户登录用户的 ID；没有登录主体回 401。
-func portalUser(ctx context.Context) (uuid.UUID, error) {
+// customerUser 取用户端登录用户的 ID；没有登录主体回 401。
+func customerUser(ctx context.Context) (uuid.UUID, error) {
 	p, ok := authn.From(ctx)
 	if !ok || p.UserID == uuid.Nil {
 		return uuid.Nil, errs.New(errs.Unauthorized)
@@ -35,7 +35,7 @@ func adminUser(ctx context.Context) (uuid.UUID, error) {
 	return p.UserID, nil
 }
 
-// ticketFrom 把一行工单转成对外类型（含后台字段；门户的 handler 只取公共字段）。统计字段由调用方填。
+// ticketFrom 把一行工单转成对外类型（含后台字段；用户端的 handler 只取公共字段）。统计字段由调用方填。
 func ticketFrom(t model.Ticket, now time.Time) Ticket {
 	out := Ticket{
 		ID:                  t.ID,
@@ -50,7 +50,6 @@ func ticketFrom(t model.Ticket, now time.Time) Ticket {
 		LastReplyAt:         t.CreatedAt,
 		ClosedReason:        t.ClosedReason,
 		UserID:              t.UserID,
-		AssignedTo:          t.AssignedTo,
 		SLAFirstResponseDue: t.SLAFirstResponseDue,
 		SLAResolutionDue:    t.SLAResolutionDue,
 		FirstRespondedAt:    t.FirstRespondedAt,
@@ -69,10 +68,9 @@ func ticketFromRow(r repo.TicketRow, now time.Time) Ticket {
 	return out
 }
 
-// breached 报告首次响应是否已超时：还没响应、截止已过、未解决未关闭。
+// breached 报告首次响应是否已超时：还没响应、截止已过、未解决。
 func breached(t model.Ticket, now time.Time) bool {
-	return t.FirstRespondedAt == nil && t.SLAFirstResponseDue.Before(now) &&
-		t.Status != StatusResolved && t.Status != StatusClosed
+	return t.FirstRespondedAt == nil && t.SLAFirstResponseDue.Before(now) && t.Status == StatusOpen
 }
 
 // orderRefOf 返回工单关联的订单（建单时存下的订单号）。
@@ -96,25 +94,30 @@ func withMessages(t Ticket, ms []Message) TicketDetail {
 	return TicketDetail{Ticket: t, Messages: ms}
 }
 
-// messagesFrom 转换消息。portal 为真时作者名只给用户消息（用户自己的显示名），客服与系统一律 nil；
+// messagesFrom 转换消息。customer 为真时作者名只给用户消息（用户自己的显示名），客服与系统一律 nil；
 // 后台给作者的显示名。contacts 来自 Users.Contacts。
-func messagesFrom(ms []model.Message, contacts map[uuid.UUID]identitysvc.Contact, portal bool) []Message {
+func messagesFrom(ms []model.Message, contacts map[uuid.UUID]identitysvc.Contact, customer bool) []Message {
 	out := make([]Message, 0, len(ms))
 	for _, m := range ms {
 		v := Message{
-			ID:           m.ID,
-			AuthorKind:   m.AuthorKind,
-			Body:         m.Body,
-			InternalNote: m.InternalNote,
-			CreatedAt:    m.CreatedAt,
+			ID:         m.ID,
+			AuthorKind: m.AuthorKind,
+			Body:       m.Body,
+			CreatedAt:  m.CreatedAt,
+			Version:    m.Version,
+			Edited:     m.Edited,
+			Withdrawn:  m.Withdrawn,
 		}
-		if m.AuthorID != nil && (!portal || m.AuthorKind == AuthorUser) {
+		if v.Version < 1 {
+			v.Version = 1
+		}
+		if v.Withdrawn {
+			v.Body = ""
+		}
+		if m.AuthorID != nil && (!customer || m.AuthorKind == AuthorUser) {
 			if c, ok := contacts[*m.AuthorID]; ok {
 				v.AuthorName = c.DisplayName
 			}
-		}
-		if portal {
-			v.InternalNote = false
 		}
 		out = append(out, v)
 	}
@@ -138,7 +141,7 @@ func authorIDs(ms []model.Message) []uuid.UUID {
 	return out
 }
 
-// fillAdmin 给后台的工单批量补上提单人邮箱、指派人邮箱与在用套餐（邮箱一条 SQL，套餐一次批量读）。
+// fillAdmin 给后台的工单批量补上提单人邮箱与在用套餐（邮箱一条 SQL，套餐一次批量读）。
 // extra 是还要一起查联系方式的用户（如消息作者），结果一并返回。
 func (s *Service) fillAdmin(ctx context.Context, ts []Ticket, extra []uuid.UUID) (map[uuid.UUID]identitysvc.Contact, error) {
 	set := map[uuid.UUID]struct{}{}
@@ -152,9 +155,6 @@ func (s *Service) fillAdmin(ctx context.Context, ts []Ticket, extra []uuid.UUID)
 	ownerSet := map[uuid.UUID]struct{}{}
 	for _, t := range ts {
 		add(t.UserID)
-		if t.AssignedTo != nil {
-			add(*t.AssignedTo)
-		}
 		if _, ok := ownerSet[t.UserID]; !ok {
 			ownerSet[t.UserID] = struct{}{}
 			owners = append(owners, t.UserID)
@@ -176,12 +176,6 @@ func (s *Service) fillAdmin(ctx context.Context, ts []Ticket, extra []uuid.UUID)
 	for i := range ts {
 		t := &ts[i]
 		t.UserEmail = contacts[t.UserID].Email
-		if t.AssignedTo != nil {
-			if c, ok := contacts[*t.AssignedTo]; ok {
-				email := c.Email
-				t.AssigneeEmail = &email
-			}
-		}
 		if name, ok := plans[t.UserID]; ok {
 			n := name
 			t.UserActivePlan = &n

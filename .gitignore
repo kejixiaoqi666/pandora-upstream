@@ -8,8 +8,10 @@
 # 保证没有 npm 的机器上 go build 照常通过
 /panel/web/admin/*
 !/panel/web/admin/index.html
+/panel/web/customer/*
+!/panel/web/customer/index.html
+# 改名批次 N1 前的旧嵌入目录：本机构建过旧版的开发机上还留着产物，忽略到搬迁代码删除那天（docs/backlog.md 第 3 条）
 /panel/web/portal/*
-!/panel/web/portal/index.html
 /pdnd/bin/
 /pdnd/.tmp/
 /pdnd/release/dist/
@@ -36,7 +38,9 @@ id_ed25519*
 .idea/
 .vscode/
 
-# Amp：orb 里按线程生成的 portal 清单，以及草稿、截图等线程产物（.amp/services.yaml 入库）
+# Amp：orb 里按线程生成的 .amp/portals 清单，以及草稿、截图等线程产物（.amp/services.yaml 入库）
 /.amp/portals/
+# 真面板开发服务的端口表（.agents/skills/dev-server/ensure-dev-server.sh 每次重写）
+/.amp/dev-ports.json
 /.amp/in/
 __pycache__/

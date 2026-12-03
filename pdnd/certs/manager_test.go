@@ -58,7 +58,7 @@ func TestManagerIssuesIPCertificate(t *testing.T) {
 	m := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 
 	leaf := leafFromManager(t, m, "127.0.0.1")
@@ -121,7 +121,7 @@ func TestManagerIssuesDomainCertificate(t *testing.T) {
 	m := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
 
-	m.Want([]string{"node1.example.com"})
+	m.Want(wantIDs("node1.example.com"))
 	m.step(ctx)
 
 	leaf := leafFromManager(t, m, "node1.example.com")
@@ -141,7 +141,7 @@ func TestManagerReusesCertificateAfterRestart(t *testing.T) {
 	dir := t.TempDir()
 	m1 := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
-	m1.Want([]string{"127.0.0.1"})
+	m1.Want(wantIDs("127.0.0.1"))
 	m1.step(ctx)
 	if _, ok := m1.Certificate("127.0.0.1"); !ok {
 		t.Fatal("首签失败")
@@ -152,7 +152,7 @@ func TestManagerReusesCertificateAfterRestart(t *testing.T) {
 	}
 
 	m2 := newTestManager(t, ca, dir, clock)
-	m2.Want([]string{"127.0.0.1"})
+	m2.Want(wantIDs("127.0.0.1"))
 	if _, ok := m2.Certificate("127.0.0.1"); !ok {
 		t.Fatal("重启后应立刻有证书")
 	}
@@ -180,7 +180,7 @@ func TestManagerRenewsWithReplaces(t *testing.T) {
 	m := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 	firstLeaf := leafFromManager(t, m, "127.0.0.1")
 	firstSerial := firstLeaf.SerialNumber
@@ -229,7 +229,7 @@ func TestManagerChallengePortBusy(t *testing.T) {
 	t.Cleanup(func() { _ = ln.Close() })
 
 	before := clock.Now()
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 
 	st := m.Status("127.0.0.1")
@@ -257,7 +257,7 @@ func TestManagerValidationFailedBacksOff(t *testing.T) {
 	m := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 	st := m.Status("127.0.0.1")
 	if st.ErrorCode != ReasonValidationFailed {
@@ -287,7 +287,7 @@ func TestManagerRateLimited(t *testing.T) {
 	ctx := context.Background()
 
 	before := clock.Now()
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 
 	st := m.Status("127.0.0.1")
@@ -308,7 +308,7 @@ func TestManagerProfileUnsupported(t *testing.T) {
 	m := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 	if m.Status("127.0.0.1").ErrorCode != ReasonProfileUnsupported {
 		t.Fatalf("ErrorCode = %q", m.Status("127.0.0.1").ErrorCode)
@@ -322,7 +322,7 @@ func TestManagerSkipsCorruptStoredCertificate(t *testing.T) {
 	dir := t.TempDir()
 	m1 := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
-	m1.Want([]string{"127.0.0.1"})
+	m1.Want(wantIDs("127.0.0.1"))
 	m1.step(ctx)
 
 	bundlePath := filepath.Join(dir, "certs", "127.0.0.1", bundleFile)
@@ -347,7 +347,7 @@ func TestManagerSkipsCorruptStoredCertificate(t *testing.T) {
 	if _, ok := m2.Certificate("127.0.0.1"); ok {
 		t.Fatal("损坏证书不应加载")
 	}
-	m2.Want([]string{"127.0.0.1"})
+	m2.Want(wantIDs("127.0.0.1"))
 	m2.step(ctx)
 	if _, ok := m2.Certificate("127.0.0.1"); !ok {
 		t.Fatal("应重新申请成功")
@@ -384,7 +384,7 @@ func TestManagerCollectsUnusedAfterSevenDays(t *testing.T) {
 	m := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 	certDir := filepath.Join(dir, "certs", "127.0.0.1")
 
@@ -415,7 +415,7 @@ func TestManagerWantDoesNotResetBackoff(t *testing.T) {
 	m := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 	if m.Status("127.0.0.1").ErrorCode != ReasonValidationFailed {
 		t.Fatal("应先 validation_failed")
@@ -423,7 +423,7 @@ func TestManagerWantDoesNotResetBackoff(t *testing.T) {
 	nextBefore := m.Status("127.0.0.1").NextAttempt
 	ordersBefore, _, _ := ca.stats()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	if !m.Status("127.0.0.1").NextAttempt.Equal(nextBefore) {
 		t.Fatal("Want 不应重置 NextAttempt")
 	}
@@ -442,7 +442,7 @@ func TestManagerPurge(t *testing.T) {
 	m := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 	if err := m.Purge(); err != nil {
 		t.Fatal(err)
@@ -457,7 +457,7 @@ func TestManagerPurge(t *testing.T) {
 		t.Fatal("Purge 后不应有证书")
 	}
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 	if _, ok := m.Certificate("127.0.0.1"); !ok {
 		t.Fatal("Purge 后应能重新注册并申请")
@@ -485,7 +485,7 @@ func TestManagerRecycleRechecksWanted(t *testing.T) {
 	m := newTestManager(t, ca, dir, clock)
 	ctx := context.Background()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 	m.Want(nil)
 	clock.Add(unusedKeep + time.Minute)
@@ -493,7 +493,7 @@ func TestManagerRecycleRechecksWanted(t *testing.T) {
 	st := m.store
 	m.mu.Unlock()
 	// 相当于 step 已在锁内选中回收、放锁之后这一刻
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.doRecycle("127.0.0.1", st)
 
 	if _, ok := m.Certificate("127.0.0.1"); !ok {
@@ -517,7 +517,7 @@ func TestManagerPurgeDuringRegistrationDropsAccount(t *testing.T) {
 	ca.mu.Unlock()
 	ctx := context.Background()
 
-	m.Want([]string{"127.0.0.1"})
+	m.Want(wantIDs("127.0.0.1"))
 	m.step(ctx)
 	if _, err := os.Stat(filepath.Join(dir, "account.json")); !os.IsNotExist(err) {
 		t.Fatalf("Purge 之后不应留下 account.json: %v", err)

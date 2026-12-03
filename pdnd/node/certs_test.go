@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ type fakeCerts struct {
 	certs      map[string]*tls.Certificate
 	status     map[string]core.CertStatus
 	wantCalls  [][]string
+	wantFull   [][]core.CertWant // 每次 Want 收到的完整需求（含验证方式）
 	purgeCount int
 	updates    chan string
 }
@@ -48,10 +50,25 @@ func (f *fakeCerts) Certificate(id string) (*tls.Certificate, bool) {
 	return c, ok
 }
 
-func (f *fakeCerts) Want(ids []string) {
+func (f *fakeCerts) Want(wants []core.CertWant) {
+	ids := make([]string, 0, len(wants))
+	for _, w := range wants {
+		ids = append(ids, w.Identifier)
+	}
 	f.mu.Lock()
-	f.wantCalls = append(f.wantCalls, append([]string(nil), ids...))
+	f.wantCalls = append(f.wantCalls, ids)
+	f.wantFull = append(f.wantFull, append([]core.CertWant(nil), wants...))
 	f.mu.Unlock()
+}
+
+// lastWantFull 返回最近一次 Want 收到的完整需求。
+func (f *fakeCerts) lastWantFull() []core.CertWant {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.wantFull) == 0 {
+		return nil
+	}
+	return f.wantFull[len(f.wantFull)-1]
 }
 
 func (f *fakeCerts) Status(id string) core.CertStatus {
@@ -129,24 +146,36 @@ func runtimeInHeartbeat(ts *testServer, nodeID string) *nodev1.NodeRuntime {
 
 func writeTestCertPEM(t *testing.T, dir string) (certPath, keyPath string, notAfter time.Time) {
 	t.Helper()
+	notAfter = time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC)
+	certPath, keyPath = filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	writeCertPair(t, certPath, keyPath, notAfter)
+	return certPath, keyPath, notAfter
+}
+
+// writeCertPair 生成一对新的自签证书与私钥写进两个文件，返回私钥（测试里用来造「证书与私钥对不上」）。
+func writeCertPair(t *testing.T, certPath, keyPath string, notAfter time.Time) *ecdsa.PrivateKey {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	must(t, err)
-	notAfter = time.Date(2030, 6, 1, 0, 0, 0, 0, time.UTC)
+	writeCertFor(t, certPath, key, notAfter)
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	must(t, err)
+	must(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0600))
+	return key
+}
+
+// writeCertFor 只写证书文件：给 key 的公钥签一张到 notAfter 的自签证书。
+func writeCertFor(t *testing.T, certPath string, key *ecdsa.PrivateKey, notAfter time.Time) {
+	t.Helper()
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
+		SerialNumber: big.NewInt(notAfter.Unix()),
 		Subject:      pkix.Name{CommonName: "node1.example.com"},
 		NotBefore:    time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
 		NotAfter:     notAfter,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	must(t, err)
-	certPath = filepath.Join(dir, "cert.pem")
-	keyPath = filepath.Join(dir, "key.pem")
 	must(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600))
-	keyDER, err := x509.MarshalECPrivateKey(key)
-	must(t, err)
-	must(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0600))
-	return certPath, keyPath, notAfter
 }
 
 func TestCertWantCollectsACMEIdentifiers(t *testing.T) {
@@ -179,6 +208,71 @@ func sortedCopy(in []string) []string {
 	out := append([]string(nil), in...)
 	sort.Strings(out)
 	return out
+}
+
+func dnsNodeConfig(t *testing.T, id, identifier, provider, token string) *nodev1.NodeConfig {
+	t.Helper()
+	return nodeConfig(t, id, "trojan", map[string]any{
+		"server_port":     443,
+		"cert_mode":       "acme",
+		"cert_identifier": identifier,
+		"cert_challenge":  "dns",
+		"dns_provider":    provider,
+		"dns_env":         map[string]any{"CLOUDFLARE_DNS_API_TOKEN": token},
+	})
+}
+
+// DNS-01 的托管商和凭据随配置文档交给证书管理；没选 dns 的节点仍是 HTTP-01。
+func TestCertWantCarriesDNSChallenge(t *testing.T) {
+	ts, fake := newCertTestServer(t)
+	ts.config(
+		dnsNodeConfig(t, "n1", "wild.example.com", "cloudflare", "tok-secret-1234"),
+		acmeNodeConfig(t, "n2", "web.example.com"),
+	)
+	byID := map[string]core.CertWant{}
+	for _, w := range fake.lastWantFull() {
+		byID[w.Identifier] = w
+	}
+	dns := byID["wild.example.com"].DNS
+	if dns == nil || dns.Provider != "cloudflare" || dns.Env["CLOUDFLARE_DNS_API_TOKEN"] != "tok-secret-1234" {
+		t.Fatalf("DNS 配置没传到证书管理: %+v", byID["wild.example.com"])
+	}
+	if web, ok := byID["web.example.com"]; !ok || web.DNS != nil {
+		t.Fatalf("没选 dns 的节点应走 HTTP-01: %+v", web)
+	}
+}
+
+// 换了托管商凭据的新配置在旧配置还在服务期间也要先登记新的验证方式；旧配置的需求只在新配置没覆盖该标识符时才保留。
+func TestCertWantDNSChangeUsesNewConfig(t *testing.T) {
+	ts, fake := newCertTestServer(t)
+	fake.setCert("wild.example.com", &tls.Certificate{})
+	ts.config(dnsNodeConfig(t, "n1", "wild.example.com", "cloudflare", "old-token-1111"))
+	ts.config(dnsNodeConfig(t, "n1", "wild.example.com", "cloudflare", "new-token-2222"))
+	var got *core.DNSChallenge
+	for _, w := range fake.lastWantFull() {
+		if w.Identifier == "wild.example.com" {
+			got = w.DNS
+		}
+	}
+	if got == nil || got.Env["CLOUDFLARE_DNS_API_TOKEN"] != "new-token-2222" {
+		t.Fatalf("应使用新配置的凭据: %+v", got)
+	}
+}
+
+// 心跳里的证书状态只带标识符、到期、原因码与详情，凭据值任何时候都不能出现在上报里。
+func TestHeartbeatNeverCarriesDNSSecret(t *testing.T) {
+	ts, fake := newCertTestServer(t)
+	nc := dnsNodeConfig(t, "n1", "wild.example.com", "cloudflare", "tok-secret-1234")
+	fake.setStatus("wild.example.com", core.CertStatus{ErrorCode: "dns_provider_failed", ErrorDetail: "401 from provider"})
+	ts.config(nc)
+	ts.sendHeartbeat()
+	hb := ts.link.lastHeartbeat()
+	if hb == nil {
+		t.Fatal("没有心跳")
+	}
+	if strings.Contains(hb.String(), "tok-secret-1234") {
+		t.Fatalf("心跳里出现了凭据: %s", hb.String())
+	}
 }
 
 func TestCertPendingDoesNotTouchKernel(t *testing.T) {
@@ -287,11 +381,47 @@ func TestCertStatusForFileNode(t *testing.T) {
 		"key_path":    keyPath,
 	})
 	ts.config(nc)
+	k.setCertNotAfter("n1", notAfter) // 内核装上了这张
 	ts.sendHeartbeat()
 	rt := runtimeInHeartbeat(ts, "n1")
 	if rt.Cert == nil || rt.Cert.Identifier != "" || rt.Cert.NotAfterUnix != notAfter.Unix() {
 		t.Fatalf("Cert = %v，期望 NotAfter %d", rt.Cert, notAfter.Unix())
 	}
+}
+
+// 回归：心跳报内核正在用的那张证书的到期时间，不另读文件。以前心跳自己读文件、拿新证书和自己上次报的值比，
+// 内核拿新证书和它正在用的那张比，两边会分叉任意久：A（10 天）在服务 → 放上有效的 B（心跳报 B，内核还没查）→
+// 又换成过期的 E（心跳保留 B，内核保留 A）→ 11 天后 A 过期、内核换上 E，心跳仍报 B、RUNNING，后台不报 cert_expired。
+// 这里的假内核照真内核的决定答（真内核的这条时间线由 kernel 包的 TestFileCertKernelTimeline 钉住）。
+func TestFileCertNotAfterFollowsKernel(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	k := newFakeKernel()
+	ts := newTestServer(t, k, "")
+	t0 := ts.clock.now().UTC().Truncate(time.Second)
+	a, b, e := t0.Add(10*24*time.Hour), t0.Add(90*24*time.Hour), t0.Add(-time.Hour)
+	writeCertPair(t, certPath, keyPath, a)
+	ts.welcome()
+	ts.config(nodeConfig(t, "n1", "trojan", map[string]any{"server_port": 445, "cert_path": certPath, "key_path": keyPath}))
+	k.setCertNotAfter("n1", a)
+
+	beat := func(step string, status nodev1.RuntimeStatus, reason string, notAfter time.Time) {
+		t.Helper()
+		ts.sendHeartbeat()
+		rt := runtimeInHeartbeat(ts, "n1")
+		if rt.Status != status || rt.Reason != reason || rt.GetCert().GetNotAfterUnix() != notAfter.Unix() {
+			t.Fatalf("%s：心跳 %v %q 到期 %d，期望 %v %q %d", step, rt.Status, rt.Reason, rt.GetCert().GetNotAfterUnix(), status, reason, notAfter.Unix())
+		}
+	}
+	running := nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING
+	beat("A 在服务", running, "", a)
+	writeCertPair(t, certPath, keyPath, b) // 内核还没到检查点，仍是 A
+	beat("文件换成 B", running, "", a)
+	writeCertPair(t, certPath, keyPath, e) // 内核查到过期的 E、保留还有效的 A
+	beat("文件又换成过期的 E", running, "", a)
+	ts.clock.advance(11 * 24 * time.Hour)
+	k.setCertNotAfter("n1", e) // A 也过期了，内核换上文件里的 E
+	beat("A 过期后", nodev1.RuntimeStatus_RUNTIME_STATUS_DEGRADED, core.ReasonCertExpired, e)
 }
 
 func TestTombstonePurgesCerts(t *testing.T) {

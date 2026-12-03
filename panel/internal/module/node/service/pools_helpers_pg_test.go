@@ -1,6 +1,6 @@
 package service
 
-// 节点池 PG 测试的环境、假端口与夹具。catalog、identity 用假实现（各自的行为在它们模块里测），
+// 权限组 PG 测试的环境、假端口与夹具。catalog、identity 用假实现（各自的行为在它们模块里测），
 // 端到端的发布检查另用真 catalog（plan_pools_e2e_pg_test.go）。
 
 import (
@@ -18,8 +18,10 @@ import (
 	auditrepo "github.com/aegispanel/aegis/internal/module/audit/repo"
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
+	fleetrepo "github.com/aegispanel/aegis/internal/module/fleet/repo"
 	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	"github.com/aegispanel/aegis/internal/module/node/repo"
+	usagerepo "github.com/aegispanel/aegis/internal/module/usage/repo"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -30,11 +32,9 @@ import (
 
 // fakePoolCatalog 是内存里的 Catalog：套餐绑池、池用量、套餐都由用例直接填。
 type fakePoolCatalog struct {
-	planPools    map[uuid.UUID][]uuid.UUID
-	usage        map[uuid.UUID]catalogsvc.PoolUsage
-	plans        map[uuid.UUID]catalogsvc.Plan
-	released     map[uuid.UUID][]uuid.UUID
-	releaseCalls []uuid.UUID
+	planPools map[uuid.UUID][]uuid.UUID
+	usage     map[uuid.UUID]catalogsvc.PoolUsage
+	plans     map[uuid.UUID]catalogsvc.Plan
 }
 
 func (f *fakePoolCatalog) PlanPools(_ context.Context, planIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
@@ -79,13 +79,8 @@ func (f *fakePoolCatalog) PlansByIDs(_ context.Context, ids []uuid.UUID) (map[uu
 	return out, nil
 }
 
-func (f *fakePoolCatalog) ReleaseArchivedPoolBindings(_ context.Context, poolID uuid.UUID) ([]uuid.UUID, error) {
-	f.releaseCalls = append(f.releaseCalls, poolID)
-	res := f.released[poolID]
-	if res == nil {
-		return []uuid.UUID{}, nil
-	}
-	return res, nil
+func (f *fakePoolCatalog) ReleaseDeletedPoolBindings(context.Context, uuid.UUID) ([]uuid.UUID, error) {
+	return []uuid.UUID{}, nil
 }
 
 // fakeVersionsInUse 是 VersionsInUse 端口的假实现：默认返回空 map。
@@ -162,6 +157,8 @@ func newPoolEnvMode(t *testing.T, committed bool) (*poolEnv, context.Context) {
 	svc.UseCatalog(cat)
 	svc.UseUserGroups(groups)
 	svc.UseVersionsInUse(&fakeVersionsInUse{})
+	withUsage(svc, usagerepo.New(d))
+	withFleet(svc, fleetrepo.New(d), tx.NewManager(d), auditSvc)
 
 	e := &poolEnv{
 		svc: svc, cat: cat, groups: groups, mr: mr, committed: committed,
@@ -230,7 +227,7 @@ func seedPoolGroup(t *testing.T, ctx context.Context, e *poolEnv, name string) u
 	return id
 }
 
-// seedPoolRow 直接插一个节点池。
+// seedPoolRow 直接插一个权限组。
 func seedPoolRow(t *testing.T, ctx context.Context, e *poolEnv, status string) uuid.UUID {
 	t.Helper()
 	code := poolRandName(t, "p")
@@ -262,18 +259,21 @@ func seedPoolNode(t *testing.T, ctx context.Context, e *poolEnv, poolID uuid.UUI
 	var err error
 	switch serving {
 	case "active", "disabled":
-		err = e.row(ctx, `INSERT INTO nodes (name, pool_id, server_id, serving_status, node_type, server_host,
+		err = e.row(ctx, `INSERT INTO nodes (name, server_id, serving_status, node_type, server_host,
 			server_port, listen_l4, protocol_schema_version)
-			VALUES (?, ?, ?, ?, 'vless', 'node.example.test', ?, 'tcp', 1) RETURNING id`,
-			poolRandName(t, "n"), poolID, serverID, serving, port).Scan(&id)
+			VALUES (?, ?, ?, 'vless', 'node.example.test', ?, 'tcp', 1) RETURNING id`,
+			poolRandName(t, "n"), serverID, serving, port).Scan(&id)
 	case "retired":
-		err = e.row(ctx, `INSERT INTO nodes (name, pool_id, server_id, serving_status, retired_at)
-			VALUES (?, ?, ?, 'retired', now()) RETURNING id`, poolRandName(t, "n"), poolID, serverID).Scan(&id)
+		err = e.row(ctx, `INSERT INTO nodes (name, server_id, serving_status, retired_at)
+			VALUES (?, ?, 'retired', now()) RETURNING id`, poolRandName(t, "n"), serverID).Scan(&id)
 	default:
-		err = e.row(ctx, `INSERT INTO nodes (name, pool_id, server_id) VALUES (?, ?, ?) RETURNING id`,
-			poolRandName(t, "n"), poolID, serverID).Scan(&id)
+		err = e.row(ctx, `INSERT INTO nodes (name, server_id) VALUES (?, ?) RETURNING id`,
+			poolRandName(t, "n"), serverID).Scan(&id)
 	}
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.exec(ctx, `INSERT INTO node_pool_members (node_id, pool_id) VALUES (?, ?)`, id, poolID); err != nil {
 		t.Fatal(err)
 	}
 	e.nodes = append(e.nodes, id)

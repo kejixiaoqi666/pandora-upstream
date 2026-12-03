@@ -49,7 +49,7 @@ func (s *Service) ResetTraffic(ctx context.Context, in TrafficReset) (int64, err
 		if at.IsZero() {
 			at = s.clock()
 		}
-		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, at) != StateLive {
+		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, at) != StateLive {
 			return ErrNotLive
 		}
 		rows, err := s.repo.QuotasBySubscriptions(ctx, []uuid.UUID{m.ID}, true)

@@ -5,3 +5,7 @@
 # 本仓库没用到的上游函数不删
 ^internal/(reality|realityquic)/
 ^internal/nativewire/(shadowtls|anytls|hysteria2|tuic)/
+
+# 客户端导入器 clientinput 只被 Pandora 内核（mihomo 分支）引用，本模块没有 main 入口到达它（11-16 删了 pandora-core）；
+# 它调的出站预检因此在这里不可达，实际调用方在内核分支
+^outbound/(hy3_config|fless|fraw)\.go:.*unreachable func: Validate(HY3|Fless|Fraw)Settings$

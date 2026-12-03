@@ -25,10 +25,11 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/geoip"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 // txRunner 是 *tx.Manager 的事务入口。
@@ -47,6 +48,10 @@ type Catalog interface {
 	PlansByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Plan, error)
 	VersionsByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Version, error)
 	PricesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Price, error)
+	// GetPlan 读一个套餐的详情（含全部价格）；后台换套餐用，不存在回 catalog 的 ErrNotFound。
+	GetPlan(ctx context.Context, planID uuid.UUID) (catalogsvc.PlanDetail, error)
+	// NodeBindPlans 是这个节点挂过的独立节点商品所属的套餐；open 为真表示不限套餐（没有商品，或有没挂套餐的旧商品）。
+	NodeBindPlans(ctx context.Context, nodeID uuid.UUID) (plans []uuid.UUID, open bool, err error)
 }
 
 // Users 是 subscription 要的用户读取面；*identitysvc.Service 直接满足。
@@ -59,9 +64,11 @@ type Users interface {
 	IsDeleted(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
-// SiteSettings 是站点设置的读取面（配置名里的站点名）；*settingssvc.Service 直接满足。
+// SiteSettings 是站点设置的读取面（配置名里的站点名、旧版订阅地址的发布开关）；*settingssvc.Service 直接满足。
 type SiteSettings interface {
 	Site(ctx context.Context) (settingssvc.Site, error)
+	// SwitchEnabled 读一个降级开关（settings 进程内缓存，不是每次查库）。
+	SwitchEnabled(ctx context.Context, code string) (bool, error)
 }
 
 // Sealer 封存与解开订阅链接令牌的原文（AAD 是 CredentialAAD：用途前缀加订阅 id），也封存拉取日志里的 IP 与 UA；
@@ -84,18 +91,31 @@ type OnlineDeviceCounter interface {
 	OnlineDeviceCounts(ctx context.Context, subIDs []uuid.UUID) (map[uuid.UUID]int, error)
 }
 
+// AdminDirectory 由 auth 实现（管理员名单归 auth）：订阅主人是不是管理员，决定他的订阅能不能拿到全部在线节点
+// （admin_nodes.go）。只给名单里的用户 ID，不看账号状态（账号状态由 identity 另判）。
+type AdminDirectory interface {
+	AdminIDs(ctx context.Context) ([]uuid.UUID, error)
+}
+
 // Service 是 subscription 模块对外的唯一入口。
 type Service struct {
+	// retention 是后台「数据保留」设置（fetchlog.go 的 UseRetention）
+	retention    settingssvc.RetentionSource
 	repo         *repo.Repo
 	tx           txRunner
-	events       pluginevents.Emitter // 插件钩子出站事件，装配时注入（plugin_events.go）
+	events       webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
 	audit        auditWriter
 	settings     SiteSettings
 	catalog      Catalog
 	users        Users
 	sealer       Sealer
 	roster       RosterNotifier
-	linkNotifier LinkNotifier // 后台换链接后通知属主，UseLinkNotifier 注入（link_notify.go）
+	admins       AdminDirectory // 管理员名单，UseAdmins 注入（admin_nodes.go）
+	linkNotifier LinkNotifier   // 后台换链接后通知属主，UseLinkNotifier 注入（link_notify.go）
+	brands       ResellerBrands // 分销订阅的配置名取分销商品牌名，UseResellerBrands 注入（reseller.go）
+	notes        AdminNotes     // 「调整」表单改属主的后台备注，UseAdminNotes 注入（admin_adjust.go）
+	grantNodes   GrantNodes     // 独立节点授权要的节点事实与名单纪元，UseGrantNodes 注入（node_grants.go）
+	insiders     InsiderGroup   // 内鬼组：组内账号只下发假线路，UseInsiderGroup 注入（insider_group.go）
 	online       OnlineDeviceCounter
 	now          func() time.Time
 	rt           *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推
@@ -107,13 +127,29 @@ type Service struct {
 	prefix atomic.Pointer[string]
 	// failures 给未认证失败的拉取日志采样（fetchlog.go）。
 	failures *failureSampler
+	// revoked 给「旧链接仍被拉取」的拉取日志采样（fetchlog.go 的 recordRevoked）。
+	revoked *failureSampler
 	// extras 是拉取用的订阅附加设置与订阅域名分组的进程内快照（pull_extras.go），30 秒过期。
 	extras pullExtras
+	// covers 是伪装域名表的进程内快照（covers.go），30 秒过期。
+	covers coverCache
+	// hosts 解析伪装域名表里地址写成域名的条目（doh_resolve.go），同一域名至多每秒解析一次。
+	hosts hostResolver
+	// dohDenied 是私有 DoH 回不来的拒绝（令牌不存在、已吊销过了宽限）的进程内缓存（doh_denied.go），5 分钟过期。
+	dohDenied dohDenied
+	// planNames 是拉取路径取套餐名的进程内缓存（plan_names.go），30 秒过期。
+	planNames planNameCache
 	// scores 是订阅域名的分数（Redis，domain_scores.go）；装配时经 UseDomainScores 注入，nil 时一律按基础权重
 	scores *domainScores
+	// wm 决定订阅正文要不要加水印（watermark.go）；可选端口，nil 不加
+	wm Watermarker
 	// geo 是 IP 归属地查询（ip2region），订阅域名分数按访客的省份与运营商分桶用；装配时经 UseGeo 注入，
 	// nil 时一律只记、只读全国一级（domain_region.go）
 	geo geoLocator
+	// importRDB 是导入页统计的 Redis（import_stats.go）；nil 时不统计
+	importRDB redis.Cmdable
+	// domainsChanged 是订阅域名分组保存提交后要调的回调（装配时经 OnDomainsChanged 登记，如域名分工的主机表作废）
+	domainsChanged []func()
 }
 
 // New 构造 subscription service。catalog 一般是 catalog service，users 是 identity service，sealer 是 crypto.Keys.Sealer()。
@@ -128,6 +164,7 @@ func New(r *repo.Repo, txm *tx.Manager, audit *auditsvc.Service, settings SiteSe
 		sealer:   sealer,
 		now:      time.Now,
 		failures: newFailureSampler(failureSampleWindow, failureSamplesPerWindow),
+		revoked:  newFailureSampler(revokedSampleWindow, revokedSamplesPerWindow),
 	}
 }
 
@@ -237,7 +274,7 @@ func adminPrincipal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// actorFrom 把登录主体转成事件与流水上的操作者（后台 admin、门户 user）。
+// actorFrom 把登录主体转成事件与流水上的操作者（后台 admin、用户端 user）。
 func actorFrom(p authn.Principal) Actor {
 	id := p.UserID
 	if p.Audience == authn.AudienceAdmin {
@@ -284,10 +321,16 @@ func (s *Service) MissingPorts() []string {
 	}{
 		{"Delivery", s.deliveryReady()},
 		{"NodeSource", s.nodes != nil},
+		{"RetentionSource", s.retention != nil},
 		{"OnlineDeviceCounter", s.online != nil},
 		{"RosterNotifier", s.roster != nil},
+		{"AdminDirectory", s.admins != nil},
 		{"LinkNotifier", s.linkNotifier != nil},
-		{"PluginEvents", s.events != nil},
+		{"ResellerBrands", s.brands != nil},
+		{"AdminNotes", s.notes != nil},
+		{"GrantNodes", s.grantNodes != nil},
+		{"InsiderGroup", s.insiders != nil},
+		{"WebhookEvents", s.events != nil},
 		{"Realtime", s.rt != nil},
 		{"DomainScores", s.scores != nil},
 	} {

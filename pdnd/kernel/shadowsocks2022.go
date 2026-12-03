@@ -103,6 +103,7 @@ type ss2022Adapter struct {
 	sessions userSessions
 	limiters core.SpeedLimiters
 	online   onlineDevices
+	muxUDP   udpSessionQuota // sing-mux 里 UDP 子流的每用户会话名额（singmux.go）
 	listener net.Listener
 	packet   net.PacketConn
 	plane    DataPlane
@@ -383,4 +384,15 @@ func (a *ss2022Adapter) removeActive(conn net.Conn) {
 	a.mu.Lock()
 	delete(a.active, conn)
 	a.mu.Unlock()
+}
+
+func (a *ss2022Adapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *ss2022Adapter) usersBeforeStart() {}
+
+func (a *ss2022Adapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *ss2022Adapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
 }

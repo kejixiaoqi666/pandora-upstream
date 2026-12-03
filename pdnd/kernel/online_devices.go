@@ -33,6 +33,8 @@ type onlineDevices struct {
 // enter 登记一条来自 ip 的连接。用户设了设备上限（DeviceLimit > 0）且这是一台
 // 新设备、不同设备数已到上限时拒绝，什么也不登记；已在线的设备再来连接一律放行。
 func (d *onlineDevices) enter(user core.User, ip string) bool {
+	// 认证已经通过（哪怕下面因设备数上限拒绝）：记成「认证成功过的来源」，探测降级对它免限。
+	defaultSourceGuard.markGood(ip)
 	ip = core.DeviceKey(ip)
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -90,4 +92,65 @@ func (d *onlineDevices) snapshot() map[int64][]string {
 		out[id] = list
 	}
 	return out
+}
+
+// streamDevice 是一条长连接占着的在线设备，用法：enter 成功后 newStreamDevice，defer release。
+// 承载 UDP 的长连接（UoT）上行空闲时经 releaseIdle 先让出设备（同原生 SS UDP），再有上行时 hold 重新占，
+// 占不到返回 false。release 之后 hold 一律返回 false。方法对 nil 都是空操作（hold 返回 true）。
+type streamDevice struct {
+	online *onlineDevices
+	user   core.User
+	ip     string
+
+	mu   sync.Mutex
+	held bool
+	done bool
+}
+
+func newStreamDevice(online *onlineDevices, user core.User, ip string) *streamDevice {
+	return &streamDevice{online: online, user: user, ip: ip, held: true}
+}
+
+func (d *streamDevice) hold() bool {
+	if d == nil {
+		return true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch {
+	case d.done:
+		return false
+	case d.held:
+		return true
+	case !d.online.enter(d.user, d.ip):
+		return false
+	}
+	d.held = true
+	return true
+}
+
+// releaseIdle 在锁里调 stillIdle 复查，仍然空闲才让出：调用方先看空闲、再调这里，中间来的上行
+// （先记活跃时间、再 hold）会让复查失败，正在用的设备不被让出。
+func (d *streamDevice) releaseIdle(stillIdle func() bool) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.held && stillIdle() {
+		d.online.leave(d.user, d.ip)
+		d.held = false
+	}
+}
+
+func (d *streamDevice) release() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.held {
+		d.online.leave(d.user, d.ip)
+	}
+	d.held, d.done = false, true
 }

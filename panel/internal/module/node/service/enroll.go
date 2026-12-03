@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/module/node/repo"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/aegispanel/aegis/internal/pkg/realtime"
@@ -42,8 +43,11 @@ type EnrollInput struct {
 	RequestID    string
 	Host         EnrollHostInfo
 	AgentVersion string
-	// RemoteIP 是 gRPC 对端 IP（TCP 源地址，不读任何头）：进审计，并用来给地区、公网 IP 为空的服务器回填。
+	// RemoteIP 是对端 IP（TCP 源地址，不读任何头）：进审计与机器记录，并用来给地区、公网 IP 为空的服务器回填（ViaProxy 时不回填）。
 	RemoteIP string
+	// ViaProxy 为真表示对端可能是 CDN 边缘（WebSocket 接入，外层 TLS 可由 CDN 终结）：RemoteIP 不是节点的地址，
+	// 不回填 servers 的地区与公网 IP，否则新建节点的地址与链式落地（chainLinkHost）会指到 CDN。
+	ViaProxy bool
 }
 
 // EnrollResult 是接入结果：服务器 id、客户端证书链（PEM，叶子在前）、CA（PEM）。
@@ -60,7 +64,7 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 	if in.Token == "" || len(in.Token) > enrollTokenMaxLen || !enrollRequestIDPattern.MatchString(in.RequestID) {
 		return EnrollResult{}, ErrEnrollInvalid
 	}
-	pub, spki, err := parseNodeCSR(in.CSRDER)
+	pub, spki, err := fleetsvc.ParseNodeCSR(in.CSRDER)
 	if err != nil {
 		return EnrollResult{}, fmt.Errorf("%w: %v", ErrEnrollInvalid, err)
 	}
@@ -75,11 +79,17 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 	var res EnrollResult
 	var deny string // 只进日志的内部原因
 	// 归属地查询要读磁盘、拿解析器的全局锁，放在事务外算好，别在持有令牌行、服务器行锁时做
-	var region string
-	if in.RemoteIP != "" && s.geo != nil {
-		region = regionText(s.geo.Lookup(in.RemoteIP))
+	var regionCode, city, ipv4, ipv6 string
+	if !in.ViaProxy {
+		if in.RemoteIP != "" && s.geo != nil {
+			// 先拼成「国家 省 / 州 城市」再按后台录入同一口径规整；认不出国家就不填
+			regionCode, city = parseServerRegion(regionText(s.geo.Lookup(in.RemoteIP)))
+			if serverHasControl(city) {
+				city = ""
+			}
+		}
+		ipv4, ipv6 = enrollPublicIP(in.RemoteIP)
 	}
-	ipv4, ipv6 := enrollPublicIP(in.RemoteIP)
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		// 锁序统一为「服务器 → 令牌」（与吊销、退役、删除一致，免得互相死锁）：
 		// 先不加锁查出令牌属于哪台服务器，锁服务器行，再锁令牌行重读。令牌的 server_id 有触发器保证不变。
@@ -117,7 +127,7 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 				deny = "retry_mismatch"
 				return ErrEnrollDenied
 			}
-			res = EnrollResult{ServerID: ident.ServerID, ChainPEM: certChainPEM(ca, []byte(ident.CertPEM)), CAPEM: ca.CertPEM()}
+			res = EnrollResult{ServerID: ident.ServerID, ChainPEM: fleetsvc.CertChainPEM(ca, []byte(ident.CertPEM)), CAPEM: ca.CertPEM()}
 			return nil
 		}
 		if !tok.ExpiresAt.After(now) {
@@ -137,17 +147,28 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 			deny = "token_used"
 			return ErrEnrollDenied
 		}
-		// 重新接入：旧的有效身份与没用过的待生效身份都作废
-		oldID, superseded, err := s.repo.SupersedeIdentity(ctx, serverID, identityActive, now)
-		if err != nil {
+		// 加机器：新建一台机器（实例），已有机器的身份与会话都不动；
+		// 重新接入：用主实例（id 等于服务器 id），它旧的有效身份与没用过的待生效身份作废，别的机器不受影响
+		instanceID := serverID
+		if tok.JoinInstance {
+			if instanceID, err = s.repo.InsertInstance(ctx, serverID, in.RemoteIP, in.ViaProxy, now); err != nil {
+				return err
+			}
+		} else if err := s.repo.EnsureMainInstance(ctx, serverID, in.RemoteIP, in.ViaProxy, now); err != nil {
 			return err
 		}
-		pendingID, hadPending, err := s.repo.SupersedeIdentity(ctx, serverID, identityPending, now)
-		if err != nil {
-			return err
+		var oldID, pendingID uuid.UUID
+		var superseded, hadPending bool
+		if !tok.JoinInstance {
+			if oldID, superseded, err = s.repo.SupersedeIdentity(ctx, instanceID, identityActive, now); err != nil {
+				return err
+			}
+			if pendingID, hadPending, err = s.repo.SupersedeIdentity(ctx, instanceID, identityPending, now); err != nil {
+				return err
+			}
 		}
 		tokenID, requestID := tok.ID, in.RequestID
-		row, err := s.issueIdentity(ctx, ca, serverID, pub, identityActive, now, &tokenID, &requestID)
+		row, err := s.issueIdentity(ctx, ca, serverID, instanceID, pub, identityActive, now, &tokenID, &requestID)
 		if err != nil {
 			return err
 		}
@@ -155,9 +176,14 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 		if err := s.repo.UpdateServerHostInfo(ctx, serverID, host); err != nil {
 			return err
 		}
+		if err := s.repo.UpdateInstanceAgent(ctx, instanceID, repo.ServerAgentInfo{
+			AgentVersion: host.AgentVersion, Hostname: host.Hostname, OSName: host.OSName, Architecture: host.Architecture,
+		}); err != nil {
+			return err
+		}
 		s.serverChanged(ctx, realtime.OpUpdate, serverID)
-		if region != "" {
-			if err := s.repo.FillServerRegionIfEmpty(ctx, serverID, region); err != nil {
+		if regionCode != "" {
+			if err := s.repo.FillServerRegionIfEmpty(ctx, serverID, regionCode, city); err != nil {
 				return err
 			}
 		}
@@ -173,6 +199,8 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 		}
 		data := map[string]any{
 			"identity_id":   row.ID.String(),
+			"instance_id":   instanceID.String(),
+			"join":          tok.JoinInstance,
 			"seq":           row.Seq,
 			"request_id":    in.RequestID,
 			"agent_version": agent,
@@ -193,11 +221,11 @@ func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, err
 		}
 		if superseded {
 			// 断掉旧身份的流；新节点要等 Enroll 返回才拿到证书，不会被误断
-			tx.AfterCommit(ctx, "node:tombstone:"+serverID.String(), func(context.Context) {
-				s.tombstone(serverID, TombstoneIdentitySuperseded)
+			tx.AfterCommit(ctx, "node:tombstone:"+instanceID.String(), func(context.Context) {
+				s.tombstoneInstance(serverID, instanceID, TombstoneIdentitySuperseded)
 			})
 		}
-		res = EnrollResult{ServerID: serverID, ChainPEM: certChainPEM(ca, []byte(row.CertPEM)), CAPEM: ca.CertPEM()}
+		res = EnrollResult{ServerID: serverID, ChainPEM: fleetsvc.CertChainPEM(ca, []byte(row.CertPEM)), CAPEM: ca.CertPEM()}
 		return nil
 	})
 	if err != nil {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import type { ApiClient, ApiClientOptions } from './api'
+import type { ApiClientOptions } from './api'
 import { ApiError, createApiClient, isApiError, newIdempotencyKey, noContent, resolveApiUrl } from './api'
 import { createTokenStore } from './token'
 
@@ -27,7 +27,6 @@ function envelope(status: number, code: string, message = code, extra: Record<st
   return json(status, { error: { code, message, ...extra } })
 }
 
-const reauthRequired = () => envelope(403, 'reauth_required', '此操作需要重新验证身份')
 
 function fakeFetch(replies: Reply[]) {
   const calls: Call[] = []
@@ -87,7 +86,7 @@ describe('relative paths under the admin prefix', () => {
     expect(resolveApiUrl('v1/users/abc', 'https://panel.example/__x7Kq9mZ2__/#/users/abc?tab=orders').href).toBe(
       'https://panel.example/__x7Kq9mZ2__/v1/users/abc',
     )
-    expect(resolveApiUrl('v1/plans', 'https://portal.example/').href).toBe('https://portal.example/v1/plans')
+    expect(resolveApiUrl('v1/plans', 'https://customer.example/').href).toBe('https://customer.example/v1/plans')
   })
 
   it('appends query params and skips null / undefined', () => {
@@ -238,122 +237,6 @@ describe('idempotency keys', () => {
   })
 })
 
-describe('reauth_required', () => {
-  function reauthSetup(replies: Reply[], answer: (client: ApiClient) => Promise<boolean>) {
-    // 对话框要调 client.reauth，而 client 要在 requestReauth 之后才建好：经 env 延迟取
-    const requestReauth = vi.fn(() => answer(env.client))
-    const env = setup(replies, { requestReauth })
-    return { ...env, requestReauth }
-  }
-
-  it('asks once, swaps in the new token, then replays with the same key and body', async () => {
-    const env = reauthSetup(
-      [reauthRequired(), json(200, { access_token: 'tok-2', token_type: 'Bearer', expires_in: 2592000 }), json(200, { ok: true })],
-      async (client) => {
-        await client.reauth('correct horse')
-        return true
-      },
-    )
-    await expect(
-      env.client.post('v1/users/u1/status', ok, { idempotencyKey: true, body: { status: 'disabled' } }),
-    ).resolves.toEqual({ ok: true })
-
-    expect(env.requestReauth).toHaveBeenCalledTimes(1)
-    const [first, reauth, replay] = env.calls
-    expect(reauth).toMatchObject({ url: `${ADMIN_BASE}v1/auth/reauth`, method: 'POST', body: { password: 'correct horse' }, idempotencyKey: null })
-    expect(first!.authorization).toBe('Bearer tok-1')
-    expect(replay!.authorization).toBe('Bearer tok-2')
-    expect(replay!.idempotencyKey).toMatch(UUID_V4)
-    expect(replay!.idempotencyKey).toBe(first!.idempotencyKey)
-    expect(replay!.body).toEqual(first!.body)
-    expect(replay!.url).toBe(first!.url)
-    expect(env.tokens.get()).toBe('tok-2')
-  })
-
-  it('replays requests without a key too: the gate runs before the handler', async () => {
-    const env = reauthSetup([reauthRequired(), json(200, { ok: true })], async () => true)
-    await env.client.get('v1/users/bulk/export', ok)
-    expect(env.calls).toHaveLength(2)
-  })
-
-  it('a cancelled prompt surfaces the original reauth_required error and sends nothing more', async () => {
-    const env = reauthSetup([reauthRequired()], async () => false)
-    const error = await rejection(env.client.post('v1/users/u1/status', ok, { idempotencyKey: true, body: {} }))
-    expect(error).toMatchObject({ status: 403, code: 'reauth_required' })
-    expect(env.calls).toHaveLength(1)
-    expect(env.tokens.get()).toBe('tok-1')
-  })
-
-  it('concurrent blocked requests share one prompt and all replay', async () => {
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    const env = reauthSetup(
-      [
-        reauthRequired(),
-        reauthRequired(),
-        json(200, { access_token: 'tok-2', token_type: 'Bearer', expires_in: 1 }),
-        json(200, { ok: true }),
-        json(200, { ok: true }),
-      ],
-      async (client) => {
-        await gate
-        await client.reauth('pw')
-        return true
-      },
-    )
-    const a = env.client.post('v1/a', ok, { idempotencyKey: true, body: { n: 1 } })
-    const b = env.client.post('v1/b', ok, { idempotencyKey: true, body: { n: 2 } })
-    await vi.waitFor(() => expect(env.requestReauth).toHaveBeenCalledTimes(1))
-    release()
-    await expect(Promise.all([a, b])).resolves.toEqual([{ ok: true }, { ok: true }])
-    expect(env.requestReauth).toHaveBeenCalledTimes(1)
-    const replays = env.calls.slice(3)
-    expect(replays.every((c) => c.authorization === 'Bearer tok-2')).toBe(true)
-    const keyOf = (url: string) => env.calls.filter((c) => c.url.endsWith(url)).map((c) => c.idempotencyKey)
-    expect(new Set(keyOf('v1/a')).size).toBe(1)
-    expect(new Set(keyOf('v1/b')).size).toBe(1)
-  })
-
-  it('a request that comes back blocked after another one already re-verified replays without prompting', async () => {
-    const env = setup(
-      [
-        (call) => {
-          // 这条请求在途时，别处完成了重新验证、换了令牌
-          env.tokens.set('tok-2')
-          expect(call.authorization).toBe('Bearer tok-1')
-          return reauthRequired()
-        },
-        json(200, { ok: true }),
-      ],
-      { requestReauth: vi.fn(async () => false) },
-    )
-    await env.client.post('v1/a', ok, { idempotencyKey: true })
-    expect(env.calls[1]!.authorization).toBe('Bearer tok-2')
-  })
-
-  it('replays only once: a second reauth_required is thrown', async () => {
-    const env = reauthSetup([reauthRequired(), reauthRequired()], async () => true)
-    const error = await rejection(env.client.post('v1/a', ok, { idempotencyKey: true }))
-    expect(error.code).toBe('reauth_required')
-    expect(env.requestReauth).toHaveBeenCalledTimes(1)
-  })
-
-  it('a wrong password is a 401 for the dialog: no logout, token kept', async () => {
-    const onUnauthorized = vi.fn()
-    // 第一次 401 可能只是令牌过期：先刷新再重放，重放仍 401 才是口令错
-    const env = setup(
-      [envelope(401, 'unauthorized', '密码不正确'), refreshOk(), envelope(401, 'unauthorized', '密码不正确')],
-      { onUnauthorized },
-    )
-    const error = await rejection(env.client.reauth('wrong'))
-    expect(error).toMatchObject({ status: 401, code: 'unauthorized', message: '密码不正确' })
-    expect(env.tokens.get()).toBe('tok-2')
-    expect(onUnauthorized).not.toHaveBeenCalled()
-  })
-})
-
 function refreshOk(accessToken = 'tok-2'): Response {
   return json(200, { access_token: accessToken, token_type: 'Bearer', expires_in: 900 })
 }
@@ -416,6 +299,64 @@ describe('401 handling', () => {
     const error = await rejection(env.client.get('v1/tickets', ok))
     expect(error.code).toBe('not_found')
     expect(env.tokens.get()).toBe('tok-1')
+  })
+})
+
+// 边缘防护（Cloudflare 质询 / WAF、nginx limit_req）回的 403 / 429 没有我们的错误信封。
+// 这类响应要标成 intercepted，让页面提示「刷新页面完成人机验证」；有信封的业务 403 不能误标。
+describe('edge interception', () => {
+  const challengePage = '<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>安全验证</body></html>'
+
+  it('marks envelope-less 403 and 429 as intercepted and reports them', async () => {
+    for (const status of [403, 429]) {
+      const onIntercepted = vi.fn()
+      const env = setup([new Response(challengePage, { status, headers: { 'Content-Type': 'text/html' } })], { onIntercepted })
+      const error = await rejection(env.client.get('v1/me', ok))
+      expect(error.intercepted).toBe(true)
+      expect(error.status).toBe(status)
+      expect(onIntercepted).toHaveBeenCalledTimes(1)
+      // 仍按状态归类成 forbidden / rate_limited，别处继续按 code 分支时行为不变
+      expect(error.code).toBe(status === 403 ? 'forbidden' : 'rate_limited')
+    }
+  })
+
+  it('treats an empty-body 429 as intercepted too (some WAFs send no HTML)', async () => {
+    const env = setup([new Response('', { status: 429 })])
+    expect((await rejection(env.client.get('v1/me', ok))).intercepted).toBe(true)
+  })
+
+  it('does not mark a business 403 that carries our envelope', async () => {
+    const onIntercepted = vi.fn()
+    const env = setup([envelope(403, 'forbidden', '没有这个权限')], { onIntercepted })
+    const error = await rejection(env.client.get('v1/me', ok))
+    expect(error.intercepted).toBe(false)
+    expect(onIntercepted).not.toHaveBeenCalled()
+  })
+
+  it('does not mark 5xx, or a JSON body that is not our envelope', async () => {
+    const env = setup([new Response('upstream error', { status: 503 }), json(502, { message: 'bad gateway' })])
+    expect((await rejection(env.client.get('v1/me', ok))).intercepted).toBe(false)
+    expect((await rejection(env.client.get('v1/me', ok))).intercepted).toBe(false)
+  })
+
+  it('keeps the Cloudflare Ray ID from cf-ray; garbage or missing header gives none', async () => {
+    const page = (headers: Record<string, string>) => new Response(challengePage, { status: 403, headers: { 'Content-Type': 'text/html', ...headers } })
+    const env = setup([page({ 'cf-ray': '8A1B2C3D4E5F6A7B-HKG' }), page({ 'cf-ray': '<script>alert(1)</script>' }), page({})])
+    expect((await rejection(env.client.get('v1/me', ok))).edgeRay).toBe('8a1b2c3d4e5f6a7b')
+    expect((await rejection(env.client.get('v1/me', ok))).edgeRay).toBeUndefined()
+    expect((await rejection(env.client.get('v1/me', ok))).edgeRay).toBeUndefined()
+  })
+
+  it('a Cloudflare 502 (origin down) is not a challenge: not intercepted, ray still recorded', async () => {
+    const env = setup([new Response('<html>Bad gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html', 'cf-ray': '8a1b2c3d4e5f6a7b-HKG', server: 'cloudflare' } })])
+    const error = await rejection(env.client.get('v1/me', ok))
+    expect(error.intercepted).toBe(false)
+    expect(error.edgeRay).toBe('8a1b2c3d4e5f6a7b')
+  })
+
+  it('does not mark a 404 (ordinary missing resource) even when the body is HTML', async () => {
+    const env = setup([new Response('<html>not found</html>', { status: 404 })])
+    expect((await rejection(env.client.get('v1/me', ok))).intercepted).toBe(false)
   })
 })
 
@@ -650,6 +591,39 @@ describe('refreshSession', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
+
+  it('uses the refresh theme-boot.js already sent, once, then refreshes by itself', async () => {
+    let boot: Promise<Response> | null = Promise.resolve(refreshOk('tok-boot'))
+    const take = () => {
+      const p = boot
+      boot = null
+      return p
+    }
+    const { client, tokens, calls } = setup([refreshOk('tok-own')], { bootRefresh: take }, null)
+    expect(await client.refreshSession()).toBe(true)
+    expect(tokens.get()).toBe('tok-boot')
+    expect(calls).toHaveLength(0)
+    expect(await client.refreshSession()).toBe(true)
+    expect(tokens.get()).toBe('tok-own')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('reads the early refresh with the same rules: a rejected cookie signs out, a failed fetch is network_error', async () => {
+    const rejected = setup([], { bootRefresh: () => Promise.resolve(envelope(401, 'unauthorized')) }, null)
+    expect(await rejected.client.refreshSession()).toBe(false)
+    expect(rejected.tokens.get()).toBeNull()
+
+    const failed = setup([], { bootRefresh: () => Promise.reject(new TypeError('Failed to fetch')) }, null)
+    expect((await rejection(failed.client.refreshSession())).code).toBe('network_error')
+  })
+
+  it('stops waiting for a stalled early refresh at the timeout', async () => {
+    const tokens = createTokenStore('admin', { storage: null, events: null })
+    const fetchSpy = vi.fn()
+    const client = createApiClient({ tokens, fetch: fetchSpy, baseUrl: () => ADMIN_BASE, refreshTimeoutMs: 20, bootRefresh: () => new Promise<Response>(() => undefined) })
+    expect((await rejection(client.refreshSession())).code).toBe('network_error')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe('requestRaw', () => {
@@ -661,24 +635,82 @@ describe('requestRaw', () => {
     expect(env.calls[0]).toMatchObject({ method: 'POST', accept: 'text/csv', idempotencyKey: 'intent-1', body: {} })
   })
 
-  it('shares the reauth replay with the same idempotency key', async () => {
-    const requestReauth = vi.fn(async () => {
-      env.tokens.set('tok-2')
-      return true
-    })
-    const env = setup([reauthRequired(), new Response('a,b\n', { status: 200 })], { requestReauth })
-    const res = await env.client.requestRaw('v1/gift-cards/batches/b1/export', { method: 'POST', body: {}, idempotencyKey: true })
-    expect(await res.text()).toBe('a,b\n')
-    expect(requestReauth).toHaveBeenCalledTimes(1)
-    const [first, replay] = env.calls
-    expect(replay!.idempotencyKey).toBe(first!.idempotencyKey)
-    expect(replay!.authorization).toBe('Bearer tok-2')
-  })
-
   it('turns error envelopes into ApiError instead of handing them back', async () => {
     const env = setup([envelope(409, 'conflict', '该批次已导出，完整卡码不可再次获取')])
     const error = await rejection(env.client.requestRaw('v1/gift-cards/batches/b1/export', { method: 'POST', body: {}, idempotencyKey: true }))
     expect(error.code).toBe('conflict')
     expect(error.message).toBe('该批次已导出，完整卡码不可再次获取')
   })
+})
+
+describe('captcha_required（防御中心要求先过人机验证）', () => {
+  const captchaRequired = () => envelope(403, 'captcha_required', '请先完成人机验证')
+
+  it('asks once, then replays the original request unchanged', async () => {
+    const requestChallenge = vi.fn(async () => true)
+    const env = setup([captchaRequired(), json(200, { ok: true })], { requestChallenge })
+    await expect(env.client.post('v1/auth/login', ok, { auth: false, body: { email: 'a@example.test' } })).resolves.toEqual({ ok: true })
+    expect(requestChallenge).toHaveBeenCalledTimes(1)
+    expect(env.calls).toHaveLength(2)
+    expect(env.calls[1]!.body).toEqual(env.calls[0]!.body)
+  })
+
+  it('a cancelled prompt surfaces the original error and sends nothing more', async () => {
+    const env = setup([captchaRequired()], { requestChallenge: async () => false })
+    const error = await rejection(env.client.post('v1/auth/login', ok, { auth: false, body: {} }))
+    expect(error).toMatchObject({ status: 403, code: 'captcha_required' })
+    expect(env.calls).toHaveLength(1)
+  })
+
+  it('replays only once: a second captcha_required is thrown', async () => {
+    const requestChallenge = vi.fn(async () => true)
+    const env = setup([captchaRequired(), captchaRequired()], { requestChallenge })
+    const error = await rejection(env.client.post('v1/auth/login', ok, { auth: false, body: {} }))
+    expect(error).toMatchObject({ code: 'captcha_required' })
+    expect(requestChallenge).toHaveBeenCalledTimes(1)
+    expect(env.calls).toHaveLength(2)
+  })
+
+  it('without a handler the error is thrown as is', async () => {
+    const env = setup([captchaRequired()])
+    const error = await rejection(env.client.get('v1/me', ok))
+    expect(error).toMatchObject({ code: 'captcha_required' })
+  })
+})
+
+describe('multipart upload', () => {
+  it('sends FormData untouched: no JSON Content-Type (the browser adds the boundary), Bearer still attached', async () => {
+    const seen: RequestInit[] = []
+    const tokens = createTokenStore('customer', { storage: null, events: null })
+    tokens.set('tok-up')
+    const client = createApiClient({
+      tokens,
+      baseUrl: () => 'https://panel.example/',
+      fetch: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push(init ?? {})
+        return json(201, { ok: true })
+      }) as typeof fetch,
+    })
+    const form = new FormData()
+    form.append('file', new Blob(['x'], { type: 'image/png' }), 'a.png')
+    await client.post('v1/support/attachments', ok, { body: form })
+    const headers = new Headers(seen[0]!.headers)
+    expect(seen[0]!.body).toBe(form)
+    expect(headers.get('Content-Type')).toBeNull()
+    expect(headers.get('Authorization')).toBe('Bearer tok-up')
+  })
+})
+
+describe('错误信封的重试提示', () => {
+ it('保留 retryable 与 retry_after，不因可重试提示自动重发写请求', async () => {
+  const { client, calls } = setup([envelope(429, 'rate_limited', '请稍后再试', { retryable: true, retry_after: 30 })])
+  const error = await rejection(client.post('v1/users/bulk/generate', ok, { body: {} }))
+  expect(error).toMatchObject({ retryable: true, retryAfterSeconds: 30 })
+  expect(calls).toHaveLength(1)
+ })
+ it('保留不可重试的 false，旧信封未带时不伪造', async () => {
+  const { client } = setup([envelope(409, 'conflict', '请刷新', { retryable: false }), envelope(422, 'validation_failed', '请修改')])
+  expect(await rejection(client.post('v1/users/bulk/generate', ok))).toMatchObject({ retryable: false })
+  expect((await rejection(client.post('v1/users/bulk/generate', ok))).retryable).toBeUndefined()
+ })
 })

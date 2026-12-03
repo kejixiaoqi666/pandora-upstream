@@ -75,7 +75,7 @@ function ReviewEntryRow({ entry: e, onDialog }: { entry: ReviewEntry; onDialog: 
       value={formatMoney(e.amount)}
       actions={
         <>
-          {e.review_source !== 'account_deleted' && (
+          {e.review_source !== 'account_deleted' && e.review_source !== 'order_refunded' && (
             <Button size="sm" onClick={() => onDialog({ kind: 'approve', entry: e })}>
               通过
             </Button>

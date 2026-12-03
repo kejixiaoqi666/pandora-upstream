@@ -110,8 +110,8 @@ func (s *Service) nodeListExtrasFor(ctx context.Context, rows []repo.NodeListRow
 		if row.ServerID != nil {
 			serverIDs = append(serverIDs, *row.ServerID)
 		}
-		if row.PoolID != nil {
-			poolIDs = append(poolIDs, *row.PoolID)
+		for _, p := range listPools(row) {
+			poolIDs = append(poolIDs, p.ID)
 		}
 	}
 	serverIDs = dedupeUUIDs(serverIDs)
@@ -206,14 +206,25 @@ func nodeRowFromList(row repo.NodeListRow, now time.Time, detail bool, x nodeLis
 	hb := row.ServerLastHeartbeatAt
 	stale := hb == nil || now.Sub(*hb) >= NodeStaleAfter
 
-	poolActive := row.PoolID != nil && row.PoolStatus != nil && *row.PoolStatus == "active"
+	pools := listPools(row)
+	poolActive := false
+	poolBound := false
+	var grantedPlans []string
+	for _, p := range pools {
+		if p.Status == "active" {
+			poolActive = true
+		}
+		if names := x.livePlans[p.ID]; len(names) > 0 {
+			poolBound = true
+			for _, n := range names {
+				if !slices.Contains(grantedPlans, n) {
+					grantedPlans = append(grantedPlans, n)
+				}
+			}
+		}
+	}
 	everSeen := hb != nil
 	beatFresh := everSeen && now.Sub(*hb) < nodeDeliveryFreshWindow
-
-	poolBound := false
-	if row.PoolID != nil {
-		poolBound = len(x.livePlans[*row.PoolID]) > 0
-	}
 
 	var desired *string
 	if sha, ok := x.desired[row.ID]; ok {
@@ -223,7 +234,7 @@ func nodeRowFromList(row repo.NodeListRow, now time.Time, detail bool, x nodeLis
 	facts := nodeDeliveryFacts{
 		Bound:           row.ServerID != nil,
 		Serving:         row.ServingStatus,
-		Pooled:          row.PoolID != nil,
+		Pooled:          len(pools) > 0,
 		PoolActive:      poolActive,
 		PoolBound:       poolBound,
 		EverSeen:        everSeen,
@@ -240,42 +251,45 @@ func nodeRowFromList(row repo.NodeListRow, now time.Time, detail bool, x nodeLis
 	}
 
 	nr := NodeRow{
-		ID:                row.ID,
-		NodeNo:            row.NodeNo,
-		RowVersion:        row.RowVersion,
-		Name:              row.Name,
-		ServingStatus:     row.ServingStatus,
-		ServerID:          row.ServerID,
-		ServerName:        row.ServerName,
-		PoolID:            row.PoolID,
-		PoolName:          row.PoolName,
-		AgentVersion:      row.AgentVersion,
-		Hostname:          row.Hostname,
-		PublicIPv4:        row.PublicIPv4,
-		CPUCores:          row.CPUCores,
-		MemoryMB:          row.MemoryMB,
-		DiskGB:            row.DiskGB,
-		LastHeartbeatAt:   hb,
-		Stale:             stale,
-		Delivered:         delivered,
-		DeliveryNote:      note,
-		CreatedAt:         row.CreatedAt,
-		Movable:           nodeMovableState(row.ServingStatus),
-		NodeType:          row.NodeType,
-		ServerHost:        row.ServerHost,
-		ServerPort:        row.ServerPort,
-		DisplayName:       row.DisplayName,
-		CountryCode:       row.CountryCode,
-		SortOrder:         row.SortOrder,
-		EffectiveState:    eff,
-		LastApplyFailure:  fail,
-		RuntimeStatus:     row.RuntimeStatus,
-		RuntimeReason:     row.RuntimeReason,
-		RuntimeStateAt:    row.RuntimeStateAt,
-		RuntimeReasonNode: row.RuntimeReasonNode,
-		DeliveryDegraded:  nodeDegraded(row),
-		GrantedPlans:      []string{},
-		Tags:              decodeNodeTags(row.Tags),
+		ID:                  row.ID,
+		NodeNo:              row.NodeNo,
+		RowVersion:          row.RowVersion,
+		Name:                row.Name,
+		ServingStatus:       row.ServingStatus,
+		ServerID:            row.ServerID,
+		AllowStandaloneSale: row.AllowStandaloneSale,
+		RelayOnly:           row.RelayOnly,
+		ServerName:          row.ServerName,
+		Pools:               pools,
+		AgentVersion:        row.AgentVersion,
+		Hostname:            row.Hostname,
+		PublicIPv4:          row.PublicIPv4,
+		CPUCores:            row.CPUCores,
+		MemoryMB:            row.MemoryMB,
+		DiskGB:              row.DiskGB,
+		LastHeartbeatAt:     hb,
+		Stale:               stale,
+		Delivered:           delivered,
+		DeliveryNote:        note,
+		CreatedAt:           row.CreatedAt,
+		Movable:             nodeMovableState(row.ServingStatus),
+		NodeType:            row.NodeType,
+		ServerHost:          row.ServerHost,
+		ServerPort:          row.ServerPort,
+		DisplayName:         row.DisplayName,
+		CountryCode:         row.CountryCode,
+		City:                nodeCity(row),
+		SortOrder:           row.SortOrder,
+		EffectiveState:      eff,
+		LastApplyFailure:    fail,
+		RuntimeStatus:       row.RuntimeStatus,
+		RuntimeReason:       row.RuntimeReason,
+		RuntimeStateAt:      row.RuntimeStateAt,
+		RuntimeReasonNode:   row.RuntimeReasonNode,
+		DeliveryDegraded:    nodeDegraded(row),
+		GrantedPlans:        []string{},
+		Tags:                decodeNodeTags(row.Tags),
+		SpeedLimitKbps:      row.SpeedLimitKbps,
 		Traffic: NodeTrafficLimit{
 			LimitBytes: row.TrafficLimitBytes,
 			ResetDay:   row.TrafficResetDay,
@@ -295,6 +309,14 @@ func nodeRowFromList(row repo.NodeListRow, now time.Time, detail bool, x nodeLis
 			ErrorDetail: row.CertErrorDetail,
 			NextAttempt: row.CertNextAttemptAt,
 			ReportedAt:  *row.CertStateAt,
+		}
+	}
+	if row.RealityCheckedAt != nil {
+		// 库里 nodes_reality_state_shape 保证有检测时间就有其余结果列
+		nr.RealityTarget = &NodeRealityState{
+			CheckedAt: *row.RealityCheckedAt, ErrorCode: row.RealityErrorCode,
+			TLS13: valueOf(row.RealityTLS13), HybridOK: valueOf(row.RealityHybridOK), H2: valueOf(row.RealityH2),
+			Group: valueOf(row.RealityGroup), HandshakeMS: valueOf(row.RealityHandshakeMS),
 		}
 	}
 
@@ -317,10 +339,9 @@ func nodeRowFromList(row repo.NodeListRow, now time.Time, detail bool, x nodeLis
 			nr.IdentitySerial = &v
 		}
 	}
-	if row.PoolID != nil {
-		if names, ok := x.livePlans[*row.PoolID]; ok && len(names) > 0 {
-			nr.GrantedPlans = slices.Clone(names)
-		}
+	if len(grantedPlans) > 0 {
+		slices.Sort(grantedPlans)
+		nr.GrantedPlans = grantedPlans
 	}
 
 	if detail {
@@ -345,4 +366,41 @@ func nodeRowFromList(row repo.NodeListRow, now time.Time, detail bool, x nodeLis
 		}
 	}
 	return nr
+}
+
+// listPools 解出列表行里节点所属的权限组（读库已按名称排序）；库里写的是合法 JSON，解不出来当没有。
+func listPools(row repo.NodeListRow) []NodePoolRef {
+	out := []NodePoolRef{}
+	if row.Pools == "" || row.Pools == "[]" {
+		return out
+	}
+	var raw []struct {
+		ID     uuid.UUID `json:"id"`
+		Name   string    `json:"name"`
+		Status string    `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(row.Pools), &raw); err != nil {
+		return out
+	}
+	for _, p := range raw {
+		out = append(out, NodePoolRef{ID: p.ID, Name: p.Name, Status: p.Status})
+	}
+	return out
+}
+
+// valueOf 取指针的值，nil 取零值。
+func valueOf[T any](p *T) T {
+	var zero T
+	if p != nil {
+		return *p
+	}
+	return zero
+}
+
+// nodeCity 是节点显示用的城市：所在服务器的地区代码与节点的国家代码相同时取服务器的城市，否则空串。
+func nodeCity(row repo.NodeListRow) string {
+	if row.CountryCode == nil || row.ServerRegionCode == nil || row.ServerCity == nil || *row.CountryCode != *row.ServerRegionCode {
+		return ""
+	}
+	return *row.ServerCity
 }

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 )
 
 // outItem 是队列里的一条；配置与名单被新的取代时原地换掉内容（位置不变）。
@@ -23,17 +25,44 @@ type outItem struct {
 	plain bool
 }
 
-// Session 是一台服务器的一条在途控制流。传输层：Next 取要发的消息，Handle* 交收到的消息，结束时 Close。
+// Session 是一台服务器下一台机器（实例）的一条在途控制流。传输层：Next 取要发的消息，Handle* 交收到的消息，结束时 Close。
 type Session struct {
 	m        *Sessions
 	serverID uuid.UUID
-	id       string
-	features []string
-	delta    bool
+	// instanceID 是这条流属于哪台机器；没分实例的老路径（测试、Open）等于服务器 id
+	instanceID uuid.UUID
+	id         string
+	features   []string
+	delta      bool
 	// upgrade 是建流时由 Hello 定下的升级事实（session_upgrade.go），会话期间不变，读不加锁
-	upgrade SessionUpgradeInfo
+	upgrade fleetsvc.SessionUpgradeInfo
+	// transport 是这条流走的通道（Hello.Transport：TransportGRPC 等），会话期间不变，读不加锁
+	transport string
+	// configuredTransports 是建流时由 Hello 定下的节点已配置通道；会话期间不变，读不加锁。
+	configuredTransports []string
+	// dnsProviders、dnsKnown 是建流时由 Hello 定下的节点端 DNS 托管商清单（session_dns.go），会话期间不变，读不加锁
+	dnsProviders map[string]bool
+	dnsKnown     bool
+	// defenseV1 是建流时协商出的 defense_v1（会话期间不变）；defenseSent 是已发给节点的开关修订号（持 mu 读写）。
+	defenseV1 bool
+	// accessV1 是建流时协商出的 access_v1（会话期间不变；面板没装配入账端口就不会协商）；
+	// accessOffered 是节点在 Hello 里声明了 access_v1（开关切换后据此判断这条流要不要重连重新协商）。
+	accessV1, accessOffered bool
+	// auditV1 是建流时协商出的 audit_v1（会话期间不变；面板没装配审计端口就不会协商）
+	auditV1 bool
+	// accessGen 是建流读开关前记下的 Sessions.accessGen（会话期间不变）。
+	accessGen   uint64
+	defenseSent int64
+	// rulesSent 是已发给节点的规则包序号（持 mu 读写）。
+	rulesSent int64
+	// ruleSetsV1 是建流时协商出的 rule_sets_v1（会话期间不变）；ruleSetsSent 是节点已有或已发出的分流规则集摘要（持 mu 读写），
+	// 只在节点回执 rule_set_missing 时删掉对应的几份（重发）。
+	ruleSetsV1   bool
+	ruleSetsSent map[string]bool
 
 	mu sync.Mutex
+	// dnsWarned 记着已就哪份配置警告过「节点端不含所选托管商」（节点 id → 摘要）
+	dnsWarned map[uuid.UUID]string
 	// 发送队列；plain 是其中普通消息的条数（配置与名单按节点合并，条数以节点数为界，不计入上限）
 	items   []*outItem
 	plain   int
@@ -47,15 +76,21 @@ type Session struct {
 	done chan struct{}
 
 	// 下发状态（session_roster.go）
-	cfgSeq, usersSeq uint64
+	cfgSeq, usersSeq              uint64
+	lastUsersAck                  time.Duration
+	lastUsersAckAt, lastTrafficAt time.Time
 	// cfgWant 是节点在收完已排队配置后会有的配置（节点 id → 摘要）；cfgSent 是已发出（或 Hello 时已一致）的
 	cfgWant, cfgSent map[uuid.UUID]string
-	nodes            map[uuid.UUID]*rosterState
+	// cfgSentSets 是已发出的配置里各节点文档引用的规则集（rule_set_missing 时按它重发）
+	cfgSentSets map[uuid.UUID][]RuleSetData
+	nodes       map[uuid.UUID]*rosterState
+	// groups 是最近一拍心跳报的出站组成员健康（session_groups.go）
+	groups []NodeGroupMember
 }
 
-func newSession(m *Sessions, serverID uuid.UUID, id string, h Hello) *Session {
+func newSession(ctx context.Context, m *Sessions, serverID uuid.UUID, id string, h Hello) *Session {
 	s := &Session{
-		m: m, serverID: serverID, id: id,
+		m: m, serverID: serverID, instanceID: serverID, id: id,
 		rosters: map[uuid.UUID]*outItem{},
 		wake:    make(chan struct{}, 1),
 		done:    make(chan struct{}),
@@ -69,11 +104,34 @@ func newSession(m *Sessions, serverID uuid.UUID, id string, h Hello) *Session {
 		}
 	}
 	s.delta = slices.Contains(s.features, FeatureUsersDelta)
-	s.upgrade = SessionUpgradeInfo{
+	s.defenseV1 = slices.Contains(s.features, FeatureDefenseV1)
+	s.ruleSetsV1 = slices.Contains(s.features, FeatureRuleSets)
+	s.ruleSetsSent = map[string]bool{}
+	if s.ruleSetsV1 {
+		for _, sha := range h.RuleSetSHA256 {
+			s.ruleSetsSent[sha] = true
+		}
+	}
+	s.accessOffered = slices.Contains(h.Features, FeatureAccessV1)
+	m.mu.Lock()
+	s.accessGen = m.accessGen
+	m.mu.Unlock()
+	if ab, ok := m.b.(AccessBackend); ok && s.accessOffered && ab.AccessEnabled(ctx) {
+		s.features = append(s.features, FeatureAccessV1)
+		s.accessV1 = true
+	}
+	if ab, ok := m.b.(AuditBackend); ok && slices.Contains(h.Features, FeatureAudit) && ab.AuditEnabled() {
+		s.features = append(s.features, FeatureAudit)
+		s.auditV1 = true
+	}
+	s.dnsProviders, s.dnsKnown = parseDNSProviders(h.Features)
+	s.upgrade = fleetsvc.SessionUpgradeInfo{
 		UpgradeV1:   slices.Contains(s.features, FeatureUpgradeV1),
 		BuildSerial: h.BuildSerial,
 		Arch:        strings.ToLower(strings.TrimSpace(h.Host.Arch)),
 	}
+	s.transport = h.Transport
+	s.configuredTransports = slices.Clone(h.ConfiguredTransports)
 	for id, sha := range h.AppliedConfigs {
 		s.cfgWant[id] = sha
 		s.cfgSent[id] = sha
@@ -136,9 +194,21 @@ func (s *Session) enqueue(msg Outbound) bool {
 }
 
 // putConfigLocked 排一份全量配置；队列里还有没发出的配置就原地换掉。
+// 配置引用到、节点还没有的规则集挂在同一条上，传输层先发规则集再发配置（替换时按新配置重算）。
 func (s *Session) putConfigLocked(msg Outbound, cfg map[uuid.UUID]string) {
 	if !s.acceptingLocked() {
 		return
+	}
+	msg.Config.RuleSets = nil
+	if s.ruleSetsV1 {
+		for _, d := range msg.Config.Nodes {
+			for _, rs := range d.RuleSets {
+				if !s.ruleSetsSent[rs.SHA256] && !slices.ContainsFunc(msg.Config.RuleSets, func(x RuleSetData) bool { return x.SHA256 == rs.SHA256 }) {
+					msg.Config.RuleSets = append(msg.Config.RuleSets, rs)
+				}
+			}
+		}
+		slices.SortFunc(msg.Config.RuleSets, func(a, b RuleSetData) int { return strings.Compare(a.SHA256, b.SHA256) })
 	}
 	if s.cfgItem != nil {
 		s.cfgItem.msg, s.cfgItem.cfg = msg, cfg
@@ -277,11 +347,24 @@ func (s *Session) onDequeueLocked(it *outItem) {
 		s.closeLocked(s.termErr)
 	case it.plain:
 		s.plain--
+		// 补发的规则集（resendRuleSets）出队即记为节点已有
+		for _, rs := range it.msg.RuleSets {
+			s.ruleSetsSent[rs.SHA256] = true
+		}
 	case it.msg.Kind == OutConfig:
 		if s.cfgItem == it {
 			s.cfgItem = nil
 		}
 		s.cfgSent = it.cfg
+		s.cfgSentSets = map[uuid.UUID][]RuleSetData{}
+		for _, d := range it.msg.Config.Nodes {
+			if len(d.RuleSets) > 0 {
+				s.cfgSentSets[d.NodeID] = d.RuleSets
+			}
+		}
+		for _, rs := range it.msg.Config.RuleSets {
+			s.ruleSetsSent[rs.SHA256] = true
+		}
 	case it.msg.Roster != nil:
 		id := it.msg.Roster.NodeID
 		if s.rosters[id] == it {
@@ -289,6 +372,11 @@ func (s *Session) onDequeueLocked(it *outItem) {
 		}
 		if st := s.nodes[id]; st != nil {
 			st.shiftSent(it.msg.Roster, s.m.now(), s.removedGrace())
+			// needFull 期间排的只会是全量（confirmed 为空）。节点已在发出的配置里时出队的全量才补得上丢掉的名单；
+			// 不在时它只落进节点端的占位节点，下一份不含它的配置会删掉
+			if _, inCfg := s.cfgSent[id]; st.needFull && inCfg {
+				st.needFull = false
+			}
 		}
 	}
 }

@@ -2,14 +2,15 @@
 # 真 nginx 上验 JSON 错误页（http 级 map $uri $pandora_api + error_page 502 + 命名 location @pandora_502）：
 # 用 render-nginx.sh 渲染正式模板、装进系统 nginx（Debian / Ubuntu 的 nginx 包），面板不起，
 # 9000 / 9001 上没人听，nginx 连上游被拒 → 502：
-#   - 门户 API（/v1/…）与后台 API（/<后台前缀>/v1/…，rewrite 去前缀之后）回与面板同形的 JSON 信封，
+#   - 用户端 API（/v1/…）与后台 API（/<后台前缀>/v1/…，rewrite 去前缀之后）回与面板同形的 JSON 信封，
 #     带 Cache-Control: no-store 与 nosniff，request_id 是 nginx 的 $request_id；
 #   - 回环运维入口 127.0.0.1:9080 与主 443 server 同一个 server 块，两边都验；
-#   - 非 API 路径（门户首页、后台首页）仍回 nginx 默认的 502 HTML 页；
+#   - 非 API 路径（用户端首页、后台首页）仍回 nginx 默认的 502 HTML 页；
 #   - 带扩展名的 API 路径（/v1/probe.html）也是 application/json（命名 location 里 types { } 清空了扩展名映射）；
 #   - 请求体超过 client_max_body_size 回 413 信封，认证路径连打超过 burst 回 429 信封；
 #   - 边缘的 /readyz、/healthz 回 403；80 上面板域名 308 跳 https，未知 Host 断开（444）；
-#   - 缺省信任表不采信客户端自填的 X-Real-IP / CF-Connecting-IP（访问日志记 TCP 对端）。
+#   - 缺省信任表不采信客户端自填的 X-Real-IP / CF-Connecting-IP（访问日志记 TCP 对端）；
+#   - 后台构建产物 /<后台前缀>/assets/ 不限速（连打 100 次没有 429，对照：后台接口会 429）、只放 GET。
 # render-nginx_test.sh 只核渲染出的文本，本测试核真 nginx 的行为（map 与命名 location 的求值、
 # location 匹配优先级、types { } 后的 Content-Type、real_ip 模块）。删 Docker 装法前这些由
 # panel-docker.yml 的 compose 栈顺带实测（10-21 挪到这里）。
@@ -103,19 +104,19 @@ loop='http://127.0.0.1:9080'
 tls=(-k --resolve "$domain:443:127.0.0.1")
 
 fetch 502 application/json "$loop/v1/site-config"
-assert_envelope '回环入口 门户 API /v1/site-config → 502 信封'
+assert_envelope '回环入口 用户端 API /v1/site-config → 502 信封'
 
 fetch 502 application/json "$loop/$admin_path/v1/dashboard"
 assert_envelope '回环入口 后台 API /<前缀>/v1/dashboard → 502 信封'
 
 fetch 502 application/json "${tls[@]}" "https://$domain/v1/site-config"
-assert_envelope '443 门户 API /v1/site-config → 502 信封'
+assert_envelope '443 用户端 API /v1/site-config → 502 信封'
 
 fetch 502 application/json "${tls[@]}" "https://$domain/$admin_path/v1/dashboard"
 assert_envelope '443 后台 API /<前缀>/v1/dashboard → 502 信封'
 
 fetch 502 text/html "$loop/"
-printf 'ok  %s\n' '回环入口 门户首页 / → nginx 默认 502 页'
+printf 'ok  %s\n' '回环入口 用户端首页 / → nginx 默认 502 页'
 
 fetch 502 text/html "$loop/$admin_path/"
 printf 'ok  %s\n' '回环入口 后台首页 /<前缀>/ → nginx 默认 502 页'
@@ -158,5 +159,21 @@ fetch 502 application/json -H 'X-Real-IP: 203.0.113.7' -H 'CF-Connecting-IP: 203
 last="$(tail -n 1 /var/log/nginx/pandora-access.log)"
 [[ "$last" == "127.0.0.1 - "* ]] || die "访问日志应记 TCP 对端 127.0.0.1，实际：${last%% *}"
 printf 'ok  %s\n' '缺省不采信 X-Real-IP / CF-Connecting-IP / X-Forwarded-For'
+
+# 后台构建产物（/<前缀>/assets/）不套 limit_req：冷启动连空闲预取约 90 个请求，同一来源连打 100 次一次 429 都不能有
+# （面板没起，都是 502）；只放 GET / HEAD。对照：同一来源连打后台接口，突发 60 用完就回 429，说明这台 nginx 上的限速
+# 确实生效，上面的「不限速」不是测不出来
+for i in $(seq 1 100); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$loop/$admin_path/assets/chunk-$i.js")"
+  [[ "$code" == 502 ]] || die "后台构建产物第 $i 个请求回 $code，应是 502（不该被限速成 429）"
+done
+fetch 403 text/html -X POST "$loop/$admin_path/assets/chunk-1.js"
+saw429=0
+for _ in $(seq 1 100); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$loop/$admin_path/v1/dashboard")"
+  if [[ "$code" == 429 ]]; then saw429=1; break; fi
+done
+[[ "$saw429" -eq 1 ]] || die "对照：后台接口连打 100 次没有 429，限速没生效，构建产物不限速的检查不成立"
+printf 'ok  %s\n' '后台构建产物连打 100 次不被限速、只放 GET；同样连打后台接口会 429'
 
 echo "nginx error pages: all checks passed"

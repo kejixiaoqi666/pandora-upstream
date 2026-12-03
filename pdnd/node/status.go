@@ -36,6 +36,7 @@ const (
 
 // runtime 是这个节点要上报的运行状态。
 func (n *Node) runtime(now time.Time) *nodev1.NodeRuntime {
+	fileNotAfter := n.fileCertNotAfter()
 	rt := &nodev1.NodeRuntime{NodeId: n.id}
 	var reason string
 	switch {
@@ -48,14 +49,14 @@ func (n *Node) runtime(now time.Time) *nodev1.NodeRuntime {
 	case n.fromCache:
 		rt.Status = nodev1.RuntimeStatus_RUNTIME_STATUS_DEGRADED
 		reason = reasonServingCached
-	case n.certExpired(now):
+	case n.certExpired(now, fileNotAfter):
 		rt.Status = nodev1.RuntimeStatus_RUNTIME_STATUS_DEGRADED
 		reason = core.ReasonCertExpired
 	default:
 		rt.Status = nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING
 	}
 	rt.Reason, rt.ReasonNodeId = splitPortReason(reason)
-	rt.Cert = n.certStatus()
+	rt.Cert = n.certStatus(fileNotAfter)
 	return rt
 }
 
@@ -112,6 +113,12 @@ func (s *Server) sendHeartbeat() {
 			continue
 		}
 		rt := n.runtime(s.clock())
+		rt.RealityTarget = s.realityStatus(n)
+		if n.started {
+			for _, g := range s.kernel.GroupHealth(n.tag) {
+				rt.OutboundGroups = append(rt.OutboundGroups, &nodev1.OutboundGroupMember{Group: g.Group, Member: g.Member, Up: g.Up})
+			}
+		}
 		if rt.Status != nodev1.RuntimeStatus_RUNTIME_STATUS_RUNNING {
 			n.log.Warn("节点降级运行", "状态", rt.Status.String(), "原因", rt.Reason, "err", n.lastApplyErr)
 		}

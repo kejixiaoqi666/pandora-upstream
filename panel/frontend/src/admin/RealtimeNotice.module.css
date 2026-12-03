@@ -1,0 +1,35 @@
+/* 实时断开提示：主区顶部一条窄条，随页面滚动吸顶（窄屏吸在 52 高的顶栏下面） */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 32px;
+  background: var(--warn-soft);
+  border-bottom: 1px solid var(--warn-line);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--warn);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 959px) {
+  .bar {
+    top: 52px;
+    padding: 8px 16px;
+  }
+}

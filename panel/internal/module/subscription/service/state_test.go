@@ -22,7 +22,7 @@ func TestStateAt(t *testing.T) {
 		{"到期恰等于 now", StatusActive, now, nil, StateRevivable},
 	}
 	for _, tc := range cases {
-		if got := StateAt(tc.status, tc.end, tc.closed, now); got != tc.want {
+		if got := StateAt(tc.status, tc.end, tc.closed, false, now); got != tc.want {
 			t.Fatalf("%s: got %s want %s", tc.name, got, tc.want)
 		}
 		s := Subscription{Status: tc.status, PeriodEnd: tc.end, RenewalClosedAt: tc.closed}

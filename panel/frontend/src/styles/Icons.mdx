@@ -1,0 +1,23 @@
+import { Meta, IconGallery, IconItem } from '@storybook/addon-docs/blocks'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Add01Icon, Copy01Icon, Delete02Icon, MoreHorizontalIcon, Search01Icon, Settings01Icon } from '@hugeicons-pro/core-stroke-rounded'
+
+<Meta title="设计规范/图标" />
+
+# 图标
+
+- 图标库只用 Hugeicons Pro 的 stroke-rounded 一套（`@hugeicons-pro/core-stroke-rounded`，私有源，令牌 `HUGEICONS_NPM_TOKEN`）。构建时把用到的图标打进产物，运行时不外取。
+- 用 `@hugeicons/react` 的 `HugeiconsIcon` 渲染：按钮里 15px，菜单和行内 16px，线宽 1.6。
+- 颜色跟文字走（`currentColor`），不单独给色值。
+- 图标是装饰时 `aria-hidden`，意思由文字承担；只有图标的按钮用 `IconButton`，`label` 必填。
+- `ui/icons.tsx` 里有 5 个内置的小图标（勾、下拉、关闭、显示、隐藏），给 ui 内部用，不另找。
+- 地区旗帜不是图标：见「显示规范 / Region」，走单独的 SVG 雪碧图。
+
+<IconGallery>
+  <IconItem name="Add01Icon 新建"><HugeiconsIcon icon={Add01Icon} size={20} strokeWidth={1.6} /></IconItem>
+  <IconItem name="Delete02Icon 删除"><HugeiconsIcon icon={Delete02Icon} size={20} strokeWidth={1.6} /></IconItem>
+  <IconItem name="MoreHorizontalIcon 更多"><HugeiconsIcon icon={MoreHorizontalIcon} size={20} strokeWidth={1.6} /></IconItem>
+  <IconItem name="Search01Icon 搜索"><HugeiconsIcon icon={Search01Icon} size={20} strokeWidth={1.6} /></IconItem>
+  <IconItem name="Copy01Icon 复制"><HugeiconsIcon icon={Copy01Icon} size={20} strokeWidth={1.6} /></IconItem>
+  <IconItem name="Settings01Icon 设置"><HugeiconsIcon icon={Settings01Icon} size={20} strokeWidth={1.6} /></IconItem>
+</IconGallery>

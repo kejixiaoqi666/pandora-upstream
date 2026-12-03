@@ -45,7 +45,7 @@ func TestResolve_优先IPv4(t *testing.T) {
 		netip.MustParseAddr("5.6.7.8"),
 	}}
 	d := NewDirect("direct", StrategyPreferIPv4, r)
-	got, err := d.resolve(context.Background(), "x.example")
+	got, err := d.ResolveDomain(context.Background(), "x.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestResolve_优先IPv6(t *testing.T) {
 		netip.MustParseAddr("2001:db8::1"),
 	}}
 	d := NewDirect("direct", StrategyPreferIPv6, r)
-	got, _ := d.resolve(context.Background(), "x.example")
+	got, _ := d.ResolveDomain(context.Background(), "x.example")
 	if got[0].Is4() {
 		t.Errorf("v6 没有排在前面: %v", got)
 	}
@@ -78,7 +78,7 @@ func TestResolve_优先IPv6(t *testing.T) {
 func TestResolve_only是硬限定(t *testing.T) {
 	r := stubResolver{"v6only.example": {netip.MustParseAddr("2001:db8::1")}}
 	d := NewDirect("direct", StrategyIPv4Only, r)
-	if _, err := d.resolve(context.Background(), "v6only.example"); err == nil {
+	if _, err := d.ResolveDomain(context.Background(), "v6only.example"); err == nil {
 		t.Error("ipv4_only 下纯 v6 域名应当失败，而不是回落到 v6")
 	}
 }

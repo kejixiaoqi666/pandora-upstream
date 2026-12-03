@@ -268,6 +268,19 @@
   align-items: start;
 }
 
+.grid3 {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr);
+  gap: 10px var(--space-12);
+  align-items: start;
+}
+
+@media (max-width: 639px) {
+  .grid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .span2 {
   grid-column: span 2;
 }
@@ -301,9 +314,9 @@
 .ruleRow {
   display: grid;
   grid-template-areas:
-    'no kind value out note tools'
-    '. err err err err err';
-  grid-template-columns: 20px 120px minmax(0, 1fr) 160px minmax(0, 120px) auto;
+    'no kind value out audit note tools'
+    '. err err err err err err';
+  grid-template-columns: 20px 120px minmax(0, 1fr) 160px 110px minmax(0, 120px) auto;
   gap: 4px 8px;
   align-items: center;
   padding: 8px 10px;
@@ -339,6 +352,10 @@
 
 .rOut {
   grid-area: out;
+}
+
+.rAudit {
+  grid-area: audit;
 }
 
 .rNote {
@@ -380,6 +397,7 @@
       'no kind tools'
       '. value value'
       '. out out'
+      '. audit audit'
       '. err err';
     grid-template-columns: 20px minmax(0, 1fr) auto;
   }
@@ -399,9 +417,9 @@
 
 .outboundRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 140px auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px var(--space-12);
-  align-items: end;
+  align-items: start;
   margin-bottom: 8px;
   padding: 10px;
   border-radius: var(--radius-md);
@@ -483,3 +501,76 @@
   font-size: var(--fs-caption);
 }
 
+
+/* 换机向导：逐节点核对旧新地址，手机上地址改为单列 */
+.cutoverForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.cutoverTargetFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+
+.cutoverNodes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.cutoverNode {
+  padding: var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.cutoverHosts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+  margin-top: var(--space-8);
+}
+
+.cutoverWarning {
+  padding: var(--space-12);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
+  color: var(--text-2);
+}
+
+@media (max-width: 639px) {
+  .cutoverHosts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 机器行的能力清单：缺项时折叠，展开逐项写原因与影响 */
+.caps > summary {
+  width: fit-content;
+  color: var(--warn);
+  cursor: pointer;
+}
+
+.caps > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-tag);
+}
+
+.caps > ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: var(--space-8) 0 0;
+  padding-left: var(--space-16);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  overflow-wrap: anywhere;
+}

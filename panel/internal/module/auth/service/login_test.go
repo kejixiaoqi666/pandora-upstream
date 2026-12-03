@@ -115,6 +115,29 @@ func TestLoginIAM006(t *testing.T) {
 	}
 }
 
+// IAM-006（用户 11-30 定恢复）：用户端与后台，没注册、口令错、管理账号登用户端对外完全一样：同码同文案。
+func TestLoginUniformCredentialErrors(t *testing.T) {
+	h := newTestService(t)
+	h.Users.addUser("user@example.com", "right-pass", UserStatusActive)
+	staff := h.Users.addUser("staff@example.com", "staff-pass", UserStatusActive)
+	h.Store.addAdmin(staff)
+
+	cases := []struct{ aud, email, pass string }{
+		{authn.AudiencePublic, "nobody@example.com", "any"},
+		{authn.AudiencePublic, "user@example.com", "wrong"},
+		{authn.AudiencePublic, "staff@example.com", "staff-pass"},
+		{authn.AudiencePublic, "staff@example.com", "wrong"},
+		{authn.AudienceAdmin, "nobody@example.com", "any"},
+		{authn.AudienceAdmin, "user@example.com", "right-pass"},
+	}
+	for i, c := range cases {
+		_, err := h.S.Login(testCtx(fmt.Sprintf("203.0.113.%d", 21+i)), c.aud, c.email, c.pass)
+		if e := errs.As(err); !errors.Is(err, errInvalidCredentials) || e.Code != errs.Unauthorized || e.Message != "邮箱或密码不正确" {
+			t.Fatalf("%s %s/%s: %v", c.aud, c.email, c.pass, err)
+		}
+	}
+}
+
 func TestLoginAdmin(t *testing.T) {
 	h := newTestService(t)
 	ctx := testCtx("203.0.113.7")
@@ -171,7 +194,7 @@ func TestLoginLockout(t *testing.T) {
 	for i := 0; i < failureThreshold; i++ {
 		_, err := h.S.Login(ctx, authn.AudiencePublic, email, "bad")
 		if !errors.Is(err, errInvalidCredentials) {
-			t.Fatalf("第 %d 次应 invalid creds: %v", i+1, err)
+			t.Fatalf("第 %d 次应「邮箱或密码不正确」: %v", i+1, err)
 		}
 	}
 	_, err := h.S.Login(ctx, authn.AudiencePublic, email, "good")
@@ -194,33 +217,36 @@ func TestLoginLockout(t *testing.T) {
 	}
 }
 
-func TestLoginStaffPortalBlocked(t *testing.T) {
+func TestLoginStaffCustomerBlocked(t *testing.T) {
 	h := newTestService(t)
 	uid := h.Users.addUser("staff@example.com", "pass", UserStatusActive)
 	h.Store.addAdmin(uid)
 
-	// 口令是对的：不占失败名额，超过阈值次数也不会被暂停
-	for i := 0; i < failureThreshold+2; i++ {
+	// 管理账号登用户端：口令对、错都与口令错一样回（不透露是管理账号），也占失败名额，超过阈值后同样被暂停
+	for i := 0; i < failureThreshold; i++ {
 		ctx := testCtx(fmt.Sprintf("203.0.113.%d", i+10))
-		_, err := h.S.Login(ctx, authn.AudiencePublic, "staff@example.com", "pass")
-		if !errors.Is(err, ErrStaffPortalLogin) {
+		pass := "pass"
+		if i%2 == 1 {
+			pass = "wrong"
+		}
+		_, err := h.S.Login(ctx, authn.AudiencePublic, "staff@example.com", pass)
+		if !errors.Is(err, errInvalidCredentials) || errs.As(err).Code != errs.Unauthorized {
 			t.Fatalf("第 %d 次: %v", i+1, err)
 		}
-		if errs.As(err).Code != errs.Forbidden {
-			t.Fatalf("应为 Forbidden")
-		}
 	}
+	// 审计里仍记 staff_portal_blocked，供运维排查
 	blocked := 0
 	for _, r := range h.Audit.events {
-		if r.ev.Action == auditsvc.ActionLoginFailed && r.ev.Data["reason"] == reasonStaffPortal {
+		if r.ev.Action == auditsvc.ActionLoginFailed && r.ev.Data["reason"] == reasonStaffCustomer {
 			blocked++
 		}
 	}
-	if blocked != failureThreshold+2 {
-		t.Fatalf("staff_portal_blocked 审计=%d want %d", blocked, failureThreshold+2)
+	if blocked != failureThreshold/2 {
+		t.Fatalf("staff_portal_blocked 审计=%d want %d", blocked, failureThreshold)
 	}
-	if n, _ := h.RDB.Get(testCtx("203.0.113.1"), failureKey(uid, "")).Int(); n != 0 {
-		t.Fatalf("后台人员登门户不应留下失败计数，得 %d", n)
+	_, err := h.S.Login(testCtx("203.0.113.99"), authn.AudiencePublic, "staff@example.com", "pass")
+	if errs.As(err).Code != errs.RateLimited {
+		t.Fatalf("超过阈值应被暂停: %v", err)
 	}
 }
 
@@ -332,7 +358,7 @@ func TestQuickLogin(t *testing.T) {
 		t.Fatalf("二次消费: %v", err)
 	}
 
-	// 另一门户会话：先签发快捷链接，再登出源会话，消费应失败。
+	// 另一用户端会话：先签发快捷链接，再登出源会话，消费应失败。
 	h2 := newTestService(t)
 	ctxB := testCtx("203.0.113.20")
 	h2.Users.addUser("q2@example.com", "pass", UserStatusActive)
@@ -415,7 +441,7 @@ func TestLoginDisabledPublic(t *testing.T) {
 	h := newTestService(t)
 	_ = h.Users.addUser("off@example.com", "right-pass", "suspended")
 
-	// 门户登录口令对 → errors.Is(err, errAccountDisabled)，errs.As(err).Code == errs.Forbidden，message 「账号已停用」
+	// 用户端登录口令对 → errors.Is(err, errAccountDisabled)，errs.As(err).Code == errs.Forbidden，message 「账号已停用」
 	tok1, err1 := h.S.Login(testCtx("203.0.113.1"), authn.AudiencePublic, "off@example.com", "right-pass")
 	if !errors.Is(err1, errAccountDisabled) {
 		t.Fatalf("口令对应 Is errAccountDisabled, 得 %v", err1)
@@ -429,7 +455,7 @@ func TestLoginDisabledPublic(t *testing.T) {
 
 	h.Redis.FastForward(failureAuditWindow + time.Second)
 
-	// 口令错 → errors.Is(err, errInvalidCredentials)
+	// 口令错 → 「邮箱或密码不正确」（不露出停用状态）
 	tok2, err2 := h.S.Login(testCtx("203.0.113.2"), authn.AudiencePublic, "off@example.com", "wrong-pass")
 	if !errors.Is(err2, errInvalidCredentials) {
 		t.Fatalf("口令错应 Is errInvalidCredentials, 得 %v", err2)

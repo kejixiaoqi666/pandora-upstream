@@ -3,6 +3,8 @@ package kernel
 import (
 	"context"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
+	"github.com/aegispanel/nodeagent/outbound"
 	"net"
 	"net/netip"
 	"time"
@@ -14,11 +16,9 @@ var (
 	ssUDPResolveTTL = hy2UDPResolveTTL
 )
 
-// ssUDPUplinkMaxDebt 是 UDP 上行包最多能预支多长时间的令牌。同一用户的 TCP 与 UDP 下行在
-// 同一个桶上 WaitN（先预支、桶变负数再睡），下行跑满时桶一直在 0 以下：上行若要求桶里先有
-// 现成令牌就几乎全丢。上行在全入站共用的读循环里不能睡，所以预支不超过这个时长
-// 就记债立即放行（等待摊给 WaitN 那一边，总速率仍受限），超过才丢。
-const ssUDPUplinkMaxDebt = 50 * time.Millisecond
+// ssUDPUplinkMaxDebt 是 UDP 上行包最多能预支多长时间的令牌，与 hy2 / TUIC 的 UDP 同值
+// （理由见 datagram_relay.go 的 udpUplinkMaxDebt）。
+const ssUDPUplinkMaxDebt = udpUplinkMaxDebt
 
 // allowUplink 按会话的限速器给 n 字节上行放行或丢弃，不阻塞。
 func (s *ssUDPSession) allowUplink(n int) bool {
@@ -118,14 +118,14 @@ func (h *ssUDPHub) forwardUDP(s *ssUDPSession, dest vlessDestination, payload []
 			return nil // 会话已在收尾（devDone），不是设备超限
 		}
 		s.cancel()
-		return deviceLimitError(h.udpProto)
+		return base.DeviceLimitError(h.udpProto)
 	}
 	if !s.ready.Load() && s.enqueuePending(dest, payload) {
 		return nil
 	}
 	n, err := s.writeUplink(dest, payload)
 	if n > 0 {
-		s.sess.up().Add(int64(n))
+		s.sess.addUp(int64(n))
 	}
 	if err != nil && (errors.Is(err, net.ErrClosed) || s.ctx.Err() != nil) {
 		return nil
@@ -153,14 +153,20 @@ func (s *ssUDPSession) enqueuePending(dest vlessDestination, payload []byte) boo
 }
 
 // writeUplink 把已解密的负载发往上游。上行在读循环、慢路径 worker 或会话 goroutine 里调用，
-// 都不能阻塞：限速见 allowUplink。
+// 都不能阻塞：限速见 allowUplink。限速在复查路由之前：超速的包不复查、不为它发起解析（Peek 的
+// 在途名额全进程共用），超速用户刷不同域名也占不到名额；代价是被路由丢掉的包也扣这个用户的令牌。
 func (s *ssUDPSession) writeUplink(dest vlessDestination, payload []byte) (int, error) {
-	if !s.routeAllows(dest) {
-		s.hub.udpDrops.route.Add(1)
-		return 0, nil
-	}
 	if !s.allowUplink(len(payload)) {
 		s.hub.udpDrops.rate.Add(1)
+		return 0, nil
+	}
+	routed, allow, pending := s.routeAllows(dest)
+	if !allow {
+		if pending {
+			s.hub.udpDrops.resolve.Add(1) // 路由要等解析：与下面域名目标解析期间丢的包同一类
+		} else {
+			s.hub.udpDrops.route.Add(1)
+		}
 		return 0, nil
 	}
 	if dest.IP.IsValid() {
@@ -171,7 +177,8 @@ func (s *ssUDPSession) writeUplink(dest vlessDestination, payload []byte) (int, 
 	}
 	target := ssUDPTarget(dest)
 	s.mu.Lock()
-	if s.lastAddr != nil && s.lastDest == target && time.Since(s.resolved) < ssUDPResolveTTL {
+	// 缓存只在同一个目标、同一次分流（同一个 Routed）时命中，理由同 hy2UDPResolver.resolve。
+	if s.lastAddr != nil && s.lastDest == target && s.lastVia == routed && time.Since(s.resolved) < ssUDPResolveTTL {
 		addr := s.lastAddr
 		s.mu.Unlock()
 		n, err := s.upstream.WriteTo(payload, addr)
@@ -192,18 +199,18 @@ func (s *ssUDPSession) writeUplink(dest vlessDestination, payload []byte) (int, 
 		defer s.hub.udpWG.Done()
 		ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
 		defer cancel()
-		addr, err := ssUDPResolve(ctx, target)
+		addr, err := ssUDPResolve(outbound.WithRouted(ctx, routed), s.upstream, target)
 		s.mu.Lock()
 		s.resolving = false
 		if err == nil {
-			s.lastDest, s.lastAddr, s.resolved = target, addr, time.Now()
+			s.lastDest, s.lastVia, s.lastAddr, s.resolved = target, routed, addr, time.Now()
 		}
 		s.mu.Unlock()
 		if err != nil {
 			return
 		}
 		if n, _ := s.upstream.WriteTo(copyPayload, addr); n > 0 {
-			s.sess.up().Add(int64(n))
+			s.sess.addUp(int64(n))
 		}
 	}()
 	return 0, nil

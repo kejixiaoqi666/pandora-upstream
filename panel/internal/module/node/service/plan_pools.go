@@ -70,7 +70,7 @@ func (s *Service) PlanPools(ctx context.Context, planID uuid.UUID) (PlanPools, e
 	}, nil
 }
 
-// LockAssignablePools 按 id 升序锁住可绑定的节点池（catalog 的 PoolGuard）。
+// LockAssignablePools 按 id 升序锁住可绑定的权限组（catalog 的 PoolGuard）。
 func (s *Service) LockAssignablePools(ctx context.Context, ids []uuid.UUID) error {
 	unique := poolDedupeSortIDs(ids)
 	if len(unique) == 0 {
@@ -91,7 +91,7 @@ func (s *Service) lockAssignablePoolsInTx(ctx context.Context, ids []uuid.UUID) 
 		return err
 	}
 	if len(locked) != len(unique) {
-		return errs.Invalid(map[string]string{"pool_ids": "包含不存在或已停用的节点池"})
+		return errs.Invalid(map[string]string{"pool_ids": "包含不存在或已停用的权限组"})
 	}
 	return nil
 }
@@ -115,8 +115,8 @@ func poolDedupeSortIDs(ids []uuid.UUID) []uuid.UUID {
 
 // 发布检查的两种「没有可用池」提示。
 const (
-	poolNoteUnbound     = "发布前至少绑定一个节点池"
-	poolNoteAllDisabled = "绑定的节点池都已停用：先在「节点与服务器 › 节点池」里启用，或换绑一个启用中的池"
+	poolNoteUnbound     = "发布前至少绑定一个权限组"
+	poolNoteAllDisabled = "绑定的权限组都已停用：先在「节点与服务器 › 权限组」里启用，或换绑一个启用中的池"
 )
 
 // CheckPublishable 在发布套餐前检查套餐绑定的池是否至少有一个可服务节点（catalog 的 PublishGate）。
@@ -131,7 +131,7 @@ func (s *Service) CheckPublishable(ctx context.Context, planID uuid.UUID) error 
 			return err
 		}
 		ids := pp[planID]
-		// 「没绑池」与「绑的池都停用了」分开提示，方便管理员排查（用户 2026-10-14 定；门户侧不受影响）
+		// 「没绑池」与「绑的池都停用了」分开提示，方便管理员排查（用户 2026-10-14 定；用户端侧不受影响）
 		if len(ids) == 0 {
 			return errs.Invalid(map[string]string{"pool_ids": poolNoteUnbound})
 		}

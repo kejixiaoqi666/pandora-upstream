@@ -86,6 +86,9 @@ type Template struct {
 	CodeTotal int64
 	CodeUsed  int64
 	CreatedAt time.Time
+	// DeletedAt 非空是已删除（软删、已归档）；DeletedByEmail 是删的管理员（账号已删为 nil）
+	DeletedAt      *time.Time
+	DeletedByEmail *string
 }
 
 // TemplateInput 是新建或修改模板的输入；ID 为 nil 是新建。卡型建好后不能改。
@@ -247,7 +250,7 @@ type RedeemResult struct {
 	Summary []string
 }
 
-// CardPreview 是门户兑换前看到的卡面：模板里用户该看的部分（不含发行量）。盲盒只回奖品名，不回权重与奖励。
+// CardPreview 是用户端兑换前看到的卡面：模板里用户该看的部分（不含发行量）。盲盒只回奖品名，不回权重与奖励。
 type CardPreview struct {
 	ID         uuid.UUID
 	Name       string
@@ -275,7 +278,7 @@ type CardPlacement struct {
 	DefaultKey string
 }
 
-// MyRedemption 是门户「我的兑换记录」的一行。CodeHint 是卡密掩码。
+// MyRedemption 是用户端「我的兑换记录」的一行。CodeHint 是卡密掩码。
 type MyRedemption struct {
 	TemplateName string
 	Type         string

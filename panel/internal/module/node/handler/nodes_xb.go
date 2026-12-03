@@ -47,16 +47,25 @@ func (h *Handler) batchEditNodes(c *gin.Context) {
 		items = append(items, service.NodeVersionRef{ID: id, RowVersion: it.RowVersion})
 	}
 	set := nodeBatchFieldsToService(req.Set)
-	if req.Set.PoolID.Set {
-		set.PoolID.Set = true
-		if req.Set.PoolID.Value != nil {
-			pool, err := nodeParseOptionalID("pool_id", *req.Set.PoolID.Value)
-			if err != nil {
-				httpx.Fail(c, err)
-				return
-			}
-			set.PoolID.Value = pool
+	if req.Set.PoolIDs != nil {
+		pools, err := nodeParsePoolIDs(*req.Set.PoolIDs)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
 		}
+		set.PoolIDs = &pools
+	}
+	for _, rg := range []struct {
+		field string
+		raw   []string
+		dst   *[]uuid.UUID
+	}{{"route_groups_add", req.Set.RouteGroupsAdd, &set.RouteGroupsAdd}, {"route_groups_remove", req.Set.RouteGroupsRemove, &set.RouteGroupsRemove}} {
+		ids, err := nodeParseRouteGroupIDs(rg.field, rg.raw)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		*rg.dst = ids
 	}
 	n, err := h.svc.BatchEditNodes(c.Request.Context(), service.NodeBatchEdit{
 		Items:  items,

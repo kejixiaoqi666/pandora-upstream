@@ -1,0 +1,29 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.progress {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.quiet {
+  padding: var(--space-16);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+
+.go {
+  color: var(--info);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.go:hover {
+  text-decoration: underline;
+}

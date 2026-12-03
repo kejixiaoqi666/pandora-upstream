@@ -126,6 +126,7 @@ func TestTasksMapping(t *testing.T) {
 	e.ports.withdrawals = commissionsvc.PendingWithdrawalSum{
 		Count: 3, Amount: dec("35.00"),
 	}
+	e.ports.resellerApps = 2
 	id1, id2 := uuid.MustParse("00000000-0000-4000-8000-000000000001"), uuid.MustParse("00000000-0000-4000-8000-000000000002")
 	long900 := int64(900)
 	e.ports.offline = nodesvc.OfflineNodes{
@@ -166,6 +167,9 @@ func TestTasksMapping(t *testing.T) {
 	}
 	if tasks.WithdrawalsPending.Count != 3 || !tasks.WithdrawalsPending.Amount.Equal(dec("35.00")) {
 		t.Fatalf("WithdrawalsPending=%+v", tasks.WithdrawalsPending)
+	}
+	if tasks.ResellerApplications.Count != 2 {
+		t.Fatalf("ResellerApplications=%+v", tasks.ResellerApplications)
 	}
 	if tasks.NodesOffline.Count != 4 || len(tasks.NodesOffline.Sample) != 2 {
 		t.Fatalf("NodesOffline=%+v", tasks.NodesOffline)

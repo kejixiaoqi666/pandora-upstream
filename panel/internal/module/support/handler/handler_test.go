@@ -32,12 +32,10 @@ type fakeSvc struct {
 	withdraw    func(uuid.UUID, string) error
 	queue       func(service.QueueFilter) ([]service.Ticket, int64, error)
 	adminTicket func(uuid.UUID) (service.TicketDetail, error)
-	assignees   func() ([]service.Assignee, error)
 	listMacros  func() ([]service.Macro, error)
 	saveMacro   func(*uuid.UUID, service.MacroInput) (uuid.UUID, error)
 	deleteMacro func(uuid.UUID) error
 	agentReply  func(service.AgentReplyInput) error
-	assign      func(service.AssignInput) error
 	setStatus   func(service.StatusInput) error
 	escalate    func(func(int) (idemsvc.Response, error)) (int, error)
 }
@@ -72,9 +70,6 @@ func (f *fakeSvc) Queue(_ context.Context, ftr service.QueueFilter) ([]service.T
 func (f *fakeSvc) AdminTicket(_ context.Context, id uuid.UUID) (service.TicketDetail, error) {
 	return f.adminTicket(id)
 }
-func (f *fakeSvc) Assignees(_ context.Context) ([]service.Assignee, error) {
-	return f.assignees()
-}
 func (f *fakeSvc) ListMacros(_ context.Context) ([]service.Macro, error) {
 	return f.listMacros()
 }
@@ -89,9 +84,6 @@ func (f *fakeSvc) AgentReply(_ context.Context, in service.AgentReplyInput) erro
 		return f.agentReply(in)
 	}
 	return nil
-}
-func (f *fakeSvc) Assign(_ context.Context, in service.AssignInput) error {
-	return f.assign(in)
 }
 func (f *fakeSvc) SetStatus(_ context.Context, in service.StatusInput) error {
 	if f.setStatus != nil {
@@ -184,19 +176,19 @@ func keysExactly(t *testing.T, m map[string]any, want []string) {
 	}
 }
 
-var portalRowKeys = []string{
+var customerRowKeys = []string{
 	"id", "ticket_no", "subject", "category", "priority", "status",
 	"created_at", "updated_at", "resolved_at", "message_count", "last_reply_at",
 	"closed_reason", "related_order",
 }
 
-var portalMsgKeys = []string{"id", "author_kind", "author_name", "body", "created_at"}
+var customerMsgKeys = []string{"id", "author_kind", "author_name", "body", "created_at", "attachments", "edited", "withdrawn", "version"}
 
-func TestPortalListRowKeys(t *testing.T) {
+func TestCustomerListRowKeys(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	f := &fakeSvc{myTickets: func() ([]service.Ticket, error) {
 		return []service.Ticket{{
-			ID: uuid.New(), TicketNo: "TK1", Subject: "s", Category: "general", Priority: "normal",
+			ID: uuid.New(), TicketNo: "TK1", Subject: "s", Category: "other", Priority: "normal",
 			Status: "open", CreatedAt: now, UpdatedAt: now, MessageCount: 0, LastReplyAt: now,
 		}}, nil
 	}}
@@ -207,13 +199,13 @@ func TestPortalListRowKeys(t *testing.T) {
 		t.Fatalf("行数 %d", len(rows))
 	}
 	row := rows[0].(map[string]any)
-	keysExactly(t, row, portalRowKeys)
+	keysExactly(t, row, customerRowKeys)
 	if row["related_order"] != nil || row["resolved_at"] != nil || row["closed_reason"] != nil {
 		t.Fatalf("可空字段应为 null: %v", row)
 	}
 }
 
-func TestPortalDetailMessagesAndOrder(t *testing.T) {
+func TestCustomerDetailMessagesAndOrder(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	tid, oid := uuid.New(), uuid.New()
 	f := &fakeSvc{myTicket: func(id uuid.UUID) (service.TicketDetail, error) {
@@ -222,7 +214,7 @@ func TestPortalDetailMessagesAndOrder(t *testing.T) {
 		}
 		return service.TicketDetail{
 			Ticket: service.Ticket{
-				ID: tid, TicketNo: "TK", Subject: "s", Category: "general", Priority: "normal",
+				ID: tid, TicketNo: "TK", Subject: "s", Category: "other", Priority: "normal",
 				Status: "open", CreatedAt: now, UpdatedAt: now, MessageCount: 1, LastReplyAt: now,
 				RelatedOrder: &service.OrderRef{ID: oid, OrderNo: "O1"},
 			},
@@ -238,13 +230,13 @@ func TestPortalDetailMessagesAndOrder(t *testing.T) {
 	if len(msgs) != 1 {
 		t.Fatalf("messages %v", msgs)
 	}
-	keysExactly(t, msgs[0].(map[string]any), portalMsgKeys)
+	keysExactly(t, msgs[0].(map[string]any), customerMsgKeys)
 	ro := m["related_order"].(map[string]any)
 	keysExactly(t, ro, []string{"id", "order_no"})
 
 	f2 := &fakeSvc{myTicket: func(uuid.UUID) (service.TicketDetail, error) {
 		return service.TicketDetail{Ticket: service.Ticket{
-			ID: tid, TicketNo: "TK", Subject: "s", Category: "general", Priority: "normal",
+			ID: tid, TicketNo: "TK", Subject: "s", Category: "other", Priority: "normal",
 			Status: "open", CreatedAt: now, UpdatedAt: now, MessageCount: 0, LastReplyAt: now,
 		}, Messages: []service.Message{}}, nil
 	}}
@@ -265,19 +257,19 @@ func TestCreateReplyAndValidation(t *testing.T) {
 	f := &fakeSvc{create: func(in service.CreateInput) (service.Ticket, error) {
 		got = in
 		return service.Ticket{
-			ID: uuid.New(), TicketNo: "TK", Subject: "sub", Category: "general", Priority: "normal",
+			ID: uuid.New(), TicketNo: "TK", Subject: "sub", Category: "other", Priority: "normal",
 			Status: "open", CreatedAt: now, UpdatedAt: now, MessageCount: 1, LastReplyAt: now,
 		}, nil
 	}}
 	rec := &kitRec{}
 	w := do(newEngine(f, false, rec), http.MethodPost, "/v1/support/tickets",
-		`{"subject":"sub","category":"general","body":"1234567890"}`)
+		`{"subject":"节点连不上","category":"other","body":"1234567890"}`)
 	mustStatus(t, w, http.StatusCreated)
-	keysExactly(t, obj(t, w.Body.Bytes()), portalRowKeys)
+	keysExactly(t, obj(t, w.Body.Bytes()), customerRowKeys)
 	if got.Reply == nil {
 		t.Fatal("Reply 应为非 nil")
 	}
-	r, err := got.Reply(service.Ticket{ID: uuid.New(), TicketNo: "TK", Subject: "sub", Category: "general",
+	r, err := got.Reply(service.Ticket{ID: uuid.New(), TicketNo: "TK", Subject: "sub", Category: "other",
 		Priority: "normal", Status: "open", CreatedAt: now, UpdatedAt: now, MessageCount: 1, LastReplyAt: now})
 	if err != nil || r.Status != http.StatusCreated {
 		t.Fatalf("reply %d %v", r.Status, err)
@@ -293,19 +285,18 @@ func TestCreateReplyAndValidation(t *testing.T) {
 func TestAdminQueueJSONShape(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	uid := uuid.New()
-	assignID := uuid.New()
 	plan := "Pro"
 	f := &fakeSvc{queue: func(service.QueueFilter) ([]service.Ticket, int64, error) {
 		return []service.Ticket{
 			{
-				ID: uuid.New(), TicketNo: "A", Subject: "s", Category: "general", Priority: "normal",
+				ID: uuid.New(), TicketNo: "A", Subject: "s", Category: "other", Priority: "normal",
 				Status: "open", CreatedAt: now, UpdatedAt: now, MessageCount: 0, LastReplyAt: now,
 				UserID: uid, UserEmail: "u@e", SLAFirstResponseDue: now, SLAResolutionDue: now,
 			},
 			{
-				ID: uuid.New(), TicketNo: "B", Subject: "s", Category: "general", Priority: "urgent",
-				Status: "escalated", CreatedAt: now, UpdatedAt: now, ResolvedAt: &now, MessageCount: 2, LastReplyAt: now,
-				UserID: uid, UserEmail: "u@e", AssignedTo: &assignID, AssigneeEmail: strPtr("a@e"),
+				ID: uuid.New(), TicketNo: "B", Subject: "s", Category: "other", Priority: "urgent",
+				Status: "open", CreatedAt: now, UpdatedAt: now, ResolvedAt: &now, MessageCount: 2, LastReplyAt: now,
+				UserID: uid, UserEmail: "u@e",
 				SLAFirstResponseDue: now, SLAResolutionDue: now, FirstRespondedAt: &now, EscalatedAt: &now,
 				SLABreached: true, LastMessageAuthorKind: "user", UserActivePlan: &plan,
 			},
@@ -340,7 +331,7 @@ func TestAdminQueueJSONShape(t *testing.T) {
 		}
 	}
 	full := rows[1].(map[string]any)
-	for _, k := range []string{"assigned_to", "assignee_email", "first_responded_at", "escalated_at",
+	for _, k := range []string{"first_responded_at", "escalated_at",
 		"sla_breached", "last_message_author_kind", "user_active_plan"} {
 		if _, ok := full[k]; !ok {
 			t.Fatalf("满行缺 %s", k)
@@ -351,70 +342,50 @@ func TestAdminQueueJSONShape(t *testing.T) {
 	}
 }
 
-func strPtr(s string) *string { return &s }
-
 func TestAdminQueueParams(t *testing.T) {
 	var got service.QueueFilter
 	f := &fakeSvc{queue: func(ftr service.QueueFilter) ([]service.Ticket, int64, error) {
 		got = ftr
 		return []service.Ticket{}, 0, nil
 	}}
-	path := "/v1/tickets?status=open,%20pending_agent,&assigned_to=-&breached=1&q=%20x%20&limit=500"
+	path := "/v1/tickets?status=open,%20resolved,&breached=1&awaiting_agent=1&q=%20x%20&limit=500"
 	w := do(newEngine(f, true, nil), http.MethodGet, path, "")
 	mustStatus(t, w, http.StatusOK)
-	want := []string{"open", "pending_agent"}
+	if !got.AwaitingAgent {
+		t.Fatalf("awaiting_agent=1 应传到 service：%+v", got)
+	}
+	want := []string{"open", "resolved"}
 	if len(got.Statuses) != 2 || got.Statuses[0] != want[0] || got.Statuses[1] != want[1] {
 		t.Fatalf("Statuses %+v", got.Statuses)
-	}
-	if got.AssignedTo == nil || *got.AssignedTo != uuid.Nil {
-		t.Fatalf("AssignedTo %+v", got.AssignedTo)
 	}
 	if !got.OnlyBreached || got.Query != "x" || got.Limit != 100 {
 		t.Fatalf("filter %+v", got)
 	}
 }
 
-func TestAdminDetailInternalNote(t *testing.T) {
+func TestAdminDetailMessageShape(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	tid := uuid.New()
 	f := &fakeSvc{adminTicket: func(id uuid.UUID) (service.TicketDetail, error) {
 		return service.TicketDetail{
 			Ticket: service.Ticket{
-				ID: tid, TicketNo: "TK", Subject: "s", Category: "general", Priority: "normal",
-				Status: "open", CreatedAt: now, UpdatedAt: now, MessageCount: 2, LastReplyAt: now,
+				ID: tid, TicketNo: "TK", Subject: "s", Category: "other", Priority: "normal",
+				Status: "open", CreatedAt: now, UpdatedAt: now, MessageCount: 1, LastReplyAt: now,
 				UserID: uuid.New(), UserEmail: "u@e", SLAFirstResponseDue: now, SLAResolutionDue: now,
 			},
 			Messages: []service.Message{
 				{ID: uuid.New(), AuthorKind: "agent", AuthorName: nil, Body: "pub", CreatedAt: now},
-				{ID: uuid.New(), AuthorKind: "agent", Body: "note", InternalNote: true, CreatedAt: now},
 			},
 		}, nil
 	}}
 	w := do(newEngine(f, true, nil), http.MethodGet, "/v1/tickets/"+tid.String(), "")
 	mustStatus(t, w, http.StatusOK)
-	msgs := obj(t, w.Body.Bytes())["messages"].([]any)
-	pub := msgs[0].(map[string]any)
+	pub := obj(t, w.Body.Bytes())["messages"].([]any)[0].(map[string]any)
 	if _, ok := pub["internal_note"]; ok {
-		t.Fatal("普通消息不应有 internal_note")
+		t.Fatal("消息不应再有 internal_note")
 	}
 	if _, ok := pub["author_name"]; !ok {
 		t.Fatal("author_name 键应在")
-	}
-	note := msgs[1].(map[string]any)
-	if note["internal_note"] != true {
-		t.Fatalf("内部备注 %v", note)
-	}
-}
-
-func TestAssigneesDisplayName(t *testing.T) {
-	f := &fakeSvc{assignees: func() ([]service.Assignee, error) {
-		return []service.Assignee{{ID: uuid.New(), Email: "a@e", DisplayName: nil}}, nil
-	}}
-	w := do(newEngine(f, true, nil), http.MethodGet, "/v1/tickets/assignees", "")
-	mustStatus(t, w, http.StatusOK)
-	row := obj(t, w.Body.Bytes())["assignees"].([]any)[0].(map[string]any)
-	if _, ok := row["display_name"]; ok {
-		t.Fatal("display_name 不应出现")
 	}
 }
 
@@ -456,21 +427,13 @@ func TestMacrosCRUD(t *testing.T) {
 	}
 }
 
-func TestAssignValidation(t *testing.T) {
+// 指派与内部备注已删（2026-11-20）：旧接口 404，回复体里带 internal_note 被严格解码拒绝
+func TestAssignAndInternalNoteGone(t *testing.T) {
 	tid := uuid.New()
-	var got *uuid.UUID
-	f := &fakeSvc{assign: func(in service.AssignInput) error {
-		got = in.AssigneeID
-		return nil
-	}}
-	e := newEngine(f, true, nil)
-	w := do(e, http.MethodPost, "/v1/tickets/"+tid.String()+"/assign", `{"assigned_to":""}`)
-	mustStatus(t, w, http.StatusOK)
-	if got != nil {
-		t.Fatalf("期望 nil assignee，得 %v", got)
-	}
-	bad := do(e, http.MethodPost, "/v1/tickets/"+tid.String()+"/assign", `{"assigned_to":"bad"}`)
-	mustStatus(t, bad, http.StatusUnprocessableEntity)
+	e := newEngine(&fakeSvc{}, true, nil)
+	mustStatus(t, do(e, http.MethodPost, "/v1/tickets/"+tid.String()+"/assign", `{"assigned_to":""}`), http.StatusNotFound)
+	mustStatus(t, do(e, http.MethodGet, "/v1/tickets/assignees", ""), http.StatusNotFound)
+	mustStatus(t, do(e, http.MethodPost, "/v1/tickets/"+tid.String()+"/reply", `{"body":"x","internal_note":true}`), http.StatusBadRequest)
 }
 
 func TestInvalidPathID404(t *testing.T) {
@@ -517,16 +480,14 @@ func TestEscalateWithdrawClose(t *testing.T) {
 func TestAdminIdempotencyScopes(t *testing.T) {
 	tid := uuid.New()
 	f := &fakeSvc{
-		assign:   func(service.AssignInput) error { return nil },
 		escalate: func(func(int) (idemsvc.Response, error)) (int, error) { return 0, nil },
 	}
 	rec := &kitRec{}
 	e := newEngine(f, true, rec)
-	do(e, http.MethodPost, "/v1/tickets/"+tid.String()+"/reply", `{"body":"hello","internal_note":false}`)
-	do(e, http.MethodPost, "/v1/tickets/"+tid.String()+"/assign", `{"assigned_to":""}`)
+	do(e, http.MethodPost, "/v1/tickets/"+tid.String()+"/reply", `{"body":"hello"}`)
 	do(e, http.MethodPost, "/v1/tickets/"+tid.String()+"/status", `{"status":"resolved","reason":""}`)
 	do(e, http.MethodPost, "/v1/tickets/escalate", "")
-	want := []string{ScopeAgentReply, ScopeAssign, ScopeStatus, ScopeEscalate}
+	want := []string{ScopeAgentReply, ScopeStatus, ScopeEscalate}
 	if len(rec.scopes) != len(want) {
 		t.Fatalf("scopes %v 期望 %v", rec.scopes, want)
 	}

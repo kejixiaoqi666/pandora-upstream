@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"runtime"
@@ -242,6 +243,10 @@ func TestDrainFullEvictsOldestWithFIN(t *testing.T) {
 
 // 同一来源排空的连接数有上限（review-r3 #1）：超出时踢同一来源最老的一条
 // （FIN），一个来源占不满全进程的名额。
+//
+// 名额满了以后排空数一直是 2，等不出新连接登记没有；几条连接各自在服务端的
+// goroutine 里认证失败、登记，先拨的不一定先登记。所以第 3 条起每拨一条，先等
+// 它该踢的那条（同源最老的）收到 FIN，再拨下一条，登记顺序才与拨号顺序一致。
 func TestDrainPerSourceCap(t *testing.T) {
 	_, addr := startTestShadowsocks(t, drainTestHeaderTimeout)
 	waitDrainActive(t, 0)
@@ -255,10 +260,11 @@ func TestDrainPerSourceCap(t *testing.T) {
 	}()
 	for i := 0; i < 5; i++ {
 		conns = append(conns, dialDrainProbe(t, addr, randomBytes(50)))
-		waitDrainActive(t, int64(min(i+1, 2)))
-	}
-	for _, c := range conns[:3] {
-		assertFIN(t, c, 2*time.Second)
+		if i < 2 {
+			waitDrainActive(t, int64(i+1))
+			continue
+		}
+		assertFIN(t, conns[i-2], 2*time.Second)
 	}
 	waitDrainActive(t, 2)
 	assertStillOpen(t, conns[3])
@@ -414,7 +420,7 @@ func TestDrainReportsAuthFailureBeforePeerClose(t *testing.T) {
 			_, rec := startHookedAdapter(t, tc.protocol, port, tc.raw, refusePlane{}, hookUser)
 			conn := dialDrainProbe(t, net.JoinHostPort("127.0.0.1", itoa(port)), randomBytes(64))
 			defer conn.Close()
-			rec.wait(t, tc.protocol, StageSession, connErrAuth)
+			rec.wait(t, tc.protocol, StageSession, base.ConnErrAuth)
 			assertStillOpen(t, conn)
 		})
 	}

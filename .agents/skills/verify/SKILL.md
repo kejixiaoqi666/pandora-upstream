@@ -1,6 +1,6 @@
 ---
 name: verify
-description: pandora 改完代码后本地跑什么、推送后必须等哪个 CI 结论才算完成，以及每个 CI job 各管什么。改了面板 Go 代码、迁移、前端、pdnd、proto、部署脚本或 workflow，要验证、准备推送、等 CI 时使用；CI 变红了怎么查见 ci-triage。
+description: pandora 改完代码后本地跑什么、开 PR 与合进 dev 后必须等哪个 CI 结论才算完成，以及每个 CI job 各管什么。改了面板 Go 代码、迁移、前端、pdnd、proto、部署脚本或 workflow，要验证、准备推送、等 CI 时使用；CI 变红了怎么查见 ci-triage。
 ---
 
 # 验证 pandora 的改动
@@ -17,13 +17,14 @@ orb 里的 Go 就是 `go.mod` 的版本，与 CI 同口径。下表的 panel 命
 
 | 改了什么 | 本地跑 |
 |---|---|
-| panel 的 Go 代码 | 改到的文件 `gofmt -l`；改到的包 `go vet` 与 `go test`，如 `go test ./internal/module/order/...`；再跑 lint：`go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0 run ./...`（含 depguard 分层）；删了调用方或新加导出函数，在仓库根跑 `bash .github/scripts/deadcode.sh panel ./cmd/pandora ./tools/...` |
+| panel 的 Go 代码 | 改到的文件 `gofmt -l`；改到的包 `go vet` 与 `go test`，如 `go test ./internal/module/order/...`；再跑 lint：`go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...`（含 depguard 分层）；删了调用方或新加导出函数，在仓库根跑 `bash .github/scripts/deadcode.sh panel ./cmd/pandora ./tools/...` |
+| 带 `//go:build dev` 的开发工具（`internal/app/dev_*.go`、`auth/*/dev_login.go`） | 再按标签跑一遍：`go vet -tags dev ./internal/app/ ./internal/module/auth/...`、`go test -tags dev -run TestDev ./internal/app/ ./internal/module/auth/...`、golangci 加 `--build-tags=dev`；正式构建不含它们由 `go test -run TestRelease ./internal/app/` 守（要真编两次，十几秒） |
 | 加、删、改名了 `internal/module/<模块>` 或 `internal/pkg/<包>` | `go run ./tools/depguardgen` 重新生成 `.golangci.yml`（不手改），`go run ./tools/depguardgen -check` 确认不漂移，再跑 lint |
 | 新文件或大改的 .go 文件 | `go test ./tools/refactorcheck/`（单文件 ≤800 行） |
 | 迁移 `panel/db/migrations/` | 见 new-migration skill「自证」；外加读写这些表的模块包 |
 | `nodeapi/` 的 proto | buf 检查交给 CI 的 `nodeapi.yml`（orb 里没装 buf），再 build 依赖它的 panel 与 pdnd |
-| pdnd 的 Go 代码 | 在 `pdnd/` 对改到的文件 `gofmt -l`，对改到的包 `go vet` 和 `go test`；lint：`go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0 run ./...`（配置 `pdnd/.golangci.yml`，改了 linux 专属文件再加 `GOOS=linux` 跑一遍，改了带 build tag 的测试加 `--build-tags=<tag>`）；死代码：仓库根 `bash .github/scripts/deadcode.sh pdnd . ./cmd/... ./release/...` |
-| pdnd 的协议、能力矩阵，或面板的协议 schema（`internal/module/node/protocol`） | `python3 pdnd/release/check_native_panel_parity.py`；改了订阅渲染或字段翻译再跑 subscription-e2e |
+| pdnd 的 Go 代码 | 在 `pdnd/` 对改到的文件 `gofmt -l`，对改到的包 `go vet` 和 `go test`；lint：`go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...`（配置 `pdnd/.golangci.yml`，改了 linux 专属文件再加 `GOOS=linux` 跑一遍，改了带 build tag 的测试加 `--build-tags=<tag>`）；死代码：仓库根 `bash .github/scripts/deadcode.sh pdnd . ./cmd/... ./release/...` |
+| 协议名单 `nodeapi/protocols/protocols.json`、pdnd 的能力矩阵，或面板的协议 schema（`internal/module/node/protocol`） | 面板 `go test ./internal/module/node/protocol/`（`schema_test.go` 核对 schema 与名单逐项对应）；pdnd `go test ./kernel/ -run 'Capabilit'`；改了订阅渲染或字段翻译再跑 subscription-e2e |
 | 面板前端 | 在 `panel/frontend/` 跑 `npm run lint`（eslint 加 knip：没人用的文件、导出、依赖，配置 `knip.jsonc`）、`npm run typecheck`、`npm run test`（依赖变了先 `npm ci`）；`npm run check` 会再构建一遍，按需。`npm ci` 要项目 secret `HUGEICONS_NPM_TOKEN`，环境里没有它时这一行交给 CI，并在结论里写明。knip 报 `Array buffer allocation failed` 是 orb 内存小、没放开 overcommit：`sudo sysctl -w vm.overcommit_memory=1`（`.agents/setup` 已做，orb 重启后可能要再做一次） |
 | 部署脚本 `panel/deploy/` | 跑对应的 `*_mock_test.sh` / `*_static_test.sh` / `*_test.sh` |
 
@@ -40,7 +41,7 @@ make down                                                      # 用完就停，
 - `make test-pg` 在数据基座里建维护库 `pandora_test`（没有才建），以超级用户连、带 `TZ=UTC` 跑 `go test -p 4 -count=1`，与 CI 的 test job 同口径，只差 `-race`。
 - 改到哪些包跑哪些；迁移改了带上 `./db/migrations/`（含 `TestRoundTrip` 往返）。testkit 给每个测试进程从模板库复制一个自己的库，包之间可以并行。
 - `docker` 报 permission denied（当前会话还没拿到 docker 组）时，命令包一层：`sg docker -c 'make up'`。
-- 起真面板：`make up` 后 `make migrate`、`make serve`，见 run-pandora。
+- 起真面板：orb 里 `bash .agents/skills/dev-server/ensure-dev-server.sh`（dev-server skill）；本机 `make up` 后 `make migrate`、`make serve`，见 run-pandora。
 
 orb 里不跑的：
 
@@ -52,48 +53,65 @@ orb 里不跑的：
 
 ```bash
 git fetch origin && git checkout -b <类型>/<短名> origin/dev   # 开工：从最新的 dev 切
-git push -u origin HEAD                                       # 推工作分支，订阅并等这次提交的 CI
+git push -u origin HEAD                                       # 推工作分支（只推不跑 CI）
+gh pr create --base dev --draft --fill                        # 开 PR 才跑 CI：base 必须写 dev（默认分支是 main）；订阅并等 PR 头提交的 CI
 git fetch origin && git rebase origin/dev                     # 全绿后：垫到最新的 dev 上（自己的分支，可以改写历史）
-git push origin HEAD:dev                                      # 快进进 dev；被拒说明 dev 又往前走了，回到上一行
-git push origin --delete <类型>/<短名>                         # 合完删掉工作分支
+git push origin HEAD:dev                                      # 快进进 dev（审过的改动除外：推审过的 sha，见下）；被拒说明 dev 又往前走了，回到上一行
+git push origin --delete <类型>/<短名>                         # 合完删掉工作分支（PR 的提交进了 dev，GitHub 自动把 PR 标成已合并）
 ```
 
-- 工作分支的 CI 和 `dev` 上是同一套（各 workflow 对任何分支的推送都跑，`dependabot/**` 除外；ARM64 race 只在 `main` 上跑）。
-- rebase 没有冲突、只是别人的提交垫到了下面：不必在分支上再等一轮，直接推 `dev`。手工解过冲突，或别人的提交动了同一块代码：强推工作分支，再等一轮全绿。
+- **工作分支以 PR 上的 CI 为准**：各 workflow（release.yml 除外）的 `push` 只在 `dev`、`main` 与界面重做的集成分支 `feat/ui-redesign` 上触发，推工作分支不跑；开了 PR（可以是 draft）以后，每次推这条分支跑一份 `pull_request` 的 run，测的是分支合进 PR 目标分支（`dev`；界面重做的批次是 `feat/ui-redesign`）之后的样子，和 `dev` 上是同一套 job（ARM64 race 只在推 `main`、指向 `main` 的 PR 与手动触发时跑）。PR 的 run 挂在分支头提交上，`gh api repos/<owner>/<repo>/commits/<sha>/check-runs` 与按 sha 订阅照常能看到。
+- 没审过的改动：rebase 没有冲突、只是别人的提交垫到了下面时，不必在分支上再等一轮，直接推 `dev`。审过的改动 rebase 后不直接推，照下一条先交 range-diff 复核。手工解过冲突，或别人的提交动了同一块代码：强推工作分支，再等一轮全绿。
+- **审过的改动（pre-merge-review 管的那些）只合审过的那个提交**：
+  - 合之前在 PR 上留一条评论：审的是哪个头（sha）、谁审的、跑了什么（命令与结果）、没跑什么和原因。
+  - 推的时候写死那个 sha：`git push origin <审过的 sha>:dev`（走 GitHub 合并时用 `gh pr merge --merge --match-head-commit <审过的 sha>`；不用 squash、rebase 合并，它们会生成新的提交，合进去的就不是审过的那个），不推 `HEAD`，审完之后又有人往分支上推，也不会顺带合进去。
+  - 审完又 rebase 过（sha 变了）：把 `git range-diff <旧基>..<审过的 sha> origin/dev..HEAD` 的输出交给原来那个审查者复核，它确认只是垫了底、没有别的变化后，按新 sha 再留一条记录、再合。
+- 迁移号在合入前最后一次 rebase 时定（new-migration skill「取号」），带迁移的 PR 一次只合一个。
 - 推进 `dev` 以后订阅并等 `dev` 上这次推送的 CI，它管几路合到一起才出现的问题。红了按 ci-triage 查，往前加提交修，不回退 `dev` 的历史。
-- 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推；`--force`、`--force-with-lease` 只用在自己的工作分支上。
+- 往 `dev` 只用普通的 `git push`，被拒就 fetch、rebase 再推（审过的改动 rebase 后照上面先复核再推）；`--force`、`--force-with-lease` 只用在自己的工作分支上。
 
 ## 远端层：推送后等什么
 
 CI 只以 GitHub Actions 为准。
 
-- 推送后用 `amp.create_github_subscription`（`filter_kind: 'ci'`，`commit_sha` 填推上去的那个提交）订阅这次提交的 CI，结果会回到线程里，不轮询。红了按 ci-triage 查。
+- 工作分支先开 PR（见上一节），往 `dev` 推完也一样：用 `amp.create_github_subscription`（`filter_kind: 'ci'`，`commit_sha` 填推上去的那个提交）订阅这次提交的 CI，结果会回到线程里，不轮询。红了按 ci-triage 查。
 - job 清单以 `.github/workflows/` 为准，下表只写看 yaml 看不出的：每个 job 管什么、什么改动之后要特别看它。
 
 | workflow / job | 管什么 | 什么时候要特别看它 |
 |---|---|---|
-| panel-newstack.yml / lint | golangci-lint（含 depguard 分层）；`depguardgen -check` 防 `.golangci.yml` 漂移；deadcode（`.github/scripts/deadcode.sh`，从 `cmd/pandora` 与 `tools/` 出发，只剩测试在调的也算死代码，误报在 `panel/.deadcode-ignore`） | 改了 panel Go 代码、加删模块 |
-| panel-newstack.yml / test | PG18 + Redis 上的 `go test -race -p 4 ./...`（PG 用例真跑，每个测试进程一个库）；二进制 `migrate up → status → down → up`；`serve` 的 healthz / readyz | 改了 repo、service、迁移 |
+| panel-newstack.yml / lint | golangci-lint（含 depguard 分层），带 `dev` 构建标签再跑一遍；`depguardgen -check` 防 `.golangci.yml` 漂移；deadcode（`.github/scripts/deadcode.sh`，从 `cmd/pandora` 与 `tools/` 出发，只剩测试在调的也算死代码，误报在 `panel/.deadcode-ignore`） | 改了 panel Go 代码、加删模块 |
+| panel-newstack.yml / test | PG18 + Redis 上的 `go test -race -p 4 ./...`（PG 用例真跑，每个测试进程一个库；含正式构建不带 `/__dev` 的真编检查），再按 `dev` 标签跑 `TestDev*`；二进制 `migrate up → status → down → up`；`serve` 的 healthz / readyz | 改了 repo、service、迁移 |
 | panel-newstack.yml / e2e | 新二进制上 `panel/tests` 的 e2e 脚本（清单是该步骤里的 `for s in …`）与 `invariants.sql` | 改了接口、钱、订单、订阅、风控，或 `panel/tests` |
 | panel-newstack.yml / node-e2e | nodesim 冒烟、到期、真 pdnd 的删人断线 | 改了 node 模块、节点通道、`nodeapi`、pdnd 的 node / panel / kernel |
 | panel-frontend.yml | 前端的 lint（eslint + knip）/ typecheck / vitest | 改了 `panel/frontend` |
 | panel-smoke.yml / smoke | 构建真前端并嵌入 `web/`，跑真产物的内嵌契约（`./web/`、`./internal/pkg/webapp/`）；`run-smoke-stack.sh` 起 pandora，页面 schema 解析真响应，Playwright 购买路径（`panel/frontend/tests/browser/`） | 改了前端、接口形状、购买与支付流程 |
-| pandora-native.yml | pdnd 的 lint（pdnd-lint：golangci-lint 与 deadcode，误报在 `pdnd/.deadcode-ignore`）、vet / race / 双架构构建、interop；面板与 pdnd 的协议对照。只跟 `pdnd/`、`nodeapi/`、`proto/` 与面板 `node/protocol` 走；ARM64 race 只在推 main、指向 main 的 PR 与手动触发时跑，dev 上只跑 x64 | 改了 pdnd 内核或协议 |
+| pandora-native.yml | pdnd 的 lint（pdnd-lint：golangci-lint 与 deadcode，误报在 `pdnd/.deadcode-ignore`）、vet / race / 双架构构建、interop、`--self-check` 的能力个数。只跟 `pdnd/`、`nodeapi/`、`proto/` 走；ARM64 race 只在推 main、指向 main 的 PR 与手动触发时跑，dev 上只跑 x64 | 改了 pdnd 内核或协议 |
 | panel-deploy.yml | 部署脚本桩测试；Redis 加固块在各支持版本上起得来；PG18 上属主迁移、收权限、以 pandora_app 跑 serve；备份链（root）；真 nginx 上面板不可用时 API 路径回 502 JSON 信封（root） | 改了 `panel/deploy`（尤其 `nginx-pandora.conf`、`render-nginx.sh`）、`configure-app-role.sql`、迁移里的授权或 SECURITY DEFINER 函数 |
 | nodeapi.yml | buf lint、格式、生成代码一致、对上一提交不破坏兼容 | 改了 `nodeapi/` |
 | go-vulncheck.yml | govulncheck 扫 panel、pdnd、`tests/subscription-e2e/tools`。**只报告、不挡合并**：结论在 job summary 与 warning 注解里 | 改了 go.mod / go.sum 后看 summary；怎么读见 deps-upgrade |
 | subscription-e2e.yml | 订阅渲染端到端矩阵（`tests/subscription-e2e/scripts/run.sh`）：面板渲染的订阅交给 sing-box 与官方 mihomo，经本地 NativeCore 实连；矩阵有 FAIL 就红 | 改了订阅渲染、协议 schema、节点配置文档、pdnd 的 kernel / internal / go.mod；怎么读矩阵见 subscription-e2e |
-| gitleaks.yml | 用 `.gitleaks.toml` 扫全部历史；每次推送与 PR 都跑，没有路径过滤 | 每次都看：红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气 |
+| gitleaks.yml | 三个 job：用 `.gitleaks.toml` 扫全部历史；旧名守卫 `.github/scripts/legacy-names.sh`（用户端的旧名只许出现在脚本的例外清单里）；说明体检 `.github/scripts/docs-check.sh`（AGENTS.md、`.agents/rules`、`.agents/skills` 里写到的路径、`make` 目标、`npm run` 脚本、skill 名要还在，规则文件头的 globs 要匹配到文件；先跑契约用例 `docs-check_test.sh`）。两个守卫本地都是同一条命令；每个 PR 与 `dev`、`main`、`feat/ui-redesign` 的每次推送都跑，没有路径过滤 | 每次都看：gitleaks 红了就是有密钥或部署专属值进了历史，停下处理，不重跑碰运气；旧名守卫红了按输出改成 `customer` /「用户端」；说明体检红了按「文件:行」改说明（挪了、删了、改名了的东西），确实要写仓库里没有的路径（讲已删的东西、上游文件）才加进脚本的 `ALLOW` 并写原因。删、挪、改名文件和 Makefile 目标、npm 脚本后本地先跑一遍 |
+| cache-gc.yml | 每天清一次 Actions 缓存：写缓存的分支上同一前缀只留最新创建的一份，其余 ref（`main`、PR、别的分支、标签）下与不归该分支写的种类全删；用量写进 job summary，超过 8 GB 发 warning。规则与前缀的约定在文件头。只有 `.github/actions/branch-cache/writers` 里的分支写缓存（`dev` 写全套，`feat/ui-redesign` 只写 npm 与 playwright，`main` 不写），PR 与工作分支只读 | 新加缓存要走 branch-cache，键照文件头的格式起名；定时与手动触发只认 `main` 上的文件，进 `main` 之前正式清理在本地跑 `bash .github/scripts/cache-gc.sh run` |
 | release.yml | 推 `v*` 标签时构建两个架构的包、出来源证明、建 Release；手动触发是演练，只出 artifact | 发版与演练，见 release |
 
 新加不需要数据库和 root 的部署桩测试，补进 panel-deploy.yml 里两处 `tests=(...)` 清单；新加 e2e 脚本，补进 panel-newstack.yml 对应步骤的 `for s in …`。
 
 路径过滤：只改文档（仓库根的文档与任意目录下的 `*.md`，`panel/deploy/RUNBOOK.md` 除外）只触发 gitleaks.yml；改了哪个目录触发哪些 workflow，看各 yaml 的 `paths`。分支规则集 `protect-main-dev` 只管 `dev`、`main` 禁止强制推送和删除，不设必需检查：只有 gitleaks.yml 每次都跑，其余都按路径过滤，被跳过的必需检查会一直挂着，既卡 PR，也卡往 `main` 的快进推送（现在不走 PR）。以后要设，得先加一个总是运行的汇总 job 当必需检查。
 
-取消旧 run：各 workflow 的 `concurrency` 让同一分支或 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；main 按提交分组，不取消。dependabot 分支只跑 PR 那份 run，不跑 push。
+取消旧 run：各 workflow 的 `concurrency` 让同一 PR 的新推送取消还在跑的旧 run（旧 sha 的 run 显示 cancelled）；`main`、`dev`、`feat/ui-redesign` 按提交分组，每次推送的 run 都跑完、不被下一次推送取消，所以「等 `dev` 上这次推送的结论」总等得到。被取消的 run 不算通过。
+
+## 提交说明与 PR 描述
+
+除了改了什么、为什么，适用时写清三样（只改说明的写「不适用」），夜审和以后查原因都看这个：
+
+- **跑了什么**：命令与关键结果（哪些包、几条用例、CI 的哪几个 workflow）。
+- **故意改坏的结果**：把修复退回去、或把被保护的代码改坏，新用例是不是红了；绿了就是没测到，补用例再写。
+- **没试的**：没跑的检查、没覆盖的场景和原因（如 orb 里跑不了、交给 CI 的哪个 job）。
 
 ## 坑
 
 - `go build` / `go test` 不要和 `npm ci` 同时跑（见根 AGENTS.md「开发环境」）。
 - 同一个包的 PG 用例共用一个库（包与包之间各用各的，CI `-p 4`）：夹具里的唯一值（邮箱、名字、代码）要带随机后缀，否则单个用例能过、一起跑撞。
 - 一次推多个提交只有最新那个有 run，等的时候传最新的 sha。
+- 推了工作分支却一个 run 都没有：多半是还没开 PR。
+- PR 和 `dev` 有冲突时 GitHub 不跑 `pull_request` 的 run（测的是合并结果，合不出来就不跑）：先 rebase 到最新的 `origin/dev` 解掉冲突再推。

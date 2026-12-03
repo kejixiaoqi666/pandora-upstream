@@ -75,3 +75,13 @@ func (r *Repo) VoidEntry(ctx context.Context, id, voidTxnID uuid.UUID, reason st
 	}
 	return res.RowsAffected == 1, nil
 }
+
+// FlagOrderEntries 把一张订单名下全部冻结中的条目转人工复核并改写原因（已待复核的也改写，让它只能作废）；
+// 按 id 升序锁行再改（同一单最多三级），返回改到的条数。走 UNIQUE (order_id, level) 的索引。
+func (r *Repo) FlagOrderEntries(ctx context.Context, orderID uuid.UUID, reason string, at time.Time) (int64, error) {
+	res := r.d.Conn(ctx).Exec(`
+UPDATE commission_entries SET review_required = true, review_reason = ?, updated_at = ?
+ WHERE id IN (SELECT id FROM commission_entries WHERE order_id = ? AND status = 'pending' ORDER BY id FOR UPDATE)`,
+		reason, at, orderID)
+	return res.RowsAffected, mapErr(res.Error)
+}

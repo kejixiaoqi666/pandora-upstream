@@ -88,9 +88,8 @@ func newEngine(svc Service, admin bool, p *authn.Principal, kit route.Kit) *gin.
 	if kit.RequireAuth == nil {
 		pass := func(c *gin.Context) { c.Next() }
 		kit = route.Kit{
-			RequireAuth:  pass,
-			RecentReauth: pass,
-			Idempotency:  func(string) gin.HandlerFunc { return pass },
+			RequireAuth: pass,
+			Idempotency: func(string) gin.HandlerFunc { return pass },
 		}
 	}
 	h := New(svc)
@@ -285,7 +284,7 @@ func TestAdminGetPublishArchive(t *testing.T) {
 	}
 }
 
-func TestPortalListAndGet(t *testing.T) {
+func TestCustomerListAndGet(t *testing.T) {
 	userID := uuid.New()
 	pub := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
 	var listFl service.VisibleFilter
@@ -329,7 +328,7 @@ func TestPortalListAndGet(t *testing.T) {
 	row, _ := pages[0].(map[string]any)
 	for _, forbidden := range []string{"id", "target_plan_ids", "status", "visibility", "created_at", "sanitizer_version"} {
 		if hasKey(row, forbidden) {
-			t.Fatalf("portal list exposes %s", forbidden)
+			t.Fatalf("customer list exposes %s", forbidden)
 		}
 	}
 
@@ -358,9 +357,8 @@ func TestAnonymousRoutesRequireAuth(t *testing.T) {
 		c.Abort()
 	}
 	kit := route.Kit{
-		RequireAuth:  require401,
-		RecentReauth: func(c *gin.Context) { c.Next() },
-		Idempotency:  func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
+		RequireAuth: require401,
+		Idempotency: func(string) gin.HandlerFunc { return func(c *gin.Context) { c.Next() } },
 	}
 	f := &fakeSvc{}
 	adminE := newEngine(f, true, nil, kit)

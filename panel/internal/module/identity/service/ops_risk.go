@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -38,6 +37,7 @@ func (s *Service) UserProfile(ctx context.Context, userID uuid.UUID) (UserProfil
 		RegisteredIP:   activity.RegisteredIP,
 		FetchSources7d: 0,
 	}
+	out.RegisteredGeo, out.RegisteredOverseas = s.registeredPlace(activity.RegisteredIP)
 	for _, e := range activity.Events {
 		out.Events = append(out.Events, ProfileEvent{
 			Action:    e.Action,
@@ -52,7 +52,7 @@ func (s *Service) UserProfile(ctx context.Context, userID uuid.UUID) (UserProfil
 		geo, kind := s.locate(ip.IP)
 		risk := ""
 		if ip.Accounts > 1 {
-			risk = clusterRisk(ip.Accounts, kind)
+			risk = clusterRisk(ip.Accounts, kind, ip.Registered)
 		}
 		out.IPs = append(out.IPs, ProfileIP{
 			IP:          ip.IP,
@@ -99,6 +99,20 @@ func (s *Service) UserProfile(ctx context.Context, userID uuid.UUID) (UserProfil
 			sort.Slice(out.Related, func(i, j int) bool {
 				return strings.Compare(out.Related[i].Email, out.Related[j].Email) < 0
 			})
+		}
+	}
+
+	// 防御视图：把这台账号最近出现过的 IP 交给 node 侧，看它们在节点上被判过什么。
+	// 没装配或读失败都不影响画像的其余部分（防御是辅助信息）。
+	if s.defense != nil && len(activity.IPs) > 0 {
+		ips := make([]string, 0, len(activity.IPs))
+		for _, ip := range activity.IPs {
+			ips = append(ips, ip.IP)
+		}
+		if dv, err := s.defense.UserDefense(ctx, ips); err == nil {
+			out.Defense = dv
+		} else {
+			plog.From(ctx).Warn("用户画像查询防御视图失败", zap.String("user", userID.String()), zap.Error(err))
 		}
 	}
 
@@ -168,17 +182,19 @@ func (s *Service) IPClusters(ctx context.Context, includeReviewed bool) ([]IPClu
 	for _, c := range clusters {
 		geo, kind := s.locate(c.IP)
 		ic := IPCluster{
-			Key:         c.Key,
-			IP:          c.IP,
-			Geo:         geo,
-			NetworkKind: kind,
-			Risk:        clusterRisk(c.Accounts, kind),
-			Accounts:    c.Accounts,
-			Events:      c.Events,
-			First:       c.First,
-			Last:        c.Last,
-			Emails:      []string{},
-			Users:       []ClusterUser{},
+			Key:          c.Key,
+			IP:           c.IP,
+			Geo:          geo,
+			NetworkKind:  kind,
+			Risk:         clusterRisk(c.Accounts, kind, c.Registered),
+			Registered:   c.Registered,
+			SharedEgress: isSharedEgress(c.Registered),
+			Accounts:     c.Accounts,
+			Events:       c.Events,
+			First:        c.First,
+			Last:         c.Last,
+			Emails:       []string{},
+			Users:        []ClusterUser{},
 		}
 		if c.Review != nil {
 			ic.Review = &ClusterReview{
@@ -243,14 +259,9 @@ func (s *Service) DisableIPClusterAccounts(ctx context.Context, key string, user
 	}
 
 	fields := map[string]string{}
-	reason, ok := cleanText(reason)
+	reason, ok := optionalReason(reason)
 	if !ok {
-		fields["reason"] = "原因必须为 5 到 500 字"
-	} else {
-		n := utf8.RuneCountInString(reason)
-		if n < 5 || n > 500 {
-			fields["reason"] = "原因必须为 5 到 500 字"
-		}
+		fields["reason"] = reasonTooLongMsg
 	}
 
 	ids := dedupeSortUUIDs(userIDs)

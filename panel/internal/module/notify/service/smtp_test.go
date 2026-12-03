@@ -43,8 +43,8 @@ func TestBuildMessageSubjectDecode(t *testing.T) {
 }
 
 func TestBuildMessageBodyBase64CRLF(t *testing.T) {
-	cfg := SMTPConfig{FromAddress: "a@b.com"}
-	m := Message{To: "c@d.com", Subject: "s", Body: "line1\nline2"}
+	cfg := SMTPConfig{FromAddress: "a@example.com"}
+	m := Message{To: "c@example.net", Subject: "s", Body: "line1\nline2"}
 	raw, err := buildMessage(cfg, m, time.Unix(0, 0).UTC())
 	if err != nil {
 		t.Fatal(err)
@@ -87,10 +87,10 @@ func TestBuildMessageFromChineseName(t *testing.T) {
 }
 
 func TestBuildMessageBadTo(t *testing.T) {
-	cfg := SMTPConfig{FromAddress: "a@b.com"}
+	cfg := SMTPConfig{FromAddress: "a@example.com"}
 	cases := []string{
-		"a@b.com\r\nBcc: x@y.com",
-		"Name <a@b.com>",
+		"a@example.com\r\nBcc: x@example.org",
+		"Name <a@example.com>",
 		"bad",
 	}
 	for _, to := range cases {
@@ -102,8 +102,8 @@ func TestBuildMessageBadTo(t *testing.T) {
 }
 
 func TestBuildMessageSubjectNewline(t *testing.T) {
-	cfg := SMTPConfig{FromAddress: "a@b.com"}
-	_, err := buildMessage(cfg, Message{To: "c@d.com", Subject: "a\nb", Body: "b"}, time.Now())
+	cfg := SMTPConfig{FromAddress: "a@example.com"}
+	_, err := buildMessage(cfg, Message{To: "c@example.net", Subject: "a\nb", Body: "b"}, time.Now())
 	if err == nil || err.Error() != "邮件头不能换行" {
 		t.Fatalf("err %v", err)
 	}
@@ -187,7 +187,7 @@ func TestSMTPSendIntegration(t *testing.T) {
 		host, port, stop := startFakeSMTP(t, fakeSMTPHandlers{
 			startTLS: false,
 			rcptCode: 550,
-			rcptMsg:  "5.1.1 <a@b.com> rejected",
+			rcptMsg:  "5.1.1 <a@example.com> rejected",
 		})
 		defer stop()
 
@@ -200,7 +200,7 @@ func TestSMTPSendIntegration(t *testing.T) {
 		if !errors.As(err, &se) || se.Stage != "收件人" || !se.Permanent {
 			t.Fatalf("err %v", err)
 		}
-		if strings.Contains(se.Detail, "a@b.com") {
+		if strings.Contains(se.Detail, "a@example.com") {
 			t.Fatalf("detail %q", se.Detail)
 		}
 	})

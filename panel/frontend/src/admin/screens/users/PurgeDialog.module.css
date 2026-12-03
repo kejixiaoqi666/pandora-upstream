@@ -1,0 +1,51 @@
+/* 彻底删除对话框：两张清单（会清掉 / 会保留）与挡路原因 */
+.lists {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+  margin: var(--space-8) 0 var(--space-12);
+}
+
+.listTitle {
+  margin: 0 0 var(--space-4);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.empty {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.blocker {
+  margin: 0 0 var(--space-8);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+@media (max-width: 639px) {
+  .lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

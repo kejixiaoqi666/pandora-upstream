@@ -17,6 +17,7 @@ type Plan struct {
 	Name             string           `gorm:"column:name"`
 	Description      *string          `gorm:"column:description"`
 	Kind             string           `gorm:"column:kind"`
+	TrafficReset     string           `gorm:"column:traffic_reset;default:cycle"`
 	Status           string           `gorm:"column:status"`
 	CurrentVersionID *uuid.UUID       `gorm:"column:current_version_id;type:uuid"`
 	Visibility       string           `gorm:"column:visibility"`
@@ -24,11 +25,15 @@ type Plan struct {
 	AllowRenewal     bool             `gorm:"column:allow_renewal"`
 	AllowUpgrade     bool             `gorm:"column:allow_upgrade"`
 	Recommended      bool             `gorm:"column:recommended"`
+	SortOrder        int              `gorm:"column:sort_order"`
 	ResetPrice       *decimal.Decimal `gorm:"column:reset_price;type:numeric(20,2)"`
 	ResetLimit       *int             `gorm:"column:reset_limit"`
 	RowVersion       int64            `gorm:"column:row_version;default:1"`
 	CreatedAt        time.Time        `gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt        time.Time        `gorm:"column:updated_at;autoUpdateTime"`
+	// DeletedAt、DeletedBy 是软删（00194）：用过的套餐删除后留行，老用户跑到到期
+	DeletedAt *time.Time `gorm:"column:deleted_at"`
+	DeletedBy *uuid.UUID `gorm:"column:deleted_by;type:uuid"`
 }
 
 // TableName 固定表名。
@@ -45,6 +50,8 @@ type PlanVisibleGroup struct {
 func (PlanVisibleGroup) TableName() string { return "plan_visible_groups" }
 
 // PlanVersion 是 plan_versions 表的一行。
+// 库里还有一列 max_conns（迁移 00179，朋友生产库已应用的连接数上限，可空、> 0）：功能代码待收编，现在没有代码读写它，
+// 这里也不映射；新建的草稿版本里它为空。收编时在这里加字段，并按规则文件 module-catalog.md 补齐读写与下发。
 type PlanVersion struct {
 	ID           uuid.UUID  `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
 	PlanID       uuid.UUID  `gorm:"column:plan_id;type:uuid"`
@@ -113,3 +120,16 @@ type PlanNodePool struct {
 
 // TableName 固定表名。
 func (PlanNodePool) TableName() string { return "plan_node_pools" }
+
+// PlanBoost 是 plan_boosts 表的一行：订阅套餐的一档流量加油包（流量字节 + 价格）。
+type PlanBoost struct {
+	ID           uuid.UUID       `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()"`
+	PlanID       uuid.UUID       `gorm:"column:plan_id;type:uuid"`
+	TrafficBytes int64           `gorm:"column:traffic_bytes"`
+	Price        decimal.Decimal `gorm:"column:price;type:numeric(20,2)"`
+	Sort         int             `gorm:"column:sort"`
+	CreatedAt    time.Time       `gorm:"column:created_at;autoCreateTime"`
+}
+
+// TableName 固定表名。
+func (PlanBoost) TableName() string { return "plan_boosts" }

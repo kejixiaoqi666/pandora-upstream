@@ -41,7 +41,7 @@ description: pandora 订阅渲染的本地端到端矩阵：把后台表单形�
 
 ### CI
 
-- `.github/workflows/subscription-e2e.yml` 在任何分支的推送（`dependabot/**` 除外）与 PR 上、改到订阅渲染 / 协议 schema / 节点配置文档 / pdnd kernel 与 internal / pdnd go.mod / `tests/subscription-e2e/` / 该 workflow 时跑；
+- `.github/workflows/subscription-e2e.yml` 在 PR 与 `dev`、`main`、`feat/ui-redesign` 的推送上、改到订阅渲染 / 协议 schema / 节点配置文档 / pdnd kernel 与 internal / pdnd go.mod / `tests/subscription-e2e/` / 该 workflow 时跑；
 - 它下载钉版本、核对 digest 的官方 mihomo，跑 `run.sh --no-naive --work "$RUNNER_TEMP/sube2e"`，矩阵贴进 job summary，`results/`、渲染输出与每个用例的客户端配置和 mihomo 日志作为 artifact 上传；
 - mihomo 版本升级：与 `pandora-native.yml` 的 External Mihomo 一步成对改版本和下载包 SHA-256。
 - `--no-naive`：链接不了 cronet 时加（CI 的 runner 与 orb 都是）；这时 naive 行的 sing-box 两列和（含 naive 出站的）ALL 行 sing-box 列显示 `-`，明细写明「构建不带 cronet」，不算 FAIL，但也就没有 naive 的覆盖。
@@ -82,7 +82,7 @@ Go 用 PATH 里的那个（run.sh 设 `GOTOOLCHAIN=local`），要与 go.mod 同
 
 协议渲染本身的规则见 `.agents/rules/subscription-render.md` 与 `pdnd-kernel.md`；下面只记这套工具的坑。
 
-- **夹具必须是后台表单写进库的形状**，不是内核扁平形状：库里存表单形状，订阅与下发都经 `protocol.KernelConfig` 翻译。表单夹具在 `node/protocol/kernel_config_parity_test.go` 的 `parityFixtures()` form 组，它同时是 KernelConfig 对旧实现逐项对照的输入，加夹具要连 `subscription/render/testdata/nodes.json` 一起考虑。额外夹具的「来源」列会标出没过后台校验（`protocol.Validate`）的，扁平形状只用作回归组。
+- **夹具必须是后台表单写进库的形状**，不是内核扁平形状：库里存表单形状，订阅与下发都经 `protocol.KernelConfig` 翻译。表单夹具在 `node/protocol/kernel_config_parity_test.go` 的 `parityFixtures()` form 组，它同时是 KernelConfig 对旧实现逐项对照的输入，加夹具要连 `nodeapi/vectors/subscription/nodes.json` 一起考虑。额外夹具的「来源」列会标出没过后台校验（`protocol.Validate`）的，扁平形状只用作回归组。
 - **naive 要带构建 tag**：sing-box 要带 `with_naive_outbound` 构建（cgo 加 cronet），否则报 `naive outbound is not included in this build`，naive 行和 ALL 行都变 FAIL。`--no-naive` 只在 cronet 链接不了时用，这时矩阵把这几格记为 `-`（见「CI」一节）。
 - **ShadowTLS 的 E2E 前提**：E2E 只把外层的 `server` 换成本地站点，表单没写出 `server` 时记 `E2E-PRECONDITION`。
 - **有些协议没有 E2E 覆盖**：mieru、socks over TLS 在 mihomo E2E 里有真连（如果 Clash 订阅写出了它们），sing-box E2E 仍然没有；xhttp 若 mihomo 写出了也会真连；mKCP、juicity 两边都没有 E2E。

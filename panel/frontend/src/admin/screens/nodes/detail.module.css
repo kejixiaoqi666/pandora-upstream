@@ -297,3 +297,13 @@
   color: var(--text-3);
   margin-top: 2px;
 }
+
+/* 协议参数摘要里每一项下面的大白话说明 */
+
+.hintLine {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+}

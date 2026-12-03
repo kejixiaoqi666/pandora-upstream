@@ -1,5 +1,5 @@
 // 照 Go ledger 的 GET /v1/users/:id/balance-entries；流水只在本文件一份，调余额经 recordAdjust 追加。
-// 门户假后端是另一个进程，钱包流水不与这里同步。
+// 用户端假后端是另一个进程，钱包流水不与这里同步。
 
 import { randomUUID } from 'node:crypto'
 import type { MockRoute } from '../types.ts'

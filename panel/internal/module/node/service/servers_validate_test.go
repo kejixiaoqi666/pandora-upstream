@@ -33,7 +33,6 @@ func TestServerValidateInput(t *testing.T) {
 		{"v4 映射写法", ServerInput{Name: "a", PublicIPv4: "::ffff:203.0.113.1"}, "public_ipv4"},
 		{"v6 给了 v4", ServerInput{Name: "a", PublicIPv6: "203.0.113.1"}, "public_ipv6"},
 		{"内网不是 IP", ServerInput{Name: "a", PrivateIPv4: "host"}, "private_ipv4"},
-		{"地区超长", ServerInput{Name: "a", Region: strings.Repeat("a", 65)}, "region"},
 		{"备注超长", ServerInput{Name: "a", Notes: strings.Repeat("a", 2001)}, "notes"},
 		{"主机名含 NUL", ServerInput{Name: "a", Hostname: "h\x00"}, "hostname"},
 	}

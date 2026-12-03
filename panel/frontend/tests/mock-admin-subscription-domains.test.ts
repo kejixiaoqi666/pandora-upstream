@@ -44,7 +44,7 @@ describe('mock api · admin subscription domains', () => {
     expect(res.groups).toHaveLength(2)
 
     const def = (res.groups as Record<string, unknown>[])[0]!
-    expect(def).toMatchObject({ id: 'd0a1b2c3-0000-4000-8000-000000000001', name: '缺省', is_default: true })
+    expect(def).toMatchObject({ id: 'd0a1b2c3-0000-4000-8000-000000000001', name: '缺省', is_default: true, is_reseller: false })
     expect(def.domains).toEqual([
       { base_url: 'https://sub-a.example.com', weight: 2, score: 1.6, effective_weight: 3.2 },
       { base_url: 'https://sub-b.example.com', weight: 1, score: 0.4, effective_weight: 0.4 },
@@ -121,6 +121,20 @@ describe('mock api · admin subscription domains', () => {
         '有用户组不存在（可能刚被删除），刷新后重试',
       ],
       [{ groups: [{ name: 'A', domains: [{ base_url: 'https://a.example.com' }], user_group_ids: ['not-a-uuid'] }] }, '用户组 id 格式不正确'],
+      [{ groups: [{ name: 'R', is_default: true, is_reseller: true, domains: [{ base_url: 'https://r.example.com' }] }] }, '第 1 组：分销专用组不能同时是缺省组'],
+      [
+        { groups: [{ name: 'R', is_reseller: true, domains: [{ base_url: 'https://r.example.com' }], user_group_ids: [GROUPS[0]!.id] }] },
+        '第 1 组：分销专用组不能分给用户组',
+      ],
+      [
+        {
+          groups: [
+            { name: 'R1', is_reseller: true, domains: [{ base_url: 'https://r1.example.com' }] },
+            { name: 'R2', is_reseller: true, domains: [{ base_url: 'https://r2.example.com' }] },
+          ],
+        },
+        '只能有一个分销专用组',
+      ],
     ]
     for (const [body, message] of cases) {
       const res = await call('PUT', '/v1/subscription-domains', body)
@@ -130,6 +144,15 @@ describe('mock api · admin subscription domains', () => {
     }
   })
 
+  it('keeps the reseller flag across a whole-config save', async () => {
+    const put = await call('PUT', '/v1/subscription-domains', {
+      groups: [...SEED_INPUT, { name: '分销', is_default: false, is_reseller: true, domains: [{ base_url: 'https://r.example.com', weight: 1 }], user_group_ids: [] }],
+    })
+    expect(put.status).toBe(200)
+    const groups = (await get()).groups as Array<{ name: string; is_reseller: boolean }>
+    expect(groups.map((g) => [g.name, g.is_reseller])).toEqual([['缺省', false], ['VIP 专线', false], ['分销', true]])
+  })
+
   it('clears all groups with an empty list', async () => {
     const put = await call('PUT', '/v1/subscription-domains', { groups: [] })
     expect(put.status).toBe(200)
@@ -137,10 +160,4 @@ describe('mock api · admin subscription domains', () => {
     expect(await get()).toMatchObject({ groups: [] })
   })
 
-  it('returns reauth_required on PUT without recent reauth', async () => {
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const res = await call('PUT', '/v1/subscription-domains', { groups: [] })
-    expect(res.status).toBe(403)
-    expect(await json(res)).toMatchObject({ error: { code: 'reauth_required' } })
-  })
 })

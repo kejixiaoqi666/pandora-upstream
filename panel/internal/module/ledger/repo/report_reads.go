@@ -24,13 +24,16 @@ type RevenueTotalRow struct {
 func (r *Repo) RevenueByDay(ctx context.Context, tz string, from, to time.Time) ([]RevenueDayRow, error) {
 	var out []RevenueDayRow
 	err := r.d.Conn(ctx).Raw(`
-		SELECT to_char((t.occurred_at AT TIME ZONE ?)::date, 'YYYY-MM-DD') AS day,
+		SELECT to_char((coalesce(original.occurred_at, t.occurred_at) AT TIME ZONE ?)::date, 'YYYY-MM-DD') AS day,
 		       coalesce(sum(e.amount) FILTER (WHERE e.direction = 'credit'), 0) AS credit,
 		       coalesce(sum(e.amount) FILTER (WHERE e.direction = 'debit'), 0) AS debit
 		  FROM ledger_entries e
 		  JOIN ledger_transactions t ON t.id = e.transaction_id
 		  JOIN ledger_accounts a ON a.id = e.account_id
-		 WHERE a.account_type = 'platform_revenue' AND t.occurred_at >= ? AND t.occurred_at < ?
+		  LEFT JOIN ledger_transactions original ON t.source_type = 'refund_correction' AND original.id = t.source_id
+		 WHERE a.account_type = 'platform_revenue'
+		   AND coalesce(original.occurred_at, t.occurred_at) >= ?
+		   AND coalesce(original.occurred_at, t.occurred_at) < ?
 		 GROUP BY 1
 		 ORDER BY 1`, tz, from, to).Scan(&out).Error
 	if err != nil {

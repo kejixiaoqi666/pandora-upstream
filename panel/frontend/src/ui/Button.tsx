@@ -5,14 +5,14 @@ import css from './Button.module.css'
 
 // ---------------------------------------------------------------------------
 // variant 按规范「按钮」一行：
-//   primary   实心强调色（门户朱砂、后台墨色），每个视图最多一个
-//   outline   强调色描边，门户需要第二个强调时用
+//   primary   实心强调色（用户端朱砂、后台墨色），每个视图最多一个
+//   outline   强调色描边，用户端需要第二个强调时用
 //   secondary 白底描边，最常见的次按钮
 //   ghost     无底无框的弱操作（「稍后支付」）
-//   danger 危险操作（门户实心红；后台红描边白底，悬停浅红，见角色令牌 --button-danger-*）
+//   danger 危险操作（用户端实心红；后台红描边白底，悬停浅红，见角色令牌 --button-danger-*）
 //   link      文字链接样式的按钮（后台「查看详情」）
 // size 对应角色令牌的三档高度：md = --h-control，sm = --h-control-sm，xs = --h-control-xs；
-// dialog 是弹窗底部按钮（门户 36、后台 32），由 Modal / Drawer 的操作区使用。
+// dialog 是弹窗底部按钮（用户端 36、后台 32），由 Modal / Drawer 的操作区使用。
 // ---------------------------------------------------------------------------
 export type ButtonVariant = 'primary' | 'outline' | 'secondary' | 'ghost' | 'danger' | 'link'
 export type ButtonSize = 'md' | 'sm' | 'xs' | 'dialog'

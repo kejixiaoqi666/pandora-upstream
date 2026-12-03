@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -13,18 +14,18 @@ import (
 	idemsvc "github.com/aegispanel/aegis/internal/module/idempotency/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/money"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 )
 
 // redeemSourceGiftCard 是套餐卡续期写进 renewed 事件的来源。
 const redeemSourceGiftCard = "gift_card"
 
-// Redeem 兑换一张卡（门户）。顺序不能调：锁码 → 校验状态与有效期 → 校验模板、领取条件与每人限次 →
+// Redeem 兑换一张卡（用户端）。顺序不能调：锁码 → 校验状态与有效期 → 校验模板、领取条件与每人限次 →
 // 按当前订阅重新算落点并校验用户的选择（在发放与抽奖之前，失败回 422、卡不会被用掉）→
 // 码 unused → used（防重，WHERE status = 'unused'）→ 发放 → 写兑换流水 → 审计 → 幂等完成，全在一个事务里。
 // 过期的码顺手改成 expired 并提交，再回 ErrCodeUnusable。
 func (s *Service) Redeem(ctx context.Context, in RedeemInput) (RedeemResult, error) {
-	user, err := portalUser(ctx)
+	user, err := customerUser(ctx)
 	if err != nil {
 		return RedeemResult{}, err
 	}
@@ -55,11 +56,18 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (RedeemResult, err
 		now := s.clock()
 		if c.ExpiresAt != nil && !c.ExpiresAt.After(now) {
 			// 顺手改成 expired：不改的话后台看不出哪些码已经作废。提交这一步，事务外再回不可用
+			if !CanTransition(CodeUnused, CodeExpired) {
+				return errs.Wrap(errs.Internal, fmt.Errorf("卡密状态机不允许 %s -> %s", CodeUnused, CodeExpired))
+			}
 			if _, err := s.repo.UpdateCodeStatus(ctx, c.ID, CodeUnused, CodeExpired, nil, nil); err != nil {
 				return gcErr(err)
 			}
 			expired = true
 			return nil
+		}
+		// 共享锁与删模板互斥：删除提交后这里读到的是已归档，不会在已删除的模板上兑出东西
+		if err := s.repo.ShareLockTemplate(ctx, c.TemplateID); err != nil {
+			return gcErr(err)
 		}
 		t, err := s.loadTemplate(ctx, c.TemplateID, false)
 		if err != nil {
@@ -84,7 +92,7 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (RedeemResult, err
 		planKind := ""
 		if t.Type == TypePlan {
 			var err error
-			plan, err = s.cardPlan(ctx, t)
+			plan, err = s.cardPlan(ctx, t, true)
 			if err != nil {
 				return err
 			}
@@ -116,6 +124,9 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (RedeemResult, err
 			}
 		}
 		// 防重：码先转 used（与发放同一事务），并发兑同一张码的后到者在行锁后看到 used
+		if !CanTransition(CodeUnused, CodeUsed) {
+			return errs.Wrap(errs.Internal, fmt.Errorf("卡密状态机不允许 %s -> %s", CodeUnused, CodeUsed))
+		}
 		moved, err := s.repo.UpdateCodeStatus(ctx, c.ID, CodeUnused, CodeUsed, &user, &now)
 		if err != nil {
 			return gcErr(err)
@@ -138,7 +149,7 @@ func (s *Service) Redeem(ctx context.Context, in RedeemInput) (RedeemResult, err
 		if err != nil {
 			return err
 		}
-		if err := pluginevents.Emit(ctx, s.events, "giftcard.redeemed", "giftcard.redeemed:"+codeID.String(), map[string]any{
+		if err := webhookevents.Emit(ctx, s.events, "giftcard.redeemed", "giftcard.redeemed:"+codeID.String(), map[string]any{
 			"event": "giftcard.redeemed", "code_id": codeID.String(), "user_id": user.String(),
 			"template": t.Name, "type": t.Type, "granted": gr,
 		}); err != nil {
@@ -301,9 +312,9 @@ func auditGranted(t Template, g granted) map[string]any {
 	return d
 }
 
-// MyRedemptions 门户「我的兑换记录」（最近 100 条）；卡密只给掩码。
+// MyRedemptions 用户端「我的兑换记录」（最近 100 条）；卡密只给掩码。
 func (s *Service) MyRedemptions(ctx context.Context) ([]MyRedemption, error) {
-	user, err := portalUser(ctx)
+	user, err := customerUser(ctx)
 	if err != nil {
 		return nil, err
 	}

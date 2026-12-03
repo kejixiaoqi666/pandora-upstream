@@ -19,7 +19,7 @@ func countAction(al *auditLog, action string) int {
 	return n
 }
 
-func TestGrantAdminRevokesPortal(t *testing.T) {
+func TestGrantAdminRevokesCustomer(t *testing.T) {
 	h := newTestService(t)
 	ctx := testCtx("203.0.113.7")
 	target := h.Users.addUser("grant@example.com", "pass", UserStatusActive)
@@ -34,7 +34,7 @@ func TestGrantAdminRevokesPortal(t *testing.T) {
 		t.Fatalf("GrantAdmin: %v", err)
 	}
 	if _, err := h.S.Authenticate(ctx, authn.AudiencePublic, tok.AccessToken); !errors.Is(err, errSessionInvalid) {
-		t.Fatalf("授予后门户会话应失效: %v", err)
+		t.Fatalf("授予后用户端会话应失效: %v", err)
 	}
 	if len(h.Store.inserts) != 1 || h.Store.inserts[0] != target || h.Store.grantBy[0] != nil {
 		t.Fatalf("inserts=%v grantBy=%v", h.Store.inserts, h.Store.grantBy)
@@ -54,9 +54,9 @@ func TestGrantAdminRevokesPortal(t *testing.T) {
 		t.Fatalf("重复授予不应写审计，得 %d", n)
 	}
 
-	// 授予后登门户被拦，登后台成功
-	if _, err := h.S.Login(ctx, authn.AudiencePublic, "grant@example.com", "pass"); !errors.Is(err, ErrStaffPortalLogin) {
-		t.Fatalf("管理员登门户应 403: %v", err)
+	// 授予后登用户端被拦，登后台成功
+	if _, err := h.S.Login(ctx, authn.AudiencePublic, "grant@example.com", "pass"); !errors.Is(err, errInvalidCredentials) {
+		t.Fatalf("管理员登用户端应与口令错同样回: %v", err)
 	}
 	if _, err := h.S.Login(ctx, authn.AudienceAdmin, "grant@example.com", "pass"); err != nil {
 		t.Fatalf("管理员登后台: %v", err)
@@ -106,6 +106,63 @@ func TestRevokeAdmin(t *testing.T) {
 	// 先查后删：被拒时名单不变（不依赖事务回滚）
 	if ok, _ := h.Store.IsAdmin(ctx, a); !ok {
 		t.Fatal("取消被拒后 a 应仍在名单里")
+	}
+}
+
+// 授予、取消管理员都要推进节点名单纪元（管理员的订阅进每个池）：只在真正改变名单时通知，幂等调用与被拒的取消不通知。
+func TestGrantRevokeAdminNotifyRoster(t *testing.T) {
+	h := newTestService(t)
+	ctx := testCtx("203.0.113.7")
+	a := h.Users.addUser("a@example.com", "pass", UserStatusActive)
+	b := h.Users.addUser("b@example.com", "pass", UserStatusActive)
+	h.Store.addAdmin(a)
+
+	if err := h.S.GrantAdmin(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Users.rosterChanged; len(got) != 1 || got[0] != b {
+		t.Fatalf("授予后应通知一次 b: %v", got)
+	}
+	if err := h.S.GrantAdmin(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Users.rosterChanged) != 1 {
+		t.Fatalf("重复授予不通知: %v", h.Users.rosterChanged)
+	}
+	if err := h.S.RevokeAdmin(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.Users.rosterChanged; len(got) != 2 || got[1] != b {
+		t.Fatalf("取消后应再通知一次 b: %v", got)
+	}
+	if err := h.S.RevokeAdmin(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.S.RevokeAdmin(ctx, a); !errors.Is(err, errLastAdmin) {
+		t.Fatalf("取消最后一个管理员应被拒: %v", err)
+	}
+	if len(h.Users.rosterChanged) != 2 {
+		t.Fatalf("重复取消与被拒的取消不通知: %v", h.Users.rosterChanged)
+	}
+}
+
+func TestAdminIDs(t *testing.T) {
+	h := newTestService(t)
+	ctx := testCtx("203.0.113.7")
+	if ids, err := h.S.AdminIDs(ctx); err != nil || len(ids) != 0 {
+		t.Fatalf("没有管理员: %v %v", ids, err)
+	}
+	a := h.Users.addUser("a@example.com", "pass", UserStatusActive)
+	b := h.Users.addUser("b@example.com", "pass", "disabled")
+	h.Store.addAdmin(a)
+	h.Store.addAdmin(b)
+	ids, err := h.S.AdminIDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 不看账号状态：停用的管理员也在名单里（账号是否 active 由订阅与节点名单另判）
+	if len(ids) != 2 || (ids[0] != a && ids[1] != a) || (ids[0] != b && ids[1] != b) {
+		t.Fatalf("AdminIDs=%v，期望 a、b 两个", ids)
 	}
 }
 
@@ -190,8 +247,5 @@ func TestAdminProfile(t *testing.T) {
 	}
 	if prof.UserID != uid || prof.Email != "me@example.com" || prof.DisplayName == nil || *prof.DisplayName != name {
 		t.Fatalf("profile=%+v", prof)
-	}
-	if !prof.Reauthed {
-		t.Fatal("刚用口令登录应算重认证过")
 	}
 }

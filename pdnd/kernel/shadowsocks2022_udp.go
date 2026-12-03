@@ -26,6 +26,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/netip"
 	"sync"
@@ -43,11 +44,11 @@ const (
 )
 
 var (
-	errSS2022UDPTooShort = markConnError(connErrAuth, errors.New("shadowsocks 2022 UDP packet too short"))
-	errSS2022UDPAuth     = markConnError(connErrAuth, errors.New("shadowsocks 2022 UDP user authentication failed"))
-	errSS2022UDPHeader   = markConnError(connErrAuth, errors.New("shadowsocks 2022 UDP header invalid"))
-	errSS2022UDPStale    = markConnError(connErrAuth, errors.New("shadowsocks 2022 UDP timestamp outside 30 seconds"))
-	errSS2022UDPReplay   = markConnError(connErrAuth, errors.New("shadowsocks 2022 UDP packet id replayed or outside window"))
+	errSS2022UDPTooShort = base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 UDP packet too short"))
+	errSS2022UDPAuth     = base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 UDP user authentication failed"))
+	errSS2022UDPHeader   = base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 UDP header invalid"))
+	errSS2022UDPStale    = base.MarkConnError(base.ConnErrAuth, errors.New("shadowsocks 2022 UDP timestamp outside 30 seconds"))
+	errSS2022UDPReplay   = base.MarkReplay(errors.New("shadowsocks 2022 UDP packet id replayed or outside window"))
 )
 
 // ss2022UDPState 是一个 SS2022 UDP 会话的协议状态：慢路径建会话前算好，之后除 serverPID 与 window 外只读。
@@ -135,7 +136,7 @@ func (a *ss2022Adapter) acceptUDPPacket(s *ssUDPSession, pid uint64, from netip.
 			return nil
 		}
 		if !s.roam(from) {
-			return deviceLimitError(a.udpProto)
+			return base.DeviceLimitError(a.udpProto)
 		}
 	}
 	return a.forwardUDP(s, dest, payload)

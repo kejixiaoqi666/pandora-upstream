@@ -7,7 +7,7 @@ import (
 )
 
 // 注销账号时取消该用户全部待付订单：资源全部退回、在途支付意图作废、原因 account_deleted；
-// 别人的单不动；之后到的付款回调走迟到付款（挂账 released_order），不开订阅。门户主体调用 403。
+// 别人的单不动；之后到的付款回调走迟到付款（挂账 released_order），不开订阅。用户端主体调用 403。
 func TestCancelUserPendingOnAccountDeletion(t *testing.T) {
 	e, ctx := newEnv(t)
 	code := payCode()
@@ -22,7 +22,7 @@ func TestCancelUserPendingOnAccountDeletion(t *testing.T) {
 	otherOrder := e.buyNew(t, ctx, other, otherPlan, otherPrice, Checkout{})
 
 	if _, err := e.svc.CancelUserPending(asUser(ctx, user), user); codeOf(err) != errs.Forbidden {
-		t.Fatalf("门户主体应 403，得到 %v", err)
+		t.Fatalf("用户端主体应 403，得到 %v", err)
 	}
 
 	actx := asAdmin(ctx, e.mkUser(t, ctx))
@@ -60,7 +60,7 @@ func TestCancelUserPendingOnAccountDeletion(t *testing.T) {
 	e.assertNoDrift(t, ctx)
 }
 
-// 已注销的账号：门户新购、充值与后台开单、开单预览一律 409（账号已注销），不建单。
+// 已注销的账号：用户端新购、充值与后台开单、开单预览一律 409（账号已注销），不建单。
 func TestDeletedUserCannotOrder(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx)
@@ -68,7 +68,7 @@ func TestDeletedUserCannotOrder(t *testing.T) {
 	e.users.markDeleted(user)
 
 	if _, err := e.svc.CreateNewOrder(asUser(ctx, user), NewOrderInput{PlanID: planID, PriceID: priceID}); codeOf(err) != errs.Conflict {
-		t.Fatalf("门户新购应 409，得到 %v", err)
+		t.Fatalf("用户端新购应 409，得到 %v", err)
 	}
 	if _, err := e.svc.CreateTopup(asUser(ctx, user), TopupInput{Amount: dec("10")}); codeOf(err) != errs.Conflict {
 		t.Fatalf("充值应 409，得到 %v", err)

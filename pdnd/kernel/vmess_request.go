@@ -6,11 +6,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"hash/crc32"
 	"io"
-	"net"
 	"net/netip"
-	"strconv"
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -20,13 +19,6 @@ import (
 // 对端是持有凭据的真实客户端，读完请求头就拒绝断开；按探测处理读满 10 秒只会
 // 让它干等（审查 VMess 4）。
 var errVMessUnsupportedRequest = errors.New("vmess request option unsupported")
-
-func vmessDestinationUDPAddr(destination vmessDestination) (net.Addr, error) {
-	if destination.IP.IsValid() {
-		return &net.UDPAddr{IP: net.IP(destination.IP.AsSlice()), Port: int(destination.Port)}, nil
-	}
-	return net.ResolveUDPAddr("udp", net.JoinHostPort(destination.Domain, strconv.Itoa(int(destination.Port))))
-}
 
 type vmessDestination struct {
 	Host, Domain string
@@ -74,7 +66,7 @@ func readVMessRequestWithCandidates(r *bufio.Reader, candidates []vmessUserCandi
 		break
 	}
 	if !found {
-		return core.User{}, out, nil, 0, markConnError(connErrAuth, fmt.Errorf("vmess auth id rejected"))
+		return core.User{}, out, nil, 0, base.MarkAuthAttempt(fmt.Errorf("vmess auth id rejected"), auth[:])
 	}
 	var lenCipher [18]byte
 	if _, err := io.ReadFull(r, lenCipher[:]); err != nil {

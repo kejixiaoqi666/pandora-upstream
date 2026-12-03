@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -213,8 +214,9 @@ func TestExtendRescuePG(t *testing.T) {
 	if out.UserEmail == "" || out.Days != 3 {
 		t.Fatalf("后台加时长: %+v", out)
 	}
-	if _, err := e.svc.AdminExtend(actx, sub.ID, 3, "短"); errs.As(err).Code != errs.ValidationFailed {
-		t.Fatalf("原因太短: %v", err)
+	// 原因选填（11-10 起）：只拦超过 500 字
+	if _, err := e.svc.AdminExtend(actx, sub.ID, 3, strings.Repeat("长", 501)); errs.As(err).Code != errs.ValidationFailed {
+		t.Fatalf("原因超长: %v", err)
 	}
 	e.exec(t, ctx, `UPDATE subscriptions SET status = 'expired', current_period_start = now() - interval '90 days',
 		current_period_end = now() - interval '40 days', renewal_closed_at = now() WHERE id = ?`, sub.ID)

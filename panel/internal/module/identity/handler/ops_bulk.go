@@ -14,12 +14,12 @@ import (
 )
 
 func (h *Handler) bulkPreview(c *gin.Context) {
-	var req bulkFilterRequest
+	var req bulkPreviewRequest
 	if err := httpx.BindJSON(c, &req); err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	f, err := req.toFilter()
+	f, err := service.ParseUserFilter(req.Filter)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

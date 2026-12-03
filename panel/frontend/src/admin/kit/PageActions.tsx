@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 import css from './PageActions.module.css'
 
 // ---------------------------------------------------------------------------
-// 页头插槽：外框画页头（标题 + 计数 + 帮助 + 操作），页面经 portal 把自己的按钮与计数放进去。
-// 做法照门户的 PageHeadAside：外框把插槽元素经 context 交下来，页面用 createPortal 填。
+// 页头插槽：外框画页头（标题 + 计数 + 帮助 + 操作），页面经 createPortal 把自己的按钮与计数放进去。
+// 做法照用户端的 PageHeadAside：外框把插槽元素经 context 交下来，页面用 createPortal 填。
 // - 按钮可随页签变：页面按当前页签决定渲染哪些 <PageActions>。
 // - 手机（≤639）外框把 actions 插槽换成手机顶栏右侧那格，页面不用管。
 // - 详情模式、全幅模式、仪表盘没有外框页头，插槽是 null，PageActions / PageCount 什么都不画。

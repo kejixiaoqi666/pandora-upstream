@@ -199,7 +199,10 @@ func TestBatchEditNodesStatusAndFields(t *testing.T) {
 	n2 := e.ssNode(t, ctx, srv.ID, "n2", 22008)
 
 	// 草稿只能转在役或退役：先用 SQL 把两个节点挂池并置为在役，再批量转停用（在役 -> 停用是允许的转换）
-	if err := e.exec(ctx, `UPDATE nodes SET serving_status = 'active', pool_id = ? WHERE id IN (?, ?)`, poolID, n1.ID, n2.ID); err != nil {
+	if err := e.exec(ctx, `UPDATE nodes SET serving_status = 'active' WHERE id IN (?, ?)`, n1.ID, n2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.exec(ctx, `INSERT INTO node_pool_members (node_id, pool_id) VALUES (?, ?), (?, ?)`, n1.ID, poolID, n2.ID, poolID); err != nil {
 		t.Fatal(err)
 	}
 	cur1, err := e.svc.GetAdminNode(ctx, n1.ID)
@@ -257,11 +260,14 @@ func TestBatchEditNodesPatchFailureRollback(t *testing.T) {
 	n2 := e.ssNode(t, ctx, srv.ID, "n2", 22010)
 
 	// 把 n1 置为 active 并归入池
-	if err := e.exec(ctx, `UPDATE nodes SET serving_status = 'active', pool_id = ? WHERE id = ?`, poolID, n1.ID); err != nil {
+	if err := e.exec(ctx, `UPDATE nodes SET serving_status = 'active' WHERE id = ?`, n1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.exec(ctx, `INSERT INTO node_pool_members (node_id, pool_id) VALUES (?, ?)`, n1.ID, poolID); err != nil {
 		t.Fatal(err)
 	}
 	// 把 n2 归入同一个池，serving_status 仍为 draft
-	if err := e.exec(ctx, `UPDATE nodes SET pool_id = ? WHERE id = ?`, poolID, n2.ID); err != nil {
+	if err := e.exec(ctx, `INSERT INTO node_pool_members (node_id, pool_id) VALUES (?, ?)`, n2.ID, poolID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -275,7 +281,7 @@ func TestBatchEditNodesPatchFailureRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 尝试批量将 PoolID 置空：n1 作为 active 节点移出会失败（422 pool_id），n2 的池也不得被清空
+	// 尝试批量将 PoolID 置空：n1 作为 active 节点移出会失败（422 pool_ids），n2 的池也不得被清空
 	// 回滚环境里服务的事务加入外层测试事务，用保存点模拟整批回滚（按 id 升序处理，n2 可能先被改过）
 	err = e.invSavepoint(t, ctx, func() error {
 		_, err := e.svc.BatchEditNodes(ctx, NodeBatchEdit{
@@ -284,15 +290,15 @@ func TestBatchEditNodesPatchFailureRollback(t *testing.T) {
 				{ID: n2.ID, RowVersion: gotN2.RowVersion},
 			},
 			Set: NodeBatchFields{
-				PoolID: OptionalUUID{Set: true, Value: nil},
+				PoolIDs: &[]uuid.UUID{},
 			},
 			Reason: "测试将活跃节点移出池报错整批回滚",
 		})
 		return err
 	})
 	ee := invWantCode(t, err, errs.ValidationFailed)
-	if ee.Fields["pool_id"] == "" {
-		t.Errorf("want field pool_id in %v", ee.Fields)
+	if ee.Fields["pool_ids"] == "" {
+		t.Errorf("want field pool_ids in %v", ee.Fields)
 	}
 	if ee.Fields["node_id"] != n1.ID.String() {
 		t.Errorf("node_id = %q want %s", ee.Fields["node_id"], n1.ID.String())
@@ -303,7 +309,7 @@ func TestBatchEditNodesPatchFailureRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if freshN2.PoolID == nil || *freshN2.PoolID != poolID {
-		t.Errorf("n2 的池被意外修改: %v", freshN2.PoolID)
+	if len(freshN2.PoolIDs) != 1 || freshN2.PoolIDs[0] != poolID {
+		t.Errorf("n2 的池被意外修改: %v", freshN2.PoolIDs)
 	}
 }

@@ -19,8 +19,6 @@ import (
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
 	"github.com/google/uuid"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 )
 
 // EnrollOptions 是接入参数。
@@ -40,6 +38,8 @@ type EnrollOptions struct {
 	Dialer Dialer
 	// Timeout 是单次 RPC 上限，0 即 30 秒。
 	Timeout time.Duration
+	// Channels 是备用通道：gRPC 接入失败时依次经 HTTPS、WebSocket 接入（CA 指纹校验同样做）。
+	Channels []Channel
 }
 
 // enrollJournal 是接入日志：发请求之前落盘，崩溃或回包丢失后同令牌重跑原样重发同一个 request_id
@@ -91,29 +91,31 @@ func Enroll(ctx context.Context, o EnrollOptions) (*Identity, error) {
 	}
 	keyPEM := []byte(j.KeyPEM)
 
-	opts := []grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(pinnedTLSConfig(host, fp)))}
-	if o.Dialer != nil {
-		opts = append(opts, grpc.WithContextDialer(o.Dialer))
-	}
-	conn, err := grpc.NewClient("passthrough:///"+hostport, opts...)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-
-	timeout := o.Timeout
-	if timeout <= 0 {
-		timeout = 30 * time.Second
-	}
-	rctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	resp, err := nodev1.NewEnrollmentServiceClient(conn).Enroll(rctx, &nodev1.EnrollRequest{
+	req := &nodev1.EnrollRequest{
 		Token:        token,
 		CsrDer:       j.CSRDER,
 		RequestId:    j.RequestID,
 		Host:         o.Host,
 		AgentVersion: o.AgentVersion,
-	})
+	}
+	timeout := o.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	resp, err := enrollGRPC(ctx, o, hostport, host, fp, req, timeout)
+	last := err
+	for _, ch := range o.Channels {
+		if last == nil || !enrollUnreachable(last) || ctx.Err() != nil {
+			break
+		}
+		// 连不上再试备用通道；同一个 request_id，面板幂等
+		resp, last = enrollChannel(ctx, o, ch, fp, req, timeout)
+		if last != nil {
+			err = fmt.Errorf("%w；%s: %v", err, ch.Kind, last)
+		} else {
+			err = nil
+		}
+	}
 	if err != nil {
 		// 日志留着：同令牌重跑沿用同一个 request_id，面板若已签发会返回同一张证书。
 		return nil, fmt.Errorf("接入请求失败（可用同一令牌重跑）: %w", err)

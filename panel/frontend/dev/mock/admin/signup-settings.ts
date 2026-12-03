@@ -13,6 +13,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '')
 interface State {
   captcha_provider: '' | 'recaptcha_v2' | 'recaptcha_v3' | 'turnstile'
   captcha_site_key: string
+  captcha_mode: 'always' | 'suspicious'
   has_captcha_secret: boolean
   recaptcha_v3_threshold: number
   email_suffix_whitelist_enabled: boolean
@@ -32,6 +33,7 @@ interface State {
 const state: State = {
   captcha_provider: '',
   captcha_site_key: '',
+  captcha_mode: 'always',
   has_captcha_secret: false,
   recaptcha_v3_threshold: 0.5,
   email_suffix_whitelist_enabled: false,
@@ -51,6 +53,7 @@ const state: State = {
 const ALLOWED_KEYS = new Set([
   'captcha_provider',
   'captcha_site_key',
+  'captcha_mode',
   'captcha_secret',
   'recaptcha_v3_threshold',
   'email_suffix_whitelist_enabled',
@@ -99,6 +102,10 @@ async function setSignup(ctx: MockContext): Promise<MockResult> {
   }
 
   const fields: Record<string, string> = {}
+
+  if ('captcha_mode' in body && body.captcha_mode !== 'always' && body.captcha_mode !== 'suspicious') {
+    fields.captcha_mode = '触发方式只能是 always 或 suspicious'
+  }
 
   if ('captcha_provider' in body) {
     const p = str(body.captcha_provider)
@@ -206,6 +213,7 @@ async function setSignup(ctx: MockContext): Promise<MockResult> {
   // 应用更新
   if ('captcha_provider' in body) state.captcha_provider = nextProvider
   if ('captcha_site_key' in body) state.captcha_site_key = str(body.captcha_site_key)
+  if ('captcha_mode' in body) state.captcha_mode = body.captcha_mode as State['captcha_mode']
   if ('captcha_secret' in body) {
     const sec = str(body.captcha_secret).trim()
     state.has_captcha_secret = sec !== ''
@@ -249,7 +257,6 @@ export const signupSettings: MockModule = {
       ctx.send(200, { ...state })
     },
     'POST /v1/settings/signup': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const res = await setSignup(ctx)
       ctx.send(res.status, res.body)
     },

@@ -54,9 +54,9 @@ func (r *Repo) firstIdentity(ctx context.Context, order string, query string, ar
 	return &rows[0], nil
 }
 
-// ActiveIdentity 取这台服务器的有效身份；没有返回 nil, nil。
-func (r *Repo) ActiveIdentity(ctx context.Context, serverID uuid.UUID) (*model.ServerIdentity, error) {
-	return r.firstIdentity(ctx, "", "server_id = ? AND status = 'active'", serverID)
+// IdentityBySerial 取这台服务器某个证书序列号对应的身份（任意状态）；没有返回 nil, nil。
+func (r *Repo) IdentityBySerial(ctx context.Context, serverID uuid.UUID, serialHex string) (*model.ServerIdentity, error) {
+	return r.firstIdentity(ctx, "", "server_id = ? AND cert_serial = ?", serverID, serialHex)
 }
 
 // LatestIdentity 取这台服务器最近一份曾经生效过的身份；没有返回 nil, nil。
@@ -96,13 +96,13 @@ type identityIDRow struct {
 	ID uuid.UUID `gorm:"column:id"`
 }
 
-// SupersedeIdentity 把这台服务器处于 status（active 或 pending）的那份身份置为 superseded；
-// 返回被取代的身份 id 与是否有这一行（每种状态至多一行，部分唯一索引）。
-func (r *Repo) SupersedeIdentity(ctx context.Context, serverID uuid.UUID, status string, at time.Time) (uuid.UUID, bool, error) {
+// SupersedeIdentity 把这台机器（实例）处于 status（active 或 pending）的那份身份置为 superseded；
+// 返回被取代的身份 id 与是否有这一行（每台机器每种状态至多一行，部分唯一索引）。
+func (r *Repo) SupersedeIdentity(ctx context.Context, instanceID uuid.UUID, status string, at time.Time) (uuid.UUID, bool, error) {
 	var rows []identityIDRow
 	err := r.d.Conn(ctx).Raw(
 		`UPDATE server_identities SET status = 'superseded', superseded_at = ?
-		 WHERE server_id = ? AND status = ? RETURNING id`, at, serverID, status,
+		 WHERE instance_id = ? AND status = ? RETURNING id`, at, instanceID, status,
 	).Scan(&rows).Error
 	if err != nil || len(rows) == 0 {
 		return uuid.Nil, false, err
@@ -118,13 +118,13 @@ func (r *Repo) ActivatePendingIdentity(ctx context.Context, id uuid.UUID, at tim
 	return res.RowsAffected == 1, res.Error
 }
 
-// PendingIdentityIssuedAt 取这台服务器待生效身份的签发时刻；没有返回 nil, nil。
-func (r *Repo) PendingIdentityIssuedAt(ctx context.Context, serverID uuid.UUID) (*time.Time, error) {
+// PendingIdentityIssuedAt 取这台机器（实例）待生效身份的签发时刻；没有返回 nil, nil。
+func (r *Repo) PendingIdentityIssuedAt(ctx context.Context, instanceID uuid.UUID) (*time.Time, error) {
 	var rows []struct {
 		IssuedAt time.Time `gorm:"column:issued_at"`
 	}
 	err := r.d.Conn(ctx).Raw(
-		`SELECT issued_at FROM server_identities WHERE server_id = ? AND status = 'pending'`, serverID,
+		`SELECT issued_at FROM server_identities WHERE instance_id = ? AND status = 'pending'`, instanceID,
 	).Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -155,20 +155,42 @@ func (r *Repo) RevokeIdentities(ctx context.Context, serverID uuid.UUID, reason 
 	return ids, nil
 }
 
+// RevokeInstanceIdentities 把这台机器（实例）的有效与待生效身份置为 revoked（只吊销这一台，同服务器的其他机器不受影响）；
+// 返回被吊销的身份 id（按 seq），没有返回空。
+func (r *Repo) RevokeInstanceIdentities(ctx context.Context, instanceID uuid.UUID, reason string, at time.Time) ([]uuid.UUID, error) {
+	var rows []identityIDRow
+	err := r.d.Conn(ctx).Raw(
+		`WITH x AS (
+		   UPDATE server_identities SET status = 'revoked', revoked_at = ?, revoked_reason = ?
+		   WHERE instance_id = ? AND status IN ('active', 'pending') RETURNING id, seq
+		 ) SELECT id FROM x ORDER BY seq`, at, reason, instanceID,
+	).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	return ids, nil
+}
+
 type identityOKRow struct {
 	OK bool `gorm:"column:ok"`
 }
 
 // SessionIdentity 是建流校验查到的那份身份。
 type SessionIdentity struct {
-	ID     uuid.UUID `gorm:"column:id"`
-	Status string    `gorm:"column:status"` // active 或 pending
+	ID         uuid.UUID `gorm:"column:id"`
+	InstanceID uuid.UUID `gorm:"column:instance_id"`
+	Status     string    `gorm:"column:status"` // active 或 pending
 }
 
 // SessionIdentity 建流时的身份校验（一条 SQL）：这台服务器该序列号的身份须是 active 或 pending、未过期，
 // 且服务器未删除、未退役。不符合返回 nil, nil。加 forUpdate 时锁住身份行（pending 转正前用）。
+// 返回里带这份身份属于哪台机器（instance_id）：会话按它区分同一服务器的多台机器。
 func (r *Repo) SessionIdentity(ctx context.Context, serverID uuid.UUID, serialHex string, now time.Time, forUpdate bool) (*SessionIdentity, error) {
-	q := `SELECT i.id, i.status FROM server_identities i JOIN servers s ON s.id = i.server_id
+	q := `SELECT i.id, i.instance_id, i.status FROM server_identities i JOIN servers s ON s.id = i.server_id
 		 WHERE i.server_id = ? AND i.cert_serial = ? AND i.status IN ('active', 'pending') AND i.expires_at > ?
 		   AND s.deleted_at IS NULL AND s.status <> 'retired'`
 	if forUpdate {
@@ -233,13 +255,13 @@ func (r *Repo) UpdateServerHostInfo(ctx context.Context, serverID uuid.UUID, h S
 	).Error
 }
 
-// FillServerRegionIfEmpty 在服务器 region 为空时写入地区文本，管理员填过的不覆盖。
-// region 是后台可编辑列，所以推进 row_version：接入前就打开了编辑页的管理员再保存会撞版本冲突，而不是静默把地区改回空。
-func (r *Repo) FillServerRegionIfEmpty(ctx context.Context, serverID uuid.UUID, region string) error {
+// FillServerRegionIfEmpty 在服务器还没有地区（region_code 为空）时写入规整好的国家代码与城市，管理员填过的不覆盖。
+// 地区是后台可编辑列，所以推进 row_version：接入前就打开了编辑页的管理员再保存会撞版本冲突，而不是静默把地区改回空。
+func (r *Repo) FillServerRegionIfEmpty(ctx context.Context, serverID uuid.UUID, code, city string) error {
 	return r.d.Conn(ctx).Exec(
-		`UPDATE servers SET region = ?, row_version = row_version + 1, updated_at = now()
-		  WHERE id = ? AND (region IS NULL OR btrim(region) = '')`,
-		region, serverID,
+		`UPDATE servers SET region_code = ?, city = ?, row_version = row_version + 1, updated_at = now()
+		  WHERE id = ? AND region_code IS NULL`,
+		code, city, serverID,
 	).Error
 }
 

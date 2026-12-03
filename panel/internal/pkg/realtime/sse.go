@@ -54,17 +54,21 @@ func Stream(c *gin.Context, hub *Hub, owner uuid.UUID, channels []string, maxLif
 	}
 	defer sub.Close()
 
+	// end 是这条流为什么结束：client 客户端关的（后台标签页隐藏就关，切回来再连，是常态）、
+	// expire 到了令牌期限、ended 订阅被结束（吊销、停机）、write 写不出去。
+	// 只有「很快就写不出去」值得 Warn，其余按 Info 记，带上原因。
 	openedAt := time.Now()
+	end := "client"
 	defer func() {
 		lived := time.Since(openedAt)
 		l := plog.From(c.Request.Context())
-		if lived < 2*sseHeartbeat {
-			l.Warn("事件流很快就断了",
+		if end == "write" && lived < 2*sseHeartbeat {
+			l.Warn("事件流很快就写不出去了",
 				zap.String("存活", lived.Round(time.Millisecond).String()),
 				zap.String("心跳间隔", sseHeartbeat.String()))
 			return
 		}
-		l.Info("事件流已断开", zap.String("存活", lived.Round(time.Second).String()))
+		l.Info("事件流已断开", zap.String("原因", end), zap.String("存活", lived.Round(time.Second).String()))
 	}()
 
 	// 服务端统一的读写期限按普通请求定，长连接改为每次写前单独设
@@ -85,6 +89,7 @@ func Stream(c *gin.Context, hub *Hub, owner uuid.UUID, channels []string, maxLif
 	c.Status(http.StatusOK)
 
 	if !write("retry: 5000\n\n") {
+		end = "write"
 		return
 	}
 
@@ -105,16 +110,20 @@ func Stream(c *gin.Context, hub *Hub, owner uuid.UUID, channels []string, maxLif
 		case <-ctx.Done():
 			return
 		case <-sub.Ended:
+			end = "ended"
 			return
 		case <-expire:
+			end = "expire"
 			return
 		case ev := <-sub.Events:
 			seq++
 			if !write(formatSSE(seq, ev)) {
+				end = "write"
 				return
 			}
 		case <-ping.C:
 			if !write(": ping\n\n") {
+				end = "write"
 				return
 			}
 		}

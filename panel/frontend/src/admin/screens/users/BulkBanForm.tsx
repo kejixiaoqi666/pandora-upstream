@@ -3,9 +3,10 @@ import { formatCount } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
 import { Button, ConfirmModal, TextArea, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { bulkBanSchema, useInvalidateUsers, type BulkFilter } from './api'
-import { REASON_MAX, REASON_MIN } from './model'
+import { bulkBanSchema, useInvalidateUsers } from './api'
+import { optionalReasonProblem } from './model'
 import ops from './Ops.module.css'
+import type { UserFilterBody } from './userFilter'
 import css from './Users.module.css'
 
 const SKIPPED_LABELS: Record<string, string> = {
@@ -34,12 +35,12 @@ export function banSkippedText(skipped: Record<string, number>): string {
   return `跳过：${parts.join('、')}`
 }
 
-/** 检查筛选条件是否至少有一个字段有值 */
-export function hasAnyFilter(f: BulkFilter): boolean {
-  return Boolean(f.status || f.group_id || f.plan_id || f.expires_within_days || f.sub_state)
+/** 检查筛选条件是否至少有一个（条件里只放有值的键，见 bulkFilter） */
+export function hasAnyFilter(f: UserFilterBody): boolean {
+  return Object.keys(f).length > 0
 }
 
-export function BulkBanForm({ filter, total, onDone }: { filter: BulkFilter; total: number | null; onDone: () => void }) {
+export function BulkBanForm({ filter, total, onDone }: { filter: UserFilterBody; total: number | null; onDone: () => void }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
@@ -57,16 +58,16 @@ export function BulkBanForm({ filter, total, onDone }: { filter: BulkFilter; tot
   const disabled = !hasFilter || !n || tooMany
 
   const check = () => {
-    const len = [...reason.trim()].length
-    if (len < REASON_MIN || len > REASON_MAX) {
-      setErrors({ reason: `请写清原因，${REASON_MIN} 到 ${REASON_MAX} 个字` })
+    const problem = optionalReasonProblem(reason)
+    if (problem) {
+      setErrors({ reason: problem })
       return
     }
     setConfirming(true)
   }
 
   const run = async () => {
-    const payload = { ...filter, expected_total: n, reason: reason.trim() }
+    const payload = { filter, expected_total: n, reason: reason.trim() }
     try {
       const r = await api.post('v1/users/bulk/ban', bulkBanSchema, {
         body: payload,
@@ -94,10 +95,10 @@ export function BulkBanForm({ filter, total, onDone }: { filter: BulkFilter; tot
       <TextArea
         aria-label="封禁原因"
         rows={3}
-        placeholder="写清封禁原因，5 到 500 个字"
+        placeholder="封禁原因（选填）"
         value={reason}
         error={errors.reason}
-        hint="写进每个账号的审计"
+        hint="选填，最多 500 个字；写进每个账号的审计"
         onChange={(e) => {
           setReason(e.target.value)
           setErrors({})

@@ -45,11 +45,11 @@ func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 // TicketRow 是列表读出的一行：工单本身加消息统计。
 type TicketRow struct {
 	model.Ticket
-	// MessageCount 是消息条数（门户只数非内部备注，后台数全部）
+	// MessageCount 是消息条数（用户端与后台都数全部，含系统消息）
 	MessageCount int `gorm:"column:message_count"`
-	// LastReplyAt 是最后一条（同上口径）消息的时间，没有消息时为建单时间
+	// LastReplyAt 是最后一条消息的时间，没有消息时为建单时间
 	LastReplyAt time.Time `gorm:"column:last_reply_at"`
-	// LastAuthorKind 是最后一条非内部备注、非系统消息的作者类型，没有时为空串（只后台队列填）
+	// LastAuthorKind 是最后一条非系统消息的作者类型，没有时为空串（只后台队列填）
 	LastAuthorKind string `gorm:"column:last_author_kind"`
 }
 
@@ -59,16 +59,18 @@ type QueueFilter struct {
 	Statuses []string
 	Priority string
 	Category string
-	// AssignedTo 非 nil 时只取指派给他的
-	AssignedTo *uuid.UUID
 	// Query 非空时按工单号、标题包含匹配，或提单人在 UserIDs 里
 	Query   string
 	UserIDs []uuid.UUID
 	// OnlyBreached 只取首次响应已超时且未响应、未解决未关闭的（以 Now 为准）
 	OnlyBreached bool
-	Now          time.Time
-	Limit        int
-	Offset       int
+	// AwaitingAgent 只取未解决且等客服处理的（最后一条公开消息不是客服发的）
+	AwaitingAgent bool
+	// Recent 为真时按最后一条消息时间倒序（已解决、全部、搜索用），缺省是升级优先再按优先级、建单时间
+	Recent bool
+	Now    time.Time
+	Limit  int
+	Offset int
 }
 
 // Escalated 是 SLA 升级里被改动的一张工单。

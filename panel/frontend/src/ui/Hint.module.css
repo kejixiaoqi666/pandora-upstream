@@ -1,0 +1,42 @@
+.anchor {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.anchor:focus-visible {
+  outline: none;
+  border-radius: var(--radius-tag);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* 提示在顶层（popover），不会被表格、卡片的 overflow 裁掉；位置由脚本按锚点写 top / left */
+.tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: 320px;
+  padding: var(--space-4) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-body-sm);
+  font-weight: var(--fw-regular);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  box-shadow: var(--popover-shadow);
+}
+
+/* 不支持 popover 的环境（含服务端渲染的快照）：提示不显示，文字仍经 aria-describedby 可读 */
+.tip:not(:popover-open) {
+  display: none;
+}
+
+.block {
+  display: flex;
+  width: 100%;
+}

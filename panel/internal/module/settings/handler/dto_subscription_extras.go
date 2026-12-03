@@ -15,23 +15,41 @@ type SubscriptionExtrasSettings interface {
 	SubscriptionFetchLimit(ctx context.Context) (int, error)
 }
 
+type hostRewriteDTO struct {
+	Find    string   `json:"find"`
+	Replace string   `json:"replace"`
+	Formats []string `json:"formats"`
+	Enabled bool     `json:"enabled"`
+	Note    string   `json:"note"`
+}
+
 type subscriptionExtrasResponse struct {
-	InfoNodes         bool `json:"info_nodes"`
-	ProtocolPrefix    bool `json:"protocol_prefix"`
-	FetchLimitPerHour int  `json:"fetch_limit_per_hour"`
+	InfoNodes         bool             `json:"info_nodes"`
+	ProtocolPrefix    bool             `json:"protocol_prefix"`
+	ClashFakeIP       bool             `json:"clash_fake_ip"`
+	FetchLimitPerHour int              `json:"fetch_limit_per_hour"`
+	HostRewrites      []hostRewriteDTO `json:"host_rewrites"`
 }
 
 type setSubscriptionExtrasRequest struct {
-	InfoNodes         *bool `json:"info_nodes"`
-	ProtocolPrefix    *bool `json:"protocol_prefix"`
-	FetchLimitPerHour *int  `json:"fetch_limit_per_hour"`
+	InfoNodes         *bool             `json:"info_nodes"`
+	ProtocolPrefix    *bool             `json:"protocol_prefix"`
+	ClashFakeIP       *bool             `json:"clash_fake_ip"`
+	FetchLimitPerHour *int              `json:"fetch_limit_per_hour"`
+	HostRewrites      *[]hostRewriteDTO `json:"host_rewrites"`
 }
 
 func subscriptionExtrasToResponse(e service.SubscriptionExtras, fetchLimit int) subscriptionExtrasResponse {
+	rewrites := make([]hostRewriteDTO, len(e.HostRewrites))
+	for i, r := range e.HostRewrites {
+		rewrites[i] = hostRewriteDTO{Find: r.Find, Replace: r.Replace, Formats: r.Formats, Enabled: r.Enabled, Note: r.Note}
+	}
 	return subscriptionExtrasResponse{
 		InfoNodes:         e.InfoNodes,
 		ProtocolPrefix:    e.ProtocolPrefix,
+		ClashFakeIP:       e.ClashFakeIP,
 		FetchLimitPerHour: fetchLimit,
+		HostRewrites:      rewrites,
 	}
 }
 
@@ -57,11 +75,20 @@ func (h *Handler) setSubscriptionExtras(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	if err := h.svc.SetSubscriptionExtras(ctx, service.SubscriptionExtrasUpdate{
+	update := service.SubscriptionExtrasUpdate{
 		InfoNodes:         req.InfoNodes,
 		ProtocolPrefix:    req.ProtocolPrefix,
+		ClashFakeIP:       req.ClashFakeIP,
 		FetchLimitPerHour: req.FetchLimitPerHour,
-	}); err != nil {
+	}
+	if req.HostRewrites != nil {
+		rules := make([]service.HostRewrite, len(*req.HostRewrites))
+		for i, r := range *req.HostRewrites {
+			rules[i] = service.HostRewrite{Find: r.Find, Replace: r.Replace, Formats: r.Formats, Enabled: r.Enabled, Note: r.Note}
+		}
+		update.HostRewrites = &rules
+	}
+	if err := h.svc.SetSubscriptionExtras(ctx, update); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

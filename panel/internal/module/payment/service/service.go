@@ -46,6 +46,8 @@ type settingsReader interface {
 	SiteURLAliases(ctx context.Context) []string
 	PaymentCallback(ctx context.Context) (settingssvc.PaymentCallback, error)
 	SetPaymentCallback(ctx context.Context, notifyBaseURL string) error
+	// SwitchEnabled 读降级与发布开关：链上 USDT 方式卖不卖看 release.billing.onchain
+	SwitchEnabled(ctx context.Context, code string) (bool, error)
 }
 
 // auditWriter 是 audit service 的写入面。
@@ -70,6 +72,7 @@ type Service struct {
 	sealer   sealer
 	cfg      Config
 	settler  Settler
+	alerts   Alerter
 	now      func() time.Time
 	// adapter 把一条渠道记录构造成适配器实例；缺省是 buildAdapter，测试可替换。
 	adapter func(p providerRecord) (provider.Provider, error)
@@ -96,11 +99,17 @@ func New(r *repo.Repo, txm *tx.Manager, ledger *ledgersvc.Service, identity *ide
 // UseSettler 注册订单结算回调；order 构造时调用。没注册时收款入账一律报错回滚。
 func (s *Service) UseSettler(st Settler) { s.settler = st }
 
+// UseAlerts 注册后台告警中心（notify 实现）：渠道退款没法自动处理时经它提醒管理员。
+func (s *Service) UseAlerts(a Alerter) { s.alerts = a }
+
 // MissingPorts 返回还没注入的必需端口名（装配完成后由 internal/app 统一检查）。
 func (s *Service) MissingPorts() []string {
 	var out []string
 	if s.settler == nil {
 		out = append(out, "Settler")
+	}
+	if s.alerts == nil {
+		out = append(out, "Alerter")
 	}
 	return out
 }

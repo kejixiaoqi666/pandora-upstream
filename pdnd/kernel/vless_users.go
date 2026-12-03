@@ -89,5 +89,5 @@ func (a *vlessAdapter) SnapshotTraffic() ([]core.UserTraffic, error) {
 func (a *vlessAdapter) OnlineIPs() map[int64][]string { return a.online.snapshot() }
 
 func (a *vlessAdapter) addTraffic(user core.User, upload, download int64) {
-	a.sessions.add(user.ID, upload, download)
+	a.sessions.add(user, upload, download)
 }

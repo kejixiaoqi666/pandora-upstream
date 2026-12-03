@@ -104,12 +104,29 @@ must_deny 'create a table' 'CREATE TABLE ci_probe (i int)'
 must_deny 'create a temp table' 'CREATE TEMP TABLE ci_probe (i int)'
 must_deny 'update an append-only table' 'UPDATE ledger_entries SET id = id WHERE false'
 must_deny 'delete from an append-only table' 'DELETE FROM ledger_entries WHERE false'
+must_deny 'delete from the route audit day rollup' 'DELETE FROM audit_daily WHERE false'
+must_deny 'update the route audit report log' 'UPDATE audit_reports SET hits = hits WHERE false'
 must_deny 'read the migration version table' 'SELECT count(*) FROM goose_db_version'
+must_deny 'read the migration ledger' 'SELECT count(*) FROM pandora_migrations.ledger'
+# 账表在专用 schema 里：回滚时换回的旧版 configure-app-role.sql 只给 public 下的表授权（本版的同一份文件与 P4b 之前的逐字相同，
+# 上面两轮 grants 跑的就是它）。再以超级用户补一次旧脚本最宽的那种授权，运行角色照样读不到
+sudo -u postgres psql -X -q -v ON_ERROR_STOP=1 -p "$port" -d pandora \
+  -c 'GRANT ALL ON ALL TABLES IN SCHEMA public TO pandora_app' >/dev/null || fail 'replay public-wide grant'
+[ "$(as_app -c "SELECT has_schema_privilege('pandora_app', 'pandora_migrations', 'USAGE')")" = f ] || fail 'pandora_app has USAGE on the ledger schema'
+must_deny 'read the migration ledger after a public-wide grant' 'SELECT count(*) FROM pandora_migrations.ledger'
+sudo env PANDORA_ETC_DIR="$etc" bash "$DEPLOY/bootstrap.sh" grants >/dev/null || fail 'bootstrap grants after the replay'
 as_app -c 'SELECT count(*) FROM orders' >/dev/null || fail 'pandora_app cannot read orders'
 for fn in purge_audit_events purge_unverified_payment_events purge_subscription_fetch_log \
-  purge_node_traffic_reports purge_node_metrics; do
+  purge_node_traffic_reports purge_node_traffic_report_keys purge_node_metrics purge_audit_reports purge_audit_daily; do
   as_app -c "SELECT $fn(now(), 1)" >/dev/null || fail "pandora_app cannot run $fn"
 done
+as_app -c "SELECT thin_node_metrics(date_trunc('hour', now()) - interval '40 days', date_trunc('hour', now()) - interval '40 days' + interval '1 hour', 2)" >/dev/null || fail 'pandora_app cannot run thin_node_metrics'
+as_app -c "SELECT trim_node_traffic_reports(now() - interval '40 days', now() - interval '39 days', 1)" >/dev/null || fail 'pandora_app cannot run trim_node_traffic_reports'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_user_data(uuid)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_user_data'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_plan(uuid)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_plan'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'rollback_guard_gateway_history(uuid)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run rollback_guard_gateway_history'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_audit_session_events(timestamptz, integer)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_audit_session_events'
+[ "$(as_app -c "SELECT has_function_privilege('pandora_app', 'purge_guard_gateway_history(timestamptz, integer)', 'EXECUTE')")" = t ] || fail 'pandora_app cannot run purge_guard_gateway_history'
 
 # 3. production 的 pandora 以运行角色起来：has-admin 先 3、建号（口令走标准输入）后 0；serve 两个 readyz
 load_env "$etc/secrets.env"

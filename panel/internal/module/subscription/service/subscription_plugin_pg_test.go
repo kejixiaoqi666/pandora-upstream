@@ -50,7 +50,7 @@ func TestPluginProvisionPathsSilent(t *testing.T) {
 	e := newEnv(t)
 	ctx := e.txCtx()
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	user := newUser(t, e, ctx)
 	planA, versionA := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(100 * gib)})
 	planB, versionB := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(200 * gib)})
@@ -87,7 +87,7 @@ func TestPluginExpired(t *testing.T) {
 	e := newEnv(t)
 	ctx := e.txCtx()
 	rec := &pluginRec{}
-	e.svc.UsePluginEvents(rec)
+	e.svc.UseWebhookEvents(rec)
 	user := newUser(t, e, ctx)
 	planID, versionID := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(gib)})
 	var planName string
@@ -130,12 +130,12 @@ func TestPluginExpired(t *testing.T) {
 }
 
 // 事件写不进去时到期扫描失败、错误原样带回。ctx 是回滚型事务（service 的 tx.Do 会加入它），这里看不出回滚本身；
-// 「事件与业务同生共死」由 plugin 模块的 TestPGEmitRollsBackWithBusiness 在真提交下验证。
+// 「事件与业务同生共死」由 webhook 模块的 TestPGEmitRollsBackWithBusiness 在真提交下验证。
 func TestPluginExpiredEmitErrorFailsScan(t *testing.T) {
 	e := newEnv(t)
 	ctx := e.txCtx()
 	emitErr := errors.New("boom")
-	e.svc.UsePluginEvents(&pluginRec{err: emitErr})
+	e.svc.UseWebhookEvents(&pluginRec{err: emitErr})
 	user := newUser(t, e, ctx)
 	planID, versionID := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(gib)})
 	a := provision(t, e, ctx, user, planID, versionID, "")

@@ -7,6 +7,8 @@ import {
   parseHost,
   removeDomainBody,
   scopeForGroup,
+  toBody,
+  NEW_RESELLER_SCOPE,
   type DomainConfig,
 } from './domainGroups'
 
@@ -33,6 +35,7 @@ const multiGroupCfg = cfg([
     id: G_DEFAULT,
     name: '缺省',
     is_default: true,
+    is_reseller: false,
     domains: [{ base_url: 'https://sub-a.example.com', weight: 2, score: 1, effective_weight: 2 }],
     user_group_ids: [],
   },
@@ -40,6 +43,7 @@ const multiGroupCfg = cfg([
     id: G_VIP,
     name: 'VIP 专线',
     is_default: false,
+    is_reseller: false,
     domains: [{ base_url: 'https://vip.example.com', weight: 1, score: 1, effective_weight: 1 }],
     user_group_ids: [U_VIP],
   },
@@ -52,6 +56,7 @@ describe('scopeForGroup / flattenDomains', () => {
         id: G_SOLO,
         name: '缺省',
         is_default: true,
+        is_reseller: false,
         domains: [{ base_url: 'https://sub.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [],
       },
@@ -71,6 +76,7 @@ describe('scopeForGroup / flattenDomains', () => {
         id: G_DEFAULT,
         name: '缺省',
         is_default: true,
+        is_reseller: false,
         domains: [{ base_url: 'https://sub.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [U_VIP, U_PRO],
       },
@@ -90,6 +96,7 @@ describe('scopeForGroup / flattenDomains', () => {
         id: G_VIP,
         name: '空组',
         is_default: false,
+        is_reseller: false,
         domains: [{ base_url: 'https://orphan.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [],
       },
@@ -103,6 +110,7 @@ describe('scopeForGroup / flattenDomains', () => {
         id: G_VIP,
         name: '旧分配',
         is_default: false,
+        is_reseller: false,
         domains: [{ base_url: 'https://old.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [U_GONE],
       },
@@ -131,6 +139,7 @@ describe('addDomainBody', () => {
       id: G_DEFAULT,
       name: '缺省',
       is_default: true,
+      is_reseller: false,
       domains: [{ base_url: 'https://sub-a.example.com', weight: 2, score: 1, effective_weight: 2 }],
       user_group_ids: [],
     },
@@ -138,6 +147,7 @@ describe('addDomainBody', () => {
       id: G_VIP,
       name: 'VIP 专线',
       is_default: false,
+      is_reseller: false,
       domains: [{ base_url: 'https://vip.example.com', weight: 3, score: 1, effective_weight: 3 }],
       user_group_ids: [U_VIP],
     },
@@ -155,6 +165,7 @@ describe('addDomainBody', () => {
     expect(out.body.groups[1]).toEqual({
       name: 'VIP 专线',
       is_default: false,
+      is_reseller: false,
       domains: [{ base_url: 'https://vip.example.com', weight: 3 }],
       user_group_ids: [U_VIP],
     })
@@ -166,6 +177,7 @@ describe('addDomainBody', () => {
         id: G_VIP,
         name: 'VIP 专线',
         is_default: false,
+        is_reseller: false,
         domains: [{ base_url: 'https://vip.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [],
       },
@@ -177,6 +189,7 @@ describe('addDomainBody', () => {
     expect(out.body.groups[1]).toEqual({
       name: '缺省',
       is_default: true,
+      is_reseller: false,
       domains: [{ base_url: 'https://sub.example.com', weight: 1 }],
       user_group_ids: [],
     })
@@ -188,6 +201,7 @@ describe('addDomainBody', () => {
         id: G_VIP,
         name: '缺省',
         is_default: false,
+        is_reseller: false,
         domains: [{ base_url: 'https://vip.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [],
       },
@@ -207,6 +221,7 @@ describe('addDomainBody', () => {
         id: G_DEFAULT,
         name: '缺省',
         is_default: true,
+        is_reseller: false,
         domains: [
           { base_url: 'https://a.example.com', weight: 1, score: 1, effective_weight: 1 },
           { base_url: 'https://b.example.com', weight: 1, score: 1, effective_weight: 1 },
@@ -222,6 +237,7 @@ describe('addDomainBody', () => {
         id: G_VIP,
         name: '甲',
         is_default: false,
+        is_reseller: false,
         domains: [{ base_url: 'https://a.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [],
       },
@@ -229,6 +245,7 @@ describe('addDomainBody', () => {
         id: G_SOLO,
         name: '乙',
         is_default: false,
+        is_reseller: false,
         domains: [{ base_url: 'https://b.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [],
       },
@@ -247,6 +264,7 @@ describe('addDomainBody', () => {
         id: G_DEFAULT,
         name: '缺省',
         is_default: true,
+        is_reseller: false,
         domains: [{ base_url: 'https://a.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [],
       },
@@ -254,6 +272,7 @@ describe('addDomainBody', () => {
         id: G_VIP,
         name: 'VIP 专线',
         is_default: false,
+        is_reseller: false,
         domains: [
           { base_url: 'https://v1.example.com', weight: 1, score: 1, effective_weight: 1 },
           { base_url: 'https://v2.example.com', weight: 1, score: 1, effective_weight: 1 },
@@ -277,6 +296,7 @@ describe('domainScopeOptions / defaultScopeValue', () => {
     expect(opts).toEqual([
       { value: G_DEFAULT, label: '缺省' },
       { value: G_VIP, label: 'VIP 专线 · 仅 VIP' },
+      { value: NEW_RESELLER_SCOPE, label: '分销专用（新建）' },
     ])
     expect(defaultScopeValue(multiGroupCfg)).toBe(G_DEFAULT)
 
@@ -285,6 +305,7 @@ describe('domainScopeOptions / defaultScopeValue', () => {
         id: G_VIP,
         name: 'VIP 专线',
         is_default: false,
+        is_reseller: false,
         domains: [{ base_url: 'https://vip.example.com', weight: 1, score: 1, effective_weight: 1 }],
         user_group_ids: [U_VIP],
       },
@@ -294,12 +315,58 @@ describe('domainScopeOptions / defaultScopeValue', () => {
   })
 })
 
+describe('分销专用组', () => {
+  const reseller = {
+    id: 'd0a1b2c3-0000-4000-8000-0000000000aa',
+    name: '分销',
+    is_default: false,
+    is_reseller: true,
+    domains: [{ base_url: 'https://r.example.com', weight: 1, score: 1, effective_weight: 1 }],
+    user_group_ids: [],
+  }
+  // 这组用例要三个组，组数上限放宽
+  const wide = (groups: DomainConfig['groups']): DomainConfig => ({ ...cfg(groups), limits: { ...limits, groups: 20 } })
+  const withReseller = wide([...multiGroupCfg.groups, reseller])
+
+  it('整份保存原样带回分销标记（漏了会把分销组清成普通组）', () => {
+    expect(toBody(withReseller).groups.map((g) => g.is_reseller)).toEqual([false, false, true])
+    const out = addDomainBody(withReseller, 'new.example.com', G_VIP)
+    if ('error' in out) throw new Error(out.error)
+    expect(out.body.groups[2]).toMatchObject({ name: '分销', is_reseller: true, is_default: false })
+    const rm = removeDomainBody(withReseller, G_VIP, 'https://vip.example.com')
+    expect(rm.body.groups.find((g) => g.name === '分销')?.is_reseller).toBe(true)
+  })
+
+  it('作用范围写「分销订阅专用」；已有分销组时不再给「新建」项', () => {
+    expect(scopeForGroup(reseller, withReseller.groups, userGroups)).toBe('分销订阅专用')
+    const opts = domainScopeOptions(withReseller, userGroups)
+    expect(opts.at(-1)).toEqual({ value: reseller.id, label: '分销 · 分销订阅专用' })
+    expect(opts.some((o) => o.value === NEW_RESELLER_SCOPE)).toBe(false)
+  })
+
+  it('选「分销专用（新建）」建一个分销组：不是缺省组、不分用户组', () => {
+    expect(addDomainBody(multiGroupCfg, 'r.example.com', NEW_RESELLER_SCOPE)).toEqual({ error: '订阅域名组最多 2 个' })
+    const out = addDomainBody(wide(multiGroupCfg.groups), 'r.example.com', NEW_RESELLER_SCOPE)
+    if ('error' in out) throw new Error(out.error)
+    expect(out.body.groups).toHaveLength(3)
+    expect(out.body.groups[2]).toEqual({
+      name: '分销',
+      is_default: false,
+      is_reseller: true,
+      domains: [{ base_url: 'https://r.example.com', weight: 1 }],
+      user_group_ids: [],
+    })
+    expect(addDomainBody(withReseller, 'x.example.com', NEW_RESELLER_SCOPE)).toEqual({ error: '已经有分销专用组，选它添加' })
+  })
+})
+
 describe('removeDomainBody', () => {
   const c = cfg([
     {
       id: G_DEFAULT,
       name: '缺省',
       is_default: true,
+      is_reseller: false,
       domains: [
         { base_url: 'https://sub-a.example.com', weight: 1, score: 1, effective_weight: 1 },
         { base_url: 'https://sub-b.example.com', weight: 1, score: 1, effective_weight: 1 },
@@ -310,6 +377,7 @@ describe('removeDomainBody', () => {
       id: G_VIP,
       name: 'VIP 专线',
       is_default: false,
+      is_reseller: false,
       domains: [{ base_url: 'https://vip.example.com', weight: 1, score: 1, effective_weight: 1 }],
       user_group_ids: [U_VIP],
     },

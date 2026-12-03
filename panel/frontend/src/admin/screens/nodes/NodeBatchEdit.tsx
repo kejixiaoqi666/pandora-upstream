@@ -1,10 +1,11 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useApi } from '../../../shell/runtime'
-import { Button, Checkbox, Input, Modal, Select, useToast } from '../../../ui'
+import { Button, Checkbox, Input, Modal, Segmented, useToast } from '../../../ui'
 import { batchEditBody } from './logic'
 import css from './nodes.module.css'
-import { useFailure, useIntentKey, useInvalidateNodes, usePools } from './queries'
+import { PoolPicker } from './PoolPicker'
+import { useFailure, useIntentKey, useInvalidateNodes, usePools, useRouteGroups } from './queries'
 import { RateScheduleEditor } from './RateScheduleEditor'
 import { okUpdated, type NodeRow, type RateRange } from './schemas'
 import { dedupeTags, parseLimitGiB, parseResetDay, rangesFromDrafts, scheduleError, splitTags, tagsError, type RateRangeDraft } from './xb'
@@ -25,6 +26,7 @@ export function NodeBatchEdit({
   const fail = useFailure()
   const invalidate = useInvalidateNodes()
   const pools = usePools()
+  const routeGroups = useRouteGroups()
   const intent = useIntentKey()
 
   // 勾选状态
@@ -34,14 +36,17 @@ export function NodeBatchEdit({
   const [editLimit, setEditLimit] = useState(false)
   const [editResetDay, setEditResetDay] = useState(false)
   const [editSchedule, setEditSchedule] = useState(false)
+  const [editRouteGroups, setEditRouteGroups] = useState(false)
 
   // 字段草稿值
-  const [poolId, setPoolId] = useState<string>('')
+  const [poolIds, setPoolIds] = useState<string[]>([])
   const [trafficRate, setTrafficRate] = useState<string>('1.00')
   const [tagsText, setTagsText] = useState<string>('')
   const [limitGiB, setLimitGiB] = useState<string>('')
   const [resetDay, setResetDay] = useState<string>('')
   const [scheduleDrafts, setScheduleDrafts] = useState<RateRangeDraft[]>([])
+  const [routeMode, setRouteMode] = useState<'add' | 'remove'>('add')
+  const [routeGroupIds, setRouteGroupIds] = useState<string[]>([])
   const [reason, setReason] = useState<string>('')
 
   // 校验错误状态
@@ -50,6 +55,7 @@ export function NodeBatchEdit({
   const [limitErr, setLimitErr] = useState<string | null>(null)
   const [resetDayErr, setResetDayErr] = useState<string | null>(null)
   const [scheduleErr, setScheduleErr] = useState<string | null>(null)
+  const [routeErr, setRouteErr] = useState<string | null>(null)
 
   const resetForm = () => {
     setEditPool(false)
@@ -58,7 +64,10 @@ export function NodeBatchEdit({
     setEditLimit(false)
     setEditResetDay(false)
     setEditSchedule(false)
-    setPoolId('')
+    setEditRouteGroups(false)
+    setRouteMode('add')
+    setRouteGroupIds([])
+    setPoolIds([])
     setTrafficRate('1.00')
     setTagsText('')
     setLimitGiB('')
@@ -70,6 +79,7 @@ export function NodeBatchEdit({
     setLimitErr(null)
     setResetDayErr(null)
     setScheduleErr(null)
+    setRouteErr(null)
   }
 
   const handleClose = () => {
@@ -77,7 +87,7 @@ export function NodeBatchEdit({
     onClose()
   }
 
-  const anyChecked = editPool || editRate || editTags || editLimit || editResetDay || editSchedule
+  const anyChecked = editPool || editRate || editTags || editLimit || editResetDay || editSchedule || editRouteGroups
 
   const mutateBatch = useMutation({
     mutationFn: (body: ReturnType<typeof batchEditBody>) =>
@@ -105,7 +115,7 @@ export function NodeBatchEdit({
     const set: Record<string, unknown> = {}
 
     if (editPool) {
-      set.pool_id = poolId === '' ? null : poolId
+      set.pool_ids = poolIds
     }
 
     if (editRate) {
@@ -165,16 +175,21 @@ export function NodeBatchEdit({
       }
     }
 
+    if (editRouteGroups) {
+      if (routeGroupIds.length === 0) {
+        setRouteErr('至少选一个路由组')
+        hasClientErr = true
+      } else {
+        setRouteErr(null)
+        set[routeMode === 'add' ? 'route_groups_add' : 'route_groups_remove'] = routeGroupIds
+      }
+    }
+
     if (hasClientErr) return
 
     const body = batchEditBody(rows, set, reason)
     mutateBatch.mutate(body)
   }
-
-  const poolOptions = [
-    ...(pools.data ?? []).map((p) => ({ value: p.id, label: p.name })),
-    { value: '', label: '不划入节点池' },
-  ]
 
   return (
     <Modal
@@ -202,24 +217,23 @@ export function NodeBatchEdit({
       }
     >
       <div className={css.batchForm}>
-        {/* 节点池 */}
+        {/* 权限组 */}
         <div className={css.batchItem}>
           <div className={css.batchCheck}>
             <Checkbox
-              label="节点池"
+              label="权限组"
               checked={editPool}
               disabled={mutateBatch.isPending}
               onChange={(e) => setEditPool(e.target.checked)}
             />
           </div>
           <div className={css.batchField}>
-            <Select
-              options={poolOptions}
-              value={poolId}
-              aria-label="节点池"
+            <PoolPicker
+              pools={pools.data ?? []}
+              value={poolIds}
               disabled={!editPool || mutateBatch.isPending}
-              onChange={(e) => setPoolId(e.target.value)}
-              hint="在役节点必须属于一个池"
+              onChange={setPoolIds}
+              hint="整体替换所选节点的权限组（可多选）；在役节点至少要留一个"
             />
           </div>
         </div>
@@ -352,6 +366,43 @@ export function NodeBatchEdit({
               error={editSchedule ? scheduleErr : undefined}
             />
             <div className={css.fieldHint}>空表 = 清空时段</div>
+          </div>
+        </div>
+
+        {/* 路由组：只加入或移出所选的组，节点原有的其他组不动 */}
+        <div className={css.batchItem}>
+          <div className={css.batchCheck}>
+            <Checkbox
+              label="路由组"
+              checked={editRouteGroups}
+              disabled={mutateBatch.isPending}
+              onChange={(e) => setEditRouteGroups(e.target.checked)}
+            />
+          </div>
+          <div className={css.batchField}>
+            <Segmented
+              label="路由组操作"
+              size="sm"
+              value={routeMode}
+              onChange={setRouteMode}
+              options={[
+                { value: 'add', label: '加入' },
+                { value: 'remove', label: '移出' },
+              ]}
+            />
+            <PoolPicker
+              label="选择路由组"
+              emptyText="还没有路由组，先到「路由」新建"
+              pools={(routeGroups.data ?? []).map((g) => ({ id: g.id, name: g.name, status: 'active' }))}
+              value={routeGroupIds}
+              disabled={!editRouteGroups || mutateBatch.isPending}
+              error={editRouteGroups ? (routeErr ?? undefined) : undefined}
+              onChange={(next) => {
+                setRouteGroupIds(next)
+                setRouteErr(null)
+              }}
+              hint={routeMode === 'add' ? '把所选节点加进这些路由组；已在组里的不变，原有的其他组不动' : '把所选节点移出这些路由组；不在组里的不变'}
+            />
           </div>
         </div>
 

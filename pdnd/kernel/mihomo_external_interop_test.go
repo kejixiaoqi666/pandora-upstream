@@ -48,23 +48,8 @@ func TestExternalMihomoVLESSXHTTPRealityH3Interop(t *testing.T) {
 	}
 	requireExternalBinarySHA256(t, bin, "MIHOMO_SHA256")
 
-	upstream, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer upstream.Close()
-	go func() {
-		for {
-			conn, acceptErr := upstream.Accept()
-			if acceptErr != nil {
-				return
-			}
-			go func() {
-				defer conn.Close()
-				_, _ = io.Copy(conn, conn)
-			}()
-		}
-	}()
+	upstream := startEchoUpstream(t)
+	readyProbe := startEchoUpstream(t)
 
 	decoyRaw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -115,7 +100,7 @@ func TestExternalMihomoVLESSXHTTPRealityH3Interop(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := adapter.Start(ctx, spec, AdapterHooks{DataPlane: &vlessTestPlane{target: M.SocksaddrFromNet(upstream.Addr().(*net.TCPAddr)).Unwrap()}}); err != nil {
+	if err := adapter.Start(ctx, spec, AdapterHooks{DataPlane: &vlessTestPlane{target: M.SocksaddrFromNet(upstream).Unwrap()}}); err != nil {
 		t.Fatal(err)
 	}
 	defer adapter.Close()
@@ -150,8 +135,10 @@ proxy-groups:
     proxies:
       - pandora
 rules:
+  - AND,((NETWORK,TCP),(DST-PORT,%d)),DIRECT
   - MATCH,pandora-group
-`, mixedPort, serverPort, u.String(), base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), shortID)
+`, mixedPort, serverPort, u.String(), base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), shortID,
+		readyProbe.Port)
 	configPath := filepath.Join(t.TempDir(), "mihomo.yaml")
 	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
 		t.Fatal(err)
@@ -174,46 +161,13 @@ rules:
 		_ = cmd.Wait()
 	}()
 
-	var conn net.Conn
-	deadline := time.Now().Add(8 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, err = net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", itoa(mixedPort)), 250*time.Millisecond)
-		if err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	waitMihomoReady(t, mixedPort, readyProbe, logFile.Name())
+	conn, err := mihomoSOCKSConnect(mixedPort, upstream)
 	if err != nil {
 		contents, _ := os.ReadFile(logFile.Name())
-		t.Fatalf("connect Mihomo mixed port: %v; log=%s", err, contents)
+		t.Fatalf("Mihomo SOCKS connect: %v; log=%s", err, contents)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
-	if _, err := conn.Write([]byte{5, 1, 0}); err != nil {
-		t.Fatal(err)
-	}
-	methodReply := make([]byte, 2)
-	if _, err := io.ReadFull(conn, methodReply); err != nil {
-		t.Fatal(err)
-	}
-	if methodReply[0] != 5 || methodReply[1] != 0 {
-		t.Fatalf("Mihomo SOCKS method reply=%v", methodReply)
-	}
-	destination := upstream.Addr().(*net.TCPAddr)
-	request := []byte{5, 1, 0, 1}
-	request = append(request, destination.IP.To4()...)
-	request = append(request, byte(destination.Port>>8), byte(destination.Port))
-	if _, err := conn.Write(request); err != nil {
-		t.Fatal(err)
-	}
-	reply := make([]byte, 10)
-	if _, err := io.ReadFull(conn, reply); err != nil {
-		t.Fatal(err)
-	}
-	if reply[1] != 0 {
-		contents, _ := os.ReadFile(logFile.Name())
-		t.Fatalf("Mihomo SOCKS connect reply=%v; log=%s", reply, contents)
-	}
 	payload := []byte("external-mihomo-reality-h3")
 	if _, err := conn.Write(payload); err != nil {
 		t.Fatal(err)
@@ -239,4 +193,76 @@ func reserveMihomoUDPPort(t *testing.T) int {
 	}
 	defer packet.Close()
 	return packet.LocalAddr().(*net.UDPAddr).Port
+}
+
+// waitMihomoReady 等 Mihomo 真正放行连接。
+// Mihomo 先开 mixed 口，配置全部应用完才放行连接（executor.ApplyConfig 末尾的 tunnel.OnRunning）。
+// 这之间进来的连接握完 SOCKS 就被关掉，不拨出站、也不写日志，会被误判成协议不通。
+// 所以配置的 rules 要以「AND,((NETWORK,TCP),(DST-PORT,<probe 端口>)),DIRECT」开头，这里经它连本地回声口，回得来才算就绪。
+// 只放行 TCP：探针端口与用例里 UDP 目标的端口号碰巧相同时，那份 UDP 流量也不会绕开被测的 pdnd 走直连。
+func waitMihomoReady(t *testing.T, mixedPort int, probe *net.TCPAddr, logPath string) {
+	t.Helper()
+	probeOnce := func() error {
+		conn, err := mihomoSOCKSConnect(mixedPort, probe)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("ready")); err != nil {
+			return err
+		}
+		echo := make([]byte, len("ready"))
+		_, err = io.ReadFull(conn, echo)
+		return err
+	}
+	for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		err := probeOnce()
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			contents, _ := os.ReadFile(logPath)
+			t.Fatalf("Mihomo not ready: %v; log=%s", err, contents)
+		}
+	}
+}
+
+// mihomoSOCKSConnect 拨 Mihomo 的 mixed 口，走完 SOCKS5 握手与 CONNECT，返回已连到 target 的连接。
+// 拨出的连接是局部变量而不是命名返回值：出错时 return nil 会先把命名返回值置空，延迟关闭再去关它就是空指针 panic，
+// waitMihomoReady 在 Mihomo 未就绪、握手被关时就该重试，不能 panic。
+func mihomoSOCKSConnect(mixedPort int, target *net.TCPAddr) (_ net.Conn, err error) {
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", itoa(mixedPort)), 250*time.Millisecond)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			_ = conn.Close()
+		}
+	}()
+	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
+	if _, err := conn.Write([]byte{5, 1, 0}); err != nil {
+		return nil, err
+	}
+	methodReply := make([]byte, 2)
+	if _, err := io.ReadFull(conn, methodReply); err != nil {
+		return nil, err
+	}
+	if methodReply[0] != 5 || methodReply[1] != 0 {
+		return nil, fmt.Errorf("SOCKS method reply=%v", methodReply)
+	}
+	request := []byte{5, 1, 0, 1}
+	request = append(request, target.IP.To4()...)
+	request = append(request, byte(target.Port>>8), byte(target.Port))
+	if _, err := conn.Write(request); err != nil {
+		return nil, err
+	}
+	reply := make([]byte, 10)
+	if _, err := io.ReadFull(conn, reply); err != nil {
+		return nil, err
+	}
+	if reply[1] != 0 {
+		return nil, fmt.Errorf("SOCKS connect reply=%v", reply)
+	}
+	return conn, nil
 }

@@ -129,3 +129,18 @@ func TestLivePlanNames(t *testing.T) {
 		})
 	}
 }
+
+func TestDedupeUUIDs(t *testing.T) {
+	if len(dedupeUUIDs(nil)) != 0 {
+		t.Fatal("nil")
+	}
+	if len(dedupeUUIDs([]uuid.UUID{})) != 0 {
+		t.Fatal("空切片")
+	}
+	a := uuid.MustParse("018e0000-0000-7000-8000-000000000001")
+	b := uuid.MustParse("018e0000-0000-7000-8000-000000000002")
+	out := dedupeUUIDs([]uuid.UUID{a, b, a, b, a})
+	if len(out) != 2 || out[0] != a || out[1] != b {
+		t.Fatalf("顺序与去重: %v", out)
+	}
+}

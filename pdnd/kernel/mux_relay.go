@@ -16,7 +16,7 @@ import (
 // 结束即给客户端发 End（mux 的 End 就是这条子流的「半关闭」）；客户端 End 后
 // 上游按单向收尾计时收尾。
 func relayMuxTCP(sessions *userSessions, user core.User, opt core.RelayOptions, pipeR *io.PipeReader, w io.Writer, end func() error, upstream net.Conn) {
-	counter := sessions.retain(user.ID)
+	counter := sessions.retain(user)
 	defer sessions.release(counter)
 	client := &muxRelayStream{r: pipeR, w: w, end: end}
 	opt.Up, opt.Down = &counter.up, &counter.down

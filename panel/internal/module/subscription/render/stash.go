@@ -7,6 +7,7 @@ import "strings"
 
 // nodeToStash 返回一条 Stash 的 proxy 映射；不能渲染时返回 nil 和跳过原因。
 func nodeToStash(n Node, uuid string) (map[string]any, string) {
+	uuid = n.takeCredential(uuid)
 	if n.Type == "naive" {
 		return nil, "Stash 没有 naive 出站"
 	}
@@ -32,6 +33,9 @@ func nodeToStash(n Node, uuid string) (map[string]any, string) {
 		if o.Network == "httpupgrade" {
 			return nil, "Stash 不支持 HTTP Upgrade 传输"
 		}
+		if o.Network == "h2" {
+			return nil, "Stash 的 h2 传输写法未经真机确认"
+		}
 	}
 
 	p, reason := nodeToClash(n, uuid, false)
@@ -39,6 +43,14 @@ func nodeToStash(n Node, uuid string) (map[string]any, string) {
 		return nil, strings.ReplaceAll(reason, "mihomo", "Stash")
 	}
 	delete(p, "ech-opts")
+	// Stash 文档没有 sing-mux（smux），带上不认识的字段整条代理导入失败。
+	delete(p, "smux")
+	// Shadowsocks 的 UDP over TCP 在 Stash 文档里没有，同理不出。
+	delete(p, "udp-over-tcp")
+	delete(p, "udp-over-tcp-version")
+	// Stash 的 hysteria2 端口跳跃写法未经真机确认（hysteria2_hop.go），不出。
+	delete(p, "ports")
+	delete(p, "hop-interval")
 
 	switch n.Type {
 	case "hysteria2":

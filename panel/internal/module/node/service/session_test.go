@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	plog "github.com/aegispanel/aegis/internal/pkg/log"
 )
 
@@ -266,7 +267,7 @@ func TestTrafficAck(t *testing.T) {
 		t.Fatalf("成功入账应 ack，得 %v", out)
 	}
 
-	b.trafficErr = fmt.Errorf("wrap: %w", ErrTrafficReportConflict)
+	b.trafficErr = fmt.Errorf("wrap: %w", usagesvc.ErrTrafficReportConflict)
 	s.HandleTraffic(ctx, TrafficReport{ReportID: "conflict"})
 	out = nextNow(t, s, time.Second)
 	if out.Kind != OutTrafficAck || out.ReportID != "conflict" {

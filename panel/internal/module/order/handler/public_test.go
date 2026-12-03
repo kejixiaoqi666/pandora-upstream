@@ -298,7 +298,8 @@ func TestQuoteShape(t *testing.T) {
 					WithoutBalance: service.BalancePlan{Payable: money.FromCents(3000)},
 					PeriodStart:    &start, PeriodEnd: &end},
 				{PlanID: &planID, PriceID: &priceID, Interval: "one_time", IntervalCount: 1, ValidityDays: &days,
-					Subtotal: money.FromCents(30000), Discount: money.FromCents(500), Total: money.FromCents(29500), CouponCode: &code},
+					Subtotal: money.FromCents(30000), Discount: money.FromCents(500), Total: money.FromCents(29500), CouponCode: &code,
+					RenewalNotice: "traffic_used_up"},
 			},
 		}, nil
 	}}
@@ -317,7 +318,14 @@ func TestQuoteShape(t *testing.T) {
 		t.Fatalf("quotes %v", m["quotes"])
 	}
 	q0 := quotes[0].(map[string]any)
-	mustNull(t, q0, "credit_detail", "coupon", "coupon_error", "subscription_id", "validity_days", "previous_end")
+	mustNull(t, q0, "credit_detail", "coupon", "coupon_error", "subscription_id", "validity_days", "previous_end", "renewal_needs_plan_reason")
+	if v, ok := q0["renewal_needs_plan"].(bool); !ok || v {
+		t.Fatalf("renewal_needs_plan 应恒在、不提示时为 false：%v", q0["renewal_needs_plan"])
+	}
+	// 续了节点也用不上时带原因（第 90 / 91 项两种提示，前端按它选文案）
+	if q1 := quotes[1].(map[string]any); q1["renewal_needs_plan"] != true || q1["renewal_needs_plan_reason"] != "traffic_used_up" {
+		t.Fatalf("提示续费的报价 %v %v", q1["renewal_needs_plan"], q1["renewal_needs_plan_reason"])
+	}
 	mustAbsent(t, q0, "pack_id", "member_discount", "member_percent", "currency")
 	if num(t, q0, "subtotal") != 3000 || num(t, sub(t, q0, "with_balance"), "applied") != 800 || num(t, sub(t, q0, "with_balance"), "payable") != 2200 {
 		t.Fatalf("第一条报价 %v", q0)
@@ -372,8 +380,8 @@ func TestPay(t *testing.T) {
 	mustErr(t, do(e, http.MethodPost, "/v1/orders/"+orderID.String()+"/pay", `{"provider":"epay"}`), http.StatusConflict, string(errs.OrderLapsed))
 }
 
-// 门户取消：already_terminal 在顶层；cancelled_at、cancel_reason 为空时省略，有值时输出；别人的单 404。
-func TestPortalCancel(t *testing.T) {
+// 用户端取消：already_terminal 在顶层；cancelled_at、cancel_reason 为空时省略，有值时输出；别人的单 404。
+func TestCustomerCancel(t *testing.T) {
 	orderID := uuid.New()
 	at := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
 	f := &fakeSvc{cancel: func(in service.CancelInput) (service.CancelResult, error) {
@@ -406,8 +414,8 @@ func TestPortalCancel(t *testing.T) {
 	mustErr(t, do(e, http.MethodPost, "/v1/orders/"+orderID.String()+"/cancel", ""), http.StatusNotFound, string(errs.NotFound))
 }
 
-// 门户查单：quarantine_kind 为空时省略、有值时输出。
-func TestPortalQuery(t *testing.T) {
+// 用户端查单：quarantine_kind 为空时省略、有值时输出。
+func TestCustomerQuery(t *testing.T) {
 	orderID := uuid.New()
 	res := service.QueryResult{OrderID: orderID, OrderNo: "AO1", ProviderCode: "epay", ChannelStatus: "paid", Reconciled: true, OrderStatus: "fulfilled"}
 	f := &fakeSvc{query: func(id uuid.UUID) (service.QueryResult, error) { return res, nil }}

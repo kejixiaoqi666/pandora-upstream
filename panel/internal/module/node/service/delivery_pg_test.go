@@ -104,6 +104,27 @@ func sortedUIDs(subs ...fixtureSub) []int64 {
 	return out
 }
 
+// TestRosterThrottleOverridePG 订阅上的限速覆盖（subscription 迁移 00135）压过套餐版本的 1000 kbps：0 = 不限速，正数照下发；没覆盖的照版本。
+func TestRosterThrottleOverridePG(t *testing.T) {
+	e, ctx := newDeliveryEnv(t)
+	f := seedDeliveryFixture(t, ctx, e)
+	e.mustExec(t, ctx, `UPDATE subscriptions SET throttle_kbps_override = 0 WHERE id = ?`, f.uA.ID)
+	e.mustExec(t, ctx, `UPDATE subscriptions SET throttle_kbps_override = 512 WHERE id = ?`, f.uB.ID)
+	rosters, err := e.svc.Rosters(ctx, []uuid.UUID{f.s1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, _ := rosterOf(rosters, f.s1, f.n1)
+	for _, c := range []struct {
+		sub  fixtureSub
+		want uint32
+	}{{f.uA, 0}, {f.uB, 512}, {f.uD, 1000}} {
+		if u, ok := hasUID(r1, c.sub.UID); !ok || u.SpeedLimitKbps != c.want {
+			t.Fatalf("uid %d 限速 %+v，期望 %d", c.sub.UID, u, c.want)
+		}
+	}
+}
+
 func TestRostersPG(t *testing.T) {
 	e, ctx := newDeliveryEnv(t)
 	f := seedDeliveryFixture(t, ctx, e)

@@ -3,6 +3,7 @@ package kernel
 import (
 	"crypto/cipher"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"sync"
@@ -62,34 +63,44 @@ func (s *ss2022Conn) Read(p []byte) (int, error) {
 		n := copy(p, s.pending)
 		s.pending = s.pending[n:]
 		if len(s.pending) == 0 && s.pendingBuf != nil {
-			putFrameBuf(s.pendingBuf)
+			base.PutFrameBuf(s.pendingBuf)
 			s.pendingBuf, s.pending = nil, nil
 		}
 		return n, nil
 	}
 	var encryptedLength [2 + ss2022Overhead]byte
-	if _, err := io.ReadFull(s.conn, encryptedLength[:]); err != nil {
-		return 0, err
-	}
-	plainLength, err := s.readAEAD.Open(encryptedLength[:0], fillSSNonce(&s.nonce, s.readNonce), encryptedLength[:], nil)
-	s.readNonce++
-	if err != nil || len(plainLength) != 2 {
-		return 0, errors.New("shadowsocks 2022 frame length authentication failed")
-	}
-	length := int(uint16(plainLength[0])<<8 | uint16(plainLength[1]))
-	if length == 0 || length > ss2022MaxReadChunk {
-		return 0, errors.New("shadowsocks 2022 frame length invalid")
+	length := 0
+	for length == 0 {
+		if _, err := io.ReadFull(s.conn, encryptedLength[:]); err != nil {
+			return 0, err
+		}
+		plainLength, err := s.readAEAD.Open(encryptedLength[:0], fillSSNonce(&s.nonce, s.readNonce), encryptedLength[:], nil)
+		s.readNonce++
+		if err != nil || len(plainLength) != 2 {
+			return 0, errors.New("shadowsocks 2022 frame length authentication failed")
+		}
+		length = int(uint16(plainLength[0])<<8 | uint16(plainLength[1]))
+		if length > ss2022MaxReadChunk {
+			return 0, errors.New("shadowsocks 2022 frame length invalid")
+		}
+		if length == 0 {
+			// 空块（只有认证标签）：sing-shadowsocks 的批量写遇到空缓冲就写这样一块（sing-box 在
+			// SS 2022 上开 smux 时会出现），它自己的服务端照收。验过标签跳过，读下一块。
+			if err := ssSkipEmptyChunk(s.conn, s.readAEAD, &s.nonce, &s.readNonce); err != nil {
+				return 0, errors.New("shadowsocks 2022 frame authentication failed")
+			}
+		}
 	}
 	frameLen := length + ss2022Overhead
-	bp, frame := getFrameBuf(frameLen)
+	bp, frame := base.GetFrameBuf(frameLen)
 	if _, err := io.ReadFull(s.conn, frame); err != nil {
-		putFrameBuf(bp)
+		base.PutFrameBuf(bp)
 		return 0, err
 	}
 	plain, err := s.readAEAD.Open(frame[:0], fillSSNonce(&s.nonce, s.readNonce), frame, nil)
 	s.readNonce++
 	if err != nil {
-		putFrameBuf(bp)
+		base.PutFrameBuf(bp)
 		return 0, errors.New("shadowsocks 2022 frame authentication failed")
 	}
 	n := copy(p, plain)
@@ -97,7 +108,7 @@ func (s *ss2022Conn) Read(p []byte) (int, error) {
 		s.pending = plain[n:]
 		s.pendingBuf = bp
 	} else {
-		putFrameBuf(bp)
+		base.PutFrameBuf(bp)
 	}
 	return n, nil
 }
@@ -126,14 +137,14 @@ func (s *ss2022Conn) Write(p []byte) (int, error) {
 			chunk = chunk[:ss2022WriteChunk]
 		}
 		needed := 2 + ss2022Overhead + len(chunk) + ss2022Overhead
-		bp, buf := getFrameBuf(needed)
+		bp, buf := base.GetFrameBuf(needed)
 		length := [2]byte{byte(len(chunk) >> 8), byte(len(chunk))}
 		out := s.writeAEAD.Seal(buf[:0], fillSSNonce(&s.writeNonceBuf, s.writeNonce), length[:], nil)
 		s.writeNonce++
 		out = s.writeAEAD.Seal(out, fillSSNonce(&s.writeNonceBuf, s.writeNonce), chunk, nil)
 		s.writeNonce++
 		_, err := s.conn.Write(out)
-		putFrameBuf(bp)
+		base.PutFrameBuf(bp)
 		if err != nil {
 			return written, err
 		}
@@ -148,8 +159,8 @@ func (s *ss2022Conn) writeHeaderLocked(first []byte) error {
 	// 响应固定头长度 = 1 (type) + 8 (timestamp) + keyLen (reqSalt) + 2 (len(first))
 	fixedPlainLen := 1 + 8 + s.keyLen + 2
 	needed := s.keyLen + fixedPlainLen + ss2022Overhead + len(first) + ss2022Overhead
-	bp, buf := getFrameBuf(needed)
-	defer putFrameBuf(bp)
+	bp, buf := base.GetFrameBuf(needed)
+	defer base.PutFrameBuf(bp)
 
 	// 1. response salt
 	out := append(buf[:0], s.respSalt...)

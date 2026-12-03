@@ -68,6 +68,17 @@ func normalizeISP(isp string) string {
 	}
 }
 
+// provinceAliases 只折省名的写法，不改归属：
+//   - 上游 2026-08 起四个直辖市从「北京」写成「北京市」，折回旧写法，旧桶键照用。分数按省名存在 Redis 的 field 里，
+//     不折的话换库后这四地攒下的偏移读不到、当地一律回落到全国分，在当地被封的域名会重新按全国权重分出去；
+//   - 同一提交的 IPv6 库有两条把城市名写在省的位置（「中国|广州|广州市」「中国|武汉|武汉市」），并回所在的省（同省归并）。
+//
+// 新库里某些网段换了省（上游的归属修正）照新库走，不加跨省别名。
+var provinceAliases = map[string]string{
+	"北京市": "北京", "上海市": "上海", "天津市": "天津", "重庆市": "重庆",
+	"广州": "广东省", "武汉": "湖北省",
+}
+
 // regionFromLocation 从归属地判定分桶用的地区。
 func regionFromLocation(loc geoip.Location) domainRegion {
 	if loc.Country != "中国" {
@@ -78,6 +89,9 @@ func regionFromLocation(loc geoip.Location) domainRegion {
 		return domainRegion{}
 	}
 	prov := strings.TrimSpace(loc.Region)
+	if alias, ok := provinceAliases[prov]; ok {
+		prov = alias
+	}
 	if prov == "" {
 		return domainRegion{}
 	}

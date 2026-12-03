@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { admin, call, newUser, portalToken, str, type Json } from './api.ts'
+import { admin, call, newUser, customerToken, str, type Json } from './api.ts'
 import { ensureOut, OUT, PUB, smokePoolId, STEPS_FILE, WORLD_FILE } from './env.ts'
 
 // ============================================================================
@@ -143,10 +143,10 @@ async function onlyOurChannel(world: World): Promise<void> {
   }
 }
 
-/** 门户报价的最低付款额按进程缓存一分钟：轮询到 ¥1.00 再放测试进来，不靠固定等待 */
+/** 用户端报价的最低付款额按进程缓存一分钟：轮询到 ¥1.00 再放测试进来，不靠固定等待 */
 async function waitMinPayment(world: World): Promise<void> {
   const u = await newUser('probe')
-  const token = await portalToken(u)
+  const token = await customerToken(u)
   const deadline = Date.now() + 90_000
   let last: unknown = null
   while (Date.now() < deadline) {
@@ -155,7 +155,7 @@ async function waitMinPayment(world: World): Promise<void> {
     if (last === 100) return
     await new Promise((r) => setTimeout(r, 3000))
   }
-  throw new Error(`门户报价的最低付款额 90 秒内没变成 100（最后是 ${String(last)}）`)
+  throw new Error(`用户端报价的最低付款额 90 秒内没变成 100（最后是 ${String(last)}）`)
 }
 
 export default async function globalSetup(): Promise<void> {

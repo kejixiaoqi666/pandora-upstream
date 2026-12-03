@@ -100,7 +100,7 @@ WHERE p.order_id = ? AND pp.code = 'offline'`, c.OrderID); n != 1 {
 }
 
 // 预览与建单同口径：目标套餐不允许变更时 change 标不可选、默认值不落在它上面；
-// 隐藏套餐「另开一份」标不可选、建单 404（换套餐不看可见性）；这一份挂着未完结的续费或变更单时标不可选。
+// 管理员不受限：隐藏且不允许新购的套餐「另开一份」也可选、可建单（用户 2026-11-09 定）；这一份挂着未完结的续费或变更单时标不可选。
 func TestManualPreviewMatchesCreate(t *testing.T) {
 	e, ctx := newEnv(t)
 	user := e.mkUser(t, ctx)
@@ -144,18 +144,17 @@ func TestManualPreviewMatchesCreate(t *testing.T) {
 	mustErrMsg(t, "建单：不允许变更", err, catalogsvc.ErrChangeNotAllowed)
 
 	hidden, _, hiddenPrice := e.mkPlan(t, ctx, 10000, "month")
-	e.mustExec(t, ctx, `UPDATE plans SET visibility = 'hidden' WHERE id = ?`, hidden)
+	e.mustExec(t, ctx, `UPDATE plans SET visibility = 'hidden', allow_new_purchase = false WHERE id = ?`, hidden)
 	pv = preview(hidden, hiddenPrice)
-	if op := optionOf(pv, PlacementNew); op.Unavailable == "" {
-		t.Fatal("隐藏套餐另开一份应标不可选")
+	if op := optionOf(pv, PlacementNew); op.Unavailable != "" {
+		t.Fatalf("管理员不受限：隐藏且不允许新购的套餐另开一份应可选：%q", op.Unavailable)
 	}
 	if op := optionOf(pv, changeKey); op.Unavailable != "" {
 		t.Fatalf("换成隐藏套餐不看可见性，应可选：%q", op.Unavailable)
 	}
-	_, err = e.svc.CreateManualOrder(actx, ManualOrderInput{UserID: user, PlanID: hidden, PriceID: hiddenPrice, Reason: manualReason,
-		Target: &Choice{Kind: PlacementNew}})
-	if codeOf(err) != errs.NotFound {
-		t.Fatalf("隐藏套餐另开一份应 404，得到 %v", err)
+	if _, err = e.svc.CreateManualOrder(actx, ManualOrderInput{UserID: user, PlanID: hidden, PriceID: hiddenPrice, Reason: manualReason,
+		Settlement: SettlementGrant, Target: &Choice{Kind: PlacementNew}}); err != nil {
+		t.Fatalf("隐藏且不允许新购的套餐，管理员另开一份应成功：%v", err)
 	}
 
 	// 开一张待付的人工换套餐单：这一份挂着未完结单，之后的预览把它标不可选
@@ -170,7 +169,7 @@ func TestManualPreviewMatchesCreate(t *testing.T) {
 	}
 }
 
-// 幂等重放：门户换套餐（subscription_change_plan_create）与后台人工单（order_create，认领属于管理员）建单与幂等完成同一事务，
+// 幂等重放：用户端换套餐（subscription_change_plan_create）与后台人工单（order_create，认领属于管理员）建单与幂等完成同一事务，
 // 同一个键再来拿到首发的响应，不再建单。
 func TestPlanChangeAndManualIdempotentReplay(t *testing.T) {
 	e, ctx := newEnv(t)

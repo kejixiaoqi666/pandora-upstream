@@ -3,11 +3,12 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, Empty, IconClose, Input, QueryView, Select, TextArea, useToast } from '../../../ui'
-import { MATCH_KINDS, OUTBOUND_TYPES, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './logic'
+import { Button, Empty, IconClose, Input, QueryView, Select, useToast } from '../../../ui'
+import { MATCH_KINDS, MATCH_PLACEHOLDERS, MAX_AUDIT_NAME, insertRule, newRule, outboundToRow, routeToRow, rowsToOutbounds, rowsToRoutes, sourceLabel, type MatchKind, type OutboundRow, type RuleRow } from './logic'
 import { EffectivePreview, NodeGroupMembership } from './NodeRouteGroups'
 import css from './nodes.module.css'
 import { useEffectiveRouting, useFailure, useGlobalRouting, useInvalidateNodes, useNodeRouting } from './queries'
+import { OutboundFields } from './OutboundFields'
 import { routingSaved, type NodeRouting as Routing } from './schemas'
 
 export function NodeRouting({ nodeId }: { nodeId: string }) {
@@ -104,7 +105,7 @@ function RoutingEditor({ nodeId, data }: { nodeId: string; data: Routing }) {
   )
 }
 
-/** 出站行编辑器：标签 + 类型 + settings JSON + 删除（编辑弹窗够宽，逐行平铺；全局路由页右栏窄，改用列表 + 弹窗） */
+/** 出站行编辑器：标签 + 类型 + 服务器端口账号等填写项（或粘贴代理链接）+ 删除（编辑弹窗够宽，逐行平铺；全局路由页右栏窄，改用列表 + 弹窗） */
 function OutboundRows({ rows, errors, disabled, onChange, emptyHint }: { rows: OutboundRow[]; errors: Record<number, string>; disabled: boolean; onChange: (rows: OutboundRow[]) => void; emptyHint: string }) {
   const update = (i: number, patch: Partial<OutboundRow>) => onChange(rows.map((x, j) => (j === i ? { ...x, ...patch } : x)))
   return (
@@ -112,9 +113,7 @@ function OutboundRows({ rows, errors, disabled, onChange, emptyHint }: { rows: O
       {rows.length === 0 && <div className={css.faint}>{emptyHint}</div>}
       {rows.map((o, i) => (
         <div key={i} className={css.outboundRow}>
-          <Input label="标签" mono value={o.tag} disabled={disabled} error={errors[i]} onChange={(e) => update(i, { tag: e.target.value })} />
-          <Select label="类型" value={o.type} disabled={disabled} onChange={(e) => update(i, { type: e.target.value })} options={OUTBOUND_TYPES.map((t) => ({ value: t, label: t }))} />
-          <TextArea label="settings（JSON）" mono rows={2} value={o.settings} disabled={disabled} fieldClassName={css.span2} onChange={(e) => update(i, { settings: e.target.value })} />
+          <OutboundFields row={o} disabled={disabled} error={errors[i]} onChange={(patch) => update(i, patch)} />
           {!disabled && (
             <Button size="xs" variant="ghost" aria-label={`删除出站 ${o.tag || i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
               <IconClose />
@@ -124,7 +123,7 @@ function OutboundRows({ rows, errors, disabled, onChange, emptyHint }: { rows: O
       ))}
       {!disabled && (
         <div>
-          <Button size="sm" icon={PlusSignIcon} onClick={() => onChange([...rows, { tag: '', type: 'shadowsocks', settings: '{}' }])}>
+          <Button size="sm" icon={PlusSignIcon} onClick={() => onChange([...rows, { tag: '', type: 'socks', settings: '{}' }])}>
             添加出站
           </Button>
         </div>
@@ -143,7 +142,7 @@ export function AddRuleButton({ rows, disabled, onChange }: { rows: RuleRow[]; d
 }
 
 /**
- * 规则行编辑器：匹配类型 + 值 + 出站，上下移与删除。启用与备注不在界面上编辑，保存时原样带回。
+ * 规则行编辑器：匹配类型 + 值 + 出站 + 审计名，上下移与删除。启用与备注不在界面上编辑，保存时原样带回。
  * 旧匹配类型（域名、端口、网络、来源）的规则只读显示匹配条件、原样保存；出站仍可改，也可移动或删除。
  * inlineAdd 为 false 时由调用方把 AddRuleButton 放在段头
  */
@@ -181,6 +180,9 @@ export function RuleRows({
           <span className={css.rKind}>匹配类型</span>
           <span className={css.rValue}>内容</span>
           <span className={css.rOut}>出站</span>
+          <span className={css.rAudit} title="填了节点就按订阅统计命中这条规则的次数，不记访问内容；在「安全 › 日志 › 规则审计」里看">
+            审计名
+          </span>
           <span className={css.rNote}>备注</span>
           <span className={`${css.ruleTools} ${css.rTools}`}>顺序</span>
         </div>
@@ -196,10 +198,11 @@ export function RuleRows({
           ) : (
             <>
               <Select aria-label="匹配类型" size="sm" fieldClassName={css.rKind} value={r.kind} disabled={disabled} onChange={(e) => update(i, { kind: e.target.value as MatchKind, value: e.target.value === 'fallback' ? '' : r.value })} options={MATCH_KINDS.map(([value, label]) => ({ value, label }))} />
-              <Input aria-label="匹配值" size="sm" mono fieldClassName={css.rValue} value={r.value} disabled={disabled || r.kind === 'fallback'} placeholder={r.kind === 'fallback' ? '全部流量' : '多个用逗号分隔'} onChange={(e) => update(i, { value: e.target.value })} />
+              <Input aria-label="匹配值" size="sm" mono fieldClassName={css.rValue} value={r.value} disabled={disabled || r.kind === 'fallback'} placeholder={r.kind === 'fallback' ? '全部流量' : (MATCH_PLACEHOLDERS[r.kind] ?? '多个用逗号分隔')} onChange={(e) => update(i, { value: e.target.value })} />
             </>
           )}
           <Select aria-label="出站" size="sm" fieldClassName={css.rOut} placeholder="选择出站" value={r.outbound} disabled={disabled} onChange={(e) => update(i, { outbound: e.target.value })} options={outbounds.map(([value, label]) => ({ value, label }))} />
+          <Input aria-label={`第 ${i + 1} 条审计名`} size="sm" fieldClassName={css.rAudit} value={r.audit} disabled={disabled} placeholder="不审计" maxLength={MAX_AUDIT_NAME} onChange={(e) => update(i, { audit: e.target.value })} />
           <span className={`${css.rNote} ${css.faint} ${css.ellipsis}`} title={r.note || undefined}>{r.note || '—'}</span>
           <span className={`${css.ruleTools} ${css.rTools}`}>
             <Button size="xs" variant="ghost" aria-label={`第 ${i + 1} 条上移`} disabled={disabled || i === 0} onClick={() => move(i, -1)}>

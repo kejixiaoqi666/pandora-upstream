@@ -123,3 +123,49 @@ func (h *Handler) archivePage(c *gin.Context) {
 		},
 	})
 }
+
+// pageDeletePreviewResponse 是删一篇内容前的预检（id 是任一版本的 id，同 slug 的全部版本一起删）：mode 恒为 purge；
+// versions 是共几个版本，published 是其中已发布的个数（用户端帮助中心可能正在看）。内容删除不会被拦，所以没有 blocked / reason / fix。
+type pageDeletePreviewResponse struct {
+	Mode      string `json:"mode"`
+	Slug      string `json:"slug"`
+	Title     string `json:"title"`
+	Versions  int    `json:"versions"`
+	Published int    `json:"published"`
+}
+
+// pageDeletedResponse 是删除一篇内容的回包：mode 恒为 purge，versions 是删掉的版本数。
+type pageDeletedResponse struct {
+	Deleted  bool   `json:"deleted"`
+	Mode     string `json:"mode"`
+	Slug     string `json:"slug"`
+	Versions int    `json:"versions"`
+}
+
+// deletePage 物理删除一篇内容的全部版本。
+func (h *Handler) deletePage(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	p, err := h.svc.Delete(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, pageDeletedResponse{Deleted: true, Mode: "purge", Slug: p.Slug, Versions: p.Versions})
+}
+
+// pageDeletePreview 对应 GET /v1/content-pages/:id/delete-preview：只读。
+func (h *Handler) pageDeletePreview(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	p, err := h.svc.PreviewDelete(c.Request.Context(), id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, pageDeletePreviewResponse{Mode: "purge", Slug: p.Slug, Title: p.Title, Versions: p.Versions, Published: p.Published})
+}

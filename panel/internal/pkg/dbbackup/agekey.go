@@ -55,12 +55,12 @@ func convertBits(data []byte, from, to uint, pad bool) ([]byte, bool) {
 		bits += from
 		for bits >= to {
 			bits -= to
-			out = append(out, byte(acc>>bits&maxv))
+			out = append(out, byte(acc>>bits&maxv)) //nolint:gosec // G115：已与 maxv（至多 8 位）按位与
 		}
 	}
 	if pad {
 		if bits > 0 {
-			out = append(out, byte(acc<<(to-bits)&maxv))
+			out = append(out, byte(acc<<(to-bits)&maxv)) //nolint:gosec // G115：已与 maxv（至多 8 位）按位与
 		}
 	} else if bits >= from || acc<<(to-bits)&maxv != 0 {
 		return nil, false
@@ -85,7 +85,7 @@ func bech32Decode(s string) (string, []byte, error) {
 		if k < 0 {
 			return "", nil, errors.New("字符集外的字符")
 		}
-		values = append(values, byte(k))
+		values = append(values, byte(k)) //nolint:gosec // G115：k 是 32 个字符的 bech32 字符集里的下标，0–31
 	}
 	if bech32Polymod(append(bech32HRPExpand(hrp), values...)) != 1 {
 		return "", nil, errors.New("校验和不对")

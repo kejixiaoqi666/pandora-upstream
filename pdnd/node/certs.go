@@ -1,12 +1,8 @@
 package node
 
 import (
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
-	"os"
-	"strings"
 	"time"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
@@ -17,7 +13,7 @@ import (
 // CertManager 是编排层要的证书管理（pdnd/certs.Manager 实现）。nil 表示本机不自动申请证书：acme 节点一律 cert_pending。
 type CertManager interface {
 	core.CertSource
-	Want(ids []string) // 整体替换想要的标识符集合，非阻塞
+	Want(wants []core.CertWant) // 整体替换想要的证书集合（标识符加验证方式），非阻塞
 	Status(id string) core.CertStatus
 	Updates() <-chan string // 某标识符换上了新证书
 	Purge() error           // 删掉账户与全部证书（Tombstone）
@@ -31,19 +27,32 @@ func acmeIdentifier(cfg map[string]any) string {
 	return core.InboundCertIdentifier(cfg)
 }
 
+// acmeWant 返回配置文档要的自动申请证书需求（标识符加验证方式）：不是 acme 或没有标识符时标识符为空。
+func acmeWant(cfg map[string]any) core.CertWant {
+	if acmeIdentifier(cfg) == "" {
+		return core.CertWant{}
+	}
+	return core.InboundCertWant(cfg)
+}
+
 // configACMEIdentifier 从 NodeConfig 的原始 JSON 里取 acmeIdentifier（解码失败返回 ""）。
 func configACMEIdentifier(nc *nodev1.NodeConfig) string {
+	return configACMEWant(nc).Identifier
+}
+
+// configACMEWant 从 NodeConfig 的原始 JSON 里取 acmeWant（解码失败返回零值）。
+func configACMEWant(nc *nodev1.NodeConfig) core.CertWant {
 	if nc == nil {
-		return ""
+		return core.CertWant{}
 	}
 	var cfg map[string]any
 	if err := json.Unmarshal(nc.GetConfigJson(), &cfg); err != nil || cfg == nil {
-		return ""
+		return core.CertWant{}
 	}
-	return acmeIdentifier(cfg)
+	return acmeWant(cfg)
 }
 
-// wantCerts 记下 configs 里所有 acme 标识符（去重、去空），再交给证书管理（syncCertWant）。
+// wantCerts 记下 configs 里所有 acme 证书需求（去重、去空），再交给证书管理（syncCertWant）。
 // 不论这些节点这次能不能装上，certs 为 nil 时什么都不做。
 func (s *Server) wantCerts(configs []*nodev1.NodeConfig) {
 	if s.certs == nil {
@@ -51,41 +60,42 @@ func (s *Server) wantCerts(configs []*nodev1.NodeConfig) {
 	}
 	s.certWanted = s.certWanted[:0]
 	for _, nc := range configs {
-		if id := configACMEIdentifier(nc); id != "" {
-			s.certWanted = append(s.certWanted, id)
+		if want := configACMEWant(nc); want.Identifier != "" {
+			s.certWanted = append(s.certWanted, want)
 		}
 	}
 	s.syncCertWant()
 }
 
-// syncCertWant 把「最近一份配置要的 ∪ 在服务的旧配置在用的」标识符整体交给 Manager.Want。
+// syncCertWant 把「最近一份配置要的 ∪ 在服务的旧配置在用的」证书需求整体交给 Manager.Want。
 // 后一半不能少：新配置换了证书名字而新证书还没到时，旧配置继续服务，它的证书得照常续期、不进闲置回收
 // （certs 审查 M1）；新配置装上、旧名字不再有人用时再调一次，旧证书才开始闲置计时。
+// 同一个标识符被几份配置要时，新配置在前、先登记，旧配置里重复的标识符不再重复登记。
 func (s *Server) syncCertWant() {
 	if s.certs == nil {
 		return
 	}
 	seen := make(map[string]struct{}, len(s.certWanted))
-	ids := make([]string, 0, len(s.certWanted))
-	add := func(id string) {
-		if id == "" {
+	wants := make([]core.CertWant, 0, len(s.certWanted))
+	add := func(want core.CertWant) {
+		if want.Identifier == "" {
 			return
 		}
-		if _, dup := seen[id]; dup {
+		if _, dup := seen[want.Identifier]; dup {
 			return
 		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
+		seen[want.Identifier] = struct{}{}
+		wants = append(wants, want)
 	}
-	for _, id := range s.certWanted {
-		add(id)
+	for _, want := range s.certWanted {
+		add(want)
 	}
 	for _, nodeID := range s.order {
 		if n := s.nodes[nodeID]; n != nil && n.started {
-			add(acmeIdentifier(n.activeConfig))
+			add(acmeWant(n.activeConfig))
 		}
 	}
-	s.certs.Want(ids)
+	s.certs.Want(wants)
 }
 
 // certPrecheck 在装入站之前检查：acme 节点的证书还没到时返回 *core.CertPendingError，不碰内核；
@@ -132,8 +142,8 @@ func (s *Server) onCertReady(id string) {
 	s.publishApplied()
 }
 
-// certStatus 是心跳里这个节点的 NodeRuntime.cert。
-func (n *Node) certStatus() *nodev1.CertStatus {
+// certStatus 是心跳里这个节点的 NodeRuntime.cert；fileNotAfter 是 fileCertNotAfter 的结果（零值 = 没有手填证书）。
+func (n *Node) certStatus(fileNotAfter time.Time) *nodev1.CertStatus {
 	var pending *core.CertPendingError
 	if n.failed != nil && n.failed.cfg != nil && errors.As(n.lastApplyErr, &pending) {
 		id := configACMEIdentifier(n.failed.cfg)
@@ -152,15 +162,15 @@ func (n *Node) certStatus() *nodev1.CertStatus {
 			}
 			return certStatusProto(id, n.certs.Status(id))
 		}
-		if !n.fileCertNotAfter.IsZero() {
-			return &nodev1.CertStatus{NotAfterUnix: n.fileCertNotAfter.Unix()}
+		if !fileNotAfter.IsZero() {
+			return &nodev1.CertStatus{NotAfterUnix: fileNotAfter.Unix()}
 		}
 	}
 	return nil
 }
 
 // certExpired 报告节点在服务的证书是否已过期。
-func (n *Node) certExpired(now time.Time) bool {
+func (n *Node) certExpired(now, fileNotAfter time.Time) bool {
 	if !n.started || n.activeConfig == nil {
 		return false
 	}
@@ -174,37 +184,20 @@ func (n *Node) certExpired(now time.Time) bool {
 		}
 		return !now.Before(st.NotAfter)
 	}
-	if n.fileCertNotAfter.IsZero() {
+	if fileNotAfter.IsZero() {
 		return false
 	}
-	return !now.Before(n.fileCertNotAfter)
+	return !now.Before(fileNotAfter)
 }
 
-// fileCertNotAfter 读 file 模式配置里 cert_path 指向的 PEM，取第一张证书的 NotAfter。
-func fileCertNotAfter(cfg map[string]any) time.Time {
-	if core.InboundCertMode(cfg) == core.CertModeACME {
+// fileCertNotAfter 问内核这个节点的入站正在用的手填证书哪天到期：内核按间隔热换证书（kernel/inbound_cert_reload.go），
+// 心跳报的就是握手用的那张，不另读文件（两边各读各的会分叉）。入站没起或不用手填证书时返回零值。
+func (n *Node) fileCertNotAfter() time.Time {
+	if !n.started || n.activeConfig == nil || acmeIdentifier(n.activeConfig) != "" {
 		return time.Time{}
 	}
-	path, _ := cfg["cert_path"].(string)
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return time.Time{}
-	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return time.Time{}
-	}
-	for block, rest := pem.Decode(body); block != nil; block, rest = pem.Decode(rest) {
-		if block.Type != "CERTIFICATE" {
-			continue
-		}
-		cert, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			return time.Time{}
-		}
-		return cert.NotAfter
-	}
-	return time.Time{}
+	t, _ := n.kernel.InboundCertNotAfter(n.tag)
+	return t
 }
 
 // certStatusProto 把证书管理报的状态转成心跳字段：零值时间转 0，其余 Unix 秒；标识符以配置文档里的为准。

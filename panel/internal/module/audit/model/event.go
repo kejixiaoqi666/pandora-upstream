@@ -24,6 +24,8 @@ type Event struct {
 	IPHash        []byte     `gorm:"column:ip_hash"`
 	IPEnc         []byte     `gorm:"column:ip_enc"`
 	UserAgent     *string    `gorm:"column:user_agent"`
+	// Ops 为真是我们自己的运维请求（带对了运维令牌，00130）：照记，溯源、风控、团伙等统计不算
+	Ops bool `gorm:"column:ops"`
 }
 
 // TableName 固定表名。

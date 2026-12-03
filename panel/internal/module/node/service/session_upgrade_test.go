@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 )
 
 func TestUpgradeFeatureNegotiated(t *testing.T) {
@@ -52,7 +54,7 @@ func TestUpgradeFeatureNegotiated(t *testing.T) {
 	if !ok {
 		t.Fatal("UpgradeInfo 应为 ok")
 	}
-	want := SessionUpgradeInfo{UpgradeV1: true, BuildSerial: 42, Arch: "amd64"}
+	want := fleetsvc.SessionUpgradeInfo{UpgradeV1: true, BuildSerial: 42, Arch: "amd64"}
 	if info != want {
 		t.Fatalf("UpgradeInfo 得 %+v，要 %+v", info, want)
 	}
@@ -67,7 +69,7 @@ func TestUpgradeInfoOffline(t *testing.T) {
 	if ok {
 		t.Fatal("未开会话时 UpgradeInfo 应为 ok=false")
 	}
-	if m.SendUpgrade(serverID, UpgradeCommand{JobID: uuid.New()}) {
+	if m.SendUpgrade(serverID, fleetsvc.UpgradeCommand{JobID: uuid.New()}) {
 		t.Fatal("未开会话时 SendUpgrade 应为 false")
 	}
 }
@@ -99,7 +101,7 @@ func TestSendUpgradeRequiresFeature(t *testing.T) {
 
 	_ = nextNow(t, s, time.Second) // Welcome
 
-	if m.SendUpgrade(serverID, UpgradeCommand{JobID: uuid.New()}) {
+	if m.SendUpgrade(serverID, fleetsvc.UpgradeCommand{JobID: uuid.New()}) {
 		t.Fatal("未协商 upgrade_v1 时 SendUpgrade 应为 false")
 	}
 	for _, o := range pending(s) {
@@ -124,7 +126,7 @@ func TestSendUpgradeEnqueues(t *testing.T) {
 	_ = nextNow(t, s, time.Second) // Welcome
 
 	jobID := uuid.New()
-	cmd := UpgradeCommand{
+	cmd := fleetsvc.UpgradeCommand{
 		JobID:            jobID,
 		Manifest:         []byte("m"),
 		Signature:        []byte("s"),
@@ -181,7 +183,7 @@ func TestSendUpgradeAfterTombstone(t *testing.T) {
 	if ok {
 		t.Fatal("Tombstone 后 UpgradeInfo 应为 ok=false")
 	}
-	if m.SendUpgrade(serverID, UpgradeCommand{JobID: uuid.New()}) {
+	if m.SendUpgrade(serverID, fleetsvc.UpgradeCommand{JobID: uuid.New()}) {
 		t.Fatal("Tombstone 后 SendUpgrade 应为 false")
 	}
 
@@ -201,11 +203,11 @@ func TestHandleUpgradeReport(t *testing.T) {
 	_ = nextNow(t, s, time.Second)
 
 	id := uuid.New()
-	r := UpgradeReport{JobID: id, Phase: UpgradePhaseStaged}
+	r := fleetsvc.UpgradeReport{JobID: id, Phase: fleetsvc.UpgradePhaseStaged}
 	s.HandleUpgradeReport(ctx, r)
 
 	b.mu.Lock()
-	reports := append([]UpgradeReport(nil), b.upgradeReports...)
+	reports := append([]fleetsvc.UpgradeReport(nil), b.upgradeReports...)
 	b.mu.Unlock()
 	if len(reports) != 1 {
 		t.Fatalf("upgradeReports 应有 1 条，得 %d", len(reports))

@@ -228,6 +228,34 @@ func TestRuntimeRowsCert(t *testing.T) {
 	}
 }
 
+// 节点自报的自测结果不可信：认不出的原因码、越界的组号与耗时都要先规整，不能让整拍心跳撞上 00124 的 CHECK。
+func TestRuntimeRowsRealityTarget(t *testing.T) {
+	id := uuid.MustParse("00000000-0000-4000-8000-000000000001")
+	at := time.Date(2026, 11, 10, 4, 0, 0, 0, time.UTC)
+	rows := runtimeRows([]NodeRuntime{{NodeID: id, Status: RuntimeRunning, RealityTarget: &NodeRealityTarget{
+		CheckedAt: at, ErrorCode: "Bad Code!", TLS13: true, Group: 70000, HandshakeMS: 4_000_000_000,
+	}}})
+	r := rows[0]
+	if r.RealityCheckedAt == nil || !r.RealityCheckedAt.Equal(at) || r.RealityErrorCode == nil || *r.RealityErrorCode != "unknown" ||
+		r.RealityGroup == nil || *r.RealityGroup != 0 || r.RealityHandshakeMS == nil || *r.RealityHandshakeMS != maxRealityHandshakeMS ||
+		r.RealityTLS13 == nil || !*r.RealityTLS13 || r.RealityHybridOK == nil || *r.RealityHybridOK || r.RealityH2 == nil {
+		t.Fatalf("规整不对: %+v", r)
+	}
+
+	ok := runtimeRows([]NodeRuntime{{NodeID: id, Status: RuntimeRunning, RealityTarget: &NodeRealityTarget{
+		CheckedAt: at, TLS13: true, HybridOK: true, Group: 4588, H2: true, HandshakeMS: 90,
+	}}})[0]
+	if ok.RealityErrorCode != nil || *ok.RealityGroup != 4588 || *ok.RealityHandshakeMS != 90 || !*ok.RealityHybridOK || !*ok.RealityH2 {
+		t.Fatalf("成功结果不对: %+v", ok)
+	}
+
+	none := runtimeRows([]NodeRuntime{{NodeID: id, Status: RuntimeRunning}})[0]
+	if none.RealityCheckedAt != nil || none.RealityErrorCode != nil || none.RealityTLS13 != nil || none.RealityHybridOK != nil ||
+		none.RealityGroup != nil || none.RealityH2 != nil || none.RealityHandshakeMS != nil {
+		t.Fatalf("没带时七列应全 nil: %+v", none)
+	}
+}
+
 func TestCleanTextStripsControls(t *testing.T) {
 	ptr := func(s string) *string { return &s }
 	cases := []struct {

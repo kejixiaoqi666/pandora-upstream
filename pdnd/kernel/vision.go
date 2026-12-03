@@ -188,8 +188,8 @@ type VisionConn struct {
 	// net.Conn 的流式语义就不成立了：TCP 可以把这 21 字节分几次返回，
 	// 照抄的结果是首帧永远认不出来，整条连接退化成裸转发。
 	pending []byte
-	// rawReader 是读侧直通后的来源：外层残留的字节在前，底层连接在后。
-	rawReader io.Reader
+	// rawReader 是读侧直通后的来源：外层残留的字节在前，底层连接在后（vision_direct.go）。
+	rawReader *visionDirectReader
 	// watchReleased：读侧已确定不会再切直通（见 releaseDirectWatch）。
 	watchReleased bool
 

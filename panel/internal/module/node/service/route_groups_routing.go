@@ -110,7 +110,7 @@ func (s *Service) SetGroupRouting(ctx context.Context, id uuid.UUID, rowVersion 
 	if rowVersion <= 0 {
 		return RouteGroupWrite{}, errs.Invalid(map[string]string{"row_version": "必须提供正整数版本号"})
 	}
-	tags, err := validateRoutingInput(&in)
+	tags, err := s.validateRouting(ctx, &in)
 	if err != nil {
 		return RouteGroupWrite{}, err
 	}
@@ -134,7 +134,7 @@ func (s *Service) SetGroupRouting(ctx context.Context, id uuid.UUID, rowVersion 
 		if err != nil {
 			return err
 		}
-		if err := checkRouteRefs(in.Routes, tags, global); err != nil {
+		if err := checkRoutingRefs(&in, tags, global); err != nil {
 			return err
 		}
 		before, err := s.repo.DanglingRefs(ctx)
@@ -142,6 +142,9 @@ func (s *Service) SetGroupRouting(ctx context.Context, id uuid.UUID, rowVersion 
 			return err
 		}
 		sc := repo.RoutingScope{GroupID: &id}
+		if err := s.resolveAudit(ctx, in.Routes); err != nil {
+			return err
+		}
 		if err := s.repo.ReplaceScopeRouting(ctx, sc, outboundsToModel(in.Outbounds), rulesToModel(in.Routes)); err != nil {
 			return routingWriteErr(err)
 		}
@@ -161,6 +164,9 @@ func (s *Service) SetGroupRouting(ctx context.Context, id uuid.UUID, rowVersion 
 		}
 		if out.AffectedNodes > 0 {
 			s.MarkConfigChanged(ctx)
+		}
+		if err := s.markChainRouteUsers(ctx, id); err != nil {
+			return err
 		}
 		out.RowVersion = rowVersion + 1
 		return s.audit.Write(ctx, auditsvc.Event{

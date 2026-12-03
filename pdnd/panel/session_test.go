@@ -10,6 +10,7 @@ import (
 	"time"
 
 	nodev1 "github.com/aegispanel/nodeapi/pandora/node/v1"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -360,4 +361,29 @@ func TestSessionRenewsCertificate(t *testing.T) {
 	}
 	st2.Expect(t, "Heartbeat")
 	st2.end()
+}
+
+// 新面板下发这个节点还不认识的消息（oneof 里的新分支，在这里就是未知字段）：记一条日志后照常收后面的消息，
+// 流不断、不重连。出站组等新功能靠能力名门控不下发给旧节点，这里兜住门控漏掉的情况。
+func TestSessionIgnoresUnknownBody(t *testing.T) {
+	pki := newTestPKI(t)
+	id := newTestIdentity(t, pki, newServerID(), time.Now().Add(30*24*time.Hour))
+	fc := newHandoffControl()
+	s, _, _ := newSessionFixture(t, pki, id, fc, nil)
+	st := fc.takeStream(t, 5*time.Second)
+	_ = st.SendWelcome(1, 1)
+	nextEvent(t, s, EventWelcome)
+	unknown := &nodev1.SessionResponse{}
+	unknown.ProtoReflect().SetUnknown(protowire.AppendString(protowire.AppendTag(nil, 999, protowire.BytesType), "future"))
+	if err := st.Send(unknown); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.SendTrafficAck("after-unknown")
+	if ev := nextEvent(t, s, EventTrafficAck); ev.ReportID != "after-unknown" {
+		t.Fatalf("未知消息之后的消息没收到：%q", ev.ReportID)
+	}
+	if !s.Connected() || len(fc.requestIDs()) != 1 {
+		t.Fatalf("未知消息不该断流重连：connected=%v 建流 %d 次", s.Connected(), len(fc.requestIDs()))
+	}
+	st.end()
 }

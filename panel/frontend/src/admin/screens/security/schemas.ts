@@ -11,6 +11,7 @@ export type Outcome = (typeof OUTCOMES)[number]
 
 const auditEventSchema = z.object({
   id: z.string(),
+  request_id: z.string().nullable(),
   occurred_at: z.string(),
   actor_kind: z.enum(ACTOR_KINDS),
   actor_email: z.string().nullable(),
@@ -24,6 +25,7 @@ const auditEventSchema = z.object({
   /** 对象可读名；对象已删或类型不在映射里为 null */
   resource_label: z.string().nullable(),
   /** 00080 之前的记录与系统记录为 null */
+  // 第二个值现在的后端不再写，只有升级前留下的旧审计行带着（库里的 CHECK 仍允许），页面要认得
   auth_context: z.enum(['session', 'reauth']).nullable(),
   /** 解不开（早于加密上线）为 null */
   source_ip: z.string().nullable(),
@@ -36,12 +38,13 @@ export const auditResponse = z.object({ events: z.array(auditEventSchema), total
 // ---------------------------------------------------------------------------
 // 访问日志（安全事件：audit_events 与 subscription_fetch_log 两路归并）
 // ---------------------------------------------------------------------------
-const ACCESS_CATEGORIES = ['login', 'register', 'reset_password', 'order', 'payment', 'ticket', 'admin', 'other', 'subscribe'] as const
+const ACCESS_CATEGORIES = ['login', 'register', 'reset_password', 'order', 'payment', 'ticket', 'admin', 'other', 'subscribe', 'blocked'] as const
 export type AccessCategory = (typeof ACCESS_CATEGORIES)[number]
 
 const accessItemSchema = z.object({
   category: z.enum(ACCESS_CATEGORIES),
   action: z.string().optional(),
+  request_id: z.string().nullable(),
   user_id: z.string().optional(),
   user_email: z.string().optional(),
   /** 仅匿名的登录失败（user.login_failed）才有，是被试登的账号（审计对象） */
@@ -51,9 +54,13 @@ const accessItemSchema = z.object({
   geo: z.string().optional(),
   network_kind: z.string().optional(),
   user_agent: z.string().optional(),
-  /** 审计四种结果之一，或订阅拉取的原始 result（ok 即成功） */
+  /** 审计四种结果之一，或订阅拉取的原始 result（ok 即成功），或被拦截行的处置（blocked / honeypot / challenged） */
   outcome: z.string().optional(),
+  /** 只有被拦截的行有：防御中心的命中原因代号 */
+  reason: z.string().optional(),
   occurred_at: z.string(),
+  /** 我们自己的运维请求（带对了运维令牌），统计不算它，行上标「运维」 */
+  ops: z.boolean().optional(),
 })
 export type AccessItem = z.output<typeof accessItemSchema>
 /** 没有 total：两路归并后切页，只能按「这页满没满」判断还有没有更早的 */
@@ -86,6 +93,9 @@ const clusterSchema = z.object({
   geo: z.string(),
   network_kind: z.string(),
   risk: z.enum(RISKS),
+  /** 在这个来源 IP 上注册的账号数；shared_egress 为真是共用出口（CDN、公司、移动网络），不判人 */
+  registered: z.number().int(),
+  shared_egress: z.boolean(),
   /** source_ip_hash 的 hex，处置接口用它定位 */
   key: z.string(),
   accounts: z.number().int(),

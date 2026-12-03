@@ -18,3 +18,13 @@ func (r *Repo) PurgeFetchLogs(ctx context.Context, before time.Time, batch int) 
 	err := r.d.Conn(ctx).Raw("SELECT purge_subscription_fetch_log(?, ?)", before, batch).Scan(&n).Error
 	return n, mapErr(err)
 }
+
+// PurgeUsageDaily 删一批 day 早于 before（UTC 日）的每订阅每天用量（最多 batch 行）。
+func (r *Repo) PurgeUsageDaily(ctx context.Context, before time.Time, batch int) (int64, error) {
+	res := r.d.Conn(ctx).Exec(`
+		DELETE FROM subscription_usage_daily u
+		 USING (SELECT subscription_id, day FROM subscription_usage_daily WHERE day < ?::date ORDER BY day LIMIT ?) d
+		 WHERE u.subscription_id = d.subscription_id AND u.day = d.day`,
+		before.UTC().Format(time.DateOnly), batch)
+	return res.RowsAffected, mapErr(res.Error)
+}

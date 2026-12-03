@@ -27,13 +27,14 @@ const (
 	annSeverityWarning  = "warning"
 	annSeverityCritical = "critical"
 
-	annListLimit   = 200
-	annPortalLimit = 20
-	annPlansLimit  = 500
+	annListLimit     = 200
+	annCustomerLimit = 20
+	annPlansLimit    = 500
 
 	annAuditActionSaved     = "announcement.saved"
 	annAuditActionWithdrawn = "announcement.withdrawn"
 	annAuditActionPublished = "announcement.published"
+	annAuditActionDeleted   = "announcement.deleted"
 	annResourceType         = "announcement"
 )
 
@@ -49,7 +50,7 @@ func annPortsPlansDir(s *Service) error {
 	return nil
 }
 
-func annPortsPortal(s *Service) error {
+func annPortsCustomer(s *Service) error {
 	if s.dir == nil || s.subs == nil {
 		return errs.Wrap(errs.Internal, errors.New("notify: 端口未装配"))
 	}
@@ -535,9 +536,9 @@ func (s *Service) PublishDueAnnouncements(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// MyAnnouncements 返回门户用户当前可见的公告。
-func (s *Service) MyAnnouncements(ctx context.Context, userID uuid.UUID) ([]PortalAnnouncement, error) {
-	if err := annPortsPortal(s); err != nil {
+// MyAnnouncements 返回用户端用户当前可见的公告。
+func (s *Service) MyAnnouncements(ctx context.Context, userID uuid.UUID) ([]CustomerAnnouncement, error) {
+	if err := annPortsCustomer(s); err != nil {
 		return nil, err
 	}
 	groupID, err := s.dir.UserGroupID(ctx, userID)
@@ -548,17 +549,17 @@ func (s *Service) MyAnnouncements(ctx context.Context, userID uuid.UUID) ([]Port
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.store.VisibleAnnouncements(ctx, s.now().UTC(), groupID, planIDs, annPortalLimit)
+	rows, err := s.store.VisibleAnnouncements(ctx, s.now().UTC(), groupID, planIDs, annCustomerLimit)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]PortalAnnouncement, len(rows))
+	out := make([]CustomerAnnouncement, len(rows))
 	for i, a := range rows {
 		pub := a.CreatedAt
 		if a.PublishedAt != nil {
 			pub = *a.PublishedAt
 		}
-		out[i] = PortalAnnouncement{
+		out[i] = CustomerAnnouncement{
 			ID:          a.ID,
 			Title:       a.Title,
 			Body:        a.Body,

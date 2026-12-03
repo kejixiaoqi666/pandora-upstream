@@ -18,14 +18,19 @@ func TestMissingPortsZeroValueListsAllRequired(t *testing.T) {
 		"OpsWallets",
 		"OpsTelegram",
 		"OpsGroupUsage",
+		"OpsDefense",
+		"OpsNodeAccess",
+		"OpsAuditHits",
 		"JobQueue",
-		"PluginEvents",
+		"WebhookEvents",
 		"TrialGranter",
 		"AccountCloser",
 		"OrderCanceller",
 		"CommissionVoider",
 		"TelegramUnbinder",
 		"TraceFetches",
+		"AccessBlocks",
+		"TraceRules",
 	}
 	got := s.MissingPorts()
 	if !reflect.DeepEqual(got, want) {

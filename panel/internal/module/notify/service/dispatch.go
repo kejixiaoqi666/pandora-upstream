@@ -25,9 +25,10 @@ func (s *Service) dispatchEmail(ctx context.Context) (int, error) {
 		plog.From(ctx).Warn("notify: 尝试用尽的投递置为失败", zap.Int("count", n))
 	}
 
+	first, last := claimTiers(ChannelEmail)
 	var total int
 	for batch := 0; batch < dispatchMaxBatches; batch++ {
-		if err := ctx.Err(); err != nil {
+		if !hasSendBudget(ctx) {
 			break
 		}
 		// 每批认领前都看开关（有短缓存），关掉后最多再发完手上这一批
@@ -38,12 +39,13 @@ func (s *Service) dispatchEmail(ctx context.Context) (int, error) {
 		if !on {
 			break
 		}
-		rows, err := s.store.ClaimDeliveries(ctx, ChannelEmail, dispatchBatch, dispatchLease)
+		rows, err := s.store.ClaimDeliveries(ctx, ChannelEmail, dispatchBatch, dispatchLease, first, last)
 		if err != nil {
 			return total, err
 		}
 		for _, d := range rows {
-			if err := ctx.Err(); err != nil {
+			if !hasSendBudget(ctx) {
+				// 没发的行留在租约里，到期后再认领；只是晚一点，不会重发
 				return total, nil
 			}
 			s.deliver(ctx, configured, cfg, d)
@@ -59,11 +61,10 @@ func (s *Service) dispatchEmail(ctx context.Context) (int, error) {
 // deliver 发送一条已认领的投递并写回状态；问题只记日志（不含收件地址）。
 func (s *Service) deliver(ctx context.Context, configured bool, cfg SMTPConfig, d model.Delivery) {
 	lg := plog.From(ctx).With(zap.String("delivery_id", d.ID.String()), zap.String("template", d.TemplateCode))
-	// 状态回写不跟随任务取消：发完正好碰上超时也要记成 sent，否则租约到期后重发
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
 
 	finish := func(status, msg string) {
+		wctx, cancel := writeBackCtx(ctx)
+		defer cancel()
 		if _, err := s.store.MarkFinal(wctx, d.ID, status, msg); err != nil {
 			lg.Error("notify: 标记投递终态失败", zap.Error(err))
 		}
@@ -115,6 +116,8 @@ func (s *Service) deliver(ctx context.Context, configured bool, cfg SMTPConfig, 
 	}
 
 	sendErr := s.sender.Send(ctx, cfg, Message{To: p.To, Subject: headerSafe(subject), Body: body})
+	wctx, cancel := writeBackCtx(ctx)
+	defer cancel()
 	if sendErr == nil {
 		if _, err := s.store.MarkSent(wctx, d.ID); err != nil {
 			lg.Error("notify: 标记已发送失败", zap.Error(err))
@@ -143,6 +146,42 @@ func (s *Service) deliver(ctx context.Context, configured bool, cfg SMTPConfig, 
 	if _, err := s.store.MarkRetry(wctx, d.ID, backoff(d.Attempts), msg); err != nil {
 		lg.Error("notify: 标记重试失败", zap.Error(err))
 	}
+}
+
+// writeBackCtx 给回写投递状态用的 ctx：不跟随任务取消（发完正好碰上任务期限也要记成 sent，否则租约到期后重发），
+// 期限 dispatchWriteTimeout 从调用这一刻起算。必须在发送之后再取：发送本身可能要十几秒，
+// 在发送前起算会让发完的标记必然超时（11-10 线上 4.5 小时 63 次「标记已发送失败」，群发 527 封被发了第二遍）。
+func writeBackCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), dispatchWriteTimeout)
+}
+
+// hasSendBudget 报告还能不能开始发下一条：ctx 已取消，或离任务期限不足 dispatchSendReserve 时为 false。
+// 发到一半被掐断的那条，对方可能已收下，状态却记不上，租约到期后会再发一遍；不开始就不会。
+func hasSendBudget(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) < dispatchSendReserve {
+		return false
+	}
+	return true
+}
+
+// claimTiers 按模板类别给认领分档：事务类（验证码、找回密码、支付成功等）最先，营销类（群发）最后，
+// 其余（到期、流量提醒等服务类与管理员提醒）居中。几千封群发时，前两档不排在它们后面。
+func claimTiers(channel string) (first, last []string) {
+	for _, d := range templateDefs {
+		if d.Channel != channel {
+			continue
+		}
+		switch d.Category {
+		case categoryTransactional:
+			first = append(first, d.Code)
+		case categoryMarketing:
+			last = append(last, d.Code)
+		}
+	}
+	return first, last
 }
 
 // backoff 第 n 次失败后的等待：1、2、4、8… 分钟，封顶 32 分钟。

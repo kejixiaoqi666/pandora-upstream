@@ -411,3 +411,37 @@ func TestCreateRenewalWithoutPrice(t *testing.T) {
 		t.Fatalf("期望 409「没有记录原来的价格」，得到 %v", err)
 	}
 }
+
+// 续费选的价格下架了（backlog 前端第 2 条）：建单 409 带 fields.reason = price_gone（用户端按它进改价视图，不按文案认），
+// 不指定价格（沿用这一份原来的价格）也一样；重新报价只列在售的价格，同周期的新价格在里面、旧价格不在。
+func TestCreateRenewalPriceGone(t *testing.T) {
+	e, ctx := newEnv(t)
+	user := e.mkUser(t, ctx)
+	planID, v1, oldPrice := e.mkPlan(t, ctx, 1000, "month")
+	sub := e.provision(t, ctx, user, planID, v1, oldPrice, 1000)
+	e.mustExec(t, ctx, `UPDATE prices SET status = 'archived', row_version = row_version + 1 WHERE id = ?`, oldPrice)
+	var newPrice uuid.UUID
+	if err := e.row(ctx, `INSERT INTO prices (plan_id, plan_kind, unit_amount, billing_interval, interval_count) VALUES (?, 'subscription', 1200, 'month', 1) RETURNING id`, planID).Scan(&newPrice); err != nil {
+		t.Fatal(err)
+	}
+	uctx := asUser(ctx, user)
+	for name, in := range map[string]RenewalOrderInput{
+		"点名旧价格":   {SubscriptionID: sub.ID, PriceID: &oldPrice},
+		"沿用原来的价格": {SubscriptionID: sub.ID},
+	} {
+		_, err := e.svc.CreateRenewalOrder(uctx, in)
+		if ee := errs.As(err); ee == nil || ee.Code != errs.Conflict || ee.Fields["reason"] != "price_gone" {
+			t.Fatalf("%s：期望 409 且 fields.reason = price_gone，得到 %v", name, err)
+		}
+	}
+	res, err := e.svc.Quote(uctx, QuoteInput{Action: QuoteRenew, SubscriptionID: &sub.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Quotes) != 1 || res.Quotes[0].PriceID == nil || *res.Quotes[0].PriceID != newPrice {
+		t.Fatalf("重新报价应只有在售的新价格 %s，得到 %+v", newPrice, res.Quotes)
+	}
+	if _, err := e.svc.CreateRenewalOrder(uctx, RenewalOrderInput{SubscriptionID: sub.ID, PriceID: &newPrice}); err != nil {
+		t.Fatalf("换成在售价格应能续费: %v", err)
+	}
+}

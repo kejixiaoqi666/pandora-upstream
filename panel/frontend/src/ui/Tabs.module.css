@@ -30,7 +30,7 @@
   border: 0;
   background: transparent;
   color: var(--text-2);
-  font-size: 13.5px;
+  font-size: 14px;
   white-space: nowrap;
   cursor: pointer;
   flex: none;
@@ -42,9 +42,10 @@
 
 .on {
   color: var(--text);
+  font-weight: var(--fw-medium);
 }
 
-/* 选中下划线：左右缩进 10px，压在容器下边线上 */
+/* 选中下划线：品牌色，左右缩进 10px，压在容器下边线上 */
 .on::after {
   content: '';
   position: absolute;
@@ -52,7 +53,8 @@
   right: 10px;
   bottom: -1px;
   height: 2px;
-  background: var(--text);
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
 }
 
 .tab:focus-visible {

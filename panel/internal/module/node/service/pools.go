@@ -19,11 +19,11 @@ import (
 )
 
 // errPoolPortMissing 是启动时没装配 catalog 或 identity 端口。
-var errPoolPortMissing = errs.Newf(errs.Unavailable, "节点池依赖的模块未装配")
+var errPoolPortMissing = errs.Newf(errs.Unavailable, "权限组依赖的模块未装配")
 
 var poolCodePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-// ListPools 返回后台节点池列表（含节点数、绑定套餐、成员与仅限用户组）。
+// ListPools 返回后台权限组列表（含节点数、绑定套餐、成员与仅限用户组）。
 func (s *Service) ListPools(ctx context.Context) ([]Pool, error) {
 	if s.catalog == nil {
 		return nil, errPoolPortMissing
@@ -130,7 +130,7 @@ func poolUserGroupsFromIDs(ids []uuid.UUID, nameByID map[uuid.UUID]string) []Poo
 	return out
 }
 
-// CreatePool 新建节点池；可选同时设定仅限用户组名单。
+// CreatePool 新建权限组；可选同时设定仅限用户组名单。
 func (s *Service) CreatePool(ctx context.Context, in PoolCreate) (uuid.UUID, error) {
 	fields := validatePoolNameRegion(in.Name, in.Region, true)
 	code := strings.TrimSpace(in.Code)
@@ -145,7 +145,7 @@ func (s *Service) CreatePool(ctx context.Context, in PoolCreate) (uuid.UUID, err
 	}
 	if in.UserGroupIDs != nil && len(*in.UserGroupIDs) > MaxPoolUserGroups {
 		return uuid.Nil, errs.Invalid(map[string]string{
-			"allowed_user_group_ids": "一个节点池最多限定 100 个用户组",
+			"allowed_user_group_ids": "一个权限组最多限定 100 个用户组",
 		})
 	}
 
@@ -159,7 +159,7 @@ func (s *Service) CreatePool(ctx context.Context, in PoolCreate) (uuid.UUID, err
 		}
 		if err := s.repo.InsertPool(ctx, p); err != nil {
 			if errors.Is(err, repo.ErrPoolCodeTaken) {
-				return errs.Newf(errs.Conflict, "这个节点池标识已存在")
+				return errs.Newf(errs.Conflict, "这个权限组标识已存在")
 			}
 			return err
 		}
@@ -293,7 +293,7 @@ func poolUUIDsToStrings(ids []uuid.UUID) []string {
 	return out
 }
 
-// UpdatePool 修改节点池名称、地区、状态或仅限用户组名单。
+// UpdatePool 修改权限组名称、地区、状态或仅限用户组名单。
 func (s *Service) UpdatePool(ctx context.Context, id uuid.UUID, in PoolUpdate) error {
 	fields := map[string]string{}
 	if in.Status != "" && in.Status != PoolActive && in.Status != PoolDraining && in.Status != PoolDisabled {
@@ -309,7 +309,7 @@ func (s *Service) UpdatePool(ctx context.Context, id uuid.UUID, in PoolUpdate) e
 	}
 	if in.UserGroupIDs != nil && len(*in.UserGroupIDs) > MaxPoolUserGroups {
 		return errs.Invalid(map[string]string{
-			"allowed_user_group_ids": "一个节点池最多限定 100 个用户组",
+			"allowed_user_group_ids": "一个权限组最多限定 100 个用户组",
 		})
 	}
 
@@ -363,10 +363,10 @@ func validatePoolNameRegion(name, region string, create bool) map[string]string 
 	fields := map[string]string{}
 	if create || name != "" {
 		if name == "" {
-			fields["name"] = "节点池名称必填"
+			fields["name"] = "权限组名称必填"
 		} else {
 			if utf8.RuneCountInString(name) > 64 {
-				fields["name"] = "节点池名称最多 64 个字"
+				fields["name"] = "权限组名称最多 64 个字"
 			}
 			if strings.ContainsRune(name, 0) {
 				fields["name"] = "名称含有非法字符"
@@ -383,7 +383,7 @@ func validatePoolNameRegion(name, region string, create bool) map[string]string 
 	return fields
 }
 
-// DeletePool 删除空池（无在役节点、无未归档套餐绑定）；已归档套餐的绑定不挡，在同一事务里一起删掉（用户 2026-10-16 定）。
+// DeletePool 删除空池（没有节点、没有未删除套餐的绑定）；已删除套餐的绑定不挡，在同一事务里一起删掉（用户 2026-10-16 定）。
 func (s *Service) DeletePool(ctx context.Context, id uuid.UUID) error {
 	if s.catalog == nil {
 		return errPoolPortMissing
@@ -401,16 +401,16 @@ func (s *Service) DeletePool(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 		if live > 0 {
-			return errs.Newf(errs.Conflict, "这个节点池下还有节点，先把节点移到别的节点池再删")
+			return errs.Newf(errs.Conflict, "这个权限组下还有节点，先把节点移到别的权限组再删")
 		}
 		usage, err := s.catalog.PoolUsage(ctx, []uuid.UUID{id})
 		if err != nil {
 			return err
 		}
 		if usage[id].Plans > 0 {
-			return errs.Newf(errs.Conflict, "还有在售或草稿套餐绑定着这个节点池，先在套餐的线路里去掉它再删")
+			return errs.Newf(errs.Conflict, "还有套餐绑定着这个权限组，先在套餐的线路里去掉它再删")
 		}
-		released, err := s.catalog.ReleaseArchivedPoolBindings(ctx, id)
+		released, err := s.catalog.ReleaseDeletedPoolBindings(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -420,20 +420,15 @@ func (s *Service) DeletePool(ctx context.Context, id uuid.UUID) error {
 		ok, err := s.repo.DeletePool(ctx, id)
 		if err != nil {
 			if errors.Is(err, repo.ErrPoolReferenced) {
-				return errs.Newf(errs.Conflict, "节点池仍被引用，不能删除")
+				return errs.Newf(errs.Conflict, "权限组仍被引用，不能删除")
 			}
 			return err
 		}
 		if !ok {
 			return errs.New(errs.NotFound)
 		}
-		releasedIDs := make([]string, 0, len(released))
-		for _, rid := range released {
-			releasedIDs = append(releasedIDs, rid.String())
-		}
 		return s.auditPool(ctx, ActionPoolDeleted, id, map[string]any{
-			"code": cur.Code, "name": cur.Name,
-			"released_archived_plans": releasedIDs,
+			"code": cur.Code, "name": cur.Name, "released_deleted_plans": len(released),
 		})
 	})
 }

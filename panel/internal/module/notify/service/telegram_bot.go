@@ -17,15 +17,22 @@ import (
 
 // 回复文案。
 const (
-	tgDefaultStart  = "请发送面板上显示的 8 位绑定码。" // /start 没配欢迎文案时（与现在的文案一致）
-	tgNotBound      = "还没有绑定账号：请在门户「账号」页获取 8 位绑定码，发给我即可绑定。"
-	tgSubDisabled   = "这个命令没有开启。"
-	tgNoLiveSub     = "你还没有生效中的订阅。"
-	tgUnbound       = "已解除绑定，以后不会再在这里收到通知。"
-	tgTryLater      = "暂时没办法处理，请稍后再试。"
-	tgTicketReplied = "已回复工单。"
-	tgSubHeader     = "你的订阅链接（相当于账号密码，请勿转发给他人）："
-	tgInactive      = "账号已停用，暂时不能使用这个命令。"
+	// 会话规范：每条回复以一个表意图标开头，一件事一句话；多行时按「图标 标签：值」逐行列出，块之间空一行
+	tgDefaultStart  = "👋 你好！请发送面板上显示的 8 位绑定码。" // /start 没配欢迎文案时
+	tgNotBound      = "🔑 还没有绑定账号\n\n请在用户端「账号」页获取 8 位绑定码，发给我即可绑定。"
+	tgSubDisabled   = "🚫 这个命令没有开启。"
+	tgNoLiveSub     = "📭 你还没有生效中的订阅。"
+	tgUnbound       = "🔓 已解除绑定，以后不会再在这里收到通知。"
+	tgTryLater      = "⏳ 暂时没办法处理，请稍后再试。"
+	tgTicketReplied = "✅ 已回复工单。"
+	// 私聊里回复工单提醒、核对时读库出错：这条回复没进工单，请管理员再发一次
+	tgAdminReplyRetry = "⏳ 回复没送达，请稍后再试。"
+	tgSubHeader       = "🔗 你的订阅链接\n⚠️ 相当于账号密码，请勿转发给他人："
+	tgInactive        = "⛔ 账号已停用，暂时不能使用这个命令。"
+	tgTestMessage     = "✅ 配置测试\n\n收到这条消息说明面板的 Telegram 通知已经通了。"
+	tgBindInvalid     = "❌ 绑定码无效或已过期，请回到面板重新获取。"
+	tgBindConflict    = "⚠️ 这个 Telegram 账号已经绑定了其它用户，或你的账号已经绑定过了。"
+	tgBindOK          = "🎉 绑定成功，以后会在这里收到通知。"
 )
 
 // tgAdminReplyEvent 是 TG 回复工单去重键（tg-admin-reply:<chat_id>:<message_id>）在 notification_events 里的标签。
@@ -61,13 +68,13 @@ func startText(ex settingssvc.TelegramExtras) string {
 // helpText 是认不得的命令的回复：列出可用命令（/traffic、/unbind，开了 /sub 时加上），并提示可以直接发绑定码。
 func helpText(ex settingssvc.TelegramExtras) string {
 	var sb strings.Builder
-	sb.WriteString("可用命令：\n")
-	sb.WriteString("/traffic - 查看订阅与用量\n")
+	sb.WriteString("🤖 可用命令\n\n")
+	sb.WriteString("📊 /traffic - 查看订阅与用量\n")
 	if ex.SubCommand {
-		sb.WriteString("/sub - 获取订阅链接\n")
+		sb.WriteString("🔗 /sub - 获取订阅链接\n")
 	}
-	sb.WriteString("/unbind - 解除绑定\n\n")
-	sb.WriteString("也可以直接向我发送 8 位绑定码绑定账号。")
+	sb.WriteString("🔓 /unbind - 解除绑定\n\n")
+	sb.WriteString("🔑 也可以直接向我发送 8 位绑定码绑定账号。")
 	return sb.String()
 }
 
@@ -87,7 +94,7 @@ func formatTrafficReply(subs []subsvc.Summary, loc *time.Location) string {
 	for _, sub := range subs {
 		var lines []string
 
-		title := "「" + sub.PlanName + "」"
+		title := "📦 「" + sub.PlanName + "」"
 		if sub.Label != nil && strings.TrimSpace(*sub.Label) != "" {
 			title += " · " + strings.TrimSpace(*sub.Label)
 		}
@@ -97,7 +104,7 @@ func formatTrafficReply(subs []subsvc.Summary, loc *time.Location) string {
 		for _, q := range sub.Quotas {
 			if q.Metric == subsvc.MetricTraffic {
 				if q.Limit == nil {
-					lines = append(lines, "流量：已用 "+humanBytes(q.Consumed)+"（不限量）")
+					lines = append(lines, "📊 流量：已用 "+humanBytes(q.Consumed)+"（不限量）")
 				} else {
 					// 剩余 = 上限 + 本期赠送 − 已用（库里的生成列），总量按已用 + 剩余算才含赠送
 					total, rem := *q.Limit, *q.Limit-q.Consumed
@@ -108,13 +115,13 @@ func formatTrafficReply(subs []subsvc.Summary, loc *time.Location) string {
 					if rem < 0 {
 						rem = 0
 					}
-					lines = append(lines, "流量：已用 "+humanBytes(q.Consumed)+" / 共 "+humanBytes(total)+"，剩余 "+humanBytes(rem))
+					lines = append(lines, "📊 流量：已用 "+humanBytes(q.Consumed)+" / 共 "+humanBytes(total)+"，剩余 "+humanBytes(rem))
 				}
 				break
 			}
 		}
 
-		lines = append(lines, "到期："+paidExpiry(sub.PeriodEnd, loc))
+		lines = append(lines, "⏰ 到期："+paidExpiry(sub.PeriodEnd, sub.Permanent, loc))
 		blocks = append(blocks, strings.Join(lines, "\n"))
 	}
 	return strings.Join(blocks, "\n\n")
@@ -147,7 +154,7 @@ func (s *Service) handlePrivateMessage(ctx context.Context, ex settingssvc.Teleg
 	}
 }
 
-// accountActive 报告绑定的账号此刻是否 active：停用、封禁的不给用量与订阅链接，也不批准入群（与门户一致）。
+// accountActive 报告绑定的账号此刻是否 active：停用、封禁的不给用量与订阅链接，也不批准入群（与用户端一致）。
 func (s *Service) accountActive(ctx context.Context, userID uuid.UUID) (bool, error) {
 	if s.dir == nil {
 		return false, errs.Wrap(errs.Internal, fmt.Errorf("notify: Directory 未装配"))
@@ -313,59 +320,74 @@ func (s *Service) handleJoinRequest(ctx context.Context, cfg settingssvc.Telegra
 	}
 }
 
-// handleAdminReply：依次核对，任何一步不过就直接返回（不回消息、不记内容）：
+// adminReplyReadFailed 是核对管理员回复时读库出错的收尾（已记 Warn）。私聊里这条可能就是对工单提醒的回复，
+// 不能再当绑定码处理（会回「请发送绑定码」、回复也丢了）：回一句请稍后再试，并告诉调用方已处理。群组里照旧静默。
+func (s *Service) adminReplyReadFailed(ctx context.Context, cfg settingssvc.Telegram, msg *tgWebhookMessage) bool {
+	if msg.Chat.Type != "private" {
+		return false
+	}
+	if cfg.BotToken != "" {
+		if _, err := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, 0, tgAdminReplyRetry); err != nil {
+			plog.From(ctx).Warn("notify: 回复工单重试提示失败", zap.Error(err))
+		}
+	}
+	return true
+}
+
+// handleAdminReply：依次核对，任何一步不过就返回 false（不回消息、不记内容），调用方照常处理这条消息（读库出错除外，见末行）；
+// 对上工单后返回 true（不论回复成败、是不是重推），调用方不再处理。管理员提醒可以发到群组，也可以发到管理员和 bot 的私聊：
 //
 //	cfg.AdminChatID 非 nil 且等于 msg.Chat.ID；msg.From 非 nil 且不是 bot；正文去空白后非空；
 //	BindingByChatID(msg.From.ID) 有绑定；s.admins.IsActiveAdmin(绑定的 user_id) 为真；
 //	TicketForMessage(msg.Chat.ID, msg.ReplyToMessage.MessageID) 找得到工单。
 //
 // 然后在一个事务里先插去重键 tg-admin-reply:<chat_id>:<message_id>（撞键 = Telegram 重推，直接返回），
-// 再 s.replier.ReplyAsAdmin(ctx, adminID, ticketID, 正文)：成功往群里回 tgTicketReplied；
+// 再 s.replier.ReplyAsAdmin(ctx, adminID, ticketID, 正文)：成功往原会话（群组或私聊）回 tgTicketReplied；
 // 失败时 errs.As(err) 不为 nil 且 Code 不是 errs.Internal → 回「回复没有成功：」+ e.Message；否则记 Warn 回「回复没有成功，请到后台重试。」。
-// 读库出错只记 Warn、不回消息。
-func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram, msg *tgWebhookMessage) {
+// 读库出错记 Warn；群组里不回消息，私聊里见 adminReplyReadFailed。
+func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram, msg *tgWebhookMessage) bool {
 	if cfg.AdminChatID == nil || msg == nil || msg.Chat == nil || msg.Chat.ID != *cfg.AdminChatID {
-		return
+		return false
 	}
 	if msg.From == nil || msg.From.IsBot {
-		return
+		return false
 	}
 	body := strings.TrimSpace(msg.Text)
 	if body == "" {
-		return
+		return false
 	}
 	if msg.ReplyToMessage == nil || msg.MessageID <= 0 {
-		return
+		return false
 	}
 	if s.admins == nil || s.replier == nil {
-		return
+		return false
 	}
 
 	b, ok, err := s.store.BindingByChatID(ctx, msg.From.ID)
 	if err != nil {
 		plog.From(ctx).Warn("notify: 查询管理员 Telegram 绑定失败", zap.Error(err))
-		return
+		return s.adminReplyReadFailed(ctx, cfg, msg)
 	}
 	if !ok {
-		return
+		return false
 	}
 
 	isAdmin, err := s.admins.IsActiveAdmin(ctx, b.UserID)
 	if err != nil {
 		plog.From(ctx).Warn("notify: 校验管理员身份失败", zap.Error(err))
-		return
+		return s.adminReplyReadFailed(ctx, cfg, msg)
 	}
 	if !isAdmin {
-		return
+		return false
 	}
 
 	ticketID, ok, err := s.store.TicketForMessage(ctx, msg.Chat.ID, msg.ReplyToMessage.MessageID)
 	if err != nil {
 		plog.From(ctx).Warn("notify: 查询工单消息映射失败", zap.Error(err))
-		return
+		return s.adminReplyReadFailed(ctx, cfg, msg)
 	}
 	if !ok {
-		return
+		return false
 	}
 
 	// Telegram 没拿到 2xx 会用同一条消息重推：先在同一事务里插去重键，撞键说明这条已经回过，直接当成功、不再回确认；
@@ -387,29 +409,30 @@ func (s *Service) handleAdminReply(ctx context.Context, cfg settingssvc.Telegram
 		return s.replier.ReplyAsAdmin(ctx, b.UserID, ticketID, body)
 	})
 	if err == nil && dup {
-		return
+		return true
 	}
 	if err == nil {
 		if cfg.BotToken != "" {
-			if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, tgTicketReplied); sendErr != nil {
+			if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, msg.MessageThreadID, tgTicketReplied); sendErr != nil {
 				plog.From(ctx).Warn("notify: 回复工单确认消息失败", zap.Error(sendErr))
 			}
 		}
-		return
+		return true
 	}
 
 	e := errs.As(err)
 	var replyText string
 	if e != nil && e.Code != errs.Internal {
-		replyText = "回复没有成功：" + e.Message
+		replyText = "❌ 回复没有成功：" + e.Message
 	} else {
 		plog.From(ctx).Warn("notify: 以管理员身份回复工单失败", zap.Error(err))
-		replyText = "回复没有成功，请到后台重试。"
+		replyText = "❌ 回复没有成功，请到后台重试。"
 	}
 
 	if cfg.BotToken != "" {
-		if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, replyText); sendErr != nil {
+		if _, sendErr := s.tg.SendMessage(ctx, cfg.BotToken, msg.Chat.ID, msg.MessageThreadID, replyText); sendErr != nil {
 			plog.From(ctx).Warn("notify: 回复工单错误提示失败", zap.Error(sendErr))
 		}
 	}
+	return true
 }

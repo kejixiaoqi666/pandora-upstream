@@ -1,0 +1,51 @@
+# 只在 Amp orb 里叠加的覆盖配置：docker compose -f dev/docker-compose.yml -f dev/docker-compose.orb.yml。
+# 由 .agents/setup 与 .agents/resume 使用（见 .agents/skills/dev-server），本机开发与 CI 不用。
+#
+# orb 是一次性的，库可以随时重建（.agents/setup 会重新迁移、灌种子），所以按求快调：不刷盘、不等提交落盘、
+# 不写整页镜像。崩溃会丢最近的写入甚至损坏数据卷，这在 orb 里可以接受，任何真实部署都不能这样配。
+# command 会整段替换基座的 command：前半段与 docker-compose.yml 逐项相同（改那边要跟着改这里），后半段是 orb 专用。
+# restart: unless-stopped 让 orb 睡醒、docker 守护进程重启后两个容器自己起来，不用等人 make up。
+services:
+  postgres:
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - max_connections=60
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=384MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=48MB
+      - -c
+      - jit=off
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_size=512MB
+      - -c
+      - min_wal_size=96MB
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - log_min_duration_statement=500
+      - -c
+      - log_lock_waits=on
+      - -c
+      - log_checkpoints=on
+      - -c
+      - timezone=UTC
+      # ---- 以下只在 orb：求快不求持久
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
+      - -c
+      - autovacuum=off
+  redis:
+    restart: unless-stopped

@@ -54,13 +54,10 @@ func TestAdmTelegramExtrasPOST(t *testing.T) {
 				SubCommand: true,
 			},
 		}}
-		e, k := p6Engine(fake, admActor)
+		e, _ := p6Engine(fake, admActor)
 		rec := admDo(e, http.MethodPost, "/v1/settings/telegram/extras", `{"sub_command_enabled": true}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status %d %s", rec.Code, rec.Body.String())
-		}
-		if k.reauthCalls != 1 {
-			t.Fatalf("expected 1 reauth call, got %d", k.reauthCalls)
 		}
 		if fake.tgExtrasSave == nil {
 			t.Fatal("tgExtrasSave is nil")
@@ -112,7 +109,7 @@ func TestAdmTelegramExtrasPOST(t *testing.T) {
 	}
 }
 
-func TestAdminMeTelegramRoutesAndReauth(t *testing.T) {
+func TestAdminMeTelegramRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fake := &fakeNotify{p6Fake: p6Fake{
 		tgBinding: service.TelegramBindingInfo{
@@ -128,7 +125,7 @@ func TestAdminMeTelegramRoutesAndReauth(t *testing.T) {
 		},
 	}}
 
-	// 建立一个 RequireAuth / RecentReauth 支持检查请求头模拟重认证失败的 engine
+	// 建立一个 RequireAuth 支持检查请求头模拟未登录的 engine
 	// 其余中间件（幂等等）沿用 notifyTestKit 的放行实现
 	kit := (&notifyTestKit{}).kit()
 	kit.RequireAuth = func(c *gin.Context) {
@@ -137,13 +134,6 @@ func TestAdminMeTelegramRoutesAndReauth(t *testing.T) {
 			return
 		}
 		authn.Set(c, authn.Principal{UserID: admActor, Audience: authn.AudienceAdmin})
-		c.Next()
-	}
-	kit.RecentReauth = func(c *gin.Context) {
-		if c.GetHeader("X-No-Reauth") == "1" {
-			httpx.Fail(c, errs.New(errs.ReauthRequired))
-			return
-		}
 		c.Next()
 	}
 	h := New(fake)
@@ -164,13 +154,7 @@ func TestAdminMeTelegramRoutesAndReauth(t *testing.T) {
 		t.Fatalf("GET /v1/me/telegram response: %+v", bRes)
 	}
 
-	// POST /v1/me/telegram/bind-code 没有重认证 -> 403 reauth_required
-	rec = admDoRaw(e, http.MethodPost, "/v1/me/telegram/bind-code", []byte(`{}`), map[string]string{"X-No-Reauth": "1"})
-	if rec.Code != http.StatusForbidden || errCode(t, rec) != "reauth_required" {
-		t.Fatalf("bind-code without reauth status %d code %s", rec.Code, errCode(t, rec))
-	}
-
-	// POST /v1/me/telegram/bind-code 带重认证 -> 200
+	// POST /v1/me/telegram/bind-code -> 200
 	rec = admDoRaw(e, http.MethodPost, "/v1/me/telegram/bind-code", []byte(`{}`), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /v1/me/telegram/bind-code status %d %s", rec.Code, rec.Body.String())
@@ -190,7 +174,7 @@ func TestAdminMeTelegramRoutesAndReauth(t *testing.T) {
 	}
 }
 
-func TestPortalMeTelegramDiscussLink(t *testing.T) {
+func TestCustomerMeTelegramDiscussLink(t *testing.T) {
 	uid := ptlUID()
 
 	// 1. DiscussLink 为空 -> 响应里 discuss_link 为 null
@@ -220,7 +204,7 @@ func TestPortalMeTelegramDiscussLink(t *testing.T) {
 				Bound:       true,
 				Username:    "ptl_user",
 				Enabled:     true,
-				DiscussLink: "https://t.me/portal_group",
+				DiscussLink: "https://t.me/example_group",
 			},
 		}}
 		e, _ := p6Engine(fake, uid)
@@ -232,8 +216,8 @@ func TestPortalMeTelegramDiscussLink(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
-		if res.DiscussLink == nil || *res.DiscussLink != "https://t.me/portal_group" {
-			t.Fatalf("discuss_link want https://t.me/portal_group, got %v", res.DiscussLink)
+		if res.DiscussLink == nil || *res.DiscussLink != "https://t.me/example_group" {
+			t.Fatalf("discuss_link want https://t.me/example_group, got %v", res.DiscussLink)
 		}
 	}
 }

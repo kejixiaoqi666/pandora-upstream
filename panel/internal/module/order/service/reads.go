@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -64,6 +65,7 @@ func toItem(it model.Item) ItemRow {
 		PriceID:       it.PriceID,
 		PlanID:        it.PlanID,
 		PlanVersionID: it.PlanVersionID,
+		NodeProductID: it.NodeProductID,
 		Name:          it.SnapshotName,
 		PlanVersion:   it.SnapshotPlanVersion,
 		Interval:      it.SnapshotInterval,
@@ -79,6 +81,15 @@ func toItem(it model.Item) ItemRow {
 
 // normalizeStatuses 校验并去重状态筛选；不认识的值回 ErrUnknownStatus。
 func normalizeStatuses(in []string) ([]string, error) {
+	return normalizeAmong(in, FilterStatuses, ErrUnknownStatus)
+}
+
+// normalizeKinds 校验并去重种类筛选；不认识的值回 ErrUnknownKind。
+func normalizeKinds(in []string) ([]string, error) {
+	return normalizeAmong(in, FilterKinds, ErrUnknownKind)
+}
+
+func normalizeAmong(in, allowed []string, unknown error) ([]string, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
@@ -89,15 +100,8 @@ func normalizeStatuses(in []string) ([]string, error) {
 		if st == "" || seen[st] {
 			continue
 		}
-		known := false
-		for _, f := range FilterStatuses {
-			if f == st {
-				known = true
-				break
-			}
-		}
-		if !known {
-			return nil, ErrUnknownStatus
+		if !slices.Contains(allowed, st) {
+			return nil, unknown
 		}
 		seen[st] = true
 		out = append(out, st)
@@ -176,7 +180,7 @@ func (s *Service) enrich(ctx context.Context, orders []model.Order, withEmails b
 	return out, nil
 }
 
-// myView 组门户订单视图：首条订单行给商品名、周期与 plan_name；充值单商品名固定。
+// myView 组用户端订单视图：首条订单行给商品名、周期与 plan_name；充值单商品名固定。
 func (e enriched) myView(o model.Order) MyOrderView {
 	v := MyOrderView{
 		OrderRow:         toRow(o),
@@ -215,7 +219,7 @@ func (e enriched) adminView(o model.Order) AdminOrderView {
 		first := items[0]
 		v.Interval = first.SnapshotInterval
 		v.IntervalCount = first.SnapshotIntervalCount
-		if first.PlanID != nil {
+		if first.PlanID != nil || first.NodeProductID != nil {
 			name := first.SnapshotName
 			v.PlanName = &name
 		}
@@ -223,9 +227,9 @@ func (e enriched) adminView(o model.Order) AdminOrderView {
 	return v
 }
 
-// MyOrders 门户「我的订单」：本人订单分页，带分组计数（不受筛选影响）。
+// MyOrders 用户端「我的订单」：本人订单分页，带分组计数（不受筛选影响）。
 func (s *Service) MyOrders(ctx context.Context, f ListFilter) (MyOrderList, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return MyOrderList{}, err
 	}
@@ -266,9 +270,9 @@ func (s *Service) MyOrders(ctx context.Context, f ListFilter) (MyOrderList, erro
 	return out, nil
 }
 
-// MyOrder 门户订单详情：订单行、收款、优惠码与订阅到期时间。
+// MyOrder 用户端订单详情：订单行、收款、优惠码与订阅到期时间。
 func (s *Service) MyOrder(ctx context.Context, id uuid.UUID) (MyOrderDetail, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return MyOrderDetail{}, err
 	}
@@ -320,7 +324,8 @@ func (s *Service) MyOrder(ctx context.Context, id uuid.UUID) (MyOrderDetail, err
 			out.CouponCode = &code
 		}
 	}
-	if o.SubscriptionID != nil {
+	// 节点购买单上的订阅只是「节点放进了哪一份」，那份的到期日不是这单买到的东西，不给
+	if o.SubscriptionID != nil && o.Kind != KindNode {
 		sub, err := s.subs.Get(ctx, *o.SubscriptionID, &userID)
 		switch {
 		case err == nil:
@@ -344,6 +349,13 @@ func (s *Service) AdminOrders(ctx context.Context, f ListFilter) (AdminOrderList
 	if err != nil {
 		return AdminOrderList{}, err
 	}
+	kinds, err := normalizeKinds(f.Kinds)
+	if err != nil {
+		return AdminOrderList{}, err
+	}
+	if f.Sort != "" && f.Sort != SortCreated && f.Sort != SortAmount {
+		return AdminOrderList{}, ErrUnknownSort
+	}
 	q := strings.TrimSpace(f.Q)
 	if err := rejectNUL("q", q); err != nil {
 		return AdminOrderList{}, err
@@ -352,6 +364,9 @@ func (s *Service) AdminOrders(ctx context.Context, f ListFilter) (AdminOrderList
 	p := repo.ListParams{
 		UserID:   f.UserID,
 		Statuses: statuses,
+		Kinds:    kinds,
+		ByAmount: f.Sort == SortAmount,
+		Asc:      f.Asc,
 		From:     f.From,
 		To:       f.To,
 		Limit:    limit,

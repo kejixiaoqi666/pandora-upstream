@@ -21,6 +21,7 @@ import (
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	supportsvc "github.com/aegispanel/aegis/internal/module/support/service"
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	"github.com/aegispanel/aegis/internal/pkg/integrity"
 )
 
@@ -187,6 +188,10 @@ func (f *fakeStore) PurgeActivity(_ context.Context, beforeDay string, batch int
 
 func (f *fakeStore) Ping(_ context.Context) error { return f.err("Ping") }
 
+func (f *fakeStore) TableSizes(_ context.Context) ([]repo.TableSizeRow, error) {
+	return []repo.TableSizeRow{{Name: "node_metrics", Bytes: 100 << 20}}, nil
+}
+
 func (f *fakeStore) DatabaseStats(_ context.Context) (repo.DatabaseStatsRow, error) {
 	if err := f.err("DatabaseStats"); err != nil {
 		return repo.DatabaseStatsRow{}, err
@@ -238,8 +243,8 @@ type fakePorts struct {
 	certs          nodesvc.CertAttention
 	configLagging  int64
 	nodeTraffic    []nodesvc.NodeTraffic
-	subTraffic     []nodesvc.SubscriptionTraffic
-	trafficQuality nodesvc.TrafficQuality
+	subTraffic     []usagesvc.SubscriptionTraffic
+	trafficQuality usagesvc.TrafficQuality
 	trafficCalls   [][2]time.Time // TrafficByNode / TrafficBySubscription 收到的 [from, to)
 
 	revenueDays  []ledgersvc.RevenueDay
@@ -248,10 +253,21 @@ type fakePorts struct {
 	drift        int64 // CheckDrift 的计数（checks 里登记了 CheckDrift 时以 checks 为准）
 
 	orderCounts  ordersvc.ReportOrderCounts
+	sales        ordersvc.SalesBreakdown
+	lastPaid     map[uuid.UUID]decimal.Decimal
+	legacyPaid   map[uuid.UUID]decimal.Decimal // 用户 id → 旧订单最近一笔
+	paidBatches  []int                         // 每次 LastPaidAmounts 收到的 ids 个数
+	legacyIDs    [][]uuid.UUID                 // 每次 LegacyLastPaidByUser 收到的 ids
+	expiring     []subsvc.ExpiringSubscription
 	pendingStale int64
 	stuck        int64
 	withdrawals  commissionsvc.PendingWithdrawalSum
+	resellerApps int64
 	tickets      supportsvc.OpenTicketStats
+	topup        ordersvc.KindSales
+	ticketsNew   int64
+	dailyOn      bool
+	daily        []notifysvc.DailyReport
 	backlog      notifysvc.DeliveryBacklog
 	channels     map[string]notifysvc.ChannelDeliveryCounts
 
@@ -265,8 +281,15 @@ type fakePorts struct {
 	refs           map[string][]integrity.OrderRef
 	unsettled      map[uuid.UUID]bool
 	unsettledCalls [][]uuid.UUID
+	livePlans      []subsvc.PlanLiveSubscriptions // LiveSubscriptionsByPlan 的结果
+	servingNodes   map[uuid.UUID]int64            // ServingNodeCounts 的结果（没登记的套餐为 0）
 	alerts         []notifysvc.IntegrityAlert
+	sysAlerts      []notifysvc.SystemAlert
+	resolved       [][]string
 	noGroup        bool
+
+	// 上线清单（setup.go）要看的配置读数
+	setup setupFakes
 
 	errFor map[string]error
 }
@@ -287,7 +310,7 @@ func newFakePorts() *fakePorts {
 func (f *fakePorts) err(name string) error { return f.errFor[name] }
 
 func (f *fakePorts) Site(context.Context) (settingssvc.Site, error) {
-	return settingssvc.Site{Timezone: f.tz}, f.err("Site")
+	return settingssvc.Site{Timezone: f.tz, Name: f.setup.siteName, URL: f.setup.siteURL}, f.err("Site")
 }
 
 func (f *fakePorts) ReportUserCounts(context.Context, time.Time, time.Time) (identitysvc.ReportUserCounts, error) {
@@ -329,6 +352,36 @@ func (f *fakePorts) ActiveUsersByDay(context.Context, time.Time, time.Time) ([]s
 	return f.activeUsers, f.err("ActiveUsersByDay")
 }
 
+func (f *fakePorts) ExpiringLive(context.Context, time.Time, time.Time) ([]subsvc.ExpiringSubscription, error) {
+	return f.expiring, f.err("ExpiringLive")
+}
+
+func (f *fakePorts) SalesBreakdown(context.Context, time.Time, time.Time) (ordersvc.SalesBreakdown, error) {
+	return f.sales, f.err("SalesBreakdown")
+}
+
+func (f *fakePorts) LegacyLastPaidByUser(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	f.legacyIDs = append(f.legacyIDs, ids)
+	out := map[uuid.UUID]decimal.Decimal{}
+	for _, id := range ids {
+		if v, ok := f.legacyPaid[id]; ok {
+			out[id] = v
+		}
+	}
+	return out, f.err("LegacyLastPaidByUser")
+}
+
+func (f *fakePorts) LastPaidAmounts(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	f.paidBatches = append(f.paidBatches, len(ids))
+	out := map[uuid.UUID]decimal.Decimal{}
+	for _, id := range ids {
+		if v, ok := f.lastPaid[id]; ok {
+			out[id] = v
+		}
+	}
+	return out, f.err("LastPaidAmounts")
+}
+
 func (f *fakePorts) ReportNodeCounts(context.Context, time.Time) (nodesvc.ReportNodeCounts, error) {
 	return f.nodeCounts, f.err("ReportNodeCounts")
 }
@@ -350,12 +403,12 @@ func (f *fakePorts) TrafficByNode(_ context.Context, from, to time.Time) ([]node
 	return f.nodeTraffic, f.err("TrafficByNode")
 }
 
-func (f *fakePorts) TrafficBySubscription(_ context.Context, from, to time.Time) ([]nodesvc.SubscriptionTraffic, error) {
+func (f *fakePorts) TrafficBySubscription(_ context.Context, from, to time.Time) ([]usagesvc.SubscriptionTraffic, error) {
 	f.trafficCalls = append(f.trafficCalls, [2]time.Time{from, to})
 	return f.subTraffic, f.err("TrafficBySubscription")
 }
 
-func (f *fakePorts) TrafficQuality(context.Context, time.Time, time.Time) (nodesvc.TrafficQuality, error) {
+func (f *fakePorts) TrafficQuality(context.Context, time.Time, time.Time) (usagesvc.TrafficQuality, error) {
 	return f.trafficQuality, f.err("TrafficQuality")
 }
 
@@ -390,6 +443,10 @@ func (f *fakePorts) StuckCallbackCount(context.Context, time.Time) (int64, error
 	return f.stuck, f.err("StuckCallbackCount")
 }
 
+func (f *fakePorts) PendingApplicationCount(context.Context) (int64, error) {
+	return f.resellerApps, f.err("PendingApplicationCount")
+}
+
 func (f *fakePorts) PendingWithdrawalSums(context.Context) (commissionsvc.PendingWithdrawalSum, error) {
 	return f.withdrawals, f.err("PendingWithdrawalSums")
 }
@@ -402,7 +459,7 @@ func (f *fakePorts) DeliveryBacklog(context.Context, time.Time) (notifysvc.Deliv
 	return f.backlog, f.err("DeliveryBacklog")
 }
 
-func (f *fakePorts) DeliveryCountsByChannel(context.Context) (map[string]notifysvc.ChannelDeliveryCounts, error) {
+func (f *fakePorts) DeliveryCountsByChannel(context.Context, time.Time) (map[string]notifysvc.ChannelDeliveryCounts, error) {
 	return f.channels, f.err("DeliveryCountsByChannel")
 }
 
@@ -435,8 +492,8 @@ func newTestEnv() *testEnv {
 	tx := &fakeTx{}
 	rd := &fakeRedis{}
 	deps := Deps{
-		Settings: p, Users: p, Subscriptions: p, Nodes: p, Ledger: p, Orders: p, Payments: p,
-		Commissions: p, Giftcards: p, Tickets: p, Notices: p, Activity: p, Redis: rd,
+		Settings: p, Users: p, Subscriptions: p, Nodes: p, Usage: p, Ledger: p, Orders: p, Payments: p, Plans: p,
+		Commissions: p, Resellers: p, Giftcards: p, Tickets: p, Notices: p, Activity: p, Redis: rd,
 	}
 	svc := newService(st, tx, au, deps, Options{})
 	svc.now = func() time.Time { return testNow }
@@ -445,3 +502,21 @@ func newTestEnv() *testEnv {
 
 // dec 把字符串解析成 decimal，测试里写金额用。
 func dec(s string) decimal.Decimal { return decimal.RequireFromString(s) }
+
+// 每日日报用到的端口（daily_test.go）
+func (f *fakePorts) TopupTotals(context.Context, time.Time, time.Time) (ordersvc.KindSales, error) {
+	return f.topup, f.err("TopupTotals")
+}
+
+func (f *fakePorts) TicketsCreated(context.Context, time.Time, time.Time) (int64, error) {
+	return f.ticketsNew, f.err("TicketsCreated")
+}
+
+func (f *fakePorts) AdminDailyReportEnabled(context.Context) (bool, error) {
+	return f.dailyOn, f.err("AdminDailyReportEnabled")
+}
+
+func (f *fakePorts) NotifyAdminsDaily(_ context.Context, r notifysvc.DailyReport) (bool, error) {
+	f.daily = append(f.daily, r)
+	return true, f.err("NotifyAdminsDaily")
+}

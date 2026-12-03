@@ -1,5 +1,5 @@
 // Package service 是 giftcard 模块的业务层：礼品卡模板（含奖池与领取条件）、生码批次与一次性导出、卡密列表与启停、
-// 掩码报表、统计与使用明细，以及门户的兑换预览、兑换与我的兑换记录。
+// 掩码报表、统计与使用明细，以及用户端的兑换预览、兑换与我的兑换记录。
 //
 // 卡密是等价现金，库里不存明文：只存 HMAC（hashCode）与掩码；整批明文封存在批次上，一次性导出时清空。
 // 完整卡密只在两处出站：生码响应里的 4 张样例（不进幂等重放）、批次的一次性导出（不进幂等表）。
@@ -26,8 +26,8 @@ import (
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 )
 
 // txRunner 是 *tx.Manager 的事务入口。
@@ -50,6 +50,8 @@ type idempotency interface {
 // Catalog 是 giftcard 要的目录读取面；*catalogsvc.Service 直接满足。
 type Catalog interface {
 	PlansByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Plan, error)
+	// PlanDeleted 报告套餐是否已删除（不存在也算），读时给套餐行加共享锁并持有到事务提交：兑换与删套餐串行
+	PlanDeleted(ctx context.Context, planID uuid.UUID) (bool, error)
 	PricesByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]catalogsvc.Price, error)
 }
 
@@ -109,7 +111,7 @@ type PaidHistory interface {
 type Service struct {
 	repo    *repo.Repo
 	tx      txRunner
-	events  pluginevents.Emitter // 插件钩子出站事件，装配时注入（plugin_events.go）
+	events  webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
 	audit   auditWriter
 	idem    idempotency
 	catalog Catalog
@@ -158,7 +160,7 @@ func (s *Service) MissingPorts() []string {
 		out = append(out, "PaidHistory")
 	}
 	if s.events == nil {
-		out = append(out, "PluginEvents")
+		out = append(out, "WebhookEvents")
 	}
 	return out
 }
@@ -172,6 +174,7 @@ func (s *Service) clock() time.Time {
 const (
 	ActionTemplateCreated = "gift_card_template.created"
 	ActionTemplateUpdated = "gift_card_template.updated"
+	ActionTemplateDeleted = "gift_card_template.deleted"
 	ActionCodesGenerated  = "gift_card.codes_generated"
 	ActionCodeToggled     = "gift_card.code_toggled"
 	ActionReportExported  = "gift_card.codes_report_exported"
@@ -198,8 +201,6 @@ var (
 	ErrNoPlacement = errs.Newf(errs.ValidationFailed, "现在没有在用的套餐，这张卡暂时用不了。先续费再来兑换，卡不会过期")
 	// ErrNoTrafficTarget 是卡要送流量，用户没有生效中的、限流量的订阅。
 	ErrNoTrafficTarget = errs.Newf(errs.ValidationFailed, "没有能加流量的套餐（要有一份在用、限流量的）")
-	// ErrRenewArchived 是选了续费但套餐已归档。
-	ErrRenewArchived = errs.Newf(errs.ValidationFailed, "这张卡的套餐已归档，不能再续费")
 	// ErrChoiceStale 是选定的用法不在当前选项里（订阅状态在预览之后变了，或请求被篡改）。
 	ErrChoiceStale = errs.Invalid(map[string]string{"choice": "这个用法现在不能用了，请刷新后再选"})
 	// ErrChoiceRequired 是选项多于一个却没有选。
@@ -233,8 +234,8 @@ func adminPrincipal(ctx context.Context) (authn.Principal, error) {
 	return p, nil
 }
 
-// portalUser 取门户登录用户；不是门户会话回 403。
-func portalUser(ctx context.Context) (uuid.UUID, error) {
+// customerUser 取用户端登录用户；不是用户端会话回 403。
+func customerUser(ctx context.Context) (uuid.UUID, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return uuid.Nil, err

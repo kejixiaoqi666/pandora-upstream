@@ -3,7 +3,10 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/netip"
+	"time"
 
+	accesssvc "github.com/aegispanel/aegis/internal/module/access/service"
 	authsvc "github.com/aegispanel/aegis/internal/module/auth/service"
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
 	commissionsvc "github.com/aegispanel/aegis/internal/module/commission/service"
@@ -15,11 +18,16 @@ import (
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	promosvc "github.com/aegispanel/aegis/internal/module/promo/service"
 	reportsvc "github.com/aegispanel/aegis/internal/module/report/service"
+	securitysvc "github.com/aegispanel/aegis/internal/module/security/service"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	supportsvc "github.com/aegispanel/aegis/internal/module/support/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
+	"github.com/aegispanel/aegis/internal/pkg/geoip"
+	"github.com/aegispanel/aegis/internal/pkg/qqwry"
+	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
+	"github.com/aegispanel/aegis/internal/pkg/realtime"
 	"github.com/aegispanel/aegis/internal/pkg/redisx"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -64,6 +72,11 @@ func (a opsOrderAdapter) UserOrderStats(ctx context.Context, userIDs []uuid.UUID
 		}
 	}
 	return out, nil
+}
+
+// UserIDsByPaid 包 order 的实付区间圈人（用户列表的「累计付款」筛选）。
+func (a opsOrderAdapter) UserIDsByPaid(ctx context.Context, lo, hi *decimal.Decimal) ([]uuid.UUID, bool, error) {
+	return a.s.UserIDsByPaid(ctx, lo, hi)
 }
 
 // RecentOrders 包 order 的后台订单列表（按用户筛、取前 limit 单），给 identity 用户详情的最近订单。
@@ -115,6 +128,14 @@ func (a opsWalletAdapter) UserBalances(ctx context.Context, userIDs []uuid.UUID)
 	return a.l.Balances(ctx, userIDs)
 }
 
+func (a opsWalletAdapter) HeldBalances(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID]decimal.Decimal, error) {
+	return a.l.HeldBalances(ctx, userIDs)
+}
+
+func (a opsWalletAdapter) UserIDsByBalance(ctx context.Context, lo, hi *decimal.Decimal) ([]uuid.UUID, bool, error) {
+	return a.l.UserIDsByBalance(ctx, lo, hi)
+}
+
 // groupUsageAdapter 组合 catalog、promo、node 的组引用统计，供 identity 后台用户组列表 OpsGroupUsage。
 type groupUsageAdapter struct {
 	catalog *catalogsvc.Service
@@ -158,11 +179,11 @@ func (a groupUsageAdapter) GroupUsage(ctx context.Context) (map[uuid.UUID]identi
 	return out, nil
 }
 
-// supportOrders 让 support 经 order 校验门户用户关联的订单：MyOrder 按 ctx 里的门户主体限定本人，
+// supportOrders 让 support 经 order 校验用户端用户关联的订单：MyOrder 按 ctx 里的用户端主体限定本人，
 // 不存在或不是本人的回 errs.NotFound。
 type supportOrders struct{ o *ordersvc.Service }
 
-// OwnedOrderNo 返回门户主体名下这张订单的订单号。
+// OwnedOrderNo 返回用户端主体名下这张订单的订单号。
 func (a supportOrders) OwnedOrderNo(ctx context.Context, orderID uuid.UUID) (string, error) {
 	d, err := a.o.MyOrder(ctx, orderID)
 	if err != nil {
@@ -249,6 +270,17 @@ func (a reportRedis) Ping(ctx context.Context) error { return redisx.Ping(ctx, a
 
 var _ reportsvc.Pinger = reportRedis{}
 
+// reportFallbacks 把限流器的降级放行与实时发布器没发出的计数交给系统状态页。
+type reportFallbacks struct {
+	l *ratelimit.Limiter
+	p *realtime.Publisher
+}
+
+func (a reportFallbacks) RateLimitFallbacks() (int64, time.Time) { return a.l.Fallbacks() }
+func (a reportFallbacks) PublishFailures() (int64, time.Time)    { return a.p.Failures() }
+
+var _ reportsvc.RedisFallbacks = reportFallbacks{}
+
 // commissionVoidAdapter 把 commission 的注销作废适配成 identity 要的 CommissionVoider。
 type commissionVoidAdapter struct{ s *commissionsvc.Service }
 
@@ -274,8 +306,8 @@ func (a commissionVoidAdapter) VoidForDeletedUser(ctx context.Context, userID uu
 
 // ---- xb-tg：Telegram 用户命令、管理员群组提醒与在 TG 里回复工单、知识库占位变量 ----
 
-// notifySubscribeLinks 让 notify 的 /sub 经 subscription 取用户的订阅链接：与门户「订阅链接」同一口径（MyLinks），
-// 只要生效中的。MyLinks 按 ctx 里的门户主体取，这里以该用户的门户主体调用（webhook 没有登录会话）。
+// notifySubscribeLinks 让 notify 的 /sub 经 subscription 取用户的订阅链接：与用户端「订阅链接」同一口径（MyLinks），
+// 只要生效中的。MyLinks 按 ctx 里的用户端主体取，这里以该用户的用户端主体调用（webhook 没有登录会话）。
 type notifySubscribeLinks struct{ s *subsvc.Service }
 
 // ActiveLinks 返回该用户每份生效订阅当前的订阅链接（按凭据创建时间倒序），没有返回空切片。
@@ -333,15 +365,38 @@ type supportAdminNotifier struct{ n *notifysvc.Service }
 func (a supportAdminNotifier) TicketActivity(ctx context.Context, n supportsvc.AdminTicketNotice) error {
 	return a.n.NotifyAdminsTicket(ctx, notifysvc.AdminTicketInput{
 		Kind: n.Kind, UserID: n.UserID, TicketID: n.TicketID, MessageID: n.MessageID,
-		TicketNo: n.TicketNo, Subject: n.Subject, Body: n.Body,
+		TicketNo: n.TicketNo, Subject: n.Subject, Body: n.Body, SourceIP: n.SourceIP,
 	})
 }
 
-// contentSubscribeLinks 让 content 的知识库占位变量 {{subscribeUrl}} 经 subscription 取门户主体的订阅链接：
+// ticketIPLocator 让 notify 的工单提醒把来源 IP 查成归属地一行（没有归属地库时返回空串）。
+type ticketIPLocator struct{ r *geoip.Resolver }
+
+// Locate 返回 IP 的归属地展示文本；库没装或查不到返回空串。
+func (a ticketIPLocator) Locate(ip string) string {
+	if a.r == nil {
+		return ""
+	}
+	return a.r.Lookup(ip).Display
+}
+
+var _ notifysvc.IPLocator = ticketIPLocator{}
+
+// defenseAlerts 让 security 的节点防御告警评估经 notify 往管理员群组排提醒（群组没配时 notify 什么都不写、返回 false）。
+type defenseAlerts struct{ n *notifysvc.Service }
+
+// NotifyAdminsDefense 转给 notify；两边的字段一一对应。
+func (a defenseAlerts) NotifyAdminsDefense(ctx context.Context, d securitysvc.DefenseAlert) (bool, error) {
+	return a.n.NotifyAdminsDefense(ctx, notifysvc.DefenseAlert{Key: d.Key, Title: d.Title, Server: d.Server, Detail: d.Detail, Advice: d.Advice})
+}
+
+var _ securitysvc.DefenseAlertSender = defenseAlerts{}
+
+// contentSubscribeLinks 让 content 的知识库占位变量 {{subscribeUrl}} 经 subscription 取用户端主体的订阅链接：
 // 多份生效订阅时取凭据最新的那份（MyLinks 已按凭据创建时间倒序）。
 type contentSubscribeLinks struct{ s *subsvc.Service }
 
-// CurrentLink 返回 ctx 里门户主体最新一份生效订阅的订阅链接；没有生效订阅返回空串。
+// CurrentLink 返回 ctx 里用户端主体最新一份生效订阅的订阅链接；没有生效订阅返回空串。
 func (a contentSubscribeLinks) CurrentLink(ctx context.Context) (string, error) {
 	links, err := a.s.MyLinks(ctx)
 	if err != nil {
@@ -366,3 +421,310 @@ var (
 	_ contentsvc.Site                 = (*settingssvc.Service)(nil)
 	_ contentsvc.SubscribeLinks       = contentSubscribeLinks{}
 )
+
+// opsDefenseAdapter 把 security 的节点防御视图转给 identity 的用户画像（按 IP 查，只读）。
+type opsDefenseAdapter struct {
+	d *securitysvc.Service
+}
+
+var _ identitysvc.OpsDefense = opsDefenseAdapter{}
+
+func (a opsDefenseAdapter) UserDefense(ctx context.Context, ips []string) (identitysvc.DefenseView, error) {
+	v := a.d.UserDefense(ctx, ips)
+	out := identitysvc.DefenseView{Worst: v.Worst, Blocked: v.Blocked, Sources: make([]identitysvc.DefenseSource, 0, len(v.Sources))}
+	for _, s := range v.Sources {
+		row := identitysvc.DefenseSource{
+			Source: s.Source, Kind: s.Class.Kind, Domestic: s.Class.Domestic, ASN: s.Class.ASN, ASName: s.Class.ASName,
+			Country: s.Class.Country, Confidence: s.Class.Confidence, Blocked: s.Blocked, Level: s.Level, Events: s.Events,
+		}
+		if s.Risk != nil {
+			row.Score = s.Risk.Score
+			row.Band = string(s.Risk.Band)
+			for _, e := range s.Risk.Evidence {
+				row.Evidence = append(row.Evidence, identitysvc.DefenseEvidence{Code: e.Code, Points: e.Points, Detail: e.Detail})
+			}
+		}
+		if s.RuleExpiresAt != nil {
+			if t, err := time.Parse(time.RFC3339, *s.RuleExpiresAt); err == nil {
+				row.RuleExpiresAt = &t
+			}
+		}
+		if s.LastSeen != "" {
+			if t, err := time.Parse(time.RFC3339, s.LastSeen); err == nil {
+				row.LastSeen = &t
+			}
+		}
+		out.Sources = append(out.Sources, row)
+	}
+	return out, nil
+}
+
+// guardAlerts 让防御中心的告警经 notify 往管理员群组排提醒（群组没配时 notify 什么都不写、返回 false）。
+type guardAlerts struct{ n *notifysvc.Service }
+
+// NotifyAdminsDefense 转给 notify；两边的字段一一对应。
+func (a guardAlerts) NotifyAdminsDefense(ctx context.Context, d securitysvc.Alert) (bool, error) {
+	return a.n.NotifyAdminsDefense(ctx, notifysvc.DefenseAlert{Key: d.Key, Title: d.Title, Server: d.Server, Detail: d.Detail, Advice: d.Advice,
+		Trace: d.Trace, Source: notifysvc.AlertSourceSubDefense, Severity: d.Severity})
+}
+
+// guardBlockedSubs 让拦截报告按令牌哈希找回那份订阅（subscription 的 BlockedTokenOwner）。
+type guardBlockedSubs struct{ s *subsvc.Service }
+
+// BlockedTokenOwner 转给 subscription；两边的字段一一对应。
+func (a guardBlockedSubs) BlockedTokenOwner(ctx context.Context, hashHex string) (securitysvc.BlockedSub, bool, error) {
+	b, ok, err := a.s.BlockedTokenOwner(ctx, hashHex)
+	return securitysvc.BlockedSub(b), ok, err
+}
+
+// TokenOwners 转给 subscription：按令牌哈希批量认主人，给拦截记录标账号。
+func (a guardBlockedSubs) TokenOwners(ctx context.Context, hashHexes []string) (map[string]uuid.UUID, error) {
+	return a.s.TokenOwners(ctx, hashHexes)
+}
+
+// TokenHashesByUsers 转给 subscription：访问日志按账号筛被拦记录时取他名下的令牌哈希。
+func (a guardBlockedSubs) TokenHashesByUsers(ctx context.Context, userIDs []uuid.UUID) ([]string, error) {
+	return a.s.TokenHashesByUsers(ctx, userIDs)
+}
+
+// accessBlocksAdapter 把防御中心拦下的请求交给 identity 的访问日志（「被拦截」分段）。
+type accessBlocksAdapter struct{ s *securitysvc.Service }
+
+var _ identitysvc.AccessBlocks = accessBlocksAdapter{}
+
+// BlockedHits 转给 security 的 HitEvents；两边字段一一对应。
+func (a accessBlocksAdapter) BlockedHits(ctx context.Context, q identitysvc.BlockedHitQuery) ([]identitysvc.BlockedHit, error) {
+	rows, err := a.s.HitEvents(ctx, securitysvc.HitQuery(q))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]identitysvc.BlockedHit, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, identitysvc.BlockedHit(r))
+	}
+	return out, nil
+}
+
+// traceRulesAdapter 把溯源页「加入名单」转给防御中心的 AddRules（kind 恒为 ip，名单自己的校验与审计照旧）。
+type traceRulesAdapter struct{ s *securitysvc.Service }
+
+var _ identitysvc.TraceRules = traceRulesAdapter{}
+
+// AddIPRule 加一条 IP 名单；名单里本来就有时 existing 为真。
+func (a traceRulesAdapter) AddIPRule(ctx context.Context, in identitysvc.TraceRuleInput) (bool, error) {
+	res, err := a.s.AddRules(ctx, securitysvc.AddRulesInput{
+		Kind: securitysvc.KindIP, Action: in.Action, Scope: in.Scope, Note: in.Note, Reason: in.Reason,
+		Values: []string{in.IP}, ExpiresMinutes: in.ExpiresMinutes,
+	})
+	if err != nil {
+		return false, err
+	}
+	return res.Added == 0 && res.Existing > 0, nil
+}
+
+// IsOwnIP 报告地址是不是自家服务器或标成「自己的机器」的网段。
+func (a traceRulesAdapter) IsOwnIP(ctx context.Context, ip netip.Addr) (bool, error) {
+	return a.s.IsOwnAddr(ctx, ip)
+}
+
+// guardFetches 把订阅拉取日志按来源 IP 聚合的头部交给防御中心做归属分析（经 subscription 现成的溯源读）。
+type guardFetches struct{ s *subsvc.Service }
+
+// FetchIPs 取时间窗内拉取次数最多的 limit 个来源 IP（明文）。
+func (a guardFetches) FetchIPs(ctx context.Context, since time.Time, limit int) ([]securitysvc.FetchIP, error) {
+	set, err := a.s.TraceFetchIPs(ctx, identitysvc.TraceFetchIPQuery{Since: since, Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]securitysvc.FetchIP, 0, len(set.Rows))
+	for _, r := range set.Rows {
+		if r.IP != "" {
+			out = append(out, securitysvc.FetchIP{IP: r.IP, Fetches: r.Fetches})
+		}
+	}
+	return out, nil
+}
+
+// FetchRows 逐行取拉取日志（明文），时间从旧到新。
+func (a guardFetches) FetchRows(ctx context.Context, since time.Time, limit int) ([]securitysvc.FetchRow, error) {
+	rows, err := a.s.FetchRows(ctx, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]securitysvc.FetchRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, securitysvc.FetchRow{At: r.At, RequestID: r.RequestID, IP: r.IP, UserAgent: r.UserAgent, Family: r.Family, Result: r.Result, UserID: r.UserID,
+			SubscriptionID: r.SubscriptionID, Reseller: r.Reseller})
+	}
+	return out, nil
+}
+
+// ResellerSubFacts 取每份分销订阅的事实：属主、开通时间、是否生效、近期流量。
+func (a guardFetches) ResellerSubFacts(ctx context.Context, usedSince time.Time) ([]securitysvc.ResellerSubFact, error) {
+	rows, err := a.s.ResellerSubFacts(ctx, usedSince)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]securitysvc.ResellerSubFact, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, securitysvc.ResellerSubFact{SubscriptionID: r.SubscriptionID, OwnerID: r.UserID, Created: r.Created, Active: r.Active, UsedBytes: r.UsedBytes})
+	}
+	return out, nil
+}
+
+// FetchDaily 按用户按天（北京时间）汇总 [from, to) 内的拉取。
+func (a guardFetches) FetchDaily(ctx context.Context, from, to time.Time) ([]securitysvc.DailyRow, error) {
+	rows, err := a.s.FetchDaily(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]securitysvc.DailyRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, securitysvc.DailyRow{UserID: r.UserID, Day: r.Day, Pulls: r.Pulls, Failures: r.Failures, IPs: r.IPs})
+	}
+	return out, nil
+}
+
+// AccountFacts 取账号的订阅事实：开通时间、是否生效、近期流量。
+func (a guardFetches) AccountFacts(ctx context.Context, usedSince time.Time) ([]securitysvc.AccountFact, error) {
+	rows, err := a.s.AccountFacts(ctx, usedSince)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]securitysvc.AccountFact, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, securitysvc.AccountFact{UserID: r.UserID, Created: r.Created, Active: r.Active, UsedBytes: r.UsedBytes})
+	}
+	return out, nil
+}
+
+// guardAccounts 让案件里能停用与恢复账号：走身份模块的 SetStatus（它自己写审计、吊销会话、拦「改自己」和「最后一个管理员」）。
+type guardAccounts struct{ id *identitysvc.Service }
+
+// Suspend 停用账号。
+func (a guardAccounts) Suspend(ctx context.Context, userID uuid.UUID, reason string) error {
+	return a.id.SetStatus(ctx, userID, identitysvc.StatusSuspended, reason)
+}
+
+// Restore 恢复账号。
+func (a guardAccounts) Restore(ctx context.Context, userID uuid.UUID) error {
+	return a.id.SetStatus(ctx, userID, identitysvc.StatusActive, "")
+}
+
+func fetchRowsOf(rows []subsvc.FetchRowView) []securitysvc.FetchRow {
+	out := make([]securitysvc.FetchRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, securitysvc.FetchRow{At: r.At, RequestID: r.RequestID, IP: r.IP, UserAgent: r.UserAgent, Family: r.Family, Result: r.Result, UserID: r.UserID})
+	}
+	return out
+}
+
+// FetchByIP 取某个来源 IP 的拉取（新到旧）。
+func (a guardFetches) FetchByIP(ctx context.Context, ip string, since time.Time, limit int) ([]securitysvc.FetchRow, error) {
+	rows, err := a.s.FetchByIP(ctx, ip, since, limit)
+	return fetchRowsOf(rows), err
+}
+
+// FetchByUser 取某个账号的拉取（新到旧）。
+func (a guardFetches) FetchByUser(ctx context.Context, userID uuid.UUID, since time.Time, limit int) ([]securitysvc.FetchRow, error) {
+	rows, err := a.s.FetchByUser(ctx, userID, since, limit)
+	return fetchRowsOf(rows), err
+}
+
+// FetchByRequestID 只传所查编号的拉取投影，不走会解封 IP 和 UA 的行为画像读口。
+func (a guardFetches) FetchByRequestID(ctx context.Context, id string, limit int) ([]securitysvc.RequestFetch, error) {
+	rows, err := a.s.FetchByRequestID(ctx, id, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]securitysvc.RequestFetch, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, securitysvc.RequestFetch(r))
+	}
+	return out, nil
+}
+
+// guardMarks 让防御中心按订阅水印标记查回账号：标记由订阅模块按凭据算，这里只换类型。
+type guardMarks struct{ s *subsvc.Service }
+
+func (a guardMarks) MarkOwners(ctx context.Context, text string) ([]securitysvc.MarkRef, error) {
+	owners, err := a.s.MarkOwners(ctx, text)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]securitysvc.MarkRef, 0, len(owners))
+	for _, o := range owners {
+		out = append(out, securitysvc.MarkRef{Mark: o.Mark, UserID: o.UserID, CredentialID: o.CredentialID, Revoked: o.Revoked})
+	}
+	return out, nil
+}
+
+// accessHealthAlerts 让 access 的记录器健康告警经 notify 往管理员群组排提醒（群组没配时 notify 什么都不写、返回 false）。
+// 复用 notify 的「节点类告警」通道与去重（键前缀 defense:），文案由 access 自己写。
+type accessHealthAlerts struct{ n *notifysvc.Service }
+
+// NotifyAdmins 转给 notify；两边的字段一一对应。
+func (a accessHealthAlerts) NotifyAdmins(ctx context.Context, d accesssvc.Alert) (bool, error) {
+	return a.n.NotifyAdminsDefense(ctx, notifysvc.DefenseAlert{Key: d.Key, Title: d.Title, Server: d.Server, Detail: d.Detail, Advice: d.Advice,
+		Source: notifysvc.AlertSourceAccess, Severity: notifysvc.AlertCritical})
+}
+
+var _ accesssvc.AlertSender = accessHealthAlerts{}
+
+// ownerChain 给 IP 画像的「归属单位」做分层：纯真库优先（IPv4，中文单位名更准），没有结果再用外部库的 AS 组织名。
+// 只用于展示，不参与判定。
+type ownerChain struct {
+	q   *qqwry.DB
+	ext *geoip.External
+}
+
+func (o ownerChain) Lookup(addr netip.Addr) string {
+	s, _ := o.LookupWithSource(addr)
+	return s
+}
+
+// LookupWithSource 同 Lookup，另外说明来自哪一路：纯真库还是补漏的外部库（IP 情报页要标出来，对账时分得清）。
+func (o ownerChain) LookupWithSource(addr netip.Addr) (string, string) {
+	if o.q != nil {
+		if s := o.q.Lookup(addr); s != "" {
+			return s, securitysvc.OwnerFromQQWry
+		}
+	}
+	if s := o.ext.Lookup(addr).Org; s != "" {
+		return s, securitysvc.OwnerFromFallback
+	}
+	return "", ""
+}
+
+var _ securitysvc.OwnerSourceLookup = ownerChain{}
+
+// guardGeo 把 geoip.Resolver 包成 guard 画像要的归属地查询。
+type guardGeo struct{ r *geoip.Resolver }
+
+func (g guardGeo) Lookup(addr netip.Addr) securitysvc.GeoView {
+	l := g.r.Lookup(addr.String())
+	return securitysvc.GeoView{Country: l.Country, Region: l.Region, City: l.City, ISP: l.ISP, Display: l.Display}
+}
+
+// supportAttachmentAlerts 让工单附件对账在字节表超标时经 notify 进告警中心（每天一条）。
+type supportAttachmentAlerts struct{ n *notifysvc.Service }
+
+// AttachmentStorageHigh 实现 supportsvc.AttachmentAlerts。
+func (a supportAttachmentAlerts) AttachmentStorageHigh(ctx context.Context, bytes int64) error {
+	return a.n.RaiseStorageAlert(ctx, bytes, time.Now().UTC().Format("20060102"))
+}
+
+var _ supportsvc.AttachmentAlerts = supportAttachmentAlerts{}
+
+// accessSwitchListener 接 settings 的开关变更：访问留证开关切换提交后，让节点会话按新值重新协商 access_v1
+// （打开后已连着的节点马上开始上传，关掉后停止上传）。只有 serve 装配了会话管理，worker 里 node 什么也不做。
+type accessSwitchListener struct{ node *nodesvc.Service }
+
+// SwitchChanged 实现 settingssvc.SwitchChangeListener。
+func (a accessSwitchListener) SwitchChanged(_ context.Context, code string, enabled bool) {
+	if code == settingssvc.SwitchSecurityAccessEvidence {
+		a.node.RenegotiateAccess(enabled)
+	}
+}
+
+var _ settingssvc.SwitchChangeListener = accessSwitchListener{}

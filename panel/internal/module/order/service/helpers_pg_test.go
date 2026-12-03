@@ -279,16 +279,16 @@ func (e *env) mkUser(t *testing.T, ctx context.Context) uuid.UUID {
 	return id
 }
 
-// asUser 放入门户登录主体。
+// asUser 放入用户端登录主体。
 func asUser(ctx context.Context, user uuid.UUID) context.Context {
 	ctx = authn.With(ctx, authn.Principal{UserID: user, SessionID: "s-user", Audience: authn.AudiencePublic})
 	return reqid.With(ctx, reqid.New())
 }
 
-// asAdmin 放入后台登录主体（刚重认证过）。
+// asAdmin 放入后台登录主体。
 func asAdmin(ctx context.Context, admin uuid.UUID) context.Context {
 	ctx = authn.With(ctx, authn.Principal{
-		UserID: admin, SessionID: "s-admin", Audience: authn.AudienceAdmin, ReauthAt: time.Now(),
+		UserID: admin, SessionID: "s-admin", Audience: authn.AudienceAdmin,
 	})
 	return reqid.With(ctx, reqid.New())
 }

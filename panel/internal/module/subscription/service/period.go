@@ -22,31 +22,33 @@ func AddInterval(from time.Time, interval string, count int) time.Time {
 	if count <= 0 {
 		count = 1
 	}
+	return shiftInterval(from, interval, count)
+}
+
+// shiftInterval 按计费周期推进 n 期，n 为负往回推。
+func shiftInterval(from time.Time, interval string, n int) time.Time {
 	switch interval {
 	case "day":
-		return from.AddDate(0, 0, count)
+		return from.AddDate(0, 0, n)
 	case "week":
-		return from.AddDate(0, 0, 7*count)
+		return from.AddDate(0, 0, 7*n)
 	case "month":
-		return from.AddDate(0, count, 0)
+		return from.AddDate(0, n, 0)
 	case "quarter":
-		return from.AddDate(0, 3*count, 0)
+		return from.AddDate(0, 3*n, 0)
 	case "year":
-		return from.AddDate(count, 0, 0)
+		return from.AddDate(n, 0, 0)
 	case "one_time":
-		return from.AddDate(100, 0, 0)
+		return from.AddDate(100*n, 0, 0)
 	default:
-		return from.AddDate(0, count, 0)
+		return from.AddDate(0, n, 0)
 	}
 }
 
-// permanentHorizon 是判断「永久」的门槛：期末离开通超过 50 年就当作远期哨兵（AddInterval 的 one_time 加 100 年）。
-const permanentHorizon = 50
-
-// IsPermanent 判断期末是不是一次性套餐「永久」的远期哨兵（晚于现在 + 50 年；哨兵是开通时 + 100 年，
-// 留出的余量让判断与时钟无关）。订阅上不另存「永久」，显示与叠加都靠它判断。
-func IsPermanent(end time.Time) bool {
-	return end.After(time.Now().AddDate(permanentHorizon, 0, 0))
+// PermanentFor 报告这个价格买下的是不是永久：一次性价没有有效天数。永久订阅的期末落在 AddInterval 的远期哨兵（开通时 + 100 年），
+// 订阅上用 permanent 列另存这个事实（00139），不再靠「期末离现在超过 50 年」去猜。
+func PermanentFor(p PriceSnapshot) bool {
+	return p.Interval == "one_time" && (p.ValidityDays == nil || *p.ValidityDays <= 0)
 }
 
 // PeriodEndFor 是从 start 开一整期的期末：一次性价有天数时 start + N 天，没有天数（永久）时落远期哨兵；
@@ -58,11 +60,24 @@ func PeriodEndFor(start time.Time, p PriceSnapshot) time.Time {
 	return AddInterval(start, p.Interval, p.IntervalCount).Truncate(time.Microsecond)
 }
 
-// StackEnd 是一次性套餐叠加后的期末：原来已永久或新价永久 → 永久哨兵（从 now 起）；
-// 否则 max(原期末, now) + N 天。
-func StackEnd(oldEnd, now time.Time, p PriceSnapshot) time.Time {
-	if IsPermanent(oldEnd) || p.ValidityDays == nil || *p.ValidityDays <= 0 {
-		if IsPermanent(oldEnd) {
+// PeriodStartFor 是 PeriodEndFor 的反推：期末为 end 的一整期从哪天起（往回推一期）。月末进位时（1 月 31 日 + 1 月 = 3 月 3 日）
+// 反推不回原处，只给估算用。
+func PeriodStartFor(end time.Time, p PriceSnapshot) time.Time {
+	if p.Interval == "one_time" && p.ValidityDays != nil && *p.ValidityDays > 0 {
+		return end.AddDate(0, 0, -*p.ValidityDays).Truncate(time.Microsecond)
+	}
+	count := p.IntervalCount
+	if count <= 0 {
+		count = 1
+	}
+	return shiftInterval(end, p.Interval, -count).Truncate(time.Microsecond)
+}
+
+// StackEnd 是一次性套餐叠加后的期末：原来已永久或新价永久 → 永久哨兵（原来已永久保持原期末，否则从 now 起）；
+// 否则 max(原期末, now) + N 天。叠加后是否永久见 StackPermanent。
+func StackEnd(oldEnd time.Time, oldPermanent bool, now time.Time, p PriceSnapshot) time.Time {
+	if oldPermanent || PermanentFor(p) {
+		if oldPermanent {
 			return oldEnd
 		}
 		return AddInterval(now, "one_time", 1).Truncate(time.Microsecond)
@@ -72,6 +87,11 @@ func StackEnd(oldEnd, now time.Time, p PriceSnapshot) time.Time {
 		base = now
 	}
 	return base.AddDate(0, 0, *p.ValidityDays).Truncate(time.Microsecond)
+}
+
+// StackPermanent 是叠加之后订阅是不是永久：原来已永久，或叠加的价格永久。
+func StackPermanent(oldPermanent bool, p PriceSnapshot) bool {
+	return oldPermanent || PermanentFor(p)
 }
 
 // CycleLength 是从 from 起一个计费周期的长度。
@@ -138,7 +158,7 @@ func NextCycleEnd(start, subEnd time.Time, interval string, count int) time.Time
 	return next
 }
 
-// RenewUntil 算门户「续一期到哪天」：没到期从到期接，否则从 now 起。
+// RenewUntil 算用户端「续一期到哪天」：没到期从到期接，否则从 now 起。
 func RenewUntil(periodEnd, now time.Time, interval string, count int) time.Time {
 	base := now
 	if periodEnd.After(now) {

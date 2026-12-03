@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"errors"
+	"github.com/aegispanel/nodeagent/kernel/transport/reality"
 	"io"
 	"net"
 	"reflect"
@@ -277,7 +278,10 @@ func TestVMessAcceptLoopServesConnAfterEMFILE(t *testing.T) {
 		t.Fatalf("Close 应关掉会话连接，实际 %v", err)
 	}
 	select {
-	case <-closed:
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("Close 返回错误：%v", err)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Close 没有返回")
 	}
@@ -290,8 +294,17 @@ func TestVMessAcceptLoopServesConnAfterEMFILE(t *testing.T) {
 // 入站永久停止接客；现在 EMFILE 之后照常 Accept，只有 Close 让它停。
 func TestRealityListenerSurvivesEMFILE(t *testing.T) {
 	inner := newScriptedListener(nil, acceptStep{err: emfileErr}, acceptStep{err: emfileErr}, acceptStep{err: emfileErr})
-	l := &RealityListener{inner: inner, conns: make(chan net.Conn), done: make(chan struct{})}
-	go l.acceptHandoff()
+	var key [32]byte
+	var shortID [8]byte
+	l, err := reality.ListenOn(inner, "tcp", RealityServerConfig{
+		Dest:        "127.0.0.1:1",
+		ServerNames: map[string]bool{"example.com": true},
+		PrivateKey:  key[:],
+		ShortIDs:    map[[8]byte]bool{shortID: true},
+	}, nil, realityHost{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	accepted := make(chan error, 1)
 	go func() {
 		_, err := l.Accept()
@@ -336,7 +349,10 @@ func TestVMessMKCPStartsAndCloses(t *testing.T) {
 	closed := make(chan error, 1)
 	go func() { closed <- adapter.Close() }()
 	select {
-	case <-closed:
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("vmess mKCP 入站 Close 返回错误：%v", err)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("vmess mKCP 入站 Close 没有返回")
 	}

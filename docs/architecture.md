@@ -40,6 +40,8 @@
 | `serve` | public HTTP（缺省 127.0.0.1:9000）、admin HTTP（127.0.0.1:9001）、节点 gRPC（公网端口，缺省 `:9443`）；SSE hub；节点会话管理；心跳合并；pprof 只监听回环 |
 | `worker` | asynq Server 和 Scheduler，跑第 12 节的全部任务 |
 | `migrate up / down / status` | goose；使用迁移专用 DSN（表属主角色）；`down` 回退一个版本 |
+| `migrate manifest` | 打印内嵌迁移的清单（版本、文件名、sha256），不连库；随发布包附一份 `deploy/MIGRATE-MANIFEST` |
+| `migrate verify` | 只读对账：库里已执行的每个迁移都要在账表 `pandora_migrations.ledger` 上、且与本程序的同一份；`up` / `down` 执行前同样对账（RUNBOOK 第 23 章） |
 | `admin …` | 原 adminctl：create、reset-password、grant、revoke、list、has-admin；口令只从 stdin 读 |
 | `backup …` | 原 backup-webdav：dir、seal-local、verify-local-seal、webdav-upload、init-signing-key、verify-manifest，供备份脚本调用；使用自己的最小配置加载器，不读完整的 viper 配置、不连库 |
 
@@ -112,7 +114,7 @@ nodeapi/                         buf 生成的 Go 代码，单独的 Go module�
 
 ### 3.3 事务
 
-- `pkg/tx.Manager.Do(ctx, func(ctx) error)` 开事务，把 `*gorm.DB` 放进 ctx；repo 一律通过 `db.From(ctx)` 取连接。这样同一个 ctx 里跨模块调 service 也在同一个事务里。
+- `pkg/tx.Manager.Do(ctx, func(ctx) error)` 开事务，把 `*gorm.DB` 放进 ctx；repo 一律通过 `db.DB.Conn(ctx)` 取连接（`panel/internal/pkg/db/db.go`）。这样同一个 ctx 里跨模块调 service 也在同一个事务里。
 - 事务边界只在 service 的公开方法上。被别的 service 调用的方法不再自己开事务，而是加入调用方的事务（`Do` 发现 ctx 里已有事务就直接复用）。
 - 提交后的动作用 `tx.AfterCommit(ctx, fn)` 登记，包括发事件、入队任务、Kick 投递；回滚时丢弃。
 - 隔离级别缺省 READ COMMITTED，加显式行锁（`FOR UPDATE`、`SKIP LOCKED`）。不再缺省走 SERIALIZABLE 和带闸重试。
@@ -120,7 +122,7 @@ nodeapi/                         buf 生成的 Go 代码，单独的 Go module�
 ### 3.4 GORM 用法
 
 - 不用 AutoMigrate；不用 `Save`（它写全部列）。更新一律用 `Model(...).Select(列...).Updates(...)` 或 `UpdateColumn`。
-- 每次调用都带 `WithContext`（`db.From(ctx)` 已经带上）。
+- 每次调用都带 `WithContext`（`db.DB.Conn(ctx)` 已经带上）。
 - 打开 `TranslateError: true`，唯一约束冲突在 repo 里映射成领域错误。
 - 复杂的读用 `Raw` 加命名参数，SQL 只写在 repo 里。
 - 关联只在需要时 `Preload`，列表页禁止逐行查（N+1）；需要的时候由属主模块提供批量读接口。
@@ -137,22 +139,27 @@ nodeapi/                         buf 生成的 Go 代码，单独的 Go module�
 | 模块 | 拥有的表 | 说明 |
 |---|---|---|
 | identity | users、user_passwords、user_groups、registration_sessions、verification_codes、invite_codes、referrals、referral_changes（视图 effective_referrals）、user_generation_jobs | 注册、口令、用户资料、批量建用户、注销。user_groups 从 adminops 收回来；referrals 在注册时写入、只追加，后台改邀请人追加到 referral_changes，「当前邀请人」一律读 effective_referrals（每人取最新一条改动，没有改动取注册时的），佣金模块调 identity 读 |
-| auth | admins（管理员名单）；Redis 里的会话、refresh、快捷登录 | 登录、刷新、登出、重认证、管理员授予与取消、最后一个管理员保护。原 sessions、refresh_tokens、quick_login_tokens 三张表不再建 |
+| auth | admins（管理员名单）；Redis 里的会话、refresh、快捷登录 | 登录、刷新、登出、管理员授予与取消、最后一个管理员保护。原 sessions、refresh_tokens、quick_login_tokens 三张表不再建 |
 | settings | settings（键值加类型化访问器）、feature_switches | 原 system_settings 和 tenants.settings 合到这里。各模块通过 settings service 的类型化方法读写自己那组键（如 `settings.Commission()`） |
 | catalog | plans（含类型 kind、流量重置价与次数上限）、plan_visible_groups、plan_versions、prices（含一次性的有效天数）、entitlements、quota_definitions、plan_node_pools（按套餐绑定线路，改动立即生效） | 套餐只分订阅（按时间）与一次性（按流量）两类（00056）；没有库存、限购、流量包 |
-| order | orders、order_items、order_reservations、order_reservation_events | 下单、报价、结算编排、预留与释放（预留只管券占用与余额冻结）；订单种类含一次性叠加 stack（00052） |
+| order | orders、order_items、order_reservations、order_reservation_events、order_node_periods | 下单、报价、结算编排、预留与释放（预留只管券占用与余额冻结）；订单种类含一次性叠加 stack（00052） |
 | payment | payment_providers、payment_intents、payments、payment_events、late_payment_cases | 渠道适配、回调、查单、挂账。adminops 那套渠道写法删掉 |
 | ledger | ledger_accounts、ledger_transactions、ledger_entries、balance_holds | 记账、余额、冻结、调账 |
 | promo | coupons、coupon_plans、coupon_redemptions | 优惠券（会员折扣与券的限定周期已在 00054 删除） |
 | commission | commission_entries、withdrawals、commission_transfers、commission_user_overrides、commission_forfeitures | 佣金计提（订单结算时经 order 的 PaidHook；可开三级分销，每级一条条目）、解冻、提现审核与打款、转余额（提现关闭时解冻后自动转）、按用户单独的比例与计佣范围。commission_transfers 记每笔佣金转余额，与账本的 commission_to_balance 交易一一对应，自动转的带 entry_id；账号注销时（identity 经端口在同一事务里调）作废名下冻结、待复核的条目，驳回在途提现，剩下的可提现佣金作废并记进 commission_forfeitures；可用佣金按本模块的表算（已解冻 − 未驳回的提现 − 已转余额 − 注销作废） |
+| reseller | reseller_applications、resellers | 分销中心：申请审核、分销商与专属折扣、品牌名；批量开、续、销毁退款走 order（分销单 channel = reseller，只用余额），订阅列表与换链接走 subscription，设置在 settings 的 reseller 组 |
 | giftcard | gift_card_templates、gift_card_prizes、gift_card_codes、gift_card_redemptions、gift_card_batches | 发放调 subscription、ledger 的 service |
 | subscription | subscriptions、subscription_events、subscription_credentials、quota_balances（含本期赠送 bonus_value，00053）、traffic_reset_logs、subscription_usage_daily、subscription_fetch_log、subscription_trials、subscription_domain_groups、subscription_domains、subscription_domain_group_user_groups（订阅域名分组，00048） | 状态口径（生效、可救回、已停用）只在这里定义；节点上报的扣量调它的批量扣量方法 |
-| node | servers、nodes、node_pools、node_pool_user_groups、node_ca（面板 CA）、server_identities、bootstrap_tokens、node_outbounds、node_routes、route_groups、route_group_members、node_traffic_reports、node_traffic_hourly、node_user_traffic_hourly、node_metrics、node_alive_ips、node_relays（中转节点，00045）、node_ech_keys（ECH 密钥，00045）、server_upgrades（在线升级任务，00060） | 后台编排、gRPC 会话、接入、流量入账（入账后调 subscription 扣量）。设计里的 node_configs、node_config_applications、node_user_traffic_daily、node_tasks 没有建：配置文档每次由节点与路由表现算，应用结果按会话回执记在 nodes 上，小时汇总在入账时同事务写 |
+| node | servers、server_identities、server_instances、server_instance_nodes、server_peer_loss_hourly、bootstrap_tokens、nodes、node_pools、node_pool_members、node_pool_user_groups（界面叫权限组）、node_outbounds、node_routes、route_groups、route_group_members、node_metrics、node_relays（中转节点，00045）、node_ech_keys（ECH 密钥，00045）、node_self_certs、node_cover_hosts、chain_groups、chain_members、chain_member_usage_hourly（链式组）、ip_intel_datasets、ip_intel_status | 后台编排、gRPC 会话、接入、流量上报的入口与重试（入账本身在 usage）。设计里的 node_configs、node_config_applications、node_user_traffic_daily、node_tasks 没有建：配置文档每次由节点与路由表现算，应用结果按会话回执记在 nodes 上 |
+| fleet | node_ca（面板 CA）、server_upgrades（在线升级任务，00060） | 从 node 拆出：节点 CA、一键安装脚本与二进制分发、在线升级。与 node 只经端口互调（`fleet/service/ports.go`、`node/service/fleet_port.go`） |
+| usage | node_traffic_reports、node_traffic_report_keys、node_traffic_hourly、node_user_traffic_hourly、node_usage_daily、node_alive_ips | 从 node 拆出：流量入账（在 node 的上报事务里调 subscription 扣量）、在线 IP 与设备键、用量历史与压缩 |
+| security | guard_*（站点风控：规则、判定、命中、拉取与探测统计、内鬼账号、网关历史）、node_defense_*（节点防御：策略、规则包与签名钥、来源统计、状态） | 站点风控、人机挑战、行为评分、自动封禁、节点防御。明细见 `.agents/rules/module-security.md` |
+| access | access_daily、access_packed_daily、access_relay_daily、access_origins、access_windows、access_gaps、access_status、audit_names、audit_reports、audit_daily | 节点上报的访问留证；总开关 `security.access_evidence`，缺省关。audit_* 是分流规则审计（00178 建表、00208 加追加写守卫与清理函数；规则上的引用列 node_routes.audit_id 归 node，保存时经 access 登记审计名）：节点按（订阅, 审计编号）计命中次数上报，没有单独开关 |
 | notify | announcements、notification_templates、notification_preferences、notification_deliveries、notification_inbox、notification_events、notify_scan_cursors、telegram_bindings、telegram_bind_codes、telegram_ticket_messages | 站内信、邮件、Telegram（含管理员群组提醒与工单提醒消息映射） |
 | support | tickets、ticket_messages、ticket_macros | 工单 |
 | content | content_pages | 内容页 |
 | appearance | site_themes、site_slots | 主题和槽位 |
-| plugin | plugin_hooks、plugin_hook_deliveries | 插件钩子 |
+| webhook | plugin_hooks、plugin_hook_deliveries | Webhook（原 plugin 模块，表名沿用旧名） |
 | audit | audit_events、ip_cluster_reviews | 审计写入与查询、风控聚类复核 |
 | idempotency | idempotency_keys | Claim、Complete、Replay |
 | report | activity_daily、revenue_report_adjustments、integrity_checks | 看板、营收报表与数据巡检结果；其余数据一律调属主 service 的聚合读接口（巡检的检查也是属主 service 的只读方法） |
@@ -169,8 +176,11 @@ giftcard ─► order ─► catalog
            │  └────► subscription ─► catalog
 commission ─► order（PaidHook 与 PaidOrder 类型）, ledger, identity, settings, audit
              （order 只经 PaidHook 接口回调 commission，不 import 它，不成环）
+node ─► usage ─► subscription
 node ─► subscription, catalog, settings
-notify, support, content, appearance, plugin ─► identity, settings
+node ⇄ fleet（只经端口接口，互不 import）
+report, security ─► usage
+notify, support, content, appearance, webhook ─► identity, settings
 identity, auth ─► settings, audit
 所有模块 ─► audit, idempotency, settings（三者不依赖任何业务模块）
 ```
@@ -195,7 +205,7 @@ identity, auth ─► settings, audit
 | 每租户种子触发器 | 改成基线迁移里的普通 INSERT：降级开关、通知模板、线下收款渠道 |
 | 最后一个管理员的锁锚 | 改为 `pg_advisory_xact_lock(常量)` |
 | 运行角色 | 保留「应用角色不是超级用户、不是表属主、没有 CREATE/TEMP、search_path 固定」；去掉 BYPASSRLS 和 row_security 两项检查。迁移用单独的属主角色（不是超级用户）；保留期清理函数靠函数定义上的 `SET session_replication_role = replica` 绕开只追加守卫，这个参数要超级用户才能设，所以部署时由超级用户执行一次 `GRANT SET ON PARAMETER session_replication_role TO <属主角色>`（PG15+），P7 的初始化脚本与 CI 都按这个角色跑迁移 |
-| RLS 实际承担的安全目的 | 只有一条要换成普通做法保住：幂等键按操作者隔离，改为 `UNIQUE(scope, actor_id, key)`，repo 的查找、认领、完成都带 actor_id。用户之间的隔离本来就不靠 RLS，仍由 repo 的 `WHERE user_id = ?` 保证，门户侧 repo 方法一律把 userID 作为必传参数 |
+| RLS 实际承担的安全目的 | 只有一条要换成普通做法保住：幂等键按操作者隔离，改为 `UNIQUE(scope, actor_id, key)`，repo 的查找、认领、完成都带 actor_id。用户之间的隔离本来就不靠 RLS，仍由 repo 的 `WHERE user_id = ?` 保证，用户端侧 repo 方法一律把 userID 作为必传参数 |
 
 ### 5.2 新基线迁移
 
@@ -210,7 +220,7 @@ identity, auth ─► settings, audit
 |---|---|
 | 行级约束 | NOT NULL、CHECK（状态枚举、金额非负、订单恒等式 `payable = total − balance_applied`、`total = greatest(subtotal − discount − proration_credit, 0)`、`proration_credit` 只许 upgrade、人工单原因 ≥5 字、paid/fulfilled ⇒ paid_amount = total 且 paid_at 非空、cancelled ⇒ cancel_reason 非空、券容量、`stock_sold + stock_reserved ≤ stock_total`、`consumed_bytes ≤ granted_bytes`、佣金 `commission = trunc(trunc(base × rate_bp / 10000) × share_percent / 100)`（分级份额，未开多级时 100）、`rate_bp` 在 (0, 5000]、提现方式封闭目录、USDT 打款的流水号是交易哈希形状） |
 | 唯一与外键 | 每单一笔 order_paid / balance_hold / balance_release 的部分唯一索引，late_payment、plan_change_refund 的唯一，`UNIQUE(provider, provider_payment_id)`，`UNIQUE(provider, provider_event_id)`，`UNIQUE(order, referrer)`，每人一笔在途提现的部分唯一索引，`nodes` 端口占用唯一索引等；balance_holds 与佣金三张表引用账本交易用普通外键 `txn_id → ledger_transactions(id)` |
-| 追加写触发器 | 一个通用的 `deny_mutation()`，挂在 ledger_transactions、ledger_entries、subscription_events、order_reservation_events、各类预留流水、traffic_reset_logs、traffic_pack_transfers、gift_card_redemptions、referrals、referral_changes、subscription_trials、commission_transfers、commission_forfeitures、audit_events、node_config_applications、node_traffic_reports、node_metrics、revenue_report_adjustments、order_items；另有 `deny_delete()`，挂在 payment_events、commission_entries、withdrawals、late_payment_cases。运行角色同时收回这些表的 UPDATE/DELETE/TRUNCATE |
+| 追加写触发器 | 一个通用的 `deny_mutation()`，挂在 ledger_transactions、ledger_entries、subscription_events、order_reservation_events、各类预留流水、traffic_reset_logs、traffic_pack_transfers、gift_card_redemptions、referrals、referral_changes、subscription_trials、commission_transfers、commission_forfeitures、audit_events、node_config_applications、node_traffic_reports、node_traffic_report_keys、node_metrics、revenue_report_adjustments、order_items、order_node_periods；另有 `deny_delete()`，挂在 payment_events、commission_entries、withdrawals、late_payment_cases。运行角色同时收回这些表的 UPDATE/DELETE/TRUNCATE |
 | 账本配平 | `assert_ledger_balanced` 保留为唯一的提交时（DEFERRABLE）检查：每笔交易借贷和为 0。这是钱的底线，跨行检查写不成 CHECK |
 | 余额不透支 | 新增 CHECK：用户类科目的余额缓存不得为负（现在只靠 Go 判断） |
 | 认证材料守卫 | server_identities 的密钥字段不可改，吊销只能 active → revoked 且不可逆 |
@@ -224,7 +234,7 @@ identity, auth ─► settings, audit
 守卫以 SQL 条件更新为准：repo 的状态更新带上 `WHERE status = 旧状态`，影响 0 行就当并发冲突；库里只保留 `CHECK (status IN (…))`。只有代码里确实要按状态分支时（先判断当前状态能不能转、不能转回不同的错误），才在 service 里写一张转换表加纯函数 `CanTransition(from, to)`（现有：catalog 的套餐与价格、node 的节点与服务器、payment 的支付意图与挂账案、subscription、support、giftcard、promo、commission）；没有调用方的转换表不写。
 
 佣金的两个状态机比旧代码简化：
-- 佣金条目：pending → available（解冻）、pending → voided（复核作废，终态）。没有 reversed。需要人工复核的条目（同源、同源检查失败或未装配、解冻时待结科目余额不足）标 `review_required`，停在 pending、不参与自动解冻；后台在「待复核佣金」里处理（`POST /commission/entries/:id/review`，RequireAuth → RecentReauth，不挂幂等，只对 `status = 'pending' AND review_required` 的条目有效，否则 409）：
+- 佣金条目：pending → available（解冻）、pending → voided（复核作废，终态）。没有 reversed。需要人工复核的条目（同源、同源检查失败或未装配、解冻时待结科目余额不足）标 `review_required`，停在 pending、不参与自动解冻；后台在「待复核佣金」里处理（`POST /commission/entries/:id/review`，只挂 RequireAuth，不挂幂等，只对 `status = 'pending' AND review_required` 的条目有效，否则 409）：
   - 通过：清 `review_required`、记 `reviewed_by` / `reviewed_at`，状态仍是 pending，`review_reason` 留作历史；之后由 `commission:settle` 照常解冻（冻结期已过的下一轮就解冻）。审计 `commission.entry_approved`，原因可选。
   - 作废：同一事务里记 `commission_voided`（借 推荐人待结佣金 / 贷 平台收入 main，按来源即这条佣金唯一），条目转 voided，写 `void_txn_id`、`void_reason`（≥5 字）与复核人、复核时间。审计 `commission.entry_voided`。作废的条目不计入任何佣金汇总与概览金额。
   - 「只计首单」口径下，作废的佣金也算「已有首单」（用户 10-13 定）：被推荐人的首单佣金作废后，他的第二单不再计佣（`RefereeHasOtherEntry` 不过滤 voided）。同一单的重放防重（`OrderHasEntries`，任何一级记过就整单不再记）同样把 voided 算在内。
@@ -233,7 +243,7 @@ identity, auth ─► settings, audit
 - 多级分销（后台开关，缺省关）：先按直接邀请人的比例（含单独设置）算这一单的佣金总额，再按三级份额（百分比，合计 ≤ 100，剩余不发、站点留下）逐级向零截断到分；缺的级不分，上溯防环、最多 3 级。单独比例设成 0 的人在哪一级都不拿，跳过他继续往上。每级一条条目（`UNIQUE (order_id, level)`），各自冻结、同源复核（受益人对购买人）、作废，互不影响。
 - 提现：requested → approved / rejected，approved → paid。没有 reviewing、processing、failed、returned；只有打款这一步记账（commission_paid）。提现方式 `method` 是封闭目录（alipay / wechat / bank / paypal / usdt_trc20 / usdt_erc20 / usdt_bep20；迁移前的旧申请是 other，只显示），后台设白名单（缺省只开 alipay）。USDT 打款时流水号是链上交易哈希，可选记实付 USDT 数量（只记录）；面板不发起任何链上转账。
 - 提现关闭（后台开关，缺省开）：
-  - 门户不显示提现，申请提现回 `ErrWithdrawDisabled`。`commission:settle` 解冻时给条目挂 `auto_transfer_due`，解冻提交后再逐条在单独的事务里转入余额（先拿用户咨询锁，一笔分录同时锁可提现与余额；同手动转余额的记账路径），转失败的下一轮重试，提现重新打开后只清标记不转；`commission_transfers.entry_id` 唯一保证只转一次，审计 `commission.auto_transferred_to_balance`。关闭前已解冻的部分不自动转，由用户自己转。
+  - 用户端不显示提现，申请提现回 `ErrWithdrawDisabled`。`commission:settle` 解冻时给条目挂 `auto_transfer_due`，解冻提交后再逐条在单独的事务里转入余额（先拿用户咨询锁，一笔分录同时锁可提现与余额；同手动转余额的记账路径），转失败的下一轮重试，提现重新打开后只清标记不转；`commission_transfers.entry_id` 唯一保证只转一次，审计 `commission.auto_transferred_to_balance`。关闭前已解冻的部分不自动转，由用户自己转。
   - 白名单照旧管着，所以关着提现时后台也不能把方式全部取消。
 
 ---
@@ -256,6 +266,8 @@ identity, auth ─► settings, audit
 | R12 | 金额小数位只在 `pkg/money` 一处定义；去掉写死的 `/100` |
 
 订单减免的先后（xb-order，照 Xboard）：小计是 catalog 取到的价格档单价；减优惠券（不超过小计），再减换套餐剩余价值，得到总额；最后余额抵扣与零头免除。`discount_amount` 记券（10-16 起没有用户组专属价与会员折扣）。流量重置单例外：永远按原价收，不收券（用户 10-14 定，库约束 `orders_traffic_reset_no_discount`）。
+
+分销销毁退款（order 的 `resellerDestroyRefund`，用户 11-30 定）：客户还没用过（待激活）原数退回；永久且不限流量的一次性套餐按比例折时时间比与流量比都恒为 1，所以改成激活后 7 天内全退、到 7 天整及以后不退；其余（含永久但限流量、不限流量但有天数）与换套餐同一份折算，按剩余时间与剩余流量取少，永久限流量的流量用光就退 0。规则要让分销商看得到：用户端 `GET /v1/me/reseller/subscriptions/:id/destroy-preview` 返回规则（`flat_window` / `prorated`）、预计退款与 7 天窗口还剩多久，金额与销毁实退走同一个函数。
 
 计费周期加月用 Go 的 `AddDate`（1 月 31 日加一个月得到 3 月 3 日）。周期计算只在 Go 里做，不挪进 SQL，以免两边口径不一致。
 
@@ -280,7 +292,7 @@ identity, auth ─► settings, audit
 | 算法 | `WithValidMethods([]string{"HS256"})`；header 带 `typ=at+jwt` 和 kid |
 | 密钥 | public、admin 各一组，至少 32 字节，两组必须不同；每组可以有多把（按 kid），旧钥只验不签，用于轮换 |
 | 选钥 | keyfunc 按**路由组**选本域的密钥集，再按 kid 查找；找不到就拒绝，不信任 header 里的其他字段 |
-| 声明 | sub（uid）、sid、aud（public/admin）、iss（pandora-public/pandora-admin）、iat、exp、amr。去掉 tid、did、knd；重认证时间 rat 不再放在令牌里，改记在会话里 |
+| 声明 | sub（uid）、sid、aud（public/admin）、iss（pandora-public/pandora-admin）、iat、exp、amr。去掉 tid、did、knd |
 | 有效期 | 15 分钟（可配，1 分钟到 1 小时） |
 | 校验 | `WithExpirationRequired`、`WithIssuedAt`、`WithAudience`、`WithIssuer`，leeway 为 0；exp 的边界在测试里钉住 |
 
@@ -288,14 +300,14 @@ identity, auth ─► settings, audit
 
 | 键 | 类型 | 内容 | 过期 |
 |---|---|---|---|
-| `sess:{sid}` | hash | uid、aud、amr、created_at、last_seen、reauth_at、abs_exp、ua、ip_hash、rt_cur、rt_prev、rt_rotated_at、epoch | EXPIREAT abs_exp |
+| `sess:{sid}` | hash | uid、aud、amr、created_at、last_seen、abs_exp、ua、ip_hash、rt_seed、rt_cur、rt_prev、rt_rotated_at、epoch | EXPIREAT abs_exp |
 | `usess:{uid}` | set | 该用户的全部 sid | 跟随最长的会话 |
 | `uepoch:{uid}` | string | 凭据纪元；改密、重置、停用、授予或取消管理员时 INCR | 不过期 |
 | `ql:{sha256}` | string | 快捷登录：源 sid、uid | 60 秒，消费时 GETDEL |
 
-- 每个请求的验证：解析 JWT（0 次往返），再用一个 Lua 脚本一次完成三件事：读会话、核对 uid/aud/abs_exp/epoch、按 5 分钟节流更新 last_seen（1 次 Redis 往返）。门户与后台鉴权都从 1 次 DB 往返变成 1 次 Redis 往返（后台不分权限，不再每请求查库）。
+- 每个请求的验证：解析 JWT（0 次往返），再用一个 Lua 脚本一次完成三件事：读会话、核对 uid/aud/abs_exp/epoch、按 5 分钟节流更新 last_seen（1 次 Redis 往返）。用户端与后台鉴权都从 1 次 DB 往返变成 1 次 Redis 往返（后台不分权限，不再每请求查库）。
 - 会话状态不在 PG 里留副本。登录、登出、踢人、刷新重放这些事件写进审计。
-- 会话寿命：门户 30 天；后台绝对寿命 7 天、空闲 2 小时失效（Q4），空闲按 last_seen 判断。
+- 会话寿命：用户端 30 天；后台绝对寿命 7 天、空闲 2 小时失效（Q4），空闲按 last_seen 判断。
 
 ### 8.3 refresh
 
@@ -307,7 +319,7 @@ identity, auth ─► settings, audit
 | 宽限 | 30 秒内拿 rt_prev 来的请求（多标签页同时刷新，或轮换的响应没送到浏览器：关页、F5、断网、前端超时放弃）：不改任何状态，发新的 access，并把当前那一枚 cookie 原样再发一遍（由上一代的代数重算出来，Redis 里不存明文）。偷到上一枚的人在宽限内拿到的是与合法用户同一枚 |
 | 重放 | 先核真伪：值不是本服务给这个 sid 这一代签发的，只回 401，不吊销——sid 不保密（JWT 明文、审计、会话列表），按「对不上就吊销」任何拿到 sid 的人都能踢掉别人。真值里：超出宽限还拿上一代、或拿更早的任一代（会话已被别人往前轮换过，哪怕连换了几次）：吊销整个会话，审计记 `session.refresh_reuse`（记 anonymous，会话主人放资源），回 401。所以同一枚落在两个人手里，谁先轮换，另一方过了宽限再用（或对方又轮换过一次后再用）就判重放；宽限内再用只会拿回同一枚。退出（logout）凭本会话任一代真值都吊销整条会话 |
 | CSRF | cookie 只在 refresh 和 logout 两个接口上读；SameSite=Strict，再加 Go 标准库的 `http.CrossOriginProtection` 做来源检查。下发 cookie 的登录、快捷登录也挂同一个来源检查（防登录 CSRF：跨站 text/plain 表单能拼出合法 JSON，把受害者浏览器登进攻击者账号） |
-| 刷新不续 rat | 新 access 沿用会话里的 amr；重认证时间只由 reauth 接口改写 |
+| 刷新不改 amr | 新 access 沿用会话里的 amr |
 
 ### 8.4 吊销
 
@@ -315,7 +327,7 @@ identity, auth ─► settings, audit
 |---|---|
 | 登出 | DEL `sess:{sid}`、SREM `usess`；清 cookie；审计 |
 | 改密、重置、停用、授予或取消管理员 | 业务事务里先在 Redis 吊销会话（Redis 失败就回滚事务，回 503）；提交后再扫一遍，防止提交前新建的会话漏网；INCR `uepoch:{uid}`，堵住登录与改密之间的竞态（登录建会话前比对纪元） |
-| 门户改密 | 保留当前会话，吊销其余会话（产品语义不变） |
+| 用户端改密 | 保留当前会话，吊销其余会话（产品语义不变） |
 | SSE | 吊销时向 `rt:sess:{sid}` 发布消息，SSE 处理器订阅这个频道，收到就关流 |
 
 ### 8.5 Redis 不可用
@@ -324,9 +336,9 @@ identity, auth ─► settings, audit
 
 ### 8.6 保留的语义
 
-- public 与 admin 两个域互不相通；管理员不能登录门户（403，提示去后台登录入口）；不是管理员的账号（含被取消的）登后台时，返回与口令错误相同的 401，也计失败次数（IAM-006）；用户不存在时用 DummyVerify 对齐耗时。
+- public 与 admin 两个域互不相通；管理员不能登录用户端（403，提示去后台登录入口）；不是管理员的账号（含被取消的）登后台时，返回与口令错误相同的 401，也计失败次数（IAM-006）；用户不存在时用 DummyVerify 对齐耗时。
 - Argon2id 参数不变，事务外计算哈希，public 与 admin 各一个并发闸。
-- 重认证窗口 15 分钟，排在幂等之前；reauth 接口改写会话里的 reauth_at（现在不写），并且按 audience 校验会话（现在不校验）。
+- 后台没有「操作前再输一次口令」这一层（11-30 定彻底删除，不加回来）：后台写只要有效的后台会话，破坏性操作的确认在前端。
 - 登录限流改为 Strict（Redis 故障时回 503）；同一账号 15 分钟内失败 10 次暂停 15 分钟（Q7），计数放 Redis，按账号跨两个域共用（`lf:{uid 或邮箱哈希}`）；先占名额再验口令（并发请求不能绕过上限），成功清零，结论不明（繁忙、内部错）退回名额。
 - 登录失败、刷新重放这类失败事件的审计记 anonymous：被撞账号放资源（user），audience 放 data，不把它记成操作者。
 - 后台空闲 2 小时：服务端按 last_seen 判断；后台页面有定时轮询，所以前端另记用户操作，2 小时无操作主动登出（服务端空闲判断兜底关掉的标签页）。
@@ -348,12 +360,12 @@ identity, auth ─► settings, audit
 后台权限只分有和没有（用户 2026-10-12 定，Q8）：没有角色分级、权限码、临时提权，管理员之间对等。
 
 - 表：只有 `admins(user_id PK → users ON DELETE RESTRICT（删账号前先取消管理员）, granted_by → users ON DELETE SET NULL, created_at)`，属 auth。「管理员」= 在这张表里且 `users.status = 'active'`。
-- 登录：后台登录只接受管理员；不是管理员与口令错完全一样（401，计失败次数，IAM-006）。管理员用正确口令登门户回 403。
+- 登录：后台登录只接受管理员；不是管理员与口令错完全一样（401，计失败次数，IAM-006）。管理员用正确口令登用户端回 403。
 - 路由：后台所有业务路由只挂 `RequireAuth`（后台引擎上有效的后台会话就是管理员），不再有缺权限回 404 这一层，也不每请求查库。`app` 的 `TestAdminRoutesRequireLogin` 匿名打遍后台路由（登录、续期、登出、探活除外），漏挂即红。
 - 续期兜底：后台 refresh 时再查一次「在名单里且 active」，不是就删会话回 401。吊销万一漏了（如提交后补扫失败），最坏窗口也只是一个 access 寿命（15 分钟）。
-- 授予与取消只有 `pandora admin create / grant / revoke`（幂等：已是 / 已不是管理员时直接成功、不写审计），审计动作 `admin.admin_granted` / `admin.admin_revoked`（10-14 起；之前叫 `adminctl.*`，开发库里的旧行在访问记录里归「其他」，没有生产数据，不做数据迁移）。授予时同事务吊销门户会话并推进纪元；取消时同事务吊销后台会话，提交后再补扫一遍，所以取消在下一个请求就生效。
+- 授予与取消只有 `pandora admin create / grant / revoke`（幂等：已是 / 已不是管理员时直接成功、不写审计），审计动作 `admin.admin_granted` / `admin.admin_revoked`（10-14 起；之前叫 `adminctl.*`，开发库里的旧行在访问记录里归「其他」，没有生产数据，不做数据迁移）。授予时同事务吊销用户端会话并推进纪元；取消时同事务吊销后台会话，提交后再补扫一遍，所以取消在下一个请求就生效。
 - 管理员集合的所有变动（授予、取消、停用或封禁管理员）先取同一把事务级咨询锁；取消或停用后没有可登录的管理员时拒绝（409）：取消是先查后删，被拒时什么都没改。
-- identity 经 `StaffGuard.IsStaff`（在名单里，不看状态）给管理员定 12 位口令、拦门户自助找回密码；后台替人改状态、重置口令不做越级检查，只保留「不能对自己」与最后一个管理员保护。
+- identity 经 `StaffGuard.IsStaff`（在名单里，不看状态）给管理员定 12 位口令、拦用户端自助找回密码；后台替人改状态、重置口令不做越级检查，只保留「不能对自己」与最后一个管理员保护。
 - `pandora admin reset-password` 成功后清掉该账号的登录失败计数，运维重置口令后立刻能登。
 
 ---
@@ -362,7 +374,7 @@ identity, auth ─► settings, audit
 
 | 项 | 做法 |
 |---|---|
-| 框架 | gin。public 和 admin 各一个 `gin.Engine`；中间件链：reqid → 访问日志 → 恢复 → 安全头 → 超时 → 鉴权 → 域守卫 → 限流 → 路由级（登录要求、重认证、开关、幂等） |
+| 框架 | gin。public 和 admin 各一个 `gin.Engine`；中间件链（`panel/internal/app/serve.go` 的 `newEngine`，与 `.agents/rules/panel-http.md` 同一份）：reqid → 运维标记 → 访问日志 → 指标 → 恢复 → 错误信封 → 安全头 → 并发闸 → 超时 → 引擎专属（admin 先只读门 AdminWritesGate）→ 鉴权 → 域守卫 → 路由级（登录要求、限流、开关、幂等；限流挂在各路由上，不是引擎级） |
 | req_id | 接受合法 UUID 形式的 `X-Request-ID`，否则生成 UUIDv7；写进 ctx、响应头、zap 字段、错误信封、gRPC metadata（`x-request-id`）、asynq 任务载荷（`req_id`）、审计行 |
 | 成功响应 | 直接返回 DTO（与现在相同，不包信封） |
 | 错误 | 一个 `errs.Error{Code, Status, Message, Fields}`。service 返回它或领域错误，handler 用 `c.Error(err)` 交给错误中间件统一写 `{"error":{code,message,fields?,request_id?}}`。未知错误一律回 500 `internal_error`，原因只写日志。Go 的码表与前端的 `SERVER_ERROR_CODES` 由 `errs` 包的 `TestServerErrorCodesMatchFrontend` 对齐 |
@@ -371,9 +383,9 @@ identity, auth ─► settings, audit
 | 请求体 | 上限 1 MiB；`DisallowUnknownFields` |
 | 分页 | `limit` / `offset`，统一由 `pkg/pagination.Parse(c, 缺省值, 上限)` 解析；各接口的缺省值和上限保持现状 |
 | 幂等 | 中间件只读 `Idempotency-Key` 头，调 idempotency service 认领；需要在业务事务内完成的接口（下单、续费、换套餐、充值、流量包、工单等），service 在同一个事务里完成认领，并绑定到订单。重放规则、409 两种码、租约 5 分钟都不变；新增 `retention:idempotency` 清理任务 |
-| 限流 | go-redis/redis_rate（GCRA）。维度保持现状；普通层 Redis 故障时放行，Strict 层回 503；拒绝回 429 并带 `Retry-After`。门户全局层有 IP 与 /24 两个维度，比现在多 1 次 Redis 往返，接受这个代价，换来不再维护自写的 Lua |
+| 限流 | go-redis/redis_rate（GCRA）。维度保持现状；普通层 Redis 故障时放行，Strict 层回 503；拒绝回 429 并带 `Retry-After`。用户端全局层有 IP 与 /24 两个维度，比现在多 1 次 Redis 往返，接受这个代价，换来不再维护自写的 Lua |
 | 开关 | feature_switches 进程内缓存 3 秒，变更后经 Redis 失效；只读模式（AdminWritesGate）语义不变 |
-| SSE | 门户与后台各一条 `GET /v1/events`（`retry`、25 秒心跳）。P6 实现：事件只说「什么变了」（topic 加定位信息，如 `orders.changed`、`ticket.updated`），前端收到后自己拉；由各属主模块在事务提交后经 Redis 发布。频道去掉租户段：`rt:public`、`rt:user:{id}`、`rt:admin`（工单事件按工单主人发到用户频道，不单设 `rt:ticket:{id}`）；会话吊销经 `rt:sess:{sid}` 关流，连接寿命不超过访问令牌 |
+| SSE | 用户端与后台各一条 `GET /v1/events`（`retry`、25 秒心跳）。P6 实现：事件只说「什么变了」（topic 加定位信息，如 `orders.changed`、`ticket.updated`），前端收到后自己拉；由各属主模块在事务提交后经 Redis 发布。频道去掉租户段：`rt:public`、`rt:user:{id}`、`rt:admin`（工单事件按工单主人发到用户频道，不单设 `rt:ticket:{id}`）；会话吊销经 `rt:sess:{sid}` 关流，连接寿命不超过访问令牌 |
 | 订阅链接 | `GET /{prefix}/{token}` 管线不变（格式判断、诱饵 404、响应头）；渲染逻辑从 handler 挪进 subscription service |
 | 访问日志 | 只记路由模板（`c.FullPath()`）、状态码、耗时、req_id。设计里的「每个请求的 DB 和 Redis 往返次数」（GORM 回调、go-redis hook）还没有做 |
 
@@ -480,6 +492,7 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | `devices:strict` | `@every 1m`（strict 设备数限制：周期重判在线设备超限的订阅，从名单里摘掉或放回） | 30s | low |
 | `identity:generate_users` | 建 job 的事务提交后入队，TaskID = `gen_users:<job_id>` | 10m | default |
 | `retention:<模块>` | 每天一次，UTC 03:40–03:59 各占一分钟（分钟表见 `.agents/rules/panel-app.md`「每日任务分钟表」），分批删到删完或到批数上限 | 5–10m | low |
+| `retention:security` | `@every 1h`（站点风控的保留期清理，每轮至多删到批数上限，删不完的留给下一轮；B1 起从 serve 的后台循环挪来） | 10m | low |
 | `reconcile:user_generation` | `@every 1m`，把 queued 或租约过期的 job 重新入队 | 30s | low |
 | `node:upgrade_watch` | `@every 1m`（节点在线升级：过了 deadline 还没结束的任务记 timed_out，见 RUNBOOK 第 17 章） | 30s | low |
 
@@ -496,8 +509,8 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 |---|---|
 | 发布时机 | service 用 `tx.AfterCommit` 登记，事务提交后才发布；回滚就不发 |
 | 合并 | 一个事务里改了很多行，提交后只发一次（AfterCommit 按键去重） |
-| 门户与后台实时推送 | Redis pub/sub `rt:*`，事件带 user_id，由 hub 路由。serve 和 worker 都直接发布，不再经过 PG NOTIFY |
-| 节点下发 | 改了名单相关数据（订阅、配额、流量包、用户状态、节点池、用户组、节点配置、服务器）的属主 service，调 `node.Service.MarkUsersChanged(ctx, scope)` 或 `MarkConfigChanged`；提交后 `INCR node:users_epoch` 再 PUBLISH。会话管理器收到通知就重算；另外每 5 秒读一次纪元值，与上次不同也重算。所以丢一条 pub/sub 最多晚 5 秒，Redis 断开时同样退回 5 秒比对（读不到纪元就每 15 秒全量比对一次） |
+| 用户端与后台实时推送 | Redis pub/sub `rt:*`，事件带 user_id，由 hub 路由。serve 和 worker 都直接发布，不再经过 PG NOTIFY |
+| 节点下发 | 改了名单相关数据（订阅、配额、流量包、用户状态、权限组、用户组、节点配置、服务器）的属主 service，调 `node.Service.MarkUsersChanged(ctx, scope)` 或 `MarkConfigChanged`；提交后 `INCR node:users_epoch` 再 PUBLISH。会话管理器收到通知就重算；另外每 5 秒读一次纪元值，与上次不同也重算。所以丢一条 pub/sub 最多晚 5 秒，Redis 断开时同样退回 5 秒比对（读不到纪元就每 15 秒全量比对一次） |
 | 名单重算的成本 | 按「服务器 × 名单内容哈希」共享编码，一次变更每个版本只编码一次 |
 | 进程内缓存 | 键会随输入增长的多键缓存用 `hashicorp/golang-lru/v2/expirable`（有上限、按最近最少使用淘汰）：IP 归属地（`internal/pkg/geoip`，不过期）、订阅线路微缓存（node `delivery_cache.go`，5 秒，加 `golang.org/x/sync/singleflight` 合并同键未命中）。键固定且很少的缓存保留手写的「值 + 锁 / 原子指针」：settings 降级开关、订阅路径前缀、pdnd 产物摘要 |
 | 手工改库 | 不再有触发器兜底。手工 SQL 改了名单相关的表，要等下一次纪元变化或 15 秒全量比对；运维文档写明这一点 |
@@ -565,7 +578,7 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | 黑盒 | `panel/tests/*.sh` 的 e2e（下单、回调重放 10 次只记一笔账、易支付签名与篡改、到期与续费、后台、风控）把目标从旧二进制改成新二进制；只要 /v1 的 JSON 形状不变，就能直接跑 | CI |
 | 节点 | 重写 nodesim 和 acceptancepanel 为 gRPC 客户端和服务端；保留「200 用户、5 节点、60 秒，零 5xx」「面板挂掉时用磁盘缓存冷启」「SIGTERM 收尾」等判据 | CI |
 | 浏览器 | Playwright 购买、余额、礼品卡、到期路径 | CI |
-| lint | golangci-lint：depguard（第 3.2 节）、errcheck、govet、staticcheck、gosec、bodyclose、sqlclosecheck、contextcheck | 本机、CI |
+| lint | golangci-lint：depguard（第 3.2 节）、errcheck、govet、staticcheck、gosec、bodyclose、sqlclosecheck、forbidigo、ineffassign、unused（以 `panel/.golangci.yml` 为准；没开 contextcheck） | 本机、CI |
 
 旧代码里扫描源码和 SQL 文本的契约测试（`*_contract_test.go`、`handler_sql_guard_test.go`、cmd 契约测试等）随旧代码在 P7 删除，不迁移。
 
@@ -576,7 +589,7 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | 步 | 内容 | 完成标准 |
 |---|---|---|
 | P1 骨架 | `cmd/pandora` 与 cobra；`pkg` 下的 config、log、db、tx、redisx、errs、httpx（reqid、恢复、错误中间件、安全头、超时）、jwtx、crypto（HKDF、Sealer）、ratelimit、pagination；asynq 的 Server 和 Scheduler 外壳；goose 与 `00001_base.sql`；`.golangci.yml` 与 depguard 生成脚本；CI 新增 job：lint、迁移往返、新树单测 | `pandora serve` 起得来，`/healthz` 回 200，日志带 req_id；`pandora worker` 能跑一个示例周期任务；`pandora migrate up/down/up` 在 CI 通过；depguard 能拦住一个故意违规的样例（样例不入库） |
-| P2 鉴权与用户 | identity、auth、settings、audit、idempotency 五个模块；refresh 接口；前端令牌改造 | e2e 的登录、注册、找回、改密、跨域令牌、IAM-006、重认证、停用即吊销各段全绿；前端 api 测试覆盖刷新单飞 |
+| P2 鉴权与用户 | identity、auth、settings、audit、idempotency 五个模块；refresh 接口；前端令牌改造 | e2e 的登录、注册、找回、改密、跨域令牌、IAM-006、操作前再输口令（这一项 11-30 已随功能删除）、停用即吊销各段全绿；前端 api 测试覆盖刷新单飞 |
 | P3 交易 | catalog、order、payment、ledger、promo、commission、giftcard，以及 subscription 的核心（表、开通、续期、换套餐、加流量、状态口径；结算离不开它）；decimal。分四波：catalog、ledger、promo → subscription 核心、payment → order → commission、giftcard。`plan_node_pools` 推到 P5 与 node 一起建 | 下单、结算、释放、换套餐、佣金、挂账、查单各条 PG 集成测试改写后通过；e2e 回调重放只记一笔账；易支付「990 分 ↔ 9.90」与篡改用例通过；账本配平检查在库里生效 |
 | P4 订阅 | 订阅链接渲染与拉取、链接列表与重置、用量、到期与配额滚动任务（订阅的表与开通等核心已在 P3）。可下发的线路经 subscription 定义的 `NodeSource` 接口取，由 node 模块在 P5 实现并装配；P4 用替身测 | 订阅格式 UA 分支全覆盖；渲染结果与旧实现逐字节对比一致（用固定种子数据做 golden）；拉取（正常、过期、吊销、宽限、限流、伪装 404）、重置、到期、配额滚动的 PG 集成测试通过 |
 | P5 节点 | node 模块后台编排；proto 与 nodeapi；Enroll 与 Session；pdnd 客户端改造；nodesim 与 acceptancepanel；实现并装配 subscription 的 `NodeSource`（可下发资格、内核字段翻译、线路缓存与纪元） | expiry_e2e 在新二进制上全绿（要真实节点夹具，随 P5 做）；冒烟：200 用户、5 节点、60 秒零 5xx；删人后节点秒级断线（node-e2e 真机）；证书续期、吊销断流、supersede 都有集成测试 |
@@ -584,7 +597,7 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | P7 切换与删旧 | 安装脚本（Redis、单二进制、systemd、nginx）；删除旧代码、旧迁移、旧守卫（行数豁免表、RESERVED-TABLES、routebudget）；更新 README 和 `.agents/rules` | 全新测试机上安装成功；全部 e2e、Playwright、节点验收在新二进制上通过；仓库里不再有 `aegis-*` 命令和 `internal/domain` |
 | P8 换栈后 | 用旧成绩单作基线复测，再做性能与占用优化 | 第一轮（10-14）测面板静默占用、每个请求的数据库往返与慢 SQL、三个突发、真节点名单应用；结果见 README「路线图」 |
 
-每一步的提交都要求：本地 lint 和单测通过，推送后 CI 全绿。涉及认证、钱、迁移、节点通道的改动，合入前由没参与实现的一方做只读审查。
+每一步的提交都要求：本地 lint 和单测通过，PR 上的 CI 全绿。涉及认证、钱、迁移、节点通道的改动，合入前由没参与实现的一方做只读审查。
 
 ---
 
@@ -593,9 +606,9 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | # | 问题 | 现状 | 结论 |
 |---|---|---|---|
 | Q1 | 订阅状态要不要精简为 active、expired 两个，外加「续费窗口已关」标记？ | 定义了 8 个状态，trialing、past_due、grace、paused、cancelled 都没有写入入口 | **精简**。以后真做试用、暂停、取消时再加 |
-| Q2 | 退款要不要做？ | 退款表都在，但没有任何写入方，后台和门户也没有退款入口 | **本阶段不做**，相关表和守卫不建；以后做的话按新规矩单独设计 |
+| Q2 | 退款要不要做？ | 退款表都在，但没有任何写入方，后台和用户端也没有退款入口 | **本阶段不做**，相关表和守卫不建；以后做的话按新规矩单独设计 |
 | Q3 | 佣金的基数包不包括余额抵扣的部分？ | 包括（基数 = 订单总额，含余额抵扣） | **按订单总额，含余额抵扣**（维持现状） |
-| Q4 | 后台会话的寿命和空闲超时？ | 与门户相同，30 天，没有空闲超时 | **后台**：绝对寿命 7 天，空闲 2 小时失效；**门户**维持 30 天 |
+| Q4 | 后台会话的寿命和空闲超时？ | 与用户端相同，30 天，没有空闲超时 | **后台**：绝对寿命 7 天，空闲 2 小时失效；**用户端**维持 30 天 |
 | Q5 | 各类数据保留多久？ | 审计永久保留；6 张表从不清理 | **按此执行**：审计 400 天；幂等键 30 天；注册会话和验证码 7 天；插件和通知投递记录 90 天；批量建用户的 job 30 天；流量与指标沿用现有期限（48 小时到 400 天） |
 | Q6 | 28 个种了但从不检查的权限码删不删？ | 种子里有，路由不检查 | **删除**；随后 Q8 把权限码整体取消 |
 | Q7 | 登录要不要按账号限制失败次数？阈值多少？ | 只按 IP、路由和 /24 网段限流；Redis 故障时放行 | **按此执行**：同一账号 15 分钟内失败 10 次，暂停 15 分钟（期间口令正确也拒绝，提示稍后再试）。已知代价：可能被人拿来锁别人的账号 |
@@ -610,8 +623,8 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | 没有刷新接口，access 令牌 30 天 | 第 8 节 |
 | 登录与改密之间有竞态 | 凭据纪元 `uepoch` |
 | SSE 不随吊销断开 | `rt:sess:{sid}` 关流 |
-| reauth 不按 audience 校验、不写 last_reauth_at | reauth_at 记在会话里 |
-| 设为管理员不踢门户会话 | 授予时吊销 |
+| 后台「操作前再输口令」不按 audience 校验会话 | 11-30 整个功能删除 |
+| 设为管理员不踢用户端会话 | 授予时吊销 |
 | 主密钥直接当 AES 密钥和 HMAC 盐 | HKDF 子密钥 |
 | `pay --key` 让密钥出现在 argv 里 | 改从 stdin 读 |
 | 节点手工吊销不吊销 UniProxy 令牌，也不断开在途的 SSE | 通道整体替换；吊销即关流 |
@@ -626,5 +639,5 @@ gRPC 端口直接对外，由面板进程自己终结 mTLS，不经 nginx（经 
 | 审计被当作业务数据源（改密失败限流、登录失败去重、同源 IP 判断） | 前两项改用 Redis 限流；同源 IP 改为 audit service 带时间窗的查询 |
 | 审计哈希链造成全局串行和 40001 | 删除哈希链 |
 | CSV 导出里用浮点表示钱 | decimal |
-| 门户余额接口写死 "CNY" | 10-16 起全系统只有人民币，接口不再带币种 |
+| 用户端余额接口写死 "CNY" | 10-16 起全系统只有人民币，接口不再带币种 |
 | 证书相关 15 条路由没有登记在 routes.txt | routebudget 随旧代码删除；新路由表由 gin 导出，测试检查 |

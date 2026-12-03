@@ -12,14 +12,13 @@ import (
 )
 
 // categories 是允许的工单分类（封闭枚举：分类用于路由、统计与 SLA，自由文本会让这三样失效）；
-// 顺序即门户下拉框的顺序。
+// 按用户遇到的问题分五类，用户端建单必选（用户 11-12 定，迁移 00145）。顺序即用户端选项的顺序。
 var categories = []Category{
-	{Code: "general", Name: "一般咨询"},
-	{Code: "technical", Name: "连接与技术"},
-	{Code: "subscription", Name: "套餐与链接"},
-	{Code: "billing", Name: "账单与支付"},
-	{Code: "account", Name: "账号与安全"},
-	{Code: "abuse", Name: "举报与投诉"},
+	{Code: "connect", Name: "连不上"},
+	{Code: "slow", Name: "速度慢"},
+	{Code: "billing", Name: "支付"},
+	{Code: "traffic", Name: "流量"},
+	{Code: "other", Name: "其他"},
 }
 
 // Categories 返回工单分类（固定顺序）。
@@ -40,13 +39,12 @@ func validCategory(code string) bool {
 
 // 文本长度上限（按字符数）。
 const (
-	subjectMin  = 4
-	subjectMax  = 120
-	createMin   = 10
-	bodyMax     = 5000
-	reasonMax   = 500
-	macroTitle  = 20
-	defaultCode = "general"
+	subjectMin = 4
+	subjectMax = 120
+	createMin  = 10
+	bodyMax    = 5000
+	reasonMax  = 500
+	macroTitle = 20
 )
 
 // slaHours 按优先级给出「首次响应 / 解决」的小时数；必须保持首次响应 < 解决时限。
@@ -68,11 +66,8 @@ func slaDue(priority string, from time.Time) (first, resolution time.Time) {
 
 // priorityFor 由分类推导优先级：用户不能自选（谁都会选 urgent），客服可以事后调整。
 func priorityFor(category string) string {
-	switch category {
-	case "billing", "account":
+	if category == "billing" {
 		return PriorityHigh
-	case "abuse":
-		return PriorityUrgent
 	}
 	return PriorityNormal
 }
@@ -115,16 +110,13 @@ func subjectFromBody(body string) string {
 	return ""
 }
 
-// normalizeCreate 去空白并补默认值后校验建单输入；不合法回 422（字段级）。
+// normalizeCreate 去空白后校验建单输入（标题为空时取正文首行；分类必选）；不合法回 422（字段级）。
 func normalizeCreate(in *CreateInput) error {
 	in.Subject = strings.TrimSpace(in.Subject)
 	in.Category = strings.TrimSpace(in.Category)
 	in.Body = strings.TrimSpace(in.Body)
 	if in.Subject == "" {
 		in.Subject = subjectFromBody(in.Body)
-	}
-	if in.Category == "" {
-		in.Category = defaultCode
 	}
 	fields := map[string]string{}
 	if n := utf8.RuneCountInString(in.Subject); n < subjectMin || n > subjectMax || hasNUL(in.Subject) {
@@ -133,13 +125,27 @@ func normalizeCreate(in *CreateInput) error {
 	if n := utf8.RuneCountInString(in.Body); n < createMin || n > bodyMax || hasNUL(in.Body) {
 		fields["body"] = "内容需在 10–5000 字之间"
 	}
-	if !validCategory(in.Category) {
+	switch {
+	case in.Category == "":
+		fields["category"] = "请选择问题类型"
+	case !validCategory(in.Category):
 		fields["category"] = "无效的分类"
 	}
 	if len(fields) > 0 {
 		return errs.Invalid(fields)
 	}
 	return nil
+}
+
+// ValidateCreate 只校验建单输入本身（标题、正文、分类、图片张数），不碰库、不改 in：
+// handler 在占建单限流名额之前调，输入不合法的请求不占名额；Create 里照样再校验一遍。
+// 要查库的检查（订单归属、图片是否有效、未结工单上限）在 Create 里，排在占名额之后。
+func ValidateCreate(in CreateInput) error {
+	if err := normalizeCreate(&in); err != nil {
+		return err
+	}
+	_, err := normalizeAttachmentIDs(in.AttachmentIDs)
+	return err
 }
 
 // normalizeBody 去空白后校验回复正文（1–5000 字、不含 NUL）。
@@ -180,15 +186,11 @@ func normalizeMacro(in MacroInput) (MacroInput, error) {
 // hasNUL 报告文本里有没有 NUL（PG 的 text 不收，放进库会变成 500）。
 func hasNUL(s string) bool { return strings.IndexByte(s, 0) >= 0 }
 
-// transitions 是工单状态的转换表。用户侧动作另有限制（关闭后不能回复、不能再关闭或撤回），在各方法里判断；
-// 客服可以从任何状态重新打开（回复、改状态），所以 closed 也能转出。
+// transitions 是工单状态的转换表。用户侧动作另有限制（已解决后不能再关闭或撤回），在各方法里判断；
+// 已解决的工单用户回复、客服回复或手动改状态都会重新打开。
 var transitions = map[string][]string{
-	StatusOpen:         {StatusPendingUser, StatusPendingAgent, StatusEscalated, StatusResolved, StatusClosed},
-	StatusPendingUser:  {StatusPendingUser, StatusPendingAgent, StatusEscalated, StatusResolved, StatusClosed},
-	StatusPendingAgent: {StatusPendingUser, StatusPendingAgent, StatusEscalated, StatusResolved, StatusClosed},
-	StatusEscalated:    {StatusPendingUser, StatusPendingAgent, StatusEscalated, StatusResolved, StatusClosed},
-	StatusResolved:     {StatusPendingUser, StatusPendingAgent, StatusEscalated, StatusResolved, StatusClosed},
-	StatusClosed:       {StatusPendingUser, StatusPendingAgent, StatusEscalated, StatusResolved, StatusClosed},
+	StatusOpen:     {StatusOpen, StatusResolved},
+	StatusResolved: {StatusOpen, StatusResolved},
 }
 
 // CanTransition 报告工单能否从 from 转到 to。
@@ -201,46 +203,46 @@ func CanTransition(from, to string) bool {
 	return false
 }
 
-// agentSettable 是客服能直接设置的状态。pending_user 只由客服回复驱动：手工设成「等待用户」却没有回复，用户会一直等。
+// agentSettable 是客服能直接设置的：已解决、重新打开（未解决），以及升级动作（StatusActionEscalate，状态落在未解决）。
 var agentSettable = map[string]bool{
-	StatusResolved: true, StatusClosed: true, StatusEscalated: true, StatusPendingAgent: true,
+	StatusResolved: true, StatusOpen: true, StatusActionEscalate: true,
 }
 
-// agentStatusCols 算客服把工单从 t 当前状态改成 to 时要写的列：
-//   - resolved：resolved_at 保留已有、没有则 now；closed：保留 resolved_at；其它清空
-//   - closed：closed_at 保留已有、没有则 now；其它清空
-//   - closed_reason：转出 closed 时清空；原本就是 closed 时保留原因（没有则 agent_closed）；否则 agent_closed
-//   - closed_note：closed → closed 时保留，其它清空
-//   - escalated：escalated_at 保留已有、没有则 now，优先级至少 high；其它状态不动 escalated_at
+// agentTargetStatus 把客服请求的状态（含升级动作）换成真正写库的状态。
+func agentTargetStatus(to string) string {
+	if to == StatusActionEscalate {
+		return StatusOpen
+	}
+	return to
+}
+
+// agentStatusCols 算客服把工单从 from 改成 to（可为升级动作）时要写的列：
+//   - 已解决：resolved_at、closed_at 保留已有、没有则 now；closed_reason 原本已解决时保留原因，否则 agent_closed；closed_note 已解决 → 已解决时保留
+//   - 未解决（含升级）：resolved_at、closed_at、closed_reason、closed_note 一律清空（重新打开）
+//   - 升级：escalated_at 保留已有、没有则 now，优先级至少 high；其它不动 escalated_at
 func agentStatusCols(from, to string, resolvedAt, closedAt, escalatedAt *time.Time, closedReason, closedNote *string,
 	priority string, now time.Time) map[string]any {
-	cols := map[string]any{"status": to}
-	switch to {
-	case StatusResolved:
+	cols := map[string]any{"status": agentTargetStatus(to)}
+	if to == StatusResolved {
 		cols["resolved_at"] = keepOr(resolvedAt, now)
-	case StatusClosed:
-		cols["resolved_at"] = resolvedAt
-	default:
-		cols["resolved_at"] = nil
-	}
-	if to == StatusClosed {
 		cols["closed_at"] = keepOr(closedAt, now)
 		reason := ClosedByAgent
-		if from == StatusClosed && closedReason != nil {
+		if from == StatusResolved && closedReason != nil {
 			reason = *closedReason
 		}
 		cols["closed_reason"] = reason
-		if from == StatusClosed {
+		if from == StatusResolved {
 			cols["closed_note"] = closedNote
 		} else {
 			cols["closed_note"] = nil
 		}
 	} else {
+		cols["resolved_at"] = nil
 		cols["closed_at"] = nil
 		cols["closed_reason"] = nil
 		cols["closed_note"] = nil
 	}
-	if to == StatusEscalated {
+	if to == StatusActionEscalate {
 		cols["escalated_at"] = keepOr(escalatedAt, now)
 		cols["priority"] = escalatedPriority(priority)
 	}
@@ -253,4 +255,24 @@ func keepOr(t *time.Time, now time.Time) time.Time {
 		return *t
 	}
 	return now
+}
+
+// normalizeReplyBody 是用户与客服回复的正文校验：带图时可以不写字（存空串，迁移 00136、00138 放开了这一种），其余同 normalizeBody。
+func normalizeReplyBody(body string, hasImages bool) (string, error) {
+	if hasImages && strings.TrimSpace(body) == "" {
+		return "", nil
+	}
+	return normalizeBody(body)
+}
+
+// withImageNote 给管理员提醒的正文补上「[图片 N 张]」（提醒不转发图片本身）。
+func withImageNote(body string, images int) string {
+	if images == 0 {
+		return body
+	}
+	note := fmt.Sprintf("[图片 %d 张]", images)
+	if body == "" {
+		return note
+	}
+	return body + "\n" + note
 }

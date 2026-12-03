@@ -71,7 +71,7 @@ func (s *Service) Mail(ctx context.Context) (Mail, error) {
 	return m, nil
 }
 
-// MailConfigured 判断发信配置是否齐全（不解封口令，供门户高频调用）。
+// MailConfigured 判断发信配置是否齐全（不解封口令，供用户端高频调用）。
 func (s *Service) MailConfigured(ctx context.Context) (bool, error) {
 	keys := []string{keyMailHost, keyMailPort, keyMailFromAddress}
 	vals, err := s.store.Values(ctx, keys)
@@ -187,7 +187,7 @@ func (s *Service) SetMail(ctx context.Context, v MailUpdate) error {
 			if stored, err := decodeOr(vals, keyMailPassword, ""); err != nil {
 				return err
 			} else if stored != "" {
-				return errs.Invalid(map[string]string{
+				return errs.Invalid(map[string]string{ //nolint:gosec // G101：键是字段名 password，值是报错文案，不是凭据
 					"password": "改了服务器、端口或用户名，需要重新填写口令",
 				})
 			}

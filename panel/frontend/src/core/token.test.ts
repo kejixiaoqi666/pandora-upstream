@@ -60,31 +60,31 @@ function channelHub() {
 describe('createTokenStore', () => {
   it('never writes the token to storage', () => {
     const storage = memoryStorage()
-    const store = createTokenStore('portal', { storage, channel: null, events: null })
+    const store = createTokenStore('customer', { storage, channel: null, events: null })
     store.set('secret-token')
     for (const value of storage.data.values()) {
       expect(value).not.toContain('secret-token')
     }
-    expect(storage.data.get(sessionHintKey('portal'))).toBe('1')
+    expect(storage.data.get(sessionHintKey('customer'))).toBe('1')
     store.clear()
-    expect(storage.data.has(sessionHintKey('portal'))).toBe(false)
+    expect(storage.data.has(sessionHintKey('customer'))).toBe(false)
     expect(store.get()).toBeNull()
   })
 
-  it('keeps admin and portal hints apart on the shared origin', () => {
+  it('keeps admin and customer hints apart on the shared origin', () => {
     const storage = memoryStorage()
     const admin = createTokenStore('admin', { storage, channel: null, events: null })
-    const portal = createTokenStore('portal', { storage, channel: null, events: null })
+    const customer = createTokenStore('customer', { storage, channel: null, events: null })
     admin.set('a')
     expect(storage.data.get(sessionHintKey('admin'))).toBe('1')
-    expect(storage.data.get(sessionHintKey('portal'))).toBeUndefined()
-    portal.set('p')
-    expect(storage.data.get(sessionHintKey('portal'))).toBe('1')
+    expect(storage.data.get(sessionHintKey('customer'))).toBeUndefined()
+    customer.set('p')
+    expect(storage.data.get(sessionHintKey('customer'))).toBe('1')
     admin.clear()
     expect(storage.data.has(sessionHintKey('admin'))).toBe(false)
-    expect(storage.data.get(sessionHintKey('portal'))).toBe('1')
-    expect(sessionHintKey('admin')).not.toBe(sessionHintKey('portal'))
-    expect(authChannelName('admin')).not.toBe(authChannelName('portal'))
+    expect(storage.data.get(sessionHintKey('customer'))).toBe('1')
+    expect(sessionHintKey('admin')).not.toBe(sessionHintKey('customer'))
+    expect(authChannelName('admin')).not.toBe(authChannelName('customer'))
   })
 
   it('hasSessionHint reads the stored hint (a reload of a signed-in tab)', () => {
@@ -118,9 +118,9 @@ describe('createTokenStore', () => {
 
   it('broadcasts signed-in / signed-out only on transitions and never the token', () => {
     const hub = channelHub()
-    const a = createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
+    const a = createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
     // 另一个标签页：只当收件端，不用它的返回值
-    createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
+    createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
 
     a.set('t1')
     expect(hub.sent).toEqual([{ type: 'signed-in' }])
@@ -141,8 +141,8 @@ describe('createTokenStore', () => {
 
   it('a peer signing out clears this tab without echoing', () => {
     const hub = channelHub()
-    const storeA = createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
-    const storeB = createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
+    const storeA = createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
+    const storeB = createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
     storeA.set('token-a')
     storeB.set('token-b')
     hub.sent.length = 0
@@ -158,8 +158,8 @@ describe('createTokenStore', () => {
 
   it('a peer signing in wakes only a signed-out tab', () => {
     const hub = channelHub()
-    const storeA = createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
-    const storeB = createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
+    const storeA = createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
+    const storeB = createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
     storeB.set('token-b')
 
     const onSignInA = vi.fn()
@@ -167,7 +167,7 @@ describe('createTokenStore', () => {
     storeA.onPeerSignIn(onSignInA)
     storeB.onPeerSignIn(onSignInB)
 
-    const storeC = createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
+    const storeC = createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
     storeC.set('token-c')
 
     expect(onSignInA).toHaveBeenCalledTimes(1)
@@ -177,7 +177,7 @@ describe('createTokenStore', () => {
   it('ignores foreign messages', () => {
     const hub = channelHub()
     const peer = hub.end()
-    const store = createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
+    const store = createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
     store.set('my-token')
 
     const notify = vi.fn()
@@ -198,7 +198,7 @@ describe('createTokenStore', () => {
   it('falls back to storage events without BroadcastChannel', () => {
     const storage = memoryStorage()
     const hub = eventHub()
-    const store = createTokenStore('portal', { storage, channel: null, events: hub })
+    const store = createTokenStore('customer', { storage, channel: null, events: hub })
     store.set('tok-b')
 
     const notify = vi.fn()
@@ -206,14 +206,14 @@ describe('createTokenStore', () => {
     store.subscribe(notify)
     store.onPeerSignIn(onSignIn)
 
-    storage.removeItem(sessionHintKey('portal'))
-    hub.fire(sessionHintKey('portal'))
+    storage.removeItem(sessionHintKey('customer'))
+    hub.fire(sessionHintKey('customer'))
     expect(store.get()).toBeNull()
     expect(notify).toHaveBeenCalledTimes(1)
     expect(onSignIn).not.toHaveBeenCalled()
 
-    storage.setItem(sessionHintKey('portal'), '1')
-    hub.fire(sessionHintKey('portal'))
+    storage.setItem(sessionHintKey('customer'), '1')
+    hub.fire(sessionHintKey('customer'))
     expect(onSignIn).toHaveBeenCalledTimes(1)
 
     hub.fire('pandora-theme')
@@ -223,7 +223,7 @@ describe('createTokenStore', () => {
 
   it('unsubscribe stops notifications', () => {
     const hub = channelHub()
-    const store = createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
+    const store = createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
     const notify = vi.fn()
     const stopSubscribe = store.subscribe(notify)
 
@@ -233,7 +233,7 @@ describe('createTokenStore', () => {
     store.set('t2')
     expect(notify).toHaveBeenCalledTimes(1)
 
-    const peer = createTokenStore('portal', { storage: memoryStorage(), channel: hub.end(), events: null })
+    const peer = createTokenStore('customer', { storage: memoryStorage(), channel: hub.end(), events: null })
     const onSignIn = vi.fn()
     const stopPeerSignIn = store.onPeerSignIn(onSignIn)
 

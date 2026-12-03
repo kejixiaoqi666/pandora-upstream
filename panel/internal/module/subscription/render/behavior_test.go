@@ -100,7 +100,7 @@ func TestSingboxShadowTLSEmitsBothOutbounds(t *testing.T) {
 // 存量的明文 AnyTLS（后台现在要求证书）在任何格式里都跳过。
 func TestAnyTLSWithoutCertificateIsSkipped(t *testing.T) {
 	node := Node{Name: "plain-anytls", Type: "anytls", Host: fixtureHost, Port: 1, Config: map[string]any{}}
-	for _, f := range []Format{FormatClash, FormatSingbox, FormatURI} {
+	for _, f := range []Format{FormatClash, FormatSingbox, FormatURI, FormatSurge} {
 		if _, _, count := renderPlain(f, []Node{node}, fixtureUUID, "", Options{}); count != 0 {
 			t.Errorf("%s rendered a plaintext AnyTLS node that no client can reach", f)
 		}
@@ -110,7 +110,7 @@ func TestAnyTLSWithoutCertificateIsSkipped(t *testing.T) {
 // 自动申请证书的 AnyTLS（cert_mode=acme，配置里没有 cert_path）照常进订阅（certs 审查 B1）。
 func TestAnyTLSWithACMECertificateIsRendered(t *testing.T) {
 	node := Node{Name: "acme-anytls", Type: "anytls", Host: fixtureHost, Port: 1, Config: map[string]any{"cert_mode": "acme"}}
-	for _, f := range []Format{FormatClash, FormatSingbox, FormatURI, FormatLoon, FormatSurfboard} {
+	for _, f := range []Format{FormatClash, FormatSingbox, FormatURI, FormatLoon, FormatSurfboard, FormatSurge} {
 		if _, _, count := renderPlain(f, []Node{node}, fixtureUUID, "", Options{}); count != 1 {
 			t.Errorf("%s skipped an AnyTLS node whose certificate is issued automatically (count=%d)", f, count)
 		}

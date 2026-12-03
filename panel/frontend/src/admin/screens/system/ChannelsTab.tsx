@@ -1,14 +1,14 @@
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, Card, Checkbox, Input, Modal, QueryView, Segmented, Select, Switch, Tag, useToast } from '../../../ui'
-import { Row, RowList, SectionTitle } from '../../kit'
+import { Row, RowList, SectionTitle, useAutoSave } from '../../kit'
 import { StatusChip } from './ChannelCard'
-import { adminAlertBody, formatSender, REGISTRATION_LABEL, registrationBody, smtpBody, smtpFormFrom, smtpStatus, validateSmtp, type AdminAlert, type SmtpForm, type Tone } from './logic'
+import { adminAlertBody, formatSender, REGISTRATION_LABEL, registrationAutoBuild, registrationBody, smtpAutoBuild, smtpBody, smtpFormFrom, smtpStatus, type AdminAlert, type RegistrationForm, type SmtpForm, type Tone } from './logic'
 import { useSwitches } from '../security/queries'
 import { useFailure, useInvalidateSystem, useMailSettings, useTelegramExtras, useTelegramSettings } from './queries'
-import { ENCRYPTIONS, mailTested, okResponse, REGISTRATION_MODES, telegramExtrasSchema, type RegistrationMode, type TelegramExtras } from './schemas'
+import { ENCRYPTIONS, mailTested, okResponse, REGISTRATION_MODES, telegramExtrasSchema, type MailSettings, type RegistrationMode, type TelegramExtras } from './schemas'
 import css from './notify.module.css'
 import sys from './system.module.css'
 import { TelegramDialog } from './TelegramCard'
@@ -46,14 +46,7 @@ export function ChannelsTab() {
   const telegram = useTelegramSettings()
   const extras = useTelegramExtras()
   const [open, setOpen] = useState<'mail' | 'telegram' | 'registration' | null>(null)
-  const [dirty, setDirty] = useState({ mail: false, telegram: false, registration: false })
   const close = () => setOpen(null)
-  /** 弹窗回报未保存状态，渠道卡上显示「未保存」；回调要稳定，否则弹窗的 effect 每次渲染都会重跑 */
-  const markDirty = useMemo(() => {
-    const make = (key: 'mail' | 'telegram' | 'registration') => (value: boolean) => setDirty((d) => (d[key] === value ? d : { ...d, [key]: value }))
-    return { mail: make('mail'), telegram: make('telegram'), registration: make('registration') }
-  }, [])
-
   const tg = telegram.data
   const tgOn = tg?.enabled ?? false
   const tgTag = !tg || !tg.has_token ? { label: '未配置', tone: 'neutral' as const } : tg.enabled ? { label: '已启用', tone: 'ok' as const } : { label: '已停用', tone: 'warn' as const }
@@ -80,7 +73,6 @@ export function ChannelsTab() {
                   title={
                     <span className={css.titleRow}>
                       邮件 <Tag tone={configured ? 'ok' : 'neutral'}>{configured ? '已配置' : '未配置'}</Tag>
-                      {dirty.mail && <Tag tone="warn">未保存</Tag>}
                     </span>
                   }
                   meta={
@@ -102,7 +94,6 @@ export function ChannelsTab() {
                   title={
                     <span className={css.titleRow}>
                       Telegram <Tag tone={tgTag.tone}>{tgTag.label}</Tag>
-                      {dirty.telegram && <Tag tone="warn">未保存</Tag>}
                     </span>
                   }
                   meta={
@@ -149,7 +140,6 @@ export function ChannelsTab() {
                 title={
                   <span className={css.titleRow}>
                     注册模式与邮箱验证
-                    {dirty.registration && <Tag tone="warn">未保存</Tag>}
                   </span>
                 }
                 meta={registrationSummary(saved.registration_mode, saved.email_verification, sw)}
@@ -165,9 +155,9 @@ export function ChannelsTab() {
       </QueryView>
 
       {/* 弹窗一直挂载：关掉不丢草稿，草稿状态由 onDirtyChange 回报给渠道卡 */}
-      <MailDialog open={open === 'mail'} onClose={close} onDirtyChange={markDirty.mail} />
-      <TelegramDialog open={open === 'telegram'} onClose={close} onDirtyChange={markDirty.telegram} />
-      <RegistrationDialog open={open === 'registration'} onClose={close} onDirtyChange={markDirty.registration} />
+      <MailDialog open={open === 'mail'} onClose={close} />
+      <TelegramDialog open={open === 'telegram'} onClose={close} />
+      <RegistrationDialog open={open === 'registration'} onClose={close} />
     </div>
   )
 }
@@ -178,6 +168,7 @@ export function ChannelsTab() {
 const ALERT_ROWS: { key: AdminAlert; label: string; desc: string }[] = [
   { key: 'admin_paid_notify', label: '新订单已支付', desc: '用户付款成功后推送订单号与金额' },
   { key: 'admin_ticket_notify', label: '工单提醒', desc: '新工单与用户回复都推送；已绑定 Telegram 的管理员直接回复提醒消息即可回复工单' },
+  { key: 'admin_daily_report', label: '每日日报', desc: '每天站点时间 9 点后推送昨日收入、新购续费、新注册、工单与节点在线，并与前一天对比' },
 ]
 
 function AdminAlerts({ saved, enabled }: { saved: TelegramExtras; enabled: boolean }) {
@@ -221,53 +212,42 @@ function AdminAlerts({ saved, enabled }: { saved: TelegramExtras; enabled: boole
 interface DialogProps {
   open: boolean
   onClose: () => void
-  onDirtyChange: (dirty: boolean) => void
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-
-function MailDialog({ open, onClose, onDirtyChange }: DialogProps) {
+function MailDialog({ open, onClose }: DialogProps) {
   const mail = useMailSettings()
-  const saved = mail.data
+  if (mail.data === undefined) return null
+  return <MailForm saved={mail.data} open={open} onClose={onClose} />
+}
+
+/** SMTP：每个字段离开输入框（下拉、勾选是选中）就存；发送测试用的是已存的配置 */
+function MailForm({ saved, open, onClose }: DialogProps & { saved: MailSettings }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
   const invalidate = useInvalidateSystem()
-  const [draft, setDraft] = useState<SmtpForm | null>(null)
-  const [errors, setErrors] = useState<Record<string, string>>({})
   const [to, setTo] = useState('')
-  const form = saved ? (draft ?? smtpFormFrom(saved)) : null
-  const dirty = saved !== undefined && draft !== null && !same(draft, smtpFormFrom(saved))
-  const edit = (patch: Partial<SmtpForm>) => form !== null && setDraft({ ...form, ...patch })
-
-  useEffect(() => {
-    onDirtyChange(dirty)
-  }, [dirty, onDirtyChange])
-
-  const save = useMutation({
-    mutationFn: (f: SmtpForm) => api.post('v1/settings/mail', okResponse, { body: smtpBody(f) }),
-    onSuccess: () => {
-      toast('SMTP 设置已保存')
-      void invalidate('mail').then(() => setDraft(null))
+  const [testErrors, setTestErrors] = useState<Record<string, string>>({})
+  const base = smtpFormFrom(saved)
+  const auto = useAutoSave({
+    saved: () => base,
+    build: (f: SmtpForm) => smtpAutoBuild(f, base),
+    send: async (body: ReturnType<typeof smtpBody>) => {
+      await api.post('v1/settings/mail', okResponse, { body })
+      await invalidate('mail')
     },
-    onError: (error) => fail(error, (f) => setErrors(f)),
+    fail,
   })
+  const errors = { ...testErrors, ...auto.errors }
+  const form = auto.form
+
   const test = useMutation({
     mutationFn: (address: string) => api.post('v1/settings/mail/test', mailTested, { body: { to: address } }),
     onSuccess: (r) => toast(`测试邮件已发送至 ${r.to}`),
-    onError: (error) => fail(error, (f) => setErrors(f)),
+    onError: (error) => fail(error, (f) => setTestErrors(f)),
   })
 
-  const submit = () => {
-    if (form === null) return
-    const errs = validateSmtp(form)
-    setErrors(errs)
-    if (Object.keys(errs).length === 0) save.mutate(form)
-  }
-
-  if (saved === undefined || form === null) return null
   const status = smtpStatus(saved)
-  const disabled = save.isPending
   return (
     <Modal
       open={open}
@@ -279,28 +259,49 @@ function MailDialog({ open, onClose, onDirtyChange }: DialogProps) {
       footerStart={
         <>
           <Input aria-label="测试收件地址" fieldClassName={sys.grow} placeholder="测试收件地址" value={to} error={errors.to} onChange={(e) => setTo(e.target.value)} />
-          <Button size="dialog" disabled={dirty || !to.trim()} busy={test.isPending} title={dirty ? '测试用的是已保存的配置，请先保存' : undefined} onClick={() => test.mutate(to.trim())}>
+          <Button size="dialog" disabled={auto.dirty || !to.trim()} busy={test.isPending} title={auto.dirty ? '测试用的是已保存的配置，请等保存完成' : undefined} onClick={() => test.mutate(to.trim())}>
             发送测试
           </Button>
         </>
       }
-      actions={
-        <Button size="dialog" variant="primary" disabled={!dirty} busy={save.isPending} onClick={submit}>
-          保存
-        </Button>
-      }
     >
       <div className={css.mailGrid}>
-        <Input label="服务器" mono value={form.host} error={errors.smtp_host} placeholder="smtp.example.com" disabled={disabled} onChange={(e) => edit({ host: e.target.value })} />
-        <Input label="端口" mono inputMode="numeric" value={form.port} error={errors.smtp_port} disabled={disabled} onChange={(e) => edit({ port: e.target.value })} />
-        <Select label="加密" value={form.encryption} disabled={disabled} options={ENCRYPTIONS.map((v) => ({ value: v, label: v === 'ssl' ? 'SSL' : v === 'tls' ? 'STARTTLS' : '不加密' }))} onChange={(e) => edit({ encryption: e.target.value as SmtpForm['encryption'] })} />
-        <Input label="用户名" mono value={form.username} error={errors.smtp_username} disabled={disabled} onChange={(e) => edit({ username: e.target.value })} />
+        <Input label="服务器" mono placeholder="smtp.example.com" {...auto.text('host', 'smtp_host')} />
+        <Input label="端口" mono inputMode="numeric" {...auto.text('port', 'smtp_port')} />
+        <Select
+          label="加密"
+          options={ENCRYPTIONS.map((v) => ({ value: v, label: v === 'ssl' ? 'SSL' : v === 'tls' ? 'STARTTLS' : '不加密' }))}
+          {...auto.pick('encryption')}
+        />
+        <Input label="用户名" mono {...auto.text('username', 'smtp_username')} />
         <div className={sys.span2}>
-          <Input label="密码" type="password" autoComplete="new-password" value={form.password} error={errors.smtp_password} placeholder={saved.has_password ? '已设置，留空不修改' : '未设置'} disabled={disabled || form.clearPassword} onChange={(e) => edit({ password: e.target.value })} />
-          {saved.has_password && <Checkbox className={sys.inlineCheck} label="清除已存密码" checked={form.clearPassword} disabled={disabled} onChange={(e) => edit({ clearPassword: e.target.checked, password: '' })} />}
+          <Input
+            label="密码"
+            type="password"
+            autoComplete="new-password"
+            placeholder={saved.has_password ? '已设置，留空不修改' : '未设置'}
+            {...auto.text('password', 'smtp_password')}
+            disabled={auto.isBusy('password') || form.clearPassword}
+          />
+          {saved.has_password && (
+            <Checkbox
+              className={sys.inlineCheck}
+              label="清除已存密码"
+              checked={form.clearPassword}
+              disabled={auto.isBusy('clearPassword')}
+              onChange={(e) => void auto.commit(['clearPassword', 'password'], { clearPassword: e.target.checked, password: '' })}
+            />
+          )}
         </div>
-        <Input label="发件人" fieldClassName={sys.span2} mono value={form.sender} error={errors.from_address ?? errors.from_name} placeholder="Pandora <noreply@example.com>" disabled={disabled} onChange={(e) => edit({ sender: e.target.value })} />
-        {dirty && <p className={`${sys.span2} ${css.dirtyNote}`}>有未保存的修改；发送测试用的是已保存的配置，保存后再测。</p>}
+        <Input
+          label="发件人"
+          fieldClassName={sys.span2}
+          mono
+          placeholder="Pandora <noreply@example.com>"
+          {...auto.text('sender', 'from_address')}
+          error={errors.from_address ?? errors.from_name}
+        />
+        {auto.dirty && <p className={`${sys.span2} ${css.dirtyNote}`}>还有没保存下去的内容（保存中，或校验没通过）；发送测试用的是已保存的配置。</p>}
       </div>
     </Modal>
   )
@@ -309,70 +310,54 @@ function MailDialog({ open, onClose, onDirtyChange }: DialogProps) {
 // ---------------------------------------------------------------------------
 // 注册弹窗（原注册卡）
 // ---------------------------------------------------------------------------
-function RegistrationDialog({ open, onClose, onDirtyChange }: DialogProps) {
+function RegistrationDialog({ open, onClose }: Pick<DialogProps, 'open' | 'onClose'>) {
   const mail = useMailSettings()
   const sw = signupSwitches(useSwitches().data)
-  const saved = mail.data
+  if (mail.data === undefined) return null
+  return <RegistrationForm saved={mail.data} sw={sw} open={open} onClose={onClose} />
+}
+
+/** 注册模式、邮箱验证选中即存（弹窗里没有保存按钮） */
+function RegistrationForm({ saved, sw, open, onClose }: { saved: MailSettings; sw: SignupSwitches | null; open: boolean; onClose: () => void }) {
   const api = useApi()
-  const toast = useToast()
   const fail = useFailure()
   const invalidate = useInvalidateSystem()
-  const [draft, setDraft] = useState<{ mode: RegistrationMode; verify: boolean } | null>(null)
-  const [error, setError] = useState('')
-  const value = saved ? (draft ?? { mode: saved.registration_mode, verify: saved.email_verification }) : null
-  const dirty = saved !== undefined && draft !== null && (draft.mode !== saved.registration_mode || draft.verify !== saved.email_verification)
-
-  useEffect(() => {
-    onDirtyChange(dirty)
-  }, [dirty, onDirtyChange])
-
-  const save = useMutation({
-    mutationFn: (v: { mode: RegistrationMode; verify: boolean }) => {
-      if (saved === undefined) throw new Error('设置还没加载')
-      return api.post('v1/settings/mail', okResponse, { body: registrationBody(saved, v.mode, v.verify) })
+  const base: RegistrationForm = { mode: saved.registration_mode, verify: saved.email_verification }
+  const auto = useAutoSave({
+    saved: () => base,
+    build: (f: RegistrationForm) => registrationAutoBuild(f, base, saved),
+    send: async (body: ReturnType<typeof registrationBody>) => {
+      await api.post('v1/settings/mail', okResponse, { body })
+      await invalidate('mail')
     },
-    onSuccess: () => {
-      toast('注册设置已保存')
-      void invalidate('mail').then(() => setDraft(null))
-    },
-    onError: (e) => fail(e, (f) => setError(f.email_verification ?? f.registration_mode ?? Object.values(f)[0] ?? '')),
+    fail,
   })
-
-  const submit = () => {
-    if (value === null || saved === undefined) return
-    if (value.verify && (!saved.smtp_host || !saved.from_address)) return setError('开启邮箱验证前请先在「SMTP 邮件」弹窗里填好服务器与发件人地址并保存')
-    setError('')
-    save.mutate(value)
-  }
-
-  if (saved === undefined || value === null) return null
+  const value = auto.form
   const status = { label: registrationSummary(saved.registration_mode, saved.email_verification, sw), tone: registrationTone(saved.registration_mode, saved.email_verification, sw) }
+  const modeStatus = auto.statusOf('mode')
+  const verifyStatus = auto.statusOf('verify')
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      size={640}
-      divided
-      title="注册与验证"
-      headExtra={<StatusChip label={status.label} tone={status.tone} />}
-      actions={
-        <Button size="dialog" variant="primary" disabled={!dirty} busy={save.isPending} onClick={submit}>
-          保存
-        </Button>
-      }
-    >
+    <Modal open={open} onClose={onClose} size={640} divided title="注册与验证" headExtra={<StatusChip label={status.label} tone={status.tone} />}>
       <p className={css.notePlain}>
-        实际能否注册还受降级开关控制：「暂停新用户注册」打开时一律不能注册；「暂停邮件投递」打开时，要验证邮箱的注册会提示稍后再试，用户端也不显示找回密码与邮件登录。开关在 <a href={href('/security/switches')}>安全与运维 · 降级开关</a>。
+        实际能否注册还受降级开关控制：「暂停新用户注册」打开时一律不能注册；「暂停邮件投递」打开时，要验证邮箱的注册会提示稍后再试，用户端也不显示找回密码与邮件登录。开关在 <a href={href('/security/protect/settings')}>安全 › 防御 › 设置</a> 的降级开关卡。改完即生效。
       </p>
       <div className={css.regRow}>
-        <span className={css.regLabel}>注册模式</span>
-        <Segmented label="注册模式" value={value.mode} options={REGISTRATION_MODES.map((m) => ({ value: m, label: REGISTRATION_LABEL[m] }))} onChange={(mode) => setDraft({ ...value, mode })} />
+        <span className={css.regLabel}>注册模式{modeStatus ? ` · ${modeStatus}` : ''}</span>
+        <Segmented
+          label="注册模式"
+          value={value.mode}
+          options={REGISTRATION_MODES.map((m) => ({ value: m, label: REGISTRATION_LABEL[m] }))}
+          onChange={(mode) => void auto.commit(['mode'], { mode })}
+        />
       </div>
       <div>
-        <Switch label="注册时验证邮箱（发送验证码）" checked={value.verify} disabled={save.isPending} onChange={(e) => setDraft({ ...value, verify: e.target.checked })} />
-        {error && (
+        <Switch
+          label={verifyStatus ? `注册时验证邮箱（发送验证码） · ${verifyStatus}` : '注册时验证邮箱（发送验证码）'}
+          {...auto.toggle('verify')}
+        />
+        {auto.errors.email_verification && (
           <div className={sys.error} role="alert">
-            {error}
+            {auto.errors.email_verification}
           </div>
         )}
       </div>

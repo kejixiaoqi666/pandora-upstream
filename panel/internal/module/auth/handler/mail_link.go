@@ -56,6 +56,10 @@ func (h *Handler) consumeMailLink(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	if t.SecondFactor != "" {
+		httpx.OK(c, secondFactorOut(t))
+		return
+	}
 	h.setRefreshCookie(c, authn.AudiencePublic, t.Refresh, t.RefreshExpires)
 	httpx.OK(c, tokenOut(t))
 }

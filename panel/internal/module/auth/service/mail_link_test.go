@@ -316,7 +316,7 @@ func TestStartMailLoginCaptcha(t *testing.T) {
 	}
 }
 
-// 防枚举：不存在、停用、已注销、管理员四种邮箱，与正常发信的响应一样（都返回 nil），且都不发信。
+// 不存在、停用、注销、管理员邮箱与能发的邮箱回一样的结果（IAM-006），都不发信。
 func TestStartMailLoginNoMailForIneligible(t *testing.T) {
 	h := newTestService(t)
 	ctx := context.Background()
@@ -328,9 +328,9 @@ func TestStartMailLoginNoMailForIneligible(t *testing.T) {
 	mailer := &fakeMailLinkMailer{}
 	wireMailLink(h, settings, mailer)
 
-	for _, email := range []string{"nobody@example.com", "suspended@example.com", "deleted@example.com", "staff@example.com"} {
+	for _, email := range []string{"nobody@example.com", "staff@example.com", "suspended@example.com", "deleted@example.com"} {
 		if err := h.S.StartMailLogin(ctx, email, ""); err != nil {
-			t.Fatalf("%s: 应与正常发信同样返回 nil: %v", email, err)
+			t.Fatalf("%s: 应与能发的邮箱一样回成功，得 %v", email, err)
 		}
 	}
 	if mailer.calls != 0 {

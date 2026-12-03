@@ -60,6 +60,9 @@ func stashCell(name string, clash cell) cell {
 	if strings.Contains(name, "httpupgrade") || name == "trojan-tls-httpupgrade" {
 		return skip("HTTP Upgrade")
 	}
+	if strings.HasSuffix(name, "-h2") {
+		return skip("h2")
+	}
 	if clash.skip != "" {
 		reason := strings.ReplaceAll(clash.skip, "mihomo", "Stash")
 		return skip(reason)

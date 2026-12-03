@@ -1,0 +1,23 @@
+.content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 手机上只留来源和记录两列，列宽按可见内容分，不保留桌面的定宽列槽。 */
+@media (max-width: 639px) {
+  .history table {
+    table-layout: auto;
+  }
+
+  .history colgroup {
+    display: none;
+  }
+}
+
+.evidence {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+}

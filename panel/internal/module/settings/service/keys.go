@@ -38,7 +38,7 @@ const (
 	defaultMailEncryption = MailEncryptionSSL
 )
 
-// DefaultSiteAllowIndexing 是「允许搜索引擎收录门户首页」的缺省值：关。全仓只在这里定义，入口页与 robots.txt 读不到设置时也用它。
+// DefaultSiteAllowIndexing 是「允许搜索引擎收录用户端首页」的缺省值：关。全仓只在这里定义，入口页与 robots.txt 读不到设置时也用它。
 const DefaultSiteAllowIndexing = false
 
 // 站点 SEO 文字的长度上限（按字符数）。
@@ -65,9 +65,9 @@ const (
 type Site struct {
 	Name           string
 	Timezone       string
-	SEOKeywords    string // 门户入口页 meta keywords
-	SEODescription string // 门户入口页 meta description；空时入口页用主题标语
-	AllowIndexing  bool   // 是否允许搜索引擎收录门户首页
+	SEOKeywords    string // 用户端入口页 meta keywords
+	SEODescription string // 用户端入口页 meta description；空时入口页用主题标语
+	AllowIndexing  bool   // 是否允许搜索引擎收录用户端首页
 	URL            string // 后台存的主域名（scheme://host[:port]，不带末尾 /）；空 = 用配置的 public_base_url。生效值读 SiteURL
 }
 
@@ -111,17 +111,51 @@ const (
 	SwitchBillingCheckout  = "billing.checkout"
 	SwitchGiftCardRedeem   = "marketing.giftcard.redeem"
 	SwitchNotifyEmail      = "notify.email"
+	// SwitchNotifyDefenseTelegram 关闭时防御告警只进后台告警中心、不发管理员群组（00171 种成关，管理员在后台打开）。
+	SwitchNotifyDefenseTelegram = "notify.defense_telegram"
+	// SwitchReleaseInsiderGroup 是内鬼组假订阅的发布开关：迁移种为关闭（暂停），上线验收后在后台打开才生效（00167）。
+	SwitchReleaseInsiderGroup = "release.security.insider_group"
+	// 下面三个是用户端售卖入口的发布开关（00210）：迁移按当时库里是否已经在用来种，在用的种成开，
+	// 新装和没用过的种成关，要卖时在管理后台打开。关着时已经买下的权益与已建的订单、在途支付照常，只是不再卖新的。
+	// SwitchReleaseNodeShop 管用户端买（或续）独立节点：商品列表、报价、建单。
+	SwitchReleaseNodeShop = "release.billing.node_shop"
+	// SwitchReleaseOnchain 管易支付渠道里的链上 USDT 方式（usdt.*）：列支付方式与发起支付。
+	SwitchReleaseOnchain = "release.billing.onchain"
+	// SwitchReleaseTrafficBoost 管用户端买流量加油包：报价与建单。
+	SwitchReleaseTrafficBoost = "release.billing.traffic_boost"
+	// SwitchReleaseLegacyLink 是旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 的发布开关：迁移 00186 按库里有没有从 Xboard 迁入的数据来种（有就开，新装的库关），之后在后台可改。
+	SwitchReleaseLegacyLink = "release.subscription.legacy_link"
 	// SwitchAdminWrites 关闭时后台进入只读模式。
 	SwitchAdminWrites = "admin.writes"
+	// 下面三个由迁移 00209 按库里是否在用来种：新装和没用过的种为关闭（管理员在后台打开才工作），升级时已经在用的种为开启。
+	// SwitchSecurityAccessEvidence 是访问留证：关闭时面板不向节点声明 access_v1，节点发来的上报也丢弃、不落库。
+	SwitchSecurityAccessEvidence = "security.access_evidence"
+	// SwitchSecurityDeviceProbe 是用户端的设备特征上报：关闭时 POST /v1/me/device 回 503，不落库。
+	SwitchSecurityDeviceProbe = "security.device_probe"
+	// SwitchSecurityIPIntelFetch 是外部 IP 情报下载（ASN 表、Tor 出口、云厂商地址段）：关闭时定时任务不出网，已有的数据照用。
+	SwitchSecurityIPIntelFetch = "security.ip_intel_fetch"
+	// SwitchNodeGeoSiteFetch 是分流「域名分类」条件要的 v2fly 域名表下载：关闭时定时任务不出网，已下载的照用（迁移种为开启）。
+	// 开着也只在有启用的规则用到域名分类时才下载（node 的 RefreshGeoSite）。
+	SwitchNodeGeoSiteFetch = "node.geosite_fetch"
 )
 
-// SeedSwitches 是迁移种下的全部开关（00002 种、00064 删去三个核心项后剩下的），按 code 升序；TestSeedSwitchesMatchMigration 对照。
+// SeedSwitches 是迁移种下的全部开关（00002 种、00064 删去三个核心项后剩下的，加上之后各迁移补种的），按 code 升序；TestSeedSwitchesMatchMigration 对照。
 var SeedSwitches = []string{
 	SwitchAdminWrites,
 	SwitchAuthRegistration,
 	SwitchBillingCheckout,
 	SwitchGiftCardRedeem,
+	SwitchNodeGeoSiteFetch,
+	SwitchNotifyDefenseTelegram,
 	SwitchNotifyEmail,
+	SwitchReleaseNodeShop,
+	SwitchReleaseOnchain,
+	SwitchReleaseTrafficBoost,
+	SwitchReleaseInsiderGroup,
+	SwitchReleaseLegacyLink,
+	SwitchSecurityAccessEvidence,
+	SwitchSecurityDeviceProbe,
+	SwitchSecurityIPIntelFetch,
 }
 
 // Switch 是一个降级开关；Enabled 为 true 表示功能可用。

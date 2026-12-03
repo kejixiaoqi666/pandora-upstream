@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # install.sh 端到端桩测试：不需要 root、数据库、Redis、nginx、网络（CI：GNU coreutils）。
+# 用例 10–14 是迁移对账（RUNBOOK 第 23 章）：install.sh 怎么调 pandora migrate verify、怎么认结论（对账本身的判定由
+# db/migrations 的 Go 用例在真 PG 上测）：通过放行、mismatch 拒绝且确认变量放不过、没有账时要确认变量（设错拒绝、设对放行
+# 并交给 migrate up）、不认识 verify 的程序不算通过、包里的清单与程序不符拒绝。
 set -euo pipefail
 
 DEPLOY="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,7 +61,7 @@ deploy_real_files() {
     cp "$DEPLOY/$f" "$root/$f"
   done
   for f in backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh \
-    update-cloudflare-realip.sh pg-revive.sh psql.sh backup-webdav.example.json RUNBOOK.md; do
+    update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh backup-webdav.example.json RUNBOOK.md; do
     printf '# p7-ops placeholder: %s\n' "$f" >"$root/$f"
   done
   printf '# logrotate placeholder\n' >"$root/logrotate-pandora"
@@ -76,13 +79,32 @@ EDGE
   chmod 0755 "$root/edge-tls.sh"
   cp "$DEPLOY/systemd/pandora-serve.service" "$DEPLOY/systemd/pandora-worker.service" "$root/systemd/"
   for u in pandora-backup.service pandora-backup.timer pandora-health.service pandora-health.timer \
-    pandora-tls-renew.service pandora-tls-renew.timer; do
+    pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer; do
     printf '# placeholder %s\n' "$u" >"$root/systemd/$u"
   done
 }
 
+le32() { printf "$(printf '\\x%02x\\x%02x\\x%02x\\x%02x' $(($1 & 255)) $((($1 >> 8) & 255)) $((($1 >> 16) & 255)) $((($1 >> 24) & 255)))"; }
+# mk_xdb <文件> <生成时间> <内容标记>：16 字节头（4–7 字节小端生成时间）后接标记文本
+mk_xdb() { { head -c 4 /dev/zero; le32 "$2"; head -c 8 /dev/zero; printf '%s\n' "$3"; } >"$1"; }
+
+# man <版本:名字>…：迁移清单（「版本 文件名 sha256」），摘要取名字的 sha256，名字不同内容就不同
+man() {
+  local spec v n
+  for spec in "$@"; do
+    v="${spec%%:*}"; n="${spec#*:}"
+    printf '%d %05d_%s.sql %s\n' "$v" "$v" "$n" "$(printf '%s' "$n" | sha256sum | cut -c1-64)"
+  done
+}
+OURS3="$(man 1:base 2:next 3:three)"
+OURS4="$(man 1:base 2:next 3:three 4:later)"
+
+# make_release <版本> <标记> [geoip 时间]：假 pandora 内嵌迁移清单 MANIFEST（缺省 OURS3）；OLD_PROGRAM=1 时像
+# P4b 之前或别人构建的程序：migrate manifest 与 verify 打印帮助、退 0。migrate up 按清单往 $T/state/goose（「id 版本」）
+# 里加行。对账结论由 $T/state/verdict 定：没有这个文件是 ok；mismatch；unrecorded（没有账，确认变量等于库里最高版本才过，
+# migrate up 放行后补记，文件删掉）。verify 与 up 用同一个判定（真程序的 up 也先对账）
 make_release() {
-  local ver="$1" marker="$2"
+  local ver="$1" marker="$2" gen="${3:-1000}" manifest="${MANIFEST:-$OURS3}" old="${OLD_PROGRAM:-0}"
   local root="$REL/pandora-panel_${ver}_linux_amd64"
   rm -rf "$root"
   mkdir -p "$root/bin" "$root/pdnd-dist" "$root/geoip" "$root/deploy/systemd"
@@ -102,16 +124,54 @@ event "pandora \$*"
 db=0; mig=0; canary="\${LEAK_CANARY:-}"
 [ -n "\${PANDORA_DATABASE_URL:-}" ] && db=1
 [ -n "\${PANDORA_DATABASE_MIGRATION_URL:-}" ] && mig=1
-event "pandora-env \$1 db=\$db mig=\$mig canary=\$canary"
+event "pandora-env \$1 db=\$db mig=\$mig canary=\$canary verified=\${PANDORA_MIGRATIONS_VERIFIED:-}"
+MANIFEST='$manifest'
+g="\$T/state/goose"
+# verdict：打印对账结论，退 0 / 3 / 4
+verdict() {
+  local v top
+  v="\$(cat "\$T/state/verdict" 2>/dev/null || echo ok)"
+  top=\$( [ -f "\$g" ] && awk '\$2 > m { m = \$2 } END { print m + 0 }' "\$g" || echo 0)
+  case "\$v" in
+    broken) printf 'mock: 连不上库\\\\n' >&2; return 1 ;;
+    mismatch) printf '  版本 3（goose 行 id 4，执行于 2026-01-01 00:00:00）：账上记的是 00003_x.sql，这一版是 00003_three.sql\\nverify-result: mismatch\\n'; return 4 ;;
+    unrecorded)
+      if [ "\${PANDORA_MIGRATIONS_VERIFIED:-}" != "\$top" ]; then
+        printf '  版本 1（goose 行 id 2，执行于 2026-01-01 00:00:00）：没有账\\nverify-result: needs-confirmation %s\\n' "\$top"; return 3
+      fi ;;
+  esac
+  printf 'verify-result: ok\\n'
+}
 case "\${1:-}" in
   migrate)
-    [ "\${2:-}" = up ] || exit 2
+    case "\${2:-}" in
+      manifest|verify)
+        if [ $old = 1 ]; then printf 'Usage:\\n  pandora migrate [command]\\n'; exit 0; fi
+        if [ "\$2" = manifest ]; then printf '%s\\n' "\$MANIFEST"; exit 0; fi
+        # 同真程序：结论打在 stdout，非零退出时 root.Execute 再往 stderr 打一行错误
+        rc=0; verdict || rc=\$?
+        [ "\$rc" = 0 ] || printf '迁移对账：库里已执行的迁移与本程序不是同一批\\n' >&2
+        exit "\$rc" ;;
+      up)
+        if [ $old = 0 ]; then
+          rc=0; out="\$(verdict)" || rc=\$?
+          if [ "\$rc" != 0 ]; then printf '迁移对账没过，什么都没执行：\\n%s\\n' "\$out" >&2; exit "\$rc"; fi
+          rm -f "\$T/state/verdict"
+        fi ;;
+      *) exit 2 ;;
+    esac
     if [ -f "\$T/flags/migrate_fail" ]; then
       printf 'goose: mock failure\\n' >&2
       exit 1
     fi
-    mkdir -p "\$T/flags"
+    mkdir -p "\$T/flags" "\$T/state"
     touch "\$T/flags/has_schema"
+    [ -s "\$g" ] || echo '1 0' >"\$g"
+    cur=\$(awk '\$2 > m { m = \$2 } END { print m + 0 }' "\$g"); id=\$(awk '\$1 > m { m = \$1 } END { print m + 0 }' "\$g")
+    while read -r v _; do
+      [ "\$v" -gt "\$cur" ] || continue
+      id=\$((id + 1)); echo "\$id \$v" >>"\$g"
+    done <<<"\$MANIFEST"
     exit 0
     ;;
   admin)
@@ -143,14 +203,17 @@ PAN
   printf '{"schema":1,"version":"%s"}\n' "$ver" >"$root/pdnd-dist/pdnd-manifest.json"
   # 只有 t1 带签名：升级到不带签名的 t2 后不能留着 t1 的 .sig
   if [ "$ver" = t1 ]; then printf '{"key_id":"0000000000000000","sig":"stub"}\n' >"$root/pdnd-dist/pdnd-manifest.json.sig"; fi
-  printf 'geoip-%s\n' "$ver" >"$root/geoip/ip2region_v4.xdb"
+  mk_xdb "$root/geoip/ip2region_v4.xdb" "$gen" "geoip-$ver"
+  mk_xdb "$root/geoip/ip2region_v6.xdb" "$gen" "geoip6-$ver"
   deploy_real_files "$root"
+  printf '%s\n' "$manifest" >"$root/deploy/MIGRATE-MANIFEST"
   cat >"$root/deploy/release-artifact.env" <<EOF
 PANDORA_RELEASE_VERSION=$ver
 PANDORA_BINARY_SHA256=deadbeef
 PANDORA_NATIVE_ARTIFACT_AMD64_SHA256=deadbeef
 PANDORA_NATIVE_ARTIFACT_ARM64_SHA256=deadbeef
 PANDORA_GEOIP_V4_SHA256=deadbeef
+PANDORA_GEOIP_V6_SHA256=deadbeef
 EOF
   ( cd "$root" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
   printf '%s\n' "$root"
@@ -212,6 +275,22 @@ while [ $# -gt 0 ]; do
     *) shift ;;
   esac
 done
+# goose_db_version 由假 pandora 的 migrate up 写在 $T/state/goose（每行「id 版本」）
+g="$T/state/goose"
+if [[ "$q" == *"max(version_id)"* ]]; then
+  [ -f "$g" ] && awk '$2 > m { m = $2 } END { print m + 0 }' "$g" || echo 0; exit 0
+fi
+if [[ "$q" == *"max(id)"* ]]; then
+  [ -f "$g" ] && awk '$1 > m { m = $1 } END { print m + 0 }' "$g" || echo 0; exit 0
+fi
+if [[ "$q" == *"min(version_id)"* ]]; then
+  n="$(sed -n 's/.*WHERE id > \([0-9]*\) AND.*/\1/p' <<<"$q")"
+  [ -f "$g" ] && awk -v n="$n" '$1 > n && $2 > 0 && (m == "" || $2 < m) { m = $2 } END { print m + 0 }' "$g" || echo 0; exit 0
+fi
+if [[ "$q" == *to_regclass* ]]; then
+  [ -f "$T/flags/has_schema" ] && printf '1\n' || true
+  exit 0
+fi
 if [[ "$q" == *"datname = 'pandora'"* ]]; then
   [ -f "$T/flags/has_schema" ] && printf '1\n' || true
   exit 0
@@ -241,6 +320,22 @@ case "$1" in
   -y) printf '%s\n' 'age1mockrecipientmockrecipientmockrecipientmockrecipientmock' ;;
   *) exit 2 ;;
 esac
+S
+  # age 桩：加密、解密都原样透传，记一行
+  cat >"$STUB/age" <<'S'
+#!/usr/bin/env bash
+T='__T__'
+printf '%s\n' "age $*" >>"$T/argv.log"
+in=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --recipient|--identity) shift 2 ;;
+    -*) shift ;;
+    *) in="$1"; shift ;;
+  esac
+done
+if [ -n "$in" ]; then exec cat -- "$in"; fi
+exec cat
 S
   for name in pg_createcluster pg_restore journalctl sleep useradd; do
     cat >"$STUB/$name" <<'S'
@@ -288,7 +383,9 @@ S
 #!/usr/bin/env bash
 T='__T__'
 printf '%s\n' "ufw $*" >>"$T/argv.log"
-if [ "$1" = status ]; then printf 'Status: active\n'; fi
+if [ "$1" = status ]; then
+  if [ -f "$T/flags/ufw_inactive" ]; then printf 'Status: inactive\n'; else printf 'Status: active\n'; fi
+fi
 exit 0
 S
   cat >"$STUB/firewall-cmd" <<'S'
@@ -466,19 +563,22 @@ cmp -s "$DEPLOY/postgresql-pandora.conf" "$SB/etc/postgresql/18/main/conf.d/pand
 [ -f "$SB/etc/systemd/system/postgresql@18-main.service.d/pandora.conf" ] || fail 'pg dropin'
 [ -f "$SB/etc/systemd/system/redis-server.service.d/pandora.conf" ] || fail 'redis dropin'
 for u in pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer \
-  pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer; do
+  pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer \
+  pandora-geoip.service pandora-geoip.timer; do
   [ -f "$SB/etc/systemd/system/$u" ] || fail "missing unit $u"
 done
 [ -x "$SB/opt/pandora/bin/pandora" ] || fail 'no pandora bin'
 [ -f "$SB/opt/pandora/pdnd-dist/pandora-native-linux-amd64" ] || fail 'pdnd amd64'
 [ -f "$SB/opt/pandora/pdnd-dist/pandora-native-linux-arm64" ] || fail 'pdnd arm64'
-[ "$(stat -c %a "$SB/opt/pandora/pdnd-dist/pandora-native-linux-amd64")" = 755 ] || fail 'pdnd binary mode'
+[ "$(stat -c %a "$SB/opt/pandora/pdnd-dist")" = 755 ] || fail 'pdnd-dist dir mode'
+[ "$(stat -c %a "$SB/opt/pandora/pdnd-dist/pandora-native-linux-amd64")" = 644 ] || fail 'pdnd binary mode'
 [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json")" = 644 ] || fail 'manifest mode'
 [ "$(stat -c %a "$SB/opt/pandora/pdnd-dist/pdnd-manifest.json.sig")" = 644 ] || fail 'manifest sig mode'
 [ -f "$SB/opt/pandora/geoip/ip2region_v4.xdb" ] || fail 'geoip'
+[ -f "$SB/opt/pandora/geoip/ip2region_v6.xdb" ] || fail 'geoip v6'
 [ -f "$SB/opt/pandora/release.env" ] || fail 'release.env'
 for f in admin-url.sh bootstrap.sh render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh \
-  healthcheck.sh edge-tls.sh update-cloudflare-realip.sh pg-revive.sh psql.sh; do
+  healthcheck.sh edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh; do
   [ -f "$SB/opt/pandora/deploy/$f" ] || fail "host script $f"
 done
 redis_conf="$SB/etc/redis/redis.conf"
@@ -514,7 +614,13 @@ if grep -q '^pandora-env .*canary=[^[:space:]]' "$EV"; then
   fail "canary leaked: $(grep '^pandora-env .*canary=[^[:space:]]' "$EV" | head -1)"
 fi
 grep -q 'ufw allow 9443/tcp' "$ARGV" || fail 'ufw 9443'
+grep -q 'ufw allow 9444/tcp' "$ARGV" || fail 'ufw 9444'
 grep -q 'ufw allow 443/tcp' "$ARGV" || fail 'ufw 443'
+cmp -s "$REL_ROOT/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'install record is not the release SHA256SUMS'
+[ "$(stat -c %a "$SB/opt/pandora/install.sha256")" = 644 ] || fail 'install record mode'
+# 首装：核了包里的清单（以 root 跑包里的程序，环境清空），没有库可对、不跑 verify；真正的关卡在 migrate up 里
+grep -q '^pandora migrate manifest$' "$EV" && ! grep -q 'runuser pandora .*migrate manifest' "$EV" || fail 'case1 release manifest check'
+! grep -q '^pandora migrate verify' "$EV" || fail 'case1 should not verify on a fresh install'
 assert_no_secret_leaks
 HASH_SEC="$(sha256sum <"$SB/etc/pandora/secrets.env" | awk '{print $1}')"
 HASH_CFG="$(sha256sum <"$SB/etc/pandora/config.yaml" | awk '{print $1}')"
@@ -535,9 +641,29 @@ mig2_ln="$(lineno 'pandora migrate up')"
 
 # --- 用例 3：升级 ------------------------------------------------------------
 REL_ROOT2="$(make_release t2 '# build=t2')"
+# 旧的升级前备份：一份明文（以前的写法），三份加密的（昨天、前天、很久以前）
+mkdir -p "$SB/var/backups/pandora/pre-upgrade"
+printf 'OLD\n' >"$SB/var/backups/pandora/pre-upgrade-20000101-000000.dump"
+for d in '-1 day' '-2 days' '2000-01-01'; do
+  old="$SB/var/backups/pandora/pre-upgrade/pandora-postgres-$(date -u -d "$d" +%Y%m%dT%H%M%SZ).dump.age"
+  printf 'OLD\n' >"$old"; printf 'x\n' >"$old.sha256"; printf 'x\n' >"$old.seal"
+done
+day1="pandora-postgres-$(date -u -d '-1 day' +%Y%m%d)"
 run_install "$REL_ROOT2" '' || fail "case3 exit $?: $(tail -5 "$OUT")"
 grep -q 'pg_dump' "$EV" || fail 'case3 no pg_dump'
-ls "$SB/var/backups/pandora"/pre-upgrade-*.dump >/dev/null 2>&1 || fail 'no pre-upgrade dump'
+# 升级前备份加密、带校验文件与封条，放 pre-upgrade/；以前的明文 .dump 删掉，旧的加密备份只留最新 2 份、7 天内
+pre="$SB/var/backups/pandora/pre-upgrade"
+newpre="$(find "$pre" -maxdepth 1 -name 'pandora-postgres-*.dump.age' | sort | tail -1)"
+[ -n "$newpre" ] && [ -f "$newpre.sha256" ] || fail "no encrypted pre-upgrade backup: $(ls -la "$pre" 2>&1)"
+[ "$(stat -c %a "$pre")" = 700 ] && [ "$(stat -c %a "$newpre")" = 600 ] || fail 'pre-upgrade backup modes'
+grep -qx 'FAKEDUMP' "$newpre" || fail 'pre-upgrade backup is not the dump piped through age'
+grep -q "^age --encrypt --recipient age1mock" "$ARGV" || fail 'pre-upgrade backup was not encrypted'
+grep -q "^pandora backup seal-local $newpre $newpre.sha256 " "$ARGV" || fail 'pre-upgrade backup was not sealed'
+( cd "$pre" && sha256sum -c --quiet "$(basename "$newpre").sha256" ) || fail 'pre-upgrade checksum'
+ls "$SB/var/backups/pandora"/pre-upgrade-*.dump >/dev/null 2>&1 && fail 'plaintext pre-upgrade dump on disk'
+# 用例 2 也是升级、已留了一份：最新 2 份是这两次的，预先放的三份（昨天、前天、很久以前）连同校验文件与封条都删掉
+[ "$(find "$pre" -name '*.dump.age' | wc -l)" = 2 ] && ! ls "$pre/$day1"* >/dev/null 2>&1 \
+  && ! ls "$pre"/pandora-postgres-2000* >/dev/null 2>&1 || fail "pre-upgrade retention: $(ls "$pre")"
 grep -q '# build=t2' "$SB/opt/pandora/bin/pandora" || fail 'not t2'
 grep -q '# build=t1' "$SB/opt/pandora/bin/pandora.prev" || fail 'no prev t1'
 grep -q 'PANDORA_RELEASE_VERSION=t2' "$SB/opt/pandora/release.env" || fail 'release t2'
@@ -552,6 +678,16 @@ start3="$(lineno_last 'systemctl restart pandora-serve pandora-worker')"
 [ "$(sha256sum <"$SB/etc/pandora/secrets.env" | awk '{print $1}')" = "$HASH_SEC" ] || fail 'case3 secrets'
 assert_no_secret_leaks
 
+# --- 用例 3b：ip2region 只随发布包换：装着的（哪怕更新）也换成包里钉住的那一版；安装记录跟着换 ------
+GEO="$SB/opt/pandora/geoip"
+mk_xdb "$GEO/ip2region_v4.xdb" 3000 newer-on-host
+REL_GEO="$(make_release t3-geo '# build=t3-geo' 2000)"
+run_install "$REL_GEO" '' || fail "case3b exit $?: $(tail -5 "$OUT")"
+grep -q 'geoip-t3-geo' "$GEO/ip2region_v4.xdb" || fail 'case3b: 包里钉住的 v4 库没有装上'
+grep -q 'geoip6-t3-geo' "$GEO/ip2region_v6.xdb" || fail 'case3b: 包里钉住的 v6 库没有装上'
+[ "$(stat -c %a "$GEO/ip2region_v4.xdb")" = 644 ] || fail 'case3b: xdb mode'
+cmp -s "$REL_GEO/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case3b: 安装记录没换成这次发布包的'
+
 # --- 用例 4：首装迁移失败 ----------------------------------------------------
 prepare_sandbox
 reset_flags
@@ -565,6 +701,7 @@ if grep -qE 'systemctl (enable|start|restart) pandora-(serve|worker)' "$EV"; the
 fi
 grep -q 'pandora admin create' "$EV" && fail 'case4 admin create'
 grep -q 'edge-tls setup' "$EV" && fail 'case4 edge-tls'
+[ ! -e "$SB/opt/pandora/install.sha256" ] || fail 'case4 wrote an install record although install failed'
 
 # --- 用例 5：升级迁移失败 ----------------------------------------------------
 rm -f "$T/flags/migrate_fail"
@@ -577,6 +714,11 @@ stop5="$(lineno 'systemctl stop pandora-serve pandora-worker')"
 if tail -n +"$((stop5 + 1))" "$EV" | grep -qE 'systemctl (enable|start|restart) pandora-(serve|worker)'; then
   fail 'case5 started services after stop'
 fi
+# 停服之后就把记录换成「安装中」：单元、nginx 可能已换了一半，upgrade.sh 不能再按旧记录判「没变」，
+# 也不能当成「没有记录」（P4 之前装的机器的旧格式快照按没有比，会判成能 rollback）
+[ "$(cat "$SB/opt/pandora/install.sha256" 2>/dev/null)" = incomplete ] || fail 'case5 install record is not "incomplete" after a failed upgrade'
+[ "$(stat -c %a "$SB/opt/pandora/install.sha256")" = 644 ] || fail 'case5 install record mode'
+[ -z "$(find "$SB/opt/pandora" -maxdepth 1 -name 'install.sha256.*')" ] || fail 'case5 left a temp record file'
 
 # --- 用例 6：无管理员信息的首装 ------------------------------------------------
 prepare_sandbox
@@ -606,4 +748,165 @@ rc=0; run_install "$REL_C8" '' || rc=$?
 grep -q 'apt-get' "$EV" && fail 'case8 ran apt-get'
 grep -q '^systemctl ' "$EV" && fail 'case8 ran systemctl'
 
-printf 'install mock: 8 cases passed\n'
+# --- 用例 9：HTTPS 边缘没配好：照常装完、退 0，但不写安装记录并提示重跑 ---------------
+prepare_sandbox
+reset_flags
+REL_C9="$(make_release t1-c9 '# build=t1-c9')"
+echo 1 >"$T/flags/edge_rc"
+run_install "$REL_C9" '' || fail "case9 exit $?: $(tail -5 "$OUT")"
+grep -q 'edge-tls setup' "$EV" || fail 'case9 edge-tls not run'
+[ ! -e "$SB/opt/pandora/install.sha256" ] || fail 'case9 wrote an install record although the edge failed'
+grep -q '没写安装记录' "$OUT" || fail 'case9 no rerun hint'
+rm -f "$T/flags/edge_rc"
+PANDORA_SKIP_NGINX=1 run_install "$REL_C9" '' || fail "case9 skip-nginx exit $?: $(tail -5 "$OUT")"
+cmp -s "$REL_C9/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case9 PANDORA_SKIP_NGINX=1 should still write the record'
+
+# --- 用例 9b：主机上没有 nginx（80/443 归别的反向代理）：PANDORA_SKIP_NGINX=1 时不装 nginx 包、不跑 edge-tls、防火墙只放行
+# 9443/9444，照写安装记录，开关记进 deploy.env；之后不带也照办；显式 0 改记 0 并装 nginx 包；1、0、空以外的值（环境变量或
+# deploy.env 里的）在动手之前拒绝（PATH 是 $STUB:/usr/bin:/bin，拿掉桩就找不到 nginx）------------------------------------
+prepare_sandbox
+reset_flags
+REL_C9B="$(make_release t1-c9b '# build=t1-c9b')"
+mv "$STUB/nginx" "$T/nginx.stub"
+PANDORA_SKIP_NGINX=1 run_install "$REL_C9B" '' || fail "case9b skip-nginx exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get' "$EV" && fail "case9b PANDORA_SKIP_NGINX=1 still ran apt-get: $(grep '^apt-get' "$EV" | head -3)"
+grep -q 'edge-tls' "$EV" && fail 'case9b PANDORA_SKIP_NGINX=1 still ran edge-tls'
+cmp -s "$REL_C9B/SHA256SUMS" "$SB/opt/pandora/install.sha256" || fail 'case9b PANDORA_SKIP_NGINX=1 should write the record'
+[ "$(grep -c '^PANDORA_SKIP_NGINX=' "$SB/etc/pandora/deploy.env")" = 1 ] && grep -q '^PANDORA_SKIP_NGINX=1$' "$SB/etc/pandora/deploy.env" \
+  || fail "case9b fresh install should record PANDORA_SKIP_NGINX=1 in deploy.env: $(grep SKIP "$SB/etc/pandora/deploy.env")"
+[ "$(stat -c %a "$SB/etc/pandora/deploy.env")" = 600 ] || fail 'case9b deploy.env mode'
+# 防火墙：80/443 归别的反向代理，只放行节点的两个端口
+grep -q 'ufw allow 9443/tcp' "$ARGV" && grep -q 'ufw allow 9444/tcp' "$ARGV" || fail 'case9b should still open 9443/9444'
+grep -qE 'ufw allow (80|443)/tcp' "$ARGV" && fail "case9b PANDORA_SKIP_NGINX=1 opened 80/443: $(grep -E 'ufw allow (80|443)/' "$ARGV")"
+# 收尾提示：不叫人去跑 edge-tls.sh setup，而是说反向代理转到哪、去 RUNBOOK 看边缘职责
+grep -q 'edge-tls.sh setup' "$OUT" && fail 'case9b summary still tells to run edge-tls.sh setup'
+grep -q '127.0.0.1:9000' "$OUT" && grep -q '127.0.0.1:9001' "$OUT" && grep -q 'RUNBOOK 第 21 章' "$OUT" \
+  || fail 'case9b summary should point the external proxy at 127.0.0.1:9000 / 9001 and RUNBOOK'
+# 不带开关重跑（升级）：按 deploy.env 照办
+run_install "$REL_C9B" '' || fail "case9b persisted rerun exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get' "$EV" && fail "case9b persisted switch ignored, ran apt-get: $(grep '^apt-get' "$EV" | head -3)"
+grep -q 'edge-tls' "$EV" && fail 'case9b persisted switch ignored, ran edge-tls'
+grep -qE 'ufw allow (80|443)/tcp' "$ARGV" && fail 'case9b persisted switch ignored, opened 80/443'
+# 显式 0：改记 0，装 nginx 包
+PANDORA_SKIP_NGINX=0 run_install "$REL_C9B" '' || fail "case9b explicit 0 exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get install .*nginx' "$EV" || fail 'case9b PANDORA_SKIP_NGINX=0 should install the nginx package'
+[ "$(grep -c '^PANDORA_SKIP_NGINX=' "$SB/etc/pandora/deploy.env")" = 1 ] && grep -q '^PANDORA_SKIP_NGINX=0$' "$SB/etc/pandora/deploy.env" \
+  || fail "case9b explicit 0 should replace the deploy.env line: $(grep SKIP "$SB/etc/pandora/deploy.env")"
+# 不认的值：环境变量的与 deploy.env 里的，都在 [1/8] 之前拒绝，deploy.env 不动
+dep_before="$(sha256sum <"$SB/etc/pandora/deploy.env")"
+rc=0; PANDORA_SKIP_NGINX=yes run_install "$REL_C9B" '' || rc=$?
+[ "$rc" -ne 0 ] || fail 'case9b PANDORA_SKIP_NGINX=yes should be refused'
+grep -q 'PANDORA_SKIP_NGINX 只认 1' "$OUT" || fail 'case9b no hint for a bad env value'
+grep -qE '^(apt-get|systemctl) ' "$EV" && fail "case9b bad env value still did something: $(grep -E '^(apt-get|systemctl) ' "$EV" | head -3)"
+[ "$(sha256sum <"$SB/etc/pandora/deploy.env")" = "$dep_before" ] || fail 'case9b bad env value changed deploy.env'
+sed -i 's/^PANDORA_SKIP_NGINX=.*/PANDORA_SKIP_NGINX=true/' "$SB/etc/pandora/deploy.env"
+rc=0; run_install "$REL_C9B" '' || rc=$?
+[ "$rc" -ne 0 ] || fail 'case9b PANDORA_SKIP_NGINX=true in deploy.env should be refused'
+grep -q 'PANDORA_SKIP_NGINX 只认 1' "$OUT" || fail 'case9b no hint for a bad deploy.env value'
+grep -qE '^(apt-get|systemctl) ' "$EV" && fail 'case9b bad deploy.env value still did something'
+mv "$T/nginx.stub" "$STUB/nginx"
+
+# --- 用例 9c：nginx 与 age-keygen 都缺、PANDORA_SKIP_NGINX=1：为 age 照样跑 apt，但不能顺带把 nginx 装上 ------------------
+# （装完 age 桩里仍没有 age-keygen，后面生成备份密钥会失败；这里只看 [1/8] 装了什么）。另核新机器上不定开关照旧装 nginx
+prepare_sandbox
+reset_flags
+REL_C9C="$(make_release t1-c9c '# build=t1-c9c')"
+mv "$STUB/nginx" "$T/nginx.stub"
+mv "$STUB/age-keygen" "$T/age-keygen.stub"
+PANDORA_SKIP_NGINX=1 run_install "$REL_C9C" '' || true
+grep -q '\[2/8\]' "$OUT" || fail "case9c did not get past [1/8]: $(tail -5 "$OUT")"
+grep -q '^apt-get install -y -qq age$' "$EV" || fail "case9c should install age: $(grep '^apt-get' "$EV" | head -5)"
+grep -q '^apt-get install .*nginx' "$EV" && fail 'case9c PANDORA_SKIP_NGINX=1 installed nginx alongside age'
+mv "$T/age-keygen.stub" "$STUB/age-keygen"
+# 新机器上直接跑 install.sh、没定开关：照旧装 nginx 包（拒绝只在 upgrade.sh install 里），deploy.env 不写这个键
+prepare_sandbox
+reset_flags
+run_install "$REL_C9C" '' || fail "case9c fresh install without the switch exit $?: $(tail -5 "$OUT")"
+grep -q '^apt-get install .*nginx' "$EV" || fail 'case9c fresh install without the switch should install the nginx package'
+grep -q '^PANDORA_SKIP_NGINX=' "$SB/etc/pandora/deploy.env" && fail 'case9c fresh install without the switch should not record it'
+mv "$T/nginx.stub" "$STUB/nginx"
+
+# --- 用例 9d：没有 ufw / firewalld 时的提示：PANDORA_SKIP_NGINX=1 只叫人放行 9443、9444 ------------------------------------
+prepare_sandbox
+reset_flags
+REL_C9D="$(make_release t1-c9d '# build=t1-c9d')"
+touch "$T/flags/ufw_inactive"
+PANDORA_SKIP_NGINX=1 run_install "$REL_C9D" '' || fail "case9d exit $?: $(tail -5 "$OUT")"
+grep -q '没检测到 ufw / firewalld：云厂商安全组要放行 9443、9444/tcp' "$OUT" || fail 'case9d no-firewall hint should list only 9443/9444'
+PANDORA_SKIP_NGINX=0 run_install "$REL_C9D" '' || fail "case9d explicit 0 exit $?: $(tail -5 "$OUT")"
+grep -q '没检测到 ufw / firewalld：云厂商安全组要放行 80、443、9443、9444/tcp' "$OUT" || fail 'case9d no-firewall hint without the switch should list 80/443'
+rm -f "$T/flags/ufw_inactive"
+
+# --- 迁移对账（RUNBOOK 第 23 章）------------------------------------------------
+# mm_setup：干净机器上装好一版（库里迁到 3），再造一版要升上去的包 MM_REL（清单 OURS4）
+mm_n=0
+mm_setup() {
+  prepare_sandbox
+  reset_flags
+  rm -f "$T/expected_admin_pw"
+  mm_n=$((mm_n + 1))
+  local r
+  r="$(make_release "mm$mm_n-base" '# build=mm-base')"
+  run_install "$r" '' || fail "mm setup $mm_n exit: $(tail -5 "$OUT")"
+  MM_REL="$(MANIFEST="$OURS4" OLD_PROGRAM="${1:-0}" make_release "mm$mm_n-new" '# build=mm-new')"
+}
+db_top() { awk '$2 > m { m = $2 } END { print m + 0 }' "$T/state/goose"; }
+# refused <用例> <发布目录> <输出里要有的文案>…：退非零，服务没停，程序没换，库里的迁移没动
+refused() {
+  local c="$1" r="$2" rc=0 bin top w
+  shift 2
+  bin="$(sha256sum <"$SB/opt/pandora/bin/pandora")"
+  top="$(db_top)"
+  run_install "$r" '' || rc=$?
+  [ "$rc" -ne 0 ] || fail "$c: 应拒绝"
+  for w in "$@"; do grep -qF -- "$w" "$OUT" || fail "$c: 输出里没有「$w」"; done
+  ! grep -q 'systemctl stop pandora-serve pandora-worker' "$EV" || fail "$c: 拒绝前停了服务"
+  ! grep -q 'pandora migrate up' "$EV" || fail "$c: 拒绝前跑了迁移"
+  [ "$(sha256sum <"$SB/opt/pandora/bin/pandora")" = "$bin" ] || fail "$c: 程序被换了"
+  [ "$(db_top)" = "$top" ] || fail "$c: 库里的迁移变了"
+}
+
+# --- 用例 10：对账通过：停服之前以 root 跑这一版的 migrate verify（带迁移连接串、清空了环境），放行并迁到 4 ------
+mm_setup
+run_install "$MM_REL" '' || fail "case10 exit: $(tail -5 "$OUT")"
+[ "$(db_top)" = 4 ] || fail 'case10 db'
+ver10="$(lineno '^pandora migrate verify' || true)"; stop10="$(lineno 'systemctl stop pandora-serve pandora-worker' || true)"
+[ -n "$ver10" ] && [ -n "$stop10" ] && [ "$ver10" -lt "$stop10" ] || fail 'case10 verify should run before stopping services'
+grep -q '^pandora-env migrate db=1 mig=1 canary= verified=$' "$EV" || fail 'case10 verify env'
+! grep -q 'runuser pandora .*migrate verify' "$EV" || fail 'case10 release program should run as root'
+
+# --- 用例 11：mismatch：拒绝、逐行列出、指向第 23 章，确认变量也放不过 ----------------------------------
+mm_setup
+echo mismatch >"$T/state/verdict"
+refused case11 "$MM_REL" '版本 3（goose 行 id 4' 'verify-result: mismatch' '确认变量放不过' '不要手工改 goose_db_version' '第 23 章'
+PANDORA_MIGRATIONS_VERIFIED=3 refused case11-verified "$MM_REL" 'verify-result: mismatch'
+
+# --- 用例 12：没有账（P4b 之前迁的库）：拒绝并提示确认变量；设错拒绝；设对放行，确认变量交给 verify 与 migrate up，
+#     其它子命令拿不到 ------------------------------------------------------------------------------------
+mm_setup
+echo unrecorded >"$T/state/verdict"
+refused case12 "$MM_REL" 'verify-result: needs-confirmation 3' 'PANDORA_MIGRATIONS_VERIFIED=3 重跑'
+PANDORA_MIGRATIONS_VERIFIED=2 refused case12-wrong "$MM_REL" 'needs-confirmation 3'
+PANDORA_MIGRATIONS_VERIFIED=3 run_install "$MM_REL" '' || fail "case12 verified exit: $(tail -5 "$OUT")"
+[ "$(db_top)" = 4 ] && [ ! -f "$T/state/verdict" ] || fail 'case12 should migrate and record'
+[ "$(grep -c '^pandora-env migrate .*verified=3$' "$EV")" = 2 ] || fail "case12 verified should reach verify and up: $(grep pandora-env "$EV")"
+! grep -q '^pandora-env admin .*verified=3' "$EV" || fail 'case12 verified leaked to admin'
+run_install "$MM_REL" '' || fail 'case12 rerun after the confirmed install should pass without confirmation'
+
+# --- 用例 13：这一版程序不认识 verify（打印帮助、退 0）：不算通过 ------------------------------------------
+mm_setup 1
+printf '%s\n' 'Usage:' '  pandora migrate [command]' >"$MM_REL/deploy/MIGRATE-MANIFEST"
+( cd "$MM_REL" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
+refused case13 "$MM_REL" '对账出错，没有结论'
+# --- 用例 13b：verify 非零退出却没有结论（比如连不上库）：算出错拒绝，确认变量放不过 ------------------------
+mm_setup
+echo broken >"$T/state/verdict"
+PANDORA_MIGRATIONS_VERIFIED=3 refused case13b "$MM_REL" '对账出错，没有结论' 'pandora migrate verify 退出码 1' 'mock: 连不上库'
+
+# --- 用例 14：包里的清单文件与程序对不上：拒绝 --------------------------------------------------------------
+mm_setup
+printf '%s\n' "$OURS3" >"$MM_REL/deploy/MIGRATE-MANIFEST"
+( cd "$MM_REL" && find bin pdnd-dist geoip deploy -type f -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS )
+refused case14 "$MM_REL" 'deploy/MIGRATE-MANIFEST 与 bin/pandora 给出的迁移清单（pandora migrate manifest）不一致'
+
+printf 'install mock: 19 cases passed\n'

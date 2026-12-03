@@ -8,10 +8,10 @@ import { SectionTitle, SideFact, SideFacts } from '../../kit'
 import { okSchema, useInvalidateUsers, useUserGroups, useUserProfile, type UserDetail } from './api'
 import css from './Detail.module.css'
 import { ResetPasswordDialog } from './dialogs'
-import { EmailDialog, NoteDialog, ReferrerDialog } from './UserEditDialogs'
+import { EmailDialog, NoteDialog, ReferrerDialog, TwoFactorResetDialog } from './UserEditDialogs'
 import { assignableGroups, groupOptionLabel, LOGIN_IPS_WARN, loginIps7d } from './model'
 
-type Dialog = 'email' | 'note' | 'referrer' | 'password' | null
+type Dialog = 'email' | 'note' | 'referrer' | 'password' | 'twoFactor' | null
 
 export function UserSide({ d, now, onAdjustBalance }: { d: UserDetail; now: Date; onAdjustBalance: () => void }) {
   const invalidate = useInvalidateUsers()
@@ -100,6 +100,9 @@ export function UserSide({ d, now, onAdjustBalance }: { d: UserDetail; now: Date
         <SideFact label="登录密码" action={!deleted ? linkBtn('重置', () => setDialog('password')) : undefined}>
           已设置
         </SideFact>
+        <SideFact label="两步验证" action={!deleted && d.two_factor ? linkBtn('关闭', () => setDialog('twoFactor')) : undefined}>
+          {d.two_factor ? <Tag tone="ok">已开启</Tag> : <span className={css.muted}>未开启</span>}
+        </SideFact>
         <SideFact label="身份">{d.is_admin ? '管理员' : '普通用户'}</SideFact>
       </SideFacts>
 
@@ -107,6 +110,7 @@ export function UserSide({ d, now, onAdjustBalance }: { d: UserDetail; now: Date
       <NoteDialog user={d} open={dialog === 'note'} onClose={() => setDialog(null)} onDone={() => void invalidate()} />
       <ReferrerDialog user={d} open={dialog === 'referrer'} onClose={() => setDialog(null)} onDone={() => void invalidate()} />
       <ResetPasswordDialog user={d} open={dialog === 'password'} onClose={() => setDialog(null)} />
+      <TwoFactorResetDialog user={d} open={dialog === 'twoFactor'} onClose={() => setDialog(null)} onDone={() => void invalidate()} />
     </>
   )
 }

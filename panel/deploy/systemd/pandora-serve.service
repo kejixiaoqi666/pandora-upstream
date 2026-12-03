@@ -1,5 +1,5 @@
 [Unit]
-Description=Pandora panel (pandora serve: portal, admin and node gRPC)
+Description=Pandora panel (pandora serve: customer, admin and node gRPC)
 Documentation=file:///opt/pandora/deploy/RUNBOOK.md
 # 数据服务先起：PostgreSQL 的各集群（postgresql@）都排在 postgresql.service 之前。只排顺序、不拉起，
 # 数据服务重启也不连带面板（连不上时 /readyz 回 503，库与 Redis 回来后自己恢复）
@@ -22,7 +22,7 @@ TimeoutStopSec=45
 Restart=on-failure
 RestartSec=5
 
-# 沙箱：只需要监听端口（门户、后台在回环，节点 gRPC 9443 对外）、连库与 Redis、写自己的日志
+# 沙箱：只需要监听端口（用户端、后台在回环，节点 gRPC 9443 与备用通道 9444 对外）、连库与 Redis、写自己的日志
 NoNewPrivileges=true
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -48,9 +48,12 @@ SystemCallArchitectures=native
 SystemCallErrorNumber=EPERM
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @mount @reboot @swap @obsolete
+# 日志轮转（lumberjack）新建与压缩备份文件时会 chown 成原文件的属主；@chown 属于 @privileged，上一行会把它拦成 EPERM
+# （表现：每次轮转丢一行日志、备份压缩失败留下 0 字节 .gz）。要写在 ~@privileged 之后加回来，只放行 chown 这一组
+SystemCallFilter=@chown
 UMask=0027
 
-# 内存硬上限（原来门户、后台、节点三个网关各 256M）；Go 运行时软上限取 80%，逼近时 GC 加紧回收，
+# 内存硬上限（原来用户端、后台、节点三个网关各 256M）；Go 运行时软上限取 80%，逼近时 GC 加紧回收，
 # 而不是一路长到 cgroup 上限被 OOM 杀掉。口令哈希另有并发闸门（auth.password_hash.*）
 MemoryMax=512M
 Environment=GOMEMLIMIT=410MiB

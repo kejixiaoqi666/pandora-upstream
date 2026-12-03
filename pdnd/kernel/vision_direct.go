@@ -1,7 +1,6 @@
 package kernel
 
 import (
-	"bytes"
 	"io"
 	"net"
 )
@@ -19,6 +18,25 @@ import (
 type visionDirectOuter interface {
 	NetConn() net.Conn
 	TakeBufferedForDirect() (plain, raw []byte)
+}
+
+// visionDirectReader 是读侧直通后的来源：外层残留的字节（leftover）在前，底层连接在后。
+// 不用 io.MultiReader：转发要知道残留什么时候读完，才能把底层连接交出去走 splice。
+type visionDirectReader struct {
+	leftover []byte
+	under    net.Conn
+}
+
+func (d *visionDirectReader) Read(p []byte) (int, error) {
+	if len(d.leftover) > 0 {
+		n := copy(p, d.leftover)
+		d.leftover = d.leftover[n:]
+		if len(d.leftover) == 0 {
+			d.leftover = nil
+		}
+		return n, nil
+	}
+	return d.under.Read(p)
 }
 
 // readSource 是当前该读的连接：读侧切直通后是底层连接（连同外层残留）。
@@ -39,11 +57,32 @@ func (c *VisionConn) switchReadDirect() {
 	under := c.outer.NetConn()
 	c.directUsed.Store(true)
 	if len(plain)+len(raw) == 0 {
-		c.rawReader = under
+		c.rawReader = &visionDirectReader{under: under}
 		return
 	}
 	visionTracef("read direct: outer buffered plain=%d raw=%d", len(plain), len(raw))
-	c.rawReader = io.MultiReader(bytes.NewReader(append(plain, raw...)), under)
+	c.rawReader = &visionDirectReader{leftover: append(plain, raw...), under: under}
+}
+
+// DirectRead 实现 core.DirectStream：读侧已直通、剥填充与 TLS 识别都已结束、
+// 且这一侧没有任何残留字节时交出底层连接，转发据此改用 splice；否则 nil。
+func (c *VisionConn) DirectRead() net.Conn {
+	c.readMu.Lock()
+	defer c.readMu.Unlock()
+	if c.rawReader == nil || len(c.rawReader.leftover) > 0 || c.readBuf.Len() > 0 || len(c.pending) > 0 {
+		return nil
+	}
+	if !c.readPassthrough() {
+		return nil
+	}
+	return c.rawReader.under
+}
+
+// DirectWrite 实现 core.DirectStream：写侧已直通时交出底层连接，否则 nil。
+func (c *VisionConn) DirectWrite() net.Conn {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return c.rawWriter
 }
 
 // writeTarget 是当前该写的连接：写侧切直通后是底层连接。

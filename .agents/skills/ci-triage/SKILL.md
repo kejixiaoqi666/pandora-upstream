@@ -19,12 +19,12 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
 
 ## 分流
 
-0. **先核分支**：同一个 sha 推到两个分支可能把别的分支的 run 算进来。先 `gh run view <id> --json headBranch -q .headBranch` 核一下红的 run 是不是当前分支的；`triage.sh` 传分支名（或 sha 加第三个参数）时只取该分支的 run，只给 sha 时每行带 `[headBranch]`，跨了多个分支会提示。
+0. **先核分支**：工作分支的 run 来自它的 PR（`pull_request`，headBranch 是工作分支），快进进 `dev` 后同一个 sha 还会有 `dev` 的 push run，同一个 sha 推到两个分支也可能把别的分支的 run 算进来。先 `gh run view <id> --json headBranch -q .headBranch` 核一下红的 run 是不是当前分支的；`triage.sh` 传分支名（或 sha 加第三个参数）时只取该分支的 run，只给 sha 时每行带 `[headBranch]`，跨了多个分支会提示。
 1. **已知偶发**，不改代码，重跑：
    - Actions 因付款失败没启动 → `gh run rerun <id>`；
    - 同一提交有时先绿、再出一组新运行 → 以最新一组为准；
    - 别的红都不算已知偶发：重跑一次还红就当真缺陷查；重跑变绿的，在结论里写明测试名与两次的 run id，交用户决定要不要立项查。
-2. **一处报错连带一片**：先看「SQL 报错」和 e2e 首个失败。同一条 SQLSTATE 出现在几个测试里，通常是一条共享查询坏了，修一处全好（旧栈 10-07 的例子：一条查询漏逗号 → 门户链接 500、几个 PG 用例、expiry/risk e2e、两个前端冒烟一起红）。
+2. **一处报错连带一片**：先看「SQL 报错」和 e2e 首个失败。同一条 SQLSTATE 出现在几个测试里，通常是一条共享查询坏了，修一处全好（旧栈 10-07 的例子：一条查询漏逗号 → 用户端链接 500、几个 PG 用例、expiry/risk e2e、两个前端冒烟一起红）。
 3. **整合问题**（几路并行合并后才出现）：
    - 迁移撞号：两路各加了同号的 `panel/db/migrations/NNNNN_*.sql`，goose 报重复版本；后合的那路改号（new-migration skill）；
    - 种子与代码对照：通知模板（`TestSeedTemplatesMatchRegistry`，notify/service）、降级开关（`TestSeedSwitchesMatchMigration`，settings/service），一路加了种子、另一路加了代码常量；
@@ -33,7 +33,7 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
    - 夹具撞值：test job 里同一个包的 PG 用例共用一个库（包与包之间各用各的），两路在同一个包里的夹具用了同一个邮箱或代码；e2e job 里几个脚本共用一个库。
 4. **审计、限频类 e2e**：e2e job 里各脚本从同一来源 IP 打同一个栈（限流已在 job 的 env 里放宽），按 IP 窗口去重的逻辑会被前一个脚本的记录吞掉。先确认是产品语义（要不要豁免）还是脚本假设，再改。
 5. **浏览器购买路径**：见下一节。
-6. **真缺陷**：先在 orb 里复现（PG 用例用 `make test-pg`，见 verify「连库的测试」；没有库时用例跳过，跳过不等于通过）。修完按 verify skill 重跑改到的包，推送后再等 CI 结论。
+6. **真缺陷**：先在 orb 里复现（PG 用例用 `make test-pg`，见 verify「连库的测试」；没有库时用例跳过，跳过不等于通过）。修完按 verify skill 重跑改到的包，推到已开 PR 的工作分支，等 PR 上的 CI 结论。
 
 ## 浏览器购买路径（panel-smoke 的 Playwright 步骤）红了
 
@@ -45,12 +45,12 @@ bash .agents/skills/ci-triage/scripts/triage.sh <sha 或分支> [输出目录]
    - 「未执行」：同一个 test 里前一步先失败，或在步骤之外就报错了（登录、种子），看失败那步和报错。
 2. **再看报错**：Playwright 的失败标题（`N) tests/browser/<文件>:<行> › <test> › <步骤>`）和 `Error:` 行。
 3. **认出前提没满足**（不是页面回归，先查栈与种子）：
-   - 「门户报价的最低付款额 90 秒内没变成 100」：种子没能把站点最低付款额压到 ¥1.00（其他 CNY 渠道没暂停、或网关渠道缓存没过期）；凑最低额、免零头、低于最低额这几步都会跟着错；
+   - 「用户端报价的最低付款额 90 秒内没变成 100」：种子没能把站点最低付款额压到 ¥1.00（其他 CNY 渠道没暂停、或网关渠道缓存没过期）；凑最低额、免零头、低于最低额这几步都会跟着错；
    - 「返回 429」「rate_limited」：来源 IP 没换开、限流打满（每步要用 `freshIp`）；
    - 「套餐 … 没发布出去」「SQL 夹具「…」失败」：种子或夹具本身坏了；
    - `POST /v1/auth/login 返回 500` 一类接口 5xx：后端问题，按 requestId（`X-Request-ID`）去同一 run 的「Stack logs」步骤里找 pandora 的日志行。
 4. **要看截图和 trace 时**才下产物（十几到几十 MB）：`gh run download <id> -n browser-paths -D <目录>`，看 `shots/<步骤>-fail.png` 和 `test-results/*/trace.zip`（`npx playwright show-trace`）。Playwright 的 `error-context.md` 取的不一定是出错的那个页面。
-5. **分流**：页面文字或结构改了、测试没跟，就同改 `tests/browser`（规则 screens-portal.md、screens-admin-billing.md 有这条）；产品问题一时修不了的 `test.fixme` 与 `PRODUCT_ISSUES` 做法见 `.agents/rules/frontend-browser-e2e.md`；修好了已登记的问题要去掉那一行，否则表里一直显示「失败（产品问题）」。
+5. **分流**：页面文字或结构改了、测试没跟，就同改 `tests/browser`（规则 screens-customer.md、screens-admin-billing.md 有这条）；产品问题一时修不了的 `test.fixme` 与 `PRODUCT_ISSUES` 做法见 `.agents/rules/frontend-browser-e2e.md`；修好了已登记的问题要去掉那一行，否则表里一直显示「失败（产品问题）」。
 
 ## 坑
 

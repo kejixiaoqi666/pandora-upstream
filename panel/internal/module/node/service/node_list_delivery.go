@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/node/repo"
@@ -12,9 +13,9 @@ const nodeDeliveryFreshWindow = 10 * time.Minute
 const (
 	nodeNoteUnbound         = "未绑定服务器，不下发：先在节点详情「身份与操作」里绑定服务器，再上线"
 	nodeNoteNotActive       = "节点不在服务中（草稿、已停用或已退役）"
-	nodeNoteNoPool          = "未划入节点池，不服务任何用户"
-	nodeNotePoolInactive    = "所在节点池未启用，不下发"
-	nodeNotePoolUnbound     = "所在节点池没有绑定任何套餐，不会出现在任何用户的订阅里"
+	nodeNoteNoPool          = "未划入权限组，不服务任何用户"
+	nodeNotePoolInactive    = "所在权限组未启用，不下发"
+	nodeNotePoolUnbound     = "所在权限组没有绑定任何套餐，不会出现在任何用户的订阅里"
 	nodeNoteNeverSeen       = "所在服务器从未上报过心跳，不下发 —— 多半是还没在机器上安装节点端。发出去就是一条必然连不上的线路"
 	nodeNoteServerNotReady  = "所属服务器未就绪或已删除，不下发"
 	nodeNoteNodeNotReady    = "协议、端口或可连地址不完整，不下发"
@@ -130,6 +131,12 @@ func nodeDegraded(r repo.NodeListRow) bool {
 
 // configSkipState 是面板生成配置文档失败、本次下发不含该节点时的生效状态：一律 failed，
 // 失败详情写明是面板这边的错（节点端没收到这份配置，会停掉其入站），时间取本次读的时刻。
+// 暂缓（Hold，规则集要的数据还没备好）不是失败：节点照旧跑现有配置，数据备好后自动下发，
+// 记成 pending、phase=held，后台显示「暂缓下发」并给出卡在哪（含域名表上次下载失败的原因）。
 func configSkipState(sk configSkip, now time.Time) (string, *ApplyFailure) {
+	if sk.Hold {
+		// 后台的标签就是「暂缓下发」，原因里不再重复这几个字
+		return "pending", &ApplyFailure{Phase: "held", Detail: strings.TrimPrefix(sk.Reason, errRuleSetPending.Error()+"："), At: now}
+	}
 	return "failed", &ApplyFailure{Phase: "failed", Detail: "面板生成配置失败：" + sk.Reason, At: now}
 }

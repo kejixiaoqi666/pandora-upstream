@@ -10,17 +10,16 @@ import (
 
 // 套餐类型：建好后不可改（价格经复合外键钉住）。
 const (
-	// KindSubscription 是订阅套餐：按时间算，月 / 季 / 半年 / 年四档价，每周期一份流量、新周期清零。
+	// KindSubscription 是订阅套餐：按时间算，月 / 季 / 半年 / 年 / 2 年 / 3 年六档价，每周期一份流量、新周期清零。
 	KindSubscription = "subscription"
 	// KindOneTime 是一次性套餐：按流量算，一个价格 + 一份总流量，不清零；有效天数可选，空为永久；不能续费。
 	KindOneTime = "one_time"
 )
 
-// 套餐状态：draft → active（首个版本发布即上架）→ archived；draft 也可直接归档。归档不可恢复。
+// 套餐状态：draft → active（首个版本发布即上架）。不显示、不卖、不续费由三个开关控制（visibility、allow_new_purchase、allow_renewal），没有归档。
 const (
-	PlanDraft    = "draft"
-	PlanActive   = "active"
-	PlanArchived = "archived"
+	PlanDraft  = "draft"
+	PlanActive = "active"
 )
 
 // 版本状态：draft → published（发布即冻结）。
@@ -43,17 +42,25 @@ const (
 	VisibilityHidden        = "hidden"
 )
 
-// 价格周期。订阅套餐只有 (month,1) (month,3) (month,6) (year,1) 四档；一次性套餐只有 (one_time,1)。
+// 价格周期。订阅套餐只有 (month,1) (month,3) (month,6) (year,1) (year,2) (year,3) 六档；一次性套餐只有 (one_time,1)。
 const (
 	IntervalMonth   = "month"
 	IntervalYear    = "year"
 	IntervalOneTime = "one_time"
 )
 
-// 配额周期：订阅套餐的流量配额按周期（cycle），一次性套餐是总量（total）。建版本时按套餐类型落，不让人选。
+// 配额周期：订阅套餐的流量配额按周期（cycle）或按月（month），一次性套餐是总量（total）。建版本时按套餐类型与流量重置方式落，不让人选。
 const (
 	PeriodTotal = "total"
 	PeriodCycle = "cycle"
+	PeriodMonth = "month"
+)
+
+// 订阅套餐的流量重置方式，建好后不可改（库里触发器兜底）：TrafficResetCycle 跟着计费周期（缺省），
+// TrafficResetMonth 每个自然月一份、起算日是订阅开通日。一次性套餐只能是 cycle（它的流量是 total，没有重置）。
+const (
+	TrafficResetCycle = "cycle"
+	TrafficResetMonth = "month"
 )
 
 // 流量配额的指标与单位。
@@ -69,7 +76,9 @@ type Plan struct {
 	Name        string
 	Description *string
 	// Kind 是 KindSubscription 或 KindOneTime，建好后不可改。
-	Kind             string
+	Kind string
+	// TrafficReset 是 TrafficResetCycle 或 TrafficResetMonth，建好后不可改；一次性套餐恒为 cycle。
+	TrafficReset     string
 	Status           string
 	CurrentVersionID *uuid.UUID
 	Visibility       string
@@ -84,9 +93,16 @@ type Plan struct {
 	ResetPrice *decimal.Decimal
 	// ResetLimit 是重置次数上限：订阅按每周期、一次性按有效期内；nil = 不限次数。
 	ResetLimit *int
+	// Boosts 是流量加油包档位（只有订阅套餐能配），按流量从小到大；永不为 nil。
+	Boosts     []Boost
 	RowVersion int64
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// DeletedAt 非空是已删除（软删）：不卖、不续费、不能换入或叠加，老用户跑到到期；DeletedBy 是删的管理员。
+	// DeletedByEmail 只在后台列表里填（账号已删或其它读取为 nil）。
+	DeletedAt      *time.Time
+	DeletedBy      *uuid.UUID
+	DeletedByEmail *string
 }
 
 // Entitlement 是版本上的一项权益；Value 是任意 JSON。
@@ -160,7 +176,7 @@ type PlanUsage struct {
 	TrafficBytes *int64
 	MaxDevices   *int
 	ThrottleKbps *int
-	// PoolIDs 是套餐绑定的节点池（按 id 升序），永不为 nil。
+	// PoolIDs 是套餐绑定的权限组（按 id 升序），永不为 nil。
 	PoolIDs []uuid.UUID
 }
 
@@ -187,9 +203,11 @@ type PlanFilter struct {
 	Kind   string
 	Status string
 	Q      string
+	// Deleted 为真只列已删除的套餐，否则只列没删的
+	Deleted bool
 }
 
-// TierInput 是订阅套餐的一档价：周期必须是四档之一。
+// TierInput 是订阅套餐的一档价：周期必须是六档之一。
 type TierInput struct {
 	BillingInterval string
 	IntervalCount   int
@@ -235,9 +253,11 @@ type SalesInput struct {
 // PlanCreate 是新建套餐（先选类型）的输入：套餐、草稿版本 1、价格、线路、流量重置一个事务建成，Publish 为真时直接发布上架。
 // Code 不由人填，按名称自动生成（code.go）。
 type PlanCreate struct {
-	Kind        string
-	Name        string
-	Description *string
+	Kind string
+	// TrafficReset 空取 TrafficResetCycle；TrafficResetMonth 只给订阅套餐。
+	TrafficReset string
+	Name         string
+	Description  *string
 	// Tiers 只给订阅套餐：至少一档，周期不重复。
 	Tiers []TierInput
 	// OneTime 只给一次性套餐，必填。
@@ -251,44 +271,39 @@ type PlanCreate struct {
 	Publish bool
 }
 
-// BasicUpdate 是改名称与说明（code 不改）。
-type BasicUpdate struct {
-	ExpectedRowVersion int64
-	Name               string
-	Description        *string
-}
-
 // SalesUpdate 是改销售设置。
 type SalesUpdate struct {
 	ExpectedRowVersion int64
 	Sales              SalesInput
 }
 
-// ResetUpdate 是改流量重置；Enabled 为假时 Price、Limit 不看（关掉）。
-type ResetUpdate struct {
-	ExpectedRowVersion int64
-	Enabled            bool
-	Price              decimal.Decimal
-	Limit              *int
+// Boost 是一档流量加油包：买一份给这一份订阅的本期加 TrafficBytes 字节流量，本期结束作废。
+type Boost struct {
+	TrafficBytes int64
+	Price        decimal.Decimal
 }
 
-// PricesUpdate 是改价：订阅套餐给 Tiers（只动列出的档），一次性套餐给 OneTime。改价 = 归档旧价、建新价。
-type PricesUpdate struct {
+// PlanSave 是详情页一次保存的整张表单：各块与现值比，只写变了的块，一个事务内完成。
+type PlanSave struct {
 	ExpectedRowVersion int64
-	Tiers              []TierChange
-	OneTime            *OneTimeInput
-}
-
-// PoolsUpdate 是整体替换套餐的线路（已去重，空即清空），立即生效。
-type PoolsUpdate struct {
-	ExpectedRowVersion int64
-	PoolIDs            []uuid.UUID
-}
-
-// UsageUpdate 是改用量：写进草稿版本（没有就从当前版本复制一个），不发布。
-type UsageUpdate struct {
-	ExpectedRowVersion int64
-	Usage              UsageInput
+	Name               string
+	Description        *string
+	Sales              SalesInput
+	// Reset 为 nil = 不卖流量重置。
+	Reset *ResetInput
+	// Usage 变了就写进新版本并直接发布（已上架的套餐）；草稿套餐只改草稿，Publish 为真才上架。
+	Usage UsageInput
+	// Tiers 只给订阅套餐（每档 UnitAmount 为 nil = 不卖这一档），OneTime 只给一次性套餐。
+	Tiers   []TierChange
+	OneTime *OneTimeInput
+	// PoolIDs 已去重，空即清空。
+	PoolIDs []uuid.UUID
+	// Boosts 只给订阅套餐，空即全部关掉。
+	Boosts []Boost
+	// Publish 只对还没上架的草稿套餐有意义：保存后上架。
+	Publish bool
+	// UpdateExisting 为真时把在用的订阅老用户当场切到套餐当前版本（流量上限、设备数、限速），只给订阅套餐。
+	UpdateExisting bool
 }
 
 // Use 是下单快照的用途，决定按哪套规则判断能不能买。
@@ -302,7 +317,7 @@ const (
 	UseRenewal Use = "renewal"
 	// UseChange 是换套餐的目标（可跨类型）：套餐在售、可见、允许变更。
 	UseChange Use = "change"
-	// UseStack 是一次性套餐再买同一个叠加：套餐在售、可见、接受新购、是一次性套餐。
+	// UseStack 是一次性套餐再买同一个叠加：套餐在售、接受新购、是一次性套餐；与续费一样不看可见性（持有人才能叠加）。
 	UseStack Use = "stack"
 )
 
@@ -311,7 +326,7 @@ type OfferRequest struct {
 	Use Use
 	// UserID 是买的人；为 nil 只用于匿名浏览目录。
 	UserID *uuid.UUID
-	// Manual 为真是后台人工开单：不看可见性与用户组。
+	// Manual 为真是后台人工开单（管理员不受限，用户 2026-11-09 定）：不看可见性、用户组与「允许新购」；套餐仍须已上架（有发布版本）。
 	Manual bool
 	// PlanID 是期望的套餐；非 nil 时 Offer 校验价格属于它（续费、叠加传订阅的套餐，防止拿别的套餐的价格）。
 	PlanID *uuid.UUID

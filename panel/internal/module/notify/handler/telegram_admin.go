@@ -56,8 +56,21 @@ func parseChatIDField(raw json.RawMessage, field, label string) (set bool, id *i
 	return true, &v, nil
 }
 
+// parseAdminChatID 管理员提醒的收件 chat id：负数是管理员群组，正数是管理员与 bot 的私聊（旧 Xboard 就是直接私聊 bot），0 无效。
 func parseAdminChatID(raw json.RawMessage) (set bool, id *int64, err error) {
-	return parseChatIDField(raw, "admin_chat_id", "管理员群组 chat id ")
+	if len(raw) == 0 {
+		return false, nil, nil
+	}
+	if string(raw) == "null" {
+		return true, nil, nil
+	}
+	var v int64
+	if json.Unmarshal(raw, &v) != nil || v == 0 {
+		return false, nil, errs.Invalid(map[string]string{
+			"admin_chat_id": "管理员 chat id 必须是非 0 整数（群组为负数，私聊为正数）",
+		})
+	}
+	return true, &v, nil
 }
 
 func (h *Handler) getTelegramSettings(c *gin.Context) {
@@ -126,6 +139,11 @@ type telegramExtrasResponse struct {
 	JoinReview        bool   `json:"join_review_enabled"`
 	UserGroupChatID   *int64 `json:"user_group_chat_id"`
 	DiscussLink       string `json:"discuss_link"`
+	AdminDailyReport  bool   `json:"admin_daily_report"`
+	AdminTopicPaid    int64  `json:"admin_topic_paid"` // 0 = 群主线
+	AdminTopicTicket  int64  `json:"admin_topic_ticket"`
+	AdminTopicAlert   int64  `json:"admin_topic_alert"`
+	AdminTopicDaily   int64  `json:"admin_topic_daily"`
 }
 
 type setTelegramExtrasRequest struct {
@@ -136,6 +154,11 @@ type setTelegramExtrasRequest struct {
 	JoinReview        *bool           `json:"join_review_enabled"`
 	UserGroupChatID   json.RawMessage `json:"user_group_chat_id"` // 不传不改；null 清除；负数（群组）
 	DiscussLink       *string         `json:"discuss_link"`
+	AdminDailyReport  *bool           `json:"admin_daily_report"`
+	AdminTopicPaid    *int64          `json:"admin_topic_paid"` // 不传不改；0 = 群主线
+	AdminTopicTicket  *int64          `json:"admin_topic_ticket"`
+	AdminTopicAlert   *int64          `json:"admin_topic_alert"`
+	AdminTopicDaily   *int64          `json:"admin_topic_daily"`
 }
 
 func (h *Handler) getTelegramExtras(c *gin.Context) {
@@ -153,6 +176,11 @@ func (h *Handler) getTelegramExtras(c *gin.Context) {
 		JoinReview:        ex.JoinReview,
 		UserGroupChatID:   ex.UserGroupChatID,
 		DiscussLink:       ex.DiscussLink,
+		AdminDailyReport:  ex.AdminDailyReport,
+		AdminTopicPaid:    ex.AdminTopicPaid,
+		AdminTopicTicket:  ex.AdminTopicTicket,
+		AdminTopicAlert:   ex.AdminTopicAlert,
+		AdminTopicDaily:   ex.AdminTopicDaily,
 	})
 }
 
@@ -177,6 +205,11 @@ func (h *Handler) setTelegramExtras(c *gin.Context) {
 		UserGroupChatSet:  userGroupSet,
 		UserGroupChatID:   userGroupID,
 		DiscussLink:       req.DiscussLink,
+		AdminDailyReport:  req.AdminDailyReport,
+		AdminTopicPaid:    req.AdminTopicPaid,
+		AdminTopicTicket:  req.AdminTopicTicket,
+		AdminTopicAlert:   req.AdminTopicAlert,
+		AdminTopicDaily:   req.AdminTopicDaily,
 	}); err != nil {
 		httpx.Fail(c, err)
 		return

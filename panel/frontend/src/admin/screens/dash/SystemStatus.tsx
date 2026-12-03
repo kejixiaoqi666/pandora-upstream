@@ -7,6 +7,7 @@ import { StatusDot } from '../../kit'
 import { offlineNodeNames, useDashboardTasks } from '../../tasks'
 import { useSystemStatus } from './api'
 import { BackupDrawer } from './BackupDrawer'
+import { DiagnosticsDrawer } from './DiagnosticsDrawer'
 import css from './Ops.module.css'
 import { CardError, PanelSkeleton, targetHref } from './parts'
 import { systemView, type SystemRow } from './system'
@@ -14,6 +15,7 @@ import { systemView, type SystemRow } from './system'
 export function SystemStatus() {
   const q = useSystemStatus()
   const [backupOpen, setBackupOpen] = useState(false)
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const tasks = useDashboardTasks()
   const view = q.data ? systemView(q.data, offlineNodeNames(tasks.data?.items)) : null
 
@@ -25,6 +27,7 @@ export function SystemStatus() {
     <>
       <span className={css.footText}>{view ? `每分钟检查 · ${updatedText}` : '每分钟检查'}</span>
       <span className={css.footSpacer} />
+      <button type="button" className={css.footLink} aria-haspopup="dialog" onClick={() => setDiagnosticsOpen(true)}>诊断摘要</button>
       <button
         type="button"
         className={css.footLink}
@@ -68,6 +71,7 @@ export function SystemStatus() {
         )}
       </Card>
 
+      <DiagnosticsDrawer open={diagnosticsOpen} onClose={() => setDiagnosticsOpen(false)} />
       {q.data && <BackupDrawer open={backupOpen} onClose={() => setBackupOpen(false)} backup={q.data.backup} />}
     </>
   )

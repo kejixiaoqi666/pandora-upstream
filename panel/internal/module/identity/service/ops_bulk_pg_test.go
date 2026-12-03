@@ -8,6 +8,7 @@ import (
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 func bulkTag(t *testing.T) string {
@@ -38,45 +39,53 @@ func TestPGBulkFilterStatusAndGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	q := BulkFilter{Query: tag}
+	q := UserFilter{Query: tag}
 	prev, err := e.svc.PreviewBulk(actx, q)
 	if err != nil || prev.Total != 3 {
 		t.Fatalf("all total=%d err=%v", prev.Total, err)
 	}
 
-	prev, err = e.svc.PreviewBulk(actx, BulkFilter{Query: tag, Status: StatusSuspended})
+	prev, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag, Statuses: []string{StatusSuspended}})
 	if err != nil || prev.Total != 1 || len(prev.Samples) != 1 || prev.Samples[0].Email != b.Email {
 		t.Fatalf("suspended %+v err=%v", prev, err)
 	}
 
-	prev, err = e.svc.PreviewBulk(actx, BulkFilter{Query: tag, GroupID: &gid})
+	prev, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag, GroupID: &gid})
 	if err != nil || prev.Total != 1 || len(prev.Samples) != 1 || prev.Samples[0].Email != c.Email {
 		t.Fatalf("group %+v err=%v", prev, err)
 	}
 
-	_, err = e.svc.PreviewBulk(actx, BulkFilter{Query: tag, Status: "pending"})
+	_, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag, Statuses: []string{"pending"}})
 	if codeOf(err) != errs.ValidationFailed || fieldsOf(err)["status"] == "" {
 		t.Fatalf("pending status: %v fields=%v", err, fieldsOf(err))
 	}
 
-	_, err = e.svc.PreviewBulk(actx, BulkFilter{Query: tag, ExpiresWithinDays: 400})
-	if codeOf(err) != errs.ValidationFailed || fieldsOf(err)["expires_within_days"] == "" {
-		t.Fatalf("expires: %v", err)
+	// 已注销账号批量运营不圈，也不许当筛选值
+	_, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag, Statuses: []string{StatusDeleted}})
+	if codeOf(err) != errs.ValidationFailed || fieldsOf(err)["status"] == "" {
+		t.Fatalf("deleted status: %v", err)
 	}
 
-	_, err = e.svc.PreviewBulk(actx, BulkFilter{Query: tag, SubState: "x"})
+	day := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	_, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag, ExpireFrom: &day, ExpireTo: &day})
+	if codeOf(err) != errs.ValidationFailed || fieldsOf(err)["expire_to"] == "" {
+		t.Fatalf("expire range: %v", err)
+	}
+
+	_, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag, SubState: "x"})
 	if codeOf(err) != errs.ValidationFailed || fieldsOf(err)["sub_state"] == "" {
 		t.Fatalf("sub_state: %v", err)
 	}
 
-	_, err = e.svc.PreviewBulk(actx, BulkFilter{
-		Query: tag, Status: "pending", ExpiresWithinDays: 400, SubState: "x",
+	neg := decimal.NewFromInt(-1)
+	_, err = e.svc.PreviewBulk(actx, UserFilter{
+		Query: tag, SubState: "x", CreatedFrom: &day, CreatedTo: &day, BalanceMin: &neg,
 	})
 	if codeOf(err) != errs.ValidationFailed {
 		t.Fatalf("multi: %v", err)
 	}
 	f := fieldsOf(err)
-	if f["status"] == "" || f["expires_within_days"] == "" || f["sub_state"] == "" {
+	if f["sub_state"] == "" || f["created_to"] == "" || f["balance_min"] == "" {
 		t.Fatalf("want three fields, got %v", f)
 	}
 }
@@ -92,7 +101,7 @@ func TestPGBulkSubFilterAndSamples(t *testing.T) {
 
 	fs.ids = []uuid.UUID{a.ID}
 	fs.exclude = false
-	prev, err := e.svc.PreviewBulk(actx, BulkFilter{Query: tag, SubState: "active"})
+	prev, err := e.svc.PreviewBulk(actx, UserFilter{Query: tag, SubState: "active"})
 	if err != nil || prev.Total != 1 {
 		t.Fatalf("active sub total=%d err=%v", prev.Total, err)
 	}
@@ -102,13 +111,13 @@ func TestPGBulkSubFilterAndSamples(t *testing.T) {
 
 	fs.ids = []uuid.UUID{a.ID, b.ID}
 	fs.exclude = true
-	prev, err = e.svc.PreviewBulk(actx, BulkFilter{Query: tag, SubState: "none"})
+	prev, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag, SubState: "none"})
 	if err != nil || prev.Total != 1 || len(prev.Samples) != 1 || prev.Samples[0].Email != c.Email {
 		t.Fatalf("none %+v err=%v", prev, err)
 	}
 
 	callsBefore := fs.filterCalls
-	prev, err = e.svc.PreviewBulk(actx, BulkFilter{Query: tag})
+	prev, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag})
 	if err != nil || prev.Total != 3 {
 		t.Fatalf("no sub total=%d err=%v", prev.Total, err)
 	}
@@ -118,14 +127,14 @@ func TestPGBulkSubFilterAndSamples(t *testing.T) {
 
 	fs.ids = nil
 	fs.exclude = false
-	prev, err = e.svc.PreviewBulk(actx, BulkFilter{Query: tag, SubState: "active"})
+	prev, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag, SubState: "active"})
 	if err != nil || prev.Total != 0 {
 		t.Fatalf("empty ids total=%d err=%v", prev.Total, err)
 	}
 
 	pe := time.Now().UTC().Add(30 * 24 * time.Hour).Truncate(time.Second)
 	fs.current[a.ID] = CurrentSub{PlanName: "月付", PeriodEnd: pe, Live: true, LiveCount: 2}
-	prev, err = e.svc.PreviewBulk(actx, BulkFilter{Query: tag})
+	prev, err = e.svc.PreviewBulk(actx, UserFilter{Query: tag})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,12 +165,12 @@ func TestPGListUsersSubState(t *testing.T) {
 
 	fs.ids = []uuid.UUID{a.ID}
 	fs.exclude = false
-	rows, total, err := e.svc.ListUsers(actx, UserFilter{Query: tag, SubState: "active"}, 50, 0)
+	rows, total, err := e.svc.ListUsers(actx, UserFilter{Query: tag, SubState: "active"}, UserSort{}, 50, 0)
 	if err != nil || total != 1 || len(rows) != 1 || rows[0].ID != a.ID {
 		t.Fatalf("list active total=%d rows=%d err=%v", total, len(rows), err)
 	}
 
-	_, _, err = e.svc.ListUsers(actx, UserFilter{Query: tag, SubState: "x"}, 50, 0)
+	_, _, err = e.svc.ListUsers(actx, UserFilter{Query: tag, SubState: "x"}, UserSort{}, 50, 0)
 	if codeOf(err) != errs.ValidationFailed {
 		t.Fatalf("bad sub_state: %v", err)
 	}
@@ -184,7 +193,7 @@ func TestPGExportUsers(t *testing.T) {
 	}
 	fs.current[a.ID] = CurrentSub{LiveCount: 2, Live: true, PlanName: "p"}
 
-	rows, err := e.svc.ExportUsers(actx, BulkFilter{Query: tag}, 2)
+	rows, err := e.svc.ExportUsers(actx, UserFilter{Query: tag}, 2)
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("export len=%d err=%v", len(rows), err)
 	}
@@ -202,7 +211,7 @@ func TestPGExportUsers(t *testing.T) {
 		t.Fatalf("audit cnt=%d maxRows=%v", cnt, maxRows)
 	}
 
-	all, err := e.svc.ExportUsers(actx, BulkFilter{Query: tag}, 0)
+	all, err := e.svc.ExportUsers(actx, UserFilter{Query: tag}, 0)
 	if err != nil || len(all) != 3 {
 		t.Fatalf("limit0 len=%d err=%v", len(all), err)
 	}
@@ -232,12 +241,12 @@ func TestPGBulkRecipients(t *testing.T) {
 	pe := time.Now().UTC().Add(7 * 24 * time.Hour)
 	fs.current[a.ID] = CurrentSub{PlanName: "月付", PeriodEnd: pe, Live: true, LiveCount: 1}
 
-	rec, total, err := e.svc.BulkRecipients(actx, BulkFilter{Query: tag}, 2)
+	rec, total, err := e.svc.BulkRecipients(actx, UserFilter{Query: tag}, 2)
 	if err != nil || rec != nil || total != 3 {
 		t.Fatalf("over max rec=%v total=%d err=%v", rec, total, err)
 	}
 
-	rec, total, err = e.svc.BulkRecipients(actx, BulkFilter{Query: tag}, 10)
+	rec, total, err = e.svc.BulkRecipients(actx, UserFilter{Query: tag}, 10)
 	if err != nil || total != 3 || len(rec) != 3 {
 		t.Fatalf("recipients len=%d total=%d err=%v", len(rec), total, err)
 	}
@@ -252,27 +261,36 @@ func TestPGBulkRecipients(t *testing.T) {
 	}
 }
 
-func TestBulkFilterDigestOnlyNonEmpty(t *testing.T) {
+func TestUserFilterDigestOnlyNonEmpty(t *testing.T) {
 	gid := uuid.New()
 	plan := uuid.New()
-	live := true
-	d := BulkFilterDigest(BulkFilter{
-		Status:            StatusActive,
-		GroupID:           &gid,
-		Query:             "q",
-		SubState:          "none",
-		HasActiveSub:      &live,
-		PlanID:            &plan,
-		ExpiresWithinDays: 7,
+	yes := true
+	t0 := time.Date(2026, 11, 1, 8, 0, 0, 0, time.FixedZone("x", 8*3600))
+	lo, hi := decimal.NewFromInt(5), decimal.RequireFromString("20.5")
+	d := UserFilterDigest(UserFilter{
+		Query: " q ", Statuses: []string{StatusActive}, GroupID: &gid, SubState: "none",
+		EmailVerified: &yes, EmailDomain: "example.test", CreatedFrom: &t0, CreatedTo: &t0,
+		LastLoginFrom: &t0, LastLoginTo: &t0, NeverLoggedIn: &yes, HasReferrer: &yes, Referrer: "r",
+		InviteesMin: 2, HasNote: &yes, Note: "n", PlanID: &plan, ExpireFrom: &t0, ExpireTo: &t0,
+		Trial: &yes, BalanceMin: &lo, BalanceMax: &hi,
+		TrafficUsedMin: ptr(int64(100)), TrafficUsedMax: ptr(int64(900)), TrafficPctMin: ptr(80), PaidMin: &lo, PaidMax: &hi,
 	})
-	if len(d) != 7 {
+	if len(d) != 27 {
 		t.Fatalf("full digest keys=%d %v", len(d), d)
 	}
-	if d["status"] != StatusActive || d["query"] != "q" || d["sub_state"] != "none" {
+	if d["q"] != "q" || d["created_from"] != "2026-11-01T00:00:00Z" || d["balance_min"] != "5.00" || d["balance_max"] != "20.50" ||
+		d["group_id"] != gid.String() || d["traffic_used_min"] != int64(100) || d["traffic_used_max"] != int64(900) ||
+		d["traffic_pct_min"] != 80 || d["paid_min"] != "5.00" || d["paid_max"] != "20.50" {
 		t.Fatalf("digest %v", d)
 	}
-	empty := BulkFilterDigest(BulkFilter{})
-	if len(empty) != 0 {
+	if got := UserFilterDigest(UserFilter{NoGroup: true})["group_id"]; got != "none" {
+		t.Fatalf("no group: %v", got)
+	}
+	// 只有空白的文字、零邀请人数不算条件
+	if empty := UserFilterDigest(UserFilter{Query: "  ", Referrer: " ", Note: "\t", SubState: ""}); len(empty) != 0 {
+		t.Fatalf("empty digest %v", empty)
+	}
+	if empty := UserFilterDigest(UserFilter{}); len(empty) != 0 {
 		t.Fatalf("empty digest %v", empty)
 	}
 }

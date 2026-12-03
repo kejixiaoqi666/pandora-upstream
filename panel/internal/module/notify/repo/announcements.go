@@ -219,7 +219,7 @@ func (r *Repo) PublishDueAnnouncements(ctx context.Context, now time.Time) ([]Pu
 	return out, nil
 }
 
-// VisibleAnnouncements 门户可见公告：已发布、在时间窗内、定向命中（groupID 为 nil 表示没有分组），
+// VisibleAnnouncements 用户端可见公告：已发布、在时间窗内、定向命中（groupID 为 nil 表示没有分组），
 // 按 pinned 降序、COALESCE(published_at, created_at) 降序取前 limit 条。
 func (r *Repo) VisibleAnnouncements(ctx context.Context, now time.Time, groupID *uuid.UUID, planIDs []uuid.UUID, limit int) ([]model.Announcement, error) {
 	out := []model.Announcement{}
@@ -261,4 +261,13 @@ func (r *Repo) VisibleAnnouncements(ctx context.Context, now time.Time, groupID 
 		return []model.Announcement{}, nil
 	}
 	return out, nil
+}
+
+// DeleteAnnouncement 物理删除一条公告（没有表引用公告：用户端不记已读，定向是公告指向套餐与用户组）；不存在回 false。
+func (r *Repo) DeleteAnnouncement(ctx context.Context, id uuid.UUID) (bool, error) {
+	res := r.d.Conn(ctx).Exec(`DELETE FROM announcements WHERE id = ?`, id)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected == 1, nil
 }

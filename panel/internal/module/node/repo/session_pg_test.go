@@ -175,6 +175,42 @@ func TestTouchServerHeartbeat(t *testing.T) {
 	}
 }
 
+// 实例心跳是读路径上的写：库里的值不早于 staleBefore 时不写，早于或为空时写。
+func TestTouchInstanceHeartbeatSkipsFresh(t *testing.T) {
+	d := testkit.DB(t)
+	ctx := testkit.TxCtx(t, d)
+	r := New(d)
+	serverID := sessInsertServer(t, d, ctx)
+	if err := d.Conn(ctx).Exec(`INSERT INTO server_instances (id, server_id) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`, serverID, serverID).Error; err != nil {
+		t.Fatal(err)
+	}
+	read := func(want time.Time) {
+		t.Helper()
+		var got time.Time
+		if err := d.Conn(ctx).Raw(`SELECT last_heartbeat_at FROM server_instances WHERE id = ?`, serverID).Row().Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if !got.Equal(want) {
+			t.Fatalf("实例 last_heartbeat_at: 期望 %v，得到 %v", want, got)
+		}
+	}
+	at1 := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+	if err := r.TouchInstanceHeartbeat(ctx, serverID, at1, at1.Add(-45*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	read(at1) // 原来为空：写
+	at2 := at1.Add(30 * time.Second)
+	if err := r.TouchInstanceHeartbeat(ctx, serverID, at2, at2.Add(-45*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	read(at1) // 库里的值还够新：不写
+	at3 := at1.Add(45 * time.Second)
+	if err := r.TouchInstanceHeartbeat(ctx, serverID, at3, at3.Add(-45*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	read(at3) // 正好到粒度：写
+}
+
 func sessReadHeartbeat(t *testing.T, d *db.DB, ctx context.Context, serverID uuid.UUID, want time.Time) {
 	var got time.Time
 	if err := d.Conn(ctx).Raw(`SELECT last_heartbeat_at FROM servers WHERE id = ?`, serverID).Row().Scan(&got); err != nil {
@@ -203,7 +239,7 @@ func TestUpdateNodeRuntimes(t *testing.T) {
 		{NodeID: n2, Status: "degraded", Reason: reason, ReasonNodeID: &n1},
 		{NodeID: n3, Status: "down"},
 	}
-	ids, err := r.UpdateNodeRuntimes(ctx, sS, rows1, at1)
+	ids, err := updateNodeRuntimes(ctx, r, sS, rows1, at1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +254,7 @@ func TestUpdateNodeRuntimes(t *testing.T) {
 	assertNodeRuntimeNull(t, d, ctx, n3)
 
 	at2 := time.Date(2026, 2, 1, 11, 0, 0, 0, time.UTC)
-	ids, err = r.UpdateNodeRuntimes(ctx, sS, rows1, at2)
+	ids, err = updateNodeRuntimes(ctx, r, sS, rows1, at2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +269,7 @@ func TestUpdateNodeRuntimes(t *testing.T) {
 		{NodeID: n1, Status: "running"},
 		{NodeID: n2, Status: "running"},
 	}
-	ids, err = r.UpdateNodeRuntimes(ctx, sS, rows3, at3)
+	ids, err = updateNodeRuntimes(ctx, r, sS, rows3, at3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +279,7 @@ func TestUpdateNodeRuntimes(t *testing.T) {
 	assertNodeRuntime(t, d, ctx, n1, sessStr("running"), nil, nil, at1)
 	assertNodeRuntime(t, d, ctx, n2, sessStr("running"), nil, nil, at3)
 
-	ids, err = r.UpdateNodeRuntimes(ctx, sS, nil, at3)
+	ids, err = updateNodeRuntimes(ctx, r, sS, nil, at3)
 	if err != nil {
 		t.Fatal(err)
 	}

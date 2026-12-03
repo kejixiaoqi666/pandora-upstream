@@ -316,3 +316,28 @@ func TestAccrueSourceSQLFailureRescuedBySavepoint(t *testing.T) {
 		t.Fatalf("两单后待结佣金科目 %s", bal)
 	}
 }
+
+// 分销商渠道订单永不计佣：比例再高、邀请关系再明确也不记账（用户 11-24 定）。
+func TestAccrueSkipsResellerOrder(t *testing.T) {
+	e, ctx := newEnv(t)
+	admin := newUser(t, e, ctx)
+	setConfig(t, e, ctx, admin, 20, 3, "100.00", "every_order")
+	referrer, buyer := newUser(t, e, ctx), newUser(t, e, ctx)
+	refer(e, buyer, referrer)
+	o := newPaidOrder(t, e, ctx, buyer, "100.00")
+	o.Reseller = true
+	if err := e.svc.OnOrderPaid(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := e.row(ctx, `SELECT count(*) FROM commission_entries WHERE order_id = ?`, o.OrderID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("分销商订单不应计佣，得 %d 条 err=%v", n, err)
+	}
+	o.Reseller = false
+	if err := e.svc.OnOrderPaid(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.row(ctx, `SELECT count(*) FROM commission_entries WHERE order_id = ?`, o.OrderID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("零售订单应计佣 1 条，得 %d err=%v", n, err)
+	}
+}

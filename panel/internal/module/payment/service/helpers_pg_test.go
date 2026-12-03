@@ -62,6 +62,8 @@ type stubSettler struct {
 	last       SettleInput // 最近一次 SettlePayment 入参（测试断言用）
 	// before 非空时在结算最前面调用（并发用例在这里拿订单锁）；返回错误即结算失败。
 	before func(ctx context.Context, in SettleInput) error
+	// repurchase 非空时 RepurchaseLate 调它
+	repurchase func(ctx context.Context, in LateRepurchase) (LateRepurchased, error)
 }
 
 func (s *stubSettler) SettlePayment(ctx context.Context, in SettleInput) error {
@@ -104,11 +106,23 @@ func (s *stubSettler) CloseArchivedOrder(ctx context.Context, orderID uuid.UUID,
 	return settle(ctx, "")
 }
 
+// RepurchaseLate 桩：repurchase 为 nil 时一律不重买；用例可换成自己的实现（造出错、造成功）。
+func (s *stubSettler) RepurchaseLate(ctx context.Context, in LateRepurchase) (LateRepurchased, error) {
+	s.mu.Lock()
+	fn := s.repurchase
+	s.mu.Unlock()
+	if fn == nil {
+		return LateRepurchased{Skipped: "桩不重买"}, nil
+	}
+	return fn(ctx, in)
+}
+
 type env struct {
 	svc     *Service
 	row     func(ctx context.Context, q string, args ...any) *sql.Row
 	exec    func(ctx context.Context, q string, args ...any) error
 	settler *stubSettler
+	alerts  *stubAlerts
 	ledger  *ledgersvc.Service
 	// txm 给并发用例另开事务（只在 newCommitEnv 下有意义）。
 	txm *tx.Manager
@@ -116,6 +130,25 @@ type env struct {
 	settings *settingssvc.Service
 	// orders 记下 mkOrder 建的订单；真提交的用例结束时删掉它们。
 	orders *orderLog
+}
+
+// stubAlerts 记下 payment 要进告警中心的收款异常。
+type stubAlerts struct {
+	mu  sync.Mutex
+	got []Alert
+}
+
+func (a *stubAlerts) RaisePaymentAlert(_ context.Context, al Alert) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.got = append(a.got, al)
+	return nil
+}
+
+func (a *stubAlerts) list() []Alert {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]Alert(nil), a.got...)
 }
 
 // orderLog 记下用例建的订单 ID（并发安全）。
@@ -222,6 +255,8 @@ func setupEnv(t *testing.T, commit bool) (*env, context.Context) {
 		ledger:     ledgerSvc,
 	}
 	svc.UseSettler(settler)
+	alerts := &stubAlerts{}
+	svc.UseAlerts(alerts)
 
 	ctx := context.Background()
 	if !commit {
@@ -233,6 +268,7 @@ func setupEnv(t *testing.T, commit bool) (*env, context.Context) {
 	e := &env{
 		svc:      svc,
 		settler:  settler,
+		alerts:   alerts,
 		ledger:   ledgerSvc,
 		txm:      tx.NewManager(d),
 		settings: settings,

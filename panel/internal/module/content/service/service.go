@@ -1,6 +1,6 @@
 // Package service 是 content 模块的业务层：版本化的知识库与自定义页面（后台发版、归档、列表），
-// 门户按套餐过滤后的可见文章。别的模块只调本包。
-// 门户读单篇文章时按用户替换占位变量、按有无有效订阅处理区块（render.go）。
+// 用户端按套餐过滤后的可见文章。别的模块只调本包。
+// 用户端读单篇文章时按用户替换占位变量、按有无有效订阅处理区块（render.go）。
 //
 // 正文只当纯文本 / Markdown 源存储与下发，两端都不渲染成可信 HTML，所以这里不是 XSS 边界。
 // 每次保存是一个新版本（同一 slug 版本号递增）；发布时把「同一受众」（限定套餐与可见性都相同）里
@@ -50,7 +50,7 @@ type Site interface {
 
 // SubscribeLinks 是占位变量 {{subscribeUrl}} 要的订阅链接（属 subscription），由 app 适配器实现。
 type SubscribeLinks interface {
-	// CurrentLink 返回 ctx 里门户主体最新一份生效订阅的订阅链接；没有生效订阅返回空串。
+	// CurrentLink 返回 ctx 里用户端主体最新一份生效订阅的订阅链接；没有生效订阅返回空串。
 	CurrentLink(ctx context.Context) (string, error)
 }
 
@@ -182,7 +182,7 @@ type ArchiveResult struct {
 	AlreadyArchived bool
 }
 
-// VisibleFilter 是门户读取的过滤条件。
+// VisibleFilter 是用户端读取的过滤条件。
 type VisibleFilter struct {
 	Kind string
 	// Query 对标题、摘要、正文做不区分大小写的包含匹配（≤100 字）；只看每篇文章可见的那一版，旧版本命中不算。只用于列表。

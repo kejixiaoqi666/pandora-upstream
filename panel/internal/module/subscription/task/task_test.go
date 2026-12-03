@@ -25,6 +25,21 @@ type fakeSvc struct {
 	purgeReturns []int64
 	purgeErr     error
 	purgeCalls   int
+
+	grantExpires int
+	grantErr     error
+	grantRolls   int
+	grantRollErr error
+}
+
+func (f *fakeSvc) ExpireNodeGrants(_ context.Context) (int64, error) {
+	f.grantExpires++
+	return 0, f.grantErr
+}
+
+func (f *fakeSvc) RollGrantTraffic(_ context.Context) (int, error) {
+	f.grantRolls++
+	return 0, f.grantRollErr
 }
 
 func (f *fakeSvc) ExpireDue(ctx context.Context) (service.ExpireStats, error) {
@@ -51,6 +66,8 @@ func (f *fakeSvc) PurgeFetchLogs(_ context.Context, _ int) (int64, error) {
 	return 0, nil
 }
 
+func (f *fakeSvc) PurgeUsageDaily(_ context.Context, _ int) (int64, error) { return 0, nil }
+
 func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Duration) {
 	retry = -1
 	for _, o := range p {
@@ -70,7 +87,7 @@ func optsOf(p []asynq.Option) (queue string, retry int, unique, timeout time.Dur
 
 func TestPeriodicSchedule(t *testing.T) {
 	ps := New(&fakeSvc{}).Periodic()
-	if len(ps) != 3 {
+	if len(ps) != 4 {
 		t.Fatalf("periodic: got %d", len(ps))
 	}
 
@@ -100,14 +117,38 @@ func TestPeriodicSchedule(t *testing.T) {
 	if queue != "low" || retry != 0 || unique != 23*time.Hour || timeout != retentionTimeout {
 		t.Fatalf("retention opts: queue=%q retry=%d unique=%v timeout=%v", queue, retry, unique, timeout)
 	}
+
+	// 独立节点授权到期：类型名与调度沿用迁来之前的 node:grant_expire
+	g := ps[3]
+	if g.Type != TypeGrantExpire || TypeGrantExpire != "node:grant_expire" || g.Cronspec != "@every 1m" {
+		t.Fatalf("grant expire periodic = %+v", g)
+	}
+	queue, retry, unique, timeout = optsOf(g.Opts)
+	if queue != "low" || retry != 0 || unique != 50*time.Second || timeout != 30*time.Second {
+		t.Fatalf("grant expire opts: queue=%q retry=%d unique=%v timeout=%v", queue, retry, unique, timeout)
+	}
+}
+
+func TestGrantExpireCallsServiceAndWrapsError(t *testing.T) {
+	fp := &fakeSvc{}
+	if err := New(fp).grantExpire(context.Background(), asynq.NewTask(TypeGrantExpire, nil)); err != nil || fp.grantExpires != 1 || fp.grantRolls != 1 {
+		t.Fatalf("grantExpire: err=%v calls=%d rolls=%d", err, fp.grantExpires, fp.grantRolls)
+	}
+	sentinel := errors.New("db down")
+	if err := New(&fakeSvc{grantErr: sentinel}).grantExpire(context.Background(), asynq.NewTask(TypeGrantExpire, nil)); !errors.Is(err, sentinel) {
+		t.Fatalf("errors.Is: %v", err)
+	}
+	if err := New(&fakeSvc{grantRollErr: sentinel}).grantExpire(context.Background(), asynq.NewTask(TypeGrantExpire, nil)); !errors.Is(err, sentinel) {
+		t.Fatalf("roll errors.Is: %v", err)
+	}
 }
 
 func TestRegisterAllTypes(t *testing.T) {
 	f := &fakeSvc{purgeReturns: []int64{0}}
 	mux := asynq.NewServeMux()
 	New(f).Register(mux)
-	for _, typ := range []string{TypeExpire, TypeRollQuota, TypeRetentionFetchLog} {
-		beforeExpire, beforeRoll, beforePurge := f.expireCalls, f.rollCalls, f.purgeCalls
+	for _, typ := range []string{TypeExpire, TypeRollQuota, TypeRetentionFetchLog, TypeGrantExpire} {
+		beforeExpire, beforeRoll, beforePurge, beforeGrant := f.expireCalls, f.rollCalls, f.purgeCalls, f.grantExpires
 		task, err := jobs.NewTask(context.Background(), typ, nil)
 		if err != nil {
 			t.Fatalf("NewTask %s: %v", typ, err)
@@ -127,6 +168,10 @@ func TestRegisterAllTypes(t *testing.T) {
 		case TypeRetentionFetchLog:
 			if f.purgeCalls != beforePurge+1 {
 				t.Fatalf("purge calls=%d", f.purgeCalls)
+			}
+		case TypeGrantExpire:
+			if f.grantExpires != beforeGrant+1 {
+				t.Fatalf("grant expire calls=%d", f.grantExpires)
 			}
 		}
 	}

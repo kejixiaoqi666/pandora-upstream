@@ -51,11 +51,15 @@ func (s *Service) Extend(ctx context.Context, in Extension) (ExtensionResult, er
 			return err
 		}
 		now := s.clock()
-		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, now) == StateEnded {
+		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, now) == StateEnded {
 			return ErrExtendWindowClosed
 		}
 		prev := m.CurrentPeriodEnd
 		base, lapsed := ExtendBase(prev, now)
+		if m.ActivationPending {
+			// 待激活的期末是占位，过没过都接在占位期末之后加，激活时整体平移
+			base, lapsed = prev, false
+		}
 		rescued := lapsed || m.Status == StatusExpired
 		end := base.UTC().AddDate(0, 0, in.Days).Truncate(time.Microsecond)
 		cols := map[string]any{"current_period_end": end}

@@ -110,6 +110,13 @@
   gap: 12px;
 }
 
+/* 已注销账号只能扣减时代替方向分段的一句说明，与分段控件同高 */
+.balanceFormNote {
+  align-self: center;
+  color: var(--text-2);
+  font-size: var(--fs-body-sm);
+}
+
 .balanceFormActions {
   display: flex;
   align-items: center;
@@ -146,4 +153,9 @@
   white-space: normal;
   word-break: break-word;
   color: var(--text-2);
+}
+
+/* 时间、订单号、级别这类短串不折行；列不够宽时由表格让别的列 */
+.nowrap {
+  white-space: nowrap;
 }

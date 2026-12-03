@@ -48,6 +48,7 @@ func Execute() int {
 	root.AddCommand(newMigrateCmd(&configPath))
 	root.AddCommand(newAdminCmd(&configPath))
 	root.AddCommand(newBackupCmd(&configPath))
+	addDevCommands(root, &configPath)
 
 	if err := root.ExecuteContext(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -67,6 +68,7 @@ func loadBase(path string) (*config.Config, *zap.Logger, error) {
 		return nil, nil, fmt.Errorf("初始化日志: %w", err)
 	}
 	zap.ReplaceGlobals(l)
+	db.WarnDriverEnv(l)
 	return cfg, l, nil
 }
 

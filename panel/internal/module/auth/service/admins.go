@@ -29,12 +29,16 @@ var (
 
 // RevokeUser 吊销该用户全部域的会话（exceptSessionID 非空时保留），供 identity 在改密等事务里调用。
 func (s *Service) RevokeUser(ctx context.Context, userID uuid.UUID, exceptSessionID string) error {
-	return s.revokeSessions(ctx, userID, exceptSessionID, revokeAll)
+	_, err := s.revokeSessions(ctx, userID, exceptSessionID, revokeAll)
+	return err
 }
 
-func (s *Service) revokeSessions(ctx context.Context, uid uuid.UUID, except, aud string) error {
-	if _, err := s.sessions.revokeUser(ctx, uid, except, aud); err != nil {
-		return errs.Wrap(errs.Unavailable, err)
+// revokeSessions 在事务里吊销用户 aud 域的会话（保留 except）并推进纪元，提交后再补扫一遍（挡住事务期间新登录的会话）；
+// 返回事务里这一遍删掉的条数。
+func (s *Service) revokeSessions(ctx context.Context, uid uuid.UUID, except, aud string) (int, error) {
+	n, err := s.sessions.revokeUser(ctx, uid, except, aud)
+	if err != nil {
+		return 0, errs.Wrap(errs.Unavailable, err)
 	}
 	tx.AfterCommit(ctx, "auth:revoke:"+uid.String()+":"+aud, func(ctx context.Context) {
 		if _, err := s.sessions.revokeUser(ctx, uid, except, aud); err != nil {
@@ -43,16 +47,30 @@ func (s *Service) revokeSessions(ctx context.Context, uid uuid.UUID, except, aud
 				zap.String("user_id", uid.String()), zap.Error(err))
 		}
 	})
-	return nil
+	return n, nil
 }
 
-// IsStaff 报告用户是否在管理员名单里（不看账号状态）；identity 用它定 12 位口令规则、拦门户找回密码。实现 identity.StaffGuard。
+// IsStaff 报告用户是否在管理员名单里（不看账号状态）；identity 用它定 12 位口令规则、拦用户端找回密码。实现 identity.StaffGuard。
 func (s *Service) IsStaff(ctx context.Context, userID uuid.UUID) (bool, error) {
 	ok, err := s.store.IsAdmin(ctx, userID)
 	if err != nil {
 		return false, errs.Wrap(errs.Internal, err)
 	}
 	return ok, nil
+}
+
+// AdminIDs 返回管理员名单里的全部用户 ID（不看账号状态）。订阅用它判断订阅主人是不是管理员，
+// 实现 subscription 的 AdminDirectory；账号是否 active 由订阅与节点名单另判。
+func (s *Service) AdminIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := s.store.Admins(ctx)
+	if err != nil {
+		return nil, errs.Wrap(errs.Internal, err)
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.UserID
+	}
+	return ids, nil
 }
 
 // activeAdmins 返回名单里账号 active 的管理员 ID（except 除外）。
@@ -106,7 +124,7 @@ func (s *Service) EnsureNotLastAdmin(ctx context.Context, userID uuid.UUID) erro
 }
 
 // GrantAdmin 把用户设为管理员（pandora admin grant / create）。已是管理员时什么都不做、不写审计；
-// 新授予时同事务吊销其门户会话并推进凭据纪元（管理员不能登门户）。
+// 新授予时同事务吊销其用户端会话并推进凭据纪元（管理员不能登用户端）。
 func (s *Service) GrantAdmin(ctx context.Context, userID uuid.UUID) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		if _, err := s.users.Get(ctx, userID); err != nil {
@@ -129,7 +147,10 @@ func (s *Service) GrantAdmin(ctx context.Context, userID uuid.UUID) error {
 		}); err != nil {
 			return err
 		}
-		return s.revokeSessions(ctx, userID, "", revokePublic)
+		// 管理员的订阅从此进每个权限组的名单，提交后推进名单纪元
+		s.users.NotifyRosterChanged(ctx, userID)
+		_, err = s.revokeSessions(ctx, userID, "", revokePublic)
+		return err
 	})
 }
 
@@ -164,7 +185,10 @@ func (s *Service) RevokeAdmin(ctx context.Context, userID uuid.UUID) error {
 		}); err != nil {
 			return err
 		}
-		return s.revokeSessions(ctx, userID, "", revokeAdmin)
+		// 取消后他的订阅回到只看套餐的名单，提交后推进名单纪元，权限不拖到下一轮全量比对
+		s.users.NotifyRosterChanged(ctx, userID)
+		_, err = s.revokeSessions(ctx, userID, "", revokeAdmin)
+		return err
 	})
 }
 

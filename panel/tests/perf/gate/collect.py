@@ -30,12 +30,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+# 本机模式（remote.sh 的 GATE_LAYOUT=local）PG、Redis 在容器里：单元换成容器所在的 scope，PG 快照进容器连库
 UNITS = {
     "serve": "pandora-serve.service",
     "worker": "pandora-worker.service",
-    "pg": "postgresql@18-main.service",
-    "redis": "redis-server.service",
+    "pg": os.environ.get("GATE_UNIT_PG") or "postgresql@18-main.service",
+    "redis": os.environ.get("GATE_UNIT_REDIS") or "redis-server.service",
 }
+PG_DB = os.environ.get("GATE_DB") or "pandora"
+PG_CONTAINER = os.environ.get("GATE_PG_CONTAINER", "")
 METRICS_URLS = {"serve": "http://127.0.0.1:9464/metrics", "worker": "http://127.0.0.1:9465/metrics"}
 # 从 metrics 里留下的指标（前缀）：连接池、进程、Go 堆与 GC
 METRIC_PREFIXES = ("go_sql_", "process_cpu_seconds_total", "process_resident_memory_bytes",
@@ -94,7 +97,6 @@ def cgroup_snap(dirs: Dict[str, Path]) -> Dict[str, Any]:
 
 
 def pg_snap() -> Dict[str, Any]:
-    port = kv(DEPLOY_ENV, "POSTGRES_PORT")
     sql = """
 SELECT json_build_object(
   'xact', xact_commit + xact_rollback, 'blks_read', blks_read, 'blks_hit', blks_hit,
@@ -103,9 +105,14 @@ SELECT json_build_object(
   'sessions', sessions, 'numbackends', numbackends,
   'stmt_calls', (SELECT coalesce(sum(calls), 0) FROM pg_stat_statements WHERE dbid = d.datid),
   'stmt_ms', (SELECT coalesce(sum(total_exec_time), 0) FROM pg_stat_statements WHERE dbid = d.datid))
-FROM pg_stat_database d WHERE datname = 'pandora'"""
-    r = subprocess.run(["runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-At", "-p", port, "-d", "pandora",
-                        "-c", sql], capture_output=True, text=True, cwd="/")
+FROM pg_stat_database d WHERE datname = '%s'""" % PG_DB
+    if PG_CONTAINER:
+        # 口令用容器自己的 POSTGRES_PASSWORD，不进本机参数表
+        cmd = ["docker", "exec", PG_CONTAINER, "sh", "-c",
+               'PGPASSWORD="$POSTGRES_PASSWORD" exec psql -h 127.0.0.1 -U postgres "$@"', "_"]
+    else:
+        cmd = ["runuser", "-u", "postgres", "--", "psql", "-p", kv(DEPLOY_ENV, "POSTGRES_PORT")]
+    r = subprocess.run(cmd + ["-X", "-q", "-At", "-d", PG_DB, "-c", sql], capture_output=True, text=True, cwd="/")
     if r.returncode != 0 or not r.stdout.strip():
         return {"error": r.stderr.strip()[:200]}
     return json.loads(r.stdout.strip().splitlines()[-1])

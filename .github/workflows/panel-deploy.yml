@@ -6,13 +6,15 @@ name: Panel deploy script contracts
 #   3. 真 PG18 上走一遍 bootstrap.sh roles → pandora migrate up（pandora_owner）→ bootstrap.sh grants，
 #      再以 pandora_app 跑 production 的 pandora admin 与 serve，核运行角色权限；
 #   4. 要 Linux root 的备份链桩测试：真跑备份 → 校验 → 恢复一整圈；
-#   5. 真 nginx 上的 JSON 错误页：面板不起时 API 路径回 502 信封（要 root 与 apt）。
+#   5. 真 nginx 上的 JSON 错误页：面板不起时 API 路径回 502 信封（要 root 与 apt）；
+#   6. 已发布的迁移不许改、删、改名（与带迁移清单的最近一个 v* 标签比，RUNBOOK 第 23 章）。
 
 on:
   workflow_dispatch:
   push:
-    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
-    branches-ignore: ["dependabot/**"]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
+    branches: [dev, main, feat/ui-redesign]
     paths:
       - "panel/deploy/**"
       - "panel/db/migrations/**"
@@ -20,7 +22,10 @@ on:
       - "panel/internal/pkg/dbbackup/**"
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
+      - ".github/scripts/migrations-frozen.sh"
+      - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
       # RUNBOOK.md 在旧名检查的清单里，改它要跑
       - "panel/deploy/RUNBOOK.md"
@@ -32,14 +37,17 @@ on:
       - "panel/internal/pkg/dbbackup/**"
       - "panel/internal/app/backup.go"
       - ".github/workflows/panel-deploy.yml"
+      - ".github/scripts/migrations-frozen.sh"
+      - ".github/scripts/migrations-frozen_test.sh"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
       # RUNBOOK.md 在旧名检查的清单里，改它要跑
       - "panel/deploy/RUNBOOK.md"
 
-# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+# 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/feat/ui-redesign') && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -50,6 +58,20 @@ defaults:
     shell: bash
 
 jobs:
+  # 面板机迁移前按清单核库里已执行的迁移（goose 只记号），已发布的迁移改了，之后的升级会被拒、确认变量也放不过。
+  # 基准是带 MIGRATE-MANIFEST 的最近一个 v* 标签，还没有就跳过；要完整历史与标签
+  released-migrations-frozen:
+    name: Released migrations unchanged (only higher numbers added)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Guard contract (base tag not an ancestor, tag on the checked commit, shallow clone)
+        run: bash .github/scripts/migrations-frozen_test.sh
+      - name: Compare migrations with the latest release that ships MIGRATE-MANIFEST
+        run: bash .github/scripts/migrations-frozen.sh
+
   deploy-mock-tests:
     name: Deploy script mock tests and Redis hardening block on supported versions
     runs-on: ubuntu-latest
@@ -65,7 +87,7 @@ jobs:
             install.sh install-lib.sh bootstrap.sh platform.sh build-release.sh render-nginx.sh
             public-base-url.sh admin-url.sh
             backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh edge-tls.sh
-            update-cloudflare-realip.sh pg-revive.sh psql.sh get.sh
+            update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh get.sh upgrade.sh
           )
           tests=(
             install_mock_test.sh render-nginx_test.sh build-release_toolchain_mock_test.sh
@@ -73,7 +95,8 @@ jobs:
             backup-scripts_mock_test.sh backup-provenance_mock_test.sh edge-tls_mock_test.sh
             cloudflare-realip_mock_test.sh healthcheck_mock_test.sh healthcheck-install_static_test.sh
             tls-renew_static_test.sh logrotate-pandora_static_test.sh webdav-backup-hardening_mock_test.sh
-            pg-revive_mock_test.sh get_mock_test.sh nginx-error-pages_real_test.sh
+            pg-revive_mock_test.sh get_mock_test.sh nginx-error-pages_real_test.sh upgrade_mock_test.sh
+            update-geoip_mock_test.sh
           )
           data=(
             nginx-pandora.conf configure-app-role.sql postgresql-pandora.conf release-artifact.env.example
@@ -82,6 +105,7 @@ jobs:
             systemd/pandora-backup.service systemd/pandora-backup.timer
             systemd/pandora-health.service systemd/pandora-health.timer
             systemd/pandora-tls-renew.service systemd/pandora-tls-renew.timer
+            systemd/pandora-geoip.service systemd/pandora-geoip.timer
             logrotate-pandora backup-webdav.example.json RUNBOOK.md
           )
           for s in "${scripts[@]}" "${tests[@]}"; do bash -n "$s"; done
@@ -111,7 +135,25 @@ jobs:
             webdav-backup-hardening_mock_test.sh
             pg-revive_mock_test.sh
             get_mock_test.sh
+            update-geoip_mock_test.sh
           )
+          # 目录里有、清单里漏了的测试直接判红（M1 时 update-geoip_mock_test.sh 就这样漏过）：*_test.sh 全算
+          # （桩、静态、真 nginx、docker、PG18、render-nginx_test.sh）。不在这一步跑的写进 elsewhere，
+          # 并且必须在本 workflow 里另有一处跑它（`bash …<名字>`，或 root job 那样先 `t=<名字>` 再 `bash "$t"`）；
+          # 注释行（# 开头）不算，被注释掉的 `# run: bash …` 不能让它过
+          # 两处 grep 都不用 -q：CI 的 bash 带 pipefail，-q 匹配到就退出，前一段偶尔挨 SIGPIPE，整条判失败
+          elsewhere=(backup-provenance_mock_test.sh nginx-error-pages_real_test.sh
+            redis-hardening_versions_docker_test.sh db-roles_pg18_test.sh upgrade_mock_test.sh)
+          wf=../../.github/workflows/panel-deploy.yml
+          for f in *_test.sh; do
+            printf '%s\n' "${tests[@]}" "${elsewhere[@]}" | grep -xF -- "$f" >/dev/null \
+              || { echo "$f is not listed in panel-deploy.yml" >&2; exit 1; }
+          done
+          for f in "${elsewhere[@]}"; do
+            [ -f "$f" ] || { echo "elsewhere lists $f, which does not exist" >&2; exit 1; }
+            grep -vE '^[[:space:]]*#' "$wf" | grep -E "(bash( [^ ]*)? ([^ ]*/)?|^ *t=)${f//./\\.}([ \"]|\$)" >/dev/null \
+              || { echo "$f is in elsewhere but no job runs it" >&2; exit 1; }
+          done
           failed=()
           for t in "${tests[@]}"; do
             echo "::group::$t"
@@ -127,6 +169,19 @@ jobs:
       # 8.0（Debian 13）的官方镜像里真起一遍（要 Docker）。原先单独一个 job，与桩测试一样只要 checkout，并到这里省一台 runner。
       - name: Start each supported Redis with the pandora block
         run: bash redis-hardening_versions_docker_test.sh
+
+  # upgrade.sh 的桩测试一个就要 4.7 分钟（12-01 量的，其余桩测试合起来不到 30 秒），单独一台并行跑，不拖长上一个 job
+  deploy-upgrade-mock-test:
+    name: Upgrade script mock test (upgrade, rollback, migration reconciliation)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: panel/deploy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run upgrade_mock_test.sh
+        run: bash upgrade_mock_test.sh
 
   # 真 PG18（apt.postgresql.org 的 postgresql-18，与 install.sh 装的同源）上走一遍安装器的数据库三步，
   # 再以运行角色起 production 的 pandora：证明迁移不需要超级用户、configure-app-role.sql 收敛后
@@ -169,7 +224,7 @@ jobs:
         run: bash panel/deploy/db-roles_pg18_test.sh
 
   # 真 nginx 上验 JSON 错误页（map $uri $pandora_api + error_page + 命名 location）：apt 装 Ubuntu 的 nginx 包，
-  # render-nginx.sh 渲染正式模板，面板不起（9000 / 9001 没人听），门户与后台 API 路径经回环 9080 与 443
+  # render-nginx.sh 渲染正式模板，面板不起（9000 / 9001 没人听），用户端与后台 API 路径经回环 9080 与 443
   # 都回 502 信封（正文、Content-Type、no-store、nosniff），非 API 路径回 nginx 默认 502 页；另验 413 / 429 信封、
   # /readyz /healthz 403、80 的 308 与未知 Host 444、缺省不采信客户端自填的真实 IP 头。
   # render-nginx_test.sh 只核渲染出的文本；真 nginx 的行为原先由 panel-docker.yml 停掉 serve 时实测，

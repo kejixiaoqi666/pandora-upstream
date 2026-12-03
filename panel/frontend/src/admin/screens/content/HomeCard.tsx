@@ -2,6 +2,7 @@ import { Add01Icon, ArrowDown01Icon, ArrowUp01Icon, Delete02Icon } from '@hugeic
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useApi } from '../../../shell/runtime'
+import { useAutoSave } from '../../kit'
 import { Button, Card, IconButton, Input, QueryView, Skeleton, Switch, TextArea, useToast } from '../../../ui'
 import {
   HOME_FAQ_MAX,
@@ -43,25 +44,36 @@ export function HomeCard() {
   const home = useHomeSettings()
   const keyRef = useRef({ n: 0 })
 
-  const [enabled, setEnabled] = useState<boolean | null>(null)
-  const [intro, setIntro] = useState<string | null>(null)
   const [faq, setFaq] = useState<FaqDraft[] | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const current = home.data
-  const enabledValue = enabled ?? current?.enabled ?? false
-  const introValue = intro ?? current?.intro ?? ''
   const faqList: FaqDraft[] = faq ?? faqDraftFromCurrent(current?.faq ?? [])
 
-  const body = current ? homeChanges(current, { enabled, intro, faq }) : {}
+  // 开关与介绍改完即存；常见问题是整组列表（增删、排序、成对的问答），保留保存按钮
+  const auto = useAutoSave({
+    saved: () => ({ enabled: current?.enabled ?? false, intro: current?.intro ?? '' }),
+    build: (f) => {
+      if (!current) return null
+      const body = homeChanges(current, { enabled: f.enabled, intro: f.intro, faq: null })
+      if (Object.keys(body).length === 0) return null
+      const errs = validateHome(body)
+      return Object.keys(errs).length > 0 ? { errors: errs } : { body }
+    },
+    send: async (b: Partial<HomeSettings>) => {
+      await api.post('v1/settings/home', homeSettingsSchema, { body: b })
+      await invalidate('home')
+    },
+    fail,
+  })
+
+  const body = current ? homeChanges(current, { enabled: null, intro: null, faq }) : {}
   const dirty = Object.keys(body).length > 0
 
   const save = useMutation({
     mutationFn: (b: Partial<HomeSettings>) => api.post('v1/settings/home', homeSettingsSchema, { body: b }),
     onSuccess: () => {
-      toast('首页已保存')
-      setEnabled(null)
-      setIntro(null)
+      toast('常见问题已保存')
       setFaq(null)
       setErrors({})
       void invalidate('home')
@@ -79,7 +91,7 @@ export function HomeCard() {
 
   const submit = () => {
     if (!current) return
-    const payload = homeChanges(current, { enabled, intro, faq })
+    const payload = homeChanges(current, { enabled: null, intro: null, faq })
     const errs = validateHome(payload)
     if (Object.keys(errs).length > 0) {
       setErrors(errs)
@@ -101,12 +113,8 @@ export function HomeCard() {
       {current && (
         <div className={css.body}>
           <Switch
-            label="在用户端根地址显示首页"
-            checked={enabledValue}
-            disabled={pending}
-            onChange={(e) => {
-              setEnabled(e.target.checked)
-            }}
+            label={auto.statusOf('enabled') ? `在用户端根地址显示首页 · ${auto.statusOf('enabled')}` : '在用户端根地址显示首页'}
+            {...auto.toggle('enabled')}
           />
           <p className={css.hint}>
             关掉后打开用户端根地址直接是登录页；搜索引擎收录另由上面的「允许搜索引擎收录」决定。
@@ -116,13 +124,7 @@ export function HomeCard() {
             hint="纯文本，换行分段；最多 500 字。留空只显示站点名与标语"
             rows={4}
             maxLength={500}
-            value={introValue}
-            error={errors.intro}
-            disabled={pending}
-            onChange={(e) => {
-              setIntro(e.target.value)
-              if (errors.intro) setErrors((prev) => ({ ...prev, intro: '' }))
-            }}
+            {...auto.text('intro')}
           />
           <div className={css.faqHead}>
             <h3 className={css.faqTitle}>常见问题</h3>

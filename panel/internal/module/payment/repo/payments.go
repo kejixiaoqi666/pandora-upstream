@@ -99,12 +99,13 @@ func (r *Repo) PaymentsByOrder(ctx context.Context, orderID uuid.UUID) ([]Paymen
 
 // SavePoint 在当前事务里开保存点 name（只用常量名，不拼接外部输入）。
 func (r *Repo) SavePoint(ctx context.Context, name string) error {
-	return r.d.Conn(ctx).Exec("SAVEPOINT " + name).Error
+	return r.d.Savepoint(ctx, name)
 }
 
-// RollbackToSavePoint 回滚到保存点 name：其后的写入撤销，失败过的语句也不再让事务作废。
+// RollbackToSavePoint 回滚到保存点 name：其后的写入撤销，失败过的语句也不再让事务作废；
+// 保存点之后登记的提交后函数（实时推送、节点名单通知、入队）一并丢弃（db.RollbackToSavepoint）。
 func (r *Repo) RollbackToSavePoint(ctx context.Context, name string) error {
-	return r.d.Conn(ctx).Exec("ROLLBACK TO SAVEPOINT " + name).Error
+	return r.d.RollbackToSavepoint(ctx, name)
 }
 
 // PurgeUnverifiedEvents 调库函数 purge_unverified_payment_events(before, batch)，返回删除行数。
@@ -112,4 +113,16 @@ func (r *Repo) PurgeUnverifiedEvents(ctx context.Context, before time.Time, batc
 	var n int
 	err := r.d.Conn(ctx).Raw("SELECT purge_unverified_payment_events(?, ?)", before, batch).Scan(&n).Error
 	return n, err
+}
+
+// PaymentByID 按 id 读一笔收款。
+func (r *Repo) PaymentByID(ctx context.Context, id uuid.UUID) (model.Payment, bool, error) {
+	var rows []model.Payment
+	if err := r.d.Conn(ctx).Where("id = ?", id).Limit(1).Find(&rows).Error; err != nil {
+		return model.Payment{}, false, err
+	}
+	if len(rows) == 0 {
+		return model.Payment{}, false, nil
+	}
+	return rows[0], true, nil
 }

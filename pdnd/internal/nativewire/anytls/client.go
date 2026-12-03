@@ -49,7 +49,16 @@ func (c *Client) CreateProxy(ctx context.Context, destination M.Socksaddr) (net.
 	if err != nil {
 		return nil, err
 	}
+	stopped := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close(); close(stopped) })
 	err = M.SocksaddrSerializer.WriteAddrPort(conn, destination)
+	if !stop() {
+		<-stopped
+	}
+	if ctx.Err() != nil {
+		_ = conn.Close()
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		conn.Close()
 		return nil, err
@@ -76,7 +85,16 @@ func (c *Client) createOutboundConnection(ctx context.Context) (net.Conn, error)
 		b.WriteZeroN(paddingLen)
 	}
 
+	stopped := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close(); close(stopped) })
 	_, err = b.WriteTo(conn)
+	if !stop() {
+		<-stopped
+	}
+	if ctx.Err() != nil {
+		_ = conn.Close()
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		conn.Close()
 		return nil, err

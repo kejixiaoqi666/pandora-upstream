@@ -40,6 +40,8 @@ type fakeSvc struct {
 	adminOrders   func(service.ListFilter) (service.AdminOrderList, error)
 	adminOrder    func(uuid.UUID) (service.AdminOrderDetail, error)
 	adminPayments func(uuid.UUID) (paymentsvc.OrderHistory, error)
+	myLegacy      func(service.LegacyFilter) (service.LegacyOrderList, error)
+	adminLegacy   func(service.LegacyFilter) (service.LegacyOrderList, error)
 }
 
 func (f *fakeSvc) Quote(_ context.Context, in service.QuoteInput) (service.QuoteResult, error) {
@@ -118,11 +120,10 @@ func (f *fakeSvc) AdminOrderPayments(_ context.Context, id uuid.UUID) (paymentsv
 	return f.adminPayments(id)
 }
 
-// kitRec 记下路由链路上用到的幂等作用域、开关与重认证。
+// kitRec 记下路由链路上用到的幂等作用域与开关。
 type kitRec struct {
 	scopes   []string
 	switches []string
-	reauth   int
 }
 
 func pass(c *gin.Context) { c.Next() }
@@ -143,10 +144,6 @@ func newEngine(svc Service, admin bool, rec *kitRec) *gin.Engine {
 	}
 	kit := route.Kit{
 		RequireAuth: pass,
-		RecentReauth: func(c *gin.Context) {
-			rec.reauth++
-			c.Next()
-		},
 		Idempotency: func(scope string) gin.HandlerFunc {
 			return func(c *gin.Context) {
 				rec.scopes = append(rec.scopes, scope)
@@ -285,4 +282,16 @@ func mustContain(t *testing.T, got []string, want string) {
 		}
 	}
 	t.Fatalf("%v 里没有 %q", got, want)
+}
+
+func (f *fakeSvc) MyLegacyOrders(_ context.Context, lf service.LegacyFilter) (service.LegacyOrderList, error) {
+	return f.myLegacy(lf)
+}
+
+func (f *fakeSvc) AdminLegacyOrders(_ context.Context, lf service.LegacyFilter) (service.LegacyOrderList, error) {
+	return f.adminLegacy(lf)
+}
+
+func (f *fakeSvc) CreateNodeOrder(_ context.Context, _ service.NodeOrderInput) (service.Created, error) {
+	return service.Created{}, nil
 }

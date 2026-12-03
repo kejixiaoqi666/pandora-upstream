@@ -92,7 +92,7 @@ func TestRuntimeBlockDialUsesSelectedOutbound(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	_, err = r.DialTCP(context.Background(), route.Meta{Domain: "blocked.example", Network: "tcp"}, M.ParseSocksaddrHostPort("blocked.example", 443))
+	_, err = r.outbound.DialTCP(context.Background(), r.Select(route.Meta{Domain: "blocked.example", Network: "tcp"}), M.ParseSocksaddrHostPort("blocked.example", 443))
 	if !errors.Is(err, outbound.ErrBlocked) {
 		t.Fatalf("blocked dial error = %v, want ErrBlocked", err)
 	}

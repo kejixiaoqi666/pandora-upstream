@@ -77,16 +77,6 @@ func TestPGSignupTrialSkips(t *testing.T) {
 		}
 	}
 
-	user2 := newUser(t, e, ctx)
-	planArchived, verArchived := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(gib)})
-	e.exec(t, ctx, `UPDATE plans SET current_version_id = ?, status = 'archived' WHERE id = ?`, verArchived, planArchived)
-	if err := e.svc.GrantSignupTrial(ctx, user2, planArchived, 24); err != nil {
-		t.Fatal(err)
-	}
-	if n := countRows(t, e, ctx, `SELECT count(*) FROM subscriptions WHERE user_id = ?`, user2); n != 0 {
-		t.Fatal("归档套餐不应开通")
-	}
-
 	user3 := newUser(t, e, ctx)
 	planDraft, _ := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(gib)})
 	if err := e.svc.GrantSignupTrial(ctx, user3, planDraft, 24); err != nil {
@@ -94,6 +84,18 @@ func TestPGSignupTrialSkips(t *testing.T) {
 	}
 	if n := countRows(t, e, ctx, `SELECT count(*) FROM subscriptions WHERE user_id = ?`, user3); n != 0 {
 		t.Fatal("无 current_version_id 的 draft 套餐不应开通")
+	}
+
+	// 已删除（软删）的套餐：注册设置里还指着它也不开通（PR #79 审查建议）
+	user4 := newUser(t, e, ctx)
+	gone, goneVersion := newPlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodCycle, i64(gib)})
+	e.exec(t, ctx, `UPDATE plans SET current_version_id = ?, status = 'active', deleted_at = now(), visibility = 'hidden', recommended = false,
+		allow_new_purchase = false, allow_renewal = false, allow_upgrade = false WHERE id = ?`, goneVersion, gone)
+	if err := e.svc.GrantSignupTrial(ctx, user4, gone, 24); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, e, ctx, `SELECT count(*) FROM subscriptions WHERE user_id = ?`, user4); n != 0 {
+		t.Fatal("已删除的套餐不应开通注册试用")
 	}
 }
 
@@ -214,8 +216,9 @@ func TestPGAdminSetPeriodEnd(t *testing.T) {
 	if _, err := e.svc.AdminSetPeriodEnd(actx, sub.ID, time.Now().UTC().AddDate(11, 0, 0), "后台调整到期补偿"); errs.As(err).Code != errs.ValidationFailed || errs.As(err).Fields["period_end"] == "" {
 		t.Fatalf("超过十年: %v", err)
 	}
-	if _, err := e.svc.AdminSetPeriodEnd(actx, sub.ID, newEnd, "短"); errs.As(err).Code != errs.ValidationFailed || errs.As(err).Fields["reason"] == "" {
-		t.Fatalf("原因太短: %v", err)
+	// 原因选填（11-10 起）：只拦超过 500 字
+	if _, err := e.svc.AdminSetPeriodEnd(actx, sub.ID, newEnd, strings.Repeat("长", 501)); errs.As(err).Code != errs.ValidationFailed || errs.As(err).Fields["reason"] == "" {
+		t.Fatalf("原因超长: %v", err)
 	}
 
 	e.exec(t, ctx, `UPDATE subscriptions SET status = 'expired', current_period_start = now() - interval '60 days',

@@ -3,6 +3,8 @@ package service
 // 配额周期滚动（subscription:roll_quota，每 10 分钟）：把周期已过的配额行滚到下一期，已用量清零、写流量重置日志。
 //
 //	day / month  自然周期，独立于订阅周期（年付套餐按月给流量、月付套餐按日限量）；新周期从旧周期末起。
+//	             流量的月行若属于按月重置的订阅套餐（plans.traffic_reset = month，rollTargets 的 follow）是该套餐的主行：与 cycle 行一样，
+//	             滚进新月时上限按套餐当前版本写、并把订阅的 plan_version_id 切到当前版本，日志记 cycle_roll；其余 day / month 行不跟版本。
 //	cycle        跟订阅的计费周期：提前续费不动本期 cycle 行（本期剩余照常用到原到期日），到点由这里滚进新周期，
 //	             上限按套餐当前版本写（救回折算加进来的只属于上一期），日志记 renewal；滚进新周期时本期送的量（bonus_value）清零，
 //	             订阅套餐在 cycle 行滚动时把 plan_version_id 切到套餐当前版本（一次性套餐是 total 行不滚动、不受影响）。
@@ -98,14 +100,14 @@ func (s *Service) rollBatch(ctx context.Context, st *RollStats) (selected, appli
 		if selected == 0 {
 			return nil
 		}
-		versions, targets, err := s.rollTargets(ctx, cands)
+		versions, targets, follow, err := s.rollTargets(ctx, cands)
 		if err != nil {
 			return err
 		}
 		rolls := make([]repo.QuotaRoll, 0, len(cands))
 		byID := make(map[uuid.UUID]repo.QuotaRollCandidate, len(cands))
 		for _, c := range cands {
-			roll, ok := planRoll(c, now, versions, targets)
+			roll, ok := planRoll(c, now, versions, targets, follow[c.ID])
 			if !ok {
 				continue
 			}
@@ -126,14 +128,16 @@ func (s *Service) rollBatch(ctx context.Context, st *RollStats) (selected, appli
 			if c.Period == PeriodCycle {
 				reason = ResetRenewal
 				cycle++
+			} else {
+				dayMonth++
+			}
+			if follow[c.ID] {
 				tv := targets[c.SubscriptionID]
 				if tv != uuid.Nil && tv != c.PlanVersionID {
 					if _, ok := cycleSwitch[c.SubscriptionID]; !ok {
 						cycleSwitch[c.SubscriptionID] = c
 					}
 				}
-			} else {
-				dayMonth++
 			}
 			logs = append(logs, model.ResetLog{
 				SubscriptionID: r.SubscriptionID,
@@ -177,35 +181,45 @@ func (s *Service) rollBatch(ctx context.Context, st *RollStats) (selected, appli
 	return selected, applied, err
 }
 
-// rollTargets 读 cycle 行滚动要用的目标版本与版本定义；没有 cycle 行不读 catalog。
-func (s *Service) rollTargets(ctx context.Context, cands []repo.QuotaRollCandidate) (map[uuid.UUID]catalogsvc.Version, map[uuid.UUID]uuid.UUID, error) {
+// maybeFollowsVersion 判断一条到期行有没有可能跟套餐版本走：cycle 行，以及流量的月行（要再看套餐是不是按月重置）。
+func maybeFollowsVersion(c repo.QuotaRollCandidate) bool {
+	return c.Period == PeriodCycle || (c.Period == PeriodMonth && c.Metric == MetricTraffic)
+}
+
+// rollTargets 读跟版本走的行滚动要用的目标版本与版本定义，并给出哪些候选行（按配额行 id）跟版本走：
+// cycle 行都跟；流量的月行只有所属套餐是按月重置（plans.traffic_reset = month）的订阅套餐才跟——
+// 别的套餐上的 day / month 行是独立窗口，不刷新上限、不带动切版本。没有可能跟版本走的行不读 catalog。
+func (s *Service) rollTargets(ctx context.Context, cands []repo.QuotaRollCandidate) (map[uuid.UUID]catalogsvc.Version, map[uuid.UUID]uuid.UUID, map[uuid.UUID]bool, error) {
 	targets := make(map[uuid.UUID]uuid.UUID)
+	follow := make(map[uuid.UUID]bool)
 	planSeen := map[uuid.UUID]bool{}
 	var planIDs []uuid.UUID
-	hasCycle := false
 	for _, c := range cands {
-		if c.Period != PeriodCycle {
+		if !maybeFollowsVersion(c) {
 			continue
 		}
-		hasCycle = true
-		targets[c.SubscriptionID] = c.PlanVersionID
 		if !planSeen[c.PlanID] {
 			planSeen[c.PlanID] = true
 			planIDs = append(planIDs, c.PlanID)
 		}
 	}
-	if !hasCycle {
-		return map[uuid.UUID]catalogsvc.Version{}, map[uuid.UUID]uuid.UUID{}, nil
+	if len(planIDs) == 0 {
+		return map[uuid.UUID]catalogsvc.Version{}, map[uuid.UUID]uuid.UUID{}, follow, nil
 	}
 	plans, err := s.catalog.PlansByIDs(ctx, planIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, c := range cands {
-		if c.Period != PeriodCycle {
+		if !maybeFollowsVersion(c) {
 			continue
 		}
 		p, ok := plans[c.PlanID]
+		if c.Period == PeriodMonth && (!ok || p.Kind != catalogsvc.KindSubscription || p.TrafficReset != catalogsvc.TrafficResetMonth) {
+			continue
+		}
+		follow[c.ID] = true
+		targets[c.SubscriptionID] = c.PlanVersionID
 		if !ok || p.Kind != catalogsvc.KindSubscription {
 			continue
 		}
@@ -223,7 +237,7 @@ func (s *Service) rollTargets(ctx context.Context, cands []repo.QuotaRollCandida
 	}
 	versions, err := s.catalog.VersionsByIDs(ctx, versionIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	out := make(map[uuid.UUID]catalogsvc.Version, len(versions))
 	for id, v := range versions {
@@ -232,13 +246,14 @@ func (s *Service) rollTargets(ctx context.Context, cands []repo.QuotaRollCandida
 			out[id] = v
 			continue
 		}
-		out[id] = withKind(v, p.Kind)
+		out[id] = withPlanTraffic(v, p)
 	}
-	return out, targets, nil
+	return out, targets, follow, nil
 }
 
-// planRoll 算一条到期行的新周期；不该滚（没走过任何自然边界、未知周期）返回 false。
-func planRoll(c repo.QuotaRollCandidate, now time.Time, versions map[uuid.UUID]catalogsvc.Version, targets map[uuid.UUID]uuid.UUID) (repo.QuotaRoll, bool) {
+// planRoll 算一条到期行的新周期；不该滚（没走过任何自然边界、未知周期）返回 false。follow 是这一行跟不跟套餐版本走（rollTargets 算的）：
+// 只对月行有意义，为真时上限按目标版本刷新；cycle 行总是按目标版本刷新。
+func planRoll(c repo.QuotaRollCandidate, now time.Time, versions map[uuid.UUID]catalogsvc.Version, targets map[uuid.UUID]uuid.UUID, follow bool) (repo.QuotaRoll, bool) {
 	switch c.Period {
 	case PeriodDay, PeriodMonth:
 		start, ok := naturalRollStart(c.Period, c.PeriodStart, c.PeriodEnd, now)
@@ -246,7 +261,21 @@ func planRoll(c repo.QuotaRollCandidate, now time.Time, versions map[uuid.UUID]c
 			return repo.QuotaRoll{}, false
 		}
 		end := QuotaPeriodEnd(c.Period, start, time.Time{})
-		return repo.QuotaRoll{ID: c.ID, PeriodStart: start, PeriodEnd: *end}, true
+		roll := repo.QuotaRoll{ID: c.ID, PeriodStart: start, PeriodEnd: *end}
+		// 流量月行（按月重置套餐的主行，follow 为真）与 cycle 行一样，滚进新月时上限按套餐当前版本写；版本里没有这一行的定义就不动上限
+		if follow {
+			targetVID := targets[c.SubscriptionID]
+			if targetVID == uuid.Nil {
+				targetVID = c.PlanVersionID
+			}
+			if v, ok := versions[targetVID]; ok {
+				if def, ok := quotaDef(v, c.Metric, PeriodMonth); ok {
+					roll.SetLimit, roll.Limit = true, def.Limit
+				}
+			}
+			rollOverride(&roll, c)
+		}
+		return roll, true
 	case PeriodCycle:
 		start, end := cycleRollWindow(c.PeriodEnd, c.SubPeriodEnd, now, c.SnapshotInterval, c.SnapshotIntervalCount)
 		roll := repo.QuotaRoll{ID: c.ID, PeriodStart: start, PeriodEnd: end}
@@ -260,9 +289,18 @@ func planRoll(c repo.QuotaRollCandidate, now time.Time, versions map[uuid.UUID]c
 				roll.SetLimit, roll.Limit = true, def.Limit
 			}
 		}
+		rollOverride(&roll, c)
 		return roll, true
 	}
 	return repo.QuotaRoll{}, false
+}
+
+// rollOverride 让订阅上的每期流量覆盖（overrides.go）压过版本定义：只对流量主行（cycle 行、跟版本走的月行）调用。
+func rollOverride(roll *repo.QuotaRoll, c repo.QuotaRollCandidate) {
+	if c.Metric != MetricTraffic || (!c.TrafficUnlimitedOverride && c.TrafficLimitOverride == nil) {
+		return
+	}
+	roll.SetLimit, roll.Limit = true, c.TrafficLimitOverride
 }
 
 // overlongPeriod 判断 day / month 行的周期末是否被错写得过长（日多出 1 小时以上、月多出 4 天以上，容差吸收月末差异）。

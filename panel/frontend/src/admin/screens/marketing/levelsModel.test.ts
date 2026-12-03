@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildOverrideBody,
   buildSettingsConfig,
+  commissionToggleBuild,
   levelsSum,
   overrideSummary,
   settingsToForm,
@@ -203,5 +204,20 @@ describe('overrideSummary', () => {
     expect(overrideSummary({ rate_percent: null, scope: 'every_order' })).toBe('比例跟全局 · 每笔订单')
     expect(overrideSummary({ rate_percent: 0, scope: null })).toBe('不拿佣金 · 范围跟全局')
     expect(overrideSummary({ rate_percent: 10, scope: null })).toBe('比例 10% · 范围跟全局')
+  })
+})
+
+describe('commissionToggleBuild', () => {
+  const saved = settingsToForm(baseOverview())
+  it('开关没变给 null', () => {
+    expect(commissionToggleBuild(saved, saved)).toBeNull()
+  })
+  it('只切开关时用已保存的数字发完整配置', () => {
+    const r = commissionToggleBuild({ ...saved, withdrawOn: false }, saved)
+    expect(r).toEqual({ body: expect.objectContaining({ withdraw_enabled: false, rate_percent: 10, freeze_days: 7 }) })
+  })
+  it('开启提现却没有提现方式时给错误、不发请求', () => {
+    const off = { ...saved, withdrawOn: false, methods: [] }
+    expect(commissionToggleBuild({ ...off, withdrawOn: true }, off)).toHaveProperty('errors')
   })
 })

@@ -140,7 +140,7 @@ func (s *Service) GenerateCoupons(ctx context.Context, prefix string, count int,
 	return codes, nil
 }
 
-// SetStatus 后台切换券的 active / paused。
+// SetStatus 后台切换券的 active / paused；已删除的券当不存在。
 func (s *Service) SetStatus(ctx context.Context, id uuid.UUID, status string) error {
 	if status != StatusActive && status != StatusPaused {
 		return errs.Invalid(map[string]string{"status": "状态只能是 active 或 paused"})
@@ -190,8 +190,9 @@ func (s *Service) ListCoupons(ctx context.Context, f ListFilter, limit, offset i
 		return nil, 0, errs.Invalid(map[string]string{"q": "搜索词含非法字符"})
 	}
 	rows, total, err := s.repo.ListCoupons(ctx, repo.CouponListQuery{
-		Query:  strings.TrimSpace(f.Query),
-		Status: f.Status,
+		Query:   strings.TrimSpace(f.Query),
+		Status:  f.Status,
+		Deleted: f.Deleted,
 	}, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -228,7 +229,12 @@ func (s *Service) ListCoupons(ctx context.Context, f ListFilter, limit, offset i
 			Status:          row.Status,
 			CreatedAt:       row.CreatedAt,
 			DiscountedTotal: row.DiscountedTotal,
+			DeletedAt:       row.DeletedAt,
+			DeletedBy:       row.DeletedBy,
 		})
+	}
+	if err := s.fillDeletedBy(ctx, out); err != nil {
+		return nil, 0, err
 	}
 	return out, total, nil
 }

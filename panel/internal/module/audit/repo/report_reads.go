@@ -24,7 +24,7 @@ SELECT to_char((occurred_at AT TIME ZONE ?)::date, 'YYYY-MM-DD') AS day,
        count(*) FILTER (WHERE action = ?) AS orders,
        count(DISTINCT ip_hash) AS unique_ips
   FROM audit_events
- WHERE occurred_at >= ? AND occurred_at < ?
+ WHERE occurred_at >= ? AND occurred_at < ? AND NOT ops
  GROUP BY 1
  ORDER BY 1`, tz, registered, login, orderCreated, from, to).Scan(&rows).Error
 	if err != nil {

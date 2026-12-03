@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { formatDateTime } from '../../../core/format'
 import { useApi } from '../../../shell/runtime'
-import { Button, Input, Select, TextArea, useToast } from '../../../ui'
+import { Button, Input, Select, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
 import { extendedSchema, type UserDetail } from './api'
 import { ActionModal } from './dialogs'
-import { EXTEND_DAYS_MAX, EXTEND_PRESETS, expiredDays, extendableSubscriptions, extendedEnd, extendReasonProblem, isRescue, parseExtendDays, subLabel } from './model'
+import { EXTEND_DAYS_MAX, EXTEND_PRESETS, expiredDays, extendableSubscriptions, extendedEnd, isRescue, parseExtendDays, subLabel } from './model'
 import css from './Users.module.css'
 
 // ---------------------------------------------------------------------------
-// 加时长：POST v1/subscriptions/{id}/extend（reauth + 幂等 subscription_admin_extend）
+// 加时长：POST v1/subscriptions/{id}/extend（幂等 subscription_admin_extend；原因 11-10 起选填且不再填，请求体只有 days）
 // 订阅周期末、本周期流量配额、订阅链接有效期一起往后推；已用流量不清零，不开新周期。
 // 已过期 30 天内的订阅可以救回：状态回到正常、流量按天数折算，
 // 提交前二次确认「已过期 N 天，延长后旧链接恢复可用」。
@@ -38,7 +38,6 @@ export function ExtendDialog({
   const [picked, setPicked] = useState('')
   const [confirmingRescue, setConfirmingRescue] = useState(false)
   const [days, setDays] = useState('30')
-  const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const sub = choices.find((s) => s.id === picked) ?? choices[0]
@@ -49,7 +48,6 @@ export function ExtendDialog({
   const close = () => {
     setPicked('')
     setDays('30')
-    setReason('')
     setErrors({})
     setConfirmingRescue(false)
     intent.reset()
@@ -57,14 +55,10 @@ export function ExtendDialog({
   }
   const submit = async () => {
     if (!sub) return
-    const local: Record<string, string> = {}
-    if (parsed === null) local.days = `天数是 1 到 ${EXTEND_DAYS_MAX} 之间的整数`
-    const problem = extendReasonProblem(reason)
-    if (problem) local.reason = problem
-    if (Object.keys(local).length || parsed === null) return setErrors(local)
+    if (parsed === null) return setErrors({ days: `天数是 1 到 ${EXTEND_DAYS_MAX} 之间的整数` })
     // 救回要二次确认：第一次点只亮出后果，第二次才提交
     if (rescue && !confirmingRescue) return setConfirmingRescue(true)
-    const body = { days: parsed, reason: reason.trim() }
+    const body = { days: parsed }
     setBusy(true)
     try {
       const r = await api.post(`v1/subscriptions/${encodeURIComponent(sub.id)}/extend`, extendedSchema, { body, idempotencyKey: intent.keyFor([sub.id, body]) })
@@ -134,17 +128,6 @@ export function ExtendDialog({
           原到期 {formatDateTime(sub.current_period_end)}，延长后约 {formatDateTime(extendedEnd(sub.current_period_end, parsed, now))}
         </p>
       )}
-      <TextArea
-        label="原因"
-        rows={2}
-        value={reason}
-        onChange={(e) => {
-          setReason(e.target.value)
-          setErrors((f) => ({ ...f, reason: '' }))
-        }}
-        error={errors.reason || undefined}
-        hint="写进审计日志，至少 5 个字"
-      />
     </ActionModal>
   )
 }

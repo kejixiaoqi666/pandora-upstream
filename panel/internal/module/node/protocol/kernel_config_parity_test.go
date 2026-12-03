@@ -2,8 +2,8 @@ package protocol
 
 // KernelConfig 与固定的期望输出逐项对照。
 //
-// panel/internal/module/subscription/render/testdata/nodes.json 是手工维护的夹具（render 包 golden 的 -update
-// 只重写 testdata/golden，不碰它），记着下面这组后台表单形状的输入经 json.Unmarshal、翻译成内核字段后应得的结果。这里用同一组输入调 KernelConfig，结果必须逐项相同——
+// nodeapi/vectors/subscription/nodes.json 是手工维护的夹具（render 包 golden 的 -update
+// 只重写 golden，不碰它），记着下面这组后台表单形状的输入经 json.Unmarshal、翻译成内核字段后应得的结果。这里用同一组输入调 KernelConfig，结果必须逐项相同——
 // 下发给节点的配置文档与订阅渲染都经它，翻译差一个字段就是节点或客户端静默连不上。
 //
 // 例外：2022 方法（ss2022-aes128 / ss2022-aes256）在 nodes.json 的期望值里带一个
@@ -67,6 +67,7 @@ func parityFixtures() []parityFixture {
 		{"tuic", "tuic", 5443, `{` + parityCertPaths + `,"congestion_control":"cubic","tls_settings":{"server_name":"sni.example.com"}}`},
 		{"anytls", "anytls", 6443, `{"tls":true,` + parityCertPaths + `,"tls_settings":{"server_name":"sni.example.com","allow_insecure":true}}`},
 		{"anytls-utls-fallback", "anytls", 6445, `{"tls":true,` + parityCertPaths + `,"utls":"safari","fallback":"decoy.example.net:80","tls_settings":{"server_name":"sni.example.com","allow_insecure":true}}`},
+		{"anytls-reality", "anytls", 6446, `{"security":"reality","utls":"firefox","fallback":"decoy.example.net:80",` + parityRealitySettings() + `}`},
 		{"naive", "naive", 9443, `{"tls":true,` + parityCertPaths + `,"tls_settings":{"server_name":"sni.example.com"}}`},
 		{"naive-insecure", "naive", 9444, `{"tls":true,` + parityCertPaths + `,"tls_settings":{"allow_insecure":true}}`},
 		{"naive-fallback", "naive", 9445, `{"tls":true,` + parityCertPaths + `,"fallback":"decoy.example.net:80","tls_settings":{"server_name":"sni.example.com"}}`},
@@ -104,6 +105,12 @@ func parityFixtures() []parityFixture {
 		{"vmess-grpc", "vmess", 10092, `{"tls":0,"network":"grpc","network_settings":{"serviceName":"mg"}}`},
 		{"vmess-httpupgrade", "vmess", 10093, `{"tls":0,"network":"httpupgrade","network_settings":{"path":"/mu"}}`},
 		{"vmess-xhttp", "vmess", 10094, `{"tls":0,"network":"xhttp","network_settings":{"path":"/mx"}}`},
+		{"vless-tls-h2", "vless", 10095, `{"tls":1,"network":"h2",` + parityCertPaths + `,"network_settings":{"path":"/vh","headers":{"Host":"cdn.example.com"}},"tls_settings":{"server_name":"sni.example.com"}}`},
+		{"vless-reality-h2", "vless", 10096, `{"tls":2,"network":"h2","network_settings":{"path":"/vrh"},` + parityRealitySettings() + `}`},
+		{"vmess-tls-h2", "vmess", 10097, `{"tls":1,"network":"h2",` + parityCertPaths + `,"network_settings":{"path":"/mh"},"tls_settings":{"server_name":"sni.example.com"}}`},
+		{"trojan-tls-h2", "trojan", 7452, `{"tls":1,"network":"h2",` + parityCertPaths + `,"network_settings":{"path":"/th"}}`},
+		// 不加密的 VLESS 裸 tcp：放行加提示（用户 2026-11-30 定），原来在 legacy 组
+		{"vless-tcp-plain", "vless", 10087, `{"tls":0,"network":"tcp"}`},
 	} {
 		out = append(out, parityFixture{group: "form", name: f.id, typ: f.typ, port: f.port, config: f.config})
 	}
@@ -114,7 +121,6 @@ func parityFixtures() []parityFixture {
 		port    int
 		config  string
 	}{
-		{"vless-tcp-plain", "vless", 10087, `{"tls":0,"network":"tcp"}`},
 		{"vless-reality-xhttp-h3", "vless", 448, `{"tls":2,"network":"xhttp-h3","network_settings":{"path":"/h3"},` + parityRealitySettings() + `}`},
 		{"trojan-legacy-cert", "trojan", 7451, `{"tls":1,"network":"tcp","cert_path":"/etc/pdnd/c.pem","key_path":"/etc/pdnd/k.pem"}`},
 		{"ss2022-chacha", "shadowsocks", 8392, `{"cipher":"2022-blake3-chacha20-poly1305"}`},
@@ -174,7 +180,7 @@ type parityNodeJSON struct {
 
 func parityLegacyOutput(t *testing.T) map[int]parityNodeJSON {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "subscription", "render", "testdata", "nodes.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "nodeapi", "vectors", "subscription", "nodes.json"))
 	if err != nil {
 		t.Fatalf("读取旧 KernelConfig 输出 nodes.json 失败：%v", err)
 	}
@@ -289,7 +295,7 @@ func TestLegacyParityFixturesRejectedForNewWrites(t *testing.T) {
 }
 
 func TestWarningsOnParityFixtures(t *testing.T) {
-	want := map[string]int{"vmess-tcp": 1, "vmess-ws": 0, "vless-reality-vision": 0}
+	want := map[string]int{"vmess-tcp": 1, "vmess-ws": 0, "vless-reality-vision": 0, "vless-tcp-plain": 1, "vless-ws": 0}
 	for _, f := range parityFixtures() {
 		n, ok := want[f.name]
 		if !ok || f.group != "form" {

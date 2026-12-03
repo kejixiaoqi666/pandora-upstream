@@ -231,7 +231,7 @@ func candidateState(st subsvc.State) string {
 	}
 }
 
-// candidatesOf 把用户的订阅摘要转成候选：本期流量取 traffic.bytes 的 cycle / total 配额行（不限量的上限记 0）。
+// candidatesOf 把用户的订阅摘要转成候选：本期流量取 traffic.bytes 的 cycle / month（按月重置套餐）/ total 配额行（不限量的上限记 0）。
 func candidatesOf(us subsvc.UserSubscriptions) []candidate {
 	out := make([]candidate, 0, len(us.Subscriptions))
 	for _, s := range us.Subscriptions {
@@ -241,14 +241,15 @@ func candidatesOf(us subsvc.UserSubscriptions) []candidate {
 			PlanName:       s.PlanName,
 			State:          candidateState(s.State),
 			PeriodEnd:      s.PeriodEnd,
-			Permanent:      subsvc.IsPermanent(s.PeriodEnd),
+			Permanent:      s.Permanent,
 			Unlimited:      true,
 		}
 		if s.Label != nil {
 			c.Label = *s.Label
 		}
 		for _, q := range s.Quotas {
-			if q.Metric != subsvc.MetricTraffic || (q.Period != subsvc.PeriodCycle && q.Period != subsvc.PeriodTotal) || q.Limit == nil {
+			// 按月重置套餐的流量是 month 行，同样算这一份的流量上限
+			if q.Metric != subsvc.MetricTraffic || (q.Period != subsvc.PeriodCycle && q.Period != subsvc.PeriodMonth && q.Period != subsvc.PeriodTotal) || q.Limit == nil {
 				continue
 			}
 			c.Unlimited = false

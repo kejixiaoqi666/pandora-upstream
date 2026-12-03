@@ -3,6 +3,7 @@ package kernel
 import (
 	"bufio"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
 	"net/http"
 	"strings"
@@ -12,7 +13,7 @@ func validHTTPUpgradeRequest(reqPath, reqHost string, req *http.Request) bool {
 	if req == nil || req.URL == nil || req.Method != http.MethodGet || req.URL.Path != reqPath {
 		return false
 	}
-	if !requestHostMatches(req.Host, reqHost) {
+	if !base.RequestHostMatches(req.Host, reqHost) {
 		return false
 	}
 	if !strings.EqualFold(strings.TrimSpace(req.Header.Get("Upgrade")), "websocket") {
@@ -54,3 +55,4 @@ func writeHTTPUpgradeResponse(rw *bufio.ReadWriter) error {
 	}
 	return rw.Flush()
 }
+func (c *hijackedNetConn) CloseWrite() error { return closeWriteOf(c.Conn) }

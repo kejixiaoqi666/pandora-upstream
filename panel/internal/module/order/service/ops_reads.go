@@ -28,3 +28,15 @@ func (s *Service) UserOrderStats(ctx context.Context, userIDs []uuid.UUID) (map[
 	}
 	return out, nil
 }
+
+// UserIDsByPaid 按实付合计的闭区间圈用户（后台用户列表的「累计付款」筛选），lo、hi 哪端为 nil 就不限那端。
+// 没有已付订单的用户实付是 0：区间含 0 时返回「区间外」的用户并让调用方排除（exclude = true），
+// 否则返回「区间内」的用户让调用方只保留；做法同余额区间。
+func (s *Service) UserIDsByPaid(ctx context.Context, lo, hi *decimal.Decimal) (ids []uuid.UUID, exclude bool, err error) {
+	if lo == nil && hi == nil {
+		return []uuid.UUID{}, true, nil // 没有限制：不排除任何人
+	}
+	zeroIn := (lo == nil || !lo.IsPositive()) && (hi == nil || !hi.IsNegative())
+	ids, err = s.repo.UserIDsByPaid(ctx, lo, hi, zeroIn)
+	return ids, zeroIn, err
+}

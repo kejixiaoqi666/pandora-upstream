@@ -81,3 +81,30 @@ func TestMethodLabel(t *testing.T) {
 		t.Fatalf("get")
 	}
 }
+
+func TestHTTPInflightReturnsToZero(t *testing.T) {
+	reg := NewRegistry()
+	h := NewHTTP(reg)
+	e := gin.New()
+	e.Use(h.Middleware("admin"))
+	inside := false
+	e.GET("/x", func(c *gin.Context) {
+		families, _ := reg.Gather()
+		for _, f := range families {
+			if f.GetName() == "pandora_http_inflight_requests" && f.Metric[0].Gauge.GetValue() == 1 {
+				inside = true
+			}
+		}
+		c.Status(200)
+	})
+	e.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/x", nil))
+	families, _ := reg.Gather()
+	for _, f := range families {
+		if f.GetName() == "pandora_http_inflight_requests" && f.Metric[0].Gauge.GetValue() != 0 {
+			t.Fatal("活跃请求泄漏")
+		}
+	}
+	if !inside {
+		t.Fatal("处理中没有计数")
+	}
+}

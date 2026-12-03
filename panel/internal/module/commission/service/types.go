@@ -131,13 +131,15 @@ var (
 	ErrApprovedWithdrawalPending = errs.Newf(errs.Conflict, "该用户有已批准、还没标记打款的提现，先在佣金页把它标记为已打款，再注销")
 	// ErrEntryNotReviewable 是条目不在待复核状态（已复核过、已解冻或已作废）：重放与并发的第二次都落在这里。
 	ErrEntryNotReviewable = errs.Newf(errs.Conflict, "这条佣金不在待复核状态，可能已被处理，请刷新")
+	// ErrEntryOrderRefunded 是这条佣金的订单已整单退回余额，只能作废、不能通过。
+	ErrEntryOrderRefunded = errs.Newf(errs.Conflict, "这单已退款，这条佣金只能作废")
 	// ErrVoidUnderfunded 是推荐人的待结佣金科目不够冲回这一条（账本与条目对不上，需要人工核对账本）。
 	ErrVoidUnderfunded = errs.Newf(errs.Conflict, "待结佣金科目余额不足，无法冲回这条佣金，请先核对账本")
 	// ErrWithdrawDisabled 是提现已关闭：佣金解冻后自动转入余额，不能申请提现。
 	ErrWithdrawDisabled = errs.Newf(errs.Conflict, "提现已关闭：佣金解冻后将自动转入余额，不能申请提现")
 )
 
-// Summary 是门户「我的佣金」的汇总。
+// Summary 是用户端「我的佣金」的汇总。
 type Summary struct {
 	Pending         decimal.Decimal // 冻结中
 	Available       decimal.Decimal // 可提现（已解冻 − 未驳回的提现 − 已转余额 − 注销作废，不小于 0）
@@ -155,13 +157,13 @@ type Summary struct {
 	WithdrawMethods []string // 可选的提现方式，按目录顺序
 }
 
-// EntryView 是门户佣金明细的一行；From 是打码后的被邀请人邮箱，只有第 1 级（直接邀请）有，第 2、3 级为空。
+// EntryView 是用户端佣金明细的一行；From 是打码后的被邀请人邮箱，只有第 1 级（直接邀请）有，第 2、3 级为空。
 type EntryView struct {
 	Amount       decimal.Decimal
 	Base         decimal.Decimal
 	RateBP       int64
 	Status       string
-	UnderReview  bool // 待复核（冻结中且 review_required），门户显示「审核中」
+	UnderReview  bool // 待复核（冻结中且 review_required），用户端显示「审核中」
 	FrozenUntil  time.Time
 	CreatedAt    time.Time
 	OrderNo      string
@@ -170,7 +172,7 @@ type EntryView struct {
 	SharePercent int
 }
 
-// WithdrawalView 是门户提现记录的一行。
+// WithdrawalView 是用户端提现记录的一行。
 type WithdrawalView struct {
 	ID           uuid.UUID
 	Amount       decimal.Decimal
@@ -182,14 +184,14 @@ type WithdrawalView struct {
 	TxHash       string // USDT 提现已打款时的链上交易哈希（即 payout_reference）；非 USDT 或未打款为空串，非 USDT 的流水号不给用户看
 }
 
-// TransferView 是门户「佣金转入余额」的一行。
+// TransferView 是用户端「佣金转入余额」的一行。
 type TransferView struct {
 	LedgerTxnID uuid.UUID
 	Amount      decimal.Decimal
 	CreatedAt   time.Time
 }
 
-// MyCommission 是门户 GET /me/commission 的全部内容。
+// MyCommission 是用户端 GET /me/commission 的全部内容。
 type MyCommission struct {
 	Summary     Summary
 	Entries     []EntryView
@@ -260,12 +262,13 @@ type SettleStats struct {
 }
 
 // 待复核的来源（由 review_reason 归类，给后台区分提示）：同源嫌疑、同源检查失败或未装配、解冻时待结科目余额不足、
-// 受益人已注销（只能作废，通过会回 409）、其它。
+// 受益人已注销、订单已退款（这两种只能作废，通过会回 409）、其它。
 const (
 	ReviewSourceSameSource     = "same_source"
 	ReviewSourceSourceCheck    = "source_check"
 	ReviewSourceUnderfunded    = "underfunded"
 	ReviewSourceAccountDeleted = "account_deleted"
+	ReviewSourceOrderRefunded  = "order_refunded"
 	ReviewSourceOther          = "other"
 )
 

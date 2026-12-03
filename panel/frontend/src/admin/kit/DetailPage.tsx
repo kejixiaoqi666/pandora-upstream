@@ -14,8 +14,9 @@ export interface DetailPageTabs<T extends string> {
 }
 
 export interface DetailPageProps<T extends string = string> {
-  /** 返回链接：href 是完整的 '#/…' 地址（调用方用 core/router 的 href(path, query) 生成，带上列表原来的查询串），label 是「用户列表」这类文案 */
-  back: { href: string; label: string }
+  /** 返回链接：href 是完整的 '#/…' 地址（调用方用 core/router 的 href(path, query) 生成，带上列表原来的查询串），label 是「用户列表」这类文案；
+   *  放进抽屉时不给（抽屉有自己的关闭按钮） */
+  back?: { href: string; label: string }
   title: ReactNode
   /** 标题前：头像（kit 的 Avatar size="lg"）或前缀 */
   lead?: ReactNode
@@ -27,6 +28,8 @@ export interface DetailPageProps<T extends string = string> {
   tabs?: DetailPageTabs<T>
   /** 右栏：300 宽、吸顶；窄于 960 变单栏，排在主栏之后 */
   side?: ReactNode
+  /** 放进抽屉：不论视口多宽都单栏，右栏排在主栏之后、不吸顶（工单里的用户、订单抽屉） */
+  stacked?: boolean
   children: ReactNode
 }
 
@@ -39,12 +42,13 @@ export function DetailPage<T extends string = string>({
   actions,
   tabs,
   side,
+  stacked = false,
   children,
 }: DetailPageProps<T>) {
   const hasSide = side != null
 
   const body = hasSide ? (
-    <div className={css.grid}>
+    <div className={stacked ? `${css.grid} ${css.stacked}` : css.grid}>
       <div className={css.main}>{children}</div>
       <aside className={css.side}>{side}</aside>
     </div>
@@ -54,10 +58,12 @@ export function DetailPage<T extends string = string>({
 
   return (
     <div>
-      <a className={css.back} href={back.href}>
-        <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.6} aria-hidden />
-        {back.label}
-      </a>
+      {back != null && (
+        <a className={css.back} href={back.href}>
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.6} aria-hidden />
+          {back.label}
+        </a>
+      )}
       <header className={css.head}>
         {lead != null && <div className={css.lead}>{lead}</div>}
         <div className={css.headText}>

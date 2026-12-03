@@ -177,7 +177,11 @@ func (s *Service) queryRef(ctx context.Context, orderID uuid.UUID, ref repo.Quer
 			payHook = func(ctx context.Context, rec RecordResult) error {
 				out.Reconciled = rec.Processed
 				out.AlreadyRecorded = rec.AlreadyHandled
-				out.QuarantineKind = rec.QuarantineKind
+				kind, err := s.quarantineKindOf(ctx, rec)
+				if err != nil {
+					return err
+				}
+				out.QuarantineKind = kind
 				if err := s.audit.Write(ctx, queryAuditEvent(orderID, out, nil)); err != nil {
 					return err
 				}
@@ -211,9 +215,27 @@ func (s *Service) queryRef(ctx context.Context, orderID uuid.UUID, ref repo.Quer
 		}
 		out.Reconciled = rec.Processed
 		out.AlreadyRecorded = rec.AlreadyHandled
-		out.QuarantineKind = rec.QuarantineKind
+		kind, err := s.quarantineKindOf(ctx, rec)
+		if err != nil {
+			return out, false, err
+		}
+		out.QuarantineKind = kind
 		return out, false, nil
 	}
+}
+
+// quarantineKindOf 是查单结果里的挂账种类：这次进了挂账用这次的；渠道说的那笔钱此前已入账（回调先到、或上一次查单已补记）时，
+// 读那笔收款的挂账案，让用户端照样分得出「订单关了才到账、已转余额」这类状态，不只看到「已入账」（C1b 转 C1a）。
+// 正常结清的收款没有挂账案，回空。
+func (s *Service) quarantineKindOf(ctx context.Context, rec RecordResult) (CaseKind, error) {
+	if rec.QuarantineKind != "" || !rec.AlreadyHandled || rec.PaymentID == uuid.Nil {
+		return rec.QuarantineKind, nil
+	}
+	kind, ok, err := s.repo.LateCaseKindOf(ctx, rec.PaymentID)
+	if err != nil || !ok {
+		return "", err
+	}
+	return CaseKind(kind), nil
 }
 
 // ReconcileDue 跑一轮巡检（payment:query_patrol 任务调用）。

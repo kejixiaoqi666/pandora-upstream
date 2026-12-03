@@ -33,11 +33,18 @@ func testLogger() *slog.Logger {
 }
 
 // testClock 是可拨动的时钟。
-type testClock struct{ t time.Time }
+// testClock 是假时钟：t 是墙上时间，m 是单调时钟读数。advance 两个一起走；jumpWall 只动墙上时间，
+// 模拟墙钟回拨（负数）或 VM 挂起期间单调时钟不走（正数）。
+type testClock struct {
+	t time.Time
+	m time.Duration
+}
 
-func (c *testClock) now() time.Time          { return c.t }
-func (c *testClock) advance(d time.Duration) { c.t = c.t.Add(d) }
-func newTestClock() *testClock               { return &testClock{t: time.Unix(1_800_000_000, 0)} }
+func (c *testClock) now() time.Time           { return c.t }
+func (c *testClock) mono() time.Duration      { return c.m }
+func (c *testClock) advance(d time.Duration)  { c.t, c.m = c.t.Add(d), c.m+d }
+func (c *testClock) jumpWall(d time.Duration) { c.t = c.t.Add(d) }
+func newTestClock() *testClock                { return &testClock{t: time.Unix(1_800_000_000, 0)} }
 func testMetrics() *nodev1.HostMetrics {
 	return &nodev1.HostMetrics{CpuBp: 1234, MemTotalBytes: 1 << 30}
 }
@@ -195,6 +202,10 @@ type fakeKernel struct {
 	addInboundCalls int
 	// preload 是每次随入站装的名单，按调用顺序。
 	preload [][]core.User
+	// certNotAfter 是各入站「正在用的手填证书」的到期时间（InboundCertNotAfter 答它，真内核由热换决定）。
+	certNotAfter map[string]time.Time
+	// groups 是各入站出站组成员的健康（GroupHealth 答它，只对已装上的入站）。
+	groups map[string][]core.GroupMemberHealth
 }
 
 func newFakeKernel() *fakeKernel {
@@ -355,6 +366,35 @@ func (k *fakeKernel) SetInboundOwner(tag, _ string, nodeID string) {
 	k.owners[tag] = nodeID
 }
 
+func (k *fakeKernel) GroupHealth(tag string) []core.GroupMemberHealth {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.inbounds[tag] == nil {
+		return nil
+	}
+	return k.groups[tag]
+}
+
+func (k *fakeKernel) InboundCertNotAfter(tag string) (time.Time, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.inbounds[tag] == nil {
+		return time.Time{}, false
+	}
+	t, ok := k.certNotAfter[tag]
+	return t, ok
+}
+
+// setCertNotAfter 设入站 tag 正在用的证书的到期时间（模拟内核装上或热换了一张）。
+func (k *fakeKernel) setCertNotAfter(tag string, t time.Time) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.certNotAfter == nil {
+		k.certNotAfter = map[string]time.Time{}
+	}
+	k.certNotAfter[tag] = t
+}
+
 // feed 给某入站记一笔流量（下次 GetTraffic 取走）。
 func (k *fakeKernel) feed(tag string, t ...core.UserTraffic) {
 	k.mu.Lock()
@@ -426,7 +466,7 @@ func newTestServer(t *testing.T, kernel core.Core, cacheDir string) *testServer 
 	clock := newTestClock()
 	s := New(Options{
 		ServerID: testServerID, Kernel: kernel, Logger: testLogger(), CacheDir: cacheDir,
-		Now: clock.now, HostMetrics: testMetrics,
+		Now: clock.now, Mono: clock.mono, HostMetrics: testMetrics,
 	})
 	link := newFakeLink()
 	s.link = link

@@ -9,12 +9,12 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 )
 
-type listPortalPagesResponse struct {
-	Pages []portalPageView `json:"pages"`
+type listCustomerPagesResponse struct {
+	Pages []customerPageView `json:"pages"`
 }
 
-type getPortalPageResponse struct {
-	Page portalPageView `json:"page"`
+type getCustomerPageResponse struct {
+	Page customerPageView `json:"page"`
 }
 
 func visibleFilter(c *gin.Context, withQuery bool) service.VisibleFilter {
@@ -27,8 +27,8 @@ func visibleFilter(c *gin.Context, withQuery bool) service.VisibleFilter {
 	return f
 }
 
-// listPortalPages 门户可见文章列表。
-func (h *Handler) listPortalPages(c *gin.Context) {
+// listCustomerPages 用户端可见文章列表。
+func (h *Handler) listCustomerPages(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	p, ok := authn.FromGin(c)
 	if !ok {
@@ -40,15 +40,15 @@ func (h *Handler) listPortalPages(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	out := make([]portalPageView, 0, len(rows))
+	out := make([]customerPageView, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, portalPageFrom(row))
+		out = append(out, customerPageFrom(row))
 	}
-	httpx.OK(c, listPortalPagesResponse{Pages: out})
+	httpx.OK(c, listCustomerPagesResponse{Pages: out})
 }
 
-// getPortalPage 门户单篇文章（含正文）。
-func (h *Handler) getPortalPage(c *gin.Context) {
+// getCustomerPage 用户端单篇文章（含正文）。
+func (h *Handler) getCustomerPage(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	p, ok := authn.FromGin(c)
 	if !ok {
@@ -61,5 +61,5 @@ func (h *Handler) getPortalPage(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	httpx.OK(c, getPortalPageResponse{Page: portalPageFrom(page)})
+	httpx.OK(c, getCustomerPageResponse{Page: customerPageFrom(page)})
 }

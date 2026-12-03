@@ -226,7 +226,7 @@ func quoteStackLines(ctx context.Context, s *Service, userID uuid.UUID, in Quote
 	out := make([]Quote, 0, len(op.Prices))
 	for _, p := range op.Prices {
 		snap := priceSnap(p)
-		pe := subsvc.StackEnd(sub.PeriodEnd, now, snap)
+		pe := subsvc.StackEnd(sub.PeriodEnd, sub.Permanent, now, snap)
 		ps := sub.PeriodStart
 		q := Quote{
 			SubscriptionID: &subID,
@@ -255,9 +255,9 @@ func quoteStackLines(ctx context.Context, s *Service, userID uuid.UUID, in Quote
 	return out, nil
 }
 
-// Quote 门户统一报价（不加锁、不写库）。
+// Quote 用户端统一报价（不加锁、不写库）。
 func (s *Service) Quote(ctx context.Context, in QuoteInput) (QuoteResult, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return QuoteResult{}, err
 	}
@@ -279,8 +279,12 @@ func (s *Service) Quote(ctx context.Context, in QuoteInput) (QuoteResult, error)
 		lines, err = quoteChangeLines(ctx, s, userID, in, now)
 	case QuoteReset:
 		lines, err = quoteResetLines(ctx, s, userID, in, now)
+	case QuoteBoost:
+		lines, err = quoteBoostLines(ctx, s, userID, in, now)
+	case QuoteNode:
+		lines, err = quoteNodeLines(ctx, s, userID, in, now)
 	default:
-		return QuoteResult{}, errs.Invalid(map[string]string{"action": "只能是 new、renew、stack、change 或 reset"})
+		return QuoteResult{}, errs.Invalid(map[string]string{"action": "只能是 new、renew、stack、change、reset、boost 或 node"})
 	}
 	if err != nil {
 		return QuoteResult{}, err

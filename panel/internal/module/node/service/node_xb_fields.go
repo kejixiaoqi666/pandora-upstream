@@ -173,3 +173,18 @@ func nodeExceededAt(limit *int64, used int64, prev *time.Time, now time.Time) *t
 	}
 	return nil
 }
+
+// NodeSpeedLimitMaxKbps 是节点级限速的上限（kbps），与迁移 00164 的 CHECK、订阅限速覆盖同口径。
+const NodeSpeedLimitMaxKbps = 10_000_000
+
+// nodeCheckSpeedLimit 校验节点级限速：nil（不限）合法，给了必须在 1–NodeSpeedLimitMaxKbps。
+// 0 不是合法值：节点不限速就留空，免得 0 被误当成「全部限死」或「不限」。
+func nodeCheckSpeedLimit(kbps *int) error {
+	if kbps == nil {
+		return nil
+	}
+	if *kbps < 1 || *kbps > NodeSpeedLimitMaxKbps {
+		return inventoryInvalid("speed_limit_kbps", "必须是 1 到 10000000 之间的整数（kbps）；不限速请留空")
+	}
+	return nil
+}

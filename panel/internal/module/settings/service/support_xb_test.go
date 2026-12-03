@@ -17,13 +17,10 @@ func TestValidateSupportRules(t *testing.T) {
 		field  string
 		wantOK bool
 	}{
-		{name: "hours=0", rules: SupportRules{AutoCloseHours: 0, MaxOpenTickets: DefaultSupportMaxOpenTickets}, field: "auto_close_hours"},
-		{name: "hours=1", rules: SupportRules{AutoCloseHours: 1, MaxOpenTickets: DefaultSupportMaxOpenTickets}, wantOK: true},
-		{name: "hours=720", rules: SupportRules{AutoCloseHours: 720, MaxOpenTickets: DefaultSupportMaxOpenTickets}, wantOK: true},
-		{name: "hours=721", rules: SupportRules{AutoCloseHours: 721, MaxOpenTickets: DefaultSupportMaxOpenTickets}, field: "auto_close_hours"},
-		{name: "max_open=0", rules: SupportRules{AutoCloseHours: DefaultSupportAutoCloseHours, MaxOpenTickets: 0}, field: "max_open_tickets"},
-		{name: "max_open=51", rules: SupportRules{AutoCloseHours: DefaultSupportAutoCloseHours, MaxOpenTickets: 51}, field: "max_open_tickets"},
-		{name: "max_open=8", rules: SupportRules{AutoCloseHours: DefaultSupportAutoCloseHours, MaxOpenTickets: 8}, wantOK: true},
+		{name: "max_open=0", rules: SupportRules{MaxOpenTickets: 0}, field: "max_open_tickets"},
+		{name: "max_open=51", rules: SupportRules{MaxOpenTickets: 51}, field: "max_open_tickets"},
+		{name: "max_open=1", rules: SupportRules{MaxOpenTickets: 1}, wantOK: true},
+		{name: "max_open=8", rules: SupportRules{MaxOpenTickets: 8}, wantOK: true},
 	}
 
 	for _, tc := range cases {
@@ -57,10 +54,7 @@ func TestSetSupportRulesMaxOpenTickets(t *testing.T) {
 	st := &kvStore{kv: map[string]json.RawMessage{}}
 	s := newSupportService(st, &auditLog{})
 
-	if err := s.SetSupportRules(ctx, SupportRules{
-		WaitForReply: false, AutoClose: false,
-		AutoCloseHours: DefaultSupportAutoCloseHours, MaxOpenTickets: 8,
-	}); err != nil {
+	if err := s.SetSupportRules(ctx, SupportRules{WaitForReply: false, MaxOpenTickets: 8}); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := s.SupportRules(ctx)
@@ -71,14 +65,10 @@ func TestSetSupportRulesMaxOpenTickets(t *testing.T) {
 		t.Fatalf("read back: %d", rules.MaxOpenTickets)
 	}
 
-	err = s.SetSupportRules(ctx, SupportRules{
-		AutoCloseHours: DefaultSupportAutoCloseHours, MaxOpenTickets: 0,
-	})
+	err = s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 0})
 	assertFieldValidation(t, err, "max_open_tickets")
 
-	err = s.SetSupportRules(ctx, SupportRules{
-		AutoCloseHours: DefaultSupportAutoCloseHours, MaxOpenTickets: 51,
-	})
+	err = s.SetSupportRules(ctx, SupportRules{MaxOpenTickets: 51})
 	assertFieldValidation(t, err, "max_open_tickets")
 }
 

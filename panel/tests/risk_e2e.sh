@@ -15,7 +15,7 @@
 # 环境变量：ADM、PUB、PSQL、ADMIN_EMAIL、ADMIN_PASS（必填）；
 #   RISK_E2E_DISPOSABLE=YES_DELETE_FIXTURES（必填）；NODESIM（必填，可执行 nodesim）；
 #   RISK_ADMIN_BUDGET（可选，后台每分钟调用预算，缺省 100）。
-# 注册、登录、停用留审计，只许一次性库；收尾恢复设备策略、归档套餐、停 nodesim、节点 retire。
+# 注册、登录、停用留审计，只许一次性库；收尾恢复设备策略、下架套餐、停 nodesim、删掉夹具节点。
 set -euo pipefail
 
 export ADM=${ADM:-http://127.0.0.1:9001}
@@ -166,7 +166,7 @@ class Admin:
         self.token, self.at = js["access_token"], time.monotonic()
 
     def call(self, method, path, body=None, idem=None, expect=(200, 201)):
-        # 登录签发的令牌自带 15 分钟重认证窗口；过了 10 分钟就重登，免得高风险接口回 403
+        # 访问令牌 15 分钟过期（auth.access_ttl）；过了 10 分钟就重登，免得脚本跑久了回 401
         if time.monotonic() - self.at > 600:
             self.login()
         headers = {"Idempotency-Key": idem} if idem else {}
@@ -178,8 +178,8 @@ class Admin:
 ADMIN = Admin()
 
 # 批量生成是后台任务（w5account）：提交回 202 与任务，aegis-admin 的 worker 逐个生成；
-# 轮询进度到 succeeded（有上限），再下载结果 CSV（邮箱,初始密码；要近期重认证，Admin.call
-# 每 10 分钟重登一次，登录令牌自带 15 分钟重认证窗口）
+# 轮询进度到 succeeded（有上限），再下载结果 CSV（邮箱,初始密码；下载不经 Admin.call，
+# 先调一次 Admin.call 让过期前的令牌换新）
 GEN_TIMEOUT = 300
 
 def generate_users(count, prefix, idem):
@@ -200,7 +200,7 @@ def generate_users(count, prefix, idem):
             raise Fatal(f"批量生成任务 {GEN_TIMEOUT} 秒内没完成",
                         f"status={status} completed={(job or {}).get('completed')}/{count}")
         time.sleep(1)
-    ADMIN.call("GET", "/v1/me", expect=(200,))  # 过了 10 分钟就先重登，下载要近期重认证
+    ADMIN.call("GET", "/v1/me", expect=(200,))  # 过了 10 分钟就先重登，下载用的令牌不能过期
     code, _, text = http("GET", ADM + f"/v1/users/bulk/generate/jobs/{job_id}/result",
                          headers={"Accept": "text/csv"}, token=ADMIN.token)
     if code != 200:
@@ -552,11 +552,11 @@ def run_round(rnd, ctx):
     for c in owners:
         c.setdefault("sub", {})[rnd] = subs[acct[c["id"]][2]][0]
         if c["limit"] != 3:
-            ADMIN.call("POST", f"/v1/subscriptions/{c['sub'][rnd][0]}/device-limit", {"limit": c["limit"]})
+            ADMIN.call("POST", f"/v1/subscriptions/{c['sub'][rnd][0]}/adjust", {"devices": {"limit": c["limit"]}})
     ok("设备上限不是 3 的用例已在订阅上覆盖")
 
     # ------------------------------------------------------------------ 拉取
-    sec(f"第 {rnd + 1} 轮（{tag}）· 订阅拉取（门户 24 小时 / 后台 7 天来源）")
+    sec(f"第 {rnd + 1} 轮（{tag}）· 订阅拉取（用户端 24 小时 / 后台 7 天来源）")
     for c in FETCH_CASES:
         email, password, uid = acct[c["id"]]
         sid = c["sub"][rnd][0]
@@ -567,7 +567,7 @@ def run_round(rnd, ctx):
                            {"X-Real-IP": home, "User-Agent": UA_BROWSER}, tok)
         links = (js or {}).get("links") or []
         if code != 200 or len(links) != 1:
-            raise Fatal(f"{c['id']} 门户订阅链接不是一条（HTTP {code}）")
+            raise Fatal(f"{c['id']} 用户端订阅链接不是一条（HTTP {code}）")
         url = links[0]["url"]
         failed = []
         for day in sorted({d for d, _, _ in ips}, reverse=True):
@@ -607,9 +607,9 @@ def run_round(rnd, ctx):
         in7 = [f for f in okf if parse_ts(f["at"]) > now - timedelta(days=7)]
         exp24 = len({ip_of(k, rnd, c["idx"]) for d, k, _ in c["fetch"] if d == 0})
         exp7 = len({ip_of(k, rnd, c["idx"]) for d, k, _ in c["fetch"]})
-        check(d24 == exp24, f"{c['id']} 门户 distinct_sources_24h = {exp24}", f"实际 {d24}")
+        check(d24 == exp24, f"{c['id']} 用户端 distinct_sources_24h = {exp24}", f"实际 {d24}")
         check(s7 == exp7, f"{c['id']} 后台 fetch_sources_7d = {exp7}", f"实际 {s7}")
-        check(limit == c["limit"], f"{c['id']} 门户生效设备上限 = {c['limit']}", f"实际 {limit}")
+        check(limit == c["limit"], f"{c['id']} 用户端生效设备上限 = {c['limit']}", f"实际 {limit}")
         check(len({f["ip"] for f in in7}) == s7,
               f"{c['id']} 后台拉取明细解密出的 7 天来源与计数一致")
         sig[c["id"]] = dict(d24=d24, s7=s7, limit=limit,
@@ -751,13 +751,13 @@ def d3_level(s):  # api/admin risk.go clusterRisk：≥5 或机房 high，≥3 m
     return s["risk"] or "未入列"
 
 DETECTORS = {
-    "D1": dict(name="门户分享提示（24h 来源 > 设备上限）", cases=FETCH_CASES,
+    "D1": dict(name="用户端分享提示（24h 来源 > 设备上限）", cases=FETCH_CASES,
                fire=d1_now, show=lambda s: "提示泄露" if d1_now(s) else "—",
                signal=lambda s: f"24h={s['d24']} 上限={s['limit']}"),
     "D2": dict(name="后台画像（7 天来源 ≥ 6 疑似分享）", cases=FETCH_CASES,
                fire=lambda s: s["s7"] >= 6, show=d2_level,
                signal=lambda s: f"7d={s['s7']} 上限={s['limit']}"),
-    "D1|D2": dict(name="分享检测合并（门户或后台任一报）", cases=FETCH_CASES,
+    "D1|D2": dict(name="分享检测合并（用户端或后台任一报）", cases=FETCH_CASES,
                   fire=lambda s: d1_now(s) or s["s7"] >= 6,
                   show=lambda s: "报" if (d1_now(s) or s["s7"] >= 6) else "—",
                   signal=lambda s: f"24h={s['d24']} 7d={s['s7']} 上限={s['limit']}"),
@@ -910,7 +910,7 @@ def main():
         server_id = need_uuid((srv_js or {}).get("id"), "服务器 id")
 
         _, node_js = ADMIN.call("POST", "/v1/nodes",
-                                {"name": f"risk-{STAMP}-n1", "server_id": server_id, "pool_id": pool_id,
+                                {"name": f"risk-{STAMP}-n1", "server_id": server_id, "pool_ids": [pool_id],
                                  "node_type": "shadowsocks", "server_host": f"risk-{STAMP}.example.test",
                                  "server_port": 22104, "traffic_rate": 1.0, "display_name": f"Risk {STAMP}",
                                  "protocol_config": {"cipher": cipher}},
@@ -1023,16 +1023,18 @@ def main():
             print(f"          {e.detail}", flush=True)
         bad("脚本因致命错误中止")
     finally:
-        sec("收尾：恢复设置、归档套餐、停 nodesim、节点退役")
+        sec("收尾：恢复设置、下架套餐、停 nodesim、节点退役")
         try:
             if "policy" in restore:
                 ADMIN.call("POST", "/v1/settings/device-limit", ctx["orig_policy"])
                 ok("设备判定模式已恢复原值")
             if "plan" in restore:
                 _, js = ADMIN.call("GET", f"/v1/plans/{ctx['plan_id']}")
-                ADMIN.call("POST", f"/v1/plans/{ctx['plan_id']}/archive",
-                           {"expected_row_version": js["plan"]["row_version"]}, idem=f"risk-archive-{STAMP}")
-                ok("自建套餐已归档")
+                ADMIN.call("PUT", f"/v1/plans/{ctx['plan_id']}/sales",
+                           {"expected_row_version": js["plan"]["row_version"], "visibility": "hidden",
+                            "allow_new_purchase": False, "allow_renewal": False, "allow_upgrade": False,
+                            "recommended": False}, idem=f"risk-sales-{STAMP}")
+                ok("自建套餐已下架（不显示、不新购、不续费）")
             stop_nodesim()
             if SIM_TMP and os.path.isdir(SIM_TMP):
                 subprocess.run(["rm", "-rf", SIM_TMP], check=False)
@@ -1040,12 +1042,13 @@ def main():
                 try:
                     # 行版本直接从库里取：节点列表接口没有按 id 过滤，取错行会 409
                     rv = int(sql(f"SELECT row_version FROM nodes WHERE id = '{ctx['node_id']}'")[0])
-                    ADMIN.call("POST", f"/v1/nodes/{ctx['node_id']}/retire",
+                    # 夹具节点没卖过，删除不涉及退款（expected_refund 缺省 0）
+                    ADMIN.call("DELETE", f"/v1/nodes/{ctx['node_id']}",
                                {"row_version": rv, "reason": "risk e2e cleanup"},
-                               idem=f"risk-retire-{STAMP}")
-                    ok("夹具节点已 retire")
+                               idem=f"risk-node-delete-{STAMP}")
+                    ok("夹具节点已删除")
                 except Fatal as e:
-                    bad(f"节点 retire 失败：{e.msg}", e.detail)
+                    bad(f"节点删除失败：{e.msg}", e.detail)
         except Fatal as e:
             bad(f"收尾失败：{e.msg}", e.detail)
     print(f"\n风控评估：OK {PASS}，FAIL {FAIL}", flush=True)

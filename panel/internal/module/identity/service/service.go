@@ -17,9 +17,9 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/geoip"
-	"github.com/aegispanel/aegis/internal/pkg/pluginevents"
 	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
 	"github.com/aegispanel/aegis/internal/pkg/tx"
+	"github.com/aegispanel/aegis/internal/pkg/webhookevents"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
@@ -48,7 +48,8 @@ type txRunner interface {
 type Service struct {
 	repo     *repo.Repo
 	tx       txRunner
-	events   pluginevents.Emitter // 插件钩子出站事件，装配时注入（plugin_events.go）
+	events   webhookevents.Emitter // 插件钩子出站事件，装配时注入（webhook_events.go）
+	sources  RegistrationObserver  // 可选：注册成功后通知防御中心记注册来源，nil 时不记
 	settings settingsReader
 	audit    auditWriter
 	keys     *crypto.Keys
@@ -87,11 +88,21 @@ type Service struct {
 	wallets    OpsWallets
 	telegram   OpsTelegram
 	groupUsage OpsGroupUsage
+	defense    OpsDefense
+	// nodeAccess 是节点访问留证的读端口（node_access.go），装配时注入；没装配时「节点访问」回 503
+	nodeAccess OpsNodeAccess
+	// auditHits 是分流规则审计命中的读端口（audit_hits.go），装配时注入；没装配时回 503
+	auditHits OpsAuditHits
 
 	geo *geoip.Resolver
 
 	// 溯源总览（trace.go）：拉取这一路由 subscription 实现，装配时注入。
 	traceFetches TraceFetches
+
+	// 访问日志的「被拦截」一路（ops_access.go）：security 实现，装配时注入。
+	blocks AccessBlocks
+	// traceRules 由 security 经 app 适配实现：溯源页「加入名单」
+	traceRules TraceRules
 }
 
 // New 构造 identity service。keys 用于验证码、收件目标与限流键的 HMAC；rdb 存改密失败计数；
@@ -181,7 +192,7 @@ func (s *Service) writeAudit(ctx context.Context, e auditsvc.Event) error {
 }
 
 // writeSelfAudit 写匿名流程（注册、找回密码）里「本人对自己账号」的审计：被操作的用户记为资源 user；
-// ctx 里没有登录主体时操作者也记成这个用户（门户域），有主体时不传 ActorID，由审计记那个主体。
+// ctx 里没有登录主体时操作者也记成这个用户（用户端域），有主体时不传 ActorID，由审计记那个主体。
 func (s *Service) writeSelfAudit(ctx context.Context, userID uuid.UUID, e auditsvc.Event) error {
 	e.ResourceType = ResourceUser
 	e.ResourceID = &userID
@@ -196,6 +207,7 @@ func (s *Service) writeSelfAudit(ctx context.Context, userID uuid.UUID, e audits
 }
 
 // 对外的固定错误。同一个变量只读共享，调用方可以 errors.Is 比较。
+// 登录、找回密码、注册、邮件链接登录对外不透露邮箱注册了没有（IAM-006；用户 11-30 定恢复统一提示）。
 var (
 	// ErrInvalidCredentials 是邮箱不存在或口令不对。
 	ErrInvalidCredentials = errs.Newf(errs.Unauthorized, "邮箱或密码不正确")
@@ -204,8 +216,14 @@ var (
 	ErrAccountInactive = errs.Newf(errs.Unauthorized, "邮箱或密码不正确")
 	// ErrWrongCurrentPassword 是改密时当前口令不对。
 	ErrWrongCurrentPassword = errs.Newf(errs.Unauthorized, "当前密码不正确")
-	// ErrRegistrationUnavailable 是注册关闭、邀请码无效、注册令牌无效或验证码错（统一一句）。
-	ErrRegistrationUnavailable = errs.Newf(errs.Forbidden, "注册当前不可用或邀请码无效")
+	// ErrRegistrationClosed 是后台关了注册。
+	ErrRegistrationClosed = errs.Newf(errs.Forbidden, "注册已关闭")
+	// ErrInviteRequired 是只许邀请注册而没填邀请码。
+	ErrInviteRequired = errs.Newf(errs.Forbidden, "需要邀请码才能注册")
+	// ErrInviteInvalid 是邀请码不存在、已停用或已用完。
+	ErrInviteInvalid = errs.Newf(errs.Forbidden, "邀请码无效或已失效")
+	// ErrRegistrationExpired 是注册令牌无效、已用掉或验证次数用完，要从第 1 步重来。
+	ErrRegistrationExpired = errs.Newf(errs.Forbidden, "注册已过期，请重新获取验证码")
 	// ErrPasswordResetUnavailable 是没配邮件服务时的找回密码（入口本该隐藏）。
 	ErrPasswordResetUnavailable = errs.Newf(errs.Forbidden, "找回密码当前不可用，请联系客服")
 	// ErrPasswordHashBusy 是排队等口令哈希名额超时。
@@ -239,14 +257,19 @@ func (s *Service) MissingPorts() []string {
 		{"OpsWallets", s.wallets != nil},
 		{"OpsTelegram", s.telegram != nil},
 		{"OpsGroupUsage", s.groupUsage != nil},
+		{"OpsDefense", s.defense != nil},
+		{"OpsNodeAccess", s.nodeAccess != nil},
+		{"OpsAuditHits", s.auditHits != nil},
 		{"JobQueue", s.queue != nil},
-		{"PluginEvents", s.events != nil},
+		{"WebhookEvents", s.events != nil},
 		{"TrialGranter", s.trials != nil},
 		{"AccountCloser", s.closer != nil},
 		{"OrderCanceller", s.cancelOrders != nil},
 		{"CommissionVoider", s.voidCommission != nil},
 		{"TelegramUnbinder", s.tgUnbind != nil},
 		{"TraceFetches", s.traceFetches != nil},
+		{"AccessBlocks", s.blocks != nil},
+		{"TraceRules", s.traceRules != nil},
 	} {
 		if !p.ok {
 			out = append(out, p.name)

@@ -1,13 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { ApiError } from '../core/api'
-import { classifyFailure, handleFailure } from './actions'
+import { classifyFailure, conflictText, handleFailure } from './actions'
 import { createIntentKey } from '../core/intent'
 import { passwordStrength } from './ChangePasswordDialog'
-import { hasOwnHead, isDetailRoute, isFullBleed, MODULES, modulePath, NAV_GROUPS, paletteGroups, resolveRoute } from './modules'
-import { PAGE_HELP, pageHelp } from './page-help'
-import { createReauthController } from './reauth'
+import { ADVANCED_PANES, advancedPaneOf, hasOwnHead, helpPaneOf, isDetailRoute, isFullBleed, MODULES, modulePath, NAV_FOOT, NAV_GROUPS, paletteGroups, resolveRoute, SUBPAGES, subPageOf } from './modules'
+import { PAGE_HELP, PAGE_SUBTITLE, pageHelp, pageSubtitle } from './page-help'
 import { documentSiteName } from './site-name'
-import { formatWait, navBadges, offlineNodeNames, taskCount, tasksSchema, ticketAlert } from './tasks'
+import { formatWait, navBadges, offlineNodeNames, tabBadges, taskCount, tasksSchema, ticketAlert } from './tasks'
 
 describe('documentSiteName', () => {
   it('reads the server-written application-name meta and falls back to Pandora', () => {
@@ -35,7 +34,7 @@ describe('resolveRoute', () => {
   it('hands the segments after module and tab to the page as rest', () => {
     expect(resolveRoute('/users/list/0b6c-uuid')).toEqual({ module: 'users', tab: 'list', rest: ['0b6c-uuid'], canonical: '/users/list/0b6c-uuid' })
     expect(resolveRoute('/tickets/TK20260923-ABCDEFGH')).toEqual({ module: 'tickets', tab: null, rest: ['TK20260923-ABCDEFGH'], canonical: '/tickets/TK20260923-ABCDEFGH' })
-    expect(resolveRoute('/nodes/servers/abc/edit').rest).toEqual(['abc', 'edit'])
+    expect(resolveRoute('/servers/abc/edit').rest).toEqual(['abc', 'edit'])
   })
 
   it('decodes rest, re-encodes it in the canonical path and drops empty segments', () => {
@@ -54,6 +53,107 @@ describe('resolveRoute', () => {
     expect(resolveRoute('/marketing/toString').canonical).toBe('/marketing/coupons')
   })
 
+  it('旧地址自动改写到挪过位置的页签，后面的路径段保留', () => {
+    expect(resolveRoute('/marketing/commission/review')).toEqual({ module: 'payment', tab: 'commission', rest: ['review'], canonical: '/payment/commission/review' })
+    expect(resolveRoute('/marketing/commission').canonical).toBe('/payment/commission')
+    expect(resolveRoute('/billing/commission/withdraw').canonical).toBe('/payment/commission/withdraw')
+    expect(resolveRoute('/billing/providers').canonical).toBe('/payment/providers')
+    expect(resolveRoute('/security/signup').canonical).toBe('/users/signup')
+    expect(resolveRoute('/marketing/protect').canonical).toBe('/users/signup')
+    expect(resolveRoute('/marketing/signup').canonical).toBe('/users/signup')
+    expect(resolveRoute('/content/theme').canonical).toBe('/system/theme')
+    // 没挪的页签不受影响
+    expect(resolveRoute('/marketing/coupons/c1').canonical).toBe('/marketing/coupons/c1')
+    expect(resolveRoute('/security/todo').canonical).toBe('/security/todo')
+  })
+
+  it('11-10 按对象平铺：服务器、订阅下发、上线清单的旧地址改写到新模块与页签', () => {
+    expect(resolveRoute('/nodes/servers')).toEqual({ module: 'servers', tab: null, rest: [], canonical: '/servers' })
+    expect(resolveRoute('/nodes/servers/s1')).toEqual({ module: 'servers', tab: null, rest: ['s1'], canonical: '/servers/s1' })
+    expect(resolveRoute('/nodes/subscription').canonical).toBe('/subscription')
+    expect(resolveRoute('/setup').canonical).toBe('/system/setup')
+    // 节点模块默认落在节点页签
+    expect(resolveRoute('/nodes').canonical).toBe('/nodes/nodes')
+    expect(modulePath('nodes')).toBe('/nodes/nodes')
+    expect(modulePath('servers')).toBe('/servers')
+    expect(modulePath('payment')).toBe('/payment/providers')
+    expect(modulePath('system', 'setup')).toBe('/system/setup')
+  })
+
+  it('防御中心、安全与运维、11-07 的 6 页签旧地址都改写到 11-10 安全中心的 4 页', () => {
+    expect(resolveRoute('/defense').canonical).toBe('/security/protect')
+    expect(resolveRoute('/defense/behavior').canonical).toBe('/security/todo/behavior')
+    expect(resolveRoute('/defense/guardset').canonical).toBe('/security/protect/settings')
+    expect(resolveRoute('/defense/exempt').canonical).toBe('/security/lists/exempt')
+    expect(resolveRoute('/security/access').canonical).toBe('/security/logs/access')
+    expect(resolveRoute('/security/audit').canonical).toBe('/security/logs/audit')
+    expect(resolveRoute('/security/trace').canonical).toBe('/security/logs/ranking')
+    expect(resolveRoute('/security/switches').canonical).toBe('/security/protect/settings')
+    // 11-07 的页签与子页：两段键改页签、三段键把子页挪到别的页签，查询串之外的后续段保留
+    expect(resolveRoute('/security/risk').canonical).toBe('/security/todo')
+    expect(resolveRoute('/security/risk/behavior').canonical).toBe('/security/todo/behavior')
+    expect(resolveRoute('/security/risk/risk').canonical).toBe('/security/todo/risk')
+    expect(resolveRoute('/security/risk/ranking').canonical).toBe('/security/logs/ranking')
+    expect(resolveRoute('/security/sources/geo').canonical).toBe('/security/lists/geo')
+    expect(resolveRoute('/security/nodeguard').canonical).toBe('/security/protect/node')
+    expect(resolveRoute('/security/nodeguard/rules').canonical).toBe('/security/lists/rules')
+    expect(resolveRoute('/security/nodeguard/exempt/x').canonical).toBe('/security/lists/exempt/x')
+    expect(resolveRoute('/security/settings/switches').canonical).toBe('/security/protect/settings')
+    // 新地址不再被改写，子页留在 rest 里
+    expect(resolveRoute('/security/todo/cases')).toEqual({ module: 'security', tab: 'todo', rest: ['cases'], canonical: '/security/todo/cases' })
+    // 每条旧地址都落在真实的页签与分段（或「高级」面）上
+    for (const target of [
+      '/defense/sub', '/defense/site', '/defense/behavior', '/defense/cases', '/defense/trace', '/defense/lists', '/defense/geo',
+      '/defense/probes', '/defense/guardset', '/defense/overview', '/defense/settings', '/defense/rules', '/defense/exempt',
+      '/security/trace', '/security/access', '/security/audit', '/security/switches',
+      '/security/protect/sub', '/security/protect/site', '/security/risk/risk', '/security/risk/behavior', '/security/risk/cases', '/security/risk/trace',
+      '/security/risk/ranking', '/security/sources/lists', '/security/sources/geo', '/security/sources/probes', '/security/nodeguard/overview',
+      '/security/nodeguard/settings', '/security/nodeguard/rules', '/security/nodeguard/exempt', '/security/logs/access', '/security/logs/audit',
+      '/security/settings/guard', '/security/settings/switches',
+    ]) {
+      const route = resolveRoute(target)
+      expect(route.module, target).toBe('security')
+      const pane = helpPaneOf(route.module, route.tab, route.rest)
+      expect(pane, target).toBe(route.rest[0])
+      const inSubs = SUBPAGES[`security:${route.tab}`]!.some(([k]) => k === pane)
+      const inAdvanced = (ADVANCED_PANES[`security:${route.tab}`] ?? []).some(([k]) => k === pane)
+      expect(inSubs || inAdvanced, target).toBe(true)
+    }
+  })
+
+  it('安全中心 5 个页签（IP 情报是单页、没有分段），其余每页分段 ≤ 4、都登记在 SUBPAGES；高级面不在分段里', () => {
+    expect(MODULES.security.tabs!.map(([k]) => k)).toEqual(['todo', 'protect', 'lists', 'logs', 'intel'])
+    expect(SUBPAGES['security:intel']).toBeUndefined()
+    for (const [tab] of MODULES.security.tabs!) {
+      if (tab === 'intel') continue
+      const subs = SUBPAGES[`security:${tab}`]!
+      expect(subs.length, tab).toBeGreaterThan(0)
+      expect(subs.length, tab).toBeLessThanOrEqual(4)
+      for (const [k] of ADVANCED_PANES[`security:${tab}`] ?? []) expect(subs.some(([s]) => s === k), `${tab}/${k}`).toBe(false)
+    }
+    expect(subPageOf('security', 'todo', [])).toBe('behavior')
+    expect(subPageOf('security', 'todo', ['nope'])).toBe('behavior')
+    // 地址指向高级面时分段仍是默认子页，帮助取高级面
+    expect(subPageOf('security', 'logs', ['ranking'])).toBe('access')
+    expect(advancedPaneOf('security', 'logs', ['ranking'])).toBe('ranking')
+    expect(advancedPaneOf('security', 'logs', ['audit'])).toBeNull()
+    expect(helpPaneOf('security', 'logs', ['ranking'])).toBe('ranking')
+    expect(subPageOf('users', 'list', [])).toBeNull()
+  })
+
+  it('设置先是站点，上线清单是最后一个页签，模块默认落在站点', () => {
+    expect(MODULES.system.tabs!.map(([k]) => k)).toEqual(['site', 'theme', 'notify', 'templates', 'hooks', 'retention', 'setup'])
+    expect(modulePath('system')).toBe('/system/site')
+  })
+
+  it('节点模块只剩 节点 / 权限组 / 路由；服务器与订阅下发是独立模块', () => {
+    expect(MODULES.nodes.tabs!.map(([k]) => k)).toEqual(['nodes', 'pools', 'routing', 'chain'])
+    expect(MODULES.servers.tabs).toBeUndefined()
+    expect(MODULES.subscription.tabs).toBeUndefined()
+    expect(MODULES.payment.tabs!.map(([k]) => k)).toEqual(['providers', 'commission'])
+    expect(MODULES.users.tabs!.map(([k]) => k)).toEqual(['list', 'groups', 'signup', 'bulk'])
+  })
+
   it('modulePath builds canonical links and falls back to the first tab', () => {
     expect(modulePath('billing')).toBe('/billing/orders')
     expect(modulePath('billing', 'arrears')).toBe('/billing/arrears')
@@ -67,7 +167,7 @@ describe('isDetailRoute', () => {
     expect(isDetailRoute('users', 'list', ['u1'])).toBe(true)
     expect(isDetailRoute('billing', 'orders', ['PD1'])).toBe(true)
     expect(isDetailRoute('nodes', 'nodes', ['n1'])).toBe(true)
-    expect(isDetailRoute('nodes', 'servers', ['s1'])).toBe(true)
+    expect(isDetailRoute('servers', null, ['s1'])).toBe(true)
     expect(isDetailRoute('plans', null, ['p1'])).toBe(true)
     expect(isDetailRoute('plans', null, ['p1', 'prices'])).toBe(true)
   })
@@ -82,8 +182,8 @@ describe('isDetailRoute', () => {
 })
 
 describe('nav groups', () => {
-  it('NAV_GROUPS 覆盖全部模块各一次，且分组标题与 MODULES.group 一致', () => {
-    const keys = NAV_GROUPS.flatMap(([, mods]) => mods)
+  it('NAV_GROUPS 加 NAV_FOOT 覆盖全部模块各一次，且分组标题与 MODULES.group 一致', () => {
+    const keys = [...NAV_GROUPS.flatMap(([, mods]) => mods), ...NAV_FOOT]
     expect(new Set(keys)).toEqual(new Set(Object.keys(MODULES) as typeof keys))
     expect(keys.length).toBe(Object.keys(MODULES).length)
     expect(NAV_GROUPS[0]![0]).toBe(null)
@@ -91,6 +191,10 @@ describe('nav groups', () => {
       if (title === null) continue
       for (const k of mods) expect(MODULES[k].group).toBe(title)
     }
+    // 11-25：侧栏照 Xboard 官方管理端分四块共 13 项，安全在底部单列；分组里每个模块页签 ≤ 4（设置例外）
+    expect(NAV_GROUPS.map(([t, mods]) => [t, mods.length])).toEqual([[null, 1], ['用户管理', 2], ['订阅管理', 4], ['节点管理', 3], ['系统管理', 3]])
+    expect(NAV_FOOT).toEqual(['security'])
+    for (const [, mods] of NAV_GROUPS) for (const k of mods) if (k !== 'system') expect(MODULES[k].tabs?.length ?? 0, k).toBeLessThanOrEqual(4)
   })
 
   it('全幅仅工单', () => {
@@ -116,9 +220,12 @@ describe('paletteGroups', () => {
 
   it('lists 模块 › 页签 and deep links under 页面 when there is a query', () => {
     expect(paletteGroups('礼品').map((g) => g.label)).toEqual(['页面'])
-    expect(flat('礼品').map((i) => [i.module, i.tab, i.title])).toEqual([['marketing', 'gifts', '营销 › 礼品卡']])
-    expect(flat('reality').map((i) => [i.module, i.tab, i.title])).toEqual([['nodes', 'nodes', '节点与服务器 › 节点']])
-    expect(flat('设备策略').map((i) => [i.module, i.tab])).toEqual([['security', 'risk']])
+    // 模块名就带「礼品卡」，所以模块与两个页签都命中；礼品卡页签在其中
+    expect(flat('礼品卡').every((i) => i.module === 'marketing')).toBe(true)
+    expect(flat('礼品卡').map((i) => [i.tab, i.title])).toContainEqual(['gifts', '优惠与礼品卡 › 礼品卡'])
+    expect(flat('reality').map((i) => [i.module, i.tab, i.title])).toEqual([['nodes', 'nodes', '节点 › 节点']])
+    expect(flat('安装令牌').map((i) => [i.module, i.tab])).toEqual([['servers', null]])
+    expect(flat('设备策略').map((i) => [i.module, i.tab])).toEqual([['security', 'todo']])
     expect(paletteGroups('完全不存在')).toEqual([])
   })
 
@@ -140,38 +247,38 @@ describe('paletteGroups', () => {
 describe('PAGE_HELP', () => {
   it('only registers pages that exist', () => {
     for (const key of Object.keys(PAGE_HELP)) {
-      const [module = '', tab] = key.split(':')
-      const route = resolveRoute(tab ? `/${module}/${tab}` : `/${module}`)
-      expect(route.canonical, key).toBe(tab ? `/${module}/${tab}` : `/${module}`)
-      expect(pageHelp(route.module, route.tab), key).toBe(PAGE_HELP[key])
+      const [module = '', path = ''] = key.split(':')
+      const route = resolveRoute(path ? `/${module}/${path}` : `/${module}`)
+      expect(route.canonical, key).toBe(path ? `/${module}/${path}` : `/${module}`)
+      expect(pageHelp(route.module, route.tab, helpPaneOf(route.module, route.tab, route.rest)), key).toBe(PAGE_HELP[key])
     }
   })
 
   it('carries the four node sections and the generic entries from the design', () => {
     expect(pageHelp('nodes', 'nodes')?.sections.map((s) => s.title)).toEqual(['新建节点 · 6 步', '已停用 vs 已退役'])
-    expect(pageHelp('nodes', 'servers')?.label).toBe('服务器页怎么用')
-    expect(pageHelp('nodes', 'pools')?.label).toBe('节点池怎么用')
+    expect(pageHelp('servers', null)?.label).toBe('服务器页怎么用')
+    expect(pageHelp('nodes', 'pools')?.label).toBe('权限组怎么用')
     expect(pageHelp('nodes', 'routing')?.label).toBe('路由怎么用')
+    expect(pageHelp('system', 'setup')?.label).toBe('上线清单怎么用')
     expect(pageHelp('users', 'list')).toBeUndefined()
-    expect(JSON.stringify(PAGE_HELP)).not.toMatch(/专属价|挂账|门户/)
+    expect(JSON.stringify(PAGE_HELP)).not.toMatch(/专属价|挂账|门户|节点与服务器|订单与收款|安全中心/)
   })
-})
 
-describe('createReauthController', () => {
-  it('shares one pending prompt and settles every waiter', async () => {
-    const reauth = createReauthController()
-    const notify = vi.fn()
-    reauth.subscribe(notify)
-    const a = reauth.request()
-    const b = reauth.request()
-    expect(reauth.isPending()).toBe(true)
-    expect(notify).toHaveBeenCalledTimes(1)
-    reauth.resolve(true)
-    await expect(Promise.all([a, b])).resolves.toEqual([true, true])
-    expect(reauth.isPending()).toBe(false)
-    const c = reauth.request()
-    reauth.resolve(false)
-    await expect(c).resolves.toBe(false)
+  it('副标题：每个有页头的页面一句，键都落在真实页面上，一行以内', () => {
+    for (const [key, text] of Object.entries(PAGE_SUBTITLE)) {
+      const [module = '', tab = ''] = key.split(':')
+      const route = resolveRoute(tab ? `/${module}/${tab}` : `/${module}`)
+      expect(route.canonical, key).toBe(tab ? `/${module}/${tab}` : `/${module}`)
+      expect(pageSubtitle(route.module, route.tab), key).toBe(text)
+      expect(text.length, key).toBeLessThanOrEqual(32)
+      expect(text).not.toMatch(/\n/)
+    }
+    // 外框画页头的页签（仪表盘自画、工单全幅、详情页除外）都有副标题
+    for (const [key, def] of Object.entries(MODULES)) {
+      if (key === 'dash' || key === 'tickets') continue
+      const pages = def.tabs ? def.tabs.map(([tab]) => `${key}:${tab}`) : [key]
+      for (const page of pages) expect(PAGE_SUBTITLE[page], page).toBeDefined()
+    }
   })
 })
 
@@ -198,7 +305,7 @@ describe('dashboard/tasks', () => {
   })
 
   it('数据巡检条目：每项 code / count / checked_at，旧的 ledger_drift 不再认', () => {
-    const integrity = { kind: 'integrity', checks: [{ code: 'ledger_drift', count: 2, checked_at: '2026-10-20T08:00:00Z' }] }
+    const integrity = { kind: 'integrity', checks: [{ code: 'ledger_drift', count: 2, checked_at: '2026-10-20T08:00:00Z', failing_since: '2026-10-20T07:30:00Z', acked_at: null }] }
     const nodeCerts = {
       kind: 'node_certs',
       count: 3,
@@ -211,6 +318,8 @@ describe('dashboard/tasks', () => {
     expect(tasksSchema.safeParse({ ...payload, items: [{ kind: 'integrity', checks: [] }] }).success).toBe(true)
     expect(tasksSchema.safeParse({ ...payload, items: [{ kind: 'integrity', checks: [{ code: 'ledger_drift', count: -1, checked_at: 'x' }] }] }).success).toBe(false)
     expect(tasksSchema.safeParse({ ...payload, items: [{ kind: 'integrity', checks: [{ code: 'ledger_drift', count: 1 }] }] }).success).toBe(false)
+    // 确认字段 Go 恒回（null 不省略），缺了判为不符约定
+    expect(tasksSchema.safeParse({ ...payload, items: [{ kind: 'integrity', checks: [{ code: 'ledger_drift', count: 1, checked_at: 'x', failing_since: null }] }] }).success).toBe(false)
     expect(tasksSchema.safeParse({ ...payload, items: [{ kind: 'ledger_drift', count: 0 }] }).success).toBe(false)
   })
 
@@ -248,8 +357,50 @@ describe('dashboard/tasks', () => {
       as_of: '2026-09-24T08:00:00Z',
       items: [{ kind: 'withdrawals_pending', count: 3, amount: 12000 }],
     }).items
-    expect(navBadges(withdrawals)).toEqual({ marketing: { count: 3, label: '提现待审核 3 笔' } })
+    expect(navBadges(withdrawals)).toEqual({ payment: { count: 3, label: '提现待审核 3 笔' } })
+    // 11-10 起订单与支付是两个模块，各自一个徽标，不再合成一个数
+    const both = tasksSchema.parse({
+      as_of: '2026-09-24T08:00:00Z',
+      items: [
+        { kind: 'orders_pending_stale', count: 2, threshold_seconds: 3600 },
+        { kind: 'withdrawals_pending', count: 3, amount: 12000 },
+      ],
+    }).items
+    expect(navBadges(both).billing?.count).toBe(2)
+    expect(navBadges(both).payment?.count).toBe(3)
+    // 分销待审申请挂在「分销」上；0 省略
+    const apps = tasksSchema.parse({ as_of: '2026-09-24T08:00:00Z', items: [{ kind: 'reseller_applications', count: 2 }] }).items
+    expect(navBadges(apps)).toEqual({ reseller: { count: 2, label: '待审核分销申请 2 条' } })
+    expect(navBadges(tasksSchema.parse({ as_of: '2026-09-24T08:00:00Z', items: [{ kind: 'reseller_applications', count: 0 }] }).items)).toEqual({})
     expect(navBadges(undefined)).toEqual({})
+  })
+
+  it('tabBadges：把侧栏徽标拆回页签，加起来等于侧栏的数，为 0 省略', () => {
+    const items = tasksSchema.parse({
+      as_of: '2026-09-24T08:00:00Z',
+      items: [
+        { kind: 'orders_pending_stale', count: 2, threshold_seconds: 3600 },
+        { kind: 'withdrawals_pending', count: 3, amount: 12000 },
+        { kind: 'nodes_offline', count: 1, sample: [], longest_offline_seconds: null },
+        { kind: 'reseller_applications', count: 2 },
+      ],
+    }).items
+    const tabs = tabBadges(items)
+    expect(tabs).toEqual({
+      'billing:orders': { count: 2, label: '超时未支付订单 2 个：下单超过 60 分钟还没到账' },
+      'payment:commission': { count: 3, label: '提现待审核 3 笔' },
+      'nodes:nodes': { count: 1, label: '离线节点 1 个' },
+      'reseller:applications': { count: 2, label: '待审核分销申请 2 条' },
+    })
+    expect(tabs['reseller:applications']!.count).toBe(navBadges(items).reseller!.count)
+    // 页签上的数就是所在模块侧栏徽标的数
+    const nav = navBadges(items)
+    expect(tabs['billing:orders']!.count).toBe(nav.billing!.count)
+    expect(tabs['payment:commission']!.count).toBe(nav.payment!.count)
+    expect(tabs['nodes:nodes']!.count).toBe(nav.nodes!.count)
+    const zero = tasksSchema.parse({ as_of: '2026-09-24T08:00:00Z', items: [{ kind: 'withdrawals_pending', count: 0, amount: 0 }] }).items
+    expect(tabBadges(zero)).toEqual({})
+    expect(tabBadges(undefined)).toEqual({})
   })
 
   it('offlineNodeNames：取 nodes_offline 的样例名，缺席为空', () => {
@@ -284,15 +435,26 @@ describe('dashboard/tasks', () => {
 })
 
 describe('actions', () => {
-  it('classifyFailure：reauth 取消静默；有 fields 且能标表单才标；其余 Toast 服务端文案', () => {
-    const reauth = new ApiError({ status: 403, code: 'reauth_required', message: '需要重新验证' })
+  it('classifyFailure：有 fields 且能标表单才标；其余 Toast 服务端文案', () => {
     const invalid = new ApiError({ status: 422, code: 'validation_failed', message: '请求参数校验未通过', fields: { body: '内容需在 1–5000 字之间' } })
     const conflict = new ApiError({ status: 409, code: 'conflict', message: '已被他人修改' })
-    expect(classifyFailure(reauth, true)).toEqual({ kind: 'silent' })
     expect(classifyFailure(invalid, true)).toEqual({ kind: 'fields', fields: { body: '内容需在 1–5000 字之间' } })
     expect(classifyFailure(invalid, false)).toEqual({ kind: 'toast', message: '请求参数校验未通过' })
-    expect(classifyFailure(conflict, true)).toEqual({ kind: 'toast', message: '已被他人修改' })
+    expect(classifyFailure(conflict, true)).toEqual({ kind: 'toast', message: '已被他人修改，已载入最新，请再操作一次', reload: true })
+    // 业务冲突（不是 conflict 码）照旧原话、不重取
+    const pending = new ApiError({ status: 409, code: 'order_pending', message: '已有一张待支付的订单' })
+    expect(classifyFailure(pending, true)).toEqual({ kind: 'toast', message: '已有一张待支付的订单' })
     expect(classifyFailure(new Error('boom'), true)).toEqual({ kind: 'toast', message: '操作失败，请稍后重试' })
+    // 服务端出错带排障编号（request_id 末尾 8 位），4xx 业务结论不带
+    const broken = new ApiError({ status: 500, code: 'internal_error', message: '服务器内部错误', requestId: '019a7c3e-1f20-7abc-8def-0123456789ab' })
+    expect(classifyFailure(broken, true)).toEqual({ kind: 'toast', message: '服务器内部错误（排障编号 456789ab）' })
+  })
+
+  it('conflictText：话尾的「请刷新…」换成「已载入最新」', () => {
+    expect(conflictText('数据已被修改，请刷新后重试')).toBe('数据已被修改，已载入最新，请再操作一次')
+    expect(conflictText('有用户组不存在（可能刚被删除），刷新后重试')).toBe('有用户组不存在（可能刚被删除），已载入最新，请再操作一次')
+    expect(conflictText('这条佣金不在待复核状态，可能已被处理，请刷新')).toBe('这条佣金不在待复核状态，可能已被处理，已载入最新，请再操作一次')
+    expect(conflictText('已被他人修改')).toBe('已被他人修改，已载入最新，请再操作一次')
   })
 
   // 契约 1.5 与 R85：后端只重放 2xx，4xx 业务拒绝后同 key 会重新执行或回 409
@@ -310,9 +472,6 @@ describe('actions', () => {
     expect(handleFailure(failure(0, 'network_error'), { intent }, toast)).toBe(false)
     expect(handleFailure(failure(503, 'service_unavailable'), { intent }, toast)).toBe(false)
     expect(intent.keyFor('pay')).toBe(key)
-    // reauth 取消：静默，键保留
-    expect(handleFailure(failure(403, 'reauth_required'), { intent }, toast)).toBe(true)
-    expect(intent.keyFor('pay')).toBe(key)
     // 409：Toast，键丢弃，下一次是新键
     expect(handleFailure(failure(409, 'conflict'), { intent }, toast)).toBe(false)
     const next = intent.keyFor('pay')
@@ -327,6 +486,6 @@ describe('actions', () => {
     expect(handleFailure(failure(422, 'validation_failed', { name: '重复' }), (f) => (marked = f), toast)).toBe(true)
     expect(marked).toEqual({ name: '重复' })
     expect(handleFailure(failure(422, 'validation_failed', { name: '重复' }), undefined, toast)).toBe(false)
-    expect(toasts).toEqual(['失败 0', '失败 503', '失败 409', '失败 422'])
+    expect(toasts).toEqual(['失败 0', '失败 503', '失败 409，已载入最新，请再操作一次', '失败 422'])
   })
 })

@@ -2,29 +2,18 @@ package kernel
 
 // SS UDP 会话按首包目标选出站、建上游；之后发往别的目标的包，在目标变化时按该目标
 // 再查一次路由，出站 tag 与会话的上游不一致（含 block）就丢这个包，不改会话的上游。
-// 同一目标连续发包只查第一次（routedDest 缓存最近一个通过检查的目标）。
+// 同一目标连续发包只查第一次（routedDest 缓存最近一个通过检查的目标）。查询用底座的
+// selectUDPRoute（udp_route_guard.go）；会话会被读循环与慢路径 worker 同时用，所以自带锁，
+// 不用 hy2 / TUIC 那份单 goroutine 的 udpRouteGuard。
 
 import (
 	"net/netip"
 
 	M "github.com/sagernet/sing/common/metadata"
 
+	"github.com/aegispanel/nodeagent/outbound"
 	"github.com/aegispanel/nodeagent/route"
 )
-
-// udpRouteSelector 是能报出 route.Meta 会走哪个出站的数据面（NativeCore 的 routedDataPlane 与测试替身实现它）；
-// 路由还没就绪时 ok 为 false。
-type udpRouteSelector interface {
-	SelectRoute(route.Meta) (tag string, ok bool)
-}
-
-// selectUDPRoute 报告 meta 会走哪个出站 tag；数据面不支持查询（或路由还没就绪）时 ok 为 false。
-func selectUDPRoute(plane DataPlane, meta route.Meta) (tag string, ok bool) {
-	if p, isSelector := plane.(udpRouteSelector); isSelector {
-		return p.SelectRoute(meta)
-	}
-	return "", false
-}
 
 // ssUDPTarget 把解出的目标转成 Socksaddr：IP 目标直接用 IP（不经字符串、不分配），域名目标用 Domain。
 // UDP 路径解目标用 parseSSAddr，IP 目标不带 Host，一律经它取目标。
@@ -46,23 +35,40 @@ func (h *ssUDPHub) udpRouteMeta(dest vlessDestination, client netip.AddrPort) ro
 
 // routeAllows 报告发往 dest 的包能否走本会话的上游。会话建立时数据面不支持查询
 // （routeOK 为 false）就不查。
-func (s *ssUDPSession) routeAllows(dest vlessDestination) bool {
+//
+// 读循环所有用户共用，不能等 DNS：域名目标比到 IP 类规则时只查缓存（ruleResolver.Peek）。缓存里没有就报
+// pending，这个包丢掉（同「解析期间到的包丢掉」）；Peek 已在后台发起解析（与这个包最后走哪个出站无关），
+// 缓存热了之后到的包照常复查。Peek 的后台解析有全局在途上限，满了不发起、照样报没命中：这时包也按 pending
+// 丢，不当「解析失败、IP 规则不命中」放行，否则刷满名额就能绕过「IP 段 → 拦截」。在 IP 类规则之前就命中的
+// 包不解析、不受影响。
+//
+// routed 是发包要用的分流解析（没解析为 nil）：直连只发往分流判过的地址，不再另查 DNS。
+func (s *ssUDPSession) routeAllows(dest vlessDestination) (routed *outbound.Routed, allow, pending bool) {
 	if !s.routeOK {
-		return true
+		return nil, true, false
 	}
 	target := ssUDPTarget(dest)
 	s.mu.Lock()
-	same := target == s.routedDest
+	same, via := target == s.routedDest, s.routedVia
 	s.mu.Unlock()
 	if same {
-		return true
+		return via, true, false
 	}
-	tag, ok := selectUDPRoute(s.hub.udpPlane, s.hub.udpRouteMeta(dest, s.clientAddr()))
+	meta := s.hub.udpRouteMeta(dest, s.clientAddr())
+	meta.ResolveIP = func(host string) []netip.Addr {
+		addrs, ok := ruleResolver.Peek("ip", host, s.coreUser.ID)
+		pending = !ok
+		return addrs
+	}
+	tag, routed, ok := selectUDPRoute(s.ctx, s.hub.udpPlane, meta)
+	if pending {
+		return nil, false, true
+	}
 	if !ok || tag != s.routeTag {
-		return false
+		return nil, false, false
 	}
 	s.mu.Lock()
-	s.routedDest = target
+	s.routedDest, s.routedVia = target, routed
 	s.mu.Unlock()
-	return true
+	return routed, true, false
 }

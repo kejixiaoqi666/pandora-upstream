@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
+	usagesvc "github.com/aegispanel/aegis/internal/module/usage/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 )
 
@@ -103,11 +104,11 @@ func TestNodeTrafficRanking(t *testing.T) {
 		{NodeID: idHigh, Name: "n2", Upload: 250, Download: 250, ActiveHours: 2, Cells: 3},
 		{NodeID: idLow, Name: "n1", Upload: 250, Download: 250, ActiveHours: 2, Cells: 3},
 	}
-	e.ports.subTraffic = []nodesvc.SubscriptionTraffic{
+	e.ports.subTraffic = []usagesvc.SubscriptionTraffic{
 		{SubscriptionID: uuid.New(), Upload: 200, Download: 100},
 		{SubscriptionID: uuid.New(), Upload: 200, Download: 100},
 	}
-	e.ports.trafficQuality = nodesvc.TrafficQuality{InvalidReports: 2, InvalidEntries: 5}
+	e.ports.trafficQuality = usagesvc.TrafficQuality{InvalidReports: 2, InvalidEntries: 5}
 
 	out, err := e.svc.NodeTraffic(ctx, TrafficQuery{Limit: 5})
 	if err != nil {
@@ -168,7 +169,7 @@ func TestUserTrafficAggregatesAndMasks(t *testing.T) {
 	subD := uuid.MustParse("20000000-0000-4000-8000-000000000004")
 
 	e.ports.nodeTraffic = []nodesvc.NodeTraffic{{NodeID: uuid.New(), Upload: 1000, Download: 0}}
-	e.ports.subTraffic = []nodesvc.SubscriptionTraffic{
+	e.ports.subTraffic = []usagesvc.SubscriptionTraffic{
 		{SubscriptionID: subA, Upload: 10, Download: 20, Cells: 1},
 		{SubscriptionID: subB, Upload: 30, Download: 40, Cells: 2},
 		{SubscriptionID: subC, Upload: 100, Download: 0, Cells: 1},
@@ -223,9 +224,9 @@ func TestUserTrafficChunksOwners(t *testing.T) {
 	e := newTestEnv()
 	ctx := context.Background()
 
-	subs := make([]nodesvc.SubscriptionTraffic, 5001)
+	subs := make([]usagesvc.SubscriptionTraffic, 5001)
 	for i := range subs {
-		subs[i] = nodesvc.SubscriptionTraffic{SubscriptionID: uuid.New(), Upload: 1}
+		subs[i] = usagesvc.SubscriptionTraffic{SubscriptionID: uuid.New(), Upload: 1}
 	}
 	e.ports.subTraffic = subs
 

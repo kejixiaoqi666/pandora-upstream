@@ -5,11 +5,11 @@ import { z } from 'zod'
 // ---------------------------------------------------------------------------
 // 库里 5 态（00013_order.sql）
 const ORDER_STATUSES = ['pending_payment', 'paid', 'fulfilled', 'cancelled', 'expired'] as const
-// 库里 6 种（00052）
-const ORDER_KINDS = ['new', 'renewal', 'upgrade', 'topup', 'traffic_reset', 'stack'] as const
+// 库里 8 种（00052、00108、00119）
+const ORDER_KINDS = ['new', 'renewal', 'upgrade', 'topup', 'traffic_reset', 'stack', 'node', 'boost'] as const
 const INTENT_STATUSES = ['requires_action', 'succeeded', 'cancelled', 'expired'] as const
 const PAYMENT_STATUSES = ['succeeded'] as const
-const LATE_STATUSES = ['suspense', 'applied'] as const
+const LATE_STATUSES = ['suspense', 'applied', 'refunded'] as const
 const LATE_KINDS = ['released_order', 'excess_capture', 'ineligible_subscription', 'archived_plan'] as const
 export type OrderStatus = (typeof ORDER_STATUSES)[number]
 export type LateStatus = (typeof LATE_STATUSES)[number]
@@ -244,6 +244,9 @@ export const lateAppliedSchema = z.object({ ledger_txn_id: z.string() })
 // ---------------------------------------------------------------------------
 // GET v1/payment-providers：渠道卡（R66 加今日成交、24 小时成功率、最近回调）
 // ---------------------------------------------------------------------------
+/** 一项密钥的末 4 位与最近一次修改（Go secretInfoResponse）；last4 在密钥不足 8 位时为空串，早于这项记录的密钥 updated_* 为 null */
+const secretInfoSchema = z.object({ last4: z.string(), updated_at: time.nullable(), updated_by: z.string().nullable() })
+export type SecretInfo = z.output<typeof secretInfoSchema>
 const providerSchema = z.object({
   id: z.string(),
   code: z.string(),
@@ -253,7 +256,9 @@ const providerSchema = z.object({
   accepting_new: z.boolean(),
   has_credentials: z.boolean(),
   base_url: z.string(),
-  // 编辑表单回填用的非机密配置；商户号与密钥只写不读，只有 has_credentials
+  // 编辑表单回填用的配置
+  /** 渠道单独的回调域名；空 = 沿用全局回调前缀 */
+  notify_domain: z.string(),
   submit_path: z.string(),
   api_path: z.string(),
   methods: z.array(z.string()),
@@ -264,6 +269,10 @@ const providerSchema = z.object({
   fee_fixed: count,
   fee_percent: z.string(),
   has_webhook_secret: z.boolean(),
+  // 密钥与 Webhook 密钥只写不读：读接口只给 has_credentials、has_webhook_secret 和末 4 位与修改记录；商户号不是秘密，照常回显
+  key_info: secretInfoSchema.nullable(),
+  webhook_secret_info: secretInfoSchema.nullable(),
+  merchant_id: z.string(),
   notify_url: z.string(),
   // 今日成交金额（分）
   today: count,
@@ -273,6 +282,9 @@ const providerSchema = z.object({
 export const providersSchema = z.object({ providers: z.array(providerSchema) })
 export type Provider = z.output<typeof providerSchema>
 export const toggledSchema = z.object({ ok: z.literal(true) })
+// POST v1/payment-providers/{code}/test：{} 用已保存的值，{ settings } 用表单里没保存的值；连不上也是 200、ok 为 false
+export const providerTestSchema = z.object({ ok: z.boolean(), latency_ms: count, gateway_message: z.string(), reason: z.string() })
+export type ProviderTest = z.output<typeof providerTestSchema>
 // POST v1/payment-providers（201）与 PUT v1/payment-providers/{code}（200）同形；只回凭据是否变更
 export const providerWrittenSchema = z.object({ id: z.string(), code: z.string(), credentials_changed: z.boolean() })
 

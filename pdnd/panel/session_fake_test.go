@@ -41,10 +41,16 @@ func newTestIdentity(t *testing.T, pki *testPKI, serverID string, notAfter time.
 
 func newServerID() string { return uuid.NewString() }
 
+// fakeBidi 是假面板一侧收发会话消息的最小接口：gRPC 服务端流、假 WebSocket / 长轮询会话都满足它。
+type fakeBidi interface {
+	Send(*nodev1.SessionResponse) error
+	Recv() (*nodev1.SessionRequest, error)
+}
+
 // fakeStream 是测试里驱动假面板一侧的流包装。
 type fakeStream struct {
 	t    *testing.T
-	grpc grpc.BidiStreamingServer[nodev1.SessionRequest, nodev1.SessionResponse]
+	grpc fakeBidi
 
 	HelloMsg *nodev1.Hello
 	done     chan struct{}
@@ -210,7 +216,11 @@ func (fc *fakeControl) Session(stream grpc.BidiStreamingServer[nodev1.SessionReq
 	if leaf := peerLeaf(ctx); leaf != nil {
 		serial = leaf.SerialNumber.String()
 	}
+	return fc.serve(stream, reqID, serial)
+}
 
+// serve 跑一条流：登记、收 Hello、执行脚本。三种通道的假面板都调它。
+func (fc *fakeControl) serve(stream fakeBidi, reqID, serial string) error {
 	st := &fakeStream{grpc: stream, done: make(chan struct{})}
 	fc.mu.Lock()
 	fc.streamCount++
@@ -351,7 +361,10 @@ func newSessionFixture(t *testing.T, pki *testPKI, id *Identity, fc *fakeControl
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-errc:
+		case err := <-errc:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Errorf("Run 退出时报错：%v", err)
+			}
 		case <-time.After(5 * time.Second):
 			t.Error("Run 未在 5s 内结束")
 		}

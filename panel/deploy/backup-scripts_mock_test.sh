@@ -239,8 +239,8 @@ grep -qx 'Unit=pandora-backup.service' "$DEPLOY/systemd/pandora-backup.timer" ||
 grep -qx 'Persistent=true' "$DEPLOY/systemd/pandora-backup.timer" || fail 'pandora-backup.timer does not catch up after downtime'
 if grep -Eq -- '--no-owner|--no-acl' "$DEPLOY/backup-postgres.sh"; then fail 'backup-postgres.sh drops owners or privileges'; fi
 # 归档名精确到秒：同一秒已有一份时等到下一秒再取（连跑两次不报「已存在」）
-awk '/^for _ in 1 2 3; do$/ { f = NR } f && !s && /^  stamp="\$\(date -u \+%Y%m%dT%H%M%SZ\)"$/ { s = NR }
-     f && /^  sleep 1$/ { z = NR } f && /^done$/ && !d { d = NR }
+awk '/^  for _ in 1 2 3; do$/ { f = NR } f && !s && /^    stamp="\$\(date -u \+%Y%m%dT%H%M%SZ\)"$/ { s = NR }
+     f && /^    sleep 1$/ { z = NR } f && /^  done$/ && !d { d = NR }
      END { exit !(f && s && z && d && f < s && s < z && z < d) }' "$DEPLOY/backup-postgres.sh" \
   || fail 'backup-postgres.sh does not retry the archive name on a same-second collision'
 # 备份目录取 config 的 backup.dir；只备份 PostgreSQL，不碰 Redis

@@ -34,7 +34,7 @@ export const ANN_STATUS: Record<AnnStatus, { label: string; tone: 'ok' | 'warn' 
   withdrawn: { label: '已撤回', tone: 'neutral' },
 }
 
-// 叫法与用户端一致（portal common/announcements.ts 的 SEVERITY_LABEL）；普通在用户端不显示标签
+// 叫法与用户端一致（customer common/announcements.ts 的 SEVERITY_LABEL）；普通在用户端不显示标签
 export const SEVERITY: Record<Severity, { label: string; tone: 'neutral' | 'info' | 'warn' | 'danger' }> = {
   info: { label: '普通', tone: 'neutral' },
   notice: { label: '提示', tone: 'info' },
@@ -387,7 +387,7 @@ export function timezoneOptions(current: string | undefined, at: Date = new Date
 }
 
 // ---------------------------------------------------------------------------
-// 插槽：失焦时只在内容真的变了才保存（每次保存都要 reauth 与新幂等键）
+// 插槽：失焦时只在内容真的变了才保存（每次保存都用新幂等键）
 // ---------------------------------------------------------------------------
 export function slotDirty(draft: string | undefined, slot: Pick<Slot, 'content'>): boolean {
   return draft !== undefined && draft !== slot.content

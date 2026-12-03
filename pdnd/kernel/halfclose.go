@@ -23,8 +23,6 @@ func closeWriteOf(conn net.Conn) error {
 }
 
 func (c *probePrefixConn) CloseWrite() error { return closeWriteOf(c.Conn) }
-func (c *bufferedNetConn) CloseWrite() error { return closeWriteOf(c.Conn) }
-func (c *hijackedNetConn) CloseWrite() error { return closeWriteOf(c.Conn) }
 
 // ssHeaderReadBuffer 是只为解析请求头而建的 bufio 读缓冲大小（ss2022、vmess、
 // socks/http）。转发阶段 32KB 的大块读不经它（bufio 对不小于缓冲的读直通底层），

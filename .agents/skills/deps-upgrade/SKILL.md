@@ -7,7 +7,7 @@ description: pandora 的依赖与工具链升级和漏洞扫描：govulncheck �
 
 本 skill 管「改哪些地方、额外跑哪些测试」；常规本地检查和推送后等哪个结论照 verify skill，CI 红了用 ci-triage 分流。
 
-背景：CI 有只报告、不挡合并的 govulncheck 扫描（`.github/workflows/go-vulncheck.yml`），改 Go 文件或 go.mod、go.sum 的推送会触发，结论在 job summary 与 warning 注解里。dependabot 每周一开 Go 模块与 Actions 的升级 PR，只当提醒（第 8 节）；它不报被调用的漏洞，也有几个依赖它管不了（第 9 节）。CI 只告诉你有没有，不告诉你比升级前多了还是少了，所以升级前后都要本地扫（第 1 节），测试按第 3 节先跑基线、再比对：go 指令从 1.26.5 升到 1.26.9 那次，pdnd 的 `TestNaiveProbesServeFallback` 就因标准库行为变化变红。
+背景：CI 有只报告、不挡合并的 govulncheck 扫描（`.github/workflows/go-vulncheck.yml`），改 Go 文件或 go.mod、go.sum 的 PR 与 `dev`、`main`、`feat/ui-redesign` 推送会触发，结论在 job summary 与 warning 注解里。dependabot 每周一开 Go 模块与 Actions 的升级 PR，只当提醒（第 8 节）；它不报被调用的漏洞，也有几个依赖它管不了（第 9 节）。CI 只告诉你有没有，不告诉你比升级前多了还是少了，所以升级前后都要本地扫（第 1 节），测试按第 3 节先跑基线、再比对：go 指令从 1.26.5 升到 1.26.9 那次，pdnd 的 `TestNaiveProbesServeFallback` 就因标准库行为变化变红。
 
 ## 1. 扫漏洞
 
@@ -82,7 +82,7 @@ GOTOOLCHAIN=go<新版本> go test ...    # 升级后
 | 防探测回落：`kernel/probe_fallback.go`（x/net 的 `http2.Server.ServeConn`，理由见代码注释；升 Go 1.27 时 ServeConn 改由 net/http 实现，到时重采 HTTP/2 指纹再看能不能换掉）、`probe_fallback_http.go`（`httputil.ReverseProxy`） | 回落站点的 HTTP/1.1、HTTP/2 响应形状 | 同一文件里的其余测试：Reality / TLS / Trojan 回落、`TestParseProbeFallback` |
 | ShadowTLS 诱饵中继 | TLS 记录层与超时 | `internal/nativewire/shadowtls/service_test.go` |
 | REALITY over QUIC / H3 | `internal/reality` 与 `internal/realityquic` 对标准库 crypto 的引用 | `kernel` 的 `TestNativeRealityH3RoundTrip`、`cmd/pandora-h3-probe` 的 `TestProcessProbeRoundTrip` |
-| gRPC 与 XHTTP 服务端：`kernel/grpc_stream.go`、`kernel/xhttp_server.go`（`inboundH2Protocols`：TLS 上 h2、明文与 REALITY 上 prior knowledge） | net/http 的 HTTP/2 与明文 HTTP/2 分派（非 `*tls.Conn` 且没有返回 `tls.ConnectionState` 的 `ConnectionState()` 方法才走明文 h2） | `-tags interop` 的 Xray XHTTP 测试 |
+| gRPC 与 XHTTP 服务端：`kernel/transport/httpstream/grpc.go`、`kernel/transport/xhttp/server.go`、`kernel/native_transport_server.go`（`inboundH2Protocols`：TLS 上 h2、明文与 REALITY 上 prior knowledge） | net/http 的 HTTP/2 与明文 HTTP/2 分派（非 `*tls.Conn` 且没有返回 `tls.ConnectionState` 的 `ConnectionState()` 方法才走明文 h2） | `-tags interop` 的 Xray XHTTP 测试 |
 | 面板 SSE 推送：`panel/internal/pkg/realtime/sse.go` | net/http | panel 全量单测与 CI 的 PG 用例（panel-newstack 的 test job） |
 
 **本地命令**（在 `pdnd/` 下；不要和 `npm ci` 并发；比基线时前面加 `GOTOOLCHAIN=go<版本>`）：
@@ -166,7 +166,7 @@ pdnd 里共有 6 处 fork。上游基点、导入时的差异和本仓库在基�
 ## 8. dependabot PR
 
 - 配置是默认分支 `main` 上的 `.github/dependabot.yml`：改它要等随 `dev` 合进 `main` 才生效。PR 指向 `dev`（`target-branch`）。
-- PR 只当「哪个模块升到哪个版本」的通知，不在 GitHub 上合：照第 4 节在工作分支上重做、第 3 节跑测试，CI 绿后合进 `dev`，再 `gh pr close <号> --comment "已在 <sha> 搬进 dev"`。提交说明带上 PR 号，如「pdnd：go.uber.org/mock v0.5.2 → v0.6.0（dependabot #28）」。
+- PR 只当「哪个模块升到哪个版本」的通知，不在 GitHub 上合：照第 4 节在工作分支上重做、第 3 节跑测试，开自己的 PR、PR 上 CI 绿后合进 `dev`，再 `gh pr close <号> --comment "已在 <sha> 搬进 dev"`。提交说明带上 PR 号，如「pdnd：go.uber.org/mock v0.5.2 → v0.6.0（dependabot #28）」。
 - 处理每周这批 PR 时，顺手按第 9 节看一眼 dependabot 管不了的那几个。
 
 ## 9. 需要人工跟进的依赖
@@ -175,14 +175,21 @@ dependabot 不管下面五个：登记处是 `.github/dependabot.yml` 两个 gom
 
 | 依赖 | 模块 | dependabot 为什么不管 | 怎么跟进 |
 |---|---|---|---|
-| `github.com/sagernet/quic-go` | pdnd | 有意不升，停在 `-sing-box-mod.4`：mod.6 起发包绕过 Salamander 混淆（见下面「坑」） | 上游给出发送钩子或出漏洞时再升，和 sing-quic 一起；做法见 `.agents/rules/pdnd-forks.md` 的 hysteria2 / tuic 一条 |
+| `github.com/sagernet/quic-go` | pdnd | 最高到 `v0.59.0-sing-box-mod.5`（这条线上游的最后一个 tag），不进 `v0.61.0` 线：那条线发包绕过 Salamander 混淆（见下面「坑」） | 上游给出发送钩子或出漏洞时再越过 mod.5，和 sing-quic 一起；做法见 `.agents/rules/pdnd-forks.md` 的 hysteria2 / tuic 一条 |
 | `github.com/apernet/quic-go` | pdnd | 钉在上游分支的提交上（伪版本）；上游仓库改名 HyNetworks/quic-go，按旧路径解析报 `go_module_path_mismatch` | 和 `internal/realityquic` 这份 fork 一起人工合：步骤见第 6 节，基点见 `.agents/rules/pdnd-forks.md` |
 | `github.com/sagernet/sing-quic` | pdnd | 停在 v0.6.1：新版删了 `internal/nativewire/tuic` 用的 `congestion_bbr1`、`congestion_bbr2`，单独升解析不了 | 和 sing 的升级（PR #19）一起改代码；`internal/nativewire/hysteria2`、`tuic` 两份 fork 的基点同步改（`.agents/rules/pdnd-forks.md`） |
 | `github.com/hibiken/asynq/x` | panel | asynq 仓库里的独立子模块（伪版本），dependabot 把它当主模块的子包解析 | 升 asynq 主模块时一起升到对应提交 |
 | `github.com/lionsoul2014/ip2region/binding/golang` | panel | ip2region 仓库里的子目录模块（伪版本），按主仓库的 v3 标签解析失败 | 人工看上游。读取库与数据文件配套：升伪版本时，`panel/deploy/build-release.sh` 的 `GEOIP_V4_URL_DEFAULT`（URL 里的提交号要与伪版本同一提交）和 `GEOIP_V4_SHA256_DEFAULT` 一起改；用在 `panel/internal/pkg/geoip` |
 
+这两条 quic-go 线上没修的公告（govulncheck 报不出：漏洞库只登记 `github.com/quic-go/quic-go`）：
+
+- GHSA-vvgj-x9jq-8cj9（HTTP/3 trailer 解码不限解码后大小，上游 v0.59.1 修，438abf0e4673）：11-30 先在使用方挡住（XHTTP H3 的 `rejectH3RequestTrailers`、hy2 MASQUE 的 `masqueTrailerGuard`），`internal/realityquic` 摘了上游修复。使用方的这两层只管解出来的 trailer 占多久，管不了解码那一下的峰值（独立审查实测，认证前 16 条流）：
+  - `github.com/apernet/quic-go`（普通 TLS 的 XHTTP H3）：`v0.59.0-mod-rename` 分支没有修复；`server_max_header_bytes` 缺省 8KB 时峰值小，调到 1MB 时 HeapInuse 峰值涨约 1.7GB。`v0.60.0-mod-rename` 到 `v0.65.0-mod-rename` 各分支都带解码后上限（`git ls-remote` 核过），**DU3 先做这一项**：升上去就补上，之后复核 `rejectH3RequestTrailers` 还要不要留。在那之前不收紧 `server_max_header_bytes` 的可配范围。
+  - `github.com/sagernet/quic-go`（hy2 MASQUE，HY3 的 masque / auto 模式）：v0.59 线到 mod.5 为止没有带修复的版本，`v0.61.0` 以后的线又被 Salamander 发送路径卡住（见下面「坑」），DU3 补不上。MaxHeaderBytes 缺省 1MB，峰值涨约 1.9GB。现在接受（HY3 是实验协议、后台缺省隐藏、线上没启用、要有效口令）；**HY3 放开之前必须先补上**：fork 一份 http3 摘 438abf0e4673，或等 sagernet 出带修复的版本。细节见 `.agents/rules/pdnd-forks.md` 的 hysteria2 一条。
+  - guard 依赖 http3 的两处内部行为（`WithContext` 在第一次读请求体之前；trailer 在 Read 里同步解码、那次 Read 返回 `(0, nil)`），升任何一条 quic-go 线都要复核，见 `.agents/rules/pdnd-kernel.md` 的 XHTTP 一条。
+
 ## 坑
 
 - `GOFLAGS=-mod=mod` 跑 tools 模块会改写它的 go.mod 和 go.sum。扫描时用脚本（会还原），要改就正式 `go mod tidy` 并提交。
 - 升级的提交只放版本改动和必要的适配。顺手修的旧账（如 tidy）单独提交，验收时才能把升级引起的红和旧账分开。
-- **pdnd 的 `github.com/sagernet/quic-go` 停在 `-sing-box-mod.4`、`sing-quic` 停在 v0.6.1，不要顺手升**（用户 10-21 定「先不升，只摘修复」）：quic-go 从 mod.6 起（sing-quic 0.7 至少要 mod.6）只要 conn 实现 `syscall.Conn` 就直接对 fd 收发，Linux 上的 `batchSalamanderConn` 正好实现了 `SyscallConn()`（给读侧批量用），发包会绕过 Salamander 混淆、以明文 QUIC 上线，开混淆的 hy2 入站整个不通。darwin 走逐包实现，在 Mac 上测不出来；守卫是只在 Linux 上跑的 `kernel/hysteria2_obfs_test.go` 的 `TestHysteria2SalamanderBulkTCPAndUDP`。上游给出发送钩子或出漏洞时再升，做法与已摘的修复见 `.agents/rules/pdnd-forks.md`（hysteria2 / tuic 那条）。
+- **pdnd 的 `github.com/sagernet/quic-go` 最高到 `v0.59.0-sing-box-mod.5`、`sing-quic` 停在 v0.6.1，不要顺手再往上升**（用户 10-21 定「先不升，只摘修复」，11-30 定可以到 mod.5）：mod.5 相对 mod.4 只在 `config.go`、`connection.go`、`interface.go` 加了 `OmitMaxDatagramFrameSize`、`AssumePeerMaxDatagramFrameSize` 两个配置项（hysteria2 fork 的 `service.go` 用到后者），不碰发包路径；`v0.59.0` 这条线上游只有 mod.1 到 mod.5。再往上是 `v0.61.0-sing-box-mod.*` 线（sing-quic 0.7.0 要 `v0.61.0-sing-box-mod.6`；`sys_conn.go` 按 `syscall.Conn` 取 fd 的代码从 `v0.61.0-sing-box-mod.2` 起就有），越过 mod.5 之前先解决发送路径：那条线只要 conn 实现 `syscall.Conn` 就直接对 fd 收发，Linux 上的 `batchSalamanderConn` 正好实现了 `SyscallConn()`（给读侧批量用），发包会绕过 Salamander 混淆、以明文 QUIC 上线，开混淆的 hy2 入站整个不通。darwin 走逐包实现，在 Mac 上测不出来；守卫是只在 Linux 上跑的 `kernel/hysteria2_obfs_test.go` 的 `TestHysteria2SalamanderBulkTCPAndUDP`。上游给出发送钩子或出漏洞时再升，做法与已摘的修复见 `.agents/rules/pdnd-forks.md`（hysteria2 / tuic 那条）。

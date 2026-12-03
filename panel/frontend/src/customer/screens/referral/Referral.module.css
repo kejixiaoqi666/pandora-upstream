@@ -1,0 +1,510 @@
+/* 邀请返利页（样稿 #p-ref）：邀请卡 .inv、佣金卡 .comm、记录切换 .tools、两个弹层共用样式 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 邀请卡 → 佣金卡 18；邀请码区与记录切换上边距 34；记录列表上边距 14 */
+.commArea {
+  margin-top: 18px;
+}
+
+.codeArea {
+  margin-top: 34px;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 34px 0 0;
+}
+
+.tools .seg {
+  flex: none;
+}
+
+.tools .seg [aria-checked='true'] .cnt {
+  color: var(--text-2);
+}
+
+/* 「邀请记录」的计数（样稿 .tools .seg em） */
+.cnt {
+  margin-left: 4px;
+  font-family: var(--font-ui);
+  font-style: normal;
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+.rec {
+  margin-top: 14px;
+}
+
+/* ===========================================================================
+ * 邀请卡（样稿 .inv）
+ * ========================================================================= */
+.inv {
+  padding: 30px 34px 0;
+  border-radius: 28px;
+  background:
+    radial-gradient(640px 300px at 100% 0%, var(--brand-soft), transparent 70%),
+    linear-gradient(180deg, var(--surface-2), var(--surface));
+  box-shadow: var(--lift), 0 0 0 1.5px var(--brand-line);
+  overflow: hidden;
+}
+
+.invH {
+  margin: 14px 0 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.invNum {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 64px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.invNum small {
+  margin-left: 2px;
+  font-size: 30px;
+}
+
+/* 三步：横排可换行的胶囊（ol 去掉默认样式） */
+.how {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.how li {
+  padding: 5px 10px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  box-shadow: 0 0 0 1px var(--border);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.how b {
+  margin-right: 4px;
+  font-family: var(--font-ui);
+  color: var(--brand-ink);
+}
+
+.linkRow {
+  display: flex;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.linkChip {
+  flex: 1;
+  min-width: 0;
+}
+
+.linkChip code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 「邀请码 K7Q2M9」按钮里的码（样稿 .inv-link .btn.soft code） */
+.code {
+  font-family: var(--font-ui);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+/* 用量说明：关注册或邀请码用满时转警示色 */
+.use {
+  margin: 10px 4px 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.useWarn {
+  color: var(--warn);
+}
+
+/* 卡片底部贴边的三格统计（样稿 .stats，dl 版） */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 26px -34px 0;
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+.stats > div {
+  padding: 16px 20px 18px 34px;
+}
+
+.stats > div + div {
+  padding-left: 24px;
+  box-shadow: -1px 0 0 var(--border);
+}
+
+.stats dt {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.stats dd {
+  margin: 4px 0 0;
+  font-size: 24px;
+}
+
+/* ===========================================================================
+ * 佣金卡（样稿 .comm，沿用钱包余额卡的样子）
+ * ========================================================================= */
+.comm {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 6px 24px;
+  padding: 26px 30px;
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.lbl {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.amt {
+  margin-top: 10px;
+}
+
+.meta {
+  grid-column: 1;
+  margin-top: 8px;
+}
+
+.note {
+  grid-column: 1;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.error {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--danger);
+}
+
+/* 右列按钮：纵排跨全部行居中 */
+/* 左列的文字都钉在第 1 列，按钮列跨满左列的行（行数随冻结说明、原因说明有无而变） */
+.comm > :not(.acts) {
+  grid-column: 1;
+}
+
+.acts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: center;
+}
+
+.acts > * {
+  min-width: 168px;
+}
+
+/* ===========================================================================
+ * 记录（样稿 .rows.rec）
+ * ========================================================================= */
+.rec b {
+  font-weight: 500;
+}
+
+/* 标题旁的订单号 / 提现方式（样稿 .rec .ref） */
+.ref {
+  margin-left: 6px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* 右侧金额 + 状态纵排（样稿 .oa） */
+.oa {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.oa small {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.plus {
+  color: var(--brand);
+}
+
+.void {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+/* 没有生效的行：标题转灰（样稿 .row.void） */
+.voidRow b {
+  color: var(--text-2);
+}
+
+/* USDT 提现的交易哈希行 */
+.tx {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+
+.txCode {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--text-2);
+  word-break: break-all;
+}
+
+.txAct {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--brand);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.txAct:hover {
+  text-decoration: underline;
+}
+
+.txAct:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* 邀请记录的打码邮箱（样稿 .who-e） */
+.whoE {
+  font-family: var(--font-ui);
+  font-size: 14.5px;
+}
+
+.cap {
+  margin: 10px 6px 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* 「显示全部 N 条」（样稿 .more） */
+.more {
+  display: block;
+  margin: 14px auto 0;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.more:hover {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ===========================================================================
+ * 弹层（转入余额 .amt-show、申请提现 .fld / .chips2）
+ * ========================================================================= */
+.amtShow {
+  margin: 18px 0 20px;
+  font-size: 56px;
+  line-height: 1;
+  text-align: center;
+}
+
+.cur {
+  margin-right: 4px;
+  font-size: 28px;
+  vertical-align: 14px;
+}
+
+.shP {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+/* 金额行头：标签 + 「全部 ¥x」（样稿 .fld > span） */
+.fldHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 2px 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.all {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.all:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.faint {
+  margin: 10px 2px 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.shLbl {
+  margin: 20px 2px 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* 提现方式单选（样稿 .chips2 .am） */
+.methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.am {
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.am[aria-checked='true'] {
+  background: var(--brand-deep);
+  color: var(--on-brand);
+}
+
+.am:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 只有一种提现方式时不让选 */
+.oneMethod {
+  margin: 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.submit {
+  margin-top: 20px;
+}
+
+/* ===========================================================================
+ * 手机（max-width: 959px，样稿第 841–860 行）
+ * ========================================================================= */
+@media (max-width: 959px) {
+  .inv {
+    padding: 24px 22px 0;
+    border-radius: 24px;
+  }
+
+  .invH {
+    font-size: 19px;
+  }
+
+  .invNum {
+    font-size: 52px;
+  }
+
+  .linkRow {
+    flex-direction: column;
+  }
+
+  .linkChip {
+    flex: none;
+    height: 46px;
+  }
+
+  .stats {
+    margin: 22px -22px 0;
+  }
+
+  .stats > div {
+    padding: 14px 10px 16px 22px;
+  }
+
+  .stats > div + div {
+    padding-left: 14px;
+  }
+
+  .stats dd {
+    font-size: 19px;
+  }
+
+  .comm {
+    grid-template-columns: 1fr;
+    padding: 22px;
+    border-radius: 22px;
+  }
+
+  .acts {
+    flex-direction: row;
+    grid-column: 1;
+    grid-row: auto;
+    margin-top: 16px;
+  }
+
+  .acts > * {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* 记录切换撑满整行、两项平分（样稿 .tools .seg） */
+  .tools .seg {
+    flex: 1;
+    width: 100%;
+  }
+
+  .tools .seg > * {
+    flex: 1;
+    text-align: center;
+  }
+}

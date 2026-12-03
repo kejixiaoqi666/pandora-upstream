@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"io"
 	"net"
 	"net/netip"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/sing/common/uot"
 	"golang.org/x/crypto/chacha20poly1305"
 
 	"github.com/aegispanel/nodeagent/core"
@@ -71,6 +73,7 @@ type shadowsocksAdapter struct {
 	// sessions 是按用户的在途连接表与原子流量计数（user_sessions.go）。
 	sessions userSessions
 	online   onlineDevices
+	muxUDP   udpSessionQuota // sing-mux 里 UDP 子流的每用户会话名额（singmux.go）
 	plane    DataPlane
 	connErr  connErrorReporter
 	limiters core.SpeedLimiters
@@ -254,11 +257,22 @@ func (a *shadowsocksAdapter) serveConn(ctx context.Context, conn net.Conn) error
 	defer sess.close()
 	ip := remoteIP(conn.RemoteAddr())
 	if !a.online.enter(user, ip) {
-		return deviceLimitError("shadowsocks")
+		return base.DeviceLimitError("shadowsocks")
 	}
-	defer a.online.leave(user, ip)
+	device := newStreamDevice(&a.online, user, ip)
+	defer device.release()
+	if isSingMuxDestination(destination.Host, destination.Port) {
+		return serveSingMux(ctx, conn, stream, user, sess, singMuxEnv{protocol: "shadowsocks", plane: a.plane, limiter: a.limiters.For(user), udpQuota: &a.muxUDP, connErr: a.connErr, track: singMuxTrack(&a.mu, &a.closed, &a.wg)})
+	}
 	sourceIP, _ := netip.ParseAddr(ip)
-	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "shadowsocks", SourceIP: sourceIP}
+	if isUOTDestination(destination.Host) {
+		// UDP over TCP：客户端把 UDP 包在这条 TCP 里发，名额与 sing-mux 里的 UDP 子流共用一份。
+		return serveUOT(ctx, stream, destination.Host == uot.MagicAddress, route.Meta{Protocol: "shadowsocks", SourceIP: sourceIP, UserID: user.ID}, user, sess, uotStreamEnv{
+			protocol: "shadowsocks", plane: a.plane, quota: &a.muxUDP, limiters: &a.limiters, device: device,
+			report: func(err error) { a.connErr.conn(StageSession, conn, err) },
+		})
+	}
+	meta := route.Meta{Domain: destination.Domain, IP: destination.IP, Port: destination.Port, Network: "tcp", Protocol: "shadowsocks", SourceIP: sourceIP, UserID: user.ID}
 	upstream, err := a.plane.DialTCP(ctx, meta, M.ParseSocksaddrHostPort(destination.Host, destination.Port))
 	if err != nil {
 		return err
@@ -290,12 +304,12 @@ func (a *shadowsocksAdapter) readRequest(conn net.Conn) (core.User, *ssStream, v
 		return length > 0 && length <= ssChunkLimit
 	})
 	if selectedAEAD == nil {
-		return core.User{}, nil, destination, markConnError(connErrAuth, fmt.Errorf("shadowsocks user authentication failed"))
+		return core.User{}, nil, destination, base.MarkConnError(base.ConnErrAuth, fmt.Errorf("shadowsocks user authentication failed"))
 	}
 	// 重放：把抓到的合法首包原样重发，salt 必然相同。只在认证通过后记录，
 	// 乱发的字节填不满这张表。
 	if !a.acceptSalt(salt) {
-		return core.User{}, nil, destination, markConnError(connErrAuth, fmt.Errorf("shadowsocks salt replayed"))
+		return core.User{}, nil, destination, base.MarkReplay(fmt.Errorf("shadowsocks salt replayed"))
 	}
 	first := make([]byte, length+selectedAEAD.Overhead())
 	if _, err := io.ReadFull(conn, first); err != nil {
@@ -328,7 +342,7 @@ func (a *shadowsocksAdapter) readRequest(conn net.Conn) (core.User, *ssStream, v
 
 // parseSSDestination 解 SOCKS 地址并填好 Host（TCP 按 Host 拨号用）。
 func parseSSDestination(buf []byte, destination *vlessDestination) (int, error) {
-	n, err := parseSSAddr(buf, destination)
+	n, err := parseSSAddrOpt(buf, destination, true)
 	if err == nil && destination.IP.IsValid() {
 		destination.Host = destination.IP.String()
 	}
@@ -337,6 +351,12 @@ func parseSSDestination(buf []byte, destination *vlessDestination) (int, error) 
 
 // parseSSAddr 解 SOCKS 地址；IP 目标不填 Host（UDP 每包省一次 IP.String() 分配，UDP 路径经 ssUDPTarget 取目标）。
 func parseSSAddr(buf []byte, destination *vlessDestination) (int, error) {
+	return parseSSAddrOpt(buf, destination, false)
+}
+
+// parseSSAddrOpt 同 parseSSAddr；uotPort0 为真时（只有 TCP 请求头）放行端口 0 的 UoT 魔术地址：
+// sing / mihomo 的 UoT 客户端请求 sp.v2.udp-over-tcp.arpa 时端口写 0。UDP 包里的目标照旧不许端口 0。
+func parseSSAddrOpt(buf []byte, destination *vlessDestination, uotPort0 bool) (int, error) {
 	if len(buf) < 1 {
 		return 0, io.ErrUnexpectedEOF
 	}
@@ -376,7 +396,7 @@ func parseSSAddr(buf []byte, destination *vlessDestination) (int, error) {
 		return 0, io.ErrUnexpectedEOF
 	}
 	destination.Port = binary.BigEndian.Uint16(buf[offset : offset+2])
-	if destination.Port == 0 {
+	if destination.Port == 0 && !(uotPort0 && isUOTDestination(destination.Domain)) {
 		return 0, fmt.Errorf("shadowsocks destination port invalid")
 	}
 	return offset + 2, nil
@@ -406,6 +426,17 @@ const ssFrameBufSize = 2 + 16 + ssChunkLimit + 16
 
 var ssFramePool = sync.Pool{New: func() any { b := make([]byte, ssFrameBufSize); return &b }}
 
+// ssSkipEmptyChunk 读掉一个长度为 0 的数据块（只有认证标签）并验证，经典与 2022 共用。
+func ssSkipEmptyChunk(r io.Reader, aead cipher.AEAD, nonce *[12]byte, counter *uint64) error {
+	var tag [16]byte
+	if _, err := io.ReadFull(r, tag[:aead.Overhead()]); err != nil {
+		return err
+	}
+	_, err := aead.Open(tag[:0], fillSSNonce(nonce, *counter), tag[:aead.Overhead()], nil)
+	*counter++
+	return err
+}
+
 // fillSSNonce 把计数写成 12 字节小端 nonce（与 makeSSNonce 同一口径），不分配。
 func fillSSNonce(nonce *[12]byte, value uint64) []byte {
 	*nonce = [12]byte{}
@@ -427,17 +458,26 @@ func (s *ssStream) Read(p []byte) (int, error) {
 		return n, nil
 	}
 	var encryptedLength [2 + 16]byte
-	if _, err := io.ReadFull(s.conn, encryptedLength[:]); err != nil {
-		return 0, err
-	}
-	plainLength, err := s.aead.Open(encryptedLength[:0], fillSSNonce(&s.nonce, s.readNonce), encryptedLength[:], nil)
-	s.readNonce++
-	if err != nil || len(plainLength) != 2 {
-		return 0, fmt.Errorf("shadowsocks frame length authentication failed")
-	}
-	length := int(binary.BigEndian.Uint16(plainLength))
-	if length == 0 || length > ssChunkLimit {
-		return 0, fmt.Errorf("shadowsocks frame length invalid")
+	length := 0
+	for length == 0 {
+		if _, err := io.ReadFull(s.conn, encryptedLength[:]); err != nil {
+			return 0, err
+		}
+		plainLength, err := s.aead.Open(encryptedLength[:0], fillSSNonce(&s.nonce, s.readNonce), encryptedLength[:], nil)
+		s.readNonce++
+		if err != nil || len(plainLength) != 2 {
+			return 0, fmt.Errorf("shadowsocks frame length authentication failed")
+		}
+		length = int(binary.BigEndian.Uint16(plainLength))
+		if length > ssChunkLimit {
+			return 0, fmt.Errorf("shadowsocks frame length invalid")
+		}
+		if length == 0 {
+			// 空块（只有认证标签）：sing-shadowsocks 的批量写遇到空缓冲会写，它自己的服务端照收。
+			if err := ssSkipEmptyChunk(s.conn, s.aead, &s.nonce, &s.readNonce); err != nil {
+				return 0, fmt.Errorf("shadowsocks frame authentication failed")
+			}
+		}
 	}
 	frameLen := length + s.aead.Overhead()
 	if len(p) >= frameLen {
@@ -667,4 +707,15 @@ func (a *shadowsocksAdapter) removeActive(conn net.Conn) {
 	a.mu.Lock()
 	delete(a.active, conn)
 	a.mu.Unlock()
+}
+
+func (a *shadowsocksAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *shadowsocksAdapter) usersBeforeStart() {}
+
+func (a *shadowsocksAdapter) userSessionTable() *userSessions { return &a.sessions }
+
+// ShareLimiters 让本入站与同一面板的其它入站共用按用户限速的令牌桶（limiterSharer）。
+func (a *shadowsocksAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.limiters.Share(p, nodeCapKbps)
 }

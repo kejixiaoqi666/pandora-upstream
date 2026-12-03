@@ -89,6 +89,7 @@ export function EffectivePreview({ nodeId }: { nodeId: string }) {
                     <span className={`${css.mono} ${css.faint}`}>{i + 1}</span>
                     <span className={x.builtinName}>{ruleSummary(routeToRule(r.matcher, r.outbound))}</span>
                     <span className={css.mono}>→ {r.outbound}</span>
+                    {r.audit ? <Tag tone="info">审计 {r.audit}</Tag> : null}
                     <Tag tone={sourceTone(r.source)}>{sourceLabel(r.source)}</Tag>
                   </div>
                 ))}
@@ -113,4 +114,4 @@ export function EffectivePreview({ nodeId }: { nodeId: string }) {
 }
 
 /** 预览里的规则只有 matcher 与出站，补成 Route 形状好复用 ruleSummary */
-const routeToRule = (matcher: Record<string, unknown>, outbound: string): Route => ({ priority: 0, matcher, outbound_tag: outbound, enabled: true, note: '' })
+const routeToRule = (matcher: Record<string, unknown>, outbound: string): Route => ({ priority: 0, matcher, outbound_tag: outbound, enabled: true, note: '', audit: '' })

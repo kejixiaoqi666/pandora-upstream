@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { isApiError } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
-import { Button, ConfirmModal, Input, Modal, Select, Switch, Tag, TextArea, useToast } from '../../../ui'
+import { Button, ConfirmModal, Input, Modal, Select, Switch, TextArea, useToast } from '../../../ui'
 import {
   BASIC_STEP_KEYS,
   PROTOCOL_ORDER,
@@ -15,7 +15,8 @@ import {
   emptyBasic,
   freePort,
   enumOptions,
-  isStable,
+  editableProtocols,
+  isSelectable,
   mapProtocolErrors,
   patchBody,
   protocolChanged,
@@ -42,6 +43,7 @@ import {
 } from './logic'
 import { serverPublicIp, wizardServerHint } from './infra'
 import css from './form.module.css'
+import { PoolPicker } from './PoolPicker'
 import { endsIntent, useFailure, useIntentKey, useInvalidateNodes, useNodes, usePools, useProtocolSchemas, useServers } from './queries'
 import { adminNodeSchema, realityKeypairResponse, type AdminNode, type NodeDetail, type ProtocolSchema } from './schemas'
 
@@ -179,7 +181,7 @@ function ParamRows({
                   error={errors[f.path]}
                   hint={f.hint}
                   disabled={disabled}
-                  placeholder={f.placeholder ?? 'JSON'}
+                  placeholder={(f.sensitive ? sensitivePh : undefined) ?? f.placeholder ?? 'JSON'}
                   onChange={(e) => onChange(f.path, e.target.value)}
                 />
               </div>
@@ -256,10 +258,11 @@ export function NodeCreateWizard({
   const nodes = useNodes()
   const allNodes = useMemo(() => nodes.data?.nodes ?? [], [nodes.data])
 
-  const stable = useMemo(() => (schemas.data ?? []).filter(isStable), [schemas.data])
+  const stable = useMemo(() => (schemas.data ?? []).filter(isSelectable), [schemas.data])
   const defaultType = useMemo(() => PROTOCOL_ORDER.find((t) => stable.some((s) => s.node_type === t)) ?? stable[0]?.node_type ?? '', [stable])
 
-  const [step, setStep] = useState(0)
+  // 保存后立即显示（上线）；默认开，服务器没接入等上线不了时后端存成隐藏并说明原因
+  const [activate, setActivate] = useState(true)
   const [basic, setBasic] = useState<BasicForm>(() => ({ ...emptyBasic(), serverId: initialServerId ?? '' }))
   const [values, setValues] = useState<FormValues>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -346,10 +349,10 @@ export function NodeCreateWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, basic.serverId, allNodes, servers.data])
 
-  // 进入协议参数步：REALITY 可见且无私钥时自动生成一次（失败静默）
+  // REALITY 可见且无私钥时自动生成一次（失败静默）
   const mutateReality = reality.mutate
   useEffect(() => {
-    if (!open || step !== 2 || realityAutoDone.current) return
+    if (!open || realityAutoDone.current) return
     if (!realityEnabled(basic.nodeType, values)) return
     if ((values[REALITY_KEYS.private_key] ?? '').trim()) return
     realityAutoDone.current = true
@@ -357,7 +360,7 @@ export function NodeCreateWizard({
       onSuccess: (k) => setValues((v) => withRealityKeypair(v, k).values),
       onError: () => {},
     })
-  }, [open, step, basic.nodeType, values, mutateReality])
+  }, [open, basic.nodeType, values, mutateReality])
 
   const pickProto = (nodeType: string) => {
     userTouched.current = true
@@ -367,27 +370,6 @@ export function NodeCreateWizard({
     setValues(protocolDefaults(flds))
     setErrors({})
     setShowAdvanced(false)
-  }
-
-  const visible = visibleFields(fields, current)
-  const reqCount = visible.filter((f) => f.required).length
-
-  const stepHasErr = (i: number) => {
-    if (i === 1) return BASIC_STEP_KEYS.some((k) => errors[k])
-    if (i === 2) return Object.keys(errors).some((k) => !BASIC_STEP_KEYS.includes(k as (typeof BASIC_STEP_KEYS)[number]))
-    return false
-  }
-
-  const stepSummary = (i: number) => {
-    if (stepHasErr(i)) return '有待修正的项'
-    if (i === 0) return protocolLabel(basic.nodeType)
-    if (i === 1) {
-      if (!basic.name.trim() && !basic.host.trim()) return '未填写'
-      const host = basic.host.trim()
-      const addr = host ? (basic.port.trim() ? `${host}:${basic.port.trim()}` : host) : ''
-      return basic.name.trim() ? `${basic.name.trim()}${addr ? ` · ${addr}` : ''}` : '未填写'
-    }
-    return visible.length ? `${visible.length} 项${reqCount ? `，${reqCount} 项必填` : ''}` : '—'
   }
 
   const regionSelectValue = countryCustom || (basic.country && !REGION_CODES.has(basic.country)) ? REGION_OTHER : basic.country
@@ -406,19 +388,15 @@ export function NodeCreateWizard({
         const { byField, rest } = mapProtocolErrors(fields, error.fields)
         const all = { ...rest, ...byField }
         setErrors(all)
-        if (BASIC_STEP_KEYS.some((k) => all[k])) setStep(1)
-        else setStep(2)
         if (Object.keys(rest).some((k) => !BASIC_STEP_KEYS.includes(k as (typeof BASIC_STEP_KEYS)[number]))) toast(error.message, 'danger')
         return
       }
       if (isApiError(error, 'conflict') && error.fields.server_port) {
         setErrors({ server_port: error.fields.server_port })
-        setStep(1)
         return
       }
       if (isApiError(error, 'conflict') && /名称/.test(error.message)) {
         setErrors({ name: error.message })
-        setStep(1)
         return
       }
       fail(error, { intent })
@@ -431,40 +409,26 @@ export function NodeCreateWizard({
     else onClose()
   }
 
-  const goNext = () => {
-    if (step === 0) return setStep(1)
-    if (step === 1) {
-      const all = validateBasic(basic, true)
-      const stepErr = Object.fromEntries(Object.entries(all).filter(([k]) => BASIC_STEP_KEYS.includes(k as (typeof BASIC_STEP_KEYS)[number])))
-      if (Object.keys(stepErr).length) return setErrors(stepErr)
-      setErrors({})
-      return setStep(2)
-    }
-  }
-
   const submitCreate = () => {
     const basicErrors = validateBasic(basic, true)
     const { config, errors: protoErrors } = toProtocolConfig(fields, current, schema?.property_types)
     const all = { ...basicErrors, ...protoErrors }
     if (Object.keys(all).length) {
       setErrors(all)
-      if (BASIC_STEP_KEYS.some((k) => all[k])) setStep(1)
-      else setStep(2)
       return
     }
-    save.mutate(createBody(basic, config))
+    save.mutate({ ...createBody(basic, config), activate })
   }
 
   const disabled = save.isPending
-  const footNotes = ['第 1 步，共 3 步', '第 2 步，共 3 步', '创建后在节点详情右上角上线']
 
   const selectedServer = basic.serverId ? (servers.data ?? []).find((sv) => sv.id === basic.serverId) : undefined
   const serverHint = !basic.serverId ? UNBOUND_HINT : wizardServerHint(selectedServer)
-  const selectedPool = basic.poolId ? (pools.data ?? []).find((p) => p.id === basic.poolId) : undefined
+  const selectedPools = (pools.data ?? []).filter((p) => basic.poolIds.includes(p.id))
   const poolHint =
-    selectedPool && selectedPool.plan_names.length === 0
-      ? '这个节点池还没绑套餐：节点上线后暂不服务用户，到「套餐」详情的「线路」页签里打开它'
-      : '节点只服务所在节点池绑定的套餐'
+    selectedPools.length > 0 && selectedPools.every((p) => p.plan_names.length === 0)
+      ? '所选权限组都还没绑套餐：节点上线后暂不服务用户，到「套餐」详情的权限组里打开它'
+      : '节点可同时属于多个权限组，只服务绑定了其中任一组的套餐'
 
   return (
     <Modal
@@ -476,57 +440,24 @@ export function NodeCreateWizard({
       className={css.wizardPanel}
       bodyClassName={css.wizardBody}
       title="新建节点"
-      headExtra={<Tag tone="warn">草稿 · 上线后才下发</Tag>}
-      footerStart={<span className={css.faint}>{footNotes[step]}</span>}
+      footerStart={<Switch label="保存后立即显示" checked={activate} disabled={disabled} onChange={(e) => setActivate(e.target.checked)} />}
       actions={
         <>
-          <Button size="dialog" onClick={step === 0 ? requestClose : () => setStep(step - 1)} disabled={disabled}>
-            {step === 0 ? '取消' : '上一步'}
+          <Button size="dialog" onClick={requestClose} disabled={disabled}>
+            取消
           </Button>
-          {step < 2 ? (
-            <Button size="dialog" variant="primary" onClick={goNext} disabled={disabled || !basic.nodeType}>
-              下一步
-            </Button>
-          ) : (
-            <Button size="dialog" variant="primary" busy={save.isPending} onClick={submitCreate} disabled={disabled}>
-              创建草稿
-            </Button>
-          )}
+          <Button size="dialog" variant="primary" busy={save.isPending} onClick={submitCreate} disabled={disabled || !basic.nodeType}>
+            保存
+          </Button>
         </>
       }
     >
-      <nav className={css.stepNav} aria-label="新建步骤">
-        {['协议', '连接信息', '协议参数'].map((label, i) => {
-          const err = stepHasErr(i)
-          const done = i < step && !err
-          return (
-            <button
-              key={label}
-              type="button"
-              className={`${css.stepBtn} ${i === step ? css.stepBtnCurrent : ''}`}
-              onClick={() => setStep(i)}
-            >
-              <span
-                className={`${css.stepDot} ${err ? css.stepDotErr : ''} ${done ? css.stepDotDone : ''} ${i === step && !err ? css.stepDotCurrent : ''}`}
-              >
-                {err ? '!' : done ? '✓' : i + 1}
-              </span>
-              <span className={css.stepText}>
-                <span className={i === step ? css.stepLabelCurrent : css.stepLabel}>{label}</span>
-                <span className={`${css.stepSum} ${err ? css.stepSumErr : ''}`}>{stepSummary(i)}</span>
-              </span>
-            </button>
-          )
-        })}
-      </nav>
       <div className={css.stepContent}>
-        {step === 0 && (
-          <div>
-            <div className={css.stepHead}>
-              <div className={css.stepTitle}>选择协议</div>
-              <div className={css.stepSub}>决定下一步要填哪些参数。</div>
-            </div>
-            <div className={css.protoGrid}>
+        <div className={css.formSection}>
+          <div className={css.stepHead}>
+            <div className={css.stepTitle}>协议</div>
+          </div>
+          <div className={css.protoGrid}>
               {PROTOCOL_ORDER.filter((t) => stable.some((s) => s.node_type === t)).map((t) => {
                 const sch = stable.find((s) => s.node_type === t)!
                 const on = basic.nodeType === t
@@ -537,16 +468,14 @@ export function NodeCreateWizard({
                     className={`${css.protoCard} ${on ? css.protoCardOn : ''}`}
                     onClick={() => pickProto(t)}
                   >
-                    <span>{protocolLabel(t)}</span>
+                    <span>{protocolLabel(sch.node_type)}</span>
                     <span className={css.protoKind}>{protocolKind(sch)}</span>
                   </button>
                 )
               })}
-            </div>
           </div>
-        )}
-        {step === 1 && (
-          <div>
+        </div>
+        <div className={css.formSection}>
             <div className={css.stepHead}>
               <div className={css.stepTitle}>连接信息</div>
               <div className={css.stepSub}>客户端看到的名称和连接地址。</div>
@@ -639,25 +568,24 @@ export function NodeCreateWizard({
                 />
               </div>
               <div className={css.span2}>
-                <Select
-                  label="节点池"
+                <PoolPicker
                   hint={poolHint}
-                  placeholder={pools.data && pools.data.length === 0 ? '还没有节点池，先到「节点池」新建' : '选择节点池'}
-                  value={basic.poolId}
-                  error={errors.pool_id}
+                  value={basic.poolIds}
+                  error={errors.pool_ids}
                   disabled={disabled}
-                  onChange={(e) => setBasicKey('poolId', e.target.value)}
-                  options={(pools.data ?? []).map((p) => ({
-                    value: p.id,
-                    label: p.plan_names.length === 0 ? `${p.name} · 没绑套餐，暂不服务用户` : p.name,
-                    disabled: p.status === 'disabled',
+                  onChange={(ids) => setBasicKey('poolIds', ids)}
+                  pools={(pools.data ?? []).map((p) => ({
+                    id: p.id,
+                    name: p.name,
+                    status: p.status,
+                    note: p.plan_names.length === 0 ? '没绑套餐，暂不服务用户' : undefined,
                   }))}
                 />
               </div>
             </div>
-          </div>
-        )}
-        {step === 2 && schema && (
+        </div>
+        {schema && (
+          <div className={css.formSection}>
           <ParamRows
             nodeType={basic.nodeType}
             schema={schema}
@@ -672,6 +600,7 @@ export function NodeCreateWizard({
             onGenerateReality={realityEnabled(basic.nodeType, current) ? generateReality : undefined}
             realityPending={reality.isPending}
           />
+          </div>
         )}
       </div>
       <ConfirmModal
@@ -711,7 +640,8 @@ export function NodeForm({ node, onSaved, onDirtyChange }: { node: NodeDetail; o
   const keepSecrets = basic.nodeType === node.node_type
   const liveCleared = keepSecrets ? cleared : new Set<string>()
 
-  const stable = (schemas.data ?? []).filter(isStable)
+  // 这个节点现在用的实验协议留在下拉里（标「实验」），照常能改能存；别的实验协议不列
+  const stable = editableProtocols(schemas.data ?? [], node.node_type ?? '')
   const legacy = node.node_type && !stable.some((s) => s.node_type === node.node_type)
 
   const dirty = basicDirty(node, basic) || protocolChanged(fields, initial, current, liveCleared, schema?.property_types)
@@ -828,7 +758,7 @@ export function NodeForm({ node, onSaved, onDirtyChange }: { node: NodeDetail; o
             disabled={disabled}
             options={[
               ...(legacy && node.node_type ? [{ value: node.node_type, label: protocolLabel(node.node_type), disabled: true }] : []),
-              ...stable.map((s) => ({ value: s.node_type, label: protocolLabel(s.node_type) })),
+              ...stable.map((s) => ({ value: s.node_type, label: isSelectable(s) ? protocolLabel(s.node_type) : `${protocolLabel(s.node_type)}（实验）` })),
             ]}
           />
         </div>

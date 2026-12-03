@@ -178,9 +178,9 @@ func renewalOrderItem(sub subsvc.Subscription, ver catalogsvc.Version, price cat
 	}, nil
 }
 
-// CreateNewOrder 门户新购。
+// CreateNewOrder 用户端新购。
 func (s *Service) CreateNewOrder(ctx context.Context, in NewOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}
@@ -276,9 +276,9 @@ func (s *Service) CreateNewOrder(ctx context.Context, in NewOrderInput) (Created
 	return created, nil
 }
 
-// CreateRenewalOrder 门户续费。
+// CreateRenewalOrder 用户端续费。
 func (s *Service) CreateRenewalOrder(ctx context.Context, in RenewalOrderInput) (Created, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return Created{}, err
 	}
@@ -324,7 +324,7 @@ func (s *Service) CreateRenewalOrder(ctx context.Context, in RenewalOrderInput) 
 	return created, nil
 }
 
-// renewalDraft 是一张续费单的输入（门户与后台人工单共用）。调用方已锁住 Sub。
+// renewalDraft 是一张续费单的输入（用户端与后台人工单共用）。调用方已锁住 Sub。
 type renewalDraft struct {
 	Sub subsvc.Subscription
 	// PriceID 为 nil 时续订阅当前的价格档
@@ -335,6 +335,9 @@ type renewalDraft struct {
 	Actor    Actor
 	// Audit 为空时不写审计（人工单自己写）
 	Audit string
+	// Reseller 为真是分销续费：单价按 DiscountBP 打折（resellerPrice），走分销单的结账口径（draft.Reseller）
+	Reseller   bool
+	DiscountBP int
 }
 
 // placeRenewal 在调用方事务里建一张续费单：订阅未停用、没有未完结的续费或变更单，价格档属于订阅的套餐。
@@ -369,16 +372,21 @@ func (s *Service) placeRenewal(ctx context.Context, d renewalDraft) (Created, mo
 	if err != nil {
 		return Created{}, model.Order{}, err
 	}
+	price := offer.Price
+	if d.Reseller {
+		price.UnitAmount = resellerPrice(price.UnitAmount, d.DiscountBP)
+	}
 	// 版本用套餐当前版本：订阅套餐老用户下周期切到它，续的这期按它算
-	item, err := renewalOrderItem(sub, offer.Version, offer.Price, offer.Plan.Name)
+	item, err := renewalOrderItem(sub, offer.Version, price, offer.Plan.Name)
 	if err != nil {
 		return Created{}, model.Order{}, err
 	}
 	subID := sub.ID
 	return s.place(ctx, draft{
 		Kind:           KindRenewal,
+		Reseller:       d.Reseller,
 		UserID:         d.UserID,
-		Subtotal:       offer.Price.UnitAmount,
+		Subtotal:       price.UnitAmount,
 		CouponPlanID:   &sub.PlanID,
 		SubscriptionID: &subID,
 		Item:           item,
@@ -393,9 +401,9 @@ func (s *Service) placeRenewal(ctx context.Context, d renewalDraft) (Created, mo
 	})
 }
 
-// CreateTopup 门户充值。
+// CreateTopup 用户端充值。
 func (s *Service) CreateTopup(ctx context.Context, in TopupInput) (TopupCreated, error) {
-	userID, err := portalUser(ctx)
+	userID, err := customerUser(ctx)
 	if err != nil {
 		return TopupCreated{}, err
 	}

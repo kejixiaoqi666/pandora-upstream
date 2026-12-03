@@ -105,9 +105,9 @@ func TestTUICNativeClientTCPUDPAndAuth(t *testing.T) {
 	if err != nil || string(buf[:n]) != "tuic-udp" {
 		t.Fatalf("UDP echo=%q err=%v", buf[:n], err)
 	}
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil || len(traffic) == 0 || traffic[0].ID != 77 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
-		t.Fatalf("traffic=%+v err=%v", traffic, err)
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(77))
+	if len(traffic) == 0 || traffic[0].ID != 77 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
+		t.Fatalf("traffic=%+v", traffic)
 	}
 
 	wrong, err := tuic.NewClient(tuic.ClientOptions{

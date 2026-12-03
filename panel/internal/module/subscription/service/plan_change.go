@@ -35,7 +35,7 @@ func (s *Service) ChangePlan(ctx context.Context, in PlanChange) (PlanChangeResu
 	if err != nil {
 		return PlanChangeResult{}, err
 	}
-	v = withKind(v, plan.Kind)
+	v = withPlanTraffic(v, plan)
 	var out PlanChangeResult
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		m, err := s.lockOwned(ctx, in.SubscriptionID, &in.UserID)
@@ -43,21 +43,40 @@ func (s *Service) ChangePlan(ctx context.Context, in PlanChange) (PlanChangeResu
 			return err
 		}
 		now := s.clock()
-		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, now) == StateEnded {
+		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, now) == StateEnded {
 			return ErrRenewalWindowClosed
 		}
 		start := now
 		end := PeriodEndFor(start, in.Price)
+		if in.ExtraDays > 0 && !PermanentFor(in.Price) {
+			end = end.AddDate(0, 0, in.ExtraDays)
+		}
 		// 换套餐不沿用原价格档：新价格档为空（套餐卡）时 price_id 置空
 		cols := snapshotCols(in.Price, nil)
 		cols["plan_id"] = in.PlanID
 		cols["plan_version_id"] = in.PlanVersionID
 		cols["current_period_start"] = start
 		cols["current_period_end"] = end
+		cols["permanent"] = PermanentFor(in.Price)
+		// 后台设的长期覆盖跟着这一份走（overrides.go）：限速照旧；每期流量只在新旧套餐流量形状相同（同类型、同重置方式）时保留，
+		// 形状变了（如订阅换成一次性）每期流量没有意义，清空
+		ov := overridesOf(m)
+		if ov.TrafficSet {
+			fromPlan, err := s.planOf(ctx, m.PlanID)
+			if err != nil {
+				return err
+			}
+			if fromPlan.Kind != plan.Kind || trafficPeriod(fromPlan) != trafficPeriod(plan) {
+				ov.TrafficSet, ov.TrafficLimit = false, nil
+				for k, val := range ov.trafficCols() {
+					cols[k] = val
+				}
+			}
+		}
 		if err := s.transition(ctx, m, StatusActive, cols); err != nil {
 			return err
 		}
-		before, err := s.rebuildQuotas(ctx, m, v, start, end)
+		before, err := s.rebuildQuotas(ctx, m, ov.apply(v, plan), start, end)
 		if err != nil {
 			return err
 		}
@@ -71,6 +90,7 @@ func (s *Service) ChangePlan(ctx context.Context, in PlanChange) (PlanChangeResu
 			"to_plan_version_id":   in.PlanVersionID,
 			"previous_end":         m.CurrentPeriodEnd,
 			"period_end":           end,
+			"extra_days":           in.ExtraDays,
 			"source":               "order",
 		}
 		if in.GiftCodeID != nil {
@@ -89,6 +109,7 @@ func (s *Service) ChangePlan(ctx context.Context, in PlanChange) (PlanChangeResu
 			FromStatus:        from,
 			PreviousEnd:       m.CurrentPeriodEnd,
 			PeriodEnd:         end,
+			Permanent:         PermanentFor(in.Price),
 		}
 		return nil
 	})
@@ -96,7 +117,7 @@ func (s *Service) ChangePlan(ctx context.Context, in PlanChange) (PlanChangeResu
 }
 
 // rebuildQuotas 按版本 v 重建一份订阅的全部配额：已有行的上限改成 v 的定义、已用量与送的量清零、周期对齐到 [start, cycleEnd)；
-// v 没有定义的行直接删掉（不置 NULL：置空等于不限，门户、后台、机器人按第一条流量行取值时会显示成不限，审查 1016-A2 阻塞 1）；
+// v 没有定义的行直接删掉（不置 NULL：置空等于不限，用户端、后台、机器人按第一条流量行取值时会显示成不限，审查 1016-A2 阻塞 1）；
 // v 多出来的 (metric, period) 补插新行。返回清零前的旧行（写重置日志用）。
 func (s *Service) rebuildQuotas(ctx context.Context, m model.Subscription, v catalogsvc.Version, start, cycleEnd time.Time) ([]model.QuotaBalance, error) {
 	rows, err := s.repo.QuotasBySubscriptions(ctx, []uuid.UUID{m.ID}, true)

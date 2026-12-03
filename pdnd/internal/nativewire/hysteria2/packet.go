@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/aegispanel/nodeagent/internal/nativewire/dgram"
+	"github.com/aegispanel/nodeagent/hy3wire"
 	"github.com/aegispanel/nodeagent/internal/nativewire/hysteria2/internal/protocol"
 	"github.com/sagernet/quic-go"
 	"github.com/sagernet/quic-go/quicvarint"
@@ -148,9 +148,11 @@ type udpPacketConn struct {
 	idle idleTimeout
 	// lastWrite 缓存最近一次下行目标的字符串形式，同一目标不再逐包 String()。
 	lastWrite atomic.Pointer[writeDestination]
-	// datagram 跟踪单个 DATAGRAM 的实际上限，决定整包发还是分片（上游固定按
-	// 1197 字节分片）。
-	datagram dgram.Limit
+	// link 是发 DATAGRAM 的出口（hy3_link.go）：它跟踪单个 DATAGRAM 的实际上限，决定
+	// 整包发还是分片（上游固定按 1197 字节分片），HY3 的 fec / mp 也在它里面。
+	link datagramLink
+	// dup 只在 HY3 冗余多路径的会话上有：同一条上行经几条连接各到一份，去重。
+	dup *hy3wire.DupFilter
 }
 
 type writeDestination struct {
@@ -158,7 +160,7 @@ type writeDestination struct {
 	text string
 }
 
-func newUDPPacketConn(ctx context.Context, quicConn *quic.Conn, onDestroy func(), queueSize int) *udpPacketConn {
+func newUDPPacketConn(ctx context.Context, quicConn *quic.Conn, link datagramLink, onDestroy func(), queueSize int) *udpPacketConn {
 	ctx, cancel := common.ContextWithCancelCause(ctx)
 	if queueSize <= 0 {
 		queueSize = DefaultUDPQueueSize
@@ -167,6 +169,7 @@ func newUDPPacketConn(ctx context.Context, quicConn *quic.Conn, onDestroy func()
 		ctx:          ctx,
 		cancel:       cancel,
 		quicConn:     quicConn,
+		link:         link,
 		data:         make(chan *udpMessage, queueSize),
 		defragger:    newUDPDefragger(),
 		onDestroy:    onDestroy,
@@ -283,7 +286,7 @@ var errDatagramLimit = errors.New("hysteria2: datagram limit too small to fragme
 // sendMessage 按连接的实际 DATAGRAM 上限发一条消息：装得下就整包发，否则分片
 // （见 dgram.Limit；Pandora 改动）。
 func (c *udpPacketConn) sendMessage(message *udpMessage) error {
-	limit := c.datagram.Size(c.quicConn)
+	limit := c.link.datagramSize(false)
 	if message.headerSize()+message.data.Len() > limit {
 		return c.sendFragments(message, limit)
 	}
@@ -293,7 +296,7 @@ func (c *udpPacketConn) sendMessage(message *udpMessage) error {
 		return err
 	}
 	// 缓存的上限过时（PMTU 变小）：重新问一次再分片。
-	return c.sendFragments(message, c.datagram.Refresh(c.quicConn))
+	return c.sendFragments(message, c.link.datagramSize(true))
 }
 
 func (c *udpPacketConn) sendFragments(message *udpMessage, maxPacketSize int) error {
@@ -344,7 +347,7 @@ func (c *udpPacketConn) writePackets(messages []*udpMessage) error {
 func (c *udpPacketConn) writePacket(message *udpMessage) error {
 	// SendDatagram 会自己复制一份，编码缓冲放栈上即可（分片后单条不超过 MTU）。
 	var scratch [1536]byte
-	return c.quicConn.SendDatagram(message.appendTo(scratch[:0]))
+	return c.link.SendDatagram(message.appendTo(scratch[:0]))
 }
 
 func (c *udpPacketConn) Close() error {

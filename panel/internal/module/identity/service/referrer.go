@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"unicode/utf8"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	"github.com/aegispanel/aegis/internal/module/identity/model"
@@ -17,9 +16,9 @@ func (s *Service) AdminSetReferrer(ctx context.Context, refereeID uuid.UUID, ref
 	if err != nil {
 		return err
 	}
-	r, ok := cleanText(reason)
-	if !ok || utf8.RuneCountInString(r) < 5 || utf8.RuneCountInString(r) > 500 {
-		return errs.Invalid(map[string]string{"reason": "请写清原因，5 到 500 个字"})
+	r, ok := optionalReason(reason)
+	if !ok {
+		return errReasonTooLong()
 	}
 	if referrerID != nil && *referrerID == refereeID {
 		return errs.Invalid(map[string]string{"referrer_id": "不能把邀请人设成自己"})

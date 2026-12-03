@@ -29,6 +29,8 @@ const (
 	TemplateAdminTicketReplied = "admin.ticket_replied"
 	// 数据巡检告警（admin_integrity.go）：没有后台开关，配了管理员群组就发
 	TemplateAdminIntegrityAlert = "admin.integrity_alert"
+	// 节点防御告警（admin_defense.go）：同样没有后台开关
+	TemplateAdminDefenseAlert = "admin.defense_alert"
 )
 
 // 模板类别：transactional 不可退订；service 是服务提醒，用户可在通知偏好里按渠道关闭；marketing 是营销/群发。
@@ -123,7 +125,7 @@ var templateDefs = []templateDef{
 		Category:    categoryService,
 		Description: "订阅剩 7、3、1 天到期时各发一条给已绑定 Telegram 的用户（定时扫描）",
 		Allowed:     []string{"plan", "days", "expires_at"},
-		Subject:     "套餐即将到期",
+		Subject:     "⏰ 套餐即将到期",
 		Body:        "你的「{{plan}}」将在 {{days}} 天后（{{expires_at}}）到期，记得续费。",
 	},
 	// ---- 到期当时（notify:scan）----
@@ -157,7 +159,7 @@ var templateDefs = []templateDef{
 		Category:    categoryService,
 		Description: "订阅到期后一天内发一条给已绑定 Telegram 的用户（定时扫描）",
 		Allowed:     []string{"plan", "expired_at"},
-		Subject:     "套餐已到期",
+		Subject:     "⌛ 套餐已到期",
 		Body:        "你的「{{plan}}」已于 {{expired_at}} 到期，续费后更新订阅即可恢复，链接不变。",
 	},
 	// ---- 过期召回（notify:scan）：过期第 1、7 天，名下没有别的生效订阅才发 ----
@@ -190,7 +192,7 @@ var templateDefs = []templateDef{
 		Category:    categoryService,
 		Description: "订阅过期第 1、7 天各发一条给已绑定 Telegram 的用户，名下有别的生效订阅时不发（定时扫描）",
 		Allowed:     []string{"plan", "expired_at", "days"},
-		Subject:     "套餐已过期 {{days}} 天",
+		Subject:     "🔔 套餐已过期 {{days}} 天",
 		Body:        "你的「{{plan}}」已于 {{expired_at}} 到期，现在续费原链接自动恢复。",
 	},
 	// ---- 流量预警（notify:scan）：本期用量到 80%、95% 各一条 ----
@@ -223,7 +225,7 @@ var templateDefs = []templateDef{
 		Category:    categoryService,
 		Description: "本期流量用到 80%、95% 时各发一条给已绑定 Telegram 的用户（定时扫描）",
 		Allowed:     []string{"plan", "percent", "remaining"},
-		Subject:     "流量预警",
+		Subject:     "📊 流量预警",
 		Body:        "你的「{{plan}}」已使用 {{percent}}% 流量，剩余 {{remaining}}。",
 	},
 	// ---- 支付成功：不进结算事务，由通知扫描按游标读最近履约的订单写 ----
@@ -242,7 +244,7 @@ var templateDefs = []templateDef{
 		Category:    categoryTransactional,
 		Description: "订单支付成功、套餐开通后发一条给已绑定 Telegram 的用户（支付成功后几分钟内由通知扫描写入）",
 		Allowed:     []string{"order_no", "plan", "expires_at"},
-		Subject:     "支付成功",
+		Subject:     "✅ 支付成功",
 		Body:        "订单 {{order_no}} 已支付，「{{plan}}」已开通，有效期至 {{expires_at}}。",
 	},
 	// ---- 工单回复：客服回复工单时由 support 经 NotifyUser 写 ----
@@ -261,7 +263,7 @@ var templateDefs = []templateDef{
 		Category:    categoryService,
 		Description: "客服回复工单后发一条给已绑定 Telegram 的提交人",
 		Allowed:     []string{"subject"},
-		Subject:     "工单有新回复",
+		Subject:     "💬 工单有新回复",
 		Body:        "你的工单「{{subject}}」有新回复。",
 	},
 	// ---- 后台群发（admin.broadcast）----
@@ -281,20 +283,31 @@ var templateDefs = []templateDef{
 		Channel:     ChannelTelegram,
 		Category:    categoryTransactional,
 		Description: "订单支付成功后发一条到管理员群组（后台「Telegram · 机器人与群组」的收款提醒开着时；随支付成功通知的扫描写入）",
-		Allowed:     []string{"order_no", "amount", "plan", "email"},
-		Subject:     "收款通知",
-		Body: `订单号：{{order_no}}
-金额：{{amount}}
-套餐：{{plan}}
-用户：{{email}}`,
+		Allowed: []string{"order_no", "amount", "plan", "email", "kind", "cycle", "channel", "channel_no",
+			"paid_at", "breakdown", "expires_at", "traffic", "balance", "registered_at"},
+		Subject: "💰 收款通知",
+		Body: `💵 收款 {{amount}}
+🧾 订单：{{order_no}}
+🏷️ 类型：{{kind}} · {{cycle}}
+📦 套餐：{{plan}}
+💳 渠道：{{channel}}
+🔖 渠道单号：{{channel_no}}
+🕒 支付时间：{{paid_at}}
+📋 明细：{{breakdown}}
+
+👤 用户：{{email}}
+⏰ 到期：{{expires_at}}
+📊 流量：{{traffic}}
+👛 余额：{{balance}}
+📅 注册：{{registered_at}}`,
 	},
 	{
 		Code:        TemplateAdminTicketOpened,
 		Channel:     ChannelTelegram,
 		Category:    categoryTransactional,
 		Description: "用户新建工单后发一条到管理员群组（后台「Telegram · 机器人与群组」的工单提醒开着时）；绑定了 Telegram 的管理员回复这条消息即回复工单",
-		Allowed:     []string{"ticket_no", "subject", "body", "email", "plan", "traffic", "expires_at", "balance"},
-		Subject:     "新工单 {{ticket_no}}",
+		Allowed:     []string{"ticket_no", "subject", "body", "email", "plan", "traffic", "expires_at", "balance", "registered_at", "ip"},
+		Subject:     "🎫 新工单 {{ticket_no}}",
 		Body:        adminTicketBody,
 	},
 	{
@@ -302,8 +315,8 @@ var templateDefs = []templateDef{
 		Channel:     ChannelTelegram,
 		Category:    categoryTransactional,
 		Description: "用户回复工单后发一条到管理员群组（后台「Telegram · 机器人与群组」的工单提醒开着时）；绑定了 Telegram 的管理员回复这条消息即回复工单",
-		Allowed:     []string{"ticket_no", "subject", "body", "email", "plan", "traffic", "expires_at", "balance"},
-		Subject:     "工单 {{ticket_no}} 有新回复",
+		Allowed:     []string{"ticket_no", "subject", "body", "email", "plan", "traffic", "expires_at", "balance", "registered_at", "ip"},
+		Subject:     "💬 工单 {{ticket_no}} 有新回复",
 		Body:        adminTicketBody,
 	},
 	// 默认内容与迁移 00059_report_integrity.sql 的种子逐字一致
@@ -313,26 +326,43 @@ var templateDefs = []templateDef{
 		Category:    categoryTransactional,
 		Description: "数据巡检（每 30 分钟）发现某项检查的违例从 0 变成非 0、或比上次告警时多时发一条到管理员群组（配了管理员群组就发，没有开关）；回到 0 不发",
 		Allowed:     []string{"check", "code", "count"},
-		Subject:     "数据巡检告警",
-		Body: `数据巡检发现异常
-检查：{{check}}（{{code}}）
-违例：{{count}} 条
+		Subject:     "🚨 数据巡检告警",
+		Body: `❗ 数据巡检发现异常
+🔍 检查：{{check}}（{{code}}）
+📉 违例：{{count}} 条
 
-处理办法见运维手册「数据巡检告警」一章，修完下一轮巡检回到 0。`,
+📖 处理办法见运维手册「数据巡检告警」一章，修完下一轮巡检回到 0。`,
+	},
+	// 默认内容与迁移 00079_node_defense_alert_template.sql 的种子逐字一致
+	{
+		Code:        TemplateAdminDefenseAlert,
+		Channel:     ChannelTelegram,
+		Category:    categoryTransactional,
+		Description: "节点拒收规则包、断路器触发、防御层熄火、来源事件激增时发一条到管理员群组（配了管理员群组就发，没有开关）；同一次事件只发一次",
+		Allowed:     []string{"title", "server", "detail", "advice"},
+		Subject:     "🛡️ 节点防御告警",
+		Body: `⚠️ 节点防御告警：{{title}}
+🖥️ 节点：{{server}}
+{{detail}}
+
+💡 建议：{{advice}}
+📖 处理办法见运维手册「节点防御告警」一章。`,
 	},
 }
 
-// adminTicketBody 是两种工单提醒共用的默认正文（迁移 00044 的种子逐字相同）。
-const adminTicketBody = `用户：{{email}}
-套餐：{{plan}}
-剩余流量：{{traffic}}
-到期：{{expires_at}}
-余额：{{balance}}
+// adminTicketBody 是两种工单提醒共用的默认正文（迁移 00172 的种子逐字相同）。
+const adminTicketBody = `👤 邮箱：{{email}}
+📦 套餐：{{plan}}
+📊 流量：{{traffic}}
+⏰ 到期：{{expires_at}}
+👛 余额：{{balance}}
+📅 注册：{{registered_at}}
+🌐 来源：{{ip}}
 
-主题：{{subject}}
+📝 主题：{{subject}}
 {{body}}
 
-直接回复这条消息即可回复工单。`
+↩️ 直接回复这条消息即可回复工单。`
 
 // lookupDef 按 code 与渠道找内置模板定义。
 func lookupDef(code, channel string) (templateDef, bool) {

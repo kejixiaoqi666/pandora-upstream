@@ -51,10 +51,14 @@ func (r *Repo) providerOne(ctx context.Context, where string, arg any, lock bool
 	return rows[0], true, nil
 }
 
-// ListProviders 全部渠道，按 code 升序。
-func (r *Repo) ListProviders(ctx context.Context) ([]model.Provider, error) {
+// ListProviders 渠道列表，按 sort_order、code 升序：deleted 为真只列已删除（软删）的，否则只列没删的。
+func (r *Repo) ListProviders(ctx context.Context, deleted bool) ([]model.Provider, error) {
 	var out []model.Provider
-	if err := r.d.Conn(ctx).Order("code").Find(&out).Error; err != nil {
+	where := "deleted_at IS NULL"
+	if deleted {
+		where = "deleted_at IS NOT NULL"
+	}
+	if err := r.d.Conn(ctx).Where(where).Order("sort_order, code").Find(&out).Error; err != nil {
 		return nil, err
 	}
 	if out == nil {
@@ -63,10 +67,10 @@ func (r *Repo) ListProviders(ctx context.Context) ([]model.Provider, error) {
 	return out, nil
 }
 
-// ListAcceptingProviders 启用且收新单的渠道，按 code 升序。
+// ListAcceptingProviders 启用且收新单的渠道，按 sort_order、code 升序。
 func (r *Repo) ListAcceptingProviders(ctx context.Context) ([]model.Provider, error) {
 	var out []model.Provider
-	if err := r.d.Conn(ctx).Where("enabled AND accepting_new").Order("code").Find(&out).Error; err != nil {
+	if err := r.d.Conn(ctx).Where("enabled AND accepting_new").Order("sort_order, code").Find(&out).Error; err != nil {
 		return nil, err
 	}
 	if out == nil {

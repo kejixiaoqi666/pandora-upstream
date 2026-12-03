@@ -1,0 +1,95 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
+import { z } from 'zod'
+import { useApi } from '../../../shell/runtime'
+
+export { useFailure } from '../../actions'
+
+// ---------------------------------------------------------------------------
+// 后台「分销」：申请审核、分销商（reseller/handler 的 RegisterAdmin）与分销设置（settings 的 v1/settings/reseller）。
+// 形状照 Go 的 DTO：后台申请行带 user_id 与 email（omitempty，后台恒有）。
+// ---------------------------------------------------------------------------
+
+export const applicationSchema = z.object({
+  id: z.string(),
+  contact: z.string(),
+  channel: z.string(),
+  expected_volume: z.string(),
+  status: z.enum(['pending', 'approved', 'rejected']),
+  reject_reason: z.string(),
+  created_at: z.string(),
+  reviewed_at: z.string().nullable(),
+  user_id: z.string(),
+  email: z.string(),
+})
+export type Application = z.output<typeof applicationSchema>
+
+export const applicationsSchema = z.object({
+  items: z.array(applicationSchema),
+  total: z.number().int(),
+  pending: z.number().int(),
+})
+
+export const resellerSchema = z.object({
+  user_id: z.string(),
+  email: z.string(),
+  status: z.enum(['active', 'suspended']),
+  brand_name: z.string(),
+  note: z.string(),
+  /** 专属折扣（万分比）；null = 跟统一折扣 */
+  discount_bp: z.number().int().nullable(),
+  /** 专属每天上限（份）；null = 跟统一上限 */
+  daily_limit: z.number().int().nullable(),
+  approved_at: z.string(),
+})
+export type Reseller = z.output<typeof resellerSchema>
+
+export const resellersSchema = z.object({
+  items: z.array(resellerSchema),
+  total: z.number().int(),
+})
+
+export const resellerSettingsSchema = z.object({
+  enabled: z.boolean(),
+  discount_bp: z.number().int(),
+  daily_limit: z.number().int(),
+})
+export type ResellerSettings = z.output<typeof resellerSettingsSchema>
+
+/** 每页条数（后端上限 100） */
+export const PAGE = 20
+
+const RK = ['admin', 'reseller'] as const
+
+export function useApplications(status: string, offset: number) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...RK, 'applications', status, offset],
+    queryFn: ({ signal }) =>
+      api.get('v1/reseller/applications', applicationsSchema, { signal, query: { ...(status ? { status } : {}), limit: PAGE, offset } }),
+    placeholderData: (prev) => prev,
+  })
+}
+
+export function useResellers(status: string, offset: number) {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...RK, 'resellers', status, offset],
+    queryFn: ({ signal }) => api.get('v1/resellers', resellersSchema, { signal, query: { ...(status ? { status } : {}), limit: PAGE, offset } }),
+    placeholderData: (prev) => prev,
+  })
+}
+
+export function useResellerSettings() {
+  const api = useApi()
+  return useQuery({
+    queryKey: [...RK, 'settings'],
+    queryFn: ({ signal }) => api.get('v1/settings/reseller', resellerSettingsSchema, { signal }),
+  })
+}
+
+/** 写后整组失效（申请、分销商、设置都在 RK 下） */
+export function useInvalidateReseller() {
+  const qc = useQueryClient()
+  return useCallback(() => qc.invalidateQueries({ queryKey: RK }), [qc])
+}

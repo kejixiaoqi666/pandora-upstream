@@ -48,6 +48,8 @@ SystemCallArchitectures=native
 SystemCallErrorNumber=EPERM
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @mount @reboot @swap @obsolete
+# 同 pandora-serve.service：lumberjack 轮转日志要 chown，@chown 在 ~@privileged 之后加回来
+SystemCallFilter=@chown
 UMask=0027
 
 MemoryMax=256M

@@ -93,3 +93,63 @@ func TestIntegrityChecksConstraintsPG(t *testing.T) {
 		t.Fatalf("成形的行应能写 %v", err)
 	}
 }
+
+// 「已确认」在真库里：确认写下此刻的数与样例，巡检没超出范围时留着，回到 0 清掉；库约束拦住不成形的确认。
+func TestIntegrityAckPG(t *testing.T) {
+	e, ctx := newPGEnv(t)
+	t0 := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
+	e.svc.now = func() time.Time { return t0 }
+	e.ports.checks["CheckLongOfflineServers"] = integrity.Result{Count: 2, Sample: []string{"s1", "s2"}}
+	if err := e.svc.RunIntegrity(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.AckIntegrity(ctx, CheckServerOfflineLong); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.now = func() time.Time { return t0.Add(30 * time.Minute) }
+	e.ports.checks["CheckLongOfflineServers"] = integrity.Result{Count: 1, Sample: []string{"s2"}}
+	if err := e.svc.RunIntegrity(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var ackedCount int64
+	var ackedSample string
+	var ackedAt *time.Time
+	if err := e.row(ctx, `SELECT acked_count, acked_sample::text, acked_at FROM integrity_checks WHERE code = ?`,
+		CheckServerOfflineLong).Scan(&ackedCount, &ackedSample, &ackedAt); err != nil {
+		t.Fatal(err)
+	}
+	if ackedCount != 2 || ackedSample != `["s1", "s2"]` || ackedAt == nil || !ackedAt.Equal(t0) {
+		t.Fatalf("确认应留着 count=%d sample=%s at=%v", ackedCount, ackedSample, ackedAt)
+	}
+	items, err := e.svc.integrityItems(ctx)
+	if err != nil || !ackedIn(items, CheckServerOfflineLong) {
+		t.Fatalf("待办应读到已确认 items=%+v err=%v", items, err)
+	}
+
+	e.ports.checks["CheckLongOfflineServers"] = integrity.Result{Sample: []string{}}
+	if err := e.svc.RunIntegrity(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n int64
+	if err := e.row(ctx, `SELECT count(*) FROM integrity_checks WHERE code = ? AND acked_at IS NULL AND acked_count = 0 AND acked_sample = '[]'::jsonb`,
+		CheckServerOfflineLong).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("回到 0 应清掉确认 n=%d err=%v", n, err)
+	}
+
+	bad := []struct{ name, sql string }{
+		{"0 却已确认", `INSERT INTO integrity_checks (code, count, checked_at, acked_count, acked_at) VALUES ('test_ack_a', 0, now(), 1, now())`},
+		{"有时间没数", `INSERT INTO integrity_checks (code, count, checked_at, failing_since, acked_at) VALUES ('test_ack_b', 1, now(), now(), now())`},
+		{"没确认却有样例", `INSERT INTO integrity_checks (code, count, checked_at, failing_since, acked_sample) VALUES ('test_ack_c', 1, now(), now(), '["x"]')`},
+	}
+	for _, b := range bad {
+		if err := e.exec(ctx, "SAVEPOINT bad"); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.exec(ctx, b.sql); testkit.SQLState(err) != "23514" {
+			t.Fatalf("%s 应被约束拦下，err=%v", b.name, err)
+		}
+		if err := e.exec(ctx, "ROLLBACK TO SAVEPOINT bad"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

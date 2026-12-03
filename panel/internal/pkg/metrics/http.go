@@ -11,6 +11,7 @@ import (
 
 // HTTP 记录 HTTP 请求与请求内 SQL、Redis 用量。
 type HTTP struct {
+	inflight      prometheus.Gauge
 	requests      *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
 	sqlQueries    *prometheus.CounterVec
@@ -21,6 +22,7 @@ type HTTP struct {
 // NewHTTP 在 reg 上注册 HTTP 相关指标并返回采集器。
 func NewHTTP(reg prometheus.Registerer) *HTTP {
 	h := &HTTP{
+		inflight: prometheus.NewGauge(prometheus.GaugeOpts{Namespace: Namespace, Subsystem: "http", Name: "inflight_requests", Help: "当前活跃 HTTP 请求（含 SSE 长连接）"}),
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: Namespace,
 			Subsystem: "http",
@@ -53,7 +55,7 @@ func NewHTTP(reg prometheus.Registerer) *HTTP {
 			Help:      "请求内的 Redis 命令数（pipeline 按命令数）",
 		}, []string{"server", "route"}),
 	}
-	reg.MustRegister(h.requests, h.duration, h.sqlQueries, h.sqlSeconds, h.redisCommands)
+	reg.MustRegister(h.inflight, h.requests, h.duration, h.sqlQueries, h.sqlSeconds, h.redisCommands)
 	return h
 }
 
@@ -61,6 +63,8 @@ func NewHTTP(reg prometheus.Registerer) *HTTP {
 // 须挂在 httpx.RequestID 之后（读得到 reqstats），紧跟 httpx.AccessLog 之后最合适。
 func (h *HTTP) Middleware(server string) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		h.inflight.Inc()
+		defer h.inflight.Dec()
 		start := time.Now()
 		st := reqstats.From(c.Request.Context())
 		c.Next()

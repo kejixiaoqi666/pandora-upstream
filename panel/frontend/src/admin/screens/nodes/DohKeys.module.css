@@ -1,0 +1,116 @@
+/* DoH 密钥卡片（Card flush）内部的辅助样式：新建行、一次性明文弹窗、列表里的灰字 */
+
+/* 盒子里第一行：名称 + 备注 + 每小时上限 + 新建 */
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.addName {
+  flex: 0 0 180px;
+  min-width: 0;
+}
+
+.addNote {
+  flex: 1;
+  min-width: 160px;
+}
+
+.addLimit {
+  flex: 0 0 150px;
+  min-width: 0;
+}
+
+/* 新建行下方、表格上方的错误提示 */
+.alertWrap {
+  padding: var(--space-12) var(--space-16) 0;
+}
+
+/* 列表里密钥名称下的灰字（备注、手机上收起的列） */
+.sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+}
+
+.muted {
+  color: var(--text-3);
+}
+
+.rowActs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+/* 一次性明文弹窗：每个值一块，值在上、复制按钮在右 */
+.reveal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.once {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 13px;
+}
+
+.value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.valueLabel {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.valueRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.valueText {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.editForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+@media (max-width: 639px) {
+  .addRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .addName,
+  .addNote,
+  .addLimit {
+    flex: 0 0 auto;
+  }
+}

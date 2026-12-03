@@ -36,10 +36,6 @@ describe('endsIntent（契约 1.5 与 R85：后端只重放 2xx）', () => {
       expect(endsIntent(failure(status, code)), `${status} ${code}`).toBe(true)
   })
 
-  it('reauth 取消（R34）处理器没执行、键没消耗，保留', () => {
-    expect(endsIntent(failure(403, 'reauth_required'))).toBe(false)
-  })
-
   it('断网、5xx 与 2xx 回包解析失败保留键，重试时回放', () => {
     expect(endsIntent(failure(0, 'network_error'))).toBe(false)
     expect(endsIntent(failure(500, 'internal_error'))).toBe(false)

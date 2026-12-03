@@ -110,7 +110,7 @@ function CouponFormInner({
       onCreated(result)
     },
     onError: (error) => {
-      // 409「这个优惠码已经存在」落在码输入框下，而不是一闪而过的 Toast
+      // 409「这个优惠码已经存在（可能是已删除的券），换一个」落在码输入框下，而不是一闪而过的 Toast
       if (!batch && isApiError(error, 'conflict')) return setErrors({ code: error.message })
       fail(error, { fields: setErrors, intent })
     },

@@ -6,8 +6,9 @@ name: Panel new stack
 on:
   workflow_dispatch:
   push:
-    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
-    branches-ignore: ["dependabot/**"]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
+    branches: [dev, main, feat/ui-redesign]
     paths:
       # 面板 Go 代码、迁移、工具、内嵌前端产物与 e2e 脚本；前端源码归 panel-smoke，部署脚本归 panel-deploy
       - "panel/**"
@@ -18,6 +19,7 @@ on:
       - "nodeapi/**"
       - ".github/workflows/panel-newstack.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - ".github/scripts/deadcode.sh"
       - "pdnd/panel/**"
       - "pdnd/release/nodesim/**"
@@ -37,6 +39,7 @@ on:
       - "nodeapi/**"
       - ".github/workflows/panel-newstack.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - ".github/scripts/deadcode.sh"
       - "pdnd/panel/**"
       - "pdnd/release/nodesim/**"
@@ -46,9 +49,9 @@ on:
       - "pdnd/kernel/**"
       - "!**/*.md"
 
-# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+# 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/feat/ui-redesign') && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -70,7 +73,8 @@ jobs:
           go-version-file: panel/go.mod
           cache: false
       # lint 只做类型检查，产物对构建没用，单独一个名字
-      - uses: ./.github/actions/go-cache
+      - id: gocache
+        uses: ./.github/actions/go-cache
         with:
           name: panel-lint
           files: |
@@ -79,12 +83,24 @@ jobs:
         run: go run ./tools/depguardgen -check
       - uses: golangci/golangci-lint-action@v9
         with:
-          # 下官方预编译包（action 核对校验和），不现编：v2.9.0 起用 Go 1.26 构建，读得了 go 1.26 的模块
-          version: v2.9.0
+          # 只有 branch-cache/writers 里的分支写缓存，PR 与别的分支只读（写不写看上面 go-cache 的输出）
+          skip-save-cache: ${{ steps.gocache.outputs.write != 'true' }}
+          # 下官方预编译包（action 核对校验和），不现编：v2.15.0 由 Go 1.27 构建，读得了 go 1.26 的模块
+          version: v2.15.0
           # 配置校验要在线拉 JSON schema，偶发超时会把整个 lint 判红；配置写错 golangci-lint run 本身也会报错
           verify: false
           working-directory: panel
           args: ./internal/pkg/... ./internal/app/... ./internal/module/... ./cmd/pandora/... ./db/...
+      # 开发工具（/__dev、pandora dev）只编进 -tags dev，上一步不带标签看不到这些文件，单独再 lint 一遍
+      - name: golangci-lint (dev build tag)
+        uses: golangci/golangci-lint-action@v9
+        with:
+          # 只有 branch-cache/writers 里的分支写缓存，PR 与别的分支只读（写不写看上面 go-cache 的输出）
+          skip-save-cache: ${{ steps.gocache.outputs.write != 'true' }}
+          version: v2.15.0
+          verify: false
+          working-directory: panel
+          args: --build-tags=dev ./internal/app/... ./internal/module/auth/... ./cmd/pandora/...
       # 从 cmd/pandora 与 tools/ 下的各个 main 出发，只剩测试在调的函数也算死代码；误报写进 panel/.deadcode-ignore
       - name: Dead code
         working-directory: .
@@ -139,6 +155,9 @@ jobs:
       # 迁移往返与 tx 包的测试直接用 DSN 那个库，两者不碰同一批表
       - name: Tests
         run: go test -mod=readonly -race -p 4 -count=1 ./...
+      # 开发构建专用的测试（/__dev 只在 env=development 挂、一键登录的分端与站内跳转）只在 -tags dev 下编译
+      - name: Tests (dev build tag)
+        run: go test -mod=readonly -tags dev -count=1 -run 'TestDev' ./internal/app/ ./internal/module/auth/...
       - name: Migration round trip through the binary
         env:
           PANDORA_DATABASE_MIGRATION_URL: ${{ env.PANDORA_TEST_DATABASE_URL }}
@@ -180,7 +199,7 @@ jobs:
           test "$rc" = 0
 
   e2e:
-    name: E2E on the new binary (auth, portal, chain, epay, admin, support, risk, invariants)
+    name: E2E on the new binary (auth, customer, chain, epay, admin, support, risk, invariants)
     runs-on: ubuntu-latest
     # risk_e2e 两轮造数加 strict 名单等 worker 周期任务，单它就要十几分钟
     timeout-minutes: 45
@@ -222,12 +241,16 @@ jobs:
       RISK_ADMIN_BUDGET: "1000"
       AUTH_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       PASSWORD_RESET_E2E_DISPOSABLE: YES_DELETE_FIXTURES
-      PORTAL_STAFF_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      CUSTOMER_STAFF_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       E2E_DISPOSABLE: YES_DELETE_FIXTURES
       EPAY_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       ADMIN_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       SUPPORT_E2E_DISPOSABLE: YES_DELETE_FIXTURES
       RISK_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      RESELLER_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      NODE_PURCHASE_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      GUARD_E2E_DISPOSABLE: YES_DELETE_FIXTURES
+      TWO_FACTOR_E2E_DISPOSABLE: YES_DELETE_FIXTURES
     steps:
       - uses: actions/checkout@v7
       # panel 与 pdnd 的 go.mod 是同一个 Go 版本，一次 setup-go 两个模块都用
@@ -286,8 +309,9 @@ jobs:
           test -n "$ok" || { cat "$RUNNER_TEMP/serve.log"; exit 1; }
 
           failed=0
-          for s in auth_e2e.sh password_reset_e2e.sh portal_staff_e2e.sh \
-                   e2e.sh epay_e2e.sh admin_e2e.sh support_e2e.sh risk_e2e.sh; do
+          for s in auth_e2e.sh password_reset_e2e.sh customer_staff_e2e.sh \
+                   e2e.sh epay_e2e.sh admin_e2e.sh support_e2e.sh risk_e2e.sh \
+                   reseller_e2e.sh node_purchase_e2e.sh guard_e2e.sh two_factor_e2e.sh; do
             echo "::group::$s"
             if bash "tests/$s"; then echo "$s 通过"; else echo "::error::$s 失败"; failed=$((failed+1)); fi
             echo "::endgroup::"

@@ -1,4 +1,4 @@
-// Package webapp 把面板前端的构建产物从二进制里下发，挂在门户与后台两个引擎的根上。
+// Package webapp 把面板前端的构建产物从二进制里下发，挂在用户端与后台两个引擎的根上。
 //
 // 为什么不用 http.FileServerFS：
 //
@@ -9,7 +9,7 @@
 // 只认两类路径：入口 / 与 Vite 产物目录 /assets/*。前端用 hash 路由，业务路径永远不会打到服务端；
 // 不做 SPA 回退，缺失的资源就该是 404，而不是一张 200 的入口页掩盖构建错配。
 // 入口页可按 WithIndexMeta 改写 <head>（title、description、application-name、icon），只改文字、不加脚本与样式，CSP 不变。
-// 门户入口页可按 WithHome 在 <div id="root"> 前插入服务端渲染的首页片段（html/template 转义，不加脚本与样式，CSP 不变）。
+// 用户端入口页可按 WithHome 在 <div id="root"> 前插入服务端渲染的首页片段（html/template 转义，不加脚本与样式，CSP 不变）。
 // 根下其余路径（/v1、/healthz、订阅通配 /:prefix/:token、/pdnd/...）继续归各自的路由，互不抢占：
 // gin 的路由树里静态段 assets 优先于参数段，订阅前缀恰好叫 assets 的链接会被遮住（前缀是随机串，碰不上）。
 package webapp
@@ -47,7 +47,7 @@ const indexCSP = "default-src 'none'; script-src 'self'; " + indexCSPRest
 const indexCSPRest = "style-src 'self'; img-src 'self' data:; font-src 'self'; " +
 	"connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
-// ExtraSources 是入口页 CSP 额外放行的来源（如门户开了人机验证时第三方的脚本与 iframe）。
+// ExtraSources 是入口页 CSP 额外放行的来源（如用户端开了人机验证时第三方的脚本与 iframe）。
 // 本包不读设置：由装配处按设置给出，来源只应是装配处写死的固定值，不拼用户输入。
 type ExtraSources struct {
 	Script []string // 追加到 script-src

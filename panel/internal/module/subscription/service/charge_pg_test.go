@@ -22,6 +22,8 @@ func (s chargeTZSite) Site(context.Context) (settingssvc.Site, error) {
 	return settingssvc.Site{Name: "测试站", Timezone: s.tz}, nil
 }
 
+func (chargeTZSite) SwitchEnabled(context.Context, string) (bool, error) { return true, nil }
+
 // chargeSub 开一份订阅，套餐只有一条 traffic.bytes 配额（limit 为 nil 表示不限）。
 func chargeSub(t *testing.T, e *env, ctx context.Context, period string, limit *int64) Subscription {
 	t.Helper()

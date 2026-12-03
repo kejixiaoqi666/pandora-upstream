@@ -62,13 +62,6 @@ admin_login() {
   [ -n "$tok" ] && AH="Authorization: Bearer ${tok}"
 }
 
-admin_reauth() {
-  local body tok
-  body=$(json -X POST "$ADM/v1/auth/reauth" -H "$AH" -d "{\"password\":\"$ADMIN_PASS\"}")
-  tok=$(echo "$body" | jqr "['access_token']")
-  [ -n "$tok" ] && AH="Authorization: Bearer ${tok}"
-}
-
 # 易支付 MD5：非空参数按名升序 k=v&，末尾直接接密钥，不做 URL 编码
 epay_sign() {
   python3 - "$EPAY_KEY" "$@" <<'PY'
@@ -87,19 +80,8 @@ PY
 cleanup() {
   local status=$?
   trap - EXIT
-  if [ -n "$PLAN_ID" ] && [ -n "$AH" ]; then
-    admin_login 2>/dev/null || true
-    [ -n "$AH" ] && admin_reauth 2>/dev/null || true
-    if [ -n "$AH" ]; then
-      gp=$(curl -sS "$ADM/v1/plans/$PLAN_ID" -H "$AH")
-      rv=$(echo "$gp" | jqr "['plan']['row_version']" 2>/dev/null || true)
-      if [ -n "$rv" ]; then
-        c=$(code -X POST "$ADM/v1/plans/${PLAN_ID}/archive" -H "$AH" -H 'Content-Type: application/json' \
-          -H "Idempotency-Key: epay-plan-archive-${STAMP}" -d "{\"expected_row_version\":${rv}}")
-        [ "$c" = "200" ] || { echo "  [恢复失败] 套餐归档 HTTP ${c}" >&2; status=1; }
-      fi
-    fi
-  fi
+  # 退出时离开始已有一阵，访问令牌可能过期：重新登录取新令牌再关渠道（套餐没有归档，一次性库里的套餐留着）
+  [ -n "$AH" ] && { admin_login 2>/dev/null || true; }
   if [ -n "$EPAY_CODE" ] && [ -n "$AH" ]; then
     c=$(code -X POST "$ADM/v1/payment-providers/${EPAY_CODE}/toggle" -H "$AH" -H 'Content-Type: application/json' \
       -d '{"enabled":false,"accepting_new":false}')
@@ -113,7 +95,7 @@ trap cleanup EXIT
 sec "0. 前置：环境、渠道与可服务套餐"
 #-------------------------------------------------------------------------------
 ready=$(code --max-time 5 "$PUB/readyz")
-[ "$ready" = "200" ] && ok "门户 readyz 200" || bad "门户 readyz" "HTTP ${ready}"
+[ "$ready" = "200" ] && ok "用户端 readyz 200" || bad "用户端 readyz" "HTTP ${ready}"
 
 admin_login && ok "后台管理员已登录" || { bad "后台登录失败" ""; exit 1; }
 
@@ -138,7 +120,7 @@ SERVER_ID=$(echo "$rs" | jqr "['id']")
 
 rn=$(curl -sS -X POST "$ADM/v1/nodes" -H "$AH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: epay-node-${STAMP}" \
-  -d "{\"name\":\"epay-${STAMP}-n1\",\"server_id\":\"${SERVER_ID}\",\"pool_id\":\"${POOL_ID}\",\"node_type\":\"shadowsocks\",\"server_host\":\"epay-${STAMP}.example.test\",\"server_port\":22102,\"traffic_rate\":1,\"display_name\":\"Epay Line ${STAMP}\",\"protocol_config\":{\"cipher\":\"${CIPHER}\"}}")
+  -d "{\"name\":\"epay-${STAMP}-n1\",\"server_id\":\"${SERVER_ID}\",\"pool_ids\":[\"${POOL_ID}\"],\"node_type\":\"shadowsocks\",\"server_host\":\"epay-${STAMP}.example.test\",\"server_port\":22102,\"traffic_rate\":1,\"display_name\":\"Epay Line ${STAMP}\",\"protocol_config\":{\"cipher\":\"${CIPHER}\"}}")
 NODE_ID=$(echo "$rn" | jqr "['id']")
 [ -n "$NODE_ID" ] && ok "节点已创建" || { bad "建节点失败" "$rn"; exit 1; }
 
@@ -146,7 +128,6 @@ db "UPDATE servers SET status = 'ready', last_heartbeat_at = now() WHERE id = '$
 db "UPDATE nodes SET serving_status = 'active' WHERE id = '${NODE_ID}'" >/dev/null
 ok "夹具节点标为可服务（e2e 无节点端，SQL 满足发布条件）"
 
-admin_reauth || true
 prov_body=$(python3 -c "import json; print(json.dumps({
   'code':'${EPAY_CODE}','adapter':'epay','display_name':'Epay E2E ${STAMP}',
   'base_url':'https://pay.example.test','methods':['alipay'],'default_method':'alipay',
@@ -159,7 +140,6 @@ tg=$(code -X POST "$ADM/v1/payment-providers/${EPAY_CODE}/toggle" -H "$AH" -H 'C
   -d '{"enabled":true,"accepting_new":true}')
 [ "$tg" = "200" ] && ok "渠道 accepting_new=true" || { bad "toggle 失败" "HTTP ${tg}"; exit 1; }
 
-admin_reauth || true
 rpc=$(curl -sS -w '\n%{http_code}' -X POST "$ADM/v1/plans" -H "$AH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: epay-plan-${STAMP}" \
   -d "{\"kind\":\"subscription\",\"name\":\"Epay Plan ${STAMP}\",\"visibility\":\"public\",\"traffic_bytes\":1073741824,\"pool_ids\":[\"${POOL_ID}\"],\"prices\":[{\"billing_interval\":\"month\",\"interval_count\":1,\"unit_amount\":990}],\"publish\":true}")
@@ -350,7 +330,9 @@ PLAIN=$(db "SELECT count(*) FROM payment_providers WHERE code='${EPAY_CODE}' AND
 [ "$PLAIN" = "0" ] && ok "密钥未明文出现在 credentials_sealed" || bad "密钥明文落库" ""
 
 plist=$(curl -sS "$ADM/v1/payment-providers" -H "$AH")
+# 密钥只写不读：后台渠道列表只给 has_credentials 标记，响应里不许出现密钥明文
 echo "$plist" | grep -q "$EPAY_KEY" && bad "后台列表响应含密钥" "" || ok "GET payment-providers 不含密钥"
+echo "$plist" | grep -q '"has_credentials":true' && ok "GET payment-providers 标出已有凭据" || bad "后台列表没有 has_credentials 标记" ""
 
 if [ -n "$SERVE_LOG" ] && [ -f "$SERVE_LOG" ]; then
   grep -q "$EPAY_KEY" "$SERVE_LOG" && bad "密钥出现在 SERVE_LOG" "" || ok "SERVE_LOG 未含密钥"

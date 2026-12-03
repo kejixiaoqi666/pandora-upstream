@@ -48,10 +48,32 @@ func validateForm(nodeType string, port int, raw json.RawMessage) (int, map[stri
 		return 0, map[string]string{"protocol_config": "协议配置必须是 JSON 对象"}
 	}
 
+	formFields := map[string]string{}
+	if canonical == "fless" {
+		// 附加入口的表单形状只在翻译补齐之前看得到
+		flessFormProblems(stored, formFields)
+	}
 	kernelShape := toKernelConfig(canonical, stored)
 	// 客户端提示（SNI、跳过证书校验）不归内核校验器管：它是严格解码，见到
 	// 不认识的键就拒。先剥出来单独校验，剩下的再交给它。
 	hintFields := takeClientTLSHints(canonical, kernelShape)
+	// 证书验证方式与 DNS 凭据（cert_challenge / dns_provider / dns_env）同理：只给节点端证书管理用。
+	challengeFields, _ := takeCertChallenge(canonical, kernelShape)
+	// 客户端专属参数（client_*）同理，只给订阅渲染用。
+	for key, msg := range takeClientParams(canonical, kernelShape) {
+		challengeFields[key] = msg
+	}
+	// 节点总带宽是所有协议通用的编排层参数，节点端 NativeCore 读，不归各协议的严格解码。
+	for key, msg := range takeBandwidthLimit(kernelShape) {
+		challengeFields[key] = msg
+	}
+	// 监听 IP 是所有协议通用的编排层参数，节点端编排层读，不归各协议的严格解码。
+	for key, msg := range takeListenIP(kernelShape) {
+		challengeFields[key] = msg
+	}
+	for key, msg := range formFields {
+		challengeFields[key] = msg
+	}
 	kernelRaw, err := json.Marshal(kernelShape)
 	if err != nil {
 		return 0, map[string]string{"protocol_config": "协议配置无法序列化"}
@@ -59,11 +81,14 @@ func validateForm(nodeType string, port int, raw json.RawMessage) (int, map[stri
 
 	version, fields := validateKernelShape(nodeType, port, kernelRaw)
 	fields = renameErrorFieldsToXboard(canonical, fields)
-	if len(hintFields) > 0 || canonical == "anytls" {
+	if len(hintFields) > 0 || len(challengeFields) > 0 || canonical == "anytls" {
 		if fields == nil {
 			fields = map[string]string{}
 		}
 		for key, msg := range hintFields {
+			fields[key] = msg
+		}
+		for key, msg := range challengeFields {
 			fields[key] = msg
 		}
 		requireAnyTLSCertificate(canonical, kernelShape, fields)
@@ -72,10 +97,11 @@ func validateForm(nodeType string, port int, raw json.RawMessage) (int, map[stri
 }
 
 // clientTLSHintProtocols 是 schema 里开放了 tls_settings.server_name /
-// tls_settings.allow_insecure 的协议。vless / vmess 不在里面：它们的普通 TLS
-// 还没开放（tls 只能选 0 或 2），REALITY 的 SNI 走 reality_settings.server_name。
+// tls_settings.allow_insecure 的协议。vless / vmess 只在普通 TLS（tls=1）时用它；
+// REALITY 的 SNI 走 reality_settings.server_name。
 var clientTLSHintProtocols = map[string]bool{
-	"trojan": true, "hysteria2": true, "tuic": true, "anytls": true, "naive": true,
+	"trojan": true, "hysteria2": true, "hy3": true, "fraw": true, "tuic": true, "anytls": true, "naive": true,
+	"vless": true, "vmess": true,
 }
 
 // takeClientTLSHints 从内核形状里取走客户端 TLS 提示并校验，返回错误字段。
@@ -122,8 +148,11 @@ func requireAnyTLSCertificate(nodeType string, kernelShape map[string]any, field
 	if nodeType != "anytls" {
 		return
 	}
+	if sec, _ := kernelShape["security"].(string); strings.EqualFold(strings.TrimSpace(sec), "reality") {
+		return
+	}
 	mode, _ := kernelShape["cert_mode"].(string)
-	if strings.EqualFold(strings.TrimSpace(mode), CertModeACME) {
+	if strings.EqualFold(strings.TrimSpace(mode), CertModeACME) || strings.EqualFold(strings.TrimSpace(mode), CertModeSelf) {
 		return
 	}
 	cert, _ := kernelShape["cert_path"].(string)

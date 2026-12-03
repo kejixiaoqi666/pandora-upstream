@@ -129,9 +129,6 @@ func TestConfigACMESection(t *testing.T) {
 	if cfg.ACME.DirectoryURL != "https://ca.example.test/dir" || cfg.ACME.HTTPPort != 5002 || cfg.ACME.CAFile != "/tmp/ca.pem" {
 		t.Fatalf("acme 段 = %+v", cfg.ACME)
 	}
-	if got := cfg.acmeDir(); got != filepath.Join("/tmp/x", "acme") {
-		t.Fatalf("acmeDir = %q", got)
-	}
 	for _, body := range []string{
 		`{"panel":{"address":"p.example.test"},"acme":{"directory_url":"http://ca.example.test/dir"}}`,
 		`{"panel":{"address":"p.example.test"},"acme":{"directory_url":"ca.example.test"}}`,
@@ -156,14 +153,49 @@ func TestNewCertManagerCAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config{CacheDir: dir, ACME: acmeConfig{CAFile: bad}}
-	if _, err := newCertManager(cfg, slog.New(slog.DiscardHandler)); err == nil {
+	if _, err := newCertManagerAt(cfg, slog.New(slog.DiscardHandler), filepath.Join(dir, "acme"), false); err == nil {
 		t.Fatal("ca_file 不是 PEM 应报错")
 	}
 	cfg.ACME.CAFile = ""
-	if _, err := newCertManager(cfg, slog.New(slog.DiscardHandler)); err != nil {
+	if _, err := newCertManagerAt(cfg, slog.New(slog.DiscardHandler), filepath.Join(dir, "acme"), false); err != nil {
 		t.Fatal(err)
 	}
 	if st, err := os.Stat(filepath.Join(dir, "acme")); err != nil || !st.IsDir() {
 		t.Fatalf("acme 目录没建：%v", err)
+	}
+}
+
+// 安装脚本在接入之前跑 validate-install --config-only：不要单元与身份，配置里有这一版不认得的键就报出键名。
+func TestValidateInstallConfigOnly(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	write := func(body string) {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(testConfig)
+	if err := validateInstallCommand([]string{"--config-only", "--config", path}); err != nil {
+		t.Fatalf("合规配置应通过（不要 --unit、没有身份目录）：%v", err)
+	}
+	if err := validateInstallCommand([]string{"--config", path}); err == nil {
+		t.Fatal("不带 --config-only 时仍要 --unit")
+	}
+	write(`{"panel":{"address":"panel.example.test:9443"},"runtime":{"sniff_timeout_ms":300}}`)
+	err := validateInstallCommand([]string{"--config-only", "--config", path})
+	if err == nil || !strings.Contains(err.Error(), "sniff_timeout_ms") {
+		t.Fatalf("不认得的键应拒绝并报出键名：%v", err)
+	}
+	// 主配置合规、同目录 panels.d/ 里的抽屉坏了：--config-only 同样要拒绝（安装脚本靠它在接入前查出抽屉）
+	write(testConfig)
+	if err := os.MkdirAll(filepath.Join(dir, panelDropinDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, panelDropinDir, "b.json"), []byte(`{"address":"b.example.test","identity":"/x"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = validateInstallCommand([]string{"--config-only", "--config", path})
+	if err == nil || !strings.Contains(err.Error(), "b.json") {
+		t.Fatalf("panels.d 里坏了的抽屉应拒绝并报出文件名：%v", err)
 	}
 }

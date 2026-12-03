@@ -21,7 +21,7 @@ type StatsRow struct {
 	BalanceIssued decimal.Decimal
 }
 
-// MyRedemptionRow 是门户兑换记录的一行（JOIN 模板与码）。
+// MyRedemptionRow 是用户端兑换记录的一行（JOIN 模板与码）。
 type MyRedemptionRow struct {
 	TemplateName  string           `gorm:"column:template_name"`
 	Type          string           `gorm:"column:type"`

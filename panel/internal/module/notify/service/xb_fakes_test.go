@@ -6,6 +6,7 @@ import (
 	"encoding/base32"
 	"sync"
 	"testing"
+	"time"
 
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/google/uuid"
@@ -13,6 +14,24 @@ import (
 )
 
 // xb-tg 端口的假实现（ports_xb.go）：返回预设值、记下收到的参数。
+
+// fakeRegisteredAts 按用户返回预设的注册时间。
+type fakeRegisteredAts struct{ at map[uuid.UUID]time.Time }
+
+func (f fakeRegisteredAts) RegisteredAt(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {
+	out := map[uuid.UUID]time.Time{}
+	for _, id := range ids {
+		if t, ok := f.at[id]; ok {
+			out[id] = t
+		}
+	}
+	return out, nil
+}
+
+// fakeLocator 对任何 IP 返回预设的归属地文本。
+type fakeLocator struct{ text string }
+
+func (f fakeLocator) Locate(string) string { return f.text }
 
 // fakeSummaries 按用户返回预设的订阅摘要。
 type fakeSummaries struct {
@@ -131,7 +150,7 @@ func (e *pgEnv) insertTestTicket(t *testing.T, userID uuid.UUID) uuid.UUID {
 	no := "TK20260101-" + base32.StdEncoding.EncodeToString(b)[:8]
 	var row struct{ ID uuid.UUID }
 	if err := e.scan(e.ctx, &row, `INSERT INTO tickets (ticket_no, user_id, subject, category, priority, sla_first_response_due, sla_resolution_due)
-VALUES (?, ?, '测试工单主题', 'general', 'normal', now() + interval '12 hours', now() + interval '72 hours') RETURNING id`, no, userID); err != nil {
+VALUES (?, ?, '测试工单主题', 'other', 'normal', now() + interval '12 hours', now() + interval '72 hours') RETURNING id`, no, userID); err != nil {
 		t.Fatal(err)
 	}
 	return row.ID

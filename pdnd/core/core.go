@@ -4,7 +4,12 @@
 // 「同步用户、上报流量、装入站」与数据面实现解耦，测试里也能换成假内核。
 package core
 
-import "context"
+import (
+	"context"
+	"time"
+
+	"github.com/aegispanel/nodeagent/route"
+)
 
 // User 是从面板下发的一个用户。
 //
@@ -16,14 +21,24 @@ type User struct {
 	UUID        string
 	SpeedLimit  int // kbps，0 表示不限
 	DeviceLimit int
+	// ChainCode 非 0 表示这是入口链式成员的别名凭据（UUID 是派生出的成员凭据，ID 仍是本人）；认到它的连接带着这个编号选落地出站。
+	ChainCode int
+	// ChainGroup 是别名所属的链式组 ID（面板配置文档 chain.group_id），与 ChainCode 一起是成员的稳定身份：
+	// 编号只在组内单调、删组重建后会从 1 重来，面板按 (组, 编号) 查成员倍率。普通账号为空
+	ChainGroup string
 }
 
 // UserTraffic 是一个用户在一个统计周期内的用量。
 // 上报后计数器清零，因此这里的值是增量而非累计。
 type UserTraffic struct {
-	ID       int64
-	Upload   int64
-	Download int64
+	ID int64
+	// ChainCode 是走入口链式成员别名凭据的那部分流量的成员编号（User.ChainCode），普通账号为 0。
+	// 同一用户按编号分开记、分开报，面板按成员倍率计费
+	ChainCode int
+	// ChainGroup 是这部分流量的成员所属的链式组（User.ChainGroup），普通账号为空
+	ChainGroup string
+	Upload     int64
+	Download   int64
 }
 
 // InboundConfig 描述一个待启动的入站。
@@ -53,11 +68,13 @@ type Outbound struct {
 // Route 是一条分流规则。
 //
 // Matcher 的键同样用 sing-box 的命名：domain / domain_suffix /
-// domain_keyword / domain_regex / ip_cidr / geoip / port / network / protocol。
+// domain_keyword / domain_regex / ip_cidr / rule_set / port / network / protocol。
 // 空 Matcher 表示无条件匹配，也就是兜底出口。
 type Route struct {
 	Matcher     map[string]any
 	OutboundTag string
+	// Audit 是审计编号（配置文档 routes[].audit），0 表示不审计。
+	Audit int64
 }
 
 // Routing 是一个节点完整的出站与分流配置。
@@ -66,6 +83,8 @@ type Routing struct {
 	Routes    []Route
 	// Final 是未命中规则时的出站；空表示走内置 direct 出站（面板没给 final 时）。
 	Final string
+	// RuleSets 是配置文档 rule_sets 里名字到已编译规则集的映射，供 rule_set 匹配器引用；规则集只读、可被多个入站共用。
+	RuleSets map[string]*route.RuleSet
 }
 
 // Core 是内核必须提供的能力。
@@ -113,12 +132,31 @@ type Core interface {
 	// OnlineIPs 返回各用户当前的活跃来源 IP，用于设备数限制。
 	OnlineIPs(tag string) map[int64][]string
 
+	// SetRouting 只替换这个入站的分流（出站与规则），入站本身、在线连接与用户表都不动；整份校验通过才换，
+	// 被拒时旧分流原样保留。调用方只在入站参数没变时用它，否则走 ApplyInbound。
+	SetRouting(tag string, cfg *Routing) error
+
 	// InboundReady 只有 tag 是当前发布的那一代、且仍持有运行资源时返回 nil。
 	InboundReady(tag string) error
 
 	// SetInboundOwner 登记入站属于哪台服务器（scope 是服务器身份的不透明哈希）的哪个节点；
 	// 只影响端口冲突原因里能不能写出占用者节点 id。
 	SetInboundOwner(tag, scope, nodeID string)
+
+	// InboundCertNotAfter 返回入站正在用的手填证书（cert_mode=file）的到期时间，心跳报它；内核按间隔热换证书，
+	// 这里和握手用的是同一张（到了检查间隔也会先查一次文件）。入站没发布或不用手填证书时返回 false。
+	InboundCertNotAfter(tag string) (time.Time, bool)
+
+	// GroupHealth 返回入站当前生效分流里出站组成员的健康，按组、成员在配置里的顺序；心跳报它。
+	// 入站没发布、已退场或没用出站组时返回 nil。
+	GroupHealth(tag string) []GroupMemberHealth
+}
+
+// GroupMemberHealth 是出站组里一个成员现在的健康：Up 为假是连续检查失败、正被跳过（kernel/outbound_group.go）。
+type GroupMemberHealth struct {
+	Group  string
+	Member string
+	Up     bool
 }
 
 // ConfigApplyError 报告整代更新失败时，上一代入站与分流是否仍可用。

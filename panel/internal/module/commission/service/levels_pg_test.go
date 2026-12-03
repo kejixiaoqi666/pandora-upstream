@@ -398,7 +398,7 @@ func TestLevelsOverrideRateUsesDirect(t *testing.T) {
 	}
 }
 
-// 门户「付费好友」只算直接邀请（第 1 级）；第 2、3 级条目不给上级看下线邮箱。
+// 用户端「付费好友」只算直接邀请（第 1 级）；第 2、3 级条目不给上级看下线邮箱。
 func TestMyCommissionLevelOneOnly(t *testing.T) {
 	e, ctx := newEnv(t)
 	admin := newUser(t, e, ctx)

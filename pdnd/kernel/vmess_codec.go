@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"hash"
 	"hash/fnv"
 	"io"
@@ -138,7 +139,7 @@ func (r *vmessAEADReader) Read(p []byte) (int, error) {
 		n := copy(p, r.pending)
 		r.pending = r.pending[n:]
 		if len(r.pending) == 0 && r.pendingBuf != nil {
-			putFrameBuf(r.pendingBuf)
+			base.PutFrameBuf(r.pendingBuf)
 			r.pendingBuf, r.pending = nil, nil
 		}
 		return n, nil
@@ -183,12 +184,12 @@ func (r *vmessAEADReader) Read(p []byte) (int, error) {
 	var bp *[]byte
 	ciphertext := p
 	if len(p) < int(length) {
-		bp, ciphertext = getFrameBuf(int(length))
+		bp, ciphertext = base.GetFrameBuf(int(length))
 	}
 	ciphertext = ciphertext[:length]
 	if _, err := io.ReadFull(r.upstream, ciphertext); err != nil {
 		if bp != nil {
-			putFrameBuf(bp)
+			base.PutFrameBuf(bp)
 		}
 		return 0, err
 	}
@@ -201,7 +202,7 @@ func (r *vmessAEADReader) Read(p []byte) (int, error) {
 		plaintext, err = r.gcm.Open(ciphertext[:0], r.nonce[:], ciphertext, nil)
 		if err != nil {
 			if bp != nil {
-				putFrameBuf(bp)
+				base.PutFrameBuf(bp)
 			}
 			return 0, fmt.Errorf("vmess AES chunk authentication failed: %w", err)
 		}
@@ -213,7 +214,7 @@ func (r *vmessAEADReader) Read(p []byte) (int, error) {
 	if n < len(plaintext) {
 		r.pending, r.pendingBuf = plaintext[n:], bp
 	} else {
-		putFrameBuf(bp)
+		base.PutFrameBuf(bp)
 	}
 	return n, nil
 }
@@ -259,8 +260,8 @@ func (w *vmessAEADWriter) Write(p []byte) (int, error) {
 	if w.gcm != nil {
 		overhead = w.gcm.Overhead()
 	}
-	bp, _ := getFrameBuf(2 + limit + overhead + vmessMaxPadding)
-	defer putFrameBuf(bp)
+	bp, _ := base.GetFrameBuf(2 + limit + overhead + vmessMaxPadding)
+	defer base.PutFrameBuf(bp)
 	written := 0
 	for len(p) > 0 {
 		chunk := p

@@ -1,0 +1,56 @@
+/* 伪装域名卡片（Card flush）内部的辅助样式：添加行与说明 */
+
+/* 盒子里第一行：入口地址 + 伪装域名 + 保存 */
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+}
+
+.addrInput {
+  flex: 0 1 240px;
+  min-width: 0;
+}
+
+/* 伪装域名输入框占满剩余宽度 */
+.coverInput {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 添加行下面、表格上面的说明 */
+.note {
+  margin: 0;
+  padding: var(--space-8) var(--space-16) var(--space-12);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+  border-bottom: 1px solid var(--border);
+}
+
+/* 伪装域名列：很长的域名在窄屏上折行，不撑出横向滚动 */
+.cover {
+  overflow-wrap: anywhere;
+}
+
+/* 手机上入口地址列收起，挪到伪装域名下面一行（全局类 m-only 控制只在 ≤639 出现） */
+.addrSub {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+@media (max-width: 639px) {
+  .addRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .addrInput {
+    flex: none;
+  }
+}

@@ -1,6 +1,11 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { useApi } from '../../../shell/runtime'
+import { noContent } from '../../../core/api'
+import { seedFor } from '../../../core/snapshot'
+import { useToast } from '../../../ui'
+import { useFailure } from '../../actions'
+import { TASKS_QUERY_KEY } from '../../tasks'
 
 // ---------------------------------------------------------------------------
 // 共用片段。zod 是和后端对账的防线：按契约与 Go 实际编码写全、写严，后端必回的
@@ -63,7 +68,7 @@ export const overviewSchema = z.object({
   revenue: revenueRowSchema,
   orders: z.object({ paid_today: count, pending: count, failed_today: count }),
   ledger_drift_accounts: count,
-  nodes: z.object({ total: count, online: count }),
+  nodes: z.object({ total: count, online: count, online_users: count }),
 })
 export type Overview = z.output<typeof overviewSchema>
 
@@ -138,13 +143,26 @@ const backupSchema = z.object({
   recent: z.array(backupFileSchema).optional(),
   identity_configured: z.boolean().optional(),
   identity_hint: z.string().optional(),
+  // 异地备份是可选的：没配是正常状态；offsite_problem 只在配了却停了或连续几天没传成时出现
   offsite_configured: z.boolean().optional(),
+  offsite_last_ok_at: z.string().optional(),
+  offsite_problem: z.string().optional(),
 })
 const componentState = z.enum(['ok', 'warn', 'down', 'unknown'])
 // 修订 R52：metrics 对象总在（可为 {}），字段只在 ok / warn 时保证齐全，down / unknown 时任何字段都可能缺，一律按可选解析
 // latency_ms / message 在 Go 里是 omitempty（只在探测成功 / 有话要说时出现），同样可选
 const componentBase = { state: componentState, latency_ms: z.number().nonnegative().optional(), message: z.string().optional() }
-const queueMetrics = z.object({ queued: count.optional(), retrying: count.optional(), failed_total: count.optional() })
+// 等待与耗时只算非营销通知（群发排在最后，等得久是设计）；没有排队 / 没有送达时为 null
+const queueMetrics = z.object({
+  queued: count.optional(),
+  retrying: count.optional(),
+  failed_total: count.optional(),
+  failed_24h: count.optional(),
+  sent_24h: count.optional(),
+  oldest_wait_minutes: count.nullable().optional(),
+  sent_p50_seconds: count.nullable().optional(),
+  sent_p95_seconds: count.nullable().optional(),
+})
 const componentSchema = z.discriminatedUnion('key', [
   // postgres 的三项照抄 database 段：数据库状态读失败而 SELECT 1 成功时 Go 写进去的是 nil（system_components.go），所以可为 null
   z.object({ key: z.literal('postgres'), ...componentBase, metrics: z.object({ size_bytes: count.nullable().optional(), connections: count.nullable().optional(), max_connections: count.nullable().optional() }) }),
@@ -154,6 +172,43 @@ const componentSchema = z.discriminatedUnion('key', [
   z.object({ key: z.literal('mail'), ...componentBase, metrics: queueMetrics }),
   z.object({ key: z.literal('telegram'), ...componentBase, metrics: queueMetrics }),
   z.object({ key: z.literal('sse'), ...componentBase, metrics: z.object({ connections: count.optional() }) }),
+  // 运维看板类（后端 report/service/system_extra.go）：磁盘、后台作业、订阅拉取、对外证书
+  z.object({ key: z.literal('disk'), ...componentBase, metrics: z.object({ used_percent: count.optional(), free_bytes: count.optional() }) }),
+  z.object({ key: z.literal('jobs'), ...componentBase, metrics: z.object({ last_run_minutes: count.optional() }) }),
+  z.object({
+    key: z.literal('task_queues'),
+    ...componentBase,
+    metrics: z.object({
+      workers: count.optional(),
+      pending: count.optional(),
+      active: count.optional(),
+      retry: count.optional(),
+      archived: count.optional(),
+      failed_today: count.optional(),
+      oldest_wait_seconds: count.optional(),
+    }),
+  }),
+  z.object({ key: z.literal('subscription_pull'), ...componentBase, metrics: z.object({ last_pull_minutes: count.optional() }) }),
+  z.object({
+    key: z.literal('tls_certs'),
+    ...componentBase,
+    metrics: z.object({
+      domains: count.optional(),
+      min_days_left: z.number().int().optional(),
+      // 逐域名：解析到的地址、证书剩几天（解析不到或连不上为 null，error 写原因）
+      hosts: z.array(z.object({ host: z.string(), addresses: z.array(z.string()), days_left: z.number().int().nullable(), error: z.string() })).optional(),
+    }),
+  }),
+  z.object({ key: z.literal('node_access'), ...componentBase, metrics: z.object({ stale: count.optional(), lossy: count.optional() }) }),
+  z.object({
+    key: z.literal('geo_db'),
+    ...componentBase,
+    metrics: z.object({
+      oldest_days: count.optional(),
+      // 逐个库：名字、库日期（YYYY-MM-DD，读不到为空串）、距今天数（读不到为 null）
+      dbs: z.array(z.object({ name: z.string(), built_on: z.string(), days_old: z.number().int().nullable() })).optional(),
+    }),
+  }),
   z.object({
     key: z.literal('backup'),
     ...componentBase,
@@ -198,12 +253,19 @@ export type ActivityPoint = z.output<typeof activityPointSchema>
 // ---------------------------------------------------------------------------
 const MINUTE = 60_000
 
+const OVERVIEW_KEY = ['admin', 'dash', 'overview'] as const
+const REVENUE_KEY = (days: RevenueDays) => ['admin', 'dash', 'revenue', days] as const
+const ACTIVITY_KEY = (days: RevenueDays) => ['admin', 'dash', 'activity', days] as const
+const SALES_KEY = (days: RevenueDays) => ['admin', 'dash', 'sales', days] as const
+const SYSTEM_KEY = ['admin', 'dash', 'system'] as const
+
 export function useOverview() {
   const api = useApi()
   return useQuery({
-    queryKey: ['admin', 'dash', 'overview'],
+    queryKey: OVERVIEW_KEY,
     queryFn: ({ signal }) => api.get('v1/overview', overviewSchema, { signal }),
-    meta: { topics: ['orders.changed', 'subscriptions.changed', 'nodes.changed'] },
+    meta: { topics: ['orders.changed', 'subscriptions.changed', 'nodes.changed'], persist: true },
+    ...seedFor(OVERVIEW_KEY, overviewSchema),
     refetchInterval: MINUTE,
   })
 }
@@ -211,9 +273,10 @@ export function useOverview() {
 export function useRevenue(days: RevenueDays) {
   const api = useApi()
   return useQuery({
-    queryKey: ['admin', 'dash', 'revenue', days],
+    queryKey: REVENUE_KEY(days),
     queryFn: ({ signal }) => api.get('v1/revenue/timeseries', revenueSchema, { signal, query: { days } }),
-    meta: { topics: ['orders.changed'] },
+    meta: { topics: ['orders.changed'], persist: true },
+    ...seedFor(REVENUE_KEY(days), revenueSchema),
     // 切区间时保留上一张图，不闪骨架
     placeholderData: keepPreviousData,
   })
@@ -246,8 +309,10 @@ export function useUserTraffic(enabled: boolean, snapshotAt: string | undefined)
 export function useSystemStatus() {
   const api = useApi()
   return useQuery({
-    queryKey: ['admin', 'dash', 'system'],
+    queryKey: SYSTEM_KEY,
     queryFn: ({ signal }) => api.get('v1/system/status', systemStatusSchema, { signal }),
+    meta: { persist: true },
+    ...seedFor(SYSTEM_KEY, systemStatusSchema),
     refetchInterval: MINUTE,
   })
 }
@@ -255,10 +320,66 @@ export function useSystemStatus() {
 export function useActivity(days: RevenueDays) {
   const api = useApi()
   return useQuery({
-    queryKey: ['admin', 'dash', 'activity', days],
+    queryKey: ACTIVITY_KEY(days),
     queryFn: ({ signal }) => api.get('v1/stats/timeseries', activitySchema, { signal, query: { days } }),
+    meta: { persist: true },
+    ...seedFor(ACTIVITY_KEY(days), activitySchema),
     refetchInterval: 5 * MINUTE,
     // 切区间时保留上一张图，不闪骨架
     placeholderData: keepPreviousData,
+  })
+}
+
+// ---------------------------------------------------------------------------
+// GET v1/dashboard/sales（report handler salesInsight）：套餐销售的类型与套餐拆分，加未来 30 天的到期前瞻。金额都是分。
+// plan_id 为 null 的一行是「其它套餐」；kind 是 Go 订单类型里算销售的四种（含流量加油包）
+// ---------------------------------------------------------------------------
+export const salesSchema = z.object({
+  days: count,
+  kinds: z.array(z.object({ kind: z.enum(['new', 'renewal', 'upgrade', 'boost']), amount: int, orders: count })),
+  plans: z.array(z.object({ plan_id: z.string().nullable(), name: z.string(), amount: int, orders: count })),
+  expiring: z.array(z.object({ within_days: count, count, estimate_amount: int, no_history: count })),
+})
+export type Sales = z.output<typeof salesSchema>
+
+export function useSales(days: RevenueDays) {
+  const api = useApi()
+  return useQuery({
+    queryKey: SALES_KEY(days),
+    queryFn: ({ signal }) => api.get('v1/dashboard/sales', salesSchema, { signal, query: { days } }),
+    meta: { topics: ['orders.changed'], persist: true },
+    ...seedFor(SALES_KEY(days), salesSchema),
+    placeholderData: keepPreviousData,
+  })
+}
+
+export const diagnosticsSchema = z.object({
+  observed_at: z.string(),
+  fields: z.array(z.object({
+    section: z.enum(['serve', 'worker', 'node']), key: z.string(), label: z.string(),
+    value: z.string(), unit: z.string(), source: z.string(), state: z.enum(['ok', 'warn', 'down', 'unknown']),
+  })),
+})
+
+// ---------------------------------------------------------------------------
+// POST / DELETE v1/dashboard/integrity/:code/ack：数据巡检「已确认」与取消（204）。
+// 后端本身幂等（重复确认不重写），不带幂等键；成功后重取待办，「要处理」与侧栏一起变
+// ---------------------------------------------------------------------------
+export function useIntegrityAck() {
+  const api = useApi()
+  const qc = useQueryClient()
+  const fail = useFailure()
+  const toast = useToast()
+  return useMutation({
+    mutationFn: ({ code, ack }: { code: string; ack: boolean }) =>
+      (ack ? api.post(`v1/dashboard/integrity/${code}/ack`, noContent) : api.delete(`v1/dashboard/integrity/${code}/ack`, noContent)).then(() => ack),
+    onSuccess: (ack) => {
+      toast(ack ? '已确认，结果没超出现在的范围就不再提醒' : '已取消确认，这一项回到「要处理」')
+      void qc.invalidateQueries({ queryKey: TASKS_QUERY_KEY })
+    },
+    onError: (error) => {
+      fail(error)
+      void qc.invalidateQueries({ queryKey: TASKS_QUERY_KEY })
+    },
   })
 }

@@ -1,0 +1,36 @@
+import { Meta, Typeset } from '@storybook/addon-docs/blocks'
+import { BODY_LEADING, TYPE_SCALE } from './design-tokens'
+
+<Meta title="设计规范/字号" />
+
+# 字号
+
+一条刻度：11 12 13 14 15 16 18 20 24 36。令牌名两端相同（`--fs-<名>`），值随 `<html data-density>` 取：舒适（用户端）正文 16、次要 14、中文最小 13；紧凑（管理后台）正文 14、次要 13、中文最小 12。页面里不写死字号，一律用令牌。
+
+<table>
+  <thead>
+    <tr><th>令牌</th><th>舒适</th><th>紧凑</th><th>用在哪</th><th>样例（当前密度）</th></tr>
+  </thead>
+  <tbody>
+    {TYPE_SCALE.map((t) => (
+      <tr key={t.name}>
+        <td><code>--fs-{t.name}</code></td>
+        <td>{t.comfortable}</td>
+        <td>{t.compact}</td>
+        <td>{t.use}</td>
+        <td style={{ fontSize: `var(--fs-${t.name})`, fontWeight: t.weight, letterSpacing: t.tracking }}>{t.sample}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
+
+正文行高 `--lh-body`：舒适 {BODY_LEADING.comfortable}，紧凑 {BODY_LEADING.compact}。
+
+## 字体
+
+- 正文：两端都是 Geist 加系统中文字体（PingFang SC → 冬青黑 → Noto Sans SC → 微软雅黑），令牌 `--font-sans`，角色令牌 `--font-ui`。
+- 等宽：Geist Mono，令牌 `--font-mono`。只给要逐字核对的内容：订单号、邀请码、订阅地址、IP、域名、ID、命令行。
+- 数字列用等宽数字（`font-variant-numeric: tabular-nums`），`Money`、`Bytes`、`Percent` 已经带上。
+- 中文最小字号是 `caption`（舒适 13、紧凑 12），只给标签和角标；`micro`（舒适 12、紧凑 11）只给数字和英文。
+
+<Typeset fontSizes={TYPE_SCALE.map((t) => `var(--fs-${t.name})`)} fontWeight={400} sampleText="订阅 38 天后到期 · 已用 148 GB / 200 GB" fontFamily="var(--font-sans)" />

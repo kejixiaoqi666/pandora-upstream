@@ -80,6 +80,7 @@ type preAuthTestOptions struct {
 	idleTimeout   time.Duration
 	masquerade    http.Handler
 	handler       ServerHandler
+	masqueMode    MASQUEMode
 }
 
 func startPreAuthTestService(t testing.TB, opts preAuthTestOptions) string {
@@ -94,6 +95,7 @@ func startPreAuthTestService(t testing.TB, opts preAuthTestOptions) string {
 		TLSConfig:            &testServerTLS{std: &tls.Config{Certificates: []tls.Certificate{testCertificate(t)}, MinVersion: tls.VersionTLS13}},
 		PreAuthHeaderTimeout: opts.headerTimeout, PreAuthIdleTimeout: opts.idleTimeout,
 		MasqueradeHandler: opts.masquerade, Handler: opts.handler,
+		MASQUEMode: opts.masqueMode, UDPTimeout: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)

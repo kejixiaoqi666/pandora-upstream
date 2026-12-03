@@ -119,7 +119,7 @@ func TestQuoteCreditDetail(t *testing.T) {
 	}
 }
 
-// 人工开单：要重认证、挂 order_create 幂等；target 转成 Choice；201 与门户建单同形状。
+// 人工开单：挂 order_create 幂等；target 转成 Choice；201 与用户端建单同形状。
 func TestCreateManualOrderShape(t *testing.T) {
 	userID, planID, priceID, subID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	var got service.ManualOrderInput
@@ -145,9 +145,6 @@ func TestCreateManualOrderShape(t *testing.T) {
 	}
 	if got.Target == nil || got.Target.Kind != service.PlacementChange || got.Target.SubscriptionID == nil || *got.Target.SubscriptionID != subID {
 		t.Fatalf("target %+v", got.Target)
-	}
-	if rec.reauth != 1 {
-		t.Fatalf("人工开单应要求重认证，记到 %d 次", rec.reauth)
 	}
 	mustContain(t, rec.scopes, ScopeOrderCreate)
 
@@ -184,7 +181,7 @@ func TestCreateManualOrderErrors(t *testing.T) {
 	mustErr(t, do(e, http.MethodPost, "/v1/orders/manual", `{`+ids+`,"bogus":1}`), http.StatusBadRequest, string(errs.BadRequest))
 }
 
-// 开单预览：只读，不要重认证、不挂幂等；空值省略，due、below_minimum 总在。
+// 开单预览：只读，不挂幂等；空值省略，due、below_minimum 总在。
 func TestManualPreviewShape(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -276,8 +273,8 @@ func TestManualPreviewShape(t *testing.T) {
 			if tc.badge != "" && o1["badge"] != tc.badge {
 				t.Fatalf("badge 不符: %v", o1["badge"])
 			}
-			if rec.reauth != 0 || len(rec.scopes) != 0 {
-				t.Fatalf("预览不该要求重认证或幂等：reauth=%d scopes=%v", rec.reauth, rec.scopes)
+			if len(rec.scopes) != 0 {
+				t.Fatalf("预览不该走幂等：scopes=%v", rec.scopes)
 			}
 		})
 	}

@@ -5,6 +5,7 @@ import { isApiError } from '../core/api'
 import { useApi } from '../shell/runtime'
 import { Button, ConfirmModal, Modal, QueryView, useToast } from '../ui'
 import css from './TelegramBindDialog.module.css'
+import { failureText } from '../core/error-ref'
 
 const TELEGRAM_KEY = ['admin', 'me', 'telegram'] as const
 const POLL_MS = 3000
@@ -74,7 +75,7 @@ function TelegramBindForm({ onClose }: { onClose: () => void }) {
     bindCode.mutate(undefined, {
       onSuccess: (c) => setCode(c),
       onError: (e) => {
-        toast(e.message || '获取失败，请稍后重试', 'danger')
+        toast(failureText(e, '获取失败，请稍后重试'), 'danger')
         if (isApiError(e) && e.status >= 400 && e.status < 500) void telegram.refetch()
       },
     })
@@ -93,7 +94,7 @@ function TelegramBindForm({ onClose }: { onClose: () => void }) {
       <QueryView query={telegram} rows={2} empty={null}>
         {(t) => {
           if (!t.enabled && !t.bound) {
-            return <p className={css.muted}>站点未启用 Telegram 通知，先到「通知与插件 → 渠道」启用。</p>
+            return <p className={css.muted}>站点未启用 Telegram 通知，先到「设置 › 通知渠道」启用。</p>
           }
           if (t.bound) {
             return (
@@ -114,7 +115,7 @@ function TelegramBindForm({ onClose }: { onClose: () => void }) {
                       await unbind.mutateAsync()
                       toast('已解绑')
                     } catch (e) {
-                      if (!isApiError(e, 'not_found')) toast(e instanceof Error && e.message ? e.message : '解绑失败，请稍后重试', 'danger')
+                      if (!isApiError(e, 'not_found')) toast(failureText(e, '解绑失败，请稍后重试'), 'danger')
                     }
                     setAsking(false)
                   }}

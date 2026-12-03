@@ -47,5 +47,14 @@
    "tls": 0,
    "network": "tcp"
   }
+ },
+ {
+  "id": "ss-uot",
+  "type": "shadowsocks",
+  "port": 8396,
+  "config": {
+   "cipher": "aes-128-gcm",
+   "client_udp_over_tcp": true
+  }
  }
 ]

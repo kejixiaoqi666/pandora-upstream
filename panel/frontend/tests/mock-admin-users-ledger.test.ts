@@ -22,10 +22,6 @@ describe('mock api · admin users balance ledger', () => {
 
   const get = (path: string) => mockFetch(base, auth, 'GET', path)
   const send = (method: string, path: string, body: unknown, key?: string) => mockFetch(base, auth, method, path, body, key)
-  const reauth = async () => {
-    const res = await fetch(`${base}/v1/auth/reauth`, { method: 'POST', headers: auth, body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }) })
-    auth = { Authorization: `Bearer ${((await res.json()) as { access_token: string }).access_token}` }
-  }
 
   it('lists balance entries newest first with a running balance that ends at the current balance', async () => {
     const res = await get(`/v1/users/${SEED_USER}/balance-entries`)
@@ -101,7 +97,6 @@ describe('mock api · admin users balance ledger', () => {
   })
 
   it('appends a manual adjustment after a balance change', async () => {
-    await reauth()
 
     const before = balanceEntriesSchema.parse(await (await get(`/v1/users/${USER_3}/balance-entries`)).json())
     const adj = await send('POST', `/v1/users/${USER_3}/balance`, { amount: -100, reason: '测试扣减原因' }, 'ledger-adj-1')

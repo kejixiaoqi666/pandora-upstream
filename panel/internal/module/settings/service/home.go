@@ -1,4 +1,4 @@
-// 门户首页（home 组）设置：开关、介绍与常见问题。
+// 用户端首页（home 组）设置：开关、介绍与常见问题。
 package service
 
 import (
@@ -17,13 +17,13 @@ import (
 
 // 首页这一组的键与审计动作。
 const (
-	keyHomeEnabled   = "home.enabled" // bool，缺省 DefaultHomeEnabled；关了门户根 / 就是登录页
+	keyHomeEnabled   = "home.enabled" // bool，缺省 DefaultHomeEnabled；关了用户端根 / 就是登录页
 	keyHomeIntro     = "home.intro"   // string，纯文本，最多 HomeIntroMax 字，可空，允许换行
 	keyHomeFAQ       = "home.faq"     // []HomeFAQ，最多 HomeFAQMax 条
 	auditHomeChanged = "home.settings_changed"
 )
 
-// DefaultHomeEnabled 是「门户根显示首页」的缺省值：开。
+// DefaultHomeEnabled 是「用户端根显示首页」的缺省值：开。
 const DefaultHomeEnabled = true
 
 // 首页文字的上限（按字符数）。
@@ -42,7 +42,7 @@ type HomeFAQ struct {
 	A string `json:"a"`
 }
 
-// Home 是门户首页的设置。FAQ 永不为 nil。
+// Home 是用户端首页的设置。FAQ 永不为 nil。
 type Home struct {
 	Enabled bool
 	Intro   string
@@ -80,7 +80,7 @@ func decodeHome(vals map[string]json.RawMessage) (Home, error) {
 	}, nil
 }
 
-// Home 读取门户首页设置。
+// Home 读取用户端首页设置。
 func (s *Service) Home(ctx context.Context) (Home, error) {
 	vals, err := s.store.Values(ctx, homeKeys)
 	if err != nil {

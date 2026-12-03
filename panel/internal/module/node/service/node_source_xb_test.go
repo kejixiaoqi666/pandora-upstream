@@ -194,3 +194,35 @@ func TestDeliverableFromRowsXB(t *testing.T) {
 		t.Fatalf("shadowsocks ECHConfigList 应为 nil，实际: %v", nodes[3].ECHConfigList)
 	}
 }
+
+// RelayOnly 为真且有启用的中转时只出中转线；没有中转时仍出节点自己的线，免得节点整条消失。
+func TestDeliverableFromRowsRelayOnly(t *testing.T) {
+	loc := time.UTC
+	now := time.Date(2026, 11, 8, 12, 0, 0, 0, loc)
+
+	mk := func(name string, relayOnly bool, relays ...repo.DeliveryRelay) repo.DeliveryNodeRow {
+		return repo.DeliveryNodeRow{
+			ID: uuid.New(), Name: name, NodeType: "trojan", Host: "landing.example.com", Port: 2053,
+			ProtocolConfig: `{"tls":true}`, TrafficRate: decimal.NewFromInt(1), HeartbeatFresh: true,
+			RelayOnly: relayOnly, Relays: relays,
+		}
+	}
+	rel := repo.DeliveryRelay{Name: "入口", Host: "entry.example.com", Port: 443}
+
+	nodes, err := deliverableFromRows([]repo.DeliveryNodeRow{
+		mk("只出中转", true, rel),
+		mk("默认", false, rel),
+		mk("开了但无中转", true),
+	}, nil, now, loc, testPSKDeriver())
+	if err != nil {
+		t.Fatalf("deliverableFromRows 失败: %v", err)
+	}
+	got := make([]string, len(nodes))
+	for i, n := range nodes {
+		got[i] = n.Name
+	}
+	want := []string{"入口", "默认", "入口", "开了但无中转"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("线路 = %v，期望 %v", got, want)
+	}
+}

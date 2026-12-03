@@ -28,6 +28,8 @@ import (
 	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	ledgerrepo "github.com/aegispanel/aegis/internal/module/ledger/repo"
 	ledgersvc "github.com/aegispanel/aegis/internal/module/ledger/service"
+	noderepo "github.com/aegispanel/aegis/internal/module/node/repo"
+	nodesvc "github.com/aegispanel/aegis/internal/module/node/service"
 	orderrepo "github.com/aegispanel/aegis/internal/module/order/repo"
 	ordersvc "github.com/aegispanel/aegis/internal/module/order/service"
 	"github.com/aegispanel/aegis/internal/module/payment/provider"
@@ -61,6 +63,8 @@ type oeEnv struct {
 	order      *ordersvc.Service
 	payments   *paymentsvc.Service
 	commission *Service
+	subs       *subsvc.Service
+	catalog    *catalogsvc.Service
 	settings   *settingssvc.Service
 	audit      *auditsvc.Service
 	plans      []uuid.UUID // oeMkPlan 建的套餐，真提交用例结束时下架
@@ -124,6 +128,12 @@ func newOEEnv(t *testing.T, commit bool) (e *oeEnv, ctx context.Context) {
 	commissionSvc.UseSourceMatcher(auditSvc)
 	paymentSvc.UseSettler(orderSvc)
 	orderSvc.UsePaidHook(commissionSvc)
+	orderSvc.UseCommissionRefunds(commissionSvc)
+	// 独立节点商品（单买节点退款的用例用）：同 wire 的 catalog、subscription 向 node 取节点
+	nodeSvc := nodesvc.New(noderepo.New(d), txm, auditSvc, rdb)
+	nodeSvc.UseDevices(nil, nil, identitySvc, nil)
+	subSvc.UseGrantNodes(nodeSvc)
+	catalogSvc.UseSaleNodes(nodeSvc)
 
 	ctx = context.Background()
 	if !commit {
@@ -135,6 +145,8 @@ func newOEEnv(t *testing.T, commit bool) (e *oeEnv, ctx context.Context) {
 		order:      orderSvc,
 		payments:   paymentSvc,
 		commission: commissionSvc,
+		subs:       subSvc,
+		catalog:    catalogSvc,
 		settings:   settings,
 		audit:      auditSvc,
 		row: func(ctx context.Context, q string, args ...any) *sql.Row {
@@ -156,7 +168,7 @@ func newOEEnv(t *testing.T, commit bool) (e *oeEnv, ctx context.Context) {
 				if err := d.Conn(bg).Exec(`UPDATE prices SET status = 'archived', row_version = row_version + 1 WHERE plan_id IN ? AND status = 'active'`, e.plans).Error; err != nil {
 					t.Fatal(err)
 				}
-				if err := d.Conn(bg).Exec(`UPDATE plans SET status = 'archived' WHERE id IN ? AND status <> 'archived'`, e.plans).Error; err != nil {
+				if err := d.Conn(bg).Exec(`UPDATE plans SET status = 'draft' WHERE id IN ? AND status <> 'draft'`, e.plans).Error; err != nil {
 					t.Fatal(err)
 				}
 			}

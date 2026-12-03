@@ -4,7 +4,7 @@
 # 设计成「无声则无事」：一切正常时只往 /var/log/pandora/health.log 追一行 OK，不打扰任何人。
 # 有问题才退非零 —— systemd 会把这个单元记成 failed，systemctl list-units --failed 一眼能看见。
 #
-# 查的：pandora-serve / pandora-worker 两个服务、门户与后台的 /readyz、worker 与定时任务调度器的 asynq 心跳、
+# 查的：pandora-serve / pandora-worker 两个服务、用户端与后台的 /readyz、worker 与定时任务调度器的 asynq 心跳、
 # Redis、PostgreSQL、磁盘、备份新鲜度、面板 HTTPS 证书剩余天数与续期结论、通知积压、节点集体失联。
 #
 # 配了告警渠道的话还会推一条消息：在 /etc/pandora/deploy.env 里设 PANDORA_ALERT_TG_TOKEN 和 PANDORA_ALERT_TG_CHAT 即可。
@@ -251,6 +251,12 @@ else
     [ "$age_h" -lt 36 ] || note "最新备份已经是 ${age_h} 小时前的（$(basename "$newest")）"
     sz=$(stat -c %s "$newest")
     [ "$sz" -gt 10240 ] || note "最新备份只有 ${sz} 字节，疑似空文件"
+  fi
+  # 备份目录所在分区的水位（和 / 是同一个分区时上面已经看过）：备份前按上一份的大小估，空闲不到 1.5 倍就不备份
+  read -r bk_mount bk_use < <(df --output=target,pcent "$BK" 2>/dev/null | tail -1) || true
+  bk_use="$(tr -dc '0-9' <<<"${bk_use:-}")"
+  if [ -n "$bk_use" ] && [ "${bk_mount:-/}" != / ] && [ "$bk_use" -ge 85 ]; then
+    note "备份目录所在的 $bk_mount 已用 ${bk_use}%"
   fi
 fi
 

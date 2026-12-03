@@ -122,7 +122,7 @@ export const slotSaved = z.object({ saved: z.literal(true), dropped: z.array(z.s
 // ---------------------------------------------------------------------------
 // 站点设置：形状只在 admin/site.ts 定义一次，外框与本页共用
 // ---------------------------------------------------------------------------
-// 站点设置（GET/POST v1/settings/site）；放在这里而不是 admin/site.ts，测试与冒烟（node 侧 tsconfig）引它时不带进 tsx 运行时；SEO 三项给门户入口页用。
+// 站点设置（GET/POST v1/settings/site）；放在这里而不是 admin/site.ts，测试与冒烟（node 侧 tsconfig）引它时不带进 tsx 运行时；SEO 三项给用户端入口页用。
 // url 是后台存的主域名（空 = 用安装时的地址 url_fallback），只影响链接；url_fallback 只读，POST 不收
 export const siteSettingsSchema = z.object({
   name: z.string(),
@@ -143,6 +143,15 @@ export const homeSettingsSchema = z.object({
   faq: z.array(z.object({ q: z.string(), a: z.string() })),
 })
 export type HomeSettings = z.output<typeof homeSettingsSchema>
+
+// ---------------------------------------------------------------------------
+// 客户端下载设置（GET/POST v1/settings/downloads）：按系统列出 App 的官方下载页，用户端「添加到 App」里给下载入口。
+// platform 不收窄成枚举：库里被手工改坏的行也要能在后台看见、改掉（用户端用的公开接口 v1/client-downloads 已经把坏行丢了）
+// ---------------------------------------------------------------------------
+export const downloadsSettingsSchema = z.object({
+  apps: z.array(z.object({ platform: z.string(), name: z.string(), url: z.string() })),
+})
+export type DownloadsSettings = z.output<typeof downloadsSettingsSchema>
 
 // ---------------------------------------------------------------------------
 // 套餐目录子集（GET v1/plans）：知识库「限定套餐」只要名字与状态

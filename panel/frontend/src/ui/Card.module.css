@@ -6,6 +6,8 @@
   border-radius: var(--radius-card);
   /* 不裁切溢出：卡片里的菜单、提示要能伸出卡片 */
   background: var(--surface);
+  /* 样稿 v5：一层细线阴影把卡片从冷灰页面底上托起 */
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent);
 }
 
 .tint {
@@ -36,7 +38,7 @@
   flex: none;
   white-space: nowrap;
   font-size: 14px;
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-semibold);
 }
 
 /* 副标题放不下就截断，不挤得标题折行（手机上卡头常只剩标题加一个按钮的宽度） */

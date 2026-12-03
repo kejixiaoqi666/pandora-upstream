@@ -14,8 +14,8 @@ func (r *Repo) SharesIPHash(ctx context.Context, a, b uuid.UUID) (bool, error) {
 	err := r.d.Conn(ctx).Raw(`
 SELECT EXISTS (
   SELECT 1
-    FROM (SELECT DISTINCT ip_hash FROM audit_events WHERE actor_id = ? AND ip_hash IS NOT NULL) x
-    JOIN (SELECT DISTINCT ip_hash FROM audit_events WHERE actor_id = ? AND ip_hash IS NOT NULL) y
+    FROM (SELECT DISTINCT ip_hash FROM audit_events WHERE actor_id = ? AND ip_hash IS NOT NULL AND NOT ops) x
+    JOIN (SELECT DISTINCT ip_hash FROM audit_events WHERE actor_id = ? AND ip_hash IS NOT NULL AND NOT ops) y
       ON x.ip_hash = y.ip_hash)`, a, b).Scan(&ok).Error
 	return ok, err
 }

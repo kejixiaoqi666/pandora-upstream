@@ -1,12 +1,13 @@
 import { RefreshIcon, Tick02Icon } from '@hugeicons-pro/core-stroke-rounded'
 import { useState } from 'react'
 import { isApiError } from '../../../core/api'
+import { errorRef, failureText } from '../../../core/error-ref'
 import { formatDateTime, formatMoney } from '../../../core/format'
 import { href } from '../../../core/router'
 import { useApi } from '../../../shell/runtime'
 import { Button, QueryView, Skeleton, Tag, useToast } from '../../../ui'
 import { useFailure, useIntentKey } from '../../actions'
-import { Callout, DetailPage, KvList, KvRow, Row, RowList, SectionTitle, SideFact, SideFacts } from '../../kit'
+import { Callout, CopyButton, DetailPage, KvList, KvRow, Row, RowList, SectionTitle } from '../../kit'
 import { useInvalidateUsers } from '../users/api'
 import { CancelDialog, MarkPaidDialogs } from './OrderActions'
 import { orderQueriedSchema, useInvalidateBilling, useOrder, useOrderPayments, type OrderDetail } from './api'
@@ -18,19 +19,20 @@ import {
   canQueryChannel,
   orderAmountFacts,
   orderMeta,
-  orderSideFacts,
+  orderBasicFacts,
+  orderTimeFacts,
   paymentLines,
   queriedView,
 } from './model'
 
-/** 订单详情整页（样稿 .dpage[data-dfor="orders"]）：地址 /billing/orders/<id> */
+/** 订单详情（样稿 .dpage[data-dfor="orders"]）：整页 /billing/orders/<id>；工单里点关联订单时放进抽屉，不给 back */
 export function OrderPage({
   id,
   back,
   now,
 }: {
   id: string
-  back: { href: string; label: string }
+  back?: { href: string; label: string }
   now: Date
 }) {
   const q = useOrder(id)
@@ -52,7 +54,7 @@ function OrderView({
   now,
 }: {
   o: OrderDetail
-  back: { href: string; label: string }
+  back?: { href: string; label: string }
   now: Date
 }) {
   const [cancelling, setCancelling] = useState(false)
@@ -90,26 +92,26 @@ function OrderView({
           </>
         }
         actions={actions}
-        side={
-          <>
-            <SectionTitle>详情</SectionTitle>
-            <SideFacts label="订单详情">
-              {orderSideFacts(o, now).map((f) => (
-                <SideFact key={f.k} label={f.k}>
-                  {f.userLink ? (
-                    <a href={href(`/users/list/${encodeURIComponent(o.user_id)}`)}>{f.v}</a>
-                  ) : (
-                    f.v
-                  )}
-                  {f.hint != null && <span className={css.muted}> · {f.hint}</span>}
-                </SideFact>
-              ))}
-            </SideFacts>
-          </>
-        }
       >
         <section>
-          <SectionTitle>金额</SectionTitle>
+          <SectionTitle>基本信息</SectionTitle>
+          <KvList boxed>
+            <KvRow label="订单号">
+              <span className={css.inlineRow}>
+                <span className={css.mono}>{o.order_no}</span>
+                <CopyButton value={o.order_no} label="复制订单号" />
+              </span>
+            </KvRow>
+            {orderBasicFacts(o).map((f) => (
+              <KvRow key={f.k} label={f.k}>
+                {f.userLink ? <a href={href(`/users/list/${encodeURIComponent(o.user_id)}`)}>{f.v}</a> : f.v}
+              </KvRow>
+            ))}
+          </KvList>
+        </section>
+
+        <section>
+          <SectionTitle>金额信息</SectionTitle>
           <KvList boxed>
             {orderAmountFacts(o).map(([k, v]) => (
               <KvRow key={k} label={k}>
@@ -135,6 +137,18 @@ function OrderView({
           </section>
         )}
 
+        <section>
+          <SectionTitle>时间信息</SectionTitle>
+          <KvList boxed>
+            {orderTimeFacts(o, now).map((f) => (
+              <KvRow key={f.k} label={f.k}>
+                {f.v}
+                {f.hint != null && <span className={css.muted}> · {f.hint}</span>}
+              </KvRow>
+            ))}
+          </KvList>
+        </section>
+
         <PaymentsSection id={o.id} />
 
         {canQueryChannel(o) && <QueryChannel o={o} />}
@@ -147,13 +161,15 @@ function OrderView({
 
 function PaymentsSection({ id }: { id: string }) {
   const q = useOrderPayments(id)
+  // 读取失败有排障编号就带上（与 ui/QueryView 同口径，不分 4xx / 5xx）
+  const ref = errorRef(q.error)
   return (
     <section>
       <SectionTitle>支付记录</SectionTitle>
       {q.isPending ? (
         <Skeleton height={44} />
       ) : q.isError ? (
-        <span className={css.muted}>{isApiError(q.error, 'not_found') ? '记录不存在' : `读取失败：${q.error.message}`}</span>
+        <span className={css.muted}>{isApiError(q.error, 'not_found') ? '记录不存在' : `读取失败：${q.error.message}${ref ? `（排障编号 ${ref}）` : ''}`}</span>
       ) : paymentLines(q.data).length === 0 ? (
         <p className={css.muted}>尚无支付尝试</p>
       ) : (
@@ -207,7 +223,7 @@ function QueryChannel({ o }: { o: OrderDetail }) {
         void invalidateUsers()
       }
     } catch (e) {
-      setResult({ tone: 'danger', text: e instanceof Error ? `查单失败：${e.message}` : '查单失败' })
+      setResult({ tone: 'danger', text: `查单失败：${failureText(e, '请稍后重试')}` })
       fail(e, { intent })
     } finally {
       setBusy(false)

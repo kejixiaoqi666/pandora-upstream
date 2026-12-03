@@ -6,6 +6,7 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -29,6 +30,8 @@ import (
 type lifecycleProto struct {
 	name string
 	raw  map[string]any
+	// routing 是入站的出站与分流；nil 直出。
+	routing *core.Routing
 	// user 生成第 i 个虚构用户。
 	user func(i int) core.User
 	// dial 建一条到 target 的代理连接，返回可读写的应用层流。
@@ -159,7 +162,12 @@ func startLifecycleEcho(t testing.TB, holdAfterEOF bool) *lifecycleEcho {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
-				return
+				if errors.Is(err, net.ErrClosed) {
+					return
+				}
+				// fd 耗尽演练里 accept 会撞 EMFILE：像真实上游那样稍等再接，不退出。
+				time.Sleep(5 * time.Millisecond)
+				continue
 			}
 			e.active.Add(1)
 			e.mu.Lock()
@@ -221,7 +229,7 @@ func startLifecycleCore(t testing.TB, p lifecycleProto, users []core.User) (*Nat
 	}
 	tag := "lc-" + p.name
 	cfg := &core.InboundConfig{Tag: tag, Protocol: p.name, Listen: "127.0.0.1", Port: port, Raw: raw}
-	if err := c.ApplyInbound(cfg, lifecycleAllowLoopback()); err != nil {
+	if err := c.ApplyInbound(cfg, p.routing); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.AddUsers(tag, users); err != nil {
@@ -234,6 +242,10 @@ func startLifecycleCore(t testing.TB, p lifecycleProto, users []core.User) (*Nat
 // reserveTCPAndUDPPort 找一个 TCP 与 UDP 此刻都空着的端口：同一个夹具既起 TCP 入站
 // 也起 UDP / QUIC 入站，只按 TCP 预留时，号码可能正被别的测试的 UDP 客户端（临时
 // 端口）占着，入站报「端口已被占用」。
+//
+// 取到的端口关掉后又算空闲，并行的子测试同时来取时可能拿到同一个（本机实测 5 路并发
+// 约 1/630 组撞号），后起的入站 bind 失败，报「端口 …/TCP 已被本机其他服务占用」。
+// 所以最近发过的端口不再发。
 func reserveTCPAndUDPPort(t testing.TB) int {
 	t.Helper()
 	for i := 0; i < 50; i++ {
@@ -248,10 +260,38 @@ func reserveTCPAndUDPPort(t testing.TB) int {
 			continue
 		}
 		_ = udp.Close()
-		return port
+		if recentPorts.claim(port) {
+			return port
+		}
 	}
 	t.Fatal("找不到 TCP 与 UDP 都空着的端口")
 	return 0
+}
+
+// recentPorts 记着 reserveTCPAndUDPPort 最近发过的端口。只留最近 1024 个：防的是同时来取的
+// 几路撞号；全记着的话，整包 -count 跑得多了会把可用端口（约 2.8 万个）记满。
+var recentPorts = &portRing{seen: map[int]bool{}}
+
+type portRing struct {
+	mu    sync.Mutex
+	seen  map[int]bool
+	order []int
+}
+
+// claim 在 port 最近没发过时记下它并返回 true。
+func (r *portRing) claim(port int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.seen[port] {
+		return false
+	}
+	r.seen[port] = true
+	r.order = append(r.order, port)
+	if len(r.order) > 1024 {
+		delete(r.seen, r.order[0])
+		r.order = r.order[1:]
+	}
+	return true
 }
 
 // liveSessions 是入站当前登记的在途会话数。
@@ -315,9 +355,32 @@ func goroutines() int { return runtime.NumGoroutine() }
 func lifecycleAllowLoopback() *core.Routing { return nil }
 
 // allowLoopbackTargets 在本测试期间放开私网目标（outbound 默认拒绝回环）。
+//
+// 并行子测试会同时调它：各自记「之前的值」再各自还原时，后进来的会把别人已放开的 false 当成
+// 「之前」记下，最后一个还原的把全局永久留在 false，污染后面的串行用例（-tags interop 全量跑时
+// 表现为 TestHy2Guarded* 等「默认应拒绝私网目标」随机失败）。所以用引用计数：第一个放开的记原值，
+// 最后一个还原的才写回。
+var (
+	loopbackMu     sync.Mutex
+	loopbackUsers  int
+	loopbackOrigin bool
+)
+
 func allowLoopbackTargets(t testing.TB) {
 	t.Helper()
-	prev := outbound.BlockPrivateDestinations()
-	outbound.SetBlockPrivateDestinations(false)
-	t.Cleanup(func() { outbound.SetBlockPrivateDestinations(prev) })
+	loopbackMu.Lock()
+	if loopbackUsers == 0 {
+		loopbackOrigin = outbound.BlockPrivateDestinations()
+		outbound.SetBlockPrivateDestinations(false)
+	}
+	loopbackUsers++
+	loopbackMu.Unlock()
+	t.Cleanup(func() {
+		loopbackMu.Lock()
+		defer loopbackMu.Unlock()
+		loopbackUsers--
+		if loopbackUsers == 0 {
+			outbound.SetBlockPrivateDestinations(loopbackOrigin)
+		}
+	})
 }

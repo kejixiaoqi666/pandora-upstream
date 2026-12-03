@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
-	"sync"
 	"testing"
 	"time"
 
@@ -53,7 +52,10 @@ func TestTLSInboundSilentConnDoesNotBlockAccept(t *testing.T) {
 			closed := make(chan error, 1)
 			go func() { closed <- adapter.Close() }()
 			select {
-			case <-closed:
+			case err := <-closed:
+				if err != nil {
+					t.Fatalf("Close 返回错误：%v", err)
+				}
 			case <-time.After(2 * time.Second):
 				t.Fatal("Close 被握手中的静默连接拖住")
 			}
@@ -87,102 +89,10 @@ func startSilentTestTLSInbound(t *testing.T, protocol string) (string, Adapter) 
 	return fmt.Sprintf("127.0.0.1:%d", port), adapter
 }
 
-// REALITY 握手 worker 有 15 秒截止时间，但 Close 不能等它到点：握手中的原始
-// 连接要被 Close 关掉，Accept 立刻返回，静默连接也立刻看到 EOF。
-func TestRealityListenerCloseKillsHandshakingConn(t *testing.T) {
-	// 伪装目标收下连接但不说话：REALITY 握手一开始就会连它，连不上会立刻
-	// 失败，测不到「握手卡住」。
-	dest, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer dest.Close()
-	var destConns []net.Conn
-	var destMu sync.Mutex
-	go func() {
-		for {
-			c, err := dest.Accept()
-			if err != nil {
-				return
-			}
-			destMu.Lock()
-			destConns = append(destConns, c)
-			destMu.Unlock()
-		}
-	}()
-	defer func() {
-		destMu.Lock()
-		defer destMu.Unlock()
-		for _, c := range destConns {
-			_ = c.Close()
-		}
-	}()
-	var key [32]byte
-	var shortID [8]byte
-	listener, err := ListenReality("tcp", "127.0.0.1:0", RealityServerConfig{
-		Dest:        dest.Addr().String(),
-		ServerNames: map[string]bool{"example.com": true},
-		PrivateKey:  key[:],
-		ShortIDs:    map[[8]byte]bool{shortID: true},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reported := make(chan error, 1)
-	listener.SetHandshakeErrorHandler(func(_ net.Addr, err error) { reported <- err })
-	silent, err := net.Dial("tcp", listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer silent.Close()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		listener.mu.RLock()
-		n := len(listener.handshaking)
-		listener.mu.RUnlock()
-		if n == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("静默连接没有进入握手 worker")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	accepted := make(chan error, 1)
-	go func() {
-		_, err := listener.Accept()
-		accepted <- err
-	}()
-	start := time.Now()
-	_ = listener.Close()
-	select {
-	case err := <-accepted:
-		if err == nil {
-			t.Fatal("Close 之后 Accept 应返回错误")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Close 之后 Accept 被握手中的连接拖住")
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("Close 到 Accept 返回用了 %v", elapsed)
-	}
-	_ = silent.SetReadDeadline(time.Now().Add(2 * time.Second))
-	if _, err := silent.Read(make([]byte, 1)); err == nil {
-		t.Fatal("Close 之后静默连接仍可读")
-	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
-		t.Fatal("Close 没有关掉握手中的静默连接")
-	}
-	select {
-	case err := <-reported:
-		t.Fatalf("Close 打断的握手不该当作握手失败上报：%v", err)
-	default:
-	}
-}
-
 // serverTLSHandshake 自带截止时间：对端只连不说话时按 timeout 失败，不会无限挂着。
 func TestServerTLSHandshakeTimesOutOnSilentPeer(t *testing.T) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	config, _, err := loadInboundTLSConfig(map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}, nil)
+	config, _, err := loadInboundTLSConfig(map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}, AdapterHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +115,7 @@ func TestServerTLSHandshakeTimesOutOnSilentPeer(t *testing.T) {
 // 握手成功后截止时间必须清掉，否则会话会在 10 秒后被莫名掐断。
 func TestServerTLSHandshakeClearsDeadline(t *testing.T) {
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	config, _, err := loadInboundTLSConfig(map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}, nil)
+	config, _, err := loadInboundTLSConfig(map[string]any{"tls": true, "cert_path": certPath, "key_path": keyPath}, AdapterHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}

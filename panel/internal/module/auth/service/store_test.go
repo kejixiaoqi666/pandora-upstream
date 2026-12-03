@@ -17,7 +17,6 @@ func newRec(uid uuid.UUID, aud string, now time.Time, epoch string) sessionRecor
 		AMR:       []string{"password"},
 		CreatedAt: now,
 		LastSeen:  now,
-		ReauthAt:  now,
 		AbsExp:    now.Add(24 * time.Hour),
 		UserAgent: "test",
 		IPHash:    "",
@@ -62,9 +61,6 @@ func TestCreateAndCheck(t *testing.T) {
 	}
 	if len(state.AMR) != 1 || state.AMR[0] != "password" {
 		t.Fatalf("AMR 应为 [password]，得 %v", state.AMR)
-	}
-	if !state.ReauthAt.Equal(now) {
-		t.Fatalf("ReauthAt 应为 %v，得 %v", now, state.ReauthAt)
 	}
 
 	_, chk, err = st.check(ctx, rec.ID, uid, "admin", now, 0)
@@ -414,51 +410,6 @@ func TestRevokeOne(t *testing.T) {
 	}
 }
 
-func TestStampReauth(t *testing.T) {
-	_, rdb := testkit.Redis(t)
-	st := newSessionStore(rdb)
-	ctx := context.Background()
-	now := time.Now().UTC().Truncate(time.Second)
-	uid := uuid.Must(uuid.NewV7())
-	rec := newRec(uid, "admin", now, "0")
-	mustCreate(t, st, rec, now)
-	idle := 2 * time.Hour
-
-	at := now.Add(5 * time.Minute)
-	ok, err := st.stampReauth(ctx, rec.ID, uid, "admin", at, idle)
-	if err != nil || !ok {
-		t.Fatalf("stampReauth 应 true，ok=%v err=%v", ok, err)
-	}
-	state, chk, err := st.check(ctx, rec.ID, uid, "admin", at, idle)
-	if err != nil || !chk {
-		t.Fatal("check 应 ok")
-	}
-	if !state.ReauthAt.Equal(at) {
-		t.Fatalf("ReauthAt 应为 %v，得 %v", at, state.ReauthAt)
-	}
-
-	if ok, err = st.stampReauth(ctx, "missing-sid", uid, "admin", at, idle); err != nil || ok {
-		t.Fatal("不存在 sid stampReauth 应 false")
-	}
-	if ok, err = st.stampReauth(ctx, rec.ID, uid, "public", at, idle); err != nil || ok {
-		t.Fatal("域不符 stampReauth 应 false")
-	}
-	// 后台空闲超时后不再盖章
-	later := at.Add(idle)
-	if ok, err = st.stampReauth(ctx, rec.ID, uid, "admin", later, idle); err != nil || ok {
-		t.Fatal("空闲超时后 stampReauth 应 false")
-	}
-	// 纪元推进（改密）后不再盖章
-	rec2 := newRec(uid, "admin", now, "0")
-	mustCreate(t, st, rec2, now)
-	if err := rdb.Incr(ctx, epochKey(uid)).Err(); err != nil {
-		t.Fatal(err)
-	}
-	if ok, err = st.stampReauth(ctx, rec2.ID, uid, "admin", at, idle); err != nil || ok {
-		t.Fatal("纪元变了 stampReauth 应 false")
-	}
-}
-
 func TestCheckReturnsSessionAudience(t *testing.T) {
 	_, rdb := testkit.Redis(t)
 	st := newSessionStore(rdb)
@@ -474,10 +425,10 @@ func TestCheckReturnsSessionAudience(t *testing.T) {
 	if err != nil || !ok || state.Audience != "admin" {
 		t.Fatalf("不比较域时应带回 admin：ok=%v aud=%q err=%v", ok, state.Audience, err)
 	}
-	// 空闲只作用于后台会话：门户会话两小时不动仍有效
+	// 空闲只作用于后台会话：用户端会话两小时不动仍有效
 	state, ok, err = st.check(ctx, pub.ID, uid, "", now.Add(2*time.Hour), time.Hour)
 	if err != nil || !ok || state.Audience != "public" {
-		t.Fatalf("门户会话不受后台空闲限制：ok=%v aud=%q err=%v", ok, state.Audience, err)
+		t.Fatalf("用户端会话不受后台空闲限制：ok=%v aud=%q err=%v", ok, state.Audience, err)
 	}
 }
 

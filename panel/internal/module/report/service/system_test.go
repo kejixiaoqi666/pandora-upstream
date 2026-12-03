@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,7 +129,7 @@ func TestProbeBackupLatestNeedsChecksumAndSeal(t *testing.T) {
 
 // 异地备份配置的固定位置与 pandora backup webdav-upload 的缺省一致；读不到备份目录时提示新服务名。
 func TestOffsiteConfigPathAndServiceName(t *testing.T) {
-	if len(offsiteConfigPaths) != 1 || offsiteConfigPaths[0] != "/etc/pandora/backup-webdav.json" {
+	if len(offsiteConfigPaths) != 2 || offsiteConfigPaths[0] != "/etc/pandora/backup-webdav.json" || offsiteConfigPaths[1] != "/etc/pandora/backup-offsite.env" {
 		t.Fatalf("offsiteConfigPaths=%v", offsiteConfigPaths)
 	}
 	e := newTestEnv()
@@ -235,8 +236,8 @@ func TestSystemStatusAllOK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"postgres", "redis", "node_fabric", "payment_callbacks", "mail", "telegram", "sse", "backup"}
-	if len(out.Components) != 8 {
+	wantKeys := []string{"postgres", "redis", "node_fabric", "payment_callbacks", "mail", "telegram", "sse", "backup", "disk", "jobs", "task_queues", "subscription_pull", "tls_certs", "node_access", "geo_db"}
+	if len(out.Components) != len(wantKeys) {
 		t.Fatalf("components len=%d", len(out.Components))
 	}
 	for i, k := range wantKeys {
@@ -343,9 +344,18 @@ func TestSystemStatusDegrades(t *testing.T) {
 			},
 		},
 		{
-			name: "backup warn no offsite",
+			// 异地是可选的：没配不算问题
+			name: "backup ok without offsite",
 			mutate: func(e *testEnv, dir string) {
 				_ = os.Remove(filepath.Join(dir, "backup-webdav.json"))
+			},
+			checkKey: "backup", checkState: StateOK, wantState: "ok",
+		},
+		{
+			name: "backup warn offsite failing",
+			mutate: func(e *testEnv, dir string) {
+				old := testNow.AddDate(0, 0, -10)
+				_ = os.Chtimes(filepath.Join(dir, "backup-webdav.json"), old, old)
 			},
 			checkKey: "backup", checkState: StateWarn, wantState: "degraded",
 		},
@@ -432,5 +442,171 @@ func TestSystemStatusSSESubscriptionDown(t *testing.T) {
 	}
 	if sse := componentByKey(out.Components, "sse"); sse.State != StateWarn {
 		t.Fatalf("state %q", sse.State)
+	}
+}
+
+type fakeFallbacks struct {
+	limitN, pubN   int64
+	limitAt, pubAt time.Time
+}
+
+func (f fakeFallbacks) RateLimitFallbacks() (int64, time.Time) { return f.limitN, f.limitAt }
+func (f fakeFallbacks) PublishFailures() (int64, time.Time)    { return f.pubN, f.pubAt }
+
+// 近 10 分钟内有降级：正常的一项改 warn 并写明累计次数；更早的只是历史，不告警；down 保持 down。
+func TestSystemStatusMarksRecentFallbacks(t *testing.T) {
+	e, _ := setupSystemStatusOK(t)
+	e.svc.UseStreams(fakeStreamCounter{n: 3})
+	e.svc.deps.Fallbacks = fakeFallbacks{
+		limitN: 3, limitAt: testNow.Add(-time.Minute),
+		pubN: 2, pubAt: testNow.Add(-fallbackWindow - time.Second),
+	}
+
+	out, err := e.svc.SystemStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := componentByKey(out.Components, "redis")
+	if rc.State != StateWarn || rc.Message != "近 10 分钟内Redis 不可用，限流降级放行过，本进程累计 3 次" {
+		t.Fatalf("redis %q %q", rc.State, rc.Message)
+	}
+	if out.State != "degraded" {
+		t.Fatalf("整体 %q", out.State)
+	}
+	if sse := componentByKey(out.Components, "sse"); sse.State != StateOK || sse.Message != "" {
+		t.Fatalf("超过窗口的推送失败不该告警：%q %q", sse.State, sse.Message)
+	}
+
+	e2, _ := setupSystemStatusOK(t)
+	e2.svc.UseStreams(fakeStreamCounter{n: 0, down: true})
+	e2.redis.err = errors.New("dial tcp: connection refused")
+	e2.svc.deps.Fallbacks = fakeFallbacks{limitN: 1, limitAt: testNow, pubN: 4, pubAt: testNow}
+	out, err = e2.svc.SystemStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc := componentByKey(out.Components, "redis"); rc.State != StateDown || rc.Message != "Redis 不可达；近 10 分钟内Redis 不可用，限流降级放行过，本进程累计 1 次" {
+		t.Fatalf("redis %q %q", rc.State, rc.Message)
+	}
+	if sse := componentByKey(out.Components, "sse"); sse.State != StateWarn || sse.Message != "实时广播订阅中断，正在重连；近 10 分钟内实时推送没发出去过（Redis 不可用），本进程累计 4 次" {
+		t.Fatalf("sse %q %q", sse.State, sse.Message)
+	}
+}
+
+// 异地备份：没配是正常状态，有没有旧的上传记录都不报；配了以后从「配上」与「上次传成」里较晚的那个算起，
+// 超过 3 天没有新的一次传成才报，有失败记录说「没传成」，没有说「停了」。
+func TestProbeOffsite(t *testing.T) {
+	orig := saveOffsitePaths()
+	t.Cleanup(func() { offsiteConfigPaths = orig })
+	days := func(n int) time.Time { return testNow.AddDate(0, 0, -n) }
+	cases := []struct {
+		name               string
+		configured, ok, ko *time.Time
+		want               string // 空 = 没问题
+	}{
+		{name: "没配", want: ""},
+		{name: "没配、以前传成过", ok: ptr(days(30)), want: ""},
+		{name: "没配、以前失败过", ko: ptr(days(1)), want: ""},
+		{name: "配了、昨天传成", configured: ptr(days(10)), ok: ptr(days(1)), want: ""},
+		{name: "刚配上、还没传过", configured: ptr(days(1)), want: ""},
+		{name: "配了、5 天没传成、一直失败", configured: ptr(days(10)), ok: ptr(days(5)), ko: ptr(days(1)), want: "连续 5 天没传成"},
+		{name: "配了、5 天没上传、也没失败记录", configured: ptr(days(10)), ok: ptr(days(5)), want: "异地备份停了"},
+		{name: "配了 4 天、从没成功", configured: ptr(days(4)), ko: ptr(days(1)), want: "还没有成功过"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			offsiteConfigPaths = []string{filepath.Join(dir, "etc-backup-webdav.json")}
+			touch := func(path string, at *time.Time) {
+				if at == nil {
+					return
+				}
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(path, *at, *at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			touch(offsiteConfigPaths[0], c.configured)
+			touch(filepath.Join(dir, offsiteOKMarker), c.ok)
+			touch(filepath.Join(dir, offsiteFailedMarker), c.ko)
+			var st BackupStatus
+			probeOffsite(&st, dir, testNow)
+			if st.OffsiteConfigured != (c.configured != nil) {
+				t.Fatalf("OffsiteConfigured=%v", st.OffsiteConfigured)
+			}
+			if (c.want == "") != (st.OffsiteProblem == "") || !strings.Contains(st.OffsiteProblem, c.want) {
+				t.Fatalf("OffsiteProblem=%q，想要含 %q", st.OffsiteProblem, c.want)
+			}
+		})
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// 归档突然变大：最新一份比上一份大三成以上、且涨了至少 8 MB 才报；空间不足的标记只在比最新一份新时算。
+func TestProbeBackupSizeJumpAndSpaceShort(t *testing.T) {
+	orig := saveOffsitePaths()
+	offsiteConfigPaths = nil
+	t.Cleanup(func() { offsiteConfigPaths = orig })
+	const mb = int64(1_000_000)
+	cases := []struct {
+		name         string
+		prev, latest int64
+		markerAgo    time.Duration // .space-short 是多久以前；0 = 没有
+		fullShort    bool          // 有没有 .full-space-short
+		jump, short  bool
+	}{
+		{"涨 31%", 100 * mb, 131 * mb, 0, false, true, false},
+		{"涨 29% 不报", 100 * mb, 129 * mb, 0, false, false, false},
+		{"涨了三成但不到 8 MB 不报", 10 * mb, 15 * mb, 0, false, false, false},
+		{"变小不报", 500 * mb, 40 * mb, 0, false, false, false},
+		{"标记比最新一份旧：这之后已备份成功", 100 * mb, 100 * mb, 3 * time.Hour, false, false, false},
+		{"标记比最新一份新：空间不足没开始", 100 * mb, 100 * mb, 30 * time.Minute, false, false, true},
+		{"核心备份做成了、全量没空间：只说全量", 100 * mb, 100 * mb, 0, true, false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			e := newTestEnv()
+			e.svc.opt.BackupDir = dir
+			put := func(name string, size int64, at time.Time) {
+				p := filepath.Join(dir, name)
+				for _, f := range []string{p, p + ".sha256", p + ".seal"} {
+					if err := os.WriteFile(f, nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Truncate(p, size); err != nil {
+					t.Fatal(err)
+				}
+				_ = os.Chtimes(p, at, at)
+			}
+			put("pandora-postgres-20261128T031700Z.dump.age", c.prev, testNow.Add(-25*time.Hour))
+			put("pandora-postgres-20261129T031700Z.dump.age", c.latest, testNow.Add(-time.Hour))
+			if c.markerAgo > 0 {
+				m := filepath.Join(dir, spaceShortMarker)
+				_ = os.WriteFile(m, nil, 0o600)
+				at := testNow.Add(-c.markerAgo)
+				_ = os.Chtimes(m, at, at)
+			}
+			if c.fullShort {
+				_ = os.WriteFile(filepath.Join(dir, fullSpaceShortMarker), nil, 0o600)
+			}
+			st := e.svc.probeBackup(testNow)
+			if (st.SizeJump != "") != c.jump || (st.SpaceShort != "") != c.short {
+				t.Fatalf("SizeJump=%q SpaceShort=%q", st.SizeJump, st.SpaceShort)
+			}
+			if core := strings.Contains(st.SpaceShort, "最近一次备份没有开始"); core != (c.markerAgo > 0 && c.markerAgo < time.Hour) {
+				t.Fatalf("核心备份没开始的说法不对：%q", st.SpaceShort)
+			}
+			if full := strings.Contains(st.SpaceShort, "全量备份没有做"); full != c.fullShort {
+				t.Fatalf("全量没做的说法不对：%q", st.SpaceShort)
+			}
+			if bk := backupComponent(st); (bk.State == StateWarn) != (c.jump || c.short) {
+				t.Fatalf("组件状态 %s", bk.State)
+			}
+		})
 	}
 }

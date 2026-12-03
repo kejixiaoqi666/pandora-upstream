@@ -29,6 +29,7 @@ func providerAuditSnapshot(p providerRecord, extra map[string]any) map[string]an
 		"fee_percent":        p.FeePercent.StringFixed(2),
 		"enabled":            p.Enabled,
 		"accepting_new":      p.AcceptingNew,
+		"notify_domain":      p.NotifyDomain,
 	}
 	for k, v := range extra {
 		d[k] = v
@@ -49,6 +50,7 @@ func recordFromNormalized(code, adapter string, norm normalized, creds credentia
 		Methods:          norm.methods,
 		DefaultMethod:    norm.defaultMethod,
 		AllowPrivateHost: norm.allowPrivateHost,
+		NotifyDomain:     norm.notifyDomain,
 		MinAmount:        minAmt,
 		FeeFixed:         feeFixed,
 		FeePercent:       feePercent,
@@ -69,13 +71,22 @@ func trialBuildAdapter(s *Service, p providerRecord) error {
 	return errs.Invalid(map[string]string{field: "渠道配置校验未通过：" + msg})
 }
 
-// ListProviders 列出全部渠道及统计。
+// ListProviders 列出没删除的渠道及统计。
 func (s *Service) ListProviders(ctx context.Context) ([]ProviderView, error) {
+	return s.listProviders(ctx, false)
+}
+
+// DeletedProviders 列出已删除（软删）的渠道及统计，带删除时间与删除人邮箱（后台列表 deleted=1）。
+func (s *Service) DeletedProviders(ctx context.Context) ([]ProviderView, error) {
+	return s.listProviders(ctx, true)
+}
+
+func (s *Service) listProviders(ctx context.Context, deleted bool) ([]ProviderView, error) {
 	base, err := s.notifyBase(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.ListProviders(ctx)
+	rows, err := s.repo.ListProviders(ctx, deleted)
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +118,12 @@ func (s *Service) ListProviders(ctx context.Context) ([]ProviderView, error) {
 		}
 		out = append(out, v)
 	}
+	if err := s.fillSecretEditors(ctx, out); err != nil {
+		return nil, err
+	}
+	if err := s.fillProviderDeletedBy(ctx, rows, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -132,12 +149,21 @@ func (s *Service) buildProviderView(
 	var callbackURL string
 	if m.Adapter != AdapterOffline {
 		callbackURL = notifyURL(notifyBase, m.Code)
+		if m.NotifyDomain != "" {
+			callbackURL = notifyURL(m.NotifyDomain, m.Code)
+		}
 	}
+	// 凭据只在这里解封一次，往外只带商户号、两项密钥的末 4 位与修改记录；密钥明文不进 ProviderView。
+	// 解不开（密钥轮换后遗留等）时当没有，不让整个列表读失败
+	var merchantID string
 	var hasWebhookSecret bool
-	if m.Adapter == AdapterBTCPay {
-		creds, err := s.openCredentials(m.ID, m.CredentialsSealed)
-		if err == nil {
-			hasWebhookSecret = creds.WebhookSecret != ""
+	var keyInfo, hookInfo *SecretInfo
+	if m.Adapter != AdapterOffline {
+		if c, err := s.openCredentials(m.ID, m.CredentialsSealed); err == nil {
+			merchantID = c.MerchantID
+			hasWebhookSecret = c.WebhookSecret != ""
+			keyInfo = secretInfo(c.Key, c.KeyChangedAt, c.KeyChangedBy)
+			hookInfo = secretInfo(c.WebhookSecret, c.WebhookSecretChangedAt, c.WebhookSecretChangedBy)
 		}
 	}
 	return ProviderView{
@@ -158,10 +184,15 @@ func (s *Service) buildProviderView(
 		FeeFixed:         m.FeeFixed,
 		FeePercent:       m.FeePercent,
 		HasWebhookSecret: hasWebhookSecret,
+		Key:              keyInfo,
+		WebhookSecret:    hookInfo,
+		MerchantID:       merchantID,
 		NotifyURL:        callbackURL,
+		NotifyDomain:     m.NotifyDomain,
 		Today:            today,
 		SuccessRate24h:   rate,
 		LastCallbackAt:   last,
+		DeletedAt:        m.DeletedAt,
 	}, nil
 }
 
@@ -176,15 +207,16 @@ func (s *Service) CreateProvider(ctx context.Context, in CreateProviderInput) (P
 		fields["code"] = "offline 是系统内置渠道的编码"
 	}
 	if !slices.Contains(OnlineAdapters, adapter) {
-		fields["adapter"] = "只支持易支付（epay）、BTCPay（btcpay）、CoinPayments（coinpayments）"
+		fields["adapter"] = "只支持易支付（epay）、BTCPay（btcpay）、CoinPayments（coinpayments）、Coinbase Commerce（coinbase）"
 	}
-	if norm.merchantID == "" {
+	// Coinbase Commerce 没有商户号这个概念（只有 API Key 与 Webhook 密钥）
+	if norm.merchantID == "" && adapter != AdapterCoinbase {
 		fields["merchant_id"] = "必填"
 	}
 	if norm.key == "" {
 		fields["key"] = "必填"
 	}
-	if adapter == AdapterBTCPay && norm.webhookSecret == "" {
+	if (adapter == AdapterBTCPay || adapter == AdapterCoinbase) && norm.webhookSecret == "" {
 		fields["webhook_secret"] = "必填"
 	}
 	if len(fields) > 0 {
@@ -194,6 +226,7 @@ func (s *Service) CreateProvider(ctx context.Context, in CreateProviderInput) (P
 	if err := trialBuildAdapter(s, recordFromNormalized(code, adapter, norm, creds, true, false, norm.minAmount, norm.feeFixed, norm.feePercent)); err != nil {
 		return ProviderWriteResult{}, err
 	}
+	stampChanged(ctx, &creds, credentials{}, s.now())
 	var out ProviderWriteResult
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		id := uuid.Must(uuid.NewV7())
@@ -213,6 +246,7 @@ func (s *Service) CreateProvider(ctx context.Context, in CreateProviderInput) (P
 			Methods:           norm.methods,
 			DefaultMethod:     norm.defaultMethod,
 			AllowPrivateHost:  norm.allowPrivateHost,
+			NotifyDomain:      norm.notifyDomain,
 			MinAmount:         norm.minAmount,
 			FeeFixed:          norm.feeFixed,
 			FeePercent:        norm.feePercent,
@@ -221,7 +255,7 @@ func (s *Service) CreateProvider(ctx context.Context, in CreateProviderInput) (P
 		}
 		if err := s.repo.InsertProvider(ctx, p); err != nil {
 			if errors.Is(err, repo.ErrDuplicate) {
-				return errs.Newf(errs.Conflict, "渠道编码已存在，请换一个")
+				return errs.Newf(errs.Conflict, "渠道编码已存在（可能是已删除的渠道），请换一个")
 			}
 			return err
 		}
@@ -258,6 +292,9 @@ func (s *Service) UpdateProvider(ctx context.Context, code string, in ProviderSe
 		if !ok {
 			return errs.New(errs.NotFound)
 		}
+		if m.DeletedAt != nil {
+			return ErrProviderDeleted
+		}
 		if m.Code == OfflineProviderCode || m.Adapter == AdapterOffline {
 			return errs.Newf(errs.Conflict, "系统内置渠道不可编辑")
 		}
@@ -282,22 +319,7 @@ func (s *Service) UpdateProvider(ctx context.Context, code string, in ProviderSe
 		if norm.webhookSecret != "" {
 			creds.WebhookSecret = norm.webhookSecret
 		}
-		missing := map[string]string{}
-		// 改了站点地址必须重填密钥（同 settings 改 SMTP 服务器须重填口令）：查单时密钥以明文出现在发往该地址的 URL 里，
-		// 不能让只改地址的人把现有密钥带去别的站点
-		if norm.baseURL != before.BaseURL && norm.key == "" {
-			missing["key"] = "改了站点地址，需要重新填写密钥"
-		}
-		if creds.MerchantID == "" {
-			missing["merchant_id"] = "该渠道还没有商户号，需填写"
-		}
-		if creds.Key == "" {
-			missing["key"] = "该渠道还没有密钥，需填写"
-		}
-		if m.Adapter == AdapterBTCPay && creds.WebhookSecret == "" {
-			missing["webhook_secret"] = "该渠道还没有 Webhook 密钥，需填写"
-		}
-		if len(missing) > 0 {
+		if missing := missingCredentials(m.Adapter, before.BaseURL, norm, creds); len(missing) > 0 {
 			return errs.Invalid(missing)
 		}
 		minAmt := before.MinAmount
@@ -326,11 +348,13 @@ func (s *Service) UpdateProvider(ctx context.Context, code string, in ProviderSe
 			"methods":            norm.methods,
 			"default_method":     norm.defaultMethod,
 			"allow_private_host": norm.allowPrivateHost,
+			"notify_domain":      norm.notifyDomain,
 			"min_amount":         minAmt,
 			"fee_fixed":          feeFixed,
 			"fee_percent":        feePercent,
 		}
 		if credsChanged {
+			stampChanged(ctx, &creds, before.Creds, s.now())
 			sealed, err := s.sealCredentials(m.ID, creds)
 			if err != nil {
 				return errs.Wrap(errs.Internal, err)
@@ -375,6 +399,9 @@ func (s *Service) ToggleProvider(ctx context.Context, code string, enabled, acce
 		if !ok {
 			return errs.New(errs.NotFound)
 		}
+		if m.DeletedAt != nil {
+			return ErrProviderDeleted
+		}
 		before := map[string]any{"enabled": m.Enabled, "accepting_new": m.AcceptingNew}
 		if _, err := s.repo.UpdateProviderFields(ctx, m.ID, map[string]any{
 			"enabled":       enabled,
@@ -390,6 +417,45 @@ func (s *Service) ToggleProvider(ctx context.Context, code string, enabled, acce
 				"before": before,
 				"after":  map[string]any{"enabled": enabled, "accepting_new": acceptingNew},
 			},
+		})
+	})
+}
+
+// ReorderProviders 按给定的渠道代码顺序重排显示顺序（sort_order = 10、20、30…）。
+// 必须恰好是现有全部没删除的渠道各出现一次，列表已被别人改过（多了、少了）回 422，让前端刷新后再排。
+func (s *Service) ReorderProviders(ctx context.Context, codes []string) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		rows, err := s.repo.ListProviders(ctx, false)
+		if err != nil {
+			return err
+		}
+		byCode := make(map[string]model.Provider, len(rows))
+		for _, r := range rows {
+			byCode[r.Code] = r
+		}
+		seen := make(map[string]bool, len(codes))
+		for _, c := range codes {
+			if _, ok := byCode[c]; !ok || seen[c] {
+				return errs.Invalid(map[string]string{"codes": "渠道列表已变化，请刷新后再排序"})
+			}
+			seen[c] = true
+		}
+		if len(seen) != len(rows) {
+			return errs.Invalid(map[string]string{"codes": "渠道列表已变化，请刷新后再排序"})
+		}
+		before := make([]string, 0, len(rows))
+		for _, r := range rows {
+			before = append(before, r.Code)
+		}
+		for i, c := range codes {
+			if _, err := s.repo.UpdateProviderFields(ctx, byCode[c].ID, map[string]any{"sort_order": (i + 1) * 10}); err != nil {
+				return err
+			}
+		}
+		return s.audit.Write(ctx, auditsvc.Event{
+			Action:       "payment_provider.reorder",
+			ResourceType: "payment_provider",
+			Data:         map[string]any{"before": before, "after": codes},
 		})
 	})
 }

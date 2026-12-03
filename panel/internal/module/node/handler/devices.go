@@ -10,11 +10,11 @@ import (
 	"github.com/aegispanel/aegis/internal/pkg/route"
 )
 
-// registerDevices 注册设备数限制的后台路由：在线设备总览要登录；改判定策略影响全站能否连上，另要近期重认证。
+// registerDevices 注册设备数限制的后台路由：在线设备总览与改判定策略都只要登录。
 // /settings/device-limit 与 settings 模块的 /settings/site、notify 的 /settings/mail 都是静态段，gin 里并存不冲突。
 func (h *Handler) registerDevices(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/devices", k.RequireAuth, h.listDevices)
-	v1.POST("/settings/device-limit", k.RequireAuth, k.RecentReauth, h.setDevicePolicy)
+	v1.POST("/settings/device-limit", k.RequireAuth, h.setDevicePolicy)
 }
 
 type onlineDeviceResponse struct {

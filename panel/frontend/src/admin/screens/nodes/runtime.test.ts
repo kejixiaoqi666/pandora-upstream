@@ -4,11 +4,65 @@ import {
   CERT_WARN_DAYS,
   certBadge,
   certReasonText,
+  realityGroupName,
+  realityReasonText,
+  realitySummary,
   runState,
   runtimeReasonText,
   sameRunState,
   type RuntimeFields,
 } from './runtime'
+
+describe('realitySummary', () => {
+  const base = {
+    checked_at: '2026-11-10T04:00:00Z',
+    error_code: null,
+    tls13: true,
+    hybrid_ok: true,
+    group: 4588,
+    h2: true,
+    handshake_ms: 87,
+  }
+  const value = (rows: ReturnType<typeof realitySummary>, label: string) => rows.find((r) => r.label === label)?.value
+
+  it('没有结果时说明原因', () => {
+    const rows = realitySummary(null)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.muted).toBe(true)
+    expect(rows[0]!.hint).toContain('版本较旧')
+  })
+
+  it('支持后量子', () => {
+    const rows = realitySummary(base)
+    expect(value(rows, '后量子')).toBe('支持 X25519MLKEM768')
+    expect(value(rows, '站点选的组')).toContain('X25519MLKEM768')
+    expect(value(rows, 'HTTP/2')).toBe('支持')
+    expect(value(rows, '握手耗时')).toBe('87 毫秒')
+  })
+
+  it('不支持后量子时给出下一步', () => {
+    const rows = realitySummary({ ...base, hybrid_ok: false, group: 29 })
+    const pq = rows.find((r) => r.label === '后量子')!
+    expect(pq.value).toBe('不支持')
+    expect(pq.hint).toContain('换一个支持 X25519MLKEM768 的目标站')
+    expect(value(rows, '站点选的组')).toBe('X25519')
+  })
+
+  it('失败时只有时间与原因', () => {
+    const rows = realitySummary({ ...base, error_code: 'not_tls13', tls13: false })
+    expect(rows.map((r) => r.label)).toEqual(['检测时间', '结果'])
+    expect(value(rows, '结果')).toContain('TLS 1.3')
+  })
+
+  it('原因码与组号的中文', () => {
+    for (const code of ['dial_failed', 'tls_failed', 'not_tls13', 'timeout', 'unknown']) {
+      expect(realityReasonText(code)).not.toBe(code)
+    }
+    expect(realityReasonText('weird')).toBe('weird')
+    expect(realityGroupName(23)).toBe('编号 23')
+    expect(realityGroupName(0)).toBe('未知')
+  })
+})
 
 const base: RuntimeFields = {
   serving_status: 'active',
@@ -53,6 +107,18 @@ describe('runState', () => {
   it('shows the four states the design asks for', () => {
     expect(runState(base)).toEqual({ label: '运行中', tone: 'ok', detail: '' })
     expect(runState({ ...base, effective_state: 'pending' })?.label).toBe('待生效')
+    // 面板暂缓下发（phase=held）不是失败：黄色「暂缓下发」，详情给出卡在哪
+    expect(
+      runState({
+        ...base,
+        effective_state: 'pending',
+        last_apply_failure: { phase: 'held', detail: '域名表还没拿到；上次下载失败：数据源返回 HTTP 503', at: '2026-12-01T00:00:00Z' },
+      }),
+    ).toEqual({
+      label: '暂缓下发',
+      tone: 'warn',
+      detail: '域名表还没拿到；上次下载失败：数据源返回 HTTP 503。这期间照旧跑现有配置，数据备好后自动下发',
+    })
     expect(runState({ ...base, runtime_status: 'degraded', runtime_reason: 'serving_cached_config' })?.label).toBe('降级：用缓存服务')
     expect(runState({ ...base, runtime_status: 'degraded', runtime_reason: 'port_in_use:443/tcp:other' })).toEqual({
       label: '生效失败：端口 443/TCP 被本机其他服务占用',
@@ -106,6 +172,8 @@ describe('certReasonText', () => {
   it('maps known codes and passes through unknown', () => {
     expect(certReasonText('validation_failed')).toContain("Let's Encrypt")
     expect(certReasonText('rate_limited')).toContain('频率限制')
+    expect(certReasonText('dns_config_invalid')).toContain('DNS-01')
+    expect(certReasonText('dns_provider_failed')).toContain('托管商')
     expect(certReasonText('weird_code')).toBe('weird_code')
     expect(certReasonText(null)).toBe('')
   })

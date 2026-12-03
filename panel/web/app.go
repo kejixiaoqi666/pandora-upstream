@@ -11,12 +11,12 @@ import (
 // 仓库里只提交占位 index.html，保证没有 npm 的机器上 go build / go test 照常通过；
 // 发布包由 deploy/build-release.sh 先跑 make frontend-embed，占位页进不了发布物。
 //
-//go:embed all:admin all:portal
+//go:embed all:admin all:customer
 var appFS embed.FS
 
 var (
-	AdminApp  = mustSub("admin")
-	PortalApp = mustSub("portal")
+	AdminApp    = mustSub("admin")
+	CustomerApp = mustSub("customer")
 )
 
 func mustSub(dir string) fs.FS {

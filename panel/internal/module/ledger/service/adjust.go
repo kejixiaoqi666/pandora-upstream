@@ -79,7 +79,7 @@ func (s *Service) AdjustBalance(ctx context.Context, a Adjustment) (AdjustResult
 	}
 	var result AdjustResult
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
-		// 已注销账号只拒加钱：扣减照常放行（仍要原因、重认证、审计），用于线下退款后把剩下的余额冲平——
+		// 已注销账号只拒加钱：扣减照常放行（照常写审计），用于线下退款后把剩下的余额冲平——
 		// 注销前的余额、注销时释放的冻结、注销后转入的迟到付款都会留在这个账号上。
 		// 先于记账：identity 读时给用户行加共享锁，锁序与注销（用户行 → 订单 → 余额冻结）一致。
 		if a.Amount.IsPositive() {

@@ -9,7 +9,7 @@ package service
 //   - 池的用户组限定：poolAdmits（本文件，名单与线路都只经它判）；
 //   - 节点自身：名单按 repo.ServedOnServerCond，线路按 repo.DeliverableNodeCond，再按 preferFresh 分层。
 //
-// 节点池的状态（active / draining / disabled）不影响名单与线路，池状态只管「能不能再被绑进套餐」，
+// 权限组的状态（active / draining / disabled）不影响名单与线路，池状态只管「能不能再被绑进套餐」，
 // 已有绑定照常服务。要停一个池的服务，停用池里的节点或从套餐解绑。
 
 import (
@@ -66,7 +66,7 @@ var errDeliveryPortMissing = errs.Newf(errs.Unavailable, "节点下发依赖的�
 // 比后台列表的在线判定宽得多：它决定用户能不能拿到线路，误杀的代价是用户没得用，所以要保守。
 const HeartbeatFreshWindow = 10 * time.Minute
 
-// poolAdmits 是节点池「仅限用户组」的唯一判定：名单空 = 不限定；否则用户所在的组要在名单里。
+// poolAdmits 是权限组「仅限用户组」的唯一判定：名单空 = 不限定；否则用户所在的组要在名单里。
 // 默认组（userGroup 为 nil）的用户进不了任何限定了组的池。名单与线路都只经它判，不另写变体（SQL 里也不写）。
 func poolAdmits(poolGroups []uuid.UUID, userGroup *uuid.UUID) bool {
 	if len(poolGroups) == 0 {

@@ -8,7 +8,9 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"net/http"
@@ -238,7 +240,7 @@ func TestVLESSAdapterXHTTPH3Bridge(t *testing.T) {
 	_ = reserved.Close()
 
 	certPath, keyPath := testXHTTPServerCertFiles(t)
-	xhttpConfig, err := ParseXHTTPConfig(map[string]any{"path": "/xhttp"})
+	xhttpConfig, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,10 +302,7 @@ func TestVLESSAdapterXHTTPH3Bridge(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("upstream echo did not finish")
 	}
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil {
-		t.Fatal(err)
-	}
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(902))
 	if len(traffic) != 1 || traffic[0].ID != 902 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
 		t.Fatalf("traffic=%+v", traffic)
 	}
@@ -412,7 +411,10 @@ func TestVLESSAdapterRealityXHTTPH3Bridge(t *testing.T) {
 		t.Fatalf("proto=%s code=%d body=%q", resp.Proto, resp.StatusCode, body)
 	}
 	select {
-	case <-targetHandshake:
+	case err := <-targetHandshake:
+		if err != nil && !errors.Is(err, io.EOF) {
+			t.Fatalf("reality target handshake: %v", err)
+		}
 		// The REALITY handoff intentionally consumes the target server flight
 		// without completing the target-side TLS session; EOF here is expected.
 	case <-time.After(2 * time.Second):
@@ -423,10 +425,7 @@ func TestVLESSAdapterRealityXHTTPH3Bridge(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("reality vless h3 upstream echo did not finish")
 	}
-	traffic, err := adapter.SnapshotTraffic()
-	if err != nil {
-		t.Fatal(err)
-	}
+	traffic := waitTraffic(t, adapter.SnapshotTraffic, bothWays(907))
 	if len(traffic) != 1 || traffic[0].ID != 907 || traffic[0].Upload == 0 || traffic[0].Download == 0 {
 		t.Fatalf("traffic=%+v", traffic)
 	}
@@ -681,7 +680,7 @@ func TestVLESSAdapterXHTTPH1Bridge(t *testing.T) {
 	if err := adapter.AddUsers([]core.User{{ID: 77, UUID: id.String()}}); err != nil {
 		t.Fatal(err)
 	}
-	config, err := ParseXHTTPConfig(map[string]any{"path": "/xhttp"})
+	config, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -698,8 +697,8 @@ func TestVLESSAdapterXHTTPH1Bridge(t *testing.T) {
 		}
 	}()
 	adapter.plane = &vlessTestPlane{target: M.SocksaddrFromNet(upstream.Addr().(*net.TCPAddr)).Unwrap()}
-	server := XHTTPServer{Config: config, Handler: func(ctx context.Context, session XHTTPSession) error {
-		conn := newXHTTPDuplexConn(ctx, session.Body, session.Writer)
+	server := xhttp.Server{Config: config, Handler: func(ctx context.Context, session xhttp.Session) error {
+		conn := xhttp.NewDuplexConn(ctx, session.Body, session.Writer)
 		return adapter.handleConn(ctx, conn)
 	}}
 	header := make([]byte, 0, 64)

@@ -25,12 +25,13 @@ const (
 	captchaMaxBody     = 64 << 10
 )
 
-// 人机验证的 action：前端 getToken(action) 传同一个值（src/portal/AuthPage.tsx、PasswordReset.tsx、MailLinkLogin.tsx）；
-// reCAPTCHA v3 的令牌带回 action，服务端要求与调用点一致，别的页面、别的动作拿到的令牌不能挪来用。
+// 人机验证的 action：前端 getToken(action) 传同一个值（src/customer/AuthPage.tsx、PasswordReset.tsx、MailLinkLogin.tsx、
+// src/admin/LoginPage.tsx）；reCAPTCHA v3 的令牌带回 action，服务端要求与调用点一致，别的页面、别的动作拿到的令牌不能挪来用。
 const (
 	captchaActionRegister      = "register"
 	captchaActionPasswordReset = "password_reset"
 	captchaActionMailLogin     = "mail_login"
+	captchaActionLogin         = "login"
 )
 
 type captchaVerifier struct {
@@ -78,7 +79,15 @@ func captchaHost(raw string) string {
 // 服务商回的 hostname 必须是本站某个根地址的主机名（Google 与 Cloudflare 的文档都要求服务端比对）；
 // 对外地址没配好（取不到主机名）时一律按服务不可用处理，不放行。
 func (v *captchaVerifier) verify(ctx context.Context, cfg settingssvc.Signup, token, action string) error {
-	if cfg.CaptchaProvider == "" {
+	if !cfg.CaptchaRequired() {
+		return nil
+	}
+	return v.verifyToken(ctx, cfg, token, action)
+}
+
+// verifyToken 向服务商核对令牌：不看「触发方式」，只要开了人机验证（provider 非空）就核对。防御中心的挑战接口用它。
+func (v *captchaVerifier) verifyToken(ctx context.Context, cfg settingssvc.Signup, token, action string) error {
+	if !cfg.CaptchaEnabled() {
 		return nil
 	}
 	hosts := v.expectedHosts(ctx)
@@ -163,8 +172,8 @@ func (v *captchaVerifier) verify(ctx context.Context, cfg settingssvc.Signup, to
 	return nil
 }
 
-// VerifyCaptcha 按注册与登录设置校验人机验证令牌（没开直接通过）。给 auth 的邮件链接登录第 1 步用（action 为 mail_login），
-// 与注册、找回同一套校验与文案。
+// VerifyCaptcha 按注册与登录设置校验人机验证令牌（没开直接通过）。给 auth 的邮件链接登录第 1 步（action 为 mail_login）
+// 与口令登录（用户端与后台，action 为 login）用，与注册、找回同一套校验与文案。
 func (s *Service) VerifyCaptcha(ctx context.Context, token, action string) error {
 	cfg, err := s.settings.Signup(ctx)
 	if err != nil {
@@ -176,10 +185,37 @@ func (s *Service) VerifyCaptcha(ctx context.Context, token, action string) error
 // CaptchaActionMailLogin 是邮件链接登录第 1 步的人机验证 action（auth 调 VerifyCaptcha 时传它）。
 const CaptchaActionMailLogin = captchaActionMailLogin
 
+// CaptchaActionLogin 是口令登录的人机验证 action（auth 的 LoginWithCaptcha 传它）。
+const CaptchaActionLogin = captchaActionLogin
+
 func errCaptchaFailed() error {
 	return errs.Invalid(map[string]string{"captcha": "人机验证未通过，请重试"})
 }
 
 func errCaptchaUnavailable() error {
 	return errs.Invalid(map[string]string{"captcha": "人机验证服务暂时连不上，请稍后再试"})
+}
+
+// CaptchaActionGuard 是防御中心挑战（异常来源先过人机验证）的 action：前端 getToken 传同一个值。
+const CaptchaActionGuard = "guard_challenge"
+
+// ChallengeConfig 给防御中心：人机验证有没有开（provider、site key、secret 都齐）；开了返回前端要渲染的 provider 与 site key。
+func (s *Service) ChallengeConfig(ctx context.Context) (provider, siteKey string, ok bool, err error) {
+	cfg, err := s.settings.Signup(ctx)
+	if err != nil {
+		return "", "", false, err
+	}
+	if !cfg.CaptchaEnabled() || cfg.CaptchaSiteKey == "" || cfg.CaptchaSecret == "" {
+		return "", "", false, nil
+	}
+	return cfg.CaptchaProvider, cfg.CaptchaSiteKey, true, nil
+}
+
+// VerifyChallenge 核对挑战令牌：与口令登录等入口同一套服务商校验，但不看触发方式（「只在异常来源上验证」时平时的入口不验，挑战必须验）。
+func (s *Service) VerifyChallenge(ctx context.Context, token string) error {
+	cfg, err := s.settings.Signup(ctx)
+	if err != nil {
+		return err
+	}
+	return s.captcha.verifyToken(ctx, cfg, token, CaptchaActionGuard)
 }

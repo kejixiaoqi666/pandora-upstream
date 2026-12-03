@@ -54,6 +54,13 @@ func marshalJuicityPacket(target juicityAddress, payload []byte) []byte {
 // startJuicityLoopback 起一个回显数据面的 Juicity 入站，返回已认证的 QUIC 客户端。
 func startJuicityLoopback(t *testing.T, userID string, id int64) (*juicityAdapter, *quic.Conn) {
 	t.Helper()
+	return startJuicityLoopbackUser(t, core.User{ID: id, UUID: userID})
+}
+
+// startJuicityLoopbackUser 同上，用户记录（含限速）由调用方给。
+func startJuicityLoopbackUser(t *testing.T, user core.User) (*juicityAdapter, *quic.Conn) {
+	t.Helper()
+	userID := user.UUID
 	certPath, keyPath := testXHTTPServerCertFiles(t)
 	probe, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -75,9 +82,17 @@ func startJuicityLoopback(t *testing.T, userID string, id int64) (*juicityAdapte
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = adapter.Close() })
-	if err := adapter.AddUsers([]core.User{{ID: id, UUID: userID}}); err != nil {
+	if err := adapter.AddUsers([]core.User{user}); err != nil {
 		t.Fatal(err)
 	}
+	return adapter, dialJuicityClient(t, port, userID)
+}
+
+// dialJuicityClient 连上本机端口 port 的 Juicity 入站并以 userID 认证，返回 QUIC 连接。
+func dialJuicityClient(t *testing.T, port int, userID string) *quic.Conn {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 	client, err := quic.DialAddr(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), &tls.Config{
 		InsecureSkipVerify: true, MinVersion: tls.VersionTLS13, NextProtos: []string{"h3"}, ServerName: "localhost",
 	}, &quic.Config{HandshakeIdleTimeout: 5 * time.Second})
@@ -99,7 +114,7 @@ func startJuicityLoopback(t *testing.T, userID string, id int64) (*juicityAdapte
 		t.Fatal(err)
 	}
 	_ = auth.Close()
-	return adapter, client
+	return client
 }
 
 func openJuicityUDPStream(t *testing.T, client *quic.Conn) *quic.Stream {
@@ -119,12 +134,12 @@ func openJuicityUDPStream(t *testing.T, client *quic.Conn) *quic.Stream {
 func TestJuicityUDPResolveCachedPerRoute(t *testing.T) {
 	var resolves atomic.Int32
 	old := juicityResolveUDP
-	juicityResolveUDP = func(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr, error) {
+	juicityResolveUDP = func(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (net.Addr, error) {
 		resolves.Add(1)
 		if destination.IsDomain() {
 			return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(destination.Port)}, nil
 		}
-		return resolveUDPAddr(ctx, destination)
+		return resolveUDPAddr(ctx, upstream, destination)
 	}
 	t.Cleanup(func() { juicityResolveUDP = old })
 	_, client := startJuicityLoopback(t, "0d6c5a8e-3a7b-4f1e-9c2d-5b8a7e6f4d31", 9201)
@@ -280,9 +295,9 @@ func TestJuicityUDPRouteIdleReclaim(t *testing.T) {
 	setJuicityUDPIdleTimeout(t, 300*time.Millisecond)
 	var resolves atomic.Int32
 	old := juicityResolveUDP
-	juicityResolveUDP = func(ctx context.Context, destination M.Socksaddr) (*net.UDPAddr, error) {
+	juicityResolveUDP = func(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (net.Addr, error) {
 		resolves.Add(1)
-		return resolveUDPAddr(ctx, destination)
+		return resolveUDPAddr(ctx, upstream, destination)
 	}
 	t.Cleanup(func() { juicityResolveUDP = old })
 	const userID = 9203

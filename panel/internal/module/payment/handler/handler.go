@@ -1,4 +1,4 @@
-// Package handler 是 payment 模块的 HTTP 层：门户支付方式与渠道回调、后台渠道与挂账。
+// Package handler 是 payment 模块的 HTTP 层：用户端支付方式与渠道回调、后台渠道与挂账。
 package handler
 
 import (
@@ -20,11 +20,17 @@ type Service interface {
 	SetPaymentSettings(ctx context.Context, notifyBaseURL string) error
 	HandleWebhook(ctx context.Context, code string, in provider.Inbound) (provider.AckOutput, error)
 	ListProviders(ctx context.Context) ([]service.ProviderView, error)
+	DeletedProviders(ctx context.Context) ([]service.ProviderView, error)
+	DeleteProvider(ctx context.Context, code string) (string, error)
+	PreviewDeleteProvider(ctx context.Context, code string) (service.ProviderDeletePreview, error)
 	CreateProvider(ctx context.Context, in service.CreateProviderInput) (service.ProviderWriteResult, error)
 	UpdateProvider(ctx context.Context, code string, in service.ProviderSettings) (service.ProviderWriteResult, error)
 	ToggleProvider(ctx context.Context, code string, enabled, acceptingNew bool) error
+	ReorderProviders(ctx context.Context, codes []string) error
+	TestProvider(ctx context.Context, code string, in *service.ProviderSettings) (service.ProviderTestResult, error)
 	ListLatePayments(ctx context.Context, status string, limit, offset int) (service.LateList, error)
 	ApplyLatePayment(ctx context.Context, caseID uuid.UUID, reason string) (uuid.UUID, error)
+	MarkLateRefunded(ctx context.Context, caseID uuid.UUID, reason string) (uuid.UUID, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -49,10 +55,16 @@ const CreateProviderScope = "payment_provider_create"
 // UpdateProviderScope 是编辑渠道的幂等作用域。
 const UpdateProviderScope = "payment_provider_update"
 
+// DeleteProviderScope 是删除支付渠道的幂等作用域。
+const DeleteProviderScope = "payment_provider_delete"
+
 // ApplyLateScope 是挂账转入余额的幂等作用域。
 const ApplyLateScope = "late_payment_apply"
 
-// RegisterPublic 注册门户路由。
+// RefundLateScope 是挂账标记渠道已原路退款的幂等作用域。
+const RefundLateScope = "late_payment_refund"
+
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/payment-methods", k.RequireAuth, h.paymentMethods)
 	v1.GET("/webhooks/payments/:provider", h.paymentWebhook)
@@ -62,11 +74,16 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 // RegisterAdmin 注册后台路由。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/payment-providers", k.RequireAuth, h.listProviders)
-	v1.POST("/payment-providers/:code/toggle", k.RequireAuth, k.RecentReauth, h.toggleProvider)
-	v1.POST("/payment-providers", k.RequireAuth, k.RecentReauth, k.Idempotency(CreateProviderScope), h.createProvider)
-	v1.PUT("/payment-providers/:code", k.RequireAuth, k.RecentReauth, k.Idempotency(UpdateProviderScope), h.updateProvider)
+	v1.POST("/payment-providers/:code/toggle", k.RequireAuth, h.toggleProvider)
+	v1.POST("/payment-providers/order", k.RequireAuth, h.reorderProviders)
+	v1.POST("/payment-providers", k.RequireAuth, k.Idempotency(CreateProviderScope), h.createProvider)
+	v1.PUT("/payment-providers/:code", k.RequireAuth, k.Idempotency(UpdateProviderScope), h.updateProvider)
+	v1.POST("/payment-providers/:code/test", k.RequireAuth, h.testProvider)
+	v1.DELETE("/payment-providers/:code", k.RequireAuth, k.Idempotency(DeleteProviderScope), h.deleteProvider)
+	v1.GET("/payment-providers/:code/delete-preview", k.RequireAuth, h.providerDeletePreview)
 	v1.GET("/late-payments", k.RequireAuth, h.listLatePayments)
-	v1.POST("/late-payments/:id/apply-to-balance", k.RequireAuth, k.RecentReauth, k.Idempotency(ApplyLateScope), h.applyLatePayment)
+	v1.POST("/late-payments/:id/apply-to-balance", k.RequireAuth, k.Idempotency(ApplyLateScope), h.applyLatePayment)
+	v1.POST("/late-payments/:id/mark-refunded", k.RequireAuth, k.Idempotency(RefundLateScope), h.markLateRefunded)
 	v1.GET("/payment-settings", k.RequireAuth, h.getPaymentSettings)
-	v1.PUT("/payment-settings", k.RequireAuth, k.RecentReauth, h.putPaymentSettings)
+	v1.PUT("/payment-settings", k.RequireAuth, h.putPaymentSettings)
 }

@@ -1,8 +1,11 @@
 package geoip
 
 import (
+	"encoding/binary"
 	"errors"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/hashicorp/golang-lru/v2/expirable"
@@ -33,15 +36,18 @@ func TestParseRegionFillsDisplayAndDropsZeroSegments(t *testing.T) {
 
 func TestClassifyNetworkKind(t *testing.T) {
 	cases := map[string]NetworkKind{
-		"电信":         KindResidential,
-		"联通":         KindResidential,
-		"中国教育网":      KindEducation,
-		"阿里云":        KindDatacenter,
-		"华为":         KindUnknown, // 只写「华为」判不出是不是云，不硬猜
-		"华为云":        KindDatacenter,
-		"Google LLC": KindDatacenter,
-		"移动":         KindMobile,
-		"":           KindUnknown,
+		"电信":          KindResidential,
+		"联通":          KindResidential,
+		"中国教育网":       KindEducation,
+		"阿里云":         KindDatacenter,
+		"华为":          KindUnknown, // 只写「华为」判不出是不是云，不硬猜
+		"华为云":         KindDatacenter,
+		"阿里":          KindDatacenter, // ip2region 里阿里香港等段 ISP 只写「阿里」
+		"腾讯":          KindDatacenter,
+		"netcup GmbH": KindDatacenter,
+		"Google LLC":  KindDatacenter,
+		"移动":          KindMobile,
+		"":            KindUnknown,
 	}
 	for isp, want := range cases {
 		if got := classify(isp); got != want {
@@ -114,5 +120,30 @@ func TestResolverCacheLRUEviction(t *testing.T) {
 	got := r.Lookup("198.51.100.3")
 	if got.Display != loc3.Display {
 		t.Fatalf("Lookup 应命中缓存，得到 %+v，期望 %+v", got, loc3)
+	}
+}
+
+// xdb 文件头第 4～7 字节（小端）是生成时间；Versions 把它和外部库日期一起列出。
+func TestVersionsReadXdbHeader(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "v4.xdb")
+	hdr := make([]byte, 256)
+	binary.LittleEndian.PutUint32(hdr[4:], 1786003226) // 2026-08-06 08:00:26 UTC
+	if err := os.WriteFile(p, hdr, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := xdbBuilt(p); got != 1786003226 {
+		t.Fatalf("xdbBuilt=%d", got)
+	}
+	if got := xdbBuilt(filepath.Join(t.TempDir(), "nope.xdb")); got != 0 {
+		t.Fatalf("文件不存在应为 0：%d", got)
+	}
+	r := &Resolver{}
+	r.v4Built.Store(1786003226)
+	vs := r.Versions()
+	if len(vs) != 1 || vs[0].Name != "ip2region IPv4 库" || vs[0].BuiltAt.Format("2006-01-02") != "2026-08-06" {
+		t.Fatalf("Versions=%+v", vs)
+	}
+	if (*Resolver)(nil).Versions() != nil {
+		t.Fatal("nil Resolver 应返回 nil")
 	}
 }

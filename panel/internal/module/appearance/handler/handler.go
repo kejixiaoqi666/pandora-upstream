@@ -1,4 +1,4 @@
-// Package handler 是 appearance 模块的 HTTP 层：后台主题与插槽、门户外观。
+// Package handler 是 appearance 模块的 HTTP 层：后台主题与插槽、用户端外观。
 package handler
 
 import (
@@ -37,17 +37,17 @@ type Handler struct{ svc Service }
 // New 构造 Handler。
 func New(svc Service) *Handler { return &Handler{svc: svc} }
 
-// RegisterAdmin 注册后台主题与插槽路由（写操作要重认证）。
+// RegisterAdmin 注册后台主题与插槽路由（都只要登录）。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/themes", k.RequireAuth, h.listThemes)
-	v1.POST("/themes", k.RequireAuth, k.RecentReauth, k.Idempotency(ScopeThemeSave), h.saveTheme)
-	v1.POST("/themes/:code/activate", k.RequireAuth, k.RecentReauth, h.activateTheme)
-	v1.DELETE("/themes/:code", k.RequireAuth, k.RecentReauth, h.deleteTheme)
+	v1.POST("/themes", k.RequireAuth, k.Idempotency(ScopeThemeSave), h.saveTheme)
+	v1.POST("/themes/:code/activate", k.RequireAuth, h.activateTheme)
+	v1.DELETE("/themes/:code", k.RequireAuth, h.deleteTheme)
 	v1.GET("/slots", k.RequireAuth, h.listSlots)
-	v1.POST("/slots/:key", k.RequireAuth, k.RecentReauth, k.Idempotency(ScopeSlotSave), h.saveSlot)
+	v1.POST("/slots/:key", k.RequireAuth, k.Idempotency(ScopeSlotSave), h.saveSlot)
 }
 
-// RegisterPublic 注册门户外观（登录页也要按主题渲染，免登录）。
+// RegisterPublic 注册用户端外观（登录页也要按主题渲染，免登录）。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, _ route.Kit) {
 	v1.GET("/appearance", h.publicAppearance)
 }

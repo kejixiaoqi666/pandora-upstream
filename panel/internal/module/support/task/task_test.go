@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/hibiken/asynq"
+
+	"github.com/aegispanel/aegis/internal/module/support/service"
 )
 
 type fakeService struct {
@@ -17,6 +19,8 @@ type fakeService struct {
 	autoCloseN     int
 	autoCloseErr   error
 	autoCloseCalls int
+	sweepCalls     int
+	sweepErr       error
 }
 
 func (f *fakeService) EscalateOverdueScheduled(_ context.Context) (int, error) {
@@ -28,6 +32,22 @@ func (f *fakeService) EscalateOverdueScheduled(_ context.Context) (int, error) {
 func (f *fakeService) AutoCloseScheduled(_ context.Context) (int, error) {
 	f.autoCloseCalls++
 	return f.autoCloseN, f.autoCloseErr
+}
+
+func (f *fakeService) SweepAttachments(context.Context) (service.SweepResult, error) {
+	f.sweepCalls++
+	return service.SweepResult{Resolved: 1}, f.sweepErr
+}
+
+func TestSweepAttachments(t *testing.T) {
+	fs := &fakeService{}
+	if err := New(fs).sweepAttachments(context.Background(), asynq.NewTask(TypeAttachmentsSweep, nil)); err != nil || fs.sweepCalls != 1 {
+		t.Fatalf("sweep: %v calls=%d", err, fs.sweepCalls)
+	}
+	fs.sweepErr = errors.New("db down")
+	if err := New(fs).sweepAttachments(context.Background(), asynq.NewTask(TypeAttachmentsSweep, nil)); err == nil {
+		t.Fatal("期望返回错误")
+	}
 }
 
 func TestEscalateCallsServiceWithoutReply(t *testing.T) {
@@ -49,7 +69,7 @@ func TestEscalateError(t *testing.T) {
 
 func TestPeriodic(t *testing.T) {
 	ps := New(&fakeService{}).Periodic()
-	if len(ps) != 2 {
+	if len(ps) != 3 {
 		t.Fatalf("periodic %d", len(ps))
 	}
 	p0 := ps[0]
@@ -59,6 +79,9 @@ func TestPeriodic(t *testing.T) {
 	p1 := ps[1]
 	if p1.Cronspec != "2-59/10 * * * *" || p1.Type != TypeAutoClose {
 		t.Fatalf("periodic[1] %+v", p1)
+	}
+	if p2 := ps[2]; p2.Cronspec != "7-59/10 * * * *" || p2.Type != TypeAttachmentsSweep {
+		t.Fatalf("periodic[2] %+v", p2)
 	}
 	if escalateTimeout != 30*time.Second {
 		t.Fatalf("timeout %v", escalateTimeout)

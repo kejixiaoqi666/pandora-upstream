@@ -29,6 +29,7 @@ const (
 	TopicNodes         = "nodes.changed"
 	TopicAnnouncements = "announcements.changed"
 	TopicSwitches      = "switches.changed"
+	TopicAlerts        = "alerts.changed"
 )
 
 // topicSessionRevoked 只在 Hub 与 SSE 循环之间用，不发给浏览器。
@@ -41,7 +42,7 @@ const (
 	OpDelete = "DELETE"
 )
 
-// ChannelPublic 是门户公共频道。
+// ChannelPublic 是用户端公共频道。
 func ChannelPublic() string { return "rt:public" }
 
 // ChannelAdmin 是管理端频道：每一条变更都会额外抄送一份。

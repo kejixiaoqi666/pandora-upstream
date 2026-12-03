@@ -1,4 +1,4 @@
-// Package task 是 subscription 模块的 asynq 任务：订阅到期、配额周期滚动、拉取日志的保留期清理。
+// Package task 是 subscription 模块的 asynq 任务：订阅到期、配额周期滚动、拉取日志的保留期清理、独立节点授权到期。
 package task
 
 import (
@@ -18,6 +18,9 @@ const (
 	TypeExpire            = "subscription:expire"
 	TypeRollQuota         = "subscription:roll_quota"
 	TypeRetentionFetchLog = "retention:subscription_fetch_log"
+	// TypeGrantExpire 是独立节点授权到期巡检：把到期的有效授权翻成 expired 并推进名单纪元（每分钟）。
+	// 类型名沿用迁来之前的 node:grant_expire（2026-11-12 由 node 迁来），调度不变。
+	TypeGrantExpire = "node:grant_expire"
 )
 
 const (
@@ -33,6 +36,11 @@ type Service interface {
 	ExpireDue(ctx context.Context) (service.ExpireStats, error)
 	RollQuotas(ctx context.Context) (service.RollStats, error)
 	PurgeFetchLogs(ctx context.Context, limit int) (int64, error)
+	PurgeUsageDaily(ctx context.Context, limit int) (int64, error)
+	// ExpireNodeGrants：把到期的独立节点授权翻成 expired，翻了就推进名单纪元；返回翻了几条。
+	ExpireNodeGrants(ctx context.Context) (int64, error)
+	// RollGrantTraffic：把本期已结束的独立节点流量按购买日清零（00183）；返回清了几条。
+	RollGrantTraffic(ctx context.Context) (int, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -49,9 +57,10 @@ func (m *Module) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TypeExpire, m.expire)
 	mux.HandleFunc(TypeRollQuota, m.rollQuota)
 	mux.HandleFunc(TypeRetentionFetchLog, m.retention)
+	mux.HandleFunc(TypeGrantExpire, m.grantExpire)
 }
 
-// Periodic 声明订阅到期（每分钟）、配额滚动（每 10 分钟）与拉取日志保留期清理（每天凌晨）。
+// Periodic 声明订阅到期（每分钟）、配额滚动（每 10 分钟）、拉取日志保留期清理（每天凌晨）与独立节点授权到期（每分钟）。
 // 周期任务不重试（下一轮就是重试），Unique 略短于周期防叠跑。
 func (m *Module) Periodic() []jobs.Periodic {
 	return []jobs.Periodic{
@@ -86,7 +95,32 @@ func (m *Module) Periodic() []jobs.Periodic {
 				asynq.Unique(23 * time.Hour),
 			},
 		},
+		{
+			Cronspec: "@every 1m",
+			Type:     TypeGrantExpire,
+			Opts: []asynq.Option{
+				asynq.Queue("low"),
+				asynq.MaxRetry(0),
+				asynq.Timeout(30 * time.Second),
+				asynq.Unique(50 * time.Second),
+			},
+		},
 	}
+}
+
+// grantExpire 把到期的独立节点授权翻成 expired，再把本期已结束的独立节点流量清零；出错原样包装返回（下一分钟再来）。
+func (m *Module) grantExpire(ctx context.Context, _ *asynq.Task) error {
+	if _, err := m.svc.ExpireNodeGrants(ctx); err != nil {
+		return fmt.Errorf("独立节点授权到期巡检: %w", err)
+	}
+	n, err := m.svc.RollGrantTraffic(ctx)
+	if err != nil {
+		return fmt.Errorf("独立节点流量清零: %w", err)
+	}
+	if n > 0 {
+		plog.From(ctx).Info("node grant traffic rolled", zap.Int("rolled", n))
+	}
+	return nil
 }
 
 func (m *Module) expire(ctx context.Context, _ *asynq.Task) error {
@@ -128,6 +162,10 @@ func (m *Module) retention(ctx context.Context, _ *asynq.Task) error {
 	if err != nil {
 		return fmt.Errorf("拉取日志保留期清理: %w", err)
 	}
-	plog.From(ctx).Info("subscription fetch log retention done", zap.Int64("deleted", total))
+	usage, err := jobs.PurgeInBatches(ctx, purgeBatch, maxPurgeBatches, m.svc.PurgeUsageDaily)
+	if err != nil {
+		return fmt.Errorf("每订阅每天用量保留期清理: %w", err)
+	}
+	plog.From(ctx).Info("subscription fetch log retention done", zap.Int64("deleted", total), zap.Int64("usage_daily_deleted", usage))
 	return nil
 }

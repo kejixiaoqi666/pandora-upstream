@@ -2,6 +2,8 @@ package ratelimit
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,9 +11,12 @@ import (
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
+	plog "github.com/aegispanel/aegis/internal/pkg/log"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func testRedis(t *testing.T) (*miniredis.Miniredis, *redis.Client) {
@@ -190,5 +195,225 @@ func TestFixedWindowRedisDown(t *testing.T) {
 	err := lim.Allow(context.Background(), FixedWindow("fw", 1, time.Hour).StrictMode(), "k")
 	if err == nil || errs.As(err).Code != errs.Unavailable {
 		t.Fatalf("严格应回 Unavailable: %v", err)
+	}
+}
+
+func TestCanceledAllowDoesNotFallback(t *testing.T) {
+	_, rdb := testRedis(t)
+	lim := New(rdb)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	for _, rule := range []Rule{
+		PerMinute("canceled_gcra", 1),
+		FixedWindow("canceled_fixed", 1, time.Minute),
+	} {
+		err := lim.Allow(ctx, rule, "key")
+		if err == nil {
+			t.Fatalf("%s: canceled request must not fall through", rule.Name)
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("%s: error=%v must preserve context.Canceled", rule.Name, err)
+		}
+		if got := errs.As(err).Code; got != errs.Unavailable {
+			t.Fatalf("%s: code=%s, want %s", rule.Name, got, errs.Unavailable)
+		}
+	}
+}
+
+func TestCanceledMiddlewareStopsRemainingDimensions(t *testing.T) {
+	_, rdb := testRedis(t)
+	lim := New(rdb)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	secondKeyCalls := 0
+	h := lim.Middleware(
+		Dimension{Rule: PerMinute("canceled_first", 1), Key: func(*gin.Context) (string, bool) {
+			return "first", true
+		}},
+		Dimension{Rule: PerMinute("canceled_second", 1), Key: func(*gin.Context) (string, bool) {
+			secondKeyCalls++
+			return "second", true
+		}},
+	)
+
+	e := gin.New()
+	e.Use(httpx.Errors(), h)
+	handlerCalled := false
+	e.GET("/x", func(c *gin.Context) {
+		handlerCalled = true
+		c.Status(http.StatusNoContent)
+	})
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/x", nil).WithContext(ctx)
+	e.ServeHTTP(w, req)
+
+	if handlerCalled {
+		t.Fatal("canceled request must not reach handler")
+	}
+	if secondKeyCalls != 0 {
+		t.Fatalf("second dimension key called %d times", secondKeyCalls)
+	}
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d, want 503", w.Code)
+	}
+}
+
+// scriptedHook 让每条 Redis 命令按剧本返回：先计数，cancel 非空时先取消 ctx（模拟命令执行中请求被取消），再返回 err。
+type scriptedHook struct {
+	err    error
+	cancel context.CancelFunc
+	calls  *int
+}
+
+func (h scriptedHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (h scriptedHook) ProcessHook(redis.ProcessHook) redis.ProcessHook {
+	return func(context.Context, redis.Cmder) error {
+		*h.calls++
+		if h.cancel != nil {
+			h.cancel()
+		}
+		return h.err
+	}
+}
+
+func (h scriptedHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+// policyRules 返回两种形状的规则（GCRA、固定窗口），strict 为真时都是严格规则。
+func policyRules(strict bool) []Rule {
+	rules := []Rule{PerMinute("policy_gcra", 1), FixedWindow("policy_fixed", 1, time.Minute)}
+	if strict {
+		for i := range rules {
+			rules[i] = rules[i].StrictMode()
+		}
+	}
+	return rules
+}
+
+// 只有「请求已被客户端取消」才不走 Redis 故障策略；请求到期、请求没取消而依赖报取消，
+// 普通规则照旧放行并告警，严格规则照旧拒绝。
+func TestContextErrorsFollowRedisFailurePolicy(t *testing.T) {
+	const warnMsg = "限流 Redis 不可用，非严格模式放行"
+	cases := []struct {
+		name         string
+		newCtx       func(context.Context) (context.Context, context.CancelFunc)
+		hookErr      error
+		cancelInCall bool
+		wantCalls    int
+		clientCancel bool
+	}{
+		{
+			name: "请求已取消",
+			newCtx: func(base context.Context) (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithCancel(base)
+				cancel()
+				return ctx, cancel
+			},
+			hookErr:      context.Canceled,
+			wantCalls:    0,
+			clientCancel: true,
+		},
+		{
+			name:         "命令执行中请求被取消",
+			newCtx:       func(base context.Context) (context.Context, context.CancelFunc) { return context.WithCancel(base) },
+			hookErr:      fmt.Errorf("redis: %w", context.Canceled),
+			cancelInCall: true,
+			wantCalls:    1,
+			clientCancel: true,
+		},
+		{
+			name: "请求已到期",
+			newCtx: func(base context.Context) (context.Context, context.CancelFunc) {
+				return context.WithDeadline(base, time.Now().Add(-time.Second))
+			},
+			hookErr:   fmt.Errorf("redis: %w", context.DeadlineExceeded),
+			wantCalls: 1,
+		},
+		{
+			name:      "请求没取消而依赖报取消",
+			newCtx:    func(base context.Context) (context.Context, context.CancelFunc) { return context.WithCancel(base) },
+			hookErr:   context.Canceled,
+			wantCalls: 1,
+		},
+	}
+	for _, tc := range cases {
+		for _, strict := range []bool{false, true} {
+			for _, rule := range policyRules(strict) {
+				t.Run(fmt.Sprintf("%s/%s/strict=%v", tc.name, rule.Name, strict), func(t *testing.T) {
+					core, logs := observer.New(zap.WarnLevel)
+					ctx, cancel := tc.newCtx(plog.With(context.Background(), zap.New(core)))
+					defer cancel()
+					hook := scriptedHook{err: tc.hookErr, calls: new(int)}
+					if tc.cancelInCall {
+						hook.cancel = cancel
+					}
+					_, rdb := testRedis(t)
+					rdb.AddHook(hook)
+
+					err := New(rdb).Allow(ctx, rule, "k")
+
+					if *hook.calls != tc.wantCalls {
+						t.Fatalf("Redis 调用 %d 次，想要 %d 次", *hook.calls, tc.wantCalls)
+					}
+					warns := logs.FilterMessage(warnMsg).Len()
+					switch {
+					case tc.clientCancel:
+						if err == nil || !errors.Is(err, context.Canceled) || errs.As(err).Code != errs.Unavailable {
+							t.Fatalf("客户端取消应回 Unavailable 并保留 context.Canceled: %v", err)
+						}
+						if warns != 0 {
+							t.Fatalf("客户端取消不该告警，得到 %d 条", warns)
+						}
+					case strict:
+						if err == nil || !errors.Is(err, tc.hookErr) || errs.As(err).Code != errs.Unavailable {
+							t.Fatalf("严格规则应回 Unavailable 并保留原错误: %v", err)
+						}
+						if warns != 0 {
+							t.Fatalf("严格规则拒绝时不走放行告警，得到 %d 条", warns)
+						}
+					default:
+						if err != nil {
+							t.Fatalf("普通规则应放行: %v", err)
+						}
+						if warns != 1 {
+							t.Fatalf("普通规则放行时应告警 1 条，得到 %d 条", warns)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// Redis 断了时普通规则的放行要计数（系统状态页据此显示降级），严格规则拒绝、正常判定都不算。
+func TestRedisDownFallbacksCounted(t *testing.T) {
+	mr, rdb := testRedis(t)
+	lim := New(rdb)
+	ctx := context.Background()
+
+	if err := lim.Allow(ctx, PerMinute("ok", 5), "x"); err != nil {
+		t.Fatal(err)
+	}
+	if n, last := lim.Fallbacks(); n != 0 || !last.IsZero() {
+		t.Fatalf("Redis 正常时不该计数：%d %v", n, last)
+	}
+
+	mr.Close()
+	_ = lim.Allow(ctx, PerMinute("strict", 1).StrictMode(), "x")
+	if n, _ := lim.Fallbacks(); n != 0 {
+		t.Fatalf("严格规则拒绝不算放行：%d", n)
+	}
+	before := time.Now()
+	_ = lim.Allow(ctx, PerMinute("loose", 1), "x")
+	_ = lim.Allow(ctx, FixedWindow("fw", 1, time.Hour), "x")
+	n, last := lim.Fallbacks()
+	if n != 2 {
+		t.Fatalf("GCRA 与固定窗口各放行一次，应为 2：%d", n)
+	}
+	if last.Before(before) {
+		t.Fatalf("最近一次时间没更新：%v", last)
 	}
 }

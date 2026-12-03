@@ -117,8 +117,9 @@ func (s *Service) loadOverview(ctx context.Context) (Overview, error) {
 			New7Days:      subs.NewLive,
 		},
 		Nodes: NodeCounts{
-			Total:  nodes.Total,
-			Online: nodes.Online,
+			Total:       nodes.Total,
+			Online:      nodes.Online,
+			OnlineUsers: nodes.OnlineUsers,
 		},
 		Revenue: revenue,
 		Orders: OrderCounts{

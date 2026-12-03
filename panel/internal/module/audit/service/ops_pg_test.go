@@ -568,3 +568,47 @@ func TestRecordSourceIPViewPG(t *testing.T) {
 		t.Fatalf("第二行 resource_id 应为 NULL，得 %v", got[1].ResourceID)
 	}
 }
+
+// 共用出口：来源 IP 上注册的账号数达到 SharedEgressRegistrations 的聚类排在最后，不挤占批量注册的名额；
+// 注册数随聚类一起交回（V-80）。
+func TestIPClustersSharedEgressPG(t *testing.T) {
+	d := testkit.DB(t)
+	ctx := testkit.TxCtx(t, d)
+	svc := mustService(t, repo.New(d))
+
+	batchIP, sharedIP := "203.0.113.40", "203.0.113.41"
+	register := func(ip string, n int) {
+		for i := 0; i < n; i++ {
+			u := uuid.New()
+			if err := svc.Write(userCtx(ctx, u, ip), Event{Action: "user.registered"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// 批量注册 3 个；共用出口注册 SharedEgressRegistrations 个（账号数比批量多，不按共用出口排会排在前面）
+	register(batchIP, 3)
+	register(sharedIP, SharedEgressRegistrations)
+
+	list, err := svc.IPClusters(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, shared := findClusterByIP(list, batchIP), findClusterByIP(list, sharedIP)
+	if batch == nil || shared == nil {
+		t.Fatalf("两个聚类都应出现: %+v", list)
+	}
+	if batch.Registered != 3 || shared.Registered != SharedEgressRegistrations {
+		t.Fatalf("注册数 batch=%d shared=%d", batch.Registered, shared.Registered)
+	}
+	posOf := func(ip string) int {
+		for i, c := range list {
+			if c.IP == ip {
+				return i
+			}
+		}
+		return -1
+	}
+	if posOf(batchIP) > posOf(sharedIP) {
+		t.Fatalf("共用出口应排在批量注册之后: batch=%d shared=%d", posOf(batchIP), posOf(sharedIP))
+	}
+}

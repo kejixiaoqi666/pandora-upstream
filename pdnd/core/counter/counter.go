@@ -34,17 +34,26 @@ func (s *UserStats) AddDown(n int64) { s.down.Add(n) }
 // Registry 按用户维护流量计数。
 type Registry struct {
 	mu sync.RWMutex
-	// 以面板下发的整数 ID 为键：上报时要按它回传，用 UUID 还得再映射一次
-	byUser map[int64]*UserStats
+	// 以面板下发的整数 ID 加入口链式成员（组、编号）为键：上报时要按它回传，用 UUID 还得再映射一次；
+	// 走成员别名凭据的流量按成员分开记（面板按成员倍率计费），普通账号组为空、编号为 0
+	byUser map[statsKey]*UserStats
+}
+
+type statsKey struct {
+	id         int64
+	chainGroup string
+	chainCode  int
 }
 
 func NewRegistry() *Registry {
-	return &Registry{byUser: make(map[int64]*UserStats)}
+	return &Registry{byUser: make(map[statsKey]*UserStats)}
 }
 
-func (s *Registry) Get(id int64) *UserStats {
+// Get 取账号 u 的计数器：按 u.ID 与入口链式成员（u.ChainGroup、u.ChainCode，普通账号为空与 0）分开。
+func (s *Registry) Get(u core.User) *UserStats {
+	k := statsKey{id: u.ID, chainGroup: u.ChainGroup, chainCode: u.ChainCode}
 	s.mu.RLock()
-	st, ok := s.byUser[id]
+	st, ok := s.byUser[k]
 	s.mu.RUnlock()
 	if ok {
 		return st
@@ -53,11 +62,11 @@ func (s *Registry) Get(id int64) *UserStats {
 	defer s.mu.Unlock()
 	// 双重检查：并发首次访问同一用户时不能覆盖已建好的计数器，
 	// 否则那一瞬间已记录的流量会丢失
-	if st, ok = s.byUser[id]; ok {
+	if st, ok = s.byUser[k]; ok {
 		return st
 	}
 	st = &UserStats{}
-	s.byUser[id] = st
+	s.byUser[k] = st
 	return st
 }
 
@@ -67,29 +76,34 @@ func (s *Registry) Get(id int64) *UserStats {
 // 两步之间产生的流量会被永久丢弃，长期运行下累积的误差相当可观。
 func (s *Registry) Drain() []core.UserTraffic {
 	s.mu.RLock()
-	ids := make([]int64, 0, len(s.byUser))
+	keys := make([]statsKey, 0, len(s.byUser))
 	sts := make([]*UserStats, 0, len(s.byUser))
-	for id, st := range s.byUser {
-		ids = append(ids, id)
+	for k, st := range s.byUser {
+		keys = append(keys, k)
 		sts = append(sts, st)
 	}
 	s.mu.RUnlock()
 
-	out := make([]core.UserTraffic, 0, len(ids))
+	out := make([]core.UserTraffic, 0, len(keys))
 	for i, st := range sts {
 		up := st.up.Swap(0)
 		down := st.down.Swap(0)
 		if up == 0 && down == 0 {
 			continue
 		}
-		out = append(out, core.UserTraffic{ID: ids[i], Upload: up, Download: down})
+		out = append(out, core.UserTraffic{ID: keys[i].id, ChainCode: keys[i].chainCode, ChainGroup: keys[i].chainGroup, Upload: up, Download: down})
 	}
 	return out
 }
 
+// Remove 删掉用户 id 的全部计数器（含各成员下的）。
 func (s *Registry) Remove(id int64) {
 	s.mu.Lock()
-	delete(s.byUser, id)
+	for k := range s.byUser {
+		if k.id == id {
+			delete(s.byUser, k)
+		}
+	}
 	s.mu.Unlock()
 }
 

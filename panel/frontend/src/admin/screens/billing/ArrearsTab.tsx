@@ -10,13 +10,22 @@ import { LATE_PAGE, lateAppliedSchema, useInvalidateBilling, useLatePayments, ty
 import css from './Billing.module.css'
 import { ageDays, lateFilterOf, lateFilterQuery, LATE_FILTERS, LATE_STATUS_VIEW, lateKindLabel, lateReason, reasonProblem, type LateFilter } from './model'
 
+type LateAction = 'apply' | 'refund'
+
+const LATE_EMPTY_TITLE: Record<LateFilter, string> = {
+  all: '没有待处理到账',
+  suspense: '没有待处理的到账',
+  applied: '还没有转入余额的记录',
+  refunded: '还没有渠道已退款的记录',
+}
+
 export function ArrearsTab({ now }: { now: Date }) {
   const location = useHashLocation()
   const filter: LateFilter = lateFilterOf(location.query.get('s'))
   const offset = Math.max(0, Number.parseInt(location.query.get('o') ?? '', 10) || 0)
   const status = LATE_FILTERS.find(([k]) => k === filter)![2]
   const late = useLatePayments(status, offset)
-  const [applying, setApplying] = useState<LateCase | null>(null)
+  const [acting, setActing] = useState<{ c: LateCase; mode: LateAction } | null>(null)
   const go = (next: { filter?: LateFilter; offset?: number }) => {
     const f = next.filter ?? filter
     const o = next.offset ?? offset
@@ -70,13 +79,18 @@ export function ArrearsTab({ now }: { now: Date }) {
     {
       key: 'act',
       header: '',
-      width: '100px',
+      width: '200px',
       align: 'right',
       render: (c) =>
         c.status === 'suspense' ? (
-          <Button size="sm" onClick={() => setApplying(c)}>
-            转入余额
-          </Button>
+          <span className={css.rowActions}>
+            <Button size="sm" onClick={() => setActing({ c, mode: 'apply' })}>
+              转入余额
+            </Button>
+            <Button size="sm" onClick={() => setActing({ c, mode: 'refund' })}>
+              渠道已退款
+            </Button>
+          </span>
         ) : null,
     },
   ]
@@ -104,8 +118,8 @@ export function ArrearsTab({ now }: { now: Date }) {
         empty={
           <Empty
             bare
-            title={filter === 'suspense' ? '没有待处理的到账' : filter === 'applied' ? '还没有转入余额的记录' : '没有待处理到账'}
-            description="系统会把晚到或多扣的钱记在这里，等你处理。"
+            title={LATE_EMPTY_TITLE[filter]}
+            description="这里空着是好事：只有「钱已经到账、却找不到可以对应的订单」才会出现，例如订单取消后才到账、续费时订阅已结束。出现后点「转入余额」，这笔钱记给用户。"
           />
         }
       >
@@ -129,13 +143,13 @@ export function ArrearsTab({ now }: { now: Date }) {
           )
         }}
       </QueryView>
-      {applying && <ApplyDialog key={applying.id} c={applying} onClose={() => setApplying(null)} />}
+      {acting && <LateDialog key={acting.c.id + acting.mode} c={acting.c} mode={acting.mode} onClose={() => setActing(null)} />}
     </div>
   )
 }
 
-/** POST v1/late-payments/{id}/apply-to-balance：设计确认框本来就标了 reauth，契约补必填的处理原因 */
-function ApplyDialog({ c, onClose }: { c: LateCase; onClose: () => void }) {
+/** POST v1/late-payments/{id}/apply-to-balance（转入余额）与 /mark-refunded（渠道已原路退款，只冲销挂账、不动余额）：同一个确认框，都要必填的处理原因 */
+function LateDialog({ c, mode, onClose }: { c: LateCase; mode: LateAction; onClose: () => void }) {
   const api = useApi()
   const toast = useToast()
   const fail = useFailure()
@@ -151,9 +165,9 @@ function ApplyDialog({ c, onClose }: { c: LateCase; onClose: () => void }) {
     const body = { reason: reason.trim() }
     setBusy(true)
     try {
-      await api.post(`v1/late-payments/${encodeURIComponent(c.id)}/apply-to-balance`, lateAppliedSchema, { body, idempotencyKey: intent.keyFor([c.id, body]) })
+      await api.post(`v1/late-payments/${encodeURIComponent(c.id)}/${mode === 'apply' ? 'apply-to-balance' : 'mark-refunded'}`, lateAppliedSchema, { body, idempotencyKey: intent.keyFor([c.id, body]) })
       intent.reset()
-      toast(`已转入 ${c.user_email} 的余额`)
+      toast(mode === 'apply' ? `已转入 ${c.user_email} 的余额` : '已标记为渠道已原路退款')
       onClose()
     } catch (e) {
       fail(e, { fields: (f) => setError(f.reason ?? Object.values(f).join('；')), intent })
@@ -170,21 +184,23 @@ function ApplyDialog({ c, onClose }: { c: LateCase; onClose: () => void }) {
       open
       onClose={onClose}
       dismissible={!busy}
-      title="转入余额？"
+      title={mode === 'apply' ? '转入余额？' : '标记为渠道已原路退款？'}
       actions={
         <>
           <Button size="dialog" onClick={onClose} disabled={busy}>
             取消
           </Button>
           <Button size="dialog" variant="primary" busy={busy} onClick={() => void submit()}>
-            转入余额
+            {mode === 'apply' ? '转入余额' : '确认已退款'}
           </Button>
         </>
       }
     >
       <div className={css.dialogBody}>
         <p className={css.dialogText}>
-          {c.user_email} 的余额将增加 {formatMoney(c.amount)}，这笔待处理到账关闭。（{lateKindLabel(c.case_kind)}）
+          {mode === 'apply'
+            ? `${c.user_email} 的余额将增加 ${formatMoney(c.amount)}，这笔待处理到账关闭。（${lateKindLabel(c.case_kind)}）`
+            : `这笔 ${formatMoney(c.amount)} 已由支付渠道原路退回给用户：冲销挂账分录并关闭，不会进 ${c.user_email} 的余额。请先在渠道后台确认确实已退款。`}
         </p>
         <TextArea
           label="处理原因（写入审计）"

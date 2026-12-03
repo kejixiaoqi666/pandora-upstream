@@ -1,18 +1,21 @@
 name: Gitleaks
 
 # 仓库公开的红线闸门：用 .gitleaks.toml（内置密钥格式 + 本项目专属格式）扫全部历史。
-# 提交前的 .githooks/pre-commit 只扫暂存区，而且只在装了钩子的环境里生效；这里对每次推送与 PR 兜底。
+# 提交前的 .githooks/pre-commit 只扫暂存区，而且只在装了钩子的环境里生效；这里对每个 PR 与 dev、main、feat/ui-redesign 的每次推送兜底。
 # 不设路径过滤：密钥可能出现在任何文件里，文档也算。全历史扫一遍只要几秒。
+# 同一个 workflow 另有两个 job：旧名守卫（.github/scripts/legacy-names.sh）与说明体检（.github/scripts/docs-check.sh）。
+# 它们也要看全仓库的每次改动（删改代码会让说明里的引用失效），单开 workflow 不值；分成单独的 job，守卫红了不影响密钥扫描照跑。
 on:
   workflow_dispatch:
   push:
-    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
-    branches-ignore: ["dependabot/**"]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
+    branches: [dev, main, feat/ui-redesign]
   pull_request:
 
-# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+# 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/feat/ui-redesign') && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -49,3 +52,26 @@ jobs:
       - name: Scan
         # --redact：命中的值不进日志（日志公开）
         run: gitleaks git --redact --no-banner --config .gitleaks.toml .
+
+  legacy-names:
+    name: Legacy names
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        # 用户端的旧名只许出现在脚本里的例外清单里（改名批次 N1，docs/glossary.md）
+        run: bash .github/scripts/legacy-names.sh
+
+  docs-check:
+    name: Docs references
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Self-test
+        # 契约用例：在临时仓库里改坏引用，核体检判红
+        run: bash .github/scripts/docs-check_test.sh
+      - name: Check
+        # AGENTS.md、.agents/rules、.agents/skills 里写到的路径、命令、skill 与规则的 globs 都要还在
+        run: bash .github/scripts/docs-check.sh

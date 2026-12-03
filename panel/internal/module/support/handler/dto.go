@@ -17,10 +17,11 @@ import (
 // ---------------------------------------------------------------------------
 
 type createRequest struct {
-	Subject  string `json:"subject"`
-	Category string `json:"category"`
-	Body     string `json:"body"`
-	OrderID  string `json:"order_id"`
+	Subject       string   `json:"subject"`
+	Category      string   `json:"category"`
+	Body          string   `json:"body"`
+	OrderID       string   `json:"order_id"`
+	AttachmentIDs []string `json:"attachment_ids"`
 }
 
 func (r createRequest) orderID() (*uuid.UUID, error) {
@@ -36,7 +37,8 @@ func (r createRequest) orderID() (*uuid.UUID, error) {
 }
 
 type bodyRequest struct {
-	Body string `json:"body"`
+	Body          string   `json:"body"`
+	AttachmentIDs []string `json:"attachment_ids"`
 }
 
 type withdrawRequest struct {
@@ -44,24 +46,17 @@ type withdrawRequest struct {
 }
 
 type agentReplyRequest struct {
-	Body         string `json:"body"`
-	InternalNote bool   `json:"internal_note"`
+	Body          string   `json:"body"`
+	AttachmentIDs []string `json:"attachment_ids"`
 }
 
-type assignRequest struct {
-	AssignedTo string `json:"assigned_to"`
+type messageEditRequest struct {
+	Body    string `json:"body"`
+	Version int    `json:"version"`
 }
 
-func (r assignRequest) assigneeID() (*uuid.UUID, error) {
-	raw := strings.TrimSpace(r.AssignedTo)
-	if raw == "" {
-		return nil, nil
-	}
-	id, err := uuid.Parse(raw)
-	if err != nil {
-		return nil, errs.Invalid(map[string]string{"assigned_to": "该用户不是可指派的管理员"})
-	}
-	return &id, nil
+type messageWithdrawRequest struct {
+	Version int `json:"version"`
 }
 
 type statusRequest struct {
@@ -100,18 +95,22 @@ type ticketRowDTO struct {
 	RelatedOrder *orderRefDTO `json:"related_order"`
 }
 
-type portalMessageDTO struct {
-	ID         string    `json:"id"`
-	AuthorKind string    `json:"author_kind"`
-	AuthorName *string   `json:"author_name"`
-	Body       string    `json:"body"`
-	CreatedAt  time.Time `json:"created_at"`
+type customerMessageDTO struct {
+	Edited      bool            `json:"edited"`
+	Withdrawn   bool            `json:"withdrawn"`
+	Version     int             `json:"version"`
+	ID          string          `json:"id"`
+	AuthorKind  string          `json:"author_kind"`
+	AuthorName  *string         `json:"author_name"`
+	Body        string          `json:"body"`
+	Attachments []attachmentDTO `json:"attachments"`
+	CreatedAt   time.Time       `json:"created_at"`
 }
 
-type portalDetailDTO struct {
+type customerDetailDTO struct {
 	ticketRowDTO
-	ReplyBlocked bool               `json:"reply_blocked"`
-	Messages     []portalMessageDTO `json:"messages"`
+	ReplyBlocked bool                 `json:"reply_blocked"`
+	Messages     []customerMessageDTO `json:"messages"`
 }
 
 type adminTicketDTO struct {
@@ -126,8 +125,6 @@ type adminTicketDTO struct {
 	ResolvedAt            *time.Time   `json:"resolved_at"`
 	UserID                string       `json:"user_id"`
 	UserEmail             string       `json:"user_email"`
-	AssignedTo            *string      `json:"assigned_to,omitempty"`
-	AssigneeEmail         *string      `json:"assignee_email,omitempty"`
 	SLAFirstResponseDue   time.Time    `json:"sla_first_response_due"`
 	SLAResolutionDue      time.Time    `json:"sla_resolution_due"`
 	FirstRespondedAt      *time.Time   `json:"first_responded_at,omitempty"`
@@ -142,32 +139,26 @@ type adminTicketDTO struct {
 }
 
 type adminMessageDTO struct {
-	ID           string    `json:"id"`
-	AuthorKind   string    `json:"author_kind"`
-	AuthorName   *string   `json:"author_name"`
-	Body         string    `json:"body"`
-	InternalNote bool      `json:"internal_note,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
+	Edited      bool            `json:"edited"`
+	Withdrawn   bool            `json:"withdrawn"`
+	Version     int             `json:"version"`
+	ID          string          `json:"id"`
+	AuthorKind  string          `json:"author_kind"`
+	AuthorName  *string         `json:"author_name"`
+	Body        string          `json:"body"`
+	Attachments []attachmentDTO `json:"attachments"`
+	CreatedAt   time.Time       `json:"created_at"`
 }
 
 type adminDetailDTO struct {
 	adminTicketDTO
-	Messages []adminMessageDTO `json:"messages"`
+	CreatedIP string            `json:"created_ip,omitempty"`
+	Messages  []adminMessageDTO `json:"messages"`
 }
 
 type queueResponse struct {
 	Tickets []adminTicketDTO `json:"tickets"`
 	Total   int64            `json:"total"`
-}
-
-type assigneeDTO struct {
-	ID          string  `json:"id"`
-	Email       string  `json:"email"`
-	DisplayName *string `json:"display_name,omitempty"`
-}
-
-type assigneesResponse struct {
-	Assignees []assigneeDTO `json:"assignees"`
 }
 
 type macroDTO struct {
@@ -231,16 +222,17 @@ func ticketRowFrom(t service.Ticket) ticketRowDTO {
 	}
 }
 
-func portalDetailFrom(d service.TicketDetail) portalDetailDTO {
-	out := portalDetailDTO{
+func customerDetailFrom(d service.TicketDetail) customerDetailDTO {
+	out := customerDetailDTO{
 		ticketRowDTO: ticketRowFrom(d.Ticket),
 		ReplyBlocked: d.ReplyBlocked,
-		Messages:     make([]portalMessageDTO, 0, len(d.Messages)),
+		Messages:     make([]customerMessageDTO, 0, len(d.Messages)),
 	}
 	for _, m := range d.Messages {
-		out.Messages = append(out.Messages, portalMessageDTO{
+		out.Messages = append(out.Messages, customerMessageDTO{
 			ID: m.ID.String(), AuthorKind: m.AuthorKind, AuthorName: m.AuthorName,
-			Body: m.Body, CreatedAt: m.CreatedAt,
+			Body: m.Body, CreatedAt: m.CreatedAt, Attachments: attachmentsFrom(m.Attachments),
+			Edited: m.Edited, Withdrawn: m.Withdrawn, Version: m.Version,
 		})
 	}
 	return out
@@ -254,13 +246,6 @@ func adminTicketFrom(t service.Ticket) adminTicketDTO {
 		SLAFirstResponseDue: t.SLAFirstResponseDue, SLAResolutionDue: t.SLAResolutionDue,
 		MessageCount: t.MessageCount, LastReplyAt: t.LastReplyAt,
 		ClosedReason: t.ClosedReason, RelatedOrder: orderRefFrom(t.RelatedOrder),
-	}
-	if t.AssignedTo != nil {
-		s := t.AssignedTo.String()
-		out.AssignedTo = &s
-	}
-	if t.AssigneeEmail != nil {
-		out.AssigneeEmail = t.AssigneeEmail
 	}
 	if t.FirstRespondedAt != nil {
 		out.FirstRespondedAt = t.FirstRespondedAt
@@ -281,28 +266,13 @@ func adminTicketFrom(t service.Ticket) adminTicketDTO {
 }
 
 func adminDetailFrom(d service.TicketDetail) adminDetailDTO {
-	out := adminDetailDTO{adminTicketDTO: adminTicketFrom(d.Ticket), Messages: make([]adminMessageDTO, 0, len(d.Messages))}
+	out := adminDetailDTO{adminTicketDTO: adminTicketFrom(d.Ticket), CreatedIP: d.CreatedIP, Messages: make([]adminMessageDTO, 0, len(d.Messages))}
 	for _, m := range d.Messages {
-		msg := adminMessageDTO{
+		out.Messages = append(out.Messages, adminMessageDTO{
 			ID: m.ID.String(), AuthorKind: m.AuthorKind, AuthorName: m.AuthorName,
-			Body: m.Body, CreatedAt: m.CreatedAt,
-		}
-		if m.InternalNote {
-			msg.InternalNote = true
-		}
-		out.Messages = append(out.Messages, msg)
-	}
-	return out
-}
-
-func assigneesFrom(rows []service.Assignee) assigneesResponse {
-	out := assigneesResponse{Assignees: make([]assigneeDTO, 0, len(rows))}
-	for _, a := range rows {
-		row := assigneeDTO{ID: a.ID.String(), Email: a.Email}
-		if a.DisplayName != nil {
-			row.DisplayName = a.DisplayName
-		}
-		out.Assignees = append(out.Assignees, row)
+			Body: m.Body, CreatedAt: m.CreatedAt, Attachments: attachmentsFrom(m.Attachments),
+			Edited: m.Edited, Withdrawn: m.Withdrawn, Version: m.Version,
+		})
 	}
 	return out
 }
@@ -335,4 +305,33 @@ func createReply(t service.Ticket) (idemsvc.Response, error) {
 
 func escalateReply(n int) (idemsvc.Response, error) {
 	return idemsvc.JSON(http.StatusOK, escalatedResponse{Escalated: n})
+}
+
+// attachmentDTO 是一张图片附件（不含字节；字节经下载接口按 id 取）。
+type attachmentDTO struct {
+	ID          string `json:"id"`
+	Mime        string `json:"mime"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	Size        int    `json:"size"`
+	ThumbWidth  int    `json:"thumb_width"`
+	ThumbHeight int    `json:"thumb_height"`
+}
+
+type uploadResponse struct {
+	attachmentDTO
+	Remaining int `json:"remaining"`
+}
+
+func attachmentFrom(a service.Attachment) attachmentDTO {
+	return attachmentDTO{ID: a.ID.String(), Mime: a.Mime, Width: a.Width, Height: a.Height, Size: a.Size,
+		ThumbWidth: a.ThumbWidth, ThumbHeight: a.ThumbHeight}
+}
+
+func attachmentsFrom(rows []service.Attachment) []attachmentDTO {
+	out := make([]attachmentDTO, 0, len(rows))
+	for _, a := range rows {
+		out = append(out, attachmentFrom(a))
+	}
+	return out
 }

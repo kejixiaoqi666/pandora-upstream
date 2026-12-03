@@ -65,13 +65,15 @@ var (
 
 // Inbound 是一个 mieru 入站。
 type Inbound struct {
-	tag    string
-	port   int
-	proto  appctlpb.TransportProtocol
-	log    *slog.Logger
-	users  *counter.Table
-	stats  *counter.Registry
-	online *counter.OnlineTracker
+	tag  string
+	port int
+	// listenIP 是监听地址（配置文档的 listen_ip），空串即全部地址。
+	listenIP string
+	proto    appctlpb.TransportProtocol
+	log      *slog.Logger
+	users    *counter.Table
+	stats    *counter.Registry
+	online   *counter.OnlineTracker
 	// limiters 按用户限速。Mieru 的双向拷贝在上游库内部，插不进搬运层，
 	// 只能把连接包一层——和流量计数走的是同一条路子。
 	limiters core.SpeedLimiters
@@ -90,6 +92,13 @@ type Inbound struct {
 	onConnErr func(net.Addr, error)
 	cancel    context.CancelFunc
 	started   bool
+}
+
+// SetListenIP 设监听地址，要在 Start 之前调；空串即全部地址。
+func (h *Inbound) SetListenIP(ip string) {
+	h.mu.Lock()
+	h.listenIP = ip
+	h.mu.Unlock()
 }
 
 func (h *Inbound) SetTransport(transport Transport) {
@@ -270,8 +279,8 @@ func (h *Inbound) Start() error {
 	if err != nil {
 		return fmt.Errorf("构建流量模式: %w", err)
 	}
-	// 监听地址传空串即所有地址，与上游 apis/server.Start 相同（v3.37 起该函数多了监听 IP 参数）
-	endpoints, err := appctlcommon.AddrPortToUnderlayProperties("",
+	// 监听地址空串即所有地址，与上游 apis/server.Start 相同（v3.37 起该函数多了监听 IP 参数）
+	endpoints, err := appctlcommon.AddrPortToUnderlayProperties(h.listenIP,
 		[]*appctlpb.PortBinding{{
 			Port:     proto.Int32(int32(h.port)),
 			Protocol: h.proto.Enum(),
@@ -387,23 +396,23 @@ func (h *Inbound) handle(ctx context.Context, proxyConn net.Conn) {
 	}
 	// mieru 的 UDP 走 packet-over-stream，与 TCP 共用这条 proxyConn，
 	// 因此只要在这一层计数，两种流量就都算进去了
-	counted := counter.NewConn(proxyConn, h.stats.Get(u.ID))
+	counted := counter.NewConn(proxyConn, h.stats.Get(u))
 	// 限速套在计数之外：同一用户的所有连接、上下行共用一个令牌桶。
 	// UDP 走 packet-over-stream，与 TCP 共用这条连接，一并限住。
 	limited := core.NewSpeedLimitedConn(counted, h.limiters.For(u))
 
 	switch req.Command {
 	case constant.Socks5ConnectCmd:
-		h.handleTCP(ctx, limited, req)
+		h.handleTCP(ctx, limited, req, u.ChainCode)
 	case constant.Socks5UDPAssociateCmd:
-		h.handleUDP(ctx, limited)
+		h.handleUDP(ctx, limited, u.ChainCode)
 	default:
 		h.log.Warn("不支持的 socks5 命令", "cmd", req.Command)
 		h.reportConnError(proxyConn.RemoteAddr(), fmt.Errorf("mieru socks5 command %d unsupported", req.Command))
 	}
 }
 
-func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Request) {
+func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Request, chainCode int) {
 	destination := M.ParseSocksaddr(req.DstAddr.String())
 	h.mu.Lock()
 	transport := h.transport
@@ -420,7 +429,7 @@ func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Reque
 			sourcePort = uint16(parsed)
 		}
 	}
-	meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "mieru", SourceIP: sourceIP, SourcePort: sourcePort}
+	meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "mieru", SourceIP: sourceIP, SourcePort: sourcePort, ChainCode: chainCode}
 	target, err := transport.DialTCP(ctx, meta, destination)
 	if err != nil {
 		h.log.Debug("连接目标失败", "dst", req.DstAddr.String(), "err", err)
@@ -440,7 +449,7 @@ func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Reque
 	_ = mcommon.BidiCopy(conn, target)
 }
 
-func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn) {
+func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, chainCode int) {
 	h.mu.Lock()
 	transport := h.transport
 	h.mu.Unlock()
@@ -459,7 +468,7 @@ func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn) {
 	if err := resp.WriteToSocks5(conn); err != nil {
 		return
 	}
-	if err := h.runNativeUDPLoop(ctx, conn, transport); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
+	if err := h.runNativeUDPLoop(ctx, conn, transport, chainCode); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
 		h.log.Debug("mieru 原生 UDP 会话结束", "err", err)
 	}
 }
@@ -482,7 +491,7 @@ type mieruUDPRoute struct {
 
 // runNativeUDPLoop 刻意留在 mieru 适配器内，不调用上游只认 *net.UDPConn 的辅助函数；
 // 那样会强制直连 socket，绕过 NativeCore 的路由选择与计量。
-func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, transport Transport) error {
+func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, transport Transport, chainCode int) error {
 	tunnel := apicommon.NewPacketOverStreamTunnel(streamConn)
 	inCh := make(chan mieruUDPInbound)
 	outCh := make(chan mieruUDPOutbound, 16)
@@ -537,7 +546,7 @@ func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, tra
 				r = value.(*mieruUDPRoute)
 			} else {
 				metaIP, _ := netip.ParseAddr(destination.IP.String())
-				meta := route.Meta{Network: "udp", Protocol: "mieru", IP: metaIP, Port: uint16(destination.Port)}
+				meta := route.Meta{Network: "udp", Protocol: "mieru", IP: metaIP, Port: uint16(destination.Port), ChainCode: chainCode}
 				if item.dst.FQDN != "" {
 					meta.Domain = item.dst.FQDN
 				}
@@ -627,4 +636,9 @@ func writeMieruUDPPacket(tunnel *apicommon.PacketOverStreamTunnel, addr net.Addr
 	}
 	buf.Write(payload)
 	return tunnel.Write(buf.Bytes())
+}
+
+// ShareLimiters 让本入站改用同一面板共用的限速桶（kernel.limiterSharer）。
+func (i *Inbound) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	i.limiters.Share(p, nodeCapKbps)
 }

@@ -6,7 +6,7 @@ import (
 	"github.com/aegispanel/aegis/internal/module/appearance/service"
 )
 
-// themeView 是后台与门户共用的主题 JSON 形状。
+// themeView 是后台与用户端共用的主题 JSON 形状。
 type themeView struct {
 	ID        string          `json:"id"`
 	Code      string          `json:"code"`
@@ -27,7 +27,7 @@ type slotView struct {
 	UpdatedAt string `json:"updated_at,omitempty"`
 }
 
-// publicAppearanceView 是门户一次取齐的外观数据。
+// publicAppearanceView 是用户端一次取齐的外观数据。
 type publicAppearanceView struct {
 	// 站点名：系统设置 site.name（主题里不再有站点名）
 	SiteName string            `json:"site_name"`

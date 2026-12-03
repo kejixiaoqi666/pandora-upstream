@@ -31,7 +31,7 @@
   font-size: 12px;
 }
 
-/* 灰字（节点池、被引用两列，样稿 .dim / .muted） */
+/* 灰字（权限组、被引用两列，样稿 .dim / .muted） */
 .muted {
   color: var(--text-3);
 }

@@ -189,10 +189,10 @@ func (r *Repo) LockCouponByCode(ctx context.Context, code string) (model.Coupon,
 	return c, true, nil
 }
 
-// SetCouponStatus 更新券状态。
+// SetCouponStatus 更新券状态；已删除的不改，回 false。
 func (r *Repo) SetCouponStatus(ctx context.Context, id uuid.UUID, status string) (bool, error) {
 	res := r.d.Conn(ctx).Exec(
-		"UPDATE coupons SET status = ?, updated_at = now() WHERE id = ?", status, id,
+		"UPDATE coupons SET status = ?, updated_at = now() WHERE id = ? AND deleted_at IS NULL", status, id,
 	)
 	if res.Error != nil {
 		return false, res.Error
@@ -232,10 +232,12 @@ func (r *Repo) MoveReservedToRedeemed(ctx context.Context, id uuid.UUID) (bool, 
 	return res.RowsAffected == 1, nil
 }
 
-// CouponListQuery 是后台券列表筛选：Query 是用户输入的原文（这里转义成 ILIKE 包含模式），非空时匹配券码或名称；Status 非空时按状态。
+// CouponListQuery 是后台券列表筛选：Query 是用户输入的原文（这里转义成 ILIKE 包含模式），非空时匹配券码或名称；Status 非空时按状态；
+// Deleted 为真只列已删除的，否则只列没删的。
 type CouponListQuery struct {
-	Query  string
-	Status string
+	Query   string
+	Status  string
+	Deleted bool
 }
 
 // CouponListRow 是列表一行，含未释放占用的折扣总额。
@@ -245,7 +247,10 @@ type CouponListRow struct {
 }
 
 func couponListWhere(q CouponListQuery) (clause string, args []any) {
-	var parts []string
+	parts := []string{"c.deleted_at IS NULL"}
+	if q.Deleted {
+		parts[0] = "c.deleted_at IS NOT NULL"
+	}
 	if query := strings.TrimSpace(q.Query); query != "" {
 		pat := db.ContainsPattern(query)
 		parts = append(parts, "(c.code ILIKE ? ESCAPE '\\' OR c.name ILIKE ? ESCAPE '\\')")
@@ -254,9 +259,6 @@ func couponListWhere(q CouponListQuery) (clause string, args []any) {
 	if strings.TrimSpace(q.Status) != "" {
 		parts = append(parts, "c.status = ?")
 		args = append(args, q.Status)
-	}
-	if len(parts) == 0 {
-		return "true", nil
 	}
 	return strings.Join(parts, " AND "), args
 }

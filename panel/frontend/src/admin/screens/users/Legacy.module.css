@@ -1,0 +1,21 @@
+/* 「历史订单」页签：表格定宽，每格内容一行一项、不在字中间折行；放不下的套餐名省略、悬停看全文 */
+.line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.what {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}

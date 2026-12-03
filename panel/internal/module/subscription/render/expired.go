@@ -13,7 +13,8 @@ package render
 //	sing-box           一个指向 127.0.0.1 的 socks 占位出站，外加一个只含它的 selector：图形客户端
 //	                   只在「组」里显示出站名，没有组用户看不到这句提示；route.final 指向它
 //	Loon               一行 Shadowsocks 占位配置
-//	Surfboard          最小完整配置（Proxy、Proxy Group、Rule）
+//	Surfboard / Surge  最小完整配置（Proxy、Proxy Group、Rule）
+//	Quantumult X       一行 shadowsocks 占位节点，提示写在 tag 里
 //	SIP008             一条 Shadowsocks 占位条目的 JSON
 //	URI / Shadowrocket 一条 ss:// 分享链接，提示写在 remark（#）里
 //
@@ -55,8 +56,10 @@ func RenderExpired(f Format, notice string) ([]byte, string) {
 		return renderExpiredSingbox(notice), "application/json; charset=utf-8"
 	case FormatLoon:
 		return renderExpiredLoon(notice), "text/plain; charset=utf-8"
-	case FormatSurfboard:
+	case FormatSurfboard, FormatSurge:
 		return renderExpiredSurfboard(notice), "text/plain; charset=utf-8"
+	case FormatQuantumultX:
+		return renderExpiredQuantumultX(notice), "text/plain; charset=utf-8"
 	case FormatSIP008:
 		return renderExpiredSIP008(notice), "application/json; charset=utf-8"
 	default:
@@ -117,6 +120,12 @@ func renderExpiredSurfboard(notice string) []byte {
 		strconv.Itoa(expiredPlaceholderPort) + ", encrypt-method=aes-128-gcm, password=expired\n\n[Proxy Group]\n" +
 		expiredGroupName + " = select, " + name + "\n\n[Rule]\nFINAL," + expiredGroupName + "\n"
 	return []byte(text)
+}
+
+func renderExpiredQuantumultX(notice string) []byte {
+	line := "shadowsocks=" + expiredPlaceholderHost + ":" + strconv.Itoa(expiredPlaceholderPort) +
+		", method=aes-128-gcm, password=expired, fast-open=false, udp-relay=false, tag=" + lineSafeName(notice) + "\n"
+	return []byte(line)
 }
 
 func renderExpiredSIP008(notice string) []byte {

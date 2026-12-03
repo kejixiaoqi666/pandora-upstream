@@ -264,3 +264,13 @@ export function buildGenerateRequest(f: GenerateForm): Built<{ count: number; pr
   if (Object.keys(errors).length) return { ok: false, errors }
   return { ok: true, body: { count: count!, ...(prefix ? { prefix } : {}), ...(iso ? { expires_at: iso } : {}) } }
 }
+
+export type CodeBulkKind = 'disable' | 'restore'
+
+export const CODE_BULK_LABEL: Record<CodeBulkKind, string> = { disable: '停用', restore: '恢复' }
+
+/** 批量停用只动未使用的卡，恢复只动已停用的卡；已兑换、已过期的跳过（不当成失败） */
+export function codeBulkPlan<T extends { status: string }>(rows: readonly T[], kind: CodeBulkKind): { todo: T[]; skipped: T[] } {
+  const want = kind === 'disable' ? 'unused' : 'disabled'
+  return { todo: rows.filter((c) => c.status === want), skipped: rows.filter((c) => c.status !== want) }
+}

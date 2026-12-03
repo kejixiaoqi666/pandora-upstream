@@ -58,16 +58,14 @@ function greetingWord(hour: number): string {
   return '晚上好'
 }
 
-function displayName(me: Pick<AdminMe, 'display_name' | 'email'> | undefined): string {
+// 没设显示名就叫「管理员」，不拿邮箱前缀当称呼（共享屏幕、截图时会露出账号）
+function displayName(me: Pick<AdminMe, 'display_name'> | undefined): string {
   if (!me) return ''
-  const name = me.display_name?.trim()
-  if (name) return name
-  const local = me.email.split('@')[0]?.trim()
-  return local ?? ''
+  return me.display_name?.trim() || '管理员'
 }
 
 /** 问候行：日期「10 月 16 日 周五」+ 问候「下午好，林舟」 */
-export function greeting(now: Date, me: Pick<AdminMe, 'display_name' | 'email'> | undefined): { date: string; hello: string } {
+export function greeting(now: Date, me: Pick<AdminMe, 'display_name'> | undefined): { date: string; hello: string } {
   const weekdays = '日一二三四五六'
   const date = `${now.getMonth() + 1} 月 ${now.getDate()} 日 周${weekdays[now.getDay()]}`
   const word = greetingWord(now.getHours())
@@ -75,6 +73,29 @@ export function greeting(now: Date, me: Pick<AdminMe, 'display_name' | 'email'> 
   const hello = name ? `${word}，${name}` : word
   return { date, hello }
 }
+
+// ===========================================================================
+// 「常用操作」：管理员最常做的几件事，一步直达所在页（只负责导航，不替页面打开弹窗）
+// ===========================================================================
+
+export interface QuickAction {
+  key: string
+  title: string
+  /** 到了那一页能做什么，一句话 */
+  hint: string
+  target: Target
+}
+
+export const QUICK_ACTIONS: readonly QuickAction[] = [
+  { key: 'users', title: '找用户', hint: '重置密码、调整余额、换发订阅链接', target: { module: 'users', tab: 'list' } },
+  { key: 'orders', title: '查订单', hint: '人工开单、标记已支付、取消', target: { module: 'billing', tab: 'orders' } },
+  { key: 'plans', title: '套餐', hint: '新建套餐、改价格与线路', target: { module: 'plans', tab: null } },
+  { key: 'announce', title: '发公告', hint: '公告与知识库文章', target: { module: 'content', tab: 'announce' } },
+  { key: 'coupons', title: '优惠券', hint: '建券、礼品卡、注册试用', target: { module: 'marketing', tab: 'coupons' } },
+  { key: 'servers', title: '加服务器', hint: '签发安装令牌，装好后自动回填', target: { module: 'servers', tab: null } },
+  { key: 'nodes', title: '节点', hint: '新建节点、看在线与诊断', target: { module: 'nodes', tab: 'nodes' } },
+  { key: 'security', title: '安全', hint: '行为判定、名单、日志与降级开关', target: { module: 'security', tab: 'protect' } },
+]
 
 // ===========================================================================
 // 「要处理」
@@ -151,10 +172,15 @@ const INTEGRITY_CHECKS: ReadonlyArray<{ code: string; label: string; target: Tar
   { code: 'payment_unsettled', label: '收款了订单却没付', target: { module: 'billing', tab: 'arrears' } },
   { code: 'order_paid_unfulfilled', label: '已付订单没落地', target: { module: 'billing', tab: 'orders' } },
   { code: 'order_reservation_mismatch', label: '订单预留没释放', target: { module: 'billing', tab: 'orders' } },
-  { code: 'commission_unpaid_order', label: '佣金挂在没付的订单上', target: { module: 'marketing', tab: 'commission' } },
+  { code: 'commission_unpaid_order', label: '佣金挂在没付的订单上', target: { module: 'payment', tab: 'commission' } },
   { code: 'giftcard_redemption_mismatch', label: '礼品卡兑换对不上', target: { module: 'marketing', tab: 'gifts' } },
   { code: 'subscription_expire_overdue', label: '订阅到期没停', target: { module: 'users', tab: 'list' } },
   { code: 'subscription_close_overdue', label: '过期订阅没关续费窗口', target: { module: 'users', tab: 'list' } },
+  { code: 'node_retired_runtime', label: '已退役节点还有运行状态', target: { module: 'nodes', tab: 'nodes' } },
+  { code: 'server_offline_long', label: '服务器长时间离线', target: { module: 'servers', tab: null } },
+  { code: 'node_zero_traffic', label: '在役节点长时间零流量', target: { module: 'nodes', tab: 'nodes' } },
+  { code: 'subscription_no_serving_node', label: '有效订阅的线路里没有可服务节点', target: { module: 'plans', tab: null } },
+  { code: 'plan_name_traffic_mismatch', label: '套餐名里的流量与额度不符', target: { module: 'plans', tab: null } },
 ]
 
 /** 巡检代号的中文名；前端还不认识的新检查原样显示代号 */
@@ -164,13 +190,23 @@ export function integrityLabel(code: string): string {
 
 type IntegrityCheckRow = Extract<TaskItem, { kind: 'integrity' }>['checks'][number]
 
-/** 有违例的巡检项（按 INTEGRITY_CHECKS 顺序，前端不认识的排最后） */
-function failingChecks(item: Extract<TaskItem, { kind: 'integrity' }> | undefined): IntegrityCheckRow[] {
+/** 正在报的巡检项，含已确认的（按 INTEGRITY_CHECKS 顺序，前端不认识的排最后）；巡检明细抽屉列它们 */
+export function reportingChecks(item: Extract<TaskItem, { kind: 'integrity' }> | undefined): IntegrityCheckRow[] {
   const order = (code: string) => {
     const i = INTEGRITY_CHECKS.findIndex((c) => c.code === code)
     return i === -1 ? INTEGRITY_CHECKS.length : i
   }
   return (item?.checks ?? []).filter((c) => c.count > 0).sort((a, b) => order(a.code) - order(b.code))
+}
+
+/** 要处理的巡检项：正在报、且管理员没确认（确认过、结果没超出确认范围的，后端留着 acked_at） */
+function failingChecks(item: Extract<TaskItem, { kind: 'integrity' }> | undefined): IntegrityCheckRow[] {
+  return reportingChecks(item).filter((c) => c.acked_at === null)
+}
+
+/** 巡检项对应的后台页（不认识的代号没有去处） */
+export function integrityTarget(code: string): Target | undefined {
+  return INTEGRITY_CHECKS.find((c) => c.code === code)?.target
 }
 
 /** 巡检每 30 分钟一轮；某项超过这么久没更新，说明巡检没在跑或这一项每轮都失败（失败的项保留上一次的结果） */
@@ -216,7 +252,7 @@ export function todoBoard(items: readonly TaskItem[] | undefined, asOf?: string)
       count: tickets?.count ?? 0,
       meta: ticketMeta(tickets),
       action: '去回复',
-      // 与侧栏徽标同口径（open + pending_agent + escalated），落到工单页「待处理」筛选，数对得上
+      // 与侧栏徽标同口径（未解决且最后一条公开消息不是客服发的），落到工单页「待处理」筛选，数对得上
       target: { module: 'tickets', tab: null, query: { f: 'todo' } },
       hot: (tickets?.count ?? 0) > 0,
     },
@@ -226,7 +262,7 @@ export function todoBoard(items: readonly TaskItem[] | undefined, asOf?: string)
       count: withdrawals?.count ?? 0,
       meta: withdrawalMeta(withdrawals),
       action: '去审核',
-      target: { module: 'marketing', tab: 'commission' },
+      target: { module: 'payment', tab: 'commission' },
       hot: false,
     },
     {
@@ -267,7 +303,7 @@ export function todoBoard(items: readonly TaskItem[] | undefined, asOf?: string)
       count: problems.size,
       meta: meta.filter(Boolean).join(' · '),
       action: '去核对',
-      target: (firstFailing && INTEGRITY_CHECKS.find((c) => c.code === firstFailing.code)?.target) ?? { module: 'billing', tab: null },
+      target: (firstFailing && integrityTarget(firstFailing.code)) ?? { module: 'billing', tab: null },
       hot: true,
     })
   }
@@ -280,7 +316,7 @@ export function todoBoard(items: readonly TaskItem[] | undefined, asOf?: string)
 // ===========================================================================
 
 export interface KpiTile {
-  key: 'revenue' | 'orders' | 'signups' | 'subs'
+  key: 'revenue' | 'orders' | 'signups' | 'subs' | 'online'
   label: string
   value: string
   cents?: string
@@ -321,6 +357,12 @@ export function kpiTiles(o: Overview): KpiTile[] {
       label: '有效订阅',
       value: formatCount(o.subscriptions.active),
       compare: { label: '7 天内到期', value: formatCount(o.subscriptions.expiring_7_days) },
+    },
+    {
+      key: 'online',
+      label: '此刻在线',
+      value: formatCount(o.nodes.online_users),
+      compare: { label: '节点在线', value: `${formatCount(o.nodes.online)}/${formatCount(o.nodes.total)}` },
     },
   ]
 }

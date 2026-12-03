@@ -42,7 +42,7 @@ func init() {
 			Category:    categoryTransactional,
 			Description: "管理员在后台给用户的某一份换链接后发一条给已绑定 Telegram 的属主（用户自己在用户端换不发）",
 			Allowed:     []string{"plan", "subs_url"},
-			Subject:     "链接已更换",
+			Subject:     "🔗 链接已更换",
 			Body:        "管理员给你的「{{plan}}」换了新链接，旧链接已失效。请到「我的套餐」复制新链接，在 App 里重新添加：{{subs_url}}",
 		},
 		templateDef{
@@ -80,7 +80,7 @@ func init() {
 			Category:    categoryTransactional,
 			Description: "管理员在后台人工开单、选「待用户支付」后发一条给已绑定 Telegram 的这个用户（赠送、线下已收款不发）",
 			Allowed:     []string{"order_no", "plan", "amount", "expires_at", "order_url"},
-			Subject:     "有一张待付款订单",
+			Subject:     "🧾 有一张待付款订单",
 			Body:        "管理员给你开了一张订单 {{order_no}}（「{{plan}}」），应付 {{amount}}，请在 {{expires_at}} 前付款，过期自动取消。去付款：{{order_url}}",
 		},
 	)

@@ -23,7 +23,7 @@ func TestRealtimeHelloFlipsOnlinePG(t *testing.T) {
 		"table": "servers", "op": "UPDATE", "id": srv.ID.String(),
 	})
 
-	if err := e.svc.RecordHeartbeat(ctx, srv.ID, nil, at.Add(30*time.Second)); err != nil {
+	if err := e.svc.RecordHeartbeat(ctx, srv.ID, nil, nil, at.Add(30*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	spy.expectNone(t, 300*time.Millisecond)
@@ -36,14 +36,14 @@ func TestRealtimeHeartbeatAfterGapPG(t *testing.T) {
 	e.svc.UseRealtime(pub)
 
 	t0 := time.Now().UTC()
-	if err := e.svc.RecordHeartbeat(ctx, srv.ID, nil, t0); err != nil {
+	if err := e.svc.RecordHeartbeat(ctx, srv.ID, nil, nil, t0); err != nil {
 		t.Fatal(err)
 	}
 	spy.expect(t, realtime.ChannelAdmin(), realtime.TopicNodes, map[string]any{
 		"table": "servers", "op": "UPDATE", "id": srv.ID.String(),
 	})
 
-	if err := e.svc.RecordHeartbeat(ctx, srv.ID, nil, t0.Add(NodeStaleAfter)); err != nil {
+	if err := e.svc.RecordHeartbeat(ctx, srv.ID, nil, nil, t0.Add(NodeStaleAfter)); err != nil {
 		t.Fatal(err)
 	}
 	spy.expect(t, realtime.ChannelAdmin(), realtime.TopicNodes, map[string]any{
@@ -60,7 +60,7 @@ func TestRealtimeRuntimeChangePG(t *testing.T) {
 
 	// 第一拍心跳会把服务器翻成在线（推 servers），先把它收掉，只看节点运行状态
 	at := time.Now().UTC()
-	if err := e.svc.RecordHeartbeat(ctx, srv.ID, nil, at); err != nil {
+	if err := e.svc.RecordHeartbeat(ctx, srv.ID, nil, nil, at); err != nil {
 		t.Fatal(err)
 	}
 	spy.expect(t, realtime.ChannelAdmin(), realtime.TopicNodes, map[string]any{
@@ -69,7 +69,7 @@ func TestRealtimeRuntimeChangePG(t *testing.T) {
 
 	if err := e.svc.RecordHeartbeat(ctx, srv.ID, []NodeRuntime{{
 		NodeID: n.ID, Status: RuntimeDegraded, Reason: "port_in_use",
-	}}, at.Add(10*time.Second)); err != nil {
+	}}, nil, at.Add(10*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	spy.expect(t, realtime.ChannelAdmin(), realtime.TopicNodes, map[string]any{
@@ -78,7 +78,7 @@ func TestRealtimeRuntimeChangePG(t *testing.T) {
 
 	if err := e.svc.RecordHeartbeat(ctx, srv.ID, []NodeRuntime{{
 		NodeID: n.ID, Status: RuntimeDegraded, Reason: "port_in_use",
-	}}, at.Add(30*time.Second)); err != nil {
+	}}, nil, at.Add(30*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	spy.expectNone(t, 300*time.Millisecond)

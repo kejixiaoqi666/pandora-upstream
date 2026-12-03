@@ -25,14 +25,14 @@ func (q listWithdrawalsQuery) statuses() []string {
 	return out
 }
 
-// withdrawalRequest 是门户发起提现的请求体。
+// withdrawalRequest 是用户端发起提现的请求体。
 type withdrawalRequest struct {
 	Amount       int64  `json:"amount"`
 	Method       string `json:"method"`
 	PayoutDetail string `json:"payout_detail"`
 }
 
-// transferRequest 是门户佣金转入余额的请求体。
+// transferRequest 是用户端佣金转入余额的请求体。
 type transferRequest struct {
 	Amount int64 `json:"amount"`
 }
@@ -96,7 +96,7 @@ type okResponse struct {
 	OK bool `json:"ok"`
 }
 
-// commissionSummaryResponse 是门户佣金汇总。
+// commissionSummaryResponse 是用户端佣金汇总。
 type commissionSummaryResponse struct {
 	Pending         int64    `json:"pending"`
 	Available       int64    `json:"available"`
@@ -114,7 +114,7 @@ type commissionSummaryResponse struct {
 	WithdrawMethods []string `json:"withdraw_methods"`
 }
 
-// commissionEntryResponse 是门户佣金明细一行。
+// commissionEntryResponse 是用户端佣金明细一行。
 type commissionEntryResponse struct {
 	Amount       int64     `json:"amount"`
 	Base         int64     `json:"base"`
@@ -130,7 +130,7 @@ type commissionEntryResponse struct {
 	From         string    `json:"from"`
 }
 
-// myWithdrawalResponse 是门户提现记录一行。
+// myWithdrawalResponse 是用户端提现记录一行。
 type myWithdrawalResponse struct {
 	ID           string     `json:"id"`
 	Amount       int64      `json:"amount"`
@@ -142,7 +142,7 @@ type myWithdrawalResponse struct {
 	CompletedAt  *time.Time `json:"completed_at"`
 }
 
-// myTransferResponse 是门户转余额记录一行。
+// myTransferResponse 是用户端转余额记录一行。
 type myTransferResponse struct {
 	LedgerTxnID string    `json:"ledger_txn_id"`
 	Amount      int64     `json:"amount"`
@@ -203,7 +203,7 @@ type reviewEntryResponse struct {
 	RefereeEmail  string    `json:"referee_email"`
 	Amount        int64     `json:"amount"`
 	ReviewReason  string    `json:"review_reason"`
-	ReviewSource  string    `json:"review_source"` // same_source / source_check / underfunded / account_deleted / other
+	ReviewSource  string    `json:"review_source"` // same_source / source_check / underfunded / account_deleted / order_refunded / other
 	CreatedAt     time.Time `json:"created_at"`
 	FrozenUntil   time.Time `json:"frozen_until"`
 }

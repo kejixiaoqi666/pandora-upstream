@@ -186,7 +186,7 @@ func (s *Service) DeleteTheme(ctx context.Context, code string) error {
 	})
 }
 
-// Public 返回门户渲染用的主题与插槽（读路径不开事务）。
+// Public 返回用户端渲染用的主题与插槽（读路径不开事务）。
 func (s *Service) Public(ctx context.Context) (PublicAppearance, error) {
 	out := PublicAppearance{Slots: map[string]string{}}
 	m, ok, err := s.repo.ActiveTheme(ctx)

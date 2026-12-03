@@ -11,6 +11,28 @@
   color: var(--text-2);
 }
 
+/* 定宽表格里的一格只占一行：放不下写省略号，悬停看全文（独立节点表，摘自朋友版 4fe704ba9） */
+.cellLine {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 固定几行的格：第一行主值、下面小字补充，各自单行省略 */
+.cellStack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cellActs {
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+
 .stack {
   display: flex;
   flex-direction: column;

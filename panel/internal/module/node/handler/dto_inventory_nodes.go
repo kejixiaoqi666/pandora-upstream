@@ -44,7 +44,7 @@ func (o *nodeOptString) UnmarshalJSON(b []byte) error {
 type nodeCreateRequest struct {
 	Name                string                 `json:"name"`
 	ServerID            string                 `json:"server_id"`
-	PoolID              string                 `json:"pool_id"`
+	PoolIDs             []string               `json:"pool_ids"`
 	NodeType            string                 `json:"node_type"`
 	ServerHost          string                 `json:"server_host"`
 	ServerPort          int                    `json:"server_port"`
@@ -56,23 +56,29 @@ type nodeCreateRequest struct {
 	Tags                []string               `json:"tags"`
 	TrafficLimitBytes   *int64                 `json:"traffic_limit_bytes"`
 	TrafficResetDay     *int                   `json:"traffic_reset_day"`
+	SpeedLimitKbps      *int                   `json:"speed_limit_kbps"`
 	TrafficRateSchedule []nodeRateRangeRequest `json:"traffic_rate_schedule"`
+	// Activate 为真时建好后立即上线（显示）；上线条件不满足时节点照常保存为草稿，原因放进 warnings。
+	Activate bool `json:"activate"`
 }
 
 type nodePatchRequest struct {
 	RowVersion          int64                   `json:"row_version"`
 	Name                *string                 `json:"name"`
-	PoolID              nodeOptString           `json:"pool_id"`
+	PoolIDs             *[]string               `json:"pool_ids"`
 	NodeType            *string                 `json:"node_type"`
 	ServerHost          *string                 `json:"server_host"`
 	ServerPort          *int                    `json:"server_port"`
 	TrafficRate         *float64                `json:"traffic_rate"`
 	DisplayName         *string                 `json:"display_name"`
 	CountryCode         nodeOptString           `json:"country_code"`
+	AllowStandaloneSale *bool                   `json:"allow_standalone_sale"`
+	RelayOnly           *bool                   `json:"relay_only"`
 	ProtocolConfig      json.RawMessage         `json:"protocol_config"`
 	Tags                *[]string               `json:"tags"`
 	TrafficLimitBytes   nodeOptInt64            `json:"traffic_limit_bytes"`
 	TrafficResetDay     nodeOptInt              `json:"traffic_reset_day"`
+	SpeedLimitKbps      nodeOptInt              `json:"speed_limit_kbps"`
 	TrafficRateSchedule *[]nodeRateRangeRequest `json:"traffic_rate_schedule"`
 }
 
@@ -115,14 +121,16 @@ type nodeActivateRequest struct {
 	RowVersion int64 `json:"row_version"`
 }
 
-type nodeRetireRequest struct {
-	RowVersion int64  `json:"row_version"`
-	Reason     string `json:"reason"`
+// nodeCopyRequest 是复制节点的请求体；name 留空由后端取「原名 副本」。
+type nodeCopyRequest struct {
+	Name string `json:"name"`
 }
 
+// nodeDeleteRequest：expected_refund 是预检里看到的退款合计（分），服务端重算对不上回 409；没有退款时可省略。
 type nodeDeleteRequest struct {
-	RowVersion int64  `json:"row_version"`
-	Reason     string `json:"reason"`
+	RowVersion     int64  `json:"row_version"`
+	Reason         string `json:"reason"`
+	ExpectedRefund int64  `json:"expected_refund"`
 }
 
 // nodeParseOptionalID 解析请求体里可空的 uuid 字段：空串返回 nil，格式不对回 422。
@@ -136,6 +144,34 @@ func nodeParseOptionalID(field, raw string) (*uuid.UUID, error) {
 		return nil, errs.Invalid(map[string]string{field: "格式不正确"})
 	}
 	return &id, nil
+}
+
+// nodeParsePoolIDs 解析请求体里的权限组 id 列表；格式不对回 422 pool_ids。
+func nodeParsePoolIDs(raw []string) ([]uuid.UUID, error) {
+	out := make([]uuid.UUID, 0, len(raw))
+	for _, r := range raw {
+		id, err := uuid.Parse(strings.TrimSpace(r))
+		if err != nil {
+			return nil, errs.Invalid(map[string]string{"pool_ids": "权限组 ID 格式不正确"})
+		}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// nodePoolRefResponse 是节点所属的一个权限组（列表行用）。
+type nodePoolRefResponse struct {
+	ID     uuid.UUID `json:"id"`
+	Name   string    `json:"name"`
+	Status string    `json:"status"`
+}
+
+func nodePoolRefsFrom(in []service.NodePoolRef) []nodePoolRefResponse {
+	out := make([]nodePoolRefResponse, len(in))
+	for i, p := range in {
+		out[i] = nodePoolRefResponse{ID: p.ID, Name: p.Name, Status: p.Status}
+	}
+	return out
 }
 
 // nodeParseRequiredID 解析请求体里必填的 uuid 字段。
@@ -189,6 +225,27 @@ type nodeCertResponse struct {
 	ReportedAt     time.Time  `json:"reported_at"`
 }
 
+// nodeRealityResponse 是节点端对 REALITY 目标站的握手自测（nodeRealitySchema）；只在后台出，用户端与订阅不出。
+type nodeRealityResponse struct {
+	CheckedAt   time.Time `json:"checked_at"`
+	ErrorCode   *string   `json:"error_code"`
+	TLS13       bool      `json:"tls13"`
+	HybridOK    bool      `json:"hybrid_ok"`
+	Group       int       `json:"group"`
+	H2          bool      `json:"h2"`
+	HandshakeMS int       `json:"handshake_ms"`
+}
+
+func nodeRealityFrom(r *service.NodeRealityState) *nodeRealityResponse {
+	if r == nil {
+		return nil
+	}
+	return &nodeRealityResponse{
+		CheckedAt: r.CheckedAt, ErrorCode: r.ErrorCode, TLS13: r.TLS13, HybridOK: r.HybridOK,
+		Group: r.Group, H2: r.H2, HandshakeMS: r.HandshakeMS,
+	}
+}
+
 // nodeRowResponse 是后台节点列表的一行（nodeRowSchema）。没有健康分与配置代数：配置是否生效看
 // effective_state（按配置文档 SHA-256 比）。
 type nodeRowResponse struct {
@@ -199,8 +256,7 @@ type nodeRowResponse struct {
 	ServingStatus       string                    `json:"serving_status"`
 	ServerID            *uuid.UUID                `json:"server_id"`
 	ServerName          *string                   `json:"server_name"`
-	PoolID              *uuid.UUID                `json:"pool_id"`
-	PoolName            *string                   `json:"pool_name"`
+	Pools               []nodePoolRefResponse     `json:"pools"`
 	AgentVersion        *string                   `json:"agent_version"`
 	Hostname            *string                   `json:"hostname"`
 	PublicIPv4          *string                   `json:"public_ipv4"`
@@ -219,6 +275,10 @@ type nodeRowResponse struct {
 	ServerPort          *int                      `json:"server_port"`
 	DisplayName         *string                   `json:"display_name"`
 	CountryCode         *string                   `json:"country_code"`
+	RegionCode          *string                   `json:"region_code"` // 显示用的地区，= country_code
+	City                string                    `json:"city"`        // 所在服务器的城市，只在服务器地区与 country_code 相同时给，否则空串
+	AllowStandaloneSale bool                      `json:"allow_standalone_sale"`
+	RelayOnly           bool                      `json:"relay_only"`
 	SortOrder           int                       `json:"sort_order"`
 	OnlineUsers         int                       `json:"online_users"`
 	OnlineIPs           int                       `json:"online_ips"`
@@ -234,9 +294,11 @@ type nodeRowResponse struct {
 	RuntimeStateAt      *time.Time                `json:"runtime_state_at"`
 	RuntimeReasonNode   *string                   `json:"runtime_reason_node"`
 	Cert                *nodeCertResponse         `json:"cert"`
+	RealityTarget       *nodeRealityResponse      `json:"reality_target"`
 	DeliveryDegraded    bool                      `json:"delivery_degraded"`
 	Tags                []string                  `json:"tags"`
 	Traffic             nodeTrafficLimitResponse  `json:"traffic"`
+	SpeedLimitKbps      *int                      `json:"speed_limit_kbps"`
 	TrafficRateSchedule []nodeRateRangeResponse   `json:"traffic_rate_schedule"`
 	RelayCount          int                       `json:"relay_count"`
 	ECHEnabled          bool                      `json:"ech_enabled"`
@@ -268,7 +330,7 @@ type adminNodeResponse struct {
 	RowVersion            int64                    `json:"row_version"`
 	Name                  string                   `json:"name"`
 	ServerID              *uuid.UUID               `json:"server_id"`
-	PoolID                *uuid.UUID               `json:"pool_id"`
+	PoolIDs               []uuid.UUID              `json:"pool_ids"`
 	ServingStatus         string                   `json:"serving_status"`
 	NodeType              *string                  `json:"node_type"`
 	ServerHost            *string                  `json:"server_host"`
@@ -276,6 +338,8 @@ type adminNodeResponse struct {
 	TrafficRate           float64                  `json:"traffic_rate"`
 	DisplayName           *string                  `json:"display_name"`
 	CountryCode           *string                  `json:"country_code"`
+	AllowStandaloneSale   bool                     `json:"allow_standalone_sale"`
+	RelayOnly             bool                     `json:"relay_only"`
 	ProtocolConfig        json.RawMessage          `json:"protocol_config"`
 	ProtocolSchemaVersion int                      `json:"protocol_schema_version"`
 	ConfigValidatedAt     *time.Time               `json:"config_validated_at"`
@@ -285,6 +349,7 @@ type adminNodeResponse struct {
 	Warnings              []string                 `json:"warnings,omitempty"`
 	Tags                  []string                 `json:"tags"`
 	Traffic               nodeTrafficLimitResponse `json:"traffic"`
+	SpeedLimitKbps        *int                     `json:"speed_limit_kbps"`
 	TrafficRateSchedule   []nodeRateRangeResponse  `json:"traffic_rate_schedule"`
 }
 
@@ -380,8 +445,7 @@ func nodeRowFrom(r service.NodeRow) nodeRowResponse {
 		ServingStatus:       r.ServingStatus,
 		ServerID:            r.ServerID,
 		ServerName:          r.ServerName,
-		PoolID:              r.PoolID,
-		PoolName:            r.PoolName,
+		Pools:               nodePoolRefsFrom(r.Pools),
 		AgentVersion:        r.AgentVersion,
 		Hostname:            r.Hostname,
 		PublicIPv4:          r.PublicIPv4,
@@ -398,6 +462,10 @@ func nodeRowFrom(r service.NodeRow) nodeRowResponse {
 		ServerPort:          r.ServerPort,
 		DisplayName:         r.DisplayName,
 		CountryCode:         r.CountryCode,
+		RegionCode:          r.CountryCode,
+		City:                r.City,
+		AllowStandaloneSale: r.AllowStandaloneSale,
+		RelayOnly:           r.RelayOnly,
 		SortOrder:           r.SortOrder,
 		IdentitySerial:      r.IdentitySerial,
 		Movable:             r.Movable,
@@ -416,6 +484,7 @@ func nodeRowFrom(r service.NodeRow) nodeRowResponse {
 		DeliveryDegraded:    r.DeliveryDegraded,
 		Tags:                r.Tags,
 		Traffic:             nodeTrafficLimitFrom(r.Traffic),
+		SpeedLimitKbps:      r.SpeedLimitKbps,
 		TrafficRateSchedule: nodeRateRangesFrom(r.RateSchedule),
 		RelayCount:          r.RelayCount,
 		ECHEnabled:          r.ECHEnabled,
@@ -430,6 +499,7 @@ func nodeRowFrom(r service.NodeRow) nodeRowResponse {
 		out.LastApplyFailure = &nodeApplyFailureResponse{Phase: f.Phase, Detail: f.Detail, At: f.At}
 	}
 	out.Cert = nodeCertFrom(r.Cert)
+	out.RealityTarget = nodeRealityFrom(r.RealityTarget)
 	return out
 }
 
@@ -463,7 +533,7 @@ func adminNodeFrom(n service.AdminNode) adminNodeResponse {
 		RowVersion:            n.RowVersion,
 		Name:                  n.Name,
 		ServerID:              n.ServerID,
-		PoolID:                n.PoolID,
+		PoolIDs:               n.PoolIDs,
 		ServingStatus:         n.ServingStatus,
 		NodeType:              n.NodeType,
 		ServerHost:            n.ServerHost,
@@ -471,6 +541,8 @@ func adminNodeFrom(n service.AdminNode) adminNodeResponse {
 		TrafficRate:           n.TrafficRate.InexactFloat64(),
 		DisplayName:           n.DisplayName,
 		CountryCode:           n.CountryCode,
+		AllowStandaloneSale:   n.AllowStandaloneSale,
+		RelayOnly:             n.RelayOnly,
 		ProtocolConfig:        cfg,
 		ProtocolSchemaVersion: n.ProtocolSchemaVersion,
 		ConfigValidatedAt:     n.ConfigValidatedAt,
@@ -480,6 +552,7 @@ func adminNodeFrom(n service.AdminNode) adminNodeResponse {
 		Warnings:              warnings,
 		Tags:                  n.Tags,
 		Traffic:               nodeTrafficLimitFrom(n.Traffic),
+		SpeedLimitKbps:        n.SpeedLimitKbps,
 		TrafficRateSchedule:   nodeRateRangesFrom(n.RateSchedule),
 	}
 	if out.Tags == nil {
@@ -531,4 +604,17 @@ func nodeProtocolFieldsFrom(fields []protocol.FormField) []nodeProtocolFieldResp
 		}
 	}
 	return out
+}
+
+// nodeParseRouteGroupIDs 解析批量修改里要加入 / 移出的路由组 id（field 是出错时的字段名）。
+func nodeParseRouteGroupIDs(field string, raw []string) ([]uuid.UUID, error) {
+	out := make([]uuid.UUID, 0, len(raw))
+	for _, r := range raw {
+		id, err := uuid.Parse(strings.TrimSpace(r))
+		if err != nil {
+			return nil, errs.Invalid(map[string]string{field: "路由组 ID 格式不正确"})
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }

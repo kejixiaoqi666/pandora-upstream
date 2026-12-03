@@ -21,6 +21,7 @@ import (
 const (
 	keySignupCaptchaProvider      = "signup.captcha_provider"
 	keySignupCaptchaSiteKey       = "signup.captcha_site_key"
+	keySignupCaptchaMode          = "signup.captcha_mode"   // always（缺省，每次都验）或 suspicious（只在防御中心判为异常的来源上弹验证）
 	keySignupCaptchaSecret        = "signup.captcha_secret" //nolint:gosec // 设置键名；值经 Sealer 封存（AAD 为键名）后 base64 存
 	keySignupRecaptchaV3Threshold = "signup.recaptcha_v3_threshold"
 	keySignupEmailSuffixEnabled   = "signup.email_suffix_whitelist_enabled"
@@ -63,6 +64,7 @@ const (
 
 var signupKeys = []string{
 	keySignupCaptchaProvider,
+	keySignupCaptchaMode,
 	keySignupCaptchaSecret,
 	keySignupCaptchaSiteKey,
 	keySignupEmailSuffixEnabled,
@@ -83,8 +85,10 @@ var emailSuffixPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a
 
 // Signup 是注册与登录相关设置。
 type Signup struct {
-	CaptchaProvider             string
-	CaptchaSiteKey              string
+	CaptchaProvider string
+	CaptchaSiteKey  string
+	// CaptchaMode 是 CaptchaModeAlways 或 CaptchaModeSuspicious：后者只在防御中心判为异常的来源上要求验证，页面平时不出验证部件
+	CaptchaMode                 string
 	CaptchaSecret               string // 解封后的明文，只给 identity 校验用
 	HasCaptchaSecret            bool
 	RecaptchaV3Threshold        float64
@@ -106,9 +110,21 @@ func (s Signup) CaptchaEnabled() bool {
 	return s.CaptchaProvider != ""
 }
 
+// 人机验证的触发方式。
+const (
+	CaptchaModeAlways     = "always"
+	CaptchaModeSuspicious = "suspicious"
+)
+
+// CaptchaRequired 报告每个入口是否都要验证：开了人机验证且方式是「每次都验」。suspicious 方式下由防御中心的挑战接口逐个来源放行。
+func (s Signup) CaptchaRequired() bool {
+	return s.CaptchaProvider != "" && s.CaptchaMode != CaptchaModeSuspicious
+}
+
 // SignupUpdate 是部分更新：nil 字段保持原值。CaptchaSecret 指向 "" 表示清除，指向非空串是新密钥。
 type SignupUpdate struct {
 	CaptchaProvider             *string
+	CaptchaMode                 *string
 	CaptchaSiteKey              *string
 	CaptchaSecret               *string
 	RecaptchaV3Threshold        *float64
@@ -193,6 +209,13 @@ func decodeSignup(vals map[string]json.RawMessage, openSecret func(enc string) s
 	if err != nil {
 		return Signup{}, err
 	}
+	mode, err := decodeOr(vals, keySignupCaptchaMode, CaptchaModeAlways)
+	if err != nil {
+		return Signup{}, err
+	}
+	if mode != CaptchaModeAlways && mode != CaptchaModeSuspicious {
+		return Signup{}, fmt.Errorf("设置 %s 的值 %q 不是合法的人机验证方式", keySignupCaptchaMode, mode)
+	}
 	threshold, err := decodeOr(vals, keySignupRecaptchaV3Threshold, defaultSignupRecaptchaV3Threshold)
 	if err != nil {
 		return Signup{}, err
@@ -270,6 +293,7 @@ func decodeSignup(vals map[string]json.RawMessage, openSecret func(enc string) s
 	s := Signup{
 		CaptchaProvider:             provider,
 		CaptchaSiteKey:              siteKey,
+		CaptchaMode:                 mode,
 		RecaptchaV3Threshold:        threshold,
 		EmailSuffixWhitelistEnabled: suffixEnabled,
 		EmailSuffixes:               suffixes,
@@ -333,6 +357,7 @@ func signupMap(v Signup) map[string]any {
 	return map[string]any{
 		keySignupCaptchaProvider:      v.CaptchaProvider,
 		keySignupCaptchaSiteKey:       v.CaptchaSiteKey,
+		keySignupCaptchaMode:          v.CaptchaMode,
 		keySignupRecaptchaV3Threshold: v.RecaptchaV3Threshold,
 		keySignupEmailSuffixEnabled:   v.EmailSuffixWhitelistEnabled,
 		keySignupEmailSuffixes:        joinEmailSuffixes(v.EmailSuffixes),
@@ -352,6 +377,9 @@ func validateSignupUpdateFields(u SignupUpdate) map[string]string {
 	fields := map[string]string{}
 	if u.CaptchaProvider != nil && !validCaptchaProvider(*u.CaptchaProvider) {
 		fields["captcha_provider"] = "人机验证类型只能是 recaptcha_v2、recaptcha_v3、turnstile 或留空"
+	}
+	if u.CaptchaMode != nil && *u.CaptchaMode != CaptchaModeAlways && *u.CaptchaMode != CaptchaModeSuspicious {
+		fields["captcha_mode"] = "触发方式只能是 always 或 suspicious"
 	}
 	if u.CaptchaSiteKey != nil {
 		if len(*u.CaptchaSiteKey) > 200 {
@@ -418,6 +446,9 @@ func mergeSignupUpdate(old Signup, u SignupUpdate) Signup {
 	}
 	if u.CaptchaSiteKey != nil {
 		v.CaptchaSiteKey = *u.CaptchaSiteKey
+	}
+	if u.CaptchaMode != nil {
+		v.CaptchaMode = *u.CaptchaMode
 	}
 	if u.RecaptchaV3Threshold != nil {
 		v.RecaptchaV3Threshold = *u.RecaptchaV3Threshold

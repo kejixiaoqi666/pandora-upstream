@@ -1,0 +1,139 @@
+---
+name: prod-ops
+description: pandora 生产面板机的观察、发布与回滚：在 orb 里经 SSH 连上面板机（凭据在 Amp 项目 secret），用只读巡检脚本看服务与版本、最近报错、readyz、节点在线、数据库体积与迁移版本、本地备份、磁盘；发版用一键升级脚本（发布前加密备份、发布后观察窗口、不健康自动回滚），出问题一键回滚；发布后盯 30 分钟、定时巡检，异常时报告与回滚的判据。用户说「看看生产」「线上怎么样」「巡检」「发布到生产」「升级面板」「回滚」「线上报错」「节点掉了」「备份成功了吗」时使用。生产上只看不改：改动一律走代码与发布脚本。
+---
+
+# 生产面板机：观察、发布、回滚
+
+原则（用户 2026-11-30 定，仿 Amp 团队）：**不随便改生产，要改就改代码**。agent 用 root 连面板机，但 root 只用来看；
+生产上的变化只来自「代码进 main → CI 绿 → 发 Release → 本 skill 的发布脚本」。
+
+## 红线
+
+- **只看不改。** 日常只跑本目录的 `check.sh`、`journalctl`、`systemctl status`、`ls`、`df`、只读事务里的 `SELECT`。
+  不手改生产上的配置、数据、文件，不重启服务，不 `systemctl start pandora-backup`（备份由升级脚本触发）。
+- **机器上还有别的业务**（Xboard、komari、另一个 PostgreSQL 集群 17-sevenboard 等）：一律不碰，不读它们的配置与库。
+  查日志用 `journalctl -u pandora-serve -u pandora-worker …` 这样点名单元，不翻整机日志。
+- **先问用户**：对生产跑 `deploy.sh upgrade`（每个版本单独问）、要退迁移的回滚、改库里数据（走 data-repair skill）、删任何东西、打标签发版（release skill）。
+  升级失败时脚本自己的自动回滚、以及下面「什么时候自动回滚」列的情况不用问，做完再报。
+- **万一必须手动救火**（脚本救不回来、用户在线并同意）：每条改动命令记进运维记录（Amp artifact「生产运维记录」，在 T-01a22be3-74b7-71e6-9e3e-002f0af62f23 线程里，不进公开仓库；写时间、命令、原因、怎么撤销，不写主机地址与密钥），事后把它补成代码（脚本或修复），走正常发布。
+- **仓库公开**：主机地址、域名、后台前缀、密钥、用户数据不进仓库、提交、PR、artifact，也不贴进回复里的长段日志（贴之前删掉 IP、邮箱、令牌）。
+- 口令只经 stdin 或环境变量；不 `cat` `/etc/pandora/secrets.env`、`deploy.env`，要看有哪些键用 `grep -o '^[A-Z_]*='`。
+- **文档里连生产的命令都是示例**（本 skill、RUNBOOK 等，用户 12-01 定）：代码块第一行是 `exit 1  # 示例，勿执行：…`，整块被当成脚本跑时在第一行就退出。照着用时只把要跑的那一条单独拿出来、替换 `<…>` 占位符；不整块复制，不用 shell 的 heredoc（`cat <<EOF`、`python3 - <<'EOF'`）包着说明文本跑或改（12-01 事故：说明里的 `EOF` 截断了外层 heredoc，后面的命令在 orb 里照跑了，停了线上服务）。改带 heredoc 的说明只用文件编辑工具。RUNBOOK 里给已登录面板机的人看的本机命令，会改状态的块同样带头（SQL 块是 `\quit  -- 示例，勿执行：…`），只读的不带。守卫：`.github/scripts/docs-check.sh` 第 5 项。
+
+## 连上
+
+Amp 项目 secret（值不进仓库）：
+
+| 名字 | 是什么 |
+|---|---|
+| `PROD_SSH_HOST` | 面板机地址 |
+| `PROD_ROOT_SSH_KEY` | root 的 SSH 私钥全文（OpenSSH 格式） |
+| `PROD_ROOT_SSH_PASSPHRASE` | 私钥密语（没有就不设） |
+| `PROD_SSH_PORT`、`PROD_SSH_KNOWN_HOSTS` | 可选：端口（缺省 22）、主机公钥行（设了就严格核对） |
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+bash .agents/skills/prod-ops/connect.sh     # 可重复跑；私钥只进本机 ssh-agent，之后 ssh prod '…' 即可
+```
+
+新加或改了 secret 后先 `amp orb restart-processes`，环境变量才更新。连不上就照 connect.sh 的报错说给用户，不自己猜地址。
+
+撤销 agent 的访问：让用户在面板机上从 `/root/.ssh/authorized_keys` 删掉这把公钥那一行，再在 Amp 项目设置里删掉上面几个 secret。
+
+## 看（只读）
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod 'bash -s' < .agents/skills/prod-ops/check.sh
+```
+
+依次输出：主机、服务与版本（含 NRestarts、两个 readyz、healthcheck 最后一轮、最近一次升级）、最近 1 小时 warn 以上日志按消息计数、
+数据库体积与迁移版本、数据巡检违例、节点（服务器在线数、agent 版本、节点运行状态）、备份（上次结果、最新一份的时间与封条；只在上次失败或超过 26 小时没有新备份时告警，不查异地）、磁盘，
+最后「告警」一节逐条列出要处理的事。展开某条时：
+
+- 报错细节用下面第一条；排障按 `panel/deploy/RUNBOOK.md` 的章节。
+- 库用下面第二条：只读事务挡住写，超时挡住慢查询；不 `SELECT *` 带密钥、哈希、密文的列（`*_sealed`、`*_hash`、`*_enc`、`phc`、`token_*`、`credentials_*`）。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+ssh prod "grep -h '<msg 或 req_id>' /var/log/pandora/serve.log | tail -n 5"
+ssh prod "PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10s' /opt/pandora/deploy/psql.sh -X -c 'SELECT …'"
+```
+
+## 发布
+
+前提：要发的版本已在 `main` 上打了标签、Release 工作流绿、包已传到 GitHub Release（release skill）；用户同意把它发到生产。
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+bash .agents/skills/prod-ops/deploy.sh status          # 先看现状：程序、迁移版本、安装记录、快照（能不能 rollback）
+bash .agents/skills/prod-ops/deploy.sh upgrade v2026.12.1
+```
+
+`upgrade` 被拒、提示「请走 install」时（这一版改了单元、nginx、geoip 等只有 `install.sh` 才装的东西，或面板机上没有安装记录、记录是「安装中」；P4 之后现有机器的第一次升级、用 install 回到 P4 之前的版本之后的下一次升级都是这样），改用：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+bash .agents/skills/prod-ops/deploy.sh install v2026.12.1
+```
+
+`install` 同样经 systemd-run 跑：下载核对 → 迁移线 → 加密备份 → 这一版发布包自己的 `install.sh`（`PANDORA_ASSUME_YES=1`）。**它没有观察窗口、不自动回滚**，装完照下面「发布后盯 30 分钟」盯；发现要回滚时也走 install（见「什么时候自动回滚」）。每个版本走 install 前同样先问用户，告诉用户这一次不会自动回滚。细节与为什么见 RUNBOOK 第 21 章。
+
+`deploy.sh` 把本仓库的 `panel/deploy/upgrade.sh` 与 `get.sh` 传到面板机 `/var/lib/pandora-upgrade/tool/`，以 systemd 临时单元跑（SSH 断了照样跑完），跟着日志到结束。`upgrade.sh` 的顺序：
+
+1. 预检：root、install.sh 的布局、升级前就健康（不健康拒绝，`PANDORA_UPGRADE_FORCE=1` 才硬升）、一把锁。
+2. `get.sh` 只下载并核对发布包（`PANDORA_GET_DOWNLOAD_ONLY=1`），核 SHA256SUMS。
+3. **迁移线**：库里执行过的每个迁移新程序都要认识，新程序的最高号不低于库。对不上就拒绝、什么都不动（多半是生产在跑另一条代码线，交用户定）。
+4. 快照（程序、pdnd-dist、deploy 脚本、release.env、迁移版本）→ `pandora-backup.service` 加密备份（含配置了的异地），备份失败就停、不换程序。
+5. 停服务 → 换程序与 pdnd-dist、更新已有的 deploy 脚本 → `migrate up`（属主角色）→ `bootstrap.sh grants` → 起服务 → 90 秒内两个 readyz 200 → 观察窗口（缺省 180 秒）。
+6. 第 5 步任何一步失败、或观察窗口里服务被重启过、readyz 连续两次不是 200：**自动回滚**到快照（新版程序退迁移到快照时的版本、换回文件、收权限、起服务、再观察），退出码 2。
+
+**迁移对账**：`upgrade`、要退迁移的 `rollback`、`install` 在改任何东西之前用 `pandora migrate verify` 按库里的账表核已执行的迁移（goose 只记号）。拒绝时输出逐行列出 goose 行（版本、id、执行时间），结论是 `verify-result: mismatch` 或 `needs-confirmation <V>`，都指向 RUNBOOK 第 23 章：`mismatch`（同号不同内容、库里有这一版没有的号）交用户与维护者定，不设任何变量；`needs-confirmation`（没有账）的按第 23 章只读核对、把结果报告用户，用户同意后才加 `PANDORA_MIGRATIONS_VERIFIED=<V>` 重跑。
+
+`upgrade.sh` 只动面板自己的程序与脚本，不碰系统包、PostgreSQL / Redis / nginx 配置、systemd 单元、防火墙；这些变了要走 `install.sh`，先问用户。快照留最近 3 个，历史在 `/var/lib/pandora-upgrade/history`。
+
+### 升级前在临时库里演练（install 前，尤其是没有安装记录的旧装法）
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+REHEARSE_MIGRATIONS_VERIFIED=<V> bash .agents/skills/prod-ops/rehearse.sh run <发布包.tar.gz>   # 同目录要有 <包>.sha256
+```
+
+`rehearse.sh` 在面板机上起一个只有 unix 套接字的临时 PostgreSQL 18（`/var/lib/pandora-rehearse`，发布包里的调参），把最新一份加密备份核封条、解密、恢复进去，给遥测表造与线上同量级的数据，再用发布包里的程序 `migrate verify` → `migrate up`（逐个迁移耗时）→ 账本巡检、关键表行数与余额合计、表结构与新建库对照 → `migrate down --to` 升级前的号 → 再 up。经 systemd-run 跑（SSH 断了照样跑完，CPU、IO 权重压低），成功、失败、被停都清掉临时库和解密出来的备份；`rehearse.sh cleanup` 可重复跑。不连线上库（只读查一次遥测行数与迁移最高号）、不停服务、不改配置。备份里的迁移最高号与线上不同（备份之后又跑过迁移）时拒绝，要先做一份新备份（【写】先问用户）。`REHEARSE_MIGRATIONS_VERIFIED` 只给临时库用，含义同 RUNBOOK 第 23 章。开始前要求分区空闲不少于线上库体积的 3 倍，解密、恢复、新建对照库、每次 `migrate up` 之后再核一次绝对剩余，低于「线上库体积 + 1 GiB」（够线上库在演练期间涨一倍再加日志）就停下清理。升级后（与再次升级后）「流量上报留档」生效的天数（有行取行，没有取缺省 7）装不下库里所有干净的上报（invalid_count、unlisted_count 都是 0，与迁移 00211 同一口径）就判失败，并报出会被删掉的行数，不管发布包带不带那个迁移：那样上线后 worker 第一次清理（03:44 UTC）会删掉它们。退回后与升级前严格比较，所以种设置的迁移的 Down 必须删掉自己种的那一行（00211 就是这样）。往面板机写任何文件之前先 `prepare`（脚本经 `bash -s` 从 stdin 传过去）：占锁，核演练目录（规范路径、没有软链接、上级属 root、与线上目录不重叠、已有的必须带标记，不给陌生目录补标记）与工具目录，都过了才建目录、删旧的 `in/`。手工 `cleanup` 碰到还没有 host pid、不到 20 分钟的锁就拒绝（可能正在上传）。中途要停：`systemctl stop <单元>`（信号发给整个 cgroup，`pg_restore`、临时库一起停，再跑 ExecStopPost 清理）；只给 bash 发 TERM 时它要等手上的 `pg_restore` 或 `migrate` 跑完才处理信号、进清理。**在面板机上跑演练先问用户**（它占 CPU、磁盘与一份解密的备份）。这一次 install 回不到旧版时的手动回滚见 RUNBOOK 第 21 章「旧装法的面板机第一次 install：手动回滚」。
+
+## 发布后盯 30 分钟
+
+脚本的观察窗口只有几分钟。脚本成功后每 5 分钟跑一次 `check.sh`，共 30 分钟（用 building-schedules 或在本轮里间隔跑），对比发布前那一次。
+
+**什么时候自动回滚**（不用问，回滚后立刻报）：
+
+- 服务被 systemd 重启过（NRestarts 比发布后那一刻增加）或 readyz 不是 200，连续两次检查；
+- 最近 5 分钟 error 级日志比发布前同口径多出 10 倍且超过 50 条，同一条 msg 是新版才出现的；
+- 就绪服务器在线数比发布前少了 20% 以上（节点集体掉线）。
+
+这时跑 `deploy.sh rollback`。快照的迁移版本与当前相同（这个版本没加迁移）时直接回；**要退迁移时停下问用户**（退迁移会丢新列、新表里的数据），
+说明影响，等同意后加 `PANDORA_UPGRADE_CONFIRM_DOWN=1`。
+
+**这一版是用 `deploy.sh install` 装上来的**：`rollback` 会拒绝（只换回程序会和新的单元、nginx 对不上），提示里给出回到上一版的命令。改跑：
+
+```bash
+exit 1  # 示例，勿执行：单独复制要用的那一条，替换 <…> 后再跑
+bash .agents/skills/prod-ops/deploy.sh install <上一版>            # 上一版与当前迁移相同时
+PANDORA_UPGRADE_CONFIRM_DOWN=1 bash .agents/skills/prod-ops/deploy.sh install <上一版>   # 要退迁移：先问用户
+```
+
+它先加密备份，要退迁移时停服、用**当前**程序把迁移退到上一版的最高号（上一版的程序遇到它不认识的更高号迁移不报错、照样起来，跑在新表结构上，所以不能先换程序），再跑上一版的 `install.sh`。不退迁移的 install 回滚和 `rollback` 一样不用问；要退迁移的照样先问。`deploy.sh status` 每个快照后面写着「能 rollback」还是「回去要走 install」。
+
+只是 warn 增多、某个功能报错但服务健康：不回滚，报告用户，开修复（代码 → CI → 新版本）。
+
+**`pandora-geoip.service` failed**（DB-IP 库装不上）不回滚、不在面板机上手工下载：`journalctl -u pandora-geoip.service -n 50 --no-pager` 看原因。404 是钉的月份被 DB-IP 下架了（只留两个月），已装的库照用，报告用户、出一个换了钉的版本；网络失败第二天自动重试；摘要不一致会另推告警，报告用户、交开发核实上游文件。见 RUNBOOK 第 20 章。
+
+## 定时巡检
+
+用户要求定时巡检时，用 building-schedules 设一个日程，每次跑 `connect.sh` 与 `check.sh`。「告警」为「无」时只记一行；有告警时报告：
+哪条告警、关键数字、对应 RUNBOOK 章节、建议（修代码 / 要用户决定 / 观察）。同一条告警连续出现不重复长篇报告，只说「仍在」。
+
+## 报告的格式
+
+先结论（健康 / 有 N 条告警 / 已回滚），再列告警与证据（数字、时间、日志消息计数），最后写需要用户决定的事。不贴主机地址、IP、邮箱、令牌。

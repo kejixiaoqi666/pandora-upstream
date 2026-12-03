@@ -146,6 +146,7 @@ func TestRenderDeduplicatesDisplayNames(t *testing.T) {
 	if err := json.Unmarshal(body, &cfg); err != nil {
 		t.Fatal(err)
 	}
+	builtins := map[string]string{"direct": "direct", "节点选择": "selector", "自动选择": "urltest", "Claude": "selector", "Antigravity": "selector"}
 	seen := map[string]bool{}
 	for _, outbound := range cfg.Outbounds {
 		tag, _ := outbound["tag"].(string)
@@ -153,15 +154,24 @@ func TestRenderDeduplicatesDisplayNames(t *testing.T) {
 			t.Fatalf("duplicate tag %q", tag)
 		}
 		seen[tag] = true
-		if tag == "direct" || tag == "节点选择" || tag == "自动选择" {
-			continue
-		}
 		if tag == "block" {
 			t.Fatalf("reserved tag leaked: %q", tag)
 		}
+		wantType, builtin := builtins[tag]
+		if !builtin {
+			wantType = "shadowsocks"
+		}
+		if outbound["type"] != wantType {
+			t.Fatalf("tag %q has type %v, want %s", tag, outbound["type"], wantType)
+		}
 	}
-	if len(seen) != len(nodes)+3 {
-		t.Fatalf("deduplicated tags missing: %#v", cfg.Outbounds)
+	for tag := range builtins {
+		if !seen[tag] {
+			t.Fatalf("missing built-in outbound %q", tag)
+		}
+	}
+	if len(seen) != len(nodes)+len(builtins) {
+		t.Fatalf("deduplicated tags missing: %v", seen)
 	}
 }
 
@@ -179,10 +189,14 @@ func TestDetectFormatCoversCommonClients(t *testing.T) {
 		"Karing/1.0.0":        FormatSingbox,
 
 		// Clash Meta（mihomo）系
-		"clash-verge/v1.7.7":              FormatClash,
-		"mihomo/1.19.10":                  FormatClash,
-		"FlClash/0.8.60":                  FormatClash,
-		"clash-nyanpasu/1.5.1":            FormatClash,
+		"clash-verge/v1.7.7":   FormatClash,
+		"mihomo/1.19.10":       FormatClash,
+		"FlClash/0.8.60":       FormatClash,
+		"clash-nyanpasu/1.5.1": FormatClash,
+		// Nextin（星拓，iOS/macOS，内核 mihomo）：官方文档的节点 UA 缺省是 clash/nextin 或 meta/nextin，不能因为带 clash 就当 Premium
+		"clash/nextin":                    FormatClash,
+		"meta/nextin":                     FormatClash,
+		"Nextin/1.2 (iOS 18.1)":           FormatClash,
 		"ClashMetaForAndroid/2.11.5.Meta": FormatClash,
 		"ClashX Meta/1.4.0":               FormatClash,
 		"Clash.Meta":                      FormatClash,
@@ -201,14 +215,17 @@ func TestDetectFormatCoversCommonClients(t *testing.T) {
 		"Shadowrocket/2.2.28":       FormatShadowrocket,
 		"Loon/3.1.3":                FormatLoon,
 		"Surfboard/2.24.0":          FormatSurfboard,
+		"Surge iOS/3400":            FormatSurge,
+		"Surge Mac/2778":            FormatSurge,
+		"Surge/5.8.0":               FormatSurge,
+		"Quantumult%20X/1.0.30":     FormatQuantumultX,
+		"Quantumult X/1.4.1":        FormatQuantumultX,
 		"shadowsocks-android/5.3.3": FormatSIP008,
 
 		// 只吃 URI / base64 的
 		"ShadowsocksX-NG/1.10.2": FormatURI,
 		"v2rayN/6.23":            FormatURI,
 		"v2rayNG/1.8.19":         FormatURI,
-		"Quantumult%20X/1.0.30":  FormatURI,
-		"Surge/5.8.0":            FormatURI,
 		"NekoBox/1.3.4":          FormatURI,
 		"Streisand/1.6.4":        FormatURI,
 
@@ -284,6 +301,16 @@ func TestDetectFormatEveryBranch(t *testing.T) {
 		{"", "shadowrocket", FormatShadowrocket},
 		{"", "loon", FormatLoon},
 		{"", "surfboard", FormatSurfboard},
+		{"", "surge", FormatSurge},
+		{"", "Surge", FormatSurge},
+		{"", "quantumultx", FormatQuantumultX},
+		{"", "quantumult", FormatQuantumultX},
+		{"", "quantumult-x", FormatQuantumultX},
+		{"", "quantumult x", FormatQuantumultX},
+		{"", "quantumult%20x", FormatQuantumultX},
+		{"", "quanx", FormatQuantumultX},
+		{"", "qx", FormatQuantumultX},
+		{"v2rayN/6.23", "surge", FormatSurge},
 		{"", "sip008", FormatSIP008},
 		{"", "shadowsocks", FormatSIP008},
 		{"", "general", FormatURI},
@@ -300,12 +327,12 @@ func TestDetectFormatEveryBranch(t *testing.T) {
 		{"Loon/1.0", "", FormatLoon},
 		{"Surfboard/1.0", "", FormatSurfboard},
 		{"Stash/1.0", "", FormatStash},
+		{"Surge/1.0", "", FormatSurge},
+		{"Quantumult/1.0", "", FormatQuantumultX},
 		{"shadowsocks/1.0", "", FormatSIP008},
 		// UA URI 子串（各至少一例）
 		{"ShadowsocksX-NG/1.0", "", FormatURI},
 		{"ShadowsocksR/1.0", "", FormatURI},
-		{"Quantumult/1.0", "", FormatURI},
-		{"Surge/1.0", "", FormatURI},
 		{"v2rayN/1.0", "", FormatURI},
 		{"v2rayNG/1.0", "", FormatURI},
 		{"v2rayU/1.0", "", FormatURI},
@@ -329,7 +356,8 @@ func TestDetectFormatEveryBranch(t *testing.T) {
 		{"only-clash-here/1.0", "", FormatClashPremium},
 		// 专有格式与 URI 排在 clash 之前
 		{"Clash-Shadowrocket/1.0", "", FormatShadowrocket},
-		{"Clash-Quantumult/1.0", "", FormatURI},
+		{"Clash-Quantumult/1.0", "", FormatQuantumultX},
+		{"Clash-Surge/1.0", "", FormatSurge},
 		// sing-box 排在 clash 之前
 		{"Hiddify clash/1.0", "", FormatSingbox},
 	}
@@ -341,7 +369,7 @@ func TestDetectFormatEveryBranch(t *testing.T) {
 }
 
 func TestClashFlavorMarkers(t *testing.T) {
-	metaMarkers := []string{"meta", "mihomo", "verge", "flclash", "nyanpasu", "stash", "openclash", "koala", "clashmi"}
+	metaMarkers := []string{"meta", "mihomo", "verge", "flclash", "nyanpasu", "stash", "openclash", "koala", "clashmi", "nextin"}
 	for _, m := range metaMarkers {
 		if got := clashFlavor(m); got != FormatClash {
 			t.Errorf("clashFlavor(%q) = %s, want Meta", m, got)

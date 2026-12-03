@@ -1,4 +1,4 @@
-// Package handler 是 ledger 模块的 HTTP 层：门户余额查询、后台余额流水与人工调账。
+// Package handler 是 ledger 模块的 HTTP 层：用户端余额查询、后台余额流水与人工调账。
 package handler
 
 import (
@@ -39,7 +39,7 @@ const BalanceEntriesPageMax = 100
 // AdjustIdempotencyScope 是后台人工调账的幂等作用域。
 const AdjustIdempotencyScope = "admin_user_balance_adjust"
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/me/balance", k.RequireAuth, h.myBalance)
 }
@@ -47,7 +47,7 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 // RegisterAdmin 注册后台路由。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.GET("/users/:id/balance-entries", k.RequireAuth, h.userBalanceEntries)
-	v1.POST("/users/:id/balance", k.RequireAuth, k.RecentReauth, k.Idempotency(AdjustIdempotencyScope), h.adjustBalance)
+	v1.POST("/users/:id/balance", k.RequireAuth, k.Idempotency(AdjustIdempotencyScope), h.adjustBalance)
 }
 
 func (h *Handler) myBalance(c *gin.Context) {

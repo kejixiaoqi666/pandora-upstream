@@ -1,7 +1,7 @@
-// 入口页与门户外观用的站点信息快照：站点名取系统设置 site.name，标语取生效主题的 branding（已按白名单过滤）；
+// 入口页与用户端外观用的站点信息快照：站点名取系统设置 site.name，标语取生效主题的 branding（已按白名单过滤）；
 // SEO 关键词、描述、是否允许收录与站点对外根地址取系统设置；robots.txt 也读这份快照。
 //
-// 入口页是门户最热的地址，不能每次回源都查库，所以缓存进程内快照：
+// 入口页是用户端最热的地址，不能每次回源都查库，所以缓存进程内快照：
 //   - 成功缓存 30 秒；本进程保存站点设置、保存或激活主题后都在提交后立刻失效，30 秒只是兜底；
 //   - 读失败也缓存 5 秒（库慢或挂了时不让每个入口页请求都去等一次超时），失败期间沿用上次成功的值；
 //   - 同一时刻只有一趟读库（singleflight），读库不持锁、不跟随第一个调用者的取消，上限 2 秒。
@@ -25,14 +25,14 @@ import (
 // DefaultSiteName 是读不到站点设置时的站点名，与 settings 的缺省站点名一致。
 const DefaultSiteName = "Pandora"
 
-// PageMeta 是入口页 <head> 与门户外观用的站点信息：站点名取系统设置 site.name，标语取生效主题（已按白名单过滤）；
+// PageMeta 是入口页 <head> 与用户端外观用的站点信息：站点名取系统设置 site.name，标语取生效主题（已按白名单过滤）；
 // SEO 设置与站点对外根地址取系统设置。
 type PageMeta struct {
 	SiteName       string // 永不为空：读不到时是 DefaultSiteName
 	Tagline        string // 没有为空
 	SEOKeywords    string // 站点设置的关键词；没有为空
 	SEODescription string // 站点设置的描述；没有为空（入口页再退回标语）
-	AllowIndexing  bool   // 是否允许搜索引擎收录门户首页；读不到时是 settingsvc.DefaultSiteAllowIndexing
+	AllowIndexing  bool   // 是否允许搜索引擎收录用户端首页；读不到时是 settingsvc.DefaultSiteAllowIndexing
 	SiteURL        string // 站点对外根地址（settings 的 SiteURL），以 / 结尾；没配为空
 }
 

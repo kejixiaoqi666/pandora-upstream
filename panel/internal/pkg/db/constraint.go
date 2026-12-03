@@ -110,3 +110,12 @@ func EscapeLike(s string) string {
 func ContainsPattern(s string) string {
 	return "%" + EscapeLike(s) + "%"
 }
+
+// SQLState 返回 PG 错误的 SQLSTATE（不是 PG 错误时为空）；给库函数自定义的错误码（如 purge_plan 的 PL001）做翻译用。
+func SQLState(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}

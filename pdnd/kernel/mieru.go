@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"log/slog"
 	"net"
 	"strings"
@@ -24,11 +25,13 @@ type mieruAdapter struct {
 }
 
 func newMieruAdapter(spec InboundSpec) (Adapter, error) {
-	transport := strings.TrimSpace(rawString(spec.Config.Raw, "transport"))
+	transport := strings.TrimSpace(base.RawString(spec.Config.Raw, "transport"))
 	if transport == "" {
 		transport = "TCP"
 	}
-	return &mieruAdapter{spec: spec, inner: mieru.New(spec.Config.Tag, spec.Config.Port, transport, slog.Default())}, nil
+	inner := mieru.New(spec.Config.Tag, spec.Config.Port, transport, slog.Default())
+	inner.SetListenIP(spec.Config.Listen)
+	return &mieruAdapter{spec: spec, inner: inner}, nil
 }
 
 func (a *mieruAdapter) Protocol() string { return "mieru" }
@@ -40,7 +43,7 @@ func (a *mieruAdapter) Validate(spec InboundSpec) error {
 	if spec.Config.Port < 1 || spec.Config.Port > 65535 {
 		return fmt.Errorf("mieru port is invalid")
 	}
-	transport := strings.ToLower(strings.TrimSpace(rawString(spec.Config.Raw, "transport")))
+	transport := strings.ToLower(strings.TrimSpace(base.RawString(spec.Config.Raw, "transport")))
 	if transport != "" && transport != "tcp" && transport != "udp" {
 		return fmt.Errorf("native mieru transport must be tcp or udp")
 	}
@@ -82,9 +85,9 @@ func (a *mieruAdapter) OnlineIPs() map[int64][]string                { return a.
 func markMieruConnError(err error) error {
 	switch {
 	case errors.Is(err, mieru.ErrUserRevoked):
-		return markConnError(connErrAuth, err)
+		return base.MarkConnError(base.ConnErrAuth, err)
 	case errors.Is(err, mieru.ErrDeviceLimit):
-		return markConnError(connErrLimit, err)
+		return base.MarkConnError(base.ConnErrLimit, err)
 	}
 	return err
 }
@@ -97,4 +100,9 @@ func (t mieruTransport) DialTCP(ctx context.Context, meta route.Meta, destinatio
 
 func (t mieruTransport) ListenUDP(ctx context.Context, meta route.Meta, destination M.Socksaddr) (net.PacketConn, error) {
 	return t.plane.ListenUDP(ctx, meta, destination)
+}
+
+// ShareLimiters 委托内层 mieru 入站（limiterSharer）。
+func (a *mieruAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.inner.ShareLimiters(p, nodeCapKbps)
 }

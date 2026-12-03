@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -33,6 +34,8 @@ type vmessMuxSession struct {
 	adapter *vmessAdapter
 	ctx     context.Context
 	user    core.User
+	// source 是外层连接的客户端地址，TCP 与 UDP 子流的路由元数据都带它（访问留证按它记来源）。
+	source  netip.Addr
 	writer  io.Writer
 	mu      sync.Mutex
 	streams map[uint16]*vmessMuxStream
@@ -56,7 +59,8 @@ func (a *vmessAdapter) handleMux(ctx context.Context, conn net.Conn, user core.U
 		return err
 	}
 	writer := body.responseWriter(conn)
-	session := &vmessMuxSession{adapter: a, ctx: ctx, user: user, writer: writer, streams: make(map[uint16]*vmessMuxStream)}
+	source, _ := netip.ParseAddr(remoteIP(conn.RemoteAddr()))
+	session := &vmessMuxSession{adapter: a, ctx: ctx, user: user, source: source, writer: writer, streams: make(map[uint16]*vmessMuxStream)}
 	reader := bufio.NewReaderSize(body, 64*1024)
 	for {
 		streamID, status, option, network, destination, err := readVMessMuxHeader(reader)
@@ -150,7 +154,7 @@ func (s *vmessMuxSession) forwardMuxTCP(stream *vmessMuxStream) {
 		s.removeStream(stream.sessionID, true)
 		return
 	}
-	meta := route.Meta{Domain: stream.dest.Fqdn, IP: stream.dest.Addr, Port: stream.dest.Port, Network: "tcp", Protocol: "vmess-mux"}
+	meta := route.Meta{Domain: stream.dest.Fqdn, IP: stream.dest.Addr, Port: stream.dest.Port, Network: "tcp", Protocol: "vmess-mux", SourceIP: s.source, UserID: s.user.ID}
 	upstream, err := s.adapter.plane.DialTCP(s.ctx, meta, stream.dest)
 	if err != nil {
 		_ = s.writeClose(stream.sessionID, true)
@@ -181,19 +185,24 @@ func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, dest M.Socksaddr
 	if !dest.IsValid() {
 		return fmt.Errorf("vmess mux UDP destination missing")
 	}
-	meta := route.Meta{Domain: dest.Fqdn, IP: dest.Addr, Port: dest.Port, Network: "udp", Protocol: "vmess-mux"}
+	meta := route.Meta{Domain: dest.Fqdn, IP: dest.Addr, Port: dest.Port, Network: "udp", Protocol: "vmess-mux", SourceIP: s.source, UserID: s.user.ID}
 	upstream, err := s.adapter.plane.ListenUDP(s.ctx, meta, dest)
 	if err != nil {
 		return err
 	}
 	defer upstream.Close()
-	destinationAddr, err := vmessDestinationUDPAddr(vmessDestination{Host: dest.AddrString(), Domain: dest.Fqdn, IP: dest.Addr, Port: dest.Port})
+	destinationAddr, err := resolveUDPAddr(s.ctx, upstream, dest)
 	if err != nil {
 		return err
 	}
-	if _, err := upstream.WriteTo(payload, destinationAddr); err != nil {
+	written, err := upstream.WriteTo(payload, destinationAddr)
+	if err != nil {
 		return err
 	}
+	// 与 VLESS 的 XUDP 同口径：按 UDP 负载计，上行记写出上游的，下行记写回客户端的。
+	// 经 addTraffic → sessions.add 按用户取计数器，不靠外层会话的计数器：主循环的几处
+	// 提前返回不等在途的子流，外层会话可能已先注销（这要求 userSessions.add 在取计数器的同一临界区里累加）。
+	s.adapter.addTraffic(s.user, int64(written), 0)
 	_ = upstream.SetReadDeadline(time.Now().Add(2 * time.Second))
 	response := make([]byte, 64<<10)
 	n, sourceAddr, err := upstream.ReadFrom(response)
@@ -208,7 +217,11 @@ func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, dest M.Socksaddr
 			}
 		}
 	}
-	return s.writePacketData(stream.sessionID, response[:n], responseDestination)
+	if err := s.writePacketData(stream.sessionID, response[:n], responseDestination); err != nil {
+		return err
+	}
+	s.adapter.addTraffic(s.user, 0, int64(n))
+	return nil
 }
 
 func (s *vmessMuxSession) writeData(id uint16, data []byte) (int, error) {

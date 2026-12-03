@@ -84,7 +84,7 @@ func (s *Service) SetRegistration(ctx context.Context, v Registration) error {
 		}); err != nil {
 			return err
 		}
-		// 门户首页按注册方式出「注册」「购买」入口
+		// 用户端首页按注册方式出「注册」「购买」入口
 		s.homeChanged(ctx)
 		return nil
 	})

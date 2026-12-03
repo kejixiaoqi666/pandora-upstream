@@ -8,26 +8,24 @@ globs:
 # 面板前端：开发期假后端（dev/）
 
 - 假后端只在 `vite serve` 时挂上，永不进产物（守卫：`tests/theme-boot.test.ts` 的 "mounts the dev mock API only while serving…"）
-  - 设了 `PANDORA_API` 时 `/v1` 改为代理到真实网关，假后端不挂
+  - 设了 `PANDORA_API` 时 `/v1` 与开发构建的 `/__dev` 改为代理到真实网关，假后端不挂（dev-server skill 的 `customer-web`、`admin-web` 就是这样起的）
+- 浏览器控制台转发 `dev/browser-log.ts` 同样只在 `vite serve` 时挂：注入 `/@pandora-dev/console.js`，把 `console.*`、未捕获错误与未处理的 Promise 拒绝 POST 到 `/@pandora-dev/log`，追加写进 `PANDORA_DEV_LOG`（缺省仓库根 `.amp/in/dev.log`），每行 `时间 [browser] <入口> <级别> <页面> <内容>`。凭据尽力不落盘（**尽力打码，不是保证**：只覆盖下面列的写法，没列的照样会漏，比如键名里夹零宽字符、凭据写在无键名的散文里）。页面脚本序列化对象时按键名打码（`sensitiveKey`），`console.log('token', v)` 这种「标签、值」两个参数的写法按标签打码后一个参数；整条先截断到 4000 字再按文本打码（`redactText`），服务端落盘前同样先截断再打一遍（打码是幂等的）。已覆盖：键名含 token / passw / secret / cookie / authoriz / api key / credential / refresh / private key / `pandora_rt`、`pandora_admin_rt` / recovery（恢复码） / session id、sessionid、sid / otp、totp / qr（两步验证二维码含密钥）的键值；键名是 code 或以 code 结尾（验证码、兑换码）的值，错误响应的 code（`validation_failed` 这类）照留；分隔符 `=`、`:`、全角 `：`，键名与值带不带引号、带转义引号（JSON 字符串里嵌的请求体，最多嵌 4 层）；登录链接 `#/mail-login/`、`#/quick-login/` 与订阅链接 `/<12 位十六进制>/<令牌>` 的令牌段；Bearer / Basic；JWT。正则只从固定锚点起、先截断后打码，长日志不卡（用例限定耗时）。vite 自己的浏览器日志转发（vite 8 见到 `AI_AGENT` 就开，不打码）在 `vite.config.ts` 里关掉（`server.forwardConsole: false`）。端点只收同源（`Sec-Fetch-Site: same-origin`，或 Origin 的主机等于 Host）的 `application/json` POST（`checkLogRequest`）；每个字段去掉换行与控制字符、`level` 只收 log / info / warn / error / debug，一条上报写不出第二行、冒充不了 `[pandora-serve]`。守卫：`tests/theme-boot.test.ts`（build 时不挂、vite 自带转发关着）、`tests/browser-log.test.ts`（行格式、每种打码写法一条、长输入耗时、伪造、同源）、`panel/web/app_test.go`（嵌入的真产物里没有 `/@pandora-dev/`）
 - 假后端的价值在于「页面在它上面走通 = 按契约走通」
   - 形状、错误码、`fields` 键名、中文文案都照 `panel/internal/module/*/handler` 的 Go 处理器与 DTO 写
   - 只有 Go 带 omitempty 的字段才可以缺席
   - 不要为了让页面好写而偏离 Go
-- 后台不分权限，所有 admin 路由只要登录；写接口按 Go 中间件的顺序调用 `types.ts` 里的两个守卫：
-  - `requireReauth`：回 403 `reauth_required`，不消耗幂等键
-  - `idempotent(scope, run)`：scope 照 Go 路由上的幂等 scope 写
-  - 守卫测试：`tests/mock-api.test.ts` 的 "checks reauth before the idempotency key…"、"rejects with reauth_required before touching the idempotency key…"
+- 后台不分权限，所有 admin 路由只要登录；Go 路由挂了幂等的写接口用 `types.ts` 的 `idempotent(scope, run)`，scope 照 Go 路由上的幂等 scope 写。后台没有再输一次口令的步骤，假后端也不模拟
 - `idempotent` 与 Go 中间件一致：只重放 2xx，非 2xx 的同键同请求会重新执行。所以 `run` 里先校验，回 4xx 之前不要改任何状态
 - 带 raw 的结果（CSV 等）重放时只回 `Content-Type` 与 `Cache-Control`，与后端一致；只在首次响应里带的头放进 `MockRaw.headers`
 - 请求体照 Go 的 `DisallowUnknownFields` 拒绝多余字段，各模块已有现成的 `unknownField` / `readStrict` 辅助，前端字段拼错时能在这里暴露
 - 后台的 `admin.writes` 只读门挂在整棵 `/v1` 上、先于认证。豁免表 `ADMIN_WRITE_ALLOWLIST`（`dev/mock-api.ts`）与 Go `panel/internal/module/settings/handler/middleware.go` 的 `adminWriteAllowlist` 逐条相同，守卫是同目录的 `TestAdminWriteAllowlistMatchesMock`
-- 路由按 `ADMIN_MODULES` / `PORTAL_MODULES` 的登记顺序、模块内按键的顺序匹配，先匹配先得（`types.ts` 的 `findRoute`）。字面段路由要排在同形的 `:param` 路由之前，例如 `admin/tickets.ts` 的 `GET /v1/tickets/assignees` 在 `:id` 之前
+- 路由按 `ADMIN_MODULES` / `CUSTOMER_MODULES` 的登记顺序、模块内按键的顺序匹配，先匹配先得（`types.ts` 的 `findRoute`）。字面段路由要排在同形的 `:param` 路由之前，例如 `admin/tickets.ts` 的 `GET /v1/tickets/assignees` 在 `:id` 之前
 - 跨模块的数据只有一份，各有属主：
-  - 属主：用户与订阅归 `admin/users.ts`（`userStore`），订单归 `admin/billing-store.ts`，节点池与出站归 `admin/nodes-infra.ts`
+  - 属主：用户与订阅归 `admin/users.ts`（`userStore`），订单归 `admin/billing-store.ts`，权限组与出站归 `admin/nodes-infra.ts`
   - 被依赖的一方要反过来取数时，经 `setOrderSource` / `setPoolSource` / `setDanglingSource` / `setProfileSource`（用户画像由 `admin/security.ts` 登记）登记，不要反向 import（会成环），也不要复制种子
-  - 页面上「同口径」的数字靠这份共享数据成立：仪表盘的超时未支付 = 订单页待支付筛选（`stalePendingCount`），按池在线数 = 节点池列表（`activeNodesInPool`）
+  - 页面上「同口径」的数字靠这份共享数据成立：仪表盘的超时未支付 = 订单页待支付筛选（`stalePendingCount`），按池在线数 = 权限组列表（`activeNodesInPool`）
   - 套餐绑池的 `deliverable_nodes` 用 `admin/nodes.ts` 的 `deliverableNodesInPool`，与节点列表「是否下发」共用同一个 `deliverable` 判定（`deliveryOf` 照 Go 的 `DeliveryState` 再 `Refine`）；改其一要两处一起对照 Go 的 `subscription.DeliverableNodeSQL`
-- 安全与运维（`admin/security.ts`）照 Go 由审计行现算，不写死结果：
+- 安全（`admin/security.ts`）照 Go 由审计行现算，不写死结果：
   - 审计行可带 `data`（reason 之外的键，照 Go 各写入方的键名造：余额调整、节点修改、渠道开关、改账号状态、延长订阅几类种子带了），列表回 `data` 时并上 `reason`（Go 的 reason 就是 `data->>'reason'`）
   - 审计行带内部 `ip_hash`（直接用 IP 串；存量行 source_ip 为 null 但 ip_hash 仍在；早于 30 天的种子按存量写）；对象可读名读时由 `labelOf` 解析，只有用户（邮箱）和工单（工单号）
   - 搜索照 Go：动作包含；邮箱反查出的 id 命中操作人或「对象是这个用户」；整串等于对象 id 或操作人 id。操作者类型只有 user / admin / system / anonymous；动作代号只用 Go 写的（对照 `security/logic.ts` 的 `ACTION_NAMES`）
@@ -44,7 +42,7 @@ globs:
   - 邮箱（含打码的 `k***@…`）只用 RFC 2606 / 6761 保留域：`example.com` / `.net` / `.org` 及其子域、`.example`、`.test`、`.invalid`、`.localhost`；dev/ 与 tests/ 下（含 `dev/prototype` 样稿）以及 src/ 下的单测（`*.test.ts(x)`）一律适用，守卫 `tests/seed-emails.test.ts`（白名单 `RESERVED`；例外表 `EXCEPTIONS` 只有样稿里「禁止 Gmail 别名」的说明示例）。注册邮箱后缀白名单（`signup-settings.ts` 的 `email_suffixes`）是照 Go `defaultSignupEmailSuffixes` 的产品缺省，不是邮箱，不在此列
 - 节点补齐 Xboard 的部分（标签、流量上限与重置、时段倍率、中转、ECH、批量修改）在 `admin/nodes-xb.ts`：状态挂在 `Node.xb` 上，路由由 `xbRoutes(deps)` 生成、经 nodes.ts 展开；它只被 nodes.ts import（不反向 import，避免成环），要用 nodes.ts 的校验与写入（池、倍率、状态边）就经 `deps` 传进来
   - 中转、ECH、手动重置都不动节点的 `row_version`（Go 里中转与 ECH 是别的表，重置只改用量列）；批量修改先把所有节点校验完再一起写，模拟整批回滚
-  - 种子演示：「香港 02 · IPLC」两条中转与时段倍率，「洛杉矶 01」超限（不下发），末尾「法兰克福 01 · ECH」已开 ECH；「新加坡 02」保持「心跳超时仍下发」的演示，不叠超限
+  - 种子演示：「香港 02 · IPLC」两条中转与时段倍率，「洛杉矶 01」超限（不下发），末尾「法兰克福 01 · ECH」已开 ECH；「新加坡 02」保持「心跳超时仍下发」的演示，不叠超限；「东京 03」演示「暂缓下发」（私有路由用了域名分类、域名表没拿到，`effective_state` / `last_apply_failure` 种子写定，原因原话照 Go；假后端别的节点这两项是空串与 null，不推算）
   - 守卫测试：`tests/mock-admin-nodes-xb.test.ts`
 - 节点假后端（`nodes.ts` / `nodes-infra.ts`）照 Go 的服务器模型：接入身份与安装令牌挂在服务器上（`MockServer.identity` / `tokens`），节点上没有心跳、身份字段，别再加回去
   - 心跳、stale、在线 / 离线都取所在服务器（`hbOf`）；列表负载、详情 CPU、服务器卡片同一份探针（`serverMetricsLatest`）
@@ -58,32 +56,36 @@ globs:
 - `admin/node-schemas.ts` 是 `GET /v1/node-protocol-schemas` 响应（Go `protocol.Schemas()` 经 handler 的 DTO）的原样导出，守卫是 `panel/internal/module/node/handler/schemas_mock_test.go` 的 `TestMockNodeSchemasMatchGo`（逐字节比对）
   - Go 的协议 schema 或 DTO 一变，在 `panel/` 下跑 `go test ./internal/module/node/handler/ -run TestMockNodeSchemasMatchGo -update` 重导，再用 `git diff` 看变化、跑页面单测
   - 页面单测 `src/admin/screens/nodes/nodes.test.ts` 也在用它
-- `dev:admin` 与 `dev:portal` 是两个 vite 进程，生效主题经 `appearance-share.ts` 写到 `node_modules/.cache/pandora-mock/appearance.json` 互通
-- 内容与外观（`admin/content.ts`、`portal/help.ts`）照 Go：插槽目录 `SLOT_CATALOG` 与 `SlotCatalog` 逐字一致（5 个）；branding 只收标语；知识库没有语言、平台、客户端版本与反馈（10-21 删）。种子主题的深色品牌色系用 `src/styles/brand-palette.ts` 的 `darkBrandTokens` 推，不手写
-- 门户场景（`portal/scenario.ts` 的 `SCENARIOS`，`POST /v1/__mock/portal-scenario` 一切换就重建全部状态）：
+- `admin/node-capabilities.ts` 是 Go `node/service/capabilities.go` 的 `nodeCapabilities`（机器能力清单的代号、中文名、缺失说明）原样导出，`nodes-infra.ts` 的机器能力从它出。守卫 `TestMockCapabilitiesMatchGo`（逐字节比对）；改了能力表在 `panel/` 下跑 `go test ./internal/module/node/service/ -run TestMockCapabilitiesMatchGo -update` 重导
+- `dev:admin` 与 `dev:customer` 是两个 vite 进程，生效主题经 `appearance-share.ts` 写到 `node_modules/.cache/pandora-mock/appearance.json` 互通
+- 内容与外观（`admin/content.ts`、`customer/help.ts`）照 Go：插槽目录 `SLOT_CATALOG` 与 `SlotCatalog` 逐字一致（5 个）；branding 只收标语；知识库没有语言、平台、客户端版本与反馈（10-21 删）。种子主题的深色品牌色系用 `src/styles/brand-palette.ts` 的 `darkBrandTokens` 推，不手写
+- 用户端场景（`customer/scenario.ts` 的 `SCENARIOS`，`POST /v1/__mock/customer-scenario` 一切换就重建全部状态）：
   - 基础六个：`default` / `empty` / `multi` / `legacy` / `error` / `slow`（说明在 `fixtures.ts` 文件头）
-  - `proto-*`（`portal/proto.ts`、名单在 `portal/scenario.ts` 的 `PROTO_SCENARIOS`）：购买流程原型的场景，给首次点击测试用，数据照原型 SCENARIOS、套餐换成原型的三档目录，「今天」换成相对天数
+  - `proto-*`（`customer/proto.ts`、名单在 `customer/scenario.ts` 的 `PROTO_SCENARIOS`）：购买流程原型的场景，给首次点击测试用，数据照原型 SCENARIOS、套餐换成原型的三档目录，「今天」换成相对天数
     - `proto-s1`…`proto-s8`（含 `s5a` / `s5b`、`s7b` / `s7c`）照原型；`proto-s7d` 是余额 ¥0.20 加优惠码 `LUCKY99`，续费应付低于最低额下不了单
     - `proto-s9`（10-21）：标准版那份锁定旧用量（`SubFixture.oldUsage` 50G / 2 台，目录 100G / 3 台），卡上写「下期起每期 100G，3 台设备同时用」；另一份是注册试用（`trial`）的基础版。`next_usage` 照 Go `nextUsageOf` 由 `oldUsage` 与目录现算；续费恢复、叠加、换套餐清掉 `oldUsage`（`billing.ts`）
     - 每个场景的起始页在 `proto.ts` 的 `PROTO_START`，加场景要同时登记 `PROTO_SCENARIOS` 与 `PROTO_START`
   - 测试用的两个接口（都只在假后端里，不进 Go）：
-    - `GET /v1/__mock/proto?s=<proto-场景>&to=<门户地址>`：匿名可调，切到该场景（重建状态）后 302 跳到 `/#<to>`，不带 `to` 跳场景的起始页；`to` 只收 `/` 开头的门户地址。登录态在浏览器里，切场景不登出，测试员每个任务开一次这个地址就从头来
+    - `GET /v1/__mock/proto?s=<proto-场景>&to=<用户端地址>`：匿名可调，切到该场景（重建状态）后 302 跳到 `/#<to>`，不带 `to` 跳场景的起始页；`to` 只收 `/` 开头的用户端地址。登录态在浏览器里，切场景不登出，测试员每个任务开一次这个地址就从头来
     - `POST /v1/__mock/expire-orders`：要登录，把本人所有待支付单的付款期限拨到一分钟前（不关单），走「超过付款期限」的两条 409：发起支付回 `order_lapsed`，同款再买回 `order_pending` 带 `fields.lapsed`
-    - `POST /v1/__mock/purchase-limits` `{max_subscriptions}`：要登录，设本人的每人份数上限（`PortalState.maxSubscriptions`，缺席或 0 = 不限，缺省不限；切场景复原）；测试里也可直接改 `portalState(userId).maxSubscriptions`
-  - 付款方式各带 `min_amount`（`catalog.ts` 的 `PAY_METHODS`：易支付两种与 QQ 钱包 ¥1、BTCPay ¥20）；`MIN_PAYMENT` 是其中最小的（Go `MinAcceptingAmount` 取最小，不是最大），报价的 `min_payment` 与建单按它判；发起支付按所选方式自己的 `min_amount` 判，低于回 409 `below_method_minimum`（原话同 Go）。`proto-s3` 里 ¥15 的基础版选 BTCPay 就能走到这条
+    - `POST /v1/__mock/purchase-limits` `{max_subscriptions}`：要登录，设本人的每人份数上限（`CustomerState.maxSubscriptions`，缺席或 0 = 不限，缺省不限；切场景复原）；测试里也可直接改 `customerState(userId).maxSubscriptions`
+  - 付款方式各带 `min_amount`（`catalog.ts` 的 `PAY_METHODS`：易支付三种（支付宝、微信支付、链上 USDT `usdt.tron`）与 QQ 钱包 ¥1、BTCPay ¥20）；`usdt.*` 发起支付照 Go 多回 `display`（`checkout.ts` 的 `onChainDisplay`，地址是占位串），跳转仍是假收银台；`MIN_PAYMENT` 是其中最小的（Go `MinAcceptingAmount` 取最小，不是最大），报价的 `min_payment` 与建单按它判；发起支付按所选方式自己的 `min_amount` 判，低于回 409 `below_method_minimum`（原话同 Go）。`proto-s3` 里 ¥15 的基础版选 BTCPay 就能走到这条
   - 每人份数上限照 Go `subscriptionCap` 计数（手里的份：生效的加过期但还能续费的，再加全部待付新购单），`quote.ts` 的 `subscriptionCapRefusal` 一份给三处用：落点新开那项带 `disabled_reason`，报价 `action: 'new'` 与新购建单回 409 `subscription_limit_reached`
-  - 后端会原样显示给门户用户的错误原话（同款再买、续费窗口关了、过期换链接等），假后端里的副本跟 Go 逐字同步
-  - 发起支付：渠道是 `btcpay` 且这张单还没有它的意图时，第一次 `POST /v1/orders/{id}/pay` 回 409 `payment_in_progress`（模拟真后端 30 秒建单窗口），紧接着再发就建好（`checkout.ts` 的 `creatingByState`，按 PortalState 挂在 WeakMap 上）
+  - 查单（`orders.ts` 的 `POST /v1/orders/:id/query`）：在假收银台点「模拟支付成功但回调丢失」后订单被取消或超时（`expire-orders` 后查单会先扫超时），第一次查照 Go 回 `quarantine_kind: released_order` 并把应付转进余额（`late_payment_applied`），再查是 `already_recorded`、同样带 `released_order`（同 Go 读那笔收款的挂账案）；关单 1 分钟内的自动重买不模拟
+  - 后端会原样显示给用户端用户的错误原话（同款再买、续费窗口关了、过期换链接等），假后端里的副本跟 Go 逐字同步
+  - 发起支付：渠道是 `btcpay` 且这张单还没有它的意图时，第一次 `POST /v1/orders/{id}/pay` 回 409 `payment_in_progress`（模拟真后端 30 秒建单窗口），紧接着再发就建好（`checkout.ts` 的 `creatingByState`，按 CustomerState 挂在 WeakMap 上）
   - 新增响应字段时照 Go 有没有 omitempty，决定 `legacy` 场景里它是否缺席
   - 页面读接口要先过 `gate`，`error` / `slow` 场景才对它生效；外框读的余额、佣金也算在内
-  - 按用户挂的模块状态放在 `WeakMap<PortalState, …>` 里，才能随切换场景一起重建
+  - 按用户挂的模块状态放在 `WeakMap<CustomerState, …>` 里，才能随切换场景一起重建
+- 用户端的独立节点（`customer/nodes.ts` 与 `customer/node-orders.ts`，照 Go `order/handler/node_shop.go`、`subscription/handler/node_grants.go`、`order/service/node_order.go`）：商店、我的独立节点、换一份放、报价 `action=node`（`quote.ts` 调 `nodeQuoteRows`）、建单（幂等 `node_order_create`，不收优惠码）；履约经 `billing.ts` 的 `setNodeFulfiller` 登记（nodes.ts 要 import billing，反向会成环），续费顺延到期日、只同步限额、已用与清零日不动。清零日 `nextTrafficEnd` 与 Go `nextGrantTrafficEnd` 同口径（1/31 → 3/3）。状态挂在 `WeakMap<CustomerState, …>`；种子只在 `default`（买的「香港 IPLC」本期 37.4G / 100G、后台加的不限额「洛杉矶 01」）与 `multi`（香港 IPLC 已用完、暂停）里有。守卫 `tests/mock-customer-nodes.test.ts`。后台假后端 `admin/node-shop.ts` 的商品带 `traffic_bytes`（校验照 Go，PATCH 先校验再改）、授权带 `traffic`，种子有一条 k.liu 买的授权。
+- 用户端的分销中心（`customer/reseller.ts`）：分销页面在 U 批次做，假后端目前只有销毁前的预估 `GET /v1/me/reseller/subscriptions/:id/destroy-preview`（形状照 Go `destroyPreviewResponse`），演示账号当作 active 的分销商，名下三份固定 id 的分销订阅各演示一种：7 天内全退、过了 7 天不退、按用量折算；别的 id 回 404。守卫 `tests/mock-customer-reseller.test.ts`。U 批次补列表、开、续、销毁时把这三份并进去
 - 外框顶栏读的余额、订阅、佣金、未读数按契约归各页面，所以住在对应页面的模块文件里（`wallet` / `subs` / `referral` / `messages`）；页面扩充这些接口时外框直接沿用
 - SSE（`dev/mock-api.ts` 的 `stream`）：后台每 15 秒推一条表变更，载荷照 Go 的 `{ table, op, id }`，由 `admin/events.ts` 的 `pickAdminEvent` 从订单、工单、节点、订阅、套餐的种子里挑真有的行（只发 INSERT / UPDATE）。UPDATE 任挑；INSERT 只挑看起来刚建的行：最新的待支付单、最新生效的订阅、草稿套餐、没人接手（open）的工单（`tickets.ts` 的 `freshTicketIds`），各按时间取前 3。节点模块只导出 id、看不出新旧，只发 UPDATE。后台点事件能打开那一条；弹层按表 + id 调订单、工单、节点（`GET /v1/nodes?id=`）、服务器、套餐的单条读接口显示可读内容，这几个接口的形状照 Go 写。守卫 `tests/mock-admin-events.test.ts`
 - 状态都在内存里，vite 重启即复原
-  - `POST /__mock/expire-reauth` 让所有会话的 rat 立即过期，用来走 reauth 流程
+  - 每条 access 记着它所属的 refresh 链（`Session.family`，登录与刷新时定）。开启两步验证成功时照 Go `EnableTwoFactor`（P3.2）调 `revokeOtherSessions`：吊销本人其余的 access 与 refresh 链、保留发请求的这条，用户端另外清掉 `customer/account.ts` 种子里的「其他设备」（`dropSeededDevices`）；错码不吊销。守卫 `tests/mock-two-factor.test.ts` 的 enable revokes 那组
   - refresh 照 Go 记每条会话的当前、上一枚 cookie、更早各代（`retired`）与轮换时间（`RefreshFamily`）：上一枚 30 秒宽限内还能换 access，并把当前那一枚原样再发一遍（不改状态）；超过宽限再用上一枚、或用更早的一代判为重放、删整条；对不上或被拒的 401 清 cookie（没带 cookie 的 401 不清）。`POST /__mock/expire-refresh-grace` 把所有会话的轮换时间拨到宽限之外，用来测重放（守卫 `tests/mock-api.test.ts` 的 refresh cookie 那组）
-  - 演示账号见 `dev/mock-api.ts` 的 `MOCK_ACCOUNTS`；另有门户停用账号 `MOCK_DISABLED_ACCOUNT`（`disabled@example.test`，不在用户表里）：口令对登录回 403「账号已停用」、口令错 401，与 Go 一致
-- 门户的注册与发信配置在 `portal/signup.ts`（`site-config`、`signup-config`、注册 / 找回 / 邮件登录第 1 步、`GET v1/me/invite` 的 `single_use` 都按它回）：
+  - 演示账号见 `dev/mock-api.ts` 的 `MOCK_ACCOUNTS`；另有用户端停用账号 `MOCK_DISABLED_ACCOUNT`（`disabled@example.test`，不在用户表里）：口令对登录回 403「账号已停用」、口令错 401，与 Go 一致
+- 用户端的注册与发信配置在 `customer/signup.ts`（`site-config`、`signup-config`、注册 / 找回 / 邮件登录第 1 步、`GET v1/me/invite` 的 `single_use` 都按它回）：
   - 缺省同 Go：开放注册、不验证邮箱、邀请码永不失效、两个降级开关都没停用；演示环境另外当作已配好发信、开着邮件链接登录（Go 缺省关），好走找回与邮件登录
-  - 后台假后端是另一个进程，后台里改注册方式、降级开关、注册设置传不到门户（三项分在 `admin/system.ts`、`admin/security.ts`、`admin/signup-settings.ts`，不做文件共享）；测试与演示用只在假后端里的 `POST /__mock/portal-signup`（匿名，只改给出的键，`reset: true` 先复原，多余键或类型错 422 什么都不改），切门户场景时复原
+  - 后台假后端是另一个进程，后台里改注册方式、降级开关、注册设置传不到用户端（三项分在 `admin/system.ts`、`admin/security.ts`、`admin/signup-settings.ts`，不做文件共享）；测试与演示用只在假后端里的 `POST /__mock/customer-signup`（匿名，只改给出的键，`reset: true` 先复原，多余键或类型错 422 什么都不改），切用户端场景时复原
   - 演示里唯一有效的邀请码是 `PANDORA`（开放注册时选填、填了要有效，同 Go `resolveInviteAtStart`）；要验证邮箱时 `dev_code` 固定 123456

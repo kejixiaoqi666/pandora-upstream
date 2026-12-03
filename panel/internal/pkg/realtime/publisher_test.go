@@ -107,3 +107,30 @@ func TestChangedPublishesAfterCommit(t *testing.T) {
 		t.Fatalf("id %v", ev.Payload["id"])
 	}
 }
+
+// 没发出去的推送要计数（系统状态页据此显示降级）；请求已被客户端取消的不算。
+func TestPublishFailuresCounted(t *testing.T) {
+	if n, last := (*Publisher)(nil).Failures(); n != 0 || !last.IsZero() {
+		t.Fatalf("nil 发布器：%d %v", n, last)
+	}
+	mr, rdb := testRedis(t)
+	p := NewPublisher(rdb)
+	ev := Event{Topic: TopicPlans}
+
+	p.Publish(context.Background(), ev, ChannelAdmin())
+	if n, _ := p.Failures(); n != 0 {
+		t.Fatalf("发成功不该计数：%d", n)
+	}
+
+	mr.Close()
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	p.Publish(canceled, ev, ChannelAdmin())
+	if n, _ := p.Failures(); n != 0 {
+		t.Fatalf("客户端取消不算降级：%d", n)
+	}
+	p.Publish(context.Background(), ev, ChannelAdmin())
+	if n, last := p.Failures(); n != 1 || last.IsZero() {
+		t.Fatalf("Redis 断了应计一次：%d %v", n, last)
+	}
+}

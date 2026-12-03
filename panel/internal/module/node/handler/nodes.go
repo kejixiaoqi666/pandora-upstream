@@ -13,6 +13,7 @@ import (
 	"github.com/aegispanel/aegis/internal/module/node/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
+	"github.com/aegispanel/aegis/internal/pkg/money"
 	"github.com/aegispanel/aegis/internal/pkg/pagination"
 )
 
@@ -85,15 +86,15 @@ func (h *Handler) createNode(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	poolID, err := nodeParseOptionalID("pool_id", req.PoolID)
+	poolIDs, err := nodeParsePoolIDs(req.PoolIDs)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	n, err := h.svc.CreateNode(c.Request.Context(), service.NodeInput{
+	n, err := h.svc.CreateNodeServing(c.Request.Context(), req.Activate, service.NodeInput{
 		Name:                req.Name,
 		ServerID:            serverID,
-		PoolID:              poolID,
+		PoolIDs:             poolIDs,
 		NodeType:            req.NodeType,
 		ServerHost:          req.ServerHost,
 		ServerPort:          req.ServerPort,
@@ -105,6 +106,7 @@ func (h *Handler) createNode(c *gin.Context) {
 		Tags:                req.Tags,
 		TrafficLimitBytes:   req.TrafficLimitBytes,
 		TrafficResetDay:     req.TrafficResetDay,
+		SpeedLimitKbps:      req.SpeedLimitKbps,
 		TrafficRateSchedule: rateRangesToService(req.TrafficRateSchedule),
 	})
 	if err != nil {
@@ -126,14 +128,16 @@ func (h *Handler) patchNode(c *gin.Context) {
 		return
 	}
 	in := service.NodePatch{
-		RowVersion:  req.RowVersion,
-		Name:        req.Name,
-		NodeType:    req.NodeType,
-		ServerHost:  req.ServerHost,
-		ServerPort:  req.ServerPort,
-		TrafficRate: nodeRate(req.TrafficRate),
-		DisplayName: req.DisplayName,
-		CountryCode: service.OptionalString{Set: req.CountryCode.Set, Value: req.CountryCode.Value},
+		RowVersion:          req.RowVersion,
+		Name:                req.Name,
+		NodeType:            req.NodeType,
+		ServerHost:          req.ServerHost,
+		ServerPort:          req.ServerPort,
+		TrafficRate:         nodeRate(req.TrafficRate),
+		DisplayName:         req.DisplayName,
+		CountryCode:         service.OptionalString{Set: req.CountryCode.Set, Value: req.CountryCode.Value},
+		AllowStandaloneSale: req.AllowStandaloneSale,
+		RelayOnly:           req.RelayOnly,
 	}
 	if req.Tags != nil {
 		in.Tags = req.Tags
@@ -144,20 +148,20 @@ func (h *Handler) patchNode(c *gin.Context) {
 	if req.TrafficResetDay.Set {
 		in.TrafficResetDay = service.OptionalInt{Set: true, Value: req.TrafficResetDay.Value}
 	}
+	if req.SpeedLimitKbps.Set {
+		in.SpeedLimitKbps = service.OptionalInt{Set: true, Value: req.SpeedLimitKbps.Value}
+	}
 	if req.TrafficRateSchedule != nil {
 		sched := rateRangesToService(*req.TrafficRateSchedule)
 		in.TrafficRateSchedule = &sched
 	}
-	if req.PoolID.Set {
-		in.PoolID.Set = true
-		if req.PoolID.Value != nil {
-			pool, err := nodeParseOptionalID("pool_id", *req.PoolID.Value)
-			if err != nil {
-				httpx.Fail(c, err)
-				return
-			}
-			in.PoolID.Value = pool
+	if req.PoolIDs != nil {
+		pools, err := nodeParsePoolIDs(*req.PoolIDs)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
 		}
+		in.PoolIDs = &pools
 	}
 	if req.ProtocolConfig != nil {
 		if _, ok := nodeJSONObject(req.ProtocolConfig); !ok {
@@ -271,6 +275,25 @@ func (h *Handler) batchNodeStatus(c *gin.Context) {
 	httpx.OK(c, nodeBatchStatusResponse{OK: true, Updated: len(items), ServingStatus: status})
 }
 
+func (h *Handler) copyNode(c *gin.Context) {
+	id, err := inventoryPathID(c)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var req nodeCopyRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	n, err := h.svc.CopyNode(c.Request.Context(), id, req.Name)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.Created(c, adminNodeFrom(n))
+}
+
 func (h *Handler) activateNode(c *gin.Context) {
 	id, err := inventoryPathID(c)
 	if err != nil {
@@ -290,25 +313,6 @@ func (h *Handler) activateNode(c *gin.Context) {
 	httpx.OK(c, adminNodeFrom(n))
 }
 
-func (h *Handler) retireNode(c *gin.Context) {
-	id, err := inventoryPathID(c)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	var req nodeRetireRequest
-	if err := httpx.BindJSON(c, &req); err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	n, err := h.svc.RetireNode(c.Request.Context(), id, req.RowVersion, req.Reason)
-	if err != nil {
-		httpx.Fail(c, err)
-		return
-	}
-	httpx.OK(c, adminNodeFrom(n))
-}
-
 func (h *Handler) deleteNode(c *gin.Context) {
 	id, err := inventoryPathID(c)
 	if err != nil {
@@ -320,7 +324,7 @@ func (h *Handler) deleteNode(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	if err := h.svc.DeleteNode(c.Request.Context(), id, req.RowVersion, req.Reason); err != nil {
+	if err := h.svc.DeleteNode(c.Request.Context(), id, req.RowVersion, req.Reason, money.FromCents(req.ExpectedRefund)); err != nil {
 		httpx.Fail(c, err)
 		return
 	}

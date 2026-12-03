@@ -16,7 +16,7 @@ import (
 // maxQuoteAmountCents 是支付方式报价接受的最大金额（1 亿元，单位分）：再大算合计会溢出分的 int64 换算，回 422 而不是 500。
 const maxQuoteAmountCents = 10_000_000_000
 
-// paymentMethods 列出门户可用的支付方式。
+// paymentMethods 列出用户端可用的支付方式。
 func (h *Handler) paymentMethods(c *gin.Context) {
 	var amountPtr *decimal.Decimal
 	q := c.Query("amount")

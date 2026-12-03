@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -14,7 +15,9 @@ import (
 // rotateReason 是换链接时写在旧凭据上的吊销原因。
 const rotateReason = "rotated"
 
-// MyRotate 是门户换链接：只给生效中的本人订阅做（不生效回 ErrRotateWhileExpired），旧链接立即失效、节点身份一起换，返回新链接。
+// MyRotate 是用户端换链接：给生效中的本人订阅做，旧链接立即失效、节点身份一起换，返回新链接。
+// 续费窗口已关、只靠独立节点授权服务的也能换（第 97 项；升级前关窗时链接已被吊销的，靠这个拿回链接）。
+// 过期还能续费的回 ErrRotateWhileExpired（续费后原链接自动恢复）；关窗不在服务的回 ErrRotateWhileEnded。
 func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error) {
 	p, err := principal(ctx)
 	if err != nil {
@@ -34,7 +37,8 @@ func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error)
 		if err != nil {
 			return err
 		}
-		if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, s.clock()) != StateLive {
+		// 窗口已关的在不在服务由 rotateLocked 统一判（不在服务回 ErrRotateWhileEnded）
+		if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, s.clock()) == StateRevivable {
 			return ErrRotateWhileExpired
 		}
 		if err := s.rotateLocked(ctx, sub, actorFrom(p), "user"); err != nil {
@@ -70,13 +74,16 @@ func (s *Service) MyRotate(ctx context.Context, subID uuid.UUID) (string, error)
 	return linkURL(base, prefix, token), nil
 }
 
-// AdminRotate 是后台替用户换链接（不看状态）；reason 去首尾空白后 5–200 字，不含 NUL。返回里没有令牌与链接。
+// AdminRotate 是后台替用户换链接；reason 选填，去首尾空白后最多 200 字，不含 NUL。返回里没有令牌与链接。
+// 生效中、过期还能续费的照常换；续费窗口已关的，只有此刻还靠独立节点服务（rotateLocked 统一判，与名单同一个判断）才换
+// （升级前关窗时链接已被吊销的靠这个恢复，RUNBOOK 第 21 章），不在服务的（后台终止过、授权已解绑等）回 ErrRotateWhileEnded：
+// 新签的有效凭据会让这份在节点续费改放时又算「能用」（bindingUsable 看有效凭据）。
 func (s *Service) AdminRotate(ctx context.Context, subID uuid.UUID, reason string) (AdminRotateResult, error) {
 	p, err := adminPrincipal(ctx)
 	if err != nil {
 		return AdminRotateResult{}, err
 	}
-	reason, err = cleanText(reason, 5, 200, "reason", "请写清为什么要换这条订阅链接，5–200 个字")
+	reason, err = cleanText(reason, 0, 200, "reason", "原因最多 200 个字")
 	if err != nil {
 		return AdminRotateResult{}, err
 	}
@@ -103,8 +110,9 @@ func (s *Service) AdminRotate(ctx context.Context, subID uuid.UUID, reason strin
 		}); err != nil {
 			return err
 		}
-		// 后台换的要告诉用户：旧链接已失效，App 里要重新添加（门户自己换的不通知）
-		if s.linkNotifier == nil {
+		// 后台换的要告诉用户：旧链接已失效，App 里要重新添加（用户端自己换的不通知）。
+		// 分销订阅不通知：通知带站点名、发到分销商邮箱，链接是他转卖出去的，他在分销中心看得到
+		if s.linkNotifier == nil || sub.Reseller {
 			return nil
 		}
 		label := ""
@@ -121,10 +129,84 @@ func (s *Service) AdminRotate(ctx context.Context, subID uuid.UUID, reason strin
 	return AdminRotateResult{SubscriptionID: subID, UserEmail: email}, nil
 }
 
+// AdminReveal 是后台查看某份订阅当前有效的完整链接（二次开发加的受控例外）：
+// 只读不改凭据；原因选填（最多 200 字，没填记「后台复制订阅链接」），一律写审计（链接本身不进审计）；没有有效凭据（已吊销）回 ErrNotFound。
+func (s *Service) AdminReveal(ctx context.Context, subID uuid.UUID, reason string) (AdminRevealResult, error) {
+	if _, err := adminPrincipal(ctx); err != nil {
+		return AdminRevealResult{}, err
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "后台复制订阅链接"
+	} else {
+		var err error
+		if reason, err = cleanText(reason, 1, 200, "reason", "原因最多 200 个字"); err != nil {
+			return AdminRevealResult{}, err
+		}
+	}
+	d, err := s.needDelivery()
+	if err != nil {
+		return AdminRevealResult{}, err
+	}
+	prefix, err := s.pathPrefix(ctx, d)
+	if err != nil {
+		return AdminRevealResult{}, err
+	}
+	var out AdminRevealResult
+	err = s.tx.Do(ctx, func(ctx context.Context) error {
+		sub, err := s.lockForAdmin(ctx, subID)
+		if err != nil {
+			return err
+		}
+		emails, err := s.users.Emails(ctx, []uuid.UUID{sub.UserID})
+		if err != nil {
+			return err
+		}
+		cred, ok, err := s.repo.ActiveCredential(ctx, sub.ID)
+		if err != nil {
+			return subErr(err)
+		}
+		if !ok {
+			return ErrNotFound
+		}
+		plain, err := s.sealer.Open(cred.TokenEncrypted, CredentialAAD(sub.ID))
+		if err != nil {
+			return errs.Wrap(errs.Internal, err)
+		}
+		base, err := s.linkBase(ctx, d, sub.UserID)
+		if err != nil {
+			return err
+		}
+		if err := s.writeAudit(ctx, ActionLinkRevealedByAdmin, sub.ID, map[string]any{
+			"reason":  reason,
+			"user_id": sub.UserID.String(),
+		}); err != nil {
+			return err
+		}
+		out = AdminRevealResult{SubscriptionID: sub.ID, UserEmail: emails[sub.UserID], URL: linkURL(base, prefix, string(plain))}
+		return nil
+	})
+	if err != nil {
+		return AdminRevealResult{}, err
+	}
+	return out, nil
+}
+
 // rotateLocked 在调用方事务里换掉一份（已锁住的）订阅的链接：吊销有效凭据（立即失效，不留宽限）、签发新凭据、
 // 换 proxy_uuid、写 link_rotated 事件，并登记提交后的名单通知。
 func (s *Service) rotateLocked(ctx context.Context, sub model.Subscription, actor Actor, source string) error {
 	now := s.clock()
+	// 凡是签出凭据的入口都过这一关：续费窗口已关的，只有此刻还靠独立节点服务（grantOnlyServing，与名单同一个判断）才签。
+	// 不在服务的（后台终止过、授权已解绑等）签出新凭据会让它在节点续费改放时又算「能用」（bindingUsable）
+	if StateAt(sub.Status, sub.CurrentPeriodEnd, sub.RenewalClosedAt, sub.ActivationPending, now) == StateEnded {
+		serves, err := s.grantOnlyServing(ctx, sub.UserID, []uuid.UUID{sub.ID}, now)
+		if err != nil {
+			return err
+		}
+		if !serves[sub.ID] {
+			return ErrRotateWhileEnded
+		}
+	}
 	// 节点身份（proxy_uuid）会一起换，宽限期内旧链接仍能把新的节点身份交给泄露方，故 grace 传 nil、立即失效。
 	revoked, err := s.repo.RevokeActiveCredentials(ctx, sub.ID, rotateReason, now, nil)
 	if err != nil {

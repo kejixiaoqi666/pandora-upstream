@@ -20,6 +20,8 @@ type domainSet struct {
 	groups      []DomainGroup
 	byUserGroup map[uuid.UUID]int
 	defaultIdx  int
+	// resellerIdx 是分销专用组的下标（没有为 -1）；它不进 byUserGroup、也不会是缺省组，零售用户选不到
+	resellerIdx int
 	known       map[string]struct{}
 }
 
@@ -29,9 +31,20 @@ func newDomainSet(groups []DomainGroup) domainSet {
 		groups:      groups,
 		byUserGroup: make(map[uuid.UUID]int),
 		defaultIdx:  -1,
+		resellerIdx: -1,
 		known:       make(map[string]struct{}),
 	}
 	for i, g := range groups {
+		if g.IsReseller {
+			// 库里 CHECK 与保存校验保证分销组不是缺省组、不分给用户组；这里再跳过一次，零售侧一定选不到它
+			if d.resellerIdx < 0 {
+				d.resellerIdx = i
+			}
+			for _, dom := range g.Domains {
+				d.known[dom.BaseURL] = struct{}{}
+			}
+			continue
+		}
 		if g.IsDefault && d.defaultIdx < 0 {
 			d.defaultIdx = i
 		}
@@ -48,6 +61,20 @@ func newDomainSet(groups []DomainGroup) domainSet {
 // empty 表示没有配置任何组。
 func (d domainSet) empty() bool {
 	return len(d.groups) == 0
+}
+
+// siteFallback 报告有没有零售用户会选不到带域名的组（见 groupFor）：没有缺省组或缺省组没有域名，
+// 或分给用户组的组没有域名。这些用户的链接回落到面板对外地址。
+func (d domainSet) siteFallback() bool {
+	if d.defaultIdx < 0 || len(d.groups[d.defaultIdx].Domains) == 0 {
+		return true
+	}
+	for _, i := range d.byUserGroup {
+		if len(d.groups[i].Domains) == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // needsUserGroup 为真时拉取侧需要查用户组才能定组（仅有缺省组时可省一次读库）。
@@ -75,6 +102,22 @@ func (d domainSet) groupFor(userGroupID *uuid.UUID) *DomainGroup {
 		return nil
 	}
 	return &d.groups[idx]
+}
+
+// resellerGroup 返回分销专用组；没有或组内无域名时返回 nil（分销订阅这时不出链接，绝不回落到主域名）。
+func (d domainSet) resellerGroup() *DomainGroup {
+	if d.resellerIdx < 0 || len(d.groups[d.resellerIdx].Domains) == 0 {
+		return nil
+	}
+	return &d.groups[d.resellerIdx]
+}
+
+// groupForSub 是一份订阅该用的组：分销订阅只认分销专用组，其余按用户组（groupFor）。
+func (d domainSet) groupForSub(reseller bool, userGroupID *uuid.UUID) *DomainGroup {
+	if reseller {
+		return d.resellerGroup()
+	}
+	return d.groupFor(userGroupID)
 }
 
 // hostBaseURL 把请求 Host 头规范后匹配已登记基址。

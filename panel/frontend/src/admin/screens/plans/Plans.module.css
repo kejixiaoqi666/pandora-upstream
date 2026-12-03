@@ -69,11 +69,6 @@
   color: var(--warn);
 }
 
-/* 已归档：整行半透明（Table 的 rowClassName） */
-.archivedRow > td {
-  opacity: 0.5;
-}
-
 /* 窄屏防竖排：主文字单行不换行 */
 .nowrap {
   white-space: nowrap;
@@ -118,6 +113,19 @@
   margin: 0;
   color: var(--text-3);
   font-size: var(--fs-caption);
+}
+
+/* 额度小节顶部的「流量清零方式」：标签、分段单选、一句说明 */
+.resetKind {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.resetKindLabel {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
 }
 
 /* 类型卡：两张并排的单选卡 */
@@ -221,4 +229,86 @@
   margin: 0;
   color: var(--danger);
   font-size: var(--fs-body-sm);
+}
+
+/* 列表下方「另有 N 个停售且没人用的套餐」：文字按钮 */
+.hiddenHint {
+  align-self: flex-start;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--info);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hiddenHint:hover {
+  text-decoration: underline;
+}
+
+/* 列表价格列「· 共 N 档」：接在主价格后面的灰字 */
+.moreText {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+/* 吃满格宽的一行省略号（权限组列） */
+.ellipsisBlock {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 行末「⋯」菜单按钮 */
+/* 行末：「编辑」文字动作 + 「⋯」菜单，靠右排一行（同用户列表） */
+.rowActs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.rowLink {
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rowLink:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+/* 手机只留「⋯」，编辑从菜单进不了，点整行进详情 */
+@media (max-width: 639px) {
+  .rowLink {
+    display: none;
+  }
+}
+
+.menuTrigger {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menuTrigger:hover {
+  background: var(--surface-3);
+  color: var(--text);
 }

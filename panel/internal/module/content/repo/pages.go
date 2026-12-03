@@ -156,14 +156,14 @@ func (r *Repo) ArchivePage(ctx context.Context, id uuid.UUID, version int) (bool
 	return res.RowsAffected > 0, nil
 }
 
-// VisibleQuery 是门户可见内容的查询条件。
+// VisibleQuery 是用户端可见内容的查询条件。
 type VisibleQuery struct {
 	Kind, Slug, Query string
 	PlanIDs           []string
 	IncludeBody       bool
 }
 
-// VisibleRow 是门户查询的一行，带搜索是否命中。
+// VisibleRow 是用户端查询的一行，带搜索是否命中。
 type VisibleRow struct {
 	model.Page
 	Matched bool `gorm:"column:matched"`

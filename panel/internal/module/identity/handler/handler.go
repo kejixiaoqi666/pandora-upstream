@@ -22,9 +22,16 @@ type Service interface {
 	CompletePasswordReset(ctx context.Context, email, code, newPassword string) error
 	Profile(ctx context.Context, id uuid.UUID) (service.Profile, error)
 	ChangePassword(ctx context.Context, oldPassword, newPassword string) error
+	MyTwoFactor(ctx context.Context) (service.TwoFactorStatus, error)
+	BeginTwoFactor(ctx context.Context) (service.TwoFactorSetup, error)
+	EnableTwoFactor(ctx context.Context, code string) ([]string, error)
+	DisableTwoFactor(ctx context.Context, password, code string) error
+	RegenerateRecoveryCodes(ctx context.Context, password, code string) ([]string, error)
+	AdminResetTwoFactor(ctx context.Context, userID uuid.UUID, reason string) error
 	MyInvite(ctx context.Context, userID uuid.UUID) (service.Invite, []service.Invitee, error)
-	ListUsers(ctx context.Context, f service.UserFilter, limit, offset int) ([]service.UserRow, int64, error)
+	ListUsers(ctx context.Context, f service.UserFilter, srt service.UserSort, limit, offset int) ([]service.UserListItem, int64, error)
 	UserDetail(ctx context.Context, id uuid.UUID) (service.UserDetail, error)
+	UserInvitees(ctx context.Context, id uuid.UUID, limit, offset int) ([]service.InviteeItem, int64, error)
 	SetStatus(ctx context.Context, userID uuid.UUID, status, reason string) error
 	AdminResetPassword(ctx context.Context, userID uuid.UUID, newPassword, reason string) error
 	AssignGroup(ctx context.Context, userID uuid.UUID, groupID *uuid.UUID) error
@@ -34,19 +41,28 @@ type Service interface {
 	DeleteGroup(ctx context.Context, id uuid.UUID) error
 	SetGroupStatus(ctx context.Context, id uuid.UUID, disabled bool) error
 
-	PreviewBulk(ctx context.Context, f service.BulkFilter) (service.BulkPreview, error)
-	ExportUsers(ctx context.Context, f service.BulkFilter, limit int) ([]service.ExportRow, error)
+	PreviewBulk(ctx context.Context, f service.UserFilter) (service.BulkPreview, error)
+	ExportUsers(ctx context.Context, f service.UserFilter, limit int) ([]service.ExportRow, error)
 	SubmitGeneration(ctx context.Context, in service.GenerateInput) (service.GenerationJob, error)
 	ListGenerationJobs(ctx context.Context) ([]service.GenerationJob, error)
 	GetGenerationJob(ctx context.Context, id uuid.UUID) (service.GenerationJob, error)
 	GenerationResult(ctx context.Context, id uuid.UUID) ([]service.GeneratedUser, error)
 	UserProfile(ctx context.Context, id uuid.UUID) (service.UserProfile, error)
+	UserNodeAccess(ctx context.Context, id uuid.UUID, q service.NodeAccessQuery) (service.NodeAccessPage, error)
+	UserAuditHits(ctx context.Context, id uuid.UUID, days int) ([]service.AuditHitDay, error)
 	AccessLog(ctx context.Context, q service.AccessLogQuery) ([]service.AccessItem, error)
+	ExportAccessLog(ctx context.Context, q service.AccessLogQuery) ([]service.AccessItem, error)
 	IPClusters(ctx context.Context, includeReviewed bool) ([]service.IPCluster, error)
 	ReviewIPCluster(ctx context.Context, key, note string) (time.Time, error)
 	DisableIPClusterAccounts(ctx context.Context, key string, ids []uuid.UUID, reason string) (service.DisableClusterResult, error)
 	TraceIPs(ctx context.Context, window string) (service.TraceIPReport, error)
 	TraceSubscribers(ctx context.Context, window, sort string) (service.TraceSubscriberReport, error)
+	TraceClients(ctx context.Context, window string) (service.TraceClientReport, error)
+	TraceActions(ctx context.Context, window string) (service.TraceActionReport, error)
+	TraceAddRule(ctx context.Context, req service.TraceRuleRequest) (service.TraceRuleResult, error)
+	OverseasSignups(ctx context.Context, window string) (service.OverseasReport, error)
+	Rings(ctx context.Context) (service.RingReport, error)
+	ReportDevice(ctx context.Context, in service.DeviceReport) error
 	TraceAccounts(ctx context.Context, window, sort string) (service.TraceAccountReport, error)
 	TraceReveal(ctx context.Context, token string) (service.TraceReveal, error)
 
@@ -58,7 +74,9 @@ type Service interface {
 	AdminSetEmail(ctx context.Context, userID uuid.UUID, email, reason string) error
 	AdminSetNote(ctx context.Context, userID uuid.UUID, displayName, adminNote *string) error
 	DeleteUser(ctx context.Context, userID uuid.UUID, reason string) (service.DeleteUserResult, error)
-	BulkBan(ctx context.Context, f service.BulkFilter, expectedTotal int64, reason string) (service.BulkBanResult, error)
+	PurgePreview(ctx context.Context, userID uuid.UUID) (service.PurgeInfo, error)
+	PurgeUser(ctx context.Context, userID uuid.UUID, reason string) (service.PurgeResult, error)
+	BulkBan(ctx context.Context, f service.UserFilter, expectedTotal int64, reason string) (service.BulkBanResult, error)
 }
 
 var _ Service = (*service.Service)(nil)
@@ -79,16 +97,18 @@ func New(svc Service, limiter *ratelimit.Limiter, authPerMin int) *Handler {
 	return &Handler{svc: svc, limiter: limiter, authPerMin: authPerMin}
 }
 
-// RegisterPublic 注册门户路由。
+// RegisterPublic 注册用户端路由。
 func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
-	v1.POST("/auth/register/start", h.strict("reg_start", true, false), h.registerStart)
-	v1.POST("/auth/register/complete", h.strict("reg_complete", true, true), h.registerComplete)
-	v1.POST("/auth/password-reset/start", h.strict("pwreset_start", true, true), h.passwordResetStart)
-	v1.POST("/auth/password-reset/complete", h.strict("pwreset_complete", false, true), h.passwordResetComplete)
+	v1.POST("/auth/register/start", k.Site(), h.strict("reg_start", true, false), h.registerStart)
+	v1.POST("/auth/register/complete", k.Site(), h.strict("reg_complete", true, true), h.registerComplete)
+	v1.POST("/auth/password-reset/start", k.Site(), h.strict("pwreset_start", true, true), h.passwordResetStart)
+	v1.POST("/auth/password-reset/complete", k.Site(), h.strict("pwreset_complete", false, true), h.passwordResetComplete)
 	v1.GET("/me", k.RequireAuth, h.me)
 	v1.POST("/me/password", k.RequireAuth, h.mePasswordLimit(), h.changePassword)
 	v1.GET("/me/invite", k.RequireAuth, h.myInvite)
 	v1.POST("/me/invite/codes", k.RequireAuth, h.createInviteCode)
+	v1.POST("/me/device", k.RequireAuth, k.Switch(SwitchDeviceProbe), h.deviceLimit(), h.reportDevice)
+	h.registerTwoFactorMe(v1, k.RequireAuth)
 	// 邀请链接访问量：公开、按 IP 限频（Redis 故障放行），后端按 IP 去重计数、不存 IP
 	v1.POST("/invite/visit", h.inviteVisitLimit(), h.inviteVisit)
 }
@@ -96,39 +116,53 @@ func (h *Handler) RegisterPublic(v1 *gin.RouterGroup, k route.Kit) {
 // RegisterAdmin 注册后台路由。后台不分权限：已登录的后台主体（管理员）就能访问。
 func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	v1.POST("/users/bulk/preview", k.RequireAuth, h.bulkPreview)
-	v1.GET("/users/bulk/export", k.RequireAuth, k.RecentReauth, h.bulkExport)
-	v1.POST("/users/bulk/generate", k.RequireAuth, k.RecentReauth, k.Idempotency("user_bulk_generate"), h.bulkGenerate)
+	v1.GET("/users/bulk/export", k.RequireAuth, h.bulkExport)
+	v1.POST("/users/bulk/generate", k.RequireAuth, k.Idempotency("user_bulk_generate"), h.bulkGenerate)
 	v1.GET("/users/bulk/generate/jobs", k.RequireAuth, h.listGenerationJobs)
 	v1.GET("/users/bulk/generate/jobs/:id", k.RequireAuth, h.getGenerationJob)
-	v1.GET("/users/bulk/generate/jobs/:id/result", k.RequireAuth, k.RecentReauth, h.generationResult)
+	v1.GET("/users/bulk/generate/jobs/:id/result", k.RequireAuth, h.generationResult)
 	v1.GET("/users/:id/profile", k.RequireAuth, h.userProfile)
+	v1.GET("/users/:id/invitees", k.RequireAuth, h.userInvitees)
+	v1.GET("/users/:id/node-access", k.RequireAuth, h.nodeAccess)
+	v1.GET("/users/:id/audit-hits", k.RequireAuth, h.auditHits)
 	v1.GET("/access-log", k.RequireAuth, h.accessLog)
+	v1.GET("/access-log/export", k.RequireAuth, h.accessExport)
 	v1.GET("/ip-clusters", k.RequireAuth, h.ipClusters)
 	v1.POST("/ip-clusters/:key/review", k.RequireAuth, h.reviewIPCluster)
-	v1.POST("/ip-clusters/:key/disable-accounts", k.RequireAuth, k.RecentReauth, k.Idempotency("ip_cluster_disable"), h.disableIPCluster)
+	v1.POST("/ip-clusters/:key/disable-accounts", k.RequireAuth, k.Idempotency("ip_cluster_disable"), h.disableIPCluster)
 	// 溯源总览：概览与 IP 排行、订阅更新排行、账号综合排行、按令牌显示一个明文 IP（写审计）
 	v1.GET("/trace/ips", k.RequireAuth, h.traceIPs)
 	v1.GET("/trace/subscribers", k.RequireAuth, h.traceSubscribers)
 	v1.GET("/trace/accounts", k.RequireAuth, h.traceAccounts)
+	v1.GET("/trace/clients", k.RequireAuth, h.traceClients)
+	v1.GET("/trace/actions", k.RequireAuth, h.traceActions)
+	v1.POST("/trace/rules", k.RequireAuth, h.traceAddRule)
+	v1.GET("/risk/overseas", k.RequireAuth, h.overseasSignups)
+	v1.GET("/risk/rings", k.RequireAuth, h.rings)
 	v1.GET("/trace/reveal", k.RequireAuth, h.traceReveal)
 
 	v1.GET("/users", k.RequireAuth, h.listUsers)
 	v1.GET("/users/:id", k.RequireAuth, h.getUser)
-	v1.POST("/users/:id/status", k.RequireAuth, k.RecentReauth, h.setUserStatus)
-	v1.POST("/users/:id/reset-password", k.RequireAuth, k.RecentReauth, h.resetUserPassword)
+	v1.POST("/users/:id/status", k.RequireAuth, h.setUserStatus)
+	v1.POST("/users/:id/reset-password", k.RequireAuth, h.resetUserPassword)
 	v1.POST("/users/:id/group", k.RequireAuth, h.assignUserGroup)
 	v1.GET("/user-groups", k.RequireAuth, h.listUserGroups)
 	v1.POST("/user-groups", k.RequireAuth, h.createUserGroup)
 	v1.POST("/user-groups/:id", k.RequireAuth, h.updateUserGroup)
 	v1.DELETE("/user-groups/:id", k.RequireAuth, h.deleteUserGroup)
 	v1.POST("/user-groups/:id/status", k.RequireAuth, h.setUserGroupStatus)
-	// 后台改用户字段、注销、改邀请人、按筛选批量封禁（xb-reg）：改邮箱、注销、改邀请人、批量封禁要近期重认证，批量封禁另挂幂等
-	v1.POST("/users/bulk/ban", k.RequireAuth, k.RecentReauth, k.Idempotency("user_bulk_ban"), h.bulkBan)
-	v1.POST("/users/:id/email", k.RequireAuth, k.RecentReauth, h.setUserEmail)
+	// 后台改用户字段、注销、改邀请人、按筛选批量封禁（xb-reg）：都只要登录，批量封禁另挂幂等
+	v1.POST("/users/bulk/ban", k.RequireAuth, k.Idempotency("user_bulk_ban"), h.bulkBan)
+	v1.POST("/users/:id/email", k.RequireAuth, h.setUserEmail)
 	v1.POST("/users/:id/note", k.RequireAuth, h.setUserNote)
-	v1.POST("/users/:id/delete", k.RequireAuth, k.RecentReauth, h.deleteUser)
-	v1.POST("/users/:id/referrer", k.RequireAuth, k.RecentReauth, h.setUserReferrer)
+	v1.POST("/users/:id/delete", k.RequireAuth, h.deleteUser)
+	// 彻底删除：先预览各类数据条数（只读），再要邮箱确认才执行，原因选填；不可撤销
+	v1.GET("/users/:id/purge-preview", k.RequireAuth, h.purgePreview)
+	v1.POST("/users/:id/purge", k.RequireAuth, h.purgeUser)
+	v1.POST("/users/:id/two-factor/reset", k.RequireAuth, h.resetUserTwoFactor)
+	v1.POST("/users/:id/referrer", k.RequireAuth, h.setUserReferrer)
 	v1.POST("/me/password", k.RequireAuth, h.mePasswordLimit(), h.changePassword)
+	h.registerTwoFactorMe(v1, k.RequireAuth)
 }
 
 // strict 是注册与找回密码的严格限流：perIP 为 true 时加按路由加 IP 一维；按网段，global 时再加整站一维；Redis 故障回 503。

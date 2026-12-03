@@ -32,11 +32,14 @@ func (r *Repo) AnonymizeUser(ctx context.Context, id uuid.UUID, placeholderEmail
 	).Error)
 }
 
-// DeletePassword 删掉用户的口令行（没有也不算错）。
+// DeletePassword 删掉用户的口令行与迁入的旧口令哈希（没有也不算错）。迁入后没登录过的账号没有 user_passwords 行，
+// 00093 的触发器不会触发，旧哈希要在这里一起删，注销后才不留可用于离线破解的口令哈希。
 func (r *Repo) DeletePassword(ctx context.Context, userID uuid.UUID) error {
-	return mapErr(r.d.Conn(ctx).Exec(
-		"DELETE FROM user_passwords WHERE user_id = ?", userID,
-	).Error)
+	db := r.d.Conn(ctx)
+	if err := db.Exec("DELETE FROM user_passwords WHERE user_id = ?", userID).Error; err != nil {
+		return mapErr(err)
+	}
+	return mapErr(db.Exec("DELETE FROM user_legacy_passwords WHERE user_id = ?", userID).Error)
 }
 
 // DisableOwnerInvites 把某人名下仍 active 的个人邀请码一律置 disabled，返回改了几个。

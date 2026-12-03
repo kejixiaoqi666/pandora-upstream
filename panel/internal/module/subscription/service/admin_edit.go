@@ -31,7 +31,7 @@ func (s *Service) AdminSetPeriodEnd(ctx context.Context, subID uuid.UUID, end ti
 	if err != nil {
 		return AdminSetPeriodEndResult{}, err
 	}
-	cleanReason, err := cleanText(reason, minReasonRunes, maxReasonRunes, "reason", "请写清原因，5 到 500 个字")
+	cleanReason, err := cleanText(reason, minReasonRunes, maxReasonRunes, "reason", reasonMsg)
 	if err != nil {
 		return AdminSetPeriodEndResult{}, err
 	}
@@ -44,7 +44,7 @@ func (s *Service) AdminSetPeriodEnd(ctx context.Context, subID uuid.UUID, end ti
 			return err
 		}
 		now := s.clock()
-		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, now) != StateLive {
+		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, now) != StateLive {
 			return errs.Newf(errs.Conflict, "只能改正在生效的订阅；已过期的请用「加时长」救回")
 		}
 		if !end.After(now) || !end.After(m.CurrentPeriodStart) || end.After(now.AddDate(10, 0, 0)) {
@@ -52,7 +52,7 @@ func (s *Service) AdminSetPeriodEnd(ctx context.Context, subID uuid.UUID, end ti
 		}
 
 		prev := m.CurrentPeriodEnd
-		ok, err := s.repo.UpdateSubscription(ctx, m.ID, m.Status, map[string]any{"current_period_end": end})
+		ok, err := s.repo.UpdateSubscription(ctx, m.ID, m.Status, map[string]any{"current_period_end": end, "permanent": false})
 		if err != nil {
 			return subErr(err)
 		}
@@ -114,7 +114,7 @@ func (s *Service) AdminSetQuotaLimit(ctx context.Context, subID uuid.UUID, metri
 	if err != nil {
 		return err
 	}
-	cleanReason, err := cleanText(reason, minReasonRunes, maxReasonRunes, "reason", "请写清原因，5 到 500 个字")
+	cleanReason, err := cleanText(reason, minReasonRunes, maxReasonRunes, "reason", reasonMsg)
 	if err != nil {
 		return err
 	}
@@ -133,7 +133,7 @@ func (s *Service) AdminSetQuotaLimit(ctx context.Context, subID uuid.UUID, metri
 			return err
 		}
 		now := s.clock()
-		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, now) == StateEnded {
+		if StateAt(m.Status, m.CurrentPeriodEnd, m.RenewalClosedAt, m.ActivationPending, now) == StateEnded {
 			return errs.Newf(errs.Conflict, "这一份已停用，不能再改")
 		}
 

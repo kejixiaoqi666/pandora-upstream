@@ -65,6 +65,8 @@ type State struct {
 	// Hello 里带的 last_upgrade 记成 "HELLO:<phase>:<reason_code>"。
 	UpgradesSent   int      `json:"upgrades_sent"`
 	UpgradeReports []string `json:"upgrade_reports"`
+	// Transports 按 Hello.transport 自报的通道名计 Hello 数（grpc / websocket / https / unspecified）。
+	Transports map[string]int `json:"transports"`
 }
 
 // upgradeFeature 是在线升级的能力名，按通道契约独立写死（不 import 节点代码）。
@@ -84,6 +86,25 @@ type options struct {
 	token      string
 	// upgrade 非 nil 时，对 Hello 声明了 upgrade_v1 的节点在 Welcome 里回 upgrade_v1 并发一次 Upgrade。
 	upgrade *upgradeJob
+	// transportOrder 非空时随 Welcome 下发通道优先序（grpc / websocket / https）。
+	transportOrder []string
+	// nodes 非空时代替缺省的 socks 节点下发（跨机验收用，-nodes-file）；每项的 config 自带 server_port。
+	nodes []nodeSpec
+	// userUUID 非空时用它当唯一用户（uid 1）的凭据，否则随机。
+	userUUID string
+}
+
+// nodeSpec 是 -nodes-file 里的一项：节点类型与原样下发的配置文档。
+type nodeSpec struct {
+	Type   string          `json:"type"`
+	Config json.RawMessage `json:"config"`
+}
+
+// acceptNode 是下发的一个节点。nodes[0] 也经 nodeID / configJSON / configSHA 访问。
+type acceptNode struct {
+	id, typ string
+	json    []byte
+	sha     string
 }
 
 type fakePanel struct {
@@ -99,8 +120,10 @@ type fakePanel struct {
 	userUUID   string
 	configJSON []byte
 	configSHA  string
+	nodes      []acceptNode
 	upgrade    *upgradeJob
 	upgradeID  string
+	transports []string
 
 	mu sync.Mutex
 	// issued 按 request_id 记已签发的证书（同一 request_id 重放返回同一张）；tokenUsedBy 是令牌被哪个 request_id 用了。
@@ -126,26 +149,62 @@ func newFakePanel(o options) (*fakePanel, error) {
 	if err != nil {
 		return nil, err
 	}
-	configJSON, err := json.Marshal(map[string]any{"server_port": o.nodePort})
-	if err != nil {
-		return nil, err
+	specs := o.nodes
+	if len(specs) == 0 {
+		configJSON, err := json.Marshal(map[string]any{"server_port": o.nodePort})
+		if err != nil {
+			return nil, err
+		}
+		specs = []nodeSpec{{Type: "socks", Config: configJSON}}
 	}
-	sum := sha256.Sum256(configJSON)
+	nodes := make([]acceptNode, 0, len(specs))
+	for _, spec := range specs {
+		if spec.Type == "" || !json.Valid(spec.Config) {
+			return nil, errors.New("节点类型为空或配置不是 JSON")
+		}
+		sum := sha256.Sum256(spec.Config)
+		nodes = append(nodes, acceptNode{id: uuid.NewString(), typ: spec.Type, json: spec.Config, sha: hex.EncodeToString(sum[:])})
+	}
+	userUUID := o.userUUID
+	if userUUID == "" {
+		userUUID = uuid.NewString()
+	}
 	return &fakePanel{
 		pki:        p,
 		creds:      credentials.NewTLS(cfg),
 		statePath:  o.statePath,
 		token:      strings.TrimSpace(o.token),
 		serverID:   uuid.NewString(),
-		nodeID:     uuid.NewString(),
-		userUUID:   uuid.NewString(),
-		configJSON: configJSON,
-		configSHA:  hex.EncodeToString(sum[:]),
+		nodeID:     nodes[0].id,
+		userUUID:   userUUID,
+		configJSON: nodes[0].json,
+		configSHA:  nodes[0].sha,
+		nodes:      nodes,
 		upgrade:    o.upgrade,
 		upgradeID:  uuid.NewString(),
+		transports: o.transportOrder,
 		issued:     make(map[string][]byte),
-		state:      State{ConfigPhases: []string{}, LastRuntime: []string{}, UpgradeReports: []string{}},
+		state:      State{ConfigPhases: []string{}, LastRuntime: []string{}, UpgradeReports: []string{}, Transports: map[string]int{}},
 	}, nil
+}
+
+// transportPolicy 把 -transport-order 翻成 Welcome.transport_policy；没给就不带。
+func (p *fakePanel) transportPolicy() *nodev1.TransportPolicy {
+	if len(p.transports) == 0 {
+		return nil
+	}
+	var order []nodev1.Transport
+	for _, name := range p.transports {
+		switch strings.ToLower(strings.TrimSpace(name)) {
+		case "grpc":
+			order = append(order, nodev1.Transport_TRANSPORT_GRPC)
+		case "websocket", "ws":
+			order = append(order, nodev1.Transport_TRANSPORT_WEBSOCKET)
+		case "https":
+			order = append(order, nodev1.Transport_TRANSPORT_HTTPS)
+		}
+	}
+	return &nodev1.TransportPolicy{Order: order}
 }
 
 func (p *fakePanel) caFingerprint() string { return p.pki.fingerprint() }
@@ -195,15 +254,50 @@ func (p *fakePanel) enrollResponse(cert []byte) *nodev1.EnrollResponse {
 	return &nodev1.EnrollResponse{ServerId: p.serverID, CertChainPem: cert, CaBundlePem: p.pki.caPEM}
 }
 
-// Session 是控制会话。
+// Session 是控制会话（gRPC）。
 func (p *fakePanel) Session(stream grpc.BidiStreamingServer[nodev1.SessionRequest, nodev1.SessionResponse]) error {
 	ctx := stream.Context()
-	p.record(func(s *State) { s.Sessions++ })
-	if !p.clientCertOK(ctx) {
-		p.record(func(s *State) { s.BadClientCerts++ })
-		return status.Error(codes.Unauthenticated, "客户端证书不对")
+	reqID := ""
+	if md, _ := metadata.FromIncomingContext(ctx); len(md.Get("x-request-id")) > 0 {
+		reqID = md.Get("x-request-id")[0]
 	}
-	if md, _ := metadata.FromIncomingContext(ctx); len(md.Get("x-request-id")) == 0 || md.Get("x-request-id")[0] == "" {
+	err := p.session(stream, reqID, p.clientCertOK(ctx))
+	var se *sessionError
+	if errors.As(err, &se) {
+		return status.Error(se.grpcCode, se.msg)
+	}
+	return err
+}
+
+// sessionStream 是三种通道共用的收发面：gRPC 服务端流、WebSocket 内层连接、长轮询会话都满足它。
+type sessionStream interface {
+	Send(*nodev1.SessionResponse) error
+	Recv() (*nodev1.SessionRequest, error)
+}
+
+// sessionError 是面板主动结束流的原因，各通道译成自己的状态（gRPC status / 帧通道状态帧）。
+type sessionError struct {
+	grpcCode  codes.Code
+	frameCode uint16
+	msg       string
+}
+
+func (e *sessionError) Error() string { return e.msg }
+
+// 帧通道的状态码（nodeapi/framing 的 Code，这里按契约写死）。
+const (
+	frameUnauthenticated uint16 = 1
+	frameInvalidArgument uint16 = 4
+)
+
+// session 跑一条会话：Hello → Welcome → 配置 / 名单 / 升级 → 收上报。clientOK 是鉴权结果（各通道自己算）。
+func (p *fakePanel) session(stream sessionStream, reqID string, clientOK bool) error {
+	p.record(func(s *State) { s.Sessions++ })
+	if !clientOK {
+		p.record(func(s *State) { s.BadClientCerts++ })
+		return &sessionError{codes.Unauthenticated, frameUnauthenticated, "客户端证书不对"}
+	}
+	if reqID == "" {
 		p.record(func(s *State) { s.MissingRequestIDs++ })
 	}
 	first, err := stream.Recv()
@@ -212,11 +306,16 @@ func (p *fakePanel) Session(stream grpc.BidiStreamingServer[nodev1.SessionReques
 	}
 	hello := first.GetHello()
 	if hello == nil {
-		return status.Error(codes.InvalidArgument, "第一条消息必须是 Hello")
+		return &sessionError{codes.InvalidArgument, frameInvalidArgument, "第一条消息必须是 Hello"}
 	}
+	transport := strings.ToLower(strings.TrimPrefix(hello.GetTransport().String(), "TRANSPORT_"))
 	p.record(func(s *State) {
 		s.Hellos++
 		s.HelloBuildSerial = hello.GetBuildSerial()
+		if s.Transports == nil {
+			s.Transports = map[string]int{}
+		}
+		s.Transports[transport]++
 		if lu := hello.GetLastUpgrade(); lu != nil {
 			s.UpgradeReports = append(s.UpgradeReports, "HELLO:"+lu.GetPhase().String()+":"+lu.GetReasonCode())
 		}
@@ -235,20 +334,21 @@ func (p *fakePanel) Session(stream grpc.BidiStreamingServer[nodev1.SessionReques
 	}
 	if err := send(&nodev1.SessionResponse{Body: &nodev1.SessionResponse_Welcome{Welcome: &nodev1.Welcome{
 		SessionId: uuid.NewString(), Features: features, PushIntervalSec: 1, HeartbeatIntervalSec: 1, ServerTimeUnixMs: time.Now().UnixMilli(),
+		TransportPolicy: p.transportPolicy(),
 	}}}); err != nil {
 		return err
 	}
 	if p.helloHasConfig(hello) {
 		p.record(func(s *State) { s.HellosWithAppliedConfig++ })
-	} else if err := send(&nodev1.SessionResponse{Body: &nodev1.SessionResponse_Config{Config: &nodev1.ServerConfig{
-		ReleaseId: p.configSHA[:16],
-		Nodes:     []*nodev1.NodeConfig{{NodeId: p.nodeID, NodeType: "socks", ConfigJson: p.configJSON, ContentSha256: p.configSHA}},
-	}}}); err != nil {
+	} else if err := send(&nodev1.SessionResponse{Body: &nodev1.SessionResponse_Config{Config: p.serverConfig()}}); err != nil {
 		return err
 	}
-	if !p.helloHasUsers(hello) {
+	for _, n := range p.nodes {
+		if p.helloHasUsers(hello, n.id) {
+			continue
+		}
 		if err := send(&nodev1.SessionResponse{Body: &nodev1.SessionResponse_UsersFull{UsersFull: &nodev1.UsersFull{
-			NodeId: p.nodeID, Version: usersVersion, ChunkIndex: 0, ChunkTotal: 1,
+			NodeId: n.id, Version: usersVersion, ChunkIndex: 0, ChunkTotal: 1,
 			Users: []*nodev1.User{{Uid: 1, Uuid: p.userUUID}},
 		}}}); err != nil {
 			return err
@@ -311,7 +411,7 @@ func (p *fakePanel) Session(stream grpc.BidiStreamingServer[nodev1.SessionReques
 		case *nodev1.SessionRequest_Renew:
 			cert, err := p.pki.signClient(body.Renew.GetCsrDer(), p.serverID)
 			if err != nil {
-				return status.Error(codes.InvalidArgument, err.Error())
+				return &sessionError{codes.InvalidArgument, frameInvalidArgument, err.Error()}
 			}
 			p.record(func(s *State) { s.Renewals++ })
 			if err := send(&nodev1.SessionResponse{Body: &nodev1.SessionResponse_Certificate{
@@ -336,37 +436,49 @@ func (p *fakePanel) takeUpgrade() bool {
 	return true
 }
 
-// clientCertOK：带了本 CA 签的客户端证书（TLS 层已验链），且 URI SAN 是本服务器。
+// clientCertOK：gRPC 对端带了本 CA 签的客户端证书（TLS 层已验链），且 URI SAN 是本服务器。
 func (p *fakePanel) clientCertOK(ctx context.Context) bool {
 	pr, ok := peer.FromContext(ctx)
 	if !ok {
 		return false
 	}
 	info, ok := pr.AuthInfo.(credentials.TLSInfo)
-	if !ok || len(info.State.VerifiedChains) == 0 || len(info.State.PeerCertificates) == 0 {
+	if !ok {
 		return false
 	}
-	want := "spiffe://pandora/server/" + p.serverID
-	for _, u := range info.State.PeerCertificates[0].URIs {
-		if u.String() == want {
-			return true
-		}
-	}
-	return false
+	return p.certOK(&info.State)
 }
 
+// serverConfig 是整份下发（全量，按 nodes 顺序）；ReleaseId 取各节点摘要拼起来的摘要。
+func (p *fakePanel) serverConfig() *nodev1.ServerConfig {
+	all := sha256.New()
+	out := make([]*nodev1.NodeConfig, 0, len(p.nodes))
+	for _, n := range p.nodes {
+		all.Write([]byte(n.sha))
+		out = append(out, &nodev1.NodeConfig{NodeId: n.id, NodeType: n.typ, ConfigJson: n.json, ContentSha256: n.sha})
+	}
+	return &nodev1.ServerConfig{ReleaseId: hex.EncodeToString(all.Sum(nil))[:16], Nodes: out}
+}
+
+// helloHasConfig：每个节点都报了已应用这一版才算。
 func (p *fakePanel) helloHasConfig(h *nodev1.Hello) bool {
-	for _, a := range h.GetAppliedConfigs() {
-		if a.GetNodeId() == p.nodeID && a.GetContentSha256() == p.configSHA {
-			return true
+	for _, n := range p.nodes {
+		found := false
+		for _, a := range h.GetAppliedConfigs() {
+			if a.GetNodeId() == n.id && a.GetContentSha256() == n.sha {
+				found = true
+			}
+		}
+		if !found {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
-func (p *fakePanel) helloHasUsers(h *nodev1.Hello) bool {
+func (p *fakePanel) helloHasUsers(h *nodev1.Hello, nodeID string) bool {
 	for _, a := range h.GetAppliedUsers() {
-		if a.GetNodeId() == p.nodeID && a.GetVersion() == usersVersion {
+		if a.GetNodeId() == nodeID && a.GetVersion() == usersVersion {
 			return true
 		}
 	}
@@ -412,6 +524,10 @@ func main() {
 	upManifest := flag.String("upgrade-manifest", "", "要下发的 pdnd-manifest.json（可选，与 -upgrade-sig、-upgrade-url 一起给）")
 	upSig := flag.String("upgrade-sig", "", "pdnd-manifest.json.sig")
 	upURL := flag.String("upgrade-url", "", "本机架构二进制的下载地址")
+	channelListen := flag.String("channel-listen", "", "WebSocket / HTTPS 长轮询通道的监听地址（空即不开）")
+	transportOrder := flag.String("transport-order", "", "随 Welcome 下发的通道优先序，逗号分隔（grpc,websocket,https；空即不带）")
+	nodesFile := flag.String("nodes-file", "", "要下发的节点（JSON 数组，每项 {type, config}；空即缺省的 socks 节点）")
+	userFile := flag.String("user-uuid-file", "", "唯一用户（uid 1）的凭据文件（空即随机）")
 	flag.Parse()
 	if *statePath == "" || *tokenFile == "" || *fpOut == "" || *nodePort == 0 {
 		log.Fatal("-node-port、-state、-token-file、-ca-fingerprint-out 都必填")
@@ -424,7 +540,29 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	p, err := newFakePanel(options{serverName: *serverName, nodePort: *nodePort, statePath: *statePath, token: string(token), upgrade: job})
+	var order []string
+	if *transportOrder != "" {
+		order = strings.Split(*transportOrder, ",")
+	}
+	var nodes []nodeSpec
+	if *nodesFile != "" {
+		b, err := os.ReadFile(*nodesFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &nodes); err != nil || len(nodes) == 0 {
+			log.Fatal("-nodes-file 不是非空的 JSON 数组")
+		}
+	}
+	var userUUID string
+	if *userFile != "" {
+		b, err := os.ReadFile(*userFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		userUUID = strings.TrimSpace(string(b))
+	}
+	p, err := newFakePanel(options{serverName: *serverName, nodePort: *nodePort, statePath: *statePath, token: string(token), upgrade: job, transportOrder: order, nodes: nodes, userUUID: userUUID})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -439,6 +577,14 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("acceptance panel listening on %s", lis.Addr())
+	if *channelListen != "" {
+		clis, err := net.Listen("tcp", *channelListen)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("acceptance panel channel (ws/https) listening on %s", clis.Addr())
+		go func() { log.Fatal(p.serveChannel(clis, *serverName)) }()
+	}
 	log.Fatal(p.serve(lis))
 }
 

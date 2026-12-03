@@ -1,6 +1,6 @@
 package service
 
-// 门户按日用量的 PG 集成测试（测试站点时区是 UTC）。
+// 用户端按日用量的 PG 集成测试（测试站点时区是 UTC）。
 
 import (
 	"errors"

@@ -3,7 +3,9 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"github.com/aegispanel/nodeagent/kernel/base"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,7 +66,7 @@ func (a *shadowTLSAdapter) Validate(spec InboundSpec) error {
 	if version != 3 {
 		return fmt.Errorf("native shadowtls supports version 3 only")
 	}
-	if strings.TrimSpace(rawString(spec.Config.Raw, "password")) == "" {
+	if strings.TrimSpace(base.RawString(spec.Config.Raw, "password")) == "" {
 		return fmt.Errorf("shadowtls outer password is required")
 	}
 	server := shadowTLSServer(spec.Config.Raw)
@@ -102,7 +104,7 @@ func (a *shadowTLSAdapter) Start(parent context.Context, spec InboundSpec, hooks
 	a.inner.ctx = a.ctx
 	service, err := nativeShadowTLS.NewService(nativeShadowTLS.ServiceConfig{
 		Version:     3,
-		Users:       []nativeShadowTLS.User{{Name: "pandora", Password: rawString(spec.Config.Raw, "password")}},
+		Users:       []nativeShadowTLS.User{{Name: "pandora", Password: base.RawString(spec.Config.Raw, "password")}},
 		Handshake:   nativeShadowTLS.HandshakeConfig{Server: shadowTLSServer(spec.Config.Raw), Dialer: shadowTLSDialer{adapter: a}},
 		StrictMode:  shadowRawBool(spec.Config.Raw, "strict", false),
 		WildcardSNI: shadowTLSWildcardSNI(spec.Config.Raw),
@@ -160,12 +162,34 @@ func (h shadowTLSHandler) NewConnectionEx(ctx context.Context, conn net.Conn, so
 
 type shadowTLSDialer struct{ adapter *shadowTLSAdapter }
 
+// DialContext 拨握手站点。站点来自面板配置，认证不过的连接都被转发过去，所以只连公网或本机回环
+// （core.IsPublicOrLoopbackAddr，与回落同一口径）。经数据面拨号看不到最终的套接字：域名先在这里解析、
+// 逐个核对，再按核对过的 IP 拨，免得核对与拨号各解析一次、中间换了地址。
 func (d shadowTLSDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	if destination.String() == "" {
 		return nil, fmt.Errorf("shadowtls decoy destination empty")
 	}
-	meta := route.Meta{Domain: destination.Fqdn, IP: destination.Addr, Port: destination.Port, Network: "tcp", Protocol: "shadowtls-handshake"}
-	return d.adapter.plane.DialTCP(ctx, meta, destination)
+	addrs := []netip.Addr{destination.Addr}
+	if destination.Fqdn != "" {
+		resolved, err := net.DefaultResolver.LookupNetIP(ctx, "ip", destination.Fqdn)
+		if err != nil {
+			return nil, err
+		}
+		addrs = resolved
+	}
+	err := core.ErrNonPublicTarget
+	for _, ip := range addrs {
+		if ip = ip.Unmap(); !core.IsPublicOrLoopbackAddr(ip) {
+			continue
+		}
+		target := M.Socksaddr{Addr: ip, Port: destination.Port}
+		meta := route.Meta{Domain: destination.Fqdn, IP: ip, Port: destination.Port, Network: "tcp", Protocol: "shadowtls-handshake"}
+		var conn net.Conn
+		if conn, err = d.adapter.plane.DialTCP(ctx, meta, target); err == nil {
+			return conn, nil
+		}
+	}
+	return nil, err
 }
 func (d shadowTLSDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
 	return nil, fmt.Errorf("shadowtls dialer does not support UDP")
@@ -181,7 +205,7 @@ func (d shadowTLSDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketC
 // 地方：客户端 SNI 是 localhost，服务端就去连了本机 443 上真实跑着的
 // 站点，握手回来的是那个站点的证书。
 func shadowTLSWildcardSNI(raw map[string]any) nativeShadowTLS.WildcardSNI {
-	switch strings.ToLower(strings.TrimSpace(rawString(raw, "wildcard_sni"))) {
+	switch strings.ToLower(strings.TrimSpace(base.RawString(raw, "wildcard_sni"))) {
 	case "authed":
 		return nativeShadowTLS.WildcardSNIAuthed
 	case "all":
@@ -192,9 +216,9 @@ func shadowTLSWildcardSNI(raw map[string]any) nativeShadowTLS.WildcardSNI {
 }
 
 func shadowTLSServer(raw map[string]any) M.Socksaddr {
-	server := strings.TrimSpace(rawString(raw, "server"))
+	server := strings.TrimSpace(base.RawString(raw, "server"))
 	if server == "" {
-		server = strings.TrimSpace(rawString(raw, "handshake_server"))
+		server = strings.TrimSpace(base.RawString(raw, "handshake_server"))
 	}
 	if server == "" {
 		return M.Socksaddr{}
@@ -207,7 +231,7 @@ func shadowTLSServer(raw map[string]any) M.Socksaddr {
 	return M.ParseSocksaddr(server)
 }
 func shadowTLSMethod(raw map[string]any) string {
-	method := strings.ToLower(strings.TrimSpace(rawString(raw, "method")))
+	method := strings.ToLower(strings.TrimSpace(base.RawString(raw, "method")))
 	if method == "" {
 		return "aes-256-gcm"
 	}
@@ -243,8 +267,11 @@ func (a *shadowTLSAdapter) Close() error {
 		_ = conn.Close()
 	}
 	a.wg.Wait()
-	return nil
+	// 内层 SS 从不 Start，但 sing-mux 子流进的是它的 wg（singMuxTrack 接的是 inner），
+	// 外层连接都收尾之后再关它、等子流转发完。
+	return a.inner.Close()
 }
+
 func (a *shadowTLSAdapter) removeActive(conn net.Conn) {
 	a.mu.Lock()
 	delete(a.active, conn)
@@ -252,8 +279,8 @@ func (a *shadowTLSAdapter) removeActive(conn net.Conn) {
 }
 
 func shadowRawInt(raw map[string]any, key string, fallback int) int {
-	if value := rawValue(raw, key); value != nil {
-		if parsed, valid := rawInt(value); valid {
+	if value := base.RawValue(raw, key); value != nil {
+		if parsed, valid := base.RawInt(value); valid {
 			return parsed
 		}
 	}
@@ -261,7 +288,7 @@ func shadowRawInt(raw map[string]any, key string, fallback int) int {
 }
 
 func shadowRawBool(raw map[string]any, key string, fallback bool) bool {
-	if value := rawValue(raw, key); value != nil {
+	if value := base.RawValue(raw, key); value != nil {
 		if parsed, valid := value.(bool); valid {
 			return parsed
 		}
@@ -271,3 +298,12 @@ func shadowRawBool(raw map[string]any, key string, fallback bool) bool {
 
 // innerAdapter 让关停排空与测试看到内层 Shadowsocks 的用户连接表。
 func (a *shadowTLSAdapter) innerAdapter() Adapter { return a.inner }
+
+func (a *shadowTLSAdapter) stopAccepting() { closeListener(&a.mu, &a.listener) }
+
+func (a *shadowTLSAdapter) usersBeforeStart() {}
+
+// ShareLimiters 委托内层 Shadowsocks（limiterSharer）。
+func (a *shadowTLSAdapter) ShareLimiters(p *core.SpeedLimiters, nodeCapKbps int) {
+	a.inner.limiters.Share(p, nodeCapKbps)
+}

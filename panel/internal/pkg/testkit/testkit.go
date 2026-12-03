@@ -18,7 +18,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -223,7 +225,7 @@ func migrateUp(dsn string) error {
 		return err
 	}
 	defer sqlDB.Close()
-	return migrations.Up(context.Background(), sqlDB)
+	return migrations.Up(context.Background(), sqlDB, 0)
 }
 
 // TxCtx 开一个事务放进 ctx，测试结束回滚。service 的 tx.Manager.Do 会加入这个事务，
@@ -266,6 +268,49 @@ func Redis(t testing.TB) (*miniredis.Miniredis, *redis.Client) {
 	t.Cleanup(func() { _ = c.Close() })
 	return mr, c
 }
+
+// AssertCheckValues 比对 table.column 上的取值 CHECK（`column IN (...)`，库里展开成 `= ANY (ARRAY[...])`）与 Go 的状态集合：
+// 两边取值不同、或找不到 / 不止一条这样的约束都让测试失败。各模块用它守「Go 转换表的状态 = 库里允许的状态」，防两边漂移。
+func AssertCheckValues(t testing.TB, d *db.DB, table, column string, inGo []string) {
+	t.Helper()
+	var defs []string
+	err := d.Base().Raw(`SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c
+	  JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+	 WHERE c.conrelid = to_regclass(?) AND c.contype = 'c' AND cardinality(c.conkey) = 1
+	   AND a.attname = ? AND pg_get_constraintdef(c.oid) LIKE '%= ANY%'`, table, column).Scan(&defs).Error
+	if err != nil {
+		t.Fatalf("读 %s.%s 的 CHECK: %v", table, column, err)
+	}
+	if len(defs) != 1 {
+		t.Fatalf("%s.%s 应恰好有一条取值 CHECK，找到 %d 条：%v", table, column, len(defs), defs)
+	}
+	var inDB []string
+	for _, m := range checkValueRe.FindAllStringSubmatch(defs[0], -1) {
+		inDB = append(inDB, m[1])
+	}
+	want := slices.Clone(inGo)
+	slices.Sort(inDB)
+	slices.Sort(want)
+	want = slices.Compact(want)
+	if !slices.Equal(inDB, want) {
+		t.Fatalf("%s.%s：库里 %v，Go 里 %v", table, column, inDB, want)
+	}
+}
+
+// TransitionStates 列出转换表里出现过的全部状态（起点与终点），给 AssertCheckValues 当 Go 一侧。
+func TransitionStates[K ~string](m map[K][]K) []string {
+	var out []string
+	for from, tos := range m {
+		out = append(out, string(from))
+		for _, to := range tos {
+			out = append(out, string(to))
+		}
+	}
+	return out
+}
+
+// checkValueRe 取 CHECK 定义里的字面量（'x'::text 或 'x'::character varying）。
+var checkValueRe = regexp.MustCompile(`'([^']*)'::`)
 
 // SQLState 取错误链里 PG 约束违例的 SQLSTATE，取不到返回空串（service 包的测试不能 import pkg/db）。
 func SQLState(err error) string {

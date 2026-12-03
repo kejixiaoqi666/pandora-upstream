@@ -141,18 +141,20 @@ func TestProviderJsonbAndUniqueness(t *testing.T) {
 	}
 
 	bad := &model.Provider{
-		ID:           uuid.Must(uuid.NewV7()),
-		Code:         "pgp_bad_" + uuid.NewString()[:6],
-		Adapter:      "epay",
-		DisplayName:  "坏渠道",
-		BaseURL:      "https://checkout.example.test",
-		Methods:      []string{"paypal"},
-		MinAmount:    decimal.Zero,
-		Enabled:      true,
-		AcceptingNew: true,
+		ID:          uuid.Must(uuid.NewV7()),
+		Code:        "pgp_bad_" + uuid.NewString()[:6],
+		Adapter:     "epay",
+		DisplayName: "坏渠道",
+		BaseURL:     "https://checkout.example.test",
+		Methods:     []string{"alipay"},
+		// 支付类型已放宽成自由填写（迁移 00105），库里只管形状：默认方式不能带空格与大写
+		DefaultMethod: "Bad Type",
+		MinAmount:     decimal.Zero,
+		Enabled:       true,
+		AcceptingNew:  true,
 	}
 	if err := inSavepoint(t, g, func() error { return r.InsertProvider(ctx, bad) }); !errors.Is(err, ErrCheck) {
-		t.Fatalf("methods 含 paypal: want ErrCheck, got %v", err)
+		t.Fatalf("默认方式含空格与大写: want ErrCheck, got %v", err)
 	}
 
 	dup := &model.Provider{

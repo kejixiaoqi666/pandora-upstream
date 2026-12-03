@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -24,13 +25,19 @@ type fakeSvc struct {
 	Service
 	mine        service.MySubscriptions
 	renameID    uuid.UUID
+	copiedID    uuid.UUID
 	renameLabel *string
 	extendDays  int
 	extendOut   service.AdminExtendResult
 	grantBytes  int64
 	grantOut    service.AdminTrafficGrantResult
-	limitSet    *int
-	limitCalled bool
+	// adjust 是 AdminAdjust 收到的表单项
+	adjust *service.AdminAdjustment
+}
+
+func (f *fakeSvc) AdminAdjust(_ context.Context, _ uuid.UUID, a service.AdminAdjustment) ([]string, error) {
+	f.adjust = &a
+	return nil, nil
 }
 
 func (f *fakeSvc) MySubscriptions(context.Context) (service.MySubscriptions, error) {
@@ -40,6 +47,11 @@ func (f *fakeSvc) MySubscriptions(context.Context) (service.MySubscriptions, err
 func (f *fakeSvc) SetMyLabel(_ context.Context, id uuid.UUID, label *string) (service.LabelResult, error) {
 	f.renameID, f.renameLabel = id, label
 	return service.LabelResult{Label: label, ClientName: "Pandora · 基础版"}, nil
+}
+
+func (f *fakeSvc) NoteLinkCopied(_ context.Context, id uuid.UUID) error {
+	f.copiedID = id
+	return nil
 }
 
 func (f *fakeSvc) AdminExtend(_ context.Context, id uuid.UUID, days int, _ string) (service.AdminExtendResult, error) {
@@ -56,15 +68,6 @@ func (f *fakeSvc) AdminGrantTraffic(_ context.Context, id uuid.UUID, bytes int64
 	return out, nil
 }
 
-func (f *fakeSvc) AdminSetDeviceLimit(_ context.Context, _ uuid.UUID, limit *int) error {
-	f.limitCalled, f.limitSet = true, limit
-	return nil
-}
-
-func (f *fakeSvc) AdminSetPeriodEnd(_ context.Context, _ uuid.UUID, _ time.Time, _ string) (service.AdminSetPeriodEndResult, error) {
-	return service.AdminSetPeriodEndResult{}, nil
-}
-
 func (f *fakeSvc) AdminSetQuotaLimit(_ context.Context, _ uuid.UUID, _, _ string, _ *int64, _ string) error {
 	return nil
 }
@@ -75,10 +78,9 @@ func newEngine(svc Service, admin bool) *gin.Engine {
 	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
 	pass := func(c *gin.Context) { c.Next() }
 	kit := route.Kit{
-		RequireAuth:  pass,
-		RecentReauth: pass,
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: pass,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	h := New(svc, nil, 0)
 	if admin {
@@ -211,6 +213,18 @@ func TestRename(t *testing.T) {
 	}
 }
 
+func TestLinkCopied(t *testing.T) {
+	f := &fakeSvc{}
+	e := newEngine(f, false)
+	if w := do(e, http.MethodPost, "/v1/me/subscriptions/not-a-uuid/link-copied", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("坏 id: %d", w.Code)
+	}
+	id := uuid.New()
+	if w := do(e, http.MethodPost, "/v1/me/subscriptions/"+id.String()+"/link-copied", ""); w.Code != http.StatusNoContent || f.copiedID != id {
+		t.Fatalf("上报: %d %v", w.Code, f.copiedID)
+	}
+}
+
 func TestAdminGrantTraffic(t *testing.T) {
 	uid := uuid.New()
 	f := &fakeSvc{grantOut: service.AdminTrafficGrantResult{
@@ -250,15 +264,49 @@ func TestAdminExtend(t *testing.T) {
 	}
 }
 
-func TestAdminDeviceLimit(t *testing.T) {
+// 4.7：换套餐、改到期、每期流量、限速、设备数的单项路由已删，只能经「调整」改（gin 未匹配回 404）。
+func TestAdminSingleItemRoutesRemoved(t *testing.T) {
 	f := &fakeSvc{}
 	e := newEngine(f, true)
 	id := uuid.New().String()
-	if w := do(e, http.MethodPost, "/v1/subscriptions/"+id+"/device-limit", `{"limit":1001}`); w.Code != http.StatusUnprocessableEntity || f.limitCalled {
-		t.Fatalf("超限: %d", w.Code)
+	for _, tail := range []string{"change-plan", "period-end", "traffic-override", "speed-override", "device-limit"} {
+		if w := do(e, http.MethodPost, "/v1/subscriptions/"+id+"/"+tail, `{}`); w.Code != http.StatusNotFound {
+			t.Fatalf("%s 应已删除: %d", tail, w.Code)
+		}
 	}
-	w := do(e, http.MethodPost, "/v1/subscriptions/"+id+"/device-limit", `{"limit":null}`)
-	if w.Code != http.StatusOK || !f.limitCalled || f.limitSet != nil {
-		t.Fatalf("清覆盖: %d body=%s", w.Code, w.Body.String())
+	if w := do(e, http.MethodPost, "/v1/subscriptions/"+id+"/quota", `{"metric":"traffic.bytes","period":"total","limit_bytes":null}`); w.Code != http.StatusOK {
+		t.Fatalf("改流量上限仍保留: %d", w.Code)
+	}
+}
+
+// 「调整」表单：省略的项不传（nil），对象里的 null 原样传（限速、设备数跟随套餐）；多余字段与坏套餐 id 不调 service。
+func TestAdminAdjust(t *testing.T) {
+	f := &fakeSvc{}
+	e := newEngine(f, true)
+	path := "/v1/subscriptions/" + uuid.New().String() + "/adjust"
+	if w := do(e, http.MethodPost, path, `{"reason":"x"}`); w.Code != http.StatusBadRequest || f.adjust != nil {
+		t.Fatalf("多余字段: %d", w.Code)
+	}
+	if w := do(e, http.MethodPost, path, `{"plan_id":"x"}`); w.Code != http.StatusUnprocessableEntity || f.adjust != nil {
+		t.Fatalf("坏套餐 id: %d", w.Code)
+	}
+	plan := uuid.New()
+	w := do(e, http.MethodPost, path, `{"plan_id":"`+plan.String()+`","traffic":{"mode":"limit","limit_bytes":7},"used_bytes":3,
+		"period_end":"2030-01-02T03:04:05Z","speed":{"throttle_kbps":null},"devices":{"limit":0},"admin_note":""}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("调整: %d body=%s", w.Code, w.Body.String())
+	}
+	a := f.adjust
+	if a == nil || a.PlanID == nil || *a.PlanID != plan || a.Traffic == nil || a.Traffic.Mode != "limit" || *a.Traffic.Limit != 7 ||
+		*a.UsedBytes != 3 || a.PeriodEnd == nil || a.Speed == nil || a.Speed.Kbps != nil || a.Devices == nil || *a.Devices.Limit != 0 ||
+		a.AdminNote == nil || *a.AdminNote != "" {
+		t.Fatalf("表单项: %+v", a)
+	}
+	if got := decMap(t, w); fmt.Sprint(got["applied"]) != "[]" {
+		t.Fatalf("applied 应是空数组: %v", got)
+	}
+	f.adjust = nil
+	if w := do(e, http.MethodPost, path, `{"speed":{"throttle_kbps":512}}`); w.Code != http.StatusOK || f.adjust.Traffic != nil || f.adjust.Devices != nil || *f.adjust.Speed.Kbps != 512 {
+		t.Fatalf("只改限速: %d %+v", w.Code, f.adjust)
 	}
 }

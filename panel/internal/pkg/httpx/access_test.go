@@ -1,11 +1,14 @@
 package httpx
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/reqstats"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -71,5 +74,114 @@ func TestAccessLogRequestStatsZero(t *testing.T) {
 	}
 	if m["redis_n"] != int64(0) {
 		t.Fatalf("redis_n: got %v want 0", m["redis_n"])
+	}
+}
+
+func TestAccessLogAddsRequestEndCompleted(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	gin.SetMode(gin.TestMode)
+	e := gin.New()
+	e.Use(RequestID(zap.New(core)), AccessLog())
+	e.GET("/x", func(c *gin.Context) { OK(c, gin.H{}) })
+
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/x", nil))
+
+	entries := logs.FilterMessage("access").All()
+	if len(entries) != 1 || entries[0].ContextMap()["request_end"] != "completed" {
+		t.Fatalf("access entries=%v, want request_end=completed", entries)
+	}
+}
+
+func TestCanceledRequestIsDebugAndClassified(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	gin.SetMode(gin.TestMode)
+	e := gin.New()
+	e.Use(RequestID(zap.New(core)), AccessLog(), Errors())
+	e.GET("/cancel", func(c *gin.Context) {
+		Fail(c, errs.Wrap(errs.Internal, context.Canceled))
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/cancel", nil).WithContext(ctx))
+
+	failed := logs.FilterMessage("request failed").All()
+	if len(failed) != 0 {
+		t.Fatalf("canceled request emitted error log: %v", failed)
+	}
+	canceled := logs.FilterMessage("request canceled").All()
+	if len(canceled) != 1 || canceled[0].Level != zap.DebugLevel {
+		t.Fatalf("canceled logs=%v, want one debug cancellation log", canceled)
+	}
+	access := logs.FilterMessage("access").All()
+	if len(access) != 1 || access[0].ContextMap()["request_end"] != "canceled" {
+		t.Fatalf("access entries=%v, want request_end=canceled", access)
+	}
+	// 客户端已断开，5xx 没人收到：访问行不再记 ERROR，仍保留一行 Info 供按 request_end 统计。
+	if access[0].Level != zap.InfoLevel {
+		t.Fatalf("canceled 5xx access level=%v, want info", access[0].Level)
+	}
+	// 没送到的 5xx 按 499 记，实际写出的码留在 resp_status（按 5xx 统计时不算它）。
+	if m := access[0].ContextMap(); m["status"] != int64(499) || m["resp_status"] != int64(500) {
+		t.Fatalf("canceled 5xx access status=%v resp_status=%v, want 499 / 500", m["status"], m["resp_status"])
+	}
+}
+
+func TestDeadlineRequestIsClassified(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	gin.SetMode(gin.TestMode)
+	e := gin.New()
+	e.Use(RequestID(zap.New(core)), AccessLog(), Errors(), Timeout(20*time.Millisecond, nil))
+	e.GET("/deadline", func(c *gin.Context) {
+		<-c.Request.Context().Done()
+		Fail(c, errs.Wrap(errs.Internal, context.DeadlineExceeded))
+	})
+
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/deadline", nil))
+	if w.Code != http.StatusGatewayTimeout {
+		t.Fatalf("status=%d, want 504", w.Code)
+	}
+	access := logs.FilterMessage("access").All()
+	if len(access) != 1 || access[0].ContextMap()["request_end"] != "deadline" {
+		t.Fatalf("access entries=%v, want request_end=deadline", access)
+	}
+	if failed := logs.FilterMessage("request failed").All(); len(failed) != 1 || failed[0].Level != zap.ErrorLevel {
+		t.Fatalf("deadline failure logs=%v, want one error entry", failed)
+	}
+	// 到期是服务端的问题，访问行照旧记 ERROR，状态码照实记。
+	if access[0].Level != zap.ErrorLevel {
+		t.Fatalf("deadline access level=%v, want error", access[0].Level)
+	}
+	if m := access[0].ContextMap(); m["status"] != int64(504) || m["resp_status"] != nil {
+		t.Fatalf("deadline access status=%v resp_status=%v, want 504 / absent", m["status"], m["resp_status"])
+	}
+}
+
+func TestIndependentFailureRemainsErrorWhenCanceled(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	gin.SetMode(gin.TestMode)
+	e := gin.New()
+	e.Use(RequestID(zap.New(core)), AccessLog(), Errors())
+	e.GET("/failure", func(c *gin.Context) {
+		Fail(c, errs.Wrap(errs.Unavailable, errors.New("redis unavailable")))
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/failure", nil).WithContext(ctx))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d, want 503", w.Code)
+	}
+	failed := logs.FilterMessage("request failed").All()
+	if len(failed) != 1 || failed[0].Level != zap.ErrorLevel {
+		t.Fatalf("failure logs=%v, want one error entry", failed)
+	}
+	access := logs.FilterMessage("access").All()
+	if len(access) != 1 || access[0].ContextMap()["request_end"] != "canceled" {
+		t.Fatalf("access entries=%v, want request_end=canceled", access)
 	}
 }

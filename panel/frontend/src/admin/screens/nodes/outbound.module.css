@@ -1,0 +1,42 @@
+/* 出站填写区（OutboundFields）：两列网格，手机单列 */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8) var(--space-12);
+  align-items: start;
+  min-width: 0;
+}
+
+.linkRow {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-8);
+  align-items: end;
+}
+
+.json,
+.note,
+.error {
+  grid-column: 1 / -1;
+}
+
+.note {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.error {
+  color: var(--danger);
+  font-size: 13px;
+}
+
+@media (max-width: 639px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .linkRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

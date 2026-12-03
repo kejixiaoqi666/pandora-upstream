@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Json, MockContext, MockResult, MockRoute } from '../types.ts'
-import { canonicalTag, emptyBody, globalRouting, isBuiltin, setDanglingSource, validateRouting, type RoutedNode } from './nodes-infra.ts'
+import { canonicalTag, emptyBody, globalRouting, isBuiltin, setDanglingSource, storedRoute, validateRouting, type RoutedNode } from './nodes-infra.ts'
 
 const err = (status: number, code: string, message: string, fields?: Record<string, string>): MockResult => ({ status, body: { error: { code, message, ...(fields ? { fields } : {}) } } })
 const invalid = (fields: Record<string, string>) => err(422, 'validation_failed', '请求参数校验未通过', fields)
@@ -24,6 +24,14 @@ export interface RouteGroup {
   members: string[]
 }
 
+/** 规则键（同 Go RouteRuleKey）：出站名 + 键排好序的匹配条件 JSON，sha256 前 16 位 */
+const canon = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon((v as Record<string, unknown>)[k])])) : v
+export function routeKey(r: Json): string {
+  const o = r as { outbound_tag?: string; matcher?: unknown }
+  return createHash('sha256').update(`${o.outbound_tag ?? ''}\0${JSON.stringify(canon(o.matcher ?? {}))}`).digest('hex').slice(0, 16)
+}
+
 const now = () => new Date().toISOString()
 function group(name: string, description: string, sort_order: number, outbounds: Outbound[], routes: Json[]): RouteGroup {
   const at = new Date(Date.now() - 86400_000 * 7).toISOString()
@@ -31,11 +39,11 @@ function group(name: string, description: string, sort_order: number, outbounds:
 }
 
 export const routeGroups: RouteGroup[] = [
-  group('香港 · 流媒体解锁', '香港节点的 Netflix / Disney+ 走解锁出口', 10, [{ tag: 'HK-UNLOCK', type: 'trojan', settings: { server: 'unlock-hk.example.invalid', server_port: 443 } }], [
-    { priority: 10, matcher: { domain_suffix: ['netflix.com', 'nflxvideo.net', 'disneyplus.com'] }, outbound_tag: 'HK-UNLOCK', enabled: true, note: '流媒体解锁' },
+  group('香港 · 流媒体解锁', '香港节点的 Netflix / Disney+ 走解锁出口', 10, [{ tag: 'HK-UNLOCK', type: 'http', settings: { server: 'unlock-hk.example.invalid', server_port: 443, tls: true } }], [
+    { priority: 10, matcher: { domain_suffix: ['netflix.com', 'nflxvideo.net', 'disneyplus.com'] }, outbound_tag: 'HK-UNLOCK', enabled: true, note: '流媒体解锁', audit: '流媒体' },
   ]),
   group('日本 · 中转', '日本节点回程走中转', 20, [{ tag: 'JP-RELAY', type: 'shadowsocks', settings: { server: 'relay-jp.example.invalid', server_port: 8388 } }], [
-    { priority: 10, matcher: { domain_suffix: ['jp', 'nicovideo.jp'] }, outbound_tag: 'JP-RELAY', enabled: true, note: '日本站点' },
+    { priority: 10, matcher: { domain_suffix: ['jp', 'nicovideo.jp'] }, outbound_tag: 'JP-RELAY', enabled: true, note: '日本站点', audit: '' },
   ]),
 ]
 
@@ -116,7 +124,7 @@ function normalizeIds(raw: unknown, field: string): string[] | MockResult {
   return [...new Set((ids as string[]).map((x) => x.toLowerCase()))].sort()
 }
 
-const parseRoutes = (routes: readonly Json[]) => routes.map((r, i) => ({ priority: Number(r.priority) || (i + 1) * 10, matcher: (r.matcher as Json) ?? {}, outbound_tag: canonicalTag(r.outbound_tag), enabled: r.enabled === true, note: text(r.note) }))
+const parseRoutes = (routes: readonly Json[]) => routes.map(storedRoute)
 const parseOutbounds = (outbounds: ReadonlyArray<{ tag: string; type: string; settings?: unknown }>) => outbounds.map((o) => ({ tag: o.tag.trim(), type: o.type.trim().toLowerCase(), settings: o.settings ?? {} }))
 
 /** 节点生效路由（routing_merge.go）：层 = 节点 → 所在各组 → 全局，带来源 */
@@ -136,7 +144,7 @@ function effective(n: RoutedNode) {
       else outbounds.push(row)
     }
   }
-  const routes = layers.flatMap((l) => l.routes.filter((r) => r.enabled).map((r) => ({ matcher: r.matcher, outbound: canonicalTag(r.outbound_tag), source: l.source })))
+  const routes = layers.flatMap((l) => l.routes.filter((r) => r.enabled).map((r) => ({ matcher: r.matcher, outbound: canonicalTag(r.outbound_tag), source: l.source, audit: text(r.audit) })))
   return { groups: groups.map(groupRef), outbounds, routes }
 }
 
@@ -144,7 +152,7 @@ export function routeGroupRoutes(nodes: RoutedNode[]): Record<string, MockRoute>
   setDanglingSource(() => danglingRefs(nodes))
   // 种子成员：香港两台进解锁组，东京进中转组
   if (routeGroups.every((g) => g.members.length === 0)) {
-    routeGroups[0]!.members = nodes.filter((n) => n.name.startsWith('香港 0') && n.pool_id).map((n) => n.id)
+    routeGroups[0]!.members = nodes.filter((n) => n.name.startsWith('香港 0') && n.pool_ids.length > 0).map((n) => n.id)
     routeGroups[1]!.members = nodes.filter((n) => n.name.startsWith('东京')).map((n) => n.id)
   }
   const findGroup = (id: string | undefined) => (id && UUID.test(id) ? routeGroups.find((g) => g.id === id) : undefined)
@@ -172,7 +180,6 @@ export function routeGroupRoutes(nodes: RoutedNode[]): Record<string, MockRoute>
       })
     },
     'PATCH /v1/route-groups/:id': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('route_group_update', () => {
@@ -195,7 +202,6 @@ export function routeGroupRoutes(nodes: RoutedNode[]): Record<string, MockRoute>
       })
     },
     'DELETE /v1/route-groups/:id': async (ctx) => {
-      if (!ctx.requireReauth()) return
       if (emptyBody(ctx)) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
@@ -219,10 +225,9 @@ export function routeGroupRoutes(nodes: RoutedNode[]): Record<string, MockRoute>
     'GET /v1/route-groups/:id/routing': (ctx) => {
       const g = findGroup(ctx.params.id)
       if (!g) return reply(ctx, notFound())
-      ctx.send(200, { row_version: g.row_version, outbounds: g.outbounds, routes: g.routes })
+      ctx.send(200, { row_version: g.row_version, outbounds: g.outbounds, routes: g.routes.map((r) => ({ ...(r as object), key: routeKey(r) }) as Json) })
     },
     'PUT /v1/route-groups/:id/routing': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const body = await ctx.body()
       if (!body) return ctx.fail(400, 'bad_request', '请求体不是合法的 JSON')
       await ctx.idempotent('route_group_routing_publish', () => {

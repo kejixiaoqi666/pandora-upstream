@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"io"
@@ -110,9 +111,11 @@ func runTput(args []string) int {
 	var rateMbps float64
 	var streams int
 	var duration time.Duration
+	var innerTLS bool
 	var common commonFlags
 	common.register(fs)
 	fs.StringVar(&dir, "dir", "down", "down 或 up")
+	fs.BoolVar(&innerTLS, "inner-tls", false, "经代理的连接再套一层 TLS 1.3 到 sink（sink 须是 target 的 --tls-sink）：Vision 据此切直通")
 	fs.Float64Var(&rateMbps, "rate-mbps", 300, "总速率 Mbps，0=满速")
 	fs.IntVar(&streams, "streams", 4, "并行流数")
 	fs.DurationVar(&duration, "duration", 30*time.Second, "每流时长")
@@ -209,6 +212,14 @@ func runTput(args []string) int {
 				return
 			}
 			defer conn.Close()
+			if innerTLS {
+				tc := tls.Client(conn, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13, ServerName: "www.example.test"}) //nolint:gosec // 测试 sink 自签证书
+				if err := tc.HandshakeContext(streamCtx); err != nil {
+					fail.Add(1)
+					return
+				}
+				conn = tc
+			}
 
 			if dir == "down" {
 				req := fmt.Sprintf("DOWN %d %d\n", bpsPerStream, downSecs)
@@ -297,6 +308,7 @@ func runTput(args []string) int {
 		"name":             common.name,
 		"proto":            common.proto,
 		"dir":              dir,
+		"inner_tls":        innerTLS,
 		"rate_mbps_target": rateMbps,
 		"streams":          streams,
 		"bytes":            bytes,

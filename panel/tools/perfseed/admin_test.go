@@ -10,18 +10,14 @@ import (
 	"testing"
 )
 
-func TestAdminClientReauthTokenUsed(t *testing.T) {
-	var loginTok, reauthTok string
-	loginTok = "login-only"
-	reauthTok = "after-reauth"
+func TestAdminClientTokenUsed(t *testing.T) {
+	loginTok := "login-only"
 	var seenAuth string
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/auth/login":
 			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": loginTok})
-		case "/v1/auth/reauth":
-			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": reauthTok})
 		case "/v1/ping":
 			seenAuth = r.Header.Get("Authorization")
 			w.WriteHeader(http.StatusOK)
@@ -40,8 +36,8 @@ func TestAdminClientReauthTokenUsed(t *testing.T) {
 	if err := cli.do(context.Background(), http.MethodGet, "/v1/ping", nil, "", http.StatusOK, &out); err != nil {
 		t.Fatal(err)
 	}
-	if seenAuth != "Bearer "+reauthTok {
-		t.Fatalf("后续请求令牌应为 reauth 返回的，got %q", seenAuth)
+	if seenAuth != "Bearer "+loginTok {
+		t.Fatalf("后续请求令牌应为登录返回的，got %q", seenAuth)
 	}
 }
 
@@ -132,15 +128,13 @@ func TestAdminClient429Retry(t *testing.T) {
 	}
 }
 
-func TestAdminClient401ReauthOnce(t *testing.T) {
+func TestAdminClient401LoginOnce(t *testing.T) {
 	var apiCalls atomic.Int32
-	reauthTok := "fresh-token"
+	freshTok := "fresh-token"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/auth/login":
-			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "login"})
-		case "/v1/auth/reauth":
-			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": reauthTok})
+			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": freshTok})
 		case "/v1/resource":
 			n := apiCalls.Add(1)
 			auth := r.Header.Get("Authorization")
@@ -151,7 +145,7 @@ func TestAdminClient401ReauthOnce(t *testing.T) {
 				})
 				return
 			}
-			if auth != "Bearer "+reauthTok {
+			if auth != "Bearer "+freshTok {
 				t.Fatalf("second call auth=%q", auth)
 			}
 			_ = json.NewEncoder(w).Encode(map[string]string{"id": "1"})

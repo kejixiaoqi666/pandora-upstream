@@ -1,3 +1,4 @@
+import { requestRef } from '../../../core/error-ref'
 import { formatDateTime, formatMoney } from '../../../core/format'
 import type { Placement, ManualPreview } from './schemas'
 
@@ -77,7 +78,7 @@ export function placementResult(p: Placement, settlement: 'grant' | 'pending' | 
       const money = formatMoney(credit)
       const creditText =
         credit <= 0 ? '原套餐没有可抵的剩余价值' : settlement === 'grant' ? `没用完的 ${money} 全额退到用户余额` : `没用完的 ${money} 先抵新价，抵不完的退到用户余额`
-      // 只退已付价值：赠送的时长（加时长卡、套餐卡续的期）不保留，有就写出来（与门户兑换卡同一句）
+      // 只退已付价值：赠送的时长（加时长卡、套餐卡续的期）不保留，有就写出来（与用户端兑换卡同一句）
       const gift = (p.gift_days_lost ?? 0) > 0 ? `赠送的 ${p.gift_days_lost} 天不保留` : ''
       return [stateLine(p), creditText, gift, p.new_period_end ? `换后从现在起算，到期 ${day(p.new_period_end)}` : '', '订阅链接不变'].filter(Boolean).join('；')
     }
@@ -158,11 +159,13 @@ interface PreviewFailure {
   general: string | null
 }
 
-export function previewFailure(e: { status: number; fields: Readonly<Record<string, string>>; message: string } | null): PreviewFailure {
+export function previewFailure(e: { status: number; fields: Readonly<Record<string, string>>; message: string; requestId?: string } | null): PreviewFailure {
   if (!e) return { fields: {}, entryRejected: null, general: null }
   const { price_id, entry_subscription_id } = e.fields
   if (e.status === 422 && (price_id || entry_subscription_id)) {
     return { fields: price_id ? { price_id } : {}, entryRejected: entry_subscription_id ?? null, general: null }
   }
-  return { fields: {}, entryRejected: null, general: e.message }
+  // 落点区是读取失败：有排障编号就带上（与 ui/QueryView 同口径，不分 4xx / 5xx）
+  const ref = requestRef(e.requestId)
+  return { fields: {}, entryRejected: null, general: ref ? `${e.message}（排障编号 ${ref}）` : e.message }
 }

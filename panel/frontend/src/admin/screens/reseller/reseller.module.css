@@ -1,0 +1,84 @@
+.stack {
+  display: grid;
+  gap: 16px;
+}
+
+.cell {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub {
+  color: var(--text-3);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+/* 销售渠道可能是几段话：保留换行，最多三行，悬停看全文 */
+.clip {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+}
+
+.acts {
+  display: inline-flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* 专属折扣比统一更优惠时的确认提示 */
+.confirm {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-control);
+  background: var(--warn-soft);
+  color: var(--text);
+}
+
+.empty {
+  padding: 24px 0;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.form {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.footer > :first-child {
+  flex: 1;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.muted {
+  color: var(--text-2);
+  font-size: 13.5px;
+}

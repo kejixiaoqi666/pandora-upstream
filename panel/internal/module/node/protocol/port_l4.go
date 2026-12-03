@@ -33,7 +33,15 @@ func listenL4(nodeType string, raw json.RawMessage) string {
 	_ = json.Unmarshal(raw, &cfg) // 不是对象就当没有字段
 	network := strings.ToLower(strings.Trim(stringField(cfg, "network"), " "))
 	switch strings.ToLower(strings.Trim(nodeType, " ")) {
-	case "hysteria2", "hy2", "tuic", "juicity":
+	case "hysteria2", "hy2", "hy3":
+		// HY3 tcp-fallback 同端口再听 TCP（pdnd hy3TCPFallback）。
+		for _, name := range strings.Split(stringField(cfg, "hy3_caps"), ",") {
+			if strings.TrimSpace(name) == "tcp-fallback" {
+				return ListenTCPUDP
+			}
+		}
+		return ListenUDP
+	case "tuic", "juicity":
 		return ListenUDP
 	case "vless", "vmess":
 		if network == "xhttp-h3" || isMKCPNetworkName(network) {

@@ -19,8 +19,10 @@ import (
 )
 
 type Session struct {
-	conn     net.Conn
-	connLock sync.Mutex
+	// MaxIncomingStreams 在 Run 前设置；0 保留上游行为，超限关闭会话，不新增处理任务。
+	MaxIncomingStreams int
+	conn               net.Conn
+	connLock           sync.Mutex
 
 	streams    map[uint32]*Stream
 	streamId   atomic.Uint32
@@ -214,6 +216,10 @@ func (s *Session) recvLoop() error {
 				}
 				s.streamLock.Lock()
 				if _, ok := s.streams[sid]; !ok {
+					if s.MaxIncomingStreams > 0 && len(s.streams) >= s.MaxIncomingStreams {
+						s.streamLock.Unlock()
+						return fmt.Errorf("incoming stream limit exceeded")
+					}
 					stream := newStream(sid, s)
 					s.streams[sid] = stream
 					go func() {

@@ -104,6 +104,8 @@
   color: var(--text-2);
 }
 
+/* 人工开单先选产品，再选周期，避免把所有价格档混在一个列表里 */
+
 .grid2 {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

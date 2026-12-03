@@ -4,9 +4,10 @@ import { Callout, KvList, KvRow, SectionTitle } from '../../kit'
 import { Button, ConfirmModal, Empty, Modal, QueryView, type QueryLike } from '../../../ui'
 import css from './NodeProtocol.module.css'
 import detailCss from './detail.module.css'
-import { protocolSummary } from './logic'
+import { configUsesReality, protocolSummary } from './logic'
 import { NodeForm } from './NodeForm'
 import { useProtocolSchemas } from './queries'
+import { realitySummary } from './runtime'
 import type { NodeDetail, NodeRow } from './schemas'
 
 /**
@@ -56,10 +57,26 @@ export function NodeProtocol({ node, detail }: { node: NodeRow; detail: QueryLik
                 ).map((r) => (
                   <KvRow key={r.label} label={r.label}>
                     {r.muted ? <span className={css.muted}>{r.value}</span> : r.value}
+                    {r.hint && <span className={detailCss.hintLine}>{r.hint}</span>}
                   </KvRow>
                 ))}
               </KvList>
               <div className={detailCss.faint}>敏感字段（密码、私钥）读接口不回显，编辑时留空即保持原值。</div>
+              {configUsesReality(d.node_type ?? '', d.protocol_config) && (
+                <>
+                  <SectionTitle hint="节点从自己这台机器和目标站（dest）握手测出来的，同一站点在不同地区表现可能不同">
+                    目标站自测
+                  </SectionTitle>
+                  <KvList boxed>
+                    {realitySummary(d.reality_target).map((r) => (
+                      <KvRow key={r.label} label={r.label}>
+                        {r.muted ? <span className={css.muted}>{r.value}</span> : r.value}
+                        {r.hint && <span className={detailCss.hintLine}>{r.hint}</span>}
+                      </KvRow>
+                    ))}
+                  </KvList>
+                </>
+              )}
               <Modal
                 open={open}
                 onClose={requestClose}

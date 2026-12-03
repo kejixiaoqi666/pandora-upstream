@@ -1,4 +1,18 @@
-export type ModuleKey = 'dash' | 'tickets' | 'users' | 'plans' | 'billing' | 'marketing' | 'nodes' | 'content' | 'system' | 'security'
+export type ModuleKey =
+  | 'dash'
+  | 'users'
+  | 'billing'
+  | 'plans'
+  | 'marketing'
+  | 'reseller'
+  | 'tickets'
+  | 'content'
+  | 'nodes'
+  | 'servers'
+  | 'subscription'
+  | 'payment'
+  | 'system'
+  | 'security'
 
 interface ModuleDef {
   title: string
@@ -13,80 +27,102 @@ interface ModuleDef {
 
 // ---------------------------------------------------------------------------
 // 后台不分权限：登录了就是管理员，侧栏、⌘K、页签栏列出全部模块与页签。
-// 结构照 10-16 设计稿：用户只剩三个页签，套餐没有页签，营销与安全各加一个 signup。
+// 11-10 起照 Xboard「按对象」一级平铺（用户：后台乱、不知道去哪点）：侧栏分组 11-25 起照 Xboard 官方管理端的四块（用户 / 订阅 / 节点 / 系统管理，公告与知识库、支付归系统管理；我们独有的「分销」归订阅管理），
+// 「安全」单独放侧栏底部（NAV_FOOT）；每个模块的页签 ≤ 4 个（设置例外）；安全中心 4 页，页内分段 ≤ 4（SUBPAGES），专业分析在「高级」折叠（ADVANCED_PANES）。
+// 服务器、订阅下发、支付三个模块只是登记与分发（screens/<模块>/index.tsx），页面组件仍在 nodes / billing / marketing 目录里。旧地址见 LEGACY_TABS。
 // ---------------------------------------------------------------------------
 export const MODULES: Readonly<Record<ModuleKey, ModuleDef>> = {
   dash: { title: '仪表盘', group: '工作台', ownHead: true },
-  tickets: { title: '工单', group: '工作台', fullBleed: true },
   users: {
     title: '用户',
-    group: '业务',
+    group: '用户管理',
     tabs: [
       ['list', '用户列表'],
       ['groups', '用户组'],
+      ['signup', '注册与邀请'],
       ['bulk', '批量运营'],
     ],
   },
-  plans: { title: '套餐', group: '业务' },
   billing: {
-    title: '订单与收款',
-    group: '业务',
+    title: '订单',
+    group: '订阅管理',
     tabs: [
       ['orders', '订单'],
+      ['nodes', '独立节点'],
       ['arrears', '待处理到账'],
-      ['providers', '支付渠道'],
       ['adjust', '收入调整'],
     ],
   },
+  plans: { title: '套餐', group: '订阅管理' },
   marketing: {
-    title: '营销',
-    group: '业务',
+    title: '优惠与礼品卡',
+    group: '订阅管理',
     tabs: [
       ['coupons', '优惠券'],
       ['gifts', '礼品卡'],
-      ['commission', '佣金与提现'],
-      ['signup', '注册试用与邀请'],
     ],
   },
-  nodes: {
-    title: '节点与服务器',
-    group: '网络',
+  reseller: {
+    title: '分销',
+    group: '订阅管理',
     tabs: [
-      ['nodes', '节点'],
-      ['servers', '服务器'],
-      ['pools', '节点池'],
-      ['routing', '路由'],
-      ['subscription', '订阅下发'],
+      ['applications', '申请审核'],
+      ['resellers', '分销商'],
+      ['settings', '分销设置'],
     ],
   },
+  tickets: { title: '工单', group: '用户管理', fullBleed: true },
   content: {
-    title: '内容与外观',
-    group: '设置',
+    title: '公告与知识库',
+    group: '系统管理',
     tabs: [
       ['announce', '公告'],
       ['kb', '知识库'],
-      ['theme', '主题与插槽'],
+    ],
+  },
+  nodes: {
+    title: '节点',
+    group: '节点管理',
+    tabs: [
+      ['nodes', '节点'],
+      ['pools', '权限组'],
+      ['routing', '路由'],
+      ['chain', '链式组'],
+    ],
+  },
+  servers: { title: '服务器', group: '节点管理' },
+  subscription: { title: '订阅下发', group: '节点管理' },
+  payment: {
+    title: '支付',
+    group: '系统管理',
+    tabs: [
+      ['providers', '支付渠道'],
+      ['commission', '佣金与提现'],
     ],
   },
   system: {
-    title: '通知与插件',
-    group: '设置',
+    title: '设置',
+    group: '系统管理',
     tabs: [
+      ['site', '站点'],
+      ['theme', '主题与插槽'],
       ['notify', '通知渠道'],
       ['templates', '邮件模板'],
-      ['hooks', 'Webhook 钩子'],
+      ['hooks', 'Webhook'],
+      ['retention', '数据保留'],
+      ['setup', '上线清单'],
     ],
   },
   security: {
-    title: '安全与运维',
-    group: '设置',
+    title: '安全',
+    group: '安全',
+    // 11-10 第五批：18 个面收成 4 页（见 SUBPAGES 与 ADVANCED_PANES）
     tabs: [
-      ['audit', '审计日志'],
-      ['access', '访问日志'],
-      ['risk', '风控'],
-      ['trace', '溯源总览'],
-      ['signup', '注册防护'],
-      ['switches', '降级开关'],
+      ['todo', '待处理'],
+      ['protect', '防御'],
+      ['lists', '名单'],
+      ['logs', '日志'],
+      ['intel', 'IP 情报'],
     ],
   },
 }
@@ -95,11 +131,126 @@ export const MODULES: Readonly<Record<ModuleKey, ModuleDef>> = {
  * 侧栏导航分组：第一组无标题；非 null 的组标题与组内模块的 group 相同（测试核对）。
  */
 export const NAV_GROUPS: ReadonlyArray<readonly [string | null, readonly ModuleKey[]]> = [
-  [null, ['dash', 'tickets']],
-  ['业务', ['users', 'plans', 'billing', 'marketing']],
-  ['网络', ['nodes']],
-  ['设置', ['content', 'system', 'security']],
+  [null, ['dash']],
+  ['用户管理', ['users', 'tickets']],
+  ['订阅管理', ['plans', 'billing', 'marketing', 'reseller']],
+  ['节点管理', ['nodes', 'servers', 'subscription']],
+  ['系统管理', ['payment', 'content', 'system']],
 ]
+
+/** 侧栏底部单列的模块（在账户区上方，不在分组里）：安全。徽标只在有待处理时出现 */
+export const NAV_FOOT: readonly ModuleKey[] = ['security']
+
+/**
+ * 挪过位置的页签：旧地址（书签、收藏、邮件里的链接）自动改写到新位置，后面的路径段与查询串原样保留。
+ * 键 = 旧「模块/页签」或旧「模块/页签/子页」（三段的先匹配），值 = 新「模块[/页签[/子页]]」。
+ */
+const LEGACY_TABS: Readonly<Record<string, string>> = {
+  // 11-10 按对象平铺
+  'setup/': 'system/setup',
+  'nodes/servers': 'servers',
+  'nodes/subscription': 'subscription',
+  'billing/providers': 'payment/providers',
+  'billing/commission': 'payment/commission',
+  'marketing/commission': 'payment/commission',
+  'marketing/signup': 'users/signup',
+  'marketing/protect': 'users/signup',
+  'security/signup': 'users/signup',
+  'content/theme': 'system/theme',
+  // 11-07 防御中心并入安全中心；11-10 第五批安全中心收成 4 页，旧子页地址直接写到新位置
+  'defense/': 'security/protect',
+  'defense/sub': 'security/protect/sub',
+  'defense/site': 'security/protect/site',
+  'defense/behavior': 'security/todo/behavior',
+  'defense/cases': 'security/todo/cases',
+  'defense/trace': 'security/todo/trace',
+  'defense/lists': 'security/lists/lists',
+  'defense/geo': 'security/lists/geo',
+  'defense/probes': 'security/lists/probes',
+  'defense/guardset': 'security/protect/settings',
+  'defense/overview': 'security/protect/node',
+  'defense/settings': 'security/protect/node',
+  'defense/rules': 'security/lists/rules',
+  'defense/exempt': 'security/lists/exempt',
+  'security/trace': 'security/logs/ranking',
+  'security/access': 'security/logs/access',
+  'security/audit': 'security/logs/audit',
+  'security/switches': 'security/protect/settings',
+  // 11-10 第五批：6 页签 18 子页 → 4 页签
+  'security/risk': 'security/todo',
+  'security/risk/ranking': 'security/logs/ranking',
+  'security/sources': 'security/lists',
+  'security/nodeguard': 'security/protect/node',
+  'security/nodeguard/overview': 'security/protect/node',
+  'security/nodeguard/settings': 'security/protect/node',
+  'security/nodeguard/rules': 'security/lists/rules',
+  'security/nodeguard/exempt': 'security/lists/exempt',
+  'security/settings': 'security/protect/settings',
+  'security/settings/guard': 'security/protect/settings',
+  'security/settings/switches': 'security/protect/settings',
+}
+
+/**
+ * 页签里的分段子页：键是「模块:页签」，值是 [子页值, 名称]，第一项为默认子页；地址里放在页签之后（#/security/todo/cases）。
+ * 11-10 第五批：安全中心 4 页，每页的分段 ≤ 4，专业分析放 ADVANCED_PANES 的折叠里。
+ */
+export const SUBPAGES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+  'security:todo': [
+    ['behavior', '行为判定'],
+    ['cases', '案件'],
+    ['risk', '风控'],
+    ['trace', '溯源'],
+  ],
+  'security:protect': [
+    ['sub', '订阅'],
+    ['site', '网站'],
+    ['node', '节点'],
+    ['settings', '设置'],
+  ],
+  'security:lists': [
+    ['lists', '名单'],
+    ['rules', '节点规则'],
+    ['exempt', '节点豁免'],
+  ],
+  'security:logs': [
+    ['access', '访问日志'],
+    ['audit', '审计日志'],
+    ['alerts', '告警'],
+    ['history', '网关历史'],
+  ],
+}
+
+/**
+ * 页签底部「高级」折叠里的专业分析面（键同 SUBPAGES）：不在分段里，地址 #/security/lists/geo 打开时折叠展开、分段仍显示默认子页。
+ */
+export const ADVANCED_PANES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
+  'security:lists': [
+    ['geo', 'IP 归属'],
+    ['probes', '探测路径'],
+  ],
+  'security:logs': [
+    ['ranking', '来源排行'],
+    ['audit-rules', '规则审计'],
+  ],
+}
+
+/** 当前页签的子页：地址里第一个路径段认得就用它，否则取默认子页；这个页签没有子页时为 null */
+export function subPageOf(module: ModuleKey, tab: string | null, rest: readonly string[]): string | null {
+  const subs = tab ? SUBPAGES[`${module}:${tab}`] : undefined
+  if (!subs) return null
+  return subs.find(([k]) => k === rest[0])?.[0] ?? subs[0]![0]
+}
+
+/** 地址指向「高级」折叠里的哪个面；不是就 null */
+export function advancedPaneOf(module: ModuleKey, tab: string | null, rest: readonly string[]): string | null {
+  const panes = tab ? ADVANCED_PANES[`${module}:${tab}`] : undefined
+  return panes?.find(([k]) => k === rest[0])?.[0] ?? null
+}
+
+/** 给帮助「?」用的当前面：高级面优先，其次分段子页 */
+export function helpPaneOf(module: ModuleKey, tab: string | null, rest: readonly string[]): string | null {
+  return advancedPaneOf(module, tab, rest) ?? subPageOf(module, tab, rest)
+}
 
 /**
  * 已登记、但页面还没接上的页签（「模块:页签」）：外框直接画空状态，不交给模块页面分发。
@@ -113,7 +264,7 @@ export const isPendingTab = (module: ModuleKey, tab: string | null): boolean => 
  * 「打开某一条」的详情页登记：键是「模块:页签」，没有页签的模块用模块名。
  * rest 非空即详情。只登记这几处——别的页签把 rest 当筛选范围用（如路由页的 rest 是路由组），不能写成「任何 rest 非空」。
  */
-const DETAIL_ROUTES: ReadonlySet<string> = new Set(['users:list', 'billing:orders', 'nodes:nodes', 'nodes:servers', 'plans'])
+const DETAIL_ROUTES: ReadonlySet<string> = new Set(['users:list', 'billing:orders', 'billing:nodes', 'nodes:nodes', 'servers', 'plans'])
 
 export function isDetailRoute(module: ModuleKey, tab: string | null, rest: readonly string[]): boolean {
   return rest.length > 0 && DETAIL_ROUTES.has(tab ? `${module}:${tab}` : module)
@@ -129,18 +280,17 @@ export const hasOwnHead = (module: ModuleKey): boolean => MODULES[module].ownHea
 const PALETTE_EXTRAS: ReadonlyArray<readonly [ModuleKey, string | null, string]> = [
   ['users', 'list', '重置密码 / 调整余额 / 换发订阅链接'],
   ['users', 'bulk', '批量生成用户 / 群发邮件 / 导出'],
+  ['users', 'signup', '注册试用 / 邀请码上限 / 人机验证 / 邮箱后缀'],
   ['plans', null, '新建套餐 / 价格 / 线路 / 版本'],
   ['billing', 'orders', '人工开单 / 标记已支付'],
   ['billing', 'adjust', '收入调整登记与冲销'],
-  ['marketing', 'commission', '提现审核 / 打款'],
-  ['marketing', 'signup', '注册试用 / 邀请码上限'],
+  ['payment', 'commission', '提现审核 / 打款'],
   ['nodes', 'nodes', 'REALITY 密钥 / 吊销身份'],
-  ['nodes', 'servers', '安装命令 / 安装令牌'],
-  ['nodes', 'subscription', '订阅模板 / 订阅域名'],
+  ['servers', null, '安装命令 / 安装令牌'],
+  ['subscription', null, '订阅模板 / 订阅域名'],
   ['system', 'templates', '实发测试信'],
-  ['security', 'risk', '共享 IP 聚类 / 设备策略'],
-  ['security', 'trace', 'IP 访问排行 / 订阅更新排行 / 账号综合排行'],
-  ['security', 'signup', '人机验证 / 邮箱后缀'],
+  ['security', 'todo', '共享 IP 聚类 / 设备策略'],
+  ['security', 'logs', 'IP 访问排行 / 订阅更新排行 / 账号综合排行 / 分流规则审计'],
 ]
 
 const isModule = (value: string): value is ModuleKey => Object.hasOwn(MODULES, value)
@@ -177,7 +327,16 @@ function decodeSegments(segments: string[]): string[] | null {
  * 合法地址后面的 rest 原样保留，只去掉空段并重新编码。
  */
 export function resolveRoute(path: string): AdminRoute {
-  const [, head = '', ...tail] = path.split('/')
+  if (path === '/nodes/products') return { module: 'plans', tab: null, rest: [], canonical: '/plans' }
+  let [, head = '', ...tail] = path.split('/')
+  // 先试「模块/页签/子页」三段（子页挪到了别的页签），再试「模块/页签」两段
+  const moved3 = tail.length >= 2 ? LEGACY_TABS[`${head}/${tail[0]}/${tail[1]}`] : undefined
+  const moved = moved3 ?? LEGACY_TABS[`${head}/${tail[0] ?? ''}`]
+  if (moved) {
+    const [newHead = '', ...newTail] = moved.split('/')
+    head = newHead
+    tail = [...newTail, ...tail.slice(moved3 ? 2 : 1)]
+  }
   if (!isModule(head)) return { module: 'dash', tab: null, rest: [], canonical: '/dash' }
   const module = head
   const tabs = MODULES[module].tabs

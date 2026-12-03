@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { MOCK_ACCOUNTS } from '../dev/mock-api'
-import { adminNodeSchema, echSchema, nodesResponse, relaySchema, relaysResponse } from '../src/admin/screens/nodes/schemas'
+import { adminNodeSchema, echSchema, nodesResponse, relaySchema, relaysResponse, routeGroupsResponse } from '../src/admin/screens/nodes/schemas'
 import { bearer, close, loginAs, mockFetch, serve } from './mock-helpers'
 
 describe('mock api · admin nodes xb', () => {
@@ -16,11 +16,6 @@ describe('mock api · admin nodes xb', () => {
 
   const call = (method: string, path: string, body?: unknown, key?: string) => mockFetch(base, auth, method, path, body, key)
 
-  const reauthHeaders = async () => {
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const reauth = await fetch(`${base}/v1/auth/reauth`, { method: 'POST', headers: auth, body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }) })
-    return bearer(((await reauth.json()) as { access_token: string }).access_token)
-  }
 
   const list = async () => nodesResponse.parse(await (await call('GET', '/v1/nodes?include_retired=1')).json()).nodes
 
@@ -115,19 +110,9 @@ describe('mock api · admin nodes xb', () => {
     expect(relaysResponse.parse(await (await call('GET', `/v1/nodes/${hk2.id}/relays`)).json()).sni_hint).toBe('')
   })
 
-  it('resets traffic after reauth and blocks without it', async () => {
+  it('resets traffic', async () => {
     const sg = (await list()).find((n) => n.name === '洛杉矶 01')!
-    await fetch(`${base}/__mock/expire-reauth`, { method: 'POST' })
-    const blocked = await call('POST', `/v1/nodes/${sg.id}/traffic/reset`, { reason: '测试' }, 'reset-1')
-    expect(blocked.status).toBe(403)
-    expect(await blocked.json()).toMatchObject({ error: { code: 'reauth_required' } })
-    const reauth = await fetch(`${base}/v1/auth/reauth`, {
-      method: 'POST',
-      headers: auth,
-      body: JSON.stringify({ password: MOCK_ACCOUNTS.admin.password }),
-    })
-    const fresh = bearer(((await reauth.json()) as { access_token: string }).access_token)
-    const ok = await mockFetch(base, fresh, 'POST', `/v1/nodes/${sg.id}/traffic/reset`, { reason: '测试清零' }, 'reset-2')
+    const ok = await mockFetch(base, auth,'POST', `/v1/nodes/${sg.id}/traffic/reset`, { reason: '测试清零' }, 'reset-2')
     expect(ok.status).toBe(200)
     const row = (await list()).find((n) => n.id === sg.id)!
     expect(row.traffic.used_bytes).toBe(0)
@@ -137,7 +122,7 @@ describe('mock api · admin nodes xb', () => {
   it('batch-edits tags and rolls back on version conflict or empty set', async () => {
     const rows = (await list()).filter((n) => n.name.startsWith('香港 0') && n.serving_status === 'active').slice(0, 2)
     expect(rows.length).toBe(2)
-    const fresh = await reauthHeaders()
+    const fresh = auth
     const batch = await mockFetch(
       base,
       fresh,
@@ -174,7 +159,7 @@ describe('mock api · admin nodes xb', () => {
     const ss = (await list()).find((n) => n.name === '新加坡 02')!
     const get0 = echSchema.parse(await (await call('GET', `/v1/nodes/${echNode.id}/ech`)).json())
     expect(get0.enabled).toBe(true)
-    const fresh = await reauthHeaders()
+    const fresh = auth
     const rotated = echSchema.parse(
       await (await mockFetch(base, fresh, 'POST', `/v1/nodes/${echNode.id}/ech`, { public_name: 'ech.example.test' }, 'ech-rot')).json(),
     )
@@ -185,5 +170,22 @@ describe('mock api · admin nodes xb', () => {
     expect(off.status).toBe(200)
     const get1 = echSchema.parse(await (await call('GET', `/v1/nodes/${echNode.id}/ech`)).json())
     expect(get1.enabled).toBe(false)
+  })
+
+  it('adds and removes nodes from route groups in a batch edit', async () => {
+    const groups = async () => routeGroupsResponse.parse(await (await call('GET', '/v1/route-groups')).json()).groups
+    const g = (await groups())[0]!
+    const rows = (await list()).filter((n) => !g.members.some((m) => m.id === n.id)).slice(0, 2)
+    const items = (rs: typeof rows) => rs.map((n) => ({ id: n.id, row_version: n.row_version }))
+    const conflict = await call('POST', '/v1/nodes/edit:batch', { items: items(rows), set: { route_groups_add: [g.id], route_groups_remove: [g.id] }, reason: '' }, 'rg-conflict')
+    expect(conflict.status).toBe(422)
+    expect(await conflict.json()).toMatchObject({ error: { fields: { route_groups: '同一个路由组不能既加入又移出' } } })
+    const add = await call('POST', '/v1/nodes/edit:batch', { items: items(rows), set: { route_groups_add: [g.id] }, reason: '' }, 'rg-add')
+    expect(add.status).toBe(200)
+    expect((await groups()).find((x) => x.id === g.id)!.members.map((m) => m.id)).toEqual(expect.arrayContaining(rows.map((n) => n.id)))
+    const fresh = (await list()).filter((n) => rows.some((r) => r.id === n.id))
+    const remove = await call('POST', '/v1/nodes/edit:batch', { items: items(fresh), set: { route_groups_remove: [g.id] }, reason: '' }, 'rg-remove')
+    expect(remove.status).toBe(200)
+    expect((await groups()).find((x) => x.id === g.id)!.members.some((m) => rows.some((r) => r.id === m.id))).toBe(false)
   })
 })

@@ -19,7 +19,8 @@ const telegramAPIBase = "https://api.telegram.org"
 // telegramAPI 是用到的 Bot API 方法；生产用 telegramClient，测试用假实现。
 type telegramAPI interface {
 	// SendMessage 给 chatID 发一条纯文本消息（不用 parse_mode，关掉链接预览），返回 Telegram 给的 message_id。
-	SendMessage(ctx context.Context, token string, chatID int64, text string) (int64, error)
+	// threadID 非 0 时发到论坛群的那个话题（message_thread_id），0 发到群主线或私聊。
+	SendMessage(ctx context.Context, token string, chatID, threadID int64, text string) (int64, error)
 	// SetWebhook 把 webhook 设成 url，回调头里带 secret；只收 allowedUpdates 列出的更新类型。
 	// dropPending 为 true 时丢弃 Telegram 那边排队未推的更新（换 token、换 secret 时用）；只改 allowedUpdates 时传 false。
 	SetWebhook(ctx context.Context, token, url, secret string, allowedUpdates []string, dropPending bool) error
@@ -65,13 +66,17 @@ type tgAPIResponse struct {
 	Result      json.RawMessage `json:"result"`
 }
 
-func (c *telegramClient) SendMessage(ctx context.Context, token string, chatID int64, text string) (int64, error) {
+func (c *telegramClient) SendMessage(ctx context.Context, token string, chatID, threadID int64, text string) (int64, error) {
 	text = truncateRunes(text, 4096)
-	body, err := json.Marshal(map[string]any{
+	req := map[string]any{
 		"chat_id":                  chatID,
 		"text":                     text,
 		"disable_web_page_preview": true,
-	})
+	}
+	if threadID != 0 {
+		req["message_thread_id"] = threadID
+	}
+	body, err := json.Marshal(req)
 	if err != nil {
 		return 0, err
 	}

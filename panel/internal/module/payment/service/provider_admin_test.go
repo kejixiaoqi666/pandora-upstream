@@ -48,7 +48,7 @@ func TestNormalizeSettingsRejects(t *testing.T) {
 		allow  bool
 		field  string
 	}{
-		{"qqpay method", func(s *ProviderSettings) { s.Methods = []string{"alipay", "qqpay"} }, false, "methods"},
+		{"bad method code", func(s *ProviderSettings) { s.Methods = []string{"alipay", "Bad Type"} }, false, "methods"},
 		{"default outside methods", func(s *ProviderSettings) {
 			s.Methods = []string{"alipay"}
 			s.DefaultMethod = "wxpay"
@@ -94,31 +94,42 @@ func TestResolveMethod(t *testing.T) {
 		DefaultMethod: "wxpay",
 	}
 	legacy := providerRecord{Adapter: AdapterEpay, DefaultMethod: "alipay"}
+	mixed := providerRecord{
+		Adapter: AdapterEpay, Methods: []string{"usdt.tron", "alipay"}, DefaultMethod: "usdt.tron",
+	}
 	cases := []struct {
 		name      string
 		p         providerRecord
 		requested string
+		onChain   bool
 		want      string
 		reject    bool
 	}{
-		{"chosen in methods", configured, "alipay", "alipay", false},
-		{"empty takes default", configured, "", "wxpay", false},
-		{"outside methods", configured, "qqpay", "", true},
+		{"chosen in methods", configured, "alipay", false, "alipay", false},
+		{"empty takes default", configured, "", false, "wxpay", false},
+		{"outside methods", configured, "qqpay", false, "", true},
 		{"default outside falls back first", providerRecord{
 			Adapter: AdapterEpay, Methods: []string{"wxpay"}, DefaultMethod: "alipay",
-		}, "", "wxpay", false},
-		{"stored qqpay dropped", providerRecord{
-			Adapter: AdapterEpay, Methods: []string{"qqpay", "wxpay"}, DefaultMethod: "qqpay",
-		}, "", "wxpay", false},
-		{"legacy default only", legacy, "alipay", "alipay", false},
-		{"legacy rejects other", legacy, "wxpay", "", true},
-		{"unconfigured empty", providerRecord{Adapter: AdapterOffline}, "", "", false},
-		{"unconfigured rejects named", providerRecord{Adapter: AdapterOffline}, "alipay", "", true},
-		{"epay no methods", providerRecord{Adapter: AdapterEpay}, "", "", true},
+		}, "", false, "wxpay", false},
+		{"stored bad code dropped", providerRecord{
+			Adapter: AdapterEpay, Methods: []string{"Bad Type", "wxpay"}, DefaultMethod: "Bad Type",
+		}, "", false, "wxpay", false},
+		{"legacy default only", legacy, "alipay", false, "alipay", false},
+		{"legacy rejects other", legacy, "wxpay", false, "", true},
+		{"unconfigured empty", providerRecord{Adapter: AdapterOffline}, "", false, "", false},
+		{"unconfigured rejects named", providerRecord{Adapter: AdapterOffline}, "alipay", false, "", true},
+		{"epay no methods", providerRecord{Adapter: AdapterEpay}, "", false, "", true},
+		// 链上 USDT 方式跟着发布开关：关着时点名被拒、缺省落到别的方式；只有链上方式的渠道没有可用方式
+		{"on-chain released", mixed, "usdt.tron", true, "usdt.tron", false},
+		{"on-chain closed rejects named", mixed, "usdt.tron", false, "", true},
+		{"on-chain closed default falls back", mixed, "", false, "alipay", false},
+		{"on-chain only closed", providerRecord{
+			Adapter: AdapterEpay, Methods: []string{"usdt", "usdt.polygon"}, DefaultMethod: "usdt",
+		}, "", false, "", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := resolveMethod(tc.p, tc.requested)
+			got, err := resolveMethod(tc.p, tc.requested, tc.onChain)
 			if tc.reject {
 				wantInvalidField(t, err, "method")
 				return
@@ -131,17 +142,17 @@ func TestResolveMethod(t *testing.T) {
 }
 
 func TestProviderMethods(t *testing.T) {
-	fromMethods := providerRecord{Methods: []string{"wxpay", "alipay", "qqpay"}}
-	got := providerMethods(fromMethods)
+	fromMethods := providerRecord{Methods: []string{"wxpay", "alipay", "Bad Type"}}
+	got := providerMethods(fromMethods, false)
 	if len(got) != 2 || got[0] != "wxpay" || got[1] != "alipay" {
 		t.Fatalf("got=%v", got)
 	}
 	fromDefault := providerRecord{DefaultMethod: "alipay", Methods: nil}
-	got = providerMethods(fromDefault)
+	got = providerMethods(fromDefault, false)
 	if len(got) != 1 || got[0] != "alipay" {
 		t.Fatalf("got=%v", got)
 	}
-	empty := providerMethods(providerRecord{})
+	empty := providerMethods(providerRecord{}, false)
 	if len(empty) != 0 {
 		t.Fatalf("got=%v", empty)
 	}

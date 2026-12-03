@@ -259,7 +259,9 @@
 @media (max-width: 639px) {
   .screen {
     /* 高度由外框 .bleedCol 给（窄屏已减去顶栏），这里不再算 */
-    grid-template-columns: 1fr;
+    /* 单栏也必须写 minmax(0, 1fr)：1fr 的 auto 下限取 min-content，
+       列表行的不换行文本会把整列撑到 1900px 以上（375 视口横向溢出） */
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* 单栏模式：选了详情则藏列表，没选详情藏右侧 Detail */

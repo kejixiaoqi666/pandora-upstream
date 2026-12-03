@@ -2,7 +2,6 @@ package handler
 
 import (
 	"strings"
-	"time"
 
 	"github.com/aegispanel/aegis/internal/pkg/authn"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
@@ -60,22 +59,6 @@ func (h *Handler) RequireAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if _, ok := authn.FromGin(c); !ok {
 			httpx.Fail(c, errLoginRequired)
-			return
-		}
-		c.Next()
-	}
-}
-
-// RecentReauth 要求 15 分钟内重认证过。
-func (h *Handler) RecentReauth() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		p, ok := authn.FromGin(c)
-		if !ok {
-			httpx.Fail(c, errLoginRequired)
-			return
-		}
-		if !p.RecentlyReauthed(time.Now()) {
-			httpx.Fail(c, errs.New(errs.ReauthRequired))
 			return
 		}
 		c.Next()

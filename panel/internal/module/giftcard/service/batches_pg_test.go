@@ -121,7 +121,7 @@ func TestGenerateValidation(t *testing.T) {
 	_, err = e.svc.GenerateCodes(admin, GenerateInput{TemplateID: tpl.ID, Count: 1})
 	mustCode(t, err, errs.Conflict)
 
-	// 门户主体不能生码
+	// 用户端主体不能生码
 	user := e.mkUser(t, ctx)
 	_, err = e.svc.GenerateCodes(asUser(ctx, user), GenerateInput{TemplateID: tpl.ID, Count: 1})
 	mustCode(t, err, errs.Forbidden)
@@ -167,7 +167,7 @@ func TestSaveTemplateValidation(t *testing.T) {
 		t.Fatal("改卡型应被拒")
 	}
 
-	list, err := e.svc.ListTemplates(admin)
+	list, err := e.svc.ListTemplates(admin, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestListTemplatesMarksArchivedPrice(t *testing.T) {
 	// 归档价格
 	e.mustExec(t, ctx, `UPDATE prices SET status = 'archived', row_version = row_version + 1 WHERE id = ?`, priceID)
 
-	list, err := e.svc.ListTemplates(admin)
+	list, err := e.svc.ListTemplates(admin, false)
 	if err != nil {
 		t.Fatalf("ListTemplates: %v", err)
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	accesssvc "github.com/aegispanel/aegis/internal/module/access/service"
 	"github.com/aegispanel/aegis/internal/module/node/model"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/google/uuid"
@@ -45,6 +46,9 @@ type RoutingRule struct {
 	OutboundTag string
 	Enabled     bool
 	Note        string
+	// Audit 是审计名（空 = 不审计）；AuditID 是它在 access 登记的编号，保存时由 resolveAudit 填、读出时由 fillAuditNames 补名字。
+	Audit   string
+	AuditID int64
 }
 
 // RoutingInput 是一个范围（全局、节点私有或路由组）整体替换的出站与规则。
@@ -78,12 +82,18 @@ type EffectiveRoute struct {
 	Matcher  json.RawMessage
 	Outbound string
 	Source   RoutingSource
+	// AuditID 非零时下发给节点（routes[].audit），节点按它计命中次数；Audit 是它的名字，只在后台预览时补
+	AuditID int64
+	Audit   string
 }
 
+// routingOutboundTypes 只放节点端（pdnd/outbound 的注册表）真能拨出去的类型：socks 即 SOCKS5，
+// http 带 settings 里的 tls 即 HTTPS 代理。放行节点端不认识的类型，面板能存、节点却会因「不支持的出站类型」
+// 把整份配置当坏版本；加新类型时节点端先实现并注册，再改这张表与前端 OUTBOUND_TYPES。
+// group 是出站组（routing_group.go），要节点端报 outbound_group_v1，下发前按能力门过滤。
 var routingOutboundTypes = map[string]bool{
 	"direct": true, "block": true,
-	"socks": true, "http": true, "shadowsocks": true, "vmess": true, "vless": true, "trojan": true,
-	"hysteria": true, "hysteria2": true, "tuic": true, "anytls": true, "shadowtls": true, "wireguard": true,
+	"socks": true, "http": true, "shadowsocks": true, outboundGroupType: true,
 }
 
 // routingLayer 是一个范围的出站与启用中的规则（已按存储顺序排好）。
@@ -172,7 +182,8 @@ func matcherKeyAllowed(key string) bool {
 		"port", "ports",
 		"network", "networks",
 		"source", "source_ip_cidr", "source_cidrs",
-		"source_port", "source_ports":
+		"source_port", "source_ports",
+		"geoip", "geosite":
 		return true
 	default:
 		return false
@@ -233,8 +244,41 @@ func validateMatcherValue(key string, val any) error {
 				return fmt.Errorf("network %q 无效", v)
 			}
 		}
+		if key == "geoip" && !validGeoIPValue(v) {
+			return fmt.Errorf("国家/地区填两位代码（如 CN、US）或 private：%s", v)
+		}
+		if key == "geosite" && !validGeoSiteValue(v) {
+			return fmt.Errorf("域名分类填 v2fly 域名表的分类名（如 google、cn），可带一个 @属性：%s", v)
+		}
 	}
 	return nil
+}
+
+// validGeoIPValue 报告 geoip 条件的值是否合法：两位字母的国家 / 地区代码（大小写不限）或 private。
+// 代码是否真有网段在组装配置时才知道（城市库里没有的国家跳过该节点并写原因）。
+func validGeoIPValue(v string) bool {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == geoIPPrivate {
+		return true
+	}
+	return len(v) == 2 && v[0] >= 'a' && v[0] <= 'z' && v[1] >= 'a' && v[1] <= 'z'
+}
+
+// validGeoSiteValue 报告 geosite 条件的值在格式上是否合法：分类名（字母、数字与 - ! . _，不超过 64 个字符），可带一个 @属性。
+func validGeoSiteValue(v string) bool {
+	name, attr, hasAttr := strings.Cut(strings.ToLower(strings.TrimSpace(v)), "@")
+	ok := func(s string) bool {
+		if s == "" || len(s) > 64 {
+			return false
+		}
+		for _, c := range s {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && !strings.ContainsRune("-!._", c) {
+				return false
+			}
+		}
+		return true
+	}
+	return ok(name) && (!hasAttr || ok(attr))
 }
 
 func validateIPOrCIDR(s string) error {
@@ -327,7 +371,7 @@ func validateRoutingInput(in *RoutingInput) (map[string]bool, error) {
 			return nil, errs.Invalid(map[string]string{"outbounds": fmt.Sprintf("第 %d 条出站的 tag 为 1 到 64 个字符", i+1)})
 		}
 		if !routingOutboundTypes[o.Type] {
-			return nil, errs.Invalid(map[string]string{"outbounds": fmt.Sprintf("第 %d 条出站的类型不支持：%s", i+1, o.Type)})
+			return nil, errs.Invalid(map[string]string{"outbounds": fmt.Sprintf("第 %d 条出站的类型不支持：%s（节点端只支持 socks、http、shadowsocks、direct 与出站组 group）", i+1, o.Type)})
 		}
 		low := strings.ToLower(o.Tag)
 		if low == "direct" || low == "block" {
@@ -342,6 +386,14 @@ func validateRoutingInput(in *RoutingInput) (map[string]bool, error) {
 		settings, err := settingsObject(o.Settings)
 		if err != nil {
 			return nil, errs.Invalid(map[string]string{"outbounds": fmt.Sprintf("第 %d 条出站的 settings 必须是 JSON 对象", i+1)})
+		}
+		if settings, err = normalizeSendThrough(o.Tag, o.Type, settings); err != nil {
+			return nil, errs.Invalid(map[string]string{"outbounds": err.Error()})
+		}
+		if o.Type == outboundGroupType {
+			if settings, err = validateGroupSettings(o.Tag, settings); err != nil {
+				return nil, errs.Invalid(map[string]string{"outbounds": err.Error()})
+			}
 		}
 		o.Settings = settings
 	}
@@ -371,6 +423,12 @@ func validateRoutingInput(in *RoutingInput) (map[string]bool, error) {
 		if !noteOK(r.Note) {
 			return nil, errs.Invalid(map[string]string{"routes": fmt.Sprintf("第 %d 条规则的备注最多 500 个字符", i+1)})
 		}
+		audit, ok := accesssvc.CleanAuditName(r.Audit)
+		if !ok {
+			return nil, errs.Invalid(map[string]string{"routes": fmt.Sprintf("第 %d 条规则的审计名最多 %d 个字符，不能含控制字符", i+1, accesssvc.MaxAuditNameLen)})
+		}
+		// 编号只认 resolveAudit 按名字登记出来的，不信调用方带进来的
+		r.Audit, r.AuditID = audit, 0
 		_ = empty
 	}
 
@@ -445,6 +503,7 @@ func mergeRouting(layers []routingLayer) ([]EffectiveOutbound, []EffectiveRoute)
 				Matcher:  r.Matcher,
 				Outbound: r.OutboundTag,
 				Source:   layer.source,
+				AuditID:  r.AuditID,
 			})
 		}
 	}
@@ -460,13 +519,17 @@ func outboundFromModel(m model.NodeOutbound) RoutingOutbound {
 }
 
 func ruleFromModel(m model.NodeRoute) RoutingRule {
-	return RoutingRule{
+	r := RoutingRule{
 		Priority:    m.Priority,
 		Matcher:     json.RawMessage(m.Matcher),
 		OutboundTag: m.OutboundTag,
 		Enabled:     m.Enabled,
 		Note:        m.Note,
 	}
+	if m.AuditID != nil {
+		r.AuditID = *m.AuditID
+	}
+	return r
 }
 
 func outboundsToModel(outs []RoutingOutbound) []model.NodeOutbound {
@@ -492,6 +555,10 @@ func rulesToModel(routes []RoutingRule) []model.NodeRoute {
 			OutboundTag: r.OutboundTag,
 			Enabled:     r.Enabled,
 			Note:        r.Note,
+		}
+		if r.AuditID > 0 {
+			id := r.AuditID
+			out[i].AuditID = &id
 		}
 	}
 	return out

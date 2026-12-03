@@ -1,5 +1,4 @@
 import { appendFileSync, readFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { ZodError, type ZodType } from 'zod'
 import { beforeAll, describe, it } from 'vitest'
@@ -25,7 +24,7 @@ function readEnvFile(path: string): Record<string, string> {
 const env = readEnvFile(join(dir, 'smoke.env'))
 
 export interface SeedState {
-  portal: { email: string; password: string; user_id: string }
+  customer: { email: string; password: string; user_id: string }
   invitee_id: string
   pool_id: string
   server_id: string
@@ -52,7 +51,7 @@ export const state = {
   /** 状态目录：插件接收端的落盘文件也在这里 */
   dir,
   admin: env.SMOKE_ADMIN_BASE!,
-  portal: env.SMOKE_PUBLIC_BASE!,
+  customer: env.SMOKE_PUBLIC_BASE!,
   adminEmail: env.SMOKE_ADMIN_EMAIL!,
   adminPassword: env.SMOKE_ADMIN_PASSWORD!,
   redis: { container: env.SMOKE_REDIS_CONTAINER!, password: env.SMOKE_REDIS_PASSWORD! },
@@ -98,39 +97,22 @@ async function login(base: string, email: string, password: string): Promise<str
   return ((await res.json()) as { access_token: string }).access_token
 }
 
-// 每个身份登录一次；后台登录令牌自带 15 分钟 reauth 窗口，导出接口用得上
+// 每个身份登录一次
 const tokens: Record<App, string> = {
   admin: await login(state.admin, state.adminEmail, state.adminPassword),
-  portal: await login(state.portal, state.seed.portal.email, state.seed.portal.password),
+  customer: await login(state.customer, state.seed.customer.email, state.seed.customer.password),
 }
-export type App = 'admin' | 'portal'
-const baseOf = (app: App): string => (app === 'admin' ? state.admin : state.portal)
-
-/** 另登录一次，返回属于新会话的 access token；写路径要单独改一个会话时用，免得动到读表共用的会话 */
-export async function freshLogin(app: App): Promise<string> {
-  if (app === 'admin') return login(state.admin, state.adminEmail, state.adminPassword)
-  return login(state.portal, state.seed.portal.email, state.seed.portal.password)
-}
-
-/** 口令经环境变量 REDISCLI_AUTH 进 docker exec，不进命令行参数 */
-export function redisCli(args: string[]): string {
-  const r = spawnSync(
-    'docker',
-    ['exec', '-e', 'REDISCLI_AUTH', state.redis.container, 'redis-cli', '--no-auth-warning', ...args],
-    { encoding: 'utf8', env: { ...process.env, REDISCLI_AUTH: state.redis.password } },
-  )
-  if (r.status !== 0) throw new Error(r.stderr?.trim() || `redis-cli 退出 ${r.status}`)
-  return (r.stdout ?? '').trim()
-}
+export type App = 'admin' | 'customer'
+const baseOf = (app: App): string => (app === 'admin' ? state.admin : state.customer)
 
 /** 最近一次响应的头，按 URL 记（写路径冒烟要看 Idempotency-Replayed） */
 export const lastHeaders = new Map<string, Headers>()
 
 /**
  * 页面的客户端，令牌预先放进内存存储；fetch 包一层记下 JSON 响应原文与响应头（流式响应不读正文）。
- * token 缺省用该身份登录拿到的那枚；requestReauth 与后台外框的常驻 reauth 对话框同一个接口
+ * token 缺省用该身份登录拿到的那枚
  */
-export function pageClient(app: App, opts: { token?: string; requestReauth?: () => Promise<boolean> } = {}): ApiClient {
+export function pageClient(app: App, opts: { token?: string } = {}): ApiClient {
   const base = baseOf(app)
   const store = memoryTokens()
   store.set(opts.token ?? tokens[app])
@@ -138,7 +120,6 @@ export function pageClient(app: App, opts: { token?: string; requestReauth?: () 
     tokens: store,
     baseUrl: () => `${base}/`,
     retryDelays: [],
-    requestReauth: opts.requestReauth,
     fetch: async (input, init) => {
       await paced(base)
       const res = await fetch(input, init)
@@ -152,7 +133,7 @@ export function pageClient(app: App, opts: { token?: string; requestReauth?: () 
 /** 不经 schema 取一个列表，只用来拿种子里没有的 id */
 export async function rawGet(base: string, path: string): Promise<unknown> {
   await paced(base)
-  const res = await fetch(`${base}/${path}`, { headers: { Authorization: `Bearer ${tokens[base === state.admin ? 'admin' : 'portal']}` } })
+  const res = await fetch(`${base}/${path}`, { headers: { Authorization: `Bearer ${tokens[base === state.admin ? 'admin' : 'customer']}` } })
   return res.ok ? res.json() : {}
 }
 

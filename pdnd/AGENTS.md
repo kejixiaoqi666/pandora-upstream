@@ -9,8 +9,8 @@
 
 ## 能力矩阵是唯一事实源
 
-- `kernel/capabilities.go` 的矩阵同时供 `--capabilities` 打印、`selfcheck.go` 对照默认适配器注册表自检、面板做编排前协商。不在矩阵里的组合 fail closed，直接报错。
-- 增删协议要同时改三处，否则 `release/check_native_panel_parity.py` 报 DRIFT：`kernel/capabilities.go`、面板 `panel/internal/module/node/protocol/schema.go` 的 stable schema（`stableSchemas`）与下发名单 `stableTypes`（同一个文件）。
+- 协议名单与每个协议的传输、安全、特性写在 `nodeapi/protocols/protocols.json`（`nodeapi/protocols` 包 embed 读入）。`kernel/capabilities.go` 的矩阵整份取自它，同时供 `--capabilities` 打印、`selfcheck.go` 对照默认适配器注册表（`adapter_registry.go`）自检、面板做编排前协商。不在矩阵里的组合 fail closed，直接报错。
+- 增删协议要改：`nodeapi/protocols/protocols.json`、`kernel/adapter_registry.go` 的注册（两者不一致时 `--self-check` 报 failed，CI 的 Native adapter self-check 还钉着协议个数），以及面板 `panel/internal/module/node/protocol/` 给新协议补 schema（`stableTypes` 就是 `protocols.Names()`，不用另改；`schema_test.go` 会核对名单里每个协议都有 schema），并改 `.github/workflows/pandora-native.yml` 里钉的 `capability_count`。
 - CI capability smoke 按字面量检查 `reality-h3-experimental` 与 `external-reality-xhttp-h3-unverified` 两个串，改名要同步 `pandora-native.yml`。
 - `cmd/pandora-h3-probe` 只证明「我方客户端 ↔ 我方服务端」，不构成 REALITY+XHTTP+H3 的第三方独立验证；在独立客户端跑通之前不得因它解除 `external-reality-xhttp-h3-unverified` 边界（见 `release/README.md`）。
 - 探针只依赖 `internal/reality` 与 `internal/realityquic/http3` 的线协议，刻意不经 NativeCore 运行时，作为日后桌面/移动客户端的验收缝；不要把它改成调 `kernel`。
@@ -23,5 +23,5 @@
 
 ## lint 与死代码
 
-- golangci-lint 配置在 `pdnd/.golangci.yml`（手写，与面板同版本 v2.9.0）：bodyclose、errcheck、govet、ineffassign、staticcheck、unused；不开 gosec（协议实现里整型转换、TLS 选项是常态，噪音盖过信号），依赖边界仍由上面的 `go list -deps` 检查管。fork 来的目录整目录排除（`.agents/rules/pdnd-forks.md`）。CI 是 pandora-native.yml 的 pdnd-lint，只跑 linux 缺省 tag；改了带 build tag（interop、interop_external、interop_mihomo、race）的测试，本地加 `--build-tags=<tag>` 自查。
+- golangci-lint 配置在 `pdnd/.golangci.yml`（手写，与面板同版本 v2.15.0）：bodyclose、errcheck、govet、ineffassign、staticcheck、unused；不开 gosec（协议实现里整型转换、TLS 选项是常态，噪音盖过信号），依赖边界仍由上面的 `go list -deps` 检查管。fork 来的目录整目录排除（`.agents/rules/pdnd-forks.md`）。CI 是 pandora-native.yml 的 pdnd-lint，只跑 linux 缺省 tag；改了带 build tag（interop、interop_external、interop_mihomo、race）的测试，本地加 `--build-tags=<tag>` 自查。
 - 死代码：pdnd-lint 在仓库根跑 `bash .github/scripts/deadcode.sh pdnd . ./cmd/... ./release/...`，从节点端、h3 探测、发布工具与模拟器的 main 出发，只剩测试在调的函数也算死代码。给测试用的构造函数、访问器写在同包 `_test.go`；别的包的测试要用，走生产 API（如 `NewNativeCoreWithLogger`、`upgrade.LoadKeyring`）。误报写进 `pdnd/.deadcode-ignore` 并注明理由。

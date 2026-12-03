@@ -1,5 +1,4 @@
 import { IconButton } from '../ui'
-import { EventsTrigger } from './EventsCapsule'
 import { MENU_ICON } from './nav-icons'
 import css from './Topbar.module.css'
 
@@ -27,7 +26,6 @@ export function Topbar(p: TopbarProps) {
       />
       <b className={css.title}>{title}</b>
       <div ref={actionsRef} className={css.actions} />
-      <EventsTrigger variant="top" />
     </header>
   )
 }

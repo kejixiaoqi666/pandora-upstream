@@ -31,8 +31,8 @@ async function newContext(browser: Browser, baseURL: string): Promise<BrowserCon
   })
 }
 
-/** 门户：打开登录页（`/` 在首页开着时是首页），填邮箱与口令，落到「我的套餐」 */
-export async function openPortal(browser: Browser, u: User): Promise<Page> {
+/** 用户端：打开登录页（`/` 在首页开着时是首页），填邮箱与口令，落到「我的套餐」 */
+export async function openCustomer(browser: Browser, u: User): Promise<Page> {
   const page = await (await newContext(browser, PUB)).newPage()
   await page.goto('/#/login')
   await page.getByLabel('邮箱').fill(u.email)
@@ -42,26 +42,20 @@ export async function openPortal(browser: Browser, u: User): Promise<Page> {
   return page
 }
 
-/** 后台：同样从登录页进；写操作要重新认证时自动在弹框里填口令（登录自带 15 分钟窗口，通常不出现） */
+/** 后台：同样从登录页进 */
 export async function openAdmin(browser: Browser): Promise<Page> {
   const page = await (await newContext(browser, ADM)).newPage()
   await page.goto('/')
   await page.getByLabel('邮箱').fill(ADMIN_EMAIL)
   await page.getByLabel('密码', { exact: true }).fill(ADMIN_PASSWORD)
   await submit(page, page.getByRole('button', { name: '登录', exact: true }))
-  const reauth = page.getByRole('dialog', { name: '验证身份后继续' })
-  await page.addLocatorHandler(reauth, async () => {
-    await reauth.getByLabel('当前登录密码').fill(ADMIN_PASSWORD)
-    await reauth.getByRole('button').last().click()
-    await expect(reauth).toBeHidden()
-  })
   await expect(page.getByLabel('邮箱')).toBeHidden()
   // 外框懒加载：等它挂上（地址改写成规范地址）再交给用例跳页
   await expect(page.getByRole('main')).toBeVisible()
   return page
 }
 
-/** 门户按导航与地址前往：页面之间的约定地址见 .agents/rules/screens-portal.md */
+/** 用户端按导航与地址前往：页面之间的约定地址见 .agents/rules/screens-customer.md */
 export async function go(page: Page, hash: string): Promise<void> {
   await page.goto(`/#${hash}`)
 }
@@ -140,7 +134,7 @@ export async function payByCashier(scope: Page | Locator, world: World, amount: 
 //  页面上的几块
 // ----------------------------------------------------------------------------
 
-/** 门户顶部导航：我的套餐 / 选购 / 钱包 */
+/** 用户端顶部导航：我的套餐 / 选购 / 钱包 */
 export async function nav(page: Page, name: '我的套餐' | '选购' | '钱包'): Promise<void> {
   await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name, exact: true }).click()
 }
@@ -207,7 +201,7 @@ export async function submit(page: Page, target: Locator): Promise<void> {
   await done
 }
 
-/** 前提：在门户上买一份（确认页 → 付款页 → 收银台回调 → 完成页），停在我的套餐 */
+/** 前提：在用户端上买一份（确认页 → 付款页 → 收银台回调 → 完成页），停在我的套餐 */
 export async function buyNew(page: Page, world: World, plan: { id: string; name: string }, yuan: string): Promise<void> {
   await go(page, `/checkout?new=${plan.id}`)
   await submit(page, page.getByRole('button', { name: `买${plan.name}，付 ¥${yuan}` }))

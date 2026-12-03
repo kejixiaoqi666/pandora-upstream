@@ -28,10 +28,9 @@ func newMetricsEngine(loggedIn bool) *gin.Engine {
 		auth = func(c *gin.Context) { httpx.Fail(c, errs.New(errs.Unauthorized)) }
 	}
 	kit := route.Kit{
-		RequireAuth:  auth,
-		RecentReauth: pass,
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: auth,
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	New(service.New(nil, nil, nil, nil)).registerMetrics(e.Group("/v1"), kit)
 	return e

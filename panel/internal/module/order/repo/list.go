@@ -15,6 +15,9 @@ import (
 type ListParams struct {
 	UserID        *uuid.UUID
 	Statuses      []string    // 空 = 不按状态过滤
+	Kinds         []string    // 空 = 不按种类过滤
+	ByAmount      bool        // 按订单总额排序，缺省按创建时间
+	Asc           bool        // 升序，缺省降序
 	OrderNoLike   string      // 非空时与 UserIDs 组成 (order_no ILIKE 包含 OR user_id IN UserIDs)
 	UserIDs       []uuid.UUID // 只在 OrderNoLike 非空时使用；为空时只按订单号匹配
 	From, To      *time.Time  // created_at >= From AND created_at < To
@@ -33,7 +36,7 @@ func (r *Repo) ListOrders(ctx context.Context, p ListParams) ([]model.Order, int
 
 	var out []model.Order
 	err := applyListFilters(r.d.Conn(ctx).Model(&model.Order{}), p).
-		Order("created_at DESC, id DESC").
+		Order(listOrderBy(p)).
 		Limit(p.Limit).Offset(p.Offset).
 		Find(&out).Error
 	return out, total, mapErr(err)
@@ -45,6 +48,9 @@ func applyListFilters(q *gorm.DB, p ListParams) *gorm.DB {
 	}
 	if len(p.Statuses) > 0 {
 		q = q.Where("status IN ?", p.Statuses)
+	}
+	if len(p.Kinds) > 0 {
+		q = q.Where("kind IN ?", p.Kinds)
 	}
 	if p.From != nil {
 		q = q.Where("created_at >= ?", *p.From)
@@ -81,4 +87,16 @@ func (r *Repo) StatusCountsForUser(ctx context.Context, userID uuid.UUID) (map[s
 		out[row.Status] = row.Count
 	}
 	return out, nil
+}
+
+// listOrderBy 排序表达式只由白名单常量拼成；id 兜底让翻页稳定。
+func listOrderBy(p ListParams) string {
+	dir := "DESC"
+	if p.Asc {
+		dir = "ASC"
+	}
+	if p.ByAmount {
+		return "total_amount " + dir + ", created_at DESC, id DESC"
+	}
+	return "created_at " + dir + ", id " + dir
 }

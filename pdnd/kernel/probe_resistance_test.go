@@ -184,8 +184,16 @@ func startRealityProbeListener(t *testing.T, dest string, priv []byte) *RealityL
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ln.Close() })
+	// Close 不等握手 worker，worker 里的 Tarpit、Fallback 读全局的 defaultSourceGuard；Accept 要等
+	// worker 全部收尾才返回错误。所以收尾要等这个 Accept 循环退出：先于 withDefense 换回全局引擎
+	// （t.Cleanup 后进先出），否则残留的 worker 与换引擎构成数据竞争，还会把探测记到下一个用例的引擎上。
+	acceptDone := make(chan struct{})
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-acceptDone
+	})
 	go func() {
+		defer close(acceptDone)
 		for {
 			conn, err := ln.Accept()
 			if err != nil {

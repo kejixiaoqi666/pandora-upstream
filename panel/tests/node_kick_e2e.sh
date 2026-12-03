@@ -21,10 +21,10 @@
 #   7  回环 echo 服务；经 A、B 各探一次直到通（即名单已到节点）
 #   8  A、B 各开一条长连接（每 200ms 收发一个字节）
 #   9  后台停用 A：A 的长连接 ≤ KICK_MAX_SEC 断开，A 新连接失败，B 不受影响
-#  10  B 在门户重置链接：B 的旧长连接 ≤ KICK_MAX_SEC 断开，旧凭据新连接失败，新订阅能连
+#  10  B 在用户端重置链接：B 的旧长连接 ≤ KICK_MAX_SEC 断开，旧凭据新连接失败，新订阅能连
 #  11  收尾：pdnd 收 SIGTERM 正常退出；打印两次断线耗时
 #
-# 只在用 SQL 读：订阅的 proxy_uuid 与 id（核对订阅正文里的口令；门户没有按用户取 proxy_uuid 的接口）。
+# 只在用 SQL 读：订阅的 proxy_uuid 与 id（核对订阅正文里的口令；用户端没有按用户取 proxy_uuid 的接口）。
 #
 # 环境变量：
 #   PUB、ADM、PSQL、ADMIN_EMAIL、ADMIN_PASS（同 node_smoke_e2e.sh）
@@ -136,9 +136,7 @@ admin_auth() {
     -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASS\"}"
   local login_tok
   login_tok=$(json_get "$HTTP_BODY" access_token) || die "admin login: no access_token"
-  expect_http 200 POST "$ADM/v1/auth/reauth" -H "Authorization: Bearer $login_tok" \
-    -H 'Content-Type: application/json' -d "{\"password\":\"$ADMIN_PASS\"}"
-  AH="Authorization: Bearer $(json_get "$HTTP_BODY" access_token)"
+  AH="Authorization: Bearer $login_tok"
 }
 
 register_user() {
@@ -424,7 +422,7 @@ is_uuid "$SERVER_ID" || die "server id invalid"
 
 expect_http 201 POST "$ADM/v1/nodes" -H "$AH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: kick-node-$RUN" \
-  -d "{\"name\":\"kick-$RUN-n1\",\"server_id\":\"$SERVER_ID\",\"pool_id\":\"$POOL_ID\",\"node_type\":\"shadowsocks\",\"server_host\":\"kick-$RUN.example.test\",\"server_port\":$KICK_NODE_PORT,\"traffic_rate\":1,\"display_name\":\"$TAG\",\"protocol_config\":{\"cipher\":\"$CIPHER\"}}"
+  -d "{\"name\":\"kick-$RUN-n1\",\"server_id\":\"$SERVER_ID\",\"pool_ids\":[\"$POOL_ID\"],\"node_type\":\"shadowsocks\",\"server_host\":\"kick-$RUN.example.test\",\"server_port\":$KICK_NODE_PORT,\"traffic_rate\":1,\"display_name\":\"$TAG\",\"protocol_config\":{\"cipher\":\"$CIPHER\"}}"
 NODE_ID=$(json_get "$HTTP_BODY" id)
 NODE_RV=$(json_get "$HTTP_BODY" row_version)
 is_uuid "$NODE_ID" || die "node id invalid"

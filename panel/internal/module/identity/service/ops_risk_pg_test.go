@@ -104,6 +104,68 @@ func TestPGUserProfile(t *testing.T) {
 	}
 }
 
+// 防御视图：把画像里出现过的 IP 交给 node 侧，原样带进 UserProfile；失败或没装配都不影响画像。
+func TestPGUserProfileDefense(t *testing.T) {
+	e, ctx, _ := opsEnv(t)
+	ip := "203.0.113.63"
+	u1, _, _, _, admin, _ := riskUsers(t, e, ctx, "pdef", ip)
+
+	d := &fakeOpsDefense{view: DefenseView{
+		Worst:   "high",
+		Blocked: 1,
+		Sources: []DefenseSource{{
+			Source: ip, Kind: "datacenter", Domestic: false, ASN: 14061, ASName: "DIGITALOCEAN-ASN", Country: "US",
+			Confidence: "high", Score: 72, Band: "high", Blocked: true, Level: 4,
+			Evidence: []DefenseEvidence{{Code: "multi_port", Points: 35, Detail: "同一来源碰了本机多个端口"}},
+			Events:   2864,
+		}},
+	}}
+	e.svc.UseOpsDefense(d)
+
+	prof, err := e.svc.UserProfile(asAdmin(ctx, admin), u1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.calls != 1 {
+		t.Fatalf("应问一次防御端口：%d", d.calls)
+	}
+	// 问的是画像里出现过的 IP
+	if len(d.asked) != 1 || len(d.asked[0]) == 0 {
+		t.Fatalf("没带 IP：%+v", d.asked)
+	}
+	found := false
+	for _, q := range d.asked[0] {
+		if q == ip {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("画像里的 IP 应被问到：%+v", d.asked[0])
+	}
+	if prof.Defense.Worst != "high" || prof.Defense.Blocked != 1 || len(prof.Defense.Sources) != 1 {
+		t.Fatalf("防御视图没带上：%+v", prof.Defense)
+	}
+	if s := prof.Defense.Sources[0]; s.Source != ip || !s.Blocked || s.Level != 4 || s.Score != 72 || s.Events != 2864 {
+		t.Fatalf("来源事实：%+v", s)
+	}
+
+	// 读失败：画像照出，防御为空，不报错
+	d.err = errs.Newf(errs.Internal, "boom")
+	prof, err = e.svc.UserProfile(asAdmin(ctx, admin), u1)
+	if err != nil {
+		t.Fatalf("防御读失败不该让画像失败：%v", err)
+	}
+	if len(prof.Defense.Sources) != 0 || prof.Defense.Worst != "" {
+		t.Fatalf("失败时应是空视图：%+v", prof.Defense)
+	}
+	// 没装配：不问，防御为空
+	e.svc.UseOpsDefense(nil)
+	prof, err = e.svc.UserProfile(asAdmin(ctx, admin), u1)
+	if err != nil || len(prof.Defense.Sources) != 0 {
+		t.Fatalf("没装配：%v %+v", err, prof.Defense)
+	}
+}
+
 func TestPGAccessLog(t *testing.T) {
 	e, ctx, fs := opsEnv(t)
 	ip := "203.0.113.62"
@@ -404,9 +466,10 @@ func TestPGDisableIPClusterAccounts(t *testing.T) {
 		t.Fatalf("second outcome %q err=%v", outcome, err)
 	}
 
-	_, err = e.svc.DisableIPClusterAccounts(actx, key, nil, "短")
+	// 原因选填（11-10 起）：只拦超过 500 字
+	_, err = e.svc.DisableIPClusterAccounts(actx, key, nil, strings.Repeat("长", 501))
 	if codeOf(err) != errs.ValidationFailed {
-		t.Fatalf("empty+short: %v", err)
+		t.Fatalf("empty+long: %v", err)
 	}
 	f := fieldsOf(err)
 	if f["reason"] == "" || f["user_ids"] == "" {

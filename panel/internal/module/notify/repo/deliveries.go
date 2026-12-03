@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/aegispanel/aegis/internal/module/notify/model"
@@ -20,30 +22,78 @@ func (r *Repo) InsertDelivery(ctx context.Context, d *model.Delivery) error {
 }
 
 // ClaimDeliveries 认领到期的 queued 行：next_retry_at 推到 now()+lease、attempts 加 1（认领即算一次尝试，
-// 处理中途崩溃的行也会走向上限），租约内别的实例看不到它们；按 created_at、id 升序返回。
-func (r *Repo) ClaimDeliveries(ctx context.Context, channel string, limit int, lease time.Duration) ([]model.Delivery, error) {
+// 处理中途崩溃的行也会走向上限），租约内别的实例看不到它们。挑选顺序分三档：模板在 first 里的、
+// 两张表都不在的、在 last 里的，同档按 created_at、id 升序；返回也是这个顺序。
+// 分档是为了群发几千封时，验证码、找回密码、到期提醒不排在它们后面（11-09 线上群发 3293 封发了 2.4 小时，
+// 同期流量预警最长等 141 分钟）。待发队列只有几千行量级，排序在内存里做，不另加索引。
+func (r *Repo) ClaimDeliveries(ctx context.Context, channel string, limit int, lease time.Duration, first, last []string) ([]model.Delivery, error) {
 	out := []model.Delivery{}
 	err := r.d.Conn(ctx).Raw(
 		`UPDATE notification_deliveries d
 		    SET next_retry_at = now() + make_interval(secs => ?), attempts = d.attempts + 1, updated_at = now()
 		   FROM (SELECT id FROM notification_deliveries
 		          WHERE status = 'queued' AND channel = ? AND next_retry_at <= now() AND attempts < max_attempts
-		          ORDER BY created_at, id
+		          ORDER BY CASE WHEN template_code = ANY(CAST(? AS text[])) THEN 0
+		                        WHEN template_code = ANY(CAST(? AS text[])) THEN 2 ELSE 1 END,
+		                   created_at, id
 		          LIMIT ?
 		          FOR UPDATE SKIP LOCKED) due
 		  WHERE d.id = due.id
-		RETURNING d.*`, lease.Seconds(), channel, limit).Scan(&out).Error
+		RETURNING d.*`, lease.Seconds(), channel, textArrayLiteral(first), textArrayLiteral(last), limit).Scan(&out).Error
 	if err != nil {
 		return nil, err
 	}
 	// RETURNING 不保证顺序
+	rank := claimRank(first, last)
 	sort.Slice(out, func(i, j int) bool {
+		if ri, rj := rank(out[i].TemplateCode), rank(out[j].TemplateCode); ri != rj {
+			return ri < rj
+		}
 		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
 			return out[i].CreatedAt.Before(out[j].CreatedAt)
 		}
 		return bytes.Compare(out[i].ID[:], out[j].ID[:]) < 0
 	})
 	return out, nil
+}
+
+// claimRank 与 ClaimDeliveries 里 SQL 的 CASE 同口径：first 0、last 2、其余 1。
+func claimRank(first, last []string) func(code string) int {
+	return func(code string) int {
+		switch {
+		case slices.Contains(first, code):
+			return 0
+		case slices.Contains(last, code):
+			return 2
+		default:
+			return 1
+		}
+	}
+}
+
+// textArrayLiteral 把字符串切片编成 PostgreSQL text 数组字面量（元素双引号转义）；
+// 写法照抄 identity/repo/generation.go 的 textArrayLiteral。
+func textArrayLiteral(ss []string) string {
+	if len(ss) == 0 {
+		return "{}"
+	}
+	var b strings.Builder
+	b.WriteByte('{')
+	for i, s := range ss {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteByte('"')
+		for _, r := range s {
+			if r == '\\' || r == '"' {
+				b.WriteByte('\\')
+			}
+			b.WriteRune(r)
+		}
+		b.WriteByte('"')
+	}
+	b.WriteByte('}')
+	return b.String()
 }
 
 // FailExhausted 把尝试次数已用尽、租约已过仍是 queued 的行（最后一次处理中途中断）置为 failed，返回行数。

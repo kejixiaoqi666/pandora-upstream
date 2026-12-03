@@ -62,6 +62,9 @@ func TestSecretFromFileOK(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PANDORA_SECRETS_MASTER_KEY_FILE", mkPath)
+	// 环境变量优先于 *_FILE（resolveSecret）：导进了 dev/.env 的 shell 里带着另一把主密钥，先清掉，结束时由 t.Setenv 还原。
+	t.Setenv("PANDORA_SECRETS_MASTER_KEY", "")
+	_ = os.Unsetenv("PANDORA_SECRETS_MASTER_KEY")
 	t.Setenv("PANDORA_ENV", "development")
 	t.Setenv("PANDORA_DATABASE_URL", "postgres://u:p@127.0.0.1/db")
 	t.Setenv("PANDORA_REDIS_URL", "redis://127.0.0.1/0")
@@ -128,6 +131,24 @@ func TestValidateMasterKeyTooShort(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "master_key") {
 		t.Fatalf("unexpected: %v", err)
+	}
+}
+
+// 运维令牌可选：不配为空、配了只认环境变量且至少 32 字节。
+func TestOpsToken(t *testing.T) {
+	setMinimalValidEnv(t)
+	cfg, err := Load("")
+	if err != nil || cfg.Secrets.OpsToken.Reveal() != "" {
+		t.Fatalf("不配运维令牌应能启动且为空：%v", err)
+	}
+	t.Setenv("PANDORA_SECRETS_OPS_TOKEN", strings.Repeat("o", 31))
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "ops_token") {
+		t.Fatalf("短于 32 字节应拒绝：%v", err)
+	}
+	t.Setenv("PANDORA_SECRETS_OPS_TOKEN", strings.Repeat("o", 32))
+	cfg, err = Load("")
+	if err != nil || cfg.Secrets.OpsToken.Reveal() != strings.Repeat("o", 32) {
+		t.Fatalf("32 字节应接受：%v", err)
 	}
 }
 
@@ -256,6 +277,34 @@ func TestGRPCNodeDefaults(t *testing.T) {
 	if cfg.GRPC.Node.EffectivePublicPort() != 9443 {
 		t.Fatalf("EffectivePublicPort: got %d", cfg.GRPC.Node.EffectivePublicPort())
 	}
+	if cfg.GRPC.Node.ChannelAddr != ":9444" || cfg.GRPC.Node.EffectiveChannelPort() != 9444 {
+		t.Fatalf("channel: addr %q port %d", cfg.GRPC.Node.ChannelAddr, cfg.GRPC.Node.EffectiveChannelPort())
+	}
+}
+
+// WebSocket / HTTPS 通道：channel_public_port 覆盖对外端口；channel_addr 清空即不开通道（对外端口 0）；
+// 与 gRPC 同端口、端口不合法都拒绝。
+func TestGRPCNodeChannel(t *testing.T) {
+	setMinimalValidEnv(t)
+	t.Setenv("PANDORA_GRPC_NODE_CHANNEL_PUBLIC_PORT", "8443")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.GRPC.Node.EffectiveChannelPort() != 8443 {
+		t.Fatalf("EffectiveChannelPort: got %d", cfg.GRPC.Node.EffectiveChannelPort())
+	}
+	t.Setenv("PANDORA_GRPC_NODE_CHANNEL_PUBLIC_PORT", "0")
+	// 配置文件里把 channel_addr 写成空即不开通道（环境变量给空值会被当成没设）
+	if got := (GRPCServer{Addr: ":9443"}).EffectiveChannelPort(); got != 0 {
+		t.Fatalf("没开通道应为 0: %d", got)
+	}
+	for _, bad := range []string{":9443", "9444", ":70000"} {
+		t.Setenv("PANDORA_GRPC_NODE_CHANNEL_ADDR", bad)
+		if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "grpc.node.channel_addr") {
+			t.Fatalf("channel_addr=%q 应拒绝: %v", bad, err)
+		}
+	}
 }
 
 func TestGRPCNodePublicPortOverride(t *testing.T) {
@@ -369,6 +418,49 @@ func TestBackupDir(t *testing.T) {
 	}
 }
 
+// 灰名单配置：缺省什么都没有；名单只能写在配置文件里，CrowdSec 拦截器密钥只能走环境变量且不会被打印出来。
+func TestDefenseGreylistConfig(t *testing.T) {
+	setMinimalValidEnv(t)
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := cfg.Defense.Greylist
+	if len(g.Lists) != 0 || g.CrowdSec.URL != "" || g.CrowdSec.APIKey.Reveal() != "" {
+		t.Fatalf("缺省应为空：%+v", g)
+	}
+
+	path := filepath.Join(t.TempDir(), "app.yaml")
+	yaml := "defense:\n  greylist:\n    lists:\n      - {name: scanners, url: \"https://example.org/s.txt\", level: 3}\n" +
+		"      - {name: abuse, url: \"https://example.org/a.txt\", level: 2}\n    crowdsec:\n      url: http://127.0.0.1:8080\n"
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PANDORA_DEFENSE_GREYLIST_CROWDSEC_API_KEY", "bouncer-key-xyz")
+	if cfg, err = Load(path); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	g = cfg.Defense.Greylist
+	if len(g.Lists) != 2 || g.Lists[0] != (GreylistList{Name: "scanners", URL: "https://example.org/s.txt", Level: 3}) || g.Lists[1].Level != 2 {
+		t.Fatalf("名单 %+v", g.Lists)
+	}
+	if g.CrowdSec.URL != "http://127.0.0.1:8080" || g.CrowdSec.APIKey.Reveal() != "bouncer-key-xyz" {
+		t.Fatalf("CrowdSec %+v", g.CrowdSec)
+	}
+	if strings.Contains(fmt.Sprintf("%v %+v", g.CrowdSec, g.CrowdSec), "bouncer-key-xyz") {
+		t.Fatal("密钥不该出现在格式化输出里")
+	}
+
+	// 密钥写进配置文件会被拒
+	bad := filepath.Join(t.TempDir(), "bad.yaml")
+	if err := os.WriteFile(bad, []byte("defense:\n  greylist:\n    crowdsec:\n      api_key: leaked\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(bad); err == nil || !strings.Contains(err.Error(), "defense.greylist.crowdsec.api_key") {
+		t.Fatalf("应拒绝写在配置文件里的密钥：%v", err)
+	}
+}
+
 // GeoIP 离线库路径：缺省为标准路径与空 IPv6，支持环境变量覆盖。
 func TestGeoIPDefaults(t *testing.T) {
 	setMinimalValidEnv(t)
@@ -379,7 +471,7 @@ func TestGeoIPDefaults(t *testing.T) {
 	if cfg.GeoIP.IPv4DB != "/opt/pandora/geoip/ip2region_v4.xdb" {
 		t.Fatalf("IPv4DB 缺省 %q", cfg.GeoIP.IPv4DB)
 	}
-	if cfg.GeoIP.IPv6DB != "" {
+	if cfg.GeoIP.IPv6DB != "/opt/pandora/geoip/ip2region_v6.xdb" {
 		t.Fatalf("IPv6DB 缺省 %q", cfg.GeoIP.IPv6DB)
 	}
 	t.Setenv("PANDORA_GEOIP_IPV4_DB", "/data/ip2region.xdb")
@@ -389,5 +481,92 @@ func TestGeoIPDefaults(t *testing.T) {
 	}
 	if cfg.GeoIP.IPv4DB != "/data/ip2region.xdb" || cfg.GeoIP.IPv6DB != "/data/ip2region_v6.xdb" {
 		t.Fatalf("环境变量覆盖得到 %+v", cfg.GeoIP)
+	}
+}
+
+func TestDoHBaseURL(t *testing.T) {
+	setMinimalValidEnv(t)
+	t.Setenv("PANDORA_SUBSCRIPTION_DOH_BASE_URL", "https://doh.example.net:2096")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Subscription.DoHBaseURL != "https://doh.example.net:2096" {
+		t.Fatalf("得到 %q", cfg.Subscription.DoHBaseURL)
+	}
+}
+
+func TestDoHBaseURLRejected(t *testing.T) {
+	for _, bad := range []string{
+		"http://doh.example.net",
+		"https://doh.example.net/pfx",
+		"https://doh.example.net?x=1",
+		"https://user@doh.example.net",
+		"https://",
+	} {
+		t.Run(bad, func(t *testing.T) {
+			setMinimalValidEnv(t)
+			t.Setenv("PANDORA_SUBSCRIPTION_DOH_BASE_URL", bad)
+			if _, err := Load(""); err == nil {
+				t.Fatal("应拒绝")
+			}
+		})
+	}
+}
+
+// 纯真库缺省不启用：路径缺省为空（装配时空路径不打开，见 app/wire.go），配置或环境变量写了路径才用。
+func TestQQWryDefault(t *testing.T) {
+	setMinimalValidEnv(t)
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GeoIP.QQWryDB != "" {
+		t.Fatalf("QQWryDB 缺省应为空（不启用），得 %q", cfg.GeoIP.QQWryDB)
+	}
+	t.Setenv("PANDORA_GEOIP_QQWRY_DB", "/data/q.dat")
+	if cfg, err = Load(""); err != nil || cfg.GeoIP.QQWryDB != "/data/q.dat" {
+		t.Fatalf("环境变量覆盖失败 %q %v", cfg.GeoIP.QQWryDB, err)
+	}
+}
+
+// 外部 MMDB 兜底库路径缺省为标准路径，环境变量可覆盖。
+func TestExternalGeoDefaults(t *testing.T) {
+	setMinimalValidEnv(t)
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GeoIP.CityDB != "/opt/pandora/geoip/dbip-city-lite.mmdb" || cfg.GeoIP.ASNDB != "/opt/pandora/geoip/dbip-asn-lite.mmdb" {
+		t.Fatalf("缺省 %q %q", cfg.GeoIP.CityDB, cfg.GeoIP.ASNDB)
+	}
+	t.Setenv("PANDORA_GEOIP_CITY_DB", "/data/c.mmdb")
+	if cfg, err = Load(""); err != nil || cfg.GeoIP.CityDB != "/data/c.mmdb" {
+		t.Fatalf("环境变量覆盖失败 %q %v", cfg.GeoIP.CityDB, err)
+	}
+}
+
+func TestDoHLimitPerHour(t *testing.T) {
+	setMinimalValidEnv(t)
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Subscription.DoHLimitPerHour != 1800 {
+		t.Fatalf("缺省应为 1800，得到 %d", cfg.Subscription.DoHLimitPerHour)
+	}
+	t.Setenv("PANDORA_SUBSCRIPTION_DOH_LIMIT_PER_HOUR", "60000")
+	cfg, err = Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Subscription.DoHLimitPerHour != 60000 {
+		t.Fatalf("得到 %d", cfg.Subscription.DoHLimitPerHour)
+	}
+	for _, bad := range []string{"0", "-5", "1000001"} {
+		t.Setenv("PANDORA_SUBSCRIPTION_DOH_LIMIT_PER_HOUR", bad)
+		if _, err := Load(""); err == nil {
+			t.Fatalf("%s 应拒绝", bad)
+		}
 	}
 }

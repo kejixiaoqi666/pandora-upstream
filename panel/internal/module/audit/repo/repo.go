@@ -33,11 +33,18 @@ type Query struct {
 	TextResourceID *uuid.UUID  // 整串是 uuid 时：对象 id 或操作人 id 等于它（从用户详情按 id 跳进来，不用邮箱包含匹配混进别人）
 	From, To       *time.Time  // occurred_at >= From、occurred_at < To
 	AsOf           *time.Time  // occurred_at <= AsOf（导出用，冻结范围）
+	// SubjectID 非空时只取与该用户有关的事件：操作者是他本人，或对象是他（管理员对该账号的操作）。用户时间线用
+	SubjectID *uuid.UUID
+	// ActionPrefixes 非空时 action 命中任一前缀即可（转义 % _ \ ）；与 ActionPrefix 同时给则两者都要满足
+	ActionPrefixes []string
+	// ExcludeActions 非空时排除这些 action（整串相等）
+	ExcludeActions []string
 }
 
 // Record 是查询出的一行（只取后台要的列）。
 type Record struct {
 	ID            uuid.UUID  `gorm:"column:id"`
+	RequestID     *string    `gorm:"column:request_id"`
 	OccurredAt    time.Time  `gorm:"column:occurred_at"`
 	ActorKind     string     `gorm:"column:actor_kind"`
 	ActorID       *uuid.UUID `gorm:"column:actor_id"`
@@ -112,10 +119,17 @@ func (r *Repo) Purge(ctx context.Context, before time.Time, batch int) (int, err
 	return n, err
 }
 
+// PurgeSessions 调库函数 purge_audit_session_events(before, batch)：只删登录、登出两种动作，返回删除行数。
+func (r *Repo) PurgeSessions(ctx context.Context, before time.Time, batch int) (int, error) {
+	var n int
+	err := r.d.Conn(ctx).Raw("SELECT purge_audit_session_events(?, ?)", before, batch).Scan(&n).Error
+	return n, err
+}
+
 // selectRecords 取 Record 的列；extra 追加列（列表多取整份 data）。
 func selectRecords(tx *gorm.DB, extra ...string) *gorm.DB {
 	cols := []string{
-		"id", "occurred_at", "actor_kind", "actor_id", "actor_audience", "auth_context",
+		"id", "request_id", "occurred_at", "actor_kind", "actor_id", "actor_audience", "auth_context",
 		"action", "resource_type", "resource_id", "outcome",
 		"data->>'reason' AS reason", "ip_enc",
 	}
@@ -126,6 +140,21 @@ func apply(tx *gorm.DB, q Query) *gorm.DB {
 	if q.ActionPrefix != "" {
 		pat := db.EscapeLike(q.ActionPrefix) + "%"
 		tx = tx.Where("action LIKE ? ESCAPE '\\'", pat)
+	}
+	if len(q.ActionPrefixes) > 0 {
+		conds := make([]string, len(q.ActionPrefixes))
+		args := make([]any, len(q.ActionPrefixes))
+		for i, p := range q.ActionPrefixes {
+			conds[i] = "action LIKE ? ESCAPE '\\'"
+			args[i] = db.EscapeLike(p) + "%"
+		}
+		tx = tx.Where("("+strings.Join(conds, " OR ")+")", args...)
+	}
+	if len(q.ExcludeActions) > 0 {
+		tx = tx.Where("action NOT IN ?", q.ExcludeActions)
+	}
+	if q.SubjectID != nil {
+		tx = tx.Where("(actor_id = ? OR (resource_type = 'user' AND resource_id = ?))", *q.SubjectID, *q.SubjectID)
 	}
 	if q.ActorKind != "" {
 		tx = tx.Where("actor_kind = ?", q.ActorKind)

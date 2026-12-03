@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # 发布包构建：产出 dist/pandora-panel_<版本>_linux_{amd64,arm64}/
-#   bin/pandora、pdnd-dist 下两架构节点端、geoip/ip2region_v4.xdb、deploy/ 与 SHA256SUMS，
+#   bin/pandora、pdnd-dist 下两架构节点端、geoip/ip2region_v4.xdb 与 ip2region_v6.xdb、deploy/（含迁移清单
+#   MIGRATE-MANIFEST）与 SHA256SUMS，
 #   再打成 .tar.gz 并写 .sha256 / .manifest.sha256 旁路校验文件。
 #
 # Go 工具链：panel 与 pdnd 各读自己 go.mod 的 go 指令（须为完整 x.y.z），
 # 构建时 GOTOOLCHAIN=go<版本> 覆盖环境（含 local），构建后核对 go env 与 go version <二进制>。
 # 实际版本写入 deploy/BUILD-INFO。
 #
-# IPv4 离线库：默认从 GEOIP_V4_URL 下载，SHA-256 须等于 GEOIP_V4_SHA256；
-# 缓存于输出目录 .cache/，两架构共用。可用 PANDORA_GEOIP_V4_URL 与 PANDORA_GEOIP_V4_SHA256
+# IPv4 / IPv6 离线库：默认从 GEOIP_V4_URL / GEOIP_V6_URL 下载，SHA-256 须等于对应的 GEOIP_V*_SHA256；
+# 缓存于输出目录 .cache/，两架构共用。可用 PANDORA_GEOIP_V4_URL 与 PANDORA_GEOIP_V4_SHA256（V6 同理）
 # 同时覆盖（只给一个则失败）。提交号与 panel/go.mod 里 ip2region binding 伪版本同一提交，换版本时 URL 与摘要一起改。
 #
 # pdnd-dist 另有 pdnd-manifest.json（serial = 发版提交的提交时间，同值经 -X main.buildSerial 编进 pdnd）。
@@ -40,15 +41,33 @@ if [[ ! "$BUILD_SERIAL" =~ ^[0-9]{1,19}$ ]]; then
   exit 1
 fi
 
+# 面板的版本号与提交号经 -ldflags -X 编进二进制（批 8.3）：-buildvcs=false 下 build info 没有提交号，
+# 后台诊断摘要的「版本」「构建提交」靠这两个值。不是 git 工作区时提交号为空，诊断照写「未记录」。
+COMMIT="${PANDORA_COMMIT:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)}"
+if [ -n "$COMMIT" ] && [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "PANDORA_COMMIT must be a full 40-char lowercase hex commit, got: $COMMIT" >&2
+  exit 1
+fi
+# awk 直接读文件、不经管道：awk 提前 exit 时上游 tr 会吃 SIGPIPE，pipefail 下整个脚本退出（WSL 分块读 /mnt/c 时必现）
+PANEL_MODULE="$(awk '{ sub(/\r$/, "") } $1 == "module" { print $2; exit }' "$ROOT/go.mod")"
+if [ -z "$PANEL_MODULE" ]; then
+  echo "cannot read the module path from $ROOT/go.mod" >&2
+  exit 1
+fi
+PANEL_LDFLAGS="-s -w -buildid= -X $PANEL_MODULE/internal/app.buildVersion=$VERSION -X $PANEL_MODULE/internal/app.buildCommit=$COMMIT"
+
 # 与 panel/go.mod 里 github.com/lionsoul2014/ip2region/binding/golang 伪版本同一提交（xdb 与读取库配套），约 11 MB。
-GEOIP_V4_URL_DEFAULT='https://raw.githubusercontent.com/lionsoul2014/ip2region/5a401aaebbe26b80cf0702bcc1934f1a556c9cf7/data/ip2region_v4.xdb'
-GEOIP_V4_SHA256_DEFAULT='7ae88a996f8b464b68813609fe725f687bf484f5b1480c39f0f3eeb1c6c597be'
+GEOIP_V4_URL_DEFAULT='https://raw.githubusercontent.com/lionsoul2014/ip2region/f1781b7f9b7a17c96246433d83804404f0a22120/data/ip2region_v4.xdb'
+GEOIP_V4_SHA256_DEFAULT='a29fb3e8b204dfdf45b9bc082e12845b5eaac18cd467849d2888baa9fde383c8'
+# 同一提交的 IPv6 库，约 36 MB；读取用文件模式（不进内存），IPv6 来源的归属地靠它。
+GEOIP_V6_URL_DEFAULT='https://raw.githubusercontent.com/lionsoul2014/ip2region/f1781b7f9b7a17c96246433d83804404f0a22120/data/ip2region_v6.xdb'
+GEOIP_V6_SHA256_DEFAULT='1f0be1ffbbc3e4eeef10f354e01355f22f57ec649a496a17fd602539f3d384c1'
 
 # 发布包 deploy/：拷贝与归档共用同一组名单（勿在此处再写第二份列表）。
 release_scripts=(
   install.sh install-lib.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh
   render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh
-  edge-tls.sh update-cloudflare-realip.sh pg-revive.sh psql.sh
+  edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh
 )
 release_data=(
   configure-app-role.sql nginx-pandora.conf postgresql-pandora.conf logrotate-pandora
@@ -57,6 +76,7 @@ release_data=(
 release_units=(
   pandora-serve.service pandora-worker.service pandora-backup.service pandora-backup.timer
   pandora-health.service pandora-health.timer pandora-tls-renew.service pandora-tls-renew.timer
+  pandora-geoip.service pandora-geoip.timer
 )
 
 command -v grep >/dev/null 2>&1 || { echo "missing grep for release validation" >&2; exit 1; }
@@ -71,7 +91,7 @@ fi
 # 不写死版本号、不信构建机上恰好装着哪一版。
 go_toolchain_of() {
   local dir="$1" directive
-  directive="$(tr -d '\r' < "$dir/go.mod" | awk '/^go[[:space:]]+[0-9]/ { print $2; exit }')"
+  directive="$(awk '{ sub(/\r$/, "") } /^go[[:space:]]+[0-9]/ { print $2; exit }' "$dir/go.mod")"
   if [[ ! "$directive" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "$dir/go.mod: the go directive must be a full x.y.z version to pin the toolchain, got '${directive:-none}'" >&2
     return 1
@@ -91,14 +111,25 @@ require_toolchain() {
   }
 }
 
+# require_binary_toolchain 核产物：工具链是钉住的那个，buildinfo 里没有构建标签。
+# 发布构建一个标签都不带（带 dev 就把 /__dev 一键登录发出去了）；GOFLAGS='' 在 Go 看来等于没设，
+# 会回落到 go env 文件（go env -w）里的 GOFLAGS，所以只能事后按 buildinfo 核，不能只靠命令行。
 require_binary_toolchain() {
-  local toolchain="$1" file="$2" out built
+  local toolchain="$1" file="$2" out built info
   out="$(GOTOOLCHAIN=local GOFLAGS='' go version "$file" 2>/dev/null)" || out=""
   built="${out##*: }"
   [ "$built" = "$toolchain" ] || {
     echo "binary ${file#"$OUT"/} was built with '${built:-unknown}', expected $toolchain" >&2
     exit 1
   }
+  info="$(GOTOOLCHAIN=local GOFLAGS='' go version -m "$file" 2>/dev/null)" || {
+    echo "binary ${file#"$OUT"/}: go version -m failed, cannot check its build tags" >&2
+    exit 1
+  }
+  if printf '%s\n' "$info" | grep -Eq '^[[:space:]]+build[[:space:]]+-tags='; then
+    echo "binary ${file#"$OUT"/} was built with build tags ($(printf '%s\n' "$info" | grep -Eo -- '-tags=[^[:space:]]*' | head -n1)); release builds take none (check GOFLAGS in 'go env')" >&2
+    exit 1
+  fi
 }
 
 command -v go >/dev/null 2>&1 || {
@@ -108,46 +139,52 @@ command -v go >/dev/null 2>&1 || {
 require_toolchain "$PANEL_TOOLCHAIN" "$ROOT"
 require_toolchain "$PDND_TOOLCHAIN" "$PDND_ROOT"
 
+# resolve_geoip_source V4|V6：定下 GEOIP_<族>_URL / GEOIP_<族>_SHA256（缺省值或成对的覆盖）。
 resolve_geoip_source() {
-  local url_set=0 sha_set=0
-  GEOIP_V4_URL="$GEOIP_V4_URL_DEFAULT"
-  GEOIP_V4_SHA256="$GEOIP_V4_SHA256_DEFAULT"
-  if [ -n "${PANDORA_GEOIP_V4_URL:-}" ]; then url_set=1; GEOIP_V4_URL="$PANDORA_GEOIP_V4_URL"; fi
-  if [ -n "${PANDORA_GEOIP_V4_SHA256:-}" ]; then sha_set=1; GEOIP_V4_SHA256="$PANDORA_GEOIP_V4_SHA256"; fi
+  local fam="$1" url_set=0 sha_set=0 url sha ovr_url ovr_sha def_url def_sha
+  def_url="GEOIP_${fam}_URL_DEFAULT"; def_sha="GEOIP_${fam}_SHA256_DEFAULT"
+  ovr_url="PANDORA_GEOIP_${fam}_URL"; ovr_sha="PANDORA_GEOIP_${fam}_SHA256"
+  url="${!def_url}"; sha="${!def_sha}"
+  if [ -n "${!ovr_url:-}" ]; then url_set=1; url="${!ovr_url}"; fi
+  if [ -n "${!ovr_sha:-}" ]; then sha_set=1; sha="${!ovr_sha}"; fi
   if [ "$url_set" -ne "$sha_set" ]; then
-    echo "PANDORA_GEOIP_V4_URL and PANDORA_GEOIP_V4_SHA256 must both be set to override the default ip2region bundle" >&2
+    echo "$ovr_url and $ovr_sha must both be set to override the default ip2region bundle" >&2
     exit 1
   fi
-  if [[ ! "$GEOIP_V4_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
-    echo "GEOIP_V4_SHA256 must be 64 hex digits" >&2
+  if [[ ! "$sha" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    echo "GEOIP_${fam}_SHA256 must be 64 hex digits" >&2
     exit 1
   fi
-  GEOIP_V4_SHA256="$(printf '%s' "$GEOIP_V4_SHA256" | tr '[:upper:]' '[:lower:]')"
+  printf -v "GEOIP_${fam}_URL" '%s' "$url"
+  printf -v "GEOIP_${fam}_SHA256" '%s' "$(printf '%s' "$sha" | tr '[:upper:]' '[:lower:]')"
 }
 
+# ensure_geoip_cache V4|V6：下载（或复用缓存）并核对摘要，结果路径写进 GEOIP_<族>_CACHE_FILE。
 ensure_geoip_cache() {
-  local cache_dir cache_file tmp digest
+  local fam="$1" name cache_dir cache_file tmp digest url_var sha_var
+  name="ip2region_$(printf '%s' "$fam" | tr '[:upper:]' '[:lower:]')"
+  url_var="GEOIP_${fam}_URL"; sha_var="GEOIP_${fam}_SHA256"
   cache_dir="$OUT/.cache"
-  cache_file="$cache_dir/ip2region_v4-${GEOIP_V4_SHA256}.xdb"
+  cache_file="$cache_dir/${name}-${!sha_var}.xdb"
   if [ -f "$cache_file" ]; then
     digest="$(sha256sum "$cache_file" | awk '{print $1}')"
-    if [ "$digest" = "$GEOIP_V4_SHA256" ]; then
-      GEOIP_CACHE_FILE="$cache_file"
+    if [ "$digest" = "${!sha_var}" ]; then
+      printf -v "GEOIP_${fam}_CACHE_FILE" '%s' "$cache_file"
       return 0
     fi
   fi
-  command -v curl >/dev/null 2>&1 || { echo "missing curl to fetch ip2region_v4.xdb" >&2; exit 1; }
+  command -v curl >/dev/null 2>&1 || { echo "missing curl to fetch ${name}.xdb" >&2; exit 1; }
   mkdir -p "$cache_dir"
-  tmp="$(mktemp "$cache_dir/.ip2region_v4.XXXXXX")"
-  curl -fsSL --retry 3 -o "$tmp" "$GEOIP_V4_URL"
+  tmp="$(mktemp "$cache_dir/.${name}.XXXXXX")"
+  curl -fsSL --retry 3 -o "$tmp" "${!url_var}"
   digest="$(sha256sum "$tmp" | awk '{print $1}')"
-  if [ "$digest" != "$GEOIP_V4_SHA256" ]; then
+  if [ "$digest" != "${!sha_var}" ]; then
     rm -f "$tmp"
-    echo "ip2region_v4.xdb SHA-256 mismatch: expected $GEOIP_V4_SHA256 got $digest" >&2
+    echo "${name}.xdb SHA-256 mismatch: expected ${!sha_var} got $digest" >&2
     exit 1
   fi
   mv "$tmp" "$cache_file"
-  GEOIP_CACHE_FILE="$cache_file"
+  printf -v "GEOIP_${fam}_CACHE_FILE" '%s' "$cache_file"
 }
 
 mkdir -p "$OUT"
@@ -217,10 +254,26 @@ if [ "${PANDORA_PDND_ONLY:-}" = 1 ]; then
   exit 0
 fi
 
-resolve_geoip_source
-ensure_geoip_cache
+# DB-IP 钉的月份（deploy/update-geoip.sh 的 DBIP_MONTH）不能早于构建月的上一个月：下载站只留最近两个月，
+# 再旧的话这份包新装的机器下不到 DB-IP。换钉见 RUNBOOK 第 20 章。PANDORA_BUILD_MONTH 只给桩测试固定「现在」。
+DBIP_MONTH="$(sed -n "s/^DBIP_MONTH='\([0-9]\{4\}-[0-9]\{2\}\)'\$/\1/p" "$ROOT/deploy/update-geoip.sh")"
+BUILD_MONTH="${PANDORA_BUILD_MONTH:-$(date -u +%Y-%m)}"
+if [[ ! "$DBIP_MONTH" =~ ^[0-9]{4}-[0-9]{2}$ ]] || [[ ! "$BUILD_MONTH" =~ ^[0-9]{4}-[0-9]{2}$ ]]; then
+  echo "读不出 deploy/update-geoip.sh 的 DBIP_MONTH（$DBIP_MONTH）或构建月（$BUILD_MONTH）" >&2
+  exit 1
+fi
+OLDEST_DBIP_MONTH="$(date -u -d "$BUILD_MONTH-01 -1 month" +%Y-%m)"
+if [[ "$DBIP_MONTH" < "$OLDEST_DBIP_MONTH" ]]; then
+  echo "DB-IP 钉的月份 $DBIP_MONTH 早于 $OLDEST_DBIP_MONTH：下载站只留最近两个月，这份包新装的机器下不到。先换钉（RUNBOOK 第 20 章）" >&2
+  exit 1
+fi
 
-# 面板前端经 go:embed 编进 pandora，必须先于 Go 构建同步进 web/{admin,portal}。
+resolve_geoip_source V4
+resolve_geoip_source V6
+ensure_geoip_cache V4
+ensure_geoip_cache V6
+
+# 面板前端经 go:embed 编进 pandora，必须先于 Go 构建同步进 web/{admin,customer}。
 command -v npm >/dev/null 2>&1 || {
   echo "missing npm (Node 22.12+): release binaries embed the panel frontend and must not ship its placeholder" >&2
   exit 1
@@ -228,18 +281,29 @@ command -v npm >/dev/null 2>&1 || {
 # frontend-embed 会覆盖入库的两个占位 index.html；脚本退出时（成功或失败）还原，工作区不留改动。
 # 只在这两个文件确实被 $ROOT 所在的仓库跟踪时还原（解包的源码树、或落在别的仓库里时跳过）。
 restore_web_placeholders() {
-  if git -C "$ROOT" ls-files --error-unmatch web/admin/index.html web/portal/index.html >/dev/null 2>&1; then
-    git -C "$ROOT" checkout -- web/admin/index.html web/portal/index.html || true
+  if git -C "$ROOT" ls-files --error-unmatch web/admin/index.html web/customer/index.html >/dev/null 2>&1; then
+    git -C "$ROOT" checkout -- web/admin/index.html web/customer/index.html || true
   fi
 }
 trap restore_web_placeholders EXIT
 PANDORA_RELEASE="$VERSION" make -C "$ROOT" frontend-embed
-for app in admin portal; do
+for app in admin customer; do
   if grep -q 'name="pandora-placeholder"' "$ROOT/web/$app/index.html"; then
     echo "web/$app still holds the placeholder entry after frontend-embed" >&2
     exit 1
   fi
 done
+
+# 迁移清单：用本机工具链跑一次 pandora migrate manifest（与二进制里内嵌的 SQL 同源、同一段代码，两架构相同），
+# 随包放成 deploy/MIGRATE-MANIFEST。install.sh 核对它与 bin/pandora 的输出一致，再拿来核库里已执行的迁移（RUNBOOK 第 23 章）
+echo "generating deploy/MIGRATE-MANIFEST"
+MIGRATE_MANIFEST="$(cd "$ROOT" && GOTOOLCHAIN="$PANEL_TOOLCHAIN" GOFLAGS='' CGO_ENABLED=0 \
+  go run -buildvcs=false -trimpath ./cmd/pandora migrate manifest)"
+if [ -z "$MIGRATE_MANIFEST" ] \
+  || grep -Evq '^[1-9][0-9]* [0-9]+_[A-Za-z0-9_.-]+\.sql [0-9a-f]{64}$' <<<"$MIGRATE_MANIFEST"; then
+  echo "pandora migrate manifest printed no manifest or a malformed one" >&2
+  exit 1
+fi
 
 for arch in amd64 arm64; do
   target="$OUT/pandora-panel_${VERSION}_linux_${arch}"
@@ -248,7 +312,7 @@ for arch in amd64 arm64; do
 
   echo "building linux/$arch pandora"
   (cd "$ROOT" && GOTOOLCHAIN="$PANEL_TOOLCHAIN" GOFLAGS='' CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
-    go build -buildvcs=false -trimpath -ldflags="-s -w -buildid=" \
+    go build -buildvcs=false -trimpath -ldflags="$PANEL_LDFLAGS" \
     -o "$target/bin/pandora" ./cmd/pandora)
   require_binary_toolchain "$PANEL_TOOLCHAIN" "$target/bin/pandora"
 
@@ -258,8 +322,9 @@ for arch in amd64 arm64; do
     cp -- "$PDND_STAGE/pdnd-manifest.json.sig" "$target/pdnd-dist/"
   fi
 
-  cp "$GEOIP_CACHE_FILE" "$target/geoip/ip2region_v4.xdb"
-  chmod 0644 "$target/geoip/ip2region_v4.xdb"
+  cp "$GEOIP_V4_CACHE_FILE" "$target/geoip/ip2region_v4.xdb"
+  cp "$GEOIP_V6_CACHE_FILE" "$target/geoip/ip2region_v6.xdb"
+  chmod 0644 "$target/geoip/ip2region_v4.xdb" "$target/geoip/ip2region_v6.xdb"
 
   for script in "${release_scripts[@]}"; do
     cp "$ROOT/deploy/$script" "$target/deploy/$script"
@@ -275,12 +340,14 @@ for arch in amd64 arm64; do
   amd64_digest="$(sha256sum "$target/pdnd-dist/pandora-native-linux-amd64" | awk '{print $1}')"
   arm64_digest="$(sha256sum "$target/pdnd-dist/pandora-native-linux-arm64" | awk '{print $1}')"
   geoip_digest="$(sha256sum "$target/geoip/ip2region_v4.xdb" | awk '{print $1}')"
+  geoip6_digest="$(sha256sum "$target/geoip/ip2region_v6.xdb" | awk '{print $1}')"
   {
     printf 'PANDORA_RELEASE_VERSION=%s\n' "$VERSION"
     printf 'PANDORA_BINARY_SHA256=%s\n' "$pandora_digest"
     printf 'PANDORA_NATIVE_ARTIFACT_AMD64_SHA256=%s\n' "$amd64_digest"
     printf 'PANDORA_NATIVE_ARTIFACT_ARM64_SHA256=%s\n' "$arm64_digest"
     printf 'PANDORA_GEOIP_V4_SHA256=%s\n' "$geoip_digest"
+    printf 'PANDORA_GEOIP_V6_SHA256=%s\n' "$geoip6_digest"
   } > "$target/deploy/release-artifact.env"
   chmod 0644 "$target/deploy/release-artifact.env"
 
@@ -289,8 +356,11 @@ for arch in amd64 arm64; do
     printf 'PANEL_GO_TOOLCHAIN=%s\n' "$PANEL_TOOLCHAIN"
     printf 'PDND_GO_TOOLCHAIN=%s\n' "$PDND_TOOLCHAIN"
     printf 'GEOIP_V4_URL=%s\n' "$GEOIP_V4_URL"
+    printf 'GEOIP_V6_URL=%s\n' "$GEOIP_V6_URL"
   } > "$target/deploy/BUILD-INFO"
   chmod 0644 "$target/deploy/BUILD-INFO"
+  printf '%s\n' "$MIGRATE_MANIFEST" > "$target/deploy/MIGRATE-MANIFEST"
+  chmod 0644 "$target/deploy/MIGRATE-MANIFEST"
 
   chmod 0755 "$target/bin/pandora" "$target/pdnd-dist/pandora-native-linux-amd64" "$target/pdnd-dist/pandora-native-linux-arm64"
   chmod 0644 "$target/pdnd-dist/pdnd-manifest.json"
@@ -339,6 +409,7 @@ for arch in amd64 arm64; do
   tar_release_data+=(
     "$target_base/deploy/release-artifact.env"
     "$target_base/deploy/BUILD-INFO"
+    "$target_base/deploy/MIGRATE-MANIFEST"
   )
   tar_release_units=()
   for unit in "${release_units[@]}"; do
@@ -364,7 +435,7 @@ for arch in amd64 arm64; do
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner --no-recursion \
     --mode=0755 -rf "$archive_tar" "$target_base/geoip"
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner \
-    --mode=0644 -rf "$archive_tar" "$target_base/geoip/ip2region_v4.xdb"
+    --mode=0644 -rf "$archive_tar" "$target_base/geoip/ip2region_v4.xdb" "$target_base/geoip/ip2region_v6.xdb"
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner --no-recursion \
     --mode=0755 -rf "$archive_tar" "$target_base/deploy" "$target_base/deploy/systemd"
   tar -C "$OUT" --owner=0 --group=0 --numeric-owner \

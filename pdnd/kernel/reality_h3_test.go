@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/tls"
+	"github.com/aegispanel/nodeagent/kernel/transport/xhttp"
 	"io"
 	"net"
 	"net/http"
@@ -44,11 +45,11 @@ func TestNativeRealityH3RoundTrip(t *testing.T) {
 	}
 	var shortID [8]byte
 	copy(shortID[:], []byte("pandora1"))
-	xhttpConfig, err := ParseXHTTPConfig(map[string]any{"path": "/xhttp", "mode": "stream-one"})
+	xhttpConfig, err := xhttp.ParseConfig(map[string]any{"path": "/xhttp", "mode": "stream-one"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	xhttp := XHTTPServer{Config: xhttpConfig, Handler: func(_ context.Context, session XHTTPSession) error {
+	xsrv := xhttp.Server{Config: xhttpConfig, Handler: func(_ context.Context, session xhttp.Session) error {
 		payload, err := io.ReadAll(session.Body)
 		if err != nil {
 			return err
@@ -56,7 +57,7 @@ func TestNativeRealityH3RoundTrip(t *testing.T) {
 		_, err = session.Writer.Write(payload)
 		return err
 	}}
-	h3Server, err := xhttp.ServeH3Reality(packet, RealityServerConfig{
+	h3Server, err := xsrv.ServeH3Reality(packet, RealityServerConfig{
 		Dest:        targetListener.Addr().String(),
 		ServerNames: map[string]bool{"localhost": true},
 		PrivateKey:  serverKey.Bytes(),

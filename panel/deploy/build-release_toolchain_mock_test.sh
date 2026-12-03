@@ -3,10 +3,11 @@
 # 在临时目录里放一份 build-release.sh 与桩 go / npm / tar / curl，实跑整条构建，验证：
 #   1. 正常构建产物与 release-artifact.env（5 键）、无 migrations/goose/旧二进制名；
 #   2. 所有 go build 带 GOTOOLCHAIN=go<panel|pdnd 版本>，BUILD-INFO 写两版本；
-#   3. curl 只调一次，缓存命中后不再下载；
+#   3. curl 每个库只调一次，缓存命中后不再下载；
 #   4–6. 摘要/只给 URL/工具链三种失败；
 #   7. 脚本静态禁词；
-#   8. pdnd 发布清单（摘要与二进制一致、serial 编进 pdnd）、只构建节点端、带外签名的复现核对。
+#   8. pdnd 发布清单（摘要与二进制一致、serial 编进 pdnd）、只构建节点端、带外签名的复现核对；
+#   1、2a 迁移清单 deploy/MIGRATE-MANIFEST（go run 生成、进 SHA256SUMS，格式不对拒绝出包）。
 set -euo pipefail
 
 DEPLOY="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,9 +29,9 @@ printf 'module example.test/panel\ngo %s\n' "$PANEL_TC_VERSION" >"$T/tree/panel/
 printf 'module example.test/pdnd\ngo %s\n' "$PDND_TC_VERSION" >"$T/tree/pdnd/go.mod"
 cat >"$T/tree/panel/Makefile" <<'MK'
 frontend-embed:
-	mkdir -p web/admin web/portal
+	mkdir -p web/admin web/customer
 	echo real > web/admin/index.html
-	echo real > web/portal/index.html
+	echo real > web/customer/index.html
 MK
 
 # 清单里 p7 尚未改名的文件：占位即可，测的是 build-release 拷贝与失败语义。
@@ -38,7 +39,7 @@ for f in nginx-pandora.conf logrotate-pandora RUNBOOK.md; do
   [ -f "$T/tree/panel/deploy/$f" ] || : >"$T/tree/panel/deploy/$f"
 done
 for u in pandora-backup.service pandora-backup.timer pandora-health.service pandora-health.timer \
-  pandora-tls-renew.service pandora-tls-renew.timer; do
+  pandora-tls-renew.service pandora-tls-renew.timer pandora-geoip.service pandora-geoip.timer; do
   [ -f "$T/tree/panel/deploy/systemd/$u" ] || : >"$T/tree/panel/deploy/systemd/$u"
 done
 
@@ -49,6 +50,8 @@ mkdir -p "$T/tree/panel/cmd/pandora" "$T/tree/pdnd"
 GEOIP_ENV=(
   "PANDORA_GEOIP_V4_URL=https://example.test/x.xdb"
   "PANDORA_GEOIP_V4_SHA256=$FAKE_XDB_SHA"
+  "PANDORA_GEOIP_V6_URL=https://example.test/x6.xdb"
+  "PANDORA_GEOIP_V6_SHA256=$FAKE_XDB_SHA"
 )
 
 cat >"$T/stub/go" <<'GO'
@@ -62,11 +65,28 @@ printf '%s|%s|GOTOOLCHAIN=%s\n' "$1" "$PWD" "${GOTOOLCHAIN-<unset>}" >>"$FAKE_GO
 case "$1" in
   env) [ "${2:-}" = GOVERSION ] && effective ;;
   version)
-    if [ -n "${2:-}" ]; then printf '%s: %s\n' "$2" "$(sed -n 's/^gobuild://p' "$2")"; else echo "go version $(effective) linux/amd64"; fi ;;
+    # go version [-m] <文件>：-m 时照真 go 多打 buildinfo，带过构建标签的有一行「\tbuild\t-tags=…」
+    if [ "${2:-}" = -m ]; then
+      printf '%s: %s\n\tpath\texample.test/cmd\n' "$3" "$(sed -n 's/^gobuild://p' "$3")"
+      tags="$(sed -n 's/^gotags://p' "$3")"
+      [ -z "$tags" ] || printf '\tbuild\t-tags=%s\n' "$tags"
+    elif [ -n "${2:-}" ]; then printf '%s: %s\n' "$2" "$(sed -n 's/^gobuild://p' "$2")"; else echo "go version $(effective) linux/amd64"; fi ;;
   build)
     out=""; prev=""
     for a in "$@"; do [ "$prev" = -o ] && out="$a"; prev="$a"; done
-    printf 'gobuild:%s\n' "${FAKE_GO_BUILD_TC:-$(effective)}" >"$out" ;;
+    printf 'gobuild:%s\n' "${FAKE_GO_BUILD_TC:-$(effective)}" >"$out"
+    # FAKE_GO_BUILD_TAGS 模拟 go env 文件里的 GOFLAGS=-tags=…：GOFLAGS='' 等于没设，go 会回落到它。
+    # FAKE_GO_TAGGED=panel|pdnd 只污染一种产物（面板是 bin/pandora，其余是节点端），两种各自都要被拒
+    case "${FAKE_GO_TAGGED:-all}:$out" in
+      all:* | panel:*/bin/pandora) tagged=1 ;;
+      pdnd:*/bin/pandora | panel:*) tagged=0 ;;
+      *) tagged=1 ;;
+    esac
+    [ -z "${FAKE_GO_BUILD_TAGS:-}" ] || [ "$tagged" = 0 ] || printf 'gotags:%s\n' "$FAKE_GO_BUILD_TAGS" >>"$out" ;;
+  run)
+    # 只有 go run ./cmd/pandora migrate manifest：FAKE_GO_RUN_HELP=1 时像不认识子命令的程序那样打印帮助、退 0
+    if [ "${FAKE_GO_RUN_HELP:-}" = 1 ]; then printf 'Usage:\n  pandora migrate [command]\n'
+    else printf '1 00001_base.sql %064d\n2 00002_next.sql %s\n' 0 "$(printf '%064d' 2 | tr 0 a)"; fi ;;
 esac
 exit 0
 GO
@@ -95,6 +115,8 @@ exit 0
 CURL
 chmod +x "$T/stub/go" "$T/stub/npm" "$T/stub/tar" "$T/stub/curl"
 
+# 构建月固定成 DB-IP 钉的月份：测试结果不随日历变；钉旧了的守卫在 7a 段单独测
+DBIP_MONTH="$(sed -n "s/^DBIP_MONTH='\(.*\)'$/\1/p" "$DEPLOY/update-geoip.sh")"
 run_build() {
   local keep_out=0
   if [ "${1:-}" = --keep-out ]; then keep_out=1; shift; fi
@@ -106,7 +128,7 @@ run_build() {
   : >"$T/goargs.log"
   env PATH="$T/stub:$PATH" FAKE_GO_LOG="$T/go.log" FAKE_CURL_LOG="$T/curl.log" \
     FAKE_GO_ARGS_LOG="$T/goargs.log" \
-    PANDORA_VERSION=toolchain-test PANDORA_BUILD_SERIAL=1792540800 GOTOOLCHAIN=local "$@" \
+    PANDORA_BUILD_MONTH="$DBIP_MONTH" PANDORA_VERSION=toolchain-test PANDORA_BUILD_SERIAL=1792540800 PANDORA_COMMIT=0123456789abcdef0123456789abcdef01234567 GOTOOLCHAIN=local "$@" \
     bash "$T/tree/panel/deploy/build-release.sh" "$T/out" >"$T/stdout" 2>"$T/stderr"
 }
 
@@ -118,20 +140,21 @@ assert_release_tree() {
   [ -f "$root/pdnd-dist/pandora-native-linux-amd64" ] || fail "missing amd64 native ($arch)"
   [ -f "$root/pdnd-dist/pandora-native-linux-arm64" ] || fail "missing arm64 native ($arch)"
   [ -f "$root/geoip/ip2region_v4.xdb" ] || fail "missing geoip ($arch)"
+  [ -f "$root/geoip/ip2region_v6.xdb" ] || fail "missing geoip v6 ($arch)"
   [ -f "$root/deploy/release-artifact.env" ] || fail "missing release-artifact.env ($arch)"
   [ -f "$root/deploy/BUILD-INFO" ] || fail "missing BUILD-INFO ($arch)"
   grep -qx 'PANDORA_RELEASE_VERSION=toolchain-test' "$root/deploy/release-artifact.env" || fail "release version ($arch)"
   for key in PANDORA_BINARY_SHA256 PANDORA_NATIVE_ARTIFACT_AMD64_SHA256 \
-    PANDORA_NATIVE_ARTIFACT_ARM64_SHA256 PANDORA_GEOIP_V4_SHA256; do
+    PANDORA_NATIVE_ARTIFACT_ARM64_SHA256 PANDORA_GEOIP_V4_SHA256 PANDORA_GEOIP_V6_SHA256; do
     grep -q "^${key}=" "$root/deploy/release-artifact.env" || fail "missing $key ($arch)"
   done
   local n_units
   n_units="$(find "$root/deploy/systemd" -maxdepth 1 -type f | wc -l | tr -d ' ')"
-  [ "$n_units" = 8 ] || fail "expected 8 systemd units ($arch), got $n_units"
+  [ "$n_units" = 10 ] || fail "expected 10 systemd units ($arch), got $n_units"
   local script
   for script in install.sh install-lib.sh public-base-url.sh platform.sh admin-url.sh bootstrap.sh \
     render-nginx.sh backup-postgres.sh verify-backup.sh restore-postgres.sh healthcheck.sh \
-    edge-tls.sh update-cloudflare-realip.sh pg-revive.sh psql.sh; do
+    edge-tls.sh update-cloudflare-realip.sh update-geoip.sh pg-revive.sh psql.sh; do
     [ -f "$root/deploy/$script" ] || fail "missing deploy/$script ($arch)"
   done
   for script in configure-app-role.sql nginx-pandora.conf postgresql-pandora.conf logrotate-pandora \
@@ -142,6 +165,7 @@ assert_release_tree() {
   find "$root" -name goose -print -quit | grep -q . && fail "goose must not exist ($arch)"
   find "$root" -name 'aegis-*' -print -quit | grep -q . && fail "aegis-named file must not exist ($arch)"
   grep -q 'geoip/ip2region_v4.xdb' "$root/SHA256SUMS" || fail "SHA256SUMS missing geoip line ($arch)"
+  grep -q 'geoip/ip2region_v6.xdb' "$root/SHA256SUMS" || fail "SHA256SUMS missing geoip v6 line ($arch)"
   [ -f "$root/pdnd-dist/pdnd-manifest.json" ] || fail "missing pdnd-manifest.json ($arch)"
   local amd64_sha arm64_sha
   amd64_sha="$(sha256sum "$root/pdnd-dist/pandora-native-linux-amd64" | awk '{print $1}')"
@@ -154,6 +178,10 @@ assert_release_tree() {
   grep -Fq '"version": "toolchain-test",' "$root/pdnd-dist/pdnd-manifest.json" || fail "manifest version ($arch)"
   grep -Fq '"schema": 1,' "$root/pdnd-dist/pdnd-manifest.json" || fail "manifest schema ($arch)"
   grep -q 'pdnd-dist/pdnd-manifest.json' "$root/SHA256SUMS" || fail "SHA256SUMS missing manifest ($arch)"
+  # 迁移清单：go run 出来的原样进包、进 SHA256SUMS
+  [ "$(cat "$root/deploy/MIGRATE-MANIFEST")" = "$(printf '1 00001_base.sql %064d\n2 00002_next.sql %s' 0 "$(printf '%064d' 2 | tr 0 a)")" ] \
+    || fail "deploy/MIGRATE-MANIFEST content ($arch): $(cat "$root/deploy/MIGRATE-MANIFEST")"
+  grep -q ' deploy/MIGRATE-MANIFEST$' "$root/SHA256SUMS" || fail "SHA256SUMS missing MIGRATE-MANIFEST ($arch)"
 }
 
 # --- 1. 正常构建 ---
@@ -163,7 +191,7 @@ assert_release_tree arm64
 
 panel_tc="go$PANEL_TC_VERSION"
 pdnd_tc="go$PDND_TC_VERSION"
-mutating="$(grep -E '^build\|' "$T/go.log")"
+mutating="$(grep -E '^(build|run)\|' "$T/go.log")"
 [ -n "$mutating" ] || fail 'the stub go was never asked to build'
 bad="$(grep -Ev "GOTOOLCHAIN=(${panel_tc}|${pdnd_tc})\$" <<<"$mutating" || true)"
 [ -z "$bad" ] || fail "go invoked without a pinned toolchain:\n$bad"
@@ -171,6 +199,8 @@ grep -E '^build\|.*/tree/pdnd\|' "$T/go.log" | grep -vq "GOTOOLCHAIN=${pdnd_tc}\
 grep -qE '^build\|.*/tree/pdnd\|' "$T/go.log" || fail 'pdnd was never built'
 grep -E '^build\|' "$T/go.log" | grep -v '/tree/pdnd|' | grep -vq "GOTOOLCHAIN=${panel_tc}\$" && fail 'a panel build did not use the panel go.mod toolchain'
 [ "$(grep -c '^build|.*/tree/panel|' "$T/go.log")" -eq 2 ] || fail 'expected two panel pandora builds (amd64+arm64)'
+[ "$(grep -c '^run|.*/tree/panel|' "$T/go.log")" -eq 1 ] || fail 'expected one go run for the migrate manifest'
+grep -q '/tree/panel|run -buildvcs=false -trimpath ./cmd/pandora migrate manifest$' "$T/goargs.log" || fail 'migrate manifest not generated from ./cmd/pandora'
 info="$T/out/pandora-panel_toolchain-test_linux_amd64/deploy/BUILD-INFO"
 grep -qx "PANEL_GO_TOOLCHAIN=$panel_tc" "$info" && grep -qx "PDND_GO_TOOLCHAIN=$pdnd_tc" "$info" || fail "BUILD-INFO content: $(cat "$info")"
 
@@ -184,12 +214,22 @@ cmp -s "$T/out/pandora-panel_toolchain-test_linux_amd64/pdnd-dist/pdnd-manifest.
 pdnd_builds="$(grep -E '/tree/pdnd\|build ' "$T/goargs.log" || true)"
 [ "$(grep -c . <<<"$pdnd_builds")" = 2 ] || fail "expected two pdnd builds in goargs.log, got: $pdnd_builds"
 grep -vq -- '-X main.buildSerial=1792540800' <<<"$pdnd_builds" && fail 'pdnd build missing buildSerial ldflag'
+# 面板两次构建都带版本号与提交号（批 8.3：-buildvcs=false 下诊断摘要的「版本」「构建提交」靠它们）
+panel_builds="$(grep -E '/tree/panel\|build .*cmd/pandora' "$T/goargs.log" || true)"
+[ "$(grep -c . <<<"$panel_builds")" = 2 ] || fail "expected two panel builds in goargs.log, got: $panel_builds"
+grep -vq -- '-X example.test/panel/internal/app.buildVersion=toolchain-test' <<<"$panel_builds" && fail 'panel build missing buildVersion ldflag'
+grep -vq -- '-X example.test/panel/internal/app.buildCommit=0123456789abcdef0123456789abcdef01234567' <<<"$panel_builds" && fail 'panel build missing buildCommit ldflag'
 
-# --- 3. curl 只一次；再构建命中缓存 ---
+# --- 2a. 迁移清单生成不出来（程序不认识 manifest 子命令、打印帮助退 0）：拒绝出包 ---
+if run_build FAKE_GO_RUN_HELP=1 "${GEOIP_ENV[@]}"; then fail 'a malformed migrate manifest was accepted'; fi
+grep -q 'malformed' "$T/stderr" || fail "manifest message missing: $(cat "$T/stderr")"
+run_build "${GEOIP_ENV[@]}" || { cat "$T/stderr" >&2; fail 'rebuild after 2a failed'; }
+
+# --- 3. curl 每个库一次（v4、v6 共两次）；再构建命中缓存 ---
 curl_calls="$(wc -l <"$T/curl.log" | tr -d ' ')"
-[ "$curl_calls" = 1 ] || fail "expected one curl call, got $curl_calls"
+[ "$curl_calls" = 2 ] || fail "expected two curl calls (v4, v6), got $curl_calls"
 run_build --keep-out "${GEOIP_ENV[@]}" || fail 'cached rebuild failed'
-[ "$(wc -l <"$T/curl.log" | tr -d ' ')" = 1 ] || fail 'curl must not run again when cache hits'
+[ "$(wc -l <"$T/curl.log" | tr -d ' ')" = 2 ] || fail 'curl must not run again when cache hits'
 
 # --- 4. 摘要对不上 ---
 rm -rf "$T/out"
@@ -214,6 +254,13 @@ grep -q 'Go toolchain mismatch' "$T/stderr" || fail "mismatch message missing: $
 
 if run_build FAKE_GO_BUILD_TC=go1.20.0 "${GEOIP_ENV[@]}"; then fail 'wrong binary Go version was accepted'; fi
 grep -q 'was built with' "$T/stderr" || fail "binary mismatch message missing: $(cat "$T/stderr")"
+
+# 发布包不许带构建标签：GOFLAGS='' 在 Go 看来等于没设，会回落到 go env 文件里的 GOFLAGS（如 -tags=dev，带上就把 /__dev 发出去了）
+# 面板、节点端分别单独受污染，各自都要被拒（只测两种一起污染时，先构建的节点端先失败，掩盖面板没被核）
+if run_build FAKE_GO_BUILD_TAGS=dev FAKE_GO_TAGGED=panel "${GEOIP_ENV[@]}"; then fail 'panel binary built with -tags=dev was accepted'; fi
+grep -q 'bin/pandora was built with build tags' "$T/stderr" || fail "panel build tags message missing: $(cat "$T/stderr")"
+if run_build FAKE_GO_BUILD_TAGS=dev FAKE_GO_TAGGED=pdnd "${GEOIP_ENV[@]}"; then fail 'pdnd binary built with -tags=dev was accepted'; fi
+grep -q 'pdnd-dist/pandora-native-linux-[a-z0-9]* was built with build tags' "$T/stderr" || fail "pdnd build tags message missing: $(cat "$T/stderr")"
 
 printf 'module example.test/panel\ngo 1.26\n' >"$T/tree/panel/go.mod"
 if run_build "${GEOIP_ENV[@]}"; then fail 'go directive without patch was accepted'; fi
@@ -268,6 +315,13 @@ grep -q '不能在' "$T/stderr" || fail "in-place signature message missing: $(c
 if run_build "${GEOIP_ENV[@]}" PANDORA_BUILD_SERIAL=abc; then
   fail 'non-numeric BUILD_SERIAL was accepted'
 fi
+
+# --- 7a. DB-IP 钉的月份早于构建月的上一个月：拒绝出包；正好是上一个月照常出 ---
+next2="$(date -u -d "$DBIP_MONTH-01 +2 month" +%Y-%m)"
+next1="$(date -u -d "$DBIP_MONTH-01 +1 month" +%Y-%m)"
+if run_build "${GEOIP_ENV[@]}" PANDORA_BUILD_MONTH="$next2"; then fail 'stale DBIP_MONTH was accepted'; fi
+grep -q '下载站只留最近两个月' "$T/stderr" || fail 'stale DBIP_MONTH error does not explain why'
+run_build "${GEOIP_ENV[@]}" PANDORA_BUILD_MONTH="$next1" || { cat "$T/stderr" >&2; fail 'DBIP_MONTH of the previous month was rejected'; }
 
 # --- 7. 静态禁词 ---
 for word in aegis goose PREBUILT migrations; do

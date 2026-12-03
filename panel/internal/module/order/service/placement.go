@@ -102,6 +102,7 @@ func placementOf(kind string, c candidate) Placement {
 		PlanName:       c.PlanName,
 		State:          c.State,
 		PeriodEnd:      &end,
+		Permanent:      c.Sub.Permanent,
 		TrafficUsed:    c.TrafficUsed,
 		TrafficCap:     c.TrafficCap,
 	}
@@ -221,7 +222,7 @@ func newPeriodEnd(op Placement, now time.Time, p subsvc.PriceSnapshot) time.Time
 		if op.PeriodEnd != nil {
 			oldEnd = *op.PeriodEnd
 		}
-		return subsvc.StackEnd(oldEnd, now, p)
+		return subsvc.StackEnd(oldEnd, op.Permanent, now, p)
 	}
 	if op.Kind == PlacementRenew && op.State == subsvc.StateLive && op.PeriodEnd != nil && op.PeriodEnd.After(now) {
 		return subsvc.PeriodEndFor(*op.PeriodEnd, p)

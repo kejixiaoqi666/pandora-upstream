@@ -34,7 +34,8 @@ import (
 //     空闲阻塞读只拿一份 2KB 小缓冲，读满了才换池里的 32KB 大缓冲，读短了还回去。
 //   - 每搬一块就把字节数原子加到调用方给的计数器上，上报周期随时可取增量。
 //   - 一个方向正常结束（EOF）：把半关闭传给对端，另一方向进入「单向收尾」，
-//     空闲超过 HalfCloseTimeout（默认 1 秒）即收尾；任一方向出错：立刻关两端。
+//     空闲超过 HalfCloseTimeout（默认 1 秒；承载实现 HalfCloseFloor 时取较大者）即收尾；
+//     任一方向出错：立刻关两端。
 //   - 两个方向都开着时，空闲超过 IdleTimeout（默认 30 分钟）回收。两个值与 Xray
 //     的 uplinkOnly/downlinkOnly、connIdle 同一含义。
 
@@ -43,6 +44,8 @@ import (
 var (
 	relayIdleTimeout      atomic.Int64
 	relayHalfCloseTimeout atomic.Int64
+	// relaySpliceSwitches 数转发改走 splice 的方向数（测试据此确认零拷贝路径真的被用上）。
+	relaySpliceSwitches atomic.Int64
 )
 
 const (
@@ -111,10 +114,33 @@ func (s *SplitStream) Read(p []byte) (int, error)  { return s.R.Read(p) }
 func (s *SplitStream) Write(p []byte) (int, error) { return s.W.Write(p) }
 func (s *SplitStream) Close() error                { return s.C.Close() }
 
+// HalfCloseFloor 由「自带重传、一次丢包恢复就可能停顿超过进程收尾时间」的承载实现
+// （Fraw 走 SCTP，最小重传超时 1 秒，与默认单向收尾相同）：单向收尾取它与进程设置的
+// 较大者，还在重传恢复的方向不会被当成空闲截断。它只放宽收尾时间，不取消收尾。
+type HalfCloseFloor interface {
+	HalfCloseFloor() time.Duration
+}
+
+func halfCloseFloor(s RelayStream) time.Duration {
+	if f, ok := s.(HalfCloseFloor); ok {
+		return f.HalfCloseFloor()
+	}
+	return 0
+}
+
 // TransparentConn 由「不缓冲、不改字节」的透明包装实现（出站租约连接等），
 // 转发据此取到底下的裸 TCP，走无缓冲等待。会缓冲的包装（TLS、bufio）不能实现它。
 type TransparentConn interface {
 	TransparentConn() net.Conn
+}
+
+// DirectStream 由「中途可能变成裸 TCP 透传」的连接实现（Vision 直通）：某个方向
+// 已经直通、且这一侧没有残留的已缓冲字节时交出底层连接，否则返回 nil。两端都是
+// 裸 TCP 时转发改用 splice（Linux），字节不再经过用户态。每搬一块查一次，所以
+// 切换可以发生在转发中途。
+type DirectStream interface {
+	DirectRead() net.Conn
+	DirectWrite() net.Conn
 }
 
 // Relay 在 client 与 upstream 之间双向转发，直到两个方向都结束，返回上下行字节数。
@@ -164,6 +190,7 @@ type relayState struct {
 
 func newRelayState(client, upstream RelayStream, opt RelayOptions) *relayState {
 	idle, halfClose := RelayTimeouts()
+	halfClose = max(halfClose, halfCloseFloor(client), halfCloseFloor(upstream))
 	r := &relayState{client: client, upstream: upstream, opt: opt, idle: idle, halfClose: halfClose}
 	if opt.Limiter != nil {
 		// 只有限速时才需要：令牌桶的等待要能被收尾打断，否则低速用户被踢、
@@ -275,10 +302,39 @@ func (r *relayState) recoverPanic() {
 
 // copy 把 src 搬到 dst，返回字节数与非 EOF 的错误。
 func (r *relayState) copy(dst io.Writer, src io.Reader, counter *atomic.Int64) (int64, error) {
+	if d, s := r.spliceEnds(dst, src); d != nil {
+		return r.copySplice(d, s, counter)
+	}
 	if rc := rawConnOf(src); rc != nil {
-		return r.copyRaw(dst, rc, counter)
+		return r.copyRaw(dst, src, rc, counter)
 	}
 	return r.copyAdaptive(dst, src, counter)
+}
+
+// spliceEnds 判断这一方向两端此刻是不是都是裸 TCP：是就返回两端，转发改用 splice。
+// 源或目标是 DirectStream 时以它交出的底层连接为准（没直通、有残留字节时为 nil）。
+func (r *relayState) spliceEnds(dst io.Writer, src io.Reader) (d, s *net.TCPConn) {
+	if !spliceSupported {
+		return nil, nil
+	}
+	var sc, dc net.Conn
+	if ds, ok := src.(DirectStream); ok {
+		sc = ds.DirectRead()
+	} else {
+		sc, _ = src.(net.Conn)
+	}
+	if s = tcpConnOf(sc); s == nil {
+		return nil, nil
+	}
+	if ds, ok := dst.(DirectStream); ok {
+		dc = ds.DirectWrite()
+	} else {
+		dc, _ = dst.(net.Conn)
+	}
+	if d = tcpConnOf(dc); d == nil {
+		return nil, nil
+	}
+	return d, s
 }
 
 // emit 写出一块：限速、写、计数、记活动时间。
@@ -345,6 +401,12 @@ func (r *relayState) copyAdaptive(dst io.Writer, src io.Reader, counter *atomic.
 			}
 			return written, readErr
 		}
+		// 源刚刚切成了裸 TCP 透传（Vision 直通）且两端都是裸 TCP：改用 splice。
+		// 此刻 buf 里没有未交出的字节，切换不丢数据。
+		if d, s := r.spliceEnds(dst, src); d != nil {
+			n, err := r.copySplice(d, s, counter)
+			return written + n, err
+		}
 		switch {
 		case big == nil && nr == len(buf):
 			big = getBigBuf()
@@ -362,16 +424,26 @@ func rawConnOf(src io.Reader) rawReader {
 	if !rawCopySupported {
 		return nil
 	}
+	c, _ := src.(net.Conn)
+	tc := tcpConnOf(c)
+	if tc == nil {
+		return nil
+	}
+	rc, err := tc.SyscallConn()
+	if err != nil {
+		return nil
+	}
+	return rc
+}
+
+// tcpConnOf 穿过透明包装取裸 TCP 连接；不是裸 TCP（TLS、bufio 等有状态的包装）返回 nil。
+func tcpConnOf(c net.Conn) *net.TCPConn {
 	for depth := 0; depth < 8; depth++ {
-		switch v := src.(type) {
+		switch v := c.(type) {
 		case *net.TCPConn:
-			rc, err := v.SyscallConn()
-			if err != nil {
-				return nil
-			}
-			return rc
+			return v
 		case TransparentConn:
-			src = v.TransparentConn()
+			c = v.TransparentConn()
 		default:
 			return nil
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/testkit"
 )
@@ -20,31 +21,40 @@ import (
 // fakeUpgradeSessions 实现 SessionControl，供升级下发与前置检查。
 type fakeUpgradeSessions struct {
 	mu     sync.Mutex
-	info   map[uuid.UUID]SessionUpgradeInfo
+	info   map[uuid.UUID]fleetsvc.SessionUpgradeInfo
 	refuse map[uuid.UUID]bool
 	sent   []struct {
 		serverID uuid.UUID
-		cmd      UpgradeCommand
+		cmd      fleetsvc.UpgradeCommand
 	}
 }
 
 func newFakeUpgradeSessions() *fakeUpgradeSessions {
 	return &fakeUpgradeSessions{
-		info:   make(map[uuid.UUID]SessionUpgradeInfo),
+		info:   make(map[uuid.UUID]fleetsvc.SessionUpgradeInfo),
 		refuse: make(map[uuid.UUID]bool),
 	}
 }
 
-func (f *fakeUpgradeSessions) Tombstone(serverID uuid.UUID, reason string) {}
+func (f *fakeUpgradeSessions) Tombstone(serverID uuid.UUID, reason string)                     {}
+func (f *fakeUpgradeSessions) TombstoneInstance(serverID, instanceID uuid.UUID, reason string) {}
 
-func (f *fakeUpgradeSessions) UpgradeInfo(serverID uuid.UUID) (SessionUpgradeInfo, bool) {
+func (f *fakeUpgradeSessions) UpgradeInfo(serverID uuid.UUID) (fleetsvc.SessionUpgradeInfo, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	inf, ok := f.info[serverID]
 	return inf, ok
 }
 
-func (f *fakeUpgradeSessions) SendUpgrade(serverID uuid.UUID, cmd UpgradeCommand) bool {
+func (f *fakeUpgradeSessions) Transports(uuid.UUID) map[uuid.UUID]string { return nil }
+func (f *fakeUpgradeSessions) TransportFacts(uuid.UUID) map[uuid.UUID]SessionTransportFacts {
+	return nil
+}
+
+func (f *fakeUpgradeSessions) RenegotiateAccess(bool) {}
+func (f *fakeUpgradeSessions) ConfigChanged()         {}
+
+func (f *fakeUpgradeSessions) SendUpgrade(serverID uuid.UUID, cmd fleetsvc.UpgradeCommand) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.refuse[serverID] {
@@ -55,12 +65,12 @@ func (f *fakeUpgradeSessions) SendUpgrade(serverID uuid.UUID, cmd UpgradeCommand
 	}
 	f.sent = append(f.sent, struct {
 		serverID uuid.UUID
-		cmd      UpgradeCommand
+		cmd      fleetsvc.UpgradeCommand
 	}{serverID, cmd})
 	return true
 }
 
-func (f *fakeUpgradeSessions) setOnline(serverID uuid.UUID, inf SessionUpgradeInfo) {
+func (f *fakeUpgradeSessions) setOnline(serverID uuid.UUID, inf fleetsvc.SessionUpgradeInfo) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.info[serverID] = inf
@@ -74,32 +84,32 @@ func (f *fakeUpgradeSessions) setRefuse(serverID uuid.UUID) {
 
 func (f *fakeUpgradeSessions) commands() []struct {
 	serverID uuid.UUID
-	cmd      UpgradeCommand
+	cmd      fleetsvc.UpgradeCommand
 } {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]struct {
 		serverID uuid.UUID
-		cmd      UpgradeCommand
+		cmd      fleetsvc.UpgradeCommand
 	}{}, f.sent...)
 }
 
-func upgradeOnlineInfo() SessionUpgradeInfo {
-	return SessionUpgradeInfo{UpgradeV1: true, BuildSerial: 1, Arch: "amd64"}
+func upgradeOnlineInfo() fleetsvc.SessionUpgradeInfo {
+	return fleetsvc.SessionUpgradeInfo{UpgradeV1: true, BuildSerial: 1, Arch: "amd64"}
 }
 
 // upgradeDist 写入双架构发布包并装配分发；返回 amd64 摘要。
-func upgradeDist(t *testing.T, svc *Service) string {
+func upgradeDist(t *testing.T, svc *fleetsvc.Service) string {
 	t.Helper()
 	dir := t.TempDir()
 	amd64 := []byte("fake-amd64-" + t.Name())
 	arm64 := []byte("fake-arm64-" + t.Name())
 	sha := distSum(amd64)
 	writeDist(t, dir, map[string][]byte{
-		PdndArtifactAMD64: amd64,
-		PdndArtifactARM64: arm64,
-		PdndManifestFile:  twoArchManifest(amd64, arm64),
-		PdndSignatureFile: validSig(),
+		fleetsvc.PdndArtifactAMD64: amd64,
+		fleetsvc.PdndArtifactARM64: arm64,
+		fleetsvc.PdndManifestFile:  twoArchManifest(amd64, arm64),
+		fleetsvc.PdndSignatureFile: validSig(),
 	})
 	svc.UsePdndDist(dir, "https://panel.example.test")
 	return sha
@@ -127,7 +137,7 @@ func TestRequestUpgradesCreatesAndDispatches(t *testing.T) {
 	e, ctx := newInvEnvCommitted(t)
 	sess := newFakeUpgradeSessions()
 	e.svc.UseSessions(sess)
-	amd64SHA := upgradeDist(t, e.svc)
+	amd64SHA := upgradeDist(t, e.fleet)
 
 	a := e.readyServer(t, ctx, "upg-a")
 	b := e.readyServer(t, ctx, "upg-b")
@@ -138,7 +148,7 @@ func TestRequestUpgradesCreatesAndDispatches(t *testing.T) {
 	sess.setRefuse(c.ID)
 
 	missing := uuid.New()
-	batch, err := e.svc.RequestUpgrades(ctx, []uuid.UUID{a.ID, b.ID, missing, a.ID, c.ID})
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{a.ID, b.ID, missing, a.ID, c.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,10 +170,10 @@ func TestRequestUpgradesCreatesAndDispatches(t *testing.T) {
 	if !batch.Results[1].OK {
 		t.Fatalf("B: %+v", batch.Results[1])
 	}
-	if batch.Results[2].OK || batch.Results[2].Reason != UpgradeBlockNotFound {
+	if batch.Results[2].OK || batch.Results[2].Reason != fleetsvc.UpgradeBlockNotFound {
 		t.Fatalf("missing: %+v", batch.Results[2])
 	}
-	if batch.Results[3].OK || batch.Results[3].Reason != UpgradeBlockNotConnected {
+	if batch.Results[3].OK || batch.Results[3].Reason != fleetsvc.UpgradeBlockNotConnected {
 		t.Fatalf("C: %+v", batch.Results[3])
 	}
 
@@ -176,7 +186,7 @@ func TestRequestUpgradesCreatesAndDispatches(t *testing.T) {
 		Scan(&cStatus, &cReason, &cFinished); err != nil {
 		t.Fatal(err)
 	}
-	if cStatus.String != UpgradeFailed || cReason.String != UpgradeBlockNotConnected || !cFinished.Valid {
+	if cStatus.String != fleetsvc.UpgradeFailed || cReason.String != fleetsvc.UpgradeBlockNotConnected || !cFinished.Valid {
 		t.Fatalf("C 行: status=%s reason=%s finished=%v", cStatus.String, cReason.String, cFinished.Valid)
 	}
 
@@ -191,11 +201,11 @@ func TestRequestUpgradesCreatesAndDispatches(t *testing.T) {
 		if sc.cmd.JobID != jobA {
 			t.Fatalf("JobID %v want %v", sc.cmd.JobID, jobA)
 		}
-		wantURL := "https://panel.example.test/pdnd/bin/" + PdndArtifactAMD64
+		wantURL := "https://panel.example.test/pdnd/bin/" + fleetsvc.PdndArtifactAMD64
 		if sc.cmd.BinaryURL != wantURL {
 			t.Fatalf("BinaryURL=%q", sc.cmd.BinaryURL)
 		}
-		if sc.cmd.ConfirmWithinSec != UpgradeConfirmWithinSec {
+		if sc.cmd.ConfirmWithinSec != fleetsvc.UpgradeConfirmWithinSec {
 			t.Fatalf("ConfirmWithinSec=%d", sc.cmd.ConfirmWithinSec)
 		}
 		if len(sc.cmd.Manifest) == 0 || len(sc.cmd.Signature) == 0 {
@@ -206,11 +216,11 @@ func TestRequestUpgradesCreatesAndDispatches(t *testing.T) {
 		t.Fatal("未下发 A 的命令")
 	}
 
-	batch2, err := e.svc.RequestUpgrades(ctx, []uuid.UUID{a.ID})
+	batch2, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{a.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if batch2.Results[0].OK || batch2.Results[0].Reason != UpgradeBlockInProgress {
+	if batch2.Results[0].OK || batch2.Results[0].Reason != fleetsvc.UpgradeBlockInProgress {
 		t.Fatalf("二次 A: %+v", batch2.Results[0])
 	}
 	if upgradeOpenCount(t, e, ctx, a.ID) != 1 {
@@ -238,20 +248,20 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 	sess := newFakeUpgradeSessions()
 	e.svc.UseSessions(sess)
 
-	_, err := e.svc.RequestUpgrades(ctx, []uuid.UUID{uuid.New()})
+	_, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{uuid.New()})
 	_ = invWantCode(t, err, errs.Unavailable)
 
-	upgradeDist(t, e.svc)
+	upgradeDist(t, e.fleet)
 
 	a := e.readyServer(t, ctx, "pre-a")
 	b := e.readyServer(t, ctx, "pre-b")
-	sess.setOnline(b.ID, SessionUpgradeInfo{UpgradeV1: false, BuildSerial: 1, Arch: "amd64"})
+	sess.setOnline(b.ID, fleetsvc.SessionUpgradeInfo{UpgradeV1: false, BuildSerial: 1, Arch: "amd64"})
 
-	batch, err := e.svc.RequestUpgrades(ctx, []uuid.UUID{a.ID})
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{a.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if batch.Results[0].OK || batch.Results[0].Reason != UpgradeBlockNotConnected {
+	if batch.Results[0].OK || batch.Results[0].Reason != fleetsvc.UpgradeBlockNotConnected {
 		t.Fatalf("A 不在线: %+v", batch.Results[0])
 	}
 	var nA int
@@ -262,15 +272,15 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 		t.Fatal("A 不应有升级行")
 	}
 
-	batch, err = e.svc.RequestUpgrades(ctx, []uuid.UUID{b.ID})
+	batch, err = e.fleet.RequestUpgrades(ctx, []uuid.UUID{b.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if batch.Results[0].OK || batch.Results[0].Reason != UpgradeBlockNoSupport {
+	if batch.Results[0].OK || batch.Results[0].Reason != fleetsvc.UpgradeBlockNoSupport {
 		t.Fatalf("B: %+v", batch.Results[0])
 	}
 
-	_, err = e.svc.RequestUpgrades(ctx, nil)
+	_, err = e.fleet.RequestUpgrades(ctx, nil)
 	if ee := invWantCode(t, err, errs.ValidationFailed); ee.Fields["server_ids"] == "" {
 		t.Fatal("应有 server_ids 字段")
 	}
@@ -279,17 +289,17 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 	for i := range many {
 		many[i] = uuid.New()
 	}
-	_, err = e.svc.RequestUpgrades(ctx, many)
+	_, err = e.fleet.RequestUpgrades(ctx, many)
 	_ = invWantCode(t, err, errs.ValidationFailed)
 
 	dir := t.TempDir()
 	amd64 := []byte("manifest-only")
 	writeDist(t, dir, map[string][]byte{
-		PdndManifestFile:  twoArchManifest(amd64, []byte("arm")),
-		PdndArtifactAMD64: amd64,
+		fleetsvc.PdndManifestFile:  twoArchManifest(amd64, []byte("arm")),
+		fleetsvc.PdndArtifactAMD64: amd64,
 	})
-	e.svc.UsePdndDist(dir, "https://panel.example.test")
-	_, err = e.svc.RequestUpgrades(ctx, []uuid.UUID{b.ID})
+	e.fleet.UsePdndDist(dir, "https://panel.example.test")
+	_, err = e.fleet.RequestUpgrades(ctx, []uuid.UUID{b.ID})
 	if err == nil {
 		t.Fatal("缺签名应失败")
 	}
@@ -305,7 +315,7 @@ func TestRequestUpgradesPreconditions(t *testing.T) {
 func requestOneUpgrade(t *testing.T, e *invEnv, ctx context.Context, sess *fakeUpgradeSessions, serverID uuid.UUID) {
 	t.Helper()
 	sess.setOnline(serverID, upgradeOnlineInfo())
-	batch, err := e.svc.RequestUpgrades(ctx, []uuid.UUID{serverID})
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{serverID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +331,7 @@ func TestRecordUpgradeReportTransitions(t *testing.T) {
 
 	a := e.readyServer(t, ctx, "rpt-a")
 	b := e.readyServer(t, ctx, "rpt-b")
-	upgradeDist(t, e.svc)
+	upgradeDist(t, e.fleet)
 	requestOneUpgrade(t, e, ctx, sess, a.ID)
 	requestOneUpgrade(t, e, ctx, sess, b.ID)
 
@@ -334,7 +344,7 @@ func TestRecordUpgradeReportTransitions(t *testing.T) {
 	}
 
 	now := time.Now()
-	if err := e.svc.RecordUpgradeReport(ctx, a.ID, UpgradeReport{JobID: jobA, Phase: UpgradePhaseStaged}, now); err != nil {
+	if err := e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{JobID: jobA, Phase: fleetsvc.UpgradePhaseStaged}, now); err != nil {
 		t.Fatal(err)
 	}
 	var st string
@@ -342,21 +352,21 @@ func TestRecordUpgradeReportTransitions(t *testing.T) {
 	if err := e.row(ctx, `SELECT status, staged_at FROM server_upgrades WHERE id = ?`, jobA).Scan(&st, &stagedAt); err != nil {
 		t.Fatal(err)
 	}
-	if st != UpgradeStaged || !stagedAt.Valid {
+	if st != fleetsvc.UpgradeStaged || !stagedAt.Valid {
 		t.Fatalf("staged: %s %v", st, stagedAt.Valid)
 	}
 
-	if err := e.svc.RecordUpgradeReport(ctx, a.ID, UpgradeReport{JobID: jobA, Phase: UpgradePhaseStaged}, now.Add(time.Second)); err != nil {
+	if err := e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{JobID: jobA, Phase: fleetsvc.UpgradePhaseStaged}, now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.row(ctx, `SELECT status FROM server_upgrades WHERE id = ?`, jobA).Scan(&st); err != nil || st != UpgradeStaged {
+	if err := e.row(ctx, `SELECT status FROM server_upgrades WHERE id = ?`, jobA).Scan(&st); err != nil || st != fleetsvc.UpgradeStaged {
 		t.Fatalf("重复 staged: %s err=%v", st, err)
 	}
 
 	if err := e.svc.RecordHello(ctx, a.ID, Hello{BinarySHA256: targetSHA}, now.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.row(ctx, `SELECT status FROM server_upgrades WHERE id = ?`, jobA).Scan(&st); err != nil || st != UpgradeSucceeded {
+	if err := e.row(ctx, `SELECT status FROM server_upgrades WHERE id = ?`, jobA).Scan(&st); err != nil || st != fleetsvc.UpgradeSucceeded {
 		t.Fatalf("hello 对账 succeeded: %s", st)
 	}
 
@@ -366,13 +376,13 @@ func TestRecordUpgradeReportTransitions(t *testing.T) {
 	}
 	requestOneUpgrade(t, e, ctx, sess, a.ID)
 	jobA2 := upgradeJobID(t, e, ctx, a.ID)
-	if err := e.svc.RecordUpgradeReport(ctx, a.ID, UpgradeReport{
-		JobID: jobA2, Phase: UpgradePhaseStaged,
+	if err := e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{
+		JobID: jobA2, Phase: fleetsvc.UpgradePhaseStaged,
 	}, now.Add(3*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.RecordUpgradeReport(ctx, a.ID, UpgradeReport{
-		JobID: jobA2, Phase: UpgradePhaseRolledBack, ReasonCode: "confirm_timeout",
+	if err := e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{
+		JobID: jobA2, Phase: fleetsvc.UpgradePhaseRolledBack, ReasonCode: "confirm_timeout",
 	}, now.Add(4*time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +390,7 @@ func TestRecordUpgradeReportTransitions(t *testing.T) {
 	if err := e.row(ctx, `SELECT status, reason_code FROM server_upgrades WHERE id = ?`, jobA2).Scan(&st, &reason); err != nil {
 		t.Fatal(err)
 	}
-	if st != UpgradeRolledBack || reason.String != "confirm_timeout" {
+	if st != fleetsvc.UpgradeRolledBack || reason.String != "confirm_timeout" {
 		t.Fatalf("rolled_back: %s %s", st, reason.String)
 	}
 
@@ -393,21 +403,21 @@ func TestRecordUpgradeReportTransitions(t *testing.T) {
 	if err := e.svc.RecordHello(ctx, a.ID, Hello{BinarySHA256: targetSHA}, now.Add(5*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.RecordUpgradeReport(ctx, a.ID, UpgradeReport{
-		JobID: jobA3, Phase: UpgradePhaseFailed, ReasonCode: "rollback_failed",
+	if err := e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{
+		JobID: jobA3, Phase: fleetsvc.UpgradePhaseFailed, ReasonCode: "rollback_failed",
 	}, now.Add(6*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.row(ctx, `SELECT status, reason_code FROM server_upgrades WHERE id = ?`, jobA3).Scan(&st, &reason); err != nil {
 		t.Fatal(err)
 	}
-	if st != UpgradeFailed || reason.String != "rollback_failed" {
+	if st != fleetsvc.UpgradeFailed || reason.String != "rollback_failed" {
 		t.Fatalf("succeeded 之后的 rollback_failed: %s %s", st, reason.String)
 	}
 
 	detail := strings.Repeat("x", 2000)
-	if err := e.svc.RecordUpgradeReport(ctx, b.ID, UpgradeReport{
-		JobID: jobB, Phase: UpgradePhaseFailed, ReasonCode: "", Detail: detail,
+	if err := e.svc.RecordUpgradeReport(ctx, b.ID, fleetsvc.UpgradeReport{
+		JobID: jobB, Phase: fleetsvc.UpgradePhaseFailed, ReasonCode: "", Detail: detail,
 	}, now); err != nil {
 		t.Fatal(err)
 	}
@@ -416,13 +426,13 @@ func TestRecordUpgradeReportTransitions(t *testing.T) {
 		Scan(&st, &reason, &detailLen); err != nil {
 		t.Fatal(err)
 	}
-	if st != UpgradeFailed || reason.String != "unknown" || detailLen > 1024 {
+	if st != fleetsvc.UpgradeFailed || reason.String != "unknown" || detailLen > 1024 {
 		t.Fatalf("failed B: %s %s len=%d", st, reason.String, detailLen)
 	}
 
 	beforeA, beforeB := jobA3, jobB
-	_ = e.svc.RecordUpgradeReport(ctx, a.ID, UpgradeReport{JobID: uuid.Nil, Phase: UpgradePhaseFailed}, now)
-	_ = e.svc.RecordUpgradeReport(ctx, b.ID, UpgradeReport{JobID: jobA3, Phase: UpgradePhaseFailed}, now)
+	_ = e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{JobID: uuid.Nil, Phase: fleetsvc.UpgradePhaseFailed}, now)
+	_ = e.svc.RecordUpgradeReport(ctx, b.ID, fleetsvc.UpgradeReport{JobID: jobA3, Phase: fleetsvc.UpgradePhaseFailed}, now)
 	if upgradeJobID(t, e, ctx, a.ID) != beforeA {
 		t.Fatal("Nil JobID 不应改行")
 	}
@@ -437,7 +447,7 @@ func TestWatchUpgradesTimesOut(t *testing.T) {
 	e.svc.UseSessions(sess)
 
 	a := e.readyServer(t, ctx, "watch-a")
-	upgradeDist(t, e.svc)
+	upgradeDist(t, e.fleet)
 	requestOneUpgrade(t, e, ctx, sess, a.ID)
 
 	if err := e.exec(ctx, `UPDATE server_upgrades SET created_at = now() - interval '1 hour', deadline_at = now() - interval '1 minute' WHERE server_id = ?`, a.ID); err != nil {
@@ -456,16 +466,16 @@ func TestWatchUpgradesTimesOut(t *testing.T) {
 	if err := e.row(ctx, `SELECT status, finished_at FROM server_upgrades WHERE server_id = ?`, a.ID).Scan(&st, &finished); err != nil {
 		t.Fatal(err)
 	}
-	if st != UpgradeTimedOut || !finished.Valid {
+	if st != fleetsvc.UpgradeTimedOut || !finished.Valid {
 		t.Fatalf("timeout: %s finished=%v", st, finished.Valid)
 	}
 
-	if err := e.svc.RecordUpgradeReport(ctx, a.ID, UpgradeReport{
-		JobID: upgradeJobID(t, e, ctx, a.ID), Phase: UpgradePhaseRolledBack, ReasonCode: "confirm_timeout",
+	if err := e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{
+		JobID: upgradeJobID(t, e, ctx, a.ID), Phase: fleetsvc.UpgradePhaseRolledBack, ReasonCode: "confirm_timeout",
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.row(ctx, `SELECT status FROM server_upgrades WHERE server_id = ?`, a.ID).Scan(&st); err != nil || st != UpgradeRolledBack {
+	if err := e.row(ctx, `SELECT status FROM server_upgrades WHERE server_id = ?`, a.ID).Scan(&st); err != nil || st != fleetsvc.UpgradeRolledBack {
 		t.Fatalf("超时后 rolled_back: %s", st)
 	}
 }
@@ -477,7 +487,7 @@ func TestUpgradeSucceedsAfterTimeoutOnlyLatest(t *testing.T) {
 	e.svc.UseSessions(sess)
 
 	a := e.readyServer(t, ctx, "late-a")
-	upgradeDist(t, e.svc)
+	upgradeDist(t, e.fleet)
 	requestOneUpgrade(t, e, ctx, sess, a.ID)
 	first := upgradeJobID(t, e, ctx, a.ID)
 	if err := e.exec(ctx, `UPDATE server_upgrades SET created_at = now() - interval '2 hour', deadline_at = now() - interval '1 hour' WHERE id = ?`, first); err != nil {
@@ -512,7 +522,7 @@ func TestUpgradeSucceedsAfterTimeoutOnlyLatest(t *testing.T) {
 	if err := e.row(ctx, `SELECT status FROM server_upgrades WHERE id = ?`, second).Scan(&st2); err != nil {
 		t.Fatal(err)
 	}
-	if st1 != UpgradeTimedOut || st2 != UpgradeSucceeded {
+	if st1 != fleetsvc.UpgradeTimedOut || st2 != fleetsvc.UpgradeSucceeded {
 		t.Fatalf("更早的应仍超时、最近的应改判成功：%s %s", st1, st2)
 	}
 }
@@ -521,7 +531,7 @@ func TestServerUpgradeViewsInList(t *testing.T) {
 	e, ctx := newInvEnvCommitted(t)
 	sess := newFakeUpgradeSessions()
 	e.svc.UseSessions(sess)
-	upgradeDist(t, e.svc)
+	upgradeDist(t, e.fleet)
 
 	a := e.readyServer(t, ctx, "list-a")
 	b := e.readyServer(t, ctx, "list-b")
@@ -531,9 +541,9 @@ func TestServerUpgradeViewsInList(t *testing.T) {
 	requestOneUpgrade(t, e, ctx, sess, a.ID)
 	jobA := upgradeJobID(t, e, ctx, a.ID)
 	now := time.Now()
-	_ = e.svc.RecordUpgradeReport(ctx, a.ID, UpgradeReport{JobID: jobA, Phase: UpgradePhaseStaged}, now)
-	_ = e.svc.RecordUpgradeReport(ctx, a.ID, UpgradeReport{
-		JobID: jobA, Phase: UpgradePhaseRolledBack, ReasonCode: "confirm_timeout",
+	_ = e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{JobID: jobA, Phase: fleetsvc.UpgradePhaseStaged}, now)
+	_ = e.svc.RecordUpgradeReport(ctx, a.ID, fleetsvc.UpgradeReport{
+		JobID: jobA, Phase: fleetsvc.UpgradePhaseRolledBack, ReasonCode: "confirm_timeout",
 	}, now)
 
 	sess.setOnline(b.ID, upgradeOnlineInfo())
@@ -556,7 +566,7 @@ func TestServerUpgradeViewsInList(t *testing.T) {
 	if srvA == nil || srvB == nil || srvC == nil {
 		t.Fatal("列表缺服务器")
 	}
-	if srvA.LastUpgrade == nil || srvA.LastUpgrade.Status != UpgradeRolledBack {
+	if srvA.LastUpgrade == nil || srvA.LastUpgrade.Status != fleetsvc.UpgradeRolledBack {
 		t.Fatalf("A LastUpgrade: %+v", srvA.LastUpgrade)
 	}
 	if !srvA.Upgrade.Available {
@@ -568,7 +578,7 @@ func TestServerUpgradeViewsInList(t *testing.T) {
 	if srvB.Upgrade.TargetVersion != "v2026.10.21" || !srvB.Upgrade.Available {
 		t.Fatalf("B Upgrade: %+v", srvB.Upgrade)
 	}
-	if srvC.Upgrade.Reason != UpgradeBlockNotConnected {
+	if srvC.Upgrade.Reason != fleetsvc.UpgradeBlockNotConnected {
 		t.Fatalf("C: %+v", srvC.Upgrade)
 	}
 }
@@ -617,5 +627,29 @@ func TestServerUpgradesConstraints(t *testing.T) {
 	}
 	if testkit.SQLState(err) != "23514" {
 		t.Fatalf("deadline_order: %q %v", testkit.SQLState(err), err)
+	}
+}
+
+// 没就绪的服务器经 node 实现的 Servers 端口报给 fleet，判成 not_ready（在线、协商了升级也不行）。
+func TestRequestUpgradesNotReadyViaPort(t *testing.T) {
+	e, ctx := newInvEnvCommitted(t)
+	sess := newFakeUpgradeSessions()
+	e.svc.UseSessions(sess)
+	upgradeDist(t, e.fleet)
+
+	s := e.server(t, ctx, "nr-a")
+	if s.Status == ServerReady {
+		t.Fatalf("夹具应建未就绪的服务器，得到 %s", s.Status)
+	}
+	sess.setOnline(s.ID, upgradeOnlineInfo())
+	batch, err := e.fleet.RequestUpgrades(ctx, []uuid.UUID{s.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if batch.Results[0].OK || batch.Results[0].Reason != fleetsvc.UpgradeBlockNotReady {
+		t.Fatalf("未就绪: %+v", batch.Results[0])
+	}
+	if n := upgradeOpenCount(t, e, ctx, s.ID); n != 0 {
+		t.Fatalf("未就绪不该建任务，未结束任务 %d 条", n)
 	}
 }

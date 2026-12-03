@@ -48,7 +48,7 @@ func TestNodePortClaimReleasedOnRetire(t *testing.T) {
 	e, ctx := newInvEnv(t)
 	srv := e.server(t, ctx, "ports-c")
 	first := e.ssNode(t, ctx, srv.ID, "ss-1", 20003)
-	if _, err := e.svc.RetireNode(ctx, first.ID, first.RowVersion, ""); err != nil {
+	if _, err := e.svc.retireNodeForTest(ctx, first.ID, first.RowVersion, ""); err != nil {
 		t.Fatal(err)
 	}
 	e.ssNode(t, ctx, srv.ID, "ss-2", 20003)

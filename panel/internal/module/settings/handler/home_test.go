@@ -74,20 +74,6 @@ func TestGetHomeOK(t *testing.T) {
 	}
 }
 
-func TestSetHomeRequiresReauth(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	fake := &fakeHome{home: service.Home{Enabled: true, FAQ: []service.HomeFAQ{}}}
-	h := New(fake)
-	e := gin.New()
-	e.Use(httpx.Errors())
-	h.RegisterAdmin(e.Group("/v1"), testKit(h))
-
-	rec := do(e, http.MethodPost, "/v1/settings/home", `{"intro":"x"}`, map[string]string{"X-Test-Auth": "1"})
-	if rec.Code != http.StatusForbidden || errCode(t, rec) != "reauth_required" {
-		t.Fatalf("status %d code %s", rec.Code, errCode(t, rec))
-	}
-}
-
 func TestSetHomePartialUpdate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fake := &fakeHome{home: service.Home{Enabled: true, FAQ: []service.HomeFAQ{}}}
@@ -96,8 +82,7 @@ func TestSetHomePartialUpdate(t *testing.T) {
 	e.Use(httpx.Errors())
 	h.RegisterAdmin(e.Group("/v1"), testKit(h))
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 
 	body := `{"intro":"欢迎光临虚构加速","faq":[{"q":"能试用吗？","a":"可以"}]}`
@@ -127,8 +112,7 @@ func TestSetHomeUnknownField(t *testing.T) {
 	e.Use(httpx.Errors())
 	h.RegisterAdmin(e.Group("/v1"), testKit(h))
 	hdrs := map[string]string{
-		"X-Test-Auth":   "1",
-		"X-Test-Reauth": "1",
+		"X-Test-Auth": "1",
 	}
 
 	rec := do(e, http.MethodPost, "/v1/settings/home", `{"x":1}`, hdrs)

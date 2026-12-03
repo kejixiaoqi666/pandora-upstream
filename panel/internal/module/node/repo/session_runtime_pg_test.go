@@ -43,7 +43,7 @@ func TestUpdateNodeRuntimesReasonNodeScoped(t *testing.T) {
 	for i, s := range steps {
 		at := base.Add(time.Duration(i) * time.Minute)
 		ref := s.ref
-		ids, err := r.UpdateNodeRuntimes(ctx, sS, []NodeRuntimeRow{
+		ids, err := updateNodeRuntimes(ctx, r, sS, []NodeRuntimeRow{
 			{NodeID: n1, Status: "degraded", Reason: sessStr(s.reason), ReasonNodeID: &ref},
 		}, at)
 		if err != nil {
@@ -99,7 +99,7 @@ func TestUpdateNodeRuntimesCertState(t *testing.T) {
 		CertErrorDetail: sessStr("detail"),
 		CertNextAttempt: &next1,
 	}
-	ids, err := r.UpdateNodeRuntimes(ctx, srv, []NodeRuntimeRow{row}, at1)
+	ids, err := updateNodeRuntimes(ctx, r, srv, []NodeRuntimeRow{row}, at1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestUpdateNodeRuntimesCertState(t *testing.T) {
 	assertNodeCert(t, d, ctx, nodeID, true, &at1)
 
 	at2 := time.Date(2026, 4, 1, 11, 0, 0, 0, time.UTC)
-	ids, err = r.UpdateNodeRuntimes(ctx, srv, []NodeRuntimeRow{row}, at2)
+	ids, err = updateNodeRuntimes(ctx, r, srv, []NodeRuntimeRow{row}, at2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestUpdateNodeRuntimesCertState(t *testing.T) {
 	at3 := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
 	row2 := row
 	row2.CertNextAttempt = &next2
-	ids, err = r.UpdateNodeRuntimes(ctx, srv, []NodeRuntimeRow{row2}, at3)
+	ids, err = updateNodeRuntimes(ctx, r, srv, []NodeRuntimeRow{row2}, at3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestUpdateNodeRuntimesCertState(t *testing.T) {
 
 	at4 := time.Date(2026, 4, 1, 13, 0, 0, 0, time.UTC)
 	empty := NodeRuntimeRow{NodeID: nodeID, Status: "running"}
-	ids, err = r.UpdateNodeRuntimes(ctx, srv, []NodeRuntimeRow{empty}, at4)
+	ids, err = updateNodeRuntimes(ctx, r, srv, []NodeRuntimeRow{empty}, at4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,4 +150,70 @@ func TestUpdateNodeRuntimesCertState(t *testing.T) {
 		t.Fatalf("证书全空: %v", ids)
 	}
 	assertNodeCert(t, d, ctx, nodeID, false, nil)
+}
+
+func TestUpdateNodeRuntimesRealityTarget(t *testing.T) {
+	d := testkit.DB(t)
+	ctx := testkit.TxCtx(t, d)
+	r := New(d)
+
+	srv := sessInsertServer(t, d, ctx)
+	nodeID := sessInsertNode(t, d, ctx, srv)
+
+	checked := time.Date(2026, 4, 2, 9, 0, 0, 0, time.UTC)
+	tls13, hybrid, h2 := true, false, true
+	group, ms := int32(29), int32(87)
+	row := NodeRuntimeRow{
+		NodeID: nodeID, Status: "running",
+		RealityCheckedAt: &checked, RealityTLS13: &tls13, RealityHybridOK: &hybrid, RealityGroup: &group,
+		RealityH2: &h2, RealityHandshakeMS: &ms,
+	}
+	readReality := func() (at *time.Time, code *string, g *int) {
+		t.Helper()
+		if err := d.Conn(ctx).Raw(`SELECT reality_checked_at, reality_error_code, reality_group FROM nodes WHERE id = ?`, nodeID).
+			Row().Scan(&at, &code, &g); err != nil {
+			t.Fatal(err)
+		}
+		return at, code, g
+	}
+
+	at1 := time.Date(2026, 4, 2, 9, 0, 30, 0, time.UTC)
+	ids, err := updateNodeRuntimes(ctx, r, srv, []NodeRuntimeRow{row}, at1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at, code, g := readReality(); len(ids) != 1 || at == nil || !at.Equal(checked) || code != nil || g == nil || *g != 29 {
+		t.Fatalf("自测结果没写对: ids=%v at=%v code=%v group=%v", ids, at, code, g)
+	}
+
+	// 同一次检测的结果每拍心跳都带：不重写
+	ids, err = updateNodeRuntimes(ctx, r, srv, []NodeRuntimeRow{row}, at1.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 0 {
+		t.Fatalf("同一次检测不该重写: %v", ids)
+	}
+
+	// 新一轮检测失败：写原因码
+	checked2 := checked.Add(6 * time.Hour)
+	failed := row
+	failed.RealityCheckedAt = &checked2
+	failed.RealityErrorCode = sessStr("timeout")
+	ids, err = updateNodeRuntimes(ctx, r, srv, []NodeRuntimeRow{failed}, checked2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at, code, _ := readReality(); len(ids) != 1 || at == nil || !at.Equal(checked2) || code == nil || *code != "timeout" {
+		t.Fatalf("失败结果没写对: ids=%v at=%v code=%v", ids, at, code)
+	}
+
+	// 心跳不再带（入站换成非 REALITY）：清空
+	ids, err = updateNodeRuntimes(ctx, r, srv, []NodeRuntimeRow{{NodeID: nodeID, Status: "running"}}, checked2.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at, code, g := readReality(); len(ids) != 1 || at != nil || code != nil || g != nil {
+		t.Fatalf("应清空: ids=%v at=%v code=%v group=%v", ids, at, code, g)
+	}
 }

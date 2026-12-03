@@ -12,7 +12,11 @@ import (
 
 // listProviders 列出后台支付渠道卡片。
 func (h *Handler) listProviders(c *gin.Context) {
-	rows, err := h.svc.ListProviders(c.Request.Context())
+	list := h.svc.ListProviders
+	if c.Query("deleted") == "1" {
+		list = h.svc.DeletedProviders
+	}
+	rows, err := list(c.Request.Context())
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -63,6 +67,32 @@ func (h *Handler) createProvider(c *gin.Context) {
 		return
 	}
 	httpx.Created(c, providerWriteFrom(res))
+}
+
+// testProvider 测试渠道连通：请求体 {} 用已保存的配置，{"settings": {...}} 用表单里还没保存的值（形状同 PUT）。
+func (h *Handler) testProvider(c *gin.Context) {
+	var req testProviderRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	var in *service.ProviderSettings
+	if req.Settings != nil {
+		s, err := req.Settings.settings()
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		in = &s
+	}
+	res, err := h.svc.TestProvider(c.Request.Context(), c.Param("code"), in)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, testProviderResponse{
+		OK: res.OK, LatencyMS: res.Latency.Milliseconds(), GatewayMessage: res.GatewayMessage, Reason: res.Reason,
+	})
 }
 
 // updateProvider 编辑支付渠道配置。
@@ -170,5 +200,62 @@ func (h *Handler) putPaymentSettings(c *gin.Context) {
 		NotifyBaseURL: st.NotifyBaseURL,
 		EffectiveBase: st.EffectiveBase,
 		SiteURL:       st.SiteURL,
+	})
+}
+
+// reorderProviders 调整渠道显示顺序（收银台与后台列表同序）。
+func (h *Handler) reorderProviders(c *gin.Context) {
+	var req reorderProvidersRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if err := h.svc.ReorderProviders(c.Request.Context(), req.Codes); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, toggleProviderResponse{OK: true})
+}
+
+// markLateRefunded 把挂账案标记为渠道已原路退款：冲销挂账分录，不转入余额。
+func (h *Handler) markLateRefunded(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, errs.New(errs.NotFound))
+		return
+	}
+	var req applyLatePaymentRequest
+	if err := httpx.BindJSON(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	txnID, err := h.svc.MarkLateRefunded(c.Request.Context(), id, req.Reason)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, applyLatePaymentResponse{LedgerTxnID: txnID.String()})
+}
+
+// deleteProvider 删除支付渠道：没用过的物理删除，用过的软删并停收新单（在途回调照常入账）；线下收款回 409。
+func (h *Handler) deleteProvider(c *gin.Context) {
+	mode, err := h.svc.DeleteProvider(c.Request.Context(), c.Param("code"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, providerDeletedResponse{Deleted: true, Mode: mode})
+}
+
+// providerDeletePreview 对应 GET /v1/payment-providers/:code/delete-preview：只读，不改任何数据。
+func (h *Handler) providerDeletePreview(c *gin.Context) {
+	p, err := h.svc.PreviewDeleteProvider(c.Request.Context(), c.Param("code"))
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.OK(c, providerDeletePreviewResponse{
+		Mode: p.Mode, Intents: p.Intents, PendingIntents: p.PendingIntents, Payments: p.Payments, Events: p.Events,
+		Blocked: p.Blocked, Reason: p.Reason, Fix: p.Fix,
 	})
 }

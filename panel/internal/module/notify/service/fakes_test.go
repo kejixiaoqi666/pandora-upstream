@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"sync"
 	"testing"
+	"time"
 
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
@@ -29,6 +30,8 @@ type fakeSettings struct {
 	reg      settingssvc.Registration
 	site     settingssvc.Site
 	emailOff bool
+	// 「防御告警发 Telegram」开关关着
+	defenseTgOff bool
 	// siteURL 是 SiteURL 的返回值（与真 settings 同形：以 / 结尾；空 = 没配）
 	siteURL string
 
@@ -73,6 +76,9 @@ func (f *fakeSettings) SiteURL(context.Context) string { return f.siteURL }
 func (f *fakeSettings) SwitchEnabled(_ context.Context, code string) (bool, error) {
 	if code == settingssvc.SwitchNotifyEmail {
 		return !f.emailOff, nil
+	}
+	if code == settingssvc.SwitchNotifyDefenseTelegram {
+		return !f.defenseTgOff, nil
 	}
 	return true, nil
 }
@@ -124,11 +130,16 @@ type fakeSender struct {
 	sent []Message
 	cfgs []SMTPConfig
 	errs []error
+	// delay 模拟慢的 SMTP；lastEnd 是最近一次发送结束的时刻
+	delay   time.Duration
+	lastEnd time.Time
 }
 
 func (f *fakeSender) Send(_ context.Context, cfg SMTPConfig, m Message) error {
+	time.Sleep(f.delay)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer func() { f.lastEnd = time.Now() }()
 	f.sent = append(f.sent, m)
 	f.cfgs = append(f.cfgs, cfg)
 	if len(f.errs) > 0 {

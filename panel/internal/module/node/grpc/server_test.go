@@ -18,7 +18,9 @@ import (
 	"testing"
 	"time"
 
+	fleetsvc "github.com/aegispanel/aegis/internal/module/fleet/service"
 	"github.com/aegispanel/aegis/internal/module/node/service"
+	"github.com/aegispanel/aegis/internal/module/node/wire"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
 	"github.com/aegispanel/aegis/internal/pkg/reqid"
@@ -77,7 +79,8 @@ func (c *testCA) Certificate() *x509.Certificate {
 	return c.cert
 }
 
-func (c *testCA) IssueServerCert(host string, now time.Time) (*tls.Certificate, error) {
+func (c *testCA) IssueServerCert(hosts []string, now time.Time) (*tls.Certificate, error) {
+	host := hosts[0]
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -126,7 +129,7 @@ func (c *testCA) clientCert(t *testing.T, serverID uuid.UUID) tls.Certificate {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(service.ServerSPIFFEID(serverID))
+	u, err := url.Parse(fleetsvc.ServerSPIFFEID(serverID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,11 +180,11 @@ type fakeAuthorizer struct {
 	calls    int
 }
 
-func (f *fakeAuthorizer) AuthorizeSession(ctx context.Context, serverID uuid.UUID, certSerial *big.Int) error {
+func (f *fakeAuthorizer) AuthorizeInstance(ctx context.Context, serverID uuid.UUID, certSerial *big.Int) (uuid.UUID, error) {
 	f.calls++
 	f.serverID = serverID
 	f.serial = certSerial
-	return f.err
+	return serverID, f.err
 }
 
 type fakeControl struct {
@@ -193,12 +196,12 @@ type fakeControl struct {
 
 func (f *fakeControl) Session(stream grpc.BidiStreamingServer[nodev1.SessionRequest, nodev1.SessionResponse]) error {
 	f.calls++
-	f.serverID, _ = ServerIDFrom(stream.Context())
+	f.serverID, _ = wire.ServerIDFrom(stream.Context())
 	f.reqID = reqid.From(stream.Context())
 	return nil
 }
 
-func startServer(t *testing.T, enr enroller, auth sessionAuthorizer, ctrl nodev1.ControlServiceServer, limiter *ratelimit.Limiter) (*bufconn.Listener, *testCA) {
+func startServer(t *testing.T, enr wire.Enroller, auth wire.Authorizer, ctrl nodev1.ControlServiceServer, limiter *ratelimit.Limiter) (*bufconn.Listener, *testCA) {
 	t.Helper()
 	ca := newTestCA(t)
 	lis := bufconn.Listen(bufSize)
@@ -258,7 +261,7 @@ func verifyPinnedChain(certs []*x509.Certificate, host, fp string) error {
 	}
 	var ca *x509.Certificate
 	for _, c := range certs {
-		if c.IsCA && service.SPKIFingerprint(c) == fp {
+		if c.IsCA && fleetsvc.SPKIFingerprint(c) == fp {
 			ca = c
 			break
 		}
@@ -329,7 +332,7 @@ func TestEnrollWrongFingerprintRejected(t *testing.T) {
 		t.Fatal("expected error")
 	}
 	if enr.calls != 0 {
-		t.Fatalf("enroller calls=%d", enr.calls)
+		t.Fatalf("wire.Enroller calls=%d", enr.calls)
 	}
 	_ = ca
 }

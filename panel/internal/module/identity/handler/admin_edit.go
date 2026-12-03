@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"encoding/json"
 	"strings"
 
+	"github.com/aegispanel/aegis/internal/module/identity/service"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/httpx"
 	"github.com/gin-gonic/gin"
@@ -23,11 +25,11 @@ type admDeleteUserRequest struct {
 	Reason string `json:"reason" binding:"max=1000"`
 }
 
-// admBulkBanRequest 筛选字段与批量预览相同，内嵌 bulkFilterRequest。
+// admBulkBanRequest 的 filter 与批量预览相同。
 type admBulkBanRequest struct {
-	bulkFilterRequest
-	ExpectedTotal int64  `json:"expected_total" binding:"min=0"`
-	Reason        string `json:"reason" binding:"max=1000"`
+	Filter        json.RawMessage `json:"filter"`
+	ExpectedTotal int64           `json:"expected_total" binding:"min=0"`
+	Reason        string          `json:"reason" binding:"max=1000"`
 }
 
 type admSetEmailResponse struct {
@@ -116,7 +118,7 @@ func (h *Handler) bulkBan(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	f, err := req.toFilter()
+	f, err := service.ParseUserFilter(req.Filter)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

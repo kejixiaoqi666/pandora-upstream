@@ -126,10 +126,69 @@
   transform: translateX(2px);
 }
 
+/* 常用操作：4 列 × 2 行，格间一条细线 */
+.quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.qa {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.qa:nth-child(4n) {
+  border-right: 0;
+}
+
+.qa:nth-last-child(-n + 4) {
+  border-bottom: 0;
+}
+
+.qa:hover {
+  background: var(--surface-2);
+}
+
+.qaIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.qaText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qaTitle {
+  font-size: 14px;
+  font-weight: var(--fw-medium);
+}
+
+.qaHint {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
 /* 今天 */
 .kpis {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .kp {
@@ -185,16 +244,44 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .kp:nth-child(2) {
+  .kp:nth-child(2),
+  .kp:nth-child(4),
+  .kp:nth-child(5) {
     border-right: 0;
   }
 
-  .kp:nth-child(-n + 2) {
+  .kp:nth-child(-n + 4) {
     border-bottom: 1px solid var(--border);
+  }
+
+  .kp:nth-child(5) {
+    grid-column: 1 / -1;
   }
 
   .two {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 959px) {
+  .quick {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .qa:nth-child(4n) {
+    border-right: 1px solid var(--border);
+  }
+
+  .qa:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .qa:nth-last-child(-n + 4) {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .qa:nth-last-child(-n + 2) {
+    border-bottom: 0;
   }
 }
 
@@ -230,4 +317,30 @@
   .v {
     font-size: 19px;
   }
+}
+
+/* 「要处理」分节标题右侧的「巡检明细」：与分节里的箭头链接同样式，是按钮（打开抽屉） */
+.extraBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.extraBtn:hover {
+  color: var(--text);
+}
+
+.extraBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-tag);
 }

@@ -13,8 +13,9 @@ name: Panel frontend smoke
 on:
   workflow_dispatch:
   push:
-    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
-    branches-ignore: ["dependabot/**"]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
+    branches: [dev, main, feat/ui-redesign]
     paths:
       - "panel/internal/**"
       - "panel/cmd/**"
@@ -39,6 +40,7 @@ on:
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
   pull_request:
     paths:
@@ -65,11 +67,12 @@ on:
       - "panel/deploy/run-smoke-stack.sh"
       - ".github/workflows/panel-smoke.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
       - "!**/*.md"
 
-# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+# 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/feat/ui-redesign') && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -100,13 +103,20 @@ jobs:
             pdnd/go.sum
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: panel/frontend/package-lock.json
+          node-version: 26
+          # v5 起有 packageManager 字段时会自动开缓存，这里显式关掉，缓存由下一步管
+          package-manager-cache: false
           # Pro 图标包（@hugeicons-pro）走私有源：setup-node 写 .npmrc，令牌只在装依赖的步骤经 NODE_AUTH_TOKEN 传入
           registry-url: https://npm.collectui.pro/
           scope: '@hugeicons-pro'
-      # pandora serve 嵌入真前端产物（同 make frontend-embed，发布包也这么做）：门户在 public、后台在 admin 根上，
+      # npm 的下载缓存走 branch-cache（只有 branch-cache/writers 里种类含 npm 的分支写）；setup-node 自带的缓存每个 PR 都会各写一份，所以关掉
+      - uses: ./.github/actions/branch-cache
+        with:
+          kind: npm
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('panel/frontend/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-${{ runner.arch }}-
+      # pandora serve 嵌入真前端产物（同 make frontend-embed，发布包也这么做）：用户端在 public、后台在 admin 根上，
       # frontend-embed 里 npm ci 装好的 node_modules 下面的种子、vitest、Playwright 接着用。
       # 浏览器测试点的就是它。仓库里只有占位页，所以必须在起栈编译 pandora 之前构建
       - name: Embed the real frontend
@@ -119,7 +129,7 @@ jobs:
         run: |
           # 占位页还在就说明同步没生效，app_test 会退回只查入口的宽松分支。
           # 不写成 `! grep`：bash -e 对取反命令不生效，非末行的 `! grep` 命中也不会让步骤失败
-          if grep -l pandora-placeholder web/admin/index.html web/portal/index.html; then
+          if grep -l pandora-placeholder web/admin/index.html web/customer/index.html; then
             echo "placeholder entry still embedded after frontend-embed" >&2
             exit 1
           fi
@@ -127,7 +137,7 @@ jobs:
       - name: Start the stack
         id: stack
         run: bash panel/deploy/run-smoke-stack.sh up panel "$RUNNER_TEMP/smoke"
-      # 种子经后台与门户接口造数；节点由种子拉起的 nodesim 走 gRPC 接入并上报
+      # 种子经后台与用户端接口造数；节点由种子拉起的 nodesim 走 gRPC 接入并上报
       - name: Seed through pandora
         run: node panel/frontend/tests/smoke/seed.ts "$RUNNER_TEMP/smoke"
       # 冒烟自己的 tsconfig：页面模块会连带 .tsx，node 侧那份没开 jsx
@@ -148,9 +158,10 @@ jobs:
         if: always() && steps.stack.outcome == 'success'
         working-directory: panel/frontend
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
+      - uses: ./.github/actions/branch-cache
         if: always() && steps.stack.outcome == 'success'
         with:
+          kind: playwright
           path: ~/.cache/ms-playwright
           key: playwright-chromium-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Browser purchase paths (Playwright, headless Chromium)

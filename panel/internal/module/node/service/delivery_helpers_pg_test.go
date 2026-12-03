@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,12 +19,14 @@ import (
 	auditsvc "github.com/aegispanel/aegis/internal/module/audit/service"
 	catalogrepo "github.com/aegispanel/aegis/internal/module/catalog/repo"
 	catalogsvc "github.com/aegispanel/aegis/internal/module/catalog/service"
+	fleetrepo "github.com/aegispanel/aegis/internal/module/fleet/repo"
 	identityrepo "github.com/aegispanel/aegis/internal/module/identity/repo"
 	identitysvc "github.com/aegispanel/aegis/internal/module/identity/service"
 	"github.com/aegispanel/aegis/internal/module/node/repo"
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
 	subrepo "github.com/aegispanel/aegis/internal/module/subscription/repo"
 	subsvc "github.com/aegispanel/aegis/internal/module/subscription/service"
+	usagerepo "github.com/aegispanel/aegis/internal/module/usage/repo"
 	"github.com/aegispanel/aegis/internal/pkg/config"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/ratelimit"
@@ -39,6 +42,34 @@ type deliveryEnv struct {
 	row  func(ctx context.Context, q string, args ...any) *sql.Row
 	// versionPlan 是版本 → 套餐（插订阅要两个都给）
 	versionPlan map[uuid.UUID]uuid.UUID
+	// admins 是 subscription 的管理员名单（真实现归 auth）：测试里 setAdmin 增删
+	admins *fakeAdminDirectory
+}
+
+// fakeAdminDirectory 实现 subscription 的 AdminDirectory。
+type fakeAdminDirectory struct {
+	mu  sync.Mutex
+	ids map[uuid.UUID]bool
+}
+
+func (f *fakeAdminDirectory) AdminIDs(context.Context) ([]uuid.UUID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]uuid.UUID, 0, len(f.ids))
+	for id := range f.ids {
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func (f *fakeAdminDirectory) set(id uuid.UUID, admin bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if admin {
+		f.ids[id] = true
+	} else {
+		delete(f.ids, id)
+	}
 }
 
 func newDeliveryEnv(t *testing.T) (*deliveryEnv, context.Context) {
@@ -57,12 +88,18 @@ func newDeliveryEnv(t *testing.T) (*deliveryEnv, context.Context) {
 	svc := New(repo.New(d), txm, auditSvc, rdb)
 	cat := catalogsvc.New(catalogrepo.New(d), txm, auditSvc, nil)
 	subs := subsvc.New(subrepo.New(d), txm, auditSvc, nil, nil, nil, nil)
+	admins := &fakeAdminDirectory{ids: map[uuid.UUID]bool{}}
+	subs.UseAdmins(admins)
 	ids := identitysvc.New(identityrepo.New(d), txm, nil, auditSvc, keys, rdb, ratelimit.New(rdb), &config.Config{})
 	svc.UseSiteSettings(fakeSite{tz: "UTC"})
 	svc.UseCatalog(cat)
 	svc.UseDelivery(subs, ids, cat)
+	// 独立节点授权的有效集合由 subscription 读（表属那边）；它只经 repo 读，不依赖 subs 上没装配的端口
+	svc.UseNodeGrants(subs)
+	withUsage(svc, usagerepo.New(d))
+	withFleet(svc, fleetrepo.New(d), txm, auditSvc)
 	e := &deliveryEnv{
-		svc: svc, mr: mr, versionPlan: map[uuid.UUID]uuid.UUID{},
+		svc: svc, mr: mr, versionPlan: map[uuid.UUID]uuid.UUID{}, admins: admins,
 		exec: func(ctx context.Context, q string, args ...any) error { return d.Conn(ctx).Exec(q, args...).Error },
 		row:  func(ctx context.Context, q string, args ...any) *sql.Row { return d.Conn(ctx).Raw(q, args...).Row() },
 	}
@@ -112,10 +149,14 @@ func (e *deliveryEnv) dServer(t *testing.T, ctx context.Context, status string, 
 
 // dNode 插一个写全协议列的节点（active 或 disabled），display 是线路里的名字。
 func (e *deliveryEnv) dNode(t *testing.T, ctx context.Context, pool *uuid.UUID, server uuid.UUID, serving string, port int, display string) uuid.UUID {
-	return e.insertID(t, ctx, `INSERT INTO nodes (name, display_name, pool_id, server_id, serving_status, node_type, server_host,
+	id := e.insertID(t, ctx, `INSERT INTO nodes (name, display_name, server_id, serving_status, node_type, server_host,
 		server_port, listen_l4, protocol_schema_version, protocol_config)
-		VALUES (?, ?, ?, ?, ?, 'vless', 'node.example.test', ?, 'tcp', 1, '{"flow":"xtls-rprx-vision"}'::jsonb) RETURNING id`,
-		poolRandName(t, "n"), display, pool, server, serving, port)
+		VALUES (?, ?, ?, ?, 'vless', 'node.example.test', ?, 'tcp', 1, '{"flow":"xtls-rprx-vision"}'::jsonb) RETURNING id`,
+		poolRandName(t, "n"), display, server, serving, port)
+	if pool != nil {
+		e.mustExec(t, ctx, `INSERT INTO node_pool_members (node_id, pool_id) VALUES (?, ?)`, id, *pool)
+	}
+	return id
 }
 
 // dVersion 建一个套餐与它的版本 1，并把池绑到套餐上。

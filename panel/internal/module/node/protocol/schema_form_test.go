@@ -69,12 +69,18 @@ func TestSchemaFormSpotChecks(t *testing.T) {
 	if f == nil {
 		t.Fatal("hysteria2 缺少 obfs.password 字段")
 	}
-	want := map[string][]string{"obfs.type": {"salamander"}}
+	want := map[string][]string{"obfs.type": {"salamander", "obfs2"}}
 	if !reflect.DeepEqual(f.ShowIf, want) {
 		t.Fatalf("hysteria2 obfs.password 的 show_if=%#v，期望 %#v", f.ShowIf, want)
 	}
 
-	assertFieldDefault(t, hy2, "cert_mode", "acme")
+	assertFieldDefault(t, hy2, "cert_mode", "self")
+	assertFieldDefault(t, hy2, "ignore_client_bandwidth", false)
+	assertFieldShowIf(t, hy2, "bandwidth.up", map[string][]string{"ignore_client_bandwidth": {"", "false"}})
+	assertFieldShowIf(t, hy2, "bandwidth.down", map[string][]string{"ignore_client_bandwidth": {"", "false"}})
+	assertFieldShowIf(t, hy2, "bandwidth_cap_mbps", map[string][]string{"ignore_client_bandwidth": {"", "false"}})
+	assertFieldShowIf(t, hy2, "adaptive_brutal", map[string][]string{"ignore_client_bandwidth": {"", "false"}})
+	assertFieldDefault(t, hy2, "adaptive_brutal", false)
 	assertFieldShowIf(t, hy2, "cert_path", map[string][]string{"cert_mode": {"file"}})
 	assertFieldShowIf(t, hy2, "tls_settings.allow_insecure", map[string][]string{"cert_mode": {"file"}})
 
@@ -87,19 +93,20 @@ func TestSchemaFormSpotChecks(t *testing.T) {
 	socks := byType["socks"]
 	assertFieldShowIf(t, socks, "cert_mode", map[string][]string{"tls": {"true"}})
 
-	if findField(vless, "cert_mode") != nil {
-		t.Fatal("vless 不应有 cert_mode 字段")
-	}
-	if vless.Enums["cert_mode"] != nil {
-		t.Fatal("vless 不应有 cert_mode 枚举")
+	// vless / vmess 的普通 TLS（tls=1）才出现证书来源，REALITY 与不加密时藏起来
+	assertFieldShowIf(t, vless, "cert_mode", map[string][]string{"tls": {"1"}})
+	assertFieldShowIf(t, vless, "cert_path", map[string][]string{"tls": {"1"}, "cert_mode": {"file"}})
+	assertFieldShowIf(t, vless, "tls_settings.server_name", map[string][]string{"tls": {"1"}})
+	if !enumAllowed(vless, "cert_mode", "acme") || !enumAllowed(vless, "tls", "1") {
+		t.Fatal("vless 应能选自动申请与普通 TLS")
 	}
 
 	certModeTypes := []string{"hysteria2", "juicity", "socks", "http", "naive", "tuic", "anytls", "trojan"}
 	for _, typ := range certModeTypes {
 		s := byType[typ]
 		enums := s.Enums["cert_mode"]
-		if !reflect.DeepEqual(enums, []string{"acme", "file"}) {
-			t.Fatalf("协议 %s：cert_mode 枚举=%#v，期望 [acme file]", typ, enums)
+		if !reflect.DeepEqual(enums, []string{"self", "acme", "file"}) {
+			t.Fatalf("协议 %s：cert_mode 枚举=%#v，期望 [self acme file]", typ, enums)
 		}
 		if !containsString(s.Required, "cert_mode") {
 			t.Fatalf("协议 %s：Required 应含 cert_mode", typ)
@@ -275,14 +282,11 @@ func assertFieldShowIf(t *testing.T, schema Schema, path string, want map[string
 	}
 }
 
-// TestSchemaFormDefaultsValidate 守卫各稳定协议的推荐缺省值：照表单缺省预填并折叠隐藏字段后，
+// TestSchemaFormDefaultsValidate 守卫各协议（含实验协议）的推荐缺省值：照表单缺省预填并折叠隐藏字段后，
 // 后端校验不得拒绝整个 protocol_config，也不得在任何带 Default 的字段上报错；
 // 校验只允许在没有缺省、必须由管理员填写的字段（如 REALITY 密钥、Shadowsocks 加密方式）上报错。
 func TestSchemaFormDefaultsValidate(t *testing.T) {
 	for _, schema := range Schemas() {
-		if schema.Status != "stable" {
-			continue
-		}
 		t.Run(schema.NodeType, func(t *testing.T) {
 			fieldsByPath := make(map[string]FormField, len(schema.Fields))
 			defaults := make(map[string]any)
@@ -377,4 +381,22 @@ func setNestedMapValue(m map[string]any, path string, val any) {
 		}
 	}
 	cur[parts[len(parts)-1]] = val
+}
+
+// 每个常用（非高级）字段都要有一句大白话说明：新加字段忘了写说明会在这里红。
+func TestEveryPrimaryFieldHasHint(t *testing.T) {
+	for _, s := range Schemas() {
+		for _, f := range s.Fields {
+			if f.Advanced {
+				continue
+			}
+			text := strings.TrimSpace(s.Hints[f.Path])
+			if text == "" {
+				t.Errorf("协议 %s 字段 %s（%s）没有说明", s.NodeType, f.Path, f.Label)
+			}
+			if n := len([]rune(text)); n > 260 {
+				t.Errorf("协议 %s 字段 %s 的说明有 %d 字，太长，表单放不下", s.NodeType, f.Path, n)
+			}
+		}
+	}
 }

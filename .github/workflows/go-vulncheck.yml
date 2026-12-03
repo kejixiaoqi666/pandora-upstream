@@ -14,14 +14,16 @@ on:
   schedule:
     - cron: "17 2 * * 1"
   push:
-    # dependabot 的分支同时有 push 与 pull_request 两份 run，只留 PR 那份
-    branches-ignore: ["dependabot/**"]
+    # 工作分支只靠 pull_request 跑（先开 PR，可以是 draft）；push 只在 dev、main 与集成分支 feat/ui-redesign 上触发，
+    # 否则开了 PR 的分支每推一次，push 与 pull_request 各跑一整套
+    branches: [dev, main, feat/ui-redesign]
     paths:
       - "**.go"
       - "**/go.mod"
       - "**/go.sum"
       - ".github/workflows/go-vulncheck.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
   pull_request:
     paths:
       - "**.go"
@@ -29,10 +31,11 @@ on:
       - "**/go.sum"
       - ".github/workflows/go-vulncheck.yml"
       - ".github/actions/go-cache/**"
+      - ".github/actions/branch-cache/**"
 
-# 同一分支或 PR 连续推送只跑最新一次；main 按提交分组，每个提交都完整跑完
+# 同一 PR 连续推送只跑最新一次（工作分支只经 PR 跑）；main、dev、feat/ui-redesign 按提交分组，每个提交都完整跑完、不被下一次推送取消
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/feat/ui-redesign') && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -64,7 +67,7 @@ jobs:
       - name: Scan called vulnerabilities
         env:
           # 锁死扫描器版本，结论可复现
-          GOVULNCHECK_VERSION: v1.8.0
+          GOVULNCHECK_VERSION: v1.10.0
         run: |
           set +e
           summary="${GITHUB_STEP_SUMMARY:-/dev/null}"

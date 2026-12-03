@@ -27,7 +27,7 @@ var (
 func newBackupCmd(configPath *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "backup",
-		Short: "数据库备份的本地工具（dir、seal-local、verify-local-seal、webdav-upload、init-signing-key、verify-manifest）",
+		Short: "数据库备份的本地工具（dir、telemetry-tables、seal-local、verify-local-seal、webdav-upload、init-signing-key、verify-manifest）",
 	}
 
 	cmd.AddCommand(&cobra.Command{
@@ -40,6 +40,19 @@ func newBackupCmd(configPath *string) *cobra.Command {
 				return err
 			}
 			fmt.Fprintln(c.OutOrStdout(), dir)
+			return nil
+		},
+	})
+
+	// 每天的核心备份只带结构、不带数据的表：backup-postgres.sh 逐个给 pg_dump --exclude-table-data
+	cmd.AddCommand(&cobra.Command{
+		Use:   "telemetry-tables",
+		Short: "打印核心备份不带数据的表（每行一个）",
+		Args:  backupArgs(0, "pandora backup telemetry-tables"),
+		RunE: func(c *cobra.Command, _ []string) error {
+			for _, t := range dbbackup.TelemetryTables {
+				fmt.Fprintln(c.OutOrStdout(), t)
+			}
 			return nil
 		},
 	})
@@ -185,6 +198,11 @@ func runWebDAVUpload(ctx context.Context, configPath, archive, checksum string) 
 		runtimeConfig.ManifestCheckpointFile); err != nil {
 		return "", fail("checkpoint_replication_failed")
 	}
-	return fmt.Sprintf("webdav backup upload complete: archive=%s bytes=%d sha256=%s",
-		archiveResult.ObjectName, archiveResult.Bytes, archiveResult.SHA256), nil
+	// 远端留存（每天 14 天、每周 8 周、每月 12 个月，最新一份不删）：这一份已传好，删旧的失败不算上传失败，只在结果里写明
+	prune := "prune=failed"
+	if n, err := client.PruneRemote(ctx, time.Now().UTC()); err == nil {
+		prune = fmt.Sprintf("pruned=%d", n)
+	}
+	return fmt.Sprintf("webdav backup upload complete: archive=%s bytes=%d sha256=%s %s",
+		archiveResult.ObjectName, archiveResult.Bytes, archiveResult.SHA256, prune), nil
 }

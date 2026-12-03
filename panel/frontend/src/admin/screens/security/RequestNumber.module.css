@@ -1,0 +1,31 @@
+.number,
+.missing {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+}
+
+.number summary {
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--hit-min);
+  align-content: center;
+  color: var(--link);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.number summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.number code {
+  display: block;
+  font-family: var(--font-mono);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

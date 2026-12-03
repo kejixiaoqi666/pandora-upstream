@@ -42,7 +42,7 @@ func requireAudience(audience string) error {
 	return nil
 }
 
-// Authenticate 校验邮箱与口令。邮箱不存在时做一次 dummyVerify 对齐耗时；邮箱不存在或口令不对都返回
+// Authenticate 校验邮箱与口令。每条失败路径都各付一次 Argon2id 和一次 bcrypt（真算或 dummyVerify / dummyBcrypt）对齐耗时；邮箱不存在或口令不对都返回
 // ErrInvalidCredentials，口令对而账号停用或封禁返回 ErrAccountInactive（先验口令再看状态，见该变量的注释）。账号存在时，
 // 出错也带回 User（只给 auth 写失败审计和计数用，不代表登录成功）。参数过时的哈希静默重算；
 // last_login_at 不在这里记（口令对不等于登录成功），由 auth 在会话建成后调 TouchLastLogin。
@@ -67,8 +67,15 @@ func (s *Service) Authenticate(ctx context.Context, audience, email, password st
 		return User{}, err
 	}
 
+	if found && cred.PHC == nil {
+		if u, handled, lerr := s.authenticateLegacy(ctx, cred, password, release); handled {
+			return u, lerr
+		}
+	}
+
 	if !found || cred.PHC == nil {
 		dummyVerify(password)
+		dummyBcrypt(password)
 		release()
 		u := User{}
 		if found {
@@ -83,6 +90,7 @@ func (s *Service) Authenticate(ctx context.Context, audience, email, password st
 		return User{}, errs.Wrap(errs.Internal, err)
 	}
 	if !ok {
+		dummyBcrypt(password) // 补上 bcrypt 那一份，与迁入账号口令错同价
 		release()
 		return toUser(cred.User), ErrInvalidCredentials
 	}
@@ -116,7 +124,7 @@ func (s *Service) TouchLastLogin(ctx context.Context, userID uuid.UUID) error {
 	return nil
 }
 
-// VerifyPassword 校验某个已知用户的口令（auth 的重认证用）：不对返回 ErrInvalidCredentials。
+// VerifyPassword 校验某个已知用户的口令（关两步验证等要核对本人口令的操作用）：不对返回 ErrInvalidCredentials。
 func (s *Service) VerifyPassword(ctx context.Context, audience string, userID uuid.UUID, password string) error {
 	if err := requireAudience(audience); err != nil {
 		return err
@@ -239,6 +247,9 @@ func (s *Service) CreateUser(ctx context.Context, email, password string) (User,
 			}
 			return err
 		}
+		if err := s.markReregistered(ctx, u.ID, u.Email); err != nil {
+			return err
+		}
 		if err := s.repo.UpsertPassword(ctx, u.ID, phc); err != nil {
 			return err
 		}
@@ -256,7 +267,7 @@ func (s *Service) CreateUser(ctx context.Context, email, password string) (User,
 }
 
 // ChangePassword 改当前登录用户的口令：校验当前口令（15 分钟错 5 次后一律 429），成功后吊销其它会话；
-// 门户保留当前会话，后台连当前会话一起吊销（前端随后要求重新登录）。
+// 用户端保留当前会话，后台连当前会话一起吊销（前端随后要求重新登录）。
 func (s *Service) ChangePassword(ctx context.Context, oldPassword, newPassword string) error {
 	p, err := principal(ctx)
 	if err != nil {
@@ -273,7 +284,7 @@ func (s *Service) ChangePassword(ctx context.Context, oldPassword, newPassword s
 	}
 
 	if oldPassword == "" || newPassword == "" {
-		return errs.Invalid(map[string]string{
+		return errs.Invalid(map[string]string{ //nolint:gosec // G101：键是字段名 old_password、new_password，值是报错文案，不是凭据
 			"old_password": "当前密码必填",
 			"new_password": "新密码必填",
 		})

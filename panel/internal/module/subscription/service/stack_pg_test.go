@@ -101,7 +101,7 @@ func TestStackPermanentPG(t *testing.T) {
 	user := newUser(t, e, ctx)
 	planID, versionID := newOneTimePlan(t, e, ctx, quotaSpec{MetricTraffic, PeriodTotal, i64(50 * gib)})
 	sub := provisionOneTime(t, e, ctx, user, planID, versionID, nil)
-	if !IsPermanent(sub.PeriodEnd) {
+	if !sub.Permanent {
 		t.Fatalf("永久开通期末应是哨兵: %s", sub.PeriodEnd)
 	}
 	permEnd := sub.PeriodEnd

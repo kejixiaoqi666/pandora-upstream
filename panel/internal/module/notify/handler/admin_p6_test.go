@@ -138,8 +138,8 @@ func TestAdmSaveAnnouncementCreateAndEdit(t *testing.T) {
 	if fake.savedIn.PublishAt == nil || !fake.savedIn.PublishAt.Equal(wantPub) {
 		t.Fatalf("publish_at %v", fake.savedIn.PublishAt)
 	}
-	if k.reauthCalls != 1 || len(k.idemScopes) != 1 || k.idemScopes[0] != "announcement_save" {
-		t.Fatalf("reauth %d idem %v", k.reauthCalls, k.idemScopes)
+	if len(k.idemScopes) != 1 || k.idemScopes[0] != "announcement_save" {
+		t.Fatalf("idem %v", k.idemScopes)
 	}
 
 	editID := uuid.MustParse("018f0000-0000-7000-8000-000000000040")
@@ -153,8 +153,8 @@ func TestAdmSaveAnnouncementCreateAndEdit(t *testing.T) {
 	if fake.savedIn.ID == nil || *fake.savedIn.ID != editID {
 		t.Fatalf("edit id %v", fake.savedIn.ID)
 	}
-	if k.reauthCalls != 2 || len(k.idemScopes) != 2 {
-		t.Fatalf("reauth %d idem %v", k.reauthCalls, k.idemScopes)
+	if len(k.idemScopes) != 2 {
+		t.Fatalf("idem %v", k.idemScopes)
 	}
 }
 
@@ -268,7 +268,7 @@ func TestAdmSetTelegramSettingsAdminChatID(t *testing.T) {
 		{"null", `,"admin_chat_id":null}`, true, nil, http.StatusOK},
 		{"number", `,"admin_chat_id":-42}`, true, admPtrI64(-42), http.StatusOK},
 		{"zero", `,"admin_chat_id":0}`, false, nil, http.StatusUnprocessableEntity},
-		{"positive", `,"admin_chat_id":42}`, false, nil, http.StatusUnprocessableEntity},
+		{"positive", `,"admin_chat_id":42}`, true, admPtrI64(42), http.StatusOK},
 	}
 	for _, tc := range cases {
 		fake := &fakeNotify{}
@@ -331,7 +331,7 @@ func TestAdmTelegramWebhook(t *testing.T) {
 
 	fake := &fakeNotify{}
 	e, k := p6Engine(fake, admActor)
-	beforeAuth := k.authCalls
+	authBefore := k.authCalls
 	rec := admDoRaw(e, http.MethodPost, "/v1/webhooks/telegram", payload, map[string]string{
 		"X-Telegram-Bot-Api-Secret-Token": secret,
 	})
@@ -341,8 +341,8 @@ func TestAdmTelegramWebhook(t *testing.T) {
 	if fake.updSecret != secret || !bytes.Equal(fake.updBody, payload) {
 		t.Fatalf("secret/body %q %q", fake.updSecret, fake.updBody)
 	}
-	if k.authCalls != beforeAuth {
-		t.Fatalf("auth calls %d want %d", k.authCalls, beforeAuth)
+	if k.authCalls != authBefore {
+		t.Fatalf("auth calls %d want %d", k.authCalls, authBefore)
 	}
 
 	fake.err = errs.New(errs.Unauthorized)

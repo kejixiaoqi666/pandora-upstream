@@ -1,7 +1,7 @@
 package service
 
 // 目录的实时推送：plans、plan_versions、prices 的增删改（含发布、改价、改线路、归档）
-// 推 plans.changed 给门户公共频道与管理端，门户套餐页与后台套餐页据此重拉。
+// 推 plans.changed 给用户端公共频道与管理端，用户端套餐页与后台套餐页据此重拉。
 // 在写成功的事务里调，提交后才真正发出（realtime.Publisher 内部用 tx.AfterCommit），回滚不发；
 // 同一事务里同一行只发一次。
 

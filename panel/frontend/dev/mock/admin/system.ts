@@ -34,6 +34,64 @@ const stamp = (offsetMin = 0, seconds = false) => {
 }
 
 // ---------------------------------------------------------------------------
+// 数据保留（settings/service/retention.go 的 RetentionItems 与 ValidateRetention、handler/dto_retention.go）
+// ---------------------------------------------------------------------------
+const RETENTION_ITEMS: { field: string; default: number; min: number; max: number; tables: string[] }[] = [
+  { field: 'traffic_reports_days', default: 7, min: 3, max: 31, tables: ['node_traffic_reports'] },
+  { field: 'user_traffic_hourly_days', default: 8, min: 2, max: 63, tables: [] },
+  { field: 'user_traffic_daily_days', default: 90, min: 30, max: 400, tables: ['node_user_traffic_hourly'] },
+  { field: 'traffic_rollup_days', default: 400, min: 90, max: 800, tables: ['node_traffic_hourly', 'subscription_usage_daily', 'chain_member_usage_hourly'] },
+  { field: 'fetch_log_days', default: 31, min: 7, max: 90, tables: ['subscription_fetch_log'] },
+  { field: 'access_days', default: 90, min: 7, max: 180, tables: ['access_daily', 'access_packed_daily', 'access_relay_daily', 'access_gaps'] },
+  { field: 'profile_days', default: 31, min: 7, max: 90, tables: ['node_usage_daily', 'node_alive_ips'] },
+  { field: 'guard_events_days', default: 30, min: 7, max: 90, tables: ['guard_events', 'guard_probe_daily'] },
+  { field: 'defense_hourly_days', default: 30, min: 30, max: 365, tables: ['node_defense_hourly'] },
+  { field: 'guard_rollup_days', default: 400, min: 90, max: 800, tables: ['guard_hourly', 'guard_pull_daily', 'node_defense_daily', 'guard_gateway_history'] },
+  { field: 'delivery_days', default: 90, min: 30, max: 400, tables: ['notification_deliveries', 'notification_inbox', 'plugin_hook_deliveries'] },
+  { field: 'metrics_days', default: 31, min: 7, max: 90, tables: ['node_metrics'] },
+  { field: 'audit_days', default: 400, min: 180, max: 1825, tables: ['audit_events'] },
+  { field: 'audit_session_days', default: 90, min: 30, max: 400, tables: [] },
+]
+const retention = { days: Object.fromEntries(RETENTION_ITEMS.map((it) => [it.field, it.default])) as Record<string, number>, weekly: false }
+
+/** 节点防御小时统计现在留几天（防御总览的窗口上限照它，同 Go 的 defenseHourlyDays） */
+export const defenseHourlyDays = (): number => retention.days.defense_hourly_days ?? 30
+const retentionJson = () => ({
+  items: RETENTION_ITEMS.map((it) => ({ field: it.field, days: retention.days[it.field], default: it.default, min: it.min, max: it.max, tables: it.tables })),
+  weekly_full_backup: retention.weekly,
+})
+async function saveRetention(ctx: MockContext): Promise<MockResult> {
+  const d = await decode(ctx, { days: 'any', weekly_full_backup: 'boolean' })
+  if (!d.ok) return d.result
+  const raw = d.body.days
+  if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw) || Object.values(raw).some((v) => !Number.isInteger(v)))) {
+    return err(400, 'bad_request', '字段 "days" 类型不正确')
+  }
+  const days = (raw ?? {}) as Record<string, number>
+  // handler：未知的项、缺开关
+  const fields: Record<string, string> = {}
+  for (const k of Object.keys(days)) if (!RETENTION_ITEMS.some((it) => it.field === k)) fields[`days.${k}`] = '没有这一项'
+  if (typeof d.body.weekly_full_backup !== 'boolean') fields.weekly_full_backup = '必填'
+  if (Object.keys(fields).length) return invalid(fields)
+  // service：每项在上下限内，再看两条前后关系
+  for (const it of RETENTION_ITEMS) {
+    const v = days[it.field]
+    if (v === undefined) fields[`days.${it.field}`] = '必填'
+    else if (v < it.min || v > it.max) fields[`days.${it.field}`] = `要在 ${it.min} 到 ${it.max} 天之间`
+  }
+  if (!Object.keys(fields).length) {
+    // 走到这里每项都已在上下限内，取值不会是 undefined
+    const n = (k: string) => days[k] as number
+    if (n('user_traffic_hourly_days') > n('user_traffic_daily_days')) fields['days.user_traffic_hourly_days'] = '按小时的不能比按天的留得久'
+    if (n('audit_session_days') > n('audit_days')) fields['days.audit_session_days'] = '登录登出不能比其余审计留得久'
+  }
+  if (Object.keys(fields).length) return invalid(fields)
+  retention.days = { ...days }
+  retention.weekly = d.body.weekly_full_backup as boolean
+  return { status: 200, body: retentionJson() }
+}
+
+// ---------------------------------------------------------------------------
 // 邮件与注册（mail.go）
 // ---------------------------------------------------------------------------
 const SITE_NAME = 'Pandora'
@@ -89,6 +147,11 @@ const telegramExtras = {
   start_message: '',
   admin_paid_notify: false,
   admin_ticket_notify: false,
+  admin_daily_report: false,
+  admin_topic_paid: 0,
+  admin_topic_ticket: 0,
+  admin_topic_alert: 0,
+  admin_topic_daily: 0,
   join_review_enabled: false,
   user_group_chat_id: null as number | null,
   discuss_link: '',
@@ -116,12 +179,20 @@ function settleAdminTelegram() {
 
 const extrasJson = () => ({ ...telegramExtras })
 
+const TOPIC_KEYS = ['admin_topic_paid', 'admin_topic_ticket', 'admin_topic_alert', 'admin_topic_daily'] as const
+type TopicKey = (typeof TOPIC_KEYS)[number]
+
 async function saveTelegramExtras(ctx: MockContext): Promise<MockResult> {
   const d = await decode(ctx, {
     sub_command_enabled: 'boolean',
     start_message: 'string',
     admin_paid_notify: 'boolean',
     admin_ticket_notify: 'boolean',
+    admin_daily_report: 'boolean',
+    admin_topic_paid: 'any',
+    admin_topic_ticket: 'any',
+    admin_topic_alert: 'any',
+    admin_topic_daily: 'any',
     join_review_enabled: 'boolean',
     user_group_chat_id: 'any',
     discuss_link: 'string',
@@ -142,7 +213,17 @@ async function saveTelegramExtras(ctx: MockContext): Promise<MockResult> {
   const join = typeof b.join_review_enabled === 'boolean' ? b.join_review_enabled : telegramExtras.join_review_enabled
   const mergedChat = userChat !== undefined ? userChat : telegramExtras.user_group_chat_id
   if (join && mergedChat === null) fields.user_group_chat_id = '开启入群审核前要填用户群 chat id'
+  // 话题 id 照 Go TelegramTopicMax：0 到 2^31-1，0 = 群主线
+  const topics: Partial<Record<TopicKey, number>> = {}
+  for (const k of TOPIC_KEYS) {
+    if (!(k in b)) continue
+    const v = b[k]
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 2 ** 31 - 1) topics[k] = v
+    else fields[k] = '话题 id 是正整数，留空发到群主线'
+  }
   if (Object.keys(fields).length) return invalid(fields)
+  Object.assign(telegramExtras, topics)
+  if (typeof b.admin_daily_report === 'boolean') telegramExtras.admin_daily_report = b.admin_daily_report
   if (typeof b.sub_command_enabled === 'boolean') telegramExtras.sub_command_enabled = b.sub_command_enabled
   if (b.start_message !== undefined) telegramExtras.start_message = start
   if (typeof b.admin_paid_notify === 'boolean') telegramExtras.admin_paid_notify = b.admin_paid_notify
@@ -392,6 +473,12 @@ async function saveHook(ctx: MockContext): Promise<MockResult> {
 // ---------------------------------------------------------------------------
 export const system: MockModule = {
   routes: {
+    'GET /v1/settings/retention': (ctx) => {
+      ctx.send(200, retentionJson())
+    },
+    'POST /v1/settings/retention': async (ctx) => {
+      reply(ctx, await saveRetention(ctx))
+    },
     'GET /v1/settings/mail': (ctx) => {
       ctx.send(200, mailJson())
     },
@@ -405,7 +492,6 @@ export const system: MockModule = {
       ctx.send(200, { ok: true, to })
     },
     'POST /v1/settings/mail': async (ctx) => {
-      if (!ctx.requireReauth()) return
       reply(ctx, await saveMail(ctx))
     },
 
@@ -416,8 +502,22 @@ export const system: MockModule = {
       ctx.send(200, extrasJson())
     },
     'POST /v1/settings/telegram/extras': async (ctx) => {
-      if (!ctx.requireReauth()) return
       reply(ctx, await saveTelegramExtras(ctx))
+    },
+    // 管理员自己的订阅链接（账号菜单「我的订阅」）
+    'GET /v1/me/subscription-links': (ctx) => {
+      ctx.send(200, {
+        links: [
+          {
+            subscription_id: '0198a7c0-0000-7000-8000-00000000a001',
+            url: 'https://sub.example.test/0123456789ab/mock-admin-token',
+            fetch_count: 12,
+            last_fetched_at: new Date(Date.now() - 3_600_000).toISOString(),
+            distinct_sources_24h: 2,
+            expired: false,
+          },
+        ],
+      })
     },
     'GET /v1/me/telegram': (ctx) => {
       settleAdminTelegram()
@@ -432,7 +532,6 @@ export const system: MockModule = {
       })
     },
     'POST /v1/me/telegram/bind-code': (ctx) => {
-      if (!ctx.requireReauth()) return
       settleAdminTelegram()
       if (!telegram.enabled) return reply(ctx, failed('站点未启用 Telegram 通知'))
       if (adminTelegram.username !== null) return reply(ctx, err(409, 'conflict', '已经绑定过 Telegram 了'))
@@ -456,7 +555,6 @@ export const system: MockModule = {
       ctx.send(200, { sent: true })
     },
     'POST /v1/settings/telegram': async (ctx) => {
-      if (!ctx.requireReauth()) return
       reply(ctx, await saveTelegram(ctx))
     },
 
@@ -476,7 +574,6 @@ export const system: MockModule = {
       ctx.send(200, { preview_subject: render(str(b.subject)), preview_body: render(str(b.body)), unknown_variables: unknownVars(`${str(b.subject)}\n${str(b.body)}`, t.vars) })
     },
     'POST /v1/mail/templates/reset': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const d = await decode(ctx, { code: 'string', channel: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const def = DEFAULTS[`${str(d.body.code)}|${str(d.body.channel)}`]
@@ -486,7 +583,6 @@ export const system: MockModule = {
       ctx.send(200, { template: rowJson(t) })
     },
     'POST /v1/mail/templates/test': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const d = await decode(ctx, { code: 'string', channel: 'string', to: 'string', subject: 'string', body: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
@@ -505,7 +601,6 @@ export const system: MockModule = {
       ctx.send(200, { sent: true, subject })
     },
     'POST /v1/mail/templates': async (ctx) => {
-      if (!ctx.requireReauth()) return
       const d = await decode(ctx, { code: 'string', channel: 'string', subject: 'string', body: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
@@ -526,11 +621,9 @@ export const system: MockModule = {
       ctx.send(200, { hooks: hooks.map(hookJson), events: EVENTS })
     },
     'POST /v1/plugin-hooks': async (ctx) => {
-      if (!ctx.requireReauth()) return
       await ctx.idempotent('plugin_hook_save', () => saveHook(ctx))
     },
     'DELETE /v1/plugin-hooks/:code': (ctx) => {
-      if (!ctx.requireReauth()) return
       const i = hooks.findIndex((h) => h.code === ctx.params.code)
       if (i < 0) return reply(ctx, err(404, 'not_found', '插件不存在'))
       hooks.splice(i, 1)
@@ -542,7 +635,6 @@ export const system: MockModule = {
       ctx.send(200, { deliveries: sorted.length ? sorted : null })
     },
     'POST /v1/plugin-hooks/:code/test': (ctx) => {
-      if (!ctx.requireReauth()) return
       const h = hooks.find((x) => x.code === ctx.params.code)
       if (!h) return reply(ctx, failed('发送失败：插件不存在'))
       if (h.endpoint_url.includes('fail') || h.endpoint_url.includes('crm.')) return reply(ctx, failed('对方返回 HTTP 503，不是 2xx'))

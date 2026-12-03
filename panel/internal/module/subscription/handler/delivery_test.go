@@ -3,7 +3,9 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/aegispanel/aegis/internal/module/subscription/service"
 	"github.com/aegispanel/aegis/internal/pkg/authn"
@@ -37,6 +40,23 @@ type deliverySvc struct {
 	usageDays   int
 	adminReason string
 	adminOut    service.AdminRotateResult
+	revealOut   service.AdminRevealResult
+	revealErr   error
+	dohOut      []byte
+	dohErr      error
+	dohReq      service.DoHRequest
+	// legacyOn、legacyErr 是旧版订阅地址发布开关的读数；零值即缺省的「关」
+	legacyOn  bool
+	legacyErr error
+}
+
+func (f *deliverySvc) LegacyLinkEnabled(context.Context) (bool, error) {
+	return f.legacyOn, f.legacyErr
+}
+
+func (f *deliverySvc) ResolveDoH(_ context.Context, req service.DoHRequest) ([]byte, error) {
+	f.dohReq = req
+	return f.dohOut, f.dohErr
 }
 
 func (f *deliverySvc) Pull(_ context.Context, req service.PullRequest) (service.PullResult, error) {
@@ -65,12 +85,19 @@ func (f *deliverySvc) AdminRotate(_ context.Context, _ uuid.UUID, reason string)
 	return f.adminOut, nil
 }
 
+func (f *deliverySvc) AdminReveal(_ context.Context, _ uuid.UUID, reason string) (service.AdminRevealResult, error) {
+	f.adminReason = reason
+	return f.revealOut, f.revealErr
+}
+
 // rootEngine 建只挂订阅拉取根路由的引擎。
 func rootEngine(svc Service) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
-	New(svc, nil, 0).RegisterRoot(e)
+	h := New(svc, nil, 0)
+	h.RegisterRoot(e)
+	e.NoRoute(h.LegacyNoRoute(httpx.NoRoute)...)
 	return e
 }
 
@@ -93,10 +120,52 @@ func sameKeys(t *testing.T, m map[string]any, want ...string) {
 	}
 }
 
+func TestSubscribeCanceledErrorIsDebug(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	e := gin.New()
+	e.Use(httpx.RequestID(zap.New(core)), httpx.Errors())
+	New(&deliverySvc{pullErr: fmt.Errorf("pull: %w", context.Canceled)}, nil, 0).RegisterRoot(e)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/a1b2c3d4e5f6/tok", nil).WithContext(ctx)
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status=%d, want 404", w.Code)
+	}
+	entries := logs.FilterMessage("订阅拉取失败").All()
+	if len(entries) != 1 || entries[0].Level != zap.DebugLevel {
+		t.Fatalf("canceled subscription logs=%v, want one debug entry", entries)
+	}
+}
+
+// 请求已取消但服务返回的是独立故障：仍是 Error，不能被当成取消吞掉。
+func TestSubscribeIndependentErrorIsError(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	e := gin.New()
+	e.Use(httpx.RequestID(zap.New(core)), httpx.Errors())
+	New(&deliverySvc{pullErr: errors.New("database unavailable")}, nil, 0).RegisterRoot(e)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/a1b2c3d4e5f6/tok", nil).WithContext(ctx)
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status=%d, want 404", w.Code)
+	}
+	entries := logs.FilterMessage("订阅拉取失败").All()
+	if len(entries) != 1 || entries[0].Level != zap.ErrorLevel {
+		t.Fatalf("independent subscription failure logs=%v, want one error entry", entries)
+	}
+}
+
 func TestSubscribeOKHeaders(t *testing.T) {
 	f := &deliverySvc{pullRes: service.PullResult{
 		Body:                []byte("proxies: []\n"),
 		ContentType:         "text/yaml; charset=utf-8",
+		ETag:                `"0123456789abcdef"`,
 		Userinfo:            service.Userinfo{Upload: 0, Download: 10, Total: 100, Expire: 1700000000},
 		UpdateIntervalHours: 12,
 		ContentDisposition:  "attachment; filename=x",
@@ -110,9 +179,10 @@ func TestSubscribeOKHeaders(t *testing.T) {
 		"Content-Type":            "text/yaml; charset=utf-8",
 		"Subscription-Userinfo":   "upload=0; download=10; total=100; expire=1700000000",
 		"Profile-Update-Interval": "12",
-		"Cache-Control":           "no-store, no-cache, must-revalidate",
+		"Cache-Control":           "private, no-cache, must-revalidate",
 		"Content-Disposition":     "attachment; filename=x",
 		"X-Robots-Tag":            "noindex, nofollow",
+		"ETag":                    `"0123456789abcdef"`,
 	}
 	for k, v := range checks {
 		if h.Get(k) != v {
@@ -124,6 +194,39 @@ func TestSubscribeOKHeaders(t *testing.T) {
 	}
 	if f.pullReq != (service.PullRequest{Prefix: "a1b2c3d4e5f6", Token: "tok.yaml", Target: "clash", Host: "example.com"}) {
 		t.Fatalf("pullReq %+v", f.pullReq)
+	}
+}
+
+// If-None-Match 命中（service 判定 NotModified）时回 304：正文不重传，但实时流量/到期等响应头照常给。
+func TestSubscribeNotModified(t *testing.T) {
+	f := &deliverySvc{pullRes: service.PullResult{
+		ContentType:         "text/yaml; charset=utf-8",
+		ETag:                `"0123456789abcdef"`,
+		NotModified:         true,
+		Userinfo:            service.Userinfo{Download: 20, Total: 100},
+		UpdateIntervalHours: 12,
+		ContentDisposition:  "attachment; filename=x",
+	}}
+	req := httptest.NewRequest(http.MethodGet, "/a1b2c3d4e5f6/tok", nil)
+	req.Header.Set("If-None-Match", `"0123456789abcdef"`)
+	w := httptest.NewRecorder()
+	rootEngine(f).ServeHTTP(w, req)
+	if w.Code != http.StatusNotModified {
+		t.Fatalf("%d", w.Code)
+	}
+	if w.Body.Len() != 0 {
+		t.Fatalf("304 不该带正文 %q", w.Body.String())
+	}
+	h := w.Header()
+	if h.Get("ETag") != `"0123456789abcdef"` || h.Get("Subscription-Userinfo") != "upload=0; download=20; total=100" {
+		t.Fatalf("头 %v", h)
+	}
+	if h.Get("Cache-Control") != "private, no-cache, must-revalidate" {
+		t.Fatalf("Cache-Control = %q", h.Get("Cache-Control"))
+	}
+	// 请求头原样交给 service 判定
+	if f.pullReq.IfNoneMatch != `"0123456789abcdef"` {
+		t.Fatalf("IfNoneMatch = %q", f.pullReq.IfNoneMatch)
 	}
 }
 
@@ -300,8 +403,9 @@ func TestAdminRotate(t *testing.T) {
 	f := &deliverySvc{adminOut: service.AdminRotateResult{UserEmail: "user@example.test"}}
 	e := newEngine(f, true)
 	path := "/v1/subscriptions/" + uuid.NewString() + "/rotate"
-	if w := do(e, http.MethodPost, path, `{"reason":"太短"}`); w.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("原因太短: %d", w.Code)
+	// 原因选填（11-10 起前端不传）：空请求体照常换
+	if w := do(e, http.MethodPost, path, `{}`); w.Code != http.StatusOK || f.adminReason != "" {
+		t.Fatalf("不填原因: %d reason=%q", w.Code, f.adminReason)
 	}
 	w := do(e, http.MethodPost, path, `{"reason":"  用户说链接泄露了  "}`)
 	if w.Code != http.StatusOK || f.adminReason != "用户说链接泄露了" {
@@ -317,7 +421,44 @@ func TestAdminRotate(t *testing.T) {
 	}
 }
 
-// 门户换链接限频：同一份第二次被 10 分钟间隔拦下，文案写明分钟数；另一份不受影响。
+// 后台查看订阅地址：原因选填、超过 200 字被拒，成功响应只含 user_email 与 url 且禁缓存，坏 id 回 404，没有有效凭据回 404。
+func TestAdminReveal(t *testing.T) {
+	f := &deliverySvc{revealOut: service.AdminRevealResult{UserEmail: "user@example.test", URL: "https://panel.example.test/p/tok"}}
+	e := newEngine(f, true)
+	path := "/v1/subscriptions/" + uuid.NewString() + "/reveal"
+	if w := do(e, http.MethodPost, path, `{"reason":"`+strings.Repeat("长", 201)+`"}`); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("原因超过 200 字: %d", w.Code)
+	}
+	if f.adminReason != "" {
+		t.Fatalf("原因被拒后不该调到服务: %q", f.adminReason)
+	}
+	// 原因可不填：直接放行，传给服务的是空串（服务层补缺省说明）
+	if w := do(e, http.MethodPost, path, `{}`); w.Code != http.StatusOK || f.adminReason != "" {
+		t.Fatalf("不填原因: %d reason=%q", w.Code, f.adminReason)
+	}
+	w := do(e, http.MethodPost, path, `{"reason":"  排查用户连不上  "}`)
+	if w.Code != http.StatusOK || f.adminReason != "排查用户连不上" {
+		t.Fatalf("%d reason=%q", w.Code, f.adminReason)
+	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("Cache-Control = %q，含令牌的响应必须禁缓存", cc)
+	}
+	got := decMap(t, w)
+	sameKeys(t, got, "url", "user_email")
+	if got["url"] != "https://panel.example.test/p/tok" || got["user_email"] != "user@example.test" {
+		t.Fatalf("%v", got)
+	}
+	if w := do(e, http.MethodPost, "/v1/subscriptions/not-a-uuid/reveal", `{"reason":"排查用户连不上"}`); w.Code != http.StatusNotFound {
+		t.Fatalf("坏 id: %d", w.Code)
+	}
+
+	f.revealErr = service.ErrNotFound
+	if w := do(e, http.MethodPost, path, `{"reason":"排查用户连不上"}`); w.Code != http.StatusNotFound {
+		t.Fatalf("已吊销（没有有效凭据）: %d", w.Code)
+	}
+}
+
+// 用户端换链接限频：同一份第二次被 10 分钟间隔拦下，文案写明分钟数；另一份不受影响。
 func TestRotateLimit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	mr := miniredis.RunT(t)
@@ -328,10 +469,9 @@ func TestRotateLimit(t *testing.T) {
 	e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
 	pass := func(c *gin.Context) { c.Next() }
 	kit := route.Kit{
-		RequireAuth:  func(c *gin.Context) { authn.Set(c, authn.Principal{UserID: user}); c.Next() },
-		RecentReauth: pass,
-		Idempotency:  func(string) gin.HandlerFunc { return pass },
-		Switch:       func(string) gin.HandlerFunc { return pass },
+		RequireAuth: func(c *gin.Context) { authn.Set(c, authn.Principal{UserID: user}); c.Next() },
+		Idempotency: func(string) gin.HandlerFunc { return pass },
+		Switch:      func(string) gin.HandlerFunc { return pass },
 	}
 	f := &deliverySvc{rotateURL: "https://panel.example.test/p/new"}
 	New(f, ratelimit.New(rdb), 60).RegisterPublic(e.Group("/v1"), kit)
@@ -397,5 +537,119 @@ func TestSubscribeIPLimit(t *testing.T) {
 	}
 	if w := do(e, http.MethodGet, "/a1b2c3d4e5f6/0123456789abcdef", ""); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("第 3 次应被限流: %d", w.Code)
+	}
+}
+
+// 不限量（Total 为 0）不写 total，免得客户端画成「0B / 0B」。
+func TestSubscribeUnlimitedOmitsTotal(t *testing.T) {
+	f := &deliverySvc{pullRes: service.PullResult{
+		Body:        []byte("x"),
+		ContentType: "text/plain; charset=utf-8",
+		Userinfo:    service.Userinfo{Download: 5, Expire: 1700000000},
+	}}
+	w := do(rootEngine(f), http.MethodGet, "/a1b2c3d4e5f6/tok", "")
+	if got := w.Header().Get("Subscription-Userinfo"); got != "upload=0; download=5; expire=1700000000" {
+		t.Fatalf("不限量不该有 total: %q", got)
+	}
+}
+
+func (f *deliverySvc) PathPrefix(context.Context) (string, error) { return "a1b2c3d4e5f6", nil }
+
+// 旧版（Xboard）订阅地址，开关打开时：补上配置的前缀后走同一条拉取，查询串里的 flag 照常当客户端类型。
+func TestLegacySubscribePathFillsPrefix(t *testing.T) {
+	f := &deliverySvc{legacyOn: true, pullRes: service.PullResult{Body: []byte("proxies: []\n"), ContentType: "text/yaml; charset=utf-8"}}
+	w := do(rootEngine(f), http.MethodGet, "/api/v1/client/subscribe?token=0123456789abcdef0123456789abcdef&flag=meta", "")
+	if w.Code != http.StatusOK || w.Body.String() != "proxies: []\n" {
+		t.Fatalf("%d body=%q", w.Code, w.Body.String())
+	}
+	if f.pullReq.Prefix != "a1b2c3d4e5f6" || f.pullReq.Token != "0123456789abcdef0123456789abcdef" || f.pullReq.Target != "meta" {
+		t.Fatalf("拉取请求：%+v", f.pullReq)
+	}
+}
+
+// 开关打开后，没有令牌、令牌超长：回与失败同形的伪装 404，不进拉取。
+func TestLegacySubscribePathRejectsBadToken(t *testing.T) {
+	for _, path := range []string{
+		"/api/v1/client/subscribe",
+		"/api/v1/client/subscribe?token=",
+		"/api/v1/client/subscribe?token=" + strings.Repeat("a", legacyMaxToken+1),
+	} {
+		f := &deliverySvc{legacyOn: true}
+		w := do(rootEngine(f), http.MethodGet, path, "")
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "Not Found") {
+			t.Fatalf("%s：%d %q", path, w.Code, w.Body.String())
+		}
+		if f.pullReq.Token != "" {
+			t.Fatalf("%s 不该进拉取", path)
+		}
+	}
+}
+
+func (f *deliverySvc) AdminTerminate(_ context.Context, _ uuid.UUID, reason string) (service.AdminRotateResult, error) {
+	f.adminReason = reason
+	return f.adminOut, f.revealErr
+}
+
+// 后台终止订阅：原因选填（空请求体照常终止），成功响应只含 terminated 与 user_email，已终止的回 409，坏 id 回 404。
+func TestAdminTerminate(t *testing.T) {
+	f := &deliverySvc{adminOut: service.AdminRotateResult{UserEmail: "user@example.test"}}
+	e := newEngine(f, true)
+	path := "/v1/subscriptions/" + uuid.NewString() + "/terminate"
+	if w := do(e, http.MethodPost, path, `{}`); w.Code != http.StatusOK || f.adminReason != "" {
+		t.Fatalf("不填原因: %d reason=%q", w.Code, f.adminReason)
+	}
+	w := do(e, http.MethodPost, path, `{"reason":"  用户退出，后台终止  "}`)
+	if w.Code != http.StatusOK || f.adminReason != "用户退出，后台终止" {
+		t.Fatalf("%d reason=%q", w.Code, f.adminReason)
+	}
+	got := decMap(t, w)
+	sameKeys(t, got, "terminated", "user_email")
+	if got["terminated"] != true || got["user_email"] != "user@example.test" {
+		t.Fatalf("%v", got)
+	}
+	f.revealErr = service.ErrAlreadyTerminated
+	if w := do(e, http.MethodPost, path, `{"reason":"重复终止同一份订阅"}`); w.Code != http.StatusConflict {
+		t.Fatalf("已终止应 409: %d", w.Code)
+	}
+	if w := do(e, http.MethodPost, "/v1/subscriptions/not-a-uuid/terminate", `{"reason":"用户退出，后台终止"}`); w.Code != http.StatusNotFound {
+		t.Fatalf("坏 id: %d", w.Code)
+	}
+}
+
+// blockGuard 拦一个令牌，记下防御中心收到的令牌。
+type blockGuard struct {
+	blocked string
+	seen    []string
+}
+
+func (g *blockGuard) decide(token string) string {
+	g.seen = append(g.seen, token)
+	if token == g.blocked {
+		return guardBlock
+	}
+	return ""
+}
+func (g *blockGuard) Check(_ context.Context, _, _, _, token string) string  { return g.decide(token) }
+func (g *blockGuard) CheckPull(_ context.Context, _, _, token string) string { return g.decide(token) }
+func (g *blockGuard) NoteDenied(context.Context, string, string)             {}
+func (g *blockGuard) NoteProbe(context.Context, string, string, string)      {}
+
+// 拉黑的令牌加上客户端扩展名（.yaml、.json）也照样被拦：交给防御中心的令牌与认证一样先去掉扩展名，
+// 否则黑名单、每令牌额度与泄露检测按哈希算，加个扩展名就成了另一个令牌。
+func TestGuardSeesTokenWithoutExtension(t *testing.T) {
+	tok := strings.Repeat("cd", 16)
+	for _, path := range []string{"/a1b2c3d4e5f6/" + tok + ".yaml", "/a1b2c3d4e5f6/" + tok + ".json", "/a1b2c3d4e5f6/" + tok} {
+		f := &deliverySvc{pullRes: service.PullResult{Body: []byte("x"), ContentType: "text/plain; charset=utf-8"}}
+		g := &blockGuard{blocked: tok}
+		gin.SetMode(gin.TestMode)
+		e := gin.New()
+		e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
+		h := New(f, nil, 0)
+		h.UseGuard(g)
+		h.RegisterRoot(e)
+		do(e, http.MethodGet, path, "")
+		if len(g.seen) != 1 || g.seen[0] != tok || f.pullReq.Token != "" {
+			t.Fatalf("%s：防御中心收到 %v，进了拉取 %q", path, g.seen, f.pullReq.Token)
+		}
 	}
 }

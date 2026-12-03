@@ -86,27 +86,6 @@ func TestRedeemPlanCardNewOnOneTimeSamePlan(t *testing.T) {
 	}
 }
 
-// 续费（KindRenew）时套餐已归档：回 ErrRenewArchived，码仍 unused。
-func TestRenewRejectedAfterPlanArchived(t *testing.T) {
-	e, ctx := newEnv(t)
-	user := e.mkUser(t, ctx)
-	planID, versionID, priceID := e.mkPlan(t, ctx, 3000)
-	sub := e.mkSub(t, ctx, user, planID, versionID, priceID)
-	tpl := e.mkTemplate(t, ctx, TemplateInput{Type: TypePlan, Rewards: Rewards{PlanID: &planID, PriceID: &priceID}})
-	code := e.mkCodes(t, ctx, tpl.ID, 1, nil)[0]
-
-	e.mustExec(t, ctx, `UPDATE plans SET status = 'archived' WHERE id = ?`, planID)
-
-	choice := &Choice{Kind: KindRenew, SubscriptionID: &sub.ID}
-	_, err := e.redeem(ctx, user, code, choice)
-	if !errors.Is(err, ErrRenewArchived) {
-		t.Fatalf("归档续费应回 ErrRenewArchived，得到 %v", err)
-	}
-	if st := e.codeStatus(t, ctx, code); st != CodeUnused {
-		t.Fatalf("码状态 %s，期望 unused", st)
-	}
-}
-
 // 套餐卡的价格已归档：拒绝兑换（提示价格已下架），码仍 unused。
 func TestRedeemRejectsArchivedPrice(t *testing.T) {
 	e, ctx := newEnv(t)
