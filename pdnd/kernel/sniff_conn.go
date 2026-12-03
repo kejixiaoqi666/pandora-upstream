@@ -390,7 +390,9 @@ func (c *sniffConn) LocalAddr() net.Addr {
 	if up, ok := c.settled(); ok {
 		return up.LocalAddr()
 	}
-	return &net.TCPAddr{}
+	// 上游还没定：给一个合法的未指定地址（0.0.0.0:0）。空 IP 的 TCPAddr 会让拿它填应答的调用方出错：mieru 写 SOCKS5
+	// 应答的绑定地址时报 unrecognized address type、断开连接，分流里有应用层协议条件时 mieru TCP 全连不上。
+	return &net.TCPAddr{IP: net.IPv4zero}
 }
 
 func (c *sniffConn) RemoteAddr() net.Addr {

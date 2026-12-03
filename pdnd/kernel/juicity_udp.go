@@ -165,7 +165,9 @@ func (a *juicityAdapter) handleUDPStream(ctx context.Context, conn *quic.Conn, s
 		}
 		n, err := r.pc.WriteTo(payload, addr)
 		if err != nil {
-			return
+			// 已开的目标写不出去（如嗅探后才判成拦截）：只收掉这个目标、丢这一包，流与别的目标照旧；再发往它时重建。
+			a.dropJuicityUDPRoute(routes, r, user)
+			continue
 		}
 		a.addTraffic(user, int64(n), 0)
 	}
@@ -187,6 +189,18 @@ func (a *juicityAdapter) reapJuicityUDPRoute(routes *juicityUDPRoutes, r *juicit
 		_ = r.pc.SetReadDeadline(last.Add(juicityUDPIdleTimeout))
 		return false
 	}
+	a.dropJuicityUDPRouteLocked(routes, r, user)
+	return true
+}
+
+// dropJuicityUDPRoute 把 r 移出路由表、关掉它的上游、还会话名额；r 已不在表里（被回收、流已收尾）时什么都不做。
+func (a *juicityAdapter) dropJuicityUDPRoute(routes *juicityUDPRoutes, r *juicityUDPRoute, user core.User) {
+	routes.mu.Lock()
+	a.dropJuicityUDPRouteLocked(routes, r, user)
+}
+
+// dropJuicityUDPRouteLocked 同 dropJuicityUDPRoute，调用方持有 routes.mu，返回前解锁（关上游、还名额在锁外）。
+func (a *juicityAdapter) dropJuicityUDPRouteLocked(routes *juicityUDPRoutes, r *juicityUDPRoute, user core.User) {
 	owned := !routes.closed && routes.m[r.key] == r
 	if owned {
 		delete(routes.m, r.key)
@@ -196,7 +210,6 @@ func (a *juicityAdapter) reapJuicityUDPRoute(routes *juicityUDPRoutes, r *juicit
 		_ = r.pc.Close()
 		a.udpQuota.release(user.ID)
 	}
-	return true
 }
 
 func (a *juicityAdapter) juicityUDPReader(ctx context.Context, stream *quic.Stream, writeMu *sync.Mutex, routes *juicityUDPRoutes, r *juicityUDPRoute, user core.User, limiter *rate.Limiter) {

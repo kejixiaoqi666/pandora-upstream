@@ -80,7 +80,13 @@ func (s *trojanUDPSession) uplink(ctx context.Context) error {
 		}
 		n, writeErr := r.conn.WriteTo(payload, addr)
 		if writeErr != nil {
-			return writeErr
+			// 已开的目标写不出去（如嗅探后才判成拦截、建上游被拒）：只收掉这个目标、丢这一包，会话与别的目标照旧；
+			// 再发往它时重建。
+			slog.Debug("trojan UDP 目标写失败，收掉这个目标", "uid", s.user.ID, "reason", base.ClassifyConnError(writeErr))
+			delete(s.routes, target.String())
+			r.cancel()
+			_ = r.conn.Close()
+			continue
 		}
 		s.adapter.addTraffic(s.user, int64(n), 0)
 	}

@@ -191,6 +191,8 @@ func (s *vmessMuxSession) forwardMuxUDP(stream *vmessMuxStream, dest M.Socksaddr
 		return err
 	}
 	defer upstream.Close()
+	// 嗅探包装攒下这一包时 WriteTo 返回 0，真发出去时经它补记；被拦的不发出、不计。
+	billUplink(upstream, func(n int64) { s.adapter.addTraffic(s.user, n, 0) })
 	destinationAddr, err := resolveUDPAddr(s.ctx, upstream, dest)
 	if err != nil {
 		return err

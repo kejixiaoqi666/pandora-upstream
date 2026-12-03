@@ -17,7 +17,12 @@
 
 ## 节点端（pdnd）
 
-1. **按需嗅探后才判成 block 的连接：已收下的字节计费与多目标 UDP 会话（待实测）**
-   - 现状：#117 合入时的增量审查发现，超限的连接进了嗅探包装后才失败会出三个问题：TCP 已收下的嗅探前缀照计上行；SOCKS5、VMess 的 UDP 首包按全长计费；Trojan、mieru、Juicity 的会话再发往被拒的目标时整条会话被收掉。超限这一路已改成在嗅探之前当场拒（`TestConnQuotaSniffedConnCountsBeforeSniff`、`conn_quota_udp_session_test.go` 的「先嗅探」子测试）。
-   - 待查：嗅探之后才判成 block 的连接（如「app_protocol bittorrent → 拦截」、UDP「quic → 拦截」）走的是同一条「包装里异步失败」的路径，按同一机理可能有前两条的计费问题，以及多目标 UDP 会话的问题。没有实测。要查的地方：`kernel/sniff_conn.go` 的 Write、`kernel/proxy_udp.go`、`kernel/vmess.go` 的 UDP 计费，以及 `kernel/trojan_udp.go`、`core/mieru/mieru.go`、`kernel/juicity_udp.go` 新目标写错误的处理。
-   - 出处：#117 增量审查（2026-12-03）。
+1. **mieru 被拦截、被拒的流量照样计费（待产品定）**
+   - 现状：mieru 按整条客户端隧道计费（`pdnd/core/mieru/mieru.go` 的 `counter.NewConn`，有意如此：TCP 与走隧道的 UDP 一处计全，封帧开销与 SOCKS5 应答也算）。字节在路由判定之前就已计入，所以下面几种连接照样扣流量：
+     - 嗅探后才判成拦截的 TCP（实测发 68 字节的 BitTorrent 握手，计上行 68、下行 10）；
+     - 嗅探后才判成拦截的 UDP（实测发 5120 字节的 QUIC Initial，目标收到 0，计上行 5176、下行 10）；
+     - 超限被拒的 UDP 包，dev 上 #118 起就这样。
+     超限的 TCP 不计（建上游失败时还没写应答）。
+   - 要定：mieru 要不要改成和其他协议一样按负载计费（TCP 按写往上游的字节，UDP 按 `WriteTo` 实际发出的字节，加 `billUplink` 补记）。改了以后，放行流量不再计封帧开销，同一用户在 mieru 上计到的流量会略少。
+   - 守卫：`pdnd/kernel/block_billing_test.go` 的 `TestBlockedMieruNotBilled` 里这三格现在跳过（`mieruTunnelBilled`），改完删掉跳过。
+   - 出处：#117 合入后的拦截计费实测（2026-12-03）。

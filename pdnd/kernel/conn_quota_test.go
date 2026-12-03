@@ -166,13 +166,16 @@ type quotaCore struct {
 	routing *core.Routing
 }
 
-// quotaRoutings：同一用例再在「有应用层协议条件」的分流下跑一遍，这时数据面先嗅探再建上游（#117）。
+// quotaRoutings：同一用例再在「有应用层协议条件」的分流下跑一遍，这时数据面先嗅探再建上游（#117）。limit 非 0 时
+// 改用这个连接数上限：「嗅探后拦截」放宽到 2，让新目标走到嗅探后的拦截、而不是先被上限拒。
 var quotaRoutings = []struct {
 	name    string
 	routing *core.Routing
+	limit   int
 }{
-	{"直连", nil},
-	{"先嗅探", &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"app_protocol": "quic"}, OutboundTag: DirectTag}}}},
+	{"直连", nil, 0},
+	{"先嗅探", &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"app_protocol": "quic"}, OutboundTag: DirectTag}}}, 0},
+	{"嗅探后拦截", &core.Routing{Routes: []core.Route{{Matcher: map[string]any{"app_protocol": "quic"}, OutboundTag: BlockTag}}}, 2},
 }
 
 func newQuotaCore(t *testing.T) *quotaCore {

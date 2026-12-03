@@ -16,7 +16,7 @@ import (
 	"github.com/aegispanel/nodeagent/core"
 )
 
-// checkUDPSessionKeepsOpenTargets：上限 1，同一条会话先通 A（占 1），再发往 B（建上游被上限拒），之后 A 仍然通、名额仍占 1。
+// checkUDPSessionKeepsOpenTargets：同一条会话先通 A（占 1），再发往 B（被上限 1 拒，或嗅探后被拦截），之后 A 仍然通、名额仍占 1。
 // B 的包不该被转发：B 的回显要是回来了，等 A 的回显时会读到它、报「回显不对」。
 func checkUDPSessionKeepsOpenTargets(t *testing.T, q *quotaCore, tag string, uid int64, c udpClient) {
 	t.Helper()
@@ -25,10 +25,13 @@ func checkUDPSessionKeepsOpenTargets(t *testing.T, q *quotaCore, tag string, uid
 		t.Fatalf("发往 A 应通：%v", err)
 	}
 	q.waitOpen(tag, uid, 1)
-	// 发两包：先嗅探时，被拒的目标若留在会话的目标表里，第二包才会撞上它的错误（#117 审查致命 3）。
-	for i := 0; i < 2; i++ {
-		if _, err := c.WriteTo([]byte("to-b-over-limit"), b.addr()); err != nil {
-			t.Fatalf("发往 B 第 %d 包：%v", i+1, err)
+	// 往 B 发一个真 QUIC 首包（全部 Initial），再补一包：被拒（超限，或嗅探出 quic 后被拦截）的目标若留在会话的
+	// 目标表里，补的那包会撞上它的写错误（#117 审查致命 3）。被拦截的目标要收掉、不连累会话。补的只发一包：
+	// 多发的会在收掉之后重建 B、又在嗅探中占着名额。
+	initials := sniffQUICInitials(t, "www.example.com")
+	for _, p := range append(initials, initials[0]) {
+		if _, err := c.WriteTo(p, b.addr()); err != nil {
+			t.Fatalf("发往 B：%v", err)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -46,6 +49,10 @@ func TestConnQuotaUDPSessionKeepsOpenTargetsMieru(t *testing.T) {
 		t.Run(rc.name, func(t *testing.T) {
 			q := newQuotaCore(t)
 			q.routing = rc.routing
+			user := user
+			if rc.limit > 0 {
+				user.ConnLimit = rc.limit
+			}
 			port := q.add("cq-udp-mieru", "mieru", map[string]any{"transport": "tcp"}, []core.User{user})
 			client := startMieruQuotaClient(t, port, user)
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -68,6 +75,10 @@ func TestConnQuotaUDPSessionKeepsOpenTargetsTrojan(t *testing.T) {
 		t.Run(rc.name, func(t *testing.T) {
 			q := newQuotaCore(t)
 			q.routing = rc.routing
+			user := user
+			if rc.limit > 0 {
+				user.ConnLimit = rc.limit
+			}
 			port := q.add("cq-udp-trojan", "trojan", map[string]any{}, []core.User{user})
 			conn := dialFamilyTCP(t, port)
 			// 请求头里的目标不参与转发（每个数据报自带地址），随便填一个。
@@ -101,6 +112,10 @@ func TestConnQuotaUDPSessionKeepsOpenTargetsJuicity(t *testing.T) {
 		t.Run(rc.name, func(t *testing.T) {
 			q := newQuotaCore(t)
 			q.routing = rc.routing
+			user := user
+			if rc.limit > 0 {
+				user.ConnLimit = rc.limit
+			}
 			port := q.add("cq-udp-juicity", "juicity", juicityFamilyRaw(t), []core.User{user})
 			stream := openJuicityUDPStream(t, dialJuicityClient(t, port, user.UUID))
 			checkUDPSessionKeepsOpenTargets(t, q, "cq-udp-juicity", user.ID, multiTargetUDP{

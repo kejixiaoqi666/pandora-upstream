@@ -282,7 +282,7 @@ func (c *sniffPacketConn) LocalAddr() net.Addr {
 	if up, ok := c.settled(); ok {
 		return up.LocalAddr()
 	}
-	return &net.UDPAddr{}
+	return &net.UDPAddr{IP: net.IPv4zero} // 同 sniffConn.LocalAddr：未指定地址，不给空 IP
 }
 
 var _ net.PacketConn = (*sniffPacketConn)(nil)

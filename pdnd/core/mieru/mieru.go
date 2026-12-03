@@ -570,7 +570,13 @@ func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, tra
 				}
 			}
 			if _, err := r.conn.WriteTo(item.payload, destination); err != nil {
-				return err
+				// 已开的目标写不出去（如嗅探后才判成拦截）：只收掉这个目标、丢这一包，会话照旧；再发往它时重建。
+				h.log.Debug("mieru UDP 目标写失败，收掉这个目标", "uid", user.ID, "err", err)
+				if routes.CompareAndDelete(key, r) {
+					r.cancel()
+					_ = r.conn.Close()
+				}
+				continue
 			}
 		case item := <-outCh:
 			if _, err := writeMieruUDPPacket(tunnel, item.addr, item.payload); err != nil {
