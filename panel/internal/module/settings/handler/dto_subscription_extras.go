@@ -29,6 +29,7 @@ type subscriptionExtrasResponse struct {
 	ClashFakeIP       bool             `json:"clash_fake_ip"`
 	FetchLimitPerHour int              `json:"fetch_limit_per_hour"`
 	HostRewrites      []hostRewriteDTO `json:"host_rewrites"`
+	ImportShortlink   string           `json:"import_shortlink_url"`
 }
 
 type setSubscriptionExtrasRequest struct {
@@ -37,6 +38,7 @@ type setSubscriptionExtrasRequest struct {
 	ClashFakeIP       *bool             `json:"clash_fake_ip"`
 	FetchLimitPerHour *int              `json:"fetch_limit_per_hour"`
 	HostRewrites      *[]hostRewriteDTO `json:"host_rewrites"`
+	ImportShortlink   *string           `json:"import_shortlink_url"`
 }
 
 func subscriptionExtrasToResponse(e service.SubscriptionExtras, fetchLimit int) subscriptionExtrasResponse {
@@ -50,6 +52,7 @@ func subscriptionExtrasToResponse(e service.SubscriptionExtras, fetchLimit int) 
 		ClashFakeIP:       e.ClashFakeIP,
 		FetchLimitPerHour: fetchLimit,
 		HostRewrites:      rewrites,
+		ImportShortlink:   e.ImportShortlinkURL,
 	}
 }
 
@@ -76,10 +79,11 @@ func (h *Handler) setSubscriptionExtras(c *gin.Context) {
 		return
 	}
 	update := service.SubscriptionExtrasUpdate{
-		InfoNodes:         req.InfoNodes,
-		ProtocolPrefix:    req.ProtocolPrefix,
-		ClashFakeIP:       req.ClashFakeIP,
-		FetchLimitPerHour: req.FetchLimitPerHour,
+		InfoNodes:          req.InfoNodes,
+		ProtocolPrefix:     req.ProtocolPrefix,
+		ClashFakeIP:        req.ClashFakeIP,
+		FetchLimitPerHour:  req.FetchLimitPerHour,
+		ImportShortlinkURL: req.ImportShortlink,
 	}
 	if req.HostRewrites != nil {
 		rules := make([]service.HostRewrite, len(*req.HostRewrites))

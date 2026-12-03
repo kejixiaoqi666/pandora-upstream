@@ -20,7 +20,7 @@ describe('mock api · admin subscription', () => {
 
   it('reads subscription extras defaults and saves them; rejects link_base_urls as unknown field', async () => {
     const initial = subscriptionExtrasSchema.parse(await json(await call('GET', '/v1/settings/subscription')))
-    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [] })
+    expect(initial).toEqual({ info_nodes: false, protocol_prefix: false, clash_fake_ip: false, fetch_limit_per_hour: 60, host_rewrites: [], import_shortlink_url: '' })
 
     const saved = subscriptionExtrasSchema.parse(
       await json(await call('POST', '/v1/settings/subscription', { info_nodes: true, protocol_prefix: true })),
@@ -37,6 +37,14 @@ describe('mock api · admin subscription', () => {
     })
     const ok = subscriptionExtrasSchema.parse(await json(await call('POST', '/v1/settings/subscription', { fetch_limit_per_hour: 120 })))
     expect(ok.fetch_limit_per_hour).toBe(120)
+  })
+
+  it('validates import_shortlink_url like Go (https only, no ? #)', async () => {
+    const bad = await call('POST', '/v1/settings/subscription', { import_shortlink_url: 'http://short.example.test' })
+    expect(bad.status).toBe(422)
+    expect(await json(bad)).toMatchObject({ error: { fields: { import_shortlink_url: '要填 https:// 开头的网址，不带 ? 和 #' } } })
+    const ok = subscriptionExtrasSchema.parse(await json(await call('POST', '/v1/settings/subscription', { import_shortlink_url: ' https://short.example.test/ ' })))
+    expect(ok.import_shortlink_url).toBe('https://short.example.test/')
   })
 
   it('rejects link_base_urls with 400 bad_request', async () => {

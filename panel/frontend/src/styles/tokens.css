@@ -135,9 +135,9 @@
   --side-zoom: 1;
 
   /* --- 字体：两端同一套，Geist 加系统中文字体（PingFang SC → 冬青黑 → Noto Sans SC → 微软雅黑） --- */
-  --font-sans: 'Geist', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --font-sans: 'Geist', 'Pandora Flags', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   /* Mono 只给要逐字核对的内容：订单号、邀请码、订阅地址、IP、节点名、命令行 */
-  --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --font-mono: 'Geist Mono', 'Pandora Flags', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
   /* --- 字号：一条刻度 11 12 13 14 15 16 18 20 24 36，两种密度各取其中几级（见下面的密度块）--- */
   --fs-display: 36px; /* 仅营销与空状态 */

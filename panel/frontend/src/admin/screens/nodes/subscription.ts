@@ -15,6 +15,7 @@ export const subscriptionExtrasSchema = z.object({
   clash_fake_ip: z.boolean(),
   fetch_limit_per_hour: z.number().int(),
   host_rewrites: z.array(hostRewriteSchema),
+  import_shortlink_url: z.string(),
 })
 export type SubscriptionExtras = z.output<typeof subscriptionExtrasSchema>
 
@@ -24,6 +25,8 @@ export interface ExtrasForm {
   clashFakeIP: boolean
   /** 输入框原文，编辑中途可以为空 */
   fetchLimit: string
+  /** 导入页「一键导入失败」提示里的短链转换网站，空为不显示 */
+  shortlink: string
 }
 
 export function extrasFormFrom(s: SubscriptionExtras): ExtrasForm {
@@ -32,6 +35,7 @@ export function extrasFormFrom(s: SubscriptionExtras): ExtrasForm {
     protocolPrefix: s.protocol_prefix,
     clashFakeIP: s.clash_fake_ip,
     fetchLimit: String(s.fetch_limit_per_hour),
+    shortlink: s.import_shortlink_url,
   }
 }
 
@@ -49,6 +53,8 @@ export function extrasBody(form: ExtrasForm, saved: SubscriptionExtras): { body:
   if (form.infoNodes !== saved.info_nodes) body.info_nodes = form.infoNodes
   if (form.protocolPrefix !== saved.protocol_prefix) body.protocol_prefix = form.protocolPrefix
   if (form.clashFakeIP !== saved.clash_fake_ip) body.clash_fake_ip = form.clashFakeIP
+  // 网址格式由后端校验（只收 https、不带 ? #），错误显示在输入框下
+  if (form.shortlink.trim() !== saved.import_shortlink_url) body.import_shortlink_url = form.shortlink.trim()
   // 不合法的不放进 body：调用方提交前先用 fetchLimitError 校验
   const limit = Number(form.fetchLimit.trim())
   if (fetchLimitError(form.fetchLimit) === null && limit !== saved.fetch_limit_per_hour) {

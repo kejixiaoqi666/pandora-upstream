@@ -187,8 +187,10 @@ describe('stylesheets stay self-contained', () => {
 
   it('every @font-face source is a bundled file', () => {
     const urls = [...read('fonts.css').matchAll(/url\('([^']+)'\)/g)].map((m) => m[1]!)
-    expect(urls.length).toBe(4)
+    expect(urls.length).toBe(5)
     for (const url of urls) expect(existsSync(new URL(url, stylesDir)), url).toBe(true)
     expect(existsSync(new URL('fonts/OFL.txt', stylesDir))).toBe(true)
+    // 国旗字体（Twemoji，图案 CC-BY 4.0）的出处与许可随包放
+    expect(existsSync(new URL('fonts/TWEMOJI-FLAGS-LICENSE.md', stylesDir))).toBe(true)
   })
 })
