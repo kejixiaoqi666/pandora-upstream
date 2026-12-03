@@ -17,6 +17,7 @@ import (
 
 var realitySIDLog = func() *sniLogger {
 	l := newSNILogger("", "reality")
+	l.budget = sniLogMaxKeys
 	l.emit = func(_, _, remote, value string) {
 		// value 是 local|sni|sid：local 可能是 IPv6 带方括号，不含 |；sni 由握手解析而来，同样不含 |
 		local, rest, _ := strings.Cut(value, "|")

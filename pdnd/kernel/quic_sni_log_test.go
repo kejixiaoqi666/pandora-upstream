@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"crypto/tls"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -77,5 +78,34 @@ func TestSNILoggerBoundedAndKeepsNext(t *testing.T) {
 	plain := withSNILog(&tls.Config{}, "in", "tuic")
 	if got, err := plain.GetConfigForClient(&tls.ClientHelloInfo{}); got != nil || err != nil {
 		t.Fatal("没有下游时应返回 nil 沿用原配置")
+	}
+}
+
+// 认证之前对端随意换 SNI：去重挡不住，按来源与总量的预算要挡住，且不随去重表清空重置，下个窗口恢复。
+func TestSNILoggerBudgetsIgnoreVaryingSNI(t *testing.T) {
+	l := newSNILogger("in", "hysteria2")
+	now := time.Unix(1_700_000_000, 0)
+	l.now = func() time.Time { return now }
+	lines := 0
+	l.emit = func(string, string, string, string) { lines++ }
+	hello := func(ip string, i int) *tls.ClientHelloInfo {
+		return &tls.ClientHelloInfo{ServerName: fmt.Sprintf("x%d.example.test", i), Conn: sniTestConn{remote: &net.UDPAddr{IP: net.ParseIP(ip), Port: 1}}}
+	}
+	for i := 0; i < 10000; i++ {
+		l.observe(hello("203.0.113.9", i))
+	}
+	if lines != sniLogPerSource {
+		t.Fatalf("同一来源换 SNI 一窗口应只记 %d 条，实际 %d", sniLogPerSource, lines)
+	}
+	lines = 0
+	for i := 0; i < 20000; i++ {
+		l.observe(hello(fmt.Sprintf("198.%d.%d.1", 18+i/250%2, i%250), i)) // 多个 /24 来源
+	}
+	if lines+sniLogPerSource != sniLogBudget {
+		t.Fatalf("一窗口总量应封顶 %d，实际 %d", sniLogBudget, lines+sniLogPerSource)
+	}
+	now = now.Add(sniLogWindow)
+	if !l.observe(hello("203.0.113.9", -1)) {
+		t.Fatal("下个窗口应恢复")
 	}
 }
