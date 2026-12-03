@@ -42,5 +42,7 @@ describe('looksMarked', () => {
   it('认水印标记的形状', () => {
     expect(looksMarked('# pdwm-abcdefghijklmnop')).toBe(true)
     expect(looksMarked('# pdwm-short')).toBe(false)
+    expect(looksMarked('sni=edge-abcd2345.example.test')).toBe(true)
+    expect(looksMarked('sni=edge.example.test')).toBe(false)
   })
 })

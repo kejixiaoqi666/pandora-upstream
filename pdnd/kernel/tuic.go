@@ -145,11 +145,11 @@ func (a *tuicAdapter) Start(parent context.Context, spec InboundSpec, hooks Adap
 		alpn = []string{"h3"}
 	}
 	ctx, cancel := context.WithCancel(parent)
-	tlsConfig := &hysteria2TLSConfig{std: &tls.Config{
+	tlsConfig := &hysteria2TLSConfig{std: withSNILog(&tls.Config{
 		GetCertificate: getCert,
 		MinVersion:     tls.VersionTLS13,
 		NextProtos:     alpn,
-	}}
+	}, spec.Config.Tag, a.Protocol())}
 	congestionControl := strings.ToLower(strings.TrimSpace(base.RawString(spec.Config.Raw, "congestion_control")))
 	zeroRTT, _ := spec.Config.Raw["zero_rtt"].(bool)
 	authTimeout, heartbeat, udpTimeout := 3*time.Second, 10*time.Second, 5*time.Minute

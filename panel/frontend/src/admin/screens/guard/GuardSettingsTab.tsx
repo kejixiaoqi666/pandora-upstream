@@ -130,7 +130,7 @@ function Form({ saved }: { saved: GuardSettings }) {
           />
           <SettingRow
             title="订阅水印"
-            description="每份订阅链接在配置里嵌入一个固定的标记（Clash、Surge、sing-box 类客户端看不出）。订阅被贴到网上或转给别人时，到「溯源」页粘贴内容，就能查到是哪个账号的链接。换链接后标记跟着变；URI 列表、Loon、Quantumult X 不加。"
+            description="每份订阅链接在配置里嵌入一个固定的标记（Clash、Surge、sing-box 类客户端看不出）。订阅被贴到网上或转给别人时，到「溯源」页粘贴内容，就能查到是哪个账号的链接。换链接后标记跟着变；URI 列表、Loon、Quantumult X 不加。不校验证书的 Hysteria2、TUIC 线路还会给每份订阅一个专属 SNI（所有格式都有），节点日志里的 SNI 同样能在「溯源」页查回账号。"
             checked={form.subWatermark}
             onChange={(v) => set({ subWatermark: v })}
           />

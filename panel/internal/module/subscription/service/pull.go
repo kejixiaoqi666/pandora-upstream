@@ -170,6 +170,8 @@ func (s *Service) Pull(ctx context.Context, req PullRequest) (PullResult, error)
 	}
 	if s.isInsider(row.UserID) {
 		row.ProxyUUID = fakeProxyUUID(row.UserID)
+	} else {
+		nodes = s.applySNIMark(d, nodes, credID)
 	}
 	// 订阅附加设置与订阅域名分组走进程内快照（30 秒过期），不每次拉取都查库
 	ex, err := s.extras.get(ctx, d.Extras, extrasSource{s}, now)
