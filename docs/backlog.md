@@ -14,3 +14,8 @@
      - 在新标签页退出，旧标签页收不到广播，要等它下一次请求回 401 才知道已退出；
      - 没有 BroadcastChannel 的老浏览器（如 Safari 15.4 以前）改听 storage 事件，新页面搬迁时删掉旧登录标志，旧标签页就把自己清成未登录（`token.ts` 的 `onStorage`）。服务端会话还在，刷新就好。
    - 出处：合并规划第 11 节「浏览器里已有的登录状态不掉线」。
+
+4. **中转线路不打 Reality 专属 short_id 水印**
+   - 现状：`panel/internal/module/node/service/node_source_relay.go` 派生中转线路的 `render.Node` 时没有继承父节点的 `RealitySIDMark`，开了订阅水印后，经中转的 Reality 线路下发的仍是普通 short_id，节点日志查不回账号。不影响连通与权限。
+   - 要做：派生时带上父节点的该字段，补一条渲染用例。
+   - 出处：朋友水印链（#148–#152）合入前审查的小建议，2026-12-03。
