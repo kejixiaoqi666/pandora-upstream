@@ -1,7 +1,24 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ApiClient } from '../../../core/api'
 import { fetchResellerItems } from './api'
-import { csvRows, destroyConsequence, discountText, exportName, itemActions, linksText, noLinksText, parseLinks, parseOpen, refundRule, resellerUnitPrice } from './model'
+import {
+  csvRows,
+  destroyConsequence,
+  discountText,
+  exportName,
+  inOpenOrder,
+  isPicked,
+  itemActions,
+  linksText,
+  NO_SELECTION,
+  noLinksText,
+  parseLinks,
+  parseOpen,
+  pickedCount,
+  refundRule,
+  resellerUnitPrice,
+  togglePick,
+} from './model'
 import type { ResellerItem } from './schemas'
 
 const G = 1024 ** 3
@@ -120,5 +137,26 @@ describe('reseller model', () => {
     expect(some.map((i) => i.id)).toEqual(['s0', 's2', 's9'])
     expect(get).toHaveBeenCalledTimes(1)
     expect(get.mock.calls[0]?.[2]?.query).toEqual({ limit: 500, offset: 0 })
+  })
+
+  it('勾选：逐份勾记着能不能续；全选后点掉的是排除，再点回来取消排除，份数按总数减排除', () => {
+    let sel = togglePick(togglePick(NO_SELECTION, 'a', true), 'b', false)
+    expect(sel.all ? null : [...sel.picked]).toEqual([['a', true], ['b', false]])
+    expect(pickedCount(sel, 50)).toBe(2)
+    sel = togglePick(sel, 'a', true)
+    expect(isPicked(sel, 'a')).toBe(false)
+
+    let all = togglePick({ all: true, excluded: new Set() }, 'x', true)
+    expect(isPicked(all, 'x')).toBe(false)
+    expect(isPicked(all, 'y')).toBe(true)
+    expect(pickedCount(all, 1203)).toBe(1202)
+    all = togglePick(all, 'x', true)
+    expect(isPicked(all, 'x')).toBe(true)
+    expect(pickedCount(all, 1203)).toBe(1203)
+  })
+
+  it('刚开的一批按开通顺序导出（列表接口同一批内是倒序）', () => {
+    const listed = [item({ id: 'c', label: 'C-3' }), item({ id: 'b', label: 'C-2' }), item({ id: 'a', label: 'C-1' })]
+    expect(inOpenOrder(listed, ['a', 'b', 'c']).map((i) => i.label)).toEqual(['C-1', 'C-2', 'C-3'])
   })
 })

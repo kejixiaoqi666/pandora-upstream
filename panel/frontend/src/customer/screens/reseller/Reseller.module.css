@@ -332,3 +332,7 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+.allTip {
+  margin: 0 0 10px;
+}

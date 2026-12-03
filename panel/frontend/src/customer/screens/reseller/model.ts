@@ -122,6 +122,39 @@ export function noLinksText(items: readonly Pick<ResellerItem, 'state'>[]): stri
     : '暂时拿不到链接：站点还没配好分销专用的域名，请联系客服。配好后链接会自动出现。'
 }
 
+/**
+ * 列表的勾选：逐份勾（记着每份能不能续，续费只算能续的）；或「全选」当前筛选的全部份（跨页），再点掉的算排除。
+ * 换筛选、换搜索时清空。
+ */
+export type Selection = { all: false; picked: ReadonlyMap<string, boolean> } | { all: true; excluded: ReadonlySet<string> }
+
+export const NO_SELECTION: Selection = { all: false, picked: new Map() }
+
+export const isPicked = (sel: Selection, id: string) => (sel.all ? !sel.excluded.has(id) : sel.picked.has(id))
+
+/** 点一份的勾选框：逐份时勾上或取消；全选时取消就是排除、再点回来就是不排除 */
+export function togglePick(sel: Selection, id: string, renewable: boolean): Selection {
+  if (sel.all) {
+    const excluded = new Set(sel.excluded)
+    if (excluded.has(id)) excluded.delete(id)
+    else excluded.add(id)
+    return { all: true, excluded }
+  }
+  const picked = new Map(sel.picked)
+  if (picked.has(id)) picked.delete(id)
+  else picked.set(id, renewable)
+  return { all: false, picked }
+}
+
+/** 选了几份：全选时 = 当前筛选的总数 − 排除的 */
+export const pickedCount = (sel: Selection, total: number) => (sel.all ? Math.max(total - sel.excluded.size, 0) : sel.picked.size)
+
+/** 刚开的一批按开通时的顺序排（第 1 行对应第 1 个备注）；列表接口是新开的在前、同一批内倒序 */
+export function inOpenOrder<T extends { id: string }>(items: readonly T[], ids: readonly string[]): T[] {
+  const at = new Map(ids.map((id, i) => [id, i]))
+  return [...items].sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0))
+}
+
 /** 链接末尾 8 位（列表上认链接用，不整条露出） */
 export const linkTail = (link: string) => (link.length > 8 ? `…${link.slice(-8)}` : link)
 

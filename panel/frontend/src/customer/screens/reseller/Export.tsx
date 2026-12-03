@@ -8,16 +8,32 @@ import { LoadError } from '../common/Blocks'
 import { copyText } from '../common/clients'
 import { formatDate } from '../common/traffic'
 import { fetchResellerItems, type ListFilter } from './api'
-import { csvRows, exportName, linksText, noLinksText, usableLinks } from './model'
+import { csvRows, exportName, inOpenOrder, linksText, noLinksText, usableLinks } from './model'
 import css from './Reseller.module.css'
 
-/** 导出哪些：刚开的一批（带扣款合计）、列表当前的筛选、勾选的几份 */
+/** 导出哪些：刚开的一批（带扣款合计）、列表当前的筛选、逐份勾选的几份、全选当前筛选再排除几份 */
 export type ExportSource =
   | { kind: 'batch'; ids: readonly string[]; total: number }
   | { kind: 'filter'; filter: Omit<ListFilter, 'offset'> }
   | { kind: 'picked'; ids: readonly string[] }
+  | { kind: 'all'; filter: Omit<ListFilter, 'offset'>; excluded: readonly string[] }
 
-const TITLE: Record<ExportSource['kind'], string> = { batch: '开好了', filter: '导出订阅', picked: '导出选中的订阅' }
+const TITLE: Record<ExportSource['kind'], string> = { batch: '开好了', filter: '导出订阅', picked: '导出选中的订阅', all: '导出选中的订阅' }
+
+async function load(api: ReturnType<typeof useApi>, source: ExportSource) {
+  switch (source.kind) {
+    case 'filter':
+      return fetchResellerItems(api, source.filter)
+    case 'all': {
+      const out = new Set(source.excluded)
+      return (await fetchResellerItems(api, source.filter)).filter((i) => !out.has(i.id))
+    }
+    case 'batch':
+      return inOpenOrder(await fetchResellerItems(api, { state: '', q: '' }, new Set(source.ids)), source.ids)
+    case 'picked':
+      return fetchResellerItems(api, { state: '', q: '' }, new Set(source.ids))
+  }
+}
 
 /**
  * 导出弹层：打开时先把要导出的几份连链接取全，按钮再同步地复制、存文件。
@@ -28,8 +44,7 @@ export function ExportSheet({ source, onClose }: { source: ExportSource | null; 
   const toast = useToast()
   const items = useQuery({
     queryKey: ['customer', 'reseller', 'export', source],
-    queryFn: () =>
-      source!.kind === 'filter' ? fetchResellerItems(api, source!.filter) : fetchResellerItems(api, { state: '', q: '' }, new Set(source!.ids)),
+    queryFn: () => load(api, source!),
     enabled: source !== null,
     staleTime: 0,
     gcTime: 0,
