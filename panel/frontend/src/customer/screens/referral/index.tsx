@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { formatMoney } from '../../../core/format'
 import { Empty, QueryView, Segmented, Skeleton, useToast } from '../../../ui'
 import { BigNumber, Btn, Eyebrow, LinkChip, Meta, Num, Row, Rows, cx } from '../../kit'
+import { skinOf } from '../../skin'
 import { useAppearance, useCommission, useSiteConfig, type Commission } from '../../queries'
 import { LoadError } from '../common/Blocks'
 import { copyText } from '../common/clients'
 import { shortDate } from '../common/traffic'
 import { InviteCodesCard } from './InviteCodes'
+import { TopnavOverview } from './TopnavOverview'
 import { useInvite } from './api'
 import {
   commissionRecords,
@@ -25,10 +27,12 @@ import css from './Referral.module.css'
 export default function Referral() {
   const commission = useCommission()
   const summary = commission.data?.summary
+  const topnav = skinOf(useAppearance().data) === 'topnav'
   const [view, setView] = useState<'rec' | 'who'>('rec')
 
   return (
     <div className={css.page}>
+      {topnav && <TopnavOverview summary={summary} />}
       <InviteCard summary={summary} />
       <div className={css.commArea}>
         <CommissionCard />

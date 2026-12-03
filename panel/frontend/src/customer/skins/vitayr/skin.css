@@ -1,0 +1,81 @@
+/* Vitayr 界面（skin = vitayr）：只在 <html data-skin="vitayr"> 下生效。
+ * 照 Xboard 的 Vitayr 主题（Ant Design 底子）：白底、左侧白栏、选中项藏青实心块、藏青主色，
+ * 卡片白底细描边不带投影、圆角 7px，按钮纯色实心。颜色照 Xboard 同名主题（2026-11-09）。
+ * 后台自定义主题的颜色写在 <html> 的行内样式上，优先级高于这里（appearance.ts 跳过与默认值相同的令牌）。 */
+:root[data-app='customer'][data-skin='vitayr'] {
+  --bg: #f5f6f8;
+  --surface-2: #f4f5f7;
+  --surface-3: #eceef2;
+  --border: #e4e6eb;
+  --border-strong: #d4d7de;
+  --border-hover: #b8bdc8;
+
+  --brand: #3d5a99;
+  --brand-hover: #34508a;
+  --brand-ink: #2b437a;
+  --brand-soft: #e5eaf5;
+  --brand-tint: #f3f5fa;
+  --brand-deep: #2f4a85;
+  --brand-line: #b9c6e2;
+  --brand-mark: #5d7cc0;
+
+  --font-display: var(--font-ui);
+  --font-serif: var(--font-ui);
+  --radius-control: 6px;
+  --radius-card: 7px;
+  --card-radius: 7px;
+  --card-radius-sm: 7px;
+  --h-control: 42px;
+  --h-control-sm: 32px;
+  --h-dialog-action: 38px;
+  --control-bg: var(--surface);
+  --button-font-size: calc(0.875rem * var(--ts-m, 1));
+  --button-primary-bg: var(--brand);
+  --button-primary-hover-bg: var(--brand-hover);
+  --button-primary-border: transparent;
+  --button-primary-shadow: none;
+  --button-hover-filter: none;
+  --dialog-radius: 8px;
+  --dialog-title-size: 16px;
+  --segment-radius: 6px;
+  --segment-option-radius: 4px;
+  --page-bg: var(--bg);
+  /* 卡片：细线，不带投影 */
+  --lift: 0 0 0 1px var(--border);
+
+  /* 外框（skins/sidebar/Shell.module.css）：白栏、藏青选中块、顶栏与页面同底 */
+  --side-bg: var(--surface);
+  --side-border: var(--border);
+  --side-on-bg: var(--brand);
+  --side-on-fg: var(--on-brand);
+  --side-hover: var(--brand-tint);
+  --side-radius: 7px;
+  --top-bg: var(--page-bg);
+}
+
+:root[data-app='customer'][data-skin='vitayr'][data-theme='dark'] {
+  --bg: #15181f;
+  --surface: #1d2129;
+  --surface-2: #232834;
+  --surface-3: #2a303d;
+  --border: #2d3340;
+  --border-strong: #3a4252;
+  --border-hover: #4f5a70;
+
+  --brand: #7d97d6;
+  --brand-hover: #92a9e0;
+  --brand-ink: #b3c3ea;
+  --brand-soft: #243352;
+  --brand-tint: #1c2538;
+  --brand-deep: #5873b8;
+  --brand-line: #364a78;
+  --brand-mark: #7d97d6;
+  --on-brand: #0d1324;
+}
+
+@media (max-width: 959px) {
+  :root[data-app='customer'][data-skin='vitayr'] {
+    --h-control-sm: 44px;
+    --h-dialog-action: 44px;
+  }
+}

@@ -7,7 +7,7 @@ import { Button, Card, ConfirmModal, Empty, QueryView, Switch, Tag, TextArea, us
 import { droppedMessage, slotDirty } from './logic'
 import { useFailure, useIntentKey, useInvalidateContent, useSlots, useThemes } from './queries'
 import { slotSaved, themeActivated, themeDeleted, type Slot, type Theme } from './schemas'
-import { activatedToast, previousActive, themeSwatches, themeTagline, type ThemeTarget } from './theme'
+import { activatedToast, previousActive, themeSkinLabel, themeSwatches, themeTagline, type ThemeTarget } from './theme'
 import { ThemeEditor } from './ThemeEditor'
 import css from './theme.module.css'
 
@@ -92,7 +92,7 @@ function ThemeRow({
 }) {
   const swatches = themeSwatches(t)
   const tagline = themeTagline(t)
-  const meta = [tagline ? `标语「${tagline}」` : '没有标语', t.is_active ? '用户端所有用户看到的都是这一套' : ''].filter(Boolean).join(' · ')
+  const meta = [themeSkinLabel(t), tagline ? `标语「${tagline}」` : '没有标语', t.is_active ? '用户端所有用户看到的都是这一套' : ''].filter(Boolean).join(' · ')
 
   return (
     <Row
@@ -191,7 +191,7 @@ function ThemeDeleteConfirm({ deleting, onDone }: { deleting: Theme | null; onDo
 }
 
 // ---------------------------------------------------------------------------
-// 插槽：开关切换即保存，文本失焦且真的变了才保存（每次保存都用新幂等键）
+// 插槽：开关切换即保存，文本失焦且真的变了才保存（每次保存都要 reauth 与新幂等键）
 // ---------------------------------------------------------------------------
 function SlotRow({ slot }: { slot: Slot }) {
   const api = useApi()

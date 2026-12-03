@@ -45,6 +45,7 @@ func TestSaveThemeValidatesBeforeTouchingTheDatabase(t *testing.T) {
 		"tokens 非法":    {SaveThemeInput{Code: "my-theme", Name: "x", Tokens: json.RawMessage(`{"brand":"#fff"}`)}, "tokens"},
 		"branding 非对象": {SaveThemeInput{Code: "my-theme", Name: "x", Branding: json.RawMessage(`"Pandora"`)}, "branding"},
 		"带站点名":         {SaveThemeInput{Code: "my-theme", Name: "x", Branding: json.RawMessage(`{"site_name":"x"}`)}, "branding.site_name"},
+		"skin 不认识":     {SaveThemeInput{Code: "my-theme", Name: "x", Skin: "nope"}, "skin"},
 	} {
 		if err := s.SaveTheme(context.Background(), tc.in); !thIsValidationOn(err, tc.field) && !thIsValidationUnder(err, tc.field) {
 			t.Errorf("%s：得到 %v，want 422 fields.%s", name, err, tc.field)

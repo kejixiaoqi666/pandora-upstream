@@ -5,9 +5,18 @@
   var theme = 'light'
   var storage = null
   var root = document.documentElement
+  // 用户端界面（customer/skin.ts 缓存在 pandora-customer-skin，只认三个非 classic 的固定值）：
+  // 首帧前先写到 <html data-skin>，皮肤的颜色与外框不用等接口回来再换；aurora 是深色界面，用户没自己选过明暗时按深色
+  var skin = null
   try {
     storage = window.localStorage
-    if (storage.getItem('pandora-theme') === 'dark') theme = 'dark'
+    var stored = storage.getItem('pandora-theme')
+    if (stored === 'dark') theme = 'dark'
+    if (root.getAttribute('data-app') === 'customer') {
+      skin = storage.getItem('pandora-customer-skin')
+      if (skin !== 'topnav' && skin !== 'vitayr' && skin !== 'aurora') skin = null
+      if (skin === 'aurora' && stored !== 'light') theme = 'dark'
+    }
   } catch {
     // 隐私模式等禁用存储的环境：按默认浅色
   }
@@ -33,6 +42,8 @@
   } catch {
     // 存储读写不了：不搬，按未登录处理，与没有标志时一样
   }
+
+  if (skin) root.setAttribute('data-skin', skin)
   // 后台有登录标志（冷启动多半是刷新后仍登录着）：让 styles/boot.css 在脚本到齐前先画外框剪影；没有标志要去登录页，不画
   try {
     if (root.getAttribute('data-app') === 'admin' && storage && storage.getItem('pandora-admin-session') === '1') root.setAttribute('data-boot', '1')

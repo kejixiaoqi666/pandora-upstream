@@ -1,0 +1,345 @@
+/* 我的套餐页的仪表盘区块：公告板、四格统计、官方 App（Dashboard.tsx）。
+   classic 是白卡 + --lift；顶栏在文件末尾覆盖成半透明卡、16px 圆角。 */
+
+.card {
+  padding: 20px 24px 22px;
+  border-radius: var(--card-radius, 20px);
+  background: var(--surface);
+  box-shadow: var(--lift);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.h {
+  margin: 0;
+  font-size: calc(1.0625rem * var(--ts-l, 1));
+  font-weight: 600;
+}
+
+.count {
+  font-size: 0.8125rem;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.cap {
+  margin: 6px 0 0;
+  font-size: 0.84375rem;
+  color: var(--text-2);
+}
+
+/* 公告板里的一条 */
+.ann {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--brand-tint);
+}
+
+.annText {
+  min-width: 0;
+  flex: 1;
+}
+
+.annText b {
+  display: block;
+  font-size: calc(0.96875rem * var(--ts-m, 1));
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.annText small {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.78125rem;
+  color: var(--text-3);
+}
+
+.annBtns {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.ab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.ab:hover {
+  color: var(--text);
+}
+
+.ab:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.abOn {
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.abOn:hover {
+  color: var(--brand-ink);
+}
+
+.eyebrowLine {
+  margin: 0 0 12px;
+  font-size: 0.78125rem;
+  color: var(--text-3);
+}
+
+.annBody {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: calc(0.90625rem * var(--ts-m, 1));
+  line-height: 1.6;
+  color: var(--text);
+}
+
+/* 四格：classic 的内容列只有 720 宽，两行两列；顶栏的列是 1200，一行四个（文件末尾） */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: var(--card-radius-sm, 16px);
+  background: var(--surface);
+  box-shadow: var(--lift);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tile:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tileHot {
+  background: var(--brand-tint);
+}
+
+.tileIcon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.tileText {
+  flex: 1;
+  min-width: 0;
+}
+
+.tileText b {
+  display: block;
+  font-size: calc(1.1875rem * var(--ts-l, 1));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tileText small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.chev {
+  flex: none;
+  color: var(--text-3);
+}
+
+/* 官方 App */
+.apps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.appGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.appDev {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 120px;
+  font-size: 0.84375rem;
+  color: var(--text-2);
+}
+
+.appList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.appLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.appLink:hover {
+  background: var(--brand-tint);
+  color: var(--brand-ink);
+  text-decoration: none;
+}
+
+@media (max-width: 959px) {
+  .card {
+    padding: 18px 18px 20px;
+    border-radius: var(--card-radius, 18px);
+  }
+
+  .ann {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .annBtns {
+    flex-wrap: wrap;
+  }
+
+  .ab {
+    flex: 1;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .tile {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .tileIcon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  .tileText b {
+    font-size: calc(1rem * var(--ts-l, 1));
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .appLink {
+    min-height: 44px;
+  }
+}
+
+/* Vitayr：公告板是一张带「公告」红标的横幅（原版是带图横幅，我们没有图，用品牌色渐变代替） */
+:global(:root[data-skin='vitayr']) .ann {
+  position: relative;
+  min-height: 150px;
+  align-items: flex-end;
+  padding: 56px 18px 16px;
+  background: linear-gradient(135deg, var(--brand-deep), var(--brand) 60%, var(--brand-mark));
+  color: var(--on-brand);
+}
+
+:global(:root[data-skin='vitayr']) .ann::before {
+  content: '公告';
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--danger);
+  color: var(--on-danger, #fff);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+:global(:root[data-skin='vitayr']) .annText b,
+:global(:root[data-skin='vitayr']) .annText small {
+  color: inherit;
+}
+
+:global(:root[data-skin='vitayr']) .ab {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--text);
+}
+
+:global(:root[data-skin='vitayr']) .abOn {
+  background: var(--surface);
+  color: var(--brand-ink);
+}
+
+/* 顶栏：半透明卡 + 16px 圆角（ez-theme 的毛玻璃卡） */
+:global(:root[data-skin='topnav']) .card,
+:global(:root[data-skin='topnav']) .tile {
+  border-radius: var(--card-radius-sm, 16px);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+
+:global(:root[data-skin='topnav']) .tileHot {
+  background: color-mix(in srgb, var(--brand-soft) 70%, var(--surface));
+}
+
+@media (min-width: 960px) {
+  :global(:root[data-skin='topnav']) .tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

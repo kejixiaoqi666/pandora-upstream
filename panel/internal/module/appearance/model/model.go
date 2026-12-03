@@ -14,6 +14,7 @@ type Theme struct {
 	Name      string    `gorm:"column:name"`
 	IsBuiltin bool      `gorm:"column:is_builtin"`
 	IsActive  bool      `gorm:"column:is_active"`
+	Skin      string    `gorm:"column:skin"`
 	Tokens    string    `gorm:"column:tokens;type:jsonb"`
 	Branding  string    `gorm:"column:branding;type:jsonb"`
 	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime"`

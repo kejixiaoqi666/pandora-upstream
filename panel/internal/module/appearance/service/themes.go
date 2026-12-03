@@ -29,6 +29,7 @@ func toTheme(m model.Theme) Theme {
 		Name:      m.Name,
 		IsBuiltin: m.IsBuiltin,
 		IsActive:  m.IsActive,
+		Skin:      m.Skin,
 		Tokens:    json.RawMessage(m.Tokens),
 		Branding:  json.RawMessage(m.Branding),
 	}
@@ -64,6 +65,10 @@ func (s *Service) SaveTheme(ctx context.Context, in SaveThemeInput) error {
 	if strings.Contains(name, "\x00") {
 		fields["name"] = "主题名称不能包含空字符"
 	}
+	skin := strings.TrimSpace(in.Skin)
+	if skin != "" && !validSkin(skin) {
+		fields["skin"] = "用户端界面只能是 classic、topnav、vitayr 或 aurora"
+	}
 	tokens, tokErr := normalizeTokens(in.Tokens)
 	if err := mergeFields(fields, tokErr); err != nil {
 		return err
@@ -94,13 +99,18 @@ func (s *Service) SaveTheme(ctx context.Context, in SaveThemeInput) error {
 		t := model.Theme{
 			Code:     code,
 			Name:     name,
+			Skin:     SkinClassic,
 			Tokens:   string(tokens),
 			Branding: string(branding),
 		}
 		if ok {
 			t.ID = existing.ID
+			t.Skin = existing.Skin
 			t.IsBuiltin = existing.IsBuiltin
 			t.IsActive = existing.IsActive
+		}
+		if skin != "" {
+			t.Skin = skin
 		}
 		if err := s.repo.UpsertTheme(ctx, &t); err != nil {
 			if errors.Is(err, repo.ErrDuplicate) {

@@ -10,7 +10,8 @@ import { AuthPage, consumeQuickLogin } from './AuthPage'
 import { authTabFromPath, isHomePath, LOGIN_PATH, mailLoginTokenFromHash, quickLoginTokenFromHash } from './entry-links'
 import { hasServerHome, setHomeHidden } from './home'
 import { consumeMailLogin } from './MailLinkLogin'
-import { ShellLoader } from './ShellLoader'
+import { useSkin } from './skin'
+import { SHELLS } from './skins'
 
 // 两个共用弹窗只在被拦下时才用到：懒加载，不进登录页主包
 const LazyInterceptedDialog = lazy(() => import('../shell/InterceptedDialog').then(({ InterceptedDialog: Component }) => ({ default: Component })))
@@ -38,6 +39,7 @@ type UrlLoginState =
 
 function Root({ invite }: { invite: string | null }) {
   useAppearanceTheme()
+  const { skin } = useSkin()
   const { api } = useRuntime()
   const quick = useQuickLoginFromUrl()
   const mail = useMailLoginFromUrl()
@@ -74,7 +76,12 @@ function Root({ invite }: { invite: string | null }) {
   }, [signedIn])
 
   if (quick.phase === 'pending' || mail.phase === 'pending') return null
-  if (signedIn) return <ShellLoader />
+  // 界面（classic / 顶栏 / Vitayr / aurora）由生效主题决定：接口没回来、缓存里也没有时先不画，免得先画一套再换另一套
+  if (skin === null) return null
+  if (signedIn) {
+    const { ShellLoader } = SHELLS[skin]
+    return <ShellLoader />
+  }
   if (session === 'unknown' || session === 'unavailable') return <SessionPending state={session} />
   if (mail.phase === 'failed') return <AuthPage initialTab="mail" notice={mail.message} />
   if (mail.phase === 'factor') return <AuthPage challenge={mail.challenge} />

@@ -1,4 +1,22 @@
+import type { IconName } from './kit/icons'
+
 export type PageKey = 'subs' | 'plans' | 'checkout' | 'orders' | 'wallet' | 'referral' | 'reseller' | 'tickets' | 'messages' | 'help' | 'account' | 'me'
+
+/** 页面 → 样稿的图标语义名：classic 的侧栏与底部标签栏、Vitayr / aurora 的左侧栏共用 */
+export const PAGE_ICONS: Readonly<Record<PageKey, IconName>> = {
+  subs: 'subs',
+  plans: 'plans',
+  wallet: 'wallet',
+  orders: 'orders',
+  referral: 'gift',
+  reseller: 'store',
+  messages: 'bell',
+  tickets: 'chat',
+  help: 'help',
+  account: 'shield',
+  me: 'user',
+  checkout: 'plans',
+}
 
 // 页标题；页头只有标题，没有副标题。叫法：订阅叫「套餐」「一份」，订阅地址叫「链接」，客户端叫「App」
 export const PAGES: Readonly<Record<PageKey, string>> = {
@@ -26,6 +44,11 @@ export const SIDE_GROUPS: readonly (readonly PageKey[])[] = [
   ['messages', 'tickets', 'help', 'account'],
 ]
 
+/** 导航里实际显示的页：分销中心只在后台开放了、或本人已是分销商时出现 */
+export function visibleGroup(group: readonly PageKey[], showReseller: boolean): readonly PageKey[] {
+  return showReseller ? group : group.filter((k) => k !== 'reseller')
+}
+
 /** 手机底部标签栏四项（样稿 v5 .tabbar） */
 export const TAB_PAGES: readonly PageKey[] = ['subs', 'plans', 'wallet', 'me']
 /** 标签栏的字比页标题短 */
@@ -33,7 +56,9 @@ const TAB_LABELS: Readonly<Partial<Record<PageKey, string>>> = { subs: '套餐' 
 export const tabLabel = (page: PageKey) => TAB_LABELS[page] ?? PAGES[page]
 
 /** 内容列 1040 宽的页面（样稿 .col.wide）；其余 720 */
-export const WIDE_PAGES: ReadonlySet<PageKey> = new Set<PageKey>(['plans', 'checkout', 'tickets', 'help'])
+export const WIDE_PAGES: ReadonlySet<PageKey> = new Set<PageKey>(['plans', 'checkout', 'reseller', 'tickets', 'help'])
+/** 大屏（≥ 1800 CSS 像素）才变宽的页面：我的套餐在那里主卡与「这一份」并成两栏（subs/Copy.module.css） */
+export const SPLIT_PAGES: ReadonlySet<PageKey> = new Set<PageKey>(['subs'])
 /** 页标题只给读屏、不显示的页面：手机「我的」页顶上直接是资料卡 */
 export const HIDDEN_TITLE_PAGES: ReadonlySet<PageKey> = new Set<PageKey>(['me'])
 

@@ -453,3 +453,18 @@ button.amItem:hover,
     animation: none;
   }
 }
+
+/* 补回：split（对应 TSX 里补回的结构，默认界面也用） */
+@media (min-width: 1800px) {
+  .wide,
+  .split {
+    max-width: 1200px;
+  }
+}
+
+@media (min-width: 2300px) {
+  .wide,
+  .split {
+    max-width: 1320px;
+  }
+}

@@ -58,6 +58,18 @@ function mediaBlock(css: string, query: string, selector: string): Declarations 
 // 一条字号刻度（规划第 9 节，D1 定稿）：两种密度都从这里取，不出现 13.5、12.5 这类刻度外的值
 const TYPE_LADDER = ['11px', '12px', '13px', '14px', '15px', '16px', '18px', '20px', '24px', '36px']
 
+describe('customer button skins', () => {
+  it('keeps skin decoration below disabled state specificity', () => {
+    const css = readFileSync(new URL('../src/customer/kit/Btn.module.css', import.meta.url), 'utf8')
+    const overrides = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => m[1]!.trim()).filter((s) => s.includes('data-skin'))
+    expect(overrides).toHaveLength(4)
+    // 皮肤选择器全部包在 :where 里，优先级不超过一个类，盖不过 disabled / busy 状态
+    for (const selector of overrides) expect(selector).toMatch(/:global\(:where\((:root\[data-skin='(topnav|vitayr|aurora)'\](, )?)+\)\) \.\w+\s*$/)
+    expect(css).toContain('.btn:disabled:not(.busy)')
+    expect(css).toContain(".btn[aria-disabled='true']")
+  })
+})
+
 describe('colour tokens match the design spec', () => {
   it.each(COLOR_TOKENS.map((t) => [t.name, t] as const))('%s', (name, token) => {
     expect(normalizeCssValue(light.get(name) ?? 'missing')).toBe(normalizeCssValue(token.light))

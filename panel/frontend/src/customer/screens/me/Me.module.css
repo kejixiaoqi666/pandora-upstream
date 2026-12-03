@@ -168,3 +168,91 @@
   color: var(--brand-ink);
   font-weight: 600;
 }
+
+/* 以下只对 Vitayr / 极光 / 顶栏 / 侧栏外框这几套皮肤生效（data-skin），默认界面不受影响 */
+/* 顶栏界面（ez-theme 的「更多」页）：半透明卡、16px 圆角；三格与分组行都变成带图标方块的网格卡 */
+:global(:root[data-skin='topnav']) .card,
+:global(:root[data-skin='topnav']) .tile,
+:global(:root[data-skin='topnav']) .ref {
+  border-radius: var(--card-radius-sm, 16px);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+
+:global(:root[data-skin='topnav']) .ref {
+  box-shadow: var(--lift);
+}
+
+:global(:root[data-skin='topnav']) .tiles {
+  gap: 16px;
+}
+
+/* 图标方块在左、两行字在右：三格里是 svg + b + small 三个并列元素，用网格摆成两列 */
+:global(:root[data-skin='topnav']) .tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 2px;
+  padding: 18px 20px;
+}
+
+:global(:root[data-skin='topnav']) .tile svg {
+  grid-row: 1 / 3;
+  box-sizing: border-box;
+  width: 52px;
+  height: 52px;
+  margin: 0;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+:global(:root[data-skin='topnav']) .tile b,
+:global(:root[data-skin='topnav']) .tile small {
+  grid-column: 2;
+}
+
+:global(:root[data-skin='topnav']) .rows {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+}
+
+:global(:root[data-skin='topnav']) .rows > * {
+  min-height: 0;
+  padding: 18px 20px;
+  border-radius: var(--card-radius-sm, 16px);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  box-shadow: var(--lift);
+}
+
+@media (max-width: 959px) {
+  :global(:root[data-skin='topnav']) .tiles {
+    gap: 10px;
+  }
+  :global(:root[data-skin='topnav']) .tile {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    row-gap: 2px;
+    padding: 14px;
+  }
+  :global(:root[data-skin='topnav']) .tile svg {
+    grid-row: auto;
+    width: 40px;
+    height: 40px;
+    margin-bottom: 6px;
+    padding: 10px;
+  }
+  :global(:root[data-skin='topnav']) .tile b,
+  :global(:root[data-skin='topnav']) .tile small {
+    grid-column: 1;
+  }
+  :global(:root[data-skin='topnav']) .rows {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}

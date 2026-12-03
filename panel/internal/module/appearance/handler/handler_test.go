@@ -120,7 +120,7 @@ func TestListThemesShape(t *testing.T) {
 	id := uuid.New()
 	f := &fakeSvc{
 		themes: []service.Theme{{
-			ID: id, Code: "paper", Name: "纸", IsBuiltin: true, IsActive: true,
+			ID: id, Code: "paper", Name: "纸", IsBuiltin: true, IsActive: true, Skin: "classic",
 			Tokens:   json.RawMessage(`{"light":{"--bg":"#fff"},"dark":{}}`),
 			Branding: json.RawMessage(`{"tagline":"稳"}`),
 		}},
@@ -136,7 +136,7 @@ func TestListThemesShape(t *testing.T) {
 		t.Fatalf("themes len %d", len(themes))
 	}
 	row, _ := themes[0].(map[string]any)
-	wantKeys := []string{"id", "code", "name", "is_builtin", "is_active", "tokens", "branding"}
+	wantKeys := []string{"id", "code", "name", "is_builtin", "is_active", "skin", "tokens", "branding"}
 	for _, k := range wantKeys {
 		if _, ok := row[k]; !ok {
 			t.Fatalf("缺键 %s: %v", k, row)

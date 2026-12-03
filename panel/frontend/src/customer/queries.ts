@@ -21,6 +21,8 @@ export const appearanceSchema = z.object({
   site_name: z.string().catch('Pandora'),
   theme: z
     .object({
+      /** 用户端界面：classic 现有界面，topnav 顶栏，vitayr / aurora 照 Xboard 同名主题；缺省或不认识的值按 classic（customer/skin.ts 的 SKINS 同一张表） */
+      skin: z.enum(['classic', 'topnav', 'vitayr', 'aurora']).optional().catch(undefined),
       tokens: z
         .object({ light: z.record(z.string(), z.string()).optional(), dark: z.record(z.string(), z.string()).optional() })
         .partial()

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { brandDerived, darkBrandTokens } from '../../../styles/brand-palette'
 import { COLOR_TOKENS } from '../../../styles/design-tokens'
 import { themesResponse, type Theme } from './schemas'
-import { THEME_COLORS, activatedToast, buildThemeRequest, themeSwatches, themeTagline, themeToForm, validateThemeForm, previousActive } from './theme'
+import { THEME_COLORS, activatedToast, buildThemeRequest, themeSkinLabel, themeSwatches, themeTagline, themeToForm, validateThemeForm, previousActive } from './theme'
 
 const U = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const theme = (patch: Partial<Theme> = {}): Theme => ({
@@ -10,6 +10,7 @@ const theme = (patch: Partial<Theme> = {}): Theme => ({
   code: 'paper',
   name: '默认 · 森林绿',
   is_builtin: true,
+  skin: 'classic',
   is_active: true,
   tokens: { light: { '--bg': '#f5f4f0', '--text': '#1c1c1f', '--brand': '#b9442b' }, dark: { '--brand': '#e46e52' } },
   branding: { tagline: '一路畅通' },
@@ -227,7 +228,23 @@ describe('theme rows', () => {
     expect(previousActive([night], night)).toBeNull()
     expect(activatedToast(night, cur)).toBe('已激活「夜海」，用户端刷新后生效；点「撤销」换回「默认」')
     expect(activatedToast(night, null)).toBe('已激活「夜海」，用户端刷新后生效')
+    expect(themeSkinLabel(theme({ skin: 'topnav' }))).toBe('顶栏界面')
+    expect(themeSkinLabel(theme({ skin: 'classic' }))).toBe('经典界面')
+    expect(themeSkinLabel(theme({ skin: 'vitayr' }))).toBe('Vitayr 界面')
+    expect(themeSkinLabel(theme({ skin: 'aurora' }))).toBe('极光界面')
     expect(themeTagline(theme({ branding: { tagline: '  ' } }))).toBeNull()
     expect(themeTagline(theme())).toBe('一路畅通')
+  })
+})
+
+describe('主题的用户端界面', () => {
+  it('另存为和编辑都带上来源主题的界面', () => {
+    const qq = theme({ code: 'topnav', name: '顶栏', skin: 'topnav' })
+    const copy = buildThemeRequest({ ...themeToForm({ kind: 'create', from: qq }), code: 'qq-copy' }, { kind: 'create', from: qq })
+    expect(copy.ok && copy.body.skin).toBe('topnav')
+    const edit = buildThemeRequest(themeToForm({ kind: 'edit', theme: qq }), { kind: 'edit', theme: qq })
+    expect(edit.ok && edit.body.skin).toBe('topnav')
+    const fresh = buildThemeRequest({ ...themeToForm({ kind: 'create', from: null }), code: 'plain', name: '素色' }, { kind: 'create', from: null })
+    expect(fresh.ok && fresh.body.skin).toBe('classic')
   })
 })

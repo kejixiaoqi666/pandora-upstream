@@ -2,8 +2,8 @@ import { useMemo } from 'react'
 import { navigate, useHashLocation } from '../../../core/router'
 import { Empty, Segmented, Skeleton, type SegmentedOption } from '../../../ui'
 import { PageHeadAside } from '../../head'
-import { Btn } from '../../kit'
-import { LoadError, Slot } from '../common/Blocks'
+import { Btn, Icon } from '../../kit'
+import { LoadError, SlotNotice } from '../common/Blocks'
 import { listable, usePlans, type PlanKind } from '../common/catalog'
 import { useHoldings, type Holdings } from '../common/holdings'
 import { useNodeShop } from '../common/node-shop'
@@ -33,6 +33,14 @@ const SEG_CAPS: Readonly<Record<ListKind, string>> = {
   one_time: '付一次，流量用完为止，不会清零',
   node: '单独买一个节点，放进你的一份订阅里用；每月流量单独算，按购买日清零，用完只停这个节点',
 }
+
+// 顶栏界面的商店顶部四张卖点卡（ez-theme 的固定文案）；classic 不显示（Plans.module.css 的 .features 只在 data-skin='topnav' 下画）
+const FEATURES: readonly { icon: 'link' | 'chart' | 'desk' | 'phone'; title: string; text: string }[] = [
+  { icon: 'link', title: '全球节点', text: '遍布全球的高速线路' },
+  { icon: 'chart', title: '极速体验', text: '低延迟、大带宽' },
+  { icon: 'desk', title: '流媒体解锁', text: '解锁各地流媒体服务' },
+  { icon: 'phone', title: '多设备支持', text: '手机、电脑同时在线' },
+]
 
 const isListKind = (v: string | null): v is ListKind => v === 'subscription' || v === 'one_time' || v === 'node'
 
@@ -69,7 +77,7 @@ export default function Plans() {
   if (kind === 'node') {
     return (
       <div>
-        <Slot name="customer.plans.notice" />
+        <SlotNotice name="customer.plans.notice" />
         {showTabs && (
           <PageHeadAside>
             <Segmented label="套餐类型" size="md" value={kind} onChange={setKind} options={KIND_OPTIONS.filter((o) => catalogKinds.has(o.value))} />
@@ -83,7 +91,20 @@ export default function Plans() {
   const list = shown.filter((p) => p.kind === kind)
   return (
     <div>
-      <Slot name="customer.plans.notice" />
+      <SlotNotice name="customer.plans.notice" />
+      <div className={css.features} aria-hidden="true">
+        {FEATURES.map((f) => (
+          <div key={f.title} className={css.feature}>
+            <span className={css.featureIcon}>
+              <Icon name={f.icon} size={24} />
+            </span>
+            <span>
+              <b>{f.title}</b>
+              <small>{f.text}</small>
+            </span>
+          </div>
+        ))}
+      </div>
       {showTabs && (
         <PageHeadAside>
           <Segmented label="套餐类型" size="md" value={kind} onChange={setKind} options={KIND_OPTIONS.filter((o) => catalogKinds.has(o.value))} />

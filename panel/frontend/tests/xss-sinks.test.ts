@@ -84,7 +84,7 @@ describe('XSS · 令牌不能从页面里被读走', () => {
   const all = files(SRC)
 
   it('localStorage 只用于登录标志、主题与最近操作时间', () => {
-    const allowed = new Set(['core/snapshot-clear.ts', 'core/snapshot.ts', 'core/token.ts', 'core/theme.ts', 'admin/idle.ts', 'admin/scale.ts', 'admin/screens/security/access-presets.ts','customer/appearance.ts', 'customer/screens/subs/probe.ts', 'ui/usePasswordReveal.ts'])
+    const allowed = new Set(['core/snapshot-clear.ts', 'core/snapshot.ts', 'core/token.ts', 'core/theme.ts', 'admin/idle.ts', 'admin/scale.ts', 'admin/screens/security/access-presets.ts','customer/appearance.ts', 'customer/skin.ts', 'customer/screens/subs/probe.ts', 'ui/usePasswordReveal.ts'])
     const hits = all.filter((p) => /\blocalStorage\b/.test(read(p))).map(rel)
     expect(hits.sort()).toEqual([...allowed].sort())
   })
@@ -115,6 +115,10 @@ describe('XSS · 令牌不能从页面里被读走', () => {
     // 界面大小只存五个固定字符串里的一个
     expect(scale).toContain("SCALE_STORAGE_KEY = 'pandora-admin-scale'")
     expect(scale).toContain('setItem(SCALE_STORAGE_KEY, pref)')
+    const skin = read(join(SRC, 'customer/skin.ts'))
+    // 用户端界面只存 SKINS（classic / topnav / vitayr / aurora）四个固定字符串里的一个
+    expect(skin).toContain("SKIN_STORAGE_KEY = 'pandora-customer-skin'")
+    expect(skin).toContain('setItem(SKIN_STORAGE_KEY, skin)')
     const idle = read(join(SRC, 'admin/idle.ts'))
     // 写进去的必须是 String(last) 这样的时间戳（last 由 now() 得到，缺省 Date.now）
     expect(idle).toContain('setItem(ACTIVITY_KEY, String(last))')

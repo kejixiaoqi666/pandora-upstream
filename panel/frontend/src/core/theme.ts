@@ -30,6 +30,21 @@ function apply(theme: Theme): void {
   listeners.forEach((notify) => notify())
 }
 
+/** 用户有没有自己选过明暗（存储里有合法值）：深色界面只在没选过时才把默认改成深色 */
+export function hasStoredTheme(): boolean {
+  try {
+    const v = window.localStorage.getItem(THEME_STORAGE_KEY)
+    return v === 'dark' || v === 'light'
+  } catch {
+    return false
+  }
+}
+
+/** 只改页面、不写存储：界面给的默认明暗（aurora 深色）用它，不然切回别的界面后用户还一直是深色 */
+export function presetTheme(theme: Theme): void {
+  apply(theme)
+}
+
 export function setTheme(theme: Theme): void {
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme)

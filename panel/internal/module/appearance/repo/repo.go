@@ -69,11 +69,11 @@ func (r *Repo) ThemeByCode(ctx context.Context, code string) (model.Theme, bool,
 	return t, true, nil
 }
 
-// UpsertTheme 按 code 插入或更新 name、tokens、branding；t.ID 会回填。
+// UpsertTheme 按 code 插入或更新 name、skin、tokens、branding；t.ID 会回填。
 func (r *Repo) UpsertTheme(ctx context.Context, t *model.Theme) error {
 	res := r.d.Conn(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "code"}},
-		DoUpdates: clause.AssignmentColumns([]string{"name", "tokens", "branding", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"name", "skin", "tokens", "branding", "updated_at"}),
 	}).Create(t)
 	return mapErr(res.Error)
 }

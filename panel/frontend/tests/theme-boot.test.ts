@@ -32,7 +32,7 @@ function run(
       },
     },
   })
-  return { theme: attrs['data-theme'], props, home: attrs['data-home'] }
+  return { theme: attrs['data-theme'], props, home: attrs['data-home'], skin: attrs['data-skin'] }
 }
 
 /** 只看写了哪个密度：存储可读或抛错两种情况 */
@@ -105,7 +105,7 @@ describe('theme-boot.js cached customer theme', () => {
     const { props } = run(storage(null, cache))
     expect(props).toEqual({ '--brand': '#b9442b', '--bg': '#fffaf0' })
     const dark = run(storage('dark', cache))
-    expect(dark).toEqual({ theme: 'dark', props: { '--brand': '#e46e52' }, home: undefined })
+    expect(dark).toEqual({ theme: 'dark', props: { '--brand': '#e46e52' }, home: undefined, skin: undefined })
   })
 
   it('never paints the customer colours onto the admin console (same origin, same storage)', () => {
@@ -123,6 +123,37 @@ describe('theme-boot.js cached customer theme', () => {
 
   it('accepts every themeable token name', () => {
     for (const { name } of COLOR_TOKENS) expect(name).toMatch(/^--[a-z0-9-]+$/)
+  })
+})
+
+describe('theme-boot.js cached customer skin', () => {
+  // 与 customer/skin.ts 的 SKIN_STORAGE_KEY 同键（那边的 xss-sinks 守卫核对只存四个固定值）
+  const SKIN_KEY = 'pandora-customer-skin'
+  const storage = (skin: string | null, theme: string | null = null) => (key: string) =>
+    key === SKIN_KEY ? skin : key === THEME_STORAGE_KEY ? theme : null
+
+  it('reads the same cache key skin.ts writes', () => {
+    expect(readFileSync(new URL('../src/customer/skin.ts', import.meta.url), 'utf8')).toContain(`SKIN_STORAGE_KEY = '${SKIN_KEY}'`)
+    expect(source).toContain(`'${SKIN_KEY}'`)
+  })
+
+  it.each(['topnav', 'vitayr', 'aurora'])('writes the cached skin %s before the first frame', (skin) => {
+    expect(run(storage(skin)).skin).toBe(skin)
+  })
+
+  it.each([null, 'classic', 'Aurora', 'neon', ''])('leaves data-skin unset for %j', (skin) => {
+    expect(run(storage(skin)).skin).toBeUndefined()
+  })
+
+  it('never applies the customer skin to the admin console', () => {
+    expect(run(storage('aurora'), 'admin')).toMatchObject({ theme: 'light', skin: undefined })
+  })
+
+  it('aurora defaults to dark only while the user has not picked a theme', () => {
+    expect(run(storage('aurora')).theme).toBe('dark')
+    expect(run(storage('aurora', 'light')).theme).toBe('light')
+    expect(run(storage('aurora', 'dark')).theme).toBe('dark')
+    expect(run(storage('vitayr')).theme).toBe('light')
   })
 })
 

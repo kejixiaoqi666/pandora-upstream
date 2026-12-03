@@ -454,36 +454,71 @@ func TestAppearanceRejectsLogoPG(t *testing.T) {
 	}
 }
 
-// 迁移 00201 去掉了用户端界面：内置主题只剩 paper（生效）与 topnav（只是一组颜色，不生效），
-// 只为界面存在的 vitayr、aurora 删掉；保存主题时请求里再带 skin 不认识（handler 按未知字段回 400）。
-func TestAppearanceThemesWithoutSkin(t *testing.T) {
+// 迁移 00213（加回 00201 删掉的界面）：内置「顶栏」主题带 topnav 界面、不生效；另存为不指定界面时是 classic，编辑保持原界面。
+func TestAppearanceThemeSkin(t *testing.T) {
 	e := newApEnv(t)
 	ctx := e.txCtx()
+	actx := apAdminCtx(ctx, apNewUser(t, e, ctx))
 
 	themes, err := e.svc.ListThemes(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	byCode := map[string]Theme{}
+	skins := map[string]Theme{}
 	for _, th := range themes {
-		byCode[th.Code] = th
+		skins[th.Code] = th
 	}
-	if p := byCode["paper"]; !p.IsBuiltin || !p.IsActive {
+	if p := skins["paper"]; p.Skin != SkinClassic || !p.IsActive {
 		t.Fatalf("paper: %+v", p)
 	}
-	if q, ok := byCode["topnav"]; !ok || !q.IsBuiltin || q.IsActive {
-		t.Fatalf("topnav: %+v (found %v)", q, ok)
+	if q := skins["topnav"]; q.Skin != SkinTopnav || !q.IsBuiltin || q.IsActive {
+		t.Fatalf("topnav: %+v", q)
 	}
-	for _, code := range []string{"vitayr", "aurora"} {
-		if _, ok := byCode[code]; ok {
-			t.Fatalf("内置主题 %s 应已删除", code)
+	// 00213：Vitayr 与极光两套内置主题，不生效、tokens 留空（颜色由前端 skin.css 给）
+	for code, skin := range map[string]string{"vitayr": SkinVitayr, "aurora": SkinAurora} {
+		th, ok := skins[code]
+		if !ok || th.Skin != skin || !th.IsBuiltin || th.IsActive {
+			t.Fatalf("%s: %+v (found %v)", code, th, ok)
+		}
+		if string(th.Tokens) != `{"dark": {}, "light": {}}` && string(th.Tokens) != `{"light": {}, "dark": {}}` {
+			t.Fatalf("%s tokens: %s", code, th.Tokens)
 		}
 	}
-	var cols int64
-	if err := e.row(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'site_themes' AND column_name = 'skin'`).Scan(&cols); err != nil {
+	if err := e.svc.SaveTheme(actx, SaveThemeInput{Code: "bad-skin", Name: "x", Create: true, Skin: "neon"}); err == nil || errs.As(err).Fields["skin"] == "" {
+		t.Fatalf("unknown skin should be rejected on fields.skin, got %v", err)
+	}
+	var topnavBrand string
+	if err := e.row(ctx, `SELECT tokens->'light'->>'--brand' FROM site_themes WHERE code = ?`, "topnav").Scan(&topnavBrand); err != nil {
 		t.Fatal(err)
 	}
-	if cols != 0 {
-		t.Fatal("site_themes 不应再有界面这一列")
+	if topnavBrand != "#2c5a3f" {
+		t.Fatalf("topnav brand: %s", topnavBrand)
+	}
+
+	if err := e.svc.SaveTheme(actx, SaveThemeInput{Code: "my-qq", Name: "我的顶栏", Create: true, Skin: SkinTopnav}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SaveTheme(actx, SaveThemeInput{Code: "my-plain", Name: "我的经典", Create: true}); err != nil {
+		t.Fatal(err)
+	}
+	// 编辑时不带 skin：保持原界面
+	if err := e.svc.SaveTheme(actx, SaveThemeInput{Code: "my-qq", Name: "改名"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.ActivateTheme(actx, "my-qq"); err != nil {
+		t.Fatal(err)
+	}
+	pub, err := e.svc.Public(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub.Theme == nil || pub.Theme.Code != "my-qq" || pub.Theme.Skin != SkinTopnav {
+		t.Fatalf("public theme: %+v", pub.Theme)
+	}
+	themes, _ = e.svc.ListThemes(ctx)
+	for _, th := range themes {
+		if th.Code == "my-plain" && th.Skin != SkinClassic {
+			t.Fatalf("my-plain: %+v", th)
+		}
 	}
 }

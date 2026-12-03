@@ -94,6 +94,7 @@ interface ThemeRequest {
   code: string
   name: string
   create: boolean
+  skin: Theme['skin']
   tokens: Record<'light' | 'dark', Record<string, string>>
   branding: { tagline?: string }
 }
@@ -130,12 +131,18 @@ export function buildThemeRequest(form: ThemeForm, target: ThemeTarget): { ok: t
   if (dark) Object.assign(tokens.dark, dark)
   const branding: ThemeRequest['branding'] = {}
   if (form.tagline.trim()) branding.tagline = form.tagline.trim()
-  return { ok: true, body: { code: creating ? form.code.trim().toLowerCase() : target.theme.code, name: form.name.trim(), create: creating, tokens, branding } }
+  return { ok: true, body: { code: creating ? form.code.trim().toLowerCase() : target.theme.code, name: form.name.trim(), create: creating, skin: source?.skin ?? 'classic', tokens, branding } }
 }
 
 /** 主题列表行上的 5 个色块：浅色组取值，缺键回退当前界面令牌 */
 export function themeSwatches(t: Pick<Theme, 'tokens'>): string[] {
   return THEME_COLORS.map(([, token]) => t.tokens.light[token] ?? LIGHT_DEFAULT[token] ?? `var(${token})`)
+}
+
+const SKIN_LABELS: Readonly<Record<Theme['skin'], string>> = { classic: '经典界面', topnav: '顶栏界面', vitayr: 'Vitayr 界面', aurora: '极光界面' }
+
+export function themeSkinLabel(t: Pick<Theme, 'skin'>): string {
+  return SKIN_LABELS[t.skin]
 }
 
 /** 激活不再确认（第 3 批轻量化）：直接生效，toast 说清换成了哪套、能撤回到哪套。站点名只认系统设置，不随主题变 */

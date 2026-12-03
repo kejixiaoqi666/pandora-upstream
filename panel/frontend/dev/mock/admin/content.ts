@@ -399,19 +399,24 @@ interface MockTheme {
   name: string
   is_builtin: boolean
   is_active: boolean
+  skin: 'classic' | 'topnav' | 'vitayr' | 'aurora'
   tokens: { light: Record<string, string>; dark: Record<string, string> }
   branding: Record<string, string>
 }
 // 种子：内置「默认 · 森林绿」生效，另有一套自定义「夜海」演示切换（标语不同）
 const themes: MockTheme[] = [
-  { id: randomUUID(), code: 'paper', name: '默认 · 森林绿', is_builtin: true, is_active: true, tokens: { light: tokenGroup('light'), dark: tokenGroup('dark') }, branding: {} },
-  { id: randomUUID(), code: 'topnav', name: '顶栏', is_builtin: true, is_active: false, tokens: { light: { ...tokenGroup('light'), '--brand': '#2c5a3f', '--brand-hover': '#244c35', '--brand-ink': '#1f3d2b', '--brand-soft': '#dfe8e1', '--brand-tint': '#f3f7f4', '--brand-deep': '#1f3d2b', '--brand-line': '#b4c8ba', '--brand-mark': '#4cbb72', '--on-brand': '#ffffff', '--bg': '#f5f7fa', '--text': '#333333', '--text-2': '#666666', '--border': '#e8e8e8' }, dark: { ...tokenGroup('dark'), ...darkBrandTokens('#2c5a3f') } }, branding: { tagline: '高速网络服务' } },
+  { id: randomUUID(), code: 'paper', name: '默认 · 森林绿', is_builtin: true, is_active: true, skin: 'classic', tokens: { light: tokenGroup('light'), dark: tokenGroup('dark') }, branding: {} },
+  { id: randomUUID(), code: 'topnav', name: '顶栏', is_builtin: true, is_active: false, skin: 'topnav', tokens: { light: { ...tokenGroup('light'), '--brand': '#2c5a3f', '--brand-hover': '#244c35', '--brand-ink': '#1f3d2b', '--brand-soft': '#dfe8e1', '--brand-tint': '#f3f7f4', '--brand-deep': '#1f3d2b', '--brand-line': '#b4c8ba', '--brand-mark': '#4cbb72', '--on-brand': '#ffffff', '--bg': '#f5f7fa', '--text': '#333333', '--text-2': '#666666', '--border': '#e8e8e8' }, dark: { ...tokenGroup('dark'), ...darkBrandTokens('#2c5a3f') } }, branding: { tagline: '高速网络服务' } },
+  // 迁移 00213：Vitayr 与极光 两套内置主题只定界面，颜色由各自的 skin.css 给，tokens 留空
+  { id: randomUUID(), code: 'vitayr', name: 'Vitayr', is_builtin: true, is_active: false, skin: 'vitayr', tokens: { light: {}, dark: {} }, branding: {} },
+  { id: randomUUID(), code: 'aurora', name: '极光', is_builtin: true, is_active: false, skin: 'aurora', tokens: { light: {}, dark: {} }, branding: {} },
   {
     id: randomUUID(),
     code: 'night-sea',
     name: '夜海',
     is_builtin: false,
     is_active: false,
+    skin: 'classic',
     tokens: {
       light: { ...tokenGroup('light'), '--brand': '#2b6cb9', '--brand-hover': '#235a9c', '--brand-ink': '#1d4a80', '--brand-soft': '#dfeaf7', '--brand-tint': '#f1f6fc', '--bg': '#f2f5f8' },
       dark: { ...tokenGroup('dark'), ...darkBrandTokens('#2b6cb9'), '--bg': '#0f1216' },
@@ -472,7 +477,7 @@ export function shareAppearance(): void {
 }
 
 async function saveTheme(ctx: MockContext): Promise<MockResult> {
-  const decoded = await decode(ctx, { code: 'string', name: 'string', create: 'boolean', tokens: 'object', branding: 'object' })
+  const decoded = await decode(ctx, { code: 'string', name: 'string', create: 'boolean', skin: 'string', tokens: 'object', branding: 'object' })
   if (!decoded.ok) return decoded.result
   const body = decoded.body
   const code = str(body.code).trim().toLowerCase()
@@ -481,13 +486,15 @@ async function saveTheme(ctx: MockContext): Promise<MockResult> {
   if (!code) fields.code = '主题标识必填'
   else if (!/^[a-z][a-z0-9_-]{1,38}$/.test(code)) fields.code = '主题标识须以小写字母开头，只含小写字母、数字、- 与 _，共 2–39 个字符'
   if (!name || runes(name) > 60) fields.name = '主题名称必填，最多 60 个字'
+  const skin = str(body.skin).trim()
+  if (skin && !['classic', 'topnav', 'vitayr', 'aurora'].includes(skin)) fields.skin = '用户端界面只能是 classic、topnav、vitayr 或 aurora'
   const { tokens, branding } = checkTheme(body, fields)
   if (Object.keys(fields).length > 0) return invalid(fields)
   const existing = themes.find((t) => t.code === code)
   if (existing?.is_builtin) return err(422, 'validation_failed', '内置主题不能直接改，请用另一个标识另存为自定义主题')
   if (existing && body.create === true) return err(409, 'conflict', '主题标识已被占用', { code: `主题标识「${code}」已被占用，换一个` })
-  if (existing) Object.assign(existing, { name, tokens, branding })
-  else themes.push({ id: randomUUID(), code, name, is_builtin: false, is_active: false, tokens, branding })
+  if (existing) Object.assign(existing, { name, tokens, branding, ...(skin ? { skin: skin as MockTheme['skin'] } : {}) })
+  else themes.push({ id: randomUUID(), code, name, is_builtin: false, is_active: false, skin: (skin || 'classic') as MockTheme['skin'], tokens, branding })
   themes.sort((a, b) => Number(b.is_builtin) - Number(a.is_builtin) || a.code.localeCompare(b.code))
   if (existing?.is_active) shareAppearance()
   return { status: 200, body: { saved: true } }

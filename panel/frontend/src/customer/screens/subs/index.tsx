@@ -6,6 +6,7 @@ import type { CustomerScreenProps } from '../index'
 import { LoadError, Slot } from '../common/Blocks'
 import { flowCss } from '../common/Flow'
 import { useHoldings } from '../common/holdings'
+import { useReportLinkCopied } from '../common/subscriptions'
 import { LinkBox } from '../common/LinkBox'
 import { ResultView } from '../common/Result'
 import { UpdateHelpLink } from '../common/UpdateHelp'
@@ -17,6 +18,9 @@ import { useSheets } from './sheets'
 import { Copy } from './Copy'
 import { TopNotes } from './TopNotes'
 import { Copies } from './Copies'
+import { useAppearance } from '../../queries'
+import { skinOf } from '../../skin'
+import { AnnouncementBoard, OfficialApps, StatTiles } from './Dashboard'
 import css from './Subs.module.css'
 import { useSubDomainProbe } from './probe'
 import { Traffic } from './Traffic'
@@ -41,8 +45,11 @@ export default function Subs({ rest }: CustomerScreenProps) {
 }
 
 function MySubs() {
+  // 仪表盘区块（公告板、四格、官方 App）只在 classic 以外的界面画：现有界面不变
+  const dashboard = skinOf(useAppearance().data) !== 'classic'
   useSubDomainProbe()
   const h = useHoldings()
+  const reportCopied = useReportLinkCopied()
   const { actions, sheets } = useSheets(h)
   const { query } = useHashLocation()
 
@@ -91,6 +98,7 @@ function MySubs() {
       <Slot name="customer.home.banner" />
       <TopNotes />
       <Slot name="customer.subscribe.notice" />
+      {dashboard && <AnnouncementBoard />}
       {h.held.length === 0 ? (
         <Hero tone="empty">
           <Eyebrow>{h.site}</Eyebrow>
@@ -128,6 +136,7 @@ function MySubs() {
               link={h.linkOf(sub.id)}
               site={h.site}
               actions={actions}
+              onCopied={(s) => reportCopied(s.id)}
               hidden={multi && sub.id !== selected}
               tabId={multi ? `tab-${sub.id}` : undefined}
             />
@@ -135,6 +144,9 @@ function MySubs() {
         </>
       )}
       <NodeGrants h={h} />
+      {/* 仪表盘区块（借 ez-theme）：四格按当前看着的那一份算；官方 App 后台没填就不画 */}
+      {dashboard && <StatTiles sub={h.held.find((s) => s.id === selected) ?? null} />}
+      {dashboard && <OfficialApps />}
       <SectionTitle as="h3" className={css.moreTitle}>更多</SectionTitle>
       <Rows>
         {h.held.length > 0 && (

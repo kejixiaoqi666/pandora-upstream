@@ -3,6 +3,7 @@ import { useTheme, type Theme } from '../core/theme'
 import { darkBrandTokens } from '../styles/brand-palette'
 import { COLOR_TOKENS } from '../styles/design-tokens'
 import { useAppearance, type Appearance } from './queries'
+import { skinOf } from './skin'
 
 // ---------------------------------------------------------------------------
 // 后台可以新建主题并切换生效的那一套（推翻了 5.A「只保留默认主题」）：用户端每次加载取生效主题，
@@ -12,16 +13,28 @@ import { useAppearance, type Appearance } from './queries'
 // ---------------------------------------------------------------------------
 export const THEMEABLE_TOKENS: ReadonlySet<string> = new Set(COLOR_TOKENS.map((t) => t.name))
 
+// 内置默认主题（森林绿）的值：与 tokens.css 相同。classic 之外的界面（顶栏、Vitayr、aurora）各自带一套颜色
+// （skins/*/skin.css），可默认主题会把整套森林绿原样下发，写成行内样式就盖掉皮肤的颜色；所以界面不是 classic 时，
+// 与默认值相同的令牌当作「管理员没改过」跳过不写，只写改过的——后台自定义的颜色照样优先（2026-11-09）。
+const normalizeValue = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ')
+const isDefaultValue = (theme: Theme, name: string, value: string) => {
+  const t = COLOR_TOKENS.find((x) => x.name === name)
+  return !!t && normalizeValue(t[theme]) === normalizeValue(value)
+}
+
 export function pickThemeTokens(appearance: Appearance | undefined, theme: Theme): Array<[string, string]> {
+  const skinned = skinOf(appearance) !== 'classic'
   const group = { ...(appearance?.theme?.tokens?.[theme] ?? {}) }
   if (theme === 'dark') {
     const lightBrand = appearance?.theme?.tokens?.light?.['--brand']?.trim()
-    if (lightBrand) {
+    if (lightBrand && !(skinned && isDefaultValue('light', '--brand', lightBrand))) {
       const derived = darkBrandTokens(lightBrand)
       if (derived) Object.assign(group, derived)
     }
   }
-  return Object.entries(group).filter(([name, value]) => THEMEABLE_TOKENS.has(name) && value.trim() !== '')
+  return Object.entries(group).filter(
+    ([name, value]) => THEMEABLE_TOKENS.has(name) && value.trim() !== '' && !(skinned && isDefaultValue(theme, name, value)),
+  )
 }
 
 // ---------------------------------------------------------------------------

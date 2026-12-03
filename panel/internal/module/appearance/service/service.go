@@ -65,6 +65,24 @@ const (
 	ActionSlotSave      = "appearance.slot.save"
 )
 
+// 用户端界面（site_themes.skin，与迁移 00213 的 CHECK 一致）。
+const (
+	SkinClassic = "classic"
+	SkinTopnav  = "topnav"
+	// SkinVitayr、SkinAurora 照 Xboard 同名主题（2026-11-09）：共用左侧栏外框，颜色由前端 skin.css 给，内置主题 tokens 留空。
+	SkinVitayr = "vitayr"
+	SkinAurora = "aurora"
+)
+
+// validSkin 报告 skin 是不是认识的界面。
+func validSkin(skin string) bool {
+	switch skin {
+	case SkinClassic, SkinTopnav, SkinVitayr, SkinAurora:
+		return true
+	}
+	return false
+}
+
 // Theme 是一套主题；Tokens、Branding 是 JSON 对象原文。自定义 CSS 停用，不再有这一项。
 type Theme struct {
 	ID        uuid.UUID
@@ -72,8 +90,10 @@ type Theme struct {
 	Name      string
 	IsBuiltin bool
 	IsActive  bool
-	Tokens    json.RawMessage
-	Branding  json.RawMessage
+	// Skin 是用户端界面：classic、topnav、vitayr 或 aurora（Skin* 常量）。
+	Skin     string
+	Tokens   json.RawMessage
+	Branding json.RawMessage
 }
 
 // SaveThemeInput 是新建或编辑主题的输入。
@@ -81,7 +101,9 @@ type SaveThemeInput struct {
 	Code string
 	Name string
 	// Create 为 true 表示「新建 / 另存为」：code 已被占用回 409；为 false 时按 code 新建或覆盖（编辑已有主题）。
-	Create   bool
+	Create bool
+	// Skin 为空时：新建取 classic，编辑已有主题保持原值。
+	Skin     string
 	Tokens   json.RawMessage
 	Branding json.RawMessage
 }

@@ -336,3 +336,21 @@ button.note:focus-visible {
     display: none;
   }
 }
+
+/* 以下只对 Vitayr / 极光 / 顶栏 / 侧栏外框这几套皮肤生效（data-skin），默认界面不受影响 */
+/* 顶栏界面：列表卡圆角 16、细边框代替大投影，行更紧凑 */
+:global(:root[data-skin='topnav']) .rows {
+  border-radius: 16px;
+  box-shadow: 0 2px 12px -4px color-mix(in srgb, var(--shade) 12%, transparent), 0 0 0 1px var(--border);
+}
+
+:global(:root[data-skin='topnav']) .row,
+:global(:root[data-skin='topnav']) button.row {
+  min-height: 56px;
+  padding: 0 18px;
+}
+
+:global(:root[data-skin='topnav']) .note,
+:global(:root[data-skin='topnav']) button.note {
+  border-radius: 12px;
+}
