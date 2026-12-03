@@ -10,8 +10,8 @@ import css from './Sheets.module.css'
 const FORM_ID = 'rename-form'
 
 /**
- * 弹层「给这份起个名字」（原型 sheetRename）：候选名排除别的份已用的（不排除自己）；
- * 写明 App 里会显示成什么、在 App 里更新一次就能看到。空着保存就是清除名字。
+ * 弹层「备注」（原型 sheetRename）：候选名排除别的份已用的（不排除自己）；
+ * 写明不填显示什么、填了只显示备注、在 App 里更新一次就能看到。空着保存就是清除备注、恢复默认名。
  * Sheet 一直挂着（开关只改 open），关掉时原生 dialog 才会把焦点还给点开它的按钮；
  * 底部「保存」用 form 属性提交里面那张表单，表单按这一份重建（key）。
  */
@@ -21,7 +21,7 @@ export function RenameSheet({ sub, all, naming, site, onClose }: { sub: Subscrip
     <Sheet
       open={sub !== null}
       onClose={onClose}
-      title={sub?.label ? '改个名字' : '给这份起个名字'}
+      title="备注"
       dismissible={!rename.isPending}
       actions={
         <>
@@ -66,7 +66,7 @@ function RenameForm({
       { id: sub.id, label: value },
       {
         onSuccess: (r) => {
-          toast(r.label ? `已改名，App 里更新一次后显示「${r.client_name}」` : '已清除名字')
+          toast(r.label ? `已保存备注，App 里更新一次后显示「${r.client_name}」` : `已清除备注，App 里更新一次后恢复为「${r.client_name}」`)
           onClose()
         },
         onError: (e) => setError(renameError(e)),
@@ -88,8 +88,8 @@ function RenameForm({
         {tail && ` · 链接 ····${tail}`}
       </p>
       <Input
-        aria-label="名字"
-        placeholder="例如：妈妈的 iPad"
+        aria-label="备注"
+        placeholder="备注，例如：妈妈的 iPad"
         maxLength={16}
         value={value}
         onChange={(e) => {
@@ -109,7 +109,7 @@ function RenameForm({
           ))}
       </div>
       <p className={css.faint}>
-        App 里会显示成「{profileName(site, value, sub.plan_name)}」，在 App 里更新一次就能看到。随时能改。
+        不填备注时 App 里显示「{profileName(site, '', sub.plan_name)}」；填了就只显示备注{value.trim() ? `「${value.trim()}」` : ''}。在 App 里更新一次就能看到，清空即恢复默认。
       </p>
     </form>
   )

@@ -372,3 +372,23 @@
   }
 }
 
+/* 补回：moreDevices（对应 TSX 里补回的结构，默认界面也用） */
+/* 设备列表「展开其余 N 台设备 / 收起」：整行文字按钮，点击区 44 高 */
+.moreDevices {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.moreDevices:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

@@ -11,11 +11,13 @@ interface UsageCardProps {
   /** 主卡算好的流量摘要；没有流量额度时为 null，只画柱不预测 */
   summary: TrafficSummary | null
   resetAt: string | null
+  /** 一次性套餐的到期日；永久或订阅套餐为 null（订阅套餐按 resetAt 预测） */
+  expiresAt: string | null
   /** 开了付费流量重置才给「流量不够？」链到重置页 */
   resetPrice: number | null
 }
 
-export function UsageCard({ subscriptionId, summary, resetAt, resetPrice }: UsageCardProps) {
+export function UsageCard({ subscriptionId, summary, resetAt, expiresAt, resetPrice }: UsageCardProps) {
   const usage = useSubscriptionUsage(subscriptionId)
 
   if (usage.isPending) {
@@ -37,7 +39,7 @@ export function UsageCard({ subscriptionId, summary, resetAt, resetPrice }: Usag
 
   const report = usage.data
   const chart = buildUsageBars(report)
-  const projection = summary ? projectUsage(summary, report.avg_daily_bytes, resetAt) : null
+  const projection = summary ? projectUsage(summary, report.avg_daily_bytes, resetAt, new Date(), expiresAt) : null
   const dense = chart.bars.length > 40
 
   return (

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
+import { noContent } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import type { Subscription } from '../../queries'
 import { pickTrafficQuota, resetAtOf, trafficSummary, type TrafficSummary } from './traffic'
@@ -36,6 +37,17 @@ export function useSubscriptionLinks() {
     // subscription_credentials 的变更走 subscriptions.changed
     meta: { topics: ['subscriptions.changed'] },
   })
+}
+
+// ---------------------------------------------------------------------------
+// POST v1/me/subscriptions/{id}/link-copied：复制订阅链接成功后上报，面板记审计（谁复制了哪一份）；
+// 只是记录，失败不打扰用户，也不重试
+// ---------------------------------------------------------------------------
+export function useReportLinkCopied() {
+  const api = useApi()
+  return (subscriptionId: string) => {
+    void api.post(`v1/me/subscriptions/${encodeURIComponent(subscriptionId)}/link-copied`, noContent).catch(() => {})
+  }
 }
 
 // ---------------------------------------------------------------------------

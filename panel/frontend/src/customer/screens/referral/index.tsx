@@ -224,7 +224,7 @@ function RecordsList() {
 
   return (
     <QueryView query={commission} rows={4} empty={
-        <Rows>
+        <Rows className={css.rec}>
           <Empty bare title="还没有佣金记录" description="好友通过你的链接注册并付费后，佣金会记在这里。" />
         </Rows>
       }>
@@ -298,7 +298,7 @@ function InviteesList() {
   const invite = useInvite()
   return (
     <QueryView query={invite} rows={3} isEmpty={(d) => d.invitees.length === 0} empty={
-        <Rows>
+        <Rows className={css.rec}>
           <Empty bare title="还没有好友通过你的链接注册" description="把邀请链接发给朋友，对方打开后注册会自动填上你的邀请码。" />
         </Rows>
       }>

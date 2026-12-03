@@ -127,3 +127,21 @@
     border-radius: 24px;
   }
 }
+
+/* 补回：body、foot、head、priceBox、top（对应 TSX 里补回的结构，默认界面也用） */
+/* 眉标与徽标同一行，徽标不再浮在标题上 */
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+
+.body {
+  min-width: 0;
+}
+
+.foot {
+  align-self: end;
+}

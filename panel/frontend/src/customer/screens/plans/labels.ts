@@ -40,7 +40,7 @@ export function planCardView(plan: Plan, held: readonly Subscription[], naming: 
 
   const tag = owner
     ? {
-        text: `${naming.multi ? `「${naming.sn(owner)}」在用` : '你在用'}${(() => {
+        text: `${naming.multi ? (owner.label ? `「${owner.label}」在用` : `在用 ····${naming.tail(owner)}`) : '你在用'}${(() => {
           const left = daysLeft(owner.current_period_end, now)
           return left !== null && left <= 0 ? ' · 已过期' : ''
         })()}`,
@@ -55,10 +55,11 @@ export function planCardView(plan: Plan, held: readonly Subscription[], naming: 
       ? '续费'
       : owner.plan_kind === 'one_time' && owner.stackable
         ? '再买一份'
-        : '买这个'
-    : '买这个'
+        : '购买'
+    : '购买'
 
-  const cta = label === '续费' ? `续费${plan.name}` : label === '买这个' ? `买${plan.name}` : label
+  // 按钮字写动作，不带套餐名（名字已在卡片标题上，长名字会撑破按钮）
+  const cta = label
 
   const hrefOut = held.length === 0 ? href('/checkout', { new: plan.id }) : href('/checkout', { plan: plan.id })
 

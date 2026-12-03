@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { belowMethodMinimum, usableMethods, type PaymentMethod } from './catalog'
+import { belowMethodMinimum, methodGroups, usableMethods, type PaymentMethod } from './catalog'
 import { pickMethod } from './PayFlow'
 
 // 付不了这笔钱的方式不能被选成缺省（align-pay 审查必修）
 function method(over: Partial<PaymentMethod> = {}): PaymentMethod {
-  return { provider: 'epay', method: 'alipay', label: '支付宝', fee_fixed: 0, fee_percent: '0', min_amount: 100, ...over }
+  return { provider: 'epay', provider_name: '易支付', method: 'alipay', label: '支付宝', fee_fixed: 0, fee_percent: '0', min_amount: 100, ...over }
 }
 
 describe('belowMethodMinimum / usableMethods', () => {
@@ -46,5 +46,27 @@ describe('pickMethod 带应付', () => {
 
   it('应付未知时不筛', () => {
     expect(pickMethod([high, low], '')).toBe(high)
+  })
+})
+
+describe('methodGroups：先选渠道，再选渠道下的类型', () => {
+  it('同一渠道的方式归一组，渠道按接口给的顺序，名字用渠道显示名', () => {
+    const list = [
+      method({ provider: 'epay-momo', provider_name: 'momo支付', method: 'alipay', label: '支付宝' }),
+      method({ provider: 'epay-momo', provider_name: 'momo支付', method: 'wxpay', label: '微信支付' }),
+      method({ provider: 'epay-redzf', provider_name: '奈何桥支付', method: 'alipay', label: '支付宝' }),
+      method({ provider: 'epay-usdt', provider_name: 'USDT 收款（链上）', method: 'usdt.bsc', label: 'USDT（BSC）' }),
+      method({ provider: 'epay-usdt', provider_name: 'USDT 收款（链上）', method: 'usdt.polygon', label: 'USDT（Polygon）' }),
+    ]
+    const g = methodGroups(list)
+    expect(g.map((x) => [x.name, x.methods.map((m) => m.label)])).toEqual([
+      ['momo支付', ['支付宝', '微信支付']],
+      ['奈何桥支付', ['支付宝']],
+      ['USDT 收款（链上）', ['USDT（BSC）', 'USDT（Polygon）']],
+    ])
+  })
+
+  it('渠道没有显示名时退回方式名', () => {
+    expect(methodGroups([method({ provider_name: '', label: '支付宝' })])[0]?.name).toBe('支付宝')
   })
 })

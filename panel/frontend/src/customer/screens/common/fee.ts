@@ -56,3 +56,12 @@ export function surchargeNote(surcharge: number, total: number): string {
 export function minLine(m: Pick<PaymentMethod, 'min_amount'>): string {
   return `这个付款方式最低 ${formatMoney(m.min_amount, 'CNY')}`
 }
+
+/**
+ * 用链上 USDT 付款时的提醒：从交易所（如币安）提币，交易所会另外收提现手续费，
+ * 转出的数量不够，收款网关就认不出这笔付款。别的付款方式没有这一条（返回 null）。
+ */
+export function usdtTransferNote(m: Pick<PaymentMethod, 'method'>): string | null {
+  if (!m.method.startsWith('usdt')) return null
+  return '从币安等交易所转账时，交易所会另外收提现手续费，金额以币安提现页显示的为准：请在提现页把「到账数量」填成付款页上显示的数量，别让手续费从里面扣；到账少一点点，系统就认不出这笔付款。'
+}

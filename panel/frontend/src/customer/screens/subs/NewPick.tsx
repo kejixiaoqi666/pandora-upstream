@@ -39,7 +39,7 @@ function NewPlanCard({ plan, held, site }: { plan: Plan; held: readonly Subscrip
       badge={badge}
       action={
         <Btn href={href('/checkout', { new: plan.id })} tone={plan.recommended ? 'primary' : 'soft'} full id={`btn-new-${plan.id}`}>
-          买这个
+          购买
         </Btn>
       }
       note={note}

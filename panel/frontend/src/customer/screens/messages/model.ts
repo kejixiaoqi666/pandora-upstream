@@ -11,6 +11,7 @@ const TARGETS: Readonly<Record<string, string>> = {
   'quota.warning': '/subs',
   'subscription.link_rotated': '/subs',
   'order.pending_created': '/orders',
+  'order.late_applied': '/wallet',
 }
 
 /** 通知点开后跳到哪一页；不认识的 code 返回 null，只标已读不跳转 */
@@ -28,6 +29,7 @@ const ICONS: Readonly<Record<string, IconName>> = {
   'quota.warning': 'chart',
   'subscription.link_rotated': 'subs',
   'order.pending_created': 'orders',
+  'order.late_applied': 'wallet',
 }
 
 export function notificationIcon(code: string): IconName {

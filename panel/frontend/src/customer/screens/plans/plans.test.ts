@@ -12,7 +12,7 @@ const onceHeld = sub({ plan_id: 'once', plan_name: '流量版', plan_kind: 'one_
 describe('选购页套餐卡', () => {
   it('没有份：?new=，小字今天起到', () => {
     const v = planCardView(STD, [], makeNaming([], undefined), NOW)
-    expect(v).toMatchObject({ label: '买这个', cta: `买${STD.name}`, href: href('/checkout', { new: 'std' }), primary: true, tag: { text: '推荐', tone: 'brand' } })
+    expect(v).toMatchObject({ label: '购买', cta: '购买', href: href('/checkout', { new: 'std' }), primary: true, tag: { text: '推荐', tone: 'brand' } })
     expect(v.note).toMatch(/^今天起到 11月\d+日$/)
   })
 
@@ -20,7 +20,7 @@ describe('选购页套餐卡', () => {
     const v = planCardView(STD, [one], makeNaming([one], undefined), NOW)
     expect(v).toMatchObject({
       label: '续费',
-      cta: `续费${STD.name}`,
+      cta: '续费',
       href: href('/checkout', { plan: 'std' }),
       primary: true,
       current: true,
@@ -43,7 +43,7 @@ describe('选购页套餐卡', () => {
     const dead = sub({ renewable: false, renew_until: null })
     const v = planCardView(STD, [dead], makeNaming([dead], undefined), NOW)
     expect(v).toMatchObject({
-      label: '买这个',
+      label: '购买',
       href: href('/checkout', { plan: 'std' }),
       note: '原来那份不能续，会另开一份',
       current: true,
@@ -53,8 +53,8 @@ describe('选购页套餐卡', () => {
   it('没持有的套餐：买这个 + ?plan= + 另开或换掉', () => {
     const v = planCardView({ ...STD, id: 'pro', name: '进阶版' }, [one], makeNaming([one], undefined), NOW)
     expect(v).toMatchObject({
-      label: '买这个',
-      cta: '买进阶版',
+      label: '购买',
+      cta: '购买',
       href: href('/checkout', { plan: 'pro' }),
       note: '下一步选：另开一份，或换掉现在的一份',
       current: false,

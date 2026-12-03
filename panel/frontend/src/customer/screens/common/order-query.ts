@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { isApiError } from '../../../core/api'
+import { failureText } from '../../../core/error-ref'
 import { useApi } from '../../../shell/runtime'
 import { archivedRefundText, ORDER_STATUSES, PAID_STATUSES } from './orders'
 
@@ -61,8 +62,8 @@ export function queryOutcome(r: OrderQueryResult): QueryOutcome {
 export function queryFailure(e: unknown): QueryOutcome {
   if (isApiError(e, 'network_error')) return { kind: 'failed', text: '查询失败：网络不通，请检查网络后重试。' }
   if (isApiError(e, 'rate_limited')) return { kind: 'failed', text: '查询太频繁了，请稍等一分钟再试。' }
-  // 渠道停用 / 不支持查单 / 渠道查询失败 / 从未发起过支付：服务端给的是中文原因，原样显示
-  return { kind: 'failed', text: `查询失败：${e instanceof Error ? e.message : '请稍后重试'}` }
+  // 渠道停用 / 不支持查单 / 渠道查询失败 / 从未发起过支付：服务端给的是中文原因，原样显示；5xx 再接排障编号
+  return { kind: 'failed', text: `查询失败：${failureText(e, '请稍后重试')}` }
 }
 
 /** POST v1/orders/{id}/query：无 body、不要幂等键（同一笔钱只会记一次）；按账号限流每分钟 6 次 */

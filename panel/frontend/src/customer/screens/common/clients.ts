@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // 添加到 App（原型第 6 节、CLIENTS）：链接本身按 UA 自动出格式（subscription/render.go），深链只带原链接
-// 与配置名（服务端 client_name：「站点名 · 备注名」）。没有可靠 scheme 的 App 点了复制链接、手动粘贴。
+// 与配置名（服务端 client_name：有备注只显示备注，没有是「站点名 · 套餐名」）。没有可靠 scheme 的 App 点了复制链接、手动粘贴。
 // ---------------------------------------------------------------------------
 export type Device = 'ios' | 'android' | 'mac' | 'windows'
 export const DEVICES: readonly Device[] = ['ios', 'android', 'mac', 'windows']
@@ -16,8 +16,11 @@ const enc = encodeURIComponent
 const LINKS: Readonly<Record<string, LinkMaker>> = {
   'Clash Verge': (u, n) => `clash://install-config?url=${enc(u)}&name=${enc(n)}`,
   'Clash Meta for Android': (u, n) => `clash://install-config?url=${enc(u)}&name=${enc(n)}`,
+  'Clash Mi': (u, n) => `clash://install-config?url=${enc(u)}&name=${enc(n)}`,
   Shadowrocket: (u, n) => `shadowrocket://add/sub://${btoa(u)}?remark=${enc(n)}`,
   Stash: (u, n) => `stash://install-config?url=${enc(u)}&name=${enc(n)}`,
+  // nextin.wiki「Deep Link」：只认 url（编码后的 http(s) 链接），没有名字参数，配置名由 App 自己取
+  '星拓 Nextin': (u) => `nextin://install-config?url=${enc(u)}`,
   Hiddify: (u, n) => `hiddify://import/${u}#${enc(n)}`,
   'sing-box': (u, n) => `sing-box://import-remote-profile?url=${enc(u)}#${enc(n)}`,
 }
@@ -35,6 +38,8 @@ export const CLIENTS: Readonly<Record<Device, { top: readonly ClientApp[]; rest:
       { name: 'Stash', note: '界面简单' },
     ],
     rest: [
+      { name: 'Clash Mi', note: '' },
+      { name: '星拓 Nextin', note: '' },
       { name: 'Quantumult X', note: '复制链接后手动粘贴' },
       { name: 'Loon', note: '复制链接后手动粘贴' },
       { name: 'sing-box', note: '' },
@@ -46,6 +51,7 @@ export const CLIENTS: Readonly<Record<Device, { top: readonly ClientApp[]; rest:
       { name: 'Hiddify', note: '一键连接' },
     ],
     rest: [
+      { name: 'Clash Mi', note: '' },
       { name: 'v2rayNG', note: '复制链接后手动粘贴' },
       { name: 'sing-box', note: '' },
     ],
@@ -53,14 +59,18 @@ export const CLIENTS: Readonly<Record<Device, { top: readonly ClientApp[]; rest:
   mac: {
     top: [{ name: 'Clash Verge', note: '最常用' }],
     rest: [
+      { name: 'Clash Mi', note: '' },
       { name: 'Hiddify', note: '' },
       { name: 'Stash', note: '' },
+      // App Store 里是 iPad 版跑在 Mac 上：只有 M 系列芯片、macOS 12 起能装
+      { name: '星拓 Nextin', note: '只支持 M 系列芯片的 Mac' },
       { name: 'sing-box', note: '' },
     ],
   },
   windows: {
     top: [{ name: 'Clash Verge', note: '最常用' }],
     rest: [
+      { name: 'Clash Mi', note: '' },
       { name: 'Hiddify', note: '' },
       { name: 'v2rayN', note: '复制链接后手动粘贴' },
       { name: 'sing-box', note: '' },
@@ -69,7 +79,11 @@ export const CLIENTS: Readonly<Record<Device, { top: readonly ClientApp[]; rest:
 }
 
 /** 深链；null = 这个 App 不支持唤起，点了复制链接 */
-export const appLink = (app: string, url: string, profileName: string): string | null => LINKS[app]?.(url, profileName) ?? null
+export const appLink = (app: string, url: string, profileName: string, device?: Device): string | null => {
+  // iOS 上星拓、Stash 等也登记了 clash://，装了的人点 Clash Mi 会被它们抢走；Clash Mi 另登记了 clashmi://，只有它认
+  if (app === 'Clash Mi' && device === 'ios') return `clashmi://install-config?url=${enc(url)}&name=${enc(profileName)}`
+  return LINKS[app]?.(url, profileName) ?? null
+}
 
 /** 按 UA 猜这台设备（iPadOS 的桌面 UA 靠触点数认出来） */
 export function detectDevice(ua: string, touchPoints = 0): Device {
@@ -89,10 +103,11 @@ export function guessDeviceFromName(label: string | null): Device {
   return 'ios'
 }
 
-/** 发给对方的说明：按对方的设备给 App，最后是链接 */
-export function shareMessage(device: Device, url: string): string {
+/** 发给对方的说明：按对方的设备给 App，最后是链接；download 是后台填的这个 App 的下载地址，有就写它，没有写到哪里找 */
+export function shareMessage(device: Device, url: string, download: string | null = null): string {
   const app = CLIENTS[device].top[0]!.name
-  return `在${OTHER_SAY[device]}上装 ${app}（${STORE[device]}）→ 打开下面这条链接 → 点「添加」。\n${url}`
+  const where = download ? `下载地址 ${download}` : STORE[device]
+  return `在${OTHER_SAY[device]}上装 ${app}（${where}）→ 打开下面这条链接 → 点「添加」。\n${url}`
 }
 
 // 节点 type（module/node 的 protocol/schema.go 的 13 个稳定协议）→ 展示名；未知的原样显示

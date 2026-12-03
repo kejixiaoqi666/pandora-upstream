@@ -1,4 +1,5 @@
 import { isApiError } from '../../../core/api'
+import { errorRef } from '../../../core/error-ref'
 import { Button, Empty } from '../../../ui'
 import { useAppearance } from '../../queries'
 import css from './common.module.css'
@@ -13,11 +14,14 @@ export function Slot({ name }: { name: string }) {
 /** 卡片内的加载失败：bare 空状态 + 重试；网络断开与服务端错误给不同的现状句。 */
 export function LoadError({ error, onRetry, what = '内容' }: { error: unknown; onRetry: () => void; what?: string }) {
   const offline = isApiError(error, 'network_error')
+  // 读取失败有排障编号就带上（与 ui/QueryView 同口径，不分 4xx / 5xx）
+  const ref = errorRef(error)
+  const reason = offline ? '检查网络后重试。' : error instanceof Error && error.message ? error.message : '稍后重试。'
   return (
     <Empty
       bare
       title={offline ? '网络连接失败' : `${what}加载失败`}
-      description={offline ? '检查网络后重试。' : error instanceof Error && error.message ? error.message : '稍后重试。'}
+      description={ref ? `${reason}（排障编号 ${ref}）` : reason}
       action={
         <Button size="sm" onClick={onRetry}>
           重试

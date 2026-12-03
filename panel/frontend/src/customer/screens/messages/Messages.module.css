@@ -252,3 +252,9 @@ button.nt:focus-visible {
     gap: 6px;
   }
 }
+
+/* 补回：emptyBox（对应 TSX 里补回的结构，默认界面也用） */
+/* 空状态卡：与上面的切换条隔开，不贴在一起 */
+.emptyBox {
+  margin-top: 16px;
+}

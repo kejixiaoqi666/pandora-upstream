@@ -122,3 +122,23 @@
     height: 168px;
   }
 }
+
+/* 补回：download（对应 TSX 里补回的结构，默认界面也用） */
+.appText .download {
+  display: inline-block;
+  margin-top: 2px;
+  color: var(--link);
+  font-size: var(--fs-caption);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 959px) {
+  .appText .download,
+  .more summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+}

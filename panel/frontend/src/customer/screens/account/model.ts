@@ -1,4 +1,5 @@
 import { ApiError } from '../../../core/api'
+import { failureText } from '../../../core/error-ref'
 import { relativeTime } from '../../../core/format'
 
 // ---------------------------------------------------------------------------
@@ -91,7 +92,8 @@ export function passwordErrors(error: unknown): PasswordErrors {
   if (f.old_password || f.new_password || f.password) {
     return { ...(f.old_password ? { old: f.old_password } : {}), ...(f.password || f.new_password ? { next: f.password ?? f.new_password } : {}) }
   }
-  return { form: error.message || '修改失败，请稍后重试' }
+  // 落不到字段上的（断网、5xx 等）：服务端原话，5xx 带排障编号
+  return { form: failureText(error, '修改失败，请稍后重试') }
 }
 
 // ---------------------------------------------------------------------------

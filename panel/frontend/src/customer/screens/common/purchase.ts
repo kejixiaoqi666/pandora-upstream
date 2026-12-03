@@ -135,6 +135,8 @@ export function perPeriod(interval: string, count: number): string {
   if (interval === 'month' && count === 1) return '/月'
   if (interval === 'month' && count === 6) return '/半年'
   if ((interval === 'year' && count === 1) || (interval === 'month' && count === 12)) return '/年'
+  if (interval === 'year' && count === 2) return '/两年'
+  if (interval === 'year' && count === 3) return '/三年'
   return `/${periodLabel(interval, count)}`
 }
 
