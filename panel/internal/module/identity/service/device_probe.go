@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 	"github.com/aegispanel/aegis/internal/pkg/crypto"
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
@@ -73,6 +74,8 @@ func deviceKey(in DeviceReport) (string, error) {
 }
 
 // ReportDevice 记一次本人的设备特征。没有来源 IP（不经 HTTP 的调用）或是运维请求时不记。
+// 开关 security.device_probe 关着时校验照做、照样回成功，只是什么都不记：用户端每次登录都自动上报，回 503 会让每次登录
+// 都在服务端记一条 5xx 错误日志，也会让上报方看出采集开没开（这份数据是给后台抓团伙用的）。
 func (s *Service) ReportDevice(ctx context.Context, in DeviceReport) error {
 	p, err := principal(ctx)
 	if err != nil {
@@ -81,6 +84,13 @@ func (s *Service) ReportDevice(ctx context.Context, in DeviceReport) error {
 	device, err := deviceKey(in)
 	if err != nil {
 		return err
+	}
+	on, err := s.settings.SwitchEnabled(ctx, settingssvc.SwitchSecurityDeviceProbe)
+	if err != nil {
+		return errs.Wrap(errs.Internal, err)
+	}
+	if !on {
+		return nil
 	}
 	// 我们自己的运维登录不进团伙（不是用户的设备）
 	meta := reqmeta.From(ctx)

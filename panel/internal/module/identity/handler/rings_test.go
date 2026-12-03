@@ -6,14 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
-
 	"github.com/aegispanel/aegis/internal/module/identity/service"
-	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
-	"github.com/aegispanel/aegis/internal/pkg/errs"
-	"github.com/aegispanel/aegis/internal/pkg/httpx"
-	"github.com/aegispanel/aegis/internal/pkg/route"
 )
 
 type ringsFake struct {
@@ -64,49 +57,5 @@ func TestReportDevice(t *testing.T) {
 	}
 	if w := do(e, http.MethodPost, "/v1/me/device", `{"platform":"x","extra":1}`); w.Code != http.StatusUnprocessableEntity && w.Code != http.StatusBadRequest {
 		t.Fatalf("多余字段 status %d", w.Code)
-	}
-}
-
-// 设备特征上报缺省关（新装时迁移 00209 把 security.device_probe 种成关闭）：开关关着时请求到不了 service，什么都不落库。
-// 这里钉两件事：这条路由挂的就是 settings 里的那个开关码；开关拒绝时 service 没被调到。
-func TestReportDeviceGatedBySwitch(t *testing.T) {
-	if SwitchDeviceProbe != settingssvc.SwitchSecurityDeviceProbe {
-		t.Fatalf("开关码对不上：handler %q，settings %q", SwitchDeviceProbe, settingssvc.SwitchSecurityDeviceProbe)
-	}
-	gin.SetMode(gin.TestMode)
-	body := `{"platform":"Win32","screen":"1920x1080","cores":8,"timezone":"Asia/Shanghai"}`
-	pass := func(c *gin.Context) { c.Next() }
-	for _, on := range []bool{false, true} {
-		f := &ringsFake{}
-		var asked []string
-		e := gin.New()
-		e.Use(httpx.RequestID(zap.NewNop()), httpx.Errors())
-		New(f, nil, 0).RegisterPublic(e.Group("/v1"), route.Kit{
-			RequireAuth: pass,
-			Idempotency: func(string) gin.HandlerFunc { return pass },
-			Switch: func(code string) gin.HandlerFunc {
-				if code != SwitchDeviceProbe {
-					return pass
-				}
-				return func(c *gin.Context) {
-					asked = append(asked, code)
-					if !on {
-						httpx.Fail(c, errs.New(errs.Unavailable))
-						return
-					}
-					c.Next()
-				}
-			},
-		})
-		w := do(e, http.MethodPost, "/v1/me/device", body)
-		if len(asked) != 1 {
-			t.Fatalf("开关 %v：/v1/me/device 该过一次 security.device_probe，实际 %v", on, asked)
-		}
-		if !on && (w.Code != http.StatusServiceUnavailable || f.device != (service.DeviceReport{})) {
-			t.Fatalf("开关关着：status %d，service 收到 %+v；应回 503 且不调 service", w.Code, f.device)
-		}
-		if on && (w.Code != http.StatusNoContent || f.device.Platform != "Win32") {
-			t.Fatalf("开关开着：status %d，service 收到 %+v", w.Code, f.device)
-		}
 	}
 }

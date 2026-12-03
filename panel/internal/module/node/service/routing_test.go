@@ -209,11 +209,22 @@ func TestValidateMatcherGeoValues(t *testing.T) {
 		{`{"geosite":["@cn"]}`, false},
 		{`{"geosite":["google@"]}`, false},
 		{`{"geosite":["` + strings.Repeat("a", 65) + `"]}`, false},
-		{`{"app_protocol":["tls"]}`, false},
 	} {
 		_, err := validateMatcher(json.RawMessage(tc.matcher))
 		if (err == nil) != tc.ok {
 			t.Errorf("%s：期望 ok=%v，得到 %v", tc.matcher, tc.ok, err)
+		}
+	}
+}
+
+// app_protocol 只收节点端嗅探器认得的取值，大小写不限；别的协议名拒绝（旧版本连键都不认）。
+func TestValidateMatcherAppProtocol(t *testing.T) {
+	if _, err := validateMatcher(json.RawMessage(`{"app_protocol":["tls","HTTP","quic","bittorrent"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`{"app_protocol":["ssh"]}`, `{"app_protocol":[]}`, `{"app_protocol":["tls",""]}`} {
+		if _, err := validateMatcher(json.RawMessage(bad)); err == nil {
+			t.Fatalf("应拒绝 %s", bad)
 		}
 	}
 }

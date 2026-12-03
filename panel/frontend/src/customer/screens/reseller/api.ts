@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { noContent } from '../../../core/api'
+import { noContent, type ApiClient } from '../../../core/api'
 import { useApi } from '../../../shell/runtime'
 import { RESELLER_KEY, resellerApplicationSchema } from '../../queries'
 import {
@@ -11,6 +11,7 @@ import {
   resellerListSchema,
   rotatedSchema,
   usageDigestSchema,
+  type ResellerItem,
   type ResellerState,
 } from './schemas'
 
@@ -41,6 +42,27 @@ export function useResellerList(filter: ListFilter, enabled: boolean) {
     placeholderData: keepPreviousData,
     meta: { topics: ['subscriptions.changed', 'orders.changed'] },
   })
+}
+
+/** Go ResellerPageMax：列表一页最多几份，导出按它一页页取 */
+const EXPORT_PAGE = 500
+/** 最多取几页（10000 份），防止总数一直变时停不下来 */
+const EXPORT_PAGES = 20
+
+/**
+ * 导出用：按筛选一页页取全（新开的在前）；给了 want 就只留这些 id，凑齐即停（刚开的一批都在最前面，通常一页就够）。
+ */
+export async function fetchResellerItems(api: ApiClient, filter: Omit<ListFilter, 'offset'>, want?: ReadonlySet<string>): Promise<ResellerItem[]> {
+  const out: ResellerItem[] = []
+  for (let page = 0, seen = 0; page < EXPORT_PAGES; page++) {
+    const got = await api.get('v1/me/reseller/subscriptions', resellerListSchema, {
+      query: { limit: EXPORT_PAGE, offset: page * EXPORT_PAGE, ...(filter.state ? { state: filter.state } : {}), ...(filter.q ? { q: filter.q } : {}) },
+    })
+    seen += got.items.length
+    out.push(...(want ? got.items.filter((i) => want.has(i.id)) : got.items))
+    if ((want && out.length >= want.size) || seen >= got.total || got.items.length === 0) break
+  }
+  return out
 }
 
 export function usePlanChoices(enabled: boolean) {

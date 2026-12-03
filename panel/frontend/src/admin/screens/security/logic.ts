@@ -811,7 +811,7 @@ export const SWITCH_META: Readonly<Record<string, SwitchMeta>> = {
   'security.device_probe': {
     title: '暂停设备特征上报',
     desc: '用户端上报的设备特征（系统平台、屏幕尺寸、CPU 核数、时区）不再接收；已有的数据照常用于找同设备的账号。',
-    note: '新装时这一项是暂停的，要收设备特征再关掉。当前用户端没有上报入口，关掉暂停也暂时收不到新数据。',
+    note: '新装时这一项是暂停的，要收设备特征再关掉。用户登录用户端后会静默上报一次，用户看不到提示；暂停时收到的上报不保存。',
     whenMissing: true,
   },
   'security.ip_intel_fetch': {

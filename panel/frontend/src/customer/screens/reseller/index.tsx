@@ -23,6 +23,7 @@ import {
   useUsageDigest,
   type ListFilter,
 } from './api'
+import { ExportSheet, type ExportSource } from './Export'
 import {
   BATCH_MAX,
   BRAND_MAX,
@@ -30,7 +31,12 @@ import {
   STATE_TONE,
   destroyConsequence,
   discountText,
+  isPicked,
   itemActions,
+  NO_SELECTION,
+  pickedCount,
+  togglePick,
+  type Selection,
   linkTail,
   parseLinks,
   parseOpen,
@@ -138,20 +144,20 @@ function Center({ me }: { me: ResellerMe }) {
   const [sheet, setSheet] = useState<'open' | 'links' | 'brand' | null>(null)
   const [filter, setFilter] = useState<ListFilter>({ state: '', q: '', offset: 0 })
   const [search, setSearch] = useState('')
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [sel, setSel] = useState<Selection>(NO_SELECTION)
   const [renewIds, setRenewIds] = useState<string[] | null>(null)
+  const [exporting, setExporting] = useState<ExportSource | null>(null)
   const list = useResellerList(filter, true)
   const choices = usePlanChoices(true)
   const oneTime = new Set((choices.data ?? []).filter((c) => c.kind === 'one_time').map((c) => c.id))
   const total = me.counts.pending + me.counts.live + me.counts.expired + me.counts.ended
 
-  const togglePick = (id: string) =>
-    setPicked((old) => {
-      const next = new Set(old)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+  const listTotal = list.data?.total ?? 0
+  const picked = pickedCount(sel, listTotal)
+  // 续费只对逐份勾的、能续的；全选是给导出用的（一次续最多 200 份，跨页全选容易超）
+  const pickedRenew = sel.all ? [] : [...sel.picked].filter(([, ok]) => ok).map(([id]) => id)
+  const scope = { state: filter.state, q: filter.q }
+  const exportPicked = (): ExportSource => (sel.all ? { kind: 'all', filter: scope, excluded: [...sel.excluded] } : { kind: 'picked', ids: [...sel.picked.keys()] })
 
   return (
     <div className={css.page}>
@@ -215,11 +221,28 @@ function Center({ me }: { me: ResellerMe }) {
       <SectionTitle
         className={css.listHead}
         aside={
-          picked.size > 0 && active && me.enabled ? (
-            <Btn size="sm" onClick={() => setRenewIds([...picked])}>
-              续费选中的 {picked.size} 份
-            </Btn>
-          ) : null
+          <span className={css.headActs}>
+            {listTotal > 0 && (
+              <Btn size="sm" tone="soft" onClick={() => setSel(sel.all || picked > 0 ? NO_SELECTION : { all: true, excluded: new Set() })}>
+                {sel.all ? '取消全选' : picked > 0 ? '取消选择' : `全选 ${listTotal} 份`}
+              </Btn>
+            )}
+            {picked > 0 && (
+              <Btn size="sm" tone="soft" onClick={() => setExporting(exportPicked())}>
+                导出选中的 {picked} 份
+              </Btn>
+            )}
+            {pickedRenew.length > 0 && active && me.enabled && (
+              <Btn size="sm" onClick={() => setRenewIds(pickedRenew)}>
+                续费选中的 {pickedRenew.length} 份
+              </Btn>
+            )}
+            {picked === 0 && !sel.all && listTotal > 0 && (
+              <Btn size="sm" tone="soft" onClick={() => setExporting({ kind: 'filter', filter: scope })}>
+                {filter.state || filter.q ? '导出当前筛选' : '导出全部'}
+              </Btn>
+            )}
+          </span>
         }
       >
         我卖出的订阅
@@ -231,7 +254,7 @@ function Center({ me }: { me: ResellerMe }) {
           value={filter.state}
           onChange={(state) => {
             setFilter({ ...filter, state, offset: 0 })
-            setPicked(new Set())
+            setSel(NO_SELECTION)
           }}
           options={STATE_FILTERS}
         />
@@ -241,6 +264,7 @@ function Center({ me }: { me: ResellerMe }) {
           onSubmit={(e) => {
             e.preventDefault()
             setFilter({ ...filter, q: search.trim(), offset: 0 })
+            setSel(NO_SELECTION)
           }}
         >
           <Input size="sm" aria-label="按备注或链接搜索" placeholder="备注或链接" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -258,6 +282,13 @@ function Center({ me }: { me: ResellerMe }) {
         />
       ) : (
         <>
+          {sel.all && (
+            <div className={css.allTip} role="status">
+              <Meta size="sm">
+                已全选{filter.state || filter.q ? '当前筛选的' : ''} <b>{listTotal}</b> 份（含其他页）；点掉勾选框的那几份不导出，已排除 <b>{sel.excluded.size}</b> 份。
+              </Meta>
+            </div>
+          )}
           <ul className={css.list}>
             {list.data.items.map((item) => (
               <ItemRow
@@ -265,8 +296,8 @@ function Center({ me }: { me: ResellerMe }) {
                 item={item}
                 can={active ? itemActions(item, oneTime) : { renew: false, rotate: false, destroy: false }}
                 renewable={me.enabled}
-                picked={picked.has(item.id)}
-                onPick={() => togglePick(item.id)}
+                picked={isPicked(sel, item.id)}
+                onPick={(renewable) => setSel(togglePick(sel, item.id, renewable))}
                 onRenew={() => setRenewIds([item.id])}
               />
             ))}
@@ -275,7 +306,8 @@ function Center({ me }: { me: ResellerMe }) {
         </>
       )}
 
-      <OpenSheet open={sheet === 'open'} onClose={() => setSheet(null)} me={me} />
+      <OpenSheet open={sheet === 'open'} onClose={() => setSheet(null)} me={me} onOpened={(ids, sum) => setExporting({ kind: 'batch', ids, total: sum })} />
+      <ExportSheet source={exporting} onClose={() => setExporting(null)} />
       <LinksSheet open={sheet === 'links'} onClose={() => setSheet(null)} />
       <BrandSheet open={sheet === 'brand'} onClose={() => setSheet(null)} current={me.brand_name} />
       <RenewSheet
@@ -283,7 +315,7 @@ function Center({ me }: { me: ResellerMe }) {
         onClose={() => setRenewIds(null)}
         onDone={() => {
           setRenewIds(null)
-          setPicked(new Set())
+          setSel(NO_SELECTION)
         }}
       />
     </div>
@@ -305,7 +337,7 @@ function ItemRow({
   can: { renew: boolean; rotate: boolean; destroy: boolean }
   renewable: boolean
   picked: boolean
-  onPick: () => void
+  onPick: (renewable: boolean) => void
   onRenew: () => void
 }) {
   const toast = useToast()
@@ -323,7 +355,7 @@ function ItemRow({
   return (
     <li className={css.item}>
       <div className={css.itemHead}>
-        {can.renew && renewable && <Checkbox aria-label={`选中「${title}」`} checked={picked} onChange={onPick} />}
+        <Checkbox aria-label={`选中「${title}」`} checked={picked} onChange={() => onPick(can.renew && renewable)} />
         <div className={css.itemMain}>
           <div className={css.itemTitle}>
             <Tag tone={STATE_TONE[item.state]}>{STATE_TEXT[item.state]}</Tag>
@@ -407,8 +439,7 @@ function Usage({ id }: { id: string }) {
 // ---------------------------------------------------------------------------
 // 弹层：批量开、按链接续费、续费勾选的、品牌名、换链接；销毁走长按确认
 // ---------------------------------------------------------------------------
-function OpenSheet({ open, onClose, me }: { open: boolean; onClose: () => void; me: ResellerMe }) {
-  const toast = useToast()
+function OpenSheet({ open, onClose, me, onOpened }: { open: boolean; onClose: () => void; me: ResellerMe; onOpened: (ids: string[], total: number) => void }) {
   const plans = usePlans()
   const mutation = useOpen()
   const key = useIntentKey()
@@ -439,10 +470,10 @@ function OpenSheet({ open, onClose, me }: { open: boolean; onClose: () => void; 
       {
         onSuccess: (r) => {
           key.reset()
-          toast(`已开 ${r.subscription_ids.length} 份，扣了 ${formatMoney(r.total)}`)
           setCount('1')
           setLabels('')
           close()
+          onOpened(r.subscription_ids, r.total)
         },
         onError: (e) => {
           if (endsIntent(e)) key.reset()

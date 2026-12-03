@@ -75,3 +75,31 @@ func BenchmarkMatchBigRuleSet(b *testing.B) {
 		})
 	}
 }
+
+// NeedsSniff：没有用得上嗅探的规则时每条连接只多一次布尔判断；有 app_protocol 规则时过一遍规则表。
+func BenchmarkNeedsSniff(b *testing.B) {
+	outs := map[string]bool{"proxy": true, "block": true, "direct": true}
+	plain, err := CompileStrict([]RawRule{
+		{Matcher: map[string]any{"ip": []any{"10.0.0.0/8"}}, OutboundTag: "block"},
+		{Matcher: map[string]any{"port": []any{25}}, OutboundTag: "block"},
+	}, outs, "direct", nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	sniffing, err := CompileStrict([]RawRule{
+		{Matcher: map[string]any{"port": []any{25}}, OutboundTag: "block"},
+		{Matcher: map[string]any{"app_protocol": []any{"bittorrent"}}, OutboundTag: "block"},
+	}, outs, "direct", nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	m := Meta{IP: netip.MustParseAddr("198.51.100.7"), Port: 443, Network: "tcp"}
+	for name, e := range map[string]*Engine{"no-sniff-rules": plain, "app-protocol-rule": sniffing} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = e.NeedsSniff(m)
+			}
+		})
+	}
+}

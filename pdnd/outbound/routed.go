@@ -33,6 +33,16 @@ func WithRouted(ctx context.Context, r *Routed) context.Context {
 	return context.WithValue(ctx, routedKey{}, r)
 }
 
+// WithoutRouted 遮住 ctx 里的分流解析：之后 RoutedFrom 一律返回 nil，UDP 租约按自己建上游时记下的那份解析。
+// 嗅探包装（kernel 的 sniffPacketConn）用它：调用方 ctx 里那份是按嗅探前的 meta 判的，包装的上游是按嗅探后的 meta
+// 分流建的，两次命中的规则可能不同，能连的地址（Use）也不同。
+func WithoutRouted(ctx context.Context) context.Context {
+	if ctx.Value(routedKey{}) == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, routedKey{}, (*Routed)(nil))
+}
+
 // RoutedFrom 取 ctx 里为 host 做过的解析；没有、或是别的名字的，返回 nil。
 func RoutedFrom(ctx context.Context, host string) *Routed {
 	r, _ := ctx.Value(routedKey{}).(*Routed)

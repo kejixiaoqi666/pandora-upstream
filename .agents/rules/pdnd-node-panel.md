@@ -148,7 +148,7 @@ globs:
 | `server_port` | 整数 1–65535，必填 | 入站端口。 |
 | `listen_ip` | 字符串，可选 | 入站监听地址（`node/config_apply.go` 的 `listenIPFrom` 填进 `InboundConfig.Listen`）：IP 字面量，映射地址按 IPv4，拒组播与 zone；没给、空串、0.0.0.0、:: 都是全部地址。不在 `routingKeys` 里，改了重建入站。mieru 经 `SetListenIP` 传给上游，SOCKS 的 UDP ASSOCIATE 关联套接字也绑在它上面。面板只给声明了 `listen_ip_v1` 的服务器下发（module-node「跳过门」）。 |
 | `outbounds` | 数组，可选 | 每项 `tag`、`type`（字符串，必填）、`settings`（对象，可选，按出站类型解析）。`type=group` 是出站组、`settings.send_through` 是出站源 IP，见 pdnd-kernel「出站组与出站源 IP」；面板分别要 `outbound_group_v1`、`send_through_v1`。 |
-| `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）、`audit`（正整数，可选：分流规则审计编号，见下面「分流规则审计」；不是正整数整份拒收）。matcher 的键见 `route/rule.go` 的 `compileOne`；没有 `geoip` / `geosite`：面板把它们展开成规则集，改写成 `rule_set: [名字…]`（见下一行）。 |
+| `routes` | 数组，可选 | 每项 `outbound`（必填，引用 outbounds 的 tag）、`matcher`（对象，可选）、`audit`（正整数，可选：分流规则审计编号，见下面「分流规则审计」；不是正整数整份拒收）。matcher 的键见 `route/rule.go` 的 `compileOne`（`app_protocol` 取 tls / http / quic / bittorrent，节点按需嗅探，见 pdnd-kernel 规则文件「按需嗅探」）；没有 `geoip` / `geosite`：面板把它们展开成规则集，改写成 `rule_set: [名字…]`（见下一行）。 |
 | `rule_sets` | 对象，可选 | 名字 → 规则集摘要（64 位小写 hex），给 `rule_set` 匹配器引用；属分流键，只换它热换分流。规则集内容另走 `RuleSets` 消息（见下面「分流规则集」）。 |
 | `final` | 字符串，可选 | 没命中规则时走的出站。outbounds / routes / final 都不给 = 没配分流（直出）；给了空的 = 清空已有规则。 |
 | `speed_limit_kbps` | 整数 1–10000000，可选 | 节点级限速：每个用户在这个节点的速度上限（`kernel/limiter_scope.go`），与套餐限速取严。 |

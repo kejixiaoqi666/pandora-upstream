@@ -160,8 +160,13 @@ func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 			onClose(nil)
 		}
 	}()
+	counter := h.sess.owner.retain(h.user)
+	defer h.sess.owner.release(counter)
+	up, down := &counter.up, &counter.down
+	// 计数器先占住、路由连接后建：收尾时先关上游、再放计数器，嗅探包装最后补记的上行落在占着的计数器上。
 	routed := newUOTRoutedPacketConn(ctx, h.env.plane, h.meta("udp", source, M.Socksaddr{}), uotUDPLimits{
 		quota: h.env.udpQuota, userID: h.user.ID, limiter: h.env.limiter,
+		bill: func(n int64) { up.Add(n) },
 		onDrop: func(err error) {
 			if errors.Is(err, errUOTTargetLimit) {
 				err = udpSessionLimitError(h.env.protocol)
@@ -170,9 +175,6 @@ func (h *singMuxHandler) NewPacketConnectionEx(ctx context.Context, conn N.Packe
 		},
 	})
 	defer routed.Close()
-	counter := h.sess.owner.retain(h.user)
-	defer h.sess.owner.release(counter)
-	up, down := &counter.up, &counter.down
 	feedDone := make(chan struct{})
 	goGuarded(conn, func() {
 		defer close(feedDone)

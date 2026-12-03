@@ -1,8 +1,11 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	settingssvc "github.com/aegispanel/aegis/internal/module/settings/service"
 
 	"github.com/aegispanel/aegis/internal/pkg/errs"
 	"github.com/aegispanel/aegis/internal/pkg/reqmeta"
@@ -15,6 +18,19 @@ func TestPGReportDevice(t *testing.T) {
 	u := e.mkUser(t, ctx, uniqEmail(t, "dev"), "Passw0rdLong1").ID
 	uctx := reqmeta.With(asUser(ctx, u), reqmeta.Meta{IP: "198.51.100.81", UserAgent: "ua"})
 	in := DeviceReport{Platform: "Win32", Screen: "1920x1080@1.5", Cores: 8, Timezone: "Asia/Shanghai"}
+
+	// 开关关着（新装缺省，00209）：合规的照样回成功但不落库，不合规的照样 422——回应与开关无关
+	if err := e.svc.ReportDevice(uctx, in); err != nil {
+		t.Fatalf("开关关着应回成功: %v", err)
+	}
+	if err := e.svc.ReportDevice(uctx, DeviceReport{Screen: "big"}); codeOf(err) != errs.ValidationFailed {
+		t.Fatalf("开关关着也该校验: %v", err)
+	}
+	var off int
+	if err := e.row(ctx, `SELECT count(*) FROM user_device_probes WHERE user_id = ?`, u).Scan(&off); err != nil || off != 0 {
+		t.Fatalf("开关关着落库了 %d 行 err=%v", off, err)
+	}
+	setDeviceProbe(t, e, ctx, true)
 	for i := 0; i < 2; i++ {
 		if err := e.svc.ReportDevice(uctx, in); err != nil {
 			t.Fatal(err)
@@ -57,6 +73,7 @@ func TestPGRings(t *testing.T) {
 	actx := asAdmin(ctx, uuid.New())
 	mk := func(tag string) uuid.UUID { return e.mkUser(t, ctx, uniqEmail(t, tag), "Passw0rdLong1").ID }
 	a, b, c, d := mk("ring-a"), mk("ring-b"), mk("ring-c"), mk("ring-d")
+	setDeviceProbe(t, e, ctx, true)
 	writeEvent(t, e, ctx, a, "198.51.100.91", "user.registered")
 	writeEvent(t, e, ctx, b, "198.51.100.91", "user.registered")
 	in := DeviceReport{Platform: "iPhone", Screen: "390x844@3", Cores: 6, Timezone: "Asia/Shanghai"}
@@ -103,4 +120,13 @@ func TestPGRings(t *testing.T) {
 	if _, err := e.svc.Rings(ctx); err == nil {
 		t.Fatal("没登录也能看")
 	}
+}
+
+// setDeviceProbe 切设备特征上报开关（以一个管理员身份，写审计），并让本进程的开关快照立即失效。
+func setDeviceProbe(t *testing.T, e *env, ctx context.Context, on bool) {
+	t.Helper()
+	if err := e.settings.SetSwitch(asAdmin(ctx, uuid.New()), settingssvc.SwitchSecurityDeviceProbe, on, "测试"); err != nil {
+		t.Fatal(err)
+	}
+	e.settings.InvalidateSwitches()
 }

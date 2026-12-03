@@ -569,6 +569,7 @@ func (a *vmessAdapter) handleUDP(ctx context.Context, conn net.Conn, user core.U
 		return err
 	}
 	defer upstream.Close()
+	billUplink(upstream, func(n int64) { a.addTraffic(user, n, 0) })
 	if err := body.writeResponse(conn); err != nil {
 		return err
 	}
@@ -592,10 +593,14 @@ func (a *vmessAdapter) handleUDP(ctx context.Context, conn net.Conn, user core.U
 			if n == 0 {
 				continue
 			}
-			if _, err := upstream.WriteTo(packet[:n], destinationAddr); err != nil {
+			// 按上游收下的字节计（同 proxy_udp.go）：排队后才发出的由 billUplink 补记，被拦的不计。
+			written, err := upstream.WriteTo(packet[:n], destinationAddr)
+			if err != nil {
 				return fmt.Errorf("vmess udp upstream write: %w", err)
 			}
-			a.addTraffic(user, int64(n), 0)
+			if written > 0 {
+				a.addTraffic(user, int64(written), 0)
+			}
 		}
 	}
 	downlink := func(context.Context) error {

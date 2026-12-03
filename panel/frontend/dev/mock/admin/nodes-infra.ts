@@ -547,6 +547,7 @@ export const globalRouting: { outbounds: Array<{ tag: string; type: string; sett
     { priority: 25, matcher: { geoip: ['cn', 'private'] }, outbound_tag: 'direct', enabled: true, note: '国内与内网 IP', audit: '' },
     { priority: 30, matcher: { ip_cidr: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'] }, outbound_tag: 'direct', enabled: true, note: '私有地址', audit: '' },
     { priority: 40, matcher: { domain_suffix: ['netflix.com', 'nflxvideo.net'] }, outbound_tag: 'US-LAX-01', enabled: true, note: '流媒体', audit: '' },
+    { priority: 45, matcher: { app_protocol: ['bittorrent'] }, outbound_tag: 'block', enabled: true, note: '禁止 BT', audit: '' },
     { priority: 50, matcher: { port: [25, 465, 587] }, outbound_tag: 'block', enabled: true, note: '禁止发信', audit: 'SMTP 外发' },
     { priority: 60, matcher: {}, outbound_tag: 'HK-RELAY', enabled: true, note: '兜底', audit: '' },
   ],
@@ -554,7 +555,7 @@ export const globalRouting: { outbounds: Array<{ tag: string; type: string; sett
 
 // 与 Go routingOutboundTypes 同口径：只放节点端真能拨出去的类型
 const OUTBOUND_TYPES = ['direct', 'block', 'socks', 'http', 'shadowsocks', 'group']
-const MATCHER_KEYS = ['domain', 'domains', 'domain_suffix', 'domain_suffixes', 'ip', 'ip_cidr', 'ip_cidrs', 'port', 'ports', 'network', 'networks', 'source', 'source_ip_cidr', 'source_cidrs', 'source_port', 'source_ports', 'geoip', 'geosite']
+const MATCHER_KEYS = ['domain', 'domains', 'domain_suffix', 'domain_suffixes', 'ip', 'ip_cidr', 'ip_cidrs', 'port', 'ports', 'network', 'networks', 'source', 'source_ip_cidr', 'source_cidrs', 'source_port', 'source_ports', 'geoip', 'geosite', 'app_protocol']
 
 /**
  * validateRoutingPayload + 出站存在性：先校验出站（tag / type、重名、内置名），再校验每条规则的匹配器

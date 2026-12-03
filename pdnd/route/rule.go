@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/aegispanel/nodeagent/internal/confnum"
+	"github.com/aegispanel/nodeagent/sniff"
 )
 
 // Meta 是一条待分流的连接的特征。
@@ -34,7 +35,10 @@ type Meta struct {
 	SourceIP   netip.Addr
 	SourcePort uint16
 	Network    string // tcp / udp
-	Protocol   string // 探测出的应用层协议，可能为空
+	// Protocol 是入站协议名（如 vless、mieru），protocol 匹配器读它。
+	Protocol string
+	// AppProtocol 是嗅探出的应用层协议（tls / http / quic / bittorrent，见 sniff 包），没嗅探或没认出为空。
+	AppProtocol string
 	// UserID 是发起这条连接的账号（面板下发的整数用户号）；0 表示账号未知（回落、握手拨号、没有账号的入站）。
 	// 路由规则不读它，只供访问留证（access 包）在数据面入口记账用。
 	UserID int64
@@ -76,6 +80,11 @@ type Rule struct {
 	// empty 表示这条规则没有任何条件，无条件命中。
 	// 面板用它表达兜底出口。
 	empty bool
+
+	// 嗅探相关的两个字段放在最后，不挪动 match 热路径上前面字段的位置。
+	appProtos map[string]bool // 嗅探出的应用层协议（app_protocol）
+	// sniffProbe 是补上嗅探信息之后的判定（newSniffProbe）；结果不取决于嗅探的规则为 nil。
+	sniffProbe *sniffProbe
 }
 
 type portRange struct {
@@ -86,6 +95,9 @@ type portRange struct {
 // Engine 是编译后的规则表。
 type Engine struct {
 	rules []Rule
+	// sniffable 是编译期算好的：有没有哪条规则的结果可能取决于嗅探（app_protocol 条件、域名类条件、
+	// 含域名条目的规则集）。没有时 NeedsSniff 不过规则表，直接答不要。
+	sniffable bool
 	// final 是所有规则都没命中时的去向。
 	final string
 	// hasAudit 表示有规则带审计编号；没有时 MatchAudit 就是 Match。
@@ -134,6 +146,8 @@ func compile(rules []RawRule, outbounds map[string]bool, final string, sets map[
 				fmt.Sprintf("第 %d 条规则指向不存在的出站 %q，已跳过", i+1, r.OutboundTag))
 			continue
 		}
+		r.sniffProbe = r.newSniffProbe()
+		e.sniffable = e.sniffable || r.sniffProbe != nil
 		e.rules = append(e.rules, r)
 		e.hasAudit = e.hasAudit || r.Audit > 0
 		e.matchesIP = e.matchesIP || r.cidrs != nil || slices.ContainsFunc(r.ruleSets, func(rs *RuleSet) bool { return rs.cidrs != nil })
@@ -247,6 +261,18 @@ func compileOne(raw RawRule, sets map[string]*RuleSet) (Rule, error) {
 					return r, fmt.Errorf("chain_code %q 必须是正整数", s)
 				}
 				r.chainCodes[n] = true
+			}
+		case "app_protocol":
+			if r.appProtos == nil {
+				r.appProtos = make(map[string]bool, len(list))
+			}
+			for _, s := range list {
+				v := strings.ToLower(s)
+				// 取值以嗅探器认得的为准（sniff.Known），与面板 appProtocols 同一组
+				if !sniff.Known(v) {
+					return r, fmt.Errorf("app_protocol 不认识 %q（只收 tls、http、quic、bittorrent）", s)
+				}
+				r.appProtos[v] = true
 			}
 		case "protocol", "protocols":
 			if r.protos == nil {
@@ -399,8 +425,10 @@ type targetIPs struct {
 	domain   string
 	resolve  func(host string) []netip.Addr
 	resolved bool // 已经取过地址（lookup）
-	known    bool // 取到了：域名是 IP 字面量，或经 resolve 解析过（失败也算，addrs 为空）
-	addrs    []netip.Addr
+	// assumeHit 只给 NeedsSniff 的「可能命中」用：不解析，当作解析出的地址落在任何网段里（见 NeedsSniff）。
+	assumeHit bool
+	known     bool // 取到了：域名是 IP 字面量，或经 resolve 解析过（失败也算，addrs 为空）
+	addrs     []netip.Addr
 }
 
 // lookup 第一次用到时取地址：没有 resolve 时为空（同改前，域名目标不比 IP 类规则；数据面在表里有 IP 类条件时总会装）；
@@ -455,6 +483,9 @@ func (t *targetIPs) resolution(matched *Rule, domain string) Resolution {
 // matchResolved 是目标只有域名时网段（规则自己的 ip_cidr，或规则集里的网段条目）的比法：任一解析出的地址落在
 // set 里即算命中。
 func (t *targetIPs) matchResolved(set *ipSet) bool {
+	if t.assumeHit {
+		return true
+	}
 	t.lookup()
 	for _, a := range t.addrs {
 		if set.contains(a) {
@@ -464,6 +495,85 @@ func (t *targetIPs) matchResolved(set *ipSet) bool {
 	return false
 }
 
+// NeedsSniff 报告这条连接值不值得先嗅探再选出站：按规则顺序，第一条「补上嗅探信息才可能命中」的规则出现在
+// 任何一条已经命中的规则之前才要。走向已经确定的连接不嗅探（嗅探会推迟建上游）；已经嗅探过的不再嗅探。
+// 已经命中的规则补上嗅探信息也不会变：客户端给了域名就不用嗅出的覆盖，没有域名时域名类条件本来就不中。
+func (e *Engine) NeedsSniff(m Meta) bool {
+	if !e.sniffable || m.AppProtocol != "" {
+		return false
+	}
+	domain := e.target(&m)
+	// 判要不要嗅探不查 DNS（#126 的按需解析只在真正分流时做）。两边都偏向多嗅探：「已经命中」按不解析判（只有域名的目标
+	// 不比 IP 类条件），「补上嗅探信息才可能命中」按解析出的地址都算命中判（couldMatch 的 assumeHit）。偏错了只是多嗅探
+	// 一次，嗅探后的分流照样解析、照样拦；反过来漏嗅探，app_protocol 规则就永远不中。
+	plain := targetIPs{domain: domain}
+	for i := range e.rules {
+		r := &e.rules[i]
+		if r.match(&m, domain, &plain) {
+			return false
+		}
+		if r.sniffProbe != nil && r.sniffProbe.couldMatch(&m, domain) {
+			return true
+		}
+	}
+	return false
+}
+
+// newSniffProbe 给结果可能取决于嗅探的规则（app_protocol 条件、域名类条件、含域名条目的规则集）生成判定用的副本，
+// 其余规则返回 nil。副本把 app_protocol 记成「嗅出的是其中之一」，把域名类条件与含域名的规则集去掉，
+// 只在目标没有域名时用（见 couldMatch）。在编译期做一次，Match 的热路径不为嗅探多做事。
+func (r *Rule) newSniffProbe() *sniffProbe {
+	domainDep := r.hasDomainCond() || r.ruleSetsHaveDomains()
+	if r.appProtos == nil && !domainDep {
+		return nil
+	}
+	p := &sniffProbe{needApp: r.appProtos != nil, withDomain: *r, withoutDomain: *r}
+	// 每个传输层记一个这条规则要、又能在那个传输层上嗅出的协议：取哪一个都行，判定时当作嗅出的就是它
+	for v := range r.appProtos {
+		switch sniff.Transport(v) {
+		case "tcp":
+			p.appTCP = v
+		case "udp":
+			p.appUDP = v
+		}
+	}
+	w := &p.withoutDomain
+	w.domains, w.suffixes, w.keywords, w.regexps = nil, suffixSet{}, nil, nil
+	if r.ruleSetsHaveDomains() {
+		w.ruleSets = nil // 含域名的规则集嗅出域名后可能命中：当作不设限
+	}
+	return p
+}
+
+// sniffProbe 是一条规则补上嗅探信息之后的判定（newSniffProbe）。
+type sniffProbe struct {
+	needApp bool // 规则有 app_protocol 条件
+	// appTCP、appUDP 是规则要的协议里能在 TCP 流、UDP 包上嗅出的一个；为空表示那个传输层上嗅不出规则要的任何协议。
+	appTCP, appUDP string
+	withDomain     Rule // 目标已有域名：只有 app_protocol 待定
+	withoutDomain  Rule // 目标没有域名：域名类条件与含域名的规则集也待定
+}
+
+// couldMatch 报告补上嗅探信息后这条规则还可能命中（规则本身已判过不中）。
+func (p *sniffProbe) couldMatch(m *Meta, domain string) bool {
+	var app string
+	switch strings.ToLower(m.Network) {
+	case "tcp":
+		app = p.appTCP
+	case "udp":
+		app = p.appUDP
+	}
+	// app 为空（这个传输层上嗅不出规则要的协议，如 TCP 上的 quic）时，规则的 app_protocol 条件判不中
+	probe := *m
+	probe.AppProtocol = app
+	ips := targetIPs{domain: domain, assumeHit: true}
+	if domain != "" {
+		return p.needApp && p.withDomain.match(&probe, domain, &ips)
+	}
+	return p.withoutDomain.match(&probe, "", &ips)
+}
+
+// match 收 *Meta：Meta 有一百多字节，按值传每条规则都要拷一份，规则表长、全不中时（domain-miss）测得出来。
 func (r *Rule) match(m *Meta, domain string, ips *targetIPs) bool {
 	if r.empty {
 		return true
@@ -509,7 +619,19 @@ func (r *Rule) match(m *Meta, domain string, ips *targetIPs) bool {
 	if len(r.ruleSets) > 0 && !r.matchRuleSets(domain, m.IP, ips) {
 		return false
 	}
+	if r.appProtos != nil && !r.appProtos[m.AppProtocol] {
+		return false
+	}
 	return true
+}
+
+func (r *Rule) ruleSetsHaveDomains() bool {
+	for _, rs := range r.ruleSets {
+		if rs.hasDomains() {
+			return true
+		}
+	}
+	return false
 }
 
 // matchRuleSets：命中引用的任一规则集即可（同一条件多个取值是或关系）。目标只有域名、各规则集的域名类条目都

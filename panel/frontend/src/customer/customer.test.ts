@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseHash } from '../core/router'
 import { darkBrandTokens } from '../styles/brand-palette'
+import { deviceReport } from './device-probe'
 import { APPEARANCE_CACHE_KEY, pickThemeTokens, customerBranding, readThemeCache, themeCacheValue, writeThemeCache } from './appearance'
 import type { Appearance } from './queries'
 import {
@@ -256,5 +257,48 @@ describe('theme cache', () => {
     storage.setItem(APPEARANCE_CACHE_KEY, JSON.stringify({ v: 1, light: { color: 'red', '--brand': 3, '--bg': '#fff' } }))
     expect(readThemeCache('light', storage)).toEqual([['--bg', '#fff']])
     expect(readThemeCache('light', null)).toEqual([])
+  })
+})
+
+describe('deviceReport', () => {
+  // 照 Go identity/service/device_probe.go 的 deviceKey：不合规的字段会让整条 422，所以整理后必须过这几条
+  const GO = {
+    platform: /^[A-Za-z0-9 ._()/-]{0,32}$/,
+    screen: /^[0-9]{2,5}x[0-9]{2,5}(@[0-9]{1,2}(\.[0-9]{1,2})?)?$/,
+    timezone: /^[A-Za-z0-9_+/-]{0,64}$/,
+  }
+  const passesGo = (r: NonNullable<ReturnType<typeof deviceReport>>) =>
+    GO.platform.test(r.platform) && (r.screen === '' || GO.screen.test(r.screen)) && GO.timezone.test(r.timezone) && r.cores >= 0 && r.cores <= 1024
+
+  it('reports a phone the same way in portrait and landscape', () => {
+    const portrait = deviceReport({ platform: 'Linux armv81', width: 412, height: 915, dpr: 2.625, cores: 8, timezone: 'Asia/Shanghai' })
+    const landscape = deviceReport({ platform: 'Linux armv81', width: 915, height: 412, dpr: 2.625, cores: 8, timezone: 'Asia/Shanghai' })
+    expect(portrait).toEqual({ platform: 'Linux armv81', screen: '915x412@2.63', cores: 8, timezone: 'Asia/Shanghai' })
+    expect(landscape).toEqual(portrait)
+    expect(passesGo(portrait!)).toBe(true)
+  })
+
+  it('omits a 1x ratio and keeps desktop values as is', () => {
+    expect(deviceReport({ platform: 'Win32', width: 1920, height: 1080, dpr: 1, cores: 16, timezone: 'America/Argentina/Buenos_Aires' })).toEqual({
+      platform: 'Win32',
+      screen: '1920x1080',
+      cores: 16,
+      timezone: 'America/Argentina/Buenos_Aires',
+    })
+  })
+
+  it('blanks or trims fields Go would reject instead of failing the whole report', () => {
+    const r = deviceReport({ platform: 'Mac\u00e9Intel;<x>' + 'y'.repeat(40), width: 5, height: 800, dpr: 250, cores: 4096.7, timezone: 'Asia/上海' })
+    expect(r).not.toBeNull()
+    expect(r!.platform).toBe(('MacIntelx' + 'y'.repeat(40)).slice(0, 32))
+    expect(r!.screen).toBe('')
+    expect(r!.cores).toBe(1024)
+    expect(r!.timezone).toBe('')
+    expect(passesGo(r!)).toBe(true)
+    expect(deviceReport({ width: 1920, height: 1080, dpr: 100, cores: -2 })).toEqual({ platform: '', screen: '1920x1080', cores: 0, timezone: '' })
+  })
+
+  it('sends nothing when no feature is readable', () => {
+    expect(deviceReport({ platform: '<>', width: NaN, height: 600, cores: NaN, timezone: '' })).toBeNull()
   })
 })

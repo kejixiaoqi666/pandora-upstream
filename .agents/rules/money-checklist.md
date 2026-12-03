@@ -69,6 +69,7 @@ globs:
 4. 新购和续费（或别的几种单）共用一条履约路径时，只该对其中一种生效的替换或改写，是在分辨出单子种类之前还是之后做的？订单上记下的用户选择，履约时还被尊重吗？
 5. 列出每条路径依次锁的行（订单、订阅、授权、商品、科目），任两条路径之间有没有反序？「当场履约」「零应付直接结算」这类在一条路径里重入另一条路径的地方，重入后新锁的行是不是排在已持有的锁之前？
 6. 锁住之后的复核，只复核了状态，还是把资格（套餐类型、权限组、节点能不能进这份套餐）也一起复核了？等锁期间被换了套餐的，还按锁前读到的资格放行吗？
+7. 按一次调用的同步返回值计费（流量按 `WriteTo` 的返回值记）时，有没有「先返回、之后在别的 goroutine 里才真发出去」的部分？那部分要在真发出去时补记到同一个计数，且只记一次；只返回 0 不补记是白给，返回全长不看后来丢没丢是多扣。
 
 出过的事：
 
@@ -82,6 +83,7 @@ globs:
 - **零应付单履约重新枚举候选、锁到建单后才开的订阅**（PR #87 第三轮）：建单已锁授权行，履约再锁新读到的订阅即反序，确定性 40P01。已修：建单的锁集经 ctx 交给同一事务里的履约。守卫 `TestZeroPayNodeOrderNewSubDuringCreatePG`。
 - **新购被续费规则改绑**（同一文件，`staleRenewalTarget` 在分辨新购与续费之前替换了 `bindTo`）。新购单选 A → 付款前 A 到期且流量用完 → 用户另有生效的 B → 付款：订单记 A，授权绑到 B，不写改绑审计。已在 PR #87 修，提交 `fc380733`：只在锁后确认订单选的那份用不上才改放，写审计 `node.grant_rebind_purchase`（原来选的与实际放进的），并把订单的 `subscription_id` 改成实际放进的那份；遗留单（订单上没记）用旧授权原来放的那份当原来那份。守卫 `TestNodeFirstPurchaseRedirectPG`、`TestLegacyNodePurchaseRedirectsPG`。
 - **零应付续费的锁序**（PR #87 的 `order/service/node_order.go` 建单先锁原订阅与授权，当场履约再经 `lockGrantTarget` 锁新订阅 B；用户手动改绑是先锁 B、再锁授权）。一路审查按代码判出反序、可 40P01，另一路实跑 20 轮未复现；用手动事务先锁 B、等建单停在 B 上再去锁授权，确定地复现出 40P01。另：锁住 B 后只复核了 `StateLive`，等锁期间 B 换成不能放这个节点的套餐也照样改绑过去。已在 PR #87 修，提交 `fc380733`：建单与履约共用 `lockNodePurchaseSubs`，按 id 顺序锁齐原来那份与能改放过去的各份，最后锁授权；锁后重读候选，按锁住的行重核状态与套餐资格。守卫 `TestZeroPayRenewalRebindLockOrderPG`、`TestNodePurchaseRecheckRebindTargetAfterLockPG`。
+- **嗅探包装排队的 UDP 包不计费且没有上界**（PR #117 复审，`pdnd/kernel/sniff_packet.go`）。先是排队的包返回全长、之后可能被丢（多扣），改成返回 0 后又白给：排队上限在每次排空后清零，客户端发得比上游写得快时会话一直定不下来，Opus 实测 300ms 约 7800 个包、9.5MB 不计费；上限按会话算，TUIC 重开会话、SS 换源端口都能反复白拿。已修：真发出去时经 `billUplink` 登记的回调按上游收下的字节补记到调用方会话的上行，排队上限按累计算。守卫 `TestSniffPacketConnBillsExactlyWhatWasSent`、`TestSniffedUDPUplinkIsBilledPerProtocol`。
 - 旧的同类：P3.5 改绑对履约 40 轮 39 轮死锁、零应付建单对终止 20 轮 20 轮死锁，已修，口径在 `module-subscription.md`「锁序」。
 
 测试必须怎么覆盖：

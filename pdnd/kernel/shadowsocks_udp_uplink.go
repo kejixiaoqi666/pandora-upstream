@@ -154,13 +154,14 @@ func (s *ssUDPSession) enqueuePending(dest vlessDestination, payload []byte) boo
 
 // writeUplink 把已解密的负载发往上游。上行在读循环、慢路径 worker 或会话 goroutine 里调用，
 // 都不能阻塞：限速见 allowUplink。限速在复查路由之前：超速的包不复查、不为它发起解析（Peek 的
-// 在途名额全进程共用），超速用户刷不同域名也占不到名额；代价是被路由丢掉的包也扣这个用户的令牌。
+// 在途名额全进程共用），超速用户刷不同域名也占不到名额；判路由时发往新目标的包还可能做一次单包 QUIC 嗅探
+// （udpRouteMatches，约 6µs），超速的包也不在共用的读循环里白付这份开销。代价是被路由丢掉的包也扣这个用户的令牌。
 func (s *ssUDPSession) writeUplink(dest vlessDestination, payload []byte) (int, error) {
 	if !s.allowUplink(len(payload)) {
 		s.hub.udpDrops.rate.Add(1)
 		return 0, nil
 	}
-	routed, allow, pending := s.routeAllows(dest)
+	routed, allow, pending := s.routeAllows(dest, payload)
 	if !allow {
 		if pending {
 			s.hub.udpDrops.resolve.Add(1) // 路由要等解析：与下面域名目标解析期间丢的包同一类

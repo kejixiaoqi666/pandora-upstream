@@ -394,18 +394,18 @@ func (h *Inbound) handle(ctx context.Context, proxyConn net.Conn) {
 		h.reportConnError(proxyConn.RemoteAddr(), ErrDeviceLimit)
 		return
 	}
-	// mieru 的 UDP 走 packet-over-stream，与 TCP 共用这条 proxyConn，
-	// 因此只要在这一层计数，两种流量就都算进去了
-	counted := counter.NewConn(proxyConn, h.stats.Get(u))
-	// 限速套在计数之外：同一用户的所有连接、上下行共用一个令牌桶。
-	// UDP 走 packet-over-stream，与 TCP 共用这条连接，一并限住。
-	limited := core.NewSpeedLimitedConn(counted, h.limiters.For(u))
+	// 计费按负载，与其他协议同一口径（xiaobai 12-03 定）：上行只算真正写进上游的字节，下行只算送回客户端的
+	// 负载；SOCKS5 应答、UDP 的封帧不算，被拦截、超限、拨不通的一律 0。所以不在整条隧道上计数：字节在路由判定
+	// 之前就读进来了。TCP 见 handleTCP，UDP 见 runNativeUDPLoop。
+	stats := h.stats.Get(u)
+	// 限速仍套在整条隧道上：同一用户的所有连接、上下行共用一个令牌桶，UDP 走 packet-over-stream，一并限住。
+	limited := core.NewSpeedLimitedConn(proxyConn, h.limiters.For(u))
 
 	switch req.Command {
 	case constant.Socks5ConnectCmd:
-		h.handleTCP(ctx, limited, req, u)
+		h.handleTCP(ctx, limited, req, u, stats)
 	case constant.Socks5UDPAssociateCmd:
-		h.handleUDP(ctx, limited, u)
+		h.handleUDP(ctx, limited, u, stats)
 	default:
 		h.log.Warn("不支持的 socks5 命令", "cmd", req.Command)
 		h.reportConnError(proxyConn.RemoteAddr(), fmt.Errorf("mieru socks5 command %d unsupported", req.Command))
@@ -414,7 +414,7 @@ func (h *Inbound) handle(ctx context.Context, proxyConn net.Conn) {
 
 // handleTCP 与 handleUDP 拿认证过的用户：上游的路由元数据要带用户 ID（按用户的连接数上限、访问留证都按它算，
 // 不带就是匿名流量）与入口链式编号。
-func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Request, user core.User) {
+func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Request, user core.User, stats *counter.UserStats) {
 	destination := M.ParseSocksaddr(req.DstAddr.String())
 	h.mu.Lock()
 	transport := h.transport
@@ -448,10 +448,25 @@ func (h *Inbound) handleTCP(ctx context.Context, conn net.Conn, req *model.Reque
 	if err := resp.WriteToSocks5(conn); err != nil {
 		return
 	}
-	_ = mcommon.BidiCopy(conn, target)
+	// 两边都按写出去的字节计：写进上游的算上行，写回客户端的算下行。嗅探包装认出要拦截时写返回 0 与错误，不计。
+	_ = mcommon.BidiCopy(countedWrites{Conn: conn, add: stats.AddDown}, countedWrites{Conn: target, add: stats.AddUp})
 }
 
-func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, user core.User) {
+// countedWrites 只按写出去的字节计一个方向。内嵌的是 net.Conn 接口，不提升底层的 ReadFrom，io.Copy 一定经过 Write。
+type countedWrites struct {
+	net.Conn
+	add func(int64)
+}
+
+func (c countedWrites) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	if n > 0 {
+		c.add(int64(n))
+	}
+	return n, err
+}
+
+func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, user core.User, stats *counter.UserStats) {
 	h.mu.Lock()
 	transport := h.transport
 	h.mu.Unlock()
@@ -470,7 +485,7 @@ func (h *Inbound) handleUDP(ctx context.Context, conn net.Conn, user core.User) 
 	if err := resp.WriteToSocks5(conn); err != nil {
 		return
 	}
-	if err := h.runNativeUDPLoop(ctx, conn, transport, user); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
+	if err := h.runNativeUDPLoop(ctx, conn, transport, user, stats); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
 		h.log.Debug("mieru 原生 UDP 会话结束", "err", err)
 	}
 }
@@ -493,7 +508,7 @@ type mieruUDPRoute struct {
 
 // runNativeUDPLoop 刻意留在 mieru 适配器内，不调用上游只认 *net.UDPConn 的辅助函数；
 // 那样会强制直连 socket，绕过 NativeCore 的路由选择与计量。
-func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, transport Transport, user core.User) error {
+func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, transport Transport, user core.User, stats *counter.UserStats) error {
 	tunnel := apicommon.NewPacketOverStreamTunnel(streamConn)
 	inCh := make(chan mieruUDPInbound)
 	outCh := make(chan mieruUDPOutbound, 16)
@@ -558,6 +573,10 @@ func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, tra
 					h.log.Debug("mieru UDP 新目标建上游失败，丢这一包", "uid", user.ID, "err", err)
 					continue
 				}
+				// 嗅探包装攒下、排队的包 WriteTo 时返回 0，真发出去时经它补记（同 kernel 的 billUplink）。
+				if b, ok := pc.(interface{ SetUplinkBill(func(int64)) }); ok {
+					b.SetUplinkBill(stats.AddUp)
+				}
 				routeCtx, routeCancel := context.WithCancel(loopCtx)
 				r = &mieruUDPRoute{conn: pc, cancel: routeCancel}
 				actual, already := routes.LoadOrStore(key, r)
@@ -569,13 +588,24 @@ func (h *Inbound) runNativeUDPLoop(ctx context.Context, streamConn net.Conn, tra
 					go h.readMieruUDPRoute(routeCtx, pc, outCh)
 				}
 			}
-			if _, err := r.conn.WriteTo(item.payload, destination); err != nil {
-				return err
+			n, err := r.conn.WriteTo(item.payload, destination)
+			if n > 0 {
+				stats.AddUp(int64(n))
+			}
+			if err != nil {
+				// 已开的目标写不出去（如嗅探后才判成拦截）：只收掉这个目标、丢这一包，会话照旧；再发往它时重建。
+				h.log.Debug("mieru UDP 目标写失败，收掉这个目标", "uid", user.ID, "err", err)
+				if routes.CompareAndDelete(key, r) {
+					r.cancel()
+					_ = r.conn.Close()
+				}
+				continue
 			}
 		case item := <-outCh:
 			if _, err := writeMieruUDPPacket(tunnel, item.addr, item.payload); err != nil {
 				return err
 			}
+			stats.AddDown(int64(len(item.payload)))
 		case <-loopCtx.Done():
 			return loopCtx.Err()
 		}

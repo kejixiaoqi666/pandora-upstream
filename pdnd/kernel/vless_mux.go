@@ -184,6 +184,7 @@ func (s *vlessMuxSession) startUDP(stream *vlessMuxStream) {
 		cancel: cancel,
 		conn: newUOTRoutedPacketConn(ctx, a.plane, meta, uotUDPLimits{
 			quota: &a.muxUDP, userID: s.user.ID, limiter: a.limiters.For(s.user),
+			bill: func(n int64) { a.addTraffic(s.user, n, 0) },
 			onDrop: func(err error) {
 				if errors.Is(err, errUOTTargetLimit) {
 					err = udpSessionLimitError("vless")

@@ -187,6 +187,8 @@ func (r *hy2UDPResolver) resolve(destination M.Socksaddr, routed *outbound.Route
 // limiter 是该用户的限速桶（core.SpeedLimiters.For，不限速为 nil），上下行都套；
 // 与同一用户的 TCP 子流共用，限的是用户带宽而不是单个会话。
 func relayHy2UDP(ctx context.Context, conn N.PacketConn, upstream net.PacketConn, destination M.Socksaddr, guard *udpRouteGuard, userID int64, limiter *rate.Limiter, up, down *atomic.Int64) {
+	guard.follow(upstream)
+	billUplink(upstream, func(n int64) { up.Add(n) })
 	u := newHy2UDPUpstream(upstream)
 	share := hy2DownlinkBatchShares.join(userID)
 	defer hy2DownlinkBatchShares.leave(userID)
@@ -273,7 +275,7 @@ func (w *hy2BatchWriter) add(resolver *hy2UDPResolver, payload []byte, destinati
 	if !destination.IsValid() {
 		destination = fallback
 	}
-	routed, ok := w.guard.allows(destination)
+	routed, ok := w.guard.allows(destination, payload)
 	if !ok {
 		return
 	}
@@ -341,7 +343,9 @@ func (w *hy2BatchWriter) flushBatch(from int) (int64, error) {
 //     远端解析得了的域名发不出去，两地 DNS 不同时还会发错目标；
 //   - 不经出站租约的裸 socket（测试替身）：ctx 里有分流结果（outbound.Routed）就取它的 Use 的第一个，否则系统解析取第一个。
 //
-// 节点总带宽的包装（bandwidthPacketConn）先剥掉再看：它只限速，不改上游是哪一种。这里只认得这一种内核包装：
+// 按需嗅探的包装（sniffPacketConn）在最外：定下来了换成它的真上游再看；还在嗅探时出站没选，域名原样交给包装，
+// 由它建好上游后按选中的出站解析（sniff_packet.go 文件头）。
+// 节点总带宽的包装（bandwidthPacketConn）先剥掉再看：它只限速，不改上游是哪一种。这里只认得这两种内核包装：
 // 以后在出站租约外面再套别的包装（不实现 DomainResolverProvider），中转租约会落到最后一种、退回本机解析，
 // 直连租约也不再按 domain_strategy 挑族。加包装的人要在这里一并剥掉，并在 udp_domain_family_test.go 里套上它再跑一遍。
 func resolveUDPAddr(ctx context.Context, upstream net.PacketConn, destination M.Socksaddr) (net.Addr, error) {
@@ -350,6 +354,13 @@ func resolveUDPAddr(ctx context.Context, upstream net.PacketConn, destination M.
 	}
 	if strings.TrimSpace(destination.Fqdn) == "" {
 		return nil, fmt.Errorf("invalid UDP destination")
+	}
+	if s, ok := upstream.(*sniffPacketConn); ok {
+		real := s.settledUpstream()
+		if real == nil {
+			return destination, nil
+		}
+		upstream = real
 	}
 	if b, ok := upstream.(*bandwidthPacketConn); ok {
 		upstream = b.PacketConn

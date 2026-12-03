@@ -421,7 +421,7 @@ func TestUDPRouteGuardResolvesForIPRules(t *testing.T) {
 		t.Fatal("bad.test 解析到 192.0.2.7，应按拦截规则丢")
 	}
 	good := M.Socksaddr{Fqdn: "good.test", Port: 53}
-	routed, ok := g.allows(good)
+	routed, ok := g.allows(good, nil)
 	if !ok {
 		t.Fatal("good.test 不在网段，应放行")
 	}
@@ -429,7 +429,7 @@ func TestUDPRouteGuardResolvesForIPRules(t *testing.T) {
 	if routed == nil || fmt.Sprint(routed.Use) != "[198.51.100.7]" || outbound.RoutedFrom(outbound.WithRouted(context.Background(), routed), "GOOD.test.") != routed {
 		t.Fatalf("交回的分流解析 %+v，应是 good.test 的 [198.51.100.7]", routed)
 	}
-	if again, ok := g.allows(good); !ok || again != routed {
+	if again, ok := g.allows(good, nil); !ok || again != routed {
 		t.Fatalf("同一目标再发交回 %+v ok=%v，应是同一份", again, ok)
 	}
 	if n := up.calls.Load(); n != 2 {
@@ -472,7 +472,7 @@ func TestUDPRouteGuardResolveFollowsSessionCtx(t *testing.T) {
 	first := M.ParseSocksaddrHostPort("198.51.100.1", 53)
 	g := newUDPRouteGuard(ctx, plane, route.Meta{Network: "udp", IP: first.Addr, Port: first.Port}, first)
 	start := time.Now()
-	g.allows(M.Socksaddr{Fqdn: "slow.test", Port: 53})
+	g.allows(M.Socksaddr{Fqdn: "slow.test", Port: 53}, nil)
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("会话结束后复查还等了 %v", d)
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aegispanel/nodeagent/core"
+	"github.com/aegispanel/nodeagent/core/counter"
 	"github.com/aegispanel/nodeagent/route"
 	apicommon "github.com/enfein/mieru/v3/apis/common"
 	"github.com/enfein/mieru/v3/apis/model"
@@ -59,7 +60,7 @@ func TestNativeMieruUDPRoutedPacketLoop(t *testing.T) {
 	defer client.Close()
 	finished := make(chan error, 1)
 	go func() {
-		finished <- (&Inbound{}).runNativeUDPLoop(context.Background(), server, routedUDPTestTransport{}, core.User{})
+		finished <- (&Inbound{}).runNativeUDPLoop(context.Background(), server, routedUDPTestTransport{}, core.User{}, &counter.UserStats{})
 	}()
 
 	clientTunnel := apicommon.NewPacketOverStreamTunnel(client)
@@ -106,7 +107,7 @@ func TestHandleTCPWithoutTransportRejects(t *testing.T) {
 	if err := req.DstAddr.From("203.0.113.10:7"); err != nil { // TEST-NET-3，虚构目标
 		t.Fatal(err)
 	}
-	in.handleTCP(context.Background(), server, &req, core.User{})
+	in.handleTCP(context.Background(), server, &req, core.User{}, &counter.UserStats{})
 	if !errors.Is(got, ErrNoTransport) {
 		t.Fatalf("没注入 Transport 时应报 ErrNoTransport，得到 %v", got)
 	}
@@ -120,7 +121,7 @@ func TestHandleUDPWithoutTransportRejects(t *testing.T) {
 	server, client := net.Pipe()
 	defer client.Close()
 	defer server.Close()
-	in.handleUDP(context.Background(), server, core.User{})
+	in.handleUDP(context.Background(), server, core.User{}, &counter.UserStats{})
 	if !errors.Is(got, ErrNoTransport) {
 		t.Fatalf("没注入 Transport 时应报 ErrNoTransport，得到 %v", got)
 	}
@@ -151,7 +152,7 @@ func TestUserAndChainCodeReachRouteMeta(t *testing.T) {
 	if err := req.DstAddr.From("203.0.113.10:7"); err != nil {
 		t.Fatal(err)
 	}
-	in.handleTCP(context.Background(), server, &req, core.User{ID: 41, ChainCode: 7})
+	in.handleTCP(context.Background(), server, &req, core.User{ID: 41, ChainCode: 7}, &counter.UserStats{})
 	if m := <-tr.metas; m.UserID != 41 || m.ChainCode != 7 {
 		t.Fatalf("TCP 元数据应带用户 41、编号 7：%+v", m)
 	}
@@ -160,7 +161,7 @@ func TestUserAndChainCodeReachRouteMeta(t *testing.T) {
 	defer udpClient.Close()
 	done := make(chan struct{})
 	go func() {
-		_ = in.runNativeUDPLoop(context.Background(), udpServer, tr, core.User{ID: 42, ChainCode: 9})
+		_ = in.runNativeUDPLoop(context.Background(), udpServer, tr, core.User{ID: 42, ChainCode: 9}, &counter.UserStats{})
 		close(done)
 	}()
 	tunnel := apicommon.NewPacketOverStreamTunnel(udpClient)

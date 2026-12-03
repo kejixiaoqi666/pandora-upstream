@@ -100,10 +100,14 @@ func (s *socksUDPAssociation) uplink(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		if _, err := r.conn.WriteTo(payload, target); err != nil {
+		// 按上游收下的字节计：嗅探包装攒下、排队的包当时返回 0，真发出去时经 billUplink 补记；被拦、被拒的一个字节都不计。
+		written, err := r.conn.WriteTo(payload, target)
+		if err != nil {
 			continue
 		}
-		s.adapter.addTraffic(s.user, int64(len(payload)), 0)
+		if written > 0 {
+			s.adapter.addTraffic(s.user, int64(written), 0)
+		}
 	}
 }
 
@@ -122,6 +126,7 @@ func (s *socksUDPAssociation) route(ctx context.Context, destination vlessDestin
 	if err != nil {
 		return nil
 	}
+	billUplink(pc, func(n int64) { s.adapter.addTraffic(s.user, n, 0) })
 	routeCtx, routeCancel := context.WithCancel(ctx)
 	r := &proxyUDPRoute{conn: pc, cancel: routeCancel}
 	s.routes[key] = r

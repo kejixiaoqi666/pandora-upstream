@@ -63,11 +63,23 @@ func hy2UplinkUDP(ctx context.Context, conn N.PacketConn, upstream hy2UDPUpstrea
 	}
 	writer := newHy2BatchWriter(upstream.conn, upstream.batch)
 	writer.guard = guard
+	// 上游还在嗅探（sniff_packet.go）时逐包写给包装；定下来后换成真上游的批量发送。
+	sniffing, _ := upstream.conn.(*sniffPacketConn)
 	resolver := &hy2UDPResolver{ctx: ctx, upstream: upstream.conn}
 	for {
 		first, destination, err := hy2ReadUplinkPacket(conn, waiter)
 		if err != nil {
 			return
+		}
+		if sniffing != nil {
+			if real := sniffing.settledUpstream(); real != nil {
+				settled := newHy2UDPUpstream(real)
+				writer = newHy2BatchWriter(settled.conn, settled.batch)
+				writer.guard = guard
+				// 嗅探期间缓存的是原样的域名（resolveUDPAddr），换成真上游后按它重新解析。
+				resolver = &hy2UDPResolver{ctx: ctx, upstream: real}
+				sniffing = nil
+			}
 		}
 		writer.reset()
 		writer.add(resolver, first.Bytes(), destination, fallback)

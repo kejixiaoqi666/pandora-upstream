@@ -16,7 +16,7 @@ import (
 	"github.com/aegispanel/nodeagent/outbound"
 )
 
-// runtimeTuning 是 config.json 里可选的 "runtime" 段：连接回收、停机排空与内存上限。
+// runtimeTuning 是 config.json 里可选的 "runtime" 段：连接回收、停机排空、嗅探等待与内存上限。
 // 全部可省略，省略即用默认值；面板安装器不写这一段。
 type runtimeTuning struct {
 	// ConnectionIdleSeconds：两个方向都没有数据超过这么久即回收连接，默认 1800（30 分钟）；0 不回收。
@@ -31,6 +31,9 @@ type runtimeTuning struct {
 	// AllowPrivateDestinations：放开用户访问回环、内网、链路本地等私网目标。
 	// 默认拒绝（相当于 Xray 的 geoip:private block），见 outbound/private_guard.go。
 	AllowPrivateDestinations bool `json:"allow_private_destinations"`
+	// SniffTimeoutMS：按需嗅探时等客户端首批数据的上限（毫秒），默认 300，取值 1–5000。只影响分流规则
+	// 用得上嗅探的连接（目标没有域名而规则有域名条件，或规则有应用层协议条件），见 kernel/sniff_conn.go。
+	SniffTimeoutMS *int `json:"sniff_timeout_ms"`
 }
 
 const defaultMemoryLimitPercent = 70
@@ -47,6 +50,9 @@ func (t runtimeTuning) validate() error {
 	}
 	if t.HalfCloseSeconds != nil && *t.HalfCloseSeconds == 0 {
 		return fmt.Errorf("runtime.half_close_seconds 不能为 0（那等于一侧关闭后永不收尾）")
+	}
+	if v := t.SniffTimeoutMS; v != nil && (*v < 1 || *v > 5000) {
+		return fmt.Errorf("runtime.sniff_timeout_ms 取值 %d 超出 1–5000", *v)
 	}
 	if p := t.MemoryLimitPercent; p != nil && (*p < 0 || *p > 100) {
 		return fmt.Errorf("runtime.memory_limit_percent 取值 %d 超出 0–100", *p)
@@ -68,7 +74,12 @@ func (t runtimeTuning) apply(log *slog.Logger) {
 	drain := secondsOr(t.ShutdownDrainSeconds, nativekernel.DefaultShutdownDrain)
 	core.SetRelayTimeouts(idle, halfClose)
 	nativekernel.SetShutdownDrain(drain)
-	log.Info("连接回收与停机参数", "空闲回收", idle, "单向收尾", halfClose, "停机排空", drain)
+	sniffWait := nativekernel.DefaultSniffTimeout
+	if t.SniffTimeoutMS != nil {
+		sniffWait = time.Duration(*t.SniffTimeoutMS) * time.Millisecond
+	}
+	nativekernel.SetSniffTimeout(sniffWait)
+	log.Info("连接回收与停机参数", "空闲回收", idle, "单向收尾", halfClose, "停机排空", drain, "嗅探等待", sniffWait)
 	outbound.SetBlockPrivateDestinations(!t.AllowPrivateDestinations)
 	if t.AllowPrivateDestinations {
 		log.Warn("已放开私网目标：用户可经本节点访问回环、内网与链路本地地址")

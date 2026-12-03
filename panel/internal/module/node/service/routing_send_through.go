@@ -125,6 +125,7 @@ func docUsesSendThrough(doc []byte) bool {
 }
 
 // dropFeatureSkipped 去掉下发时会被 docFeatureProblem 跳过的候选节点（节点端不起这个入站），与三协议门一样不进订阅。
+// app_protocol 的嗅探门也在 docFeatureProblem 里，看的是合并后的分流（下面的 doc）。
 // 判断直接调下发门同一个 docFeatureProblem：组与源 IP 看合并后的分流（节点私有、各组、全局三层，对全部候选节点批量读一次
 // nodeRoutingLayers，按下发同一份写法 routingDocPart 组装），监听 IP 看节点自己的协议配置。组成员不可用（合并后成员被删、
 // 几个范围给同一成员配了不同检查地址）与能力无关，所以不能只读缺能力的服务器上的节点。
@@ -160,7 +161,7 @@ func (s *Service) dropFeatureSkipped(ctx context.Context, rows []repo.DeliveryNo
 	return slices.DeleteFunc(rows, func(r repo.DeliveryNodeRow) bool { return skip[r.ID] }), nil
 }
 
-// docFeatureProblem 是下发前对出站组、源 IP、监听 IP 的门：文档用了服务器不是每台在线机器都支持的功能，
+// docFeatureProblem 是下发前对出站组、源 IP、监听 IP、app_protocol（sniff_gate.go）的门：文档用了服务器不是每台在线机器都支持的功能，
 // 或合并后的出站组成员不可用，返回给后台看的原因；能发回空串。
 func (s *Service) docFeatureProblem(serverID uuid.UUID, doc []byte) string {
 	if uses, valid := docGroupState(doc); uses {
@@ -176,6 +177,9 @@ func (s *Service) docFeatureProblem(serverID uuid.UUID, doc []byte) string {
 	}
 	if docUsesListenIP(doc) && !s.featureSupported(serverID, FeatureListenIP) {
 		return nodeListenIPUnsupportedMsg
+	}
+	if docUsesAppProtocol(doc) && !s.featureSupported(serverID, FeatureSniff) {
+		return nodeSniffUnsupportedMsg
 	}
 	return ""
 }

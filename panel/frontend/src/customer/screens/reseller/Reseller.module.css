@@ -319,3 +319,20 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* 导出弹层的两个存文件按钮并排；列表标题右侧的导出按钮 */
+.exportBtns {
+  display: flex;
+  gap: 10px;
+}
+
+.headActs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.allTip {
+  margin: 0 0 10px;
+}

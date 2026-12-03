@@ -78,6 +78,83 @@ export function trafficText(item: Pick<ResellerItem, 'traffic_limit' | 'traffic_
   return item.traffic_limit === null ? `已用 ${gb(item.traffic_used)} · 不限流量` : `已用 ${gb(item.traffic_used)} / ${gb(item.traffic_limit)}`
 }
 
+// ---------------------------------------------------------------------------
+// 导出：发卡网用的纯文本（一行一条链接）与自己对账的表格（朋友版原有，12-03 重写分销页时漏掉后补回）
+// ---------------------------------------------------------------------------
+
+/** 有链接的才算（已停用的、站点没配分销域名时 link 是空串） */
+export const usableLinks = (items: readonly Pick<ResellerItem, 'link'>[]): string[] => items.map((i) => i.link).filter((l) => l !== '')
+
+/** 一行一条链接，末尾带换行；没有能用的链接时是空串 */
+export function linksText(items: readonly Pick<ResellerItem, 'link'>[]): string {
+  const links = usableLinks(items)
+  return links.length ? `${links.join('\n')}\n` : ''
+}
+
+/** 自己对账的表：备注、链接、套餐、状态、到期、已用流量、总流量、开通时间（日期按 dateText 显示） */
+export function csvRows(items: readonly ResellerItem[], dateText: (iso: string) => string): string[][] {
+  return [
+    ['备注', '链接', '套餐', '状态', '到期', '已用流量', '总流量', '开通时间'],
+    ...items.map((i) => [
+      i.label,
+      i.link,
+      i.plan_name,
+      STATE_TEXT[i.state],
+      i.state === 'pending' ? '客户第一次用时开始算' : i.period_end ? dateText(i.period_end) : '永久有效',
+      gb(i.traffic_used),
+      i.traffic_limit === null ? '不限' : gb(i.traffic_limit),
+      dateText(i.created_at),
+    ]),
+  ]
+}
+
+/** 文件名：分销-20261203-1430-链接.txt（本机时间） */
+export function exportName(now: Date, suffix: string): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `分销-${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}-${suffix}`
+}
+
+/** 一条能用的链接都没有时说为什么：一份都没有、全是已停用的；否则是站点没配分销域名（Go 列表此时 link 为空串） */
+export function noLinksText(items: readonly Pick<ResellerItem, 'state'>[]): string {
+  if (items.length === 0) return '没有符合条件的订阅。'
+  return items.every((i) => i.state === 'ended')
+    ? '这些订阅都已停用，没有能用的链接。'
+    : '暂时拿不到链接：站点还没配好分销专用的域名，请联系客服。配好后链接会自动出现。'
+}
+
+/**
+ * 列表的勾选：逐份勾（记着每份能不能续，续费只算能续的）；或「全选」当前筛选的全部份（跨页），再点掉的算排除。
+ * 换筛选、换搜索时清空。
+ */
+export type Selection = { all: false; picked: ReadonlyMap<string, boolean> } | { all: true; excluded: ReadonlySet<string> }
+
+export const NO_SELECTION: Selection = { all: false, picked: new Map() }
+
+export const isPicked = (sel: Selection, id: string) => (sel.all ? !sel.excluded.has(id) : sel.picked.has(id))
+
+/** 点一份的勾选框：逐份时勾上或取消；全选时取消就是排除、再点回来就是不排除 */
+export function togglePick(sel: Selection, id: string, renewable: boolean): Selection {
+  if (sel.all) {
+    const excluded = new Set(sel.excluded)
+    if (excluded.has(id)) excluded.delete(id)
+    else excluded.add(id)
+    return { all: true, excluded }
+  }
+  const picked = new Map(sel.picked)
+  if (picked.has(id)) picked.delete(id)
+  else picked.set(id, renewable)
+  return { all: false, picked }
+}
+
+/** 选了几份：全选时 = 当前筛选的总数 − 排除的 */
+export const pickedCount = (sel: Selection, total: number) => (sel.all ? Math.max(total - sel.excluded.size, 0) : sel.picked.size)
+
+/** 刚开的一批按开通时的顺序排（第 1 行对应第 1 个备注）；列表接口是新开的在前、同一批内倒序 */
+export function inOpenOrder<T extends { id: string }>(items: readonly T[], ids: readonly string[]): T[] {
+  const at = new Map(ids.map((id, i) => [id, i]))
+  return [...items].sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0))
+}
+
 /** 链接末尾 8 位（列表上认链接用，不整条露出） */
 export const linkTail = (link: string) => (link.length > 8 ? `…${link.slice(-8)}` : link)
 

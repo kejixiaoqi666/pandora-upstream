@@ -108,52 +108,6 @@ func (s *Registry) Remove(id int64) {
 }
 
 //------------------------------------------------------------------------------
-// 计数连接
-//------------------------------------------------------------------------------
-
-// Conn 在读写路径上累加流量。
-//
-// 方向以节点为参照：客户端发来的（我们 Read 到的）算上行，
-// 我们发回去的算下行。与面板 push 接口的 [upload, download] 语义一致。
-type Conn struct {
-	net.Conn
-	st *UserStats
-}
-
-func NewConn(conn net.Conn, st *UserStats) *Conn {
-	return &Conn{Conn: conn, st: st}
-}
-
-func (c *Conn) Read(b []byte) (int, error) {
-	n, err := c.Conn.Read(b)
-	if n > 0 {
-		c.st.up.Add(int64(n))
-	}
-	return n, err
-}
-
-func (c *Conn) Write(b []byte) (int, error) {
-	n, err := c.Conn.Write(b)
-	if n > 0 {
-		c.st.down.Add(int64(n))
-	}
-	return n, err
-}
-
-// CloseWrite 把半关闭转给底层（内嵌接口不会提升底层的 CloseWrite）。
-func (c *Conn) CloseWrite() error {
-	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
-		return cw.CloseWrite()
-	}
-	return net.ErrClosed
-}
-
-// Upstream 让 sing 的 bufio 优化链能穿透这层包装。
-// 不实现它的话，splice / sendfile 之类的零拷贝路径会被这层挡掉，
-// 转发性能会有可观的下降。
-func (c *Conn) Upstream() any { return c.Conn }
-
-//------------------------------------------------------------------------------
 // 用户表
 //------------------------------------------------------------------------------
 

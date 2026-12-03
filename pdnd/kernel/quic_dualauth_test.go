@@ -36,6 +36,22 @@ func freeUDPPort(t *testing.T) int {
 	return port
 }
 
+// freeUDPPorts 取 n 个互不相同的空闲 UDP 端口：全部绑住之后才一起放掉。连调几次 freeUDPPort 会撞号（前一次刚放掉的
+// 端口下一次可能又被分到），主端口与跳跃端口撞了会被去重，端口池就少一个（TestHY3PortPool 在 CI 的 -race 下偶发过）。
+func freeUDPPorts(t *testing.T, n int) []int {
+	t.Helper()
+	ports := make([]int, 0, n)
+	for range n {
+		probe, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer probe.Close()
+		ports = append(ports, probe.LocalAddr().(*net.UDPAddr).Port)
+	}
+	return ports
+}
+
 // dialQUICRetry 拨号失败时重试：本机回环在 -race 下偶有握手包被丢、撞上握手空闲
 // 超时；拨号本身不是被测对象。
 func dialQUICRetry(t *testing.T, ctx context.Context, port int, tlsConf *tls.Config, conf *quic.Config) *quic.Conn {

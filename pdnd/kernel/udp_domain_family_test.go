@@ -24,6 +24,7 @@ import (
 
 	"github.com/aegispanel/nodeagent/core"
 	"github.com/aegispanel/nodeagent/outbound"
+	"github.com/aegispanel/nodeagent/route"
 )
 
 // familyResolver 是假的系统解析：按 network（ip / ip4 / ip6）过滤，保留给定的顺序。
@@ -115,6 +116,7 @@ func TestResolveUDPAddrFollowsDomainStrategy(t *testing.T) {
 // UDP（再套一层节点总带宽跑一遍），目标是本机解析不了、只有远端解析得了的域名。假的 SS 服务端把收到的密文原样
 // 回送：经典 AEAD 的 UDP 包两个方向同一种格式（目标地址 + 负载），出站读回来解出的地址就是它发出去时写进包里的
 // 目标。改前中转也在本机按系统解析：这个域名直接报错发不出去；解析得了的（如 localhost）则交出去的是本机挑的 IP。
+// 再套一层按需嗅探的包装跑一遍：出站要等嗅探完才建，包装建好上游后要按中转的口径把域名原样交出去。
 func TestResolveUDPAddrRelayKeepsDomain(t *testing.T) {
 	server, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
@@ -146,16 +148,28 @@ func TestResolveUDPAddrRelayKeepsDomain(t *testing.T) {
 	}
 	dest := M.Socksaddr{Fqdn: "only-remote.test", Port: 5353}
 	bw := newNodeBandwidth(&core.InboundConfig{Raw: map[string]any{"bandwidth_limit_mbps": json.Number("100")}})
-	for _, limited := range []bool{false, true} {
-		t.Run(fmt.Sprintf("限速=%v", limited), func(t *testing.T) {
-			upstream, err := set.ListenUDP(context.Background(), "relay", dest)
-			if err != nil {
-				t.Fatal(err)
+	for _, wrap := range []string{"无", "限速", "嗅探"} {
+		t.Run("包装="+wrap, func(t *testing.T) {
+			listen := func(ctx context.Context, _ route.Meta) (net.PacketConn, error) {
+				return set.ListenUDP(ctx, "relay", dest)
+			}
+			var upstream net.PacketConn
+			var err error
+			switch wrap {
+			case "嗅探":
+				upstream = newSniffPacketConn(context.Background(), sniffUDPMeta(), func(ctx context.Context, m route.Meta) (net.PacketConn, *outbound.Routed, error) {
+					pc, err := listen(ctx, m)
+					return pc, nil, err
+				})
+			default:
+				if upstream, err = listen(context.Background(), route.Meta{}); err != nil {
+					t.Fatal(err)
+				}
+				if wrap == "限速" {
+					upstream = limitUDP(upstream, bw)
+				}
 			}
 			defer upstream.Close()
-			if limited {
-				upstream = limitUDP(upstream, bw)
-			}
 			addr, err := resolveUDPAddr(context.Background(), upstream, dest)
 			if err != nil {
 				t.Fatalf("中转出站的域名目标不该在本机解析：%v", err)
@@ -181,6 +195,8 @@ func TestResolveUDPAddrRelayKeepsDomain(t *testing.T) {
 // 系统解析的第一个（常是 ::1）：prefer_ipv4、ipv4_only 下 udp4 socket 写不出去，包悄悄丢掉；SOCKS5、VMess（含
 // XUDP）用 net.ResolveUDPAddr，总是先 IPv4：prefer_ipv6、ipv6_only 照样走 IPv4。Trojan、VLESS、SS、Juicity 这几格
 // 守的是「解析时传上游」：传 nil 就退回系统解析取第一个，与上游 socket 的族、出站的策略都对不上。
+// 每格另加一条「拦 QUIC」的应用层协议规则再跑一遍：这时上游是嗅探包装（sniff_packet.go），出站要等嗅探完才选，
+// 包装得在真上游上按出站解析。改前解析落在包装上、退回系统解析取第一个，prefer / only 都不管用。
 func TestUDPDomainFollowsDomainStrategy(t *testing.T) {
 	port := familyEchoUDP(t)
 	strategies := map[string]string{
@@ -190,15 +206,38 @@ func TestUDPDomainFollowsDomainStrategy(t *testing.T) {
 	target := M.Socksaddr{Fqdn: "localhost", Port: port}
 	for _, proto := range udpFamilyProtos(target) {
 		for strategy, want := range strategies {
-			t.Run(proto.name+"/"+strategy, func(t *testing.T) {
-				user := core.User{ID: 7311, UUID: "6b1f6f2e-2a43-4c38-9f36-6f7f3c0a7411"}
-				routing := &core.Routing{Final: "d", Outbounds: []core.Outbound{{Tag: "d", Type: "direct", Settings: map[string]any{"domain_strategy": strategy}}}}
-				_, inPort, _ := startLifecycleCore(t, lifecycleProto{name: proto.inbound, raw: proto.raw(t), routing: routing}, []core.User{user})
-				pc := proto.open(t, proto.inbound, inPort, user)
-				if got := familyEcho(pc, target, 3); got != "x"+want {
-					t.Fatalf("回显 %q，期望 %q（从 IPv%s 送到）", got, "x"+want, want)
-				}
-			})
+			for _, sniffing := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/嗅探=%v", proto.name, strategy, sniffing), func(t *testing.T) {
+					user := core.User{ID: 7311, UUID: "6b1f6f2e-2a43-4c38-9f36-6f7f3c0a7411"}
+					routing := &core.Routing{Final: "d", Outbounds: []core.Outbound{{Tag: "d", Type: "direct", Settings: map[string]any{"domain_strategy": strategy}}}}
+					if sniffing {
+						routing.Routes = []core.Route{{Matcher: map[string]any{"app_protocol": "quic"}, OutboundTag: BlockTag}}
+					}
+					_, inPort, _ := startLifecycleCore(t, lifecycleProto{name: proto.inbound, raw: proto.raw(t), routing: routing}, []core.User{user})
+					pc := proto.open(t, proto.inbound, inPort, user)
+					// 第二包在上游定下来以后发：嗅探时这包走的是调用方缓存着的目标（嗅探期间解析出的原样域名）。
+					// 它只发一次、多等一会儿：发坏了上行会收尾，重发会建一个新会话、把问题盖过去；回环不丢包。
+					for i, payload := range []string{"x", "y"} {
+						attempts, wait := 3, time.Second // 首包：UDP 丢一个包重发
+						if i > 0 {
+							attempts, wait = 1, 3*time.Second
+						}
+						var got string
+						for range attempts {
+							_, _ = pc.WriteTo([]byte(payload), target)
+							_ = pc.SetReadDeadline(time.Now().Add(wait))
+							buf := make([]byte, 2048) // SOCKS5 的 IPv6 包头、VMess 的分块都比回显本身长
+							if n, _, err := pc.ReadFrom(buf); err == nil {
+								got = string(buf[:n])
+								break
+							}
+						}
+						if got != payload+want {
+							t.Fatalf("回显 %q，期望 %q（从 IPv%s 送到）", got, payload+want, want)
+						}
+					}
+				})
+			}
 		}
 	}
 }

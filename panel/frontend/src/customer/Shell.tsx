@@ -13,6 +13,7 @@ import { setTheme, useTheme } from '../core/theme'
 import { ScreenFrame } from '../shell/ScreenFrame'
 import { useRealtime } from '../shell/realtime'
 import { signOut, useRuntime } from '../shell/runtime'
+import { reportDevice } from './device-probe'
 import { PageHeadProvider, type PageHead } from './head'
 import { Avatar, Chip, Icon, Num, cx, type IconName } from './kit'
 import {
@@ -256,7 +257,16 @@ export function Shell() {
   const [head, setHead] = useState<PageHead | null>(null)
   const [aside, setAside] = useState<HTMLElement | null>(null)
   const steps = useRef(-1)
+  const { api } = useRuntime()
+  const deviceReported = useRef(false)
   useRealtime(true)
+
+  // 外框只在登录后挂上：每次登录（含刷新页面恢复登录）静默报一次设备特征，开关关着或失败都不打扰用户
+  useEffect(() => {
+    if (deviceReported.current) return
+    deviceReported.current = true
+    reportDevice(api)
+  }, [api])
 
   useEffect(() => {
     steps.current += 1

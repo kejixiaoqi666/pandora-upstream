@@ -670,7 +670,7 @@ describe('routing rows', () => {
     expect(errors).toEqual({})
     expect(routes[0]).toEqual({ priority: 10, matcher: { ports: [25, 465] }, outbound_tag: 'block', enabled: false, note: '禁止发信', audit: '' })
     expect(routes[1]!.matcher).toEqual({ domain_suffix: ['example.com'], network: 'udp' })
-    expect(MATCH_KINDS.map(([k]) => k)).toEqual(['domain_suffix', 'ip_cidr', 'geoip', 'geosite', 'fallback'])
+    expect(MATCH_KINDS.map(([k]) => k)).toEqual(['domain_suffix', 'ip_cidr', 'geoip', 'geosite', 'app_protocol', 'fallback'])
   })
 
   it('edits country and domain-category conditions with the same checks as the backend', () => {
@@ -720,6 +720,17 @@ describe('routing rows', () => {
     expect(at('审'.repeat(33))).toEqual({ 0: '审计名最多 32 个字符' })
     expect(at('a\u0001b')).toEqual({ 0: '审计名不能含控制字符' })
     expect(at('a\u007fb')).toEqual({ 0: '审计名不能含控制字符' })
+  })
+
+  it('edits app_protocol rules, lowercases them and rejects protocols the node cannot sniff', () => {
+    const row = routeToRow({ priority: 10, matcher: { app_protocol: ['bittorrent', 'quic'] }, outbound_tag: 'block', enabled: true, note: '', audit: '' })
+    expect(row).toMatchObject({ kind: 'app_protocol', value: 'bittorrent, quic' })
+    expect(row.legacy).toBeUndefined()
+    const { routes, errors } = rowsToRoutes([{ kind: 'app_protocol', value: 'TLS，Http', outbound: 'direct', enabled: true, note: '', audit: '' }])
+    expect(errors).toEqual({})
+    expect(routes[0]!.matcher).toEqual({ app_protocol: ['tls', 'http'] })
+    const bad = rowsToRoutes([{ kind: 'app_protocol', value: 'tls, ssh', outbound: 'direct', enabled: true, note: '', audit: '' }])
+    expect(bad.errors).toEqual({ 0: '应用层协议填 tls、http、quic、bittorrent：ssh' })
   })
 
   it('inserts new rules before a trailing fallback', () => {
