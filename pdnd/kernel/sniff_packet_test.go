@@ -517,6 +517,10 @@ func TestSniffPacketConnResolvesDomainAfterSettled(t *testing.T) {
 	if got, _ := dst.recv(t); string(got) != "by-domain" {
 		t.Fatalf("定下来后按域名发的包：%q", got)
 	}
+	// 收到包不等于已定下来：排队的包在 connect 发出之后才记成定下来，机器忙时这里会抢在前面（全量跑时偶发）
+	if ok, why := waitFor(2*time.Second, func() (bool, string) { return c.settledUpstream() != nil, "包装一直没定下来" }); !ok {
+		t.Fatal(why)
+	}
 	addr, err := resolveUDPAddr(context.Background(), c, domain)
 	if err != nil {
 		t.Fatal(err)

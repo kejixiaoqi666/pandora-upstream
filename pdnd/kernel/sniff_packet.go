@@ -232,11 +232,20 @@ func (c *sniffPacketConn) resolveAndWrite(up net.PacketConn, p []byte, addr net.
 // billUplink 登记嗅探包装补记上行的回调：攒下、排队的包真写出去以后，按上游收下的字节调 bill（见文件头「计费」）。
 // 按 WriteTo 返回值计上行的调用方要在 ListenUDP 之后、第一次 WriteTo 之前调；上游不是嗅探包装时什么都不做。
 func billUplink(conn net.PacketConn, bill func(int64)) {
-	if c, ok := conn.(*sniffPacketConn); ok {
-		c.mu.Lock()
-		c.bill = bill
-		c.mu.Unlock()
+	if c, ok := conn.(uplinkBiller); ok {
+		c.SetUplinkBill(bill)
 	}
+}
+
+// uplinkBiller 是嗅探包装登记补记回调的口子。kernel 外的入站（core/mieru 不能 import kernel）按这个方法集断言后登记，
+// 与 billUplink 同一口径。
+type uplinkBiller interface{ SetUplinkBill(bill func(int64)) }
+
+// SetUplinkBill 见 billUplink。
+func (c *sniffPacketConn) SetUplinkBill(bill func(int64)) {
+	c.mu.Lock()
+	c.bill = bill
+	c.mu.Unlock()
 }
 
 // billed 把 connect、resolveAndWrite 真写出去的 n 字节记到调用方（WriteTo 当时返回了 0）。

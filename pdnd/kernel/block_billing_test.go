@@ -200,11 +200,9 @@ func TestBlockedUDPNotBilled(t *testing.T) {
 }
 
 // mieru 走自己的会话层（core/mieru），TCP 与 UDP（UDP ASSOCIATE 隧道）各跑同样三格。直连对照同时守着「分流里有
-// 应用层协议条件时 mieru TCP 连得上」（嗅探包装的 LocalAddr 曾是空 IP，SOCKS5 应答写不出去）。
-//
-// 已知例外（待产品定，见 docs/backlog.md「节点端」）：mieru 按整条客户端隧道计费（core/mieru 的 counter.NewConn，
-// 含封帧开销与 SOCKS5 应答），被拦、被拒的字节在判定之前就已计入，下面三格跳过；改成按负载计费后去掉跳过。
-var mieruTunnelBilled = map[string]bool{"tcp/嗅探后拦截": true, "udp/嗅探后拦截": true, "udp/超限": true}
+// 应用层协议条件时 mieru TCP 连得上」（嗅探包装的 LocalAddr 曾是空 IP，SOCKS5 应答写不出去），以及 mieru 按负载
+// 计费（12-03 定）：SOCKS5 应答与 UDP 封帧不计，计到的上行正好是目标收到的字节。改前按整条隧道计，三格都红：
+// 被拦截的 TCP 计 68 字节、被拦截与超限的 UDP 计 5176 字节（目标都收 0），直连对照多计应答与封帧。
 
 func TestBlockedMieruNotBilled(t *testing.T) {
 	handshake := append([]byte("\x13BitTorrent protocol"), make([]byte, 48)...)
@@ -213,9 +211,6 @@ func TestBlockedMieruNotBilled(t *testing.T) {
 		appProtocol := map[string]string{"tcp": "bittorrent", "udp": "quic"}[network]
 		for _, tc := range blockBillingCases(appProtocol) {
 			t.Run(network+"/"+tc.name, func(t *testing.T) {
-				if mieruTunnelBilled[network+"/"+tc.name] {
-					t.Skip("mieru 按整条隧道计费，被拦、被拒的字节照计（已知例外，见 docs/backlog.md）")
-				}
 				var received atomic.Int64
 				var target net.Addr
 				if network == "tcp" {
@@ -230,10 +225,19 @@ func TestBlockedMieruNotBilled(t *testing.T) {
 							if err != nil {
 								return
 							}
-							go func() {
+							go func() { // 回显：放行时下行也要正好计到回给客户端的字节
 								defer conn.Close()
-								n, _ := io.Copy(io.Discard, conn)
-								received.Add(n)
+								buf := make([]byte, 4096)
+								for {
+									n, err := conn.Read(buf)
+									if n > 0 {
+										received.Add(int64(n))
+										_, _ = conn.Write(buf[:n])
+									}
+									if err != nil {
+										return
+									}
+								}
 							}()
 						}
 					}()
@@ -247,11 +251,12 @@ func TestBlockedMieruNotBilled(t *testing.T) {
 					go func() {
 						buf := make([]byte, 4096)
 						for {
-							n, _, err := sink.ReadFrom(buf)
+							n, from, err := sink.ReadFrom(buf)
 							if err != nil {
 								return
 							}
 							received.Add(int64(n))
+							_, _ = sink.WriteTo(buf[:n], from) // 回显
 						}
 					}()
 					target = sink.LocalAddr()
@@ -298,8 +303,8 @@ func TestBlockedMieruNotBilled(t *testing.T) {
 				if got = received.Load(); !tc.allowed && got != 0 {
 					t.Fatalf("被拒的连接，目标收到了 %d 字节", got)
 				}
-				if !tc.allowed && (up != 0 || down != 0) {
-					t.Fatalf("被拒的连接，用户计上行 %d、下行 %d（应一律 0）", up, down)
+				if up != got || down != got {
+					t.Fatalf("用户计上行 %d、下行 %d，目标收到并回显 %d 字节（上下行都应等于它，被拒的连接一律 0）", up, down, got)
 				}
 			})
 		}
