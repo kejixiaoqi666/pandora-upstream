@@ -96,6 +96,7 @@ h1{font-size:20px;margin:8px 0 2px}
 .link{display:flex;gap:8px}
 .link input{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:9px;padding:8px 10px;font:12px ui-monospace,Consolas,monospace}
 .tip{color:var(--sub);font-size:12px;margin-top:10px}
+.tip a{color:var(--brand);font-weight:600}
 </style>
 </head>
 <body>
@@ -118,6 +119,7 @@ h1{font-size:20px;margin:8px 0 2px}
 <h2>或者复制订阅链接，手动添加</h2>
 <div class="link"><input id="url" readonly value="{{.Link}}"><button class="btn" id="copy" type="button">复制</button></div>
 <div class="tip">链接等于你的账号凭据，请不要发给别人。</div>
+{{if .ShortlinkURL}}<div class="tip">一键导入失败、或 App 提示链接无法识别？先点上面的「复制」，再 <a href="{{.ShortlinkURL}}" target="_blank" rel="noopener noreferrer">打开短链转换</a>，把链接粘进去生成短链，用短链在 App 里添加试试。</div>{{end}}
 </section>
 </main>
 <script nonce="{{.Nonce}}">

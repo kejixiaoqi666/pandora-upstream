@@ -25,12 +25,13 @@ async function decode(ctx: MockContext, shape: Record<string, 'boolean' | 'strin
   return { ok: true, body }
 }
 
-const extras: { info_nodes: boolean; protocol_prefix: boolean; clash_fake_ip: boolean; fetch_limit_per_hour: number; host_rewrites: Json[] } = {
+const extras: { info_nodes: boolean; protocol_prefix: boolean; clash_fake_ip: boolean; fetch_limit_per_hour: number; host_rewrites: Json[]; import_shortlink_url: string } = {
   info_nodes: false,
   protocol_prefix: false,
   clash_fake_ip: false,
   fetch_limit_per_hour: 60,
   host_rewrites: [],
+  import_shortlink_url: '',
 }
 
 // ---------------------------------------------------------------------------
@@ -155,7 +156,7 @@ export const subscriptionModule: MockModule = {
       ctx.send(200, { ...extras })
     },
     'POST /v1/settings/subscription': async (ctx) => {
-      const d = await decode(ctx, { info_nodes: 'boolean', protocol_prefix: 'boolean', clash_fake_ip: 'boolean', fetch_limit_per_hour: 'int', host_rewrites: 'array' })
+      const d = await decode(ctx, { info_nodes: 'boolean', protocol_prefix: 'boolean', clash_fake_ip: 'boolean', fetch_limit_per_hour: 'int', host_rewrites: 'array', import_shortlink_url: 'string' })
       if (!d.ok) return reply(ctx, d.result)
       const b = d.body
       // 先校验完再改状态，4xx 时内存里的设置保持原样
@@ -165,6 +166,14 @@ export const subscriptionModule: MockModule = {
           return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { fetch_limit_per_hour: '每小时拉取上限要在 1 到 10000 之间' }))
         }
       }
+      let shortlink: string | undefined
+      if (b.import_shortlink_url !== undefined) {
+        shortlink = (b.import_shortlink_url as string).trim()
+        if (shortlink !== '' && !/^https:\/\/[^\s?#"'<>\\@]+$/.test(shortlink)) {
+          return reply(ctx, err(422, 'validation_failed', '请求参数校验未通过', { import_shortlink_url: '要填 https:// 开头的网址，不带 ? 和 #' }))
+        }
+      }
+      if (shortlink !== undefined) extras.import_shortlink_url = shortlink
       if (b.host_rewrites !== undefined) extras.host_rewrites = b.host_rewrites as Json[]
       if (b.info_nodes !== undefined) extras.info_nodes = b.info_nodes as boolean
       if (b.protocol_prefix !== undefined) extras.protocol_prefix = b.protocol_prefix as boolean

@@ -94,3 +94,23 @@ func TestRenderImportPage(t *testing.T) {
 		t.Error("不限量应写明")
 	}
 }
+
+// 短链转换提示：后台填了网址才显示，新窗口打开且不带来源（订阅链接里有令牌）
+func TestRenderImportPageShortlink(t *testing.T) {
+	v := service.ImportView{SiteName: "站点", Link: "https://sub.example.test/pfx/abcdefghijklmnop"}
+	out, err := renderImportPage(v, "N")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "打开短链转换") {
+		t.Fatal("没填网址不该显示短链提示")
+	}
+	v.ShortlinkURL = "https://short.example.test/"
+	out, _ = renderImportPage(v, "N")
+	s := string(out)
+	for _, want := range []string{"一键导入失败", `href="https://short.example.test/"`, `rel="noopener noreferrer"`, `target="_blank"`, "打开短链转换"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("页面缺 %q", want)
+		}
+	}
+}

@@ -38,6 +38,8 @@ type ImportView struct {
 	ExpireText  string
 	Expired     bool
 	Pending     bool // 分销订阅待激活：ExpireText 是「从什么时候开始计时」，不是到期日
+	// ShortlinkURL 是「一键导入失败」时建议用的短链转换网站（后台订阅附加设置），空就不显示；分销导入页恒为空
+	ShortlinkURL string
 }
 
 // ImportPage 认证后返回导入页内容。
@@ -84,6 +86,8 @@ func (s *Service) ImportPage(ctx context.Context, req ImportRequest) (ImportView
 		Expire:      shownEnd(row.PeriodEnd, row.Permanent),
 		ExpireText:  expireText(row.PeriodEnd, row.Permanent, loc),
 		Expired:     auth.verdict == pullExpired,
+
+		ShortlinkURL: ex.settings.ImportShortlinkURL,
 	}
 	if v.Expired {
 		v.RenewURL = renewalPageURL(v.SiteURL, row.SubscriptionID)

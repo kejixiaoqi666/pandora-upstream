@@ -91,6 +91,15 @@ function ExtrasFormView({ saved }: { saved: SubscriptionExtras }) {
           {...auto.text('fetchLimit', 'fetch_limit_per_hour')}
         />
       </div>
+      <div className={css.extrasField}>
+        <Input
+          label="导入失败时建议的短链转换网站"
+          hint="填了以后，用户在浏览器打开订阅链接看到的导入页上会多一句：一键导入失败可以先复制链接、到这个网站转成短链再导入。只收 https:// 开头的网址；留空不显示。分销订阅的导入页不显示"
+          inputMode="url"
+          placeholder="https://"
+          {...auto.text('shortlink', 'import_shortlink_url')}
+        />
+      </div>
     </Card>
   )
 }
