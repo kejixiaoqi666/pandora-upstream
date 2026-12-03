@@ -226,6 +226,7 @@ func settingsUpdates(s model.Settings) map[string]any {
 		"site_require_ipv4":     s.SiteRequireIPv4,
 		"sub_enum_limit":        s.SubEnumLimit,
 		"sub_watermark":         s.SubWatermark,
+		"insider_group_sni":     s.InsiderGroupSNI,
 		"alert_hits_per_hour":   s.AlertHitsPerHour,
 		"alert_leak_ips":        s.AlertLeakIPs,
 		"sub_daily_pull_limit":  s.SubDailyPullLimit,

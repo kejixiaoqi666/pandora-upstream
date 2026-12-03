@@ -130,7 +130,7 @@ func TestPullRealitySIDMarkAndTraceBack(t *testing.T) {
 	if got := de.nodes.nodes[0].Config["short_ids"].([]any)[0]; got != "ab12cd34" {
 		t.Fatalf("共享线路被改了：%v", got)
 	}
-	logLine := `time=2026-12-03T10:00:00Z level=INFO msg="Reality 专属 short_id" local=0.0.0.0:443 remote=203.0.113.0/24 short_id=ab12cd34` + marks[0]
+	logLine := `time=2026-12-03T10:00:00Z level=INFO msg="Reality 专属 short_id" local=0.0.0.0:443 remote=203.0.113.0/24 sni=www.example.test short_id=ab12cd34` + marks[0]
 	owners, err := de.svc.MarkOwners(ctx, logLine)
 	if err != nil || len(owners) != 1 || owners[0].UserID != user || owners[0].Mark != marks[0] {
 		t.Fatalf("short_id 查回：%+v %v", owners, err)

@@ -21,8 +21,8 @@ type Host interface {
 	Fallback(remote net.Addr, raw, target net.Conn)
 	// ObserveClientHello 在服务端解出 ClientHello 之后被调用，不得阻塞或 panic。
 	ObserveClientHello(remote net.Addr, hello []byte)
-	// ObserveShortID 在认证通过、且客户端用的是专属 short_id（后 4 字节带码）时被调用，不得阻塞或 panic。
-	ObserveShortID(local, remote net.Addr, shortID [8]byte)
+	// ObserveShortID 在认证通过、且客户端用的是专属 short_id（后 4 字节带码）时被调用，sni 是这次握手的 SNI；不得阻塞或 panic。
+	ObserveShortID(local, remote net.Addr, sni string, shortID [8]byte)
 	// HandshakeTimeout 是拨 dest 的超时。
 	HandshakeTimeout() time.Duration
 }

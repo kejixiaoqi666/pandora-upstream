@@ -135,6 +135,12 @@ function Form({ saved }: { saved: GuardSettings }) {
             onChange={(v) => set({ subWatermark: v })}
           />
           <SettingRow
+            title="内鬼组改用真线路 + 专用 SNI"
+            description="关着时内鬼组账号拿到的是假线路。打开后内鬼组拿真线路，每台 Reality 节点「SNI 列表」里的最后一个只发给内鬼组、其他账号不再拿到；哪个 SNI 被封，就说明内鬼组里有人泄露。打开前先给要观察的 Reality 节点在 SNI 列表末尾加一个专用 SNI（只有一个 SNI 的节点不受影响）。要先打开内鬼组功能才生效。"
+            checked={form.insiderGroupSNI}
+            onChange={(v) => set({ insiderGroupSNI: v })}
+          />
+          <SettingRow
             title="命中后先要求人机验证，不直接拦"
             description="同一来源 IP 超过每分钟上限、或来源是机房与扫描器时，登录与注册弹出人机验证，通过后这个来源 15 分钟内不再被这三类规则挡；名单里的拦截不受影响。要先在「用户 › 注册与邀请」里配好人机验证，没配好时仍直接拦。"
             checked={form.siteChallenge}
