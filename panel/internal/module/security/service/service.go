@@ -121,6 +121,13 @@ type Service struct {
 	// insiderOn 是内鬼组发布开关的进程内副本（Reload 读）：关着时组内账号照旧拿真订阅、不能入组
 	insiderOn atomic.Bool
 
+	// 观察组快照（watch_groups.go）：订阅拉取热路径只读它，不查库；watchMu 让「读库到换快照」排队
+	watchSnap atomic.Pointer[watchSnap]
+	watchMu   sync.Mutex
+	// watchOn 是观察组发布开关的进程内副本（Reload 读）：关着时不下发诱饵、不能入组
+	watchOn  atomic.Bool
+	watchSrc WatchSource
+
 	snap   atomic.Pointer[snapshot]
 	events chan model.Event
 
@@ -220,7 +227,10 @@ func (s *Service) Reload(ctx context.Context) error {
 		return err
 	}
 	s.snap.Store(buildSnapshot(st, rules))
-	return s.loadInsiderAccounts(ctx)
+	if err := s.loadInsiderAccounts(ctx); err != nil {
+		return err
+	}
+	return s.loadWatchGroups(ctx)
 }
 
 func (s *Service) count(scope, verdict, reason string) {

@@ -116,6 +116,7 @@ type Service struct {
 	notes        AdminNotes     // 「调整」表单改属主的后台备注，UseAdminNotes 注入（admin_adjust.go）
 	grantNodes   GrantNodes     // 独立节点授权要的节点事实与名单纪元，UseGrantNodes 注入（node_grants.go）
 	insiders     InsiderGroup   // 内鬼组：组内账号只下发假线路，UseInsiderGroup 注入（insider_group.go）
+	watch        WatchGroups    // 观察组：组内订阅的真地址换成诱饵，UseWatchGroups 注入（watch_group.go）
 	online       OnlineDeviceCounter
 	now          func() time.Time
 	rt           *realtime.Publisher // 实时推送，装配时注入（realtime.go）；nil 时不推

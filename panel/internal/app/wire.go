@@ -262,6 +262,8 @@ func buildServices(r *runtime) (*services, error) {
 	securitySvc.UseNodeIdentityRotator(subSvc)
 	securitySvc.UseSwitches(settingsSvc)
 	subSvc.UseInsiderGroup(securitySvc)
+	subSvc.UseWatchGroups(securitySvc)
+	securitySvc.UseWatchSource(guardWatch{s: subSvc})
 	// 纯真库（归属单位，只给后台 IP 画像看）：没放文件只记 Info，文件在却打不开才 Warn，都不影响启动。
 	// 归属单位分层：纯真库优先，没有结果再用外部库的 AS 组织名（IPv6 与海外 IPv4）；两样都没有画像该栏为空
 	var qq *qqwry.DB

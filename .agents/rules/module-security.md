@@ -7,9 +7,9 @@ globs:
 # 安全模块（security）：站点风控、节点防御、行为判定
 
 ## 属主与边界
-- 属主表：站点风控与行为判定的 `guard_*`（settings、rules、events、hourly、probe_daily、login_sources、pull_daily、rule_hits、verdicts、sub_rule_hits、sub_verdicts、cases、case_snapshots、insiders、insider_account_events、gateway_history），节点防御的 `node_defense_*`（settings、group_settings、policies、rules、bundle、signing_key、status、watermarks、hourly、daily、exemptions、own_sources、auth_sources、observation）。节点防御 2026-11-12（批 4.5b）从 node 迁入，任务类型名 `node:defense_*` 照旧，表仍只归 security。
+- 属主表：站点风控与行为判定的 `guard_*`（settings、rules、events、hourly、probe_daily、login_sources、pull_daily、rule_hits、verdicts、sub_rule_hits、sub_verdicts、cases、case_snapshots、insiders、insider_account_events、watch_groups、watch_group_baits、watch_member_events、gateway_history），节点防御的 `node_defense_*`（settings、group_settings、policies、rules、bundle、signing_key、status、watermarks、hourly、daily、exemptions、own_sources、auth_sources、observation）。节点防御 2026-11-12（批 4.5b）从 node 迁入，任务类型名 `node:defense_*` 照旧，表仍只归 security。
 - 别的模块的数据都经端口拿，repo 不连别人的表：服务器、节点、权限组、ASN 表与前缀名单、自家地址、配置纪元经 `DefenseNodes`（`service/defense_ports.go`，node 实现，在 MissingPorts 里）；拉取日志与行为事实经 `UseFetchSource` / `UseBehavior`（subscription、identity）；节点侧在线与设备经可选端口 `NodeSide`（`service/node_side.go`，app 的 `guardNode` 适配 node、usage、subscription；只有「明文 IP → 用过它的账号」这一个方向）；人机验证经 `Challenger`（identity，必需端口）。依赖方向 node → security → usage：node 经自己的 `Defense` 端口（`node/service/defense_port.go`）交上报、取开关与规则包、委托保留期清理，security 不 import node；security 直接 import usage 只为 `DeviceKey`（防御上报的来源按它归并：IPv4 按地址、IPv6 按 /64，与在线历史同口径）和 `ScannerSource` / `ScannerLinkDays`（`service/defense_scanner_sources.go`）。
-- 反向给别人的：`IsInsiderAccount`（subscription 的 `InsiderGroup`）、`OwnAddrs`（access 的自家中转合并）、订阅水印（subscription 的 `UseWatermark`）、登录与注册来源观察（auth、identity）。
+- 反向给别人的：`IsInsiderAccount`（subscription 的 `InsiderGroup`）、`WatchBait`（subscription 的 `WatchGroups`）、`OwnAddrs`（access 的自家中转合并）、订阅水印（subscription 的 `UseWatermark`）、登录与注册来源观察（auth、identity）。
 
 ## 站点风控与订阅拉取判定（guard）
 - 热路径 `Check` / `CheckPull`（`service/check.go`）只读进程内快照与内存计数（外加 Redis 里的不同来源 HLL 与每日额度计数，出错不挡请求），不查库、不写库：快照由 `Run` 每 30 秒重读（`SaveSettings` 后立即换），事件、小时计数、探测路径、登录来源在后台循环里每 10 秒批量落库。`Run` 只在 serve 里跑（`app/serve.go`）。带对运维令牌的请求（`reqmeta.Ops`）不判不计。
@@ -27,6 +27,8 @@ globs:
 - 案件（`service/cases.go`）：建案、备注、快照、结论都不动账号；停用与恢复走 identity。快照不可改（库里拒绝 UPDATE）。结论误报会让账号 30 天内不再进待处理。
 - 内鬼名单 `guard_insiders` 与内鬼组事件 `guard_insider_account_events` 都只追加（库里触发器拒绝改与删）；账号在不在组看他最后一条事件。发布开关 `release.security.insider_group`（00167 种为关，读出错按关）：关着时组内账号照旧拿真订阅、不能入组，移出照常。
 - 入组锁序（`AddInsiderAccount`）：账号咨询锁 `guard:insider:<用户 id>` → 追加事件 → 提交前先标进快照（`markInsider` pending）→ subscription `RotateNodeIdentities` 换掉他全部订阅的节点身份 → 审计；失败撤下。移出提交后才从快照撤下。不能把自己加进去。
+- 观察组（00213）：给有嫌疑的订阅下发诱饵地址，按组分开，哪组诱饵被封就缩到哪组。组 `guard_watch_groups` 只能关不能删、有成员不能关；诱饵 `guard_watch_group_baits` 每组按真地址整体替换；成员事件 `guard_watch_member_events` 只追加，订阅在哪组看最后一条事件。发布开关 `release.security.watch_groups`（种为关，读出错按关）：关着不下发诱饵、不能入组，放回照常。
+- 观察组按订阅（不按账号），候选订阅经 `WatchSource`（app 接 subscription 的拉取日志读）取；内鬼组账号优先：入组跳过、渲染不换诱饵。升内鬼组走 `AddInsiderAccount` 再移出观察组，分销订阅拒绝。均分用 crypto/rand 洗牌、一个事务建组入组。审计不记诱饵地址。
 
 ## 节点防御
 - 迁移 00209 让会留下行踪或主动拦人的功能新装缺省不工作：节点防御全局 `mode` 列缺省 off，全局那一行只在「没人用过」（revision = 1、group_revision = 0、没保存过策略、没有池覆盖、没有规则、30 天内没有防御状态上报）时改成 off；三个降级开关见迁移注释。用过的部署升级后保持原样。策略 `greylist` 缺省 off（旧版节点不认识 Grey 操作会整包拒收，先升级节点再开），`cn_datacenter` 种为 monitor。
