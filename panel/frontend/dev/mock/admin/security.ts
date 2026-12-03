@@ -1343,6 +1343,7 @@ const switches: Switch[] = [
   { code: 'release.billing.onchain', enabled: false, reason: '还没用过，要卖时在后台打开' },
   { code: 'release.billing.traffic_boost', enabled: false, reason: '还没用过，要卖时在后台打开' },
   { code: 'release.security.insider_group', enabled: false, reason: '上线验收后打开' },
+  { code: 'release.security.watch_groups', enabled: false, reason: '上线验收后打开' },
   { code: 'release.subscription.legacy_link', enabled: false, reason: '从 Xboard 迁入的站点才需要，按需打开' },
   { code: 'admin.writes', enabled: true, reason: null },
   // 00209：新装种成暂停（原因与迁移同文）

@@ -341,7 +341,11 @@ func (s *Service) deliverableNodes(ctx context.Context, row repo.PullRow, owner 
 		nodes = render.WithGroupSNI(nodes, s.isInsider(row.UserID))
 	}
 	if !s.fakeLines(row.UserID) {
-		return nodes, nil
+		if s.isInsider(row.UserID) {
+			return nodes, nil
+		}
+		// 观察组：组内订阅命中的真地址换成本组诱饵（内鬼组账号不吃诱饵）
+		return s.withWatchBait(row.SubscriptionID, nodes), nil
 	}
 	// 内鬼组：真线路只用来决定假线路的数量与名字，克隆出的假线路里没有任何真地址与真密钥（只读 nodes，返回新切片）
 	return render.FakeNodes(insiderSeed(row.UserID), nodes), nil

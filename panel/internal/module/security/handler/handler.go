@@ -26,6 +26,7 @@ type Service interface {
 	DefenseService
 	InsiderService
 	InsiderAccountService
+	WatchGroupService
 	LookupRequest(context.Context, string) (service.RequestLookup, error)
 	GetSettings(ctx context.Context) (service.Settings, error)
 	SaveSettings(ctx context.Context, in service.Settings, reason string) (service.Settings, error)
@@ -65,6 +66,7 @@ func (h *Handler) RegisterAdmin(v1 *gin.RouterGroup, k route.Kit) {
 	h.registerDefense(v1, k)
 	h.registerInsiders(v1, k)
 	h.registerInsiderAccounts(v1, k)
+	h.registerWatchGroups(v1, k)
 	v1.GET("/guard/overview", k.RequireAuth, h.overview)
 	v1.GET("/guard/top", k.RequireAuth, h.topHits)
 	v1.GET("/guard/audit-rules", k.RequireAuth, h.auditRules)

@@ -807,6 +807,7 @@ export const SWITCH_META: Readonly<Record<string, SwitchMeta>> = {
   'notify.email': { title: '暂停邮件投递', desc: '邮件留在队列里不发送，恢复后按序投递。', note: '暂停期间：要验证邮箱的注册、找回密码、邮件登录的第 1 步直接提示稍后再试，用户端也不显示找回密码与邮件登录入口；暂停前已发出的找回验证码照常可用。', whenMissing: true },
   'notify.defense_telegram': { title: '防御告警发 Telegram', desc: '关掉后，节点防御与订阅防御的告警只进后台告警中心，不再发管理员群组；已排进群的不撤回。', whenMissing: true },
   'release.security.insider_group': { title: '暂停内鬼组假订阅', desc: '开着时，内鬼组账号照旧拿真订阅，也不能再加入内鬼组；关掉才对组内账号下发假线路。上线验收后再关。', whenMissing: true },
+  'release.security.watch_groups': { title: '暂停观察组诱饵', desc: '开着时，观察组里的订阅照旧拿真地址，也不能再入组或均分；关掉才给组内订阅下发本组诱饵。放回与升内鬼组不受影响。', whenMissing: true },
   'release.subscription.legacy_link': { title: '停用旧版订阅地址', desc: '开着时，旧版（Xboard）订阅地址 /api/v1/client/subscribe?token= 与不存在的路径一样回 404；关掉后旧链接照常能拉。', note: '从 Xboard 迁入的站点升级时已自动保持可用；新装的站点缺省停用。旧地址能拉时，令牌在链接的查询串里，沿途的访问日志（CDN、反向代理）可能记下它；停用后，手里还是旧链接的用户全部拉不到订阅。', whenMissing: true },
   // 下面三个由迁移 00209 按库里是否在用来种：新装和没用过的种成暂停，升级前已在用的保持原样
   'security.access_evidence': {

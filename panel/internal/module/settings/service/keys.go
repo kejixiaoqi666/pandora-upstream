@@ -115,6 +115,8 @@ const (
 	SwitchNotifyDefenseTelegram = "notify.defense_telegram"
 	// SwitchReleaseInsiderGroup 是内鬼组假订阅的发布开关：迁移种为关闭（暂停），上线验收后在后台打开才生效（00167）。
 	SwitchReleaseInsiderGroup = "release.security.insider_group"
+	// SwitchReleaseWatchGroups 是观察组诱饵地址的发布开关：迁移种为关闭，上线验收后在后台打开才生效（00217）。
+	SwitchReleaseWatchGroups = "release.security.watch_groups"
 	// 下面三个是用户端售卖入口的发布开关（00210）：迁移按当时库里是否已经在用来种，在用的种成开，
 	// 新装和没用过的种成关，要卖时在管理后台打开。关着时已经买下的权益与已建的订单、在途支付照常，只是不再卖新的。
 	// SwitchReleaseNodeShop 管用户端买（或续）独立节点：商品列表、报价、建单。
@@ -152,6 +154,7 @@ var SeedSwitches = []string{
 	SwitchReleaseOnchain,
 	SwitchReleaseTrafficBoost,
 	SwitchReleaseInsiderGroup,
+	SwitchReleaseWatchGroups,
 	SwitchReleaseLegacyLink,
 	SwitchSecurityAccessEvidence,
 	SwitchSecurityDeviceProbe,
