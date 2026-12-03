@@ -130,13 +130,13 @@ function Form({ saved }: { saved: GuardSettings }) {
           />
           <SettingRow
             title="订阅水印"
-            description="每份订阅链接在配置里嵌入一个固定的标记（Clash、Surge、sing-box 类客户端看不出）。订阅被贴到网上或转给别人时，到「溯源」页粘贴内容，就能查到是哪个账号的链接。换链接后标记跟着变；URI 列表、Loon、Quantumult X 不加。不校验证书的 Hysteria2、TUIC 线路还会给每份订阅一个专属 SNI，Reality 线路给一个专属 short_id（所有格式都有；Reality 要求节点端已升级到支持的版本，原 short_id 不超过 8 位），节点日志里的 SNI 与 short_id 同样能在「溯源」页查回账号。"
+            description="每份订阅链接在配置里嵌入一个固定的标记（Clash、Surge、sing-box 类客户端看不出）。订阅被贴到网上或转给别人时，到「溯源」页粘贴内容，就能查到是哪个账号的链接。换链接后标记跟着变；URI 列表、Loon、Quantumult X 不加。不校验证书的 Hysteria2、TUIC 线路还会给每份订阅一个专属 SNI（短码拼进 SNI 的第一段，如 a.example.com 变成 a-xxxxxxxx.example.com，握手里明文可见；只适合 SNI 用自有、配了泛解析的域名，借用公共网站域名伪装时慎开），Reality 线路给一个专属 short_id（所有格式都有；Reality 要求节点端已升级到支持的版本，原 short_id 不超过 8 位），节点日志里的 SNI 与 short_id 同样能在「溯源」页查回账号。"
             checked={form.subWatermark}
             onChange={(v) => set({ subWatermark: v })}
           />
           <SettingRow
             title="内鬼组改用真线路 + 专用 SNI"
-            description="关着时内鬼组账号拿到的是假线路。打开后内鬼组拿真线路，每台 Reality 节点「SNI 列表」里的最后一个只发给内鬼组、其他账号不再拿到；哪个 SNI 被封，就说明内鬼组里有人泄露。打开前先给要观察的 Reality 节点在 SNI 列表末尾加一个专用 SNI（只有一个 SNI 的节点不受影响）。要先打开内鬼组功能才生效。"
+            description="关着时内鬼组账号拿到的是假线路。打开后内鬼组拿真线路，每台 Reality 节点「SNI 列表」里的最后一个只发给内鬼组、其他账号不再拿到；哪个 SNI 被封，就说明内鬼组里有人泄露。打开前先给要观察的 Reality 节点在 SNI 列表末尾加一个专用 SNI：至少配 2 个 SNI 才分得开，只有一个 SNI 的节点不分、所有人照常拿到它。要先打开内鬼组功能才生效。"
             checked={form.insiderGroupSNI}
             onChange={(v) => set({ insiderGroupSNI: v })}
           />
