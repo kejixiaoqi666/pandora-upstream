@@ -56,7 +56,7 @@ type ResellerRow struct {
 	// AccountUserID、AccountEmail 是挂靠账号（00213）；还没建账号为 nil
 	AccountUserID *uuid.UUID `gorm:"column:account_user_id"`
 	AccountEmail  *string    `gorm:"column:account_email"`
-	Total        int     `gorm:"column:total"`
+	Total         int        `gorm:"column:total"`
 }
 
 // resellerStateCond 是状态筛选的 SQL 条件（参数都是 now）。
@@ -289,14 +289,17 @@ func (r *Repo) LinkedOf(ctx context.Context, accountID uuid.UUID) (id, owner uui
 
 // ResellerAccountOf 取 owner 名下一份分销订阅挂着的账号；不是他的、没挂回 ok=false。
 func (r *Repo) ResellerAccountOf(ctx context.Context, owner, subID uuid.UUID) (uuid.UUID, bool, error) {
-	var id *uuid.UUID
-	if err := r.d.Conn(ctx).Raw(`SELECT account_user_id FROM subscriptions WHERE id = ? AND user_id = ? AND reseller`, subID, owner).Scan(&id).Error; err != nil {
+	// 扫进带列名的结构体：直接 Scan 进 *uuid.UUID 时 GORM 把它当成 16 个 uint8 的数组，拿到文本 uuid 就报错
+	var row struct {
+		AccountUserID *uuid.UUID `gorm:"column:account_user_id"`
+	}
+	if err := r.d.Conn(ctx).Raw(`SELECT account_user_id FROM subscriptions WHERE id = ? AND user_id = ? AND reseller`, subID, owner).Scan(&row).Error; err != nil {
 		return uuid.Nil, false, mapErr(err)
 	}
-	if id == nil {
+	if row.AccountUserID == nil {
 		return uuid.Nil, false, nil
 	}
-	return *id, true, nil
+	return *row.AccountUserID, true, nil
 }
 
 // ResellerExpiredRow 是到期满宽限期、挂靠账号还没注销的一份分销订阅。

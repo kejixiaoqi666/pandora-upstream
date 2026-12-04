@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -99,4 +101,50 @@ func TestResellerSweepPurgesExpiredAccountAsSystem(t *testing.T) {
 		t.Fatalf("已注销的不该被再清一次：%d", n)
 	}
 	s.assertLedgerBalanced()
+}
+
+// 分销中心详情走真实路由：挂了账号的那份带出账号邮箱，没挂的那份照常 200、不带账号。
+// 原来 ResellerAccountOf 直接 Scan 进 *uuid.UUID，GORM 当成字节数组，挂了账号的一份必回 500（生产 12-04 日志）。
+func TestResellerDetailShowsLinkedAccount(t *testing.T) {
+	s := newStack(t)
+	ctx := context.Background()
+	owner, ownerToken := s.user()
+	s.exec(`INSERT INTO resellers(user_id) VALUES (?)`, owner)
+	plan, _ := s.plan(100)
+	acc, err := s.svc.identity.CreateUser(ctx, "rs-detail-"+randHex(10)+"@example.test", testPass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := func(account any) uuid.UUID {
+		var id uuid.UUID
+		s.scan(`INSERT INTO subscriptions(user_id,plan_id,plan_version_id,current_period_start,current_period_end,snapshot_amount,snapshot_interval,snapshot_interval_count,reseller,label,account_user_id)
+			SELECT ?,id,current_version_id,now(),now()+interval '30 days',10,'month',1,true,?,? FROM plans WHERE id=? RETURNING id`,
+			[]any{owner, randHex(8), account, plan}, &id)
+		return id
+	}
+	detail := func(id uuid.UUID) (int, string) {
+		return s.api(s.pub, ownerToken, http.MethodGet, "/v1/me/reseller/subscriptions/"+id.String()+"/detail", "")
+	}
+
+	code, body := detail(sub(acc.ID))
+	if code != http.StatusOK {
+		t.Fatalf("挂了账号的详情应 200：%d %s", code, body)
+	}
+	var got struct {
+		Account *struct {
+			ID    string `json:"id"`
+			Email string `json:"email"`
+		} `json:"account"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("详情响应 %s: %v", body, err)
+	}
+	if got.Account == nil || got.Account.ID != acc.ID.String() || got.Account.Email != acc.Email {
+		t.Fatalf("详情应带出挂靠账号 %s：%s", acc.Email, body)
+	}
+
+	code, body = detail(sub(nil))
+	if code != http.StatusOK || strings.Contains(body, `"account":{`) {
+		t.Fatalf("没挂账号的详情应 200 且不带账号：%d %s", code, body)
+	}
 }
