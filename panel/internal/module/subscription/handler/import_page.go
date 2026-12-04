@@ -2,7 +2,10 @@ package handler
 
 import (
 	"bytes"
+	"embed"
+	"encoding/base64"
 	"html/template"
+	"io/fs"
 	"strings"
 
 	"github.com/aegispanel/aegis/internal/module/subscription/render"
@@ -20,10 +23,39 @@ type importData struct {
 	Percent  int
 	HasTotal bool
 	TotalTxt string
+	// IconCSS 是各客户端官方图标（内联 data: WebP），IconKeys 是有图标的客户端键；没有的回退首字母色块
+	IconCSS  template.CSS
+	IconKeys []string
+}
+
+// importIcons 是客户端官方图标（96px WebP，文件名 = APP 里的键）。CSP 只放行 data: 图片，不引外部资源。
+//
+//go:embed importicons/*.webp
+var importIcons embed.FS
+
+var importIconCSS, importIconKeys = buildImportIcons()
+
+func buildImportIcons() (template.CSS, []string) {
+	entries, err := fs.ReadDir(importIcons, "importicons")
+	if err != nil {
+		panic(err)
+	}
+	var css strings.Builder
+	keys := make([]string, 0, len(entries))
+	for _, e := range entries {
+		raw, err := importIcons.ReadFile("importicons/" + e.Name())
+		if err != nil {
+			panic(err)
+		}
+		k := strings.TrimSuffix(e.Name(), ".webp")
+		keys = append(keys, k)
+		css.WriteString(".av.ic-" + k + "{background:url(data:image/webp;base64," + base64.StdEncoding.EncodeToString(raw) + ") center/cover}")
+	}
+	return template.CSS(css.String()), keys //nolint:gosec // 内容来自编译期嵌入的图标文件，不含用户输入
 }
 
 func renderImportPage(v service.ImportView, nonce string) ([]byte, error) {
-	d := importData{ImportView: v, Nonce: nonce, UsedText: render.FormatBytes(v.Used)}
+	d := importData{ImportView: v, Nonce: nonce, UsedText: render.FormatBytes(v.Used), IconCSS: importIconCSS, IconKeys: importIconKeys}
 	if v.Total > 0 {
 		d.HasTotal = true
 		d.TotalTxt = render.FormatBytes(v.Total)
@@ -67,9 +99,10 @@ var importTmpl = template.Must(template.New("import").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{.Nonce}}'; script-src 'nonce-{{.Nonce}}'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-{{.Nonce}}'; script-src 'nonce-{{.Nonce}}'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>{{.SiteName}} · 导入订阅</title>
 <style nonce="{{.Nonce}}">
+{{.IconCSS}}
 :root{--bg:#f5f6f8;--card:#fff;--ink:#16181d;--sub:#6b7280;--line:#e5e7eb;--brand:#2563eb;--brand-ink:#fff;--warn:#b45309;--warn-bg:#fef3c7}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--ink:#e8eaed;--sub:#9aa1ac;--line:#262b35;--brand:#3b82f6;--warn:#fbbf24;--warn-bg:#3a2f12}}
 *{box-sizing:border-box}
@@ -169,7 +202,7 @@ function guess(){var u=navigator.userAgent;
  if(/Android/.test(u))return 'android';if(/Windows/.test(u))return 'windows';return 'mac'}
 var NS='http://www.w3.org/2000/svg';
 function ic(id){var s=document.createElementNS(NS,'svg'),u=document.createElementNS(NS,'use');s.setAttribute('class','i');s.setAttribute('aria-hidden','true');u.setAttribute('href','#i-'+id);s.appendChild(u);return s}
-var KEYS=Object.keys(APP);
+var KEYS=Object.keys(APP),ICO={{.IconKeys}};
 function send(ev){try{navigator.sendBeacon(location.pathname.replace(/\/$/,'')+'/e',ev)}catch(e){}}
 function copy(){var i=document.getElementById('url');i.select();
  var done=function(){var t=document.getElementById('copyt'),u=document.getElementById('copyi');t.textContent='已复制';u.setAttribute('href','#i-check');setTimeout(function(){t.textContent='复制';u.setAttribute('href','#i-copy')},1500);send('copy')};
@@ -180,7 +213,7 @@ function show(k){
  tabs.textContent='';box.textContent='';
  DEV.forEach(function(x){var b=document.createElement('button');b.type='button';b.appendChild(ic(x.ic));b.appendChild(document.createTextNode(x.n));b.setAttribute('aria-pressed',x.k===k);b.onclick=function(){show(x.k)};tabs.appendChild(b)});
  d.apps.forEach(function(s){var a=APP[s],r=document.createElement('div');r.className='app';
-  var mt=document.createElement('div');mt.className='meta';var av=document.createElement('span');av.className='av c'+(KEYS.indexOf(s)%8);av.setAttribute('aria-hidden','true');av.textContent=a.n.charAt(0).toUpperCase();mt.appendChild(av);
+  var mt=document.createElement('div');mt.className='meta';var av=document.createElement('span');av.setAttribute('aria-hidden','true');if(ICO.indexOf(s)>=0){av.className='av ic-'+s}else{av.className='av c'+(KEYS.indexOf(s)%8);av.textContent=a.n.charAt(0).toUpperCase()}mt.appendChild(av);
   var t=document.createElement('div'),b=document.createElement('b');b.textContent=a.n;t.appendChild(b);mt.appendChild(t);
   var nt=(d.notes&&d.notes[s])||a.note;
   if(nt){var m=document.createElement('small');m.textContent=nt;t.appendChild(m)}
